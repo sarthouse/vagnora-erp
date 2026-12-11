@@ -1123,6 +1123,110 @@ export function startMeliPollingWorker() {
   log.info('Worker de polling Mercado Libre iniciado (Cero Exposición)');
 }
 
+export function getMeliAnalytics({ desde = '', hasta = '', tienda_id = null } = {}) {
+  const q = meliOrdenRepo.query('mo');
+  if (tienda_id) q.where('mo.tienda_id', Number(tienda_id));
+  const rows = q.all().filter(r => {
+    const f = String(r.date_created || '').slice(0, 10);
+    if (desde && f && f < desde) return false;
+    if (hasta && f && f > hasta) return false;
+    return true;
+  });
+
+  const parse = (s, fb) => { try { return JSON.parse(s || ''); } catch { return fb; } };
+  const skipFact = new Set(['cancelled']);
+  let facturacionTotal = 0;
+  let comisionesTotal = 0;
+  let enviosTotal = 0;
+  let ordenesPagas = 0;
+  let cobradosCount = 0;
+  let sinCobroCount = 0;
+  let sinVentaCount = 0;
+  let sinVincularCount = 0;
+  let errorCount = 0;
+
+  const porEstado = new Map();
+  const porProvincia = new Map();
+  const topProductos = new Map();
+  const porEnvio = new Map();
+
+  for (const r of rows) {
+    const st = String(r.status || 'unknown');
+    const total = Number(r.total_amount || 0);
+    const estEntry = porEstado.get(st) || { estado: st, count: 0, total: 0 };
+    estEntry.count++;
+    estEntry.total = Number((estEntry.total + total).toFixed(2));
+    porEstado.set(st, estEntry);
+
+    const esPaga = st === 'paid';
+    if (esPaga) ordenesPagas++;
+    if (r.cobro_id) cobradosCount++;
+    else if (esPaga && r.venta_id) sinCobroCount++;
+    if (esPaga && !r.venta_id) sinVentaCount++;
+    if (String(r.sync_error || '').toLowerCase().includes('vincular')) sinVincularCount++;
+    if (r.sync_estado === 'error') errorCount++;
+
+    if (!skipFact.has(st)) {
+      facturacionTotal += total;
+      enviosTotal += Number(r.shipping_cost || 0);
+    }
+
+    const raw = parse(r.raw_json, {});
+    for (const oi of (Array.isArray(raw.order_items) ? raw.order_items : [])) {
+      const qty = Number(oi.quantity || 1);
+      const fee = Number(oi.sale_fee || 0) * qty;
+      if (!skipFact.has(st)) comisionesTotal += fee;
+      const item = oi.item || {};
+      const key = `${item.seller_sku || item.seller_custom_field || ''}|${item.title || item.id || 'Producto'}`;
+      const p = topProductos.get(key) || {
+        sku: String(item.seller_sku || item.seller_custom_field || ''),
+        nombre: String(item.title || item.id || 'Producto'),
+        cantidad: 0,
+        importe: 0,
+      };
+      p.cantidad += qty;
+      p.importe = Number((p.importe + Number(oi.unit_price || 0) * qty).toFixed(2));
+      topProductos.set(key, p);
+    }
+
+    const ship = parse(r.shipping_json, {});
+    const provNombre = ship.receiver_address?.state?.name || ship.receiver_address?.city?.name || 'Sin provincia';
+    const provEntry = porProvincia.get(provNombre) || { provincia: provNombre, count: 0, total: 0 };
+    provEntry.count++;
+    provEntry.total = Number((provEntry.total + total).toFixed(2));
+    porProvincia.set(provNombre, provEntry);
+
+    const envioKey = ship.logistic_type || ship.shipping_option?.name || 'Envío';
+    const envioEntry = porEnvio.get(envioKey) || { metodo: envioKey, count: 0, total: 0 };
+    envioEntry.count++;
+    envioEntry.total = Number((envioEntry.total + Number(r.shipping_cost || 0)).toFixed(2));
+    porEnvio.set(envioKey, envioEntry);
+  }
+
+  const validCount = rows.filter(r => !skipFact.has(String(r.status || ''))).length;
+  return {
+    kpis: {
+      total_ordenes: rows.length,
+      ordenes_pagas: ordenesPagas,
+      facturacion_total: Number(facturacionTotal.toFixed(2)),
+      ticket_promedio: validCount > 0 ? Number((facturacionTotal / validCount).toFixed(2)) : 0,
+      comisiones_total: Number(comisionesTotal.toFixed(2)),
+      envios_total: Number(enviosTotal.toFixed(2)),
+      cobrados_count: cobradosCount,
+    },
+    por_estado: [...porEstado.values()].sort((a, b) => b.count - a.count),
+    top_productos: [...topProductos.values()].sort((a, b) => b.cantidad - a.cantidad).slice(0, 15),
+    por_provincia: [...porProvincia.values()].sort((a, b) => b.total - a.total),
+    por_envio: [...porEnvio.values()].sort((a, b) => b.count - a.count),
+    alertas: {
+      sin_cobro_count: sinCobroCount,
+      sin_venta_count: sinVentaCount,
+      sin_vincular_count: sinVincularCount,
+      error_count: errorCount,
+    },
+  };
+}
+
 export function listMeliOrdenes({ tienda_id = null } = {}) {
   const q = meliOrdenRepo.query('mo')
     .select('mo.*', 'v.numero as venta_numero', 'v.estado as venta_estado', 'v.observaciones as venta_observaciones', 'c.numero as cobro_numero')

@@ -1,6 +1,6 @@
 import { api, toast } from '../../../lib/api.js';
 import { esc, fmtMoney, fmtDateAr } from '../../../lib/format.js';
-import { mountPageView, renderKpiStrip, renderDataTable, createModal } from '../../../lib/engine/index.js';
+import { mountPageView, renderKpiStrip, renderDataTable, renderSpreadsheetTable, createModal } from '../../../lib/engine/index.js';
 import { RUBROS_MP, SENTIDOS_MP, ESTADOS_PAGO_MP } from '../../../lib/ssotConstants.js';
 
 function fmtSigned(n) {
@@ -68,7 +68,7 @@ export async function renderMpView() {
     }
     const qs = selectedCuentaId ? `?cuenta_id=${selectedCuentaId}` : '';
     const qsAmp = selectedCuentaId ? `&cuenta_id=${selectedCuentaId}` : '';
-    const [config, movimientos, pagos, resumen, logs, cuentas, metodosPago, resumenesMensuales] = await Promise.all([
+    const [config, movimientos, pagos, resumen, logs, cuentas, metodosPago, resumenesMensuales, analytics] = await Promise.all([
       loadSafe(`/api/mercadopago/config${qs}`, {}),
       loadSafe(`/api/mercadopago/movimientos?limit=1000${qsAmp}`, []),
       loadSafe(`/api/mercadopago/pagos?limit=1000${qsAmp}`, []),
@@ -77,14 +77,15 @@ export async function renderMpView() {
       loadSafe('/api/tesoreria/cuentas', []),
       loadSafe('/api/metodos-pago', []),
       loadSafe(`/api/mercadopago/resumenes${qs}`, []),
+      loadSafe(`/api/mercadopago/analytics${qs}`, {}),
     ]);
-    return { config, movimientos, pagos, resumen, logs, cuentas, cuentasMp, metodosPago, resumenesMensuales };
+    return { config, movimientos, pagos, resumen, logs, cuentas, cuentasMp, metodosPago, resumenesMensuales, analytics };
   };
 
   let state = await loadAll();
 
   const draw = () => {
-    const { config, movimientos, pagos, resumen, logs, cuentas, cuentasMp, metodosPago, resumenesMensuales } = state;
+    const { config, movimientos, pagos, resumen, logs, cuentas, cuentasMp, metodosPago, resumenesMensuales, analytics } = state;
     const cuentaActivaId = selectedCuentaId || config?.id || null;
     const cuentaOptions = (cuentasMp || []).map(c => (
       `<option value="${c.id}" ${Number(cuentaActivaId) === Number(c.id) ? 'selected' : ''}>${esc(c.nombre_cuenta || `Cuenta #${c.id}`)}${Number(c.es_default) ? ' (principal)' : ''}</option>`
@@ -101,6 +102,38 @@ export async function renderMpView() {
     const rubroOptions = Object.values(RUBROS_MP).map(r => (
       `<option value="${esc(r)}" ${movCategoria === r ? 'selected' : ''}>${esc(r)}</option>`
     )).join('');
+
+    const analiticaTabHtml = `
+      <div id="mp-analytics-kpis" class="mb-3"></div>
+      <div class="card mb-3">
+        <div class="card-header">
+          <div>
+            <h2>Alertas Operativas</h2>
+            <span class="muted text-sm">Ingresos sin venta vinculada, con venta pero sin cobro, y gastos pagos desde la cuenta.</span>
+          </div>
+          <div class="actions">
+            <button type="button" class="btn btn-secondary" id="mp-ana-refresh">Actualizar analítica</button>
+          </div>
+        </div>
+        <div class="actions">
+          <span class="badge badge-warn">Sin vincular a una venta: ${analytics?.alertas?.sin_vincular_count || 0}</span>
+          <span class="badge badge-warn">Con venta pero sin cobro: ${analytics?.alertas?.sin_cobro_count || 0}</span>
+          <span class="badge">Gastos pagos (egresos): ${analytics?.alertas?.egresos_count || 0}</span>
+        </div>
+      </div>
+      <div class="form-grid">
+        <div class="card">
+          <div class="card-header"><h3>Por Medio de Pago</h3></div>
+          <div id="mp-ana-medios-sheet"></div>
+        </div>
+        <div class="card">
+          <div class="card-header"><h3>Por Rubro del Extracto</h3></div>
+          <div id="mp-ana-rubros-sheet" class="mb-3"></div>
+          <div class="card-header"><h3>Serie Diaria de Ingresos</h3></div>
+          <div id="mp-ana-serie-sheet"></div>
+        </div>
+      </div>
+    `;
 
     const extractoTabHtml = `
       <div class="card">
@@ -291,12 +324,61 @@ export async function renderMpView() {
       activeTab,
       onTabChange: (tabId) => { activeTab = tabId; },
       tabs: [
+        { id: 'analitica', label: 'Analítica', html: analiticaTabHtml },
         { id: 'extracto', label: `Extracto (${movimientos.length})`, html: extractoTabHtml },
         { id: 'pagos', label: `Operaciones (${pagos.length})`, html: pagosTabHtml },
         { id: 'historial', label: 'Historial', html: logsTabHtml },
         { id: 'config', label: 'Configuración', html: configTabHtml },
       ],
       onAfterMount: () => {
+        const renderAnalyticsSection = (ana) => {
+          const k = ana?.kpis || {};
+          renderKpiStrip(root.querySelector('#mp-analytics-kpis'), [
+            { label: 'Bruto MP', value: fmtMoney(k.bruto_total || 0), tone: 'primary' },
+            { label: 'Neto recibido', value: fmtMoney(k.neto_total || 0), tone: 'ok', sub: `${fmtSigned(-(k.deducciones_total || 0))} deducciones` },
+            { label: 'Ticket promedio', value: fmtMoney(k.ticket_promedio || 0) },
+            { label: 'Gastos pagos', value: fmtMoney(k.gastos_egresos_total || 0), sub: `${k.operaciones_egreso || 0} egresos` },
+          ]);
+          renderSpreadsheetTable(root.querySelector('#mp-ana-medios-sheet'), {
+            rows: ana?.por_medio || [],
+            compact: true,
+            readOnly: true,
+            columns: [
+              { key: 'medio', label: 'Medio', width: 180 },
+              { key: 'count', label: 'Ops.', width: 70, align: 'right' },
+              { label: 'Bruto', width: 120, align: 'right', render: r => fmtMoney(r.bruto) },
+              { label: 'Neto', width: 120, align: 'right', render: r => fmtMoney(r.neto) },
+            ],
+          });
+          renderSpreadsheetTable(root.querySelector('#mp-ana-rubros-sheet'), {
+            rows: ana?.por_rubro || [],
+            compact: true,
+            readOnly: true,
+            columns: [
+              { key: 'categoria', label: 'Rubro', width: 220 },
+              { key: 'cantidad', label: 'Movs.', width: 70, align: 'right' },
+              { label: 'Ingresos', width: 120, align: 'right', render: r => fmtMoney(r.ingresos) },
+              { label: 'Egresos', width: 120, align: 'right', render: r => fmtMoney(r.egresos) },
+            ],
+          });
+          renderSpreadsheetTable(root.querySelector('#mp-ana-serie-sheet'), {
+            rows: ana?.serie_diaria || [],
+            compact: true,
+            readOnly: true,
+            columns: [
+              { key: 'fecha', label: 'Fecha', width: 110, render: r => esc(fmtDateAr(r.fecha) || r.fecha) },
+              { key: 'count', label: 'Ops.', width: 70, align: 'right' },
+              { label: 'Bruto', width: 120, align: 'right', render: r => fmtMoney(r.bruto) },
+              { label: 'Neto', width: 120, align: 'right', render: r => fmtMoney(r.neto) },
+            ],
+          });
+        };
+        renderAnalyticsSection(analytics);
+        root.querySelector('#mp-ana-refresh')?.addEventListener('click', async () => {
+          state = await loadAll();
+          draw();
+        });
+
         const movHost = root.querySelector('#mp-movimientos-table');
         const renderMovimientos = () => {
           if (!movHost) return;

@@ -19,6 +19,7 @@ import {
   conciliarLiquidacionesAgrupadasMp,
   getMpResumenPyl,
   getMpFlujoLiberaciones,
+  getMpAnalytics,
   listMpMovimientos,
   listMpPagos,
   sugerirVentaParaPago,
@@ -84,6 +85,11 @@ router.post('/api/mercadopago/facturas/cargar', ({ body, user }) => cargarFactur
 router.post('/api/mercadopago/constancias/sirtac', ({ body, user }) => cargarConstanciasSirtacMp(body || {}, user), { status: 200 });
 router.get('/api/mercadopago/resumenes', ({ query }) => listMpResumenesMensuales({ cuenta_id: Number(query.get('cuenta_id')) || null }));
 router.get('/api/mercadopago/resumen/pyl', ({ query }) => getMpResumenPyl({
+  desde: query.get('desde') || '',
+  hasta: query.get('hasta') || '',
+  cuenta_id: Number(query.get('cuenta_id')) || null,
+}));
+router.get('/api/mercadopago/analytics', ({ query }) => getMpAnalytics({
   desde: query.get('desde') || '',
   hasta: query.get('hasta') || '',
   cuenta_id: Number(query.get('cuenta_id')) || null,

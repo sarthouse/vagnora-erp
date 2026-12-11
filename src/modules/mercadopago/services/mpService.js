@@ -1951,6 +1951,97 @@ export class MercadoPagoService {
     };
   }
 
+  /**
+   * Analítica del canal Mercado Pago (mismo formato que WooCommerce):
+   * KPIs de ingresos aprobados, detalle por medio de pago y por rubro del
+   * extracto, serie diaria y alertas operativas. Los egresos (gastos) se
+   * reportan aparte y nunca suman a la facturación del canal.
+   */
+  getMpAnalytics({ desde = '', hasta = '', cuenta_id = null } = {}) {
+    const round2 = v => Number((Number(v) || 0).toFixed(2));
+    const enRango = (fecha) => {
+      const f = String(fecha || '').slice(0, 10);
+      if (!f) return true;
+      if (desde && f < String(desde).slice(0, 10)) return false;
+      if (hasta && f > String(hasta).slice(0, 10)) return false;
+      return true;
+    };
+
+    const qPagos = this.mpPagoRepo.query('mp').where('mp.estado', ESTADOS_PAGO_MP.APROBADO);
+    if (cuenta_id) qPagos.where('mp.cuenta_id', Number(cuenta_id));
+    const pagosIngresos = qPagos.all().filter(p =>
+      p.sentido !== SENTIDOS_MP.EGRESO
+      && !/facebk|facebook|meta ads|google ads|tiktok/i.test(String(p.descripcion || ''))
+      && enRango(p.fecha_creacion),
+    );
+    const qEgresos = this.mpPagoRepo.query('mp').where('mp.sentido', SENTIDOS_MP.EGRESO);
+    if (cuenta_id) qEgresos.where('mp.cuenta_id', Number(cuenta_id));
+    const pagosEgresos = qEgresos.all().filter(p => enRango(p.fecha_creacion));
+
+    let bruto = 0;
+    let deducciones = 0;
+    let neto = 0;
+    let sinVincular = 0;
+    let sinCobro = 0;
+    const porMedio = new Map();
+    const serie = new Map();
+    for (const p of pagosIngresos) {
+      const b = Number(p.bruto || 0);
+      const n = Number(p.neto_recibido || 0);
+      bruto += b;
+      deducciones += round2(b - n);
+      neto += n;
+      if (!p.venta_id) sinVincular++;
+      else if (!p.cobro_id) sinCobro++;
+
+      const medio = String(p.medio_pago || 'Sin medio');
+      const m = porMedio.get(medio) || { medio, count: 0, bruto: 0, neto: 0 };
+      m.count++;
+      m.bruto = round2(m.bruto + b);
+      m.neto = round2(m.neto + n);
+      porMedio.set(medio, m);
+
+      const fecha = String(p.fecha_creacion || '').slice(0, 10);
+      if (fecha) {
+        const s = serie.get(fecha) || { fecha, count: 0, bruto: 0, neto: 0 };
+        s.count++;
+        s.bruto = round2(s.bruto + b);
+        s.neto = round2(s.neto + n);
+        serie.set(fecha, s);
+      }
+    }
+
+    const qMovs = this.mpMovRepo.query('mm');
+    if (cuenta_id) qMovs.where('mm.cuenta_id', Number(cuenta_id));
+    const movimientos = qMovs.all().filter(m => enRango(m.fecha));
+    const resumenMovs = calcularResumenMp(movimientos);
+
+    return {
+      kpis: {
+        operaciones_ingreso: pagosIngresos.length,
+        operaciones_egreso: pagosEgresos.length,
+        bruto_total: round2(bruto),
+        deducciones_total: round2(deducciones),
+        neto_total: round2(neto),
+        ticket_promedio: pagosIngresos.length ? round2(bruto / pagosIngresos.length) : 0,
+        gastos_egresos_total: round2(pagosEgresos.reduce((s, p) => s + Math.abs(Number(p.neto_recibido || 0)), 0)),
+      },
+      por_medio: [...porMedio.values()].sort((a, b) => b.bruto - a.bruto),
+      por_rubro: Object.entries(resumenMovs.por_categoria).map(([categoria, datos]) => ({
+        categoria,
+        cantidad: datos.cantidad,
+        ingresos: round2(datos.ingresos),
+        egresos: round2(datos.egresos),
+      })),
+      serie_diaria: [...serie.values()].sort((a, b) => a.fecha.localeCompare(b.fecha)),
+      alertas: {
+        sin_vincular_count: sinVincular,
+        sin_cobro_count: sinCobro,
+        egresos_count: pagosEgresos.length,
+      },
+    };
+  }
+
   listarMovimientos({ categoria = null, sentido = null, search = '', desde = '', hasta = '', limit = 500, cuenta_id = null } = {}) {
     const q = this.mpMovRepo.query('mm');
     if (cuenta_id) q.where('mm.cuenta_id', Number(cuenta_id));
@@ -2067,6 +2158,10 @@ export function getMpResumenPyl(opts) {
 
 export function getMpFlujoLiberaciones(opts) {
   return defaultMercadoPagoService.flujoLiberacionesMp(opts);
+}
+
+export function getMpAnalytics(opts) {
+  return defaultMercadoPagoService.getMpAnalytics(opts);
 }
 
 export function conciliarLiquidacionesAgrupadasMp(body, user) {

@@ -386,3 +386,70 @@ test('Mercado Libre: la importación numera las ventas en orden cronológico, no
     assert.ok(numeroDe(9002002).endsWith('-00000002'), `la ultima debe ser ..02, fue ${numeroDe(9002002)}`);
   });
 });
+
+test('Mercado Libre: analítica agrega facturación, comisiones, provincias y alertas', async () => {
+  await withIsolatedDb(async () => {
+    meliSvc.saveMeliConfig({
+      app_id: '111222',
+      client_secret: 'sec',
+      access_token: 'APP_USR-valid',
+      seller_id: 555000,
+      activo: 1,
+    });
+    const cfg = meliSvc.getMeliConfig({ unmask: true });
+    const contactoId = new BaseRepository({ model: MODELS.contactos }).create({ nombre: 'Cliente Analytics ML' });
+    const ventaId = new BaseRepository({ model: MODELS.ventas }).create({
+      fecha: '2026-12-01',
+      numero: 'FX 0001-00000001',
+      contacto_id: contactoId,
+      estado: 'Confirmada',
+      total: 25000,
+    });
+
+    const rawOrden = {
+      order_items: [{
+        item: { id: 'MLA1001', title: 'Bota Meli Cuero', seller_sku: 'BOTA-ML-40' },
+        quantity: 2,
+        unit_price: 12500,
+        sale_fee: 1500,
+      }],
+    };
+    meliSvc.meliOrdenRepo.create({
+      tienda_id: cfg.id,
+      meli_order_id: 7001,
+      status: 'paid',
+      date_created: '2026-12-01 10:00:00',
+      total_amount: 25000,
+      shipping_cost: 1000,
+      venta_id: ventaId,
+      sync_estado: 'sincronizado',
+      shipping_json: JSON.stringify({ logistic_type: 'xd_drop_off', receiver_address: { state: { name: 'Buenos Aires' } } }),
+      raw_json: JSON.stringify(rawOrden),
+    });
+    meliSvc.meliOrdenRepo.create({
+      tienda_id: cfg.id,
+      meli_order_id: 7002,
+      status: 'paid',
+      date_created: '2026-12-02 10:00:00',
+      total_amount: 25000,
+      shipping_cost: 0,
+      sync_estado: 'pendiente',
+      shipping_json: JSON.stringify({ receiver_address: { state: { name: 'Córdoba' } } }),
+      raw_json: JSON.stringify(rawOrden),
+    });
+
+    const ana = meliSvc.getMeliAnalytics({});
+    assert.equal(ana.kpis.total_ordenes, 2);
+    assert.equal(ana.kpis.ordenes_pagas, 2);
+    assert.equal(ana.kpis.facturacion_total, 50000);
+    assert.equal(ana.kpis.ticket_promedio, 25000);
+    assert.equal(ana.kpis.comisiones_total, 6000);
+    assert.equal(ana.kpis.envios_total, 1000);
+    assert.equal(ana.por_estado.find(e => e.estado === 'paid').count, 2);
+    assert.equal(ana.top_productos[0].cantidad, 4);
+    assert.equal(ana.top_productos[0].importe, 50000);
+    assert.ok(ana.por_provincia.some(p => p.provincia === 'Buenos Aires'));
+    assert.equal(ana.alertas.sin_cobro_count, 1);
+    assert.equal(ana.alertas.sin_venta_count, 1);
+  });
+});

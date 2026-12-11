@@ -14,6 +14,7 @@ import {
   runMeliPollingCycleForCurrentDb,
   syncStockPreciosMeli,
   listMeliOrdenes,
+  getMeliAnalytics,
   listMeliPublicaciones,
   vincularPublicacionMeli,
   desvincularPublicacionMeli,
@@ -47,6 +48,11 @@ router.get('/api/meli/oauth/callback', async ({ query, res, user }) => {
   res.end();
 });
 
+router.get('/api/meli/analytics', ({ query }) => getMeliAnalytics({
+  desde: query.get('desde') || '',
+  hasta: query.get('hasta') || '',
+  tienda_id: Number(query.get('tienda_id')) || null,
+}));
 router.get('/api/meli/ordenes', ({ query }) => listMeliOrdenes({ tienda_id: Number(query.get('tienda_id')) || null }));
 router.post('/api/meli/ordenes/:id/crear-venta', ({ params, user }) => crearVentaDesdeOrdenMeli(Number(params.id), user), { status: 200 });
 router.get('/api/meli/publicaciones', ({ query }) => listMeliPublicaciones({ tienda_id: Number(query.get('tienda_id')) || null }));

@@ -827,3 +827,66 @@ test('Mercado Pago: conciliacion agrupada de liquidaciones del extracto', async 
     assert.equal(resumenes[0].saldo_final, 10800);
   });
 });
+
+test('Mercado Pago: analitica agrega ingresos por medio/rubro y excluye egresos', async () => {
+  await withIsolatedDb(async () => {
+    saveMpConfig({
+      nombre_cuenta: 'Cuenta Principal',
+      access_token: 'APP_USR-test-analytics',
+      activo: 1,
+    });
+    const svc = new MercadoPagoService({ sleepImpl: async () => {} });
+    const cfg = svc.getMpConfig({ unmask: true });
+
+    const csvPagos = [
+      'payment_id;order_id;external_reference;fecha_creacion;fecha_liberacion;estado;medio_pago;cuotas;productos;bruto;comision_mp;costo_cuotas;impuestos;neto_recibido',
+      '9101;;REF-A;2026-11-10 10:00:00;2026-11-11 00:00:00;approved;master;1;Prod A;6000;600;0;100;5300',
+      '9102;;REF-B;2026-11-10 11:00:00;2026-11-11 00:00:00;approved;master;1;Prod B;4800;480;0;0;4320',
+    ].join('\n');
+    svc.importarPagosCsv({ csvText: csvPagos, cuenta_id: cfg.id });
+
+    new BaseRepository({ model: MODELS.mp_pagos }).create({
+      cuenta_id: cfg.id,
+      payment_id: '9103',
+      external_reference: '',
+      order_id: '',
+      estado: 'approved',
+      medio_pago: 'account_money',
+      tipo_medio: 'account_money',
+      cuotas: 1,
+      descripcion: 'Facebk *test',
+      fecha_creacion: '2026-11-12 10:00:00',
+      fecha_liberacion: '2026-11-12 00:00:00',
+      bruto: 35000,
+      comision_mp: 0,
+      costo_cuotas: 0,
+      impuestos: 0,
+      costo_envio: 0,
+      neto_recibido: 35000,
+      sentido: 'egreso',
+      sync_estado: 'sincronizado',
+    });
+
+    svc.importarExtractoCsv({
+      csvText: SETTLEMENT_CSV,
+      cuenta_id: cfg.id,
+      mapa_descripciones: { 333: { descripcion: 'Facebk *abc123', ref: '' } },
+    });
+
+    const ana = svc.getMpAnalytics({ desde: '2026-11-01', hasta: '2026-12-31' });
+    assert.equal(ana.kpis.operaciones_ingreso, 2);
+    assert.equal(ana.kpis.operaciones_egreso, 1);
+    assert.equal(ana.kpis.bruto_total, 10800);
+    assert.equal(ana.kpis.neto_total, 9620);
+    assert.equal(ana.kpis.deducciones_total, 1180);
+    assert.equal(ana.kpis.gastos_egresos_total, 35000);
+    assert.equal(ana.por_medio.length, 1);
+    assert.equal(ana.por_medio[0].medio, 'master');
+    assert.equal(ana.por_medio[0].count, 2);
+    assert.ok(ana.por_rubro.some(r => r.categoria === RUBROS_MP.PUBLICIDAD && r.egresos === 1000));
+    assert.equal(ana.serie_diaria.length, 1);
+    assert.equal(ana.serie_diaria[0].neto, 9620);
+    assert.equal(ana.alertas.sin_vincular_count, 2);
+    assert.equal(ana.alertas.egresos_count, 1);
+  });
+});

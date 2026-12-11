@@ -1,6 +1,6 @@
 import { api, toast } from '../../../lib/api.js';
 import { esc, fmtMoney, fmtNum, renderActionBtn } from '../../../lib/format.js';
-import { mountPageView, renderKpiStrip, renderDataTable, createModal } from '../../../lib/engine/index.js';
+import { mountPageView, renderKpiStrip, renderDataTable, renderSpreadsheetTable, createModal } from '../../../lib/engine/index.js';
 
 function estadoBadge(estado) {
   const s = String(estado || '').toLowerCase();
@@ -90,7 +90,7 @@ export async function renderMeliView() {
   let pubQuickFilter = 'all';
 
   const loadAll = async () => {
-    const [config, ordenes, publicaciones, logs, diarios, cuentas, metodosPago, listasPrecios, ubicaciones, productos] = await Promise.all([
+    const [config, ordenes, publicaciones, logs, diarios, cuentas, metodosPago, listasPrecios, ubicaciones, productos, analytics] = await Promise.all([
       api('/api/meli/config').catch(() => ({})),
       api('/api/meli/ordenes').catch(() => []),
       api('/api/meli/publicaciones').catch(() => []),
@@ -101,14 +101,15 @@ export async function renderMeliView() {
       api('/api/listas-precios').catch(() => []),
       api('/api/ubicaciones').catch(() => []),
       api('/api/productos').catch(() => []),
+      api('/api/meli/analytics').catch(() => ({})),
     ]);
-    return { config, ordenes, publicaciones, logs, diarios, cuentas, metodosPago, listasPrecios, ubicaciones, productos };
+    return { config, ordenes, publicaciones, logs, diarios, cuentas, metodosPago, listasPrecios, ubicaciones, productos, analytics };
   };
 
   let state = await loadAll();
 
   const draw = () => {
-    const { config, ordenes, publicaciones, logs, diarios, cuentas, metodosPago, listasPrecios, ubicaciones, productos } = state;
+    const { config, ordenes, publicaciones, logs, diarios, cuentas, metodosPago, listasPrecios, ubicaciones, productos, analytics } = state;
 
     const kpiHtml = renderKpiStrip([
       { label: 'Estado', value: Number(config.activo) ? 'Activo' : 'Inactivo', tone: Number(config.activo) ? 'ok' : 'muted' },
@@ -133,6 +134,38 @@ export async function renderMeliView() {
       active: publicaciones.filter(r => String(r.status || '').toLowerCase() === 'active').length,
       paused: publicaciones.filter(r => String(r.status || '').toLowerCase() === 'paused').length,
     };
+
+    const analiticaTabHtml = `
+      <div id="meli-analytics-kpis" class="mb-3"></div>
+      <div class="card mb-3">
+        <div class="card-header">
+          <div>
+            <h2>Alertas Operativas</h2>
+            <span class="muted text-sm">Órdenes pagas sin cobro, sin venta creada, productos sin vincular y errores de sincronización.</span>
+          </div>
+          <div class="actions">
+            <button type="button" class="btn btn-secondary" id="meli-ana-refresh">Actualizar analítica</button>
+          </div>
+        </div>
+        <div class="actions">
+          <span class="badge badge-warn">Sin cobro asociado: ${analytics?.alertas?.sin_cobro_count || 0}</span>
+          <span class="badge badge-warn">Sin venta creada: ${analytics?.alertas?.sin_venta_count || 0}</span>
+          <span class="badge badge-warn">Requieren vincular producto: ${analytics?.alertas?.sin_vincular_count || 0}</span>
+          <span class="badge badge-danger">Errores de sincronización: ${analytics?.alertas?.error_count || 0}</span>
+        </div>
+      </div>
+      <div class="form-grid">
+        <div class="card">
+          <div class="card-header"><h3>Top Productos</h3></div>
+          <div id="meli-ana-productos-sheet"></div>
+        </div>
+        <div class="card">
+          <div class="card-header"><h3>Provincias y Envíos</h3></div>
+          <div id="meli-ana-provincias-sheet" class="mb-3"></div>
+          <div id="meli-ana-envios-sheet"></div>
+        </div>
+      </div>
+    `;
 
     const ordenesTabHtml = `
       <div class="card">
@@ -323,12 +356,59 @@ export async function renderMeliView() {
       activeTab,
       onTabChange: (tabId) => { activeTab = tabId; },
       tabs: [
+        { id: 'analitica', label: 'Analítica', html: analiticaTabHtml },
         { id: 'ordenes', label: `Órdenes (${ordenes.length})`, html: ordenesTabHtml },
         { id: 'publicaciones', label: `Publicaciones (${publicaciones.length})`, html: pubsTabHtml },
         { id: 'logs', label: `Logs (${logs.length})`, html: logsTabHtml },
         { id: 'config', label: 'Configuración', html: configTabHtml },
       ],
       onAfterMount: () => {
+        const renderAnalyticsSection = (ana) => {
+          const k = ana?.kpis || {};
+          renderKpiStrip(root.querySelector('#meli-analytics-kpis'), [
+            { label: 'Facturación MeLi', value: fmtMoney(k.facturacion_total || 0), tone: 'primary' },
+            { label: 'Órdenes pagas', value: fmtNum(k.ordenes_pagas || 0), sub: `${fmtNum(k.total_ordenes || 0)} totales` },
+            { label: 'Ticket promedio', value: fmtMoney(k.ticket_promedio || 0) },
+            { label: 'Cobradas', value: fmtNum(k.cobrados_count || 0), sub: `Comisiones: ${fmtMoney(k.comisiones_total || 0)}` },
+          ]);
+          renderSpreadsheetTable(root.querySelector('#meli-ana-productos-sheet'), {
+            rows: ana?.top_productos || [],
+            compact: true,
+            readOnly: true,
+            columns: [
+              { key: 'sku', label: 'SKU', width: 110 },
+              { key: 'nombre', label: 'Producto', width: 220 },
+              { key: 'cantidad', label: 'Unid.', width: 70, align: 'right' },
+              { key: 'importe', label: 'Importe', width: 110, align: 'right', render: r => fmtMoney(r.importe) },
+            ],
+          });
+          renderSpreadsheetTable(root.querySelector('#meli-ana-provincias-sheet'), {
+            rows: ana?.por_provincia || [],
+            compact: true,
+            readOnly: true,
+            columns: [
+              { key: 'provincia', label: 'Provincia', width: 200 },
+              { key: 'count', label: 'Órdenes', width: 80, align: 'right' },
+              { label: 'Total', width: 110, align: 'right', render: r => fmtMoney(r.total) },
+            ],
+          });
+          renderSpreadsheetTable(root.querySelector('#meli-ana-envios-sheet'), {
+            rows: ana?.por_envio || [],
+            compact: true,
+            readOnly: true,
+            columns: [
+              { key: 'metodo', label: 'Logística', width: 200 },
+              { key: 'count', label: 'Órdenes', width: 80, align: 'right' },
+              { label: 'Costo envío', width: 110, align: 'right', render: r => fmtMoney(r.total) },
+            ],
+          });
+        };
+        renderAnalyticsSection(analytics);
+        root.querySelector('#meli-ana-refresh')?.addEventListener('click', async () => {
+          state = await loadAll();
+          draw();
+        });
+
         const ordHost = root.querySelector('#meli-ordenes-table');
         const renderOrdenesTable = () => {
           if (!ordHost) return;
