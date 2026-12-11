@@ -69,9 +69,43 @@ export const ENV = {
   LOG_DIR: process.env.LOG_DIR ? path.resolve(ROOT_DIR, process.env.LOG_DIR) : path.join(ROOT_DIR, 'logs'),
 };
 
-const hasExternalHost = ENV.ALLOWED_HOSTS.some(h => h !== 'localhost' && h !== '127.0.0.1');
-if (hasExternalHost && !ENV.COOKIE_SECURE) {
-  console.warn('[ENV][ADVERTENCIA] ALLOWED_HOSTS incluye hosts externos sin COOKIE_SECURE=true. Usá HTTPS + reverse proxy y activá COOKIE_SECURE=true.');
+/**
+ * Host local/privado: loopback, LAN, Tailscale (100.64.0.0/10 y *.ts.net) o
+ * hostname sin dominio (ej. `antonia`, `glados`). Esos despliegues corren por
+ * HTTP dentro de la red/tailnet — COOKIE_SECURE=true rompería la sesión ahí,
+ * porque el navegador no envía una cookie `Secure` sobre HTTP. La advertencia
+ * de abajo queda solo para hosts públicos o `*`, donde sí hace falta HTTPS.
+ */
+export function isLocalOrPrivateHost(rawHost) {
+  const host = String(rawHost || '').trim().toLowerCase().replace(/^\[|\]$/g, '');
+  const bare = host.includes(':') && (host.match(/:/g) || []).length === 1 ? host.split(':')[0] : host;
+  if (!bare || bare === '*') return false;
+  if (bare === 'localhost' || bare.endsWith('.localhost')) return true;
+  if (bare === '::1') return true;
+  if (!bare.includes('.') && !bare.includes(':')) return true;
+  if (/\.(local|lan|home|internal|intranet)$/.test(bare)) return true;
+  if (bare.endsWith('.ts.net')) return true;
+  const ipv4 = bare.match(/^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/);
+  if (ipv4) {
+    const octets = ipv4.slice(1).map(Number);
+    if (octets.some(octet => octet > 255)) return false;
+    const [a, b] = octets;
+    return a === 10 || a === 127
+      || (a === 172 && b >= 16 && b <= 31)
+      || (a === 192 && b === 168)
+      || (a === 100 && b >= 64 && b <= 127)
+      || (a === 169 && b === 254);
+  }
+  if (bare.includes(':')) {
+    const first = parseInt(bare.split(':')[0] || '0', 16);
+    return (first >= 0xfc00 && first <= 0xfdff) || (first >= 0xfe80 && first <= 0xfebf);
+  }
+  return false;
+}
+
+const externalHosts = ENV.ALLOWED_HOSTS.filter(h => !isLocalOrPrivateHost(h));
+if (externalHosts.length && !ENV.COOKIE_SECURE) {
+  console.warn(`[ENV][ADVERTENCIA] ALLOWED_HOSTS incluye hosts externos (${externalHosts.join(', ')}) sin COOKIE_SECURE=true. Usá HTTPS + reverse proxy y activá COOKIE_SECURE=true.`);
 }
 
 export function isAllowedHost(hostHeader) {

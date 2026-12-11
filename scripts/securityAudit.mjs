@@ -75,7 +75,7 @@ async function main() {
       criticals.push('[Host Header] ALLOWED_HOSTS=* en .env deshabilita la validación de Host.');
     }
     if (!/^\s*COOKIE_SECURE\s*=\s*true/im.test(envFileRaw)) {
-      infos.push('[Cookies] COOKIE_SECURE no está en true (esperado en localhost HTTP; obligatorio en true detrás de HTTPS/reverse proxy).');
+      infos.push('[Cookies] COOKIE_SECURE no está en true (esperado en localhost/LAN/Tailscale HTTP; obligatorio en true detrás de HTTPS/reverse proxy con hosts públicos).');
     }
   }
   if (/ALLOWED_HOSTS.*\*.*default/i.test(envJsRaw)) {
