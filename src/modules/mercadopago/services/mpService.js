@@ -1969,11 +1969,11 @@ export class MercadoPagoService {
 
     const qPagos = this.mpPagoRepo.query('mp').where('mp.estado', ESTADOS_PAGO_MP.APROBADO);
     if (cuenta_id) qPagos.where('mp.cuenta_id', Number(cuenta_id));
-    const pagosIngresos = qPagos.all().filter(p =>
+    const pagosIngresosTodos = qPagos.all().filter(p =>
       p.sentido !== SENTIDOS_MP.EGRESO
-      && !/facebk|facebook|meta ads|google ads|tiktok/i.test(String(p.descripcion || ''))
-      && enRango(p.fecha_creacion),
+      && !/facebk|facebook|meta ads|google ads|tiktok/i.test(String(p.descripcion || '')),
     );
+    const pagosIngresos = pagosIngresosTodos.filter(p => enRango(p.fecha_creacion));
     const qEgresos = this.mpPagoRepo.query('mp').where('mp.sentido', SENTIDOS_MP.EGRESO);
     if (cuenta_id) qEgresos.where('mp.cuenta_id', Number(cuenta_id));
     const pagosEgresos = qEgresos.all().filter(p => enRango(p.fecha_creacion));
@@ -2016,7 +2016,26 @@ export class MercadoPagoService {
     const movimientos = qMovs.all().filter(m => enRango(m.fecha));
     const resumenMovs = calcularResumenMp(movimientos);
 
+    const fechasPagos = pagosIngresosTodos.map(p => String(p.fecha_creacion || '').slice(0, 10)).filter(f => /^\d{4}-\d{2}-\d{2}$/.test(f)).sort();
+    const hastaEff = String(hasta || '').slice(0, 10) || fechasPagos[fechasPagos.length - 1] || '';
+    const desdeEff = String(desde || '').slice(0, 10) || (hastaEff ? new Date(new Date(`${hastaEff}T00:00:00Z`).getTime() - 29 * 86400000).toISOString().slice(0, 10) : '');
+    let brutoAnterior = 0;
+    if (desdeEff && hastaEff) {
+      const diasVentana = Math.max(1, Math.round((new Date(`${hastaEff}T00:00:00Z`) - new Date(`${desdeEff}T00:00:00Z`)) / 86400000) + 1);
+      const prevHasta = new Date(new Date(`${desdeEff}T00:00:00Z`).getTime() - 86400000).toISOString().slice(0, 10);
+      const prevDesde = new Date(new Date(`${desdeEff}T00:00:00Z`).getTime() - diasVentana * 86400000).toISOString().slice(0, 10);
+      for (const p of pagosIngresosTodos) {
+        const f = String(p.fecha_creacion || '').slice(0, 10);
+        if (f >= prevDesde && f <= prevHasta) brutoAnterior += Number(p.bruto || 0);
+      }
+    }
+    brutoAnterior = round2(brutoAnterior);
+
     return {
+      comparativo: {
+        total_anterior: brutoAnterior,
+        variacion_pct: brutoAnterior > 0 ? Number((((round2(bruto) - brutoAnterior) / brutoAnterior) * 100).toFixed(1)) : null,
+      },
       kpis: {
         operaciones_ingreso: pagosIngresos.length,
         operaciones_egreso: pagosEgresos.length,

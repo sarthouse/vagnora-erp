@@ -1126,7 +1126,8 @@ export function startMeliPollingWorker() {
 export function getMeliAnalytics({ desde = '', hasta = '', tienda_id = null } = {}) {
   const q = meliOrdenRepo.query('mo');
   if (tienda_id) q.where('mo.tienda_id', Number(tienda_id));
-  const rows = q.all().filter(r => {
+  const todas = q.all();
+  const rows = todas.filter(r => {
     const f = String(r.date_created || '').slice(0, 10);
     if (desde && f && f < desde) return false;
     if (hasta && f && f > hasta) return false;
@@ -1149,6 +1150,7 @@ export function getMeliAnalytics({ desde = '', hasta = '', tienda_id = null } = 
   const porProvincia = new Map();
   const topProductos = new Map();
   const porEnvio = new Map();
+  const serieDiaria = new Map();
 
   for (const r of rows) {
     const st = String(r.status || 'unknown');
@@ -1172,10 +1174,11 @@ export function getMeliAnalytics({ desde = '', hasta = '', tienda_id = null } = 
     }
 
     const raw = parse(r.raw_json, {});
+    let feeRow = 0;
     for (const oi of (Array.isArray(raw.order_items) ? raw.order_items : [])) {
       const qty = Number(oi.quantity || 1);
       const fee = Number(oi.sale_fee || 0) * qty;
-      if (!skipFact.has(st)) comisionesTotal += fee;
+      if (!skipFact.has(st)) { comisionesTotal += fee; feeRow += fee; }
       const item = oi.item || {};
       const key = `${item.seller_sku || item.seller_custom_field || ''}|${item.title || item.id || 'Producto'}`;
       const p = topProductos.get(key) || {
@@ -1187,6 +1190,18 @@ export function getMeliAnalytics({ desde = '', hasta = '', tienda_id = null } = 
       p.cantidad += qty;
       p.importe = Number((p.importe + Number(oi.unit_price || 0) * qty).toFixed(2));
       topProductos.set(key, p);
+    }
+
+    if (!skipFact.has(st)) {
+      const fechaDia = String(r.date_created || '').slice(0, 10);
+      if (fechaDia) {
+        const sd = serieDiaria.get(fechaDia) || { fecha: fechaDia, count: 0, facturacion: 0, comisiones: 0, envios: 0 };
+        sd.count++;
+        sd.facturacion = Number((sd.facturacion + total).toFixed(2));
+        sd.comisiones = Number((sd.comisiones + feeRow).toFixed(2));
+        sd.envios = Number((sd.envios + Number(r.shipping_cost || 0)).toFixed(2));
+        serieDiaria.set(fechaDia, sd);
+      }
     }
 
     const ship = parse(r.shipping_json, {});
@@ -1204,6 +1219,23 @@ export function getMeliAnalytics({ desde = '', hasta = '', tienda_id = null } = 
   }
 
   const validCount = rows.filter(r => !skipFact.has(String(r.status || ''))).length;
+
+  const fechasRows = todas.map(r => String(r.date_created || '').slice(0, 10)).filter(f => /^\d{4}-\d{2}-\d{2}$/.test(f)).sort();
+  const hastaEff = String(hasta || '').slice(0, 10) || fechasRows[fechasRows.length - 1] || '';
+  const desdeEff = String(desde || '').slice(0, 10) || (hastaEff ? new Date(new Date(`${hastaEff}T00:00:00Z`).getTime() - 29 * 86400000).toISOString().slice(0, 10) : '');
+  let totalAnterior = 0;
+  if (desdeEff && hastaEff) {
+    const diasVentana = Math.max(1, Math.round((new Date(`${hastaEff}T00:00:00Z`) - new Date(`${desdeEff}T00:00:00Z`)) / 86400000) + 1);
+    const prevHasta = new Date(new Date(`${desdeEff}T00:00:00Z`).getTime() - 86400000).toISOString().slice(0, 10);
+    const prevDesde = new Date(new Date(`${desdeEff}T00:00:00Z`).getTime() - diasVentana * 86400000).toISOString().slice(0, 10);
+    for (const r of todas) {
+      if (skipFact.has(String(r.status || ''))) continue;
+      const f = String(r.date_created || '').slice(0, 10);
+      if (f >= prevDesde && f <= prevHasta) totalAnterior += Number(r.total_amount || 0);
+    }
+  }
+  totalAnterior = Number(totalAnterior.toFixed(2));
+
   return {
     kpis: {
       total_ordenes: rows.length,
@@ -1213,6 +1245,11 @@ export function getMeliAnalytics({ desde = '', hasta = '', tienda_id = null } = 
       comisiones_total: Number(comisionesTotal.toFixed(2)),
       envios_total: Number(enviosTotal.toFixed(2)),
       cobrados_count: cobradosCount,
+    },
+    serie_diaria: [...serieDiaria.values()].sort((a, b) => a.fecha.localeCompare(b.fecha)),
+    comparativo: {
+      total_anterior: totalAnterior,
+      variacion_pct: totalAnterior > 0 ? Number((((facturacionTotal - totalAnterior) / totalAnterior) * 100).toFixed(1)) : null,
     },
     por_estado: [...porEstado.values()].sort((a, b) => b.count - a.count),
     top_productos: [...topProductos.values()].sort((a, b) => b.cantidad - a.cantidad).slice(0, 15),

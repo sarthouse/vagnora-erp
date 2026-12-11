@@ -1982,8 +1982,8 @@ export async function addWooPedidoNote(id, { note, customer_note = false } = {},
 export function getWooAnalytics({ desde = '', hasta = '', incluir_mock = false, tienda_id = null } = {}) {
   const q = wooPedidoRepo.query();
   if (tienda_id) q.where('tienda_id', Number(tienda_id));
-  const rows = q.all().filter(r => {
-    if (!incluir_mock && Number(r.es_mock) === 1) return false;
+  const todas = q.all().filter(r => incluir_mock || Number(r.es_mock) !== 1);
+  const rows = todas.filter(r => {
     const f = String(r.date_created || '').slice(0, 10);
     if (desde && f && f < desde) return false;
     if (hasta && f && f > hasta) return false;
@@ -2008,6 +2008,7 @@ export function getWooAnalytics({ desde = '', hasta = '', incluir_mock = false, 
   const porProvincia = new Map();
   const topCupones = new Map();
   const skusSinMapear = new Set();
+  const serieDiaria = new Map();
 
   for (const r of rows) {
     const st = String(r.status || 'unknown');
@@ -2030,6 +2031,15 @@ export function getWooAnalytics({ desde = '', hasta = '', incluir_mock = false, 
       facturacionTotal += total;
       enviosTotal += Number(r.shipping_total || 0);
       descuentosTotal += Number(r.discount_total || 0);
+      const fechaDia = String(r.date_created || '').slice(0, 10);
+      if (fechaDia) {
+        const sd = serieDiaria.get(fechaDia) || { fecha: fechaDia, count: 0, facturacion: 0, envios: 0, descuentos: 0 };
+        sd.count++;
+        sd.facturacion = Number((sd.facturacion + total).toFixed(2));
+        sd.envios = Number((sd.envios + Number(r.shipping_total || 0)).toFixed(2));
+        sd.descuentos = Number((sd.descuentos + Number(r.discount_total || 0)).toFixed(2));
+        serieDiaria.set(fechaDia, sd);
+      }
     }
 
     const parse = (s, fb) => { try { return JSON.parse(s || ''); } catch { return fb; } };
@@ -2080,6 +2090,23 @@ export function getWooAnalytics({ desde = '', hasta = '', incluir_mock = false, 
   }
 
   const validCount = rows.filter(r => !skipFactStatuses.has(String(r.status || ''))).length;
+
+  const fechasRows = todas.map(r => String(r.date_created || '').slice(0, 10)).filter(f => /^\d{4}-\d{2}-\d{2}$/.test(f)).sort();
+  const hastaEff = String(hasta || '').slice(0, 10) || fechasRows[fechasRows.length - 1] || '';
+  const desdeEff = String(desde || '').slice(0, 10) || (hastaEff ? new Date(new Date(`${hastaEff}T00:00:00Z`).getTime() - 29 * 86400000).toISOString().slice(0, 10) : '');
+  let totalAnterior = 0;
+  if (desdeEff && hastaEff) {
+    const diasVentana = Math.max(1, Math.round((new Date(`${hastaEff}T00:00:00Z`) - new Date(`${desdeEff}T00:00:00Z`)) / 86400000) + 1);
+    const prevHasta = new Date(new Date(`${desdeEff}T00:00:00Z`).getTime() - 86400000).toISOString().slice(0, 10);
+    const prevDesde = new Date(new Date(`${desdeEff}T00:00:00Z`).getTime() - diasVentana * 86400000).toISOString().slice(0, 10);
+    for (const r of todas) {
+      if (skipFactStatuses.has(String(r.status || ''))) continue;
+      const f = String(r.date_created || '').slice(0, 10);
+      if (f >= prevDesde && f <= prevHasta) totalAnterior += Number(r.total || 0);
+    }
+  }
+  totalAnterior = Number(totalAnterior.toFixed(2));
+
   return {
     kpis: {
       total_pedidos: rows.length,
@@ -2093,6 +2120,11 @@ export function getWooAnalytics({ desde = '', hasta = '', incluir_mock = false, 
       cobrados_count: cobradosCount,
       pedidos_backorder: pedidosBackorder,
       pedidos_error: pedidosError,
+    },
+    serie_diaria: [...serieDiaria.values()].sort((a, b) => a.fecha.localeCompare(b.fecha)),
+    comparativo: {
+      total_anterior: totalAnterior,
+      variacion_pct: totalAnterior > 0 ? Number((((facturacionTotal - totalAnterior) / totalAnterior) * 100).toFixed(1)) : null,
     },
     por_estado: [...porEstado.values()].sort((a, b) => b.count - a.count),
     top_productos: [...topProductos.values()].sort((a, b) => b.cantidad - a.cantidad).slice(0, 15),
