@@ -14,6 +14,7 @@ import { CRM_MODELS } from './crm/models.js';
 import { ETIQUETAS_MODELS } from './etiquetas/models.js';
 import { WOO_MODELS } from './woocommerce/models.js';
 import { MELI_MODELS } from './mercadolibre/models.js';
+import { MP_MODELS } from './mercadopago/models.js';
 import { PROYECTOS_MODELS } from './proyectos/models.js';
 
 export function registerCoreManifests(registry = defaultModuleRegistry) {
@@ -310,6 +311,21 @@ export function registerCoreManifests(registry = defaultModuleRegistry) {
     aclRules: [
       { prefixes: ['/api/meli/config', '/api/meli/oauth'], read: 'sistema.config', write: 'sistema.config' },
       { prefixes: ['/api/meli'], read: 'ventas.ver', write: 'ventas.editar' },
+    ],
+  });
+  registry.register({
+    id: 'mercadopago',
+    name: 'Mercado Pago (Extracto y Pagos)',
+    category: 'Canales y Extensiones',
+    description: 'Extracto de cuenta (settlement_report) y pagos espejo de Mercado Pago, con clasificación por rubro, comisiones e impuestos.',
+    kind: MODULE_KINDS.APP,
+    requires: ['tesoreria', 'contabilidad'],
+    models: MP_MODELS,
+    permissions: ['tesoreria.ver', 'tesoreria.editar', 'sistema.config'],
+    routePrefixes: ['/api/mercadopago'],
+    aclRules: [
+      { prefixes: ['/api/mercadopago/config'], read: 'sistema.config', write: 'sistema.config' },
+      { prefixes: ['/api/mercadopago'], read: 'tesoreria.ver', write: 'tesoreria.editar' },
     ],
   });
 

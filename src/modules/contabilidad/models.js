@@ -62,12 +62,15 @@ export const CONTABILIDAD_MODELS = {
       descripcion: { type: 'TEXT', notNull: true, default: '' },
       referencia: { type: 'TEXT', default: '' },
       monto: { type: 'REAL', notNull: true, default: 0 },
+      saldo_parcial: { type: 'REAL', notNull: true, default: 0 },
+      periodo: { type: 'TEXT', default: '' },
       estado: { type: 'TEXT', notNull: true, default: 'pendiente', enum: ['pendiente', 'conciliado', 'ignorado'] },
       entidad_tipo: { type: 'TEXT', default: '' },
       entidad_id: { type: 'INTEGER' },
       fecha_conciliacion: { type: 'TEXT', default: '' },
     },
     indexes: [{ name: 'idx_extracto_cta_est', columns: ['cuenta_id', 'estado', 'fecha'] }],
+    constraints: ['UNIQUE(cuenta_id, fecha, descripcion, referencia, monto, saldo_parcial)'],
   },
 
   cierres_ejercicio: {

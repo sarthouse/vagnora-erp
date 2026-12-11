@@ -18,6 +18,7 @@ const cierreRepo = new BaseRepository({ model: MODELS.cierres_ejercicio });
 const cobroRepo = new BaseRepository({ model: MODELS.cobros });
 const pagoRepo = new BaseRepository({ model: MODELS.pagos });
 const asientoLineaRepo = new BaseRepository({ model: MODELS.asiento_lineas });
+const cuentaRepo = new BaseRepository({ model: MODELS.cuentas });
 
 // ═══════════════════════════════════════════════════════════════════════════════
 // 1. POSICIÓN MENSUAL DE IVA (F.2002)
@@ -142,11 +143,76 @@ export function listExtractoMovimientos({ cuenta_id, estado, desde, hasta } = {}
   return qb.all();
 }
 
+function claveExtracto(fila) {
+  return [
+    String(fila.fecha || ''),
+    String(fila.descripcion || ''),
+    String(fila.referencia || ''),
+    Number(fila.monto || 0).toFixed(2),
+    Number(fila.saldo_parcial || 0).toFixed(2),
+  ].join('|');
+}
+
+/**
+ * Persiste movimientos de extracto ya normalizados con deduplicación por
+ * clave natural `(fecha, descripcion, referencia, monto, saldo_parcial)`:
+ * reimportar el mismo extracto no duplica líneas. Si se informa
+ * `saldo_inicial` + `periodo`, valida la continuidad con el último
+ * movimiento de extracto de períodos anteriores de la misma cuenta.
+ */
+export function importarExtractoMovimientos({ cuenta_id, movimientos = [], periodo = '', saldo_inicial = null } = {}) {
+  const ctaId = Number(cuenta_id);
+  if (!ctaId) throw new Error('Seleccioná una cuenta bancaria');
+  if (!cuentaRepo.findById(ctaId)) throw new Error('Cuenta bancaria no encontrada');
+
+  if (saldo_inicial !== null && saldo_inicial !== undefined && periodo) {
+    const previo = extractoRepo.query('e')
+      .where('e.cuenta_id', ctaId)
+      .where('e.periodo', '<', String(periodo))
+      .orderBy('e.fecha', 'DESC')
+      .orderBy('e.id', 'DESC')
+      .get();
+    if (previo && Math.abs(Number(previo.saldo_parcial || 0) - Number(saldo_inicial)) > 0.05) {
+      throw new Error(`Continuidad de saldo interrumpida antes de ${periodo}: el extracto anterior cerró en ${previo.saldo_parcial} y este abre en ${saldo_inicial}.`);
+    }
+  }
+
+  const existentes = new Set(
+    extractoRepo.findWhere({ cuenta_id: ctaId }).map(claveExtracto),
+  );
+  let imported = 0;
+  let duplicados = 0;
+  extractoRepo.transaction(() => {
+    for (const mov of movimientos) {
+      const fila = {
+        cuenta_id: ctaId,
+        fecha: String(mov.fecha || ''),
+        descripcion: String(mov.descripcion || 'Movimiento bancario'),
+        referencia: String(mov.referencia || ''),
+        monto: Number(Number(mov.monto || 0).toFixed(2)),
+        saldo_parcial: Number(Number(mov.saldo_parcial || 0).toFixed(2)),
+        periodo: String(mov.periodo || periodo || ''),
+        estado: 'pendiente',
+      };
+      extractoRepo.validate(fila);
+      const clave = claveExtracto(fila);
+      if (existentes.has(clave)) {
+        duplicados++;
+        continue;
+      }
+      extractoRepo.create(fila);
+      existentes.add(clave);
+      imported++;
+    }
+  });
+  return { imported, duplicados, total: movimientos.length };
+}
+
 export function importarExtractoCsv({ cuenta_id, contenido } = {}) {
   const ctaId = Number(cuenta_id);
   if (!ctaId) throw new Error('Seleccioná una cuenta bancaria');
   const lines = String(contenido || '').split(/\r?\n/).map(l => l.trim()).filter(Boolean);
-  let imported = 0;
+  const movimientos = [];
 
   for (const line of lines) {
     const cols = line.split(/[;\t,]/).map(c => c.trim());
@@ -176,17 +242,16 @@ export function importarExtractoCsv({ cuenta_id, contenido } = {}) {
     }
     if (!Number.isFinite(monto) || monto === 0) continue;
 
-    extractoRepo.create({
-      cuenta_id: ctaId,
+    movimientos.push({
       fecha,
       descripcion,
       referencia,
       monto: Number(monto.toFixed(2)),
-      estado: 'pendiente',
+      saldo_parcial: 0,
+      periodo: fecha.slice(0, 7),
     });
-    imported++;
   }
-  return { imported };
+  return importarExtractoMovimientos({ cuenta_id: ctaId, movimientos });
 }
 
 export function listMovimientosSistemaCuenta(cuenta_id) {

@@ -145,6 +145,38 @@ export const ESTADOS_CAJA_SESION = Object.freeze({
   CERRADA: 'Cerrada',
 });
 
+export const RUBROS_MP = Object.freeze({
+  PUBLICIDAD: 'Publicidad / Ads',
+  IMPUESTOS: 'Impuestos / ARCA',
+  SOFTWARE: 'Software / Servicios',
+  VENTAS_MELI: 'Ventas Mercado Libre',
+  TRANSFERENCIA_BANCARIA: 'Transferencia Bancaria',
+  RENDIMIENTOS: 'Rendimientos Cuenta',
+  COBROS_RECIBIDOS: 'Cobros / Transferencias Recibidas',
+  PAGOS_ENVIADOS: 'Pagos / Transferencias Enviadas',
+  OTROS: 'Otros Movimientos',
+});
+
+export const SENTIDOS_MP = Object.freeze({
+  INGRESO: 'ingreso',
+  EGRESO: 'egreso',
+});
+
+export const ESTADOS_MP_SYNC = Object.freeze({
+  PENDIENTE: 'pendiente',
+  SINCRONIZADO: 'sincronizado',
+  ERROR: 'error',
+});
+
+export const ESTADOS_PAGO_MP = Object.freeze({
+  APROBADO: 'approved',
+  PENDIENTE: 'pending',
+  EN_REVISION: 'in_process',
+  RECHAZADO: 'rejected',
+  CANCELADO: 'cancelled',
+  DEVUELTO: 'refunded',
+});
+
 export const TIPOS_OPERACION_STOCK = Object.freeze({
   RECEPCION: 'recepcion',
   RECEPCION_COMPRA: 'recepcion_compra',

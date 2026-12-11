@@ -32,7 +32,7 @@ flowchart TD
 | `src/core/` | `BaseRepository.js` (CRUD tipado, auditoría, `SAVEPOINT`), `QueryBuilder.js` (SQL parametrizado con whitelisting), `schemaBuilder.js` (DDL desde `MODELS`), `stateMachine.js`, `eventBus.js`, `moduleRegistry.js`, `logger.js` y `print/` (`BasePrintDocument`, `pdfBuilder`, `PdfTheme`) |
 | `src/db/` | `models.js` (agregador de `src/modules/*/models.js`), `schema.js` + `migrations.js` (migración idempotente al abrir base), `seed.js` (`seedBase` vs `seedDemo`), `connection.js` (pool por archivo + `AsyncLocalStorage`, aislado en `os.tmpdir()` en tests) |
 | `src/routes/` | `api.js` (pipeline HTTP, gate de módulos activos, REST API `/api/v1/*` con API Keys y booleanos nativos) y `http.js` (`json`, `parseBody`, `parsePaginationParams`, `serializeApiBooleans`, `handlePdfPrint`) |
-| `src/modules/` | Arquitectura **Monolito Modular Vertical**: cada dominio (`base`, `contactos`, `inventario`, `tesoreria`, `contabilidad`, `compras`, `ventas`, `mrp`, `afip`, `rrhh`, `pos`, `crm`, `etiquetas`, `proyectos`, `woocommerce`, `mercadolibre`, etc.) agrupa `models.js`, `services/`, `routes/`, `print/` e `index.js`, orquestados por `manifests.js`, `ModuleRegistry` (DAG 17 módulos), `routeRegistry.js` y `domainEvents.js` |
+| `src/modules/` | Arquitectura **Monolito Modular Vertical**: cada dominio (`base`, `contactos`, `inventario`, `tesoreria`, `contabilidad`, `compras`, `ventas`, `mrp`, `afip`, `rrhh`, `pos`, `crm`, `etiquetas`, `proyectos`, `woocommerce`, `mercadolibre`, `mercadopago`, etc.) agrupa `models.js`, `services/`, `routes/`, `print/` e `index.js`, orquestados por `manifests.js`, `ModuleRegistry` (DAG 18 módulos), `routeRegistry.js` y `domainEvents.js` |
 
 ---
 
@@ -122,4 +122,4 @@ El frontend es una Single Page Application en **Vanilla ESM** sin bundler ni fra
   - `CrmComunicacionesService` + `crmChannelAdapters.js` (Outbox idempotente con `FluentCRM`, `Mailchimp`, `WhatsApp`, `Telegram` y supresión `opt-out`).
   - `CrmAnalyticsService` (embudo, Pareto de pérdidas, ventas por canal, RFM y campañas de reactivación).
   - `ComisionService` (`COMISION_SM`), vínculo unificado `Contacto ↔ Usuario ↔ Empleado`, cálculo por producto/categoría y liquidación dual a Nómina o Proveedores.
-- **Cobertura de Arquitectura:** 61 servicios POO+DI (`0` pendientes procedurales en `scripts/auditRules.mjs`), 17 módulos DAG (0 ciclos) y 175 tests automatizados.
+- **Cobertura de Arquitectura:** 62 servicios POO+DI (`0` pendientes procedurales en `scripts/auditRules.mjs`), 18 módulos DAG (0 ciclos) y 187 tests automatizados.

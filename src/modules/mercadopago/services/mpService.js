@@ -1,0 +1,1415 @@
+import { BaseRepository } from '../../../core/BaseRepository.js';
+import { MODELS } from '../../../db/models.js';
+import { MP_SYNC_SM, RUBROS_MP, SENTIDOS_MP, ESTADOS_MP_SYNC, ESTADOS_VENTA, ESTADOS_COBRO, ESTADOS_PAGO_MP, TIPOS_PLAN_CUENTA, NATURALEZAS_CUENTA, TIPOS_IMPUESTO } from '../../../core/stateMachine.js';
+import { importarExtractoMovimientos } from '../../contabilidad/services/contabilidadAvanzadaService.js';
+import { createCobro } from '../../tesoreria/services/tesoreriaService.js';
+import { getFacturaImputado } from '../../tesoreria/services/imputacionService.js';
+import { JURISDICCIONES_AR } from '../../../../public/lib/jurisdicciones.js';
+import { createLogger } from '../../../core/logger.js';
+
+const log = createLogger('mercadopago');
+
+export const mpConfigRepo = new BaseRepository({ model: MODELS.mp_config });
+export const mpMovRepo = new BaseRepository({ model: MODELS.mp_movimientos });
+export const mpPagoRepo = new BaseRepository({ model: MODELS.mp_pagos });
+export const mpLogRepo = new BaseRepository({ model: MODELS.mp_sync_logs });
+export const mpVentaRepo = new BaseRepository({ model: MODELS.ventas });
+export const mpMeliOrdenRepo = new BaseRepository({ model: MODELS.meli_ordenes });
+export const mpCobroRepo = new BaseRepository({ model: MODELS.cobros });
+export const mpPlanCuentaRepo = new BaseRepository({ model: MODELS.plan_cuentas });
+export const mpImpuestoConfigRepo = new BaseRepository({ table: 'impuestos_config' });
+
+const MP_API_BASE = 'https://api.mercadopago.com';
+const MASK_PREFIX = '****';
+const MAX_PAGINAS = 200;
+const SETTLEMENT_INTENTOS = 30;
+const SETTLEMENT_INTERVALO_MS = 5000;
+
+function nowIso() {
+  return new Date().toISOString().slice(0, 19).replace('T', ' ');
+}
+
+function fmtZ(date) {
+  return new Date(date).toISOString().slice(0, 19) + 'Z';
+}
+
+export function maskSecret(val) {
+  const s = String(val || '');
+  if (!s) return '';
+  if (s.length <= 6) return `${MASK_PREFIX}${s.slice(-2)}`;
+  return `${MASK_PREFIX}${s.slice(-4)}`;
+}
+
+function isMaskedValue(val) {
+  return String(val || '').startsWith(MASK_PREFIX);
+}
+
+/** Normaliza números en formato Mercado Pago (`1250.50`) o argentino (`1.250,50`). */
+export function parseNumeroAr(valor) {
+  if (typeof valor === 'number') return Number.isFinite(valor) ? valor : 0;
+  let s = String(valor ?? '').trim().replace(/\$/g, '').replace(/\s+/g, '');
+  if (!s) return 0;
+  const tieneComa = s.includes(',');
+  const tienePunto = s.includes('.');
+  if (tieneComa && tienePunto) s = s.replace(/\./g, '').replace(',', '.');
+  else if (tieneComa) s = s.replace(',', '.');
+  const n = Number(s);
+  return Number.isFinite(n) ? n : 0;
+}
+
+function normalizarFecha(valor) {
+  const s = String(valor || '').trim();
+  if (!s) return '';
+  return s.slice(0, 19).replace('T', ' ');
+}
+
+/** Anti CSV Formula Injection para textos libres (detalle, productos). */
+function sanitizarTextoCsv(texto) {
+  const t = String(texto ?? '');
+  const recortado = t.trim();
+  if (/^[=+\-@]/.test(recortado) && !/^[-+][\d.,\s]*$/.test(recortado)) return `'${t}`;
+  return t;
+}
+
+function parseFilasCsv(texto) {
+  const limpio = String(texto || '').replace(/^\uFEFF/, '');
+  if (!limpio.trim()) return [];
+  const primeraLinea = limpio.split(/\r?\n/)[0] || '';
+  const delim = (primeraLinea.match(/;/g) || []).length > (primeraLinea.match(/,/g) || []).length ? ';' : ',';
+  const filas = [];
+  let fila = [];
+  let celda = '';
+  let enComillas = false;
+  for (let i = 0; i < limpio.length; i++) {
+    const ch = limpio[i];
+    if (enComillas) {
+      if (ch === '"') {
+        if (limpio[i + 1] === '"') { celda += '"'; i++; }
+        else enComillas = false;
+      } else celda += ch;
+    } else if (ch === '"' && celda === '') {
+      enComillas = true;
+    } else if (ch === delim) {
+      fila.push(celda); celda = '';
+    } else if (ch === '\n') {
+      fila.push(celda); celda = '';
+      filas.push(fila); fila = [];
+    } else if (ch !== '\r') {
+      celda += ch;
+    }
+  }
+  if (celda !== '' || fila.length) { fila.push(celda); filas.push(fila); }
+  return filas;
+}
+
+function csvAObjetos(texto) {
+  const filas = parseFilasCsv(texto);
+  if (!filas.length) return [];
+  const headers = (filas[0] || []).map(h => String(h || '').trim());
+  return filas.slice(1)
+    .filter(fila => fila.some(c => String(c || '').trim() !== ''))
+    .map(fila => Object.fromEntries(headers.map((h, idx) => [h, fila[idx] ?? ''])));
+}
+
+/**
+ * Clasifica un movimiento del extracto en un rubro operativo, con la misma
+ * lógica que el prototipo Python de `utils/mp-reportes`.
+ * @param {{ detalle?: string, unidad?: string, medio?: string, sentido?: string }} datos
+ * @returns {string} Rubro de RUBROS_MP
+ */
+export function clasificarConceptoMp({ detalle = '', unidad = '', medio = '', sentido = '' } = {}) {
+  const texto = `${detalle} ${unidad} ${medio}`.toLowerCase();
+  if (texto.includes('facebk') || texto.includes('tiktok') || texto.includes('google')) return RUBROS_MP.PUBLICIDAD;
+  if (texto.includes('arca') || texto.includes('afip')) return RUBROS_MP.IMPUESTOS;
+  if (texto.includes('dux')) return RUBROS_MP.SOFTWARE;
+  if (texto.includes('mercado libre')) return RUBROS_MP.VENTAS_MELI;
+  if (texto.includes('bank_transfer') || texto.includes('bank transfer')) return RUBROS_MP.TRANSFERENCIA_BANCARIA;
+  if (String(detalle || '').trim() === 'Rendimientos') return RUBROS_MP.RENDIMIENTOS;
+  if (sentido === SENTIDOS_MP.INGRESO) return RUBROS_MP.COBROS_RECIBIDOS;
+  if (sentido === SENTIDOS_MP.EGRESO) return RUBROS_MP.PAGOS_ENVIADOS;
+  return RUBROS_MP.OTROS;
+}
+
+export function descripcionDesdePago(p = {}) {
+  const items = Array.isArray(p?.additional_info?.items) ? p.additional_info.items : [];
+  const desc = items
+    .map(i => (i?.title ? `${i.title} (x${i.quantity || 1})` : ''))
+    .filter(Boolean)
+    .join(' | ');
+  return desc || String(p?.description || '');
+}
+
+/**
+ * Procesa el CSV crudo de `settlement_report` y lo normaliza a filas de
+ * `mp_movimientos`, enriqueciendo el detalle con el mapa de pagos.
+ * @param {string} csvText
+ * @param {Record<string, { descripcion?: string, ref?: string }>} mapaDesc
+ * @returns {Array<object>}
+ */
+export function procesarMovimientosCsv(csvText, mapaDesc = {}) {
+  const registros = csvAObjetos(csvText);
+  const movimientos = registros.map((row) => {
+    const r = {};
+    for (const [k, v] of Object.entries(row)) {
+      if (k) r[String(k).trim().toUpperCase()] = typeof v === 'string' ? v.trim() : v;
+    }
+    const sourceId = String(r.SOURCE_ID || '-');
+    const medio = String(r.PAYMENT_METHOD_TYPE || 'rendimientos_o_ajuste');
+    const unidadNegocio = String(r.BUSINESS_UNIT || '');
+    const subUnidad = String(r.SUB_UNIT || '');
+    const unidad = unidadNegocio || subUnidad || 'Mercado Pago';
+    const montoNeto = parseNumeroAr(r.REAL_AMOUNT);
+
+    const sentido = montoNeto >= 0 ? SENTIDOS_MP.INGRESO : SENTIDOS_MP.EGRESO;
+    const infoExtra = mapaDesc[sourceId] || {};
+    let detalle = String(infoExtra.descripcion || '');
+    if (!detalle) {
+      if (!r.PAYMENT_METHOD_TYPE && montoNeto > 0) detalle = 'Rendimientos';
+      else if (medio === 'bank_transfer') detalle = 'Transferencia Bancaria (CVU/CBU)';
+      else detalle = `Movimiento ${medio}`;
+    }
+
+    return {
+      source_id: sourceId,
+      transaction_type: String(r.TRANSACTION_TYPE || 'SETTLEMENT'),
+      payment_method_type: medio,
+      fecha: normalizarFecha(r.TRANSACTION_DATE || r.SETTLEMENT_DATE || ''),
+      fecha_liquidacion: normalizarFecha(r.SETTLEMENT_DATE || ''),
+      fecha_liberacion: normalizarFecha(r.MONEY_RELEASE_DATE || ''),
+      unidad_negocio: unidadNegocio,
+      sub_unidad: subUnidad,
+      detalle: sanitizarTextoCsv(detalle),
+      referencia_externa: sanitizarTextoCsv(String(infoExtra.ref || sourceId)),
+      categoria: clasificarConceptoMp({ detalle, unidad, medio, sentido }),
+      sentido,
+      monto_bruto: parseNumeroAr(r.TRANSACTION_AMOUNT),
+      comision: parseNumeroAr(r.FEE_AMOUNT),
+      impuestos: parseNumeroAr(r.TAXES_AMOUNT),
+      monto_neto: montoNeto,
+      es_historico: 0,
+      sync_estado: ESTADOS_MP_SYNC.SINCRONIZADO,
+      raw_json: JSON.stringify(r),
+    };
+  });
+  movimientos.sort((a, b) => String(b.fecha).localeCompare(String(a.fecha)));
+  return movimientos;
+}
+
+/** Alias retrocompatible con el nombre del prototipo Python. */
+export const parseSettlementCsv = procesarMovimientosCsv;
+
+export function calcularResumenMp(movimientos = []) {
+  let ingresos = 0;
+  let egresos = 0;
+  let comisiones = 0;
+  let impuestos = 0;
+  const porCategoria = new Map();
+  for (const m of movimientos) {
+    const neto = Number(m.monto_neto || 0);
+    if (neto > 0) ingresos += neto; else egresos += Math.abs(neto);
+    comisiones += Math.abs(Number(m.comision || 0));
+    impuestos += Math.abs(Number(m.impuestos || 0));
+    const cat = String(m.categoria || RUBROS_MP.OTROS);
+    if (!porCategoria.has(cat)) porCategoria.set(cat, { cantidad: 0, ingresos: 0, egresos: 0 });
+    const bucket = porCategoria.get(cat);
+    bucket.cantidad += 1;
+    if (neto >= 0) bucket.ingresos += neto; else bucket.egresos += Math.abs(neto);
+  }
+  const ordenadas = [...porCategoria.entries()]
+    .sort((a, b) => (b[1].ingresos + b[1].egresos) - (a[1].ingresos + a[1].egresos));
+  return {
+    cantidad: movimientos.length,
+    ingresos_netos: ingresos,
+    egresos_netos: egresos,
+    flujo_neto: ingresos - egresos,
+    total_comisiones: comisiones,
+    total_impuestos: impuestos,
+    por_categoria: Object.fromEntries(ordenadas.map(([cat, datos]) => [cat, datos])),
+  };
+}
+
+export function calcularResumenPagos(pagos = []) {
+  const resumen = {
+    cantidad: pagos.length,
+    bruto: 0,
+    comision_mp: 0,
+    costo_cuotas: 0,
+    impuestos: 0,
+    costo_envio: 0,
+    neto_recibido: 0,
+    por_estado: {},
+  };
+  for (const p of pagos) {
+    resumen.bruto += Number(p.bruto || 0);
+    resumen.comision_mp += Number(p.comision_mp || 0);
+    resumen.costo_cuotas += Number(p.costo_cuotas || 0);
+    resumen.impuestos += Number(p.impuestos || 0);
+    resumen.costo_envio += Number(p.costo_envio || 0);
+    resumen.neto_recibido += Number(p.neto_recibido || 0);
+    const estado = String(p.estado || 'sin_estado');
+    resumen.por_estado[estado] = (resumen.por_estado[estado] || 0) + 1;
+  }
+  return resumen;
+}
+
+/**
+ * Normaliza un pago de `/v1/payments/search` a una fila de `mp_pagos`.
+ * Desglosa `fee_details` en comisión de Mercado Pago, costo de financiación
+ * (cuotas) e impuestos, igual que las columnas del CSV de órdenes de
+ * `utils/mp-reportes`.
+ * @param {object} p Pago crudo de Mercado Pago
+ * @param {{ es_historico?: number }} [opts]
+ * @returns {object}
+ */
+function normalizarSlug(texto) {
+  return String(texto || '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, ' ')
+    .trim();
+}
+
+function jurisdiccionDesdeSlug(slug) {
+  const texto = ` ${normalizarSlug(slug)} `;
+  for (const jur of JURISDICCIONES_AR) {
+    const candidatos = [jur.nombre, ...(jur.aliases || [])].map(normalizarSlug).filter(Boolean);
+    if (candidatos.some(c => texto.includes(` ${c} `) || texto.endsWith(` ${c}`))) return jur;
+  }
+  return null;
+}
+
+/**
+ * Clasifica los cargos de un pago (formato actual `charges_details`, con
+ * `fee_details` legacy como respaldo) separando percepciones sufridas
+ * (`tax_withholding_*`, listas para retenciones del cobro) de los impuestos
+ * de servicios digitales (costo, no pago a cuenta).
+ * @param {object} p Pago crudo de Mercado Pago
+ * @returns {{ comision_mp: number, costo_cuotas: number, costo_envio: number, impuestos: number, digital_monto: number, percepciones_monto: number, retenciones: Array<object> }}
+ */
+export function clasificarCargosMp(p = {}) {
+  const round2 = v => Number((Number(v) || 0).toFixed(2));
+  let comisionMp = 0;
+  let costoCuotas = 0;
+  let costoEnvio = 0;
+  let digitalMonto = 0;
+  const retenciones = [];
+  const bruto = Number(p.total_paid_amount ?? p.transaction_amount ?? 0);
+  const charges = Array.isArray(p.charges_details) && p.charges_details.length ? p.charges_details : null;
+  if (charges) {
+    for (const charge of charges) {
+      const montoOriginal = Number(charge?.amounts?.original ?? charge?.amount ?? 0);
+      const reembolsado = Number(charge?.amounts?.refunded ?? 0);
+      const monto = round2(montoOriginal - reembolsado);
+      const nombre = String(charge?.name || '').toLowerCase();
+      const tipo = String(charge?.type || '').toLowerCase();
+      if (tipo === 'coupon') continue;
+      if (tipo === 'shipping' || nombre.startsWith('shp_')) {
+        costoEnvio += monto;
+      } else if (nombre.startsWith('digital_services')) {
+        digitalMonto += monto;
+      } else if (tipo === 'tax' || nombre.includes('tax_withholding')) {
+        const sufijo = nombre.split('-').slice(1).join('-') || nombre;
+        const jur = jurisdiccionDesdeSlug(sufijo);
+        let nombreRet;
+        let codigoRegimen;
+        if (nombre.includes('sirtac') && nombre.includes('sobretasa')) {
+          nombreRet = `Percepción IIBB SIRTAC sobretasa${jur ? ` ${jur.nombre}` : ''}`;
+          codigoRegimen = 'SIRTAC-SOBRETASA';
+        } else if (nombre.includes('sirtac')) {
+          nombreRet = `Percepción IIBB SIRTAC${jur ? ` ${jur.nombre}` : ''}`;
+          codigoRegimen = 'SIRTAC';
+        } else if (nombre.includes('iibb')) {
+          nombreRet = `Percepción IIBB${jur ? ` ${jur.nombre}` : ''}`;
+          codigoRegimen = 'IIBB';
+        } else if (nombre.includes('debitos')) {
+          nombreRet = 'Percepción Impuesto a los Débitos y Créditos';
+          codigoRegimen = 'DEBITOS-CREDITOS';
+        } else {
+          nombreRet = `Retención ${sufijo.replace(/_/g, ' ')}`;
+          codigoRegimen = sufijo.toUpperCase();
+        }
+        retenciones.push({
+          nombre: nombreRet,
+          codigo_regimen: codigoRegimen,
+          jurisdiccion_codigo: jur?.codigo || '',
+          base_imponible: round2(charge?.base_amount ?? bruto),
+          alicuota: Number(Number(charge?.rate || 0).toFixed(4)),
+          monto,
+          charge_name: nombre,
+        });
+      } else if (nombre.includes('financing')) {
+        costoCuotas += monto;
+      } else {
+        comisionMp += monto;
+      }
+    }
+  } else {
+    for (const fee of Array.isArray(p.fee_details) ? p.fee_details : []) {
+      const monto = Math.abs(Number(fee?.amount ?? fee?.amounts?.original ?? 0));
+      const tipo = String(fee?.type || '').toLowerCase();
+      if (tipo.includes('financing')) costoCuotas += monto;
+      else if (tipo.includes('tax') || tipo.includes('withhold')) digitalMonto += monto;
+      else comisionMp += monto;
+    }
+  }
+  const percepcionesMonto = round2(retenciones.reduce((s, r) => s + r.monto, 0));
+  return {
+    comision_mp: round2(comisionMp),
+    costo_cuotas: round2(costoCuotas),
+    costo_envio: round2(costoEnvio),
+    digital_monto: round2(digitalMonto),
+    percepciones_monto: percepcionesMonto,
+    impuestos: round2(percepcionesMonto + digitalMonto),
+    retenciones,
+  };
+}
+
+export function normalizarPagoMp(p = {}, { es_historico = 0 } = {}) {
+  const cargos = clasificarCargosMp(p);
+  const comisionMp = cargos.comision_mp;
+  const costoCuotas = cargos.costo_cuotas;
+  const impuestos = cargos.impuestos;
+  const costoEnvio = cargos.costo_envio;
+  const bruto = Number(p.total_paid_amount ?? p.transaction_amount ?? 0);
+  const neto = Number(p.transaction_details?.net_received_amount ?? (bruto - comisionMp - costoCuotas - impuestos - costoEnvio));
+  return {
+    payment_id: String(p.id ?? ''),
+    order_id: String(p.order?.id ?? p.order_id ?? ''),
+    external_reference: sanitizarTextoCsv(String(p.external_reference || '')),
+    estado: String(p.status || ''),
+    medio_pago: String(p.payment_method_id || ''),
+    tipo_medio: String(p.payment_type_id || ''),
+    cuotas: Math.max(1, Number(p.installments || 1)),
+    descripcion: sanitizarTextoCsv(descripcionDesdePago(p)),
+    fecha_creacion: normalizarFecha(p.date_created || ''),
+    fecha_liberacion: normalizarFecha(p.money_release_date || p.transaction_details?.money_release_date || p.date_approved || ''),
+    bruto,
+    comision_mp: comisionMp,
+    costo_cuotas: costoCuotas,
+    impuestos,
+    costo_envio: costoEnvio,
+    neto_recibido: neto,
+    venta_id: null,
+    es_historico: es_historico ? 1 : 0,
+    sync_estado: ESTADOS_MP_SYNC.SINCRONIZADO,
+    raw_json: JSON.stringify(p),
+  };
+}
+
+/** Parsea el CSV de órdenes/pagos (`ordenes_mp_*.csv` de utils/mp-reportes). */
+export function parsePagosCsv(csvText) {
+  return csvAObjetos(csvText).map((row) => {
+    const r = {};
+    for (const [k, v] of Object.entries(row)) r[String(k).trim().toLowerCase()] = typeof v === 'string' ? v.trim() : v;
+    const bruto = parseNumeroAr(r.bruto);
+    const comisionMp = parseNumeroAr(r.comision_mp);
+    const costoCuotas = parseNumeroAr(r.costo_cuotas);
+    const impuestos = parseNumeroAr(r.impuestos);
+    const costoEnvio = parseNumeroAr(r.costo_envio ?? r.envio ?? 0);
+    const neto = r.neto_recibido !== undefined && String(r.neto_recibido).trim() !== ''
+      ? parseNumeroAr(r.neto_recibido)
+      : bruto - comisionMp - costoCuotas - impuestos - costoEnvio;
+    return {
+      payment_id: String(r.payment_id || ''),
+      order_id: String(r.order_id || ''),
+      external_reference: sanitizarTextoCsv(String(r.external_reference || '')),
+      estado: String(r.estado || ''),
+      medio_pago: String(r.medio_pago || ''),
+      tipo_medio: '',
+      cuotas: Math.max(1, Number(r.cuotas || 1)),
+      descripcion: sanitizarTextoCsv(String(r.productos || r.descripcion || '')),
+      fecha_creacion: normalizarFecha(r.fecha_creacion || ''),
+      fecha_liberacion: normalizarFecha(r.fecha_liberacion || ''),
+      bruto,
+      comision_mp: comisionMp,
+      costo_cuotas: costoCuotas,
+      impuestos,
+      costo_envio: costoEnvio,
+      neto_recibido: neto,
+      venta_id: null,
+      es_historico: 0,
+      sync_estado: ESTADOS_MP_SYNC.SINCRONIZADO,
+      raw_json: JSON.stringify(r),
+    };
+  });
+}
+
+/**
+ * Parsea el extracto mensual de cuenta de Mercado Pago (`YYYYMM.csv`
+ * descargado desde la web) validando el encabezado de resumen (créditos,
+ * débitos y saldo final) y la cadena de saldo parcial fila por fila, igual
+ * que el prototipo de `utils/resumen-cuenta`. NO es el CSV del API
+ * `settlement_report` (ese lo procesa `procesarMovimientosCsv`).
+ * @param {string} csvText
+ * @param {{ nombreArchivo?: string }} [opts]
+ * @returns {{ summary: object, movimientos: Array<object> }}
+ */
+export function parseExtractoMensualMpCsv(csvText, { nombreArchivo = '' } = {}) {
+  const filas = parseFilasCsv(csvText).filter(f => f.some(c => String(c || '').trim() !== ''));
+  if (filas.length < 4) {
+    throw new Error('Formato de extracto mensual de Mercado Pago no reconocido: se esperaban el encabezado de resumen y el detalle.');
+  }
+  const round2 = v => Number((Number(v) || 0).toFixed(2));
+  const hdr = filas[1] || [];
+  const initialBalance = parseNumeroAr(hdr[0]);
+  const credits = parseNumeroAr(hdr[1]);
+  const debits = parseNumeroAr(hdr[2]);
+  const finalBalance = parseNumeroAr(hdr[3]);
+
+  const movimientos = [];
+  let calcCredits = 0;
+  let calcDebits = 0;
+  let saldo = initialBalance;
+  filas.slice(3).forEach((cols, idx) => {
+    const filaN = idx + 4;
+    const fechaRaw = String(cols[0] || '').trim();
+    const m = fechaRaw.match(/^(\d{2})-(\d{2})-(\d{4})$/);
+    if (!m) throw new Error(`Fecha inválida en fila ${filaN} del extracto mensual: "${fechaRaw}".`);
+    const fecha = `${m[3]}-${m[2]}-${m[1]}`;
+    const descripcion = sanitizarTextoCsv(String(cols[1] || '').trim());
+    const referencia = String(cols[2] || '').trim();
+    const monto = round2(parseNumeroAr(cols[3]));
+    const saldoParcial = round2(parseNumeroAr(cols[4]));
+    if (monto > 0) calcCredits += monto;
+    else if (monto < 0) calcDebits += monto;
+    saldo = round2(saldo + monto);
+    if (Math.abs(saldo - saldoParcial) > 0.05) {
+      throw new Error(`Saldo parcial no coincide en fila ${filaN} (${fecha}): esperado ${saldo}, informado ${saldoParcial}.`);
+    }
+    movimientos.push({ fecha, descripcion, referencia, monto, saldo_parcial: saldoParcial, periodo: '' });
+  });
+
+  if (Math.abs(calcCredits - credits) > 0.05) {
+    throw new Error(`Total de créditos del encabezado no coincide: informado ${credits}, calculado ${round2(calcCredits)}.`);
+  }
+  if (Math.abs(calcDebits - debits) > 0.05) {
+    throw new Error(`Total de débitos del encabezado no coincide: informado ${debits}, calculado ${round2(calcDebits)}.`);
+  }
+  if (Math.abs(initialBalance + credits + debits - finalBalance) > 0.05) {
+    throw new Error(`Saldo final del encabezado no coincide: informado ${finalBalance}, calculado ${round2(initialBalance + credits + debits)}.`);
+  }
+
+  const matchArchivo = String(nombreArchivo || '').match(/(\d{4})(\d{2})\.csv$/i);
+  const periodo = matchArchivo ? `${matchArchivo[1]}-${matchArchivo[2]}` : (movimientos[0]?.fecha || '').slice(0, 7);
+  for (const mov of movimientos) mov.periodo = periodo;
+
+  return {
+    summary: {
+      periodo,
+      initialBalance: round2(initialBalance),
+      credits: round2(credits),
+      debits: round2(debits),
+      netFlow: round2(credits + debits),
+      finalBalance: round2(finalBalance),
+      txCount: movimientos.length,
+    },
+    movimientos,
+  };
+}
+
+export class MercadoPagoService {
+  /**
+   * @param {object} [deps]
+   * @param {BaseRepository} [deps.mpConfigRepo]
+   * @param {BaseRepository} [deps.mpMovRepo]
+   * @param {BaseRepository} [deps.mpPagoRepo]
+   * @param {BaseRepository} [deps.mpLogRepo]
+   * @param {Function} [deps.fetchImpl] Cliente HTTP inyectable (tests sin red)
+   * @param {Function} [deps.sleepImpl] Espera inyectable entre reintentos
+   */
+  constructor(deps = {}) {
+    this.mpConfigRepo = deps.mpConfigRepo || mpConfigRepo;
+    this.mpMovRepo = deps.mpMovRepo || mpMovRepo;
+    this.mpPagoRepo = deps.mpPagoRepo || mpPagoRepo;
+    this.mpLogRepo = deps.mpLogRepo || mpLogRepo;
+    this.mpVentaRepo = deps.mpVentaRepo || mpVentaRepo;
+    this.mpMeliOrdenRepo = deps.mpMeliOrdenRepo || mpMeliOrdenRepo;
+    this.mpCobroRepo = deps.mpCobroRepo || mpCobroRepo;
+    this.mpPlanCuentaRepo = deps.mpPlanCuentaRepo || mpPlanCuentaRepo;
+    this.mpImpuestoConfigRepo = deps.mpImpuestoConfigRepo || mpImpuestoConfigRepo;
+    this.fetchImpl = deps.fetchImpl || ((url, opts) => fetch(url, opts));
+    this.sleepImpl = deps.sleepImpl || (ms => new Promise(resolve => setTimeout(resolve, ms)));
+  }
+
+  _configRow(cuentaId = null) {
+    if (cuentaId) {
+      const row = this.mpConfigRepo.findById(Number(cuentaId));
+      if (!row) throw new Error('Cuenta de Mercado Pago no encontrada.');
+      return row;
+    }
+    return this.mpConfigRepo.query().orderBy('es_default', 'DESC').orderBy('id', 'ASC').get();
+  }
+
+  _resolverCuentaId(body = {}) {
+    const pedida = Number(body.cuenta_id || body.tienda_id || body.id || 0) || 0;
+    if (pedida) {
+      this._configRow(pedida);
+      return pedida;
+    }
+    const def = this.mpConfigRepo.query().orderBy('es_default', 'DESC').orderBy('id', 'ASC').get();
+    return def?.id || 0;
+  }
+
+  _maskConfigRow(row) {
+    return {
+      ...row,
+      access_token: row.access_token ? maskSecret(row.access_token) : '',
+      has_access_token: Boolean(row.access_token),
+    };
+  }
+
+  listMpCuentas() {
+    return this.mpConfigRepo.query()
+      .orderBy('es_default', 'DESC')
+      .orderBy('id', 'ASC')
+      .all()
+      .map(row => this._maskConfigRow(row));
+  }
+
+  deleteMpCuenta(id, user = null) {
+    const existing = this.mpConfigRepo.findById(Number(id));
+    if (!existing) throw new Error('Cuenta de Mercado Pago no encontrada.');
+    const eraDefault = Number(existing.es_default);
+    this.mpConfigRepo.delete(existing.id, user);
+    if (eraDefault) {
+      const next = this.mpConfigRepo.query().orderBy('id', 'ASC').get();
+      if (next) this.mpConfigRepo.update(next.id, { es_default: 1 }, user);
+    }
+    return { deleted: true, id: existing.id };
+  }
+
+  getMpConfig({ unmask = false, cuenta_id = null } = {}) {
+    const row = this._configRow(cuenta_id);
+    if (!row) {
+      return {
+        id: null,
+        nombre_cuenta: 'Cuenta Principal',
+        es_default: 1,
+        access_token: '',
+        has_access_token: false,
+        cuenta_tesoreria_id: null,
+        metodo_pago_id: null,
+        auto_crear_cobros: 0,
+        fecha_corte_historico: '',
+        ultimo_sync_at: '',
+        ultimo_sync_pagos_at: '',
+        activo: 0,
+      };
+    }
+    if (unmask) return row;
+    return this._maskConfigRow(row);
+  }
+
+  saveMpConfig(body = {}, user = null) {
+    const targetId = Number(body.cuenta_id || body.tienda_id || body.id || 0) || null;
+    const crearCuenta = Boolean(body.crear_cuenta || body.crear_tienda);
+    let cur;
+    if (crearCuenta) cur = {};
+    else if (targetId) cur = this._configRow(targetId);
+    else cur = this._configRow() || {};
+    const nombrePorDefecto = crearCuenta
+      ? `Cuenta ${this.mpConfigRepo.query().count() + 1}`
+      : 'Cuenta Principal';
+    const patch = {
+      nombre_cuenta: body.nombre_cuenta !== undefined
+        ? (String(body.nombre_cuenta || '').trim() || nombrePorDefecto)
+        : (cur.nombre_cuenta || nombrePorDefecto),
+      es_default: body.es_default !== undefined ? (body.es_default ? 1 : 0) : (cur.id ? (cur.es_default ?? 1) : 1),
+      cuenta_tesoreria_id: body.cuenta_tesoreria_id !== undefined
+        ? (body.cuenta_tesoreria_id ? Number(body.cuenta_tesoreria_id) : null)
+        : (cur.cuenta_tesoreria_id ?? null),
+      metodo_pago_id: body.metodo_pago_id !== undefined
+        ? (body.metodo_pago_id ? Number(body.metodo_pago_id) : null)
+        : (cur.metodo_pago_id ?? null),
+      auto_crear_cobros: body.auto_crear_cobros !== undefined
+        ? (body.auto_crear_cobros ? 1 : 0)
+        : (cur.auto_crear_cobros ?? 0),
+      fecha_corte_historico: body.fecha_corte_historico !== undefined
+        ? String(body.fecha_corte_historico || '').trim().slice(0, 10)
+        : (cur.fecha_corte_historico || ''),
+      activo: body.activo !== undefined ? (body.activo ? 1 : 0) : (cur.activo ?? 0),
+    };
+    if (body.access_token !== undefined && !isMaskedValue(body.access_token)) {
+      patch.access_token = String(body.access_token || '').trim();
+    }
+    let savedId = cur.id || null;
+    if (cur.id) {
+      this.mpConfigRepo.validate(patch, { partial: true });
+      this.mpConfigRepo.update(cur.id, patch, user);
+    } else {
+      this.mpConfigRepo.validate(patch);
+      savedId = this.mpConfigRepo.create(patch, user);
+    }
+    if (patch.es_default === 1 && savedId) {
+      for (const otra of this.mpConfigRepo.query().all()) {
+        if (otra.id !== savedId && Number(otra.es_default)) {
+          this.mpConfigRepo.update(otra.id, { es_default: 0 }, user);
+        }
+      }
+    }
+    return this.getMpConfig({ cuenta_id: savedId });
+  }
+
+  logMpSync({ direccion = 'inbound', entidad = '', referencia = '', estado = 'ok', mensaje = '', payload = null, cuenta_id = 0 } = {}) {
+    try {
+      this.mpLogRepo.create({
+        cuenta_id: Number(cuenta_id || 0),
+        direccion,
+        entidad: String(entidad || ''),
+        referencia: String(referencia || ''),
+        estado,
+        mensaje: String(mensaje || '').slice(0, 500),
+        payload_json: payload ? JSON.stringify(payload) : '{}',
+      });
+    } catch (err) {
+      log.warn('No se pudo guardar mp_sync_logs', { error: err.message });
+    }
+  }
+
+  _resolverToken(tokenBulto, cuentaId = null) {
+    const token = String(tokenBulto || '').trim();
+    if (token && !isMaskedValue(token)) return token;
+    const cfg = this._configRow(cuentaId);
+    if (!cfg?.access_token) {
+      throw new Error('Configurá el token de acceso de Mercado Pago antes de sincronizar.');
+    }
+    return String(cfg.access_token);
+  }
+
+  _esHistorico(fecha, cuentaId = null) {
+    const cfg = this._configRow(cuentaId);
+    const corte = String(cfg?.fecha_corte_historico || '').trim().slice(0, 10);
+    if (!corte || !fecha) return 0;
+    return String(fecha).slice(0, 10) < corte ? 1 : 0;
+  }
+
+  async _fetchJson(path, { token, method = 'GET', body = null, query = null } = {}) {
+    const url = new URL(`${MP_API_BASE}${path}`);
+    if (query) {
+      for (const [k, v] of Object.entries(query)) {
+        if (v !== undefined && v !== null) url.searchParams.set(k, String(v));
+      }
+    }
+    const headers = {
+      Authorization: `Bearer ${token}`,
+      Accept: 'application/json',
+    };
+    if (body) headers['Content-Type'] = 'application/json';
+    const res = await this.fetchImpl(url.toString(), {
+      method,
+      headers,
+      body: body ? JSON.stringify(body) : undefined,
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      const detalle = data?.message || data?.error || '';
+      throw new Error(detalle ? `${detalle} (HTTP ${res.status})` : `Mercado Pago respondió ${res.status} en ${path}`);
+    }
+    return data;
+  }
+
+  async testMpConnection(body = {}) {
+    const token = this._resolverToken(body?.access_token, body?.cuenta_id || body?.tienda_id || null);
+    const data = await this._fetchJson('/users/me', { token });
+    return {
+      ok: true,
+      usuario_id: data?.id ?? null,
+      nickname: data?.nickname || '',
+      site_id: data?.site_id || '',
+    };
+  }
+
+  _resolverRango(body = {}) {
+    const ahora = new Date();
+    const fin = body.fecha_fin ? new Date(body.fecha_fin) : new Date(ahora.getTime() - 5 * 60 * 1000);
+    if (Number.isNaN(fin.getTime())) throw new Error('Fecha de fin inválida para descargar el extracto.');
+    let inicio;
+    if (body.fecha_inicio) {
+      inicio = new Date(body.fecha_inicio);
+      if (Number.isNaN(inicio.getTime())) throw new Error('Fecha de inicio inválida para descargar el extracto.');
+    } else {
+      const dias = Math.max(1, Number(body.dias || 30));
+      inicio = new Date(fin.getTime() - dias * 86400000);
+      inicio.setUTCHours(0, 0, 0, 0);
+    }
+    if (inicio >= fin) throw new Error('El rango de fechas del extracto es inválido.');
+    return { inicio, fin };
+  }
+
+  async _descargarSettlementCsv(token, inicio, fin) {
+    const marcaSolicitud = Date.now();
+    const resSolicitud = await this.fetchImpl(`${MP_API_BASE}/v1/account/settlement_report`, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${token}`,
+        'Content-Type': 'application/json',
+        Accept: 'application/json',
+      },
+      body: JSON.stringify({
+        begin_date: fmtZ(inicio),
+        end_date: fmtZ(fin),
+      }),
+    });
+    if (![200, 201, 202].includes(resSolicitud.status)) {
+      const texto = await resSolicitud.text().catch(() => '');
+      throw new Error(`Error al solicitar el extracto (${resSolicitud.status}): ${texto.slice(0, 300)}`);
+    }
+
+    let nombreArchivo = null;
+    for (let intento = 1; intento <= SETTLEMENT_INTENTOS && !nombreArchivo; intento++) {
+      const archivos = await this._fetchJson('/v1/account/settlement_report/list', { token });
+      const lista = Array.isArray(archivos) ? archivos : [];
+      const ordenados = [...lista].sort((a, b) => String(b?.date_created || '').localeCompare(String(a?.date_created || '')));
+      for (const arch of ordenados) {
+        const fname = String(arch?.file_name || '');
+        const fTs = Date.parse(String(arch?.date_created || ''));
+        if (fname.endsWith('.csv') && !Number.isNaN(fTs) && fTs >= marcaSolicitud - 10000) {
+          nombreArchivo = fname;
+          break;
+        }
+      }
+      if (!nombreArchivo && intento < SETTLEMENT_INTENTOS) {
+        await this.sleepImpl(SETTLEMENT_INTERVALO_MS);
+      }
+    }
+    if (!nombreArchivo) throw new Error('Mercado Pago demoró demasiado en generar el extracto. Probá de nuevo en unos minutos.');
+
+    const resCsv = await this.fetchImpl(`${MP_API_BASE}/v1/account/settlement_report/${encodeURIComponent(nombreArchivo)}`, {
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    if (!resCsv.ok) throw new Error(`No se pudo descargar el extracto generado (HTTP ${resCsv.status}).`);
+    const csvText = await resCsv.text();
+    return { csvText, fileName: nombreArchivo };
+  }
+
+  async _buscarPagos(token, inicio, fin) {
+    const resultados = [];
+    const limit = 50;
+    const desdeBusqueda = new Date(inicio.getTime() - 5 * 86400000);
+    for (let pagina = 0; pagina < MAX_PAGINAS; pagina++) {
+      const data = await this._fetchJson('/v1/payments/search', {
+        token,
+        query: {
+          sort: 'date_created',
+          criteria: 'desc',
+          range: 'date_created',
+          begin_date: fmtZ(desdeBusqueda),
+          end_date: fmtZ(fin),
+          limit,
+          offset: pagina * limit,
+        },
+      });
+      const lote = Array.isArray(data?.results) ? data.results : [];
+      resultados.push(...lote);
+      const total = Number(data?.paging?.total || 0);
+      if (!lote.length || (total && resultados.length >= total)) break;
+    }
+    return resultados;
+  }
+
+  async obtenerMapaDescripciones(token, inicio, fin) {
+    const mapa = {};
+    const pagos = await this._buscarPagos(token, inicio, fin);
+    for (const p of pagos) {
+      const pid = String(p?.id ?? '');
+      if (!pid) continue;
+      mapa[pid] = {
+        descripcion: descripcionDesdePago(p),
+        ref: String(p?.external_reference || ''),
+      };
+    }
+    return mapa;
+  }
+
+  _persistir(repo, filas, claveNatural, { dryRun = false, user = null } = {}) {
+    if (dryRun) {
+      const errores = [];
+      filas.forEach((fila, idx) => {
+        try { repo.validate(fila, { partial: true }); }
+        catch (err) { errores.push({ fila: idx + 1, motivo: err.message }); }
+      });
+      return {
+        dryRun: true,
+        total: filas.length,
+        creados: 0,
+        actualizados: 0,
+        errores,
+      };
+    }
+    return repo.transaction(() => {
+      let creados = 0;
+      let actualizados = 0;
+      filas.forEach((fila, idx) => {
+        try { repo.validate(fila); }
+        catch (err) {
+          const e = new Error(`Fila ${idx + 1}: ${err.message}`);
+          e.status = 400;
+          throw e;
+        }
+        const clave = claveNatural(fila);
+        // Filas previas a multi-cuenta quedaron con cuenta_id=0: se adoptan
+        // en la cuenta destino en vez de duplicar contra la unicidad vieja.
+        const existente = repo.first(clave)
+          || (clave.cuenta_id ? repo.first({ ...clave, cuenta_id: 0 }) : null);
+        if (existente?.sync_estado && existente.sync_estado !== fila.sync_estado) {
+          MP_SYNC_SM.assertTransition(existente.sync_estado, fila.sync_estado, { allowSame: true });
+        }
+        if (existente && clave.cuenta_id && Number(existente.cuenta_id || 0) !== Number(clave.cuenta_id)) {
+          repo.update(existente.id, fila, user);
+        } else {
+          repo.upsert(clave, fila, user);
+        }
+        if (existente) actualizados++; else creados++;
+      });
+      return { dryRun: false, total: filas.length, creados, actualizados, errores: [] };
+    });
+  }
+
+  _persistirMovimientos(filas, opts = {}) {
+    return this._persistir(this.mpMovRepo, filas, fila => ({
+      cuenta_id: Number(fila.cuenta_id || 0),
+      source_id: fila.source_id,
+      transaction_type: fila.transaction_type,
+      fecha: fila.fecha,
+      monto_neto: fila.monto_neto,
+    }), opts);
+  }
+
+  _persistirPagos(filas, opts = {}) {
+    return this._persistir(this.mpPagoRepo, filas, fila => ({
+      cuenta_id: Number(fila.cuenta_id || 0),
+      payment_id: fila.payment_id,
+    }), opts);
+  }
+
+  _tocarConfig(patch, user = null, cuentaId = null) {
+    const cfg = this._configRow(cuentaId);
+    if (cfg?.id) this.mpConfigRepo.update(cfg.id, patch, user);
+  }
+
+  async importarExtracto(body = {}, user = null) {
+    const { inicio, fin } = this._resolverRango(body);
+    const cuentaId = this._resolverCuentaId(body);
+    const token = this._resolverToken(body.access_token, cuentaId || null);
+    const [descarga, mapa] = await Promise.all([
+      this._descargarSettlementCsv(token, inicio, fin),
+      this.obtenerMapaDescripciones(token, inicio, fin),
+    ]);
+    const filas = procesarMovimientosCsv(descarga.csvText, mapa)
+      .map(fila => ({ ...fila, cuenta_id: cuentaId, es_historico: this._esHistorico(fila.fecha, cuentaId || null) }));
+    const resultado = this._persistirMovimientos(filas, { dryRun: Boolean(body.dryRun), user });
+    if (!resultado.dryRun) {
+      this._tocarConfig({ ultimo_sync_at: nowIso() }, user, cuentaId || null);
+      this.logMpSync({
+        cuenta_id: cuentaId,
+        entidad: 'extracto',
+        referencia: descarga.fileName,
+        mensaje: `Extracto importado: ${resultado.total} movimientos (${resultado.creados} nuevos, ${resultado.actualizados} actualizados)`,
+        payload: { rango: { desde: fmtZ(inicio), hasta: fmtZ(fin) } },
+      });
+    }
+    return {
+      ...resultado,
+      resumen: calcularResumenMp(filas),
+      archivo: descarga.fileName,
+      rango: { desde: fmtZ(inicio), hasta: fmtZ(fin) },
+    };
+  }
+
+  importarExtractoCsv(body = {}, user = null) {
+    const csvText = String(body.csvText || '');
+    if (!csvText.trim()) throw new Error('Falta el contenido CSV del extracto de Mercado Pago.');
+    const mapa = {};
+    for (const [k, v] of Object.entries(body.mapa_descripciones || body.mapaDescripciones || {})) {
+      mapa[String(k)] = { descripcion: String(v?.descripcion || ''), ref: String(v?.ref || '') };
+    }
+    const cuentaId = this._resolverCuentaId(body);
+    const filas = procesarMovimientosCsv(csvText, mapa)
+      .map(fila => ({ ...fila, cuenta_id: cuentaId, es_historico: this._esHistorico(fila.fecha, cuentaId || null) }));
+    const resultado = this._persistirMovimientos(filas, { dryRun: Boolean(body.dryRun), user });
+    if (!resultado.dryRun) {
+      this.logMpSync({
+        cuenta_id: cuentaId,
+        entidad: 'extracto',
+        referencia: 'csv_manual',
+        mensaje: `Extracto CSV importado: ${resultado.total} movimientos (${resultado.creados} nuevos, ${resultado.actualizados} actualizados)`,
+      });
+    }
+    return { ...resultado, resumen: calcularResumenMp(filas) };
+  }
+
+  async importarPagos(body = {}, user = null) {
+    const { inicio, fin } = this._resolverRango(body);
+    const cuentaId = this._resolverCuentaId(body);
+    const token = this._resolverToken(body.access_token, cuentaId || null);
+    const pagosCrudos = await this._buscarPagos(token, inicio, fin);
+    const filas = pagosCrudos
+      .map(p => ({
+        ...normalizarPagoMp(p, { es_historico: this._esHistorico(normalizarFecha(p?.date_created || ''), cuentaId || null) }),
+        cuenta_id: cuentaId,
+      }))
+      .filter(fila => fila.payment_id);
+    const resultado = this._persistirPagos(filas, { dryRun: Boolean(body.dryRun), user });
+    if (!resultado.dryRun) {
+      this._tocarConfig({ ultimo_sync_pagos_at: nowIso() }, user, cuentaId || null);
+      this.logMpSync({
+        cuenta_id: cuentaId,
+        entidad: 'pagos',
+        referencia: 'api',
+        mensaje: `Pagos importados: ${resultado.total} (${resultado.creados} nuevos, ${resultado.actualizados} actualizados)`,
+        payload: { rango: { desde: fmtZ(inicio), hasta: fmtZ(fin) } },
+      });
+    }
+    if (!resultado.dryRun) {
+      const cfgAuto = this._configRow(cuentaId || null);
+      if (cfgAuto?.auto_crear_cobros) {
+        for (const fila of filas.filter(f => f.estado === ESTADOS_PAGO_MP.APROBADO)) {
+          try {
+            const pagoRow = this.mpPagoRepo.query()
+              .where('cuenta_id', cuentaId)
+              .where('payment_id', fila.payment_id)
+              .get();
+            if (!pagoRow || pagoRow.cobro_id) continue;
+            const exactas = this._sugerenciasInternal(pagoRow)
+              .filter(s => s.motivo === 'referencia_exacta' || s.motivo === 'orden_meli');
+            if (exactas.length !== 1) continue;
+            this.crearCobroDesdePago(pagoRow.id, { venta_id: exactas[0].venta_id }, user);
+          } catch (err) {
+            this.logMpSync({
+              cuenta_id: cuentaId,
+              entidad: 'cobros',
+              referencia: fila.payment_id,
+              estado: 'warning',
+              mensaje: `No se pudo crear el cobro automático: ${err.message}`,
+            });
+          }
+        }
+      }
+    }
+    return {
+      ...resultado,
+      resumen: calcularResumenPagos(filas),
+      rango: { desde: fmtZ(inicio), hasta: fmtZ(fin) },
+    };
+  }
+
+  importarPagosCsv(body = {}, user = null) {
+    const csvText = String(body.csvText || '');
+    if (!csvText.trim()) throw new Error('Falta el contenido CSV de pagos de Mercado Pago.');
+    const cuentaId = this._resolverCuentaId(body);
+    const filas = parsePagosCsv(csvText)
+      .filter(fila => fila.payment_id)
+      .map(fila => ({ ...fila, cuenta_id: cuentaId, es_historico: this._esHistorico(fila.fecha_creacion, cuentaId || null) }));
+    const resultado = this._persistirPagos(filas, { dryRun: Boolean(body.dryRun), user });
+    if (!resultado.dryRun) {
+      this.logMpSync({
+        cuenta_id: cuentaId,
+        entidad: 'pagos',
+        referencia: 'csv_manual',
+        mensaje: `Pagos CSV importados: ${resultado.total} (${resultado.creados} nuevos, ${resultado.actualizados} actualizados)`,
+      });
+    }
+    return { ...resultado, resumen: calcularResumenPagos(filas) };
+  }
+
+  /**
+   * Importa el extracto mensual de la cuenta Mercado Pago (`YYYYMM.csv`)
+   * como movimientos del extracto de la cuenta de tesorería vinculada en
+   * `mp_config`, para conciliarlos en Contabilidad. Valida totales del
+   * encabezado, cadena de saldos parciales y continuidad con el mes
+   * anterior ya importado; deduplica por clave natural.
+   */
+  importarExtractoMensualCsv(body = {}, user = null) {
+    const csvText = String(body.csvText || '');
+    if (!csvText.trim()) throw new Error('Falta el contenido CSV del extracto mensual de Mercado Pago.');
+    const cuentaId = this._resolverCuentaId(body);
+    const cfg = this._configRow(cuentaId || null);
+    const cuentaTesoreriaId = Number(body.cuenta_tesoreria_id || cfg?.cuenta_tesoreria_id || 0);
+    if (!cuentaTesoreriaId) {
+      throw new Error('Vinculá una cuenta de tesorería en la configuración de Mercado Pago antes de importar el extracto mensual.');
+    }
+    const parsed = parseExtractoMensualMpCsv(csvText, {
+      nombreArchivo: body.nombre_archivo || body.nombreArchivo || body.file_name || '',
+    });
+    if (body.dryRun) {
+      return {
+        dryRun: true,
+        total: parsed.movimientos.length,
+        imported: 0,
+        duplicados: 0,
+        resumen: parsed.summary,
+        cuenta_tesoreria_id: cuentaTesoreriaId,
+      };
+    }
+    const resultado = importarExtractoMovimientos({
+      cuenta_id: cuentaTesoreriaId,
+      movimientos: parsed.movimientos,
+      periodo: parsed.summary.periodo,
+      saldo_inicial: parsed.summary.initialBalance,
+    });
+    this.logMpSync({
+      cuenta_id: cuentaId,
+      entidad: 'extracto_mensual',
+      referencia: parsed.summary.periodo,
+      mensaje: `Extracto mensual importado: ${resultado.imported} movimientos nuevos (${resultado.duplicados} duplicados), saldo final ${parsed.summary.finalBalance}`,
+      payload: { resumen: parsed.summary },
+    });
+    return { ...resultado, resumen: parsed.summary, cuenta_tesoreria_id: cuentaTesoreriaId };
+  }
+
+  _sugerenciasInternal(pago) {
+    const round2 = v => Number((Number(v) || 0).toFixed(2));
+    const out = [];
+    const seen = new Set();
+    const add = (venta, motivo, extra = {}) => {
+      if (!venta?.id || seen.has(Number(venta.id))) return;
+      seen.add(Number(venta.id));
+      let pendiente = null;
+      try { pendiente = round2(Number(venta.total || 0) - getFacturaImputado('ventas', venta.id)); }
+      catch { pendiente = null; }
+      out.push({
+        venta_id: venta.id,
+        numero: venta.numero || '',
+        fecha: venta.fecha || '',
+        total: Number(venta.total || 0),
+        estado: venta.estado || '',
+        contacto_id: venta.contacto_id || null,
+        pendiente,
+        motivo,
+        ...extra,
+      });
+    };
+
+    const refs = [pago.order_id, pago.external_reference].filter(Boolean);
+    for (const ref of refs) {
+      const ordenes = this.mpMeliOrdenRepo.query('mo').where('mo.meli_order_id', String(ref)).all();
+      for (const orden of ordenes) {
+        if (!orden.venta_id) continue;
+        const venta = this.mpVentaRepo.findById(orden.venta_id);
+        add(venta, 'orden_meli', { meli_order_id: orden.meli_order_id, meli_cobro_id: orden.cobro_id || null });
+      }
+    }
+
+    if (pago.external_reference) {
+      const venta = this.mpVentaRepo.query('v').where('v.numero', String(pago.external_reference)).get();
+      add(venta, 'referencia_exacta');
+    }
+
+    const bruto = Number(pago.bruto || 0);
+    const fechaBase = String(pago.fecha_creacion || '').slice(0, 10);
+    if (bruto > 0 && /^\d{4}-\d{2}-\d{2}$/.test(fechaBase)) {
+      const desde = new Date(`${fechaBase}T00:00:00Z`);
+      desde.setUTCDate(desde.getUTCDate() - 5);
+      const hasta = new Date(`${fechaBase}T00:00:00Z`);
+      hasta.setUTCDate(hasta.getUTCDate() + 5);
+      const candidatas = this.mpVentaRepo.query('v')
+        .select('v.*')
+        .whereBetween('v.total', [round2(bruto - 0.01), round2(bruto + 0.01)])
+        .where('v.fecha', '>=', desde.toISOString().slice(0, 10))
+        .where('v.fecha', '<=', hasta.toISOString().slice(0, 10))
+        .whereIn('v.estado', [ESTADOS_VENTA.CONFIRMADA, ESTADOS_VENTA.ENTREGADA])
+        .limit(5)
+        .all();
+      for (const venta of candidatas) add(venta, 'monto_fecha');
+    }
+    return out;
+  }
+
+  sugerirVentaParaPago(mpPagoId) {
+    const pago = this.mpPagoRepo.findById(Number(mpPagoId));
+    if (!pago) throw new Error('Pago de Mercado Pago no encontrado.');
+    return {
+      pago: {
+        id: pago.id,
+        payment_id: pago.payment_id,
+        external_reference: pago.external_reference || '',
+        order_id: pago.order_id || '',
+        estado: pago.estado || '',
+        bruto: Number(pago.bruto || 0),
+        neto_recibido: Number(pago.neto_recibido || 0),
+        venta_id: pago.venta_id || null,
+        cobro_id: pago.cobro_id || null,
+      },
+      sugerencias: this._sugerenciasInternal(pago),
+    };
+  }
+
+  vincularPagoAVenta(mpPagoId, ventaId, user = null) {
+    const pago = this.mpPagoRepo.findById(Number(mpPagoId));
+    if (!pago) throw new Error('Pago de Mercado Pago no encontrado.');
+    const venta = this.mpVentaRepo.findById(Number(ventaId));
+    if (!venta) throw new Error('Venta no encontrada.');
+    if (pago.cobro_id) {
+      const cobro = this.mpCobroRepo.findById(pago.cobro_id);
+      if (cobro && Number(cobro.venta_id || 0) !== Number(ventaId)) {
+        throw new Error('El pago ya tiene un cobro vinculado a otra venta.');
+      }
+    }
+    this.mpPagoRepo.update(pago.id, { venta_id: Number(ventaId) }, user);
+    return this.mpPagoRepo.findById(pago.id);
+  }
+
+  _asegurarCuentaTransitoriaComisiones() {
+    let cta = this.mpPlanCuentaRepo.query().where('codigo', '1.1.09').get();
+    if (!cta) {
+      const id = this.mpPlanCuentaRepo.create({
+        codigo: '1.1.09',
+        nombre: 'Comisiones MP a Rendir',
+        tipo: TIPOS_PLAN_CUENTA.ACTIVO,
+        naturaleza: NATURALEZAS_CUENTA.DEUDORA,
+        imputable: 1,
+      });
+      cta = this.mpPlanCuentaRepo.findById(id);
+    }
+    return cta;
+  }
+
+  /**
+   * Crea (o vincula si ya existe) el cobro nativo de Tesorería para un pago
+   * aprobado de Mercado Pago: neto a la cuenta MP vinculada, percepciones
+   * como retenciones sufridas, comisiones/cuotas/envío a la transitoria
+   * 1.1.09 (se cancelan contra la factura mensual de MP) y servicios
+   * digitales como gasto 5.2.05. Idempotente por `mp_pagos.cobro_id`.
+   */
+  crearCobroDesdePago(mpPagoId, { venta_id = null, forzar = false } = {}, user = null) {
+    const round2 = v => Number((Number(v) || 0).toFixed(2));
+    let pago = this.mpPagoRepo.findById(Number(mpPagoId));
+    if (!pago) throw new Error('Pago de Mercado Pago no encontrado.');
+    if (pago.cobro_id) {
+      const cobroPrevio = this.mpCobroRepo.findById(pago.cobro_id);
+      if (cobroPrevio?.estado === ESTADOS_COBRO.ANULADO) {
+        throw new Error('El pago tiene un cobro anulado: anulá el vínculo o generá un nuevo cobro desde Tesorería.');
+      }
+      return { cobro_id: pago.cobro_id, creado: false, pago };
+    }
+    if (String(pago.estado || '') !== ESTADOS_PAGO_MP.APROBADO) {
+      throw new Error(`Solo se puede cobrar un pago aprobado (estado actual: ${pago.estado || 'sin estado'}).`);
+    }
+    const neto = Number(pago.neto_recibido || 0);
+    if (!(neto > 0)) throw new Error('El pago no tiene neto recibido para cobrar.');
+
+    let ventaId = Number(venta_id || pago.venta_id || 0) || null;
+    if (!ventaId) {
+      const exactas = this._sugerenciasInternal(pago)
+        .filter(s => s.motivo === 'referencia_exacta' || s.motivo === 'orden_meli');
+      if (exactas.length === 1) ventaId = exactas[0].venta_id;
+    }
+    if (!ventaId) throw new Error('Vinculá una venta antes de crear el cobro: no hay coincidencia exacta automática.');
+    const venta = this.mpVentaRepo.findById(ventaId);
+    if (!venta) throw new Error('Venta no encontrada.');
+    if (venta.estado === ESTADOS_VENTA.ANULADA) throw new Error('La venta está anulada.');
+
+    // Si la venta ya está cobrada por el total (p. ej. cobro automático de
+    // Mercado Libre), se vincula el pago a ese cobro sin duplicar.
+    const cobroPrevio = this.mpCobroRepo.query('c')
+      .where('c.venta_id', ventaId)
+      .where('c.estado', ESTADOS_COBRO.CONFIRMADO)
+      .orderBy('c.id', 'DESC')
+      .get();
+    if (cobroPrevio && Number(cobroPrevio.total_bruto || cobroPrevio.monto || 0) >= Number(venta.total || 0) - 0.05 && !forzar) {
+      this.mpPagoRepo.update(pago.id, { venta_id: ventaId, cobro_id: cobroPrevio.id }, user);
+      return { cobro_id: cobroPrevio.id, creado: false, pago: this.mpPagoRepo.findById(pago.id) };
+    }
+
+    const cfg = this._configRow(pago.cuenta_id || null);
+    if (!cfg?.cuenta_tesoreria_id) {
+      throw new Error('Vinculá una cuenta de tesorería en la configuración de Mercado Pago antes de crear cobros.');
+    }
+
+    let raw = {};
+    try { raw = JSON.parse(pago.raw_json || '{}'); } catch { raw = {}; }
+    const cargos = clasificarCargosMp(raw);
+    const retenciones = cargos.retenciones.map(r => {
+      let impuestoId = null;
+      if (r.jurisdiccion_codigo) {
+        const imp = this.mpImpuestoConfigRepo.query()
+          .where('jurisdiccion_codigo', r.jurisdiccion_codigo)
+          .where('tipo', TIPOS_IMPUESTO.PERCEPCION)
+          .get();
+        impuestoId = imp?.id || null;
+      }
+      const { charge_name, ...ret } = r;
+      return { ...ret, impuesto_id: impuestoId };
+    });
+    const totalRetenciones = round2(retenciones.reduce((s, r) => s + Number(r.monto || 0), 0));
+    const transitoriaMonto = round2(Number(pago.comision_mp || 0) + Number(pago.costo_cuotas || 0) + Number(pago.costo_envio || 0));
+    const digitalMonto = round2(cargos.digital_monto);
+    const sumaComponentes = round2(neto + totalRetenciones + digitalMonto + transitoriaMonto);
+    if (!forzar && Math.abs(sumaComponentes - Number(pago.bruto || 0)) > 0.05) {
+      throw new Error(`Los cargos del pago no cierran contra el bruto (bruto ${pago.bruto}, componentes ${sumaComponentes}): puede haber cargos diferidos que todavía no se debitaron. Revisá el pago o forzá la creación.`);
+    }
+
+    const ctaTransitoria = transitoriaMonto > 0 ? this._asegurarCuentaTransitoriaComisiones() : null;
+    const cargosExtra = [];
+    if (transitoriaMonto > 0) {
+      cargosExtra.push({
+        monto: transitoriaMonto,
+        plan_cuenta_id: ctaTransitoria?.id || null,
+        cuenta_contable: ctaTransitoria ? `${ctaTransitoria.codigo} ${ctaTransitoria.nombre}` : '1.1.09 Comisiones MP a Rendir',
+      });
+    }
+    if (digitalMonto > 0) {
+      const ctaImp = this.mpPlanCuentaRepo.query().select('id, codigo, nombre').where('codigo', '5.2.05').limit(1).get();
+      cargosExtra.push({
+        monto: digitalMonto,
+        plan_cuenta_id: ctaImp?.id || null,
+        cuenta_contable: ctaImp ? `${ctaImp.codigo} ${ctaImp.nombre}` : '5.2.05 Impuestos, Tasas y Contribuciones',
+      });
+    }
+
+    const fechaCobro = String(pago.fecha_liberacion || pago.fecha_creacion || '').slice(0, 10);
+    const cobroId = createCobro({
+      fecha: fechaCobro || undefined,
+      cuenta_id: Number(cfg.cuenta_tesoreria_id),
+      metodo_pago_id: cfg.metodo_pago_id ? Number(cfg.metodo_pago_id) : undefined,
+      metodo: 'MercadoPago',
+      contacto_id: venta.contacto_id ? Number(venta.contacto_id) : null,
+      venta_id: ventaId,
+      concepto: `Cobro Mercado Pago ${pago.payment_id}`,
+      observaciones: `Pago MP ${pago.payment_id}${pago.external_reference ? ` · Ref externa ${pago.external_reference}` : ''}`,
+      lineas: [{
+        cuenta_id: Number(cfg.cuenta_tesoreria_id),
+        metodo: 'MercadoPago',
+        monto: neto,
+        referencia: String(pago.payment_id),
+      }],
+      retenciones,
+      cargos_extra: cargosExtra,
+      imputaciones: [{ factura_id: ventaId, monto_imputado: sumaComponentes }],
+      estado: ESTADOS_COBRO.CONFIRMADO,
+    }, user);
+
+    this.mpPagoRepo.update(pago.id, { venta_id: ventaId, cobro_id: cobroId }, user);
+    this.logMpSync({
+      cuenta_id: pago.cuenta_id || 0,
+      entidad: 'cobros',
+      referencia: String(pago.payment_id),
+      mensaje: `Cobro creado desde pago MP: ${cobroId} (neto ${neto}, retenciones ${totalRetenciones}, transitoria ${transitoriaMonto})`,
+    });
+    pago = this.mpPagoRepo.findById(pago.id);
+    return { cobro_id: cobroId, creado: true, pago };
+  }
+
+  listarMovimientos({ categoria = null, sentido = null, search = '', desde = '', hasta = '', limit = 500, cuenta_id = null } = {}) {
+    const q = this.mpMovRepo.query('mm');
+    if (cuenta_id) q.where('mm.cuenta_id', Number(cuenta_id));
+    if (categoria) q.where('mm.categoria', String(categoria));
+    if (sentido) q.where('mm.sentido', String(sentido));
+    if (desde) q.where('mm.fecha', '>=', String(desde).slice(0, 19).replace('T', ' '));
+    if (hasta) q.where('mm.fecha', '<=', String(hasta).slice(0, 19).replace('T', ' ').replace(/^\d{4}-\d{2}-\d{2}$/, `${String(hasta).slice(0, 10)} 23:59:59`));
+    if (search) q.where('mm.detalle', 'LIKE', `%${String(search)}%`);
+    const tope = Math.min(1000, Math.max(1, Number(limit || 500)));
+    return q.orderBy('mm.fecha', 'DESC').orderBy('mm.id', 'DESC').limit(tope).all();
+  }
+
+  listarPagos({ estado = null, search = '', limit = 500, cuenta_id = null } = {}) {
+    const q = this.mpPagoRepo.query('mp')
+      .select('mp.*', 'v.numero AS venta_numero', 'c.numero AS cobro_numero')
+      .leftJoin('ventas', 'v', 'v.id', 'mp.venta_id')
+      .leftJoin('cobros', 'c', 'c.id', 'mp.cobro_id');
+    if (cuenta_id) q.where('mp.cuenta_id', Number(cuenta_id));
+    if (estado) q.where('mp.estado', String(estado));
+    if (search) q.where('mp.descripcion', 'LIKE', `%${String(search)}%`);
+    const tope = Math.min(1000, Math.max(1, Number(limit || 500)));
+    return q.orderBy('mp.fecha_creacion', 'DESC').orderBy('mp.id', 'DESC').limit(tope).all();
+  }
+
+  resumenMp({ desde = '', hasta = '', cuenta_id = null } = {}) {
+    const qMov = this.mpMovRepo.query('mm');
+    if (cuenta_id) qMov.where('mm.cuenta_id', Number(cuenta_id));
+    if (desde) qMov.where('mm.fecha', '>=', String(desde).slice(0, 10));
+    if (hasta) qMov.where('mm.fecha', '<=', String(hasta).length <= 10 ? `${String(hasta).slice(0, 10)} 23:59:59` : String(hasta).slice(0, 19).replace('T', ' '));
+    const movimientos = qMov.limit(10000).all();
+    const qPag = this.mpPagoRepo.query('mp');
+    if (cuenta_id) qPag.where('mp.cuenta_id', Number(cuenta_id));
+    if (desde) qPag.where('mp.fecha_creacion', '>=', String(desde).slice(0, 10));
+    if (hasta) qPag.where('mp.fecha_creacion', '<=', String(hasta).length <= 10 ? `${String(hasta).slice(0, 10)} 23:59:59` : String(hasta).slice(0, 19).replace('T', ' '));
+    const pagos = qPag.limit(10000).all();
+    return {
+      extracto: calcularResumenMp(movimientos),
+      pagos: calcularResumenPagos(pagos),
+    };
+  }
+
+  listMpSyncLogs(cuentaId = null) {
+    const q = this.mpLogRepo.query('ml');
+    if (cuentaId) q.where('ml.cuenta_id', Number(cuentaId));
+    return q.orderBy('ml.id', 'DESC').limit(200).all();
+  }
+}
+
+export const defaultMercadoPagoService = new MercadoPagoService();
+
+export function getMpConfig(opts) {
+  return defaultMercadoPagoService.getMpConfig(opts);
+}
+
+export function saveMpConfig(body, user) {
+  return defaultMercadoPagoService.saveMpConfig(body, user);
+}
+
+export function listMpCuentas() {
+  return defaultMercadoPagoService.listMpCuentas();
+}
+
+export function deleteMpCuenta(id, user) {
+  return defaultMercadoPagoService.deleteMpCuenta(id, user);
+}
+
+export async function testMpConnection(body) {
+  return defaultMercadoPagoService.testMpConnection(body);
+}
+
+export async function importarExtractoMp(body, user) {
+  return defaultMercadoPagoService.importarExtracto(body, user);
+}
+
+export function importarExtractoMpCsv(body, user) {
+  return defaultMercadoPagoService.importarExtractoCsv(body, user);
+}
+
+export async function importarPagosMp(body, user) {
+  return defaultMercadoPagoService.importarPagos(body, user);
+}
+
+export function importarPagosMpCsv(body, user) {
+  return defaultMercadoPagoService.importarPagosCsv(body, user);
+}
+
+export function importarExtractoMensualMpCsv(body, user) {
+  return defaultMercadoPagoService.importarExtractoMensualCsv(body, user);
+}
+
+export function listMpMovimientos(opts) {
+  return defaultMercadoPagoService.listarMovimientos(opts);
+}
+
+export function listMpPagos(opts) {
+  return defaultMercadoPagoService.listarPagos(opts);
+}
+
+export function sugerirVentaParaPago(mpPagoId) {
+  return defaultMercadoPagoService.sugerirVentaParaPago(mpPagoId);
+}
+
+export function vincularPagoAVenta(mpPagoId, ventaId, user) {
+  return defaultMercadoPagoService.vincularPagoAVenta(mpPagoId, ventaId, user);
+}
+
+export function crearCobroDesdePagoMp(mpPagoId, opts, user) {
+  return defaultMercadoPagoService.crearCobroDesdePago(mpPagoId, opts, user);
+}
+
+export function getMpResumen(opts) {
+  return defaultMercadoPagoService.resumenMp(opts);
+}
+
+export function listMpSyncLogs(opts = null) {
+  const cuentaId = opts && typeof opts === 'object' ? (opts.cuenta_id || null) : opts;
+  return defaultMercadoPagoService.listMpSyncLogs(cuentaId);
+}
+
+export function logMpSync(opts) {
+  return defaultMercadoPagoService.logMpSync(opts);
+}

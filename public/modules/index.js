@@ -113,6 +113,13 @@ const MODULES = [
     load: () => import('./mercadolibre/index.js'),
     register: 'registerMercadolibreFrontend',
   },
+  {
+    id: 'mercadopago',
+    label: 'Mercado Pago',
+    prefixes: ['/mercadopago'],
+    load: () => import('./mercadopago/index.js'),
+    register: 'registerMercadopagoFrontend',
+  },
 ];
 
 export function registerFrontendModules(registry, addRoute, helpers = {}) {

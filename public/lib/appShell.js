@@ -102,6 +102,7 @@ export const NAV_GROUPS = [
     items: [
       { href: '/woo', label: 'WooCommerce', perm: 'ventas.ver', moduleId: 'woocommerce' },
       { href: '/mercadolibre', label: 'Mercado Libre', perm: 'ventas.ver', moduleId: 'mercadolibre' },
+      { href: '/mercadopago', label: 'Mercado Pago', perm: 'tesoreria.ver', moduleId: 'mercadopago' },
     ],
   },
   {

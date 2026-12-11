@@ -65,6 +65,7 @@ Está pensado para PyMEs industriales y comerciales de Argentina que necesitan u
 - **Costo de Mercadería Vendida (CMV):** Asientos automáticos de CMV al confirmar o anular entregas de venta.
 - **Listas de Precios y Condiciones:** Tarifas por cliente/proveedor, términos de pago, descuentos, recargos, cupones y fletes.
 - **Integración WooCommerce y Mercado Libre:** Sincronización saliente bidireccional (sin exponer el servidor) de catálogo, órdenes, clientes, precios y actualización automática de stock post-commit.
+- **Integración Mercado Pago:** extracto de cuenta (`settlement_report`) y pagos espejo con comisiones, costo de cuotas e impuestos clasificados por rubro, sin crear ventas ni cobros automáticamente.
 
 ### 4. 💰 Contabilidad, Tesorería, Activos Fijos y Nómina
 - **Contabilidad de Partida Doble:** Plan de cuentas configurable (RI, Monotributo, Exento), asientos desacoplados por eventos de dominio, imputaciones N-a-N, diferencia de cambio multimoneda, conciliación bancaria y cierre de ejercicio.
@@ -90,10 +91,10 @@ Está pensado para PyMEs industriales y comerciales de Argentina que necesitan u
 | **Runtime** | Node.js ESM (`22.5+` / `24 LTS`), **cero dependencias externas** (`package.json` sin `dependencies`) |
 | **Tipado estático** | JS puro con JSDoc; `tsconfig.json` se usa solo para chequeo estático en desarrollo, **sin paso de compilación** ni TypeScript emitido |
 | **Base de datos** | SQLite nativo (`node:sqlite`, modo `WAL`), multiempresa por CUIT (`empresa_id`) y gestor de archivos `.sqlite` por sesión |
-| **Backend** | `node:http` nativo + Monolito Modular Vertical (`ModuleRegistry` DAG de 17 módulos, `src/modules/<mod>/`, ACL declarativa por módulo), `AsyncLocalStorage` multi-base/multiempresa, servicios POO con DI y REST API v1 + Webhooks |
+| **Backend** | `node:http` nativo + Monolito Modular Vertical (`ModuleRegistry` DAG de 18 módulos, `src/modules/<mod>/`, ACL declarativa por módulo), `AsyncLocalStorage` multi-base/multiempresa, servicios POO con DI y REST API v1 + Webhooks |
 | **Frontend** | SPA Vanilla ESM modular (`public/modules/<mod>/`, micro-router declarativo, motores UI en `public/lib/engine/`, `BlockEditor` y `tourEngine.js`) |
 | **Impresión PDF** | Generador PDF 1.4 nativo (`src/core/print/pdfBuilder.js`) + QR fiscal, sin librerías externas |
-| **Integraciones** | ARCA/AFIP (`WSAA`/`WSFEv1`/`Padrón A5`/`WSCDC`), WooCommerce y Mercado Libre (workers salientes) |
+| **Integraciones** | ARCA/AFIP (`WSAA`/`WSFEv1`/`Padrón A5`/`WSCDC`), WooCommerce y Mercado Libre (workers salientes), Mercado Pago (extracto y pagos espejo) |
 
 ---
 
@@ -143,7 +144,7 @@ node scripts/securityAudit.mjs
 
 ## 📊 Estado actual y límites
 
-- **Cobertura verificada:** la lógica de negocio, máquinas de estado, partida doble, stock por ubicaciones/quants, multiempresa, nómina, PDF nativo, REST API v1, Webhooks, SMTP nativo y seguridad cuentan con **175 tests automáticos** (`node --test tests/*.test.js`), más auditorías estáticas continuas (`auditRules.mjs` y `securityAudit.mjs`).
+- **Cobertura verificada:** la lógica de negocio, máquinas de estado, partida doble, stock por ubicaciones/quants, multiempresa, nómina, PDF nativo, REST API v1, Webhooks, SMTP nativo y seguridad cuentan con **187 tests automáticos** (`node --test tests/*.test.js`), más auditorías estáticas continuas (`auditRules.mjs` y `securityAudit.mjs`).
 - **Integraciones externas en tests:** los clientes de **ARCA/AFIP** (`WSAA`/`WSFEv1`/`Padrón`/`WSCDC`), **WooCommerce**, **Mercado Libre** y **SMTP** están validados localmente con mocks de red; antes de habilitar producción fiscal real en una empresa es necesario realizar una emisión de prueba con certificado real contra homologación de ARCA.
 - **Concurrencia:** SQLite en modo `WAL` con `busy_timeout` está pensado para instalaciones de oficina/taller de baja a mediana concurrencia simultánea de escritura (1 a 5 puestos).
 

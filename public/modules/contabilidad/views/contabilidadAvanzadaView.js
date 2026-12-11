@@ -150,7 +150,7 @@ export async function renderConciliacionBancariaView() {
         </div>
 
         <form id="form-import-extracto" class="sx-85dfb4">
-          <label class="sx-525124">Importar Extracto (<code>fecha;descripcion;referencia;monto</code> o <code>fecha;descripcion;debito;credito</code>)</label>
+          <label class="sx-525124">Importar Extracto (<code>fecha;descripcion;referencia;monto</code> o <code>fecha;descripcion;debito;credito</code>) · Los extractos mensuales de Mercado Pago se importan desde Canales Online &gt; Mercado Pago</label>
           <textarea name="contenido" rows="3" class="sx-6d5673" placeholder="2026-11-14;Transferencia Cliente A;TRF-001;50000&#10;2026-11-14;Comisión bancaria;COM;-1250"></textarea>
           <div class="sx-d43169"><button type="submit" class="btn">Importar Líneas de Extracto</button></div>
         </form>

@@ -244,6 +244,26 @@ stateDiagram-v2
 | `operacion_stock.confirmada` | `OperacionStockService` | `operacion_stock.confirmada:crm_waitlist` (30) | Notifica lista de espera de stock (`crm_lista_espera_stock` → `crm_interacciones` + `crm_outbox`) |
 | `operacion_stock.confirmada` | `OperacionStockService` | `operacion_stock.confirmada:woo_stock_sync` (90) | Post-commit (`setImmediate` + `runWithDatabase`): sincroniza stock saliente a WooCommerce y Mercado Libre |
 
+## 6. Mercado Pago (extracto y pagos espejo)
+
+```mermaid
+flowchart LR
+    CFG["mp_config<br/>Token de acceso enmascarado + cuenta de tesorería + corte histórico"] --> SR["POST /v1/account/settlement_report<br/>Solicitar extracto del período"]
+    SR --> POLL["GET settlement_report/list<br/>Espera del CSV generado (30 intentos)"]
+    POLL --> CSV["CSV settlement_report<br/>SOURCE_ID, bruto, comisión, impuestos, neto"]
+    CSV --> ENR["GET /v1/payments/search<br/>Descripción, ítems y external_reference por SOURCE_ID"]
+    ENR --> CLAS["Clasificación por rubro<br/>Publicidad, ARCA, Software, Ventas MeLi, transferencias, rendimientos"]
+    CLAS --> MIR["mp_movimientos / mp_pagos<br/>Espejos idempotentes (sin ventas, cobros ni asientos)"]
+    SR2["payments/search paginado"] --> MIR
+    MIR --> RES["Resumen: ingresos, egresos, flujo neto, comisiones e impuestos por rubro"]
+```
+
+- **Descarga del extracto:** `MercadoPagoService.importarExtracto({ dias | fecha_inicio, fecha_fin, dryRun })` replica el prototipo de `utils/mp-reportes`: solicita el `settlement_report`, espera la generación consultando el listado (con `sleepImpl` inyectable para tests sin red) y baja el CSV. El parseo autodetecta delimitador, limpia BOM, normaliza números argentinos y protege textos libres contra CSV Formula Injection (Regla 9).
+- **Pagos espejo:** `importarPagos` pagina `/v1/payments/search` y desglosa los cargos reales (`charges_details`: comisión `%`/`flat`/`cards_spread`, costo de financiación, envío `shp_*` y retenciones `tax_withholding_*`/`digital_services`; `fee_details` legacy como respaldo) en `comision_mp`, `costo_cuotas`, `impuestos` y `costo_envio`, con neto recibido de `transaction_details.net_received_amount`. También se pueden importar los CSV ya generados (`extracto_crudo_*.csv` y `ordenes_mp_*.csv`) por `POST /importar-csv`.
+- **Idempotencia, multi-cuenta y corte histórico (Regla 10):** cada empresa puede tener varias cuentas de Mercado Pago (`mp_config` con `es_default`, igual que las multi-tiendas de Woo/MeLi); los movimientos deduplican por `(cuenta_id, source_id, transaction_type, fecha, monto_neto)` y los pagos por `(cuenta_id, payment_id)`, de modo que el mismo pago en dos cuentas no colisiona. Los registros anteriores a `mp_config.fecha_corte_historico` de la cuenta quedan `es_historico = 1` y el modo `dryRun` valida sin escribir. Los tokens viven solo en `mp_config` (enmascarados en API/UI), nunca en `.env`.
+- **Extracto mensual → conciliación (Fase 1):** el resumen de cuenta mensual descargado de la web (`YYYYMM.csv`, formato de `utils/resumen-cuenta`) se importa desde el módulo MP a `extracto_movimientos` de la cuenta de tesorería vinculada (`mp_config.cuenta_tesoreria_id`), reutilizando la conciliación bancaria de Contabilidad. El parser valida totales del encabezado, cadena de saldo parcial y continuidad de saldos entre meses, y deduplica por `(fecha, descripcion, referencia, monto, saldo_parcial)` para que reimportar el mismo mes no duplique líneas. Los espejos `mp_movimientos`/`mp_pagos` conservan el detalle bruto/comisiones; el extracto mensual aporta el neto liquidado y el saldo de la cuenta. Los espejos alimentan el resumen por rubro (`/api/mercadopago/resumen`); la creación de cobros desde pagos aprobados se describe en el punto siguiente.
+- **Cobro desde el pago (matching + Tesorería):** cada pago aprobado sugiere venta por orden de Mercado Libre (`meli_ordenes.venta_id`), por `external_reference` = número de venta, o por monto/fecha; se vincula a mano o desde el modal *Cobrar*. Si la venta ya tiene cobro confirmado por el total (típico ML), el pago solo se vincula a ese cobro. Si es tienda propia, `crearCobroDesdePago` delega en `createCobro()` (Regla 10) con: neto a la cuenta de tesorería vinculada, percepciones `tax_withholding_*` como **retenciones sufridas** (`cobro_retenciones`, cuenta 1.1.05), comisiones+cuotas+envío a la **transitoria 1.1.09 «Comisiones MP a Rendir»** (se cancela contra la factura mensual de MP, que aún no se carga como compra) y servicios digitales como gasto 5.2.05. La imputación a la venta es por el bruto (`total_bruto`). Con `mp_config.auto_crear_cobros`, la importación crea el cobro solo ante coincidencia exacta única. Los cobros con retenciones/cargos ahora son soportados por `CobrosService` (espejo de `PagosService`), con `total_bruto = neto + retenciones + cargos`.
+
 ## Módulo Proyectos y Productividad
 - **Ciclo de proyecto:** `Planificado` -> `En Curso` -> `Completado` (o `En Pausa` / `Cancelado`) vía `PROYECTO_SM`.
 - **Tareas y horas:** subtareas heredan proyecto, dependencias bloquean avance hasta completar la tarea bloqueante, y `TiempoService` recalcula `horas_reales` transaccionalmente.

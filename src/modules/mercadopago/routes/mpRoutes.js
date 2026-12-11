@@ -1,0 +1,74 @@
+import { createRouter } from '../../../routes/http.js';
+import { requirePasswordConfirmation } from '../../../middlewares/security.js';
+import {
+  getMpConfig,
+  saveMpConfig,
+  listMpCuentas,
+  deleteMpCuenta,
+  testMpConnection,
+  importarExtractoMp,
+  importarExtractoMpCsv,
+  importarPagosMp,
+  importarPagosMpCsv,
+  importarExtractoMensualMpCsv,
+  listMpMovimientos,
+  listMpPagos,
+  sugerirVentaParaPago,
+  vincularPagoAVenta,
+  crearCobroDesdePagoMp,
+  getMpResumen,
+  listMpSyncLogs,
+} from '../services/mpService.js';
+
+const router = createRouter();
+
+router.get('/api/mercadopago/cuentas', () => listMpCuentas());
+router.post('/api/mercadopago/cuentas', ({ req, res, body, user }) => {
+  if (requirePasswordConfirmation(req, res, user, body, { actionLabel: 'crear una cuenta de Mercado Pago' })) return;
+  return saveMpConfig({ ...body, crear_cuenta: true }, user);
+});
+router.del('/api/mercadopago/cuentas/:id', ({ params, user }) => deleteMpCuenta(Number(params.id), user));
+
+router.get('/api/mercadopago/config', ({ query }) => getMpConfig({ unmask: false, cuenta_id: Number(query.get('cuenta_id')) || null }));
+router.put('/api/mercadopago/config', ({ req, res, body, user }) => {
+  if (requirePasswordConfirmation(req, res, user, body, { actionLabel: 'guardar credenciales de Mercado Pago' })) return;
+  return saveMpConfig(body, user);
+});
+router.post('/api/mercadopago/config/test', ({ body }) => testMpConnection(body || {}), { status: 200 });
+
+router.get('/api/mercadopago/movimientos', ({ query }) => listMpMovimientos({
+  categoria: query.get('categoria') || null,
+  sentido: query.get('sentido') || null,
+  search: query.get('search') || '',
+  desde: query.get('desde') || '',
+  hasta: query.get('hasta') || '',
+  limit: Number(query.get('limit') || 500),
+  cuenta_id: Number(query.get('cuenta_id')) || null,
+}));
+
+router.get('/api/mercadopago/pagos', ({ query }) => listMpPagos({
+  estado: query.get('estado') || null,
+  search: query.get('search') || '',
+  limit: Number(query.get('limit') || 500),
+  cuenta_id: Number(query.get('cuenta_id')) || null,
+}));
+
+router.get('/api/mercadopago/pagos/:id/sugerencias', ({ params }) => sugerirVentaParaPago(Number(params.id)));
+router.put('/api/mercadopago/pagos/:id/vincular-venta', ({ params, body, user }) => vincularPagoAVenta(Number(params.id), body?.venta_id, user));
+router.post('/api/mercadopago/pagos/:id/crear-cobro', ({ params, body, user }) => crearCobroDesdePagoMp(Number(params.id), body || {}, user), { status: 200 });
+
+router.get('/api/mercadopago/resumen', ({ query }) => getMpResumen({
+  desde: query.get('desde') || '',
+  hasta: query.get('hasta') || '',
+  cuenta_id: Number(query.get('cuenta_id')) || null,
+}));
+
+router.get('/api/mercadopago/logs', ({ query }) => listMpSyncLogs({ cuenta_id: Number(query.get('cuenta_id')) || null }));
+
+router.post('/api/mercadopago/sync/extracto', ({ body, user }) => importarExtractoMp(body || {}, user), { status: 200 });
+router.post('/api/mercadopago/sync/pagos', ({ body, user }) => importarPagosMp(body || {}, user), { status: 200 });
+router.post('/api/mercadopago/extracto/importar-csv', ({ body, user }) => importarExtractoMpCsv(body || {}, user), { status: 200, maxBytes: 10 * 1024 * 1024 });
+router.post('/api/mercadopago/pagos/importar-csv', ({ body, user }) => importarPagosMpCsv(body || {}, user), { status: 200, maxBytes: 10 * 1024 * 1024 });
+router.post('/api/mercadopago/extracto-mensual/importar-csv', ({ body, user }) => importarExtractoMensualMpCsv(body || {}, user), { status: 200, maxBytes: 10 * 1024 * 1024 });
+
+export const handleMpRoutes = router.handler();

@@ -4,6 +4,7 @@
 > **Nota de auditoría:** Funcionalidades que figuraban como pendientes en documentación anterior —como el **asiento automático de CMV** (`entrega_venta.confirmada:cmv`) y la **sincronización bidireccional WooCommerce / Mercado Libre**— ya se encuentran implementadas y cubiertas en `src/services/domainEvents.js` y `tests/`.
 
 ### Completados Recientes
+- **Módulo Mercado Pago (extracto y pagos espejo):** portado desde `utils/mp-reportes` al ERP como módulo propio (`src/modules/mercadopago/` + `public/modules/mercadopago/`): descarga de `settlement_report` con espera de generación, pagos desde `payments/search` con desglose de comisiones/costo de cuotas/impuestos, clasificación por rubro (`RUBROS_MP` SSOT), espejos idempotentes `mp_movimientos`/`mp_pagos` **multi-cuenta** (`mp_config.es_default` + `cuenta_id` en espejos/logs, selector y alta de cuentas en la UI, igual que las multi-tiendas de Woo/MeLi), corte histórico, modo `dryRun`, importación de CSV ya generados, resumen y tutorial. Sin crear ventas/cobros/asientos (conciliación contra Tesorería pendiente como fase siguiente). Cubierto en `tests/mp.test.js` con API simulada inyectada. **Fase 1 conciliación:** el extracto mensual `YYYYMM.csv` (de `utils/resumen-cuenta`) se importa a `extracto_movimientos` de la cuenta MP vinculada con validación de totales/cadena de saldos, continuidad entre meses y deduplicación; **Cobro nativo:** `CobrosService` ahora soporta retenciones sufridas y cargos extra (espejo de `PagosService`); el módulo MP sugiere venta por orden ML/referencia exacta/monto-fecha, vincula pagos ya cobrados por ML sin duplicar y crea el cobro de tienda propia (neto a la cuenta MP, percepciones a 1.1.05, comisiones/cuotas/envío a la transitoria 1.1.09, servicios digitales a 5.2.05), automático solo con coincidencia exacta única si `auto_crear_cobros` está activo. Pendiente: cargar la factura mensual de MP como compra para cancelar la transitoria y tomar el IVA crédito, Fase 2 (detalle `.xlsx` de transacciones para enriquecer espejos y backfill) y Fase 3 (cierre mensual y matching agrupado de liquidaciones).
 - **Reservas reales de stock (`cantidad_reservada`), Disponible / Próximo y eliminación de fallback `productos.stock`:** implementado en `stockQuantHelper.js`, `operacionStockService.js` (`reconciliarReservasStock`) y `v_productos`.
 - **Lotes con `fecha_vencimiento` e índice único en `stock_quants`:** `MODELS.lotes.fecha_vencimiento`, deduplicación + índice `idx_quants_prod_ubic_lote_uniq` en `src/db/schema.js`, y validación por lote/ubicación en salidas (`confirmarOperacionStock`).
 - **Endurecimiento de importadores (`importService.js` / `jsonExchangeService.js`):** modo `dryRun: true` con rollback y errores `{ fila, campo, motivo }`, precarga `Map` sin N+1, protección contra CSV Formula Injection, normalización AR y batching de stock inicial vía `operaciones_stock`.
@@ -13,7 +14,7 @@
 - **CRM Fases 1, 2, 4 y 5 + Tareas Contextuales:** Pipeline (`/crm/pipeline`), motivos de pérdida + lista de espera automática por reposición de stock, Outbox + adaptadores (`FluentCRM`, `WhatsApp`, `Telegram`, `Mailchimp`), Analíticas RFM (`/crm/analiticas`), Comisiones (`/crm/comisiones` + vínculo `Contacto ↔ Usuario ↔ Empleado`) y pestaña **Tareas** automática en `mountDetailView`.
 - **Paginación Server-Side y Filtros `cf_*`:** soportado en `QueryBuilder` / `parsePaginationParams` / `parseCustomFieldFilters` y `tableEngine.js` (`serverSide: true`), validado en `tests/serverPagination.test.js`.
 - **Matriz ARCA/AFIP Completa (`WSAA` / `WSFEv1` / `WSCDC`):** soporte `FA-A/B/C`, `NC-A/B/C`, `ND-A/B/C` con `CbtesAsoc`, persistencia de CAE, tributos, moneda extranjera y FCE MiPyME en `tests/afip.test.js`.
-- **Modularización Completa + ACL Declarativa por Módulo:** `ModuleRegistry` (DAG de 17 módulos, 0 ciclos), ACL declarativa por manifiesto y micro-router frontend.
+- **Modularización Completa + ACL Declarativa por Módulo:** `ModuleRegistry` (DAG de 18 módulos, 0 ciclos), ACL declarativa por manifiesto y micro-router frontend.
 - **Módulo Proyectos, BlockEditor, PDF Toolkit y REST API v1 + Webhooks:** gestión integral de proyectos/tareas/Gantt/calendario/expedientes/contratos/hojas/wiki, `BlockEditor` con comandos `/`, creador/visor/firma PDF nativos, API `/api/v1/*` con API Keys, booleanos nativos (`true`/`false`), OpenAPI y Webhooks `HMAC-SHA256` (`tests/apiWebhooks.test.js`).
 
 ---
@@ -87,7 +88,7 @@
 ## 6. Deuda Técnica Arquitectónica (POO + Frontend SSOT)
 
 - **Backend POO (`src/modules/*/services/`):** `61` servicios con clase POO+DI (`0` pendientes procedurales detectados por `scripts/auditRules.mjs`).
-- **Frontend SSOT (`public/modules/*/views/`):** 0 usos restantes de `toLocaleString()` (limpieza completada), más motor de tutoriales `tourEngine.js` con cobertura en los 17 módulos.
+- **Frontend SSOT (`public/modules/*/views/`):** 0 usos restantes de `toLocaleString()` (limpieza completada), más motor de tutoriales `tourEngine.js` con cobertura en los 18 módulos.
 
 ---
 

@@ -13,6 +13,7 @@ import { CRM_MODELS } from '../modules/crm/models.js';
 import { ETIQUETAS_MODELS } from '../modules/etiquetas/models.js';
 import { WOO_MODELS } from '../modules/woocommerce/models.js';
 import { MELI_MODELS } from '../modules/mercadolibre/models.js';
+import { MP_MODELS } from '../modules/mercadopago/models.js';
 import { PROYECTOS_MODELS } from '../modules/proyectos/models.js';
 
 export const MODELS = {
@@ -31,6 +32,7 @@ export const MODELS = {
   ...ETIQUETAS_MODELS,
   ...WOO_MODELS,
   ...MELI_MODELS,
+  ...MP_MODELS,
 ...PROYECTOS_MODELS,
 };
 
@@ -50,6 +52,7 @@ const SCOPED_BY_EMPRESA_MODELS = [
   'woo_config', 'woo_pedidos', 'woo_productos', 'woo_clientes', 'woo_cupones',
   'woo_descuentos', 'woo_metodos_envio', 'woo_metodos_pago', 'woo_sync_logs',
   'meli_config', 'meli_publicaciones', 'meli_ordenes', 'meli_sync_logs',
+  'mp_config', 'mp_movimientos', 'mp_pagos', 'mp_sync_logs',
   'afip_xml_logs',
 ];
 
