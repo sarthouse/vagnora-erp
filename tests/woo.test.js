@@ -475,6 +475,8 @@ test('WooCommerce Fase 1: corte histórico, modo mock ACID, desglose IVA fiscal 
     const pHist = wooSvc.wooPedidoRepo.findById(resHist.pedido_id);
     assert.equal(pHist.es_historico, 1);
     assert.equal(pHist.sync_estado, 'historico');
+    // El histórico conserva el comprador para poder mostrar nombre/dirección.
+    assert.ok(pHist.contacto_id > 0);
 
     // 2) Pedido posterior al corte en modo fiscal con prices_include_tax=true y total_tax=0: netea IVA para que total === order.total
     const resVig = wooSvc.procesarPedidoWoo({
@@ -802,5 +804,76 @@ test('WooCommerce Fase 3b: vincularProductoWoo, getWooProductoDetalle y updatePr
     assert.equal(linked.local_backorders, 'yes');
     assert.equal(productoRepo.findById(prod.id).woo_id, 999);
     assert.equal(new BaseRepository({ model: MODELS.producto_plantillas }).findById(pltId).woo_id, 999);
+  });
+});
+
+test('WooCommerce: la sync manual pide los últimos pedidos, el cursor usa GMT y el espejo guarda tienda_id', async () => {
+  await withIsolatedDb(async () => {
+    const cfg = wooSvc.saveWooConfig({
+      store_url: 'https://tienda.ejemplo.com',
+      consumer_key: 'ck_test1234',
+      consumer_secret: 'cs_test5678',
+      activo: 1,
+      polling_activo: 1,
+      auto_confirmar_venta: 0,
+      auto_registrar_cobro: 0,
+    });
+
+    const calls = [];
+    const origFetch = globalThis.fetch;
+    globalThis.fetch = async (url) => {
+      calls.push(String(url));
+      return makeMockResponse([{
+        id: 7001,
+        number: '7001',
+        status: 'processing',
+        date_created_gmt: '2026-12-10T12:00:00',
+        date_modified_gmt: '2026-12-10T12:05:00',
+        total: '121000',
+        billing: {
+          first_name: 'Lucía',
+          last_name: 'Fernández',
+          email: 'lucia@ejemplo.com',
+          address_1: 'Av. Siempreviva 742',
+          city: 'CABA',
+          state: 'C',
+          postcode: '1000',
+        },
+        shipping: {
+          first_name: 'Lucía',
+          last_name: 'Fernández',
+          address_1: 'Av. Siempreviva 742',
+          city: 'CABA',
+          state: 'C',
+          postcode: '1000',
+        },
+        line_items: [
+          { id: 1, product_id: 900, sku: 'PROD-X', name: 'Producto X', quantity: 1, subtotal: '100000' },
+        ],
+        shipping_lines: [],
+        coupon_lines: [],
+      }]);
+    };
+
+    try {
+      // Sin cursor: la sincronización manual debe priorizar los más recientes.
+      await wooSvc.importarPedidos({ page: 1, per_page: 100 });
+      assert.ok(calls[0].includes('order=desc'));
+      assert.equal(new URL(calls[0]).searchParams.get('orderby'), 'modified');
+
+      const pedido = wooSvc.listWooPedidos()[0];
+      assert.equal(Number(pedido.tienda_id), Number(cfg.id));
+      assert.ok(String(pedido.billing_json).includes('Lucía'));
+      assert.ok(String(pedido.raw_json).includes('Producto X'));
+
+      // Con cursor: paginación ascendente y fechas interpretadas en GMT.
+      await wooSvc.importarPedidos({ modified_after: '2026-12-01T00:00:00.000Z', page: 1 });
+      const incremental = new URL(calls[calls.length - 1]);
+      assert.equal(incremental.searchParams.get('order'), 'asc');
+      assert.equal(incremental.searchParams.get('dates_are_gmt'), 'true');
+      assert.equal(incremental.searchParams.get('modified_after'), '2026-12-01T00:00:00.000Z');
+    } finally {
+      globalThis.fetch = origFetch;
+    }
   });
 });

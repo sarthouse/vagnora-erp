@@ -1,20 +1,127 @@
 import { api, toast } from '../../../lib/api.js';
 import { esc, fmtMoney, fmtNum } from '../../../lib/format.js';
 import { renderActionBtn } from '../../../lib/icons.js';
+import { mountCombobox } from '../../../lib/autocomplete.js';
 import {
   mountPageView,
   renderSpreadsheetTable,
+  renderDataTable,
   renderKpiStrip,
   createModal,
   showConfirmModal,
+  showFormModal,
 } from '../../../lib/engine/index.js';
 
 function renderOrderBadges(r) {
   const parts = [];
   if (Number(r.has_backorder) === 1) parts.push('<span class="badge badge-warn">Reserva / Backorder</span>');
-  if (Number(r.es_mock) === 1) parts.push('<span class="badge badge-info">MOCK</span>');
+  if (Number(r.es_mock) === 1) parts.push('<span class="badge badge-info">PRUEBA</span>');
   if (Number(r.es_historico) === 1) parts.push('<span class="badge">HISTÓRICO</span>');
   return parts.join(' ');
+}
+
+function wooProductStatusLabel(status) {
+  const s = String(status || '').toLowerCase();
+  const map = {
+    publish: 'Publicado',
+    draft: 'Borrador',
+    pending: 'Pendiente',
+    private: 'Privado',
+    future: 'Programado',
+    trash: 'Papelera',
+  };
+  return map[s] || status || '—';
+}
+
+function wooProductStatusBadge(status) {
+  const s = String(status || '').toLowerCase();
+  const cls = s === 'publish' ? 'badge badge-ok'
+    : s === 'draft' ? 'badge badge-warn'
+    : s === 'private' ? 'badge'
+    : s === 'pending' ? 'badge badge-info'
+    : s === 'trash' ? 'badge badge-danger'
+    : 'badge';
+  return `<span class="${cls}">${esc(wooProductStatusLabel(s))}</span>`;
+}
+
+function wooOrderStatusLabel(status) {
+  const map = {
+    pending: 'Pendiente de pago',
+    processing: 'Procesando',
+    'on-hold': 'En espera',
+    completed: 'Completado',
+    cancelled: 'Cancelado',
+    refunded: 'Reembolsado',
+    failed: 'Fallido',
+    trash: 'Papelera',
+    draft: 'Borrador',
+    'checkout-draft': 'Borrador de pago',
+  };
+  const key = String(status || '').toLowerCase();
+  return map[key] || status || '—';
+}
+
+function wooSyncEstadoLabel(status) {
+  const map = {
+    pendiente: 'Pendiente',
+    procesado: 'Procesado',
+    error: 'Error',
+    historico: 'Histórico',
+    mock: 'Prueba',
+  };
+  const key = String(status || '').toLowerCase();
+  return map[key] || status || '—';
+}
+
+function wooTipoProductoLabel(tipo) {
+  const map = {
+    simple: 'Simple',
+    variable: 'Variable',
+    variation: 'Variación',
+  };
+  const key = String(tipo || '').toLowerCase();
+  return map[key] || tipo || '—';
+}
+
+function parseJsonSafe(raw, fallback = {}) {
+  if (!raw) return fallback;
+  if (typeof raw === 'object') return raw;
+  try { return JSON.parse(raw); } catch { return fallback; }
+}
+
+function getWooOrderBilling(r) {
+  return parseJsonSafe(r.billing_json, {});
+}
+
+function getWooOrderShipping(r) {
+  return parseJsonSafe(r.shipping_json, {});
+}
+
+function getWooOrderCliente(r) {
+  if (r.contacto_nombre) return r.contacto_nombre;
+  const b = getWooOrderBilling(r);
+  const s = getWooOrderShipping(r);
+  return [b.first_name, b.last_name].filter(Boolean).join(' ')
+    || b.company
+    || [s.first_name, s.last_name].filter(Boolean).join(' ')
+    || b.email
+    || '—';
+}
+
+function getWooOrderDireccion(r) {
+  const b = getWooOrderBilling(r);
+  const s = getWooOrderShipping(r);
+  const shippingAddr = [s.address_1, s.address_2, s.city, s.state, s.postcode].filter(Boolean).join(', ');
+  const billingAddr = [b.address_1, b.address_2, b.city, b.state, b.postcode].filter(Boolean).join(', ');
+  return shippingAddr || billingAddr || '—';
+}
+
+function getWooOrderItems(r) {
+  const raw = parseJsonSafe(r.raw_json, {});
+  const items = Array.isArray(raw.line_items) ? raw.line_items : [];
+  if (items.length === 0) return '—';
+  const first = items[0]?.name || items[0]?.sku || 'Ítem';
+  return items.length > 1 ? `${first} +${items.length - 1}` : first;
 }
 
 async function openWooPedidoDetalleModal(id, onUpdated) {
@@ -28,63 +135,121 @@ async function openWooPedidoDetalleModal(id, onUpdated) {
     title: `Pedido WooCommerce #${esc(det.order_number || det.woo_id)}`,
     size: 'lg',
     bodyHtml: `
-      <div class="detail-badges mb-3">
-        <span class="badge">${esc(det.status)}</span>
-        <span class="badge">${esc(det.sync_estado)}</span>
-        ${renderOrderBadges(det)}
-      </div>
-
-      <div class="form-grid mb-3">
-        <div>
-          <strong>Facturación (Billing)</strong>
-          <div class="text-sm muted">${esc([billing.first_name, billing.last_name].filter(Boolean).join(' ') || det.contacto_nombre || '—')}</div>
-          <div class="text-sm">${esc(billing.email || '—')} · ${esc(billing.phone || '—')}</div>
-          <div class="text-sm">${esc([billing.address_1, billing.address_2, billing.city, billing.state, billing.postcode].filter(Boolean).join(', ') || '—')}</div>
+      <div class="modal-stack">
+        <div class="card card-flat">
+          <div class="card-header">
+            <div>
+              <strong>Resumen</strong>
+              <div class="muted text-sm">Estado del pedido en WooCommerce y en el ERP.</div>
+            </div>
+            <div class="detail-badges">
+              <span class="badge">${esc(wooOrderStatusLabel(det.status))}</span>
+              <span class="badge">${esc(wooSyncEstadoLabel(det.sync_estado))}</span>
+              ${renderOrderBadges(det)}
+            </div>
+          </div>
+          <div class="form-grid">
+            <div><div class="muted text-sm">Fecha</div><div>${esc(String(det.date_created || '').slice(0, 16).replace('T', ' ') || '—')}</div></div>
+            <div><div class="muted text-sm">Total</div><div><strong>${fmtMoney(det.total)}</strong></div></div>
+            <div><div class="muted text-sm">Pago</div><div>${esc(det.payment_method_title || det.payment_method || '—')}</div></div>
+            <div><div class="muted text-sm">Venta ERP</div><div>${det.venta_id ? `<a href="/ventas/${det.venta_id}" data-link class="link-primary">${esc(det.venta_numero || ('#' + det.venta_id))}</a>` : '—'}</div></div>
+          </div>
         </div>
-        <div>
-          <strong>Envío (Shipping)</strong>
-          <div class="text-sm muted">${esc([shipping.first_name, shipping.last_name].filter(Boolean).join(' ') || '—')}</div>
-          <div class="text-sm">${esc([shipping.address_1, shipping.address_2, shipping.city, shipping.state, shipping.postcode].filter(Boolean).join(', ') || 'Igual a facturación')}</div>
-          <div class="text-sm">Método de pago: ${esc(det.payment_method_title || det.payment_method || '—')}</div>
+
+        ${Number(det.es_historico) === 1 ? `
+          <div class="card card-flat">
+            <strong>Pedido histórico</strong>
+            <div class="muted text-sm mt-1">Es anterior a la fecha de corte configurada. Se guarda para consulta y analítica, pero no generó venta, cobro ni movimiento de stock.</div>
+          </div>` : ''}
+        ${Number(det.es_mock) === 1 ? `
+          <div class="card card-flat">
+            <strong>Pedido de prueba</strong>
+            <div class="muted text-sm mt-1">Se cargó en modo simulación y no afecta ventas, cobros ni stock.</div>
+          </div>` : ''}
+
+        <div class="card card-flat">
+          <div class="card-header">
+            <div>
+              <strong>Cliente y direcciones</strong>
+              <div class="muted text-sm">Datos de facturación y envío recibidos desde WooCommerce.</div>
+            </div>
+          </div>
+          <div class="form-grid">
+            <div>
+              <div class="muted text-sm">Facturación</div>
+              <div><strong>${esc([billing.first_name, billing.last_name].filter(Boolean).join(' ') || det.contacto_nombre || '—')}</strong></div>
+              <div class="text-sm">${esc(billing.email || '—')} · ${esc(billing.phone || '—')}</div>
+              <div class="text-sm muted">${esc([billing.address_1, billing.address_2, billing.city, billing.state, billing.postcode].filter(Boolean).join(', ') || '—')}</div>
+            </div>
+            <div>
+              <div class="muted text-sm">Envío</div>
+              <div><strong>${esc([shipping.first_name, shipping.last_name].filter(Boolean).join(' ') || '—')}</strong></div>
+              <div class="text-sm muted">${esc([shipping.address_1, shipping.address_2, shipping.city, shipping.state, shipping.postcode].filter(Boolean).join(', ') || 'Igual a facturación')}</div>
+            </div>
+          </div>
         </div>
-      </div>
 
-      ${det.customer_note ? `<div class="card mb-3"><strong>Nota del cliente:</strong> ${esc(det.customer_note)}</div>` : ''}
+        ${det.customer_note ? `<div class="card card-flat"><strong>Nota del cliente</strong><div class="text-sm mt-1">${esc(det.customer_note)}</div></div>` : ''}
 
-      <div class="card mb-3">
-        <div class="card-header">
-          <strong>Máquina de Estados WooCommerce</strong>
+        <div class="card card-flat">
+          <div class="card-header">
+            <div>
+              <strong>Estado del pedido</strong>
+              <div class="muted text-sm">Actualizá el estado local y, si querés, sincronizalo con WooCommerce.</div>
+            </div>
+          </div>
+          <div class="form-grid">
+            <label>Nuevo estado
+              <select id="woo-det-status" class="input">
+                ${allStatuses.map(st => `<option value="${esc(st)}" ${st === det.status ? 'selected' : ''}>${esc(wooOrderStatusLabel(st))}</option>`).join('')}
+              </select>
+            </label>
+            <div>
+              <div class="muted text-sm">Acciones</div>
+              <div class="actions">
+                <label class="text-sm"><input type="checkbox" id="woo-det-sync-woo" /> Sincronizar con WooCommerce</label>
+                <button type="button" class="btn btn-primary" id="woo-det-save-status">Actualizar estado</button>
+                ${det.venta_id ? `<a href="/ventas/${det.venta_id}" data-link class="btn btn-secondary">Abrir venta ${esc(det.venta_numero || '')}</a>` : ''}
+              </div>
+            </div>
+          </div>
         </div>
-        <div class="form-inline">
-          <select id="woo-det-status" class="input">
-            ${allStatuses.map(st => `<option value="${esc(st)}" ${st === det.status ? 'selected' : ''}>${esc(st)}</option>`).join('')}
-          </select>
-          <label class="text-sm"><input type="checkbox" id="woo-det-sync-woo" /> Sincronizar con WooCommerce</label>
-          <button type="button" class="btn btn-primary" id="woo-det-save-status">Actualizar Estado</button>
-          ${det.venta_id ? `<a href="/ventas/${det.venta_id}" data-link class="btn btn-secondary">Abrir Venta ${esc(det.venta_numero || '')}</a>` : ''}
+
+        <div class="card card-flat">
+          <div class="card-header">
+            <div><strong>Ítems del pedido</strong><div class="muted text-sm">Productos recibidos en la orden.</div></div>
+          </div>
+          <div id="woo-det-items-sheet"></div>
         </div>
-      </div>
 
-      <div class="card mb-3">
-        <div class="card-header"><strong>Ítems del Pedido</strong></div>
-        <div id="woo-det-items-sheet"></div>
-      </div>
-
-      <div class="card mb-3">
-        <div class="card-header"><strong>Metadatos Importados (meta_data)</strong></div>
-        <div id="woo-det-meta-sheet"></div>
-      </div>
-
-      <div class="card">
-        <div class="card-header">
-          <strong>Notas del Pedido (/orders/${det.woo_id}/notes)</strong>
-          <button type="button" class="btn btn-secondary" id="woo-det-load-notes">Consultar Notas en Woo</button>
+        <div class="card card-flat">
+          <div class="card-header">
+            <div><strong>Metadatos importados</strong><div class="muted text-sm">Campos meta_data recibidos desde WooCommerce.</div></div>
+          </div>
+          <div id="woo-det-meta-sheet"></div>
         </div>
-        <div id="woo-det-notes-list" class="text-sm muted mb-2">Presioná "Consultar Notas en Woo" para cargar el historial en vivo.</div>
-        <div class="form-inline">
-          <input type="text" id="woo-det-note-text" class="input" placeholder="Escribir nota..." />
-          <label class="text-sm"><input type="checkbox" id="woo-det-note-customer" /> Enviar al cliente (email)</label>
-          <button type="button" class="btn btn-primary" id="woo-det-send-note">Enviar Nota</button>
+
+        <div class="card card-flat">
+          <div class="card-header">
+            <div>
+              <strong>Notas del pedido</strong>
+              <div class="muted text-sm">Consultar o enviar notas por la API de WooCommerce.</div>
+            </div>
+            <button type="button" class="btn btn-secondary" id="woo-det-load-notes">Consultar notas</button>
+          </div>
+          <div id="woo-det-notes-list" class="text-sm muted mb-3">Presioná "Consultar notas" para cargar el historial en vivo.</div>
+          <div class="form-grid">
+            <label>Nota
+              <input type="text" id="woo-det-note-text" class="input" placeholder="Escribir nota..." />
+            </label>
+            <div>
+              <div class="muted text-sm">Enviar</div>
+              <div class="actions">
+                <label class="text-sm"><input type="checkbox" id="woo-det-note-customer" /> Enviar al cliente (email)</label>
+                <button type="button" class="btn btn-primary" id="woo-det-send-note">Enviar nota</button>
+              </div>
+            </div>
+          </div>
         </div>
       </div>
     `,
@@ -169,45 +334,99 @@ async function openWooPedidoDetalleModal(id, onUpdated) {
 
 async function openWooProductoModal(id, localProductos, onDone) {
   const det = await api(`/api/woo/productos/${id}`);
-  const raw = det.raw || {};
   const vars = Array.isArray(det.variations) ? det.variations : [];
+  const productoItems = (localProductos || []).map(p => ({
+    value: String(p.id),
+    label: p.nombre || `Producto #${p.id}`,
+    sublabel: [p.sku, p.tipo].filter(Boolean).join(' · '),
+    raw: p,
+  }));
 
   const modal = createModal({
-    title: `Producto WooCommerce: ${esc(det.name || '#' + det.woo_id)}`,
+    title: `Producto WooCommerce · ${esc(det.name || '#' + det.woo_id)}`,
     size: 'lg',
     bodyHtml: `
-      <div class="detail-badges mb-3">
-        <span class="badge">${esc(det.tipo)}</span>
-        <span class="badge">Woo #${esc(det.woo_id)}</span>
-        <span class="badge">${det.producto_id ? `Vinculado ERP: ${esc(det.local_nombre || det.local_sku)}` : 'Sin vincular'}</span>
-      </div>
-      <div class="form-grid mb-3">
-        <div><strong>SKU:</strong> ${esc(det.sku || '—')}</div>
-        <div><strong>Precio Normal / Oferta:</strong> ${fmtMoney(det.regular_price)} / ${det.sale_price !== null ? fmtMoney(det.sale_price) : '—'}</div>
-        <div><strong>Stock Woo:</strong> ${det.stock_quantity !== null ? fmtNum(det.stock_quantity) : '—'}</div>
-        <div><strong>Backorders:</strong> ${esc(det.backorders || 'no')}</div>
-      </div>
-      <div class="card mb-3">
-        <div class="card-header"><strong>Vincular manualmente a producto existente del ERP</strong></div>
-        <div class="form-inline">
-          <select id="woo-prod-link-select" class="input">
-            <option value="">— Seleccionar producto ERP —</option>
-            ${(localProductos || []).map(p => `<option value="${p.id}" ${Number(det.producto_id) === Number(p.id) ? 'selected' : ''}>${esc((p.sku ? p.sku + ' · ' : '') + p.nombre)}</option>`).join('')}
-          </select>
-          <button type="button" class="btn btn-primary" id="woo-prod-link-save">Vincular</button>
-          ${det.producto_id ? `<button type="button" class="btn btn-secondary" id="woo-prod-unlink">Desvincular</button>` : ''}
-          ${!det.producto_id ? `<button type="button" class="btn btn-secondary" id="woo-prod-import-one">Importar producto</button>` : ''}
+      <div class="modal-stack">
+        <div class="card card-flat">
+          <div class="card-header">
+            <div>
+              <strong>Resumen</strong>
+              <div class="muted text-sm">Datos principales traídos desde WooCommerce.</div>
+            </div>
+            <div class="detail-badges">
+              ${wooProductStatusBadge(det.status)}
+              <span class="badge">${esc(wooTipoProductoLabel(det.tipo))}</span>
+              <span class="badge">Woo #${esc(det.woo_id)}</span>
+            </div>
+          </div>
+          <div class="form-grid">
+            <div><div class="muted text-sm">Nombre</div><div><strong>${esc(det.name || '—')}</strong></div></div>
+            <div><div class="muted text-sm">SKU</div><div><code>${esc(det.sku || '—')}</code></div></div>
+            <div><div class="muted text-sm">Precio normal</div><div>${fmtMoney(det.regular_price)}</div></div>
+            <div><div class="muted text-sm">Precio oferta</div><div>${det.sale_price !== null && det.sale_price !== undefined ? fmtMoney(det.sale_price) : '—'}</div></div>
+            <div><div class="muted text-sm">Stock Woo</div><div>${det.stock_quantity !== null && det.stock_quantity !== undefined ? fmtNum(det.stock_quantity) : '—'}</div></div>
+            <div><div class="muted text-sm">Backorders</div><div>${esc(det.backorders || 'no')}</div></div>
+          </div>
         </div>
-      </div>
-      ${vars.length > 0 ? `<div class="card mb-3"><div class="card-header"><strong>Variaciones (${vars.length})</strong></div><div id="woo-prod-vars-sheet"></div></div>` : ''}
-      <div class="card">
-        <div class="card-header"><strong>Atributos Woo</strong></div>
-        <div id="woo-prod-attrs-sheet"></div>
+
+        <div class="card card-flat">
+          <div class="card-header">
+            <div>
+              <strong>Vínculo con ERP</strong>
+              <div class="muted text-sm">Buscá un producto del ERP por nombre o SKU y vinculalo.</div>
+            </div>
+            <div>
+              ${det.producto_id
+                ? `<span class="badge badge-ok">Vinculado: ${esc(det.local_nombre || det.local_sku || `#${det.producto_id}`)}</span>`
+                : '<span class="badge badge-warn">Sin vincular</span>'}
+            </div>
+          </div>
+          <div class="form-grid">
+            <label>Producto ERP
+              <div id="woo-prod-link-combo"></div>
+            </label>
+            <div>
+              <div class="muted text-sm">Acciones</div>
+              <div class="actions">
+                <button type="button" class="btn btn-primary" id="woo-prod-link-save">Vincular</button>
+                ${det.producto_id ? `<button type="button" class="btn btn-secondary" id="woo-prod-unlink">Desvincular</button>` : ''}
+                ${!det.producto_id ? `<button type="button" class="btn btn-secondary" id="woo-prod-import-one">Importar como nuevo</button>` : ''}
+              </div>
+            </div>
+          </div>
+        </div>
+
+        ${vars.length > 0 ? `
+        <div class="card card-flat">
+          <div class="card-header">
+            <div>
+              <strong>Variaciones</strong>
+              <div class="muted text-sm">${vars.length} variaciones importadas desde WooCommerce.</div>
+            </div>
+          </div>
+          <div id="woo-prod-vars-sheet"></div>
+        </div>` : ''}
+
+        <div class="card card-flat">
+          <div class="card-header">
+            <div>
+              <strong>Atributos</strong>
+              <div class="muted text-sm">Atributos y opciones informadas por WooCommerce.</div>
+            </div>
+          </div>
+          <div id="woo-prod-attrs-sheet"></div>
+        </div>
       </div>
     `,
     footerHtml: '<button type="button" class="btn btn-secondary" data-modal-close>Cerrar</button>',
     onMount: (el) => {
       el.querySelectorAll('[data-modal-close]').forEach(b => b.addEventListener('click', () => modal.close()));
+
+      const combo = mountCombobox(el.querySelector('#woo-prod-link-combo'), {
+        items: productoItems,
+        value: det.producto_id ? String(det.producto_id) : '',
+        placeholder: 'Buscar por nombre o SKU...',
+      });
 
       if (vars.length > 0) {
         renderSpreadsheetTable(el.querySelector('#woo-prod-vars-sheet'), {
@@ -238,7 +457,7 @@ async function openWooProductoModal(id, localProductos, onDone) {
       });
 
       el.querySelector('#woo-prod-link-save')?.addEventListener('click', async () => {
-        const producto_id = Number(el.querySelector('#woo-prod-link-select')?.value || 0);
+        const producto_id = Number(combo?.getValue?.() || 0);
         if (!producto_id) {
           toast('Seleccioná un producto del ERP', 'error');
           return;
@@ -280,7 +499,7 @@ async function openWooProductoModal(id, localProductos, onDone) {
 
 async function openMockImportModal(onDone) {
   const modal = createModal({
-    title: 'Importación Mock / Testing (Sin afectar stock ni contabilidad)',
+    title: 'Importar pedidos de ejemplo (Sin afectar stock ni contabilidad)',
     size: 'md',
     bodyHtml: `
       <p class="text-sm muted mb-2">Pegá un JSON con array de pedidos o un objeto <code>{ "pedidos": [...] }</code> (ej. <code>utils/woo_sample_vagner.json</code>).</p>
@@ -288,7 +507,7 @@ async function openMockImportModal(onDone) {
     `,
     footerHtml: `
       <button type="button" class="btn btn-secondary" data-modal-close>Cancelar</button>
-      <button type="button" class="btn btn-primary" id="woo-mock-submit">Importar Mock</button>
+      <button type="button" class="btn btn-primary" id="woo-mock-submit">Importar ejemplos</button>
     `,
     onMount: (el) => {
       el.querySelectorAll('[data-modal-close]').forEach(b => b.addEventListener('click', () => modal.close()));
@@ -296,7 +515,7 @@ async function openMockImportModal(onDone) {
         try {
           const raw = JSON.parse(el.querySelector('#woo-mock-json')?.value || '{}');
           const res = await api('/api/woo/pedidos/mock', { method: 'POST', body: raw });
-          toast(`Importación Mock completada (${res.count} pedidos)`, 'success');
+          toast(`Pedidos de ejemplo importados (${res.count})`, 'success');
           modal.close();
           if (onDone) await onDone();
         } catch (err) {
@@ -309,8 +528,12 @@ async function openMockImportModal(onDone) {
 
 export async function renderWooView() {
   const root = document.getElementById('app-view');
+  const selectedTiendaId = Number(new URLSearchParams(window.location.search).get('tienda_id') || localStorage.getItem('woo_tienda_id') || 0) || null;
+  const qs = selectedTiendaId ? `?tienda_id=${selectedTiendaId}` : '';
+  const qsAmp = selectedTiendaId ? `&tienda_id=${selectedTiendaId}` : '';
 
   const [
+    tiendas,
     config,
     pedidos,
     analytics,
@@ -329,16 +552,17 @@ export async function renderWooView() {
     localMetodosPago,
     cuentas,
   ] = await Promise.all([
-    api('/api/woo/config').catch(() => ({})),
-    api('/api/woo/pedidos').catch(() => []),
-    api('/api/woo/analytics').catch(() => ({ kpis: {}, por_estado: [], top_productos: [], por_envio: [], por_provincia: [], top_cupones: [], alertas: {} })),
-    api('/api/woo/productos').catch(() => []),
-    api('/api/woo/clientes').catch(() => []),
-    api('/api/woo/cupones').catch(() => []),
-    api('/api/woo/descuentos').catch(() => []),
-    api('/api/woo/metodos-envio').catch(() => []),
-    api('/api/woo/metodos-pago').catch(() => []),
-    api('/api/woo/logs').catch(() => []),
+    api('/api/woo/tiendas').catch(() => []),
+    api(`/api/woo/config${qs}`).catch(() => ({})),
+    api(`/api/woo/pedidos${qs}`).catch(() => []),
+    api(`/api/woo/analytics?incluir_mock=0${qsAmp}`).catch(() => ({ kpis: {}, por_estado: [], top_productos: [], por_envio: [], por_provincia: [], top_cupones: [], alertas: {} })),
+    api(`/api/woo/productos${qs}`).catch(() => []),
+    api(`/api/woo/clientes${qs}`).catch(() => []),
+    api(`/api/woo/cupones${qs}`).catch(() => []),
+    api(`/api/woo/descuentos${qs}`).catch(() => []),
+    api(`/api/woo/metodos-envio${qs}`).catch(() => []),
+    api(`/api/woo/metodos-pago${qs}`).catch(() => []),
+    api(`/api/woo/logs${qs}`).catch(() => []),
     api('/api/ubicaciones').catch(() => []),
     api('/api/listas-precios').catch(() => []),
     api('/api/tesoreria/diarios').catch(() => []),
@@ -367,7 +591,7 @@ export async function renderWooView() {
           <span class="muted text-sm">Reservas/backorders, errores de sincronización y SKUs sin vínculo en ERP.</span>
         </div>
         <div class="actions">
-          <label class="text-sm"><input type="checkbox" id="woo-ana-incluir-mock" /> Incluir pedidos Mock</label>
+          <label class="text-sm"><input type="checkbox" id="woo-ana-incluir-mock" /> Incluir pedidos de ejemplo</label>
           <button type="button" class="btn btn-secondary" id="woo-ana-refresh">Actualizar Analítica</button>
         </div>
       </div>
@@ -396,13 +620,14 @@ export async function renderWooView() {
       <div class="card-header">
         <div>
           <h2>Pedidos WooCommerce</h2>
-          <span class="muted text-sm">Espejo de pedidos recibidos por polling saliente e importación manual, vinculados a Ventas y Cobros.</span>
+          <span class="muted text-sm">Pedidos traídos desde la tienda. Los más recientes aparecen primero; los anteriores a la fecha de corte se guardan como histórico.</span>
         </div>
         <div class="actions">
-          <button type="button" class="btn btn-secondary" id="woo-btn-mock-import">Importar Mock</button>
-          <button type="button" class="btn btn-secondary" id="woo-btn-mock-clear">Limpiar Mock</button>
+          <button type="button" class="btn btn-secondary" id="woo-btn-mock-import">Importar ejemplos</button>
+          <button type="button" class="btn btn-secondary" id="woo-btn-mock-clear">Borrar ejemplos</button>
           <button type="button" class="btn btn-secondary" id="woo-btn-retry-errors">Reprocesar Errores</button>
-          <button type="button" class="btn btn-secondary" id="woo-btn-polling">Ejecutar Polling Ahora</button>
+          <button type="button" class="btn btn-secondary" id="woo-btn-polling">Buscar pedidos ahora</button>
+          <button type="button" class="btn btn-secondary" id="woo-btn-sync-historico">Traer histórico completo</button>
           <button type="button" class="btn btn-primary" id="woo-btn-sync-pedidos">Sincronizar Pedidos</button>
         </div>
       </div>
@@ -413,10 +638,12 @@ export async function renderWooView() {
         <button type="button" class="btn btn-sm" data-woo-ped-pill="hold">En espera (${pedidos.filter(r => r.status === 'on-hold' || r.status === 'pending').length})</button>
         <button type="button" class="btn btn-sm" data-woo-ped-pill="cancelled">Cancelados (${pedidos.filter(r => r.status === 'cancelled').length})</button>
         <button type="button" class="btn btn-sm" data-woo-ped-pill="error">Con error (${pedidos.filter(r => r.sync_estado === 'error').length})</button>
+        <button type="button" class="btn btn-sm" data-woo-ped-pill="mock">Ejemplos (${pedidos.filter(r => Number(r.es_mock) === 1).length})</button>
+        <button type="button" class="btn btn-sm" data-woo-ped-pill="historico">Histórico (${pedidos.filter(r => Number(r.es_historico) === 1).length})</button>
       </div>
       <div class="form-grid mb-md">
-        <label>Buscar pedido / cliente / venta ERP
-          <input type="text" id="woo-ped-search" placeholder="Ej: #1234, nombre, FX 0001..." />
+        <label>Buscar pedido / cliente / dirección / ítem / venta ERP
+          <input type="text" id="woo-ped-search" placeholder="Ej: #1234, nombre, calle, producto, FX 0001..." />
         </label>
       </div>
       <div id="woo-pedidos-sheet"></div>
@@ -453,9 +680,20 @@ export async function renderWooView() {
         <label>Tipo
           <select id="woo-prod-tipo">
             <option value="">Todos</option>
-            <option value="simple">simple</option>
-            <option value="variable">variable</option>
-            <option value="variation">variation</option>
+            <option value="simple">Simple</option>
+            <option value="variable">Variable</option>
+            <option value="variation">Variación</option>
+          </select>
+        </label>
+        <label>Estado Woo
+          <select id="woo-prod-status">
+            <option value="">Todos</option>
+            <option value="publish">Publicado</option>
+            <option value="draft">Borrador</option>
+            <option value="pending">Pendiente</option>
+            <option value="private">Privado</option>
+            <option value="future">Programado</option>
+            <option value="trash">Papelera</option>
           </select>
         </label>
       </div>
@@ -534,7 +772,7 @@ export async function renderWooView() {
       <div class="card-header">
         <div>
           <h2>Logs de Sincronización</h2>
-          <span class="muted text-sm">Últimos 200 eventos de polling saliente, importación y push de stock/precios.</span>
+          <span class="muted text-sm">Últimos 200 eventos de sincronización: búsquedas automáticas, importación y envío de stock/precios.</span>
         </div>
       </div>
       <div id="woo-logs-sheet"></div>
@@ -546,13 +784,25 @@ export async function renderWooView() {
       <div class="card-header">
         <div>
           <h2>Configuración de WooCommerce</h2>
-          <span class="muted text-sm">Conexión directa y segura con tu tienda online.</span>
+          <span class="muted text-sm">Conexión directa y segura con tu tienda online. ${config?.nombre_tienda ? `Tienda actual: <strong>${esc(config.nombre_tienda)}</strong>.` : ''}</span>
         </div>
         <div class="actions">
-          <button type="button" class="btn btn-secondary" id="woo-btn-test">Probar Conexión</button>
+          <label class="text-sm">Tienda
+            <select id="woo-tienda-select" class="input">
+              <option value="">Principal / automática</option>
+              ${(tiendas || []).map(t => '<option value="' + t.id + '" ' + (String(selectedTiendaId || config.id || '') === String(t.id) ? 'selected' : '') + '>' + esc(t.nombre_tienda || ('Tienda #' + t.id)) + (Number(t.es_default) ? ' (principal)' : '') + '</option>').join('')}
+            </select>
+          </label>
+          <button type="button" class="btn btn-secondary" id="woo-btn-nueva-tienda">Agregar tienda</button>
+          <button type="button" class="btn btn-secondary" id="woo-btn-test">Probar conexión</button>
         </div>
       </div>
       <form id="woo-config-form" class="form-grid">
+        <input type="hidden" name="tienda_id" value="${esc(String(config.id || selectedTiendaId || ''))}" />
+        <label>Nombre de la tienda
+          <input type="text" name="nombre_tienda" value="${esc(config.nombre_tienda || 'Tienda Principal')}" placeholder="Ej: Tienda principal" />
+        </label>
+        <label class="checkbox-inline"><input type="checkbox" name="es_default" ${Number(config.es_default ?? 1) ? 'checked' : ''} /> Tienda principal</label>
         <label>URL Tienda
           <input type="url" name="store_url" value="${esc(config.store_url || '')}" placeholder="https://mitienda.com" />
         </label>
@@ -572,8 +822,24 @@ export async function renderWooView() {
           <input type="text" name="ultimo_sync_pedidos_at" value="${esc(config.ultimo_sync_pedidos_at || '')}" readonly />
         </label>
         <label>Traer pedidos desde
-          <input type="text" name="fecha_corte_historico" value="${esc(config.fecha_corte_historico || '')}" placeholder="2026-12-01T00:00:00" />
+          <input type="date" name="fecha_corte_historico" value="${esc(String(config.fecha_corte_historico || '').slice(0, 10))}" />
+          <span class="muted text-sm">Los pedidos anteriores a esta fecha se guardan como histórico: no generan venta, cobro ni movimiento de stock.</span>
         </label>
+        <div class="full form-group">
+          <span class="form-label">Importar y facturar pedidos en estado</span>
+          <div class="checkbox-group">
+            ${(() => {
+              const selected = new Set(String(config.estados_venta || 'processing,completed').split(',').map(s => s.trim()).filter(Boolean));
+              const opts = [
+                { value: 'processing', label: 'Procesando' },
+                { value: 'completed', label: 'Completado' },
+                { value: 'on-hold', label: 'En espera' },
+              ];
+              return opts.map(o => `<label><input type="checkbox" name="estados_venta" value="${o.value}" ${selected.has(o.value) ? 'checked' : ''} /> ${o.label}</label>`).join('');
+            })()}
+          </div>
+          <span class="muted text-sm">Solo los pedidos con estos estados crean venta/cobro. Los demás se guardan como pendientes.</span>
+        </div>
         <label>Depósito para calcular stock
           <select name="ubicacion_stock_id">
             <option value="">Todas las internas/dedicadas</option>
@@ -678,7 +944,7 @@ export async function renderWooView() {
 
       root.querySelector('#woo-ana-refresh')?.addEventListener('click', async () => {
         const incluirMock = root.querySelector('#woo-ana-incluir-mock')?.checked ? '1' : '0';
-        const fresh = await api(`/api/woo/analytics?incluir_mock=${incluirMock}`);
+        const fresh = await api(`/api/woo/analytics?incluir_mock=${incluirMock}${selectedTiendaId ? `&tienda_id=${selectedTiendaId}` : (config?.id ? `&tienda_id=${config.id}` : '')}`);
         renderAnalyticsSection(fresh);
       });
 
@@ -692,33 +958,57 @@ export async function renderWooView() {
           if (wooPedPill === 'hold' && r.status !== 'on-hold' && r.status !== 'pending') return false;
           if (wooPedPill === 'cancelled' && r.status !== 'cancelled') return false;
           if (wooPedPill === 'error' && r.sync_estado !== 'error') return false;
+          if (wooPedPill === 'mock' && Number(r.es_mock) !== 1) return false;
+          if (wooPedPill === 'historico' && Number(r.es_historico) !== 1) return false;
           if (!q) return true;
-          const hay = `${r.woo_id || ''} ${r.order_number || ''} ${r.contacto_nombre || ''} ${r.venta_numero || ''} ${r.status || ''}`.toLowerCase();
+          const hay = `${r.woo_id || ''} ${r.order_number || ''} ${getWooOrderCliente(r)} ${getWooOrderDireccion(r)} ${getWooOrderItems(r)} ${r.venta_numero || ''} ${r.status || ''}`.toLowerCase();
           return hay.includes(q);
         });
-        renderSpreadsheetTable(root.querySelector('#woo-pedidos-sheet'), {
+        renderDataTable(root.querySelector('#woo-pedidos-sheet'), {
           rows,
           compact: true,
-          readOnly: true,
+          showColPicker: true,
+          tableKey: 'woo:pedidos',
+          exportFilename: `woo_pedidos_${new Date().toISOString().slice(0, 10)}.csv`,
+          emptyText: 'No hay pedidos para ese filtro.',
+          bulkActions: [
+            {
+              id: 'reprocesar',
+              label: 'Reprocesar errores',
+              confirm: (sel) => {
+                const n = sel.filter(r => r.sync_estado === 'error').length;
+                return n ? `¿Reprocesar pedidos con error? (${n} seleccionado(s) con error; se ejecuta el reproceso global de errores)` : null;
+              },
+              onClick: async (sel) => {
+                const targets = sel.filter(r => r.sync_estado === 'error');
+                if (!targets.length) { toast('No hay pedidos con error en la selección', true); return; }
+                const res = await api('/api/woo/pedidos/reprocesar-errores', { method: 'POST', body: {} });
+                toast(`Reproceso ejecutado${res?.count !== undefined ? ` (${res.count})` : ''}`, 'success');
+                await renderWooView();
+              },
+            },
+          ],
           columns: [
             { key: 'woo_id', label: 'Woo ID', width: 80 },
             { key: 'order_number', label: 'N° Pedido', width: 95 },
             { key: 'date_created', label: 'Fecha', width: 135, render: r => esc(String(r.date_created || '').slice(0, 16).replace('T', ' ')) },
-            { key: 'contacto_nombre', label: 'Cliente', width: 170 },
-            { key: 'status', label: 'Estado Woo', width: 105 },
-            { key: 'sync_estado', label: 'Sync / Flags', width: 175, render: r => `${esc(r.sync_estado)} ${renderOrderBadges(r)}` },
+            { key: 'cliente', label: 'Cliente', width: 185, render: r => esc(getWooOrderCliente(r)) },
+            { key: 'direccion', label: 'Dirección', width: 220, render: r => esc(getWooOrderDireccion(r)) },
+            { key: 'items', label: 'Ítems', width: 190, render: r => esc(getWooOrderItems(r)) },
+            { key: 'status', label: 'Estado Woo', width: 125, render: r => esc(wooOrderStatusLabel(r.status)), exportValue: r => wooOrderStatusLabel(r.status) },
+            { key: 'sync_estado', label: 'Sync / Flags', width: 175, render: r => `${esc(wooSyncEstadoLabel(r.sync_estado))} ${renderOrderBadges(r)}`, exportValue: r => wooSyncEstadoLabel(r.sync_estado) },
             { key: 'total', label: 'Total', width: 105, align: 'right', render: r => fmtMoney(r.total) },
             {
               key: 'venta_id',
               label: 'Venta ERP',
               width: 110,
-              render: r => r.venta_id ? `<a href="/ventas/${r.venta_id}" data-link class="link-primary">${esc(r.venta_numero || ('#' + r.venta_id))}</a>` : '—',
+              render: r => r.venta_id ? `<a href="/ventas/${r.venta_id}" data-link class="link-primary">${esc(r.venta_numero || ('#' + r.venta_id))}</a>` : '-',
             },
             {
               key: 'acciones',
               label: 'Detalle',
               width: 90,
-              render: r => `<div class="actions">${renderActionBtn({ icon: 'view', title: 'Ver detalle pedido', className: 'woo-btn-ver-pedido', attrs: `data-id="${r.id}"` })}</div>`,
+              render: r => `<div class="actions">${renderActionBtn({ icon: 'view', title: 'Ver detalle pedido', className: 'woo-btn-ver-pedido', attrs: { 'data-id': r.id } })}</div>`,
             },
           ],
         });
@@ -739,12 +1029,17 @@ export async function renderWooView() {
       root.querySelector('#woo-pedidos-sheet')?.addEventListener('click', async (ev) => {
         const btn = ev.target.closest('.woo-btn-ver-pedido');
         if (!btn) return;
-        await openWooPedidoDetalleModal(Number(btn.dataset.id), renderWooView);
+        try {
+          await openWooPedidoDetalleModal(Number(btn.dataset.id), renderWooView);
+        } catch (err) {
+          toast(err.message || 'No se pudo abrir el detalle del pedido', 'error');
+        }
       });
 
       let wooProdPill = 'all';
       let wooProdSearch = '';
       let wooProdTipo = '';
+      let wooProdStatus = '';
       const renderWooProductos = () => {
         const q = wooProdSearch.trim().toLowerCase();
         const rows = productos.filter((r) => {
@@ -755,24 +1050,70 @@ export async function renderWooView() {
           if (wooProdPill === 'simple' && r.tipo !== 'simple') return false;
           if (wooProdPill === 'variable' && r.tipo !== 'variable') return false;
           if (wooProdTipo && r.tipo !== wooProdTipo) return false;
+          if (wooProdStatus && String(r.status || '').toLowerCase() !== wooProdStatus) return false;
           if (!q) return true;
-          const hay = `${r.woo_id || ''} ${r.sku || ''} ${r.local_sku || ''} ${r.name || ''} ${r.local_nombre || ''}`.toLowerCase();
+          const hay = `${r.woo_id || ''} ${r.sku || ''} ${r.local_sku || ''} ${r.name || ''} ${r.local_nombre || ''} ${r.status || ''}`.toLowerCase();
           return hay.includes(q);
         });
-        renderSpreadsheetTable(root.querySelector('#woo-productos-sheet'), {
+        renderDataTable(root.querySelector('#woo-productos-sheet'), {
           rows,
           compact: true,
-          readOnly: true,
+          showColPicker: true,
+          tableKey: 'woo:productos',
+          exportFilename: `woo_productos_${new Date().toISOString().slice(0, 10)}.csv`,
+          emptyText: 'No hay productos para ese filtro.',
+          bulkActions: [
+            {
+              id: 'importar-erp',
+              label: 'Importar al ERP',
+              variant: 'primary',
+              confirm: (sel) => {
+                const n = sel.filter(r => !r.producto_id).length;
+                return n ? `¿Importar ${n} producto(s) de WooCommerce al ERP?` : null;
+              },
+              onClick: async (sel) => {
+                const targets = sel.filter(r => !r.producto_id);
+                if (!targets.length) { toast('No hay productos sin vincular en la selección', true); return; }
+                let ok = 0; let errs = 0;
+                for (const r of targets) {
+                  try { await api(`/api/woo/productos/${Number(r.id)}/importar-erp`, { method: 'POST', body: {} }); ok++; }
+                  catch { errs++; }
+                }
+                toast(`${ok} importado(s)${errs ? `, ${errs} con error` : ''}`, errs > 0 && ok === 0);
+                await renderWooView();
+              },
+            },
+            {
+              id: 'sync-woo',
+              label: 'Sincronizar a Woo',
+              confirm: (sel) => {
+                const n = sel.filter(r => r.producto_id).length;
+                return n ? `¿Sincronizar stock y precio de ${n} producto(s) vinculado(s) hacia WooCommerce?` : null;
+              },
+              onClick: async (sel) => {
+                const targets = [...new Set(sel.filter(r => r.producto_id).map(r => Number(r.producto_id)))];
+                if (!targets.length) { toast('No hay productos vinculados al ERP en la selección', true); return; }
+                let ok = 0; let errs = 0;
+                for (const prodId of targets) {
+                  try { await api(`/api/woo/productos/${prodId}/sincronizar`, { method: 'POST', body: {} }); ok++; }
+                  catch { errs++; }
+                }
+                toast(`${ok} sincronizado(s)${errs ? `, ${errs} con error` : ''}`, errs > 0 && ok === 0);
+                await renderWooView();
+              },
+            },
+          ],
           columns: [
             { key: 'woo_id', label: 'Woo ID', width: 80 },
-            { key: 'tipo', label: 'Tipo', width: 85 },
+            { key: 'tipo', label: 'Tipo', width: 95, render: r => esc(wooTipoProductoLabel(r.tipo)), exportValue: r => wooTipoProductoLabel(r.tipo) },
+            { key: 'status', label: 'Estado', width: 110, render: r => wooProductStatusBadge(r.status), exportValue: r => wooProductStatusLabel(r.status) },
             {
               key: 'sku',
               label: 'SKU',
               width: 125,
               render: r => {
                 const diff = r.producto_id && r.sku && r.local_sku && String(r.sku).trim() !== String(r.local_sku).trim();
-                return `<code>${esc(r.sku || '—')}</code>${diff ? ` <span class="badge badge-parcial" title="ERP: ${esc(r.local_sku)}">≠ ERP</span>` : ''}`;
+                return `<code>${esc(r.sku || '-')}</code>${diff ? ` <span class="badge badge-parcial" title="ERP: ${esc(r.local_sku)}">≠ ERP</span>` : ''}`;
               },
             },
             { key: 'name', label: 'Nombre Woo', width: 210 },
@@ -785,14 +1126,14 @@ export async function renderWooView() {
                 : '<span class="badge badge-parcial">Sin vincular</span>',
             },
             { key: 'regular_price', label: 'Precio Normal', width: 105, align: 'right', render: r => fmtMoney(r.regular_price) },
-            { key: 'stock_quantity', label: 'Stock Woo', width: 85, align: 'right', render: r => r.stock_quantity !== null && r.stock_quantity !== undefined ? fmtNum(r.stock_quantity) : '—' },
+            { key: 'stock_quantity', label: 'Stock Woo', width: 85, align: 'right', render: r => r.stock_quantity !== null && r.stock_quantity !== undefined ? fmtNum(r.stock_quantity) : '-' },
             {
               key: 'acciones',
               label: 'Acción',
               width: 190,
               render: r => !r.producto_id
-                ? `<div class="actions">${renderActionBtn({ icon: 'view', title: 'Ver / Vincular', className: 'woo-btn-ver-prod', attrs: `data-id="${r.id}"` })}${renderActionBtn({ icon: 'plus', title: 'Importar producto', label: 'Importar producto', className: 'woo-btn-imp-prod', attrs: `data-id="${r.id}"` })}</div>`
-                : `<div class="actions">${renderActionBtn({ icon: 'view', title: 'Ver / Vincular / Desvincular', className: 'woo-btn-ver-prod', attrs: `data-id="${r.id}"` })}${renderActionBtn({ icon: 'sync', title: 'Sincronizar', label: 'Sincronizar', className: 'woo-btn-sync-prod', attrs: `data-prod-id="${r.producto_id}"` })}</div>`,
+                ? `<div class="actions">${renderActionBtn({ icon: 'view', title: 'Ver / Vincular', className: 'woo-btn-ver-prod', attrs: { 'data-id': r.id } })}${renderActionBtn({ icon: 'plus', title: 'Importar producto', className: 'woo-btn-imp-prod', attrs: { 'data-id': r.id } })}</div>`
+                : `<div class="actions">${renderActionBtn({ icon: 'view', title: 'Ver / Vincular / Desvincular', className: 'woo-btn-ver-prod', attrs: { 'data-id': r.id } })}${renderActionBtn({ icon: 'sync', title: 'Sincronizar', className: 'woo-btn-sync-prod', attrs: { 'data-prod-id': r.producto_id } })}</div>`,
             },
           ],
         });
@@ -811,6 +1152,10 @@ export async function renderWooView() {
       });
       root.querySelector('#woo-prod-tipo')?.addEventListener('change', (e) => {
         wooProdTipo = e.target.value;
+        renderWooProductos();
+      });
+      root.querySelector('#woo-prod-status')?.addEventListener('change', (e) => {
+        wooProdStatus = e.target.value;
         renderWooProductos();
       });
 
@@ -843,10 +1188,64 @@ export async function renderWooView() {
         }
       });
 
-      renderSpreadsheetTable(root.querySelector('#woo-clientes-sheet'), {
+      root.querySelector('#woo-envios-sheet')?.addEventListener('click', async (ev) => {
+        const btn = ev.target.closest('.woo-btn-edit-envio');
+        if (!btn) return;
+        const row = metodosEnvio.find(r => Number(r.id) === Number(btn.dataset.id));
+        if (!row) return;
+        const res = await showFormModal({
+          title: `Mapear envío: ${row.title || row.method_id || ''}`,
+          submitText: 'Guardar',
+          fields: [
+            { name: 'producto_servicio_id', label: 'Producto / Servicio ERP', type: 'select', options: [{ value: '', label: '— Sin mapear —' }, ...prodOptions.map(o => ({ value: String(o.value), label: o.label }))], value: row.producto_servicio_id ? String(row.producto_servicio_id) : '' },
+          ],
+        });
+        if (!res) return;
+        try {
+          await api(`/api/woo/metodos-envio/${row.id}`, { method: 'PUT', body: { producto_servicio_id: res.producto_servicio_id || null } });
+          toast('Método de envío actualizado', 'success');
+          await renderWooView();
+        } catch (err) {
+          toast(err.message || 'No se pudo actualizar el método de envío', 'error');
+        }
+      });
+
+      root.querySelector('#woo-pagos-sheet')?.addEventListener('click', async (ev) => {
+        const btn = ev.target.closest('.woo-btn-edit-pago');
+        if (!btn) return;
+        const row = metodosPago.find(r => Number(r.id) === Number(btn.dataset.id));
+        if (!row) return;
+        const res = await showFormModal({
+          title: `Mapear pasarela: ${row.title || row.gateway_id || ''}`,
+          submitText: 'Guardar',
+          fields: [
+            { name: 'metodo_pago_id', label: 'Método Pago ERP', type: 'select', options: [{ value: '', label: '— Sin mapear —' }, ...mpOptions.map(o => ({ value: String(o.value), label: o.label }))], value: row.metodo_pago_id ? String(row.metodo_pago_id) : '' },
+            { name: 'cuenta_id', label: 'Cuenta Contable / Tesorería', type: 'select', options: [{ value: '', label: '— Sin mapear —' }, ...cuentaOptions.map(o => ({ value: String(o.value), label: o.label }))], value: row.cuenta_id ? String(row.cuenta_id) : '' },
+          ],
+        });
+        if (!res) return;
+        try {
+          await api(`/api/woo/metodos-pago/${row.id}`, {
+            method: 'PUT',
+            body: {
+              metodo_pago_id: res.metodo_pago_id || null,
+              cuenta_id: res.cuenta_id || null,
+            },
+          });
+          toast('Pasarela de pago actualizada', 'success');
+          await renderWooView();
+        } catch (err) {
+          toast(err.message || 'No se pudo actualizar la pasarela', 'error');
+        }
+      });
+
+      renderDataTable(root.querySelector('#woo-clientes-sheet'), {
         rows: clientes,
         compact: true,
-        readOnly: true,
+        showColPicker: true,
+        tableKey: 'woo:clientes',
+        exportFilename: `woo_clientes_${new Date().toISOString().slice(0, 10)}.csv`,
+        emptyText: 'No hay clientes importados.',
         columns: [
           { key: 'woo_id', label: 'Woo ID', width: 80 },
           { key: 'email', label: 'Email', width: 200 },
@@ -857,10 +1256,13 @@ export async function renderWooView() {
         ],
       });
 
-      renderSpreadsheetTable(root.querySelector('#woo-cupones-sheet'), {
+      renderDataTable(root.querySelector('#woo-cupones-sheet'), {
         rows: cupones,
         compact: true,
-        readOnly: true,
+        showColPicker: true,
+        tableKey: 'woo:cupones',
+        exportFilename: `woo_cupones_${new Date().toISOString().slice(0, 10)}.csv`,
+        emptyText: 'No hay cupones importados.',
         columns: [
           { key: 'woo_id', label: 'Woo ID', width: 80 },
           { key: 'code', label: 'Código', width: 150 },
@@ -871,10 +1273,13 @@ export async function renderWooView() {
         ],
       });
 
-      renderSpreadsheetTable(root.querySelector('#woo-descuentos-sheet'), {
+      renderDataTable(root.querySelector('#woo-descuentos-sheet'), {
         rows: descuentos,
         compact: true,
-        readOnly: true,
+        showColPicker: true,
+        tableKey: 'woo:descuentos',
+        exportFilename: `woo_descuentos_${new Date().toISOString().slice(0, 10)}.csv`,
+        emptyText: 'No hay descuentos importados.',
         columns: [
           { key: 'woo_order_number', label: 'Pedido Woo', width: 110 },
           { key: 'venta_numero', label: 'Venta ERP', width: 120 },
@@ -885,33 +1290,72 @@ export async function renderWooView() {
         ],
       });
 
-      renderSpreadsheetTable(root.querySelector('#woo-envios-sheet'), {
+      renderDataTable(root.querySelector('#woo-envios-sheet'), {
         rows: metodosEnvio,
         compact: true,
+        showColPicker: true,
+        tableKey: 'woo:envios',
+        exportFilename: `woo_metodos_envio_${new Date().toISOString().slice(0, 10)}.csv`,
+        emptyText: 'No hay métodos de envío importados.',
         columns: [
-          { key: 'method_id', label: 'Method ID', width: 160, readOnly: true },
-          { key: 'title', label: 'Título Woo', width: 200, readOnly: true },
-          { key: 'producto_servicio_id', label: 'Producto / Servicio ERP', width: 260, type: 'select', options: prodOptions },
+          { key: 'method_id', label: 'Method ID', width: 160 },
+          { key: 'title', label: 'Título Woo', width: 200 },
+          {
+            key: 'producto_servicio_id',
+            label: 'Producto / Servicio ERP',
+            width: 260,
+            render: r => {
+              const p = (productosLocales || []).find(x => Number(x.id) === Number(r.producto_servicio_id));
+              return esc(p ? (p.nombre || p.sku || `#${p.id}`) : (r.producto_servicio_id ? `#${r.producto_servicio_id}` : '—'));
+            },
+            exportValue: r => r.producto_servicio_id || '',
+          },
+          {
+            key: 'acciones',
+            label: 'Acción',
+            width: 90,
+            render: r => `<div class="actions">${renderActionBtn({ icon: 'edit', title: 'Editar mapeo', className: 'woo-btn-edit-envio', attrs: { 'data-id': r.id } })}</div>`,
+          },
         ],
-        onUpdateRow: async (id, patch) => {
-          await api(`/api/woo/metodos-envio/${id}`, { method: 'PUT', body: patch });
-          toast('Método de envío actualizado', 'success');
-        },
       });
 
-      renderSpreadsheetTable(root.querySelector('#woo-pagos-sheet'), {
+      renderDataTable(root.querySelector('#woo-pagos-sheet'), {
         rows: metodosPago,
         compact: true,
+        showColPicker: true,
+        tableKey: 'woo:pagos',
+        exportFilename: `woo_metodos_pago_${new Date().toISOString().slice(0, 10)}.csv`,
+        emptyText: 'No hay pasarelas importadas.',
         columns: [
-          { key: 'gateway_id', label: 'Gateway ID', width: 160, readOnly: true },
-          { key: 'title', label: 'Título Woo', width: 200, readOnly: true },
-          { key: 'metodo_pago_id', label: 'Método Pago ERP', width: 200, type: 'select', options: mpOptions },
-          { key: 'cuenta_id', label: 'Cuenta Contable', width: 240, type: 'select', options: cuentaOptions },
+          { key: 'gateway_id', label: 'Gateway ID', width: 160 },
+          { key: 'title', label: 'Título Woo', width: 200 },
+          {
+            key: 'metodo_pago_id',
+            label: 'Método Pago ERP',
+            width: 200,
+            render: r => {
+              const m = (metodosPagoERP || []).find(x => Number(x.id) === Number(r.metodo_pago_id));
+              return esc(m ? m.nombre : (r.metodo_pago_id ? `#${r.metodo_pago_id}` : '—'));
+            },
+            exportValue: r => r.metodo_pago_id || '',
+          },
+          {
+            key: 'cuenta_id',
+            label: 'Cuenta Contable',
+            width: 240,
+            render: r => {
+              const c = (cuentas || []).find(x => Number(x.id) === Number(r.cuenta_id));
+              return esc(c ? `${c.codigo} · ${c.nombre}` : (r.cuenta_id ? `#${r.cuenta_id}` : '—'));
+            },
+            exportValue: r => r.cuenta_id || '',
+          },
+          {
+            key: 'acciones',
+            label: 'Acción',
+            width: 90,
+            render: r => `<div class="actions">${renderActionBtn({ icon: 'edit', title: 'Editar mapeo', className: 'woo-btn-edit-pago', attrs: { 'data-id': r.id } })}</div>`,
+          },
         ],
-        onUpdateRow: async (id, patch) => {
-          await api(`/api/woo/metodos-pago/${id}`, { method: 'PUT', body: patch });
-          toast('Pasarela de pago actualizada', 'success');
-        },
       });
 
       renderSpreadsheetTable(root.querySelector('#woo-logs-sheet'), {
@@ -938,7 +1382,7 @@ export async function renderWooView() {
           }
           btn.disabled = true;
           try {
-            const res = await api(endpoint, { method: 'POST', body });
+            const res = await api(endpoint, { method: 'POST', body: { ...body, ...(selectedTiendaId ? { tienda_id: selectedTiendaId } : (config?.id ? { tienda_id: config.id } : {})) } });
             toast(`${msgOk}${res?.count !== undefined ? ` (${res.count})` : ''}`, 'success');
             await renderWooView();
           } catch (err) {
@@ -950,10 +1394,47 @@ export async function renderWooView() {
       };
 
       root.querySelector('#woo-btn-mock-import')?.addEventListener('click', () => openMockImportModal(renderWooView));
-      runAction('#woo-btn-mock-clear', '/api/woo/pedidos/mock/clear', {}, 'Pedidos Mock eliminados', '¿Eliminar todos los pedidos Mock/Testing?');
+      runAction('#woo-btn-mock-clear', '/api/woo/pedidos/mock/clear', {}, 'Pedidos de ejemplo eliminados', '¿Eliminar todos los pedidos cargados como ejemplo?');
       runAction('#woo-btn-retry-errors', '/api/woo/pedidos/reprocesar-errores', {}, 'Reproceso de errores finalizado');
-      runAction('#woo-btn-polling', '/api/woo/sync/pedidos', { polling: true }, 'Polling ejecutado');
-      runAction('#woo-btn-sync-pedidos', '/api/woo/sync/pedidos', {}, 'Pedidos sincronizados');
+      runAction('#woo-btn-polling', '/api/woo/sync/pedidos', { polling: true }, 'Búsqueda de pedidos ejecutada');
+      runAction('#woo-btn-sync-pedidos', '/api/woo/sync/pedidos', { page: 1, per_page: 100 }, 'Pedidos sincronizados (últimos modificados)');
+
+      // Histórico completo: recorre todas las páginas de la tienda. Se hace desde
+      // el navegador para poder mostrar progreso y no colgar una sola petición.
+      const histBtn = root.querySelector('#woo-btn-sync-historico');
+      if (histBtn) {
+        histBtn.addEventListener('click', async () => {
+          const ok = await showConfirmModal(
+            'Se va a recorrer todo el historial de pedidos de la tienda. Los anteriores a la fecha de corte se guardan como histórico; los posteriores generan venta y cobro. ¿Continuar?',
+            { title: 'Traer histórico completo', confirmLabel: 'Traer todo' },
+          );
+          if (!ok) return;
+          const originalText = histBtn.textContent;
+          histBtn.disabled = true;
+          let page = 1;
+          let total = 0;
+          let created = 0;
+          let errors = 0;
+          try {
+            while (page <= 500) {
+              histBtn.textContent = `Importando... ${total} pedidos`;
+              const res = await api('/api/woo/sync/pedidos', { method: 'POST', body: { page, per_page: 100 } });
+              total += Number(res?.count || 0);
+              created += Number(res?.created || 0);
+              errors += Number(res?.errors || 0);
+              if (Number(res?.count || 0) < 100) break;
+              page++;
+            }
+            toast(`Histórico importado: ${total} pedidos, ${created} ventas nuevas${errors ? `, ${errors} con error` : ''}`, 'success');
+            await renderWooView();
+          } catch (err) {
+            toast(err.message || 'Error trayendo el histórico', 'error');
+          } finally {
+            histBtn.disabled = false;
+            histBtn.textContent = originalText;
+          }
+        });
+      }
       runAction('#woo-btn-importar-erp-masivo', '/api/woo/productos/importar-erp-masivo', {}, 'Productos importados al ERP masivamente');
       runAction('#woo-btn-sync-masivo', '/api/woo/productos/sincronizar-masivo', {}, 'Sincronización masiva completada', '¿Sincronizar masivamente stock y precios hacia WooCommerce?');
       runAction('#woo-btn-import-productos', '/api/woo/sync/productos', {}, 'Productos importados');
@@ -965,12 +1446,34 @@ export async function renderWooView() {
       runAction('#woo-btn-import-pagos', '/api/woo/sync/metodos-pago', {}, 'Pasarelas importadas');
       runAction('#woo-btn-test', '/api/woo/config/test', {}, 'Conexión exitosa con WooCommerce');
 
+      root.querySelector('#woo-tienda-select')?.addEventListener('change', (e) => {
+        const v = e.target.value;
+        if (v) localStorage.setItem('woo_tienda_id', v); else localStorage.removeItem('woo_tienda_id');
+        const url = new URL(window.location.href);
+        if (v) url.searchParams.set('tienda_id', v); else url.searchParams.delete('tienda_id');
+        window.history.replaceState({}, '', url);
+        renderWooView();
+      });
+      root.querySelector('#woo-btn-nueva-tienda')?.addEventListener('click', async () => {
+        const nombre = window.prompt('Nombre de la nueva tienda WooCommerce:', 'Nueva tienda');
+        if (!nombre) return;
+        try {
+          const created = await api('/api/woo/tiendas', { method: 'POST', body: { nombre_tienda: nombre, activo: 0, es_default: 0 } });
+          toast('Tienda creada. Completá las credenciales y guardá.', 'success');
+          localStorage.setItem('woo_tienda_id', String(created?.id || ''));
+          await renderWooView();
+        } catch (err) { toast(err.message || 'No se pudo crear la tienda', 'error'); }
+      });
       const form = root.querySelector('#woo-config-form');
       if (form) {
         form.addEventListener('submit', async (ev) => {
           ev.preventDefault();
           const fd = new FormData(form);
+          const estadosVenta = [...form.querySelectorAll('[name="estados_venta"]:checked')].map(i => i.value);
           const payload = {
+            tienda_id: fd.get('tienda_id') || undefined,
+            nombre_tienda: fd.get('nombre_tienda') || 'Tienda Principal',
+            es_default: form.querySelector('[name="es_default"]').checked ? 1 : 0,
             store_url: fd.get('store_url'),
             consumer_key: fd.get('consumer_key'),
             consumer_secret: fd.get('consumer_secret'),
@@ -982,6 +1485,7 @@ export async function renderWooView() {
             lista_precio_oferta_id: fd.get('lista_precio_oferta_id') || null,
             diario_venta_id: fd.get('diario_venta_id') || null,
             termino_pago_id: fd.get('termino_pago_id') || null,
+            estados_venta: estadosVenta,
             activo: form.querySelector('[name="activo"]').checked ? 1 : 0,
             polling_activo: form.querySelector('[name="polling_activo"]').checked ? 1 : 0,
             sync_stock_auto: form.querySelector('[name="sync_stock_auto"]').checked ? 1 : 0,

@@ -1,4 +1,5 @@
 import { json, createRouter, orNotFound } from '../../../routes/http.js';
+import { requirePasswordConfirmation } from '../../../middlewares/security.js';
 import {
   getWooConfig,
   saveWooConfig,
@@ -43,18 +44,24 @@ import {
 
 const router = createRouter()
   .get('/api/woo/tiendas', () => listWooTiendas())
-  .post('/api/woo/tiendas', ({ body, user }) => saveWooConfig({ ...body, crear_tienda: true }, user))
+  .post('/api/woo/tiendas', ({ req, res, body, user }) => {
+    if (requirePasswordConfirmation(req, res, user, body, { actionLabel: 'crear tienda de WooCommerce' })) return;
+    return saveWooConfig({ ...body, crear_tienda: true }, user);
+  })
   .del('/api/woo/tiendas/:id', ({ params, user }) => deleteWooTienda(Number(params.id), user))
   .get('/api/woo/config', ({ query }) => getWooConfig({ unmask: false, tienda_id: Number(query.get('tienda_id')) || null }))
-  .put('/api/woo/config', ({ body, user }) => saveWooConfig(body, user))
-  .post('/api/woo/config/test', () => testWooConnection(), { status: 200 })
+  .put('/api/woo/config', ({ req, res, body, user }) => {
+    if (requirePasswordConfirmation(req, res, user, body, { actionLabel: 'guardar credenciales de WooCommerce' })) return;
+    return saveWooConfig(body, user);
+  })
+  .post('/api/woo/config/test', ({ body }) => testWooConnection(body?.tienda_id || null), { status: 200 })
 
   .post('/api/woo/sync/pedidos', ({ body, user }) =>
     body?.polling ? runWooPollingCycleForCurrentDb({ force: true }) : importarPedidos(body || {}, user), { status: 200 })
   .post('/api/woo/sync/clientes', ({ body, user }) => importarClientes(body || {}, user), { status: 200 })
   .post('/api/woo/sync/productos', ({ body, user }) => importarProductos(body || {}, user), { status: 200 })
-  .post('/api/woo/sync/stock', ({ body, user }) => syncStockWoo(body?.producto_ids || null, user), { status: 200 })
-  .post('/api/woo/sync/precios', ({ body, user }) => syncPreciosWoo(body?.producto_ids || null, user), { status: 200 })
+  .post('/api/woo/sync/stock', ({ body, user }) => syncStockWoo(body?.producto_ids || null, user, body?.tienda_id || null), { status: 200 })
+  .post('/api/woo/sync/precios', ({ body, user }) => syncPreciosWoo(body?.producto_ids || null, user, body?.tienda_id || null), { status: 200 })
   .post('/api/woo/sync/cupones', ({ body, user }) => importarCupones(body || {}, user), { status: 200 })
   .post('/api/woo/sync/metodos-envio', ({ user }) => importarMetodosEnvio(user), { status: 200 })
   .post('/api/woo/sync/metodos-pago', ({ user }) => importarMetodosPago(user), { status: 200 })
@@ -73,25 +80,26 @@ const router = createRouter()
     desde: query.get('desde') || '',
     hasta: query.get('hasta') || '',
     incluir_mock: query.get('incluir_mock') === '1',
+    tienda_id: Number(query.get('tienda_id')) || null,
   }))
 
-  .post('/api/woo/pedidos/mock/clear', () => limpiarPedidosMock(), { status: 200 })
-  .post('/api/woo/pedidos/mock', ({ body, user }) => importarPedidosMock(body?.pedidos || body || [], user), { status: 200 })
-  .post('/api/woo/pedidos/reprocesar-errores', ({ user }) => reprocesarPedidosErrorWoo(user), { status: 200 })
+  .post('/api/woo/pedidos/mock/clear', ({ body }) => limpiarPedidosMock({ tienda_id: body?.tienda_id || null }), { status: 200 })
+  .post('/api/woo/pedidos/mock', ({ body, user }) => importarPedidosMock(body?.pedidos || body || [], user, { tienda_id: body?.tienda_id || null }), { status: 200 })
+  .post('/api/woo/pedidos/reprocesar-errores', ({ body, user }) => reprocesarPedidosErrorWoo(user, { tienda_id: body?.tienda_id || null }), { status: 200 })
   .put('/api/woo/pedidos/:id/estado', ({ params, body, user }) => updateWooPedidoEstado(Number(params.id), body?.status, { sync_woo: Boolean(body?.sync_woo) }, user))
   .get('/api/woo/pedidos/:id/notes', ({ params }) => getWooPedidoNotes(Number(params.id)))
   .post('/api/woo/pedidos/:id/notes', ({ params, body, user }) => addWooPedidoNote(Number(params.id), body || {}, user), { status: 200 })
   .get('/api/woo/pedidos/:id', ({ params }) => orNotFound(getWooPedidoDetalle(Number(params.id)), 'Pedido no encontrado'))
-  .get('/api/woo/pedidos', () => listWooPedidos())
+  .get('/api/woo/pedidos', ({ query }) => listWooPedidos({ tienda_id: Number(query.get('tienda_id')) || null }))
 
-  .get('/api/woo/clientes', () => listWooClientes())
-  .get('/api/woo/cupones', () => listWooCupones())
-  .get('/api/woo/descuentos', () => listWooDescuentos())
-  .get('/api/woo/metodos-envio', () => listWooMetodosEnvio())
+  .get('/api/woo/clientes', ({ query }) => listWooClientes({ tienda_id: Number(query.get('tienda_id')) || null }))
+  .get('/api/woo/cupones', ({ query }) => listWooCupones({ tienda_id: Number(query.get('tienda_id')) || null }))
+  .get('/api/woo/descuentos', ({ query }) => listWooDescuentos({ tienda_id: Number(query.get('tienda_id')) || null }))
+  .get('/api/woo/metodos-envio', ({ query }) => listWooMetodosEnvio({ tienda_id: Number(query.get('tienda_id')) || null }))
   .put('/api/woo/metodos-envio/:id', ({ params, body, user }) => updateWooMetodoEnvio(Number(params.id), body, user))
-  .get('/api/woo/metodos-pago', () => listWooMetodosPago())
+  .get('/api/woo/metodos-pago', ({ query }) => listWooMetodosPago({ tienda_id: Number(query.get('tienda_id')) || null }))
   .put('/api/woo/metodos-pago/:id', ({ params, body, user }) => updateWooMetodoPago(Number(params.id), body, user))
-  .get('/api/woo/logs', () => listWooSyncLogs());
+  .get('/api/woo/logs', ({ query }) => listWooSyncLogs({ tienda_id: Number(query.get('tienda_id')) || null }));
 
 const dispatch = router.handler();
 
