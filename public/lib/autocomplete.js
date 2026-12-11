@@ -395,7 +395,16 @@ export function mountCombobox(container, opts) {
   window.addEventListener('scroll', onReposition, true);
   window.addEventListener('resize', onReposition);
 
-  return { selectItem, close, destroy: () => menuEl.remove() };
+  return {
+    selectItem,
+    close,
+    destroy: () => menuEl.remove(),
+    getValue: () => selectedValue,
+    getItem: () => currentItem(),
+    setItems: (nextItems) => {
+      items.splice(0, items.length, ...(nextItems || []));
+    },
+  };
 }
 
 /**

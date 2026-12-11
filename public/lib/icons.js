@@ -27,7 +27,7 @@ export const ICONS = {
 
 /**
  * Renderiza un botón o enlace compacto de acción con ícono SVG estandarizado.
- * @param {{ icon: keyof typeof ICONS, title: string, variant?: 'default'|'primary'|'success'|'danger'|'ghost', href?: string, dataLink?: boolean, attrs?: Record<string, string|number|boolean>, disabled?: boolean }} opts
+ * @param {{ icon: keyof typeof ICONS, title: string, variant?: 'default'|'primary'|'success'|'danger'|'ghost', href?: string, dataLink?: boolean, className?: string, attrs?: Record<string, string|number|boolean>, disabled?: boolean }} opts
  */
 export function renderActionBtn({
   icon,
@@ -35,13 +35,16 @@ export function renderActionBtn({
   variant = 'default',
   href = '',
   dataLink = true,
+  className = '',
   attrs = {},
   disabled = false,
 } = {}) {
   const glyph = ICONS[icon] || ICONS.view;
   const variantCls = variant && variant !== 'default' ? `btn-icon-${variant}` : '';
-  const cls = ['btn', 'btn-icon', variantCls].filter(Boolean).join(' ');
-  const attrStr = Object.entries(attrs)
+  const safeAttrs = attrs && typeof attrs === 'object' ? attrs : {};
+  const { class: attrClass = '', ...restAttrs } = safeAttrs;
+  const cls = ['btn', 'btn-icon', variantCls, className, attrClass].filter(Boolean).join(' ');
+  const attrStr = Object.entries(restAttrs)
     .filter(([, v]) => v !== undefined && v !== null && v !== false)
     .map(([k, v]) => (v === true ? esc(k) : `${esc(k)}="${esc(String(v))}"`))
     .join(' ');
