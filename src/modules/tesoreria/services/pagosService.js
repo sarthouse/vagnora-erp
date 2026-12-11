@@ -159,7 +159,7 @@ export class PagosService {
   } else if (compraId) {
     const cmp = compraRepo.query().select('id, total').where('id', Number(compraId)).get();
     if (cmp) {
-      const pend = Math.max(0, Number(cmp.total || 0) - getFacturaImputado('compras', cmp.id));
+      const pend = Math.max(0, Number(cmp.total || 0) - getFacturaImputado('compras', cmp.id, { exclude_comprobante_id: pagoId }));
       const aImputar = Number(Math.min(totalBruto, pend).toFixed(2));
       if (aImputar > 0) {
         crearImputacion({

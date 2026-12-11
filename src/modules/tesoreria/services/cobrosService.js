@@ -25,6 +25,9 @@ import {
 } from './cuentasService.js';
 
 const metodoPagoRepo = new BaseRepository({ table: 'metodos_pago' });
+const cobroRetencionRepo = new BaseRepository({ model: MODELS.cobro_retenciones });
+const impuestoConfigRepo = new BaseRepository({ table: 'impuestos_config' });
+const planCuentaRepo = new BaseRepository({ model: MODELS.plan_cuentas });
 const ventaRepo = new BaseRepository({ model: MODELS.ventas });
 const imputacionRepo = new BaseRepository({ table: 'imputaciones' });
 
@@ -35,6 +38,9 @@ export class CobrosService {
   constructor({
     cobroRepo: coRepo = cobroRepo,
     cobroLineaRepo: colRepo = cobroLineaRepo,
+    cobroRetencionRepo: crRepo = cobroRetencionRepo,
+    impuestoConfigRepo: icRepo = impuestoConfigRepo,
+    planCuentaRepo: pcRepo = planCuentaRepo,
     cuentaRepo: cRepo = cuentaRepo,
     asientoRepo: aRepo = asientoRepo,
     metodoPagoRepo: mpRepo = metodoPagoRepo,
@@ -45,6 +51,9 @@ export class CobrosService {
   } = {}) {
     this.cobroRepo = coRepo;
     this.cobroLineaRepo = colRepo;
+    this.cobroRetencionRepo = crRepo;
+    this.impuestoConfigRepo = icRepo;
+    this.planCuentaRepo = pcRepo;
     this.cuentaRepo = cRepo;
     this.asientoRepo = aRepo;
     this.metodoPagoRepo = mpRepo;
@@ -96,13 +105,20 @@ export class CobrosService {
     .where('cl.cobro_id', Number(id))
     .orderBy('cl.id', 'ASC')
     .all();
-  return { cobro, lineas };
+  const retenciones = cobroRetencionRepo.query('cr')
+    .select("cr.*, COALESCE(ic.codigo, '') as impuesto_codigo")
+    .leftJoin('impuestos_config', 'ic', 'ic.id', 'cr.impuesto_id')
+    .where('cr.cobro_id', Number(id))
+    .orderBy('cr.id', 'ASC')
+    .all();
+  return { cobro, lineas, retenciones };
 }
 
   _aplicarAsientoEImputacionesCobro(cobroId, {
   fecha, contactoId, concepto, monto, ventaId = null, imputaciones = null,
-  asientoLineas = [], cuentasAfectadas = new Set(), hasChequeOrCuenta = false,
+  asientoLineas = [], cuentasAfectadas = new Set(), hasChequeOrCuenta = false, totalBruto = null,
 }) {
+  const montoTotal = Number(totalBruto ?? monto);
   if (hasChequeOrCuenta && asientoLineas.length > 0) {
     const planCta = contactoId
       ? defaultAsientoService.resolvePlanCuenta('1.1.03')
@@ -116,7 +132,7 @@ export class CobrosService {
       contacto_id: contactoId,
       cuenta_contable: contrapartida,
       debe: 0,
-      haber: monto,
+      haber: montoTotal,
     });
     registrarAsiento({
       fecha,
@@ -142,8 +158,8 @@ export class CobrosService {
   } else if (ventaId) {
     const vta = ventaRepo.query().select('id, total').where('id', Number(ventaId)).get();
     if (vta) {
-      const pend = Math.max(0, Number(vta.total || 0) - getFacturaImputado('ventas', vta.id));
-      const aImputar = Number(Math.min(monto, pend).toFixed(2));
+      const pend = Math.max(0, Number(vta.total || 0) - getFacturaImputado('ventas', vta.id, { exclude_comprobante_id: cobroId }));
+      const aImputar = Number(Math.min(montoTotal, pend).toFixed(2));
       if (aImputar > 0) {
         crearImputacion({
           fecha,
@@ -162,6 +178,58 @@ export class CobrosService {
   const lineas = sanitizeTesoreriaLineas(b);
   const monto = Number(lineas.reduce((s, l) => s + l.monto, 0).toFixed(2));
   if (monto <= 0 || lineas.length === 0) throw new Error('El monto del cobro debe ser mayor a 0');
+
+  // Retenciones sufridas (espejo de PagosService): el cliente/agente retuvo
+  // parte del bruto; en el asiento van al Debe contra la cuenta de
+  // percepciones/retenciones sufridas (1.1.05 por defecto).
+  const rawRets = Array.isArray(b.retenciones) ? b.retenciones : [];
+  const retenciones = rawRets
+    .map(r => {
+      const imp = r.impuesto_id ? impuestoConfigRepo.findById(Number(r.impuesto_id)) : null;
+      const base = Number(Number(r.base_imponible || 0).toFixed(2));
+      const alic = Number(Number(r.alicuota ?? imp?.alicuota_defecto ?? 0).toFixed(4));
+      const m = r.monto !== undefined && Number(r.monto) > 0
+        ? Number(Number(r.monto).toFixed(2))
+        : Number(((base * alic) / 100).toFixed(2));
+      return {
+        impuesto_id: imp?.id || (r.impuesto_id ? Number(r.impuesto_id) : null),
+        nombre: (r.nombre || imp?.nombre || 'Retención').trim(),
+        codigo_regimen: (r.codigo_regimen || imp?.codigo_regimen || '').trim(),
+        jurisdiccion_codigo: (r.jurisdiccion_codigo || imp?.jurisdiccion_codigo || '').trim(),
+        numero_certificado: (r.numero_certificado || '').trim(),
+        base_imponible: base,
+        alicuota: alic,
+        monto: m,
+        plan_cuenta_id: r.plan_cuenta_id ? Number(r.plan_cuenta_id) : (imp?.cuenta_contable_id || null),
+      };
+    })
+    .filter(r => r.monto > 0);
+  const totalRetenciones = Number(retenciones.reduce((s, r) => s + r.monto, 0).toFixed(2));
+
+  // Cargos extra al debe del asiento (p. ej. comisiones retenidas por una
+  // pasarela que se reconocen contra una cuenta transitoria). Solo tienen
+  // sentido en cobros confirmados: en borrador no hay asiento que los lleve.
+  const cargosExtra = (Array.isArray(b.cargos_extra) ? b.cargos_extra : [])
+    .map(c => {
+      const m = Number(Number(c.monto || 0).toFixed(2));
+      const plan = c.plan_cuenta_id
+        ? planCuentaRepo.findById(Number(c.plan_cuenta_id))
+        : (c.codigo || c.plan_cuenta_codigo
+          ? planCuentaRepo.query().select('id, codigo, nombre').where('codigo', String(c.codigo || c.plan_cuenta_codigo)).limit(1).get()
+          : null);
+      return {
+        monto: m,
+        plan_cuenta_id: plan?.id || (c.plan_cuenta_id ? Number(c.plan_cuenta_id) : null),
+        cuenta_contable: plan ? `${plan.codigo} ${plan.nombre}` : (c.cuenta_contable || c.nombre || 'Cargo extra'),
+      };
+    })
+    .filter(c => c.monto > 0);
+  const totalCargosExtra = Number(cargosExtra.reduce((s, c) => s + c.monto, 0).toFixed(2));
+  if (cargosExtra.length > 0 && (b.estado || ESTADOS_COBRO.CONFIRMADO) !== ESTADOS_COBRO.CONFIRMADO) {
+    throw new Error('Los cargos extra (comisiones retenidas) requieren un cobro confirmado.');
+  }
+  const totalBruto = Number((monto + totalRetenciones + totalCargosExtra).toFixed(2));
+
   const cuentaId = lineas[0].cuenta_id || (b.cuenta_id ? Number(b.cuenta_id) : null);
   const metodoCab = lineas.length > 1 ? 'Mixto' : lineas[0].metodo;
   const contactoId = (b.contacto_id || b.cliente_id || b.proveedor_id) ? Number(b.contacto_id || b.cliente_id || b.proveedor_id) : null;
@@ -185,6 +253,8 @@ export class CobrosService {
       metodo_pago_id: metodoPagoId,
       metodo: metodoCab,
       monto,
+      total_retenciones: totalRetenciones,
+      total_bruto: totalBruto,
       moneda: normalizeMoneda(b.moneda),
       tipo_cambio: resolveTipoCambio(normalizeMoneda(b.moneda), fecha, b.tipo_cambio),
       estado: b.estado || ESTADOS_COBRO.CONFIRMADO,
@@ -234,12 +304,52 @@ export class CobrosService {
       });
     }
 
+    if (retenciones.length > 0) {
+      const ctaRetDefault = planCuentaRepo.query().select('id, codigo, nombre').where('codigo', '1.1.05').limit(1).get();
+      for (const ret of retenciones) {
+        cobroRetencionRepo.create({
+          cobro_id: cobroId,
+          impuesto_id: ret.impuesto_id,
+          nombre: ret.nombre,
+          codigo_regimen: ret.codigo_regimen,
+          jurisdiccion_codigo: ret.jurisdiccion_codigo,
+          numero_certificado: ret.numero_certificado,
+          base_imponible: ret.base_imponible,
+          alicuota: ret.alicuota,
+          monto: ret.monto,
+          plan_cuenta_id: ret.plan_cuenta_id || ctaRetDefault?.id || null,
+        });
+        const ctaRet = ret.plan_cuenta_id
+          ? planCuentaRepo.query().select('id, codigo, nombre').where('id', ret.plan_cuenta_id).get()
+          : ctaRetDefault;
+        asientoLineas.push({
+          plan_cuenta_id: ctaRet?.id || null,
+          cuenta_id: null,
+          cuenta_contable: ctaRet ? `${ctaRet.codigo} ${ctaRet.nombre}` : `1.1.05 ${ret.nombre}`,
+          debe: ret.monto,
+          haber: 0,
+        });
+      }
+    }
+
+    for (const cargo of cargosExtra) {
+      asientoLineas.push({
+        plan_cuenta_id: cargo.plan_cuenta_id || null,
+        cuenta_id: null,
+        contacto_id: contactoId,
+        cuenta_contable: cargo.cuenta_contable,
+        debe: cargo.monto,
+        haber: 0,
+      });
+    }
+
     if ((b.estado || ESTADOS_COBRO.CONFIRMADO) === ESTADOS_COBRO.CONFIRMADO) {
       this._aplicarAsientoEImputacionesCobro(cobroId, {
         fecha,
         contactoId,
         concepto,
         monto,
+        totalBruto,
         ventaId: b.venta_id ? Number(b.venta_id) : null,
         imputaciones: b.imputaciones,
         asientoLineas,
@@ -277,6 +387,24 @@ export class CobrosService {
     }
   }
 
+  const retencionesPrevias = this.cobroRetencionRepo.findWhere({ cobro_id: Number(id) });
+  const ctaRetDefault = planCuentaRepo.query().select('id, codigo, nombre').where('codigo', '1.1.05').limit(1).get();
+  for (const ret of retencionesPrevias) {
+    const ctaRet = ret.plan_cuenta_id
+      ? planCuentaRepo.query().select('id, codigo, nombre').where('id', ret.plan_cuenta_id).get()
+      : ctaRetDefault;
+    asientoLineas.push({
+      plan_cuenta_id: ctaRet?.id || null,
+      cuenta_id: null,
+      cuenta_contable: ctaRet ? `${ctaRet.codigo} ${ctaRet.nombre}` : `1.1.05 ${ret.nombre}`,
+      debe: Number(ret.monto || 0),
+      haber: 0,
+    });
+  }
+  const totalBrutoConfirm = Number(ex.total_bruto || 0) > 0
+    ? Number(ex.total_bruto)
+    : Number((Number(ex.monto || 0) + retencionesPrevias.reduce((s, r) => s + Number(r.monto || 0), 0)).toFixed(2));
+
   return cobroRepo.transaction(() => {
     cobroRepo.update(id, { estado: ESTADOS_COBRO.CONFIRMADO }, user);
     this._aplicarAsientoEImputacionesCobro(Number(id), {
@@ -284,6 +412,7 @@ export class CobrosService {
       contactoId: ex.contacto_id,
       concepto: ex.concepto,
       monto: Number(ex.monto || 0),
+      totalBruto: totalBrutoConfirm,
       ventaId: b.venta_id || ex.venta_id,
       imputaciones: b.imputaciones,
       asientoLineas,

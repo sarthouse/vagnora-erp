@@ -55,7 +55,7 @@ export class ImputacionService {
     this.asientoService = asientoService;
   }
 
-  getFacturaImputado(dominio, facturaId) {
+  getFacturaImputado(dominio, facturaId, { exclude_comprobante_id = null } = {}) {
   const fId = Number(facturaId);
   const impSum = impRepo.query()
     .where('dominio', dominio)
@@ -78,7 +78,7 @@ export class ImputacionService {
       .where('compra_id', fId)
       .where('estado', ESTADOS_COBRO.CONFIRMADO)
       .all()
-      .filter(p => !imputedPagoIds.has(Number(p.id)))
+      .filter(p => !imputedPagoIds.has(Number(p.id)) && Number(p.id) !== Number(exclude_comprobante_id || 0))
       .reduce((s, p) => s + Number(p.total_bruto || p.monto || 0), 0);
   } else {
     const imputedCobroIds = new Set(
@@ -90,12 +90,12 @@ export class ImputacionService {
         .map(r => Number(r.comprobante_id))
     );
     legacySum = cobroRepo.query()
-      .select('id', 'monto')
+      .select('id', 'monto', 'total_bruto')
       .where('venta_id', fId)
       .where('estado', ESTADOS_COBRO.CONFIRMADO)
       .all()
-      .filter(cb => !imputedCobroIds.has(Number(cb.id)))
-      .reduce((s, cb) => s + Number(cb.monto || 0), 0);
+      .filter(cb => !imputedCobroIds.has(Number(cb.id)) && Number(cb.id) !== Number(exclude_comprobante_id || 0))
+      .reduce((s, cb) => s + Number(cb.total_bruto || cb.monto || 0), 0);
   }
   return Number((Number(impSum || 0) + Number(legacySum || 0)).toFixed(2));
 }
@@ -119,7 +119,7 @@ export class ImputacionService {
       .where('comprobante_tipo', TIPOS_COMPROBANTE_TESORERIA.PAGO)
       .where('comprobante_id', cId)
       .sum('monto_imputado');
-    const imputado = impSum > 0 ? impSum : (p.compra_id ? totalDoc : 0);
+    const imputado = impSum;
     return {
       total: Number(totalDoc.toFixed(2)),
       imputado: Number(imputado.toFixed(2)),
@@ -131,9 +131,9 @@ export class ImputacionService {
   }
 
   if (tipo === 'cobro') {
-    const cb = cobroRepo.query().select('id', 'contacto_id', 'venta_id', 'monto', 'moneda', 'tipo_cambio', 'estado').where('id', cId).get();
+    const cb = cobroRepo.query().select('id', 'contacto_id', 'venta_id', 'monto', 'total_bruto', 'moneda', 'tipo_cambio', 'estado').where('id', cId).get();
     if (!cb || cb.estado !== ESTADOS_COBRO.CONFIRMADO) return { total: 0, imputado: 0, disponible: 0 };
-    totalDoc = Number(cb.monto || 0);
+    totalDoc = Number(cb.total_bruto || cb.monto || 0);
     moneda = cb.moneda || 'ARS';
     tipoCambio = Number(cb.tipo_cambio || 1);
     contactoId = cb.contacto_id;
@@ -142,7 +142,7 @@ export class ImputacionService {
       .where('comprobante_tipo', TIPOS_COMPROBANTE_TESORERIA.COBRO)
       .where('comprobante_id', cId)
       .sum('monto_imputado');
-    const imputado = impSum > 0 ? impSum : (cb.venta_id ? totalDoc : 0);
+    const imputado = impSum;
     return {
       total: Number(totalDoc.toFixed(2)),
       imputado: Number(imputado.toFixed(2)),
@@ -192,7 +192,7 @@ export class ImputacionService {
     throw new Error(`El monto (${monto}) supera el saldo sin imputar del comprobante (${compInfo.disponible})`);
   }
 
-  const yaImputadoFac = getFacturaImputado(dominio, factura.id);
+  const yaImputadoFac = getFacturaImputado(dominio, factura.id, { exclude_comprobante_id: comprobante_id });
   const pendienteFac = Number(Math.max(0, Number(factura.total || 0) - yaImputadoFac).toFixed(2));
   if (monto > pendienteFac + 0.01) {
     throw new Error(`El monto (${monto}) supera el saldo pendiente de la factura (${pendienteFac})`);
