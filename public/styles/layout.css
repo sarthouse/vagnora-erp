@@ -566,3 +566,18 @@ body {
 *::-webkit-scrollbar-thumb:active { background-color: var(--color-blue); }
 
 *::-webkit-scrollbar-corner { background: transparent; }
+
+/* Encabezados de tarjeta: etiquetas de selectores arriba del control y
+   botones alineados a la línea del control (no centrados contra la etiqueta). */
+.card-header .actions {
+  align-items: flex-end;
+}
+
+.card-header .actions > label {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--color-secondary);
+}

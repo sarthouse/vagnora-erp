@@ -249,7 +249,7 @@ export async function renderMpView() {
           </label>
           <label>Token de acceso
             <div class="ve-toolbar-actions">
-              <input type="password" name="access_token" id="mp-access-token" value="${esc(config.access_token || '')}" placeholder="APP_USR-..." autocomplete="off" />
+              <input type="password" name="access_token" id="mp-access-token" data-no-toggle="1" value="${esc(config.access_token || '')}" placeholder="APP_USR-..." autocomplete="off" />
               <button type="button" class="btn btn-sm" id="mp-toggle-secret">Ver</button>
             </div>
           </label>

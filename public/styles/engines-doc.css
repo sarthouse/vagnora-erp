@@ -679,3 +679,68 @@ body.ve-col-resizing {
 .ve-sheet-cell.is-saving { opacity: 0.65; }
 .ve-sheet-cell.is-error { background: rgba(239, 68, 68, 0.1); }
 .ve-sheet-new-row { background: rgba(34, 113, 177, 0.025); }
+
+
+/* Woo/modal detail layout */
+.modal-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+.card-flat {
+  box-shadow: none;
+}
+.card-flat .card-header {
+  align-items: flex-start;
+  gap: 12px;
+  margin-bottom: 12px;
+}
+.card-flat .card-header > div:first-child {
+  min-width: 0;
+}
+.detail-badges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  justify-content: flex-end;
+}
+.modal-stack .form-grid {
+  gap: 12px 20px;
+}
+.modal-stack .actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+.modal-stack .muted.text-sm {
+  margin-bottom: 4px;
+}
+
+/* Password toggle */
+.password-wrap {
+  position: relative;
+  display: block;
+  width: 100%;
+}
+.password-wrap > input {
+  width: 100%;
+  padding-right: 2.25rem !important;
+}
+.password-toggle-btn {
+  position: absolute;
+  right: 6px;
+  top: 50%;
+  transform: translateY(-50%);
+  border: none;
+  background: transparent;
+  color: var(--color-muted);
+  cursor: pointer;
+  padding: 4px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  line-height: 1;
+}
+.password-toggle-btn:hover { color: var(--color-text); }
+.password-toggle-btn:focus-visible { outline: 2px solid var(--color-accent); outline-offset: 2px; border-radius: 4px; }
