@@ -1609,6 +1609,20 @@ export async function syncStockProductosPostCommit(productoIds = [], { immediate
   pendingStockSyncTimers.set(bucketKey, timer);
 }
 
+/** Crea (o reconcilia) la venta de un pedido puntual desde su espejo guardado. */
+export function crearVentaDesdePedidoWoo(pedidoMirrorId, user = null) {
+  const mirror = wooPedidoRepo.findById(Number(pedidoMirrorId));
+  if (!mirror) throw new Error('Pedido de WooCommerce no encontrado.');
+  if (mirror.venta_id) {
+    return { created: false, pedido_id: mirror.id, venta_id: mirror.venta_id, cobro_id: mirror.cobro_id || null };
+  }
+  let raw = null;
+  try { raw = mirror.raw_json ? JSON.parse(mirror.raw_json) : null; } catch { raw = null; }
+  if (!raw?.id) throw new Error('El pedido no tiene datos crudos guardados para crear la venta. Sincronizá pedidos primero.');
+  const cfg = getWooConfig({ unmask: true, tienda_id: mirror.tienda_id || null });
+  return procesarPedidoWoo(raw, cfg, user);
+}
+
 export function reprocesarPedidosErrorWoo(user = null) {
   const errRows = wooPedidoRepo.query().where('sync_estado', 'error').all();
   let fixed = 0;

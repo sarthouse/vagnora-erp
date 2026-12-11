@@ -877,3 +877,40 @@ test('WooCommerce: la sync manual pide los últimos pedidos, el cursor usa GMT y
     }
   });
 });
+
+test('WooCommerce: crear venta puntual desde un pedido espejo tras habilitar su estado', async () => {
+  await withIsolatedDb(async () => {
+    wooSvc.saveWooConfig({
+      store_url: 'https://tienda.ejemplo.com',
+      consumer_key: 'ck_manual1234',
+      consumer_secret: 'cs_manual5678',
+      activo: 1,
+      estados_venta: 'processing,completed',
+    });
+    const cfg = wooSvc.getWooConfig({ unmask: true });
+    const order = {
+      id: 8801,
+      number: '8801',
+      status: 'on-hold',
+      date_created: '2026-12-01T10:00:00',
+      total: '5000.00',
+      billing: { first_name: 'Ana', last_name: 'Paz', email: 'ana@ejemplo.com' },
+      line_items: [{ name: 'Item manual', quantity: 1, subtotal: '5000.00' }],
+    };
+    const r1 = wooSvc.procesarPedidoWoo(order, cfg);
+    assert.equal(r1.venta_id, null);
+    assert.equal(r1.skipped_estado, true);
+
+    wooSvc.saveWooConfig({ estados_venta: 'processing,completed,on-hold' });
+    const r2 = wooSvc.crearVentaDesdePedidoWoo(r1.pedido_id);
+    assert.equal(r2.created, true);
+    assert.ok(r2.venta_id);
+
+    const mirror = wooSvc.wooPedidoRepo.findById(r1.pedido_id);
+    assert.equal(mirror.venta_id, r2.venta_id);
+
+    const again = wooSvc.crearVentaDesdePedidoWoo(r1.pedido_id);
+    assert.equal(again.created, false);
+    assert.equal(again.venta_id, r2.venta_id);
+  });
+});

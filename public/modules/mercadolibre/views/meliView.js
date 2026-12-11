@@ -436,8 +436,27 @@ export async function renderMeliView() {
                     <div id="meli-ord-det-items"></div>
                   </div>
                 `,
-                footerHtml: '<button type="button" class="btn btn-secondary" data-modal-close>Cerrar</button>',
+                footerHtml: `${ord.venta_id ? '' : '<button type="button" class="btn btn-primary" id="meli-det-crear-venta">Crear venta</button>'}<button type="button" class="btn btn-secondary" data-modal-close>Cerrar</button>`,
                 onMount: (el) => {
+                  el.querySelector('#meli-det-crear-venta')?.addEventListener('click', async (ev) => {
+                    const btn = ev.currentTarget;
+                    btn.disabled = true;
+                    try {
+                      const res = await api(`/api/meli/ordenes/${ord.id}/crear-venta`, { method: 'POST', body: {} });
+                      if (res?.venta_id) {
+                        toast(res.created ? 'Venta creada desde la orden' : 'Orden reconciliada con su venta', 'success');
+                        modal.close();
+                        state = await loadAll();
+                        draw();
+                      } else {
+                        toast('La orden quedó sin venta: revisá la vinculación de productos.', 'error');
+                      }
+                    } catch (err) {
+                      toast(err.message || 'No se pudo crear la venta', 'error');
+                    } finally {
+                      btn.disabled = false;
+                    }
+                  });
                   renderDataTable(el.querySelector('#meli-ord-det-items'), {
                     rows: items,
                     emptyText: 'Sin ítems registrados.',

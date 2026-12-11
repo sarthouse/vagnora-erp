@@ -836,6 +836,26 @@ export function procesarOrdenMeli(order, { billingInfo = null, shipment = null, 
   });
 }
 
+/** Crea (o reconcilia) la venta de una orden puntual desde su espejo guardado. */
+export async function crearVentaDesdeOrdenMeli(ordenMirrorId, user = null) {
+  const mirror = meliOrdenRepo.findById(Number(ordenMirrorId));
+  if (!mirror) throw new Error('Orden de Mercado Libre no encontrada.');
+  const cfg = getMeliConfig({ unmask: true, tienda_id: mirror.tienda_id || null });
+  if (!cfg?.access_token) throw new Error('Configurá la conexión con Mercado Libre antes de crear la venta.');
+  const ord = await meliFetch(`/orders/${mirror.meli_order_id}`, { cfg });
+  let billingInfo = null;
+  try {
+    billingInfo = await meliFetch(`/orders/${ord.id}/billing_info`, { cfg, headers: { 'x-version': '2' } });
+  } catch { /* billing_info opcional si no aplica */ }
+  let shipment = null;
+  if (ord.shipping?.id) {
+    try {
+      shipment = await meliFetch(`/shipments/${ord.shipping.id}`, { cfg });
+    } catch { /* shipment opcional */ }
+  }
+  return procesarOrdenMeli(ord, { billingInfo, shipment, cfg }, user);
+}
+
 export async function importarOrdenesMeli({ date_from = '', offset = 0, limit = 50, tienda_id = null } = {}, user = null) {
   const cfg = getMeliConfig({ unmask: true, tienda_id });
   if (!cfg) throw new Error('Tienda Mercado Libre no encontrada');

@@ -29,6 +29,7 @@ import {
   importarPedidosMock,
   limpiarPedidosMock,
   reprocesarPedidosErrorWoo,
+  crearVentaDesdePedidoWoo,
   getWooAnalytics,
   getWooPedidoDetalle,
   updateWooPedidoEstado,
@@ -86,6 +87,7 @@ const router = createRouter()
   .post('/api/woo/pedidos/mock/clear', ({ body }) => limpiarPedidosMock({ tienda_id: body?.tienda_id || null }), { status: 200 })
   .post('/api/woo/pedidos/mock', ({ body, user }) => importarPedidosMock(body?.pedidos || body || [], user, { tienda_id: body?.tienda_id || null }), { status: 200 })
   .post('/api/woo/pedidos/reprocesar-errores', ({ body, user }) => reprocesarPedidosErrorWoo(user, { tienda_id: body?.tienda_id || null }), { status: 200 })
+  .post('/api/woo/pedidos/:id/crear-venta', ({ params, user }) => crearVentaDesdePedidoWoo(Number(params.id), user), { status: 200 })
   .put('/api/woo/pedidos/:id/estado', ({ params, body, user }) => updateWooPedidoEstado(Number(params.id), body?.status, { sync_woo: Boolean(body?.sync_woo) }, user))
   .get('/api/woo/pedidos/:id/notes', ({ params }) => getWooPedidoNotes(Number(params.id)))
   .post('/api/woo/pedidos/:id/notes', ({ params, body, user }) => addWooPedidoNote(Number(params.id), body || {}, user), { status: 200 })

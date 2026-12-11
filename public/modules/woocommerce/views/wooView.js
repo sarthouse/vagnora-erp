@@ -209,7 +209,7 @@ async function openWooPedidoDetalleModal(id, onUpdated) {
               <div class="actions">
                 <label class="text-sm"><input type="checkbox" id="woo-det-sync-woo" /> Sincronizar con WooCommerce</label>
                 <button type="button" class="btn btn-primary" id="woo-det-save-status">Actualizar estado</button>
-                ${det.venta_id ? `<a href="/ventas/${det.venta_id}" data-link class="btn btn-secondary">Abrir venta ${esc(det.venta_numero || '')}</a>` : ''}
+                ${det.venta_id ? `<a href="/ventas/${det.venta_id}" data-link class="btn btn-secondary">Abrir venta ${esc(det.venta_numero || '')}</a>` : `<button type="button" class="btn btn-secondary" id="woo-det-crear-venta">Crear venta</button>`}
               </div>
             </div>
           </div>
@@ -300,6 +300,25 @@ async function openWooPedidoDetalleModal(id, onUpdated) {
           if (onUpdated) await onUpdated();
         } catch (err) {
           toast(err.message || 'No se pudo cambiar el estado', 'error');
+        }
+      });
+
+      el.querySelector('#woo-det-crear-venta')?.addEventListener('click', async (ev) => {
+        const btn = ev.currentTarget;
+        btn.disabled = true;
+        try {
+          const res = await api(`/api/woo/pedidos/${det.id}/crear-venta`, { method: 'POST', body: {} });
+          if (res?.venta_id) {
+            toast(res.created ? 'Venta creada desde el pedido' : 'El pedido ya tenía una venta vinculada', 'success');
+            modal.close();
+            if (onUpdated) await onUpdated();
+          } else {
+            toast('El pedido quedó guardado sin facturar: revisá que su estado esté habilitado en Configuración.', 'error');
+          }
+        } catch (err) {
+          toast(err.message || 'No se pudo crear la venta', 'error');
+        } finally {
+          btn.disabled = false;
         }
       });
 
