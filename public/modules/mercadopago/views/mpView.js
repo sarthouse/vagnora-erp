@@ -68,7 +68,7 @@ export async function renderMpView() {
     }
     const qs = selectedCuentaId ? `?cuenta_id=${selectedCuentaId}` : '';
     const qsAmp = selectedCuentaId ? `&cuenta_id=${selectedCuentaId}` : '';
-    const [config, movimientos, pagos, resumen, logs, cuentas, metodosPago] = await Promise.all([
+    const [config, movimientos, pagos, resumen, logs, cuentas, metodosPago, resumenesMensuales] = await Promise.all([
       loadSafe(`/api/mercadopago/config${qs}`, {}),
       loadSafe(`/api/mercadopago/movimientos?limit=1000${qsAmp}`, []),
       loadSafe(`/api/mercadopago/pagos?limit=1000${qsAmp}`, []),
@@ -76,14 +76,15 @@ export async function renderMpView() {
       loadSafe(`/api/mercadopago/logs${qs}`, []),
       loadSafe('/api/tesoreria/cuentas', []),
       loadSafe('/api/metodos-pago', []),
+      loadSafe(`/api/mercadopago/resumenes${qs}`, []),
     ]);
-    return { config, movimientos, pagos, resumen, logs, cuentas, cuentasMp, metodosPago };
+    return { config, movimientos, pagos, resumen, logs, cuentas, cuentasMp, metodosPago, resumenesMensuales };
   };
 
   let state = await loadAll();
 
   const draw = () => {
-    const { config, movimientos, pagos, resumen, logs, cuentas, cuentasMp, metodosPago } = state;
+    const { config, movimientos, pagos, resumen, logs, cuentas, cuentasMp, metodosPago, resumenesMensuales } = state;
     const cuentaActivaId = selectedCuentaId || config?.id || null;
     const cuentaOptions = (cuentasMp || []).map(c => (
       `<option value="${c.id}" ${Number(cuentaActivaId) === Number(c.id) ? 'selected' : ''}>${esc(c.nombre_cuenta || `Cuenta #${c.id}`)}${Number(c.es_default) ? ' (principal)' : ''}</option>`
@@ -128,6 +129,7 @@ export async function renderMpView() {
             <input type="file" id="mp-file-extracto" accept=".csv,text/csv" hidden />
             <button type="button" class="btn btn-secondary" id="mp-btn-csv-mensual">Importar extracto mensual</button>
             <input type="file" id="mp-file-mensual" accept=".csv,text/csv" hidden />
+            <button type="button" class="btn btn-secondary" id="mp-btn-conciliar-agrupada">Conciliar liquidaciones</button>
           </div>
         </div>
         <div class="form-grid mb-md" data-tour="mp-extracto">
@@ -150,19 +152,30 @@ export async function renderMpView() {
         </div>
         <div id="mp-movimientos-table"></div>
       </div>
+      <div class="card">
+        <div class="card-header">
+          <div>
+            <h2>Cierres mensuales</h2>
+            <span class="muted text-sm">Saldo de la cuenta Mercado Pago por período contra el saldo contable de la cuenta vinculada al cierre.</span>
+          </div>
+        </div>
+        <div id="mp-resumenes-table"></div>
+      </div>
     `;
 
     const pagosTabHtml = `
       <div class="card">
         <div class="card-header">
           <div>
-            <h2>Pagos recibidos</h2>
-            <span class="muted text-sm">Detalle pago por pago: monto bruto, comisión de Mercado Pago, costo de cuotas, impuestos, envío y neto acreditado.</span>
+            <h2>Operaciones de Mercado Pago</h2>
+            <span class="muted text-sm">Todas las operaciones de la cuenta: cobros recibidos (ventas) y gastos pagos desde la cuenta (ej. publicidad). Solo los ingresos pueden cobrarse contra una venta.</span>
           </div>
           <div class="actions">
             <button type="button" class="btn btn-secondary" id="mp-btn-pagos">Importar pagos</button>
             <button type="button" class="btn" id="mp-btn-csv-pagos">Importar CSV de pagos</button>
             <input type="file" id="mp-file-pagos" accept=".csv,text/csv" hidden />
+            <button type="button" class="btn btn-secondary" id="mp-btn-xlsx-detalle">Importar detalle XLSX</button>
+            <input type="file" id="mp-file-xlsx" accept=".xlsx" hidden />
           </div>
         </div>
         <div class="form-grid mb-md" data-tour="mp-pagos">
@@ -182,6 +195,25 @@ export async function renderMpView() {
           </label>
         </div>
         <div id="mp-pagos-table"></div>
+      </div>
+      <div class="card">
+        <div class="card-header">
+          <div>
+            <h2>Resultado del canal</h2>
+            <span class="muted text-sm">Bruto de pagos aprobados menos comisiones, financiación, envíos e impuestos del período. Las percepciones son recuperables (no son gasto).</span>
+          </div>
+          <div class="actions">
+            <label>Desde
+              <input type="date" id="mp-pyl-desde" />
+            </label>
+            <label>Hasta
+              <input type="date" id="mp-pyl-hasta" />
+            </label>
+            <button type="button" class="btn btn-secondary" id="mp-pyl-btn">Actualizar</button>
+          </div>
+        </div>
+        <div id="mp-pyl-kpis" class="mb-md"></div>
+        <div id="mp-pyl-table"></div>
       </div>
     `;
 
@@ -205,6 +237,8 @@ export async function renderMpView() {
             <span class="muted text-sm">Configurá el token de acceso de tu aplicación de Mercado Pago. Se muestra siempre enmascarado.</span>
           </div>
           <div class="actions">
+            <button type="button" class="btn" id="mp-btn-factura">Cargar factura de servicio</button>
+            <button type="button" class="btn" id="mp-btn-constancias">Constancias SIRTAC</button>
             <button type="button" class="btn btn-secondary" id="mp-btn-test">Probar conexión</button>
           </div>
         </div>
@@ -258,7 +292,7 @@ export async function renderMpView() {
       onTabChange: (tabId) => { activeTab = tabId; },
       tabs: [
         { id: 'extracto', label: `Extracto (${movimientos.length})`, html: extractoTabHtml },
-        { id: 'pagos', label: `Pagos (${pagos.length})`, html: pagosTabHtml },
+        { id: 'pagos', label: `Operaciones (${pagos.length})`, html: pagosTabHtml },
         { id: 'historial', label: 'Historial', html: logsTabHtml },
         { id: 'config', label: 'Configuración', html: configTabHtml },
       ],
@@ -299,9 +333,14 @@ export async function renderMpView() {
                 render: r => fmtMoney(r.monto_bruto || 0),
               },
               {
-                label: 'Comisión + impuestos',
+                label: 'Comisión',
                 align: 'right',
-                render: r => `<span class="muted">-${fmtMoney(Math.abs(Number(r.comision || 0)) + Math.abs(Number(r.impuestos || 0)))}</span>`,
+                render: r => fmtDeduccion(Math.abs(Number(r.comision || 0))),
+              },
+              {
+                label: 'Impuestos',
+                align: 'right',
+                render: r => fmtDeduccion(Math.abs(Number(r.impuestos || 0))),
               },
               {
                 label: 'Neto',
@@ -311,6 +350,25 @@ export async function renderMpView() {
             ],
           });
         };
+
+        const resumenHost = root.querySelector('#mp-resumenes-table');
+        if (resumenHost) {
+          renderDataTable(resumenHost, {
+            rows: resumenesMensuales || [],
+            emptyText: 'Todavía no hay cierres mensuales importados.',
+            exportFilename: 'cierres-mensuales-mercadopago.csv',
+            columns: [
+              { label: 'Período', render: r => esc(r.periodo || '-') },
+              { label: 'Saldo inicial', align: 'right', render: r => fmtMoney(r.saldo_inicial || 0) },
+              { label: 'Créditos', align: 'right', render: r => fmtMoney(r.creditos || 0) },
+              { label: 'Débitos', align: 'right', render: r => `<span class="muted">${fmtSigned(r.debitos || 0)}</span>` },
+              { label: 'Flujo neto', align: 'right', render: r => fmtSigned(r.flujo_neto || 0) },
+              { label: 'Saldo final', align: 'right', render: r => `<strong>${fmtMoney(r.saldo_final || 0)}</strong>` },
+              { label: 'Saldo contable al cierre', align: 'right', render: r => r.saldo_contable_cierre === null || r.saldo_contable_cierre === undefined ? '<span class="muted">-</span>' : fmtMoney(r.saldo_contable_cierre) },
+              { label: 'Diferencia', align: 'right', render: r => r.diferencia === null || r.diferencia === undefined ? '<span class="muted">-</span>' : esc(fmtSigned(r.diferencia)) },
+            ],
+          });
+        }
 
         const pagoHost = root.querySelector('#mp-pagos-table');
         const renderPagos = () => {
@@ -335,6 +393,12 @@ export async function renderMpView() {
                 render: r => `<div>${esc(r.descripcion || '-')}</div><div class="muted text-sm">${esc(r.external_reference || '')}</div>`,
               },
               { label: 'Estado', render: r => pagoBadge(r.estado) },
+              {
+                label: 'Sentido',
+                render: r => r.sentido === 'egreso'
+                  ? '<span class="badge badge-warn">Gasto</span>'
+                  : '<span class="badge badge-ok">Ingreso</span>',
+              },
               {
                 label: 'Medio',
                 render: r => {
@@ -378,7 +442,11 @@ export async function renderMpView() {
               },
               {
                 label: 'Acciones',
-                render: r => r.cobro_id ? '<span class="badge badge-ok">Cobrado</span>' : `<button type="button" class="btn btn-sm" data-mp-cobro="${r.id}">Cobrar</button>`,
+                render: r => r.cobro_id
+                  ? '<span class="badge badge-ok">Cobrado</span>'
+                  : (r.sentido === 'egreso'
+                    ? '<span class="muted text-sm">Gasto</span>'
+                    : `<button type="button" class="btn btn-sm" data-mp-cobro="${r.id}">Cobrar</button>`),
               },
             ],
           });
@@ -392,7 +460,7 @@ export async function renderMpView() {
             exportFilename: 'historial-mercadopago.csv',
             columns: [
               { label: 'Fecha', render: r => esc(fmtDateAr(r.created_at || r.fecha || '') || String(r.created_at || '-').slice(0, 19)) },
-              { label: 'Concepto', render: r => esc(r.entidad === 'extracto' ? 'Extracto de cuenta' : r.entidad === 'pagos' ? 'Pagos recibidos' : (r.entidad || '-')) },
+              { label: 'Concepto', render: r => esc(r.entidad === 'extracto' ? 'Extracto de cuenta' : r.entidad === 'pagos' ? 'Operaciones' : (r.entidad || '-')) },
               { label: 'Resultado', render: r => logBadge(r.estado) },
               { label: 'Detalle', render: r => esc(r.mensaje || '-') },
             ],
@@ -411,6 +479,50 @@ export async function renderMpView() {
           root.querySelector('#mp-pago-search')?.addEventListener('input', (e) => { pagoSearch = e.target.value; renderPagos(); });
           root.querySelector('#mp-pago-estado')?.addEventListener('change', (e) => { pagoEstado = e.target.value; renderPagos(); });
         }
+
+        const cargarPyl = async () => {
+          const desdeEl = root.querySelector('#mp-pyl-desde');
+          const hastaEl = root.querySelector('#mp-pyl-hasta');
+          const kpiHost = root.querySelector('#mp-pyl-kpis');
+          const tablaHost = root.querySelector('#mp-pyl-table');
+          if (!desdeEl || !hastaEl || !kpiHost || !tablaHost) return;
+          if (!desdeEl.value || !hastaEl.value) {
+            const ahora = new Date();
+            desdeEl.value = `${ahora.getFullYear()}-${String(ahora.getMonth() + 1).padStart(2, '0')}-01`;
+            hastaEl.value = ahora.toISOString().slice(0, 10);
+          }
+          try {
+            const qsPyl = `?desde=${desdeEl.value}&hasta=${hastaEl.value}${cuentaActivaId ? `&cuenta_id=${cuentaActivaId}` : ''}`;
+            const pyl = await api(`/api/mercadopago/resumen/pyl${qsPyl}`);
+            renderKpiStrip(kpiHost, [
+              { label: 'Pagos aprobados', value: String(pyl.cantidad || 0), tone: 'info' },
+              { label: 'Bruto', value: fmtMoney(pyl.bruto || 0), tone: 'info' },
+              { label: 'Deducciones MP', value: fmtMoney(pyl.deducciones_mp || 0), tone: 'warn' },
+              { label: 'Neto recibido', value: fmtMoney(pyl.neto_recibido || 0), tone: 'ok' },
+            ]);
+            renderDataTable(tablaHost, {
+              rows: [
+                { concepto: 'Ventas brutas (pagos aprobados)', monto: pyl.bruto || 0, fuerte: true },
+                { concepto: 'Comisión de Mercado Pago', monto: -(pyl.comision_mp || 0) },
+                { concepto: 'Costo de financiación (cuotas)', monto: -(pyl.costo_cuotas || 0) },
+                { concepto: 'Costo de envío', monto: -(pyl.costo_envio || 0) },
+                { concepto: 'Percepciones retenidas (recuperables)', monto: -(pyl.percepciones || 0) },
+                { concepto: 'Impuestos sobre servicios digitales', monto: -(pyl.servicios_digitales || 0) },
+                { concepto: 'Neto recibido', monto: pyl.neto_recibido || 0, fuerte: true },
+              ],
+              selectable: false,
+              emptyText: 'Sin pagos aprobados en el período.',
+              columns: [
+                { label: 'Concepto', render: r => r.fuerte ? `<strong>${esc(r.concepto)}</strong>` : esc(r.concepto) },
+                { label: 'Monto', align: 'right', render: r => r.fuerte ? `<strong>${fmtMoney(r.monto)}</strong>` : esc(fmtSigned(r.monto)) },
+              ],
+            });
+          } catch (err) {
+            toast(err.message, true);
+          }
+        };
+        cargarPyl();
+        root.querySelector('#mp-pyl-btn')?.addEventListener('click', () => cargarPyl());
 
         const refresh = async (mensaje) => {
           state = await loadAll();
@@ -458,6 +570,38 @@ export async function renderMpView() {
         };
         bindCsvImport('#mp-btn-csv-extracto', '#mp-file-extracto', '/api/mercadopago/extracto/importar-csv', 'Extracto CSV importado');
         bindCsvImport('#mp-btn-csv-mensual', '#mp-file-mensual', '/api/mercadopago/extracto-mensual/importar-csv', 'Extracto mensual importado a conciliación');
+
+        root.querySelector('#mp-btn-conciliar-agrupada')?.addEventListener('click', async (ev) => {
+          await conBloqueo(ev.currentTarget, async () => {
+            try {
+              const res = await api('/api/mercadopago/conciliacion/agrupada', { method: 'POST', body: JSON.stringify({ cuenta_id: cuentaActivaId || undefined }) });
+              await refresh(`Liquidaciones conciliadas: ${res.conciliados} (pendientes ${res.pendientes_liquidacion})`);
+            } catch (err) { toast(err.message, true); }
+          });
+        });
+
+        const btnXlsx = root.querySelector('#mp-btn-xlsx-detalle');
+        const inputXlsx = root.querySelector('#mp-file-xlsx');
+        btnXlsx?.addEventListener('click', () => inputXlsx?.click());
+        inputXlsx?.addEventListener('change', async () => {
+          const file = inputXlsx.files?.[0];
+          if (!file) return;
+          await conBloqueo(btnXlsx, async () => {
+            try {
+              const bytes = new Uint8Array(await file.arrayBuffer());
+              let bin = '';
+              for (let i = 0; i < bytes.length; i += 0x8000) {
+                bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+              }
+              const res = await api('/api/mercadopago/transacciones/importar-xlsx', {
+                method: 'POST',
+                body: JSON.stringify({ archivo_base64: btoa(bin), nombre_archivo: file.name, cuenta_id: cuentaActivaId || undefined }),
+              });
+              await refresh(`Detalle importado: ${res.total} operaciones (${res.creados} nuevas, ${res.actualizados} enriquecidas)`);
+            } catch (err) { toast(err.message, true); }
+            inputXlsx.value = '';
+          });
+        });
 
         const abrirModalCobro = async (mpPagoId) => {
           let data;
@@ -563,6 +707,133 @@ export async function renderMpView() {
                   state = await loadAll();
                   toast('Cuenta de Mercado Pago creada');
                   draw();
+                } catch (err) { toast(err.message, true); }
+              });
+            },
+          });
+        });
+
+        root.querySelector('#mp-btn-factura')?.addEventListener('click', async () => {
+          const modal = createModal({
+            title: 'Cargar factura de servicio',
+            size: 'md',
+            bodyHtml: `
+              <form id="mp-factura-form" class="form-grid">
+                <label>Concepto
+                  <select name="concepto">
+                    <option value="mp_comisiones">Comisiones Mercado Pago</option>
+                    <option value="meli_comisiones">Comisiones Mercado Libre</option>
+                    <option value="meli_envios">Envíos Mercado Libre</option>
+                    <option value="publicidad">Publicidad</option>
+                    <option value="software">Software y suscripciones</option>
+                    <option value="servicios">Servicios</option>
+                  </select>
+                </label>
+                <label>Proveedor
+                  <input type="text" name="proveedor_nombre" placeholder="Ej: Mercado Pago" required />
+                </label>
+                <label>CUIT del proveedor
+                  <input type="text" name="proveedor_cuit" placeholder="Opcional" />
+                </label>
+                <label>Fecha de emisión
+                  <input type="date" name="fecha" required />
+                </label>
+                <label>Número de factura
+                  <input type="text" name="numero" placeholder="FA-A 0001-00000001" required />
+                </label>
+                <label>Período (AAAA-MM)
+                  <input type="text" name="periodo" placeholder="2026-11" />
+                </label>
+                <label>Neto sin IVA
+                  <input type="number" step="0.01" min="0" name="neto" required />
+                </label>
+                <label>Alícuota IVA %
+                  <select name="alicuota_iva">
+                    <option value="21">21%</option>
+                    <option value="10.5">10,5%</option>
+                    <option value="27">27%</option>
+                    <option value="0">Exento / 0%</option>
+                  </select>
+                </label>
+                <label>Cancelar desde transitoria $
+                  <input type="number" step="0.01" min="0" name="transitoria_monto" placeholder="Vacío = neto si es comisión MP/MeLi" />
+                </label>
+                <div class="full modal-footer">
+                  <button type="button" class="btn btn-secondary" data-modal-close>Cancelar</button>
+                  <button type="submit" class="btn btn-primary">Cargar factura</button>
+                </div>
+              </form>
+            `,
+            onMount: (el) => {
+              el.querySelector('[data-modal-close]')?.addEventListener('click', () => modal.close());
+              el.querySelector('#mp-factura-form')?.addEventListener('submit', async (ev) => {
+                ev.preventDefault();
+                const fd = new FormData(ev.target);
+                try {
+                  const res = await api('/api/mercadopago/facturas/cargar', {
+                    method: 'POST',
+                    body: JSON.stringify({
+                      concepto: fd.get('concepto'),
+                      proveedor_nombre: fd.get('proveedor_nombre'),
+                      proveedor_cuit: fd.get('proveedor_cuit') || undefined,
+                      fecha: fd.get('fecha'),
+                      numero: fd.get('numero'),
+                      periodo: fd.get('periodo') || undefined,
+                      neto: Number(fd.get('neto')),
+                      alicuota_iva: Number(fd.get('alicuota_iva')),
+                      transitoria_monto: fd.get('transitoria_monto') ? Number(fd.get('transitoria_monto')) : undefined,
+                      cuenta_id: cuentaActivaId || undefined,
+                    }),
+                  });
+                  modal.close();
+                  toast(`Factura cargada como compra #${res.compra_id} por ${fmtMoney(res.total)}`);
+                  state = await loadAll();
+                  draw();
+                } catch (err) { toast(err.message, true); }
+              });
+            },
+          });
+        });
+
+        root.querySelector('#mp-btn-constancias')?.addEventListener('click', async () => {
+          const modal = createModal({
+            title: 'Cargar constancias SIRTAC',
+            size: 'sm',
+            bodyHtml: `
+              <form id="mp-constancias-form" class="form-grid">
+                <label>Período (AAAA-MM)
+                  <input type="text" name="periodo" placeholder="2026-11" required />
+                </label>
+                <label>Código de jurisdicción
+                  <input type="text" name="jurisdiccion_codigo" placeholder="Ej: 901 (CABA)" required />
+                </label>
+                <label>Número de constancia
+                  <input type="text" name="numero_certificado" placeholder="Ej: 123456789012" required />
+                </label>
+                <div class="full modal-footer">
+                  <button type="button" class="btn btn-secondary" data-modal-close>Cancelar</button>
+                  <button type="submit" class="btn btn-primary">Aplicar</button>
+                </div>
+              </form>
+            `,
+            onMount: (el) => {
+              el.querySelector('[data-modal-close]')?.addEventListener('click', () => modal.close());
+              el.querySelector('#mp-constancias-form')?.addEventListener('submit', async (ev) => {
+                ev.preventDefault();
+                const fd = new FormData(ev.target);
+                try {
+                  const res = await api('/api/mercadopago/constancias/sirtac', {
+                    method: 'POST',
+                    body: JSON.stringify({
+                      periodo: fd.get('periodo'),
+                      constancias: [{
+                        jurisdiccion_codigo: fd.get('jurisdiccion_codigo'),
+                        numero_certificado: fd.get('numero_certificado'),
+                      }],
+                    }),
+                  });
+                  modal.close();
+                  toast(`Constancias aplicadas: ${res.actualizadas}`);
                 } catch (err) { toast(err.message, true); }
               });
             },

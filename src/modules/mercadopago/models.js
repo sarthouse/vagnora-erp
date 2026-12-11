@@ -1,4 +1,4 @@
-import { RUBROS_MP, ESTADOS_MP_SYNC } from '../../../public/lib/ssotConstants.js';
+import { RUBROS_MP, ESTADOS_MP_SYNC, SENTIDOS_MP } from '../../../public/lib/ssotConstants.js';
 
 export const MP_MODELS = {
   mp_config: {
@@ -9,6 +9,7 @@ export const MP_MODELS = {
       nombre_cuenta: { type: 'TEXT', notNull: true, default: 'Cuenta Principal' },
       es_default: { type: 'INTEGER', notNull: true, default: 1, boolean: true },
       access_token: { type: 'TEXT', default: '' },
+      usuario_mp_id: { type: 'TEXT', default: '' },
       cuenta_tesoreria_id: { type: 'INTEGER', references: 'cuentas(id)', onDelete: 'SET NULL' },
       metodo_pago_id: { type: 'INTEGER', references: 'metodos_pago(id)', onDelete: 'SET NULL' },
       auto_crear_cobros: { type: 'INTEGER', notNull: true, default: 0, boolean: true },
@@ -42,6 +43,13 @@ export const MP_MODELS = {
       impuestos: { type: 'REAL', notNull: true, default: 0 },
       monto_neto: { type: 'REAL', notNull: true, default: 0 },
       es_historico: { type: 'INTEGER', notNull: true, default: 0, boolean: true },
+      tipo_operacion: { type: 'TEXT', default: '' },
+      tipo_medio: { type: 'TEXT', default: '' },
+      marca_medio: { type: 'TEXT', default: '' },
+      emisor: { type: 'TEXT', default: '' },
+      pagador: { type: 'TEXT', default: '' },
+      canal_venta: { type: 'TEXT', default: '' },
+      plataforma_cobro: { type: 'TEXT', default: '' },
       sync_estado: { type: 'TEXT', notNull: true, default: ESTADOS_MP_SYNC.SINCRONIZADO, enum: Object.values(ESTADOS_MP_SYNC) },
       raw_json: { type: 'TEXT', notNull: true, default: '{}', trim: false },
     },
@@ -74,6 +82,7 @@ export const MP_MODELS = {
       impuestos: { type: 'REAL', notNull: true, default: 0 },
       costo_envio: { type: 'REAL', notNull: true, default: 0 },
       neto_recibido: { type: 'REAL', notNull: true, default: 0 },
+      sentido: { type: 'TEXT', notNull: true, default: SENTIDOS_MP.INGRESO, enum: Object.values(SENTIDOS_MP) },
       venta_id: { type: 'INTEGER', references: 'ventas(id)', onDelete: 'SET NULL' },
       cobro_id: { type: 'INTEGER', references: 'cobros(id)', onDelete: 'SET NULL' },
       es_historico: { type: 'INTEGER', notNull: true, default: 0, boolean: true },
@@ -85,6 +94,25 @@ export const MP_MODELS = {
       { name: 'idx_mp_pagos_ref', columns: ['external_reference'] },
     ],
     constraints: ['UNIQUE(empresa_id, cuenta_id, payment_id)'],
+  },
+
+  mp_resumenes_mensuales: {
+    table: 'mp_resumenes_mensuales',
+    defaultOrder: 'id DESC',
+    updatedAt: true,
+    fields: {
+      cuenta_id: { type: 'INTEGER', notNull: true, default: 0 },
+      cuenta_tesoreria_id: { type: 'INTEGER', references: 'cuentas(id)', onDelete: 'SET NULL' },
+      periodo: { type: 'TEXT', notNull: true, default: '' },
+      saldo_inicial: { type: 'REAL', notNull: true, default: 0 },
+      creditos: { type: 'REAL', notNull: true, default: 0 },
+      debitos: { type: 'REAL', notNull: true, default: 0 },
+      flujo_neto: { type: 'REAL', notNull: true, default: 0 },
+      saldo_final: { type: 'REAL', notNull: true, default: 0 },
+      cantidad_movimientos: { type: 'INTEGER', notNull: true, default: 0 },
+    },
+    indexes: [{ name: 'idx_mp_resumen_periodo', columns: ['periodo'] }],
+    constraints: ['UNIQUE(empresa_id, cuenta_id, periodo)'],
   },
 
   mp_sync_logs: {

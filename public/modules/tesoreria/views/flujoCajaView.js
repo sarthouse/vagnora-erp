@@ -25,11 +25,12 @@ export async function renderFlujoCajaView() {
     });
     if (filtroCuenta) qs.set('cuenta_id', filtroCuenta);
 
-    const [matriz, op, proyecciones, planCuentas] = await Promise.all([
+    const [matriz, op, proyecciones, planCuentas, liberacionesMp] = await Promise.all([
       api(`/api/tesoreria/flujo-matriz?${qs.toString()}`),
       api('/api/tesoreria/flujo-operativo').catch(() => ({})),
       api('/api/tesoreria/proyecciones').catch(() => []),
       api('/api/tesoreria/plan-cuentas').catch(() => []),
+      api('/api/mercadopago/flujo-liberaciones?dias=45').catch(() => ({ liberaciones: [] })),
     ]);
 
     const cuentasResultado = planCuentas.filter(pc => pc.activo !== 0 && pc.imputable !== 0 && (pc.tipo === TIPOS_PLAN_CUENTA.EGRESO || pc.tipo === TIPOS_PLAN_CUENTA.INGRESO));
@@ -159,6 +160,15 @@ export async function renderFlujoCajaView() {
         </div>
         <div id="fc-matrix-container"></div>
       </div>
+      <div class="card">
+        <div class="card-header">
+          <div>
+            <h2>Liberaciones Mercado Pago próximas</h2>
+            <span class="muted text-sm">Pagos aprobados con fecha de liberación cierta que todavía no tienen cobro registrado. Ya están sumadas en la matriz proyectada.</span>
+          </div>
+        </div>
+        <div id="fc-mp-lib-table"></div>
+      </div>
     `;
 
     const recurrentesTabHtml = `
@@ -215,6 +225,19 @@ export async function renderFlujoCajaView() {
               periods: matriz.periods,
               rows: matriz.rows,
               totalColLabel: 'Total / Cierre',
+            });
+            const libsMp = (liberacionesMp?.liberaciones || []).flatMap(g => (g.pagos || []).map(p => ({ ...p, fecha: g.fecha })));
+            renderDataTable(panelEl.querySelector('#fc-mp-lib-table'), {
+              rows: libsMp,
+              emptyText: 'Sin liberaciones de Mercado Pago próximas.',
+              exportFilename: 'liberaciones-mercadopago.csv',
+              columns: [
+                { label: 'Fecha', render: p => esc(p.fecha || '-') },
+                { label: 'Pago', render: p => `<code>#${esc(p.payment_id || '-')}</code>` },
+                { label: 'Venta', render: p => p.venta_id ? `<a href="/ventas/${p.venta_id}" data-link class="link-primary">${esc(p.venta_numero || `#${p.venta_id}`)}</a>` : '<span class="muted">Sin vincular</span>' },
+                { label: 'Neto a liberar', align: 'right', render: p => `<strong>${fmtMoney(p.neto || 0)}</strong>` },
+                { label: 'Cobro', render: p => p.cobro_id ? `<span class="badge badge-ok">Registrado</span>` : '<span class="badge badge-parcial">Pendiente</span>' },
+              ],
             });
             panelEl.querySelectorAll('[data-fc-gran]').forEach(btn => btn.addEventListener('click', () => {
               granularidad = btn.dataset.fcGran;

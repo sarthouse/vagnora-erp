@@ -1,10 +1,14 @@
 import { BaseRepository } from '../../../core/BaseRepository.js';
 import { MODELS } from '../../../db/models.js';
-import { MP_SYNC_SM, RUBROS_MP, SENTIDOS_MP, ESTADOS_MP_SYNC, ESTADOS_VENTA, ESTADOS_COBRO, ESTADOS_PAGO_MP, TIPOS_PLAN_CUENTA, NATURALEZAS_CUENTA, TIPOS_IMPUESTO } from '../../../core/stateMachine.js';
+import { MP_SYNC_SM, RUBROS_MP, SENTIDOS_MP, ESTADOS_MP_SYNC, ESTADOS_VENTA, ESTADOS_COMPRA, ESTADOS_COBRO, ESTADOS_ASIENTO, ESTADOS_CONCILIACION, CARACTERES_DOCUMENTO, CLASES_DOCUMENTO, ESTADOS_PAGO_MP, TIPOS_PLAN_CUENTA, NATURALEZAS_CUENTA, TIPOS_IMPUESTO } from '../../../core/stateMachine.js';
 import { importarExtractoMovimientos } from '../../contabilidad/services/contabilidadAvanzadaService.js';
 import { createCobro } from '../../tesoreria/services/tesoreriaService.js';
 import { getFacturaImputado } from '../../tesoreria/services/imputacionService.js';
+import { createCompra, getCompraById } from '../../compras/services/compraService.js';
+import { createContacto } from '../../contactos/services/contactoService.js';
+import { defaultAsientoService } from '../../contabilidad/services/asientoService.js';
 import { JURISDICCIONES_AR } from '../../../../public/lib/jurisdicciones.js';
+import { readXlsxRowsFromBuffer } from './mpXlsxReader.js';
 import { createLogger } from '../../../core/logger.js';
 
 const log = createLogger('mercadopago');
@@ -18,6 +22,13 @@ export const mpMeliOrdenRepo = new BaseRepository({ model: MODELS.meli_ordenes }
 export const mpCobroRepo = new BaseRepository({ model: MODELS.cobros });
 export const mpPlanCuentaRepo = new BaseRepository({ model: MODELS.plan_cuentas });
 export const mpImpuestoConfigRepo = new BaseRepository({ table: 'impuestos_config' });
+export const mpResumenRepo = new BaseRepository({ model: MODELS.mp_resumenes_mensuales });
+export const mpExtractoRepo = new BaseRepository({ model: MODELS.extracto_movimientos });
+export const mpAsientoLineaRepo = new BaseRepository({ model: MODELS.asiento_lineas });
+export const mpCobroRetencionRepo = new BaseRepository({ model: MODELS.cobro_retenciones });
+export const mpCompraRepo = new BaseRepository({ model: MODELS.compras });
+export const mpCuentaRepo = new BaseRepository({ model: MODELS.cuentas });
+export const mpContactoRepo = new BaseRepository({ model: MODELS.contactos });
 
 const MP_API_BASE = 'https://api.mercadopago.com';
 const MASK_PREFIX = '****';
@@ -365,7 +376,36 @@ export function clasificarCargosMp(p = {}) {
   };
 }
 
-export function normalizarPagoMp(p = {}, { es_historico = 0 } = {}) {
+/**
+ * Determina si una operación de Mercado Pago es un ingreso (venta cobrada a
+ * la cuenta) o un egreso (gasto pagado desde la cuenta, ej. Facebook Ads).
+ * La API no trae un campo de sentido: se deriva de collector/payer contra el
+ * usuario de la cuenta conectada, con respaldo por descripción y cargos de
+ * venta (`meli_percentage_fee`, `mercadopago_fee`, `shp_*`).
+ * @param {object} p Pago crudo de Mercado Pago
+ * @param {string|number|null} [cuentaUsuarioId] ID del usuario MP de la cuenta
+ * @returns {string} SENTIDOS_MP.INGRESO | SENTIDOS_MP.EGRESO
+ */
+export function determinarSentidoMp(p = {}, cuentaUsuarioId = null) {
+  const collectorId = p.collector?.id != null ? String(p.collector.id) : '';
+  const payerId = p.payer?.id != null ? String(p.payer.id) : '';
+  const usuario = cuentaUsuarioId ? String(cuentaUsuarioId) : '';
+  if (usuario) {
+    if (collectorId && collectorId === usuario) return SENTIDOS_MP.INGRESO;
+    if (payerId && payerId === usuario) return SENTIDOS_MP.EGRESO;
+    if (collectorId && collectorId !== usuario) return SENTIDOS_MP.EGRESO;
+  }
+  const desc = String(p.description || p.descripcion || '').toLowerCase();
+  if (/facebk|facebook|meta ads|google ads|tiktok/.test(desc)) return SENTIDOS_MP.EGRESO;
+  const chargeNames = (Array.isArray(p.charges_details) ? p.charges_details : [])
+    .map(c => String(c?.name || '').toLowerCase());
+  if (chargeNames.some(n => n.includes('meli_percentage_fee') || n.includes('mercadopago_fee') || n.startsWith('shp_'))) {
+    return SENTIDOS_MP.INGRESO;
+  }
+  return SENTIDOS_MP.INGRESO;
+}
+
+export function normalizarPagoMp(p = {}, { es_historico = 0, cuentaUsuarioId = null } = {}) {
   const cargos = clasificarCargosMp(p);
   const comisionMp = cargos.comision_mp;
   const costoCuotas = cargos.costo_cuotas;
@@ -390,6 +430,7 @@ export function normalizarPagoMp(p = {}, { es_historico = 0 } = {}) {
     impuestos,
     costo_envio: costoEnvio,
     neto_recibido: neto,
+    sentido: determinarSentidoMp(p, cuentaUsuarioId),
     venta_id: null,
     es_historico: es_historico ? 1 : 0,
     sync_estado: ESTADOS_MP_SYNC.SINCRONIZADO,
@@ -427,6 +468,7 @@ export function parsePagosCsv(csvText) {
       impuestos,
       costo_envio: costoEnvio,
       neto_recibido: neto,
+      sentido: String(r.sentido || '').toLowerCase() === SENTIDOS_MP.EGRESO ? SENTIDOS_MP.EGRESO : SENTIDOS_MP.INGRESO,
       venta_id: null,
       es_historico: 0,
       sync_estado: ESTADOS_MP_SYNC.SINCRONIZADO,
@@ -508,6 +550,105 @@ export function parseExtractoMensualMpCsv(csvText, { nombreArchivo = '' } = {}) 
   };
 }
 
+const PAYMENT_TYPE_MAP_MP = {
+  credit_card: 'Tarjeta de crédito',
+  'Tarjeta de crédito': 'Tarjeta de crédito',
+  debit_card: 'Tarjeta de débito',
+  'Tarjeta de débito': 'Tarjeta de débito',
+  available_money: 'Dinero disponible',
+  'Dinero disponible': 'Dinero disponible',
+  account_money: 'Dinero disponible',
+  bank_transfer: 'Transferencia bancaria',
+  'Transferencia bancaria': 'Transferencia bancaria',
+  digital_currency: 'Cuenta bancaria digital',
+  'Cuenta bancaria digital': 'Cuenta bancaria digital',
+  prepaid_card: 'Tarjeta prepaga',
+  'Tarjeta prepaga': 'Tarjeta prepaga',
+};
+
+const OP_TYPE_MAP_MP = {
+  SETTLEMENT: 'Pago aprobado',
+  'Pago aprobado': 'Pago aprobado',
+  REFUND: 'Devolución de dinero',
+  'Devolución de dinero': 'Devolución de dinero',
+  Reclamo: 'Reclamo',
+  'Pago de envío': 'Pago de envío',
+};
+
+function normalizePaymentTypeMp(rawType, rawMethod) {
+  const t = String(rawType || '').trim();
+  const m = String(rawMethod || '').trim();
+  if (PAYMENT_TYPE_MAP_MP[t]) return PAYMENT_TYPE_MAP_MP[t];
+  if (m === 'Dinero disponible') return 'Dinero disponible';
+  if (m === 'Cuenta bancaria digital' || m === 'Transferencia bancaria') return m;
+  if (m.startsWith('Tarjeta de débito')) return 'Tarjeta de débito';
+  if (['Visa', 'Mastercard', 'Naranja', 'American Express', 'Cabal'].includes(m)) return 'Tarjeta de crédito';
+  return t || m || 'Sin especificar';
+}
+
+/**
+ * Procesa las filas del reporte detallado de transacciones (headers en
+ * español del XLSX `settlement_v2` o en inglés del CSV de la API),
+ * deduplicando por operación y conservando el registro más rico.
+ * @param {Array<Array<string>>} filas Filas crudas (primera = encabezados)
+ * @returns {Array<object>} Detalle normalizado por operación
+ */
+export function procesarFilasDetalleTransacciones(filas = []) {
+  const round2 = v => Number((Number(v) || 0).toFixed(2));
+  const toNum = (val) => {
+    const s = String(val ?? '').trim();
+    if (!s) return 0;
+    const n = Number.parseFloat(s.replace(',', '.'));
+    return Number.isNaN(n) ? 0 : round2(n);
+  };
+  if (!Array.isArray(filas) || filas.length < 2) return [];
+  const headers = (filas[0] || []).map(h => String(h || '').trim());
+  const colCount = headers.length;
+  const dedup = new Map();
+
+  for (let i = 1; i < filas.length; i++) {
+    const r = filas[i];
+    const rec = {};
+    for (let c = 0; c < colCount; c++) rec[headers[c]] = String(r[c] ?? '').trim();
+
+    const sourceId = rec['ID DE OPERACIÓN EN MERCADO PAGO'] || rec.SOURCE_ID || '';
+    if (!sourceId) continue;
+    const rawOp = rec['TIPO DE OPERACIÓN'] || rec.TRANSACTION_TYPE || '';
+    const originDate = rec['FECHA DE ORIGEN'] || rec.TRANSACTION_DATE || '';
+    const netAmount = toNum(rec['MONTO NETO DE LA OPERACIÓN'] ?? rec.REAL_AMOUNT);
+    const key = `${sourceId}|${rawOp}|${originDate}|${netAmount.toFixed(2)}`;
+    const existing = dedup.get(key);
+    if (existing && existing._colCount >= r.length) continue;
+
+    const rawType = rec['TIPO DE MEDIO DE PAGO'] || rec.PAYMENT_METHOD_TYPE || '';
+    const paymentBrand = rec['MEDIO DE PAGO'] || '';
+    const approvalDate = rec['FECHA DE APROBACIÓN'] || rec.SETTLEMENT_DATE || originDate;
+    const releaseDate = rec['FECHA DE LIQUIDACIÓN DEL DINERO'] || rec.MONEY_RELEASE_DATE || approvalDate;
+
+    dedup.set(key, {
+      _colCount: r.length,
+      sourceId: String(sourceId),
+      opType: OP_TYPE_MAP_MP[rawOp] || rawOp || 'Otro',
+      opTypeRaw: String(rawOp || ''),
+      paymentType: normalizePaymentTypeMp(rawType, paymentBrand),
+      paymentBrand: paymentBrand || normalizePaymentTypeMp(rawType, paymentBrand),
+      grossAmount: toNum(rec['VALOR DE LA COMPRA'] ?? rec.TRANSACTION_AMOUNT),
+      feeAmount: toNum(rec['COMISIONES + IVA'] ?? rec.FEE_AMOUNT),
+      taxesAmount: toNum(rec['IMPUESTOS COBRADOS POR RETENCIONES DE IIBB'] ?? rec.TAXES_AMOUNT),
+      netAmount,
+      originDateIso: String(originDate).trim().slice(0, 10),
+      approvalDateIso: String(approvalDate).trim().slice(0, 10),
+      releaseDateIso: String(releaseDate).trim().slice(0, 10),
+      channel: rec['CANAL DE VENTA'] || rec.BUSINESS_UNIT || '',
+      platform: rec['PLATAFORMA DE COBRO'] || rec.SUB_UNIT || '',
+      issuer: rec['NOMBRE DEL EMISOR'] || '',
+      payer: rec['PAGADOR'] || '',
+    });
+  }
+
+  return [...dedup.values()].map(({ _colCount, ...clean }) => clean);
+}
+
 export class MercadoPagoService {
   /**
    * @param {object} [deps]
@@ -528,6 +669,13 @@ export class MercadoPagoService {
     this.mpCobroRepo = deps.mpCobroRepo || mpCobroRepo;
     this.mpPlanCuentaRepo = deps.mpPlanCuentaRepo || mpPlanCuentaRepo;
     this.mpImpuestoConfigRepo = deps.mpImpuestoConfigRepo || mpImpuestoConfigRepo;
+    this.mpResumenRepo = deps.mpResumenRepo || mpResumenRepo;
+    this.mpExtractoRepo = deps.mpExtractoRepo || mpExtractoRepo;
+    this.mpAsientoLineaRepo = deps.mpAsientoLineaRepo || mpAsientoLineaRepo;
+    this.mpCobroRetencionRepo = deps.mpCobroRetencionRepo || mpCobroRetencionRepo;
+    this.mpCompraRepo = deps.mpCompraRepo || mpCompraRepo;
+    this.mpCuentaRepo = deps.mpCuentaRepo || mpCuentaRepo;
+    this.mpContactoRepo = deps.mpContactoRepo || mpContactoRepo;
     this.fetchImpl = deps.fetchImpl || ((url, opts) => fetch(url, opts));
     this.sleepImpl = deps.sleepImpl || (ms => new Promise(resolve => setTimeout(resolve, ms)));
   }
@@ -943,10 +1091,16 @@ export class MercadoPagoService {
     const { inicio, fin } = this._resolverRango(body);
     const cuentaId = this._resolverCuentaId(body);
     const token = this._resolverToken(body.access_token, cuentaId || null);
+    let cuentaUsuarioId = null;
+    try {
+      const me = await this._fetchJson('/users/me', { token });
+      cuentaUsuarioId = me?.id ? String(me.id) : null;
+      if (cuentaUsuarioId) this._tocarConfig({ usuario_mp_id: cuentaUsuarioId }, user, cuentaId || null);
+    } catch { cuentaUsuarioId = null; }
     const pagosCrudos = await this._buscarPagos(token, inicio, fin);
     const filas = pagosCrudos
       .map(p => ({
-        ...normalizarPagoMp(p, { es_historico: this._esHistorico(normalizarFecha(p?.date_created || ''), cuentaId || null) }),
+        ...normalizarPagoMp(p, { es_historico: this._esHistorico(normalizarFecha(p?.date_created || ''), cuentaId || null), cuentaUsuarioId }),
         cuenta_id: cuentaId,
       }))
       .filter(fila => fila.payment_id);
@@ -1048,6 +1202,21 @@ export class MercadoPagoService {
       periodo: parsed.summary.periodo,
       saldo_inicial: parsed.summary.initialBalance,
     });
+    this.mpResumenRepo.upsert(
+      { cuenta_id: cuentaId, periodo: parsed.summary.periodo },
+      {
+        cuenta_id: cuentaId,
+        cuenta_tesoreria_id: cuentaTesoreriaId,
+        periodo: parsed.summary.periodo,
+        saldo_inicial: parsed.summary.initialBalance,
+        creditos: parsed.summary.credits,
+        debitos: parsed.summary.debits,
+        flujo_neto: parsed.summary.netFlow,
+        saldo_final: parsed.summary.finalBalance,
+        cantidad_movimientos: parsed.summary.txCount,
+      },
+      user,
+    );
     this.logMpSync({
       cuenta_id: cuentaId,
       entidad: 'extracto_mensual',
@@ -1138,6 +1307,7 @@ export class MercadoPagoService {
   vincularPagoAVenta(mpPagoId, ventaId, user = null) {
     const pago = this.mpPagoRepo.findById(Number(mpPagoId));
     if (!pago) throw new Error('Pago de Mercado Pago no encontrado.');
+    if (pago.sentido === SENTIDOS_MP.EGRESO) throw new Error('Es un egreso/gasto de la cuenta, no un cobro: no se vincula a una venta.');
     const venta = this.mpVentaRepo.findById(Number(ventaId));
     if (!venta) throw new Error('Venta no encontrada.');
     if (pago.cobro_id) {
@@ -1182,6 +1352,9 @@ export class MercadoPagoService {
         throw new Error('El pago tiene un cobro anulado: anulá el vínculo o generá un nuevo cobro desde Tesorería.');
       }
       return { cobro_id: pago.cobro_id, creado: false, pago };
+    }
+    if (pago.sentido === SENTIDOS_MP.EGRESO) {
+      throw new Error('Es un egreso/gasto de la cuenta (ej. publicidad), no un cobro: no se puede crear un cobro desde esta operación.');
     }
     if (String(pago.estado || '') !== ESTADOS_PAGO_MP.APROBADO) {
       throw new Error(`Solo se puede cobrar un pago aprobado (estado actual: ${pago.estado || 'sin estado'}).`);
@@ -1291,6 +1464,493 @@ export class MercadoPagoService {
     return { cobro_id: cobroId, creado: true, pago };
   }
 
+  _saldoContableCuentaAl(cuentaId, fechaHasta) {
+    const round2 = v => Number((Number(v) || 0).toFixed(2));
+    const cta = this.mpCuentaRepo.findById(Number(cuentaId));
+    if (!cta) return null;
+    let saldo = Number(cta.saldo_inicial || 0);
+    const lineas = this.mpAsientoLineaRepo.query('al')
+      .select('al.debe AS debe', 'al.haber AS haber')
+      .innerJoin('asientos', 'a', 'a.id', 'al.asiento_id')
+      .where('al.cuenta_id', Number(cuentaId))
+      .where('a.fecha', '<=', String(fechaHasta))
+      .where('a.estado', ESTADOS_ASIENTO.CONFIRMADO)
+      .all();
+    for (const l of lineas) saldo += Number(l.debe || 0) - Number(l.haber || 0);
+    return round2(saldo);
+  }
+
+  _saldoPlanCuenta(codigo) {
+    const round2 = v => Number((Number(v) || 0).toFixed(2));
+    const plan = this.mpPlanCuentaRepo.query().select('id').where('codigo', String(codigo)).limit(1).get();
+    if (!plan?.id) return 0;
+    const lineas = this.mpAsientoLineaRepo.findWhere({ plan_cuenta_id: plan.id });
+    return round2(lineas.reduce((s, l) => s + Number(l.debe || 0) - Number(l.haber || 0), 0));
+  }
+
+  resumenesMensuales({ cuenta_id = null } = {}) {
+    const round2 = v => Number((Number(v) || 0).toFixed(2));
+    const q = this.mpResumenRepo.query('mr');
+    if (cuenta_id) q.where('mr.cuenta_id', Number(cuenta_id));
+    const filas = q.orderBy('mr.periodo', 'ASC').all();
+    return filas.map(r => {
+      let saldoContable = null;
+      if (r.cuenta_tesoreria_id && /^\d{4}-\d{2}$/.test(String(r.periodo || ''))) {
+        const [y, m] = String(r.periodo).split('-').map(Number);
+        const hasta = new Date(Date.UTC(y, m, 0)).toISOString().slice(0, 10);
+        saldoContable = this._saldoContableCuentaAl(r.cuenta_tesoreria_id, hasta);
+      }
+      return {
+        ...r,
+        saldo_contable_cierre: saldoContable,
+        diferencia: saldoContable === null ? null : round2(Number(r.saldo_final || 0) - saldoContable),
+      };
+    });
+  }
+
+  conciliarLiquidacionesAgrupadas(body = {}, user = null) {
+    const round2 = v => Number((Number(v) || 0).toFixed(2));
+    const cuentaMpId = this._resolverCuentaId(body);
+    const cfg = this._configRow(cuentaMpId || null);
+    const ctaId = Number(body.cuenta_tesoreria_id || cfg?.cuenta_tesoreria_id || 0);
+    if (!ctaId) {
+      throw new Error('Vinculá una cuenta de tesorería en la configuración de Mercado Pago antes de conciliar liquidaciones.');
+    }
+    const periodo = String(body.periodo || '').slice(0, 7);
+    const pendientes = this.mpExtractoRepo.query('e')
+      .where('e.cuenta_id', ctaId)
+      .where('e.estado', ESTADOS_CONCILIACION.PENDIENTE)
+      .all()
+      .filter(e => /liquidaci/i.test(String(e.descripcion || '')) && (!periodo || String(e.fecha || '').startsWith(periodo)));
+
+    const pagos = this.mpPagoRepo.query('mp')
+      .where('mp.cuenta_id', cuentaMpId)
+      .where('mp.estado', ESTADOS_PAGO_MP.APROBADO)
+      .where('mp.sentido', SENTIDOS_MP.INGRESO)
+      .whereNotNull('mp.cobro_id')
+      .all();
+    const grupos = new Map();
+    for (const p of pagos) {
+      const fecha = String(p.fecha_liberacion || p.fecha_creacion || '').slice(0, 10);
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(fecha)) continue;
+      const g = grupos.get(fecha) || { neto: 0, cantidad: 0 };
+      g.neto = round2(g.neto + Number(p.neto_recibido || 0));
+      g.cantidad += 1;
+      grupos.set(fecha, g);
+    }
+
+    const conciliados = [];
+    const hoy = new Date().toISOString().slice(0, 10);
+    this.mpExtractoRepo.transaction(() => {
+      for (const ext of pendientes) {
+        const grupo = grupos.get(String(ext.fecha || ''));
+        if (grupo && Math.abs(grupo.neto - Number(ext.monto || 0)) <= 0.05) {
+          this.mpExtractoRepo.update(ext.id, {
+            estado: ESTADOS_CONCILIACION.CONCILIADO,
+            entidad_tipo: 'mp_liquidacion',
+            entidad_id: null,
+            fecha_conciliacion: hoy,
+          }, user);
+          conciliados.push({ extracto_id: ext.id, fecha: ext.fecha, monto: Number(ext.monto || 0), pagos: grupo.cantidad });
+        }
+      }
+    });
+    this.logMpSync({
+      cuenta_id: cuentaMpId,
+      entidad: 'conciliacion_agrupada',
+      referencia: periodo || 'todos',
+      mensaje: `Liquidaciones agrupadas conciliadas: ${conciliados.length} de ${pendientes.length} líneas`,
+    });
+    return { conciliados: conciliados.length, detalle: conciliados, pendientes_liquidacion: pendientes.length - conciliados.length };
+  }
+
+  _importarDetalleFilas(filas, body, user) {
+    const round2 = v => Number((Number(v) || 0).toFixed(2));
+    const cuentaId = this._resolverCuentaId(body || {});
+    const detalles = procesarFilasDetalleTransacciones(filas);
+    if (body?.dryRun) {
+      return { dryRun: true, total: detalles.length, creados: 0, actualizados: 0 };
+    }
+    let creados = 0;
+    let actualizados = 0;
+    this.mpMovRepo.transaction(() => {
+      for (const d of detalles) {
+        const enrich = {
+          tipo_operacion: d.opType,
+          tipo_medio: d.paymentType,
+          marca_medio: d.paymentBrand,
+          emisor: d.issuer,
+          pagador: d.payer,
+          canal_venta: d.channel,
+          plataforma_cobro: d.platform,
+        };
+        const fechasDetalle = [d.originDateIso, d.approvalDateIso, d.releaseDateIso].filter(Boolean);
+        const candidatos = this.mpMovRepo.query()
+          .where('cuenta_id', cuentaId)
+          .where('source_id', d.sourceId)
+          .all();
+        const match = candidatos.find(mv =>
+          Math.abs(Number(mv.monto_neto || 0) - d.netAmount) <= 0.05
+          && [mv.fecha, mv.fecha_liberacion, mv.fecha_liquidacion]
+            .some(f => fechasDetalle.some(fd => String(f || '').startsWith(fd))),
+        );
+        if (match) {
+          this.mpMovRepo.update(match.id, {
+            ...enrich,
+            es_historico: match.es_historico || this._esHistorico(match.fecha, cuentaId || null),
+          }, user);
+          actualizados++;
+        } else {
+          const detalleTxt = sanitizarTextoCsv(`${d.opType}${d.payer ? ` — ${d.payer}` : ''}`);
+          const sentido = d.netAmount >= 0 ? SENTIDOS_MP.INGRESO : SENTIDOS_MP.EGRESO;
+          this.mpMovRepo.create({
+            cuenta_id: cuentaId,
+            source_id: d.sourceId,
+            transaction_type: d.opTypeRaw || d.opType,
+            payment_method_type: d.paymentType,
+            fecha: d.originDateIso,
+            fecha_liquidacion: d.approvalDateIso,
+            fecha_liberacion: d.releaseDateIso,
+            unidad_negocio: d.channel,
+            sub_unidad: d.platform,
+            detalle: detalleTxt,
+            referencia_externa: d.sourceId,
+            categoria: clasificarConceptoMp({ detalle: detalleTxt, unidad: d.channel, medio: d.paymentType, sentido }),
+            sentido,
+            monto_bruto: round2(d.grossAmount),
+            comision: round2(d.feeAmount),
+            impuestos: round2(d.taxesAmount),
+            monto_neto: round2(d.netAmount),
+            es_historico: this._esHistorico(d.originDateIso, cuentaId || null),
+            ...enrich,
+            sync_estado: ESTADOS_MP_SYNC.SINCRONIZADO,
+            raw_json: JSON.stringify(d),
+          }, user);
+          creados++;
+        }
+      }
+    });
+    this.logMpSync({
+      cuenta_id: cuentaId,
+      entidad: 'detalle_transacciones',
+      referencia: String(body?.nombre_archivo || body?.file_name || 'detalle'),
+      mensaje: `Detalle de transacciones importado: ${detalles.length} operaciones (${creados} nuevas, ${actualizados} enriquecidas)`,
+    });
+    return { dryRun: false, total: detalles.length, creados, actualizados };
+  }
+
+  importarDetalleCsv(body = {}, user = null) {
+    const csvText = String(body.csvText || '');
+    if (!csvText.trim()) throw new Error('Falta el contenido CSV del detalle de transacciones.');
+    return this._importarDetalleFilas(parseFilasCsv(csvText), body, user);
+  }
+
+  importarDetalleXlsx(body = {}, user = null) {
+    const base64 = String(body.archivo_base64 || body.base64 || '');
+    if (!base64) throw new Error('Falta el archivo XLSX de transacciones (en base64).');
+    const filas = readXlsxRowsFromBuffer(Buffer.from(base64, 'base64'));
+    return this._importarDetalleFilas(filas, body, user);
+  }
+
+  _resolverProveedorServicio(body = {}, nombreDefecto = '') {
+    if (body.contacto_id || body.proveedor_id) {
+      const contacto = this.mpContactoRepo.findById(Number(body.contacto_id || body.proveedor_id));
+      if (!contacto) throw new Error('Proveedor no encontrado.');
+      return contacto;
+    }
+    const cuitDigits = String(body.proveedor_cuit || body.cuit || '').replace(/\D+/g, '');
+    const nombre = String(body.proveedor_nombre || body.nombre || nombreDefecto || '').trim();
+    if (cuitDigits) {
+      const porCuit = this.mpContactoRepo.query().all()
+        .find(c => String(c.cuit || '').replace(/\D+/g, '') === cuitDigits);
+      if (porCuit) return porCuit;
+    }
+    if (nombre) {
+      const normalizado = normalizarSlug(nombre);
+      const porNombre = this.mpContactoRepo.query().all()
+        .find(c => normalizarSlug(c.nombre) === normalizado);
+      if (porNombre) return porNombre;
+    }
+    if (!nombre) throw new Error('Indicá el proveedor (contacto existente o nombre/CUIT para crearlo).');
+    const id = createContacto({
+      nombre,
+      ...(body.proveedor_cuit || body.cuit ? { cuit: body.proveedor_cuit || body.cuit } : {}),
+      ...(body.condicion_iva ? { condicion_iva: body.condicion_iva } : {}),
+    });
+    return this.mpContactoRepo.findById(id);
+  }
+
+  /**
+   * Carga la factura mensual de un servicio (comisiones MP/Meli, envíos,
+   * publicidad, software) como Compra confirmada y la cancela contra la
+   * transitoria 1.1.09 y/o la cuenta de tesorería de Mercado Pago, según
+   * corresponda. El IVA discriminado entra como crédito fiscal de la compra.
+   */
+  cargarFacturaMensualServicio(body = {}, user = null) {
+    const round2 = v => Number((Number(v) || 0).toFixed(2));
+    const CONCEPTOS = {
+      mp_comisiones: { label: 'Comisiones Mercado Pago', proveedorDefecto: 'Mercado Pago', planCodigo: '5.2.04', transitoriaDefault: true },
+      meli_comisiones: { label: 'Comisiones Mercado Libre', proveedorDefecto: 'Mercado Libre', planCodigo: '5.2.04', transitoriaDefault: true },
+      meli_envios: { label: 'Envíos Mercado Libre', proveedorDefecto: 'Mercado Libre', planCodigo: '5.2.07', transitoriaDefault: true },
+      publicidad: { label: 'Publicidad', proveedorDefecto: '', planCodigo: '5.2.07', transitoriaDefault: false },
+      software: { label: 'Software y suscripciones', proveedorDefecto: '', planCodigo: '5.2.03', transitoriaDefault: false },
+      servicios: { label: 'Servicios', proveedorDefecto: '', planCodigo: '5.2.01', transitoriaDefault: false },
+    };
+    const conceptoKey = String(body.concepto || 'mp_comisiones');
+    const concepto = CONCEPTOS[conceptoKey] || CONCEPTOS.mp_comisiones;
+
+    const neto = round2(body.neto);
+    if (!(neto > 0)) throw new Error('Indicá el neto de la factura (sin IVA).');
+    const alicuotaIva = Number(body.alicuota_iva ?? 21);
+    const ivaMonto = body.iva_monto !== undefined && body.iva_monto !== null && String(body.iva_monto).trim() !== ''
+      ? round2(body.iva_monto)
+      : round2(neto * alicuotaIva / 100);
+    const percepciones = (Array.isArray(body.percepciones) ? body.percepciones : [])
+      .map(p => ({
+        nombre: String(p.nombre || 'Percepción').trim(),
+        tipo: TIPOS_IMPUESTO.PERCEPCION,
+        alicuota: Number(p.alicuota || 0),
+        monto: round2(p.monto || 0),
+        base: neto,
+      }))
+      .filter(p => p.monto > 0);
+    const totalFactura = round2(neto + ivaMonto + percepciones.reduce((s, p) => s + p.monto, 0));
+
+    const cuentaMpId = this._resolverCuentaId(body);
+    const cfg = this._configRow(cuentaMpId || null);
+    const cuentaTesoreriaId = Number(body.cuenta_tesoreria_id || cfg?.cuenta_tesoreria_id || 0) || null;
+    const transitoriaMonto = body.transitoria_monto !== undefined && body.transitoria_monto !== null && String(body.transitoria_monto).trim() !== ''
+      ? round2(body.transitoria_monto)
+      : (concepto.transitoriaDefault ? neto : 0);
+    if (transitoriaMonto < 0 || transitoriaMonto > neto + 0.05) {
+      throw new Error('El monto a cancelar desde la transitoria no puede superar el neto de la factura.');
+    }
+    if (transitoriaMonto > 0) {
+      const saldoTransitoria = this._saldoPlanCuenta('1.1.09');
+      if (saldoTransitoria < transitoriaMonto - 0.05) {
+        throw new Error(`Saldo insuficiente en la transitoria de comisiones (saldo ${saldoTransitoria}, a cancelar ${transitoriaMonto}).`);
+      }
+    }
+    const restoCaja = round2(totalFactura - transitoriaMonto);
+    if (restoCaja > 0.05 && !cuentaTesoreriaId) {
+      throw new Error('Indicá la cuenta de tesorería (cuenta Mercado Pago) para cancelar el resto de la factura.');
+    }
+
+    const numero = String(body.numero || '').trim();
+    if (!numero) throw new Error('Indicá el número de factura (ej. FA-A 0001-00000001).');
+    const tipoComprobante = String(body.tipo_comprobante || 'FA-A').trim();
+    const proveedor = this._resolverProveedorServicio(body, concepto.proveedorDefecto);
+
+    const duplicada = this.mpCompraRepo.query()
+      .where('contacto_id', proveedor.id)
+      .where('numero', numero)
+      .where('tipo_comprobante', tipoComprobante)
+      .get();
+    if (duplicada) throw new Error(`La factura ${numero} ya está cargada como compra #${duplicada.id}.`);
+
+    const planGasto = this.mpPlanCuentaRepo.query()
+      .select('id, codigo, nombre')
+      .where('codigo', String(body.plan_cuenta_codigo || concepto.planCodigo))
+      .limit(1)
+      .get();
+
+    const compraId = createCompra({
+      contacto_id: proveedor.id,
+      fecha: body.fecha || undefined,
+      numero,
+      tipo_comprobante: tipoComprobante,
+      caracter: CARACTERES_DOCUMENTO.FISCAL,
+      clase_documento: CLASES_DOCUMENTO.FACTURA,
+      estado: ESTADOS_COMPRA.CONFIRMADO,
+      observaciones: body.observaciones || `Factura mensual ${concepto.label}${body.periodo ? ` ${body.periodo}` : ''}`.trim(),
+      lineas: [{
+        descripcion: `${concepto.label}${body.periodo ? ` ${body.periodo}` : ''}`,
+        cantidad: 1,
+        precio_unitario: neto,
+        alicuota_iva: alicuotaIva,
+        ...(planGasto?.id ? { plan_cuenta_id: planGasto.id } : {}),
+      }],
+      impuestos: percepciones,
+    }, user);
+
+    const compraRow = this.mpCompraRepo.findById(compraId);
+    const totalReal = round2(compraRow?.total || totalFactura);
+    const restoReal = round2(totalReal - transitoriaMonto);
+
+    let asientoId = null;
+    if (transitoriaMonto > 0 || restoReal > 0.05) {
+      const ctaTransitoria = transitoriaMonto > 0 ? this._asegurarCuentaTransitoriaComisiones() : null;
+      const lineas = [{
+        plan_cuenta_codigo: '2.1.01',
+        contacto_id: proveedor.id,
+        cuenta_contable: '2.1.01 Proveedores',
+        debe: totalReal,
+        haber: 0,
+      }];
+      if (transitoriaMonto > 0) {
+        lineas.push({
+          plan_cuenta_id: ctaTransitoria?.id || null,
+          plan_cuenta_codigo: '1.1.09',
+          cuenta_contable: '1.1.09 Comisiones MP a Rendir',
+          debe: 0,
+          haber: transitoriaMonto,
+        });
+      }
+      if (restoReal > 0.05) {
+        const cta = this.mpCuentaRepo.findById(cuentaTesoreriaId);
+        lineas.push({
+          cuenta_id: cuentaTesoreriaId,
+          cuenta_contable: cta?.nombre || 'Cuenta Mercado Pago',
+          debe: 0,
+          haber: restoReal,
+        });
+      }
+      asientoId = defaultAsientoService.createAsiento({
+        fecha: body.fecha_cancelacion || body.fecha || undefined,
+        tipo_origen: 'manual',
+        concepto: `Cancelación factura ${concepto.label} ${numero}`,
+        lineas,
+      });
+    }
+
+    this.logMpSync({
+      cuenta_id: cuentaMpId,
+      entidad: 'facturas_servicio',
+      referencia: numero,
+      mensaje: `Factura ${concepto.label} cargada: compra #${compraId} por ${totalReal} (transitoria ${transitoriaMonto}, resto caja ${restoReal})`,
+    });
+    return {
+      compra_id: compraId,
+      asiento_id: asientoId,
+      total: totalReal,
+      transitoria_monto: transitoriaMonto,
+      resto_caja: restoReal,
+      proveedor_id: proveedor.id,
+    };
+  }
+
+  cargarConstanciasSirtac(body = {}, user = null) {
+    const periodo = String(body.periodo || '').slice(0, 7);
+    const constancias = Array.isArray(body.constancias) ? body.constancias : [];
+    let actualizadas = 0;
+    for (const c of constancias) {
+      const numero = String(c.numero_certificado || c.numero || '').trim();
+      if (!numero) continue;
+      const candidatas = this.mpCobroRetencionRepo.query('cr')
+        .where('cr.jurisdiccion_codigo', String(c.jurisdiccion_codigo || ''))
+        .where('cr.numero_certificado', '')
+        .all();
+      for (const r of candidatas) {
+        if (c.monto !== undefined && Math.abs(Number(r.monto || 0) - Number(c.monto)) > 0.05) continue;
+        const cobro = this.mpCobroRepo.findById(r.cobro_id);
+        if (periodo && cobro && !String(cobro.fecha || '').startsWith(periodo)) continue;
+        this.mpCobroRetencionRepo.update(r.id, { numero_certificado: numero }, user);
+        actualizadas++;
+      }
+    }
+    return { actualizadas };
+  }
+
+  /**
+   * Resumen tipo PyL del canal Mercado Pago para un período: bruto de pagos
+   * aprobados menos comisión, financiación, envío e impuestos (percepciones
+   * recuperables separadas de servicios digitales), contra el neto recibido.
+   */
+  resumenPylMp({ desde = '', hasta = '', cuenta_id = null } = {}) {
+    const round2 = v => Number((Number(v) || 0).toFixed(2));
+    const q = this.mpPagoRepo.query('mp').where('mp.estado', ESTADOS_PAGO_MP.APROBADO).where('mp.sentido', SENTIDOS_MP.INGRESO);
+    if (cuenta_id) q.where('mp.cuenta_id', Number(cuenta_id));
+    if (desde) q.where('mp.fecha_creacion', '>=', String(desde).slice(0, 10));
+    if (hasta) q.where('mp.fecha_creacion', '<=', String(hasta).length <= 10 ? `${String(hasta).slice(0, 10)} 23:59:59` : String(hasta));
+    const pagos = q.all().filter(p => !/facebk|facebook|meta ads|google ads|tiktok/i.test(String(p.descripcion || '')));
+
+    const resumen = {
+      cantidad: pagos.length,
+      bruto: 0,
+      comision_mp: 0,
+      costo_cuotas: 0,
+      costo_envio: 0,
+      percepciones: 0,
+      servicios_digitales: 0,
+      impuestos_total: 0,
+      neto_recibido: 0,
+    };
+    for (const pago of pagos) {
+      let raw = {};
+      try { raw = JSON.parse(pago.raw_json || '{}'); } catch { raw = {}; }
+      const cargos = clasificarCargosMp(raw);
+      const percepciones = cargos.retenciones.length
+        ? cargos.percepciones_monto
+        : round2(Number(pago.impuestos || 0) - cargos.digital_monto);
+      resumen.bruto += Number(pago.bruto || 0);
+      resumen.comision_mp += Number(pago.comision_mp || 0);
+      resumen.costo_cuotas += Number(pago.costo_cuotas || 0);
+      resumen.costo_envio += Number(pago.costo_envio || 0);
+      resumen.percepciones += Math.max(0, percepciones);
+      resumen.servicios_digitales += cargos.digital_monto;
+      resumen.impuestos_total += Number(pago.impuestos || 0);
+      resumen.neto_recibido += Number(pago.neto_recibido || 0);
+    }
+    for (const k of ['bruto', 'comision_mp', 'costo_cuotas', 'costo_envio', 'percepciones', 'servicios_digitales', 'impuestos_total', 'neto_recibido']) {
+      resumen[k] = round2(resumen[k]);
+    }
+    resumen.deducciones_mp = round2(resumen.comision_mp + resumen.costo_cuotas + resumen.costo_envio);
+    resumen.retencion_pct = resumen.bruto > 0
+      ? round2((resumen.deducciones_mp + resumen.impuestos_total) / resumen.bruto * 100)
+      : 0;
+    return resumen;
+  }
+
+  /**
+   * Liberaciones futuras (o vencidas sin cobrar) de pagos aprobados:
+   * fecha y monto netos ciertos para el flujo de caja proyectado.
+   */
+  flujoLiberacionesMp({ dias = 30, cuenta_id = null, desde = '' } = {}) {
+    const round2 = v => Number((Number(v) || 0).toFixed(2));
+    const desdeIso = String(desde || new Date().toISOString().slice(0, 10)).slice(0, 10);
+    const hastaDate = new Date(`${desdeIso}T00:00:00Z`);
+    hastaDate.setUTCDate(hastaDate.getUTCDate() + Math.max(1, Number(dias || 30)));
+    const hastaIso = hastaDate.toISOString().slice(0, 10);
+
+    const q = this.mpPagoRepo.query('mp')
+      .select('mp.*', 'v.numero AS venta_numero', 'c.numero AS cobro_numero')
+      .leftJoin('ventas', 'v', 'v.id', 'mp.venta_id')
+      .leftJoin('cobros', 'c', 'c.id', 'mp.cobro_id')
+      .where('mp.estado', ESTADOS_PAGO_MP.APROBADO)
+      .where('mp.sentido', SENTIDOS_MP.INGRESO)
+      .where('mp.fecha_liberacion', '>=', desdeIso)
+      .where('mp.fecha_liberacion', '<=', `${hastaIso} 23:59:59`);
+    if (cuenta_id) q.where('mp.cuenta_id', Number(cuenta_id));
+    const pagos = q.orderBy('mp.fecha_liberacion', 'ASC').all()
+      .filter(p => Number(p.neto_recibido || 0) > 0);
+
+    const porFecha = new Map();
+    for (const p of pagos) {
+      const fecha = String(p.fecha_liberacion || '').slice(0, 10);
+      if (!porFecha.has(fecha)) porFecha.set(fecha, { fecha, cantidad: 0, neto_total: 0, pagos: [] });
+      const grupo = porFecha.get(fecha);
+      grupo.cantidad += 1;
+      grupo.neto_total = round2(grupo.neto_total + Number(p.neto_recibido || 0));
+      grupo.pagos.push({
+        payment_id: p.payment_id,
+        neto: Number(p.neto_recibido || 0),
+        venta_id: p.venta_id || null,
+        venta_numero: p.venta_numero || '',
+        cobro_id: p.cobro_id || null,
+        cobro_numero: p.cobro_numero || '',
+        external_reference: p.external_reference || '',
+      });
+    }
+    const liberaciones = [...porFecha.values()].sort((a, b) => a.fecha.localeCompare(b.fecha));
+    return {
+      desde: desdeIso,
+      hasta: hastaIso,
+      total: round2(liberaciones.reduce((s, g) => s + g.neto_total, 0)),
+      cantidad_pagos: pagos.length,
+      liberaciones,
+    };
+  }
+
   listarMovimientos({ categoria = null, sentido = null, search = '', desde = '', hasta = '', limit = 500, cuenta_id = null } = {}) {
     const q = this.mpMovRepo.query('mm');
     if (cuenta_id) q.where('mm.cuenta_id', Number(cuenta_id));
@@ -1379,6 +2039,38 @@ export function importarPagosMpCsv(body, user) {
 
 export function importarExtractoMensualMpCsv(body, user) {
   return defaultMercadoPagoService.importarExtractoMensualCsv(body, user);
+}
+
+export function importarDetalleTransaccionesCsv(body, user) {
+  return defaultMercadoPagoService.importarDetalleCsv(body, user);
+}
+
+export function importarDetalleTransaccionesXlsx(body, user) {
+  return defaultMercadoPagoService.importarDetalleXlsx(body, user);
+}
+
+export function cargarFacturaMensualServicioMp(body, user) {
+  return defaultMercadoPagoService.cargarFacturaMensualServicio(body, user);
+}
+
+export function cargarConstanciasSirtacMp(body, user) {
+  return defaultMercadoPagoService.cargarConstanciasSirtac(body, user);
+}
+
+export function listMpResumenesMensuales(opts) {
+  return defaultMercadoPagoService.resumenesMensuales(opts);
+}
+
+export function getMpResumenPyl(opts) {
+  return defaultMercadoPagoService.resumenPylMp(opts);
+}
+
+export function getMpFlujoLiberaciones(opts) {
+  return defaultMercadoPagoService.flujoLiberacionesMp(opts);
+}
+
+export function conciliarLiquidacionesAgrupadasMp(body, user) {
+  return defaultMercadoPagoService.conciliarLiquidacionesAgrupadas(body, user);
 }
 
 export function listMpMovimientos(opts) {

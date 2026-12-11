@@ -11,6 +11,14 @@ import {
   importarPagosMp,
   importarPagosMpCsv,
   importarExtractoMensualMpCsv,
+  importarDetalleTransaccionesCsv,
+  importarDetalleTransaccionesXlsx,
+  cargarFacturaMensualServicioMp,
+  cargarConstanciasSirtacMp,
+  listMpResumenesMensuales,
+  conciliarLiquidacionesAgrupadasMp,
+  getMpResumenPyl,
+  getMpFlujoLiberaciones,
   listMpMovimientos,
   listMpPagos,
   sugerirVentaParaPago,
@@ -70,5 +78,21 @@ router.post('/api/mercadopago/sync/pagos', ({ body, user }) => importarPagosMp(b
 router.post('/api/mercadopago/extracto/importar-csv', ({ body, user }) => importarExtractoMpCsv(body || {}, user), { status: 200, maxBytes: 10 * 1024 * 1024 });
 router.post('/api/mercadopago/pagos/importar-csv', ({ body, user }) => importarPagosMpCsv(body || {}, user), { status: 200, maxBytes: 10 * 1024 * 1024 });
 router.post('/api/mercadopago/extracto-mensual/importar-csv', ({ body, user }) => importarExtractoMensualMpCsv(body || {}, user), { status: 200, maxBytes: 10 * 1024 * 1024 });
+router.post('/api/mercadopago/transacciones/importar-csv', ({ body, user }) => importarDetalleTransaccionesCsv(body || {}, user), { status: 200, maxBytes: 25 * 1024 * 1024 });
+router.post('/api/mercadopago/transacciones/importar-xlsx', ({ body, user }) => importarDetalleTransaccionesXlsx(body || {}, user), { status: 200, maxBytes: 25 * 1024 * 1024 });
+router.post('/api/mercadopago/facturas/cargar', ({ body, user }) => cargarFacturaMensualServicioMp(body || {}, user), { status: 200 });
+router.post('/api/mercadopago/constancias/sirtac', ({ body, user }) => cargarConstanciasSirtacMp(body || {}, user), { status: 200 });
+router.get('/api/mercadopago/resumenes', ({ query }) => listMpResumenesMensuales({ cuenta_id: Number(query.get('cuenta_id')) || null }));
+router.get('/api/mercadopago/resumen/pyl', ({ query }) => getMpResumenPyl({
+  desde: query.get('desde') || '',
+  hasta: query.get('hasta') || '',
+  cuenta_id: Number(query.get('cuenta_id')) || null,
+}));
+router.get('/api/mercadopago/flujo-liberaciones', ({ query }) => getMpFlujoLiberaciones({
+  dias: Number(query.get('dias') || 30),
+  cuenta_id: Number(query.get('cuenta_id')) || null,
+  desde: query.get('desde') || '',
+}));
+router.post('/api/mercadopago/conciliacion/agrupada', ({ body, user }) => conciliarLiquidacionesAgrupadasMp(body || {}, user), { status: 200 });
 
 export const handleMpRoutes = router.handler();

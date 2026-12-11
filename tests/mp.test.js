@@ -6,7 +6,8 @@ import { initDb, runWithDatabase, closeConnection, getDbPath } from '../src/db.j
 import { BaseRepository } from '../src/core/BaseRepository.js';
 import { MODELS } from '../src/db/models.js';
 import * as contAvSvc from '../src/modules/contabilidad/services/contabilidadAvanzadaService.js';
-import { getCobroById } from '../src/modules/tesoreria/services/tesoreriaService.js';
+import { getCobroById, createCobro, getFlujoProyectado } from '../src/modules/tesoreria/services/tesoreriaService.js';
+import { defaultAsientoService } from '../src/modules/contabilidad/services/asientoService.js';
 import { getFacturaImputado } from '../src/modules/tesoreria/services/imputacionService.js';
 import {
   MercadoPagoService,
@@ -21,6 +22,8 @@ import {
   calcularResumenMp,
   normalizarPagoMp,
   parsePagosCsv,
+  procesarFilasDetalleTransacciones,
+  determinarSentidoMp,
 } from '../src/modules/mercadopago/services/mpService.js';
 import { RUBROS_MP, SENTIDOS_MP } from '../src/core/stateMachine.js';
 
@@ -159,6 +162,14 @@ test('Mercado Pago: normalización de pagos (fee_details) y CSV de órdenes', ()
   assert.equal(pagoCharges.costo_envio, 10890);
   assert.equal(pagoCharges.impuestos, 3823.2);
   assert.equal(pagoCharges.neto_recibido, 181544.4);
+
+  // Sentido: cobrador = cuenta => ingreso; pagador = cuenta => egreso;
+  // cobrador = otro (Facebk) => egreso; sin usuario, respaldo por cargos.
+  assert.equal(determinarSentidoMp({ collector: { id: 3706991242 }, payer: { id: 555 }, description: 'Venta' }, 3706991242), 'ingreso');
+  assert.equal(determinarSentidoMp({ collector: { id: 246176764 }, payer: {}, description: 'Facebk *zeqxmm2gr4' }, 3706991242), 'egreso');
+  assert.equal(determinarSentidoMp({ collector: { id: 111 }, payer: { id: 3706991242 }, description: 'Pago servicio' }, 3706991242), 'egreso');
+  assert.equal(determinarSentidoMp({ description: 'Facebk *x' }), 'egreso');
+  assert.equal(determinarSentidoMp({ description: 'Venta', charges_details: [{ name: 'meli_percentage_fee', type: 'fee', amounts: { original: 100 } }] }), 'ingreso');
 
   const csvOk = [
     'payment_id;order_id;external_reference;fecha_creacion;fecha_liberacion;estado;medio_pago;cuotas;productos;bruto;comision_mp;costo_cuotas;impuestos;neto_recibido',
@@ -504,5 +515,315 @@ test('Mercado Pago: cobro desde pago con retenciones sufridas, transitoria e imp
     const otra = svc.crearCobroDesdePago(pagoRow.id, { venta_id: ventaId });
     assert.equal(otra.creado, false);
     assert.equal(otra.cobro_id, resCobro.cobro_id);
+
+    const egresoId = new BaseRepository({ model: MODELS.mp_pagos }).create({
+      cuenta_id: pagoRow.cuenta_id,
+      payment_id: '9999',
+      external_reference: '',
+      order_id: '',
+      estado: 'approved',
+      medio_pago: 'account_money',
+      tipo_medio: 'account_money',
+      cuotas: 1,
+      descripcion: 'Facebk *test',
+      fecha_creacion: '2026-11-12 10:00:00',
+      fecha_liberacion: '2026-11-16 00:00:00',
+      bruto: 35000,
+      comision_mp: 0,
+      costo_cuotas: 0,
+      impuestos: 0,
+      costo_envio: 0,
+      neto_recibido: 35000,
+      sentido: 'egreso',
+      sync_estado: 'sincronizado',
+    });
+    assert.throws(() => svc.crearCobroDesdePago(egresoId, { venta_id: ventaId }), /egreso\/gasto/);
+    assert.throws(() => svc.vincularPagoAVenta(egresoId, ventaId), /egreso\/gasto/);
+
+    const pyl = svc.resumenPylMp({ desde: '2026-11-01', hasta: '2026-11-30' });
+    assert.equal(pyl.cantidad, 1);
+    assert.equal(pyl.bruto, 12100);
+    assert.equal(pyl.comision_mp, 1000);
+    assert.equal(pyl.percepciones, 200);
+    assert.equal(pyl.servicios_digitales, 100);
+    assert.equal(pyl.impuestos_total, 300);
+    assert.equal(pyl.neto_recibido, 10800);
+
+    const flujo = svc.flujoLiberacionesMp({ desde: '2026-11-01', dias: 30 });
+    assert.equal(flujo.total, 10800);
+    assert.equal(flujo.liberaciones.length, 1);
+    assert.equal(flujo.liberaciones[0].fecha, '2026-11-11');
+    assert.equal(flujo.liberaciones[0].pagos[0].cobro_id, resCobro.cobro_id);
+  });
+});
+
+test('Tesoreria: el flujo proyectado incluye liberaciones MP sin duplicar el cobro de la venta', async () => {
+  await withIsolatedDb(async () => {
+    const billeteraId = new BaseRepository({ model: MODELS.cuentas }).create({ nombre: 'Mercado Pago Test', tipo: 'billetera' });
+    const contactoId = new BaseRepository({ model: MODELS.contactos }).create({ nombre: 'Cliente Flujo Test' });
+    const ventaId = new BaseRepository({ model: MODELS.ventas }).create({
+      fecha: '2026-11-10',
+      fecha_vencimiento: '2026-11-20',
+      numero: 'FX 0001-00000002',
+      contacto_id: contactoId,
+      estado: 'Confirmada',
+      total: 12100,
+    });
+    saveMpConfig({
+      nombre_cuenta: 'Cuenta Principal',
+      access_token: 'APP_USR-test-flujo',
+      cuenta_tesoreria_id: billeteraId,
+      activo: 1,
+    });
+    const cfg = getMpConfig({ unmask: true });
+    new BaseRepository({ model: MODELS.mp_pagos }).create({
+      cuenta_id: cfg.id,
+      payment_id: '7777',
+      external_reference: '',
+      order_id: '',
+      estado: 'approved',
+      medio_pago: 'visa',
+      tipo_medio: 'credit_card',
+      cuotas: 1,
+      descripcion: 'Producto flujo',
+      fecha_creacion: '2026-11-10 10:00:00',
+      fecha_liberacion: '2026-11-15 00:00:00',
+      bruto: 12100,
+      comision_mp: 1000,
+      costo_cuotas: 0,
+      impuestos: 300,
+      costo_envio: 0,
+      neto_recibido: 10800,
+      venta_id: ventaId,
+      cobro_id: null,
+      sync_estado: 'sincronizado',
+    });
+
+    const flow = getFlujoProyectado({ desde: '2026-11-01', dias: 30 });
+    const eventosMp = flow.eventos.filter(e => e.origen === 'mercadopago');
+    assert.equal(eventosMp.length, 1);
+    assert.equal(eventosMp[0].fecha, '2026-11-15');
+    assert.equal(eventosMp[0].monto, 10800);
+    assert.equal(flow.eventos.some(e => e.origen === 'venta' && e.origen_id === ventaId), false);
+  });
+});
+
+test('Mercado Pago: detalle de transacciones deduplica y enriquece movimientos', async () => {
+  const headersEs = ['ID DE OPERACIÓN EN MERCADO PAGO', 'TIPO DE OPERACIÓN', 'FECHA DE ORIGEN', 'TIPO DE MEDIO DE PAGO', 'MEDIO DE PAGO', 'VALOR DE LA COMPRA', 'COMISIONES + IVA', 'IMPUESTOS COBRADOS POR RETENCIONES DE IIBB', 'MONTO NETO DE LA OPERACIÓN', 'FECHA DE APROBACIÓN', 'FECHA DE LIQUIDACIÓN DEL DINERO', 'CANAL DE VENTA', 'PLATAFORMA DE COBRO', 'NOMBRE DEL EMISOR', 'PAGADOR'];
+  const filaCorta = ['888001', 'Pago aprobado', '2026-11-05', 'credit_card', 'Visa', '10000', '-1500', '-200', '8300'];
+  const filaRica = [...filaCorta.slice(0, 8), '8300', '2026-11-05', '2026-11-06', 'Checkout', 'Checkout Pro', 'Banco Ejemplo', 'Cliente Ejemplo'];
+  const detalle = procesarFilasDetalleTransacciones([headersEs, filaCorta, filaRica]);
+  assert.equal(detalle.length, 1);
+  assert.equal(detalle[0].issuer, 'Banco Ejemplo');
+  assert.equal(detalle[0].payer, 'Cliente Ejemplo');
+  assert.equal(detalle[0].paymentType, 'Tarjeta de crédito');
+  assert.equal(detalle[0].netAmount, 8300);
+
+  await withIsolatedDb(async () => {
+    saveMpConfig({ nombre_cuenta: 'Cuenta Principal', access_token: 'APP_USR-test-detalle', activo: 1 });
+    const svc = new MercadoPagoService({ sleepImpl: async () => {} });
+    const cfg = svc.getMpConfig({ unmask: true });
+    const csvText = [headersEs.join(';'), filaRica.join(';')].join('\n');
+    const res = svc.importarDetalleCsv({ csvText, cuenta_id: cfg.id });
+    assert.equal(res.creados, 1);
+
+    const movs = svc.listarMovimientos({});
+    assert.equal(movs.length, 1);
+    assert.equal(movs[0].emisor, 'Banco Ejemplo');
+    assert.equal(movs[0].pagador, 'Cliente Ejemplo');
+    assert.equal(movs[0].marca_medio, 'Visa');
+    assert.equal(movs[0].tipo_operacion, 'Pago aprobado');
+    assert.equal(movs[0].comision, -1500);
+    assert.equal(movs[0].impuestos, -200);
+    assert.equal(movs[0].monto_neto, 8300);
+
+    const res2 = svc.importarDetalleCsv({ csvText, cuenta_id: cfg.id });
+    assert.equal(res2.creados, 0);
+    assert.equal(res2.actualizados, 1);
+    assert.equal(svc.listarMovimientos({}).length, 1);
+  });
+});
+
+function buildXlsxStoredBuffer(sheetXml) {
+  const entries = [['xl/worksheets/sheet1.xml', sheetXml]];
+  let offset = 0;
+  const locals = [];
+  const centrals = [];
+  for (const [name, content] of entries) {
+    const data = Buffer.from(content, 'utf8');
+    const nameBuf = Buffer.from(name);
+    const local = Buffer.alloc(30);
+    local.writeUInt32LE(0x04034b50, 0);
+    local.writeUInt16LE(20, 4);
+    local.writeUInt16LE(0x0800, 6);
+    local.writeUInt32LE(data.length, 18);
+    local.writeUInt32LE(data.length, 22);
+    local.writeUInt16LE(nameBuf.length, 26);
+    locals.push(local, nameBuf, data);
+    const central = Buffer.alloc(46);
+    central.writeUInt32LE(0x02014b50, 0);
+    central.writeUInt16LE(20, 4);
+    central.writeUInt16LE(20, 6);
+    central.writeUInt16LE(0x0800, 8);
+    central.writeUInt32LE(data.length, 20);
+    central.writeUInt32LE(data.length, 24);
+    central.writeUInt16LE(nameBuf.length, 28);
+    central.writeUInt32LE(offset, 42);
+    centrals.push(central, nameBuf);
+    offset += 30 + nameBuf.length + data.length;
+  }
+  const cd = Buffer.concat(centrals);
+  const eocd = Buffer.alloc(22);
+  eocd.writeUInt32LE(0x06054b50, 0);
+  eocd.writeUInt16LE(entries.length, 8);
+  eocd.writeUInt16LE(entries.length, 10);
+  eocd.writeUInt32LE(cd.length, 12);
+  eocd.writeUInt32LE(offset, 16);
+  return Buffer.concat([...locals, cd, eocd]);
+}
+
+test('Mercado Pago: importar detalle XLSX enriquece movimientos', async () => {
+  await withIsolatedDb(async () => {
+    saveMpConfig({ nombre_cuenta: 'Cuenta Principal', access_token: 'APP_USR-test-xlsx', activo: 1 });
+    const svc = new MercadoPagoService({ sleepImpl: async () => {} });
+    const cfg = svc.getMpConfig({ unmask: true });
+
+    const inline = (ref, txt) => `<c r="${ref}" t="inlineStr"><is><t>${txt}</t></is></c>`;
+    const num = (ref, v) => `<c r="${ref}"><v>${v}</v></c>`;
+    const headers = ['ID DE OPERACIÓN EN MERCADO PAGO', 'TIPO DE OPERACIÓN', 'FECHA DE ORIGEN', 'FECHA DE APROBACIÓN', 'FECHA DE LIQUIDACIÓN DEL DINERO', 'TIPO DE MEDIO DE PAGO', 'MEDIO DE PAGO', 'NOMBRE DEL EMISOR', 'PAGADOR', 'VALOR DE LA COMPRA', 'COMISIONES + IVA', 'IMPUESTOS COBRADOS POR RETENCIONES DE IIBB', 'MONTO NETO DE LA OPERACIÓN', 'CANAL DE VENTA', 'PLATAFORMA DE COBRO'];
+    const cols = ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'I', 'J', 'K', 'L', 'M', 'N', 'O'];
+    const headerRow = `<row r="1">${headers.map((h, i) => inline(`${cols[i]}1`, h)).join('')}</row>`;
+    const dataRow = `<row r="2">${num('A2', 777001)}${inline('B2', 'Pago aprobado')}${inline('C2', '2026-11-05')}${inline('D2', '2026-11-05')}${inline('E2', '2026-11-06')}${inline('F2', 'credit_card')}${inline('G2', 'Visa')}${inline('H2', 'Banco Ejemplo')}${inline('I2', 'Cliente Ejemplo')}${num('J2', 10000)}${num('K2', -1500)}${num('L2', -200)}${num('M2', 8300)}${inline('N2', 'Checkout')}${inline('O2', 'Checkout Pro')}</row>`;
+    const sheetXml = `<worksheet><sheetData>${headerRow}${dataRow}</sheetData></worksheet>`;
+    const buf = buildXlsxStoredBuffer(sheetXml);
+
+    const res = svc.importarDetalleXlsx({ archivo_base64: buf.toString('base64'), cuenta_id: cfg.id });
+    assert.equal(res.creados, 1);
+    const [mov] = svc.listarMovimientos({});
+    assert.equal(mov.source_id, '777001');
+    assert.equal(mov.emisor, 'Banco Ejemplo');
+    assert.equal(mov.pagador, 'Cliente Ejemplo');
+    assert.equal(mov.marca_medio, 'Visa');
+  });
+});
+
+test('Mercado Pago: factura mensual de servicio cancela la transitoria y deja IVA credito', async () => {
+  await withIsolatedDb(async () => {
+    const billeteraId = new BaseRepository({ model: MODELS.cuentas }).create({ nombre: 'Mercado Pago Test', tipo: 'billetera' });
+    saveMpConfig({
+      nombre_cuenta: 'Cuenta Principal',
+      access_token: 'APP_USR-test-factura',
+      cuenta_tesoreria_id: billeteraId,
+      activo: 1,
+    });
+    const svc = new MercadoPagoService({ sleepImpl: async () => {} });
+    const transitoria = svc._asegurarCuentaTransitoriaComisiones();
+    assert.ok(transitoria?.id);
+
+    // Saldo inicial en transitoria (como si viniera de cobros MP)
+    defaultAsientoService.createAsiento({
+      fecha: '2026-11-30',
+      tipo_origen: 'manual',
+      concepto: 'Saldo transitoria test',
+      lineas: [
+        { plan_cuenta_id: transitoria.id, cuenta_contable: `${transitoria.codigo} ${transitoria.nombre}`, debe: 1000, haber: 0 },
+        { plan_cuenta_codigo: '3.2.01', cuenta_contable: '3.2.01 Resultado del Ejercicio', debe: 0, haber: 1000 },
+      ],
+    });
+
+    const res = svc.cargarFacturaMensualServicio({
+      concepto: 'mp_comisiones',
+      proveedor_nombre: 'Mercado Pago Test SA',
+      proveedor_cuit: '30-12345678-9',
+      fecha: '2026-11-30',
+      numero: 'FA-A 0001-00000100',
+      periodo: '2026-11',
+      neto: 1000,
+      alicuota_iva: 21,
+      transitoria_monto: 1000,
+    });
+
+    assert.ok(res.compra_id);
+    assert.equal(res.total, 1210);
+    assert.equal(res.transitoria_monto, 1000);
+    assert.equal(res.resto_caja, 210);
+
+    const compraDespues = new BaseRepository({ model: MODELS.compras }).findById(res.compra_id);
+    assert.equal(Number(compraDespues.total), 1210);
+    assert.equal(Number(compraDespues.iva_monto), 210);
+
+    const planRepo = new BaseRepository({ model: MODELS.plan_cuentas });
+    const lineaRepo = new BaseRepository({ model: MODELS.asiento_lineas });
+    const saldoTransitoria = lineaRepo.findWhere({ plan_cuenta_id: transitoria.id })
+      .reduce((s, l) => s + Number(l.debe || 0) - Number(l.haber || 0), 0);
+    assert.equal(saldoTransitoria, 0);
+
+    assert.throws(() => svc.cargarFacturaMensualServicio({
+      concepto: 'mp_comisiones',
+      proveedor_nombre: 'Mercado Pago Test SA',
+      fecha: '2026-11-30',
+      numero: 'FA-A 0001-00000100',
+      neto: 500,
+      alicuota_iva: 21,
+      transitoria_monto: 0,
+      cuenta_tesoreria_id: billeteraId,
+    }), /ya está cargada/);
+
+    assert.ok(planRepo.query().where('codigo', '1.1.09').get());
+  });
+});
+
+test('Mercado Pago: conciliacion agrupada de liquidaciones del extracto', async () => {
+  await withIsolatedDb(async () => {
+    const billeteraId = new BaseRepository({ model: MODELS.cuentas }).create({ nombre: 'Mercado Pago Test', tipo: 'billetera' });
+    saveMpConfig({
+      nombre_cuenta: 'Cuenta Principal',
+      access_token: 'APP_USR-test-agrupada',
+      cuenta_tesoreria_id: billeteraId,
+      activo: 1,
+    });
+    const svc = new MercadoPagoService({ sleepImpl: async () => {} });
+    const cfg = svc.getMpConfig({ unmask: true });
+
+    const csvPagos = [
+      'payment_id;order_id;external_reference;fecha_creacion;fecha_liberacion;estado;medio_pago;cuotas;productos;bruto;comision_mp;costo_cuotas;impuestos;neto_recibido',
+      '9001;;REF-A;2026-11-10 10:00:00;2026-11-11 00:00:00;approved;account_money;1;Prod A;6000;0;0;0;6000',
+      '9002;;REF-B;2026-11-10 11:00:00;2026-11-11 00:00:00;approved;account_money;1;Prod B;4800;0;0;0;4800',
+    ].join('\n');
+    svc.importarPagosCsv({ csvText: csvPagos, cuenta_id: cfg.id });
+
+    const pagoRepo = new BaseRepository({ model: MODELS.mp_pagos });
+    for (const pago of svc.listarPagos({})) {
+      const cobroId = createCobro({
+        fecha: '2026-11-11',
+        cuenta_id: billeteraId,
+        metodo: 'MercadoPago',
+        monto: Number(pago.neto_recibido),
+        concepto: `Cobro test ${pago.payment_id}`,
+        estado: 'Confirmado',
+      });
+      pagoRepo.update(pago.id, { cobro_id: cobroId });
+    }
+
+    const extractoCsv = [
+      'INITIAL_BALANCE;CREDITS;DEBITS;FINAL_BALANCE',
+      '0,00;10.800,00;0,00;10.800,00',
+      'FECHA DE LIBERACIÓN;TIPO DE OPERACIÓN;ID DE REFERENCIA;MONTO;SALDO',
+      '11-11-2026;Liquidación de ventas;LIQ-1;10.800,00;10.800,00',
+    ].join('\n');
+    svc.importarExtractoMensualCsv({ csvText: extractoCsv, nombre_archivo: '202611.csv', cuenta_id: cfg.id });
+
+    const res = svc.conciliarLiquidacionesAgrupadas({ cuenta_id: cfg.id, periodo: '2026-11' });
+    assert.equal(res.conciliados, 1);
+    assert.equal(res.detalle[0].pagos, 2);
+
+    const extractos = contAvSvc.listExtractoMovimientos({ cuenta_id: billeteraId });
+    assert.equal(extractos[0].estado, 'conciliado');
+    assert.equal(extractos[0].entidad_tipo, 'mp_liquidacion');
+
+    const resumenes = svc.resumenesMensuales({ cuenta_id: cfg.id });
+    assert.equal(resumenes.length, 1);
+    assert.equal(resumenes[0].periodo, '2026-11');
+    assert.equal(resumenes[0].saldo_final, 10800);
   });
 });

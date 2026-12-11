@@ -14,6 +14,8 @@ import {
   FRECUENCIAS_FLUJO,
   CARACTERES_DOCUMENTO,
   CLASES_DOCUMENTO,
+  ESTADOS_PAGO_MP,
+  SENTIDOS_MP,
 } from '../../../core/stateMachine.js';
 import { MODELS } from '../../../db/models.js';
 import { listProductos } from '../../inventario/services/productoService.js';
@@ -65,6 +67,8 @@ const ordenRepo = new BaseRepository({ model: MODELS.ordenes_produccion });
 const productoRepo = new BaseRepository({ table: 'productos' });
 const chequeRepo = new BaseRepository({ table: 'cheques' });
 const proyeccionRepo = new BaseRepository({ model: MODELS.flujo_proyecciones });
+const mpPagoRepo = new BaseRepository({ model: MODELS.mp_pagos });
+const mpConfigRepo = new BaseRepository({ model: MODELS.mp_config });
 
 function getPeriodoInfo(isoDate, granularidad = 'semana') {
   if (!isoDate || !/^\d{4}-\d{2}-\d{2}/.test(isoDate)) {
@@ -501,6 +505,27 @@ export function getFlujoProyectado({ desde, hasta, dias = 30, meses, cuenta_id, 
 
   const eventos = [];
 
+  // Liberaciones de Mercado Pago aprobadas sin cobro: fecha y neto ciertos.
+  // Reemplazan al evento genérico de la venta vinculada para no duplicar.
+  const mpCuentaTesoreria = new Map(
+    mpConfigRepo.query().select('id, cuenta_tesoreria_id').all()
+      .map(c => [Number(c.id), Number(c.cuenta_tesoreria_id || 0)]),
+  );
+  const pagosMpFuturos = mpPagoRepo.query()
+    .where('estado', ESTADOS_PAGO_MP.APROBADO)
+    .whereNull('cobro_id')
+    .whereNotNull('fecha_liberacion')
+    .all()
+    .filter(p => {
+      if (p.sentido === SENTIDOS_MP.EGRESO) return false;
+      if (/facebk|facebook|meta ads|google ads|tiktok/i.test(String(p.descripcion || ''))) return false;
+      const fechaLib = String(p.fecha_liberacion || '').slice(0, 10);
+      if (!fechaLib || fechaLib > limite || !(Number(p.neto_recibido || 0) > 0)) return false;
+      if (cuenta_id && mpCuentaTesoreria.get(Number(p.cuenta_id || 0)) !== Number(cuenta_id)) return false;
+      return true;
+    });
+  const ventasConMpSinCobro = new Set(pagosMpFuturos.map(p => Number(p.venta_id || 0)).filter(Boolean));
+
   if (!cuenta_id) {
     const ventasPend = ventaRepo.query('v')
       .select("v.id, v.numero, v.fecha, v.fecha_vencimiento, v.fecha_entrega_est, v.total, COALESCE(co.nombre, '') as contacto_nombre")
@@ -509,11 +534,12 @@ export function getFlujoProyectado({ desde, hasta, dias = 30, meses, cuenta_id, 
       .where('v.clase_documento', '!=', 'nota_credito')
       .all();
     const cobrosPorVenta = new Map();
-    for (const cb of cobroRepo.query().select('venta_id, monto').where('estado', ESTADOS_COBRO.CONFIRMADO).whereNotNull('venta_id').all()) {
-      cobrosPorVenta.set(cb.venta_id, (cobrosPorVenta.get(cb.venta_id) || 0) + Number(cb.monto || 0));
+    for (const cb of cobroRepo.query().select('venta_id, monto, total_bruto').where('estado', ESTADOS_COBRO.CONFIRMADO).whereNotNull('venta_id').all()) {
+      cobrosPorVenta.set(cb.venta_id, (cobrosPorVenta.get(cb.venta_id) || 0) + Number(cb.total_bruto || cb.monto || 0));
     }
 
     for (const v of ventasPend) {
+      if (ventasConMpSinCobro.has(Number(v.id))) continue;
       const cobrado = cobrosPorVenta.get(v.id) || 0;
       const pendiente = Number((Number(v.total || 0) - cobrado).toFixed(2));
       if (pendiente <= 0.01) continue;
@@ -562,6 +588,22 @@ export function getFlujoProyectado({ desde, hasta, dias = 30, meses, cuenta_id, 
         monto: -pendiente,
       });
     }
+  }
+
+  for (const p of pagosMpFuturos) {
+    const fechaLib = String(p.fecha_liberacion || '').slice(0, 10);
+    const ventaMp = p.venta_id ? ventaRepo.query('v').select("v.id, v.numero, COALESCE(co.nombre, '') as contacto_nombre").leftJoin('contactos', 'co', 'co.id', 'v.contacto_id').where('v.id', Number(p.venta_id)).get() : null;
+    eventos.push({
+      fecha: fechaLib,
+      vencido: fechaLib < hoy,
+      tipo: TIPOS_FLUJO_CAJA.INGRESO,
+      origen: 'mercadopago',
+      origen_id: p.id,
+      estado_flujo: 'Comprometido',
+      contraparte: ventaMp?.contacto_nombre || 'Mercado Pago',
+      concepto: `Liberación Mercado Pago #${p.payment_id}${ventaMp?.numero ? ` · Venta ${ventaMp.numero}` : ''}`,
+      monto: Number((Number(p.neto_recibido || 0)).toFixed(2)),
+    });
   }
 
   const proyecciones = listProyecciones().filter(p => p.activo !== 0 && (!cuenta_id || !p.cuenta_id || Number(p.cuenta_id) === Number(cuenta_id)));
