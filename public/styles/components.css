@@ -395,7 +395,7 @@
   grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
   gap: 14px 16px;
   margin-bottom: 14px;
-  align-items: end;
+  align-items: start;
 }
 
 .hidden { display: none !important; }
@@ -480,11 +480,16 @@ input[type="number"] {
   appearance: textfield;
 }
 
-.form-grid > label.checkbox-field {
+.form-grid > label.checkbox-field,
+.form-grid > label.checkbox-inline {
   flex-direction: row;
   align-items: center;
   gap: 8px;
   cursor: pointer;
+}
+
+.form-grid > label.checkbox-inline {
+  align-self: center;
 }
 
 .modal-footer {
@@ -656,7 +661,7 @@ input[type="number"] {
 .checkbox-group > .checkbox-label {
   display: flex;
   flex-direction: row;
-  align-items: center;
+  align-items: flex-start;
   gap: 8px;
   font-size: 13px;
   font-weight: 500;
@@ -669,8 +674,21 @@ input[type="number"] {
   width: auto;
   height: auto;
   min-height: 0;
-  margin: 0;
+  margin: 2px 0 0;
   flex-shrink: 0;
+}
+
+.form-group {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+.form-group > .form-label {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--color-secondary);
 }
 
 .checkbox-row {
