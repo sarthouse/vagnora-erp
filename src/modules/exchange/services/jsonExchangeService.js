@@ -159,15 +159,56 @@ function findOrCreateUnidad(nombre, ctx) {
   return id;
 }
 
+function resolveContactoProveedor(pv, ctx) {
+  const cuitDigits = String(pv?.proveedor_cuit || pv?.cuit || '').replace(/\D+/g, '');
+  const pvNombre = normStr(pv?.proveedor_nombre || pv?.proveedor || pv?.contacto_nombre);
+  if (!cuitDigits && !pvNombre) return { contacto: null, cuitDigits, pvNombre };
+  const contacto = (cuitDigits && ctx.contactosByCuit.get(cuitDigits))
+    || (pvNombre && ctx.contactosByNombre.get(pvNombre.toLowerCase()))
+    || null;
+  return { contacto, cuitDigits, pvNombre };
+}
+
+function resolveDefaultProveedorForPlantilla(item, ctx) {
+  const explicit = resolveContactoProveedor(item, ctx);
+  if (explicit.cuitDigits || explicit.pvNombre) {
+    if (!explicit.contacto) throw new Error(`Proveedor no encontrado: "${explicit.pvNombre || item.proveedor_cuit}"`);
+    return {
+      proveedor_id: explicit.contacto.id,
+      lead_time_dias: item.lead_time_dias !== undefined ? Math.max(0, Number(item.lead_time_dias) || 0) : null,
+    };
+  }
+  const provs = Array.isArray(item.proveedores) ? item.proveedores : [];
+  if (!provs.length) {
+    return {
+      proveedor_id: null,
+      lead_time_dias: item.lead_time_dias !== undefined ? Math.max(0, Number(item.lead_time_dias) || 0) : null,
+    };
+  }
+  const sorted = provs
+    .slice()
+    .sort((a, b) => {
+      const actA = a?.activo === false || a?.activo === 0 ? 1 : 0;
+      const actB = b?.activo === false || b?.activo === 0 ? 1 : 0;
+      if (actA !== actB) return actA - actB;
+      return Number(a?.prioridad ?? 1) - Number(b?.prioridad ?? 1);
+    });
+  const primary = sorted[0];
+  const { contacto } = resolveContactoProveedor(primary, ctx);
+  return {
+    proveedor_id: contacto?.id || null,
+    lead_time_dias: item.lead_time_dias !== undefined
+      ? Math.max(0, Number(item.lead_time_dias) || 0)
+      : Math.max(0, Number(primary?.lead_time_dias ?? 0)),
+  };
+}
+
 function syncProductoProveedores(plantillaId, proveedores, ctx) {
   if (!Array.isArray(proveedores) || proveedores.length === 0) return;
   const existingRows = productoProveedorRepo.findWhere({ plantilla_id: Number(plantillaId) });
   for (const pv of proveedores) {
-    const cuitDigits = String(pv.proveedor_cuit || pv.cuit || '').replace(/\D+/g, '');
-    const pvNombre = normStr(pv.proveedor_nombre || pv.proveedor || pv.contacto_nombre);
+    const { contacto, cuitDigits, pvNombre } = resolveContactoProveedor(pv, ctx);
     if (!cuitDigits && !pvNombre) throw new Error('Falta proveedor_nombre en línea de proveedor');
-    const contacto = (cuitDigits && ctx.contactosByCuit.get(cuitDigits))
-      || (pvNombre && ctx.contactosByNombre.get(pvNombre.toLowerCase()));
     if (!contacto) throw new Error(`Proveedor no encontrado: "${pvNombre || pv.proveedor_cuit}"`);
 
     const skus = Array.isArray(pv.variante_skus) ? pv.variante_skus : [];
@@ -570,6 +611,8 @@ const REGISTRY = {
         se_fabrica: Number(pt.se_fabrica || 0),
         se_compra: Number(pt.se_compra || 0),
         se_vende: Number(pt.se_vende || 0),
+        proveedor_nombre: pt.proveedor_id ? (contactos.get(pt.proveedor_id)?.nombre || '') : '',
+        lead_time_dias: Number(pt.lead_time_dias || 0),
         cuenta_venta_codigo: pt.cuenta_venta_id ? (ctas.get(pt.cuenta_venta_id) || '') : '',
         cuenta_compra_codigo: pt.cuenta_compra_id ? (ctas.get(pt.cuenta_compra_id) || '') : '',
         custom_fields: parseJsonSafe(pt.custom_fields_json, {}),
@@ -621,6 +664,7 @@ const REGISTRY = {
 
       const ctaV = item.cuenta_venta_codigo ? (ctx.cuentasByCodigo.get(normStr(item.cuenta_venta_codigo))?.id || null) : null;
       const ctaC = item.cuenta_compra_codigo ? (ctx.cuentasByCodigo.get(normStr(item.cuenta_compra_codigo))?.id || null) : null;
+      const defProv = resolveDefaultProveedorForPlantilla(item, ctx);
 
       if (existing) {
         if (item.tipo && ctx.plantillasConMov.has(Number(existing.id)) && existing.tipo && item.tipo !== existing.tipo) {
@@ -638,6 +682,8 @@ const REGISTRY = {
           se_fabrica: item.se_fabrica ? 1 : 0,
           se_compra: item.se_compra ? 1 : 0,
           se_vende: item.se_vende ? 1 : 0,
+          proveedor_id: defProv.proveedor_id ?? existing.proveedor_id ?? null,
+          lead_time_dias: defProv.lead_time_dias ?? existing.lead_time_dias ?? 0,
           cuenta_venta_id: ctaV || existing.cuenta_venta_id || null,
           cuenta_compra_id: ctaC || existing.cuenta_compra_id || null,
           ...(item.custom_fields !== undefined ? { custom_fields: item.custom_fields } : {}),
@@ -708,6 +754,8 @@ const REGISTRY = {
         se_fabrica: Boolean(item.se_fabrica),
         se_compra: Boolean(item.se_compra),
         se_vende: Boolean(item.se_vende),
+        proveedor_id: defProv.proveedor_id,
+        lead_time_dias: defProv.lead_time_dias ?? 0,
         cuenta_venta_id: ctaV,
         cuenta_compra_id: ctaC,
         atributos,
