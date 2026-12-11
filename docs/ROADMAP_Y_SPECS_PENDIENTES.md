@@ -148,3 +148,45 @@ Plan completo y detallado en [`utils/PLAN_PROYECTOS_PRODUCTIVIDAD.md`](../utils/
 - `auditRules.mjs` con 0 errores (sin `style=` inline, 0 ciclos) y `securityAudit.mjs` con 0 críticos.
 - Tests en `tests/proyectos.test.js` (ACID, multiempresa, fórmulas, informes).
 - Actualizar `docs/SPECS_TECNICAS.md`, `docs/FLUJOS_FUNCIONALES.md` y `README.md` al cerrar cada fase.
+
+---
+
+## 10. Integraciones WooCommerce / Mercado Libre — Multi-tienda y robustez (PENDIENTE / PARCIAL)
+
+> Estado auditado sobre código real. Prioridad operativa: P0 correctitud, P1 cumplimiento Regla 10, P2 UX/Regla 14, P3 docs+tests. Los cambios deben ir con regresiones.
+
+### Avance parcial ya aplicado (base)
+- **Woo estados configurables de importación/facturación:** `woo_config.estados_venta` (default `processing,completed`, opciones `processing/completed/on-hold`) en modelo/servicio/UI; pedidos fuera de estados habilitados quedan como espejo pendiente (sin venta/cobro/stock) y son reprocesables al habilitar el estado.
+- **Woo UX/etiquetas:** estados de pedido, sync y tipo de publicación traducidos al español (tabla/modal/filtro/selector); modal de producto con vínculo ERP vía buscador desplegable y mejor jerarquía/espaciado; modal de pedido reordenado por secciones.
+- **Seguridad UI:** toggle mostrar/ocultar contraseña para inputs de contraseña (login/reset/setup y formularios), excluyendo keys/secrets de integración (`consumer_*`, `client_*`, `api_key`, etc.).
+- **Woo multi-tienda (parcial):** selector de tienda + “Agregar tienda” + nombre/es_principal en configuración; rutas/listados/analítica/logs/mock/reproceso/prueba de conexión aceptan `tienda_id`; confirmación de contraseña obligatoria en `PUT/POST /api/woo/config` y crear tienda.
+- **MeLi (parcial):** reconciliación básica cuando una orden ya tiene `venta_id` y pasa a `paid` (crea cobro faltante si corresponde y confirma presupuesto sin re-reservar stock), cancelado manejado antes del early-return; listados/logs/test/publicaciones/órdenes aceptan `tienda_id`; confirmación de contraseña al crear cuenta. IVA fiscal MeLi ya desagregado en base previa (pendiente test explícito).
+
+### P0 — Correctitud (pendiente)
+1. **Cablear `tienda_id` en todos los espejos y deduplicar por `(tienda_id, id_externo)`:** completar `wooService.js` (`syncWooDescuentosMirror`, upserts de cupones/métodos envío/pago/logs donde corresponda) y `meliService.js`; pasar `cfg.id` en todos los imports/catálogos.
+2. **Modelo de mapeo producto↔tienda:** definir tabla de vínculos o IDs por tienda; agregar `tienda_id` a export/import/sync (`syncPreciosWoo`, `exportarProductoAWoo`, importar productos/publicaciones, sync stock/precios). Hoy `productos.woo_id`, `producto_plantillas.woo_id`, `productos.meli_item_id/meli_variation_id` son escalares.
+3. **IVA fiscal MeLi:** validar criterio contable final (`unit_price/1.21` o alícuota 0 con precio final) y agregar test con `diario_venta_id` asegurando `neto + IVA === total_amount === cobro`.
+4. **Reconciliar estado de órdenes:** MeLi/Woo deben actualizar estado/cobro al cambiar estado remoto; cubrir transición `pending→paid` y cancelación posterior sin duplicar venta/cobro ni re-reservar stock.
+5. **Cursor MeLi:** usar el mismo campo para filtrar y checkpoint (o ventana de solapamiento por `date_last_updated`) y normalizar fechas a UTC antes de comparar.
+
+### P1 — Cumplimiento Regla 10 (pendiente)
+6. Agregar a MeLi `fecha_corte_historico`, `modo_mock`, `es_historico`, `es_mock` (modelo + servicio + UI + tests), replicando Woo.
+7. Crear `reprocesarOrdenesErrorMeli()` e invocarlo en cada ciclo de polling.
+8. Debounce de sync de stock para MeLi (mismo bucket DB/empresa que Woo).
+9. Exigir `requirePasswordConfirmation` también donde falte (p. ej. flujos sensibles restantes de MeLi/config).
+10. Usar `diario_cobro_id` o eliminarlo de config/UI.
+11. Mover `calcularStockDisponibleProducto` a inventario y desacoplar `meliService` de `wooService`.
+12. Limpiar `webhook_secret` muerto y el alta implícita en `getMeliConfig`.
+
+### P2 — UX / Regla 14 (pendiente)
+13. Selector de tienda + “Agregar cuenta/tienda” + columna/filtro “Tienda” en pedidos/productos (Woo/MeLi), reutilizando endpoints `/tiendas`.
+14. Exponer `nombre_tienda` y `es_default` en formularios MeLi (Woo ya parcial).
+15. Igualar funciones MeLi: “Reprocesar errores”, modo prueba, corte histórico y (opcional) analítica.
+16. Reemplazar jerga: “Logs”→“Historial”, “OAuth/Seller”→“Conexión”, “App ID (client_id)”→“ID de aplicación”, “Client Secret”→“Clave secreta”, “Redirect URI”→“URL de retorno”, “Consumer Key/Secret”→“Clave/Clave secreta”, “Method/Gateway ID”→“Identificador”, “Importar/Limpiar Mock”→“Importar/Borrar ejemplos”, “Ejecutar Polling Ahora”→“Buscar pedidos ahora”.
+17. Mostrar errores de carga en vez de `.catch(() => [])` silenciosos.
+18. Corregir badge “Vincular producto” para separar “impaga” de “sin producto”.
+19. Paginar `listWooPedidos` y avisar tope de 200 en MeLi.
+
+### P3 — Documentación y tests (pendiente)
+20. Actualizar tours y `docs/` cuando se cablee multi-tienda (Regla 14).
+21. Tests faltantes: multi-tienda (dos configs con mismo `woo_id`/order id externo aislados por tienda), MeLi fiscal, transición `pending→paid`, cancelación posterior, reproceso de errores, cursor con actualizaciones.
