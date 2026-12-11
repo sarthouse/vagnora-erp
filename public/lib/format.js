@@ -538,6 +538,41 @@ export function buildArchivarBulkActions({ api, toast, endpointPrefix, onDone, s
   return actions;
 }
 
+export function mountPasswordToggles(root = document) {
+  const scope = root?.querySelectorAll ? root : document;
+  scope.querySelectorAll('input[type="password"]').forEach((input) => {
+    if (input.dataset.noToggle === '1' || input.dataset.passwordToggleMounted === '1') return;
+    if (input.closest('[data-no-password-toggle]')) return;
+    // Skip integration API keys/secrets unless explicitly allowed
+    const name = `${input.name || ''} ${input.id || ''}`.toLowerCase();
+    if (/(consumer_secret|consumer_key|client_secret|client_id|api_key|apikey|secret_key|webhook_secret)/.test(name) && input.dataset.allowToggle !== '1') return;
+    const parent = input.parentElement;
+    if (!parent) return;
+    input.dataset.passwordToggleMounted = '1';
+    const wrap = document.createElement('div');
+    wrap.className = 'password-wrap';
+    parent.insertBefore(wrap, input);
+    wrap.appendChild(input);
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'password-toggle-btn';
+    btn.setAttribute('aria-label', 'Mostrar contraseña');
+    btn.setAttribute('title', 'Mostrar contraseña');
+    btn.innerHTML = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.5-6 10-6 10 6 10 6-3.5 6-10 6-10-6-10-6Z"/><circle cx="12" cy="12" r="2.5"/></svg>';
+    btn.addEventListener('click', () => {
+      const show = input.type === 'password';
+      input.type = show ? 'text' : 'password';
+      btn.setAttribute('aria-label', show ? 'Ocultar contraseña' : 'Mostrar contraseña');
+      btn.setAttribute('title', show ? 'Ocultar contraseña' : 'Mostrar contraseña');
+      btn.innerHTML = show
+        ? '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 3l18 18"/><path d="M10.58 10.58a2 2 0 1 0 2.83 2.83"/><path d="M9.36 5.37A10.94 10.94 0 0 1 12 5c6.5 0 10 7 10 7a17.3 17.3 0 0 1-4.07 4.93M6.61 6.61A17.28 17.28 0 0 0 2 12s3.5 7 10 7a10.94 10.94 0 0 0 5.39-1.39"/></svg>'
+        : '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.5-6 10-6 10 6 10 6-3.5 6-10 6-10-6-10-6Z"/><circle cx="12" cy="12" r="2.5"/></svg>';
+      input.focus({ preventScroll: true });
+    });
+    wrap.appendChild(btn);
+  });
+}
+
 export const fmtDateTime = fmtDateTimeAr;
 export { ICONS, renderActionBtn } from './icons.js';
 export { mountAvatarUploader } from './avatarUploader.js';

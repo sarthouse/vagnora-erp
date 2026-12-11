@@ -1,7 +1,7 @@
 import { addRoute, initRouter, navigate } from './router.js';
 import { api, refreshKPIs, setOnUnauthorized, toast } from './lib/api.js';
 import { mountAppShell, renderTopbarEmpresaSelector } from './lib/appShell.js';
-import { observeMoneyInputs } from './lib/format.js';
+import { observeMoneyInputs, mountPasswordToggles } from './lib/format.js';
 import { initShortcuts } from './lib/shortcuts.js';
 import { observeTableBulkSelection, openTourCenter, maybePromptWelcomeTour } from './lib/engine/index.js';
 import { loadComprobantesCatalog } from './lib/comprobantesAr.js';
@@ -92,6 +92,7 @@ function setAuthenticatedUI(user) {
       });
     }
     refreshKPIs();
+    loadComprobantesCatalog(api, { force: true });
     renderTopbarEmpresaSelector(user, (nextUser) => {
       setAuthenticatedUI(nextUser);
       window.dispatchEvent(new PopStateEvent('popstate'));
@@ -131,9 +132,8 @@ function setAuthenticatedUI(user) {
 }
 
 setOnUnauthorized(() => {
-  if (window.__currentUser) {
-    toast('Tu sesión expiró. Iniciá sesión nuevamente.', true);
-  }
+  if (!window.__currentUser) return;
+  toast('Tu sesión expiró. Iniciá sesión nuevamente.', true);
   setAuthenticatedUI(null);
 });
 
@@ -151,8 +151,16 @@ document.getElementById('btn-logout')?.addEventListener('click', async () => {
 (async function bootstrap() {
   observeTableBulkSelection(document.getElementById('app-view'));
   observeMoneyInputs(document.body);
+  mountPasswordToggles(document.body);
+  new MutationObserver((mutations) => {
+    for (const m of mutations) {
+      for (const node of m.addedNodes || []) {
+        if (node?.nodeType !== 1) continue;
+        if (node.matches?.('input[type="password"]') || node.querySelector?.('input[type="password"]')) mountPasswordToggles(node);
+      }
+    }
+  }).observe(document.body, { childList: true, subtree: true });
   initShortcuts();
-  loadComprobantesCatalog(api);
 
   const ALLOW_ENTER_SUBMIT_FORMS = new Set([
     'auth-form',

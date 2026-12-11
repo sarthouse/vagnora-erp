@@ -21,7 +21,7 @@ export const COMPROBANTES_AR = [
 
 let _catalogPromise = null;
 export async function loadComprobantesCatalog(fetcher, { force = false } = {}) {
-  if (!fetcher && !force && typeof window !== 'undefined' && !window.__currentUser) {
+  if (!force && typeof window !== 'undefined' && !window.__currentUser) {
     return COMPROBANTES_AR;
   }
   if (_catalogPromise && !force) return _catalogPromise;
