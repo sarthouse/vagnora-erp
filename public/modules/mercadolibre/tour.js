@@ -8,15 +8,15 @@ export function registerMeliTours() {
     moduleId: 'mercadolibre',
     perm: 'comercial.ver',
     title: 'Configurar Mercado Libre e Importar Publicaciones y Órdenes',
-    description: 'Conexión OAuth segura, vinculación de variantes, stock sincronizado y facturación de órdenes.',
+    description: 'Conexión segura con tu cuenta de vendedor, vinculación de variantes, stock sincronizado y facturación de órdenes.',
     steps: [
       {
         id: 'meli-cfg',
         route: '/mercadolibre',
         target: '[data-tour="page-header"]',
-        title: 'Paso 1: Conectar cuenta de Mercado Libre (OAuth)',
-        whatIsIt: 'Vincula tu cuenta de vendedor MLA de forma segura sin guardar tu contraseña.',
-        body: 'Cargá App ID / Client Secret (permiso de administrador) y autorizá la aplicación en Mercado Libre. El sistema renueva los tokens vencidos automáticamente.',
+        title: 'Paso 1: Conectar tu cuenta de Mercado Libre',
+        whatIsIt: 'Vincula tu cuenta de vendedor de forma segura sin guardar tu contraseña.',
+        body: 'Cargá el identificador de tu aplicación y su clave secreta (solo administrador) y autorizá la aplicación en Mercado Libre. El sistema renueva la conexión automáticamente cuando vence.',
         tip: 'Podés conectar más de una cuenta de Mercado Libre por empresa.',
       },
       {
@@ -34,7 +34,7 @@ export function registerMeliTours() {
         placement: 'center',
         title: 'Paso 3: Procesar Órdenes y Datos de Facturación',
         whatIsIt: 'Descarga tus ventas de Mercado Libre con los datos fiscales del comprador (billing_info).',
-        body: 'Activá el polling periódico o importá órdenes manualmente. Cada orden trae el cliente, CUIT/DNI y provincia normalizados para facturar rápido.',
+        body: 'Activá la búsqueda automática de órdenes o importalas manualmente. Cada orden trae el cliente, CUIT/DNI y provincia ya cargados para facturar rápido.',
         tip: 'Ante errores temporales 429/500 de Mercado Libre, el sistema tolera el fallo y reintenta en el siguiente ciclo.',
       },
     ],

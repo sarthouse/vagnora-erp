@@ -58,6 +58,19 @@ function promptConfirmPassword(actionLabel = 'esta operación', errorMsg = '') {
       if (ev.key === 'Enter') { ev.preventDefault(); finish(input.value || null); }
       if (ev.key === 'Escape') { ev.preventDefault(); finish(null); }
     });
+    backdrop.addEventListener('keydown', (ev) => {
+      if (ev.key !== 'Tab') return;
+      const focusables = [input, cancelBtn, okBtn].filter(el => el && !el.disabled);
+      const primero = focusables[0];
+      const ultimo = focusables[focusables.length - 1];
+      if (ev.shiftKey && document.activeElement === primero) {
+        ev.preventDefault();
+        ultimo.focus();
+      } else if (!ev.shiftKey && document.activeElement === ultimo) {
+        ev.preventDefault();
+        primero.focus();
+      }
+    });
     backdrop.addEventListener('click', (ev) => {
       if (ev.target === backdrop) finish(null);
     });

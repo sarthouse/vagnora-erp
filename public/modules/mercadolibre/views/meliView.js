@@ -113,7 +113,7 @@ export async function renderMeliView() {
 
     const kpiHtml = renderKpiStrip([
       { label: 'Estado', value: Number(config.activo) ? 'Activo' : 'Inactivo', tone: Number(config.activo) ? 'ok' : 'muted' },
-      { label: 'OAuth / Seller', value: config.seller_id ? `#${config.seller_id}` : 'Sin vincular', tone: config.has_oauth_tokens ? 'ok' : 'warn' },
+      { label: 'Cuenta conectada', value: config.seller_id ? `#${config.seller_id}` : 'Sin vincular', tone: config.has_oauth_tokens ? 'ok' : 'warn' },
       { label: 'Órdenes MeLi', value: String(ordenes.length), tone: 'info' },
       { label: 'Publicaciones', value: String(publicaciones.length), tone: 'info' },
     ]);
@@ -281,19 +281,19 @@ export async function renderMeliView() {
           </div>
         </div>
         <form id="meli-config-form" class="form-grid">
-          <label>App ID (client_id)
+          <label>ID de aplicación
             <input type="text" name="app_id" value="${esc(config.app_id || '')}" placeholder="123456789012345" />
           </label>
-          <label>Client Secret
+          <label>Clave secreta
             <div class="ve-toolbar-actions">
               <input type="password" name="client_secret" id="meli-client-secret" value="${esc(config.client_secret || '')}" placeholder="Secret Key" autocomplete="off" />
               <button type="button" class="btn btn-sm" id="meli-toggle-secret">Ver</button>
             </div>
           </label>
-          <label>Redirect URI
+          <label>URL de retorno
             <input type="text" name="redirect_uri" value="${esc(config.redirect_uri || `${window.location.origin}/api/meli/oauth/callback`)}" />
           </label>
-          <label>Seller ID
+          <label>ID de vendedor
             <input type="number" name="seller_id" value="${esc(config.seller_id ? String(config.seller_id) : '')}" placeholder="Se completa al conectar" />
           </label>
           <label>Frecuencia de consulta en minutos
@@ -359,7 +359,7 @@ export async function renderMeliView() {
         { id: 'analitica', label: 'Analítica', html: analiticaTabHtml },
         { id: 'ordenes', label: `Órdenes (${ordenes.length})`, html: ordenesTabHtml },
         { id: 'publicaciones', label: `Publicaciones (${publicaciones.length})`, html: pubsTabHtml },
-        { id: 'logs', label: `Logs (${logs.length})`, html: logsTabHtml },
+        { id: 'logs', label: `Historial (${logs.length})`, html: logsTabHtml },
         { id: 'config', label: 'Configuración', html: configTabHtml },
       ],
       onAfterMount: () => {

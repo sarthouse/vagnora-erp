@@ -914,7 +914,7 @@ export async function renderWooView() {
       { id: 'clientes', label: 'Clientes', badge: clientes.length, html: clientesHtml },
       { id: 'cupones', label: 'Cupones y Descuentos', badge: cupones.length, html: cuponesHtml },
       { id: 'mapeo', label: 'Envíos y Pagos', badge: metodosEnvio.length + metodosPago.length, html: mapeoHtml },
-      { id: 'logs', label: 'Logs', badge: logs.length, html: logsHtml },
+      { id: 'logs', label: 'Historial', badge: logs.length, html: logsHtml },
       { id: 'config', label: 'Configuración', html: configHtml },
     ],
     onAfterMount: () => {

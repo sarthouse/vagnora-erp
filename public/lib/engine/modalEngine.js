@@ -34,6 +34,21 @@ export function createModal({ title, bodyHtml, footerHtml = '', size = 'sm', onM
       e.preventDefault();
       cleanup();
       onCancel?.();
+      return;
+    }
+    if (e.key === 'Tab') {
+      const focusables = [...backdrop.querySelectorAll('button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])')]
+        .filter(el => el.offsetParent !== null || el === document.activeElement);
+      if (!focusables.length) return;
+      const primero = focusables[0];
+      const ultimo = focusables[focusables.length - 1];
+      if (e.shiftKey && document.activeElement === primero) {
+        e.preventDefault();
+        ultimo.focus();
+      } else if (!e.shiftKey && document.activeElement === ultimo) {
+        e.preventDefault();
+        primero.focus();
+      }
     }
   };
   document.addEventListener('keydown', onKeyDown);

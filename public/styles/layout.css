@@ -581,3 +581,23 @@ body {
   font-weight: 600;
   color: var(--color-secondary);
 }
+
+/* Foco visible consistente para navegación por teclado (los inputs tienen
+   su propio estilo de foco con borde inferior y no se ven forzados acá) */
+a:focus-visible,
+button:focus-visible,
+select:focus-visible,
+[role="tab"]:focus-visible {
+  outline: 2px solid var(--color-blue);
+  outline-offset: 2px;
+}
+
+/* Respeto a la preferencia de movimiento reducido del sistema */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    transition-duration: 0.01ms !important;
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    scroll-behavior: auto !important;
+  }
+}

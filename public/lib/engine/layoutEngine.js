@@ -204,7 +204,7 @@ export function mountPageView(container, {
       ${tabs.length ? `
         <div class="ve-detail-tabs" role="tablist">
           ${tabs.map(t => `
-            <button type="button" role="tab"
+            <button type="button" role="tab" aria-selected="${t.id === activeTabId}"
               class="ve-detail-tab ${t.id === activeTabId ? 'active' : ''}"
               data-page-tab="${esc(t.id)}">
               ${esc(t.label)}
@@ -214,7 +214,7 @@ export function mountPageView(container, {
         </div>
         <div class="ve-page-tab-panels">
           ${tabs.map(t => `
-            <div class="ve-detail-tab-panel ${t.id === activeTabId ? 'active' : ''}" data-page-panel="${esc(t.id)}">
+            <div class="ve-detail-tab-panel ${t.id === activeTabId ? 'active' : ''}" role="tabpanel" data-page-panel="${esc(t.id)}">
               ${t.html || ''}
             </div>
           `).join('')}
@@ -248,7 +248,11 @@ export function mountPageView(container, {
       btn.addEventListener('click', () => {
         const id = btn.dataset.pageTab;
         if (routeKey) lastPageTabByRoute.set(routeKey, id);
-        tabBtns.forEach(b => b.classList.toggle('active', b.dataset.pageTab === id));
+        tabBtns.forEach(b => {
+          const esActiva = b.dataset.pageTab === id;
+          b.classList.toggle('active', esActiva);
+          b.setAttribute('aria-selected', String(esActiva));
+        });
         tabPanels.forEach(p => p.classList.toggle('active', p.dataset.pagePanel === id));
         const tabObj = tabs.find(t => t.id === id);
         const panelEl = container.querySelector(`[data-page-panel="${id}"]`);

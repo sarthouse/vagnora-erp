@@ -43,7 +43,7 @@ export async function renderDatabasesView(container, { onBack = null, requireSel
         <div class="card sx-3c9977">
           <div class="card-header"><h2>Autorización Requerida</h2></div>
           <div class="card-body">
-            <p class="muted sx-228013">Ingresá la clave maestra (<code>DB_MASTER_KEY</code> en <code>.env</code>) para administrar o cambiar de base de datos.</p>
+            <p class="muted sx-228013">Ingresá la clave maestra para administrar o cambiar de base de datos.</p>
             <form id="form-db-unlock" class="form-grid grid-1col">
               <label class="full">
                 <span>Clave Maestra *</span>
