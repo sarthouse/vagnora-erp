@@ -401,7 +401,6 @@ export async function renderOperacionStockFormView({ mode = 'operacion' } = {}) 
     ubicacion_id: depCentral?.id ? String(depCentral.id) : '',
     contacto_id: '',
     numero: mode === 'remito' ? (nextRemitoSeq?.numero || '') : '',
-    ajuste_dir: '1',
     motivo: '',
     observaciones: '',
     metodo_envio_id: '',
@@ -409,12 +408,12 @@ export async function renderOperacionStockFormView({ mode = 'operacion' } = {}) 
     envio: '',
     codigo_seguimiento: '',
   };
-  const lineas = [{ producto_id: '', lote: '', lote_id: '', descripcion: '', cantidad: 1, udm: 'unidades' }];
+  const lineas = [{ producto_id: '', lote: '', lote_id: '', descripcion: '', direccion: 'ingreso', cantidad: 1, udm: 'unidades' }];
 
   const getOriginIdForLotes = () => {
     if (formState.tipo === TIPOS_OPERACION_STOCK.TRASLADO) return Number(formState.origen_id) || null;
     if (formState.tipo === TIPOS_OPERACION_STOCK.ENTREGA) return prodTerm?.id ? Number(prodTerm.id) : null;
-    if (formState.tipo === TIPOS_OPERACION_STOCK.AJUSTE) return formState.ajuste_dir === '-1' ? (Number(formState.ubicacion_id) || null) : null;
+    if (formState.tipo === TIPOS_OPERACION_STOCK.AJUSTE) return Number(formState.ubicacion_id) || null;
     return null;
   };
 
@@ -472,15 +471,6 @@ export async function renderOperacionStockFormView({ mode = 'operacion' } = {}) 
             ` : ''}
 
             ${t === 'ajuste' ? `
-              <div class="ve-doc-field">
-                <label class="ve-doc-field-label">Dirección *</label>
-                <div class="ve-doc-field-ctrl">
-                  <select id="op-ajuste-dir" name="ajuste_dir">
-                    <option value="1" ${formState.ajuste_dir === '1' ? 'selected' : ''}>+ Ingreso</option>
-                    <option value="-1" ${formState.ajuste_dir === '-1' ? 'selected' : ''}>- Egreso</option>
-                  </select>
-                </div>
-              </div>
               <div class="ve-doc-field">
                 <label class="ve-doc-field-label">Ubicación *</label>
                 <div class="ve-doc-field-ctrl"><div id="op-ubicacion-combo"></div></div>
@@ -582,9 +572,6 @@ export async function renderOperacionStockFormView({ mode = 'operacion' } = {}) 
       formState.codigo_seguimiento = root.querySelector('#op-seg')?.value || '';
       const numInp = root.querySelector('#op-numero');
       if (numInp) formState.numero = numInp.value || '';
-      if (formState.tipo === TIPOS_OPERACION_STOCK.AJUSTE) {
-        formState.ajuste_dir = root.querySelector('#op-ajuste-dir')?.value || formState.ajuste_dir;
-      }
     };
 
     root.querySelector('#op-metodo-envio')?.addEventListener('change', (e) => {
@@ -684,11 +671,6 @@ export async function renderOperacionStockFormView({ mode = 'operacion' } = {}) 
       formState.tipo = e.target.value;
       draw();
     });
-    root.querySelector('#op-ajuste-dir')?.addEventListener('change', (e) => {
-      syncFormMeta();
-      formState.ajuste_dir = e.target.value;
-      draw();
-    });
 
     const prodItems = () => productos.map(p => toProductoOption(p));
 
@@ -710,6 +692,7 @@ export async function renderOperacionStockFormView({ mode = 'operacion' } = {}) 
           const nextLine = {
             producto_id: String(found.id),
             descripcion: found.nombre,
+            direccion: 'ingreso',
             cantidad: 1,
             udm: found.udm || 'unidades',
             lote_id: null,
@@ -769,6 +752,19 @@ export async function renderOperacionStockFormView({ mode = 'operacion' } = {}) 
             },
             render: (l) => l.lote ? `<code>${esc(l.lote)}</code>` : '<span class="muted">-</span>',
           },
+          ...(formState.tipo === TIPOS_OPERACION_STOCK.AJUSTE ? [{
+            key: 'direccion',
+            label: 'Dirección',
+            type: 'select',
+            nowrap: true,
+            options: [
+              { value: 'ingreso', label: '+ Ingreso' },
+              { value: 'egreso', label: '- Egreso' },
+            ],
+            render: (l) => l.direccion === 'egreso'
+              ? '<span class="badge badge-danger">- Egreso</span>'
+              : '<span class="badge badge-ok">+ Ingreso</span>',
+          }] : []),
           {
             key: 'cantidad',
             label: 'Cantidad',
@@ -787,7 +783,7 @@ export async function renderOperacionStockFormView({ mode = 'operacion' } = {}) 
           },
         ],
         onAddRow: () => {
-          lineas.push({ producto_id: '', lote: '', lote_id: '', descripcion: '', cantidad: 1, udm: 'unidades' });
+          lineas.push({ producto_id: '', lote: '', lote_id: '', descripcion: '', direccion: 'ingreso', cantidad: 1, udm: 'unidades' });
           renderLinesSheet();
         },
         onDeleteRow: (_row, idx) => {
@@ -824,10 +820,8 @@ export async function renderOperacionStockFormView({ mode = 'operacion' } = {}) 
         if (Number(formState.contacto_id)) body.contacto_id = Number(formState.contacto_id);
         if (formState.numero) body.numero = formState.numero;
       } else if (formState.tipo === TIPOS_OPERACION_STOCK.AJUSTE) {
-        if (!virtAjuste?.id) { toast('Falta ubicación virtual VIRT-AJUSTE', true); return; }
-        const ubId = Number(formState.ubicacion_id);
-        body.ubicacion_origen_id = formState.ajuste_dir === '1' ? virtAjuste.id : ubId;
-        body.ubicacion_destino_id = formState.ajuste_dir === '1' ? ubId : virtAjuste.id;
+        if (!Number(formState.ubicacion_id)) { toast('Seleccioná una ubicación', true); return; }
+        body.ubicacion_id = Number(formState.ubicacion_id);
       } else {
         body.contacto_id = Number(formState.contacto_id);
       }
@@ -974,6 +968,7 @@ export async function renderOperacionStockDetalleView({ id }) {
             producto_id: Number(l.producto_id),
             cantidad: Number(l.a_procesar) || 0,
             lote: String(l.lote_edit || '').trim() || undefined,
+            ...(op.tipo === TIPOS_OPERACION_STOCK.AJUSTE ? { direccion: l.direccion || 'ingreso' } : {}),
           }));
           const res = await api(`/api/operaciones-stock/${id}/confirmar`, {
             method: 'POST',
@@ -1065,6 +1060,19 @@ export async function renderOperacionStockDetalleView({ id }) {
               { key: 'item_nombre', label: 'Producto', type: 'readonly', render: (l) => `<strong>${esc(l.item_nombre || l.descripcion || '-')}</strong>` },
               { key: 'sku', label: 'SKU', type: 'readonly', nowrap: true, render: (l) => `<span class="muted">${esc(l.sku || '-')}</span>` },
               { key: 'lote_edit', label: 'Lote', type: 'text', render: (l) => l.lote_edit ? `<code>${esc(l.lote_edit)}</code>` : '<span class="muted">-</span>' },
+              ...(op.tipo === TIPOS_OPERACION_STOCK.AJUSTE ? [{
+                key: 'direccion',
+                label: 'Dirección',
+                type: 'select',
+                nowrap: true,
+                options: [
+                  { value: 'ingreso', label: '+ Ingreso' },
+                  { value: 'egreso', label: '- Egreso' },
+                ],
+                render: (l) => l.direccion === 'egreso'
+                  ? '<span class="badge badge-danger">- Egreso</span>'
+                  : '<span class="badge badge-ok">+ Ingreso</span>',
+              }] : []),
               { key: 'cantidad', label: 'Pedido', type: 'readonly', align: 'right', nowrap: true, render: (l) => `<span class="muted">${fmtNum(l.cantidad)}</span>` },
               { key: 'a_procesar', label: 'A Procesar', type: 'number', step: 0.0001, min: 0, align: 'right', parse: (v, r) => Math.max(0, Number(v) || 0) },
               { key: 'udm', label: 'Unidad', type: 'readonly', nowrap: true, render: (l) => esc(l.udm || 'unidades') },
@@ -1082,6 +1090,12 @@ export async function renderOperacionStockDetalleView({ id }) {
             { label: 'Producto', render: l => `<strong>${esc(l.item_nombre || l.descripcion || '-')}</strong>` },
             { label: 'SKU', render: l => `<span class="muted">${esc(l.sku || '-')}</span>` },
             { label: 'Lote', render: l => (l.lote_codigo || l.lote) ? `<span class="badge badge-muted">${esc(l.lote_codigo || l.lote)}</span>` : '<span class="muted">-</span>' },
+            ...(op.tipo === TIPOS_OPERACION_STOCK.AJUSTE ? [{
+              label: 'Dirección',
+              render: l => l.direccion === 'egreso'
+                ? '<span class="badge badge-danger">- Egreso</span>'
+                : '<span class="badge badge-ok">+ Ingreso</span>',
+            }] : []),
             { label: 'Cantidad', align: 'right', render: l => `<strong>${fmtNum(l.cantidad)}</strong>` },
             { label: 'Unidad', render: l => esc(l.udm || 'unidades') },
           ],

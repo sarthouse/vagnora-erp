@@ -221,6 +221,7 @@ export const INVENTARIO_MODELS = {
       lote_id: { type: 'INTEGER', references: 'lotes(id)', onDelete: 'SET NULL' },
       lote: { type: 'TEXT', notNull: true, default: '' },
       descripcion: { type: 'TEXT', default: '' },
+      direccion: { type: 'TEXT', default: '' },
       cantidad: { type: 'REAL', notNull: true, default: 0 },
       udm: { type: 'TEXT', default: 'unidades' },
     },

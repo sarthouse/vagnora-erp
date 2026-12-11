@@ -25,7 +25,7 @@ const MODULES = [
   {
     id: 'inventario',
     label: 'Inventario',
-    prefixes: ['/inventario', '/productos', '/operaciones-stock'],
+    prefixes: ['/inventario', '/productos', '/plantillas', '/operaciones-stock', '/traslados', '/remitos', '/entregas'],
     load: () => import('./inventario/index.js'),
     register: 'registerInventarioFrontend',
   },

@@ -53,23 +53,40 @@ function nextOperacionNumero(tipo) {
   return `${prefix} 0001-${String(count + 1).padStart(8, '0')}`;
 }
 
-function sanitizeLineas(lineas) {
+function normalizeAjusteDireccion(val, fallback = 'ingreso') {
+  if (val === undefined || val === null || val === '') return fallback;
+  const s = String(val).trim().toLowerCase();
+  if (s === '-' || s === 'salida' || s === 'egreso' || s === '-1') return 'egreso';
+  if (s === '+' || s === 'ingreso' || s === 'entrada' || s === '1') return 'ingreso';
+  return fallback;
+}
+
+function sanitizeLineas(lineas, { tipo = '', defaultDireccion = 'ingreso' } = {}) {
   if (!Array.isArray(lineas)) return [];
+  const isAjuste = tipo === TIPOS_OPERACION_STOCK.AJUSTE;
   return lineas.map(l => ({
     producto_id: l.producto_id ? Number(l.producto_id) : null,
     lote_id: l.lote_id ? Number(l.lote_id) : null,
     lote: String(l.lote || '').trim(),
     fecha_vencimiento: String(l.fecha_vencimiento || '').trim(),
     descripcion: (l.descripcion || '').trim(),
+    direccion: isAjuste ? normalizeAjusteDireccion(l.direccion ?? l.ajuste_dir ?? l.dir, defaultDireccion) : '',
     cantidad: Number(l.cantidad) || 0,
     udm: (l.udm || 'unidades').trim(),
   })).filter(l => l.producto_id && l.cantidad > 0);
 }
 
 function applyOperacionMovements(op, lineas, reverse = false, user = null) {
-  const origId = reverse ? op.ubicacion_destino_id : op.ubicacion_origen_id;
-  const destId = reverse ? op.ubicacion_origen_id : op.ubicacion_destino_id;
-  const movTipo = op.tipo === TIPOS_OPERACION_STOCK.AJUSTE
+  const isAjuste = op.tipo === TIPOS_OPERACION_STOCK.AJUSTE;
+  const virtAjuste = isAjuste ? getUbicacionIdByCodigo('VIRT-AJUSTE') : null;
+  const ajustePhysId = isAjuste
+    ? ((op.ubicacion_origen_id && Number(op.ubicacion_origen_id) !== Number(virtAjuste))
+      ? op.ubicacion_origen_id
+      : op.ubicacion_destino_id)
+    : null;
+  const baseOrigId = reverse ? op.ubicacion_destino_id : op.ubicacion_origen_id;
+  const baseDestId = reverse ? op.ubicacion_origen_id : op.ubicacion_destino_id;
+  const movTipo = isAjuste
     ? TIPOS_MOVIMIENTO_STOCK.AJUSTE
     : op.tipo === TIPOS_OPERACION_STOCK.REMITO_TALLER
       ? TIPOS_MOVIMIENTO_STOCK.REMITO_TALLER
@@ -82,6 +99,18 @@ function applyOperacionMovements(op, lineas, reverse = false, user = null) {
   const notaText = op.motivo ? `${notaPrefix} — ${op.motivo}` : notaPrefix;
 
   for (const l of lineas) {
+    let origId = baseOrigId;
+    let destId = baseDestId;
+    if (isAjuste) {
+      const hasDir = Boolean(l.direccion);
+      const isEgreso = hasDir
+        ? normalizeAjusteDireccion(l.direccion) === 'egreso'
+        : Number(op.ubicacion_origen_id) !== Number(virtAjuste);
+      const lineOrig = isEgreso ? ajustePhysId : virtAjuste;
+      const lineDest = isEgreso ? virtAjuste : ajustePhysId;
+      origId = reverse ? lineDest : lineOrig;
+      destId = reverse ? lineOrig : lineDest;
+    }
     const prod = productoRepo.query('p')
       .select('p.nombre', 'pt.udm', 'pt.requiere_lote')
       .innerJoin('v_plantillas', 'pt', 'pt.id', 'p.plantilla_id')
@@ -110,12 +139,25 @@ function applyOperacionMovements(op, lineas, reverse = false, user = null) {
   }
 }
 
-function assertStockDisponiblePorLote({ tipo, ubicacion_origen_id, lineas }) {
-  if (!['entrega', 'remito_taller', 'traslado', 'ajuste'].includes(tipo) || !ubicacion_origen_id) return;
-  const ubicOrig = ubicacionRepo.findById(ubicacion_origen_id);
+function assertStockDisponiblePorLote({ tipo, ubicacion_origen_id, ubicacion_destino_id = null, lineas }) {
+  if (!['entrega', 'remito_taller', 'traslado', 'ajuste'].includes(tipo)) return;
+  const virtAjuste = tipo === 'ajuste' ? getUbicacionIdByCodigo('VIRT-AJUSTE') : null;
+  const checkUbicId = tipo === 'ajuste'
+    ? ((ubicacion_origen_id && Number(ubicacion_origen_id) !== Number(virtAjuste))
+      ? ubicacion_origen_id
+      : ubicacion_destino_id)
+    : ubicacion_origen_id;
+  if (!checkUbicId) return;
+  const ubicOrig = ubicacionRepo.findById(checkUbicId);
   if (!ubicOrig || (ubicOrig.tipo !== 'interna' && ubicOrig.tipo !== 'dedicada')) return;
 
   for (const line of lineas) {
+    if (tipo === 'ajuste') {
+      const isEgreso = line.direccion
+        ? normalizeAjusteDireccion(line.direccion) === 'egreso'
+        : Number(ubicacion_origen_id) !== Number(virtAjuste);
+      if (!isEgreso) continue;
+    }
     const prod = productoRepo.findById(line.producto_id);
     if (!prod) continue;
     const reqLote = Number(prod.requiere_lote) === 1;
@@ -128,7 +170,7 @@ function assertStockDisponiblePorLote({ tipo, ubicacion_origen_id, lineas }) {
     const qtyBase = convertUnitFromDb(line.cantidad, line.udm || prod.udm, prod.udm);
     const q = stockQuantRepo.query()
       .select('id, cantidad, lote_id, lote')
-      .where('ubicacion_id', ubicacion_origen_id)
+      .where('ubicacion_id', checkUbicId)
       .where('producto_id', line.producto_id);
     if (reqLote) {
       if (line.lote_id) q.where('lote_id', line.lote_id);
@@ -273,14 +315,28 @@ export class OperacionStockService {
 
   let origId = b.ubicacion_origen_id ? Number(b.ubicacion_origen_id) : null;
   let destId = b.ubicacion_destino_id ? Number(b.ubicacion_destino_id) : null;
+  let defaultAjusteDir = 'ingreso';
   if (tipo === 'ajuste') {
     const motivoTrim = (b.motivo || '').trim();
     if (!motivoTrim) throw new Error('Debe indicar un motivo para el ajuste de stock.');
-    if (!origId && !destId && b.ubicacion_id) {
-      const virtAjuste = getUbicacionIdByCodigo('VIRT-AJUSTE');
-      const isSalida = b.direccion === '-' || b.direccion === 'salida' || Number(b.direccion) === -1;
-      origId = isSalida ? Number(b.ubicacion_id) : virtAjuste;
-      destId = isSalida ? virtAjuste : Number(b.ubicacion_id);
+    const virtAjuste = getUbicacionIdByCodigo('VIRT-AJUSTE');
+    let physId = b.ubicacion_id ? Number(b.ubicacion_id) : null;
+    if (!physId && origId && Number(origId) !== Number(virtAjuste)) physId = origId;
+    if (!physId && destId && Number(destId) !== Number(virtAjuste)) physId = destId;
+
+    if (b.direccion !== undefined && b.direccion !== null && b.direccion !== '') {
+      defaultAjusteDir = normalizeAjusteDireccion(b.direccion, 'ingreso');
+    } else if (origId && destId && Number(destId) === Number(virtAjuste)) {
+      defaultAjusteDir = 'egreso';
+    }
+
+    if (physId && virtAjuste) {
+      const prelimDirs = Array.isArray(b.lineas)
+        ? b.lineas.filter(l => l.producto_id && Number(l.cantidad) > 0).map(l => normalizeAjusteDireccion(l.direccion ?? l.ajuste_dir ?? l.dir, defaultAjusteDir))
+        : [];
+      const allEgreso = prelimDirs.length > 0 && prelimDirs.every(d => d === 'egreso');
+      origId = allEgreso ? physId : virtAjuste;
+      destId = allEgreso ? virtAjuste : physId;
     }
   }
   if (!origId) {
@@ -297,7 +353,7 @@ export class OperacionStockService {
   if (!origId || !destId) throw new Error('Debe seleccionar ubicación de origen y destino');
   if (origId === destId) throw new Error('Origen y destino no pueden ser iguales');
 
-  const lineas = sanitizeLineas(b.lineas);
+  const lineas = sanitizeLineas(b.lineas, { tipo, defaultDireccion: defaultAjusteDir });
   if (!lineas.length) throw new Error('Debe agregar al menos un ítem con cantidad mayor a 0');
 
   const fecha = b.fecha || new Date().toISOString().slice(0, 10);
@@ -347,13 +403,14 @@ export class OperacionStockService {
         lote_id: resolvedLoteId,
         lote: resolvedLoteCod,
         descripcion: l.descripcion,
+        direccion: l.direccion || '',
         cantidad: l.cantidad,
         udm: l.udm,
       });
     }
 
     if (estado === ESTADOS_OP_STOCK.CONFIRMADO) {
-      assertStockDisponiblePorLote({ tipo, ubicacion_origen_id: origId, lineas });
+      assertStockDisponiblePorLote({ tipo, ubicacion_origen_id: origId, ubicacion_destino_id: destId, lineas });
       applyOperacionMovements({
         id, numero, fecha, tipo,
         ubicacion_origen_id: origId,
@@ -429,6 +486,9 @@ export class OperacionStockService {
         ? Math.max(0, Math.min(origQty, Number(match.cantidad) || 0))
         : origQty;
       const loteStr = match && match.lote !== undefined ? String(match.lote || '').trim() : (orig.lote_codigo || orig.lote || '');
+      const dirVal = ex.operacion.tipo === TIPOS_OPERACION_STOCK.AJUSTE
+        ? normalizeAjusteDireccion(match?.direccion ?? orig.direccion, 'ingreso')
+        : (orig.direccion || '');
 
       if (reqQty > 0) {
         let resolvedLoteId = orig.lote_id;
@@ -442,12 +502,14 @@ export class OperacionStockService {
           cantidad: Number(reqQty.toFixed(4)),
           lote_id: resolvedLoteId,
           lote: resolvedLoteCod,
+          direccion: dirVal,
         });
         confirmedLines.push({
           ...orig,
           cantidad: Number(reqQty.toFixed(4)),
           lote_id: resolvedLoteId,
           lote: resolvedLoteCod,
+          direccion: dirVal,
         });
       } else {
         lineaRepo.delete(orig.id);
@@ -460,6 +522,7 @@ export class OperacionStockService {
           lote_id: orig.lote_id,
           lote: orig.lote_codigo || orig.lote || '',
           descripcion: orig.descripcion,
+          direccion: dirVal,
           cantidad: remQty,
           udm: orig.udm,
         });
@@ -473,6 +536,7 @@ export class OperacionStockService {
     assertStockDisponiblePorLote({
       tipo: ex.operacion.tipo,
       ubicacion_origen_id: ex.operacion.ubicacion_origen_id,
+      ubicacion_destino_id: ex.operacion.ubicacion_destino_id,
       lineas: confirmedLines,
     });
 

@@ -374,4 +374,49 @@ describe('Flujo integral OOP & Partida Doble (Base limpia)', () => {
       assert.ok(pdfSinCostos.toString('latin1').includes('Variantes'));
     });
   });
+
+  it('ajuste de stock permite dirección por línea (+ ingreso y - egreso en la misma operación) y revierte al anular', () => {
+    runWithDatabase(TEST_DB, () => {
+      const pltA = prodSvc.createPlantilla({ codigo: 'AJ-A', nombre: 'Producto Ajuste Ingreso' });
+      const pltB = prodSvc.createPlantilla({ codigo: 'AJ-B', nombre: 'Producto Ajuste Egreso' });
+      const varA = prodSvc.getPlantillaById(pltA).variantes[0];
+      const varB = prodSvc.getPlantillaById(pltB).variantes[0];
+      const depCentral = new BaseRepository({ model: MODELS.ubicaciones }).query().where('codigo', 'DEP-CENTRAL').get();
+      assert.ok(depCentral?.id);
+
+      opStockSvc.createOperacionStock({
+        tipo: 'ajuste',
+        fecha: '2026-12-10',
+        ubicacion_id: depCentral.id,
+        motivo: 'Stock inicial test',
+        estado: 'Confirmado',
+        lineas: [
+          { producto_id: varA.id, cantidad: 5, udm: 'unidades', direccion: 'ingreso' },
+          { producto_id: varB.id, cantidad: 10, udm: 'unidades', direccion: 'ingreso' },
+        ],
+      });
+
+      const opId = opStockSvc.createOperacionStock({
+        tipo: 'ajuste',
+        fecha: '2026-12-11',
+        ubicacion_id: depCentral.id,
+        motivo: 'Conteo físico mixto',
+        estado: 'Confirmado',
+        lineas: [
+          { producto_id: varA.id, cantidad: 3, udm: 'unidades', direccion: 'ingreso' },
+          { producto_id: varB.id, cantidad: 4, udm: 'unidades', direccion: 'egreso' },
+        ],
+      });
+
+      const det = opStockSvc.getOperacionStockById(opId);
+      assert.equal(det.lineas[0].direccion, 'ingreso');
+      assert.equal(det.lineas[1].direccion, 'egreso');
+      assert.equal(prodSvc.getPlantillaById(pltA).variantes[0].stock, 8);
+      assert.equal(prodSvc.getPlantillaById(pltB).variantes[0].stock, 6);
+
+      opStockSvc.anularOperacionStock(opId);
+      assert.equal(prodSvc.getPlantillaById(pltA).variantes[0].stock, 5);
+      assert.equal(prodSvc.getPlantillaById(pltB).variantes[0].stock, 10);
+    });
+  });
 });
