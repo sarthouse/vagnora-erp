@@ -5,7 +5,7 @@ import { mountFormFields } from './formEngine.js';
  * Motor unificado de modales (createModal, showAlertModal, showConfirmModal, showPromptModal, showFormModal).
  * Soporta tamaños: 'sm' (440px), 'md' (620px), 'lg' (820px).
  */
-export function createModal({ title, bodyHtml, footerHtml, size = 'sm', onMount, onCancel }) {
+export function createModal({ title, bodyHtml, footerHtml = '', size = 'sm', onMount, onCancel }) {
   const backdrop = document.createElement('div');
   backdrop.className = 've-modal-backdrop';
   const sizeClass = size === 'lg' ? 've-modal-lg' : size === 'md' ? 've-modal-md' : '';
@@ -16,7 +16,7 @@ export function createModal({ title, bodyHtml, footerHtml, size = 'sm', onMount,
         <button type="button" class="ve-modal-close" aria-label="Cerrar">×</button>
       </div>
       <div class="ve-modal-body">${bodyHtml}</div>
-      <div class="ve-modal-footer">${footerHtml}</div>
+      ${footerHtml ? `<div class="ve-modal-footer">${footerHtml}</div>` : ''}
     </div>
   `;
   document.body.appendChild(backdrop);

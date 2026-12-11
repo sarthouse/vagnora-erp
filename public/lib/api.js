@@ -70,6 +70,30 @@ function promptConfirmPassword(actionLabel = 'esta operación', errorMsg = '') {
   });
 }
 
+/**
+ * Endpoints de credenciales que el servidor protege con confirmación de
+ * contraseña (requirePasswordConfirmation). Se pide la clave ANTES del
+ * primer envío para no disparar un 403 de desafío que el navegador imprime
+ * en consola (`Failed to load resource`) aunque la app se recupere reintentando.
+ * El manejo reactivo ante un 403 `requires_password_confirm` queda como
+ * respaldo para el resto de las operaciones sensibles.
+ */
+const CONFIRM_BEFORE_SEND = [
+  { method: 'PUT', path: '/api/woo/config', label: 'guardar credenciales de WooCommerce' },
+  { method: 'POST', path: '/api/woo/tiendas', label: 'crear tienda de WooCommerce' },
+  { method: 'PUT', path: '/api/meli/config', label: 'guardar credenciales de Mercado Libre' },
+  { method: 'POST', path: '/api/meli/tiendas', label: 'crear cuenta de Mercado Libre' },
+  { method: 'PUT', path: '/api/mercadopago/config', label: 'guardar credenciales de Mercado Pago' },
+  { method: 'POST', path: '/api/mercadopago/cuentas', label: 'crear una cuenta de Mercado Pago' },
+  { method: 'PUT', path: '/api/crm/canales', label: 'guardar credenciales de canales CRM' },
+];
+
+function confirmLabelFor(url, method) {
+  const pathname = String(url || '').split('?')[0];
+  const hit = CONFIRM_BEFORE_SEND.find(c => c.method === method && c.path === pathname);
+  return hit?.label || null;
+}
+
 export async function api(url, options = {}) {
   const { responseType = 'json', _retriedConfirm = false, ...opts } = options;
   const rawBody = opts.body;
@@ -83,11 +107,27 @@ export async function api(url, options = {}) {
   ) {
     fetchBody = JSON.stringify(rawBody);
   }
+  const method = String(opts.method || 'GET').toUpperCase();
+  const hasConfirmHeader = Object.keys(opts.headers || {}).some(k => k.toLowerCase() === 'x-confirm-password');
+  const confirmLabel = !_retriedConfirm && !hasConfirmHeader && typeof document !== 'undefined'
+    ? confirmLabelFor(url, method)
+    : null;
+  const extraHeaders = {};
+  if (confirmLabel) {
+    const pw = await promptConfirmPassword(confirmLabel);
+    if (!pw) {
+      const err = new Error('Confirmación cancelada.');
+      err.status = 403;
+      err.requiresPasswordConfirm = true;
+      throw err;
+    }
+    extraHeaders['x-confirm-password'] = pw;
+  }
   let res;
   try {
     res = await fetch(url, {
-      headers: { 'Content-Type': 'application/json', ...(opts.headers || {}) },
       ...opts,
+      headers: { 'Content-Type': 'application/json', ...extraHeaders, ...(opts.headers || {}) },
       body: fetchBody,
     });
   } catch (fetchErr) {
