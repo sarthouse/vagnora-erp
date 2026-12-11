@@ -1065,7 +1065,16 @@ export async function importarPedidos({ modified_after = '', page = 1, per_page 
   }
 
   const orders = await wooFetch('/orders', { cfg, query });
-  const list = Array.isArray(orders) ? orders : [];
+  const listCruda = Array.isArray(orders) ? orders : [];
+  // La numeración correlativa de la venta sale del máximo existente +1 al
+  // momento de crearla: si el lote viene descendente (sync manual), la
+  // venta más nueva se lleva el primer número. Se procesa en orden
+  // cronológico ascendente para que los números sigan la fecha del pedido.
+  const list = [...listCruda].sort((a, b) => {
+    const fa = String(a.date_created || a.date_modified || '');
+    const fb = String(b.date_created || b.date_modified || '');
+    return fa.localeCompare(fb) || (Number(a.id || 0) - Number(b.id || 0));
+  });
 
   let createdCount = 0;
   let errorCount = 0;

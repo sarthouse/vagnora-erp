@@ -868,7 +868,15 @@ export async function importarOrdenesMeli({ date_from = '', offset = 0, limit = 
   if (date_from) query['order.date_created.from'] = date_from;
 
   const searchRes = await meliFetch('/orders/search', { cfg, query });
-  const results = Array.isArray(searchRes?.results) ? searchRes.results : [];
+  const resultsCrudos = Array.isArray(searchRes?.results) ? searchRes.results : [];
+  // Igual que en WooCommerce: procesar cronológicamente ascendente para que
+  // la numeración correlativa de las ventas siga la fecha de la orden y no
+  // la traiga invertida cuando el buscador responde date_desc.
+  const results = [...resultsCrudos].sort((a, b) => {
+    const fa = String(a.date_created || '');
+    const fb = String(b.date_created || '');
+    return fa.localeCompare(fb) || (Number(a.id || 0) - Number(b.id || 0));
+  });
   let created = 0;
   let errors = 0;
   let maxCreated = '';

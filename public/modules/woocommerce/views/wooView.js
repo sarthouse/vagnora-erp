@@ -1437,7 +1437,7 @@ export async function renderWooView() {
           try {
             while (page <= 500) {
               histBtn.textContent = `Importando... ${total} pedidos`;
-              const res = await api('/api/woo/sync/pedidos', { method: 'POST', body: { page, per_page: 100 } });
+              const res = await api('/api/woo/sync/pedidos', { method: 'POST', body: { page, per_page: 100, order: 'asc' } });
               total += Number(res?.count || 0);
               created += Number(res?.created || 0);
               errors += Number(res?.errors || 0);

@@ -914,3 +914,58 @@ test('WooCommerce: crear venta puntual desde un pedido espejo tras habilitar su 
     assert.equal(again.venta_id, r2.venta_id);
   });
 });
+
+test('WooCommerce: la importación manual numera las ventas en orden cronológico, no inverso', async () => {
+  await withIsolatedDb(async () => {
+    wooSvc.saveWooConfig({
+      store_url: 'https://tienda.ejemplo.com',
+      consumer_key: 'ck_crono1234',
+      consumer_secret: 'cs_crono5678',
+      activo: 1,
+    });
+
+    // La API responde descendente (más nuevo primero), como en el sync manual.
+    const ordenesDesc = [
+      {
+        id: 8802, number: '8802', status: 'completed',
+        date_created: '2026-12-02T10:00:00', date_modified: '2026-12-02T10:00:00',
+        total: '6000.00',
+        billing: { first_name: 'Ana', last_name: 'Paz', email: 'ana@ejemplo.com' },
+        line_items: [{ name: 'Item nuevo', quantity: 1, subtotal: '6000.00' }],
+      },
+      {
+        id: 8801, number: '8801', status: 'completed',
+        date_created: '2026-12-01T10:00:00', date_modified: '2026-12-01T10:00:00',
+        total: '4000.00',
+        billing: { first_name: 'Ana', last_name: 'Paz', email: 'ana@ejemplo.com' },
+        line_items: [{ name: 'Item viejo', quantity: 1, subtotal: '4000.00' }],
+      },
+    ];
+
+    const origFetch = globalThis.fetch;
+    globalThis.fetch = async (url) => {
+      const u = String(url);
+      if (u.includes('/orders')) {
+        assert.ok(u.includes('order=desc'), 'el sync manual sigue trayendo desc');
+        return makeMockResponse(JSON.stringify(ordenesDesc));
+      }
+      return makeMockResponse('{}', 404);
+    };
+    try {
+      const res = await wooSvc.importarPedidos({ page: 1, per_page: 100 });
+      assert.equal(res.created, 2);
+    } finally {
+      globalThis.fetch = origFetch;
+    }
+
+    const ventaDe = (wooId) => {
+      const mirror = wooSvc.wooPedidoRepo.query().where('woo_id', wooId).get();
+      assert.ok(mirror?.venta_id, `pedido ${wooId} debe tener venta`);
+      return ventaRepo.findById(mirror.venta_id);
+    };
+    const vieja = ventaDe(8801);
+    const nueva = ventaDe(8802);
+    assert.ok(vieja.numero.endsWith('-00000001'), `la primera desde el corte debe ser ..01, fue ${vieja.numero}`);
+    assert.ok(nueva.numero.endsWith('-00000002'), `la ultima debe ser ..02, fue ${nueva.numero}`);
+  });
+});

@@ -275,3 +275,114 @@ test('Mercado Libre RBAC: /api/meli/config exige sistema.config y /api/meli/orde
     assert.equal(resCfg.statusCode, 403);
   });
 });
+
+test('Mercado Libre: la importación numera las ventas en orden cronológico, no inverso', async () => {
+  await withIsolatedDb(async () => {
+    const depCentral = new BaseRepository({ model: MODELS.ubicaciones }).query().where('codigo', 'DEP-CENTRAL').get();
+    const pltId = prodSvc.createPlantilla({
+      nombre: 'Bota Meli Crono',
+      codigo: 'BOTA-ML-CRONO',
+      se_fabrica: false,
+      se_compra: true,
+      se_vende: true,
+      costo: 10000,
+      precio: 25000,
+      udm: 'pares',
+    });
+    const prod = new BaseRepository({ model: MODELS.productos }).query().where('plantilla_id', pltId).get();
+    new BaseRepository({ model: MODELS.productos }).update(prod.id, { sku: 'BOTA-ML-40' });
+    opStockSvc.createOperacionStock({
+      tipo: 'recepcion',
+      fecha: '2026-11-26',
+      ubicacion_destino_id: depCentral.id,
+      estado: 'Confirmado',
+      lineas: [{ producto_id: prod.id, cantidad: 10 }],
+    });
+
+    meliSvc.saveMeliConfig({
+      app_id: '111222',
+      client_secret: 'sec',
+      access_token: 'APP_USR-valid',
+      refresh_token: 'TG-valid',
+      seller_id: 555000,
+      ubicacion_stock_id: depCentral.id,
+      auto_crear_cobros: 0,
+      auto_confirmar_ventas: 1,
+      activo: 1,
+    });
+    const cfgRow = meliSvc.getMeliConfig({ unmask: true });
+    meliSvc.meliConfigRepo.update(cfgRow.id, { token_expires_at: new Date(Date.now() + 3600 * 1000).toISOString() });
+    meliSvc.meliPubRepo.create({
+      tienda_id: cfgRow.id,
+      meli_item_id: 'MLA1001',
+      meli_variation_id: 77001,
+      tipo: 'variation',
+      sku: 'BOTA-ML-40',
+      titulo: 'Bota Meli Cuero',
+      precio: 25000,
+      available_quantity: 5,
+      status: 'active',
+      producto_id: prod.id,
+      plantilla_id: pltId,
+      last_sync_at: '2026-11-26 12:00:00',
+    });
+
+    const orden = (id, fecha) => ({
+      id,
+      status: 'paid',
+      date_created: fecha,
+      date_last_updated: fecha,
+      total_amount: 25000,
+      currency_id: 'ARS',
+      buyer: { id: 888111, nickname: 'COMPRADOR_ML', email: 'comp@ml.test' },
+      order_items: [{
+        item: { id: 'MLA1001', variation_id: 77001, title: 'Bota Meli Cuero', seller_sku: 'BOTA-ML-40' },
+        quantity: 1,
+        unit_price: 25000,
+      }],
+    });
+
+    const origFetch = globalThis.fetch;
+    globalThis.fetch = async (url) => {
+      const u = String(url);
+      if (u.includes('/orders/search')) {
+        // La API responde descendente (más nueva primero)
+        return new Response(JSON.stringify({
+          results: [
+            orden(9002002, '2026-12-02T10:00:00.000-03:00'),
+            orden(9002001, '2026-12-01T10:00:00.000-03:00'),
+          ],
+        }), { status: 200 });
+      }
+      if (u.includes('/billing_info')) {
+        return new Response(JSON.stringify({
+          billing_info: {
+            identification: { type: 'CUIT', number: '20301112223' },
+            additional_info: [
+              { type: 'TAXPAYER_TYPE_ID', value: 'IVA_RESPONSABLE_INSCRIPTO' },
+              { type: 'BUSINESS_NAME', value: 'Zapatería Compradora SA' },
+              { type: 'STATE_NAME', value: 'Buenos Aires' },
+            ],
+          },
+        }), { status: 200 });
+      }
+      return new Response('{}', { status: 200 });
+    };
+
+    try {
+      const res = await meliSvc.importarOrdenesMeli({});
+      assert.equal(res.created, 2);
+    } finally {
+      globalThis.fetch = origFetch;
+    }
+
+    const ventaRepo = new BaseRepository({ model: MODELS.ventas });
+    const numeroDe = (meliOrderId) => {
+      const espejo = meliSvc.meliOrdenRepo.query().where('meli_order_id', meliOrderId).get();
+      assert.ok(espejo?.venta_id, `orden ${meliOrderId} debe tener venta`);
+      return ventaRepo.findById(espejo.venta_id).numero;
+    };
+    assert.ok(numeroDe(9002001).endsWith('-00000001'), `la primera desde el corte debe ser ..01, fue ${numeroDe(9002001)}`);
+    assert.ok(numeroDe(9002002).endsWith('-00000002'), `la ultima debe ser ..02, fue ${numeroDe(9002002)}`);
+  });
+});
