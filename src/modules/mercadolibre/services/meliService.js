@@ -26,6 +26,7 @@ const listaPrecioItemRepo = new BaseRepository({ model: MODELS.lista_precio_item
 const jurisdiccionRepo = new BaseRepository({ model: MODELS.jurisdicciones });
 const cuentaTesoreriaRepo = new BaseRepository({ model: MODELS.cuentas });
 const metodoPagoRepo = new BaseRepository({ model: MODELS.metodos_pago });
+const ventaRepo = new BaseRepository({ model: MODELS.ventas });
 const empresaRepo = new BaseRepository({ model: MODELS.empresas });
 
 const MELI_API_BASE = 'https://api.mercadolibre.com';
@@ -37,6 +38,11 @@ const refreshLocks = new Map();
 
 function nowIso() {
   return new Date().toISOString().slice(0, 19).replace('T', ' ');
+}
+
+function toEpoch(value) {
+  const t = Date.parse(String(value || ''));
+  return Number.isNaN(t) ? 0 : t;
 }
 
 export function maskSecret(val) {
@@ -339,8 +345,8 @@ export async function meliFetch(endpoint, { method = 'GET', body = null, query =
   return data;
 }
 
-export async function testMeliConnection() {
-  const cfg = getMeliConfig({ unmask: true });
+export async function testMeliConnection(tienda_id = null) {
+  const cfg = getMeliConfig({ unmask: true, tienda_id: tienda_id || null });
   const me = await meliFetch('/users/me', { cfg });
   if (me?.id && !cfg.seller_id) {
     meliConfigRepo.update(cfg.id, { seller_id: Number(me.id) });
@@ -392,12 +398,18 @@ function resolveLocalProductoMeli({ meliItemId, meliVariationId = 0, sku = '' })
   return null;
 }
 
-function upsertMeliPubMirror({ itemId, variationId = 0, tipo = 'simple', sku = '', titulo = '', precio = 0, qty = 0, status = 'active', permalink = '', plantillaId = null, productoId = null, data = {} }, user = null) {
+function upsertMeliPubMirror({ tiendaId = 0, esDefault = 0, itemId, variationId = 0, tipo = 'simple', sku = '', titulo = '', precio = 0, qty = 0, status = 'active', permalink = '', plantillaId = null, productoId = null, data = {} }, user = null) {
+  const cleanTiendaId = Number(tiendaId) || 0;
+  // Las filas históricas quedaron con tienda_id = 0. Solo la cuenta por defecto
+  // puede "adoptarlas"; una cuenta secundaria siempre crea su propio espejo.
+  const scopeIds = cleanTiendaId > 0 && Number(esDefault) ? [cleanTiendaId, 0] : [cleanTiendaId];
   const existing = meliPubRepo.query()
     .where('meli_item_id', String(itemId))
     .where('meli_variation_id', Number(variationId || 0))
+    .whereIn('tienda_id', scopeIds)
     .get();
   const payload = {
+    tienda_id: cleanTiendaId,
     meli_item_id: String(itemId),
     meli_variation_id: Number(variationId || 0),
     tipo,
@@ -419,8 +431,9 @@ function upsertMeliPubMirror({ itemId, variationId = 0, tipo = 'simple', sku = '
   return meliPubRepo.create(payload, user);
 }
 
-export async function importarPublicacionesMeli({ offset = 0, limit = 50 } = {}, user = null) {
-  const cfg = getMeliConfig({ unmask: true });
+export async function importarPublicacionesMeli({ offset = 0, limit = 50, tienda_id = null } = {}, user = null) {
+  const cfg = getMeliConfig({ unmask: true, tienda_id });
+  if (!cfg) throw new Error('Tienda Mercado Libre no encontrada');
   const sellerId = cfg.seller_id;
   if (!sellerId) throw new Error('Falta seller_id en la configuración de Mercado Libre.');
 
@@ -478,6 +491,8 @@ export async function importarPublicacionesMeli({ offset = 0, limit = 50 } = {},
           }
           const attrNames = (v.attribute_combinations || []).map(a => a.value_name).filter(Boolean).join(' / ');
           upsertMeliPubMirror({
+            tiendaId: cfg.id,
+            esDefault: cfg.es_default,
             itemId: item.id,
             variationId: v.id,
             tipo: 'variation',
@@ -501,6 +516,8 @@ export async function importarPublicacionesMeli({ offset = 0, limit = 50 } = {},
           setPlantillaExternalId(plt.id, { meli_item_id: String(item.id) });
         }
         upsertMeliPubMirror({
+          tiendaId: cfg.id,
+          esDefault: cfg.es_default,
           itemId: item.id,
           variationId: 0,
           tipo: 'simple',
@@ -602,9 +619,14 @@ export function procesarOrdenMeli(order, { billingInfo = null, shipment = null, 
   if (!order || !order.id) throw new Error('Orden de Mercado Libre inválida');
 
   return meliOrdenRepo.transaction(() => {
-    const existing = meliOrdenRepo.query().where('meli_order_id', Number(order.id)).get();
+    const tiendaId = Number(conf?.id) || 0;
+    const existingQ = meliOrdenRepo.query().where('meli_order_id', Number(order.id));
+    if (Number(conf?.es_default)) existingQ.whereIn('tienda_id', [tiendaId, 0]);
+    else existingQ.where('tienda_id', tiendaId);
+    const existing = existingQ.get();
     const shipCost = Number(shipment?.shipping_option?.cost ?? order.shipping?.cost ?? 0) || 0;
     const ordenBase = {
+      tienda_id: tiendaId,
       meli_order_id: Number(order.id),
       pack_id: order.pack_id ? Number(order.pack_id) : null,
       status: String(order.status || ''),
@@ -633,13 +655,60 @@ export function procesarOrdenMeli(order, { billingInfo = null, shipment = null, 
       }, user);
     }
 
-    if (existing?.venta_id) {
-      return { created: false, orden_id: ordenMirrorId, venta_id: existing.venta_id, cobro_id: existing.cobro_id || null };
+    const status = String(order.status || '').toLowerCase();
+    if (status === 'cancelled') {
+      meliOrdenRepo.update(ordenMirrorId, { sync_estado: 'pendiente', sync_error: '' }, user);
+      return { created: false, orden_id: ordenMirrorId, venta_id: existing?.venta_id || null, cobro_id: existing?.cobro_id || null, cancelled: true };
     }
 
-    if (String(order.status || '').toLowerCase() === 'cancelled') {
-      meliOrdenRepo.update(ordenMirrorId, { sync_estado: 'pendiente', sync_error: '' }, user);
-      return { created: false, orden_id: ordenMirrorId, venta_id: null, cobro_id: null };
+    // Reconciliar: si ya existe venta, actualizar estado/cobro cuando pasa a paid.
+    if (existing?.venta_id) {
+      let cobroId = existing.cobro_id || null;
+      const isPaidNow = status === 'paid';
+      const hasUnlinked = /requiere vincular producto/i.test(String(existing.venta_observaciones || ''));
+      if (isPaidNow && !cobroId && Number(conf.auto_crear_cobros) && !hasUnlinked && Number(order.total_amount || 0) > 0) {
+        let cuentaId = conf.cuenta_cobro_id || null;
+        if (!cuentaId) {
+          cuentaId = cuentaTesoreriaRepo.query().where('tipo', TIPOS_CUENTA_TESORERIA.BANCO).get()?.id
+            || cuentaTesoreriaRepo.query().get()?.id
+            || null;
+        }
+        if (cuentaId) {
+          const cuentaRow = cuentaTesoreriaRepo.findById(cuentaId);
+          const mpRow = conf.metodo_pago_id ? metodoPagoRepo.findById(conf.metodo_pago_id) : null;
+          let metodoNombre = mpRow?.nombre || '';
+          if (!metodoNombre) {
+            const tipoCta = String(cuentaRow?.tipo || '').toLowerCase();
+            if (tipoCta === 'efectivo') metodoNombre = 'Efectivo';
+            else if (tipoCta === 'cheques') metodoNombre = 'Cheque';
+            else metodoNombre = 'Transferencia';
+          }
+          const fecha = String(order.date_created || '').slice(0, 10) || new Date().toISOString().slice(0, 10);
+          cobroId = createCobro({
+            fecha,
+            contacto_id: existing.contacto_id || contactoRepo.query().where('meli_buyer_id', Number(order.buyer?.id || 0)).get()?.id || undefined,
+            venta_id: existing.venta_id,
+            cuenta_id: cuentaId,
+            metodo_pago_id: conf.metodo_pago_id || undefined,
+            metodo: metodoNombre,
+            monto: Number(order.total_amount),
+            moneda: String(order.currency_id || 'ARS').toUpperCase(),
+            concepto: `Cobro Orden Mercado Libre #${order.id}`,
+            estado: ESTADOS_COBRO.CONFIRMADO,
+          }, user);
+        }
+      }
+      if (isPaidNow && Number(conf.auto_confirmar_ventas) && !hasUnlinked) {
+        try {
+          const v = ventaRepo.findById(existing.venta_id);
+          if (v && v.estado === ESTADOS_VENTA.PRESUPUESTO) {
+            // confirmVenta would re-reserve stock; only flip state safely if needed
+            ventaRepo.update(existing.venta_id, { estado: ESTADOS_VENTA.CONFIRMADA }, user);
+          }
+        } catch {}
+      }
+      meliOrdenRepo.update(ordenMirrorId, { sync_estado: 'sincronizado', sync_error: '', cobro_id: cobroId || existing.cobro_id || null }, user);
+      return { created: false, orden_id: ordenMirrorId, venta_id: existing.venta_id, cobro_id: cobroId || existing.cobro_id || null, reconciled: true };
     }
 
     const mappedCli = mapBillingInfoToContacto(order, billingInfo, shipment);
@@ -675,13 +744,16 @@ export function procesarOrdenMeli(order, { billingInfo = null, shipment = null, 
         sku: oi.item?.seller_sku || oi.item?.seller_custom_field || '',
       });
       if (!prod?.id) hasUnlinkedProduct = true;
+      // Mercado Libre informa precios finales con IVA incluido. En ventas fiscales
+      // desagregamos el neto para que neto + IVA coincida con total_amount y el cobro.
+      const unitPrice = Number(oi.unit_price || 0);
       lineas.push({
         producto_id: prod?.id || null,
         tipo_linea: 'producto',
         descripcion: String(oi.item?.title || prod?.nombre || 'Ítem Mercado Libre'),
         cantidad: qty,
         udm: 'unidades',
-        precio_unitario: Number(oi.unit_price || 0),
+        precio_unitario: isFiscal ? Number((unitPrice / 1.21).toFixed(4)) : unitPrice,
         alicuota_iva: isFiscal ? 21 : 0,
       });
     }
@@ -766,21 +838,27 @@ export function procesarOrdenMeli(order, { billingInfo = null, shipment = null, 
 
 export async function importarOrdenesMeli({ date_from = '', offset = 0, limit = 50, tienda_id = null } = {}, user = null) {
   const cfg = getMeliConfig({ unmask: true, tienda_id });
+  if (!cfg) throw new Error('Tienda Mercado Libre no encontrada');
   const sellerId = cfg.seller_id;
   if (!sellerId) throw new Error('Falta seller_id en la configuración de Mercado Libre.');
 
-  const query = { seller: sellerId, sort: 'date_desc', offset, limit };
+  // Con filtro incremental paginamos por creación ascendente para que el cursor
+  // avance sin saltarse órdenes; sin filtro priorizamos las más recientes.
+  const query = { seller: sellerId, sort: date_from ? 'date_asc' : 'date_desc', offset, limit };
   if (date_from) query['order.date_created.from'] = date_from;
 
   const searchRes = await meliFetch('/orders/search', { cfg, query });
   const results = Array.isArray(searchRes?.results) ? searchRes.results : [];
   let created = 0;
   let errors = 0;
+  let maxCreated = '';
   let maxUpdated = '';
 
   for (const ord of results) {
-    const mod = String(ord.date_last_updated || ord.date_created || '');
-    if (mod > maxUpdated) maxUpdated = mod;
+    const createdRaw = String(ord.date_created || '');
+    const updatedRaw = String(ord.date_last_updated || createdRaw);
+    if (toEpoch(createdRaw) > toEpoch(maxCreated)) maxCreated = createdRaw;
+    if (toEpoch(updatedRaw) > toEpoch(maxUpdated)) maxUpdated = updatedRaw;
 
     let billingInfo = null;
     try {
@@ -809,7 +887,7 @@ export async function importarOrdenesMeli({ date_from = '', offset = 0, limit = 
     }
   }
 
-  return { count: results.length, created, errors, maxUpdated };
+  return { count: results.length, created, errors, maxCreated, maxUpdated };
 }
 
 function resolvePrecioMeli(productoId, cfg) {
@@ -945,19 +1023,19 @@ export async function runMeliPollingCycleForCurrentDb({ force = false } = {}) {
       let storeCount = 0;
       let storeCreated = 0;
       let storeErrors = 0;
-      let maxUpd = cfg.ultimo_sync_ordenes_at || '';
+      let maxCreated = cfg.ultimo_sync_ordenes_at || '';
 
       while (true) {
         const res = await importarOrdenesMeli({ date_from: dateFrom, offset, limit: 50, tienda_id: t.id });
         storeCount += res.count;
         storeCreated += res.created;
         storeErrors += res.errors;
-        if (res.maxUpdated && res.maxUpdated > maxUpd) maxUpd = res.maxUpdated;
+        if (toEpoch(res.maxCreated) > toEpoch(maxCreated)) maxCreated = res.maxCreated;
         if (res.count < 50) break;
         offset += 50;
       }
 
-      const checkpoint = maxUpd || new Date().toISOString();
+      const checkpoint = maxCreated || new Date().toISOString();
       meliConfigRepo.update(t.id, { ultimo_sync_ordenes_at: checkpoint });
       lastPolledAt.set(lockKey, Date.now());
 
@@ -1017,22 +1095,21 @@ export function startMeliPollingWorker() {
   log.info('Worker de polling Mercado Libre iniciado (Cero Exposición)');
 }
 
-export function listMeliOrdenes() {
-  return meliOrdenRepo.query('mo')
+export function listMeliOrdenes({ tienda_id = null } = {}) {
+  const q = meliOrdenRepo.query('mo')
     .select('mo.*', 'v.numero as venta_numero', 'v.estado as venta_estado', 'v.observaciones as venta_observaciones', 'c.numero as cobro_numero')
     .leftJoin('ventas', 'v', 'v.id', 'mo.venta_id')
-    .leftJoin('cobros', 'c', 'c.id', 'mo.cobro_id')
-    .orderBy('mo.id', 'DESC')
-    .limit(200)
-    .all();
+    .leftJoin('cobros', 'c', 'c.id', 'mo.cobro_id');
+  if (tienda_id) q.where('mo.tienda_id', Number(tienda_id));
+  return q.orderBy('mo.id', 'DESC').limit(200).all();
 }
 
-export function listMeliPublicaciones() {
-  return defaultMeliService.listMeliPublicaciones();
+export function listMeliPublicaciones({ tienda_id = null } = {}) {
+  return defaultMeliService.listMeliPublicaciones({ tienda_id });
 }
 
-export function listMeliSyncLogs() {
-  return defaultMeliService.listMeliSyncLogs();
+export function listMeliSyncLogs({ tienda_id = null } = {}) {
+  return defaultMeliService.listMeliSyncLogs({ tienda_id });
 }
 
 export function vincularPublicacionMeli(meliPubId, productoId, user = null) {
@@ -1159,8 +1236,10 @@ export class MeliService {
       .all();
   }
 
-  listMeliSyncLogs() {
-    return this.meliLogRepo.query().orderBy('id', 'DESC').limit(200).all();
+  listMeliSyncLogs({ tienda_id = null } = {}) {
+    const q = this.meliLogRepo.query();
+    if (tienda_id) q.where('tienda_id', Number(tienda_id));
+    return q.orderBy('id', 'DESC').limit(200).all();
   }
 }
 

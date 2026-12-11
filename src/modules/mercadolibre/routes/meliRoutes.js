@@ -23,7 +23,10 @@ import {
 const router = createRouter();
 
 router.get('/api/meli/tiendas', () => listMeliTiendas());
-router.post('/api/meli/tiendas', ({ body, user }) => saveMeliConfig({ ...body, crear_tienda: true }, user));
+router.post('/api/meli/tiendas', ({ req, res, body, user }) => {
+  if (requirePasswordConfirmation(req, res, user, body, { actionLabel: 'crear cuenta de Mercado Libre' })) return;
+  return saveMeliConfig({ ...body, crear_tienda: true }, user);
+});
 router.del('/api/meli/tiendas/:id', ({ params, user }) => deleteMeliTienda(Number(params.id), user));
 
 router.get('/api/meli/config', ({ query }) => getMeliConfig({ unmask: false, tienda_id: Number(query.get('tienda_id')) || null }));
@@ -31,7 +34,7 @@ router.put('/api/meli/config', ({ req, res, body, user }) => {
   if (requirePasswordConfirmation(req, res, user, body, { actionLabel: 'guardar credenciales de Mercado Libre' })) return;
   return saveMeliConfig(body, user);
 });
-router.post('/api/meli/config/test', () => testMeliConnection(), { status: 200 });
+router.post('/api/meli/config/test', ({ body }) => testMeliConnection(body?.tienda_id || null), { status: 200 });
 
 router.get('/api/meli/oauth/url', () => ({ url: getMeliOAuthUrl() }));
 router.post('/api/meli/oauth/exchange', ({ body, user }) => exchangeMeliOAuthCode(body.code, user), { status: 200 });
@@ -43,15 +46,15 @@ router.get('/api/meli/oauth/callback', async ({ query, res, user }) => {
   res.end();
 });
 
-router.get('/api/meli/ordenes', () => listMeliOrdenes());
-router.get('/api/meli/publicaciones', () => listMeliPublicaciones());
+router.get('/api/meli/ordenes', ({ query }) => listMeliOrdenes({ tienda_id: Number(query.get('tienda_id')) || null }));
+router.get('/api/meli/publicaciones', ({ query }) => listMeliPublicaciones({ tienda_id: Number(query.get('tienda_id')) || null }));
 router.put('/api/meli/publicaciones/:id/vincular', ({ params, body, user }) => vincularPublicacionMeli(Number(params.id), body.producto_id, user));
 router.del('/api/meli/publicaciones/:id/vincular', ({ params, user }) => desvincularPublicacionMeli(Number(params.id), user));
 router.get('/api/meli/publicaciones/:id/cargo', ({ params, query }) => {
   const price = query.get('price');
   return simularCargoVentaMeli(Number(params.id), price ? Number(price) : null);
 });
-router.get('/api/meli/logs', () => listMeliSyncLogs());
+router.get('/api/meli/logs', ({ query }) => listMeliSyncLogs({ tienda_id: Number(query.get('tienda_id')) || null }));
 
 router.post('/api/meli/sync/publicaciones', ({ body, user }) => importarPublicacionesMeli(body, user), { status: 200 });
 router.post('/api/meli/sync/ordenes', ({ body, user }) => (
