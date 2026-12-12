@@ -1,6 +1,6 @@
 {
   "name": "vng-erp",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Vanguard ERP (vng-erp) — ERP con MRP, MES, inventario, compras, ventas, tesorería y ARCA/AFIP",
   "license": "GPL-3.0",
   "repository": {

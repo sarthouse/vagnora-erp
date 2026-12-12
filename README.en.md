@@ -6,7 +6,7 @@
   <h3>Vanguard ERP: open-source system with MRP, MES, accounting and ARCA electronic invoicing for Argentine SMEs</h3>
 
   <p>
-    <img src="https://img.shields.io/badge/Status-In%20development%20(v0.2.0)-orange?style=flat-square" alt="In development" />
+    <img src="https://img.shields.io/badge/Status-In%20development%20(v0.3.0)-orange?style=flat-square" alt="In development" />
     <img src="https://img.shields.io/badge/Licence-GPL--3.0-blue?style=flat-square" alt="GPL-3.0" />
     <img src="https://img.shields.io/badge/Node.js-22.5%2B%20%7C%2024-339933?style=flat-square&logo=node.js&logoColor=white" alt="Node.js" />
     <img src="https://img.shields.io/badge/SQLite-Native%20(node%3Asqlite)-003B57?style=flat-square&logo=sqlite&logoColor=white" alt="Native SQLite" />
@@ -16,7 +16,7 @@
   </p>
 
   <blockquote>
-    <strong>Note:</strong> The project is currently in <strong>active development (v0.2.0)</strong>. Features and schemas may evolve before version <code>1.0</code>.
+    <strong>Note:</strong> The project is currently in <strong>active development (v0.3.0)</strong>. Features and schemas may evolve before version <code>1.0</code>.
   </blockquote>
 
   <p>
