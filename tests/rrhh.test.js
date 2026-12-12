@@ -1,0 +1,550 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+
+import { initDb, runWithDatabase, closeConnection, getDbPath } from '../src/db.js';
+import { MODELS } from '../src/db/models.js';
+import { BaseRepository } from '../src/core/BaseRepository.js';
+import {
+  ESTADOS_CONTRATO,
+  TIPOS_CONTRATO_LCT,
+  TIPOS_AUSENCIA,
+  ESTADOS_AUSENCIA,
+  TIPOS_ENTRADA_TRABAJO,
+  ESTADOS_ENTRADA_TRABAJO,
+  TIPOS_FERIADO,
+} from '../src/core/stateMachine.js';
+import * as nominaSvc from '../src/modules/rrhh/services/nominaService.js';
+import * as lsdSvc from '../src/modules/rrhh/services/libroSueldosDigitalService.js';
+import { getAsientoById } from '../src/modules/contabilidad/services/asientoService.js';
+import { generateRecibosSueldoPdf, numeroALetrasPesos } from '../src/modules/rrhh/print/reciboSueldoPdfService.js';
+import * as contactoSvc from '../src/modules/contactos/services/contactoService.js';
+import * as prodSvc from '../src/modules/inventario/services/productoService.js';
+import * as opStockSvc from '../src/modules/inventario/services/operacionStockService.js';
+import * as recetaSvc from '../src/modules/mrp/services/recetaService.js';
+import * as produccionSvc from '../src/modules/mrp/services/produccionService.js';
+import * as pedidoSvc from '../src/modules/mrp/services/pedidoService.js';
+import * as wooSvc from '../src/modules/woocommerce/services/wooService.js';
+import { withIsolatedDb } from './helpers/isolatedDb.js';
+
+const productoRepo = new BaseRepository({ model: MODELS.productos });
+const ubicacionRepo = new BaseRepository({ model: MODELS.ubicaciones });
+const stockQuantRepo = new BaseRepository({ model: MODELS.stock_quants });
+const asientoRepo = new BaseRepository({ model: MODELS.asientos });
+
+test('Nómina Argentina: topes previsionales, devengamiento por sector, TXT LSD ARCA (01-04), F.931 y Recibo LCT Art. 140', () => {
+  withIsolatedDb(() => {
+    // Configurar tope máximo previsional en $1.000.000 para probar topeo SICOSS
+    nominaSvc.updateParametrosPrevisionales({
+      nomina_base_min: 100000,
+      nomina_base_max: 1000000,
+      nomina_art_fija: 1500,
+      nomina_art_pct: 2,
+      nomina_scvo_monto: 1000,
+      nomina_ultimo_dep_periodo: '2026-10',
+      nomina_ultimo_dep_fecha: '2026-11-10',
+      nomina_ultimo_dep_banco: 'Banco Nación',
+    });
+
+    const empProd = nominaSvc.createEmpleado({
+      legajo: '001',
+      apellido: 'Pérez',
+      nombre: 'Juan',
+      cuil: '20301112223',
+      fecha_ingreso: '2022-03-01',
+      puesto: 'Cortador',
+      sector: 'Producción',
+      cbu: '0110599520000012345678',
+      sueldo_basico: 500000,
+    });
+    const empAdmin = nominaSvc.createEmpleado({
+      legajo: '002',
+      apellido: 'Gómez',
+      nombre: 'Ana',
+      cuil: '27312223334',
+      fecha_ingreso: '2021-01-15',
+      puesto: 'Gerente Admin',
+      sector: 'Administración',
+      cbu: '0110599520000087654321',
+      sueldo_basico: 1500000, // Supera tope máximo de 1.000.000
+    });
+
+    const liqId = nominaSvc.createLiquidacion({
+      periodo: '2026-11',
+      tipo_liquidacion: 'Mensual',
+      fecha_liquidacion: '2026-11-30',
+      fecha_pago: '2026-12-03',
+    });
+
+    let det = nominaSvc.getLiquidacionById(liqId);
+    assert.equal(det.liquidacion.estado, 'Borrador');
+    assert.equal(det.recibos.length, 2);
+
+    const recAdmin = det.recibos.find(r => r.empleado_id === empAdmin);
+    assert.equal(recAdmin.base_imponible_1, 1000000, 'Base 1 debe topearse en nomina_base_max');
+    assert.equal(recAdmin.base_imponible_2, 1500000, 'Base 2 (contribuciones) no lleva tope máximo');
+
+    // Agregar novedad no remunerativa al operario y recalcular
+    const recProd = det.recibos.find(r => r.empleado_id === empProd);
+    const noRemConc = nominaSvc.listConceptos().find(c => c.codigo_interno === 'NO_REM');
+    nominaSvc.addReciboNovedad(recProd.id, {
+      concepto_id: noRemConc.id,
+      descripcion: 'Viático No Remunerativo',
+      importe_haber: 50000,
+    });
+    det = nominaSvc.getLiquidacionById(liqId);
+    assert.equal(det.liquidacion.total_no_remunerativo, 50000);
+
+    // Confirmar -> asiento balanceado desagregado por sector
+    nominaSvc.confirmarLiquidacion(liqId);
+    det = nominaSvc.getLiquidacionById(liqId);
+    assert.equal(det.liquidacion.estado, 'Confirmada');
+    assert.ok(det.liquidacion.asiento_id);
+
+    const asiento = getAsientoById(det.liquidacion.asiento_id);
+    assert.equal(asiento.asiento.tipo_origen, 'nomina');
+    const debe = asiento.lineas.reduce((s, l) => s + Number(l.debe || 0), 0);
+    const haber = asiento.lineas.reduce((s, l) => s + Number(l.haber || 0), 0);
+    assert.equal(Number(debe.toFixed(2)), Number(haber.toFixed(2)));
+    assert.ok(asiento.lineas.filter(l => Number(l.debe) > 0).length >= 2);
+
+    // Bloqueo de borrado físico en Confirmada
+    assert.throws(() => nominaSvc.deleteLiquidacion(liqId), /No se puede eliminar físicamente/);
+
+    // TXT ARCA LSD: Conceptos y Liquidación (Registros 01, 02, 03 y 04)
+    const concTxt = lsdSvc.exportarConceptosLsdTxt();
+    assert.ok(concTxt.split('\r\n').length >= 10);
+
+    const lsdTxt = lsdSvc.exportarLiquidacionLsdTxt(liqId);
+    const lsdLines = lsdTxt.split('\r\n');
+    const reg01 = lsdLines.filter(l => l.startsWith('01'));
+    const reg02 = lsdLines.filter(l => l.startsWith('02'));
+    const reg03 = lsdLines.filter(l => l.startsWith('03'));
+    const reg04 = lsdLines.filter(l => l.startsWith('04'));
+
+    assert.equal(reg01.length, 1);
+    assert.equal(reg01[0].length, 35); // 2 + 11 + 2 + 6 + 1 + 5 + 2 + 6
+    assert.equal(reg02.length, 2);
+    assert.equal(reg02[0].length, 135); // 2 + 11 + 10 + 50 + 22 + 3 + 8 + 8 + 1 + 2 + 2 + 3 + 6 + 2 + 3 + 2
+    assert.ok(reg03.length >= 10);
+    assert.equal(reg04.length, 2);
+    assert.equal(reg04[0].length, 170); // 35 + 9 * 15 = 170
+
+    // Papel de trabajo F.931
+    const f931 = lsdSvc.getPapelTrabajoF931(liqId);
+    assert.equal(f931.cantidad_empleados, 2);
+    assert.ok(f931.total_f931_arca > 0);
+    assert.ok(f931.total_sindicato > 0);
+
+    // Recibos PDF LCT Art. 140: Hoja 1 ORIGINAL, Hoja 2 DUPLICADO
+    assert.ok(numeroALetrasPesos(1250.5).includes('mil doscientos cincuenta con 50/100'));
+    const pdfBuf = generateRecibosSueldoPdf(det, { razon_social: 'Vanguard SRL', cuit: '30-71111111-9' }, { reciboId: det.recibos[0].id, params: nominaSvc.getParametrosPrevisionales() });
+    assert.ok(Buffer.isBuffer(pdfBuf) && pdfBuf.subarray(0, 5).toString('utf8') === '%PDF-');
+    const pdfStr = pdfBuf.toString('latin1');
+    assert.ok(pdfStr.includes('(ORIGINAL) Tj') && pdfStr.includes('(DUPLICADO) Tj'), 'Debe incluir ORIGINAL en hoja 1 y DUPLICADO en hoja 2');
+    assert.ok(pdfStr.includes('COSTO TOTAL EMPLEADOR'), 'Debe incluir sección Costo Total Empleador');
+    assert.ok(pdfStr.includes('de 2'), 'Un recibo debe generar 2 páginas (Original + Duplicado)');
+
+    // Anulación con contra-asiento y bloqueo de borrado en Anulada
+    nominaSvc.anularLiquidacion(liqId);
+    assert.equal(nominaSvc.getLiquidacionById(liqId).liquidacion.estado, 'Anulada');
+    const asientoAfter = getAsientoById(det.liquidacion.asiento_id);
+    assert.equal(asientoAfter.asiento.estado, 'Revertido');
+    assert.throws(() => nominaSvc.deleteLiquidacion(liqId), /No se puede eliminar físicamente/);
+  });
+});
+
+test('RRHH: detalle de empleado, ausencias sin goce descontadas automáticamente y liquidación individual vs masiva', () => {
+  withIsolatedDb(() => {
+    const e1 = nominaSvc.createEmpleado({
+      legajo: 'RRHH-1',
+      nombre: 'Laura',
+      apellido: 'Méndez',
+      cuil: '27-30111222-4',
+      sueldo_basico: 600000,
+      observaciones: 'Turno mañana',
+      notas: 'Excelente asistencia previa',
+      activo: 1,
+    });
+    const e2 = nominaSvc.createEmpleado({
+      legajo: 'RRHH-2',
+      nombre: 'Pedro',
+      apellido: 'Sosa',
+      cuil: '20-31222333-5',
+      sueldo_basico: 500000,
+      activo: 1,
+    });
+
+    // Registrar vacaciones (con goce) y ausencia injustificada (sin goce, 3 días) para e1 en 2026-11
+    nominaSvc.createLicencia({
+      empleado_id: e1,
+      tipo: 'Vacaciones',
+      fecha_desde: '2026-11-02',
+      fecha_hasta: '2026-11-06',
+      dias: 5,
+      con_goce: 1,
+      estado: 'Aprobada',
+    });
+    nominaSvc.createLicencia({
+      empleado_id: e1,
+      tipo: 'Ausencia Injustificada',
+      fecha_desde: '2026-11-10',
+      fecha_hasta: '2026-11-12',
+      dias: 3,
+      con_goce: 0,
+      estado: 'Aprobada',
+    });
+
+    // Liquidación individual solo para e1: debe descontar los 3 días sin goce (27 días trabajados) y guardar fecha
+    const liqIndId = nominaSvc.createLiquidacion({
+      periodo: '2026-11',
+      tipo_liquidacion: 'Mensual',
+      fecha_liquidacion: '2026-11-30',
+      empleado_ids: [e1],
+    });
+    const detInd = nominaSvc.getLiquidacionById(liqIndId);
+    assert.equal(detInd.liquidacion.fecha, '2026-11-30');
+    assert.equal(detInd.recibos.length, 1);
+    assert.equal(detInd.recibos[0].empleado_id, e1);
+    assert.equal(detInd.recibos[0].dias_trabajados, 27);
+
+    // Liquidación masiva (sin empleado_ids): incluye ambos empleados activos
+    const liqMasId = nominaSvc.createLiquidacion({
+      periodo: '2026-11',
+      tipo_liquidacion: 'Vacaciones',
+      fecha_liquidacion: '2026-11-30',
+    });
+    const detMas = nominaSvc.getLiquidacionById(liqMasId);
+    assert.equal(detMas.recibos.length, 2);
+
+    // Detalle del empleado e1 incluye licencias, recibos y notas
+    const empDet = nominaSvc.getEmpleadoDetalle(e1);
+    assert.equal(empDet.empleado.observaciones, 'Turno mañana');
+    assert.equal(empDet.empleado.notas, 'Excelente asistencia previa');
+    assert.equal(empDet.licencias.length, 2);
+    assert.equal(empDet.recibos.length, 2);
+  });
+});
+
+test('RRHH: contratos sincronizan legajo y finalizan contrato vigente anterior', async () => {
+  await withIsolatedDb(() => {
+    const empId = nominaSvc.createEmpleado({
+      legajo: 'EMP-100',
+      nombre: 'Laura',
+      apellido: 'Gomez',
+      fecha_ingreso: '2020-01-10',
+      sueldo_basico: 500000,
+    });
+
+    const c1 = nominaSvc.createContrato({
+      empleado_id: empId,
+      tipo_contrato: TIPOS_CONTRATO_LCT.PLAZO_FIJO,
+      puesto: 'Operario',
+      sueldo_basico: 600000,
+      fecha_inicio: '2026-01-01',
+      estado: ESTADOS_CONTRATO.VIGENTE,
+    });
+    assert.equal(c1.estado, ESTADOS_CONTRATO.VIGENTE);
+
+    const emp1 = nominaSvc.getEmpleadoDetalle(empId).empleado;
+    assert.equal(Number(emp1.sueldo_basico), 600000);
+    assert.equal(emp1.puesto, 'Operario');
+
+    const c2 = nominaSvc.createContrato({
+      empleado_id: empId,
+      tipo_contrato: TIPOS_CONTRATO_LCT.INDETERMINADO,
+      puesto: 'Encargado',
+      sueldo_basico: 850000,
+      fecha_inicio: '2026-06-01',
+      estado: ESTADOS_CONTRATO.VIGENTE,
+    });
+
+    const contratos = nominaSvc.listContratos({ empleado_id: empId });
+    const c1Updated = contratos.find((c) => c.id === c1.id);
+    assert.equal(c1Updated.estado, ESTADOS_CONTRATO.FINALIZADO);
+    assert.equal(c2.estado, ESTADOS_CONTRATO.VIGENTE);
+
+    const emp2 = nominaSvc.getEmpleadoDetalle(empId).empleado;
+    assert.equal(Number(emp2.sueldo_basico), 850000);
+    assert.equal(emp2.puesto, 'Encargado');
+  });
+});
+
+test('RRHH: feriados, saldos LCT, solapamiento de licencias y calendario mensual', async () => {
+  await withIsolatedDb(() => {
+    const empId = nominaSvc.createEmpleado({
+      legajo: 'EMP-200',
+      nombre: 'Carlos',
+      apellido: 'Perez',
+      fecha_ingreso: '2020-01-01', // >= 5 años en 2026 => 21 días LCT
+      sueldo_basico: 700000,
+    });
+
+    nominaSvc.createFeriado({
+      fecha: '2026-05-01',
+      nombre: 'Día del Trabajador',
+      tipo: TIPOS_FERIADO.NACIONAL,
+    });
+
+    const habiles = nominaSvc.defaultNominaService.contarDiasHabilesSinFeriados('2026-04-30', '2026-05-04');
+    // Jue 30/04 (1), Vie 01/05 feriado (0), Sab/Dom (0), Lun 04/05 (1) => 2 días hábiles
+    assert.equal(habiles, 2);
+
+    const gen = nominaSvc.generarAsignacionesVacacionesAnuales(2026);
+    assert.ok(gen.generadas >= 1);
+
+    const asigs = nominaSvc.listAsignacionesLicencia({ empleado_id: empId, anio: 2026 });
+    const vacAsig = asigs.find((a) => a.tipo === TIPOS_AUSENCIA.VACACIONES);
+    assert.equal(vacAsig.dias_asignados, 21);
+    assert.equal(vacAsig.saldo_disponible, 21);
+
+    // Solicitud pendiente de 5 días
+    const licId = nominaSvc.createLicencia({
+      empleado_id: empId,
+      tipo: TIPOS_AUSENCIA.VACACIONES,
+      fecha_desde: '2026-05-11',
+      fecha_hasta: '2026-05-15',
+      dias: 5,
+      estado: ESTADOS_AUSENCIA.PENDIENTE,
+    });
+
+    // Bloquea solapamiento
+    assert.throws(() => nominaSvc.createLicencia({
+      empleado_id: empId,
+      tipo: TIPOS_AUSENCIA.LICENCIA_MEDICA,
+      fecha_desde: '2026-05-13',
+      fecha_hasta: '2026-05-14',
+      dias: 2,
+      estado: ESTADOS_AUSENCIA.APROBADA,
+    }), /superpone/i);
+
+    // Aprobar descuenta saldo disponible (21 - 5 = 16)
+    nominaSvc.cambiarEstadoLicencia(licId, ESTADOS_AUSENCIA.APROBADA);
+    const asigPost = nominaSvc.listAsignacionesLicencia({ empleado_id: empId, anio: 2026 })
+      .find((a) => a.tipo === TIPOS_AUSENCIA.VACACIONES);
+    assert.equal(asigPost.dias_tomados, 5);
+    assert.equal(asigPost.saldo_disponible, 16);
+
+    // Bloquea aprobar licencia mayor al saldo restante (16)
+    const licExceso = nominaSvc.createLicencia({
+      empleado_id: empId,
+      tipo: TIPOS_AUSENCIA.VACACIONES,
+      fecha_desde: '2026-08-01',
+      fecha_hasta: '2026-08-20',
+      dias: 20,
+      estado: ESTADOS_AUSENCIA.PENDIENTE,
+    });
+    assert.throws(
+      () => nominaSvc.cambiarEstadoLicencia(licExceso, ESTADOS_AUSENCIA.APROBADA),
+      /Saldo insuficiente/i,
+    );
+
+    const cal = nominaSvc.getCalendarioAusencias({ mes: '2026-05' });
+    assert.equal(cal.feriados.length, 1);
+    assert.ok(cal.licencias.some((l) => l.id === licId));
+  });
+});
+
+test('RRHH: entradas de trabajo (horas extras 50%) se liquidan automáticamente en recibo', async () => {
+  await withIsolatedDb(() => {
+    const empId = nominaSvc.createEmpleado({
+      legajo: 'EMP-300',
+      nombre: 'Martin',
+      apellido: 'Rojas',
+      sueldo_basico: 400000, // valor hora = 2000; 50% = 3000/h
+    });
+
+    nominaSvc.createEntradaTrabajo({
+      empleado_id: empId,
+      periodo: '2026-07',
+      fecha: '2026-07-10',
+      tipo: TIPOS_ENTRADA_TRABAJO.HORAS_EXTRA_50,
+      cantidad: 4, // 4 * 3000 = 12000
+      estado: ESTADOS_ENTRADA_TRABAJO.CONFIRMADA,
+    });
+
+    const liqId = nominaSvc.createLiquidacion({
+      periodo: '2026-07',
+      empleado_ids: [empId],
+    });
+
+    const det = nominaSvc.getLiquidacionById(liqId);
+    const rec = det.recibos[0];
+    const lineaExtra = rec.lineas.find((l) => String(l.descripcion).includes('Horas Extras 50%'));
+    assert.ok(lineaExtra, 'Debe generar la línea de Horas Extras 50%');
+    assert.equal(Number(lineaExtra.importe_haber), 12000);
+  });
+});
+
+function makeMockResponse(body, status = 200) {
+  return {
+    ok: status >= 200 && status < 300,
+    status,
+    async text() {
+      return typeof body === 'string' ? body : JSON.stringify(body);
+    },
+  };
+}
+
+test('Nómina: anulación genera contra-asiento contable y recibos calculan novedades múltiples', async () => {
+  await withIsolatedDb(() => {
+    const empId = nominaSvc.createEmpleado({
+      legajo: 'NOV-001',
+      nombre: 'María',
+      apellido: 'López',
+      cuil: '27-31555666-4',
+      sueldo_basico: 800000,
+      activo: 1,
+    });
+
+    const conceptos = nominaSvc.listConceptos({ soloActivos: true });
+    const conceptoExtra = conceptos.find(c => c.tipo === 'remunerativo') || conceptos[0];
+    assert.ok(conceptoExtra?.id);
+
+    const liqId = nominaSvc.createLiquidacion({ periodo: '2026-11', fecha: '2026-11-30' });
+    const det1 = nominaSvc.getLiquidacionById(liqId);
+    const recibo = det1.recibos.find(r => r.empleado_id === empId);
+    assert.ok(recibo);
+
+    // Agregar novedad remunerativa (ej. horas extra / presentismo)
+    nominaSvc.addReciboNovedad(recibo.id, {
+      concepto_id: conceptoExtra.id,
+      descripcion: 'Presentismo / Horas Extra',
+      cantidad: 1,
+      importe_haber: 50000,
+    });
+
+    const det2 = nominaSvc.getLiquidacionById(liqId);
+    const rec2 = det2.recibos.find(r => r.id === recibo.id);
+    assert.ok(Number(rec2.total_remunerativo) > 800000);
+
+    nominaSvc.confirmarLiquidacion(liqId);
+    const detConf = nominaSvc.getLiquidacionById(liqId);
+    assert.ok(detConf.liquidacion.asiento_id > 0);
+    const asientoOrig = getAsientoById(detConf.liquidacion.asiento_id);
+    assert.equal(asientoOrig.asiento.estado, 'Confirmado');
+
+    const asientosAntes = asientoRepo.findAll().length;
+    nominaSvc.anularLiquidacion(liqId);
+    const detAnul = nominaSvc.getLiquidacionById(liqId);
+    assert.equal(detAnul.liquidacion.estado, 'Anulada');
+    assert.ok(asientoRepo.findAll().length > asientosAntes);
+  });
+});
+
+test('Producción: ingreso parcial y CRUD de pedidoService con cálculo de pendientes', async () => {
+  await withIsolatedDb(() => {
+    const dep = ubicacionRepo.query().where('codigo', 'DEP-CENTRAL').get()
+      || ubicacionRepo.query().where('tipo', 'interna').get();
+    const cliId = contactoSvc.createContacto({ nombre: 'Zapatería Sur', cuit: '30-79999888-7', es_cliente: 1 });
+    const ptPltId = prodSvc.createPlantilla({ nombre: 'Zapatilla Runner', codigo: 'ZAP-RUN', tipo: 'almacenable' });
+    const ptProd = productoRepo.query().where('plantilla_id', ptPltId).get();
+
+    // CRUD pedidoService + entrega + pendientes
+    const pedCreated = pedidoSvc.createPedido({
+      contacto_id: cliId,
+      plantilla_id: ptPltId,
+      fecha: '2026-11-20',
+      lineas: [{ producto_id: ptProd.id, cantidad: 10 }],
+    });
+    const pedidoId = typeof pedCreated === 'object' ? pedCreated.id : pedCreated;
+    const pedDet = pedidoSvc.getPedidoDetalle(pedidoId);
+    assert.equal(pedDet.pedido?.estado || pedDet.estado, 'Borrador');
+
+    const pend1 = pedidoSvc.computePendientes();
+    assert.ok(Array.isArray(pend1));
+
+    // Receta + Orden con ingreso parcial
+    const recId = recetaSvc.createReceta({
+      nombre: 'Receta Runner',
+      plantilla_id: ptPltId,
+      etapas: [{ nombre: 'Armado', orden: 1 }],
+    });
+    const ordenId = produccionSvc.createOrden({
+      plantilla_id: ptPltId,
+      receta_id: recId,
+      fecha_inicio: '2026-11-20',
+      lineas: [{ producto_id: ptProd.id, cantidad: 10 }],
+    });
+    produccionSvc.registrarIngresoParcialOrden(ordenId, {
+      fecha: '2026-11-20',
+      ubicacion_destino_id: dep.id,
+      lineas: [{ producto_id: ptProd.id, cantidad: 6 }],
+    });
+
+    const quant = stockQuantRepo.query().where('producto_id', ptProd.id).where('ubicacion_id', dep.id).get();
+    assert.equal(Number(quant.cantidad), 6);
+
+    pedidoSvc.cancelarPedido(pedidoId);
+    const pedAnul = pedidoSvc.getPedidoDetalle(pedidoId);
+    assert.equal(pedAnul.pedido?.estado || pedAnul.estado, 'Cancelado');
+  });
+});
+
+test('WooCommerce extendido: exportarProductoAWoo, importarClientes/Cupones/Envios/Pagos, testWooConnection y fallo 500 no revierte stock local', async () => {
+  await withIsolatedDb(async () => {
+    const dep = ubicacionRepo.query().where('codigo', 'DEP-CENTRAL').get()
+      || ubicacionRepo.query().where('tipo', 'interna').get();
+    wooSvc.saveWooConfig({
+      store_url: 'https://tienda.ejemplo.com',
+      consumer_key: 'ck_test1234',
+      consumer_secret: 'cs_test5678',
+      activo: 1,
+      sync_stock_auto: 1,
+      ubicacion_stock_id: dep.id,
+    });
+
+    const pltId = prodSvc.createPlantilla({ nombre: 'Mocasín Export', codigo: 'MOC-EXP', tipo: 'almacenable' });
+    const prod = productoRepo.query().where('plantilla_id', pltId).get();
+    productoRepo.update(prod.id, { sku: 'MOC-EXP-1', precio: 25000 });
+
+    const origFetch = globalThis.fetch;
+    globalThis.fetch = async (url, opts) => {
+      const u = String(url);
+      if (u.includes('/system_status')) return makeMockResponse({ environment: { version: '9.0.0' }, settings: { general: { blogname: 'Tienda Test' } } });
+      if (u.includes('/customers')) return makeMockResponse([{ id: 301, email: 'cli@woo.com', first_name: 'Carlos', last_name: 'Ruiz', billing: { state: 'X' }, meta_data: [{ key: 'billing_dni', value: '28111222' }] }]);
+      if (u.includes('/coupons')) return makeMockResponse([{ id: 401, code: 'PROMO10', discount_type: 'percent', amount: '10', usage_count: 2 }]);
+      if (u.includes('/shipping_methods')) return makeMockResponse([{ id: 'flat_rate', title: 'Envío Fijo' }]);
+      if (u.includes('/payment_gateways')) return makeMockResponse([{ id: 'mercadopago', title: 'Mercado Pago', enabled: true }]);
+      if (u.includes('/products') && opts?.method === 'POST') return makeMockResponse({ id: 777, sku: 'MOC-EXP-1', regular_price: '25000', stock_quantity: 0 });
+      if (u.includes('/products/777') && opts?.method === 'PUT') return makeMockResponse({ message: 'Internal Server Error' }, 500);
+      return makeMockResponse([]);
+    };
+
+    try {
+      const conn = await wooSvc.testWooConnection();
+      assert.equal(conn.ok, true);
+      assert.equal(conn.store_name, 'Tienda Test');
+
+      const cRes = await wooSvc.importarClientes();
+      assert.equal(cRes.count, 1);
+      assert.equal(wooSvc.listWooClientes().length, 1);
+
+      const cupRes = await wooSvc.importarCupones();
+      assert.equal(cupRes.count, 1);
+      assert.equal(wooSvc.listWooCupones().length, 1);
+
+      await wooSvc.importarMetodosEnvio();
+      await wooSvc.importarMetodosPago();
+      assert.equal(wooSvc.listWooMetodosEnvio().length, 1);
+      assert.equal(wooSvc.listWooMetodosPago().length, 1);
+
+      const expRes = await wooSvc.exportarProductoAWoo(pltId);
+      assert.equal(expRes.woo_id, 777);
+
+      // Operación de stock local + error HTTP 500 en syncStockProductosPostCommit NO debe revertir el stock local
+      opStockSvc.createOperacionStock({
+        fecha: '2026-11-20',
+        tipo: 'recepcion',
+        ubicacion_destino_id: dep.id,
+        estado: 'Confirmado',
+        lineas: [{ producto_id: prod.id, cantidad: 9 }],
+      });
+      await wooSvc.syncStockProductosPostCommit([prod.id]);
+
+      const quant = stockQuantRepo.query().where('producto_id', prod.id).where('ubicacion_id', dep.id).get();
+      assert.equal(Number(quant.cantidad), 9);
+    } finally {
+      globalThis.fetch = origFetch;
+    }
+  });
+});
