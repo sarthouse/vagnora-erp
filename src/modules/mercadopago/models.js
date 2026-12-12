@@ -85,6 +85,7 @@ export const MP_MODELS = {
       sentido: { type: 'TEXT', notNull: true, default: SENTIDOS_MP.INGRESO, enum: Object.values(SENTIDOS_MP) },
       venta_id: { type: 'INTEGER', references: 'ventas(id)', onDelete: 'SET NULL' },
       cobro_id: { type: 'INTEGER', references: 'cobros(id)', onDelete: 'SET NULL' },
+      pago_gasto_id: { type: 'INTEGER', references: 'pagos(id)', onDelete: 'SET NULL' },
       es_historico: { type: 'INTEGER', notNull: true, default: 0, boolean: true },
       sync_estado: { type: 'TEXT', notNull: true, default: ESTADOS_MP_SYNC.SINCRONIZADO, enum: Object.values(ESTADOS_MP_SYNC) },
       raw_json: { type: 'TEXT', notNull: true, default: '{}', trim: false },

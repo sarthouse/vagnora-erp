@@ -304,6 +304,7 @@ export async function renderMpView() {
           </label>
           <label class="checkbox-label"><input type="checkbox" name="activo" ${Number(config.activo) ? 'checked' : ''} /> Integración activa</label>
           <label class="checkbox-label"><input type="checkbox" name="auto_crear_cobros" ${Number(config.auto_crear_cobros) ? 'checked' : ''} /> Crear cobro automático al importar pagos con coincidencia exacta</label>
+          ${config.advertencia_doble_cobro ? '<div class="full"><span class="badge badge-warn">Mercado Libre también tiene cobro automático activo: pueden duplicarse los cobros</span></div>' : ''}
           <div class="full">
             <span class="muted text-sm">
               Última descarga del extracto: ${esc(config.ultimo_sync_at || 'sin descargas')} ·
@@ -520,15 +521,21 @@ export async function renderMpView() {
               },
               {
                 label: 'Venta / Cobro',
-                render: r => `${r.venta_id ? `<a href="/ventas/${r.venta_id}" data-link class="link-primary">${esc(r.venta_numero || `#${r.venta_id}`)}</a>` : '<span class="muted">Sin vincular</span>'}${r.cobro_numero ? `<div class="muted text-sm">Cobro ${esc(r.cobro_numero)}</div>` : ''}`,
-              },
-              {
-                label: 'Acciones',
-                render: r => r.cobro_id
-                  ? '<span class="badge badge-ok">Cobrado</span>'
-                  : (r.sentido === 'egreso'
-                    ? '<span class="muted text-sm">Gasto</span>'
-                    : `<button type="button" class="btn btn-sm" data-mp-cobro="${r.id}">Cobrar</button>`),
+                render: r => {
+                  const ventaHtml = r.venta_id
+                    ? `<a href="/ventas/${r.venta_id}" data-link class="link-primary">${esc(r.venta_numero || `#${r.venta_id}`)}</a>`
+                    : '<span class="muted">Sin vincular</span>';
+                  const cobroHtml = r.cobro_numero ? `<div class="muted text-sm">Cobro ${esc(r.cobro_numero)}</div>` : '';
+                  const accionHtml = r.cobro_id
+                    ? '<span class="badge badge-ok">Cobrado</span>'
+                    : (r.sentido === 'egreso'
+                      ? (r.pago_gasto_id
+                        ? `<span class="badge badge-ok">Gasto registrado</span>`
+                        : `<button type="button" class="btn btn-sm" data-mp-gasto="${r.id}">Cargar gasto</button>`)
+                      : `<button type="button" class="btn btn-sm" data-mp-cobro="${r.id}">${r.venta_id ? 'Cobrar' : 'Vincular'}</button>`);
+                  const gastoHtml = r.gasto_pago_numero ? `<div class="muted text-sm">Pago gasto ${esc(r.gasto_pago_numero)}</div>` : '';
+                  return `<div class="actions">${ventaHtml}${accionHtml}</div>${cobroHtml}${gastoHtml}`;
+                },
               },
             ],
           });
@@ -693,7 +700,7 @@ export async function renderMpView() {
           const sugerencias = data.sugerencias || [];
           const motivoLabel = (m) => (m === 'orden_meli' ? 'Orden de Mercado Libre' : m === 'referencia_exacta' ? 'La referencia coincide con el número de venta' : 'Monto y fecha coinciden');
           const modal = createModal({
-            title: 'Crear cobro de Mercado Pago',
+            title: 'Vincular pago con una venta',
             size: 'md',
             bodyHtml: `
               <div class="form-grid">
@@ -710,6 +717,7 @@ export async function renderMpView() {
                 <label>ID de venta (manual)
                   <input type="number" id="mp-cobro-venta-manual" placeholder="Opcional" />
                 </label>
+                <label class="checkbox-label"><input type="checkbox" id="mp-cobro-solo-vincular" /> Solo vincular a la venta (no crear cobro)</label>
                 <div class="full muted text-sm">El cobro entra neto a la cuenta de tesorería vinculada, las percepciones como retenciones sufridas y las comisiones quedan en la cuenta transitoria hasta cargar la factura mensual de Mercado Pago.</div>
               </div>
             `,
@@ -725,9 +733,15 @@ export async function renderMpView() {
                 if (!ventaId) { toast('Elegí o cargá una venta para cobrar.', true); return; }
                 await conBloqueo(ev.currentTarget, async () => {
                   try {
-                    await api(`/api/mercadopago/pagos/${mpPagoId}/crear-cobro`, { method: 'POST', body: JSON.stringify({ venta_id: ventaId }) });
-                    modal.close();
-                    await refresh('Cobro de Mercado Pago creado');
+                    if (el.querySelector('#mp-cobro-solo-vincular')?.checked) {
+                      await api(`/api/mercadopago/pagos/${mpPagoId}/vincular-venta`, { method: 'PUT', body: JSON.stringify({ venta_id: ventaId }) });
+                      modal.close();
+                      await refresh('Pago vinculado a la venta');
+                    } else {
+                      await api(`/api/mercadopago/pagos/${mpPagoId}/crear-cobro`, { method: 'POST', body: JSON.stringify({ venta_id: ventaId }) });
+                      modal.close();
+                      await refresh('Cobro de Mercado Pago creado');
+                    }
                   } catch (err) { toast(err.message, true); }
                 });
               });
@@ -735,7 +749,77 @@ export async function renderMpView() {
           });
         };
 
+        const abrirModalGasto = async (mpPagoId) => {
+          const pago = pagos.find(p => Number(p.id) === Number(mpPagoId));
+          if (!pago) return;
+          const desc = String(pago.descripcion || '');
+          const proveedorSugerido = /facebk|facebook|meta/i.test(desc) ? 'Meta'
+            : /google/i.test(desc) ? 'Google'
+              : /tiktok/i.test(desc) ? 'TikTok' : '';
+          const planSugerido = /facebk|facebook|meta|google|tiktok|publicidad|ads/i.test(desc) ? '5.2.10'
+            : /dux|twilio|sendgrid|microsoft|software|suscrip/i.test(desc) ? '5.2.03'
+              : /telecentro|edesur|metrogas|luz|gas|internet|telefon/i.test(desc) ? '5.2.01'
+                : /arca|afip|impuesto/i.test(desc) ? '5.2.05' : '5.2.07';
+          const opcionesPlan = [
+            ['5.2.10', 'Publicidad y Marketing'],
+            ['5.2.01', 'Servicios Públicos'],
+            ['5.2.03', 'Honorarios y Servicios Profesionales'],
+            ['5.2.05', 'Impuestos, Tasas y Contribuciones'],
+            ['5.2.07', 'Otros Gastos Operativos'],
+            ['5.1.02', 'Gastos de Producción y Taller'],
+          ];
+          const modal = createModal({
+            title: 'Cargar gasto desde la operación',
+            size: 'md',
+            bodyHtml: `
+              <form id="mp-gasto-form" class="form-grid">
+                <div>
+                  <strong>Operación</strong> <code>#${esc(pago.payment_id || mpPagoId)}</code>
+                  <div class="muted text-sm">${esc(desc || 'Sin detalle')} · ${fmtMoney(Math.abs(Number(pago.neto_recibido || 0)))}</div>
+                </div>
+                <label>Proveedor
+                  <input type="text" name="proveedor_nombre" value="${esc(proveedorSugerido)}" placeholder="Ej: Meta" required />
+                </label>
+                <label>CUIT del proveedor
+                  <input type="text" name="proveedor_cuit" placeholder="Opcional" />
+                </label>
+                <label>Categoría del gasto
+                  <select name="plan_cuenta_codigo">
+                    ${opcionesPlan.map(([cod, nombre]) => `<option value="${cod}" ${planSugerido === cod ? 'selected' : ''}>${cod} — ${nombre}</option>`).join('')}
+                  </select>
+                </label>
+                <div class="full modal-footer">
+                  <button type="button" class="btn btn-secondary" data-modal-close>Cancelar</button>
+                  <button type="submit" class="btn btn-primary">Crear gasto</button>
+                </div>
+              </form>
+            `,
+            onMount: (el) => {
+              el.querySelector('[data-modal-close]')?.addEventListener('click', () => modal.close());
+              el.querySelector('#mp-gasto-form')?.addEventListener('submit', async (ev) => {
+                ev.preventDefault();
+                const fd = new FormData(ev.target);
+                try {
+                  await api(`/api/mercadopago/pagos/${mpPagoId}/crear-gasto`, {
+                    method: 'POST',
+                    body: JSON.stringify({
+                      proveedor_nombre: fd.get('proveedor_nombre'),
+                      proveedor_cuit: fd.get('proveedor_cuit') || undefined,
+                      plan_cuenta_codigo: fd.get('plan_cuenta_codigo'),
+                    }),
+                  });
+                  modal.close();
+                  await refresh('Gasto registrado desde la operación');
+                } catch (err) { toast(err.message, true); }
+              });
+            },
+          });
+        };
+
         if (pagoHost) {
+          pagoHost.querySelectorAll('[data-mp-gasto]').forEach(btn => {
+            btn.addEventListener('click', () => abrirModalGasto(btn.dataset.mpGasto));
+          });
           pagoHost.querySelectorAll('[data-mp-cobro]').forEach(btn => {
             btn.addEventListener('click', () => abrirModalCobro(btn.dataset.mpCobro));
           });

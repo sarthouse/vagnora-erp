@@ -6,7 +6,7 @@ import { initDb, runWithDatabase, closeConnection, getDbPath } from '../src/db.j
 import { BaseRepository } from '../src/core/BaseRepository.js';
 import { MODELS } from '../src/db/models.js';
 import * as contAvSvc from '../src/modules/contabilidad/services/contabilidadAvanzadaService.js';
-import { getCobroById, createCobro, getFlujoProyectado } from '../src/modules/tesoreria/services/tesoreriaService.js';
+import { getCobroById, createCobro, getFlujoProyectado, getPagoById } from '../src/modules/tesoreria/services/tesoreriaService.js';
 import { defaultAsientoService } from '../src/modules/contabilidad/services/asientoService.js';
 import { getFacturaImputado } from '../src/modules/tesoreria/services/imputacionService.js';
 import {
@@ -170,6 +170,8 @@ test('Mercado Pago: normalización de pagos (fee_details) y CSV de órdenes', ()
   assert.equal(determinarSentidoMp({ collector: { id: 111 }, payer: { id: 3706991242 }, description: 'Pago servicio' }, 3706991242), 'egreso');
   assert.equal(determinarSentidoMp({ description: 'Facebk *x' }), 'egreso');
   assert.equal(determinarSentidoMp({ description: 'Venta', charges_details: [{ name: 'meli_percentage_fee', type: 'fee', amounts: { original: 100 } }] }), 'ingreso');
+  // Transferencia bancaria entrante a la CVU: pagador = la propia cuenta, pero es INGRESO (top-up)
+  assert.equal(determinarSentidoMp({ collector: null, payer: { id: 3706991242 }, payment_method_id: 'cvu', payment_type: 'bank_transfer', description: 'Bank Transfer' }, 3706991242), 'ingreso');
 
   const csvOk = [
     'payment_id;order_id;external_reference;fecha_creacion;fecha_liberacion;estado;medio_pago;cuotas;productos;bruto;comision_mp;costo_cuotas;impuestos;neto_recibido',
@@ -437,6 +439,7 @@ test('Mercado Pago: cobro desde pago con retenciones sufridas, transitoria e imp
 
     const pagoApi = {
       id: 555000111,
+      order: { id: 1947000111 },
       external_reference: 'FX 0001-00000001',
       status: 'approved',
       payment_method_id: 'visa',
@@ -475,6 +478,14 @@ test('Mercado Pago: cobro desde pago con retenciones sufridas, transitoria e imp
 
     const sugerencia = svc.sugerirVentaParaPago(pagoRow.id);
     assert.ok(sugerencia.sugerencias.some(s => s.venta_id === ventaId && s.motivo === 'referencia_exacta'));
+
+    const meliOrdenId = new BaseRepository({ model: MODELS.meli_ordenes }).create({
+      meli_order_id: 1947000111,
+      status: 'paid',
+      total_amount: 12100,
+      venta_id: ventaId,
+      sync_estado: 'sincronizado',
+    });
 
     const resCobro = svc.crearCobroDesdePago(pagoRow.id, { venta_id: ventaId });
     assert.equal(resCobro.creado, true);
@@ -515,6 +526,9 @@ test('Mercado Pago: cobro desde pago con retenciones sufridas, transitoria e imp
     const otra = svc.crearCobroDesdePago(pagoRow.id, { venta_id: ventaId });
     assert.equal(otra.creado, false);
     assert.equal(otra.cobro_id, resCobro.cobro_id);
+
+    const espejoMeli = new BaseRepository({ model: MODELS.meli_ordenes }).findById(meliOrdenId);
+    assert.equal(espejoMeli.cobro_id, resCobro.cobro_id);
 
     const egresoId = new BaseRepository({ model: MODELS.mp_pagos }).create({
       cuenta_id: pagoRow.cuenta_id,
@@ -888,5 +902,65 @@ test('Mercado Pago: analitica agrega ingresos por medio/rubro y excluye egresos'
     assert.equal(ana.serie_diaria[0].neto, 9620);
     assert.equal(ana.alertas.sin_vincular_count, 2);
     assert.equal(ana.alertas.egresos_count, 1);
+  });
+});
+
+test('Mercado Pago: gasto desde egreso crea Pago con plan publicidad y advierte doble cobro', async () => {
+  await withIsolatedDb(async () => {
+    const billeteraId = new BaseRepository({ model: MODELS.cuentas }).create({ nombre: 'Mercado Pago Test', tipo: 'billetera' });
+    saveMpConfig({
+      nombre_cuenta: 'Cuenta Principal',
+      access_token: 'APP_USR-test-gasto',
+      cuenta_tesoreria_id: billeteraId,
+      auto_crear_cobros: 1,
+      activo: 1,
+    });
+    new BaseRepository({ model: MODELS.meli_config }).create({
+      nombre_tienda: 'Tienda test',
+      access_token: 'x',
+      auto_crear_cobros: 1,
+      activo: 1,
+    });
+    const svc = new MercadoPagoService({ sleepImpl: async () => {} });
+    assert.equal(svc.getMpConfig().advertencia_doble_cobro, true);
+
+    const cfg = svc.getMpConfig({ unmask: true });
+    const egresoId = new BaseRepository({ model: MODELS.mp_pagos }).create({
+      cuenta_id: cfg.id,
+      payment_id: '9999001',
+      external_reference: '',
+      order_id: '',
+      estado: 'approved',
+      medio_pago: 'account_money',
+      tipo_medio: 'account_money',
+      cuotas: 1,
+      descripcion: 'Facebk *gasto-test',
+      fecha_creacion: '2026-11-12 10:00:00',
+      fecha_liberacion: '2026-11-12 00:00:00',
+      bruto: 35000,
+      comision_mp: 0,
+      costo_cuotas: 0,
+      impuestos: 0,
+      costo_envio: 0,
+      neto_recibido: 35000,
+      sentido: 'egreso',
+      sync_estado: 'sincronizado',
+    });
+
+    const res = svc.crearGastoDesdeOperacionMp(egresoId, { proveedor_nombre: 'Meta' });
+    assert.ok(res.pago_gasto_id);
+
+    const { pago } = getPagoById(res.pago_gasto_id);
+    assert.equal(Number(pago.monto), 35000);
+    assert.equal(Number(pago.cuenta_id), billeteraId);
+    assert.equal(Number(pago.plan_cuenta_id) > 0, true);
+    const planGasto = new BaseRepository({ model: MODELS.plan_cuentas }).findById(pago.plan_cuenta_id);
+    assert.equal(planGasto.codigo, '5.2.10');
+
+    const pagoRow = new BaseRepository({ model: MODELS.mp_pagos }).findById(egresoId);
+    assert.equal(pagoRow.pago_gasto_id, res.pago_gasto_id);
+
+    assert.throws(() => svc.crearGastoDesdeOperacionMp(egresoId, { proveedor_nombre: 'Meta' }), /ya tiene un pago de gasto/);
+    assert.throws(() => svc.crearCobroDesdePago(egresoId, { venta_id: 1 }), /egreso\/gasto/);
   });
 });

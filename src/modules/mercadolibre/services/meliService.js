@@ -18,6 +18,16 @@ export const meliConfigRepo = new BaseRepository({ model: MODELS.meli_config });
 export const meliPubRepo = new BaseRepository({ model: MODELS.meli_publicaciones });
 export const meliOrdenRepo = new BaseRepository({ model: MODELS.meli_ordenes });
 export const meliLogRepo = new BaseRepository({ model: MODELS.meli_sync_logs });
+const meliMpConfigRepo = new BaseRepository({ model: MODELS.mp_config });
+
+function mpAutoCobroActivo() {
+  try {
+    return meliMpConfigRepo.query().all()
+      .some(c => Number(c.activo ?? 1) !== 0 && Number(c.auto_crear_cobros || 0) === 1);
+  } catch {
+    return false;
+  }
+}
 
 const contactoRepo = new BaseRepository({ model: MODELS.contactos });
 const plantillaRepo = new BaseRepository({ model: MODELS.producto_plantillas });
@@ -99,6 +109,7 @@ export function getMeliConfig({ unmask = false, tienda_id = null } = {}) {
     refresh_token: row.refresh_token ? maskSecret(row.refresh_token) : '',
     has_client_secret: Boolean(row.client_secret),
     has_oauth_tokens: Boolean(row.access_token && row.refresh_token),
+    advertencia_doble_cobro_mp: Boolean(Number(row.auto_crear_cobros || 0) === 1 && Number(row.activo ?? 1) !== 0 && mpAutoCobroActivo()),
   };
 }
 

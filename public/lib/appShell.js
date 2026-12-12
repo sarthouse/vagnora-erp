@@ -238,7 +238,6 @@ export function mountAppShell(targetEl = document.body) {
           </div>
         </div>
         <div class="topbar-actions">
-          <button type="button" class="btn secondary btn-sm" id="btn-density" aria-pressed="false" title="Alternar densidad: cómodo / compacto">Densidad</button>
           <a class="topbar-db-badge sx-cb4589" id="topbar-db-badge" href="/bases-datos" data-link title="Cambiar base de datos">Base: -</a>
         </div>
       </div>
@@ -260,6 +259,7 @@ export function mountAppShell(targetEl = document.body) {
           <button type="button" class="sidebar-search-btn" id="btn-topbar-tutorials" data-tour="topbar-help" title="Abrir Centro de Tutoriales y Guías">
             <span>? Tutoriales y Guías</span>
           </button>
+          <button type="button" class="btn secondary btn-sm" id="btn-density" aria-pressed="false" title="Alternar densidad: cómoda / compacta">Densidad: Cómoda</button>
           <div class="sidebar-user-box sx-cb4589" id="topbar-user-box">
             <div class="sidebar-user-info">
               <span class="sidebar-user-group" id="topbar-user-group"></span>
@@ -298,7 +298,7 @@ function initDensityToggle() {
   const paint = () => {
     const compact = root.dataset.density === 'compact';
     btn.setAttribute('aria-pressed', String(compact));
-    btn.textContent = compact ? 'Compacto' : 'Cómodo';
+    btn.textContent = compact ? 'Densidad: Compacta' : 'Densidad: Cómoda';
   };
   btn.addEventListener('click', () => {
     const next = root.dataset.density === 'compact' ? 'comfortable' : 'compact';

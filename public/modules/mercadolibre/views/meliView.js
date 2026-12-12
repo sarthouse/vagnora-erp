@@ -333,6 +333,7 @@ export async function renderMeliView() {
           <label class="checkbox-label"><input type="checkbox" name="polling_activo" ${Number(config.polling_activo) ? 'checked' : ''} /> Sincronización Automática</label>
           <label class="checkbox-label"><input type="checkbox" name="auto_confirmar_ventas" ${Number(config.auto_confirmar_ventas) ? 'checked' : ''} /> Confirmar Ventas Pagas</label>
           <label class="checkbox-label"><input type="checkbox" name="auto_crear_cobros" ${Number(config.auto_crear_cobros) ? 'checked' : ''} /> Registrar Cobro Automático</label>
+          ${config.advertencia_doble_cobro_mp ? '<div class="full"><span class="badge badge-warn">Mercado Pago también crea cobros automáticos: pueden duplicarse</span></div>' : ''}
           <label class="checkbox-label"><input type="checkbox" name="sync_stock_auto" ${Number(config.sync_stock_auto) ? 'checked' : ''} /> Actualizar stock al vender</label>
           <div class="full modal-footer">
             <button type="submit" class="btn btn-primary">Guardar Configuración</button>

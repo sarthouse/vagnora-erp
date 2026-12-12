@@ -122,4 +122,4 @@ El frontend es una Single Page Application en **Vanilla ESM** sin bundler ni fra
   - `CrmComunicacionesService` + `crmChannelAdapters.js` (Outbox idempotente con `FluentCRM`, `Mailchimp`, `WhatsApp`, `Telegram` y supresión `opt-out`).
   - `CrmAnalyticsService` (embudo, Pareto de pérdidas, ventas por canal, RFM y campañas de reactivación).
   - `ComisionService` (`COMISION_SM`), vínculo unificado `Contacto ↔ Usuario ↔ Empleado`, cálculo por producto/categoría y liquidación dual a Nómina o Proveedores.
-- **Cobertura de Arquitectura:** 62 servicios POO+DI (`0` pendientes procedurales en `scripts/auditRules.mjs`), 18 módulos DAG (0 ciclos) y 197 tests automatizados.
+- **Cobertura de Arquitectura:** 62 servicios POO+DI (`0` pendientes procedurales en `scripts/auditRules.mjs`), 18 módulos DAG (0 ciclos) y 201 tests automatizados.

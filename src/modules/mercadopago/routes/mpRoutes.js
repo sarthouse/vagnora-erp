@@ -25,6 +25,7 @@ import {
   sugerirVentaParaPago,
   vincularPagoAVenta,
   crearCobroDesdePagoMp,
+  crearGastoDesdeOperacionMp,
   getMpResumen,
   listMpSyncLogs,
 } from '../services/mpService.js';
@@ -65,6 +66,7 @@ router.get('/api/mercadopago/pagos', ({ query }) => listMpPagos({
 router.get('/api/mercadopago/pagos/:id/sugerencias', ({ params }) => sugerirVentaParaPago(Number(params.id)));
 router.put('/api/mercadopago/pagos/:id/vincular-venta', ({ params, body, user }) => vincularPagoAVenta(Number(params.id), body?.venta_id, user));
 router.post('/api/mercadopago/pagos/:id/crear-cobro', ({ params, body, user }) => crearCobroDesdePagoMp(Number(params.id), body || {}, user), { status: 200 });
+router.post('/api/mercadopago/pagos/:id/crear-gasto', ({ params, body, user }) => crearGastoDesdeOperacionMp(Number(params.id), body || {}, user), { status: 200 });
 
 router.get('/api/mercadopago/resumen', ({ query }) => getMpResumen({
   desde: query.get('desde') || '',

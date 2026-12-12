@@ -1,8 +1,8 @@
 import { BaseRepository } from '../../../core/BaseRepository.js';
 import { MODELS } from '../../../db/models.js';
-import { MP_SYNC_SM, RUBROS_MP, SENTIDOS_MP, ESTADOS_MP_SYNC, ESTADOS_VENTA, ESTADOS_COMPRA, ESTADOS_COBRO, ESTADOS_ASIENTO, ESTADOS_CONCILIACION, CARACTERES_DOCUMENTO, CLASES_DOCUMENTO, ESTADOS_PAGO_MP, TIPOS_PLAN_CUENTA, NATURALEZAS_CUENTA, TIPOS_IMPUESTO } from '../../../core/stateMachine.js';
+import { MP_SYNC_SM, RUBROS_MP, SENTIDOS_MP, ESTADOS_MP_SYNC, ESTADOS_VENTA, ESTADOS_COMPRA, ESTADOS_COBRO, ESTADOS_PAGO, ESTADOS_ASIENTO, ESTADOS_CONCILIACION, CARACTERES_DOCUMENTO, CLASES_DOCUMENTO, ESTADOS_PAGO_MP, TIPOS_PLAN_CUENTA, NATURALEZAS_CUENTA, TIPOS_IMPUESTO } from '../../../core/stateMachine.js';
 import { importarExtractoMovimientos } from '../../contabilidad/services/contabilidadAvanzadaService.js';
-import { createCobro } from '../../tesoreria/services/tesoreriaService.js';
+import { createCobro, createPago } from '../../tesoreria/services/tesoreriaService.js';
 import { getFacturaImputado } from '../../tesoreria/services/imputacionService.js';
 import { createCompra, getCompraById } from '../../compras/services/compraService.js';
 import { createContacto } from '../../contactos/services/contactoService.js';
@@ -29,6 +29,7 @@ export const mpCobroRetencionRepo = new BaseRepository({ model: MODELS.cobro_ret
 export const mpCompraRepo = new BaseRepository({ model: MODELS.compras });
 export const mpCuentaRepo = new BaseRepository({ model: MODELS.cuentas });
 export const mpContactoRepo = new BaseRepository({ model: MODELS.contactos });
+export const mpMeliConfigRepo = new BaseRepository({ model: MODELS.meli_config });
 
 const MP_API_BASE = 'https://api.mercadopago.com';
 const MASK_PREFIX = '****';
@@ -392,8 +393,14 @@ export function determinarSentidoMp(p = {}, cuentaUsuarioId = null) {
   const usuario = cuentaUsuarioId ? String(cuentaUsuarioId) : '';
   if (usuario) {
     if (collectorId && collectorId === usuario) return SENTIDOS_MP.INGRESO;
-    if (payerId && payerId === usuario) return SENTIDOS_MP.EGRESO;
     if (collectorId && collectorId !== usuario) return SENTIDOS_MP.EGRESO;
+    // Sin cobrador identificable: una transferencia bancaria entrante a la
+    // CVU figura con pagador = la propia cuenta (top-up desde el banco) y es
+    // un INGRESO de dinero a Mercado Pago, no un gasto.
+    const metodo = String(p.payment_method_id || p.medio_pago || '').toLowerCase();
+    const tipoPago = String(p.payment_type || p.tipo_medio || '').toLowerCase();
+    if (metodo === 'cvu' || tipoPago === 'bank_transfer') return SENTIDOS_MP.INGRESO;
+    if (payerId && payerId === usuario) return SENTIDOS_MP.EGRESO;
   }
   const desc = String(p.description || p.descripcion || '').toLowerCase();
   if (/facebk|facebook|meta ads|google ads|tiktok/.test(desc)) return SENTIDOS_MP.EGRESO;
@@ -699,11 +706,21 @@ export class MercadoPagoService {
     return def?.id || 0;
   }
 
+  _meliAutoCobroActivo() {
+    try {
+      return mpMeliConfigRepo.query().all()
+        .some(c => Number(c.activo ?? 1) !== 0 && Number(c.auto_crear_cobros || 0) === 1);
+    } catch {
+      return false;
+    }
+  }
+
   _maskConfigRow(row) {
     return {
       ...row,
       access_token: row.access_token ? maskSecret(row.access_token) : '',
       has_access_token: Boolean(row.access_token),
+      advertencia_doble_cobro: Boolean(Number(row.auto_crear_cobros || 0) === 1 && Number(row.activo ?? 1) !== 0 && this._meliAutoCobroActivo()),
     };
   }
 
@@ -739,6 +756,7 @@ export class MercadoPagoService {
         cuenta_tesoreria_id: null,
         metodo_pago_id: null,
         auto_crear_cobros: 0,
+        advertencia_doble_cobro: false,
         fecha_corte_historico: '',
         ultimo_sync_at: '',
         ultimo_sync_pagos_at: '',
@@ -1320,19 +1338,114 @@ export class MercadoPagoService {
     return this.mpPagoRepo.findById(pago.id);
   }
 
-  _asegurarCuentaTransitoriaComisiones() {
-    let cta = this.mpPlanCuentaRepo.query().where('codigo', '1.1.09').get();
+  _asegurarCuentaContable(codigo, nombre, tipo) {
+    let cta = this.mpPlanCuentaRepo.query().where('codigo', codigo).get();
     if (!cta) {
       const id = this.mpPlanCuentaRepo.create({
-        codigo: '1.1.09',
-        nombre: 'Comisiones MP a Rendir',
-        tipo: TIPOS_PLAN_CUENTA.ACTIVO,
+        codigo,
+        nombre,
+        tipo,
         naturaleza: NATURALEZAS_CUENTA.DEUDORA,
         imputable: 1,
       });
       cta = this.mpPlanCuentaRepo.findById(id);
     }
     return cta;
+  }
+
+  _asegurarCuentaTransitoriaComisiones() {
+    return this._asegurarCuentaContable('1.1.09', 'Comisiones MP a Rendir', TIPOS_PLAN_CUENTA.ACTIVO);
+  }
+
+  _vincularMeliOrdenCobro(pago, cobroId, ventaId, user = null) {
+    const refs = [pago.order_id, pago.external_reference].filter(Boolean);
+    for (const ref of refs) {
+      const ordenes = this.mpMeliOrdenRepo.query().where('meli_order_id', String(ref)).all();
+      for (const orden of ordenes) {
+        if (orden.venta_id && ventaId && Number(orden.venta_id) !== Number(ventaId)) continue;
+        if (orden.cobro_id && Number(orden.cobro_id) !== Number(cobroId)) continue;
+        this.mpMeliOrdenRepo.update(orden.id, {
+          cobro_id: Number(cobroId),
+          ...(ventaId && !orden.venta_id ? { venta_id: Number(ventaId) } : {}),
+        }, user);
+      }
+    }
+  }
+
+  _planGastoSegunDescripcion(descripcion = '') {
+    const d = String(descripcion || '').toLowerCase();
+    if (/facebk|facebook|meta|google|tiktok|publicidad|ads/.test(d)) return '5.2.10';
+    if (/dux|twilio|sendgrid|microsoft|software|suscrip/.test(d)) return '5.2.03';
+    if (/telecentro|edesur|metrogas|luz|gas|internet|telefon/.test(d)) return '5.2.01';
+    if (/arca|afip|impuesto/.test(d)) return '5.2.05';
+    return '5.2.07';
+  }
+
+  /**
+   * Registra el gasto de un egreso de Mercado Pago (ej. publicidad) como un
+   * Pago nativo desde la billetera MP: Debe gasto (según rubro) / Haber caja
+   * MP. El pago queda visible para conciliar contra el extracto mensual.
+   */
+  crearGastoDesdeOperacionMp(mpPagoId, { proveedor_id = null, proveedor_nombre = '', proveedor_cuit = '', plan_cuenta_codigo = '', concepto = '' } = {}, user = null) {
+    const round2 = v => Number((Number(v) || 0).toFixed(2));
+    let pago = this.mpPagoRepo.findById(Number(mpPagoId));
+    if (!pago) throw new Error('Operación de Mercado Pago no encontrada.');
+    if (pago.sentido !== SENTIDOS_MP.EGRESO) {
+      throw new Error('Solo los egresos/gastos pueden registrarse como gasto desde una operación.');
+    }
+    if (pago.pago_gasto_id) throw new Error(`La operación ya tiene un pago de gasto registrado (#${pago.pago_gasto_id}).`);
+    const monto = round2(Math.abs(Number(pago.neto_recibido || 0)));
+    if (!(monto > 0)) throw new Error('La operación no tiene monto para registrar como gasto.');
+
+    const cfg = this._configRow(pago.cuenta_id || null);
+    if (!cfg?.cuenta_tesoreria_id) {
+      throw new Error('Vinculá una cuenta de tesorería en la configuración de Mercado Pago antes de crear gastos.');
+    }
+
+    const desc = String(pago.descripcion || '');
+    const nombreSugerido = /facebk|facebook|meta/i.test(desc) ? 'Meta'
+      : /google/i.test(desc) ? 'Google'
+        : /tiktok/i.test(desc) ? 'TikTok'
+          : '';
+    const proveedor = this._resolverProveedorServicio(
+      { contacto_id: proveedor_id, proveedor_nombre: proveedor_nombre || nombreSugerido, proveedor_cuit },
+      nombreSugerido,
+    );
+
+    const codigoPlan = String(plan_cuenta_codigo || this._planGastoSegunDescripcion(desc));
+    const plan = codigoPlan === '5.2.10'
+      ? this._asegurarCuentaContable('5.2.10', 'Publicidad y Marketing', TIPOS_PLAN_CUENTA.EGRESO)
+      : this.mpPlanCuentaRepo.query().select('id, codigo, nombre').where('codigo', codigoPlan).limit(1).get();
+
+    const pagoGastoId = createPago({
+      fecha: String(pago.fecha_creacion || '').slice(0, 10) || undefined,
+      cuenta_id: Number(cfg.cuenta_tesoreria_id),
+      metodo_pago_id: cfg.metodo_pago_id ? Number(cfg.metodo_pago_id) : undefined,
+      metodo: 'MercadoPago',
+      contacto_id: proveedor.id,
+      proveedor_id: proveedor.id,
+      categoria_gasto: plan?.nombre || 'Otros Gastos Operativos',
+      plan_cuenta_id: plan?.id || null,
+      concepto: concepto || `Gasto MP ${pago.payment_id}`,
+      observaciones: `Operación MP ${pago.payment_id}${desc ? ` · ${desc}` : ''}`,
+      lineas: [{
+        cuenta_id: Number(cfg.cuenta_tesoreria_id),
+        metodo: 'MercadoPago',
+        monto,
+        referencia: String(pago.payment_id),
+      }],
+      estado: ESTADOS_PAGO.CONFIRMADO,
+    }, user);
+
+    this.mpPagoRepo.update(pago.id, { pago_gasto_id: pagoGastoId }, user);
+    this.logMpSync({
+      cuenta_id: pago.cuenta_id || 0,
+      entidad: 'gastos',
+      referencia: String(pago.payment_id),
+      mensaje: `Gasto creado desde operación MP: pago #${pagoGastoId} por ${monto}`,
+    });
+    pago = this.mpPagoRepo.findById(pago.id);
+    return { pago_gasto_id: pagoGastoId, pago };
   }
 
   /**
@@ -1382,6 +1495,7 @@ export class MercadoPagoService {
       .get();
     if (cobroPrevio && Number(cobroPrevio.total_bruto || cobroPrevio.monto || 0) >= Number(venta.total || 0) - 0.05 && !forzar) {
       this.mpPagoRepo.update(pago.id, { venta_id: ventaId, cobro_id: cobroPrevio.id }, user);
+      this._vincularMeliOrdenCobro(pago, cobroPrevio.id, ventaId, user);
       return { cobro_id: cobroPrevio.id, creado: false, pago: this.mpPagoRepo.findById(pago.id) };
     }
 
@@ -1454,6 +1568,7 @@ export class MercadoPagoService {
     }, user);
 
     this.mpPagoRepo.update(pago.id, { venta_id: ventaId, cobro_id: cobroId }, user);
+    this._vincularMeliOrdenCobro(pago, cobroId, ventaId, user);
     this.logMpSync({
       cuenta_id: pago.cuenta_id || 0,
       entidad: 'cobros',
@@ -2075,9 +2190,10 @@ export class MercadoPagoService {
 
   listarPagos({ estado = null, search = '', limit = 500, cuenta_id = null } = {}) {
     const q = this.mpPagoRepo.query('mp')
-      .select('mp.*', 'v.numero AS venta_numero', 'c.numero AS cobro_numero')
+      .select('mp.*', 'v.numero AS venta_numero', 'c.numero AS cobro_numero', 'gp.numero AS gasto_pago_numero')
       .leftJoin('ventas', 'v', 'v.id', 'mp.venta_id')
-      .leftJoin('cobros', 'c', 'c.id', 'mp.cobro_id');
+      .leftJoin('cobros', 'c', 'c.id', 'mp.cobro_id')
+      .leftJoin('pagos', 'gp', 'gp.id', 'mp.pago_gasto_id');
     if (cuenta_id) q.where('mp.cuenta_id', Number(cuenta_id));
     if (estado) q.where('mp.estado', String(estado));
     if (search) q.where('mp.descripcion', 'LIKE', `%${String(search)}%`);
@@ -2205,6 +2321,10 @@ export function vincularPagoAVenta(mpPagoId, ventaId, user) {
 
 export function crearCobroDesdePagoMp(mpPagoId, opts, user) {
   return defaultMercadoPagoService.crearCobroDesdePago(mpPagoId, opts, user);
+}
+
+export function crearGastoDesdeOperacionMp(mpPagoId, opts, user) {
+  return defaultMercadoPagoService.crearGastoDesdeOperacionMp(mpPagoId, opts, user);
 }
 
 export function getMpResumen(opts) {
