@@ -9,6 +9,12 @@ import { quickCreateProducto, toProductoOption } from '../components/quickCreate
 import { mountBarcodeInput } from '../../../lib/barcodeScanner.js';
 import { navigate } from '../../../router.js';
 
+const loadFailed = (fallback) => (err) => {
+  toast(`No se pudo cargar parte de la información: ${err?.message || err}`, true);
+  return fallback;
+};
+
+
 const TIPO_LABELS = {
   recepcion: 'Recepción',
   entrega: 'Entrega',
@@ -188,12 +194,15 @@ export async function renderOperacionesStockView() {
           onClick: async (sel) => {
             const targets = sel.filter(o => o.estado === ESTADOS_OP_STOCK.BORRADOR);
             if (!targets.length) { toast('No hay documentos en Borrador en la selección', true); return; }
-            let ok = 0; let errs = 0;
+            let ok = 0; let errs = 0; let conSaldo = 0;
             for (const o of targets) {
-              try { await api(`/api/operaciones-stock/${o.id}/confirmar`, { method: 'POST' }); ok++; }
-              catch { errs++; }
+              try {
+                const res = await api(`/api/operaciones-stock/${o.id}/confirmar`, { method: 'POST' });
+                ok++;
+                if (res?.backorder_id) conSaldo++;
+              } catch { errs++; }
             }
-            toast(`${ok} confirmado(s)${errs ? `, ${errs} con error` : ''}`, errs > 0 && ok === 0);
+            toast(`${ok} confirmado(s)${conSaldo ? ` (${conSaldo} con saldo pendiente generado)` : ''}${errs ? `, ${errs} con error` : ''}`, errs > 0 && ok === 0);
             await renderOperacionesStockView();
           },
         },
@@ -300,8 +309,12 @@ export async function renderOperacionesStockView() {
 
     root.querySelectorAll('[data-conf-op]').forEach(btn => btn.addEventListener('click', async () => {
       try {
-        await api(`/api/operaciones-stock/${btn.dataset.confOp}/confirmar`, { method: 'POST' });
-        toast('Documento confirmado y stock actualizado');
+        const res = await api(`/api/operaciones-stock/${btn.dataset.confOp}/confirmar`, { method: 'POST' });
+        if (res?.backorder_id) {
+          toast(`Confirmado parcialmente. Se generó el Borrador #${res.backorder_id} por el saldo pendiente.`);
+        } else {
+          toast('Documento confirmado y stock actualizado');
+        }
         await renderOperacionesStockView();
       } catch (err) { toast(err.message, true); }
     }));
@@ -383,7 +396,7 @@ export async function renderOperacionStockFormView({ mode = 'operacion' } = {}) 
     api('/api/contactos'),
     api('/api/puntos-venta'),
     api('/api/secuencias/siguiente?tipo=remito'),
-    api('/api/ventas/envios').catch(() => []),
+    api('/api/ventas/envios').catch(loadFailed([])),
   ]);
   const proveedoresTransporte = (contactos || []).filter(c => Number(c.es_proveedor) === 1);
 
@@ -851,8 +864,8 @@ export async function renderOperacionStockDetalleView({ id }) {
   const [data, empresa, metodosEnvio, proveedores] = await Promise.all([
     api(`/api/operaciones-stock/${id}`),
     api('/api/empresa'),
-    api('/api/ventas/envios').catch(() => []),
-    api('/api/contactos?es_proveedor=1').catch(() => []),
+    api('/api/ventas/envios').catch(loadFailed([])),
+    api('/api/contactos?es_proveedor=1').catch(loadFailed([])),
   ]);
   const op = data?.operacion;
   const lineas = data?.lineas || [];

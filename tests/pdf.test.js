@@ -106,6 +106,23 @@ test('Impresión PDF nativa: Cuenta Corriente, Existencias (multipágina), Nómi
   assert.ok(recStr.includes('2026-10'), 'Recibo debe tomar período de depósito LCT desde empresa_config');
 });
 
+test('Existencias PDF: valoriza por lote (valor_disponible) y muestra el costo del lote', () => {
+  const emp = { nombre: 'Vanguard Calzados SA', cuit: '30-71234567-9', condicion_iva: 'Responsable Inscripto' };
+  const pdf = generateExistenciasPdf({
+    filtros: {},
+    items: [
+      { nombre: 'Bota Con Lote', categoria: 'Calzado', stock: 10, reservado: 0, disponible: 4, costo: 50, lote_costo_unitario: 81, valor_disponible: 123456 },
+      { nombre: 'Bota Sin Lote', categoria: 'Calzado', stock: 10, reservado: 0, disponible: 10, costo: 50, valor_disponible: 500 },
+    ],
+  }, emp);
+  assertValidPdf(pdf, 'ExistenciasLotePdf');
+  const str = pdf.toString('latin1');
+  // Total valorizado = 123.456 (lote) + 500 (sin lote) = 123.956, no stock × costo de producto.
+  assert.ok(str.includes('123.956'), 'El total debe sumar valor_disponible por fila');
+  // La columna de costo muestra el costo del lote (81), no el del producto (50).
+  assert.ok(str.includes('$81,00'), 'La fila con lote debe mostrar su costo unitario');
+});
+
 test('Remito PDF resuelve CAI y vencimiento automáticamente desde puntos_venta cuando es letra R', () => {
   withIsolatedDb(() => {
     const pvRepo = new BaseRepository({ model: MODELS.puntos_venta });

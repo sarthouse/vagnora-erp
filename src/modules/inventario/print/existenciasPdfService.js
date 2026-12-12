@@ -37,8 +37,13 @@ export class ExistenciasPdfService extends ReciboTesoreriaPdf {
     let totalValorizado = 0;
     const rows = items.map((it) => {
       const stock = Number(it.stock || 0);
-      const costo = Number(it.costo || 0);
-      totalValorizado += Math.max(0, stock) * costo;
+      // Valuación por lote: costo del lote si está cargado; si no, costo del producto.
+      const costo = Number(it.lote_costo_unitario || 0) > 0
+        ? Number(it.lote_costo_unitario)
+        : Number(it.costo || it.producto_costo || 0);
+      totalValorizado += (it.valor_disponible !== undefined && it.valor_disponible !== null)
+        ? Number(it.valor_disponible)
+        : Math.max(0, stock) * costo;
       return [
         it.nombre || '-',
         it.categoria || it.tipo || '-',
@@ -56,7 +61,7 @@ export class ExistenciasPdfService extends ReciboTesoreriaPdf {
     doc.line(m + 2, ctx.y, m + w - 2, ctx.y, { color: borderCol, lineWidth: 0.5 });
     ctx.y += 2.5;
     doc.text(`Total ítems: ${items.length}`, m + 3.5, ctx.y, { size: 8, bold: true });
-    doc.text(`Valorización total (stock × costo): ${this.fmtMoney(totalValorizado)}`, m + w - 3.5, ctx.y, {
+    doc.text(`Valorización total (disponible × costo): ${this.fmtMoney(totalValorizado)}`, m + w - 3.5, ctx.y, {
       size: 8.2,
       bold: true,
       align: 'right',
