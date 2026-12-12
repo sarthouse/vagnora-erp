@@ -70,6 +70,24 @@ export async function renderVentasView() {
         const res = await fetchVentasPage();
         drawTable(res.items, res.total);
       },
+      onExportAllRows: async () => {
+        const out = [];
+        let p = 1;
+        for (;;) {
+          const params = new URLSearchParams({ page: p, pageSize: 500 });
+          if (search.trim()) params.set('search', search.trim());
+          if (filterEstado) params.set('estado', filterEstado);
+          if (filterClase) params.set('clase', filterClase);
+          if (vtaShowHidden) params.set('archivadas', '1');
+          if (pageState.sortBy) { params.set('sortBy', pageState.sortBy); params.set('sortDir', pageState.sortDir); }
+          const res = await api(`/api/ventas?${params}`);
+          const items = res?.items || [];
+          out.push(...items);
+          if (!items.length || out.length >= (res?.total || 0)) break;
+          p++;
+        }
+        return out;
+      },
       emptyText: 'No hay ventas registradas para ese filtro.',
       exportFilename: `ventas_${new Date().toISOString().slice(0, 10)}.csv`,
       bulkActions: [

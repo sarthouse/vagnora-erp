@@ -46,7 +46,7 @@ function compareSortValues(a, b, dir = 1) {
   return String(a.val).localeCompare(String(b.val), 'es', { numeric: true }) * dir;
 }
 
-function bindBulkBarAndCheckboxes(rootEl, { rows, idList, bulkActions = [], exportColumns = null, exportFilename = 'seleccion.csv' }) {
+function bindBulkBarAndCheckboxes(rootEl, { rows, idList, bulkActions = [], exportColumns = null, exportFilename = 'seleccion.csv', serverSide = false, totalRows: totalRowsAll = null, onExportAllRows = null }) {
   const bar = rootEl.querySelector('[data-bulk-bar]');
   const countEl = rootEl.querySelector('[data-bulk-count]');
   const clearBtn = rootEl.querySelector('[data-bulk-clear]');
@@ -137,9 +137,23 @@ function bindBulkBarAndCheckboxes(rootEl, { rows, idList, bulkActions = [], expo
     });
   });
 
-  rootEl.querySelector('[data-bulk-export]')?.addEventListener('click', () => {
-    const selRows = getSelectedRows();
+  rootEl.querySelector('[data-bulk-export]')?.addEventListener('click', async (e) => {
+    let selRows = getSelectedRows();
     if (!selRows.length) return;
+    // Server-side: si la selección cubre la página visible y hay más filas
+    // filtradas, exportar el conjunto completo (no solo la página).
+    if (serverSide && onExportAllRows && totalRowsAll !== null && selRows.length >= rows.length && Number(totalRowsAll) > rows.length) {
+      const btn = e.currentTarget;
+      if (btn) btn.disabled = true;
+      try {
+        selRows = await onExportAllRows();
+      } catch (err) {
+        if (btn) btn.disabled = false;
+        return;
+      }
+      if (btn) btn.disabled = false;
+      if (!selRows.length) return;
+    }
     if (exportColumns) {
       const cols = exportColumns.filter(c => c.label && c.label.toLowerCase() !== 'acciones');
       const headers = cols.map(c => c.label);
@@ -357,6 +371,7 @@ export function renderDataTable(container, {
   totalRows: serverTotalRows = null,
   page: initialPage = null,
   onPageChange = null,
+  onExportAllRows = null,
   getRowId,
   bulkActions = [],
   exportFilename = 'seleccion.csv',
@@ -652,6 +667,9 @@ export function renderDataTable(container, {
         bulkActions,
         exportColumns: activeColumns,
         exportFilename,
+        serverSide,
+        totalRowsAll: totalRows,
+        onExportAllRows,
       });
     }
 
