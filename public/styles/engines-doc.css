@@ -9,7 +9,7 @@
 }
 .ve-doc-sheet-title {
   font-size: 22px;
-  font-weight: 700;
+  font-weight: var(--fw-bold);
   color: var(--color-navy);
   margin: 0 0 14px;
   letter-spacing: -0.02em;
@@ -38,8 +38,8 @@
   color: var(--color-secondary);
   border-radius: 6px;
   padding: 4px 10px;
-  font-size: 12px;
-  font-weight: 500;
+  font-size: var(--fs-xs);
+  font-weight: var(--fw-medium);
   cursor: pointer;
   transition: background 0.15s, color 0.15s, border-color 0.15s;
 }
@@ -52,7 +52,7 @@
 .ve-hero-title-input {
   width: 100%;
   font-size: 26px;
-  font-weight: 700;
+  font-weight: var(--fw-bold);
   line-height: 1.2;
   color: var(--color-primary);
   border: none;
@@ -71,8 +71,8 @@
 }
 .ve-hero-title-readonly {
   margin: 0;
-  font-size: 24px;
-  font-weight: 700;
+  font-size: var(--fs-2xl);
+  font-weight: var(--fw-bold);
   color: var(--color-primary);
 }
 .ve-avatar-box {
@@ -96,7 +96,7 @@
 }
 .ve-avatar-initials {
   font-size: 26px;
-  font-weight: 700;
+  font-weight: var(--fw-bold);
   color: var(--color-secondary);
   user-select: none;
 }
@@ -111,8 +111,8 @@
   align-items: center;
   justify-content: center;
   gap: 4px;
-  font-size: 11px;
-  font-weight: 600;
+  font-size: var(--fs-2xs);
+  font-weight: var(--fw-semibold);
   cursor: pointer;
   opacity: 0;
   transition: opacity 0.15s ease;
@@ -132,7 +132,7 @@
   border: 0;
   background: rgba(15, 31, 42, 0.78);
   color: var(--color-surface);
-  font-size: 13px;
+  font-size: var(--fs-sm);
   line-height: 1;
   cursor: pointer;
   display: flex;
@@ -164,7 +164,7 @@
 .ve-doc-field-full { grid-column: 1 / -1; }
 .ve-doc-field-label {
   font-size: 12.5px;
-  font-weight: 600;
+  font-weight: var(--fw-semibold);
   color: var(--color-secondary);
 }
 .ve-doc-field-ctrl {
@@ -184,7 +184,7 @@
   border-radius: 0;
   background: transparent;
   padding: 4px 2px;
-  font-size: 13px;
+  font-size: var(--fs-sm);
   color: var(--color-text);
   transition: border-color 0.15s ease;
 }
@@ -264,7 +264,7 @@
   right: 0;
   z-index: 3;
   background: var(--color-bg);
-  font-weight: 700;
+  font-weight: var(--fw-bold);
   border-left: 2px solid var(--color-border);
 }.ve-matrix-table thead th.ve-matrix-total-col { z-index: 5; background: var(--color-border-light); }
 .ve-matrix-col-head {
@@ -275,7 +275,7 @@
 }
 .ve-matrix-col-sub {
   font-size: 10px;
-  font-weight: 500;
+  font-weight: var(--fw-medium);
   color: var(--color-muted);
   text-transform: uppercase;
   letter-spacing: 0.3px;
@@ -284,22 +284,22 @@
   background: var(--color-blue-soft);
   color: var(--color-blue-dark);
   border-bottom: 2px solid var(--color-blue);
-}.ve-matrix-table th.ve-col-current .ve-matrix-col-sub { color: var(--color-blue-dark); font-weight: 700; }
+}.ve-matrix-table th.ve-col-current .ve-matrix-col-sub { color: var(--color-blue-dark); font-weight: var(--fw-bold); }
 .ve-matrix-table td.ve-col-current { background: rgba(219, 234, 254, 0.25); }
 .ve-matrix-table th.ve-col-proy { background: var(--color-bg); }
 .ve-matrix-row-balance_start td {
   background: var(--color-bg);
-  font-weight: 600;
+  font-weight: var(--fw-semibold);
   color: var(--color-secondary);
-}.ve-matrix-row-group_in td, .ve-matrix-row-group_out td { background: var(--color-bg-subtle); font-weight: 600; }
+}.ve-matrix-row-group_in td, .ve-matrix-row-group_out td { background: var(--color-bg-subtle); font-weight: var(--fw-semibold); }
 .ve-matrix-row-net td {
   background: var(--color-surface-alt);
-  font-weight: 700;
+  font-weight: var(--fw-bold);
   border-top: 1px solid var(--color-border);
 }
 .ve-matrix-row-balance_end td {
   background: var(--color-blue-bg);
-  font-weight: 700;
+  font-weight: var(--fw-bold);
   color: var(--color-primary);
   border-top: 2px solid var(--color-blue);
   border-bottom: 2px solid var(--color-border);
@@ -361,15 +361,15 @@
   background: var(--color-blue-bg);
   border: 1px solid var(--color-blue-soft);
   color: var(--color-blue-dark);
-  font-size: 12px;
-  font-weight: 600;
+  font-size: var(--fs-xs);
+  font-weight: var(--fw-semibold);
   line-height: 1.3;
 }
 .ve-ms-chip-rm {
   border: 0;
   background: transparent;
   color: var(--color-blue-dark);
-  font-size: 14px;
+  font-size: var(--fs-md);
   line-height: 1;
   padding: 0 2px;
   cursor: pointer;
@@ -385,7 +385,7 @@
   padding: 2px 4px;
   min-height: 24px;
   height: auto;
-  font-size: 13px;
+  font-size: var(--fs-sm);
   font-family: inherit;
   background: transparent;
   flex: 1 1 60px;
@@ -395,7 +395,7 @@
 /* ── Hoja Documental Vanguard — Links, Tags & Stock Indicator ── */
 .ve-m2o-link {
   color: var(--color-blue);
-  font-weight: 600;
+  font-weight: var(--fw-semibold);
   text-decoration: none;
 }
 .ve-m2o-link:hover { text-decoration: underline; }
@@ -414,7 +414,7 @@
   border: 1px solid var(--color-blue-soft);
   color: var(--color-blue-dark);
   font-size: 11.5px;
-  font-weight: 600;
+  font-weight: var(--fw-semibold);
   margin-right: 4px;
 }
 .ve-stock-indicator {
@@ -463,7 +463,7 @@
   background: transparent;
   color: var(--color-muted);
   cursor: pointer;
-  font-weight: 500;
+  font-weight: var(--fw-medium);
   display: inline-flex;
   align-items: center;
   gap: 6px;
@@ -471,7 +471,7 @@
 .ve-detail-tab.active {
   color: var(--color-accent);
   border-bottom-color: var(--color-accent);
-  font-weight: 600;
+  font-weight: var(--fw-semibold);
 }
 .ve-tab-badge {
   font-size: 0.72rem;
@@ -497,7 +497,7 @@
   display: flex;
   flex-wrap: wrap;
   gap: 14px;
-  font-size: 11px;
+  font-size: var(--fs-2xs);
   color: var(--color-secondary);
 }
 .ve-chart-legend span {
@@ -565,8 +565,8 @@
 }
 .ve-col-menu-title {
   padding: 4px 8px 6px;
-  font-size: 11px;
-  font-weight: 600;
+  font-size: var(--fs-2xs);
+  font-weight: var(--fw-semibold);
   text-transform: uppercase;
   letter-spacing: 0.04em;
   color: var(--color-muted);

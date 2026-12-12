@@ -2,6 +2,7 @@
 @import url('./styles/tokens.css');
 @import url('./styles/layout.css');
 @import url('./styles/components.css');
+@import url('./styles/controls.css');
 @import url('./styles/engines.css');
 @import url('./styles/engines-doc.css');
 @import url('./styles/views.css');

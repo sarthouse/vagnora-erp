@@ -19,8 +19,8 @@
   padding: 10px 16px;
   margin-bottom: -1px;
   font-family: inherit;
-  font-size: 13px;
-  font-weight: 500;
+  font-size: var(--fs-sm);
+  font-weight: var(--fw-medium);
   cursor: pointer;
   transition: background 0.15s, color 0.15s, border-color 0.15s;
 }
@@ -36,7 +36,7 @@
   border-color: var(--color-border);
   border-bottom: 1px solid var(--color-surface);
   box-shadow: inset 0 2px 0 var(--color-accent);
-  font-weight: 600;
+  font-weight: var(--fw-semibold);
 }
 
 .config-tab-panel { display: none; }
@@ -58,7 +58,7 @@
 
 .perm-category-title {
   font-size: 11.5px;
-  font-weight: 700;
+  font-weight: var(--fw-bold);
   text-transform: uppercase;
   letter-spacing: 0.45px;
   color: var(--color-primary);
@@ -77,8 +77,8 @@
   display: flex;
   align-items: center;
   gap: 8px;
-  font-size: 13px;
-  font-weight: 400;
+  font-size: var(--fs-sm);
+  font-weight: var(--fw-normal);
   color: var(--color-text);
   cursor: pointer;
 }
@@ -97,20 +97,20 @@
   border-radius: 6px;
   background: var(--color-surface-alt);
   border: 1px solid var(--color-border);
-  font-size: 12px;
+  font-size: var(--fs-xs);
   color: var(--color-secondary);
 }
 
 .perm-group-chip strong {
   color: var(--color-primary);
-  font-weight: 600;
+  font-weight: var(--fw-semibold);
 }
 
 /* --- Módulo de Tareas (Calendario y alertas) --- */
 
 .is-overdue-text {
   color: var(--color-accent);
-  font-weight: 700;
+  font-weight: var(--fw-bold);
 }
 
 .cal-grid {
@@ -124,7 +124,7 @@
   padding: 8px;
   text-align: center;
   font-size: 0.78rem;
-  font-weight: 700;
+  font-weight: var(--fw-bold);
   background: var(--color-surface-alt);
   border-right: 1px solid var(--color-border);
   border-bottom: 1px solid var(--color-border);
@@ -149,7 +149,7 @@
   justify-content: space-between;
   align-items: center;
   font-size: 0.78rem;
-  font-weight: 600;
+  font-weight: var(--fw-semibold);
 }
 
 .cal-add-btn {
@@ -185,7 +185,7 @@
 
 .cal-task-pill.is-overdue {
   color: var(--color-accent);
-  font-weight: 600;
+  font-weight: var(--fw-semibold);
 }
 
 .img-thumb {
@@ -230,7 +230,7 @@
   background: transparent;
   color: var(--color-text);
   font-family: inherit;
-  font-size: 13px;
+  font-size: var(--fs-sm);
   cursor: pointer;
 }
 
@@ -243,12 +243,12 @@
   border-top: 1px solid var(--color-surface-alt);
   margin-top: 2px;
   color: var(--color-blue);
-  font-weight: 600;
+  font-weight: var(--fw-semibold);
 }
 
 .combo-empty {
   padding: 8px 10px;
-  font-size: 12px;
+  font-size: var(--fs-xs);
   color: var(--color-muted);
 }
 
@@ -281,8 +281,8 @@
   background: var(--color-primary);
   color: var(--color-surface);
   border: 2px solid var(--color-gold);
-  font-size: 13px;
-  font-weight: 600;
+  font-size: var(--fs-sm);
+  font-weight: var(--fw-semibold);
   text-decoration: none;
   box-shadow: 0 4px 12px rgba(15, 31, 42, 0.25);
 }
@@ -312,7 +312,7 @@
   right: 9px;
   top: 50%;
   transform: translateY(-50%);
-  font-size: 11px;
+  font-size: var(--fs-2xs);
   color: var(--color-muted);
   pointer-events: none;
 }
@@ -355,8 +355,8 @@
 
 .ve-gantt-header {
   background: var(--color-bg);
-  font-size: 11px;
-  font-weight: 600;
+  font-size: var(--fs-2xs);
+  font-weight: var(--fw-semibold);
   color: var(--color-secondary);
   position: sticky;
   top: 0;
@@ -377,7 +377,7 @@
 .ve-gantt-col-sub {
   padding-left: 34px;
   background: var(--color-bg-subtle);
-  font-size: 12px;
+  font-size: var(--fs-xs);
 }
 
 .ve-gantt-info-main {
@@ -401,7 +401,7 @@
   border-radius: 4px;
   width: 20px;
   height: 20px;
-  font-size: 11px;
+  font-size: var(--fs-2xs);
   line-height: 1;
   padding: 0;
   cursor: pointer;
@@ -430,7 +430,7 @@
 .ve-gantt-day-head.is-today {
   background: var(--color-blue-soft);
   color: var(--color-blue-dark);
-  font-weight: 700;
+  font-weight: var(--fw-bold);
 }
 
 .ve-gantt-timeline-track {
@@ -470,8 +470,8 @@
   display: flex;
   align-items: center;
   padding: 0 8px;
-  font-size: 11px;
-  font-weight: 600;
+  font-size: var(--fs-2xs);
+  font-weight: var(--fw-semibold);
   color: var(--color-surface);
   overflow: hidden;
   white-space: nowrap;
@@ -485,7 +485,7 @@
   height: 21px;
   border-radius: 4px;
   font-size: 10px;
-  font-weight: 500;
+  font-weight: var(--fw-medium);
   opacity: 0.92;
 }
 
@@ -518,7 +518,7 @@
   flex-wrap: wrap;
   gap: 16px;
   padding: 10px 14px;
-  font-size: 11px;
+  font-size: var(--fs-2xs);
   color: var(--color-secondary);
   background: var(--color-bg);
   border-top: 1px solid var(--color-border);
@@ -585,7 +585,7 @@
   min-width: 0;
 }
 .ve-dropzone-text strong {
-  font-size: 13px;
+  font-size: var(--fs-sm);
   color: var(--color-text);
   overflow: hidden;
   text-overflow: ellipsis;
@@ -657,7 +657,7 @@
   transform: translateY(-1px);
 }
 .pos-prod-name {
-  font-weight: 600;
+  font-weight: var(--fw-semibold);
   font-size: 0.9rem;
   line-height: 1.25;
 }
@@ -669,7 +669,7 @@
   color: var(--color-muted);
 }
 .pos-prod-price {
-  font-weight: 700;
+  font-weight: var(--fw-bold);
   font-size: 0.98rem;
   color: var(--color-primary);
 }
@@ -711,7 +711,7 @@
   flex: 1;
 }
 .pos-cart-name {
-  font-weight: 500;
+  font-weight: var(--fw-medium);
   font-size: 0.88rem;
   white-space: nowrap;
   overflow: hidden;
@@ -733,7 +733,7 @@
 .pos-cart-sub {
   min-width: 78px;
   text-align: right;
-  font-weight: 600;
+  font-weight: var(--fw-semibold);
   font-size: 0.88rem;
 }
 .pos-pay-box {
@@ -774,7 +774,7 @@
   width: 100%;
   padding: 12px;
   font-size: 1rem;
-  font-weight: 600;
+  font-weight: var(--fw-semibold);
 }
 .pos-empty {
   padding: 20px;
@@ -921,8 +921,8 @@
 }
 .perm-group-title {
   padding: 6px 12px;
-  font-size: 11px;
-  font-weight: 700;
+  font-size: var(--fs-2xs);
+  font-weight: var(--fw-bold);
   letter-spacing: 0.04em;
   color: var(--color-muted);
   background: var(--color-bg);

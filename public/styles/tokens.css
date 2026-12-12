@@ -25,6 +25,10 @@
   --fs-2xl: 24px;
   --lh-tight: 1.3;
   --lh-base: 1.5;
+  --fw-normal: 400;
+  --fw-medium: 500;
+  --fw-semibold: 600;
+  --fw-bold: 700;
 
   /* ---- Espaciado (base 4px) ---- */
   --sp-1: 4px;

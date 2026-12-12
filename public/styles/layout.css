@@ -16,8 +16,8 @@ body {
   font-feature-settings: "cv11", "ss03";
   background-color: var(--color-bg);
   color: var(--color-text);
-  font-size: 14px;
-  font-weight: 400;
+  font-size: var(--fs-md);
+  font-weight: var(--fw-normal);
   line-height: 1.5;
 }
 
@@ -71,7 +71,7 @@ body {
   border: 1px solid var(--glass-20);
   display: grid;
   place-items: center;
-  font-weight: 700;
+  font-weight: var(--fw-bold);
   font-size: 15px;
   letter-spacing: 0.5px;
 }
@@ -79,13 +79,13 @@ body {
 .brand h1 {
   margin: 0;
   font-size: 18px;
-  font-weight: 600;
+  font-weight: var(--fw-semibold);
   color: var(--color-surface);
 }
 
 .subtitle {
   margin: 0;
-  font-size: 12px;
+  font-size: var(--fs-xs);
   color: var(--color-border);
 }
 
@@ -113,8 +113,8 @@ body {
 }
 
 .kpi-value {
-  font-size: 16px;
-  font-weight: 600;
+  font-size: var(--fs-lg);
+  font-weight: var(--fw-semibold);
   color: var(--color-surface);
 }
 
@@ -145,8 +145,8 @@ body {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  font-size: 11px;
-  font-weight: 700;
+  font-size: var(--fs-2xs);
+  font-weight: var(--fw-bold);
   text-transform: uppercase;
   letter-spacing: 0.7px;
   color: var(--color-border);
@@ -162,7 +162,7 @@ body {
 
 .nav-group-title::after {
   content: '▸';
-  font-size: 11px;
+  font-size: var(--fs-2xs);
   transition: transform 0.18s ease;
   opacity: 0.75;
 }
@@ -204,8 +204,8 @@ body {
   justify-content: space-between;
   padding: 7px 10px 7px 12px;
   border-radius: 7px;
-  font-size: 13px;
-  font-weight: 500;
+  font-size: var(--fs-sm);
+  font-weight: var(--fw-medium);
   color: var(--color-border);
   user-select: none;
   transition: color 0.15s, background 0.15s;
@@ -215,7 +215,7 @@ body {
 
 .nav-subgroup-title::after {
   content: '▸';
-  font-size: 11px;
+  font-size: var(--fs-2xs);
   opacity: 0.7;
   transition: transform 0.15s;
 }
@@ -249,8 +249,8 @@ body {
   border-radius: 7px;
   border-left: 3px solid transparent;
   font-family: inherit;
-  font-size: 13px;
-  font-weight: 500;
+  font-size: var(--fs-sm);
+  font-weight: var(--fw-medium);
   color: var(--color-border);
   cursor: pointer;
   white-space: nowrap;
@@ -267,7 +267,7 @@ body {
   color: var(--color-gold);
   background: var(--glass-10);
   border-left-color: var(--color-gold);
-  font-weight: 600;
+  font-weight: var(--fw-semibold);
 }
 
 .sidebar-backdrop { display: none; }
@@ -319,8 +319,8 @@ body {
   margin-top: 0;
   padding: 5px 12px;
   border-radius: 999px;
-  font-size: 12px;
-  font-weight: 600;
+  font-size: var(--fs-xs);
+  font-weight: var(--fw-semibold);
   background: var(--color-surface-alt);
   color: var(--color-secondary);
   border: 1px solid var(--color-border);
@@ -350,7 +350,7 @@ body {
   border-radius: 8px;
   padding: 6px 10px;
   font-size: 12.5px;
-  font-weight: 600;
+  font-weight: var(--fw-semibold);
   width: 100%;
   max-width: 100%;
   cursor: pointer;
@@ -399,7 +399,7 @@ body {
   border: none;
   outline: none;
   background: transparent;
-  font-size: 14px;
+  font-size: var(--fs-md);
   color: var(--color-primary);
 }
 
@@ -428,7 +428,7 @@ body {
 .cmd-palette-item:hover, .cmd-palette-item.is-active { background: var(--color-surface-alt); }
 
 .cmd-palette-group {
-  font-size: 11px;
+  font-size: var(--fs-2xs);
   color: var(--color-secondary);
   background: var(--color-bg);
   padding: 2px 7px;
@@ -577,8 +577,8 @@ body {
   display: flex;
   flex-direction: column;
   gap: 4px;
-  font-size: 12px;
-  font-weight: 600;
+  font-size: var(--fs-xs);
+  font-weight: var(--fw-semibold);
   color: var(--color-secondary);
 }
 
