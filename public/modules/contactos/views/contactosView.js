@@ -2,7 +2,7 @@ import { api, toast } from '../../../lib/api.js';
 import { CANALES_COMUNICACION } from '../../../lib/ssotConstants.js';
 import { esc, fmtMoney, fmtDate, formatDocumento, renderActionBtn } from '../../../lib/format.js';
 import { navigate } from '../../../router.js';
-import { renderKpiStrip, renderFilterBar, renderDataTable, mountViewSchema, mountFormFields, showConfirmModal, showFormModal } from '../../../lib/engine/index.js';
+import { renderDataTable, mountViewSchema, mountFormFields, mountEntityView, showConfirmModal, showFormModal } from '../../../lib/engine/index.js';
 import { printCuentaCorriente, buildCuentaCorrienteMovimientos } from '../../tesoreria/print/cuentaCorrientePrint.js';
 import { fetchCustomFieldDefs, withCustomFieldColumns, renderCustomFieldsSection } from '../../../lib/customFieldsHelper.js';
 import { JURISDICCIONES_AR } from '../../../lib/jurisdicciones.js';
@@ -214,202 +214,180 @@ function buildContactoFormConfig({ contacto = null, terminosPago = [], metodosPa
 
 export async function renderContactosView() {
   const root = document.getElementById('app-view');
-  const [contactos, contactoCfDefs] = await Promise.all([
-    api('/api/contactos'),
-    fetchCustomFieldDefs('contactos'),
-  ]);
-  let filterRole = 'all';
-  let filterOrigen = '';
-  let filterCategoria = '';
-  let filterSaldo = '';
-  let search = '';
+  let contactoCfDefs = [];
 
-  const categoriasPresentes = [...new Set(
-    contactos.map(c => String(c.categoria || '').trim()).filter(Boolean),
-  )].sort((a, b) => a.localeCompare(b));
-
-  const getFiltered = () => {
-    const q = search.trim().toLowerCase();
-    return contactos.filter(c => {
-      if (filterRole === 'prov' && !c.es_proveedor) return false;
-      if (filterRole === 'taller' && !c.es_taller) return false;
-      if (filterRole === 'cli' && !c.es_cliente) return false;
-      if (filterOrigen === 'woo' && !c.woo_id) return false;
-      if (filterOrigen === 'meli' && !c.meli_buyer_id) return false;
-      if (filterOrigen === 'directo' && (c.woo_id || c.meli_buyer_id)) return false;
-      if (filterCategoria && String(c.categoria || '').trim() !== filterCategoria) return false;
-      if (filterSaldo === 'con_saldo' && Number(c.saldo_proveedor || 0) <= 0 && Number(c.saldo_cliente || 0) <= 0) return false;
-      if (q) {
-        const hay = `${c.nombre || ''} ${c.razon_social || ''} ${c.categoria || ''} ${c.contacto_nombre || ''} ${c.cuit || ''} ${c.direccion || ''} ${c.localidad || ''} ${c.provincia || ''} ${c.email || ''}`.toLowerCase();
-        if (!hay.includes(q)) return false;
-      }
-      return true;
-    });
-  };
-
-  root.innerHTML = `
-    <div class="page-header">
-      <div>
-        <h1>Contactos</h1>
-        <p class="muted">Modelo unificado de clientes, proveedores y talleres.</p>
-      </div>
-      <div class="actions">
-        <a href="/contactos/nuevo" data-link class="btn btn-primary">+ Nuevo Contacto</a>
-      </div>
-    </div>
-
-    <div id="con-kpis"></div>
-
-    <div class="card">
-      <div id="con-filters"></div>
-      <div id="con-table-wrap"></div>
-    </div>
-  `;
-
-  const totalProvSaldo = contactos.reduce((s, c) => s + (c.es_proveedor ? Number(c.saldo_proveedor || 0) : 0), 0);
-  const totalCliSaldo = contactos.reduce((s, c) => s + (c.es_cliente ? Number(c.saldo_cliente || 0) : 0), 0);
-  renderKpiStrip(root.querySelector('#con-kpis'), [
-    { label: 'Clientes / Proveedores / Talleres', value: `${contactos.filter(c => c.es_cliente).length} / ${contactos.filter(c => c.es_proveedor).length} / ${contactos.filter(c => c.es_taller).length}` },
-    { label: 'Saldo Proveedores', value: fmtMoney(totalProvSaldo), tone: totalProvSaldo > 0 ? 'accent' : 'default' },
-    { label: 'Saldo Clientes', value: fmtMoney(totalCliSaldo), tone: totalCliSaldo > 0 ? 'success' : 'default' },
-  ]);
-
-  const drawTable = () => {
-    const filtered = getFiltered();
-    renderDataTable(root.querySelector('#con-table-wrap'), {
-      rows: filtered,
-      tableKey: 'contactos_v2',
-      emptyText: 'No hay contactos para mostrar.',
-      exportFilename: `contactos_${new Date().toISOString().slice(0, 10)}.csv`,
-      // Sin bulk de eliminación a propósito: el borrado es individual y con
-      // guarda (solo contactos sin saldo), igual que en las demás fichas de datos maestros.
-      columns: [
-        ...withCustomFieldColumns('contactos', [
+  await mountEntityView(root, {
+    title: 'Contactos',
+    subtitle: 'Modelo unificado de clientes, proveedores y talleres.',
+    actions: [{ label: '+ Nuevo Contacto', primary: true, onClick: (ctl) => ctl.setMode('form') }],
+    modes: [{ id: 'list', label: 'Lista' }, { id: 'form', label: 'Nuevo' }],
+    stateKeys: ['search', 'rol', 'categoria', 'origen', 'saldo'],
+    initialState: { rol: 'all' },
+    list: {
+      load: async () => {
+        const [rows, cfDefs] = await Promise.all([
+          api('/api/contactos'),
+          fetchCustomFieldDefs('contactos'),
+        ]);
+        contactoCfDefs = cfDefs;
+        return rows;
+      },
+      applyFilters: (rows, st) => {
+        const q = String(st.search || '').trim().toLowerCase();
+        return rows.filter(c => {
+          if (st.rol === 'prov' && !c.es_proveedor) return false;
+          if (st.rol === 'taller' && !c.es_taller) return false;
+          if (st.rol === 'cli' && !c.es_cliente) return false;
+          if (st.origen === 'woo' && !c.woo_id) return false;
+          if (st.origen === 'meli' && !c.meli_buyer_id) return false;
+          if (st.origen === 'directo' && (c.woo_id || c.meli_buyer_id)) return false;
+          if (st.categoria && String(c.categoria || '').trim() !== st.categoria) return false;
+          if (st.saldo === 'con_saldo' && Number(c.saldo_proveedor || 0) <= 0 && Number(c.saldo_cliente || 0) <= 0) return false;
+          if (q) {
+            const hay = `${c.nombre || ''} ${c.razon_social || ''} ${c.categoria || ''} ${c.contacto_nombre || ''} ${c.cuit || ''} ${c.direccion || ''} ${c.localidad || ''} ${c.provincia || ''} ${c.email || ''}`.toLowerCase();
+            if (!hay.includes(q)) return false;
+          }
+          return true;
+        });
+      },
+      searchPlaceholder: 'Buscar nombre, razón social, CUIT o localidad...',
+      filters: (st, rows) => {
+        const categoriasPresentes = [...new Set(rows.map(c => String(c.categoria || '').trim()).filter(Boolean))]
+          .sort((a, b) => a.localeCompare(b));
+        return [
           {
-            label: 'Nombre',
-            render: c => `
-              <a href="/contactos/${c.id}" data-link class="link-primary"><strong>${esc(c.nombre)}</strong></a>
-              ${c.razon_social ? `<div class="muted text-2xs">${esc(c.razon_social)}</div>` : ''}
-            `,
+            name: 'rol',
+            value: st.rol || 'all',
+            options: [
+              { value: 'all', label: `Todos los roles (${rows.length})` },
+              { value: 'cli', label: 'Clientes' },
+              { value: 'prov', label: 'Proveedores' },
+              { value: 'taller', label: 'Talleres' },
+            ],
+          },
+          ...(categoriasPresentes.length ? [{
+            name: 'categoria',
+            value: st.categoria || '',
+            options: [
+              { value: '', label: 'Todas las categorías' },
+              ...categoriasPresentes.map(cat => ({ value: cat, label: cat })),
+            ],
+          }] : []),
+          {
+            name: 'origen',
+            value: st.origen || '',
+            options: [
+              { value: '', label: 'Todos los orígenes' },
+              { value: 'directo', label: 'Carga directa' },
+              { value: 'woo', label: 'WooCommerce' },
+              { value: 'meli', label: 'Mercado Libre' },
+            ],
           },
           {
-            label: 'Roles',
-            render: c => `
-              <div class="actions sx-e5491b">
-                ${c.es_proveedor ? '<span class="badge badge-confirmado">Proveedor</span>' : ''}
-                ${c.es_taller ? '<span class="badge badge-parcial">Taller</span>' : ''}
-                ${c.es_cliente ? '<span class="badge badge-ok">Cliente</span>' : ''}
-              </div>
-            `,
+            name: 'saldo',
+            value: st.saldo || '',
+            options: [
+              { value: '', label: 'Todos los saldos' },
+              { value: 'con_saldo', label: 'Con saldo pendiente' },
+            ],
           },
-          { key: 'categoria', label: 'Categoría', render: c => c.categoria ? `<span class="badge badge-muted">${esc(c.categoria)}</span>` : '<span class="muted">-</span>' },
-          { key: 'tipo_documento', label: 'Tipo Doc.', defaultHidden: true, render: c => c.cuit ? `<span class="badge badge-muted">${esc(c.tipo_documento || 'CUIT')}</span>` : '<span class="muted">-</span>' },
-          { key: 'cuit', label: 'Documento', render: c => esc(c.cuit || '-') },
-          { key: 'condicion_iva', label: 'Cond. IVA', render: c => esc(c.condicion_iva || '-') },
-          { key: 'telefono', label: 'Teléfono', render: c => esc(c.telefono || '-') },
-          { key: 'email', label: 'Email', render: c => esc(c.email || '-') },
+        ];
+      },
+      kpis: (rows) => {
+        const totalProvSaldo = rows.reduce((s, c) => s + (c.es_proveedor ? Number(c.saldo_proveedor || 0) : 0), 0);
+        const totalCliSaldo = rows.reduce((s, c) => s + (c.es_cliente ? Number(c.saldo_cliente || 0) : 0), 0);
+        return [
+          { label: 'Clientes / Proveedores / Talleres', value: `${rows.filter(c => c.es_cliente).length} / ${rows.filter(c => c.es_proveedor).length} / ${rows.filter(c => c.es_taller).length}` },
+          { label: 'Saldo Proveedores', value: fmtMoney(totalProvSaldo), tone: totalProvSaldo > 0 ? 'accent' : 'default' },
+          { label: 'Saldo Clientes', value: fmtMoney(totalCliSaldo), tone: totalCliSaldo > 0 ? 'success' : 'default' },
+        ];
+      },
+      table: () => ({
+        tableKey: 'contactos_v2',
+        emptyText: 'No hay contactos para mostrar.',
+        exportFilename: `contactos_${new Date().toISOString().slice(0, 10)}.csv`,
+        // Sin bulk de eliminación a propósito: el borrado es individual y con
+        // guarda (solo contactos sin saldo), igual que en las demás fichas de datos maestros.
+        columns: [
+          ...withCustomFieldColumns('contactos', [
+            {
+              label: 'Nombre',
+              render: c => `
+                <a href="/contactos/${c.id}" data-link class="link-primary"><strong>${esc(c.nombre)}</strong></a>
+                ${c.razon_social ? `<div class="muted text-2xs">${esc(c.razon_social)}</div>` : ''}
+              `,
+            },
+            {
+              label: 'Roles',
+              render: c => `
+                <div class="actions sx-e5491b">
+                  ${c.es_proveedor ? '<span class="badge badge-confirmado">Proveedor</span>' : ''}
+                  ${c.es_taller ? '<span class="badge badge-parcial">Taller</span>' : ''}
+                  ${c.es_cliente ? '<span class="badge badge-ok">Cliente</span>' : ''}
+                </div>
+              `,
+            },
+            { key: 'categoria', label: 'Categoría', render: c => c.categoria ? `<span class="badge badge-muted">${esc(c.categoria)}</span>` : '<span class="muted">-</span>' },
+            { key: 'tipo_documento', label: 'Tipo Doc.', defaultHidden: true, render: c => c.cuit ? `<span class="badge badge-muted">${esc(c.tipo_documento || 'CUIT')}</span>` : '<span class="muted">-</span>' },
+            { key: 'cuit', label: 'Documento', render: c => esc(c.cuit || '-') },
+            { key: 'condicion_iva', label: 'Cond. IVA', render: c => esc(c.condicion_iva || '-') },
+            { key: 'telefono', label: 'Teléfono', render: c => esc(c.telefono || '-') },
+            { key: 'email', label: 'Email', render: c => esc(c.email || '-') },
+            {
+              key: 'direccion',
+              label: 'Dirección',
+              render: c => {
+                const parts = [
+                  c.direccion || c.direccion_fiscal || '',
+                  [c.localidad, c.provincia].filter(Boolean).join(', '),
+                  c.codigo_postal ? `(${c.codigo_postal})` : '',
+                ].filter(Boolean);
+                return parts.length ? esc(parts.join(' · ')) : '<span class="muted">-</span>';
+              },
+            },
+            { key: 'saldo_proveedor', label: 'Saldo Prov.', align: 'right', defaultHidden: true, render: c => c.es_proveedor ? fmtMoney(c.saldo_proveedor) : '—' },
+            { key: 'saldo_cliente', label: 'Saldo Cli.', align: 'right', defaultHidden: true, render: c => c.es_cliente ? fmtMoney(c.saldo_cliente) : '—' },
+          ], contactoCfDefs),
           {
-            key: 'direccion',
-            label: 'Dirección',
+            label: 'Acciones',
             render: c => {
-              const parts = [
-                c.direccion || c.direccion_fiscal || '',
-                [c.localidad, c.provincia].filter(Boolean).join(', '),
-                c.codigo_postal ? `(${c.codigo_postal})` : '',
-              ].filter(Boolean);
-              return parts.length ? esc(parts.join(' · ')) : '<span class="muted">-</span>';
+              const sinSaldo = Number(c.saldo_cliente || 0) === 0 && Number(c.saldo_proveedor || 0) === 0;
+              return `
+                <div class="actions">
+                  ${renderActionBtn({ icon: 'print', title: 'Imprimir Cuenta Corriente', attrs: { 'data-print-cc': c.id } })}
+                  ${renderActionBtn({ icon: 'edit', title: 'Ver / Editar contacto', href: `/contactos/${c.id}` })}
+                  ${sinSaldo ? renderActionBtn({ icon: 'delete', title: 'Eliminar contacto', variant: 'danger', attrs: { 'data-del-con': c.id } }) : ''}
+                </div>
+              `;
             },
           },
-          { key: 'saldo_proveedor', label: 'Saldo Prov.', align: 'right', defaultHidden: true, render: c => c.es_proveedor ? fmtMoney(c.saldo_proveedor) : '—' },
-          { key: 'saldo_cliente', label: 'Saldo Cli.', align: 'right', defaultHidden: true, render: c => c.es_cliente ? fmtMoney(c.saldo_cliente) : '—' },
-        ], contactoCfDefs),
-        {
-          label: 'Acciones',
-          render: c => {
-            const sinSaldo = Number(c.saldo_cliente || 0) === 0 && Number(c.saldo_proveedor || 0) === 0;
-            return `
-              <div class="actions">
-                ${renderActionBtn({ icon: 'print', title: 'Imprimir Cuenta Corriente', attrs: { 'data-print-cc': c.id } })}
-                ${renderActionBtn({ icon: 'edit', title: 'Ver / Editar contacto', href: `/contactos/${c.id}` })}
-                ${sinSaldo ? renderActionBtn({ icon: 'delete', title: 'Eliminar contacto', variant: 'danger', attrs: { 'data-del-con': c.id } }) : ''}
-              </div>
-            `;
-          },
-        },
-      ],
-    });
-    root.querySelectorAll('[data-print-cc]').forEach(btn => btn.addEventListener('click', async () => {
-      try {
-        const data = await api(`/api/contactos/${btn.dataset.printCc}`);
-        await printCuentaCorriente(data);
-      } catch (err) { toast(err.message, true); }
-    }));
-    root.querySelectorAll('[data-del-con]').forEach(btn => btn.addEventListener('click', async () => {
-      if (!(await showConfirmModal('¿Eliminar este contacto?'))) return;
-      try {
-        await api(`/api/contactos/${btn.dataset.delCon}`, { method: 'DELETE' });
-        toast('Contacto eliminado');
-        await renderContactosView();
-      } catch (err) { toast(err.message, true); }
-    }));
-  };
-
-  renderFilterBar(root.querySelector('#con-filters'), {
-    searchValue: search,
-    searchPlaceholder: 'Buscar nombre, razón social, CUIT o localidad...',
-    filters: [
-      {
-        name: 'rol',
-        value: filterRole,
-        options: [
-          { value: 'all', label: `Todos los roles (${contactos.length})` },
-          { value: 'cli', label: 'Clientes' },
-          { value: 'prov', label: 'Proveedores' },
-          { value: 'taller', label: 'Talleres' },
         ],
+      }),
+      onMount: (host, _rows, { reload }) => {
+        host.querySelectorAll('[data-print-cc]').forEach(btn => btn.addEventListener('click', async () => {
+          try {
+            const data = await api(`/api/contactos/${btn.dataset.printCc}`);
+            await printCuentaCorriente(data);
+          } catch (err) { toast(err.message, true); }
+        }));
+        host.querySelectorAll('[data-del-con]').forEach(btn => btn.addEventListener('click', async () => {
+          if (!(await showConfirmModal('¿Eliminar este contacto?'))) return;
+          try {
+            await api(`/api/contactos/${btn.dataset.delCon}`, { method: 'DELETE' });
+            toast('Contacto eliminado');
+            await reload();
+          } catch (err) { toast(err.message, true); }
+        }));
       },
-      ...(categoriasPresentes.length ? [{
-        name: 'categoria',
-        value: filterCategoria,
-        options: [
-          { value: '', label: 'Todas las categorías' },
-          ...categoriasPresentes.map(cat => ({ value: cat, label: cat })),
-        ],
-      }] : []),
-      {
-        name: 'origen',
-        value: filterOrigen,
-        options: [
-          { value: '', label: 'Todos los orígenes' },
-          { value: 'directo', label: 'Carga directa' },
-          { value: 'woo', label: 'WooCommerce' },
-          { value: 'meli', label: 'Mercado Libre' },
-        ],
-      },
-      {
-        name: 'saldo',
-        value: filterSaldo,
-        options: [
-          { value: '', label: 'Todos los saldos' },
-          { value: 'con_saldo', label: 'Con saldo pendiente' },
-        ],
-      },
-    ],
-    onChange: (st) => {
-      search = st.search;
-      filterRole = st.rol || 'all';
-      filterOrigen = st.origen || '';
-      filterCategoria = st.categoria || '';
-      filterSaldo = st.saldo || '';
-      drawTable();
+    },
+    renderForm: async (host) => {
+      await renderContactoFormView({}, host);
     },
   });
-
-  drawTable();
 }
 
-export async function renderContactoFormView({ id } = {}) {
-  const root = document.getElementById('app-view');
+export async function renderContactoFormView({ id } = {}, container = null) {
+  const root = container || document.getElementById('app-view');
   const isEdit = Boolean(id);
   const [existing, allContactos, terminosPago, metodosPago, listasPrecios, usuarios, contactoCfDefs] = await Promise.all([
     isEdit ? api(`/api/contactos/${id}`) : Promise.resolve(null),
@@ -451,7 +429,7 @@ export async function renderContactoFormView({ id } = {}) {
       if (isEdit) {
         await api(`/api/contactos/${id}`, { method: 'PUT', body: JSON.stringify(payload) });
         toast('Contacto actualizado');
-        await renderContactoFormView({ id });
+        await renderContactoFormView({ id }, container);
       } else {
         const res = await api('/api/contactos', { method: 'POST', body: JSON.stringify(payload) });
         toast('Contacto creado');
@@ -788,7 +766,7 @@ export async function renderContactoFormView({ id } = {}) {
           await api('/api/contactos', { method: 'POST', body: JSON.stringify(body) });
           toast('Subcontacto agregado');
         }
-        await renderContactoFormView({ id });
+        await renderContactoFormView({ id }, container);
       } catch (err) { toast(err.message, true); }
     };
 
@@ -830,7 +808,7 @@ export async function renderContactoFormView({ id } = {}) {
           try {
             await api(`/api/contactos/${btn.dataset.delSub}`, { method: 'DELETE' });
             toast('Subcontacto eliminado');
-            await renderContactoFormView({ id });
+            await renderContactoFormView({ id }, container);
           } catch (err) { toast(err.message, true); }
         });
       });

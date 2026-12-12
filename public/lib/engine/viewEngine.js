@@ -1,8 +1,9 @@
 import { esc } from '../format.js';
+import { api } from '../api.js';
 import { mountAvatarUploader } from '../avatarUploader.js';
 import { mountCombobox, mountMultiSelect } from '../autocomplete.js';
 import { mountDetailView } from './detailEngine.js';
-import { mountPageView, renderFilterBar } from './layoutEngine.js';
+import { mountPageView, renderFilterBar, renderKpiStrip, renderViewSwitcher } from './layoutEngine.js';
 import { renderDataTable } from './tableEngine.js';
 
 /**
@@ -338,4 +339,185 @@ export function mountViewSchema(container, schema = {}) {
     state,
     getValues: () => ({ ...state }),
   };
+}
+
+/** Lee el estado inicial de la vista desde la URL (solo claves declaradas). */
+export function parseEntityUrlState(search, stateKeys = [], defaults = {}) {
+  const params = new URLSearchParams(search || '');
+  const out = { ...defaults };
+  for (const key of stateKeys) {
+    if (params.has(key)) out[key] = params.get(key);
+  }
+  return out;
+}
+
+/** Serializa el estado de la vista en la URL (solo claves declaradas no vacías). */
+export function buildEntityUrlSearch(state, stateKeys = []) {
+  const params = new URLSearchParams();
+  for (const key of stateKeys) {
+    const val = state?.[key];
+    if (val !== undefined && val !== null && val !== '') params.set(key, String(val));
+  }
+  return params.toString();
+}
+
+/**
+ * Vista por entidad (definición única): shell de página + modos conmutables
+ * (lista / formulario / personalizados) sobre un datasource común.
+ *
+ * def = {
+ *   title, subtitle, breadcrumb?,
+ *   actions?: [{ label, href?, onClick?, primary? }],
+ *   modes?: [{ id, label }],               // default: solo lista
+ *   initialMode?: string, stateKeys?: string[], initialState?: Object,
+ *   list: {
+ *     load?: async (state) => rows,        // default: api(def.endpoint)
+ *     applyFilters?: (rows, state) => rows,
+ *     filters?: (state, rows) => [{ name, value, options }],
+ *     searchPlaceholder?: string,
+ *     kpis?: (rows) => [{ label, value, tone? }],
+ *     table: Object | ((ctx) => Object),   // opciones de renderDataTable (sin rows)
+ *     onMount?: (rootEl, rows, ctx) => void,
+ *   },
+ *   renderForm?: async (host, ctx) => void, // modo 'form'
+ *   renderMode?: async (host, ctx) => void, // otros modos
+ * }
+ */
+export async function mountEntityView(container, def = {}) {
+  if (!container) return null;
+  const modes = (def.modes && def.modes.length ? def.modes : [{ id: 'list', label: 'Lista' }]);
+  const stateKeys = [...new Set(['mode', 'recordId', ...(def.stateKeys || [])])];
+  const defaults = { mode: def.initialMode || modes[0].id, search: '', ...(def.initialState || {}) };
+  const fromUrl = typeof window !== 'undefined'
+    ? parseEntityUrlState(window.location.search, stateKeys, defaults)
+    : defaults;
+  const state = { ...fromUrl };
+  if (!modes.some(m => m.id === state.mode)) state.mode = defaults.mode;
+
+  let allRows = [];
+
+  const syncUrl = () => {
+    if (typeof window === 'undefined' || typeof history === 'undefined') return;
+    const base = new URLSearchParams(window.location.search);
+    for (const key of stateKeys) base.delete(key);
+    for (const [key, val] of Object.entries(parseEntityUrlState(`?${buildEntityUrlSearch(state, stateKeys)}`, stateKeys, {}))) {
+      base.set(key, val);
+    }
+    const qs = base.toString();
+    history.replaceState(null, '', `${window.location.pathname}${qs ? `?${qs}` : ''}${window.location.hash || ''}`);
+  };
+
+  const shellHtml = () => `
+    <div id="ve-entity-header"></div>
+    <div id="ve-entity-kpis"></div>
+    <div id="ve-entity-switcher"></div>
+    <div id="ve-entity-mode-host"></div>
+  `;
+
+  const renderShell = () => {
+    const host = container.querySelector('#ve-entity-header');
+    if (!host) return;
+    if (state.mode === 'list') {
+      const actionsHtml = (def.actions || []).map((a, idx) => a.href
+        ? `<a href="${esc(a.href)}" data-link class="${a.primary ? 'btn btn-primary' : 'btn'}">${esc(a.label)}</a>`
+        : `<button type="button" class="btn ${a.primary ? 'btn-primary' : ''}" data-entity-action="${idx}">${esc(a.label)}</button>`).join('');
+      host.innerHTML = `
+        <div class="page-header">
+          <div>
+            ${def.breadcrumb ? `<div class="ve-detail-breadcrumb"><a href="${esc(def.breadcrumb.href)}" data-link>← ${esc(def.breadcrumb.label)}</a></div>` : ''}
+            <h1>${esc(def.title || '')}</h1>
+            ${def.subtitle ? `<p class="muted">${esc(def.subtitle)}</p>` : ''}
+          </div>
+          ${actionsHtml ? `<div class="actions">${actionsHtml}</div>` : ''}
+        </div>`;
+      host.querySelectorAll('[data-entity-action]').forEach(btn => {
+        btn.addEventListener('click', () => def.actions?.[Number(btn.dataset.entityAction)]?.onClick?.(controller));
+      });
+    } else {
+      host.innerHTML = '';
+    }
+    const sw = container.querySelector('#ve-entity-switcher');
+    if (sw && modes.length > 1) {
+      renderViewSwitcher(sw, {
+        modes,
+        active: state.mode,
+        onChange: (modeId) => setMode(modeId),
+      });
+    }
+  };
+
+  const drawList = async () => {
+    const host = container.querySelector('#ve-entity-mode-host');
+    if (!host) return;
+    const listDef = def.list || {};
+    try {
+      allRows = listDef.load ? await listDef.load(state) : await api(def.endpoint);
+      if (!Array.isArray(allRows)) allRows = allRows?.items || [];
+    } catch (err) {
+      host.innerHTML = `
+        <div class="card"><div class="card-body">
+          <div class="empty-state">${esc(err.message || 'No se pudieron cargar los datos.')}
+            <div class="mt-md"><button type="button" class="btn btn-sm" data-entity-retry>Reintentar</button></div>
+          </div>
+        </div></div>`;
+      host.querySelector('[data-entity-retry]')?.addEventListener('click', () => drawList());
+      return;
+    }
+    const filtered = listDef.applyFilters ? listDef.applyFilters(allRows, state) : allRows;
+    const kpiHost = container.querySelector('#ve-entity-kpis');
+    if (kpiHost && listDef.kpis) renderKpiStrip(kpiHost, listDef.kpis(allRows, state));
+    const filtersSpec = typeof listDef.filters === 'function' ? listDef.filters(state, allRows) : (listDef.filters || []);
+    host.innerHTML = `
+      <div class="card">
+        ${filtersSpec.length || listDef.searchPlaceholder !== false ? '<div id="ve-entity-filters"></div>' : ''}
+        <div id="ve-entity-table"></div>
+      </div>`;
+    if (filtersSpec.length || listDef.searchPlaceholder !== false) {
+      renderFilterBar(host.querySelector('#ve-entity-filters'), {
+        searchValue: state.search || '',
+        searchPlaceholder: listDef.searchPlaceholder || 'Buscar...',
+        filters: filtersSpec,
+        onChange: (st) => {
+          state.search = st.search || '';
+          for (const f of filtersSpec) state[f.name] = st[f.name] ?? '';
+          syncUrl();
+          drawList();
+        },
+      });
+    }
+    const tableOpts = typeof listDef.table === 'function'
+      ? listDef.table({ rows: filtered, allRows, state })
+      : (listDef.table || {});
+    renderDataTable(host.querySelector('#ve-entity-table'), { ...tableOpts, rows: filtered });
+    listDef.onMount?.(host, filtered, { reload: () => drawList(), state, setMode });
+  };
+
+  const drawForm = async () => {
+    const host = container.querySelector('#ve-entity-mode-host');
+    if (!host) return;
+    host.innerHTML = '';
+    await def.renderForm?.(host, { recordId: state.recordId || null, state, setMode, reload: () => drawList() });
+  };
+
+  async function setMode(modeId, extra = {}) {
+    state.mode = modeId;
+    if ('recordId' in extra) state.recordId = extra.recordId;
+    syncUrl();
+    renderShell();
+    const kpiHost = container.querySelector('#ve-entity-kpis');
+    if (kpiHost && state.mode !== 'list') kpiHost.innerHTML = '';
+    if (state.mode === 'list') await drawList();
+    else if (state.mode === 'form') await drawForm();
+    else await def.renderMode?.(container.querySelector('#ve-entity-mode-host'), { state, setMode, reload: () => drawList() });
+  }
+
+  const controller = { state, setMode, reload: () => drawList() };
+  container.innerHTML = shellHtml();
+  if (state.mode === 'list') {
+    renderShell();
+    await drawList();
+  } else {
+    await setMode(state.mode);
+  }
+  return controller;
 }
