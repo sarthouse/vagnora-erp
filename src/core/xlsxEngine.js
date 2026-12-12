@@ -271,6 +271,42 @@ export function writeXlsxBuffer(rows = [], { sheetName = 'Datos' } = {}) {
   ]);
 }
 
+/**
+ * Parsea texto CSV (coma o punto y coma, con comillas) a filas de strings.
+ * @param {string} text
+ * @returns {Array<Array<string>>}
+ */
+export function parseCsvRows(text) {
+  const limpio = String(text || '').replace(/^\uFEFF/, '');
+  if (!limpio.trim()) return [];
+  const primera = limpio.split(/\r?\n/)[0] || '';
+  const delim = (primera.match(/;/g) || []).length > (primera.match(/,/g) || []).length ? ';' : ',';
+  const filas = [];
+  let fila = [];
+  let celda = '';
+  let enComillas = false;
+  for (let i = 0; i < limpio.length; i++) {
+    const ch = limpio[i];
+    if (enComillas) {
+      if (ch === '"') {
+        if (limpio[i + 1] === '"') { celda += '"'; i++; }
+        else enComillas = false;
+      } else celda += ch;
+    } else if (ch === '"' && celda === '') {
+      enComillas = true;
+    } else if (ch === delim) {
+      fila.push(celda); celda = '';
+    } else if (ch === '\n') {
+      fila.push(celda); celda = '';
+      filas.push(fila); fila = [];
+    } else if (ch !== '\r') {
+      celda += ch;
+    }
+  }
+  if (celda !== '' || fila.length) { fila.push(celda); filas.push(fila); }
+  return filas.filter(f => f.some(c => String(c || '').trim() !== ''));
+}
+
 /** Convierte filas (arrays) en objetos usando la primera fila como encabezado. */
 export function filasToObjects(filas = []) {
   if (!Array.isArray(filas) || filas.length < 1) return [];

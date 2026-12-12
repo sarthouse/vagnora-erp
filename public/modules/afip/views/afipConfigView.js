@@ -1,8 +1,8 @@
 import { api, toast } from '../../../lib/api.js';
 import { ENTORNOS_AFIP } from '../../../lib/ssotConstants.js';
-import { esc } from '../../../lib/format.js';
+import { esc, fmtMoney } from '../../../lib/format.js';
 import { mountFileDropzone } from '../../../lib/avatarUploader.js';
-import { mountViewSchema, renderSpreadsheetTable, showConfirmModal } from '../../../lib/engine/index.js';
+import { mountViewSchema, renderSpreadsheetTable, renderDataTable, showConfirmModal } from '../../../lib/engine/index.js';
 
 let activeAfipTab = 'pv';
 
@@ -19,13 +19,15 @@ function renderCaiEstadoBadge(row) {
 
 export async function renderAfipConfigView() {
   const root = document.getElementById('app-view');
-  const [puntosVenta, afip, ubicaciones, cais, tiposComprobante, empresa] = await Promise.all([
+  const [puntosVenta, afip, ubicaciones, cais, tiposComprobante, empresa, vencimientosAfip, recibidosPendientes] = await Promise.all([
     api('/api/puntos-venta').catch(() => []),
     api('/api/afip/estado').catch(() => ({})),
     api('/api/ubicaciones').catch(() => []),
     api('/api/config/puntos-venta/cais').catch(() => []),
     api('/api/config/tipos-comprobante?activo=1').catch(() => []),
     api('/api/empresa').catch(() => ({})),
+    api('/api/afip/vencimientos?dias=90').catch(() => []),
+    api('/api/afip/comprobantes-recibidos?estado=pendiente').catch(() => []),
   ]);
 
   const ubicacionesActivas = (ubicaciones || []).filter(u => Number(u.activa ?? u.activo ?? 1) === 1);
@@ -43,7 +45,10 @@ export async function renderAfipConfigView() {
   }
   const tipoCbteOptions = Array.from(tipoCbteMap.values());
   const state = {
-    entorno: afip?.entorno || 'homologacion',
+    entorno: afip?.entorno || ENTORNOS_AFIP.HOMOLOGACION,
+    config_issues: afip?.config_issues || [],
+    cert_vencido: Boolean(afip?.cert_vencido),
+    cert_vence_en_dias: afip?.cert_vence_en_dias ?? null,
     cn: 'vanguard',
     tiene_crt: afip?.tiene_crt ? 'Cargado' : 'Pendiente',
     tiene_key: afip?.tiene_key ? 'Generada (RSA 2048)' : 'No generada',
@@ -285,6 +290,16 @@ export async function renderAfipConfigView() {
               panelEl.innerHTML = `
                 <div class="ve-doc-sheet mb-md">
                   <h2 class="ve-doc-sheet-title">Certificado Digital y Entorno ARCA</h2>
+                  ${(state.config_issues?.length || state.cert_vencido || (state.cert_vence_en_dias !== null && state.cert_vence_en_dias !== undefined && state.cert_vence_en_dias < 30) || state.entorno === ENTORNOS_AFIP.HOMOLOGACION) ? `
+                  <div class="actions mb-md">
+                    ${state.config_issues?.length ? `<span class="badge badge-warn">Falta configurar: ${esc(state.config_issues.join(', '))}</span>` : ''}
+                    ${state.cert_vencido ? '<span class="badge badge-danger">Certificado vencido</span>' : (state.cert_vence_en_dias !== null && state.cert_vence_en_dias !== undefined && state.cert_vence_en_dias < 30 ? `<span class="badge badge-danger">El certificado vence en ${esc(state.cert_vence_en_dias)} días</span>` : '')}
+                    ${state.entorno === ENTORNOS_AFIP.HOMOLOGACION ? '<span class="badge">Homologación: los comprobantes de prueba no tienen validez fiscal</span>' : ''}
+                  </div>` : ''}
+                  ${(vencimientosAfip || []).length ? `
+                  <div class="actions mb-md">
+                    ${vencimientosAfip.map(v => `<span class="badge ${v.estado === 'vencido' || v.estado === 'sin_configurar' ? 'badge-danger' : v.estado === 'por_vencer' ? 'badge-warn' : ''}">${esc(v.descripcion)}${v.fecha_vencimiento ? ` · vence ${esc(v.fecha_vencimiento)}` : ''}${v.dias_restantes !== null && v.dias_restantes !== undefined ? ` (${esc(v.dias_restantes)} días)` : ''}</span>`).join('')}
+                  </div>` : ''}
                   <div class="ve-doc-fields-grid">
                     <div class="ve-doc-field">
                       <label class="ve-doc-field-label" for="afip-entorno-sel">Entorno ARCA</label>
@@ -366,6 +381,122 @@ export async function renderAfipConfigView() {
                   await renderAfipConfigView();
                 } catch (err) { toast(err.message, true); }
               });
+            },
+          },
+          {
+            id: 'recibidos',
+            label: 'Comprobantes Recibidos',
+            badge: (recibidosPendientes || []).length || undefined,
+            onMount: async (panelEl) => {
+              panelEl.innerHTML = `
+                <div class="card mb-md">
+                  <h3 class="ve-doc-sheet-title mb-sm">Importar comprobantes recibidos desde ARCA</h3>
+                  <p class="muted text-sm">Descargá el archivo desde ARCA → Mis Comprobantes → Recibidos (CSV o Excel) y subilo acá. Los comprobantes que ya coinciden con una compra cargada se vinculan solos; el resto queda pendiente para crear la compra o ignorarlo. Al reimportar el mismo archivo no se duplica nada.</p>
+                  <div id="afip-cr-dropzone"></div>
+                  <div class="mt-sm">
+                    <button type="button" class="btn btn-primary btn-sm" id="btn-afip-cr-import" disabled>Importar comprobantes</button>
+                  </div>
+                </div>
+                <div class="card">
+                  <div class="card-header">
+                    <h3 class="ve-doc-sheet-title">Comprobantes recibidos</h3>
+                    <label class="text-sm">Estado
+                      <select id="afip-cr-estado" aria-label="Filtrar comprobantes recibidos por estado">
+                        <option value="">Todos</option>
+                        <option value="pendiente" selected>Pendientes</option>
+                        <option value="vinculado">Vinculados</option>
+                        <option value="ignorado">Ignorados</option>
+                      </select>
+                    </label>
+                  </div>
+                  <div id="afip-cr-table"></div>
+                </div>
+              `;
+
+              let pendingImport = null;
+              const importBtn = panelEl.querySelector('#btn-afip-cr-import');
+              const estadoSel = panelEl.querySelector('#afip-cr-estado');
+              const tableHost = panelEl.querySelector('#afip-cr-table');
+
+              const loadList = async () => {
+                const estado = estadoSel?.value || '';
+                const rows = await api(`/api/afip/comprobantes-recibidos${estado ? `?estado=${encodeURIComponent(estado)}` : ''}`).catch(() => []);
+                renderDataTable(tableHost, {
+                  emptyText: 'Sin comprobantes recibidos para este estado.',
+                  columns: [
+                    { label: 'Fecha', render: r => esc(r.fecha_emision || '-') },
+                    { label: 'Comprobante', render: r => `<strong>${esc(r.tipo_codigo || '')}</strong> ${esc(String(r.punto_venta || 0).padStart(4, '0'))}-${esc(String(r.numero || 0).padStart(8, '0'))}` },
+                    { label: 'Proveedor', render: r => `${esc(r.razon_social || '-')}<br><span class="muted text-xs">${esc(r.cuit_emisor || '')}</span>` },
+                    { label: 'Total', align: 'right', render: r => fmtMoney(r.total) },
+                    { label: 'IVA', align: 'right', render: r => fmtMoney(r.iva_total) },
+                    { label: 'Estado', align: 'center', render: r => r.estado === 'vinculado' ? '<span class="badge badge-ok">Vinculado</span>' : r.estado === 'ignorado' ? '<span class="badge badge-muted">Ignorado</span>' : '<span class="badge badge-warn">Pendiente</span>' },
+                    { label: 'Compra', render: r => r.compra_id ? `<a href="/compras/${r.compra_id}" data-link class="link-primary">${esc(r.compra_numero || ('Compra #' + r.compra_id))}</a>` : '-' },
+                    {
+                      label: 'Acciones',
+                      align: 'right',
+                      render: r => r.estado === 'pendiente'
+                        ? `<button type="button" class="btn btn-sm btn-primary" data-cr-crear="${r.id}">Crear compra</button> <button type="button" class="btn btn-sm" data-cr-ignorar="${r.id}">Ignorar</button>`
+                        : '-',
+                    },
+                  ],
+                  rows: rows || [],
+                });
+              };
+
+              mountFileDropzone(panelEl.querySelector('#afip-cr-dropzone'), {
+                label: 'Arrastrá el CSV o Excel exportado desde Mis Comprobantes, o hacé click',
+                hint: 'Archivos .csv o .xlsx exportados desde ARCA → Mis Comprobantes → Recibidos',
+                accept: '.csv,.xlsx',
+                readAsText: true,
+                readAsDataUrl: true,
+                onFileSelected: ({ file, text, dataUrl }) => {
+                  pendingImport = null;
+                  if (/\.csv$/i.test(file.name)) {
+                    pendingImport = { csvText: String(text || '') };
+                  } else if (/\.xlsx$/i.test(file.name)) {
+                    pendingImport = { archivo_base64: String(dataUrl || '').split(',')[1] || '' };
+                  } else {
+                    toast(`Extensión inválida (${file.name}). Usá el CSV o Excel exportado desde Mis Comprobantes.`, true);
+                  }
+                  if (importBtn) importBtn.disabled = !pendingImport;
+                },
+                onClear: () => {
+                  pendingImport = null;
+                  if (importBtn) importBtn.disabled = true;
+                },
+              });
+
+              importBtn?.addEventListener('click', async () => {
+                if (!pendingImport) return;
+                try {
+                  const res = await api('/api/afip/comprobantes-recibidos/importar', { method: 'POST', body: JSON.stringify(pendingImport) });
+                  toast(`Importación lista: ${res.creados} nuevos, ${res.duplicados} duplicados, ${res.vinculados} vinculados a compras`);
+                  pendingImport = null;
+                  if (importBtn) importBtn.disabled = true;
+                  await loadList();
+                } catch (err) { toast(err.message, true); }
+              });
+
+              estadoSel?.addEventListener('change', () => loadList());
+
+              tableHost?.addEventListener('click', async (e) => {
+                const crearBtn = e.target.closest?.('[data-cr-crear]');
+                const ignorarBtn = e.target.closest?.('[data-cr-ignorar]');
+                try {
+                  if (crearBtn) {
+                    const res = await api(`/api/afip/comprobantes-recibidos/${crearBtn.dataset.crCrear}/crear-compra`, { method: 'POST', body: '{}' });
+                    toast(res?.creado ? 'Compra creada desde el comprobante recibido' : 'Este comprobante ya estaba vinculado a una compra');
+                    await loadList();
+                  } else if (ignorarBtn) {
+                    if (!(await showConfirmModal('¿Ignorar este comprobante recibido? No se creará ninguna compra desde él.'))) return;
+                    await api(`/api/afip/comprobantes-recibidos/${ignorarBtn.dataset.crIgnorar}/ignorar`, { method: 'PUT', body: '{}' });
+                    toast('Comprobante ignorado');
+                    await loadList();
+                  }
+                } catch (err) { toast(err.message, true); }
+              });
+
+              await loadList();
             },
           },
         ],

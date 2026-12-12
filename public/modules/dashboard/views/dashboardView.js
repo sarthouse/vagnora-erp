@@ -197,6 +197,14 @@ export async function renderDashboardView() {
 
       <div class="card">
         <div class="card-header">
+          <h2>Vencimientos AFIP (${(d.vencimientos_afip || []).length})</h2>
+          <a href="/config/afip" data-link class="btn btn-sm">Configurar AFIP</a>
+        </div>
+        <div id="dash-venc-afip"></div>
+      </div>
+
+      <div class="card">
+        <div class="card-header">
           <h2>Órdenes de Producción Activas</h2>
           <a href="/ordenes" data-link class="btn btn-sm">Ver todas</a>
         </div>
@@ -263,6 +271,17 @@ export async function renderDashboardView() {
         { label: 'Mínimo', align: 'right', render: r => `${fmtNum(r.stock_minimo)}` },
       ],
       rows: d.stock_bajo_minimo || [],
+    });
+
+    renderDataTable(root.querySelector('#dash-venc-afip'), {
+      emptyText: 'Sin vencimientos AFIP en los próximos 30 días.',
+      columns: [
+        { label: 'Tipo', render: r => `<span class="badge ${r.dias_restantes !== null && r.dias_restantes !== undefined && r.dias_restantes < 0 ? 'badge-danger' : r.dias_restantes !== null && r.dias_restantes !== undefined && r.dias_restantes <= 30 ? 'badge-warn' : ''}">${esc(r.tipo === 'cai' ? 'CAI' : 'Certificado')}</span>` },
+        { label: 'Descripción', render: r => esc(r.descripcion || '-') },
+        { label: 'Vence', align: 'right', render: r => esc(r.fecha_vencimiento || 'Sin configurar') },
+        { label: 'Días', align: 'right', render: r => r.dias_restantes === null || r.dias_restantes === undefined ? '-' : fmtNum(r.dias_restantes) },
+      ],
+      rows: d.vencimientos_afip || [],
     });
 
     renderDataTable(root.querySelector('#dash-ordenes'), {

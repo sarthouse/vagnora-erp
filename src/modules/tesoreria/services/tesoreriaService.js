@@ -28,6 +28,7 @@ import {
 } from './cuentasService.js';
 import { listPagos } from './pagosService.js';
 import { listCobros } from './cobrosService.js';
+import { getVencimientosAfip } from '../../afip/services/afipService.js';
 
 export {
   registrarAsiento,
@@ -402,6 +403,9 @@ export function getDashboardSummary({ periodo = 'mes', desde = '', hasta = '' } 
       modelo_nombre: o.plantilla_nombre || '',
     }));
 
+  let vencimientos_afip = [];
+  try { vencimientos_afip = getVencimientosAfip({ dias: 30 }); } catch { vencimientos_afip = []; }
+
   return {
     ...flujo,
     periodo: rango,
@@ -410,6 +414,7 @@ export function getDashboardSummary({ periodo = 'mes', desde = '', hasta = '' } 
     borradores,
     stock_bajo_minimo,
     ordenes_activas_list,
+    vencimientos_afip,
   };
 }
 

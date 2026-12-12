@@ -3,6 +3,7 @@ import * as customFieldSvc from '../services/customFieldService.js';
 import * as importSvc from '../../exchange/services/importService.js';
 import * as jsonExSvc from '../../exchange/services/jsonExchangeService.js';
 import * as afipSvc from '../../afip/services/afipService.js';
+import * as compRecSvc from '../../afip/services/comprobantesRecibidosService.js';
 import * as smtpSvc from '../services/smtpService.js';
 import * as apiKeySvc from '../services/apiKeyService.js';
 import * as webhookSvc from '../services/webhookService.js';
@@ -173,6 +174,19 @@ const router = createRouter()
     try { return await afipSvc.checkEstadoAfip(); }
     catch (e) { e.status = 502; throw e; }
   })
+  .get('/api/afip/vencimientos', ({ query }) => afipSvc.getVencimientosAfip({ dias: Number(query.get('dias') || 30) }))
+  .get('/api/afip/comprobantes-recibidos', ({ query }) => compRecSvc.listComprobantesRecibidos({
+    estado: query.get('estado') || '',
+    desde: query.get('desde') || '',
+    hasta: query.get('hasta') || '',
+  }))
+  .post('/api/afip/comprobantes-recibidos/importar', ({ body }) => compRecSvc.importarComprobantesRecibidos({
+    csvText: body.csvText || body.contenido || '',
+    archivo_base64: body.archivo_base64 || '',
+  }), { status: 200, maxBytes: 12e6 })
+  .put('/api/afip/comprobantes-recibidos/:id/vincular', ({ params, body, user }) => compRecSvc.vincularComprobanteRecibido(Number(params.id), body || {}, user))
+  .put('/api/afip/comprobantes-recibidos/:id/ignorar', ({ params, user }) => compRecSvc.ignorarComprobanteRecibido(Number(params.id), user))
+  .post('/api/afip/comprobantes-recibidos/:id/crear-compra', ({ params, body, user }) => compRecSvc.crearCompraDesdeComprobanteRecibido(Number(params.id), body || {}, user), { status: 200 })
   .get('/api/afip/padron/:cuit', ({ params }) => afipSvc.consultarPadronAfip(params.cuit))
   .get('/api/afip/xml/:id/download', ({ res, params, query }) => {
     const log = orNotFound(afipSvc.getAfipXmlLogById(Number(params.id)), 'Registro XML no encontrado');

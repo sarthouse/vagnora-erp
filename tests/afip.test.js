@@ -10,6 +10,8 @@ import * as contactoSvc from '../src/modules/contactos/services/contactoService.
 import * as ventaSvc from '../src/modules/ventas/services/ventaService.js';
 import { signLoginTicketRequest, parseCertificateInfo } from '../src/modules/afip/services/afipCrypto.js';
 import * as afipSvc from '../src/modules/afip/services/afipService.js';
+import * as compRecSvc from '../src/modules/afip/services/comprobantesRecibidosService.js';
+import { createCompra } from '../src/modules/compras/services/compraService.js';
 
 const empresaRepo = new BaseRepository({ model: MODELS.empresa_config });
 const puntoVentaRepo = new BaseRepository({ model: MODELS.puntos_venta });
@@ -613,5 +615,139 @@ test('WSFEv1 Matriz Comprobantes: FA-B/C, NC-A/B/C y ND-A/B/C con CbtesAsoc y pe
     } finally {
       globalThis.fetch = origFetch;
     }
+  });
+});
+
+const CSV_RECIBIDOS = [
+  'Fecha;Tipo de Comprobante;Punto de Venta;Número;CUIT;Denominación;Neto Gravado;IVA 21%;Otros Tributos;Importe Total;CAE',
+  '05/12/2026;Factura A;0003;00000123;20-30111222-3;Proveedor Uno SA;10000,00;2100,00;0,00;12100,00;12345678901234',
+  '06/12/2026;Factura B;0002;00000456;27-20999888-1;Proveedor Dos SRL;5000,00;0,00;100,00;5100,00;12345678901235',
+].join('\n');
+
+test('AFIP Mis Comprobantes: importar CSV ARCA, deduplicar y crear compra desde pendiente', async () => {
+  await withIsolatedDb(async () => {
+    const imp1 = compRecSvc.importarComprobantesRecibidos({ csvText: CSV_RECIBIDOS });
+    assert.equal(imp1.creados, 2);
+    assert.equal(imp1.duplicados, 0);
+
+    const imp2 = compRecSvc.importarComprobantesRecibidos({ csvText: CSV_RECIBIDOS });
+    assert.equal(imp2.creados, 0);
+    assert.equal(imp2.duplicados, 2);
+
+    const pendientes = compRecSvc.listComprobantesRecibidos({ estado: 'pendiente' });
+    assert.equal(pendientes.length, 2);
+    const filaA = pendientes.find(f => f.tipo_codigo === 'FA-A');
+    assert.ok(filaA);
+    assert.equal(Number(filaA.total), 12100);
+    assert.equal(Number(filaA.neto), 10000);
+    assert.equal(Number(filaA.iva_total), 2100);
+    assert.equal(filaA.cuit_emisor, '20301112223');
+
+    const res = await compRecSvc.crearCompraDesdeComprobanteRecibido(filaA.id);
+    assert.equal(res.creado, true);
+    assert.ok(res.compra_id);
+
+    const compraRepo = new BaseRepository({ model: MODELS.compras });
+    const compra = compraRepo.findById(res.compra_id);
+    assert.equal(compra.numero, 'FA-A 0003-00000123');
+    assert.equal(Number(compra.total), 12100);
+    assert.equal(compra.cae, '12345678901234');
+
+    const contactoRepo = new BaseRepository({ model: MODELS.contactos });
+    const proveedor = contactoRepo.findById(compra.contacto_id);
+    assert.equal(String(proveedor.cuit).replace(/\D/g, ''), '20301112223');
+    assert.equal(proveedor.nombre, 'Proveedor Uno SA');
+
+    const trasCrear = compRecSvc.listComprobantesRecibidos({ estado: 'vinculado' });
+    assert.equal(trasCrear.length, 1);
+    assert.equal(trasCrear[0].compra_id, res.compra_id);
+
+    const filaB = compRecSvc.listComprobantesRecibidos({ estado: 'pendiente' }).find(f => f.tipo_codigo === 'FA-B');
+    assert.ok(filaB);
+    assert.equal(Number(filaB.otros_tributos), 100);
+    compRecSvc.ignorarComprobanteRecibido(filaB.id);
+    assert.equal(compRecSvc.listComprobantesRecibidos({ estado: 'pendiente' }).length, 0);
+    await assert.rejects(() => compRecSvc.crearCompraDesdeComprobanteRecibido(filaB.id), /ignorado/);
+  });
+});
+
+test('AFIP Mis Comprobantes: vincula solo contra compra existente con mismo numero y total', async () => {
+  await withIsolatedDb(async () => {
+    const contactoId = contactoSvc.createContacto({ nombre: 'Proveedor Uno SA', cuit: '20-30111222-3', es_proveedor: 1 });
+    const compraId = createCompra({
+      contacto_id: contactoId,
+      fecha: '2026-12-05',
+      numero: 'FA-A 0003-00000123',
+      tipo_comprobante: 'FA-A',
+      caracter: 'fiscal',
+      clase_documento: 'factura',
+      estado: 'Confirmado',
+      lineas: [{
+        descripcion: 'Compra previa',
+        cantidad: 1,
+        precio_unitario: 10000,
+        alicuota_iva: 21,
+      }],
+    });
+    assert.ok(compraId);
+
+    const imp = compRecSvc.importarComprobantesRecibidos({ csvText: CSV_RECIBIDOS });
+    assert.equal(imp.creados, 2);
+    assert.equal(imp.vinculados, 1);
+
+    const vinculados = compRecSvc.listComprobantesRecibidos({ estado: 'vinculado' });
+    assert.equal(vinculados.length, 1);
+    assert.equal(vinculados[0].compra_id, compraId);
+  });
+});
+
+test('AFIP vencimientos: certificado sin configurar y CAIs vencidos/por vencer', async () => {
+  await withIsolatedDb(async () => {
+    const sinCert = afipSvc.getVencimientosAfip({ dias: 30 })
+      .find(v => v.tipo === 'certificado');
+    assert.ok(sinCert);
+    assert.equal(sinCert.estado, 'sin_configurar');
+
+    const pvId = puntoVentaRepo.query().where('numero', 1).get()?.id
+      || puntoVentaRepo.create({ numero: 9999, nombre: 'PV 9999', es_electronica: 1, activo: 1 });
+    const caiRepo = new BaseRepository({ model: MODELS.punto_venta_cais });
+    const hoy = new Date();
+    const iso = (d) => { const x = new Date(hoy); x.setDate(x.getDate() + d); return x.toISOString().slice(0, 10); };
+    caiRepo.create({
+      punto_venta_id: pvId,
+      tipo_comprobante_code: 'FA-A',
+      cai: '71234567890123',
+      fecha_vencimiento: iso(-2),
+      numero_desde: 1,
+      numero_hasta: 999,
+      activo: 1,
+    });
+    caiRepo.create({
+      punto_venta_id: pvId,
+      tipo_comprobante_code: 'FA-B',
+      cai: '71234567890124',
+      fecha_vencimiento: iso(10),
+      numero_desde: 1,
+      numero_hasta: 999,
+      activo: 1,
+    });
+    caiRepo.create({
+      punto_venta_id: pvId,
+      tipo_comprobante_code: 'FA-C',
+      cai: '71234567890125',
+      fecha_vencimiento: iso(200),
+      numero_desde: 1,
+      numero_hasta: 999,
+      activo: 1,
+    });
+
+    const vencs = afipSvc.getVencimientosAfip({ dias: 30 });
+    const caiVencido = vencs.find(v => v.tipo === 'cai' && v.dias_restantes === -2);
+    assert.ok(caiVencido);
+    assert.equal(caiVencido.estado, 'vencido');
+    const caiPorVencer = vencs.find(v => v.tipo === 'cai' && v.dias_restantes === 10);
+    assert.ok(caiPorVencer);
+    assert.equal(caiPorVencer.estado, 'por_vencer');
+    assert.equal(vencs.some(v => v.descripcion.includes('FA-C')), false);
   });
 });

@@ -25,6 +25,7 @@ const ventaImpuestoRepo = new BaseRepository({ model: MODELS.venta_impuestos });
 const asientoRepo = new BaseRepository({ model: MODELS.asientos });
 const tipoComprobanteRepo = new BaseRepository({ model: MODELS.tipos_comprobante });
 const afipXmlLogRepo = new BaseRepository({ model: MODELS.afip_xml_logs });
+const caiRepo = new BaseRepository({ model: MODELS.punto_venta_cais });
 
 const ENDPOINTS = {
   homologacion: {
@@ -278,6 +279,9 @@ export function getAfipStatus() {
     }
   }
   const cuitDigits = String(row.cuit || '').replace(/\D/g, '');
+  const certVenceEnDias = certInfo?.validTo && Number.isFinite(Date.parse(certInfo.validTo))
+    ? Math.floor((Date.parse(certInfo.validTo) - Date.now()) / 86400000)
+    : null;
   const missing = [];
   if (cuitDigits.length !== 11) missing.push('CUIT de empresa (11 dígitos)');
   if (!row.afip_private_key) missing.push('clave privada');
@@ -292,9 +296,71 @@ export function getAfipStatus() {
     tiene_crt: Boolean(row.afip_crt),
     cert_info: certInfo,
     cert_error: certError,
+    cert_vence_en_dias: certVenceEnDias,
+    cert_vencido: Boolean(certInfo && certInfo.vigente === false),
     configurado: missing.length === 0,
     config_issues: missing,
   };
+}
+
+/**
+ * Próximos vencimientos AFIP (certificado digital + CAI de puntos de venta)
+ * dentro de la ventana pedida, incluyendo ya vencidos.
+ * @param {{ dias?: number }} [opts]
+ * @returns {Array<object>}
+ */
+export function getVencimientosAfip({ dias = 30 } = {}) {
+  const hoyIso = new Date().toISOString().slice(0, 10);
+  const limiteDate = new Date(`${hoyIso}T00:00:00Z`);
+  limiteDate.setUTCDate(limiteDate.getUTCDate() + Math.max(0, Number(dias || 30)));
+  const limiteIso = limiteDate.toISOString().slice(0, 10);
+  const diasRestantes = (iso) => Math.ceil((Date.parse(`${iso}T00:00:00Z`) - Date.parse(`${hoyIso}T00:00:00Z`)) / 86400000);
+  const out = [];
+
+  const status = getAfipStatus();
+  if (status.cert_info?.validTo) {
+    const vence = String(status.cert_info.validTo).slice(0, 10);
+    const restan = diasRestantes(vence);
+    if (restan <= Number(dias || 30)) {
+      out.push({
+        tipo: 'certificado',
+        descripcion: 'Certificado digital AFIP',
+        fecha_vencimiento: vence,
+        dias_restantes: restan,
+        estado: restan < 0 ? 'vencido' : restan <= 30 ? 'por_vencer' : 'vigente',
+      });
+    }
+  } else {
+    out.push({
+      tipo: 'certificado',
+      descripcion: status.config_issues?.length ? 'Certificado AFIP sin configurar' : 'Certificado AFIP',
+      fecha_vencimiento: '',
+      dias_restantes: null,
+      estado: 'sin_configurar',
+    });
+  }
+
+  const cais = caiRepo.query('c')
+    .select('c.*, pv.numero AS punto_venta_numero')
+    .leftJoin('puntos_venta', 'pv', 'pv.id', 'c.punto_venta_id')
+    .where('c.activo', 1)
+    .all();
+  for (const cai of cais) {
+    const vence = String(cai.fecha_vencimiento || '').slice(0, 10);
+    if (!vence) continue;
+    const restan = diasRestantes(vence);
+    if (restan > Number(dias || 30)) continue;
+    out.push({
+      tipo: 'cai',
+      descripcion: `CAI ${cai.tipo_comprobante_code || ''} PV ${cai.punto_venta_numero || cai.punto_venta_id || ''}`.trim(),
+      fecha_vencimiento: vence,
+      dias_restantes: restan,
+      estado: restan < 0 ? 'vencido' : 'por_vencer',
+      cai_id: cai.id,
+    });
+  }
+
+  return out.sort((a, b) => String(a.fecha_vencimiento || '9999').localeCompare(String(b.fecha_vencimiento || '9999')));
 }
 
 export function assertAfipEntornoConfigurado() {
