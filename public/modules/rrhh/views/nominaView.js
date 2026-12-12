@@ -29,7 +29,7 @@ export async function renderNominaView({ section, defaultTab = 'liquidaciones' }
     if (activeSection === 'empleados') {
       const [empleados, plan, empCfDefs] = await Promise.all([
         api('/api/nomina/empleados').catch(() => []),
-        api('/api/contabilidad/plan-cuentas').catch(() => []),
+        api('/api/tesoreria/plan-cuentas').catch(() => []),
         fetchCustomFieldDefs('empleados').catch(() => []),
       ]);
       const activos = empleados.filter(e => Number(e.activo) !== 0);
