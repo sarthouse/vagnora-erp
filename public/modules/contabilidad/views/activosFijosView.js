@@ -37,7 +37,7 @@ export async function renderActivosFijosView() {
         submitText: 'Confirmar y Contabilizar',
         initialState: { periodo: defaultPeriodo, fecha: hoy },
         fields: [
-          { name: 'periodo', label: 'Período (YYYY-MM) *', type: 'text', required: true, placeholder: '2026-11' },
+          { name: 'periodo', label: 'Período *', type: 'month', required: true },
           { name: 'fecha', label: 'Fecha del Asiento *', type: 'date', required: true },
         ],
         onSubmit: async (data) => {

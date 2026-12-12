@@ -57,7 +57,7 @@ export async function renderEmpleadoDetalleView(params = {}) {
           fecha_pago: new Date().toISOString().slice(0, 10),
         },
         fields: [
-          { name: 'periodo', label: 'Período (YYYY-MM) *', type: 'text', required: true },
+          { name: 'periodo', label: 'Período *', type: 'month', required: true },
           {
             name: 'tipo_liquidacion',
             label: 'Tipo de Liquidación',

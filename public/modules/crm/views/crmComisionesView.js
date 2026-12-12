@@ -79,7 +79,7 @@ export async function renderCrmComisionesView() {
                     { value: 'proveedor', label: 'Cuenta Corriente Proveedor (Comisionistas Externos)' },
                   ],
                 },
-                { name: 'periodo', label: 'Período (YYYY-MM)', value: new Date().toISOString().slice(0, 7) },
+                { name: 'periodo', label: 'Período', type: 'month', value: new Date().toISOString().slice(0, 7) },
               ],
             });
             if (!vals) return;

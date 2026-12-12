@@ -46,8 +46,8 @@ export async function renderLiquidacionDetalleView(params = {}) {
           <div class="ve-doc-sheet-title">Nueva Liquidación</div>
           <div class="ve-doc-fields-grid">
             <div class="ve-doc-field">
-              <label class="ve-doc-field-label">Período (YYYY-MM) *</label>
-              <div class="ve-doc-field-ctrl"><input type="text" name="periodo" value="${esc(periodoDef)}" required /></div>
+              <label class="ve-doc-field-label">Período *</label>
+              <div class="ve-doc-field-ctrl"><input type="month" name="periodo" value="${esc(periodoDef)}" required /></div>
             </div>
             <div class="ve-doc-field">
               <label class="ve-doc-field-label">Tipo de Liquidación</label>

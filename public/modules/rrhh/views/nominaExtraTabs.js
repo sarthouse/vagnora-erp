@@ -282,7 +282,7 @@ export async function mountEntradasTrabajoSection(hostEl, { empleados = [] } = {
             options: activos.map((e) => ({ value: String(e.id), label: `${e.apellido || ''} ${e.nombre || ''}`.trim() })),
           },
           { name: 'fecha', label: 'Fecha *', type: 'date', required: true, value: hoy },
-          { name: 'periodo', label: 'Período (YYYY-MM) *', required: true, value: hoy.slice(0, 7) },
+          { name: 'periodo', label: 'Período *', type: 'month', required: true, value: hoy.slice(0, 7) },
           {
             name: 'tipo',
             label: 'Tipo *',

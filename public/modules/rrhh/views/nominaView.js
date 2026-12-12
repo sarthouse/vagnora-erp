@@ -301,7 +301,7 @@ export async function renderNominaView({ section, defaultTab = 'liquidaciones' }
               <label><span>ART Cuota Fija ($)</span><input type="number" step="0.01" min="0" name="nomina_art_fija" value="${Number(params.nomina_art_fija || 0)}" /></label>
               <label><span>ART Alícuota Variable (%)</span><input type="number" step="0.01" min="0" name="nomina_art_pct" value="${Number(params.nomina_art_pct || 0)}" /></label>
               <label><span>SCVO por Empleado ($)</span><input type="number" step="0.01" min="0" name="nomina_scvo_monto" value="${Number(params.nomina_scvo_monto || 0)}" /></label>
-              <label><span>Últ. Depósito Período</span><input type="text" name="nomina_ultimo_dep_periodo" placeholder="2026-10" value="${esc(params.nomina_ultimo_dep_periodo || '')}" /></label>
+              <label><span>Últ. Depósito Período</span><input type="month" name="nomina_ultimo_dep_periodo" value="${esc(params.nomina_ultimo_dep_periodo || '')}" /></label>
               <label><span>Últ. Depósito Fecha</span><input type="date" name="nomina_ultimo_dep_fecha" value="${esc(params.nomina_ultimo_dep_fecha || '')}" /></label>
               <label><span>Banco Depósito Aportes</span><input type="text" name="nomina_ultimo_dep_banco" placeholder="Banco Nación / Galicia" value="${esc(params.nomina_ultimo_dep_banco || '')}" /></label>
               <div class="full modal-footer"><button type="submit" class="btn btn-primary">Guardar Parámetros Previsionales</button></div>

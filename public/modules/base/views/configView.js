@@ -211,7 +211,7 @@ export async function renderConfigView() {
                         { name: 'print_mostrar_logo', label: 'Mostrar logo en PDF', type: 'checkbox' },
                         { name: 'print_modo_economico', label: 'Modo tinta económico', type: 'checkbox' },
                         { name: 'print_pie_comprobante', label: 'Pie fijo en comprobantes', type: 'text', full: true },
-                        { name: 'lct_ultimo_deposito_periodo', label: 'Últ. Depósito LCT (Período)', type: 'text', placeholder: '2026-10' },
+                        { name: 'lct_ultimo_deposito_periodo', label: 'Últ. Depósito LCT (Período)', type: 'month' },
                         { name: 'lct_ultimo_deposito_fecha', label: 'Últ. Depósito LCT (Fecha)', type: 'date' },
                         { name: 'lct_ultimo_deposito_banco', label: 'Últ. Depósito LCT (Banco)', type: 'text' },
                         {
