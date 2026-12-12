@@ -9,8 +9,8 @@ import { ENV } from '../config/env.js';
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const defaultDbDir = path.join(__dirname, '..', '..', 'db');
 export const DB_DIR = ENV.DB_DIR
-  ? (ENV.IS_TEST && ENV.DB_DIR === defaultDbDir ? path.join(os.tmpdir(), 'vng-erp-test-db') : ENV.DB_DIR)
-  : (ENV.IS_TEST ? path.join(os.tmpdir(), 'vng-erp-test-db') : defaultDbDir);
+  ? (ENV.IS_TEST && ENV.DB_DIR === defaultDbDir ? path.join(os.tmpdir(), 'vagnora-erp-test-db') : ENV.DB_DIR)
+  : (ENV.IS_TEST ? path.join(os.tmpdir(), 'vagnora-erp-test-db') : defaultDbDir);
 export const DB_PATH = path.join(DB_DIR, `${ENV.DEFAULT_DB}.sqlite`);
 
 fs.mkdirSync(DB_DIR, { recursive: true });

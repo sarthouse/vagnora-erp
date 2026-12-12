@@ -70,7 +70,7 @@ export function registerTesoreriaTours() {
         route: '/tesoreria/conciliacion',
         target: '[data-tour="page-header"]',
         title: 'Conciliación Bancaria',
-        whatIsIt: 'Compara los movimientos cargados en Vanguard contra el resumen real de tu banco.',
+        whatIsIt: 'Compara los movimientos cargados en Vagnora contra el resumen real de tu banco.',
         body: 'Importá o cargá los movimientos del extracto bancario y tildá las coincidencias para confirmar que no falte registrar ningún gasto, comisión o transferencia.',
         tip: 'Hacer esto una vez por semana mantiene tus saldos bancarios exactos.',
       },

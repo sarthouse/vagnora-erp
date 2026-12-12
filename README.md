@@ -1,9 +1,9 @@
 <div align="center">
-  <img src=".github/assets/logo.svg" alt="Vanguard — ERP & MES Industrial" width="560" />
+  <img src=".github/assets/logo.svg" alt="Vagnora — ERP & MES Industrial" width="560" />
 
   <p><strong>Idioma / Language:</strong> 🇪🇸 Español | <a href="README.en.md">🇺🇸 English</a></p>
 
-  <h3>Vanguard ERP: sistema open source con MRP, MES, contabilidad y facturación ARCA para PyMEs argentinas</h3>
+  <h3>Vagnora ERP: sistema open source con MRP, MES, contabilidad y facturación ARCA para PyMEs argentinas</h3>
 
   <p>
     <img src="https://img.shields.io/badge/Estado-En%20desarrollo%20(v0.3.0)-orange?style=flat-square" alt="En desarrollo" />
@@ -20,7 +20,7 @@
   </blockquote>
 
   <p>
-    <a href="#-qu%C3%A9-es-vanguard">¿Qué es Vanguard?</a> •
+    <a href="#-qu%C3%A9-es-vanguard">¿Qué es Vagnora?</a> •
     <a href="#-m%C3%B3dulos-principales">Módulos</a> •
     <a href="#-stack-t%C3%A9cnico">Stack Técnico</a> •
     <a href="#-inicio-r%C3%A1pido-y-comandos">Inicio Rápido</a> •
@@ -30,9 +30,9 @@
 
 ---
 
-## 💡 ¿Qué es Vanguard?
+## 💡 ¿Qué es Vagnora?
 
-**Vanguard ERP (`vng-erp`)** es un sistema **ERP con MRP y MES** para PyMEs de Argentina que unifica en una sola plataforma la **planificación y producción por etapas (MRP/MES)**, el **stock por partida doble**, el **POS de mostrador**, las **ventas y compras**, la **contabilidad automática**, los **sueldos LCT** y la **facturación electrónica ante ARCA (ex AFIP)**.
+**Vagnora ERP (`vagnora-erp`)** es un sistema **ERP con MRP y MES** para PyMEs de Argentina que unifica en una sola plataforma la **planificación y producción por etapas (MRP/MES)**, el **stock por partida doble**, el **POS de mostrador**, las **ventas y compras**, la **contabilidad automática**, los **sueldos LCT** y la **facturación electrónica ante ARCA (ex AFIP)**.
 
 Está pensado para PyMEs industriales y comerciales de Argentina que necesitan un sistema rápido en red local, sin depender de la nube ni pagar licencias por usuario.
 
@@ -100,7 +100,7 @@ Está pensado para PyMEs industriales y comerciales de Argentina que necesitan u
 
 ## 🚀 Inicio Rápido y Comandos
 
-[![Open in GitHub Codespaces](https://github.com/codespaces/badge.svg)](https://codespaces.new/sarthouse/vng-erp)
+[![Open in GitHub Codespaces](https://github.com/codespaces/badge.svg)](https://codespaces.new/sarthouse/vagnora-erp)
 
 > **Demo en Codespaces:** abre automáticamente el ERP con datos de prueba (`admin` / `admin123`) sin instalar nada en tu PC.
 
@@ -153,7 +153,7 @@ node scripts/securityAudit.mjs
 ## ❓ Preguntas frecuentes (FAQ)
 
 **¿Existe un ERP open source para Argentina con facturación electrónica ARCA (ex AFIP)?**
-Sí. Vanguard ERP implementa en Node.js puro el flujo de autenticación `WSAA`, solicitud de CAE en `WSFEv1` (incluyendo `CondicionIVAReceptorId`, percepciones/tributos, moneda extranjera `CanMisMonExt`, servicios, FCE MiPyME y comprobantes asociados), consulta de Padrón A5 y constatación `WSCDC`, además de Libro IVA Digital, SICORE, SIFERE y Libro de Sueldos Digital.
+Sí. Vagnora ERP implementa en Node.js puro el flujo de autenticación `WSAA`, solicitud de CAE en `WSFEv1` (incluyendo `CondicionIVAReceptorId`, percepciones/tributos, moneda extranjera `CanMisMonExt`, servicios, FCE MiPyME y comprobantes asociados), consulta de Padrón A5 y constatación `WSCDC`, además de Libro IVA Digital, SICORE, SIFERE y Libro de Sueldos Digital.
 
 **¿Cómo firma CMS/PKCS#7 para WSAA usando solo `node:crypto`?**
 El módulo `src/modules/afip/services/afipCrypto.js` construye las estructuras ASN.1/DER del `SignedData` PKCS#7 y firma el `TRA` XML con la clave privada RSA 2048 mediante `crypto.createSign('RSA-SHA256')`, evitando depender de binarios externos o librerías como `node-forge`.

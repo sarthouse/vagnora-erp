@@ -102,7 +102,7 @@ test('SMTP nativo: STARTTLS, AUTH PLAIN, MIME con adjunto y dot-stuffing sin lib
       smtp_secure: 'starttls',
       smtp_user: 'facturacion@test.local',
       smtp_pass: 'secreto-smtp-123',
-      smtp_from_name: 'Vanguard Test',
+      smtp_from_name: 'Vagnora Test',
       smtp_from_email: 'facturacion@test.local',
     });
 
@@ -115,7 +115,7 @@ test('SMTP nativo: STARTTLS, AUTH PLAIN, MIME con adjunto y dot-stuffing sin lib
     assert.notEqual(rawDbPass, 'secreto-smtp-123');
 
     // Reenviar máscara preserva la contraseña real
-    configSvc.updateEmpresaConfig({ smtp_pass: '••••••••', smtp_from_name: 'Vanguard Editado' });
+    configSvc.updateEmpresaConfig({ smtp_pass: '••••••••', smtp_from_name: 'Vagnora Editado' });
 
     const transport = createFakeSmtpTransport();
     const svc = new SmtpService({ connectFn: transport.connectFn, upgradeTlsFn: transport.upgradeTlsFn });

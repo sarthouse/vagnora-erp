@@ -1,7 +1,7 @@
 @echo off
 setlocal enabledelayedexpansion
 cd /d "%~dp0"
-title Vanguard ERP / MRP
+title Vagnora ERP / MRP
 
 set "NODE_BIN="
 if exist "%~dp0runtime\node.exe" set "NODE_BIN=%~dp0runtime\node.exe"
@@ -21,7 +21,7 @@ if not defined NODE_BIN (
 if not defined PORT set "PORT=3000"
 set "APP_URL=http://localhost:%PORT%"
 
-echo Iniciando Vanguard ERP en %APP_URL% ...
+echo Iniciando Vagnora ERP en %APP_URL% ...
 start "" cmd /c "timeout /t 2 /nobreak >nul & start "" "%APP_URL%""
 "%NODE_BIN%" "%~dp0server.js"
 

@@ -358,7 +358,7 @@ export function mountColumnResizers(container, { colWidths = {}, onSave = null }
  * - Ordenamiento por columna (Click-to-sort en encabezados)
  * - Fila de totales opcional (c.sum / c.footer)
  * - Paginación ligera automática cuando hay más de pageSize filas
- * - Agrupamiento jerárquico desplegable de Vanguard (groupBy / groupByOptions)
+ * - Agrupamiento jerárquico desplegable de Vagnora (groupBy / groupByOptions)
  */
 export function renderDataTable(container, {
   columns = [],

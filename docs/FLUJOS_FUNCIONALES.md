@@ -1,4 +1,4 @@
-# Flujos Funcionales y Máquinas de Estado — Vanguard Production
+# Flujos Funcionales y Máquinas de Estado — Vagnora ERP
 
 > Referencia funcional de los circuitos operativos end-to-end, transiciones declarativas (`src/core/stateMachine.js`) y eventos de dominio (`src/services/domainEvents.js`).
 

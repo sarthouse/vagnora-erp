@@ -102,7 +102,7 @@ function renderReadonlyFieldHtml(field, state) {
 }
 
 /**
- * Renderiza una vista declarativa estilo Hoja Documental Vanguard (o Listado si solo se define `schema.list`).
+ * Renderiza una vista declarativa estilo Hoja Documental Vagnora (o Listado si solo se define `schema.list`).
  * @param {HTMLElement} container
  * @param {ViewSchema} schema
  */

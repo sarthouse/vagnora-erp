@@ -1,4 +1,4 @@
-# Biblioteca de componentes UI — Vanguard Production
+# Biblioteca de componentes UI — Vagnora ERP
 
 > Catálogo vivo de los componentes visuales del ERP: qué existe, dónde vive y cuándo usarlo.
 > **Regla de oro:** ningún componente nuevo se inventa en una vista — se busca acá primero; si falta, se crea en `public/lib/engine/` o `public/styles/` (tokens + `components.css`/`controls.css`) y se suma a este catálogo. Ver `DEVELOPMENT_RULES.md` §16 (vistas por metadata) y §8 (motores agnósticos).

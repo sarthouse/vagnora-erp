@@ -1,4 +1,4 @@
-/* ── Hoja Documental Vanguard (.ve-doc-sheet) ── */
+/* ── Hoja Documental Vagnora (.ve-doc-sheet) ── */
 
 .ve-doc-sheet {
   background: var(--color-surface);
@@ -392,7 +392,7 @@
   min-width: 60px;
 }
 
-/* ── Hoja Documental Vanguard — Links, Tags & Stock Indicator ── */
+/* ── Hoja Documental Vagnora — Links, Tags & Stock Indicator ── */
 .ve-m2o-link {
   color: var(--color-blue);
   font-weight: var(--fw-semibold);

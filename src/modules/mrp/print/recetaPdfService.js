@@ -82,7 +82,7 @@ export class RecetaPdfService extends DocumentoLogisticoPdf {
     doc.drawImage(receta.plantilla_imagen, M + W - 25, y + 3, 21, 19);
   }
 
-  const empresaLabel = empresa.nombre_fantasia || empresa.razon_social || 'Vanguard Production';
+  const empresaLabel = empresa.nombre_fantasia || empresa.razon_social || 'Vagnora ERP';
   doc.text(empresaLabel, M + 6, y + 3.5, { size: 8.5, bold: true, color: '#475569' });
 
   const modeBadge = conCostos ? 'FICHA TÉCNICA Y COSTOS' : 'FICHA TÉCNICA · TALLER';

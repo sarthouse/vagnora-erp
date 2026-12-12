@@ -24,7 +24,7 @@ export function registerMeliTours() {
         route: '/mercadolibre',
         placement: 'center',
         title: 'Paso 2: Importar y vincular Publicaciones',
-        whatIsIt: 'Asocia cada publicación/variante de Mercado Libre con tu producto real en Vanguard.',
+        whatIsIt: 'Asocia cada publicación/variante de Mercado Libre con tu producto real en Vagnora.',
         body: 'Importá tus publicaciones activas y vinculalas con tus variantes locales para que cada venta local o de ML actualice el stock compartido.',
         tip: 'Si una publicación no está vinculada, no podrá descontar ni actualizar el stock automáticamente.',
       },

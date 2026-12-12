@@ -556,7 +556,7 @@ async function main() {
     errors.push(`[Regla 15 - Propiedad de Modelos] src/db/models.js tiene ${modelsAggLines} líneas (máx 120); definir tablas en src/modules/<dominio>/models.js`);
   }
 
-  console.log(`=== Auditoría de Reglas (vng-erp) [${Date.now() - t0} ms] ===`);
+  console.log(`=== Auditoría de Reglas (vagnora-erp) [${Date.now() - t0} ms] ===`);
   for (const info of infos) console.log(`INFO: ${info}`);
   for (const warn of warnings) console.log(`WARN: ${warn}`);
   for (const err of errors) console.error(`ERROR: ${err}`);

@@ -103,13 +103,13 @@ const server = http.createServer(async (req, res) => {
       const proto = req.headers['x-forwarded-proto'] || (ENV.COOKIE_SECURE ? 'https' : 'http');
       const base = `${proto}://${req.headers.host || 'localhost'}`;
       const esFirma = /^\/firmar\/[\w-]+/.test(pathname);
-      const ogTitle = esFirma ? 'Documento para firmar' : 'Vanguard ERP';
+      const ogTitle = esFirma ? 'Documento para firmar' : 'Vagnora ERP';
       const ogDesc = esFirma
         ? 'Ingresá para revisar y firmar el documento de forma segura.'
         : 'ERP con MRP, MES, contabilidad y facturación ARCA para PyMEs argentinas.';
       const ogTags = [
         '<meta property="og:type" content="website" />',
-        '<meta property="og:site_name" content="Vanguard ERP" />',
+        '<meta property="og:site_name" content="Vagnora ERP" />',
         `<meta property="og:title" content="${ogTitle}" />`,
         `<meta property="og:description" content="${ogDesc}" />`,
         `<meta property="og:image" content="${base}/og-image.png" />`,

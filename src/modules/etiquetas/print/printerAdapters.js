@@ -114,7 +114,7 @@ public class VngRawPrinter {
     IntPtr h;
     if (!OpenPrinter(printerName, out h, IntPtr.Zero)) throw new Exception("No se pudo abrir impresora: " + Marshal.GetLastWin32Error());
     try {
-      var di = new DOCINFOA { pDocName = "VNG-ERP", pDataType = "RAW" };
+      var di = new DOCINFOA { pDocName = "VG-ERP", pDataType = "RAW" };
       if (!StartDocPrinter(h, 1, di)) throw new Exception("StartDocPrinter error: " + Marshal.GetLastWin32Error());
       try {
         StartPagePrinter(h);

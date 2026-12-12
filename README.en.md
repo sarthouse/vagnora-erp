@@ -1,9 +1,9 @@
 <div align="center">
-  <img src=".github/assets/logo.svg" alt="Vanguard — ERP & Industrial MES" width="560" />
+  <img src=".github/assets/logo.svg" alt="Vagnora — ERP & Industrial MES" width="560" />
 
   <p><strong>Idioma / Language:</strong> 🇪🇸 <a href="README.md">Español</a> | 🇺🇸 English</p>
 
-  <h3>Vanguard ERP: open-source system with MRP, MES, accounting and ARCA electronic invoicing for Argentine SMEs</h3>
+  <h3>Vagnora ERP: open-source system with MRP, MES, accounting and ARCA electronic invoicing for Argentine SMEs</h3>
 
   <p>
     <img src="https://img.shields.io/badge/Status-In%20development%20(v0.3.0)-orange?style=flat-square" alt="In development" />
@@ -20,7 +20,7 @@
   </blockquote>
 
   <p>
-    <a href="#-what-is-vanguard">What is Vanguard?</a> •
+    <a href="#-what-is-vanguard">What is Vagnora?</a> •
     <a href="#-main-modules">Modules</a> •
     <a href="#-tech-stack">Tech Stack</a> •
     <a href="#-quick-start-and-commands">Quick Start</a> •
@@ -30,9 +30,9 @@
 
 ---
 
-## 💡 What is Vanguard?
+## 💡 What is Vagnora?
 
-**Vanguard ERP (`vng-erp`)** is an **ERP with MRP and MES** for SMEs in Argentina that unifies, in a single platform, **stage-based production planning (MRP/MES)**, **double-entry stock**, the **counter POS**, **sales and purchases**, **automatic accounting**, **LCT payroll** and **electronic invoicing at ARCA (ex AFIP)**.
+**Vagnora ERP (`vagnora-erp`)** is an **ERP with MRP and MES** for SMEs in Argentina that unifies, in a single platform, **stage-based production planning (MRP/MES)**, **double-entry stock**, the **counter POS**, **sales and purchases**, **automatic accounting**, **LCT payroll** and **electronic invoicing at ARCA (ex AFIP)**.
 
 It is designed for Argentine industrial and commercial SMEs that need a fast system on their local network, without depending on the cloud or paying per-user licences.
 
@@ -100,7 +100,7 @@ It is designed for Argentine industrial and commercial SMEs that need a fast sys
 
 ## 🚀 Quick Start and Commands
 
-[![Open in GitHub Codespaces](https://github.com/codespaces/badge.svg)](https://codespaces.new/sarthouse/vng-erp)
+[![Open in GitHub Codespaces](https://github.com/codespaces/badge.svg)](https://codespaces.new/sarthouse/vagnora-erp)
 
 > **Codespaces demo:** automatically opens the ERP with sample data (`admin` / `admin123`) without installing anything on your PC.
 
@@ -153,7 +153,7 @@ node scripts/securityAudit.mjs
 ## ❓ Frequently Asked Questions (FAQ)
 
 **Is there an open-source ERP for Argentina with ARCA (ex AFIP) electronic invoicing?**
-Yes. Vanguard ERP implements in pure Node.js the `WSAA` authentication flow, `WSFEv1` CAE requests (including `CondicionIVAReceptorId`, perceptions/taxes, foreign currency `CanMisMonExt`, services, FCE MiPyME and associated receipts), A5 Padron queries and `WSCDC` constalation, plus the Digital VAT Book, SICORE, SIFERE and the Digital Payroll Book.
+Yes. Vagnora ERP implements in pure Node.js the `WSAA` authentication flow, `WSFEv1` CAE requests (including `CondicionIVAReceptorId`, perceptions/taxes, foreign currency `CanMisMonExt`, services, FCE MiPyME and associated receipts), A5 Padron queries and `WSCDC` constalation, plus the Digital VAT Book, SICORE, SIFERE and the Digital Payroll Book.
 
 **How does it sign CMS/PKCS#7 for WSAA using only `node:crypto`?**
 The `src/modules/afip/services/afipCrypto.js` module builds the ASN.1/DER structures of the PKCS#7 `SignedData` and signs the XML `TRA` with the RSA 2048 private key via `crypto.createSign('RSA-SHA256')`, avoiding dependencies on external binaries such as `node-forge`.

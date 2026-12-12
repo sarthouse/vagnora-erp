@@ -68,7 +68,7 @@ export class ProyectoInformePdfService extends BasePrintDocument {
     // Cabecera corporativa
     doc.rect(M, y, W, 22, { fill: theme.fillHeader, stroke: theme.borderCol, lineWidth: 0.4 });
     doc.rect(M, y, 2.5, 22, { fill: '#0F1F2A' });
-    doc.text(String(empresa.razon_social || empresa.nombre || 'Vanguard ERP'), M + 6, y + 7, { size: 11, bold: true });
+    doc.text(String(empresa.razon_social || empresa.nombre || 'Vagnora ERP'), M + 6, y + 7, { size: 11, bold: true });
     doc.text(TIPO_TITULO[documento.tipo] || 'DOCUMENTO', M + 6, y + 13, { size: 8, bold: true, color: '#1D5FA8' });
     if (documento.proyecto_nombre) {
       doc.text(`Proyecto: ${documento.proyecto_codigo ? `${documento.proyecto_codigo} · ` : ''}${documento.proyecto_nombre}`, M + 6, y + 18, { size: 8.5, color: theme.mutedCol });

@@ -1,4 +1,4 @@
-# Roadmap y Especificaciones Técnicas Pendientes — Vanguard Production
+# Roadmap y Especificaciones Técnicas Pendientes — Vagnora ERP
 
 > Especificaciones accionables para las próximas implementaciones, contrastadas contra el estado real del código (`src/`, `public/`, `tests/`).
 > Lo ya completado vive en [COMPLETADOS.md](COMPLETADOS.md) (changelog de una línea por ítem); este documento conserva solo trabajo pendiente, en orden de prioridad.

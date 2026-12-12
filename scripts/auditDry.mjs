@@ -124,7 +124,7 @@ async function main() {
     ? ((dupLineKeys.size / totalNormalizedLines) * 100).toFixed(2)
     : '0.00';
 
-  console.log(`=== Auditoría DRY (vng-erp) ===`);
+  console.log(`=== Auditoría DRY (vagnora-erp) ===`);
   console.log(`Archivos analizados: ${fileRecords.length} | Líneas normalizadas: ${totalNormalizedLines} | Bloques duplicados (>=${MIN_BLOCK_LINES} líneas): ${compactReport.length} | Duplicación: ${dupPct}% (${Date.now() - t0} ms)`);
   for (const d of compactReport.slice(0, 20)) {
     const locs = d.occs.map(o => `${o.file}:${o.startLine}-${o.endLine}`).join(' <-> ');

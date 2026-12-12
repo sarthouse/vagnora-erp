@@ -64,7 +64,7 @@ export async function renderAuthView(container, onAuthSuccess) {
           <div class="card">
             <div class="card-body">
               <div class="sx-c3f2e8">
-                <div class="mb-sm"><img src="/favicon.svg" alt="VNG" width="52" height="52" class="sx-8a9ab5" /></div>
+                <div class="mb-sm"><img src="/favicon.svg" alt="VG" width="52" height="52" class="sx-8a9ab5" /></div>
                 <h2 class="m-0">Configuración Inicial</h2>
                 <p class="muted sx-0f9ed7">Creá la primera cuenta de Administrador para esta base de datos.</p>
               </div>
@@ -122,7 +122,7 @@ export async function renderAuthView(container, onAuthSuccess) {
           <div class="card">
             <div class="card-body">
               <div class="sx-b7ff7c">
-                <div class="mb-sm"><img src="/favicon.svg" alt="VNG" width="52" height="52" class="sx-8a9ab5" /></div>
+                <div class="mb-sm"><img src="/favicon.svg" alt="VG" width="52" height="52" class="sx-8a9ab5" /></div>
                 <h2 class="m-0">Recuperar Contraseña</h2>
                 <p class="muted sx-0f9ed7">Ingresá tu usuario o email. El enlace se imprimirá en la consola del servidor.</p>
               </div>
@@ -177,7 +177,7 @@ export async function renderAuthView(container, onAuthSuccess) {
           <div class="card">
             <div class="card-body">
               <div class="sx-b7ff7c">
-                <div class="mb-sm"><img src="/favicon.svg" alt="VNG" width="52" height="52" class="sx-8a9ab5" /></div>
+                <div class="mb-sm"><img src="/favicon.svg" alt="VG" width="52" height="52" class="sx-8a9ab5" /></div>
                 <h2 class="m-0">Restablecer Contraseña</h2>
                 <p class="muted sx-0f9ed7">Elegí tu nueva contraseña para ingresar.</p>
               </div>
@@ -236,8 +236,8 @@ export async function renderAuthView(container, onAuthSuccess) {
         <div class="card">
           <div class="card-body">
             <div class="sx-c3f2e8">
-              <div class="mb-sm"><img src="/favicon.svg" alt="VNG" width="52" height="52" class="sx-8a9ab5" /></div>
-              <h2 class="m-0">Vanguard ERP</h2>
+              <div class="mb-sm"><img src="/favicon.svg" alt="VG" width="52" height="52" class="sx-8a9ab5" /></div>
+              <h2 class="m-0">Vagnora ERP</h2>
               <p class="muted sx-537dcb">ERP · MRP · MES · Contabilidad</p>
               <p class="muted sx-0f9ed7">Iniciá sesión o creá una cuenta para continuar</p>
             </div>

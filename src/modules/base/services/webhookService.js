@@ -179,10 +179,10 @@ export class WebhookService {
           headers: {
             ...extraHeaders,
             'Content-Type': 'application/json',
-            'User-Agent': 'Vanguard-ERP-Webhooks/1.0',
-            'X-Vanguard-Event': deliv.evento,
-            'X-Vanguard-Delivery': deliv.event_id || String(deliv.id),
-            'X-Vanguard-Signature': sig,
+            'User-Agent': 'Vagnora-ERP-Webhooks/1.0',
+            'X-Vagnora-Event': deliv.evento,
+            'X-Vagnora-Delivery': deliv.event_id || String(deliv.id),
+            'X-Vagnora-Signature': sig,
           },
           body: rawBody,
         });
@@ -290,7 +290,7 @@ export class WebhookService {
       event: 'webhook.test',
       timestamp: new Date().toISOString(),
       empresa_id: Number(wh.empresa_id || 1),
-      data: { mensaje: 'Prueba de conectividad desde Vanguard ERP', webhook_id: wh.id },
+      data: { mensaje: 'Prueba de conectividad desde Vagnora ERP', webhook_id: wh.id },
     });
     const delivId = this.deliveryRepo.create({
       empresa_id: Number(wh.empresa_id || 1),

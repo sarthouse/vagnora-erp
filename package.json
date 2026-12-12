@@ -1,11 +1,11 @@
 {
-  "name": "vng-erp",
+  "name": "vagnora-erp",
   "version": "0.3.0",
-  "description": "Vanguard ERP (vng-erp) — ERP con MRP, MES, inventario, compras, ventas, tesorería y ARCA/AFIP",
+  "description": "Vagnora ERP (vagnora-erp) — ERP con MRP, MES, inventario, compras, ventas, tesorería y ARCA/AFIP",
   "license": "GPL-3.0",
   "repository": {
     "type": "git",
-    "url": "https://github.com/sarthouse/vng-erp.git"
+    "url": "https://github.com/sarthouse/vagnora-erp.git"
   },
   "type": "module",
   "scripts": {

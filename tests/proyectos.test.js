@@ -215,7 +215,7 @@ test('Proyectos Fase 3: documentos wiki, snapshot de métricas, sanitización HT
     assert.throws(() => docs.deleteDocumento(infId), /Publicado/);
 
     const pdfSvc = new ProyectoInformePdfService();
-    const pdfBuf = pdfSvc.render(docs.getDocumento(infId), { nombre: 'Vanguard Test' });
+    const pdfBuf = pdfSvc.render(docs.getDocumento(infId), { nombre: 'Vagnora Test' });
     assert.ok(Buffer.isBuffer(pdfBuf) && pdfBuf.subarray(0, 5).toString('ascii') === '%PDF-', 'debe generar un PDF válido');
 
     runWithEmpresa(emp2, () => {
@@ -354,7 +354,7 @@ test('Proyectos Fase 6: vínculo Usuario->Contacto, firma electrónica (Ley 25.5
     assert.ok(lista.every(f => f.integridad_valida === true));
 
     // PDF estampado con firmas y QR
-    const pdfBuf = new ProyectoInformePdfService().render({ ...docs.getDocumento(docId), firmas: lista }, { nombre: 'Vanguard' });
+    const pdfBuf = new ProyectoInformePdfService().render({ ...docs.getDocumento(docId), firmas: lista }, { nombre: 'Vagnora' });
     assert.ok(Buffer.isBuffer(pdfBuf) && pdfBuf.subarray(0, 5).toString('ascii') === '%PDF-');
 
     // Modificar el documento invalida la integridad
@@ -503,9 +503,9 @@ test('Proyectos PDF Toolkit: dividir, fusionar, anotar y completar formularios A
 
   const insp = inspectPdf(acroPdf);
   assert.equal(insp.fields.length, 2);
-  const filled = fillPdfForm(acroPdf, { razon_social: 'Vanguard SA', acepta: true });
+  const filled = fillPdfForm(acroPdf, { razon_social: 'Vagnora SA', acepta: true });
   const inspFilled = inspectPdf(filled);
-  assert.equal(inspFilled.fields.find(f => f.name === 'razon_social').value, 'Vanguard SA');
+  assert.equal(inspFilled.fields.find(f => f.name === 'razon_social').value, 'Vagnora SA');
   assert.equal(inspFilled.fields.find(f => f.name === 'acepta').value, 'Yes');
 
   // ArchivoGestionService integrado con adjuntos en BD aislada

@@ -103,7 +103,7 @@ export class ApiDocsService {
     return {
       openapi: '3.0.3',
       info: {
-        title: 'Vanguard ERP — REST API & Webhooks',
+        title: 'Vagnora ERP — REST API & Webhooks',
         version: '1.0.0',
         description: 'API REST versionada (/api/v1/*) autenticada mediante Bearer API Key o X-API-Key con control de acceso por permisos, whitelist de IP y rate limit.',
       },
@@ -128,10 +128,10 @@ export class ApiDocsService {
       permissions: ALL_PERMISSIONS,
       authHeaders: ['Authorization: Bearer vng_live_...', 'X-API-Key: vng_live_...'],
       webhookSignature: {
-        header: 'X-Vanguard-Signature',
+        header: 'X-Vagnora-Signature',
         format: 't=<unix_ts>,v1=<hmac_sha256_hex>',
         signedPayload: '<unix_ts>.<raw_json_body>',
-        extraHeaders: ['X-Vanguard-Event', 'X-Vanguard-Delivery'],
+        extraHeaders: ['X-Vagnora-Event', 'X-Vagnora-Delivery'],
       },
     };
   }

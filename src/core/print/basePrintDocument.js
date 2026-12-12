@@ -251,7 +251,7 @@ export class BasePrintDocument {
 
       // QR de verificación a la derecha
       try {
-        const matrix = encodeQrMatrix(`VNG-FIRMA|${f.entidad_tipo}:${f.entidad_id}|${f.documento_hash_sha256}`);
+        const matrix = encodeQrMatrix(`VG-FIRMA|${f.entidad_tipo}:${f.entidad_id}|${f.documento_hash_sha256}`);
         const qrSize = 14;
         const cell = qrSize / matrix.length;
         const qx = m + w - qrSize - 2;

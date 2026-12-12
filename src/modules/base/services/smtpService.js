@@ -307,7 +307,7 @@ export class SmtpService {
       smtp_secure: ['starttls', 'tls', 'none'].includes(row.smtp_secure) ? row.smtp_secure : 'starttls',
       smtp_user: String(row.smtp_user || '').trim(),
       smtp_pass: decryptSecret(String(row.smtp_pass || '')),
-      smtp_from_name: String(row.smtp_from_name || row.nombre_fantasia || row.razon_social || 'Vanguard ERP').trim(),
+      smtp_from_name: String(row.smtp_from_name || row.nombre_fantasia || row.razon_social || 'Vagnora ERP').trim(),
       smtp_from_email: String(row.smtp_from_email || row.smtp_user || row.email || '').trim(),
     };
   }
@@ -362,9 +362,9 @@ export class SmtpService {
           fromName: cfg.smtp_from_name,
           fromEmail,
           toList,
-          subject: 'Prueba de conexión SMTP · Vanguard ERP',
-          text: 'La configuración SMTP de Vanguard ERP funciona correctamente.',
-          html: '<p>La configuración SMTP de <strong>Vanguard ERP</strong> funciona correctamente.</p>',
+          subject: 'Prueba de conexión SMTP · Vagnora ERP',
+          text: 'La configuración SMTP de Vagnora ERP funciona correctamente.',
+          html: '<p>La configuración SMTP de <strong>Vagnora ERP</strong> funciona correctamente.</p>',
         });
         const resp = await client.command(`${dotStuff(mime)}\r\n.`, [250]);
         await client.close();

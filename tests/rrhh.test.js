@@ -137,7 +137,7 @@ test('Nómina Argentina: topes previsionales, devengamiento por sector, TXT LSD 
 
     // Recibos PDF LCT Art. 140: Hoja 1 ORIGINAL, Hoja 2 DUPLICADO
     assert.ok(numeroALetrasPesos(1250.5).includes('mil doscientos cincuenta con 50/100'));
-    const pdfBuf = generateRecibosSueldoPdf(det, { razon_social: 'Vanguard SRL', cuit: '30-71111111-9' }, { reciboId: det.recibos[0].id, params: nominaSvc.getParametrosPrevisionales() });
+    const pdfBuf = generateRecibosSueldoPdf(det, { razon_social: 'Vagnora SRL', cuit: '30-71111111-9' }, { reciboId: det.recibos[0].id, params: nominaSvc.getParametrosPrevisionales() });
     assert.ok(Buffer.isBuffer(pdfBuf) && pdfBuf.subarray(0, 5).toString('utf8') === '%PDF-');
     const pdfStr = pdfBuf.toString('latin1');
     assert.ok(pdfStr.includes('(ORIGINAL) Tj') && pdfStr.includes('(DUPLICADO) Tj'), 'Debe incluir ORIGINAL en hoja 1 y DUPLICADO en hoja 2');

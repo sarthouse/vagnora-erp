@@ -21,7 +21,7 @@ function buildEscPosTicket(venta = {}, lineas = [], emp = {}) {
   const lines = [];
   const lineW = 42;
   const sep = '-'.repeat(lineW);
-  const nombreEmp = String(emp.nombre_fantasia || emp.razon_social || 'VNG ERP').trim();
+  const nombreEmp = String(emp.nombre_fantasia || emp.razon_social || 'VG ERP').trim();
 
   lines.push('\x1B\x40'); // ESC @ init
   lines.push('\x1B\x61\x01'); // center
@@ -397,7 +397,7 @@ export class PrintSpoolService {
       impresora_id: imp.id,
       lenguaje: imp.lenguaje,
       items: [{
-        modelo: 'PRUEBA VNG ERP',
+        modelo: 'PRUEBA VG ERP',
         sku: 'TEST-123456',
         lote: 'LOT-TEST',
         entrega: 'OK',

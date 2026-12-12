@@ -39,7 +39,7 @@ function main() {
     if (empCfg && !empCfg.cuit) {
       empresaCfgRepo.update(1, {
         razon_social: 'Empresa Demo SRL',
-        nombre_fantasia: 'Vanguard Demo',
+        nombre_fantasia: 'Vagnora Demo',
         cuit: '30712345671',
         condicion_iva: 'Responsable Inscripto',
         direccion: 'Av. Corrientes 1234',

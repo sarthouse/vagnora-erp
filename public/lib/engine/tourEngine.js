@@ -446,7 +446,7 @@ export function maybePromptWelcomeTour() {
   if (!registeredTours.has('primeros-pasos')) return;
 
   createModal({
-    title: '¡Bienvenido a Vanguard ERP!',
+    title: '¡Bienvenido a Vagnora ERP!',
     size: 'md',
     bodyHtml: `
       <div class="vng-tour-welcome">

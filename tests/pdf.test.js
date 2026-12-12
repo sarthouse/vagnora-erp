@@ -23,7 +23,7 @@ import { generateOrdenPdf } from '../src/modules/mrp/print/ordenPdfService.js';
 import { withIsolatedDb } from './helpers/isolatedDb.js';
 
 test('Impresión PDF nativa: Cuenta Corriente, Existencias (multipágina), Nómina y Tesorería generan PDFs válidos', () => {
-  const emp = { nombre: 'Vanguard Calzados SA', cuit: '30-71234567-9', condicion_iva: 'Responsable Inscripto' };
+  const emp = { nombre: 'Vagnora Calzados SA', cuit: '30-71234567-9', condicion_iva: 'Responsable Inscripto' };
 
   const ccPdf = generateCuentaCorrientePdf({
     contacto: { nombre: 'Cliente Mayorista', cuit: '30-70999888-1', tipo_documento: 'CUIT' },
@@ -99,7 +99,7 @@ test('Impresión PDF nativa: Cuenta Corriente, Existencias (multipágina), Nómi
 });
 
 test('Existencias PDF: valoriza por lote (valor_disponible) y muestra el costo del lote', () => {
-  const emp = { nombre: 'Vanguard Calzados SA', cuit: '30-71234567-9', condicion_iva: 'Responsable Inscripto' };
+  const emp = { nombre: 'Vagnora Calzados SA', cuit: '30-71234567-9', condicion_iva: 'Responsable Inscripto' };
   const pdf = generateExistenciasPdf({
     filtros: {},
     items: [
@@ -127,7 +127,7 @@ test('Remito PDF resuelve CAI y vencimiento automáticamente desde puntos_venta 
       fecha: '2026-11-20',
       contraparteNombre: 'Cliente CAI DB',
       lineas: [{ nombre: 'Zapato Negro', cantidad: 3, udm: 'pares' }],
-    }), { razon_social: 'Vanguard SA', cuit: '30-71234567-9' });
+    }), { razon_social: 'Vagnora SA', cuit: '30-71234567-9' });
 
     assertValidPdf(buf, 'RemitoCaiDesdeDb');
     const str = buf.toString('latin1');
@@ -366,7 +366,7 @@ test('Remito PDF: letra X sin CAI, letra R con CAI, fechas dd/mm/aaaa, datos cli
 
 test('Venta PDF soporta ticket80 y ticket58 con CAE, QR fiscal y leyenda RG 5003/21', () => {
   const emp = {
-    razon_social: 'Vanguard Production SRL',
+    razon_social: 'Vagnora ERP SRL',
     cuit: '30712345679',
     condicion_iva: 'Responsable Inscripto',
     iibb: '901-123456-7',
@@ -409,7 +409,7 @@ test('Venta PDF soporta ticket80 y ticket58 con CAE, QR fiscal y leyenda RG 5003
 
 test('Ticket de venta discrimina Otros Impuestos cuando hay percepciones cargadas', () => {
   const emp = {
-    razon_social: 'Vanguard Production SRL',
+    razon_social: 'Vagnora ERP SRL',
     cuit: '30712345679',
     condicion_iva: 'Responsable Inscripto',
     direccion: 'Av. Industrial 123',
@@ -443,7 +443,7 @@ test('Ticket de venta discrimina Otros Impuestos cuando hay percepciones cargada
 });
 
 test('Orden de Compra PDF: proveedor, ítems, total estimado y firmas', () => {
-  const emp = { razon_social: 'Vanguard Production SRL', cuit: '30712345679', condicion_iva: 'Responsable Inscripto', direccion: 'Av. Industrial 123' };
+  const emp = { razon_social: 'Vagnora ERP SRL', cuit: '30712345679', condicion_iva: 'Responsable Inscripto', direccion: 'Av. Industrial 123' };
   const buf = generateOrdenCompraPdf({
     orden: {
       numero: 'OC 0001-00000042',
@@ -469,7 +469,7 @@ test('Orden de Compra PDF: proveedor, ítems, total estimado y firmas', () => {
 });
 
 test('Reportes contables PDF: Balance, Libro Mayor y Estado de Resultados válidos con totales', () => {
-  const emp = { razon_social: 'Vanguard Production SRL', cuit: '30712345679', condicion_iva: 'Responsable Inscripto', direccion: 'Av. Industrial 123' };
+  const emp = { razon_social: 'Vagnora ERP SRL', cuit: '30712345679', condicion_iva: 'Responsable Inscripto', direccion: 'Av. Industrial 123' };
 
   const balPdf = generateBalancePdf({
     filtros: { desde: '2026-11-01', hasta: '2026-11-30' },

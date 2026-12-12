@@ -65,7 +65,7 @@ function createTestCertAndKey() {
     privateKeyEncoding: { type: 'pkcs8', format: 'pem' },
   });
   const sigAlg = derSeq(derOid('1.2.840.113549.1.1.11'), derNull());
-  const name = derSeq(derSet(derSeq(derOid('2.5.4.3'), derUtf8('Vanguard Test AFIP'))));
+  const name = derSeq(derSet(derSeq(derOid('2.5.4.3'), derUtf8('Vagnora Test AFIP'))));
   const now = new Date();
   const future = new Date(now.getTime() + 365 * 24 * 60 * 60 * 1000);
   const tbs = derSeq(
@@ -98,7 +98,7 @@ function makeSoapResponse(xmlBody) {
 test('afipCrypto genera firma CMS/PKCS#7 válida sobre TRA XML y parsea metadatos del certificado', () => {
   const { certPem, privateKeyPem } = createTestCertAndKey();
   const info = parseCertificateInfo(certPem);
-  assert.ok(info.subject.includes('Vanguard Test AFIP'));
+  assert.ok(info.subject.includes('Vagnora Test AFIP'));
   assert.equal(info.vigente, true);
 
   const uniqueId = 1700000123;

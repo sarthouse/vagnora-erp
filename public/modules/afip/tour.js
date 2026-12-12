@@ -16,7 +16,7 @@ export function registerAfipTours() {
         target: '[data-tour="page-header"]',
         perm: 'sistema.config',
         title: 'Certificados AFIP (Homologación vs Producción)',
-        whatIsIt: 'Conecta Vanguard con los servidores de AFIP/ARCA para pedir CAE automático en tus facturas.',
+        whatIsIt: 'Conecta Vagnora con los servidores de AFIP/ARCA para pedir CAE automático en tus facturas.',
         body: 'Generá el pedido CSR o subí tu certificado (.crt) y clave privada, elegí el entorno ("Homologación" para probar sin validez fiscal o "Producción" para emitir real) y probá la conexión WSAA.',
         tip: 'Empezá siempre probando en Homologación hasta verificar que el punto de venta y los certificados respondan OK.',
       },

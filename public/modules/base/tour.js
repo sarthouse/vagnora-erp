@@ -5,14 +5,14 @@ export function registerBaseTours() {
     id: 'primeros-pasos',
     category: '1. Primeros Pasos',
     order: 1,
-    title: 'Tu primer día en Vanguard (Recorrido completo)',
+    title: 'Tu primer día en Vagnora (Recorrido completo)',
     description: 'Aprendé desde cero cómo se conectan empresa, contactos, productos, stock, ventas y cobros.',
     steps: [
       {
         id: 'bienvenida',
         route: '/',
         placement: 'center',
-        title: 'Bienvenido a Vanguard ERP',
+        title: 'Bienvenido a Vagnora ERP',
         whatIsIt: 'Un sistema de gestión integra todas las áreas de tu negocio en un solo lugar.',
         body: 'Cuando cargás una venta, el sistema descuenta stock automáticamente, registra lo que te debe el cliente y prepara el asiento contable. No tenés que cargar lo mismo dos veces.',
         tip: 'No hace falta memorizar nada: podés volver a abrir esta guía o cualquier tutorial puntual desde el botón "? Tutoriales" arriba a la derecha.',
@@ -94,7 +94,7 @@ export function registerBaseTours() {
         title: 'Paso 6: Registrar el Cobro',
         whatIsIt: 'Anota la entrada de dinero en tu caja o cuenta bancaria y cancela la deuda del cliente.',
         body: 'Elegí el cliente, seleccioná la venta pendiente, indicá si cobraste en Efectivo, Transferencia o Cheque y confirmá el cobro.',
-        tip: 'Con eso cerraste el circuito completo: ya sabés manejar lo esencial de Vanguard ERP.',
+        tip: 'Con eso cerraste el circuito completo: ya sabés manejar lo esencial de Vagnora ERP.',
       },
     ],
   });

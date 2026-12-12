@@ -170,7 +170,7 @@ test('Localización Fiscal Argentina: Jurisdicciones, Padrón IIBB, Libro IVA Di
     assert.equal(totHaber, 10000);
 
     // Certificado de Retención PDF
-    const certPdf = generateRetencionPdf({ pago: pagoData.pago, retencion: pagoData.retenciones[0] }, { razon_social: 'Vanguard SA', cuit: '30-70000000-1' });
+    const certPdf = generateRetencionPdf({ pago: pagoData.pago, retencion: pagoData.retenciones[0] }, { razon_social: 'Vagnora SA', cuit: '30-70000000-1' });
     assert.ok(certPdf.toString('ascii', 0, 5) === '%PDF-');
 
     // Libros Auxiliares + SICORE + SIFERE
@@ -186,7 +186,7 @@ test('Localización Fiscal Argentina: Jurisdicciones, Padrón IIBB, Libro IVA Di
 
     // 5. QR AFIP en PDF de factura
     const ventaRow = ventasRepo.findById(vFaId);
-    const ventaPdf = generateVentaPdf({ venta: { ...ventaRow, cae_vencimiento: '2026-11-20', cliente_cuit: '30-71111111-9' }, lineas: [] }, { razon_social: 'Vanguard SA', cuit: '30-70000000-1' });
+    const ventaPdf = generateVentaPdf({ venta: { ...ventaRow, cae_vencimiento: '2026-11-20', cliente_cuit: '30-71111111-9' }, lineas: [] }, { razon_social: 'Vagnora SA', cuit: '30-70000000-1' });
     assert.ok(ventaPdf.toString('ascii', 0, 5) === '%PDF-');
   });
 });

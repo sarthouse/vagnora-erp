@@ -404,7 +404,7 @@ export async function requestPasswordReset({ identifier, baseUrl }) {
       try {
         await sendSmtpMail({
           to: user.email,
-          subject: 'Recuperación de contraseña · Vanguard ERP',
+          subject: 'Recuperación de contraseña · Vagnora ERP',
           text: `Hola ${user.nombre || user.username},\n\nIngresá al siguiente enlace para restablecer tu contraseña (válido por 30 minutos):\n${resetUrl}\n`,
           html: `<p>Hola <strong>${user.nombre || user.username}</strong>,</p><p>Ingresá al siguiente enlace para restablecer tu contraseña (válido por 30 minutos):</p><p><a href="${resetUrl}">${resetUrl}</a></p>`,
           empresaId: empId,

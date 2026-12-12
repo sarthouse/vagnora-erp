@@ -4,7 +4,7 @@ import { ModuleRegistry, MODULE_KINDS } from '../src/core/moduleRegistry.js';
 import { registerCoreManifests } from '../src/modules/manifests.js';
 import { FrontendModuleRegistry } from '../public/lib/moduleRegistry.js';
 
-test('ModuleRegistry valida grafo acíclico completo de Vanguard sin ciclos', () => {
+test('ModuleRegistry valida grafo acíclico completo de Vagnora sin ciclos', () => {
   const reg = registerCoreManifests(new ModuleRegistry());
   assert.equal(reg.validateGraph(), true);
   const sorted = reg.topoSort();

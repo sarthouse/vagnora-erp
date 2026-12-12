@@ -190,7 +190,7 @@ test('WebhookService: cifrado de secreto, firma HMAC-SHA256, reintentos y dispat
     assert.equal(deliv1.estado, 'enviado');
     assert.equal(deliv1.http_status, 200);
     const sent = deliveredCalls[0];
-    const sigHdr = sent.opts.headers['X-Vanguard-Signature'];
+    const sigHdr = sent.opts.headers['X-Vagnora-Signature'];
     const parts = Object.fromEntries(sigHdr.split(',').map(p => p.split('=')));
     const expectedSig = signWebhookPayload(created.secret, parts.t, sent.opts.body).split('v1=')[1];
     assert.ok(crypto.timingSafeEqual(Buffer.from(parts.v1), Buffer.from(expectedSig)));

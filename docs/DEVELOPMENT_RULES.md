@@ -1,4 +1,4 @@
-# Reglas de Desarrollo — Vanguard Production
+# Reglas de Desarrollo — Vagnora ERP
 
 ## 1. SSOT (Single Source of Truth)
 - **Esquema de base de datos**: Todo modelo, columna, restricción, índice y vista se define en el `models.js` del módulo dueño (`src/modules/<dominio>/models.js`, ver Regla 15 en §13); `src/db/models.js` es solo el agregador (`MODELS`/`VIEWS`) que además marca `scopedByEmpresa`/`sharedByEmpresa` por tabla.

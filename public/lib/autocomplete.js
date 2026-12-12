@@ -472,7 +472,7 @@ export function mountCombobox(container, opts) {
 }
 
 /**
- * Selector múltiple 1-N con chips/tags buscables (Vanguard ERP).
+ * Selector múltiple 1-N con chips/tags buscables (Vagnora ERP).
  * @param {HTMLElement} container
  * @param {Object} opts
  * @param {Array<{value:string|number, label:string, sublabel?:string, raw?:any}>} opts.items

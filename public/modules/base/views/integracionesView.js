@@ -421,7 +421,7 @@ async function renderWebhooksTab(container, allEvents) {
             } else {
               const res = await api('/api/webhooks', { method: 'POST', body: payload });
               close();
-              renderOneTimeSecretModal('Secreto HMAC del Webhook', 'Signing Secret (X-Vanguard-Signature)', res.secret);
+              renderOneTimeSecretModal('Secreto HMAC del Webhook', 'Signing Secret (X-Vagnora-Signature)', res.secret);
             }
             await renderWebhooksTab(container, allEvents);
           } catch (err) {
@@ -481,7 +481,7 @@ async function renderWebhooksTab(container, allEvents) {
           message: `Se invalidará el secreto actual de "${wh.nombre}". ¿Continuar?`,
           onConfirm: async () => {
             const res = await api(`/api/webhooks/${id}/rotar-secret`, { method: 'POST', body: {} });
-            renderOneTimeSecretModal('Nuevo secreto HMAC', 'Signing Secret (X-Vanguard-Signature)', res.secret);
+            renderOneTimeSecretModal('Nuevo secreto HMAC', 'Signing Secret (X-Vagnora-Signature)', res.secret);
             await renderWebhooksTab(container, allEvents);
           },
         });
@@ -504,7 +504,7 @@ function renderDocsTab(container, docs) {
   const baseUrl = window.location.origin;
   const curlSample = `curl -X GET "${baseUrl}/api/v1/ventas?page=1&pageSize=25" \\\n  -H "Authorization: Bearer vng_live_TU_TOKEN"`;
   const hmacSample = `import crypto from 'node:crypto';
-// Header recibido: X-Vanguard-Signature: t=1733600000,v1=abcdef...
+// Header recibido: X-Vagnora-Signature: t=1733600000,v1=abcdef...
 const parts = Object.fromEntries(sigHeader.split(',').map(p => p.split('=')));
 const expected = crypto.createHmac('sha256', SECRET)
   .update(\`\${parts.t}.\${rawBody}\`, 'utf8')
@@ -531,7 +531,7 @@ const valid = crypto.timingSafeEqual(Buffer.from(parts.v1), Buffer.from(expected
 
     <div class="card mb-md">
       <h2>Catálogo de Eventos Webhook y Verificación HMAC-SHA256</h2>
-      <p class="muted">Cada entrega incluye <code>X-Vanguard-Event</code>, <code>X-Vanguard-Delivery</code> y <code>X-Vanguard-Signature</code>.</p>
+      <p class="muted">Cada entrega incluye <code>X-Vagnora-Event</code>, <code>X-Vagnora-Delivery</code> y <code>X-Vagnora-Signature</code>.</p>
       <pre class="docs-code"><code>${esc(hmacSample)}</code></pre>
       <div id="docs-events-table"></div>
     </div>

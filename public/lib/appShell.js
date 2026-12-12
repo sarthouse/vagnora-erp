@@ -241,10 +241,10 @@ export function mountAppShell(targetEl = document.body) {
         <nav class="navbar-screens" id="navbar-screens" aria-label="Pantallas del módulo"></nav>
         <a href="/" data-link class="brand brand-center" title="Ir al Dashboard" aria-label="Ir al Dashboard">
           <div class="brand-icon">
-            <img src="/favicon.svg" alt="VNG" width="34" height="34" />
+            <img src="/favicon.svg" alt="VG" width="34" height="34" />
           </div>
           <div class="brand-text">
-            <h1>Vanguard<span class="brand-erp">ERP</span></h1>
+            <h1>Vagnora<span class="brand-erp">ERP</span></h1>
             <p class="subtitle">ERP · MRP · MES · Contabilidad</p>
           </div>
         </a>

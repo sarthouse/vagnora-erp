@@ -1,10 +1,10 @@
 {
-  "name": "Vanguard ERP (Demo)",
+  "name": "Vagnora ERP (Demo)",
   "image": "mcr.microsoft.com/devcontainers/javascript-node:24",
   "forwardPorts": [3000],
   "portsAttributes": {
     "3000": {
-      "label": "Vanguard ERP",
+      "label": "Vagnora ERP",
       "onAutoForward": "openBrowser"
     }
   },

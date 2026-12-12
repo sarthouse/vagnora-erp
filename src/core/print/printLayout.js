@@ -127,7 +127,7 @@ export function drawFiscalSheetHeader(doc, {
   doc.text(subLetra, midX, headerTop + letterH + 1.2, { size: 5.2, bold: true, align: 'center', color: theme.mutedCol });
 
   // Columna Izquierda: Emisor
-  const emisorBrand = emp.nombre_fantasia || emp.razon_social || 'Vanguard Production';
+  const emisorBrand = emp.nombre_fantasia || emp.razon_social || 'Vagnora ERP';
   const razonSocial = emp.razon_social || '';
   const leftMaxW = letterX - m - 4;
   let ly = headerTop + 2.5;

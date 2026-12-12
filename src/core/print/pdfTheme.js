@@ -18,7 +18,7 @@ export {
 };
 
 /**
- * SSOT visual para todos los generadores PDF nativos de Vanguard Production.
+ * SSOT visual para todos los generadores PDF nativos de Vagnora ERP.
  * Centraliza tokens de color, tipografía, espaciado y resolución de tema por empresa.
  */
 export class PdfTheme {

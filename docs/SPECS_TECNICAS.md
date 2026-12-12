@@ -1,4 +1,4 @@
-# Especificaciones Técnicas — Vanguard Production
+# Especificaciones Técnicas — Vagnora ERP
 
 > Especificación de modelos de datos (`src/db/models.js`), endpoints REST (`src/routes/`), localización fiscal Argentina (`src/services/afip/fiscalRules.js`) y contratos de los motores UI (`public/lib/engine/`).
 

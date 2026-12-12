@@ -1,4 +1,4 @@
-# Arquitectura Técnica — Vanguard ERP (`vng-erp`)
+# Arquitectura Técnica — Vagnora ERP (`vagnora-erp`)
 
 > Las reglas normativas de diseño, POO, ORM, ACID y seguridad viven exclusivamente en [`DEVELOPMENT_RULES.md`](DEVELOPMENT_RULES.md). Este documento describe la arquitectura estructural y el flujo de ejecución del sistema.
 
