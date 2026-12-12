@@ -551,6 +551,10 @@ export async function renderWooView() {
   let anaDesde = '';
   let anaHasta = '';
   const selectedTiendaId = Number(new URLSearchParams(window.location.search).get('tienda_id') || localStorage.getItem('woo_tienda_id') || 0) || null;
+  const loadFailed = (fallback) => (err) => {
+    toast(`No se pudo cargar parte de la información: ${err?.message || err}`, true);
+    return fallback;
+  };
   const qs = selectedTiendaId ? `?tienda_id=${selectedTiendaId}` : '';
   const qsAmp = selectedTiendaId ? `&tienda_id=${selectedTiendaId}` : '';
 
@@ -574,24 +578,24 @@ export async function renderWooView() {
     localMetodosPago,
     cuentas,
   ] = await Promise.all([
-    api('/api/woo/tiendas').catch(() => []),
-    api(`/api/woo/config${qs}`).catch(() => ({})),
-    api(`/api/woo/pedidos${qs}`).catch(() => []),
-    api(`/api/woo/analytics?incluir_mock=0${qsAmp}`).catch(() => ({ kpis: {}, por_estado: [], top_productos: [], por_envio: [], por_provincia: [], top_cupones: [], alertas: {} })),
-    api(`/api/woo/productos${qs}`).catch(() => []),
-    api(`/api/woo/clientes${qs}`).catch(() => []),
-    api(`/api/woo/cupones${qs}`).catch(() => []),
-    api(`/api/woo/descuentos${qs}`).catch(() => []),
-    api(`/api/woo/metodos-envio${qs}`).catch(() => []),
-    api(`/api/woo/metodos-pago${qs}`).catch(() => []),
-    api(`/api/woo/logs${qs}`).catch(() => []),
-    api('/api/ubicaciones').catch(() => []),
-    api('/api/listas-precios').catch(() => []),
-    api('/api/tesoreria/diarios').catch(() => []),
-    api('/api/terminos-pago').catch(() => []),
-    api('/api/productos').catch(() => []),
-    api('/api/metodos-pago').catch(() => []),
-    api('/api/tesoreria/cuentas').catch(() => []),
+    api('/api/woo/tiendas').catch(loadFailed([])),
+    api(`/api/woo/config${qs}`).catch(loadFailed({})),
+    api(`/api/woo/pedidos${qs}`).catch(loadFailed([])),
+    api(`/api/woo/analytics?incluir_mock=0${qsAmp}`).catch(loadFailed({ kpis: {}, por_estado: [], top_productos: [], por_envio: [], por_provincia: [], top_cupones: [], alertas: {} })),
+    api(`/api/woo/productos${qs}`).catch(loadFailed([])),
+    api(`/api/woo/clientes${qs}`).catch(loadFailed([])),
+    api(`/api/woo/cupones${qs}`).catch(loadFailed([])),
+    api(`/api/woo/descuentos${qs}`).catch(loadFailed([])),
+    api(`/api/woo/metodos-envio${qs}`).catch(loadFailed([])),
+    api(`/api/woo/metodos-pago${qs}`).catch(loadFailed([])),
+    api(`/api/woo/logs${qs}`).catch(loadFailed([])),
+    api('/api/ubicaciones').catch(loadFailed([])),
+    api('/api/listas-precios').catch(loadFailed([])),
+    api('/api/tesoreria/diarios').catch(loadFailed([])),
+    api('/api/terminos-pago').catch(loadFailed([])),
+    api('/api/productos').catch(loadFailed([])),
+    api('/api/metodos-pago').catch(loadFailed([])),
+    api('/api/tesoreria/cuentas').catch(loadFailed([])),
   ]);
 
   const prodOptions = [{ value: '', label: '— Sin mapear —' }].concat(
@@ -800,7 +804,7 @@ export async function renderWooView() {
     <div class="card">
       <div class="card-header">
         <div>
-          <h2>Logs de Sincronización</h2>
+          <h2>Historial de sincronización</h2>
           <span class="muted text-sm">Últimos 200 eventos de sincronización: búsquedas automáticas, importación y envío de stock/precios.</span>
         </div>
       </div>
@@ -835,10 +839,10 @@ export async function renderWooView() {
         <label>URL Tienda
           <input type="url" name="store_url" value="${esc(config.store_url || '')}" placeholder="https://mitienda.com" />
         </label>
-        <label>Consumer Key
+        <label>Clave de acceso
           <input type="text" name="consumer_key" value="${esc(config.consumer_key || '')}" placeholder="ck_..." autocomplete="off" />
         </label>
-        <label>Consumer Secret
+        <label>Clave secreta
           <input type="password" name="consumer_secret" value="${esc(config.consumer_secret || '')}" placeholder="cs_..." autocomplete="off" />
         </label>
         <label>Campo de DNI/CUIT en la tienda
@@ -1074,12 +1078,13 @@ export async function renderWooView() {
           columns: [
             { key: 'woo_id', label: 'Woo ID', width: 80 },
             { key: 'order_number', label: 'N° Pedido', width: 95 },
+            { key: 'tienda_id', label: 'Tienda', width: 115, render: r => esc((tiendas || []).find(t => Number(t.id) === Number(r.tienda_id))?.nombre_tienda || (Number(r.tienda_id) ? `Tienda #${r.tienda_id}` : '—')) },
             { key: 'date_created', label: 'Fecha', width: 135, render: r => esc(String(r.date_created || '').slice(0, 16).replace('T', ' ')) },
             { key: 'cliente', label: 'Cliente', width: 185, render: r => esc(getWooOrderCliente(r)) },
             { key: 'direccion', label: 'Dirección', width: 220, render: r => esc(getWooOrderDireccion(r)) },
             { key: 'items', label: 'Ítems', width: 190, render: r => esc(getWooOrderItems(r)) },
             { key: 'status', label: 'Estado Woo', width: 125, render: r => esc(wooOrderStatusLabel(r.status)), exportValue: r => wooOrderStatusLabel(r.status) },
-            { key: 'sync_estado', label: 'Sync / Flags', width: 175, render: r => `${esc(wooSyncEstadoLabel(r.sync_estado))} ${renderOrderBadges(r)}`, exportValue: r => wooSyncEstadoLabel(r.sync_estado) },
+            { key: 'sync_estado', label: 'Estado de sincronización', width: 190, render: r => `${esc(wooSyncEstadoLabel(r.sync_estado))} ${renderOrderBadges(r)}`, exportValue: r => wooSyncEstadoLabel(r.sync_estado) },
             { key: 'total', label: 'Total', width: 105, align: 'right', render: r => fmtMoney(r.total) },
             {
               key: 'venta_id',
@@ -1381,7 +1386,7 @@ export async function renderWooView() {
         exportFilename: `woo_metodos_envio_${new Date().toISOString().slice(0, 10)}.csv`,
         emptyText: 'No hay métodos de envío importados.',
         columns: [
-          { key: 'method_id', label: 'Method ID', width: 160 },
+          { key: 'method_id', label: 'Identificador', width: 160 },
           { key: 'title', label: 'Título Woo', width: 200 },
           {
             key: 'producto_servicio_id',
@@ -1410,7 +1415,7 @@ export async function renderWooView() {
         exportFilename: `woo_metodos_pago_${new Date().toISOString().slice(0, 10)}.csv`,
         emptyText: 'No hay pasarelas importadas.',
         columns: [
-          { key: 'gateway_id', label: 'Gateway ID', width: 160 },
+          { key: 'gateway_id', label: 'Identificador', width: 160 },
           { key: 'title', label: 'Título Woo', width: 200 },
           {
             key: 'metodo_pago_id',

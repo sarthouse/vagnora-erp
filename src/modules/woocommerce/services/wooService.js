@@ -8,7 +8,7 @@ import { createVenta } from '../../ventas/services/ventaService.js';
 import { createCobro } from '../../tesoreria/services/cobrosService.js';
 import { resolverPrecioLista } from '../../comercial/services/condicionesComercialesService.js';
 import { createContacto, updateContacto } from '../../contactos/services/contactoService.js';
-import { createPlantilla, setPlantillaExternalId } from '../../inventario/services/productoService.js';
+import { createPlantilla, setPlantillaExternalId, calcularStockDisponibleProducto } from '../../inventario/services/productoService.js';
 import { getJurisdiccionByProvincia } from '../../../../public/lib/jurisdicciones.js';
 import {
   ESTADOS_VENTA,
@@ -73,7 +73,6 @@ export const wooSyncLogRepo = new BaseRepository({ model: MODELS.woo_sync_logs }
 const contactoRepo = new BaseRepository({ model: MODELS.contactos });
 const plantillaRepo = new BaseRepository({ model: MODELS.producto_plantillas });
 const productoRepo = new BaseRepository({ model: MODELS.productos });
-const stockQuantRepo = new BaseRepository({ model: MODELS.stock_quants });
 const ubicacionRepo = new BaseRepository({ model: MODELS.ubicaciones });
 const listaPrecioItemRepo = new BaseRepository({ model: MODELS.lista_precio_items });
 const cuentaTesoreriaRepo = new BaseRepository({ model: MODELS.cuentas });
@@ -106,9 +105,10 @@ function isMaskedValue(val) {
   return String(val || '').includes('****');
 }
 
-export function logWooSync({ direccion = 'inbound', entidad = '', referencia = '', estado = 'ok', mensaje = '', payload = null } = {}) {
+export function logWooSync({ direccion = 'inbound', entidad = '', referencia = '', estado = 'ok', mensaje = '', payload = null, tienda_id = 0 } = {}) {
   try {
     wooSyncLogRepo.create({
+      tienda_id: Number(tienda_id) || 0,
       direccion,
       entidad: String(entidad || ''),
       referencia: String(referencia || ''),
@@ -220,7 +220,6 @@ export function listWooTiendas() {
       ...row,
       consumer_key: maskSecret(row.consumer_key),
       consumer_secret: maskSecret(row.consumer_secret),
-      webhook_secret: maskSecret(row.webhook_secret),
     }));
 }
 
@@ -547,6 +546,7 @@ export async function importarClientes({ page = 1, per_page = 50, tienda_id = nu
     entidad: 'clientes',
     estado: 'ok',
     mensaje: `Importados ${imported} clientes (${skipped} omitidos sin compras/datos, página ${page})`,
+    tienda_id: cfg?.id || 0,
   });
   return { count: imported, skipped };
 }
@@ -621,6 +621,7 @@ export async function importarProductos({ page = 1, per_page = 50, tienda_id = n
     entidad: 'productos',
     estado: 'ok',
     mensaje: `Importados ${totalUpserted} registros de catálogo WooCommerce`,
+    tienda_id: cfg?.id || 0,
   });
   return { count: totalUpserted };
 }
@@ -630,10 +631,13 @@ export async function importarCupones({ page = 1, per_page = 50, tienda_id = nul
   const coupons = await wooFetch('/coupons', { cfg, query: { page, per_page } });
   const list = Array.isArray(coupons) ? coupons : [];
 
+  const tidCupones = Number(cfg?.id) || 0;
+  const scopeCupones = tidCupones > 0 && Number(cfg?.es_default) ? [tidCupones, 0] : [tidCupones];
   wooCuponRepo.transaction(() => {
     for (const c of list) {
-      const ex = wooCuponRepo.query().where('woo_id', c.id).get();
+      const ex = wooCuponRepo.query().where('woo_id', c.id).whereIn('tienda_id', scopeCupones).orderBy('tienda_id', 'DESC').get();
       const data = {
+        tienda_id: tidCupones,
         woo_id: c.id,
         code: String(c.code || ''),
         discount_type: String(c.discount_type || ''),
@@ -653,6 +657,7 @@ export async function importarCupones({ page = 1, per_page = 50, tienda_id = nul
     entidad: 'cupones',
     estado: 'ok',
     mensaje: `Importados ${list.length} cupones`,
+    tienda_id: tidCupones,
   });
   return { count: list.length };
 }
@@ -667,15 +672,18 @@ export async function importarMetodosEnvio(opts = {}, user = null) {
   const methods = await wooFetch('/shipping_methods', { cfg });
   const list = Array.isArray(methods) ? methods : [];
 
+  const tidEnvio = Number(cfg?.id) || 0;
+  const scopeEnvio = tidEnvio > 0 && Number(cfg?.es_default) ? [tidEnvio, 0] : [tidEnvio];
   wooMetodoEnvioRepo.transaction(() => {
     for (const m of list) {
       const methodId = String(m.id || '').trim();
       if (!methodId) continue;
-      const ex = wooMetodoEnvioRepo.query().where('method_id', methodId).get();
+      const ex = wooMetodoEnvioRepo.query().where('method_id', methodId).whereIn('tienda_id', scopeEnvio).orderBy('tienda_id', 'DESC').get();
       if (ex) {
-        wooMetodoEnvioRepo.update(ex.id, { title: String(m.title || ex.title || methodId) }, user);
+        wooMetodoEnvioRepo.update(ex.id, { tienda_id: tidEnvio, title: String(m.title || ex.title || methodId) }, user);
       } else {
         wooMetodoEnvioRepo.create({
+          tienda_id: tidEnvio,
           method_id: methodId,
           title: String(m.title || methodId),
           producto_servicio_id: null,
@@ -696,18 +704,22 @@ export async function importarMetodosPago(opts = {}, user = null) {
   const gateways = await wooFetch('/payment_gateways', { cfg });
   const list = Array.isArray(gateways) ? gateways : [];
 
+  const tidPago = Number(cfg?.id) || 0;
+  const scopePago = tidPago > 0 && Number(cfg?.es_default) ? [tidPago, 0] : [tidPago];
   wooMetodoPagoRepo.transaction(() => {
     for (const g of list) {
       const gwId = String(g.id || '').trim();
       if (!gwId) continue;
-      const ex = wooMetodoPagoRepo.query().where('gateway_id', gwId).get();
+      const ex = wooMetodoPagoRepo.query().where('gateway_id', gwId).whereIn('tienda_id', scopePago).orderBy('tienda_id', 'DESC').get();
       if (ex) {
         wooMetodoPagoRepo.update(ex.id, {
+          tienda_id: tidPago,
           title: String(g.title || g.method_title || ex.title || gwId),
           activo: g.enabled ? 1 : 0,
         }, user);
       } else {
         wooMetodoPagoRepo.create({
+          tienda_id: tidPago,
           gateway_id: gwId,
           title: String(g.title || g.method_title || gwId),
           metodo_pago_id: null,
@@ -891,6 +903,9 @@ export function procesarPedidoWoo(order, cfg = null, user = null, opts = {}) {
     const pricesIncludeTax = order.prices_include_tax !== false;
     const orderHasTax = Number(order.total_tax || 0) > 0;
     let hasBackorder = 0;
+    // Necesidad agregada por producto (mismo producto en dos ítems suma) para
+    // evaluar backorder contra el disponible real una sola vez.
+    const stockNeed = new Map();
 
     // Construir líneas de venta
     const lineas = [];
@@ -900,8 +915,13 @@ export function procesarPedidoWoo(order, cfg = null, user = null, opts = {}) {
         wooId: Number(item.variation_id || 0) || Number(item.product_id || 0),
         sku: item.sku || '',
       });
-      if (prod && calcularStockDisponibleProducto(prod.id, conf.ubicacion_stock_id) < qty) {
-        hasBackorder = 1;
+      if (prod?.id) {
+        const prev = stockNeed.get(prod.id) || {
+          cantidad: 0,
+          backorders: ['no', 'notify', 'yes'].includes(prod.woo_backorders) ? prod.woo_backorders : 'no',
+        };
+        prev.cantidad += qty;
+        stockNeed.set(prod.id, prev);
       }
       const itemSubtotal = Number(item.subtotal ?? item.total ?? 0);
       const itemTax = Number(item.subtotal_tax ?? item.total_tax ?? 0);
@@ -921,7 +941,7 @@ export function procesarPedidoWoo(order, cfg = null, user = null, opts = {}) {
     for (const sl of (order.shipping_lines || [])) {
       const shTotal = Number(sl.total || 0);
       if (shTotal > 0) {
-        const mapEnvio = wooMetodoEnvioRepo.query().where('method_id', String(sl.method_id || '')).get();
+        const mapEnvio = wooMetodoEnvioRepo.query().where('method_id', String(sl.method_id || '')).whereIn('tienda_id', [Number(conf.id || 0), 0]).orderBy('tienda_id', 'DESC').get();
         const pricing = buildWooLineaPricing(shTotal, 1, {
           isFiscal,
           pricesIncludeTax,
@@ -978,6 +998,21 @@ export function procesarPedidoWoo(order, cfg = null, user = null, opts = {}) {
       });
     }
 
+    // Backorder según el setting del producto en WooCommerce (yes/no/notify):
+    // - 'no': no se auto-confirma sin stock (queda en Presupuesto, sin reserva
+    //   ni abastecimiento hasta confirmarla a mano cuando ingrese stock).
+    // - 'notify': se confirma pero queda asentado el aviso al cliente.
+    // - 'yes': se confirma con backorder normal (flag + abastecimiento).
+    let bloqueaPorBackorderNo = false;
+    let avisarBackorder = false;
+    for (const [prodId, need] of stockNeed) {
+      if (calcularStockDisponibleProducto(prodId, conf.ubicacion_stock_id) < need.cantidad) {
+        hasBackorder = 1;
+        if (need.backorders === 'no') bloqueaPorBackorderNo = true;
+        else if (need.backorders === 'notify') avisarBackorder = true;
+      }
+    }
+
     const fecha = String(order.date_created || '').slice(0, 10) || new Date().toISOString().slice(0, 10);
     const noteSuffix = order.customer_note ? ` — Nota cliente: ${String(order.customer_note).trim()}` : '';
     const ventaId = createVenta({
@@ -987,13 +1022,13 @@ export function procesarPedidoWoo(order, cfg = null, user = null, opts = {}) {
       diario_id: conf.diario_venta_id || undefined,
       termino_pago_id: conf.termino_pago_id || undefined,
       jurisdiccion_codigo: contacto.jurisdiccion_codigo || '',
-      estado: conf.auto_confirmar_venta ? ESTADOS_VENTA.CONFIRMADA : ESTADOS_VENTA.PRESUPUESTO,
+      estado: conf.auto_confirmar_venta && !bloqueaPorBackorderNo ? ESTADOS_VENTA.CONFIRMADA : ESTADOS_VENTA.PRESUPUESTO,
       moneda: String(order.currency || 'ARS').toUpperCase(),
       cupon_codigo: couponCodes,
       external_source: 'woocommerce',
       external_id: String(order.id),
       woo_id: Number(order.id),
-      observaciones: `Pedido WooCommerce #${order.number || order.id}${noteSuffix}`,
+      observaciones: `Pedido WooCommerce #${order.number || order.id}${noteSuffix}${bloqueaPorBackorderNo ? ' [Sin stock: backorder no permitido, queda en Presupuesto]' : avisarBackorder ? ' [Sin stock suficiente: avisar al cliente]' : hasBackorder ? ' [Sin stock suficiente]' : ''}`,
       validar_fiscal: false,
       lineas,
     }, user);
@@ -1005,7 +1040,7 @@ export function procesarPedidoWoo(order, cfg = null, user = null, opts = {}) {
     const isPaid = Boolean(order.date_paid) || ['processing', 'completed'].includes(String(order.status || '').toLowerCase());
     if (conf.auto_registrar_cobro && isPaid && Number(order.total || 0) > 0) {
       const gwMap = order.payment_method
-        ? wooMetodoPagoRepo.query().where('gateway_id', String(order.payment_method)).get()
+        ? wooMetodoPagoRepo.query().where('gateway_id', String(order.payment_method)).whereIn('tienda_id', [Number(conf.id || 0), 0]).orderBy('tienda_id', 'DESC').get()
         : null;
       let cuentaId = gwMap?.cuenta_id || null;
       let cuentaRow = cuentaId ? cuentaTesoreriaRepo.findById(cuentaId) : null;
@@ -1101,6 +1136,7 @@ export async function importarPedidos({ modified_after = '', page = 1, per_page 
         referencia: String(order.id),
         estado: 'error',
         mensaje: err.message,
+        tienda_id: cfg?.id || 0,
       });
     }
   }
@@ -1110,26 +1146,10 @@ export async function importarPedidos({ modified_after = '', page = 1, per_page 
     entidad: 'pedidos',
     estado: errorCount > 0 ? 'warning' : 'ok',
     mensaje: `Pedidos procesados: ${list.length} (${createdCount} nuevas ventas, ${errorCount} errores)`,
+    tienda_id: cfg?.id || 0,
   });
 
   return { count: list.length, created: createdCount, errors: errorCount, maxModified };
-}
-
-export function calcularStockDisponibleProducto(productoId, ubicacionId = null) {
-  const qb = stockQuantRepo.query('sq')
-    .select('sq.cantidad', 'sq.cantidad_reservada')
-    .where('sq.producto_id', Number(productoId));
-
-  if (ubicacionId) {
-    qb.where('sq.ubicacion_id', Number(ubicacionId));
-  } else {
-    qb.innerJoin('ubicaciones', 'u', 'u.id', 'sq.ubicacion_id')
-      .whereIn('u.tipo', ['interna', 'dedicada']);
-  }
-
-  const rows = qb.all();
-  const total = rows.reduce((s, r) => s + (Number(r.cantidad || 0) - Number(r.cantidad_reservada || 0)), 0);
-  return Math.max(0, Math.floor(total));
 }
 
 export function calcularPreciosProducto(productoId, cfg = null) {
@@ -1207,6 +1227,7 @@ export async function syncStockWoo(productoIds = null, user = null, tienda_id = 
     entidad: 'stock',
     estado: 'ok',
     mensaje: `Stock sincronizado en WooCommerce (${synced} productos)`,
+    tienda_id: cfg?.id || 0,
   });
   return { synced };
 }
@@ -1776,14 +1797,22 @@ export function startWooPollingWorker() {
   log.info('Worker de polling WooCommerce iniciado (Cero Exposición)');
 }
 
-export function listWooPedidos({ tienda_id = null } = {}) {
+export function listWooPedidos({ tienda_id = null, limit = null, offset = null } = {}) {
   const q = wooPedidoRepo.query('wp')
     .select('wp.*', 'c.nombre as contacto_nombre', 'v.numero as venta_numero', 'co.numero as cobro_numero')
     .leftJoin('contactos', 'c', 'c.id', 'wp.contacto_id')
     .leftJoin('ventas', 'v', 'v.id', 'wp.venta_id')
     .leftJoin('cobros', 'co', 'co.id', 'wp.cobro_id');
   if (tienda_id) q.where('wp.tienda_id', Number(tienda_id));
-  return q.orderBy('wp.es_mock', 'ASC').orderBy('wp.date_created', 'DESC').orderBy('wp.id', 'DESC').all();
+  q.orderBy('wp.es_mock', 'ASC').orderBy('wp.date_created', 'DESC').orderBy('wp.id', 'DESC');
+  // Paginación opcional: sin limit se devuelve todo (compatibilidad con la UI actual).
+  const lim = Number(limit);
+  if (Number.isFinite(lim) && lim > 0) {
+    q.limit(Math.trunc(lim));
+    const off = Number(offset);
+    if (Number.isFinite(off) && off > 0) q.offset(Math.trunc(off));
+  }
+  return q.all();
 }
 
 export function listWooProductos({ tienda_id = null } = {}) {

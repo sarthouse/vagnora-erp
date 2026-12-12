@@ -969,3 +969,139 @@ test('WooCommerce: la importación manual numera las ventas en orden cronológic
     assert.ok(nueva.numero.endsWith('-00000002'), `la ultima debe ser ..02, fue ${nueva.numero}`);
   });
 });
+
+test('WooCommerce P2: listWooPedidos soporta limit/offset y sin paginar devuelve todo', async () => {
+  await withIsolatedDb(async () => {
+    for (let i = 1; i <= 4; i++) {
+      wooSvc.wooPedidoRepo.create({
+        woo_id: 9100 + i,
+        order_number: String(9100 + i),
+        status: 'processing',
+        date_created: `2026-12-0${i}T10:00:00`,
+        total: i * 100,
+      });
+    }
+    const todos = wooSvc.listWooPedidos();
+    assert.equal(todos.length, 4);
+
+    const pagina1 = wooSvc.listWooPedidos({ limit: 2, offset: 0 });
+    assert.equal(pagina1.length, 2);
+    assert.equal(Number(pagina1[0].woo_id), 9104);
+
+    const pagina2 = wooSvc.listWooPedidos({ limit: 2, offset: 2 });
+    assert.equal(pagina2.length, 2);
+    assert.equal(Number(pagina2[0].woo_id), 9102);
+    assert.equal(Number(pagina2[1].woo_id), 9101);
+  });
+});
+
+test('WooCommerce backorders: el setting del producto gobierna la confirmación al importar sin stock', async () => {
+  await withIsolatedDb(async () => {
+    wooSvc.saveWooConfig({
+      store_url: 'https://tienda.ejemplo.com',
+      consumer_key: 'ck_test1234',
+      consumer_secret: 'cs_test5678',
+      activo: 1,
+      auto_confirmar_venta: 1,
+      auto_registrar_cobro: 0,
+    });
+    const pltId = prodSvc.createPlantilla({ nombre: 'Bota Back', codigo: 'BB-1', tipo: 'almacenable' });
+    const prod = productoRepo.query().where('plantilla_id', pltId).get();
+    // Sin stock recepcionado: disponible = 0 para los tres casos.
+    const pedido = (id) => wooSvc.procesarPedidoWoo({
+      id,
+      number: String(id),
+      status: 'processing',
+      date_created: '2026-12-05T10:00:00',
+      total: '1000.00',
+      prices_include_tax: false,
+      total_tax: '0.00',
+      billing: { first_name: 'Test', last_name: 'Backorder', email: 'back@test.com' },
+      line_items: [{ product_id: 777, sku: 'BB-1', name: 'Bota Back', quantity: 2, subtotal: '1000.00' }],
+    });
+
+    productoRepo.update(prod.id, { sku: 'BB-1', woo_backorders: 'no' });
+    const rNo = pedido(9301);
+    assert.equal(rNo.created, true);
+    assert.equal(ventaRepo.findById(rNo.venta_id).estado, 'Presupuesto');
+    assert.equal(Number(wooSvc.wooPedidoRepo.findById(rNo.pedido_id).has_backorder), 1);
+
+    productoRepo.update(prod.id, { woo_backorders: 'yes' });
+    const rYes = pedido(9302);
+    assert.equal(ventaRepo.findById(rYes.venta_id).estado, 'Confirmada');
+    assert.equal(Number(wooSvc.wooPedidoRepo.findById(rYes.pedido_id).has_backorder), 1);
+
+    productoRepo.update(prod.id, { woo_backorders: 'notify' });
+    const rNotify = pedido(9303);
+    const vNotify = ventaRepo.findById(rNotify.venta_id);
+    assert.equal(vNotify.estado, 'Confirmada');
+    assert.ok(vNotify.observaciones.includes('avisar al cliente'));
+  });
+});
+
+test('WooCommerce multi-tienda: mismo cupón y mismo pedido en dos tiendas quedan aislados por tienda_id', async () => {
+  await withIsolatedDb(async () => {
+    const cfg1 = wooSvc.saveWooConfig({
+      nombre_tienda: 'Tienda Uno',
+      store_url: 'https://uno.ejemplo.com',
+      consumer_key: 'ck_1',
+      consumer_secret: 'cs_1',
+      activo: 1,
+      es_default: 1,
+      auto_confirmar_venta: 0,
+      auto_registrar_cobro: 0,
+    });
+    const cfg2 = wooSvc.saveWooConfig({
+      crear_tienda: true,
+      nombre_tienda: 'Tienda Dos',
+      store_url: 'https://dos.ejemplo.com',
+      consumer_key: 'ck_2',
+      consumer_secret: 'cs_2',
+      activo: 1,
+      es_default: 0,
+      auto_confirmar_venta: 0,
+      auto_registrar_cobro: 0,
+    });
+    assert.ok(cfg1.id && cfg2.id && cfg1.id !== cfg2.id);
+
+    const origFetch = globalThis.fetch;
+    globalThis.fetch = async (url) => {
+      const u = String(url);
+      const code = u.includes('uno.ejemplo') ? 'UNO' : 'DOS';
+      return makeMockResponse([{ id: 55, code, discount_type: 'percent', amount: '10', usage_count: 0 }]);
+    };
+    try {
+      await wooSvc.importarCupones({ tienda_id: cfg1.id });
+      await wooSvc.importarCupones({ tienda_id: cfg2.id });
+      await wooSvc.importarCupones({ tienda_id: cfg1.id });
+    } finally {
+      globalThis.fetch = origFetch;
+    }
+
+    const cupones = wooSvc.wooCuponRepo.query().where('woo_id', 55).all();
+    assert.equal(cupones.length, 2);
+    assert.deepEqual(
+      cupones.map(c => Number(c.tienda_id)).sort((a, b) => a - b),
+      [Number(cfg1.id), Number(cfg2.id)].sort((a, b) => a - b),
+    );
+    assert.equal(cupones.find(c => Number(c.tienda_id) === Number(cfg1.id)).code, 'UNO');
+    assert.equal(cupones.find(c => Number(c.tienda_id) === Number(cfg2.id)).code, 'DOS');
+
+    const orden = () => ({
+      id: 8800,
+      number: '8800',
+      status: 'processing',
+      date_created: '2026-12-05T10:00:00',
+      total: '1000.00',
+      prices_include_tax: false,
+      total_tax: '0.00',
+      billing: { first_name: 'Multi', last_name: 'Tienda', email: 'multi@test.com' },
+      line_items: [{ product_id: 999, sku: 'SKU-MULTI', name: 'Prod Multi', quantity: 1, subtotal: '1000.00' }],
+    });
+    const r1 = wooSvc.procesarPedidoWoo(orden(), wooSvc.getWooConfig({ unmask: true, tienda_id: cfg1.id }));
+    const r2 = wooSvc.procesarPedidoWoo(orden(), wooSvc.getWooConfig({ unmask: true, tienda_id: cfg2.id }));
+    assert.ok(r1.pedido_id && r2.pedido_id && r1.pedido_id !== r2.pedido_id);
+    assert.equal(Number(wooSvc.wooPedidoRepo.findById(r1.pedido_id).tienda_id), Number(cfg1.id));
+    assert.equal(Number(wooSvc.wooPedidoRepo.findById(r2.pedido_id).tienda_id), Number(cfg2.id));
+  });
+});

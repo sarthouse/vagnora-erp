@@ -49,7 +49,10 @@ const router = createRouter()
     if (requirePasswordConfirmation(req, res, user, body, { actionLabel: 'crear tienda de WooCommerce' })) return;
     return saveWooConfig({ ...body, crear_tienda: true }, user);
   })
-  .del('/api/woo/tiendas/:id', ({ params, user }) => deleteWooTienda(Number(params.id), user))
+  .del('/api/woo/tiendas/:id', ({ req, res, params, body, user }) => {
+    if (requirePasswordConfirmation(req, res, user, body, { actionLabel: 'eliminar la tienda de WooCommerce' })) return;
+    return deleteWooTienda(Number(params.id), user);
+  })
   .get('/api/woo/config', ({ query }) => getWooConfig({ unmask: false, tienda_id: Number(query.get('tienda_id')) || null }))
   .put('/api/woo/config', ({ req, res, body, user }) => {
     if (requirePasswordConfirmation(req, res, user, body, { actionLabel: 'guardar credenciales de WooCommerce' })) return;
@@ -92,7 +95,11 @@ const router = createRouter()
   .get('/api/woo/pedidos/:id/notes', ({ params }) => getWooPedidoNotes(Number(params.id)))
   .post('/api/woo/pedidos/:id/notes', ({ params, body, user }) => addWooPedidoNote(Number(params.id), body || {}, user), { status: 200 })
   .get('/api/woo/pedidos/:id', ({ params }) => orNotFound(getWooPedidoDetalle(Number(params.id)), 'Pedido no encontrado'))
-  .get('/api/woo/pedidos', ({ query }) => listWooPedidos({ tienda_id: Number(query.get('tienda_id')) || null }))
+  .get('/api/woo/pedidos', ({ query }) => listWooPedidos({
+    tienda_id: Number(query.get('tienda_id')) || null,
+    limit: query.get('limit') ? Number(query.get('limit')) : null,
+    offset: query.get('offset') ? Number(query.get('offset')) : null,
+  }))
 
   .get('/api/woo/clientes', ({ query }) => listWooClientes({ tienda_id: Number(query.get('tienda_id')) || null }))
   .get('/api/woo/cupones', ({ query }) => listWooCupones({ tienda_id: Number(query.get('tienda_id')) || null }))
