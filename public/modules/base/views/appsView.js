@@ -100,7 +100,12 @@ export async function renderAppsConfigView() {
             columns: [
               {
                 label: 'Módulo / App',
-                render: m => `<div><strong>${esc(m.name)}</strong> <code>${esc(m.id)}</code></div><div class="muted text-sm">${esc(m.description || '-')}</div>`,
+                render: m => `<div><strong>${esc(m.name)}</strong> <code>${esc(m.id)}</code></div>`,
+              },
+              {
+                key: 'description',
+                label: 'Descripción',
+                render: m => `<span class="muted text-sm">${esc(m.description || '-')}</span>`,
               },
               {
                 key: 'kind',
