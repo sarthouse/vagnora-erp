@@ -375,6 +375,7 @@ function renderVentaTicketPage(doc, { venta = {}, lineas = [] }, emp, copyLabel,
   }
 
   const netoFinal = Number(venta.neto ?? netoCalc);
+  const otrosImpTotal = Number(venta.otros_impuestos_monto ?? 0);
   const ivaFinal = (discriminaIva || isPresupuesto) ? Number(venta.iva_monto ?? venta.iva ?? ivaCalc) : 0;
   const totalFinal = Number(venta.total || (netoFinal + ivaFinal));
 
@@ -388,6 +389,11 @@ function renderVentaTicketPage(doc, { venta = {}, lineas = [] }, emp, copyLabel,
     y += 3.4;
     doc.text('IVA:', m, y, { size: sz - 0.3 });
     doc.text(fmtMoneyAr(ivaFinal), m + cw, y, { size: sz - 0.3, align: 'right' });
+    y += 3.6;
+  }
+  if (otrosImpTotal > 0) {
+    doc.text('Otros Impuestos:', m, y, { size: sz - 0.3 });
+    doc.text(fmtMoneyAr(otrosImpTotal), m + cw, y, { size: sz - 0.3, align: 'right' });
     y += 3.6;
   }
   doc.text('TOTAL:', m, y, { size: sz + 1.2, bold: true });

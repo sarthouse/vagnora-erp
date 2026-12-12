@@ -1,4 +1,5 @@
 import { api, toast } from '../../../lib/api.js';
+import { openPdfFromEndpoint } from '../../../lib/printClient.js';
 import { ESTADOS_ASIENTO, NATURALEZAS_CUENTA, CARACTERES_DOCUMENTO, TIPOS_PLAN_CUENTA } from '../../../lib/ssotConstants.js';
 import { esc, fmtMoney, renderActionBtn } from '../../../lib/format.js';
 import { mountDetailView, mountFormFields, renderDataTable, renderKpiStrip, renderFilterBar, renderSpreadsheetTable } from '../../../lib/engine/index.js';
@@ -470,6 +471,9 @@ export async function renderLibroMayorView() {
           <h1>Libro Mayor</h1>
           <p class="muted">Movimientos y saldo acumulado por cuenta del Plan de Cuentas.</p>
         </div>
+        <div class="actions">
+          <button type="button" id="btn-lm-pdf" class="btn">Imprimir Libro Mayor</button>
+        </div>
       </div>
 
       <div class="card">
@@ -517,6 +521,19 @@ export async function renderLibroMayorView() {
       ],
       rows: mayor.movimientos,
     });
+
+    root.querySelector('#btn-lm-pdf')?.addEventListener('click', async () => {
+      try {
+        await openPdfFromEndpoint('/api/print/libro-mayor-pdf', {
+          cuenta: mayor.cuenta,
+          movimientos: mayor.movimientos,
+          total_debe: mayor.total_debe,
+          total_haber: mayor.total_haber,
+          saldo_final: mayor.saldo_final,
+          filtros: { desde: filterState.desde, hasta: filterState.hasta },
+        }, `LibroMayor_${mayor.cuenta?.codigo || 'cuenta'}.pdf`);
+      } catch (err) { toast(err.message, true); }
+    });
   };
 
   await draw();
@@ -544,6 +561,10 @@ export async function renderBalanceResultadosView() {
         <div>
           <h1>Balance</h1>
           <p class="muted">Estado de Resultados y Balance de Sumas y Saldos.</p>
+        </div>
+        <div class="actions">
+          <button type="button" id="btn-br-pdf-balance" class="btn">Imprimir Balance</button>
+          <button type="button" id="btn-br-pdf-er" class="btn btn-primary">Imprimir Estado de Resultados</button>
         </div>
       </div>
 
@@ -614,6 +635,27 @@ export async function renderBalanceResultadosView() {
         { label: 'Saldo', align: 'right', render: r => `<strong>${fmtMoney(r.saldo)}</strong>` },
       ],
       rows: balance,
+    });
+
+    root.querySelector('#btn-br-pdf-balance')?.addEventListener('click', async () => {
+      try {
+        await openPdfFromEndpoint('/api/print/balance-pdf', {
+          items: balance,
+          filtros: { desde: periodState.desde, hasta: periodState.hasta },
+        }, 'BalanceSumasYSaldos.pdf');
+      } catch (err) { toast(err.message, true); }
+    });
+    root.querySelector('#btn-br-pdf-er')?.addEventListener('click', async () => {
+      try {
+        await openPdfFromEndpoint('/api/print/estado-resultados-pdf', {
+          ingresos: er.ingresos,
+          egresos: er.egresos,
+          total_ingresos: er.total_ingresos,
+          total_egresos: er.total_egresos,
+          resultado_neto: er.resultado_neto,
+          filtros: { desde: periodState.desde, hasta: periodState.hasta },
+        }, 'EstadoDeResultados.pdf');
+      } catch (err) { toast(err.message, true); }
     });
   };
 

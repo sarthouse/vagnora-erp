@@ -2,9 +2,15 @@ import * as compraSvc from '../services/compraService.js';
 import * as ocSvc from '../services/ordenCompraService.js';
 import * as afipSvc from '../../afip/services/afipService.js';
 import { contactoRepo } from '../../contactos/services/contactoService.js';
-import { createRouter, mountCrud, orNotFound, parsePaginationParams } from '../../../routes/http.js';
+import { createRouter, mountCrud, orNotFound, parsePaginationParams, handlePdfPrint } from '../../../routes/http.js';
+import { generateOrdenCompraPdf } from '../print/ordenCompraPdfService.js';
+import { getEmpresaConfig } from '../../base/services/configService.js';
 
 const router = createRouter();
+
+router.post('/api/print/orden-compra-pdf', async ({ req, res }) => {
+  await handlePdfPrint(req, res, generateOrdenCompraPdf, b => `OrdenCompra_${b.orden?.numero || 'oc'}.pdf`, getEmpresaConfig);
+});
 
 // Compras
 router.post('/api/compras/constatar', ({ body }) => {

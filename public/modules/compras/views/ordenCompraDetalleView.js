@@ -1,4 +1,5 @@
 import { api, toast } from '../../../lib/api.js';
+import { openPdfFromEndpoint } from '../../../lib/printClient.js';
 import { ESTADOS_OC, TIPOS_IMPUESTO } from '../../../lib/ssotConstants.js';
 import { esc, fmtMoney, fmtDate } from '../../../lib/format.js';
 import { navigate } from '../../../router.js';
@@ -192,6 +193,14 @@ export async function renderOrdenCompraDetalleView({ id } = {}) {
         href: `/compras/${orden.compra_id}`,
       });
     }
+    actions.push({
+      label: 'Imprimir OC',
+      onClick: async () => {
+        try {
+          await openPdfFromEndpoint('/api/print/orden-compra-pdf', { orden, lineas }, `OrdenCompra_${orden.numero || id}.pdf`);
+        } catch (err) { toast(err.message, true); }
+      },
+    });
     if ([ESTADOS_OC.BORRADOR, ESTADOS_OC.CANCELADA].includes(orden.estado)) {
       actions.push({
         label: 'Eliminar OC',

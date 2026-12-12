@@ -16,6 +16,8 @@ import { encodeQrMatrix } from '../src/core/print/qrEncoder.js';
 import { MODELS } from '../src/db/models.js';
 import { BaseRepository } from '../src/core/BaseRepository.js';
 import { generateVentaPdf } from '../src/modules/ventas/print/ventaPdfService.js';
+import { generateOrdenCompraPdf } from '../src/modules/compras/print/ordenCompraPdfService.js';
+import { generateBalancePdf, generateLibroMayorPdf, generateEstadoResultadosPdf } from '../src/modules/contabilidad/print/reportesContablesPdfService.js';
 import { generatePresupuestoPdf } from '../src/modules/mrp/print/presupuestoPdfService.js';
 import { generateOrdenPdf } from '../src/modules/mrp/print/ordenPdfService.js';
 
@@ -413,4 +415,110 @@ test('Venta PDF soporta ticket80 y ticket58 con CAE, QR fiscal y leyenda RG 5003
     assert.ok(str.includes('27.618'), `${formato} debe incluir leyenda RG 5003/21 para Factura A a Monotributo`);
     assert.ok(str.includes(' re\n') || str.includes('re\nf\n') || str.includes(' re '), `${formato} debe dibujar el QR fiscal AFIP`);
   }
+});
+
+test('Ticket de venta discrimina Otros Impuestos cuando hay percepciones cargadas', () => {
+  const emp = {
+    razon_social: 'Vanguard Production SRL',
+    cuit: '30712345679',
+    condicion_iva: 'Responsable Inscripto',
+    direccion: 'Av. Industrial 123',
+  };
+  const buf = generateVentaPdf({
+    formato: 'ticket80',
+    venta: {
+      id: 11,
+      numero: 'FA 0001-00000124',
+      fecha: '2026-11-23',
+      caracter: 'fiscal',
+      tipo_comprobante: 'FA-A',
+      cliente_nombre: 'Cliente RI',
+      cliente_cuit: '20301112223',
+      cliente_condicion_iva: 'Responsable Inscripto',
+      neto: 10000,
+      iva_monto: 2100,
+      otros_impuestos_monto: 321,
+      total: 12421,
+      cae: '74445556667779',
+      cae_vencimiento: '2026-12-03',
+    },
+    lineas: [
+      { descripcion: 'Zapatilla Urbana T40', cantidad: 2, precio_unitario: 5000, subtotal: 10000, alicuota_iva: 21 },
+    ],
+  }, emp);
+  assertValidPdf(buf, 'TicketPercepciones');
+  const str = buf.toString('latin1');
+  assert.ok(str.includes('Otros Impuestos'), 'El ticket debe discriminar otros impuestos/percepciones');
+  assert.ok(str.includes('321,00'), 'El ticket debe mostrar el monto de otros impuestos');
+});
+
+test('Orden de Compra PDF: proveedor, ítems, total estimado y firmas', () => {
+  const emp = { razon_social: 'Vanguard Production SRL', cuit: '30712345679', condicion_iva: 'Responsable Inscripto', direccion: 'Av. Industrial 123' };
+  const buf = generateOrdenCompraPdf({
+    orden: {
+      numero: 'OC 0001-00000042',
+      fecha: '2026-11-23',
+      proveedor_nombre: 'Proveedor de Cuero SA',
+      proveedor_cuit: '30-70999888-1',
+      estado: 'Enviada',
+      total_estimado: 1500,
+    },
+    lineas: [
+      { descripcion: 'Cuero vacuno', cantidad: 10, udm: 'unidades', precio_unitario: 100, subtotal: 1000 },
+      { descripcion: 'Hebillas', cantidad: 20, udm: 'unidades', precio_unitario: 25, subtotal: 500 },
+    ],
+  }, emp);
+  assertValidPdf(buf, 'OrdenCompraPdf');
+  const str = buf.toString('latin1');
+  assert.ok(str.includes('ORDEN DE COMPRA'), 'Debe titular Orden de Compra');
+  assert.ok(str.includes('Proveedor de Cuero SA'), 'Debe incluir el proveedor');
+  assert.ok(str.includes('Cuero vacuno'), 'Debe incluir los ítems');
+  assert.ok(str.includes('Hebillas'), 'Debe incluir los ítems');
+  assert.ok(str.includes('1.500,00'), 'Debe mostrar el total estimado');
+  assert.ok(str.includes('Proveedor'), 'Debe incluir línea de firma del proveedor');
+});
+
+test('Reportes contables PDF: Balance, Libro Mayor y Estado de Resultados válidos con totales', () => {
+  const emp = { razon_social: 'Vanguard Production SRL', cuit: '30712345679', condicion_iva: 'Responsable Inscripto', direccion: 'Av. Industrial 123' };
+
+  const balPdf = generateBalancePdf({
+    filtros: { desde: '2026-11-01', hasta: '2026-11-30' },
+    items: [
+      { codigo: '1.1.01', nombre: 'Caja Tesorería', tipo: 'Activo', total_debe: 5000, total_haber: 1250, saldo: 3750 },
+      { codigo: '5.1.01', nombre: 'Costo de Ventas', tipo: 'Egreso', total_debe: 2000, total_haber: 0, saldo: 2000 },
+    ],
+  }, emp);
+  assertValidPdf(balPdf, 'BalancePdf');
+  const balStr = balPdf.toString('latin1');
+  assert.ok(balStr.includes('Caja Tesorer'), 'Balance debe listar las cuentas');
+  assert.ok(balStr.includes('7.000,00'), 'Balance debe totalizar sumas');
+
+  const lmPdf = generateLibroMayorPdf({
+    cuenta: { codigo: '1.1.01', nombre: 'Caja Tesorería' },
+    filtros: { desde: '2026-11-01', hasta: '2026-11-30' },
+    total_debe: 5000,
+    total_haber: 1250,
+    saldo_final: 3750,
+    movimientos: [
+      { fecha: '2026-11-05', asiento_numero: '0001-00000001', concepto: 'Apertura', debe: 5000, haber: 0, saldo_acumulado: 5000 },
+      { fecha: '2026-11-20', asiento_numero: '0001-00000002', concepto: 'Pago proveedor', debe: 0, haber: 1250, saldo_acumulado: 3750 },
+    ],
+  }, emp);
+  assertValidPdf(lmPdf, 'LibroMayorPdf');
+  const lmStr = lmPdf.toString('latin1');
+  assert.ok(lmStr.includes('Pago proveedor'), 'Libro Mayor debe listar los movimientos');
+  assert.ok(lmStr.includes('3.750,00'), 'Libro Mayor debe mostrar el saldo acumulado/final');
+
+  const erPdf = generateEstadoResultadosPdf({
+    filtros: { desde: '2026-11-01', hasta: '2026-11-30' },
+    ingresos: [{ codigo: '4.1.01', nombre: 'Ventas', importe: 9000 }],
+    egresos: [{ codigo: '5.1.01', nombre: 'Costo de Ventas', importe: 3200 }],
+    total_ingresos: 9000,
+    total_egresos: 3200,
+    resultado_neto: 5800,
+  }, emp);
+  assertValidPdf(erPdf, 'EstadoResultadosPdf');
+  const erStr = erPdf.toString('latin1');
+  assert.ok(erStr.includes('Ventas'), 'Estado de Resultados debe listar ingresos');
+  assert.ok(erPdf.toString('latin1').includes('5.800,00'), 'Estado de Resultados debe mostrar el resultado neto');
 });

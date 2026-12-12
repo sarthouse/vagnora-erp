@@ -8,6 +8,7 @@ import { listPlanCuentasTemplates, applyPlanCuentasTemplate } from '../../contab
 import { requirePasswordConfirmation } from '../../../middlewares/security.js';
 import { generateCuentaCorrientePdf } from '../print/cuentaCorrientePdfService.js';
 import { generateTesoreriaPdf } from '../print/tesoreriaPdfService.js';
+import { generateBalancePdf, generateLibroMayorPdf, generateEstadoResultadosPdf } from '../../contabilidad/print/reportesContablesPdfService.js';
 import { getEmpresaConfig } from '../../base/services/configService.js';
 import { handlePdfPrint, createRouter, orNotFound, parsePaginationParams } from '../../../routes/http.js';
 
@@ -17,6 +18,15 @@ const router = createRouter()
   })
   .post('/api/print/tesoreria-pdf', async ({ req, res }) => {
     await handlePdfPrint(req, res, generateTesoreriaPdf, b => `${b.letra || 'TES'}_${b.doc?.numero || b.doc?.id || 'comprobante'}.pdf`, getEmpresaConfig);
+  })
+  .post('/api/print/balance-pdf', async ({ req, res }) => {
+    await handlePdfPrint(req, res, generateBalancePdf, () => 'BalanceSumasYSaldos.pdf', getEmpresaConfig);
+  })
+  .post('/api/print/libro-mayor-pdf', async ({ req, res }) => {
+    await handlePdfPrint(req, res, generateLibroMayorPdf, b => `LibroMayor_${b.cuenta?.codigo || 'cuenta'}.pdf`, getEmpresaConfig);
+  })
+  .post('/api/print/estado-resultados-pdf', async ({ req, res }) => {
+    await handlePdfPrint(req, res, generateEstadoResultadosPdf, () => 'EstadoDeResultados.pdf', getEmpresaConfig);
   })
 
   // --- CUENTAS ---
