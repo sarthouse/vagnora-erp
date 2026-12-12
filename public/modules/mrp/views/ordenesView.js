@@ -1,7 +1,6 @@
 import { api, toast } from '../../../lib/api.js';
 import { ESTADOS_ORDEN } from '../../../lib/stateMachine.js';
 import { esc, exportRowsToCSV, filterVisibleDocs, renderDocEstadoBadges, buildArchivarBulkActions, renderActionBtn } from '../../../lib/format.js';
-import { renderMetaPanel } from '../../../lib/metaPanel.js';
 import { renderKpiStrip, renderDataTable, renderGroupedList, renderKanbanBoard, renderGanttChart, renderViewSwitcher, renderSpreadsheetTable, mountDetailView } from '../../../lib/engine/index.js';
 import { fetchCustomFieldDefs, renderCustomFieldsSection, withCustomFieldColumns } from '../../../lib/customFieldsHelper.js';
 import { navigate } from '../../../router.js';
@@ -41,7 +40,6 @@ export async function renderOrdenesView() {
 
     <div id="ordenes-kpis"></div>
     <div class="card" id="ordenes-table-card"></div>
-    <div id="op-meta-panel"></div>
   `;
 
   root.querySelector('#btn-ord-toggle-hidden').addEventListener('click', () => {
@@ -83,19 +81,6 @@ export async function renderOrdenesView() {
   ];
 
   const bindRowActions = () => {
-    root.querySelectorAll('[data-meta-op]').forEach(btn => btn.addEventListener('click', () => {
-      const op = ordenes.find(x => String(x.id) === String(btn.dataset.metaOp));
-      const panel = root.querySelector('#op-meta-panel');
-      renderMetaPanel(panel, {
-        entidadTipo: 'orden',
-        entidadId: btn.dataset.metaOp,
-        titulo: `Orden ${op?.codigo || '#' + btn.dataset.metaOp}`,
-        record: op || null,
-        onClose: () => {},
-      });
-      panel?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
-    }));
-
     root.querySelectorAll('[data-cancel-ord]').forEach(btn => {
       btn.addEventListener('click', async () => {
         if (!(await showConfirmModal('¿Cancelar esta orden de producción? Se revertirán los movimientos de stock asociados si existieran.'))) return;

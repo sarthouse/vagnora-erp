@@ -39,8 +39,15 @@ export async function renderCrmComisionesView() {
               submitLabel: 'Guardar Plan',
               fields: [
                 { name: 'nombre', label: 'Nombre *', required: true, placeholder: 'Ej. Plan General Vendedores' },
-                { name: 'base_calculo', label: 'Momento de Cálculo', type: 'select', value: BASES_CALCULO_COMISION.VENTA_CONFIRMADA, options: Object.values(BASES_CALCULO_COMISION).map((v) => ({ value: v, label: v })) },
-                { name: 'base_imponible', label: 'Base Imponible', type: 'select', value: BASES_IMPONIBLE_COMISION.NETO_SIN_IVA, options: Object.values(BASES_IMPONIBLE_COMISION).map((v) => ({ value: v, label: v })) },
+                { name: 'base_calculo', label: 'Momento de Cálculo', type: 'select', value: BASES_CALCULO_COMISION.VENTA_CONFIRMADA, options: [
+                  { value: BASES_CALCULO_COMISION.VENTA_CONFIRMADA, label: 'Al confirmar la venta' },
+                  { value: BASES_CALCULO_COMISION.VENTA_COBRADA, label: 'Al cobrar la venta' },
+                ] },
+                { name: 'base_imponible', label: 'Base Imponible', type: 'select', value: BASES_IMPONIBLE_COMISION.NETO_SIN_IVA, options: [
+                  { value: BASES_IMPONIBLE_COMISION.NETO_SIN_IVA, label: 'Neto sin IVA' },
+                  { value: BASES_IMPONIBLE_COMISION.TOTAL, label: 'Total (con IVA)' },
+                  { value: BASES_IMPONIBLE_COMISION.MARGEN, label: 'Margen (venta − costo)' },
+                ] },
                 { name: 'porcentaje_default', label: '% por Defecto', type: 'number', value: 5, min: 0, step: 0.1 },
               ],
             });

@@ -7,10 +7,19 @@ export async function openPdfFromEndpoint(endpoint, payload = {}, downloadName =
     finalName = payload;
     bodyPayload = {};
   }
-  const blob = await apiBlob(endpoint, {
-    method: 'POST',
-    body: bodyPayload,
-  });
+  // Abrir la ventana sincrónicamente dentro del gesto del usuario: si se abre
+  // recién después del await, los bloqueadores de popups la descartan.
+  const win = download ? null : window.open('', '_blank');
+  let blob;
+  try {
+    blob = await apiBlob(endpoint, {
+      method: 'POST',
+      body: bodyPayload,
+    });
+  } catch (err) {
+    if (win) win.close();
+    throw err;
+  }
   const url = URL.createObjectURL(blob);
   const triggerDownload = () => {
     const a = document.createElement('a');
@@ -22,9 +31,10 @@ export async function openPdfFromEndpoint(endpoint, payload = {}, downloadName =
   };
   if (download) {
     triggerDownload();
+  } else if (win) {
+    win.location.href = url;
   } else {
-    const win = window.open(url, '_blank');
-    if (!win) triggerDownload();
+    triggerDownload();
   }
   setTimeout(() => URL.revokeObjectURL(url), 60000);
 }
