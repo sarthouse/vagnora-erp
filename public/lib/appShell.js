@@ -15,6 +15,7 @@ export const NAV_GROUPS = [
       { href: '/ordenes', label: 'Órdenes', menu: 'Órdenes', perm: 'produccion.ver' },
       { href: '/produccion/etapas', label: 'Etapas', menu: 'Configuración', perm: 'produccion.ver' },
       { href: '/pendientes', label: 'Pendientes', menu: 'Órdenes', perm: 'produccion.ver' },
+      { href: '/produccion/taller', label: 'Mi taller', menu: 'Órdenes', perm: 'produccion.taller' },
       { href: '/recetas', label: 'Recetas', menu: 'Configuración', perm: 'produccion.ver' },
     ],
   },
@@ -143,11 +144,12 @@ export const NAV_GROUPS = [
       { href: '/rrhh/empleados', label: 'Empleados', perm: 'rrhh.ver' },
       { href: '/rrhh/licencias', label: 'Vacaciones y Ausencias', perm: 'rrhh.ver' },
       { href: '/rrhh/conceptos', label: 'Conceptos y Topes', perm: 'rrhh.ver' },
+      { href: '/rrhh/convenios', label: 'Convenios CCT', perm: 'rrhh.ver' },
     ],
   },
   {
     key: 'sistema',
-    title: 'Sistema',
+    title: 'Configuración',
     items: [
       { href: '/configuracion', label: 'Ajustes de Empresa', menu: 'Empresa' },
       { href: '/config/afip', label: 'Facturación Electrónica (ARCA)', menu: 'Empresa', perm: 'sistema.config', moduleId: 'afip' },
@@ -276,7 +278,11 @@ export function mountAppShell(targetEl = document.body) {
               <div class="navbar-user-info">
                 <strong id="topbar-user-name"></strong>
                 <span id="topbar-user-group" class="muted text-xs"></span>
+                <span id="topbar-user-email" class="muted text-xs"></span>
+                <span id="topbar-user-empresa" class="muted text-xs"></span>
+                <span id="topbar-user-base" class="muted text-xs"></span>
               </div>
+              <a href="/configuracion" data-link class="navbar-dropdown-item" role="menuitem">Configuración de empresa</a>
               <button type="button" id="btn-logout" class="navbar-dropdown-item" role="menuitem">Salir</button>
             </div>
           </div>

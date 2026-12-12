@@ -88,6 +88,13 @@ function setAuthenticatedUI(user) {
     if (userBox) userBox.style.display = 'flex';
     if (userName) userName.textContent = user.nombre || user.username;
     if (userGroup) userGroup.textContent = user.grupo_nombre || (user.es_admin ? 'Admin' : 'Usuario');
+    const userEmail = document.getElementById('topbar-user-email');
+    if (userEmail) userEmail.textContent = user.email || user.username || '';
+    const userEmpresa = document.getElementById('topbar-user-empresa');
+    if (userEmpresa) {
+      const empTxt = user.empresa_nombre || '';
+      userEmpresa.textContent = empTxt ? `${empTxt}${user.empresa_cuit ? ` · CUIT ${user.empresa_cuit}` : ''}` : '';
+    }
     if (sidebar) {
       sidebar.style.display = '';
       applyNavPermissions(sidebar);
@@ -123,6 +130,8 @@ function setAuthenticatedUI(user) {
         badge.textContent = `Base: ${res.current}`;
         badge.style.display = '';
       }
+      const userBase = document.getElementById('topbar-user-base');
+      if (userBase && res?.current) userBase.textContent = `Base de datos: ${res.current}`;
     }).catch(() => {});
     if (window.location.pathname === '/login' || window.location.pathname === '/database') {
       window.history.replaceState({}, '', '/');
