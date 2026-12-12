@@ -373,12 +373,14 @@ function extractItemSku(item, variation = null) {
   ).trim();
 }
 
-function resolveLocalProductoMeli({ meliItemId, meliVariationId = 0, sku = '' }) {
+function resolveLocalProductoMeli({ meliItemId, meliVariationId = 0, sku = '', tiendaId = 0 }) {
   if (meliItemId) {
-    const mirror = meliPubRepo.query()
+    const mirrorQ = meliPubRepo.query()
       .where('meli_item_id', String(meliItemId))
-      .where('meli_variation_id', Number(meliVariationId || 0))
-      .get();
+      .where('meli_variation_id', Number(meliVariationId || 0));
+    // Con tienda conocida se prefiere su espejo (legacy 0 como fallback).
+    if (Number(tiendaId) > 0) mirrorQ.whereIn('tienda_id', [Number(tiendaId), 0]).orderBy('tienda_id', 'DESC');
+    const mirror = mirrorQ.get();
     if (mirror?.producto_id) {
       const linked = productoRepo.findById(Number(mirror.producto_id));
       if (linked) return linked;
@@ -482,7 +484,7 @@ export async function importarPublicacionesMeli({ offset = 0, limit = 50, tienda
         let localPlt = plantillaRepo.query().where('meli_item_id', String(item.id)).get();
         for (const v of vars) {
           const sku = extractItemSku(item, v);
-          const prod = resolveLocalProductoMeli({ meliItemId: item.id, meliVariationId: v.id, sku });
+          const prod = resolveLocalProductoMeli({ meliItemId: item.id, meliVariationId: v.id, sku, tiendaId: cfg?.id || 0 });
           if (prod && !prod.meli_variation_id) {
             productoRepo.update(prod.id, { meli_variation_id: Number(v.id) }, user);
           }
@@ -513,7 +515,7 @@ export async function importarPublicacionesMeli({ offset = 0, limit = 50, tienda
         }
       } else {
         const sku = extractItemSku(item);
-        const prod = resolveLocalProductoMeli({ meliItemId: item.id, sku });
+        const prod = resolveLocalProductoMeli({ meliItemId: item.id, sku, tiendaId: cfg?.id || 0 });
         const plt = prod?.plantilla_id ? plantillaRepo.findById(prod.plantilla_id) : plantillaRepo.query().where('meli_item_id', String(item.id)).get();
         if (plt && !plt.meli_item_id) {
           setPlantillaExternalId(plt.id, { meli_item_id: String(item.id) });
@@ -728,6 +730,7 @@ export function procesarOrdenMeli(order, { billingInfo = null, shipment = null, 
           meliItemId: oi.item?.id,
           meliVariationId: Number(oi.item?.variation_id || 0),
           sku: oi.item?.seller_sku || oi.item?.seller_custom_field || '',
+          tiendaId: conf?.id || 0,
         });
         if (p?.id) needReconciliar.set(p.id, (needReconciliar.get(p.id) || 0) + Number(oi.quantity || 1));
       }
@@ -781,6 +784,7 @@ export function procesarOrdenMeli(order, { billingInfo = null, shipment = null, 
         meliItemId: oi.item?.id,
         meliVariationId: Number(oi.item?.variation_id || 0),
         sku: oi.item?.seller_sku || oi.item?.seller_custom_field || '',
+        tiendaId: conf?.id || 0,
       });
       if (!prod?.id) hasUnlinkedProduct = true;
       else stockNeed.set(prod.id, (stockNeed.get(prod.id) || 0) + qty);
