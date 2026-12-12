@@ -1,4 +1,5 @@
-import { createRouter } from '../../../routes/http.js';
+import { createRouter, json } from '../../../routes/http.js';
+import { checkRateLimit } from '../../../middlewares/security.js';
 import { defaultFirmaElectronicaService } from '../services/firmaService.js';
 
 function getClientMeta(req) {
@@ -14,7 +15,11 @@ const svc = defaultFirmaElectronicaService;
 // Portal público de firma electrónica (sin sesión)
 const publicRouter = createRouter();
 publicRouter.get('/api/firmas/public/:token', ({ params }) => svc.getResumenPorToken(params.token));
-publicRouter.post('/api/firmas/public/:token', ({ params, body, req }) => svc.firmarConToken(params.token, body, getClientMeta(req)));
+publicRouter.post('/api/firmas/public/:token', ({ params, body, req, res }) => {
+  const rl = checkRateLimit(req, 'firma-publica', { max: 10, windowMs: 10 * 60 * 1000 });
+  if (!rl.allowed) { json(res, 429, { error: `Demasiados intentos. Probá en ${rl.retryAfterSec}s.` }); return; }
+  return svc.firmarConToken(params.token, body, getClientMeta(req));
+});
 export const handlePublicFirmaRoutes = publicRouter.handler();
 
 // Rutas autenticadas de firma electrónica
