@@ -21,6 +21,10 @@ function resolveCuentaPlanContable(cuenta) {
   return defaultAsientoService.resolvePlanCuenta(cod);
 }
 
+export function resolverDiarioParaCuenta(cuenta) {
+  return resolveDiarioCuenta(cuenta);
+}
+
 function resolveDiarioCuenta(cuenta) {
   const isBanco = cuenta?.tipo === TIPOS_CUENTA_TESORERIA.BANCO || cuenta?.tipo === TIPOS_CUENTA_TESORERIA.BILLETERA;
   return defaultAsientoService.resolveDiario({ tipo: isBanco ? 'banco' : 'caja' })
@@ -57,11 +61,12 @@ export class CuentasService {
     this.asientoService = asientoService;
   }
 
-  registrarAsiento({ fecha, tipo_origen, origen_id = null, concepto = '', lineas = [] }) {
+  registrarAsiento({ fecha, tipo_origen, origen_id = null, concepto = '', diario_id = null, lineas = [] }) {
   // Delega en AsientoService: misma numeración por secuencia ('asiento'),
   // validación de partida doble y control de períodos cerrados que Ventas y
   // Compras. Antes creaba el asiento directo sin número.
   return this.asientoService.createAsiento({
+    diario_id,
     fecha,
     tipo_origen,
     origen_id,

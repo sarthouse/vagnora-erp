@@ -19,6 +19,7 @@ import {
   pagoRepo,
   pagoLineaRepo,
   registrarAsiento,
+  resolverDiarioParaCuenta,
   recalcCuentaSaldo,
   sanitizeTesoreriaLineas,
   validateCuentaMetodoLineas,
@@ -135,10 +136,15 @@ export class PagosService {
       debe: totalBruto,
       haber: 0,
     });
+    const primeraCuentaId = [...cuentasAfectadas][0];
+    const diarioId = primeraCuentaId
+      ? resolverDiarioParaCuenta(cuentaRepo.findById(Number(primeraCuentaId)))?.id || null
+      : null;
     registrarAsiento({
       fecha,
       tipo_origen: 'pago',
       origen_id: pagoId,
+      diario_id: diarioId,
       concepto: concepto || contrapartida,
       lineas: asientoLineas,
     });
