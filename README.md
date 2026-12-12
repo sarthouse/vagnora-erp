@@ -100,10 +100,6 @@ Está pensado para PyMEs industriales y comerciales de Argentina que necesitan u
 
 ## 🚀 Inicio Rápido y Comandos
 
-[![Open in GitHub Codespaces](https://github.com/codespaces/badge.svg)](https://codespaces.new/sarthouse/vagnora-erp)
-
-> **Demo en Codespaces:** abre automáticamente el ERP con datos de prueba (`admin` / `admin123`) sin instalar nada en tu PC.
-
 ```powershell
 # 1. Configurar entorno
 Copy-Item .env.example .env
