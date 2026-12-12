@@ -158,6 +158,25 @@ export function registerDomainSubscribers() {
     anularEfectosVenta({ id, asientoId, user });
   }, { id: 'venta.anulada:reversion', priority: 10 });
 
+  domainBus.on('venta.anulada', ({ id, user }) => {
+    try { defaultComisionService.anularComisionesDeVenta(id, user); } catch { /* noop */ }
+  }, { id: 'venta.anulada:comision', priority: 30 });
+
+  domainBus.on('cobro.creado', ({ cobroId, ventaIds = [], user }) => {
+    if (!cobroId || !ventaIds.length) return;
+    const planes = defaultComisionService.listPlanes({ soloActivos: true })
+      .filter((p) => p.base_calculo === BASES_CALCULO_COMISION.VENTA_COBRADA);
+    for (const plan of planes) {
+      for (const ventaId of ventaIds) {
+        try { defaultComisionService.calcularComisionParaVenta(ventaId, { plan_id: plan.id, cobro_id: cobroId }, user); } catch { /* noop */ }
+      }
+    }
+  }, { id: 'cobro.creado:comision', priority: 40 });
+
+  domainBus.on('cobro.anulado', ({ cobroId, user }) => {
+    try { defaultComisionService.anularComisionesDeCobro(cobroId, user); } catch { /* noop */ }
+  }, { id: 'cobro.anulado:comision', priority: 40 });
+
   // ── Compras ─────────────────────────────────────────────────────────────────
   domainBus.on('compra.confirmada', ({ compra, lineas, syncCosto = true, user }) => {
     if (compra.clase_documento === CLASES_DOCUMENTO.NOTA_CREDITO || compra.clase_documento === CLASES_DOCUMENTO.NOTA_DEBITO) return;

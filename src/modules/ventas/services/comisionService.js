@@ -241,6 +241,30 @@ export class ComisionService {
     return this.movRepo.findById(id);
   }
 
+  /** Anula los movimientos no liquidados de una venta (al anularla). Devuelve cuántos revirtió. */
+  anularComisionesDeVenta(ventaId, user = null) {
+    const movs = this.movRepo.query().where('venta_id', Number(ventaId)).all()
+      .filter(m => [ESTADOS_COMISION.PENDIENTE, ESTADOS_COMISION.APROBADA].includes(m.estado));
+    let n = 0;
+    for (const m of movs) {
+      this.cambiarEstadoMovimiento(m.id, ESTADOS_COMISION.ANULADA, user);
+      n++;
+    }
+    return n;
+  }
+
+  /** Anula los movimientos no liquidados vinculados a un cobro (al anularlo). */
+  anularComisionesDeCobro(cobroId, user = null) {
+    const movs = this.movRepo.query().where('cobro_id', Number(cobroId)).all()
+      .filter(m => [ESTADOS_COMISION.PENDIENTE, ESTADOS_COMISION.APROBADA].includes(m.estado));
+    let n = 0;
+    for (const m of movs) {
+      this.cambiarEstadoMovimiento(m.id, ESTADOS_COMISION.ANULADA, user);
+      n++;
+    }
+    return n;
+  }
+
   cambiarEstadoMovimiento(id, nuevoEstado, user = null) {
     const ex = this.movRepo.findById(Number(id));
     if (!ex) {

@@ -18,6 +18,8 @@ import * as nominaSvc from '../src/modules/rrhh/services/nominaService.js';
 import { domainBus } from '../src/core/eventBus.js';
 import { registerDomainSubscribers } from '../src/modules/domainEvents.js';
 import { defaultComisionService } from '../src/modules/ventas/services/comisionService.js';
+import { createCobro, anularCobro } from '../src/modules/tesoreria/services/tesoreriaService.js';
+import { updateVenta } from '../src/modules/ventas/services/ventaService.js';
 
 const usuarioRepo = new BaseRepository({ model: MODELS.usuarios });
 const contactoRepo = new BaseRepository({ model: MODELS.contactos });
@@ -211,5 +213,108 @@ test('Comisiones Fase 5: disparo automático en domainEvents al confirmar venta'
     const movs = defaultComisionService.listMovimientos({ vendedor_usuario_id: usrId });
     assert.equal(movs.length, 1);
     assert.equal(movs[0].importe_comision, 3000);
+  });
+});
+
+test('Comisiones: plan base venta_cobrada se dispara al crear el cobro y se revierte al anularlo', async () => {
+  await withIsolatedDb(() => {
+    registerDomainSubscribers();
+    const usrId = usuarioRepo.create({
+      username: 'vend_cobro',
+      nombre: 'Vendedor Cobro',
+      password_hash: 'hash_cobro',
+    });
+    const clienteId = contactoRepo.create({
+      nombre: 'Cliente Cobro',
+      es_cliente: 1,
+      vendedor_usuario_id: usrId,
+    });
+    defaultComisionService.savePlan({
+      nombre: 'Plan Al Cobro',
+      base_calculo: BASES_CALCULO_COMISION.VENTA_COBRADA,
+      base_imponible: BASES_IMPONIBLE_COMISION.NETO_SIN_IVA,
+      porcentaje_default: 10,
+      activo: 1,
+    });
+    const ventaId = ventaRepo.create({
+      numero: 'FA-0001-00000998',
+      fecha: '2026-12-05',
+      contacto_id: clienteId,
+      estado: ESTADOS_VENTA.CONFIRMADA,
+      neto: 50000,
+      total: 50000,
+    });
+
+    // Sin cobro todavía: ningún movimiento (la base es cobrada, no confirmada).
+    assert.equal(defaultComisionService.listMovimientos({ vendedor_usuario_id: usrId }).length, 0);
+
+    const cuentaBanco = new BaseRepository({ model: MODELS.cuentas }).query().where('tipo', 'banco').get()
+      || new BaseRepository({ model: MODELS.cuentas }).query().get();
+    assert.ok(cuentaBanco?.id);
+
+    const cobroId = createCobro({
+      fecha: '2026-12-06',
+      cuenta_id: cuentaBanco.id,
+      contacto_id: clienteId,
+      venta_id: ventaId,
+      monto: 50000,
+      metodo: 'Transferencia',
+    });
+    assert.ok(cobroId > 0);
+
+    const movs = defaultComisionService.listMovimientos({ vendedor_usuario_id: usrId });
+    assert.equal(movs.length, 1);
+    assert.equal(movs[0].importe_comision, 5000);
+    assert.equal(movs[0].cobro_id, cobroId);
+
+    // Al anular el cobro, la comisión se anula sola.
+    anularCobro(cobroId);
+    const movPost = defaultComisionService.movRepo.findById(movs[0].id);
+    assert.equal(movPost.estado, ESTADOS_COMISION.ANULADA);
+  });
+});
+
+test('Comisiones: anular la venta revierte el movimiento pendiente', async () => {
+  await withIsolatedDb(() => {
+    registerDomainSubscribers();
+    const usrId = usuarioRepo.create({
+      username: 'vend_anula',
+      nombre: 'Vendedor Anula',
+      password_hash: 'hash_anula',
+    });
+    const clienteId = contactoRepo.create({
+      nombre: 'Cliente Anula',
+      es_cliente: 1,
+      vendedor_usuario_id: usrId,
+    });
+    defaultComisionService.savePlan({
+      nombre: 'Plan Confirmada Anula',
+      base_calculo: BASES_CALCULO_COMISION.VENTA_CONFIRMADA,
+      base_imponible: BASES_IMPONIBLE_COMISION.NETO_SIN_IVA,
+      porcentaje_default: 6,
+      activo: 1,
+    });
+    const ventaId = ventaRepo.create({
+      numero: 'FA-0001-00000997',
+      fecha: '2026-12-05',
+      contacto_id: clienteId,
+      estado: ESTADOS_VENTA.CONFIRMADA,
+      neto: 50000,
+      total: 50000,
+    });
+    domainBus.emit('venta.confirmada', {
+      venta: ventaRepo.findById(ventaId),
+      lineas: [],
+      impuestos: [],
+      diarioId: null,
+      user: { id: usrId },
+    });
+    const movs = defaultComisionService.listMovimientos({ vendedor_usuario_id: usrId });
+    assert.equal(movs.length, 1);
+    assert.equal(movs[0].estado, ESTADOS_COMISION.PENDIENTE);
+
+    updateVenta(ventaId, { estado: ESTADOS_VENTA.ANULADA });
+    const movPost = defaultComisionService.movRepo.findById(movs[0].id);
+    assert.equal(movPost.estado, ESTADOS_COMISION.ANULADA);
   });
 });

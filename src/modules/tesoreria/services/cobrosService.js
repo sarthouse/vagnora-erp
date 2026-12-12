@@ -1,5 +1,7 @@
 import { BaseRepository } from '../../../core/BaseRepository.js';
 import { createStateMachine, ESTADOS_COBRO, TIPOS_COMPROBANTE_TESORERIA, DOMINIOS_COMERCIALES } from '../../../core/stateMachine.js';
+import { domainBus } from '../../../core/eventBus.js';
+import { registerDomainSubscribers } from '../../domainEvents.js';
 import { MODELS } from '../../../db/models.js';
 
 const COBRO_SM = createStateMachine({
@@ -356,6 +358,14 @@ export class CobrosService {
         cuentasAfectadas,
         hasChequeOrCuenta,
       });
+      registerDomainSubscribers();
+      domainBus.emit('cobro.creado', {
+        cobroId,
+        ventaIds: [...new Set((Array.isArray(b.imputaciones) && b.imputaciones.length
+          ? b.imputaciones.map(i => Number(i.factura_id))
+          : (b.venta_id ? [Number(b.venta_id)] : [])).filter(Boolean))],
+        user,
+      });
     }
     return cobroId;
   });
@@ -419,6 +429,14 @@ export class CobrosService {
       cuentasAfectadas,
       hasChequeOrCuenta,
     });
+    registerDomainSubscribers();
+    domainBus.emit('cobro.creado', {
+      cobroId: Number(id),
+      ventaIds: [...new Set((Array.isArray(b.imputaciones) && b.imputaciones.length
+        ? b.imputaciones.map(i => Number(i.factura_id))
+        : (b.venta_id || ex.venta_id ? [Number(b.venta_id || ex.venta_id)] : [])).filter(Boolean))],
+      user,
+    });
     return true;
   });
 }
@@ -460,6 +478,8 @@ export class CobrosService {
       this.imputacionRepo.query().where('dominio', DOMINIOS_COMERCIALES.VENTAS).where('comprobante_tipo', TIPOS_COMPROBANTE_TESORERIA.COBRO).where('comprobante_id', Number(id)).delete();
       this.cobroRepo.update(id, { estado: ESTADOS_COBRO.ANULADO }, user);
       for (const cid of cuentasAfectadas) recalcCuentaSaldo(cid);
+      registerDomainSubscribers();
+      domainBus.emit('cobro.anulado', { cobroId: Number(id), user });
       return true;
     });
   }
