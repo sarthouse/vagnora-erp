@@ -79,6 +79,7 @@ function setAuthenticatedUI(user) {
   const userGroup = document.getElementById('topbar-user-group');
   const sidebar = document.getElementById('main-nav');
   if (user) {
+    loadComprobantesCatalog(api);
     const savedCollapsed = sessionStorage.getItem('vng_sidebar_collapsed') === '1';
     if (shell) shell.classList.toggle('sidebar-collapsed', savedCollapsed);
     if (sidebarEl) sidebarEl.style.display = '';

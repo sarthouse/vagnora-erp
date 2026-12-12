@@ -4,6 +4,7 @@ import { esc, fmtMoney, fmtDate, renderActionBtn } from '../../../lib/format.js'
 import { navigate } from '../../../router.js';
 import { openPdfFromEndpoint } from '../../../lib/printClient.js';
 import {
+  mountDetailView,
   mountViewSchema,
   renderDataTable,
   renderSpreadsheetTable,
