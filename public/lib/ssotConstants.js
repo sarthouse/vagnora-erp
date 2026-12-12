@@ -186,6 +186,11 @@ export const TIPOS_OPERACION_STOCK = Object.freeze({
   AJUSTE: 'ajuste',
 });
 
+export const ESTRATEGIAS_SALIDA_STOCK = Object.freeze({
+  FEFO: 'FEFO',
+  FIFO: 'FIFO',
+});
+
 export const TIPOS_MOVIMIENTO_STOCK = Object.freeze({
   ENTRADA: 'entrada',
   SALIDA: 'salida',

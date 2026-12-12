@@ -4,6 +4,7 @@ import { MODELS } from '../../../db/models.js';
 import { anularOperacionStock, createOperacionStock, deleteOperacionStock, operacionStockRepo } from '../../inventario/services/operacionStockService.js';
 import { defaultAsientoService } from '../../contabilidad/services/asientoService.js';
 import { registrarHistorialCostoPrecio } from '../../inventario/services/productoService.js';
+import { convertUnitFromDb } from '../../base/services/configService.js';
 
 const compraRepo = new BaseRepository({ model: MODELS.compras });
 const productoRepo = new BaseRepository({ model: MODELS.productos });
@@ -39,12 +40,23 @@ export function createCompraOperacion(compra, lineas, recibirInmediato = false, 
     referencia_id: compra.id,
     estado: recibirInmediato ? ESTADOS_OP_STOCK.CONFIRMADO : ESTADOS_OP_STOCK.BORRADOR,
     motivo: `${isNC ? 'Devolución NC' : 'Recepción'} ${compra.numero || `Compra #${compra.id}`}`,
-    lineas: stockLines.map(l => ({
-      producto_id: l.producto_id,
-      descripcion: l.descripcion,
-      cantidad: l.cantidad,
-      udm: l.udm,
-    })),
+    lineas: stockLines.map(l => {
+      const udmProd = getPlantillaForProducto(l.producto_id)?.udm || l.udm || 'unidades';
+      const factor = convertUnitFromDb(1, l.udm || udmProd, udmProd);
+      return {
+        producto_id: l.producto_id,
+        descripcion: l.descripcion,
+        cantidad: l.cantidad,
+        udm: l.udm,
+        lote_id: l.lote_id || null,
+        lote: l.lote || '',
+        fecha_vencimiento: l.fecha_vencimiento || '',
+        // Costo por unidad base (UDM del producto) para valuación de lote/CMV.
+        costo_unitario: factor > 0
+          ? Number((Number(l.precio_unitario || 0) / factor).toFixed(4))
+          : Number(l.precio_unitario || 0),
+      };
+    }),
   }, user);
 }
 

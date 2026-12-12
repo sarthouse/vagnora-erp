@@ -363,3 +363,164 @@ test('Asistente de Ajustes de Stock: motivo obligatorio, lote con vencimiento, a
     assert.equal(Number(stockQuantRepo.findById(qPos.id).cantidad), 20);
   });
 });
+
+test('FEFO: la salida sin lote consume primero el lote de vencimiento más próximo', () => {
+  withIsolatedDb(() => {
+    const dep = ubicacionRepo.query().where('codigo', 'DEP-CENTRAL').get()
+      || ubicacionRepo.query().where('tipo', 'interna').get();
+    const cliUbi = ubicacionRepo.query().where('codigo', 'VIRT-CLI').get();
+    assert.ok(dep?.id && cliUbi?.id);
+
+    const pltId = prodSvc.createPlantilla({ nombre: 'Queso FEFO', codigo: 'QUE-FEFO', tipo: 'almacenable' });
+    const prod = productoRepo.query().where('plantilla_id', pltId).get();
+
+    const recepcion = (lote, vto, cantidad) => opStockSvc.createOperacionStock({
+      fecha: '2026-11-20',
+      tipo: 'recepcion',
+      ubicacion_destino_id: dep.id,
+      estado: 'Confirmado',
+      lineas: [{ producto_id: prod.id, cantidad, lote, fecha_vencimiento: vto }],
+    });
+    recepcion('L-NUEVO', '2028-06-01', 5);
+    recepcion('L-VIEJO', '2027-06-01', 5);
+
+    const quantDe = (lote) => stockQuantRepo.query()
+      .where('producto_id', prod.id)
+      .where('ubicacion_id', dep.id)
+      .where('lote', lote)
+      .get();
+
+    // Confirmación desde borrador: 7 sin lote → 5 del viejo + 2 del nuevo.
+    const entregaId = opStockSvc.createOperacionStock({
+      fecha: '2026-11-21',
+      tipo: 'entrega',
+      ubicacion_origen_id: dep.id,
+      ubicacion_destino_id: cliUbi.id,
+      estado: 'Borrador',
+      lineas: [{ producto_id: prod.id, cantidad: 7 }],
+    });
+    const res = opStockSvc.confirmarOperacionStock(entregaId, { lineas: [{ producto_id: prod.id, cantidad: 7 }] });
+    assert.equal(res.backorder_id, null);
+    assert.equal(Number(quantDe('L-VIEJO').cantidad), 0);
+    assert.equal(Number(quantDe('L-NUEVO').cantidad), 3);
+
+    const op = opStockSvc.getOperacionStockById(entregaId);
+    assert.deepEqual(op.lineas.map(l => `${l.lote}:${Number(l.cantidad)}`).sort(), ['L-NUEVO:2', 'L-VIEJO:5']);
+
+    // Alta directa confirmada también asigna FEFO (queda 1 en L-NUEVO).
+    opStockSvc.createOperacionStock({
+      fecha: '2026-11-22',
+      tipo: 'entrega',
+      ubicacion_origen_id: dep.id,
+      ubicacion_destino_id: cliUbi.id,
+      estado: 'Confirmado',
+      lineas: [{ producto_id: prod.id, cantidad: 2 }],
+    });
+    assert.equal(Number(quantDe('L-NUEVO').cantidad), 1);
+
+    // Sin disponible suficiente, el remanente queda como backorder sin lote.
+    const entrega2Id = opStockSvc.createOperacionStock({
+      fecha: '2026-11-23',
+      tipo: 'entrega',
+      ubicacion_origen_id: dep.id,
+      ubicacion_destino_id: cliUbi.id,
+      estado: 'Borrador',
+      lineas: [{ producto_id: prod.id, cantidad: 4 }],
+    });
+    const res2 = opStockSvc.confirmarOperacionStock(entrega2Id, { lineas: [{ producto_id: prod.id, cantidad: 4 }] });
+    assert.ok(res2.backorder_id > 0);
+    assert.equal(Number(quantDe('L-NUEVO').cantidad), 0);
+    const bo = opStockSvc.getOperacionStockById(res2.backorder_id);
+    assert.equal(Number(bo.lineas[0].cantidad), 3);
+  });
+});
+
+test('Lotes por vencer: incluye vencidos y próximos, excluye lejanos y sin disponible', () => {
+  withIsolatedDb(() => {
+    const dep = ubicacionRepo.query().where('codigo', 'DEP-CENTRAL').get()
+      || ubicacionRepo.query().where('tipo', 'interna').get();
+    assert.ok(dep?.id);
+
+    const pltId = prodSvc.createPlantilla({ nombre: 'Queso Vencimientos', codigo: 'QUE-VTO', tipo: 'almacenable' });
+    const prod = productoRepo.query().where('plantilla_id', pltId).get();
+
+    opStockSvc.createOperacionStock({
+      fecha: '2026-11-20',
+      tipo: 'recepcion',
+      ubicacion_destino_id: dep.id,
+      estado: 'Confirmado',
+      lineas: [{ producto_id: prod.id, cantidad: 4, lote: 'VENCIDO', fecha_vencimiento: '2026-01-01' }],
+    });
+    opStockSvc.createOperacionStock({
+      fecha: '2026-11-20',
+      tipo: 'recepcion',
+      ubicacion_destino_id: dep.id,
+      estado: 'Confirmado',
+      lineas: [{ producto_id: prod.id, cantidad: 4, lote: 'LEJANO', fecha_vencimiento: '2099-01-01' }],
+    });
+
+    const lista = invSvc.listLotesPorVencer({ dias: 30 });
+    const vencido = lista.find(r => r.lote === 'VENCIDO');
+    assert.ok(vencido);
+    assert.equal(vencido.vencido, true);
+    assert.ok(vencido.dias_restantes < 0);
+    assert.equal(Number(vencido.disponible), 4);
+    assert.equal(lista.some(r => r.lote === 'LEJANO'), false);
+  });
+});
+
+test('FIFO: con estrategia FIFO la salida sin lote consume primero el lote más antiguo aunque venza después', () => {
+  withIsolatedDb(() => {
+    const dep = ubicacionRepo.query().where('codigo', 'DEP-CENTRAL').get()
+      || ubicacionRepo.query().where('tipo', 'interna').get();
+    const cliUbi = ubicacionRepo.query().where('codigo', 'VIRT-CLI').get();
+    assert.ok(dep?.id && cliUbi?.id);
+
+    const pltId = prodSvc.createPlantilla({
+      nombre: 'Queso FIFO',
+      codigo: 'QUE-FIFO',
+      tipo: 'almacenable',
+      costo: 50,
+      estrategia_salida: 'FIFO',
+    });
+    const prod = productoRepo.query().where('plantilla_id', pltId).get();
+    const pltRow = new BaseRepository({ model: MODELS.producto_plantillas }).findById(pltId);
+    assert.equal(pltRow.estrategia_salida, 'FIFO');
+
+    const recepcion = (lote, vto, cantidad) => opStockSvc.createOperacionStock({
+      fecha: '2026-11-20',
+      tipo: 'recepcion',
+      ubicacion_destino_id: dep.id,
+      estado: 'Confirmado',
+      lineas: [{ producto_id: prod.id, cantidad, lote, fecha_vencimiento: vto }],
+    });
+    // Primero ingresa el de vencimiento lejano; después el de vencimiento cercano.
+    recepcion('F-2028', '2028-06-01', 5);
+    recepcion('F-2027', '2027-06-01', 5);
+
+    const entregaId = opStockSvc.createOperacionStock({
+      fecha: '2026-11-21',
+      tipo: 'entrega',
+      ubicacion_origen_id: dep.id,
+      ubicacion_destino_id: cliUbi.id,
+      estado: 'Borrador',
+      lineas: [{ producto_id: prod.id, cantidad: 6 }],
+    });
+    opStockSvc.confirmarOperacionStock(entregaId, { lineas: [{ producto_id: prod.id, cantidad: 6 }] });
+
+    const quantDe = (lote) => stockQuantRepo.query()
+      .where('producto_id', prod.id)
+      .where('ubicacion_id', dep.id)
+      .where('lote', lote)
+      .get();
+    // FIFO: sale primero F-2028 (el más antiguo) pese a vencer después.
+    assert.equal(Number(quantDe('F-2028').cantidad), 0);
+    assert.equal(Number(quantDe('F-2027').cantidad), 4);
+
+    // Valuación de existencias: disponible × costo del producto (sin costo de lote cargado).
+    const quants = invSvc.listStockQuants({ ubicacion_id: dep.id });
+    const fila = quants.find(q => q.lote === 'F-2027');
+    assert.ok(fila);
+    assert.equal(Number(fila.valor_disponible), 200);
+  });
+});

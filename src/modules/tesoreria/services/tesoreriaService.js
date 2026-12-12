@@ -29,6 +29,7 @@ import {
 import { listPagos } from './pagosService.js';
 import { listCobros } from './cobrosService.js';
 import { getVencimientosAfip } from '../../afip/services/afipService.js';
+import { listLotesPorVencer } from '../../inventario/services/inventarioService.js';
 
 export {
   registrarAsiento,
@@ -406,6 +407,9 @@ export function getDashboardSummary({ periodo = 'mes', desde = '', hasta = '' } 
   let vencimientos_afip = [];
   try { vencimientos_afip = getVencimientosAfip({ dias: 30 }); } catch { vencimientos_afip = []; }
 
+  let lotes_por_vencer = [];
+  try { lotes_por_vencer = listLotesPorVencer({ dias: 30 }).slice(0, 10); } catch { lotes_por_vencer = []; }
+
   return {
     ...flujo,
     periodo: rango,
@@ -415,6 +419,7 @@ export function getDashboardSummary({ periodo = 'mes', desde = '', hasta = '' } 
     stock_bajo_minimo,
     ordenes_activas_list,
     vencimientos_afip,
+    lotes_por_vencer,
   };
 }
 

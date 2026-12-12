@@ -67,6 +67,8 @@ export const COMPRAS_MODELS = {
       compra_id: { type: 'INTEGER', notNull: true, references: 'compras(id)', onDelete: 'CASCADE' },
       producto_id: { type: 'INTEGER', references: 'productos(id)', onDelete: 'SET NULL' },
       lote_id: { type: 'INTEGER', references: 'lotes(id)', onDelete: 'SET NULL' },
+      lote: { type: 'TEXT', default: '' },
+      fecha_vencimiento: { type: 'TEXT', default: '' },
       plan_cuenta_id: { type: 'INTEGER', references: 'plan_cuentas(id)', onDelete: 'SET NULL' },
       descripcion: { type: 'TEXT', notNull: true, default: '' },
       cantidad: { type: 'REAL', notNull: true, default: 0 },

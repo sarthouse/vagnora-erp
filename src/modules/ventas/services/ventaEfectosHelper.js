@@ -68,6 +68,9 @@ export function createVentaOperacion(venta, lineas, confirmar = false, user = nu
       descripcion: l.descripcion,
       cantidad: l.cantidad,
       udm: l.udm,
+      lote_id: l.lote_id || null,
+      lote: l.lote || '',
+      fecha_vencimiento: l.fecha_vencimiento || '',
     })),
   }, user);
 }
@@ -77,13 +80,21 @@ export function dispararAbastecimientoVenta(venta, lineas, user = null) {
   const prodMap = new Map(listProductos().map(p => [p.id, p]));
   const comprasPorProveedor = new Map();
 
+  // Agregar por producto: el mismo producto en dos líneas no debe generar
+  // dos faltantes/emisiones contra el mismo disponible.
+  const necesidad = new Map();
   for (const l of (lineas || [])) {
     if (!l.producto_id || l.cantidad <= 0) continue;
     const prod = prodMap.get(Number(l.producto_id));
     if (!prod || prod.tipo === TIPOS_PRODUCTO.SERVICIO) continue;
+    const agg = necesidad.get(prod.id) || { prod, cantidad: 0 };
+    agg.cantidad += Number(l.cantidad) || 0;
+    necesidad.set(prod.id, agg);
+  }
 
+  for (const { prod, cantidad } of necesidad.values()) {
     const disponible = Math.max(0, Number(prod.stock) || 0);
-    const faltante = Number(l.cantidad) - disponible;
+    const faltante = cantidad - disponible;
     if (faltante > 0 && Number(prod.se_fabrica) === 1) {
       domainBus.emit('venta.abastecimiento_produccion', {
         venta,
@@ -128,7 +139,7 @@ export function dispararAbastecimientoVenta(venta, lineas, user = null) {
         producto_id: prod.id,
         descripcion: prod.nombre,
         cantidad: Number(cantComprar.toFixed(2)),
-        udm: prod.udm || l.udm || 'unidades',
+        udm: prod.udm || 'unidades',
         precio_unitario: Number(resuelto.precio_unitario || prod.costo || prod.precio) || 0,
         alicuota_iva: Number(prod.alicuota_iva ?? 21),
       });

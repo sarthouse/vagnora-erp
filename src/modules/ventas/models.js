@@ -105,6 +105,8 @@ export const VENTAS_MODELS = {
       producto_id: { type: 'INTEGER', references: 'productos(id)', onDelete: 'SET NULL' },
       plantilla_id: { type: 'INTEGER', references: 'producto_plantillas(id)', onDelete: 'SET NULL' },
       lote_id: { type: 'INTEGER', references: 'lotes(id)', onDelete: 'SET NULL' },
+      lote: { type: 'TEXT', default: '' },
+      fecha_vencimiento: { type: 'TEXT', default: '' },
       tipo_linea: { type: 'TEXT', notNull: true, default: 'producto', enum: ['producto', 'envio', 'descuento', 'recargo'] },
       descripcion: { type: 'TEXT', notNull: true, default: '' },
       cantidad: { type: 'REAL', notNull: true, default: 0 },

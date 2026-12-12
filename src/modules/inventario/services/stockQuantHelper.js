@@ -25,7 +25,7 @@ export class LoteRepository extends BaseRepository {
     super({
       table: 'lotes',
       defaultOrder: 'created_at DESC, codigo ASC',
-      columns: ['codigo', 'producto_id', 'fecha_alta', 'fecha_vencimiento', 'notas'],
+      columns: ['codigo', 'producto_id', 'fecha_alta', 'fecha_vencimiento', 'notas', 'costo_unitario'],
     });
   }
 }
@@ -193,6 +193,7 @@ export function registrarMovimientoStock({
   ubicacion_destino_id = null,
   lote = '',
   lote_id = null,
+  costo_unitario = 0,
   user = null,
 }) {
   const prod = producto_id
@@ -218,6 +219,27 @@ export function registrarMovimientoStock({
   const loteRow = resolveLoteEnRepo(loteRepo, { producto_id: prodId, lote, lote_id });
   const cleanLote = loteRow ? loteRow.codigo : String(lote || '').trim();
   const resolvedLoteId = loteRow ? loteRow.id : null;
+
+  // Valuación por lote: si entra a un depósito interno con costo informado
+  // (recepción de compra), el costo del lote se actualiza ponderado.
+  if (destinoId && resolvedLoteId && Number(costo_unitario) > 0) {
+    const destTipo = ubicacionRepo.query().select('tipo').where('id', destinoId).get()?.tipo;
+    if (isInternalTipo(destTipo)) {
+      const quantPre = stockQuantRepo.query()
+        .where('producto_id', prodId)
+        .where('ubicacion_id', destinoId)
+        .where('lote_id', resolvedLoteId)
+        .get();
+      const cantPre = Math.max(0, Number(quantPre?.cantidad || 0));
+      const costoActual = Number(loteRow?.costo_unitario || 0);
+      const costoNuevo = Number(costo_unitario);
+      const ponderado = cantPre > 0 && costoActual > 0 && (cantPre + qty) > 0
+        ? (cantPre * costoActual + qty * costoNuevo) / (cantPre + qty)
+        : costoNuevo;
+      loteRepo.update(resolvedLoteId, { costo_unitario: Number(ponderado.toFixed(4)) });
+      if (loteRow) loteRow.costo_unitario = ponderado;
+    }
+  }
 
   if (origenId) upsertQuant({ producto_id: prodId, ubicacion_id: origenId, lote: cleanLote, lote_id: resolvedLoteId, delta: -qty });
   if (destinoId) upsertQuant({ producto_id: prodId, ubicacion_id: destinoId, lote: cleanLote, lote_id: resolvedLoteId, delta: qty });

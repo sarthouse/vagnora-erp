@@ -5,6 +5,7 @@ import {
   TIPOS_OPERACION_STOCK,
   TIPOS_MOVIMIENTO_STOCK,
   REFERENCIAS_TIPO,
+  ESTRATEGIAS_SALIDA_STOCK,
 } from '../../../core/stateMachine.js';
 import { domainBus } from '../../../core/eventBus.js';
 import { MODELS } from '../../../db/models.js';
@@ -73,6 +74,7 @@ function sanitizeLineas(lineas, { tipo = '', defaultDireccion = 'ingreso' } = {}
     direccion: isAjuste ? normalizeAjusteDireccion(l.direccion ?? l.ajuste_dir ?? l.dir, defaultDireccion) : '',
     cantidad: Number(l.cantidad) || 0,
     udm: (l.udm || 'unidades').trim(),
+    costo_unitario: Math.max(0, Number(l.costo_unitario) || 0),
   })).filter(l => l.producto_id && l.cantidad > 0);
 }
 
@@ -134,6 +136,7 @@ function applyOperacionMovements(op, lineas, reverse = false, user = null) {
       referencia_tipo: REFERENCIAS_TIPO.OPERACION_STOCK,
       referencia_id: op.id,
       nota: notaText,
+      costo_unitario: Number(l.costo_unitario || 0),
       user,
     });
   }
@@ -187,6 +190,86 @@ function assertStockDisponiblePorLote({ tipo, ubicacion_origen_id, ubicacion_des
       );
     }
   }
+}
+
+/**
+ * Asignación FEFO: reparte una cantidad (en UDM base del producto) entre los
+ * quants con disponible (cantidad − reservada − ya asignado en esta
+ * operación), ordenados por vencimiento más próximo (sin vencimiento al
+ * final), luego por alta del lote. Devuelve chunks por lote y el restante
+ * sin asignar (backorder).
+ */
+function allocarLotesFEFO({ producto_id, ubicacion_id, cantidadBase, consumidos = new Map(), disponibleExtra = new Map() }) {
+  const rows = stockQuantRepo.query('sq')
+    .select('sq.id, sq.lote_id, sq.lote, sq.cantidad, sq.cantidad_reservada, l.fecha_vencimiento, l.fecha_alta')
+    .leftJoin('lotes', 'l', 'l.id', 'sq.lote_id')
+    .where('sq.producto_id', Number(producto_id))
+    .where('sq.ubicacion_id', Number(ubicacion_id))
+    .all();
+  const claveFecha = (v) => (v ? String(v).slice(0, 10) : '9999-12-31');
+  // Estrategia del producto: FEFO = vencimiento más próximo primero;
+  // FIFO = lote más antiguo primero (fecha de alta / orden de registro).
+  const prodRow = productoRepo.query('p')
+    .select('pt.estrategia_salida as estrategia')
+    .innerJoin('v_plantillas', 'pt', 'pt.id', 'p.plantilla_id')
+    .where('p.id', Number(producto_id))
+    .get();
+  const esFIFO = prodRow?.estrategia === ESTRATEGIAS_SALIDA_STOCK.FIFO;
+  const candidatos = rows
+    .map(r => ({ ...r, disponible: Number(r.cantidad || 0) - Number(r.cantidad_reservada || 0) - (consumidos.get(r.id) || 0) + (disponibleExtra.get(r.id) || 0) }))
+    .filter(r => r.disponible > 0.0001)
+    .sort((a, b) => (esFIFO
+      ? claveFecha(a.fecha_alta).localeCompare(claveFecha(b.fecha_alta))
+        || ((a.lote_id || 999999999) - (b.lote_id || 999999999))
+        || claveFecha(a.fecha_vencimiento).localeCompare(claveFecha(b.fecha_vencimiento))
+      : claveFecha(a.fecha_vencimiento).localeCompare(claveFecha(b.fecha_vencimiento))
+        || claveFecha(a.fecha_alta).localeCompare(claveFecha(b.fecha_alta))
+        || ((a.lote_id || 999999999) - (b.lote_id || 999999999)))
+      || String(a.lote || '').localeCompare(String(b.lote || ''))
+      || (a.id - b.id));
+  const asignaciones = [];
+  let restante = Number(cantidadBase || 0);
+  for (const r of candidatos) {
+    if (restante <= 0.0001) break;
+    const take = Math.min(restante, r.disponible);
+    asignaciones.push({ lote_id: r.lote_id || null, lote: r.lote || '', cantidad: Number(take.toFixed(4)) });
+    consumidos.set(r.id, (consumidos.get(r.id) || 0) + take);
+    restante = Number((restante - take).toFixed(4));
+  }
+  return { asignaciones, restante };
+}
+
+/**
+ * Expande una línea de salida SIN lote en asignaciones FEFO por lote (las
+ * líneas con lote indicado o productos con `requiere_lote` quedan intactas:
+ * ahí el lote lo elige el operario). El remanente sin asignar vuelve como
+ * línea genérica sin lote (backorder ''), en la UDM original.
+ */
+function expandirLineaSinLoteFEFO(line, { ubicacion_id, consumidos }) {
+  if (line.lote || line.lote_id) return [line];
+  const prod = productoRepo.query('p')
+    .select('p.id', 'pt.udm', 'pt.requiere_lote')
+    .innerJoin('v_plantillas', 'pt', 'pt.id', 'p.plantilla_id')
+    .where('p.id', Number(line.producto_id))
+    .get();
+  if (!prod || Number(prod.requiere_lote) === 1) return [line];
+  if (!ubicacion_id) return [line];
+  const udmBase = prod.udm || line.udm || 'unidades';
+  const udmLinea = line.udm || udmBase;
+  const cantidadBase = convertUnitFromDb(Number(line.cantidad || 0), udmLinea, udmBase);
+  const { asignaciones, restante } = allocarLotesFEFO({ producto_id: line.producto_id, ubicacion_id, cantidadBase, consumidos });
+  if (!asignaciones.length) return [line];
+  const out = asignaciones.map(a => ({ ...line, lote_id: a.lote_id, lote: a.lote, cantidad: a.cantidad, udm: udmBase }));
+  if (restante > 0.0001) {
+    out.push({
+      ...line,
+      lote_id: null,
+      lote: '',
+      cantidad: Number(convertUnitFromDb(restante, udmBase, udmLinea).toFixed(4)),
+      udm: udmLinea,
+    });
+  }
+  return out;
 }
 
 export class OperacionStockService {
@@ -353,8 +436,27 @@ export class OperacionStockService {
   if (!origId || !destId) throw new Error('Debe seleccionar ubicación de origen y destino');
   if (origId === destId) throw new Error('Origen y destino no pueden ser iguales');
 
-  const lineas = sanitizeLineas(b.lineas, { tipo, defaultDireccion: defaultAjusteDir });
+  let lineas = sanitizeLineas(b.lineas, { tipo, defaultDireccion: defaultAjusteDir });
   if (!lineas.length) throw new Error('Debe agregar al menos un ítem con cantidad mayor a 0');
+
+  // FEFO en el alta confirmada: las salidas sin lote asignan por vencimiento
+  // más próximo (el remanente queda como línea genérica sin lote).
+  if (estado === ESTADOS_OP_STOCK.CONFIRMADO) {
+    const virtAjusteFEFO = tipo === TIPOS_OPERACION_STOCK.AJUSTE ? getUbicacionIdByCodigo('VIRT-AJUSTE') : null;
+    const ubicFisicaAjuste = tipo === TIPOS_OPERACION_STOCK.AJUSTE
+      ? ((origId && Number(origId) !== Number(virtAjusteFEFO)) ? origId : destId)
+      : null;
+    const consumidosFEFO = new Map();
+    const expandidas = [];
+    for (const l of lineas) {
+      const esEgreso = tipo === TIPOS_OPERACION_STOCK.AJUSTE
+        ? normalizeAjusteDireccion(l.direccion ?? defaultAjusteDir, 'ingreso') === 'egreso'
+        : [TIPOS_OPERACION_STOCK.ENTREGA, TIPOS_OPERACION_STOCK.REMITO_TALLER, TIPOS_OPERACION_STOCK.TRASLADO].includes(tipo);
+      if (!esEgreso) { expandidas.push(l); continue; }
+      expandidas.push(...expandirLineaSinLoteFEFO(l, { ubicacion_id: tipo === TIPOS_OPERACION_STOCK.AJUSTE ? ubicFisicaAjuste : origId, consumidos: consumidosFEFO }));
+    }
+    lineas = expandidas;
+  }
 
   const fecha = b.fecha || new Date().toISOString().slice(0, 10);
   const seqTipo = (tipo === 'traslado' || tipo === 'remito_taller') ? 'remito' : 'operacion_stock';
@@ -406,6 +508,7 @@ export class OperacionStockService {
         direccion: l.direccion || '',
         cantidad: l.cantidad,
         udm: l.udm,
+        costo_unitario: l.costo_unitario || 0,
       });
     }
 
@@ -478,6 +581,11 @@ export class OperacionStockService {
   return operacionStockRepo.transaction(() => {
     const confirmedLines = [];
     const backorderLines = [];
+    const virtAjusteConf = ex.operacion.tipo === TIPOS_OPERACION_STOCK.AJUSTE ? getUbicacionIdByCodigo('VIRT-AJUSTE') : null;
+    const ubicConfirmFEFO = ex.operacion.tipo === TIPOS_OPERACION_STOCK.AJUSTE
+      ? ((ex.operacion.ubicacion_origen_id && Number(ex.operacion.ubicacion_origen_id) !== Number(virtAjusteConf)) ? ex.operacion.ubicacion_origen_id : ex.operacion.ubicacion_destino_id)
+      : ex.operacion.ubicacion_origen_id;
+    const consumidosFEFO = new Map();
 
     for (const orig of ex.lineas) {
       const match = partialMap.get(`id:${orig.id}`) || partialMap.get(`prod:${orig.producto_id}`) || null;
@@ -490,33 +598,100 @@ export class OperacionStockService {
         ? normalizeAjusteDireccion(match?.direccion ?? orig.direccion, 'ingreso')
         : (orig.direccion || '');
 
+      let expandidaFEFO = false;
       if (reqQty > 0) {
-        let resolvedLoteId = orig.lote_id;
-        let resolvedLoteCod = loteStr;
-        if (loteStr !== (orig.lote_codigo || orig.lote || '')) {
-          const loteRow = resolveOrCreateLote({ producto_id: orig.producto_id, lote: loteStr });
-          resolvedLoteId = loteRow?.id || null;
-          resolvedLoteCod = loteRow?.codigo || loteStr;
+        // FEFO: línea de salida sin lote (producto no `requiere_lote`) asigna
+        // por vencimiento más próximo; el remanente va a backorder.
+        const esSalidaFEFO = [TIPOS_OPERACION_STOCK.ENTREGA, TIPOS_OPERACION_STOCK.REMITO_TALLER, TIPOS_OPERACION_STOCK.TRASLADO].includes(ex.operacion.tipo)
+          || (ex.operacion.tipo === TIPOS_OPERACION_STOCK.AJUSTE && dirVal === 'egreso');
+        if (esSalidaFEFO && !loteStr && !orig.lote_id && ubicConfirmFEFO) {
+          const prodRow = productoRepo.query('p').select('p.id', 'pt.udm', 'pt.requiere_lote').innerJoin('v_plantillas', 'pt', 'pt.id', 'p.plantilla_id').where('p.id', Number(orig.producto_id)).get();
+          if (prodRow && Number(prodRow.requiere_lote) !== 1) {
+            const udmBase = prodRow.udm || orig.udm || 'unidades';
+            const udmLinea = orig.udm || udmBase;
+            const base = convertUnitFromDb(reqQty, udmLinea, udmBase);
+            // La reserva de esta misma línea (borrador) ya descuenta el
+            // disponible del quant genérico: al confirmar se libera para no
+            // auto-caparse (en el alta directa no hay reserva propia).
+            const disponibleExtra = new Map();
+            const quantGenerico = stockQuantRepo.query()
+              .select('id')
+              .where('producto_id', Number(orig.producto_id))
+              .where('ubicacion_id', Number(ubicConfirmFEFO))
+              .where('lote', '')
+              .get();
+            if (quantGenerico?.id) {
+              disponibleExtra.set(quantGenerico.id, convertUnitFromDb(origQty, udmLinea, udmBase));
+            }
+            const { asignaciones, restante } = allocarLotesFEFO({ producto_id: orig.producto_id, ubicacion_id: ubicConfirmFEFO, cantidadBase: base, consumidos: consumidosFEFO, disponibleExtra });
+            if (asignaciones.length) {
+              expandidaFEFO = true;
+              const [first, ...restChunks] = asignaciones;
+              lineaRepo.update(orig.id, {
+                cantidad: first.cantidad,
+                lote_id: first.lote_id,
+                lote: first.lote,
+                direccion: dirVal,
+                udm: udmBase,
+              });
+              confirmedLines.push({ ...orig, cantidad: first.cantidad, lote_id: first.lote_id, lote: first.lote, direccion: dirVal, udm: udmBase });
+              for (const chunk of restChunks) {
+                const newLinea = {
+                  operacion_id: id,
+                  producto_id: orig.producto_id,
+                  lote_id: chunk.lote_id,
+                  lote: chunk.lote,
+                  descripcion: orig.descripcion,
+                  direccion: dirVal,
+                  cantidad: chunk.cantidad,
+                  udm: udmBase,
+                };
+                lineaRepo.create(newLinea);
+                confirmedLines.push({ ...newLinea });
+              }
+              const restoTotal = Number(((origQty - reqQty) + convertUnitFromDb(restante, udmBase, udmLinea)).toFixed(4));
+              if (restoTotal > 0.0001) {
+                backorderLines.push({
+                  producto_id: orig.producto_id,
+                  lote_id: null,
+                  lote: '',
+                  descripcion: orig.descripcion,
+                  direccion: dirVal,
+                  cantidad: restoTotal,
+                  udm: udmLinea,
+                });
+              }
+            }
+          }
         }
-        lineaRepo.update(orig.id, {
-          cantidad: Number(reqQty.toFixed(4)),
-          lote_id: resolvedLoteId,
-          lote: resolvedLoteCod,
-          direccion: dirVal,
-        });
-        confirmedLines.push({
-          ...orig,
-          cantidad: Number(reqQty.toFixed(4)),
-          lote_id: resolvedLoteId,
-          lote: resolvedLoteCod,
-          direccion: dirVal,
-        });
+        if (!expandidaFEFO) {
+          let resolvedLoteId = orig.lote_id;
+          let resolvedLoteCod = loteStr;
+          if (loteStr !== (orig.lote_codigo || orig.lote || '')) {
+            const loteRow = resolveOrCreateLote({ producto_id: orig.producto_id, lote: loteStr });
+            resolvedLoteId = loteRow?.id || null;
+            resolvedLoteCod = loteRow?.codigo || loteStr;
+          }
+          lineaRepo.update(orig.id, {
+            cantidad: Number(reqQty.toFixed(4)),
+            lote_id: resolvedLoteId,
+            lote: resolvedLoteCod,
+            direccion: dirVal,
+          });
+          confirmedLines.push({
+            ...orig,
+            cantidad: Number(reqQty.toFixed(4)),
+            lote_id: resolvedLoteId,
+            lote: resolvedLoteCod,
+            direccion: dirVal,
+          });
+        }
       } else {
         lineaRepo.delete(orig.id);
       }
 
       const remQty = Number((origQty - reqQty).toFixed(4));
-      if (remQty > 0.0001) {
+      if (!expandidaFEFO && remQty > 0.0001) {
         backorderLines.push({
           producto_id: orig.producto_id,
           lote_id: orig.lote_id,

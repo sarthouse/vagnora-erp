@@ -1,5 +1,5 @@
 import { api, toast } from '../../../lib/api.js';
-import { esc, fmtNum, badgeForTipo, renderActionBtn } from '../../../lib/format.js';
+import { esc, fmtNum, fmtMoney, badgeForTipo, renderActionBtn } from '../../../lib/format.js';
 import { renderMetaPanel } from '../../../lib/metaPanel.js';
 import { printRemito } from '../print/remitoPrint.js';
 import { openPdfFromEndpoint } from '../../../lib/printClient.js';
@@ -285,10 +285,22 @@ export async function renderInventarioView() {
         { label: 'Ubicación', render: q => `<span class="badge badge-muted">${esc(q.ubicacion_nombre)}</span>` },
         { label: 'Producto / Material', render: q => `<strong>${esc(q.item_nombre)}</strong>` },
         { label: 'Lote', render: q => `<span class="muted">${esc(q.lote || '—')}</span>` },
-        { label: 'Vencimiento', render: q => `<span class="muted">${esc(q.lote_fecha_vencimiento || '—')}</span>` },
+        {
+          label: 'Vencimiento',
+          render: q => {
+            const vto = q.lote_fecha_vencimiento ? String(q.lote_fecha_vencimiento).slice(0, 10) : '';
+            if (!vto) return '<span class="muted">—</span>';
+            const hoy = new Date().toISOString().slice(0, 10);
+            const dias = Math.ceil((Date.parse(`${vto}T00:00:00Z`) - Date.parse(`${hoy}T00:00:00Z`)) / 86400000);
+            if (dias < 0) return `<span class="badge badge-danger">Vencido · ${esc(vto)}</span>`;
+            if (dias <= 30) return `<span class="badge badge-warn">${esc(vto)} · en ${dias} días</span>`;
+            return `<span class="muted">${esc(vto)}</span>`;
+          },
+        },
         { label: 'Cantidad', align: 'right', render: q => `<strong>${fmtNum(q.cantidad)} ${esc(q.udm)}</strong>` },
         { label: 'Reservado', align: 'right', render: q => fmtNum(q.cantidad_reservada || 0) },
         { label: 'Disponible', align: 'right', render: q => `<strong>${fmtNum(q.disponible ?? (Number(q.cantidad || 0) - Number(q.cantidad_reservada || 0)))} ${esc(q.udm)}</strong>` },
+        { label: 'Valor', align: 'right', render: q => fmtMoney(q.valor_disponible || 0) },
       ],
     });
 

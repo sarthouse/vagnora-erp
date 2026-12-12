@@ -519,3 +519,161 @@ test('Términos de pago (compra/venta), Métodos de pago, Tarifas por variante y
     }
   }
 });
+
+test('CMV por lote: la entrega consume al costo del lote recepcionado, no al costo del producto', () => {
+  withIsolatedDb(() => {
+    const cliId = contactoSvc.createContacto({ nombre: 'Cliente CMV Lote SA', cuit: '30-71111111-9', es_cliente: 1 });
+    const pltRes = prodSvc.createPlantilla({
+      nombre: 'Zapatilla CMV Lote',
+      codigo: 'ZAP-CMV-LOT',
+      se_fabrica: false,
+      se_compra: true,
+      se_vende: true,
+      costo: 1200,
+      precio: 3000,
+      udm: 'pares',
+    });
+    const pltId = typeof pltRes === 'object' ? (pltRes.id ?? pltRes.plantilla_id) : pltRes;
+    const prod = productoRepo.query().where('plantilla_id', pltId).get();
+    const prodTerm = ubicacionRepo.query().where('codigo', 'PROD-TERM').get().id;
+
+    // Recepción con lote y costo de lote 100 (el costo del producto es 1200).
+    opStockSvc.createOperacionStock({
+      tipo: 'recepcion',
+      estado: 'Confirmado',
+      ubicacion_destino_id: prodTerm,
+      fecha: '2026-11-20',
+      lineas: [{ producto_id: prod.id, cantidad: 5, lote: 'LOTE-CMV', fecha_vencimiento: '2028-06-01', costo_unitario: 100 }],
+    });
+    const loteRow = new BaseRepository({ model: MODELS.lotes }).query().where('codigo', 'LOTE-CMV').get();
+    assert.ok(loteRow);
+    assert.equal(Number(loteRow.costo_unitario), 100);
+
+    const ventaId = ventaSvc.createVenta({
+      contacto_id: cliId,
+      caracter: 'interno',
+      tipo_comprobante: 'FC-X',
+      estado: 'Confirmada',
+      lineas: [{ producto_id: prod.id, cantidad: 2, precio_unitario: 3000, alicuota_iva: 0 }],
+    });
+
+    const opEntrega = opStockRepo.query()
+      .where('referencia_tipo', 'venta')
+      .where('referencia_id', ventaId)
+      .get();
+    assert.ok(opEntrega);
+
+    opStockSvc.confirmarOperacionStock(opEntrega.id);
+
+    const opAfter = opStockRepo.findById(opEntrega.id);
+    assert.ok(opAfter.cmv_asiento_id, 'Debe generar cmv_asiento_id en la operación de entrega');
+    const cmvAsiento = getAsientoById(opAfter.cmv_asiento_id);
+    const totalDebe = cmvAsiento.lineas.reduce((s, l) => s + Number(l.debe || 0), 0);
+    assert.equal(totalDebe, 200);
+  });
+});
+
+test('Abastecimiento de fabricación: venta confirmada sin stock crea la orden de producción por el faltante', () => {
+  withIsolatedDb(() => {
+    const cliId = contactoSvc.createContacto({ nombre: 'Cliente Fab SA', cuit: '30-71111111-9', es_cliente: 1 });
+    const pltRes = prodSvc.createPlantilla({
+      nombre: 'Zapatilla Fabricable',
+      codigo: 'ZAP-FAB-A',
+      se_fabrica: true,
+      se_compra: false,
+      se_vende: true,
+      costo: 1000,
+      precio: 2500,
+      udm: 'pares',
+    });
+    const pltId = typeof pltRes === 'object' ? (pltRes.id ?? pltRes.plantilla_id) : pltRes;
+    const prod = productosRepo.query().where('plantilla_id', pltId).get();
+
+    const ordenRepoLocal = new BaseRepository({ model: MODELS.ordenes_produccion });
+    const lineaRepoLocal = new BaseRepository({ model: MODELS.orden_lineas });
+    assert.equal(ordenRepoLocal.query().where('plantilla_id', pltId).all().length, 0);
+
+    ventaSvc.createVenta({
+      contacto_id: cliId,
+      caracter: 'interno',
+      tipo_comprobante: 'FC-X',
+      estado: 'Confirmada',
+      lineas: [{ producto_id: prod.id, cantidad: 3, precio_unitario: 2500, alicuota_iva: 0 }],
+    });
+
+    const ordenes = ordenRepoLocal.query().where('plantilla_id', pltId).all();
+    assert.equal(ordenes.length, 1);
+    assert.ok(String(ordenes[0].notas || '').includes('Abastecimiento automático'));
+    const lineas = lineaRepoLocal.query().where('orden_id', ordenes[0].id).all();
+    assert.equal(lineas.length, 1);
+    assert.equal(Number(lineas[0].producto_id), prod.id);
+    assert.equal(Number(lineas[0].cantidad), 3);
+  });
+});
+
+test('Lote en líneas de compra/venta: recepción de producto requiere_lote con lote cargado en la línea', () => {
+  withIsolatedDb(() => {
+    const provId = contactoSvc.createContacto({ nombre: 'Proveedor Lote SA', cuit: '30-72222222-9', es_proveedor: 1 });
+    const cliId = contactoSvc.createContacto({ nombre: 'Cliente Lote SA', cuit: '30-71111111-9', es_cliente: 1 });
+    const pltRes = prodSvc.createPlantilla({
+      nombre: 'Pegamento Loteado',
+      codigo: 'PEG-LOTE',
+      se_fabrica: false,
+      se_compra: true,
+      se_vende: true,
+      requiere_lote: true,
+      costo: 100,
+      precio: 300,
+      udm: 'unidades',
+    });
+    const pltId = typeof pltRes === 'object' ? (pltRes.id ?? pltRes.plantilla_id) : pltRes;
+    const prod = productosRepo.query().where('plantilla_id', pltId).get();
+    const depCentral = ubicacionRepo.query().where('codigo', 'DEP-CENTRAL').get();
+    assert.ok(depCentral?.id);
+
+    const compraId = compraSvc.createCompra({
+      contacto_id: provId,
+      caracter: 'interno',
+      tipo_comprobante: 'FC-X',
+      estado: 'Confirmado',
+      recibir_inmediato: true,
+      lineas: [{
+        producto_id: prod.id,
+        cantidad: 5,
+        precio_unitario: 100,
+        alicuota_iva: 0,
+        lote: 'L-UNI-1',
+        fecha_vencimiento: '2028-01-01',
+      }],
+    });
+    assert.ok(compraId);
+
+    const quantLote = new BaseRepository({ model: MODELS.stock_quants }).query()
+      .where('producto_id', prod.id)
+      .where('ubicacion_id', depCentral.id)
+      .where('lote', 'L-UNI-1')
+      .get();
+    assert.ok(quantLote);
+    assert.equal(Number(quantLote.cantidad), 5);
+
+    const compraLinea = new BaseRepository({ model: MODELS.compra_lineas }).query().where('compra_id', compraId).get();
+    assert.equal(compraLinea.lote, 'L-UNI-1');
+    assert.equal(compraLinea.fecha_vencimiento, '2028-01-01');
+
+    // La venta con lote en su línea propaga el lote a la operación de entrega.
+    const ventaId = ventaSvc.createVenta({
+      contacto_id: cliId,
+      caracter: 'interno',
+      tipo_comprobante: 'FC-X',
+      estado: 'Confirmada',
+      lineas: [{ producto_id: prod.id, cantidad: 2, precio_unitario: 300, alicuota_iva: 0, lote: 'L-UNI-1' }],
+    });
+    const opEntrega = operacionesStockRepo.query()
+      .where('referencia_tipo', 'venta')
+      .where('referencia_id', ventaId)
+      .get();
+    assert.ok(opEntrega);
+    const opLinea = opStockLineasRepo.query().where('operacion_id', opEntrega.id).get();
+    assert.equal(opLinea.lote, 'L-UNI-1');
+  });
+});

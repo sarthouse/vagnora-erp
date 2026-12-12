@@ -208,7 +208,7 @@ export function createLote(b) {
 
 export function listStockQuants({ ubicacion_id, solo_internas } = {}) {
   const qb = stockQuantRepo.query('sq')
-    .select("sq.*, (sq.cantidad - sq.cantidad_reservada) as disponible, l.fecha_alta as lote_fecha_alta, l.fecha_vencimiento as lote_fecha_vencimiento, u.codigo as ubicacion_codigo, u.nombre as ubicacion_nombre, u.tipo as ubicacion_tipo, p.nombre as item_nombre, COALESCE(pt.udm, 'unidades') as udm, COALESCE(pt.categoria, '') as categoria")
+    .select("sq.*, (sq.cantidad - sq.cantidad_reservada) as disponible, l.fecha_alta as lote_fecha_alta, l.fecha_vencimiento as lote_fecha_vencimiento, l.costo_unitario as lote_costo_unitario, p.costo as producto_costo, u.codigo as ubicacion_codigo, u.nombre as ubicacion_nombre, u.tipo as ubicacion_tipo, p.nombre as item_nombre, COALESCE(pt.udm, 'unidades') as udm, COALESCE(pt.categoria, '') as categoria")
     .innerJoin('ubicaciones', 'u', 'u.id', 'sq.ubicacion_id')
     .innerJoin('v_productos', 'p', 'p.id', 'sq.producto_id')
     .innerJoin('v_plantillas', 'pt', 'pt.id', 'p.plantilla_id')
@@ -216,7 +216,41 @@ export function listStockQuants({ ubicacion_id, solo_internas } = {}) {
     .where('sq.cantidad', '!=', 0);
   if (ubicacion_id) qb.where('sq.ubicacion_id', Number(ubicacion_id));
   if (solo_internas) qb.whereIn('u.tipo', ['interna', 'dedicada']);
-  return qb.orderBy('u.tipo', 'ASC').orderBy('u.nombre', 'ASC').orderBy('item_nombre', 'ASC').orderBy('sq.lote', 'ASC').all();
+  const rows = qb.orderBy('u.tipo', 'ASC').orderBy('u.nombre', 'ASC').orderBy('item_nombre', 'ASC').orderBy('sq.lote', 'ASC').all();
+  // Valuación del disponible: al costo del lote si está cargado, si no al costo del producto.
+  return rows.map(r => {
+    const disp = Number(r.cantidad || 0) - Number(r.cantidad_reservada || 0);
+    const costoUnit = Number(r.lote_costo_unitario || 0) > 0 ? Number(r.lote_costo_unitario) : Number(r.producto_costo || 0);
+    return { ...r, valor_disponible: Number((disp * costoUnit).toFixed(2)) };
+  });
+}
+
+/**
+ * Lotes con stock disponible que vencen dentro de la ventana (incluye ya
+ * vencidos), ordenados por vencimiento más próximo. Para alertas.
+ */
+export function listLotesPorVencer({ dias = 30 } = {}) {
+  const hoy = new Date().toISOString().slice(0, 10);
+  const limite = new Date(Date.now() + Math.max(0, Number(dias || 30)) * 86400000).toISOString().slice(0, 10);
+  const rows = stockQuantRepo.query('sq')
+    .select('sq.producto_id, sq.ubicacion_id, sq.lote_id, sq.lote, sq.cantidad, sq.cantidad_reservada, l.fecha_vencimiento, u.nombre as ubicacion_nombre, p.nombre as producto_nombre')
+    .innerJoin('lotes', 'l', 'l.id', 'sq.lote_id')
+    .innerJoin('ubicaciones', 'u', 'u.id', 'sq.ubicacion_id')
+    .innerJoin('productos', 'p', 'p.id', 'sq.producto_id')
+    .where('l.fecha_vencimiento', '!=', '')
+    .where('l.fecha_vencimiento', '<=', limite)
+    .where('sq.cantidad', '>', 0)
+    .all();
+  const diffDias = (iso) => Math.ceil((Date.parse(`${iso}T00:00:00Z`) - Date.parse(`${hoy}T00:00:00Z`)) / 86400000);
+  return rows
+    .map(r => ({
+      ...r,
+      disponible: Number((Number(r.cantidad || 0) - Number(r.cantidad_reservada || 0)).toFixed(2)),
+      dias_restantes: diffDias(String(r.fecha_vencimiento).slice(0, 10)),
+      vencido: String(r.fecha_vencimiento).slice(0, 10) < hoy,
+    }))
+    .filter(r => r.disponible > 0.0001)
+    .sort((a, b) => String(a.fecha_vencimiento).localeCompare(String(b.fecha_vencimiento)));
 }
 
 export function listMovimientosStock({ producto_id, tipo, pagination = null } = {}) {

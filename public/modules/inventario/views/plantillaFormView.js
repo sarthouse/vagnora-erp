@@ -1,5 +1,5 @@
 import { api, toast } from '../../../lib/api.js';
-import { TIPOS_PLAN_CUENTA, TIPOS_PRODUCTO, TIPOS_IMPUESTO, DOMINIOS_COMERCIALES, CARACTERES_DOCUMENTO, LENGUAJES_IMPRESION } from '../../../lib/ssotConstants.js';
+import { TIPOS_PLAN_CUENTA, TIPOS_PRODUCTO, TIPOS_IMPUESTO, DOMINIOS_COMERCIALES, CARACTERES_DOCUMENTO, LENGUAJES_IMPRESION, ESTRATEGIAS_SALIDA_STOCK } from '../../../lib/ssotConstants.js';
 import { esc, fmtMoney, fmtNum, compressImageToDataUrl, renderActionBtn } from '../../../lib/format.js';
 import { mountRichEditor } from '../../../lib/engine/richEditorEngine.js';
 import { navigate } from '../../../router.js';
@@ -221,6 +221,7 @@ export async function renderPlantillaFormView({ id } = {}) {
     se_compra: Boolean(pt.se_compra),
     se_vende: pt.se_vende !== 0,
     requiere_lote: Boolean(pt.requiere_lote),
+    estrategia_salida: pt.estrategia_salida === ESTRATEGIAS_SALIDA_STOCK.FIFO ? ESTRATEGIAS_SALIDA_STOCK.FIFO : ESTRATEGIAS_SALIDA_STOCK.FEFO,
     imagen_url: pt.imagen_url || pt.imagen_data || '',
     costo: 0,
     precio: 0,
@@ -258,6 +259,7 @@ export async function renderPlantillaFormView({ id } = {}) {
       categoria: formState.categoria,
       udm: formState.udm,
       requiere_lote: formState.requiere_lote ? 1 : 0,
+      estrategia_salida: formState.estrategia_salida === ESTRATEGIAS_SALIDA_STOCK.FIFO ? ESTRATEGIAS_SALIDA_STOCK.FIFO : ESTRATEGIAS_SALIDA_STOCK.FEFO,
       alicuota_iva: selectedVentaIva ? Number(selectedVentaIva.alicuota_defecto) : defaultIva,
       alicuota_iva_compra: selectedCompraIva ? Number(selectedCompraIva.alicuota_defecto) : defaultIvaCompra,
       impuestos_venta_ids: impVentaIds,
@@ -421,12 +423,19 @@ export async function renderPlantillaFormView({ id } = {}) {
                       <input type="checkbox" id="pt-req-lote" ${state.requiere_lote ? 'checked' : ''} />
                       <span>Requiere lote</span>
                     </label>
+                    <label class="nowrap-m0">Salida de stock
+                      <select id="pt-estrategia-salida" aria-label="Estrategia de salida de stock">
+                        <option value="${ESTRATEGIAS_SALIDA_STOCK.FEFO}" ${state.estrategia_salida !== ESTRATEGIAS_SALIDA_STOCK.FIFO ? 'selected' : ''}>Primero vence (FEFO)</option>
+                        <option value="${ESTRATEGIAS_SALIDA_STOCK.FIFO}" ${state.estrategia_salida === ESTRATEGIAS_SALIDA_STOCK.FIFO ? 'selected' : ''}>Primero entra (FIFO)</option>
+                      </select>
+                    </label>
                   </div>
                 `;
                 host.querySelector('#pt-se-fabrica')?.addEventListener('change', (e) => { state.se_fabrica = e.target.checked; });
                 host.querySelector('#pt-se-compra')?.addEventListener('change', (e) => { state.se_compra = e.target.checked; });
                 host.querySelector('#pt-se-vende')?.addEventListener('change', (e) => { state.se_vende = e.target.checked; });
                 host.querySelector('#pt-req-lote')?.addEventListener('change', (e) => { state.requiere_lote = e.target.checked; });
+                host.querySelector('#pt-estrategia-salida')?.addEventListener('change', (e) => { state.estrategia_salida = e.target.value; });
               },
             },
           ],

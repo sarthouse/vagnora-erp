@@ -205,6 +205,14 @@ export async function renderDashboardView() {
 
       <div class="card">
         <div class="card-header">
+          <h2>Lotes por vencer (${(d.lotes_por_vencer || []).length})</h2>
+          <a href="/inventario" data-link class="btn btn-sm">Ver inventario</a>
+        </div>
+        <div id="dash-lotes-vencer"></div>
+      </div>
+
+      <div class="card">
+        <div class="card-header">
           <h2>Órdenes de Producción Activas</h2>
           <a href="/ordenes" data-link class="btn btn-sm">Ver todas</a>
         </div>
@@ -282,6 +290,17 @@ export async function renderDashboardView() {
         { label: 'Días', align: 'right', render: r => r.dias_restantes === null || r.dias_restantes === undefined ? '-' : fmtNum(r.dias_restantes) },
       ],
       rows: d.vencimientos_afip || [],
+    });
+
+    renderDataTable(root.querySelector('#dash-lotes-vencer'), {
+      emptyText: 'Sin lotes por vencer en los próximos 30 días.',
+      columns: [
+        { label: 'Producto', render: r => `<strong>${esc(r.producto_nombre || '-')}</strong><div class="muted text-sm">Lote ${esc(r.lote || '—')} · ${esc(r.ubicacion_nombre || '')}</div>` },
+        { label: 'Vence', align: 'right', render: r => `<span class="badge ${r.vencido ? 'badge-danger' : 'badge-warn'}">${esc(r.fecha_vencimiento || '-')}</span>` },
+        { label: 'Días', align: 'right', render: r => fmtNum(r.dias_restantes) },
+        { label: 'Disponible', align: 'right', render: r => fmtNum(r.disponible) },
+      ],
+      rows: d.lotes_por_vencer || [],
     });
 
     renderDataTable(root.querySelector('#dash-ordenes'), {

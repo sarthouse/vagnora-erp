@@ -146,6 +146,8 @@ export function mountComprobanteLinesSheet(hostEl, {
   const newEmptyRow = () => ({
     producto_id: '',
     descripcion: '',
+    lote: '',
+    fecha_vencimiento: '',
     cantidad: 1,
     udm: udmDefault,
     precio_unitario: 0,
@@ -186,6 +188,21 @@ export function mountComprobanteLinesSheet(hostEl, {
           recomputeOnRowChange: true,
         },
         ...extraColumnsAfterDesc,
+        {
+          key: 'lote',
+          label: 'Lote',
+          type: 'text',
+          width: 110,
+          editable: () => editable,
+          placeholder: 'Lote...',
+        },
+        {
+          key: 'fecha_vencimiento',
+          label: 'Venc. lote',
+          type: 'date',
+          width: 125,
+          editable: () => editable,
+        },
         {
           key: 'cantidad',
           label: 'Cant.',

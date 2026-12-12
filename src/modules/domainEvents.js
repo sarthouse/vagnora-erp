@@ -27,12 +27,14 @@ import { syncStockMeliPostCommit } from './mercadolibre/services/meliService.js'
 import { defaultCrmPipelineService } from './crm/services/crmPipelineService.js';
 import { defaultComisionService } from './ventas/services/comisionService.js';
 import { createVenta } from './ventas/services/ventaService.js';
+import { createOrden } from './mrp/services/produccionService.js';
 import { defaultProyectoIntegracionService } from './proyectos/services/integracionService.js';
 import { defaultTareaService } from './proyectos/services/tareaService.js';
 import { WEBHOOK_EVENTS } from './base/services/apiDocsService.js';
 import { dispatchWebhookEvent } from './base/services/webhookService.js';
 
 const productoEvtRepo = new BaseRepository({ model: MODELS.productos });
+const loteEvtRepo = new BaseRepository({ model: MODELS.lotes });
 const ventaEvtRepo = new BaseRepository({ model: MODELS.ventas });
 
 let registered = false;
@@ -68,6 +70,19 @@ export function registerDomainSubscribers() {
       clase_documento: venta.clase_documento,
     }, lineas, user);
   }, { id: 'venta.confirmada:stock_y_abastecimiento', priority: 20 });
+
+  // Abastecimiento de fabricación: crea la orden de producción por el faltante.
+  domainBus.on('venta.abastecimiento_produccion', ({ venta, producto, faltante, user }) => {
+    if (!producto?.plantilla_id || !(Number(faltante) > 0)) return;
+    try {
+      createOrden({
+        plantilla_id: producto.plantilla_id,
+        fecha_inicio: venta?.fecha || undefined,
+        notas: `Abastecimiento automático por venta ${venta?.numero || `#${venta?.id || ''}`}`,
+        lineas: [{ producto_id: producto.id, cantidad: Number(faltante) }],
+      }, user);
+    } catch { /* el abastecimiento nunca debe tumbar la venta */ }
+  }, { id: 'venta.abastecimiento_produccion:crear_op', priority: 20 });
 
   domainBus.on('venta.confirmada', ({ venta, user }) => {
     if (!venta?.id) return;
@@ -183,8 +198,15 @@ export function registerDomainSubscribers() {
       const pid = Number(l.producto_id || 0);
       const qty = Number(l.cantidad || 0);
       if (pid > 0 && qty > 0) {
-        const prod = productoEvtRepo.findById(pid);
-        costoTotal += qty * Number(prod?.costo || 0);
+        // Valuación por lote: si la línea consumió un lote con costo
+        // cargado, el CMV va a ese costo; si no, al costo del producto.
+        const loteCosto = l.lote_id ? Number(loteEvtRepo.findById(Number(l.lote_id))?.costo_unitario || 0) : 0;
+        if (loteCosto > 0) {
+          costoTotal += qty * loteCosto;
+        } else {
+          const prod = productoEvtRepo.findById(pid);
+          costoTotal += qty * Number(prod?.costo || 0);
+        }
       }
     }
     costoTotal = Number(costoTotal.toFixed(2));

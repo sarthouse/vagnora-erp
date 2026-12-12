@@ -41,6 +41,7 @@ export const INVENTARIO_MODELS = {
       categoria_id: { type: 'INTEGER', references: 'categorias(id)', onDelete: 'SET NULL' },
       unidad_id: { type: 'INTEGER', references: 'unidades_medida(id)', onDelete: 'SET NULL' },
       requiere_lote: { type: 'INTEGER', notNull: true, default: 0, boolean: true },
+      estrategia_salida: { type: 'TEXT', notNull: true, default: 'FEFO', enum: ['FEFO', 'FIFO'] },
       alicuota_iva: { type: 'REAL', notNull: true, default: 21, min: 0 },
       alicuota_iva_compra: { type: 'REAL', notNull: true, default: 21, min: 0 },
       impuestos_venta_json: { type: 'TEXT', notNull: true, default: '[]', trim: false },
@@ -141,6 +142,7 @@ export const INVENTARIO_MODELS = {
       producto_id: { type: 'INTEGER', notNull: true, references: 'productos(id)', onDelete: 'CASCADE' },
       fecha_alta: { type: 'TEXT', notNull: true, default: "(date('now'))" },
       fecha_vencimiento: { type: 'TEXT', default: '' },
+      costo_unitario: { type: 'REAL', notNull: true, default: 0, min: 0 },
       notas: { type: 'TEXT', default: '' },
     },
     constraints: ['UNIQUE(producto_id, codigo)'],
@@ -224,6 +226,7 @@ export const INVENTARIO_MODELS = {
       direccion: { type: 'TEXT', default: '' },
       cantidad: { type: 'REAL', notNull: true, default: 0 },
       udm: { type: 'TEXT', default: 'unidades' },
+      costo_unitario: { type: 'REAL', notNull: true, default: 0, min: 0 },
     },
   },
 };

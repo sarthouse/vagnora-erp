@@ -287,6 +287,9 @@ export class CompraService {
       compraLineaRepo.create({
         compra_id: id,
         producto_id: l.producto_id,
+        lote_id: l.lote_id || null,
+        lote: l.lote || '',
+        fecha_vencimiento: l.fecha_vencimiento || '',
         plan_cuenta_id: l.plan_cuenta_id,
         descripcion: l.descripcion,
         cantidad: l.cantidad,
@@ -421,6 +424,9 @@ export class CompraService {
       compraLineaRepo.create({
         compra_id: id,
         producto_id: l.producto_id,
+        lote_id: l.lote_id || null,
+        lote: l.lote || '',
+        fecha_vencimiento: l.fecha_vencimiento || '',
         plan_cuenta_id: l.plan_cuenta_id,
         descripcion: l.descripcion,
         cantidad: l.cantidad,
