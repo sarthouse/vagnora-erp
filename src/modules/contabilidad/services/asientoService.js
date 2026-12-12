@@ -30,7 +30,7 @@ export class AsientoService {
     planCuentas = planCuentaRepo,
     diarios = diarioRepo,
     impuestos = impuestoConfigRepo,
-    nextNumeroFn = (codigo) => getNextNumeroDocumento(codigo).numero,
+    nextNumeroFn = (codigo) => getNextNumeroDocumento(codigo, null, { advance: true }).numero,
   } = {}) {
     this.asientos = asientos;
     this.lineas = lineas;

@@ -58,33 +58,15 @@ export class CuentasService {
   }
 
   registrarAsiento({ fecha, tipo_origen, origen_id = null, concepto = '', lineas = [] }) {
-  if (!Array.isArray(lineas) || lineas.length < 2) {
-    throw new Error('Un asiento de doble entrada requiere al menos 2 líneas');
-  }
-  const sumDebe = lineas.reduce((s, l) => s + (Number(l.debe) || 0), 0);
-  const sumHaber = lineas.reduce((s, l) => s + (Number(l.haber) || 0), 0);
-  if (Math.abs(sumDebe - sumHaber) > 0.01) {
-    throw new Error(`Asiento desbalanceado: Debe (${sumDebe.toFixed(2)}) != Haber (${sumHaber.toFixed(2)})`);
-  }
-  return asientoRepo.transaction(() => {
-    const asientoId = asientoRepo.create({
-      fecha: fecha || new Date().toISOString().slice(0, 10),
-      tipo_origen,
-      origen_id,
-      concepto,
-    });
-    for (const l of lineas) {
-      asientoLineaRepo.create({
-        asiento_id: asientoId,
-        plan_cuenta_id: l.plan_cuenta_id ? Number(l.plan_cuenta_id) : null,
-        cuenta_id: l.cuenta_id ? Number(l.cuenta_id) : null,
-        contacto_id: l.contacto_id ? Number(l.contacto_id) : null,
-        cuenta_contable: l.cuenta_contable,
-        debe: Number((Number(l.debe) || 0).toFixed(2)),
-        haber: Number((Number(l.haber) || 0).toFixed(2)),
-      });
-    }
-    return asientoId;
+  // Delega en AsientoService: misma numeración por secuencia ('asiento'),
+  // validación de partida doble y control de períodos cerrados que Ventas y
+  // Compras. Antes creaba el asiento directo sin número.
+  return this.asientoService.createAsiento({
+    fecha,
+    tipo_origen,
+    origen_id,
+    concepto,
+    lineas,
   });
 }
 
