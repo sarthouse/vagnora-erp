@@ -4,6 +4,7 @@ import * as afipSvc from '../../afip/services/afipService.js';
 import { contactoRepo } from '../../contactos/services/contactoService.js';
 import { createRouter, mountCrud, orNotFound, parsePaginationParams, handlePdfPrint } from '../../../routes/http.js';
 import { generateOrdenCompraPdf } from '../print/ordenCompraPdfService.js';
+import { generateCompraPdf } from '../print/compraPdfService.js';
 import { getEmpresaConfig } from '../../base/services/configService.js';
 import { assertFinePermission } from '../../base/services/authService.js';
 
@@ -11,6 +12,24 @@ const router = createRouter();
 
 router.post('/api/print/orden-compra-pdf', async ({ req, res }) => {
   await handlePdfPrint(req, res, generateOrdenCompraPdf, b => `OrdenCompra_${b.orden?.numero || 'oc'}.pdf`, getEmpresaConfig);
+});
+
+router.post('/api/print/compra-pdf', async ({ req, res }) => {
+  await handlePdfPrint(req, res, generateCompraPdf, b => `Compra_${b.compra?.numero || 'compra'}.pdf`, getEmpresaConfig);
+});
+
+router.get('/api/print/compra/:id/pdf', async ({ res, params }) => {
+  try {
+    const data = compraSvc.getCompraById(Number(params.id));
+    if (!data?.compra) { res.writeHead(404, { 'Content-Type': 'application/json' }); res.end(JSON.stringify({ error: 'Compra no encontrada' })); return; }
+    const buf = generateCompraPdf({ compra: data.compra, lineas: data.lineas || [], impuestos: data.impuestos || [] }, getEmpresaConfig());
+    const safeName = `Compra_${String(data.compra.numero || data.compra.id).replace(/[^a-zA-Z0-9_.-]+/g, '_')}.pdf`;
+    res.writeHead(200, { 'Content-Type': 'application/pdf', 'Content-Disposition': `inline; filename="${safeName}"`, 'Content-Length': buf.length, 'Cache-Control': 'no-store' });
+    res.end(buf);
+  } catch (e) {
+    res.writeHead(400, { 'Content-Type': 'application/json' });
+    res.end(JSON.stringify({ error: e.message }));
+  }
 });
 
 // Compras
@@ -39,6 +58,8 @@ mountCrud(router, '/api/compras', {
   list: (qs) => compraSvc.listCompras({
     contacto_id: qs.get('contacto_id') || qs.get('proveedor_id') || undefined,
     estado: qs.get('estado') || undefined,
+    desde: qs.get('desde') || undefined,
+    hasta: qs.get('hasta') || undefined,
     clase: qs.get('clase') || undefined,
     pagination: parsePaginationParams(qs),
     incluir_archivadas: qs.get('archivadas') === '1',

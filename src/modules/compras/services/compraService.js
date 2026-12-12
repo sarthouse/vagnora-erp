@@ -63,12 +63,14 @@ export class CompraService {
     this.registerSubscribers = registerSubscribers;
   }
 
-  listCompras({ contacto_id, proveedor_id, estado, clase, pagination = null, incluir_archivadas = false } = {}) {
+  listCompras({ contacto_id, proveedor_id, estado, clase, desde, hasta, pagination = null, incluir_archivadas = false } = {}) {
     const applyFilters = (qb) => {
       const filterId = contacto_id || proveedor_id;
       if (filterId) qb.where('c.contacto_id', Number(filterId));
       if (estado) qb.where('c.estado', estado);
       if (clase) qb.where('c.clase_documento', clase);
+      if (desde) qb.where('c.fecha', '>=', String(desde).slice(0, 10));
+      if (hasta) qb.where('c.fecha', '<=', String(hasta).slice(0, 10));
       return qb;
     };
     const baseQuery = () => applyFilters(this.compraRepo.query('c')

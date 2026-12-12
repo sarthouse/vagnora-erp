@@ -351,11 +351,11 @@ export async function renderPlantillaFormView({ id } = {}) {
         {
           title: 'Datos Principales',
           fields: [
-            { name: 'codigo', label: 'Código / Prefijo SKU', type: 'text', placeholder: 'Ej: MOD-01, INS-001' },
+            { name: 'codigo', label: 'Código / Prefijo SKU', help: 'Prefijo que se combina con el código de cada variante para formar su SKU.', type: 'text', placeholder: 'Ej: MOD-01, INS-001' },
             { name: 'nombre', label: 'Nombre', type: 'text', required: true, placeholder: 'Ej: Producto Modelo A / Insumo Base' },
             {
               name: 'tipo',
-              label: 'Tipo',
+              label: 'Tipo', help: 'Almacenable = controla stock. Consumible = se usa pero no se stockea como producto. Servicio = sin stock.',
               type: 'select',
               required: true,
               options: [
@@ -385,21 +385,21 @@ export async function renderPlantillaFormView({ id } = {}) {
             },
             {
               name: 'udm',
-              label: 'Unidad de Medida',
+              label: 'Unidad de Medida', help: 'Unidad base (pares, unidades, metros…): todo el stock de este producto se mueve en esta unidad.',
               type: 'select',
               required: true,
               options: unidades.map(u => ({ value: u.nombre, label: u.nombre })),
             },
             {
               name: 'moneda',
-              label: 'Moneda Referencia',
+              label: 'Moneda Referencia', help: 'Moneda de costo y precio de este producto.',
               type: 'select',
               options: [
                 { value: 'ARS', label: 'ARS — Peso Argentino' },
                 { value: 'USD', label: 'USD — Dólar' },
               ],
             },
-            { name: 'peso_kg', label: 'Peso Unitario (kg)', type: 'number', step: 0.001, min: 0 },
+            { name: 'peso_kg', label: 'Peso Unitario (kg)', help: 'Peso unitario en kilogramos. Lo usa el cálculo de envío cuando aplica.', type: 'number', step: 0.001, min: 0 },
             {
               name: '_roles',
               label: 'Roles y Trazabilidad',
@@ -446,21 +446,21 @@ export async function renderPlantillaFormView({ id } = {}) {
           fields: [
             {
               name: 'impuestos_venta_ids',
-              label: 'Impuestos de Venta',
+              label: 'Impuestos de Venta', help: 'Impuestos que se aplican al vender: IVA y percepciones.',
               widget: 'tags',
               placeholder: 'Seleccionar impuestos de venta (IVA, Internos, Percepciones)...',
               options: impuestosVentaOpts,
             },
             {
               name: 'impuestos_compra_ids',
-              label: 'Impuestos de Compra',
+              label: 'Impuestos de Compra', help: 'Impuestos computables al comprar: IVA crédito y percepciones.',
               widget: 'tags',
               placeholder: 'Seleccionar impuestos de compra (IVA, Percepciones, Tasas)...',
               options: impuestosCompraOpts,
             },
             {
               name: 'proveedor_id',
-              label: 'Proveedor por Defecto',
+              label: 'Proveedor por Defecto', help: 'Proveedor habitual: se usa para reponer cuando falta (órdenes de compra automáticas).',
               widget: 'many2one',
               relation: 'contactos',
               detailRoute: '/contactos/:id',
@@ -475,10 +475,10 @@ export async function renderPlantillaFormView({ id } = {}) {
                 return created;
               },
             },
-            { name: 'lead_time_dias', label: 'Plazo de Entrega (días)', type: 'number', min: 0, step: 1 },
+            { name: 'lead_time_dias', label: 'Plazo de Entrega (días)', help: 'Días que tarda el proveedor en entregar desde la orden. Alimenta la proyección de stock.', type: 'number', min: 0, step: 1 },
             {
               name: 'cuenta_venta_id',
-              label: 'Cuenta de Ventas',
+              label: 'Cuenta de Ventas', help: 'Cuenta contable de ingresos por la venta de este producto.',
               type: 'select',
               options: [
                 { value: '', label: '-- Por defecto (4.1.01) --' },
@@ -487,7 +487,7 @@ export async function renderPlantillaFormView({ id } = {}) {
             },
             {
               name: 'cuenta_compra_id',
-              label: 'Cuenta de Compras',
+              label: 'Cuenta de Compras', help: 'Cuenta contable de compras/costo de este producto.',
               type: 'select',
               options: [
                 { value: '', label: '-- Por defecto (5.1.01) --' },
@@ -495,8 +495,8 @@ export async function renderPlantillaFormView({ id } = {}) {
               ],
             },
             ...(!isEdit ? [
-              { name: 'costo', label: 'Costo Inicial', type: 'number', step: 0.01, min: 0 },
-              { name: 'precio', label: 'Precio Inicial', type: 'number', step: 0.01, min: 0 },
+              { name: 'costo', label: 'Costo Inicial', help: 'Costo inicial de las variantes nuevas. Después lo actualiza la última compra.', type: 'number', step: 0.01, min: 0 },
+              { name: 'precio', label: 'Precio Inicial', help: 'Precio inicial de las variantes nuevas cuando no hay lista de precios asignada.', type: 'number', step: 0.01, min: 0 },
             ] : []),
           ],
         },

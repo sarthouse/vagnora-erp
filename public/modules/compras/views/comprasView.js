@@ -2,6 +2,7 @@ import { api, toast } from '../../../lib/api.js';
 import { ESTADOS_COMPRA, CLASES_DOCUMENTO, CARACTERES_DOCUMENTO, TIPOS_PLAN_CUENTA, TIPOS_IMPUESTO } from '../../../lib/ssotConstants.js';
 import { esc, fmtMoney, badgeForEstado, renderPuntoVentaOptions, bindPuntoVentaSeq, bindNumeroPadding, bindCuentaMetodoSync, exportRowsToCSV, isDocHidden, renderDocEstadoBadges, buildArchivarBulkActions, renderActionBtn } from '../../../lib/format.js';
 import { printRemito } from '../../inventario/print/remitoPrint.js';
+import { openPdfFromEndpoint } from '../../../lib/printClient.js';
 import { printOrdenPago } from '../../tesoreria/print/tesoreriaPrint.js';
 import { quickCreateProveedor } from '../../contactos/components/quickCreateContacto.js';
 import { calcDocumentTotals, parseImpuestosIds, calcLineNet } from '../../comercial/taxHelper.js';
@@ -29,6 +30,17 @@ const loadFailed = (fallback) => (err) => {
   return fallback;
 };
 
+
+async function imprimirComprobanteCompra(compraId) {
+  const win = window.open(`/api/print/compra/${compraId}/pdf`, '_blank');
+  if (win) return;
+  const data = await api(`/api/compras/${compraId}`);
+  await openPdfFromEndpoint('/api/print/compra-pdf', {
+    compra: data.compra || {},
+    lineas: data.lineas || [],
+    impuestos: data.impuestos || [],
+  }, `Compra_${data.compra?.numero || compraId}.pdf`);
+}
 
 async function imprimirRemitoCompra(compraId, empresa) {
   const data = await api(`/api/compras/${compraId}`);
@@ -61,6 +73,8 @@ export async function renderComprasView() {
 
   let filterEstado = '';
   let filterClase = '';
+  let filterDesde = '';
+  let filterHasta = '';
   let search = '';
   let pageState = { page: 1, pageSize: 25, sortBy: null, sortDir: 'DESC' };
   let comprasKpis = null;
@@ -71,6 +85,8 @@ export async function renderComprasView() {
     if (filterEstado) params.set('estado', filterEstado);
     if (filterClase) params.set('clase', filterClase);
     if (cmpShowHidden) params.set('archivadas', '1');
+    if (filterDesde) params.set('desde', filterDesde);
+    if (filterHasta) params.set('hasta', filterHasta);
     if (pageState.sortBy) { params.set('sortBy', pageState.sortBy); params.set('sortDir', pageState.sortDir); }
     const res = await api(`/api/compras?${params}`).catch(loadFailed(null));
     const items = Array.isArray(res) ? res : (res?.items || []);
@@ -138,6 +154,8 @@ export async function renderComprasView() {
           if (filterEstado) params.set('estado', filterEstado);
           if (filterClase) params.set('clase', filterClase);
           if (cmpShowHidden) params.set('archivadas', '1');
+          if (filterDesde) params.set('desde', filterDesde);
+          if (filterHasta) params.set('hasta', filterHasta);
           if (pageState.sortBy) { params.set('sortBy', pageState.sortBy); params.set('sortDir', pageState.sortDir); }
           const res = await api(`/api/compras?${params}`);
           const items = res?.items || [];
@@ -224,6 +242,7 @@ export async function renderComprasView() {
               ${c.caracter === CARACTERES_DOCUMENTO.FISCAL && c.cae && !c.afip_constatado ? renderActionBtn({ icon: 'check', title: 'Constatar en AFIP', attrs: { 'data-constatar-cmp': c.id } }) : ''}
               ${c.afip_constatado ? renderActionBtn({ icon: 'link', title: 'Ver XML AFIP', attrs: { 'data-xml-cmp': c.id } }) : ''}
               ${renderActionBtn({ icon: 'view', title: 'Abrir compra', href: `/compras/${c.id}` })}
+              ${renderActionBtn({ icon: 'pdf', title: 'Imprimir comprobante de compra', attrs: { 'data-print-pdf-cmp': c.id } })}
               ${renderActionBtn({ icon: 'print', title: 'Imprimir remito', attrs: { 'data-print-cmp': c.id } })}
               ${c.estado === ESTADOS_COMPRA.BORRADOR ? renderActionBtn({ icon: 'delete', title: 'Eliminar compra', variant: 'danger', attrs: { 'data-del-cmp': c.id } }) : ''}
             </div>
@@ -270,6 +289,10 @@ export async function renderComprasView() {
       try { await imprimirRemitoCompra(btn.dataset.printCmp, empresa); }
       catch (err) { toast(err.message, true); }
     }));
+    root.querySelectorAll('[data-print-pdf-cmp]').forEach(btn => btn.addEventListener('click', async () => {
+      try { await imprimirComprobanteCompra(btn.dataset.printPdfCmp); }
+      catch (err) { toast(err.message, true); }
+    }));
     root.querySelectorAll('[data-anul-cmp]').forEach(btn => btn.addEventListener('click', async () => {
       if (!(await showConfirmModal('¿Anular esta compra? Se revertirán su asiento y operaciones de stock asociadas.'))) return;
       try {
@@ -293,6 +316,7 @@ export async function renderComprasView() {
   renderFilterBar(root.querySelector('#cmp-filters'), {
     searchValue: search,
     searchPlaceholder: 'Buscar número, proveedor u observación...',
+    dateRange: { from: filterDesde, to: filterHasta },
     filters: [
       {
         name: 'estado',
@@ -317,6 +341,8 @@ export async function renderComprasView() {
       search = st.search;
       filterEstado = st.estado || '';
       filterClase = st.clase || '';
+      filterDesde = st.from || '';
+      filterHasta = st.to || '';
       pageState.page = 1;
       const res = await fetchComprasPage();
       renderCmpKpis();
@@ -430,14 +456,14 @@ export async function renderCompraFormView({ id } = {}) {
             </div>
             ${isEdit && claseDocumento !== 'factura' ? `
               <div class="ve-doc-field">
-                <span class="ve-doc-field-label">Clase</span>
+                <span class="ve-doc-field-label">Clase<span class="field-help-icon" data-help="Clase del comprobante del proveedor: factura, nota de crédito o nota de débito." tabindex="0" role="note" aria-label="Ayuda">?</span></span>
                 <div class="ve-doc-field-ctrl">
                   <input type="text" value="${esc(claseDocumento === 'nota_credito' ? 'Nota de Crédito' : 'Nota de Débito')}" readonly />
                 </div>
               </div>
             ` : ''}
             <div class="ve-doc-field">
-              <span class="ve-doc-field-label">Carácter</span>
+              <span class="ve-doc-field-label">Carácter<span class="field-help-icon" data-help="Fiscal = computa IVA crédito y se puede constatar en AFIP. Interno = solo control operativo, sin efecto fiscal." tabindex="0" role="note" aria-label="Ayuda">?</span></span>
               <div class="ve-doc-field-ctrl">
                 <select name="caracter" id="cmp-caracter" ${editable ? '' : 'disabled'}>
                   <option value="fiscal" ${caracter === 'fiscal' ? 'selected' : ''}>Factura Fiscal</option>
@@ -509,7 +535,7 @@ export async function renderCompraFormView({ id } = {}) {
               </div>
             </div>
             <div class="ve-doc-field">
-              <span class="ve-doc-field-label">Término de Pago</span>
+              <span class="ve-doc-field-label">Término de Pago<span class="field-help-icon" data-help="Plazo para pagarle al proveedor: se usa para calcular el vencimiento." tabindex="0" role="note" aria-label="Ayuda">?</span></span>
               <div class="ve-doc-field-ctrl">
                 <select name="termino_pago_id" id="cmp-tp" ${editable ? '' : 'disabled'}>
                   <option value="">-- Manual / Contado --</option>
@@ -653,6 +679,13 @@ export async function renderCompraFormView({ id } = {}) {
         },
       }] : []),
       ...(isEdit && c ? [{
+        label: 'Imprimir Comprobante',
+        onClick: async () => {
+          try { await imprimirComprobanteCompra(c.id); }
+          catch (err) { toast(err.message, true); }
+        },
+      },
+      {
         label: 'Imprimir Remito',
         onClick: async () => {
           try { await imprimirRemitoCompra(c.id, empresa); }

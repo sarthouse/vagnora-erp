@@ -98,6 +98,31 @@ const server = http.createServer(async (req, res) => {
     }
 
     const ext = path.extname(filePath);
+    if (filePath.endsWith('index.html')) {
+      const html = fs.readFileSync(filePath, 'utf8');
+      const proto = req.headers['x-forwarded-proto'] || (ENV.COOKIE_SECURE ? 'https' : 'http');
+      const base = `${proto}://${req.headers.host || 'localhost'}`;
+      const esFirma = /^\/firmar\/[\w-]+/.test(pathname);
+      const ogTitle = esFirma ? 'Documento para firmar' : 'Vanguard ERP';
+      const ogDesc = esFirma
+        ? 'Ingresá para revisar y firmar el documento de forma segura.'
+        : 'ERP con MRP, MES, contabilidad y facturación ARCA para PyMEs argentinas.';
+      const ogTags = [
+        '<meta property="og:type" content="website" />',
+        '<meta property="og:site_name" content="Vanguard ERP" />',
+        `<meta property="og:title" content="${ogTitle}" />`,
+        `<meta property="og:description" content="${ogDesc}" />`,
+        `<meta property="og:image" content="${base}/og-image.png" />`,
+        '<meta property="og:image:width" content="1200" />',
+        '<meta property="og:image:height" content="630" />',
+        '<meta name="twitter:card" content="summary_large_image" />',
+        `<meta name="twitter:title" content="${ogTitle}" />`,
+        `<meta name="twitter:description" content="${ogDesc}" />`,
+        `<meta name="twitter:image" content="${base}/og-image.png" />`,
+      ].join('\n  ');
+      res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+      return res.end(html.replace('</head>', `${ogTags}\n</head>`));
+    }
     res.writeHead(200, { 'Content-Type': MIME_TYPES[ext] || 'application/octet-stream' });
     fs.createReadStream(filePath).pipe(res);
   } catch (err) {

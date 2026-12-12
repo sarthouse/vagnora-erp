@@ -1,4 +1,7 @@
 import { BasePrintDocument } from '../../../core/print/basePrintDocument.js';
+import { drawEan13 } from '../../../core/print/ean13.js';
+import { drawCode128 } from '../../../core/print/code128.js';
+import { encodeQrMatrix } from '../../../core/print/qrEncoder.js';
 import { LENGUAJES_IMPRESION } from '../../../../public/lib/ssotConstants.js';
 
 export function expandirColaEtiquetas(items = []) {
@@ -217,19 +220,41 @@ export class LabelPdfExporter extends BasePrintDocument {
             const hMm = Math.max(2.5, Number(el.h || 28) / dpm);
             const barAreaW = Math.max(10, tpl.ancho_mm - 4);
             const bx = colX + 2;
-            const steps = Math.max(14, Math.min(36, val.length * 2));
-            const stepW = barAreaW / steps;
-            for (let b = 0; b < steps; b++) {
-              const code = val.charCodeAt(b % val.length);
-              if ((code + b) % 2 === 0) {
-                doc.rect(bx + b * stepW, yMm, Math.max(0.25, stepW * 0.65), hMm, { fill: '#0F172A' });
+            // EAN-13 real para numéricos de 12/13 dígitos; Code128 real para
+            // texto arbitrario (SKU/código interno); decorativo solo si no ASCII.
+            if (!drawEan13(doc, val, bx, yMm, barAreaW, hMm, { fill: '#0F172A' })
+              && !drawCode128(doc, val, bx, yMm, barAreaW, hMm, { fill: '#0F172A' })) {
+              const steps = Math.max(14, Math.min(36, val.length * 2));
+              const stepW = barAreaW / steps;
+              for (let b = 0; b < steps; b++) {
+                const code = val.charCodeAt(b % val.length);
+                if ((code + b) % 2 === 0) {
+                  doc.rect(bx + b * stepW, yMm, Math.max(0.25, stepW * 0.65), hMm, { fill: '#0F172A' });
+                }
               }
             }
           } else if (el.type === 'qrcode') {
             const qMm = Math.max(4, Math.min(tpl.alto_mm - 2, Number(el.size || 4) * 1.4));
             const qx = el.align === 'center' ? colX + (tpl.ancho_mm - qMm) / 2 : colX + Number(el.x || 4) / dpm;
-            doc.rect(qx, yMm, qMm, qMm, { stroke: '#0F172A', lineWidth: 0.4 });
-            doc.text('QR', qx + qMm / 2, yMm + qMm / 2 - 1, { size: 5, bold: true, align: 'center' });
+            const matrix = encodeQrMatrix(val);
+            if (matrix) {
+              const n = matrix.length;
+              const modW = qMm / n;
+              for (let row = 0; row < n; row++) {
+                let runStart = -1;
+                for (let col = 0; col <= n; col++) {
+                  const on = col < n && matrix[row][col];
+                  if (on && runStart < 0) runStart = col;
+                  if (!on && runStart >= 0) {
+                    doc.rect(qx + runStart * modW, yMm + row * modW, (col - runStart) * modW, modW, { fill: '#0F172A' });
+                    runStart = -1;
+                  }
+                }
+              }
+            } else {
+              doc.rect(qx, yMm, qMm, qMm, { stroke: '#0F172A', lineWidth: 0.4 });
+              doc.text('QR', qx + qMm / 2, yMm + qMm / 2 - 1, { size: 5, bold: true, align: 'center' });
+            }
           } else {
             const ptSize = Math.max(4.5, Math.min(16, (Number(el.size || 20) / dpm) * 2.2));
             const bold = String(el.font || '').toLowerCase().includes('bd') || String(el.font || '').toLowerCase().includes('bold');

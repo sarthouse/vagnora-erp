@@ -553,7 +553,7 @@ export async function renderOperacionStockFormView({ mode = 'operacion' } = {}) 
               <span class="text-sm-muted">Click en celda para editar · Buscá por nombre, SKU o código de barras · Ctrl+V pega desde planilla</span>
             </div>
             <div class="mb-sm">
-              <input type="search" id="op-barcode-scan" placeholder="Escanear código de barras o SKU para sumar ítem (Enter)..." autocomplete="off" />
+              <input type="search" id="op-barcode-scan" data-scan-input placeholder="Escanear producto, ubicación o lote (Enter)..." autocomplete="off" />
             </div>
             <div id="op-lines-sheet"></div>
           </div>
@@ -687,7 +687,43 @@ export async function renderOperacionStockFormView({ mode = 'operacion' } = {}) 
           String(p.codigo_barras || '').trim().toLowerCase() === q
           || String(p.sku || '').trim().toLowerCase() === q);
         if (!found) {
-          toast(`Producto no encontrado para código "${code}"`, true);
+          // ¿Es una ubicación? (traslado/ajuste)
+          const ubicFound = internas.find(u => String(u.codigo || '').trim().toLowerCase() === q);
+          if (ubicFound) {
+            const t = formState.tipo;
+            if (t === TIPOS_OPERACION_STOCK.TRASLADO) {
+              formState.destino_id = String(ubicFound.id);
+              syncFormMeta();
+              draw();
+              toast(`Ubicación destino: ${ubicFound.nombre}`);
+            } else if (t === TIPOS_OPERACION_STOCK.AJUSTE) {
+              formState.ubicacion_id = String(ubicFound.id);
+              syncFormMeta();
+              draw();
+              toast(`Ubicación: ${ubicFound.nombre}`);
+            } else {
+              toast(`Ubicación detectada: ${ubicFound.nombre} (esta operación no usa ubicación manual)`);
+            }
+            return;
+          }
+          // ¿Es un lote? Se asigna a la línea del producto del quant (o a una vacía)
+          const quantFound = quants.find(qu => String(qu.lote_codigo || '').trim().toLowerCase() === q && Number(qu.cantidad) > 0);
+          if (quantFound) {
+            const target = [...lineas].reverse().find(l => String(l.producto_id) === String(quantFound.producto_id))
+              || lineas.find(l => !l.producto_id)
+              || lineas[lineas.length - 1];
+            if (target) {
+              target.producto_id = String(quantFound.producto_id);
+              target.lote = quantFound.lote_codigo || '';
+              target.lote_id = quantFound.lote_id || '';
+              const p = productos.find(pr => String(pr.id) === String(quantFound.producto_id));
+              if (p && !target.descripcion) target.descripcion = p.nombre;
+              toast(`Lote ${quantFound.lote_codigo} asignado`);
+              renderLinesSheet();
+              return;
+            }
+          }
+          toast(`Código no reconocido: "${code}" (ni producto, ni ubicación, ni lote)`, true);
           return;
         }
         const existingLine = lineas.find(l => String(l.producto_id) === String(found.id));

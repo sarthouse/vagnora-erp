@@ -9,6 +9,11 @@ import { LENGUAJES_IMPRESION } from '../../../lib/ssotConstants.js';
 import { printEtiquetasRapido } from '../../../lib/barcodeScanner.js';
 import { openAjusteStockModal } from '../components/ajusteStockModal.js';
 
+const loadFailed = (fallback) => (err) => {
+  toast(`No se pudo cargar parte de la información: ${err?.message || err}`, true);
+  return fallback;
+};
+
 const MOV_LABEL = {
   compra: '<span class="badge badge-ok">Recepción</span>',
   entrada: '<span class="badge badge-ok">Recepción</span>',
@@ -49,7 +54,7 @@ export async function renderInventarioView() {
 
   let onlyAlerts = false;
   let search = '';
-  let ubicFilter = '';
+  let ubicFilter = new URLSearchParams(window.location.search).get('ubicacion_id') || '';
   let catFilter = '';
   let tipoFilter = '';
   let quantUbicFilter = '';
@@ -85,7 +90,7 @@ export async function renderInventarioView() {
       if (ubicFilter && !prodIdsPorUbic.get(ubicFilter)?.has(Number(i.id))) return false;
       if (search) {
         const q = search.toLowerCase();
-        const hay = [i.nombre, i.sku, i.plantilla_nombre, i.proveedor_nombre, i.categoria, i.lote]
+        const hay = [i.nombre, i.sku, i.codigo_barras, i.plantilla_nombre, i.proveedor_nombre, i.categoria, i.lote]
           .some(v => String(v || '').toLowerCase().includes(q));
         if (!hay) return false;
       }
@@ -136,6 +141,8 @@ export async function renderInventarioView() {
         </div>
         <div class="actions">
           <button type="button" id="btn-inv-pdf" class="btn">Exportar PDF</button>
+          <button type="button" id="btn-inv-pdf-lote" class="btn">PDF por lote</button>
+          <button type="button" id="btn-inv-codigos" class="btn">Códigos internos</button>
           <button type="button" id="btn-inv-ajuste" class="btn">Ajustar / Cargar Stock</button>
           <a href="/operaciones-stock" data-link class="btn btn-primary">+ Nueva Operación</a>
         </div>
@@ -232,6 +239,7 @@ export async function renderInventarioView() {
         {
           key: 'stock_reservado',
           label: 'Reservado',
+          help: 'Cantidad apartada por ventas y órdenes de producción todavía en borrador.',
           align: 'right',
           nowrap: true,
           render: i => fmtNum(i.stock_reservado ?? i.reservado),
@@ -240,6 +248,7 @@ export async function renderInventarioView() {
         {
           key: 'stock_disponible',
           label: 'Disponible',
+          help: 'Físico menos reservado: lo que realmente podés vender o entregar hoy.',
           align: 'right',
           nowrap: true,
           render: i => `<strong class="${(i.stock_disponible ?? i.disponible) < 0 ? 'text-accent' : ''}">${fmtNum(i.stock_disponible ?? i.disponible)}</strong>`,
@@ -388,8 +397,8 @@ export async function renderInventarioView() {
           },
         },
         { label: 'Cantidad', align: 'right', render: q => `<strong>${fmtNum(q.cantidad)} ${esc(q.udm)}</strong>` },
-        { label: 'Reservado', align: 'right', render: q => fmtNum(q.cantidad_reservada || 0) },
-        { label: 'Disponible', align: 'right', render: q => `<strong>${fmtNum(q.disponible ?? (Number(q.cantidad || 0) - Number(q.cantidad_reservada || 0)))} ${esc(q.udm)}</strong>` },
+        { label: 'Reservado', help: 'Cantidad apartada por ventas y órdenes de producción todavía en borrador.', align: 'right', render: q => fmtNum(q.cantidad_reservada || 0) },
+        { label: 'Disponible', help: 'Físico menos reservado: lo que realmente podés vender o entregar hoy.', align: 'right', render: q => `<strong>${fmtNum(q.disponible ?? (Number(q.cantidad || 0) - Number(q.cantidad_reservada || 0)))} ${esc(q.udm)}</strong>` },
         { label: 'Valor', align: 'right', render: q => fmtMoney(q.valor_disponible || 0) },
       ],
     });
@@ -438,6 +447,53 @@ export async function renderInventarioView() {
           items: filteredInv,
           filtros: { search, onlyAlerts },
         }, `Existencias_${new Date().toISOString().slice(0, 10)}.pdf`);
+      } catch (err) {
+        toast(err.message, true);
+      }
+    });
+
+    root.querySelector('#btn-inv-pdf-lote')?.addEventListener('click', async () => {
+      try {
+        const itemsLote = quants
+          .filter(q => !ubicFilter || String(q.ubicacion_id) === String(ubicFilter))
+          .map(q => {
+            const base = invById.get(Number(q.producto_id)) || {};
+            const disponible = Number(q.disponible ?? (Number(q.cantidad || 0) - Number(q.cantidad_reservada || 0)));
+            const costo = Number(q.lote_costo_unitario || base.costo || 0);
+            return {
+              ...base,
+              nombre: q.item_nombre || base.nombre || '',
+              lote: q.lote || '',
+              lote_fecha_vencimiento: q.lote_fecha_vencimiento || '',
+              ubicacion_nombre: q.ubicacion_nombre || '',
+              stock: Number(q.cantidad || 0),
+              reservado: Number(q.cantidad_reservada || 0),
+              disponible,
+              costo,
+              valor_disponible: disponible * costo,
+            };
+          })
+          .filter(r => {
+            if (!search) return true;
+            const qq = search.toLowerCase();
+            return [r.nombre, r.sku, r.lote, r.ubicacion_nombre].some(v => String(v || '').toLowerCase().includes(qq));
+          });
+        await openPdfFromEndpoint('/api/print/existencias-pdf', {
+          items: itemsLote,
+          detalle_lote: true,
+          filtros: { search },
+        }, `ExistenciasPorLote_${new Date().toISOString().slice(0, 10)}.pdf`);
+      } catch (err) {
+        toast(err.message, true);
+      }
+    });
+
+    root.querySelector('#btn-inv-codigos')?.addEventListener('click', async () => {
+      try {
+        const items = filteredInv
+          .map(i => ({ nombre: i.nombre, sku: i.sku || '', codigo_barras: i.codigo_barras || '', id: i.id }))
+          .filter(i => i.codigo_barras || i.sku || i.id);
+        await openPdfFromEndpoint('/api/print/codigos-interno', { items }, `CodigosInternos_${new Date().toISOString().slice(0, 10)}.pdf`);
       } catch (err) {
         toast(err.message, true);
       }

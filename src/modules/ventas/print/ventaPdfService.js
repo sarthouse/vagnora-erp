@@ -3,6 +3,7 @@ import { ESTADOS_VENTA } from '../../../core/stateMachine.js';
 import { splitComprobanteNumero } from '../../inventario/print/remitoPdfService.js';
 import { isFacturaAMonotributo } from '../../afip/services/fiscalRules.js';
 import { encodeQrMatrix } from '../../../core/print/qrEncoder.js';
+import { drawEan13, ean13CheckDigit } from '../../../core/print/ean13.js';
 import { ComprobanteFiscalPdf } from '../../../core/print/basePrintDocument.js';
 import { fmtMoneyAr, drawTicketHeader } from '../../../core/print/printLayout.js';
 
@@ -116,10 +117,11 @@ function renderVentaSheetPage(service, doc, { venta = {}, lineas = [] }, emp, co
   const pieTexto = (emp.print_pie_comprobante || '').trim();
   const pieH = pieTexto ? 6.5 : 0;
   const totalsH = isA5 ? 25 : 29;
+  const bcH = venta.id ? 13 : 0;
   const noteLines = venta.observaciones ? wrapTextMm(`Observaciones: ${venta.observaciones}`, w - 6, baseSz - 0.5, false) : [];
   const noteH = noteLines.length ? Math.max(8, noteLines.length * 3.5 + 3.5) : 0;
 
-  const footerTop = yBottom - pieH - totalsH - noteH;
+  const footerTop = yBottom - pieH - totalsH - noteH - bcH;
   let curFootY = footerTop;
 
   if (noteH > 0) {
@@ -255,6 +257,16 @@ function renderVentaSheetPage(service, doc, { venta = {}, lineas = [] }, emp, co
   doc.text('TOTAL:', rxLabel, totBarY + 2.5, { size: isA5 ? 9.5 : 11, bold: true });
   doc.text(fmtMoneyAr(totalFinal), rxVal, totBarY + 2.5, { size: isA5 ? 9.5 : 11, bold: true, align: 'right' });
 
+  if (venta.id && bcH) {
+    const eanBody = `779${String(Math.abs(Math.floor(Number(venta.id)) || 0)).padStart(9, '0').slice(-9)}`;
+    const ean = eanBody + ean13CheckDigit(eanBody);
+    const bcY = curFootY + totalsH + 1.5;
+    const bcW = Math.min(74, w * 0.55);
+    if (drawEan13(doc, ean, m + (w - bcW) / 2, bcY, bcW, 8.5, { fill: '#0F172A' })) {
+      doc.text(numero, midX, bcY + 10.8, { size: baseSz - 1, align: 'center', color: mutedCol });
+    }
+  }
+
   if (pieTexto) {
     doc.text(pieTexto, midX, yBottom - pieH + 1.8, { size: 7, color: mutedCol, align: 'center' });
   }
@@ -341,7 +353,7 @@ function renderVentaTicketPage(doc, { venta = {}, lineas = [] }, emp, copyLabel,
   const { ptoVta, cbteNro } = splitComprobanteNumero(numero);
   const esRg5003 = isFacturaAMonotributo(emp.condicion_iva, venta.cliente_condicion_iva, letra);
   const pie = String(emp.print_pie_comprobante || '').trim();
-  const hMm = Math.max(135, 95 + lineas.length * 9 + (venta.cae ? 28 : 0) + (esRg5003 ? 12 : 0) + (pie ? 10 : 0));
+  const hMm = Math.max(135, 95 + lineas.length * 9 + (venta.cae ? 28 : 0) + (esRg5003 ? 12 : 0) + (pie ? 10 : 0) + (venta.id ? 16 : 0));
   doc.addPage(wMm, hMm);
 
   const { y: hdrY, sz } = drawTicketHeader(doc, {
@@ -453,6 +465,17 @@ function renderVentaTicketPage(doc, { venta = {}, lineas = [] }, emp, copyLabel,
     y += 3.3;
     doc.text(`Vto CAI: ${fmtDateAr(venta.cai_vencimiento) || '-'}`, m, y, { size: sz - 0.3 });
     y += 4;
+  }
+
+  if (venta.id) {
+    const eanBody = `779${String(Math.abs(Math.floor(Number(venta.id)) || 0)).padStart(9, '0').slice(-9)}`;
+    const ean = eanBody + ean13CheckDigit(eanBody);
+    const bcW = cw * 0.8;
+    if (drawEan13(doc, ean, m + (cw - bcW) / 2, y, bcW, 9, { fill: '#0F172A' })) {
+      y += 10.5;
+      doc.text(numero, wMm / 2, y, { size: sz - 1, align: 'center', color: '#475569' });
+      y += 3.5;
+    }
   }
 
   if (pie) {

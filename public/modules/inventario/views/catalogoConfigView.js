@@ -1,6 +1,6 @@
 import { api, toast } from '../../../lib/api.js';
 import { esc, fmtNum, renderActionBtn } from '../../../lib/format.js';
-import { renderHierarchyTree, renderViewSwitcher, renderSpreadsheetTable, renderDataTable } from '../../../lib/engine/index.js';
+import { renderHierarchyTree, renderViewSwitcher, persistedViewMode, savePersistedViewMode, renderSpreadsheetTable, renderDataTable } from '../../../lib/engine/index.js';
 import { showConfirmModal, showPromptModal, showFormModal } from '../../../lib/engine/index.js';
 
 const loadFailed = (fallback) => (err) => {
@@ -9,7 +9,9 @@ const loadFailed = (fallback) => (err) => {
 };
 
 
-let catViewMode = 'lista';
+let catViewMode = persistedViewMode('ve_view_mode:categorias', [
+  { id: 'lista' }, { id: 'arbol' },
+], 'lista');
 
 export async function renderCategoriasView() {
   const root = document.getElementById('app-view');
@@ -44,6 +46,7 @@ export async function renderCategoriasView() {
       ],
       onChange: (mode) => {
         catViewMode = mode;
+        savePersistedViewMode('ve_view_mode:categorias', mode);
         renderCatBody();
       },
     });

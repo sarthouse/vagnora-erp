@@ -320,6 +320,7 @@ export class LabelService {
     if (Array.isArray(items) && items.length > 0) {
       return items.map(it => ({
         ...it,
+        codigo_barras: it.codigo_barras || it.sku || (it.producto_id ? String(it.producto_id) : ''),
         precio_fmt: it.precio_fmt || formatPrecioArs(it.precio || 0),
         copias: Math.max(1, Number(it.copias || copias || 1)),
       }));
@@ -385,7 +386,7 @@ export class LabelService {
           modelo: p.plantilla_nombre || p.nombre || '',
           nombre: p.nombre || '',
           sku: p.sku || p.codigo_barras || (p.id ? `PROD-${p.id}` : ''),
-          codigo_barras: p.codigo_barras || p.sku || '',
+          codigo_barras: p.codigo_barras || p.sku || String(p.id || ''),
           ubicacion: u.codigo || u.nombre || '',
           lote: l.codigo || '',
           fecha_vencimiento: l.fecha_vencimiento || '',
@@ -458,7 +459,7 @@ export class LabelService {
           modelo: p.plantilla_nombre || p.nombre || '',
           nombre: p.nombre || '',
           sku: p.sku || p.codigo_barras || (p.id ? `PROD-${p.id}` : ''),
-          codigo_barras: p.codigo_barras || p.sku || '',
+          codigo_barras: p.codigo_barras || p.sku || String(p.id || ''),
           ...pr,
           lote: l.codigo || '',
           fecha_vencimiento: l.fecha_vencimiento || '',
@@ -484,7 +485,7 @@ export class LabelService {
           modelo: p.plantilla_nombre || p.nombre || l.descripcion || '',
           nombre: p.nombre || l.descripcion || '',
           sku: p.sku || p.codigo_barras || (p.id ? `PROD-${p.id}` : ''),
-          codigo_barras: p.codigo_barras || p.sku || '',
+          codigo_barras: p.codigo_barras || p.sku || String(p.id || ''),
           ...pr,
           lote: l.lote || '',
           entrega: op.numero || `#${op.id}`,
@@ -501,7 +502,7 @@ export class LabelService {
         modelo: p.plantilla_nombre || p.nombre || '',
         nombre: p.nombre || '',
         sku: p.sku || p.codigo_barras || `PROD-${p.id}`,
-        codigo_barras: p.codigo_barras || p.sku || '',
+        codigo_barras: p.codigo_barras || p.sku || String(p.id || ''),
         ...pr,
         lote: '',
         entrega: '',

@@ -4,6 +4,7 @@ import * as opStockSvc from '../services/operacionStockService.js';
 import * as cfgSvc from '../../base/services/configService.js';
 import { generateRemitoPdf } from '../print/remitoPdfService.js';
 import { generateExistenciasPdf } from '../print/existenciasPdfService.js';
+import { generateCodigosInternosPdf } from '../print/codigosInternosPdfService.js';
 import { json, handlePdfPrint, createRouter, orNotFound, parsePaginationParams, parseCustomFieldFilters, parseBoolParam } from '../../../routes/http.js';
 
 const mapOpToRemito = (op) => ({
@@ -29,6 +30,9 @@ const router = createRouter()
   })
   .post('/api/print/existencias-pdf', async ({ req, res }) => {
     await handlePdfPrint(req, res, generateExistenciasPdf, () => `Existencias_${new Date().toISOString().slice(0, 10)}.pdf`, cfgSvc.getEmpresaConfig);
+  })
+  .post('/api/print/codigos-interno', async ({ req, res }) => {
+    await handlePdfPrint(req, res, generateCodigosInternosPdf, () => `CodigosInternos_${new Date().toISOString().slice(0, 10)}.pdf`, cfgSvc.getEmpresaConfig);
   })
   .get('/api/inventario/flujo-matriz', ({ query }) => invSvc.getFlujoStockMatriz({
     granularidad: query.get('granularidad') || 'semana',

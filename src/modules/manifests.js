@@ -98,7 +98,7 @@ export function registerCoreManifests(registry = defaultModuleRegistry) {
     permissions: ['proyectos.ver', 'proyectos.editar', 'proyectos.informes'],
     routePrefixes: ['/api/proyectos', '/api/tareas', '/api/proyecto-tiempos', '/api/proyecto-eventos', '/api/proyecto-documentos', '/api/proyecto-hojas', '/api/proyecto-tableros', '/api/firmas', '/api/carpetas', '/api/clausulas', '/api/plantillas-doc', '/api/contratos', '/api/archivos'],
     aclRules: [
-      { prefixes: ['/api/proyecto-documentos', '/api/firmas', '/api/clausulas', '/api/plantillas-doc', '/api/contratos'], read: 'proyectos.ver', write: ['proyectos.informes', 'proyectos.editar', 'comercial.editar', 'inventario.editar', 'rrhh.editar'] },
+      { prefixes: ['/api/proyecto-documentos', '/api/firmas', '/api/clausulas', '/api/plantillas-doc', '/api/contratos'], read: 'proyectos.ver', write: ['proyectos.informes', 'proyectos.editar', 'inventario.editar', 'rrhh.editar'] },
       { prefixes: ['/api/proyectos', '/api/proyecto-tiempos', '/api/proyecto-eventos', '/api/proyecto-hojas', '/api/proyecto-tableros', '/api/carpetas', '/api/archivos', '/api/tareas'], read: 'proyectos.ver', write: 'proyectos.editar' },
     ],
   });
@@ -121,10 +121,10 @@ export function registerCoreManifests(registry = defaultModuleRegistry) {
       },
       {
         prefixes: ['/api/productos', '/api/plantillas'],
-        read: ['inventario.ver', 'produccion.ver', 'comercial.ver', 'compras.ver', 'ventas.ver'],
+        read: ['inventario.ver', 'produccion.ver', 'compras.ver', 'ventas.ver'],
         write: 'inventario.editar',
       },
-      { exact: ['/api/print/remito-pdf', '/api/print/existencias-pdf'], read: 'inventario.ver', write: 'inventario.ver' },
+      { exact: ['/api/print/remito-pdf', '/api/print/existencias-pdf', '/api/print/codigos-interno'], read: 'inventario.ver', write: 'inventario.ver' },
     ],
   });
   registry.register({
@@ -156,7 +156,8 @@ export function registerCoreManifests(registry = defaultModuleRegistry) {
     routePrefixes: ['/api/compras', '/api/ordenes-compra'],
     aclRules: [
       { prefixes: ['/api/compras', '/api/ordenes-compra'], read: 'compras.ver', write: 'compras.editar' },
-      { exact: ['/api/print/orden-compra-pdf'], read: 'compras.ver', write: 'compras.ver' },
+      { exact: ['/api/print/orden-compra-pdf', '/api/print/compra-pdf'], read: 'compras.ver', write: 'compras.ver' },
+      { prefixes: ['/api/print/compra/'], read: 'compras.ver', write: 'compras.ver' },
     ],
   });
   registry.register({
@@ -172,10 +173,11 @@ export function registerCoreManifests(registry = defaultModuleRegistry) {
     aclRules: [
       { prefixes: ['/api/ventas'], read: 'ventas.ver', write: 'ventas.editar' },
       { exact: ['/api/print/venta-pdf'], read: 'ventas.ver', write: 'ventas.ver' },
+      { prefixes: ['/api/print/venta/'], read: 'ventas.ver', write: 'ventas.ver' },
       {
         prefixes: ['/api/terminos-pago', '/api/metodos-pago', '/api/listas-precios', '/api/producto-proveedores'],
-        read: ['comercial.ver', 'ventas.ver', 'compras.ver', 'inventario.ver', 'configuracion.ver'],
-        write: ['comercial.editar', 'ventas.editar', 'compras.editar', 'configuracion.editar'],
+        read: ['ventas.ver', 'compras.ver', 'inventario.ver'],
+        write: ['ventas.editar', 'compras.editar'],
       },
     ],
   });
@@ -236,7 +238,7 @@ export function registerCoreManifests(registry = defaultModuleRegistry) {
     aclRules: [
       { prefixes: ['/api/afip'], write: 'fiscal.config' },
       { exact: ['/api/afip/csr/download'], read: 'fiscal.config', write: 'fiscal.config' },
-      { exact: ['/api/fiscal/jurisdicciones', '/api/fiscal/sugerir-percepciones'], read: ['comercial.ver', 'ventas.ver', 'compras.ver', 'contabilidad.ver'], write: ['comercial.ver', 'ventas.ver', 'compras.ver', 'contabilidad.ver'], denyCode: 'contabilidad.ver' },
+      { exact: ['/api/fiscal/jurisdicciones', '/api/fiscal/sugerir-percepciones'], read: ['ventas.ver', 'compras.ver', 'contabilidad.ver'], write: ['ventas.ver', 'compras.ver', 'contabilidad.ver'], denyCode: 'contabilidad.ver' },
       { prefixes: ['/api/fiscal'], read: 'contabilidad.ver', write: 'contabilidad.editar' },
     ],
   });
@@ -295,10 +297,10 @@ export function registerCoreManifests(registry = defaultModuleRegistry) {
     permissions: ['inventario.ver', 'sistema.config'],
     routePrefixes: ['/api/etiquetas', '/api/spool'],
     aclRules: [
-      { prefixes: ['/api/spool/impresoras'], read: ['inventario.ver', 'produccion.ver', 'comercial.ver', 'configuracion.ver'], write: ['sistema.config', 'configuracion.editar'], denyCode: 'configuracion.editar' },
-      { prefixes: ['/api/spool'], read: ['inventario.ver', 'produccion.ver', 'comercial.ver', 'configuracion.ver'], write: ['inventario.ver', 'produccion.ver', 'comercial.ver', 'configuracion.ver'], denyCode: 'comercial.ver' },
-      { prefixes: ['/api/etiquetas/plantillas'], read: ['inventario.ver', 'produccion.ver', 'comercial.ver', 'configuracion.ver'], write: ['sistema.config', 'configuracion.editar', 'inventario.editar'], denyCode: 'configuracion.editar' },
-      { prefixes: ['/api/etiquetas'], read: ['inventario.ver', 'produccion.ver', 'comercial.ver', 'configuracion.ver'], write: ['inventario.ver', 'produccion.ver', 'comercial.ver', 'configuracion.ver'], denyCode: 'inventario.ver' },
+      { prefixes: ['/api/spool/impresoras'], read: ['inventario.ver', 'produccion.ver'], write: ['sistema.config'], denyCode: 'sistema.config' },
+      { prefixes: ['/api/spool'], read: ['inventario.ver', 'produccion.ver'], write: ['inventario.ver', 'produccion.ver'], denyCode: 'inventario.ver' },
+      { prefixes: ['/api/etiquetas/plantillas'], read: ['inventario.ver', 'produccion.ver'], write: ['sistema.config', 'inventario.editar'], denyCode: 'sistema.config' },
+      { prefixes: ['/api/etiquetas'], read: ['inventario.ver', 'produccion.ver'], write: ['inventario.ver', 'produccion.ver'], denyCode: 'inventario.ver' },
     ],
   });
   registry.register({
