@@ -300,6 +300,88 @@ export function backfillWooMercadoPagoIds(db) {
   return updated;
 }
 
+/**
+ * CCT Fase 1: puebla convenios_cct/cct_categorias desde los textos libres
+ * actuales de empleados y contratos, y enlaza las FKs. Idempotente: solo
+ * completa filas/convenios que faltan y FKs nulas.
+ */
+export function backfillCctDesdeTextos(db) {
+  const hasTable = (name) => db.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name = ?").get(name);
+  if (!hasTable('convenios_cct') || !hasTable('cct_categorias') || !hasTable('empleados')) return 0;
+  const colsEmp = new Set(db.prepare('PRAGMA table_info(empleados)').all().map(c => c.name));
+  if (!colsEmp.has('convenio_cct_id')) return 0;
+
+  const mkCodigo = (nombre) => {
+    const paren = String(nombre || '').match(/\(([^)]+)\)/);
+    if (paren) return paren[1].trim().toUpperCase().slice(0, 20);
+    const slug = String(nombre || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-zA-Z0-9]+/g, '-').replace(/^-|-$/g, '').toUpperCase().slice(0, 20);
+    return slug || 'CCT';
+  };
+
+  const combos = new Map();
+  const filas = [
+    ...db.prepare("SELECT empresa_id, convenio_cct, categoria_laboral, sueldo_basico FROM empleados WHERE TRIM(COALESCE(convenio_cct,'')) <> ''").all(),
+    ...(hasTable('empleado_contratos')
+      ? db.prepare("SELECT empresa_id, convenio_cct, categoria_laboral, sueldo_basico FROM empleado_contratos WHERE TRIM(COALESCE(convenio_cct,'')) <> ''").all()
+      : []),
+  ];
+  for (const r of filas) {
+    const empresaId = Number(r.empresa_id || 1);
+    const conv = String(r.convenio_cct || '').trim();
+    const cat = String(r.categoria_laboral || '').trim() || 'Sin categoría';
+    const key = `${empresaId}|${conv}|${cat}`;
+    const prev = combos.get(key) || { empresaId, conv, cat, catOriginal: String(r.categoria_laboral || '').trim(), sueldo: 0 };
+    prev.sueldo = Math.max(prev.sueldo, Number(r.sueldo_basico || 0));
+    combos.set(key, prev);
+  }
+  if (!combos.size) return 0;
+
+  let linked = 0;
+  db.exec('BEGIN');
+  try {
+    const findConv = db.prepare('SELECT id FROM convenios_cct WHERE empresa_id = ? AND nombre = ? LIMIT 1');
+    const insConv = db.prepare("INSERT INTO convenios_cct (empresa_id, codigo, nombre, sindicato, norma_homologatoria, codigo_afip, vigencia_desde, vigencia_hasta, activo) VALUES (?, ?, ?, ?, '', '', '', '', 1)");
+    const findCat = db.prepare("SELECT id FROM cct_categorias WHERE empresa_id = ? AND convenio_id = ? AND nombre = ? AND COALESCE(vigencia_desde,'') = '' LIMIT 1");
+    const insCat = db.prepare("INSERT INTO cct_categorias (empresa_id, convenio_id, codigo, nombre, sueldo_basico, adicionales_pct, vigencia_desde, vigencia_hasta, activo) VALUES (?, ?, '', ?, ?, 0, '', '', 1)");
+    const convIdPorClave = new Map();
+    const catIdPorClave = new Map();
+    for (const c of combos.values()) {
+      const cKey = `${c.empresaId}|${c.conv}`;
+      let convId = convIdPorClave.get(cKey);
+      if (!convId) {
+        convId = findConv.get(c.empresaId, c.conv)?.id;
+        if (!convId) {
+          const paren = c.conv.match(/\(([^)]+)\)/)?.[1]?.trim() || '';
+          convId = insConv.run(c.empresaId, mkCodigo(c.conv), c.conv, paren).lastInsertRowid;
+        }
+        convIdPorClave.set(cKey, convId);
+      }
+      const catKey = `${cKey}|${c.cat}`;
+      let catId = catIdPorClave.get(catKey);
+      if (!catId) {
+        catId = findCat.get(c.empresaId, convId, c.cat)?.id;
+        if (!catId) catId = insCat.run(c.empresaId, convId, c.cat, c.sueldo).lastInsertRowid;
+        catIdPorClave.set(catKey, catId);
+      }
+      c.convenioId = convId;
+      c.categoriaId = catId;
+    }
+    const updEmp = db.prepare('UPDATE empleados SET convenio_cct_id = ?, categoria_cct_id = ? WHERE empresa_id = ? AND TRIM(COALESCE(convenio_cct,\'\')) = ? AND TRIM(COALESCE(categoria_laboral,\'\')) = ? AND convenio_cct_id IS NULL');
+    const updCon = hasTable('empleado_contratos')
+      ? db.prepare('UPDATE empleado_contratos SET convenio_cct_id = ?, categoria_cct_id = ? WHERE empresa_id = ? AND TRIM(COALESCE(convenio_cct,\'\')) = ? AND TRIM(COALESCE(categoria_laboral,\'\')) = ? AND convenio_cct_id IS NULL')
+      : null;
+    for (const c of combos.values()) {
+      linked += updEmp.run(c.convenioId, c.categoriaId, c.empresaId, c.conv, c.catOriginal).changes;
+      if (updCon) linked += updCon.run(c.convenioId, c.categoriaId, c.empresaId, c.conv, c.catOriginal).changes;
+    }
+    db.exec('COMMIT');
+  } catch (err) {
+    try { db.exec('ROLLBACK'); } catch { /* ignore */ }
+    throw err;
+  }
+  return linked;
+}
+
 export function runPostSchemaMigrations(db) {
   migrateMultiEmpresaLegacy(db);
   migrateCompositeUniqueTables(db);
@@ -309,5 +391,10 @@ export function runPostSchemaMigrations(db) {
     backfillWooMercadoPagoIds(db);
   } catch (err) {
     console.warn(`[migraciones] backfill de IDs MP de Woo omitido: ${err.message}`);
+  }
+  try {
+    backfillCctDesdeTextos(db);
+  } catch (err) {
+    console.warn(`[migraciones] backfill CCT omitido: ${err.message}`);
   }
 }

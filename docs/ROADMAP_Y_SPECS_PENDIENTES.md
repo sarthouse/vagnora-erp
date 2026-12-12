@@ -75,6 +75,8 @@ Hoy no existe concepto de serie: un producto serializable se emula con lotes uni
 
 ## 4. CCT como modelo definido, integrado con Proyectos, Contratos y Archivos
 
+> **Avance:** fases 1–5 implementadas según [`PLAN_CCT.md`](PLAN_CCT.md) (modelo, backfill, servicio, Nómina/LSD, Archivos y presupuestos/facturación de horas de Proyectos con tarifa CCT). Solo queda abierto el retiro del texto libre (fase 6).
+
 Hoy el convenio es un **campo de texto libre** (`empleados.convenio_cct` y `empleado_contratos.convenio_cct`, default «CCT Calzado (UTICRA)») junto a `categoria_laboral` (también texto) y `sueldo_basico` duplicado en legajo y contrato.
 
 ### Alcance técnico

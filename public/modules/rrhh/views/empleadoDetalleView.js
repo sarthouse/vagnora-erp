@@ -24,10 +24,11 @@ export async function renderEmpleadoDetalleView(params = {}) {
   const empId = Number(params.id);
 
   const draw = async () => {
-    const [det, planCuentas, empCfDefs] = await Promise.all([
+    const [det, planCuentas, empCfDefs, conveniosCct] = await Promise.all([
       api(`/api/nomina/empleados/${empId}`).catch(() => null),
       api('/api/tesoreria/plan-cuentas').catch(() => []),
       fetchCustomFieldDefs('empleados'),
+      api('/api/nomina/convenios').catch(() => []),
     ]);
 
     if (!det || !det.empleado) {
@@ -169,11 +170,18 @@ export async function renderEmpleadoDetalleView(params = {}) {
             </div>
             <div class="ve-doc-field">
               <label class="ve-doc-field-label">Convenio CCT</label>
-              <div class="ve-doc-field-ctrl"><input type="text" name="convenio_cct" value="${esc(emp.convenio_cct || '')}" /></div>
+              <div class="ve-doc-field-ctrl">
+                <select name="convenio_cct_id" id="emp-convenio-sel">
+                  <option value="">Sin convenio</option>
+                  ${(conveniosCct || []).map(c => `<option value="${c.id}" ${Number(emp.convenio_cct_id) === Number(c.id) ? 'selected' : ''}>${esc(c.nombre)}</option>`).join('')}
+                </select>
+              </div>
             </div>
             <div class="ve-doc-field">
               <label class="ve-doc-field-label">Categoría</label>
-              <div class="ve-doc-field-ctrl"><input type="text" name="categoria_laboral" value="${esc(emp.categoria_laboral || '')}" /></div>
+              <div class="ve-doc-field-ctrl">
+                <select name="categoria_cct_id" id="emp-categoria-sel"></select>
+              </div>
             </div>
             <div class="ve-doc-field">
               <label class="ve-doc-field-label">Sueldo Básico ($)</label>
@@ -383,8 +391,7 @@ export async function renderEmpleadoDetalleView(params = {}) {
               sueldo_basico: Number(emp.sueldo_basico || 0),
               puesto: emp.puesto || '',
               sector: emp.sector || AREAS_EMPLEADO.PRODUCCION,
-              convenio_cct: emp.convenio_cct || '',
-              categoria_laboral: emp.categoria_laboral || '',
+              categoria_cct_id: emp.categoria_cct_id ? String(emp.categoria_cct_id) : '',
               estado: ESTADOS_CONTRATO.VIGENTE,
             },
             fields: [
@@ -395,8 +402,13 @@ export async function renderEmpleadoDetalleView(params = {}) {
               { name: 'sueldo_basico', label: 'Sueldo Básico Pactado *', help: 'Monto básico mensual pactado. La liquidación lo usa como base de cálculo.', type: 'number', min: 0, step: 0.01, required: true },
               { name: 'puesto', label: 'Puesto', type: 'text' },
               { name: 'sector', label: 'Sector', help: 'Sector de trabajo: se usa para devengar sueldos por sector en contabilidad.', type: 'select', options: Object.values(AREAS_EMPLEADO).map(v => ({ value: v, label: v })) },
-              { name: 'convenio_cct', label: 'Convenio CCT', help: 'Convenio colectivo applicable: define categorías y escala salarial de referencia.', type: 'text' },
-              { name: 'categoria_laboral', label: 'Categoría', help: 'Categoría dentro del convenio (ej: Oficial, Medio oficial, Ayudante).', type: 'text' },
+              { name: 'categoria_cct_id', label: 'Categoría CCT', help: 'Categoría del convenio: el básico no puede quedar por debajo de la escala vigente.', type: 'select', options: [
+                { value: '', label: 'Sin categoría' },
+                ...(conveniosCct || []).flatMap(cv => (cv.categorias || []).map(ct => ({
+                  value: String(ct.id),
+                  label: `${cv.nombre} — ${ct.nombre}${ct.vigencia_desde ? ` (${ct.vigencia_desde})` : ''}`,
+                }))),
+              ] },
               { name: 'estado', label: 'Estado', type: 'select', options: Object.values(ESTADOS_CONTRATO).map(v => ({ value: v, label: v })) },
             ],
             onSubmit: async (vals) => {
@@ -448,6 +460,20 @@ export async function renderEmpleadoDetalleView(params = {}) {
           empCfDefs,
           emp.custom_fields || {},
         );
+
+        {
+          const convSel = root.querySelector('#emp-convenio-sel');
+          const catSel = root.querySelector('#emp-categoria-sel');
+          const poblarCategorias = (convenioId, seleccionada = emp.categoria_cct_id) => {
+            if (!catSel) return;
+            const cats = convenioId
+              ? ((conveniosCct || []).find(c => Number(c.id) === Number(convenioId))?.categorias || [])
+              : [];
+            catSel.innerHTML = `<option value="">Sin categoría</option>${cats.map(ct => `<option value="${ct.id}" ${Number(seleccionada) === Number(ct.id) ? 'selected' : ''}>${esc(ct.nombre)}${ct.vigencia_desde ? ` (${esc(ct.vigencia_desde)}…)` : ''}</option>`).join('')}`;
+          };
+          poblarCategorias(convSel?.value || '');
+          convSel?.addEventListener('change', () => poblarCategorias(convSel.value, ''));
+        }
 
         root.querySelector('#form-emp-detalle')?.addEventListener('submit', async (e) => {
           e.preventDefault();

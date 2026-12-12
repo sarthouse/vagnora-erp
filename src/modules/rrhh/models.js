@@ -16,7 +16,9 @@ export const RRHH_MODELS = {
       actividad_afip: { type: 'TEXT', notNull: true, default: '049' },
       obra_social_codigo: { type: 'TEXT', notNull: true, default: '104309' },
       convenio_cct: { type: 'TEXT', default: 'CCT Calzado (UTICRA)' },
+      convenio_cct_id: { type: 'INTEGER', references: 'convenios_cct(id)', onDelete: 'SET NULL' },
       categoria_laboral: { type: 'TEXT', default: 'Oficial' },
+      categoria_cct_id: { type: 'INTEGER', references: 'cct_categorias(id)', onDelete: 'SET NULL' },
       puesto: { type: 'TEXT', default: '' },
       sector: {
         type: 'TEXT',
@@ -82,7 +84,9 @@ export const RRHH_MODELS = {
       },
       modalidad_contrato_afip: { type: 'TEXT', notNull: true, default: '008' },
       convenio_cct: { type: 'TEXT', default: 'CCT Calzado (UTICRA)' },
+      convenio_cct_id: { type: 'INTEGER', references: 'convenios_cct(id)', onDelete: 'SET NULL' },
       categoria_laboral: { type: 'TEXT', default: 'Oficial' },
+      categoria_cct_id: { type: 'INTEGER', references: 'cct_categorias(id)', onDelete: 'SET NULL' },
       puesto: { type: 'TEXT', default: '' },
       sector: {
         type: 'TEXT',
@@ -282,5 +286,37 @@ export const RRHH_MODELS = {
       importe_contribucion: { type: 'REAL', notNull: true, default: 0 },
     },
     indexes: [{ name: 'idx_liq_rec_lin_rec', columns: ['recibo_id'] }],
+  },
+
+  convenios_cct: {
+    table: 'convenios_cct',
+    defaultOrder: 'nombre ASC, id ASC',
+    fields: {
+      codigo: { type: 'TEXT', default: '' },
+      nombre: { type: 'TEXT', notNull: true, required: true, label: 'Nombre' },
+      sindicato: { type: 'TEXT', default: '' },
+      norma_homologatoria: { type: 'TEXT', default: '' },
+      codigo_afip: { type: 'TEXT', default: '' },
+      vigencia_desde: { type: 'TEXT', default: '' },
+      vigencia_hasta: { type: 'TEXT', default: '' },
+      activo: { type: 'INTEGER', notNull: true, default: 1, boolean: true },
+    },
+    indexes: [{ name: 'idx_convenios_cct_nombre', columns: ['empresa_id', 'nombre'], unique: true }],
+  },
+
+  cct_categorias: {
+    table: 'cct_categorias',
+    defaultOrder: 'convenio_id ASC, vigencia_desde ASC, id ASC',
+    fields: {
+      convenio_id: { type: 'INTEGER', notNull: true, required: true, references: 'convenios_cct(id)', onDelete: 'CASCADE' },
+      codigo: { type: 'TEXT', default: '' },
+      nombre: { type: 'TEXT', notNull: true, required: true, label: 'Categoría' },
+      sueldo_basico: { type: 'REAL', notNull: true, default: 0, min: 0 },
+      adicionales_pct: { type: 'REAL', notNull: true, default: 0, min: 0 },
+      vigencia_desde: { type: 'TEXT', default: '' },
+      vigencia_hasta: { type: 'TEXT', default: '' },
+      activo: { type: 'INTEGER', notNull: true, default: 1, boolean: true },
+    },
+    indexes: [{ name: 'idx_cct_cat_convenio', columns: ['empresa_id', 'convenio_id', 'vigencia_desde'] }],
   },
 };

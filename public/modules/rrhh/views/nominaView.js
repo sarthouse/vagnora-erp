@@ -13,6 +13,8 @@ import {
   renderSpreadsheetTable,
   renderDataTable,
   showConfirmModal,
+  showFormModal,
+  createModal,
 } from '../../../lib/engine/index.js';
 
 function liqEstadoBadge(estado) {
@@ -404,6 +406,210 @@ export async function renderNominaView({ section, defaultTab = 'liquidaciones' }
               await draw();
             } catch (err) { toast(err.message, true); }
           });
+        },
+      });
+      return;
+    }
+
+    if (activeSection === 'convenios') {
+      const convenios = await api('/api/nomina/convenios').catch(() => []);
+      const readAsDataUrl = (file) => new Promise((resolve, reject) => {
+        const r = new FileReader();
+        r.onload = () => resolve(String(r.result || ''));
+        r.onerror = () => reject(new Error('No se pudo leer el archivo'));
+        r.readAsDataURL(file);
+      });
+      const abrirTextoHomologado = (conv) => {
+        const modal = createModal({
+          title: `Texto homologado — ${conv.nombre}`,
+          size: 'md',
+          bodyHtml: `
+            <div class="mb-md"><strong>Archivos del convenio</strong><div id="cct-adj-list" class="mt-2">Cargando…</div></div>
+            <label>Subir texto homologado (PDF)
+              <input type="file" id="cct-adj-file" accept="application/pdf" />
+            </label>`,
+          footerHtml: '<button type="button" class="btn btn-secondary" data-modal-close>Cerrar</button>',
+          onMount: async (el) => {
+            el.querySelector('[data-modal-close]')?.addEventListener('click', () => modal.close());
+            const drawAdj = async () => {
+              const list = ((await api('/api/archivos?entidad_tipo=convenio_cct').catch(() => [])) || [])
+                .filter(a => Number(a.entidad_id) === Number(conv.id));
+              const host = el.querySelector('#cct-adj-list');
+              if (!host) return;
+              host.innerHTML = list.length
+                ? list.map(a => `<div><a href="/api/adjuntos/${a.id}/download" target="_blank" rel="noopener">${esc(a.nombre_original)}</a> <span class="muted text-sm">${esc(a.created_at ? String(a.created_at).slice(0, 10) : '')}</span></div>`).join('')
+                : '<span class="muted text-sm">Sin archivos cargados.</span>';
+            };
+            await drawAdj();
+            el.querySelector('#cct-adj-file')?.addEventListener('change', async (e) => {
+              const file = e.target.files?.[0];
+              e.target.value = '';
+              if (!file) return;
+              try {
+                const data_base64 = await readAsDataUrl(file);
+                await api(`/api/adjuntos/convenio_cct/${conv.id}`, {
+                  method: 'POST',
+                  body: JSON.stringify({ nombre: file.name, mime_type: file.type || 'application/pdf', data_base64 }),
+                });
+                toast('Texto homologado cargado');
+                await drawAdj();
+              } catch (err) { toast(err.message, true); }
+            });
+          },
+        });
+      };
+      const editarCategoria = async (conv, cat = null) => {
+        const res = await showFormModal({
+          title: cat ? `Editar categoría — ${conv.nombre}` : `Nueva categoría — ${conv.nombre}`,
+          submitText: 'Guardar',
+          initialState: cat ? { ...cat } : { vigencia_desde: '', vigencia_hasta: '', sueldo_basico: 0, adicionales_pct: 0 },
+          fields: [
+            { name: 'nombre', label: 'Categoría *', type: 'text', required: true },
+            { name: 'codigo', label: 'Código', type: 'text' },
+            { name: 'sueldo_basico', label: 'Sueldo Básico ($)', type: 'number', min: 0, step: 0.01 },
+            { name: 'adicionales_pct', label: 'Adicionales (%)', type: 'number', min: 0, step: 0.01 },
+            { name: 'vigencia_desde', label: 'Vigencia desde', type: 'month' },
+            { name: 'vigencia_hasta', label: 'Vigencia hasta', type: 'month' },
+          ],
+        });
+        if (!res) return;
+        try {
+          await api(cat ? `/api/nomina/categorias/${cat.id}` : `/api/nomina/convenios/${conv.id}/categorias`, {
+            method: cat ? 'PUT' : 'POST',
+            body: JSON.stringify(res),
+          });
+          toast('Categoría guardada');
+          await draw();
+        } catch (err) { toast(err.message, true); }
+      };
+      const editarConvenio = async (conv = null) => {
+        const res = await showFormModal({
+          title: conv ? 'Editar convenio' : 'Nuevo convenio',
+          submitText: 'Guardar',
+          initialState: conv ? { ...conv } : { activo: 1 },
+          fields: [
+            { name: 'nombre', label: 'Nombre *', type: 'text', required: true },
+            { name: 'codigo', label: 'Código', type: 'text' },
+            { name: 'sindicato', label: 'Sindicato', type: 'text' },
+            { name: 'norma_homologatoria', label: 'Norma / Resolución', type: 'text' },
+            { name: 'codigo_afip', label: 'Código AFIP (LSD)', type: 'text' },
+            { name: 'vigencia_desde', label: 'Vigencia desde', type: 'month' },
+            { name: 'vigencia_hasta', label: 'Vigencia hasta', type: 'month' },
+          ],
+        });
+        if (!res) return;
+        try {
+          await api(conv ? `/api/nomina/convenios/${conv.id}` : '/api/nomina/convenios', {
+            method: conv ? 'PUT' : 'POST',
+            body: JSON.stringify(res),
+          });
+          toast('Convenio guardado');
+          await draw();
+        } catch (err) { toast(err.message, true); }
+      };
+
+      mountPageView(root, {
+        title: 'Convenios Colectivos (CCT)',
+        subtitle: 'Escalas salariales por categoría y vigencia, con el texto homologado en Archivos.',
+        actions: [{ label: '+ Nuevo convenio', primary: true, onClick: () => editarConvenio() }],
+        kpis: [
+          { label: 'Convenios', value: String(convenios.length) },
+          { label: 'Categorías', value: String(convenios.reduce((s, c) => s + (c.categorias?.length || 0), 0)) },
+          { label: 'Vigentes', value: String(convenios.filter(c => Number(c.activo) !== 0).length), tone: 'ok' },
+        ],
+        bodyHtml: `
+          <div class="card mb-md">
+            <div class="card-header"><h2>Convenios</h2></div>
+            <div id="nomina-cct-table"></div>
+          </div>
+          <div class="card">
+            <div class="card-header">
+              <div>
+                <h2 id="nomina-cct-cat-title">Categorías</h2>
+                <span class="muted text-sm">Escalas por vigencia: la liquidación de un período usa la de su fecha.</span>
+              </div>
+              <div class="actions">
+                <button type="button" class="btn btn-secondary" id="btn-nueva-cat">+ Nueva categoría</button>
+              </div>
+            </div>
+            <div id="nomina-cct-cats"></div>
+          </div>
+        `,
+        onAfterMount: () => {
+          let convenioSel = convenios[0] || null;
+          const drawCats = () => {
+            const host = root.querySelector('#nomina-cct-cats');
+            const titleEl = root.querySelector('#nomina-cct-cat-title');
+            if (titleEl) titleEl.textContent = convenioSel ? `Categorías — ${convenioSel.nombre}` : 'Categorías';
+            if (!host) return;
+            renderDataTable(host, {
+              rows: convenioSel?.categorias || [],
+              emptyText: 'Sin categorías en este convenio.',
+              columns: [
+                { key: 'nombre', label: 'Categoría', render: c => `<strong>${esc(c.nombre)}</strong>${c.codigo ? ` <span class="muted text-sm">(${esc(c.codigo)})</span>` : ''}` },
+                { label: 'Básico', align: 'right', render: c => fmtMoney(c.sueldo_basico || 0) },
+                { label: 'Adicionales', align: 'right', render: c => `${Number(c.adicionales_pct || 0)}%` },
+                { label: 'Vigencia', render: c => `${esc(c.vigencia_desde || '…')} a ${esc(c.vigencia_hasta || 'actual')}` },
+                {
+                  label: 'Acciones',
+                  align: 'center',
+                  render: c => `<div class="actions">${renderActionBtn({ icon: 'edit', title: 'Editar categoría', attrs: { 'data-cct-cat-edit': c.id } })}${renderActionBtn({ icon: 'delete', title: 'Eliminar categoría', variant: 'danger', attrs: { 'data-cct-cat-del': c.id } })}</div>`,
+                },
+              ],
+            });
+            host.querySelectorAll('[data-cct-cat-edit]').forEach(btn => btn.addEventListener('click', () => {
+              const cat = (convenioSel?.categorias || []).find(x => Number(x.id) === Number(btn.dataset.cctCatEdit));
+              if (cat && convenioSel) editarCategoria(convenioSel, cat);
+            }));
+            host.querySelectorAll('[data-cct-cat-del]').forEach(btn => btn.addEventListener('click', async () => {
+              if (!(await showConfirmModal('¿Eliminar esta categoría?'))) return;
+              try {
+                await api(`/api/nomina/categorias/${btn.dataset.cctCatDel}`, { method: 'DELETE' });
+                toast('Categoría eliminada');
+                await draw();
+              } catch (err) { toast(err.message, true); }
+            }));
+          };
+          renderDataTable(root.querySelector('#nomina-cct-table'), {
+            rows: convenios,
+            emptyText: 'Sin convenios cargados.',
+            onRowClick: (c) => { convenioSel = c; drawCats(); },
+            columns: [
+              { label: 'Convenio', render: c => `<strong>${esc(c.nombre)}</strong>${c.sindicato ? `<div class="muted text-sm">${esc(c.sindicato)}</div>` : ''}` },
+              { label: 'Código', render: c => esc(c.codigo || '-') },
+              { label: 'Categorías', align: 'right', render: c => String(c.categorias?.length || 0) },
+              { label: 'Vigencia', render: c => `${esc(c.vigencia_desde || '…')} a ${esc(c.vigencia_hasta || 'actual')}` },
+              {
+                label: 'Acciones',
+                align: 'center',
+                render: c => `<div class="actions">${renderActionBtn({ icon: 'edit', title: 'Editar convenio', attrs: { 'data-cct-edit': c.id } })}${renderActionBtn({ icon: 'pdf', title: 'Texto homologado (Archivos)', attrs: { 'data-cct-pdf': c.id } })}${renderActionBtn({ icon: 'delete', title: 'Eliminar convenio', variant: 'danger', attrs: { 'data-cct-del': c.id } })}</div>`,
+              },
+            ],
+          });
+          root.querySelectorAll('[data-cct-edit]').forEach(btn => btn.addEventListener('click', (e) => {
+            e.stopPropagation();
+            const cv = convenios.find(x => Number(x.id) === Number(btn.dataset.cctEdit));
+            if (cv) editarConvenio(cv);
+          }));
+          root.querySelectorAll('[data-cct-pdf]').forEach(btn => btn.addEventListener('click', (e) => {
+            e.stopPropagation();
+            const cv = convenios.find(x => Number(x.id) === Number(btn.dataset.cctPdf));
+            if (cv) abrirTextoHomologado(cv);
+          }));
+          root.querySelectorAll('[data-cct-del]').forEach(btn => btn.addEventListener('click', async (e) => {
+            e.stopPropagation();
+            if (!(await showConfirmModal('¿Eliminar este convenio? Sus categorías se borran y los legajos quedan sin convenio asociado.'))) return;
+            try {
+              await api(`/api/nomina/convenios/${btn.dataset.cctDel}`, { method: 'DELETE' });
+              toast('Convenio eliminado');
+              await draw();
+            } catch (err) { toast(err.message, true); }
+          }));
+          root.querySelector('#btn-nueva-cat')?.addEventListener('click', () => {
+            if (convenioSel) editarCategoria(convenioSel);
+            else toast('Primero creá un convenio', true);
+          });
+          drawCats();
         },
       });
       return;

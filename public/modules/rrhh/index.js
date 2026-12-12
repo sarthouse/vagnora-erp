@@ -19,6 +19,7 @@ export function registerRrhhFrontend(registry, addRoute) {
       { path: '/rrhh/empleados/:id' },
       { path: '/rrhh/licencias' },
       { path: '/rrhh/conceptos' },
+      { path: '/rrhh/convenios' },
     ],
   });
   registerRrhhTours();
@@ -33,4 +34,5 @@ export function registerRrhhFrontend(registry, addRoute) {
   addRoute('/rrhh/empleados/:id', guard((_c, params) => renderEmpleadoDetalleView(params)), 'rrhh.ver');
   addRoute('/rrhh/licencias', guard(() => renderNominaView({ section: 'licencias' })), 'rrhh.ver');
   addRoute('/rrhh/conceptos', guard(() => renderNominaView({ section: 'conceptos' })), 'rrhh.ver');
+  addRoute('/rrhh/convenios', guard(() => renderNominaView({ section: 'convenios' })), 'rrhh.ver');
 }

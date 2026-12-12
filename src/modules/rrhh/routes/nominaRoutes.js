@@ -1,4 +1,5 @@
 import * as nominaSvc from '../services/nominaService.js';
+import * as cctSvc from '../services/cctService.js';
 import * as lsdSvc from '../services/libroSueldosDigitalService.js';
 import { generateNominaPdf } from '../print/nominaPdfService.js';
 import { generateRecibosSueldoPdf } from '../print/reciboSueldoPdfService.js';
@@ -39,6 +40,20 @@ const router = createRouter()
   .del('/api/nomina/conceptos/:id', ({ params }) => { orNotFound(nominaSvc.deleteConcepto(Number(params.id)), 'Concepto no encontrado'); return { ok: true }; })
 
   .get('/api/nomina/lsd/conceptos.txt', ({ res }) => { sendTxtAttachment(res, lsdSvc.exportarConceptosLsdTxt(), 'ARCA_LSD_Conceptos.txt'); })
+
+  .get('/api/nomina/convenios', () => cctSvc.listConvenios())
+  .post('/api/nomina/convenios', ({ body, user }) => ({ id: cctSvc.createConvenio(body, user)?.id }))
+  .get('/api/nomina/convenios/:id', ({ params }) => orNotFound(cctSvc.getConvenio(Number(params.id)), 'Convenio no encontrado'))
+  .put('/api/nomina/convenios/:id', ({ params, body, user }) => { orNotFound(cctSvc.updateConvenio(Number(params.id), body, user), 'Convenio no encontrado'); return { ok: true }; })
+  .del('/api/nomina/convenios/:id', ({ params }) => { orNotFound(cctSvc.deleteConvenio(Number(params.id)), 'Convenio no encontrado'); return { ok: true }; })
+  .post('/api/nomina/convenios/:id/categorias', ({ params, body, user }) => ({ id: cctSvc.createCategoria({ ...(body || {}), convenio_id: Number(params.id) }, user)?.id }))
+  .put('/api/nomina/categorias/:id', ({ params, body, user }) => { orNotFound(cctSvc.updateCategoria(Number(params.id), body, user), 'Categoría no encontrada'); return { ok: true }; })
+  .del('/api/nomina/categorias/:id', ({ params }) => { orNotFound(cctSvc.deleteCategoria(Number(params.id)), 'Categoría no encontrada'); return { ok: true }; })
+  .get('/api/nomina/cct/escala', ({ query }) => cctSvc.resolverEscala({
+    categoria_id: query.get('categoria_id') ? Number(query.get('categoria_id')) : null,
+    convenio_id: query.get('convenio_id') ? Number(query.get('convenio_id')) : null,
+    periodo: query.get('periodo') || '',
+  }))
 
   .get('/api/nomina/empleados', ({ query }) => nominaSvc.listEmpleados({ soloActivos: query.get('activos') === '1' }))
   .post('/api/nomina/empleados', ({ body, user }) => ({ id: nominaSvc.createEmpleado(body, user) }))

@@ -19,6 +19,7 @@ import { MODELS } from '../../../db/models.js';
 import { defaultAsientoService } from '../../contabilidad/services/asientoService.js';
 import { getEmpresaConfig, getNextNumeroDocumento } from '../../base/services/configService.js';
 import { registerDomainSubscribers } from '../../domainEvents.js';
+import { defaultCctService } from './cctService.js';
 
 export const empleadoRepo = new BaseRepository({ model: MODELS.empleados });
 export const licenciaRepo = new BaseRepository({ model: MODELS.empleado_licencias });
@@ -239,6 +240,15 @@ export class NominaService {
   return q.all();
 }
 
+  _resolverNombresCct({ convenio_id = null, categoria_id = null } = {}) {
+    return defaultCctService.nombresParaFk({ convenio_id, categoria_id });
+  }
+
+  _validarBasicoCct({ categoria_id, sueldo_basico, periodo }) {
+    const v = defaultCctService.validarBasico({ categoria_id, sueldo_basico, periodo });
+    if (!v.ok) throw new Error(v.mensaje);
+  }
+
   createEmpleado(b, user = null) {
   const payload = {
     legajo: String(b.legajo || '').trim() || getNextNumeroDocumento('legajo', null, { advance: true }).numero,
@@ -252,8 +262,18 @@ export class NominaService {
     condicion_afip: String(b.condicion_afip || '01').trim(),
     actividad_afip: String(b.actividad_afip || '049').trim(),
     obra_social_codigo: String(b.obra_social_codigo || '104309').trim(),
-    convenio_cct: String(b.convenio_cct || 'CCT Calzado (UTICRA)').trim(),
-    categoria_laboral: String(b.categoria_laboral || 'Oficial').trim(),
+    convenio_cct: (b.convenio_cct_id || b.categoria_cct_id)
+      ? this._resolverNombresCct({ convenio_id: b.convenio_cct_id, categoria_id: b.categoria_cct_id }).convenio_cct
+      : String(b.convenio_cct || 'CCT Calzado (UTICRA)').trim(),
+    convenio_cct_id: (b.convenio_cct_id || b.categoria_cct_id)
+      ? this._resolverNombresCct({ convenio_id: b.convenio_cct_id, categoria_id: b.categoria_cct_id }).convenio_cct_id
+      : null,
+    categoria_laboral: (b.convenio_cct_id || b.categoria_cct_id)
+      ? this._resolverNombresCct({ convenio_id: b.convenio_cct_id, categoria_id: b.categoria_cct_id }).categoria_laboral
+      : String(b.categoria_laboral || 'Oficial').trim(),
+    categoria_cct_id: (b.convenio_cct_id || b.categoria_cct_id)
+      ? this._resolverNombresCct({ convenio_id: b.convenio_cct_id, categoria_id: b.categoria_cct_id }).categoria_cct_id
+      : null,
     puesto: String(b.puesto || '').trim(),
     sector: b.sector || 'Producción',
     obra_social_adherentes: Math.max(0, Math.round(Number(b.obra_social_adherentes || 0))),
@@ -265,6 +285,13 @@ export class NominaService {
     activo: b.activo === undefined ? 1 : (Number(b.activo) ? 1 : 0),
     ...(b.custom_fields !== undefined ? { custom_fields: b.custom_fields } : {}),
   };
+  if (payload.categoria_cct_id && payload.sueldo_basico > 0) {
+    this._validarBasicoCct({
+      categoria_id: payload.categoria_cct_id,
+      sueldo_basico: payload.sueldo_basico,
+      periodo: String(payload.fecha_ingreso || '').slice(0, 7),
+    });
+  }
   empleadoRepo.validate(payload);
   return empleadoRepo.create(payload, user);
 }
@@ -286,6 +313,26 @@ export class NominaService {
   if (b.cbu !== undefined) patch.cbu = validateCbu(b.cbu);
   if (b.obra_social_adherentes !== undefined) patch.obra_social_adherentes = Math.max(0, Math.round(Number(b.obra_social_adherentes || 0)));
   if (b.sueldo_basico !== undefined) patch.sueldo_basico = Math.max(0, Number(b.sueldo_basico || 0));
+  if (b.convenio_cct_id !== undefined || b.categoria_cct_id !== undefined) {
+    const convFinal = b.convenio_cct_id !== undefined ? (b.convenio_cct_id ? Number(b.convenio_cct_id) : null) : (ex.convenio_cct_id || null);
+    const catFinal = b.categoria_cct_id !== undefined ? (b.categoria_cct_id ? Number(b.categoria_cct_id) : null) : (ex.categoria_cct_id || null);
+    const nombres = this._resolverNombresCct({ convenio_id: convFinal, categoria_id: catFinal });
+    patch.convenio_cct_id = nombres.convenio_cct_id;
+    patch.categoria_cct_id = nombres.categoria_cct_id;
+    if (nombres.convenio_cct) patch.convenio_cct = nombres.convenio_cct;
+    if (nombres.categoria_laboral) patch.categoria_laboral = nombres.categoria_laboral;
+  }
+  {
+    const catFinal = patch.categoria_cct_id !== undefined ? patch.categoria_cct_id : ex.categoria_cct_id;
+    const sueldoFinal = patch.sueldo_basico !== undefined ? patch.sueldo_basico : ex.sueldo_basico;
+    if (catFinal && Number(sueldoFinal || 0) > 0) {
+      this._validarBasicoCct({
+        categoria_id: catFinal,
+        sueldo_basico: sueldoFinal,
+        periodo: String(patch.fecha_ingreso || ex.fecha_ingreso || '').slice(0, 7),
+      });
+    }
+  }
   if (b.cuenta_sueldos_id !== undefined) patch.cuenta_sueldos_id = b.cuenta_sueldos_id ? Number(b.cuenta_sueldos_id) : null;
   if (b.activo !== undefined) patch.activo = Number(b.activo) ? 1 : 0;
   if (b.custom_fields !== undefined) patch.custom_fields = b.custom_fields;
@@ -669,6 +716,7 @@ export class NominaService {
       'e.actividad_afip',
       'e.obra_social_codigo',
       'e.convenio_cct',
+      'e.convenio_cct_id',
       'e.categoria_laboral',
       'e.puesto',
       'e.sector',
@@ -778,8 +826,15 @@ export class NominaService {
       const autoNovedades = this._buildNovedadesDesdeEntradas(emp, empEntradas, conceptosByCode);
       const manualLineas = [...autoNovedades, ...(nov?.novedades || [])];
 
+      const escalaCct = emp.categoria_cct_id
+        ? defaultCctService.resolverEscala({ categoria_id: emp.categoria_cct_id, periodo })
+        : null;
+      const basicoEfectivo = Math.max(Number(emp.sueldo_basico || 0), Number(escalaCct?.sueldo_basico || 0));
+      const empCalc = basicoEfectivo !== Number(emp.sueldo_basico || 0)
+        ? { ...emp, sueldo_basico: basicoEfectivo }
+        : emp;
       const calc = this._buildLineasCalculadas({
-        emp,
+        emp: empCalc,
         diasTrabajados: nov?.dias_trabajados ?? defaultDias,
         conceptosByCode,
         manualLineas,
@@ -1176,7 +1231,9 @@ export class NominaService {
       sueldo_basico: Number(contrato.sueldo_basico || 0),
       modalidad_contrato_afip: contrato.modalidad_contrato_afip || '008',
       convenio_cct: contrato.convenio_cct || '',
+      convenio_cct_id: contrato.convenio_cct_id || null,
       categoria_laboral: contrato.categoria_laboral || '',
+      categoria_cct_id: contrato.categoria_cct_id || null,
       puesto: contrato.puesto || '',
       sector: contrato.sector || 'Producción',
     }, user);
@@ -1194,12 +1251,23 @@ export class NominaService {
       throw new Error('La fecha de fin del contrato no puede ser anterior a la fecha de inicio.');
     }
 
+    const catIdContrato = b.categoria_cct_id !== undefined
+      ? (b.categoria_cct_id ? Number(b.categoria_cct_id) : null)
+      : (emp.categoria_cct_id || null);
+    const convIdContrato = b.convenio_cct_id !== undefined
+      ? (b.convenio_cct_id ? Number(b.convenio_cct_id) : null)
+      : (emp.convenio_cct_id || null);
+    const nombresCctContrato = (catIdContrato || convIdContrato)
+      ? this._resolverNombresCct({ convenio_id: convIdContrato, categoria_id: catIdContrato })
+      : {};
     const payload = {
       empleado_id: empId,
       tipo_contrato: b.tipo_contrato || TIPOS_CONTRATO_LCT.INDETERMINADO,
       modalidad_contrato_afip: String(b.modalidad_contrato_afip || emp.modalidad_contrato_afip || '008').trim(),
-      convenio_cct: String(b.convenio_cct ?? emp.convenio_cct ?? '').trim(),
-      categoria_laboral: String(b.categoria_laboral ?? emp.categoria_laboral ?? '').trim(),
+      convenio_cct: nombresCctContrato.convenio_cct || String(b.convenio_cct ?? emp.convenio_cct ?? '').trim(),
+      convenio_cct_id: nombresCctContrato.convenio_cct_id || convIdContrato || null,
+      categoria_laboral: nombresCctContrato.categoria_laboral || String(b.categoria_laboral ?? emp.categoria_laboral ?? '').trim(),
+      categoria_cct_id: nombresCctContrato.categoria_cct_id || catIdContrato || null,
       puesto: String(b.puesto ?? emp.puesto ?? '').trim(),
       sector: b.sector || emp.sector || 'Producción',
       horas_semanales: Math.max(1, Number(b.horas_semanales ?? 48)),
@@ -1209,6 +1277,13 @@ export class NominaService {
       estado,
       observaciones: String(b.observaciones || '').trim(),
     };
+    if (payload.categoria_cct_id && payload.sueldo_basico > 0) {
+      this._validarBasicoCct({
+        categoria_id: payload.categoria_cct_id,
+        sueldo_basico: payload.sueldo_basico,
+        periodo: fechaInicio.slice(0, 7),
+      });
+    }
     this.contratoRepo.validate(payload);
 
     return this.contratoRepo.transaction(() => {
