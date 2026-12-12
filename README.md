@@ -144,7 +144,7 @@ node scripts/securityAudit.mjs
 
 ## 📊 Estado actual y límites
 
-- **Cobertura verificada:** la lógica de negocio, máquinas de estado, partida doble, stock por ubicaciones/quants, multiempresa, nómina, PDF nativo, REST API v1, Webhooks, SMTP nativo y seguridad cuentan con **238 tests automáticos** (`node --test tests/*.test.js`), más auditorías estáticas continuas (`auditRules.mjs` y `securityAudit.mjs`).
+- **Cobertura verificada:** la lógica de negocio, máquinas de estado, partida doble, stock por ubicaciones/quants, multiempresa, nómina, PDF nativo, REST API v1, Webhooks, SMTP nativo y seguridad cuentan con **240 tests automáticos** (`node --test tests/*.test.js`), más auditorías estáticas continuas (`auditRules.mjs` y `securityAudit.mjs`).
 - **Integraciones externas en tests:** los clientes de **ARCA/AFIP** (`WSAA`/`WSFEv1`/`Padrón`/`WSCDC`), **WooCommerce**, **Mercado Libre** y **SMTP** están validados localmente con mocks de red; antes de habilitar producción fiscal real en una empresa es necesario realizar una emisión de prueba con certificado real contra homologación de ARCA.
 - **Concurrencia:** SQLite en modo `WAL` con `busy_timeout` está pensado para instalaciones de oficina/taller de baja a mediana concurrencia simultánea de escritura (1 a 5 puestos).
 
