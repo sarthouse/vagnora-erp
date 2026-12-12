@@ -55,6 +55,7 @@ function getOrderSummary(r) {
   const locality = [recv.city?.name, recv.state?.name].filter(Boolean).join(', ');
   const needsLinking = String(r.venta_observaciones || '').includes('Requiere vincular producto')
     || (r.venta_id && String(r.venta_estado || '').toLowerCase() === 'presupuesto');
+  const isPaid = String(r.status || '').toLowerCase() === 'paid';
   return {
     items,
     firstTitle,
@@ -63,6 +64,9 @@ function getOrderSummary(r) {
     logisticType,
     locality,
     needsLinking,
+    isPaid,
+    // Acción concreta solo si ya pagó: si está impaga, el vínculo se resuelve al cobrar.
+    needsLinkAction: needsLinking && isPaid,
   };
 }
 
@@ -90,28 +94,36 @@ export async function renderMeliView() {
   let pubQuickFilter = 'all';
   let anaDesde = '';
   let anaHasta = '';
+  let selectedTiendaId = Number(new URLSearchParams(window.location.search).get('tienda_id') || localStorage.getItem('meli_tienda_id') || 0) || null;
+  const loadFailed = (fallback) => (err) => {
+    toast(`No se pudo cargar parte de la información: ${err?.message || err}`, true);
+    return fallback;
+  };
 
   const loadAll = async () => {
-    const [config, ordenes, publicaciones, logs, diarios, cuentas, metodosPago, listasPrecios, ubicaciones, productos, analytics] = await Promise.all([
-      api('/api/meli/config').catch(() => ({})),
-      api('/api/meli/ordenes').catch(() => []),
-      api('/api/meli/publicaciones').catch(() => []),
-      api('/api/meli/logs').catch(() => []),
-      api('/api/tesoreria/diarios').catch(() => []),
-      api('/api/tesoreria/cuentas').catch(() => []),
-      api('/api/metodos-pago').catch(() => []),
-      api('/api/listas-precios').catch(() => []),
-      api('/api/ubicaciones').catch(() => []),
-      api('/api/productos').catch(() => []),
-      api('/api/meli/analytics').catch(() => ({})),
+    const qs = selectedTiendaId ? `?tienda_id=${selectedTiendaId}` : '';
+    const [tiendas, config, ordenes, publicaciones, logs, diarios, cuentas, metodosPago, listasPrecios, ubicaciones, productos, analytics] = await Promise.all([
+      api('/api/meli/tiendas').catch(loadFailed([])),
+      api(`/api/meli/config${qs}`).catch(loadFailed({})),
+      api(`/api/meli/ordenes${qs}`).catch(loadFailed([])),
+      api(`/api/meli/publicaciones${qs}`).catch(loadFailed([])),
+      api(`/api/meli/logs${qs}`).catch(loadFailed([])),
+      api('/api/tesoreria/diarios').catch(loadFailed([])),
+      api('/api/tesoreria/cuentas').catch(loadFailed([])),
+      api('/api/metodos-pago').catch(loadFailed([])),
+      api('/api/listas-precios').catch(loadFailed([])),
+      api('/api/ubicaciones').catch(loadFailed([])),
+      api('/api/productos').catch(loadFailed([])),
+      api(`/api/meli/analytics${qs}`).catch(loadFailed({})),
     ]);
-    return { config, ordenes, publicaciones, logs, diarios, cuentas, metodosPago, listasPrecios, ubicaciones, productos, analytics };
+    return { tiendas, config, ordenes, publicaciones, logs, diarios, cuentas, metodosPago, listasPrecios, ubicaciones, productos, analytics };
   };
 
   let state = await loadAll();
 
   const draw = () => {
-    const { config, ordenes, publicaciones, logs, diarios, cuentas, metodosPago, listasPrecios, ubicaciones, productos, analytics } = state;
+    const { tiendas, config, ordenes, publicaciones, logs, diarios, cuentas, metodosPago, listasPrecios, ubicaciones, productos, analytics } = state;
+    const tiendaNombre = (id) => (tiendas || []).find(t => Number(t.id) === Number(id))?.nombre_tienda || (Number(id) ? `Cuenta #${id}` : '—');
 
     const kpiHtml = renderKpiStrip([
       { label: 'Estado', value: Number(config.activo) ? 'Activo' : 'Inactivo', tone: Number(config.activo) ? 'ok' : 'muted' },
@@ -122,11 +134,12 @@ export async function renderMeliView() {
 
     const ordCounts = {
       all: ordenes.length,
-      unlinked: ordenes.filter(r => getOrderSummary(r).needsLinking).length,
+      unlinked: ordenes.filter(r => getOrderSummary(r).needsLinkAction).length,
       ready: ordenes.filter(r => String(r.shipping_status || '').toLowerCase() === 'ready_to_ship').length,
       shipped: ordenes.filter(r => String(r.shipping_status || '').toLowerCase() === 'shipped').length,
       delivered: ordenes.filter(r => String(r.shipping_status || '').toLowerCase() === 'delivered').length,
       cancelled: ordenes.filter(r => String(r.status || '').toLowerCase() === 'cancelled').length,
+      stock: ordenes.filter(r => Number(r.has_backorder) === 1).length,
     };
 
     const pubCounts = {
@@ -157,6 +170,7 @@ export async function renderMeliView() {
           <span class="badge badge-warn">Sin venta creada: ${analytics?.alertas?.sin_venta_count || 0}</span>
           <span class="badge badge-warn">Requieren vincular producto: ${analytics?.alertas?.sin_vincular_count || 0}</span>
           <span class="badge badge-danger">Errores de sincronización: ${analytics?.alertas?.error_count || 0}</span>
+          <span class="badge badge-warn">Sin stock para despachar: ${analytics?.alertas?.sin_stock_count || 0}</span>
         </div>
       </div>
       <div class="card mb-3">
@@ -195,7 +209,9 @@ export async function renderMeliView() {
           <button type="button" class="btn btn-sm ${ordenQuickFilter === 'shipped' ? 'btn-primary' : ''}" data-ord-pill="shipped">En camino (${ordCounts.shipped})</button>
           <button type="button" class="btn btn-sm ${ordenQuickFilter === 'delivered' ? 'btn-primary' : ''}" data-ord-pill="delivered">Entregadas (${ordCounts.delivered})</button>
           <button type="button" class="btn btn-sm ${ordenQuickFilter === 'cancelled' ? 'btn-primary' : ''}" data-ord-pill="cancelled">Canceladas (${ordCounts.cancelled})</button>
+          <button type="button" class="btn btn-sm ${ordenQuickFilter === 'stock' ? 'btn-primary' : ''}" data-ord-pill="stock">Sin stock (${ordCounts.stock})</button>
         </div>
+        ${ordenes.length >= 200 ? '<p class="muted text-sm mb-md">Se muestran las últimas 200 órdenes sincronizadas. Sincronizá para traer las más recientes.</p>' : ''}
         <div class="form-grid mb-md">
           <label>Buscar orden / comprador / ítem
             <input type="text" id="meli-ord-search" value="${esc(ordenSearch)}" placeholder="Ej: #2000..., CAN800, FX 0001..." />
@@ -203,9 +219,9 @@ export async function renderMeliView() {
           <label>Estado MeLi
             <select id="meli-ord-status">
               <option value="">Todos</option>
-              <option value="paid" ${ordenStatusFilter === 'paid' ? 'selected' : ''}>paid</option>
-              <option value="confirmed" ${ordenStatusFilter === 'confirmed' ? 'selected' : ''}>confirmed</option>
-              <option value="cancelled" ${ordenStatusFilter === 'cancelled' ? 'selected' : ''}>cancelled</option>
+              <option value="paid" ${ordenStatusFilter === 'paid' ? 'selected' : ''}>Pagada</option>
+              <option value="confirmed" ${ordenStatusFilter === 'confirmed' ? 'selected' : ''}>Confirmada</option>
+              <option value="cancelled" ${ordenStatusFilter === 'cancelled' ? 'selected' : ''}>Cancelada</option>
             </select>
           </label>
           <label>Estado Sync
@@ -269,7 +285,7 @@ export async function renderMeliView() {
       <div class="card">
         <div class="card-header">
           <div>
-            <h2>Logs de Sincronización</h2>
+            <h2>Historial de sincronización</h2>
             <span class="muted text-sm">Últimos 200 eventos de sincronización y conexión con Mercado Libre.</span>
           </div>
         </div>
@@ -290,7 +306,19 @@ export async function renderMeliView() {
             <button type="button" class="btn" id="meli-btn-test">Probar Conexión</button>
           </div>
         </div>
+        <div class="actions mb-md">
+          <label class="text-sm">Cuenta
+            <select id="meli-tienda-select" class="input">
+              ${(tiendas || []).map(t => `<option value="${t.id}" ${String(selectedTiendaId || config.id || '') === String(t.id) ? 'selected' : ''}>${esc(t.nombre_tienda || ('Cuenta #' + t.id))}${Number(t.es_default) ? ' (principal)' : ''}</option>`).join('')}
+            </select>
+          </label>
+          <button type="button" class="btn btn-secondary" id="meli-btn-nueva-cuenta">Agregar cuenta</button>
+        </div>
         <form id="meli-config-form" class="form-grid">
+          <input type="hidden" name="tienda_id" value="${esc(String(config.id || selectedTiendaId || ''))}" />
+          <label>Nombre de la cuenta
+            <input type="text" name="nombre_tienda" value="${esc(config.nombre_tienda || 'Cuenta Principal')}" placeholder="Ej: Tienda principal" />
+          </label>
           <label>ID de aplicación
             <input type="text" name="app_id" value="${esc(config.app_id || '')}" placeholder="123456789012345" />
           </label>
@@ -343,6 +371,7 @@ export async function renderMeliView() {
               ${(metodosPago || []).map(m => `<option value="${m.id}" ${Number(config.metodo_pago_id) === Number(m.id) ? 'selected' : ''}>${esc(m.nombre)}</option>`).join('')}
             </select>
           </label>
+          <label class="checkbox-label"><input type="checkbox" name="es_default" ${Number(config.es_default ?? 1) ? 'checked' : ''} /> Cuenta principal</label>
           <label class="checkbox-label"><input type="checkbox" name="activo" ${Number(config.activo) ? 'checked' : ''} /> Integración Activa</label>
           <label class="checkbox-label"><input type="checkbox" name="polling_activo" ${Number(config.polling_activo) ? 'checked' : ''} /> Sincronización Automática</label>
           <label class="checkbox-label"><input type="checkbox" name="auto_confirmar_ventas" ${Number(config.auto_confirmar_ventas) ? 'checked' : ''} /> Confirmar Ventas Pagas</label>
@@ -401,7 +430,8 @@ export async function renderMeliView() {
               <span class="badge badge-warn">Sin cobro asociado: ${a.sin_cobro_count || 0}</span>
               <span class="badge badge-warn">Sin venta creada: ${a.sin_venta_count || 0}</span>
               <span class="badge badge-warn">Requieren vincular producto: ${a.sin_vincular_count || 0}</span>
-              <span class="badge badge-danger">Errores de sincronización: ${a.error_count || 0}</span>`;
+              <span class="badge badge-danger">Errores de sincronización: ${a.error_count || 0}</span>
+              <span class="badge badge-warn">Sin stock para despachar: ${a.sin_stock_count || 0}</span>`;
           }
           let acumulado = 0;
           const chartSeries = (ana?.serie_diaria || []).map(r => {
@@ -468,6 +498,7 @@ export async function renderMeliView() {
         renderAnalyticsSection(analytics);
         const cargarAnaliticaMeli = async () => {
           const params = new URLSearchParams();
+          if (selectedTiendaId) params.set('tienda_id', selectedTiendaId);
           if (anaDesde) params.set('desde', anaDesde);
           if (anaHasta) params.set('hasta', anaHasta);
           const qsStr = params.toString();
@@ -484,7 +515,8 @@ export async function renderMeliView() {
           const q = ordenSearch.trim().toLowerCase();
           const filtered = ordenes.filter((r) => {
             const sum = getOrderSummary(r);
-            if (ordenQuickFilter === 'unlinked' && !sum.needsLinking) return false;
+            if (ordenQuickFilter === 'unlinked' && !sum.needsLinkAction) return false;
+            if (ordenQuickFilter === 'stock' && Number(r.has_backorder) !== 1) return false;
             if (ordenQuickFilter === 'ready' && String(r.shipping_status || '').toLowerCase() !== 'ready_to_ship') return false;
             if (ordenQuickFilter === 'shipped' && String(r.shipping_status || '').toLowerCase() !== 'shipped') return false;
             if (ordenQuickFilter === 'delivered' && String(r.shipping_status || '').toLowerCase() !== 'delivered') return false;
@@ -506,6 +538,10 @@ export async function renderMeliView() {
                 render: r => `<code>#${esc(r.meli_order_id)}</code><div class="muted text-sm">${esc(String(r.date_created || '').slice(0, 10) || '-')}${r.pack_id ? ` · Pack #${esc(r.pack_id)}` : ''}</div>`,
               },
               {
+                label: 'Cuenta',
+                render: r => esc(tiendaNombre(r.tienda_id)),
+              },
+              {
                 label: 'Comprador',
                 render: r => {
                   const sum = getOrderSummary(r);
@@ -517,7 +553,11 @@ export async function renderMeliView() {
                 render: r => {
                   const sum = getOrderSummary(r);
                   const extra = sum.items.length > 1 ? ` <span class="badge badge-muted">+${sum.items.length - 1}</span>` : '';
-                  const warn = sum.needsLinking ? ' <div><span class="badge badge-parcial">Vincular producto</span></div>' : '';
+                  const warn = sum.needsLinking
+                    ? (sum.isPaid
+                      ? ' <div><span class="badge badge-parcial">Vincular producto</span></div>'
+                      : ' <div><span class="badge badge-muted">Impaga: se vincula al cobrar</span></div>')
+                    : '';
                   return `<div>${esc(sum.firstTitle)}${extra}</div>${warn}`;
                 },
               },
@@ -951,6 +991,28 @@ export async function renderMeliView() {
           } catch (err) { toast(err.message, true); }
         });
 
+        root.querySelector('#meli-tienda-select')?.addEventListener('change', async (e) => {
+          const v = e.target.value;
+          selectedTiendaId = Number(v) || null;
+          if (v) localStorage.setItem('meli_tienda_id', v); else localStorage.removeItem('meli_tienda_id');
+          const url = new URL(window.location.href);
+          if (v) url.searchParams.set('tienda_id', v); else url.searchParams.delete('tienda_id');
+          window.history.replaceState({}, '', url);
+          state = await loadAll();
+          draw();
+        });
+        root.querySelector('#meli-btn-nueva-cuenta')?.addEventListener('click', async () => {
+          const nombre = window.prompt('Nombre de la nueva cuenta de Mercado Libre:', 'Nueva cuenta');
+          if (!nombre) return;
+          try {
+            const created = await api('/api/meli/tiendas', { method: 'POST', body: { nombre_tienda: nombre, activo: 0, es_default: 0 } });
+            toast('Cuenta creada. Completá las credenciales y guardá.');
+            selectedTiendaId = Number(created?.id) || null;
+            localStorage.setItem('meli_tienda_id', String(created?.id || ''));
+            state = await loadAll();
+            draw();
+          } catch (err) { toast(err.message, true); }
+        });
         root.querySelector('#meli-config-form')?.addEventListener('submit', async (e) => {
           e.preventDefault();
           const fd = new FormData(e.target);
@@ -959,6 +1021,9 @@ export async function renderMeliView() {
             await api('/api/meli/config', {
               method: 'PUT',
               body: JSON.stringify({
+                tienda_id: fd.get('tienda_id') ? Number(fd.get('tienda_id')) : undefined,
+                nombre_tienda: fd.get('nombre_tienda') || 'Cuenta Principal',
+                es_default: form.querySelector('[name="es_default"]').checked ? 1 : 0,
                 app_id: fd.get('app_id'),
                 client_secret: fd.get('client_secret'),
                 redirect_uri: fd.get('redirect_uri'),
