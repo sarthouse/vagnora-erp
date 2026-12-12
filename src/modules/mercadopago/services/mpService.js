@@ -2037,18 +2037,41 @@ export class MercadoPagoService {
     const conceptoKey = String(body.concepto || 'mp_comisiones');
     const concepto = CONCEPTOS[conceptoKey] || CONCEPTOS.mp_comisiones;
 
-    const neto = round2(body.neto);
-    if (!(neto > 0)) throw new Error('Indicá el neto de la factura (sin IVA).');
     const alicuotaIva = Number(body.alicuota_iva ?? 21);
+    const itemsRaw = Array.isArray(body.items) ? body.items : null;
+    const itemsCompra = (itemsRaw?.length
+      ? itemsRaw
+      : [{
+          descripcion: `${concepto.label}${body.periodo ? ` ${body.periodo}` : ''}`,
+          cantidad: 1,
+          precio_unitario: round2(body.neto),
+          alicuota_iva: alicuotaIva,
+        }])
+      .map(it => ({
+        descripcion: String(it.descripcion || it.nombre || concepto.label).trim() || concepto.label,
+        cantidad: Math.max(0, Number(it.cantidad ?? 1)),
+        precio_unitario: round2(it.precio_unitario ?? it.precio ?? 0),
+        alicuota_iva: Number(it.alicuota_iva ?? it.alicuota ?? alicuotaIva),
+      }))
+      .filter(it => it.cantidad > 0 && it.precio_unitario > 0);
+    const neto = round2(itemsCompra.reduce((s, it) => s + round2(it.cantidad * it.precio_unitario), 0));
+    if (!(neto > 0)) {
+      throw new Error(itemsRaw?.length
+        ? 'Indicá al menos un ítem con precio mayor a 0.'
+        : 'Indicá el neto de la factura (sin IVA).');
+    }
     const ivaMonto = body.iva_monto !== undefined && body.iva_monto !== null && String(body.iva_monto).trim() !== ''
       ? round2(body.iva_monto)
-      : round2(neto * alicuotaIva / 100);
+      : round2(itemsCompra.reduce((s, it) => s + round2(it.cantidad * it.precio_unitario * (it.alicuota_iva || 0) / 100), 0));
     const percepciones = (Array.isArray(body.percepciones) ? body.percepciones : [])
       .map(p => {
         const monto = round2(p.monto || 0);
         const nombre = String(p.nombre || 'Percepción').trim();
-        const jurisdiccion = String(p.jurisdiccion_codigo || p.jurisdiccion || '').trim();
+        let jurisdiccion = String(p.jurisdiccion_codigo || p.jurisdiccion || '').trim();
         let impuestoId = p.impuesto_id ? Number(p.impuesto_id) : null;
+        if (impuestoId && !jurisdiccion) {
+          jurisdiccion = String(this.mpImpuestoConfigRepo.findById(impuestoId)?.jurisdiccion_codigo || '').trim();
+        }
         if (!impuestoId && jurisdiccion) {
           const candidatas = this.mpImpuestoConfigRepo.query()
             .where('jurisdiccion_codigo', jurisdiccion)
@@ -2123,13 +2146,13 @@ export class MercadoPagoService {
       cae_vto: String(body.cae_vto || body.cae_vencimiento || '').trim(),
       jurisdiccion_codigo: String(body.jurisdiccion_codigo || percepciones[0]?.jurisdiccion_codigo || '').trim(),
       observaciones: body.observaciones || `Factura mensual ${concepto.label}${body.periodo ? ` ${body.periodo}` : ''}`.trim(),
-      lineas: [{
-        descripcion: `${concepto.label}${body.periodo ? ` ${body.periodo}` : ''}`,
-        cantidad: 1,
-        precio_unitario: neto,
-        alicuota_iva: alicuotaIva,
+      lineas: itemsCompra.map(it => ({
+        descripcion: it.descripcion,
+        cantidad: it.cantidad,
+        precio_unitario: it.precio_unitario,
+        alicuota_iva: it.alicuota_iva,
         ...(planGasto?.id ? { plan_cuenta_id: planGasto.id } : {}),
-      }],
+      })),
       impuestos: percepciones,
     }, user);
 

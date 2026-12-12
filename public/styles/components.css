@@ -258,6 +258,17 @@
   height: 32px;
 }
 
+#mp-factura-form input, #mp-factura-form select {
+  max-width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+}
+#mp-factura-form .combo-wrap {
+  max-width: 100%;
+  min-width: 0;
+}
+
+
 .card > .bulk-bar, .card > div > .bulk-bar {
   margin: 10px 16px;
   padding: 8px 12px;

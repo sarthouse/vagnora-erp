@@ -871,6 +871,53 @@ test('Mercado Pago: factura mensual con percepciones por jurisdicción suma en a
   });
 });
 
+test('Mercado Pago: factura mensual con items sin producto genera la compra espejo', async () => {
+  await withIsolatedDb(async () => {
+    const billeteraId = new BaseRepository({ model: MODELS.cuentas }).create({ nombre: 'Mercado Pago Test', tipo: 'billetera' });
+    saveMpConfig({
+      nombre_cuenta: 'Cuenta Principal',
+      access_token: 'APP_USR-test-factura-items',
+      cuenta_tesoreria_id: billeteraId,
+      activo: 1,
+    });
+    const svc = new MercadoPagoService({ sleepImpl: async () => {} });
+    const transitoria = svc._asegurarCuentaTransitoriaComisiones();
+    defaultAsientoService.createAsiento({
+      fecha: '2026-11-05',
+      tipo_origen: 'manual',
+      concepto: 'Saldo transitoria items',
+      lineas: [
+        { plan_cuenta_id: transitoria.id, cuenta_contable: `${transitoria.codigo} ${transitoria.nombre}`, debe: 1200, haber: 0 },
+        { plan_cuenta_codigo: '3.2.01', cuenta_contable: '3.2.01 Resultado del Ejercicio', debe: 0, haber: 1200 },
+      ],
+    });
+
+    const res = svc.cargarFacturaMensualServicio({
+      concepto: 'meli_comisiones',
+      proveedor_nombre: 'MercadoLibre S.R.L.',
+      proveedor_cuit: '30-70308853-4',
+      fecha: '2026-11-05',
+      numero: 'A 0011-05472000',
+      periodo: '2026-11',
+      items: [
+        { descripcion: 'Cargos por venta', cantidad: 1, precio_unitario: 1000, alicuota_iva: 21 },
+        { descripcion: 'Cargo por envio', cantidad: 2, precio_unitario: 100, alicuota_iva: 10.5 },
+      ],
+      transitoria_monto: 1200,
+    });
+
+    assert.equal(res.total, 1431);
+    const compra = new BaseRepository({ model: MODELS.compras }).findById(res.compra_id);
+    assert.equal(Number(compra.neto), 1200);
+    assert.equal(Number(compra.iva_monto), 231);
+    const lineas = new BaseRepository({ model: MODELS.compra_lineas }).findWhere({ compra_id: res.compra_id }).sort((a, b) => a.id - b.id);
+    assert.equal(lineas.length, 2);
+    assert.equal(lineas[0].descripcion, 'Cargos por venta');
+    assert.equal(lineas[0].producto_id, null);
+    assert.equal(Number(lineas[1].alicuota_iva), 10.5);
+  });
+});
+
 test('Mercado Pago: conciliacion agrupada de liquidaciones del extracto', async () => {
   await withIsolatedDb(async () => {
     const billeteraId = new BaseRepository({ model: MODELS.cuentas }).create({ nombre: 'Mercado Pago Test', tipo: 'billetera' });

@@ -364,7 +364,7 @@ export function mountComprobanteLinesSheet(hostEl, {
 }
 
 /**
- * Monta la sección de percepciones/retenciones globales sin tablas HTML manuales.
+ * Monta la sección de percepciones/retenciones sin tablas HTML manuales.
  */
 export function mountGlobalImpuestosSection(hostEl, {
   impuestos,
@@ -389,10 +389,10 @@ export function mountGlobalImpuestosSection(hostEl, {
 
   hostEl.innerHTML = `
     <div class="card-header">
-      <strong>Percepciones y Otros Impuestos (Globales)</strong>
+      <span>Percepciones y Otros Impuestos</span>
       ${editable ? `
         <div class="flex-row-md">
-          <button type="button" class="btn btn-sm btn-sugerir-iibb">Sugerir IIBB (Padrón)</button>
+          <button type="button" class="btn btn-sm btn-sugerir-iibb">Sugerir IIBB</button>
         </div>
       ` : ''}
     </div>
@@ -440,7 +440,7 @@ export function mountGlobalImpuestosSection(hostEl, {
       rows: impuestos,
       compact: true,
       showDirty: false,
-      emptyText: 'Sin percepciones ni impuestos globales adicionales.',
+      emptyText: 'Sin percepciones ni otros impuestos adicionales.',
       columns: [
         {
           key: 'impuesto_id',

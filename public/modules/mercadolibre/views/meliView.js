@@ -672,7 +672,11 @@ export async function renderMeliView() {
                   return `${ventaHtml}${cobroHtml}`;
                 },
               },
-              { label: 'Detalle', render: r => `<button type="button" class="btn btn-sm" data-ver-orden="${r.id}">Ver</button>` },
+              {
+                label: 'Acciones',
+                align: 'center',
+                render: r => `<div class="actions">${renderActionBtn({ icon: 'view', title: 'Ver detalle de la orden', attrs: { 'data-ver-orden': r.id } })}</div>`,
+              },
             ],
           });
 
@@ -817,7 +821,7 @@ export async function renderMeliView() {
               {
                 label: 'Precio',
                 align: 'right',
-                render: r => `<div>${fmtMoney(r.precio || 0)}</div><button type="button" class="btn btn-sm" data-cargo-pub="${r.id}">Simular cargo</button>`,
+                render: r => fmtMoney(r.precio || 0),
               },
               {
                 label: 'Stock MeLi',
@@ -829,14 +833,18 @@ export async function renderMeliView() {
               },
               {
                 label: 'Producto ERP',
+                render: r => (r.producto_id
+                  ? `<a href="/plantillas/${r.plantilla_id || ''}" data-link class="link-primary">${esc(r.local_nombre || r.plantilla_nombre || `#${r.producto_id}`)}</a>`
+                  : '<span class="badge badge-parcial">Sin vincular</span>'),
+              },
+              {
+                label: 'Acciones',
+                align: 'center',
                 render: r => {
-                  const label = r.producto_id
-                    ? `<a href="/plantillas/${r.plantilla_id || ''}" data-link class="link-primary">${esc(r.local_nombre || r.plantilla_nombre || `#${r.producto_id}`)}</a>`
-                    : '<span class="badge badge-parcial">Sin vincular</span>';
                   const unlinkBtn = r.producto_id
                     ? renderActionBtn({ icon: 'cancel', title: 'Desvincular producto', variant: 'danger', attrs: { 'data-desvincular-pub': r.id } })
                     : '';
-                  return `<div class="actions">${label} ${renderActionBtn({ icon: 'link', title: r.producto_id ? 'Cambiar vínculo' : 'Vincular producto', attrs: { 'data-vincular-pub': r.id } })}${unlinkBtn}</div>`;
+                  return `<div class="actions">${renderActionBtn({ icon: 'pay', title: 'Simular cargo', attrs: { 'data-cargo-pub': r.id } })} ${renderActionBtn({ icon: 'link', title: r.producto_id ? 'Cambiar vínculo' : 'Vincular producto', attrs: { 'data-vincular-pub': r.id } })}${unlinkBtn}</div>`;
                 },
               },
             ],

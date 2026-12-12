@@ -1,7 +1,11 @@
 import { api, toast } from '../../../lib/api.js';
-import { esc, fmtMoney, fmtDateAr } from '../../../lib/format.js';
+import { esc, fmtMoney, fmtDateAr, renderActionBtn } from '../../../lib/format.js';
 import { mountPageView, renderKpiStrip, renderDataTable, renderSpreadsheetTable, renderComboFlowChart, createModal } from '../../../lib/engine/index.js';
-import { RUBROS_MP, SENTIDOS_MP, ESTADOS_PAGO_MP } from '../../../lib/ssotConstants.js';
+import { RUBROS_MP, SENTIDOS_MP, ESTADOS_PAGO_MP, TIPOS_IMPUESTO } from '../../../lib/ssotConstants.js';
+import { navigate } from '../../../router.js';
+import { mountGlobalImpuestosSection, mountComprobanteContactoCombo, buildComprobanteCatalogMeta, syncComprobanteTotals } from '../../comercial/comprobanteFormHelper.js';
+import { quickCreateProveedor } from '../../contactos/components/quickCreateContacto.js';
+import { parseImpuestosIds } from '../../comercial/taxHelper.js';
 
 function fmtSigned(n) {
   const v = Number(n || 0);
@@ -691,13 +695,24 @@ export async function renderMpView() {
                   const cobroHtml = r.cobro_numero ? `<div class="muted text-sm">Cobro ${esc(r.cobro_numero)}</div>` : '';
                   const accionHtml = r.cobro_id
                     ? '<span class="badge badge-ok">Cobrado</span>'
-                    : (r.sentido === 'egreso'
-                      ? (r.pago_gasto_id
-                        ? `<span class="badge badge-ok">Gasto registrado</span>`
-                        : `<button type="button" class="btn btn-sm" data-mp-gasto="${r.id}">Cargar gasto</button>`)
-                      : `<button type="button" class="btn btn-sm" data-mp-cobro="${r.id}">${r.venta_id ? 'Cobrar' : 'Vincular'}</button>`);
+                    : (r.sentido === 'egreso' && r.pago_gasto_id
+                      ? '<span class="badge badge-ok">Gasto registrado</span>'
+                      : '');
                   const gastoHtml = r.gasto_pago_numero ? `<div class="muted text-sm">Pago gasto ${esc(r.gasto_pago_numero)}</div>` : '';
                   return `<div class="actions">${ventaHtml}${accionHtml}</div>${cobroHtml}${gastoHtml}`;
+                },
+              },
+              {
+                label: 'Acciones',
+                align: 'center',
+                render: r => {
+                  if (r.cobro_id) return '';
+                  if (r.sentido === 'egreso') {
+                    return r.pago_gasto_id
+                      ? ''
+                      : `<div class="actions">${renderActionBtn({ icon: 'pay', title: 'Cargar gasto desde la operación', attrs: { 'data-mp-gasto': r.id } })}</div>`;
+                  }
+                  return `<div class="actions">${renderActionBtn({ icon: r.venta_id ? 'collect' : 'link', title: r.venta_id ? 'Crear cobro desde el pago' : 'Vincular a una venta', attrs: { 'data-mp-cobro': r.id } })}</div>`;
                 },
               },
             ],
@@ -1045,25 +1060,12 @@ export async function renderMpView() {
         const openFacturaModal = () => {
           const modal = createModal({
             title: 'Cargar factura de servicio',
-            size: 'md',
+            size: 'lg',
             bodyHtml: `
               <form id="mp-factura-form" class="form-grid">
-                <div class="full muted text-sm">Cargá un comprobante por vez, tal como figura en el PDF: neto sin IVA, IVA y percepciones. Si la factura es de Mercado Libre/Envíos vas a ver dos comprobantes separados en el resumen mensual.</div>
-                <label>Concepto
-                  <select name="concepto">
-                    <option value="mp_comisiones">Comisiones Mercado Pago</option>
-                    <option value="meli_comisiones">Comisiones Mercado Libre</option>
-                    <option value="meli_envios">Envíos Mercado Libre</option>
-                    <option value="publicidad">Publicidad</option>
-                    <option value="software">Software y suscripciones</option>
-                    <option value="servicios">Servicios</option>
-                  </select>
-                </label>
+                <div class="full muted text-sm">Tal como figura en el PDF.</div>
                 <label>Proveedor
-                  <input type="text" name="proveedor_nombre" placeholder="Ej: Mercado Pago" required />
-                </label>
-                <label>CUIT del proveedor
-                  <input type="text" name="proveedor_cuit" placeholder="Opcional" />
+                  <div id="mp-factura-proveedor"></div>
                 </label>
                 <label>Fecha de emisión
                   <input type="date" name="fecha" required />
@@ -1071,22 +1073,8 @@ export async function renderMpView() {
                 <label>Número de factura
                   <input type="text" name="numero" placeholder="FA-A 0001-00000001" required />
                 </label>
-                <label>Período (AAAA-MM)
-                  <input type="text" name="periodo" placeholder="2026-11" />
-                </label>
-                <label>Neto sin IVA
-                  <input type="number" step="0.01" min="0" name="neto" required />
-                </label>
-                <label>Alícuota IVA %
-                  <select name="alicuota_iva">
-                    <option value="21">21%</option>
-                    <option value="10.5">10,5%</option>
-                    <option value="27">27%</option>
-                    <option value="0">Exento / 0%</option>
-                  </select>
-                </label>
-                <label>IVA $
-                  <input type="number" step="0.01" min="0" name="iva_monto" placeholder="Vacío = alícuota × neto" />
+                <label>Período
+                  <input type="month" name="periodo" />
                 </label>
                 <label>CAE
                   <input type="text" name="cae" placeholder="Opcional" />
@@ -1095,21 +1083,14 @@ export async function renderMpView() {
                   <input type="date" name="cae_vto" />
                 </label>
                 <label>Cancelar desde transitoria $
-                  <input type="number" step="0.01" min="0" name="transitoria_monto" placeholder="Vacío = neto si es comisión MP/MeLi" />
+                  <input type="number" step="0.01" min="0" name="transitoria_monto" placeholder="Vacío = neto · 0 = cobro bruto" />
                 </label>
-                <div class="full muted text-sm">Si los cobros ya debitaron comisiones a la transitoria, dejá vacío. Si el cobro entró bruto (Mercado Libre/WooCommerce), cargá 0 y el resto se cancela desde la cuenta de Mercado Pago.</div>
-                <div class="full"><h4>Percepciones del comprobante</h4><span class="muted text-sm">Completá solo las que figuran en el PDF. La jurisdicción permite imputarlas a la cuenta del impuesto configurado.</span></div>
-                ${[1, 2, 3].map(i => `
-                  <label>Percepción ${i} — nombre
-                    <input type="text" name="perc${i}_nombre" placeholder="Percepción IIBB CABA" />
-                  </label>
-                  <label>Jurisdicción
-                    <input type="text" name="perc${i}_jurisdiccion" placeholder="901" />
-                  </label>
-                  <label>Monto $
-                    <input type="number" step="0.01" min="0" name="perc${i}_monto" />
-                  </label>
-                `).join('')}
+                <div class="full">
+                  <h4>Ítems</h4>
+                  <div id="mp-items-sheet"></div>
+                </div>
+                <div class="full" id="mp-factura-imp-card"></div>
+                <div class="full" id="mp-factura-totales"></div>
                 <div class="full modal-footer">
                   <button type="button" class="btn btn-secondary" data-modal-close>Cancelar</button>
                   <button type="submit" class="btn btn-primary">Cargar factura</button>
@@ -1117,49 +1098,195 @@ export async function renderMpView() {
               </form>
             `,
             onMount: (el) => {
-              const conceptoSel = el.querySelector('[name="concepto"]');
-              const proveedorDefaults = {
-                mp_comisiones: { nombre: 'Mercado Pago', cuit: '' },
-                meli_comisiones: { nombre: 'MercadoLibre S.R.L.', cuit: '30-70308853-4' },
-                meli_envios: { nombre: 'Meli Log S.R.L.', cuit: '30-71568605-4' },
-                publicidad: { nombre: '', cuit: '' },
-                software: { nombre: '', cuit: '' },
-                servicios: { nombre: '', cuit: '' },
+              let proveedorSel = null;
+              const facturaItems = [{
+                descripcion: '',
+                precio_unitario: 0,
+                impuestos_ids: [],
+                alicuota_iva: 21,
+                subtotal: 0,
+              }];
+              const facturaImpuestos = [];
+              let impCatalogMapRef = new Map();
+              let impCatalogOptionsRef = [];
+              let defaultIvaImpRef = null;
+              const actualizarTotales = () => {
+                syncComprobanteTotals(el.querySelector('#mp-factura-totales'), facturaItems, impCatalogMapRef, { extraImpuestos: facturaImpuestos });
               };
-              const aplicarProveedor = () => {
-                const def = proveedorDefaults[conceptoSel?.value] || {};
-                const nombreInp = el.querySelector('[name="proveedor_nombre"]');
-                const cuitInp = el.querySelector('[name="proveedor_cuit"]');
-                if (def.nombre && nombreInp) nombreInp.value = def.nombre;
-                if (def.cuit && cuitInp) cuitInp.value = def.cuit;
+              const renderItemsSheet = () => {
+                renderSpreadsheetTable(el.querySelector('#mp-items-sheet'), {
+                  rows: facturaItems,
+                  compact: true,
+                  showDirty: false,
+                  addRowLabel: '+ Agregar Ítem',
+                  emptyText: 'Sin ítems cargados.',
+                  columns: [
+                    {
+                      key: 'descripcion',
+                      label: 'Descripción',
+                      type: 'text',
+                      editable: () => true,
+                      recomputeOnRowChange: true,
+                    },
+                    {
+                      key: 'precio_unitario',
+                      label: 'Precio',
+                      type: 'number',
+                      step: 0.01,
+                      min: 0,
+                      align: 'right',
+                      editable: () => true,
+                      recomputeOnRowChange: true,
+                      parse: v => Math.max(0, Number(v) || 0),
+                      render: l => fmtMoney(l.precio_unitario),
+                    },
+                    {
+                      key: 'impuestos_ids',
+                      label: 'Impuestos',
+                      type: 'chips',
+                      placeholder: 'Sin impuestos...',
+                      editable: () => true,
+                      recomputeOnRowChange: true,
+                      options: impCatalogOptionsRef,
+                      getValue: l => parseImpuestosIds(l.impuestos_ids ?? l.impuestos_json).map(String),
+                      render: l => {
+                        const ids = parseImpuestosIds(l.impuestos_ids ?? l.impuestos_json);
+                        if (!ids.length) return '<span class="muted">-</span>';
+                        return ids.map(iid => {
+                          const imp = impCatalogMapRef.get(iid);
+                          return `<span class="badge badge-muted sx-4aa43e">${esc(imp ? `${imp.nombre} ${imp.alicuota}%` : `#${iid}`)}</span>`;
+                        }).join('');
+                      },
+                    },
+                    {
+                      key: 'subtotal',
+                      label: 'Subtotal',
+                      type: 'readonly',
+                      align: 'right',
+                      nowrap: true,
+                      render: l => `<strong>${fmtMoney(l.subtotal || 0)}</strong>`,
+                    },
+                  ],
+                  defaultNewRow: () => ({
+                    descripcion: '',
+                    precio_unitario: 0,
+                    impuestos_ids: defaultIvaImpRef ? [String(defaultIvaImpRef.id)] : [],
+                    alicuota_iva: Number(defaultIvaImpRef?.alicuota_defecto || 21),
+                    subtotal: 0,
+                  }),
+                  onCreateRow: ({ row }) => {
+                    if (!String(row.descripcion || '').trim()) return false;
+                    const { __isNew, ...cleanRow } = row;
+                    cleanRow.subtotal = Number(Number(cleanRow.precio_unitario || 0).toFixed(2));
+                    facturaItems.push(cleanRow);
+                    actualizarTotales();
+                    renderItemsSheet();
+                    return false;
+                  },
+                  onDeleteRow: (_row, idx) => {
+                    facturaItems.splice(idx, 1);
+                    renderItemsSheet();
+                    actualizarTotales();
+                  },
+                  onCellChange: ({ rowIndex, key }) => {
+                    const row = facturaItems[rowIndex];
+                    if (row) {
+                      if (key === 'impuestos_ids') {
+                        const ids = parseImpuestosIds(row.impuestos_ids);
+                        const ivaChip = ids.map(id => impCatalogMapRef.get(id)).find(i => i?.tipo === TIPOS_IMPUESTO.IVA);
+                        row.alicuota_iva = ivaChip ? Number(ivaChip.alicuota ?? ivaChip.alicuota_defecto ?? 0) : 0;
+                      }
+                      row.subtotal = Number(Number(row.precio_unitario || 0).toFixed(2));
+                    }
+                    actualizarTotales();
+                  },
+                });
               };
-              conceptoSel?.addEventListener('change', aplicarProveedor);
-              aplicarProveedor();
+              renderItemsSheet();
+              loadSafe('/api/impuestos?solo_activos=1&aplica_a=compras', []).then(list => {
+                const cfgList = Array.isArray(list) ? list : [];
+                const meta = buildComprobanteCatalogMeta(cfgList, 21, { aplicaA: 'compras' });
+                impCatalogMapRef = meta.impCatalogMap;
+                impCatalogOptionsRef = meta.impCatalogOptions;
+                defaultIvaImpRef = meta.defaultIvaImp;
+                if (meta.defaultIvaImp) {
+                  facturaItems.forEach(l => {
+                    l.impuestos_ids = [String(meta.defaultIvaImp.id)];
+                    l.alicuota_iva = Number(meta.defaultIvaImp.alicuota_defecto || 21);
+                  });
+                }
+                renderItemsSheet();
+                mountGlobalImpuestosSection(el.querySelector('#mp-factura-imp-card'), {
+                  impuestos: facturaImpuestos,
+                  otrosImpuestosConfig: cfgList,
+                  editable: true,
+                  aplicaA: 'compras',
+                  getContactoId: () => proveedorSel?.id || null,
+                  getLineas: () => facturaItems.map(l => ({
+                    subtotal: Number(l.subtotal || 0),
+                    alicuota_iva: Number(l.alicuota_iva || 0),
+                  })),
+                  getCaracter: () => 'fiscal',
+                  getTipoComprobante: () => 'FA-A',
+                  onTotalsChange: () => actualizarTotales(),
+                });
+                actualizarTotales();
+              });
+              loadSafe('/api/contactos?es_proveedor=1', []).then(list => {
+                const provs = Array.isArray(list) ? list : [];
+                const precargado = provs.find(c => ['30703088534', '30715686054'].includes(String(c.cuit || '').replace(/\D+/g, '')))
+                  || provs.find(c => /mercado\s*pago/i.test(c.nombre || ''))
+                  || null;
+                if (precargado) proveedorSel = precargado;
+                mountComprobanteContactoCombo(el.querySelector('#mp-factura-proveedor'), {
+                  name: 'proveedor_id',
+                  value: precargado ? String(precargado.id) : '',
+                  placeholder: 'Buscar o crear proveedor...',
+                  contactos: provs,
+                  quickCreateFn: (q) => quickCreateProveedor(q, { es_taller: false }),
+                  onCreated: (created) => { proveedorSel = created.raw || null; },
+                  onSelect: (it) => { proveedorSel = it?.raw || null; },
+                });
+              });
               el.querySelector('[data-modal-close]')?.addEventListener('click', () => modal.close());
               el.querySelector('#mp-factura-form')?.addEventListener('submit', async (ev) => {
                 ev.preventDefault();
                 const fd = new FormData(ev.target);
-                const percepciones = [1, 2, 3]
-                  .map(i => ({
-                    nombre: String(fd.get(`perc${i}_nombre`) || '').trim(),
-                    jurisdiccion_codigo: String(fd.get(`perc${i}_jurisdiccion`) || '').trim(),
-                    monto: Number(fd.get(`perc${i}_monto`) || 0),
-                  }))
-                  .filter(p => p.monto > 0)
-                  .map(p => ({ ...p, nombre: p.nombre || 'Percepción IIBB' }));
+                const items = facturaItems
+                  .filter(it => Number(it.precio_unitario) > 0)
+                  .map(it => ({
+                    descripcion: String(it.descripcion || '').trim() || 'Ítem de factura',
+                    cantidad: 1,
+                    precio_unitario: Number(it.precio_unitario || 0),
+                    alicuota_iva: Number(it.alicuota_iva || 0),
+                  }));
+                const cuitProv = String(proveedorSel?.cuit || '').replace(/\D+/g, '');
+                const conceptoDerivado = cuitProv === '30703088534'
+                  ? 'meli_comisiones'
+                  : cuitProv === '30715686054'
+                    ? 'meli_envios'
+                    : 'mp_comisiones';
+                const percepciones = facturaImpuestos
+                  .filter(p => Number(p.monto || 0) > 0)
+                  .map(p => ({
+                    impuesto_id: p.impuesto_id ? Number(p.impuesto_id) : undefined,
+                    nombre: p.nombre || 'Percepción',
+                    tipo: p.tipo || TIPOS_IMPUESTO.PERCEPCION,
+                    alicuota: Number(p.alicuota || 0),
+                    monto: Number(p.monto || 0),
+                  }));
                 try {
                   const res = await api('/api/mercadopago/facturas/cargar', {
                     method: 'POST',
                     body: JSON.stringify({
-                      concepto: fd.get('concepto'),
-                      proveedor_nombre: fd.get('proveedor_nombre'),
-                      proveedor_cuit: fd.get('proveedor_cuit') || undefined,
+                      concepto: conceptoDerivado,
+                      proveedor_id: proveedorSel?.id || undefined,
+                      proveedor_nombre: proveedorSel?.nombre || undefined,
+                      proveedor_cuit: proveedorSel?.cuit || undefined,
                       fecha: fd.get('fecha'),
                       numero: fd.get('numero'),
                       periodo: fd.get('periodo') || undefined,
-                      neto: Number(fd.get('neto')),
-                      alicuota_iva: Number(fd.get('alicuota_iva')),
-                      iva_monto: fd.get('iva_monto') ? Number(fd.get('iva_monto')) : undefined,
+                      items,
                       cae: fd.get('cae') || undefined,
                       cae_vto: fd.get('cae_vto') || undefined,
                       percepciones,
@@ -1169,8 +1296,7 @@ export async function renderMpView() {
                   });
                   modal.close();
                   toast(`Factura cargada como compra #${res.compra_id} por ${fmtMoney(res.total)}`);
-                  state = await loadAll();
-                  draw();
+                  navigate(`/compras/${res.compra_id}`);
                 } catch (err) { toast(err.message, true); }
               });
             },
@@ -1184,8 +1310,8 @@ export async function renderMpView() {
             size: 'sm',
             bodyHtml: `
               <form id="mp-constancias-form" class="form-grid">
-                <label>Período (AAAA-MM)
-                  <input type="text" name="periodo" placeholder="2026-11" required />
+                <label>Período
+                  <input type="month" name="periodo" required />
                 </label>
                 <label>Código de jurisdicción
                   <input type="text" name="jurisdiccion_codigo" placeholder="Ej: 901 (CABA)" required />
