@@ -1,6 +1,6 @@
 import { api, toast } from '../../../lib/api.js';
-import { esc, fmtMoney, fmtNum, renderActionBtn } from '../../../lib/format.js';
-import { mountPageView, renderKpiStrip, renderDataTable, renderSpreadsheetTable, createModal } from '../../../lib/engine/index.js';
+import { esc, fmtMoney, fmtNum, fmtDateAr, renderActionBtn } from '../../../lib/format.js';
+import { mountPageView, renderKpiStrip, renderDataTable, renderSpreadsheetTable, renderComboFlowChart, createModal } from '../../../lib/engine/index.js';
 
 function estadoBadge(estado) {
   const s = String(estado || '').toLowerCase();
@@ -88,6 +88,8 @@ export async function renderMeliView() {
   let pubStatusFilter = '';
   let pubLinkFilter = '';
   let pubQuickFilter = 'all';
+  let anaDesde = '';
+  let anaHasta = '';
 
   const loadAll = async () => {
     const [config, ordenes, publicaciones, logs, diarios, cuentas, metodosPago, listasPrecios, ubicaciones, productos, analytics] = await Promise.all([
@@ -137,22 +139,29 @@ export async function renderMeliView() {
 
     const analiticaTabHtml = `
       <div id="meli-analytics-kpis" class="mb-3"></div>
+      <div id="meli-ana-chart" class="mb-3"></div>
       <div class="card mb-3">
         <div class="card-header">
           <div>
             <h2>Alertas Operativas</h2>
-            <span class="muted text-sm">Órdenes pagas sin cobro, sin venta creada, productos sin vincular y errores de sincronización.</span>
+            <span class="muted text-sm">Órdenes pagas sin cobro, sin venta creada, productos sin vincular y errores de sincronización. Sin fechas se muestran los últimos 30 días con datos.</span>
           </div>
           <div class="actions">
+            <label class="text-sm">Desde <input type="date" id="meli-ana-desde" value="${esc(anaDesde)}" aria-label="Fecha desde" /></label>
+            <label class="text-sm">Hasta <input type="date" id="meli-ana-hasta" value="${esc(anaHasta)}" aria-label="Fecha hasta" /></label>
             <button type="button" class="btn btn-secondary" id="meli-ana-refresh">Actualizar analítica</button>
           </div>
         </div>
-        <div class="actions">
+        <div class="actions" id="meli-analytics-alerts">
           <span class="badge badge-warn">Sin cobro asociado: ${analytics?.alertas?.sin_cobro_count || 0}</span>
           <span class="badge badge-warn">Sin venta creada: ${analytics?.alertas?.sin_venta_count || 0}</span>
           <span class="badge badge-warn">Requieren vincular producto: ${analytics?.alertas?.sin_vincular_count || 0}</span>
           <span class="badge badge-danger">Errores de sincronización: ${analytics?.alertas?.error_count || 0}</span>
         </div>
+      </div>
+      <div class="card mb-3">
+        <div class="card-header"><h3>Detalle diario</h3></div>
+        <div id="meli-ana-serie-sheet"></div>
       </div>
       <div class="form-grid">
         <div class="card">
@@ -370,14 +379,60 @@ export async function renderMeliView() {
         { id: 'config', label: 'Configuración', html: configTabHtml },
       ],
       onAfterMount: () => {
+        const deltaSub = (ana) => {
+          const pct = ana?.comparativo?.variacion_pct;
+          if (pct === null || pct === undefined) return 'Sin datos del período anterior';
+          const n = Number(pct);
+          return `${n > 0 ? '+' : ''}${n.toFixed(1).replace('.', ',')}% vs período anterior`;
+        };
+
         const renderAnalyticsSection = (ana) => {
           const k = ana?.kpis || {};
           renderKpiStrip(root.querySelector('#meli-analytics-kpis'), [
-            { label: 'Facturación MeLi', value: fmtMoney(k.facturacion_total || 0), tone: 'primary' },
+            { label: 'Facturación MeLi', value: fmtMoney(k.facturacion_total || 0), tone: 'primary', sub: deltaSub(ana) },
             { label: 'Órdenes pagas', value: fmtNum(k.ordenes_pagas || 0), sub: `${fmtNum(k.total_ordenes || 0)} totales` },
             { label: 'Ticket promedio', value: fmtMoney(k.ticket_promedio || 0) },
             { label: 'Cobradas', value: fmtNum(k.cobrados_count || 0), sub: `Comisiones: ${fmtMoney(k.comisiones_total || 0)}` },
           ]);
+          const alertsHost = root.querySelector('#meli-analytics-alerts');
+          if (alertsHost) {
+            const a = ana?.alertas || {};
+            alertsHost.innerHTML = `
+              <span class="badge badge-warn">Sin cobro asociado: ${a.sin_cobro_count || 0}</span>
+              <span class="badge badge-warn">Sin venta creada: ${a.sin_venta_count || 0}</span>
+              <span class="badge badge-warn">Requieren vincular producto: ${a.sin_vincular_count || 0}</span>
+              <span class="badge badge-danger">Errores de sincronización: ${a.error_count || 0}</span>`;
+          }
+          let acumulado = 0;
+          const chartSeries = (ana?.serie_diaria || []).map(r => {
+            acumulado = Number((acumulado + Number(r.facturacion || 0)).toFixed(2));
+            return {
+              label: fmtDateAr(r.fecha) || r.fecha,
+              entradas: Number(r.facturacion || 0),
+              salidas: Number(r.comisiones || 0) + Number(r.envios || 0),
+              saldo: acumulado,
+            };
+          });
+          renderComboFlowChart(root.querySelector('#meli-ana-chart'), {
+            series: chartSeries,
+            formatValue: (v) => fmtMoney(v),
+            title: 'Evolución diaria de facturación',
+            subtitle: 'Barras: facturación (+) y comisiones + envíos (−). Línea: facturación acumulada del período.',
+            showMinLine: false,
+            emptyText: 'Sin datos en el período seleccionado.',
+          });
+          renderSpreadsheetTable(root.querySelector('#meli-ana-serie-sheet'), {
+            rows: ana?.serie_diaria || [],
+            compact: true,
+            readOnly: true,
+            columns: [
+              { key: 'fecha', label: 'Fecha', width: 110, render: r => esc(fmtDateAr(r.fecha) || r.fecha) },
+              { key: 'count', label: 'Órdenes', width: 80, align: 'right' },
+              { key: 'facturacion', label: 'Facturación', width: 120, align: 'right', render: r => fmtMoney(r.facturacion) },
+              { key: 'comisiones', label: 'Comisiones', width: 110, align: 'right', render: r => fmtMoney(r.comisiones) },
+              { key: 'envios', label: 'Envíos', width: 110, align: 'right', render: r => fmtMoney(r.envios) },
+            ],
+          });
           renderSpreadsheetTable(root.querySelector('#meli-ana-productos-sheet'), {
             rows: ana?.top_productos || [],
             compact: true,
@@ -411,10 +466,17 @@ export async function renderMeliView() {
           });
         };
         renderAnalyticsSection(analytics);
-        root.querySelector('#meli-ana-refresh')?.addEventListener('click', async () => {
-          state = await loadAll();
-          draw();
-        });
+        const cargarAnaliticaMeli = async () => {
+          const params = new URLSearchParams();
+          if (anaDesde) params.set('desde', anaDesde);
+          if (anaHasta) params.set('hasta', anaHasta);
+          const qsStr = params.toString();
+          const fresh = await api(`/api/meli/analytics${qsStr ? `?${qsStr}` : ''}`).catch(() => null);
+          if (fresh) renderAnalyticsSection(fresh);
+        };
+        root.querySelector('#meli-ana-refresh')?.addEventListener('click', cargarAnaliticaMeli);
+        root.querySelector('#meli-ana-desde')?.addEventListener('change', (e) => { anaDesde = e.target.value; cargarAnaliticaMeli(); });
+        root.querySelector('#meli-ana-hasta')?.addEventListener('change', (e) => { anaHasta = e.target.value; cargarAnaliticaMeli(); });
 
         const ordHost = root.querySelector('#meli-ordenes-table');
         const renderOrdenesTable = () => {

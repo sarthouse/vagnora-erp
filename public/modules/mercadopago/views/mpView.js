@@ -1,6 +1,6 @@
 import { api, toast } from '../../../lib/api.js';
 import { esc, fmtMoney, fmtDateAr } from '../../../lib/format.js';
-import { mountPageView, renderKpiStrip, renderDataTable, renderSpreadsheetTable, createModal } from '../../../lib/engine/index.js';
+import { mountPageView, renderKpiStrip, renderDataTable, renderSpreadsheetTable, renderComboFlowChart, createModal } from '../../../lib/engine/index.js';
 import { RUBROS_MP, SENTIDOS_MP, ESTADOS_PAGO_MP } from '../../../lib/ssotConstants.js';
 
 function fmtSigned(n) {
@@ -50,6 +50,8 @@ export async function renderMpView() {
   let pagoEstado = '';
   let pagoSearch = '';
   let selectedCuentaId = Number(localStorage.getItem('mp_cuenta_id') || 0) || null;
+  let anaDesde = '';
+  let anaHasta = '';
 
   const loadSafe = async (path, fallback) => {
     try {
@@ -105,17 +107,20 @@ export async function renderMpView() {
 
     const analiticaTabHtml = `
       <div id="mp-analytics-kpis" class="mb-3"></div>
+      <div id="mp-ana-chart" class="mb-3"></div>
       <div class="card mb-3">
         <div class="card-header">
           <div>
             <h2>Alertas Operativas</h2>
-            <span class="muted text-sm">Ingresos sin venta vinculada, con venta pero sin cobro, y gastos pagos desde la cuenta.</span>
+            <span class="muted text-sm">Ingresos sin venta vinculada, con venta pero sin cobro, y gastos pagos desde la cuenta. Sin fechas se muestran los últimos 30 días con datos.</span>
           </div>
           <div class="actions">
+            <label class="text-sm">Desde <input type="date" id="mp-ana-desde" value="${esc(anaDesde)}" aria-label="Fecha desde" /></label>
+            <label class="text-sm">Hasta <input type="date" id="mp-ana-hasta" value="${esc(anaHasta)}" aria-label="Fecha hasta" /></label>
             <button type="button" class="btn btn-secondary" id="mp-ana-refresh">Actualizar analítica</button>
           </div>
         </div>
-        <div class="actions">
+        <div class="actions" id="mp-analytics-alerts">
           <span class="badge badge-warn">Sin vincular a una venta: ${analytics?.alertas?.sin_vincular_count || 0}</span>
           <span class="badge badge-warn">Con venta pero sin cobro: ${analytics?.alertas?.sin_cobro_count || 0}</span>
           <span class="badge">Gastos pagos (egresos): ${analytics?.alertas?.egresos_count || 0}</span>
@@ -336,14 +341,49 @@ export async function renderMpView() {
         { id: 'config', label: 'Configuración', html: configTabHtml },
       ],
       onAfterMount: () => {
+        const deltaSub = (ana) => {
+          const pct = ana?.comparativo?.variacion_pct;
+          if (pct === null || pct === undefined) return 'Sin datos del período anterior';
+          const n = Number(pct);
+          return `${n > 0 ? '+' : ''}${n.toFixed(1).replace('.', ',')}% vs período anterior`;
+        };
+
         const renderAnalyticsSection = (ana) => {
           const k = ana?.kpis || {};
           renderKpiStrip(root.querySelector('#mp-analytics-kpis'), [
-            { label: 'Bruto MP', value: fmtMoney(k.bruto_total || 0), tone: 'primary' },
+            { label: 'Bruto MP', value: fmtMoney(k.bruto_total || 0), tone: 'primary', sub: deltaSub(ana) },
             { label: 'Neto recibido', value: fmtMoney(k.neto_total || 0), tone: 'ok', sub: `${fmtSigned(-(k.deducciones_total || 0))} deducciones` },
             { label: 'Ticket promedio', value: fmtMoney(k.ticket_promedio || 0) },
             { label: 'Gastos pagos', value: fmtMoney(k.gastos_egresos_total || 0), sub: `${k.operaciones_egreso || 0} egresos` },
           ]);
+          const alertsHost = root.querySelector('#mp-analytics-alerts');
+          if (alertsHost) {
+            const a = ana?.alertas || {};
+            alertsHost.innerHTML = `
+              <span class="badge badge-warn">Sin vincular a una venta: ${a.sin_vincular_count || 0}</span>
+              <span class="badge badge-warn">Con venta pero sin cobro: ${a.sin_cobro_count || 0}</span>
+              <span class="badge">Gastos pagos (egresos): ${a.egresos_count || 0}</span>`;
+          }
+          let acumuladoNeto = 0;
+          const chartSeries = (ana?.serie_diaria || []).map(r => {
+            const brutoDia = Number(r.bruto || 0);
+            const netoDia = Number(r.neto || 0);
+            acumuladoNeto = Number((acumuladoNeto + netoDia).toFixed(2));
+            return {
+              label: fmtDateAr(r.fecha) || r.fecha,
+              entradas: brutoDia,
+              salidas: Number((brutoDia - netoDia).toFixed(2)),
+              saldo: acumuladoNeto,
+            };
+          });
+          renderComboFlowChart(root.querySelector('#mp-ana-chart'), {
+            series: chartSeries,
+            formatValue: (v) => fmtMoney(v),
+            title: 'Evolución diaria de ingresos',
+            subtitle: 'Barras: bruto (+) y deducciones (−). Línea: neto acumulado del período.',
+            showMinLine: false,
+            emptyText: 'Sin datos en el período seleccionado.',
+          });
           renderSpreadsheetTable(root.querySelector('#mp-ana-medios-sheet'), {
             rows: ana?.por_medio || [],
             compact: true,
@@ -379,10 +419,18 @@ export async function renderMpView() {
           });
         };
         renderAnalyticsSection(analytics);
-        root.querySelector('#mp-ana-refresh')?.addEventListener('click', async () => {
-          state = await loadAll();
-          draw();
-        });
+        const cargarAnaliticaMp = async () => {
+          const params = new URLSearchParams();
+          if (cuentaActivaId) params.set('cuenta_id', cuentaActivaId);
+          if (anaDesde) params.set('desde', anaDesde);
+          if (anaHasta) params.set('hasta', anaHasta);
+          const qsStr = params.toString();
+          const fresh = await loadSafe(`/api/mercadopago/analytics${qsStr ? `?${qsStr}` : ''}`, null);
+          if (fresh) renderAnalyticsSection(fresh);
+        };
+        root.querySelector('#mp-ana-refresh')?.addEventListener('click', cargarAnaliticaMp);
+        root.querySelector('#mp-ana-desde')?.addEventListener('change', (e) => { anaDesde = e.target.value; cargarAnaliticaMp(); });
+        root.querySelector('#mp-ana-hasta')?.addEventListener('change', (e) => { anaHasta = e.target.value; cargarAnaliticaMp(); });
 
         const movHost = root.querySelector('#mp-movimientos-table');
         const renderMovimientos = () => {

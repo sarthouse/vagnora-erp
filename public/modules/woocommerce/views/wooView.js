@@ -1,5 +1,5 @@
 import { api, toast } from '../../../lib/api.js';
-import { esc, fmtMoney, fmtNum } from '../../../lib/format.js';
+import { esc, fmtMoney, fmtNum, fmtDateAr } from '../../../lib/format.js';
 import { renderActionBtn } from '../../../lib/icons.js';
 import { mountCombobox } from '../../../lib/autocomplete.js';
 import {
@@ -10,6 +10,7 @@ import {
   createModal,
   showConfirmModal,
   showFormModal,
+  renderComboFlowChart,
 } from '../../../lib/engine/index.js';
 
 function renderOrderBadges(r) {
@@ -547,6 +548,8 @@ async function openMockImportModal(onDone) {
 
 export async function renderWooView() {
   const root = document.getElementById('app-view');
+  let anaDesde = '';
+  let anaHasta = '';
   const selectedTiendaId = Number(new URLSearchParams(window.location.search).get('tienda_id') || localStorage.getItem('woo_tienda_id') || 0) || null;
   const qs = selectedTiendaId ? `?tienda_id=${selectedTiendaId}` : '';
   const qsAmp = selectedTiendaId ? `&tienda_id=${selectedTiendaId}` : '';
@@ -603,13 +606,16 @@ export async function renderWooView() {
 
   const analiticaHtml = `
     <div id="woo-analytics-kpis" class="mb-3"></div>
+    <div id="woo-ana-chart" class="mb-3"></div>
     <div class="card mb-3">
       <div class="card-header">
         <div>
           <h2>Alertas Operativas</h2>
-          <span class="muted text-sm">Reservas/backorders, errores de sincronización y SKUs sin vínculo en ERP.</span>
+          <span class="muted text-sm">Reservas/backorders, errores de sincronización y SKUs sin vínculo en ERP. Sin fechas se muestran los últimos 30 días con datos.</span>
         </div>
         <div class="actions">
+          <label class="text-sm">Desde <input type="date" id="woo-ana-desde" value="${esc(anaDesde)}" aria-label="Fecha desde" /></label>
+          <label class="text-sm">Hasta <input type="date" id="woo-ana-hasta" value="${esc(anaHasta)}" aria-label="Fecha hasta" /></label>
           <label class="text-sm"><input type="checkbox" id="woo-ana-incluir-mock" /> Incluir pedidos de ejemplo</label>
           <button type="button" class="btn btn-secondary" id="woo-ana-refresh">Actualizar Analítica</button>
         </div>
@@ -620,6 +626,10 @@ export async function renderWooView() {
         <span class="badge badge-warn">Sin cobro asociado: ${analytics.alertas?.sin_cobro_count || 0}</span>
         <span class="badge">SKUs sin mapear: ${analytics.alertas?.skus_sin_mapear_count || 0}</span>
       </div>
+    </div>
+    <div class="card mb-3">
+      <div class="card-header"><h3>Detalle diario</h3></div>
+      <div id="woo-ana-serie-sheet"></div>
     </div>
     <div class="form-grid">
       <div class="card">
@@ -918,14 +928,60 @@ export async function renderWooView() {
       { id: 'config', label: 'Configuración', html: configHtml },
     ],
     onAfterMount: () => {
+      const deltaSub = (ana) => {
+        const pct = ana?.comparativo?.variacion_pct;
+        if (pct === null || pct === undefined) return 'Sin datos del período anterior';
+        const n = Number(pct);
+        return `${n > 0 ? '+' : ''}${n.toFixed(1).replace('.', ',')}% vs período anterior`;
+      };
+
       const renderAnalyticsSection = (ana) => {
         const k = ana.kpis || {};
         renderKpiStrip(root.querySelector('#woo-analytics-kpis'), [
-          { label: 'Facturación Woo', value: fmtMoney(k.facturacion_total || 0), tone: 'primary' },
+          { label: 'Facturación Woo', value: fmtMoney(k.facturacion_total || 0), tone: 'primary', sub: deltaSub(ana) },
           { label: 'Pedidos Totales', value: fmtNum(k.total_pedidos || 0), sub: `${k.pedidos_vigentes || 0} vig. · ${k.pedidos_historicos || 0} hist.` },
           { label: 'Ticket Promedio', value: fmtMoney(k.ticket_promedio || 0) },
           { label: 'Cobrados', value: fmtNum(k.cobrados_count || 0), sub: `Envíos: ${fmtMoney(k.envios_total || 0)}` },
         ]);
+        const alertsHost = root.querySelector('#woo-analytics-alerts');
+        if (alertsHost) {
+          const a = ana.alertas || {};
+          alertsHost.innerHTML = `
+            <span class="badge badge-warn">Backorder / Reserva: ${a.backorder_count || 0}</span>
+            <span class="badge badge-danger">Errores de sync: ${a.error_count || 0}</span>
+            <span class="badge badge-warn">Sin cobro asociado: ${a.sin_cobro_count || 0}</span>
+            <span class="badge">SKUs sin mapear: ${a.skus_sin_mapear_count || 0}</span>`;
+        }
+        let acumulado = 0;
+        const chartSeries = (ana.serie_diaria || []).map(r => {
+          acumulado = Number((acumulado + Number(r.facturacion || 0)).toFixed(2));
+          return {
+            label: fmtDateAr(r.fecha) || r.fecha,
+            entradas: Number(r.facturacion || 0),
+            salidas: Number(r.envios || 0) + Number(r.descuentos || 0),
+            saldo: acumulado,
+          };
+        });
+        renderComboFlowChart(root.querySelector('#woo-ana-chart'), {
+          series: chartSeries,
+          formatValue: (v) => fmtMoney(v),
+          title: 'Evolución diaria de facturación',
+          subtitle: 'Barras: facturación (+) y envíos + descuentos (−). Línea: facturación acumulada del período.',
+          showMinLine: false,
+          emptyText: 'Sin datos en el período seleccionado.',
+        });
+        renderSpreadsheetTable(root.querySelector('#woo-ana-serie-sheet'), {
+          rows: ana.serie_diaria || [],
+          compact: true,
+          readOnly: true,
+          columns: [
+            { key: 'fecha', label: 'Fecha', width: 110, render: r => esc(fmtDateAr(r.fecha) || r.fecha) },
+            { key: 'count', label: 'Pedidos', width: 80, align: 'right' },
+            { key: 'facturacion', label: 'Facturación', width: 120, align: 'right', render: r => fmtMoney(r.facturacion) },
+            { key: 'envios', label: 'Envíos', width: 110, align: 'right', render: r => fmtMoney(r.envios) },
+            { key: 'descuentos', label: 'Descuentos', width: 110, align: 'right', render: r => fmtMoney(r.descuentos) },
+          ],
+        });
         renderSpreadsheetTable(root.querySelector('#woo-ana-productos-sheet'), {
           rows: ana.top_productos || [],
           compact: true,
@@ -961,11 +1017,19 @@ export async function renderWooView() {
 
       renderAnalyticsSection(analytics);
 
-      root.querySelector('#woo-ana-refresh')?.addEventListener('click', async () => {
+      const cargarAnaliticaWoo = async () => {
         const incluirMock = root.querySelector('#woo-ana-incluir-mock')?.checked ? '1' : '0';
-        const fresh = await api(`/api/woo/analytics?incluir_mock=${incluirMock}${selectedTiendaId ? `&tienda_id=${selectedTiendaId}` : (config?.id ? `&tienda_id=${config.id}` : '')}`);
-        renderAnalyticsSection(fresh);
-      });
+        const params = new URLSearchParams({ incluir_mock: incluirMock });
+        if (anaDesde) params.set('desde', anaDesde);
+        if (anaHasta) params.set('hasta', anaHasta);
+        const tid = selectedTiendaId || config?.id;
+        if (tid) params.set('tienda_id', tid);
+        const fresh = await api(`/api/woo/analytics?${params}`).catch(() => null);
+        if (fresh) renderAnalyticsSection(fresh);
+      };
+      root.querySelector('#woo-ana-refresh')?.addEventListener('click', cargarAnaliticaWoo);
+      root.querySelector('#woo-ana-desde')?.addEventListener('change', (e) => { anaDesde = e.target.value; cargarAnaliticaWoo(); });
+      root.querySelector('#woo-ana-hasta')?.addEventListener('change', (e) => { anaHasta = e.target.value; cargarAnaliticaWoo(); });
 
       let wooPedPill = 'all';
       let wooPedSearch = '';
