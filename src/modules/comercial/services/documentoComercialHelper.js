@@ -102,6 +102,25 @@ export function sanitizeDocumentoLineas(lineas, {
   }).filter(l => l.producto_id || l.descripcion || l.cantidad > 0 || l.subtotal !== 0);
 }
 
+/**
+ * Unicidad de numeración comercial: mismo (tipo, punto de venta, número) no
+ * puede repetirse dentro de la empresa (los repos ya acotan por empresa).
+ * Hay además un índice único parcial en DB como respaldo.
+ */
+export function assertNumeroDocumentoLibre(repo, { tipo_comprobante = '', punto_venta = '', numero = '', excludeId = null } = {}) {
+  const num = String(numero || '').trim();
+  if (!num) return;
+  const q = repo.query()
+    .where('tipo_comprobante', String(tipo_comprobante || ''))
+    .where('punto_venta', String(punto_venta || ''))
+    .where('numero', num);
+  if (excludeId) q.where('id', '!=', Number(excludeId));
+  const ex = q.get();
+  if (ex) {
+    throw new Error(`Ya existe un comprobante ${String(tipo_comprobante || '').toUpperCase()} ${num} cargado (ID #${ex.id}). Revisá la numeración.`);
+  }
+}
+
 export function sanitizeDocumentoImpuestos(impuestos, neto) {
   if (!Array.isArray(impuestos)) return [];
   return impuestos.map(imp => {

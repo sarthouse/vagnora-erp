@@ -14,7 +14,7 @@ import { MODELS } from '../../../db/models.js';
 import { getNextNumeroDocumento, resolveNumeroDocumento } from '../../base/services/configService.js';
 import { crearImputacion, getFacturaImputado } from '../../tesoreria/services/imputacionService.js';
 import { calcularFechaVencimiento, getContactoCondiciones, resolverPrecioCompra } from '../../comercial/services/condicionesComercialesService.js';
-import { sanitizeDocumentoLineas, computeDocumentoTotales, validateLineasImpuestos } from '../../comercial/services/documentoComercialHelper.js';
+import { sanitizeDocumentoLineas, computeDocumentoTotales, validateLineasImpuestos, assertNumeroDocumentoLibre } from '../../comercial/services/documentoComercialHelper.js';
 import { registerDomainSubscribers } from '../../domainEvents.js';
 import { getPlantillaForProducto } from './compraEfectosHelper.js';
 import { resolveNotaTipoFromOrigen, extractLetraComprobante, normalizeMoneda } from '../../afip/services/fiscalRules.js';
@@ -248,6 +248,7 @@ export class CompraService {
   if (caracter === 'fiscal' && estado === ESTADOS_COMPRA.CONFIRMADO && !numero) {
     throw new Error('Ingresá el número de comprobante del proveedor');
   }
+  assertNumeroDocumentoLibre(compraRepo, { tipo_comprobante: tipoComprobante, punto_venta: b.punto_venta || '', numero });
 
   return compraRepo.transaction(() => {
     const id = compraRepo.create({
@@ -394,6 +395,14 @@ export class CompraService {
   );
   const fecha = b.fecha || ex.compra.fecha || new Date().toISOString().slice(0, 10);
   const numero = b.numero !== undefined ? String(b.numero).trim() : (ex.compra.numero || '');
+  if (b.numero !== undefined) {
+    assertNumeroDocumentoLibre(compraRepo, {
+      tipo_comprobante: b.tipo_comprobante !== undefined ? b.tipo_comprobante : ex.compra.tipo_comprobante,
+      punto_venta: b.punto_venta !== undefined ? String(b.punto_venta).trim() : (ex.compra.punto_venta || ''),
+      numero,
+      excludeId: id,
+    });
+  }
 
   return compraRepo.transaction(() => {
     compraRepo.update(id, {
@@ -469,6 +478,12 @@ export class CompraService {
   if (caracter === 'fiscal' && !finalNum) {
     throw new Error('Ingresá el número de comprobante del proveedor para confirmar');
   }
+  assertNumeroDocumentoLibre(compraRepo, {
+    tipo_comprobante: ex.compra.tipo_comprobante,
+    punto_venta: b.punto_venta !== undefined ? String(b.punto_venta).trim() : (ex.compra.punto_venta || ''),
+    numero: finalNum,
+    excludeId: id,
+  });
 
   return compraRepo.transaction(() => {
     const fechaFinal = b.fecha || ex.compra.fecha;

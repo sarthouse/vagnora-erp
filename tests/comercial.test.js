@@ -677,3 +677,34 @@ test('Lote en líneas de compra/venta: recepción de producto requiere_lote con 
     assert.equal(opLinea.lote, 'L-UNI-1');
   });
 });
+
+test('Numeración única: venta/compra duplicada en tipo, punto de venta y número se rechaza', () => {
+  withIsolatedDb(() => {
+    const cliId = contactoSvc.createContacto({ nombre: 'Cliente Dup SA', cuit: '30-71111111-9', es_cliente: 1 });
+    const provId = contactoSvc.createContacto({ nombre: 'Proveedor Dup SA', cuit: '30-72222222-9', es_proveedor: 1 });
+
+    const mkVenta = () => ventaSvc.createVenta({
+      contacto_id: cliId,
+      caracter: 'interno',
+      tipo_comprobante: 'FX',
+      punto_venta: '0001',
+      numero: 'FX 0001-00000077',
+      estado: 'Borrador',
+      lineas: [{ descripcion: 'X', cantidad: 1, precio_unitario: 100, alicuota_iva: 0 }],
+    });
+    assert.ok(mkVenta());
+    assert.throws(() => mkVenta(), /Ya existe un comprobante FX FX 0001-00000077/);
+
+    const mkCompra = () => compraSvc.createCompra({
+      contacto_id: provId,
+      caracter: 'interno',
+      tipo_comprobante: 'FC-X',
+      punto_venta: '0002',
+      numero: 'FC-X 0002-00000055',
+      estado: 'Borrador',
+      lineas: [{ descripcion: 'Y', cantidad: 1, precio_unitario: 50, alicuota_iva: 0 }],
+    });
+    assert.ok(mkCompra());
+    assert.throws(() => mkCompra(), /Ya existe un comprobante INT FC-X 0002-00000055/);
+  });
+});

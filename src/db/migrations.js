@@ -158,7 +158,28 @@ export function runSchemaDataMigrations(db) {
   reconcileStockQuantsSchemaAndReserves(db);
 }
 
+/**
+ * Unicidad de numeración comercial (ventas/compras): índice único PARCIAL
+ * sobre (empresa, tipo, punto de venta, número) para comprobantes numerados.
+ * Si una DB histórica ya tiene duplicados, se omite el índice (no debe
+ * impedir el arranque) y el pre-chequeo de los servicios sigue actuando.
+ */
+function ensureNumeroUnicoIndexes(db) {
+  for (const tabla of ['ventas', 'compras']) {
+    const dup = db.prepare(
+      `SELECT 1 FROM ${tabla} WHERE numero IS NOT NULL AND TRIM(numero) <> ''
+       GROUP BY empresa_id, tipo_comprobante, punto_venta, numero HAVING COUNT(*) > 1 LIMIT 1`,
+    ).get();
+    if (dup) {
+      console.warn(`[migraciones] ${tabla}: hay números duplicados; se omite el índice único idx_${tabla}_numero_uniq.`);
+      continue;
+    }
+    db.exec(`CREATE UNIQUE INDEX IF NOT EXISTS idx_${tabla}_numero_uniq ON ${tabla}(empresa_id, tipo_comprobante, punto_venta, numero) WHERE numero IS NOT NULL AND TRIM(numero) <> ''`);
+  }
+}
+
 export function runPostSchemaMigrations(db) {
   migrateMultiEmpresaLegacy(db);
   migrateCompositeUniqueTables(db);
+  ensureNumeroUnicoIndexes(db);
 }

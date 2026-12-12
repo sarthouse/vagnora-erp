@@ -19,7 +19,7 @@ import { validateComprobanteFiscal, resolveNotaTipoFromOrigen, extractLetraCompr
 import { resolveTipoCambio } from '../../contabilidad/services/contabilidadAvanzadaService.js';
 import { incrementarUsoCupon } from './comercialReglasService.js';
 import { calcularFechaVencimiento, getContactoCondiciones, resolverPrecioLista } from '../../comercial/services/condicionesComercialesService.js';
-import { sanitizeDocumentoLineas, computeDocumentoTotales, validateLineasImpuestos } from '../../comercial/services/documentoComercialHelper.js';
+import { sanitizeDocumentoLineas, computeDocumentoTotales, validateLineasImpuestos, assertNumeroDocumentoLibre } from '../../comercial/services/documentoComercialHelper.js';
 import { registerDomainSubscribers } from '../../domainEvents.js';
 import {
   aplicarImputacionNotaCreditoVenta,
@@ -310,6 +310,7 @@ export class VentaService {
     if (letra === 'B' || letra === 'C') seqCode = `${seqBase}_${letra.toLowerCase()}`;
   }
   const numero = resolveNumeroDocumento(seqCode, b.numero, puntoVentaFinal, { code: tipoComprobante });
+  assertNumeroDocumentoLibre(ventaRepo, { tipo_comprobante: tipoComprobante, punto_venta: puntoVentaFinal, numero });
 
   return ventaRepo.transaction(() => {
     const id = ventaRepo.create({
@@ -464,6 +465,15 @@ export class VentaService {
       fallbackAlicuotaIva: b.alicuota_iva !== undefined ? b.alicuota_iva : prev.alicuota_iva,
     },
   );
+
+  if (b.numero !== undefined) {
+    assertNumeroDocumentoLibre(ventaRepo, {
+      tipo_comprobante: tipoComprobante,
+      punto_venta: b.punto_venta !== undefined ? String(b.punto_venta).trim() : (prev.punto_venta || ''),
+      numero: b.numero.trim(),
+      excludeId: id,
+    });
+  }
 
   return ventaRepo.transaction(() => {
     registerDomainSubscribers();
