@@ -153,6 +153,9 @@
 
 .card-body { padding: 16px; }
 
+/* Tarjetas cuyo primer hijo es el título de documento: sin esto, título y grillas quedan pegados a los bordes */
+.card:has(> .ve-doc-sheet-title) { padding: 16px 16px 14px; }
+
 .card > form, .card > .form-grid, .card > .toolbar, .card > .actions, .card > .kpis, .card > .ve-detail-tabs, .card > .ve-toolbar-actions, .card > .bulk-bar, .card > div > .toolbar, .card > div > .form-grid, .card > div > .ve-toolbar-actions, .card > div > .bulk-bar {
   padding: 14px 16px;
   margin-bottom: 0;
