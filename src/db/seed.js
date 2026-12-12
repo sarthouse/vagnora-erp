@@ -29,6 +29,7 @@ const DEFAULT_CATEGORIES = [
   { nombre: 'Cueros' },
   { nombre: 'Otros insumos' },
   { nombre: 'Packaging' },
+  { nombre: 'Productos terminados' },
 ];
 
 const DEFAULT_ETAPAS = [
