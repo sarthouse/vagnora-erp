@@ -2395,6 +2395,28 @@ export async function crearPreferenciaPagoMp(ventaId, opts, user) {
   return defaultMercadoPagoService.crearPreferenciaPagoMp(ventaId, opts, user);
 }
 
+/**
+ * Quita el link de pago guardado en una venta. Mercado Pago no expone una
+ * API para revocar preferencias de Checkout Pro ya creadas, así que la
+ * gestión es local: dejan de ofrecerse/ver en el ERP (si el link ya se
+ * compartió, puede seguir vigente en MP hasta que expire).
+ */
+export function eliminarLinkPagoMp(ventaId, user = null) {
+  const venta = mpVentaRepo.findById(Number(ventaId));
+  if (!venta) throw new Error('Venta no encontrada.');
+  const hadLink = Boolean(String(venta.mp_link_pago || '').trim());
+  mpVentaRepo.update(venta.id, { mp_preference_id: '', mp_link_pago: '' }, user);
+  if (hadLink) {
+    defaultMercadoPagoService.logMpSync({
+      cuenta_id: 0,
+      entidad: 'cobro_online',
+      referencia: String(venta.numero || venta.id),
+      mensaje: `Link de pago quitado de la venta ${venta.numero || venta.id}`,
+    });
+  }
+  return { ok: true, venta_id: venta.id, removed: hadLink };
+}
+
 export function getMpResumen(opts) {
   return defaultMercadoPagoService.resumenMp(opts);
 }

@@ -24,6 +24,7 @@ import {
   parsePagosCsv,
   procesarFilasDetalleTransacciones,
   determinarSentidoMp,
+  eliminarLinkPagoMp,
 } from '../src/modules/mercadopago/services/mpService.js';
 import { RUBROS_MP, SENTIDOS_MP } from '../src/core/stateMachine.js';
 
@@ -1040,5 +1041,60 @@ test('Mercado Pago: cobro online crea preferencia con items con IVA y guarda el 
       alicuota_iva: 0,
     });
     await assert.rejects(() => svc.crearPreferenciaPagoMp(borradorId), /confirmadas o entregadas/);
+  });
+});
+
+test('Mercado Pago: quitar el link de pago limpia la venta y es idempotente', async () => {
+  await withIsolatedDb(async () => {
+    saveMpConfig({
+      nombre_cuenta: 'Cuenta Principal',
+      access_token: 'APP_USR-token-links',
+      activo: 1,
+    });
+    const contactoRepo = new BaseRepository({ model: MODELS.contactos });
+    const clienteId = contactoRepo.create({ nombre: 'Cliente Links', email: 'links@test.com' });
+    const ventaRepo = new BaseRepository({ model: MODELS.ventas });
+    const lineaRepo = new BaseRepository({ model: MODELS.venta_lineas });
+    const ventaId = ventaRepo.create({
+      fecha: '2026-12-10',
+      numero: 'FA-B 0001-00000090',
+      contacto_id: clienteId,
+      tipo_comprobante: 'FA-B',
+      estado: 'Confirmada',
+      neto: 10000,
+      iva_monto: 2100,
+      total: 12100,
+    });
+    lineaRepo.create({
+      venta_id: ventaId,
+      descripcion: 'Bota Moto',
+      cantidad: 1,
+      precio_unitario: 10000,
+      alicuota_iva: 21,
+    });
+
+    const svc = new MercadoPagoService({
+      fetchImpl: async () => new Response(JSON.stringify({
+        id: 'pref-999',
+        init_point: 'https://mpago.la/link-999',
+      }), { status: 200, headers: { 'Content-Type': 'application/json' } }),
+      sleepImpl: async () => {},
+    });
+    const creada = await svc.crearPreferenciaPagoMp(ventaId);
+    assert.equal(creada.preference_id, 'pref-999');
+    assert.equal(ventaRepo.findById(ventaId).mp_link_pago, 'https://mpago.la/link-999');
+
+    const quitada = eliminarLinkPagoMp(ventaId);
+    assert.equal(quitada.ok, true);
+    assert.equal(quitada.removed, true);
+    const trasQuitar = ventaRepo.findById(ventaId);
+    assert.equal(trasQuitar.mp_link_pago, '');
+    assert.equal(trasQuitar.mp_preference_id, '');
+
+    const segunda = eliminarLinkPagoMp(ventaId);
+    assert.equal(segunda.ok, true);
+    assert.equal(segunda.removed, false);
+
+    assert.throws(() => eliminarLinkPagoMp(999999), /Venta no encontrada/);
   });
 });

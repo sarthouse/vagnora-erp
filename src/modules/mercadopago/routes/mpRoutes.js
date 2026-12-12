@@ -27,6 +27,7 @@ import {
   crearCobroDesdePagoMp,
   crearGastoDesdeOperacionMp,
   crearPreferenciaPagoMp,
+  eliminarLinkPagoMp,
   getMpResumen,
   listMpSyncLogs,
 } from '../services/mpService.js';
@@ -38,7 +39,10 @@ router.post('/api/mercadopago/cuentas', ({ req, res, body, user }) => {
   if (requirePasswordConfirmation(req, res, user, body, { actionLabel: 'crear una cuenta de Mercado Pago' })) return;
   return saveMpConfig({ ...body, crear_cuenta: true }, user);
 });
-router.del('/api/mercadopago/cuentas/:id', ({ params, user }) => deleteMpCuenta(Number(params.id), user));
+router.del('/api/mercadopago/cuentas/:id', ({ req, res, params, body, user }) => {
+  if (requirePasswordConfirmation(req, res, user, body, { actionLabel: 'eliminar la cuenta de Mercado Pago' })) return;
+  return deleteMpCuenta(Number(params.id), user);
+});
 
 router.get('/api/mercadopago/config', ({ query }) => getMpConfig({ unmask: false, cuenta_id: Number(query.get('cuenta_id')) || null }));
 router.put('/api/mercadopago/config', ({ req, res, body, user }) => {
@@ -69,6 +73,7 @@ router.put('/api/mercadopago/pagos/:id/vincular-venta', ({ params, body, user })
 router.post('/api/mercadopago/pagos/:id/crear-cobro', ({ params, body, user }) => crearCobroDesdePagoMp(Number(params.id), body || {}, user), { status: 200 });
 router.post('/api/mercadopago/pagos/:id/crear-gasto', ({ params, body, user }) => crearGastoDesdeOperacionMp(Number(params.id), body || {}, user), { status: 200 });
 router.post('/api/mercadopago/ventas/:id/crear-preferencia', ({ params, body, user }) => crearPreferenciaPagoMp(Number(params.id), body || {}, user), { status: 200 });
+router.post('/api/mercadopago/ventas/:id/eliminar-link', ({ params, user }) => eliminarLinkPagoMp(Number(params.id), user), { status: 200 });
 
 router.get('/api/mercadopago/resumen', ({ query }) => getMpResumen({
   desde: query.get('desde') || '',
