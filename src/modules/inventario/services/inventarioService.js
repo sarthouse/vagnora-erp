@@ -206,7 +206,7 @@ export function createLote(b) {
   });
 }
 
-export function listStockQuants({ ubicacion_id, solo_internas } = {}) {
+export function listStockQuants({ ubicacion_id, solo_internas, pagination = null } = {}) {
   const qb = stockQuantRepo.query('sq')
     .select("sq.*, (sq.cantidad - sq.cantidad_reservada) as disponible, l.fecha_alta as lote_fecha_alta, l.fecha_vencimiento as lote_fecha_vencimiento, l.costo_unitario as lote_costo_unitario, p.costo as producto_costo, u.codigo as ubicacion_codigo, u.nombre as ubicacion_nombre, u.tipo as ubicacion_tipo, p.nombre as item_nombre, COALESCE(pt.udm, 'unidades') as udm, COALESCE(pt.categoria, '') as categoria")
     .innerJoin('ubicaciones', 'u', 'u.id', 'sq.ubicacion_id')
@@ -216,6 +216,19 @@ export function listStockQuants({ ubicacion_id, solo_internas } = {}) {
     .where('sq.cantidad', '!=', 0);
   if (ubicacion_id) qb.where('sq.ubicacion_id', Number(ubicacion_id));
   if (solo_internas) qb.whereIn('u.tipo', ['interna', 'dedicada']);
+  if (pagination) {
+    qb.searchWhere(['p.nombre', 'sq.lote', 'u.nombre'], pagination.search);
+    const pageRes = qb.paginate({
+      ...pagination,
+      allowedSortCols: { item_nombre: 'p.nombre', cantidad: 'sq.cantidad', disponible: '(sq.cantidad - sq.cantidad_reservada)', lote: 'sq.lote', ubicacion_nombre: 'u.nombre' },
+    });
+    const items = pageRes.items.map((r) => {
+      const disp = Number(r.cantidad || 0) - Number(r.cantidad_reservada || 0);
+      const costoUnit = Number(r.lote_costo_unitario || 0) > 0 ? Number(r.lote_costo_unitario) : Number(r.producto_costo || 0);
+      return { ...r, valor_disponible: Number((disp * costoUnit).toFixed(2)) };
+    });
+    return { ...pageRes, items };
+  }
   const rows = qb.orderBy('u.tipo', 'ASC').orderBy('u.nombre', 'ASC').orderBy('item_nombre', 'ASC').orderBy('sq.lote', 'ASC').all();
   // Valuación del disponible: al costo del lote si está cargado, si no al costo del producto.
   return rows.map(r => {

@@ -39,29 +39,37 @@ let vtaShowHidden = false;
 
 export async function renderVentasView() {
   const root = document.getElementById('app-view');
-  const ventas = await api('/api/ventas');
   let filterEstado = '';
   let filterClase = '';
   let search = '';
+  let pageState = { page: 1, pageSize: 25, sortBy: null, sortDir: 'DESC' };
+  let ventasKpis = null;
 
-  const getFiltered = () => {
-    const q = search.trim().toLowerCase();
-    return ventas.filter(v => {
-      if (!vtaShowHidden && isDocHidden(v)) return false;
-      if (filterEstado && v.estado !== filterEstado) return false;
-      if (filterClase && (v.clase_documento || 'factura') !== filterClase) return false;
-      if (q) {
-        const hay = `${v.numero || ''} ${v.cliente_nombre || ''} ${v.observaciones || ''}`.toLowerCase();
-        if (!hay.includes(q)) return false;
-      }
-      return true;
-    });
+  const fetchVentasPage = async () => {
+    const params = new URLSearchParams({ page: pageState.page, pageSize: pageState.pageSize });
+    if (search.trim()) params.set('search', search.trim());
+    if (filterEstado) params.set('estado', filterEstado);
+    if (filterClase) params.set('clase', filterClase);
+    if (vtaShowHidden) params.set('archivadas', '1');
+    if (pageState.sortBy) { params.set('sortBy', pageState.sortBy); params.set('sortDir', pageState.sortDir); }
+    const res = await api(`/api/ventas?${params}`).catch(loadFailed(null));
+    const items = Array.isArray(res) ? res : (res?.items || []);
+    ventasKpis = (!Array.isArray(res) && res?.kpis) || null;
+    return { items, total: Array.isArray(res) ? items.length : (res?.total || 0) };
   };
 
-  const drawTable = () => {
-    const filtered = getFiltered();
+  const drawTable = (items, total) => {
     renderDataTable(root.querySelector('#vta-table-wrap'), {
-      rows: filtered,
+      rows: items,
+      serverSide: true,
+      totalRows: total,
+      page: pageState.page,
+      pageSize: pageState.pageSize,
+      onPageChange: async ({ page, pageSize, sortBy, sortDir }) => {
+        pageState = { page: page || 1, pageSize: pageSize || 25, sortBy: sortBy || null, sortDir: sortDir || 'DESC' };
+        const res = await fetchVentasPage();
+        drawTable(res.items, res.total);
+      },
       emptyText: 'No hay ventas registradas para ese filtro.',
       exportFilename: `ventas_${new Date().toISOString().slice(0, 10)}.csv`,
       bulkActions: [
@@ -133,20 +141,21 @@ export async function renderVentasView() {
         },
       ],
       columns: [
-        { label: 'Fecha', render: v => esc(v.fecha) },
+        { label: 'Fecha', sortKey: 'fecha', render: v => esc(v.fecha) },
         {
           label: 'Número',
+          sortKey: 'numero',
           render: v => `<a href="/ventas/${v.id}" data-link class="link-primary"><strong>${esc(v.numero || '#' + v.id)}</strong></a>${v.clase_documento === CLASES_DOCUMENTO.NOTA_CREDITO ? ' <span class="badge badge-parcial">NC</span>' : v.clase_documento === CLASES_DOCUMENTO.NOTA_DEBITO ? ' <span class="badge badge-muted">ND</span>' : ''}`,
         },
-        { label: 'Estado', render: v => renderDocEstadoBadges(v) },
+        { label: 'Estado', sortKey: 'estado', render: v => renderDocEstadoBadges(v) },
         {
           label: 'AFIP',
           render: v => v.caracter === CARACTERES_DOCUMENTO.INTERNO
             ? '<span class="badge badge-muted">Interno</span>'
             : (v.cae ? `<span class="badge badge-ok" title="CAE ${esc(v.cae)}">CAE</span>` : '<span class="badge badge-warn">Sin CAE</span>'),
         },
-        { label: 'Cliente', render: v => `<a href="/contactos/${v.cliente_id}" data-link class="link-primary">${esc(v.cliente_nombre)}</a>` },
-        { label: 'Total', align: 'right', render: v => `<strong>${fmtMoney(v.total)}</strong>` },
+        { label: 'Cliente', sortKey: 'cliente_nombre', render: v => `<a href="/contactos/${v.cliente_id}" data-link class="link-primary">${esc(v.cliente_nombre)}</a>` },
+        { label: 'Total', sortKey: 'total', align: 'right', render: v => `<strong>${fmtMoney(v.total)}</strong>` },
         { label: 'Cobrado', align: 'right', render: v => fmtMoney(Number(v.cobrado || 0)) },
         {
           label: 'Saldo',
@@ -243,7 +252,8 @@ export async function renderVentasView() {
     });
   };
 
-  const draw = () => {
+  const draw = async () => {
+    const pageRes = await fetchVentasPage();
     root.innerHTML = `
       <div class="page-header">
         <div>
@@ -268,19 +278,19 @@ export async function renderVentasView() {
     `;
     root.querySelector('#btn-vta-toggle-hidden').addEventListener('click', () => {
       vtaShowHidden = !vtaShowHidden;
+      pageState.page = 1;
       draw();
     });
-    const vtaConf = ventas.filter(v => !DRAFT_VENTA_STATES.includes(v.estado) && v.estado !== ESTADOS_VENTA.ANULADA);
-    const vtaPres = ventas.filter(v => DRAFT_VENTA_STATES.includes(v.estado)).length;
-    const vtaTotal = vtaConf.reduce((s, v) => s + (v.clase_documento === CLASES_DOCUMENTO.NOTA_CREDITO ? -Number(v.total || 0) : Number(v.total || 0)), 0);
-    const vtaCobrado = ventas.reduce((s, v) => s + Number(v.cobrado || 0), 0);
-    const vtaSaldo = ventas.reduce((s, v) => s + Math.max(0, Number(v.total || 0) - Number(v.cobrado || 0)), 0);
-    renderKpiStrip(root.querySelector('#vta-kpis'), [
-      { label: 'Ventas Confirmadas', value: fmtMoney(vtaTotal) },
-      { label: 'Presupuestos', value: String(vtaPres), tone: vtaPres > 0 ? 'warn' : 'default' },
-      { label: 'Cobrado', value: fmtMoney(vtaCobrado), tone: 'success' },
-      { label: 'Por Cobrar', value: fmtMoney(vtaSaldo), tone: vtaSaldo > 0 ? 'accent' : 'default' },
-    ]);
+    const renderVtaKpis = () => {
+      const k = ventasKpis || {};
+      renderKpiStrip(root.querySelector('#vta-kpis'), [
+        { label: 'Ventas Confirmadas', value: fmtMoney(k.confirmadas_total || 0) },
+        { label: 'Presupuestos', value: String(k.presupuestos || 0), tone: (k.presupuestos || 0) > 0 ? 'warn' : 'default' },
+        { label: 'Cobrado', value: fmtMoney(k.cobrado || 0), tone: 'success' },
+        { label: 'Por Cobrar', value: fmtMoney(k.por_cobrar || 0), tone: (k.por_cobrar || 0) > 0 ? 'accent' : 'default' },
+      ]);
+    };
+    renderVtaKpis();
     renderFilterBar(root.querySelector('#vta-filters'), {
       searchValue: search,
       searchPlaceholder: 'Buscar número, cliente u observación...',
@@ -304,16 +314,19 @@ export async function renderVentasView() {
           ],
         },
       ],
-      onChange: (st) => {
+      onChange: async (st) => {
         search = st.search;
         filterEstado = st.estado || '';
         filterClase = st.clase || '';
-        drawTable();
+        pageState.page = 1;
+        const res = await fetchVentasPage();
+        renderVtaKpis();
+        drawTable(res.items, res.total);
       },
     });
-    drawTable();
+    drawTable(pageRes.items, pageRes.total);
   };
-  draw();
+  await draw();
 }
 
 export async function renderVentaFormView({ id } = {}) {

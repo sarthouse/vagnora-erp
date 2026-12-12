@@ -63,17 +63,19 @@ export class CompraService {
     this.registerSubscribers = registerSubscribers;
   }
 
-  listCompras({ contacto_id, proveedor_id, estado, clase, pagination = null } = {}) {
-    const qb = this.compraRepo.query('c')
+  listCompras({ contacto_id, proveedor_id, estado, clase, pagination = null, incluir_archivadas = false } = {}) {
+    const applyFilters = (qb) => {
+      const filterId = contacto_id || proveedor_id;
+      if (filterId) qb.where('c.contacto_id', Number(filterId));
+      if (estado) qb.where('c.estado', estado);
+      if (clase) qb.where('c.clase_documento', clase);
+      return qb;
+    };
+    const baseQuery = () => applyFilters(this.compraRepo.query('c')
       .select('c.*', 'co.nombre as proveedor_nombre', 'co.nombre as contacto_nombre')
       .innerJoin('contactos', 'co', 'co.id', 'c.contacto_id')
       .orderBy('c.fecha', 'DESC')
-      .orderBy('c.id', 'DESC');
-
-    const filterId = contacto_id || proveedor_id;
-    if (filterId) qb.where('c.contacto_id', Number(filterId));
-    if (estado) qb.where('c.estado', estado);
-    if (clase) qb.where('c.clase_documento', clase);
+      .orderBy('c.id', 'DESC'));
 
     const mapRow = (c) => {
       const pagado = getFacturaImputado('compras', c.id);
@@ -85,14 +87,29 @@ export class CompraService {
     };
 
     if (pagination) {
+      const qb = baseQuery();
+      if (!incluir_archivadas) qb.where('c.archivado', 0);
       qb.searchWhere(['c.numero', 'c.tipo_comprobante', 'co.nombre'], pagination.search);
       const pageRes = qb.paginate({
         ...pagination,
         allowedSortCols: { fecha: 'c.fecha', numero: 'c.numero', total: 'c.total', estado: 'c.estado', proveedor_nombre: 'co.nombre', id: 'c.id' },
       });
-      return { ...pageRes, items: pageRes.items.map(mapRow) };
+      const todasQ = applyFilters(this.compraRepo.query('c').select('c.*'))
+        .innerJoin('contactos', 'co', 'co.id', 'c.contacto_id');
+      if (!incluir_archivadas) todasQ.where('c.archivado', 0);
+      todasQ.searchWhere(['c.numero', 'c.tipo_comprobante', 'co.nombre'], pagination.search);
+      const todas = todasQ.all().map(mapRow);
+      const round2 = (n) => Number(Number(n).toFixed(2));
+      const conf = todas.filter(c => c.estado !== ESTADOS_COMPRA.BORRADOR && c.estado !== ESTADOS_COMPRA.ANULADA);
+      const kpis = {
+        confirmadas_total: round2(conf.reduce((s, c) => s + (c.clase_documento === CLASES_DOCUMENTO.NOTA_CREDITO ? -Number(c.total || 0) : Number(c.total || 0)), 0)),
+        en_borrador: todas.filter(c => c.estado === ESTADOS_COMPRA.BORRADOR).length,
+        pagado: round2(todas.reduce((s, c) => s + Number(c.pagado || 0), 0)),
+        saldo_pendiente: round2(todas.reduce((s, c) => s + Number(c.saldo_pendiente || 0), 0)),
+      };
+      return { ...pageRes, items: pageRes.items.map(mapRow), kpis };
     }
-    return qb.all().map(mapRow);
+    return baseQuery().all().map(mapRow);
   }
 
   getCompraById(id) {

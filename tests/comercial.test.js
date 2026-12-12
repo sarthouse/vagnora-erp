@@ -708,3 +708,33 @@ test('Numeración única: venta/compra duplicada en tipo, punto de venta y núme
     assert.throws(() => mkCompra(), /Ya existe un comprobante INT FC-X 0002-00000055/);
   });
 });
+
+test('Paginación server-side: listVentas paginado excluye archivadas por defecto y trae KPIs', () => {
+  withIsolatedDb(() => {
+    const cliId = contactoSvc.createContacto({ nombre: 'Cliente Pag SA', cuit: '30-71111111-9', es_cliente: 1 });
+    const mk = (numero, estado, total) => ventaSvc.createVenta({
+      contacto_id: cliId,
+      caracter: 'interno',
+      tipo_comprobante: 'FX',
+      numero,
+      estado,
+      lineas: [{ descripcion: 'X', cantidad: 1, precio_unitario: total, alicuota_iva: 0 }],
+    });
+    const v1 = mk('FX 0001-00000101', 'Confirmada', 1000);
+    const v2 = mk('FX 0001-00000102', 'Confirmada', 500);
+    ventaSvc.archivarVenta(v2, true);
+    mk('FX 0001-00000103', 'Borrador', 200);
+
+    const pag = ventaSvc.listVentas({ pagination: { page: 1, pageSize: 1, search: '', sortBy: null, sortDir: 'DESC' } });
+    assert.equal(pag.total, 2);
+    assert.equal(pag.items.length, 1);
+    assert.equal(pag.kpis.confirmadas_total, 1000);
+    assert.equal(pag.kpis.presupuestos, 1);
+    assert.equal(pag.kpis.por_cobrar, 1200);
+
+    const conArchivadas = ventaSvc.listVentas({ pagination: { page: 1, pageSize: 50, search: '', sortBy: null, sortDir: 'DESC' }, incluir_archivadas: true });
+    assert.equal(conArchivadas.total, 3);
+    assert.ok(conArchivadas.items.some(v => v.id === v2));
+    assert.ok(v1 > 0);
+  });
+});

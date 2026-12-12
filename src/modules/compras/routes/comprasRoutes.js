@@ -34,6 +34,7 @@ mountCrud(router, '/api/compras', {
     estado: qs.get('estado') || undefined,
     clase: qs.get('clase') || undefined,
     pagination: parsePaginationParams(qs),
+    incluir_archivadas: qs.get('archivadas') === '1',
   }),
   get: (id) => compraSvc.getCompraById(id),
   create: (b, u) => compraSvc.createCompra(b, u),

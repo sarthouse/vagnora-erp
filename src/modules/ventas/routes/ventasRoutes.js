@@ -87,6 +87,7 @@ const router = createRouter()
     estado: query.get('estado') || undefined,
     clase: query.get('clase') || undefined,
     pagination: parsePaginationParams(query),
+    incluir_archivadas: query.get('archivadas') === '1',
   }))
   .post('/api/ventas', ({ body, user }) => {
     ventaSvc.assertFiscalVentaConfirmable({

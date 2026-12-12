@@ -24,19 +24,32 @@ const MOV_LABEL = {
 
 export async function renderInventarioView() {
   const root = document.getElementById('app-view');
-  const [inventario, movimientos, ubicaciones, quants] = await Promise.all([
+  let movCompFilter = '';
+  let movPageState = { page: 1, pageSize: 25, sortBy: null, sortDir: 'DESC' };
+  let movsTotal = 0;
+  const fetchMovsPage = async () => {
+    const params = new URLSearchParams({ page: movPageState.page, pageSize: movPageState.pageSize });
+    if (movCompFilter) params.set('producto_id', movCompFilter);
+    if (movPageState.sortBy) { params.set('sortBy', movPageState.sortBy); params.set('sortDir', movPageState.sortDir); }
+    const res = await api(`/api/movimientos-stock?${params}`).catch(loadFailed(null));
+    const items = Array.isArray(res) ? res : (res?.items || []);
+    movsTotal = Array.isArray(res) ? items.length : (res?.total || 0);
+    return items;
+  };
+
+  const [inventario, movimientosIniciales, ubicaciones, quants] = await Promise.all([
     api('/api/inventario'),
-    api('/api/movimientos-stock'),
+    fetchMovsPage(),
     api('/api/ubicaciones'),
     api('/api/stock-quants?solo_internas=1'),
   ]);
+  let movimientos = movimientosIniciales;
 
   let onlyAlerts = false;
   let search = '';
   let ubicFilter = '';
   let catFilter = '';
   let tipoFilter = '';
-  let movCompFilter = '';
   let quantUbicFilter = '';
   let invGroupBy = (() => {
     try {
@@ -60,7 +73,8 @@ export async function renderInventarioView() {
   const alertasCount = inventario.filter(i => i.alerta_minimo).length;
   const conFaltante = inventario.filter(i => i.a_comprar > 0).length;
 
-  const draw = () => {
+  const draw = async () => {
+    movimientos = await fetchMovsPage();
     document.querySelectorAll('.combo-menu').forEach(m => m.remove());
     const matchesInvFilters = (i) => {
       if (onlyAlerts && !i.alerta_minimo) return false;
@@ -110,9 +124,7 @@ export async function renderInventarioView() {
         })
       : filteredInv;
 
-    const filteredMovs = movCompFilter
-      ? movimientos.filter(m => String(m.producto_id) === String(movCompFilter))
-      : movimientos;
+    const filteredMovs = movimientos;
 
     root.innerHTML = `
       <div class="page-header">
@@ -306,6 +318,14 @@ export async function renderInventarioView() {
 
     renderDataTable(root.querySelector('#inv-movs-table'), {
       rows: filteredMovs,
+      serverSide: true,
+      totalRows: movsTotal,
+      page: movPageState.page,
+      pageSize: movPageState.pageSize,
+      onPageChange: async ({ page, pageSize, sortBy, sortDir }) => {
+        movPageState = { page: page || 1, pageSize: pageSize || 25, sortBy: sortBy || null, sortDir: sortDir || 'DESC' };
+        draw();
+      },
       emptyText: 'No hay movimientos registrados todavía.',
       exportFilename: `movimientos_stock_${new Date().toISOString().slice(0, 10)}.csv`,
       columns: [
@@ -416,13 +436,11 @@ export async function renderInventarioView() {
 
     root.querySelector('#mov-comp-filter').addEventListener('change', (e) => {
       movCompFilter = e.target.value;
+      movPageState.page = 1;
       draw();
     });
 
-    root.querySelectorAll('[data-mov-mode]').forEach(btn => btn.addEventListener('click', () => {
-      movMode = btn.dataset.movMode;
-      draw();
-    }));
+    // (El toggle de modo de movimientos anterior no filtraba nada: removido.)
 
     root.querySelector('#btn-inv-ajuste')?.addEventListener('click', () => {
       openAjusteStockModal({ onSaved: () => renderInventarioView() });
@@ -456,5 +474,5 @@ export async function renderInventarioView() {
     }));
   };
 
-  draw();
+  await draw();
 }

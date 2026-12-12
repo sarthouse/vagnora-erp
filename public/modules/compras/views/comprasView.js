@@ -57,28 +57,27 @@ let cmpShowHidden = false;
 
 export async function renderComprasView() {
   const root = document.getElementById('app-view');
-  const [compras, empresa] = await Promise.all([
-    api('/api/compras'),
-    api('/api/empresa'),
-  ]);
+  const empresa = await api('/api/empresa').catch(loadFailed({}));
 
   let filterEstado = '';
   let filterClase = '';
   let search = '';
+  let pageState = { page: 1, pageSize: 25, sortBy: null, sortDir: 'DESC' };
+  let comprasKpis = null;
 
-  const getFilteredCompras = () => {
-    const q = search.trim().toLowerCase();
-    return compras.filter(c => {
-      if (!cmpShowHidden && isDocHidden(c)) return false;
-      if (filterEstado && c.estado !== filterEstado) return false;
-      if (filterClase && (c.clase_documento || 'factura') !== filterClase) return false;
-      if (q) {
-        const hay = `${c.numero || ''} ${c.proveedor_nombre || ''} ${c.observaciones || ''}`.toLowerCase();
-        if (!hay.includes(q)) return false;
-      }
-      return true;
-    });
+  const fetchComprasPage = async () => {
+    const params = new URLSearchParams({ page: pageState.page, pageSize: pageState.pageSize });
+    if (search.trim()) params.set('search', search.trim());
+    if (filterEstado) params.set('estado', filterEstado);
+    if (filterClase) params.set('clase', filterClase);
+    if (cmpShowHidden) params.set('archivadas', '1');
+    if (pageState.sortBy) { params.set('sortBy', pageState.sortBy); params.set('sortDir', pageState.sortDir); }
+    const res = await api(`/api/compras?${params}`).catch(loadFailed(null));
+    const items = Array.isArray(res) ? res : (res?.items || []);
+    comprasKpis = (!Array.isArray(res) && res?.kpis) || null;
+    return { items, total: Array.isArray(res) ? items.length : (res?.total || 0) };
   };
+  const paginaInicial = await fetchComprasPage();
 
   root.innerHTML = `
     <div class="page-header">
@@ -107,21 +106,29 @@ export async function renderComprasView() {
     renderComprasView();
   });
 
-  const cmpConf = compras.filter(c => c.estado !== ESTADOS_COMPRA.BORRADOR && c.estado !== ESTADOS_COMPRA.ANULADA);
-  const cmpBorr = compras.filter(c => c.estado === ESTADOS_COMPRA.BORRADOR).length;
-  const cmpTotal = cmpConf.reduce((s, c) => s + (c.clase_documento === CLASES_DOCUMENTO.NOTA_CREDITO ? -Number(c.total || 0) : Number(c.total || 0)), 0);
-  const cmpPagado = compras.reduce((s, c) => s + Number(c.pagado || 0), 0);
-  const cmpSaldo = compras.reduce((s, c) => s + Number(c.saldo_pendiente || 0), 0);
-  renderKpiStrip(root.querySelector('#cmp-kpis'), [
-    { label: 'Compras Confirmadas', value: fmtMoney(cmpTotal) },
-    { label: 'En Borrador', value: String(cmpBorr), tone: cmpBorr > 0 ? 'warn' : 'default' },
-    { label: 'Total Pagado', value: fmtMoney(cmpPagado), tone: 'success' },
-    { label: 'Saldo por Pagar', value: fmtMoney(cmpSaldo), tone: cmpSaldo > 0 ? 'accent' : 'default' },
-  ]);
+  const renderCmpKpis = () => {
+    const k = comprasKpis || {};
+    renderKpiStrip(root.querySelector('#cmp-kpis'), [
+      { label: 'Compras Confirmadas', value: fmtMoney(k.confirmadas_total || 0) },
+      { label: 'En Borrador', value: String(k.en_borrador || 0), tone: (k.en_borrador || 0) > 0 ? 'warn' : 'default' },
+      { label: 'Total Pagado', value: fmtMoney(k.pagado || 0), tone: 'success' },
+      { label: 'Saldo por Pagar', value: fmtMoney(k.saldo_pendiente || 0), tone: (k.saldo_pendiente || 0) > 0 ? 'accent' : 'default' },
+    ]);
+  };
+  renderCmpKpis();
 
-  const drawTable = () => {
+  const drawTable = (items, total) => {
     renderDataTable(root.querySelector('#cmp-table-wrap'), {
-      rows: getFilteredCompras(),
+      rows: items,
+      serverSide: true,
+      totalRows: total,
+      page: pageState.page,
+      pageSize: pageState.pageSize,
+      onPageChange: async ({ page, pageSize, sortBy, sortDir }) => {
+        pageState = { page: page || 1, pageSize: pageSize || 25, sortBy: sortBy || null, sortDir: sortDir || 'DESC' };
+        const res = await fetchComprasPage();
+        drawTable(res.items, res.total);
+      },
       emptyText: 'No hay compras registradas para ese filtro.',
       exportFilename: `compras_${new Date().toISOString().slice(0, 10)}.csv`,
       bulkActions: [
@@ -173,20 +180,21 @@ export async function renderComprasView() {
         },
       ],
       columns: [
-        { label: 'Fecha', render: c => esc(c.fecha) },
+        { label: 'Fecha', sortKey: 'fecha', render: c => esc(c.fecha) },
         {
           label: 'Número',
+          sortKey: 'numero',
           render: c => `<a href="/compras/${c.id}" data-link class="link-primary"><strong>${esc(c.numero || '#' + c.id)}</strong></a>${c.clase_documento === CLASES_DOCUMENTO.NOTA_CREDITO ? ' <span class="badge badge-parcial">NC</span>' : c.clase_documento === CLASES_DOCUMENTO.NOTA_DEBITO ? ' <span class="badge badge-muted">ND</span>' : ''}`,
         },
-        { label: 'Estado', render: c => renderDocEstadoBadges(c) },
+        { label: 'Estado', sortKey: 'estado', render: c => renderDocEstadoBadges(c) },
         {
           label: 'AFIP',
           render: c => c.caracter === CARACTERES_DOCUMENTO.INTERNO
             ? '<span class="badge badge-muted">Interno</span>'
             : (c.afip_constatado ? `<span class="badge badge-ok" title="Constatado en AFIP ${esc(c.afip_constatado_fecha || '')}">AFIP OK</span>` : '<span class="badge badge-muted">-</span>'),
         },
-        { label: 'Proveedor', render: c => `<a href="/contactos/${c.proveedor_id}" data-link class="link-primary">${esc(c.proveedor_nombre)}</a>` },
-        { label: 'Total', align: 'right', render: c => `<strong>${fmtMoney(c.total)}</strong>` },
+        { label: 'Proveedor', sortKey: 'proveedor_nombre', render: c => `<a href="/contactos/${c.proveedor_id}" data-link class="link-primary">${esc(c.proveedor_nombre)}</a>` },
+        { label: 'Total', sortKey: 'total', align: 'right', render: c => `<strong>${fmtMoney(c.total)}</strong>` },
         { label: 'Pagado', align: 'right', render: c => fmtMoney(c.pagado) },
         { label: 'Saldo', align: 'right', render: c => `<strong class="${c.saldo_pendiente > 0 ? 'text-accent' : 'text-success'}">${fmtMoney(c.saldo_pendiente)}</strong>` },
         {
@@ -263,7 +271,7 @@ export async function renderComprasView() {
     }));
   };
 
-  const cmpEstados = [...new Set(compras.map(c => c.estado).filter(Boolean))];
+  const cmpEstados = [...new Set(Object.values(ESTADOS_COMPRA))];
   renderFilterBar(root.querySelector('#cmp-filters'), {
     searchValue: search,
     searchPlaceholder: 'Buscar número, proveedor u observación...',
@@ -287,14 +295,17 @@ export async function renderComprasView() {
         ],
       },
     ],
-    onChange: (st) => {
+    onChange: async (st) => {
       search = st.search;
       filterEstado = st.estado || '';
       filterClase = st.clase || '';
-      drawTable();
+      pageState.page = 1;
+      const res = await fetchComprasPage();
+      renderCmpKpis();
+      drawTable(res.items, res.total);
     },
   });
-  drawTable();
+  drawTable(paginaInicial.items, paginaInicial.total);
 }
 
 export async function renderCompraFormView({ id } = {}) {

@@ -93,17 +93,19 @@ export class VentaService {
     this.registerSubscribers = registerSubscribers;
   }
 
-  listVentas({ contacto_id, cliente_id, estado, clase, pagination = null } = {}) {
-    const qb = this.ventaRepo.query('v')
+  listVentas({ contacto_id, cliente_id, estado, clase, pagination = null, incluir_archivadas = false } = {}) {
+    const applyFilters = (qb) => {
+      const filterId = contacto_id || cliente_id;
+      if (filterId) qb.where('v.contacto_id', Number(filterId));
+      if (estado) qb.where('v.estado', estado);
+      if (clase) qb.where('v.clase_documento', clase);
+      return qb;
+    };
+    const baseQuery = () => applyFilters(this.ventaRepo.query('v')
       .select('v.*', 'c.nombre as cliente_nombre', 'c.nombre as contacto_nombre')
       .innerJoin('contactos', 'c', 'c.id', 'v.contacto_id')
       .orderBy('v.fecha', 'DESC')
-      .orderBy('v.id', 'DESC');
-
-    const filterId = contacto_id || cliente_id;
-    if (filterId) qb.where('v.contacto_id', Number(filterId));
-    if (estado) qb.where('v.estado', estado);
-    if (clase) qb.where('v.clase_documento', clase);
+      .orderBy('v.id', 'DESC'));
 
     const mapRow = (v) => {
       const cobrado = getFacturaImputado('ventas', v.id);
@@ -111,14 +113,32 @@ export class VentaService {
     };
 
     if (pagination) {
+      const qb = baseQuery();
+      if (!incluir_archivadas) qb.where('v.archivado', 0);
       qb.searchWhere(['v.numero', 'v.tipo_comprobante', 'c.nombre'], pagination.search);
       const pageRes = qb.paginate({
         ...pagination,
         allowedSortCols: { fecha: 'v.fecha', numero: 'v.numero', total: 'v.total', estado: 'v.estado', cliente_nombre: 'c.nombre', id: 'v.id' },
       });
-      return { ...pageRes, items: pageRes.items.map(mapRow) };
+      // KPIs del listado sobre el mismo conjunto filtrado que la tabla
+      // (estado/clase/búsqueda/archivadas), con las fórmulas de la vista.
+      const todasQ = applyFilters(this.ventaRepo.query('v').select('v.*'))
+        .innerJoin('contactos', 'c', 'c.id', 'v.contacto_id');
+      if (!incluir_archivadas) todasQ.where('v.archivado', 0);
+      todasQ.searchWhere(['v.numero', 'v.tipo_comprobante', 'c.nombre'], pagination.search);
+      const todas = todasQ.all().map(mapRow);
+      const esBorrador = (v) => [ESTADOS_VENTA.BORRADOR, ESTADOS_VENTA.PRESUPUESTO].includes(v.estado);
+      const conf = todas.filter(v => !esBorrador(v) && v.estado !== ESTADOS_VENTA.ANULADA);
+      const round2 = (n) => Number(Number(n).toFixed(2));
+      const kpis = {
+        confirmadas_total: round2(conf.reduce((s, v) => s + (v.clase_documento === CLASES_DOCUMENTO.NOTA_CREDITO ? -Number(v.total || 0) : Number(v.total || 0)), 0)),
+        presupuestos: todas.filter(esBorrador).length,
+        cobrado: round2(todas.reduce((s, v) => s + Number(v.cobrado || 0), 0)),
+        por_cobrar: round2(todas.reduce((s, v) => s + Math.max(0, Number(v.total || 0) - Number(v.cobrado || 0)), 0)),
+      };
+      return { ...pageRes, items: pageRes.items.map(mapRow), kpis };
     }
-    return qb.all().map(mapRow);
+    return baseQuery().all().map(mapRow);
   }
 
   getVentaById(id) {
