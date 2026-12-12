@@ -39,7 +39,6 @@ export async function renderOrdenesCompraView() {
       subtitle: 'Pedidos internos a proveedores sin impacto fiscal ni contable hasta registrar la Factura de Compra.',
       actions: [{ label: '+ Nueva Orden de Compra', primary: true, href: '/ordenes-compra/nueva' }],
       kpis: [
-        { label: 'Total OC', value: String(ordenes.length) },
         { label: 'Borradores', value: String(borradores) },
         { label: 'Enviadas / En Curso', value: String(enviadas), tone: 'success' },
         { label: 'Monto Estimado Pendiente', value: fmtMoney(totalPendiente), tone: 'accent' },

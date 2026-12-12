@@ -67,12 +67,7 @@ export async function renderPresupuestoDetalleView(container, params) {
     smartButtons: [
       { label: 'Insumos', count: (p.items || []).length },
     ],
-    kpis: [
-      { label: 'Fecha', value: esc(p.fecha) },
-      { label: 'Unidades', value: fmtNum(p.total_pares || 0) },
-      { label: 'Total', value: fmtMoney(p.total_monto || 0), tone: 'ok' },
-      { label: 'Ítems', value: String((p.items || []).length) },
-    ],
+    kpis: [],
     mainHtml,
     sidebarHtml: '<div id="presupuesto-meta-panel"></div>',
     onMountSidebar: (sidebarEl) => {

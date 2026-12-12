@@ -128,8 +128,6 @@ export async function renderMeliView() {
     const kpiHtml = renderKpiStrip([
       { label: 'Estado', value: Number(config.activo) ? 'Activo' : 'Inactivo', tone: Number(config.activo) ? 'ok' : 'muted' },
       { label: 'Cuenta conectada', value: config.seller_id ? `#${config.seller_id}` : 'Sin vincular', tone: config.has_oauth_tokens ? 'ok' : 'warn' },
-      { label: 'Órdenes MeLi', value: String(ordenes.length), tone: 'info' },
-      { label: 'Publicaciones', value: String(publicaciones.length), tone: 'info' },
     ]);
 
     const ordCounts = {

@@ -42,7 +42,6 @@ export async function renderNominaView({ section, defaultTab = 'liquidaciones' }
         actions: [{ label: '+ Nueva Liquidación', href: '/rrhh/liquidaciones/nueva' }],
         kpis: [
           { label: 'Empleados Activos', value: String(activos.length) },
-          { label: 'Total Legajos', value: String(empleados.length) },
           { label: 'Masa Básica Mensual', value: fmtMoney(masaSalarial), tone: 'accent' },
         ],
         bodyHtml: `

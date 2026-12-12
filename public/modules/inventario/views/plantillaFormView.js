@@ -337,12 +337,7 @@ export async function renderPlantillaFormView({ id } = {}) {
         ] : []),
       ],
     },
-    kpis: isEdit ? [
-      { label: 'Variantes activas', value: String(variantes.length) },
-      { label: 'Stock Físico total', value: `${fmtNum(totalStock)} ${pt.udm || ''}`, tone: totalStock > 0 ? 'success' : 'default' },
-      { label: 'Costo promedio', value: fmtMoney(avgCosto) },
-      { label: 'Precio venta', value: fmtMoney(avgPrecio) },
-    ] : [],
+    kpis: [],
     avatarField: 'imagen_url',
     avatarFallback: (st) => st.nombre || 'Producto',
     hero: {

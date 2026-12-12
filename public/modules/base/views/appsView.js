@@ -52,10 +52,8 @@ export async function renderAppsConfigView() {
     const categories = ['all', ...new Set(modules.map(m => m.category || 'General'))];
 
     const kpiHtml = renderKpiStrip([
-      { label: 'Módulos Totales', value: String(modules.length), tone: 'info' },
       { label: 'Apps Activas', value: String(activeApps), tone: 'ok' },
       { label: 'Apps Desactivadas', value: String(inactiveApps), tone: inactiveApps > 0 ? 'warn' : 'muted' },
-      { label: 'Base / Núcleo', value: String(modules.length - apps.length), tone: 'muted' },
     ]);
 
     const mainHtml = `

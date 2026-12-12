@@ -78,7 +78,6 @@ export async function renderNotasAjusteView({ dominio = 'ventas', clase = CLASES
       renderKpiStrip(root.querySelector('#na-kpis'), [
         { label: isNC ? 'Total Acreditado' : 'Total Debitado', value: fmtMoney(totalConfirmado) },
         { label: 'Borradores', value: String(borradores), tone: borradores > 0 ? 'warn' : 'default' },
-        { label: 'Comprobantes', value: String((notas || []).length) },
       ]);
 
       renderDataTable(root.querySelector('#na-table'), {

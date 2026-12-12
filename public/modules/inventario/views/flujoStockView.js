@@ -137,25 +137,6 @@ export async function renderFlujoStockView() {
         {
           label: 'Stock Actual',
           value: `${fmtNum(res.stock_actual || 0)} ${udmLabel}`,
-          hint: `Apertura: ${fmtNum(res.stock_apertura || 0)}`,
-        },
-        {
-          label: 'Entradas Proyectadas',
-          value: `+${fmtNum(res.entradas_proyectadas || 0)} ${udmLabel}`,
-          tone: 'ok',
-          hint: 'Recepciones + Producción',
-        },
-        {
-          label: 'Salidas Proyectadas',
-          value: `-${fmtNum(res.salidas_proyectadas || 0)} ${udmLabel}`,
-          tone: 'warn',
-          hint: 'Consumos + Entregas',
-        },
-        {
-          label: 'Stock Proyectado',
-          value: `${fmtNum(res.stock_final_proyectado || 0)} ${udmLabel}`,
-          tone: (res.stock_final_proyectado || 0) < 0 ? 'danger' : 'ok',
-          hint: res.stock_minimo_ref > 0 ? `Mínimo: ${fmtNum(res.stock_minimo_ref)}` : 'Al cierre del horizonte',
         },
         {
           label: 'Alertas de Quiebre',

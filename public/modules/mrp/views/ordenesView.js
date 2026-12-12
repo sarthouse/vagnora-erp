@@ -50,11 +50,9 @@ export async function renderOrdenesView() {
   });
 
   renderKpiStrip(root.querySelector('#ordenes-kpis'), [
-    { label: 'Total Órdenes', value: String(ordenes.length) },
     { label: 'Activas', value: String(activas), tone: activas > 0 ? 'warn' : 'default' },
     { label: 'En Proceso', value: String(enProceso) },
     { label: 'Completadas', value: String(completadas), tone: 'success' },
-    { label: 'Unidades Totales', value: String(unidades) },
   ]);
 
   const columns = [

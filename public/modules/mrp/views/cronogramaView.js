@@ -49,7 +49,6 @@ export async function renderCronogramaView() {
 
   renderKpiStrip(root.querySelector('#mrp-kpis'), [
     { label: 'Lead Time Promedio Histórico', value: `${data.lead_time_global_dias} días` },
-    { label: 'Entregas Analizadas', value: data.entregas_analizadas },
     { label: 'Requerimientos', value: data.requerimientos.length },
     { label: 'Alertas Stock Mínimo', value: data.alertas_stock_minimo.length, tone: data.alertas_stock_minimo.length > 0 ? 'accent' : 'default' },
   ]);

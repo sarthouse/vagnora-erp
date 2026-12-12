@@ -159,16 +159,9 @@ export async function renderOperacionesStockView() {
 
   const borradores = operaciones.filter(o => o.estado === ESTADOS_OP_STOCK.BORRADOR).length;
   const confirmados = operaciones.filter(o => o.estado === ESTADOS_OP_STOCK.CONFIRMADO).length;
-  const trasladosCount = operaciones.filter(o => o.tipo === TIPOS_OPERACION_STOCK.TRASLADO || o.tipo === TIPOS_OPERACION_STOCK.REMITO_TALLER).length;
-  const entregasCount = operaciones.filter(o => o.tipo === TIPOS_OPERACION_STOCK.ENTREGA).length;
-  const recepcionesCount = operaciones.filter(o => o.tipo === TIPOS_OPERACION_STOCK.RECEPCION).length;
   renderKpiStrip(root.querySelector('#op-kpis'), [
-    { label: 'Total Operaciones', value: String(operaciones.length) },
     { label: 'Borradores', value: String(borradores), tone: borradores > 0 ? 'warn' : 'default' },
     { label: 'Confirmadas', value: String(confirmados), tone: 'success' },
-    { label: 'Entregas', value: String(entregasCount) },
-    { label: 'Recepciones', value: String(recepcionesCount) },
-    { label: 'Traslados', value: String(trasladosCount) },
   ]);
 
   root.querySelector('#btn-op-toggle-hidden').addEventListener('click', () => {

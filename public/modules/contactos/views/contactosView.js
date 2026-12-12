@@ -269,7 +269,6 @@ export async function renderContactosView() {
   const totalProvSaldo = contactos.reduce((s, c) => s + (c.es_proveedor ? Number(c.saldo_proveedor || 0) : 0), 0);
   const totalCliSaldo = contactos.reduce((s, c) => s + (c.es_cliente ? Number(c.saldo_cliente || 0) : 0), 0);
   renderKpiStrip(root.querySelector('#con-kpis'), [
-    { label: 'Total Contactos', value: String(contactos.length) },
     { label: 'Clientes / Proveedores / Talleres', value: `${contactos.filter(c => c.es_cliente).length} / ${contactos.filter(c => c.es_proveedor).length} / ${contactos.filter(c => c.es_taller).length}` },
     { label: 'Saldo Proveedores', value: fmtMoney(totalProvSaldo), tone: totalProvSaldo > 0 ? 'accent' : 'default' },
     { label: 'Saldo Clientes', value: fmtMoney(totalCliSaldo), tone: totalCliSaldo > 0 ? 'success' : 'default' },

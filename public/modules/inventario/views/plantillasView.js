@@ -198,7 +198,6 @@ export async function renderPlantillasView() {
     });
 
     renderKpiStrip(root.querySelector('#pt-kpis'), [
-      { label: 'Total Plantillas', value: String(plantillas.length) },
       { label: 'Fabricables', value: String(plantillas.filter(p => p.se_fabrica).length) },
       { label: 'Comprables', value: String(plantillas.filter(p => p.se_compra).length) },
       { label: 'Vendibles', value: String(plantillas.filter(p => p.se_vende).length), tone: 'success' },

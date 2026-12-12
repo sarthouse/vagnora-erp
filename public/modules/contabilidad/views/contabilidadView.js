@@ -75,7 +75,6 @@ export async function renderLibroDiarioView() {
       { label: 'Asientos en Período', value: String(asientos.length) },
       { label: 'Confirmados', value: String(confirmados), tone: 'success' },
       { label: 'Volumen Contabilizado', value: fmtMoney(totalDebe) },
-      { label: 'Cuentas Activas', value: String(planCuentas.filter(p => p.activo !== 0).length), href: '/contabilidad/plan-cuentas' },
     ]);
 
     renderFilterBar(root.querySelector('#ld-filterbar'), {
@@ -721,7 +720,6 @@ export async function renderPlanCuentasView() {
     `;
 
     renderKpiStrip(root.querySelector('#pc-kpis'), [
-      { label: 'Total Cuentas', value: String(planCuentas.length) },
       { label: 'Activas', value: String(planCuentas.filter(p => p.activo !== 0).length), tone: 'success' },
       { label: 'Cuentas de Egreso', value: String(planCuentas.filter(p => p.tipo === TIPOS_PLAN_CUENTA.EGRESO).length) },
       { label: 'Diarios Configurados', value: String(diarios.length) },
