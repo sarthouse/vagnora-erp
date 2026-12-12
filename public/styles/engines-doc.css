@@ -510,7 +510,14 @@
   width: 11px;
   height: 11px;
   border-radius: 3px;
-}.ve-chart-svg-wrap { width: 100%; overflow-x: auto; }
+}
+.ve-chart-legend-end { justify-content: flex-end; }
+.ve-sw-1 { background: var(--chart-1); }
+.ve-sw-2 { background: var(--chart-2); }
+.ve-sw-3 { background: var(--chart-3); }
+.ve-sw-4 { background: var(--chart-4); }
+.ve-sw-5 { background: var(--chart-5); }
+.ve-sw-warn { background: var(--color-warn-dark); }.ve-chart-svg-wrap { width: 100%; overflow-x: auto; }
 .ve-chart-svg {
   width: 100%;
   min-width: 660px;

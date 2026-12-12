@@ -1,6 +1,6 @@
 import { api } from '../../../lib/api.js';
 import { esc, fmtMoney, fmtNum, badgeForEstado } from '../../../lib/format.js';
-import { renderKpiStrip, renderDataTable } from '../../../lib/engine/index.js';
+import { renderKpiStrip, renderDataTable, renderGroupedBarsChart } from '../../../lib/engine/index.js';
 
 const PERIODO_LABELS = {
   hoy: 'Hoy',
@@ -10,63 +10,6 @@ const PERIODO_LABELS = {
   todo: 'Histórico',
   custom: 'Período',
 };
-
-function renderEvolutionSvg(hostEl, serie = []) {
-  if (!hostEl) return;
-  if (!Array.isArray(serie) || serie.length === 0) {
-    hostEl.innerHTML = `<p class="muted pos-empty">Sin movimientos registrados en el período seleccionado.</p>`;
-    return;
-  }
-  const W = 680;
-  const H = 220;
-  const padL = 54;
-  const padR = 16;
-  const padT = 16;
-  const padB = 34;
-  const plotW = W - padL - padR;
-  const plotH = H - padT - padB;
-  const maxVal = Math.max(1, ...serie.flatMap(r => [r.ventas || 0, r.cobros || 0, r.pagos || 0]));
-  const niceMax = Math.ceil(maxVal * 1.15);
-  const groupW = plotW / serie.length;
-  const barW = Math.max(6, Math.min(18, (groupW - 10) / 3));
-
-  const gridLines = [0, 0.25, 0.5, 0.75, 1].map((t) => {
-    const y = (padT + plotH * (1 - t)).toFixed(1);
-    const val = Math.round(niceMax * t);
-    const lbl = val >= 1000000 ? `${(val / 1000000).toFixed(1)}M` : val >= 1000 ? `${Math.round(val / 1000)}k` : `${val}`;
-    return `
-      <line x1="${padL}" y1="${y}" x2="${W - padR}" y2="${y}" stroke="currentColor" stroke-opacity="0.1" />
-      <text x="${padL - 8}" y="${Number(y) + 4}" text-anchor="end" font-size="11" fill="currentColor" opacity="0.6">$${lbl}</text>
-    `;
-  }).join('');
-
-  const groups = serie.map((r, idx) => {
-    const cx = padL + idx * groupW + groupW / 2;
-    const totalBarsW = barW * 3 + 4;
-    const startX = cx - totalBarsW / 2;
-    const makeBar = (val, offsetIdx, color, title) => {
-      const h = Math.max(val > 0 ? 3 : 0, (Math.max(0, val) / niceMax) * plotH);
-      const x = (startX + offsetIdx * (barW + 2)).toFixed(1);
-      const y = (padT + plotH - h).toFixed(1);
-      return `<rect x="${x}" y="${y}" width="${barW.toFixed(1)}" height="${h.toFixed(1)}" rx="2.5" fill="${color}"><title>${esc(r.label)} · ${esc(title)}: ${esc(fmtMoney(val))}</title></rect>`;
-    };
-    return `
-      ${makeBar(r.ventas || 0, 0, 'var(--chart-1)', 'Ventas')}
-      ${makeBar(r.cobros || 0, 1, 'var(--chart-2)', 'Cobros')}
-      ${makeBar(r.pagos || 0, 2, 'var(--color-warn-dark)', 'Pagos')}
-      <text x="${cx.toFixed(1)}" y="${H - 10}" text-anchor="middle" font-size="11" fill="currentColor" opacity="0.72">${esc(r.label)}</text>
-    `;
-  }).join('');
-
-  hostEl.innerHTML = `
-    <div class="dash-chart-wrap">
-      <svg class="dash-chart-svg" viewBox="0 0 ${W} ${H}" aria-hidden="true">
-        ${gridLines}
-        ${groups}
-      </svg>
-    </div>
-  `;
-}
 
 function renderFlowBars(hostEl, kp, d) {
   if (!hostEl) return;
@@ -161,11 +104,6 @@ export async function renderDashboardView() {
         <div class="card mb-0">
           <div class="card-header">
             <h2>Evolución · ${esc(pLabel)}</h2>
-            <div class="dash-legend">
-              <span class="dash-legend-item"><span class="dash-dot dash-dot-ventas"></span>Ventas</span>
-              <span class="dash-legend-item"><span class="dash-dot dash-dot-cobros"></span>Cobros</span>
-              <span class="dash-legend-item"><span class="dash-dot dash-dot-pagos"></span>Pagos</span>
-            </div>
           </div>
           <div class="card-body" id="dash-chart-evolucion"></div>
         </div>
@@ -251,7 +189,17 @@ export async function renderDashboardView() {
       { label: `Compras · ${pLabel} (${kp.compras_periodo_cantidad || 0})`, value: fmtMoney(kp.compras_periodo || 0), href: '/compras' },
     ]);
 
-    renderEvolutionSvg(root.querySelector('#dash-chart-evolucion'), d.serie_temporal || []);
+    renderGroupedBarsChart(root.querySelector('#dash-chart-evolucion'), {
+      bare: true,
+      formatValue: (v) => fmtMoney(v),
+      series: [
+        { key: 'ventas', label: 'Ventas', color: 'var(--chart-1)' },
+        { key: 'cobros', label: 'Cobros', color: 'var(--chart-2)' },
+        { key: 'pagos', label: 'Pagos', color: 'var(--color-warn-dark)' },
+      ],
+      groups: (d.serie_temporal || []).map(r => ({ label: r.label, values: [r.ventas || 0, r.cobros || 0, r.pagos || 0] })),
+      emptyText: 'Sin movimientos registrados en el período seleccionado.',
+    });
     renderFlowBars(root.querySelector('#dash-chart-barras'), kp, d);
 
     const borradorRows = [
