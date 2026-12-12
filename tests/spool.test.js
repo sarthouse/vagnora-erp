@@ -1,6 +1,5 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
 
 import { initDb, runWithDatabase, closeConnection, getDbPath } from '../src/db.js';
 import { MODELS } from '../src/db/models.js';
@@ -23,18 +22,7 @@ const empresaRepo = new BaseRepository({ model: MODELS.empresas });
 const productoRepo = new BaseRepository({ model: MODELS.productos });
 const contactoRepo = new BaseRepository({ model: MODELS.contactos });
 
-async function withIsolatedDb(fn) {
-  const dbName = `test_spool_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
-  initDb(dbName);
-  try {
-    return await runWithDatabase(dbName, () => fn());
-  } finally {
-    closeConnection(dbName);
-    for (const ext of ['', '-shm', '-wal']) {
-      try { fs.rmSync(`${getDbPath(dbName)}${ext}`, { force: true, maxRetries: 5, retryDelay: 50 }); } catch { /* ignore transient Windows lock */ }
-    }
-  }
-}
+import { withIsolatedDb } from './helpers/isolatedDb.js';
 
 test('Spool: CRUD impresoras multiempresa, envío ZPL con mock adapter, error + reintento y cancelación', async () => {
   await withIsolatedDb(async () => {

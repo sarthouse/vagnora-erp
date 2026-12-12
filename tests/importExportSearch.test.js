@@ -1,6 +1,5 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
 
 import { MODELS } from '../src/db/models.js';
@@ -20,18 +19,7 @@ const opStockRepo = new BaseRepository({ model: MODELS.operaciones_stock });
 const categoriaRepo = new BaseRepository({ model: MODELS.categorias });
 const planCuentaRepo = new BaseRepository({ model: MODELS.plan_cuentas });
 
-function withIsolatedDb(fn) {
-  const dbName = `test_impexp_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
-  initDb(dbName);
-  try {
-    return runWithDatabase(dbName, () => fn());
-  } finally {
-    closeConnection(dbName);
-    for (const ext of ['', '-shm', '-wal']) {
-      fs.rmSync(`${getDbPath(dbName)}${ext}`, { force: true });
-    }
-  }
-}
+import { withIsolatedDb } from './helpers/isolatedDb.js';
 
 test('Importación CSV atómica: rollback completo si falla una fila y stock inicial vía operaciones_stock', () => {
   withIsolatedDb(() => {

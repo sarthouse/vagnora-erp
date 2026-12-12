@@ -1,6 +1,5 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
 
 import { initDb, runWithDatabase, closeConnection, getDbPath } from '../src/db.js';
 import { createContacto } from '../src/modules/contactos/services/contactoService.js';
@@ -11,16 +10,7 @@ import { listOperacionesStock, createOperacionStock } from '../src/modules/inven
 import { listMovimientosStock, listUbicaciones, registrarMovimientoStock } from '../src/modules/inventario/services/inventarioService.js';
 import { createPlantilla, listProductos } from '../src/modules/inventario/services/productoService.js';
 
-async function withIsolatedDb(fn) {
-  const dbName = `test_pag_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
-  initDb(dbName);
-  try {
-    return await runWithDatabase(dbName, () => fn());
-  } finally {
-    closeConnection(dbName);
-    fs.rmSync(getDbPath(dbName), { force: true });
-  }
-}
+import { withIsolatedDb } from './helpers/isolatedDb.js';
 
 test('Paginación Server-Side: ventas, compras, asientos, operaciones_stock y movimientos_stock', async () => {
   await withIsolatedDb(async () => {

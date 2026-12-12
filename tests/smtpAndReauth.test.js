@@ -1,6 +1,5 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
 import { EventEmitter } from 'node:events';
 import { Readable } from 'node:stream';
 
@@ -13,18 +12,7 @@ import { applySecurityHeaders } from '../src/middlewares/security.js';
 import { encryptSecret, decryptSecret, isEncryptedSecret } from '../src/core/cryptoVault.js';
 import { DemoSandboxService } from '../src/modules/base/services/demoSandboxService.js';
 
-async function withIsolatedDb(fn) {
-  const dbName = `test_smtp_reauth_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
-  initDb(dbName);
-  try {
-    return await runWithDatabase(dbName, () => fn(dbName));
-  } finally {
-    closeConnection(dbName);
-    for (const ext of ['', '-shm', '-wal']) {
-      try { fs.rmSync(`${getDbPath(dbName)}${ext}`, { force: true, maxRetries: 5, retryDelay: 50 }); } catch { /* ignore */ }
-    }
-  }
-}
+import { withIsolatedDb } from './helpers/isolatedDb.js';
 
 function createMockReq({ method = 'GET', url = '/', headers = {}, body = null } = {}) {
   const chunks = body !== null && body !== undefined ? [Buffer.from(JSON.stringify(body), 'utf8')] : [];

@@ -1,6 +1,5 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
 import { Readable } from 'node:stream';
 
 import { initDb, runWithDatabase, closeConnection, getDbPath } from '../src/db.js';
@@ -11,18 +10,7 @@ import * as authSvc from '../src/modules/base/services/authService.js';
 import * as cfSvc from '../src/modules/base/services/customFieldService.js';
 import * as contactoSvc from '../src/modules/contactos/services/contactoService.js';
 
-async function withIsolatedDb(fn) {
-  const dbName = `test_cf_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
-  initDb(dbName);
-  try {
-    return await runWithDatabase(dbName, () => fn(dbName));
-  } finally {
-    closeConnection(dbName);
-    for (const ext of ['', '-shm', '-wal']) {
-      try { fs.rmSync(`${getDbPath(dbName)}${ext}`, { force: true, maxRetries: 5, retryDelay: 50 }); } catch { /* ignore transient Windows lock */ }
-    }
-  }
-}
+import { withIsolatedDb } from './helpers/isolatedDb.js';
 
 function createMockReq({ method = 'GET', url = '/', headers = {}, body = null } = {}) {
   const chunks = body !== null && body !== undefined ? [Buffer.from(JSON.stringify(body), 'utf8')] : [];

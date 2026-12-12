@@ -1,6 +1,5 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
 
 import { initDb, runWithDatabase, closeConnection, getDbPath } from '../src/db.js';
 import { MODELS } from '../src/db/models.js';
@@ -18,18 +17,7 @@ const ubicacionRepo = new BaseRepository({ model: MODELS.ubicaciones });
 const listaPrecioItemRepo = new BaseRepository({ model: MODELS.lista_precio_items });
 const planCuentaRepo = new BaseRepository({ model: MODELS.plan_cuentas });
 
-async function withIsolatedDb(fn) {
-  const dbName = `test_woo_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
-  initDb(dbName);
-  try {
-    return await runWithDatabase(dbName, () => fn());
-  } finally {
-    closeConnection(dbName);
-    for (const ext of ['', '-shm', '-wal']) {
-      try { fs.rmSync(`${getDbPath(dbName)}${ext}`, { force: true, maxRetries: 5, retryDelay: 50 }); } catch { /* ignore transient Windows lock */ }
-    }
-  }
-}
+import { withIsolatedDb } from './helpers/isolatedDb.js';
 
 function makeMockResponse(body, status = 200) {
   return {

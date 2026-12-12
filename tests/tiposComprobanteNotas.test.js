@@ -1,6 +1,5 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
 import { initDb, runWithDatabase, closeConnection, getDbPath, db } from '../src/db.js';
 import { MODELS } from '../src/db/models.js';
 import { BaseRepository } from '../src/core/BaseRepository.js';
@@ -14,18 +13,7 @@ import { ESTADOS_VENTA, CLASES_DOCUMENTO, MOTIVOS_AJUSTE } from '../src/core/sta
 const productoRepo = new BaseRepository({ model: MODELS.productos });
 const opStockRepo = new BaseRepository({ model: MODELS.operaciones_stock });
 
-function withIsolatedDb(fn) {
-  const dbName = `test_tc_nc_nd_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
-  initDb(dbName);
-  try {
-    return runWithDatabase(dbName, () => fn());
-  } finally {
-    closeConnection(dbName);
-    for (const ext of ['', '-shm', '-wal']) {
-      fs.rmSync(`${getDbPath(dbName)}${ext}`, { force: true });
-    }
-  }
-}
+import { withIsolatedDb } from './helpers/isolatedDb.js';
 
 test('tipos_comprobante CRUD y secuencias independientes por code (FA-A vs FA-B vs FCE-A vs NC-A vs ND-A)', () => {
   withIsolatedDb(() => {

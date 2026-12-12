@@ -1,6 +1,5 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
 
 import { initDb, runWithDatabase, closeConnection, getDbPath } from '../src/db.js';
 import { MODELS } from '../src/db/models.js';
@@ -16,18 +15,7 @@ import * as opSvc from '../src/modules/mrp/services/produccionService.js';
 const productoRepo = new BaseRepository({ model: MODELS.productos });
 const compraRepo = new BaseRepository({ model: MODELS.compras });
 
-function withIsolatedDb(fn) {
-  const dbName = `test_oc_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
-  initDb(dbName);
-  try {
-    return runWithDatabase(dbName, () => fn());
-  } finally {
-    closeConnection(dbName);
-    for (const ext of ['', '-shm', '-wal']) {
-      fs.rmSync(`${getDbPath(dbName)}${ext}`, { force: true });
-    }
-  }
-}
+import { withIsolatedDb } from './helpers/isolatedDb.js';
 
 test('Abastecimiento Retail (Venta) genera Orden de Compra en Borrador y conversión a Factura de Compra', () => {
   withIsolatedDb(() => {

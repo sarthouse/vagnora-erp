@@ -1,6 +1,5 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
 
 import { initDb, runWithDatabase, closeConnection, getDbPath } from '../src/db.js';
 import { MODELS } from '../src/db/models.js';
@@ -12,18 +11,7 @@ import * as contactoSvc from '../src/modules/contactos/services/contactoService.
 import * as ventaSvc from '../src/modules/ventas/services/ventaService.js';
 import * as cobrosSvc from '../src/modules/tesoreria/services/cobrosService.js';
 
-async function withIsolatedDb(fn) {
-  const dbName = `test_multi_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
-  initDb(dbName);
-  try {
-    return await runWithDatabase(dbName, () => fn());
-  } finally {
-    closeConnection(dbName);
-    for (const ext of ['', '-shm', '-wal']) {
-      try { fs.rmSync(`${getDbPath(dbName)}${ext}`, { force: true, maxRetries: 5, retryDelay: 50 }); } catch { /* ignore */ }
-    }
-  }
-}
+import { withIsolatedDb } from './helpers/isolatedDb.js';
 
 test('Multimoneda: SSOT AFIP, resolución de tipo de cambio, asiento en ARS y saldos de contacto', async () => {
   assert.equal(normalizeMoneda('pes'), 'ARS');

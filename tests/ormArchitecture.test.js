@@ -7,16 +7,7 @@ import { initDb, runWithDatabase, closeConnection, getDbPath } from '../src/db.j
 import { MODELS } from '../src/db/models.js';
 import { BaseRepository } from '../src/core/BaseRepository.js';
 
-function withIsolatedDb(fn) {
-  const dbName = `test_orm_arch_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
-  initDb(dbName);
-  try {
-    return runWithDatabase(dbName, () => fn());
-  } finally {
-    closeConnection(dbName);
-    fs.rmSync(getDbPath(dbName), { force: true });
-  }
-}
+import { withIsolatedDb } from './helpers/isolatedDb.js';
 
 function walkJsFiles(dir) {
   const results = [];

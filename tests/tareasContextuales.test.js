@@ -1,23 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
 
 import { initDb, runWithDatabase, closeConnection, getDbPath } from '../src/db.js';
 import * as tareaSvc from '../src/modules/proyectos/services/tareaService.js';
 
-async function withIsolatedDb(fn) {
-  const dbName = `test_ctx_tasks_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
-  initDb(dbName);
-  try {
-    return await runWithDatabase(dbName, () => fn());
-  } finally {
-    closeConnection(dbName);
-    const dbPath = getDbPath(dbName);
-    for (const suf of ['', '-wal', '-shm']) {
-      if (fs.existsSync(dbPath + suf)) fs.unlinkSync(dbPath + suf);
-    }
-  }
-}
+import { withIsolatedDb } from './helpers/isolatedDb.js';
 
 test('Tareas Contextuales: filtra por referencia_tipo y referencia_id sin mezclar entidades', async () => {
   await withIsolatedDb(() => {

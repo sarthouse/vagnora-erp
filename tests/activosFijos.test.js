@@ -1,23 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
 
 import { initDb, runWithDatabase, closeConnection, getDbPath } from '../src/db.js';
 import * as activoSvc from '../src/modules/contabilidad/services/activoFijoService.js';
 import { getAsientoById } from '../src/modules/contabilidad/services/asientoService.js';
 
-function withIsolatedDb(fn) {
-  const dbName = `test_activos_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
-  initDb(dbName);
-  try {
-    return runWithDatabase(dbName, () => fn());
-  } finally {
-    closeConnection(dbName);
-    for (const ext of ['', '-shm', '-wal']) {
-      fs.rmSync(`${getDbPath(dbName)}${ext}`, { force: true });
-    }
-  }
-}
+import { withIsolatedDb } from './helpers/isolatedDb.js';
 
 test('Activos Fijos: cálculo de cuota, asiento consolidado, prevención de doble amortización y transición a Amortizado', () => {
   withIsolatedDb(() => {

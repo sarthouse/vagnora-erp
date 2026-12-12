@@ -1,7 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
-import fs from 'node:fs';
 
 import { initDb, runWithDatabase, closeConnection, getDbPath } from '../src/db.js';
 import { MODELS } from '../src/db/models.js';
@@ -17,16 +16,7 @@ const empresaRepo = new BaseRepository({ model: MODELS.empresa_config });
 const puntoVentaRepo = new BaseRepository({ model: MODELS.puntos_venta });
 const ventaRepo = new BaseRepository({ model: MODELS.ventas });
 
-async function withIsolatedDb(fn) {
-  const dbName = `test_afip_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
-  initDb(dbName);
-  try {
-    return await runWithDatabase(dbName, () => fn());
-  } finally {
-    closeConnection(dbName);
-    fs.rmSync(getDbPath(dbName), { force: true });
-  }
-}
+import { withIsolatedDb } from './helpers/isolatedDb.js';
 
 // Generador mínimo de certificado X.509 v3 autofirmado en PEM para pruebas locales sin OpenSSL
 function derLen(len) {

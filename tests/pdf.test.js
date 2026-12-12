@@ -1,6 +1,5 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
 import { initDb, runWithDatabase, closeConnection, getDbPath } from '../src/db.js';
 import { assertValidPdf } from './helpers/assertPdf.js';
 import * as authSvc from '../src/modules/base/services/authService.js';
@@ -21,16 +20,7 @@ import { generateBalancePdf, generateLibroMayorPdf, generateEstadoResultadosPdf 
 import { generatePresupuestoPdf } from '../src/modules/mrp/print/presupuestoPdfService.js';
 import { generateOrdenPdf } from '../src/modules/mrp/print/ordenPdfService.js';
 
-function withIsolatedDb(fn) {
-  const dbName = `test_pdf_tar_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
-  initDb(dbName);
-  try {
-    return runWithDatabase(dbName, () => fn());
-  } finally {
-    closeConnection(dbName);
-    fs.rmSync(getDbPath(dbName), { force: true });
-  }
-}
+import { withIsolatedDb } from './helpers/isolatedDb.js';
 
 test('Impresión PDF nativa: Cuenta Corriente, Existencias (multipágina), Nómina y Tesorería generan PDFs válidos', () => {
   const emp = { nombre: 'Vanguard Calzados SA', cuit: '30-71234567-9', condicion_iva: 'Responsable Inscripto' };

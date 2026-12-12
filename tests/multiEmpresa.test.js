@@ -1,6 +1,5 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
 
 import { initDb, runWithDatabase, closeConnection, getDbPath, db } from '../src/db.js';
 import { applySchema } from '../src/db/schema.js';
@@ -20,18 +19,7 @@ const pedidoRepo = new BaseRepository({ model: MODELS.pedidos });
 const ordenRepo = new BaseRepository({ model: MODELS.ordenes_produccion });
 const empleadoRepo = new BaseRepository({ model: MODELS.empleados });
 
-async function withIsolatedDb(fn) {
-  const dbName = `test_multiemp_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
-  initDb(dbName);
-  try {
-    return await runWithDatabase(dbName, () => fn());
-  } finally {
-    closeConnection(dbName);
-    for (const ext of ['', '-shm', '-wal']) {
-      try { fs.rmSync(`${getDbPath(dbName)}${ext}`, { force: true, maxRetries: 5, retryDelay: 50 }); } catch { /* ignore transient Windows lock */ }
-    }
-  }
-}
+import { withIsolatedDb } from './helpers/isolatedDb.js';
 
 function makeMockResponse(body, status = 200) {
   return {

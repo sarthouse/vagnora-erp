@@ -1,0 +1,21 @@
+import fs from 'node:fs';
+
+import { initDb, runWithDatabase, closeConnection, getDbPath } from '../../src/db.js';
+
+/**
+ * Ejecuta fn(dbName) contra una base SQLite efímera aislada y la borra al terminar.
+ * Reemplaza las copias locales que cada archivo de test definía.
+ */
+export async function withIsolatedDb(fn, label = 'test') {
+  const safe = String(label || 'test').replace(/[^a-z0-9_]/gi, '_').toLowerCase();
+  const dbName = `test_${safe}_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+  initDb(dbName);
+  try {
+    return await runWithDatabase(dbName, () => fn(dbName));
+  } finally {
+    closeConnection(dbName);
+    for (const ext of ['', '-wal', '-shm']) {
+      try { fs.rmSync(`${getDbPath(dbName)}${ext}`, { force: true, maxRetries: 5, retryDelay: 50 }); } catch { /* ignore transient Windows lock */ }
+    }
+  }
+}

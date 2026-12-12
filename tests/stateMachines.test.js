@@ -25,16 +25,7 @@ const ventaRepo = new BaseRepository({ model: MODELS.ventas });
 const movStockRepo = new BaseRepository({ model: MODELS.movimientos_stock });
 const asientoRepo = new BaseRepository({ model: MODELS.asientos });
 
-function withIsolatedDb(fn) {
-  const dbName = `test_sm_all_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
-  initDb(dbName);
-  try {
-    return runWithDatabase(dbName, () => fn());
-  } finally {
-    closeConnection(dbName);
-    fs.rmSync(getDbPath(dbName), { force: true });
-  }
-}
+import { withIsolatedDb } from './helpers/isolatedDb.js';
 
 test('OrdenCompra StateMachine bloquea Facturada -> Cancelada, Cancelada -> Enviada y recepción parcial excesiva', () => {
   withIsolatedDb(() => {

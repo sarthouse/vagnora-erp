@@ -1,6 +1,5 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
 
 import { initDb, runWithDatabase, closeConnection, getDbPath } from '../src/db.js';
 import { MODELS } from '../src/db/models.js';
@@ -27,19 +26,7 @@ const ventaRepo = new BaseRepository({ model: MODELS.ventas });
 const ventaLineaRepo = new BaseRepository({ model: MODELS.venta_lineas });
 const productoRepo = new BaseRepository({ model: MODELS.productos });
 
-async function withIsolatedDb(fn) {
-  const dbName = `test_comisiones_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
-  initDb(dbName);
-  try {
-    return await runWithDatabase(dbName, () => fn());
-  } finally {
-    closeConnection(dbName);
-    const dbPath = getDbPath(dbName);
-    for (const suf of ['', '-wal', '-shm']) {
-      if (fs.existsSync(dbPath + suf)) fs.unlinkSync(dbPath + suf);
-    }
-  }
-}
+import { withIsolatedDb } from './helpers/isolatedDb.js';
 
 test('Comisiones Fase 5: vínculo unificado Contacto <-> Usuario <-> Empleado, cálculo por regla, NC y liquidación dual', async () => {
   await withIsolatedDb(() => {

@@ -1,6 +1,5 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
 
 import { initDb, runWithDatabase, closeConnection, getDbPath } from '../src/db.js';
 import { BaseRepository } from '../src/core/BaseRepository.js';
@@ -28,18 +27,7 @@ import {
 } from '../src/modules/mercadopago/services/mpService.js';
 import { RUBROS_MP, SENTIDOS_MP } from '../src/core/stateMachine.js';
 
-async function withIsolatedDb(fn) {
-  const dbName = `test_mp_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
-  initDb(dbName);
-  try {
-    return await runWithDatabase(dbName, () => fn(dbName));
-  } finally {
-    closeConnection(dbName);
-    for (const ext of ['', '-shm', '-wal']) {
-      try { fs.rmSync(`${getDbPath(dbName)}${ext}`, { force: true, maxRetries: 5, retryDelay: 50 }); } catch { /* ignore transient Windows lock */ }
-    }
-  }
-}
+import { withIsolatedDb } from './helpers/isolatedDb.js';
 
 const EXTRACTO_MES_1 = [
   'INITIAL_BALANCE;CREDITS;DEBITS;FINAL_BALANCE',

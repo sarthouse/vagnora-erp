@@ -4,7 +4,6 @@ import { handleArchivoRoutes } from '../src/modules/proyectos/routes/archivoRout
 import { EventEmitter } from 'node:events';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
 
 import { initDb, runWithDatabase, closeConnection, getDbPath } from '../src/db.js';
 import { MODELS } from '../src/db/models.js';
@@ -34,18 +33,7 @@ import { domainBus } from '../src/core/eventBus.js';
 import { CrmPipelineService } from '../src/modules/crm/services/crmPipelineService.js';
 import { evaluateGrid } from '../public/modules/proyectos/lib/formulaEngine.js';
 
-async function withIsolatedDb(fn) {
-  const dbName = `test_proyectos_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
-  initDb(dbName);
-  try {
-    return await runWithDatabase(dbName, () => fn());
-  } finally {
-    closeConnection(dbName);
-    for (const ext of ['', '-shm', '-wal']) {
-      try { fs.rmSync(`${getDbPath(dbName)}${ext}`, { force: true, maxRetries: 5, retryDelay: 50 }); } catch { /* lock transitorio en Windows */ }
-    }
-  }
-}
+import { withIsolatedDb } from './helpers/isolatedDb.js';
 
 const mk = () => {
   const tareas = new TareaService();

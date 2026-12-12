@@ -47,18 +47,7 @@ const ubicacionRepo = new BaseRepository({ model: MODELS.ubicaciones });
 const opStockRepo = new BaseRepository({ model: MODELS.operaciones_stock });
 const ventaRepo = new BaseRepository({ model: MODELS.ventas });
 
-function withIsolatedDb(fn) {
-  const dbName = `test_cmv_nc_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
-  initDb(dbName);
-  try {
-    return runWithDatabase(dbName, () => fn());
-  } finally {
-    closeConnection(dbName);
-    for (const ext of ['', '-shm', '-wal']) {
-      fs.rmSync(`${getDbPath(dbName)}${ext}`, { force: true });
-    }
-  }
-}
+import { withIsolatedDb } from './helpers/isolatedDb.js';
 
 test('CMV automático al confirmar entrega de venta y reversión al anular', () => {
   withIsolatedDb(() => {

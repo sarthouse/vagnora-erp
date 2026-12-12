@@ -1,9 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
-import fs from 'node:fs';
 
-import { initDb, runWithDatabase, closeConnection, getDbPath, db } from '../src/db.js';
+import { initDb, runWithDatabase, closeConnection, getDbPath } from '../src/db.js';
 import { MODELS } from '../src/db/models.js';
 import { BaseRepository } from '../src/core/BaseRepository.js';
 import { handleApi } from '../src/routes/api.js';
@@ -13,16 +12,7 @@ import { buildOpenApiSpec, getIntegracionesDocs } from '../src/modules/base/serv
 import { registerDomainSubscribers } from '../src/modules/domainEvents.js';
 import { domainBus } from '../src/core/eventBus.js';
 
-async function withIsolatedDb(fn) {
-  const dbName = `test_apiwh_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
-  initDb(dbName);
-  try {
-    return await runWithDatabase(dbName, () => fn());
-  } finally {
-    closeConnection(dbName);
-    fs.rmSync(getDbPath(dbName), { force: true });
-  }
-}
+import { withIsolatedDb } from './helpers/isolatedDb.js';
 
 function makeMockReq({ method = 'GET', url = '/api/v1/ventas', headers = {}, body = null, remoteAddress = '127.0.0.1' } = {}) {
   const raw = body !== null ? JSON.stringify(body) : '';
