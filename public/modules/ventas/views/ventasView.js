@@ -41,6 +41,8 @@ export async function renderVentasView() {
   const root = document.getElementById('app-view');
   let filterEstado = '';
   let filterClase = '';
+  let filterDesde = '';
+  let filterHasta = '';
   let search = '';
   let pageState = { page: 1, pageSize: 25, sortBy: null, sortDir: 'DESC' };
   let ventasKpis = null;
@@ -51,6 +53,10 @@ export async function renderVentasView() {
     if (filterEstado) params.set('estado', filterEstado);
     if (filterClase) params.set('clase', filterClase);
     if (vtaShowHidden) params.set('archivadas', '1');
+          if (filterDesde) params.set('desde', filterDesde);
+          if (filterHasta) params.set('hasta', filterHasta);
+    if (filterDesde) params.set('desde', filterDesde);
+    if (filterHasta) params.set('hasta', filterHasta);
     if (pageState.sortBy) { params.set('sortBy', pageState.sortBy); params.set('sortDir', pageState.sortDir); }
     const res = await api(`/api/ventas?${params}`).catch(loadFailed(null));
     const items = Array.isArray(res) ? res : (res?.items || []);
@@ -79,6 +85,10 @@ export async function renderVentasView() {
           if (filterEstado) params.set('estado', filterEstado);
           if (filterClase) params.set('clase', filterClase);
           if (vtaShowHidden) params.set('archivadas', '1');
+          if (filterDesde) params.set('desde', filterDesde);
+          if (filterHasta) params.set('hasta', filterHasta);
+    if (filterDesde) params.set('desde', filterDesde);
+    if (filterHasta) params.set('hasta', filterHasta);
           if (pageState.sortBy) { params.set('sortBy', pageState.sortBy); params.set('sortDir', pageState.sortDir); }
           const res = await api(`/api/ventas?${params}`);
           const items = res?.items || [];
@@ -177,6 +187,7 @@ export async function renderVentasView() {
         { label: 'Cobrado', align: 'right', render: v => fmtMoney(Number(v.cobrado || 0)) },
         {
           label: 'Saldo',
+          help: 'Total de la venta menos lo cobrado: lo que falta cobrar.',
           align: 'right',
           render: v => {
             const saldo = Math.max(0, Number(v.total || 0) - Number(v.cobrado || 0));
@@ -288,6 +299,7 @@ export async function renderVentasView() {
       </div>
 
       <div id="vta-kpis"></div>
+      <div id="vta-monotributo" class="mb-3"></div>
 
       <div class="card">
         <div id="vta-filters"></div>
@@ -309,9 +321,27 @@ export async function renderVentasView() {
       ]);
     };
     renderVtaKpis();
+    {
+      const host = root.querySelector('#vta-monotributo');
+      if (host) {
+        api('/api/ventas/monotributo-control').catch(loadFailed(null)).then(mono => {
+          if (!mono?.es_monotributista) { host.innerHTML = ''; return; }
+          const pct = mono.porcentaje;
+          const tonePct = mono.estado === 'excedido' ? 'danger' : (mono.estado === 'critico' || mono.estado === 'atencion') ? 'warn' : mono.estado === 'ok' ? 'ok' : 'default';
+          const estadoLabel = { ok: 'En verde', atencion: 'Cerca del límite', critico: 'Muy cerca del límite', excedido: 'Excedido', sin_limite: 'Sin límite' }[mono.estado] || mono.estado;
+          renderKpiStrip(host, [
+            { label: `Monotributo ${mono.anio} — Facturación fiscal`, value: fmtMoney(mono.acumulado || 0), sub: `${mono.cantidad_comprobantes || 0} comprobantes fiscales confirmados` },
+            { label: '% del límite anual', value: pct === null ? 'Sin límite' : `${pct}%`, tone: tonePct, sub: mono.categoria ? `Categoría ${mono.categoria}` : 'Cargá categoría y límite en Configuración' },
+            { label: 'Restante anual', value: mono.restante === null ? '—' : fmtMoney(mono.restante), tone: tonePct, sub: mono.limite_anual ? `Límite: ${fmtMoney(mono.limite_anual)}` : 'Sin límite cargado' },
+            { label: 'Estado', value: estadoLabel, tone: tonePct, sub: 'Solo facturas fiscales del sistema' },
+          ]);
+        });
+      }
+    }
     renderFilterBar(root.querySelector('#vta-filters'), {
       searchValue: search,
       searchPlaceholder: 'Buscar número, cliente u observación...',
+      dateRange: { from: filterDesde, to: filterHasta },
       filters: [
         {
           name: 'estado',
@@ -336,6 +366,8 @@ export async function renderVentasView() {
         search = st.search;
         filterEstado = st.estado || '';
         filterClase = st.clase || '';
+        filterDesde = st.from || '';
+        filterHasta = st.to || '';
         pageState.page = 1;
         const res = await fetchVentasPage();
         renderVtaKpis();
@@ -546,7 +578,7 @@ export async function renderVentaFormView({ id } = {}) {
               <div class="ve-doc-field-ctrl"><input type="date" name="fecha" id="vta-fecha" required value="${esc(v.fecha)}" /></div>
             </div>
             <div class="ve-doc-field">
-              <span class="ve-doc-field-label">Tipo Comprobante *</span>
+              <span class="ve-doc-field-label">Tipo Comprobante *<span class="field-help-icon" data-help="Factura X = interna, sin validez fiscal. FA/FB/FC = fiscal según la condición IVA del cliente." tabindex="0" role="note" aria-label="Ayuda">?</span></span>
               <div class="ve-doc-field-ctrl">
                 <select name="tipo_comprobante" id="vta-tipo" ${isEdit ? 'disabled' : ''}>
                   ${Array.from(new Set(allowedComprobantes.map(c => c.group))).map(grp => `
@@ -562,7 +594,7 @@ export async function renderVentaFormView({ id } = {}) {
               <div class="ve-doc-field-ctrl"><select name="punto_venta" id="vta-pv" ${isEdit ? 'disabled' : ''}>${renderPuntoVentaOptions(puntosVenta, v.punto_venta || nextSeq?.punto_venta)}</select></div>
             </div>
             <div class="ve-doc-field">
-              <span class="ve-doc-field-label">Diario Contable</span>
+              <span class="ve-doc-field-label">Diario Contable<span class="field-help-icon" data-help="Libro donde van los asientos de esta venta. Diario interno = control operativo; diario fiscal = el que emite CAE." tabindex="0" role="note" aria-label="Ayuda">?</span></span>
               <div class="ve-doc-field-ctrl">
                 <select name="diario_id" id="vta-diario" ${isEdit ? 'disabled' : ''}>
                   <option value="">-- Automático --</option>
@@ -575,7 +607,7 @@ export async function renderVentaFormView({ id } = {}) {
               <div class="ve-doc-field-ctrl"><input type="text" name="numero" id="vta-num" value="${esc(v.numero || '')}" /></div>
             </div>
             <div class="ve-doc-field">
-              <span class="ve-doc-field-label">Término de Pago</span>
+              <span class="ve-doc-field-label">Término de Pago<span class="field-help-icon" data-help="Plazo para cobrarle al cliente: se usa para calcular el vencimiento." tabindex="0" role="note" aria-label="Ayuda">?</span></span>
               <div class="ve-doc-field-ctrl">
                 <select name="termino_pago_id" id="vta-tp">
                   <option value="">-- Manual / Contado --</option>
@@ -597,7 +629,7 @@ export async function renderVentaFormView({ id } = {}) {
               </div>
             </div>
             <div class="ve-doc-field">
-              <span class="ve-doc-field-label">Lista de Precios</span>
+              <span class="ve-doc-field-label">Lista de Precios<span class="field-help-icon" data-help="Tarifa que se aplica a las líneas. Vacío = precios de cada producto." tabindex="0" role="note" aria-label="Ayuda">?</span></span>
               <div class="ve-doc-field-ctrl">
                 <select name="lista_precio_id" id="vta-lp">
                   <option value="">-- Lista por defecto --</option>
@@ -616,7 +648,7 @@ export async function renderVentaFormView({ id } = {}) {
               </div>
             </div>
             <div class="ve-doc-field">
-              <span class="ve-doc-field-label">Depósito Origen</span>
+              <span class="ve-doc-field-label">Depósito Origen<span class="field-help-icon" data-help="De dónde sale la mercadería al entregar. Vacío = depósito por defecto." tabindex="0" role="note" aria-label="Ayuda">?</span></span>
               <div class="ve-doc-field-ctrl">
                 <select name="ubicacion_id" id="vta-ubicacion">
                   <option value="">-- Por defecto --</option>
@@ -862,9 +894,35 @@ export async function renderVentaFormView({ id } = {}) {
             await printVentaComprobante({ venta: ventaPayload, lineas, impuestos, empresa, download });
           } catch (err) { toast(err.message, true); }
         };
+        const puedeFacturar = isEdit
+          && v.caracter === CARACTERES_DOCUMENTO.INTERNO
+          && v.clase_documento === CLASES_DOCUMENTO.FACTURA
+          && (v.estado === ESTADOS_VENTA.CONFIRMADA || v.estado === ESTADOS_VENTA.ENTREGADA)
+          && !v.facturado_por_id;
         return [
-          { label: DRAFT_VENTA_STATES.includes(v.estado) ? 'Ver Presupuesto PDF' : 'Ver PDF', onClick: () => emitVentaPdf(false) },
-          { label: 'Descargar PDF', onClick: () => emitVentaPdf(true) },
+          ...(puedeFacturar ? [{
+            label: 'Facturar',
+            onClick: async () => {
+              if (!(await showConfirmModal('¿Emitir la factura fiscal de esta venta interna? Se crea un comprobante fiscal vinculado con CAE; la venta interna no se modifica.'))) return;
+              try {
+                const res = await api(`/api/ventas/${id}/facturar`, { method: 'POST', body: '{}' });
+                toast('Factura fiscal emitida');
+                if (res?.venta_fiscal_id) navigate(`/ventas/${res.venta_fiscal_id}`);
+              } catch (err) { toast(err.message, true); }
+            },
+          }] : []),
+          {
+            label: DRAFT_VENTA_STATES.includes(v.estado) ? 'Ver Presupuesto PDF' : 'Ver PDF',
+            onClick: () => {
+              // Guardada y confirmada: apertura directa por URL (sincrónica,
+              // sin bloqueos de popup) generada desde la DB en el servidor.
+              if (isEdit && !DRAFT_VENTA_STATES.includes(v.estado)) {
+                const win = window.open(`/api/print/venta/${id}/pdf`, '_blank');
+                if (win) return;
+              }
+              return emitVentaPdf(false);
+            },
+          },
         ];
       })(),
       { label: 'Cancelar', href: '/ventas' },

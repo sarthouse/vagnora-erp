@@ -5,9 +5,12 @@ import { getEmpresaConfig } from '../../base/services/configService.js';
 import { ESTADOS_VENTA, CARACTERES_DOCUMENTO, CLASES_DOCUMENTO } from '../../../core/stateMachine.js';
 
 /**
- * Facturación diferida de tickets internos X (p. ej. POS con AFIP caído o sin configurar).
- * La factura fiscal queda vinculada al ticket y es solo documental: no vuelve a mover
- * stock, asiento ni cobro (esos efectos ya los generó el ticket X).
+ * Facturación diferida de ventas internas (tickets X de POS y ventas internas
+ * confirmadas). La factura fiscal queda vinculada a la venta origen y es solo
+ * documental: no vuelve a mover stock, asiento ni cobro (esos efectos ya los
+ * generó la venta interna). Para tickets el precio se mantiene y se le asigna
+ * la alícuota general; para ventas internas el precio (con IVA incluido en el
+ * origen) se desglosa para conservar exactamente el total ya cobrado.
  */
 export class TicketFacturacionService {
   constructor({
@@ -34,14 +37,25 @@ export class TicketFacturacionService {
   }
 
   async facturarTicket(ticketId, user = null) {
-    const det = this.ventaSvc.getVentaById(Number(ticketId));
-    if (!det) throw new Error('Ticket no encontrado');
+    return this._facturarInterna(ticketId, user, { esTicket: true, desglosarIva: false });
+  }
+
+  async facturarVentaInterna(ventaId, user = null) {
+    return this._facturarInterna(ventaId, user, { esTicket: false, desglosarIva: true });
+  }
+
+  async _facturarInterna(origenId, user = null, { esTicket = false, desglosarIva = false } = {}) {
+    const det = this.ventaSvc.getVentaById(Number(origenId));
+    if (!det) throw new Error(esTicket ? 'Ticket no encontrado' : 'Venta no encontrada');
     const tk = det.venta;
-    if (tk.caracter !== CARACTERES_DOCUMENTO.INTERNO) throw new Error('Solo se pueden facturar tickets internos X.');
+    if (tk.caracter !== CARACTERES_DOCUMENTO.INTERNO) throw new Error('Solo se pueden facturar ventas internas (carácter interno).');
     if (![ESTADOS_VENTA.CONFIRMADA, ESTADOS_VENTA.ENTREGADA].includes(tk.estado)) {
-      throw new Error('El ticket debe estar Confirmado o Entregado para facturarse.');
+      throw new Error('La venta interna debe estar Confirmada o Entregada para facturarse.');
     }
-    if (tk.facturado_por_id) throw new Error('Este ticket ya fue facturado.');
+    if (tk.facturado_por_id) throw new Error('Esta venta interna ya fue facturada.');
+    if (!esTicket && tk.clase_documento && tk.clase_documento !== CLASES_DOCUMENTO.FACTURA) {
+      throw new Error('Solo se pueden facturar ventas internas de factura (no notas de crédito/débito).');
+    }
 
     this.afipSvc.assertAfipEntornoConfigurado();
 
@@ -63,17 +77,26 @@ export class TicketFacturacionService {
       tipo_cambio: tk.tipo_cambio,
       solo_documental: 1,
       ticket_origen_id: tk.id,
-      observaciones: `Factura del ticket ${tk.numero || `#${tk.id}`}`,
-      lineas: det.lineas.map(l => ({
-        producto_id: l.producto_id,
-        tipo_linea: l.tipo_linea || 'producto',
-        descripcion: l.descripcion,
-        cantidad: l.cantidad,
-        udm: l.udm,
-        precio_unitario: l.precio_unitario,
-        descuento_pct: l.descuento_pct || 0,
-        alicuota_iva: alic,
-      })),
+      observaciones: esTicket
+        ? `Factura del ticket ${tk.numero || `#${tk.id}`}`
+        : `Factura de la venta interna ${tk.numero || `#${tk.id}`}`,
+      lineas: det.lineas.map((l) => {
+        const alicLinea = Number(l.alicuota_iva || 0);
+        const alicUso = alicLinea > 0 ? alicLinea : alic;
+        const precioUnitario = desglosarIva && !(alicLinea > 0)
+          ? Number((Number(l.precio_unitario || 0) / (1 + alicUso / 100)).toFixed(4))
+          : l.precio_unitario;
+        return {
+          producto_id: l.producto_id,
+          tipo_linea: l.tipo_linea || 'producto',
+          descripcion: l.descripcion,
+          cantidad: l.cantidad,
+          udm: l.udm,
+          precio_unitario: precioUnitario,
+          descuento_pct: l.descuento_pct || 0,
+          alicuota_iva: alicUso,
+        };
+      }),
     }, user);
 
     let cae;
@@ -81,16 +104,17 @@ export class TicketFacturacionService {
       cae = await this.afipSvc.emitirFacturaAfip(fiscalId);
     } catch (err) {
       this.ventaSvc.deleteVenta(fiscalId);
-      this.marcarPendiente(tk.id, true);
+      if (esTicket) this.marcarPendiente(tk.id, true);
       throw err;
     }
 
     this.ventaSvc.ventaRepo.update(fiscalId, { estado: ESTADOS_VENTA.CONFIRMADA });
     this.ventaSvc.ventaRepo.update(tk.id, { facturado_por_id: fiscalId, pendiente_factura: 0 });
-    return { ...cae, venta_fiscal_id: fiscalId, ticket_id: tk.id };
+    return { ...cae, venta_fiscal_id: fiscalId, ticket_id: tk.id, venta_origen_id: tk.id };
   }
 }
 
 export const defaultTicketFacturacionService = new TicketFacturacionService();
 export const listTicketsPendientesFactura = (...a) => defaultTicketFacturacionService.listPendientes(...a);
 export const facturarTicket = (...a) => defaultTicketFacturacionService.facturarTicket(...a);
+export const facturarVentaInterna = (...a) => defaultTicketFacturacionService.facturarVentaInterna(...a);

@@ -93,12 +93,14 @@ export class VentaService {
     this.registerSubscribers = registerSubscribers;
   }
 
-  listVentas({ contacto_id, cliente_id, estado, clase, pagination = null, incluir_archivadas = false } = {}) {
+  listVentas({ contacto_id, cliente_id, estado, clase, desde, hasta, pagination = null, incluir_archivadas = false } = {}) {
     const applyFilters = (qb) => {
       const filterId = contacto_id || cliente_id;
       if (filterId) qb.where('v.contacto_id', Number(filterId));
       if (estado) qb.where('v.estado', estado);
       if (clase) qb.where('v.clase_documento', clase);
+      if (desde) qb.where('v.fecha', '>=', String(desde).slice(0, 10));
+      if (hasta) qb.where('v.fecha', '<=', String(hasta).slice(0, 10));
       return qb;
     };
     const baseQuery = () => applyFilters(this.ventaRepo.query('v')

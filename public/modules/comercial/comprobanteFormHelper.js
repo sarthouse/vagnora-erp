@@ -1,6 +1,7 @@
 import { api, toast } from '../../lib/api.js';
 import { esc, fmtMoney, renderPuntoVentaOptions, bindPuntoVentaSeq, bindCuentaMetodoSync } from '../../lib/format.js';
 import { mountCombobox } from '../../lib/autocomplete.js';
+import { mountBarcodeInput } from '../../lib/barcodeScanner.js';
 import { toProductoOption } from '../inventario/components/quickCreateProducto.js';
 import { renderDataTable, renderSpreadsheetTable, showConfirmModal } from '../../lib/engine/index.js';
 import {
@@ -314,6 +315,49 @@ export function mountComprobanteLinesSheet(hostEl, {
       },
     });
   };
+
+  // Escaneo de ítems: input dedicado sobre la grilla (reconoce primero el
+  // producto por código/SKU exacto y lo suma o crea la línea)
+  if (editable && hostEl.parentNode && !hostEl.parentNode.querySelector('[data-scan-input]')) {
+    const wrap = document.createElement('div');
+    wrap.className = 'mb-sm';
+    wrap.innerHTML = '<input type="search" data-scan-input placeholder="Escanear código de barras o SKU para sumar ítem (Enter)..." autocomplete="off" />';
+    hostEl.parentNode.insertBefore(wrap, hostEl);
+    mountBarcodeInput(wrap.querySelector('[data-scan-input]'), {
+      onScan: async (code) => {
+        const q = code.toLowerCase();
+        const found = (productos || []).find(p =>
+          String(p.codigo_barras || '').trim().toLowerCase() === q
+          || String(p.sku || '').trim().toLowerCase() === q);
+        if (!found) {
+          toast(`Producto no encontrado para código "${code}"`, true);
+          return;
+        }
+        let rowIdx = lineas.findIndex(l => String(l.producto_id) === String(found.id));
+        if (rowIdx >= 0) {
+          const row = lineas[rowIdx];
+          row.cantidad = Number(row.cantidad || 0) + 1;
+          row.subtotal = Number(calcLineNet(row).toFixed(2));
+          toast(`+1 ${found.nombre}`);
+        } else {
+          let row = lineas.find(l => !l.producto_id);
+          if (!row) {
+            row = newEmptyRow();
+            lineas.push(row);
+          }
+          rowIdx = lineas.indexOf(row);
+          row.producto_id = String(found.id);
+          row.descripcion = found.nombre;
+          row.udm = found.udm || udmDefault;
+          await onPickProducto?.(row, found);
+          row.subtotal = Number(calcLineNet(row).toFixed(2));
+          toast(`+1 ${found.nombre}`);
+        }
+        onTotalsChange?.(rowIdx);
+        redraw();
+      },
+    });
+  }
 
   redraw();
   return redraw;
