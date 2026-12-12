@@ -48,19 +48,30 @@ export const ALL_PERMISSIONS = [
   { key: 'contactos.editar', label: 'Contactos · Crear y editar contactos' },
   { key: 'compras.ver', label: 'Compras · Ver facturas y órdenes de compra' },
   { key: 'compras.editar', label: 'Compras · Registrar compras y órdenes' },
+  { key: 'compras.anular', label: 'Compras · Anular compras y emitir notas de crédito' },
   { key: 'ventas.ver', label: 'Ventas · Ver ventas, POS, CRM y canales' },
   { key: 'ventas.editar', label: 'Ventas · Facturar, POS, CRM y canales' },
+  { key: 'ventas.anular', label: 'Ventas · Anular ventas y emitir notas de crédito' },
+  { key: 'comisiones.liquidar', label: 'Comisiones · Liquidar comisiones de vendedores' },
   { key: 'tesoreria.ver', label: 'Tesorería · Ver' },
-  { key: 'tesoreria.editar', label: 'Tesorería · Pagos / Cobros' },
+  { key: 'tesoreria.editar', label: 'Tesorería · Cuentas, proyecciones y movimientos generales' },
+  { key: 'tesoreria.cobrar', label: 'Tesorería · Cobrar (crear, confirmar y anular cobros)' },
+  { key: 'tesoreria.pagar', label: 'Tesorería · Pagar (pagos, cheques y transferencias)' },
   { key: 'contabilidad.ver', label: 'Contabilidad · Ver (Diario, Mayor, Balance)' },
   { key: 'contabilidad.editar', label: 'Contabilidad · Asientos y Plan de Cuentas' },
+  { key: 'contabilidad.cerrar', label: 'Contabilidad · Cierre y reapertura de ejercicios' },
   { key: 'rrhh.ver', label: 'RRHH / Nómina · Ver' },
-  { key: 'rrhh.editar', label: 'RRHH / Nómina · Editar y Liquidar' },
+  { key: 'rrhh.editar', label: 'RRHH / Nómina · Legajos, contratos y licencias' },
+  { key: 'rrhh.liquidar', label: 'RRHH · Liquidar y anular liquidaciones de sueldos' },
+  { key: 'inventario.ajustar', label: 'Inventario · Ajustes manuales de stock' },
   { key: 'proyectos.ver', label: 'Proyectos · Ver proyectos, hitos y horas' },
   { key: 'proyectos.editar', label: 'Proyectos · Editar proyectos y registrar horas' },
   { key: 'proyectos.informes', label: 'Proyectos · Informes y documentos' },
   { key: 'sistema.config', label: 'Sistema · Configuración' },
   { key: 'sistema.usuarios', label: 'Sistema · Usuarios y Grupos' },
+  { key: 'sistema.importar', label: 'Sistema · Importar y exportar datos' },
+  { key: 'canales.config', label: 'Canales · Configurar WooCommerce, Mercado Libre y Mercado Pago' },
+  { key: 'fiscal.config', label: 'Fiscal · Configurar AFIP/ARCA (certificados y entorno)' },
 ];
 
 export function hashPassword(password) {
@@ -158,6 +169,19 @@ export function hasPermission(user, perm) {
   if (perms.includes(perm)) return true;
   const aliases = LEGACY_PERM_ALIASES[perm];
   return Array.isArray(aliases) && aliases.some(a => perms.includes(a));
+}
+
+/**
+ * Permiso fino directo (sin alias heredados): para acciones sensibles que
+ * comparten endpoint con el editar general (p. ej. anular una venta).
+ * Los grupos previos reciben el fino por migración al expandir su editar.
+ */
+export function assertFinePermission(user, perm, message = null) {
+  const perms = user?.permisos || [];
+  if (user?.es_admin || perms.includes('*') || perms.includes(perm)) return;
+  const err = new Error(message || `No tenés permiso para esta acción (${perm}).`);
+  err.status = 403;
+  throw err;
 }
 
 function createSession(userId, empresaId = null) {

@@ -6,6 +6,8 @@ import * as cfgSvc from '../../base/services/configService.js';
 import { generateVentaPdf } from '../print/ventaPdfService.js';
 import { envioRepo, cuponRepo, recargoRepo, validarCupon } from '../services/comercialReglasService.js';
 import { handlePdfPrint, createRouter, orNotFound, mountCrud, parsePaginationParams } from '../../../routes/http.js';
+import { ESTADOS_VENTA } from '../../../core/stateMachine.js';
+import { assertFinePermission } from '../../base/services/authService.js';
 
 const router = createRouter()
   .post('/api/print/venta-pdf', async ({ req, res }) => {
@@ -62,11 +64,15 @@ const router = createRouter()
     orNotFound(ventaSvc.archivarVenta(Number(params.id), body?.archivado !== false, user), 'Venta no encontrada');
     return { ok: true };
   }, { status: 200 })
-  .post('/api/ventas/:id/nota-credito', ({ params, body, user }) => ({
-    id: ventaSvc.generarNotaCreditoDesdeVenta(Number(params.id), body || {}, user),
-  }))
+  .post('/api/ventas/:id/nota-credito', ({ params, body, user }) => {
+    assertFinePermission(user, 'ventas.anular', 'No tenés permiso para emitir notas de crédito (ventas.anular).');
+    return { id: ventaSvc.generarNotaCreditoDesdeVenta(Number(params.id), body || {}, user) };
+  })
   .get('/api/ventas/:id', ({ params }) => orNotFound(ventaSvc.getVentaById(Number(params.id)), 'Venta no encontrada'))
   .put('/api/ventas/:id', ({ params, body, user }) => {
+    if (body.estado === ESTADOS_VENTA.ANULADA) {
+      assertFinePermission(user, 'ventas.anular', 'No tenés permiso para anular ventas (ventas.anular).');
+    }
     const id = Number(params.id);
     const prev = ventaSvc.getVentaById(id)?.venta || null;
     if (prev) {

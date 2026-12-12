@@ -43,13 +43,18 @@ export function registerCoreManifests(registry = defaultModuleRegistry) {
     kind: MODULE_KINDS.BASE,
     requires: ['base-auth'],
     tables: ['empresa_config', 'secuencias', 'custom_field_defs', 'notas_internas', 'adjuntos', 'api_keys', 'webhooks', 'webhook_deliveries'],
-    permissions: ['sistema.config'],
+    permissions: ['sistema.config', 'sistema.importar'],
     routePrefixes: ['/api/config', '/api/custom-fields', '/api/uploads', '/api/notas', '/api/adjuntos', '/api/api-keys', '/api/webhooks', '/api/integraciones', '/api/docs'],
     aclRules: [
       {
         prefixes: ['/api/api-keys', '/api/webhooks', '/api/integraciones'],
         read: 'sistema.config',
         write: 'sistema.config',
+      },
+      {
+        prefixes: ['/api/importar', '/api/json/'],
+        read: ['sistema.importar', 'sistema.config'],
+        write: ['sistema.importar', 'sistema.config'],
       },
       {
         prefixes: [
@@ -105,11 +110,12 @@ export function registerCoreManifests(registry = defaultModuleRegistry) {
     kind: MODULE_KINDS.CORE,
     requires: ['base-config'],
     models: INVENTARIO_MODELS,
-    permissions: ['inventario.ver', 'inventario.editar'],
+    permissions: ['inventario.ver', 'inventario.editar', 'inventario.ajustar'],
     routePrefixes: ['/api/productos', '/api/plantillas', '/api/ubicaciones', '/api/inventario', '/api/operaciones-stock', '/api/stock-quants'],
     aclRules: [
+      { prefixes: ['/api/movimientos-stock'], read: 'inventario.ver', write: 'inventario.ajustar' },
       {
-        prefixes: ['/api/inventario', '/api/movimientos-stock', '/api/ubicaciones', '/api/stock-quants', '/api/remitos', '/api/lotes', '/api/operaciones-stock'],
+        prefixes: ['/api/inventario', '/api/ubicaciones', '/api/stock-quants', '/api/remitos', '/api/lotes', '/api/operaciones-stock'],
         read: 'inventario.ver',
         write: 'inventario.editar',
       },
@@ -129,9 +135,11 @@ export function registerCoreManifests(registry = defaultModuleRegistry) {
     kind: MODULE_KINDS.CORE,
     requires: ['contactos'],
     models: TESORERIA_MODELS,
-    permissions: ['tesoreria.ver', 'tesoreria.editar'],
+    permissions: ['tesoreria.ver', 'tesoreria.editar', 'tesoreria.cobrar', 'tesoreria.pagar'],
     routePrefixes: ['/api/tesoreria', '/api/cobros', '/api/pagos', '/api/cheques', '/api/imputaciones'],
     aclRules: [
+      { prefixes: ['/api/tesoreria/cobros'], read: 'tesoreria.ver', write: ['tesoreria.cobrar', 'tesoreria.editar'] },
+      { prefixes: ['/api/tesoreria/pagos', '/api/tesoreria/cheques', '/api/tesoreria/transferencias'], read: 'tesoreria.ver', write: ['tesoreria.pagar', 'tesoreria.editar'] },
       { prefixes: ['/api/tesoreria'], read: 'tesoreria.ver', write: 'tesoreria.editar' },
       { exact: ['/api/print/cuenta-corriente-pdf', '/api/print/tesoreria-pdf'], read: 'tesoreria.ver', write: 'tesoreria.ver' },
     ],
@@ -144,7 +152,7 @@ export function registerCoreManifests(registry = defaultModuleRegistry) {
     kind: MODULE_KINDS.CORE,
     requires: ['contactos', 'inventario', 'tesoreria'],
     models: COMPRAS_MODELS,
-    permissions: ['compras.ver', 'compras.editar'],
+    permissions: ['compras.ver', 'compras.editar', 'compras.anular'],
     routePrefixes: ['/api/compras', '/api/ordenes-compra'],
     aclRules: [
       { prefixes: ['/api/compras', '/api/ordenes-compra'], read: 'compras.ver', write: 'compras.editar' },
@@ -159,7 +167,7 @@ export function registerCoreManifests(registry = defaultModuleRegistry) {
     kind: MODULE_KINDS.CORE,
     requires: ['contactos', 'inventario', 'tesoreria'],
     models: VENTAS_MODELS,
-    permissions: ['ventas.ver', 'ventas.editar'],
+    permissions: ['ventas.ver', 'ventas.editar', 'ventas.anular', 'comisiones.liquidar'],
     routePrefixes: ['/api/ventas', '/api/listas-precios', '/api/comisiones'],
     aclRules: [
       { prefixes: ['/api/ventas'], read: 'ventas.ver', write: 'ventas.editar' },
@@ -201,9 +209,11 @@ export function registerCoreManifests(registry = defaultModuleRegistry) {
     kind: MODULE_KINDS.APP,
     requires: ['tesoreria'],
     models: CONTABILIDAD_MODELS,
-    permissions: ['contabilidad.ver', 'contabilidad.editar'],
+    permissions: ['contabilidad.ver', 'contabilidad.editar', 'contabilidad.cerrar'],
     routePrefixes: ['/api/asientos', '/api/contabilidad', '/api/activos'],
     aclRules: [
+      { prefixes: ['/api/contabilidad/cierres'], read: 'contabilidad.ver', write: 'contabilidad.cerrar' },
+      { exact: ['/api/activos/amortizar'], read: 'contabilidad.ver', write: 'contabilidad.cerrar' },
       { prefixes: ['/api/contabilidad/', '/api/activos'], read: 'contabilidad.ver', write: 'contabilidad.editar' },
       { exact: ['/api/print/balance-pdf', '/api/print/libro-mayor-pdf', '/api/print/estado-resultados-pdf'], read: 'contabilidad.ver', write: 'contabilidad.ver' },
       {
@@ -221,11 +231,11 @@ export function registerCoreManifests(registry = defaultModuleRegistry) {
     kind: MODULE_KINDS.APP,
     requires: ['ventas', 'compras', 'contabilidad'],
     models: AFIP_MODELS,
-    permissions: ['contabilidad.ver', 'contabilidad.editar', 'sistema.config'],
+    permissions: ['contabilidad.ver', 'contabilidad.editar', 'fiscal.config'],
     routePrefixes: ['/api/fiscal', '/api/afip'],
     aclRules: [
-      { prefixes: ['/api/afip'], write: 'sistema.config' },
-      { exact: ['/api/afip/csr/download'], read: 'sistema.config', write: 'sistema.config' },
+      { prefixes: ['/api/afip'], write: 'fiscal.config' },
+      { exact: ['/api/afip/csr/download'], read: 'fiscal.config', write: 'fiscal.config' },
       { exact: ['/api/fiscal/jurisdicciones', '/api/fiscal/sugerir-percepciones'], read: ['comercial.ver', 'ventas.ver', 'compras.ver', 'contabilidad.ver'], write: ['comercial.ver', 'ventas.ver', 'compras.ver', 'contabilidad.ver'], denyCode: 'contabilidad.ver' },
       { prefixes: ['/api/fiscal'], read: 'contabilidad.ver', write: 'contabilidad.editar' },
     ],
@@ -238,9 +248,10 @@ export function registerCoreManifests(registry = defaultModuleRegistry) {
     kind: MODULE_KINDS.APP,
     requires: ['contactos'],
     models: RRHH_MODELS,
-    permissions: ['rrhh.ver', 'rrhh.editar'],
+    permissions: ['rrhh.ver', 'rrhh.editar', 'rrhh.liquidar'],
     routePrefixes: ['/api/nomina', '/api/empleados'],
     aclRules: [
+      { prefixes: ['/api/nomina/liquidaciones'], read: ['rrhh.ver', 'contabilidad.ver'], write: 'rrhh.liquidar' },
       { prefixes: ['/api/nomina'], read: ['rrhh.ver', 'contabilidad.ver'], write: ['rrhh.editar', 'contabilidad.editar'] },
     ],
   });
@@ -269,6 +280,7 @@ export function registerCoreManifests(registry = defaultModuleRegistry) {
     permissions: ['ventas.ver', 'ventas.editar'],
     routePrefixes: ['/api/crm'],
     aclRules: [
+      { prefixes: ['/api/crm/comisiones/liquidar'], read: 'ventas.ver', write: 'comisiones.liquidar' },
       { prefixes: ['/api/crm'], read: 'ventas.ver', write: 'ventas.editar' },
     ],
   });
@@ -297,10 +309,10 @@ export function registerCoreManifests(registry = defaultModuleRegistry) {
     kind: MODULE_KINDS.APP,
     requires: ['ventas', 'inventario', 'tesoreria'],
     models: WOO_MODELS,
-    permissions: ['ventas.ver', 'ventas.editar', 'sistema.config'],
+    permissions: ['ventas.ver', 'ventas.editar', 'canales.config'],
     routePrefixes: ['/api/woo'],
     aclRules: [
-      { prefixes: ['/api/woo/config'], read: 'sistema.config', write: 'sistema.config' },
+      { prefixes: ['/api/woo/config'], read: 'canales.config', write: 'canales.config' },
       { prefixes: ['/api/woo'], read: 'ventas.ver', write: 'ventas.editar' },
     ],
   });
@@ -312,10 +324,10 @@ export function registerCoreManifests(registry = defaultModuleRegistry) {
     kind: MODULE_KINDS.APP,
     requires: ['ventas', 'inventario', 'tesoreria'],
     models: MELI_MODELS,
-    permissions: ['ventas.ver', 'ventas.editar', 'sistema.config'],
+    permissions: ['ventas.ver', 'ventas.editar', 'canales.config'],
     routePrefixes: ['/api/meli'],
     aclRules: [
-      { prefixes: ['/api/meli/config', '/api/meli/oauth'], read: 'sistema.config', write: 'sistema.config' },
+      { prefixes: ['/api/meli/config', '/api/meli/oauth'], read: 'canales.config', write: 'canales.config' },
       { prefixes: ['/api/meli'], read: 'ventas.ver', write: 'ventas.editar' },
     ],
   });
@@ -327,10 +339,10 @@ export function registerCoreManifests(registry = defaultModuleRegistry) {
     kind: MODULE_KINDS.APP,
     requires: ['tesoreria', 'contabilidad'],
     models: MP_MODELS,
-    permissions: ['tesoreria.ver', 'tesoreria.editar', 'sistema.config'],
+    permissions: ['tesoreria.ver', 'tesoreria.editar', 'canales.config'],
     routePrefixes: ['/api/mercadopago'],
     aclRules: [
-      { prefixes: ['/api/mercadopago/config'], read: 'sistema.config', write: 'sistema.config' },
+      { prefixes: ['/api/mercadopago/config'], read: 'canales.config', write: 'canales.config' },
       { prefixes: ['/api/mercadopago'], read: 'tesoreria.ver', write: 'tesoreria.editar' },
     ],
   });

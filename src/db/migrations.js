@@ -28,7 +28,21 @@ function normalizeLegacyGroupPermissions(db) {
     let changed = false;
     const next = [];
     const seen = new Set();
+    // Scopes finos: quien ya tenía el editar/config general conserva el acceso
+    // sumando los finos de su módulo (los grupos nuevos pueden omitirlos).
+    const FINE_EXPANSION = {
+      'tesoreria.editar': ['tesoreria.cobrar', 'tesoreria.pagar'],
+      'ventas.editar': ['ventas.anular', 'comisiones.liquidar'],
+      'compras.editar': ['compras.anular'],
+      'inventario.editar': ['inventario.ajustar'],
+      'contabilidad.editar': ['contabilidad.cerrar'],
+      'rrhh.editar': ['rrhh.liquidar'],
+      'sistema.config': ['canales.config', 'fiscal.config', 'sistema.importar'],
+    };
     for (const p of perms) {
+      for (const sub of FINE_EXPANSION[p] || []) {
+        if (!seen.has(sub)) { seen.add(sub); next.push(sub); changed = true; }
+      }
       if (p === 'comercial.ver') {
         for (const sub of ['contactos.ver', 'compras.ver', 'ventas.ver']) {
           if (!seen.has(sub)) { seen.add(sub); next.push(sub); }
