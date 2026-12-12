@@ -30,6 +30,7 @@ const vPlantillaRepo = new BaseRepository({ table: 'v_plantillas', defaultOrder:
 const vProductoRepo = new BaseRepository({ table: 'v_productos', defaultOrder: 'id ASC' });
 const vProductoStockEmpRepo = new BaseRepository({ table: 'v_producto_stock_empresa', defaultOrder: 'producto_id ASC' });
 export const stockQuantRepo = new BaseRepository({ model: MODELS.stock_quants });
+export const vinculoProductoTiendaRepo = new BaseRepository({ model: MODELS.vinculos_producto_tienda });
 
 function overlayEmpresaStock(rows = []) {
   const empId = getActiveEmpresaId();
@@ -178,6 +179,7 @@ export class ProductoService {
     vPlantillaRepo: vpRepo = vPlantillaRepo,
     vProductoRepo: vprRepo = vProductoRepo,
     stockQuantRepo: sqRepo = stockQuantRepo,
+    vinculoRepo: vptRepo = vinculoProductoTiendaRepo,
   } = {}) {
     this.plantillaRepo = plRepo;
     this.productoRepo = pRepo;
@@ -192,6 +194,7 @@ export class ProductoService {
     this.vPlantillaRepo = vpRepo;
     this.vProductoRepo = vprRepo;
     this.stockQuantRepo = sqRepo;
+    this.vinculoRepo = vptRepo;
   }
 
   /**
@@ -514,7 +517,7 @@ export class ProductoService {
     if (tipo && r.tipo !== tipo) return false;
     return true;
   });
-  return applyListOptions(filtered, { pagination, customFields, searchFields: ['nombre', 'sku', 'plantilla_nombre', 'categoria'] });
+  return applyListOptions(filtered, { pagination, customFields, searchFields: ['nombre', 'sku', 'codigo_barras', 'plantilla_nombre', 'categoria'] });
 }
 
   registrarHistorialCostoPrecio({
@@ -602,6 +605,46 @@ export class ProductoService {
     if (Object.keys(patch).length === 0) return false;
     return this.plantillaRepo.update(Number(id), patch);
   }
+
+  /**
+   * Vínculo producto ERP ↔ publicación por canal/tienda (SSOT del mapeo).
+   * Upsert por (canal, tienda, producto): una fila por producto y tienda.
+   */
+  upsertVinculoProductoTienda({ canal, tienda_id = 0, producto_id, item_id, variation_id = 0, sku_override = '', activo = 1 } = {}, user = null) {
+    if (!canal || !producto_id || item_id === undefined || item_id === null || String(item_id) === '') return null;
+    return this.vinculoRepo.upsert(
+      { canal: String(canal), tienda_id: Number(tienda_id) || 0, producto_id: Number(producto_id) },
+      {
+        item_id: String(item_id),
+        variation_id: Number(variation_id || 0),
+        sku_override: sku_override || '',
+        activo: Number(activo) ? 1 : 0,
+      },
+      user,
+    );
+  }
+
+  resolverVinculoPorProducto({ canal, tienda_id = 0, producto_id } = {}) {
+    if (!canal || !producto_id) return null;
+    return this.vinculoRepo.query()
+      .where('canal', String(canal))
+      .where('tienda_id', Number(tienda_id) || 0)
+      .where('producto_id', Number(producto_id))
+      .where('activo', 1)
+      .get() || null;
+  }
+
+  resolverVinculoPorItem({ canal, tienda_id = 0, item_id, variation_id = 0 } = {}) {
+    if (!canal || item_id === undefined || item_id === null || String(item_id) === '') return null;
+    const qb = this.vinculoRepo.query()
+      .where('canal', String(canal))
+      .where('item_id', String(item_id))
+      .where('variation_id', Number(variation_id || 0))
+      .where('activo', 1);
+    const tid = Number(tienda_id) || 0;
+    if (tid > 0) qb.whereIn('tienda_id', [tid, 0]).orderBy('tienda_id', 'DESC');
+    return qb.get() || null;
+  }
 }
 
 export const defaultProductoService = new ProductoService();
@@ -617,4 +660,7 @@ export const registrarHistorialCostoPrecio = (...args) => defaultProductoService
 export const listHistorialPrecios = (...args) => defaultProductoService.listHistorialPrecios(...args);
 export const updateProducto = (...args) => defaultProductoService.updateProducto(...args);
 export const setPlantillaExternalId = (...args) => defaultProductoService.setPlantillaExternalId(...args);
+export const upsertVinculoProductoTienda = (...args) => defaultProductoService.upsertVinculoProductoTienda(...args);
+export const resolverVinculoPorProducto = (...args) => defaultProductoService.resolverVinculoPorProducto(...args);
+export const resolverVinculoPorItem = (...args) => defaultProductoService.resolverVinculoPorItem(...args);
 export const calcularStockDisponibleProducto = (...args) => defaultProductoService.calcularStockDisponibleProducto(...args);

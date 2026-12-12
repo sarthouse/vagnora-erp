@@ -122,6 +122,29 @@ export const INVENTARIO_MODELS = {
     constraints: ['UNIQUE(producto_id, variante_id)'],
   },
 
+  // Vínculo producto ERP ↔ publicación por canal/tienda (reemplaza gradualmente
+  // a los escalares woo_id/meli_item_id/meli_variation_id de productos/plantillas).
+  vinculos_producto_tienda: {
+    table: 'vinculos_producto_tienda',
+    fields: {
+      canal: { type: 'TEXT', notNull: true, required: true, enum: ['woo', 'meli'] },
+      tienda_id: { type: 'INTEGER', notNull: true, default: 0 },
+      producto_id: { type: 'INTEGER', notNull: true, required: true, references: 'productos(id)', onDelete: 'CASCADE' },
+      item_id: { type: 'TEXT', notNull: true, default: '' },
+      variation_id: { type: 'INTEGER', notNull: true, default: 0 },
+      sku_override: { type: 'TEXT', default: '' },
+      activo: { type: 'INTEGER', notNull: true, default: 1, boolean: true },
+    },
+    constraints: [
+      'UNIQUE(empresa_id, canal, tienda_id, producto_id)',
+      'UNIQUE(empresa_id, canal, tienda_id, item_id, variation_id)',
+    ],
+    indexes: [
+      { name: 'idx_vinc_prod_tienda', columns: ['producto_id', 'canal', 'tienda_id'] },
+      { name: 'idx_vinc_item_tienda', columns: ['canal', 'tienda_id', 'item_id', 'variation_id'] },
+    ],
+  },
+
   ubicaciones: {
     table: 'ubicaciones',
     fields: {

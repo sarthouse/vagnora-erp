@@ -4,6 +4,10 @@ import {
   buildSchemaSql,
 } from '../core/schemaBuilder.js';
 import { MODELS, VIEWS } from './models.js';
+import {
+  extraerIdsMpPagoDesdeMeta,
+  extraerIdsMpPreferenciaDesdeMeta,
+} from '../modules/woocommerce/services/mpMeta.js';
 
 function refreshOutdatedViews(db) {
   const vProdCols = db.prepare('PRAGMA table_info(v_productos)').all();
@@ -192,8 +196,118 @@ function ensureNumeroUnicoIndexes(db) {
   }
 }
 
+/**
+ * Paso 1 del mapeo producto↔tienda: puebla `vinculos_producto_tienda` desde
+ * los espejos ya vinculados y desde los escalares legacy (productos/plantillas).
+ * Idempotente (INSERT OR IGNORE contra ambas UNIQUE); se ejecuta en cada arranque.
+ * La tienda de los escalares es la principal de su empresa (es_default, o la
+ * primera configurada, o 0 si todavía no hay ninguna). Devuelve filas creadas.
+ */
+export function backfillVinculosProductoTienda(db) {
+  const hasVinculos = db.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'vinculos_producto_tienda'").get();
+  if (!hasVinculos) return 0;
+  const tiendaDefault = (tabla, aliasEmp) => `COALESCE((SELECT id FROM ${tabla} c WHERE c.empresa_id = ${aliasEmp} ORDER BY c.es_default DESC, c.id ASC LIMIT 1), 0)`;
+  const stmts = [
+    // Espejos Woo vinculados (producto_id ERP ya resuelto al importar/publicar)
+    `INSERT OR IGNORE INTO vinculos_producto_tienda (empresa_id, canal, tienda_id, producto_id, item_id, variation_id, sku_override, activo)
+     SELECT empresa_id, 'woo', tienda_id, producto_id, CAST(woo_id AS TEXT), 0, '', 1
+     FROM woo_productos WHERE producto_id IS NOT NULL AND woo_id IS NOT NULL`,
+    // Espejos MeLi vinculados
+    `INSERT OR IGNORE INTO vinculos_producto_tienda (empresa_id, canal, tienda_id, producto_id, item_id, variation_id, sku_override, activo)
+     SELECT empresa_id, 'meli', tienda_id, producto_id, meli_item_id, meli_variation_id, '', 1
+     FROM meli_publicaciones WHERE producto_id IS NOT NULL AND meli_item_id IS NOT NULL AND meli_item_id <> ''`,
+    // Escalar Woo del producto
+    `INSERT OR IGNORE INTO vinculos_producto_tienda (empresa_id, canal, tienda_id, producto_id, item_id, variation_id, sku_override, activo)
+     SELECT COALESCE(p.empresa_id, 1), 'woo', ${tiendaDefault('woo_config', 'COALESCE(p.empresa_id, 1)')}, p.id, CAST(p.woo_id AS TEXT), 0, '', 1
+     FROM productos p WHERE p.woo_id IS NOT NULL`,
+    // Escalar Woo de la plantilla (publicación padre) para productos sin woo_id propio
+    `INSERT OR IGNORE INTO vinculos_producto_tienda (empresa_id, canal, tienda_id, producto_id, item_id, variation_id, sku_override, activo)
+     SELECT COALESCE(p.empresa_id, 1), 'woo', ${tiendaDefault('woo_config', 'COALESCE(p.empresa_id, 1)')}, p.id, CAST(pt.woo_id AS TEXT), 0, '', 1
+     FROM productos p JOIN producto_plantillas pt ON pt.id = p.plantilla_id
+     WHERE p.woo_id IS NULL AND pt.woo_id IS NOT NULL`,
+    // Escalar MeLi: ítem en la plantilla + variación en el producto
+    `INSERT OR IGNORE INTO vinculos_producto_tienda (empresa_id, canal, tienda_id, producto_id, item_id, variation_id, sku_override, activo)
+     SELECT COALESCE(p.empresa_id, 1), 'meli', ${tiendaDefault('meli_config', 'COALESCE(p.empresa_id, 1)')}, p.id, pt.meli_item_id, COALESCE(p.meli_variation_id, 0), '', 1
+     FROM productos p JOIN producto_plantillas pt ON pt.id = p.plantilla_id
+     WHERE pt.meli_item_id IS NOT NULL AND pt.meli_item_id <> ''`,
+  ];
+  let created = 0;
+  for (const sql of stmts) {
+    try {
+      created += db.prepare(sql).run().changes;
+    } catch (err) {
+      console.warn(`[migraciones] backfill vinculos_producto_tienda omitido en una fuente: ${err.message}`);
+    }
+  }
+  return created;
+}
+
+/**
+ * Indexa los IDs de Mercado Pago que el plugin de WooCommerce deja en las
+ * meta keys de la orden. Idempotente: solo completa filas sin ID indexado.
+ */
+export function backfillWooMercadoPagoIds(db) {
+  const table = db.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'woo_pedidos'").get();
+  if (!table) return 0;
+  const cols = new Set(db.prepare('PRAGMA table_info(woo_pedidos)').all().map(c => c.name));
+  if (!cols.has('mp_payment_id') || !cols.has('mp_payment_ids_json') || !cols.has('mp_preference_ids_json')) return 0;
+
+  const rows = db.prepare(`
+    SELECT id, meta_data_json, raw_json
+    FROM woo_pedidos
+    WHERE COALESCE(mp_payment_id, '') = ''
+      AND COALESCE(mp_preference_ids_json, '') IN ('', '[]')
+      AND (
+        meta_data_json LIKE '%Mercado_Pago_Payment%'
+        OR meta_data_json LIKE '%Mercado_Pago_Preference%'
+        OR meta_data_json LIKE '%Mercado Pago -%'
+      )
+  `).all();
+  if (!rows.length) return 0;
+
+  const upd = db.prepare(`
+    UPDATE woo_pedidos
+    SET mp_payment_id = ?,
+        mp_payment_ids_json = ?,
+        mp_preference_ids_json = ?,
+        transaction_id = CASE WHEN transaction_id IS NULL OR TRIM(transaction_id) = '' THEN ? ELSE transaction_id END
+    WHERE id = ?
+  `);
+  let updated = 0;
+  db.exec('BEGIN');
+  try {
+    for (const row of rows) {
+      let meta = [];
+      try { meta = JSON.parse(row.meta_data_json || '[]'); } catch { meta = []; }
+      const paymentIds = extraerIdsMpPagoDesdeMeta(meta);
+      const preferenceIds = extraerIdsMpPreferenciaDesdeMeta(meta);
+      let transactionId = '';
+      try { transactionId = String(JSON.parse(row.raw_json || '{}')?.transaction_id || ''); } catch { transactionId = ''; }
+      upd.run(
+        paymentIds[0] || '',
+        JSON.stringify(paymentIds),
+        JSON.stringify(preferenceIds),
+        transactionId,
+        row.id,
+      );
+      updated++;
+    }
+    db.exec('COMMIT');
+  } catch (err) {
+    try { db.exec('ROLLBACK'); } catch { /* ignore */ }
+    throw err;
+  }
+  return updated;
+}
+
 export function runPostSchemaMigrations(db) {
   migrateMultiEmpresaLegacy(db);
   migrateCompositeUniqueTables(db);
   ensureNumeroUnicoIndexes(db);
+  backfillVinculosProductoTienda(db);
+  try {
+    backfillWooMercadoPagoIds(db);
+  } catch (err) {
+    console.warn(`[migraciones] backfill de IDs MP de Woo omitido: ${err.message}`);
+  }
 }
