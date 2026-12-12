@@ -6,7 +6,7 @@ export function registerWooTours() {
     category: '8. Integraciones e Importación Masiva',
     order: 81,
     moduleId: 'woocommerce',
-    perm: 'comercial.ver',
+    perm: 'ventas.ver',
     title: 'Configurar WooCommerce e Importar Productos, Clientes, Cupones y Pedidos',
     description: 'Conexión multi-tienda, prueba de conexión, importación sin duplicados y sincronización de stock.',
     steps: [
@@ -43,7 +43,7 @@ export function registerWooTours() {
         placement: 'center',
         title: 'Paso 4: Analítica de la Tienda',
         whatIsIt: 'Cómo viene vendiendo tu tienda online, con período a elección.',
-        body: 'En la pestaña Analítica ves la evolución diaria de la facturación (con gráfico), la comparación contra el período anterior, y los rankings de productos, provincias y envíos. Elegí fechas Desde/Hasta para enfocarte en un tramo puntual.',
+        body: 'En la pestaña Analítica ves la evolución de la facturación por día, semana o mes (con gráfico), la comparación contra el período anterior, y los rankings de productos, provincias y envíos. Elegí fechas Desde/Hasta para enfocarte en un tramo puntual.',
         tip: 'Las alertas de arriba resumen pedidos en backorder, errores de sincronización y productos sin vincular.',
       },
     ],

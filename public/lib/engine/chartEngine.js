@@ -17,6 +17,7 @@ export function renderComboFlowChart(container, {
   legendSaldo = 'Saldo Real',
   legendProyectado = 'Saldo Proyectado',
   showProjectionLegend = true,
+  showSaldoLine = true,
 } = {}) {
   if (!container) return;
   if (!Array.isArray(series) || series.length === 0) {
@@ -37,7 +38,7 @@ export function renderComboFlowChart(container, {
   for (const s of series) {
     allVals.push(Number(s.entradas || 0));
     allVals.push(-Math.abs(Number(s.salidas || 0)));
-    allVals.push(Number(s.saldo || 0));
+    if (showSaldoLine) allVals.push(Number(s.saldo || 0));
     if (showMinLine && Number(s.minimo || 0) > 0) {
       allVals.push(Number(s.minimo || 0));
     }
@@ -107,8 +108,8 @@ export function renderComboFlowChart(container, {
           <div class="ve-chart-legend">
             <span><i class="ve-chart-swatch sx-d92dad"></i> ${esc(legendEntradas)}</span>
             <span><i class="ve-chart-swatch sx-aa7ca4"></i> ${esc(legendSalidas)}</span>
-            <span><i class="ve-chart-swatch sx-00f4c1"></i> ${esc(legendSaldo)}</span>
-            ${showProjectionLegend ? `<span><i class="ve-chart-swatch sx-15ed7a"></i> ${esc(legendProyectado)}</span>` : ''}
+            ${showSaldoLine ? `<span><i class="ve-chart-swatch sx-00f4c1"></i> ${esc(legendSaldo)}</span>` : ''}
+            ${showSaldoLine && showProjectionLegend ? `<span><i class="ve-chart-swatch sx-15ed7a"></i> ${esc(legendProyectado)}</span>` : ''}
             ${minY !== null ? `<span><i class="ve-chart-swatch sx-cc9199"></i> ${esc(minLabel)} (${formatValue(minRef)}${unitLabel ? ' ' + esc(unitLabel) : ''})</span>` : ''}
           </div>
         </div>
@@ -170,24 +171,25 @@ export function renderComboFlowChart(container, {
           }).join('')}
 
           <!-- Área y curva de Saldo Acumulado -->
-          ${histPts.length >= 2 ? `<path d="${buildArea(histPts)}" fill="url(#veAreaGrad)" />` : ''}
-          ${histPts.length >= 2 ? `<path d="${buildPath(histPts)}" fill="none" stroke="var(--chart-1)" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" />` : ''}
-          ${proyPts.length >= 2 ? `<path d="${buildPath(proyPts)}" fill="none" stroke="var(--chart-1)" stroke-width="2.5" stroke-dasharray="6,4" stroke-linecap="round" stroke-linejoin="round" />` : ''}
+          ${showSaldoLine && histPts.length >= 2 ? `<path d="${buildArea(histPts)}" fill="url(#veAreaGrad)" />` : ''}
+          ${showSaldoLine && histPts.length >= 2 ? `<path d="${buildPath(histPts)}" fill="none" stroke="var(--chart-1)" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" />` : ''}
+          ${showSaldoLine && proyPts.length >= 2 ? `<path d="${buildPath(proyPts)}" fill="none" stroke="var(--chart-1)" stroke-width="2.5" stroke-dasharray="6,4" stroke-linecap="round" stroke-linejoin="round" />` : ''}
 
           <!-- Nodos de Saldo y etiquetas X (con thinning si hay muchos puntos) -->
           ${pts.map(p => {
             const val = Number(p.raw.saldo || 0);
-            const isAlert = val < 0 || (minRef > 0 && val <= minRef);
+            const isAlert = showSaldoLine && (val < 0 || (minRef > 0 && val <= minRef));
             const dotColor = isAlert ? 'var(--color-danger)' : 'var(--chart-1)';
             const labelStep = Math.max(1, Math.ceil(pts.length / 12));
             const showTxt = (p.idx % labelStep === 0) || p.idx === pts.length - 1;
             return `
               <g>
+                ${showSaldoLine ? `
                 <circle cx="${p.x.toFixed(1)}" cy="${p.y.toFixed(1)}" r="${isAlert ? '5' : '4'}" fill="${p.raw.kind === 'proyectado' ? '#fff' : dotColor}" stroke="${dotColor}" stroke-width="2.2">
                   <title>${esc(p.raw.label)} (${esc(p.raw.sublabel || '')}) · Saldo Cierre: ${esc(formatValue(val))} ${esc(unitLabel)}</title>
-                </circle>
+                </circle>` : ''}
                 ${showTxt ? `
-                <text x="${p.x.toFixed(1)}" y="${(p.y - 8).toFixed(1)}" text-anchor="middle" font-size="10" font-weight="600" fill="${isAlert ? 'var(--color-danger)' : 'var(--color-text)'}">${esc(formatValue(val))}</text>
+                ${showSaldoLine ? `<text x="${p.x.toFixed(1)}" y="${(p.y - 8).toFixed(1)}" text-anchor="middle" font-size="10" font-weight="600" fill="${isAlert ? 'var(--color-danger)' : 'var(--color-text)'}">${esc(formatValue(val))}</text>` : ''}
                 <text x="${p.x.toFixed(1)}" y="${H - 26}" text-anchor="middle" font-size="10" font-weight="${p.raw.isCurrent ? '700' : '500'}" fill="${p.raw.isCurrent ? 'var(--color-blue-dark)' : 'var(--color-muted-dark)'}">${esc(p.raw.label)}</text>
                 <text x="${p.x.toFixed(1)}" y="${H - 12}" text-anchor="middle" font-size="9" fill="var(--color-muted)">${esc(p.raw.sublabel || '')}</text>` : ''}
               </g>

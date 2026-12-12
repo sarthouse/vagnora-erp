@@ -7,6 +7,7 @@ import {
   deleteMpCuenta,
   testMpConnection,
   importarExtractoMp,
+  sincronizarTodoMp,
   importarExtractoMpCsv,
   importarPagosMp,
   importarPagosMpCsv,
@@ -84,6 +85,7 @@ router.get('/api/mercadopago/resumen', ({ query }) => getMpResumen({
 router.get('/api/mercadopago/logs', ({ query }) => listMpSyncLogs({ cuenta_id: Number(query.get('cuenta_id')) || null }));
 
 router.post('/api/mercadopago/sync/extracto', ({ body, user }) => importarExtractoMp(body || {}, user), { status: 200 });
+router.post('/api/mercadopago/sync/todo', ({ body, user }) => sincronizarTodoMp(body || {}, user), { status: 200 });
 router.post('/api/mercadopago/sync/pagos', ({ body, user }) => importarPagosMp(body || {}, user), { status: 200 });
 router.post('/api/mercadopago/extracto/importar-csv', ({ body, user }) => importarExtractoMpCsv(body || {}, user), { status: 200, maxBytes: 10 * 1024 * 1024 });
 router.post('/api/mercadopago/pagos/importar-csv', ({ body, user }) => importarPagosMpCsv(body || {}, user), { status: 200, maxBytes: 10 * 1024 * 1024 });
@@ -102,6 +104,7 @@ router.get('/api/mercadopago/analytics', ({ query }) => getMpAnalytics({
   desde: query.get('desde') || '',
   hasta: query.get('hasta') || '',
   cuenta_id: Number(query.get('cuenta_id')) || null,
+  agrupacion: query.get('agrupacion') || 'dia',
 }));
 router.get('/api/mercadopago/flujo-liberaciones', ({ query }) => getMpFlujoLiberaciones({
   dias: Number(query.get('dias') || 30),

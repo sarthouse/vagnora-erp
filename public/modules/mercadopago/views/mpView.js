@@ -52,6 +52,7 @@ export async function renderMpView() {
   let selectedCuentaId = Number(localStorage.getItem('mp_cuenta_id') || 0) || null;
   let anaDesde = '';
   let anaHasta = '';
+  let anaAgrupacion = ['dia', 'semana', 'mes'].includes(localStorage.getItem('mp_ana_agrupacion')) ? localStorage.getItem('mp_ana_agrupacion') : 'dia';
 
   const loadSafe = async (path, fallback) => {
     try {
@@ -79,7 +80,7 @@ export async function renderMpView() {
       loadSafe('/api/tesoreria/cuentas', []),
       loadSafe('/api/metodos-pago', []),
       loadSafe(`/api/mercadopago/resumenes${qs}`, []),
-      loadSafe(`/api/mercadopago/analytics${qs}`, {}),
+      loadSafe(`/api/mercadopago/analytics?agrupacion=${anaAgrupacion}${qsAmp}`, {}),
     ]);
     return { config, movimientos, pagos, resumen, logs, cuentas, cuentasMp, metodosPago, resumenesMensuales, analytics };
   };
@@ -107,6 +108,18 @@ export async function renderMpView() {
 
     const analiticaTabHtml = `
       <div id="mp-analytics-kpis" class="mb-3"></div>
+      <div class="ve-toolbar-actions mb-3">
+        <label class="text-sm">Segmentar por
+          <select id="mp-ana-agrupacion" aria-label="Segmentar evolución por">
+            <option value="dia" ${anaAgrupacion === 'dia' ? 'selected' : ''}>Día</option>
+            <option value="semana" ${anaAgrupacion === 'semana' ? 'selected' : ''}>Semana</option>
+            <option value="mes" ${anaAgrupacion === 'mes' ? 'selected' : ''}>Mes</option>
+          </select>
+        </label>
+        <label class="text-sm">Desde <input type="date" id="mp-ana-desde" value="${esc(anaDesde)}" aria-label="Fecha desde" /></label>
+        <label class="text-sm">Hasta <input type="date" id="mp-ana-hasta" value="${esc(anaHasta)}" aria-label="Fecha hasta" /></label>
+        <button type="button" class="btn btn-secondary" id="mp-ana-refresh">Actualizar analítica</button>
+      </div>
       <div id="mp-ana-chart" class="mb-3"></div>
       <div class="card mb-3">
         <div class="card-header">
@@ -114,17 +127,25 @@ export async function renderMpView() {
             <h2>Alertas Operativas</h2>
             <span class="muted text-sm">Ingresos sin venta vinculada, con venta pero sin cobro, y gastos pagos desde la cuenta. Sin fechas se muestran los últimos 30 días con datos.</span>
           </div>
-          <div class="actions">
-            <label class="text-sm">Desde <input type="date" id="mp-ana-desde" value="${esc(anaDesde)}" aria-label="Fecha desde" /></label>
-            <label class="text-sm">Hasta <input type="date" id="mp-ana-hasta" value="${esc(anaHasta)}" aria-label="Fecha hasta" /></label>
-            <button type="button" class="btn btn-secondary" id="mp-ana-refresh">Actualizar analítica</button>
-          </div>
         </div>
         <div class="actions" id="mp-analytics-alerts">
           <span class="badge badge-warn">Sin vincular a una venta: ${analytics?.alertas?.sin_vincular_count || 0}</span>
           <span class="badge badge-warn">Con venta pero sin cobro: ${analytics?.alertas?.sin_cobro_count || 0}</span>
           <span class="badge">Gastos pagos (egresos): ${analytics?.alertas?.egresos_count || 0}</span>
         </div>
+      </div>
+      <div class="card mb-3">
+        <div class="card-header">
+          <div>
+            <h3>Facturación mensual cargada</h3>
+            <span class="muted text-sm">Comprobantes de Mercado Pago, Mercado Libre y Mercado Envíos cargados como compras. Se muestra como control de cierre; no se suma a los KPIs de pagos para no duplicar deducciones.</span>
+          </div>
+          <div class="actions">
+            <button type="button" class="btn btn-secondary mp-btn-factura">Cargar factura mensual</button>
+          </div>
+        </div>
+        <div id="mp-ana-facturacion-resumen" class="mb-3 text-sm"></div>
+        <div id="mp-ana-facturacion-sheet"></div>
       </div>
       <div class="form-grid">
         <div class="card">
@@ -134,7 +155,7 @@ export async function renderMpView() {
         <div class="card">
           <div class="card-header"><h3>Por Rubro del Extracto</h3></div>
           <div id="mp-ana-rubros-sheet" class="mb-3"></div>
-          <div class="card-header"><h3>Serie Diaria de Ingresos</h3></div>
+          <div class="card-header"><h3 id="mp-ana-serie-title">Serie Diaria de Ingresos</h3></div>
           <div id="mp-ana-serie-sheet"></div>
         </div>
       </div>
@@ -168,6 +189,7 @@ export async function renderMpView() {
             <button type="button" class="btn btn-secondary" id="mp-btn-csv-mensual">Importar extracto mensual</button>
             <input type="file" id="mp-file-mensual" accept=".csv,text/csv" hidden />
             <button type="button" class="btn btn-secondary" id="mp-btn-conciliar-agrupada">Conciliar liquidaciones</button>
+            <button type="button" class="btn mp-btn-factura">Cargar factura mensual</button>
           </div>
         </div>
         <div class="form-grid mb-md" data-tour="mp-extracto">
@@ -275,13 +297,14 @@ export async function renderMpView() {
             <span class="muted text-sm">Configurá el token de acceso de tu aplicación de Mercado Pago. Se muestra siempre enmascarado.</span>
           </div>
           <div class="actions">
-            <button type="button" class="btn" id="mp-btn-factura">Cargar factura de servicio</button>
+            <button type="button" class="btn mp-btn-factura">Cargar factura de servicio</button>
             <button type="button" class="btn" id="mp-btn-constancias">Constancias SIRTAC</button>
             <button type="button" class="btn btn-secondary" id="mp-btn-test">Probar conexión</button>
           </div>
         </div>
         <form id="mp-config-form" class="form-grid" data-tour="mp-config">
           <input type="hidden" name="cuenta_id" value="${esc(String(config.id || cuentaActivaId || ''))}" />
+          <div class="full"><h3 class="config-section-title">Conexión</h3></div>
           <label>Nombre de la cuenta
             <input type="text" name="nombre_cuenta" value="${esc(config.nombre_cuenta || 'Cuenta Principal')}" />
           </label>
@@ -311,6 +334,7 @@ export async function renderMpView() {
             <input type="url" name="url_notificacion" value="${esc(config.url_notificacion || '')}" placeholder="https://tu-dominio.com/api/mercadopago/notificaciones" />
             <span class="muted text-sm">Dirección pública que recibe el aviso cuando un cliente paga con el link de cobro. Dejala vacía si no usás cobro online.</span>
           </label>
+          <div class="full"><h3 class="config-section-title">Automatizaciones</h3></div>
           <label class="checkbox-label"><input type="checkbox" name="activo" ${Number(config.activo) ? 'checked' : ''} /> Integración activa</label>
           <label class="checkbox-label"><input type="checkbox" name="auto_crear_cobros" ${Number(config.auto_crear_cobros) ? 'checked' : ''} /> Crear cobro automático al importar pagos con coincidencia exacta</label>
           ${config.advertencia_doble_cobro ? '<div class="full"><span class="badge badge-warn">Mercado Libre también tiene cobro automático activo: pueden duplicarse los cobros</span></div>' : ''}
@@ -328,6 +352,18 @@ export async function renderMpView() {
     `;
 
     mountPageView(root, {
+      actions: [{
+        label: 'Sincronizar todo', primary: true,
+        onClick: async () => {
+          try {
+            toast('Sincronizando extracto y pagos…');
+            const res = await api('/api/mercadopago/sync/todo', { method: 'POST', body: JSON.stringify({ cuenta_id: cuentaActivaId || undefined }) });
+            const errores = Object.entries(res || {}).filter(([, v]) => v && v.error).map(([k]) => k);
+            toast(errores.length ? `Sincronización con errores en: ${errores.join(', ')}` : 'Sincronización completa', !errores.length ? false : true, errores.length ? true : false);
+            await renderMpView();
+          } catch (err) { toast(err.message, true); }
+        },
+      }],
       title: 'Mercado Pago',
       subtitle: 'Extracto de cuenta y pagos recibidos, con comisiones e impuestos ya clasificados por rubro.',
       kpiHtml,
@@ -335,8 +371,8 @@ export async function renderMpView() {
       onTabChange: (tabId) => { activeTab = tabId; },
       tabs: [
         { id: 'analitica', label: 'Analítica', html: analiticaTabHtml },
-        { id: 'extracto', label: `Extracto (${movimientos.length})`, html: extractoTabHtml },
-        { id: 'pagos', label: `Operaciones (${pagos.length})`, html: pagosTabHtml },
+        { id: 'extracto', label: 'Extracto', badge: movimientos.length, html: extractoTabHtml },
+        { id: 'pagos', label: 'Operaciones', badge: pagos.length, html: pagosTabHtml },
         { id: 'historial', label: 'Historial', html: logsTabHtml },
         { id: 'config', label: 'Configuración', html: configTabHtml },
       ],
@@ -364,26 +400,54 @@ export async function renderMpView() {
               <span class="badge badge-warn">Con venta pero sin cobro: ${a.sin_cobro_count || 0}</span>
               <span class="badge">Gastos pagos (egresos): ${a.egresos_count || 0}</span>`;
           }
-          let acumuladoNeto = 0;
-          const chartSeries = (ana?.serie_diaria || []).map(r => {
+          const fm = ana?.facturacion_mensual || {};
+          const fmHost = root.querySelector('#mp-ana-facturacion-resumen');
+          if (fmHost) {
+            fmHost.innerHTML = `Facturas: <strong>${fm.cantidad || 0}</strong> · Neto: <strong>${fmtMoney(fm.neto || 0)}</strong> · IVA: <strong>${fmtMoney(fm.iva || 0)}</strong> · Percepciones: <strong>${fmtMoney(fm.percepciones || 0)}</strong> · Total: <strong>${fmtMoney(fm.total || 0)}</strong> · Saldo transitoria: <strong>${fmtMoney(fm.saldo_transitoria || 0)}</strong> · Percepciones ya en pagos: <strong>${fmtMoney(fm.percepciones_en_pagos || 0)}</strong> · Diferencia: <strong>${fmtSigned(fm.diferencia_percepciones || 0)}</strong>`;
+          }
+          renderSpreadsheetTable(root.querySelector('#mp-ana-facturacion-sheet'), {
+            rows: fm.facturas || [],
+            compact: true,
+            readOnly: true,
+            emptyText: 'Todavía no hay facturas mensuales cargadas en este período.',
+            columns: [
+              { key: 'fecha', label: 'Fecha', width: 95, render: r => esc(fmtDateAr(r.fecha) || r.fecha || '-') },
+              { label: 'Proveedor', width: 190, render: r => `<div>${esc(r.proveedor || '-')}</div><div class="muted text-sm">${esc(r.proveedor_cuit || '')}</div>` },
+              { label: 'Factura', width: 150, render: r => `${esc(r.tipo_comprobante || '')} ${esc(r.numero || '-')}`.trim() },
+              { key: 'concepto', label: 'Concepto', width: 190 },
+              { label: 'Neto', width: 110, align: 'right', render: r => fmtMoney(r.neto) },
+              { label: 'IVA', width: 110, align: 'right', render: r => fmtMoney(r.iva) },
+              { label: 'Percepciones', width: 120, align: 'right', render: r => fmtMoney(r.percepciones) },
+              { label: 'Total', width: 120, align: 'right', render: r => `<strong>${fmtMoney(r.total)}</strong>` },
+            ],
+          });
+          const agrActiva = ana?.agrupacion || anaAgrupacion;
+          const tituloPeriodo = agrActiva === 'mes' ? 'mensual' : agrActiva === 'semana' ? 'semanal' : 'diaria';
+          const labelPeriodo = (r) => {
+            const f = String(r.fecha || '');
+            if (agrActiva === 'mes') return `${f.slice(5, 7)}/${f.slice(0, 4)}`;
+            return fmtDateAr(r.fecha) || r.fecha;
+          };
+          const serieRows = ana?.serie || ana?.serie_diaria || [];
+          const serieTitleEl = root.querySelector('#mp-ana-serie-title');
+          if (serieTitleEl) serieTitleEl.textContent = agrActiva === 'dia' ? 'Serie Diaria de Ingresos' : `Serie ${tituloPeriodo} de Ingresos`;
+          const chartSeries = serieRows.map(r => {
             const brutoDia = Number(r.bruto || 0);
             const netoDia = Number(r.neto || 0);
-            acumuladoNeto = Number((acumuladoNeto + netoDia).toFixed(2));
             return {
-              label: fmtDateAr(r.fecha) || r.fecha,
+              label: labelPeriodo(r),
               entradas: brutoDia,
               salidas: Number((brutoDia - netoDia).toFixed(2)),
-              saldo: acumuladoNeto,
             };
           });
           renderComboFlowChart(root.querySelector('#mp-ana-chart'), {
             series: chartSeries,
             formatValue: (v) => fmtMoney(v),
-            title: 'Evolución diaria de ingresos',
-            subtitle: 'Barras: bruto (+) y deducciones (−). Línea: neto acumulado del período.',
+            title: `Evolución ${tituloPeriodo} de ingresos`,
+            subtitle: 'Barras por período: bruto (+) y deducciones (−).',
             legendEntradas: 'Bruto (+)',
             legendSalidas: 'Deducciones (−)',
-            legendSaldo: 'Neto acumulado',
+            showSaldoLine: false,
             showProjectionLegend: false,
             showMinLine: false,
             emptyText: 'Sin datos en el período seleccionado.',
@@ -394,7 +458,7 @@ export async function renderMpView() {
             readOnly: true,
             columns: [
               { key: 'medio', label: 'Medio', width: 180 },
-              { key: 'count', label: 'Ops.', width: 70, align: 'right' },
+              { key: 'count', label: 'Operaciones', width: 70, align: 'right' },
               { label: 'Bruto', width: 120, align: 'right', render: r => fmtMoney(r.bruto) },
               { label: 'Neto', width: 120, align: 'right', render: r => fmtMoney(r.neto) },
             ],
@@ -405,20 +469,23 @@ export async function renderMpView() {
             readOnly: true,
             columns: [
               { key: 'categoria', label: 'Rubro', width: 220 },
-              { key: 'cantidad', label: 'Movs.', width: 70, align: 'right' },
+              { key: 'cantidad', label: 'Movimientos', width: 70, align: 'right' },
               { label: 'Ingresos', width: 120, align: 'right', render: r => fmtMoney(r.ingresos) },
               { label: 'Egresos', width: 120, align: 'right', render: r => fmtMoney(r.egresos) },
             ],
           });
-          renderSpreadsheetTable(root.querySelector('#mp-ana-serie-sheet'), {
-            rows: ana?.serie_diaria || [],
-            compact: true,
-            readOnly: true,
+          renderDataTable(root.querySelector('#mp-ana-serie-sheet'), {
+            rows: serieRows.slice().sort((a, b) => String(b.fecha).localeCompare(String(a.fecha))),
+            selectable: false,
+            paginate: true,
+            pageSize: 15,
+            emptyText: 'Sin datos en el período seleccionado.',
+            exportFilename: `detalle-${agrActiva}-mp.csv`,
             columns: [
-              { key: 'fecha', label: 'Fecha', width: 110, render: r => esc(fmtDateAr(r.fecha) || r.fecha) },
-              { key: 'count', label: 'Ops.', width: 70, align: 'right' },
-              { label: 'Bruto', width: 120, align: 'right', render: r => fmtMoney(r.bruto) },
-              { label: 'Neto', width: 120, align: 'right', render: r => fmtMoney(r.neto) },
+              { key: 'fecha', label: agrActiva === 'dia' ? 'Fecha' : 'Período', width: 115, render: r => esc(labelPeriodo(r)) },
+              { key: 'count', label: 'Operaciones', width: 110, align: 'right' },
+              { key: 'bruto', label: 'Bruto', width: 130, align: 'right', render: r => fmtMoney(r.bruto) },
+              { key: 'neto', label: 'Neto', width: 130, align: 'right', render: r => fmtMoney(r.neto) },
             ],
           });
         };
@@ -426,6 +493,7 @@ export async function renderMpView() {
         const cargarAnaliticaMp = async () => {
           const params = new URLSearchParams();
           if (cuentaActivaId) params.set('cuenta_id', cuentaActivaId);
+          params.set('agrupacion', anaAgrupacion);
           if (anaDesde) params.set('desde', anaDesde);
           if (anaHasta) params.set('hasta', anaHasta);
           const qsStr = params.toString();
@@ -433,6 +501,7 @@ export async function renderMpView() {
           if (fresh) renderAnalyticsSection(fresh);
         };
         root.querySelector('#mp-ana-refresh')?.addEventListener('click', cargarAnaliticaMp);
+        root.querySelector('#mp-ana-agrupacion')?.addEventListener('change', (e) => { anaAgrupacion = e.target.value; localStorage.setItem('mp_ana_agrupacion', anaAgrupacion); cargarAnaliticaMp(); });
         root.querySelector('#mp-ana-desde')?.addEventListener('change', (e) => { anaDesde = e.target.value; cargarAnaliticaMp(); });
         root.querySelector('#mp-ana-hasta')?.addEventListener('change', (e) => { anaHasta = e.target.value; cargarAnaliticaMp(); });
 
@@ -935,12 +1004,13 @@ export async function renderMpView() {
           });
         });
 
-        root.querySelector('#mp-btn-factura')?.addEventListener('click', async () => {
+        const openFacturaModal = () => {
           const modal = createModal({
             title: 'Cargar factura de servicio',
             size: 'md',
             bodyHtml: `
               <form id="mp-factura-form" class="form-grid">
+                <div class="full muted text-sm">Cargá un comprobante por vez, tal como figura en el PDF: neto sin IVA, IVA y percepciones. Si la factura es de Mercado Libre/Envíos vas a ver dos comprobantes separados en el resumen mensual.</div>
                 <label>Concepto
                   <select name="concepto">
                     <option value="mp_comisiones">Comisiones Mercado Pago</option>
@@ -977,9 +1047,31 @@ export async function renderMpView() {
                     <option value="0">Exento / 0%</option>
                   </select>
                 </label>
+                <label>IVA $
+                  <input type="number" step="0.01" min="0" name="iva_monto" placeholder="Vacío = alícuota × neto" />
+                </label>
+                <label>CAE
+                  <input type="text" name="cae" placeholder="Opcional" />
+                </label>
+                <label>Vencimiento CAE
+                  <input type="date" name="cae_vto" />
+                </label>
                 <label>Cancelar desde transitoria $
                   <input type="number" step="0.01" min="0" name="transitoria_monto" placeholder="Vacío = neto si es comisión MP/MeLi" />
                 </label>
+                <div class="full muted text-sm">Si los cobros ya debitaron comisiones a la transitoria, dejá vacío. Si el cobro entró bruto (Mercado Libre/WooCommerce), cargá 0 y el resto se cancela desde la cuenta de Mercado Pago.</div>
+                <div class="full"><h4>Percepciones del comprobante</h4><span class="muted text-sm">Completá solo las que figuran en el PDF. La jurisdicción permite imputarlas a la cuenta del impuesto configurado.</span></div>
+                ${[1, 2, 3].map(i => `
+                  <label>Percepción ${i} — nombre
+                    <input type="text" name="perc${i}_nombre" placeholder="Percepción IIBB CABA" />
+                  </label>
+                  <label>Jurisdicción
+                    <input type="text" name="perc${i}_jurisdiccion" placeholder="901" />
+                  </label>
+                  <label>Monto $
+                    <input type="number" step="0.01" min="0" name="perc${i}_monto" />
+                  </label>
+                `).join('')}
                 <div class="full modal-footer">
                   <button type="button" class="btn btn-secondary" data-modal-close>Cancelar</button>
                   <button type="submit" class="btn btn-primary">Cargar factura</button>
@@ -987,10 +1079,36 @@ export async function renderMpView() {
               </form>
             `,
             onMount: (el) => {
+              const conceptoSel = el.querySelector('[name="concepto"]');
+              const proveedorDefaults = {
+                mp_comisiones: { nombre: 'Mercado Pago', cuit: '' },
+                meli_comisiones: { nombre: 'MercadoLibre S.R.L.', cuit: '30-70308853-4' },
+                meli_envios: { nombre: 'Meli Log S.R.L.', cuit: '30-71568605-4' },
+                publicidad: { nombre: '', cuit: '' },
+                software: { nombre: '', cuit: '' },
+                servicios: { nombre: '', cuit: '' },
+              };
+              const aplicarProveedor = () => {
+                const def = proveedorDefaults[conceptoSel?.value] || {};
+                const nombreInp = el.querySelector('[name="proveedor_nombre"]');
+                const cuitInp = el.querySelector('[name="proveedor_cuit"]');
+                if (def.nombre && nombreInp) nombreInp.value = def.nombre;
+                if (def.cuit && cuitInp) cuitInp.value = def.cuit;
+              };
+              conceptoSel?.addEventListener('change', aplicarProveedor);
+              aplicarProveedor();
               el.querySelector('[data-modal-close]')?.addEventListener('click', () => modal.close());
               el.querySelector('#mp-factura-form')?.addEventListener('submit', async (ev) => {
                 ev.preventDefault();
                 const fd = new FormData(ev.target);
+                const percepciones = [1, 2, 3]
+                  .map(i => ({
+                    nombre: String(fd.get(`perc${i}_nombre`) || '').trim(),
+                    jurisdiccion_codigo: String(fd.get(`perc${i}_jurisdiccion`) || '').trim(),
+                    monto: Number(fd.get(`perc${i}_monto`) || 0),
+                  }))
+                  .filter(p => p.monto > 0)
+                  .map(p => ({ ...p, nombre: p.nombre || 'Percepción IIBB' }));
                 try {
                   const res = await api('/api/mercadopago/facturas/cargar', {
                     method: 'POST',
@@ -1003,6 +1121,10 @@ export async function renderMpView() {
                       periodo: fd.get('periodo') || undefined,
                       neto: Number(fd.get('neto')),
                       alicuota_iva: Number(fd.get('alicuota_iva')),
+                      iva_monto: fd.get('iva_monto') ? Number(fd.get('iva_monto')) : undefined,
+                      cae: fd.get('cae') || undefined,
+                      cae_vto: fd.get('cae_vto') || undefined,
+                      percepciones,
                       transitoria_monto: fd.get('transitoria_monto') ? Number(fd.get('transitoria_monto')) : undefined,
                       cuenta_id: cuentaActivaId || undefined,
                     }),
@@ -1015,7 +1137,8 @@ export async function renderMpView() {
               });
             },
           });
-        });
+        };
+        root.querySelectorAll('.mp-btn-factura').forEach(btn => btn.addEventListener('click', openFacturaModal));
 
         root.querySelector('#mp-btn-constancias')?.addEventListener('click', async () => {
           const modal = createModal({

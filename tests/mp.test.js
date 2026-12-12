@@ -419,6 +419,30 @@ test('Mercado Pago: cobro desde pago con retenciones sufridas, transitoria e imp
       total: 12100,
     });
 
+    const planRepoSetup = new BaseRepository({ model: MODELS.plan_cuentas });
+    const ctaComunId = planRepoSetup.create({
+      codigo: '1.1.11', nombre: 'Percepciones IIBB CABA', tipo: 'activo', naturaleza: 'deudora', imputable: 1,
+    });
+    const ctaSirtacId = planRepoSetup.create({
+      codigo: '1.1.12', nombre: 'Percepciones IIBB SIRTAC CABA', tipo: 'activo', naturaleza: 'deudora', imputable: 1,
+    });
+    const ctaSirtacVentasId = planRepoSetup.create({
+      codigo: '2.1.03.01', nombre: 'Percepciones IIBB SIRTAC CABA a Depositar', tipo: 'pasivo', naturaleza: 'acreedora', imputable: 1,
+    });
+    const impuestoRepoSetup = new BaseRepository({ model: MODELS.impuestos_config });
+    impuestoRepoSetup.create({
+      nombre: 'Percepción IIBB CABA', tipo: 'percepcion', aplica_a: 'ambos',
+      jurisdiccion_codigo: '901', codigo_regimen: 'IIBB', cuenta_contable_id: ctaComunId,
+    });
+    impuestoRepoSetup.create({
+      nombre: 'Percepción IIBB SIRTAC CABA a Depositar', tipo: 'percepcion', aplica_a: 'ventas',
+      jurisdiccion_codigo: '901', codigo_regimen: 'SIRTAC', cuenta_contable_id: ctaSirtacVentasId,
+    });
+    const impuestoSirtacId = impuestoRepoSetup.create({
+      nombre: 'Percepción IIBB SIRTAC CABA', tipo: 'percepcion', aplica_a: 'ambos',
+      jurisdiccion_codigo: '901', codigo_regimen: 'SIRTAC', cuenta_contable_id: ctaSirtacId,
+    });
+
     saveMpConfig({
       nombre_cuenta: 'Cuenta Principal',
       access_token: 'APP_USR-token-cobro-5555',
@@ -492,6 +516,8 @@ test('Mercado Pago: cobro desde pago con retenciones sufridas, transitoria e imp
     assert.equal(Number(retenciones[0].monto), 200);
     assert.equal(retenciones[0].jurisdiccion_codigo, '901');
     assert.equal(retenciones[0].codigo_regimen, 'SIRTAC');
+    assert.equal(Number(retenciones[0].impuesto_id), Number(impuestoSirtacId));
+    assert.equal(Number(retenciones[0].plan_cuenta_id), Number(ctaSirtacId));
 
     const asiento = new BaseRepository({ model: MODELS.asientos }).query()
       .where('tipo_origen', 'cobro').where('origen_id', resCobro.cobro_id).get();
@@ -507,8 +533,9 @@ test('Mercado Pago: cobro desde pago con retenciones sufridas, transitoria e imp
       .filter(l => Number(l.debe || 0) > 0 && l.plan_cuenta_id)
       .map(l => planRepo.findById(l.plan_cuenta_id)?.codigo);
     assert.ok(codigosDebe.includes('1.1.09'), `transitoria en debe: ${codigosDebe}`);
-    assert.ok(codigosDebe.includes('1.1.05'), `percepciones sufridas en debe: ${codigosDebe}`);
-    assert.ok(codigosDebe.includes('5.2.05'), `servicios digitales a gasto: ${codigosDebe}`);
+    assert.ok(codigosDebe.includes('1.1.12'), `percepción SIRTAC CABA en debe: ${codigosDebe}`);
+    assert.ok(!codigosDebe.includes('1.1.05'), `no debe caer en la genérica: ${codigosDebe}`);
+    assert.ok(codigosDebe.includes('5.2.10'), `servicios digitales a gasto: ${codigosDebe}`);
 
     assert.equal(getFacturaImputado('ventas', ventaId), 12100);
 
@@ -773,6 +800,74 @@ test('Mercado Pago: factura mensual de servicio cancela la transitoria y deja IV
     }), /ya está cargada/);
 
     assert.ok(planRepo.query().where('codigo', '1.1.09').get());
+  });
+});
+
+test('Mercado Pago: factura mensual con percepciones por jurisdicción suma en analítica', async () => {
+  await withIsolatedDb(async () => {
+    const billeteraId = new BaseRepository({ model: MODELS.cuentas }).create({ nombre: 'Mercado Pago Test', tipo: 'billetera' });
+    saveMpConfig({
+      nombre_cuenta: 'Cuenta Principal',
+      access_token: 'APP_USR-test-factura-perc',
+      cuenta_tesoreria_id: billeteraId,
+      activo: 1,
+    });
+
+    const planRepo = new BaseRepository({ model: MODELS.plan_cuentas });
+    const ctaPercId = planRepo.create({
+      codigo: '1.1.11', nombre: 'Percepciones IIBB CABA', tipo: 'activo', naturaleza: 'deudora', imputable: 1,
+    });
+    const impuestoId = new BaseRepository({ model: MODELS.impuestos_config }).create({
+      nombre: 'Percepción IIBB CABA',
+      tipo: 'percepcion',
+      aplica_a: 'compras',
+      jurisdiccion_codigo: '901',
+      codigo_regimen: 'IIBB',
+      cuenta_contable_id: ctaPercId,
+    });
+
+    const svc = new MercadoPagoService({ sleepImpl: async () => {} });
+    const transitoria = svc._asegurarCuentaTransitoriaComisiones();
+    defaultAsientoService.createAsiento({
+      fecha: '2026-11-05',
+      tipo_origen: 'manual',
+      concepto: 'Saldo transitoria test percepciones',
+      lineas: [
+        { plan_cuenta_id: transitoria.id, cuenta_contable: `${transitoria.codigo} ${transitoria.nombre}`, debe: 1000, haber: 0 },
+        { plan_cuenta_codigo: '3.2.01', cuenta_contable: '3.2.01 Resultado del Ejercicio', debe: 0, haber: 1000 },
+      ],
+    });
+
+    const res = svc.cargarFacturaMensualServicio({
+      concepto: 'meli_comisiones',
+      proveedor_nombre: 'MercadoLibre S.R.L.',
+      proveedor_cuit: '30-70308853-4',
+      fecha: '2026-11-05',
+      numero: 'A 0011-05471659',
+      periodo: '2026-11',
+      neto: 1000,
+      alicuota_iva: 21,
+      cae: '86451587958102',
+      cae_vto: '2026-11-15',
+      percepciones: [{ nombre: 'Percepción IIBB CABA', jurisdiccion_codigo: '901', monto: 30 }],
+      transitoria_monto: 1000,
+    });
+
+    assert.equal(res.total, 1240);
+    const compra = new BaseRepository({ model: MODELS.compras }).findById(res.compra_id);
+    assert.equal(String(compra.cae), '86451587958102');
+    assert.equal(Number(compra.otros_impuestos_monto), 30);
+    const imps = new BaseRepository({ model: MODELS.compra_impuestos }).findWhere({ compra_id: res.compra_id });
+    assert.equal(imps.length, 1);
+    assert.equal(Number(imps[0].impuesto_id), Number(impuestoId));
+
+    const ana = svc.getMpAnalytics({ desde: '2026-11-01', hasta: '2026-11-30' });
+    assert.equal(ana.facturacion_mensual.cantidad, 1);
+    assert.equal(ana.facturacion_mensual.neto, 1000);
+    assert.equal(ana.facturacion_mensual.iva, 210);
+    assert.equal(ana.facturacion_mensual.percepciones, 30);
+    assert.equal(ana.facturacion_mensual.total, 1240);
+    assert.equal(ana.facturacion_mensual.facturas[0].concepto, 'Comisiones Mercado Libre');
   });
 });
 

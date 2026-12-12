@@ -16,6 +16,7 @@ import {
   syncStockWoo,
   syncPreciosWoo,
   runWooPollingCycleForCurrentDb,
+  sincronizarTodoWoo,
   listWooPedidos,
   listWooProductos,
   listWooClientes,
@@ -60,6 +61,7 @@ const router = createRouter()
   })
   .post('/api/woo/config/test', ({ body }) => testWooConnection(body?.tienda_id || null), { status: 200 })
 
+  .post('/api/woo/sync/todo', ({ body, user }) => sincronizarTodoWoo(body || {}, user), { status: 200 })
   .post('/api/woo/sync/pedidos', ({ body, user }) =>
     body?.polling ? runWooPollingCycleForCurrentDb({ force: true }) : importarPedidos(body || {}, user), { status: 200 })
   .post('/api/woo/sync/clientes', ({ body, user }) => importarClientes(body || {}, user), { status: 200 })
@@ -85,6 +87,7 @@ const router = createRouter()
     hasta: query.get('hasta') || '',
     incluir_mock: query.get('incluir_mock') === '1',
     tienda_id: Number(query.get('tienda_id')) || null,
+    agrupacion: query.get('agrupacion') || 'dia',
   }))
 
   .post('/api/woo/pedidos/mock/clear', ({ body }) => limpiarPedidosMock({ tienda_id: body?.tienda_id || null }), { status: 200 })

@@ -1093,3 +1093,91 @@ test('WooCommerce multi-tienda: mismo cupón y mismo pedido en dos tiendas queda
     assert.equal(Number(wooSvc.wooPedidoRepo.findById(r2.pedido_id).tienda_id), Number(cfg2.id));
   });
 });
+
+test('WooCommerce: procesar pedido indexa IDs de Mercado Pago desde meta keys', async () => {
+  await withIsolatedDb(() => {
+    wooSvc.saveWooConfig({
+      store_url: 'https://tienda.ejemplo.com',
+      consumer_key: 'ck_mpmeta1234',
+      consumer_secret: 'cs_mpmeta1234',
+      activo: 1,
+      auto_confirmar_venta: 0,
+      auto_registrar_cobro: 0,
+    });
+
+    const res = wooSvc.procesarPedidoWoo({
+      id: 9100,
+      number: '9100',
+      status: 'cancelled',
+      payment_method: 'woo-mercado-pago-basic',
+      payment_method_title: 'Mercado Pago',
+      total: '196500.00',
+      meta_data: [
+        { key: '_Mercado_Pago_Payment_IDs', value: '146247556995' },
+        { key: 'Mercado Pago - 146247556995 - installments', value: '12' },
+        { key: '_Mercado_Pago_Preference_IDs', value: '2941005783-abcdef123456' },
+      ],
+      line_items: [],
+    }, wooSvc.getWooConfig({ unmask: true }));
+
+    assert.equal(res.created, false);
+    const ped = wooSvc.wooPedidoRepo.query().where('woo_id', 9100).get();
+    assert.ok(ped);
+    assert.equal(String(ped.mp_payment_id), '146247556995');
+    assert.deepEqual(JSON.parse(ped.mp_payment_ids_json), ['146247556995']);
+    assert.deepEqual(JSON.parse(ped.mp_preference_ids_json), ['2941005783-abcdef123456']);
+  });
+});
+
+test('WooCommerce: el cobro directo de un pago MP guarda referencia y observación con el payment_id', async () => {
+  await withIsolatedDb(() => {
+    const cuentaId = new BaseRepository({ model: MODELS.cuentas }).create({ nombre: 'Mercado Pago Woo', tipo: 'billetera' });
+    assert.ok(cuentaId);
+    wooSvc.saveWooConfig({
+      store_url: 'https://tienda.ejemplo.com',
+      consumer_key: 'ck_mpcobro1234',
+      consumer_secret: 'cs_mpcobro1234',
+      activo: 1,
+      auto_confirmar_venta: 1,
+      auto_registrar_cobro: 1,
+    });
+
+    const res = wooSvc.procesarPedidoWoo({
+      id: 9101,
+      number: '9101',
+      status: 'completed',
+      date_created: '2026-12-01T10:00:00',
+      date_paid: '2026-12-01T10:05:00',
+      payment_method: 'woo-mercado-pago-basic',
+      payment_method_title: 'Mercado Pago',
+      currency: 'ARS',
+      total: '196500.00',
+      billing: {
+        first_name: 'Ana',
+        last_name: 'Pérez',
+        email: 'ana.mp@test.com',
+        address_1: 'Av. Siempre Viva 123',
+        city: 'Córdoba',
+        state: 'X',
+        postcode: '5000',
+        country: 'AR',
+        phone: '3515550001',
+      },
+      meta_data: [
+        { key: '_Mercado_Pago_Payment_IDs', value: '146247556995' },
+        { key: '_billing_dni', value: '30123456' },
+      ],
+      line_items: [{ name: 'Bota MP', quantity: 1, subtotal: '196500.00', total: '196500.00' }],
+    }, wooSvc.getWooConfig({ unmask: true }));
+
+    assert.equal(res.created, true);
+    assert.ok(res.cobro_id);
+    const cobros = cobroRepo.findWhere({ venta_id: res.venta_id });
+    assert.equal(cobros.length, 1);
+    assert.ok(String(cobros[0].observaciones || '').includes('Pago Mercado Pago 146247556995'));
+
+    const lineas = new BaseRepository({ model: MODELS.cobro_lineas }).findWhere({ cobro_id: res.cobro_id });
+    assert.equal(lineas.length, 1);
+    assert.equal(String(lineas[0].referencia), '146247556995');
+  });
+});

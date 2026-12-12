@@ -6,10 +6,15 @@ import { createCobro, createPago } from '../../tesoreria/services/tesoreriaServi
 import { getFacturaImputado } from '../../tesoreria/services/imputacionService.js';
 import { createCompra, getCompraById } from '../../compras/services/compraService.js';
 import { createContacto } from '../../contactos/services/contactoService.js';
+import {
+  pedidoIncluyeMpPago,
+  pedidoIncluyeMpPreferencia,
+} from '../../woocommerce/services/mpMeta.js';
 import { defaultAsientoService } from '../../contabilidad/services/asientoService.js';
 import { JURISDICCIONES_AR } from '../../../../public/lib/jurisdicciones.js';
 import { readXlsxRowsFromBuffer } from './mpXlsxReader.js';
 import { createLogger } from '../../../core/logger.js';
+import { agregarSeriePorPeriodo, normalizarAgrupacion } from '../../../core/analyticsSeries.js';
 
 const log = createLogger('mercadopago');
 
@@ -20,7 +25,9 @@ export const mpLogRepo = new BaseRepository({ model: MODELS.mp_sync_logs });
 export const mpVentaRepo = new BaseRepository({ model: MODELS.ventas });
 export const mpVentaLineaRepo = new BaseRepository({ model: MODELS.venta_lineas });
 export const mpMeliOrdenRepo = new BaseRepository({ model: MODELS.meli_ordenes });
+export const mpWooPedidoRepo = new BaseRepository({ model: MODELS.woo_pedidos });
 export const mpCobroRepo = new BaseRepository({ model: MODELS.cobros });
+export const mpCobroLineaRepo = new BaseRepository({ model: MODELS.cobro_lineas });
 export const mpPlanCuentaRepo = new BaseRepository({ model: MODELS.plan_cuentas });
 export const mpImpuestoConfigRepo = new BaseRepository({ table: 'impuestos_config' });
 export const mpResumenRepo = new BaseRepository({ model: MODELS.mp_resumenes_mensuales });
@@ -675,7 +682,9 @@ export class MercadoPagoService {
     this.mpVentaRepo = deps.mpVentaRepo || mpVentaRepo;
     this.mpVentaLineaRepo = deps.mpVentaLineaRepo || mpVentaLineaRepo;
     this.mpMeliOrdenRepo = deps.mpMeliOrdenRepo || mpMeliOrdenRepo;
+    this.mpWooPedidoRepo = deps.mpWooPedidoRepo || mpWooPedidoRepo;
     this.mpCobroRepo = deps.mpCobroRepo || mpCobroRepo;
+    this.mpCobroLineaRepo = deps.mpCobroLineaRepo || mpCobroLineaRepo;
     this.mpPlanCuentaRepo = deps.mpPlanCuentaRepo || mpPlanCuentaRepo;
     this.mpImpuestoConfigRepo = deps.mpImpuestoConfigRepo || mpImpuestoConfigRepo;
     this.mpResumenRepo = deps.mpResumenRepo || mpResumenRepo;
@@ -1059,6 +1068,25 @@ export class MercadoPagoService {
     if (cfg?.id) this.mpConfigRepo.update(cfg.id, patch, user);
   }
 
+  async sincronizarTodo(body = {}, user = null) {
+    const resumen = {};
+    try { resumen.extracto = await this.importarExtracto(body, user); }
+    catch (err) { resumen.extracto = { error: err.message }; }
+    try { resumen.pagos = await this.importarPagos(body, user); }
+    catch (err) { resumen.pagos = { error: err.message }; }
+    const errores = Object.entries(resumen).filter(([, v]) => v && v.error).map(([k]) => k);
+    this.logMpSync({
+      direccion: 'inbound',
+      entidad: 'sync-todo',
+      estado: errores.length ? 'error' : 'ok',
+      mensaje: errores.length
+        ? `Sincronización completa con errores en: ${errores.join(', ')}`
+        : 'Sincronización completa (extracto y pagos)',
+      cuenta_id: Number(body?.cuenta_id || 0),
+    });
+    return resumen;
+  }
+
   async importarExtracto(body = {}, user = null) {
     const { inicio, fin } = this._resolverRango(body);
     const cuentaId = this._resolverCuentaId(body);
@@ -1149,7 +1177,7 @@ export class MercadoPagoService {
               .get();
             if (!pagoRow || pagoRow.cobro_id) continue;
             const exactas = this._sugerenciasInternal(pagoRow)
-              .filter(s => s.motivo === 'referencia_exacta' || s.motivo === 'orden_meli');
+              .filter(s => s.motivo === 'referencia_exacta' || s.motivo === 'orden_meli' || s.motivo === 'orden_woo' || s.motivo === 'pago_mp_woo');
             if (exactas.length !== 1) continue;
             this.crearCobroDesdePago(pagoRow.id, { venta_id: exactas[0].venta_id }, user);
           } catch (err) {
@@ -1250,6 +1278,74 @@ export class MercadoPagoService {
     return { ...resultado, resumen: parsed.summary, cuenta_tesoreria_id: cuentaTesoreriaId };
   }
 
+  _ventaDesdePedidoWoo(pedido) {
+    if (!pedido) return null;
+    if (pedido.venta_id) {
+      const venta = this.mpVentaRepo.findById(pedido.venta_id);
+      if (venta) return venta;
+    }
+    if (pedido.woo_id) {
+      const venta = this.mpVentaRepo.query('v').where('v.woo_id', Number(pedido.woo_id)).get();
+      if (venta) return venta;
+    }
+    if (pedido.woo_id) {
+      const venta = this.mpVentaRepo.query('v')
+        .where('v.external_source', 'woocommerce')
+        .where('v.external_id', String(pedido.woo_id))
+        .get();
+      if (venta) return venta;
+    }
+    return null;
+  }
+
+  _pedidosWooPorMpPaymentId(paymentId) {
+    const pid = String(paymentId || '').trim();
+    if (!pid) return [];
+    const byId = new Map();
+    const addRows = (rows = []) => {
+      for (const row of rows || []) {
+        if (row?.id && !byId.has(Number(row.id))) byId.set(Number(row.id), row);
+      }
+    };
+
+    addRows(this.mpWooPedidoRepo.query('wp').where('wp.mp_payment_id', pid).all());
+    addRows(this.mpWooPedidoRepo.query('wp').where('wp.mp_payment_ids_json', 'LIKE', `%"${pid}"%`).all());
+
+    // Fallback para pedidos importados antes de indexar las columnas: el
+    // plugin guarda el ID en `_Mercado_Pago_Payment_IDs` y en las keys
+    // `Mercado Pago - <id> - ...`.
+    for (const term of ['_Mercado_Pago_Payment_IDs', 'Mercado Pago -']) {
+      const rows = this.mpWooPedidoRepo.query('wp').where('wp.meta_data_json', 'LIKE', `%${term}%`).all();
+      addRows(rows.filter(row => pedidoIncluyeMpPago(row, pid)));
+    }
+    return [...byId.values()];
+  }
+
+  _preferenciaMpDesdePago(pago) {
+    try {
+      const raw = JSON.parse(pago?.raw_json || '{}');
+      return String(raw?.preference_id || raw?.preferenceId || raw?.additional_info?.preference_id || '').trim();
+    } catch {
+      return '';
+    }
+  }
+
+  _pedidosWooPorMpPreferencia(preferenceId) {
+    const prefId = String(preferenceId || '').trim();
+    if (!prefId) return [];
+    const byId = new Map();
+    const addRows = (rows = []) => {
+      for (const row of rows || []) {
+        if (row?.id && !byId.has(Number(row.id))) byId.set(Number(row.id), row);
+      }
+    };
+
+    addRows(this.mpWooPedidoRepo.query('wp').where('wp.mp_preference_ids_json', 'LIKE', `%"${prefId}"%`).all());
+    const rows = this.mpWooPedidoRepo.query('wp').where('wp.meta_data_json', 'LIKE', '%_Mercado_Pago_Preference_IDs%').all();
+    addRows(rows.filter(row => pedidoIncluyeMpPreferencia(row, prefId)));
+    return [...byId.values()];
+  }
+
   _sugerenciasInternal(pago) {
     const round2 = v => Number((Number(v) || 0).toFixed(2));
     const out = [];
@@ -1286,6 +1382,38 @@ export class MercadoPagoService {
     if (pago.external_reference) {
       const venta = this.mpVentaRepo.query('v').where('v.numero', String(pago.external_reference)).get();
       add(venta, 'referencia_exacta');
+    }
+
+    // El plugin de WooCommerce guarda el pago de Mercado Pago en las meta
+    // keys de la orden: es la coincidencia más fuerte (payment_id exacto).
+    for (const pedido of this._pedidosWooPorMpPaymentId(pago.payment_id)) {
+      const venta = this._ventaDesdePedidoWoo(pedido);
+      add(venta, 'pago_mp_woo', {
+        woo_order_id: pedido.woo_id,
+        woo_cobro_id: pedido.cobro_id || null,
+        mp_payment_id: String(pago.payment_id),
+      });
+    }
+
+    const preferenceId = this._preferenciaMpDesdePago(pago);
+    if (preferenceId) {
+      for (const pedido of this._pedidosWooPorMpPreferencia(preferenceId)) {
+        const venta = this._ventaDesdePedidoWoo(pedido);
+        add(venta, 'pago_mp_woo', {
+          woo_order_id: pedido.woo_id,
+          woo_cobro_id: pedido.cobro_id || null,
+          mp_preference_id: preferenceId,
+        });
+      }
+    }
+
+    for (const ref of refs) {
+      if (!/^\d+$/.test(String(ref).trim())) continue;
+      const pedidosWoo = this.mpWooPedidoRepo.query('wp').where('wp.woo_id', Number(ref)).all();
+      for (const pedido of pedidosWoo) {
+        const venta = this._ventaDesdePedidoWoo(pedido);
+        add(venta, 'orden_woo', { woo_order_id: pedido.woo_id, woo_cobro_id: pedido.cobro_id || null });
+      }
     }
 
     const bruto = Number(pago.bruto || 0);
@@ -1360,6 +1488,71 @@ export class MercadoPagoService {
 
   _asegurarCuentaTransitoriaComisiones() {
     return this._asegurarCuentaContable('1.1.09', 'Comisiones MP a Rendir', TIPOS_PLAN_CUENTA.ACTIVO);
+  }
+
+  /**
+   * Anota un cobro ya existente (p. ej. el directo de WooCommerce) con la
+   * referencia del pago de Mercado Pago, sin tocar montos ni crear otro
+   * cobro. Idempotente: no duplica textos si ya están presentes.
+   */
+  _anotarCobroPagoMp(cobroId, pago, user = null) {
+    const cobro = cobroId ? this.mpCobroRepo.findById(Number(cobroId)) : null;
+    if (!cobro || !pago) return;
+
+    const paymentId = String(pago.payment_id || '').trim();
+    const obsActual = String(cobro.observaciones || '');
+    const extras = [];
+    if (paymentId && !obsActual.includes(paymentId)) extras.push(`Pago MP ${paymentId}`);
+    if (pago.external_reference && !obsActual.includes(String(pago.external_reference))) {
+      extras.push(`Ref externa ${pago.external_reference}`);
+    }
+    if (pago.order_id && !obsActual.includes(String(pago.order_id))) {
+      extras.push(`Orden MP ${pago.order_id}`);
+    }
+    if (extras.length) {
+      this.mpCobroRepo.update(cobro.id, {
+        observaciones: [obsActual, ...extras].filter(Boolean).join(' · '),
+      }, user);
+    }
+
+    if (paymentId && this.mpCobroLineaRepo) {
+      const lineas = this.mpCobroLineaRepo.findWhere({ cobro_id: Number(cobro.id) }) || [];
+      const yaReferenciada = lineas.some(l => String(l.referencia || '').includes(paymentId));
+      if (!yaReferenciada && lineas.length) {
+        const target = lineas.find(l => !String(l.referencia || '').trim()) || lineas[0];
+        const refActual = String(target.referencia || '').trim();
+        this.mpCobroLineaRepo.update(target.id, {
+          referencia: refActual ? `${refActual} · MP ${paymentId}` : paymentId,
+        }, user);
+      }
+    }
+  }
+
+  _vincularWooOrdenCobro(pago, cobroId, ventaId, user = null) {
+    const pedidosById = new Map();
+    const addPedidos = (rows = []) => {
+      for (const row of rows || []) {
+        if (row?.id && !pedidosById.has(Number(row.id))) pedidosById.set(Number(row.id), row);
+      }
+    };
+
+    addPedidos(this._pedidosWooPorMpPaymentId(pago.payment_id));
+    addPedidos(this._pedidosWooPorMpPreferencia(this._preferenciaMpDesdePago(pago)));
+
+    const refs = [pago.order_id, pago.external_reference].filter(Boolean);
+    for (const ref of refs) {
+      if (!/^\d+$/.test(String(ref).trim())) continue;
+      addPedidos(this.mpWooPedidoRepo.query().where('woo_id', Number(ref)).all());
+    }
+
+    for (const pedido of pedidosById.values()) {
+      if (pedido.venta_id && ventaId && Number(pedido.venta_id) !== Number(ventaId)) continue;
+      if (pedido.cobro_id && Number(pedido.cobro_id) !== Number(cobroId)) continue;
+      this.mpWooPedidoRepo.update(pedido.id, {
+        cobro_id: Number(cobroId),
+        ...(ventaId && !pedido.venta_id ? { venta_id: Number(ventaId) } : {}),
+      }, user);
+    }
   }
 
   _vincularMeliOrdenCobro(pago, cobroId, ventaId, user = null) {
@@ -1469,7 +1662,10 @@ export class MercadoPagoService {
       if (cobroPrevio?.estado === ESTADOS_COBRO.ANULADO) {
         throw new Error('El pago tiene un cobro anulado: anulá el vínculo o generá un nuevo cobro desde Tesorería.');
       }
-      return { cobro_id: pago.cobro_id, creado: false, pago };
+      this._anotarCobroPagoMp(pago.cobro_id, pago, user);
+      this._vincularWooOrdenCobro(pago, pago.cobro_id, pago.venta_id || null, user);
+      this._vincularMeliOrdenCobro(pago, pago.cobro_id, pago.venta_id || null, user);
+      return { cobro_id: pago.cobro_id, creado: false, pago: this.mpPagoRepo.findById(pago.id) };
     }
     if (pago.sentido === SENTIDOS_MP.EGRESO) {
       throw new Error('Es un egreso/gasto de la cuenta (ej. publicidad), no un cobro: no se puede crear un cobro desde esta operación.');
@@ -1483,7 +1679,7 @@ export class MercadoPagoService {
     let ventaId = Number(venta_id || pago.venta_id || 0) || null;
     if (!ventaId) {
       const exactas = this._sugerenciasInternal(pago)
-        .filter(s => s.motivo === 'referencia_exacta' || s.motivo === 'orden_meli');
+        .filter(s => s.motivo === 'referencia_exacta' || s.motivo === 'orden_meli' || s.motivo === 'orden_woo' || s.motivo === 'pago_mp_woo');
       if (exactas.length === 1) ventaId = exactas[0].venta_id;
     }
     if (!ventaId) throw new Error('Vinculá una venta antes de crear el cobro: no hay coincidencia exacta automática.');
@@ -1492,14 +1688,23 @@ export class MercadoPagoService {
     if (venta.estado === ESTADOS_VENTA.ANULADA) throw new Error('La venta está anulada.');
 
     // Si la venta ya está cobrada por el total (p. ej. cobro automático de
-    // Mercado Libre), se vincula el pago a ese cobro sin duplicar.
-    const cobroPrevio = this.mpCobroRepo.query('c')
+    // WooCommerce/Mercado Libre), se vincula el pago a ese cobro sin duplicar.
+    // Se suman todos los cobros confirmados de la venta: con parciales que ya
+    // cubren el total tampoco se crea otro cobro.
+    const cobrosVenta = this.mpCobroRepo.query('c')
       .where('c.venta_id', ventaId)
       .where('c.estado', ESTADOS_COBRO.CONFIRMADO)
       .orderBy('c.id', 'DESC')
-      .get();
-    if (cobroPrevio && Number(cobroPrevio.total_bruto || cobroPrevio.monto || 0) >= Number(venta.total || 0) - 0.05 && !forzar) {
+      .all();
+    const cobroPrevio = cobrosVenta[0] || null;
+    const totalCobradoVenta = round2(cobrosVenta.reduce(
+      (s, c) => s + Number(c.total_bruto || c.monto || 0),
+      0,
+    ));
+    if (cobroPrevio && totalCobradoVenta >= Number(venta.total || 0) - 0.05 && !forzar) {
       this.mpPagoRepo.update(pago.id, { venta_id: ventaId, cobro_id: cobroPrevio.id }, user);
+      this._anotarCobroPagoMp(cobroPrevio.id, pago, user);
+      this._vincularWooOrdenCobro(pago, cobroPrevio.id, ventaId, user);
       this._vincularMeliOrdenCobro(pago, cobroPrevio.id, ventaId, user);
       return { cobro_id: cobroPrevio.id, creado: false, pago: this.mpPagoRepo.findById(pago.id) };
     }
@@ -1515,10 +1720,21 @@ export class MercadoPagoService {
     const retenciones = cargos.retenciones.map(r => {
       let impuestoId = null;
       if (r.jurisdiccion_codigo) {
-        const imp = this.mpImpuestoConfigRepo.query()
+        // Primero por jurisdicción + régimen (SIRTAC, sobretasa, percepción
+        // común, etc.); si no hay config con ese régimen, por jurisdicción.
+        // Las percepciones de MP son sufridas (activo), así que se prefiere la
+        // config de compras/ambos sobre una de ventas con la misma jurisdicción.
+        const candidatas = this.mpImpuestoConfigRepo.query()
           .where('jurisdiccion_codigo', r.jurisdiccion_codigo)
           .where('tipo', TIPOS_IMPUESTO.PERCEPCION)
-          .get();
+          .orderBy('id', 'ASC')
+          .all();
+        const esSufrida = (c) => ['compras', 'ambos'].includes(String(c.aplica_a || 'ambos'));
+        const imp = candidatas.find(c => r.codigo_regimen && c.codigo_regimen === r.codigo_regimen && esSufrida(c))
+          || candidatas.find(c => r.codigo_regimen && c.codigo_regimen === r.codigo_regimen)
+          || candidatas.find(c => esSufrida(c))
+          || candidatas[0]
+          || null;
         impuestoId = imp?.id || null;
       }
       const { charge_name, ...ret } = r;
@@ -1542,11 +1758,11 @@ export class MercadoPagoService {
       });
     }
     if (digitalMonto > 0) {
-      const ctaImp = this.mpPlanCuentaRepo.query().select('id, codigo, nombre').where('codigo', '5.2.05').limit(1).get();
+      const ctaImp = this._asegurarCuentaContable('5.2.10', 'Comisiones y costos de canales', TIPOS_PLAN_CUENTA.EGRESO);
       cargosExtra.push({
         monto: digitalMonto,
         plan_cuenta_id: ctaImp?.id || null,
-        cuenta_contable: ctaImp ? `${ctaImp.codigo} ${ctaImp.nombre}` : '5.2.05 Impuestos, Tasas y Contribuciones',
+        cuenta_contable: ctaImp ? `${ctaImp.codigo} ${ctaImp.nombre}` : '5.2.10 Comisiones y costos de canales',
       });
     }
 
@@ -1573,6 +1789,8 @@ export class MercadoPagoService {
     }, user);
 
     this.mpPagoRepo.update(pago.id, { venta_id: ventaId, cobro_id: cobroId }, user);
+    this._anotarCobroPagoMp(cobroId, pago, user);
+    this._vincularWooOrdenCobro(pago, cobroId, ventaId, user);
     this._vincularMeliOrdenCobro(pago, cobroId, ventaId, user);
     this.logMpSync({
       cuenta_id: pago.cuenta_id || 0,
@@ -1826,13 +2044,32 @@ export class MercadoPagoService {
       ? round2(body.iva_monto)
       : round2(neto * alicuotaIva / 100);
     const percepciones = (Array.isArray(body.percepciones) ? body.percepciones : [])
-      .map(p => ({
-        nombre: String(p.nombre || 'Percepción').trim(),
-        tipo: TIPOS_IMPUESTO.PERCEPCION,
-        alicuota: Number(p.alicuota || 0),
-        monto: round2(p.monto || 0),
-        base: neto,
-      }))
+      .map(p => {
+        const monto = round2(p.monto || 0);
+        const nombre = String(p.nombre || 'Percepción').trim();
+        const jurisdiccion = String(p.jurisdiccion_codigo || p.jurisdiccion || '').trim();
+        let impuestoId = p.impuesto_id ? Number(p.impuesto_id) : null;
+        if (!impuestoId && jurisdiccion) {
+          const candidatas = this.mpImpuestoConfigRepo.query()
+            .where('jurisdiccion_codigo', jurisdiccion)
+            .where('tipo', TIPOS_IMPUESTO.PERCEPCION)
+            .orderBy('id', 'ASC')
+            .all();
+          const porNombre = candidatas.find(c => String(c.nombre || '').trim().toLowerCase() === nombre.toLowerCase());
+          const porRegimen = candidatas.find(c => p.codigo_regimen && String(c.codigo_regimen || '') === String(p.codigo_regimen));
+          impuestoId = (porNombre || porRegimen || candidatas[0])?.id || null;
+        }
+        const alicuota = Number(p.alicuota || 0) || (neto > 0 && monto > 0 ? round2((monto / neto) * 100) : 0);
+        return {
+          impuesto_id: impuestoId,
+          nombre,
+          tipo: TIPOS_IMPUESTO.PERCEPCION,
+          alicuota,
+          monto,
+          base: neto,
+          jurisdiccion_codigo: jurisdiccion,
+        };
+      })
       .filter(p => p.monto > 0);
     const totalFactura = round2(neto + ivaMonto + percepciones.reduce((s, p) => s + p.monto, 0));
 
@@ -1882,6 +2119,9 @@ export class MercadoPagoService {
       caracter: CARACTERES_DOCUMENTO.FISCAL,
       clase_documento: CLASES_DOCUMENTO.FACTURA,
       estado: ESTADOS_COMPRA.CONFIRMADO,
+      cae: String(body.cae || '').trim(),
+      cae_vto: String(body.cae_vto || body.cae_vencimiento || '').trim(),
+      jurisdiccion_codigo: String(body.jurisdiccion_codigo || percepciones[0]?.jurisdiccion_codigo || '').trim(),
       observaciones: body.observaciones || `Factura mensual ${concepto.label}${body.periodo ? ` ${body.periodo}` : ''}`.trim(),
       lineas: [{
         descripcion: `${concepto.label}${body.periodo ? ` ${body.periodo}` : ''}`,
@@ -2077,7 +2317,8 @@ export class MercadoPagoService {
    * extracto, serie diaria y alertas operativas. Los egresos (gastos) se
    * reportan aparte y nunca suman a la facturación del canal.
    */
-  getMpAnalytics({ desde = '', hasta = '', cuenta_id = null } = {}) {
+  getMpAnalytics({ desde = '', hasta = '', cuenta_id = null, agrupacion = 'dia' } = {}) {
+    const agr = normalizarAgrupacion(agrupacion);
     const round2 = v => Number((Number(v) || 0).toFixed(2));
     const enRango = (fecha) => {
       const f = String(fecha || '').slice(0, 10);
@@ -2101,6 +2342,7 @@ export class MercadoPagoService {
     let bruto = 0;
     let deducciones = 0;
     let neto = 0;
+    let percepcionesPagos = 0;
     let sinVincular = 0;
     let sinCobro = 0;
     const porMedio = new Map();
@@ -2113,6 +2355,15 @@ export class MercadoPagoService {
       neto += n;
       if (!p.venta_id) sinVincular++;
       else if (!p.cobro_id) sinCobro++;
+
+      try {
+        const raw = JSON.parse(p.raw_json || '{}');
+        const cargos = clasificarCargosMp(raw);
+        const perc = cargos.retenciones.length
+          ? cargos.percepciones_monto
+          : Math.max(0, round2(Number(p.impuestos || 0) - cargos.digital_monto));
+        percepcionesPagos = round2(percepcionesPagos + Math.max(0, perc));
+      } catch { /* sin detalle de cargos en este pago */ }
 
       const medio = String(p.medio_pago || 'Sin medio');
       const m = porMedio.get(medio) || { medio, count: 0, bruto: 0, neto: 0 };
@@ -2151,6 +2402,46 @@ export class MercadoPagoService {
     }
     brutoAnterior = round2(brutoAnterior);
 
+    const comprasQ = this.mpCompraRepo.query('c')
+      .select('c.*', 'ct.nombre AS proveedor_nombre', 'ct.cuit AS proveedor_cuit')
+      .leftJoin('contactos', 'ct', 'ct.id', 'c.contacto_id')
+      .where('c.estado', ESTADOS_COMPRA.CONFIRMADO)
+      .orderBy('c.fecha', 'ASC')
+      .orderBy('c.id', 'ASC');
+    const comprasMensuales = comprasQ.all()
+      .filter(c => String(c.observaciones || '').startsWith('Factura mensual'))
+      .filter(c => enRango(c.fecha))
+      .map(c => {
+        const concepto = String(c.observaciones || '')
+          .replace(/^Factura mensual\s+/i, '')
+          .replace(/\s+\d{4}-\d{2}$/, '')
+          .trim();
+        return {
+          compra_id: c.id,
+          fecha: c.fecha || '',
+          proveedor: c.proveedor_nombre || '',
+          proveedor_cuit: c.proveedor_cuit || '',
+          numero: c.numero || '',
+          tipo_comprobante: c.tipo_comprobante || '',
+          concepto,
+          neto: round2(c.neto || 0),
+          iva: round2(c.iva_monto || 0),
+          percepciones: round2(c.otros_impuestos_monto || 0),
+          total: round2(c.total || 0),
+        };
+      });
+    const facturacionMensual = {
+      cantidad: comprasMensuales.length,
+      neto: round2(comprasMensuales.reduce((s, c) => s + c.neto, 0)),
+      iva: round2(comprasMensuales.reduce((s, c) => s + c.iva, 0)),
+      percepciones: round2(comprasMensuales.reduce((s, c) => s + c.percepciones, 0)),
+      total: round2(comprasMensuales.reduce((s, c) => s + c.total, 0)),
+      saldo_transitoria: this._saldoPlanCuenta('1.1.09'),
+      percepciones_en_pagos: round2(percepcionesPagos),
+      facturas: comprasMensuales,
+    };
+    facturacionMensual.diferencia_percepciones = round2(facturacionMensual.percepciones - facturacionMensual.percepciones_en_pagos);
+
     return {
       comparativo: {
         total_anterior: brutoAnterior,
@@ -2172,7 +2463,10 @@ export class MercadoPagoService {
         ingresos: round2(datos.ingresos),
         egresos: round2(datos.egresos),
       })),
+      agrupacion: agr,
+      serie: agregarSeriePorPeriodo([...serie.values()], agr),
       serie_diaria: [...serie.values()].sort((a, b) => a.fecha.localeCompare(b.fecha)),
+      facturacion_mensual: facturacionMensual,
       alertas: {
         sin_vincular_count: sinVincular,
         sin_cobro_count: sinCobro,
@@ -2309,6 +2603,10 @@ export function deleteMpCuenta(id, user) {
 
 export async function testMpConnection(body) {
   return defaultMercadoPagoService.testMpConnection(body);
+}
+
+export async function sincronizarTodoMp(body, user) {
+  return defaultMercadoPagoService.sincronizarTodo(body, user);
 }
 
 export async function importarExtractoMp(body, user) {

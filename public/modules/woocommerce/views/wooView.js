@@ -11,6 +11,7 @@ import {
   showConfirmModal,
   showFormModal,
   renderComboFlowChart,
+  renderFilterBar,
 } from '../../../lib/engine/index.js';
 
 function renderOrderBadges(r) {
@@ -152,7 +153,7 @@ async function openWooPedidoDetalleModal(id, onUpdated) {
           <div class="form-grid">
             <div><div class="muted text-sm">Fecha</div><div>${esc(String(det.date_created || '').slice(0, 16).replace('T', ' ') || '—')}</div></div>
             <div><div class="muted text-sm">Total</div><div><strong>${fmtMoney(det.total)}</strong></div></div>
-            <div><div class="muted text-sm">Pago</div><div>${esc(det.payment_method_title || det.payment_method || '—')}</div></div>
+            <div><div class="muted text-sm">Pago</div><div>${esc(det.payment_method_title || det.payment_method || '—')}</div>${(Array.isArray(det.mp_payment_ids) && det.mp_payment_ids.length) ? `<div class="text-sm muted">Mercado Pago: ${det.mp_payment_ids.map(id => esc(String(id))).join(', ')}</div>` : (det.mp_payment_id ? `<div class="text-sm muted">Mercado Pago: ${esc(String(det.mp_payment_id))}</div>` : '')}</div>
             <div><div class="muted text-sm">Venta ERP</div><div>${det.venta_id ? `<a href="/ventas/${det.venta_id}" data-link class="link-primary">${esc(det.venta_numero || ('#' + det.venta_id))}</a>` : '—'}</div></div>
           </div>
         </div>
@@ -264,10 +265,10 @@ async function openWooPedidoDetalleModal(id, onUpdated) {
         readOnly: true,
         columns: [
           { key: 'sku', label: 'SKU', width: 110 },
-          { key: 'name', label: 'Producto Woo', width: 220 },
+          { key: 'name', label: 'Producto en la tienda', width: 220 },
           {
             key: 'local_producto_id',
-            label: 'Vínculo ERP',
+            label: 'Vinculado a',
             width: 170,
             render: it => it.local_producto_id
               ? `<span class="badge badge-ok">${esc(it.local_nombre || it.local_sku)}</span>`
@@ -454,10 +455,10 @@ async function openWooProductoModal(id, localProductos, onDone) {
           compact: true,
           readOnly: true,
           columns: [
-            { key: 'woo_id', label: 'Woo ID', width: 85 },
+            { key: 'woo_id', label: 'N° en la tienda', width: 85 },
             { key: 'sku', label: 'SKU', width: 120 },
             { key: 'name', label: 'Variación', width: 220 },
-            { key: 'local_nombre', label: 'ERP', width: 180 },
+            { key: 'local_nombre', label: 'En el sistema', width: 180 },
             { key: 'regular_price', label: 'Precio', width: 100, align: 'right', render: v => fmtMoney(v.regular_price) },
           ],
         });
@@ -549,7 +550,11 @@ async function openMockImportModal(onDone) {
 export async function renderWooView() {
   const root = document.getElementById('app-view');
   let anaDesde = '';
+  let anaSerieDesde = '';
+  let anaSerieHasta = '';
+  let anaSerieMin = '0';
   let anaHasta = '';
+  let anaAgrupacion = ['dia', 'semana', 'mes'].includes(localStorage.getItem('woo_ana_agrupacion')) ? localStorage.getItem('woo_ana_agrupacion') : 'dia';
   const selectedTiendaId = Number(new URLSearchParams(window.location.search).get('tienda_id') || localStorage.getItem('woo_tienda_id') || 0) || null;
   const loadFailed = (fallback) => (err) => {
     toast(`No se pudo cargar parte de la información: ${err?.message || err}`, true);
@@ -581,7 +586,7 @@ export async function renderWooView() {
     api('/api/woo/tiendas').catch(loadFailed([])),
     api(`/api/woo/config${qs}`).catch(loadFailed({})),
     api(`/api/woo/pedidos${qs}`).catch(loadFailed([])),
-    api(`/api/woo/analytics?incluir_mock=0${qsAmp}`).catch(loadFailed({ kpis: {}, por_estado: [], top_productos: [], por_envio: [], por_provincia: [], top_cupones: [], alertas: {} })),
+    api(`/api/woo/analytics?incluir_mock=0&agrupacion=${anaAgrupacion}${qsAmp}`).catch(loadFailed({ kpis: {}, por_estado: [], top_productos: [], por_envio: [], por_provincia: [], top_cupones: [], alertas: {} })),
     api(`/api/woo/productos${qs}`).catch(loadFailed([])),
     api(`/api/woo/clientes${qs}`).catch(loadFailed([])),
     api(`/api/woo/cupones${qs}`).catch(loadFailed([])),
@@ -610,18 +615,25 @@ export async function renderWooView() {
 
   const analiticaHtml = `
     <div id="woo-analytics-kpis" class="mb-3"></div>
+    <div class="ve-toolbar-actions mb-3">
+      <label class="text-sm">Segmentar por
+        <select id="woo-ana-agrupacion" aria-label="Segmentar evolución por">
+          <option value="dia" ${anaAgrupacion === 'dia' ? 'selected' : ''}>Día</option>
+          <option value="semana" ${anaAgrupacion === 'semana' ? 'selected' : ''}>Semana</option>
+          <option value="mes" ${anaAgrupacion === 'mes' ? 'selected' : ''}>Mes</option>
+        </select>
+      </label>
+      <label class="text-sm">Desde <input type="date" id="woo-ana-desde" value="${esc(anaDesde)}" aria-label="Fecha desde" /></label>
+      <label class="text-sm">Hasta <input type="date" id="woo-ana-hasta" value="${esc(anaHasta)}" aria-label="Fecha hasta" /></label>
+      <label class="text-sm"><input type="checkbox" id="woo-ana-incluir-mock" /> Incluir pedidos de ejemplo</label>
+      <button type="button" class="btn btn-secondary" id="woo-ana-refresh">Actualizar Analítica</button>
+    </div>
     <div id="woo-ana-chart" class="mb-3"></div>
     <div class="card mb-3">
       <div class="card-header">
         <div>
           <h2>Alertas Operativas</h2>
           <span class="muted text-sm">Reservas/backorders, errores de sincronización y SKUs sin vínculo en ERP. Sin fechas se muestran los últimos 30 días con datos.</span>
-        </div>
-        <div class="actions">
-          <label class="text-sm">Desde <input type="date" id="woo-ana-desde" value="${esc(anaDesde)}" aria-label="Fecha desde" /></label>
-          <label class="text-sm">Hasta <input type="date" id="woo-ana-hasta" value="${esc(anaHasta)}" aria-label="Fecha hasta" /></label>
-          <label class="text-sm"><input type="checkbox" id="woo-ana-incluir-mock" /> Incluir pedidos de ejemplo</label>
-          <button type="button" class="btn btn-secondary" id="woo-ana-refresh">Actualizar Analítica</button>
         </div>
       </div>
       <div id="woo-analytics-alerts" class="actions">
@@ -632,8 +644,21 @@ export async function renderWooView() {
       </div>
     </div>
     <div class="card mb-3">
-      <div class="card-header"><h3>Detalle diario</h3></div>
-      <div id="woo-ana-serie-sheet"></div>
+      <div class="card-header"><h3 id="woo-ana-serie-title">Detalle diario</h3></div>
+      <div class="ve-toolbar-actions mb-md">
+        <label class="text-sm">Desde <input type="date" id="woo-ana-serie-desde" aria-label="Fecha desde" /></label>
+        <label class="text-sm">Hasta <input type="date" id="woo-ana-serie-hasta" aria-label="Fecha hasta" /></label>
+        <label class="text-sm">Facturación mínima
+          <select id="woo-ana-serie-minfact" aria-label="Facturación mínima">
+            <option value="0">Cualquiera</option>
+            <option value="100000">≥ $100.000</option>
+            <option value="500000">≥ $500.000</option>
+            <option value="1000000">≥ $1.000.000</option>
+          </select>
+        </label>
+      </div>
+      <div id="woo-ana-serie-filters"></div>
+      <div id="woo-ana-serie-table"></div>
     </div>
     <div class="form-grid">
       <div class="card">
@@ -643,7 +668,8 @@ export async function renderWooView() {
       <div class="card">
         <div class="card-header"><h3>Envíos, Provincias y Cupones</h3></div>
         <div id="woo-ana-envios-sheet" class="mb-3"></div>
-        <div id="woo-ana-provincias-sheet"></div>
+        <div id="woo-ana-provincias-sheet" class="mb-3"></div>
+        <div id="woo-ana-cupones-sheet"></div>
       </div>
     </div>
   `;
@@ -656,8 +682,6 @@ export async function renderWooView() {
           <span class="muted text-sm">Pedidos traídos desde la tienda. Los más recientes aparecen primero; los anteriores a la fecha de corte se guardan como histórico.</span>
         </div>
         <div class="actions">
-          <button type="button" class="btn btn-secondary" id="woo-btn-mock-import">Importar ejemplos</button>
-          <button type="button" class="btn btn-secondary" id="woo-btn-mock-clear">Borrar ejemplos</button>
           <button type="button" class="btn btn-secondary" id="woo-btn-retry-errors">Reprocesar Errores</button>
           <button type="button" class="btn btn-secondary" id="woo-btn-polling">Buscar pedidos ahora</button>
           <button type="button" class="btn btn-secondary" id="woo-btn-sync-historico">Traer histórico completo</button>
@@ -677,6 +701,12 @@ export async function renderWooView() {
       <div class="form-grid mb-md">
         <label>Buscar pedido / cliente / dirección / ítem / venta ERP
           <input type="text" id="woo-ped-search" placeholder="Ej: #1234, nombre, calle, producto, FX 0001..." />
+        </label>
+        <label>Desde
+          <input type="date" id="woo-ped-desde" aria-label="Fecha desde" />
+        </label>
+        <label>Hasta
+          <input type="date" id="woo-ped-hasta" aria-label="Fecha hasta" />
         </label>
       </div>
       <div id="woo-pedidos-sheet"></div>
@@ -832,6 +862,7 @@ export async function renderWooView() {
       </div>
       <form id="woo-config-form" class="form-grid">
         <input type="hidden" name="tienda_id" value="${esc(String(config.id || selectedTiendaId || ''))}" />
+        <div class="full"><h3 class="config-section-title">Conexión</h3></div>
         <label>Nombre de la tienda
           <input type="text" name="nombre_tienda" value="${esc(config.nombre_tienda || 'Tienda Principal')}" placeholder="Ej: Tienda principal" />
         </label>
@@ -845,9 +876,7 @@ export async function renderWooView() {
         <label>Clave secreta
           <input type="password" name="consumer_secret" value="${esc(config.consumer_secret || '')}" placeholder="cs_..." autocomplete="off" />
         </label>
-        <label>Campo de DNI/CUIT en la tienda
-          <input type="text" name="meta_key_dni" value="${esc(config.meta_key_dni || 'billing_dni')}" />
-        </label>
+        <div class="full"><h3 class="config-section-title">Importación automática</h3></div>
         <label>Frecuencia de consulta en minutos
           <input type="number" min="1" name="polling_intervalo_min" value="${esc(String(config.polling_intervalo_min || 3))}" />
         </label>
@@ -873,6 +902,7 @@ export async function renderWooView() {
           </div>
           <span class="muted text-sm">Solo los pedidos con estos estados crean venta/cobro. Los demás se guardan como pendientes.</span>
         </div>
+        <div class="full"><h3 class="config-section-title">Precios y stock</h3></div>
         <label>Depósito para calcular stock
           <select name="ubicacion_stock_id">
             <option value="">Todas las internas/dedicadas</option>
@@ -903,6 +933,7 @@ export async function renderWooView() {
             ${(terminos || []).map(t => `<option value="${t.id}" ${Number(config.termino_pago_id) === Number(t.id) ? 'selected' : ''}>${esc(t.nombre)}</option>`).join('')}
           </select>
         </label>
+        <div class="full"><h3 class="config-section-title">Automatizaciones</h3></div>
         <div class="checkbox-group">
           <label><input type="checkbox" name="activo" ${Number(config.activo) ? 'checked' : ''} /> Integración activa</label>
           <label><input type="checkbox" name="polling_activo" ${Number(config.polling_activo) ? 'checked' : ''} /> Buscar pedidos automáticamente</label>
@@ -911,6 +942,11 @@ export async function renderWooView() {
           <label><input type="checkbox" name="auto_registrar_cobro" ${Number(config.auto_registrar_cobro) ? 'checked' : ''} /> Registrar cobros automáticamente</label>
           <label><input type="checkbox" name="modo_mock" ${Number(config.modo_mock) ? 'checked' : ''} /> Modo de prueba</label>
         </div>
+        <div class="full"><h3 class="config-section-title">Avanzado</h3></div>
+        <label>Campo de DNI/CUIT en la tienda
+          <input type="text" name="meta_key_dni" value="${esc(config.meta_key_dni || 'billing_dni')}" />
+          <span class="muted text-sm">Nombre interno del campo en tu tienda (por defecto: billing_dni). Solo tocar si tu tienda usa otro nombre.</span>
+        </label>
         <div class="form-actions">
           <button type="submit" class="btn btn-primary">Guardar Configuración</button>
         </div>
@@ -919,6 +955,18 @@ export async function renderWooView() {
   `;
 
   mountPageView(root, {
+    actions: [{
+      label: 'Sincronizar todo', primary: true,
+      onClick: async () => {
+        try {
+          toast('Sincronizando todo con la tienda…');
+          const res = await api('/api/woo/sync/todo', { method: 'POST', body: JSON.stringify({ tienda_id: selectedTiendaId || undefined }) });
+          const errores = Object.entries(res || {}).filter(([, v]) => v && v.error).map(([k]) => k);
+          toast(errores.length ? `Sincronización con errores en: ${errores.join(', ')}` : 'Sincronización completa', !errores.length ? false : true, errores.length ? true : false);
+          await renderWooView();
+        } catch (err) { toast(err.message, true); }
+      },
+    }],
     title: 'WooCommerce',
     subtitle: 'Sincronizá productos, stock, precios y pedidos con tu tienda online.',
     tabs: [
@@ -956,51 +1004,102 @@ export async function renderWooView() {
             <span class="badge badge-warn">Sin cobro asociado: ${a.sin_cobro_count || 0}</span>
             <span class="badge">SKUs sin mapear: ${a.skus_sin_mapear_count || 0}</span>`;
         }
-        let acumulado = 0;
-        const chartSeries = (ana.serie_diaria || []).map(r => {
-          acumulado = Number((acumulado + Number(r.facturacion || 0)).toFixed(2));
-          return {
-            label: fmtDateAr(r.fecha) || r.fecha,
-            entradas: Number(r.facturacion || 0),
-            salidas: Number(r.envios || 0) + Number(r.descuentos || 0),
-            saldo: acumulado,
-          };
-        });
+        const agrActiva = ana.agrupacion || anaAgrupacion;
+        const tituloPeriodo = agrActiva === 'mes' ? 'mensual' : agrActiva === 'semana' ? 'semanal' : 'diaria';
+        const labelPeriodo = (r) => {
+          const f = String(r.fecha || '');
+          if (agrActiva === 'mes') return `${f.slice(5, 7)}/${f.slice(0, 4)}`;
+          return fmtDateAr(r.fecha) || r.fecha;
+        };
+        const serieRows = ana.serie || ana.serie_diaria || [];
+        const serieTitleEl = root.querySelector('#woo-ana-serie-title');
+        if (serieTitleEl) serieTitleEl.textContent = `Detalle ${tituloPeriodo}`;
+        const chartSeries = serieRows.map(r => ({
+          label: labelPeriodo(r),
+          entradas: Number(r.facturacion || 0),
+          salidas: Number(r.envios || 0) + Number(r.descuentos || 0),
+        }));
         renderComboFlowChart(root.querySelector('#woo-ana-chart'), {
           series: chartSeries,
           formatValue: (v) => fmtMoney(v),
-          title: 'Evolución diaria de facturación',
-          subtitle: 'Barras: facturación (+) y envíos + descuentos (−). Línea: facturación acumulada del período.',
+          title: `Evolución ${tituloPeriodo} de facturación`,
+          subtitle: 'Barras por período: facturación (+) y envíos + descuentos (−).',
           legendEntradas: 'Facturación (+)',
           legendSalidas: 'Envíos y descuentos (−)',
-          legendSaldo: 'Facturación acumulada',
+          showSaldoLine: false,
           showProjectionLegend: false,
           showMinLine: false,
           emptyText: 'Sin datos en el período seleccionado.',
         });
-        renderSpreadsheetTable(root.querySelector('#woo-ana-serie-sheet'), {
-          rows: ana.serie_diaria || [],
-          compact: true,
-          readOnly: true,
-          columns: [
-            { key: 'fecha', label: 'Fecha', width: 110, render: r => esc(fmtDateAr(r.fecha) || r.fecha) },
-            { key: 'count', label: 'Pedidos', width: 80, align: 'right' },
-            { key: 'facturacion', label: 'Facturación', width: 120, align: 'right', render: r => fmtMoney(r.facturacion) },
-            { key: 'envios', label: 'Envíos', width: 110, align: 'right', render: r => fmtMoney(r.envios) },
-            { key: 'descuentos', label: 'Descuentos', width: 110, align: 'right', render: r => fmtMoney(r.descuentos) },
-          ],
-        });
-        renderSpreadsheetTable(root.querySelector('#woo-ana-productos-sheet'), {
-          rows: ana.top_productos || [],
-          compact: true,
-          readOnly: true,
-          columns: [
-            { key: 'sku', label: 'SKU', width: 100 },
-            { key: 'nombre', label: 'Producto', width: 200 },
-            { key: 'cantidad', label: 'Unid.', width: 70, align: 'right' },
-            { key: 'importe', label: 'Importe', width: 110, align: 'right', render: r => fmtMoney(r.importe) },
-          ],
-        });
+        const drawSerieAna = () => {
+          const host = root.querySelector('#woo-ana-serie-table');
+          if (!host) return;
+          const minFact = Number(anaSerieMin || 0);
+          const rows = serieRows
+            .filter(r => {
+              const fDesde = String(r.desde || r.fecha || '').slice(0, 10);
+              const fHasta = String(r.hasta || r.fecha || '').slice(0, 10);
+              if (anaSerieDesde && fHasta < anaSerieDesde) return false;
+              if (anaSerieHasta && fDesde > anaSerieHasta) return false;
+              if (minFact && Number(r.facturacion || 0) < minFact) return false;
+              return true;
+            })
+            .slice()
+            .sort((a, b) => String(b.fecha).localeCompare(String(a.fecha)));
+          renderDataTable(host, {
+            rows,
+            selectable: false,
+            paginate: true,
+            pageSize: 15,
+            emptyText: 'Sin datos para esos filtros.',
+            exportFilename: `detalle-${agrActiva}-woo.csv`,
+            columns: [
+              { key: 'fecha', label: agrActiva === 'dia' ? 'Fecha' : 'Período', width: 115, render: r => esc(labelPeriodo(r)) },
+              { key: 'count', label: 'Pedidos', width: 90, align: 'right' },
+              { key: 'facturacion', label: 'Facturación', width: 130, align: 'right', render: r => fmtMoney(r.facturacion) },
+              { key: 'envios', label: 'Envíos', width: 110, align: 'right', render: r => fmtMoney(r.envios) },
+              { key: 'descuentos', label: 'Descuentos', width: 120, align: 'right', render: r => fmtMoney(r.descuentos) },
+            ],
+          });
+        };
+        {
+          const desdeEl = root.querySelector('#woo-ana-serie-desde');
+          const hastaEl = root.querySelector('#woo-ana-serie-hasta');
+          const minEl = root.querySelector('#woo-ana-serie-minfact');
+          if (desdeEl && !desdeEl.dataset.veBound) {
+            desdeEl.dataset.veBound = '1';
+            desdeEl.value = anaSerieDesde || '';
+            hastaEl.value = anaSerieHasta || '';
+            minEl.value = anaSerieMin || '0';
+            desdeEl.addEventListener('change', (e) => { anaSerieDesde = e.target.value; drawSerieAna(); });
+            hastaEl.addEventListener('change', (e) => { anaSerieHasta = e.target.value; drawSerieAna(); });
+            minEl.addEventListener('change', (e) => { anaSerieMin = e.target.value; drawSerieAna(); });
+          }
+        }
+        drawSerieAna();
+        {
+          const factTotal = Number(ana.kpis?.facturacion_total || 0);
+          renderDataTable(root.querySelector('#woo-ana-productos-sheet'), {
+            rows: ana.top_productos || [],
+            selectable: false,
+            paginate: false,
+            emptyText: 'Sin productos vendidos en el período.',
+            columns: [
+              { key: 'sku', label: 'SKU', width: 100 },
+              { key: 'nombre', label: 'Producto', width: 210 },
+              { key: 'cantidad', label: 'Unidades', width: 85, align: 'right' },
+              { key: 'importe', label: 'Importe', width: 120, align: 'right', render: r => fmtMoney(r.importe) },
+              {
+                key: 'participacion', label: 'Participación', width: 105, align: 'right',
+                render: r => factTotal > 0 ? `${fmtNum((Number(r.importe || 0) / factTotal) * 100, 1)}%` : '-',
+              },
+              {
+                key: 'ticket', label: 'Ticket prom.', width: 110, align: 'right',
+                render: r => fmtMoney(Number(r.cantidad || 0) > 0 ? Number(r.importe || 0) / Number(r.cantidad) : 0),
+              },
+            ],
+          });
+        }
         renderSpreadsheetTable(root.querySelector('#woo-ana-envios-sheet'), {
           rows: ana.por_envio || [],
           compact: true,
@@ -1021,13 +1120,24 @@ export async function renderWooView() {
             { key: 'total', label: 'Total', width: 110, align: 'right', render: r => fmtMoney(r.total) },
           ],
         });
+        renderDataTable(root.querySelector('#woo-ana-cupones-sheet'), {
+          rows: ana.top_cupones || [],
+          selectable: false,
+          paginate: false,
+          emptyText: 'Sin cupones usados en el período.',
+          columns: [
+            { key: 'codigo', label: 'Cupón', width: 180 },
+            { key: 'usos', label: 'Usos', width: 80, align: 'right' },
+            { key: 'monto', label: 'Descuento total', width: 130, align: 'right', render: r => fmtMoney(r.monto) },
+          ],
+        });
       };
 
       renderAnalyticsSection(analytics);
 
       const cargarAnaliticaWoo = async () => {
         const incluirMock = root.querySelector('#woo-ana-incluir-mock')?.checked ? '1' : '0';
-        const params = new URLSearchParams({ incluir_mock: incluirMock });
+        const params = new URLSearchParams({ incluir_mock: incluirMock, agrupacion: anaAgrupacion });
         if (anaDesde) params.set('desde', anaDesde);
         if (anaHasta) params.set('hasta', anaHasta);
         const tid = selectedTiendaId || config?.id;
@@ -1036,11 +1146,14 @@ export async function renderWooView() {
         if (fresh) renderAnalyticsSection(fresh);
       };
       root.querySelector('#woo-ana-refresh')?.addEventListener('click', cargarAnaliticaWoo);
+      root.querySelector('#woo-ana-agrupacion')?.addEventListener('change', (e) => { anaAgrupacion = e.target.value; localStorage.setItem('woo_ana_agrupacion', anaAgrupacion); cargarAnaliticaWoo(); });
       root.querySelector('#woo-ana-desde')?.addEventListener('change', (e) => { anaDesde = e.target.value; cargarAnaliticaWoo(); });
       root.querySelector('#woo-ana-hasta')?.addEventListener('change', (e) => { anaHasta = e.target.value; cargarAnaliticaWoo(); });
 
       let wooPedPill = 'all';
       let wooPedSearch = '';
+      let wooPedDesde = '';
+      let wooPedHasta = '';
       const renderWooPedidos = () => {
         const q = wooPedSearch.trim().toLowerCase();
         const rows = pedidos.filter((r) => {
@@ -1051,6 +1164,9 @@ export async function renderWooView() {
           if (wooPedPill === 'error' && r.sync_estado !== 'error') return false;
           if (wooPedPill === 'mock' && Number(r.es_mock) !== 1) return false;
           if (wooPedPill === 'historico' && Number(r.es_historico) !== 1) return false;
+          const fechaPed = String(r.date_created || '').slice(0, 10);
+          if (wooPedDesde && fechaPed < wooPedDesde) return false;
+          if (wooPedHasta && fechaPed > wooPedHasta) return false;
           if (!q) return true;
           const hay = `${r.woo_id || ''} ${r.order_number || ''} ${getWooOrderCliente(r)} ${getWooOrderDireccion(r)} ${getWooOrderItems(r)} ${r.venta_numero || ''} ${r.status || ''}`.toLowerCase();
           return hay.includes(q);
@@ -1080,19 +1196,19 @@ export async function renderWooView() {
             },
           ],
           columns: [
-            { key: 'woo_id', label: 'Woo ID', width: 80 },
+            { key: 'woo_id', label: 'N° en la tienda', width: 80 },
             { key: 'order_number', label: 'N° Pedido', width: 95 },
             { key: 'tienda_id', label: 'Tienda', width: 115, render: r => esc((tiendas || []).find(t => Number(t.id) === Number(r.tienda_id))?.nombre_tienda || (Number(r.tienda_id) ? `Tienda #${r.tienda_id}` : '—')) },
             { key: 'date_created', label: 'Fecha', width: 135, render: r => esc(String(r.date_created || '').slice(0, 16).replace('T', ' ')) },
             { key: 'cliente', label: 'Cliente', width: 185, render: r => esc(getWooOrderCliente(r)) },
             { key: 'direccion', label: 'Dirección', width: 220, render: r => esc(getWooOrderDireccion(r)) },
             { key: 'items', label: 'Ítems', width: 190, render: r => esc(getWooOrderItems(r)) },
-            { key: 'status', label: 'Estado Woo', width: 125, render: r => esc(wooOrderStatusLabel(r.status)), exportValue: r => wooOrderStatusLabel(r.status) },
-            { key: 'sync_estado', label: 'Estado de sincronización', width: 190, render: r => `${esc(wooSyncEstadoLabel(r.sync_estado))} ${renderOrderBadges(r)}`, exportValue: r => wooSyncEstadoLabel(r.sync_estado) },
+            { key: 'status', label: 'Estado en la tienda', width: 125, render: r => esc(wooOrderStatusLabel(r.status)), exportValue: r => wooOrderStatusLabel(r.status) },
+            { key: 'sync_estado', label: 'Estado', help: 'Qué hizo el sistema con el pedido: procesado (ya tiene venta), pendiente o con error para reprocesar.', width: 190, render: r => `${esc(wooSyncEstadoLabel(r.sync_estado))} ${renderOrderBadges(r)}`, exportValue: r => wooSyncEstadoLabel(r.sync_estado) },
             { key: 'total', label: 'Total', width: 105, align: 'right', render: r => fmtMoney(r.total) },
             {
               key: 'venta_id',
-              label: 'Venta ERP',
+              label: 'Venta',
               width: 110,
               render: r => r.venta_id ? `<a href="/ventas/${r.venta_id}" data-link class="link-primary">${esc(r.venta_numero || ('#' + r.venta_id))}</a>` : '-',
             },
@@ -1115,6 +1231,14 @@ export async function renderWooView() {
       });
       root.querySelector('#woo-ped-search')?.addEventListener('input', (e) => {
         wooPedSearch = e.target.value;
+        renderWooPedidos();
+      });
+      root.querySelector('#woo-ped-desde')?.addEventListener('change', (e) => {
+        wooPedDesde = e.target.value;
+        renderWooPedidos();
+      });
+      root.querySelector('#woo-ped-hasta')?.addEventListener('change', (e) => {
+        wooPedHasta = e.target.value;
         renderWooPedidos();
       });
 
@@ -1196,7 +1320,7 @@ export async function renderWooView() {
             },
           ],
           columns: [
-            { key: 'woo_id', label: 'Woo ID', width: 80 },
+            { key: 'woo_id', label: 'N° en la tienda', width: 80 },
             { key: 'tipo', label: 'Tipo', width: 95, render: r => esc(wooTipoProductoLabel(r.tipo)), exportValue: r => wooTipoProductoLabel(r.tipo) },
             { key: 'status', label: 'Estado', width: 110, render: r => wooProductStatusBadge(r.status), exportValue: r => wooProductStatusLabel(r.status) },
             {
@@ -1205,13 +1329,13 @@ export async function renderWooView() {
               width: 125,
               render: r => {
                 const diff = r.producto_id && r.sku && r.local_sku && String(r.sku).trim() !== String(r.local_sku).trim();
-                return `<code>${esc(r.sku || '-')}</code>${diff ? ` <span class="badge badge-parcial" title="ERP: ${esc(r.local_sku)}">≠ ERP</span>` : ''}`;
+                return `<code>${esc(r.sku || '-')}</code>${diff ? ` <span class="badge badge-parcial" title="ERP: ${esc(r.local_sku)}">Código distinto</span>` : ''}`;
               },
             },
-            { key: 'name', label: 'Nombre Woo', width: 210 },
+            { key: 'name', label: 'Producto en la tienda', width: 210 },
             {
               key: 'local_nombre',
-              label: 'Vínculo ERP',
+              label: 'Vinculado a',
               width: 195,
               render: r => r.producto_id
                 ? `<span class="badge badge-ok">Vinculado</span> ${esc(r.local_nombre || r.local_sku || `#${r.producto_id}`)}`
@@ -1339,7 +1463,7 @@ export async function renderWooView() {
         exportFilename: `woo_clientes_${new Date().toISOString().slice(0, 10)}.csv`,
         emptyText: 'No hay clientes importados.',
         columns: [
-          { key: 'woo_id', label: 'Woo ID', width: 80 },
+          { key: 'woo_id', label: 'N° en la tienda', width: 80 },
           { key: 'email', label: 'Email', width: 200 },
           { key: 'dni', label: 'DNI/CUIT', width: 120 },
           { key: 'first_name', label: 'Nombre', width: 130 },
@@ -1356,7 +1480,7 @@ export async function renderWooView() {
         exportFilename: `woo_cupones_${new Date().toISOString().slice(0, 10)}.csv`,
         emptyText: 'No hay cupones importados.',
         columns: [
-          { key: 'woo_id', label: 'Woo ID', width: 80 },
+          { key: 'woo_id', label: 'N° en la tienda', width: 80 },
           { key: 'code', label: 'Código', width: 150 },
           { key: 'discount_type', label: 'Tipo', width: 140 },
           { key: 'amount', label: 'Monto / %', width: 110, align: 'right', render: r => fmtNum(r.amount) },
@@ -1374,7 +1498,7 @@ export async function renderWooView() {
         emptyText: 'No hay descuentos importados.',
         columns: [
           { key: 'woo_order_number', label: 'Pedido Woo', width: 110 },
-          { key: 'venta_numero', label: 'Venta ERP', width: 120 },
+          { key: 'venta_numero', label: 'Venta', width: 120 },
           { key: 'tipo', label: 'Tipo', width: 90 },
           { key: 'codigo', label: 'Código', width: 140 },
           { key: 'descripcion', label: 'Descripción', width: 220 },

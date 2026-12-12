@@ -13,6 +13,7 @@ import {
   crearVentaDesdeOrdenMeli,
   reprocesarOrdenesErrorMeli,
   runMeliPollingCycleForCurrentDb,
+  sincronizarTodoMeli,
   syncStockPreciosMeli,
   listMeliOrdenes,
   getMeliAnalytics,
@@ -56,6 +57,7 @@ router.get('/api/meli/analytics', ({ query }) => getMeliAnalytics({
   desde: query.get('desde') || '',
   hasta: query.get('hasta') || '',
   tienda_id: Number(query.get('tienda_id')) || null,
+  agrupacion: query.get('agrupacion') || 'dia',
 }));
 router.get('/api/meli/ordenes', ({ query }) => listMeliOrdenes({ tienda_id: Number(query.get('tienda_id')) || null }));
 router.post('/api/meli/ordenes/:id/crear-venta', ({ params, user }) => crearVentaDesdeOrdenMeli(Number(params.id), user), { status: 200 });
@@ -70,6 +72,7 @@ router.get('/api/meli/publicaciones/:id/cargo', ({ params, query }) => {
 router.get('/api/meli/logs', ({ query }) => listMeliSyncLogs({ tienda_id: Number(query.get('tienda_id')) || null }));
 
 router.post('/api/meli/sync/publicaciones', ({ body, user }) => importarPublicacionesMeli(body, user), { status: 200 });
+router.post('/api/meli/sync/todo', ({ body, user }) => sincronizarTodoMeli(body || {}, user), { status: 200 });
 router.post('/api/meli/sync/ordenes', ({ body, user }) => (
   body.polling ? runMeliPollingCycleForCurrentDb({ force: true }) : importarOrdenesMeli(body, user)
 ), { status: 200 });

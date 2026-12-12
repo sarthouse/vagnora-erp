@@ -6,11 +6,12 @@ import { listDatabases } from '../../base/services/dbManagerService.js';
 import { createContacto, updateContacto } from '../../contactos/services/contactoService.js';
 import { createVenta, updateVenta } from '../../ventas/services/ventaService.js';
 import { createCobro } from '../../tesoreria/services/tesoreriaService.js';
-import { calcularStockDisponibleProducto } from '../../inventario/services/productoService.js';
+import { calcularStockDisponibleProducto, upsertVinculoProductoTienda, resolverVinculoPorItem } from '../../inventario/services/productoService.js';
 import { setPlantillaExternalId } from '../../inventario/services/productoService.js';
 import { ESTADOS_VENTA, ESTADOS_COBRO, TIPOS_CUENTA_TESORERIA } from '../../../core/stateMachine.js';
 import { CARACTERES_DOCUMENTO } from '../../../../public/lib/ssotConstants.js';
 import { createLogger } from '../../../core/logger.js';
+import { agregarSeriePorPeriodo, normalizarAgrupacion } from '../../../core/analyticsSeries.js';
 
 const log = createLogger('meli');
 
@@ -374,6 +375,13 @@ function extractItemSku(item, variation = null) {
 }
 
 function resolveLocalProductoMeli({ meliItemId, meliVariationId = 0, sku = '', tiendaId = 0 }) {
+  if (meliItemId && Number(tiendaId) > 0) {
+    const vinculo = resolverVinculoPorItem({ canal: 'meli', tienda_id: Number(tiendaId), item_id: String(meliItemId), variation_id: Number(meliVariationId || 0) });
+    if (vinculo?.producto_id) {
+      const linked = productoRepo.findById(Number(vinculo.producto_id));
+      if (linked) return linked;
+    }
+  }
   if (meliItemId) {
     const mirrorQ = meliPubRepo.query()
       .where('meli_item_id', String(meliItemId))
@@ -488,6 +496,9 @@ export async function importarPublicacionesMeli({ offset = 0, limit = 50, tienda
           if (prod && !prod.meli_variation_id) {
             productoRepo.update(prod.id, { meli_variation_id: Number(v.id) }, user);
           }
+          if (prod) {
+            upsertVinculoProductoTienda({ canal: 'meli', tienda_id: cfg.id, producto_id: prod.id, item_id: item.id, variation_id: v.id }, user);
+          }
           if (!localPlt && prod?.plantilla_id) {
             localPlt = plantillaRepo.findById(prod.plantilla_id);
           }
@@ -519,6 +530,9 @@ export async function importarPublicacionesMeli({ offset = 0, limit = 50, tienda
         const plt = prod?.plantilla_id ? plantillaRepo.findById(prod.plantilla_id) : plantillaRepo.query().where('meli_item_id', String(item.id)).get();
         if (plt && !plt.meli_item_id) {
           setPlantillaExternalId(plt.id, { meli_item_id: String(item.id) });
+        }
+        if (prod) {
+          upsertVinculoProductoTienda({ canal: 'meli', tienda_id: cfg.id, producto_id: prod.id, item_id: item.id, variation_id: 0 }, user);
         }
         upsertMeliPubMirror({
           tiendaId: cfg.id,
@@ -1120,6 +1134,31 @@ export async function syncStockMeliPostCommit(productoIds = [], { immediate = fa
   pendingStockSyncTimers.set(bucketKey, timer);
 }
 
+export async function sincronizarTodoMeli({ tienda_id = null } = {}, user = null) {
+  const cfg = getMeliConfig({ tienda_id });
+  const tid = cfg?.id || undefined;
+  const resumen = {};
+  const paso = async (nombre, fn) => {
+    try { resumen[nombre] = await fn(); }
+    catch (err) { resumen[nombre] = { error: err.message }; }
+  };
+  await paso('publicaciones', () => importarPublicacionesMeli({ tienda_id: tid }, user));
+  await paso('ordenes', () => runMeliPollingCycleForCurrentDb({ force: true }));
+  await paso('reproceso', () => reprocesarOrdenesErrorMeli(user, { tienda_id: tid }));
+  await paso('stockPrecios', () => syncStockPreciosMeli(null, { tienda_id: tid }, user));
+  const errores = Object.entries(resumen).filter(([, v]) => v && v.error).map(([k]) => k);
+  logMeliSync({
+    direccion: 'inbound',
+    entidad: 'sync-todo',
+    estado: errores.length ? 'error' : 'ok',
+    mensaje: errores.length
+      ? `Sincronización completa con errores en: ${errores.join(', ')}`
+      : 'Sincronización completa (publicaciones, órdenes, reproceso y stock/precios)',
+    tienda_id: tid || 0,
+  });
+  return resumen;
+}
+
 export async function runMeliPollingCycleForCurrentDb({ force = false } = {}) {
   const dbName = getCurrentDbName() || 'default';
   const empresaId = getActiveEmpresaId() || 1;
@@ -1240,7 +1279,8 @@ export function startMeliPollingWorker() {
   log.info('Worker de polling Mercado Libre iniciado (Cero Exposición)');
 }
 
-export function getMeliAnalytics({ desde = '', hasta = '', tienda_id = null } = {}) {
+export function getMeliAnalytics({ desde = '', hasta = '', tienda_id = null, agrupacion = 'dia' } = {}) {
+  const agr = normalizarAgrupacion(agrupacion);
   const q = meliOrdenRepo.query('mo');
   if (tienda_id) q.where('mo.tienda_id', Number(tienda_id));
   const todas = q.all();
@@ -1365,6 +1405,8 @@ export function getMeliAnalytics({ desde = '', hasta = '', tienda_id = null } = 
       envios_total: Number(enviosTotal.toFixed(2)),
       cobrados_count: cobradosCount,
     },
+    agrupacion: agr,
+    serie: agregarSeriePorPeriodo([...serieDiaria.values()], agr),
     serie_diaria: [...serieDiaria.values()].sort((a, b) => a.fecha.localeCompare(b.fecha)),
     comparativo: {
       total_anterior: totalAnterior,
@@ -1438,6 +1480,7 @@ export class MeliService {
         last_sync_at: nowIso(),
       }, user);
 
+      upsertVinculoProductoTienda({ canal: 'meli', tienda_id: mirror.tienda_id || 0, producto_id: prod.id, item_id: mirror.meli_item_id, variation_id: mirror.meli_variation_id || 0 }, user);
       if (Number(mirror.meli_variation_id || 0) > 0) {
         productoRepo.update(prod.id, { meli_variation_id: Number(mirror.meli_variation_id) }, user);
       } else if (prod.plantilla_id) {

@@ -85,6 +85,8 @@ export async function renderMeliView() {
   const root = document.getElementById('app-view');
   let activeTab = 'ordenes';
   let ordenSearch = '';
+      let ordenDesde = '';
+      let ordenHasta = '';
   let ordenStatusFilter = '';
   let ordenSyncFilter = '';
   let ordenQuickFilter = 'all';
@@ -94,6 +96,7 @@ export async function renderMeliView() {
   let pubQuickFilter = 'all';
   let anaDesde = '';
   let anaHasta = '';
+  let anaAgrupacion = ['dia', 'semana', 'mes'].includes(localStorage.getItem('meli_ana_agrupacion')) ? localStorage.getItem('meli_ana_agrupacion') : 'dia';
   let selectedTiendaId = Number(new URLSearchParams(window.location.search).get('tienda_id') || localStorage.getItem('meli_tienda_id') || 0) || null;
   const loadFailed = (fallback) => (err) => {
     toast(`No se pudo cargar parte de la información: ${err?.message || err}`, true);
@@ -102,6 +105,7 @@ export async function renderMeliView() {
 
   const loadAll = async () => {
     const qs = selectedTiendaId ? `?tienda_id=${selectedTiendaId}` : '';
+    const qsAmp = selectedTiendaId ? `&tienda_id=${selectedTiendaId}` : '';
     const [tiendas, config, ordenes, publicaciones, logs, diarios, cuentas, metodosPago, listasPrecios, ubicaciones, productos, analytics] = await Promise.all([
       api('/api/meli/tiendas').catch(loadFailed([])),
       api(`/api/meli/config${qs}`).catch(loadFailed({})),
@@ -114,7 +118,7 @@ export async function renderMeliView() {
       api('/api/listas-precios').catch(loadFailed([])),
       api('/api/ubicaciones').catch(loadFailed([])),
       api('/api/productos').catch(loadFailed([])),
-      api(`/api/meli/analytics${qs}`).catch(loadFailed({})),
+      api(`/api/meli/analytics?agrupacion=${anaAgrupacion}${qsAmp}`).catch(loadFailed({})),
     ]);
     return { tiendas, config, ordenes, publicaciones, logs, diarios, cuentas, metodosPago, listasPrecios, ubicaciones, productos, analytics };
   };
@@ -150,17 +154,24 @@ export async function renderMeliView() {
 
     const analiticaTabHtml = `
       <div id="meli-analytics-kpis" class="mb-3"></div>
+      <div class="ve-toolbar-actions mb-3">
+        <label class="text-sm">Segmentar por
+          <select id="meli-ana-agrupacion" aria-label="Segmentar evolución por">
+            <option value="dia" ${anaAgrupacion === 'dia' ? 'selected' : ''}>Día</option>
+            <option value="semana" ${anaAgrupacion === 'semana' ? 'selected' : ''}>Semana</option>
+            <option value="mes" ${anaAgrupacion === 'mes' ? 'selected' : ''}>Mes</option>
+          </select>
+        </label>
+        <label class="text-sm">Desde <input type="date" id="meli-ana-desde" value="${esc(anaDesde)}" aria-label="Fecha desde" /></label>
+        <label class="text-sm">Hasta <input type="date" id="meli-ana-hasta" value="${esc(anaHasta)}" aria-label="Fecha hasta" /></label>
+        <button type="button" class="btn btn-secondary" id="meli-ana-refresh">Actualizar analítica</button>
+      </div>
       <div id="meli-ana-chart" class="mb-3"></div>
       <div class="card mb-3">
         <div class="card-header">
           <div>
             <h2>Alertas Operativas</h2>
             <span class="muted text-sm">Órdenes pagas sin cobro, sin venta creada, productos sin vincular y errores de sincronización. Sin fechas se muestran los últimos 30 días con datos.</span>
-          </div>
-          <div class="actions">
-            <label class="text-sm">Desde <input type="date" id="meli-ana-desde" value="${esc(anaDesde)}" aria-label="Fecha desde" /></label>
-            <label class="text-sm">Hasta <input type="date" id="meli-ana-hasta" value="${esc(anaHasta)}" aria-label="Fecha hasta" /></label>
-            <button type="button" class="btn btn-secondary" id="meli-ana-refresh">Actualizar analítica</button>
           </div>
         </div>
         <div class="actions" id="meli-analytics-alerts">
@@ -172,7 +183,7 @@ export async function renderMeliView() {
         </div>
       </div>
       <div class="card mb-3">
-        <div class="card-header"><h3>Detalle diario</h3></div>
+        <div class="card-header"><h3 id="meli-ana-serie-title">Detalle diario</h3></div>
         <div id="meli-ana-serie-sheet"></div>
       </div>
       <div class="form-grid">
@@ -221,6 +232,12 @@ export async function renderMeliView() {
               <option value="confirmed" ${ordenStatusFilter === 'confirmed' ? 'selected' : ''}>Confirmada</option>
               <option value="cancelled" ${ordenStatusFilter === 'cancelled' ? 'selected' : ''}>Cancelada</option>
             </select>
+          </label>
+          <label>Desde
+            <input type="date" id="meli-ord-desde" value="${esc(ordenDesde)}" aria-label="Fecha desde" />
+          </label>
+          <label>Hasta
+            <input type="date" id="meli-ord-hasta" value="${esc(ordenHasta)}" aria-label="Fecha hasta" />
           </label>
           <label>Estado Sync
             <select id="meli-ord-sync">
@@ -314,6 +331,7 @@ export async function renderMeliView() {
         </div>
         <form id="meli-config-form" class="form-grid">
           <input type="hidden" name="tienda_id" value="${esc(String(config.id || selectedTiendaId || ''))}" />
+          <div class="full"><h3 class="config-section-title">Conexión</h3></div>
           <label>Nombre de la cuenta
             <input type="text" name="nombre_tienda" value="${esc(config.nombre_tienda || 'Cuenta Principal')}" placeholder="Ej: Tienda principal" />
           </label>
@@ -332,6 +350,7 @@ export async function renderMeliView() {
           <label>ID de vendedor
             <input type="number" name="seller_id" value="${esc(config.seller_id ? String(config.seller_id) : '')}" placeholder="Se completa al conectar" />
           </label>
+          <div class="full"><h3 class="config-section-title">Importación automática</h3></div>
           <label>Frecuencia de consulta en minutos
             <input type="number" min="1" name="polling_intervalo_min" value="${esc(String(config.polling_intervalo_min || 5))}" />
           </label>
@@ -339,6 +358,7 @@ export async function renderMeliView() {
             <input type="date" name="fecha_corte_historico" value="${esc(String(config.fecha_corte_historico || '').slice(0, 10))}" />
             <span class="muted text-sm">Los pedidos anteriores a esta fecha se guardan como histórico: no generan venta, cobro ni movimiento de stock.</span>
           </label>
+          <div class="full"><h3 class="config-section-title">Precios y stock</h3></div>
           <label>Depósito Stock
             <select name="ubicacion_stock_id">
               <option value="">-- Todos los depósitos --</option>
@@ -370,6 +390,7 @@ export async function renderMeliView() {
             </select>
           </label>
           <label class="checkbox-label"><input type="checkbox" name="es_default" ${Number(config.es_default ?? 1) ? 'checked' : ''} /> Cuenta principal</label>
+          <div class="full"><h3 class="config-section-title">Automatizaciones</h3></div>
           <label class="checkbox-label"><input type="checkbox" name="activo" ${Number(config.activo) ? 'checked' : ''} /> Integración Activa</label>
           <label class="checkbox-label"><input type="checkbox" name="polling_activo" ${Number(config.polling_activo) ? 'checked' : ''} /> Sincronización Automática</label>
           <label class="checkbox-label"><input type="checkbox" name="auto_confirmar_ventas" ${Number(config.auto_confirmar_ventas) ? 'checked' : ''} /> Confirmar Ventas Pagas</label>
@@ -393,6 +414,18 @@ export async function renderMeliView() {
     `;
 
     mountPageView(root, {
+      actions: [{
+        label: 'Sincronizar todo', primary: true,
+        onClick: async () => {
+          try {
+            toast('Sincronizando todo con Mercado Libre…');
+            const res = await api('/api/meli/sync/todo', { method: 'POST', body: JSON.stringify({ tienda_id: selectedTiendaId || undefined }) });
+            const errores = Object.entries(res || {}).filter(([, v]) => v && v.error).map(([k]) => k);
+            toast(errores.length ? `Sincronización con errores en: ${errores.join(', ')}` : 'Sincronización completa', !errores.length ? false : true, errores.length ? true : false);
+            await renderMeliView();
+          } catch (err) { toast(err.message, true); }
+        },
+      }],
       title: 'Mercado Libre (MLA)',
       subtitle: 'Sincronización automática de ventas, envíos, publicaciones y stock con Mercado Libre.',
       kpiHtml,
@@ -400,9 +433,9 @@ export async function renderMeliView() {
       onTabChange: (tabId) => { activeTab = tabId; },
       tabs: [
         { id: 'analitica', label: 'Analítica', html: analiticaTabHtml },
-        { id: 'ordenes', label: `Órdenes (${ordenes.length})`, html: ordenesTabHtml },
-        { id: 'publicaciones', label: `Publicaciones (${publicaciones.length})`, html: pubsTabHtml },
-        { id: 'logs', label: `Historial (${logs.length})`, html: logsTabHtml },
+        { id: 'ordenes', label: 'Órdenes', badge: ordenes.length, html: ordenesTabHtml },
+        { id: 'publicaciones', label: 'Publicaciones', badge: publicaciones.length, html: pubsTabHtml },
+        { id: 'logs', label: 'Historial', badge: logs.length, html: logsTabHtml },
         { id: 'config', label: 'Configuración', html: configTabHtml },
       ],
       onAfterMount: () => {
@@ -431,37 +464,45 @@ export async function renderMeliView() {
               <span class="badge badge-danger">Errores de sincronización: ${a.error_count || 0}</span>
               <span class="badge badge-warn">Sin stock para despachar: ${a.sin_stock_count || 0}</span>`;
           }
-          let acumulado = 0;
-          const chartSeries = (ana?.serie_diaria || []).map(r => {
-            acumulado = Number((acumulado + Number(r.facturacion || 0)).toFixed(2));
-            return {
-              label: fmtDateAr(r.fecha) || r.fecha,
-              entradas: Number(r.facturacion || 0),
-              salidas: Number(r.comisiones || 0) + Number(r.envios || 0),
-              saldo: acumulado,
-            };
-          });
+          const agrActiva = ana?.agrupacion || anaAgrupacion;
+          const tituloPeriodo = agrActiva === 'mes' ? 'mensual' : agrActiva === 'semana' ? 'semanal' : 'diaria';
+          const labelPeriodo = (r) => {
+            const f = String(r.fecha || '');
+            if (agrActiva === 'mes') return `${f.slice(5, 7)}/${f.slice(0, 4)}`;
+            return fmtDateAr(r.fecha) || r.fecha;
+          };
+          const serieRows = ana?.serie || ana?.serie_diaria || [];
+          const serieTitleEl = root.querySelector('#meli-ana-serie-title');
+          if (serieTitleEl) serieTitleEl.textContent = `Detalle ${tituloPeriodo}`;
+          const chartSeries = serieRows.map(r => ({
+            label: labelPeriodo(r),
+            entradas: Number(r.facturacion || 0),
+            salidas: Number(r.comisiones || 0) + Number(r.envios || 0),
+          }));
           renderComboFlowChart(root.querySelector('#meli-ana-chart'), {
             series: chartSeries,
             formatValue: (v) => fmtMoney(v),
-            title: 'Evolución diaria de facturación',
-            subtitle: 'Barras: facturación (+) y comisiones + envíos (−). Línea: facturación acumulada del período.',
+            title: `Evolución ${tituloPeriodo} de facturación`,
+            subtitle: 'Barras por período: facturación (+) y comisiones + envíos (−).',
             legendEntradas: 'Facturación (+)',
             legendSalidas: 'Comisiones y envíos (−)',
-            legendSaldo: 'Facturación acumulada',
+            showSaldoLine: false,
             showProjectionLegend: false,
             showMinLine: false,
             emptyText: 'Sin datos en el período seleccionado.',
           });
-          renderSpreadsheetTable(root.querySelector('#meli-ana-serie-sheet'), {
-            rows: ana?.serie_diaria || [],
-            compact: true,
-            readOnly: true,
+          renderDataTable(root.querySelector('#meli-ana-serie-sheet'), {
+            rows: serieRows.slice().sort((a, b) => String(b.fecha).localeCompare(String(a.fecha))),
+            selectable: false,
+            paginate: true,
+            pageSize: 15,
+            emptyText: 'Sin datos en el período seleccionado.',
+            exportFilename: `detalle-${agrActiva}-meli.csv`,
             columns: [
-              { key: 'fecha', label: 'Fecha', width: 110, render: r => esc(fmtDateAr(r.fecha) || r.fecha) },
-              { key: 'count', label: 'Órdenes', width: 80, align: 'right' },
-              { key: 'facturacion', label: 'Facturación', width: 120, align: 'right', render: r => fmtMoney(r.facturacion) },
-              { key: 'comisiones', label: 'Comisiones', width: 110, align: 'right', render: r => fmtMoney(r.comisiones) },
+              { key: 'fecha', label: agrActiva === 'dia' ? 'Fecha' : 'Período', width: 115, render: r => esc(labelPeriodo(r)) },
+              { key: 'count', label: 'Órdenes', width: 90, align: 'right' },
+              { key: 'facturacion', label: 'Facturación', width: 130, align: 'right', render: r => fmtMoney(r.facturacion) },
+              { key: 'comisiones', label: 'Comisiones', width: 115, align: 'right', render: r => fmtMoney(r.comisiones) },
               { key: 'envios', label: 'Envíos', width: 110, align: 'right', render: r => fmtMoney(r.envios) },
             ],
           });
@@ -501,6 +542,7 @@ export async function renderMeliView() {
         const cargarAnaliticaMeli = async () => {
           const params = new URLSearchParams();
           if (selectedTiendaId) params.set('tienda_id', selectedTiendaId);
+          params.set('agrupacion', anaAgrupacion);
           if (anaDesde) params.set('desde', anaDesde);
           if (anaHasta) params.set('hasta', anaHasta);
           const qsStr = params.toString();
@@ -508,6 +550,7 @@ export async function renderMeliView() {
           if (fresh) renderAnalyticsSection(fresh);
         };
         root.querySelector('#meli-ana-refresh')?.addEventListener('click', cargarAnaliticaMeli);
+        root.querySelector('#meli-ana-agrupacion')?.addEventListener('change', (e) => { anaAgrupacion = e.target.value; localStorage.setItem('meli_ana_agrupacion', anaAgrupacion); cargarAnaliticaMeli(); });
         root.querySelector('#meli-ana-desde')?.addEventListener('change', (e) => { anaDesde = e.target.value; cargarAnaliticaMeli(); });
         root.querySelector('#meli-ana-hasta')?.addEventListener('change', (e) => { anaHasta = e.target.value; cargarAnaliticaMeli(); });
 
@@ -525,6 +568,9 @@ export async function renderMeliView() {
             if (ordenQuickFilter === 'cancelled' && String(r.status || '').toLowerCase() !== 'cancelled') return false;
             if (ordenStatusFilter && String(r.status || '').toLowerCase() !== ordenStatusFilter) return false;
             if (ordenSyncFilter && String(r.sync_estado || '').toLowerCase() !== ordenSyncFilter) return false;
+            const fechaOrd = String(r.date_created || '').slice(0, 10);
+            if (ordenDesde && fechaOrd < ordenDesde) return false;
+            if (ordenHasta && fechaOrd > ordenHasta) return false;
             if (!q) return true;
             const itemsTxt = sum.items.map(oi => `${oi.item?.title || ''} ${oi.item?.seller_sku || ''}`).join(' ');
             const haystack = `${r.meli_order_id || ''} ${r.pack_id || ''} ${getOrderBuyerLabel(r)} ${sum.locality} ${r.venta_numero || ''} ${r.cobro_numero || ''} ${itemsTxt}`.toLowerCase();
@@ -652,7 +698,7 @@ export async function renderMeliView() {
                     rows: items,
                     emptyText: 'Sin ítems registrados.',
                     columns: [
-                      { label: 'Ítem', render: oi => esc(oi.item?.title || '-') },
+                      { label: 'Producto', render: oi => esc(oi.item?.title || '-') },
                       { label: 'SKU', render: oi => `<code>${esc(oi.item?.seller_sku || oi.item?.seller_custom_field || '-')}</code>` },
                       { label: 'Cant.', align: 'right', render: oi => fmtNum(oi.quantity || 1) },
                       { label: 'Precio Unit.', align: 'right', render: oi => fmtMoney(oi.unit_price || 0) },
@@ -679,6 +725,8 @@ export async function renderMeliView() {
               renderOrdenesTable();
             });
           });
+          root.querySelector('#meli-ord-desde')?.addEventListener('change', (e) => { ordenDesde = e.target.value; renderOrdenesTable(); });
+          root.querySelector('#meli-ord-hasta')?.addEventListener('change', (e) => { ordenHasta = e.target.value; renderOrdenesTable(); });
           root.querySelector('#meli-ord-search')?.addEventListener('input', (e) => {
             ordenSearch = e.target.value;
             renderOrdenesTable();
