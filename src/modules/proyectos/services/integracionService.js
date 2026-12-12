@@ -52,7 +52,25 @@ export class ProyectoIntegracionService {
     return id;
   }
 
-  /** Factura las horas facturables pendientes del proyecto generando una Venta en Borrador vía domainBus. */
+  /**
+   * Tarifa para facturar horas: la manual si vino; si no, el costo hora CCT
+   * de la categoría del proyecto vigente en el período indicado.
+   */
+  _resolverTarifaHoras(pry, tarifaManual = 0, periodo = '') {
+    const manual = Math.max(0, Number(tarifaManual) || 0);
+    if (manual > 0) return { tarifa: manual, fuente: 'manual' };
+    const costo = typeof this.proyectoService?.costoHoraProyecto === 'function'
+      ? this.proyectoService.costoHoraProyecto(pry, periodo)
+      : 0;
+    const tarifa = Math.max(0, Number(costo) || 0);
+    return { tarifa, fuente: tarifa > 0 ? 'cct' : '' };
+  }
+
+  /**
+   * Factura las horas facturables pendientes del proyecto generando una Venta en Borrador vía domainBus.
+   * Sin `tarifa_hora` manual, usa la tarifa CCT de la categoría del proyecto
+   * vigente en el período de la hora pendiente más antigua.
+   */
   facturarHorasPendientes(proyectoId, { tarifa_hora = 0 } = {}, user = null) {
     const pid = Number(proyectoId);
     const pry = this.proyectoRepo.findById(pid);
@@ -69,8 +87,14 @@ export class ProyectoIntegracionService {
 
       const minutosTotal = pendientes.reduce((s, p) => s + Number(p.minutos || 0), 0);
       const horasTotal = round2(minutosTotal / 60);
-      const tarifa = Math.max(0, Number(tarifa_hora) || 0);
-      if (tarifa <= 0) throw badRequest('Indicá una tarifa por hora mayor a cero.');
+      const fechaMasAntigua = [...pendientes]
+        .map((p) => String(p.fecha || '').slice(0, 7))
+        .filter(Boolean)
+        .sort()[0] || '';
+      const { tarifa, fuente } = this._resolverTarifaHoras(pry, tarifa_hora, fechaMasAntigua);
+      if (tarifa <= 0) {
+        throw badRequest('Indicá una tarifa por hora mayor a cero o asignale al proyecto una categoría CCT con escala vigente para el período de las horas.');
+      }
 
       const result = { venta_id: null };
       this.domainBus.emit('proyecto.facturar_horas', {
@@ -78,6 +102,7 @@ export class ProyectoIntegracionService {
         partes: pendientes,
         horas_total: horasTotal,
         tarifa_hora: tarifa,
+        fuente_tarifa: fuente,
         user,
         result,
       });
@@ -86,7 +111,13 @@ export class ProyectoIntegracionService {
       for (const p of pendientes) {
         this.tiempoRepo.update(p.id, { venta_id: result.venta_id }, user);
       }
-      return { venta_id: result.venta_id, horas_facturadas: horasTotal, partes_count: pendientes.length };
+      return {
+        venta_id: result.venta_id,
+        horas_facturadas: horasTotal,
+        partes_count: pendientes.length,
+        tarifa_hora: tarifa,
+        fuente_tarifa: fuente,
+      };
     });
   }
 
@@ -102,9 +133,17 @@ export class ProyectoIntegracionService {
       ? this.ventaRepo.query().whereIn('id', ventaIds).all()
       : [];
 
+    const partesPendientes = tiempos.filter((t) => t.facturable && !t.venta_id);
     const horasFacturablesPendientes = round2(
-      tiempos.filter((t) => t.facturable && !t.venta_id).reduce((s, t) => s + Number(t.minutos || 0), 0) / 60,
+      partesPendientes.reduce((s, t) => s + Number(t.minutos || 0), 0) / 60,
     );
+    const periodoTarifaCct = partesPendientes
+      .map((t) => String(t.fecha || '').slice(0, 7))
+      .filter(Boolean)
+      .sort()[0] || String(pry.fecha_inicio || '').slice(0, 7);
+    const costoHoraCct = typeof this.proyectoService?.costoHoraProyecto === 'function'
+      ? this.proyectoService.costoHoraProyecto(pry, periodoTarifaCct)
+      : 0;
     const horasFacturadas = round2(
       tiempos.filter((t) => t.facturable && t.venta_id).reduce((s, t) => s + Number(t.minutos || 0), 0) / 60,
     );
@@ -129,6 +168,10 @@ export class ProyectoIntegracionService {
       margen_estimado: round2((totalFacturado || Number(pry.presupuesto_monto || 0)) - totalComprasOc),
       horas_facturables_pendientes: horasFacturablesPendientes,
       horas_facturadas: horasFacturadas,
+      costo_hora_cct: round2(Number(costoHoraCct || 0)),
+      periodo_tarifa_cct: periodoTarifaCct,
+      categoria_cct_id: pry.categoria_cct_id || null,
+      convenio_cct_id: pry.convenio_cct_id || null,
       ventas,
       ordenes_compra: ordenesCompra,
       ordenes_produccion: ordenesProduccion,

@@ -31,6 +31,7 @@ import { PdfDocument } from '../src/core/print/pdfBuilder.js';
 import { registerDomainSubscribers } from '../src/modules/domainEvents.js';
 import { domainBus } from '../src/core/eventBus.js';
 import { CrmPipelineService } from '../src/modules/crm/services/crmPipelineService.js';
+import { createConvenio, createCategoria } from '../src/modules/rrhh/services/cctService.js';
 import { evaluateGrid } from '../public/modules/proyectos/lib/formulaEngine.js';
 
 import { withIsolatedDb } from './helpers/isolatedDb.js';
@@ -399,6 +400,62 @@ test('Proyectos Fase 7: CRM Ganado crea proyecto, facturar horas crea venta Borr
 
     domainBus.emit('orden.atrasada', { orden: { id: 77, codigo: 'OP-077' }, proyecto_id: pid, user: admin.user });
     assert.ok(tareas.listTareas({ proyecto_id: pid }).some(t => t.referencia_tipo === 'orden_produccion' && t.referencia_id === 77));
+  });
+});
+
+test('Proyectos Fase 5 CCT: presupuesto por escala y facturación de horas con tarifa CCT del período', async () => {
+  registerDomainSubscribers();
+  await withIsolatedDb(() => {
+    const admin = authSvc.setupInitialAdmin({ username: 'admin_cct_pry', nombre: 'Admin CCT Pry', password: 'Password123!' });
+    const contactoRepo = new BaseRepository({ model: MODELS.contactos });
+    const cid = contactoRepo.create({ nombre: 'Cliente CCT SA', es_cliente: 1 });
+
+    const conv = createConvenio({ nombre: 'CCT Servicios (UTICRA)', codigo: 'UTICRA' });
+    createCategoria({
+      convenio_id: conv.id, codigo: 'OFI', nombre: 'Oficial',
+      sueldo_basico: 200000, vigencia_desde: '2026-01', vigencia_hasta: '2026-06',
+    });
+    const catNueva = createCategoria({
+      convenio_id: conv.id, codigo: 'OFI', nombre: 'Oficial',
+      sueldo_basico: 300000, vigencia_desde: '2026-07', vigencia_hasta: '',
+    });
+    const convAjeno = createConvenio({ nombre: 'CCT Otro', codigo: 'OTRO' });
+
+    const { proyectos, tareas, tiempos, integracion } = mk();
+    assert.throws(() => proyectos.createProyecto({
+      nombre: 'Cruce inválido', convenio_cct_id: convAjeno.id, categoria_cct_id: catNueva.id,
+    }), /no pertenece al convenio/);
+
+    const pid = proyectos.createProyecto({
+      nombre: 'Proyecto CCT',
+      contacto_id: cid,
+      fecha_inicio: '2026-03-10',
+      presupuesto_horas: 10,
+      categoria_cct_id: catNueva.id,
+    }, admin.user);
+    let p = proyectos.getProyecto(pid);
+    assert.equal(Number(p.convenio_cct_id), Number(conv.id), 'el convenio se deriva de la categoría');
+    assert.equal(p.categoria_cct_nombre, 'Oficial');
+    assert.equal(Number(p.presupuesto_monto), 10000, '10 h × escala Mar-2026 ($200000/200)');
+    assert.equal(Number(p.costo_hora_cct), 1000);
+
+    // Al mover el inicio a la vigencia nueva y dejar el monto en 0, el presupuesto se recalcula.
+    proyectos.updateProyecto(pid, { fecha_inicio: '2026-09-10', presupuesto_monto: 0 }, admin.user);
+    p = proyectos.getProyecto(pid);
+    assert.equal(Number(p.presupuesto_monto), 15000, '10 h × escala desde Jul-2026 ($300000/200)');
+    assert.equal(Number(p.costo_hora_cct), 1500);
+
+    const tid = tareas.createTarea({ titulo: 'Consultoría CCT', proyecto_id: pid }, admin.user);
+    tiempos.registrarTiempo({ tarea_id: tid, minutos: 120, facturable: true, fecha: '2026-03-15' }, admin.user);
+    const fact = integracion.facturarHorasPendientes(pid, {}, admin.user);
+    assert.equal(fact.horas_facturadas, 2);
+    assert.equal(fact.fuente_tarifa, 'cct');
+    assert.equal(fact.tarifa_hora, 1000, 'las horas de marzo facturan con la escala de marzo');
+
+    tiempos.registrarTiempo({ tarea_id: tid, minutos: 60, facturable: true, fecha: '2026-09-05' }, admin.user);
+    const factManual = integracion.facturarHorasPendientes(pid, { tarifa_hora: 9999 }, admin.user);
+    assert.equal(factManual.fuente_tarifa, 'manual');
+    assert.equal(factManual.tarifa_hora, 9999);
   });
 });
 

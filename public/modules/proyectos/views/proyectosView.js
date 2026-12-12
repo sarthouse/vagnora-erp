@@ -25,9 +25,13 @@ const TIPO_LABEL = {
   [TIPOS_PROYECTO.MEJORA]: 'Mejora',
 };
 
-function buildProyectoFormHtml({ pry = null, responsables = [], contactos = [], formId = 'form-proyecto' } = {}) {
+function buildProyectoFormHtml({ pry = null, responsables = [], contactos = [], conveniosCct = [], formId = 'form-proyecto' } = {}) {
   const isEdit = Boolean(pry?.id);
   const hoy = new Date().toISOString().slice(0, 10);
+  const convenioSelId = pry?.convenio_cct_id
+    || (conveniosCct || []).find(cv => (cv.categorias || []).some(ct => Number(ct.id) === Number(pry?.categoria_cct_id)))?.id
+    || '';
+  const catsDelConvenio = (conveniosCct || []).find(cv => String(cv.id) === String(convenioSelId))?.categorias || [];
   return `
     <form id="${formId}" class="form-grid">
       <label class="full">
@@ -73,6 +77,21 @@ function buildProyectoFormHtml({ pry = null, responsables = [], contactos = [], 
       <label>
         <span>Presupuesto ($)</span>
         <input type="number" step="0.01" min="0" name="presupuesto_monto" value="${esc(pry?.presupuesto_monto ?? 0)}" />
+        <span class="muted text-sm">Si queda en 0, con horas y categoría CCT se calcula con su escala.</span>
+      </label>
+      <label>
+        <span>Convenio CCT</span>
+        <select name="convenio_cct_id" data-cct-convenio>
+          <option value="">Sin convenio</option>
+          ${(conveniosCct || []).map(cv => `<option value="${cv.id}" ${String(convenioSelId) === String(cv.id) ? 'selected' : ''}>${esc(cv.nombre)}</option>`).join('')}
+        </select>
+      </label>
+      <label>
+        <span>Categoría CCT</span>
+        <select name="categoria_cct_id" data-cct-categoria>
+          <option value="">Sin categoría</option>
+          ${catsDelConvenio.map(ct => `<option value="${ct.id}" ${String(pry?.categoria_cct_id || '') === String(ct.id) ? 'selected' : ''}>${esc(ct.nombre)}${ct.vigencia_desde ? ` (${esc(ct.vigencia_desde)}…)` : ''}</option>`).join('')}
+        </select>
       </label>
       <label class="full">
         <span>Descripción</span>
@@ -80,6 +99,20 @@ function buildProyectoFormHtml({ pry = null, responsables = [], contactos = [], 
       </label>
     </form>
   `;
+}
+
+function mountProyectoCctCascade(form, conveniosCct = []) {
+  if (!form) return;
+  const convSel = form.querySelector('[data-cct-convenio]');
+  const catSel = form.querySelector('[data-cct-categoria]');
+  if (!convSel || !catSel) return;
+  const poblar = (convenioId, seleccionada = '') => {
+    const cats = convenioId
+      ? ((conveniosCct || []).find(cv => String(cv.id) === String(convenioId))?.categorias || [])
+      : [];
+    catSel.innerHTML = `<option value="">Sin categoría</option>${cats.map(ct => `<option value="${ct.id}" ${String(seleccionada) === String(ct.id) ? 'selected' : ''}>${esc(ct.nombre)}${ct.vigencia_desde ? ` (${esc(ct.vigencia_desde)}…)` : ''}</option>`).join('')}`;
+  };
+  convSel.addEventListener('change', () => poblar(convSel.value, ''));
 }
 
 function extractProyectoPayload(form) {
@@ -94,15 +127,18 @@ function extractProyectoPayload(form) {
     fecha_fin_estimada: fd.get('fecha_fin_estimada') || '',
     presupuesto_horas: Number(fd.get('presupuesto_horas') || 0),
     presupuesto_monto: Number(fd.get('presupuesto_monto') || 0),
+    convenio_cct_id: fd.get('convenio_cct_id') ? Number(fd.get('convenio_cct_id')) : null,
+    categoria_cct_id: fd.get('categoria_cct_id') ? Number(fd.get('categoria_cct_id')) : null,
     descripcion: fd.get('descripcion') || '',
   };
 }
 
 export async function renderProyectosView() {
   const root = document.getElementById('app-view');
-  const [responsables, contactos] = await Promise.all([
+  const [responsables, contactos, conveniosCct] = await Promise.all([
     api('/api/tareas/responsables').catch(() => []),
     api('/api/contactos?limit=200').catch(() => []),
+    api('/api/nomina/convenios').catch(() => []),
   ]);
   const filters = { estado: '', tipo: '', q: '' };
   let proyectos = [];
@@ -120,7 +156,7 @@ export async function renderProyectosView() {
     createModal({
       title: isEdit ? `Editar ${pry.codigo}` : 'Nuevo Proyecto',
       size: 'lg',
-      bodyHtml: buildProyectoFormHtml({ pry, responsables, contactos, formId: 'form-proyecto-modal' }),
+      bodyHtml: buildProyectoFormHtml({ pry, responsables, contactos, conveniosCct, formId: 'form-proyecto-modal' }),
       footerHtml: `
         <div class="actions">
           <button type="button" class="btn" data-ve-cancel>Cancelar</button>
@@ -129,6 +165,7 @@ export async function renderProyectosView() {
       `,
       onMount: (el, cleanup) => {
         el.querySelector('[data-ve-cancel]')?.addEventListener('click', cleanup);
+        mountProyectoCctCascade(el.querySelector('#form-proyecto-modal'), conveniosCct);
         el.querySelector('input[name="nombre"]')?.focus();
         el.querySelector('#form-proyecto-modal')?.addEventListener('submit', async (e) => {
           e.preventDefault();
@@ -221,6 +258,7 @@ export async function renderProyectosView() {
             { key: 'tipo', label: 'Tipo', render: (r) => esc(TIPO_LABEL[r.tipo] || r.tipo) },
             { key: 'estado', label: 'Estado', render: (r) => `<span class="badge ${ESTADO_BADGE[r.estado] || 'badge-muted'}">${esc(r.estado)}</span>` },
             { key: 'responsable_nombre', label: 'Responsable' },
+            { key: 'categoria_cct_nombre', label: 'Categoría CCT', render: (r) => r.categoria_cct_nombre ? `<div><strong>${esc(r.categoria_cct_nombre)}</strong>${Number(r.costo_hora_cct) > 0 ? `<div class="muted">${fmtMoney(r.costo_hora_cct)}/h</div>` : ''}</div>` : '-' },
             { key: 'avance_pct', label: 'Avance', align: 'right', render: (r) => `${r.tareas_completadas || 0}/${r.tareas_total || 0} (${r.avance_pct || 0}%)` },
             { key: 'horas_reales', label: 'Horas', align: 'right', render: (r) => `${fmtNum(r.horas_reales || 0, 1)}${r.presupuesto_horas ? ` / ${fmtNum(r.presupuesto_horas, 0)}h` : 'h'}` },
             { key: 'fecha_fin_estimada', label: 'Entrega Est.', render: (r) => (r.fecha_fin_estimada ? fmtDate(r.fecha_fin_estimada) : '-') },
@@ -272,9 +310,10 @@ export async function renderProyectosView() {
 export async function renderNuevoProyectoView() {
   const root = document.getElementById('app-view');
   if (!root) return;
-  const [responsables, contactos] = await Promise.all([
+  const [responsables, contactos, conveniosCct] = await Promise.all([
     api('/api/tareas/responsables').catch(() => []),
     api('/api/contactos?limit=200').catch(() => []),
+    api('/api/nomina/convenios').catch(() => []),
   ]);
 
   mountPageView(root, {
@@ -288,7 +327,7 @@ export async function renderNuevoProyectoView() {
         <div class="card-header">
           <h2>Datos del Proyecto</h2>
         </div>
-        ${buildProyectoFormHtml({ responsables, contactos, formId: 'form-nuevo-proyecto' })}
+        ${buildProyectoFormHtml({ responsables, contactos, conveniosCct, formId: 'form-nuevo-proyecto' })}
         <div class="card-body">
           <div class="actions">
             <a href="/proyectos" data-link class="btn secondary">Cancelar</a>
@@ -298,6 +337,7 @@ export async function renderNuevoProyectoView() {
       </div>
     `,
     onAfterMount: () => {
+      mountProyectoCctCascade(root.querySelector('#form-nuevo-proyecto'), conveniosCct);
       root.querySelector('input[name="nombre"]')?.focus();
       root.querySelector('#form-nuevo-proyecto')?.addEventListener('submit', async (e) => {
         e.preventDefault();

@@ -353,6 +353,8 @@ export async function renderProyectoDetalleView(proyectoId) {
                 <div><span class="muted">Entrega Est.</span><strong>${pry.fecha_fin_estimada ? fmtDate(pry.fecha_fin_estimada) : '-'}</strong></div>
                 <div><span class="muted">Presupuesto Horas</span><strong>${fmtNum(pry.presupuesto_horas || 0, 1)} h</strong></div>
                 <div><span class="muted">Presupuesto ($)</span><strong>${fmtMoney(pry.presupuesto_monto || 0)}</strong></div>
+                <div><span class="muted">Convenio CCT</span><strong>${esc(pry.convenio_cct_nombre || 'Sin convenio')}</strong></div>
+                <div><span class="muted">Categoría CCT</span><strong>${pry.categoria_cct_nombre ? `${esc(pry.categoria_cct_nombre)}${Number(pry.costo_hora_cct) > 0 ? ` · ${fmtMoney(pry.costo_hora_cct)}/h` : ''}` : 'Sin categoría'}</strong></div>
               </div>
               ${pry.descripcion ? `<div class="card-body"><p class="muted">${esc(pry.descripcion)}</p></div>` : ''}
             </div>
@@ -684,7 +686,7 @@ export async function renderProyectoDetalleView(proyectoId) {
               <div class="card-header">
                 <h2>Control de Rentabilidad y Facturación</h2>
                 ${rent.horas_facturables_pendientes > 0
-                  ? `<button type="button" class="btn btn-sm btn-primary" id="btn-pry-facturar-horas">Facturar ${fmtNum(rent.horas_facturables_pendientes, 1)} h pendientes</button>`
+                  ? `<button type="button" class="btn btn-primary" id="btn-pry-facturar-horas">Facturar ${fmtNum(rent.horas_facturables_pendientes, 1)} h pendientes</button>`
                   : ''}
               </div>
               <div class="kv-grid">
@@ -694,6 +696,7 @@ export async function renderProyectoDetalleView(proyectoId) {
                 <div><span class="muted">Margen Estimado</span><strong>${fmtMoney(rent.margen_estimado || 0)}</strong></div>
                 <div><span class="muted">Hs. Facturables Pendientes</span><strong>${fmtNum(rent.horas_facturables_pendientes || 0, 1)} h</strong></div>
                 <div><span class="muted">Hs. Ya Facturadas</span><strong>${fmtNum(rent.horas_facturadas || 0, 1)} h</strong></div>
+                <div><span class="muted">Tarifa CCT</span><strong>${Number(rent.costo_hora_cct) > 0 ? `${fmtMoney(rent.costo_hora_cct)}/h` : '-'}</strong></div>
               </div>
             </div>
             <div class="card">
@@ -709,9 +712,12 @@ export async function renderProyectoDetalleView(proyectoId) {
                 bodyHtml: `
                   <form id="form-fact-horas" class="form-grid">
                     <label class="full">
-                      <span>Tarifa por hora ($) *</span>
-                      <input type="number" name="tarifa_hora" step="0.01" min="1" required placeholder="Ej: 15000" />
+                      <span>Tarifa por hora ($) · opcional</span>
+                      <input type="number" name="tarifa_hora" step="0.01" min="0" placeholder="${Number(rent.costo_hora_cct) > 0 ? `Vacío = tarifa CCT (${fmtMoney(rent.costo_hora_cct)}/h)` : 'Ej: 15000'}" />
                     </label>
+                    ${Number(rent.costo_hora_cct) > 0
+                      ? `<p class="muted text-sm full">Si lo dejás vacío, facturamos con la escala CCT del proyecto (${fmtMoney(rent.costo_hora_cct)}/h).</p>`
+                      : '<p class="muted text-sm full">Este proyecto no tiene tarifa CCT: indicá una tarifa por hora.</p>'}
                   </form>
                 `,
                 footerHtml: `
@@ -725,13 +731,16 @@ export async function renderProyectoDetalleView(proyectoId) {
                   fel.querySelector('input[name="tarifa_hora"]')?.focus();
                   fel.querySelector('#form-fact-horas')?.addEventListener('submit', async (ev) => {
                     ev.preventDefault();
-                    const tarifa = Number(new FormData(ev.target).get('tarifa_hora'));
+                    const tarifaRaw = new FormData(ev.target).get('tarifa_hora');
+                    const tarifa = Number(tarifaRaw || 0);
                     try {
                       const res = await api(`/api/proyectos/${id}/facturar-horas`, {
                         method: 'POST',
-                        body: JSON.stringify({ tarifa_hora: tarifa }),
+                        body: JSON.stringify(tarifa > 0 ? { tarifa_hora: tarifa } : {}),
                       });
-                      toast(`Borrador de venta #${res.venta_id} generado`);
+                      toast(res.fuente_tarifa === 'cct'
+                        ? `Borrador de venta #${res.venta_id} generado con tarifa CCT (${fmtMoney(res.tarifa_hora)}/h)`
+                        : `Borrador de venta #${res.venta_id} generado`);
                       fclean();
                       await draw();
                     } catch (err) {

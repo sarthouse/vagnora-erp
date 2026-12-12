@@ -32,6 +32,8 @@ export const PROYECTOS_MODELS = {
       fecha_fin_real: { type: 'TEXT', default: '' },
       presupuesto_horas: { type: 'REAL', notNull: true, default: 0 },
       presupuesto_monto: { type: 'REAL', notNull: true, default: 0 },
+      convenio_cct_id: { type: 'INTEGER', references: 'convenios_cct(id)', onDelete: 'SET NULL' },
+      categoria_cct_id: { type: 'INTEGER', references: 'cct_categorias(id)', onDelete: 'SET NULL' },
       color: { type: 'TEXT', default: '' },
       crm_oportunidad_id: { type: 'INTEGER' },
     },

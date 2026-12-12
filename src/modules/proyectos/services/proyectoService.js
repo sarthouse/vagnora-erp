@@ -2,6 +2,7 @@ import { BaseRepository } from '../../../core/BaseRepository.js';
 import { createStateMachine, ESTADOS_PROYECTO, ESTADOS_HITO, ESTADOS_TAREA } from '../../../core/stateMachine.js';
 import { MODELS } from '../../../db/models.js';
 import { applyListOptions } from '../../../routes/http.js';
+import { defaultCctService } from '../../rrhh/services/cctService.js';
 
 export const PROYECTO_SM = createStateMachine({
   [ESTADOS_PROYECTO.PLANIFICADO]: [ESTADOS_PROYECTO.EN_CURSO, ESTADOS_PROYECTO.CANCELADO],
@@ -34,6 +35,63 @@ export class ProyectoService {
     this.hitoRepo = deps.hitoRepo || new BaseRepository({ model: MODELS.proyecto_hitos });
     this.tareaRepo = deps.tareaRepo || new BaseRepository({ model: MODELS.tareas });
     this.tiempoRepo = deps.tiempoRepo || new BaseRepository({ model: MODELS.tarea_tiempos });
+    this.cctService = deps.cctService || defaultCctService;
+  }
+
+  /** Valida convenio/categoría CCT del proyecto y deriva el convenio desde la categoría. */
+  _resolverCctProyecto(b = {}, ex = null) {
+    const convExplicit = b.convenio_cct_id !== undefined;
+    const catExplicit = b.categoria_cct_id !== undefined;
+    let convenioId = convExplicit ? toId(b.convenio_cct_id) : toId(ex?.convenio_cct_id);
+    let categoriaId = catExplicit ? toId(b.categoria_cct_id) : toId(ex?.categoria_cct_id);
+
+    if (categoriaId) {
+      const cat = this.cctService.categorias.findById(Number(categoriaId));
+      if (!cat) throw badRequest('La categoría CCT indicada no existe.');
+      if (catExplicit) {
+        if (convenioId && Number(cat.convenio_id) !== Number(convenioId)) {
+          throw badRequest('La categoría CCT no pertenece al convenio indicado.');
+        }
+      } else if (!convenioId || Number(cat.convenio_id) !== Number(convenioId)) {
+        // Categoría heredada que ya no acompaña a un convenio cambiado/limpiado: se suelta.
+        if (convExplicit) categoriaId = null;
+      }
+      if (categoriaId) convenioId = Number(cat.convenio_id);
+    }
+    if (convenioId && !this.cctService.convenios.findById(Number(convenioId))) {
+      throw badRequest('El convenio CCT indicado no existe.');
+    }
+    return { convenio_cct_id: convenioId || null, categoria_cct_id: categoriaId || null };
+  }
+
+  /** Costo por hora CCT de una categoría en un período YYYY-MM (básico de escala / 200). */
+  costoHoraCct({ categoria_cct_id = null, periodo = '' } = {}) {
+    if (!categoria_cct_id) return 0;
+    return this.cctService.costoHoraCategoria(Number(categoria_cct_id), String(periodo || '').slice(0, 7));
+  }
+
+  /** Costo por hora CCT del proyecto; por defecto, escala vigente a su fecha de inicio. */
+  costoHoraProyecto(pry = {}, periodo = '') {
+    return this.costoHoraCct({
+      categoria_cct_id: pry?.categoria_cct_id || null,
+      periodo: periodo || String(pry?.fecha_inicio || '').slice(0, 7),
+    });
+  }
+
+  /**
+   * Presupuesto monetario: si no se tipeó monto (> 0) y hay horas + categoría CCT,
+   * se calcula con la escala vigente a la fecha de inicio del proyecto.
+   */
+  _presupuestoMontoCct({ presupuesto_monto = 0, presupuesto_horas = 0, categoria_cct_id = null, fecha_inicio = '' } = {}) {
+    const monto = num(presupuesto_monto);
+    if (monto > 0) return monto;
+    const horas = num(presupuesto_horas);
+    if (!horas || !categoria_cct_id) return 0;
+    const costoHora = this.costoHoraCct({
+      categoria_cct_id,
+      periodo: String(fecha_inicio || '').slice(0, 7),
+    });
+    return round2(horas * costoHora);
   }
 
   _tareasDe(proyectoId) {
@@ -66,9 +124,18 @@ export class ProyectoService {
 
   listProyectos({ estado, tipo, responsable_id, q, pagination = null, customFields = null } = {}) {
     const qb = this.proyectoRepo.query('p')
-      .select('p.*', "COALESCE(u.nombre, 'Sin asignar') as responsable_nombre", "COALESCE(c.nombre, '') as contacto_nombre")
+      .select(
+        'p.*',
+        "COALESCE(u.nombre, 'Sin asignar') as responsable_nombre",
+        "COALESCE(c.nombre, '') as contacto_nombre",
+        "COALESCE(cv.nombre, '') as convenio_cct_nombre",
+        "COALESCE(cat.nombre, '') as categoria_cct_nombre",
+        "COALESCE(cat.codigo, '') as categoria_cct_codigo",
+      )
       .leftJoin('usuarios', 'u', 'u.id', 'p.responsable_id')
       .leftJoin('contactos', 'c', 'c.id', 'p.contacto_id')
+      .leftJoin('convenios_cct', 'cv', 'cv.id', 'p.convenio_cct_id')
+      .leftJoin('cct_categorias', 'cat', 'cat.id', 'p.categoria_cct_id')
       .orderBy('p.id', 'DESC');
     if (estado) qb.where('p.estado', estado);
     if (tipo) qb.where('p.tipo', tipo);
@@ -76,7 +143,7 @@ export class ProyectoService {
     let rows = qb.all();
     if (q && String(q).trim()) {
       const term = String(q).trim().toLowerCase();
-      rows = rows.filter((r) => `${r.codigo} ${r.nombre} ${r.contacto_nombre}`.toLowerCase().includes(term));
+      rows = rows.filter((r) => `${r.codigo} ${r.nombre} ${r.contacto_nombre} ${r.convenio_cct_nombre} ${r.categoria_cct_nombre}`.toLowerCase().includes(term));
     }
     if (!rows.length) return applyListOptions(rows, { pagination, customFields });
     const ids = rows.map((r) => r.id);
@@ -84,9 +151,10 @@ export class ProyectoService {
     const tiempos = this.tiempoRepo.query().whereIn('proyecto_id', ids).all();
     const mapped = rows.map((r) => ({
       ...r,
+      costo_hora_cct: this.costoHoraProyecto(r),
       ...this.calcularMetricas(tareas.filter((t) => t.proyecto_id === r.id), tiempos.filter((t) => t.proyecto_id === r.id), r.presupuesto_horas),
     }));
-    return applyListOptions(mapped, { pagination, customFields, searchFields: ['codigo', 'nombre', 'contacto_nombre'] });
+    return applyListOptions(mapped, { pagination, customFields, searchFields: ['codigo', 'nombre', 'contacto_nombre', 'convenio_cct_nombre', 'categoria_cct_nombre'] });
   }
 
   getProyecto(id) {
@@ -111,6 +179,9 @@ export class ProyectoService {
     return this.proyectoRepo.transaction(() => {
       const codigo = String(b.codigo || '').trim() || this._siguienteCodigo();
       if (this.proyectoRepo.query().where('codigo', codigo).first()) throw badRequest(`Ya existe un proyecto con el código ${codigo}.`);
+      const cct = this._resolverCctProyecto(b);
+      const fechaInicio = cut10(b.fecha_inicio) || hoyIso();
+      const presupuestoHoras = num(b.presupuesto_horas);
       const payload = {
         codigo,
         nombre,
@@ -119,11 +190,18 @@ export class ProyectoService {
         estado: ESTADOS_PROYECTO.PLANIFICADO,
         responsable_id: toId(b.responsable_id) || user?.id || null,
         contacto_id: toId(b.contacto_id),
-        fecha_inicio: cut10(b.fecha_inicio) || hoyIso(),
+        fecha_inicio: fechaInicio,
         fecha_fin_estimada: cut10(b.fecha_fin_estimada),
         fecha_fin_real: '',
-        presupuesto_horas: num(b.presupuesto_horas),
-        presupuesto_monto: num(b.presupuesto_monto),
+        presupuesto_horas: presupuestoHoras,
+        presupuesto_monto: this._presupuestoMontoCct({
+          presupuesto_monto: b.presupuesto_monto,
+          presupuesto_horas: presupuestoHoras,
+          categoria_cct_id: cct.categoria_cct_id,
+          fecha_inicio: fechaInicio,
+        }),
+        convenio_cct_id: cct.convenio_cct_id,
+        categoria_cct_id: cct.categoria_cct_id,
         color: String(b.color || ''),
       };
       this.proyectoRepo.validate(payload);
@@ -142,6 +220,9 @@ export class ProyectoService {
       if (nuevoCodigo !== ex.codigo && this.proyectoRepo.query().where('codigo', nuevoCodigo).first()) {
         throw badRequest(`Ya existe un proyecto con el código ${nuevoCodigo}.`);
       }
+      const cct = this._resolverCctProyecto(b, ex);
+      const fechaInicio = pick('fecha_inicio', cut10(b.fecha_inicio));
+      const presupuestoHoras = pick('presupuesto_horas', num(b.presupuesto_horas));
       const payload = {
         codigo: nuevoCodigo,
         nombre: b.nombre !== undefined ? (String(b.nombre).trim() || ex.nombre) : ex.nombre,
@@ -150,11 +231,18 @@ export class ProyectoService {
         estado: nextEstado,
         responsable_id: pick('responsable_id', toId(b.responsable_id)),
         contacto_id: pick('contacto_id', toId(b.contacto_id)),
-        fecha_inicio: pick('fecha_inicio', cut10(b.fecha_inicio)),
+        fecha_inicio: fechaInicio,
         fecha_fin_estimada: pick('fecha_fin_estimada', cut10(b.fecha_fin_estimada)),
         fecha_fin_real: nextEstado === ESTADOS_PROYECTO.COMPLETADO ? (ex.fecha_fin_real || hoyIso()) : '',
-        presupuesto_horas: pick('presupuesto_horas', num(b.presupuesto_horas)),
-        presupuesto_monto: pick('presupuesto_monto', num(b.presupuesto_monto)),
+        presupuesto_horas: presupuestoHoras,
+        presupuesto_monto: this._presupuestoMontoCct({
+          presupuesto_monto: b.presupuesto_monto !== undefined ? b.presupuesto_monto : ex.presupuesto_monto,
+          presupuesto_horas: presupuestoHoras,
+          categoria_cct_id: cct.categoria_cct_id,
+          fecha_inicio: fechaInicio,
+        }),
+        convenio_cct_id: cct.convenio_cct_id,
+        categoria_cct_id: cct.categoria_cct_id,
         color: pick('color', String(b.color || '')),
       };
       this.proyectoRepo.validate(payload, { partial: true });
