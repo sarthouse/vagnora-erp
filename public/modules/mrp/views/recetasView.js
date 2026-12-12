@@ -44,23 +44,8 @@ export async function renderRecetasView() {
     renderDataTable(root.querySelector('#recetas-table-wrap'), {
       rows: filtered,
       exportFilename: `recetas_${new Date().toISOString().slice(0, 10)}.csv`,
-      bulkActions: [
-        {
-          id: 'eliminar',
-          label: 'Eliminar seleccionadas',
-          variant: 'danger',
-          confirm: (sel) => `¿Eliminar ${sel.length} receta(s) seleccionada(s)?`,
-          onClick: async (sel) => {
-            let ok = 0; let errs = 0;
-            for (const r of sel) {
-              try { await api(`/api/recetas/${r.id}`, { method: 'DELETE' }); ok++; }
-              catch { errs++; }
-            }
-            toast(`${ok} receta(s) eliminada(s)${errs ? `, ${errs} con error` : ''}`, errs > 0 && ok === 0);
-            await renderRecetasView();
-          },
-        },
-      ],
+      // Sin bulk de eliminación a propósito: el borrado es individual y solo
+      // para recetas no activas (guarda de la acción por fila).
       emptyText: recetas.length === 0
         ? 'Todavía no hay recetas cargadas. Creá una nueva receta para definir los insumos de tus productos.'
         : 'No se encontraron recetas con ese filtro.',

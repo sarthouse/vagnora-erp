@@ -282,23 +282,8 @@ export async function renderContactosView() {
       tableKey: 'contactos_v2',
       emptyText: 'No hay contactos para mostrar.',
       exportFilename: `contactos_${new Date().toISOString().slice(0, 10)}.csv`,
-      bulkActions: [
-        {
-          id: 'eliminar',
-          label: 'Eliminar seleccionados',
-          variant: 'danger',
-          confirm: (sel) => `¿Eliminar ${sel.length} contacto(s) seleccionado(s)?`,
-          onClick: async (sel) => {
-            let ok = 0; let errs = 0;
-            for (const c of sel) {
-              try { await api(`/api/contactos/${c.id}`, { method: 'DELETE' }); ok++; }
-              catch { errs++; }
-            }
-            toast(`${ok} contacto(s) eliminado(s)${errs ? `, ${errs} con error` : ''}`, errs > 0 && ok === 0);
-            await renderContactosView();
-          },
-        },
-      ],
+      // Sin bulk de eliminación a propósito: el borrado es individual y con
+      // guarda (solo contactos sin saldo), igual que en las demás fichas de datos maestros.
       columns: [
         ...withCustomFieldColumns('contactos', [
           {

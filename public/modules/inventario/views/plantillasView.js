@@ -76,23 +76,8 @@ export async function renderPlantillasView() {
         { key: 'tipo', label: 'Tipo', emptyLabel: 'Sin tipo' },
         { key: 'proveedor_nombre', label: 'Proveedor', emptyLabel: 'Sin proveedor' },
       ],
-      bulkActions: [
-        {
-          id: 'eliminar',
-          label: 'Eliminar seleccionados',
-          variant: 'danger',
-          confirm: (sel) => `¿Eliminar ${sel.length} producto(s) seleccionado(s)?`,
-          onClick: async (sel) => {
-            let ok = 0; let errs = 0;
-            for (const p of sel) {
-              try { await api(`/api/plantillas/${p.id}`, { method: 'DELETE' }); ok++; }
-              catch { errs++; }
-            }
-            toast(`${ok} producto(s) eliminado(s)${errs ? `, ${errs} con error` : ''}`, errs > 0 && ok === 0);
-            await renderPlantillasView();
-          },
-        },
-      ],
+      // Sin bulk de eliminación a propósito: el borrado es individual y solo
+      // para productos sin stock (guarda de la acción por fila).
       columns: [
         ...withCustomFieldColumns('producto_plantillas', [
           {

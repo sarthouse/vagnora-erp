@@ -178,7 +178,7 @@ export async function renderFlujoCajaView() {
             <h2>Gastos e Ingresos Recurrentes / Estimados</h2>
             <span class="muted text-sm">Alquileres, sueldos, servicios fijos o ingresos estimados que alimentan las semanas proyectadas.</span>
           </div>
-          <button type="button" id="btn-fc-new-proy" class="btn btn-primary btn-sm">+ Nueva Proyección</button>
+          <button type="button" id="btn-fc-new-proy" class="btn btn-sm">+ Nueva Proyección</button>
         </div>
         <div id="fc-proy-table"></div>
       </div>
