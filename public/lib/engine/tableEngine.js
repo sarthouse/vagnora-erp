@@ -229,6 +229,7 @@ function renderColPickerMenuHtml(toggleableCols, hiddenCols) {
 }
 
 let activeColMenuCleanup = null;
+let activeColMenuReposition = null;
 
 function bindHeaderColumnPicker(triggerBtn, menuEl, { hiddenCols, onToggle, onReset }) {
   if (!triggerBtn || !menuEl) return;
@@ -236,6 +237,7 @@ function bindHeaderColumnPicker(triggerBtn, menuEl, { hiddenCols, onToggle, onRe
   const closeMenu = () => {
     menuEl.hidden = true;
     if (activeColMenuCleanup === closeMenu) activeColMenuCleanup = null;
+    if (activeColMenuReposition === positionMenu) activeColMenuReposition = null;
   };
 
   const positionMenu = () => {
@@ -257,8 +259,10 @@ function bindHeaderColumnPicker(triggerBtn, menuEl, { hiddenCols, onToggle, onRe
     if (willOpen) {
       positionMenu();
       activeColMenuCleanup = closeMenu;
+      activeColMenuReposition = positionMenu;
     } else {
       activeColMenuCleanup = null;
+      activeColMenuReposition = null;
     }
   });
 
@@ -290,8 +294,11 @@ function bindHeaderColumnPicker(triggerBtn, menuEl, { hiddenCols, onToggle, onRe
     }, { signal });
     window.addEventListener('scroll', (e) => {
       if (e.target && typeof e.target.closest === 'function' && e.target.closest('[data-ve-col-menu]')) return;
-      activeColMenuCleanup?.();
+      activeColMenuReposition?.();
     }, { capture: true, signal });
+    window.addEventListener('resize', () => {
+      activeColMenuReposition?.();
+    }, { signal });
   }
 }
 
