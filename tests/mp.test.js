@@ -964,3 +964,81 @@ test('Mercado Pago: gasto desde egreso crea Pago con plan publicidad y advierte 
     assert.throws(() => svc.crearCobroDesdePago(egresoId, { venta_id: 1 }), /egreso\/gasto/);
   });
 });
+
+test('Mercado Pago: cobro online crea preferencia con items con IVA y guarda el link en la venta', async () => {
+  await withIsolatedDb(async () => {
+    saveMpConfig({
+      nombre_cuenta: 'Cuenta Principal',
+      access_token: 'APP_USR-token-cobro-online',
+      activo: 1,
+      url_notificacion: 'https://example.com/mp/notificaciones',
+    });
+
+    const contactoRepo = new BaseRepository({ model: MODELS.contactos });
+    const clienteId = contactoRepo.create({ nombre: 'Cliente Cobro Online', email: 'cliente@test.com' });
+    const ventaRepo = new BaseRepository({ model: MODELS.ventas });
+    const lineaRepo = new BaseRepository({ model: MODELS.venta_lineas });
+    const ventaId = ventaRepo.create({
+      fecha: '2026-12-10',
+      numero: 'FA-B 0001-00000077',
+      contacto_id: clienteId,
+      tipo_comprobante: 'FA-B',
+      estado: 'Confirmada',
+      neto: 10000,
+      iva_monto: 2100,
+      total: 12100,
+    });
+    lineaRepo.create({
+      venta_id: ventaId,
+      descripcion: 'Bota Moto',
+      cantidad: 1,
+      precio_unitario: 10000,
+      alicuota_iva: 21,
+    });
+
+    const llamadas = [];
+    const fetchImpl = async (url, opts = {}) => {
+      llamadas.push({ url: String(url), opts });
+      return new Response(JSON.stringify({
+        id: 'pref-123',
+        init_point: 'https://mpago.la/link-cobro-123',
+        sandbox_init_point: 'https://sandbox.mpago.la/link-cobro-123',
+      }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+    };
+    const svc = new MercadoPagoService({ fetchImpl, sleepImpl: async () => {} });
+
+    const res = await svc.crearPreferenciaPagoMp(ventaId);
+    assert.equal(res.preference_id, 'pref-123');
+    assert.equal(res.init_point, 'https://mpago.la/link-cobro-123');
+
+    const ventaTras = ventaRepo.findById(ventaId);
+    assert.equal(ventaTras.mp_preference_id, 'pref-123');
+    assert.equal(ventaTras.mp_link_pago, 'https://mpago.la/link-cobro-123');
+
+    assert.equal(llamadas.length, 1);
+    assert.ok(llamadas[0].url.includes('/checkout/preferences'));
+    const body = JSON.parse(llamadas[0].opts.body);
+    assert.equal(body.external_reference, 'FA-B 0001-00000077');
+    assert.equal(body.notification_url, 'https://example.com/mp/notificaciones');
+    assert.equal(body.items.length, 1);
+    assert.equal(body.items[0].title, 'Bota Moto');
+    assert.equal(body.items[0].unit_price, 12100);
+
+    const borradorId = ventaRepo.create({
+      fecha: '2026-12-10',
+      numero: 'FA-B 0001-00000078',
+      contacto_id: clienteId,
+      tipo_comprobante: 'FA-B',
+      estado: 'Borrador',
+      total: 5000,
+    });
+    lineaRepo.create({
+      venta_id: borradorId,
+      descripcion: 'Bota Moto',
+      cantidad: 1,
+      precio_unitario: 5000,
+      alicuota_iva: 0,
+    });
+    await assert.rejects(() => svc.crearPreferenciaPagoMp(borradorId), /confirmadas o entregadas/);
+  });
+});

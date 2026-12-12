@@ -625,6 +625,13 @@ export async function renderVentaFormView({ id } = {}) {
         label: 'Trazabilidad y Cobros',
         html: `
           ${renderComprobanteTrazabilidadCard({ doc: v, ops: opsVenta, pendingStates: DRAFT_VENTA_STATES })}
+          <div class="card mb-md">
+            <h3 class="ve-doc-sheet-title mb-sm">Cobro online con Mercado Pago</h3>
+            <p class="muted text-sm">Generá un link de pago por el saldo de esta venta y compartilo con el cliente. Cuando paga, la acreditación aparece en Mercado Pago y se concilia contra esta venta.</p>
+            <div id="vta-mp-host">
+              ${v.mp_link_pago ? `<div class="ve-doc-extra-actions"><a class="btn btn-primary btn-sm" href="${esc(v.mp_link_pago)}" target="_blank" rel="noopener">Abrir link de pago</a> <button type="button" class="btn btn-sm" id="btn-vta-mp-copy">Copiar link</button> <button type="button" class="btn btn-sm" id="btn-vta-mp-nuevo">Generar uno nuevo</button></div>` : `<button type="button" class="btn btn-primary btn-sm" id="btn-vta-mp-crear">Generar link de pago</button>`}
+            </div>
+          </div>
           <div id="vta-cobros-card" class="card sx-a005fc"></div>
         `,
       },
@@ -915,6 +922,33 @@ export async function renderVentaFormView({ id } = {}) {
               if (cb) await printReciboCobro({ cobro: cb, venta: v });
             },
             onDone: () => renderVentaFormView({ id }),
+          });
+
+          const mpHost = root.querySelector('#vta-mp-host');
+          const generarLinkMp = async (btnEl) => {
+            await withButtonLock(btnEl, 'Generando link...', async () => {
+              try {
+                const res = await api(`/api/mercadopago/ventas/${id}/crear-preferencia`, { method: 'POST', body: '{}' });
+                const link = res?.init_point || '';
+                v.mp_link_pago = link;
+                toast('Link de pago generado');
+                if (mpHost && link) {
+                  mpHost.innerHTML = `<div class="ve-doc-extra-actions"><a class="btn btn-primary btn-sm" href="${esc(link)}" target="_blank" rel="noopener">Abrir link de pago</a> <button type="button" class="btn btn-sm" id="btn-vta-mp-copy">Copiar link</button> <button type="button" class="btn btn-sm" id="btn-vta-mp-nuevo">Generar uno nuevo</button></div>`;
+                }
+              } catch (err) { toast(err.message, true); }
+            });
+          };
+          mpHost?.addEventListener('click', async (e) => {
+            const btn = e.target.closest?.('button');
+            if (!btn) return;
+            if (btn.id === 'btn-vta-mp-copy') {
+              try {
+                await navigator.clipboard.writeText(v.mp_link_pago || '');
+                toast('Link de pago copiado');
+              } catch { toast(v.mp_link_pago || '', true); }
+            } else if (btn.id === 'btn-vta-mp-crear' || btn.id === 'btn-vta-mp-nuevo') {
+              await generarLinkMp(btn);
+            }
           });
         }
 

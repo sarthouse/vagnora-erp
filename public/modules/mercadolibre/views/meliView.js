@@ -175,6 +175,7 @@ export async function renderMeliView() {
             <span class="muted text-sm">Ventas sincronizadas desde Mercado Libre, vinculadas a Ventas y Cobros.</span>
           </div>
           <div class="actions">
+            <button type="button" class="btn btn-secondary" id="meli-btn-retry-errors">Reprocesar errores</button>
             <button type="button" class="btn btn-secondary" id="meli-btn-polling">Sincronizar Ventas Ahora</button>
           </div>
         </div>
@@ -299,6 +300,10 @@ export async function renderMeliView() {
           <label>Frecuencia de consulta en minutos
             <input type="number" min="1" name="polling_intervalo_min" value="${esc(String(config.polling_intervalo_min || 5))}" />
           </label>
+          <label>Traer pedidos desde
+            <input type="date" name="fecha_corte_historico" value="${esc(String(config.fecha_corte_historico || '').slice(0, 10))}" />
+            <span class="muted text-sm">Los pedidos anteriores a esta fecha se guardan como histórico: no generan venta, cobro ni movimiento de stock.</span>
+          </label>
           <label>Depósito Stock
             <select name="ubicacion_stock_id">
               <option value="">-- Todos los depósitos --</option>
@@ -335,6 +340,7 @@ export async function renderMeliView() {
           <label class="checkbox-label"><input type="checkbox" name="auto_crear_cobros" ${Number(config.auto_crear_cobros) ? 'checked' : ''} /> Registrar Cobro Automático</label>
           ${config.advertencia_doble_cobro_mp ? '<div class="full"><span class="badge badge-warn">Mercado Pago también crea cobros automáticos: pueden duplicarse</span></div>' : ''}
           <label class="checkbox-label"><input type="checkbox" name="sync_stock_auto" ${Number(config.sync_stock_auto) ? 'checked' : ''} /> Actualizar stock al vender</label>
+          <label class="checkbox-label"><input type="checkbox" name="modo_mock" ${Number(config.modo_mock) ? 'checked' : ''} /> Modo de prueba</label>
           <div class="full modal-footer">
             <button type="submit" class="btn btn-primary">Guardar Configuración</button>
           </div>
@@ -839,6 +845,9 @@ export async function renderMeliView() {
             ? `Sincronización completa: ${res.count || 0} órdenes revisadas, ${res.created} ventas nuevas`
             : 'Ventas sincronizadas desde Mercado Libre'
         ));
+        runAction('#meli-btn-retry-errors', '/api/meli/ordenes/reprocesar-errores', {}, (res) => (
+          typeof res?.fixed === 'number' ? `Reproceso ejecutado: ${res.fixed} de ${res.retried} órdenes recuperadas` : 'Reproceso de errores ejecutado'
+        ));
         runAction('#meli-btn-imp-pubs', '/api/meli/sync/publicaciones', {}, 'Publicaciones importadas');
         runAction('#meli-btn-sync-stock', '/api/meli/sync/stock', {}, 'Stock sincronizado con Mercado Libre');
         runAction('#meli-btn-sync-precios', '/api/meli/sync/precios', {}, 'Precios sincronizados con Mercado Libre');
@@ -893,6 +902,8 @@ export async function renderMeliView() {
                 redirect_uri: fd.get('redirect_uri'),
                 seller_id: fd.get('seller_id') ? Number(fd.get('seller_id')) : null,
                 polling_intervalo_min: Number(fd.get('polling_intervalo_min') || 5),
+                fecha_corte_historico: fd.get('fecha_corte_historico') || '',
+                modo_mock: form.querySelector('[name="modo_mock"]').checked ? 1 : 0,
                 ubicacion_stock_id: fd.get('ubicacion_stock_id') ? Number(fd.get('ubicacion_stock_id')) : null,
                 lista_precio_id: fd.get('lista_precio_id') ? Number(fd.get('lista_precio_id')) : null,
                 diario_venta_id: fd.get('diario_venta_id') ? Number(fd.get('diario_venta_id')) : null,

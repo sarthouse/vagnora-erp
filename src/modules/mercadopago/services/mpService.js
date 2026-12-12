@@ -18,6 +18,7 @@ export const mpMovRepo = new BaseRepository({ model: MODELS.mp_movimientos });
 export const mpPagoRepo = new BaseRepository({ model: MODELS.mp_pagos });
 export const mpLogRepo = new BaseRepository({ model: MODELS.mp_sync_logs });
 export const mpVentaRepo = new BaseRepository({ model: MODELS.ventas });
+export const mpVentaLineaRepo = new BaseRepository({ model: MODELS.venta_lineas });
 export const mpMeliOrdenRepo = new BaseRepository({ model: MODELS.meli_ordenes });
 export const mpCobroRepo = new BaseRepository({ model: MODELS.cobros });
 export const mpPlanCuentaRepo = new BaseRepository({ model: MODELS.plan_cuentas });
@@ -672,6 +673,7 @@ export class MercadoPagoService {
     this.mpPagoRepo = deps.mpPagoRepo || mpPagoRepo;
     this.mpLogRepo = deps.mpLogRepo || mpLogRepo;
     this.mpVentaRepo = deps.mpVentaRepo || mpVentaRepo;
+    this.mpVentaLineaRepo = deps.mpVentaLineaRepo || mpVentaLineaRepo;
     this.mpMeliOrdenRepo = deps.mpMeliOrdenRepo || mpMeliOrdenRepo;
     this.mpCobroRepo = deps.mpCobroRepo || mpCobroRepo;
     this.mpPlanCuentaRepo = deps.mpPlanCuentaRepo || mpPlanCuentaRepo;
@@ -791,6 +793,9 @@ export class MercadoPagoService {
       auto_crear_cobros: body.auto_crear_cobros !== undefined
         ? (body.auto_crear_cobros ? 1 : 0)
         : (cur.auto_crear_cobros ?? 0),
+      url_notificacion: body.url_notificacion !== undefined
+        ? String(body.url_notificacion || '').trim()
+        : (cur.url_notificacion || ''),
       fecha_corte_historico: body.fecha_corte_historico !== undefined
         ? String(body.fecha_corte_historico || '').trim().slice(0, 10)
         : (cur.fecha_corte_historico || ''),
@@ -2176,6 +2181,65 @@ export class MercadoPagoService {
     };
   }
 
+  /**
+   * Crea una preferencia de Checkout Pro en Mercado Pago para cobrar una
+   * venta del ERP: ítems por línea (precio final con IVA), referencia
+   * externa = número de venta. Devuelve el link de pago.
+   */
+  async crearPreferenciaPagoMp(ventaId, { cuenta_id = null } = {}, user = null) {
+    const round2 = v => Number((Number(v) || 0).toFixed(2));
+    const venta = this.mpVentaRepo.findById(Number(ventaId));
+    if (!venta) throw new Error('Venta no encontrada.');
+    if (![ESTADOS_VENTA.CONFIRMADA, ESTADOS_VENTA.ENTREGADA].includes(venta.estado)) {
+      throw new Error('Solo se puede generar el link para ventas confirmadas o entregadas.');
+    }
+    let pendiente = Number(venta.total || 0);
+    try { pendiente = round2(pendiente - getFacturaImputado('ventas', venta.id)); } catch { /* sin imputaciones */ }
+    if (!(pendiente > 0.005)) throw new Error('La venta ya está cobrada: no tiene saldo pendiente.');
+
+    const cfg = this._configRow(cuenta_id || null);
+    const token = this._resolverToken(null, cfg?.id || null);
+
+    const lineas = this.mpVentaLineaRepo.query().where('venta_id', venta.id).orderBy('id', 'ASC').all();
+    const items = lineas
+      .map(l => ({
+        title: String(l.descripcion || 'Producto').slice(0, 120),
+        quantity: Math.max(1, Math.trunc(Number(l.cantidad || 1))),
+        unit_price: round2(Number(l.precio_unitario || 0) * (1 + Number(l.alicuota_iva || 0) / 100)),
+        currency_id: String(venta.moneda || 'ARS').toUpperCase(),
+      }))
+      .filter(it => it.unit_price > 0);
+    if (!items.length) throw new Error('La venta no tiene líneas vendibles para cobrar online.');
+
+    const contacto = venta.contacto_id ? this.mpContactoRepo.findById(venta.contacto_id) : null;
+    const preferencia = await this._fetchJson('/checkout/preferences', {
+      token,
+      method: 'POST',
+      body: {
+        items,
+        external_reference: String(venta.numero || venta.id),
+        ...(cfg?.url_notificacion ? { notification_url: cfg.url_notificacion } : {}),
+        ...(contacto?.email ? { payer: { email: contacto.email } } : {}),
+      },
+    });
+
+    const preferenceId = String(preferencia?.id || '');
+    const initPoint = String(preferencia?.init_point || preferencia?.sandbox_init_point || '');
+    this.mpVentaRepo.update(venta.id, { mp_preference_id: preferenceId, mp_link_pago: initPoint }, user);
+    this.logMpSync({
+      cuenta_id: cfg?.id || 0,
+      entidad: 'cobro_online',
+      referencia: String(venta.numero || venta.id),
+      mensaje: `Preferencia MP creada para la venta ${venta.numero || venta.id}: ${preferenceId}`,
+    });
+    return {
+      preference_id: preferenceId,
+      init_point: initPoint,
+      sandbox_init_point: String(preferencia?.sandbox_init_point || ''),
+      venta_id: venta.id,
+    };
+  }
+
   listarMovimientos({ categoria = null, sentido = null, search = '', desde = '', hasta = '', limit = 500, cuenta_id = null } = {}) {
     const q = this.mpMovRepo.query('mm');
     if (cuenta_id) q.where('mm.cuenta_id', Number(cuenta_id));
@@ -2325,6 +2389,10 @@ export function crearCobroDesdePagoMp(mpPagoId, opts, user) {
 
 export function crearGastoDesdeOperacionMp(mpPagoId, opts, user) {
   return defaultMercadoPagoService.crearGastoDesdeOperacionMp(mpPagoId, opts, user);
+}
+
+export async function crearPreferenciaPagoMp(ventaId, opts, user) {
+  return defaultMercadoPagoService.crearPreferenciaPagoMp(ventaId, opts, user);
 }
 
 export function getMpResumen(opts) {

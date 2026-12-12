@@ -302,6 +302,10 @@ export async function renderMpView() {
             <input type="date" name="fecha_corte_historico" value="${esc(String(config.fecha_corte_historico || '').slice(0, 10))}" />
             <span class="muted text-sm">Los movimientos anteriores a esta fecha se marcan como históricos.</span>
           </label>
+          <label>URL de notificación de pagos online
+            <input type="url" name="url_notificacion" value="${esc(config.url_notificacion || '')}" placeholder="https://tu-dominio.com/api/mercadopago/notificaciones" />
+            <span class="muted text-sm">Dirección pública que recibe el aviso cuando un cliente paga con el link de cobro. Dejala vacía si no usás cobro online.</span>
+          </label>
           <label class="checkbox-label"><input type="checkbox" name="activo" ${Number(config.activo) ? 'checked' : ''} /> Integración activa</label>
           <label class="checkbox-label"><input type="checkbox" name="auto_crear_cobros" ${Number(config.auto_crear_cobros) ? 'checked' : ''} /> Crear cobro automático al importar pagos con coincidencia exacta</label>
           ${config.advertencia_doble_cobro ? '<div class="full"><span class="badge badge-warn">Mercado Libre también tiene cobro automático activo: pueden duplicarse los cobros</span></div>' : ''}
@@ -1039,6 +1043,7 @@ export async function renderMpView() {
                   cuenta_tesoreria_id: fd.get('cuenta_tesoreria_id') ? Number(fd.get('cuenta_tesoreria_id')) : null,
                   metodo_pago_id: fd.get('metodo_pago_id') ? Number(fd.get('metodo_pago_id')) : null,
                   fecha_corte_historico: fd.get('fecha_corte_historico') || '',
+                  url_notificacion: fd.get('url_notificacion') || '',
                   activo: form.querySelector('[name="activo"]').checked ? 1 : 0,
                   auto_crear_cobros: form.querySelector('[name="auto_crear_cobros"]').checked ? 1 : 0,
                 }),

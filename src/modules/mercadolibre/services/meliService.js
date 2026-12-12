@@ -145,6 +145,8 @@ export function saveMeliConfig(b = {}, user = null) {
     sync_stock_auto: b.sync_stock_auto !== undefined ? (b.sync_stock_auto ? 1 : 0) : (cur.sync_stock_auto ?? 1),
     polling_activo: b.polling_activo !== undefined ? (b.polling_activo ? 1 : 0) : (cur.polling_activo ?? 0),
     polling_intervalo_min: b.polling_intervalo_min !== undefined ? Math.max(1, Number(b.polling_intervalo_min || 5)) : (cur.polling_intervalo_min ?? 5),
+    fecha_corte_historico: b.fecha_corte_historico !== undefined ? String(b.fecha_corte_historico || '').trim().slice(0, 10) : (cur.fecha_corte_historico || ''),
+    modo_mock: b.modo_mock !== undefined ? (b.modo_mock ? 1 : 0) : (cur.modo_mock ?? 0),
     activo: b.activo !== undefined ? (b.activo ? 1 : 0) : (cur.activo ?? 0),
   };
   if (b.client_secret !== undefined && !isMaskedValue(b.client_secret)) {
@@ -636,6 +638,10 @@ export function procesarOrdenMeli(order, { billingInfo = null, shipment = null, 
     else existingQ.where('tienda_id', tiendaId);
     const existing = existingQ.get();
     const shipCost = Number(shipment?.shipping_option?.cost ?? order.shipping?.cost ?? 0) || 0;
+    const corte = String(conf.fecha_corte_historico || '').trim().slice(0, 10);
+    const orderDay = String(order.date_created || '').slice(0, 10);
+    const esHistorico = Boolean(corte && orderDay && orderDay < corte);
+    const esMock = Boolean(Number(conf.modo_mock || 0) === 1);
     const ordenBase = {
       tienda_id: tiendaId,
       meli_order_id: Number(order.id),
@@ -652,6 +658,8 @@ export function procesarOrdenMeli(order, { billingInfo = null, shipment = null, 
       billing_info_json: JSON.stringify(billingInfo || {}),
       shipping_json: JSON.stringify(shipment || order.shipping || {}),
       raw_json: JSON.stringify(order),
+      es_historico: esHistorico ? 1 : 0,
+      es_mock: esMock ? 1 : 0,
       last_sync_at: nowIso(),
     };
 
@@ -664,6 +672,18 @@ export function procesarOrdenMeli(order, { billingInfo = null, shipment = null, 
         sync_estado: 'pendiente',
         sync_error: '',
       }, user);
+    }
+
+    if (esMock || esHistorico) {
+      meliOrdenRepo.update(ordenMirrorId, { sync_estado: esMock ? 'mock' : 'historico', sync_error: '' }, user);
+      return {
+        created: false,
+        orden_id: ordenMirrorId,
+        venta_id: existing?.venta_id || null,
+        cobro_id: existing?.cobro_id || null,
+        es_historico: esHistorico,
+        es_mock: esMock,
+      };
     }
 
     const status = String(order.status || '').toLowerCase();
@@ -847,6 +867,23 @@ export function procesarOrdenMeli(order, { billingInfo = null, shipment = null, 
   });
 }
 
+/** Reprocesa las órdenes espejo con sync_estado='error' (equivalente Woo). */
+export function reprocesarOrdenesErrorMeli(user = null, { tienda_id = null } = {}) {
+  const q = meliOrdenRepo.query().where('sync_estado', 'error');
+  if (tienda_id) q.where('tienda_id', Number(tienda_id));
+  const errRows = q.all();
+  let fixed = 0;
+  for (const row of errRows) {
+    try {
+      crearVentaDesdeOrdenMeli(row.id, user);
+      fixed++;
+    } catch (err) {
+      meliOrdenRepo.update(row.id, { sync_error: err.message }, user);
+    }
+  }
+  return { retried: errRows.length, fixed };
+}
+
 /** Crea (o reconcilia) la venta de una orden puntual desde su espejo guardado. */
 export async function crearVentaDesdeOrdenMeli(ordenMirrorId, user = null) {
   const mirror = meliOrdenRepo.findById(Number(ordenMirrorId));
@@ -873,10 +910,11 @@ export async function importarOrdenesMeli({ date_from = '', offset = 0, limit = 
   const sellerId = cfg.seller_id;
   if (!sellerId) throw new Error('Falta seller_id en la configuración de Mercado Libre.');
 
-  // Con filtro incremental paginamos por creación ascendente para que el cursor
-  // avance sin saltarse órdenes; sin filtro priorizamos las más recientes.
+  // Con filtro incremental paginamos por última actualización ascendente:
+  // el cursor es maxUpdated y el filtro usa el mismo campo, así una orden
+  // creada antes del checkpoint pero pagada/actualizada después no se pierde.
   const query = { seller: sellerId, sort: date_from ? 'date_asc' : 'date_desc', offset, limit };
-  if (date_from) query['order.date_created.from'] = date_from;
+  if (date_from) query['order.date_last_updated.from'] = date_from;
 
   const searchRes = await meliFetch('/orders/search', { cfg, query });
   const resultsCrudos = Array.isArray(searchRes?.results) ? searchRes.results : [];
@@ -1062,19 +1100,24 @@ export async function runMeliPollingCycleForCurrentDb({ force = false } = {}) {
       let storeCount = 0;
       let storeCreated = 0;
       let storeErrors = 0;
-      let maxCreated = cfg.ultimo_sync_ordenes_at || '';
+      let maxUpdated = cfg.ultimo_sync_ordenes_at || '';
 
       while (true) {
         const res = await importarOrdenesMeli({ date_from: dateFrom, offset, limit: 50, tienda_id: t.id });
         storeCount += res.count;
         storeCreated += res.created;
         storeErrors += res.errors;
-        if (toEpoch(res.maxCreated) > toEpoch(maxCreated)) maxCreated = res.maxCreated;
+        if (toEpoch(res.maxUpdated) > toEpoch(maxUpdated)) maxUpdated = res.maxUpdated;
         if (res.count < 50) break;
         offset += 50;
       }
 
-      const checkpoint = maxCreated || new Date().toISOString();
+      try {
+        const rep = reprocesarOrdenesErrorMeli(null, { tienda_id: t.id });
+        storeCreated += rep.fixed;
+      } catch { /* el reproceso no debe tumbar el ciclo */ }
+
+      const checkpoint = maxUpdated || new Date().toISOString();
       meliConfigRepo.update(t.id, { ultimo_sync_ordenes_at: checkpoint });
       lastPolledAt.set(lockKey, Date.now());
 

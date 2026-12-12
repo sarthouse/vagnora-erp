@@ -387,6 +387,146 @@ test('Mercado Libre: la importación numera las ventas en orden cronológico, no
   });
 });
 
+function setupMeliCorteFixture() {
+  const depCentral = new BaseRepository({ model: MODELS.ubicaciones }).query().where('codigo', 'DEP-CENTRAL').get();
+  const pltId = prodSvc.createPlantilla({
+    nombre: 'Bota Meli Corte',
+    codigo: 'BOTA-ML-CORTE',
+    se_fabrica: false,
+    se_compra: true,
+    se_vende: true,
+    costo: 10000,
+    precio: 25000,
+    udm: 'pares',
+  });
+  const prod = new BaseRepository({ model: MODELS.productos }).query().where('plantilla_id', pltId).get();
+  new BaseRepository({ model: MODELS.productos }).update(prod.id, { sku: 'BOTA-ML-40' });
+  opStockSvc.createOperacionStock({
+    tipo: 'recepcion',
+    fecha: '2026-11-26',
+    ubicacion_destino_id: depCentral.id,
+    estado: 'Confirmado',
+    lineas: [{ producto_id: prod.id, cantidad: 10 }],
+  });
+  meliSvc.saveMeliConfig({
+    app_id: '111222',
+    client_secret: 'sec',
+    access_token: 'APP_USR-valid',
+    refresh_token: 'TG-valid',
+    seller_id: 555000,
+    ubicacion_stock_id: depCentral.id,
+    fecha_corte_historico: '2026-12-01',
+    activo: 1,
+  });
+  const cfg = meliSvc.getMeliConfig({ unmask: true });
+  meliSvc.meliConfigRepo.update(cfg.id, { token_expires_at: new Date(Date.now() + 3600 * 1000).toISOString() });
+  meliSvc.meliPubRepo.create({
+    tienda_id: cfg.id,
+    meli_item_id: 'MLA1001',
+    meli_variation_id: 77001,
+    tipo: 'variation',
+    sku: 'BOTA-ML-40',
+    titulo: 'Bota Meli Cuero',
+    precio: 25000,
+    available_quantity: 5,
+    status: 'active',
+    producto_id: prod.id,
+    plantilla_id: pltId,
+    last_sync_at: '2026-11-26 12:00:00',
+  });
+  const billingInfo = {
+    billing_info: {
+      identification: { type: 'CUIT', number: '20301112223' },
+      additional_info: [
+        { type: 'TAXPAYER_TYPE_ID', value: 'IVA_RESPONSABLE_INSCRIPTO' },
+        { type: 'BUSINESS_NAME', value: 'Zapatería Compradora SA' },
+        { type: 'STATE_NAME', value: 'Buenos Aires' },
+      ],
+    },
+  };
+  const orden = (id, fecha, total = 25000) => ({
+    id,
+    status: 'paid',
+    date_created: fecha,
+    date_last_updated: fecha,
+    total_amount: total,
+    currency_id: 'ARS',
+    buyer: { id: 888111, nickname: 'COMPRADOR_ML', email: 'comp@ml.test' },
+    order_items: [{
+      item: { id: 'MLA1001', variation_id: 77001, title: 'Bota Meli Cuero', seller_sku: 'BOTA-ML-40' },
+      quantity: 1,
+      unit_price: total,
+      sale_fee: 0,
+    }],
+  });
+  return { cfg, billingInfo, orden };
+}
+
+test('Mercado Libre: corte historico no crea venta y el cursor filtra por ultima actualizacion', async () => {
+  await withIsolatedDb(async () => {
+    const { cfg, billingInfo, orden } = setupMeliCorteFixture();
+
+    const vieja = meliSvc.procesarOrdenMeli(orden(9100001, '2026-11-30T10:00:00.000-03:00'), { billingInfo, cfg });
+    assert.equal(vieja.es_historico, true);
+    assert.equal(vieja.venta_id, null);
+    const espejoVieja = meliSvc.meliOrdenRepo.findById(vieja.orden_id);
+    assert.equal(Number(espejoVieja.es_historico), 1);
+    assert.equal(espejoVieja.sync_estado, 'historico');
+
+    const nueva = meliSvc.procesarOrdenMeli(orden(9100002, '2026-12-02T10:00:00.000-03:00'), { billingInfo, cfg });
+    assert.equal(nueva.created, true);
+    assert.ok(nueva.venta_id);
+
+    const urls = [];
+    const origFetch = globalThis.fetch;
+    globalThis.fetch = async (url) => {
+      urls.push(String(url));
+      return new Response(JSON.stringify({ results: [] }), { status: 200 });
+    };
+    try {
+      await meliSvc.importarOrdenesMeli({ date_from: '2026-12-01T00:00:00.000Z', tienda_id: cfg.id });
+    } finally {
+      globalThis.fetch = origFetch;
+    }
+    assert.ok(urls[0].includes('order.date_last_updated.from='), urls[0]);
+    assert.equal(urls[0].includes('order.date_created.from'), false);
+  });
+});
+
+test('Mercado Libre: venta fiscal desglosa IVA y el cobro iguala el total (neto + IVA === total === cobro)', async () => {
+  await withIsolatedDb(async () => {
+    const { billingInfo, orden } = setupMeliCorteFixture();
+    const cuentaBanco = new BaseRepository({ model: MODELS.cuentas }).query().where('tipo', 'banco').get();
+    const diarioFiscal = new BaseRepository({ model: MODELS.diarios }).query().where('codigo', 'VTA-FIS').get();
+    assert.ok(diarioFiscal?.id);
+    meliSvc.saveMeliConfig({
+      tienda_id: getMeliConfigUnmaskedId(),
+      diario_venta_id: diarioFiscal.id,
+      cuenta_cobro_id: cuentaBanco?.id || null,
+      auto_crear_cobros: 1,
+      fecha_corte_historico: '',
+    });
+    function getMeliConfigUnmaskedId() {
+      return meliSvc.getMeliConfig({ unmask: true }).id;
+    }
+    const cfg = meliSvc.getMeliConfig({ unmask: true });
+
+    const res = meliSvc.procesarOrdenMeli(orden(9200001, '2026-12-03T10:00:00.000-03:00', 12100), { billingInfo, cfg });
+    assert.equal(res.created, true);
+    assert.ok(res.venta_id);
+
+    const venta = new BaseRepository({ model: MODELS.ventas }).findById(res.venta_id);
+    assert.equal(Number(venta.neto), 10000);
+    assert.equal(Number(venta.iva_monto), 2100);
+    assert.equal(Number(venta.total), 12100);
+    assert.equal(Number(venta.neto) + Number(venta.iva_monto), Number(venta.total));
+
+    assert.ok(res.cobro_id);
+    const cobro = new BaseRepository({ model: MODELS.cobros }).findById(res.cobro_id);
+    assert.equal(Number(cobro.monto), 12100);
+  });
+});
+
 test('Mercado Libre: analítica agrega facturación, comisiones, provincias y alertas', async () => {
   await withIsolatedDb(async () => {
     meliSvc.saveMeliConfig({

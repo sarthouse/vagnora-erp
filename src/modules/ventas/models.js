@@ -81,6 +81,8 @@ export const VENTAS_MODELS = {
       cupon_codigo: { type: 'TEXT', default: '' },
       external_source: { type: 'TEXT', default: '' },
       external_id: { type: 'TEXT', default: '' },
+      mp_preference_id: { type: 'TEXT', default: '' },
+      mp_link_pago: { type: 'TEXT', default: '' },
       woo_id: { type: 'INTEGER' },
       meli_order_id: { type: 'INTEGER' },
       observaciones: { type: 'TEXT', default: '' },

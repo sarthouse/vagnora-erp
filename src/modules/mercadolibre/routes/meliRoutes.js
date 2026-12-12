@@ -11,6 +11,7 @@ import {
   importarPublicacionesMeli,
   importarOrdenesMeli,
   crearVentaDesdeOrdenMeli,
+  reprocesarOrdenesErrorMeli,
   runMeliPollingCycleForCurrentDb,
   syncStockPreciosMeli,
   listMeliOrdenes,
@@ -55,6 +56,7 @@ router.get('/api/meli/analytics', ({ query }) => getMeliAnalytics({
 }));
 router.get('/api/meli/ordenes', ({ query }) => listMeliOrdenes({ tienda_id: Number(query.get('tienda_id')) || null }));
 router.post('/api/meli/ordenes/:id/crear-venta', ({ params, user }) => crearVentaDesdeOrdenMeli(Number(params.id), user), { status: 200 });
+router.post('/api/meli/ordenes/reprocesar-errores', ({ body, user }) => reprocesarOrdenesErrorMeli(user, { tienda_id: body?.tienda_id || null }), { status: 200 });
 router.get('/api/meli/publicaciones', ({ query }) => listMeliPublicaciones({ tienda_id: Number(query.get('tienda_id')) || null }));
 router.put('/api/meli/publicaciones/:id/vincular', ({ params, body, user }) => vincularPublicacionMeli(Number(params.id), body.producto_id, user));
 router.del('/api/meli/publicaciones/:id/vincular', ({ params, user }) => desvincularPublicacionMeli(Number(params.id), user));
