@@ -381,6 +381,10 @@ export async function renderMpView() {
             formatValue: (v) => fmtMoney(v),
             title: 'Evolución diaria de ingresos',
             subtitle: 'Barras: bruto (+) y deducciones (−). Línea: neto acumulado del período.',
+            legendEntradas: 'Bruto (+)',
+            legendSalidas: 'Deducciones (−)',
+            legendSaldo: 'Neto acumulado',
+            showProjectionLegend: false,
             showMinLine: false,
             emptyText: 'Sin datos en el período seleccionado.',
           });

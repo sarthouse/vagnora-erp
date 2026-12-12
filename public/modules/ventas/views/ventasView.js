@@ -14,6 +14,8 @@ import { renderContextTasksPanel } from '../../base/components/contextTasksTab.j
 
 const DRAFT_VENTA_STATES = [ESTADOS_VENTA.BORRADOR, ESTADOS_VENTA.PRESUPUESTO];
 import {
+
+
   withButtonLock,
   buildComprobanteCatalogMeta,
   syncComprobanteTotals,
@@ -26,6 +28,12 @@ import {
   mountComprobantePagosCobrosSection,
   mountComprobanteArcaTab,
 } from '../../comercial/comprobanteFormHelper.js';
+
+const loadFailed = (fallback) => (err) => {
+  toast(`No se pudo cargar parte de la información: ${err?.message || err}`, true);
+  return fallback;
+};
+
 
 let vtaShowHidden = false;
 
@@ -321,20 +329,20 @@ export async function renderVentaFormView({ id } = {}) {
     api('/api/puntos-venta'),
     !isEdit ? api('/api/secuencias/siguiente?tipo=venta') : Promise.resolve(null),
     isEdit ? api(`/api/ventas/${id}`) : Promise.resolve(null),
-    api('/api/impuestos?aplica_a=ventas&solo_activos=1').catch(() => []),
-    api('/api/ubicaciones').catch(() => []),
-    api('/api/tesoreria/diarios').catch(() => []),
-    api('/api/ventas/envios').catch(() => []),
-    api('/api/ventas/recargos').catch(() => []),
-    isEdit ? api('/api/tesoreria/cuentas').catch(() => []) : Promise.resolve([]),
+    api('/api/impuestos?aplica_a=ventas&solo_activos=1').catch(loadFailed([])),
+    api('/api/ubicaciones').catch(loadFailed([])),
+    api('/api/tesoreria/diarios').catch(loadFailed([])),
+    api('/api/ventas/envios').catch(loadFailed([])),
+    api('/api/ventas/recargos').catch(loadFailed([])),
+    isEdit ? api('/api/tesoreria/cuentas').catch(loadFailed([])) : Promise.resolve([]),
     isEdit ? api('/api/secuencias/siguiente?tipo=cobro').catch(() => null) : Promise.resolve(null),
-    api('/api/terminos-pago?solo_activos=1').catch(() => []),
-    api('/api/metodos-pago?solo_activos=1').catch(() => []),
-    api('/api/listas-precios?solo_activos=1').catch(() => []),
-    isEdit ? api('/api/operaciones-stock').catch(() => []) : Promise.resolve([]),
-    api('/api/unidades').catch(() => []),
+    api('/api/terminos-pago?solo_activos=1').catch(loadFailed([])),
+    api('/api/metodos-pago?solo_activos=1').catch(loadFailed([])),
+    api('/api/listas-precios?solo_activos=1').catch(loadFailed([])),
+    isEdit ? api('/api/operaciones-stock').catch(loadFailed([])) : Promise.resolve([]),
+    api('/api/unidades').catch(loadFailed([])),
     pedidoIdParam ? api(`/api/pedidos/${pedidoIdParam}`).catch(() => null) : Promise.resolve(null),
-    api('/api/config/tipos-comprobante?activo=1&ambito=ventas').catch(() => []),
+    api('/api/config/tipos-comprobante?activo=1&ambito=ventas').catch(loadFailed([])),
   ]);
   const opsVenta = (operacionesStock || []).filter(o => o.referencia_tipo === 'venta' && Number(o.referencia_id) === Number(id));
   const prevEstado = existing?.venta?.estado || ESTADOS_VENTA.CONFIRMADA;
@@ -944,7 +952,7 @@ export async function renderVentaFormView({ id } = {}) {
           const puedeCobrarOnline = [ESTADOS_VENTA.CONFIRMADA, ESTADOS_VENTA.ENTREGADA].includes(v.estado);
           const renderMpHost = async () => {
             if (!mpHost) return;
-            const cuentasMp = await api('/api/mercadopago/cuentas').catch(() => []);
+            const cuentasMp = await api('/api/mercadopago/cuentas').catch(loadFailed([]));
             const selCuentas = (cuentasMp.length > 1)
               ? `<label class="text-sm">Cuenta MP <select id="vta-mp-cuenta" aria-label="Cuenta de Mercado Pago para cobrar">${cuentasMp.map(cu => `<option value="${cu.id}" ${Number(cu.es_default) === 1 ? 'selected' : ''}>${esc(cu.nombre_cuenta || ('Cuenta #' + cu.id))}${Number(cu.es_default) === 1 ? ' (predeterminada)' : ''}</option>`).join('')}</select></label>`
               : '';

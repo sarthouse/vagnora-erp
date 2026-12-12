@@ -2,15 +2,21 @@ import { api, toast } from '../../../lib/api.js';
 import { esc, fmtMoney } from '../../../lib/format.js';
 import { showConfirmModal, renderSpreadsheetTable } from '../../../lib/engine/index.js';
 
+const loadFailed = (fallback) => (err) => {
+  toast(`No se pudo cargar parte de la información: ${err?.message || err}`, true);
+  return fallback;
+};
+
+
 export async function renderComercialReglasView({ embedded = false, container = null } = {}) {
   const root = container || document.getElementById('app-view');
 
   const draw = async () => {
     const [envios, cupones, recargos, proveedores] = await Promise.all([
-      api('/api/ventas/envios').catch(() => []),
-      api('/api/ventas/cupones').catch(() => []),
-      api('/api/ventas/recargos').catch(() => []),
-      api('/api/contactos?es_proveedor=1').catch(() => []),
+      api('/api/ventas/envios').catch(loadFailed([])),
+      api('/api/ventas/cupones').catch(loadFailed([])),
+      api('/api/ventas/recargos').catch(loadFailed([])),
+      api('/api/contactos?es_proveedor=1').catch(loadFailed([])),
     ]);
     const provOpts = [
       { value: '', label: '-- Sin proveedor --' },

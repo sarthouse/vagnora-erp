@@ -11,20 +11,26 @@ import { generateEan13, printEtiquetasRapido } from '../../../lib/barcodeScanner
 import { fetchCustomFieldDefs, renderCustomFieldsSection, withCustomFieldColumns, isCustomFieldKey, extractCustomFieldPatch } from '../../../lib/customFieldsHelper.js';
 import { openAjusteStockModal } from '../components/ajusteStockModal.js';
 
+const loadFailed = (fallback) => (err) => {
+  toast(`No se pudo cargar parte de la información: ${err?.message || err}`, true);
+  return fallback;
+};
+
+
 export async function renderPlantillaFormView({ id } = {}) {
   const root = document.getElementById('app-view');
   const isEdit = Boolean(id);
 
   const [config, todosImpuestos, proveedores, existing, planCuentas, tarifasCompra, listasPrecios, lpItemsPlantilla, historialPrecios, pltCfDefs, prodCfDefs, wooConfig] = await Promise.all([
     api('/api/config'),
-    api('/api/impuestos?solo_activos=1').catch(() => []),
+    api('/api/impuestos?solo_activos=1').catch(loadFailed([])),
     api('/api/contactos?es_proveedor=1'),
     isEdit ? api(`/api/plantillas/${id}`) : Promise.resolve(null),
-    api('/api/tesoreria/plan-cuentas').catch(() => []),
-    isEdit ? api(`/api/producto-proveedores?plantilla_id=${id}`).catch(() => []) : Promise.resolve([]),
-    isEdit ? api('/api/listas-precios?solo_activos=1').catch(() => []) : Promise.resolve([]),
-    isEdit ? api(`/api/listas-precios/items?plantilla_id=${id}`).catch(() => []) : Promise.resolve([]),
-    isEdit ? api(`/api/plantillas/${id}/historial-precios`).catch(() => []) : Promise.resolve([]),
+    api('/api/tesoreria/plan-cuentas').catch(loadFailed([])),
+    isEdit ? api(`/api/producto-proveedores?plantilla_id=${id}`).catch(loadFailed([])) : Promise.resolve([]),
+    isEdit ? api('/api/listas-precios?solo_activos=1').catch(loadFailed([])) : Promise.resolve([]),
+    isEdit ? api(`/api/listas-precios/items?plantilla_id=${id}`).catch(loadFailed([])) : Promise.resolve([]),
+    isEdit ? api(`/api/plantillas/${id}/historial-precios`).catch(loadFailed([])) : Promise.resolve([]),
     fetchCustomFieldDefs('producto_plantillas'),
     fetchCustomFieldDefs('productos'),
     isEdit ? api('/api/woo/config').catch(() => null) : Promise.resolve(null),

@@ -971,6 +971,10 @@ export async function renderWooView() {
           formatValue: (v) => fmtMoney(v),
           title: 'Evolución diaria de facturación',
           subtitle: 'Barras: facturación (+) y envíos + descuentos (−). Línea: facturación acumulada del período.',
+          legendEntradas: 'Facturación (+)',
+          legendSalidas: 'Envíos y descuentos (−)',
+          legendSaldo: 'Facturación acumulada',
+          showProjectionLegend: false,
           showMinLine: false,
           emptyText: 'Sin datos en el período seleccionado.',
         });

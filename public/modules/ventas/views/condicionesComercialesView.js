@@ -4,13 +4,19 @@ import { esc, fmtMoney, fmtNum, renderActionBtn } from '../../../lib/format.js';
 import { mountPageView, renderSpreadsheetTable } from '../../../lib/engine/index.js';
 import { renderComercialReglasView } from './comercialReglasView.js';
 
+const loadFailed = (fallback) => (err) => {
+  toast(`No se pudo cargar parte de la información: ${err?.message || err}`, true);
+  return fallback;
+};
+
+
 export async function renderCondicionesComercialesView() {
   const root = document.getElementById('app-view');
   const [cuentas, productos, plantillas, proveedores] = await Promise.all([
-    api('/api/tesoreria/cuentas').catch(() => []),
-    api('/api/productos').catch(() => []),
-    api('/api/plantillas').catch(() => []),
-    api('/api/contactos?es_proveedor=1').catch(() => []),
+    api('/api/tesoreria/cuentas').catch(loadFailed([])),
+    api('/api/productos').catch(loadFailed([])),
+    api('/api/plantillas').catch(loadFailed([])),
+    api('/api/contactos?es_proveedor=1').catch(loadFailed([])),
   ]);
 
   let selectedListaId = null;
@@ -20,7 +26,7 @@ export async function renderCondicionesComercialesView() {
       api('/api/terminos-pago'),
       api('/api/metodos-pago'),
       api('/api/listas-precios'),
-      api('/api/producto-proveedores').catch(() => []),
+      api('/api/producto-proveedores').catch(loadFailed([])),
     ]);
     if (!selectedListaId && listas.length) selectedListaId = listas[0].id;
     const listaDet = selectedListaId

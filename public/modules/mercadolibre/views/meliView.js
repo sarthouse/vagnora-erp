@@ -448,6 +448,10 @@ export async function renderMeliView() {
             formatValue: (v) => fmtMoney(v),
             title: 'Evolución diaria de facturación',
             subtitle: 'Barras: facturación (+) y comisiones + envíos (−). Línea: facturación acumulada del período.',
+            legendEntradas: 'Facturación (+)',
+            legendSalidas: 'Comisiones y envíos (−)',
+            legendSaldo: 'Facturación acumulada',
+            showProjectionLegend: false,
             showMinLine: false,
             emptyText: 'Sin datos en el período seleccionado.',
           });

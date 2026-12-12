@@ -12,6 +12,11 @@ export function renderComboFlowChart(container, {
   showMinLine = true,
   minLabel = 'Mínimo',
   emptyText = 'Sin datos suficientes para graficar.',
+  legendEntradas = 'Entradas (+)',
+  legendSalidas = 'Salidas (-)',
+  legendSaldo = 'Saldo Real',
+  legendProyectado = 'Saldo Proyectado',
+  showProjectionLegend = true,
 } = {}) {
   if (!container) return;
   if (!Array.isArray(series) || series.length === 0) {
@@ -100,10 +105,10 @@ export function renderComboFlowChart(container, {
             ${subtitle ? `<div class="muted sx-6b9c17">${esc(subtitle)}</div>` : ''}
           </div>
           <div class="ve-chart-legend">
-            <span><i class="ve-chart-swatch sx-d92dad"></i> Entradas (+)</span>
-            <span><i class="ve-chart-swatch sx-aa7ca4"></i> Salidas (-)</span>
-            <span><i class="ve-chart-swatch sx-00f4c1"></i> Saldo Real</span>
-            <span><i class="ve-chart-swatch sx-15ed7a"></i> Saldo Proyectado</span>
+            <span><i class="ve-chart-swatch sx-d92dad"></i> ${esc(legendEntradas)}</span>
+            <span><i class="ve-chart-swatch sx-aa7ca4"></i> ${esc(legendSalidas)}</span>
+            <span><i class="ve-chart-swatch sx-00f4c1"></i> ${esc(legendSaldo)}</span>
+            ${showProjectionLegend ? `<span><i class="ve-chart-swatch sx-15ed7a"></i> ${esc(legendProyectado)}</span>` : ''}
             ${minY !== null ? `<span><i class="ve-chart-swatch sx-cc9199"></i> ${esc(minLabel)} (${formatValue(minRef)}${unitLabel ? ' ' + esc(unitLabel) : ''})</span>` : ''}
           </div>
         </div>

@@ -3,6 +3,12 @@ import { esc, fmtNum, renderActionBtn } from '../../../lib/format.js';
 import { renderHierarchyTree, renderViewSwitcher, renderSpreadsheetTable, renderDataTable } from '../../../lib/engine/index.js';
 import { showConfirmModal, showPromptModal, showFormModal } from '../../../lib/engine/index.js';
 
+const loadFailed = (fallback) => (err) => {
+  toast(`No se pudo cargar parte de la información: ${err?.message || err}`, true);
+  return fallback;
+};
+
+
 let catViewMode = 'lista';
 
 export async function renderCategoriasView() {
@@ -442,7 +448,7 @@ export async function renderUbicacionesView() {
   const root = document.getElementById('app-view');
   const [ubicaciones, quants] = await Promise.all([
     api('/api/ubicaciones'),
-    api('/api/stock-quants').catch(() => []),
+    api('/api/stock-quants').catch(loadFailed([])),
   ]);
   const stockByUbicId = new Map();
   for (const q of (quants || [])) {

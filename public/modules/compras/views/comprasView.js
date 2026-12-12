@@ -24,6 +24,12 @@ import { navigate } from '../../../router.js';
 import { COMPROBANTES_AR, resolveLetraFiscalClient } from '../../../lib/comprobantesAr.js';
 import { renderContextTasksPanel } from '../../base/components/contextTasksTab.js';
 
+const loadFailed = (fallback) => (err) => {
+  toast(`No se pudo cargar parte de la información: ${err?.message || err}`, true);
+  return fallback;
+};
+
+
 async function imprimirRemitoCompra(compraId, empresa) {
   const data = await api(`/api/compras/${compraId}`);
   const cmp = data.compra || {};
@@ -306,14 +312,14 @@ export async function renderCompraFormView({ id } = {}) {
     isEdit ? api('/api/secuencias/siguiente?tipo=pago') : Promise.resolve(null),
     isEdit ? api(`/api/compras/${id}`) : Promise.resolve(null),
     api('/api/compras'),
-    api('/api/impuestos?aplica_a=compras&solo_activos=1').catch(() => []),
-    api('/api/tesoreria/plan-cuentas').catch(() => []),
-    api('/api/ubicaciones').catch(() => []),
-    api('/api/terminos-pago?solo_activos=1').catch(() => []),
-    api('/api/metodos-pago?solo_activos=1').catch(() => []),
-    isEdit ? api('/api/operaciones-stock').catch(() => []) : Promise.resolve([]),
-    api('/api/unidades').catch(() => []),
-    api('/api/config/tipos-comprobante?activo=1&ambito=compras').catch(() => []),
+    api('/api/impuestos?aplica_a=compras&solo_activos=1').catch(loadFailed([])),
+    api('/api/tesoreria/plan-cuentas').catch(loadFailed([])),
+    api('/api/ubicaciones').catch(loadFailed([])),
+    api('/api/terminos-pago?solo_activos=1').catch(loadFailed([])),
+    api('/api/metodos-pago?solo_activos=1').catch(loadFailed([])),
+    isEdit ? api('/api/operaciones-stock').catch(loadFailed([])) : Promise.resolve([]),
+    api('/api/unidades').catch(loadFailed([])),
+    api('/api/config/tipos-comprobante?activo=1&ambito=compras').catch(loadFailed([])),
   ]);
   const opsCompra = (operacionesStock || []).filter(o => o.referencia_tipo === 'compra' && Number(o.referencia_id) === Number(id));
 

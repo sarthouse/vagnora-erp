@@ -2,10 +2,18 @@ import { api, toast } from '../../../lib/api.js';
 import { ESTADOS_OC } from '../../../lib/stateMachine.js';
 import { esc, fmtMoney, fmtDate, renderActionBtn } from '../../../lib/format.js';
 import {
+
+
   mountPageView,
   renderDataTable,
   showConfirmModal,
 } from '../../../lib/engine/index.js';
+
+const loadFailed = (fallback) => (err) => {
+  toast(`No se pudo cargar parte de la información: ${err?.message || err}`, true);
+  return fallback;
+};
+
 
 function ocEstadoBadge(estado) {
   if (estado === 'Facturada') return '<span class="badge badge-ok">Facturada</span>';
@@ -18,7 +26,7 @@ export async function renderOrdenesCompraView() {
   const root = document.getElementById('app-view');
 
   const draw = async () => {
-    const ordenes = await api('/api/ordenes-compra').catch(() => []);
+    const ordenes = await api('/api/ordenes-compra').catch(loadFailed([]));
 
     const borradores = ordenes.filter(o => o.estado === ESTADOS_OC.BORRADOR).length;
     const enviadas = ordenes.filter(o => o.estado === ESTADOS_OC.ENVIADA || o.estado === ESTADOS_OC.RECIBIDA_PARCIAL).length;

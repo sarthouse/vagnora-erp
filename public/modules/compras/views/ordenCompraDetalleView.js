@@ -13,10 +13,18 @@ import {
 } from '../../comercial/taxHelper.js';
 import { buildUdmOptionsForRow, normalizeQtyToPurchaseRule } from '../../comercial/comprobanteFormHelper.js';
 import {
+
+
   mountViewSchema,
   renderSpreadsheetTable,
   showConfirmModal,
 } from '../../../lib/engine/index.js';
+
+const loadFailed = (fallback) => (err) => {
+  toast(`No se pudo cargar parte de la información: ${err?.message || err}`, true);
+  return fallback;
+};
+
 
 function ocEstadoBadge(estado) {
   if (estado === 'Facturada') return '<span class="badge badge-ok">Facturada</span>';
@@ -31,10 +39,10 @@ export async function renderOrdenCompraDetalleView({ id } = {}) {
 
   const [detalle, proveedores, productos, impuestos, unidades] = await Promise.all([
     isNew ? Promise.resolve(null) : api(`/api/ordenes-compra/${id}`).catch(() => null),
-    api('/api/contactos?es_proveedor=1').catch(() => []),
-    api('/api/productos').catch(() => []),
-    api('/api/impuestos?aplica_a=compras&solo_activos=1').catch(() => []),
-    api('/api/unidades').catch(() => []),
+    api('/api/contactos?es_proveedor=1').catch(loadFailed([])),
+    api('/api/productos').catch(loadFailed([])),
+    api('/api/impuestos?aplica_a=compras&solo_activos=1').catch(loadFailed([])),
+    api('/api/unidades').catch(loadFailed([])),
   ]);
   const prodMap = new Map((productos || []).map(p => [String(p.id), p]));
 

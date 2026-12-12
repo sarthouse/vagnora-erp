@@ -1,10 +1,18 @@
-import { api } from '../../../lib/api.js';
+import { api, toast } from '../../../lib/api.js';
 import { esc, fmtNum } from '../../../lib/format.js';
 import {
+
+
   mountPageView,
   renderMatrixTable,
   renderComboFlowChart,
 } from '../../../lib/engine/index.js';
+
+const loadFailed = (fallback) => (err) => {
+  toast(`No se pudo cargar parte de la información: ${err?.message || err}`, true);
+  return fallback;
+};
+
 
 export async function renderFlujoStockView() {
   const root = document.getElementById('app-view');
@@ -16,7 +24,7 @@ export async function renderFlujoStockView() {
   let filtroRol = '';
   let soloQuiebres = false;
 
-  const inventario = await api('/api/inventario').catch(() => []);
+  const inventario = await api('/api/inventario').catch(loadFailed([]));
   const categorias = Array.from(new Set(inventario.map(i => i.categoria).filter(Boolean))).sort();
 
   const loadAndRender = async () => {

@@ -14,6 +14,12 @@ import { parseImpuestosIds, calcLineNet } from '../../comercial/taxHelper.js';
 import { printVentaComprobante } from '../print/ventaPrint.js';
 import { ESTADOS_VENTA, ESTADOS_COMPRA, CLASES_DOCUMENTO, MOTIVOS_AJUSTE } from '../../../lib/stateMachine.js';
 
+const loadFailed = (fallback) => (err) => {
+  toast(`No se pudo cargar parte de la información: ${err?.message || err}`, true);
+  return fallback;
+};
+
+
 const MOTIVOS_NC = [
   { value: MOTIVOS_AJUSTE.DEVOLUCION_MERCADERIA, label: 'Devolución de mercadería' },
   { value: MOTIVOS_AJUSTE.BONIFICACION_DESCUENTO, label: 'Bonificación / Descuento' },
@@ -128,10 +134,10 @@ export async function renderNotaAjusteFormView({ id, dominio = 'ventas', clase =
     api(`${baseEndpoint}?clase=${CLASES_DOCUMENTO.FACTURA}`),
     api('/api/empresa'),
     api('/api/puntos-venta'),
-    api('/api/tesoreria/diarios').catch(() => []),
-    api(`/api/impuestos?aplica_a=${dominio}&solo_activos=1`).catch(() => []),
-    api('/api/unidades').catch(() => []),
-    api(`/api/config/tipos-comprobante?activo=1&ambito=${dominio}`).catch(() => []),
+    api('/api/tesoreria/diarios').catch(loadFailed([])),
+    api(`/api/impuestos?aplica_a=${dominio}&solo_activos=1`).catch(loadFailed([])),
+    api('/api/unidades').catch(loadFailed([])),
+    api(`/api/config/tipos-comprobante?activo=1&ambito=${dominio}`).catch(loadFailed([])),
   ]);
 
   const existingDoc = isVentas ? existing?.venta : existing?.compra;
