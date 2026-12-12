@@ -125,6 +125,65 @@ function matchItemQuery(item, q, qCompact) {
   return scoreItemQuery(item, q, qCompact) > 0;
 }
 
+/**
+ * Campo de fila editable: muestra un badge con el valor actual y, al hacer
+ * clic, lo reemplaza por un combobox propio (menú estilizado, no el nativo
+ * del navegador). Al elegir (o cancelar con Escape/blur) restaura el badge.
+ * opts: { items, value, badgeClassFor(value), onSelect(value), placeholder? }
+ */
+export function mountRowFieldSelect(container, opts = {}) {
+  if (!container) return null;
+  const items = (opts.items || []).map(i => ({ value: String(i.value), label: i.label }));
+  let current = opts.value !== undefined && opts.value !== null ? String(opts.value) : '';
+  let editing = false;
+
+  const labelOf = (val) => items.find(i => i.value === val)?.label || val;
+  const paintBadge = () => {
+    editing = false;
+    const cls = opts.badgeClassFor ? opts.badgeClassFor(current) : 'badge-muted';
+    container.innerHTML = `
+      <button type="button" class="row-field-btn" title="Cambiar" aria-label="Cambiar valor">
+        <span class="badge ${esc(cls)}">${esc(labelOf(current))}</span><span class="row-field-chev" aria-hidden="true">▾</span>
+      </button>`;
+    container.querySelector('.row-field-btn')?.addEventListener('click', startEdit);
+  };
+
+  const startEdit = () => {
+    if (editing) return;
+    editing = true;
+    container.innerHTML = '<div class="row-field-editor"></div>';
+    const host = container.querySelector('.row-field-editor');
+    let decided = false;
+    const combo = mountCombobox(host, {
+      items,
+      value: current,
+      placeholder: opts.placeholder || 'Buscar...',
+      onSelect: (item) => {
+        decided = true;
+        const next = item ? String(item.value) : current;
+        if (next && next !== current) {
+          current = next;
+          paintBadge();
+          opts.onSelect?.(next);
+        } else {
+          paintBadge();
+        }
+      },
+      onClose: () => {
+        if (!decided) paintBadge();
+      },
+    });
+    host.querySelector('.combo-input')?.focus();
+    return combo;
+  };
+
+  paintBadge();
+  return {
+    getValue: () => current,
+    setValue: (val) => { current = String(val ?? ''); paintBadge(); },
+  };
+}
+
 export function cleanupOrphanComboMenus(ownerId = '') {
   document.querySelectorAll('body > .combo-menu').forEach(m => {
     if (ownerId && m.dataset.owner === ownerId) {
@@ -196,6 +255,7 @@ export function mountCombobox(container, opts) {
     isOpen = false;
     menuEl.classList.add('hidden');
     activeIdx = -1;
+    opts.onClose?.();
   };
 
   const selectItem = (item) => {
@@ -398,7 +458,11 @@ export function mountCombobox(container, opts) {
   return {
     selectItem,
     close,
-    destroy: () => menuEl.remove(),
+    destroy: () => {
+      menuEl.remove();
+      window.removeEventListener('scroll', onReposition, true);
+      window.removeEventListener('resize', onReposition);
+    },
     getValue: () => selectedValue,
     getItem: () => currentItem(),
     setItems: (nextItems) => {
@@ -654,7 +718,11 @@ export function mountMultiSelect(container, opts = {}) {
       selectedSet = new Set((vals || []).map(v => String(v)));
       renderChips();
     },
-    destroy: () => menuEl.remove(),
+    destroy: () => {
+      menuEl.remove();
+      window.removeEventListener('scroll', onReposition, true);
+      window.removeEventListener('resize', onReposition);
+    },
   };
 }
 
@@ -703,10 +771,14 @@ export function enhanceSelect(selectEl) {
     const match = items.find(i => String(i.value) === curVal);
     inputEl.placeholder = getEmptyPlaceholder();
     inputEl.disabled = Boolean(selectEl.disabled);
-    if (!match || match.value === '') {
-      inputEl.value = '';
-    } else {
+    if (match && match.value !== '') {
       inputEl.value = match.label;
+    } else if (curVal) {
+      // Valor sin ítem visible (opción deshabilitada o aún no cargada):
+      // mostrar el texto del select en vez de dejar el buscador vacío.
+      inputEl.value = selectEl.selectedOptions?.[0]?.textContent?.trim() || curVal;
+    } else {
+      inputEl.value = '';
     }
   };
 
@@ -734,9 +806,14 @@ export function enhanceSelect(selectEl) {
     return { value: String(created.id), label: created.nombre };
   } : null;
 
+  let refreshingCombo = false;
   const mountOrRefresh = () => {
     items = readOptions();
-    if (combo?.destroy) combo.destroy();
+    if (combo?.destroy) {
+      refreshingCombo = true;
+      combo.destroy();
+      refreshingCombo = false;
+    }
     combo = mountCombobox(wrap, {
       items,
       value: selectEl.value,
@@ -754,16 +831,25 @@ export function enhanceSelect(selectEl) {
         syncInputDisplay();
       },
     });
+    const rawDestroy = combo.destroy;
+    combo.destroy = () => {
+      if (!refreshingCombo) {
+        optObserver.disconnect();
+        selectEl.removeEventListener('change', onSelectChange);
+      }
+      rawDestroy?.();
+    };
     syncInputDisplay();
   };
 
   mountOrRefresh();
 
-  selectEl.addEventListener('change', () => {
+  const onSelectChange = () => {
     syncingFromSelect = true;
     syncInputDisplay();
     syncingFromSelect = false;
-  });
+  };
+  selectEl.addEventListener('change', onSelectChange);
 
   const optObserver = new MutationObserver(() => {
     mountOrRefresh();

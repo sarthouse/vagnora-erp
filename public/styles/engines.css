@@ -285,9 +285,7 @@ input[type="checkbox"]:disabled {
   cursor: not-allowed;
   background: var(--color-bg);
 }
-input[type="radio"] {
-  accent-color: var(--color-blue);
-}
+/* Radio propio: ver controls.css (familia de controles) */
 
 .bulk-check {
   cursor: pointer;

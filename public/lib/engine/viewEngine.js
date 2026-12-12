@@ -193,7 +193,7 @@ export function mountViewSchema(container, schema = {}) {
 
           return `
             <div class="ve-doc-field ${fullCls}">
-              <label class="ve-doc-field-label" for="${fid}">${esc(f.label)}${f.required && !isReadonly ? ' *' : ''}</label>
+              <label class="ve-doc-field-label" for="${fid}">${esc(f.label)}${f.required && !isReadonly ? ' *' : ''}${f.help ? `<span class="field-help-icon" data-help="${esc(f.help)}" tabindex="0" role="note" aria-label="Ayuda">?</span>` : ''}</label>
               <div class="ve-doc-field-ctrl">${ctrlHtml}</div>
             </div>
           `;

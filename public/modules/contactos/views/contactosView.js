@@ -7,6 +7,272 @@ import { printCuentaCorriente, buildCuentaCorrienteMovimientos } from '../../tes
 import { fetchCustomFieldDefs, withCustomFieldColumns, renderCustomFieldsSection } from '../../../lib/customFieldsHelper.js';
 import { JURISDICCIONES_AR } from '../../../lib/jurisdicciones.js';
 
+// Metadata única de campos de Contacto: de acá derivan columnas de lista,
+// campos de ficha (principal + facturación), filtros y búsqueda.
+// formGroup: 'principal' (sheet) | 'facturacion' (solapa) | 'oculto' (solo config)
+// list: configuración de columna (false = sin columna propia)
+const CONTACTO_FIELDS = [
+  {
+    name: 'nombre', label: 'Nombre', help: 'Nombre principal del contacto: así aparece en listados y documentos.', type: 'text', required: true, formGroup: 'oculto', searchable: true,
+    list: {
+      render: c => `
+        <a href="/contactos/${c.id}" data-link class="link-primary"><strong>${esc(c.nombre)}</strong></a>
+        ${c.razon_social ? `<div class="muted text-2xs">${esc(c.razon_social)}</div>` : ''}
+      `,
+    },
+  },
+  { name: 'es_cliente', label: 'Es Cliente', type: 'checkbox', formGroup: 'oculto', list: false },
+  { name: 'es_proveedor', label: 'Es Proveedor', type: 'checkbox', formGroup: 'oculto', list: false },
+  { name: 'es_taller', label: 'Es Taller Productivo', type: 'checkbox', formGroup: 'oculto', list: false },
+  { name: 'razon_social', label: 'Razón Social', help: 'Razón social fiscal: sale en los comprobantes. Si es persona humana, puede ser el nombre completo.', type: 'text', placeholder: 'Razón social fiscal', formGroup: 'principal', searchable: true, list: false },
+  {
+    name: '_documento', label: 'Identificación', type: 'custom', formGroup: 'principal', list: false,
+    render: (host, st) => {
+      const tipos = ['CUIT', 'CUIL', 'DNI', 'CDI', 'Pasaporte', 'Otro'];
+      host.innerHTML = `
+        <div class="form-row-2">
+          <select id="con-doc-tipo">
+            ${tipos.map(t => `<option value="${t}" ${t === st.tipo_documento ? 'selected' : ''}>${t}</option>`).join('')}
+          </select>
+          <input type="text" id="con-doc-nro" value="${esc(st.cuit)}" placeholder="Número" />
+        </div>
+      `;
+      host.querySelector('#con-doc-tipo')?.addEventListener('change', e => { st.tipo_documento = e.target.value; });
+      host.querySelector('#con-doc-nro')?.addEventListener('input', e => { st.cuit = e.target.value; });
+    },
+  },
+  {
+    name: 'tipo_documento', label: 'Tipo Documento', type: 'select', formGroup: 'oculto', searchable: false,
+    options: ['CUIT', 'CUIL', 'DNI', 'CDI', 'Pasaporte', 'Otro'].map(v => ({ value: v, label: v })),
+    list: { defaultHidden: true, render: c => c.cuit ? `<span class="badge badge-muted">${esc(c.tipo_documento || 'CUIT')}</span>` : '<span class="muted">-</span>' },
+  },
+  {
+    name: 'cuit', label: 'Documento', help: 'Documento fiscal del contacto. Se usa en comprobantes y retenciones: revisá que sea correcto.', type: 'text', formGroup: 'oculto', searchable: true,
+    list: { render: c => esc(c.cuit || '-') },
+  },
+  {
+    name: 'condicion_iva', label: 'Condición IVA', help: 'Condición frente al IVA: determina la letra de factura (A, B o C) al venderle o comprarle.', type: 'select', formGroup: 'principal',
+    options: ['Consumidor Final', 'Responsable Inscripto', 'Monotributo', 'Exento'].map(v => ({ value: v, label: v })),
+    list: { label: 'Cond. IVA', render: c => esc(c.condicion_iva || '-') },
+  },
+  {
+    name: 'telefono', label: 'Teléfono', help: 'Teléfono de contacto habitual.', type: 'text', placeholder: 'Ej: +54 11 4000-0000', formGroup: 'principal',
+    list: { render: c => esc(c.telefono || '-') },
+  },
+  {
+    name: 'email', label: 'Email', help: 'Correo para enviar comprobantes y avisos.', type: 'email', placeholder: 'correo@empresa.com', formGroup: 'principal',
+    list: { render: c => esc(c.email || '-') },
+  },
+  {
+    name: 'categoria', label: 'Categoría / Rubro', help: 'Rubro o actividad (ej: insumos, servicios, logística). Sirve para filtrar y agrupar.', type: 'text', placeholder: 'Ej: Insumos, Servicios, Logística, Mayorista', formGroup: 'principal', searchable: true,
+    list: { render: c => c.categoria ? `<span class="badge badge-muted">${esc(c.categoria)}</span>` : '<span class="muted">-</span>' },
+  },
+  {
+    name: '_domicilio', label: 'Dirección', type: 'custom', formGroup: 'principal', full: true, list: false,
+    render: (host, st) => {
+      host.innerHTML = `
+        <div class="stack-xs">
+          <div class="form-row-2">
+            <input type="text" id="con-dom-dir" value="${esc(st.direccion)}" placeholder="Calle y altura" />
+            <input type="text" id="con-dom-loc" value="${esc(st.localidad)}" placeholder="Localidad" />
+          </div>
+          <div class="form-row-2">
+            <select id="con-dom-prov">
+              <option value="">-- Provincia --</option>
+              ${JURISDICCIONES_AR.map(j => `<option value="${esc(j.nombre)}" ${j.nombre === st.provincia ? 'selected' : ''}>${esc(j.nombre)}</option>`).join('')}
+            </select>
+            <input type="text" id="con-dom-cp" value="${esc(st.codigo_postal)}" placeholder="Código Postal (CP)" />
+          </div>
+        </div>
+      `;
+      host.querySelector('#con-dom-dir')?.addEventListener('input', e => { st.direccion = e.target.value; });
+      host.querySelector('#con-dom-loc')?.addEventListener('input', e => { st.localidad = e.target.value; });
+      host.querySelector('#con-dom-cp')?.addEventListener('input', e => { st.codigo_postal = e.target.value; });
+      host.querySelector('#con-dom-prov')?.addEventListener('change', e => { st.provincia = e.target.value; });
+    },
+  },
+  {
+    name: '_roles', label: 'Roles', type: 'custom', formGroup: 'principal', full: true,
+    list: {
+      render: c => `
+        <div class="actions sx-e5491b">
+          ${c.es_proveedor ? '<span class="badge badge-confirmado">Proveedor</span>' : ''}
+          ${c.es_taller ? '<span class="badge badge-parcial">Taller</span>' : ''}
+          ${c.es_cliente ? '<span class="badge badge-ok">Cliente</span>' : ''}
+        </div>
+      `,
+    },
+    render: (host, st) => {
+      host.innerHTML = `
+        <div class="sx-473234">
+          <label class="checkbox-inline nowrap-m0">
+            <input type="checkbox" id="con-rol-cli" ${st.es_cliente ? 'checked' : ''} />
+            <span>Es Cliente</span>
+          </label>
+          <label class="checkbox-inline nowrap-m0">
+            <input type="checkbox" id="con-rol-prov" ${st.es_proveedor ? 'checked' : ''} />
+            <span>Es Proveedor</span>
+          </label>
+          <label class="checkbox-inline nowrap-m0">
+            <input type="checkbox" id="con-rol-taller" ${st.es_taller ? 'checked' : ''} />
+            <span>Es Taller Productivo</span>
+          </label>
+        </div>
+      `;
+      host.querySelector('#con-rol-cli')?.addEventListener('change', e => { st.es_cliente = e.target.checked; });
+      host.querySelector('#con-rol-prov')?.addEventListener('change', e => { st.es_proveedor = e.target.checked; });
+      host.querySelector('#con-rol-taller')?.addEventListener('change', e => { st.es_taller = e.target.checked; });
+    },
+  },
+  {
+    name: '_direccion', label: 'Dirección', formGroup: 'oculto', searchable: true,
+    list: {
+      key: 'direccion', label: 'Dirección',
+      render: c => {
+        const parts = [
+          c.direccion || c.direccion_fiscal || '',
+          [c.localidad, c.provincia].filter(Boolean).join(', '),
+          c.codigo_postal ? `(${c.codigo_postal})` : '',
+        ].filter(Boolean);
+        return parts.length ? esc(parts.join(' · ')) : '<span class="muted">-</span>';
+      },
+    },
+  },
+  {
+    name: 'provincia', label: 'Provincia', type: 'select', formGroup: 'oculto', searchable: true,
+    options: [{ value: '', label: '-- Seleccionar --' }, ...JURISDICCIONES_AR.map(j => ({ value: j.nombre, label: j.nombre }))],
+    list: false,
+  },
+  { name: 'localidad', label: 'Localidad', type: 'text', formGroup: 'oculto', searchable: true, list: false },
+  { name: 'codigo_postal', label: 'Código Postal (CP)', type: 'text', formGroup: 'oculto', searchable: false, list: false },
+  {
+    name: 'saldo_proveedor', label: 'Saldo Prov.', formGroup: 'oculto',
+    list: { align: 'right', defaultHidden: true, render: c => c.es_proveedor ? fmtMoney(c.saldo_proveedor) : '—' },
+  },
+  {
+    name: 'saldo_cliente', label: 'Saldo Cli.', formGroup: 'oculto',
+    list: { align: 'right', defaultHidden: true, render: c => c.es_cliente ? fmtMoney(c.saldo_cliente) : '—' },
+  },
+  // --- Solapa Facturación y Bancos ---
+  { name: 'banco', label: 'Banco', help: 'Banco de la cuenta del contacto.', type: 'text', formGroup: 'facturacion', list: false },
+  { name: 'cbu_cvu', label: 'CBU / CVU', help: 'CBU o CVU de la cuenta: se usa para pagar por transferencia.', type: 'text', formGroup: 'facturacion', list: false },
+  { name: 'alias', label: 'Alias', help: 'Alias de la cuenta (mercado pago/bancario), como figura en el resumen.', type: 'text', formGroup: 'facturacion', list: false },
+  {
+    name: 'termino_pago_id', label: 'Término de Pago (Ventas)', help: 'Plazo habitual de pago de este cliente desde la emisión.', type: 'select', formGroup: 'facturacion', list: false,
+    options: (ctx) => [{ value: '', label: '-- Sin definir --' }, ...(ctx.terminosPago || []).map(t => ({ value: String(t.id), label: `${t.nombre} (${t.dias} días)` }))],
+  },
+  {
+    name: 'termino_pago_compra_id', label: 'Término de Pago (Compras)', help: 'Plazo habitual de pago como proveedor. Vacío = usa el de ventas.', type: 'select', formGroup: 'facturacion', list: false,
+    options: (ctx) => [{ value: '', label: '-- Igual a Ventas --' }, ...(ctx.terminosPago || []).map(t => ({ value: String(t.id), label: `${t.nombre} (${t.dias} días)` }))],
+  },
+  {
+    name: 'metodo_pago_id', label: 'Método de Pago Preferido', help: 'Medio de pago preferido al cobrarle a este cliente.', type: 'select', formGroup: 'facturacion', list: false,
+    options: (ctx) => [{ value: '', label: '-- Sin definir --' }, ...(ctx.metodosPago || []).map(m => ({ value: String(m.id), label: m.nombre }))],
+  },
+  {
+    name: 'lista_precio_id', label: 'Lista de Precios Asignada', help: 'Lista de precios por defecto para sus ventas. Vacío = lista general.', type: 'select', formGroup: 'facturacion', list: false,
+    options: (ctx) => [{ value: '', label: '-- Lista por defecto --' }, ...(ctx.listasPrecios || []).map(l => ({ value: String(l.id), label: l.nombre }))],
+  },
+  { name: 'iibb_numero', label: 'N.º Inscripción IIBB', help: 'Número de inscripción en Ingresos Brutos.', type: 'text', placeholder: 'Ej: 901-123456-7', formGroup: 'facturacion', list: false },
+  {
+    name: 'regimen_iibb', label: 'Régimen IIBB', help: 'Régimen provincial: local, convenio multilateral o simplificado.', type: 'select', formGroup: 'facturacion', list: false,
+    options: [
+      { value: '', label: '-- Sin especificar --' },
+      { value: 'local', label: 'Contribuyente Local' },
+      { value: 'convenio_multilateral', label: 'Convenio Multilateral' },
+      { value: 'simplificado', label: 'Régimen Simplificado' },
+      { value: 'exento', label: 'Exento' },
+    ],
+  },
+  { name: 'limite_credito', label: 'Límite de Crédito', help: 'Monto máximo orientativo de crédito a este cliente.', type: 'number', step: '0.01', min: '0', formGroup: 'facturacion', list: false },
+  {
+    name: 'vendedor_usuario_id', label: 'Vendedor Asignado', help: 'Vendedor asignado: las ventas de este cliente generan su comisión según el plan vigente.', type: 'select', formGroup: 'facturacion', list: false,
+    options: (ctx) => [
+      { value: '', label: '-- Sin vendedor --' },
+      ...(ctx.usuarios || []).map(u => ({ value: String(u.id), label: u.nombre || u.username })),
+    ],
+  },
+  {
+    name: 'comisionista_contacto_id', label: 'Comisionista / Referente Externo', help: 'Referente externo que cobra comisión por las ventas de este cliente.', type: 'select', formGroup: 'facturacion', list: false,
+    options: (ctx) => [
+      { value: '', label: '-- Ninguno --' },
+      ...(ctx.principales || [])
+        .filter(p => Number(p.id) !== Number(ctx.contacto?.id || 0) && Number(p.es_proveedor))
+        .map(p => ({ value: String(p.id), label: p.nombre })),
+    ],
+  },
+  { name: 'exento_retenciones_vto', label: 'Vto. Certificado No Retención', help: 'Vencimiento del certificado de exclusión de retenciones. Si está vencido, se retiene aunque sea exento.', type: 'date', formGroup: 'facturacion', list: false },
+  { name: 'exento_retenciones', label: 'Exento de Retenciones', type: 'checkbox', formGroup: 'facturacion', list: false },
+  { name: 'contacto_nombre', label: 'Sector / Cargo / Referente', type: 'text', placeholder: 'Ej: Administración, Ventas, Juan Pérez', formGroup: 'facturacion', searchable: true, list: false },
+  { name: 'observaciones', label: 'Observaciones', help: 'Notas internas: solo se ven en el sistema, no salen en comprobantes.', type: 'text', full: true, formGroup: 'facturacion', list: false },
+  // --- Solo config (sin render en ficha): se conservan en `fields` por compatibilidad ---
+  {
+    name: 'parent_id', label: 'Empresa Padre (si es subcontacto)', help: 'Empresa padre si este contacto es una persona o sector de otra empresa.', type: 'select', formGroup: 'oculto', list: false,
+    options: (ctx) => [
+      { value: '', label: '-- Ninguna (Contacto Principal / Empresa) --' },
+      ...(ctx.principales || [])
+        .filter(p => Number(p.id) !== Number(ctx.contacto?.id || 0))
+        .map(p => ({ value: String(p.id), label: `${p.nombre}${p.cuit ? ` (${p.cuit})` : ''}` })),
+    ],
+  },
+  {
+    name: 'tipo_contacto', label: 'Tipo de Contacto', help: 'Principal = empresa/persona completa. Contacto = sector o persona dentro de una empresa.', type: 'select', formGroup: 'oculto', list: false,
+    options: [
+      { value: 'principal', label: 'Principal / Empresa' },
+      { value: 'contacto', label: 'Contacto / Sector' },
+      { value: 'facturacion', label: 'Facturación / Administración' },
+      { value: 'entrega', label: 'Dirección de Entrega / Depósito' },
+    ],
+  },
+];
+
+function contactoFormField(fieldDef, ctx = {}) {
+  const { list, searchable, ...rest } = fieldDef;
+  return {
+    ...rest,
+    ...(typeof rest.options === 'function' ? { options: rest.options(ctx) } : {}),
+  };
+}
+
+// Campos de la hoja principal de la ficha (derivados de la metadata única)
+const CONTACTO_SHEET_FIELDS = CONTACTO_FIELDS
+  .filter(f => f.formGroup === 'principal')
+  .map(f => contactoFormField(f));
+
+// Columnas de lista derivadas de la metadata (orden de lista explícito:
+// la hoja de ficha y la grilla ordenan distinto los mismos campos)
+const CONTACTO_LIST_ORDER = {
+  nombre: 1, _roles: 2, categoria: 3, tipo_documento: 4, cuit: 5,
+  condicion_iva: 6, telefono: 7, email: 8, _direccion: 9,
+  saldo_proveedor: 10, saldo_cliente: 11,
+};
+function contactoListColumns() {
+  return CONTACTO_FIELDS
+    .filter(f => f.list)
+    .sort((a, b) => (CONTACTO_LIST_ORDER[a.name] ?? 99) - (CONTACTO_LIST_ORDER[b.name] ?? 99))
+    .map(f => ({
+      ...(f.list.key ? { key: f.list.key } : (f.name.startsWith('_') ? {} : { key: f.name })),
+      label: f.list.label || f.label,
+      ...(f.list.defaultHidden ? { defaultHidden: true } : {}),
+      ...(f.list.align ? { align: f.list.align } : {}),
+      render: f.list.render,
+    }));
+}
+
+// Texto buscable desde la metadata (campos con searchable + partes del domicilio)
+function contactoSearchText(c) {
+  const parts = [];
+  for (const f of CONTACTO_FIELDS) {
+    if (!f.searchable) continue;
+    if (f.name === '_direccion') {
+      parts.push(c.direccion || c.direccion_fiscal || '', c.localidad || '', c.provincia || '');
+    } else {
+      parts.push(c[f.name] || '');
+    }
+  }
+  return parts.join(' ').toLowerCase();
+}
+
 function buildContactoFormConfig({ contacto = null, terminosPago = [], metodosPago = [], listasPrecios = [], principales = [], usuarios = [] } = {}) {
   const c = contacto || {};
   const isEdit = Boolean(c.id);
@@ -48,125 +314,9 @@ function buildContactoFormConfig({ contacto = null, terminosPago = [], metodosPa
     observaciones: c.observaciones || '',
   };
 
-  const fields = [
-    { name: 'es_cliente', label: 'Es Cliente', type: 'checkbox' },
-    { name: 'es_proveedor', label: 'Es Proveedor', type: 'checkbox' },
-    { name: 'es_taller', label: 'Es Taller Productivo', type: 'checkbox' },
-    { name: 'nombre', label: 'Nombre', type: 'text', required: true },
-    { name: 'razon_social', label: 'Razón Social', type: 'text' },
-    {
-      name: 'tipo_documento',
-      label: 'Tipo Documento',
-      type: 'select',
-      options: ['CUIT', 'CUIL', 'DNI', 'CDI', 'Pasaporte', 'Otro'].map(v => ({ value: v, label: v })),
-    },
-    { name: 'cuit', label: 'Nº Documento', type: 'text' },
-    {
-      name: 'condicion_iva',
-      label: 'Condición IVA',
-      type: 'select',
-      options: ['Consumidor Final', 'Responsable Inscripto', 'Monotributo', 'Exento'].map(v => ({ value: v, label: v })),
-    },
-    { name: 'telefono', label: 'Teléfono', type: 'text' },
-    { name: 'email', label: 'Email', type: 'email' },
-    { name: 'direccion', label: 'Dirección', type: 'text' },
-    { name: 'localidad', label: 'Localidad', type: 'text' },
-    {
-      name: 'provincia',
-      label: 'Provincia',
-      type: 'select',
-      options: [{ value: '', label: '-- Seleccionar --' }, ...JURISDICCIONES_AR.map(j => ({ value: j.nombre, label: j.nombre }))],
-    },
-    { name: 'codigo_postal', label: 'Código Postal (CP)', type: 'text' },
-    { name: 'banco', label: 'Banco', type: 'text' },
-    { name: 'cbu_cvu', label: 'CBU / CVU', type: 'text' },
-    { name: 'alias', label: 'Alias', type: 'text' },
-    {
-      name: 'termino_pago_id',
-      label: 'Término de Pago (Ventas)',
-      type: 'select',
-      options: [{ value: '', label: '-- Sin definir --' }, ...(terminosPago || []).map(t => ({ value: String(t.id), label: `${t.nombre} (${t.dias} días)` }))],
-    },
-    {
-      name: 'termino_pago_compra_id',
-      label: 'Término de Pago (Compras)',
-      type: 'select',
-      options: [{ value: '', label: '-- Igual a Ventas --' }, ...(terminosPago || []).map(t => ({ value: String(t.id), label: `${t.nombre} (${t.dias} días)` }))],
-    },
-    {
-      name: 'metodo_pago_id',
-      label: 'Método de Pago Preferido',
-      type: 'select',
-      options: [{ value: '', label: '-- Sin definir --' }, ...(metodosPago || []).map(m => ({ value: String(m.id), label: m.nombre }))],
-    },
-    {
-      name: 'lista_precio_id',
-      label: 'Lista de Precios Asignada',
-      type: 'select',
-      options: [{ value: '', label: '-- Lista por defecto --' }, ...(listasPrecios || []).map(l => ({ value: String(l.id), label: l.nombre }))],
-    },
-    { name: 'iibb_numero', label: 'N.º Inscripción IIBB', type: 'text', placeholder: 'Ej: 901-123456-7' },
-    {
-      name: 'regimen_iibb',
-      label: 'Régimen IIBB',
-      type: 'select',
-      options: [
-        { value: '', label: '-- Sin especificar --' },
-        { value: 'local', label: 'Contribuyente Local' },
-        { value: 'convenio_multilateral', label: 'Convenio Multilateral' },
-        { value: 'simplificado', label: 'Régimen Simplificado' },
-        { value: 'exento', label: 'Exento' },
-      ],
-    },
-    { name: 'limite_credito', label: 'Límite de Crédito', type: 'number', step: '0.01', min: '0' },
-    {
-      name: 'vendedor_usuario_id',
-      label: 'Vendedor Asignado',
-      type: 'select',
-      options: [
-        { value: '', label: '-- Sin vendedor --' },
-        ...(usuarios || []).map(u => ({ value: String(u.id), label: u.nombre || u.username })),
-      ],
-    },
-    {
-      name: 'comisionista_contacto_id',
-      label: 'Comisionista / Referente Externo',
-      type: 'select',
-      options: [
-        { value: '', label: '-- Ninguno --' },
-        ...(principales || [])
-          .filter(p => Number(p.id) !== Number(c.id) && Number(p.es_proveedor))
-          .map(p => ({ value: String(p.id), label: p.nombre })),
-      ],
-    },
-    { name: 'exento_retenciones_vto', label: 'Vto. Certificado No Retención', type: 'date' },
-    { name: 'exento_retenciones', label: 'Exento de Retenciones', type: 'checkbox' },
-    {
-      name: 'parent_id',
-      label: 'Empresa Padre (si es subcontacto)',
-      type: 'select',
-      options: [
-        { value: '', label: '-- Ninguna (Contacto Principal / Empresa) --' },
-        ...(principales || [])
-          .filter(p => Number(p.id) !== Number(c.id))
-          .map(p => ({ value: String(p.id), label: `${p.nombre}${p.cuit ? ` (${p.cuit})` : ''}` })),
-      ],
-    },
-    {
-      name: 'tipo_contacto',
-      label: 'Tipo de Contacto',
-      type: 'select',
-      options: [
-        { value: 'principal', label: 'Principal / Empresa' },
-        { value: 'contacto', label: 'Contacto / Sector' },
-        { value: 'facturacion', label: 'Facturación / Administración' },
-        { value: 'entrega', label: 'Dirección de Entrega / Depósito' },
-      ],
-    },
-    { name: 'contacto_nombre', label: 'Sector / Cargo / Referente', type: 'text', placeholder: 'Ej: Administración, Ventas, Juan Pérez' },
-    { name: 'categoria', label: 'Categoría / Rubro', type: 'text', placeholder: 'Ej: Insumos / Productos, Servicios, Logística, Mayorista' },
-    { name: 'observaciones', label: 'Observaciones', type: 'text', full: true },
-  ];
+  const fields = CONTACTO_FIELDS.map(f => contactoFormField(f, {
+    contacto: c, terminosPago, metodosPago, listasPrecios, principales, usuarios,
+  }));
 
   const toPayload = (data) => {
     const tipoDoc = data.tipo_documento || 'CUIT';
@@ -219,8 +369,7 @@ export async function renderContactosView() {
   await mountEntityView(root, {
     title: 'Contactos',
     subtitle: 'Modelo unificado de clientes, proveedores y talleres.',
-    actions: [{ label: '+ Nuevo Contacto', primary: true, onClick: (ctl) => ctl.setMode('form') }],
-    modes: [{ id: 'list', label: 'Lista' }, { id: 'form', label: 'Nuevo' }],
+    actions: [{ label: '+ Nuevo Contacto', primary: true, href: '/contactos/nuevo' }],
     stateKeys: ['search', 'rol', 'categoria', 'origen', 'saldo'],
     initialState: { rol: 'all' },
     list: {
@@ -243,10 +392,7 @@ export async function renderContactosView() {
           if (st.origen === 'directo' && (c.woo_id || c.meli_buyer_id)) return false;
           if (st.categoria && String(c.categoria || '').trim() !== st.categoria) return false;
           if (st.saldo === 'con_saldo' && Number(c.saldo_proveedor || 0) <= 0 && Number(c.saldo_cliente || 0) <= 0) return false;
-          if (q) {
-            const hay = `${c.nombre || ''} ${c.razon_social || ''} ${c.categoria || ''} ${c.contacto_nombre || ''} ${c.cuit || ''} ${c.direccion || ''} ${c.localidad || ''} ${c.provincia || ''} ${c.email || ''}`.toLowerCase();
-            if (!hay.includes(q)) return false;
-          }
+          if (q && !contactoSearchText(c).includes(q)) return false;
           return true;
         });
       },
@@ -309,45 +455,7 @@ export async function renderContactosView() {
         // Sin bulk de eliminación a propósito: el borrado es individual y con
         // guarda (solo contactos sin saldo), igual que en las demás fichas de datos maestros.
         columns: [
-          ...withCustomFieldColumns('contactos', [
-            {
-              label: 'Nombre',
-              render: c => `
-                <a href="/contactos/${c.id}" data-link class="link-primary"><strong>${esc(c.nombre)}</strong></a>
-                ${c.razon_social ? `<div class="muted text-2xs">${esc(c.razon_social)}</div>` : ''}
-              `,
-            },
-            {
-              label: 'Roles',
-              render: c => `
-                <div class="actions sx-e5491b">
-                  ${c.es_proveedor ? '<span class="badge badge-confirmado">Proveedor</span>' : ''}
-                  ${c.es_taller ? '<span class="badge badge-parcial">Taller</span>' : ''}
-                  ${c.es_cliente ? '<span class="badge badge-ok">Cliente</span>' : ''}
-                </div>
-              `,
-            },
-            { key: 'categoria', label: 'Categoría', render: c => c.categoria ? `<span class="badge badge-muted">${esc(c.categoria)}</span>` : '<span class="muted">-</span>' },
-            { key: 'tipo_documento', label: 'Tipo Doc.', defaultHidden: true, render: c => c.cuit ? `<span class="badge badge-muted">${esc(c.tipo_documento || 'CUIT')}</span>` : '<span class="muted">-</span>' },
-            { key: 'cuit', label: 'Documento', render: c => esc(c.cuit || '-') },
-            { key: 'condicion_iva', label: 'Cond. IVA', render: c => esc(c.condicion_iva || '-') },
-            { key: 'telefono', label: 'Teléfono', render: c => esc(c.telefono || '-') },
-            { key: 'email', label: 'Email', render: c => esc(c.email || '-') },
-            {
-              key: 'direccion',
-              label: 'Dirección',
-              render: c => {
-                const parts = [
-                  c.direccion || c.direccion_fiscal || '',
-                  [c.localidad, c.provincia].filter(Boolean).join(', '),
-                  c.codigo_postal ? `(${c.codigo_postal})` : '',
-                ].filter(Boolean);
-                return parts.length ? esc(parts.join(' · ')) : '<span class="muted">-</span>';
-              },
-            },
-            { key: 'saldo_proveedor', label: 'Saldo Prov.', align: 'right', defaultHidden: true, render: c => c.es_proveedor ? fmtMoney(c.saldo_proveedor) : '—' },
-            { key: 'saldo_cliente', label: 'Saldo Cli.', align: 'right', defaultHidden: true, render: c => c.es_cliente ? fmtMoney(c.saldo_cliente) : '—' },
-          ], contactoCfDefs),
+          ...withCustomFieldColumns('contactos', contactoListColumns(), contactoCfDefs),
           {
             label: 'Acciones',
             render: c => {
@@ -379,9 +487,6 @@ export async function renderContactosView() {
           } catch (err) { toast(err.message, true); }
         }));
       },
-    },
-    renderForm: async (host) => {
-      await renderContactoFormView({}, host);
     },
   });
 }
@@ -440,15 +545,7 @@ export async function renderContactoFormView({ id } = {}, container = null) {
     }
   };
 
-  const facturacionFieldNames = new Set([
-    'banco', 'cbu_cvu', 'alias',
-    'termino_pago_id', 'termino_pago_compra_id', 'metodo_pago_id', 'lista_precio_id',
-    'iibb_numero', 'regimen_iibb', 'limite_credito',
-    'vendedor_usuario_id', 'comisionista_contacto_id',
-    'exento_retenciones_vto', 'exento_retenciones',
-    'contacto_nombre', 'observaciones',
-  ]);
-  const facturacionFields = fields.filter(f => facturacionFieldNames.has(f.name));
+  const facturacionFields = fields.filter(f => f.formGroup === 'facturacion');
 
   const syncHeaderDomFromState = () => {
     const setVal = (sel, v) => { const el = root.querySelector(sel); if (el) el.value = v ?? ''; };
@@ -615,90 +712,7 @@ export async function renderContactoFormView({ id } = {}, container = null) {
     sheet: {
       groups: [
         {
-          fields: [
-            { name: 'razon_social', label: 'Razón Social', type: 'text', placeholder: 'Razón social fiscal' },
-            {
-              name: '_documento',
-              label: 'Identificación',
-              type: 'custom',
-              render: (host, st) => {
-                const tipos = ['CUIT', 'CUIL', 'DNI', 'CDI', 'Pasaporte', 'Otro'];
-                host.innerHTML = `
-                  <div class="form-row-2">
-                    <select id="con-doc-tipo">
-                      ${tipos.map(t => `<option value="${t}" ${t === st.tipo_documento ? 'selected' : ''}>${t}</option>`).join('')}
-                    </select>
-                    <input type="text" id="con-doc-nro" value="${esc(st.cuit)}" placeholder="Número" />
-                  </div>
-                `;
-                host.querySelector('#con-doc-tipo')?.addEventListener('change', e => { st.tipo_documento = e.target.value; });
-                host.querySelector('#con-doc-nro')?.addEventListener('input', e => { st.cuit = e.target.value; });
-              },
-            },
-            {
-              name: 'condicion_iva',
-              label: 'Condición IVA',
-              type: 'select',
-              options: ['Consumidor Final', 'Responsable Inscripto', 'Monotributo', 'Exento'].map(v => ({ value: v, label: v })),
-            },
-            { name: 'telefono', label: 'Teléfono', type: 'text', placeholder: 'Ej: +54 11 4000-0000' },
-            { name: 'email', label: 'Email', type: 'email', placeholder: 'correo@empresa.com' },
-            { name: 'categoria', label: 'Categoría / Rubro', type: 'text', placeholder: 'Ej: Insumos, Servicios, Logística, Mayorista' },
-            {
-              name: '_domicilio',
-              label: 'Dirección',
-              type: 'custom',
-              full: true,
-              render: (host, st) => {
-                host.innerHTML = `
-                  <div class="stack-xs">
-                    <div class="form-row-2">
-                      <input type="text" id="con-dom-dir" value="${esc(st.direccion)}" placeholder="Calle y altura" />
-                      <input type="text" id="con-dom-loc" value="${esc(st.localidad)}" placeholder="Localidad" />
-                    </div>
-                    <div class="form-row-2">
-                      <select id="con-dom-prov">
-                        <option value="">-- Provincia --</option>
-                        ${JURISDICCIONES_AR.map(j => `<option value="${esc(j.nombre)}" ${j.nombre === st.provincia ? 'selected' : ''}>${esc(j.nombre)}</option>`).join('')}
-                      </select>
-                      <input type="text" id="con-dom-cp" value="${esc(st.codigo_postal)}" placeholder="Código Postal (CP)" />
-                    </div>
-                  </div>
-                `;
-                host.querySelector('#con-dom-dir')?.addEventListener('input', e => { st.direccion = e.target.value; });
-                host.querySelector('#con-dom-loc')?.addEventListener('input', e => { st.localidad = e.target.value; });
-                host.querySelector('#con-dom-cp')?.addEventListener('input', e => { st.codigo_postal = e.target.value; });
-                host.querySelector('#con-dom-prov')?.addEventListener('change', e => { st.provincia = e.target.value; });
-              },
-            },
-            {
-              name: '_roles',
-              label: 'Roles',
-              type: 'custom',
-              full: true,
-              render: (host, st) => {
-                host.innerHTML = `
-                  <div class="sx-473234">
-                    <label class="checkbox-inline nowrap-m0">
-                      <input type="checkbox" id="con-rol-cli" ${st.es_cliente ? 'checked' : ''} />
-                      <span>Es Cliente</span>
-                    </label>
-                    <label class="checkbox-inline nowrap-m0">
-                      <input type="checkbox" id="con-rol-prov" ${st.es_proveedor ? 'checked' : ''} />
-                      <span>Es Proveedor</span>
-                    </label>
-                    <label class="checkbox-inline nowrap-m0">
-                      <input type="checkbox" id="con-rol-taller" ${st.es_taller ? 'checked' : ''} />
-                      <span>Es Taller Productivo</span>
-                    </label>
-                  </div>
-                `;
-                host.querySelector('#con-rol-cli')?.addEventListener('change', e => { st.es_cliente = e.target.checked; });
-                host.querySelector('#con-rol-prov')?.addEventListener('change', e => { st.es_proveedor = e.target.checked; });
-                host.querySelector('#con-rol-taller')?.addEventListener('change', e => { st.es_taller = e.target.checked; });
-              },
-            },
-          ],
+          fields: CONTACTO_SHEET_FIELDS,
         },
       ],
       tabs,

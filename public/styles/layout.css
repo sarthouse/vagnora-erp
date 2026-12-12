@@ -60,27 +60,42 @@ body {
   display: flex;
   align-items: center;
   gap: 12px;
+  text-decoration: none;
+  color: inherit;
+  flex: 0 0 auto;
 }
 
+.brand:hover { opacity: 0.92; }
+
 .brand-icon {
-  width: 40px;
-  height: 40px;
-  border-radius: 9px;
-  background: var(--color-blue);
-  color: var(--color-surface);
-  border: 1px solid var(--glass-20);
-  display: grid;
-  place-items: center;
-  font-weight: var(--fw-bold);
-  font-size: 15px;
-  letter-spacing: 0.5px;
+  width: 34px;
+  height: 34px;
+  flex: 0 0 auto;
+}
+
+.brand-icon img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border-radius: 8px;
 }
 
 .brand h1 {
   margin: 0;
-  font-size: 18px;
-  font-weight: var(--fw-semibold);
+  font-size: 17px;
+  font-weight: 800;
+  letter-spacing: -0.02em;
   color: var(--color-surface);
+  white-space: nowrap;
+}
+
+.brand-erp {
+  color: var(--color-gold);
+  font-size: 0.62em;
+  font-weight: 600;
+  letter-spacing: 0.28em;
+  margin-left: 0.55em;
+  vertical-align: 0.22em;
 }
 
 .subtitle {
@@ -360,6 +375,268 @@ body {
   background: var(--color-surface);
   color: var(--color-primary);
 }
+
+/* ═══ NAVBAR HORIZONTAL (desktop): módulo + pantallas a la derecha ═══ */
+.navbar-inner {
+  flex-wrap: nowrap;
+  gap: 10px;
+  padding: 8px 12px;
+}
+
+.topbar .brand .subtitle { display: none; }
+
+.brand-center {
+  position: absolute;
+  left: 50%;
+  transform: translateX(-50%);
+}
+
+.drawer-toggle { display: none; }
+
+.navbar-module-wrap {
+  position: relative;
+  flex: 0 0 auto;
+}
+
+/* Selector de módulo y botones de dropdown comparten el mismo lenguaje
+   sobrio: sin caja ni borde, radio chico, mismo hover que las pantallas */
+.navbar-module-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 10px;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--color-surface);
+  font-family: inherit;
+  font-size: var(--fs-sm);
+  font-weight: var(--fw-semibold);
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.navbar-module-btn::after {
+  content: '▾';
+  font-size: var(--fs-2xs);
+  opacity: 0.8;
+}
+
+.navbar-module-btn:hover { background: rgba(255, 255, 255, 0.12); }
+
+.navbar-dropdown {
+  position: absolute;
+  top: calc(100% + 8px);
+  left: 0;
+  z-index: 80;
+  display: flex;
+  flex-direction: column;
+  min-width: 220px;
+  padding: 6px;
+  background: var(--color-surface);
+  color: var(--color-text);
+  border: 1px solid var(--color-border-light);
+  border-radius: 6px;
+  box-shadow: 0 12px 32px rgba(15, 31, 42, 0.28);
+}
+
+.navbar-dropdown[hidden] { display: none; }
+
+.navbar-dropdown-right {
+  left: auto;
+  right: 0;
+}
+
+.navbar-dropdown-item {
+  padding: 8px 10px;
+  border: 0;
+  border-radius: 4px;
+  background: none;
+  color: var(--color-text);
+  font-family: inherit;
+  font-size: var(--fs-sm);
+  text-align: left;
+  cursor: pointer;
+}
+
+.navbar-dropdown-item:hover { background: var(--color-surface-alt); }
+
+.navbar-dropdown-item.active {
+  background: var(--color-blue-bg);
+  color: var(--color-blue-dark);
+  font-weight: var(--fw-semibold);
+}
+
+.navbar-user-info {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  padding: 8px 10px 10px;
+  border-bottom: 1px solid var(--color-border-light);
+  margin-bottom: 6px;
+}
+
+.navbar-screens {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.navbar-screens::-webkit-scrollbar { display: none; }
+
+/* Links inline con el mismo lenguaje que los botones de dropdown
+   (selector de módulo): sin caja ni borde lateral del .tab de sidebar */
+.navbar-screens .tab.navbar-screen {
+  color: var(--color-surface);
+  padding: 6px 10px;
+  border: 0;
+  border-radius: 4px;
+  white-space: nowrap;
+  text-decoration: none;
+  font-size: var(--fs-sm);
+  font-weight: var(--fw-semibold);
+}
+
+.navbar-screens .tab.navbar-screen:hover {
+  background: rgba(255, 255, 255, 0.12);
+  color: var(--color-surface);
+}
+
+.navbar-screens .tab.navbar-screen.active {
+  color: var(--color-gold);
+  background: transparent;
+  border-left: 0;
+  font-weight: var(--fw-semibold);
+}
+
+.navbar-screen-sep {
+  color: rgba(255, 255, 255, 0.45);
+  font-size: var(--fs-2xs);
+  font-weight: var(--fw-semibold);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  padding: 0 4px 0 12px;
+  white-space: nowrap;
+}
+
+.navbar-actions {
+  flex: 0 0 auto;
+  margin-left: 0;
+}
+
+.navbar-actions .topbar-empresa-select {
+  width: auto;
+  max-width: 170px;
+}
+
+.navbar-icon-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 34px;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: 4px;
+  background: transparent;
+  color: rgba(255, 255, 255, 0.88);
+  cursor: pointer;
+  flex: 0 0 auto;
+}
+
+.navbar-icon-btn:hover { background: rgba(255, 255, 255, 0.14); }
+
+.navbar-user-wrap { position: relative; flex: 0 0 auto; }
+
+.navbar-scan-wrap { position: relative; flex: 0 0 auto; }
+
+.navbar-icon-btn.active {
+  color: var(--color-gold);
+  background: rgba(255, 255, 255, 0.14);
+}
+
+.navbar-scan-panel {
+  width: 320px;
+  max-width: calc(100vw - 24px);
+  padding: 12px;
+  gap: 8px;
+}
+
+.navbar-scan-label {
+  font-size: var(--fs-xs);
+  font-weight: var(--fw-semibold);
+  color: var(--color-muted-dark);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.navbar-scan-input { width: 100%; }
+
+.navbar-scan-hint { margin: 0; }
+
+.navbar-scan-result {
+  margin: 0;
+  min-height: 16px;
+  font-size: var(--fs-sm);
+  color: var(--color-success-text);
+}
+
+.navbar-scan-result.is-error { color: var(--color-danger); }
+
+.navbar-screen-menu-wrap { position: relative; flex: 0 0 auto; }
+
+/* Mismo lenguaje que el selector de módulo: sin caja, semibold, radio 4px */
+.navbar-screen-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 10px;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--color-surface);
+  font-family: inherit;
+  font-size: var(--fs-sm);
+  font-weight: var(--fw-semibold);
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.navbar-screen-btn:hover { background: rgba(255, 255, 255, 0.12); }
+
+.navbar-screen-btn.active { color: var(--color-gold); }
+
+.navbar-screen-menu {
+  min-width: 210px;
+  position: fixed;
+  top: 0;
+  left: 0;
+  z-index: 90;
+}
+
+a.navbar-dropdown-item {
+  display: block;
+  color: var(--color-text);
+  text-decoration: none;
+}
+
+/* Los links llevan .tab (para el resaltado del router): sin esta especificidad
+   el hover/activo del sidebar oscuro (texto claro) gana sobre el panel claro */
+.navbar-screens a.navbar-dropdown-item { color: var(--color-text); }
+
+.navbar-screens a.navbar-dropdown-item:hover { color: var(--color-blue-dark); }
+
+.navbar-screens a.navbar-dropdown-item.active {
+  background: var(--color-blue-bg);
+  color: var(--color-blue-dark);
+  font-weight: var(--fw-semibold);
+}
+
+.navbar-screens a.navbar-dropdown-item.active:hover { background: var(--color-blue-bg); }
 
 /* ═══ PALETA DE COMANDOS (CTRL+K) ═══ */
 

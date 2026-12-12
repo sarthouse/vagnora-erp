@@ -22,7 +22,7 @@ export function registerMrpFrontend(registry, addRoute) {
   addRoute('/recetas/nueva', guard(() => renderRecetaNuevaView()), 'produccion.editar');
   addRoute('/recetas/:id', guard((_c, params) => renderRecetaDetalleView(params)), 'produccion.ver');
   addRoute('/produccion/etapas', guard(() => renderEtapasView()), 'produccion.ver');
-  addRoute('/cronograma', guard(() => renderCronogramaView()), 'comercial.ver');
+  addRoute('/cronograma', guard(() => renderCronogramaView()), 'compras.ver');
   addRoute('/pedidos', guard(() => renderPedidosView()), 'produccion.ver');
   addRoute('/pedidos/nuevo', guard(() => renderPedidoFormView()), 'produccion.editar');
   addRoute('/pedidos/:id', guard((_c, params) => renderPedidoDetalleView(params)), 'produccion.ver');

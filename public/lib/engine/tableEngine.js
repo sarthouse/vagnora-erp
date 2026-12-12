@@ -305,6 +305,9 @@ export function destroyColMenuListeners() {
 export function mountColumnResizers(container, { colWidths = {}, onSave = null } = {}) {
   if (!container) return;
   container.querySelectorAll('th[data-col-id]').forEach(th => {
+    // Ancho definido por la columna (data-ve-width/minwidth); el guardado por el usuario gana
+    if (th.dataset.veWidth) th.style.width = th.dataset.veWidth;
+    if (th.dataset.veMinwidth) th.style.minWidth = th.dataset.veMinwidth;
     const w = Number(colWidths[th.dataset.colId]);
     if (w >= 60) {
       th.style.width = `${w}px`;
@@ -616,7 +619,11 @@ export function renderDataTable(container, {
                   activeSort ? 've-sorted-th' : '',
                   canResize ? 've-resizable-th' : '',
                 ].filter(Boolean).join(' ');
-                return `<th class="${cls}" data-col-id="${esc(colId)}" data-col-label="${esc(c.label)}" ${canSort ? `data-ve-sort="${idx}" title="Ordenar por ${esc(c.label)}"` : ''}>${esc(c.label)}${arrow ? `<span class="ve-sort-ind">${arrow}</span>` : ''}${canResize ? `<span class="ve-col-resizer" data-ve-resize="${esc(colId)}" title="Arrastrar para ajustar ancho"></span>` : ''}</th>`;
+                const widthAttrs = [
+                  c.width !== undefined ? `data-ve-width="${esc(typeof c.width === 'number' ? `${c.width}px` : c.width)}"` : '',
+                  c.minWidth !== undefined ? `data-ve-minwidth="${esc(typeof c.minWidth === 'number' ? `${c.minWidth}px` : c.minWidth)}"` : '',
+                ].filter(Boolean).join(' ');
+                return `<th class="${cls}" data-col-id="${esc(colId)}" data-col-label="${esc(c.label)}" ${widthAttrs} ${canSort ? `data-ve-sort="${idx}" aria-label="Ordenar por ${esc(c.label)}"` : ''}>${c.help ? `<span class="ve-th-help" data-help="${esc(c.help)}" tabindex="0">${esc(c.label)}</span>` : esc(c.label)}${arrow ? `<span class="ve-sort-ind">${arrow}</span>` : ''}${canResize ? `<span class="ve-col-resizer" data-ve-resize="${esc(colId)}" aria-hidden="true"></span>` : ''}</th>`;
               }).join('')}
               ${showColPicker ? renderColPickerThHtml() : ''}
             </tr>

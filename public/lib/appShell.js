@@ -1,6 +1,9 @@
 import { esc } from './format.js';
 import { openShortcutsHelpModal } from './shortcuts.js';
-import { toast } from './api.js';
+import { toast, api } from './api.js';
+import { defaultFrontendRegistry } from './moduleRegistry.js';
+import { navigate } from '../router.js';
+import { watchHidBarcodeScanner } from './barcodeScanner.js';
 
 export const NAV_GROUPS = [
   {
@@ -8,11 +11,11 @@ export const NAV_GROUPS = [
     moduleId: 'mrp',
     title: 'Producción',
     items: [
-      { href: '/pedidos', label: 'Pedidos', perm: 'produccion.ver' },
-      { href: '/ordenes', label: 'Órdenes', perm: 'produccion.ver' },
-      { href: '/produccion/etapas', label: 'Etapas', perm: 'produccion.ver' },
-      { href: '/pendientes', label: 'Pendientes', perm: 'produccion.ver' },
-      { href: '/recetas', label: 'Recetas', perm: 'produccion.ver' },
+      { href: '/pedidos', label: 'Pedidos', menu: 'Órdenes', perm: 'produccion.ver' },
+      { href: '/ordenes', label: 'Órdenes', menu: 'Órdenes', perm: 'produccion.ver' },
+      { href: '/produccion/etapas', label: 'Etapas', menu: 'Configuración', perm: 'produccion.ver' },
+      { href: '/pendientes', label: 'Pendientes', menu: 'Órdenes', perm: 'produccion.ver' },
+      { href: '/recetas', label: 'Recetas', menu: 'Configuración', perm: 'produccion.ver' },
     ],
   },
   {
@@ -20,14 +23,14 @@ export const NAV_GROUPS = [
     moduleId: 'inventario',
     title: 'Inventario',
     items: [
-      { href: '/productos', label: 'Productos', perm: 'inventario.ver' },
-      { href: '/inventario', label: 'Existencias', perm: 'inventario.ver' },
-      { href: '/inventario/flujo-stock', label: 'Flujo de Stock', perm: 'inventario.ver' },
-      { href: '/operaciones-stock', label: 'Operaciones', perm: 'inventario.ver' },
-      { href: '/inventario/categorias', label: 'Categorías', perm: 'inventario.ver' },
-      { href: '/inventario/variantes', label: 'Variantes', perm: 'inventario.ver' },
-      { href: '/inventario/unidades', label: 'Unidades', perm: 'inventario.ver' },
-      { href: '/inventario/ubicaciones', label: 'Ubicaciones', perm: 'inventario.ver' },
+      { href: '/productos', label: 'Productos', menu: 'Catálogo', perm: 'inventario.ver' },
+      { href: '/inventario', label: 'Existencias', menu: 'Stock', perm: 'inventario.ver' },
+      { href: '/inventario/flujo-stock', label: 'Flujo de Stock', menu: 'Stock', perm: 'inventario.ver' },
+      { href: '/operaciones-stock', label: 'Operaciones', menu: 'Stock', perm: 'inventario.ver' },
+      { href: '/inventario/categorias', label: 'Categorías', menu: 'Catálogo', perm: 'inventario.ver' },
+      { href: '/inventario/variantes', label: 'Variantes', menu: 'Catálogo', perm: 'inventario.ver' },
+      { href: '/inventario/unidades', label: 'Unidades', menu: 'Catálogo', perm: 'inventario.ver' },
+      { href: '/inventario/ubicaciones', label: 'Ubicaciones', menu: 'Catálogo', perm: 'inventario.ver' },
     ],
   },
   {
@@ -35,11 +38,11 @@ export const NAV_GROUPS = [
     moduleId: 'ventas',
     title: 'Ventas',
     items: [
-      { href: '/ventas', label: 'Facturas', perm: 'ventas.ver' },
-      { href: '/ventas/notas-credito', label: 'Notas de Crédito', perm: 'ventas.ver' },
-      { href: '/ventas/notas-debito', label: 'Notas de Débito', perm: 'ventas.ver' },
-      { href: '/crm/comisiones', label: 'Comisiones', perm: 'ventas.ver' },
-      { href: '/condiciones-comerciales', label: 'Condiciones', perm: 'ventas.ver' },
+      { href: '/ventas', label: 'Facturas', menu: 'Comprobantes', perm: 'ventas.ver' },
+      { href: '/ventas/notas-credito', label: 'Notas de Crédito', menu: 'Comprobantes', perm: 'ventas.ver' },
+      { href: '/ventas/notas-debito', label: 'Notas de Débito', menu: 'Comprobantes', perm: 'ventas.ver' },
+      { href: '/crm/comisiones', label: 'Comisiones', menu: 'Comercial', perm: 'ventas.ver' },
+      { href: '/condiciones-comerciales', label: 'Condiciones', menu: 'Comercial', perm: 'ventas.ver' },
     ],
   },
   {
@@ -47,11 +50,11 @@ export const NAV_GROUPS = [
     moduleId: 'compras',
     title: 'Compras',
     items: [
-      { href: '/ordenes-compra', label: 'Órdenes de Compra', perm: 'compras.ver' },
-      { href: '/compras', label: 'Facturas', perm: 'compras.ver' },
-      { href: '/compras/notas-credito', label: 'Notas de Crédito', perm: 'compras.ver' },
-      { href: '/compras/notas-debito', label: 'Notas de Débito', perm: 'compras.ver' },
-      { href: '/cronograma', label: 'Abastecimiento', perm: 'compras.ver' },
+      { href: '/ordenes-compra', label: 'Órdenes de Compra', menu: 'Órdenes y Facturas', perm: 'compras.ver' },
+      { href: '/compras', label: 'Facturas', menu: 'Órdenes y Facturas', perm: 'compras.ver' },
+      { href: '/compras/notas-credito', label: 'Notas de Crédito', menu: 'Órdenes y Facturas', perm: 'compras.ver' },
+      { href: '/compras/notas-debito', label: 'Notas de Débito', menu: 'Órdenes y Facturas', perm: 'compras.ver' },
+      { href: '/cronograma', label: 'Abastecimiento', menu: 'Abastecimiento', perm: 'compras.ver' },
     ],
   },
   {
@@ -84,16 +87,15 @@ export const NAV_GROUPS = [
     moduleId: 'proyectos',
     title: 'Proyectos y Documentos',
     items: [
-      { href: '/proyectos', label: 'Proyectos', perm: 'proyectos.ver' },
-      { href: '/proyectos/calendario', label: 'Calendario', perm: 'proyectos.ver' },
-      { href: '/proyectos/documentos', label: 'Base de Conocimiento', perm: 'proyectos.ver' },
-      { href: '/proyectos/hojas', label: 'Tablas y Hojas', perm: 'proyectos.ver' },
-      { href: '/proyectos/tableros', label: 'Tableros y Productividad', perm: 'proyectos.ver' },
-      { href: '/proyectos/expedientes', label: 'Expedientes y Carpetas', perm: 'proyectos.ver' },
-      { href: '/proyectos/contratos', label: 'Contratos y Plantillas', perm: 'proyectos.ver' },
-      { href: '/proyectos/archivos', label: 'Archivos y PDF', perm: 'proyectos.ver' },
-      { href: '/mi-dia', label: 'Mi Día', perm: 'proyectos.ver' },
-      { href: '/tareas', label: 'Todas las Tareas', perm: 'proyectos.ver' },
+      { href: '/proyectos', label: 'Proyectos', menu: 'Gestión', perm: 'proyectos.ver' },
+      { href: '/proyectos/calendario', label: 'Calendario', menu: 'Gestión', perm: 'proyectos.ver' },
+      { href: '/proyectos/documentos', label: 'Base de Conocimiento', menu: 'Documentos', perm: 'proyectos.ver' },
+      { href: '/proyectos/hojas', label: 'Tablas y Hojas', menu: 'Datos', perm: 'proyectos.ver' },
+      { href: '/proyectos/tableros', label: 'Tableros y Productividad', menu: 'Datos', perm: 'proyectos.ver' },
+      { href: '/proyectos/expedientes', label: 'Expedientes y Carpetas', menu: 'Documentos', perm: 'proyectos.ver' },
+      { href: '/proyectos/contratos', label: 'Contratos y Plantillas', menu: 'Documentos', perm: 'proyectos.ver' },
+      { href: '/proyectos/archivos', label: 'Archivos y PDF', menu: 'Documentos', perm: 'proyectos.ver' },
+      { href: '/tareas', label: 'Todas las Tareas', menu: 'Gestión', perm: 'proyectos.ver' },
     ],
   },
   {
@@ -121,15 +123,15 @@ export const NAV_GROUPS = [
     moduleId: 'contabilidad',
     title: 'Contabilidad',
     items: [
-      { href: '/contabilidad', label: 'Libro Diario', perm: 'contabilidad.ver' },
-      { href: '/contabilidad/mayor', label: 'Libro Mayor', perm: 'contabilidad.ver' },
-      { href: '/contabilidad/balance', label: 'Balance', perm: 'contabilidad.ver' },
-      { href: '/contabilidad/plan-cuentas', label: 'Plan de Cuentas', perm: 'contabilidad.ver' },
-      { href: '/contabilidad/impuestos', label: 'Impuestos', perm: 'contabilidad.ver', moduleId: 'afip' },
-      { href: '/contabilidad/libros-fiscales', label: 'Libros IVA', perm: 'contabilidad.ver', moduleId: 'afip' },
-      { href: '/contabilidad/posicion-iva', label: 'Posición IVA', perm: 'contabilidad.ver', moduleId: 'afip' },
-      { href: '/contabilidad/activos-fijos', label: 'Activos Fijos', perm: 'contabilidad.ver' },
-      { href: '/contabilidad/cierres', label: 'Cierres', perm: 'contabilidad.ver' },
+      { href: '/contabilidad', label: 'Libro Diario', menu: 'Libros', perm: 'contabilidad.ver' },
+      { href: '/contabilidad/mayor', label: 'Libro Mayor', menu: 'Libros', perm: 'contabilidad.ver' },
+      { href: '/contabilidad/balance', label: 'Balance', menu: 'Libros', perm: 'contabilidad.ver' },
+      { href: '/contabilidad/plan-cuentas', label: 'Plan de Cuentas', menu: 'Configuración', perm: 'contabilidad.ver' },
+      { href: '/contabilidad/impuestos', label: 'Impuestos', menu: 'Fiscal', perm: 'contabilidad.ver', moduleId: 'afip' },
+      { href: '/contabilidad/libros-fiscales', label: 'Libros IVA', menu: 'Fiscal', perm: 'contabilidad.ver', moduleId: 'afip' },
+      { href: '/contabilidad/posicion-iva', label: 'Posición IVA', menu: 'Fiscal', perm: 'contabilidad.ver', moduleId: 'afip' },
+      { href: '/contabilidad/activos-fijos', label: 'Activos Fijos', menu: 'Configuración', perm: 'contabilidad.ver' },
+      { href: '/contabilidad/cierres', label: 'Cierres', menu: 'Configuración', perm: 'contabilidad.ver' },
     ],
   },
   {
@@ -147,14 +149,14 @@ export const NAV_GROUPS = [
     key: 'sistema',
     title: 'Sistema',
     items: [
-      { href: '/configuracion', label: 'Ajustes de Empresa' },
-      { href: '/config/afip', label: 'Facturación Electrónica (ARCA)', perm: 'sistema.config', moduleId: 'afip' },
-      { href: '/config/comprobantes', label: 'Comprobantes y Secuencias', perm: 'sistema.config' },
-      { href: '/sistema/usuarios', label: 'Usuarios y Permisos', perm: 'sistema.usuarios' },
-      { href: '/sistema/apps', label: 'Aplicaciones y Módulos', perm: 'sistema.config' },
-      { href: '/sistema/importacion', label: 'Importación y Exportación', perm: 'sistema.config' },
-      { href: '/sistema/integraciones', label: 'REST API y Webhooks', perm: 'sistema.config' },
-      { href: '/bases-datos', label: 'Bases de Datos' },
+      { href: '/configuracion', label: 'Ajustes de Empresa', menu: 'Empresa' },
+      { href: '/config/afip', label: 'Facturación Electrónica (ARCA)', menu: 'Empresa', perm: 'sistema.config', moduleId: 'afip' },
+      { href: '/config/comprobantes', label: 'Comprobantes y Secuencias', menu: 'Empresa', perm: 'sistema.config' },
+      { href: '/sistema/usuarios', label: 'Usuarios y Permisos', menu: 'Administración', perm: 'sistema.usuarios' },
+      { href: '/sistema/apps', label: 'Aplicaciones y Módulos', menu: 'Administración', perm: 'sistema.config' },
+      { href: '/sistema/importacion', label: 'Importación y Exportación', menu: 'Integraciones', perm: 'sistema.config' },
+      { href: '/sistema/integraciones', label: 'REST API y Webhooks', menu: 'Integraciones', perm: 'sistema.config' },
+      { href: '/bases-datos', label: 'Bases de Datos', menu: 'Administración' },
     ],
   },
 ];
@@ -226,19 +228,58 @@ export function mountAppShell(targetEl = document.body) {
 
   targetEl.innerHTML = `
     <header class="topbar">
-      <div class="topbar-inner">
-        <div class="brand">
-          <button type="button" id="btn-toggle-sidebar" class="drawer-toggle" aria-label="Alternar menú">☰</button>
-          <div class="brand-icon sx-98d03f">
-            <img src="/favicon.svg" alt="VNG" width="40" height="40" class="sx-888096" />
-          </div>
-          <div>
-            <h1>Vanguard ERP</h1>
-            <p class="subtitle">ERP · MRP · MES · Contabilidad</p>
+      <div class="topbar-inner navbar-inner">
+        <button type="button" id="btn-toggle-sidebar" class="drawer-toggle" aria-label="Alternar menú">☰</button>
+        <div class="navbar-module-wrap">
+          <button type="button" id="navbar-module-btn" class="navbar-module-btn" aria-haspopup="true" aria-expanded="false" title="Cambiar de módulo">
+            <span id="navbar-module-label">Módulo</span>
+          </button>
+          <div id="navbar-module-menu" class="navbar-dropdown" role="menu" hidden>
+            ${NAV_GROUPS.map(g => `<button type="button" class="navbar-dropdown-item" role="menuitem" data-navbar-module="${esc(g.key)}"${g.moduleId ? ` data-module-id="${esc(g.moduleId)}"` : ''}>${esc(g.title)}</button>`).join('')}
           </div>
         </div>
-        <div class="topbar-actions">
+        <nav class="navbar-screens" id="navbar-screens" aria-label="Pantallas del módulo"></nav>
+        <a href="/" data-link class="brand brand-center" title="Ir al Dashboard" aria-label="Ir al Dashboard">
+          <div class="brand-icon">
+            <img src="/favicon.svg" alt="VNG" width="34" height="34" />
+          </div>
+          <div class="brand-text">
+            <h1>Vanguard<span class="brand-erp">ERP</span></h1>
+            <p class="subtitle">ERP · MRP · MES · Contabilidad</p>
+          </div>
+        </a>
+        <div class="topbar-actions navbar-actions">
           <a class="topbar-db-badge sx-cb4589" id="topbar-db-badge" href="/bases-datos" data-link title="Cambiar base de datos">Base: -</a>
+          <div id="topbar-empresa-wrap" data-tour="topbar-empresa"></div>
+          <div class="navbar-scan-wrap">
+            <button type="button" id="btn-scan-mode" class="navbar-icon-btn" aria-haspopup="true" aria-expanded="false" title="Modo escaneo (código de barras)" aria-label="Modo escaneo (código de barras)">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="2" y="4" width="2" height="16"/><rect x="5.5" y="4" width="1.2" height="16"/><rect x="8.2" y="4" width="2.6" height="16"/><rect x="12.2" y="4" width="1.2" height="16"/><rect x="15" y="4" width="3" height="16"/><rect x="19.5" y="4" width="1.4" height="16"/></svg>
+            </button>
+            <div id="navbar-scan-panel" class="navbar-dropdown navbar-dropdown-right navbar-scan-panel" role="dialog" aria-label="Modo escaneo" hidden>
+              <label class="navbar-scan-label" for="scan-mode-input">Escanee un código</label>
+              <input type="search" id="scan-mode-input" class="navbar-scan-input" placeholder="Código de barras, SKU, ubicación o ticket…" autocomplete="off" />
+              <p class="muted text-xs navbar-scan-hint">Producto → su ficha · Ubicación → Existencias · Ticket → la venta</p>
+              <p id="scan-mode-result" class="navbar-scan-result" aria-live="polite"></p>
+            </div>
+          </div>
+          <button type="button" id="btn-cmd-palette" class="navbar-icon-btn" data-tour="topbar-search" title="Buscar pantalla (Ctrl+K)" aria-label="Buscar pantalla (Ctrl+K)">
+            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5L21 21"/></svg>
+          </button>
+          <button type="button" id="btn-topbar-tutorials" class="navbar-icon-btn" data-tour="topbar-help" title="Tutoriales y guías" aria-label="Tutoriales y guías">
+            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M9.5 9.3a2.6 2.6 0 1 1 3.4 2.5c-.7.3-.9.7-.9 1.4"/><circle cx="12" cy="17" r="0.6" fill="currentColor"/></svg>
+          </button>
+          <div class="navbar-user-wrap" id="topbar-user-box">
+            <button type="button" id="btn-user-menu" class="navbar-icon-btn" aria-haspopup="true" aria-expanded="false" title="Usuario" aria-label="Usuario">
+              <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>
+            </button>
+            <div id="navbar-user-menu" class="navbar-dropdown navbar-dropdown-right" role="menu" hidden>
+              <div class="navbar-user-info">
+                <strong id="topbar-user-name"></strong>
+                <span id="topbar-user-group" class="muted text-xs"></span>
+              </div>
+              <button type="button" id="btn-logout" class="navbar-dropdown-item" role="menuitem">Salir</button>
+            </div>
+          </div>
         </div>
       </div>
     </header>
@@ -247,27 +288,13 @@ export function mountAppShell(targetEl = document.body) {
       <aside class="sidebar" id="sidebar" data-tour="sidebar">
         <nav class="sidebar-nav" id="main-nav">
           <a class="tab sx-a58b07" href="/" data-link>Dashboard</a>
-          <button type="button" class="sidebar-search-btn" id="btn-cmd-palette" data-tour="topbar-search" title="Ir a pantalla (Ctrl+K)">
+          <button type="button" class="sidebar-search-btn js-cmd-palette" title="Ir a pantalla (Ctrl+K)">
             ${SEARCH_ICON_SVG}
             <span>Ir a...</span>
             <kbd>Ctrl+K</kbd>
           </button>
           ${navHtml}
         </nav>
-        <div class="sidebar-footer" id="sidebar-footer">
-          <div id="topbar-empresa-wrap" data-tour="topbar-empresa"></div>
-          <button type="button" class="sidebar-search-btn" id="btn-topbar-tutorials" data-tour="topbar-help" title="Abrir Centro de Tutoriales y Guías">
-            <span>? Tutoriales y Guías</span>
-          </button>
-          <button type="button" class="btn secondary btn-sm" id="btn-density" aria-pressed="false" title="Alternar densidad: cómoda / compacta">Densidad: Cómoda</button>
-          <div class="sidebar-user-box sx-cb4589" id="topbar-user-box">
-            <div class="sidebar-user-info">
-              <span class="sidebar-user-group" id="topbar-user-group"></span>
-              <strong class="sidebar-user-name" id="topbar-user-name"></strong>
-            </div>
-            <button type="button" class="btn secondary btn-sm" id="btn-logout">Salir</button>
-          </div>
-        </div>
       </aside>
       <div class="sidebar-backdrop" id="sidebar-backdrop"></div>
       <main class="container main-content" id="app-view"></main>
@@ -279,7 +306,7 @@ export function mountAppShell(targetEl = document.body) {
       <div class="cmd-palette" role="dialog" aria-modal="true" aria-label="Ir a pantalla">
         <div class="cmd-palette-head">
           ${SEARCH_ICON_SVG}
-          <input type="text" class="cmd-palette-input" id="cmd-palette-input" placeholder="Buscar pantalla o módulo (ej: stock, ventas, mayor)..." autocomplete="off" />
+          <input type="text" class="cmd-palette-input" id="cmd-palette-input" placeholder="Buscar pantalla, módulo o producto por código/nombre..." autocomplete="off" />
           <button type="button" class="btn btn-sm secondary" id="cmd-palette-close">Esc</button>
         </div>
         <div class="cmd-palette-list" id="cmd-palette-list"></div>
@@ -288,25 +315,270 @@ export function mountAppShell(targetEl = document.body) {
   `;
 
   initCommandPalette();
-  initDensityToggle();
+  initNavbar();
+  initScanMode();
 }
 
-function initDensityToggle() {
-  const btn = document.getElementById('btn-density');
-  if (!btn) return;
-  const root = document.documentElement;
-  const paint = () => {
-    const compact = root.dataset.density === 'compact';
-    btn.setAttribute('aria-pressed', String(compact));
-    btn.textContent = compact ? 'Densidad: Compacta' : 'Densidad: Cómoda';
+function initScanMode() {
+  const btn = document.getElementById('btn-scan-mode');
+  const panel = document.getElementById('navbar-scan-panel');
+  const input = document.getElementById('scan-mode-input');
+  const result = document.getElementById('scan-mode-result');
+  if (!btn || !panel || !input) return;
+
+  let ubicacionesCache = null;
+  const setOpen = (open) => {
+    panel.hidden = !open;
+    btn.setAttribute('aria-expanded', String(open));
+    btn.classList.toggle('active', open);
+    if (open) {
+      input.value = '';
+      if (result) result.textContent = '';
+      setTimeout(() => input.focus(), 10);
+    }
   };
-  btn.addEventListener('click', () => {
-    const next = root.dataset.density === 'compact' ? 'comfortable' : 'compact';
-    root.dataset.density = next;
-    try { localStorage.setItem('vng-density', next); } catch { /* storage no disponible */ }
-    paint();
+  const showResult = (txt, ok) => {
+    if (!result) return;
+    result.textContent = txt;
+    result.classList.toggle('is-error', !ok);
+  };
+  const eanCheckDigit = (body12) => {
+    let sum = 0;
+    for (let i = 0; i < 12; i++) {
+      const d = Number(body12[i]);
+      sum += i % 2 === 0 ? d : d * 3;
+    }
+    return String((10 - (sum % 10)) % 10);
+  };
+
+  const resolveScan = async (rawCode) => {
+    const code = String(rawCode || '').trim();
+    if (!code) return;
+    const q = code.toLowerCase();
+    // Comprobantes: EAN 779 = venta, 780 = compra (id interno de 9 dígitos)
+    if (/^78[09]\d{10}$/.test(code) && eanCheckDigit(code.slice(0, 12)) === code[12]) {
+      const docId = Number(code.slice(3, 12));
+      const esCompra = code.startsWith('780');
+      showResult(`${esCompra ? 'Compra' : 'Venta'} #${docId}`, true);
+      setOpen(false);
+      navigate(esCompra ? `/compras/${docId}` : `/ventas/${docId}`);
+      return;
+    }
+    // Ubicación por su código
+    try {
+      if (!ubicacionesCache) ubicacionesCache = await api('/api/ubicaciones').catch(() => []);
+      const ubic = (ubicacionesCache || []).find(u => String(u.codigo || '').trim().toLowerCase() === q);
+      if (ubic) {
+        showResult(`Ubicación: ${ubic.nombre}`, true);
+        setOpen(false);
+        navigate(`/inventario?ubicacion_id=${ubic.id}`);
+        return;
+      }
+    } catch { /* sigue con producto */ }
+    // Producto por código de barras / SKU exacto
+    const res = await api(`/api/productos?search=${encodeURIComponent(code)}&pageSize=6`).catch(() => null);
+    const items = Array.isArray(res) ? res : (res?.items || []);
+    const exact = items.find(p => String(p.codigo_barras || '').trim().toLowerCase() === q || String(p.sku || '').trim().toLowerCase() === q);
+    const pick = exact || items[0];
+    if (pick?.plantilla_id) {
+      showResult(`Producto: ${pick.nombre || ''}`, true);
+      setOpen(false);
+      navigate(`/plantillas/${pick.plantilla_id}`);
+      return;
+    }
+    showResult(`Código no reconocido: ${code}`, false);
+    if (!panel.hidden) {
+      input.value = '';
+      input.focus();
+    } else {
+      toast(`Código no reconocido: ${code}`, true);
+    }
+  };
+
+  btn.addEventListener('click', (e) => {
+    e.stopPropagation();
+    setOpen(panel.hidden);
   });
-  paint();
+  panel.addEventListener('click', (e) => e.stopPropagation());
+  document.addEventListener('click', (e) => {
+    if (!panel.hidden && !e.target.closest('.navbar-scan-wrap')) setOpen(false);
+  });
+  input.addEventListener('keydown', async (e) => {
+    if (e.key === 'Escape') { setOpen(false); return; }
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      await resolveScan(input.value);
+    }
+  });
+
+  // Escaneo ambiente global: ráfaga HID sin foco en un campo, en cualquier
+  // pantalla (excepto POS, que ya resuelve sus escaneos in situ).
+  watchHidBarcodeScanner({
+    onScan: async (code) => {
+      if (!window.__currentUser) return;
+      if (window.location.pathname === '/pos') return;
+      // Formularios con escaneo propio (documentos/operaciones): no navegar
+      if (document.querySelector('[data-scan-input]')) return;
+      await resolveScan(code);
+    },
+  });
+}
+
+function initNavbar() {
+  const btn = document.getElementById('navbar-module-btn');
+  const menu = document.getElementById('navbar-module-menu');
+  const labelEl = document.getElementById('navbar-module-label');
+  const screensEl = document.getElementById('navbar-screens');
+  const userBtn = document.getElementById('btn-user-menu');
+  const userMenu = document.getElementById('navbar-user-menu');
+  if (!btn || !menu || !screensEl) return;
+
+  const groupByKey = new Map(NAV_GROUPS.map(g => [g.key, g]));
+  let stored = null;
+  try { stored = localStorage.getItem('ve_navbar_module'); } catch { /* storage no disponible */ }
+  let activeKey = groupByKey.has(stored) ? stored : NAV_GROUPS[0].key;
+
+  const screenLink = (it, cls = 'navbar-screen') => `<a class="tab ${cls}" href="${esc(it.href)}" data-link${it.perm ? ` data-perm="${esc(it.perm)}"` : ''}${it.moduleId ? ` data-module-id="${esc(it.moduleId)}"` : ''}>${esc(it.label)}</a>`;
+
+  const closeScreenMenus = () => {
+    screensEl.querySelectorAll('.navbar-screen-menu').forEach(m => { m.hidden = true; });
+    screensEl.querySelectorAll('.navbar-screen-btn').forEach(b => b.setAttribute('aria-expanded', 'false'));
+  };
+
+  const renderScreens = () => {
+    const group = groupByKey.get(activeKey) || NAV_GROUPS[0];
+    if (labelEl) labelEl.textContent = group.title;
+    const pathname = window.location.pathname || '/';
+    const isActiveHref = (href) => href === '/' ? pathname === '/' : (pathname === href || pathname.startsWith(href + '/'));
+    const flat = [];
+    for (const it of group.items) {
+      if (Array.isArray(it.children) && it.children.length) {
+        for (const ch of it.children) flat.push({ ...ch, menu: ch.menu || it.menu || it.label });
+      } else {
+        flat.push(it);
+      }
+    }
+    // Único match activo: el href más largo que matchea la ruta (evita que
+    // un prefijo corto como /contabilidad marque dos dropdowns a la vez)
+    let bestHref = null;
+    let bestLen = -1;
+    for (const f of flat) {
+      if (isActiveHref(f.href) && f.href.length > bestLen) { bestHref = f.href; bestLen = f.href.length; }
+    }
+    const inline = flat.filter(f => !f.menu);
+    const menus = new Map();
+    for (const f of flat.filter(f => f.menu)) {
+      if (!menus.has(f.menu)) menus.set(f.menu, []);
+      menus.get(f.menu).push(f);
+    }
+    const menusHtml = [...menus.entries()].map(([label, items]) => {
+      const active = items.some(f => f.href === bestHref);
+      const links = items.map(f => screenLink(f, 'navbar-dropdown-item')).join('');
+      return `<div class="navbar-screen-menu-wrap" data-menu-wrap="${esc(label)}">
+        <button type="button" class="navbar-screen-btn${active ? ' active' : ''}" aria-haspopup="true" aria-expanded="false">${esc(label)}<span class="row-field-chev" aria-hidden="true">▾</span></button>
+        <div class="navbar-dropdown navbar-screen-menu" hidden>${links}</div>
+      </div>`;
+    }).join('');
+    screensEl.innerHTML = inline.map(f => screenLink(f)).join('')
+      + menusHtml;
+    if (bestHref) {
+      screensEl.querySelectorAll('a.tab').forEach(a => {
+        if (a.getAttribute('href') === bestHref) a.classList.add('active');
+      });
+    }
+    screensEl.querySelectorAll('[data-perm]').forEach(a => {
+      if (window.__hasPerm && !window.__hasPerm(a.dataset.perm)) a.style.display = 'none';
+    });
+    screensEl.querySelectorAll('[data-module-id]').forEach(a => {
+      const modId = a.dataset.moduleId;
+      if (defaultFrontendRegistry.modules.has(modId) && !defaultFrontendRegistry.isEnabled(modId)) a.style.display = 'none';
+    });
+    screensEl.querySelectorAll('[data-menu-wrap]').forEach(wrap => {
+      const anyVisible = [...wrap.querySelectorAll('a.tab')].some(a => a.style.display !== 'none');
+      wrap.style.display = anyVisible ? '' : 'none';
+    });
+    screensEl.querySelectorAll('.navbar-screen-btn').forEach(btn => {
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const panel = btn.parentElement.querySelector('.navbar-screen-menu');
+        const willOpen = panel.hidden;
+        closeScreenMenus();
+        if (willOpen) {
+          // Fixed (no absolute): el contenedor de pantallas tiene overflow-x
+          // y recortaría cualquier panel absoluto hijo.
+          const r = btn.getBoundingClientRect();
+          panel.style.left = `${Math.max(8, Math.min(r.left, window.innerWidth - 238))}px`;
+          panel.style.top = `${Math.round(r.bottom + 8)}px`;
+        }
+        panel.hidden = !willOpen;
+        btn.setAttribute('aria-expanded', String(willOpen));
+      });
+    });
+    menu.querySelectorAll('[data-navbar-module]').forEach(b => {
+      b.classList.toggle('active', b.dataset.navbarModule === activeKey);
+    });
+  };
+
+  const syncForRoute = (pathname) => {
+    let best = null;
+    let bestLen = -1;
+    for (const group of NAV_GROUPS) {
+      for (const it of group.items) {
+        const links = Array.isArray(it.children) && it.children.length ? it.children : [it];
+        for (const link of links) {
+          const href = link.href;
+          const match = href === '/' ? pathname === '/' : (pathname === href || pathname.startsWith(href + '/'));
+          if (match && href.length > bestLen) { best = group; bestLen = href.length; }
+        }
+      }
+    }
+    if (best) activeKey = best.key;
+    renderScreens();
+  };
+
+  const setModuleOpen = (open) => {
+    menu.hidden = !open;
+    btn.setAttribute('aria-expanded', String(open));
+  };
+  const setUserOpen = (open) => {
+    if (!userMenu) return;
+    userMenu.hidden = !open;
+    userBtn?.setAttribute('aria-expanded', String(open));
+  };
+
+  btn.addEventListener('click', (e) => {
+    e.stopPropagation();
+    setUserOpen(false);
+    setModuleOpen(menu.hidden);
+  });
+  menu.querySelectorAll('[data-navbar-module]').forEach(b => {
+    b.addEventListener('click', () => {
+      activeKey = b.dataset.navbarModule;
+      try { localStorage.setItem('ve_navbar_module', activeKey); } catch { /* storage no disponible */ }
+      setModuleOpen(false);
+      renderScreens();
+      const group = groupByKey.get(activeKey);
+      const first = group?.items.flatMap(it => (Array.isArray(it.children) && it.children.length ? it.children : [it]))[0];
+      if (first?.href && window.location.pathname !== first.href) navigate(first.href);
+    });
+  });
+  userBtn?.addEventListener('click', (e) => {
+    e.stopPropagation();
+    setModuleOpen(false);
+    setUserOpen(userMenu.hidden);
+  });
+  document.addEventListener('click', (e) => {
+    if (!menu.hidden && !e.target.closest('.navbar-module-wrap')) setModuleOpen(false);
+    if (userMenu && !userMenu.hidden && !e.target.closest('.navbar-user-wrap')) setUserOpen(false);
+    if (!e.target.closest('.navbar-screen-menu-wrap')) closeScreenMenus();
+  });
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') { setModuleOpen(false); setUserOpen(false); closeScreenMenus(); }
+  });
+  window.addEventListener('resize', () => closeScreenMenus());
+
+  window.__syncNavbarModule = syncForRoute;
+  syncForRoute(window.location.pathname || '/');
 }
 
 function initCommandPalette() {
@@ -319,6 +591,8 @@ function initCommandPalette() {
 
   let activeIdx = 0;
   let currentItems = [];
+  let productItems = [];
+  let productTimer = null;
 
   const getRoutes = () => {
     const links = Array.from(document.querySelectorAll('#main-nav a.tab[data-link]'));
@@ -349,9 +623,14 @@ function initCommandPalette() {
   const renderList = () => {
     const q = input.value.trim().toLowerCase();
     const routes = getRoutes();
-    currentItems = q
+    const routeMatches = q
       ? routes.filter(r => r.label.toLowerCase().includes(q) || r.group.toLowerCase().includes(q) || r.href.toLowerCase().includes(q))
       : routes;
+    // Match exacto por código/SKU (escaneo): primero y seleccionado con Enter
+    const exactProducts = productItems.filter(p => p.exact);
+    currentItems = exactProducts.length
+      ? [...exactProducts, ...routeMatches, ...productItems.filter(p => !p.exact)]
+      : [...routeMatches, ...productItems];
     if (activeIdx >= currentItems.length) activeIdx = 0;
 
     if (!currentItems.length) {
@@ -372,7 +651,8 @@ function initCommandPalette() {
         if (item) {
           closePalette();
           if (typeof item.onSelect === 'function') item.onSelect();
-          else item.el.click();
+          else if (item.el) item.el.click();
+          else if (item.href) navigate(item.href);
         }
       });
     });
@@ -382,6 +662,7 @@ function initCommandPalette() {
     if (!window.__currentUser) return;
     backdrop.hidden = false;
     input.value = '';
+    productItems = [];
     activeIdx = 0;
     renderList();
     setTimeout(() => input.focus(), 10);
@@ -392,14 +673,35 @@ function initCommandPalette() {
   };
 
   openBtn?.addEventListener('click', openPalette);
+  document.querySelectorAll('.js-cmd-palette').forEach(b => b.addEventListener('click', openPalette));
   closeBtn?.addEventListener('click', closePalette);
   backdrop.addEventListener('click', (e) => {
     if (e.target === backdrop) closePalette();
   });
 
+  const fetchProductsForPalette = async (rawQuery) => {
+    const res = await api(`/api/productos?search=${encodeURIComponent(rawQuery)}&pageSize=6`).catch(() => null);
+    const items = Array.isArray(res) ? res : (res?.items || []);
+    const q = rawQuery.toLowerCase();
+    const score = (p) => (String(p.codigo_barras || '').toLowerCase() === q ? 0 : (String(p.sku || '').toLowerCase() === q ? 1 : 2));
+    items.sort((a, b) => score(a) - score(b));
+    productItems = items.slice(0, 6).map(p => ({
+      label: `${p.nombre || 'Producto'}${p.codigo_barras ? ` — ${p.codigo_barras}` : (p.sku ? ` — ${p.sku}` : '')}`,
+      href: `/plantillas/${p.plantilla_id}`,
+      group: 'Productos',
+      el: null,
+      exact: score(p) < 2,
+    }));
+    if (input.value.trim() === rawQuery) renderList();
+  };
+
   input.addEventListener('input', () => {
     activeIdx = 0;
     renderList();
+    const rawQuery = input.value.trim();
+    clearTimeout(productTimer);
+    if (rawQuery.length < 2) { productItems = []; renderList(); return; }
+    productTimer = setTimeout(() => { fetchProductsForPalette(rawQuery); }, 180);
   });
 
   input.addEventListener('keydown', (e) => {
@@ -415,7 +717,8 @@ function initCommandPalette() {
       if (item) {
         closePalette();
         if (typeof item.onSelect === 'function') item.onSelect();
-        else item.el.click();
+        else if (item.el) item.el.click();
+        else if (item.href) navigate(item.href);
       }
     } else if (e.key === 'Escape') {
       closePalette();

@@ -1,7 +1,6 @@
 import { createModuleGuard } from '../../lib/moduleRegistry.js';
 import { renderProyectosView, renderNuevoProyectoView } from './views/proyectosView.js';
 import { renderProyectoDetalleView } from './views/proyectoDetalleView.js';
-import { renderMiDiaView } from './views/miDiaView.js';
 import { renderCalendarioView } from './views/calendarioView.js';
 import { renderDocumentosView } from './views/documentosView.js';
 import { renderHojasView } from './views/hojasView.js';
@@ -35,7 +34,8 @@ export function registerProyectosFrontend(registry, addRoute) {
   addRoute('/proyectos/clausulas/:id', guard((c, { id }) => renderWorkspaceDetalleView(c, 'clausula', id)), 'proyectos.ver');
   addRoute('/proyectos/archivos', guard(() => renderArchivosView()), 'proyectos.ver');
   addRoute('/proyectos/:id', guard((_container, { id }) => renderProyectoDetalleView(id)), 'proyectos.ver');
-  addRoute('/mi-dia', guard(() => renderMiDiaView()), 'proyectos.ver');
+  // Mi Día se fusionó en Tareas (alcance Hoy): redirect para enlaces viejos
+  addRoute('/mi-dia', () => { window.location.href = '/tareas?scope=hoy'; }, 'proyectos.ver');
   // Portal público de firma electrónica (Ley 25.506)
   addRoute('/firmar/:token', (container, { token }) => renderFirmarPublicView(container || document.getElementById('app-view'), token));
   // Retrocompatibilidad: /tareas sigue disponible sin exigir permiso proyectos.ver

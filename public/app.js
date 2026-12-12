@@ -1,7 +1,8 @@
 import { addRoute, initRouter, navigate } from './router.js';
 import { api, refreshKPIs, setOnUnauthorized, toast } from './lib/api.js';
-import { mountAppShell, renderTopbarEmpresaSelector } from './lib/appShell.js';
+import { mountAppShell, renderTopbarEmpresaSelector, NAV_GROUPS } from './lib/appShell.js';
 import { observeMoneyInputs, mountPasswordToggles } from './lib/format.js';
+import { initFieldTooltips } from './lib/tooltip.js';
 import { initShortcuts } from './lib/shortcuts.js';
 import { observeTableBulkSelection, openTourCenter, maybePromptWelcomeTour } from './lib/engine/index.js';
 import { loadComprobantesCatalog } from './lib/comprobantesAr.js';
@@ -45,9 +46,27 @@ function applyNavPermissions(sidebar) {
     const anyVisible = Array.from(group.querySelectorAll('a')).some(a => a.style.display !== 'none');
     group.style.display = anyVisible ? '' : 'none';
   });
+  // Navbar horizontal: mismas reglas de permisos para pantallas y módulos del selector
+  document.querySelectorAll('#navbar-screens .tab[data-perm]').forEach(a => {
+    a.style.display = window.__hasPerm(a.dataset.perm) ? '' : 'none';
+  });
+  document.querySelectorAll('#navbar-screens [data-menu-wrap]').forEach(wrap => {
+    const anyVisible = [...wrap.querySelectorAll('a.tab')].some(a => a.style.display !== 'none');
+    wrap.style.display = anyVisible ? '' : 'none';
+  });
+  document.querySelectorAll('[data-navbar-module]').forEach(btn => {
+    const group = NAV_GROUPS.find(g => g.key === btn.dataset.navbarModule);
+    if (!group) return;
+    const anyVisible = group.items.some(it => {
+      const links = Array.isArray(it.children) && it.children.length ? it.children : [it];
+      return links.some(l => !l.perm || window.__hasPerm(l.perm));
+    });
+    btn.style.display = anyVisible ? '' : 'none';
+  });
 }
 
 mountAppShell(document.getElementById('app-shell-root') || document.body);
+initFieldTooltips(document.body);
 
 function setAuthenticatedUI(user) {
   window.__currentUser = user || null;
@@ -75,7 +94,7 @@ function setAuthenticatedUI(user) {
         if (Array.isArray(res?.modules)) {
           const enabledApps = res.modules.filter(m => m.kind === 'app' && m.enabled).map(m => m.id);
           defaultFrontendRegistry.setEnabledApps(enabledApps);
-          sidebar.querySelectorAll('[data-module-id]').forEach(el => {
+          document.querySelectorAll('#app-shell-root [data-module-id]').forEach(el => {
             const modId = el.dataset.moduleId;
             if (defaultFrontendRegistry.modules.has(modId)) {
               el.style.display = defaultFrontendRegistry.isEnabled(modId) ? '' : 'none';

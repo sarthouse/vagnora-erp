@@ -13,6 +13,8 @@ export {
   renderKpiStrip,
   renderFilterBar,
   renderViewSwitcher,
+  persistedViewMode,
+  savePersistedViewMode,
   mountPageView,
 } from './layoutEngine.js';
 export {

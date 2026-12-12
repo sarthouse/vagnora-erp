@@ -23,29 +23,19 @@ function runActiveUnmount() {
 function renderStatusPage(container, { code, title, message, pathname, retryable = false }) {
   if (!container) return;
   container.innerHTML = `
-    <div class="page-header">
-      <div>
-        <h1>${esc(code)} — ${esc(title)}</h1>
-        <p class="muted">${esc(message)}</p>
-      </div>
-      <div class="actions">
+    <div class="ve-error-screen">
+      <div class="ve-error-code">${esc(code)}</div>
+      <h1 class="ve-error-title">${esc(title)}</h1>
+      <p class="ve-error-message">${esc(message)}</p>
+      <p class="ve-error-route">Ruta solicitada: <code>${esc(pathname)}</code></p>
+      <div class="actions ve-error-actions">
         ${retryable ? '<button type="button" id="btn-status-retry" class="btn">Reintentar</button>' : ''}
         <a href="/" data-link class="btn btn-primary">Volver al inicio</a>
-      </div>
-    </div>
-    <div class="card">
-      <div class="empty-state">
-        <p class="mb-sm">Ruta solicitada: <code>${esc(pathname)}</code></p>
-        <div class="actions">
-          ${retryable ? '<button type="button" id="btn-status-retry-card" class="btn btn-sm btn-primary">Reintentar</button>' : ''}
-          <a href="/" data-link class="btn btn-sm">Ir al Dashboard</a>
-        </div>
       </div>
     </div>
   `;
   if (retryable) {
     container.querySelector('#btn-status-retry')?.addEventListener('click', () => resolveRoute());
-    container.querySelector('#btn-status-retry-card')?.addEventListener('click', () => resolveRoute());
   }
 }
 
@@ -99,8 +89,11 @@ export async function resolveRoute() {
   const pathname = window.location.pathname || '/';
   const searchParams = new URLSearchParams(window.location.search);
 
+  // Navbar horizontal: sincronizar el módulo visible con la ruta antes de resaltar
+  window.__syncNavbarModule?.(pathname);
+
   // Highlight active nav tab (prefer the most specific / longest matching href)
-  const navTabs = Array.from(document.querySelectorAll('#main-nav .tab'));
+  const navTabs = Array.from(document.querySelectorAll('#main-nav .tab, #navbar-screens .tab'));
   const bestMatch = navTabs
     .filter(a => {
       const href = a.getAttribute('href');

@@ -148,9 +148,31 @@ export function renderViewSwitcher(container, { modes = [], active, onChange } =
   `;
   container.querySelectorAll('[data-ve-mode]').forEach(btn => {
     btn.addEventListener('click', () => {
-      if (btn.dataset.veMode !== active) onChange?.(btn.dataset.veMode);
+      // El activo vigente es el del DOM: el valor `active` del cierre queda
+      // viejo si la vista no re-renderiza el switcher en cada cambio.
+      const current = container.querySelector('[data-ve-mode].active')?.dataset.veMode ?? active;
+      if (btn.dataset.veMode === current) return;
+      container.querySelectorAll('[data-ve-mode]').forEach(b => {
+        const on = b === btn;
+        b.classList.toggle('active', on);
+        b.setAttribute('aria-selected', String(on));
+      });
+      onChange?.(btn.dataset.veMode);
     });
   });
+}
+
+/** Modo de vista persistido por clave (localStorage), validado contra los modos ofrecidos. */
+export function persistedViewMode(key, modes, fallback) {
+  try {
+    const saved = localStorage.getItem(key);
+    if (saved && (modes || []).some(m => m.id === saved)) return saved;
+  } catch { /* storage no disponible */ }
+  return fallback;
+}
+
+export function savePersistedViewMode(key, mode) {
+  try { localStorage.setItem(key, mode); } catch { /* storage no disponible */ }
 }
 
 const lastPageTabByRoute = new Map();

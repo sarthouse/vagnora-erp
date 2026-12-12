@@ -19,10 +19,96 @@ input:not([type="checkbox"]):not([type="radio"]):not([type="file"]), select, tex
   min-height: 34px;
 }
 
+input:not([type="checkbox"]):not([type="radio"]):not([type="file"]):hover:not(:disabled), select:hover:not(:disabled), textarea:hover:not(:disabled) {
+  border-color: var(--color-muted-dark);
+}
+
 input:not([type="checkbox"]):not([type="radio"]):not([type="file"]):focus, select:focus, textarea:focus {
   outline: none;
   border-color: var(--color-blue);
   box-shadow: 0 0 0 3px rgba(34, 113, 177, 0.12);
+}
+
+input:not([type="checkbox"]):not([type="radio"]):not([type="file"]):disabled, select:disabled, textarea:disabled {
+  background: var(--color-surface-alt);
+  color: var(--color-muted);
+  cursor: not-allowed;
+}
+
+input::placeholder, textarea::placeholder {
+  color: var(--color-muted);
+  opacity: 0.75;
+}
+
+/* Select nativo con chevron propio (los enhanced usan el del wrapper).
+   Los multiple conservan su apariencia nativa. */
+select:not([multiple]) {
+  appearance: none;
+  -webkit-appearance: none;
+  padding-right: 28px;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 6'%3E%3Cpath d='M1 1l4 4 4-4' fill='none' stroke='%2364748B' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 10px center;
+  background-size: 10px;
+}
+
+/* Buscador: ícono de lupa a la izquierda y × de limpieza estilizada */
+input[type="search"].ve-search {
+  padding-left: 30px;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%2364748B' stroke-width='2.4' stroke-linecap='round'%3E%3Ccircle cx='10.5' cy='10.5' r='6.5'/%3E%3Cpath d='M15.5 15.5L21 21'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: left 9px center;
+  background-size: 14px;
+}
+
+/* Radio propio: círculo con punto central (par del checkbox de engines.css) */
+input[type="radio"] {
+  appearance: none;
+  -webkit-appearance: none;
+  width: 16px;
+  height: 16px;
+  flex: 0 0 auto;
+  margin: 0;
+  border: 1.5px solid var(--color-border);
+  border-radius: 50%;
+  background-color: var(--color-surface);
+  cursor: pointer;
+  vertical-align: middle;
+  transition: border-color 0.12s ease, box-shadow 0.12s ease;
+}
+
+input[type="radio"]:hover:not(:disabled) { border-color: var(--color-blue); }
+
+input[type="radio"]:checked {
+  border-color: var(--color-blue);
+  background-image: radial-gradient(circle, var(--color-blue) 0, var(--color-blue) 4px, transparent 5px);
+  background-size: 10px;
+  background-position: center;
+  background-repeat: no-repeat;
+}
+
+input[type="radio"]:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
+}
+
+input[type="radio"]:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+  background-color: var(--color-bg);
+}
+
+input[type="search"]::-webkit-search-cancel-button {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 14px;
+  height: 14px;
+  margin-right: 2px;
+  cursor: pointer;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12' fill='none' stroke='%2364748B' stroke-width='1.8' stroke-linecap='round'%3E%3Cpath d='M2 2l8 8M10 2l-8 8'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: center;
+  background-size: 11px;
 }
 
 textarea {
@@ -159,6 +245,15 @@ input[type="file"]::file-selector-button {
   padding-right: 32px;
 }
 
+/* El wrapper enhanced copia clases del select original (input-sm): el borde
+   lo lleva solo el input interno, o se duplica */
+.combo-wrap.input-sm {
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+}
+
 .combo-detail-btn {
   position: absolute;
   right: 6px;
@@ -183,6 +278,38 @@ input[type="file"]::file-selector-button {
 }
 
 .combo-detail-btn.hidden { display: none !important; }
+
+/* Campo de fila editable: badge clickeable que abre el combobox propio */
+.row-field-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+  font: inherit;
+}
+
+.row-field-chev {
+  color: var(--color-muted);
+  font-size: var(--fs-2xs);
+  line-height: 1;
+  transition: color 0.15s;
+}
+
+.row-field-btn:hover .row-field-chev { color: var(--color-blue); }
+
+.row-field-editor { min-width: 130px; }
+
+.row-title-link {
+  background: none;
+  border: 0;
+  padding: 0;
+  font: inherit;
+  cursor: pointer;
+  text-align: left;
+}
 
 .money-wrap {
   position: relative;

@@ -67,7 +67,7 @@ const MODULES = [
   {
     id: 'afip',
     label: 'AFIP',
-    prefixes: ['/afip', '/config/afip'],
+    prefixes: ['/afip', '/config/afip', '/contabilidad/impuestos', '/contabilidad/libros-fiscales', '/contabilidad/posicion-iva'],
     load: () => import('./afip/index.js'),
     register: 'registerAfipFrontend',
   },

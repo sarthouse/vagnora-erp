@@ -1,12 +1,14 @@
 import { api, toast } from '../../../lib/api.js';
 import { ESTADOS_ORDEN } from '../../../lib/stateMachine.js';
 import { esc, exportRowsToCSV, filterVisibleDocs, renderDocEstadoBadges, buildArchivarBulkActions, renderActionBtn } from '../../../lib/format.js';
-import { renderKpiStrip, renderDataTable, renderGroupedList, renderKanbanBoard, renderGanttChart, renderViewSwitcher, renderSpreadsheetTable, mountDetailView } from '../../../lib/engine/index.js';
+import { renderKpiStrip, renderDataTable, renderGroupedList, renderKanbanBoard, renderGanttChart, renderViewSwitcher, persistedViewMode, savePersistedViewMode, renderSpreadsheetTable, mountDetailView } from '../../../lib/engine/index.js';
 import { fetchCustomFieldDefs, renderCustomFieldsSection, withCustomFieldColumns } from '../../../lib/customFieldsHelper.js';
 import { navigate } from '../../../router.js';
 import { showConfirmModal } from '../../../lib/engine/index.js';
 
-let ordenesViewMode = 'lista';
+let ordenesViewMode = persistedViewMode('ve_view_mode:ordenes', [
+  { id: 'lista' }, { id: 'agrupada' }, { id: 'kanban' }, { id: 'gantt' },
+], 'lista');
 let ganttSoloPendientes = true;
 let ordenesShowHidden = false;
 
@@ -120,6 +122,7 @@ export async function renderOrdenesView() {
       ],
       onChange: (mode) => {
         ordenesViewMode = mode;
+        savePersistedViewMode('ve_view_mode:ordenes', mode);
         drawBody();
       },
     });

@@ -7,7 +7,7 @@ export function registerProyectosTours() {
     order: 80,
     moduleId: 'proyectos',
     perm: 'proyectos.ver',
-    title: 'Proyectos, Tareas, Mi Día y Calendario',
+    title: 'Proyectos, Tareas y Calendario',
     description: 'Aprendé a crear un proyecto, dividirlo en etapas y tareas, cargar horas de trabajo y ver tus fechas.',
     steps: [
       {
@@ -21,11 +21,11 @@ export function registerProyectosTours() {
       },
       {
         id: 'pry-midia',
-        route: '/mi-dia',
+        route: '/tareas',
         target: '[data-tour="page-header"]',
-        title: 'Mi Día (Foco diario)',
-        whatIsIt: 'Tu lista corta con lo que estás haciendo hoy o lo que vence hoy.',
-        body: 'Cambiá el estado de una tarea directo en la tabla o usá el botón + para anotar los minutos que trabajaste.',
+        title: 'Tareas: tu foco de hoy',
+        whatIsIt: 'Tu lista corta con lo que estás haciendo hoy o lo que vence hoy, dentro de Tareas.',
+        body: 'Usá el alcance Hoy para ver solo lo tuyo de hoy, cambiá el estado de una tarea directo en la tabla o usá el botón + para anotar los minutos que trabajaste.',
       },
       {
         id: 'pry-cal',

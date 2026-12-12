@@ -1,12 +1,16 @@
 import { api, toast } from '../../../lib/api.js';
 import { ESTADOS_TAREA } from '../../../lib/stateMachine.js';
-import { esc, fmtMonthYearAr, renderActionBtn } from '../../../lib/format.js';
+import { esc, fmtMonthYearAr, fmtNum, badgeForEstado, renderActionBtn } from '../../../lib/format.js';
+import { mountRowFieldSelect } from '../../../lib/autocomplete.js';
 import { mountRichEditor } from '../../../lib/engine/richEditorEngine.js';
 import {
   createModal,
   showConfirmModal,
   renderFilterBar,
+  renderKpiStrip,
   renderViewSwitcher,
+  persistedViewMode,
+  savePersistedViewMode,
   renderKanbanBoard,
   renderGanttChart,
   renderDataTable,
@@ -28,7 +32,9 @@ const ESTADO_COLOR = {
   Cancelada: 'var(--color-danger)',
 };
 
-let activeViewMode = 'kanban';
+let activeViewMode = persistedViewMode('ve_view_mode:tareas', [
+  { id: 'kanban' }, { id: 'gantt' }, { id: 'calendario' }, { id: 'lista' },
+], 'kanban');
 let calMonth = new Date().toISOString().slice(0, 7);
 
 function isOverdue(t) {
@@ -47,13 +53,40 @@ export async function renderTareasView() {
   };
   let tareas = [];
 
+  // Alcance personal (ex Mi Día): todas | hoy (mi_dia=1) | mías (responsable = yo)
+  const urlParams = new URLSearchParams(window.location.search);
+  let scope = ['todas', 'hoy', 'mias'].includes(urlParams.get('scope')) ? urlParams.get('scope') : 'todas';
+  if (urlParams.get('responsable_id')) filters.responsable_id = urlParams.get('responsable_id');
+  const uid = window.__currentUser?.id || '';
+  let resumenHoy = { horas_total: 0, minutos_facturables: 0, partes: 0 };
+
+  const renderKpis = () => {
+    const host = root.querySelector('#tareas-kpis');
+    if (!host) return;
+    if (scope === 'todas') { host.innerHTML = ''; return; }
+    renderKpiStrip(host, [
+      { label: 'Horas registradas hoy', value: `${fmtNum(resumenHoy.horas_total || 0, 1)} h`, tone: 'info' },
+      { label: 'Partes de hoy', value: String(resumenHoy.partes || 0) },
+      { label: 'Facturables hoy', value: `${fmtNum((resumenHoy.minutos_facturables || 0) / 60, 1)} h`, tone: 'success' },
+    ]);
+  };
+
   const fetchTareas = async () => {
     const qs = new URLSearchParams();
     if (filters.estado) qs.set('estado', filters.estado);
     if (filters.vencimiento) qs.set('vencimiento', filters.vencimiento);
-    if (filters.responsable_id) qs.set('responsable_id', filters.responsable_id);
+    if (scope === 'hoy') qs.set('mi_dia', '1');
+    else if (scope === 'mias' && uid) qs.set('responsable_id', String(uid));
+    else if (filters.responsable_id) qs.set('responsable_id', filters.responsable_id);
     if (filters.q) qs.set('q', filters.q);
-    tareas = await api(`/api/tareas${qs.toString() ? `?${qs.toString()}` : ''}`);
+    const hoy = new Date().toISOString().slice(0, 10);
+    const [rows, resumen] = await Promise.all([
+      api(`/api/tareas${qs.toString() ? `?${qs.toString()}` : ''}`),
+      api(`/api/proyecto-tiempos/resumen?desde=${hoy}&hasta=${hoy}`).catch(() => resumenHoy),
+    ]);
+    tareas = rows;
+    resumenHoy = resumen || resumenHoy;
+    renderKpis();
   };
 
   const openTareaModal = (tarea = null, defaultDue = '') => {
@@ -160,6 +193,66 @@ export async function renderTareasView() {
     });
   };
 
+  const openTiempoModal = (tarea) => {
+    const hoy = new Date().toISOString().slice(0, 10);
+    createModal({
+      title: `Registrar horas · ${tarea.titulo}`,
+      size: 'md',
+      bodyHtml: `
+        <form id="form-tareas-tiempo" class="form-grid">
+          <label>
+            <span>Fecha</span>
+            <input type="date" name="fecha" required value="${hoy}" />
+          </label>
+          <label>
+            <span>Minutos *</span>
+            <input type="number" name="minutos" min="1" max="1440" required value="60" />
+          </label>
+          <label class="full">
+            <span>Descripción del trabajo</span>
+            <input type="text" name="descripcion" placeholder="Qué se avanzó en esta tarea..." />
+          </label>
+          <label class="full">
+            <input type="checkbox" name="facturable" value="1" />
+            <span>Horas facturables al cliente</span>
+          </label>
+        </form>
+      `,
+      footerHtml: `
+        <div class="actions">
+          <button type="button" class="btn" data-ve-cancel>Cancelar</button>
+          <button type="submit" form="form-tareas-tiempo" class="btn btn-primary">Guardar Horas</button>
+        </div>
+      `,
+      onMount: (el, cleanup) => {
+        el.querySelector('[data-ve-cancel]')?.addEventListener('click', cleanup);
+        el.querySelector('input[name="minutos"]')?.focus();
+        el.querySelector('#form-tareas-tiempo')?.addEventListener('submit', async (e) => {
+          e.preventDefault();
+          const fd = new FormData(e.target);
+          try {
+            await api('/api/proyecto-tiempos', {
+              method: 'POST',
+              body: JSON.stringify({
+                tarea_id: tarea.id,
+                fecha: fd.get('fecha'),
+                minutos: Number(fd.get('minutos')),
+                descripcion: fd.get('descripcion') || '',
+                facturable: fd.get('facturable') === '1',
+              }),
+            });
+            toast('Horas registradas');
+            cleanup();
+            await fetchTareas();
+            renderBody();
+          } catch (err) {
+            toast(err.message, true);
+          }
+        });
+      },
+    });
+  };
+
   const renderKanban = (host) => {
     renderKanbanBoard(host, {
       columns: ESTADOS.map(e => ({ id: e, label: e })),
@@ -171,7 +264,7 @@ export async function renderTareasView() {
           <span class="badge ${PRIORIDAD_BADGE[t.prioridad] || 'badge-muted'}">${esc(t.prioridad)}</span>
           ${t.fecha_vencimiento ? `<span class="${isOverdue(t) ? 'is-overdue-text' : 'muted'} sx-3bc422">${esc(t.fecha_vencimiento)}</span>` : ''}
         </div>
-        <div class="sx-43ec83">${esc(t.titulo)}</div>
+        <div class="sx-43ec83 link-primary">${esc(t.titulo)}</div>
         <div class="muted sx-80442b"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true" class="sx-9d078c"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>${esc(t.responsable_nombre || 'Sin asignar')}</div>
       `,
       onMove: async (id, nextEstado, row) => {
@@ -305,14 +398,10 @@ export async function renderTareasView() {
       emptyText: 'No hay tareas que coincidan con los filtros seleccionados.',
       exportFilename: `tareas_${new Date().toISOString().slice(0, 10)}.csv`,
       columns: [
-        { label: 'Título', render: t => `<strong>${esc(t.titulo)}</strong>` },
+        { label: 'Título', render: t => `<button type="button" class="link-primary row-title-link" data-edit="${t.id}"><strong>${esc(t.titulo)}</strong></button>` },
         {
           label: 'Estado',
-          render: t => `
-            <select class="tarea-inline-estado" data-id="${t.id}">
-              ${ESTADOS.map(e => `<option value="${e}" ${t.estado === e ? 'selected' : ''}>${e}</option>`).join('')}
-            </select>
-          `,
+          render: t => `<span data-estado-field="${t.id}" data-actual="${esc(t.estado || '')}"></span>`,
         },
         { label: 'Prioridad', render: t => `<span class="badge ${PRIORIDAD_BADGE[t.prioridad] || 'badge-muted'}">${esc(t.prioridad)}</span>` },
         { label: 'Responsable', render: t => esc(t.responsable_nombre || 'Sin asignar') },
@@ -327,6 +416,7 @@ export async function renderTareasView() {
           label: 'Acciones',
           render: t => `
             <div class="actions">
+              ${renderActionBtn({ icon: 'plus', title: 'Registrar horas', variant: 'primary', attrs: { 'data-tiempo': t.id } })}
               ${renderActionBtn({ icon: 'edit', title: 'Editar tarea', attrs: { 'data-edit': t.id } })}
               ${renderActionBtn({ icon: 'delete', title: 'Eliminar tarea', variant: 'danger', attrs: { 'data-del': t.id } })}
             </div>
@@ -334,22 +424,36 @@ export async function renderTareasView() {
         },
       ],
     });
-    host.querySelectorAll('.tarea-inline-estado').forEach(sel => {
-      sel.addEventListener('change', async () => {
-        try {
-          await api(`/api/tareas/${sel.dataset.id}`, { method: 'PATCH', body: JSON.stringify({ estado: sel.value }) });
-          const t = tareas.find(x => x.id === Number(sel.dataset.id));
-          if (t) t.estado = sel.value;
-          toast('Estado actualizado');
-        } catch (err) {
-          toast(err.message, true);
-        }
+    host.querySelectorAll('[data-estado-field]').forEach((fieldHost) => {
+      const tareaId = Number(fieldHost.dataset.estadoField);
+      const valorPrevio = fieldHost.dataset.actual || '';
+      const ctrl = mountRowFieldSelect(fieldHost, {
+        items: ESTADOS.map(e => ({ value: e, label: e })),
+        value: valorPrevio,
+        badgeClassFor: (v) => badgeForEstado(v),
+        onSelect: async (nextEstado) => {
+          try {
+            await api(`/api/tareas/${tareaId}`, { method: 'PATCH', body: JSON.stringify({ estado: nextEstado }) });
+            const t = tareas.find(x => x.id === tareaId);
+            if (t) t.estado = nextEstado;
+            toast('Estado actualizado');
+          } catch (err) {
+            toast(err.message, true);
+            ctrl?.setValue(valorPrevio);
+          }
+        },
       });
     });
     host.querySelectorAll('[data-edit]').forEach(btn => {
       btn.addEventListener('click', () => {
         const t = tareas.find(x => x.id === Number(btn.dataset.edit));
         if (t) openTareaModal(t);
+      });
+    });
+    host.querySelectorAll('[data-tiempo]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const t = tareas.find(x => x.id === Number(btn.dataset.tiempo));
+        if (t) openTiempoModal(t);
       });
     });
     host.querySelectorAll('[data-del]').forEach(btn => {
@@ -384,6 +488,16 @@ export async function renderTareasView() {
       </div>
     </div>
 
+    <div id="tareas-kpis"></div>
+
+    <div class="ve-toolbar-actions mb-md">
+      <div class="pill-group" role="group" aria-label="Alcance de tareas">
+        <button type="button" class="pill ${scope === 'todas' ? 'active' : ''}" data-tarea-scope="todas">Todas</button>
+        <button type="button" class="pill ${scope === 'hoy' ? 'active' : ''}" data-tarea-scope="hoy">Hoy</button>
+        <button type="button" class="pill ${scope === 'mias' ? 'active' : ''}" data-tarea-scope="mias">Mías</button>
+      </div>
+    </div>
+
     <div id="tareas-filter-bar"></div>
     <div id="tareas-view-body"></div>
   `;
@@ -392,7 +506,7 @@ export async function renderTareasView() {
 
   renderViewSwitcher(root.querySelector('#tareas-view-switcher'), {
     active: activeViewMode,
-    views: [
+    modes: [
       { id: 'kanban', label: 'Kanban' },
       { id: 'gantt', label: 'Gantt' },
       { id: 'calendario', label: 'Calendario' },
@@ -400,10 +514,12 @@ export async function renderTareasView() {
     ],
     onChange: (mode) => {
       activeViewMode = mode;
+      savePersistedViewMode('ve_view_mode:tareas', mode);
       renderBody();
     },
   });
 
+  const drawFilterBar = () => {
   renderFilterBar(root.querySelector('#tareas-filter-bar'), {
     searchValue: filters.q,
     searchPlaceholder: 'Buscar tarea o responsable...',
@@ -429,7 +545,7 @@ export async function renderTareasView() {
       },
       {
         name: 'responsable_id',
-        value: filters.responsable_id,
+        value: scope === 'mias' ? String(uid) : filters.responsable_id,
         options: [
           { value: '', label: 'Responsable: Todos' },
           { value: 'sin_asignar', label: 'Sin asignar' },
@@ -445,6 +561,27 @@ export async function renderTareasView() {
       await fetchTareas();
       renderBody();
     },
+  });
+  };
+
+  drawFilterBar();
+
+  root.querySelectorAll('[data-tarea-scope]').forEach(btn => {
+    btn.addEventListener('click', async () => {
+      scope = btn.dataset.tareaScope;
+      root.querySelectorAll('[data-tarea-scope]').forEach(b => {
+        b.classList.toggle('active', b === btn);
+        b.setAttribute('aria-pressed', String(b === btn));
+      });
+      const params = new URLSearchParams(window.location.search);
+      if (scope === 'todas') params.delete('scope');
+      else params.set('scope', scope);
+      const qs = params.toString();
+      history.replaceState(null, '', `${window.location.pathname}${qs ? `?${qs}` : ''}`);
+      drawFilterBar();
+      await fetchTareas();
+      renderBody();
+    });
   });
 
   await fetchTareas();

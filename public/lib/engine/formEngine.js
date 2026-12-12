@@ -17,12 +17,13 @@ export function mountFormFields(container, fields, state, { onChange } = {}) {
     const visible = typeof f.showIf === 'function' ? Boolean(f.showIf(state)) : true;
     const hideAttr = visible ? '' : 'hidden';
     const cls = f.full ? 'class="full"' : '';
-    const helpHtml = f.help ? `<small class="ve-field-help">${esc(f.help)}</small>` : '';
+    const helpIcon = f.help ? `<span class="field-help-icon" data-help="${esc(f.help)}" tabindex="0" role="note" aria-label="Ayuda">?</span>` : '';
+    const helpHtml = f.help && f.helpVisible ? `<small class="ve-field-help">${esc(f.help)}</small>` : '';
 
     if (f.type === 'combobox') {
       return `
         <label ${cls} data-field-wrap="${esc(f.name)}" ${hideAttr}>
-          <span>${esc(f.label)}${f.required ? ' *' : ''}</span>
+          <span>${esc(f.label)}${f.required ? ' *' : ''}${helpIcon}</span>
           <div class="ve-combo" data-field="${esc(f.name)}"></div>
           ${helpHtml}
         </label>
@@ -31,7 +32,7 @@ export function mountFormFields(container, fields, state, { onChange } = {}) {
     if (f.type === 'multiselect') {
       return `
         <label ${cls} data-field-wrap="${esc(f.name)}" ${hideAttr}>
-          <span>${esc(f.label)}${f.required ? ' *' : ''}</span>
+          <span>${esc(f.label)}${f.required ? ' *' : ''}${helpIcon}</span>
           <div class="ve-multiselect-wrap" data-field="${esc(f.name)}"></div>
           ${helpHtml}
         </label>
@@ -41,7 +42,7 @@ export function mountFormFields(container, fields, state, { onChange } = {}) {
       const noSearch = f.searchable === false ? 'data-no-search="1"' : '';
       return `
         <label ${cls} data-field-wrap="${esc(f.name)}" ${hideAttr}>
-          <span>${esc(f.label)}${f.required ? ' *' : ''}</span>
+          <span>${esc(f.label)}${f.required ? ' *' : ''}${helpIcon}</span>
           <select name="${esc(f.name)}" data-field="${esc(f.name)}" ${noSearch} ${req} ${dis}>
             ${(f.options || []).map(o => `<option value="${esc(o.value)}" ${String(o.value) === String(val) ? 'selected' : ''}>${esc(o.label)}</option>`).join('')}
           </select>
@@ -61,7 +62,7 @@ export function mountFormFields(container, fields, state, { onChange } = {}) {
     if (f.type === 'textarea') {
       return `
         <label ${cls} data-field-wrap="${esc(f.name)}" ${hideAttr}>
-          <span>${esc(f.label)}${f.required ? ' *' : ''}</span>
+          <span>${esc(f.label)}${f.required ? ' *' : ''}${helpIcon}</span>
           <textarea name="${esc(f.name)}" data-field="${esc(f.name)}" rows="${Number(f.rows) || 2}" placeholder="${esc(f.placeholder || '')}" ${req} ${dis} ${ro}>${esc(val)}</textarea>
           ${helpHtml}
         </label>
@@ -74,7 +75,7 @@ export function mountFormFields(container, fields, state, { onChange } = {}) {
     ].filter(Boolean).join(' ');
     return `
       <label ${cls} data-field-wrap="${esc(f.name)}" ${hideAttr}>
-        <span>${esc(f.label)}${f.required ? ' *' : ''}</span>
+        <span>${esc(f.label)}${f.required ? ' *' : ''}${helpIcon}</span>
         <input type="${esc(f.type || 'text')}" name="${esc(f.name)}" data-field="${esc(f.name)}" value="${esc(val)}" placeholder="${esc(f.placeholder || '')}" ${extraAttrs} ${req} ${dis} ${ro} />
         ${helpHtml}
       </label>

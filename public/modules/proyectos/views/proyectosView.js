@@ -163,7 +163,7 @@ export async function renderProyectosView() {
       title: 'Proyectos',
       subtitle: 'Gestión de proyectos, hitos, tareas con subtareas/dependencias y partes de horas.',
       actions: [
-        { label: 'Mi Día', href: '/mi-dia' },
+        { label: 'Mis tareas de hoy', href: '/tareas?scope=hoy' },
         { label: '+ Nuevo Proyecto', primary: true, href: '/proyectos/nuevo' },
       ],
       kpis: [
