@@ -184,7 +184,7 @@ const CONTACTO_FIELDS = [
       { value: 'exento', label: 'Exento' },
     ],
   },
-  { name: 'limite_credito', label: 'Límite de Crédito', help: 'Monto máximo orientativo de crédito a este cliente.', type: 'number', step: '0.01', min: '0', formGroup: 'facturacion', list: false },
+  { name: 'limite_credito', label: 'Límite de Crédito', help: 'Máximo de saldo pendiente (ventas confirmadas menos cobros). 0 = sin límite. Se valida al confirmar ventas.', type: 'number', step: '0.01', min: '0', formGroup: 'facturacion', list: false },
   {
     name: 'vendedor_usuario_id', label: 'Vendedor Asignado', help: 'Vendedor asignado: las ventas de este cliente generan su comisión según el plan vigente.', type: 'select', formGroup: 'facturacion', list: false,
     options: (ctx) => [

@@ -332,6 +332,7 @@ export class PosService {
       const tipoComprobante = requiereFactura ? 'FX' : (b.tipo_comprobante || 'FX');
 
       const ventaId = this.ventaSvc.createVenta({
+        external_source: 'pos',
         contacto_id: contactoId,
         fecha,
         caracter,

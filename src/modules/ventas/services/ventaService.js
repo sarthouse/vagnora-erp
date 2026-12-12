@@ -3,6 +3,7 @@ import { BaseRepository } from '../../../core/BaseRepository.js';
 import {
   createStateMachine,
   ESTADOS_VENTA,
+  ESTADOS_COBRO,
   CLASES_DOCUMENTO,
   MOTIVOS_AJUSTE,
   REFERENCIAS_TIPO,
@@ -194,6 +195,31 @@ export class VentaService {
   };
 }
 
+  assertLimiteCredito({ contactoId, total, claseDocumento = CLASES_DOCUMENTO.FACTURA, excludeVentaId = null, skip = false } = {}) {
+    if (skip || !contactoId) return;
+    const contacto = this.contactoRepo.findById(Number(contactoId));
+    const limite = Number(contacto?.limite_credito || 0);
+    if (!contacto || !(limite > 0)) return;
+    const round2 = (n) => Number(Number(n || 0).toFixed(2));
+    const signoDe = (clase) => (clase === CLASES_DOCUMENTO.NOTA_CREDITO ? -1 : 1);
+    const ventasVigentes = this.ventaRepo.query('v')
+      .where('v.contacto_id', Number(contactoId))
+      .whereIn('v.estado', [ESTADOS_VENTA.CONFIRMADA, ESTADOS_VENTA.ENTREGADA])
+      .all()
+      .filter(v => Number(v.id) !== Number(excludeVentaId || 0) && Number(v.solo_documental || 0) !== 1);
+    const debe = round2(ventasVigentes.reduce((s, v) => s + signoDe(v.clase_documento) * Number(v.total || 0), 0));
+    const cobrado = round2(this.cobroRepo.query('c')
+      .where('c.contacto_id', Number(contactoId))
+      .where('c.estado', ESTADOS_COBRO.CONFIRMADO)
+      .all()
+      .reduce((s, c) => s + Number(c.monto || 0), 0));
+    const saldoActual = round2(debe - cobrado);
+    const prospectivo = round2(saldoActual + signoDe(claseDocumento) * Number(total || 0));
+    if (prospectivo > limite + 0.005) {
+      throw new Error(`Límite de crédito excedido para ${contacto.nombre || 'el cliente'}: saldo actual $${saldoActual.toLocaleString('es-AR')} + venta $${Number(total || 0).toLocaleString('es-AR')} supera el límite de $${limite.toLocaleString('es-AR')} (disponible $${Math.max(0, round2(limite - saldoActual)).toLocaleString('es-AR')}).`);
+    }
+  }
+
   createVenta(b, user = null) {
   const contactoId = Number(b.contacto_id || b.cliente_id || 0);
   if (!contactoId) throw new Error('Debe seleccionar un cliente');
@@ -333,6 +359,12 @@ export class VentaService {
   }
   const numero = resolveNumeroDocumento(seqCode, b.numero, puntoVentaFinal, { code: tipoComprobante });
   assertNumeroDocumentoLibre(ventaRepo, { tipo_comprobante: tipoComprobante, punto_venta: puntoVentaFinal, numero });
+
+  const skipLimiteCredito = b.validar_limite_credito === false
+    || ['woocommerce', 'mercadolibre', 'pos'].includes(String(b.external_source || '').trim().toLowerCase());
+  if ([ESTADOS_VENTA.CONFIRMADA, ESTADOS_VENTA.ENTREGADA].includes(estado) && !skipLimiteCredito) {
+    this.assertLimiteCredito({ contactoId, total, claseDocumento });
+  }
 
   return ventaRepo.transaction(() => {
     const id = ventaRepo.create({
@@ -487,6 +519,17 @@ export class VentaService {
       fallbackAlicuotaIva: b.alicuota_iva !== undefined ? b.alicuota_iva : prev.alicuota_iva,
     },
   );
+
+  const contactoIdFinal = Number(b.contacto_id || b.cliente_id || prev.contacto_id);
+  const cambiaCredito = [ESTADOS_VENTA.CONFIRMADA, ESTADOS_VENTA.ENTREGADA].includes(estado)
+    && (![ESTADOS_VENTA.CONFIRMADA, ESTADOS_VENTA.ENTREGADA].includes(prev.estado)
+      || contactoIdFinal !== Number(prev.contacto_id)
+      || Number(total) !== Number(prev.total));
+  const skipLimiteCreditoUpd = b.validar_limite_credito === false
+    || ['woocommerce', 'mercadolibre', 'pos'].includes(String(prev.external_source || '').trim().toLowerCase());
+  if (cambiaCredito && !skipLimiteCreditoUpd) {
+    this.assertLimiteCredito({ contactoId: contactoIdFinal, total, claseDocumento, excludeVentaId: id });
+  }
 
   if (b.numero !== undefined) {
     assertNumeroDocumentoLibre(ventaRepo, {

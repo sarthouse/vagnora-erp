@@ -5,6 +5,7 @@ import { MODELS } from '../src/db/models.js';
 import { BaseRepository } from '../src/core/BaseRepository.js';
 import { registrarAsiento } from '../src/modules/tesoreria/services/cuentasService.js';
 import { createCobro } from '../src/modules/tesoreria/services/cobrosService.js';
+import { defaultVentaService } from '../src/modules/ventas/services/ventaService.js';
 import { defaultAsientoService } from '../src/modules/contabilidad/services/asientoService.js';
 
 import { withIsolatedDb } from './helpers/isolatedDb.js';
@@ -14,6 +15,8 @@ const cuentaRepo = new BaseRepository({ model: MODELS.cuentas });
 const contactoRepo = new BaseRepository({ model: MODELS.contactos });
 const ventaRepo = new BaseRepository({ model: MODELS.ventas });
 const secuenciaRepo = new BaseRepository({ model: MODELS.secuencias });
+const diarioRepo = new BaseRepository({ model: MODELS.diarios });
+const cobroRepo = new BaseRepository({ model: MODELS.cobros });
 
 const lineasOk = () => ([
   { plan_cuenta_codigo: '1.1.01', cuenta_contable: '1.1.01 Caja Efectivo', debe: 100, haber: 0 },
@@ -65,5 +68,44 @@ test('Asientos: un cobro real deja su asiento numerado por secuencia', async () 
       .get();
     assert.ok(asiento, 'el cobro debe generar asiento');
     assert.equal(asiento.numero, 'ASI-000001');
+    const banco = diarioRepo.query().where('codigo', 'BANCO').get();
+    assert.equal(Number(asiento.diario_id), Number(banco.id));
+  });
+});
+
+test('Límite de crédito: bloquea la venta que supera el saldo permitido', async () => {
+  await withIsolatedDb(() => {
+    const cliId = contactoRepo.create({
+      nombre: 'Cliente Credito',
+      es_cliente: 1,
+      cuit: '20301112228',
+      condicion_iva: 'Consumidor Final',
+      limite_credito: 10000,
+    });
+    ventaRepo.create({
+      fecha: '2026-12-01',
+      numero: 'FX 0001-00000902',
+      contacto_id: cliId,
+      estado: 'Confirmada',
+      caracter: 'interno',
+      total: 8000,
+    });
+    cobroRepo.create({
+      fecha: '2026-12-01',
+      contacto_id: cliId,
+      venta_id: null,
+      concepto: 'Cobro parcial',
+      metodo: 'Transferencia',
+      monto: 3000,
+      total_bruto: 3000,
+      estado: 'Confirmado',
+    });
+
+    // Saldo actual 5000: 4000 entra (9000), 6000 no (11000).
+    defaultVentaService.assertLimiteCredito({ contactoId: cliId, total: 4000 });
+    assert.throws(
+      () => defaultVentaService.assertLimiteCredito({ contactoId: cliId, total: 6000 }),
+      /Límite de crédito excedido/,
+    );
   });
 });
