@@ -1,0 +1,68 @@
+# First implementation — Getting started guide
+
+> Versión en español: [PRIMERA_IMPLEMENTACION.md](PRIMERA_IMPLEMENTACION.md)
+>
+> This guide takes a freshly cloned install to the first complete operation (a paid sale and a paid purchase), with the suggested order and the useful daily shortcuts. Normative development rules live in [`DEVELOPMENT_RULES.md`](DEVELOPMENT_RULES.md); functional detail, in [`FLUJOS_FUNCIONALES.md`](FLUJOS_FUNCIONALES.md).
+
+## 1. Requirements and installation
+
+- **Node.js 22.5+ or 24 LTS** (uses native `node:sqlite`). No npm dependencies: there is no `npm install` step.
+- Clone the repo and prepare the environment:
+
+```bash
+cp .env.example .env   # on Windows: Copy-Item .env.example .env
+npm start              # http://localhost:3000
+```
+
+- In `.env`, you must change `SECRET_TOKEN` and `DB_MASTER_KEY` (long random values). Optional: `PORT`, `ALLOWED_HOSTS`, `COOKIE_SECURE=true` behind HTTPS, `DEMO_MODE=true` for the per-visitor isolated demo mode.
+- **First run:** with no users yet, the login screen shows the **setup wizard**: you create the administrator user (username, full name, email, password). That account becomes a full administrator.
+- **Demo mode:** `npm run demo` brings up a sample database (`admin` / `admin123`) to explore without loading real data.
+
+## 2. Suggested initial loading order
+
+1. **Company and fiscal setup:** in *Company Settings* fill legal name, CUIT and tax condition. In *Receipts and Sequences*, the points of sale and sequences (internal and fiscal) you will use, and the initial chart of accounts (RI / Monotributo / Exempt templates).
+2. **Users and permissions:** create groups by role before adding people. Useful presets already exist — *Seller* (collects but cannot annul or settle), *Treasury* (collects and pays), *Warehouse*, *Accountant*, *HR*, etc. Remember that annulling sales/purchases, settling commissions/payroll, stock adjustments and year-end closing have **fine-grained permissions**: plain `edit` no longer covers them.
+3. **Inventory structure:** categories, units, variants and locations (with their code, e.g. `DEP-CENTRAL`) — everything is loaded in grids, with no intermediate forms.
+4. **Catalog:** product templates (with default supplier and rates), variants with SKU and barcode (the EAN-13 can be generated right from the sheet), prices and minimum stock.
+5. **Initial stock:** with the *Adjust / Load Stock* button in Stock levels (reason required; channelled through stock operations, never by editing balances by hand). If the product requires lot, loading already asks for it.
+6. **Contacts:** customers, suppliers and workshops in a single master file; each customer can have an assigned seller and external commission agent (that is where automatic commissions come from).
+7. **Commercial terms:** price lists, payment terms and methods.
+
+## 3. First complete circuit
+
+1. **Purchase:** purchase order → receipt (stock operation) → supplier invoice → payment in Treasury. Receiving updates stock, costs and entries by itself.
+2. **Sale:** quote or direct sale → lines (search by name, SKU or **scanning the barcode**) → confirm (automatic reservation/entry/COGS) → delivery → collection (multi-method, with withholdings and extra charges if applicable).
+3. **Printing:** receipts, delivery notes, tickets and labels come from each sheet/list buttons; the viewer opens inside the app.
+4. **End of day:** cash/bank reconciled in *Treasury → Reconciliation* (import statement and reconcile; the amount/date auto-match helps).
+
+## 4. Integrations: how to implement them
+
+- **AFIP/ARCA (electronic invoicing):** start in **homologation**. In *Electronic Invoicing* you generate the CSR, associate it in the ARCA portal as intermediary, download the certificate, and upload it together with the private key. Configure points of sale/CAI and issue a test invoice. Only then switch to production. Useful: *My Receipts* imports the ARCA CSV/XLSX for received purchases, and the CUIT padron completes customer data.
+- **WooCommerce:** in *Online Channels → WooCommerce* create the store (URL + Consumer Key/Secret with REST API read/write permissions), choose which order statuses import as sales, define the historical cutoff and sync catalog, customers and orders (stock publishes automatically post-commit, with no open ports).
+- **Mercado Libre:** create the app in Mercado Libre, enter App ID/Secret, and connect the account via OAuth from *Online Channels → Mercado Libre*. Enable **test mode** and the historical cutoff first to see the flow without selling; afterwards publish/sync and the published available quantity is always the real one (physical − reserved).
+- **Mercado Pago:** credentials live in the database (never in `.env`), per account, in *Online Channels → Mercado Pago*. From there come the statement, mirror payments classified by category and the **online checkout link** (Checkout Pro) generated from the Collections tab of each sale with a balance.
+- **Mail, API and Webhooks:** in *System → REST API and Webhooks* create API keys with per-operation scopes and signed event subscriptions (HMAC). SMTP is configured in *Company Settings* (credentials stored in the DB, masked).
+- **Barcode readers and printers:** any USB/Bluetooth HID reader works with nothing to install. **Scan** button in the top bar (resolves product/location/ticket on any screen) plus ambient scanning in POS, Operations and documents. Thermal printers: ZPL/TSPL over network (port 9100) or PDF from *Print settings*; labels use the product barcode or, if missing, its SKU/internal code.
+- **Multi-store / multi-account:** WooCommerce, Mercado Libre and Mercado Pago support multiple stores/accounts per company, with one default per company; each sync respects the chosen store.
+
+## 5. Day-to-day tips
+
+- **Ctrl+K** opens the global search: screens, modules and **products by barcode/SKU/name**.
+- **Density is single compact mode** (there is no toggle anymore): controls and rows are designed for data density.
+- In tables, drag a header border to adjust width: **it saves automatically** (restore from the column picker).
+- Filters, search and view mode live in the **URL**: reloading or sharing the link restores exactly what was on screen.
+- **Backups:** the database is a SQLite file in `db/` — back it up by copying it with the server stopped (or from *Databases*, with the master key). Multi-company within one database ≠ multi-database: the latter is for separating full instances.
+- **After updating code:** restart the server (the backend caches modules) and hard-refresh (`Ctrl+Shift+R`).
+- **Project health:** `npm run check` runs architecture/security audits and the full test suite (254) before closing a change.
+
+## 6. Common problems
+
+| Symptom | Likely cause / fix |
+|---|---|
+| Login screen keeps appearing | Blocked cookie: check `ALLOWED_HOSTS` and try on `localhost` |
+| “No connection to the server” | Server stopped or port busy (`PORT` in `.env`) |
+| Backend changes are not reflected | Restart `npm start` (modules are cached at boot) |
+| Frontend changes are not reflected | Hard refresh; if it persists, clear the browser cache for `localhost:3000` |
+| PDF button opens nothing | The browser blocked the popup: the internal viewer no longer depends on new windows; if it persists, allow popups for the site |
+| “Module disabled” | The app is turned off in *Applications and Modules* for this database: enable it there |
+| `database is locked` error | Another instance writing: a single server instance per database |

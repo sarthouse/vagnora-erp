@@ -65,7 +65,27 @@
 - §9 · Documentos: informes PDF, editor enriquecido, firma electrónica con token y contratos con cláusulas.
 
 ### Frontend y tests
-- · Piloto vista por entidad (`mountEntityView`): modos Lista/Ficha, datasource común y estado en URL; referencia en Contactos.
+- · Piloto vista por entidad (`mountEntityView`): datasource común y estado en URL, referencia en Contactos (alta/edición por ruta de detalle, no como modo).
 - · Descripción de módulo en columna separada (Aplicaciones) y tabs de detalle en azul (fuera el rojo de peligro).
 - · Respiro lateral para títulos/párrafos hijos de tarjeta (fin del texto pegado a los bordes).
 - · Refactor de tests: helper único `tests/helpers/isolatedDb.js` y fusiones CRM/RRHH/fiscal/contabilidad (48→42 archivos).
+
+## 2026-12-12 — segunda tanda
+
+### Inventario y operación
+- · Asistente de Ajustes de Stock y Carga Inicial: modal canalizado vía operaciones tipo ajuste, motivo obligatorio y lote exigido si el producto lo requiere (acceso desde Existencias; acceso desde Productos pendiente menor).
+- · Escaneo en Operaciones: producto por código/SKU, ubicación por código (traslado/ajuste) y lote por código asignado a la línea.
+
+### Códigos de barras y PDFs
+- · Buscador rápido: productos por código/SKU/nombre en la paleta Ctrl+K (match exacto primero) y búsqueda por `codigo_barras` en Productos/Existencias.
+- · Escaneo ambiente global en todo el ERP (excepto POS y formularios con escaneo propio): venta `779…`, compra `780…`, ubicación y producto resueltos sin enfocar campos.
+- · EAN-13 y Code128 reales en etiquetas PDF (`core/print/ean13.js` + `code128.js`) y QR real; térmico ZPL/TSPL ya era real.
+- · Barcode en ticket POS y en el footer del comprobante de venta (A4/A5), con el número impreso debajo.
+- · PDF de comprobante de compra (`/api/print/compra-pdf` + GET por id) generado desde lo registrado, con barcode interno 780.
+- · PDF de existencias en modo detalle por lote (producto × lote × ubicación × vencimiento).
+- · Hoja interna de códigos A4 (`/api/print/codigos-interno`): barcode grande por producto; sin barcode se usa SKU/id interno.
+
+### Shell y navegación
+- · Navbar horizontal: selector de módulo (izquierda) con pantallas/dropdowns de hasta 3 por módulo, logo centrado, extremo derecho `[empresa] [escaneo] [buscar] [tutoriales] [usuario]` solo íconos.
+- · Modo escaneo dedicado: botón de código de barras junto a la paleta que resuelve venta/compra/ubicación/producto.
+- · Drawer lateral solo en móvil (≤960px); en desktop el contenido gana los 240px del sidebar.

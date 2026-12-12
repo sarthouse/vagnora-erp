@@ -60,7 +60,7 @@ async function main() {
     ...publicJsFiles,
     ...cssFiles,
     ...docFiles,
-    path.join(ROOT, 'DEVELOPMENT_RULES.md'),
+    path.join(ROOT, 'docs', 'DEVELOPMENT_RULES.md'),
     path.join(ROOT, 'tsconfig.json'),
   ]);
   await Promise.all(Array.from(allToRead).map(async (f) => {
@@ -129,7 +129,7 @@ async function main() {
   infos.push(`[Regla 5 - POO] Servicios con clase POO+DI: ${oopCount} | Pendientes procedurales: ${proceduralCount}`);
 
   // 6. Documentación (numeración en DEVELOPMENT_RULES.md) y tsconfig.json (checkJs)
-  const rulesPath = path.join(ROOT, 'DEVELOPMENT_RULES.md');
+  const rulesPath = path.join(ROOT, 'docs', 'DEVELOPMENT_RULES.md');
   const rulesRaw = fileContents.get(rulesPath);
   if (rulesRaw) {
     const headings = rulesRaw.split('\n').map(l => l.match(/^##\s+(\d+)\./)?.[1]).filter(Boolean);

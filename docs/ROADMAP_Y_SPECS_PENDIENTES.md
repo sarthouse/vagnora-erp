@@ -3,17 +3,17 @@
 > Especificaciones accionables para las próximas implementaciones, contrastadas contra el estado real del código (`src/`, `public/`, `tests/`).
 > Lo ya completado vive en [COMPLETADOS.md](COMPLETADOS.md) (changelog de una línea por ítem); este documento conserva solo trabajo pendiente, en orden de prioridad.
 
----
 
-## 1. Integraciones WooCommerce / Mercado Libre — Modelo de mapeo producto↔tienda (ex §10 P0 #2)
+
+## 1. Integraciones WooCommerce / Mercado Libre — Modelo de mapeo producto↔tienda (ex §10 P0 #2) — [PASOS 1–2 HECHOS, PENDIENTE PASO 3]
 
 - **Modelo de mapeo producto↔tienda:** definir tabla de vínculos o IDs por tienda; agregar `tienda_id` a export/import/sync (`syncPreciosWoo`, `exportarProductoAWoo`, importar productos/publicaciones, sync stock/precios). Hoy `productos.woo_id`, `producto_plantillas.woo_id`, `productos.meli_item_id/meli_variation_id` son escalares. **Diseño acordado:** tabla `vinculos_producto_tienda` (`empresa_id, canal ('woo'|'meli'), tienda_id, producto_id, item_id, variation_id, sku_override, activo`; `UNIQUE(empresa, canal, tienda, producto)` + `UNIQUE(empresa, canal, tienda, item, variation)`), backfill desde los escalares actuales y espejos vinculados; resolución de sync/import por vínculo de la tienda en curso (fallback legacy escalar), y retiro de escalares al final. Pasos: (1) tabla + backfill, (2) resolver/sync por vínculo con tests multi-tienda, (3) deprecar escalares.
 - **Decisiones vigentes (canales):** diario **interno por defecto** (fiscal solo a propósito, sabiendo que el CAE se emite después; el import saltea el gate con `validar_fiscal:false`); **predatación permitida dentro de períodos abiertos** (los cierres contables bloquean; fiscales con fecha real de emisión); conversión interno→fiscal solo en Borrador/Presupuesto (una venta interna confirmada se fiscaliza con comprobante nuevo vinculado, no renumerando); numeración interna por tabla `secuencias` y fiscal re-sincronizada contra AFIP (`FECompUltimoAutorizado`) al emitir.
 
 ### Criterios de aceptación
-- Una misma página de catálogo puede estar vinculada a publicaciones distintas por tienda/canal y el sync de stock/precios resuelve por la tienda en curso.
-- Backfill sin pérdida: vínculos creados desde los escalares y espejos ya vinculados; tests multi-tienda en verde.
-- Al cierre del paso 3 no quedan referencias a los escalares `woo_id`/`meli_item_id`/`meli_variation_id`.
+- Una misma página de catálogo puede estar vinculada a publicaciones distintas por tienda/canal y el sync de stock/precios resuelve por la tienda en curso. ✅ Paso 2: `resolverVinculoPorItem/PorProducto` en `ProductoService`; Woo y MeLi resuelven por vínculo de la tienda en curso (fallback escalar) y lo escriben al importar/publicar/vincular (`tests/mapeoProductos.test.js`).
+- Backfill sin pérdida: vínculos creados desde los escalares y espejos ya vinculados; tests multi-tienda en verde. ✅ Paso 1 (`backfillVinculosProductoTienda`).
+- Al cierre del paso 3 no quedan referencias a los escalares `woo_id`/`meli_item_id`/`meli_variation_id`. ⏳ Pendiente: retirar escalares de modelos/servicios/UI una vez que el sync ya no los necesite como fallback.
 
 ---
 
@@ -34,9 +34,13 @@ Hoy no existe concepto de serie: un producto serializable se emula con lotes uni
 
 ---
 
-## 3. Extender la vista por entidad (`mountEntityView`) a todos los módulos
+## 3. Estándar único de vistas declarativas por metadata en todos los módulos
 
-El piloto (Contactos: modos Lista/Ficha, datasource común, filtros declarativos y estado en la URL) se generaliza para que **toda pantalla use una definición única por entidad** montada con los motores, sin HTML de página armado a mano.
+**Estándar:** toda vista se define por **metadata declarativa** (campos, dominios de búsqueda, modos, agrupamientos y acciones) que consume un único motor (`mountEntityView` sobre los motores de tabla/ficha/hoja). La vista aporta solo metadata + datasource + callbacks de dominio; nunca HTML de página. Ya está implementado parcialmente (esquema de ficha con widgets relacionales, piloto Contactos con modos/datasource/URL) y pasa a ser **la norma para toda pantalla nueva y la meta de migración de las existentes** (regla en `DEVELOPMENT_RULES.md` §16).
+
+- **Metadata única de campos:** una sola lista de campos por entidad alimenta columnas de lista, campos de ficha, filtros y buscador (hoy lista y formulario redeclaran campos en varias vistas: esa duplicación es lo que esta migración elimina). Los campos personalizados se integran a esa misma lista.
+- **Dominios declarativos:** búsqueda y filtros salen de la metadata (campos buscables/filtrables + opciones), no de código por vista.
+- **Modos declarados:** cada entidad lista qué modos ofrece (lista, kanban, calendario, gráfico, hoja, mosaicos) y el motor los monta con el selector de modo y estado en la URL. Alta y edición no son modos: son la ruta de detalle (`/<entidad>/nuevo`, `/<entidad>/:id`), como en todo el ERP.
 
 ### Características por módulo
 | Módulo | Modos de la definición | Datasource | Particularidades |
@@ -59,10 +63,11 @@ El piloto (Contactos: modos Lista/Ficha, datasource común, filtros declarativos
 - Estado en la URL: modo, búsqueda, filtros y orden (compartible y recargable).
 - KPIs derivados del datasource; error de carga visible con reintento.
 - Permisos por ruta ya existentes (`addRoute` con permiso) + acciones por scope fino.
-- Fases de migración: (a) datos maestros simples, (b) documentos con líneas (maestro–detalle), (c) multimodo kanban/calendario/gráficos, (d) unificar los tres sistemas de formulario en el render de campos del motor (con condicionales `showIf/requiredIf/readonlyIf`) y regla en `auditRules` que exija motor de página en toda vista nueva (excepto login/firma pública).
+- Fases de migración: (0) metadata única de campos por entidad (lista=ficha=filtros desde una sola fuente), (a) datos maestros simples, (b) documentos con líneas (maestro–detalle), (c) multimodo kanban/calendario/gráficos, (d) unificar los tres sistemas de formulario en el render de campos del motor (con condicionales `showIf/requiredIf/readonlyIf`) y regla en `auditRules` que exija metadata declarativa + motor único en toda vista nueva (excepto login/firma pública/POS).
 
 ### Criterios de aceptación
-- Ninguna vista `*View.js` arma su `<div class="page-header">` a mano: monta con `mountEntityView`/`mountPageView`/`mountDetailView`.
+- Ninguna vista `*View.js` arma su `<div class="page-header">` a mano ni redeclara campos fuera de la metadata de su entidad: monta con `mountEntityView` (ficha interna vía `mountViewSchema`).
+- Lista, ficha, filtros y buscador de una misma entidad comparten la misma definición de campos (etiquetas y tipos idénticos en los tres lugares).
 - Cambiar modo/filtros no pierde el estado (URL) ni rompe atrás/adelante del navegador.
 - `auditRules.mjs` con 0 errores y suite completa en verde por cada fase.
 
@@ -103,20 +108,7 @@ Hoy `/proyectos/archivos` ofrece únicamente una tabla (con filtros por categor�
 
 ---
 
-## 6. Asistente de Ajustes de Stock y Carga Inicial
-
-### Alcance técnico
-- Canalizar toda carga de stock inicial y ajuste manual mediante `OperacionStockService.createOperacionStock({ tipo: 'ajuste', ... })` + confirmación inmediata opcional.
-- Exigir `lote_id` cuando `producto_plantillas.requiere_lote = 1` (o permitir resolución/creación de lote desde el asistente).
-- Exigir `motivo` obligatorio para trazabilidad en `operaciones_stock.motivo` y `movimientos_stock`.
-
-### Criterios de aceptación
-- Cero escrituras directas sobre `stock_quants` o `productos.stock`.
-- Acceso directo desde Existencias (`/inventario`) y Productos (`/productos`).
-
----
-
-## 7. Homologación ARCA / AFIP en Producción — [PENDIENTE CERT REAL]
+## 6. Homologación ARCA / AFIP en Producción — [PENDIENTE CERT REAL]
 
 ### Pendiente
 - Validar el flujo completo con certificados reales de Homologación/Producción en `empresa_config` y `afipService.js` (el alta/renovación real en el portal de ARCA es acción del operador).
@@ -126,7 +118,7 @@ Hoy `/proyectos/archivos` ofrece únicamente una tabla (con filtros por categor�
 
 ---
 
-## 8. Módulo Opcional de Reclutamiento (RRHH)
+## 7. Módulo Opcional de Reclutamiento (RRHH)
 
 ### Alcance técnico
 - **Puestos / Búsquedas abiertas (`puestos_trabajo`):** cargo, sector/taller, cantidad de vacantes, descripción, requisitos y estado (`Abierta`, `Pausada`, `Cerrada`).
@@ -135,6 +127,24 @@ Hoy `/proyectos/archivos` ofrece únicamente una tabla (con filtros por categor�
 
 ---
 
-## 9. Portal de terceros (decisión de producto)
+## 8. Portal de terceros (decisión de producto)
 
 Hoy solo hay descarga directa de PDF. Un portal público (comprobantes, aprobación de presupuestos) reutilizaría el mecanismo de token de `/firmar/:token`. Pendiente de decisión de alcance y permisos antes de implementar.
+
+---
+
+## 9. Tesorería y Contabilidad — profundización de flujos existentes
+
+Los flujos centrales están correctos y completos en estructura: cobros/pagos con máquina de estados y contra-asiento al anular, líneas mixtas, retenciones/cargos, cheques con ciclo completo (incluido rechazo con gastos), imputaciones con anticipos y NC disponibles, estado de cuenta por contacto con aging y cuadre contable vs. operativo, flujo histórico en base caja y proyectado (ventas/compras pendientes, cheques, liberaciones MP, proyecciones manuales), conciliación de extractos con match automático básico y cierres de ejercicio que bloquean asientos predatados. Faltantes de profundidad, por prioridad:
+
+1. **Auto-imputación de anticipos:** al confirmar una venta/compra, imputar automáticamente anticipos (cobros/pagos sin aplicar) y NC disponibles del contacto, FIFO por fecha — hoy es manual desde el estado de cuenta. Al anular la factura, la imputación se revierte sola.
+2. **Conciliación bancaria con scoring:** el auto-match actual es monto ±0.01 y fecha ≤3 días. Sumar referencia/número y concepto del extracto como factores, tolerancia por cuenta, y sugerencias rankeadas (sin conciliar) para los pendientes sin match exacto; permitir conciliación parcial.
+3. **Pantalla de cartera/cobranza:** el aging ya se calcula en el cuadre de cuentas corrientes; falta la vista accionable por contacto (vencidas, días de mora, promesa de pago) con acceso directo a registrar el cobro/pago desde cada deuda.
+4. **Proyecciones recurrentes:** generación automática periódica de eventos del flujo proyectado (sueldos, impuestos, servicios) en vez de carga manual; hoy solo entran por proyección manual.
+5. **Cortes mensuales y centros de costo:** bloqueo de asientos por período mensual (hoy solo cierre de ejercicio) y análisis por centro de costo/segmento en el plan de cuentas (campo + reportes), con presupuesto contable anual como fase siguiente.
+
+### Criterios de aceptación
+- Cada ítem con test de regresión del flujo (imputación automática reversible, scoring sin falsos positivos sobre el match exacto actual, aging cuadrado contra el cuadre existente).
+- Ningún cambio altera los saldos históricos: los ajustes son aditivos y reversibles vía anulación.
+
+---

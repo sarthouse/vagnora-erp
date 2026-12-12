@@ -61,7 +61,7 @@ Está pensado para PyMEs industriales y comerciales de Argentina que necesitan u
 - **Punto de Venta (`/pos`) y Código de Barras:** Sesiones de caja, arqueo, lectura HID/input de códigos de barras (`barcodeScanner.js`), atajos de teclado (`F2–F12`), cobros multipago y tickets `ESC/POS` o `PDF`.
 - **Ventas y Compras:** Presupuestos, Órdenes de Compra, Facturas, Remitos (`R` con CAI y `X`) y Notas de Crédito vinculadas con devolución automática de stock e imputación en cuenta corriente.
 - **CRM Omnicanal, Comunicaciones y Comisiones:** Embudo de oportunidades (`/crm/pipeline`) con vista detalle por etapas y múltiples productos de interés, motivos de pérdida con lista de espera automática por reposición de stock, historial omnicanal en contactos, Outbox con adaptadores (`FluentCRM`, `WhatsApp`, `Telegram`, `Mailchimp`), analíticas RFM (`/crm/analiticas`) y comisiones por venta (`/crm/comisiones`) liquidables a Nómina o Proveedores.
-- **Proyectos, Productividad, Documentos, BlockEditor y Contratos:** Gestión unificada de proyectos (`/proyectos`), hitos, subtareas, dependencias, vista Gantt, partes de horas y vista **Mi Día** (`/mi-dia`), calendario unificado (`/proyectos/calendario`), **BlockEditor** con comandos `/` (`/texto`, `/tabla`, `/checklist`, etc.), base de conocimiento wiki, expedientes, contratos con cláusulas y firma electrónica nativa (`/firmar/:token`), hojas de cálculo tipadas con fórmulas seguras (`/proyectos/hojas`) y tableros personalizados (`/proyectos/tableros`).
+- **Proyectos, Productividad, Documentos, BlockEditor y Contratos:** Gestión unificada de proyectos (`/proyectos`), hitos, subtareas, dependencias, vista Gantt, partes de horas y alcance personal **Hoy/Mías** dentro de Tareas (`/tareas?scope=hoy`), calendario unificado (`/proyectos/calendario`), **BlockEditor** con comandos `/` (`/texto`, `/tabla`, `/checklist`, etc.), base de conocimiento wiki, expedientes, contratos con cláusulas y firma electrónica nativa (`/firmar/:token`), hojas de cálculo tipadas con fórmulas seguras (`/proyectos/hojas`) y tableros personalizados (`/proyectos/tableros`).
 - **Costo de Mercadería Vendida (CMV):** Asientos automáticos de CMV al confirmar o anular entregas de venta.
 - **Listas de Precios y Condiciones:** Tarifas por cliente/proveedor, términos de pago, descuentos, recargos, cupones y fletes.
 - **Integración WooCommerce y Mercado Libre:** Sincronización saliente bidireccional (sin exponer el servidor) de catálogo, órdenes, clientes, precios y actualización automática de stock post-commit.
@@ -144,7 +144,7 @@ node scripts/securityAudit.mjs
 
 ## 📊 Estado actual y límites
 
-- **Cobertura verificada:** la lógica de negocio, máquinas de estado, partida doble, stock por ubicaciones/quants, multiempresa, nómina, PDF nativo, REST API v1, Webhooks, SMTP nativo y seguridad cuentan con **244 tests automáticos** (`node --test tests/*.test.js`), más auditorías estáticas continuas (`auditRules.mjs` y `securityAudit.mjs`).
+- **Cobertura verificada:** la lógica de negocio, máquinas de estado, partida doble, stock por ubicaciones/quants, multiempresa, nómina, PDF nativo, REST API v1, Webhooks, SMTP nativo y seguridad cuentan con **254 tests automáticos** (`node --test tests/*.test.js`), más auditorías estáticas continuas (`auditRules.mjs` y `securityAudit.mjs`).
 - **Integraciones externas en tests:** los clientes de **ARCA/AFIP** (`WSAA`/`WSFEv1`/`Padrón`/`WSCDC`), **WooCommerce**, **Mercado Libre** y **SMTP** están validados localmente con mocks de red; antes de habilitar producción fiscal real en una empresa es necesario realizar una emisión de prueba con certificado real contra homologación de ARCA.
 - **Concurrencia:** SQLite en modo `WAL` con `busy_timeout` está pensado para instalaciones de oficina/taller de baja a mediana concurrencia simultánea de escritura (1 a 5 puestos).
 
@@ -171,16 +171,18 @@ El código se ejecuta directo en Node.js y en el navegador sin transpilación ni
 
 ## 📚 Mapa de Documentación
 
-> **Principio rector:** [`DEVELOPMENT_RULES.md`](DEVELOPMENT_RULES.md) es la **única fuente de verdad (SSOT)** para las reglas de código, POO, ORM, ACID y frontend. Los documentos en `docs/` cubren arquitectura visual, flujos funcionales, especificaciones técnicas y roadmap sin duplicar reglas.
+> **Principio rector:** [`docs/DEVELOPMENT_RULES.md`](docs/DEVELOPMENT_RULES.md) es la **única fuente de verdad (SSOT)** para las reglas de código, POO, ORM, ACID y frontend. Los documentos en `docs/` cubren arquitectura visual, flujos funcionales, especificaciones técnicas y roadmap sin duplicar reglas.
 
 | Documento | Contenido |
 |---|---|
-| [`DEVELOPMENT_RULES.md`](DEVELOPMENT_RULES.md) | Reglas estrictas de desarrollo: SSOT, ORM, ACID, SOLID/POO, Seed, Verificación y Frontend |
+| [`docs/DEVELOPMENT_RULES.md`](docs/DEVELOPMENT_RULES.md) | Reglas estrictas de desarrollo: SSOT, ORM, ACID, SOLID/POO, Seed, Verificación y Frontend |
 | [`docs/ARQUITECTURA.md`](docs/ARQUITECTURA.md) | Arquitectura en capas, ciclo de vida transaccional (`SAVEPOINT` + `domainBus`), SPA y CSS modular |
 | [`docs/FLUJOS_FUNCIONALES.md`](docs/FLUJOS_FUNCIONALES.md) | Diagramas end-to-end (`stateDiagram-v2` / `flowchart`), Matriz de Impacto y catálogo `domainBus` |
 | [`docs/SPECS_TECNICAS.md`](docs/SPECS_TECNICAS.md) | `erDiagram` por dominios (`MODELS`), catálogo de endpoints `/api/*`, Fiscal AR y contratos de motores UI |
 | [`docs/ROADMAP_Y_SPECS_PENDIENTES.md`](docs/ROADMAP_Y_SPECS_PENDIENTES.md) | Especificaciones técnicas accionables para próximas implementaciones |
 | [`docs/COMPLETADOS.md`](docs/COMPLETADOS.md) | Changelog de especificaciones cerradas (una línea por ítem) |
+| [`docs/COMPONENTES.md`](docs/COMPONENTES.md) | Biblioteca de componentes UI: catálogo, capas y convenciones de uso |
+| [`docs/PRIMERA_IMPLEMENTACION.md`](docs/PRIMERA_IMPLEMENTACION.md) | Guía de primera implementación: pasos sugeridos, tips e integraciones |
 
 ---
 

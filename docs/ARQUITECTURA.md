@@ -1,6 +1,6 @@
 # Arquitectura Técnica — Vanguard ERP (`vng-erp`)
 
-> Las reglas normativas de diseño, POO, ORM, ACID y seguridad viven exclusivamente en [`DEVELOPMENT_RULES.md`](../DEVELOPMENT_RULES.md). Este documento describe la arquitectura estructural y el flujo de ejecución del sistema.
+> Las reglas normativas de diseño, POO, ORM, ACID y seguridad viven exclusivamente en [`DEVELOPMENT_RULES.md`](DEVELOPMENT_RULES.md). Este documento describe la arquitectura estructural y el flujo de ejecución del sistema.
 
 ---
 
@@ -79,7 +79,7 @@ sequenceDiagram
 El frontend es una Single Page Application en **Vanilla ESM** sin bundler ni framework externo.
 
 ### Shell, Navegación y Ciclo de Vida
-- **`public/index.html` + `public/app.js`**: montan el shell lateral (`public/lib/appShell.js`, donde `NAV_GROUPS` define secciones filtradas por `perm` y módulos activos) y delegan el registro de módulos y rutas a `public/modules/index.js` (`registerFrontendModules`).
+- **`public/index.html` + `public/app.js`**: montan la navbar horizontal (`public/lib/appShell.js`: selector de módulo con sus pantallas/dropdowns a la derecha, logo centrado y extremo derecho `[empresa] [escaneo] [buscar] [tutoriales] [usuario]` solo íconos; `NAV_GROUPS` define secciones filtradas por `perm` y módulos activos; el drawer lateral vertical queda solo en móvil ≤960px) y delegan el registro de módulos y rutas a `public/modules/index.js` (`registerFrontendModules`).
 - **Módulos Frontend (`public/modules/<mod>/`)**: cada módulo agrupa `views/`, `components/` / `print/`, `tour.js` (guías paso a paso para principiantes) e `index.js`.
 - **`public/router.js`**: resuelve rutas SPA y expone `registerRouteUnmount(fn)` para ejecutar limpieza de listeners/timers al navegar fuera de una vista, además de re-observar selects mejorados (`enhanceAllSelects`, `observeSelects`).
 - **Impresión**: toda salida imprimible llama a `/api/print/*-pdf` mediante `openPdfFromEndpoint` (`public/lib/printClient.js`, sin ventanas `about:blank`).
