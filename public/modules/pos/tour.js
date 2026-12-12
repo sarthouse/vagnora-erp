@@ -6,7 +6,7 @@ export function registerPosTours() {
     category: '3. Compras, Ventas y POS',
     order: 33,
     moduleId: 'pos',
-    perm: 'comercial.ver',
+    perm: 'ventas.ver',
     title: 'Cómo usar el Punto de Venta (POS) en Mostrador',
     description: 'Apertura de caja, venta rápida con escáner, cobro multipago, ticket 80mm y arqueo de cierre.',
     steps: [

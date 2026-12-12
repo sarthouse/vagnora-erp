@@ -5,7 +5,7 @@ export function registerComprasTours() {
     id: 'compras-guia',
     category: '3. Compras, Ventas y POS',
     order: 30,
-    perm: 'comercial.ver',
+    perm: 'compras.ver',
     title: 'Cómo cargar Órdenes de Compra, Compras y Notas de Crédito',
     description: 'Diferencia entre Orden de Compra y Factura de Compra, recepción parcial y devoluciones.',
     steps: [

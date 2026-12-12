@@ -5,7 +5,7 @@ export function registerContactosTours() {
     id: 'contactos-guia',
     category: '2. Catálogo, Stock y Contactos',
     order: 20,
-    perm: 'comercial.ver',
+    perm: 'contactos.ver',
     title: 'Cómo cargar Clientes, Proveedores y Talleres',
     description: 'Uso del padrón único de contactos, condición IVA, provincia y sucursales de entrega.',
     steps: [

@@ -6,7 +6,7 @@ export function registerCrmTours() {
     category: '7. CRM y Comisiones',
     order: 70,
     moduleId: 'crm',
-    perm: 'comercial.ver',
+    perm: 'ventas.ver',
     title: 'Cómo funciona el CRM, Lista de Espera y Comisiones',
     description: 'Embudo de oportunidades, conversión a presupuesto, alertas de reposición, RFM y comisiones.',
     steps: [

@@ -83,8 +83,6 @@ export async function renderSeguridadSection(container) {
 
     const openGrupoModal = (grupo = null) => {
       const gSelPerms = new Set(grupo?.permisos || []);
-      if (gSelPerms.has('compras.ver') || gSelPerms.has('ventas.ver')) gSelPerms.add('comercial.ver');
-      if (gSelPerms.has('compras.editar') || gSelPerms.has('ventas.editar')) gSelPerms.add('comercial.editar');
 
       showFormModal({
         title: grupo ? `Editar Grupo — ${grupo.nombre}` : 'Nuevo Grupo de Permisos',

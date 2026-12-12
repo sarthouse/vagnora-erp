@@ -5,7 +5,7 @@ export function registerVentasTours() {
     id: 'ventas-cargar',
     category: '3. Compras, Ventas y POS',
     order: 31,
-    perm: 'comercial.ver',
+    perm: 'ventas.ver',
     title: 'Cómo cargar una Venta y Notas de Crédito/Débito',
     description: 'Paso a paso desde Presupuesto hasta Factura Confirmada, PDF y correcciones con NC/ND.',
     steps: [
@@ -34,7 +34,7 @@ export function registerVentasTours() {
     id: 'ventas-diarios-reglas',
     category: '3. Compras, Ventas y POS',
     order: 32,
-    perm: 'comercial.ver',
+    perm: 'ventas.ver',
     title: 'Diferencia entre Diarios (Fiscal vs Interno), Precios y Cupones',
     description: 'Para qué sirve cada Diario, cómo funcionan las Listas de Precios y los descuentos.',
     steps: [
