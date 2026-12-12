@@ -521,7 +521,7 @@ const valid = crypto.timingSafeEqual(Buffer.from(parts.v1), Buffer.from(expected
         <a class="btn btn-primary" href="/api/v1/docs/openapi.json" target="_blank" rel="noopener">Descargar OpenAPI JSON</a>
       </div>
       <p>Enviá tu API Key en <code>Authorization: Bearer vng_live_...</code> o <code>X-API-Key: vng_live_...</code>.</p>
-      <pre class="card"><code>${esc(curlSample)}</code></pre>
+      <pre class="docs-code"><code>${esc(curlSample)}</code></pre>
     </div>
 
     <div class="card mb-md">
@@ -532,7 +532,7 @@ const valid = crypto.timingSafeEqual(Buffer.from(parts.v1), Buffer.from(expected
     <div class="card mb-md">
       <h2>Catálogo de Eventos Webhook y Verificación HMAC-SHA256</h2>
       <p class="muted">Cada entrega incluye <code>X-Vanguard-Event</code>, <code>X-Vanguard-Delivery</code> y <code>X-Vanguard-Signature</code>.</p>
-      <pre class="card mb-md"><code>${esc(hmacSample)}</code></pre>
+      <pre class="docs-code"><code>${esc(hmacSample)}</code></pre>
       <div id="docs-events-table"></div>
     </div>
   `;

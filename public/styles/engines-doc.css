@@ -469,9 +469,27 @@
   gap: 6px;
 }
 .ve-detail-tab.active {
-  color: var(--color-accent);
-  border-bottom-color: var(--color-accent);
+  color: var(--color-blue);
+  border-bottom-color: var(--color-blue);
   font-weight: var(--fw-semibold);
+}
+.docs-code {
+  margin: 0 0 14px;
+  padding: 14px 16px;
+  background: var(--color-primary);
+  color: #E6EDF5;
+  border-radius: var(--radius);
+  font-family: var(--font-mono);
+  font-size: var(--fs-sm);
+  line-height: 1.6;
+  overflow-x: auto;
+  white-space: pre;
+}
+.docs-code code {
+  font-family: inherit;
+  background: transparent;
+  color: inherit;
+  padding: 0;
 }
 .ve-tab-badge {
   font-size: 0.72rem;
