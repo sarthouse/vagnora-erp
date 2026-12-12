@@ -16,7 +16,7 @@ export function registerWooTours() {
         target: '[data-tour="page-header"]',
         title: 'Paso 1: Configurar Tienda y Probar Conexión',
         whatIsIt: 'Conecta tu tienda online WooCommerce (o varias tiendas por empresa) con Vanguard.',
-        body: 'Ingresá la URL de la tienda, Consumer Key, Consumer Secret y la Fecha de Corte Histórico (para no importar pedidos viejos de años pasados). Tocá "Probar conexión" antes de sincronizar.',
+        body: 'Ingresá la URL de la tienda, la Clave de acceso y la Clave secreta, y la Fecha de Corte Histórico (para no importar pedidos viejos de años pasados). Tocá "Probar conexión" antes de sincronizar.',
         tip: 'Usá el modo de prueba/simulación o una fecha de corte reciente la primera vez para validar que todo entre ordenado.',
       },
       {
@@ -34,8 +34,17 @@ export function registerWooTours() {
         placement: 'center',
         title: 'Paso 3: Sincronización de Stock, Backorders y Reintentos',
         whatIsIt: 'Mantiene actualizado el stock y los precios en WooCommerce cuando vendés en el local.',
-        body: 'El sistema envía tu Stock Disponible (y respeta backorders si fabricás a pedido). Si algún pedido falló al entrar, aparece en la pestaña de errores para reintentarlo con 1 clic.',
+        body: 'El sistema envía tu Stock Disponible y respeta la configuración de backorders de cada producto: si no permite pedidos sin stock, la venta espera en Presupuesto; si avisa, queda asentado para avisarle al cliente. Si algún pedido falló al entrar, queda marcado en la pestaña Pedidos (filtro Con error) y se reprocesa con 1 clic.',
         tip: 'Si un producto falla en WooCommerce por red, tu venta local nunca se pierde ni se revierte.',
+      },
+      {
+        id: 'woo-ana',
+        route: '/woo',
+        placement: 'center',
+        title: 'Paso 4: Analítica de la Tienda',
+        whatIsIt: 'Cómo viene vendiendo tu tienda online, con período a elección.',
+        body: 'En la pestaña Analítica ves la evolución diaria de la facturación (con gráfico), la comparación contra el período anterior, y los rankings de productos, provincias y envíos. Elegí fechas Desde/Hasta para enfocarte en un tramo puntual.',
+        tip: 'Las alertas de arriba resumen pedidos en backorder, errores de sincronización y productos sin vincular.',
       },
     ],
   });

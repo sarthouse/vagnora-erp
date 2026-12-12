@@ -34,8 +34,17 @@ export function registerMeliTours() {
         placement: 'center',
         title: 'Paso 3: Procesar Órdenes y Datos de Facturación',
         whatIsIt: 'Descarga tus ventas de Mercado Libre con los datos fiscales del comprador (billing_info).',
-        body: 'Activá la búsqueda automática de órdenes o importalas manualmente. Cada orden trae el cliente, CUIT/DNI y provincia ya cargados para facturar rápido.',
+        body: 'Activá la búsqueda automática de órdenes o importalas manualmente. Cada orden trae el cliente, CUIT/DNI y provincia ya cargados para facturar rápido. Si el stock no alcanza, la venta se crea igual (ya ocurrió en Mercado Libre) pero queda marcada «Sin stock» para que la despaches apenas ingrese mercadería.',
         tip: 'Ante errores temporales 429/500 de Mercado Libre, el sistema tolera el fallo y reintenta en el siguiente ciclo.',
+      },
+      {
+        id: 'meli-ana',
+        route: '/mercadolibre',
+        placement: 'center',
+        title: 'Paso 4: Analítica, Corte Histórico y Modo de Prueba',
+        whatIsIt: 'Números de la cuenta, importación ordenada y práctica sin efectos reales.',
+        body: 'En la pestaña Analítica tenés la evolución diaria y la comparación contra el período anterior. La «Fecha de corte» deja los pedidos viejos solo como consulta (sin venta ni stock), y el Modo de prueba guarda todo como ejemplo, sin tocar ventas ni inventario.',
+        tip: 'Si una orden pagada quedó en error, el botón «Reprocesar errores» la recupera sin duplicar la venta.',
       },
     ],
   });
