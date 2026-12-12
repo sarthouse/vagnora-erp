@@ -243,6 +243,8 @@
 
 .pill-group {
   display: inline-flex;
+  align-items: center;
+  min-height: var(--control-height);
   background: var(--color-surface);
   border: 1px solid var(--color-border);
   border-radius: 8px;
@@ -250,6 +252,9 @@
 }
 
 .pill {
+  display: inline-flex;
+  align-items: center;
+  min-height: calc(var(--control-height) - 8px);
   border: none;
   background: transparent;
   padding: 5px 11px;
@@ -346,6 +351,7 @@
   text-align: right;
   font-variant-numeric: tabular-nums;
 }
+.data-table th.num { text-align: right; }
 
 .badge {
   display: inline-block;
