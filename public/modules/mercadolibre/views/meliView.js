@@ -97,6 +97,7 @@ export async function renderMeliView() {
   let anaDesde = '';
   let anaHasta = '';
   let anaAgrupacion = ['dia', 'semana', 'mes'].includes(localStorage.getItem('meli_ana_agrupacion')) ? localStorage.getItem('meli_ana_agrupacion') : 'dia';
+  let anaDiasPreset = (() => { const v = localStorage.getItem('meli_ana_dias'); return v === null ? '30' : (['7', '14', '30', '60', '90', ''].includes(v) ? v : '30'); })();
   let selectedTiendaId = Number(new URLSearchParams(window.location.search).get('tienda_id') || localStorage.getItem('meli_tienda_id') || 0) || null;
   const loadFailed = (fallback) => (err) => {
     toast(`No se pudo cargar parte de la información: ${err?.message || err}`, true);
@@ -118,7 +119,7 @@ export async function renderMeliView() {
       api('/api/listas-precios').catch(loadFailed([])),
       api('/api/ubicaciones').catch(loadFailed([])),
       api('/api/productos').catch(loadFailed([])),
-      api(`/api/meli/analytics?agrupacion=${anaAgrupacion}${qsAmp}`).catch(loadFailed({})),
+      api(`/api/meli/analytics?agrupacion=${anaAgrupacion}${anaDiasPreset ? `&dias=${anaDiasPreset}` : ''}${qsAmp}`).catch(loadFailed({})),
     ]);
     return { tiendas, config, ordenes, publicaciones, logs, diarios, cuentas, metodosPago, listasPrecios, ubicaciones, productos, analytics };
   };
@@ -154,7 +155,17 @@ export async function renderMeliView() {
 
     const analiticaTabHtml = `
       <div id="meli-analytics-kpis" class="mb-3"></div>
-      <div class="ve-toolbar-actions mb-3">
+      <div class="ana-toolbar ve-toolbar-actions mb-3">
+        <label class="text-sm">Período
+          <select id="meli-ana-dias" aria-label="Período rápido">
+            <option value="7" ${anaDiasPreset === '7' ? 'selected' : ''}>Últimos 7 días</option>
+            <option value="14" ${anaDiasPreset === '14' ? 'selected' : ''}>Últimos 14 días</option>
+            <option value="30" ${anaDiasPreset === '30' ? 'selected' : ''}>Últimos 30 días</option>
+            <option value="60" ${anaDiasPreset === '60' ? 'selected' : ''}>Últimos 60 días</option>
+            <option value="90" ${anaDiasPreset === '90' ? 'selected' : ''}>Últimos 90 días</option>
+            <option value="" ${anaDiasPreset === '' ? 'selected' : ''}>Personalizado</option>
+          </select>
+        </label>
         <label class="text-sm">Segmentar por
           <select id="meli-ana-agrupacion" aria-label="Segmentar evolución por">
             <option value="dia" ${anaAgrupacion === 'dia' ? 'selected' : ''}>Día</option>
@@ -443,7 +454,8 @@ export async function renderMeliView() {
           const pct = ana?.comparativo?.variacion_pct;
           if (pct === null || pct === undefined) return 'Sin datos del período anterior';
           const n = Number(pct);
-          return `${n > 0 ? '+' : ''}${n.toFixed(1).replace('.', ',')}% vs período anterior`;
+          const ant = ana?.comparativo?.total_anterior;
+        return `${n > 0 ? '+' : ''}${n.toFixed(1).replace('.', ',')}% vs período anterior${ant !== undefined ? ` · Ant: ${fmtMoney(ant)}` : ''}`;
         };
 
         const renderAnalyticsSection = (ana) => {
@@ -463,6 +475,12 @@ export async function renderMeliView() {
               <span class="badge badge-warn">Requieren vincular producto: ${a.sin_vincular_count || 0}</span>
               <span class="badge badge-danger">Errores de sincronización: ${a.error_count || 0}</span>
               <span class="badge badge-warn">Sin stock para despachar: ${a.sin_stock_count || 0}</span>`;
+          }
+          {
+            const dEl = root.querySelector('#meli-ana-desde');
+            const hEl = root.querySelector('#meli-ana-hasta');
+            if (dEl && ana?.rango?.desde && document.activeElement !== dEl) dEl.value = ana.rango.desde;
+            if (hEl && ana?.rango?.hasta && document.activeElement !== hEl) hEl.value = ana.rango.hasta;
           }
           const agrActiva = ana?.agrupacion || anaAgrupacion;
           const tituloPeriodo = agrActiva === 'mes' ? 'mensual' : agrActiva === 'semana' ? 'semanal' : 'diaria';
@@ -543,6 +561,7 @@ export async function renderMeliView() {
           const params = new URLSearchParams();
           if (selectedTiendaId) params.set('tienda_id', selectedTiendaId);
           params.set('agrupacion', anaAgrupacion);
+          if (anaDiasPreset) params.set('dias', anaDiasPreset);
           if (anaDesde) params.set('desde', anaDesde);
           if (anaHasta) params.set('hasta', anaHasta);
           const qsStr = params.toString();
@@ -551,8 +570,27 @@ export async function renderMeliView() {
         };
         root.querySelector('#meli-ana-refresh')?.addEventListener('click', cargarAnaliticaMeli);
         root.querySelector('#meli-ana-agrupacion')?.addEventListener('change', (e) => { anaAgrupacion = e.target.value; localStorage.setItem('meli_ana_agrupacion', anaAgrupacion); cargarAnaliticaMeli(); });
-        root.querySelector('#meli-ana-desde')?.addEventListener('change', (e) => { anaDesde = e.target.value; cargarAnaliticaMeli(); });
-        root.querySelector('#meli-ana-hasta')?.addEventListener('change', (e) => { anaHasta = e.target.value; cargarAnaliticaMeli(); });
+        root.querySelector('#meli-ana-dias')?.addEventListener('change', (e) => {
+          anaDiasPreset = e.target.value;
+          localStorage.setItem('meli_ana_dias', anaDiasPreset);
+          if (anaDiasPreset) {
+            anaDesde = ''; anaHasta = '';
+            const dEl = root.querySelector('#meli-ana-desde');
+            const hEl = root.querySelector('#meli-ana-hasta');
+            if (dEl) dEl.value = '';
+            if (hEl) hEl.value = '';
+          }
+          cargarAnaliticaMeli();
+        });
+        const limpiarPresetMeli = () => {
+          if (!anaDiasPreset) return;
+          anaDiasPreset = '';
+          localStorage.setItem('meli_ana_dias', '');
+          const sEl = root.querySelector('#meli-ana-dias');
+          if (sEl) sEl.value = '';
+        };
+        root.querySelector('#meli-ana-desde')?.addEventListener('change', (e) => { anaDesde = e.target.value; limpiarPresetMeli(); cargarAnaliticaMeli(); });
+        root.querySelector('#meli-ana-hasta')?.addEventListener('change', (e) => { anaHasta = e.target.value; limpiarPresetMeli(); cargarAnaliticaMeli(); });
 
         const ordHost = root.querySelector('#meli-ordenes-table');
         const renderOrdenesTable = () => {

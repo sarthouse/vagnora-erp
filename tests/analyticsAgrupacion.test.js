@@ -121,6 +121,47 @@ test('Mercado Pago: analytics segmenta la evolución por semana', async () => {
   });
 });
 
+test('Canales: preset de ultimos dias recorta la ventana y compara contra el periodo anterior', async () => {
+  await withIsolatedDb(() => {
+    const crear = (wooId, fecha, total) => wooPedidoRepo.create({
+      tienda_id: 1,
+      woo_id: wooId,
+      order_number: String(wooId),
+      status: 'processing',
+      date_created: fecha,
+      total,
+    });
+    crear(301, '2026-01-05T10:00:00', 1000);
+    crear(302, '2026-01-08T10:00:00', 500);
+    crear(303, '2026-01-12T10:00:00', 2000);
+
+    const ana = getWooAnalytics({ dias: 7 });
+    assert.deepEqual(ana.rango, { desde: '2026-01-06', hasta: '2026-01-12', dias: 7 });
+    assert.equal(ana.kpis.facturacion_total, 2500);
+    assert.equal(ana.comparativo.total_anterior, 1000);
+    assert.equal(ana.comparativo.variacion_pct, 150);
+  });
+
+  await withIsolatedDb(() => {
+    const crear = (paymentId, fecha, bruto) => mpPagoRepo.create({
+      cuenta_id: 0,
+      payment_id: paymentId,
+      estado: 'approved',
+      sentido: 'ingreso',
+      fecha_creacion: fecha,
+      bruto,
+      neto_recibido: bruto - 100,
+    });
+    crear('MP-DIAS-1', '2026-01-05T10:00:00', 1000);
+    crear('MP-DIAS-2', '2026-01-12T10:00:00', 2000);
+
+    const ana = getMpAnalytics({ dias: 7 });
+    assert.deepEqual(ana.rango, { desde: '2026-01-06', hasta: '2026-01-12', dias: 7 });
+    assert.equal(ana.kpis.bruto_total, 2000);
+    assert.equal(ana.comparativo.total_anterior, 1000);
+  });
+});
+
 test('Monotributo: el control suma solo facturas fiscales confirmadas del año (NC resta)', async () => {
   await withIsolatedDb(() => {
     updateEmpresaConfig({

@@ -8,6 +8,28 @@ export function normalizarAgrupacion(valor) {
   return v === 'semana' || v === 'mes' ? v : 'dia';
 }
 
+export function normalizarDiasPreset(valor) {
+  const n = Number(valor);
+  return [7, 14, 30, 60, 90].includes(n) ? n : 0;
+}
+
+/**
+ * Rango de los últimos N días terminando en la fecha más reciente de la serie
+ * (así el preset no queda vacío si la última sincronización es vieja).
+ */
+export function rangoUltimosDias(fechas, dias) {
+  const diasN = normalizarDiasPreset(dias);
+  if (!diasN) return null;
+  const validas = (fechas || [])
+    .map(f => String(f || '').slice(0, 10))
+    .filter(f => /^\d{4}-\d{2}-\d{2}$/.test(f))
+    .sort();
+  const hasta = validas[validas.length - 1] || '';
+  if (!hasta) return null;
+  const desdeMs = new Date(`${hasta}T00:00:00Z`).getTime() - (diasN - 1) * 86400000;
+  return { desde: new Date(desdeMs).toISOString().slice(0, 10), hasta, dias: diasN };
+}
+
 function isoFecha(date) {
   return date.toISOString().slice(0, 10);
 }

@@ -14,7 +14,7 @@ import { defaultAsientoService } from '../../contabilidad/services/asientoServic
 import { JURISDICCIONES_AR } from '../../../../public/lib/jurisdicciones.js';
 import { readXlsxRowsFromBuffer } from './mpXlsxReader.js';
 import { createLogger } from '../../../core/logger.js';
-import { agregarSeriePorPeriodo, normalizarAgrupacion } from '../../../core/analyticsSeries.js';
+import { agregarSeriePorPeriodo, normalizarAgrupacion, rangoUltimosDias } from '../../../core/analyticsSeries.js';
 
 const log = createLogger('mercadopago');
 
@@ -2317,16 +2317,9 @@ export class MercadoPagoService {
    * extracto, serie diaria y alertas operativas. Los egresos (gastos) se
    * reportan aparte y nunca suman a la facturación del canal.
    */
-  getMpAnalytics({ desde = '', hasta = '', cuenta_id = null, agrupacion = 'dia' } = {}) {
+  getMpAnalytics({ desde = '', hasta = '', cuenta_id = null, agrupacion = 'dia', dias = null } = {}) {
     const agr = normalizarAgrupacion(agrupacion);
     const round2 = v => Number((Number(v) || 0).toFixed(2));
-    const enRango = (fecha) => {
-      const f = String(fecha || '').slice(0, 10);
-      if (!f) return true;
-      if (desde && f < String(desde).slice(0, 10)) return false;
-      if (hasta && f > String(hasta).slice(0, 10)) return false;
-      return true;
-    };
 
     const qPagos = this.mpPagoRepo.query('mp').where('mp.estado', ESTADOS_PAGO_MP.APROBADO);
     if (cuenta_id) qPagos.where('mp.cuenta_id', Number(cuenta_id));
@@ -2334,6 +2327,20 @@ export class MercadoPagoService {
       p.sentido !== SENTIDOS_MP.EGRESO
       && !/facebk|facebook|meta ads|google ads|tiktok/i.test(String(p.descripcion || '')),
     );
+
+    const desdeBase = String(desde || '').slice(0, 10);
+    const hastaBase = String(hasta || '').slice(0, 10);
+    const preset = (!desdeBase && !hastaBase) ? rangoUltimosDias(pagosIngresosTodos.map(p => p.fecha_creacion), dias) : null;
+    const desdeAplicado = desdeBase || preset?.desde || '';
+    const hastaAplicado = hastaBase || preset?.hasta || '';
+    const enRango = (fecha) => {
+      const f = String(fecha || '').slice(0, 10);
+      if (!f) return true;
+      if (desdeAplicado && f < desdeAplicado) return false;
+      if (hastaAplicado && f > hastaAplicado) return false;
+      return true;
+    };
+
     const pagosIngresos = pagosIngresosTodos.filter(p => enRango(p.fecha_creacion));
     const qEgresos = this.mpPagoRepo.query('mp').where('mp.sentido', SENTIDOS_MP.EGRESO);
     if (cuenta_id) qEgresos.where('mp.cuenta_id', Number(cuenta_id));
@@ -2388,8 +2395,8 @@ export class MercadoPagoService {
     const resumenMovs = calcularResumenMp(movimientos);
 
     const fechasPagos = pagosIngresosTodos.map(p => String(p.fecha_creacion || '').slice(0, 10)).filter(f => /^\d{4}-\d{2}-\d{2}$/.test(f)).sort();
-    const hastaEff = String(hasta || '').slice(0, 10) || fechasPagos[fechasPagos.length - 1] || '';
-    const desdeEff = String(desde || '').slice(0, 10) || (hastaEff ? new Date(new Date(`${hastaEff}T00:00:00Z`).getTime() - 29 * 86400000).toISOString().slice(0, 10) : '');
+    const hastaEff = hastaAplicado || fechasPagos[fechasPagos.length - 1] || '';
+    const desdeEff = desdeAplicado || (hastaEff ? new Date(new Date(`${hastaEff}T00:00:00Z`).getTime() - (preset?.dias ? preset.dias - 1 : 29) * 86400000).toISOString().slice(0, 10) : '');
     let brutoAnterior = 0;
     if (desdeEff && hastaEff) {
       const diasVentana = Math.max(1, Math.round((new Date(`${hastaEff}T00:00:00Z`) - new Date(`${desdeEff}T00:00:00Z`)) / 86400000) + 1);
@@ -2464,6 +2471,7 @@ export class MercadoPagoService {
         egresos: round2(datos.egresos),
       })),
       agrupacion: agr,
+      rango: { desde: desdeAplicado, hasta: hastaAplicado, dias: preset?.dias || null },
       serie: agregarSeriePorPeriodo([...serie.values()], agr),
       serie_diaria: [...serie.values()].sort((a, b) => a.fecha.localeCompare(b.fecha)),
       facturacion_mensual: facturacionMensual,

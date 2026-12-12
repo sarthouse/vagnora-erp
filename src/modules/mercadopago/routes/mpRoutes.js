@@ -105,6 +105,7 @@ router.get('/api/mercadopago/analytics', ({ query }) => getMpAnalytics({
   hasta: query.get('hasta') || '',
   cuenta_id: Number(query.get('cuenta_id')) || null,
   agrupacion: query.get('agrupacion') || 'dia',
+  dias: Number(query.get('dias')) || null,
 }));
 router.get('/api/mercadopago/flujo-liberaciones', ({ query }) => getMpFlujoLiberaciones({
   dias: Number(query.get('dias') || 30),

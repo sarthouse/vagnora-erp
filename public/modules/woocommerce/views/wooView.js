@@ -555,6 +555,7 @@ export async function renderWooView() {
   let anaSerieMin = '0';
   let anaHasta = '';
   let anaAgrupacion = ['dia', 'semana', 'mes'].includes(localStorage.getItem('woo_ana_agrupacion')) ? localStorage.getItem('woo_ana_agrupacion') : 'dia';
+  let anaDiasPreset = (() => { const v = localStorage.getItem('woo_ana_dias'); return v === null ? '30' : (['7', '14', '30', '60', '90', ''].includes(v) ? v : '30'); })();
   const selectedTiendaId = Number(new URLSearchParams(window.location.search).get('tienda_id') || localStorage.getItem('woo_tienda_id') || 0) || null;
   const loadFailed = (fallback) => (err) => {
     toast(`No se pudo cargar parte de la información: ${err?.message || err}`, true);
@@ -586,7 +587,7 @@ export async function renderWooView() {
     api('/api/woo/tiendas').catch(loadFailed([])),
     api(`/api/woo/config${qs}`).catch(loadFailed({})),
     api(`/api/woo/pedidos${qs}`).catch(loadFailed([])),
-    api(`/api/woo/analytics?incluir_mock=0&agrupacion=${anaAgrupacion}${qsAmp}`).catch(loadFailed({ kpis: {}, por_estado: [], top_productos: [], por_envio: [], por_provincia: [], top_cupones: [], alertas: {} })),
+    api(`/api/woo/analytics?incluir_mock=0&agrupacion=${anaAgrupacion}${anaDiasPreset ? `&dias=${anaDiasPreset}` : ''}${qsAmp}`).catch(loadFailed({ kpis: {}, por_estado: [], top_productos: [], por_envio: [], por_provincia: [], top_cupones: [], alertas: {} })),
     api(`/api/woo/productos${qs}`).catch(loadFailed([])),
     api(`/api/woo/clientes${qs}`).catch(loadFailed([])),
     api(`/api/woo/cupones${qs}`).catch(loadFailed([])),
@@ -615,7 +616,17 @@ export async function renderWooView() {
 
   const analiticaHtml = `
     <div id="woo-analytics-kpis" class="mb-3"></div>
-    <div class="ve-toolbar-actions mb-3">
+    <div class="ana-toolbar ve-toolbar-actions mb-3">
+      <label class="text-sm">Período
+        <select id="woo-ana-dias" aria-label="Período rápido">
+          <option value="7" ${anaDiasPreset === '7' ? 'selected' : ''}>Últimos 7 días</option>
+          <option value="14" ${anaDiasPreset === '14' ? 'selected' : ''}>Últimos 14 días</option>
+          <option value="30" ${anaDiasPreset === '30' ? 'selected' : ''}>Últimos 30 días</option>
+          <option value="60" ${anaDiasPreset === '60' ? 'selected' : ''}>Últimos 60 días</option>
+          <option value="90" ${anaDiasPreset === '90' ? 'selected' : ''}>Últimos 90 días</option>
+          <option value="" ${anaDiasPreset === '' ? 'selected' : ''}>Personalizado</option>
+        </select>
+      </label>
       <label class="text-sm">Segmentar por
         <select id="woo-ana-agrupacion" aria-label="Segmentar evolución por">
           <option value="dia" ${anaAgrupacion === 'dia' ? 'selected' : ''}>Día</option>
@@ -984,7 +995,8 @@ export async function renderWooView() {
         const pct = ana?.comparativo?.variacion_pct;
         if (pct === null || pct === undefined) return 'Sin datos del período anterior';
         const n = Number(pct);
-        return `${n > 0 ? '+' : ''}${n.toFixed(1).replace('.', ',')}% vs período anterior`;
+        const ant = ana?.comparativo?.total_anterior;
+        return `${n > 0 ? '+' : ''}${n.toFixed(1).replace('.', ',')}% vs período anterior${ant !== undefined ? ` · Ant: ${fmtMoney(ant)}` : ''}`;
       };
 
       const renderAnalyticsSection = (ana) => {
@@ -1003,6 +1015,12 @@ export async function renderWooView() {
             <span class="badge badge-danger">Errores de sync: ${a.error_count || 0}</span>
             <span class="badge badge-warn">Sin cobro asociado: ${a.sin_cobro_count || 0}</span>
             <span class="badge">SKUs sin mapear: ${a.skus_sin_mapear_count || 0}</span>`;
+        }
+        {
+          const dEl = root.querySelector('#woo-ana-desde');
+          const hEl = root.querySelector('#woo-ana-hasta');
+          if (dEl && ana.rango?.desde && document.activeElement !== dEl) dEl.value = ana.rango.desde;
+          if (hEl && ana.rango?.hasta && document.activeElement !== hEl) hEl.value = ana.rango.hasta;
         }
         const agrActiva = ana.agrupacion || anaAgrupacion;
         const tituloPeriodo = agrActiva === 'mes' ? 'mensual' : agrActiva === 'semana' ? 'semanal' : 'diaria';
@@ -1138,6 +1156,7 @@ export async function renderWooView() {
       const cargarAnaliticaWoo = async () => {
         const incluirMock = root.querySelector('#woo-ana-incluir-mock')?.checked ? '1' : '0';
         const params = new URLSearchParams({ incluir_mock: incluirMock, agrupacion: anaAgrupacion });
+        if (anaDiasPreset) params.set('dias', anaDiasPreset);
         if (anaDesde) params.set('desde', anaDesde);
         if (anaHasta) params.set('hasta', anaHasta);
         const tid = selectedTiendaId || config?.id;
@@ -1147,8 +1166,27 @@ export async function renderWooView() {
       };
       root.querySelector('#woo-ana-refresh')?.addEventListener('click', cargarAnaliticaWoo);
       root.querySelector('#woo-ana-agrupacion')?.addEventListener('change', (e) => { anaAgrupacion = e.target.value; localStorage.setItem('woo_ana_agrupacion', anaAgrupacion); cargarAnaliticaWoo(); });
-      root.querySelector('#woo-ana-desde')?.addEventListener('change', (e) => { anaDesde = e.target.value; cargarAnaliticaWoo(); });
-      root.querySelector('#woo-ana-hasta')?.addEventListener('change', (e) => { anaHasta = e.target.value; cargarAnaliticaWoo(); });
+      root.querySelector('#woo-ana-dias')?.addEventListener('change', (e) => {
+        anaDiasPreset = e.target.value;
+        localStorage.setItem('woo_ana_dias', anaDiasPreset);
+        if (anaDiasPreset) {
+          anaDesde = ''; anaHasta = '';
+          const dEl = root.querySelector('#woo-ana-desde');
+          const hEl = root.querySelector('#woo-ana-hasta');
+          if (dEl) dEl.value = '';
+          if (hEl) hEl.value = '';
+        }
+        cargarAnaliticaWoo();
+      });
+      const limpiarPresetWoo = () => {
+        if (!anaDiasPreset) return;
+        anaDiasPreset = '';
+        localStorage.setItem('woo_ana_dias', '');
+        const sEl = root.querySelector('#woo-ana-dias');
+        if (sEl) sEl.value = '';
+      };
+      root.querySelector('#woo-ana-desde')?.addEventListener('change', (e) => { anaDesde = e.target.value; limpiarPresetWoo(); cargarAnaliticaWoo(); });
+      root.querySelector('#woo-ana-hasta')?.addEventListener('change', (e) => { anaHasta = e.target.value; limpiarPresetWoo(); cargarAnaliticaWoo(); });
 
       let wooPedPill = 'all';
       let wooPedSearch = '';

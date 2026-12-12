@@ -53,6 +53,7 @@ export async function renderMpView() {
   let anaDesde = '';
   let anaHasta = '';
   let anaAgrupacion = ['dia', 'semana', 'mes'].includes(localStorage.getItem('mp_ana_agrupacion')) ? localStorage.getItem('mp_ana_agrupacion') : 'dia';
+  let anaDiasPreset = (() => { const v = localStorage.getItem('mp_ana_dias'); return v === null ? '30' : (['7', '14', '30', '60', '90', ''].includes(v) ? v : '30'); })();
 
   const loadSafe = async (path, fallback) => {
     try {
@@ -80,7 +81,7 @@ export async function renderMpView() {
       loadSafe('/api/tesoreria/cuentas', []),
       loadSafe('/api/metodos-pago', []),
       loadSafe(`/api/mercadopago/resumenes${qs}`, []),
-      loadSafe(`/api/mercadopago/analytics?agrupacion=${anaAgrupacion}${qsAmp}`, {}),
+      loadSafe(`/api/mercadopago/analytics?agrupacion=${anaAgrupacion}${anaDiasPreset ? `&dias=${anaDiasPreset}` : ''}${qsAmp}`, {}),
     ]);
     return { config, movimientos, pagos, resumen, logs, cuentas, cuentasMp, metodosPago, resumenesMensuales, analytics };
   };
@@ -108,7 +109,17 @@ export async function renderMpView() {
 
     const analiticaTabHtml = `
       <div id="mp-analytics-kpis" class="mb-3"></div>
-      <div class="ve-toolbar-actions mb-3">
+      <div class="ana-toolbar ve-toolbar-actions mb-3">
+        <label class="text-sm">Período
+          <select id="mp-ana-dias" aria-label="Período rápido">
+            <option value="7" ${anaDiasPreset === '7' ? 'selected' : ''}>Últimos 7 días</option>
+            <option value="14" ${anaDiasPreset === '14' ? 'selected' : ''}>Últimos 14 días</option>
+            <option value="30" ${anaDiasPreset === '30' ? 'selected' : ''}>Últimos 30 días</option>
+            <option value="60" ${anaDiasPreset === '60' ? 'selected' : ''}>Últimos 60 días</option>
+            <option value="90" ${anaDiasPreset === '90' ? 'selected' : ''}>Últimos 90 días</option>
+            <option value="" ${anaDiasPreset === '' ? 'selected' : ''}>Personalizado</option>
+          </select>
+        </label>
         <label class="text-sm">Segmentar por
           <select id="mp-ana-agrupacion" aria-label="Segmentar evolución por">
             <option value="dia" ${anaAgrupacion === 'dia' ? 'selected' : ''}>Día</option>
@@ -381,7 +392,8 @@ export async function renderMpView() {
           const pct = ana?.comparativo?.variacion_pct;
           if (pct === null || pct === undefined) return 'Sin datos del período anterior';
           const n = Number(pct);
-          return `${n > 0 ? '+' : ''}${n.toFixed(1).replace('.', ',')}% vs período anterior`;
+          const ant = ana?.comparativo?.total_anterior;
+        return `${n > 0 ? '+' : ''}${n.toFixed(1).replace('.', ',')}% vs período anterior${ant !== undefined ? ` · Ant: ${fmtMoney(ant)}` : ''}`;
         };
 
         const renderAnalyticsSection = (ana) => {
@@ -421,6 +433,12 @@ export async function renderMpView() {
               { label: 'Total', width: 120, align: 'right', render: r => `<strong>${fmtMoney(r.total)}</strong>` },
             ],
           });
+          {
+            const dEl = root.querySelector('#mp-ana-desde');
+            const hEl = root.querySelector('#mp-ana-hasta');
+            if (dEl && ana?.rango?.desde && document.activeElement !== dEl) dEl.value = ana.rango.desde;
+            if (hEl && ana?.rango?.hasta && document.activeElement !== hEl) hEl.value = ana.rango.hasta;
+          }
           const agrActiva = ana?.agrupacion || anaAgrupacion;
           const tituloPeriodo = agrActiva === 'mes' ? 'mensual' : agrActiva === 'semana' ? 'semanal' : 'diaria';
           const labelPeriodo = (r) => {
@@ -494,6 +512,7 @@ export async function renderMpView() {
           const params = new URLSearchParams();
           if (cuentaActivaId) params.set('cuenta_id', cuentaActivaId);
           params.set('agrupacion', anaAgrupacion);
+          if (anaDiasPreset) params.set('dias', anaDiasPreset);
           if (anaDesde) params.set('desde', anaDesde);
           if (anaHasta) params.set('hasta', anaHasta);
           const qsStr = params.toString();
@@ -502,8 +521,27 @@ export async function renderMpView() {
         };
         root.querySelector('#mp-ana-refresh')?.addEventListener('click', cargarAnaliticaMp);
         root.querySelector('#mp-ana-agrupacion')?.addEventListener('change', (e) => { anaAgrupacion = e.target.value; localStorage.setItem('mp_ana_agrupacion', anaAgrupacion); cargarAnaliticaMp(); });
-        root.querySelector('#mp-ana-desde')?.addEventListener('change', (e) => { anaDesde = e.target.value; cargarAnaliticaMp(); });
-        root.querySelector('#mp-ana-hasta')?.addEventListener('change', (e) => { anaHasta = e.target.value; cargarAnaliticaMp(); });
+        root.querySelector('#mp-ana-dias')?.addEventListener('change', (e) => {
+          anaDiasPreset = e.target.value;
+          localStorage.setItem('mp_ana_dias', anaDiasPreset);
+          if (anaDiasPreset) {
+            anaDesde = ''; anaHasta = '';
+            const dEl = root.querySelector('#mp-ana-desde');
+            const hEl = root.querySelector('#mp-ana-hasta');
+            if (dEl) dEl.value = '';
+            if (hEl) hEl.value = '';
+          }
+          cargarAnaliticaMp();
+        });
+        const limpiarPresetMp = () => {
+          if (!anaDiasPreset) return;
+          anaDiasPreset = '';
+          localStorage.setItem('mp_ana_dias', '');
+          const sEl = root.querySelector('#mp-ana-dias');
+          if (sEl) sEl.value = '';
+        };
+        root.querySelector('#mp-ana-desde')?.addEventListener('change', (e) => { anaDesde = e.target.value; limpiarPresetMp(); cargarAnaliticaMp(); });
+        root.querySelector('#mp-ana-hasta')?.addEventListener('change', (e) => { anaHasta = e.target.value; limpiarPresetMp(); cargarAnaliticaMp(); });
 
         const movHost = root.querySelector('#mp-movimientos-table');
         const renderMovimientos = () => {

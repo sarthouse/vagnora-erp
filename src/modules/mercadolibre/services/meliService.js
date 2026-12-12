@@ -11,7 +11,7 @@ import { setPlantillaExternalId } from '../../inventario/services/productoServic
 import { ESTADOS_VENTA, ESTADOS_COBRO, TIPOS_CUENTA_TESORERIA } from '../../../core/stateMachine.js';
 import { CARACTERES_DOCUMENTO } from '../../../../public/lib/ssotConstants.js';
 import { createLogger } from '../../../core/logger.js';
-import { agregarSeriePorPeriodo, normalizarAgrupacion } from '../../../core/analyticsSeries.js';
+import { agregarSeriePorPeriodo, normalizarAgrupacion, rangoUltimosDias } from '../../../core/analyticsSeries.js';
 
 const log = createLogger('meli');
 
@@ -1279,15 +1279,20 @@ export function startMeliPollingWorker() {
   log.info('Worker de polling Mercado Libre iniciado (Cero Exposición)');
 }
 
-export function getMeliAnalytics({ desde = '', hasta = '', tienda_id = null, agrupacion = 'dia' } = {}) {
+export function getMeliAnalytics({ desde = '', hasta = '', tienda_id = null, agrupacion = 'dia', dias = null } = {}) {
   const agr = normalizarAgrupacion(agrupacion);
   const q = meliOrdenRepo.query('mo');
   if (tienda_id) q.where('mo.tienda_id', Number(tienda_id));
   const todas = q.all();
+  const desdeBase = String(desde || '').slice(0, 10);
+  const hastaBase = String(hasta || '').slice(0, 10);
+  const preset = (!desdeBase && !hastaBase) ? rangoUltimosDias(todas.map(r => r.date_created), dias) : null;
+  const desdeAplicado = desdeBase || preset?.desde || '';
+  const hastaAplicado = hastaBase || preset?.hasta || '';
   const rows = todas.filter(r => {
     const f = String(r.date_created || '').slice(0, 10);
-    if (desde && f && f < desde) return false;
-    if (hasta && f && f > hasta) return false;
+    if (desdeAplicado && f && f < desdeAplicado) return false;
+    if (hastaAplicado && f && f > hastaAplicado) return false;
     return true;
   });
 
@@ -1380,8 +1385,8 @@ export function getMeliAnalytics({ desde = '', hasta = '', tienda_id = null, agr
   const validCount = rows.filter(r => !skipFact.has(String(r.status || ''))).length;
 
   const fechasRows = todas.map(r => String(r.date_created || '').slice(0, 10)).filter(f => /^\d{4}-\d{2}-\d{2}$/.test(f)).sort();
-  const hastaEff = String(hasta || '').slice(0, 10) || fechasRows[fechasRows.length - 1] || '';
-  const desdeEff = String(desde || '').slice(0, 10) || (hastaEff ? new Date(new Date(`${hastaEff}T00:00:00Z`).getTime() - 29 * 86400000).toISOString().slice(0, 10) : '');
+  const hastaEff = hastaAplicado || fechasRows[fechasRows.length - 1] || '';
+  const desdeEff = desdeAplicado || (hastaEff ? new Date(new Date(`${hastaEff}T00:00:00Z`).getTime() - (preset?.dias ? preset.dias - 1 : 29) * 86400000).toISOString().slice(0, 10) : '');
   let totalAnterior = 0;
   if (desdeEff && hastaEff) {
     const diasVentana = Math.max(1, Math.round((new Date(`${hastaEff}T00:00:00Z`) - new Date(`${desdeEff}T00:00:00Z`)) / 86400000) + 1);
@@ -1406,6 +1411,7 @@ export function getMeliAnalytics({ desde = '', hasta = '', tienda_id = null, agr
       cobrados_count: cobradosCount,
     },
     agrupacion: agr,
+    rango: { desde: desdeAplicado, hasta: hastaAplicado, dias: preset?.dias || null },
     serie: agregarSeriePorPeriodo([...serieDiaria.values()], agr),
     serie_diaria: [...serieDiaria.values()].sort((a, b) => a.fecha.localeCompare(b.fecha)),
     comparativo: {

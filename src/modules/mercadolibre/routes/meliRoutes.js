@@ -58,6 +58,7 @@ router.get('/api/meli/analytics', ({ query }) => getMeliAnalytics({
   hasta: query.get('hasta') || '',
   tienda_id: Number(query.get('tienda_id')) || null,
   agrupacion: query.get('agrupacion') || 'dia',
+  dias: Number(query.get('dias')) || null,
 }));
 router.get('/api/meli/ordenes', ({ query }) => listMeliOrdenes({ tienda_id: Number(query.get('tienda_id')) || null }));
 router.post('/api/meli/ordenes/:id/crear-venta', ({ params, user }) => crearVentaDesdeOrdenMeli(Number(params.id), user), { status: 200 });

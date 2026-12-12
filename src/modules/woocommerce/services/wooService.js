@@ -1,7 +1,7 @@
 import { BaseRepository } from '../../../core/BaseRepository.js';
 import { MODELS } from '../../../db/models.js';
 import { createLogger } from '../../../core/logger.js';
-import { agregarSeriePorPeriodo, normalizarAgrupacion } from '../../../core/analyticsSeries.js';
+import { agregarSeriePorPeriodo, normalizarAgrupacion, rangoUltimosDias } from '../../../core/analyticsSeries.js';
 import { getCurrentDbName, runWithDatabase } from '../../../db.js';
 import { getActiveEmpresaId, runWithEmpresa } from '../../../core/empresaContext.js';
 import { listDatabases } from '../../base/services/dbManagerService.js';
@@ -2061,15 +2061,20 @@ export async function addWooPedidoNote(id, { note, customer_note = false } = {},
   return created;
 }
 
-export function getWooAnalytics({ desde = '', hasta = '', incluir_mock = false, tienda_id = null, agrupacion = 'dia' } = {}) {
+export function getWooAnalytics({ desde = '', hasta = '', incluir_mock = false, tienda_id = null, agrupacion = 'dia', dias = null } = {}) {
   const agr = normalizarAgrupacion(agrupacion);
   const q = wooPedidoRepo.query();
   if (tienda_id) q.where('tienda_id', Number(tienda_id));
   const todas = q.all().filter(r => incluir_mock || Number(r.es_mock) !== 1);
+  const desdeBase = String(desde || '').slice(0, 10);
+  const hastaBase = String(hasta || '').slice(0, 10);
+  const preset = (!desdeBase && !hastaBase) ? rangoUltimosDias(todas.map(r => r.date_created), dias) : null;
+  const desdeAplicado = desdeBase || preset?.desde || '';
+  const hastaAplicado = hastaBase || preset?.hasta || '';
   const rows = todas.filter(r => {
     const f = String(r.date_created || '').slice(0, 10);
-    if (desde && f && f < desde) return false;
-    if (hasta && f && f > hasta) return false;
+    if (desdeAplicado && f && f < desdeAplicado) return false;
+    if (hastaAplicado && f && f > hastaAplicado) return false;
     return true;
   });
 
@@ -2175,8 +2180,8 @@ export function getWooAnalytics({ desde = '', hasta = '', incluir_mock = false, 
   const validCount = rows.filter(r => !skipFactStatuses.has(String(r.status || ''))).length;
 
   const fechasRows = todas.map(r => String(r.date_created || '').slice(0, 10)).filter(f => /^\d{4}-\d{2}-\d{2}$/.test(f)).sort();
-  const hastaEff = String(hasta || '').slice(0, 10) || fechasRows[fechasRows.length - 1] || '';
-  const desdeEff = String(desde || '').slice(0, 10) || (hastaEff ? new Date(new Date(`${hastaEff}T00:00:00Z`).getTime() - 29 * 86400000).toISOString().slice(0, 10) : '');
+  const hastaEff = hastaAplicado || fechasRows[fechasRows.length - 1] || '';
+  const desdeEff = desdeAplicado || (hastaEff ? new Date(new Date(`${hastaEff}T00:00:00Z`).getTime() - (preset?.dias ? preset.dias - 1 : 29) * 86400000).toISOString().slice(0, 10) : '');
   let totalAnterior = 0;
   if (desdeEff && hastaEff) {
     const diasVentana = Math.max(1, Math.round((new Date(`${hastaEff}T00:00:00Z`) - new Date(`${desdeEff}T00:00:00Z`)) / 86400000) + 1);
@@ -2205,6 +2210,7 @@ export function getWooAnalytics({ desde = '', hasta = '', incluir_mock = false, 
       pedidos_error: pedidosError,
     },
     agrupacion: agr,
+    rango: { desde: desdeAplicado, hasta: hastaAplicado, dias: preset?.dias || null },
     serie: agregarSeriePorPeriodo([...serieDiaria.values()], agr),
     serie_diaria: [...serieDiaria.values()].sort((a, b) => a.fecha.localeCompare(b.fecha)),
     comparativo: {

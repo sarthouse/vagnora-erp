@@ -88,6 +88,7 @@ const router = createRouter()
     incluir_mock: query.get('incluir_mock') === '1',
     tienda_id: Number(query.get('tienda_id')) || null,
     agrupacion: query.get('agrupacion') || 'dia',
+    dias: Number(query.get('dias')) || null,
   }))
 
   .post('/api/woo/pedidos/mock/clear', ({ body }) => limpiarPedidosMock({ tienda_id: body?.tienda_id || null }), { status: 200 })
