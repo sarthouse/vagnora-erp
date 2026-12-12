@@ -17,6 +17,7 @@ export const PLAN_CUENTAS_TEMPLATES = {
       { codigo: '1.1.03', nombre: 'Deudores por Ventas', tipo: TIPOS_PLAN_CUENTA.ACTIVO, naturaleza: NATURALEZAS_CUENTA.DEUDORA, imputable: 1 },
       { codigo: '1.1.06', nombre: 'Bienes de Cambio', tipo: TIPOS_PLAN_CUENTA.ACTIVO, naturaleza: NATURALEZAS_CUENTA.DEUDORA, imputable: 1 },
       { codigo: '1.1.07', nombre: 'Valores a Depositar', tipo: TIPOS_PLAN_CUENTA.ACTIVO, naturaleza: NATURALEZAS_CUENTA.DEUDORA, imputable: 1 },
+      { codigo: '1.1.09', nombre: 'Mercado Pago a Rendir', tipo: TIPOS_PLAN_CUENTA.ACTIVO, naturaleza: NATURALEZAS_CUENTA.DEUDORA, imputable: 1 },
       { codigo: '2.1.01', nombre: 'Proveedores', tipo: TIPOS_PLAN_CUENTA.PASIVO, naturaleza: NATURALEZAS_CUENTA.ACREEDORA, imputable: 1 },
       { codigo: '2.1.04', nombre: 'Cheques Diferidos a Pagar', tipo: TIPOS_PLAN_CUENTA.PASIVO, naturaleza: NATURALEZAS_CUENTA.ACREEDORA, imputable: 1 },
       { codigo: '3.1.01', nombre: 'Capital Social', tipo: TIPOS_PLAN_CUENTA.PATRIMONIO, naturaleza: NATURALEZAS_CUENTA.ACREEDORA, imputable: 1 },
@@ -27,6 +28,7 @@ export const PLAN_CUENTAS_TEMPLATES = {
       { codigo: '5.2.04', nombre: 'Gastos Bancarios y Comisiones', tipo: TIPOS_PLAN_CUENTA.EGRESO, naturaleza: NATURALEZAS_CUENTA.DEUDORA, imputable: 1 },
       { codigo: '5.2.05', nombre: 'Monotributo / IIBB / Tasas', tipo: TIPOS_PLAN_CUENTA.EGRESO, naturaleza: NATURALEZAS_CUENTA.DEUDORA, imputable: 1 },
       { codigo: '5.2.07', nombre: 'Otros Gastos Operativos', tipo: TIPOS_PLAN_CUENTA.EGRESO, naturaleza: NATURALEZAS_CUENTA.DEUDORA, imputable: 1 },
+      { codigo: '5.2.10', nombre: 'Comisiones y costos de canales', tipo: TIPOS_PLAN_CUENTA.EGRESO, naturaleza: NATURALEZAS_CUENTA.DEUDORA, imputable: 1 },
     ],
   },
   ri_pyme: {
@@ -42,6 +44,7 @@ export const PLAN_CUENTAS_TEMPLATES = {
       { codigo: '1.1.06', nombre: 'Bienes de Cambio', tipo: TIPOS_PLAN_CUENTA.ACTIVO, naturaleza: NATURALEZAS_CUENTA.DEUDORA, imputable: 1 },
       { codigo: '1.1.07', nombre: 'Valores a Depositar', tipo: TIPOS_PLAN_CUENTA.ACTIVO, naturaleza: NATURALEZAS_CUENTA.DEUDORA, imputable: 1 },
       { codigo: '1.1.08', nombre: 'IVA Saldo a Favor', tipo: TIPOS_PLAN_CUENTA.ACTIVO, naturaleza: NATURALEZAS_CUENTA.DEUDORA, imputable: 1 },
+      { codigo: '1.1.09', nombre: 'Mercado Pago a Rendir', tipo: TIPOS_PLAN_CUENTA.ACTIVO, naturaleza: NATURALEZAS_CUENTA.DEUDORA, imputable: 1 },
       { codigo: '1.2.01', nombre: 'Bienes de Uso', tipo: TIPOS_PLAN_CUENTA.ACTIVO, naturaleza: NATURALEZAS_CUENTA.DEUDORA, imputable: 1 },
       { codigo: '1.2.02', nombre: 'Amortizaciones Acumuladas Bienes de Uso', tipo: TIPOS_PLAN_CUENTA.ACTIVO, naturaleza: NATURALEZAS_CUENTA.ACREEDORA, imputable: 1 },
       { codigo: '2.1.01', nombre: 'Proveedores', tipo: TIPOS_PLAN_CUENTA.PASIVO, naturaleza: NATURALEZAS_CUENTA.ACREEDORA, imputable: 1 },
@@ -67,6 +70,7 @@ export const PLAN_CUENTAS_TEMPLATES = {
       { codigo: '5.2.07', nombre: 'Otros Gastos Operativos', tipo: TIPOS_PLAN_CUENTA.EGRESO, naturaleza: NATURALEZAS_CUENTA.DEUDORA, imputable: 1 },
       { codigo: '5.2.08', nombre: 'Diferencia de Cambio Negativa', tipo: TIPOS_PLAN_CUENTA.EGRESO, naturaleza: NATURALEZAS_CUENTA.DEUDORA, imputable: 1 },
       { codigo: '5.2.09', nombre: 'Amortizaciones del Ejercicio', tipo: TIPOS_PLAN_CUENTA.EGRESO, naturaleza: NATURALEZAS_CUENTA.DEUDORA, imputable: 1 },
+      { codigo: '5.2.10', nombre: 'Comisiones y costos de canales', tipo: TIPOS_PLAN_CUENTA.EGRESO, naturaleza: NATURALEZAS_CUENTA.DEUDORA, imputable: 1 },
     ],
   },
   exento_servicios: {
@@ -78,6 +82,7 @@ export const PLAN_CUENTAS_TEMPLATES = {
       { codigo: '1.1.02', nombre: 'Bancos Cuenta Corriente', tipo: TIPOS_PLAN_CUENTA.ACTIVO, naturaleza: NATURALEZAS_CUENTA.DEUDORA, imputable: 1 },
       { codigo: '1.1.03', nombre: 'Deudores por Servicios', tipo: TIPOS_PLAN_CUENTA.ACTIVO, naturaleza: NATURALEZAS_CUENTA.DEUDORA, imputable: 1 },
       { codigo: '1.1.05', nombre: 'Retenciones Sufridas', tipo: TIPOS_PLAN_CUENTA.ACTIVO, naturaleza: NATURALEZAS_CUENTA.DEUDORA, imputable: 1 },
+      { codigo: '1.1.09', nombre: 'Mercado Pago a Rendir', tipo: TIPOS_PLAN_CUENTA.ACTIVO, naturaleza: NATURALEZAS_CUENTA.DEUDORA, imputable: 1 },
       { codigo: '2.1.01', nombre: 'Proveedores', tipo: TIPOS_PLAN_CUENTA.PASIVO, naturaleza: NATURALEZAS_CUENTA.ACREEDORA, imputable: 1 },
       { codigo: '3.1.01', nombre: 'Capital Social / Patrimonio', tipo: TIPOS_PLAN_CUENTA.PATRIMONIO, naturaleza: NATURALEZAS_CUENTA.ACREEDORA, imputable: 1 },
       { codigo: '4.1.01', nombre: 'Ingresos por Servicios', tipo: TIPOS_PLAN_CUENTA.INGRESO, naturaleza: NATURALEZAS_CUENTA.ACREEDORA, imputable: 1 },
@@ -87,6 +92,7 @@ export const PLAN_CUENTAS_TEMPLATES = {
       { codigo: '5.2.03', nombre: 'Honorarios Profesionales', tipo: TIPOS_PLAN_CUENTA.EGRESO, naturaleza: NATURALEZAS_CUENTA.DEUDORA, imputable: 1 },
       { codigo: '5.2.04', nombre: 'Gastos Bancarios y Comisiones', tipo: TIPOS_PLAN_CUENTA.EGRESO, naturaleza: NATURALEZAS_CUENTA.DEUDORA, imputable: 1 },
       { codigo: '5.2.07', nombre: 'Otros Gastos Operativos', tipo: TIPOS_PLAN_CUENTA.EGRESO, naturaleza: NATURALEZAS_CUENTA.DEUDORA, imputable: 1 },
+      { codigo: '5.2.10', nombre: 'Comisiones y costos de canales', tipo: TIPOS_PLAN_CUENTA.EGRESO, naturaleza: NATURALEZAS_CUENTA.DEUDORA, imputable: 1 },
     ],
   },
 };

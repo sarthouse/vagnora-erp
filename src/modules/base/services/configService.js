@@ -57,6 +57,8 @@ function buildEmpresaPayload(b, cur = {}) {
     nombre_fantasia: b.nombre_fantasia ?? cur.nombre_fantasia ?? '',
     cuit: b.cuit ?? cur.cuit ?? '',
     condicion_iva: b.condicion_iva ?? cur.condicion_iva ?? 'Responsable Inscripto',
+    monotributo_categoria: b.monotributo_categoria !== undefined ? String(b.monotributo_categoria || '').trim().toUpperCase() : (cur.monotributo_categoria || ''),
+    monotributo_limite_anual: b.monotributo_limite_anual !== undefined ? Math.max(0, Number(b.monotributo_limite_anual) || 0) : (cur.monotributo_limite_anual ?? 0),
     direccion: b.direccion ?? cur.direccion ?? '',
     localidad: b.localidad ?? cur.localidad ?? '',
     provincia: b.provincia ?? cur.provincia ?? '',

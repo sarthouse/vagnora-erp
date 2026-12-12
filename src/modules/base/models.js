@@ -3,6 +3,8 @@ const EMPRESA_BASE_FIELDS = {
   nombre_fantasia: { type: 'TEXT', default: '' },
   cuit: { type: 'TEXT', default: '' },
   condicion_iva: { type: 'TEXT', default: 'Responsable Inscripto' },
+  monotributo_categoria: { type: 'TEXT', default: '' },
+  monotributo_limite_anual: { type: 'REAL', notNull: true, default: 0 },
   direccion: { type: 'TEXT', default: '' },
   localidad: { type: 'TEXT', default: '' },
   provincia: { type: 'TEXT', default: '' },

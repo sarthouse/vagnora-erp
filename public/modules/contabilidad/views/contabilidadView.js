@@ -2,7 +2,8 @@ import { api, toast } from '../../../lib/api.js';
 import { openPdfFromEndpoint } from '../../../lib/printClient.js';
 import { ESTADOS_ASIENTO, NATURALEZAS_CUENTA, CARACTERES_DOCUMENTO, TIPOS_PLAN_CUENTA } from '../../../lib/ssotConstants.js';
 import { esc, fmtMoney, renderActionBtn } from '../../../lib/format.js';
-import { mountDetailView, mountFormFields, renderDataTable, renderKpiStrip, renderFilterBar, renderSpreadsheetTable } from '../../../lib/engine/index.js';
+import { mountDetailView, mountFormFields, mountViewSchema, renderDataTable, renderKpiStrip, renderFilterBar, renderSpreadsheetTable } from '../../../lib/engine/index.js';
+import { DEFAULT_CTA_SECTIONS } from '../../../lib/cuentasDefaults.js';
 import { showConfirmModal, createModal } from '../../../lib/engine/index.js';
 import { navigate } from '../../../router.js';
 
@@ -665,11 +666,12 @@ export async function renderPlanCuentasView() {
   const root = document.getElementById('app-view');
 
   const draw = async () => {
-    const [planCuentas, diarios, plantillas, puntosVenta] = await Promise.all([
+    const [planCuentas, diarios, plantillas, puntosVenta, empresaCfg] = await Promise.all([
       api('/api/tesoreria/plan-cuentas').catch(() => []),
       api('/api/tesoreria/diarios').catch(() => []),
       api('/api/tesoreria/plan-cuentas/plantillas').catch(() => []),
       api('/api/puntos-venta').catch(() => []),
+      api('/api/empresa').catch(() => ({})),
     ]);
 
     root.innerHTML = `
@@ -706,6 +708,21 @@ export async function renderPlanCuentasView() {
           </div>
         </div>
         <div id="pc-table"></div>
+      </div>
+
+      <div class="card">
+        <div class="card-header">
+          <div>
+            <h2>Cuentas por defecto</h2>
+            <span class="muted text-sm">Cuentas que usan los asientos automáticos cuando el comprobante no trae cuenta propia. Vacío = se usa la cuenta de la plantilla.</span>
+          </div>
+        </div>
+        <form id="pc-defaults-form">
+          <div id="pc-defaults-host"></div>
+          <div class="form-actions">
+            <button type="submit" class="btn btn-primary btn-sm">Guardar cuentas por defecto</button>
+          </div>
+        </form>
       </div>
 
       <div class="card">
@@ -843,6 +860,46 @@ export async function renderPlanCuentasView() {
         }
       },
     });
+
+    {
+      const cuentasImputables = (planCuentas || []).filter(c => Number(c.activo) !== 0 && Number(c.imputable) !== 0);
+      const ctaOptionsFor = (defCode) => {
+        const defCta = cuentasImputables.find(c => c.codigo === defCode);
+        return [
+          { value: '', label: defCta ? `-- Por defecto (${defCta.codigo} · ${defCta.nombre}) --` : '-- Sin asignar --' },
+          ...cuentasImputables.map(c => ({ value: String(c.id), label: `${c.codigo} · ${c.nombre}` })),
+        ];
+      };
+      const defaultsState = {};
+      for (const f of DEFAULT_CTA_SECTIONS.flatMap(s => s.fields)) {
+        defaultsState[f.key] = empresaCfg?.[f.key] ? String(empresaCfg[f.key]) : '';
+      }
+      mountViewSchema(root.querySelector('#pc-defaults-host'), {
+        state: defaultsState,
+        sheet: {
+          groups: DEFAULT_CTA_SECTIONS.map(sec => ({
+            title: sec.title,
+            fields: sec.fields.map(f => ({
+              name: f.key,
+              label: f.label,
+              type: 'select',
+              options: ctaOptionsFor(f.def),
+            })),
+          })),
+        },
+      });
+      root.querySelector('#pc-defaults-form')?.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        try {
+          const payload = {};
+          for (const f of DEFAULT_CTA_SECTIONS.flatMap(s => s.fields)) {
+            payload[f.key] = defaultsState[f.key] ? Number(defaultsState[f.key]) : null;
+          }
+          await api('/api/empresa', { method: 'PUT', body: JSON.stringify(payload) });
+          toast('Cuentas por defecto guardadas');
+        } catch (err) { toast(err.message, true); }
+      });
+    }
 
     renderSpreadsheetTable(root.querySelector('#pc-diarios-table'), {
       rows: diarios,

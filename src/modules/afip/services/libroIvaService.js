@@ -9,6 +9,7 @@ import {
   ESTADOS_PAGO,
   ESTADOS_PEDIDO,
 } from '../../../core/stateMachine.js';
+import { getEmpresaConfig } from '../../base/services/configService.js';
 
 const jurisdiccionRepo = new BaseRepository({ model: MODELS.jurisdicciones });
 const padronRepo = new BaseRepository({ model: MODELS.padron_alicuotas });
@@ -282,6 +283,59 @@ function fmtDateYmd(fecha) {
 function fmtDateDmy(fecha) {
   const m = String(fecha || '').match(/^(\d{4})-(\d{2})-(\d{2})/);
   return m ? `${m[3]}/${m[2]}/${m[1]}` : String(fecha || '').slice(0, 10);
+}
+
+/**
+ * Control de Monotributo: facturación fiscal anual del sistema (solo ventas
+ * fiscales confirmadas/entregadas; facturas y notas de débito suman, notas de
+ * crédito restan) contra el límite anual configurado de la categoría.
+ */
+export function getMonotributoControl({ anio = '' } = {}) {
+  const round2 = (v) => Number(Number(v || 0).toFixed(2));
+  const emp = getEmpresaConfig();
+  const esMonotributista = /monotribut/i.test(String(emp?.condicion_iva || ''));
+  const anioEff = /^\d{4}$/.test(String(anio || '')) ? Number(anio) : new Date().getFullYear();
+  const desde = `${anioEff}-01-01`;
+  const hasta = `${anioEff}-12-31`;
+
+  const ventas = ventaRepo.query('v')
+    .where('v.caracter', CARACTERES_DOCUMENTO.FISCAL)
+    .whereIn('v.estado', [ESTADOS_VENTA.CONFIRMADA, ESTADOS_VENTA.ENTREGADA])
+    .whereBetween('v.fecha', [desde, hasta])
+    .all()
+    .filter(v => Number(v.archivado) !== 1);
+
+  let acumulado = 0;
+  for (const v of ventas) {
+    const signo = v.clase_documento === CLASES_DOCUMENTO.NOTA_CREDITO ? -1 : 1;
+    acumulado = round2(acumulado + signo * Number(v.total || 0));
+  }
+
+  const limite = round2(emp?.monotributo_limite_anual || 0);
+  const porcentaje = limite > 0 ? round2((acumulado / limite) * 100) : null;
+  const estado = !limite
+    ? 'sin_limite'
+    : porcentaje >= 100
+      ? 'excedido'
+      : porcentaje >= 90
+        ? 'critico'
+        : porcentaje >= 75
+          ? 'atencion'
+          : 'ok';
+
+  return {
+    es_monotributista: esMonotributista,
+    anio: anioEff,
+    desde,
+    hasta,
+    categoria: String(emp?.monotributo_categoria || ''),
+    limite_anual: limite,
+    acumulado,
+    restante: limite > 0 ? round2(limite - acumulado) : null,
+    porcentaje,
+    estado,
+    cantidad_comprobantes: ventas.length,
+  };
 }
 
 export function getLibroIva({ tipo = 'ventas', desde = '', hasta = '', incluir_no_fiscales = false } = {}) {

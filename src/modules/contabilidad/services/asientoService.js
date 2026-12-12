@@ -15,6 +15,7 @@ import { getEmpresaConfig, getNextNumeroDocumento } from '../../base/services/co
 export const asientoRepo = new BaseRepository({ model: MODELS.asientos, defaultOrder: 'fecha DESC, id DESC' });
 export const asientoLineaRepo = new BaseRepository({ model: MODELS.asiento_lineas, defaultOrder: 'id ASC' });
 export const planCuentaRepo = new BaseRepository({ model: MODELS.plan_cuentas, defaultOrder: 'codigo ASC' });
+export const impuestoConfigRepo = new BaseRepository({ model: MODELS.impuestos_config });
 export const diarioRepo = new BaseRepository({ model: MODELS.diarios, defaultOrder: 'codigo ASC' });
 const cierreRepo = new BaseRepository({ model: MODELS.cierres_ejercicio });
 
@@ -28,13 +29,39 @@ export class AsientoService {
     lineas = asientoLineaRepo,
     planCuentas = planCuentaRepo,
     diarios = diarioRepo,
+    impuestos = impuestoConfigRepo,
     nextNumeroFn = (codigo) => getNextNumeroDocumento(codigo).numero,
   } = {}) {
     this.asientos = asientos;
     this.lineas = lineas;
     this.planCuentas = planCuentas;
     this.diarios = diarios;
+    this.impuestos = impuestos;
     this.nextNumeroFn = nextNumeroFn;
+  }
+
+  /**
+   * Agrupa percepciones (o retenciones) por la cuenta contable propia de cada
+   * impuesto (impuestos_config.cuenta_contable_id, ej. por jurisdicción en
+   * convenio multilateral); sin cuenta propia cae a la cuenta por defecto.
+   */
+  _agruparImpuestosPorCuenta(impuestos = [], { esRetencion = false, fallbackPlan = null } = {}) {
+    const agrupado = new Map();
+    for (const imp of impuestos || []) {
+      const esRet = imp.tipo === TIPOS_IMPUESTO.RETENCION;
+      if (esRet !== esRetencion) continue;
+      const monto = round2(imp.monto || 0);
+      if (monto <= 0) continue;
+      let plan = fallbackPlan;
+      const impCfg = imp.impuesto_id ? this.impuestos.findById(Number(imp.impuesto_id)) : null;
+      const ctaId = imp.cuenta_contable_id || impCfg?.cuenta_contable_id || null;
+      if (ctaId) plan = this.resolvePlanCuenta(Number(ctaId)) || fallbackPlan;
+      const key = plan?.id || 'default';
+      const prev = agrupado.get(key) || { plan, monto: 0 };
+      prev.monto = round2(prev.monto + monto);
+      agrupado.set(key, prev);
+    }
+    return [...agrupado.values()].filter(g => g.monto > 0);
   }
 
   resolvePlanCuenta(codigoOrId) {
@@ -337,8 +364,6 @@ export class AsientoService {
     const moneda = String(compra.moneda || 'ARS').toUpperCase();
     const neto = round2(compra.neto);
     const iva = round2(compra.iva_monto);
-    const perc = round2((impuestos || []).filter(i => i.tipo !== TIPOS_IMPUESTO.RETENCION).reduce((s, i) => s + Number(i.monto || 0), 0));
-    const ret = round2((impuestos || []).filter(i => i.tipo === TIPOS_IMPUESTO.RETENCION).reduce((s, i) => s + Number(i.monto || 0), 0));
     const total = round2(compra.total);
 
     const addSide = (plan, fallbackName, monto, normalSide, contactoId = null) => {
@@ -380,11 +405,19 @@ export class AsientoService {
       if (line) gastoLines.push(line);
     }
 
+    const ctaRetDep = this.resolveDefaultCuenta('cta_ret_depositar_id', '2.1.03');
+    const percLines = this._agruparImpuestosPorCuenta(impuestos, { esRetencion: false, fallbackPlan: ctaPerc })
+      .map(g => addSide(g.plan, '1.1.05 Percepciones y Retenciones Sufridas', g.monto, 'debe'))
+      .filter(Boolean);
+    const retLines = this._agruparImpuestosPorCuenta(impuestos, { esRetencion: true, fallbackPlan: ctaRetDep })
+      .map(g => addSide(g.plan, '2.1.03 Retenciones a Depositar', g.monto, 'haber'))
+      .filter(Boolean);
+
     const lineas = [
       ...gastoLines,
       addSide(ctaIva, '1.1.04 IVA Crédito Fiscal', iva, 'debe'),
-      addSide(ctaPerc, '1.1.05 Percepciones y Retenciones Sufridas', perc, 'debe'),
-      addSide(this.resolveDefaultCuenta('cta_ret_depositar_id', '2.1.03'), '2.1.03 Retenciones a Depositar', ret, 'haber'),
+      ...percLines,
+      ...retLines,
       addSide(ctaProv, '2.1.01 Proveedores', total, 'haber', compra.contacto_id),
     ].filter(Boolean);
 
@@ -418,8 +451,6 @@ export class AsientoService {
     const moneda = String(venta.moneda || 'ARS').toUpperCase();
     const neto = round2(venta.neto);
     const iva = round2(venta.iva_monto);
-    const perc = round2((impuestos || []).filter(i => i.tipo !== TIPOS_IMPUESTO.RETENCION).reduce((s, i) => s + Number(i.monto || 0), 0));
-    const ret = round2((impuestos || []).filter(i => i.tipo === TIPOS_IMPUESTO.RETENCION).reduce((s, i) => s + Number(i.monto || 0), 0));
     const total = round2(venta.total);
 
     const addSide = (plan, fallbackName, monto, normalSide, contactoId = null) => {
@@ -457,12 +488,20 @@ export class AsientoService {
       ventaNetoLines.push(addSide(ctaVentas, '4.1.01 Ventas de Productos', neto, 'haber'));
     }
 
+    const ctaPercSufridas = this.resolveDefaultCuenta('cta_perc_sufridas_id', '1.1.05');
+    const retLines = this._agruparImpuestosPorCuenta(impuestos, { esRetencion: true, fallbackPlan: ctaPercSufridas })
+      .map(g => addSide(g.plan, '1.1.05 Retenciones Sufridas', g.monto, 'debe'))
+      .filter(Boolean);
+    const percLines = this._agruparImpuestosPorCuenta(impuestos, { esRetencion: false, fallbackPlan: ctaPerc })
+      .map(g => addSide(g.plan, '2.1.03 Percepciones a Depositar', g.monto, 'haber'))
+      .filter(Boolean);
+
     const lineas = [
       addSide(ctaCli, '1.1.03 Deudores por Ventas (Clientes)', total, 'debe', venta.contacto_id),
-      addSide(this.resolveDefaultCuenta('cta_perc_sufridas_id', '1.1.05'), '1.1.05 Retenciones Sufridas', ret, 'debe'),
+      ...retLines,
       ...ventaNetoLines,
       addSide(ctaIva, '2.1.02 IVA Débito Fiscal', iva, 'haber'),
-      addSide(ctaPerc, '2.1.03 Percepciones a Depositar', perc, 'haber'),
+      ...percLines,
     ].filter(Boolean);
 
     if (lineas.length < 2) return null;

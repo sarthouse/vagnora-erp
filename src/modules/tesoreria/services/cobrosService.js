@@ -307,7 +307,7 @@ export class CobrosService {
     }
 
     if (retenciones.length > 0) {
-      const ctaRetDefault = planCuentaRepo.query().select('id, codigo, nombre').where('codigo', '1.1.05').limit(1).get();
+      const ctaRetDefault = defaultAsientoService.resolveDefaultCuenta('cta_perc_sufridas_id', '1.1.05');
       for (const ret of retenciones) {
         cobroRetencionRepo.create({
           cobro_id: cobroId,

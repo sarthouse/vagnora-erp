@@ -292,7 +292,7 @@ export class PagosService {
     }
 
     if (retenciones.length > 0) {
-      const ctaRetDefault = planCuentaRepo.query().select('id, codigo, nombre').where('codigo', '2.1.03').limit(1).get();
+      const ctaRetDefault = defaultAsientoService.resolveDefaultCuenta('cta_ret_depositar_id', '2.1.03');
       for (const ret of retenciones) {
         let certNro = ret.numero_certificado;
         if (!certNro) {

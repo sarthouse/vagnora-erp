@@ -9,65 +9,21 @@ let activeConfigTab = 'empresa';
 
 export async function renderConfigView() {
   const root = document.getElementById('app-view');
-  const [config, planCuentas, customFields] = await Promise.all([
+  const [config, customFields] = await Promise.all([
     api('/api/config'),
-    api('/api/tesoreria/plan-cuentas').catch(() => []),
     api('/api/custom-fields').catch(() => []),
   ]);
 
   const empresa = config?.empresa || {};
   const impuestos = config?.impuestos || [];
-  const cuentasImputables = (planCuentas || []).filter(c => Number(c.activo) !== 0 && Number(c.imputable) !== 0);
-
-  const DEFAULT_CTA_SECTIONS = [
-    {
-      title: 'Comercial',
-      fields: [
-        { key: 'cta_clientes_id', label: 'Clientes / Deudores', def: '1.1.03' },
-        { key: 'cta_proveedores_id', label: 'Proveedores', def: '2.1.01' },
-        { key: 'cta_ventas_id', label: 'Ventas por Defecto', def: '4.1.01' },
-        { key: 'cta_compras_id', label: 'Compras / Costo', def: '5.1.01' },
-      ],
-    },
-    {
-      title: 'Impuestos y ARCA',
-      fields: [
-        { key: 'cta_iva_credito_id', label: 'IVA Crédito Fiscal', def: '1.1.04' },
-        { key: 'cta_iva_debito_id', label: 'IVA Débito Fiscal', def: '2.1.02' },
-        { key: 'cta_iva_pagar_id', label: 'IVA a Pagar', def: '2.1.05' },
-        { key: 'cta_perc_sufridas_id', label: 'Percepciones/Ret. Sufridas', def: '1.1.05' },
-        { key: 'cta_ret_depositar_id', label: 'Percepciones/Ret. a Depositar', def: '2.1.03' },
-      ],
-    },
-    {
-      title: 'Inventario, Tesorería, Activos y RRHH',
-      fields: [
-        { key: 'cta_mercaderias_id', label: 'Bienes de Cambio', def: '1.1.06' },
-        { key: 'cta_cmv_id', label: 'Costo Mercadería Vendida', def: '5.1.01' },
-        { key: 'cta_mano_obra_id', label: 'Mano de Obra / Talleres', def: '5.1.02' },
-        { key: 'cta_valores_depositar_id', label: 'Valores a Depositar', def: '1.1.07' },
-        { key: 'cta_cheques_diferidos_id', label: 'Cheques Diferidos a Pagar', def: '2.1.04' },
-        { key: 'cta_dif_cambio_pos_id', label: 'Diferencia Cambio (+)', def: '4.2.01' },
-        { key: 'cta_dif_cambio_neg_id', label: 'Diferencia Cambio (-)', def: '5.2.08' },
-        { key: 'cta_bienes_uso_id', label: 'Bienes de Uso', def: '1.2.01' },
-        { key: 'cta_amort_acum_id', label: 'Amortizaciones Acum.', def: '1.2.02' },
-        { key: 'cta_amort_gasto_id', label: 'Amortizaciones del Ej.', def: '5.2.09' },
-        { key: 'cta_gastos_id', label: 'Otros Gastos / Baja Activos', def: '5.2.07' },
-        { key: 'cta_resultado_ejercicio_id', label: 'Resultado del Ejercicio', def: '3.2.01' },
-        { key: 'cta_sueldos_admin_id', label: 'Sueldos Admin', def: '5.2.06' },
-        { key: 'cta_sueldos_pagar_id', label: 'Sueldos a Pagar', def: '2.1.06' },
-        { key: 'cta_cargas_pagar_id', label: 'Cargas Sociales a Pagar', def: '2.1.07' },
-        { key: 'cta_sindicato_pagar_id', label: 'Cuota Sindical a Depositar', def: '2.1.08' },
-      ],
-    },
-  ];
-  const allCtaFields = DEFAULT_CTA_SECTIONS.flatMap(s => s.fields);
 
   const state = {
     razon_social: empresa.razon_social || '',
     nombre_fantasia: empresa.nombre_fantasia || '',
     cuit: empresa.cuit || '',
     condicion_iva: empresa.condicion_iva || 'Responsable Inscripto',
+    monotributo_categoria: empresa.monotributo_categoria || '',
+    monotributo_limite_anual: Number(empresa.monotributo_limite_anual || 0),
     direccion: empresa.direccion || '',
     localidad: empresa.localidad || '',
     provincia: empresa.provincia || '',
@@ -99,10 +55,6 @@ export async function renderConfigView() {
     smtp_from_email: empresa.smtp_from_email || '',
     smtp_test_to: empresa.email || '',
   };
-  for (const f of allCtaFields) {
-    state[f.key] = empresa[f.key] ? String(empresa[f.key]) : '';
-  }
-
   const ivaOptionsFor = (aplica, curVal) => {
     const opts = (impuestos || []).filter(i => i.activo !== 0 && i.tipo === TIPOS_IMPUESTO.IVA && (i.aplica_a === aplica || i.aplica_a === CARACTERES_DOCUMENTO.AMBOS));
     const list = opts.map(i => ({ value: String(Number(i.alicuota_defecto)), label: `${i.nombre} (${Number(i.alicuota_defecto)}%)` }));
@@ -110,15 +62,6 @@ export async function renderConfigView() {
       list.push({ value: String(curVal), label: `IVA ${curVal}%` });
     }
     return list;
-  };
-
-  const ctaOptionsFor = (defCode) => {
-    const defCta = cuentasImputables.find(c => c.codigo === defCode);
-    const defLabel = defCta ? `-- Por defecto (${defCta.codigo} · ${defCta.nombre}) --` : '-- Sin asignar --';
-    return [
-      { value: '', label: defLabel },
-      ...cuentasImputables.map(c => ({ value: String(c.id), label: `${c.codigo} · ${c.nombre}` })),
-    ];
   };
 
   const saveAllConfig = async () => {
@@ -133,9 +76,6 @@ export async function renderConfigView() {
         smtp_enabled: state.smtp_enabled ? 1 : 0,
         smtp_port: Math.max(1, Math.min(65535, Number(state.smtp_port || 587))),
       };
-      for (const f of allCtaFields) {
-        payload[f.key] = state[f.key] ? Number(state[f.key]) : null;
-      }
       await api('/api/empresa', { method: 'PUT', body: JSON.stringify(payload) });
       await refreshKPIs();
       toast('Configuración de empresa guardada');
@@ -220,6 +160,14 @@ export async function renderConfigView() {
                         { name: 'telefono', label: 'Teléfono', type: 'text' },
                         { name: 'email', label: 'Email', type: 'email' },
                         { name: 'iibb', label: 'Ingresos Brutos (IIBB)', type: 'text' },
+                        {
+                          name: 'monotributo_categoria',
+                          label: 'Monotributo — Categoría',
+                          type: 'select',
+                          options: [{ value: '', label: '-- Sin cargar --' }, ...['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'I', 'J', 'K'].map(v => ({ value: v, label: `Categoría ${v}` }))],
+                          help: 'Solo si la condición frente al IVA es Monotributo.',
+                        },
+                        { name: 'monotributo_limite_anual', label: 'Monotributo — Límite anual ($)', type: 'number', min: 0, step: 0.01, help: 'Tope anual de ingresos brutos de tu categoría. Se usa para alertar en Ventas antes de pasarte.' },
                         { name: 'inicio_actividades', label: 'Inicio de Actividades', type: 'date' },
                         { name: 'dias_entrega_defecto', label: 'Lead Time Entrega (días)', type: 'number', min: 1 },
                         {
@@ -353,26 +301,6 @@ export async function renderConfigView() {
                       ],
                     },
                   ],
-                },
-              });
-            },
-          },
-          {
-            id: 'cuentas_contables',
-            label: 'Cuentas Contables',
-            onMount: (panelEl) => {
-              mountViewSchema(panelEl, {
-                state,
-                sheet: {
-                  groups: DEFAULT_CTA_SECTIONS.map(sec => ({
-                    title: sec.title,
-                    fields: sec.fields.map(f => ({
-                      name: f.key,
-                      label: f.label,
-                      type: 'select',
-                      options: ctaOptionsFor(f.def),
-                    })),
-                  })),
                 },
               });
             },

@@ -1,6 +1,7 @@
 import * as ventaSvc from '../services/ventaService.js';
 import * as condSvc from '../../comercial/services/condicionesComercialesService.js';
 import * as afipSvc from '../../afip/services/afipService.js';
+import { getMonotributoControl } from '../../afip/services/libroIvaService.js';
 import * as ticketSvc from '../services/ticketFacturacionService.js';
 import * as cfgSvc from '../../base/services/configService.js';
 import { generateVentaPdf } from '../print/ventaPdfService.js';
@@ -12,6 +13,22 @@ import { assertFinePermission } from '../../base/services/authService.js';
 const router = createRouter()
   .post('/api/print/venta-pdf', async ({ req, res }) => {
     await handlePdfPrint(req, res, (b, emp) => generateVentaPdf(cfgSvc.resolveVentaCaiPayload(b), emp), b => `Comprobante_${b.venta?.numero || b.venta?.id || 'comprobante'}.pdf`, cfgSvc.getEmpresaConfig);
+  })
+  // Apertura directa por link (sin blob ni popup asíncrono): el navegador
+  // navega a esta URL en pestaña nueva dentro del gesto del usuario.
+  .get('/api/print/venta/:id/pdf', async ({ res, params }) => {
+    try {
+      const data = ventaSvc.getVentaById(Number(params.id));
+      if (!data?.venta) { res.writeHead(404, { 'Content-Type': 'application/json' }); res.end(JSON.stringify({ error: 'Venta no encontrada' })); return; }
+      const payload = cfgSvc.resolveVentaCaiPayload({ venta: data.venta, lineas: data.lineas || [], impuestos: data.impuestos || [] });
+      const buf = generateVentaPdf(payload, cfgSvc.getEmpresaConfig());
+      const safeName = `Comprobante_${String(data.venta.numero || data.venta.id).replace(/[^a-zA-Z0-9_.-]+/g, '_')}.pdf`;
+      res.writeHead(200, { 'Content-Type': 'application/pdf', 'Content-Disposition': `inline; filename="${safeName}"`, 'Content-Length': buf.length, 'Cache-Control': 'no-store' });
+      res.end(buf);
+    } catch (e) {
+      res.writeHead(400, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ error: e.message }));
+    }
   })
 
   // --- REGLAS COMERCIALES (ENVIOS, CUPONES, RECARGOS) ---
@@ -49,6 +66,7 @@ const router = createRouter()
   .del('/api/ventas/recargos/:id', ({ params }) => { recargoRepo.delete(Number(params.id)); return { ok: true }; })
 
   // --- VENTAS ---
+  .get('/api/ventas/monotributo-control', ({ query }) => getMonotributoControl({ anio: query.get('anio') || '' }))
   .get('/api/ventas/pendientes-factura', () => ticketSvc.listTicketsPendientesFactura())
   .post('/api/ventas/:id/cae', async ({ params, user }) => {
     const ventaId = Number(params.id);
@@ -60,6 +78,7 @@ const router = createRouter()
     return result;
   }, { status: 200 })
   .post('/api/ventas/:id/facturar-ticket', ({ params, user }) => ticketSvc.facturarTicket(Number(params.id), user), { status: 200 })
+  .post('/api/ventas/:id/facturar', ({ params, user }) => ticketSvc.facturarVentaInterna(Number(params.id), user), { status: 200 })
   .post('/api/ventas/:id/archivar', ({ params, body, user }) => {
     orNotFound(ventaSvc.archivarVenta(Number(params.id), body?.archivado !== false, user), 'Venta no encontrada');
     return { ok: true };
@@ -92,6 +111,8 @@ const router = createRouter()
     contacto_id: query.get('contacto_id') || query.get('cliente_id') || undefined,
     estado: query.get('estado') || undefined,
     clase: query.get('clase') || undefined,
+    desde: query.get('desde') || undefined,
+    hasta: query.get('hasta') || undefined,
     pagination: parsePaginationParams(query),
     incluir_archivadas: query.get('archivadas') === '1',
   }))
