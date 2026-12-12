@@ -180,6 +180,7 @@ El código se ejecuta directo en Node.js y en el navegador sin transpilación ni
 | [`docs/FLUJOS_FUNCIONALES.md`](docs/FLUJOS_FUNCIONALES.md) | Diagramas end-to-end (`stateDiagram-v2` / `flowchart`), Matriz de Impacto y catálogo `domainBus` |
 | [`docs/SPECS_TECNICAS.md`](docs/SPECS_TECNICAS.md) | `erDiagram` por dominios (`MODELS`), catálogo de endpoints `/api/*`, Fiscal AR y contratos de motores UI |
 | [`docs/ROADMAP_Y_SPECS_PENDIENTES.md`](docs/ROADMAP_Y_SPECS_PENDIENTES.md) | Especificaciones técnicas accionables para próximas implementaciones |
+| [`docs/COMPLETADOS.md`](docs/COMPLETADOS.md) | Changelog de especificaciones cerradas (una línea por ítem) |
 
 ---
 
