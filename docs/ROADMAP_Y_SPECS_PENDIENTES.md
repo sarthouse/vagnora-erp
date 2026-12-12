@@ -168,7 +168,7 @@ Plan completo y detallado en [`utils/PLAN_PROYECTOS_PRODUCTIVIDAD.md`](../utils/
 
 ### P0 — Correctitud (pendiente parcial: 1 y 2)
 1. **Cablear `tienda_id` en todos los espejos y deduplicar por `(tienda_id, id_externo)`:** completar `wooService.js` (`syncWooDescuentosMirror`, upserts de cupones/métodos envío/pago/logs donde corresponda) y `meliService.js`; pasar `cfg.id` en todos los imports/catálogos. → Lote A del plan P3.
-2. **Modelo de mapeo producto↔tienda:** definir tabla de vínculos o IDs por tienda; agregar `tienda_id` a export/import/sync (`syncPreciosWoo`, `exportarProductoAWoo`, importar productos/publicaciones, sync stock/precios). Hoy `productos.woo_id`, `producto_plantillas.woo_id`, `productos.meli_item_id/meli_variation_id` son escalares. (Diseño previo requerido; no entra en el Lote A.)
+2. **Modelo de mapeo producto↔tienda:** definir tabla de vínculos o IDs por tienda; agregar `tienda_id` a export/import/sync (`syncPreciosWoo`, `exportarProductoAWoo`, importar productos/publicaciones, sync stock/precios). Hoy `productos.woo_id`, `producto_plantillas.woo_id`, `productos.meli_item_id/meli_variation_id` son escalares. **Diseño acordado:** tabla `vinculos_producto_tienda` (`empresa_id, canal ('woo'|'meli'), tienda_id, producto_id, item_id, variation_id, sku_override, activo`; `UNIQUE(empresa, canal, tienda, producto)` + `UNIQUE(empresa, canal, tienda, item, variation)`), backfill desde los escalares actuales y espejos vinculados; resolución de sync/import por vínculo de la tienda en curso (fallback legacy escalar), y retiro de escalares al final. Pasos: (1) tabla + backfill, (2) resolver/sync por vínculo con tests multi-tienda, (3) deprecar escalares.
 3. ✅ **IVA fiscal MeLi:** criterio `unit_price/1.21` con diario fiscal y test explícito `neto + IVA === total_amount === cobro` (en `tests/meli.test.js`).
 4. ✅ **Reconciliar estado de órdenes (código):** MeLi reconcilia `pending→paid` sin duplicar venta/cobro ni re-reservar, y maneja `cancelled` antes del early-return. Faltan los tests de regresión (P3 #21).
 5. ✅ **Cursor MeLi:** filtro y checkpoint unificados por `date_last_updated` (P1 #6/#7, con test).
@@ -192,10 +192,22 @@ Plan completo y detallado en [`utils/PLAN_PROYECTOS_PRODUCTIVIDAD.md`](../utils/
 19. ✅ `listWooPedidos` acepta `limit`/`offset` opcionales por querystring (sin parámetros devuelve todo, como hoy) y la pantalla de órdenes de MeLi avisa el tope de 200.
 
 ### P3 — Documentación y tests (pendiente — plan acordado 2026-12-12)
-20. Actualizar tours y `docs/` cuando se cablee multi-tienda (Regla 14).
-21. Tests faltantes: aislamiento multi-tienda (dos configs con mismo `woo_id`/order id externo), transición `pending→paid` en MeLi, cancelación posterior a la venta, reproceso de errores MeLi y cursor con actualizaciones tardías. (Ya cubiertos: IVA fiscal MeLi y cursor por `date_last_updated`.)
+20. ✅ Tours de Woo/MeLi actualizados (multi-tienda, backorders, analítica, corte/modo prueba, lenguaje simple) y este documento al día con los lotes.
+21. ✅ Tests de canales agregados: aislamiento multi-tienda, `pending→paid`, cancelación posterior, reproceso de errores MeLi, backorders Woo (matriz `no/notify/yes`) y MeLi sin stock. (Ya cubiertos antes: IVA fiscal MeLi y cursor por `date_last_updated`.)
 
 **Plan de ejecución acordado (una deuda por commit, test de regresión primero):**
 - **Lote A — P0 #1 + tests P3 de canales:** cablear `tienda_id` en los upserts de espejos secundarios de Woo (cupones, métodos de envío/pago, descuentos, logs) y MeLi (publicaciones, logs) con clave `(tienda_id, id_externo)`; tests nuevos de aislamiento multi-tienda, `pending→paid`, cancelación posterior y reproceso de errores. Verificación: rojo→verde por test, suite y auditorías al cierre.
 - **Lote B — deudas técnicas por riesgo:** (1) bypass Regla 10 en `meliService` (crear ventas/contactos por los servicios, no por repos directos; hoy produce los únicos 2 WARN de `auditRules` junto al límite de `components.css`); (2) `UNIQUE(empresa_id, tipo_comprobante, punto_venta, numero)` en ventas/compras — chequeo previo 2026-12-12: **0 duplicados** en las 4 DBs locales (la real tiene 11 ventas numeradas); salvedad resuelta con índice único **parcial** (`WHERE numero <> ''`, vía migración guardada que omite DBs con duplicados preexistentes) + pre-chequeo amable en alta/edición de ventas y compras; (3) higiene CSS si el límite de líneas vuelve a picar.
 - **Decisiones acordadas 2026-12-12:** diario **interno por defecto** en canales (fiscal solo a propósito, sabiendo que el CAE se emite después; el import saltea el gate con `validar_fiscal:false`); **predatación permitida dentro de períodos abiertos** (los cierres contables bloquean; fiscales con fecha real de emisión); conversión interno→fiscal solo en Borrador/Presupuesto (la UI hoy deshabilita el diario al editar; una venta interna confirmada se fiscaliza con comprobante nuevo vinculado, no renumerando); numeración interna por tabla `secuencias` y fiscal re-sincronizada contra AFIP (`FECompUltimoAutorizado`) al emitir.
+
+---
+
+## 11. Números Seriales por Unidad — [PENDIENTE DE DISEÑO]
+
+Hoy no existe concepto de serie: un producto serializable se emula con lotes unitarios (sin unicidad ni estados por unidad). Diseño acordado para cuando se implemente:
+
+- **Flag** `requiere_serial` en la plantilla (análogo a `requiere_lote`) y tabla `stock_seriales`: `empresa_id, producto_id, lote_id (nullable), codigo (UNIQUE por empresa+producto), estado ('en_stock' | 'reservado' | 'vendido' | 'devuelto' | 'anulado'), ubicacion_id, costo_unitario, fecha_alta` y referencia al ingreso.
+- **Recepción:** captura de series (carga masiva/escaneo, una por unidad); **entrega:** selección obligatoria de series disponibles de esa ubicación/lote (sin serie válida no confirma, igual que `requiere_lote`); **devoluciones (NC):** reingreso de las series de la venta origen.
+- El quant sigue llevando cantidad por lote; las series son el detalle por unidad dentro del lote (un serializable puede operar con lotes unitarios o mezclar).
+- **Trazabilidad/garantía:** tabla `venta_linea_seriales` (línea de venta ↔ serie vendida) para responder “qué serie se llevó este cliente” y calcular vencimiento de garantía desde la fecha de venta.
+- Fuera de alcance inicial: RFID y códigos QR propios (la etiqueta con la serie se puede generar con el módulo de etiquetas existente).
