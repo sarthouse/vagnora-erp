@@ -1,7 +1,7 @@
 # Completados — Changelog de especificaciones cerradas
 
 > Una línea por ítem: qué se entregó y dónde verificarlo (código/tests/commits). El detalle de diseño original queda en el historial git del roadmap.
-> **Convención:** al cerrar un ítem del roadmap se agrega su línea acá y en el roadmap queda un puntero con la misma numeración de sección.
+> **Convención:** al cerrar un ítem del roadmap se agrega su línea acá y el ítem deja de existir en el roadmap (sin punteros). Las referencias §N de este changelog usan la numeración vigente al momento del cierre (renumerado el 2026-12-12).
 
 ## 2026-12-12 — Auditoría y cierre masivo del roadmap
 
