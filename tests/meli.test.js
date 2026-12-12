@@ -8,7 +8,7 @@ import { handleApi } from '../src/routes/api.js';
 import * as authSvc from '../src/modules/base/services/authService.js';
 import * as prodSvc from '../src/modules/inventario/services/productoService.js';
 import * as opStockSvc from '../src/modules/inventario/services/operacionStockService.js';
-import { calcularStockDisponibleProducto } from '../src/modules/woocommerce/services/wooService.js';
+import { calcularStockDisponibleProducto } from '../src/modules/inventario/services/productoService.js';
 import * as meliSvc from '../src/modules/mercadolibre/services/meliService.js';
 import { BaseRepository } from '../src/core/BaseRepository.js';
 import { MODELS } from '../src/db/models.js';
@@ -252,7 +252,7 @@ test('Mercado Libre: importar publicaciones, polling órdenes con billing_info, 
 
       // Simular fallo 500 en syncStockMeliPostCommit: no debe lanzar excepción
       globalThis.fetch = async () => new Response('Internal Server Error', { status: 500 });
-      await meliSvc.syncStockMeliPostCommit([prod.id]);
+      await meliSvc.syncStockMeliPostCommit([prod.id], { immediate: true });
     } finally {
       globalThis.fetch = origFetch;
     }
@@ -591,5 +591,211 @@ test('Mercado Libre: analítica agrega facturación, comisiones, provincias y al
     assert.ok(ana.por_provincia.some(p => p.provincia === 'Buenos Aires'));
     assert.equal(ana.alertas.sin_cobro_count, 1);
     assert.equal(ana.alertas.sin_venta_count, 1);
+  });
+});
+
+test('Mercado Libre P1: getMeliConfig no crea filas al leer y saveMeliConfig crea la primera cuenta', async () => {
+  await withIsolatedDb(async () => {
+    assert.equal(meliSvc.getMeliConfig(), null);
+    assert.equal(meliSvc.getMeliConfig({ unmask: true }), null);
+    assert.equal(meliSvc.meliConfigRepo.query().count(), 0);
+
+    const saved = meliSvc.saveMeliConfig({ app_id: '111222', client_secret: 'sec', activo: 0 });
+    assert.ok(saved.id);
+    assert.equal(meliSvc.meliConfigRepo.query().count(), 1);
+    assert.equal(meliSvc.getMeliConfig().app_id, '111222');
+  });
+});
+
+test('Mercado Libre P1: syncStockMeliPostCommit agrupa llamadas en debounce por DB/empresa', async () => {
+  await withIsolatedDb(async () => {
+    setupMeliCorteFixture();
+    const pub = meliSvc.meliPubRepo.query().get();
+    assert.ok(pub?.producto_id);
+
+    const urls = [];
+    const origFetch = globalThis.fetch;
+    globalThis.fetch = async (url, opts = {}) => {
+      urls.push({ url: String(url), method: opts.method || 'GET' });
+      return new Response(JSON.stringify({ id: 'MLA1001' }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+    };
+    try {
+      await meliSvc.syncStockMeliPostCommit([pub.producto_id]);
+      await meliSvc.syncStockMeliPostCommit([pub.producto_id]);
+      assert.equal(urls.length, 0, 'el debounce no debe llamar a la API de inmediato');
+      await new Promise(r => setTimeout(r, 700));
+      assert.equal(urls.length, 1, `las dos llamadas deben agruparse en una tanda, hubo ${urls.length}`);
+      assert.ok(urls[0].url.includes('/items/MLA1001'), urls[0].url);
+    } finally {
+      globalThis.fetch = origFetch;
+    }
+  });
+});
+
+test('Mercado Libre P1: eliminar una tienda exige confirmación de contraseña', async () => {
+  await withIsolatedDb(async (dbName) => {
+    const gid = authSvc.createGrupo({ nombre: 'Config Total', permisos: ['sistema.config', 'ventas.editar'] });
+    authSvc.createUsuario({ username: 'meli_admin', nombre: 'Meli Admin', password: 'Password123!', grupo_id: gid });
+    const login = authSvc.login({ username: 'meli_admin', password: 'Password123!' });
+    const cookie = `calc_sid=${login.token}`;
+
+    const saved = meliSvc.saveMeliConfig({ nombre_tienda: 'Tienda Borrable', app_id: '111222', activo: 0 });
+    assert.ok(saved.id);
+
+    const resSinPw = createMockRes();
+    await handleApi(
+      createMockReq({ method: 'DELETE', url: `/api/meli/tiendas/${saved.id}`, headers: { cookie, 'x-db': dbName } }),
+      resSinPw,
+      `/api/meli/tiendas/${saved.id}`,
+    );
+    assert.equal(resSinPw.statusCode, 403);
+    const body403 = typeof resSinPw.jsonBody === 'string' ? JSON.parse(resSinPw.jsonBody) : resSinPw.jsonBody;
+    assert.equal(body403.requires_password_confirm, true);
+    assert.ok(meliSvc.meliConfigRepo.findById(saved.id), 'la tienda no debe borrarse sin confirmación');
+
+    const resConPw = createMockRes();
+    await handleApi(
+      createMockReq({ method: 'DELETE', url: `/api/meli/tiendas/${saved.id}`, headers: { cookie, 'x-db': dbName, 'x-confirm-password': 'Password123!' } }),
+      resConPw,
+      `/api/meli/tiendas/${saved.id}`,
+    );
+    assert.equal(resConPw.statusCode, 200);
+    assert.equal(meliSvc.meliConfigRepo.findById(saved.id), null);
+  });
+});
+
+test('Mercado Libre backorder: la venta pagada se confirma igual (MeLi es la fuente) y el flag se limpia al ingresar stock', async () => {
+  await withIsolatedDb(async () => {
+    const { cfg, billingInfo } = setupMeliCorteFixture();
+    const pub = meliSvc.meliPubRepo.query().get();
+    const ventaRepoLocal = new BaseRepository({ model: MODELS.ventas });
+    const ordenConCantidad = (id, qty) => ({
+      id,
+      status: 'paid',
+      date_created: '2026-12-03T10:00:00.000-03:00',
+      date_last_updated: '2026-12-03T10:00:00.000-03:00',
+      total_amount: 25000 * qty,
+      currency_id: 'ARS',
+      buyer: { id: 888111, nickname: 'COMPRADOR_ML', email: 'comp@ml.test' },
+      order_items: [{
+        item: { id: 'MLA1001', variation_id: 77001, title: 'Bota Meli Cuero', seller_sku: 'BOTA-ML-40' },
+        quantity: qty,
+        unit_price: 25000,
+        sale_fee: 0,
+      }],
+    });
+
+    // El fixture recepcionó 10 unidades: pedir 50 igual se confirma (la venta
+    // ya ocurrió en MeLi) pero el espejo queda marcado sin stock.
+    const rSinStock = meliSvc.procesarOrdenMeli(ordenConCantidad(9400001, 50), { billingInfo, cfg });
+    assert.equal(rSinStock.created, true);
+    assert.ok(rSinStock.venta_id);
+    assert.equal(ventaRepoLocal.findById(rSinStock.venta_id).estado, 'Confirmada');
+    const espejo1 = meliSvc.meliOrdenRepo.findById(rSinStock.orden_id);
+    assert.equal(Number(espejo1.has_backorder), 1);
+
+    // Segunda orden chica: también confirma, pero queda marcada porque la
+    // primera ya reservó 50 sobre 10 físicos (disponible = 0 al procesarla).
+    const rConStock = meliSvc.procesarOrdenMeli(ordenConCantidad(9400002, 2), { billingInfo, cfg });
+    assert.equal(rConStock.created, true);
+    assert.equal(ventaRepoLocal.findById(rConStock.venta_id).estado, 'Confirmada');
+    assert.equal(Number(meliSvc.meliOrdenRepo.findById(rConStock.orden_id).has_backorder), 1);
+
+    // Ingresa stock y al reprocesar la orden el flag se limpia (la venta ya
+    // estaba confirmada; no se duplica nada).
+    const depCentral = new BaseRepository({ model: MODELS.ubicaciones }).query().where('codigo', 'DEP-CENTRAL').get();
+    opStockSvc.createOperacionStock({
+      tipo: 'recepcion',
+      fecha: '2026-12-04',
+      ubicacion_destino_id: depCentral.id,
+      estado: 'Confirmado',
+      lineas: [{ producto_id: pub.producto_id, cantidad: 100 }],
+    });
+    const rRec = meliSvc.procesarOrdenMeli(ordenConCantidad(9400001, 50), { billingInfo, cfg });
+    assert.equal(rRec.created, false);
+    assert.equal(ventaRepoLocal.findById(rSinStock.venta_id).estado, 'Confirmada');
+
+    // Al reprocesar, el flag de cada espejo refleja el disponible vigente
+    // contra su cantidad (la orden chica ya entra en el disponible y se
+    // limpia; la grande sigue marcada hasta que la entrega se confirme).
+    meliSvc.procesarOrdenMeli(ordenConCantidad(9400002, 2), { billingInfo, cfg });
+    assert.equal(Number(meliSvc.meliOrdenRepo.findById(rConStock.orden_id).has_backorder), 0);
+    assert.equal(Number(meliSvc.meliOrdenRepo.findById(rSinStock.orden_id).has_backorder), 1);
+
+    const ana = meliSvc.getMeliAnalytics({});
+    assert.equal(ana.alertas.sin_stock_count, 1);
+  });
+});
+
+test('Mercado Libre P3: orden pending→paid reconcilia sin duplicar; cancelación posterior deja la venta intacta', async () => {
+  await withIsolatedDb(async () => {
+    const { cfg, billingInfo, orden } = setupMeliCorteFixture();
+    const ventaRepoLocal = new BaseRepository({ model: MODELS.ventas });
+
+    const oPending = orden(9500001, '2026-12-02T10:00:00.000-03:00');
+    oPending.status = 'pending';
+    const r1 = meliSvc.procesarOrdenMeli(oPending, { billingInfo, cfg });
+    assert.ok(r1.venta_id);
+    assert.equal(ventaRepoLocal.findById(r1.venta_id).estado, 'Presupuesto');
+    assert.equal(r1.cobro_id, null);
+
+    const oPaid = orden(9500001, '2026-12-02T10:00:00.000-03:00');
+    const r2 = meliSvc.procesarOrdenMeli(oPaid, { billingInfo, cfg });
+    assert.equal(r2.created, false);
+    assert.equal(r2.venta_id, r1.venta_id);
+    assert.ok(r2.cobro_id);
+    assert.equal(ventaRepoLocal.findById(r1.venta_id).estado, 'Confirmada');
+    assert.equal(ventaRepoLocal.query().where('meli_order_id', 9500001).all().length, 1);
+
+    const oCancelled = orden(9500001, '2026-12-02T10:00:00.000-03:00');
+    oCancelled.status = 'cancelled';
+    const r3 = meliSvc.procesarOrdenMeli(oCancelled, { billingInfo, cfg });
+    assert.equal(r3.cancelled, true);
+    assert.equal(ventaRepoLocal.findById(r1.venta_id).estado, 'Confirmada');
+    assert.equal(ventaRepoLocal.query().where('meli_order_id', 9500001).all().length, 1);
+  });
+});
+
+test('Mercado Libre P3: reprocesarOrdenesErrorMeli recupera espejos en error', async () => {
+  await withIsolatedDb(async () => {
+    const { cfg, billingInfo, orden } = setupMeliCorteFixture();
+    const ordenOk = orden(9600001, '2026-12-03T10:00:00.000-03:00');
+
+    const espejoId = meliSvc.meliOrdenRepo.create({
+      tienda_id: cfg.id,
+      meli_order_id: 9600001,
+      status: 'paid',
+      date_created: '2026-12-03T10:00:00.000-03:00',
+      date_last_updated: '2026-12-03T10:00:00.000-03:00',
+      total_amount: 25000,
+      currency_id: 'ARS',
+      sync_estado: 'error',
+      sync_error: 'boom simulado',
+      billing_info_json: JSON.stringify(billingInfo),
+      shipping_json: '{}',
+      raw_json: JSON.stringify(ordenOk),
+    });
+
+    const origFetch = globalThis.fetch;
+    globalThis.fetch = async (url) => {
+      const u = String(url);
+      if (u.includes('/billing_info')) {
+        return new Response(JSON.stringify(billingInfo), { status: 200, headers: { 'Content-Type': 'application/json' } });
+      }
+      if (u.includes('/orders/9600001')) {
+        return new Response(JSON.stringify(ordenOk), { status: 200, headers: { 'Content-Type': 'application/json' } });
+      }
+      return new Response(JSON.stringify({}), { status: 200, headers: { 'Content-Type': 'application/json' } });
+    };
+    try {
+      const rep = await meliSvc.reprocesarOrdenesErrorMeli(null, { tienda_id: cfg.id });
+      assert.deepEqual(rep, { retried: 1, fixed: 1 });
+    } finally {
+      globalThis.fetch = origFetch;
+    }
+
+    const espejo = meliSvc.meliOrdenRepo.findById(espejoId);
+    assert.equal(espejo.sync_estado, 'sincronizado');
+    assert.ok(espejo.venta_id);
   });
 });

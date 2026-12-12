@@ -30,9 +30,12 @@ router.post('/api/meli/tiendas', ({ req, res, body, user }) => {
   if (requirePasswordConfirmation(req, res, user, body, { actionLabel: 'crear cuenta de Mercado Libre' })) return;
   return saveMeliConfig({ ...body, crear_tienda: true }, user);
 });
-router.del('/api/meli/tiendas/:id', ({ params, user }) => deleteMeliTienda(Number(params.id), user));
+router.del('/api/meli/tiendas/:id', ({ req, res, params, body, user }) => {
+  if (requirePasswordConfirmation(req, res, user, body, { actionLabel: 'eliminar la cuenta de Mercado Libre' })) return;
+  return deleteMeliTienda(Number(params.id), user);
+});
 
-router.get('/api/meli/config', ({ query }) => getMeliConfig({ unmask: false, tienda_id: Number(query.get('tienda_id')) || null }));
+router.get('/api/meli/config', ({ query }) => getMeliConfig({ unmask: false, tienda_id: Number(query.get('tienda_id')) || null }) || {});
 router.put('/api/meli/config', ({ req, res, body, user }) => {
   if (requirePasswordConfirmation(req, res, user, body, { actionLabel: 'guardar credenciales de Mercado Libre' })) return;
   return saveMeliConfig(body, user);

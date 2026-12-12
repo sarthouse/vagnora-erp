@@ -14,7 +14,7 @@ import { defaultCobrosService } from '../../tesoreria/services/cobrosService.js'
 import { defaultProductoService } from '../../inventario/services/productoService.js';
 import { resolverPrecioLista } from '../../comercial/services/condicionesComercialesService.js';
 import { facturarTicket } from '../../ventas/services/ticketFacturacionService.js';
-import { calcularStockDisponibleProducto } from '../../woocommerce/services/wooService.js';
+import { calcularStockDisponibleProducto } from '../../inventario/services/productoService.js';
 
 function nowIso() {
   return new Date().toISOString();

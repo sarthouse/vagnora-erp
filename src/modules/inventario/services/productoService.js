@@ -2,7 +2,7 @@ import { BaseRepository } from '../../../core/BaseRepository.js';
 import { getActiveEmpresaId } from '../../../core/empresaContext.js';
 import { MODELS } from '../../../db/models.js';
 import { applyListOptions } from '../../../routes/http.js';
-import { TIPOS_IMPUESTO } from '../../../core/stateMachine.js';
+import { TIPOS_IMPUESTO, ESTRATEGIAS_SALIDA_STOCK } from '../../../core/stateMachine.js';
 
 class PlantillaRepository extends BaseRepository {
   constructor() {
@@ -29,6 +29,7 @@ const recetaRepo = new BaseRepository({ model: MODELS.recetas });
 const vPlantillaRepo = new BaseRepository({ table: 'v_plantillas', defaultOrder: 'nombre ASC' });
 const vProductoRepo = new BaseRepository({ table: 'v_productos', defaultOrder: 'id ASC' });
 const vProductoStockEmpRepo = new BaseRepository({ table: 'v_producto_stock_empresa', defaultOrder: 'producto_id ASC' });
+export const stockQuantRepo = new BaseRepository({ model: MODELS.stock_quants });
 
 function overlayEmpresaStock(rows = []) {
   const empId = getActiveEmpresaId();
@@ -176,6 +177,7 @@ export class ProductoService {
     recetaRepo: rRepo = recetaRepo,
     vPlantillaRepo: vpRepo = vPlantillaRepo,
     vProductoRepo: vprRepo = vProductoRepo,
+    stockQuantRepo: sqRepo = stockQuantRepo,
   } = {}) {
     this.plantillaRepo = plRepo;
     this.productoRepo = pRepo;
@@ -189,6 +191,29 @@ export class ProductoService {
     this.recetaRepo = rRepo;
     this.vPlantillaRepo = vpRepo;
     this.vProductoRepo = vprRepo;
+    this.stockQuantRepo = sqRepo;
+  }
+
+  /**
+   * Stock disponible de un producto: suma de (cantidad - reservada) de sus
+   * quants. Con ubicación filtra por depósito; sin ella solo depósitos
+   * internos/dedicados. Lo usan canales (Woo/MeLi) y POS vía sync de stock.
+   */
+  calcularStockDisponibleProducto(productoId, ubicacionId = null) {
+    const qb = this.stockQuantRepo.query('sq')
+      .select('sq.cantidad', 'sq.cantidad_reservada')
+      .where('sq.producto_id', Number(productoId));
+
+    if (ubicacionId) {
+      qb.where('sq.ubicacion_id', Number(ubicacionId));
+    } else {
+      qb.innerJoin('ubicaciones', 'u', 'u.id', 'sq.ubicacion_id')
+        .whereIn('u.tipo', ['interna', 'dedicada']);
+    }
+
+    const rows = qb.all();
+    const total = rows.reduce((s, r) => s + (Number(r.cantidad || 0) - Number(r.cantidad_reservada || 0)), 0);
+    return Math.max(0, Math.floor(total));
   }
 
   syncVariantesForPlantilla(plantillaId, defaults = {}) {
@@ -355,6 +380,7 @@ export class ProductoService {
       categoria_id: resolveCategoriaId(b.categoria_id, b.categoria, seFabrica ? 'Calzado' : 'Otros insumos'),
       unidad_id: resolveUnidadId(b.unidad_id, b.udm, seFabrica ? 'pares' : 'unidades'),
       requiere_lote: b.requiere_lote ? 1 : 0,
+      estrategia_salida: b.estrategia_salida === ESTRATEGIAS_SALIDA_STOCK.FIFO ? ESTRATEGIAS_SALIDA_STOCK.FIFO : ESTRATEGIAS_SALIDA_STOCK.FEFO,
       alicuota_iva: alicuotaIvaVenta,
       alicuota_iva_compra: alicuotaIvaCompra,
       impuestos_venta_json: JSON.stringify(impVentaIds),
@@ -417,6 +443,9 @@ export class ProductoService {
       ? resolveUnidadId(b.unidad_id, b.udm)
       : existing.unidad_id,
     requiere_lote: b.requiere_lote !== undefined ? (b.requiere_lote ? 1 : 0) : (existing.requiere_lote || 0),
+    estrategia_salida: b.estrategia_salida !== undefined
+      ? (b.estrategia_salida === ESTRATEGIAS_SALIDA_STOCK.FIFO ? ESTRATEGIAS_SALIDA_STOCK.FIFO : ESTRATEGIAS_SALIDA_STOCK.FEFO)
+      : (existing.estrategia_salida || ESTRATEGIAS_SALIDA_STOCK.FEFO),
     alicuota_iva: alicuotaIvaVenta,
     alicuota_iva_compra: alicuotaIvaCompra,
     impuestos_venta_json: JSON.stringify(impVentaIds),
@@ -588,3 +617,4 @@ export const registrarHistorialCostoPrecio = (...args) => defaultProductoService
 export const listHistorialPrecios = (...args) => defaultProductoService.listHistorialPrecios(...args);
 export const updateProducto = (...args) => defaultProductoService.updateProducto(...args);
 export const setPlantillaExternalId = (...args) => defaultProductoService.setPlantillaExternalId(...args);
+export const calcularStockDisponibleProducto = (...args) => defaultProductoService.calcularStockDisponibleProducto(...args);
