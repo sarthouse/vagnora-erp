@@ -182,3 +182,97 @@ test('Etiquetas Fase 6: presets con/sin precio, lista_precio_id, ubicacion y sto
     assert.ok(zplUbi.output.includes('PAS-A-E1'));
   });
 });
+
+test('Etiquetas: guardar plantilla valida tipos y campos de elementos', async () => {
+  await withIsolatedDb(async () => {
+    assert.throws(
+      () => labelSvc.saveEtiquetaPlantilla({
+        nombre: 'Mala campo',
+        entidad: 'producto',
+        elementos: [{ type: 'barcode', field: 'campo_inexistente', x: 0, y: 10 }],
+      }),
+      /no existe para producto/,
+    );
+    assert.throws(
+      () => labelSvc.saveEtiquetaPlantilla({
+        nombre: 'Malo tipo',
+        entidad: 'producto',
+        elementos: [{ type: 'imagen', field: 'sku', x: 0, y: 10 }],
+      }),
+      /no soportado/,
+    );
+    assert.throws(
+      () => labelSvc.saveEtiquetaPlantilla({
+        nombre: 'Malo barcode',
+        entidad: 'producto',
+        elementos: [{ type: 'barcode', x: 0, y: 10 }],
+      }),
+      /necesita un campo/,
+    );
+    const ok = labelSvc.saveEtiquetaPlantilla({
+      nombre: 'Buena',
+      entidad: 'stock_quant',
+      elementos: [
+        { type: 'text', field: 'modelo', x: 0, y: 6 },
+        { type: 'text', field: 'fijo', text: 'LOTE:', x: 0, y: 40 },
+        { type: 'barcode', field: 'lote', x: 0, y: 60 },
+        { type: 'text', field: 'fecha_vencimiento', x: 0, y: 100 },
+      ],
+    });
+    assert.ok(ok.id);
+  });
+});
+
+test('Etiquetas: copias_segun_stock usa el disponible real (producto y quant)', async () => {
+  await withIsolatedDb(async () => {
+    const pltId = prodSvc.createPlantilla({
+      nombre: 'Borcego Stock',
+      codigo: 'BOR-STK',
+      tipo: TIPOS_PRODUCTO.ALMACENABLE,
+      udm: 'unidades',
+    });
+    const prod = productoRepo.query().where('plantilla_id', pltId).get();
+    const dep = ubicacionRepo.query().where('tipo', 'interna').get();
+    assert.ok(dep?.id);
+
+    opStockSvc.createOperacionStock({
+      tipo: TIPOS_OPERACION_STOCK.RECEPCION,
+      estado: ESTADOS_OP_STOCK.CONFIRMADO,
+      ubicacion_destino_id: dep.id,
+      fecha: '2026-11-20',
+      lineas: [{ producto_id: prod.id, cantidad: 4, lote: 'L-STK-1', fecha_vencimiento: '2028-01-01' }],
+    });
+
+    const porProducto = labelSvc.generarEtiquetas({
+      lenguaje: LENGUAJES_IMPRESION.PDF,
+      entidad: 'producto',
+      ids: [prod.id],
+      copias: 1,
+      copias_segun_stock: true,
+    });
+    assert.equal(porProducto.items[0].copias, 4);
+
+    const quant = new BaseRepository({ model: MODELS.stock_quants }).query()
+      .where('producto_id', prod.id)
+      .where('lote', 'L-STK-1')
+      .get();
+    assert.ok(quant);
+    const porQuant = labelSvc.generarEtiquetas({
+      lenguaje: LENGUAJES_IMPRESION.PDF,
+      entidad: 'stock_quant',
+      ids: [quant.id],
+      copias: 1,
+      copias_segun_stock: true,
+    });
+    assert.equal(porQuant.items[0].copias, 4);
+
+    // Con modo manual las copias se respetan como siempre.
+    const manual = labelSvc.generarEtiquetas({
+      lenguaje: LENGUAJES_IMPRESION.PDF,
+      entidad: 'producto',
+      ids: [prod.id],
+      copias: 2,
+    });
+    assert.equal(manual.items[0].copias, 2);
+  });
+});

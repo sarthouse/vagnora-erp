@@ -292,6 +292,8 @@ export class PrintSpoolService {
       ids: b.ids || [],
       items: b.items || [],
       copias: b.copias || 1,
+      lista_precio_id: b.lista_precio_id || null,
+      copias_segun_stock: Boolean(b.copias_segun_stock),
     });
 
     const isPdf = lenguaje === LENGUAJES_IMPRESION.PDF;

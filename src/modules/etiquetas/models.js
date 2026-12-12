@@ -27,7 +27,7 @@ export const ETIQUETAS_MODELS = {
     fields: {
       empresa_id: { type: 'INTEGER', notNull: true, default: 1, references: 'empresas(id)', onDelete: 'RESTRICT' },
       nombre: { type: 'TEXT', notNull: true, required: true, label: 'Nombre de plantilla' },
-      entidad: { type: 'TEXT', notNull: true, default: 'producto', enum: ['producto', 'lote', 'operacion_stock', 'ubicacion'] },
+      entidad: { type: 'TEXT', notNull: true, default: 'producto', enum: ['producto', 'lote', 'operacion_stock', 'ubicacion', 'stock_quant', 'venta', 'activo_fijo'] },
       ancho_mm: { type: 'REAL', notNull: true, default: 40 },
       alto_mm: { type: 'REAL', notNull: true, default: 24 },
       gap_col_mm: { type: 'REAL', notNull: true, default: 3 },

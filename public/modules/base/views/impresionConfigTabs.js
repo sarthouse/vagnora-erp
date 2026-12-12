@@ -232,7 +232,7 @@ export async function mountEtiquetasTab(panelEl) {
           { name: 'gap_col_mm', label: 'Gap Columna (mm)', type: 'number', value: Number(src.gap_col_mm ?? 3), min: 0 },
           { name: 'gap_fila_mm', label: 'Gap Fila (mm)', type: 'number', value: Number(src.gap_fila_mm ?? 3), min: 0 },
           { name: 'dpi', label: 'DPI', type: 'number', value: Number(src.dpi || 203), min: 150 },
-          { name: 'elementos_json', label: 'Elementos JSON', type: 'textarea', rows: 6, full: true, value: elementosText },
+          { name: 'elementos_json', label: 'Elementos JSON — campos: modelo, nombre, sku, codigo, codigo_barras, precio_fmt, lote, fecha_vencimiento, ubicacion, cliente, comprobante, domicilio (según entidad; tipo: text, barcode o qrcode; field "fijo" para texto literal)', type: 'textarea', rows: 6, full: true, value: elementosText },
           { name: 'es_default', label: 'Plantilla por defecto para esta entidad', type: 'checkbox', value: Number(existing?.es_default || 0) === 1 },
           { name: 'activa', label: 'Activa', type: 'checkbox', value: existing ? Number(existing.activa) === 1 : true },
         ],

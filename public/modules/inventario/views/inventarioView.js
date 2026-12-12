@@ -4,7 +4,9 @@ import { renderMetaPanel } from '../../../lib/metaPanel.js';
 import { printRemito } from '../print/remitoPrint.js';
 import { openPdfFromEndpoint } from '../../../lib/printClient.js';
 import { mountCombobox } from '../../../lib/autocomplete.js';
-import { renderDataTable, renderFilterBar } from '../../../lib/engine/index.js';
+import { renderDataTable, renderFilterBar, showFormModal } from '../../../lib/engine/index.js';
+import { LENGUAJES_IMPRESION } from '../../../lib/ssotConstants.js';
+import { printEtiquetasRapido } from '../../../lib/barcodeScanner.js';
 import { openAjusteStockModal } from '../components/ajusteStockModal.js';
 
 const MOV_LABEL = {
@@ -289,6 +291,82 @@ export async function renderInventarioView() {
       emptyText: 'No hay stock registrado en ubicaciones internas todavía.',
       exportFilename: `stock_ubicaciones_${new Date().toISOString().slice(0, 10)}.csv`,
       getRowId: (q, idx) => `${q.ubicacion_id}-${q.producto_id}-${q.lote || idx}`,
+      bulkActions: [
+        {
+          id: 'print-labels',
+          label: 'Imprimir etiquetas',
+          variant: 'primary',
+          confirm: (sel) => (sel.length ? `¿Imprimir las etiquetas de ${sel.length} lote(s) con la impresora y plantilla predeterminadas (cantidad según disponible)?` : null),
+          onClick: async (sel) => {
+            const ids = sel.map(r => Number(r.id)).filter(n => Number.isInteger(n) && n > 0);
+            if (!ids.length) {
+              toast('La selección no tiene lotes imprimibles en esta vista', true);
+              return;
+            }
+            try {
+              await printEtiquetasRapido({ entidad: 'stock_quant', ids, copias_segun_stock: true });
+            } catch (err) { toast(err.message, true); }
+          },
+        },
+        {
+          id: 'print-labels-options',
+          label: 'Opciones de impresión…',
+          onClick: async (sel) => {
+            const ids = sel.map(r => Number(r.id)).filter(n => Number.isInteger(n) && n > 0);
+            if (!ids.length) {
+              toast('La selección no tiene lotes imprimibles en esta vista', true);
+              return;
+            }
+            const tplData = await api('/api/etiquetas/plantillas?entidad=stock_quant').catch(() => null);
+            const plantillas = tplData?.plantillas || [];
+            const vals = await showFormModal({
+              title: 'Imprimir etiquetas de stock',
+              submitLabel: 'Generar / Imprimir',
+              fields: [
+                {
+                  key: 'plantilla_id',
+                  label: 'Plantilla',
+                  type: 'select',
+                  value: '',
+                  options: [
+                    { value: '', label: 'Predeterminada del sistema' },
+                    ...plantillas.map(p => ({ value: String(p.id), label: p.nombre })),
+                  ],
+                },
+                {
+                  key: 'segun_stock',
+                  label: 'Cantidad por etiqueta',
+                  type: 'select',
+                  value: 'stock',
+                  options: [
+                    { value: 'stock', label: 'Según disponible' },
+                    { value: 'manual', label: 'Manual (copias)' },
+                  ],
+                },
+                { key: 'copias', label: 'Copias (si es manual)', type: 'number', value: 1, min: 1, max: 500 },
+                {
+                  key: 'lenguaje',
+                  label: 'Formato de salida',
+                  type: 'select',
+                  value: LENGUAJES_IMPRESION.PDF,
+                  options: Object.values(LENGUAJES_IMPRESION).map(l => ({ value: l, label: l.toUpperCase() })),
+                },
+              ],
+            });
+            if (!vals) return;
+            try {
+              await printEtiquetasRapido({
+                entidad: 'stock_quant',
+                ids,
+                copias: Number(vals.copias) || 1,
+                copias_segun_stock: vals.segun_stock === 'stock',
+                lenguaje: vals.lenguaje || LENGUAJES_IMPRESION.PDF,
+                plantilla_id: vals.plantilla_id ? Number(vals.plantilla_id) : null,
+              });
+            } catch (err) { toast(err.message, true); }
+          },
+        },
+      ],
       groupByOptions: [
         { key: 'ubicacion_nombre', label: 'Ubicación' },
         { key: 'item_nombre', label: 'Producto / Material' },

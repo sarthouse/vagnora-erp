@@ -803,8 +803,18 @@ export async function renderPlantillaFormView({ id } = {}) {
               ],
             },
             {
+              key: 'segun_stock',
+              label: 'Cantidad por etiqueta',
+              type: 'select',
+              value: 'stock',
+              options: [
+                { value: 'stock', label: 'Según stock disponible' },
+                { value: 'manual', label: 'Manual (copias)' },
+              ],
+            },
+            {
               key: 'copias',
-              label: 'Copias por etiqueta',
+              label: 'Copias por etiqueta (si es manual)',
               type: 'number',
               value: 1,
               min: 1,
@@ -828,6 +838,7 @@ export async function renderPlantillaFormView({ id } = {}) {
               entidad: 'producto',
               ids,
               copias: Number(vals.copias) || 1,
+              copias_segun_stock: vals.segun_stock === 'stock',
               lenguaje: vals.lenguaje || LENGUAJES_IMPRESION.PDF,
             });
           },

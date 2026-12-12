@@ -3,6 +3,46 @@ import { MODELS } from '../../../db/models.js';
 import { LENGUAJES_IMPRESION } from '../../../core/stateMachine.js';
 import { createLabelExporter } from '../print/labelExporters.js';
 
+/** Campos que cada elemento de plantilla puede referenciar, por entidad. */
+export const CAMPOS_ETIQUETA_POR_ENTIDAD = Object.freeze({
+  producto: ['producto_id', 'modelo', 'nombre', 'sku', 'codigo_barras', 'precio', 'precio_fmt', 'lote', 'entrega', 'copias'],
+  stock_quant: ['quant_id', 'producto_id', 'modelo', 'nombre', 'sku', 'codigo_barras', 'ubicacion', 'lote', 'fecha_vencimiento', 'cantidad', 'precio', 'precio_fmt', 'copias'],
+  lote: ['lote_id', 'producto_id', 'modelo', 'nombre', 'sku', 'codigo_barras', 'precio', 'precio_fmt', 'lote', 'fecha_vencimiento', 'entrega', 'copias'],
+  operacion_stock: ['producto_id', 'modelo', 'nombre', 'sku', 'codigo_barras', 'precio', 'precio_fmt', 'lote', 'entrega', 'copias'],
+  ubicacion: ['ubicacion_id', 'codigo', 'nombre', 'modelo', 'tipo', 'sku', 'codigo_barras', 'copias'],
+  activo_fijo: ['activo_id', 'codigo', 'nombre', 'modelo', 'sku', 'codigo_barras', 'copias'],
+  venta: ['venta_id', 'comprobante', 'cliente', 'domicilio', 'sku', 'codigo_barras', 'copias'],
+});
+
+const TIPOS_ELEMENTO_ETIQUETA = ['text', 'barcode', 'qrcode'];
+
+function validarElementosPlantilla(elementos, entidad) {
+  if (!Array.isArray(elementos)) {
+    throw Object.assign(new Error('Los elementos de la etiqueta deben ser una lista.'), { status: 400 });
+  }
+  const permitidos = new Set(CAMPOS_ETIQUETA_POR_ENTIDAD[entidad] || Object.values(CAMPOS_ETIQUETA_POR_ENTIDAD).flat());
+  elementos.forEach((el, i) => {
+    const nro = i + 1;
+    const fail = (msg) => { throw Object.assign(new Error(`Elemento ${nro}: ${msg}`), { status: 400 }); };
+    if (!el || typeof el !== 'object') fail('inválido.');
+    const tipo = String(el.type || 'text').toLowerCase();
+    if (!TIPOS_ELEMENTO_ETIQUETA.includes(tipo)) {
+      fail(`tipo "${el.type}" no soportado (usá text, barcode o qrcode).`);
+    }
+    if (el.field && el.field !== 'fijo' && !permitidos.has(String(el.field))) {
+      fail(`el campo "${el.field}" no existe para ${entidad}. Campos válidos: ${[...permitidos].join(', ')}.`);
+    }
+    if (tipo !== 'text' && !el.field) {
+      fail('un código de barras/QR necesita un campo (ej. sku).');
+    }
+    for (const coord of ['x', 'y']) {
+      if (el[coord] !== undefined && (!Number.isFinite(Number(el[coord])) || Number(el[coord]) < 0)) {
+        fail(`la coordenada ${coord} debe ser un número ≥ 0.`);
+      }
+    }
+  });
+}
+
 export const DEFAULT_BTW_ELEMENTOS = Object.freeze([
   { type: 'text', field: 'modelo', x: 0, y: 6, size: 24, font: 'arialbd.ttf', align: 'center' },
   { type: 'text', field: 'fijo', text: 'SKU:', x: 24, y: 38, size: 20, font: 'arialbd.ttf', align: 'left' },
@@ -216,6 +256,7 @@ export class LabelService {
       })();
 
     const entidad = String(b.entidad ?? existing?.entidad ?? 'producto').trim() || 'producto';
+    validarElementosPlantilla(elementos, entidad);
     const esDefault = b.es_default !== undefined ? (b.es_default ? 1 : 0) : (existing ? Number(existing.es_default || 0) : 0);
 
     const payload = {
@@ -275,7 +316,7 @@ export class LabelService {
     return { byProd, byPlt };
   }
 
-  resolveItemsForEntidad({ entidad = 'producto', ids = [], items = [], copias = 1, lista_precio_id = null } = {}) {
+  resolveItemsForEntidad({ entidad = 'producto', ids = [], items = [], copias = 1, lista_precio_id = null, copias_segun_stock = false } = {}) {
     if (Array.isArray(items) && items.length > 0) {
       return items.map(it => ({
         ...it,
@@ -333,7 +374,7 @@ export class LabelService {
       const ubicById = new Map(ubics.map((u) => [Number(u.id), u]));
       const loteById = new Map(lotes.map((l) => [Number(l.id), l]));
 
-      return quants.map((q) => {
+      const mapped = quants.map((q) => {
         const p = prodById.get(Number(q.producto_id)) || {};
         const u = ubicById.get(Number(q.ubicacion_id)) || {};
         const l = loteById.get(Number(q.lote_id)) || {};
@@ -347,11 +388,15 @@ export class LabelService {
           codigo_barras: p.codigo_barras || p.sku || '',
           ubicacion: u.codigo || u.nombre || '',
           lote: l.codigo || '',
+          fecha_vencimiento: l.fecha_vencimiento || '',
           cantidad: Number(q.cantidad || 0),
           ...pr,
-          copias: defaultCopies,
+          copias: copias_segun_stock
+            ? Math.max(0, Math.floor(Number(q.cantidad || 0) - Number(q.cantidad_reservada || 0)))
+            : defaultCopies,
         };
       });
+      return copias_segun_stock ? mapped.filter(it => it.copias > 0) : mapped;
     }
 
     if (entidad === 'activo_fijo') {
@@ -396,6 +441,13 @@ export class LabelService {
       const prodIds = [...new Set(lotes.map(l => Number(l.producto_id)).filter(Boolean))];
       const prods = prodIds.length ? this.vProductoRepo.query().whereIn('id', prodIds).all() : [];
       const prodById = new Map(prods.map(p => [Number(p.id), p]));
+      const dispPorLote = new Map();
+      if (copias_segun_stock && lotes.length) {
+        for (const q of this.quantRepo.query().whereIn('lote_id', lotes.map(l => l.id)).all()) {
+          const disp = Math.max(0, Number(q.cantidad || 0) - Number(q.cantidad_reservada || 0));
+          dispPorLote.set(Number(q.lote_id), (dispPorLote.get(Number(q.lote_id)) || 0) + disp);
+        }
+      }
 
       return lotes.map(l => {
         const p = prodById.get(Number(l.producto_id)) || {};
@@ -411,9 +463,9 @@ export class LabelService {
           lote: l.codigo || '',
           fecha_vencimiento: l.fecha_vencimiento || '',
           entrega: '',
-          copias: defaultCopies,
+          copias: copias_segun_stock ? Math.max(0, Math.floor(dispPorLote.get(Number(l.id)) || 0)) : defaultCopies,
         };
-      });
+      }).filter(it => !copias_segun_stock || it.copias > 0);
     }
 
     if (entidad === 'operacion_stock') {
@@ -442,7 +494,7 @@ export class LabelService {
     }
 
     const prods = this.vProductoRepo.query().whereIn('id', cleanIds).all();
-    return prods.map(p => {
+    const mappedProds = prods.map(p => {
       const pr = resolvePrecio(p);
       return {
         producto_id: p.id,
@@ -453,9 +505,12 @@ export class LabelService {
         ...pr,
         lote: '',
         entrega: '',
-        copias: defaultCopies,
+        copias: copias_segun_stock
+          ? Math.max(0, Math.floor(Number(p.stock_disponible ?? p.stock ?? 0)))
+          : defaultCopies,
       };
     });
+    return copias_segun_stock ? mappedProds.filter(it => it.copias > 0) : mappedProds;
   }
 
   generarEtiquetas({
@@ -467,6 +522,7 @@ export class LabelService {
     items = [],
     copias = 1,
     lista_precio_id = null,
+    copias_segun_stock = false,
   } = {}) {
     const tpl = plantilla
       ? plantilla
@@ -484,7 +540,7 @@ export class LabelService {
       throw err;
     }
 
-    const resolvedItems = this.resolveItemsForEntidad({ entidad, ids, items, copias, lista_precio_id });
+    const resolvedItems = this.resolveItemsForEntidad({ entidad, ids, items, copias, lista_precio_id, copias_segun_stock });
     if (resolvedItems.length === 0) {
       throw new Error('No hay ítems para generar etiquetas.');
     }
