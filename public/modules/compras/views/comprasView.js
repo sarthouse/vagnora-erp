@@ -22,6 +22,7 @@ import {
 } from '../../comercial/comprobanteFormHelper.js';
 import { navigate } from '../../../router.js';
 import { COMPROBANTES_AR, resolveLetraFiscalClient } from '../../../lib/comprobantesAr.js';
+import { renderContextTasksPanel } from '../../base/components/contextTasksTab.js';
 
 async function imprimirRemitoCompra(compraId, empresa) {
   const data = await api(`/api/compras/${compraId}`);
@@ -523,19 +524,34 @@ export async function renderCompraFormView({ id } = {}) {
 
     const tabs = (isEdit && c) ? [
       {
-        id: 'trazabilidad',
-        label: 'Trazabilidad y Pagos',
+        id: 'pagos',
+        label: 'Pagos',
         html: `
           <div id="cmp-pagos-card" class="card sx-02752b"></div>
-          ${renderComprobanteTrazabilidadCard({ doc: c, ops: opsCompra, pendingStates: ['Borrador'] })}
         `,
       },
-      ...((c.caracter === CARACTERES_DOCUMENTO.FISCAL || c.cae || c.afip_constatado) ? [{
-        id: 'arca',
-        label: 'ARCA',
-        badge: c.afip_constatado ? 'OK' : (c.cae ? 'CAE' : ''),
-        html: '<div id="cmp-arca-tab"></div>',
-      }] : []),
+      {
+        id: 'tareas',
+        label: 'Tareas',
+        html: '<div id="cmp-tareas-host"></div>',
+      },
+      {
+        id: 'auditoria',
+        label: 'Auditoría',
+        badge: c.afip_constatado ? 'OK' : (c.cae ? 'CAE' : undefined),
+        html: `
+          <div class="card mb-md">
+            <div class="card-header"><h3>Datos de auditoría</h3></div>
+            <div class="card-body">
+              <div><strong>Creado:</strong> ${esc(c.created_at ? String(c.created_at).replace('T', ' ').slice(0, 16) : '—')}${c.autor_nombre ? ` · ${esc(c.autor_nombre)}` : ''}</div>
+              <div><strong>Última modificación:</strong> ${esc(c.updated_at ? String(c.updated_at).replace('T', ' ').slice(0, 16) : '—')}${c.actualizado_por_nombre ? ` · ${esc(c.actualizado_por_nombre)}` : ''}</div>
+              ${c.asiento_id ? `<div><strong>Asiento de compra:</strong> <a href="/contabilidad" data-link class="link-primary">Asiento #${c.asiento_id}</a></div>` : ''}
+            </div>
+          </div>
+          ${renderComprobanteTrazabilidadCard({ doc: c, ops: opsCompra, pendingStates: ['Borrador'] })}
+          ${((c.caracter === CARACTERES_DOCUMENTO.FISCAL || c.cae || c.afip_constatado) ? '<div id="cmp-arca-tab"></div>' : '')}
+        `,
+      },
     ] : [];
 
     const actions = [
@@ -701,6 +717,12 @@ export async function renderCompraFormView({ id } = {}) {
             },
             onDone: () => renderCompraFormView({ id }),
           });
+
+          renderContextTasksPanel(root.querySelector('#cmp-tareas-host'), {
+            entidadTipo: 'compra',
+            entidadId: id,
+            titulo: c.numero || `Compra #${id}`,
+          }).catch(() => {});
         }
 
         if (editable) {

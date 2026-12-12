@@ -505,6 +505,7 @@ export async function renderContactoFormView({ id } = {}) {
   const tabs = [
     ...(isEdit ? [
       { id: 'cc', label: 'Cuenta Corriente', html: '<div id="con-cc-section"></div>' },
+      { id: 'comprobantes', label: 'Comprobantes', html: '<div id="con-comprobantes-section"></div>' },
       { id: 'imputaciones', label: 'Imputaciones', html: '<div id="con-imputaciones-section"></div>' },
       {
         id: 'crm_timeline',
@@ -886,13 +887,106 @@ export async function renderContactoFormView({ id } = {}) {
           columns: [
             { label: 'Fecha', render: m => esc(m.fecha) },
             { label: 'Comprobante', render: m => esc(m.tipo) },
-            { label: 'Número', render: m => `<strong>${esc(m.numero)}</strong>` },
+            {
+              label: 'Número',
+              render: m => {
+                const href = /Venta/.test(m.tipo) ? `/ventas/${m.id}` : (/Compra/.test(m.tipo) ? `/compras/${m.id}` : null);
+                const txt = `<strong>${esc(m.numero)}</strong>`;
+                return href && m.id ? `<a href="${href}" data-link class="link-primary">${txt}</a>` : txt;
+              },
+            },
             { label: 'Debe', align: 'right', render: m => m.debe > 0 ? fmtMoney(m.debe) : '—' },
             { label: 'Haber', align: 'right', render: m => m.haber > 0 ? fmtMoney(m.haber) : '—' },
             { label: 'Saldo', align: 'right', render: m => `<strong>${fmtMoney(m.saldo)}</strong>` },
           ],
         });
       }
+    }
+
+    const compBox = root.querySelector('#con-comprobantes-section');
+    if (compBox) {
+      (async () => {
+        const esCli = c.es_cliente || movsCliente.length > 0;
+        const esProv = c.es_proveedor || c.es_taller || movsProveedor.length > 0;
+        const asRows = (res) => (Array.isArray(res) ? res : (res?.items || []));
+        const [ventasRes, comprasRes, cobrosRes, pagosRes] = await Promise.all([
+          esCli ? api(`/api/ventas?contacto_id=${c.id}`).catch(() => []) : Promise.resolve([]),
+          esProv ? api(`/api/compras?contacto_id=${c.id}`).catch(() => []) : Promise.resolve([]),
+          esCli ? api(`/api/tesoreria/cobros?contacto_id=${c.id}`).catch(() => []) : Promise.resolve([]),
+          esProv ? api(`/api/tesoreria/pagos?contacto_id=${c.id}`).catch(() => []) : Promise.resolve([]),
+        ]);
+        const bloques = [];
+        if (esCli) {
+          bloques.push({
+            titulo: 'Ventas',
+            hostId: 'con-comp-ventas',
+            rows: asRows(ventasRes),
+            emptyText: 'Sin ventas registradas.',
+            columns: [
+              { label: 'Fecha', render: r => esc(r.fecha || '-') },
+              { label: 'Número', render: r => `<a href="/ventas/${r.id}" data-link class="link-primary"><strong>${esc(r.numero || ('#' + r.id))}</strong></a><div class="muted text-sm">${esc(r.tipo_comprobante || '')}</div>` },
+              { label: 'Estado', render: r => `<span class="badge badge-muted">${esc(r.estado || '-')}</span>` },
+              { label: 'Total', align: 'right', render: r => fmtMoney(r.total || 0) },
+              { label: 'Cobrado', align: 'right', render: r => fmtMoney(r.cobrado || 0) },
+              { label: 'Saldo', align: 'right', render: r => fmtMoney(r.saldo_pendiente ?? (Number(r.total || 0) - Number(r.cobrado || 0))) },
+            ],
+          });
+          bloques.push({
+            titulo: 'Cobros',
+            hostId: 'con-comp-cobros',
+            rows: asRows(cobrosRes),
+            emptyText: 'Sin cobros registrados.',
+            columns: [
+              { label: 'Fecha', render: r => esc(r.fecha || '-') },
+              { label: 'Comprobante', render: r => `<strong>${esc(r.numero || r.concepto || ('#' + r.id))}</strong>` },
+              { label: 'Método', render: r => esc(r.metodo || r.metodo_nombre || '-') },
+              { label: 'Monto', align: 'right', render: r => fmtMoney(r.monto || 0) },
+              { label: 'Estado', render: r => `<span class="badge badge-muted">${esc(r.estado || '-')}</span>` },
+            ],
+          });
+        }
+        if (esProv) {
+          bloques.push({
+            titulo: 'Compras',
+            hostId: 'con-comp-compras',
+            rows: asRows(comprasRes),
+            emptyText: 'Sin compras registradas.',
+            columns: [
+              { label: 'Fecha', render: r => esc(r.fecha || '-') },
+              { label: 'Número', render: r => `<a href="/compras/${r.id}" data-link class="link-primary"><strong>${esc(r.numero || ('#' + r.id))}</strong></a><div class="muted text-sm">${esc(r.tipo_comprobante || '')}</div>` },
+              { label: 'Estado', render: r => `<span class="badge badge-muted">${esc(r.estado || '-')}</span>` },
+              { label: 'Total', align: 'right', render: r => fmtMoney(r.total || 0) },
+              { label: 'Pagado', align: 'right', render: r => fmtMoney(r.pagado || 0) },
+              { label: 'Saldo', align: 'right', render: r => fmtMoney(r.saldo_pendiente ?? (Number(r.total || 0) - Number(r.pagado || 0))) },
+            ],
+          });
+          bloques.push({
+            titulo: 'Pagos',
+            hostId: 'con-comp-pagos',
+            rows: asRows(pagosRes),
+            emptyText: 'Sin pagos registrados.',
+            columns: [
+              { label: 'Fecha', render: r => esc(r.fecha || '-') },
+              { label: 'Comprobante', render: r => `<strong>${esc(r.numero || r.concepto || ('#' + r.id))}</strong>` },
+              { label: 'Método', render: r => esc(r.metodo || r.metodo_nombre || '-') },
+              { label: 'Monto', align: 'right', render: r => fmtMoney(r.monto || 0) },
+              { label: 'Estado', render: r => `<span class="badge badge-muted">${esc(r.estado || '-')}</span>` },
+            ],
+          });
+        }
+        compBox.innerHTML = bloques.length
+          ? bloques.map(b => `<div class="card mb-lg"><div class="card-header"><h2>${esc(b.titulo)}</h2></div><div id="${b.hostId}"></div></div>`).join('')
+          : '<p class="muted">Sin comprobantes para este contacto.</p>';
+        for (const b of bloques) {
+          renderDataTable(compBox.querySelector(`#${b.hostId}`), {
+            rows: b.rows,
+            selectable: false,
+            paginate: false,
+            emptyText: b.emptyText,
+            columns: b.columns,
+          });
+        }
+      })().catch((err) => toast(err?.message || 'No se pudieron cargar los comprobantes', true));
     }
 
     const impBox = root.querySelector('#con-imputaciones-section');

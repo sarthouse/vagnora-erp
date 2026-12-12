@@ -10,6 +10,7 @@ import { calcDocumentTotals, parseImpuestosIds, calcLineNet } from '../../comerc
 import { renderKpiStrip, renderFilterBar, renderDataTable, mountViewSchema, showConfirmModal, showFormModal, showPromptModal } from '../../../lib/engine/index.js';
 import { COMPROBANTES_AR, resolveComprobanteMeta, resolveLetraFiscalClient } from '../../../lib/comprobantesAr.js';
 import { ESTADOS_VENTA } from '../../../lib/stateMachine.js';
+import { renderContextTasksPanel } from '../../base/components/contextTasksTab.js';
 
 const DRAFT_VENTA_STATES = [ESTADOS_VENTA.BORRADOR, ESTADOS_VENTA.PRESUPUESTO];
 import {
@@ -621,26 +622,40 @@ export async function renderVentaFormView({ id } = {}) {
 
     const tabs = isEdit ? [
       {
-        id: 'trazabilidad',
-        label: 'Trazabilidad y Cobros',
+        id: 'cobros',
+        label: 'Cobros',
         html: `
-          ${renderComprobanteTrazabilidadCard({ doc: v, ops: opsVenta, pendingStates: DRAFT_VENTA_STATES })}
           <div class="card mb-md">
             <h3 class="ve-doc-sheet-title mb-sm">Cobro online con Mercado Pago</h3>
             <p class="muted text-sm">Generá un link de pago por el saldo de esta venta y compartilo con el cliente. Cuando paga, la acreditación aparece en Mercado Pago y se concilia contra esta venta.</p>
-            <div id="vta-mp-host">
-              ${v.mp_link_pago ? `<div class="ve-doc-extra-actions"><a class="btn btn-primary btn-sm" href="${esc(v.mp_link_pago)}" target="_blank" rel="noopener">Abrir link de pago</a> <button type="button" class="btn btn-sm" id="btn-vta-mp-copy">Copiar link</button> <button type="button" class="btn btn-sm" id="btn-vta-mp-nuevo">Generar uno nuevo</button></div>` : `<button type="button" class="btn btn-primary btn-sm" id="btn-vta-mp-crear">Generar link de pago</button>`}
-            </div>
+            <div id="vta-mp-host"></div>
           </div>
           <div id="vta-cobros-card" class="card sx-a005fc"></div>
         `,
       },
-      ...((v.caracter === CARACTERES_DOCUMENTO.FISCAL || v.cae) ? [{
-        id: 'arca',
-        label: 'ARCA',
-        badge: v.cae ? 'CAE' : 'Pendiente',
-        html: '<div id="vta-arca-tab"></div>',
-      }] : []),
+      {
+        id: 'tareas',
+        label: 'Tareas',
+        html: '<div id="vta-tareas-host"></div>',
+      },
+      {
+        id: 'auditoria',
+        label: 'Auditoría',
+        badge: v.cae ? 'CAE' : undefined,
+        html: `
+          <div class="card mb-md">
+            <div class="card-header"><h3>Datos de auditoría</h3></div>
+            <div class="card-body">
+              <div><strong>Creado:</strong> ${esc(v.created_at ? String(v.created_at).replace('T', ' ').slice(0, 16) : '—')}${v.autor_nombre ? ` · ${esc(v.autor_nombre)}` : ''}</div>
+              <div><strong>Última modificación:</strong> ${esc(v.updated_at ? String(v.updated_at).replace('T', ' ').slice(0, 16) : '—')}${v.actualizado_por_nombre ? ` · ${esc(v.actualizado_por_nombre)}` : ''}</div>
+              ${v.asiento_id ? `<div><strong>Asiento de venta:</strong> <a href="/contabilidad" data-link class="link-primary">Asiento #${v.asiento_id}</a></div>` : ''}
+              ${v.cmv_asiento_id ? `<div><strong>Asiento de CMV:</strong> <a href="/contabilidad" data-link class="link-primary">Asiento #${v.cmv_asiento_id}</a></div>` : ''}
+            </div>
+          </div>
+          ${renderComprobanteTrazabilidadCard({ doc: v, ops: opsVenta, pendingStates: DRAFT_VENTA_STATES })}
+          ${(v.caracter === CARACTERES_DOCUMENTO.FISCAL || v.cae) ? '<div id="vta-arca-tab"></div>' : ''}
+        `,
+      },
     ] : [];
 
     const saveVentaWithEstado = async (targetEstado, btnEl, lockLabel = 'Guardando...') => {
@@ -925,16 +940,39 @@ export async function renderVentaFormView({ id } = {}) {
           });
 
           const mpHost = root.querySelector('#vta-mp-host');
+          const saldoMp = Number(cobroBundle?.venta?.saldo_pendiente ?? v.saldo_pendiente ?? 0);
+          const puedeCobrarOnline = [ESTADOS_VENTA.CONFIRMADA, ESTADOS_VENTA.ENTREGADA].includes(v.estado);
+          const renderMpHost = async () => {
+            if (!mpHost) return;
+            const cuentasMp = await api('/api/mercadopago/cuentas').catch(() => []);
+            const selCuentas = (cuentasMp.length > 1)
+              ? `<label class="text-sm">Cuenta MP <select id="vta-mp-cuenta" aria-label="Cuenta de Mercado Pago para cobrar">${cuentasMp.map(cu => `<option value="${cu.id}" ${Number(cu.es_default) === 1 ? 'selected' : ''}>${esc(cu.nombre_cuenta || ('Cuenta #' + cu.id))}${Number(cu.es_default) === 1 ? ' (predeterminada)' : ''}</option>`).join('')}</select></label>`
+              : '';
+            if (!puedeCobrarOnline) {
+              mpHost.innerHTML = '<p class="muted text-sm">El link de pago está disponible cuando la venta esté confirmada o entregada.</p>';
+              return;
+            }
+            if (saldoMp <= 0.005) {
+              mpHost.innerHTML = `<p class="muted text-sm">Esta venta ya está cobrada: no hace falta un link de pago.${v.mp_link_pago ? ` <a href="${esc(v.mp_link_pago)}" target="_blank" rel="noopener" class="link-primary">Ver link generado</a> <button type="button" class="btn btn-sm" id="btn-vta-mp-quitar">Quitar link</button>` : ''}</p>`;
+              return;
+            }
+            mpHost.innerHTML = v.mp_link_pago
+              ? `<div class="ve-doc-extra-actions">${selCuentas}<a class="btn btn-primary btn-sm" href="${esc(v.mp_link_pago)}" target="_blank" rel="noopener">Abrir link de pago</a> <button type="button" class="btn btn-sm" id="btn-vta-mp-copy">Copiar link</button> <button type="button" class="btn btn-sm" id="btn-vta-mp-nuevo">Generar uno nuevo</button> <button type="button" class="btn btn-sm" id="btn-vta-mp-quitar">Quitar link</button></div>`
+              : `<div class="ve-doc-extra-actions">${selCuentas}<button type="button" class="btn btn-primary btn-sm" id="btn-vta-mp-crear">Generar link de pago</button></div>`;
+          };
+          renderMpHost().catch(() => {});
           const generarLinkMp = async (btnEl) => {
             await withButtonLock(btnEl, 'Generando link...', async () => {
               try {
-                const res = await api(`/api/mercadopago/ventas/${id}/crear-preferencia`, { method: 'POST', body: '{}' });
+                const cuentaId = mpHost?.querySelector('#vta-mp-cuenta')?.value;
+                const res = await api(`/api/mercadopago/ventas/${id}/crear-preferencia`, {
+                  method: 'POST',
+                  body: JSON.stringify(cuentaId ? { cuenta_id: Number(cuentaId) } : {}),
+                });
                 const link = res?.init_point || '';
                 v.mp_link_pago = link;
                 toast('Link de pago generado');
-                if (mpHost && link) {
-                  mpHost.innerHTML = `<div class="ve-doc-extra-actions"><a class="btn btn-primary btn-sm" href="${esc(link)}" target="_blank" rel="noopener">Abrir link de pago</a> <button type="button" class="btn btn-sm" id="btn-vta-mp-copy">Copiar link</button> <button type="button" class="btn btn-sm" id="btn-vta-mp-nuevo">Generar uno nuevo</button></div>`;
-                }
+                await renderMpHost();
               } catch (err) { toast(err.message, true); }
             });
           };
@@ -946,10 +984,25 @@ export async function renderVentaFormView({ id } = {}) {
                 await navigator.clipboard.writeText(v.mp_link_pago || '');
                 toast('Link de pago copiado');
               } catch { toast(v.mp_link_pago || '', true); }
+            } else if (btn.id === 'btn-vta-mp-quitar') {
+              await withButtonLock(btn, 'Quitando...', async () => {
+                try {
+                  await api(`/api/mercadopago/ventas/${id}/eliminar-link`, { method: 'POST', body: '{}' });
+                  v.mp_link_pago = '';
+                  toast('Link de pago quitado');
+                  await renderMpHost();
+                } catch (err) { toast(err.message, true); }
+              });
             } else if (btn.id === 'btn-vta-mp-crear' || btn.id === 'btn-vta-mp-nuevo') {
               await generarLinkMp(btn);
             }
           });
+
+          renderContextTasksPanel(root.querySelector('#vta-tareas-host'), {
+            entidadTipo: 'venta',
+            entidadId: id,
+            titulo: v.numero || `Venta #${id}`,
+          }).catch(() => {});
         }
 
         const refreshNumeroFromSeq = async () => {

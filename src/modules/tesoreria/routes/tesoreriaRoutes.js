@@ -44,7 +44,7 @@ const router = createRouter()
   }, { status: 200 })
   .get('/api/tesoreria/pagos/:id', ({ params }) => orNotFound(tesSvc.getPagoById(Number(params.id)), 'Pago no encontrado'))
   .del('/api/tesoreria/pagos/:id', ({ params }) => { tesSvc.deletePago(Number(params.id)); return { ok: true }; })
-  .get('/api/tesoreria/pagos', ({ query }) => tesSvc.listPagos({ cuenta_id: query.get('cuenta_id') || undefined, proveedor_id: query.get('proveedor_id') || undefined }))
+  .get('/api/tesoreria/pagos', ({ query }) => tesSvc.listPagos({ cuenta_id: query.get('cuenta_id') || undefined, contacto_id: query.get('contacto_id') || undefined, proveedor_id: query.get('proveedor_id') || query.get('contacto_id') || undefined }))
   .post('/api/tesoreria/pagos', ({ body, user }) => ({ id: tesSvc.createPago(body, user) }))
 
   // --- COBROS ---
@@ -62,7 +62,7 @@ const router = createRouter()
   }, { status: 200 })
   .get('/api/tesoreria/cobros/:id', ({ params }) => orNotFound(tesSvc.getCobroById(Number(params.id)), 'Cobro no encontrado'))
   .del('/api/tesoreria/cobros/:id', ({ params }) => { tesSvc.deleteCobro(Number(params.id)); return { ok: true }; })
-  .get('/api/tesoreria/cobros', ({ query }) => tesSvc.listCobros({ cuenta_id: query.get('cuenta_id') || undefined, cliente_id: query.get('cliente_id') || undefined }))
+  .get('/api/tesoreria/cobros', ({ query }) => tesSvc.listCobros({ cuenta_id: query.get('cuenta_id') || undefined, contacto_id: query.get('contacto_id') || undefined, cliente_id: query.get('cliente_id') || query.get('contacto_id') || undefined }))
   .post('/api/tesoreria/cobros', ({ body, user }) => ({ id: tesSvc.createCobro(body, user) }))
 
   // --- FLUJOS Y PROYECCIONES ---
