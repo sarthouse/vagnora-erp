@@ -150,7 +150,7 @@ export const NAV_GROUPS = [
       { href: '/configuracion', label: 'Ajustes de Empresa' },
       { href: '/config/afip', label: 'Facturación Electrónica (ARCA)', perm: 'sistema.config', moduleId: 'afip' },
       { href: '/config/comprobantes', label: 'Comprobantes y Secuencias', perm: 'sistema.config' },
-      { href: '/sistema/usuarios', label: 'Usuarios y Permisos', perm: 'sistema.config' },
+      { href: '/sistema/usuarios', label: 'Usuarios y Permisos', perm: 'sistema.usuarios' },
       { href: '/sistema/apps', label: 'Aplicaciones y Módulos', perm: 'sistema.config' },
       { href: '/sistema/importacion', label: 'Importación y Exportación', perm: 'sistema.config' },
       { href: '/sistema/integraciones', label: 'REST API y Webhooks', perm: 'sistema.config' },

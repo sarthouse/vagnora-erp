@@ -108,19 +108,21 @@ const DEFAULT_GRUPOS = [
   },
   {
     nombre: 'Operaciones',
-    descripcion: 'Producción, inventario y comercial',
+    descripcion: 'Producción, inventario, compras, ventas y contactos',
     permisos_json: JSON.stringify([
       'produccion.ver', 'produccion.editar',
       'inventario.ver', 'inventario.editar',
-      'comercial.ver', 'comercial.editar',
+      'contactos.ver', 'contactos.editar',
+      'compras.ver', 'compras.editar',
+      'ventas.ver', 'ventas.editar',
       'tesoreria.ver',
     ]),
     es_admin: 0,
   },
   {
     nombre: 'Consulta',
-    descripcion: 'Solo lectura en todos los módulos',
-    permisos_json: JSON.stringify(['produccion.ver', 'inventario.ver', 'comercial.ver', 'tesoreria.ver']),
+    descripcion: 'Solo lectura operativa (sin contabilidad, RRHH ni proyectos)',
+    permisos_json: JSON.stringify(['produccion.ver', 'inventario.ver', 'contactos.ver', 'compras.ver', 'ventas.ver', 'tesoreria.ver']),
     es_admin: 0,
   },
 ];
