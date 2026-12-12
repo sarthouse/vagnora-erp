@@ -5,10 +5,11 @@ import { showConfirmModal, renderSpreadsheetTable } from '../../../lib/engine/in
 
 export async function renderEtapasView() {
   const root = document.getElementById('app-view');
-  const [config, talleres, planCuentas] = await Promise.all([
+  const [config, talleres, planCuentas, tarifas] = await Promise.all([
     api('/api/config'),
     api('/api/contactos?es_taller=1').catch(() => []),
     api('/api/tesoreria/plan-cuentas').catch(() => []),
+    api('/api/taller-tarifas').catch(() => []),
   ]);
   const etapas = config.etapas || [];
   const cuentasEgreso = (planCuentas || []).filter(c => Number(c.activo) !== 0 && Number(c.imputable) !== 0 && (c.tipo === TIPOS_PLAN_CUENTA.EGRESO || c.tipo === TIPOS_PLAN_CUENTA.ACTIVO));
@@ -26,6 +27,16 @@ export async function renderEtapasView() {
         <h2>Etapas</h2>
       </div>
       <div id="etapas-sheet-host"></div>
+    </div>
+
+    <div class="card">
+      <div class="card-header">
+        <div>
+          <h2>Tarifas por taller</h2>
+          <span class="muted text-sm">Precio por unidad acordado con cada taller. Al crear una orden, la tarifa vigente queda guardada en la etapa.</span>
+        </div>
+      </div>
+      <div id="taller-tarifas-sheet-host"></div>
     </div>
   `;
 
@@ -124,6 +135,82 @@ export async function renderEtapasView() {
           }),
         });
         toast('Etapa actualizada');
+      } catch (err) {
+        toast(err.message, true);
+        throw err;
+      }
+    },
+  });
+
+  const buildTarifaPayload = (row) => ({
+    taller_id: row.taller_id ? Number(row.taller_id) : null,
+    etapa_id: row.etapa_id ? Number(row.etapa_id) : null,
+    precio_unidad: Number(row.precio_unidad || 0),
+    activo: Number(row.activo ?? 1) ? 1 : 0,
+  });
+
+  renderSpreadsheetTable(root.querySelector('#taller-tarifas-sheet-host'), {
+    rows: tarifas || [],
+    emptyText: 'Sin tarifas acordadas. Sin acuerdo se usa el Costo / u. de la etapa.',
+    compact: true,
+    defaultNewRow: () => ({
+      taller_id: null,
+      etapa_id: null,
+      precio_unidad: 0,
+      activo: 1,
+    }),
+    onCreateRow: async ({ row }) => {
+      if (!row.taller_id) return false;
+      try {
+        const res = await api('/api/taller-tarifas', { method: 'POST', body: JSON.stringify(buildTarifaPayload(row)) });
+        if (res?.id) row.id = res.id;
+        toast('Tarifa agregada');
+        return true;
+      } catch (err) {
+        toast(err.message, true);
+        throw err;
+      }
+    },
+    columns: [
+      {
+        key: 'taller_id',
+        label: 'Taller',
+        type: 'select',
+        options: [{ value: '', label: '-- Elegir taller --' }, ...talleres.map(t => ({ value: String(t.id), label: t.nombre }))],
+        getValue: (t) => (t.taller_id ? String(t.taller_id) : ''),
+        parse: (v) => (v ? Number(v) : null),
+        render: (t) => esc(t.taller_nombre || ''),
+      },
+      {
+        key: 'etapa_id',
+        label: 'Etapa',
+        type: 'select',
+        options: [{ value: '', label: 'Todas las etapas' }, ...etapas.map(et => ({ value: String(et.id), label: et.nombre }))],
+        getValue: (t) => (t.etapa_id ? String(t.etapa_id) : ''),
+        parse: (v) => (v ? Number(v) : null),
+        render: (t) => esc(t.etapa_nombre || 'Todas las etapas'),
+      },
+      { key: 'precio_unidad', label: 'Precio / u. ($)', type: 'number', min: 0, step: 0.01, align: 'right', nowrap: true, parse: (v) => Math.max(0, Number(v) || 0) },
+      { key: 'vigencia', label: 'Vigencia', type: 'readonly', render: (t) => `${esc(t.vigencia_desde || '…')} a ${esc(t.vigencia_hasta || 'actual')}` },
+      { key: 'activo', label: 'Activa', type: 'checkbox', align: 'center', getValue: (t) => (Number(t.activo) !== 0 ? 1 : 0), parse: (v) => (v ? 1 : 0) },
+    ],
+    onDeleteRow: async (t) => {
+      if (!(await showConfirmModal('¿Eliminar esta tarifa de taller?'))) return;
+      try {
+        await api(`/api/taller-tarifas/${t.id}`, { method: 'DELETE' });
+        toast('Tarifa eliminada');
+        await renderEtapasView();
+      } catch (err) {
+        toast(err.message, true);
+      }
+    },
+    onCellChange: async ({ row, key, value }) => {
+      try {
+        await api(`/api/taller-tarifas/${row.id}`, {
+          method: 'PUT',
+          body: JSON.stringify({ ...buildTarifaPayload(row), [key]: value }),
+        });
+        toast('Tarifa actualizada');
       } catch (err) {
         toast(err.message, true);
         throw err;

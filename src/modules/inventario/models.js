@@ -221,6 +221,7 @@ export const INVENTARIO_MODELS = {
       contacto_id: { type: 'INTEGER', references: 'contactos(id)', onDelete: 'RESTRICT' },
       referencia_tipo: { type: 'TEXT', default: '' },
       referencia_id: { type: 'INTEGER' },
+      orden_etapa_id: { type: 'INTEGER' },
       cmv_asiento_id: { type: 'INTEGER', references: 'asientos(id)', onDelete: 'SET NULL' },
       estado: { type: 'TEXT', notNull: true, default: 'Borrador' },
       motivo: { type: 'TEXT', default: '' },
@@ -234,6 +235,7 @@ export const INVENTARIO_MODELS = {
     indexes: [
       { name: 'idx_operaciones_stock_contacto', columns: ['contacto_id', 'fecha'] },
       { name: 'idx_operaciones_stock_ref', columns: ['referencia_tipo', 'referencia_id'] },
+      { name: 'idx_operaciones_stock_etapa', columns: ['orden_etapa_id', 'tipo', 'estado'] },
     ],
   },
 

@@ -10,10 +10,10 @@
 flowchart LR
     REC["Receta<br/>Insumos + Etapas + Ficha Tecnica"] --> PED["Pedido<br/>Demanda + pedido_insumos"]
     PED -->|"Lanzar OP"| OP["Orden de Produccion<br/>planificarDocumentosOrden"]
-    OP -->|"Stock disponible"| RT["remito_taller (Borrador)<br/>DEP-CENTRAL -> TALLER-EXT"]
+    OP -->|"Stock disponible (por etapa)"| RT["remito_taller (Borrador)<br/>DEP-CENTRAL -> TALLER-&lt;contacto&gt;"]
     OP -->|"Faltante"| OC["Orden de Compra (Borrador)<br/>Agrupada por proveedor"]
     OP --> ET["Etapa de Produccion<br/>Completada (stock_consumido=1)"]
-    ET -->|"Consumo"| CONS["Entrega confirmada<br/>TALLER-EXT / DEP-CENTRAL -> VIRT-PROD"]
+    ET -->|"Consumo"| CONS["Entrega confirmada<br/>Ubicación del taller / DEP-CENTRAL -> VIRT-PROD"]
     ET -->|"Merma > 0"| MERM["Ajuste confirmado<br/>VIRT-PROD -> VIRT-AJUSTE"]
     ET -->|"Taller + costo real"| CINT["Compra interna INT (Confirmado)<br/>+ Asiento automatico"]
     ET -->|"Todas completadas"| CIERRE["Ingreso a PROD-TERM<br/>ol.cantidad - mermasAcumuladas"]
@@ -46,12 +46,25 @@ stateDiagram-v2
     state "Etapa de Produccion (ETAPA_SM)" as ET {
         [*] --> Pendiente
         Pendiente --> En_Proceso : En Proceso
+        Pendiente --> Terminada : Aviso del taller
         Pendiente --> Completada
+        En_Proceso --> Terminada : Aviso del taller
+        Terminada --> Completada : Recepción conforme
+        Terminada --> En_Proceso : Vuelve al taller
         En_Proceso --> Completada
         En_Proceso --> Pendiente
         Completada --> [*] : Inmutable si stock_consumido = 1
     }
 ```
+
+### Producción a facón (etapas tercerizadas)
+
+- **Ubicación automática por taller:** cada contacto taller tiene su ubicación interna `TALLER-<contacto_id>` (se crea sola al asignarlo a una etapa). El stock en taller sigue siendo stock de la empresa, segregado por ubicación. `TALLER-EXT` queda como genérica legacy para etapas sin taller.
+- **Envío de insumos por Operaciones:** al crear la orden se planifica un remito `remito_taller` en Borrador **por etapa con taller** (`DEP-CENTRAL → TALLER-<id>`, vinculado con `orden_etapa_id`); el botón “Enviar insumos” de la etapa lo confirma y mueve el stock. Los insumos de etapas sin taller conservan el remito genérico legacy.
+- **Tarifa del taller:** `taller_tarifas` (taller × etapa/receta-etapa o genérica, con vigencia). Al crear la orden, la tarifa vigente se guarda como snapshot en `orden_etapas.tarifa_unidad`; al completar, el costo real por defecto es `tarifa × cantidad producida` y se imputa como compra interna. Sin acuerdo, se usa el `costo_unidad` de la etapa de origen.
+- **Aviso y recepción:** el taller (portal `/produccion/taller`, permiso `produccion.taller`, solo sus etapas) avisa `Terminada` con cantidad presentada/merma; eso emite `orden.etapa_terminada` y crea la tarea de recepción. La recepción interna (`Terminada → Completada`) fija aceptada/rechazada, consume el stock (primero desde la ubicación del taller, respetando los lotes enviados) e imputa el costo.
+- **Devolución de remanente:** traslado confirmado `TALLER-<id> → DEP-CENTRAL` vinculado a la etapa, con validación de saldo físico en la ubicación del taller. El saldo en taller por etapa es: enviado − consumido − devuelto.
+- **Eventos:** `orden.etapa_terminada`, `orden.etapa_completada` (crea la tarea de la etapa siguiente) y `orden.completada`, también como webhooks salientes.
 
 ---
 
@@ -60,7 +73,7 @@ stateDiagram-v2
 Principio rector: **el stock no se edita; se mueve**. Toda variación pasa por `operaciones_stock` y deja registro inmutable en `movimientos_stock`, actualizando `stock_quants` por ubicación y lote.
 
 ### Ubicaciones, Lotes y Reservas
-- **Físicas (`interna` / `dedicada`):** `DEP-CENTRAL`, `TALLER-EXT`, `PROD-TERM` (suman en `v_producto_stock.stock_fisico`).
+- **Físicas (`interna` / `dedicada`):** `DEP-CENTRAL`, `TALLER-EXT` (genérica legacy), `TALLER-<contacto_id>` (una por taller), `PROD-TERM` (suman en `v_producto_stock.stock_fisico`).
 - **Virtuales (`virtual`):** `VIRT-PROV` (origen compras), `VIRT-CLI` (destino ventas), `VIRT-PROD` (consumo en producción), `VIRT-AJUSTE` (ajustes y mermas).
 - **Unicidad de quants y lotes:** `stock_quants` garantiza unicidad por `(producto_id, ubicacion_id, COALESCE(lote_id, 0), lote)` (`idx_quants_prod_ubic_lote_uniq`). Los lotes registran `fecha_vencimiento` y, cuando `requiere_lote = 1`, `confirmarOperacionStock` exige lote válido y verifica saldo suficiente (`cantidad >= reqQty`) por lote y ubicación de origen antes de confirmar salidas (`entrega`, `remito_taller`, `traslado`).
 - **Reservas reales (`cantidad_reservada`):** las salidas en `Borrador` y consumos pendientes de OP actualizan `stock_quants.cantidad_reservada` (`reconciliarReservasStock`), exponiendo **Físico**, **Reservado**, **Disponible** (`Físico - Reservado`) y **Próximo** en `/inventario` y `/inventario/flujo-stock`.

@@ -35,6 +35,7 @@ export const ESTADOS_ORDEN = Object.freeze({
 export const ESTADOS_ETAPA = Object.freeze({
   PENDIENTE: 'Pendiente',
   EN_PROCESO: 'En Proceso',
+  TERMINADA: 'Terminada',
   COMPLETADA: 'Completada',
 });
 

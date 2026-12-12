@@ -292,7 +292,7 @@ export class OperacionStockService {
     this.domainBus = bus;
   }
 
-  listOperacionesStock({ tipo, estado, contacto_id, pagination = null } = {}) {
+  listOperacionesStock({ tipo, estado, contacto_id, orden_etapa_id, referencia_tipo, referencia_id, pagination = null } = {}) {
     const q = this.operacionStockRepo.query('os')
       .select(
         'os.*',
@@ -308,6 +308,9 @@ export class OperacionStockService {
     if (tipo) q.where('os.tipo', tipo);
     if (estado) q.where('os.estado', estado);
     if (contacto_id) q.where('os.contacto_id', Number(contacto_id));
+    if (orden_etapa_id) q.where('os.orden_etapa_id', Number(orden_etapa_id));
+    if (referencia_tipo) q.where('os.referencia_tipo', referencia_tipo);
+    if (referencia_id) q.where('os.referencia_id', Number(referencia_id));
     q.orderBy('os.fecha', 'DESC').orderBy('os.id', 'DESC');
 
     if (pagination) {
@@ -429,7 +432,7 @@ export class OperacionStockService {
   }
   if (!destId) {
     if (tipo === TIPOS_OPERACION_STOCK.RECEPCION) destId = getUbicacionIdByCodigo('DEP-CENTRAL');
-    else if (tipo === TIPOS_OPERACION_STOCK.REMITO_TALLER) destId = getUbicacionIdByCodigo('TALLER-EXT');
+    else if (tipo === TIPOS_OPERACION_STOCK.REMITO_TALLER) destId = (b.contacto_id ? getUbicacionIdByCodigo(`TALLER-${Number(b.contacto_id)}`) : null) || getUbicacionIdByCodigo('TALLER-EXT');
     else if (tipo === TIPOS_OPERACION_STOCK.ENTREGA) destId = getUbicacionIdByCodigo('VIRT-CLI');
   }
 
@@ -479,6 +482,7 @@ export class OperacionStockService {
       contacto_id: b.contacto_id ? Number(b.contacto_id) : null,
       referencia_tipo: (b.referencia_tipo || '').trim(),
       referencia_id: b.referencia_id ? Number(b.referencia_id) : null,
+      orden_etapa_id: b.orden_etapa_id ? Number(b.orden_etapa_id) : null,
       estado,
       motivo: (b.motivo || '').trim(),
       observaciones: (b.observaciones || '').trim(),

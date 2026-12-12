@@ -307,6 +307,26 @@ export function registerDomainSubscribers() {
     if (result) result.venta_id = ventaId;
   }, { id: 'proyecto.facturar_horas:crear_venta', priority: 20 });
 
+  domainBus.on('orden.etapa_terminada', ({ orden, etapa, user = null }) => {
+    if (!orden?.id || !etapa?.id || !etapa.taller_id) return;
+    defaultTareaService.createTarea({
+      titulo: `Recepcionar etapa "${etapa.nombre}" · ${orden.codigo || orden.id}`,
+      prioridad: 'Alta',
+      referencia_tipo: REFERENCIAS_TIPO.ORDEN_PRODUCCION,
+      referencia_id: Number(orden.id),
+    }, user);
+  }, { id: 'orden.etapa_terminada:crear_tarea_recepcion', priority: 30 });
+
+  domainBus.on('orden.etapa_completada', ({ orden, siguiente_etapa, user = null }) => {
+    if (!orden?.id || !siguiente_etapa?.id) return;
+    defaultTareaService.createTarea({
+      titulo: `Iniciar etapa "${siguiente_etapa.nombre}" · ${orden.codigo || orden.id}`,
+      prioridad: 'Media',
+      referencia_tipo: REFERENCIAS_TIPO.ORDEN_PRODUCCION,
+      referencia_id: Number(orden.id),
+    }, user);
+  }, { id: 'orden.etapa_completada:crear_tarea_siguiente', priority: 30 });
+
   domainBus.on('orden.atrasada', ({ orden, proyecto_id = null, user = null }) => {
     if (!orden?.id) return;
     defaultTareaService.createTarea({

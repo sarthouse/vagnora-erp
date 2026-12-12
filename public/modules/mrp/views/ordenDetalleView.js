@@ -440,7 +440,7 @@ export async function renderOrdenDetalleView({ id }) {
               const bloqueada = Boolean(e.depende_de_orden_etapa_id && e.depende_de_estado !== 'Completada');
               return bloqueada
                 ? `<span class="badge badge-muted" title="Esperando ${esc(e.depende_de_nombre)}">Bloqueada</span>`
-                : `<span class="badge ${e.estado === ESTADOS_ETAPA.COMPLETADA ? 'badge-ok' : e.estado === ESTADOS_ETAPA.EN_PROCESO ? 'badge-warn' : 'badge-muted'}">${esc(e.estado)}</span>`;
+                : `<span class="badge ${e.estado === ESTADOS_ETAPA.COMPLETADA ? 'badge-ok' : e.estado === ESTADOS_ETAPA.TERMINADA ? 'badge-info' : e.estado === ESTADOS_ETAPA.EN_PROCESO ? 'badge-warn' : 'badge-muted'}">${esc(e.estado)}</span>`;
             },
           },
           {
@@ -454,10 +454,15 @@ export async function renderOrdenDetalleView({ id }) {
         ],
         extraActions: (e) => {
           const bloqueada = Boolean(e.depende_de_orden_etapa_id && e.depende_de_estado !== 'Completada');
+          const esTaller = Number(e.taller_id) > 0;
+          const saldoTallerPositivo = (e.saldo_en_taller || []).some(s => Number(s.saldo) > 0);
           return `
             ${e.compra_id ? `<a href="/compras/${e.compra_id}" data-link class="badge badge-ok" title="Compra ${esc(e.compra_numero || '#' + e.compra_id)}">${esc(e.compra_numero || '#' + e.compra_id)}</a>` : ''}
             ${e.estado === ESTADOS_ETAPA.PENDIENTE ? renderActionBtn({ icon: 'play', title: 'Iniciar etapa', attrs: { class: 'btn btn-icon btn-estado-etapa', 'data-etapa-id': e.id, 'data-estado': 'En Proceso' }, disabled: bloqueada }) : ''}
-            ${e.estado !== ESTADOS_ETAPA.COMPLETADA ? renderActionBtn({ icon: 'check', title: 'Completar etapa', variant: 'primary', attrs: { class: 'btn btn-icon btn-icon-primary btn-estado-etapa', 'data-etapa-id': e.id, 'data-estado': 'Completada' }, disabled: bloqueada }) : ''}
+            ${esTaller && e.estado !== ESTADOS_ETAPA.COMPLETADA ? renderActionBtn({ icon: 'send', title: 'Enviar insumos al taller', attrs: { class: 'btn btn-icon btn-etapa-enviar', 'data-etapa-id': e.id } }) : ''}
+            ${esTaller && e.estado === ESTADOS_ETAPA.TERMINADA ? renderActionBtn({ icon: 'receive', title: 'Recepcionar etapa terminada', variant: 'success', attrs: { class: 'btn btn-icon btn-etapa-recepcionar', 'data-etapa-id': e.id } }) : ''}
+            ${esTaller && saldoTallerPositivo ? renderActionBtn({ icon: 'history', title: 'Devolver remanente del taller', attrs: { class: 'btn btn-icon btn-etapa-devolver', 'data-etapa-id': e.id } }) : ''}
+            ${e.estado !== ESTADOS_ETAPA.COMPLETADA && e.estado !== ESTADOS_ETAPA.TERMINADA ? renderActionBtn({ icon: 'check', title: 'Completar etapa', variant: 'primary', attrs: { class: 'btn btn-icon btn-icon-primary btn-estado-etapa', 'data-etapa-id': e.id, 'data-estado': 'Completada' }, disabled: bloqueada }) : ''}
           `;
         },
         onCellChange: async ({ row }) => {
@@ -489,6 +494,121 @@ export async function renderOrdenDetalleView({ id }) {
           } catch (err) {
             toast(err.message, true);
           }
+        });
+      });
+
+      container.querySelectorAll('.btn-etapa-enviar').forEach(btn => {
+        btn.addEventListener('click', async () => {
+          const eid = btn.dataset.etapaId;
+          const etapaRow = etapas.find(x => String(x.id) === String(eid));
+          if (!(await showConfirmModal(`¿Enviar los insumos de la etapa "${etapaRow?.nombre || ''}" al taller? El stock sale de Depósito Central.`))) return;
+          try {
+            const res = await api(`/api/orden-etapas/${eid}/enviar-insumos`, { method: 'POST', body: JSON.stringify({}) });
+            toast(res.ya_confirmada ? 'Los insumos de esta etapa ya estaban enviados' : 'Insumos enviados al taller');
+            await renderOrdenDetalleView({ id });
+          } catch (err) {
+            toast(err.message, true);
+          }
+        });
+      });
+
+      container.querySelectorAll('.btn-etapa-recepcionar').forEach(btn => {
+        btn.addEventListener('click', () => {
+          const eid = btn.dataset.etapaId;
+          const etapaRow = etapas.find(x => String(x.id) === String(eid));
+          if (!etapaRow) return;
+          const producidaSugerida = Math.max(0, Number(etapaRow.cantidad_presentada || 0) - Number(etapaRow.cantidad_merma || 0) - Number(etapaRow.cantidad_rechazada || 0));
+          createModal({
+            title: `Recepcionar etapa · ${etapaRow.nombre}`,
+            size: 'sm',
+            bodyHtml: `
+              <form id="form-recepcion-etapa" class="form-grid">
+                <label><span>Cantidad aceptada</span><input type="number" name="cantidad_producida" min="0" step="1" value="${esc(producidaSugerida)}" /></label>
+                <label><span>Cantidad rechazada</span><input type="number" name="cantidad_rechazada" min="0" step="1" value="${esc(etapaRow.cantidad_rechazada || 0)}" /></label>
+                <label><span>Merma</span><input type="number" name="cantidad_merma" min="0" step="1" value="${esc(etapaRow.cantidad_merma || 0)}" /></label>
+                <label class="full"><span>Observaciones</span><textarea name="notas" rows="2">${esc(etapaRow.notas || '')}</textarea></label>
+              </form>
+            `,
+            footerHtml: `
+              <div class="actions">
+                <button type="button" class="btn" data-ve-cancel>Cancelar</button>
+                <button type="submit" form="form-recepcion-etapa" class="btn btn-primary">Confirmar recepción</button>
+              </div>
+            `,
+            onMount: (el, cleanup) => {
+              el.querySelector('[data-ve-cancel]')?.addEventListener('click', cleanup);
+              el.querySelector('#form-recepcion-etapa')?.addEventListener('submit', async (ev) => {
+                ev.preventDefault();
+                const fd = new FormData(ev.target);
+                try {
+                  await api(`/api/orden-etapas/${eid}/recepcionar`, {
+                    method: 'POST',
+                    body: JSON.stringify({
+                      cantidad_producida: Number(fd.get('cantidad_producida') || 0),
+                      cantidad_rechazada: Number(fd.get('cantidad_rechazada') || 0),
+                      cantidad_merma: Number(fd.get('cantidad_merma') || 0),
+                      notas: String(fd.get('notas') || ''),
+                    }),
+                  });
+                  toast('Etapa recepcionada y completada');
+                  cleanup();
+                  await renderOrdenDetalleView({ id });
+                } catch (err) {
+                  toast(err.message, true);
+                }
+              });
+            },
+          });
+        });
+      });
+
+      container.querySelectorAll('.btn-etapa-devolver').forEach(btn => {
+        btn.addEventListener('click', () => {
+          const eid = btn.dataset.etapaId;
+          const etapaRow = etapas.find(x => String(x.id) === String(eid));
+          const saldos = (etapaRow?.saldo_en_taller || []).filter(s => Number(s.saldo) > 0);
+          if (!etapaRow || !saldos.length) return;
+          createModal({
+            title: `Devolver remanente · ${etapaRow.nombre}`,
+            size: 'md',
+            bodyHtml: `
+              <form id="form-devolver-etapa" class="form-grid">
+                ${saldos.map((s, idx) => `
+                  <input type="hidden" name="producto_${idx}" value="${esc(s.producto_id)}" />
+                  <label class="full">
+                    <span>${esc(s.producto_nombre || `Producto #${s.producto_id}`)} (en taller: ${fmtNum(s.saldo)})</span>
+                    <input type="number" name="cantidad_${idx}" min="0" step="0.0001" value="${esc(s.saldo)}" />
+                  </label>
+                `).join('')}
+              </form>
+            `,
+            footerHtml: `
+              <div class="actions">
+                <button type="button" class="btn" data-ve-cancel>Cancelar</button>
+                <button type="submit" form="form-devolver-etapa" class="btn btn-primary">Confirmar devolución</button>
+              </div>
+            `,
+            onMount: (el, cleanup) => {
+              el.querySelector('[data-ve-cancel]')?.addEventListener('click', cleanup);
+              el.querySelector('#form-devolver-etapa')?.addEventListener('submit', async (ev) => {
+                ev.preventDefault();
+                const fd = new FormData(ev.target);
+                const lineas = saldos.map((s, idx) => ({
+                  producto_id: Number(s.producto_id),
+                  cantidad: Number(fd.get(`cantidad_${idx}`) || 0),
+                  udm: 'unidades',
+                })).filter(l => l.cantidad > 0);
+                try {
+                  await api(`/api/orden-etapas/${eid}/devolver-remanente`, { method: 'POST', body: JSON.stringify({ lineas }) });
+                  toast('Remanente devuelto a Depósito Central');
+                  cleanup();
+                  await renderOrdenDetalleView({ id });
+                } catch (err) {
+                  toast(err.message, true);
+                }
+              });
+            },
+          });
         });
       });
     },

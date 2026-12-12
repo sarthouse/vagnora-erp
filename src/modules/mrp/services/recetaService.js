@@ -153,6 +153,7 @@ function cloneDefaultEtapasToReceta(recetaId) {
   for (const d of defaults) {
     const newId = recetaEtapaRepo.create({
       receta_id: recetaId,
+      etapa_config_id: d.id,
       nombre: d.nombre,
       descripcion: d.descripcion || '',
       orden: d.orden,
@@ -340,9 +341,10 @@ export function deleteReceta(id) {
   return recetaRepo.delete(id);
 }
 
-export function addRecetaEtapa(recetaId, { nombre, descripcion = '', orden, dias_estimados, costo_unidad, taller_id, plan_cuenta_id, depende_de_id, imagen_data = '' }) {
+export function addRecetaEtapa(recetaId, { nombre, descripcion = '', orden, dias_estimados, costo_unidad, taller_id, plan_cuenta_id, depende_de_id, imagen_data = '', etapa_config_id = null }) {
   return recetaEtapaRepo.create({
     receta_id: recetaId,
+    etapa_config_id: etapa_config_id ? Number(etapa_config_id) : null,
     nombre: nombre.trim(),
     descripcion: String(descripcion || '').trim(),
     orden: Number(orden) || 1,

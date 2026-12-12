@@ -20,20 +20,25 @@ export const ORDEN_SM = createStateMachine({
 }, { label: 'Orden de Producción' });
 
 export const ETAPA_SM = createStateMachine({
-  [ESTADOS_ETAPA.PENDIENTE]: [ESTADOS_ETAPA.EN_PROCESO, ESTADOS_ETAPA.COMPLETADA],
-  [ESTADOS_ETAPA.EN_PROCESO]: [ESTADOS_ETAPA.COMPLETADA, ESTADOS_ETAPA.PENDIENTE],
+  [ESTADOS_ETAPA.PENDIENTE]: [ESTADOS_ETAPA.EN_PROCESO, ESTADOS_ETAPA.TERMINADA, ESTADOS_ETAPA.COMPLETADA],
+  [ESTADOS_ETAPA.EN_PROCESO]: [ESTADOS_ETAPA.COMPLETADA, ESTADOS_ETAPA.PENDIENTE, ESTADOS_ETAPA.TERMINADA],
+  [ESTADOS_ETAPA.TERMINADA]: [ESTADOS_ETAPA.COMPLETADA, ESTADOS_ETAPA.EN_PROCESO],
   [ESTADOS_ETAPA.COMPLETADA]: [],
 }, { label: 'Etapa de Producción' });
 import { getEmpresaConfig, resolveNumeroDocumento } from '../../base/services/configService.js';
 import { getActiveRecetaForPlantilla } from './recetaService.js';
 import { getInventarioResumen, reconciliarReservasStock } from '../../inventario/services/inventarioService.js';
-import { anularOperacionStock, deleteOperacionStock } from '../../inventario/services/operacionStockService.js';
+import { anularOperacionStock, deleteOperacionStock, createOperacionStock, confirmarOperacionStock } from '../../inventario/services/operacionStockService.js';
+import { domainBus } from '../../../core/eventBus.js';
 import { createCompra, deleteCompra } from '../../compras/services/compraService.js';
 import {
   explodeRecetaLineForOrden,
   planificarDocumentosOrden,
   consumirInsumosEtapa,
   registrarMermaEtapa,
+  ensureUbicacionTaller,
+  devolverRemanenteEtapa as devolverRemanenteEtapaHelper,
+  resumenStockTallerEtapa,
 } from './produccionStockHelper.js';
 import {
   getIngresadoPorOrdenMap,
@@ -111,6 +116,7 @@ export class ProduccionService {
     operacionStockLineaRepo: oslRepo = operacionStockLineaRepo,
     compraService = null,
     operacionStockService = null,
+    tallerTarifaRepo = null,
   } = {}) {
     this.ordenRepo = oRepo;
     this.ordenEtapaRepo = oeRepo;
@@ -131,6 +137,80 @@ export class ProduccionService {
     this.operacionStockLineaRepo = oslRepo;
     this.compraService = compraService;
     this.operacionStockService = operacionStockService;
+    this.tallerTarifaRepo = tallerTarifaRepo || new BaseRepository({ model: MODELS.taller_tarifas });
+  }
+
+  /** Tarifa por unidad acordada con un taller para una etapa (con vigencia). 0 si no hay acuerdo. */
+  resolverTarifaTaller({ taller_id = null, etapa_id = null, receta_etapa_id = null, fecha = '' } = {}) {
+    if (!taller_id) return 0;
+    const periodo = String(fecha || '').slice(0, 7);
+    const candidatas = this.tallerTarifaRepo.query()
+      .where('taller_id', Number(taller_id))
+      .all()
+      .filter(t => Number(t.activo ?? 1) === 1)
+      .filter(t => {
+        const desde = String(t.vigencia_desde || '').slice(0, 7) || '0000-00';
+        const hasta = String(t.vigencia_hasta || '').slice(0, 7) || '9999-99';
+        return !periodo || (desde <= periodo && periodo <= hasta);
+      });
+    const prioridad = (t) => {
+      if (receta_etapa_id && Number(t.receta_etapa_id || 0) === Number(receta_etapa_id)) return 3;
+      if (etapa_id && Number(t.etapa_id || 0) === Number(etapa_id)) return 2;
+      if (!t.receta_etapa_id && !t.etapa_id) return 1;
+      return 0;
+    };
+    const elegida = candidatas
+      .filter(t => prioridad(t) > 0)
+      .sort((a, b) => prioridad(b) - prioridad(a)
+        || String(b.vigencia_desde || '').localeCompare(String(a.vigencia_desde || '')))[0];
+    return Math.max(0, Number(elegida?.precio_unidad || 0));
+  }
+
+  listTarifasTaller(tallerId = null) {
+    const q = this.tallerTarifaRepo.query('tt')
+      .select('tt.*', "COALESCE(c.nombre, '') as taller_nombre", "COALESCE(ec.nombre, '') as etapa_nombre", "COALESCE(re.nombre, '') as receta_etapa_nombre")
+      .leftJoin('contactos', 'c', 'c.id', 'tt.taller_id')
+      .leftJoin('etapas_config', 'ec', 'ec.id', 'tt.etapa_id')
+      .leftJoin('receta_etapas', 're', 're.id', 'tt.receta_etapa_id')
+      .orderBy('tt.id', 'DESC');
+    if (tallerId) q.where('tt.taller_id', Number(tallerId));
+    return q.all();
+  }
+
+  _payloadTarifaTaller(b = {}, ex = null) {
+    const payload = {
+      taller_id: b.taller_id !== undefined ? Number(b.taller_id || 0) : Number(ex?.taller_id || 0),
+      etapa_id: b.etapa_id !== undefined ? (b.etapa_id ? Number(b.etapa_id) : null) : (ex?.etapa_id || null),
+      receta_etapa_id: b.receta_etapa_id !== undefined ? (b.receta_etapa_id ? Number(b.receta_etapa_id) : null) : (ex?.receta_etapa_id || null),
+      precio_unidad: Math.max(0, Number(b.precio_unidad !== undefined ? b.precio_unidad : ex?.precio_unidad || 0)),
+      vigencia_desde: String(b.vigencia_desde !== undefined ? b.vigencia_desde : ex?.vigencia_desde || '').slice(0, 7),
+      vigencia_hasta: String(b.vigencia_hasta !== undefined ? b.vigencia_hasta : ex?.vigencia_hasta || '').slice(0, 7),
+      activo: b.activo !== undefined ? (Number(b.activo) ? 1 : 0) : Number(ex?.activo ?? 1),
+    };
+    if (!payload.taller_id) throw new Error('El taller es obligatorio.');
+    if (payload.vigencia_hasta && payload.vigencia_desde && payload.vigencia_hasta < payload.vigencia_desde) {
+      throw new Error('La vigencia hasta no puede ser anterior a la vigencia desde.');
+    }
+    return payload;
+  }
+
+  createTarifaTaller(b = {}, user = null) {
+    const payload = this._payloadTarifaTaller(b);
+    this.tallerTarifaRepo.validate(payload);
+    const id = this.tallerTarifaRepo.create(payload, user);
+    return this.tallerTarifaRepo.findById(id);
+  }
+
+  updateTarifaTaller(id, b = {}, user = null) {
+    const ex = this.tallerTarifaRepo.findById(Number(id));
+    if (!ex) return false;
+    const payload = this._payloadTarifaTaller(b, ex);
+    this.tallerTarifaRepo.validate(payload, { partial: true });
+    return this.tallerTarifaRepo.update(Number(id), payload, user);
+  }
+
+  deleteTarifaTaller(id) {
+    return this.tallerTarifaRepo.delete(Number(id));
   }
 
   listOrdenes({ pagination = null, customFields = null } = {}) {
@@ -230,7 +310,7 @@ export class ProduccionService {
 
   if (recetaId) {
     const rLineas = recetaLineaRepo.query('rl')
-      .select("rl.*, p.plantilla_id as prod_plantilla_id, p.nombre as producto_nombre, pt.tipo as producto_tipo, pt.udm, p.stock, COALESCE(re.nombre, ec.nombre, 'General') as etapa_nombre, COALESCE(c.nombre, '') as proveedor_nombre, COALESCE(re.orden, ec.orden, 999) as etapa_orden")
+      .select("rl.*, p.plantilla_id as prod_plantilla_id, p.nombre as producto_nombre, pt.tipo as producto_tipo, pt.udm, p.stock, COALESCE(re.nombre, ec.nombre, 'General') as etapa_nombre, COALESCE(c.nombre, '') as proveedor_nombre, COALESCE(re.orden, ec.orden, 999) as etapa_orden, COALESCE(re.taller_id, ec.taller_id) as taller_id_origen")
       .innerJoin('v_productos', 'p', 'p.id', 'rl.producto_id')
       .innerJoin('v_plantillas', 'pt', 'pt.id', 'p.plantilla_id')
       .leftJoin('receta_etapas', 're', 're.id', 'rl.receta_etapa_id')
@@ -243,9 +323,15 @@ export class ProduccionService {
         return String(a.producto_nombre || '').localeCompare(String(b.producto_nombre || ''));
       });
 
+    const etapaInstPorReceta = new Map(etapas.filter(e => e.receta_etapa_id).map(e => [Number(e.receta_etapa_id), e]));
+    const etapaInstPorConfig = new Map(etapas.filter(e => e.etapa_id).map(e => [Number(e.etapa_id), e]));
+
     for (const l of rLineas) {
       usedPlantillasOrProds.add(`plt:${l.prod_plantilla_id}`);
       const exploded = explodeRecetaLineForOrden(l, lineas, l.udm);
+      const etapaInst = (l.receta_etapa_id && etapaInstPorReceta.get(Number(l.receta_etapa_id)))
+        || (l.etapa_id && etapaInstPorConfig.get(Number(l.etapa_id)))
+        || null;
       for (const item of exploded) {
         usedPlantillasOrProds.add(item.producto_id);
         insumosPorEtapa.push({
@@ -253,6 +339,9 @@ export class ProduccionService {
           producto_nombre: item.producto_nombre,
           producto_tipo: l.producto_tipo,
           etapa_id: l.etapa_id,
+          receta_etapa_id: l.receta_etapa_id || null,
+          orden_etapa_id: etapaInst?.id || null,
+          taller_id: etapaInst?.taller_id || l.taller_id_origen || null,
           etapa_nombre: l.etapa_nombre,
           proveedor_nombre: l.proveedor_nombre,
           cantidad_requerida: item.qty,
@@ -263,7 +352,30 @@ export class ProduccionService {
     }
   }
 
-  const opIds = operacionStockRepo.query().select('id').where('referencia_tipo', REFERENCIAS_TIPO.ORDEN).where('referencia_id', id).all().map(o => o.id);
+  const opsDeOrden = operacionStockRepo.query()
+    .where('referencia_tipo', REFERENCIAS_TIPO.ORDEN)
+    .where('referencia_id', id)
+    .orderBy('id', 'DESC')
+    .all();
+  for (const e of etapas) {
+    e.remitos = opsDeOrden
+      .filter(op => op.orden_etapa_id && Number(op.orden_etapa_id) === Number(e.id))
+      .map(op => ({
+        id: op.id,
+        numero: op.numero,
+        tipo: op.tipo,
+        estado: op.estado,
+        fecha: op.fecha,
+        contacto_id: op.contacto_id,
+        ubicacion_origen_id: op.ubicacion_origen_id,
+        ubicacion_destino_id: op.ubicacion_destino_id,
+      }));
+    e.saldo_en_taller = resumenStockTallerEtapa(e.id).map(r => ({
+      ...r,
+      producto_nombre: insumosPorEtapa.find(i => Number(i.producto_id) === Number(r.producto_id))?.producto_nombre || '',
+    }));
+  }
+  const opIds = opsDeOrden.map(o => o.id);
   const movLegacy = movimientoStockRepo.query('ms')
     .select('ms.*, p.nombre as producto_nombre, pt.udm')
     .innerJoin('productos', 'p', 'p.id', 'ms.producto_id')
@@ -360,7 +472,18 @@ export class ProduccionService {
     const etapaIdMap = new Map();
     for (const ec of etapasSource) {
       const win = windows.get(ec.id) || { inicio: fechaInicio, fin: addDaysISO(fechaInicio, 1) };
-      const costoEst = Number(((Number(ec.costo_unidad) || 0) * totalCantidadOrden).toFixed(2));
+      const tallerDelOrigen = ec.taller_id ? Number(ec.taller_id) : null;
+      // Tarifa del taller vigente a la fecha de inicio, con snapshot en la etapa;
+      // sin acuerdo, se usa el costo por unidad de la etapa de origen.
+      const tarifaAcordada = tallerDelOrigen ? this.resolverTarifaTaller({
+        taller_id: tallerDelOrigen,
+        etapa_id: usingRecetaEtapas ? (ec.etapa_config_id || null) : ec.id,
+        receta_etapa_id: usingRecetaEtapas ? ec.id : null,
+        fecha: fechaInicio,
+      }) : 0;
+      const tarifaUnidad = tarifaAcordada > 0 ? tarifaAcordada : (Number(ec.costo_unidad) || 0);
+      const costoEst = Number((tarifaUnidad * totalCantidadOrden).toFixed(2));
+      if (tallerDelOrigen) ensureUbicacionTaller(tallerDelOrigen);
       const newEtapaId = ordenEtapaRepo.create({
         orden_id: ordenId,
         etapa_id: usingRecetaEtapas ? null : ec.id,
@@ -375,6 +498,7 @@ export class ProduccionService {
         fecha_fin_est: win.fin,
         costo_estimado: costoEst,
         costo_real: costoEst,
+        tarifa_unidad: tarifaUnidad,
         cantidad_objetivo: totalCantidadOrden,
       });
       etapaIdMap.set(ec.id, newEtapaId);
@@ -433,26 +557,58 @@ export class ProduccionService {
   }
   ETAPA_SM.assertTransition(etapa.estado, newEstado, { allowSame: true });
 
-  if ((newEstado === ESTADOS_ETAPA.EN_PROCESO || newEstado === ESTADOS_ETAPA.COMPLETADA) && etapa.depende_de_orden_etapa_id) {
+  if ((newEstado === ESTADOS_ETAPA.EN_PROCESO || newEstado === ESTADOS_ETAPA.TERMINADA || newEstado === ESTADOS_ETAPA.COMPLETADA) && etapa.depende_de_orden_etapa_id) {
     const pred = ordenEtapaRepo.query().select('id, nombre, estado').where('id', etapa.depende_de_orden_etapa_id).get();
     if (pred && pred.estado !== ESTADOS_ETAPA.COMPLETADA) {
       throw new Error(`La etapa "${etapa.nombre}" está bloqueada hasta completar "${pred.nombre}"`);
     }
   }
 
-  return ordenRepo.transaction(() => {
+  const nextTallerIdPre = b.taller_id !== undefined ? (b.taller_id ? Number(b.taller_id) : null) : etapa.taller_id;
+  if (newEstado === ESTADOS_ETAPA.TERMINADA && !nextTallerIdPre) {
+    throw new Error(`La etapa "${etapa.nombre}" debe tener un taller asignado para avisar su terminación.`);
+  }
+  let emitEtapaTerminada = false;
+  let emitEtapaCompletada = false;
+  let emitOrdenCompletada = false;
+
+  const result = ordenRepo.transaction(() => {
     let fechaInicioReal = b.fecha_inicio_real !== undefined ? b.fecha_inicio_real : etapa.fecha_inicio_real;
     let fechaFinReal = b.fecha_fin_real !== undefined ? b.fecha_fin_real : etapa.fecha_fin_real;
     if (newEstado === ESTADOS_ETAPA.EN_PROCESO && !fechaInicioReal) fechaInicioReal = today;
     if (newEstado === ESTADOS_ETAPA.COMPLETADA && !fechaFinReal) fechaFinReal = today;
 
     const nextMerma = b.cantidad_merma !== undefined ? Math.max(0, Number(b.cantidad_merma) || 0) : (Number(etapa.cantidad_merma) || 0);
+    let nextPresentada = b.cantidad_presentada !== undefined ? Math.max(0, Number(b.cantidad_presentada) || 0) : (Number(etapa.cantidad_presentada) || 0);
+    let nextRechazada = b.cantidad_rechazada !== undefined ? Math.max(0, Number(b.cantidad_rechazada) || 0) : (Number(etapa.cantidad_rechazada) || 0);
+    if (nextRechazada > nextPresentada && nextPresentada > 0) nextPresentada = nextRechazada;
     let nextProducida = b.cantidad_producida !== undefined ? Math.max(0, Number(b.cantidad_producida) || 0) : (Number(etapa.cantidad_producida) || 0);
-    if (newEstado === ESTADOS_ETAPA.COMPLETADA && b.cantidad_producida === undefined && nextProducida === 0) {
-      const obj = Number(etapa.cantidad_objetivo) || Number(ordenLineaRepo.query().where('orden_id', orden.id).sum('cantidad') || 0);
-      nextProducida = Math.max(0, obj - nextMerma);
+    const objetivoEtapa = Number(etapa.cantidad_objetivo) || Number(ordenLineaRepo.query().where('orden_id', orden.id).sum('cantidad') || 0);
+    if (newEstado === ESTADOS_ETAPA.TERMINADA) {
+      if (nextPresentada <= 0) nextPresentada = objetivoEtapa;
+      if (b.cantidad_producida === undefined) {
+        nextProducida = Math.max(0, nextPresentada - nextMerma - nextRechazada);
+      }
     }
-    const nextCostoReal = b.costo_real !== undefined ? Math.max(0, Number(b.costo_real) || 0) : (Number(etapa.costo_real) || 0);
+    if (newEstado === ESTADOS_ETAPA.COMPLETADA && b.cantidad_producida === undefined) {
+      if (etapa.estado === ESTADOS_ETAPA.TERMINADA && nextPresentada > 0) {
+        nextProducida = Math.max(0, nextPresentada - nextMerma - nextRechazada);
+      } else if (nextProducida === 0) {
+        nextProducida = Math.max(0, objetivoEtapa - nextMerma);
+      }
+    }
+    const tarifaEtapa = Number(etapa.tarifa_unidad || 0);
+    const nextCostoReal = b.costo_real !== undefined
+      ? Math.max(0, Number(b.costo_real) || 0)
+      : (newEstado === ESTADOS_ETAPA.COMPLETADA && tarifaEtapa > 0
+        ? Number((tarifaEtapa * nextProducida).toFixed(2))
+        : (Number(etapa.costo_real) || 0));
+    const fechaAvisoTaller = newEstado === ESTADOS_ETAPA.TERMINADA
+      ? (String(b.fecha_aviso_taller || etapa.fecha_aviso_taller || today).slice(0, 10))
+      : (etapa.fecha_aviso_taller || '');
+    const fechaRecepcion = newEstado === ESTADOS_ETAPA.COMPLETADA && nextTallerIdPre
+      ? (String(b.fecha_recepcion || today).slice(0, 10))
+      : (etapa.fecha_recepcion || '');
     const nextNotas = b.notas !== undefined ? String(b.notas || '').trim() : (etapa.notas || '');
 
     let stockConsumido = etapa.stock_consumido;
@@ -467,7 +623,8 @@ export class ProduccionService {
       stockConsumido = 1;
     }
 
-    const nextTallerId = b.taller_id !== undefined ? (b.taller_id ? Number(b.taller_id) : null) : etapa.taller_id;
+    const nextTallerId = nextTallerIdPre;
+    if (nextTallerId) ensureUbicacionTaller(nextTallerId);
     const nextPlanCuentaId = b.plan_cuenta_id !== undefined ? (b.plan_cuenta_id ? Number(b.plan_cuenta_id) : null) : (etapa.plan_cuenta_id || null);
     let nextCompraId = etapa.compra_id || null;
 
@@ -494,22 +651,257 @@ export class ProduccionService {
       fecha_fin_real: fechaFinReal,
       costo_real: nextCostoReal,
       cantidad_producida: nextProducida,
+      cantidad_presentada: nextPresentada,
+      cantidad_rechazada: nextRechazada,
       cantidad_merma: nextMerma,
+      fecha_aviso_taller: fechaAvisoTaller,
+      fecha_recepcion: fechaRecepcion,
       notas: nextNotas,
       stock_consumido: stockConsumido,
     });
+    if (newEstado === ESTADOS_ETAPA.TERMINADA && etapa.estado !== ESTADOS_ETAPA.TERMINADA) emitEtapaTerminada = true;
+    if (newEstado === ESTADOS_ETAPA.COMPLETADA && etapa.estado !== ESTADOS_ETAPA.COMPLETADA) emitEtapaCompletada = true;
 
     const allEtapas = ordenEtapaRepo.query().select('estado, cantidad_merma').where('orden_id', orden.id).all();
     if (allEtapas.length > 0 && allEtapas.every(e => e.estado === ESTADOS_ETAPA.COMPLETADA)) {
       ordenRepo.update(orden.id, { estado: ESTADOS_ORDEN.COMPLETADA }, user);
       ingresarRemanenteAlCompletarOrden({ orden, etapas: allEtapas, fecha: today, user });
-    } else if (allEtapas.some(e => e.estado === ESTADOS_ETAPA.EN_PROCESO || e.estado === ESTADOS_ETAPA.COMPLETADA)) {
+      if (emitEtapaCompletada) emitOrdenCompletada = true;
+    } else if (allEtapas.some(e => e.estado === ESTADOS_ETAPA.EN_PROCESO || e.estado === ESTADOS_ETAPA.TERMINADA || e.estado === ESTADOS_ETAPA.COMPLETADA)) {
       if (orden.estado === ESTADOS_ORDEN.PLANIFICADA) ordenRepo.update(orden.id, { estado: ESTADOS_ORDEN.EN_PROCESO }, user);
     }
     reconciliarReservasStock();
     return true;
   });
+
+  if (result) {
+    const etapaActualizada = this.ordenEtapaRepo.findById(etapaRowId);
+    if (emitEtapaTerminada) {
+      domainBus.emit('orden.etapa_terminada', { orden, etapa: etapaActualizada, user });
+    }
+    if (emitEtapaCompletada) {
+      const siguientes = this.ordenEtapaRepo.query()
+        .where('orden_id', orden.id)
+        .orderBy('orden_num', 'ASC')
+        .orderBy('id', 'ASC')
+        .all()
+        .filter(e => Number(e.orden_num) > Number(etapaActualizada?.orden_num || 0) && e.estado !== ESTADOS_ETAPA.COMPLETADA);
+      domainBus.emit('orden.etapa_completada', {
+        orden,
+        etapa: etapaActualizada,
+        siguiente_etapa: siguientes[0] || null,
+        user,
+      });
+    }
+    if (emitOrdenCompletada) {
+      domainBus.emit('orden.completada', {
+        orden: this.ordenRepo.findById(orden.id) || orden,
+        etapas: this.ordenEtapaRepo.query().where('orden_id', orden.id).all(),
+        user,
+      });
+    }
+  }
+  return result;
 }
+
+  /** Crea (si falta) el remito en Borrador de insumos de la etapa hacia su taller. */
+  prepararEnvioEtapa(etapaId, b = {}, user = null) {
+    const etapa = this.ordenEtapaRepo.findById(Number(etapaId));
+    if (!etapa) return false;
+    if (!etapa.taller_id) throw new Error('La etapa no tiene un taller asignado.');
+    const tallerLocId = ensureUbicacionTaller(etapa.taller_id);
+    const existentes = this.operacionStockRepo.query()
+      .where('orden_etapa_id', Number(etapaId))
+      .where('tipo', TIPOS_OPERACION_STOCK.REMITO_TALLER)
+      .where('estado', ESTADOS_OP_STOCK.BORRADOR)
+      .all();
+    if (existentes.length) return { id: existentes[0].id, operacion_id: existentes[0].id, created: false };
+
+    const det = getOrdenDetalle(Number(etapa.orden_id));
+    const insumosEtapa = (det?.insumos || []).filter(i => Number(i.orden_etapa_id || 0) === Number(etapaId) && i.producto_tipo !== 'servicio');
+    if (!insumosEtapa.length) throw new Error('La etapa no tiene insumos de stock para enviar.');
+
+    const enviadoPorProducto = new Map();
+    for (const r of resumenStockTallerEtapa(etapaId)) enviadoPorProducto.set(Number(r.producto_id), Number(r.enviado || 0));
+    const requeridoPorProducto = new Map();
+    for (const i of insumosEtapa) {
+      const pid = Number(i.producto_id);
+      requeridoPorProducto.set(pid, (requeridoPorProducto.get(pid) || 0) + Number(i.cantidad_requerida || 0));
+    }
+
+    const depCentralId = this.ubicacionRepo.query().select('id').where('codigo', 'DEP-CENTRAL').get()?.id || null;
+    const quantRepo = new BaseRepository({ table: 'stock_quants' });
+    const lineas = [];
+    for (const [productoId, requerido] of requeridoPorProducto.entries()) {
+      const pendienteEnviar = Math.max(0, requerido - (enviadoPorProducto.get(productoId) || 0));
+      if (pendienteEnviar <= 0) continue;
+      let disponible = 0;
+      if (depCentralId) {
+        disponible = quantRepo.query()
+          .select('cantidad, cantidad_reservada')
+          .where('producto_id', productoId)
+          .where('ubicacion_id', depCentralId)
+          .all()
+          .reduce((s, q) => s + Math.max(0, Number(q.cantidad || 0) - Number(q.cantidad_reservada || 0)), 0);
+      }
+      const aEntregar = Number(Math.min(pendienteEnviar, disponible).toFixed(4));
+      if (aEntregar > 0) {
+        const insumo = insumosEtapa.find(i => Number(i.producto_id) === productoId);
+        lineas.push({ producto_id: productoId, descripcion: insumo?.producto_nombre || '', cantidad: aEntregar, udm: insumo?.udm || 'unidades' });
+      }
+    }
+    if (!lineas.length) throw new Error('No queda stock disponible en Depósito Central para enviar a esta etapa.');
+
+    const orden = this.ordenRepo.findById(etapa.orden_id);
+    const id = createOperacionStock({
+      fecha: b.fecha || new Date().toISOString().slice(0, 10),
+      tipo: TIPOS_OPERACION_STOCK.REMITO_TALLER,
+      ubicacion_origen_id: depCentralId || undefined,
+      ubicacion_destino_id: tallerLocId || undefined,
+      contacto_id: Number(etapa.taller_id),
+      referencia_tipo: REFERENCIAS_TIPO.ORDEN,
+      referencia_id: etapa.orden_id,
+      orden_etapa_id: Number(etapaId),
+      estado: ESTADOS_OP_STOCK.BORRADOR,
+      motivo: `Entrega materiales ${orden?.codigo || ''} · Etapa ${etapa.nombre}`,
+      observaciones: String(b.observaciones || '').trim(),
+      lineas,
+    }, user);
+    return { id, operacion_id: id, created: true };
+  }
+
+  /** Confirma el envío de insumos de la etapa (crea el borrador si faltaba). */
+  confirmarEnvioEtapa(etapaId, b = {}, user = null) {
+    const etapa = this.ordenEtapaRepo.findById(Number(etapaId));
+    if (!etapa) return false;
+    let operacionId = this.operacionStockRepo.query()
+      .where('orden_etapa_id', Number(etapaId))
+      .where('tipo', TIPOS_OPERACION_STOCK.REMITO_TALLER)
+      .where('estado', ESTADOS_OP_STOCK.BORRADOR)
+      .orderBy('id', 'DESC')
+      .get()?.id || null;
+    if (!operacionId) {
+      const yaEnviado = this.operacionStockRepo.query()
+        .where('orden_etapa_id', Number(etapaId))
+        .where('tipo', TIPOS_OPERACION_STOCK.REMITO_TALLER)
+        .where('estado', ESTADOS_OP_STOCK.CONFIRMADO)
+        .orderBy('id', 'DESC')
+        .get();
+      if (yaEnviado) return { id: yaEnviado.id, operacion_id: yaEnviado.id, confirmada: true, ya_confirmada: true };
+      operacionId = this.prepararEnvioEtapa(etapaId, b, user)?.id;
+    }
+    confirmarOperacionStock(operacionId, b, user);
+    reconciliarReservasStock();
+    return { id: operacionId, operacion_id: operacionId, confirmada: true };
+  }
+
+  /** Devuelve el remanente sin usar del taller a Depósito Central. */
+  devolverRemanenteEtapa(etapaId, b = {}, user = null) {
+    const etapa = this.ordenEtapaRepo.findById(Number(etapaId));
+    if (!etapa) return false;
+    const orden = this.ordenRepo.findById(etapa.orden_id);
+    if (!orden) return false;
+    const id = devolverRemanenteEtapaHelper({
+      orden,
+      etapa,
+      lineas: Array.isArray(b.lineas) ? b.lineas : [],
+      fecha: b.fecha || new Date().toISOString().slice(0, 10),
+      user,
+    });
+    reconciliarReservasStock();
+    return { id, operacion_id: id };
+  }
+
+  /** Recepción interna conforme de una etapa avisada por el taller (`Terminada` → `Completada`). */
+  recepcionarEtapa(etapaId, b = {}, user = null) {
+    const etapa = this.ordenEtapaRepo.findById(Number(etapaId));
+    if (!etapa) return false;
+    if (!etapa.taller_id) throw new Error('La etapa no tiene un taller asignado.');
+    if (etapa.estado !== ESTADOS_ETAPA.TERMINADA) throw new Error('Solo se puede recepcionar una etapa avisada como Terminada por el taller.');
+    return this.updateOrdenEtapa(etapaId, {
+      estado: ESTADOS_ETAPA.COMPLETADA,
+      cantidad_rechazada: b.cantidad_rechazada !== undefined ? Math.max(0, Number(b.cantidad_rechazada) || 0) : undefined,
+      cantidad_producida: b.cantidad_producida !== undefined ? Math.max(0, Number(b.cantidad_producida) || 0) : undefined,
+      cantidad_merma: b.cantidad_merma !== undefined ? Math.max(0, Number(b.cantidad_merma) || 0) : undefined,
+      ...(b.costo_real !== undefined ? { costo_real: b.costo_real } : {}),
+      ...(b.notas !== undefined ? { notas: b.notas } : {}),
+    }, user);
+  }
+
+  /** Aviso del portal de talleres: marca su etapa como Terminada, pendiente de recepción. */
+  avisarEtapaTaller({ contactoId, etapaId, b = {}, user = null } = {}) {
+    const etapa = this.ordenEtapaRepo.findById(Number(etapaId));
+    if (!etapa) return false;
+    if (!contactoId || Number(etapa.taller_id || 0) !== Number(contactoId)) {
+      const err = new Error('Esta etapa no pertenece a tu taller.');
+      err.status = 403;
+      throw err;
+    }
+    return this.updateOrdenEtapa(etapaId, {
+      estado: ESTADOS_ETAPA.TERMINADA,
+      cantidad_presentada: b.cantidad_presentada !== undefined ? b.cantidad_presentada : (b.cantidad_producida !== undefined ? b.cantidad_producida : undefined),
+      cantidad_merma: b.cantidad_merma !== undefined ? b.cantidad_merma : undefined,
+      cantidad_rechazada: b.cantidad_rechazada !== undefined ? b.cantidad_rechazada : undefined,
+      ...(b.notas !== undefined ? { notas: b.notas } : {}),
+    }, user);
+  }
+
+  /** Etapas propias de un taller para el portal (DTO mínimo, sin datos de terceros). */
+  listEtapasPorTaller(contactoId) {
+    if (!contactoId) return [];
+    const rows = this.ordenEtapaRepo.query('oe')
+      .select(
+        'oe.id', 'oe.orden_id', 'op.codigo as orden_codigo', 'oe.nombre', 'oe.estado', 'oe.orden_num',
+        'oe.cantidad_objetivo', 'oe.cantidad_producida', 'oe.cantidad_presentada', 'oe.cantidad_merma', 'oe.cantidad_rechazada',
+        'oe.fecha_inicio_est', 'oe.fecha_fin_est', 'oe.depende_de_orden_etapa_id',
+        "COALESCE(pred.nombre, '') as depende_de_nombre",
+      )
+      .innerJoin('ordenes_produccion', 'op', 'op.id', 'oe.orden_id')
+      .leftJoin('orden_etapas', 'pred', 'pred.id', 'oe.depende_de_orden_etapa_id')
+      .where('oe.taller_id', Number(contactoId))
+      .orderBy('oe.fecha_fin_est', 'ASC')
+      .orderBy('oe.id', 'DESC')
+      .all();
+    const ops = this.operacionStockRepo.query()
+      .where('contacto_id', Number(contactoId))
+      .whereIn('tipo', [TIPOS_OPERACION_STOCK.REMITO_TALLER])
+      .whereIn('estado', [ESTADOS_OP_STOCK.BORRADOR, ESTADOS_OP_STOCK.CONFIRMADO])
+      .all();
+    const lineasPorOp = new Map();
+    if (ops.length) {
+      for (const l of operacionStockLineaRepo.query().whereIn('operacion_id', ops.map(o => o.id)).all()) {
+        if (!lineasPorOp.has(Number(l.operacion_id))) lineasPorOp.set(Number(l.operacion_id), []);
+        lineasPorOp.get(Number(l.operacion_id)).push(l);
+      }
+    }
+    const nombrePorProducto = new Map();
+    for (const arr of lineasPorOp.values()) {
+      for (const l of arr) {
+        if (!nombrePorProducto.has(Number(l.producto_id))) {
+          nombrePorProducto.set(Number(l.producto_id), vProductoRepo.query('p').select('p.nombre').where('p.id', Number(l.producto_id)).get()?.nombre || '');
+        }
+      }
+    }
+    return rows.map(e => ({
+      ...e,
+      insumos_a_retirar: ops
+        .filter(op => op.orden_etapa_id && Number(op.orden_etapa_id) === Number(e.id))
+        .flatMap(op => (lineasPorOp.get(Number(op.id)) || []).map(l => ({
+          operacion_id: op.id,
+          numero: op.numero,
+          estado: op.estado,
+          producto_id: l.producto_id,
+          producto_nombre: nombrePorProducto.get(Number(l.producto_id)) || '',
+          cantidad: l.cantidad,
+          udm: l.udm,
+          lote: l.lote || '',
+        }))),
+      saldo_en_taller: resumenStockTallerEtapa(e.id).map(r => ({
+        ...r,
+        producto_nombre: nombrePorProducto.get(Number(r.producto_id)) || '',
+      })),
+    }));
+  }
 
   registrarIngresoParcialOrden(ordenId, b = {}, user = null) {
   const det = getOrdenDetalle(Number(ordenId));

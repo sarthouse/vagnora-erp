@@ -42,6 +42,7 @@ export function unsignValue(signed) {
 export const ALL_PERMISSIONS = [
   { key: 'produccion.ver', label: 'Producción · Ver' },
   { key: 'produccion.editar', label: 'Producción · Editar' },
+  { key: 'produccion.taller', label: 'Producción · Portal de talleres (solo etapas propias)' },
   { key: 'inventario.ver', label: 'Inventario · Ver' },
   { key: 'inventario.editar', label: 'Inventario · Editar / Movimientos' },
   { key: 'contactos.ver', label: 'Contactos · Ver clientes, proveedores y talleres' },

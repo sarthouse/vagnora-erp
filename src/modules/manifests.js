@@ -189,9 +189,11 @@ export function registerCoreManifests(registry = defaultModuleRegistry) {
     kind: MODULE_KINDS.APP,
     requires: ['inventario', 'compras'],
     models: MRP_MODELS,
-    permissions: ['produccion.ver', 'produccion.editar'],
-    routePrefixes: ['/api/recetas', '/api/pedidos', '/api/presupuestos', '/api/ordenes', '/api/etapas'],
+    permissions: ['produccion.ver', 'produccion.editar', 'produccion.taller'],
+    routePrefixes: ['/api/recetas', '/api/pedidos', '/api/presupuestos', '/api/ordenes', '/api/etapas', '/api/produccion/taller', '/api/taller-tarifas'],
     aclRules: [
+      { prefixes: ['/api/produccion/taller'], read: 'produccion.taller', write: 'produccion.taller' },
+      { prefixes: ['/api/taller-tarifas'], read: 'produccion.ver', write: 'produccion.editar' },
       { prefixes: ['/api/etapas'], write: 'sistema.config' },
       {
         prefixes: ['/api/ordenes', '/api/orden-etapas', '/api/cronograma-compras', '/api/recetas', '/api/receta-etapas', '/api/receta-lineas', '/api/pedido-insumos', '/api/curva', '/api/presupuesto', '/api/pedidos', '/api/entregas', '/api/pendientes', '/api/costos'],

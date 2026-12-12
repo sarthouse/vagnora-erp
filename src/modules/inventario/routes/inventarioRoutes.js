@@ -137,6 +137,7 @@ const router = createRouter()
         contacto_id: tallerId,
         referencia_tipo: body.orden_id ? 'orden' : '',
         referencia_id: body.orden_id ? Number(body.orden_id) : null,
+        orden_etapa_id: body.orden_etapa_id ? Number(body.orden_etapa_id) : null,
         estado: body.estado || 'Confirmado',
         motivo: 'Remito a taller',
         observaciones: body.observaciones || '',

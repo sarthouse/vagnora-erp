@@ -50,6 +50,29 @@ const router = createRouter()
     orNotFound(prodSvc.updateOrdenEtapa(Number(params.id), body, user), 'Etapa de orden no encontrada');
     return { ok: true };
   })
+  .post('/api/orden-etapas/:id/preparar-envio', ({ params, body, user }) => orNotFound(prodSvc.prepararEnvioEtapa(Number(params.id), body || {}, user), 'Etapa de orden no encontrada'), { status: 200 })
+  .post('/api/orden-etapas/:id/enviar-insumos', ({ params, body, user }) => orNotFound(prodSvc.confirmarEnvioEtapa(Number(params.id), body || {}, user), 'Etapa de orden no encontrada'), { status: 200 })
+  .post('/api/orden-etapas/:id/recepcionar', ({ params, body, user }) => {
+    orNotFound(prodSvc.recepcionarEtapa(Number(params.id), body || {}, user), 'Etapa de orden no encontrada');
+    return { ok: true };
+  }, { status: 200 })
+  .post('/api/orden-etapas/:id/devolver-remanente', ({ params, body, user }) => orNotFound(prodSvc.devolverRemanenteEtapa(Number(params.id), body || {}, user), 'Etapa de orden no encontrada'), { status: 200 })
+
+  // --- PORTAL DE TALLERES (solo etapas propias; el contacto sale de la sesión) ---
+  .get('/api/produccion/taller/etapas', ({ user }) => prodSvc.listEtapasPorTaller(user?.contacto_id || null))
+  .post('/api/produccion/taller/etapas/:id/avisar', ({ params, body, user }) => {
+    orNotFound(
+      prodSvc.avisarEtapaTaller({ contactoId: user?.contacto_id || null, etapaId: Number(params.id), b: body || {}, user }),
+      'Etapa no encontrada',
+    );
+    return { ok: true };
+  }, { status: 200 })
+
+  // --- TARIFAS POR TALLER ---
+  .get('/api/taller-tarifas', ({ query }) => prodSvc.listTarifasTaller(query.get('taller_id') ? Number(query.get('taller_id')) : null))
+  .post('/api/taller-tarifas', ({ body, user }) => ({ id: prodSvc.createTarifaTaller(body || {}, user)?.id }))
+  .put('/api/taller-tarifas/:id', ({ params, body, user }) => { orNotFound(prodSvc.updateTarifaTaller(Number(params.id), body || {}, user), 'Tarifa no encontrada'); return { ok: true }; })
+  .del('/api/taller-tarifas/:id', ({ params }) => { orNotFound(prodSvc.deleteTarifaTaller(Number(params.id)), 'Tarifa no encontrada'); return { ok: true }; })
   .get('/api/cronograma-compras', () => prodSvc.computeCronogramaCompras())
 
   // --- CURVA ---
