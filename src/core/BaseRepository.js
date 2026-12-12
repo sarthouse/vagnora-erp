@@ -207,8 +207,12 @@ export class BaseRepository {
 
   create(data, actor = null) {
     const payload = this._filterPayload(data);
-    if (this.model?.scopedByEmpresa && payload.empresa_id === undefined) {
-      payload.empresa_id = this._resolveEmpresaId() ?? 1;
+    if (this.model?.scopedByEmpresa) {
+      // El tenant lo manda el contexto (o el repo withEmpresa), nunca el
+      // payload: evita crear registros en otra empresa por inyección.
+      const empId = this._resolveEmpresaId();
+      if (empId) payload.empresa_id = empId;
+      else if (payload.empresa_id === undefined) payload.empresa_id = 1;
     }
     if (this.model?.fields?.custom_fields_json) {
       const cfInput = data?.custom_fields !== undefined ? data.custom_fields : payload.custom_fields_json;
@@ -239,6 +243,10 @@ export class BaseRepository {
     const existing = this.findById(id);
     if (!existing) return false;
     const payload = this._filterPayload(data);
+    // empresa_id nunca se mueve por update (scoped ni shared).
+    if (this.model?.scopedByEmpresa || this.model?.sharedByEmpresa) {
+      delete payload.empresa_id;
+    }
     if (this.model?.fields?.custom_fields_json && (data?.custom_fields !== undefined || data?.custom_fields_json !== undefined)) {
       const cfInput = data.custom_fields !== undefined ? data.custom_fields : data.custom_fields_json;
       payload.custom_fields_json = validateAndMergeCustomFieldsForDb(

@@ -813,13 +813,14 @@ export function resolveNumeroDocumento(tipo, rawNumero, puntoVentaNum = null, { 
   }
   if (advance) {
     const seqCode = code ? `cbte:${String(code).trim().toUpperCase()}` : tipo;
-    const seq = secuenciaRepo.query().where('codigo', seqCode).where('activo', 1).get()
-      || (code ? secuenciaRepo.query().where('codigo', tipo).where('activo', 1).get() : null);
+    const scopedSeqRepo = secuenciaRepo.withEmpresa(Number(getActiveEmpresaId() ?? 1) || 1);
+    const seq = scopedSeqRepo.query().where('codigo', seqCode).where('activo', 1).get()
+      || (code ? scopedSeqRepo.query().where('codigo', tipo).where('activo', 1).get() : null);
     if (seq) {
       const m = raw.match(/(\d+)$/);
       const n = m ? parseInt(m[1], 10) : 0;
       if (n >= Number(seq.siguiente_numero || 1)) {
-        secuenciaRepo.update(seq.id, { siguiente_numero: n + 1 });
+        scopedSeqRepo.update(seq.id, { siguiente_numero: n + 1 });
       }
     }
   }

@@ -323,3 +323,30 @@ test('Aislamiento multiempresa en stock_quants y constraints UNIQUE compuestas (
     });
   });
 });
+
+test('Aislamiento multiempresa: empresa_id inyectado en create/update no cruza de empresa', async () => {
+  await withIsolatedDb(async () => {
+    const emp2 = createEmpresaExtra('Empresa Secundaria B', '30722222229');
+
+    const tareaId = runWithEmpresa(1, () => {
+      const id = tareaRepo.create({
+        titulo: 'Tarea blindada',
+        tipo: 'otro',
+        estado: 'pendiente',
+        empresa_id: emp2.id,
+      });
+      const creada = tareaRepo.findById(id);
+      assert.equal(Number(creada.empresa_id), 1);
+
+      tareaRepo.update(id, { titulo: 'Tarea blindada 2', empresa_id: emp2.id });
+      const actualizada = tareaRepo.findById(id);
+      assert.equal(actualizada.titulo, 'Tarea blindada 2');
+      assert.equal(Number(actualizada.empresa_id), 1);
+      return id;
+    });
+
+    runWithEmpresa(emp2.id, () => {
+      assert.equal(tareaRepo.findById(tareaId), null);
+    });
+  });
+});
