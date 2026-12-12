@@ -3,6 +3,7 @@ import { MODELS } from '../../../db/models.js';
 import { CARACTERES_DOCUMENTO, CLASES_DOCUMENTO, ESTADOS_COMPRA, TIPOS_IMPUESTO } from '../../../core/stateMachine.js';
 import { readXlsxRowsFromBuffer, parseCsvRows } from '../../../core/xlsxEngine.js';
 import { sanitizeRichHtml } from '../../../core/sanitize.js';
+import { constatarComprobanteAfip } from './afipService.js';
 
 const comprobanteRepo = new BaseRepository({ model: MODELS.afip_comprobantes_recibidos });
 const contactoRepo = new BaseRepository({ model: MODELS.contactos });
@@ -283,6 +284,30 @@ export async function crearCompraDesdeComprobanteRecibido(id, { plan_cuenta_codi
   return { compra_id: compraId, creado: true };
 }
 
+/**
+ * Constata un comprobante recibido ante ARCA (WSCDC): verifica que el CAE
+ * exista y coincida (emisor, tipo, punto de venta, número, fecha y total).
+ * Es la consulta oficial por comprobante; ARCA no expone un servicio para
+ * listar comprobantes recibidos (eso se resuelve importando Mis Comprobantes).
+ */
+export async function constatarComprobanteRecibido(id) {
+  const fila = comprobanteRepo.findById(Number(id));
+  if (!fila) throw new Error('Comprobante recibido no encontrado.');
+  if (!String(fila.cae || '').trim()) {
+    throw new Error('El comprobante no tiene CAE cargado para constatar en ARCA.');
+  }
+  return constatarComprobanteAfip({
+    cuitEmisor: fila.cuit_emisor,
+    tipoComprobante: fila.tipo_codigo,
+    numero: `${fila.punto_venta || 0}-${fila.numero || 0}`,
+    fecha: fila.fecha_emision,
+    total: fila.total,
+    cae: fila.cae,
+    entidadTipo: 'comprobante_recibido',
+    entidadId: fila.id,
+  });
+}
+
 export class ComprobantesRecibidosService {
   constructor(deps = {}) {
     this.comprobanteRepo = deps.comprobanteRepo || comprobanteRepo;
@@ -313,6 +338,10 @@ export class ComprobantesRecibidosService {
 
   async crearCompraDesdeComprobanteRecibido(id, opts = {}, user = null) {
     return crearCompraDesdeComprobanteRecibido(id, opts, user);
+  }
+
+  async constatarComprobanteRecibido(id) {
+    return constatarComprobanteRecibido(id);
   }
 }
 

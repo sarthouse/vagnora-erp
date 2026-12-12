@@ -409,7 +409,7 @@ export async function renderAfipConfigView() {
                       </select>
                     </label>
                   </div>
-                  <div id="afip-cr-table"></div>
+                  <div id="afip-cr-table" class="card-body"></div>
                 </div>
               `;
 
@@ -435,7 +435,7 @@ export async function renderAfipConfigView() {
                       label: 'Acciones',
                       align: 'right',
                       render: r => r.estado === 'pendiente'
-                        ? `<button type="button" class="btn btn-sm btn-primary" data-cr-crear="${r.id}">Crear compra</button> <button type="button" class="btn btn-sm" data-cr-ignorar="${r.id}">Ignorar</button>`
+                        ? `${r.cae ? `<button type="button" class="btn btn-sm" data-cr-constatar="${r.id}">Verificar en ARCA</button> ` : ''}<button type="button" class="btn btn-sm btn-primary" data-cr-crear="${r.id}">Crear compra</button> <button type="button" class="btn btn-sm" data-cr-ignorar="${r.id}">Ignorar</button>`
                         : '-',
                     },
                   ],
@@ -480,10 +480,14 @@ export async function renderAfipConfigView() {
               estadoSel?.addEventListener('change', () => loadList());
 
               tableHost?.addEventListener('click', async (e) => {
+                const constatarBtn = e.target.closest?.('[data-cr-constatar]');
                 const crearBtn = e.target.closest?.('[data-cr-crear]');
                 const ignorarBtn = e.target.closest?.('[data-cr-ignorar]');
                 try {
-                  if (crearBtn) {
+                  if (constatarBtn) {
+                    await api(`/api/afip/comprobantes-recibidos/${constatarBtn.dataset.crConstatar}/constatar`, { method: 'POST', body: '{}' });
+                    toast('Comprobante constatado en ARCA: el CAE es válido');
+                  } else if (crearBtn) {
                     const res = await api(`/api/afip/comprobantes-recibidos/${crearBtn.dataset.crCrear}/crear-compra`, { method: 'POST', body: '{}' });
                     toast(res?.creado ? 'Compra creada desde el comprobante recibido' : 'Este comprobante ya estaba vinculado a una compra');
                     await loadList();

@@ -187,6 +187,7 @@ const router = createRouter()
   .put('/api/afip/comprobantes-recibidos/:id/vincular', ({ params, body, user }) => compRecSvc.vincularComprobanteRecibido(Number(params.id), body || {}, user))
   .put('/api/afip/comprobantes-recibidos/:id/ignorar', ({ params, user }) => compRecSvc.ignorarComprobanteRecibido(Number(params.id), user))
   .post('/api/afip/comprobantes-recibidos/:id/crear-compra', ({ params, body, user }) => compRecSvc.crearCompraDesdeComprobanteRecibido(Number(params.id), body || {}, user), { status: 200 })
+  .post('/api/afip/comprobantes-recibidos/:id/constatar', ({ params }) => compRecSvc.constatarComprobanteRecibido(Number(params.id)), { status: 200 })
   .get('/api/afip/padron/:cuit', ({ params }) => afipSvc.consultarPadronAfip(params.cuit))
   .get('/api/afip/xml/:id/download', ({ res, params, query }) => {
     const log = orNotFound(afipSvc.getAfipXmlLogById(Number(params.id)), 'Registro XML no encontrado');
@@ -228,7 +229,8 @@ const router = createRouter()
     orNotFound(apiKeySvc.updateApiKey(Number(params.id), body, user), 'API Key no encontrada');
     return { ok: true };
   })
-  .del('/api/api-keys/:id', ({ params, user }) => {
+  .del('/api/api-keys/:id', ({ req, res, params, body, user }) => {
+    if (requirePasswordConfirmation(req, res, user, body, { actionLabel: 'eliminar la API Key' })) return;
     if (!user?.es_admin) throw Object.assign(new Error('Solo los administradores pueden gestionar API Keys.'), { status: 403 });
     orNotFound(apiKeySvc.deleteApiKey(Number(params.id), user), 'API Key no encontrada');
     return { ok: true };
@@ -251,7 +253,8 @@ const router = createRouter()
     orNotFound(webhookSvc.updateWebhook(Number(params.id), body), 'Webhook no encontrado');
     return { ok: true };
   })
-  .del('/api/webhooks/:id', ({ params }) => {
+  .del('/api/webhooks/:id', ({ req, res, params, body, user }) => {
+    if (requirePasswordConfirmation(req, res, user, body, { actionLabel: 'eliminar el Webhook' })) return;
     orNotFound(webhookSvc.deleteWebhook(Number(params.id)), 'Webhook no encontrada');
     return { ok: true };
   })

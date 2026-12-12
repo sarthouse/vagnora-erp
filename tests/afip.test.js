@@ -751,3 +751,17 @@ test('AFIP vencimientos: certificado sin configurar y CAIs vencidos/por vencer',
     assert.equal(vencs.some(v => v.descripcion.includes('FA-C')), false);
   });
 });
+
+test('AFIP Mis Comprobantes: constatar sin CAE rechaza sin llamar a ARCA', async () => {
+  await withIsolatedDb(async () => {
+    const csvSinCae = [
+      'Fecha;Tipo de Comprobante;Punto de Venta;Número;CUIT;Denominación;Neto Gravado;IVA 21%;Importe Total;CAE',
+      '05/12/2026;Factura A;0003;00000777;20-30111222-3;Proveedor Uno SA;100,00;21,00;121,00;',
+    ].join('\n');
+    compRecSvc.importarComprobantesRecibidos({ csvText: csvSinCae });
+    const fila = compRecSvc.listComprobantesRecibidos({ estado: 'pendiente' })[0];
+    assert.ok(fila);
+    await assert.rejects(() => compRecSvc.constatarComprobanteRecibido(fila.id), /CAE/);
+    await assert.rejects(() => compRecSvc.constatarComprobanteRecibido(999999), /no encontrado/);
+  });
+});
