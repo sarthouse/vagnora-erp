@@ -112,16 +112,35 @@ const router = createRouter()
   .get('/api/empresa', () => configSvc.getEmpresaConfig())
   .put('/api/empresa', ({ body }) => configSvc.updateEmpresaConfig(body))
 
-  // --- IMPORTACION CSV / JSON ---
-  .post('/api/importar/contactos', ({ body }) => importSvc.importContactos(body.rows || [], {}, { dryRun: Boolean(body.dryRun) }), { status: 200, maxBytes: 5e6 })
-  .post('/api/importar/proveedores', ({ body }) => importSvc.importContactos(body.rows || [], { es_proveedor: true }, { dryRun: Boolean(body.dryRun) }), { status: 200, maxBytes: 5e6 })
-  .post('/api/importar/productos', ({ body }) => importSvc.importProductos(body.rows || [], { dryRun: Boolean(body.dryRun) }), { status: 200, maxBytes: 5e6 })
-  .post('/api/importar/recetas', ({ body }) => importSvc.importRecetas(body.rows || [], { dryRun: Boolean(body.dryRun) }), { status: 200, maxBytes: 5e6 })
-  .post('/api/importar/clientes', ({ body }) => importSvc.importContactos(body.rows || [], { es_cliente: true }, { dryRun: Boolean(body.dryRun) }), { status: 200, maxBytes: 5e6 })
+  // --- IMPORTACION CSV / JSON / XLSX ---
+  .post('/api/importar/contactos', ({ body }) => importSvc.importContactos(importSvc.resolverFilasImportacion(body), {}, { dryRun: Boolean(body.dryRun) }), { status: 200, maxBytes: 12e6 })
+  .post('/api/importar/proveedores', ({ body }) => importSvc.importContactos(importSvc.resolverFilasImportacion(body), { es_proveedor: true }, { dryRun: Boolean(body.dryRun) }), { status: 200, maxBytes: 12e6 })
+  .post('/api/importar/productos', ({ body }) => importSvc.importProductos(importSvc.resolverFilasImportacion(body), { dryRun: Boolean(body.dryRun) }), { status: 200, maxBytes: 12e6 })
+  .post('/api/importar/recetas', ({ body }) => importSvc.importRecetas(importSvc.resolverFilasImportacion(body), { dryRun: Boolean(body.dryRun) }), { status: 200, maxBytes: 12e6 })
+  .post('/api/importar/clientes', ({ body }) => importSvc.importContactos(importSvc.resolverFilasImportacion(body), { es_cliente: true }, { dryRun: Boolean(body.dryRun) }), { status: 200, maxBytes: 12e6 })
+  .get('/api/importar/plantilla/:entity', ({ params, res }) => {
+    const buf = importSvc.plantillaImportacionXlsx(params.entity);
+    res.writeHead(200, {
+      'Content-Type': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+      'Content-Disposition': `attachment; filename="plantilla_${params.entity}.xlsx"`,
+    });
+    res.end(buf);
+  })
 
   .get('/api/json/entidades', () => jsonExSvc.listExchangeEntities())
   .get('/api/json/plantilla/:entity', ({ params }) => jsonExSvc.getTemplateJson(params.entity))
-  .get('/api/json/exportar/:entity', ({ params }) => jsonExSvc.exportEntityJson(params.entity))
+  .get('/api/json/exportar/:entity', ({ params, query, res }) => {
+    if (String(query.get('formato') || '').toLowerCase() === 'xlsx') {
+      const buf = jsonExSvc.exportEntityXlsx(params.entity);
+      res.writeHead(200, {
+        'Content-Type': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+        'Content-Disposition': `attachment; filename="${params.entity}_${new Date().toISOString().slice(0, 10)}.xlsx"`,
+      });
+      res.end(buf);
+      return undefined;
+    }
+    return jsonExSvc.exportEntityJson(params.entity);
+  })
   .post('/api/json/importar/:entity', ({ params, query, body }) => {
     const mode = query.get('mode') || body?.mode || 'upsert';
     const dryRun = query.get('dryRun') === '1' || query.get('dryRun') === 'true' || Boolean(body?.dryRun);

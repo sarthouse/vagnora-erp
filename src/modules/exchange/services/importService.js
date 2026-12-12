@@ -10,6 +10,7 @@ import { getPlantillasConMovimientos } from '../../inventario/services/inventari
 import { createOperacionStock } from '../../inventario/services/operacionStockService.js';
 import { createReceta, addRecetaEtapa, addRecetaLinea } from '../../mrp/services/recetaService.js';
 import { createProductoProveedor, updateProductoProveedor } from '../../comercial/services/condicionesComercialesService.js';
+import { readXlsxRowsFromBuffer, writeXlsxBuffer } from '../../../core/xlsxEngine.js';
 
 const contactoRepo = new BaseRepository({ model: MODELS.contactos });
 const plantillaRepo = new BaseRepository({ model: MODELS.producto_plantillas });
@@ -22,6 +23,56 @@ const recetaLineaRepo = new BaseRepository({ model: MODELS.receta_lineas });
 const planCuentaRepo = new BaseRepository({ model: MODELS.plan_cuentas });
 
 const MAX_IMPORT_ROWS = 5000;
+
+/**
+ * Resuelve las filas de una importación masiva desde el body recibido:
+ * `rows` ya parseadas (CSV parseado en el navegador) o `archivo_base64`
+ * de un .xlsx (Excel/LibreOffice) parseado en el servidor con el motor
+ * XLSX sin dependencias. Ambas fuentes convergen a objetos por encabezado.
+ */
+export function resolverFilasImportacion(body = {}) {
+  if (Array.isArray(body.rows)) return body.rows;
+  const base64 = String(body.archivo_base64 || body.base64 || '').trim();
+  if (!base64) return [];
+  const filas = readXlsxRowsFromBuffer(Buffer.from(base64, 'base64'));
+  if (!filas.length) return [];
+  const headers = (filas[0] || []).map(h => String(h || '').trim().toLowerCase());
+  return filas.slice(1)
+    .filter(r => Array.isArray(r) && r.some(c => String(c ?? '').trim() !== ''))
+    .map(r => Object.fromEntries(headers.map((h, i) => [h, r[i] ?? ''])));
+}
+
+/** Plantillas de ejemplo por entidad (espejo de las del frontend). */
+export const PLANTILLAS_IMPORTACION = {
+  contactos: {
+    headers: ['nombre', 'razon_social', 'tipo_documento', 'cuit', 'condicion_iva', 'iibb_numero', 'regimen_iibb', 'categoria', 'es_cliente', 'es_proveedor', 'es_taller', 'contacto_padre', 'tipo_contacto', 'sector', 'telefono', 'email', 'direccion', 'localidad', 'provincia', 'codigo_postal', 'banco', 'cbu_cvu', 'alias', 'observaciones'],
+    rows: [
+      ['Zapatería Centro', 'Zapatería Centro SRL', 'CUIT', '30-12345678-9', 'Responsable Inscripto', '901-123456-7', 'convenio_multilateral', 'Mayorista', '1', '0', '0', '', 'principal', '', '11-4455-6677', 'compras@ejemplo.com', 'Av. Principal 123', 'CABA', 'CABA', '1000', '', '', '', 'Cliente mayorista'],
+      ['Curtiembre Sur', 'Curtiembre Sur SA', 'CUIT', '30-98765432-1', 'Responsable Inscripto', '902-987654-3', 'local', 'Insumos / Productos', '0', '1', '0', '', 'principal', '', '11-4400-1122', 'ventas@curtiembre.com', 'Calle Industrial 450', 'Avellaneda', 'Buenos Aires', '1870', 'Galicia', '0070012345678901234567', 'CURTIEMBRE.SUR', 'Proveedor principal'],
+    ],
+  },
+  productos: {
+    headers: ['codigo', 'nombre', 'tipo', 'categoria', 'se_fabrica', 'se_compra', 'se_vende', 'requiere_lote', 'costo', 'precio', 'alicuota_iva', 'udm', 'stock', 'proveedor', 'codigo_proveedor', 'precio_proveedor', 'moneda_proveedor', 'cantidad_minima', 'multiplo_compra', 'lead_time_dias', 'prioridad_proveedor'],
+    rows: [
+      ['MOD-01', 'Bota Urbana Clásica', 'almacenable', 'Calzado', '1', '0', '1', '1', '22000', '48000', '21', 'pares', '0', '', '', '', '', '', '', '', ''],
+      ['INS-CUERO', 'Cuero Vacuno Negro', 'almacenable', 'Insumos', '0', '1', '0', '0', '8500', '0', '21', 'metros', '50', 'Curtiembre Sur', 'CS-CUERO-01', '8500', 'ARS', '10', '10', '5', '1'],
+    ],
+  },
+  recetas: {
+    headers: ['plantilla_codigo', 'plantilla_nombre', 'receta_nombre', 'referencia', 'activa', 'notas', 'etapa_orden', 'etapa_nombre', 'etapa_dias', 'etapa_costo', 'taller_nombre', 'cuenta_codigo', 'insumo_sku', 'insumo_nombre', 'coeficiente', 'udm_receta', 'variantes'],
+    rows: [
+      ['MOD-01', 'Bota Urbana Clásica', 'Receta Bota Urbana', 'BOM-001', '1', 'Producción estándar', '1', 'Cortado', '2', '500', '', '', 'INS-CUERO', 'Cuero Vacuno Negro', '0.45', 'metros', ''],
+      ['MOD-01', 'Bota Urbana Clásica', 'Receta Bota Urbana', 'BOM-001', '1', 'Producción estándar', '2', 'Armado', '3', '800', '', '', 'BASE-38', 'Base Goma (38)', '1', 'pares', 'Talle: 38'],
+    ],
+  },
+};
+
+/** Buffer XLSX de la plantilla de ejemplo de una entidad importable. */
+export function plantillaImportacionXlsx(entity) {
+  const tpl = PLANTILLAS_IMPORTACION[entity];
+  if (!tpl) throw new Error(`Entidad sin plantilla XLSX: ${entity}`);
+  return writeXlsxBuffer([tpl.headers, ...tpl.rows], { sheetName: entity });
+}
 
 class DryRunRollback extends Error {
   constructor(result) {

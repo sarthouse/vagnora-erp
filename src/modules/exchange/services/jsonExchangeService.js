@@ -8,6 +8,7 @@ import { createPlantilla } from '../../inventario/services/productoService.js';
 import { getPlantillasConMovimientos } from '../../inventario/services/inventarioService.js';
 import { createReceta, addRecetaEtapa, addRecetaLinea } from '../../mrp/services/recetaService.js';
 import { createProductoProveedor, updateProductoProveedor } from '../../comercial/services/condicionesComercialesService.js';
+import { readXlsxRowsFromBuffer, writeXlsxBuffer, filasToObjects } from '../../../core/xlsxEngine.js';
 
 const categoriaRepo = new BaseRepository({ model: MODELS.categorias });
 const varianteRepo = new BaseRepository({ model: MODELS.variantes });
@@ -985,11 +986,40 @@ export function exportEntityJson(entidad) {
   };
 }
 
+/** Filas planas (encabezados + valores) para exportar una entidad como XLSX. */
+export function exportEntityRows(entidad) {
+  const def = REGISTRY[entidad];
+  if (!def) throw new Error(`Entidad no soportada: ${entidad}`);
+  const items = def.exportItems();
+  const headers = [];
+  for (const it of items) {
+    for (const k of Object.keys(it)) {
+      if (!headers.includes(k)) headers.push(k);
+    }
+  }
+  const rows = items.map(it => headers.map(h => {
+    const v = it[h];
+    if (v && typeof v === 'object') return JSON.stringify(v);
+    return v ?? '';
+  }));
+  return { headers, rows };
+}
+
+/** Buffer XLSX del respaldo de una entidad (hoja única, valores planos). */
+export function exportEntityXlsx(entidad) {
+  const { headers, rows } = exportEntityRows(entidad);
+  return writeXlsxBuffer([headers, ...rows], { sheetName: entidad });
+}
+
 export function importEntityJson(entidad, payload, { mode = 'upsert', dryRun = false } = {}) {
   const def = REGISTRY[entidad];
   if (!def) throw new Error(`Entidad no soportada: ${entidad}`);
   const safePayload = stripDangerousKeys(payload);
-  const items = Array.isArray(safePayload) ? safePayload : (Array.isArray(safePayload?.items) ? safePayload.items : null);
+  let items = Array.isArray(safePayload) ? safePayload : (Array.isArray(safePayload?.items) ? safePayload.items : null);
+  if (!items && safePayload?.archivo_base64) {
+    const filas = readXlsxRowsFromBuffer(Buffer.from(String(safePayload.archivo_base64), 'base64'));
+    items = filasToObjects(filas);
+  }
   if (!items) throw new Error('El JSON debe contener un array "items" o ser un array de registros.');
   if (items.length > MAX_EXCHANGE_ITEMS) {
     throw new Error(`Límite máximo de ${MAX_EXCHANGE_ITEMS} registros por lote excedido.`);

@@ -1,4 +1,4 @@
-import { api, toast } from '../../../lib/api.js';
+import { api, apiBlob, toast } from '../../../lib/api.js';
 import { esc, exportRowsToCSV } from '../../../lib/format.js';
 import { mountFileDropzone } from '../../../lib/avatarUploader.js';
 import { mountViewSchema, showConfirmModal } from '../../../lib/engine/index.js';
@@ -74,6 +74,26 @@ function parseCsvText(text) {
   });
 }
 
+function downloadBlob(blob, filename) {
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  URL.revokeObjectURL(url);
+}
+
+async function fileToBase64(file) {
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  let bin = '';
+  for (let i = 0; i < bytes.length; i += 0x8000) {
+    bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  }
+  return btoa(bin);
+}
+
 function downloadJsonFile(data, filename) {
   const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
   const url = URL.createObjectURL(blob);
@@ -89,6 +109,7 @@ function downloadJsonFile(data, filename) {
 export async function renderImportacionView() {
   const root = document.getElementById('app-view');
   let csvRows = [];
+  let xlsxBase64Archivo = null;
   let csvEntity = 'contactos';
   let jsonPayload = null;
   let jsonEntity = 'cuentas_contables';
@@ -109,19 +130,19 @@ export async function renderImportacionView() {
   mountViewSchema(root, {
     entity: 'importacion',
     title: 'Importación y Exportación',
-    subtitle: 'Carga masiva atómica de catálogos mediante CSV y respaldo/intercambio completo mediante JSON.',
+    subtitle: 'Carga masiva atómica de catálogos mediante CSV o XLSX, y respaldo/intercambio completo mediante JSON o XLSX.',
     kpis: [],
     defaultTab: activeImportTab,
     sheet: {
       tabs: [
         {
           id: 'csv',
-          label: 'CSV',
+          label: 'CSV · XLSX',
           onMount: (panelEl) => {
             const tplInfo = CSV_TEMPLATES[csvEntity] || CSV_TEMPLATES.contactos;
             panelEl.innerHTML = `
               <div class="ve-doc-sheet mb-md">
-                <h2 class="ve-doc-sheet-title">Importador Masivo CSV (Atómico)</h2>
+                <h2 class="ve-doc-sheet-title">Importador Masivo CSV / XLSX (Atómico)</h2>
                 <div class="ve-doc-fields-grid">
                   <div class="ve-doc-field">
                     <label class="ve-doc-field-label" for="imp-csv-entity">Entidad Destino</label>
@@ -137,6 +158,7 @@ export async function renderImportacionView() {
                     <span class="ve-doc-field-label">Plantilla de Ejemplo</span>
                     <div class="ve-doc-field-ctrl">
                       <button type="button" class="btn btn-sm" id="btn-csv-template">Descargar Plantilla CSV</button>
+                      <button type="button" class="btn btn-sm" id="btn-xlsx-template">Descargar Plantilla XLSX</button>
                       <div class="text-xs text-muted mt-xs" id="imp-csv-hint">${esc(tplInfo.hint)}</div>
                     </div>
                   </div>
@@ -145,7 +167,7 @@ export async function renderImportacionView() {
                     <div class="ve-doc-field-ctrl"><input type="text" id="imp-csv-count" value="0 filas" readonly /></div>
                   </div>
                   <div class="ve-doc-field ve-doc-field-full">
-                    <span class="ve-doc-field-label">Archivo CSV</span>
+                    <span class="ve-doc-field-label">Archivo CSV o XLSX</span>
                     <div class="ve-doc-field-ctrl">
                       <div id="imp-csv-dropzone"></div>
                       <div class="mt-sm flex gap-sm">
@@ -179,12 +201,28 @@ export async function renderImportacionView() {
               exportRowsToCSV(info.headers, info.rows, info.filename);
             });
 
+            panelEl.querySelector('#btn-xlsx-template')?.addEventListener('click', async () => {
+              try {
+                const blob = await apiBlob(`/api/importar/plantilla/${csvEntity}?formato=xlsx`);
+                downloadBlob(blob, `plantilla_${csvEntity}.xlsx`);
+              } catch (err) { toast(err.message, true); }
+            });
+
             mountFileDropzone(panelEl.querySelector('#imp-csv-dropzone'), {
-              label: 'Arrastrá un archivo .csv o hacé click para seleccionar',
-              hint: 'Codificación UTF-8, separado por coma o punto y coma',
-              accept: '.csv,text/csv',
+              label: 'Arrastrá un archivo .csv o .xlsx o hacé click para seleccionar',
+              hint: 'CSV en UTF-8 (coma o punto y coma) o XLSX de Excel/LibreOffice con los mismos encabezados de la plantilla',
+              accept: '.csv,.xlsx,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
               readAsText: true,
-              onFileSelected: ({ text }) => {
+              onFileSelected: async ({ file, text }) => {
+                if (String(file?.name || '').toLowerCase().endsWith('.xlsx')) {
+                  xlsxBase64Archivo = await fileToBase64(file);
+                  csvRows = [];
+                  if (countInp) countInp.value = `${file.name} (XLSX)`;
+                  if (dryBtn) dryBtn.disabled = false;
+                  if (runBtn) runBtn.disabled = false;
+                  return;
+                }
+                xlsxBase64Archivo = null;
                 csvRows = parseCsvText(text);
                 if (countInp) countInp.value = `${csvRows.length} filas`;
                 const ok = csvRows.length > 0;
@@ -194,6 +232,7 @@ export async function renderImportacionView() {
               },
               onClear: () => {
                 csvRows = [];
+                xlsxBase64Archivo = null;
                 if (countInp) countInp.value = '0 filas';
                 if (dryBtn) dryBtn.disabled = true;
                 if (runBtn) runBtn.disabled = true;
@@ -202,12 +241,13 @@ export async function renderImportacionView() {
             });
 
             const execCsv = async (dryRun) => {
-              if (!csvRows.length) return;
-              if (!dryRun && !(await showConfirmModal(`¿Confirmar importación de ${csvRows.length} filas en ${csvEntity}?`))) return;
+              if (!csvRows.length && !xlsxBase64Archivo) return;
+              const detalle = xlsxBase64Archivo ? 'el archivo XLSX' : `${csvRows.length} filas`;
+              if (!dryRun && !(await showConfirmModal(`¿Confirmar importación de ${detalle} en ${csvEntity}?`))) return;
               try {
                 const res = await api(`/api/importar/${csvEntity}`, {
                   method: 'POST',
-                  body: JSON.stringify({ rows: csvRows, dryRun }),
+                  body: JSON.stringify(xlsxBase64Archivo ? { archivo_base64: xlsxBase64Archivo, dryRun } : { rows: csvRows, dryRun }),
                 });
                 const nuevos = res?.created ?? 0;
                 const act = res?.updated ?? 0;
@@ -252,6 +292,7 @@ export async function renderImportacionView() {
                     <div class="ve-doc-field-ctrl flex gap-sm flex-wrap">
                       <button type="button" class="btn btn-sm" id="btn-json-template">Descargar Plantilla Guía</button>
                       <button type="button" class="btn btn-sm" id="btn-json-export">Descargar Respaldo JSON</button>
+                      <button type="button" class="btn btn-sm" id="btn-xlsx-export">Descargar Respaldo XLSX</button>
                     </div>
                   </div>
                   <div class="ve-doc-field">
@@ -264,7 +305,7 @@ export async function renderImportacionView() {
                     </div>
                   </div>
                   <div class="ve-doc-field ve-doc-field-full">
-                    <span class="ve-doc-field-label">Importar Archivo JSON</span>
+                    <span class="ve-doc-field-label">Importar Archivo JSON o XLSX</span>
                     <div class="ve-doc-field-ctrl">
                       <div id="imp-json-dropzone"></div>
                       <div class="mt-sm flex gap-sm">
@@ -355,12 +396,26 @@ export async function renderImportacionView() {
               } catch (err) { toast(err.message, true); }
             });
 
+            panelEl.querySelector('#btn-xlsx-export')?.addEventListener('click', async () => {
+              try {
+                const blob = await apiBlob(`/api/json/exportar/${jsonEntity}?formato=xlsx`);
+                downloadBlob(blob, `${jsonEntity}_${new Date().toISOString().slice(0, 10)}.xlsx`);
+              } catch (err) { toast(err.message, true); }
+            });
+
             mountFileDropzone(panelEl.querySelector('#imp-json-dropzone'), {
-              label: 'Arrastrá un archivo .json o hacé click para seleccionar',
-              hint: 'Exportación o plantilla generada por el sistema (vanguard.export.v1)',
-              accept: '.json,application/json',
+              label: 'Arrastrá un archivo .json o .xlsx o hacé click para seleccionar',
+              hint: 'JSON vanguard.export.v1 o XLSX plano con los encabezados de la entidad',
+              accept: '.json,.xlsx,application/json,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
               readAsText: true,
-              onFileSelected: ({ text }) => {
+              onFileSelected: async ({ file, text }) => {
+                if (String(file?.name || '').toLowerCase().endsWith('.xlsx')) {
+                  jsonPayload = { archivo_base64: await fileToBase64(file) };
+                  if (dryBtn) dryBtn.disabled = false;
+                  if (impBtn) impBtn.disabled = false;
+                  toast('XLSX listo para importar');
+                  return;
+                }
                 try {
                   jsonPayload = JSON.parse(text);
                   if (dryBtn) dryBtn.disabled = false;
