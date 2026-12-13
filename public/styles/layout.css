@@ -371,9 +371,56 @@ body {
   cursor: pointer;
 }
 
-.topbar-empresa-select option {
-  background: var(--color-surface);
-  color: var(--color-primary);
+#topbar-empresa-wrap {
+  position: relative;
+}
+
+button.topbar-empresa-select {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  appearance: none;
+  text-align: left;
+}
+
+.topbar-empresa-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.topbar-empresa-menu {
+  left: auto;
+  right: 0;
+  min-width: 240px;
+}
+
+.topbar-empresa-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  width: 100%;
+  text-align: left;
+}
+
+.topbar-empresa-item-nombre {
+  display: block;
+  font-weight: var(--fw-semibold);
+}
+
+.topbar-empresa-item-cuit {
+  display: block;
+}
+
+.topbar-empresa-item .check {
+  visibility: hidden;
+  color: var(--color-blue);
+  font-weight: var(--fw-bold);
+}
+
+.topbar-empresa-item.active .check {
+  visibility: visible;
 }
 
 /* ═══ NAVBAR HORIZONTAL (desktop): módulo + pantallas a la derecha ═══ */

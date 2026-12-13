@@ -17,6 +17,7 @@ export const NAV_GROUPS = [
       { href: '/pendientes', label: 'Pendientes', menu: 'Órdenes', perm: 'produccion.ver' },
       { href: '/produccion/taller', label: 'Mi taller', menu: 'Órdenes', perm: 'produccion.taller' },
       { href: '/recetas', label: 'Recetas', menu: 'Configuración', perm: 'produccion.ver' },
+      { href: '/produccion/costos', label: 'Costos consolidados', menu: 'Configuración', perm: 'produccion.ver' },
     ],
   },
   {
@@ -176,34 +177,66 @@ export function renderTopbarEmpresaSelector(user, onSwitched = null) {
   const empresas = Array.isArray(user.empresas) && user.empresas.length
     ? user.empresas
     : [{ id: user.empresa_id || 1, nombre_fantasia: user.empresa_nombre || 'Empresa Principal', cuit: user.empresa_cuit || '' }];
-  const opts = empresas.map(e => {
-    const nombre = e.nombre_fantasia || e.razon_social || `Empresa #${e.id}`;
-    const label = e.cuit ? `${nombre} (${e.cuit})` : nombre;
-    const sel = Number(e.id) === Number(user.empresa_id) ? 'selected' : '';
-    return `<option value="${e.id}" ${sel}>${esc(label)}</option>`;
-  }).join('');
+  const activa = empresas.find(e => Number(e.id) === Number(user.empresa_id)) || empresas[0];
+  const nombreDe = (e) => e.nombre_fantasia || e.razon_social || `Empresa #${e.id}`;
+  const activaLabel = `${nombreDe(activa)}${activa.cuit ? ` (${activa.cuit})` : ''}`;
   wrap.innerHTML = `
-    <select id="topbar-empresa-select" class="topbar-empresa-select" title="Empresa / CUIT activo" aria-label="Empresa activa">
-      ${opts}
-    </select>
+    <div class="topbar-empresa-wrap-inner">
+      <button type="button" id="topbar-empresa-btn" class="topbar-empresa-select" title="Empresa / CUIT activo" aria-label="Empresa activa" aria-haspopup="menu" aria-expanded="false">
+        <span class="topbar-empresa-label">${esc(activaLabel)}</span><span class="row-field-chev" aria-hidden="true">▾</span>
+      </button>
+      <div id="topbar-empresa-menu" class="navbar-dropdown topbar-empresa-menu" role="menu" hidden>
+        ${empresas.map(e => {
+          const esActiva = Number(e.id) === Number(user.empresa_id);
+          return `<button type="button" class="navbar-dropdown-item topbar-empresa-item${esActiva ? ' active' : ''}" role="menuitemradio" aria-checked="${esActiva}" data-empresa-id="${e.id}"><span><span class="topbar-empresa-item-nombre">${esc(nombreDe(e))}</span>${e.cuit ? `<span class="muted text-sm topbar-empresa-item-cuit">CUIT ${esc(e.cuit)}</span>` : ''}</span><span class="check" aria-hidden="true">✓</span></button>`;
+        }).join('')}
+      </div>
+    </div>
   `;
-  wrap.querySelector('#topbar-empresa-select')?.addEventListener('change', async (ev) => {
-    const empresaId = Number(ev.target.value);
-    if (!empresaId) return;
-    try {
-      const res = await fetch('/api/auth/switch-empresa', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ empresa_id: empresaId }),
-      });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || 'No se pudo cambiar de empresa');
-      if (typeof onSwitched === 'function') onSwitched(data.user);
-      else window.location.reload();
-    } catch (err) {
-      toast(err.message || 'Error al cambiar de empresa', true);
-    }
+  const empBtn = wrap.querySelector('#topbar-empresa-btn');
+  const empMenu = wrap.querySelector('#topbar-empresa-menu');
+  const setEmpresaOpen = (open) => {
+    if (!empMenu) return;
+    empMenu.hidden = !open;
+    empBtn?.setAttribute('aria-expanded', String(open));
+  };
+  empBtn?.addEventListener('click', (e) => {
+    e.stopPropagation();
+    if (empMenu?.hidden) window.__closeNavbarMenus?.();
+    setEmpresaOpen(empMenu?.hidden ?? false);
   });
+  empMenu?.querySelectorAll('[data-empresa-id]').forEach(item => {
+    item.addEventListener('click', async () => {
+      const empresaId = Number(item.dataset.empresaId);
+      setEmpresaOpen(false);
+      if (!empresaId || empresaId === Number(user.empresa_id)) return;
+      try {
+        const res = await fetch('/api/auth/switch-empresa', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ empresa_id: empresaId }),
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error || 'No se pudo cambiar de empresa');
+        if (typeof onSwitched === 'function') onSwitched(data.user);
+        else window.location.reload();
+      } catch (err) {
+        toast(err.message || 'Error al cambiar de empresa', true);
+      }
+    });
+  });
+  if (!window.__empresaMenuDocBound) {
+    window.__empresaMenuDocBound = true;
+    document.addEventListener('click', (e) => {
+      const m = document.getElementById('topbar-empresa-menu');
+      if (m && !m.hidden && !e.target.closest('#topbar-empresa-wrap')) m.hidden = true;
+    });
+    document.addEventListener('keydown', (e) => {
+      if (e.key !== 'Escape') return;
+      const m = document.getElementById('topbar-empresa-menu');
+      if (m) m.hidden = true;
+    });
+  }
 }
 
 export function mountAppShell(targetEl = document.body) {
@@ -238,7 +271,7 @@ export function mountAppShell(targetEl = document.body) {
             <span id="navbar-module-label">Módulo</span>
           </button>
           <div id="navbar-module-menu" class="navbar-dropdown" role="menu" hidden>
-            ${NAV_GROUPS.map(g => `<button type="button" class="navbar-dropdown-item" role="menuitem" data-navbar-module="${esc(g.key)}"${g.moduleId ? ` data-module-id="${esc(g.moduleId)}"` : ''}>${esc(g.title)}</button>`).join('')}
+            ${[...NAV_GROUPS].sort((a, b) => a.title.localeCompare(b.title, 'es')).map(g => `<button type="button" class="navbar-dropdown-item" role="menuitem" data-navbar-module="${esc(g.key)}"${g.moduleId ? ` data-module-id="${esc(g.moduleId)}"` : ''}>${esc(g.title)}</button>`).join('')}
           </div>
         </div>
         <nav class="navbar-screens" id="navbar-screens" aria-label="Pantallas del módulo"></nav>
@@ -338,6 +371,7 @@ function initScanMode() {
     panel.hidden = !open;
     btn.setAttribute('aria-expanded', String(open));
     btn.classList.toggle('active', open);
+    window.__closeScanPanel = () => setOpen(false);
     if (open) {
       input.value = '';
       if (result) result.textContent = '';
@@ -404,6 +438,7 @@ function initScanMode() {
 
   btn.addEventListener('click', (e) => {
     e.stopPropagation();
+    window.__closeNavbarMenus?.();
     setOpen(panel.hidden);
   });
   panel.addEventListener('click', (e) => e.stopPropagation());
@@ -507,6 +542,9 @@ function initNavbar() {
     screensEl.querySelectorAll('.navbar-screen-btn').forEach(btn => {
       btn.addEventListener('click', (e) => {
         e.stopPropagation();
+        setModuleOpen(false);
+        setUserOpen(false);
+        window.__closeScanPanel?.();
         const panel = btn.parentElement.querySelector('.navbar-screen-menu');
         const willOpen = panel.hidden;
         closeScreenMenus();
@@ -553,9 +591,14 @@ function initNavbar() {
     userBtn?.setAttribute('aria-expanded', String(open));
   };
 
+  // Exclusión mutua entre dropdowns de la navbar (módulos, pantallas, usuario, escaneo).
+  window.__closeNavbarMenus = () => { setModuleOpen(false); setUserOpen(false); closeScreenMenus(); };
+
   btn.addEventListener('click', (e) => {
     e.stopPropagation();
     setUserOpen(false);
+    closeScreenMenus();
+    window.__closeScanPanel?.();
     setModuleOpen(menu.hidden);
   });
   menu.querySelectorAll('[data-navbar-module]').forEach(b => {
@@ -572,6 +615,8 @@ function initNavbar() {
   userBtn?.addEventListener('click', (e) => {
     e.stopPropagation();
     setModuleOpen(false);
+    closeScreenMenus();
+    window.__closeScanPanel?.();
     setUserOpen(userMenu.hidden);
   });
   document.addEventListener('click', (e) => {
