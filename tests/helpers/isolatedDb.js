@@ -1,4 +1,5 @@
 import fs from 'node:fs';
+import path from 'node:path';
 
 import { initDb, runWithDatabase, closeConnection, getDbPath } from '../../src/db.js';
 
@@ -17,5 +18,12 @@ export async function withIsolatedDb(fn, label = 'test') {
     for (const ext of ['', '-wal', '-shm']) {
       try { fs.rmSync(`${getDbPath(dbName)}${ext}`, { force: true, maxRetries: 5, retryDelay: 50 }); } catch { /* ignore transient Windows lock */ }
     }
+    // La carpeta de uploads de la DB efímera también se limpia (mismo criterio que metaService).
+    try {
+      const uploadsDir = path.join(process.cwd(), 'src', 'uploads', dbName);
+      if (/^test_[a-z0-9_]+$/i.test(dbName) && uploadsDir.startsWith(path.join(process.cwd(), 'src', 'uploads'))) {
+        fs.rmSync(uploadsDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
+      }
+    } catch { /* ignore transient Windows lock */ }
   }
 }

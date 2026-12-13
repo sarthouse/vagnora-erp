@@ -19,6 +19,30 @@ function getCategoria(mime) {
   return 'otro';
 }
 
+/** Entidad dueña de un adjunto: etiqueta, ruta de detalle y campos de nombre visible. */
+const ENTIDAD_RESOLVER = {
+  venta: { label: 'Venta', table: 'ventas', href: (id) => `/ventas/${id}`, names: ['numero', 'codigo'] },
+  compra: { label: 'Compra', table: 'compras', href: (id) => `/compras/${id}`, names: ['numero', 'codigo'] },
+  movimiento: { label: 'Movimiento', table: 'cuentas', href: () => '/tesoreria', names: [] },
+  pago: { label: 'Pago', table: 'pagos', href: () => '/tesoreria/pagos', names: ['numero'] },
+  cobro: { label: 'Cobro', table: 'cobros', href: () => '/tesoreria/cobros', names: ['numero'] },
+  orden: { label: 'Orden de producción', table: 'ordenes_produccion', href: (id) => `/ordenes/${id}`, names: ['codigo'] },
+  orden_compra: { label: 'Orden de compra', table: 'ordenes_compra', href: (id) => `/ordenes-compra/${id}`, names: ['numero', 'codigo'] },
+  operacion_stock: { label: 'Operación de stock', table: 'operaciones_stock', href: (id) => `/operaciones-stock/${id}`, names: ['numero'] },
+  receta: { label: 'Receta', table: 'recetas', href: (id) => `/recetas/${id}`, names: ['nombre'] },
+  pedido: { label: 'Pedido', table: 'pedidos', href: (id) => `/pedidos/${id}`, names: ['pedido'] },
+  presupuesto: { label: 'Presupuesto', table: 'presupuestos', href: (id) => `/presupuestos/${id}`, names: ['titulo', 'nombre'] },
+  contacto: { label: 'Contacto', table: 'contactos', href: (id) => `/contactos/${id}`, names: ['nombre', 'razon_social'] },
+  plantilla: { label: 'Plantilla de producto', table: 'producto_plantillas', href: (id) => `/plantillas/${id}`, names: ['nombre'] },
+  tarea: { label: 'Tarea', table: 'tareas', href: (id) => `/tareas/${id}`, names: ['titulo'] },
+  proyecto: { label: 'Proyecto', table: 'proyectos', href: (id) => `/proyectos/${id}`, names: ['codigo', 'nombre'] },
+  proyecto_documento: { label: 'Documento', table: 'proyecto_documentos', href: (id) => `/proyectos/documentos/${id}`, names: ['titulo', 'nombre'] },
+  contrato: { label: 'Contrato', table: 'contratos', href: (id) => `/proyectos/contratos/${id}`, names: ['numero', 'titulo'] },
+  carpeta: { label: 'Carpeta / Expediente', table: 'carpetas', href: () => '/proyectos/expedientes', names: ['nombre'] },
+  convenio_cct: { label: 'Convenio CCT', table: 'convenios_cct', href: () => '/rrhh/convenios', names: ['nombre'] },
+  mail_envio: { label: 'Correo enviado', table: 'mail_envios', href: () => '/configuracion/correo', names: ['asunto'] },
+};
+
 export function parsePageRange(raw, maxPage) {
   const out = [];
   for (const part of String(raw || '').split(',').map((s) => s.trim()).filter(Boolean)) {
@@ -46,10 +70,44 @@ export class ArchivoGestionService {
     this.saveAdjuntoFn = deps.saveAdjunto || saveAdjunto;
   }
 
+  _resolverEntidadAdjunto(entidadTipo, entidadId, cache) {
+    const tipo = String(entidadTipo || '').trim();
+    const id = Number(entidadId || 0);
+    const def = ENTIDAD_RESOLVER[tipo];
+    const label = def?.label || tipo || 'Archivo';
+    const key = `${tipo}:${id}`;
+    if (cache.has(key)) return cache.get(key);
+    let result = { entidad_label: label, entidad_href: def?.href?.(id) || '', entidad_nombre: '' };
+    if (def?.table && id > 0) {
+      try {
+        const row = new BaseRepository({ table: def.table }).findById(id);
+        if (row) {
+          const partes = (def.names || []).map(f => row[f]).filter(v => v !== undefined && v !== null && String(v).trim() !== '');
+          result = { ...result, entidad_nombre: partes.length > 1 ? `${partes[0]} · ${partes.slice(1).join(' · ')}` : String(partes[0] || '') };
+        }
+      } catch { /* tabla ausente en bases viejas: queda solo la etiqueta */ }
+    }
+    cache.set(key, result);
+    return result;
+  }
+
   listAllAdjuntos({ categoria = '', entidad_tipo = '', q = '' } = {}) {
     const qb = this.adjuntoRepo.query().orderBy('id', 'DESC');
     if (entidad_tipo) qb.where('entidad_tipo', String(entidad_tipo).trim());
-    let rows = qb.all().map((a) => ({ ...a, categoria: getCategoria(a.mime_type) }));
+    const cacheEntidades = new Map();
+    let rows = qb.all().map((a) => {
+      let existe = true;
+      try {
+        const resuelto = this.getAdjuntoFn(a.id);
+        existe = Boolean(resuelto?.fullPath && fs.existsSync(resuelto.fullPath));
+      } catch { existe = false; }
+      return {
+        ...a,
+        existe,
+        categoria: getCategoria(a.mime_type),
+        ...this._resolverEntidadAdjunto(a.entidad_tipo, a.entidad_id, cacheEntidades),
+      };
+    });
     if (categoria) rows = rows.filter((a) => a.categoria === categoria);
     if (q && String(q).trim()) {
       const term = String(q).trim().toLowerCase();

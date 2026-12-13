@@ -96,6 +96,8 @@ Hoy el convenio es un **campo de texto libre** (`empleados.convenio_cct` y `empl
 
 ## 5. Vistas de Archivos: Lista, Mosaicos y Detalle
 
+> **Avance:** Lista y Mosaicos implementados en `/proyectos/archivos` (selector con persistencia en URL `?view=mosaico` + localStorage, título descargable y columna “Adjunto a” con enlace a la entidad dueña). Queda abierto el modo Detalle como pantalla propia y reutilizar los modos en las solapas de adjuntos de cada ficha.
+
 Hoy `/proyectos/archivos` ofrece únicamente una tabla (con filtros por categoría/entidad/búsqueda y visor modal). Se suman los modos de visualización como parte de la definición de vista por entidad (§3), con selector de modo y estado en la URL (`?view=lista|mosaico|detalle`):
 
 - **Lista:** la tabla actual (nombre, categoría, entidad, fecha, tamaño, acciones) — se conserva como modo por defecto en pantallas densas.
