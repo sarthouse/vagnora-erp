@@ -847,6 +847,7 @@ export function mountGoogleSheet(container, opts = {}) {
     evaluateGrid = null,
     indexToColLetters = defaultColLetters,
     supportedFunctions = [],
+    functionCatalog = null,
     onChange = null,
   } = opts;
 
@@ -861,6 +862,10 @@ export function mountGoogleSheet(container, opts = {}) {
     freezeCols: Math.max(0, Math.min(6, Number(t?.freezeCols) || 0)),
   });
   let mouseUpBound = false;
+  let fnCatalogBound = false;
+  const fnCatalogEntries = (Array.isArray(functionCatalog) && functionCatalog.length)
+    ? functionCatalog.map(f => ({ name: String(f.name || '').toUpperCase(), desc: f.desc || '', example: f.example || '' })).filter(f => f.name)
+    : supportedFunctions.map(name => ({ name: String(name).toUpperCase(), desc: '', example: '' }));
   let solapas = (Array.isArray(opts.tabs) ? opts.tabs : []).slice(0, 20).map(_normSolapa);
   if (!solapas.length) {
     solapas = [{ nombre: opts.sheetName || 'Hoja 1', columnas: initCols, filas: initRows, estilos: initStyles }];
@@ -885,6 +890,7 @@ export function mountGoogleSheet(container, opts = {}) {
   let editing = null; // { r, c }
   let activeFormulaInp = null;
   let isDraggingSel = false;
+  let headerDrag = null; // { type: 'row' | 'col', anchor } al arrastrar sobre los encabezados
   let isPickingFormula = false;
   let pickAnchor = null;
   let pickSpan = null; // { start, end } inside formula input
@@ -897,6 +903,75 @@ export function mountGoogleSheet(container, opts = {}) {
     c2: Math.max(0, Math.min(Math.max(selStart.c, selEnd.c), colCount - 1)),
   });
   const isInRange = (r, c, rect) => r >= rect.r1 && r <= rect.r2 && c >= rect.c1 && c <= rect.c2;
+
+  // Operaciones masivas sobre filas/columnas: insertar y eliminar rangos
+  // completos remapeando los estilos para que el formato acompañe a la celda.
+  const colLettersToIndex = (letters) => {
+    let n = 0;
+    for (const ch of String(letters || '').toUpperCase()) n = n * 26 + (ch.charCodeAt(0) - 64);
+    return n - 1;
+  };
+  const parseCoord = (coord) => {
+    const m = /^([A-Z]+)(\d+)$/.exec(String(coord || '').toUpperCase());
+    if (!m) return null;
+    return { r: Number(m[2]) - 1, c: colLettersToIndex(m[1]) };
+  };
+  const remapStyles = (fn) => {
+    const next = {};
+    Object.entries(styles).forEach(([coord, st]) => {
+      const p = parseCoord(coord);
+      if (!p) return;
+      const np = fn(p.r, p.c);
+      if (np) next[coordOf(np.r, np.c)] = st;
+    });
+    styles = next;
+  };
+  const insertarFilas = (at, count) => {
+    const pos = Math.max(0, Math.min(at, rowCount));
+    const n = Math.max(0, Math.floor(count) || 0);
+    if (!n) return;
+    grid.splice(pos, 0, ...Array.from({ length: n }, () => Array.from({ length: colCount }, () => '')));
+    rowCount = grid.length;
+    remapStyles((r, c) => (r >= pos ? { r: r + n, c } : { r, c }));
+  };
+  const insertarColumnas = (at, count) => {
+    const pos = Math.max(0, Math.min(at, colCount));
+    const n = Math.max(0, Math.floor(count) || 0);
+    if (!n) return;
+    grid.forEach(rowArr => rowArr.splice(pos, 0, ...Array.from({ length: n }, () => '')));
+    colCount += n;
+    remapStyles((r, c) => (c >= pos ? { r, c: c + n } : { r, c }));
+  };
+  const eliminarFilas = (r1, r2) => {
+    if (rowCount <= 1) return false;
+    const desde = Math.max(0, Math.min(r1, rowCount - 1));
+    const delCount = Math.min(Math.max(0, r2 - r1 + 1), rowCount - 1);
+    if (!delCount) return false;
+    const hasta = desde + delCount - 1;
+    grid.splice(desde, delCount);
+    rowCount = grid.length;
+    remapStyles((r, c) => {
+      if (r < desde) return { r, c };
+      if (r > hasta) return { r: r - delCount, c };
+      return null;
+    });
+    return true;
+  };
+  const eliminarColumnas = (c1, c2) => {
+    if (colCount <= 1) return false;
+    const desde = Math.max(0, Math.min(c1, colCount - 1));
+    const delCount = Math.min(Math.max(0, c2 - c1 + 1), colCount - 1);
+    if (!delCount) return false;
+    const hasta = desde + delCount - 1;
+    grid.forEach(rowArr => rowArr.splice(desde, delCount));
+    colCount -= delCount;
+    remapStyles((r, c) => {
+      if (c < desde) return { r, c };
+      if (c > hasta) return { r, c: c - delCount };
+      return null;
+    });
+    return true;
+  };
 
   const buildColsPayload = () => Array.from({ length: colCount }, (_, c) => ({
     key: indexToColLetters(c),
@@ -1061,7 +1136,14 @@ export function mountGoogleSheet(container, opts = {}) {
     const activeRaw = String(grid[active.r]?.[active.c] ?? '');
     const activeStyle = styles[activeCoord] || {};
     const statsText = computeStatsText(evaluated, rect);
-    const fnHint = supportedFunctions.length ? supportedFunctions.slice(0, 12).map(f => `=${f}()`).join(' · ') : '=SUMA(A1:A5) · =PROMEDIO(...) · =SI(...)';
+    const filasSelCount = rect.r2 - rect.r1 + 1;
+    const colsSelCount = rect.c2 - rect.c1 + 1;
+    const selFilaCompleta = rect.c1 === 0 && rect.c2 === colCount - 1;
+    const selColCompleta = rect.r1 === 0 && rect.r2 === rowCount - 1;
+    // Al insertar se crea la misma cantidad que la seleccionada en esa dimension,
+    // salvo cuando la seleccion abarca toda la hoja en esa dimension (1 sola).
+    const nInsFilas = selColCompleta ? 1 : filasSelCount;
+    const nInsCols = selFilaCompleta ? 1 : colsSelCount;
 
     container.innerHTML = `
       <div class="gs-sheet-wrap">
@@ -1120,10 +1202,12 @@ export function mountGoogleSheet(container, opts = {}) {
             </select>
           </div>
           <div class="gs-toolbar-group gs-toolbar-right">
-            <button type="button" class="rich-tb-btn" data-gs-act="add-row" title="Agregar fila" aria-label="Agregar fila">${ICONS.plus}</button>
-            <button type="button" class="rich-tb-btn" data-gs-act="add-col" title="Agregar columna" aria-label="Agregar columna">${ICONS.plus}</button>
-            <button type="button" class="rich-tb-btn" data-gs-act="del-row" title="Eliminar fila(s) seleccionada(s)" aria-label="Eliminar fila(s) seleccionada(s)">${ICONS.delete}</button>
-            <button type="button" class="rich-tb-btn" data-gs-act="del-col" title="Eliminar columna(s) seleccionada(s)" aria-label="Eliminar columna(s) seleccionada(s)">${ICONS.delete}</button>
+            <button type="button" class="rich-tb-btn" data-gs-act="ins-row-above" title="Insertar ${nInsFilas} fila${nInsFilas === 1 ? '' : 's'} arriba de la selección" aria-label="Insertar ${nInsFilas} fila${nInsFilas === 1 ? '' : 's'} arriba de la selección">${ICONS.rowAbove}</button>
+            <button type="button" class="rich-tb-btn" data-gs-act="ins-row-below" title="Insertar ${nInsFilas} fila${nInsFilas === 1 ? '' : 's'} debajo de la selección" aria-label="Insertar ${nInsFilas} fila${nInsFilas === 1 ? '' : 's'} debajo de la selección">${ICONS.rowBelow}</button>
+            <button type="button" class="rich-tb-btn" data-gs-act="ins-col-left" title="Insertar ${nInsCols} columna${nInsCols === 1 ? '' : 's'} a la izquierda de la selección" aria-label="Insertar ${nInsCols} columna${nInsCols === 1 ? '' : 's'} a la izquierda de la selección">${ICONS.colLeft}</button>
+            <button type="button" class="rich-tb-btn" data-gs-act="ins-col-right" title="Insertar ${nInsCols} columna${nInsCols === 1 ? '' : 's'} a la derecha de la selección" aria-label="Insertar ${nInsCols} columna${nInsCols === 1 ? '' : 's'} a la derecha de la selección">${ICONS.colRight}</button>
+            <button type="button" class="rich-tb-btn" data-gs-act="del-rows" title="Eliminar ${filasSelCount} fila${filasSelCount === 1 ? '' : 's'} seleccionada${filasSelCount === 1 ? '' : 's'}" aria-label="Eliminar ${filasSelCount} fila${filasSelCount === 1 ? '' : 's'} seleccionada${filasSelCount === 1 ? '' : 's'}">${ICONS.delete}</button>
+            <button type="button" class="rich-tb-btn" data-gs-act="del-cols" title="Eliminar ${colsSelCount} columna${colsSelCount === 1 ? '' : 's'} seleccionada${colsSelCount === 1 ? '' : 's'}" aria-label="Eliminar ${colsSelCount} columna${colsSelCount === 1 ? '' : 's'} seleccionada${colsSelCount === 1 ? '' : 's'}">${ICONS.delete}</button>
             <button type="button" class="rich-tb-btn" data-gs-act="clear-fmt" title="Limpiar formato de selección" aria-label="Limpiar formato de selección">${ICONS.eraser}</button>
             <button type="button" class="rich-tb-btn" data-gs-act="export-png" title="Exportar selección como imagen PNG" aria-label="Exportar selección como imagen PNG">${ICONS.image}</button>
             <button type="button" class="rich-tb-btn" data-gs-act="export-pdf" title="Exportar selección a PDF" aria-label="Exportar selección a PDF">${ICONS.pdf}</button>
@@ -1132,11 +1216,12 @@ export function mountGoogleSheet(container, opts = {}) {
 
         <div class="gs-formula-bar">
           <span class="gs-coord-badge" id="gs-coord-badge">${esc(selLabel)}</span>
-          <span class="gs-fx-label">fx</span>
-          <input type="text" class="gs-fx-input" id="gs-fx-input" value="${esc(activeRaw)}" placeholder="Valor o fórmula (${esc(fnHint)})" />
+          <button type="button" class="gs-fx-btn" data-gs-fn-catalog-btn title="Catálogo de funciones" aria-label="Abrir catálogo de funciones" aria-haspopup="true" aria-expanded="false">fx</button>
+          <input type="text" class="gs-fx-input" id="gs-fx-input" value="${esc(activeRaw)}" placeholder="Valor o fórmula" />
           ${statsText ? `<span class="gs-stats" id="gs-stats">${esc(statsText)}</span>` : '<span class="gs-stats hidden" id="gs-stats"></span>'}
         </div>
         <div class="gs-fn-suggest hidden" id="gs-fn-suggest"></div>
+        <div class="gs-fn-catalog hidden" id="gs-fn-catalog" role="dialog" aria-label="Catálogo de funciones"></div>
 
         <div class="gs-grid-scroll">
           <table class="gs-grid" role="grid">
@@ -1144,14 +1229,15 @@ export function mountGoogleSheet(container, opts = {}) {
               <tr>
                 <th class="gs-th-corner" title="Seleccionar todo">#</th>
                 ${Array.from({ length: colCount }, (_, c) => `
-                  <th class="gs-th-col ${c >= rect.c1 && c <= rect.c2 ? 'active' : ''}" data-gs-col="${c}">${esc(indexToColLetters(c))}</th>
+                  <th class="gs-th-col ${c >= rect.c1 && c <= rect.c2 ? 'active' : ''}" data-gs-col="${c}">${esc(indexToColLetters(c))}${c === active.c ? `<button type="button" class="gs-head-del" data-gs-del-col="${c}" title="${selColCompleta && colsSelCount > 1 ? `Eliminar ${colsSelCount} columnas seleccionadas` : `Eliminar columna ${esc(indexToColLetters(c))}`}" aria-label="${selColCompleta && colsSelCount > 1 ? `Eliminar ${colsSelCount} columnas seleccionadas` : `Eliminar columna ${esc(indexToColLetters(c))}`}">−</button>` : ''}</th>
                 `).join('')}
+                <th class="gs-th-col gs-th-addcol"><button type="button" class="gs-edge-btn" data-gs-add-col title="Agregar columna" aria-label="Agregar columna">+</button></th>
               </tr>
             </thead>
             <tbody>
               ${grid.map((row, r) => `
                 <tr>
-                  <th class="gs-th-row ${r >= rect.r1 && r <= rect.r2 ? 'active' : ''}" data-gs-row="${r}">${r + 1}</th>
+                  <th class="gs-th-row ${r >= rect.r1 && r <= rect.r2 ? 'active' : ''}" data-gs-row="${r}">${r + 1}${r === active.r ? `<button type="button" class="gs-head-del" data-gs-del-row="${r}" title="${selFilaCompleta && filasSelCount > 1 ? `Eliminar ${filasSelCount} filas seleccionadas` : `Eliminar fila ${r + 1}`}" aria-label="${selFilaCompleta && filasSelCount > 1 ? `Eliminar ${filasSelCount} filas seleccionadas` : `Eliminar fila ${r + 1}`}">−</button>` : ''}</th>
                   ${row.map((_, c) => {
                     const coord = coordOf(r, c);
                     const st = styles[coord] || {};
@@ -1181,6 +1267,10 @@ export function mountGoogleSheet(container, opts = {}) {
                   }).join('')}
                 </tr>
               `).join('')}
+              <tr>
+                <th class="gs-th-row gs-th-addrow"><button type="button" class="gs-edge-btn" data-gs-add-row title="Agregar fila" aria-label="Agregar fila">+</button></th>
+                <td class="gs-addrow-pad" colspan="${colCount}"></td>
+              </tr>
             </tbody>
           </table>
         </div>
@@ -1256,6 +1346,78 @@ export function mountGoogleSheet(container, opts = {}) {
     }
   };
 
+  const insertarFuncionEnInput = (inp, fn) => {
+    if (!inp) return;
+    const val = inp.value;
+    if (!val.trim().startsWith('=')) {
+      inp.value = `=${fn}(`;
+      inp.focus();
+      inp.setSelectionRange(inp.value.length, inp.value.length);
+    } else {
+      const curPos = inp.selectionStart ?? val.length;
+      const head = val.slice(0, curPos);
+      const tail = val.slice(curPos);
+      const replacedHead = head.replace(/([A-Za-z_.]+)$/, `${fn}(`);
+      const nextHead = replacedHead === head ? `${head}${fn}(` : replacedHead;
+      inp.value = `${nextHead}${tail}`;
+      inp.focus();
+      inp.setSelectionRange(nextHead.length, nextHead.length);
+    }
+    updateSuggestBox(inp);
+  };
+
+  const cerrarFnCatalog = () => {
+    container.querySelector('#gs-fn-catalog')?.classList.add('hidden');
+    const btn = container.querySelector('[data-gs-fn-catalog-btn]');
+    btn?.classList.remove('is-open');
+    btn?.setAttribute('aria-expanded', 'false');
+  };
+
+  const renderFnCatalog = (filtro = '') => {
+    const box = container.querySelector('#gs-fn-catalog');
+    if (!box) return;
+    const q = String(filtro || '').trim().toUpperCase();
+    const lista = fnCatalogEntries.filter(f => !q || f.name.includes(q) || f.desc.toUpperCase().includes(q));
+    box.innerHTML = `
+      <div class="gs-fn-cat-head">
+        <input type="text" class="gs-fx-input" data-gs-fn-cat-search value="${esc(filtro)}" placeholder="Buscar función" aria-label="Buscar función" />
+        <span class="muted text-sm">${lista.length} de ${fnCatalogEntries.length}</span>
+      </div>
+      ${lista.length ? lista.map(f => `
+        <button type="button" class="gs-fn-cat-item" data-gs-fn-cat="${esc(f.name)}" title="${esc(f.example || f.name)}">
+          <span class="gs-fn-cat-name">=${esc(f.name)}(</span>
+          <span class="gs-fn-cat-desc">${esc(f.desc)}</span>
+          ${f.example ? `<span class="gs-fn-cat-ex">${esc(f.example)}</span>` : ''}
+        </button>`).join('') : '<div class="gs-fn-cat-empty">Ninguna función coincide con la búsqueda.</div>'}`;
+    const search = box.querySelector('[data-gs-fn-cat-search]');
+    search?.addEventListener('input', () => {
+      const pos = search.selectionStart;
+      renderFnCatalog(search.value);
+      const nuevo = container.querySelector('[data-gs-fn-cat-search]');
+      nuevo?.focus();
+      if (pos !== null && pos !== undefined) nuevo?.setSelectionRange(pos, pos);
+    });
+    box.querySelectorAll('[data-gs-fn-cat]').forEach(btn => {
+      btn.addEventListener('mousedown', (e) => {
+        e.preventDefault();
+        const target = (activeFormulaInp && container.contains(activeFormulaInp))
+          ? activeFormulaInp
+          : container.querySelector('#gs-fx-input');
+        insertarFuncionEnInput(target, btn.dataset.gsFnCat);
+        cerrarFnCatalog();
+      });
+    });
+  };
+
+  const abrirFnCatalog = () => {
+    renderFnCatalog('');
+    container.querySelector('#gs-fn-catalog')?.classList.remove('hidden');
+    const btn = container.querySelector('[data-gs-fn-catalog-btn]');
+    btn?.classList.add('is-open');
+    btn?.setAttribute('aria-expanded', 'true');
+    container.querySelector('[data-gs-fn-cat-search]')?.focus();
+  };
+
   const updateSuggestBox = (inp) => {
     const box = container.querySelector('#gs-fn-suggest');
     if (!box || !inp) return;
@@ -1282,16 +1444,7 @@ export function mountGoogleSheet(container, opts = {}) {
     box.querySelectorAll('[data-gs-fn]').forEach(btn => {
       btn.addEventListener('mousedown', (e) => {
         e.preventDefault();
-        const fn = btn.dataset.gsFn;
-        const curPos = inp.selectionStart ?? inp.value.length;
-        const head = inp.value.slice(0, curPos);
-        const tail = inp.value.slice(curPos);
-        const replacedHead = head.replace(/([A-Za-z_.]+)$/, `${fn}(`);
-        const nextHead = replacedHead === head ? `${head}${fn}(` : replacedHead;
-        inp.value = `${nextHead}${tail}`;
-        inp.focus();
-        inp.setSelectionRange(nextHead.length, nextHead.length);
-        updateSuggestBox(inp);
+        insertarFuncionEnInput(inp, btn.dataset.gsFn);
       });
     });
   };
@@ -1421,29 +1574,56 @@ export function mountGoogleSheet(container, opts = {}) {
     container.querySelectorAll('[data-gs-act]').forEach(btn => {
       btn.addEventListener('click', () => {
         const act = btn.dataset.gsAct;
-        if (['add-row', 'add-col', 'del-row', 'del-col', 'clear-fmt'].includes(act)) pushHistory();
         const rect = getSelRect();
-        if (act === 'add-row') {
-          grid.push(Array.from({ length: colCount }, () => ''));
-          rowCount = grid.length;
-        } else if (act === 'add-col') {
-          colCount += 1;
-          grid.forEach(r => r.push(''));
-        } else if (act === 'del-row' && rowCount > 1) {
-          const delCount = Math.min(rowCount - 1, rect.r2 - rect.r1 + 1);
-          grid.splice(rect.r1, delCount);
-          rowCount = grid.length;
-          active.r = Math.min(active.r, rowCount - 1);
-          selStart = { ...active };
-          selEnd = { ...active };
-        } else if (act === 'del-col' && colCount > 1) {
-          const delCount = Math.min(colCount - 1, rect.c2 - rect.c1 + 1);
-          grid.forEach(r => r.splice(rect.c1, delCount));
-          colCount -= delCount;
-          active.c = Math.min(active.c, colCount - 1);
-          selStart = { ...active };
-          selEnd = { ...active };
+        const nFilasSel = rect.r2 - rect.r1 + 1;
+        const nColsSel = rect.c2 - rect.c1 + 1;
+        const nInsF = (rect.r1 === 0 && rect.r2 === rowCount - 1) ? 1 : nFilasSel;
+        const nInsC = (rect.c1 === 0 && rect.c2 === colCount - 1) ? 1 : nColsSel;
+        const desplazarSel = (dr, dc) => {
+          active = { r: active.r + dr, c: active.c + dc };
+          selStart = { r: selStart.r + dr, c: selStart.c + dc };
+          selEnd = { r: selEnd.r + dr, c: selEnd.c + dc };
+        };
+        let opero = false;
+        if (act === 'ins-row-above') {
+          pushHistory();
+          insertarFilas(rect.r1, nInsF);
+          desplazarSel(nInsF, 0);
+          opero = true;
+        } else if (act === 'ins-row-below') {
+          pushHistory();
+          insertarFilas(rect.r2 + 1, nInsF);
+          opero = true;
+        } else if (act === 'ins-col-left') {
+          pushHistory();
+          insertarColumnas(rect.c1, nInsC);
+          desplazarSel(0, nInsC);
+          opero = true;
+        } else if (act === 'ins-col-right') {
+          pushHistory();
+          insertarColumnas(rect.c2 + 1, nInsC);
+          opero = true;
+        } else if (act === 'del-rows' || act === 'del-row') {
+          if (rowCount > 1) {
+            pushHistory();
+            eliminarFilas(rect.r1, rect.r2);
+            active = { r: Math.min(rect.r1, rowCount - 1), c: Math.min(active.c, colCount - 1) };
+            selStart = { ...active };
+            selEnd = { ...active };
+            opero = true;
+          }
+        } else if (act === 'del-cols' || act === 'del-col') {
+          if (colCount > 1) {
+            pushHistory();
+            eliminarColumnas(rect.c1, rect.c2);
+            active = { r: Math.min(active.r, rowCount - 1), c: Math.min(rect.c1, colCount - 1) };
+            selStart = { ...active };
+            selEnd = { ...active };
+            opero = true;
+          }
         } else if (act === 'clear-fmt') {
+          pushHistory();
+          opero = true;
           for (let r = rect.r1; r <= rect.r2; r++) {
             for (let c = rect.c1; c <= rect.c2; c++) delete styles[coordOf(r, c)];
           }
@@ -1470,6 +1650,7 @@ export function mountGoogleSheet(container, opts = {}) {
         }
         notify();
         render();
+        if (opero) focusActiveCell();
       });
     });
 
@@ -1530,27 +1711,110 @@ export function mountGoogleSheet(container, opts = {}) {
       render();
     });
 
+    container.querySelector('[data-gs-add-row]')?.addEventListener('click', () => {
+      pushHistory();
+      grid.push(Array.from({ length: colCount }, () => ''));
+      rowCount = grid.length;
+      notify();
+      render();
+    });
+    container.querySelector('[data-gs-add-col]')?.addEventListener('click', () => {
+      pushHistory();
+      colCount += 1;
+      grid.forEach(rowArr => rowArr.push(''));
+      notify();
+      render();
+    });
+    container.querySelectorAll('[data-gs-del-row]').forEach(btn => {
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const r = Number(btn.dataset.gsDelRow);
+        if (rowCount <= 1 || !grid[r]) return;
+        const rect = getSelRect();
+        const filaCompleta = rect.c1 === 0 && rect.c2 === colCount - 1;
+        const r1 = filaCompleta ? rect.r1 : r;
+        const r2 = filaCompleta ? rect.r2 : r;
+        pushHistory();
+        if (!eliminarFilas(r1, r2)) return;
+        active = { r: Math.min(r1, rowCount - 1), c: Math.min(active.c, colCount - 1) };
+        selStart = { ...active };
+        selEnd = { ...active };
+        notify();
+        render();
+        focusActiveCell();
+      });
+    });
+    container.querySelectorAll('[data-gs-del-col]').forEach(btn => {
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const c = Number(btn.dataset.gsDelCol);
+        if (colCount <= 1) return;
+        const rect = getSelRect();
+        const colCompleta = rect.r1 === 0 && rect.r2 === rowCount - 1;
+        const c1 = colCompleta ? rect.c1 : c;
+        const c2 = colCompleta ? rect.c2 : c;
+        pushHistory();
+        if (!eliminarColumnas(c1, c2)) return;
+        active = { r: Math.min(active.r, rowCount - 1), c: Math.min(c1, colCount - 1) };
+        selStart = { ...active };
+        selEnd = { ...active };
+        notify();
+        render();
+        focusActiveCell();
+      });
+    });
+
     container.querySelector('.gs-th-corner')?.addEventListener('click', () => {
       active = { r: 0, c: 0 };
       selStart = { r: 0, c: 0 };
       selEnd = { r: rowCount - 1, c: colCount - 1 };
       render();
     });
+    const seleccionarColumnaCompleta = (anchor, c) => {
+      const c1 = Math.min(anchor, c);
+      const c2 = Math.max(anchor, c);
+      active = { r: 0, c: anchor };
+      selStart = { r: 0, c: c1 };
+      selEnd = { r: rowCount - 1, c: c2 };
+    };
+    const seleccionarFilaCompleta = (anchor, r) => {
+      const r1 = Math.min(anchor, r);
+      const r2 = Math.max(anchor, r);
+      active = { r: anchor, c: 0 };
+      selStart = { r: r1, c: 0 };
+      selEnd = { r: r2, c: colCount - 1 };
+    };
     container.querySelectorAll('.gs-th-col').forEach(th => {
-      th.addEventListener('click', () => {
+      if (th.dataset.gsCol === undefined) return;
+      th.addEventListener('mousedown', (e) => {
+        if (e.button !== 0 || e.target.closest('button')) return;
+        e.preventDefault();
         const c = Number(th.dataset.gsCol);
-        active = { r: 0, c };
-        selStart = { r: 0, c };
-        selEnd = { r: rowCount - 1, c };
+        const anchor = e.shiftKey ? active.c : c;
+        headerDrag = e.shiftKey ? null : { type: 'col', anchor: c };
+        seleccionarColumnaCompleta(anchor, c);
+        render();
+      });
+      th.addEventListener('mouseenter', () => {
+        if (!headerDrag || headerDrag.type !== 'col') return;
+        seleccionarColumnaCompleta(headerDrag.anchor, Number(th.dataset.gsCol));
         render();
       });
     });
     container.querySelectorAll('.gs-th-row').forEach(th => {
-      th.addEventListener('click', () => {
+      if (th.dataset.gsRow === undefined) return;
+      th.addEventListener('mousedown', (e) => {
+        if (e.button !== 0 || e.target.closest('button')) return;
+        e.preventDefault();
         const r = Number(th.dataset.gsRow);
-        active = { r, c: 0 };
-        selStart = { r, c: 0 };
-        selEnd = { r, c: colCount - 1 };
+        const anchor = e.shiftKey ? active.r : r;
+        headerDrag = e.shiftKey ? null : { type: 'row', anchor: r };
+        seleccionarFilaCompleta(anchor, r);
+        render();
+      });
+      th.addEventListener('mouseenter', () => {
+        if (!headerDrag || headerDrag.type !== 'row') return;
+        seleccionarFilaCompleta(headerDrag.anchor, Number(th.dataset.gsRow));
         render();
       });
     });
@@ -1845,6 +2109,7 @@ export function mountGoogleSheet(container, opts = {}) {
     });
 
     const onDocMouseUp = () => {
+      headerDrag = null;
       if (isPickingFormula) {
         isPickingFormula = false;
         pickAnchor = null;
@@ -1857,11 +2122,29 @@ export function mountGoogleSheet(container, opts = {}) {
         container.querySelector(`td.gs-cell[data-r="${active.r}"][data-c="${active.c}"]`)?.focus();
       }
     };
+    container.querySelector('[data-gs-fn-catalog-btn]')?.addEventListener('click', () => {
+      const box = container.querySelector('#gs-fn-catalog');
+      if (box && !box.classList.contains('hidden')) cerrarFnCatalog();
+      else abrirFnCatalog();
+    });
+
     // Listener de mouseup ÚNICO por montaje (no once por render): si se consume
     // en el mouseup de un doble-click, el próximo arrastre quedaba sin cierre.
     if (!mouseUpBound) {
       mouseUpBound = true;
       document.addEventListener('mouseup', onDocMouseUp);
+    }
+    if (!fnCatalogBound) {
+      fnCatalogBound = true;
+      document.addEventListener('mousedown', (e) => {
+        const box = container.querySelector('#gs-fn-catalog');
+        if (!box || box.classList.contains('hidden')) return;
+        if (e.target.closest?.('#gs-fn-catalog') || e.target.closest?.('[data-gs-fn-catalog-btn]')) return;
+        cerrarFnCatalog();
+      });
+      document.addEventListener('keydown', (e) => {
+        if (e.key === 'Escape') cerrarFnCatalog();
+      });
     }
   };
 

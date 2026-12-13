@@ -30,6 +30,10 @@ export const ICONS = {
   alignRight: svg('<path d="M4 6h16M10 12h10M4 18h16"/>'),
   eraser:    svg('<path d="m7 21-4.3-4.3c-1-1-1.7 0-2.7L15 2.7c1-1 1.7-1 2.7 0l4 4c1 1 1.7 0 2.7L13 18H7z"/><path d="M22 21H7"/>'),
   freeze:    svg('<path d="M12 2v20M4 6l16 12M20 6L4 18M12 2l-3 3m3-3 3 3M12 22l-3-3m3 3 3-3"/>'),
+  rowAbove:  svg('<path d="M5 4h14"/><path d="M12 20V9"/><path d="m6 13 6-6 6 6"/>'),
+  rowBelow:  svg('<path d="M5 20h14"/><path d="M12 3v12"/><path d="m6 11 6 6 6-6"/>'),
+  colLeft:   svg('<path d="M4 5v14"/><path d="M20 12H9"/><path d="m13 6-6 6 6 6"/>'),
+  colRight:  svg('<path d="M20 5v14"/><path d="M4 12h13"/><path d="m11 6 6 6-6 6"/>'),
 };
 
 /**

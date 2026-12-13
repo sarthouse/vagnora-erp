@@ -2,7 +2,7 @@ import { api, toast } from '../../../lib/api.js';
 import { esc, renderActionBtn } from '../../../lib/format.js';
 import { openPdfFromEndpoint } from '../../../lib/printClient.js';
 import { mountDetailView, mountRichEditor, mountGoogleSheet, renderDataTable, showConfirmModal } from '../../../lib/engine/index.js';
-import { evaluateGrid, indexToColLetters, SUPPORTED_FUNCTIONS } from '../lib/formulaEngine.js';
+import { evaluateGrid, indexToColLetters, SUPPORTED_FUNCTIONS, FUNCTION_CATALOG } from '../lib/formulaEngine.js';
 import { navigate } from '../../../router.js';
 
 const RESOURCE_CFG = {
@@ -457,6 +457,7 @@ export async function renderWorkspaceDetalleView(container, tipo, idParam) {
               evaluateGrid,
               indexToColLetters,
               supportedFunctions: SUPPORTED_FUNCTIONS,
+              functionCatalog: FUNCTION_CATALOG,
             });
           }
 
