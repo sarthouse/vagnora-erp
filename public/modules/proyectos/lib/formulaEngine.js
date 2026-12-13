@@ -8,6 +8,8 @@
  *    CONTAR.SI/COUNTIF, SUMAR.SI/SUMIF, SI/IF, SI.ERROR/IFERROR, Y/AND, O/OR, NO/NOT,
  *    REDONDEAR/ROUND, ABS, RAIZ/SQRT, POTENCIA/POWER, ENTERO/INT, RESIDUO/MOD, PRODUCTO/PRODUCT,
  *    CONCAT/CONCATENAR, MAYUSC/UPPER, MINUSC/LOWER, LARGO/LEN, RECORTAR/TRIM, HOY/TODAY, AHORA/NOW
+ *  - TRANSPONER/TRANSPOSE: devuelve la matriz transpuesta (filas por columnas); en una
+ *    celda se derrama sobre las vecinas vacías y muestra #DESBORDAMIENTO! si algo lo bloquea
  */
 
 function colLettersToIndex(letters) {
@@ -88,6 +90,22 @@ const toNum = (v) => {
   return Number.isFinite(n) ? n : 0;
 };
 
+function normalizeMatrix(v) {
+  if (!Array.isArray(v)) return [[v ?? '']];
+  if (v.length && v.every(f => Array.isArray(f))) {
+    const width = Math.max(...v.map(f => f.length), 0);
+    return v.map(f => Array.from({ length: width }, (_, i) => f[i] ?? ''));
+  }
+  return [v.map(x => (Array.isArray(x) ? (x[0]?.[0] ?? '') : x))];
+}
+
+function transposeMatrix(m) {
+  const rows = m.length;
+  const cols = rows ? Math.max(...m.map(f => f.length), 0) : 0;
+  return Array.from({ length: cols }, (_, c) =>
+    Array.from({ length: rows }, (_, r) => m[r][c] ?? ''));
+}
+
 const isNumericLike = (v) => {
   if (typeof v === 'number') return Number.isFinite(v);
   const s = String(v ?? '').trim();
@@ -95,25 +113,25 @@ const isNumericLike = (v) => {
 };
 
 const FUNC_HANDLERS = {
-  SUMA: (args) => args.flat().reduce((a, v) => a + toNum(v), 0),
+  SUMA: (args) => args.flat(Infinity).reduce((a, v) => a + toNum(v), 0),
   SUM: (args) => FUNC_HANDLERS.SUMA(args),
   PROMEDIO: (args) => {
-    const nums = args.flat().filter(isNumericLike).map(toNum);
+    const nums = args.flat(Infinity).filter(isNumericLike).map(toNum);
     return nums.length ? nums.reduce((a, v) => a + v, 0) / nums.length : 0;
   },
   AVG: (args) => FUNC_HANDLERS.PROMEDIO(args),
   AVERAGE: (args) => FUNC_HANDLERS.PROMEDIO(args),
   MIN: (args) => {
-    const nums = args.flat().filter(isNumericLike).map(toNum);
+    const nums = args.flat(Infinity).filter(isNumericLike).map(toNum);
     return nums.length ? Math.min(...nums) : 0;
   },
   MAX: (args) => {
-    const nums = args.flat().filter(isNumericLike).map(toNum);
+    const nums = args.flat(Infinity).filter(isNumericLike).map(toNum);
     return nums.length ? Math.max(...nums) : 0;
   },
-  CONTAR: (args) => args.flat().filter((v) => v !== '' && v !== null && v !== undefined && isNumericLike(v)).length,
+  CONTAR: (args) => args.flat(Infinity).filter((v) => v !== '' && v !== null && v !== undefined && isNumericLike(v)).length,
   COUNT: (args) => FUNC_HANDLERS.CONTAR(args),
-  CONTARA: (args) => args.flat().filter((v) => v !== '' && v !== null && v !== undefined).length,
+  CONTARA: (args) => args.flat(Infinity).filter((v) => v !== '' && v !== null && v !== undefined).length,
   COUNTA: (args) => FUNC_HANDLERS.CONTARA(args),
   CONTAR_SI: (args) => {
     const [range = [], crit = ''] = args;
@@ -163,11 +181,11 @@ const FUNC_HANDLERS = {
   SI_ERROR: (args) => {
     const [val, fallback = ''] = args;
     const s = String(val ?? '');
-    return (s === '#ERROR!' || s === '#DIV/0!' || s === '#CICLO!') ? fallback : val;
+    return (s === '#ERROR!' || s === '#DIV/0!' || s === '#CICLO!' || s === '#DESBORDAMIENTO!') ? fallback : val;
   },
-  Y: (args) => args.flat().every(Boolean),
+  Y: (args) => args.flat(Infinity).every(Boolean),
   AND: (args) => FUNC_HANDLERS.Y(args),
-  O: (args) => args.flat().some(Boolean),
+  O: (args) => args.flat(Infinity).some(Boolean),
   OR: (args) => FUNC_HANDLERS.O(args),
   NO: (args) => !args[0],
   NOT: (args) => !args[0],
@@ -194,9 +212,9 @@ const FUNC_HANDLERS = {
     return toNum(args[0]) % d;
   },
   MOD: (args) => FUNC_HANDLERS.RESIDUO(args),
-  PRODUCTO: (args) => args.flat().filter(isNumericLike).reduce((p, v) => p * toNum(v), 1),
+  PRODUCTO: (args) => args.flat(Infinity).filter(isNumericLike).reduce((p, v) => p * toNum(v), 1),
   PRODUCT: (args) => FUNC_HANDLERS.PRODUCTO(args),
-  CONCATENAR: (args) => args.flat().map((v) => String(v ?? '')).join(''),
+  CONCATENAR: (args) => args.flat(Infinity).map((v) => String(v ?? '')).join(''),
   CONCAT: (args) => FUNC_HANDLERS.CONCATENAR(args),
   MAYUSC: (args) => String(args[0] ?? '').toUpperCase(),
   UPPER: (args) => FUNC_HANDLERS.MAYUSC(args),
@@ -210,6 +228,8 @@ const FUNC_HANDLERS = {
   TODAY: () => FUNC_HANDLERS.HOY(),
   AHORA: () => new Date().toISOString().slice(0, 16).replace('T', ' '),
   NOW: () => FUNC_HANDLERS.AHORA(),
+  TRANSPONER: (args) => transposeMatrix(normalizeMatrix(args[0])),
+  TRANSPOSE: (args) => FUNC_HANDLERS.TRANSPONER(args),
 };
 FUNC_HANDLERS['CONTAR.SI'] = FUNC_HANDLERS.CONTAR_SI;
 FUNC_HANDLERS['COUNTIF'] = FUNC_HANDLERS.CONTAR_SI;
@@ -222,6 +242,39 @@ export const SUPPORTED_FUNCTIONS = [
   'SUMA', 'PROMEDIO', 'MIN', 'MAX', 'CONTAR', 'CONTARA', 'CONTAR.SI', 'SUMAR.SI',
   'SI', 'SI.ERROR', 'Y', 'O', 'NO', 'REDONDEAR', 'ABS', 'RAIZ', 'POTENCIA',
   'ENTERO', 'RESIDUO', 'PRODUCTO', 'CONCATENAR', 'MAYUSC', 'MINUSC', 'LARGO', 'RECORTAR', 'HOY', 'AHORA',
+  'TRANSPONER',
+];
+
+/** Catálogo para el botón fx de la grilla: nombre, descripción breve y ejemplo. */
+export const FUNCTION_CATALOG = [
+  { name: 'SUMA', desc: 'Suma los valores de las celdas o rangos indicados.', example: '=SUMA(A1:A10)' },
+  { name: 'PROMEDIO', desc: 'Calcula el promedio de los valores numéricos.', example: '=PROMEDIO(A1:A10)' },
+  { name: 'MIN', desc: 'Devuelve el valor más bajo del rango.', example: '=MIN(A1:A10)' },
+  { name: 'MAX', desc: 'Devuelve el valor más alto del rango.', example: '=MAX(A1:A10)' },
+  { name: 'CONTAR', desc: 'Cuenta las celdas con números.', example: '=CONTAR(A1:A10)' },
+  { name: 'CONTARA', desc: 'Cuenta las celdas no vacías.', example: '=CONTARA(A1:A10)' },
+  { name: 'CONTAR.SI', desc: 'Cuenta las celdas del rango que cumplen la condición.', example: '=CONTAR.SI(A1:A10;">5")' },
+  { name: 'SUMAR.SI', desc: 'Suma las celdas que cumplen la condición indicada.', example: '=SUMAR.SI(A1:A10;">5";B1:B10)' },
+  { name: 'SI', desc: 'Devuelve un valor si la condición se cumple y otro si no.', example: '=SI(A1>0;"Positivo";"Negativo")' },
+  { name: 'SI.ERROR', desc: 'Devuelve un valor alternativo si el cálculo da error.', example: '=SI.ERROR(A1/A2;0)' },
+  { name: 'Y', desc: 'Es verdadero solo si todas las condiciones son verdaderas.', example: '=Y(A1>0;B1>0)' },
+  { name: 'O', desc: 'Es verdadero si al menos una condición es verdadera.', example: '=O(A1>0;B1>0)' },
+  { name: 'NO', desc: 'Niega una condición.', example: '=NO(A1>0)' },
+  { name: 'REDONDEAR', desc: 'Redondea un número a la cantidad de decimales indicada.', example: '=REDONDEAR(A1;2)' },
+  { name: 'ABS', desc: 'Devuelve el valor absoluto de un número.', example: '=ABS(A1)' },
+  { name: 'RAIZ', desc: 'Calcula la raíz cuadrada.', example: '=RAIZ(A1)' },
+  { name: 'POTENCIA', desc: 'Eleva un número a una potencia.', example: '=POTENCIA(A1;2)' },
+  { name: 'ENTERO', desc: 'Devuelve la parte entera de un número.', example: '=ENTERO(A1)' },
+  { name: 'RESIDUO', desc: 'Devuelve el resto de una división.', example: '=RESIDUO(A1;3)' },
+  { name: 'PRODUCTO', desc: 'Multiplica todos los valores indicados.', example: '=PRODUCTO(A1:A5)' },
+  { name: 'CONCATENAR', desc: 'Une textos y valores en un solo texto.', example: '=CONCATENAR(A1;" - ";B1)' },
+  { name: 'MAYUSC', desc: 'Convierte un texto a mayúsculas.', example: '=MAYUSC(A1)' },
+  { name: 'MINUSC', desc: 'Convierte un texto a minúsculas.', example: '=MINUSC(A1)' },
+  { name: 'LARGO', desc: 'Cuenta los caracteres de un texto.', example: '=LARGO(A1)' },
+  { name: 'RECORTAR', desc: 'Quita los espacios sobrantes de un texto.', example: '=RECORTAR(A1)' },
+  { name: 'HOY', desc: 'Devuelve la fecha de hoy.', example: '=HOY()' },
+  { name: 'AHORA', desc: 'Devuelve la fecha y la hora actuales.', example: '=AHORA()' },
+  { name: 'TRANSPONER', desc: 'Gira el rango: las filas pasan a ser columnas y viceversa. El resultado ocupa las celdas vacías de abajo y de la derecha; si algo lo bloquea, muestra #DESBORDAMIENTO!.', example: '=TRANSPONER(A1:B3)' },
 ];
 
 /**
@@ -231,6 +284,7 @@ export const SUPPORTED_FUNCTIONS = [
  * @returns {Array<Array<any>>}
  */
 export function evaluateGrid(grid = []) {
+  const computeBase = (grid) => {
   const cache = new Map();
   const visiting = new Set();
 
@@ -257,6 +311,12 @@ export function evaluateGrid(grid = []) {
     return val;
   };
 
+  // Referencia escalar a una celda: si es ancla de un derrame, vale su primera celda.
+  const evalCellScalar = (r, c) => {
+    const v = evalCell(r, c);
+    return Array.isArray(v) ? (v[0]?.[0] ?? '') : v;
+  };
+
   const expandRange = (fromRef, toRef) => {
     const a = parseCellRef(fromRef);
     const b = parseCellRef(toRef);
@@ -268,11 +328,33 @@ export function evaluateGrid(grid = []) {
     const out = [];
     for (let r = r1; r <= r2; r++) {
       for (let c = c1; c <= c2; c++) {
-        const v = evalCell(r, c);
+        const v = evalCellScalar(r, c);
         if (v === '#CICLO!') throw new Error('#CICLO!');
         if (v === '#DIV/0!') throw new Error('#DIV/0!');
         out.push(v);
       }
+    }
+    return out;
+  };
+
+  const expandRange2D = (fromRef, toRef) => {
+    const a = parseCellRef(fromRef);
+    const b = parseCellRef(toRef);
+    if (!a || !b) throw new Error('Rango inválido');
+    const r1 = Math.min(a.row, b.row);
+    const r2 = Math.max(a.row, b.row);
+    const c1 = Math.min(a.col, b.col);
+    const c2 = Math.max(a.col, b.col);
+    const out = [];
+    for (let r = r1; r <= r2; r++) {
+      const rowArr = [];
+      for (let c = c1; c <= c2; c++) {
+        const v = evalCellScalar(r, c);
+        if (v === '#CICLO!') throw new Error('#CICLO!');
+        if (v === '#DIV/0!') throw new Error('#DIV/0!');
+        rowArr.push(v);
+      }
+      out.push(rowArr);
     }
     return out;
   };
@@ -343,6 +425,22 @@ export function evaluateGrid(grid = []) {
         next();
         if (isSym(peek(), '(')) {
           next();
+          if (t.val === 'TRANSPONER' || t.val === 'TRANSPOSE') {
+            // Conserva la forma 2D del rango para poder girarla.
+            let matrix;
+            if (peek()?.type === 'ID' && isSym(tokens[pos + 1], ':')) {
+              const ini = next().val;
+              next();
+              const fin = next();
+              if (!fin || fin.type !== 'ID') throw new Error('Rango inválido');
+              matrix = expandRange2D(ini, fin.val);
+            } else {
+              matrix = normalizeMatrix(parseComparison());
+            }
+            while (isSym(peek(), ';') || isSym(peek(), ',')) { next(); parseComparison(); }
+            if (!isSym(next(), ')')) throw new Error('Falta paréntesis de cierre');
+            return transposeMatrix(matrix);
+          }
           const args = [];
           if (!isSym(peek(), ')')) {
             args.push(parseArg());
@@ -364,7 +462,7 @@ export function evaluateGrid(grid = []) {
         }
         const cell = parseCellRef(t.val);
         if (cell) {
-          const v = evalCell(cell.row, cell.col);
+          const v = evalCellScalar(cell.row, cell.col);
           if (v === '#CICLO!') throw new Error('#CICLO!');
           if (v === '#DIV/0!') throw new Error('#DIV/0!');
           return v;
@@ -393,4 +491,62 @@ export function evaluateGrid(grid = []) {
   }
 
   return grid.map((row, r) => (Array.isArray(row) ? row.map((_, c) => evalCell(r, c)) : []));
+  };
+
+  const esMatriz = (v) => Array.isArray(v) && v.length > 0 && v.every(f => Array.isArray(f));
+  const rawBloqueante = (r, c) => String(grid[r]?.[c] ?? '').trim() !== '';
+
+  // Vuelca cada matriz devuelta por una fórmula sobre las celdas vacías que siguen.
+  const aplicarDerrames = (base) => {
+    const out = base.map(row => (Array.isArray(row) ? [...row] : []));
+    const derrame = new Map(); // "r:c" -> valor derramado (sin contar el ancla)
+    const ocupadas = new Map(); // "r:c" ya ocupada por un derrame anterior
+    base.forEach((row, r) => {
+      if (!Array.isArray(row)) return;
+      row.forEach((v, c) => {
+        if (!esMatriz(v)) return;
+        const ancla = `${r}:${c}`;
+        let conflicto = false;
+        const celdas = [];
+        for (let dr = 0; dr < v.length && !conflicto; dr++) {
+          for (let dc = 0; dc < (v[dr]?.length || 0); dc++) {
+            if (dr === 0 && dc === 0) continue;
+            const tr = r + dr;
+            const tc = c + dc;
+            if (tr >= out.length || tc >= (out[tr]?.length ?? 0) || rawBloqueante(tr, tc) || ocupadas.has(`${tr}:${tc}`)) {
+              conflicto = true;
+              break;
+            }
+            celdas.push([tr, tc, v[dr][dc] ?? '']);
+          }
+        }
+        if (conflicto) {
+          out[r][c] = '#DESBORDAMIENTO!';
+          return;
+        }
+        out[r][c] = v[0]?.[0] ?? '';
+        celdas.forEach(([tr, tc, val]) => {
+          out[tr][tc] = val;
+          derrame.set(`${tr}:${tc}`, val);
+          ocupadas.set(`${tr}:${tc}`, ancla);
+        });
+      });
+    });
+    return { out, derrame };
+  };
+
+  let aplicado = aplicarDerrames(computeBase(grid));
+  // Iteraciones: una referencia a una celda cubierta por el derrame debe ver el valor derramado.
+  for (let iter = 0; iter < 3 && aplicado.derrame.size; iter++) {
+    const efectiva = grid.map((row, r) => (Array.isArray(row) ? row.map((raw, c) => {
+      const key = `${r}:${c}`;
+      return aplicado.derrame.has(key) && String(raw ?? '').trim() === '' ? aplicado.derrame.get(key) : raw;
+    }) : row));
+    const nuevo = aplicarDerrames(computeBase(efectiva));
+    const misma = nuevo.derrame.size === aplicado.derrame.size
+      && [...nuevo.derrame].every(([k, val]) => aplicado.derrame.get(k) === val);
+    aplicado = nuevo;
+    if (misma) break;
+  }
+  return aplicado.out;
 }

@@ -32,7 +32,7 @@ import { registerDomainSubscribers } from '../src/modules/domainEvents.js';
 import { domainBus } from '../src/core/eventBus.js';
 import { CrmPipelineService } from '../src/modules/crm/services/crmPipelineService.js';
 import { createConvenio, createCategoria } from '../src/modules/rrhh/services/cctService.js';
-import { evaluateGrid } from '../public/modules/proyectos/lib/formulaEngine.js';
+import { evaluateGrid, SUPPORTED_FUNCTIONS, FUNCTION_CATALOG } from '../public/modules/proyectos/lib/formulaEngine.js';
 
 import { withIsolatedDb } from './helpers/isolatedDb.js';
 
@@ -245,6 +245,43 @@ test('Proyectos Fase 4: formulaEngine seguro (sin eval) y ProyectoHojaService co
   assert.equal(out[4][2], 20);
   assert.equal(out[5][1], '#DIV/0!');
   assert.equal(out[5][2], '#CICLO!');
+
+  // TRANSPONER: la matriz girada se derrama sobre las celdas vecinas vacías.
+  const t1 = evaluateGrid([
+    [1, 2, 3],
+    [4, 5, 6],
+    ['=TRANSPONER(A1:C2)', '', ''],
+    ['', '', ''],
+    ['', '', ''],
+  ]);
+  assert.equal(t1[2][0], 1);
+  assert.equal(t1[2][1], 4);
+  assert.equal(t1[3][0], 2);
+  assert.equal(t1[3][1], 5);
+  assert.equal(t1[4][0], 3);
+  assert.equal(t1[4][1], 6);
+  // Referencias: a una celda cubierta vale el valor derramado; al ancla, su primera celda.
+  const t2 = evaluateGrid([
+    [1, 2, '=B3', '=A3+1'],
+    [4, 5, '', ''],
+    ['=TRANSPONER(A1:B2)', '', '', ''],
+    ['', '', '', ''],
+  ]);
+  assert.equal(t2[0][2], 4);
+  assert.equal(t2[0][3], 2);
+  // Si una celda ocupada bloquea el derrame, el ancla muestra #DESBORDAMIENTO!.
+  const t3 = evaluateGrid([
+    [1, 2],
+    [3, 4],
+    ['=TRANSPONER(A1:B2)', 'ocupado'],
+    ['', ''],
+  ]);
+  assert.equal(t3[2][0], '#DESBORDAMIENTO!');
+  // Anidada dentro de una agregación y con el alias en inglés.
+  assert.equal(evaluateGrid([[1, 2], [3, 4], ['=SUMA(TRANSPONER(A1:B2))']])[2][0], 10);
+  assert.equal(evaluateGrid([[1, 2], [3, 4], ['=SUMA(TRANSPOSE(A1:B2))']])[2][0], 10);
+  assert.ok(SUPPORTED_FUNCTIONS.includes('TRANSPONER'));
+  assert.ok(FUNCTION_CATALOG.some(f => f.name === 'TRANSPONER' && f.example.includes('TRANSPONER')));
 
   await withIsolatedDb(() => {
     const empresaRepo = new BaseRepository({ model: MODELS.empresas });
