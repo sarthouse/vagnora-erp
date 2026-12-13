@@ -1,6 +1,6 @@
 import { api, toast } from '../../../lib/api.js';
 import { ESTADOS_TAREA } from '../../../lib/stateMachine.js';
-import { esc, fmtMonthYearAr, fmtNum, badgeForEstado, renderActionBtn } from '../../../lib/format.js';
+import { esc, fmtNum, badgeForEstado, renderActionBtn } from '../../../lib/format.js';
 import { mountRowFieldSelect } from '../../../lib/autocomplete.js';
 import { mountRichEditor } from '../../../lib/engine/richEditorEngine.js';
 import {
@@ -33,9 +33,8 @@ const ESTADO_COLOR = {
 };
 
 let activeViewMode = persistedViewMode('ve_view_mode:tareas', [
-  { id: 'kanban' }, { id: 'gantt' }, { id: 'calendario' }, { id: 'lista' },
+  { id: 'kanban' }, { id: 'gantt' }, { id: 'lista' },
 ], 'kanban');
-let calMonth = new Date().toISOString().slice(0, 7);
 
 function isOverdue(t) {
   const hoy = new Date().toISOString().slice(0, 10);
@@ -131,7 +130,7 @@ export async function renderTareasView() {
             <input type="date" name="fecha_vencimiento" value="${esc(tarea?.fecha_vencimiento || defaultDue)}" />
           </label>
           <div class="full">
-            <span class="field-title">Descripción (texto enriquecido, links, imágenes, videos, archivos)</span>
+            <span class="field-title">Descripción</span>
             <div id="tarea-desc-editor"></div>
           </div>
         </form>
@@ -148,7 +147,7 @@ export async function renderTareasView() {
       onMount: (el, cleanup) => {
         descEditor = mountRichEditor(el.querySelector('#tarea-desc-editor'), {
           value: tarea?.descripcion || '',
-          placeholder: 'Detalles, checklist, links, imágenes, videos o archivos adjuntos...',
+          placeholder: 'Escribí la descripción...',
         });
         el.querySelector('[data-ve-cancel]')?.addEventListener('click', cleanup);
         el.querySelector('input[name="titulo"]')?.focus();
@@ -316,81 +315,6 @@ export async function renderTareasView() {
     });
   };
 
-  const renderCalendario = (host) => {
-    const [y, m] = calMonth.split('-').map(Number);
-    const firstDay = new Date(Date.UTC(y, m - 1, 1));
-    const daysInMonth = new Date(Date.UTC(y, m, 0)).getUTCDate();
-    const startOffset = (firstDay.getUTCDay() + 6) % 7;
-    const hoy = new Date().toISOString().slice(0, 10);
-    const monthLabel = fmtMonthYearAr(firstDay);
-
-    const cells = [];
-    for (let i = 0; i < startOffset; i++) cells.push(null);
-    for (let d = 1; d <= daysInMonth; d++) {
-      const iso = `${calMonth}-${String(d).padStart(2, '0')}`;
-      const dayTasks = tareas.filter(t => (t.fecha_vencimiento || t.fecha_inicio) === iso);
-      cells.push({ day: d, iso, dayTasks });
-    }
-
-    host.innerHTML = `
-      <div class="card">
-        <div class="card-header">
-          <div class="actions">
-            <button type="button" id="cal-prev" class="btn">← Anterior</button>
-            <strong class="sx-496256">${esc(monthLabel)}</strong>
-            <button type="button" id="cal-next" class="btn">Siguiente →</button>
-            <button type="button" id="cal-today" class="btn">Hoy</button>
-          </div>
-        </div>
-        <div class="cal-grid">
-          ${['Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb', 'Dom'].map(d => `<div class="cal-dow">${d}</div>`).join('')}
-          ${cells.map(c => {
-            if (!c) return '<div class="cal-cell is-empty"></div>';
-            return `
-              <div class="cal-cell ${c.iso === hoy ? 'is-today' : ''}" data-date="${c.iso}">
-                <div class="cal-cell-head">
-                  <span>${c.day}</span>
-                  <button type="button" class="cal-add-btn" data-date="${c.iso}" title="Nueva tarea para ${c.iso}">+</button>
-                </div>
-                <div class="cal-cell-items">
-                  ${c.dayTasks.map(t => `
-                    <button type="button" class="cal-task-pill ${isOverdue(t) ? 'is-overdue' : ''}" data-id="${t.id}" data-estado="${esc(t.estado || 'Pendiente')}">
-                      ${esc(t.titulo)}
-                    </button>
-                  `).join('')}
-                </div>
-              </div>
-            `;
-          }).join('')}
-        </div>
-      </div>
-    `;
-
-    const shiftMonth = (delta) => {
-      const dt = new Date(Date.UTC(y, m - 1 + delta, 1));
-      calMonth = dt.toISOString().slice(0, 7);
-      renderBody();
-    };
-    host.querySelector('#cal-prev')?.addEventListener('click', () => shiftMonth(-1));
-    host.querySelector('#cal-next')?.addEventListener('click', () => shiftMonth(1));
-    host.querySelector('#cal-today')?.addEventListener('click', () => {
-      calMonth = new Date().toISOString().slice(0, 7);
-      renderBody();
-    });
-    host.querySelectorAll('.cal-add-btn').forEach(btn => {
-      btn.addEventListener('click', (e) => {
-        e.stopPropagation();
-        openTareaModal(null, btn.dataset.date);
-      });
-    });
-    host.querySelectorAll('.cal-task-pill').forEach(btn => {
-      btn.addEventListener('click', () => {
-        const t = tareas.find(x => x.id === Number(btn.dataset.id));
-        if (t) openTareaModal(t);
-      });
-    });
-  };
-
   const renderLista = (host) => {
     host.innerHTML = '<div class="card"><div id="tareas-list-table"></div></div>';
     renderDataTable(host.querySelector('#tareas-list-table'), {
@@ -472,7 +396,6 @@ export async function renderTareasView() {
     if (!bodyEl) return;
     if (activeViewMode === 'kanban') renderKanban(bodyEl);
     else if (activeViewMode === 'gantt') renderGantt(bodyEl);
-    else if (activeViewMode === 'calendario') renderCalendario(bodyEl);
     else renderLista(bodyEl);
   };
 
@@ -480,10 +403,11 @@ export async function renderTareasView() {
     <div class="page-header">
       <div>
         <h1>Tareas</h1>
-        <p class="muted">Gestión operativa con vistas Kanban, Gantt, Calendario y Lista.</p>
+        <p class="muted">Gestión operativa con vistas Kanban, Gantt y Lista. El calendario unificado de eventos, hitos y tareas está en Proyectos → Calendario.</p>
       </div>
       <div class="actions sx-aace3e">
         <div id="tareas-view-switcher"></div>
+        <a href="/proyectos/calendario" data-link class="btn">Calendario</a>
         <button type="button" id="btn-nueva-tarea" class="btn btn-primary">+ Nueva Tarea</button>
       </div>
     </div>
@@ -509,7 +433,6 @@ export async function renderTareasView() {
     modes: [
       { id: 'kanban', label: 'Kanban' },
       { id: 'gantt', label: 'Gantt' },
-      { id: 'calendario', label: 'Calendario' },
       { id: 'lista', label: 'Lista' },
     ],
     onChange: (mode) => {

@@ -9,12 +9,14 @@ export async function renderCalendarioView() {
     api('/api/proyectos').catch(() => []),
     api('/api/tareas/responsables').catch(() => []),
   ]);
-  const filters = { proyecto_id: '', responsable_id: '' };
+  const filters = { proyecto_id: '', responsable_id: '', mias: '' };
 
   const draw = async () => {
     const qs = new URLSearchParams();
     if (filters.proyecto_id) qs.set('proyecto_id', filters.proyecto_id);
-    if (filters.responsable_id) qs.set('responsable_id', filters.responsable_id);
+    const miId = window.__currentUser?.id || '';
+    if (filters.mias === '1' && miId) qs.set('responsable_id', String(miId));
+    else if (filters.responsable_id) qs.set('responsable_id', filters.responsable_id);
     const items = await api(`/api/proyectos/calendario${qs.toString() ? `?${qs.toString()}` : ''}`).catch(() => []);
 
     mountPageView(root, {
@@ -42,20 +44,21 @@ export async function renderCalendarioView() {
       ],
       onAfterMount: () => {
         renderFilterBar(root.querySelector('#cal-global-filters'), {
-          fields: [
+          filters: [
             {
-              key: 'proyecto_id',
-              label: 'Proyecto',
-              type: 'select',
+              name: 'proyecto_id',
               value: filters.proyecto_id,
-              options: [{ value: '', label: 'Todos los proyectos' }, ...proyectos.map(p => ({ value: String(p.id), label: `${p.codigo} · ${p.nombre}` }))],
+              options: [{ value: '', label: 'Proyecto: Todos' }, ...proyectos.map(p => ({ value: String(p.id), label: `${p.codigo} · ${p.nombre}` }))],
             },
             {
-              key: 'responsable_id',
-              label: 'Responsable',
-              type: 'select',
+              name: 'responsable_id',
               value: filters.responsable_id,
-              options: [{ value: '', label: 'Todos' }, ...responsables.map(u => ({ value: String(u.id), label: u.nombre }))],
+              options: [{ value: '', label: 'Responsable: Todos' }, ...responsables.map(u => ({ value: String(u.id), label: u.nombre }))],
+            },
+            {
+              name: 'mias',
+              value: filters.mias,
+              options: [{ value: '', label: 'Alcance: Todos' }, { value: '1', label: 'Solo mías' }],
             },
           ],
           onChange: (vals) => {

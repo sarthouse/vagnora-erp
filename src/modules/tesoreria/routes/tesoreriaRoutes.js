@@ -137,10 +137,11 @@ const router = createRouter()
     return { ok: true };
   })
 
-  .get('/api/dashboard', ({ query }) => tesSvc.getDashboardSummary({
+  .get('/api/dashboard', ({ query, user }) => tesSvc.getDashboardSummary({
     periodo: query.get('periodo') || 'mes',
     desde: query.get('desde') || '',
     hasta: query.get('hasta') || '',
+    usuario_id: user?.id || null,
   }))
   .post('/api/tesoreria/transferencias', ({ body }) => ({ id: tesSvc.createTransferencia(body) }))
 

@@ -16,6 +16,7 @@ import {
   CLASES_DOCUMENTO,
   ESTADOS_PAGO_MP,
   SENTIDOS_MP,
+  ESTADOS_TAREA,
 } from '../../../core/stateMachine.js';
 import { MODELS } from '../../../db/models.js';
 import { listProductos } from '../../inventario/services/productoService.js';
@@ -276,7 +277,7 @@ function inFechaRange(fecha, desde, hasta) {
   return true;
 }
 
-export function getDashboardSummary({ periodo = 'mes', desde = '', hasta = '' } = {}) {
+export function getDashboardSummary({ periodo = 'mes', desde = '', hasta = '', usuario_id = null } = {}) {
   const flujo = getFlujoOperativo();
   const rango = resolveDashboardPeriodo(periodo, desde, hasta);
   const cmpRepo = new BaseRepository({ model: MODELS.compras });
@@ -404,6 +405,33 @@ export function getDashboardSummary({ periodo = 'mes', desde = '', hasta = '' } 
       modelo_nombre: o.plantilla_nombre || '',
     }));
 
+  // Tareas asignadas al usuario en sesión: vencidas, de hoy y próximas (sin fecha al final).
+  let mis_tareas = [];
+  let mis_tareas_counts = { vencidas: 0, hoy: 0, proximas: 0 };
+  if (usuario_id) {
+    try {
+      const hoyIso = new Date().toISOString().slice(0, 10);
+      const en7Iso = new Date(Date.now() + 7 * 86400000).toISOString().slice(0, 10);
+      const rows = new BaseRepository({ table: 'tareas' }).query('t')
+        .select('t.id', 't.titulo', 't.estado', 't.prioridad', 't.fecha_vencimiento', 't.proyecto_id', "COALESCE(p.codigo, '') as proyecto_codigo", "COALESCE(p.nombre, '') as proyecto_nombre")
+        .leftJoin('proyectos', 'p', 'p.id', 't.proyecto_id')
+        .where('t.responsable_id', Number(usuario_id))
+        .all()
+        .filter(t => t.estado !== ESTADOS_TAREA.COMPLETADA && t.estado !== ESTADOS_TAREA.CANCELADA)
+        .sort((a, b) => String(a.fecha_vencimiento || '9999-99-99').localeCompare(String(b.fecha_vencimiento || '9999-99-99')));
+      for (const t of rows) {
+        const f = String(t.fecha_vencimiento || '').slice(0, 10);
+        if (f && f < hoyIso) mis_tareas_counts.vencidas++;
+        else if (f === hoyIso) mis_tareas_counts.hoy++;
+        else if (f && f <= en7Iso) mis_tareas_counts.proximas++;
+      }
+      mis_tareas = rows.slice(0, 8).map(t => ({
+        ...t,
+        vencida: Boolean(t.fecha_vencimiento && String(t.fecha_vencimiento).slice(0, 10) < hoyIso),
+      }));
+    } catch { /* sin módulo de proyectos en esta base */ }
+  }
+
   let vencimientos_afip = [];
   try { vencimientos_afip = getVencimientosAfip({ dias: 30 }); } catch { vencimientos_afip = []; }
 
@@ -420,6 +448,8 @@ export function getDashboardSummary({ periodo = 'mes', desde = '', hasta = '' } 
     ordenes_activas_list,
     vencimientos_afip,
     lotes_por_vencer,
+    mis_tareas,
+    mis_tareas_counts,
   };
 }
 

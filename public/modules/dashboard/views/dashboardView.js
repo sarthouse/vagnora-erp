@@ -1,5 +1,5 @@
 import { api } from '../../../lib/api.js';
-import { esc, fmtMoney, fmtNum, badgeForEstado } from '../../../lib/format.js';
+import { esc, fmtMoney, fmtNum, fmtDate, badgeForEstado } from '../../../lib/format.js';
 import { renderKpiStrip, renderDataTable, renderGroupedBarsChart } from '../../../lib/engine/index.js';
 
 const PERIODO_LABELS = {
@@ -156,6 +156,14 @@ export async function renderDashboardView() {
         </div>
         <div id="dash-ordenes"></div>
       </div>
+
+      <div class="card">
+        <div class="card-header">
+          <h2>Mis tareas${d.mis_tareas_counts ? ` (${d.mis_tareas_counts.vencidas} vencidas · ${d.mis_tareas_counts.hoy} hoy · ${d.mis_tareas_counts.proximas} próximas)` : ''}</h2>
+          <a href="/tareas?scope=mias" data-link class="btn btn-sm">Ver mis tareas</a>
+        </div>
+        <div id="dash-mis-tareas"></div>
+      </div>
     `;
 
     root.querySelectorAll('#dash-period-presets [data-periodo]').forEach((btn) => {
@@ -243,7 +251,7 @@ export async function renderDashboardView() {
     renderDataTable(root.querySelector('#dash-lotes-vencer'), {
       emptyText: 'Sin lotes por vencer en los próximos 30 días.',
       columns: [
-        { label: 'Producto', render: r => `<strong>${esc(r.producto_nombre || '-')}</strong><div class="muted text-sm">Lote ${esc(r.lote || '—')} · ${esc(r.ubicacion_nombre || '')}</div>` },
+        { label: 'Producto', render: r => `${esc(r.producto_nombre || '-')}<div class="muted text-sm">Lote ${esc(r.lote || '—')} · ${esc(r.ubicacion_nombre || '')}</div>` },
         { label: 'Vence', align: 'right', render: r => `<span class="badge ${r.vencido ? 'badge-danger' : 'badge-warn'}">${esc(r.fecha_vencimiento || '-')}</span>` },
         { label: 'Días', align: 'right', render: r => fmtNum(r.dias_restantes) },
         { label: 'Disponible', align: 'right', render: r => fmtNum(r.disponible) },
@@ -251,10 +259,29 @@ export async function renderDashboardView() {
       rows: d.lotes_por_vencer || [],
     });
 
+    renderDataTable(root.querySelector('#dash-mis-tareas'), {
+      emptyText: 'No tenés tareas asignadas pendientes.',
+      columns: [
+        { label: 'Tarea', render: r => `<a href="/tareas/${r.id}" data-link class="link-primary">${esc(r.titulo)}</a>` },
+        { label: 'Proyecto', render: r => esc([r.proyecto_codigo, r.proyecto_nombre].filter(Boolean).join(' · ') || '-') },
+        {
+          label: 'Vence',
+          render: r => {
+            if (!r.fecha_vencimiento) return '<span class="muted">Sin fecha</span>';
+            const badge = r.vencida ? 'badge-danger' : (String(r.fecha_vencimiento).slice(0, 10) === new Date().toISOString().slice(0, 10) ? 'badge-warn' : 'badge-muted');
+            return `<span class="badge ${badge}">${fmtDate(String(r.fecha_vencimiento).slice(0, 10))}</span>`;
+          },
+        },
+        { label: 'Prioridad', render: r => esc(r.prioridad || '-') },
+        { label: 'Estado', render: r => badgeForEstado(r.estado) },
+      ],
+      rows: d.mis_tareas || [],
+    });
+
     renderDataTable(root.querySelector('#dash-ordenes'), {
       emptyText: 'Sin órdenes de producción activas.',
       columns: [
-        { label: 'Orden', render: r => `<a href="/ordenes/${r.id}" data-link class="link-primary"><strong>${esc(r.codigo)}</strong></a>` },
+        { label: 'Orden', render: r => `<a href="/ordenes/${r.id}" data-link class="link-primary">${esc(r.codigo)}</a>` },
         { label: 'Modelo', render: r => esc(r.modelo_nombre || '-') },
         { label: 'Estado', render: r => badgeForEstado(r.estado) },
         { label: 'Cantidad', align: 'right', render: r => `<strong>${r.cantidad || 0}</strong>` },
