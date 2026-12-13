@@ -14,6 +14,7 @@ export { renderAuthView };
 export function registerBaseFrontend(registry, addRoute) {
   registry.register({ id: 'base-auth', label: 'Base Auth', kind: 'base' });
   registry.register({ id: 'base-config', label: 'Configuración', kind: 'base' });
+  registry.register({ id: 'base-correo', label: 'Correo', kind: 'base' });
   registerBaseTours();
 
   addRoute('/configuracion', () => renderConfigView());

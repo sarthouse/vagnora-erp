@@ -42,15 +42,10 @@ export function registerCoreManifests(registry = defaultModuleRegistry) {
     description: 'Ajustes generales de empresa, uploads, SMTP, secuencias documentales, notas y campos personalizados.',
     kind: MODULE_KINDS.BASE,
     requires: ['base-auth'],
-    tables: ['empresa_config', 'secuencias', 'custom_field_defs', 'notas_internas', 'adjuntos', 'api_keys', 'webhooks', 'webhook_deliveries', 'mail_plantillas', 'mail_firmas', 'mail_envios'],
-    permissions: ['sistema.config', 'sistema.importar', 'sistema.mail'],
-    routePrefixes: ['/api/config', '/api/custom-fields', '/api/uploads', '/api/notas', '/api/adjuntos', '/api/api-keys', '/api/webhooks', '/api/integraciones', '/api/docs', '/api/mail'],
+    tables: ['empresa_config', 'secuencias', 'custom_field_defs', 'notas_internas', 'adjuntos', 'api_keys', 'webhooks', 'webhook_deliveries'],
+    permissions: ['sistema.config', 'sistema.importar'],
+    routePrefixes: ['/api/config', '/api/custom-fields', '/api/uploads', '/api/notas', '/api/adjuntos', '/api/api-keys', '/api/webhooks', '/api/integraciones', '/api/docs'],
     aclRules: [
-      {
-        prefixes: ['/api/mail'],
-        read: ['sistema.mail', 'sistema.config'],
-        write: ['sistema.mail', 'sistema.config'],
-      },
       {
         prefixes: ['/api/api-keys', '/api/webhooks', '/api/integraciones'],
         read: 'sistema.config',
@@ -69,6 +64,26 @@ export function registerCoreManifests(registry = defaultModuleRegistry) {
           '/api/importar', '/api/json/', '/api/impuestos', '/api/custom-fields',
         ],
         write: 'sistema.config',
+      },
+    ],
+  });
+  // Correo como dominio propio dentro de la capa base (no es una app desactivable:
+  // el recupero de contraseña, los adjuntos y los avisos dependen de él siempre).
+  registry.register({
+    id: 'base-correo',
+    name: 'Correo saliente',
+    category: 'Base',
+    description: 'Plantillas, firmas, envío SMTP a contactos, adjuntos, registro de envíos y reintentos. La conexión SMTP vive en base-config (empresa_config); este dominio la consume.',
+    kind: MODULE_KINDS.BASE,
+    requires: ['base-config'],
+    tables: ['mail_plantillas', 'mail_firmas', 'mail_envios'],
+    permissions: ['sistema.mail'],
+    routePrefixes: ['/api/mail'],
+    aclRules: [
+      {
+        prefixes: ['/api/mail'],
+        read: ['sistema.mail', 'sistema.config'],
+        write: ['sistema.mail', 'sistema.config'],
       },
     ],
   });
@@ -195,10 +210,11 @@ export function registerCoreManifests(registry = defaultModuleRegistry) {
     requires: ['inventario', 'compras'],
     models: MRP_MODELS,
     permissions: ['produccion.ver', 'produccion.editar', 'produccion.taller'],
-    routePrefixes: ['/api/recetas', '/api/pedidos', '/api/presupuestos', '/api/ordenes', '/api/etapas', '/api/produccion/taller', '/api/taller-tarifas'],
+    routePrefixes: ['/api/recetas', '/api/pedidos', '/api/presupuestos', '/api/ordenes', '/api/etapas', '/api/produccion/taller', '/api/taller-tarifas', '/api/costos-consolidados', '/api/canal-costos'],
     aclRules: [
       { prefixes: ['/api/produccion/taller'], read: 'produccion.taller', write: 'produccion.taller' },
       { prefixes: ['/api/taller-tarifas'], read: 'produccion.ver', write: 'produccion.editar' },
+      { prefixes: ['/api/costos-consolidados', '/api/canal-costos'], read: 'produccion.ver', write: 'produccion.editar' },
       { prefixes: ['/api/etapas'], write: 'sistema.config' },
       {
         prefixes: ['/api/ordenes', '/api/orden-etapas', '/api/cronograma-compras', '/api/recetas', '/api/receta-etapas', '/api/receta-lineas', '/api/pedido-insumos', '/api/curva', '/api/presupuesto', '/api/pedidos', '/api/entregas', '/api/pendientes', '/api/costos'],
