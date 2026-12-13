@@ -84,7 +84,7 @@ export async function renderAuthView(container, onAuthSuccess) {
                 </label>
                 <label class="full">
                   <span>Contraseña *</span>
-                  <input type="password" id="setup-password" required minlength="4" autocomplete="new-password" placeholder="••••••••" />
+                  <input type="password" id="setup-password" required minlength="8" autocomplete="new-password" placeholder="••••••••" />
                 </label>
                 <button type="submit" class="btn btn-primary sx-f585b4">Crear Administrador y Entrar</button>
               </form>
@@ -185,11 +185,11 @@ export async function renderAuthView(container, onAuthSuccess) {
               <form id="auth-reset-form" class="form-grid grid-1col">
                 <label class="full">
                   <span>Nueva Contraseña *</span>
-                  <input type="password" id="reset-pass-1" required minlength="4" autocomplete="new-password" placeholder="••••••••" />
+                  <input type="password" id="reset-pass-1" required minlength="8" autocomplete="new-password" placeholder="••••••••" />
                 </label>
                 <label class="full">
                   <span>Confirmar Contraseña *</span>
-                  <input type="password" id="reset-pass-2" required minlength="4" autocomplete="new-password" placeholder="••••••••" />
+                  <input type="password" id="reset-pass-2" required minlength="8" autocomplete="new-password" placeholder="••••••••" />
                 </label>
                 <button type="submit" class="btn btn-primary flex-center-full">Guardar Nueva Contraseña</button>
                 <button type="button" class="btn btn-secondary flex-center-full" id="btn-reset-to-login">Ir al Login</button>

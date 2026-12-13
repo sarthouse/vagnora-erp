@@ -190,6 +190,8 @@ export function showFormModal({
   size = null,
   onChange = null,
   onSubmit,
+  footerExtraHtml = '',
+  onMount = null,
 } = {}) {
   return new Promise((resolve) => {
     const state = { ...initialState };
@@ -201,6 +203,7 @@ export function showFormModal({
       size: resolvedSize,
       bodyHtml: `<form id="${formId}" class="form-grid mb-0"></form>`,
       footerHtml: `
+        ${footerExtraHtml}
         <button type="button" class="btn" data-ve-cancel>${esc(cancelText)}</button>
         <button type="submit" form="${formId}" class="btn btn-primary" data-ve-submit>${esc(submitText)}</button>
       `,
@@ -211,6 +214,7 @@ export function showFormModal({
         const submitBtn = el.querySelector('[data-ve-submit]');
 
         mountFormFields(form, fields, state, { onChange });
+        onMount?.(el, cleanup, state);
 
         cancelBtn?.addEventListener('click', () => {
           cleanup();

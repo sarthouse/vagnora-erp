@@ -134,10 +134,31 @@ export async function renderSeguridadSection(container) {
       });
     };
 
+    const enviarRecupero = async (usr, btn = null) => {
+      if (!usr?.id) return;
+      if (btn) btn.disabled = true;
+      try {
+        const res = await api(`/api/usuarios/${usr.id}/enviar-recupero`, { method: 'POST', body: JSON.stringify({}) });
+        if (res?.sent_via === 'smtp') {
+          toast(`Enviamos el enlace de recuperación a ${usr.email || 'su correo'}`);
+        } else {
+          toast('SMTP no configurado: el enlace quedó solo en la consola del servidor (no llegó al usuario).', true);
+        }
+      } catch (err) {
+        toast(err.message, true);
+      } finally {
+        if (btn) btn.disabled = false;
+      }
+    };
+
     const openUsuarioModal = (usr = null) => {
       showFormModal({
         title: usr ? `Editar Usuario — ${usr.username}` : 'Nuevo Usuario',
         submitText: usr ? 'Guardar Usuario' : 'Crear Usuario',
+        footerExtraHtml: usr ? '<button type="button" class="btn btn-secondary" id="btn-enviar-recupero">Enviar recupero de contraseña</button>' : '',
+        onMount: (el) => {
+          el.querySelector('#btn-enviar-recupero')?.addEventListener('click', (e) => enviarRecupero(usr, e.currentTarget));
+        },
         size: 'md',
         initialState: {
           username: usr?.username || '',
@@ -153,10 +174,10 @@ export async function renderSeguridadSection(container) {
           activo: usr ? Boolean(usr.activo) : true,
         },
         fields: [
-          { name: 'username', label: 'Usuario', type: 'text', required: true, disabled: Boolean(usr), placeholder: 'Ej: jperez' },
+          { name: 'username', label: 'Usuario', type: 'text', required: true, disabled: Boolean(usr), placeholder: 'Ej: jperez', help: usr ? 'El nombre de usuario no se puede cambiar.' : undefined },
           { name: 'nombre', label: 'Nombre completo', type: 'text', required: true, placeholder: 'Juan Pérez' },
           { name: 'email', label: 'Email', type: 'email', placeholder: 'juan@empresa.com' },
-          { name: 'password', label: usr ? 'Nueva Contraseña (opcional)' : 'Contraseña', type: 'password', required: !usr, placeholder: '••••••••' },
+          { name: 'password', label: usr ? 'Nueva contraseña (opcional, mín. 8)' : 'Contraseña (mín. 8)', type: 'password', required: !usr, placeholder: '••••••••' },
           {
             name: 'grupo_id',
             label: 'Grupo',
@@ -268,7 +289,7 @@ export async function renderSeguridadSection(container) {
       paginate: false,
       emptyText: 'Sin usuarios configurados.',
       columns: [
-        { label: 'Usuario', render: u => `<strong>${esc(u.username)}</strong>` },
+        { label: 'Usuario', render: u => esc(u.username) },
         { label: 'Nombre', render: u => esc(u.nombre) },
         { label: 'Contacto / Doc.', render: u => u.contacto_id ? `${esc(u.contacto_nombre || u.nombre)}${u.contacto_cuit ? ` <span class="muted">(${esc(u.contacto_tipo_doc)} ${esc(u.contacto_cuit)})</span>` : ''}` : '<span class="muted">Sin vincular</span>' },
         { label: 'Email', render: u => `<span class="muted">${esc(u.email || '—')}</span>` },
@@ -276,7 +297,7 @@ export async function renderSeguridadSection(container) {
         { label: 'Estado', render: u => u.activo ? '<span class="badge badge-ok">Activo</span>' : '<span class="badge badge-muted">Inactivo</span>' },
         {
           label: 'Acciones',
-          render: u => `<div class="actions">${renderActionBtn({ icon: 'edit', title: 'Editar usuario', attrs: { 'data-edit-usr': u.id } })}</div>`,
+          render: u => `<div class="actions">${renderActionBtn({ icon: 'edit', title: 'Editar usuario', attrs: { 'data-edit-usr': u.id } })}${u.activo && u.email ? renderActionBtn({ icon: 'send', title: 'Enviar recupero de contraseña', attrs: { 'data-recupero-usr': u.id } }) : ''}</div>`,
         },
       ],
     });
@@ -303,6 +324,12 @@ export async function renderSeguridadSection(container) {
     container.querySelectorAll('[data-edit-usr]').forEach(btn => btn.addEventListener('click', () => {
       const u = usuarios.find(x => String(x.id) === String(btn.dataset.editUsr)) || null;
       if (u) openUsuarioModal(u);
+    }));
+
+    container.querySelectorAll('[data-recupero-usr]').forEach(btn => btn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const u = usuarios.find(x => String(x.id) === String(btn.dataset.recuperoUsr)) || null;
+      if (u) enviarRecupero(u, btn);
     }));
   }
 

@@ -3,6 +3,7 @@ import { BaseRepository } from '../../../core/BaseRepository.js';
 import { MODELS } from '../../../db/models.js';
 import { ENV } from '../../../config/env.js';
 import { isSmtpConfigured, sendSmtpMail } from './smtpService.js';
+import { getCurrentDbName } from '../../../db.js';
 
 const sesionRepo = new BaseRepository({ model: MODELS.sesiones });
 const empresaRepo = new BaseRepository({ model: MODELS.empresas });
@@ -20,6 +21,15 @@ const passwordResetRepo = new BaseRepository({
   table: 'password_resets',
   columns: ['usuario_id', 'token', 'expira_en', 'usado'],
 });
+
+function escHtmlText(value) {
+  return String(value ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
 
 export function signValue(val) {
   const sig = crypto.createHmac('sha256', ENV.SECRET_TOKEN).update(String(val)).digest('hex');
@@ -143,6 +153,7 @@ function mapUserRow(row) {
     nombre: row.nombre,
     email: row.email || '',
     grupo_id: row.grupo_id,
+    contacto_id: row.contacto_id ? Number(row.contacto_id) : null,
     grupo_nombre: row.grupo_nombre || 'Sin grupo',
     es_admin: Boolean(row.es_admin),
     permisos,
@@ -306,21 +317,57 @@ export function login({ username, password }) {
   return { token: signedToken, user };
 }
 
+export const PASSWORD_MIN_LENGTH = 8;
+
+export function assertPasswordPolicy(password) {
+  if (!password || String(password).length < PASSWORD_MIN_LENGTH) {
+    throw new Error(`La contraseña debe tener al menos ${PASSWORD_MIN_LENGTH} caracteres`);
+  }
+}
+
+/**
+ * Contacto-persona del usuario: el padrón único de contactos es la SSOT de personas
+ * (vendedor, empleado, taller portal). Se reutiliza si ya existe por email o CUIT.
+ */
+function findOrCreateContactoPersona({ nombre = '', email = '', cuit = '', tipo_documento = 'DNI', direccion = '' } = {}) {
+  const emailNorm = String(email || '').trim().toLowerCase();
+  const cuitDigits = String(cuit || '').replace(/\D/g, '');
+  if (emailNorm || cuitDigits) {
+    const existentes = contactoRepo.query().select('id', 'email', 'cuit').all();
+    const match = existentes.find(c => (emailNorm && String(c.email || '').trim().toLowerCase() === emailNorm)
+      || (cuitDigits && String(c.cuit || '').replace(/\D/g, '') === cuitDigits));
+    if (match) return Number(match.id);
+  }
+  return contactoRepo.create({
+    nombre: String(nombre || '').trim(),
+    email: String(email || '').trim(),
+    cuit: String(cuit || '').trim(),
+    tipo_documento: String(tipo_documento || 'DNI').trim() || 'DNI',
+    direccion: String(direccion || '').trim(),
+  });
+}
+
 export function register({ username, nombre, email, password }) {
   const uname = String(username || '').trim().toLowerCase();
   const fullName = String(nombre || '').trim();
   if (!uname || uname.length < 3) throw new Error('El usuario debe tener al menos 3 caracteres');
   if (!fullName) throw new Error('El nombre es obligatorio');
-  if (!password || String(password).length < 4) throw new Error('La contraseña debe tener al menos 4 caracteres');
+  assertPasswordPolicy(password);
 
   const defaultGrp = grupoRepo.query().select('id').where('es_admin', 0).orderBy('id', 'ASC').limit(1).get();
-  const uid = usuarioRepo.create({
-    username: uname,
-    nombre: fullName,
-    email: (email || '').trim(),
-    password_hash: hashPassword(password),
-    grupo_id: defaultGrp?.id || null,
-    activo: 0,
+  const uid = usuarioRepo.transaction(() => {
+    const contactoId = String(email || '').trim()
+      ? findOrCreateContactoPersona({ nombre: fullName, email })
+      : null;
+    return usuarioRepo.create({
+      username: uname,
+      nombre: fullName,
+      email: (email || '').trim(),
+      password_hash: hashPassword(password),
+      grupo_id: defaultGrp?.id || null,
+      contacto_id: contactoId,
+      activo: 0,
+    });
   });
   const row = usuarioRepo.query('u')
     .select('u.*, g.nombre as grupo_nombre, g.permisos_json, g.es_admin')
@@ -350,16 +397,22 @@ export function setupInitialAdmin({ username, nombre, email = '', password }) {
   const fullName = String(nombre || '').trim();
   if (!uname || uname.length < 3) throw new Error('El usuario debe tener al menos 3 caracteres');
   if (!fullName) throw new Error('El nombre es obligatorio');
-  if (!password || String(password).length < 4) throw new Error('La contraseña debe tener al menos 4 caracteres');
+  assertPasswordPolicy(password);
 
   const adminGrp = grupoRepo.query().select('id').where('es_admin', 1).orderBy('id', 'ASC').limit(1).get();
-  const uid = usuarioRepo.create({
-    username: uname,
-    nombre: fullName,
-    email: (email || '').trim(),
-    password_hash: hashPassword(password),
-    grupo_id: adminGrp?.id || null,
-    activo: 1,
+  const uid = usuarioRepo.transaction(() => {
+    const contactoId = String(email || '').trim()
+      ? findOrCreateContactoPersona({ nombre: fullName, email })
+      : null;
+    return usuarioRepo.create({
+      username: uname,
+      nombre: fullName,
+      email: (email || '').trim(),
+      password_hash: hashPassword(password),
+      grupo_id: adminGrp?.id || null,
+      contacto_id: contactoId,
+      activo: 1,
+    });
   });
 
   const row = usuarioRepo.query('u')
@@ -400,7 +453,7 @@ export async function requestPasswordReset({ identifier, baseUrl }) {
       expira_en: expiraEn,
     });
 
-    const resetUrl = `${String(baseUrl || 'http://localhost:3000').replace(/\/$/, '')}/reset-password?token=${encodeURIComponent(token)}`;
+    const resetUrl = `${String(baseUrl || 'http://localhost:3000').replace(/\/$/, '')}/reset-password?token=${encodeURIComponent(token)}&db=${encodeURIComponent(getCurrentDbName())}`;
     const defaultEmp = listUserEmpresas(user.id, false)[0];
     const empId = Number(defaultEmp?.id || 1);
     if (user.email && isSmtpConfigured(empId)) {
@@ -418,7 +471,9 @@ export async function requestPasswordReset({ identifier, baseUrl }) {
       }
     }
 
-    if (!sentViaSmtp) {
+    if (!sentViaSmtp && ENV.NODE_ENV !== 'production') {
+      // Solo fuera de producción: el enlace visible en consola es una ayuda de
+      // desarrollo cuando el SMTP no está configurado. En producción nunca se loguea.
       console.log('');
       console.log('============================================================');
       console.log(`[RECUPERACIÓN DE CONTRASEÑA] Usuario: ${user.username} (${user.nombre})`);
@@ -428,19 +483,31 @@ export async function requestPasswordReset({ identifier, baseUrl }) {
     }
   }
 
+  const esProduccion = ENV.NODE_ENV === 'production';
   return {
     ok: true,
-    sent_via: sentViaSmtp ? 'smtp' : 'console',
+    sent_via: sentViaSmtp ? 'smtp' : (esProduccion ? 'none' : 'console'),
     message: sentViaSmtp
       ? 'Si la cuenta existe y está activa, enviamos el enlace de recuperación a tu correo.'
-      : 'Si la cuenta existe y está activa, se envió el enlace de recuperación a la consola del servidor.',
+      : (esProduccion
+        ? 'Si la cuenta existe y está activa, el enlace de recuperación se enviará cuando el correo del servidor esté configurado.'
+        : 'Si la cuenta existe y está activa, se envió el enlace de recuperación a la consola del servidor.'),
   };
+}
+
+/** Envía el enlace de recupero a un usuario puntual (acción de un administrador). */
+export async function sendPasswordResetToUser(userId, { baseUrl } = {}) {
+  const row = usuarioRepo.query().select('id, username, email, activo').where('id', Number(userId)).get();
+  if (!row) return false;
+  if (!row.activo) throw new Error('El usuario está inactivo: no se le puede enviar el recupero.');
+  if (!row.email || !String(row.email).trim()) throw new Error('El usuario no tiene un email cargado.');
+  return requestPasswordReset({ identifier: row.username, baseUrl });
 }
 
 export function resetPasswordWithToken({ token, password }) {
   const tk = String(token || '').trim();
   if (!tk) throw new Error('Token de recuperación faltante');
-  if (!password || String(password).length < 4) throw new Error('La contraseña debe tener al menos 4 caracteres');
+  assertPasswordPolicy(password);
 
   const row = passwordResetRepo.query()
     .select('id, usuario_id, usado, expira_en')
@@ -539,8 +606,14 @@ function resolveOrCreateUsuarioContacto(b, nombre, email, fallbackId = null) {
     return cid;
   }
   const hasDocData = Boolean(String(b.cuit || b.documento || '').trim() || String(b.direccion || '').trim());
-  if (!b.crear_contacto && !hasDocData) return fallbackId;
-  return contactoRepo.create({
+  if (!b.crear_contacto && !hasDocData) {
+    // Sin contacto previo, el email alcanza para crear/reutilizar la persona.
+    if (!fallbackId && String(email || '').trim()) {
+      return findOrCreateContactoPersona({ nombre: String(b.contacto_nombre || nombre).trim(), email });
+    }
+    return fallbackId;
+  }
+  return findOrCreateContactoPersona({
     nombre: String(b.contacto_nombre || nombre).trim(),
     tipo_documento: String(b.tipo_documento || 'DNI').trim() || 'DNI',
     cuit: String(b.cuit || b.documento || '').trim(),
@@ -553,6 +626,7 @@ export function createUsuario(b) {
   const uname = String(b.username || '').trim().toLowerCase();
   const nombre = String(b.nombre || '').trim();
   if (!uname || !nombre || !b.password) throw new Error('Usuario, nombre y contraseña obligatorios');
+  assertPasswordPolicy(b.password);
   return usuarioRepo.transaction(() => {
     const contactoId = resolveOrCreateUsuarioContacto(b, nombre, b.email, null);
     return usuarioRepo.create({
@@ -587,7 +661,10 @@ export function updateUsuario(id, b) {
       throw new Error('No se puede desactivar o degradar al único Administrador activo.');
     }
   }
-  const pwHash = b.password && String(b.password).length >= 4 ? hashPassword(b.password) : ex.password_hash;
+  const quiereCambiarPassword = b.password !== undefined && String(b.password || '') !== '';
+  if (quiereCambiarPassword) assertPasswordPolicy(b.password);
+  const pwHash = quiereCambiarPassword ? hashPassword(b.password) : ex.password_hash;
+  const passwordChanged = pwHash !== ex.password_hash;
   const contactoId = resolveOrCreateUsuarioContacto(b, b.nombre !== undefined ? b.nombre.trim() : ex.nombre, b.email !== undefined ? b.email.trim() : ex.email, ex.contacto_id);
   usuarioRepo.update(id, {
     nombre: b.nombre !== undefined ? b.nombre.trim() : ex.nombre,
@@ -597,6 +674,27 @@ export function updateUsuario(id, b) {
     activo: nextActivo,
     password_hash: pwHash,
   });
+  // Al cambiar la contraseña (o desactivar la cuenta) se cierran las sesiones
+  // abiertas y se avisa al usuario por correo, igual que en el recupero.
+  if (passwordChanged || nextActivo === 0) {
+    sesionRepo.query().where('usuario_id', Number(id)).delete();
+  }
+  if (passwordChanged) {
+    const emailFinal = b.email !== undefined ? String(b.email || '').trim() : ex.email;
+    if (emailFinal) {
+      const defaultEmp = listUserEmpresas(Number(id), false)[0];
+      const empId = Number(defaultEmp?.id || 1);
+      if (isSmtpConfigured(empId)) {
+        void sendSmtpMail({
+          to: emailFinal,
+          subject: 'Tu contraseña fue restablecida · Vagnora ERP',
+          text: `Hola ${String(b.nombre !== undefined ? b.nombre : ex.nombre || '').trim() || ex.username},\n\nUn administrador restableció la contraseña de tu usuario ${ex.username} en Vagnora ERP y se cerraron tus sesiones abiertas.\nSi no lo reconocés, contactá a tu administrador de inmediato.\n`,
+          html: `<p>Hola <strong>${escHtmlText(String(b.nombre !== undefined ? b.nombre : ex.nombre || '').trim() || ex.username)}</strong>,</p><p>Un administrador restableció la contraseña de tu usuario <strong>${escHtmlText(ex.username)}</strong> en Vagnora ERP y se cerraron tus sesiones abiertas.</p><p>Si no lo reconocés, contactá a tu administrador de inmediato.</p>`,
+          empresaId: empId,
+        }).catch((err) => console.warn(`[SMTP] No se pudo avisar el cambio de contraseña a ${emailFinal}: ${err.message}`));
+      }
+    }
+  }
   return true;
 }
 

@@ -136,9 +136,17 @@ export async function api(url, options = {}) {
     }
     extraHeaders['x-confirm-password'] = pw;
   }
+  // Si la página actual trae ?db= (ej. link de recupero), todas las llamadas van a esa base.
+  let finalUrl = url;
+  try {
+    const pageDb = typeof window !== 'undefined' ? new URLSearchParams(window.location.search).get('db') : null;
+    if (pageDb && url.startsWith('/api/') && !/[?&]db=/.test(url)) {
+      finalUrl = `${url}${url.includes('?') ? '&' : '?'}db=${encodeURIComponent(pageDb)}`;
+    }
+  } catch { /* sin ventana: se usa la cookie de base */ }
   let res;
   try {
-    res = await fetch(url, {
+    res = await fetch(finalUrl, {
       ...opts,
       headers: { 'Content-Type': 'application/json', ...extraHeaders, ...(opts.headers || {}) },
       body: fetchBody,

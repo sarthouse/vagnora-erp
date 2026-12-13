@@ -87,7 +87,16 @@ const adminRouter = createRouter()
   .put('/api/usuarios/:id', ({ params, body }) => {
     orNotFound(authSvc.updateUsuario(Number(params.id), body), 'Usuario no encontrado');
     return { ok: true };
-  });
+  })
+  .post('/api/usuarios/:id/enviar-recupero', async ({ req, res, params }) => {
+    const rl = checkRateLimit(req, 'admin-reset', { max: 10, windowMs: 10 * 60 * 1000 });
+    if (!rl.allowed) { json(res, 429, { error: `Demasiados intentos. Probá en ${rl.retryAfterSec}s.` }); return; }
+    const proto = req.headers['x-forwarded-proto'] || 'http';
+    const host = req.headers.host || 'localhost:3000';
+    const out = await authSvc.sendPasswordResetToUser(Number(params.id), { baseUrl: `${proto}://${host}` });
+    orNotFound(out, 'Usuario no encontrado');
+    return out;
+  }, { status: 200 });
 
 export const handlePublicAuthRoutes = publicRouter.handler();
 export const handleAdminAuthRoutes = adminRouter.handler();

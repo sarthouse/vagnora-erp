@@ -4,7 +4,8 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { ENV, isAllowedHost } from './src/config/env.js';
 import { DB_DIR, resolveRequestDatabase, runWithDatabase, closeAllConnections } from './src/db.js';
-import { parseCookies, unsignValue } from './src/modules/base/services/authService.js';
+import { parseCookies, unsignValue, signValue } from './src/modules/base/services/authService.js';
+import { cookieFlags } from './src/routes/http.js';
 import { applySecurityHeaders, getClientIp } from './src/middlewares/security.js';
 import { handleApi, json } from './src/routes/api.js';
 import { UPLOADS_IMAGES_DIR } from './src/modules/base/services/uploadService.js';
@@ -46,11 +47,22 @@ const server = http.createServer(async (req, res) => {
     const url = new URL(req.url, `http://${req.headers.host}`);
     const pathname = url.pathname;
 
+    if (pathname === '/health' && req.method === 'GET') {
+      res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+      return res.end(JSON.stringify({ ok: true, service: 'vagnora-erp' }));
+    }
+
     if (pathname.startsWith('/api/')) {
       const start = process.hrtime.bigint();
       const cookies = parseCookies(req);
       const cookieDb = cookies.calc_db ? unsignValue(cookies.calc_db) : null;
-      const selectedDb = resolveRequestDatabase(cookieDb);
+      // Selección de base por parámetro ?db= (links de recupero): si es válida, manda sobre la cookie.
+      const paramDb = url.searchParams.get('db');
+      const paramDbOk = Boolean(paramDb && resolveRequestDatabase(paramDb) === paramDb);
+      const selectedDb = paramDbOk ? paramDb : resolveRequestDatabase(cookieDb);
+      if (paramDbOk) {
+        res.setHeader('Set-Cookie', `calc_db=${encodeURIComponent(signValue(paramDb))}; ${cookieFlags(2592000)}`);
+      }
       const ip = getClientIp(req);
       res.on('finish', () => {
         const ms = Number((Number(process.hrtime.bigint() - start) / 1e6).toFixed(1));
