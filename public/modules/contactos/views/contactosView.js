@@ -6,6 +6,7 @@ import { renderDataTable, mountViewSchema, mountFormFields, mountEntityView, sho
 import { printCuentaCorriente, buildCuentaCorrienteMovimientos } from '../../tesoreria/print/cuentaCorrientePrint.js';
 import { fetchCustomFieldDefs, withCustomFieldColumns, renderCustomFieldsSection } from '../../../lib/customFieldsHelper.js';
 import { JURISDICCIONES_AR } from '../../../lib/jurisdicciones.js';
+import { openMailComposeModal } from '../../base/components/mailCompose.js';
 
 // Metadata única de campos de Contacto: de acá derivan columnas de lista,
 // campos de ficha (principal + facturación), filtros y búsqueda.
@@ -701,6 +702,7 @@ export async function renderContactoFormView({ id } = {}, container = null) {
               } catch (err) { toast(err.message, true); }
             },
           },
+          ...(c.email ? [{ label: 'Enviar correo', id: 'btn-con-mail', onClick: () => openMailComposeModal({ contacto: c }) }] : []),
           { label: 'Ver Cta. Cte. PDF', id: 'btn-con-print-cc', onClick: () => printCuentaCorriente(existing) },
       { label: 'Descargar Cta. Cte. PDF', id: 'btn-con-dl-cc', onClick: () => printCuentaCorriente(existing, null, { download: true }) },
           { label: '+ Nuevo Contacto', id: 'btn-con-nuevo', onClick: () => navigate('/contactos/nuevo') },
@@ -792,7 +794,7 @@ export async function renderContactoFormView({ id } = {}, container = null) {
         paginate: false,
         emptyText: 'Sin subcontactos vinculados (ej. Administración, Facturación, Ventas).',
         columns: [
-          { label: 'Nombre', render: s => `<strong>${esc(s.nombre)}</strong>` },
+          { label: 'Nombre', render: s => `${esc(s.nombre)}` },
           { label: 'Tipo', render: s => `<span class="badge badge-muted">${esc(s.tipo_contacto || 'contacto')}</span>` },
           { label: 'Sector / Cargo', render: s => esc(s.contacto_nombre || '-') },
           { label: 'Email', render: s => esc(s.email || '-') },
@@ -900,7 +902,7 @@ export async function renderContactoFormView({ id } = {}, container = null) {
             emptyText: 'Sin ventas registradas.',
             columns: [
               { label: 'Fecha', render: r => esc(r.fecha || '-') },
-              { label: 'Número', render: r => `<a href="/ventas/${r.id}" data-link class="link-primary"><strong>${esc(r.numero || ('#' + r.id))}</strong></a><div class="muted text-sm">${esc(r.tipo_comprobante || '')}</div>` },
+              { label: 'Número', render: r => `<a href="/ventas/${r.id}" data-link class="link-primary">${esc(r.numero || ('#' + r.id))}</a><div class="muted text-sm">${esc(r.tipo_comprobante || '')}</div>` },
               { label: 'Estado', render: r => `<span class="badge badge-muted">${esc(r.estado || '-')}</span>` },
               { label: 'Total', align: 'right', render: r => fmtMoney(r.total || 0) },
               { label: 'Cobrado', align: 'right', render: r => fmtMoney(r.cobrado || 0) },
@@ -914,7 +916,7 @@ export async function renderContactoFormView({ id } = {}, container = null) {
             emptyText: 'Sin cobros registrados.',
             columns: [
               { label: 'Fecha', render: r => esc(r.fecha || '-') },
-              { label: 'Comprobante', render: r => `<strong>${esc(r.numero || r.concepto || ('#' + r.id))}</strong>` },
+              { label: 'Comprobante', render: r => `${esc(r.numero || r.concepto || ('#' + r.id))}` },
               { label: 'Método', render: r => esc(r.metodo || r.metodo_nombre || '-') },
               { label: 'Monto', align: 'right', render: r => fmtMoney(r.monto || 0) },
               { label: 'Estado', render: r => `<span class="badge badge-muted">${esc(r.estado || '-')}</span>` },
@@ -929,7 +931,7 @@ export async function renderContactoFormView({ id } = {}, container = null) {
             emptyText: 'Sin compras registradas.',
             columns: [
               { label: 'Fecha', render: r => esc(r.fecha || '-') },
-              { label: 'Número', render: r => `<a href="/compras/${r.id}" data-link class="link-primary"><strong>${esc(r.numero || ('#' + r.id))}</strong></a><div class="muted text-sm">${esc(r.tipo_comprobante || '')}</div>` },
+              { label: 'Número', render: r => `<a href="/compras/${r.id}" data-link class="link-primary">${esc(r.numero || ('#' + r.id))}</a><div class="muted text-sm">${esc(r.tipo_comprobante || '')}</div>` },
               { label: 'Estado', render: r => `<span class="badge badge-muted">${esc(r.estado || '-')}</span>` },
               { label: 'Total', align: 'right', render: r => fmtMoney(r.total || 0) },
               { label: 'Pagado', align: 'right', render: r => fmtMoney(r.pagado || 0) },
@@ -943,7 +945,7 @@ export async function renderContactoFormView({ id } = {}, container = null) {
             emptyText: 'Sin pagos registrados.',
             columns: [
               { label: 'Fecha', render: r => esc(r.fecha || '-') },
-              { label: 'Comprobante', render: r => `<strong>${esc(r.numero || r.concepto || ('#' + r.id))}</strong>` },
+              { label: 'Comprobante', render: r => `${esc(r.numero || r.concepto || ('#' + r.id))}` },
               { label: 'Método', render: r => esc(r.metodo || r.metodo_nombre || '-') },
               { label: 'Monto', align: 'right', render: r => fmtMoney(r.monto || 0) },
               { label: 'Estado', render: r => `<span class="badge badge-muted">${esc(r.estado || '-')}</span>` },

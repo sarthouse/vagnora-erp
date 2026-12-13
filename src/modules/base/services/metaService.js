@@ -22,7 +22,7 @@ function getDbUploadsDir() {
 export const VALID_ENTIDADES = new Set([
   'compra', 'venta', 'movimiento', 'pago', 'cobro', 'orden', 'orden_compra', 'operacion_stock',
   'receta', 'pedido', 'presupuesto', 'contacto', 'plantilla', 'tarea',
-  'proyecto', 'proyecto_documento', 'contrato', 'carpeta', 'convenio_cct',
+  'proyecto', 'proyecto_documento', 'contrato', 'carpeta', 'convenio_cct', 'mail_envio',
 ]);
 
 function assertTipo(tipo) {

@@ -42,10 +42,15 @@ export function registerCoreManifests(registry = defaultModuleRegistry) {
     description: 'Ajustes generales de empresa, uploads, SMTP, secuencias documentales, notas y campos personalizados.',
     kind: MODULE_KINDS.BASE,
     requires: ['base-auth'],
-    tables: ['empresa_config', 'secuencias', 'custom_field_defs', 'notas_internas', 'adjuntos', 'api_keys', 'webhooks', 'webhook_deliveries'],
-    permissions: ['sistema.config', 'sistema.importar'],
-    routePrefixes: ['/api/config', '/api/custom-fields', '/api/uploads', '/api/notas', '/api/adjuntos', '/api/api-keys', '/api/webhooks', '/api/integraciones', '/api/docs'],
+    tables: ['empresa_config', 'secuencias', 'custom_field_defs', 'notas_internas', 'adjuntos', 'api_keys', 'webhooks', 'webhook_deliveries', 'mail_plantillas', 'mail_firmas', 'mail_envios'],
+    permissions: ['sistema.config', 'sistema.importar', 'sistema.mail'],
+    routePrefixes: ['/api/config', '/api/custom-fields', '/api/uploads', '/api/notas', '/api/adjuntos', '/api/api-keys', '/api/webhooks', '/api/integraciones', '/api/docs', '/api/mail'],
     aclRules: [
+      {
+        prefixes: ['/api/mail'],
+        read: ['sistema.mail', 'sistema.config'],
+        write: ['sistema.mail', 'sistema.config'],
+      },
       {
         prefixes: ['/api/api-keys', '/api/webhooks', '/api/integraciones'],
         read: 'sistema.config',

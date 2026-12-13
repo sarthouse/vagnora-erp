@@ -71,6 +71,7 @@ export const ALL_PERMISSIONS = [
   { key: 'sistema.config', label: 'Sistema · Configuración' },
   { key: 'sistema.usuarios', label: 'Sistema · Usuarios y Grupos' },
   { key: 'sistema.importar', label: 'Sistema · Importar y exportar datos' },
+  { key: 'sistema.mail', label: 'Correo · Plantillas, firmas y envíos a contactos' },
   { key: 'canales.config', label: 'Canales · Configurar WooCommerce, Mercado Libre y Mercado Pago' },
   { key: 'fiscal.config', label: 'Fiscal · Configurar AFIP/ARCA (certificados y entorno)' },
 ];
@@ -161,6 +162,7 @@ const LEGACY_PERM_ALIASES = {
   'ventas.editar': ['comercial.editar'],
   'comercial.ver': ['compras.ver', 'ventas.ver', 'contactos.ver'],
   'comercial.editar': ['compras.editar', 'ventas.editar', 'contactos.editar'],
+  'sistema.mail': ['sistema.config'],
 };
 
 export function hasPermission(user, perm) {

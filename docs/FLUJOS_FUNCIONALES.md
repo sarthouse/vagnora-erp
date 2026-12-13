@@ -282,6 +282,15 @@ flowchart LR
 - **Cierre mensual y matching agrupado (Fase 3):** cada extracto mensual importado persiste su resumen en `mp_resumenes_mensuales` (saldo inicial/créditos/débitos/final por cuenta y período); la vista Cierres mensuales lo compara contra el saldo contable de la cuenta vinculada al último día del período. `conciliarLiquidacionesAgrupadas` concilia líneas de liquidación del extracto contra la **suma de netos de pagos aprobados ya cobrados** liberados ese día.
 - **PyL del canal y liberaciones en el flujo proyectado:** `resumenPylMp` resume el canal por período (bruto − comisión − financiación − envío − impuestos, con percepciones recuperables separadas de servicios digitales; se ve en la pestaña Pagos). `getFlujoProyectado` suma las liberaciones MP aprobadas **sin cobro** como eventos `Comprometido` por el neto en su fecha de liberación (reemplazando el evento genérico de la venta vinculada para no duplicar), y el Flujo de Caja muestra el detalle en «Liberaciones Mercado Pago próximas».
 
+## Correo saliente (plantillas, firmas y registro)
+
+- **Plantillas** (`mail_plantillas`): nombre, categoría, asunto y cuerpo con variables `{{contacto.nombre}}`, `{{empresa.nombre}}`, `{{usuario.nombre}}`, `{{fecha}}`, etc. Al guardar se sanitiza el HTML y se detectan las variables usadas.
+- **Firmas** (`mail_firmas`): contenido que se agrega al final de cada correo; solo una puede ser la predeterminada por empresa. La firma de una plantilla tiene prioridad sobre la predeterminada.
+- **Envío** (`/api/mail/enviar`): destinatario por contacto (usa su email cargado) o email suelto, con plantilla opcional editable antes de enviar. Sin SMTP configurado, el intento se rechaza con el mensaje visible en pantalla.
+- **Registro** (`mail_envios`): cada intento guarda destinatario, asunto y cuerpo ya renderizados (con firma), estado `Enviado`/`Fallido`, respuesta/error SMTP, plantilla, firma, usuario y fecha. La pantalla **Configuración → Correo** (`/configuracion/correo`, permiso `sistema.mail`) concentra plantillas, firmas y el registro; la ficha del contacto tiene el botón **Enviar correo**.
+- **Adjuntos:** desde el servidor (se buscan en Archivos y se referencian por `adjunto_id`) o nuevos desde el dispositivo (se guardan como adjuntos del envío, entidad `mail_envio`, para poder reenviarlos). Límite: 10 MB por archivo y 15 MB en total.
+- **Reintentos:** si el envío falla, el registro queda `Fallido` con `pendiente_reintento=1`, contador de intentos y próximo reintento programado (1 h, luego 6 h, luego 24 h). El botón de reintento en la pantalla de Correo reenvía el contenido y los adjuntos guardados sin volver a armar el correo.
+
 ## Módulo Proyectos y Productividad
 - **Ciclo de proyecto:** `Planificado` -> `En Curso` -> `Completado` (o `En Pausa` / `Cancelado`) vía `PROYECTO_SM`.
 - **Tareas y horas:** subtareas heredan proyecto, dependencias bloquean avance hasta completar la tarea bloqueante, y `TiempoService` recalcula `horas_reales` transaccionalmente.

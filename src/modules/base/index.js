@@ -8,6 +8,7 @@ export * as importSvc from '../exchange/services/importService.js';
 export * as jsonExchangeSvc from '../exchange/services/jsonExchangeService.js';
 export * as metaSvc from './services/metaService.js';
 export * as smtpSvc from './services/smtpService.js';
+export * as mailSvc from './services/mailService.js';
 export * as uploadSvc from './services/uploadService.js';
 export * as apiKeySvc from './services/apiKeyService.js';
 export * as webhookSvc from './services/webhookService.js';
@@ -19,9 +20,11 @@ export { handlePublicAuthRoutes, handleAdminAuthRoutes } from './routes/authRout
 import { handleAdminAuthRoutes } from './routes/authRoutes.js';
 import { handleMetaRoutes } from './routes/metaRoutes.js';
 import { handleConfigRoutes } from './routes/configRoutes.js';
+import { handleMailRoutes } from './routes/mailRoutes.js';
 
 export const routeHandlers = [
   handleAdminAuthRoutes,
   handleMetaRoutes,
   handleConfigRoutes,
+  handleMailRoutes,
 ];

@@ -1,0 +1,36 @@
+import { createRouter, orNotFound } from '../../../routes/http.js';
+import { defaultMailService } from '../services/mailService.js';
+
+const svc = defaultMailService;
+
+const router = createRouter()
+  // Plantillas
+  .get('/api/mail/plantillas', ({ query }) => svc.listPlantillas({ soloActivas: query.get('activas') === '1' }))
+  .post('/api/mail/plantillas', ({ body, user }) => svc.createPlantilla(body || {}, user), { status: 201 })
+  .get('/api/mail/plantillas/:id', ({ params }) => orNotFound(svc.getPlantilla(Number(params.id)), 'Plantilla no encontrada'))
+  .put('/api/mail/plantillas/:id', ({ params, body, user }) => { orNotFound(svc.updatePlantilla(Number(params.id), body || {}, user), 'Plantilla no encontrada'); return { ok: true }; })
+  .del('/api/mail/plantillas/:id', ({ params }) => { orNotFound(svc.deletePlantilla(Number(params.id)), 'Plantilla no encontrada'); return { ok: true }; })
+  .post('/api/mail/plantillas/:id/preview', ({ params, body, user }) => orNotFound(
+    svc.previewPlantilla(Number(params.id), { contacto_id: body?.contacto_id || null, variables: body?.variables || {}, user }),
+    'Plantilla no encontrada',
+  ), { status: 200 })
+
+  // Firmas
+  .get('/api/mail/firmas', ({ query }) => svc.listFirmas({ soloActivas: query.get('activas') === '1' }))
+  .post('/api/mail/firmas', ({ body, user }) => svc.createFirma(body || {}, user), { status: 201 })
+  .get('/api/mail/firmas/:id', ({ params }) => orNotFound(svc.getFirma(Number(params.id)), 'Firma no encontrada'))
+  .put('/api/mail/firmas/:id', ({ params, body, user }) => { orNotFound(svc.updateFirma(Number(params.id), body || {}, user), 'Firma no encontrada'); return { ok: true }; })
+  .del('/api/mail/firmas/:id', ({ params }) => { orNotFound(svc.deleteFirma(Number(params.id)), 'Firma no encontrada'); return { ok: true }; })
+
+  // Envío y registro
+  .post('/api/mail/enviar', ({ body, user }) => svc.enviarMail(body || {}, user), { status: 200 })
+  .post('/api/mail/envios/:id/reintentar', ({ params, user }) => orNotFound(svc.reintentarEnvio(Number(params.id), user), 'Envío no encontrado'), { status: 200 })
+  .get('/api/mail/envios', ({ query }) => svc.listEnvios({
+    contacto_id: query.get('contacto_id') ? Number(query.get('contacto_id')) : null,
+    plantilla_id: query.get('plantilla_id') ? Number(query.get('plantilla_id')) : null,
+    estado: query.get('estado') || '',
+    q: query.get('q') || '',
+  }))
+  .get('/api/mail/envios/:id', ({ params }) => orNotFound(svc.getEnvio(Number(params.id)), 'Envío no encontrado'));
+
+export const handleMailRoutes = router.handler();

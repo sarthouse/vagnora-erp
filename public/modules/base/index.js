@@ -6,6 +6,7 @@ import { renderUsuariosPermisosView } from './views/usuariosPermisosView.js';
 import { renderAppsConfigView } from './views/appsView.js';
 import { renderImportacionView } from './views/importacionView.js';
 import { renderIntegracionesView } from './views/integracionesView.js';
+import { renderMailView } from './views/mailView.js';
 import { registerBaseTours } from './tour.js';
 
 export { renderAuthView };
@@ -21,6 +22,7 @@ export function registerBaseFrontend(registry, addRoute) {
   addRoute('/sistema/apps', () => renderAppsConfigView(), 'sistema.config');
   addRoute('/sistema/importacion', () => renderImportacionView(), 'sistema.config');
   addRoute('/sistema/integraciones', () => renderIntegracionesView(), 'sistema.config');
+  addRoute('/configuracion/correo', () => renderMailView(), 'sistema.mail');
   addRoute('/bases-datos', (c) => renderDatabasesView(c));
   addRoute('/databases', (c) => renderDatabasesView(c));
 }
