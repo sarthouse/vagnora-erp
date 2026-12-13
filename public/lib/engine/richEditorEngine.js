@@ -339,6 +339,101 @@ export function mountRichEditor(container, { value = '', placeholder = DEFAULT_P
     imgs.forEach(insertUploadedImage);
   });
 
+  // ----- Menú "/" de bloques (paridad con el editor de bloques del workspace) -----
+  const SLASH_COMMANDS = [
+    { type: 'texto', label: 'Texto', hint: 'Párrafo normal' },
+    { type: 'titulo1', label: 'Título 1', hint: 'Encabezado principal' },
+    { type: 'titulo2', label: 'Título 2', hint: 'Subtítulo de sección' },
+    { type: 'lista', label: 'Lista', hint: 'Elemento con viñeta' },
+    { type: 'checklist', label: 'Checklist', hint: 'Tarea verificable' },
+    { type: 'cita', label: 'Cita', hint: 'Bloque destacado' },
+    { type: 'aviso', label: 'Aviso', hint: 'Nota o advertencia' },
+    { type: 'tabla', label: 'Tabla', hint: 'Tabla de filas y columnas' },
+    { type: 'divisor', label: 'Separador', hint: 'Línea divisoria' },
+    { type: 'imagen', label: 'Imagen', hint: 'Imagen desde URL o subida' },
+  ];
+  const slashMenu = document.createElement('div');
+  slashMenu.className = 'rich-slash-menu hidden';
+  document.body.appendChild(slashMenu);
+  slashMenu.__richBody = bodyEl;
+  let slashState = null;
+  const closeSlash = () => {
+    slashState = null;
+    slashMenu.classList.add('hidden');
+    slashMenu.innerHTML = '';
+  };
+  const renderSlash = () => {
+    if (!slashState?.matches?.length) { closeSlash(); return; }
+    slashMenu.innerHTML = slashState.matches.map((c, idx) => `
+      <button type="button" class="rich-slash-item ${idx === slashState.selectedIdx ? 'active' : ''}" data-slash-type="${esc(c.type)}">
+        <span>${esc(c.label)}</span><span class="muted text-sm">${esc(c.hint)}</span>
+      </button>
+    `).join('');
+    const rect = slashState.block.getBoundingClientRect();
+    slashMenu.style.top = `${rect.bottom + 4}px`;
+    slashMenu.style.left = `${rect.left}px`;
+    slashMenu.classList.remove('hidden');
+    slashMenu.querySelectorAll('[data-slash-type]').forEach(btn => {
+      btn.addEventListener('mousedown', (e) => {
+        e.preventDefault();
+        applySlash(btn.dataset.slashType);
+      });
+    });
+  };
+  const applySlash = (type) => {
+    if (!slashState) return;
+    const { block } = slashState;
+    closeSlash();
+    const sel = window.getSelection();
+    const range = document.createRange();
+    range.selectNodeContents(block);
+    sel.removeAllRanges();
+    sel.addRange(range);
+    document.execCommand('delete', false, null);
+    if (type === 'texto') document.execCommand('formatBlock', false, 'P');
+    else if (type === 'titulo1') document.execCommand('formatBlock', false, 'H1');
+    else if (type === 'titulo2') document.execCommand('formatBlock', false, 'H2');
+    else if (type === 'cita') document.execCommand('formatBlock', false, 'BLOCKQUOTE');
+    else if (type === 'lista') document.execCommand('insertUnorderedList', false, null);
+    else if (type === 'checklist') document.execCommand('insertHTML', false, '<ul><li>☐ </li></ul>');
+    else if (type === 'aviso') document.execCommand('insertHTML', false, '<div class="rich-callout">Escribí el aviso…</div><p><br></p>');
+    else if (type === 'divisor') document.execCommand('insertHTML', false, '<hr><p><br></p>');
+    else if (type === 'tabla') { saveSelection(); actions.table(); }
+    else if (type === 'imagen') { saveSelection(); actions.image(); }
+    bodyEl.focus();
+    emitChange();
+  };
+  const checkSlash = () => {
+    const sel = window.getSelection();
+    if (!sel.rangeCount || !bodyEl.contains(sel.anchorNode)) { closeSlash(); return; }
+    const node = sel.anchorNode;
+    const el = node.nodeType === Node.TEXT_NODE ? node.parentElement : node;
+    const block = el?.closest?.('p,h1,h2,h3,h4,li,blockquote,div');
+    if (!block || !bodyEl.contains(block)) { closeSlash(); return; }
+    const text = (block.textContent || '').trim();
+    if (!/^\/[^\s]*$/.test(text)) { closeSlash(); return; }
+    const filter = text.slice(1).toLowerCase();
+    const matches = SLASH_COMMANDS.filter(c => !filter || c.type.includes(filter) || c.label.toLowerCase().includes(filter));
+    if (!matches.length) { closeSlash(); return; }
+    slashState = { block, matches, selectedIdx: 0 };
+    renderSlash();
+  };
+  bodyEl.addEventListener('input', checkSlash);
+  bodyEl.addEventListener('keydown', (e) => {
+    if (!slashState) return;
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      e.preventDefault();
+      const n = slashState.matches.length;
+      slashState.selectedIdx = (slashState.selectedIdx + (e.key === 'ArrowDown' ? 1 : -1) + n) % n;
+      renderSlash();
+    } else if (e.key === 'Enter') {
+      e.preventDefault();
+      applySlash(slashState.matches[slashState.selectedIdx]?.type);
+    } else if (e.key === 'Escape') {
+      closeSlash();
+    }
+  });
+
   return {
     getHtml: () => sanitizeRichHtml(bodyEl.innerHTML),
     setHtml: (html) => { bodyEl.innerHTML = sanitizeRichHtml(html); },
