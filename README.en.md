@@ -179,6 +179,7 @@ Code runs directly in Node.js and in the browser with no transpilation or build 
 | [`docs/COMPLETADOS.md`](docs/COMPLETADOS.md) | Changelog of closed specifications (one line per item) |
 | [`docs/COMPONENTES.md`](docs/COMPONENTES.md) | UI component library: catalogue, layers and usage conventions |
 | [`docs/PRIMERA_IMPLEMENTACION.md`](docs/PRIMERA_IMPLEMENTACION.md) | First-implementation guide: suggested steps, tips and integrations (Spanish) |
+| [`docs/PRODUCCION.md`](docs/PRODUCCION.md) | Production go-live checklist, operations, backup/restore and pentesting (internal and external) |
 
 ---
 

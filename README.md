@@ -179,6 +179,7 @@ El código se ejecuta directo en Node.js y en el navegador sin transpilación ni
 | [`docs/COMPLETADOS.md`](docs/COMPLETADOS.md) | Changelog de especificaciones cerradas (una línea por ítem) |
 | [`docs/COMPONENTES.md`](docs/COMPONENTES.md) | Biblioteca de componentes UI: catálogo, capas y convenciones de uso |
 | [`docs/PRIMERA_IMPLEMENTACION.md`](docs/PRIMERA_IMPLEMENTACION.md) | Guía de primera implementación: pasos sugeridos, tips e integraciones |
+| [`docs/PRODUCCION.md`](docs/PRODUCCION.md) | Checklist de salida a producción, operación, backup/restore y pentesting (interno y externo) |
 
 ---
 

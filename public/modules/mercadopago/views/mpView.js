@@ -419,7 +419,7 @@ export async function renderMpView() {
           const fm = ana?.facturacion_mensual || {};
           const fmHost = root.querySelector('#mp-ana-facturacion-resumen');
           if (fmHost) {
-            fmHost.innerHTML = `Facturas: <strong>${fm.cantidad || 0}</strong> · Neto: <strong>${fmtMoney(fm.neto || 0)}</strong> · IVA: <strong>${fmtMoney(fm.iva || 0)}</strong> · Percepciones: <strong>${fmtMoney(fm.percepciones || 0)}</strong> · Total: <strong>${fmtMoney(fm.total || 0)}</strong> · Saldo transitoria: <strong>${fmtMoney(fm.saldo_transitoria || 0)}</strong> · Percepciones ya en pagos: <strong>${fmtMoney(fm.percepciones_en_pagos || 0)}</strong> · Diferencia: <strong>${fmtSigned(fm.diferencia_percepciones || 0)}</strong>`;
+            fmHost.innerHTML = `Facturas: <strong>${esc(String(fm.cantidad || 0))}</strong> · Neto: <strong>${fmtMoney(fm.neto || 0)}</strong> · IVA: <strong>${fmtMoney(fm.iva || 0)}</strong> · Percepciones: <strong>${fmtMoney(fm.percepciones || 0)}</strong> · Total: <strong>${fmtMoney(fm.total || 0)}</strong> · Saldo transitoria: <strong>${fmtMoney(fm.saldo_transitoria || 0)}</strong> · Percepciones ya en pagos: <strong>${fmtMoney(fm.percepciones_en_pagos || 0)}</strong> · Diferencia: <strong>${fmtSigned(fm.diferencia_percepciones || 0)}</strong>`;
           }
           renderSpreadsheetTable(root.querySelector('#mp-ana-facturacion-sheet'), {
             rows: fm.facturas || [],

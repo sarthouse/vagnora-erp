@@ -1,0 +1,13 @@
+.git
+.github
+node_modules
+.env
+utils
+db/*.sqlite
+db/*.sqlite-wal
+db/*.sqlite-shm
+src/uploads/*
+logs/*
+uploads
+*.log
+coverage
