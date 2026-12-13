@@ -203,10 +203,18 @@ function compilePattern(pattern) {
 /**
  * Micro-router declarativo sin dependencias: centraliza params, query, parseBody, 404 y try/catch.
  */
+/** Registro global de rutas declaradas (para generar la documentación OpenAPI). */
+export const ROUTE_DEFS = [];
+
 export function createRouter() {
   const routes = [];
 
   const add = (methods, pattern, fn, opts = {}) => {
+    if (typeof pattern === 'string') {
+      for (const m of (Array.isArray(methods) ? methods : [methods])) {
+        ROUTE_DEFS.push({ method: m, pattern });
+      }
+    }
     const methodSet = new Set(Array.isArray(methods) ? methods : [methods]);
     const { regex, keys } = compilePattern(pattern);
     routes.push({ methods: methodSet, regex, keys, fn, status: opts.status || 200, maxBytes: opts.maxBytes || 2e6 });

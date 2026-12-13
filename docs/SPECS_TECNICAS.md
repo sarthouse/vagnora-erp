@@ -61,7 +61,7 @@ erDiagram
 
 ## 2. Catálogo de Endpoints REST (`/api/*`)
 
-La autorización RBAC por prefijo se resuelve de forma declarativa por módulo en `ModuleRegistry` (y núcleo en `src/routes/api.js`, donde `GET` exige `*.ver` y `POST/PUT/DELETE` exigen `*.editar`, salvo excepciones explícitas), y los routers de dominio se despachan vía `src/modules/routeRegistry.js`. Las integraciones externas pueden consumir cualquier recurso bajo `/api/v1/*` con API Key, ACL por permiso, paginación server-side, filtros `cf_*`, booleanos nativos (`true`/`false`), documentación OpenAPI (`/api/v1/docs`) y Webhooks firmados con `HMAC-SHA256`.
+La autorización RBAC por prefijo se resuelve de forma declarativa por módulo en `ModuleRegistry` (y núcleo en `src/routes/api.js`, donde `GET` exige `*.ver` y `POST/PUT/DELETE` exigen `*.editar`, salvo excepciones explícitas), y los routers de dominio se despachan vía `src/modules/routeRegistry.js`. Las integraciones externas pueden consumir cualquier recurso bajo `/api/v1/*` con API Key, ACL por permiso, paginación server-side, filtros `cf_*`, booleanos nativos (`true`/`false`), documentación OpenAPI (`/api/v1/docs`) y Webhooks firmados con `HMAC-SHA256`. El OpenAPI servido (`/api/docs/openapi.json` y la solapa de documentación en Integraciones) se **genera desde el registro de rutas en runtime** (`ROUTE_DEFS` en `src/routes/http.js`): cada ruta declarada con `createRouter`/`mountCrud` aparece con su módulo y permiso derivados de los manifiestos, así que no hay catálogo manual que mantener al día (el catálogo curado `/api/v1/*` solo aporta resúmenes y schemas de modelo para los endpoints principales).
 
 ### Auth, Bases de Datos y Meta
 

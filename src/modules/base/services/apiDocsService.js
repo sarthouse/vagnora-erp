@@ -1,10 +1,15 @@
 import { MODELS } from '../../../db/models.js';
 import { ALL_PERMISSIONS } from './authService.js';
+import { ROUTE_DEFS } from '../../../routes/http.js';
+import { defaultModuleRegistry } from '../../../core/moduleRegistry.js';
 
 export const WEBHOOK_EVENTS = Object.freeze([
   { id: 'venta.confirmada', modulo: 'Ventas', descripcion: 'Se dispara al confirmar una venta/factura.' },
   { id: 'venta.entregada', modulo: 'Ventas', descripcion: 'Se dispara al entregar una venta y descontar stock.' },
   { id: 'venta.anulada', modulo: 'Ventas', descripcion: 'Se dispara al anular una venta confirmada.' },
+  { id: 'venta.abastecimiento_produccion', modulo: 'Ventas', descripcion: 'Se dispara cuando una venta confirmada genera abastecimiento de producción por faltante.' },
+  { id: 'cobro.creado', modulo: 'Tesorería', descripcion: 'Se dispara al registrar un cobro.' },
+  { id: 'cobro.anulado', modulo: 'Tesorería', descripcion: 'Se dispara al anular un cobro.' },
   { id: 'compra.confirmada', modulo: 'Compras', descripcion: 'Se dispara al confirmar un comprobante de compra.' },
   { id: 'compra.anulada', modulo: 'Compras', descripcion: 'Se dispara al anular una compra.' },
   { id: 'operacion_stock.confirmada', modulo: 'Inventario', descripcion: 'Se dispara al confirmar ingresos, egresos, traslados o ajustes de stock.' },
@@ -96,6 +101,81 @@ export class ApiDocsService {
       paths[ep.path][m] = op;
     }
 
+    // Rutas reales registradas en runtime (incluye mountCrud): el catálogo curado
+    // de arriba gana en resumen/modelo; el resto se documenta con tag y permiso
+    // derivados de los manifiestos (routePrefixes + aclRules, longest-prefix).
+    const manifestForPath = (pathname) => {
+      let best = null;
+      for (const mod of defaultModuleRegistry.manifests.values()) {
+        for (const pre of mod.routePrefixes || []) {
+          if ((pathname === pre || pathname.startsWith(`${pre}/`)) && (!best || pre.length > best.len)) {
+            best = { mod, len: pre.length };
+          }
+        }
+      }
+      return best?.mod || null;
+    };
+    const permForPath = (manifest, pathname, method) => {
+      if (!manifest) return '';
+      const rules = manifest.aclRules || [];
+      let rule = rules.find(r => Array.isArray(r.exact) && r.exact.includes(pathname)) || null;
+      if (!rule) {
+        let bestLen = -1;
+        for (const r of rules) {
+          for (const pre of r.prefixes || []) {
+            if ((pathname === pre || pathname.startsWith(`${pre}/`)) && pre.length > bestLen) {
+              bestLen = pre.length;
+              rule = r;
+            }
+          }
+        }
+      }
+      const raw = rule ? (method === 'GET' ? rule.read : rule.write) : null;
+      if (Array.isArray(raw)) return raw.join(', ');
+      if (raw) return String(raw);
+      return manifest.permissions?.[0] || '';
+    };
+    const summaryFor = (method, pattern) => {
+      const segs = pattern.split('/').filter(Boolean).filter(s => !s.startsWith(':'));
+      const last = (segs[segs.length - 1] || 'recurso').replace(/[-_]+/g, ' ');
+      const verb = method === 'GET'
+        ? (pattern.includes(':') ? 'Obtener' : 'Listar')
+        : method === 'POST' ? 'Crear o ejecutar'
+          : method === 'DELETE' ? 'Eliminar' : 'Actualizar';
+      return `${verb}: ${last}`;
+    };
+    for (const def of ROUTE_DEFS) {
+      const path = def.pattern.replace(/:([A-Za-z0-9_]+)/g, '{$1}');
+      const m = def.method.toLowerCase();
+      if (paths[path]?.[m]) continue;
+      const manifest = manifestForPath(def.pattern);
+      const op = {
+        tags: [manifest?.name || 'General'],
+        summary: summaryFor(def.method, def.pattern),
+        'x-required-permission': permForPath(manifest, def.pattern, def.method),
+        responses: {
+          200: { description: 'OK' },
+          401: { description: 'No autenticado o API Key inválida' },
+          403: { description: 'Permiso insuficiente' },
+          429: { description: 'Rate limit excedido' },
+        },
+      };
+      const paramNames = [...def.pattern.matchAll(/:([A-Za-z0-9_]+)/g)].map(x => x[1]);
+      if (paramNames.length) {
+        op.parameters = paramNames.map(name => ({ name, in: 'path', required: true, schema: { type: 'string' } }));
+      } else if (def.method === 'GET') {
+        op.parameters = [
+          { name: 'page', in: 'query', schema: { type: 'integer', minimum: 1 } },
+          { name: 'pageSize', in: 'query', schema: { type: 'integer', minimum: 1, maximum: 500 } },
+          { name: 'search', in: 'query', schema: { type: 'string' } },
+          { name: 'sortBy', in: 'query', schema: { type: 'string' } },
+          { name: 'sortDir', in: 'query', schema: { type: 'string', enum: ['ASC', 'DESC'] } },
+        ];
+      }
+      if (!paths[path]) paths[path] = {};
+      paths[path][m] = op;
+    }
+
     const schemas = {};
     for (const ep of API_ENDPOINTS_CATALOG) {
       if (ep.model && MODELS[ep.model] && !schemas[ep.model]) {
@@ -124,9 +204,18 @@ export class ApiDocsService {
   }
 
   getIntegracionesDocs({ baseUrl = 'http://localhost:3000' } = {}) {
+    const openapi = this.buildOpenApiSpec({ baseUrl });
+    const endpoints = Object.entries(openapi.paths).flatMap(([path, byMethod]) =>
+      Object.entries(byMethod).map(([method, op]) => ({
+        method: method.toUpperCase(),
+        path,
+        perm: op['x-required-permission'] || '',
+        summary: op.summary || '',
+        tag: op.tags?.[0] || '',
+      })));
     return {
-      openapi: this.buildOpenApiSpec({ baseUrl }),
-      endpoints: API_ENDPOINTS_CATALOG,
+      openapi,
+      endpoints,
       webhookEvents: WEBHOOK_EVENTS,
       permissions: ALL_PERMISSIONS,
       authHeaders: ['Authorization: Bearer vng_live_...', 'X-API-Key: vng_live_...'],
