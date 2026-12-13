@@ -20,8 +20,21 @@ function runActiveUnmount() {
   cleanupOrphanComboMenus();
 }
 
+function syncDocumentTitle(container) {
+  const h1 = container?.querySelector?.('h1');
+  const text = (h1?.textContent || '').replace(/\s+/g, ' ').trim();
+  if (text) {
+    document.title = `${text} · Vagnora ERP`;
+    return;
+  }
+  const segments = (window.location.pathname || '/').split('/').filter(Boolean).filter(s => !/^\d+$/.test(s));
+  const last = segments.length ? decodeURIComponent(segments[segments.length - 1]).replace(/-/g, ' ') : '';
+  document.title = last ? `${last.charAt(0).toUpperCase()}${last.slice(1)} · Vagnora ERP` : 'Vagnora ERP';
+}
+
 function renderStatusPage(container, { code, title, message, pathname, retryable = false }) {
   if (!container) return;
+  document.title = `${title} · Vagnora ERP`;
   container.innerHTML = `
     <div class="ve-error-screen">
       <div class="ve-error-code">${esc(code)}</div>
@@ -181,6 +194,7 @@ export async function resolveRoute() {
         } else if (result && typeof result.destroy === 'function') {
           activeUnmount = () => result.destroy();
         }
+        syncDocumentTitle(container);
         enhanceAllSelects(container);
       } catch (err) {
         if (seq !== navSeq) return;
