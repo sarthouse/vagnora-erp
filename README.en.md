@@ -171,7 +171,7 @@ Code runs directly in Node.js and in the browser with no transpilation or build 
 
 | Document | Contents |
 |---|---|
-| [`docs/DEVELOPMENT_RULES.md`](docs/DEVELOPMENT_RULES.md) | Strict development rules: SSOT, ORM, ACID, SOLID/OOP, Seed, Verification and Frontend |
+| [`docs/DEVELOPMENT_RULES.md`](docs/DEVELOPMENT_RULES.md) | Strict development rules: SSOT, ORM, ACID, SOLID/OOP, Seed, Verification, Frontend and git flow (`dev` branch, topic commits, merge to `main`) |
 | [`docs/ARQUITECTURA.md`](docs/ARQUITECTURA.md) | Layered architecture, transactional lifecycle (`SAVEPOINT` + `domainBus`), SPA and modular CSS |
 | [`docs/FLUJOS_FUNCIONALES.md`](docs/FLUJOS_FUNCIONALES.md) | End-to-end diagrams (`stateDiagram-v2` / `flowchart`), Impact Matrix and `domainBus` catalogue |
 | [`docs/SPECS_TECNICAS.md`](docs/SPECS_TECNICAS.md) | `erDiagram` by domain (`MODELS`), `/api/*` endpoint catalogue, AR Fiscal and UI engine contracts |

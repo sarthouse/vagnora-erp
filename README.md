@@ -171,7 +171,7 @@ El código se ejecuta directo en Node.js y en el navegador sin transpilación ni
 
 | Documento | Contenido |
 |---|---|
-| [`docs/DEVELOPMENT_RULES.md`](docs/DEVELOPMENT_RULES.md) | Reglas estrictas de desarrollo: SSOT, ORM, ACID, SOLID/POO, Seed, Verificación y Frontend |
+| [`docs/DEVELOPMENT_RULES.md`](docs/DEVELOPMENT_RULES.md) | Reglas estrictas de desarrollo: SSOT, ORM, ACID, SOLID/POO, Seed, Verificación, Frontend y flujo git (rama `dev`, commits por tema, integración a `main`) |
 | [`docs/ARQUITECTURA.md`](docs/ARQUITECTURA.md) | Arquitectura en capas, ciclo de vida transaccional (`SAVEPOINT` + `domainBus`), SPA y CSS modular |
 | [`docs/FLUJOS_FUNCIONALES.md`](docs/FLUJOS_FUNCIONALES.md) | Diagramas end-to-end (`stateDiagram-v2` / `flowchart`), Matriz de Impacto y catálogo `domainBus` |
 | [`docs/SPECS_TECNICAS.md`](docs/SPECS_TECNICAS.md) | `erDiagram` por dominios (`MODELS`), catálogo de endpoints `/api/*`, Fiscal AR y contratos de motores UI |
