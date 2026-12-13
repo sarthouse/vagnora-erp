@@ -1,7 +1,7 @@
 import { api, toast } from '../../../lib/api.js';
-import { esc } from '../../../lib/format.js';
+import { esc, renderActionBtn } from '../../../lib/format.js';
 import { openPdfFromEndpoint } from '../../../lib/printClient.js';
-import { mountDetailView, mountBlockEditor, mountGoogleSheet, renderDataTable } from '../../../lib/engine/index.js';
+import { mountDetailView, mountBlockEditor, mountRichEditor, mountGoogleSheet, renderDataTable, showConfirmModal } from '../../../lib/engine/index.js';
 import { evaluateGrid, indexToColLetters, SUPPORTED_FUNCTIONS } from '../lib/formulaEngine.js';
 import { navigate } from '../../../router.js';
 
@@ -85,13 +85,14 @@ export async function renderWorkspaceDetalleView(container, tipo, idParam) {
     tarea: 'tareas',
   };
   const cfEntity = cfEntityMap[tipo] || '';
-  const [item, proyectos, contactos, plantillas, clausulas, cfDefs] = await Promise.all([
+  const [item, proyectos, contactos, plantillas, clausulas, cfDefs, responsablesTarea] = await Promise.all([
     isNew ? Promise.resolve({}) : api(`${cfg.apiBase}/${idParam}`),
     api('/api/proyectos').catch(() => []),
     (tipo === 'contrato' || tipo === 'expediente') ? api('/api/contactos?limit=200').catch(() => []) : Promise.resolve([]),
     tipo === 'contrato' ? api('/api/plantillas-doc').catch(() => []) : Promise.resolve([]),
     tipo === 'contrato' ? api('/api/clausulas').catch(() => []) : Promise.resolve([]),
     cfEntity ? api(`/api/custom-fields?entidad=${cfEntity}`).catch(() => []) : Promise.resolve([]),
+    tipo === 'tarea' ? api('/api/tareas/responsables').catch(() => []) : Promise.resolve([]),
   ]);
 
   let editor = null;
@@ -176,16 +177,26 @@ export async function renderWorkspaceDetalleView(container, tipo, idParam) {
         <label class="full"><span>Descripción</span><textarea name="descripcion" rows="2">${esc(item?.descripcion || '')}</textarea></label>
       `;
     }
+    if (tipo === 'tarea') {
+      const respOpts = `<option value="">-- Sin asignar --</option>${(responsablesTarea || []).map(u =>
+        `<option value="${u.id}" ${Number(item?.responsable_id) === Number(u.id) ? 'selected' : ''}>${esc(u.nombre)}</option>`,
+      ).join('')}`;
+      return `
+        <label class="full"><span>Título *</span><input type="text" name="titulo" required value="${esc(item?.titulo || '')}" /></label>
+        <label><span>Estado</span><select name="estado">
+          ${['Pendiente', 'En Proceso', 'En Revisión', 'Completada', 'Cancelada'].map(e => `<option value="${e}" ${(item?.estado || 'Pendiente') === e ? 'selected' : ''}>${e}</option>`).join('')}
+        </select></label>
+        <label><span>Prioridad</span><select name="prioridad">
+          ${['Baja', 'Media', 'Alta', 'Urgente'].map(p => `<option value="${p}" ${(item?.prioridad || 'Media') === p ? 'selected' : ''}>${p}</option>`).join('')}
+        </select></label>
+        <label><span>Responsable</span><select name="responsable_id">${respOpts}</select></label>
+        <label><span>Fecha Inicio</span><input type="date" name="fecha_inicio" value="${esc(item?.fecha_inicio || '')}" /></label>
+        <label><span>Vencimiento</span><input type="date" name="fecha_vencimiento" value="${esc(item?.fecha_vencimiento || '')}" /></label>
+        <label><span>Proyecto</span><select name="proyecto_id">${pryOpts}</select></label>
+      `;
+    }
     return `
       <label class="full"><span>Título *</span><input type="text" name="titulo" required value="${esc(item?.titulo || '')}" /></label>
-      <label><span>Estado</span><select name="estado">
-        ${['Pendiente', 'En Proceso', 'En Revisión', 'Completada', 'Cancelada'].map(e => `<option value="${e}" ${(item?.estado || 'Pendiente') === e ? 'selected' : ''}>${e}</option>`).join('')}
-      </select></label>
-      <label><span>Prioridad</span><select name="prioridad">
-        ${['Baja', 'Media', 'Alta', 'Urgente'].map(p => `<option value="${p}" ${(item?.prioridad || 'Media') === p ? 'selected' : ''}>${p}</option>`).join('')}
-      </select></label>
-      <label><span>Vencimiento</span><input type="date" name="fecha_vencimiento" value="${esc(item?.fecha_vencimiento || '')}" /></label>
-      <label><span>Proyecto</span><select name="proyecto_id">${pryOpts}</select></label>
     `;
   };
 
@@ -195,6 +206,22 @@ export async function renderWorkspaceDetalleView(container, tipo, idParam) {
   }
   if (!isNew && tipo === 'documento') {
     actions.push({ label: 'Descargar PDF', variant: 'secondary', onClick: () => openPdfFromEndpoint(`/api/proyecto-documentos/${idParam}/pdf`, {}, `documento-${idParam}.pdf`) });
+  }
+  if (!isNew && tipo === 'tarea') {
+    actions.push({
+      label: 'Eliminar tarea',
+      variant: 'danger',
+      onClick: async () => {
+        if (!(await showConfirmModal(`¿Eliminar la tarea "${item?.titulo || ''}"?`))) return;
+        try {
+          await api(`/api/tareas/${idParam}`, { method: 'DELETE' });
+          toast('Tarea eliminada');
+          navigate('/tareas');
+        } catch (err) {
+          toast(err.message || 'No se pudo eliminar la tarea', true);
+        }
+      },
+    });
   }
 
   let customFieldVals = {};
@@ -224,12 +251,15 @@ export async function renderWorkspaceDetalleView(container, tipo, idParam) {
         </div>
         <div class="form-grid" id="ws-cf-grid">
           ${(cfDefs || []).map(cf => `
-            <label>
-              <span>${esc(cf.etiqueta || cf.nombre_tecnico)}</span>
-              <input type="${cf.tipo === 'number' ? 'number' : (cf.tipo === 'date' ? 'date' : 'text')}"
-                data-ws-cf="${esc(cf.nombre_tecnico)}"
-                value="${esc(customFieldVals[cf.nombre_tecnico] ?? '')}" />
-            </label>
+            <div class="ws-cf-field">
+              <label>
+                <span>${esc(cf.etiqueta || cf.nombre_tecnico)}</span>
+                <input type="${cf.tipo === 'number' ? 'number' : (cf.tipo === 'date' ? 'date' : 'text')}"
+                  data-ws-cf="${esc(cf.nombre_tecnico)}"
+                  value="${esc(customFieldVals[cf.nombre_tecnico] ?? '')}" />
+              </label>
+              ${renderActionBtn({ icon: 'delete', title: `Eliminar propiedad ${cf.etiqueta || cf.nombre_tecnico}`, variant: 'danger', attrs: { 'data-ws-cf-del': cf.id } })}
+            </div>
           `).join('') || '<span class="muted text-sm">Sin propiedades personalizadas todavía. Usá "+ Propiedad" para agregar campos propios.</span>'}
         </div>
       </div>
@@ -271,7 +301,7 @@ export async function renderWorkspaceDetalleView(container, tipo, idParam) {
             <div class="form-grid">${buildPropsHtml()}</div>
             ${buildCustomPropsHtml()}
             ${ctrTemplatesBarHtml}
-            ${cfg.htmlField ? `<div class="card-body"><div id="ws-block-editor-host"></div></div>` : ''}
+            ${cfg.htmlField ? `<div class="card-body">${tipo === 'tarea' ? '<span class="field-title">Descripción</span>' : ''}<div id="ws-block-editor-host"></div></div>` : ''}
             ${tipo === 'hoja' ? `<div class="card-body"><div id="ws-sheet-host"></div></div>` : ''}
             <div class="card-body">
               <div class="actions">
@@ -326,9 +356,25 @@ export async function renderWorkspaceDetalleView(container, tipo, idParam) {
             }
           });
 
+          panel.querySelectorAll('[data-ws-cf-del]').forEach(btn => btn.addEventListener('click', async () => {
+            const cf = (cfDefs || []).find(x => String(x.id) === btn.dataset.wsCfDel);
+            if (!(await showConfirmModal(`¿Eliminar la propiedad "${cf?.etiqueta || cf?.nombre_tecnico || ''}"? Se borra la definición y su valor en los registros.`))) return;
+            try {
+              await api(`/api/custom-fields/${btn.dataset.wsCfDel}`, { method: 'DELETE' });
+              toast('Propiedad eliminada');
+              await renderWorkspaceDetalleView(root, tipo, idParam);
+            } catch (err) {
+              toast(err.message || 'No se pudo eliminar la propiedad', true);
+            }
+          }));
+
           const edHost = panel.querySelector('#ws-block-editor-host');
           if (edHost) {
-            editor = mountBlockEditor(edHost, { initialHtml: item?.[cfg.htmlField] || '' });
+            // La tarea usa el mismo editor enriquecido que el modal del listado;
+            // el resto de los tipos del workspace sigue con el editor de bloques.
+            editor = tipo === 'tarea'
+              ? mountRichEditor(edHost, { value: item?.[cfg.htmlField] || '', placeholder: 'Escribí la descripción...' })
+              : mountBlockEditor(edHost, { initialHtml: item?.[cfg.htmlField] || '' });
           }
 
           panel.querySelector('#ws-btn-apply-pl')?.addEventListener('click', async () => {
@@ -403,6 +449,8 @@ export async function renderWorkspaceDetalleView(container, tipo, idParam) {
             else if (payload.proyecto_id) payload.proyecto_id = Number(payload.proyecto_id);
             if (payload.contacto_id === '') payload.contacto_id = null;
             else if (payload.contacto_id) payload.contacto_id = Number(payload.contacto_id);
+            if (payload.responsable_id === '') payload.responsable_id = null;
+            else if (payload.responsable_id) payload.responsable_id = Number(payload.responsable_id);
             if (payload.carpeta_id === '') payload.carpeta_id = null;
             else if (payload.carpeta_id) payload.carpeta_id = Number(payload.carpeta_id);
             if (cfg.htmlField && editor) payload[cfg.htmlField] = editor.getHtml();

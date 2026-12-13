@@ -3,6 +3,7 @@ import { createStateMachine, ESTADOS_PROYECTO, ESTADOS_HITO, ESTADOS_TAREA } fro
 import { MODELS } from '../../../db/models.js';
 import { applyListOptions } from '../../../routes/http.js';
 import { defaultCctService } from '../../rrhh/services/cctService.js';
+import { sanitizeRichHtml } from '../../../core/sanitize.js';
 
 export const PROYECTO_SM = createStateMachine({
   [ESTADOS_PROYECTO.PLANIFICADO]: [ESTADOS_PROYECTO.EN_CURSO, ESTADOS_PROYECTO.CANCELADO],
@@ -185,7 +186,7 @@ export class ProyectoService {
       const payload = {
         codigo,
         nombre,
-        descripcion: String(b.descripcion || ''),
+        descripcion: sanitizeRichHtml(String(b.descripcion || '')),
         tipo: TIPOS.has(b.tipo) ? b.tipo : 'interno',
         estado: ESTADOS_PROYECTO.PLANIFICADO,
         responsable_id: toId(b.responsable_id) || user?.id || null,
@@ -226,7 +227,7 @@ export class ProyectoService {
       const payload = {
         codigo: nuevoCodigo,
         nombre: b.nombre !== undefined ? (String(b.nombre).trim() || ex.nombre) : ex.nombre,
-        descripcion: pick('descripcion', String(b.descripcion || '')),
+        descripcion: pick('descripcion', sanitizeRichHtml(String(b.descripcion || ''))),
         tipo: b.tipo !== undefined && TIPOS.has(b.tipo) ? b.tipo : ex.tipo,
         estado: nextEstado,
         responsable_id: pick('responsable_id', toId(b.responsable_id)),

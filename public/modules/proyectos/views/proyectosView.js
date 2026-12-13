@@ -8,6 +8,7 @@ import {
   renderFilterBar,
   createModal,
   showConfirmModal,
+  mountRichEditor,
 } from '../../../lib/engine/index.js';
 
 const ESTADO_BADGE = {
@@ -93,10 +94,10 @@ function buildProyectoFormHtml({ pry = null, responsables = [], contactos = [], 
           ${catsDelConvenio.map(ct => `<option value="${ct.id}" ${String(pry?.categoria_cct_id || '') === String(ct.id) ? 'selected' : ''}>${esc(ct.nombre)}${ct.vigencia_desde ? ` (${esc(ct.vigencia_desde)}…)` : ''}</option>`).join('')}
         </select>
       </label>
-      <label class="full">
-        <span>Descripción</span>
-        <textarea name="descripcion" rows="3" placeholder="Alcance, objetivos y entregables del proyecto...">${esc(pry?.descripcion || '')}</textarea>
-      </label>
+      <div class="full">
+        <span class="field-title">Descripción</span>
+        <div id="${formId}-descripcion-editor"></div>
+      </div>
     </form>
   `;
 }
@@ -166,10 +167,15 @@ export async function renderProyectosView() {
       onMount: (el, cleanup) => {
         el.querySelector('[data-ve-cancel]')?.addEventListener('click', cleanup);
         mountProyectoCctCascade(el.querySelector('#form-proyecto-modal'), conveniosCct);
+        const descEditor = mountRichEditor(el.querySelector('#form-proyecto-modal-descripcion-editor'), {
+          value: pry?.descripcion || '',
+          placeholder: 'Alcance, objetivos y entregables del proyecto...',
+        });
         el.querySelector('input[name="nombre"]')?.focus();
         el.querySelector('#form-proyecto-modal')?.addEventListener('submit', async (e) => {
           e.preventDefault();
           const payload = extractProyectoPayload(e.target);
+          payload.descripcion = descEditor?.getHtml() || '';
           try {
             if (isEdit) {
               await api(`/api/proyectos/${pry.id}`, { method: 'PUT', body: JSON.stringify(payload) });
@@ -253,7 +259,7 @@ export async function renderProyectosView() {
           rows: proyectos,
           onRowClick: (r) => navigate(`/proyectos/${r.id}`),
           columns: [
-            { key: 'codigo', label: 'Código', render: (r) => `<a href="/proyectos/${r.id}" data-link class="link-primary"><strong>${esc(r.codigo)}</strong></a>` },
+            { key: 'codigo', label: 'Código', render: (r) => `<a href="/proyectos/${r.id}" data-link class="link-primary">${esc(r.codigo)}</a>` },
             { key: 'nombre', label: 'Proyecto', render: (r) => `<div><a href="/proyectos/${r.id}" data-link class="link-primary"><strong>${esc(r.nombre)}</strong></a>${r.contacto_nombre ? `<div class="muted">${esc(r.contacto_nombre)}</div>` : ''}</div>` },
             { key: 'tipo', label: 'Tipo', render: (r) => esc(TIPO_LABEL[r.tipo] || r.tipo) },
             { key: 'estado', label: 'Estado', render: (r) => `<span class="badge ${ESTADO_BADGE[r.estado] || 'badge-muted'}">${esc(r.estado)}</span>` },
@@ -338,10 +344,14 @@ export async function renderNuevoProyectoView() {
     `,
     onAfterMount: () => {
       mountProyectoCctCascade(root.querySelector('#form-nuevo-proyecto'), conveniosCct);
+      const descEditor = mountRichEditor(root.querySelector('#form-nuevo-proyecto-descripcion-editor'), {
+        placeholder: 'Alcance, objetivos y entregables del proyecto...',
+      });
       root.querySelector('input[name="nombre"]')?.focus();
       root.querySelector('#form-nuevo-proyecto')?.addEventListener('submit', async (e) => {
         e.preventDefault();
         const payload = extractProyectoPayload(e.target);
+        payload.descripcion = descEditor?.getHtml() || '';
         try {
           const res = await api('/api/proyectos', { method: 'POST', body: JSON.stringify(payload) });
           toast('Proyecto creado');

@@ -85,6 +85,7 @@ const CMD_BUTTONS = [
   { cmd: 'underline', html: '<u>U</u>', title: 'Subrayado' },
   { cmd: 'strikeThrough', html: '<s>S</s>', title: 'Tachado' },
   { action: 'mark', label: 'Resaltar', title: 'Resaltar texto' },
+  { action: 'code', label: '</>', title: 'Código en línea' },
   { sep: true },
   { cmd: 'formatBlock', val: 'H1', label: 'T1', title: 'Título grande' },
   { cmd: 'formatBlock', val: 'H2', label: 'T2', title: 'Título mediano' },
@@ -94,9 +95,11 @@ const CMD_BUTTONS = [
   { sep: true },
   { cmd: 'insertUnorderedList', label: '• Lista', title: 'Lista con viñetas' },
   { cmd: 'insertOrderedList', label: '1. Lista', title: 'Lista numerada' },
+  { action: 'checklist', label: '☑ Tareas', title: 'Lista de tareas (checklist)' },
   { cmd: 'justifyLeft', label: '⇤', title: 'Alinear a la izquierda' },
   { cmd: 'justifyCenter', label: '↔', title: 'Centrar' },
   { cmd: 'justifyRight', label: '⇥', title: 'Alinear a la derecha' },
+  { cmd: 'justifyFull', label: '☰', title: 'Justificar' },
   { sep: true },
   { action: 'table', label: 'Tabla', title: 'Insertar tabla' },
   { action: 'hr', label: '―', title: 'Línea separadora' },
@@ -116,7 +119,7 @@ function renderToolbar(variables) {
     const attrs = b.cmd
       ? `data-cmd="${b.cmd}"${b.val ? ` data-val="${b.val}"` : ''}`
       : `data-rich-action="${b.action}"`;
-    return `<button type="button" class="btn btn-sm" ${attrs} title="${esc(b.title)}" aria-label="${esc(b.title)}">${b.html || esc(b.label)}</button>`;
+    return `<button type="button" class="rich-tb-btn" ${attrs} title="${esc(b.title)}" aria-label="${esc(b.title)}">${b.html || esc(b.label)}</button>`;
   }).join('');
   const varSelect = variables.length
     ? `<span class="rich-sep"></span><select class="rich-var-select" aria-label="Insertar variable"><option value="">Variable…</option>${variables.map((v) => `<option value="${esc(v.key)}">${esc(v.label || v.key)}</option>`).join('')}</select>`
@@ -203,6 +206,13 @@ export function mountRichEditor(container, { value = '', placeholder = DEFAULT_P
     mark() {
       const text = savedRange ? savedRange.toString() : '';
       if (text) insertHtmlAtCursor(`<mark class="rich-mark">${esc(text)}</mark>&nbsp;`);
+    },
+    code() {
+      const text = savedRange ? savedRange.toString() : '';
+      if (text) insertHtmlAtCursor(`<code>${esc(text)}</code>&nbsp;`);
+    },
+    checklist() {
+      insertHtmlAtCursor('<ul><li>☐ Tarea…</li><li>☐ Tarea…</li></ul><p><br></p>');
     },
     hr() { insertHtmlAtCursor('<hr><p><br></p>'); },
     callout() {

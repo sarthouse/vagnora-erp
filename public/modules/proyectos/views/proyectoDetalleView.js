@@ -1,6 +1,6 @@
 import { api, toast } from '../../../lib/api.js';
 import { ESTADOS_PROYECTO, ESTADOS_HITO, ESTADOS_TAREA, ESTADOS_DOCUMENTO_PROYECTO } from '../../../lib/ssotConstants.js';
-import { esc, fmtDate, fmtMoney, fmtNum, renderActionBtn } from '../../../lib/format.js';
+import { esc, fmtDate, fmtMoney, fmtNum, renderActionBtn, sanitizeRichHtml } from '../../../lib/format.js';
 import { mountRichEditor } from '../../../lib/engine/richEditorEngine.js';
 import { openPdfFromEndpoint } from '../../../lib/printClient.js';
 import { navigate } from '../../../router.js';
@@ -356,7 +356,7 @@ export async function renderProyectoDetalleView(proyectoId) {
                 <div><span class="muted">Convenio CCT</span><strong>${esc(pry.convenio_cct_nombre || 'Sin convenio')}</strong></div>
                 <div><span class="muted">Categoría CCT</span><strong>${pry.categoria_cct_nombre ? `${esc(pry.categoria_cct_nombre)}${Number(pry.costo_hora_cct) > 0 ? ` · ${fmtMoney(pry.costo_hora_cct)}/h` : ''}` : 'Sin categoría'}</strong></div>
               </div>
-              ${pry.descripcion ? `<div class="card-body"><p class="muted">${esc(pry.descripcion)}</p></div>` : ''}
+              ${pry.descripcion ? `<div class="card-body"><div class="muted">${sanitizeRichHtml(pry.descripcion)}</div></div>` : ''}
             </div>
             <div class="card">
               <div class="card-header">
@@ -756,7 +756,7 @@ export async function renderProyectoDetalleView(proyectoId) {
               emptyText: 'Sin ventas generadas desde este proyecto.',
               rows: rent.ventas || [],
               columns: [
-                { key: 'numero', label: 'Comprobante', render: (v) => `<strong>${esc(v.numero || `#${v.id}`)}</strong>` },
+                { key: 'numero', label: 'Comprobante', render: (v) => `${esc(v.numero || `#${v.id}`)}` },
                 { key: 'fecha', label: 'Fecha', render: (v) => (v.fecha ? fmtDate(v.fecha) : '-') },
                 { key: 'estado', label: 'Estado' },
                 { key: 'total', label: 'Total', align: 'right', render: (v) => fmtMoney(v.total || 0) },
