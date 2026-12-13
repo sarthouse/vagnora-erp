@@ -717,6 +717,11 @@ const GS_BG_COLORS = [
   { id: 'red', label: 'Rojo' },
   { id: 'purple', label: 'Violeta' },
   { id: 'gray', label: 'Gris' },
+  { id: 'orange', label: 'Naranja' },
+  { id: 'pink', label: 'Rosa' },
+  { id: 'cyan', label: 'Celeste' },
+  { id: 'lime', label: 'Lima' },
+  { id: 'brown', label: 'Ambarino' },
 ];
 
 const GS_FG_COLORS = [
@@ -725,6 +730,21 @@ const GS_FG_COLORS = [
   { id: 'green', label: 'Verde' },
   { id: 'red', label: 'Rojo' },
   { id: 'amber', label: 'Ámbar' },
+  { id: 'orange', label: 'Naranja' },
+  { id: 'pink', label: 'Rosa' },
+  { id: 'cyan', label: 'Celeste' },
+  { id: 'purple', label: 'Violeta' },
+  { id: 'gray', label: 'Gris' },
+];
+
+const GS_BORDER_COLORS = [
+  { id: '', label: 'Sin borde', cls: 'gs-bg-none' },
+  { id: '#9AA3AD', label: 'Gris', cls: 'gs-borde-gris' },
+  { id: '#334155', label: 'Gris oscuro', cls: 'gs-borde-grisoscuro' },
+  { id: '#2563EB', label: 'Azul', cls: 'gs-borde-azul' },
+  { id: '#DC2626', label: 'Rojo', cls: 'gs-borde-rojo' },
+  { id: '#16A34A', label: 'Verde', cls: 'gs-borde-verde' },
+  { id: '#111827', label: 'Negro', cls: 'gs-borde-negro' },
 ];
 
 function applyCustomSheetFormat(val, pattern) {
@@ -830,17 +850,38 @@ export function mountGoogleSheet(container, opts = {}) {
     onChange = null,
   } = opts;
 
-  let colCount = Math.max(6, initCols.length || 0, ...initRows.map(r => (Array.isArray(r) ? r.length : 0)));
-  let rowCount = Math.max(10, initRows.length || 0);
-  const grid = Array.from({ length: rowCount }, (_, r) =>
-    Array.from({ length: colCount }, (_, c) => (Array.isArray(initRows[r]) ? (initRows[r][c] ?? '') : '')),
+  // Solapas (pestañas) del libro: cada una con sus columnas/filas/estilos.
+  // Sin `tabs` explícitas se comporta como antes con una sola solapa.
+  const _normSolapa = (t, idx) => ({
+    nombre: String(t?.nombre || `Hoja ${idx + 1}`).trim() || `Hoja ${idx + 1}`,
+    columnas: Array.isArray(t?.columnas) ? t.columnas : [],
+    filas: Array.isArray(t?.filas) ? t.filas : [],
+    estilos: (t?.estilos && typeof t.estilos === 'object' && !Array.isArray(t.estilos)) ? t.estilos : {},
+    freezeRows: Math.max(0, Math.min(10, Number(t?.freezeRows) || 0)),
+    freezeCols: Math.max(0, Math.min(6, Number(t?.freezeCols) || 0)),
+  });
+  let mouseUpBound = false;
+  let solapas = (Array.isArray(opts.tabs) ? opts.tabs : []).slice(0, 20).map(_normSolapa);
+  if (!solapas.length) {
+    solapas = [{ nombre: opts.sheetName || 'Hoja 1', columnas: initCols, filas: initRows, estilos: initStyles }];
+  }
+  let activeTab = 0;
+  let freezeRows = solapas[0]?.freezeRows || 0;
+  let freezeCols = solapas[0]?.freezeCols || 0;
+  const _filasDe = (t) => (Array.isArray(t?.filas) ? t.filas : []);
+  const _colsDe = (t) => (Array.isArray(t?.columnas) ? t.columnas : []);
+  let colCount = Math.max(6, _colsDe(solapas[0]).length || 0, ..._filasDe(solapas[0]).map(r => (Array.isArray(r) ? r.length : 0)));
+  let rowCount = Math.max(10, _filasDe(solapas[0]).length || 0);
+  let grid = Array.from({ length: rowCount }, (_, r) =>
+    Array.from({ length: colCount }, (_, c) => (Array.isArray(_filasDe(solapas[0])[r]) ? (_filasDe(solapas[0])[r][c] ?? '') : '')),
   );
-  const styles = { ...(initStyles && typeof initStyles === 'object' ? initStyles : {}) };
+  let styles = { ...(solapas[0].estilos && typeof solapas[0].estilos === 'object' ? solapas[0].estilos : {}) };
 
   let active = { r: 0, c: 0 };
   let selStart = { r: 0, c: 0 };
   let selEnd = { r: 0, c: 0 };
   let tabRowOriginCol = null;
+  let ultimoClickCelda = { r: -1, c: -1, t: 0 };
   let editing = null; // { r, c }
   let activeFormulaInp = null;
   let isDraggingSel = false;
@@ -862,12 +903,125 @@ export function mountGoogleSheet(container, opts = {}) {
     nombre: indexToColLetters(c),
     tipo: 'text',
   }));
+  const snapshotActual = () => {
+    if (!solapas[activeTab]) return;
+    solapas[activeTab] = {
+      nombre: solapas[activeTab].nombre,
+      columnas: buildColsPayload(),
+      filas: grid.map(r => [...r]),
+      estilos: { ...styles },
+      freezeRows,
+      freezeCols,
+    };
+  };
+  const getTabs = () => {
+    snapshotActual();
+    return solapas.map(t => ({
+      nombre: t.nombre,
+      columnas: (t.columnas || []).map(c => ({ ...c })),
+      filas: (t.filas || []).map(r => (Array.isArray(r) ? [...r] : r)),
+      estilos: { ...(t.estilos || {}) },
+      freezeRows: t.freezeRows || 0,
+      freezeCols: t.freezeCols || 0,
+    }));
+  };
+  const cargarSolapa = (idx) => {
+    const t = solapas[idx];
+    if (!t) return;
+    colCount = Math.max(6, _colsDe(t).length || 0, ..._filasDe(t).map(r => (Array.isArray(r) ? r.length : 0)));
+    rowCount = Math.max(10, _filasDe(t).length || 0);
+    grid = Array.from({ length: rowCount }, (_, r) =>
+      Array.from({ length: colCount }, (_, c) => (Array.isArray(_filasDe(t)[r]) ? (_filasDe(t)[r][c] ?? '') : '')));
+    styles = { ...(t.estilos && typeof t.estilos === 'object' ? t.estilos : {}) };
+    freezeRows = Math.max(0, Math.min(10, Number(t.freezeRows) || 0));
+    freezeCols = Math.max(0, Math.min(6, Number(t.freezeCols) || 0));
+    active = { r: 0, c: 0 };
+    selStart = { r: 0, c: 0 };
+    selEnd = { r: 0, c: 0 };
+    editing = null;
+  };
+  // Historial (deshacer/rehacer) y portapapeles interno de la grilla.
+  let undoStack = [];
+  let redoStack = [];
+  let clipboardInterno = null;
+  const focusActiveCell = () => {
+    container.querySelector(`td.gs-cell[data-r="${active.r}"][data-c="${active.c}"]`)?.focus();
+  };
+  const pushHistory = () => {
+    undoStack.push({ tabs: getTabs(), activeTab });
+    if (undoStack.length > 50) undoStack.shift();
+    redoStack = [];
+  };
+  const aplicarHistorial = (st) => {
+    solapas = st.tabs.map((t, i) => _normSolapa(t, i));
+    activeTab = Math.max(0, Math.min(st.activeTab, solapas.length - 1));
+    cargarSolapa(activeTab);
+  };
+  const undo = () => {
+    if (!undoStack.length) return;
+    redoStack.push({ tabs: getTabs(), activeTab });
+    aplicarHistorial(undoStack.pop());
+    notify();
+    render();
+    focusActiveCell();
+  };
+  const redo = () => {
+    if (!redoStack.length) return;
+    undoStack.push({ tabs: getTabs(), activeTab });
+    aplicarHistorial(redoStack.pop());
+    notify();
+    render();
+    focusActiveCell();
+  };
+  const copiarSeleccion = (cortar = false) => {
+    const rect = getSelRect();
+    const matrix = [];
+    for (let r = rect.r1; r <= rect.r2; r++) {
+      const rowArr = [];
+      for (let c = rect.c1; c <= rect.c2; c++) rowArr.push(grid[r]?.[c] ?? '');
+      matrix.push(rowArr);
+    }
+    clipboardInterno = matrix;
+    const tsv = matrix.map(rowArr => rowArr.join('\t')).join('\n');
+    try { navigator.clipboard?.writeText(tsv)?.catch(() => {}); } catch { /* portapapeles interno alcanza */ }
+    if (cortar) {
+      pushHistory();
+      for (let r = rect.r1; r <= rect.r2; r++) {
+        for (let c = rect.c1; c <= rect.c2; c++) grid[r][c] = '';
+      }
+      notify();
+      render();
+      focusActiveCell();
+    }
+  };
+  const pegarInterno = (r0, c0) => {
+    if (!clipboardInterno?.length) return false;
+    pushHistory();
+    while (rowCount < r0 + clipboardInterno.length) {
+      grid.push(Array.from({ length: colCount }, () => ''));
+      rowCount = grid.length;
+    }
+    const maxCols = Math.max(...clipboardInterno.map(rowArr => rowArr.length));
+    while (colCount < c0 + maxCols) {
+      colCount += 1;
+      grid.forEach(rowArr => rowArr.push(''));
+    }
+    clipboardInterno.forEach((rowArr, dr) => {
+      rowArr.forEach((val, dc) => { grid[r0 + dr][c0 + dc] = val; });
+    });
+    notify();
+    render();
+    container.querySelector(`td.gs-cell[data-r="${r0}"][data-c="${c0}"]`)?.focus();
+    return true;
+  };
+
   const notify = () => {
     if (onChange) {
       onChange({
         columns: buildColsPayload(),
         rows: grid.map(r => [...r]),
         styles: { ...styles },
+        tabs: getTabs(),
       });
     }
   };
@@ -911,23 +1065,38 @@ export function mountGoogleSheet(container, opts = {}) {
 
     container.innerHTML = `
       <div class="gs-sheet-wrap">
+        <div class="gs-tabs" role="tablist" aria-label="Solapas de la hoja">
+          ${solapas.map((t, i) => `<button type="button" role="tab" aria-selected="${i === activeTab}" class="gs-tab ${i === activeTab ? 'active' : ''}" data-gs-tab="${i}" title="${esc(t.nombre)}">${esc(t.nombre)}</button>`).join('')}
+          <button type="button" class="gs-tab-add" data-gs-tab-add title="Nueva solapa" aria-label="Nueva solapa">+</button>
+          ${solapas.length > 1 ? `<button type="button" class="gs-tab-tool" data-gs-tab-ren title="Renombrar solapa" aria-label="Renombrar solapa">✎</button><button type="button" class="gs-tab-tool" data-gs-tab-dup title="Duplicar solapa" aria-label="Duplicar solapa">⧉</button><button type="button" class="gs-tab-tool" data-gs-tab-del title="Eliminar solapa" aria-label="Eliminar solapa">×</button>` : ''}
+        </div>
         <div class="gs-toolbar">
           <div class="gs-toolbar-group">
-            <button type="button" class="btn btn-sm ${activeStyle.bold ? 'btn-primary' : 'secondary'}" data-gs-fmt="bold" title="Negrita"><strong>B</strong></button>
-            <button type="button" class="btn btn-sm ${activeStyle.italic ? 'btn-primary' : 'secondary'}" data-gs-fmt="italic" title="Cursiva"><em>I</em></button>
+            <button type="button" class="rich-tb-btn ${activeStyle.bold ? 'rich-tb-btn-active' : ''}" data-gs-fmt="bold" title="Negrita"><strong>B</strong></button>
+            <button type="button" class="rich-tb-btn ${activeStyle.italic ? 'rich-tb-btn-active' : ''}" data-gs-fmt="italic" title="Cursiva"><em>I</em></button>
           </div>
           <div class="gs-toolbar-group">
-            <button type="button" class="btn btn-sm ${(!activeStyle.align || activeStyle.align === 'left') ? 'btn-primary' : 'secondary'}" data-gs-align="left" title="Alinear izquierda">Izq</button>
-            <button type="button" class="btn btn-sm ${activeStyle.align === 'center' ? 'btn-primary' : 'secondary'}" data-gs-align="center" title="Centrar">Cen</button>
-            <button type="button" class="btn btn-sm ${activeStyle.align === 'right' ? 'btn-primary' : 'secondary'}" data-gs-align="right" title="Alinear derecha">Der</button>
+            <button type="button" class="rich-tb-btn ${(!activeStyle.align || activeStyle.align === 'left') ? 'rich-tb-btn-active' : ''}" data-gs-align="left" title="Alinear izquierda" aria-label="Alinear izquierda">${ICONS.alignLeft}</button>
+            <button type="button" class="rich-tb-btn ${activeStyle.align === 'center' ? 'rich-tb-btn-active' : ''}" data-gs-align="center" title="Centrar" aria-label="Centrar">${ICONS.alignCenter}</button>
+            <button type="button" class="rich-tb-btn ${activeStyle.align === 'right' ? 'rich-tb-btn-active' : ''}" data-gs-align="right" title="Alinear derecha" aria-label="Alinear derecha">${ICONS.alignRight}</button>
           </div>
           <div class="gs-toolbar-group">
             <span class="muted text-sm">Fondo:</span>
             ${GS_BG_COLORS.map(bg => `
               <button type="button" class="gs-swatch ${bg.id ? `gs-bg-${bg.id}` : 'gs-bg-none'} ${(activeStyle.bg || '') === bg.id ? 'active' : ''}" data-gs-bg="${bg.id}" title="${esc(bg.label)}" aria-label="${esc(bg.label)}"></button>
             `).join('')}
+            <input type="color" class="gs-color-input" data-gs-bg-picker value="${esc(activeStyle.bgHex || '#ffffff')}" title="Fondo personalizado" aria-label="Fondo personalizado" />
           </div>
           <div class="gs-toolbar-group">
+            <span class="muted text-sm">Borde:</span>
+            ${GS_BORDER_COLORS.map(bc => `
+              <button type="button" class="gs-swatch ${bc.cls} ${(activeStyle.bordeColor || '') === bc.id ? 'active' : ''}" data-gs-border="${bc.id}" title="${esc(bc.label)}" aria-label="Borde ${esc(bc.label)}"></button>
+            `).join('')}
+            <input type="color" class="gs-color-input" data-gs-border-picker value="${esc(activeStyle.bordeColor || '#334155')}" title="Color de borde personalizado" aria-label="Color de borde personalizado" />
+            <button type="button" class="rich-tb-btn" data-gs-border-width title="Ancho del borde (1px / 2px)" aria-label="Ancho del borde">${activeStyle.bordeAncho || 1}px</button>
+          </div>
+          <div class="gs-toolbar-group">
+            <input type="color" class="gs-color-input" data-gs-fg-picker value="${esc(activeStyle.fgHex || '#111827')}" title="Color de texto personalizado" aria-label="Color de texto personalizado" />
             <select class="gs-select" data-gs-fg title="Color de texto">
               ${GS_FG_COLORS.map(fg => `<option value="${fg.id}" ${(activeStyle.fg || '') === fg.id ? 'selected' : ''}>${esc(fg.label)}</option>`).join('')}
             </select>
@@ -945,14 +1114,24 @@ export function mountGoogleSheet(container, opts = {}) {
               <input type="text" class="gs-select" data-gs-customfmt value="${esc(activeStyle.customFmt || '')}" placeholder="Ej: {v} kg · #,##0.00 · 0000" title="Patrón personalizado ({v} representa el valor)" />
             ` : ''}
           </div>
+          <div class="gs-toolbar-group">
+            <span class="muted text-sm" title="Filas inmovilizadas al desplazar">${ICONS.freeze} Filas</span>
+            <select class="gs-select" data-gs-freeze-rows title="Filas inmovilizadas" aria-label="Filas inmovilizadas">
+              ${Array.from({ length: 6 }, (_, n) => `<option value="${n}" ${freezeRows === n ? 'selected' : ''}>${n === 0 ? 'Ninguna' : n}</option>`).join('')}
+            </select>
+            <span class="muted text-sm">Cols.</span>
+            <select class="gs-select" data-gs-freeze-cols title="Columnas inmovilizadas" aria-label="Columnas inmovilizadas">
+              ${Array.from({ length: 4 }, (_, n) => `<option value="${n}" ${freezeCols === n ? 'selected' : ''}>${n === 0 ? 'Ninguna' : n}</option>`).join('')}
+            </select>
+          </div>
           <div class="gs-toolbar-group gs-toolbar-right">
-            <button type="button" class="btn btn-sm secondary" data-gs-act="add-row">+ Fila</button>
-            <button type="button" class="btn btn-sm secondary" data-gs-act="add-col">+ Columna</button>
-            <button type="button" class="btn btn-sm secondary" data-gs-act="del-row" title="Eliminar fila(s) seleccionada(s)">- Fila</button>
-            <button type="button" class="btn btn-sm secondary" data-gs-act="del-col" title="Eliminar columna(s) seleccionada(s)">- Col</button>
-            <button type="button" class="btn btn-sm secondary" data-gs-act="clear-fmt" title="Limpiar formato de selección">Limpiar fmt</button>
-            <button type="button" class="btn btn-sm secondary" data-gs-act="export-png" title="Exportar selección como imagen PNG">PNG</button>
-            <button type="button" class="btn btn-sm secondary" data-gs-act="export-pdf" title="Exportar selección a PDF">PDF</button>
+            <button type="button" class="rich-tb-btn" data-gs-act="add-row" title="Agregar fila" aria-label="Agregar fila">${ICONS.plus}</button>
+            <button type="button" class="rich-tb-btn" data-gs-act="add-col" title="Agregar columna" aria-label="Agregar columna">${ICONS.plus}</button>
+            <button type="button" class="rich-tb-btn" data-gs-act="del-row" title="Eliminar fila(s) seleccionada(s)" aria-label="Eliminar fila(s) seleccionada(s)">${ICONS.delete}</button>
+            <button type="button" class="rich-tb-btn" data-gs-act="del-col" title="Eliminar columna(s) seleccionada(s)" aria-label="Eliminar columna(s) seleccionada(s)">${ICONS.delete}</button>
+            <button type="button" class="rich-tb-btn" data-gs-act="clear-fmt" title="Limpiar formato de selección" aria-label="Limpiar formato de selección">${ICONS.eraser}</button>
+            <button type="button" class="rich-tb-btn" data-gs-act="export-png" title="Exportar selección como imagen PNG" aria-label="Exportar selección como imagen PNG">${ICONS.image}</button>
+            <button type="button" class="rich-tb-btn" data-gs-act="export-pdf" title="Exportar selección a PDF" aria-label="Exportar selección a PDF">${ICONS.pdf}</button>
           </div>
         </div>
 
@@ -1017,6 +1196,7 @@ export function mountGoogleSheet(container, opts = {}) {
   };
 
   const setCellStyle = (patch) => {
+    pushHistory();
     const rect = getSelRect();
     for (let r = rect.r1; r <= rect.r2; r++) {
       for (let c = rect.c1; c <= rect.c2; c++) {
@@ -1032,7 +1212,11 @@ export function mountGoogleSheet(container, opts = {}) {
   };
 
   const commitEdit = (r, c, val, moveR = 0, moveC = 0) => {
-    if (grid[r]) grid[r][c] = autoCompleteFormula(val);
+    const nuevoValor = autoCompleteFormula(val);
+    if (grid[r] && grid[r][c] !== nuevoValor) {
+      pushHistory();
+      grid[r][c] = nuevoValor;
+    }
     editing = null;
     activeFormulaInp = null;
     let targetCol = c + moveC;
@@ -1053,7 +1237,8 @@ export function mountGoogleSheet(container, opts = {}) {
   };
 
   const startEdit = (r, c, seedChar = null) => {
-    if (tabRowOriginCol === null) tabRowOriginCol = c;
+    // El origen de la secuencia Tab lo fija el primer Tab (no el inicio de edición):
+    // si no, un origen viejo (ej. columna 0 de una edición cancelada) secuestra el Enter.
     active = { r, c };
     selStart = { r, c };
     selEnd = { r, c };
@@ -1134,6 +1319,39 @@ export function mountGoogleSheet(container, opts = {}) {
   };
 
   const bindEvents = (evaluated) => {
+    // Estilos por celda con valores arbitrarios (hex de importación): se aplican
+    // por JS para no generar atributos style="" en el template.
+    container.querySelectorAll('td.gs-cell').forEach(td => {
+      const st = styles[coordOf(Number(td.dataset.r), Number(td.dataset.c))] || {};
+      if (st.bordeColor) td.style.border = `${Math.max(1, Number(st.bordeAncho) || 1)}px solid ${st.bordeColor}`;
+      if (st.bgHex) td.style.background = st.bgHex;
+      if (st.fgHex) td.style.color = st.fgHex;
+    });
+
+    // Congelamiento de filas/columnas de datos (los encabezados ya son sticky).
+    if (freezeRows > 0 || freezeCols > 0) {
+      const headerH = container.querySelector('.gs-grid thead tr')?.offsetHeight || 29;
+      const rowH = container.querySelector('.gs-grid tbody tr')?.offsetHeight || 30;
+      const rowHeadW = container.querySelector('.gs-th-row')?.offsetWidth || 44;
+      const colLefts = [];
+      let accLeft = rowHeadW;
+      container.querySelectorAll('.gs-th-col').forEach(th => { colLefts.push(accLeft); accLeft += th.offsetWidth || 120; });
+      container.querySelectorAll('td.gs-cell').forEach(td => {
+        const r = Number(td.dataset.r);
+        const c = Number(td.dataset.c);
+        const congFila = freezeRows > 0 && r < freezeRows;
+        const congCol = freezeCols > 0 && c < freezeCols;
+        if (!congFila && !congCol) return;
+        td.classList.add('gs-frozen');
+        td.style.position = 'sticky';
+        if (congFila) td.style.top = `${headerH + r * rowH}px`;
+        if (congCol) td.style.left = `${colLefts[c] ?? rowHeadW}px`;
+        td.style.zIndex = congFila && congCol ? '4' : '3';
+      });
+      const corner = container.querySelector('.gs-th-corner');
+      if (corner) { corner.style.top = '0px'; corner.style.zIndex = '5'; }
+    }
+
     container.querySelectorAll('[data-gs-fmt]').forEach(btn => {
       btn.addEventListener('click', () => {
         const key = btn.dataset.gsFmt;
@@ -1147,11 +1365,43 @@ export function mountGoogleSheet(container, opts = {}) {
     });
 
     container.querySelectorAll('[data-gs-bg]').forEach(btn => {
-      btn.addEventListener('click', () => setCellStyle({ bg: btn.dataset.gsBg || '' }));
+      btn.addEventListener('click', () => setCellStyle({ bg: btn.dataset.gsBg || '', bgHex: '' }));
+    });
+
+    container.querySelector('[data-gs-bg-picker]')?.addEventListener('change', (e) => {
+      setCellStyle({ bg: '', bgHex: e.target.value || '' });
+    });
+    container.querySelector('[data-gs-fg-picker]')?.addEventListener('change', (e) => {
+      setCellStyle({ fg: '', fgHex: e.target.value || '' });
+    });
+    container.querySelector('[data-gs-border-picker]')?.addEventListener('change', (e) => {
+      setCellStyle({ bordeColor: e.target.value || '' });
+    });
+    container.querySelector('[data-gs-freeze-rows]')?.addEventListener('change', (e) => {
+      freezeRows = Math.max(0, Math.min(10, Number(e.target.value) || 0));
+      notify();
+      render();
+    });
+    container.querySelector('[data-gs-freeze-cols]')?.addEventListener('change', (e) => {
+      freezeCols = Math.max(0, Math.min(6, Number(e.target.value) || 0));
+      notify();
+      render();
+    });
+
+    container.querySelectorAll('[data-gs-border]').forEach(btn => {
+      btn.addEventListener('click', () => setCellStyle({ bordeColor: btn.dataset.gsBorder || '' }));
+    });
+
+    container.querySelector('[data-gs-border-width]')?.addEventListener('click', () => {
+      const actual = Number(activeStyle.bordeAncho) || 1;
+      const siguiente = actual >= 2 ? 1 : 2;
+      const patch = { bordeAncho: siguiente };
+      if (!activeStyle.bordeColor) patch.bordeColor = '#334155';
+      setCellStyle(patch);
     });
 
     container.querySelector('[data-gs-fg]')?.addEventListener('change', (e) => {
-      setCellStyle({ fg: e.target.value || '' });
+      setCellStyle({ fg: e.target.value || '', fgHex: '' });
     });
 
     container.querySelector('[data-gs-numfmt]')?.addEventListener('change', (e) => {
@@ -1171,6 +1421,7 @@ export function mountGoogleSheet(container, opts = {}) {
     container.querySelectorAll('[data-gs-act]').forEach(btn => {
       btn.addEventListener('click', () => {
         const act = btn.dataset.gsAct;
+        if (['add-row', 'add-col', 'del-row', 'del-col', 'clear-fmt'].includes(act)) pushHistory();
         const rect = getSelRect();
         if (act === 'add-row') {
           grid.push(Array.from({ length: colCount }, () => ''));
@@ -1222,6 +1473,63 @@ export function mountGoogleSheet(container, opts = {}) {
       });
     });
 
+    container.querySelectorAll('[data-gs-tab]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const idx = Number(btn.dataset.gsTab);
+        if (idx === activeTab || !solapas[idx]) return;
+        snapshotActual();
+        activeTab = idx;
+        cargarSolapa(idx);
+        notify();
+        render();
+      });
+    });
+    container.querySelector('[data-gs-tab-add]')?.addEventListener('click', () => {
+      if (solapas.length >= 20) return;
+      snapshotActual();
+      let n = solapas.length + 1;
+      let nombre = `Hoja ${n}`;
+      while (solapas.some(t => t.nombre === nombre)) { n += 1; nombre = `Hoja ${n}`; }
+      solapas.push({ nombre, columnas: [], filas: [], estilos: {} });
+      activeTab = solapas.length - 1;
+      cargarSolapa(activeTab);
+      notify();
+      render();
+    });
+    container.querySelector('[data-gs-tab-ren]')?.addEventListener('click', () => {
+      const nuevo = window.prompt('Nombre de la solapa', solapas[activeTab]?.nombre || '');
+      if (nuevo === null) return;
+      snapshotActual();
+      solapas[activeTab].nombre = String(nuevo).trim() || solapas[activeTab].nombre;
+      notify();
+      render();
+    });
+    container.querySelector('[data-gs-tab-dup]')?.addEventListener('click', () => {
+      if (solapas.length >= 20) return;
+      snapshotActual();
+      const src = solapas[activeTab];
+      const copia = {
+        nombre: `${src.nombre} copia`,
+        columnas: (src.columnas || []).map(c => ({ ...c })),
+        filas: (src.filas || []).map(r => (Array.isArray(r) ? [...r] : r)),
+        estilos: { ...(src.estilos || {}) },
+      };
+      solapas.splice(activeTab + 1, 0, copia);
+      activeTab += 1;
+      cargarSolapa(activeTab);
+      notify();
+      render();
+    });
+    container.querySelector('[data-gs-tab-del]')?.addEventListener('click', () => {
+      if (solapas.length <= 1) return;
+      if (!window.confirm(`¿Eliminar la solapa "${solapas[activeTab]?.nombre}"?`)) return;
+      solapas.splice(activeTab, 1);
+      activeTab = Math.max(0, activeTab - 1);
+      cargarSolapa(activeTab);
+      notify();
+      render();
+    });
+
     container.querySelector('.gs-th-corner')?.addEventListener('click', () => {
       active = { r: 0, c: 0 };
       selStart = { r: 0, c: 0 };
@@ -1261,7 +1569,9 @@ export function mountGoogleSheet(container, opts = {}) {
         }
       });
       fxInp.addEventListener('change', () => {
-        grid[active.r][active.c] = autoCompleteFormula(fxInp.value);
+        const nuevoValorFx = autoCompleteFormula(fxInp.value);
+        if (grid[active.r]?.[active.c] !== nuevoValorFx) pushHistory();
+        grid[active.r][active.c] = nuevoValorFx;
         notify();
         render();
       });
@@ -1277,24 +1587,33 @@ export function mountGoogleSheet(container, opts = {}) {
       });
       editInp.addEventListener('keydown', (e) => {
         if (e.key === 'Enter') {
+          // stopPropagation: sin esto el evento burbujea a la celda y su handler
+          // (ya fuera del modo edición) vuelve a abrir la misma celda en vez de bajar.
           e.preventDefault();
+          e.stopPropagation();
           commitEdit(editing.r, editing.c, editInp.value, 1, 0);
         } else if (e.key === 'Tab') {
           e.preventDefault();
+          e.stopPropagation();
+          if (tabRowOriginCol === null) tabRowOriginCol = editing.c;
           commitEdit(editing.r, editing.c, editInp.value, 0, e.shiftKey ? -1 : 1);
         } else if (e.key === 'Escape') {
           e.preventDefault();
           editing = null;
           activeFormulaInp = null;
+          tabRowOriginCol = null;
           render();
           container.querySelector(`td.gs-cell[data-r="${active.r}"][data-c="${active.c}"]`)?.focus();
         }
       });
       editInp.addEventListener('blur', () => {
         if (!editing || isPickingFormula) return;
-        grid[editing.r][editing.c] = autoCompleteFormula(editInp.value);
+        const nuevoValorBlur = autoCompleteFormula(editInp.value);
+        if (grid[editing.r]?.[editing.c] !== nuevoValorBlur) pushHistory();
+        grid[editing.r][editing.c] = nuevoValorBlur;
         editing = null;
         activeFormulaInp = null;
+        tabRowOriginCol = null;
         notify();
         render();
       });
@@ -1340,11 +1659,30 @@ export function mountGoogleSheet(container, opts = {}) {
           return;
         }
         if (editing && editing.r === r && editing.c === c) return;
+        // Doble click detectado en mousedown: el evento dblclick se pierde porque
+        // la grilla se re-renderiza entre el segundo click y el dblclick.
+        const ahoraMs = Date.now();
+        const esDobleClick = ultimoClickCelda.r === r && ultimoClickCelda.c === c && (ahoraMs - ultimoClickCelda.t) < 400;
+        ultimoClickCelda = { r, c, t: ahoraMs };
         if (editing) {
           const prevInp = container.querySelector('td.gs-cell.editing .gs-cell-input');
-          if (prevInp) grid[editing.r][editing.c] = autoCompleteFormula(prevInp.value);
+          if (prevInp) {
+            const valorPrev = autoCompleteFormula(prevInp.value);
+            if (grid[editing.r]?.[editing.c] !== valorPrev) pushHistory();
+            grid[editing.r][editing.c] = valorPrev;
+          }
           editing = null;
           notify();
+          // Cerrar la edición anterior en el acto (re-render), no al soltar el mouse.
+          render();
+        }
+        if (esDobleClick) {
+          e.preventDefault();
+          active = { r, c };
+          selStart = { r, c };
+          selEnd = { r, c };
+          startEdit(r, c);
+          return;
         }
         isDraggingSel = true;
         if (!e.shiftKey) tabRowOriginCol = null;
@@ -1370,10 +1708,68 @@ export function mountGoogleSheet(container, opts = {}) {
         }
       });
 
-      td.addEventListener('dblclick', () => startEdit(r, c));
+      td.addEventListener('dblclick', () => {
+        if (editing && editing.r === r && editing.c === c) return;
+        startEdit(r, c);
+      });
 
       td.addEventListener('keydown', (e) => {
         if (editing) return;
+        if ((e.ctrlKey || e.metaKey) && !e.altKey) {
+          const k = e.key.toLowerCase();
+          if (k === 'z' && !e.shiftKey) { e.preventDefault(); undo(); return; }
+          if (k === 'y' || (k === 'z' && e.shiftKey)) { e.preventDefault(); redo(); return; }
+          if (k === 'a') {
+            e.preventDefault();
+            selStart = { r: 0, c: 0 };
+            selEnd = { r: rowCount - 1, c: colCount - 1 };
+            active = { r: 0, c: 0 };
+            render();
+            focusActiveCell();
+            return;
+          }
+          if (k === 'c') { e.preventDefault(); copiarSeleccion(false); return; }
+          if (k === 'x') { e.preventDefault(); copiarSeleccion(true); return; }
+          if (k === 'v') {
+            if (clipboardInterno?.length) { e.preventDefault(); pegarInterno(r, c); }
+            return;
+          }
+          if (k === 'enter') {
+            e.preventDefault();
+            const rectFill = getSelRect();
+            const valorFill = grid[active.r]?.[active.c] ?? '';
+            pushHistory();
+            for (let rr = rectFill.r1; rr <= rectFill.r2; rr++) {
+              for (let cc = rectFill.c1; cc <= rectFill.c2; cc++) grid[rr][cc] = valorFill;
+            }
+            notify();
+            render();
+            focusActiveCell();
+            return;
+          }
+        }
+        if (e.key === 'Home' || e.key === 'End') {
+          e.preventDefault();
+          const conCtrl = e.ctrlKey || e.metaKey;
+          const nr = conCtrl ? (e.key === 'Home' ? 0 : rowCount - 1) : r;
+          const nc = e.key === 'Home' ? 0 : colCount - 1;
+          active = { r: nr, c: nc };
+          selStart = { r: nr, c: nc };
+          selEnd = { r: nr, c: nc };
+          render();
+          focusActiveCell();
+          return;
+        }
+        if (e.key === 'PageDown' || e.key === 'PageUp') {
+          e.preventDefault();
+          const nr = Math.max(0, Math.min(rowCount - 1, r + (e.key === 'PageDown' ? 10 : -10)));
+          active = { r: nr, c };
+          selStart = { r: nr, c };
+          selEnd = { r: nr, c };
+          render();
+          focusActiveCell();
+          return;
+        }
         if (e.key === 'Enter' || e.key === 'F2') {
           e.preventDefault();
           startEdit(r, c);
@@ -1391,7 +1787,7 @@ export function mountGoogleSheet(container, opts = {}) {
           const dr = e.key === 'ArrowUp' ? -1 : (e.key === 'ArrowDown' ? 1 : 0);
           const dc = e.key === 'ArrowLeft' ? -1 : (e.key === 'ArrowRight' ? 1 : 0);
           if (dr !== 0) tabRowOriginCol = null;
-          else if (dc !== 0 && tabRowOriginCol === null) tabRowOriginCol = c;
+          // Las flechas horizontales no inician una secuencia Tab: no fijan origen.
           const nr = Math.max(0, Math.min(rowCount - 1, r + dr));
           const nc = Math.max(0, Math.min(colCount - 1, c + dc));
           active = { r: nr, c: nc };
@@ -1402,6 +1798,13 @@ export function mountGoogleSheet(container, opts = {}) {
         } else if (e.key === 'Delete' || e.key === 'Backspace') {
           e.preventDefault();
           const curRect = getSelRect();
+          let hayContenido = false;
+          for (let rr = curRect.r1; rr <= curRect.r2 && !hayContenido; rr++) {
+            for (let cc = curRect.c1; cc <= curRect.c2; cc++) {
+              if ((grid[rr]?.[cc] ?? '') !== '') { hayContenido = true; break; }
+            }
+          }
+          if (hayContenido) pushHistory();
           for (let rr = curRect.r1; rr <= curRect.r2; rr++) {
             for (let cc = curRect.c1; cc <= curRect.c2; cc++) grid[rr][cc] = '';
           }
@@ -1422,6 +1825,7 @@ export function mountGoogleSheet(container, opts = {}) {
         const lines = text.replace(/\r\n/g, '\n').replace(/\r/g, '\n').split('\n');
         if (lines.length && lines[lines.length - 1] === '') lines.pop();
         const maxPasteCols = Math.max(...lines.map(l => l.split('\t').length));
+        pushHistory();
         while (rowCount < r + lines.length) {
           grid.push(Array.from({ length: colCount }, () => ''));
           rowCount = grid.length;
@@ -1453,12 +1857,35 @@ export function mountGoogleSheet(container, opts = {}) {
         container.querySelector(`td.gs-cell[data-r="${active.r}"][data-c="${active.c}"]`)?.focus();
       }
     };
-    document.addEventListener('mouseup', onDocMouseUp, { once: true });
+    // Listener de mouseup ÚNICO por montaje (no once por render): si se consume
+    // en el mouseup de un doble-click, el próximo arrastre quedaba sin cierre.
+    if (!mouseUpBound) {
+      mouseUpBound = true;
+      document.addEventListener('mouseup', onDocMouseUp);
+    }
   };
 
   render();
   return {
-    getData: () => ({ columns: buildColsPayload(), rows: grid.map(r => [...r]), styles: { ...styles } }),
+    getData: () => ({ columns: buildColsPayload(), rows: grid.map(r => [...r]), styles: { ...styles }, tabs: getTabs() }),
+    addTabs: (nuevas = []) => {
+      const list = (Array.isArray(nuevas) ? nuevas : []).slice(0, 20);
+      if (!list.length) return 0;
+      snapshotActual();
+      const antes = solapas.length;
+      for (const t of list) {
+        if (solapas.length >= 20) break;
+        solapas.push(_normSolapa(t, solapas.length));
+      }
+      const agregadas = solapas.length - antes;
+      if (agregadas > 0) {
+        activeTab = antes;
+        cargarSolapa(activeTab);
+      }
+      notify();
+      render();
+      return agregadas;
+    },
     rerender: render,
   };
 }

@@ -19,6 +19,38 @@ export async function renderHojasView() {
       actions: [
         { label: 'Proyectos', href: '/proyectos' },
         {
+          label: 'Importar Excel',
+          onClick: () => {
+            const inp = document.createElement('input');
+            inp.type = 'file';
+            inp.accept = '.xlsx';
+            inp.onchange = async () => {
+              const file = inp.files?.[0];
+              if (!file) return;
+              try {
+                const data_base64 = await new Promise((resolve, reject) => {
+                  const r = new FileReader();
+                  r.onload = () => resolve(String(r.result || ''));
+                  r.onerror = () => reject(new Error('No se pudo leer el archivo'));
+                  r.readAsDataURL(file);
+                });
+                const res = await api('/api/proyecto-hojas/importar-xlsx', {
+                  method: 'POST',
+                  body: JSON.stringify({
+                    proyecto_id: filters.proyecto_id && filters.proyecto_id !== 'general' ? Number(filters.proyecto_id) : null,
+                    data_base64,
+                  }),
+                });
+                toast(`${res.created?.length || 0} hoja(s) importada(s) desde ${file.name}`);
+                await draw();
+              } catch (err) {
+                toast(err.message, true);
+              }
+            };
+            inp.click();
+          },
+        },
+        {
           label: '+ Nueva Hoja',
           primary: true,
           href: '/proyectos/hojas/nuevo',

@@ -189,6 +189,7 @@ export const PROYECTOS_MODELS = {
       nombre: { type: 'TEXT', notNull: true, required: true, label: 'Nombre' },
       descripcion: { type: 'TEXT', default: '' },
       columnas_json: { type: 'TEXT', notNull: true, default: '[]' },
+      solapas_json: { type: 'TEXT', notNull: true, default: '[]', trim: false },
       filas_json: { type: 'TEXT', notNull: true, default: '[]' },
       estilos_json: { type: 'TEXT', default: '{}' },
       custom_fields_json: { type: 'TEXT', default: '{}' },

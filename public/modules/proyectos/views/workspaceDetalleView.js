@@ -1,7 +1,7 @@
 import { api, toast } from '../../../lib/api.js';
 import { esc, renderActionBtn } from '../../../lib/format.js';
 import { openPdfFromEndpoint } from '../../../lib/printClient.js';
-import { mountDetailView, mountBlockEditor, mountRichEditor, mountGoogleSheet, renderDataTable, showConfirmModal } from '../../../lib/engine/index.js';
+import { mountDetailView, mountRichEditor, mountGoogleSheet, renderDataTable, showConfirmModal } from '../../../lib/engine/index.js';
 import { evaluateGrid, indexToColLetters, SUPPORTED_FUNCTIONS } from '../lib/formulaEngine.js';
 import { navigate } from '../../../router.js';
 
@@ -201,6 +201,42 @@ export async function renderWorkspaceDetalleView(container, tipo, idParam) {
   };
 
   const actions = [];
+  if (tipo === 'hoja') {
+    actions.push({
+      label: 'Importar Excel',
+      variant: 'secondary',
+      onClick: () => {
+        const inp = document.createElement('input');
+        inp.type = 'file';
+        inp.accept = '.xlsx';
+        inp.onchange = async () => {
+          const file = inp.files?.[0];
+          if (!file) return;
+          try {
+            const data_base64 = await new Promise((resolve, reject) => {
+              const r = new FileReader();
+              r.onload = () => resolve(String(r.result || ''));
+              r.onerror = () => reject(new Error('No se pudo leer el archivo'));
+              r.readAsDataURL(file);
+            });
+            const res = await api('/api/proyecto-hojas/parse-xlsx', {
+              method: 'POST',
+              body: JSON.stringify({ data_base64 }),
+            });
+            const agregadas = sheetCtrl?.addTabs(res.solapas || []) || 0;
+            if (agregadas > 0) {
+              toast(`${agregadas} solapa(s) agregada(s) desde ${file.name}. Guardá para aplicar los cambios.`);
+            } else {
+              toast('No se agregaron solapas (máximo 20 por hoja).', true);
+            }
+          } catch (err) {
+            toast(err.message, true);
+          }
+        };
+        inp.click();
+      },
+    });
+  }
   if (!isNew && tipo === 'contrato') {
     actions.push({ label: 'Descargar PDF', variant: 'secondary', onClick: () => openPdfFromEndpoint(`/api/contratos/${idParam}/pdf`, {}, `contrato-${idParam}.pdf`) });
   }
@@ -370,11 +406,12 @@ export async function renderWorkspaceDetalleView(container, tipo, idParam) {
 
           const edHost = panel.querySelector('#ws-block-editor-host');
           if (edHost) {
-            // La tarea usa el mismo editor enriquecido que el modal del listado;
-            // el resto de los tipos del workspace sigue con el editor de bloques.
-            editor = tipo === 'tarea'
-              ? mountRichEditor(edHost, { value: item?.[cfg.htmlField] || '', placeholder: 'Escribí la descripción...' })
-              : mountBlockEditor(edHost, { initialHtml: item?.[cfg.htmlField] || '' });
+            // Editor único: el enriquecido (con menú "/" de bloques) para todos los tipos.
+            // El editor de bloques por texto plano perdió formato inline en el round-trip.
+            editor = mountRichEditor(edHost, {
+              value: item?.[cfg.htmlField] || '',
+              placeholder: tipo === 'tarea' ? 'Escribí la descripción...' : 'Escribí el contenido...',
+            });
           }
 
           panel.querySelector('#ws-btn-apply-pl')?.addEventListener('click', async () => {
@@ -415,6 +452,8 @@ export async function renderWorkspaceDetalleView(container, tipo, idParam) {
               columns: sheetCols,
               rows: sheetRows,
               styles: sheetStyles,
+              tabs: item?.solapas?.length ? item.solapas : undefined,
+              sheetName: item?.nombre || undefined,
               evaluateGrid,
               indexToColLetters,
               supportedFunctions: SUPPORTED_FUNCTIONS,
@@ -463,10 +502,11 @@ export async function renderWorkspaceDetalleView(container, tipo, idParam) {
               payload.custom_fields_json = JSON.stringify(cfOut);
             }
             if (tipo === 'hoja') {
-              const d = sheetCtrl ? sheetCtrl.getData() : { columns: sheetCols, rows: sheetRows, styles: sheetStyles };
+              const d = sheetCtrl ? sheetCtrl.getData() : { columns: sheetCols, rows: sheetRows, styles: sheetStyles, tabs: undefined };
               payload.columnas = d.columns;
               payload.filas = d.rows;
               payload.estilos = d.styles;
+              if (d.tabs) payload.solapas = d.tabs;
             }
             try {
               if (isNew) {

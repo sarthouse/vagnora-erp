@@ -54,7 +54,7 @@ function readZipEntries(buf, targetNames) {
     const localHeaderOffset = buf.readUInt32LE(cdOffset + 42);
     const name = buf.toString('utf8', cdOffset + 46, cdOffset + 46 + nameLen);
 
-    if (targetNames.has(name)) {
+    if (!targetNames || targetNames.has(name)) {
       const lfhNameLen = buf.readUInt16LE(localHeaderOffset + 26);
       const lfhExtraLen = buf.readUInt16LE(localHeaderOffset + 28);
       const dataStart = localHeaderOffset + 30 + lfhNameLen + lfhExtraLen;
@@ -112,21 +112,80 @@ function parseSharedStrings(xml) {
  * @param {Buffer} buf Contenido completo del archivo .xlsx
  * @returns {Array<Array<string>>} Filas de la primera hoja
  */
-export function readXlsxRowsFromBuffer(buf) {
-  const buffer = Buffer.isBuffer(buf) ? buf : Buffer.from(buf);
-  const entries = readZipEntries(buffer, new Set(['xl/sharedStrings.xml', 'xl/worksheets/sheet1.xml']));
-  const sheetBuf = entries.get('xl/worksheets/sheet1.xml');
-  if (!sheetBuf) throw new Error('El XLSX no contiene la primera hoja (sheet1.xml).');
+function argbToHex(v) {
+  const raw = String(v || '').trim();
+  if (!/^(?:[0-9A-Fa-f]{8}|[0-9A-Fa-f]{6})$/.test(raw)) return null;
+  return `#${raw.slice(-6).toUpperCase()}`;
+}
 
-  const ssBuf = entries.get('xl/sharedStrings.xml');
-  const sharedStrings = ssBuf ? parseSharedStrings(ssBuf.toString('utf8')) : [];
-  const sheetXml = sheetBuf.toString('utf8');
+/** styles.xml: fuentes (negrita/cursiva/color), rellenos y bordes por índice. */
+function parseStylesXml(xml) {
+  const out = { fonts: [], fills: [], borders: [], xfs: [] };
+  if (!xml) return out;
+  for (const m of xml.matchAll(/<font>([\s\S]*?)<\/font>/g)) {
+    const inner = m[1];
+    out.fonts.push({
+      bold: /<b[\s/>]/.test(inner),
+      italic: /<i[\s/>]/.test(inner),
+      color: argbToHex(/\brgb="([^"]+)"/.exec(inner)?.[1]),
+    });
+  }
+  for (const m of xml.matchAll(/<fill>([\s\S]*?)<\/fill>/g)) {
+    const fg = /<fgColor[^>]*\brgb="([^"]+)"/.exec(m[1]);
+    out.fills.push(fg ? argbToHex(fg[1]) : null);
+  }
+  const borderWidth = (style) => ({ thin: 1, hair: 1, dotted: 1, dashed: 1, double: 2, medium: 2, thick: 3 }[style] || 1);
+  for (const m of xml.matchAll(/<border\b[^>]*>([\s\S]*?)<\/border>/g)) {
+    let chosen = null;
+    for (const edge of ['left', 'right', 'top', 'bottom']) {
+      const em = new RegExp(`<${edge}\\b([^>]*)>([\\s\\S]*?)</${edge}>`).exec(m[1]);
+      if (!em) continue;
+      const style = /\bstyle="([^"]+)"/.exec(em[1])?.[1];
+      if (!style) continue;
+      chosen = { color: argbToHex(/\brgb="([^"]+)"/.exec(em[2])?.[1]) || '#9AA3AD', width: borderWidth(style) };
+      break;
+    }
+    out.borders.push(chosen);
+  }
+  const xfsBlock = /<cellXfs\b[^>]*>([\s\S]*?)<\/cellXfs>/.exec(xml)?.[1] || '';
+  for (const m of xfsBlock.matchAll(/<xf\b([^>]*?)(?:\/>|>)/g)) {
+    const attrs = m[1];
+    out.xfs.push({
+      fontId: Number(/\bfontId="(\d+)"/.exec(attrs)?.[1] || 0),
+      fillId: Number(/\bfillId="(\d+)"/.exec(attrs)?.[1] || 0),
+      borderId: Number(/\bborderId="(\d+)"/.exec(attrs)?.[1] || 0),
+    });
+  }
+  return out;
+}
+
+function styleObjFromXf(styles, xfIdx) {
+  if (xfIdx === null || xfIdx === undefined) return null;
+  const xf = styles.xfs[xfIdx];
+  if (!xf) return null;
+  const font = styles.fonts[xf.fontId] || {};
+  const style = {};
+  if (font.bold) style.bold = true;
+  if (font.italic) style.italic = true;
+  if (font.color) style.fgHex = font.color;
+  if (xf.fillId >= 2 && styles.fills[xf.fillId]) style.bgHex = styles.fills[xf.fillId];
+  const borde = xf.borderId > 0 ? styles.borders[xf.borderId] : null;
+  if (borde) { style.bordeColor = borde.color; style.bordeAncho = borde.width; }
+  return Object.keys(style).length ? style : null;
+}
+
+function parseSheetRows(sheetXmlRaw, sharedStrings, collectStyles = false) {
+  // Las celdas de estilo sin valor vienen auto-cerradas (<c .../>): el regex de
+  // filas/celdas las salteaba y desalineaba las columnas siguientes.
+  const sheetXml = String(sheetXmlRaw || '').replace(/<c\b([^>]*?)\s*\/>/g, '<c$1></c>');
 
   const rows = [];
+  const styleIdxRows = [];
   const rowRegex = /<row\b[^>]*>([\s\S]*?)<\/row>/g;
   let rm;
   while ((rm = rowRegex.exec(sheetXml)) !== null) {
     const row = [];
+    const styleRow = [];
     const cellRegex = /<c\b([^>]*)>([\s\S]*?)<\/c>/g;
     let cm;
     while ((cm = cellRegex.exec(rm[1])) !== null) {
@@ -152,12 +211,81 @@ export function readXlsxRowsFromBuffer(buf) {
         }
       }
 
-      while (row.length < colIdx) row.push('');
+      const sMatch = collectStyles ? /\bs="(\d+)"/.exec(attrs) : null;
+      while (row.length < colIdx) { row.push(''); styleRow.push(null); }
       row[colIdx] = val;
+      styleRow[colIdx] = sMatch ? Number(sMatch[1]) : null;
     }
-    if (row.length > 0) rows.push(row);
+    if (row.length > 0) {
+      rows.push(row);
+      styleIdxRows.push(styleRow);
+    }
   }
-  return rows;
+  return collectStyles ? { rows, styleIdxRows } : rows;
+}
+
+export function readXlsxRowsFromBuffer(buf) {
+  const buffer = Buffer.isBuffer(buf) ? buf : Buffer.from(buf);
+  const entries = readZipEntries(buffer, new Set(['xl/sharedStrings.xml', 'xl/worksheets/sheet1.xml']));
+  const sheetBuf = entries.get('xl/worksheets/sheet1.xml');
+  if (!sheetBuf) throw new Error('El XLSX no contiene la primera hoja (sheet1.xml).');
+  const ssBuf = entries.get('xl/sharedStrings.xml');
+  const sharedStrings = ssBuf ? parseSharedStrings(ssBuf.toString('utf8')) : [];
+  return parseSheetRows(sheetBuf.toString('utf8'), sharedStrings);
+}
+
+/**
+ * Lee todas las hojas de un .xlsx en memoria, en el orden del libro.
+ * @param {Buffer} buf Contenido completo del archivo .xlsx
+ * @returns {Record<string, Array<Array<string>>>} nombre de hoja -> filas
+ */
+function readAllSheetsStyled(buf) {
+  const buffer = Buffer.isBuffer(buf) ? buf : Buffer.from(buf);
+  const entries = readZipEntries(buffer, null);
+  const workbookXml = entries.get('xl/workbook.xml')?.toString('utf8') || '';
+  const relsXml = entries.get('xl/_rels/workbook.xml.rels')?.toString('utf8') || '';
+  const relMap = new Map();
+  for (const m of relsXml.matchAll(/<Relationship\b([^>]*)>/g)) {
+    const id = /\bId="([^"]+)"/.exec(m[1])?.[1];
+    const target = /\bTarget="([^"]+)"/.exec(m[1])?.[1];
+    if (id && target) relMap.set(id, target.startsWith('xl/') ? target : `xl/${target.replace(/^\//, '')}`);
+  }
+  const ssBuf = entries.get('xl/sharedStrings.xml');
+  const sharedStrings = ssBuf ? parseSharedStrings(ssBuf.toString('utf8')) : [];
+  const styles = parseStylesXml(entries.get('xl/styles.xml')?.toString('utf8') || '');
+  const sheets = {};
+  for (const m of workbookXml.matchAll(/<sheet\b([^>]*)>/g)) {
+    const name = /\bname="([^"]*)"/.exec(m[1])?.[1];
+    const rid = /\br:id="([^"]+)"/.exec(m[1])?.[1] || /\bid="([^"]+)"/.exec(m[1])?.[1];
+    const entryName = rid ? relMap.get(rid) : null;
+    const sheetBuf = entryName ? entries.get(entryName) : null;
+    if (!name || !sheetBuf) continue;
+    const { rows, styleIdxRows } = parseSheetRows(sheetBuf.toString('utf8'), sharedStrings, true);
+    const styleCache = new Map();
+    const styleRows = styleIdxRows.map(srow => (srow || []).map(xfIdx => {
+      if (xfIdx === null || xfIdx === undefined) return null;
+      if (!styleCache.has(xfIdx)) styleCache.set(xfIdx, styleObjFromXf(styles, xfIdx));
+      return styleCache.get(xfIdx);
+    }));
+    sheets[decodeXml(name)] = { rows, styles: styleRows };
+  }
+  return sheets;
+}
+
+export function readXlsxSheetsFromBuffer(buf) {
+  const styled = readAllSheetsStyled(buf);
+  const sheets = {};
+  for (const [name, data] of Object.entries(styled)) sheets[name] = data.rows;
+  return sheets;
+}
+
+/**
+ * Lee todas las hojas con estilos por celda (negrita, cursiva, colores de
+ * texto/fondo y borde completo de la celda cuando la planilla lo define).
+ * @returns {Record<string, {rows: Array<Array<string>>, styles: Array<Array<object|null>>}>}
+ */
+export function readXlsxSheetsStyledFromBuffer(buf) {
+  return readAllSheetsStyled(buf);
 }
 
 const CRC_TABLE = (() => {

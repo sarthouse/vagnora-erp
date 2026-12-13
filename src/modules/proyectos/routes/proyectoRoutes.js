@@ -123,6 +123,16 @@ mountCrud(pryRouter, '/api/proyecto-documentos', {
 });
 
 // Hojas de cálculo
+pryRouter.post('/api/proyecto-hojas/parse-xlsx', ({ body }) => {
+  const b64 = String(body?.data_base64 || '').replace(/^data:[^;]+;base64,/, '');
+  if (!b64) throw new Error('No se recibió el archivo Excel.');
+  return hojas.parseXlsxSolapas({ buffer: Buffer.from(b64, 'base64') });
+}, { status: 200, maxBytes: 25e6 });
+pryRouter.post('/api/proyecto-hojas/importar-xlsx', ({ body, user }) => {
+  const b64 = String(body?.data_base64 || '').replace(/^data:[^;]+;base64,/, '');
+  if (!b64) throw new Error('No se recibió el archivo Excel.');
+  return hojas.importarXlsx({ proyecto_id: body?.proyecto_id || null, buffer: Buffer.from(b64, 'base64') }, user);
+}, { status: 201, maxBytes: 25e6 });
 pryRouter.get('/api/proyecto-hojas/:id/csv', ({ params, res }) => sendCsv(res, orNotFound(hojas.exportCsv(Number(params.id)), 'Hoja no encontrada'), `hoja-${params.id}.csv`));
 mountCrud(pryRouter, '/api/proyecto-hojas', {
   list: (q) => hojas.listHojas({ proyecto_id: q.get('proyecto_id') || '' }),

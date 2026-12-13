@@ -23,6 +23,13 @@ export const ICONS = {
   check:     svg('<polyline points="20 6 9 17 4 12"/>'),
   close:     svg('<line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/>'),
   columns:   svg('<rect x="3" y="3" width="18" height="18" rx="2"/><line x1="9" y1="3" x2="9" y2="21"/><line x1="15" y1="3" x2="15" y2="21"/>'),
+  image:     svg('<rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="m21 15-5-5L5 21"/>'),
+  table:     svg('<rect x="3" y="4" width="18" height="16" rx="1"/><path d="M3 10h18M3 15h18M9 10v10M15 10v10"/>'),
+  alignLeft: svg('<path d="M4 6h16M4 12h10M4 18h16"/>'),
+  alignCenter: svg('<path d="M4 6h16M7 12h10M4 18h16"/>'),
+  alignRight: svg('<path d="M4 6h16M10 12h10M4 18h16"/>'),
+  eraser:    svg('<path d="m7 21-4.3-4.3c-1-1-1.7 0-2.7L15 2.7c1-1 1.7-1 2.7 0l4 4c1 1 1.7 0 2.7L13 18H7z"/><path d="M22 21H7"/>'),
+  freeze:    svg('<path d="M12 2v20M4 6l16 12M20 6L4 18M12 2l-3 3m3-3 3 3M12 22l-3-3m3 3 3-3"/>'),
 };
 
 /**

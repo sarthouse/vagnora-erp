@@ -1,5 +1,6 @@
 import { BaseRepository } from '../../../core/BaseRepository.js';
 import { MODELS } from '../../../db/models.js';
+import { readXlsxSheetsStyledFromBuffer } from '../../../core/xlsxEngine.js';
 
 const TIPOS_COL = new Set(['text', 'number', 'currency', 'date', 'select', 'checkbox']);
 const toId = (v) => (v ? Number(v) : null);
@@ -61,13 +62,38 @@ export class ProyectoHojaService {
     this.proyectoRepo = deps.proyectoRepo || new BaseRepository({ model: MODELS.proyectos });
   }
 
+  _normalizarSolapas(input, fallback = null) {
+    const arr = safeParseArray(input);
+    const solapas = arr.slice(0, 20).map((t, idx) => ({
+      nombre: String(t?.nombre || `Hoja ${idx + 1}`).trim() || `Hoja ${idx + 1}`,
+      columnas: normalizeColumnas(t?.columnas_json !== undefined ? t.columnas_json : t?.columnas),
+      filas: safeParseArray(t?.filas_json !== undefined ? t.filas_json : t?.filas).slice(0, 5000),
+      estilos: safeParseObject(t?.estilos_json !== undefined ? t.estilos_json : t?.estilos),
+      freezeRows: Math.max(0, Math.min(10, Number(t?.freezeRows) || 0)),
+      freezeCols: Math.max(0, Math.min(6, Number(t?.freezeCols) || 0)),
+    }));
+    if (solapas.length) return solapas;
+    return fallback ? [fallback] : [];
+  }
+
   _hydrate(row) {
     if (!row) return null;
+    const columnas = normalizeColumnas(row.columnas_json);
+    const filas = safeParseArray(row.filas_json);
+    const estilos = safeParseObject(row.estilos_json);
+    const solapas = this._normalizarSolapas(row.solapas_json, {
+      nombre: row.nombre || 'Hoja 1',
+      columnas,
+      filas,
+      estilos,
+    });
+    const primera = solapas[0] || { columnas, filas, estilos };
     return {
       ...row,
-      columnas: normalizeColumnas(row.columnas_json),
-      filas: safeParseArray(row.filas_json),
-      estilos: safeParseObject(row.estilos_json),
+      columnas: primera.columnas,
+      filas: primera.filas,
+      estilos: primera.estilos,
+      solapas,
     };
   }
 
@@ -97,19 +123,26 @@ export class ProyectoHojaService {
     const proyectoId = toId(b.proyecto_id);
     if (proyectoId && !this.proyectoRepo.findById(proyectoId)) throw badRequest('El proyecto indicado no existe.', 404);
 
-    const cols = b.columnas !== undefined
-      ? normalizeColumnas(b.columnas)
-      : (b.columnas_json !== undefined ? normalizeColumnas(b.columnas_json) : defaultColumnas());
-    const filas = b.filas !== undefined ? safeParseArray(b.filas) : safeParseArray(b.filas_json);
-    const estilos = b.estilos !== undefined ? safeParseObject(b.estilos) : safeParseObject(b.estilos_json);
+    const solapas = b.solapas !== undefined || b.solapas_json !== undefined
+      ? this._normalizarSolapas(b.solapas !== undefined ? b.solapas : b.solapas_json)
+      : [{
+        nombre,
+        columnas: b.columnas !== undefined
+          ? normalizeColumnas(b.columnas)
+          : (b.columnas_json !== undefined ? normalizeColumnas(b.columnas_json) : defaultColumnas()),
+        filas: b.filas !== undefined ? safeParseArray(b.filas) : safeParseArray(b.filas_json),
+        estilos: b.estilos !== undefined ? safeParseObject(b.estilos) : safeParseObject(b.estilos_json),
+      }];
+    const primera = solapas[0];
 
     const payload = {
       proyecto_id: proyectoId,
       nombre,
       descripcion: String(b.descripcion || ''),
-      columnas_json: JSON.stringify(cols),
-      filas_json: JSON.stringify(filas),
-      estilos_json: JSON.stringify(estilos),
+      columnas_json: JSON.stringify(primera.columnas),
+      solapas_json: JSON.stringify(solapas),
+      filas_json: JSON.stringify(primera.filas),
+      estilos_json: JSON.stringify(primera.estilos),
       orden: Number(b.orden) || 0,
     };
     this.hojaRepo.validate(payload);
@@ -122,23 +155,35 @@ export class ProyectoHojaService {
     const proyectoId = b.proyecto_id !== undefined ? toId(b.proyecto_id) : ex.proyecto_id;
     if (proyectoId && !this.proyectoRepo.findById(proyectoId)) throw badRequest('El proyecto indicado no existe.', 404);
 
-    const cols = b.columnas !== undefined
-      ? JSON.stringify(normalizeColumnas(b.columnas))
-      : (b.columnas_json !== undefined ? JSON.stringify(normalizeColumnas(b.columnas_json)) : ex.columnas_json);
-    const filas = b.filas !== undefined
-      ? JSON.stringify(safeParseArray(b.filas))
-      : (b.filas_json !== undefined ? JSON.stringify(safeParseArray(b.filas_json)) : ex.filas_json);
-    const estilos = b.estilos !== undefined
-      ? JSON.stringify(safeParseObject(b.estilos))
-      : (b.estilos_json !== undefined ? JSON.stringify(safeParseObject(b.estilos_json)) : (ex.estilos_json || '{}'));
+    const solapasNuevas = b.solapas !== undefined || b.solapas_json !== undefined
+      ? this._normalizarSolapas(b.solapas !== undefined ? b.solapas : b.solapas_json)
+      : null;
+    const baseActual = this._hydrate(ex);
+    const primeraBase = baseActual.solapas[0] || { columnas: [], filas: [], estilos: {} };
+    const cols = solapasNuevas
+      ? solapasNuevas[0].columnas
+      : (b.columnas !== undefined
+        ? normalizeColumnas(b.columnas)
+        : (b.columnas_json !== undefined ? normalizeColumnas(b.columnas_json) : primeraBase.columnas));
+    const filas = solapasNuevas
+      ? solapasNuevas[0].filas
+      : (b.filas !== undefined ? safeParseArray(b.filas) : (b.filas_json !== undefined ? safeParseArray(b.filas_json) : primeraBase.filas));
+    const estilos = solapasNuevas
+      ? solapasNuevas[0].estilos
+      : (b.estilos !== undefined ? safeParseObject(b.estilos) : (b.estilos_json !== undefined ? safeParseObject(b.estilos_json) : primeraBase.estilos));
+    let solapasFinales = solapasNuevas;
+    if (!solapasFinales && (b.columnas !== undefined || b.columnas_json !== undefined || b.filas !== undefined || b.filas_json !== undefined || b.estilos !== undefined || b.estilos_json !== undefined)) {
+      solapasFinales = baseActual.solapas.map((t, idx) => (idx === 0 ? { ...t, columnas: cols, filas, estilos } : t));
+    }
 
     const payload = {
       proyecto_id: proyectoId,
       nombre: b.nombre !== undefined ? (String(b.nombre).trim() || ex.nombre) : ex.nombre,
       descripcion: b.descripcion !== undefined ? String(b.descripcion || '') : ex.descripcion,
-      columnas_json: cols,
-      filas_json: filas,
-      estilos_json: estilos,
+      columnas_json: JSON.stringify(cols),
+      filas_json: JSON.stringify(filas),
+      estilos_json: JSON.stringify(estilos),
+      ...(solapasFinales ? { solapas_json: JSON.stringify(solapasFinales) } : {}),
       orden: b.orden !== undefined ? (Number(b.orden) || 0) : ex.orden,
     };
     this.hojaRepo.validate(payload, { partial: true });
@@ -148,6 +193,75 @@ export class ProyectoHojaService {
 
   deleteHoja(id) {
     return this.hojaRepo.delete(Number(id));
+  }
+
+  /** Convierte un .xlsx en solapas (primera fila no vacía = encabezados, resto = filas tipadas). */
+  _solapasDesdeBuffer(buffer) {
+    if (!buffer || !Buffer.isBuffer(buffer) || buffer.length === 0) {
+      throw badRequest('No se recibió el archivo Excel.');
+    }
+    let sheets;
+    try {
+      sheets = readXlsxSheetsStyledFromBuffer(buffer);
+    } catch (err) {
+      throw badRequest(`No se pudo leer el Excel: ${err.message}`);
+    }
+    const entries = Object.entries(sheets).slice(0, 20);
+    if (!entries.length) throw badRequest('El Excel no contiene hojas legibles.');
+    const colLetters = (idx) => {
+      let n = idx + 1;
+      let s = '';
+      while (n > 0) { const rem = (n - 1) % 26; s = String.fromCharCode(65 + rem) + s; n = Math.floor((n - 1) / 26); }
+      return s;
+    };
+    const solapas = [];
+    for (const [sheetName, { rows, styles }] of entries) {
+      const nonEmpty = rows.map((r, idx) => ({ r, idx })).filter(({ r }) => (r || []).some(c => String(c ?? '').trim() !== ''));
+      if (!nonEmpty.length) continue;
+      const headerIdx = nonEmpty[0].idx;
+      const header = rows[headerIdx] || [];
+      const width = Math.max(header.length, ...nonEmpty.map(({ r }) => r.length));
+      const columnas = Array.from({ length: width }, (_, i) => ({
+        key: `c${i + 1}`,
+        nombre: String(header[i] ?? '').trim() || `Columna ${i + 1}`,
+        tipo: 'text',
+        opciones: [],
+      }));
+      const filas = nonEmpty.slice(1, 5001).map(({ r }) => Array.from({ length: width }, (_, i) => {
+        const raw = String(r[i] ?? '').trim();
+        return /^-?\d+(\.\d+)?$/.test(raw) ? Number(raw) : raw;
+      }));
+      const estilos = {};
+      nonEmpty.slice(1, 5001).forEach(({ idx }, di) => {
+        const styleRow = styles?.[idx] || [];
+        styleRow.forEach((st, ci) => {
+          if (st && ci < width) estilos[`${colLetters(ci)}${di + 1}`] = st;
+        });
+      });
+      solapas.push({ nombre: sheetName, columnas, filas, estilos });
+    }
+    if (!solapas.length) throw badRequest('El Excel no tiene hojas con datos.');
+    return solapas;
+  }
+
+  /** Parsea un .xlsx sin escribir: devuelve las solapas para sumarlas a la hoja abierta. */
+  parseXlsxSolapas({ buffer = null } = {}) {
+    return { solapas: this._solapasDesdeBuffer(buffer) };
+  }
+
+  /**
+   * Importa un .xlsx con varias hojas: crea una hoja de cálculo por hoja del libro.
+   */
+  importarXlsx({ proyecto_id = null, buffer = null } = {}, user = null) {
+    const proyectoId = toId(proyecto_id);
+    if (proyectoId && !this.proyectoRepo.findById(proyectoId)) throw badRequest('El proyecto indicado no existe.', 404);
+    const solapas = this._solapasDesdeBuffer(buffer);
+    const creadas = [];
+    for (const solapa of solapas) {
+      const id = this.createHoja({ nombre: solapa.nombre, proyecto_id: proyectoId, columnas: solapa.columnas, filas: solapa.filas, estilos: solapa.estilos }, user);
+      creadas.push({ id, nombre: solapa.nombre, filas: solapa.filas.length });
+    }
+    return { created: creadas };
   }
 
   exportCsv(id) {
