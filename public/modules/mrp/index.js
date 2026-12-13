@@ -10,6 +10,7 @@ import { renderOrdenDetalleView } from './views/ordenDetalleView.js';
 import { renderPendientesView } from './views/pendientesView.js';
 import { renderEtapasView } from './views/etapasView.js';
 import { renderTallerPortalView } from './views/tallerPortalView.js';
+import { renderCostosConsolidadosView } from './views/costosConsolidadosView.js';
 import { renderCronogramaView } from './views/cronogramaView.js';
 import { registerMrpTours } from './tour.js';
 
@@ -32,5 +33,6 @@ export function registerMrpFrontend(registry, addRoute) {
   addRoute('/ordenes/nueva', guard(() => renderOrdenNuevaView()), 'produccion.editar');
   addRoute('/ordenes/:id', guard((_c, params) => renderOrdenDetalleView(params)), 'produccion.ver');
   addRoute('/produccion/taller', guard(() => renderTallerPortalView()), 'produccion.taller');
+  addRoute('/produccion/costos', guard(() => renderCostosConsolidadosView()), 'produccion.ver');
   addRoute('/pendientes', guard(() => renderPendientesView()), 'produccion.ver');
 }

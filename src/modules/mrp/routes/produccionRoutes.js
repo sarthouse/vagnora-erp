@@ -3,6 +3,7 @@ import * as recSvc from '../services/recetaService.js';
 import * as presSvc from '../services/presupuestoService.js';
 import * as pedSvc from '../services/pedidoService.js';
 import * as prodSvc from '../services/produccionService.js';
+import { defaultCostoConsolidadoService } from '../services/costoConsolidadoService.js';
 import { buildRecetaFichaPdf } from '../print/recetaPdfService.js';
 import { generatePresupuestoPdf } from '../print/presupuestoPdfService.js';
 import { generateOrdenPdf } from '../print/ordenPdfService.js';
@@ -74,6 +75,15 @@ const router = createRouter()
   .put('/api/taller-tarifas/:id', ({ params, body, user }) => { orNotFound(prodSvc.updateTarifaTaller(Number(params.id), body || {}, user), 'Tarifa no encontrada'); return { ok: true }; })
   .del('/api/taller-tarifas/:id', ({ params }) => { orNotFound(prodSvc.deleteTarifaTaller(Number(params.id)), 'Tarifa no encontrada'); return { ok: true }; })
   .get('/api/cronograma-compras', () => prodSvc.computeCronogramaCompras())
+
+  // --- COSTOS CONSOLIDADOS POR CANAL ---
+  .get('/api/canal-costos', () => defaultCostoConsolidadoService.listConfig())
+  .put('/api/canal-costos/:canal', ({ params, body, user }) => defaultCostoConsolidadoService.saveConfig(params.canal, body || {}, user))
+  .get('/api/costos-consolidados', ({ query }) => defaultCostoConsolidadoService.calcularConsolidado({
+    canal: query.get('canal') || 'web',
+    cuotas: query.get('cuotas') ? Number(query.get('cuotas')) : 6,
+    lista_precio_id: query.get('lista_precio_id') ? Number(query.get('lista_precio_id')) : null,
+  }))
 
   // --- CURVA ---
   .get('/api/curva', ({ query }) => {

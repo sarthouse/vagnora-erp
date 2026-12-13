@@ -285,4 +285,25 @@ export const MRP_MODELS = {
     },
     indexes: [{ name: 'idx_taller_tarifas_taller', columns: ['taller_id', 'activo'] }],
   },
+
+  canal_costos_config: {
+    table: 'canal_costos_config',
+    audit: true,
+    fields: {
+      canal: { type: 'TEXT', notNull: true, required: true, enum: ['web', 'mercadolibre', 'afiliados'] },
+      nombre: { type: 'TEXT', notNull: true, default: '' },
+      iibb_pct: { type: 'REAL', notNull: true, default: 0, min: 0 },
+      comision_pct: { type: 'REAL', notNull: true, default: 0, min: 0 },
+      financiacion_pct: { type: 'REAL', notNull: true, default: 0, min: 0 },
+      financiacion_json: { type: 'TEXT', notNull: true, default: '{}', trim: false },
+      adquisicion_pct: { type: 'REAL', notNull: true, default: 0, min: 0 },
+      adquisicion_fijo: { type: 'REAL', notNull: true, default: 0, min: 0 },
+      envio_fijo: { type: 'REAL', notNull: true, default: 0, min: 0 },
+      gestion_pct: { type: 'REAL', notNull: true, default: 0, min: 0 },
+      iva_deducciones_pct: { type: 'REAL', notNull: true, default: 21, min: 0 },
+      activo: { type: 'INTEGER', notNull: true, default: 1, boolean: true },
+    },
+    constraints: ['UNIQUE(empresa_id, canal)'],
+    indexes: [{ name: 'idx_canal_costos_canal', columns: ['empresa_id', 'canal', 'activo'] }],
+  },
 };
