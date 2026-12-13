@@ -649,7 +649,7 @@ export async function renderPlantillaFormView({ id } = {}) {
               label: 'Variante',
               type: 'readonly',
               nowrap: true,
-              render: (v) => `<strong>${esc(v.nombre)}</strong>`,
+              render: (v) => `${esc(v.nombre)}`,
             },
             {
               key: 'sku',

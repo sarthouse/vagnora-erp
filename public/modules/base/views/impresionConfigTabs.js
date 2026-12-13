@@ -144,7 +144,7 @@ export async function mountImpresorasTab(panelEl) {
       rows: impresoras || [],
       emptyText: 'No hay impresoras configuradas.',
       columns: [
-        { key: 'nombre', label: 'Nombre', render: (r) => `<strong>${esc(r.nombre)}</strong>${Number(r.es_default) ? ' <span class="badge badge-success">Default</span>' : ''}` },
+        { key: 'nombre', label: 'Nombre', render: (r) => `${esc(r.nombre)}${Number(r.es_default) ? ' <span class="badge badge-success">Default</span>' : ''}` },
         { key: 'rol', label: 'Rol' },
         { key: 'driver', label: 'Driver' },
         { key: 'lenguaje', label: 'Lenguaje', render: (r) => `<code>${esc(r.lenguaje)}</code>` },
@@ -276,7 +276,7 @@ export async function mountEtiquetasTab(panelEl) {
       rows: plantillas,
       emptyText: 'No hay plantillas personalizadas. Se usa el formato estándar 40x24mm 2 col.',
       columns: [
-        { key: 'nombre', label: 'Nombre', render: (r) => `<strong>${esc(r.nombre)}</strong>${Number(r.es_default) ? ' <span class="badge badge-success">Default</span>' : ''}` },
+        { key: 'nombre', label: 'Nombre', render: (r) => `${esc(r.nombre)}${Number(r.es_default) ? ' <span class="badge badge-success">Default</span>' : ''}` },
         { key: 'entidad', label: 'Entidad' },
         { key: 'medidas', label: 'Medidas', render: (r) => `${Number(r.ancho_mm)}x${Number(r.alto_mm)}mm · ${Number(r.columnas)} col` },
         { key: 'dpi', label: 'DPI' },

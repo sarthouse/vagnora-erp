@@ -74,7 +74,7 @@ export async function renderComercialReglasView({ embedded = false, container = 
         return true;
       },
       columns: [
-        { key: 'nombre', label: 'Nombre', type: 'text', parse: (v) => String(v || '').trim(), render: (e) => e.nombre ? `<strong>${esc(e.nombre)}</strong>` : '<span class="muted">Nuevo envío...</span>' },
+        { key: 'nombre', label: 'Nombre', type: 'text', parse: (v) => String(v || '').trim(), render: (e) => e.nombre ? `${esc(e.nombre)}` : '<span class="muted">Nuevo envío...</span>' },
         {
           key: 'proveedor_id',
           label: 'Proveedor (Transporte)',
@@ -209,7 +209,7 @@ export async function renderComercialReglasView({ embedded = false, container = 
         return true;
       },
       columns: [
-        { key: 'nombre', label: 'Nombre', type: 'text', parse: (v) => String(v || '').trim(), render: (r) => r.nombre ? `<strong>${esc(r.nombre)}</strong>` : '<span class="muted">Nuevo recargo...</span>' },
+        { key: 'nombre', label: 'Nombre', type: 'text', parse: (v) => String(v || '').trim(), render: (r) => r.nombre ? `${esc(r.nombre)}` : '<span class="muted">Nuevo recargo...</span>' },
         {
           key: 'tipo',
           label: 'Tipo',

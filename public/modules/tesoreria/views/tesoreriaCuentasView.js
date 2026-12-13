@@ -114,7 +114,7 @@ export async function renderTesoreriaCuentasView() {
           label: 'Cuenta',
           type: 'text',
           parse: (v) => String(v || '').trim(),
-          render: c => c.nombre ? `<strong>${esc(c.nombre)}</strong>` : '<span class="muted">Nueva cuenta...</span>',
+          render: c => c.nombre ? `${esc(c.nombre)}` : '<span class="muted">Nueva cuenta...</span>',
         },
         {
           key: 'tipo',

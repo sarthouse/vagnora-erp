@@ -269,7 +269,7 @@ export async function renderFlujoCajaView() {
               emptyText: 'No hay gastos o ingresos recurrentes configurados.',
               exportFilename: 'proyecciones_recurrentes.csv',
               columns: [
-                { label: 'Concepto', render: p => `<strong>${esc(p.concepto)}</strong>` },
+                { label: 'Concepto', render: p => `${esc(p.concepto)}` },
                 {
                   label: 'Tipo',
                   render: p => `<span class="badge ${p.tipo === TIPOS_FLUJO_CAJA.INGRESO ? 'badge-ok' : 'badge-warn'}">${p.tipo === TIPOS_FLUJO_CAJA.INGRESO ? 'Ingreso' : 'Egreso'}</span>`,

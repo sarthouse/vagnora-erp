@@ -425,7 +425,7 @@ export async function renderAfipConfigView() {
                   emptyText: 'Sin comprobantes recibidos para este estado.',
                   columns: [
                     { label: 'Fecha', render: r => esc(r.fecha_emision || '-') },
-                    { label: 'Comprobante', render: r => `<strong>${esc(r.tipo_codigo || '')}</strong> ${esc(String(r.punto_venta || 0).padStart(4, '0'))}-${esc(String(r.numero || 0).padStart(8, '0'))}` },
+                    { label: 'Comprobante', render: r => `${esc(r.tipo_codigo || '')} ${esc(String(r.punto_venta || 0).padStart(4, '0'))}-${esc(String(r.numero || 0).padStart(8, '0'))}` },
                     { label: 'Proveedor', render: r => `${esc(r.razon_social || '-')}<br><span class="muted text-xs">${esc(r.cuit_emisor || '')}</span>` },
                     { label: 'Total', align: 'right', render: r => fmtMoney(r.total) },
                     { label: 'IVA', align: 'right', render: r => fmtMoney(r.iva_total) },

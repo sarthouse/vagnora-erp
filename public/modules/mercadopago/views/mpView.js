@@ -595,7 +595,7 @@ export async function renderMpView() {
               {
                 label: 'Neto',
                 align: 'right',
-                render: r => `<strong>${esc(fmtSigned(r.monto_neto || 0))}</strong>${Number(r.es_historico) ? ' <span class="badge badge-muted">Histórico</span>' : ''}`,
+                render: r => `${esc(fmtSigned(r.monto_neto || 0))}${Number(r.es_historico) ? ' <span class="badge badge-muted">Histórico</span>' : ''}`,
               },
             ],
           });
@@ -780,7 +780,7 @@ export async function renderMpView() {
               selectable: false,
               emptyText: 'Sin pagos aprobados en el período.',
               columns: [
-                { label: 'Concepto', render: r => r.fuerte ? `<strong>${esc(r.concepto)}</strong>` : esc(r.concepto) },
+                { label: 'Concepto', render: r => r.fuerte ? `${esc(r.concepto)}` : esc(r.concepto) },
                 { label: 'Monto', align: 'right', render: r => r.fuerte ? `<strong>${fmtMoney(r.monto)}</strong>` : esc(fmtSigned(r.monto)) },
               ],
             });

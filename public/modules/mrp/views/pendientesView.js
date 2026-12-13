@@ -98,9 +98,9 @@ export async function renderPendientesView() {
     rows: ordenes,
     emptyText: 'No hay órdenes de producción activas.',
     columns: [
-      { label: 'Orden', render: o => `<a href="/ordenes/${o.id}" data-link class="link-primary"><strong>${esc(o.codigo)}</strong></a>` },
+      { label: 'Orden', render: o => `<a href="/ordenes/${o.id}" data-link class="link-primary">${esc(o.codigo)}</a>` },
       { label: 'Estado', render: o => badgeForEstado(o.estado) },
-      { label: 'Producto', render: o => `<strong>${esc(o.plantilla_nombre)}</strong>` },
+      { label: 'Producto', render: o => `${esc(o.plantilla_nombre)}` },
       { label: 'Inicio', key: 'fecha_inicio' },
       { label: 'Entrega Obj.', key: 'fecha_objetivo' },
       {

@@ -33,7 +33,7 @@ export async function renderTallerPortalView() {
           emptyText: 'No tenés etapas asignadas por el momento.',
           rows: etapas,
           columns: [
-            { key: 'orden_codigo', label: 'Orden', render: (e) => `<strong>${esc(e.orden_codigo || `#${e.orden_id}`)}</strong>` },
+            { key: 'orden_codigo', label: 'Orden', render: (e) => `${esc(e.orden_codigo || `#${e.orden_id}`)}` },
             { key: 'nombre', label: 'Etapa', render: (e) => `<strong>${esc(e.nombre)}</strong>${e.depende_de_nombre ? `<div class="muted text-sm">Depende de: ${esc(e.depende_de_nombre)}</div>` : ''}` },
             { key: 'estado', label: 'Estado', render: (e) => `<span class="badge ${e.estado === ESTADOS_ETAPA.COMPLETADA ? 'badge-ok' : e.estado === ESTADOS_ETAPA.TERMINADA ? 'badge-info' : e.estado === ESTADOS_ETAPA.EN_PROCESO ? 'badge-warn' : 'badge-muted'}">${esc(e.estado)}</span>` },
             { key: 'cantidad_objetivo', label: 'Objetivo', align: 'right', render: (e) => fmtNum(e.cantidad_objetivo || 0) },

@@ -125,7 +125,7 @@ export async function renderTesoreriaView() {
               selectable: false,
               emptyText: 'No hay cuentas de tesorería configuradas.',
               columns: [
-                { label: 'Cuenta', render: c => `<strong>${esc(c.nombre)}</strong>` },
+                { label: 'Cuenta', render: c => `${esc(c.nombre)}` },
                 { label: 'Tipo', render: c => `<span class="badge badge-muted">${esc(c.tipo)}</span>` },
                 { label: 'Moneda', render: c => esc(c.moneda || 'ARS') },
                 { label: 'Cuenta Contable', render: c => esc(c.plan_cuenta_codigo ? `${c.plan_cuenta_codigo} — ${c.plan_cuenta_nombre}` : '-') },
@@ -155,7 +155,7 @@ export async function renderTesoreriaView() {
               exportFilename: `cobros_${new Date().toISOString().slice(0, 10)}.csv`,
               columns: [
                 { label: 'Fecha', render: c => esc(c.fecha) },
-                { label: 'Comprobante', render: c => `<strong>${esc(c.numero || '#' + c.id)}</strong>` },
+                { label: 'Comprobante', render: c => `${esc(c.numero || '#' + c.id)}` },
                 { label: 'Cuenta', render: c => esc(c.cuenta_nombre || '-') },
                 {
                   label: 'Cliente / Contraparte',
@@ -239,7 +239,7 @@ export async function renderTesoreriaView() {
               exportFilename: `pagos_${new Date().toISOString().slice(0, 10)}.csv`,
               columns: [
                 { label: 'Fecha', render: p => esc(p.fecha) },
-                { label: 'Comprobante', render: p => `<strong>${esc(p.numero || '#' + p.id)}</strong>` },
+                { label: 'Comprobante', render: p => `${esc(p.numero || '#' + p.id)}` },
                 { label: 'Cuenta', render: p => esc(p.cuenta_nombre || '-') },
                 {
                   label: 'Proveedor / Categoría',
@@ -628,7 +628,7 @@ export async function renderPagosView() {
         ],
         columns: [
           { label: 'Fecha', render: p => esc(p.fecha) },
-          { label: 'Comprobante', render: p => `<strong>${esc(p.numero || '#' + p.id)}</strong>` },
+          { label: 'Comprobante', render: p => `${esc(p.numero || '#' + p.id)}` },
           { label: 'Estado', render: p => renderDocEstadoBadges(p) },
           { label: 'Cuenta', render: p => esc(p.cuenta_nombre || '-') },
           { label: 'Proveedor / Categoría', render: p => p.proveedor_id ? `<a href="/contactos/${p.proveedor_id}" data-link class="link-primary">${esc(p.proveedor_nombre || '-')}</a>` : esc(p.categoria_gasto || '-') },
@@ -922,7 +922,7 @@ export async function renderCobrosView() {
         ],
         columns: [
           { label: 'Fecha', render: c => esc(c.fecha) },
-          { label: 'Comprobante', render: c => `<strong>${esc(c.numero || '#' + c.id)}</strong>` },
+          { label: 'Comprobante', render: c => `${esc(c.numero || '#' + c.id)}` },
           { label: 'Estado', render: c => renderDocEstadoBadges(c) },
           { label: 'Cuenta', render: c => esc(c.cuenta_nombre || '-') },
           { label: 'Cliente / Contraparte', render: c => c.cliente_id ? `<a href="/contactos/${c.cliente_id}" data-link class="link-primary">${esc(c.cliente_nombre || '-')}</a>` : esc(c.proveedor_nombre || '-') },
@@ -1114,7 +1114,7 @@ function mountFacturasImputarBox(box, selectEl, dominio) {
         columns: [
           { label: 'Imputar', render: f => `<input type="checkbox" class="imp-chk" data-fid="${esc(f.id)}" />` },
           { label: 'Fecha', render: f => fmtDate(f.fecha) },
-          { label: 'Número', render: f => `<strong>${esc(f.numero || `#${f.id}`)}</strong>` },
+          { label: 'Número', render: f => `${esc(f.numero || `#${f.id}`)}` },
           { label: 'Total', align: 'right', render: f => fmtMoney(f.total) },
           { label: 'Pendiente', align: 'right', render: f => fmtMoney(f.pendiente) },
           { label: 'Monto a Imputar', align: 'right', render: f => `<input type="number" step="0.01" min="0" max="${esc(f.pendiente)}" class="imp-monto sx-b00f41" data-fid="${esc(f.id)}" value="${Number(f.pendiente).toFixed(2)}" disabled />` },

@@ -59,7 +59,7 @@ export async function renderContextTasksPanel(host, { entidadTipo, entidadId, ti
       rows: tareas || [],
       emptyText: 'Sin tareas vinculadas a este registro.',
       columns: [
-        { key: 'titulo', label: 'Tarea', render: (r) => `<strong>${esc(r.titulo)}</strong>` },
+        { key: 'titulo', label: 'Tarea', render: (r) => `${esc(r.titulo)}` },
         { key: 'responsable_nombre', label: 'Responsable' },
         { key: 'prioridad', label: 'Prioridad' },
         { key: 'fecha_vencimiento', label: 'Vence', render: (r) => r.fecha_vencimiento ? fmtDate(r.fecha_vencimiento) : '<span class="muted">-</span>' },

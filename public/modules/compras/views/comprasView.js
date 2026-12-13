@@ -220,7 +220,7 @@ export async function renderComprasView() {
         {
           label: 'Número',
           sortKey: 'numero',
-          render: c => `<a href="/compras/${c.id}" data-link class="link-primary"><strong>${esc(c.numero || '#' + c.id)}</strong></a>${c.clase_documento === CLASES_DOCUMENTO.NOTA_CREDITO ? ' <span class="badge badge-parcial">NC</span>' : c.clase_documento === CLASES_DOCUMENTO.NOTA_DEBITO ? ' <span class="badge badge-muted">ND</span>' : ''}`,
+          render: c => `<a href="/compras/${c.id}" data-link class="link-primary">${esc(c.numero || '#' + c.id)}</a>${c.clase_documento === CLASES_DOCUMENTO.NOTA_CREDITO ? ' <span class="badge badge-parcial">NC</span>' : c.clase_documento === CLASES_DOCUMENTO.NOTA_DEBITO ? ' <span class="badge badge-muted">ND</span>' : ''}`,
         },
         { label: 'Estado', sortKey: 'estado', render: c => renderDocEstadoBadges(c) },
         {

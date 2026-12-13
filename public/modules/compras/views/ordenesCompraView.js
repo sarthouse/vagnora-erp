@@ -70,7 +70,7 @@ export async function renderOrdenesCompraView() {
             {
               key: 'numero',
               label: 'Número',
-              render: o => `<a href="/ordenes-compra/${o.id}" data-link class="link-primary"><strong>${esc(o.numero)}</strong></a>`,
+              render: o => `<a href="/ordenes-compra/${o.id}" data-link class="link-primary">${esc(o.numero)}</a>`,
             },
             { key: 'fecha', label: 'Fecha', render: o => fmtDate(o.fecha) },
             { key: 'proveedor_nombre', label: 'Proveedor', render: o => esc(o.proveedor_nombre || '-') },

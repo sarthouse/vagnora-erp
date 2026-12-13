@@ -123,7 +123,7 @@ export async function renderTiposComprobanteView() {
                 rows,
                 emptyText: 'No hay tipos de comprobante que coincidan con el filtro.',
                 columns: [
-                  { key: 'code', label: 'Código', type: 'readonly', width: '90px', render: r => `<strong>${esc(r.code)}</strong>` },
+                  { key: 'code', label: 'Código', type: 'readonly', width: '90px', render: r => `${esc(r.code)}` },
                   { key: 'codigo_afip', label: 'AFIP', type: 'readonly', width: '65px', align: 'center', render: r => `<span class="badge badge-muted">${esc(r.codigo_afip || '-')}</span>` },
                   { key: 'nombre', label: 'Comprobante', type: 'readonly', render: r => `${esc(r.nombre)} <span class="muted text-xs">(${esc(r.grupo || '')})</span>` },
                   { key: 'letra', label: 'Letra', type: 'readonly', width: '60px', align: 'center', render: r => `<strong>${esc(r.letra)}</strong>` },
@@ -162,7 +162,7 @@ export async function renderTiposComprobanteView() {
                 rows: secuenciasGenerales,
                 emptyText: 'No hay secuencias generales configuradas.',
                 columns: [
-                  { key: 'codigo', label: 'Código', type: 'readonly', width: '140px', render: r => `<strong>${esc(r.codigo)}</strong>` },
+                  { key: 'codigo', label: 'Código', type: 'readonly', width: '140px', render: r => `${esc(r.codigo)}` },
                   { key: 'nombre', label: 'Nombre', type: 'text', editable: true },
                   {
                     key: 'dominio',

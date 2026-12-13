@@ -372,7 +372,7 @@ export async function renderOrdenCompraDetalleView({ id } = {}) {
                 }
                 l.precio_unitario = resolvedPrice;
               },
-              render: l => (l.producto_nombre ? `<strong>${esc(l.producto_nombre)}</strong>` : '<span class="muted">Seleccionar...</span>'),
+              render: l => (l.producto_nombre ? `${esc(l.producto_nombre)}` : '<span class="muted">Seleccionar...</span>'),
             },
             {
               key: 'descripcion',

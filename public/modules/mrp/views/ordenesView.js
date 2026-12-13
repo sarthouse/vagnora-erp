@@ -57,9 +57,9 @@ export async function renderOrdenesView() {
 
   const columns = [
     ...withCustomFieldColumns('ordenes_produccion', [
-      { label: 'Orden', render: op => `<a href="/ordenes/${op.id}" data-link class="link-primary"><strong>${esc(op.codigo)}</strong></a>` },
+      { label: 'Orden', render: op => `<a href="/ordenes/${op.id}" data-link class="link-primary">${esc(op.codigo)}</a>` },
       { label: 'Estado', render: op => renderDocEstadoBadges(op) },
-      { label: 'Producto', render: op => `<strong>${esc(op.plantilla_nombre)}</strong>` },
+      { label: 'Producto', render: op => `${esc(op.plantilla_nombre)}` },
       { label: 'Receta', render: op => esc(op.receta_nombre || 'Activa') },
       { label: 'Progreso Etapas', render: op => `<span class="badge badge-muted">${op.etapas_completadas} / ${op.etapas_total}</span>` },
       { label: 'Inicio', render: op => esc(op.fecha_inicio) },

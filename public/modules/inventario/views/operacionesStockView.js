@@ -250,7 +250,7 @@ export async function renderOperacionesStockView() {
         { label: 'Fecha', render: o => esc(o.fecha) },
         {
           label: 'Número',
-          render: o => `<a href="/operaciones-stock/${o.id}" data-link class="link-primary"><strong>${esc(o.numero || '#' + o.id)}</strong></a>`,
+          render: o => `<a href="/operaciones-stock/${o.id}" data-link class="link-primary">${esc(o.numero || '#' + o.id)}</a>`,
         },
         { label: 'Estado', render: o => renderDocEstadoBadges(o) },
         { label: 'Tipo', render: o => renderTipoBadge(o.tipo) },
@@ -1099,7 +1099,7 @@ export async function renderOperacionStockDetalleView({ id }) {
             compact: true,
             showDirty: false,
             columns: [
-              { key: 'item_nombre', label: 'Producto', type: 'readonly', render: (l) => `<strong>${esc(l.item_nombre || l.descripcion || '-')}</strong>` },
+              { key: 'item_nombre', label: 'Producto', type: 'readonly', render: (l) => `${esc(l.item_nombre || l.descripcion || '-')}` },
               { key: 'sku', label: 'SKU', type: 'readonly', nowrap: true, render: (l) => `<span class="muted">${esc(l.sku || '-')}</span>` },
               { key: 'lote_edit', label: 'Lote', type: 'text', render: (l) => l.lote_edit ? `<code>${esc(l.lote_edit)}</code>` : '<span class="muted">-</span>' },
               ...(op.tipo === TIPOS_OPERACION_STOCK.AJUSTE ? [{
@@ -1129,7 +1129,7 @@ export async function renderOperacionStockDetalleView({ id }) {
           paginate: false,
           emptyText: 'Sin líneas registradas.',
           columns: [
-            { label: 'Producto', render: l => `<strong>${esc(l.item_nombre || l.descripcion || '-')}</strong>` },
+            { label: 'Producto', render: l => `${esc(l.item_nombre || l.descripcion || '-')}` },
             { label: 'SKU', render: l => `<span class="muted">${esc(l.sku || '-')}</span>` },
             { label: 'Lote', render: l => (l.lote_codigo || l.lote) ? `<span class="badge badge-muted">${esc(l.lote_codigo || l.lote)}</span>` : '<span class="muted">-</span>' },
             ...(op.tipo === TIPOS_OPERACION_STOCK.AJUSTE ? [{

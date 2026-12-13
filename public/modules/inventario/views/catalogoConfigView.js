@@ -394,7 +394,7 @@ export async function renderUnidadesView() {
         key: 'grupo',
         label: 'Categoría',
         nowrap: true,
-        render: (r) => `<strong>${esc(r.grupo)}</strong> <span class="badge badge-muted">${r.list.length}</span>`,
+        render: (r) => `${esc(r.grupo)} <span class="badge badge-muted">${r.list.length}</span>`,
       },
       {
         key: 'unidades',
@@ -534,7 +534,7 @@ export async function renderUbicacionesView() {
         type: 'text',
         editable: (u) => !(u.es_sistema || u.es_default),
         parse: (v) => String(v || '').trim(),
-        render: (u) => u.nombre ? `<strong>${esc(u.nombre)}</strong>` : '<span class="muted">Nueva ubicación...</span>',
+        render: (u) => u.nombre ? `${esc(u.nombre)}` : '<span class="muted">Nueva ubicación...</span>',
       },
       {
         key: 'tipo',

@@ -84,7 +84,7 @@ export async function renderNotasAjusteView({ dominio = 'ventas', clase = CLASES
         rows: notas || [],
         emptyText: isNC ? 'No hay Notas de Crédito registradas.' : 'No hay Notas de Débito registradas.',
         columns: [
-          { label: 'Número', render: r => `<a href="${basePath}/${r.id}" data-link class="link-primary"><strong>${esc(r.numero || '#' + r.id)}</strong></a>` },
+          { label: 'Número', render: r => `<a href="${basePath}/${r.id}" data-link class="link-primary">${esc(r.numero || '#' + r.id)}</a>` },
           { label: 'Tipo', render: r => `<span class="badge badge-muted">${esc(r.tipo_comprobante)}</span>` },
           { label: 'Fecha', render: r => fmtDate(r.fecha) },
           { label: isVentas ? 'Cliente' : 'Proveedor', render: r => esc(r.cliente_nombre || r.proveedor_nombre || r.contacto_nombre || '-') },

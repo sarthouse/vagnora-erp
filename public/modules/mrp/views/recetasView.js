@@ -52,7 +52,7 @@ export async function renderRecetasView() {
       columns: [
         {
           label: 'Receta',
-          render: r => `<a href="/recetas/${r.id}" data-link class="link-primary"><strong>${esc(r.nombre)}</strong></a>`,
+          render: r => `<a href="/recetas/${r.id}" data-link class="link-primary">${esc(r.nombre)}</a>`,
         },
         {
           label: 'Estado',
@@ -62,7 +62,7 @@ export async function renderRecetasView() {
         },
         {
           label: 'Producto',
-          render: r => `<a href="/plantillas/${r.plantilla_id}" data-link class="link-primary"><strong>${esc(r.plantilla_nombre)}</strong></a>`,
+          render: r => `<a href="/plantillas/${r.plantilla_id}" data-link class="link-primary">${esc(r.plantilla_nombre)}</a>`,
         },
         { label: 'Referencia', render: r => esc(r.referencia || '-') },
         { label: 'Insumos', align: 'right', key: 'lineas_count' },

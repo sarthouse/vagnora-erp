@@ -234,7 +234,7 @@ async function renderApiKeysTab(container, allPerms) {
     emptyText: 'No hay API Keys creadas todavía.',
     selectable: false,
     columns: [
-      { key: 'nombre', label: 'Nombre', render: r => `<strong>${esc(r.nombre)}</strong>` },
+      { key: 'nombre', label: 'Nombre', render: r => `${esc(r.nombre)}` },
       { key: 'usuario_nombre', label: 'Usuario', render: r => r.usuario_nombre ? `${esc(r.usuario_nombre)} <span class="muted">(${esc(r.usuario_username || '')})</span>` : '<span class="muted">Sin asignar</span>' },
       { key: 'key_prefix', label: 'Prefijo', render: r => `<code>${esc(r.key_prefix)}...</code>` },
       { key: 'permisos', label: 'Permisos', render: r => (r.permisos || []).map(p => `<span class="badge badge-muted">${esc(p)}</span>`).join(' ') },
@@ -439,7 +439,7 @@ async function renderWebhooksTab(container, allEvents) {
     emptyText: 'No hay webhooks configurados.',
     selectable: false,
     columns: [
-      { key: 'nombre', label: 'Nombre', render: r => `<strong>${esc(r.nombre)}</strong>` },
+      { key: 'nombre', label: 'Nombre', render: r => `${esc(r.nombre)}` },
       { key: 'url', label: 'URL', render: r => `<code>${esc(r.url)}</code>` },
       { key: 'eventos', label: 'Eventos', render: r => (r.eventos || []).map(e => `<span class="badge badge-muted">${esc(e)}</span>`).join(' ') },
       { key: 'secret_masked', label: 'Secreto', render: r => `<code>${esc(r.secret_masked || '-')}</code>` },

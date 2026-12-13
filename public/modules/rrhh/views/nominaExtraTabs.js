@@ -120,7 +120,7 @@ export async function mountAusenciasExtraSection(hostEl, { empleados = [] } = {}
         rows: saldos || [],
         emptyText: `No hay asignaciones cargadas para ${anioActual}. Podés generar automáticamente las vacaciones LCT.`,
         columns: [
-          { key: 'empleado_nombre_completo', label: 'Empleado', render: (r) => `<strong>${esc(r.empleado_nombre_completo)}</strong>` },
+          { key: 'empleado_nombre_completo', label: 'Empleado', render: (r) => `${esc(r.empleado_nombre_completo)}` },
           { key: 'anio', label: 'Año' },
           { key: 'tipo', label: 'Tipo' },
           { key: 'dias_asignados', label: 'Asignados', align: 'right' },
@@ -161,7 +161,7 @@ export async function mountAusenciasExtraSection(hostEl, { empleados = [] } = {}
         emptyText: 'Sin feriados registrados en este mes.',
         columns: [
           { key: 'fecha', label: 'Fecha Feriado', render: (r) => fmtDate(r.fecha) },
-          { key: 'nombre', label: 'Descripción', render: (r) => `<strong>${esc(r.nombre)}</strong>` },
+          { key: 'nombre', label: 'Descripción', render: (r) => `${esc(r.nombre)}` },
           { key: 'tipo', label: 'Tipo', render: (r) => `<span class="badge badge-muted">${esc(r.tipo)}</span>` },
         ],
       });
@@ -170,7 +170,7 @@ export async function mountAusenciasExtraSection(hostEl, { empleados = [] } = {}
         rows: cal.licencias || [],
         emptyText: 'No hay ausencias ni vacaciones superpuestas en este mes.',
         columns: [
-          { key: 'empleado_nombre_completo', label: 'Empleado', render: (r) => `<strong>${esc(r.empleado_nombre_completo)}</strong>` },
+          { key: 'empleado_nombre_completo', label: 'Empleado', render: (r) => `${esc(r.empleado_nombre_completo)}` },
           { key: 'sector', label: 'Sector' },
           { key: 'tipo', label: 'Tipo' },
           { key: 'fecha_desde', label: 'Desde', render: (r) => fmtDate(r.fecha_desde) },
@@ -220,7 +220,7 @@ export async function mountAusenciasExtraSection(hostEl, { empleados = [] } = {}
       emptyText: 'No hay feriados cargados.',
       columns: [
         { key: 'fecha', label: 'Fecha', render: (r) => fmtDate(r.fecha) },
-        { key: 'nombre', label: 'Nombre', render: (r) => `<strong>${esc(r.nombre)}</strong>` },
+        { key: 'nombre', label: 'Nombre', render: (r) => `${esc(r.nombre)}` },
         { key: 'tipo', label: 'Tipo' },
       ],
       actions: [
@@ -318,7 +318,7 @@ export async function mountEntradasTrabajoSection(hostEl, { empleados = [] } = {
       columns: [
         { key: 'periodo', label: 'Período', render: (r) => `<code>${esc(r.periodo)}</code>` },
         { key: 'fecha', label: 'Fecha', render: (r) => fmtDate(r.fecha) },
-        { key: 'empleado_nombre_completo', label: 'Empleado', render: (r) => `<strong>${esc(r.empleado_nombre_completo)}</strong>` },
+        { key: 'empleado_nombre_completo', label: 'Empleado', render: (r) => `${esc(r.empleado_nombre_completo)}` },
         { key: 'tipo', label: 'Tipo', render: (r) => esc(TIPO_ENTRADA_LABELS[r.tipo] || r.tipo) },
         { key: 'cantidad', label: 'Cant.', align: 'right' },
         { key: 'importe_override', label: 'Importe Fijo', align: 'right', render: (r) => Number(r.importe_override) > 0 ? fmtMoney(r.importe_override) : '<span class="muted">Auto</span>' },

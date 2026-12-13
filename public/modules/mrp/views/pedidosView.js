@@ -113,7 +113,7 @@ export async function renderPedidosView() {
     columns: [
       { label: 'Pedido #', render: p => `<a href="/pedidos/${p.id}" data-link class="link-primary"><strong>#${p.pedido}</strong></a>` },
       { label: 'Estado', render: p => renderDocEstadoBadges(p) },
-      { label: 'Producto', render: p => `<strong>${esc(p.plantilla_nombre)}</strong>` },
+      { label: 'Producto', render: p => `${esc(p.plantilla_nombre)}` },
       { label: 'Cliente', render: p => esc(p.contacto_nombre || '-') },
       { label: 'Fecha', render: p => esc(p.fecha || '-') },
       { label: 'Entrega Est.', render: p => esc(p.fecha_est || '-') },

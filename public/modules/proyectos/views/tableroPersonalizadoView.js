@@ -268,7 +268,7 @@ export async function renderTableroPersonalizadoView() {
                   emptyText: 'Sin tareas pendientes.',
                   rows: activas,
                   columns: [
-                    { key: 'titulo', label: 'Tarea', render: (r) => `<strong>${esc(r.titulo)}</strong>` },
+                    { key: 'titulo', label: 'Tarea', render: (r) => `${esc(r.titulo)}` },
                     { key: 'estado', label: 'Estado' },
                     { key: 'responsable_nombre', label: 'Responsable' },
                     { key: 'fecha_vencimiento', label: 'Vence', render: (r) => (r.fecha_vencimiento ? fmtDate(r.fecha_vencimiento) : '-') },

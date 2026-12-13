@@ -382,7 +382,7 @@ export async function renderInventarioView() {
       ],
       columns: [
         { label: 'Ubicación', render: q => `<span class="badge badge-muted">${esc(q.ubicacion_nombre)}</span>` },
-        { label: 'Producto / Material', render: q => `<strong>${esc(q.item_nombre)}</strong>` },
+        { label: 'Producto / Material', render: q => `${esc(q.item_nombre)}` },
         { label: 'Lote', render: q => `<span class="muted">${esc(q.lote || '—')}</span>` },
         {
           label: 'Vencimiento',
@@ -418,7 +418,7 @@ export async function renderInventarioView() {
       columns: [
         { label: 'Fecha', render: m => esc(m.fecha) },
         { label: 'Movimiento', render: m => MOV_LABEL[m.tipo] || esc(m.tipo) },
-        { label: 'Producto', render: m => `<strong>${esc(m.componente_nombre)}</strong>` },
+        { label: 'Producto', render: m => `${esc(m.componente_nombre)}` },
         {
           label: 'Ubicación',
           render: m => m.tipo === 'transferencia'

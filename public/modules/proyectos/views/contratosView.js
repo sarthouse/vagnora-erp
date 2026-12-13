@@ -348,7 +348,7 @@ export async function renderContratosView() {
               rows: contratos,
               onRowClick: (c) => navigate(`/proyectos/contratos/${c.id}`),
               columns: [
-                { key: 'numero', label: 'Número', render: (c) => `<a href="/proyectos/contratos/${c.id}" data-link class="link-primary"><strong>${esc(c.numero)}</strong></a>` },
+                { key: 'numero', label: 'Número', render: (c) => `<a href="/proyectos/contratos/${c.id}" data-link class="link-primary">${esc(c.numero)}</a>` },
                 { key: 'titulo', label: 'Contrato', render: (c) => `<a href="/proyectos/contratos/${c.id}" data-link class="link-primary"><strong>${esc(c.titulo)}</strong></a>${c.contacto_nombre ? `<div class="muted">${esc(c.contacto_nombre)}</div>` : ''}` },
                 { key: 'estado', label: 'Estado', render: (c) => `<span class="badge ${ESTADO_BADGE[c.estado] || 'badge-muted'}">${esc(c.estado)}</span>` },
                 { key: 'fecha_fin', label: 'Vence', render: (c) => (c.fecha_fin ? fmtDate(c.fecha_fin) : '-') },
@@ -397,7 +397,7 @@ export async function renderContratosView() {
               rows: plantillas,
               onRowClick: (p) => navigate(`/proyectos/plantillas/${p.id}`),
               columns: [
-                { key: 'nombre', label: 'Nombre', render: (p) => `<a href="/proyectos/plantillas/${p.id}" data-link class="link-primary"><strong>${esc(p.nombre)}</strong></a>` },
+                { key: 'nombre', label: 'Nombre', render: (p) => `<a href="/proyectos/plantillas/${p.id}" data-link class="link-primary">${esc(p.nombre)}</a>` },
                 { key: 'tipo_documento', label: 'Tipo' },
                 { key: 'clausulas_ids', label: 'Cláusulas', align: 'right', render: (p) => String(p.clausulas_ids?.length || 0) },
                 {

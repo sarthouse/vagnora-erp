@@ -146,7 +146,7 @@ export async function renderCrmAnalyticsView() {
           rows: rfmRows,
           emptyText: 'Sin clientes con ventas confirmadas.',
           columns: [
-            { label: 'Cliente', render: (r) => `<a href="/contactos/${r.contacto_id}" data-link class="link-primary"><strong>${esc(r.nombre)}</strong></a>` },
+            { label: 'Cliente', render: (r) => `<a href="/contactos/${r.contacto_id}" data-link class="link-primary">${esc(r.nombre)}</a>` },
             { label: 'Segmento', render: (r) => `<span class="badge ${r.segmento === 'VIP' || r.segmento === 'Frecuente' ? 'badge-ok' : (r.segmento === 'En Riesgo' ? 'badge-danger' : 'badge-muted')}">${esc(r.segmento)}</span>` },
             { label: 'Recencia (días)', align: 'right', render: (r) => String(r.recencia_dias) },
             { label: 'Frecuencia', align: 'right', render: (r) => String(r.frecuencia) },

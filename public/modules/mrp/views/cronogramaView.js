@@ -60,7 +60,7 @@ export async function renderCronogramaView() {
       { label: 'Urgencia', render: c => urgBadge(c.urgencia) },
       { label: 'Fecha Compra Óptima', render: c => `<strong>${esc(c.fecha_compra_optima)}</strong>` },
       { label: 'Lead Time', render: c => `${c.lead_time_dias} días` },
-      { label: 'Producto', render: c => `<strong>${esc(c.producto_nombre)}</strong>` },
+      { label: 'Producto', render: c => `${esc(c.producto_nombre)}` },
       { label: 'Proveedor', render: c => esc(c.proveedor_nombre || '-') },
       { label: 'Orígenes', render: c => (c.origenes || []).map(o => `<span class="badge badge-muted sx-4aa43e">${esc(o)}</span>`).join('') },
       { label: 'Demanda OPs', align: 'right', render: c => `${fmtNum(c.demanda_ordenes)} ${esc(c.udm)}` },
@@ -87,7 +87,7 @@ export async function renderCronogramaView() {
           <div class="muted sx-978ebc">${esc(r.etapa)}</div>
         `,
       },
-      { label: 'Producto', render: r => `<strong>${esc(r.producto_nombre)}</strong>` },
+      { label: 'Producto', render: r => `${esc(r.producto_nombre)}` },
       { label: 'Proveedor', render: r => esc(r.proveedor_nombre || '-') },
       { label: 'Req.', align: 'right', render: r => `${fmtNum(r.cantidad_necesaria)} ${esc(r.udm)}` },
       { label: 'Disponible', align: 'right', render: r => fmtNum(r.stock_disponible) },

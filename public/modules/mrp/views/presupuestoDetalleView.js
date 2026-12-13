@@ -85,7 +85,7 @@ export async function renderPresupuestoDetalleView(container, params) {
         paginate: false,
         emptyText: 'Sin insumos en el presupuesto.',
         columns: [
-          { label: 'Producto', render: it => `<strong>${esc(it.nombre)}</strong>`, sum: () => '<strong>Total</strong>' },
+          { label: 'Producto', render: it => `${esc(it.nombre)}`, sum: () => '<strong>Total</strong>' },
           { label: 'Categoría', render: it => esc(it.categoria) },
           { label: 'Proveedor', render: it => esc(it.proveedor_nombre || '-') },
           { label: 'Precio Unit.', align: 'right', render: it => fmtMoney(it.precio_unitario) },

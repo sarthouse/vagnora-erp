@@ -67,7 +67,7 @@ export async function renderHojasView() {
             {
               key: 'nombre',
               label: 'Hoja',
-              render: (h) => `<a href="/proyectos/hojas/${h.id}" data-link class="link-primary"><strong>${esc(h.nombre)}</strong></a>${h.proyecto_nombre ? `<div class="muted">${esc(h.proyecto_codigo)} · ${esc(h.proyecto_nombre)}</div>` : ''}`,
+              render: (h) => `<a href="/proyectos/hojas/${h.id}" data-link class="link-primary">${esc(h.nombre)}</a>${h.proyecto_nombre ? `<div class="muted">${esc(h.proyecto_codigo)} · ${esc(h.proyecto_nombre)}</div>` : ''}`,
             },
             { key: 'columnas', label: 'Columnas', align: 'right', render: (h) => String(h.columnas?.length || 0) },
             { key: 'filas', label: 'Filas', align: 'right', render: (h) => String(h.filas?.length || 0) },

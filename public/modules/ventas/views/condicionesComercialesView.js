@@ -309,7 +309,7 @@ export async function renderCondicionesComercialesView() {
                   it.precio_catalogo = p?.precio || 0;
                   if (it.producto_id) { it.plantilla_id = null; it.plantilla_nombre = ''; }
                 },
-                render: (it) => it.producto_id ? `<strong>${esc(it.producto_nombre)}</strong>` : '<span class="muted">-</span>',
+                render: (it) => it.producto_id ? `${esc(it.producto_nombre)}` : '<span class="muted">-</span>',
               },
               {
                 key: 'plantilla_id',
@@ -424,7 +424,7 @@ export async function renderCondicionesComercialesView() {
                   t.contacto_id = pr?.id ? Number(pr.id) : null;
                   t.proveedor_nombre = pr?.nombre || '';
                 },
-                render: (t) => t.contacto_id ? `<strong>${esc(t.proveedor_nombre)}</strong>` : '<span class="muted">Elegir proveedor...</span>',
+                render: (t) => t.contacto_id ? `${esc(t.proveedor_nombre)}` : '<span class="muted">Elegir proveedor...</span>',
               },
               {
                 key: 'plantilla_id',

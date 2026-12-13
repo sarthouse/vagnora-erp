@@ -157,7 +157,7 @@ export async function renderActivosFijosView() {
               label: 'Nombre del Bien',
               type: 'text',
               editable: a => a.estado !== 'Dado de Baja',
-              render: a => (a.nombre ? `<strong>${esc(a.nombre)}</strong>` : '<span class="muted">Nuevo activo fijo...</span>'),
+              render: a => (a.nombre ? `${esc(a.nombre)}` : '<span class="muted">Nuevo activo fijo...</span>'),
             },
             {
               key: 'categoria',

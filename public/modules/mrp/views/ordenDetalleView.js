@@ -135,7 +135,7 @@ export async function renderOrdenDetalleView({ id }) {
                 paginate: false,
                 emptyText: 'Sin líneas.',
                 columns: [
-                  { label: 'Producto', render: l => `<strong>${esc(l.producto_nombre || l.combinacion || l.sku)}</strong>` },
+                  { label: 'Producto', render: l => `${esc(l.producto_nombre || l.combinacion || l.sku)}` },
                   { label: 'Planificado', align: 'right', render: l => `<span class="muted">${fmtNum(l.cantidad)}</span>` },
                   { label: 'Ingresado', align: 'right', render: l => `<span class="muted">${fmtNum(l.cantidad_ingresada || 0)}</span>` },
                   { label: 'Pendiente', align: 'right', render: l => `<strong>${fmtNum(l.cantidad_pendiente ?? l.cantidad)}</strong>` },
@@ -294,7 +294,7 @@ export async function renderOrdenDetalleView({ id }) {
       }
 
       const cantCols = [
-        { label: 'Concepto', render: r => `<strong>${esc(r.concepto)}</strong>` },
+        { label: 'Concepto', render: r => `${esc(r.concepto)}` },
         ...(lineas || []).map((l, idx) => ({
           label: l.combinacion || l.sku || l.producto_nombre,
           align: 'right',
@@ -334,7 +334,7 @@ export async function renderOrdenDetalleView({ id }) {
         emptyText: 'No hay insumos asociados a la receta de esta orden.',
         columns: [
           { label: 'Etapa', render: c => `<span class="badge badge-muted">${esc(c.etapa_nombre)}</span>` },
-          { label: 'Producto / Insumo', render: c => `<strong>${esc(c.producto_nombre)}</strong>` },
+          { label: 'Producto / Insumo', render: c => `${esc(c.producto_nombre)}` },
           { label: 'Tipo', render: c => badgeForTipo(c.producto_tipo) },
           { label: 'Proveedor', render: c => esc(c.proveedor_nombre || '-') },
           { label: 'Requerido', align: 'right', render: c => `<strong>${fmtNum(c.cantidad_requerida)} ${esc(c.udm)}</strong>` },
@@ -349,7 +349,7 @@ export async function renderOrdenDetalleView({ id }) {
         emptyText: 'Todavía no se generaron movimientos de stock para esta orden.',
         columns: [
           { label: 'Fecha', render: m => esc(m.fecha) },
-          { label: 'Producto', render: m => `<strong>${esc(m.producto_nombre)}</strong>` },
+          { label: 'Producto', render: m => `${esc(m.producto_nombre)}` },
           { label: 'Cantidad', align: 'right', render: m => `${fmtNum(m.cantidad)} ${esc(m.udm)}` },
           { label: 'Stock Resultante', align: 'right', render: m => `${fmtNum(m.stock_resultante)} ${esc(m.udm)}` },
           { label: 'Nota', render: m => `<span class="muted">${esc(m.nota || '-')}</span>` },

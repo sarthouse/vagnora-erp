@@ -102,7 +102,7 @@ export function renderComboFlowChart(container, {
       ${title ? `
         <div class="ve-chart-head">
           <div>
-            <strong>${esc(title)}</strong>
+            ${esc(title)}
             ${subtitle ? `<div class="muted sx-6b9c17">${esc(subtitle)}</div>` : ''}
           </div>
           <div class="ve-chart-legend">
@@ -271,7 +271,7 @@ export function renderGroupedBarsChart(container, {
       <div class="ve-chart-head">
         ${(title || subtitle) ? `
         <div>
-          ${title ? `<strong>${esc(title)}</strong>` : ''}
+          ${title ? `${esc(title)}` : ''}
           ${subtitle ? `<div class="muted sx-6b9c17">${esc(subtitle)}</div>` : ''}
         </div>` : '<div></div>'}
         <div class="ve-chart-legend">${legendHtml}</div>

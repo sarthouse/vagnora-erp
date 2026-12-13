@@ -455,7 +455,7 @@ export function mountGlobalImpuestosSection(hostEl, {
             onSyncHeader?.();
             applyImpConfigToRow(row, cfg);
           },
-          render: imp => (imp.nombre ? `<strong>${esc(imp.nombre)}</strong>` : '<span class="muted">Elegir percepción o impuesto...</span>'),
+          render: imp => (imp.nombre ? `${esc(imp.nombre)}` : '<span class="muted">Elegir percepción o impuesto...</span>'),
         },
         {
           key: 'tipo',
@@ -590,7 +590,7 @@ export function renderComprobantePagosCobrosTable(hostEl, {
     emptyText,
     columns: [
       { label: 'Fecha', render: r => esc(r.fecha) },
-      { label: 'Comprobante', render: r => `<strong>${esc(r.numero || `#${r.id}`)}</strong>` },
+      { label: 'Comprobante', render: r => `${esc(r.numero || `#${r.id}`)}` },
       { label: 'Cuenta', render: r => esc(r.cuenta_nombre || '-') },
       { label: 'Método', render: r => esc(r.metodo) },
       { label: 'Monto', align: 'right', render: r => `<strong>${fmtMoney(r.monto)}</strong>` },

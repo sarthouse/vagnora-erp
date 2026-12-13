@@ -220,7 +220,7 @@ export async function renderPedidoDetalleView({ id }) {
             key: 'producto_nombre',
             label: 'Producto',
             type: 'readonly',
-            render: (l) => `<strong>${esc(l.combinacion || l.sku || l.producto_nombre)}</strong>`,
+            render: (l) => `${esc(l.combinacion || l.sku || l.producto_nombre)}`,
           },
           {
             key: 'cantidad',
@@ -265,7 +265,7 @@ export async function renderPedidoDetalleView({ id }) {
               ? '<span class="badge badge-ok">Sí</span>'
               : '<span class="muted">No</span>',
           },
-          { key: 'nombre', label: 'Producto / Insumo', type: 'readonly', render: (item) => `<strong>${esc(item.nombre)}</strong>` },
+          { key: 'nombre', label: 'Producto / Insumo', type: 'readonly', render: (item) => `${esc(item.nombre)}` },
           { key: 'tipo', label: 'Tipo', type: 'readonly', render: (item) => badgeForTipo(item.tipo) },
           { key: 'categoria', label: 'Categoría', type: 'readonly', render: (item) => `<span class="badge badge-muted">${esc(item.categoria)}</span>` },
           { key: 'proveedor_nombre', label: 'Proveedor', type: 'readonly', render: (item) => esc(item.proveedor_nombre || '-') },

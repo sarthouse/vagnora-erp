@@ -404,7 +404,7 @@ export function openTourCenter() {
                     <div class="vng-tour-card">
                       <div class="vng-tour-card-info">
                         <div class="vng-tour-card-top">
-                          <strong>${esc(t.title)}</strong>
+                          ${esc(t.title)}
                           <span class="${statusCls}">${esc(statusLabel)}</span>
                         </div>
                         <p class="muted">${esc(t.description)}</p>

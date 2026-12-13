@@ -166,7 +166,7 @@ export async function renderLibroDiarioView() {
           emptyText: 'Sin asientos registrados en el período.',
           columns: [
             { label: 'Fecha', render: a => esc(a.fecha) },
-            { label: 'Número', render: a => `<strong>${esc(a.numero || `#${a.id}`)}</strong>` },
+            { label: 'Número', render: a => `${esc(a.numero || `#${a.id}`)}` },
             { label: 'Diario', render: a => `<span class="badge badge-muted">${esc(a.diario_codigo || a.tipo_origen)}</span>` },
             { label: 'Concepto', render: a => esc(a.concepto) },
             {
@@ -627,7 +627,7 @@ export async function renderBalanceResultadosView() {
     renderDataTable(root.querySelector('#br-balance'), {
       emptyText: 'Sin movimientos contables en el período.',
       columns: [
-        { label: 'Código', render: r => `<strong>${esc(r.codigo || '-')}</strong>` },
+        { label: 'Código', render: r => `${esc(r.codigo || '-')}` },
         { label: 'Cuenta', key: 'nombre' },
         { label: 'Tipo', render: r => `<span class="badge badge-muted">${esc(r.tipo || 'otra')}</span>` },
         { label: 'Suma Debe', align: 'right', render: r => fmtMoney(r.total_debe) },
@@ -783,7 +783,7 @@ export async function renderPlanCuentasView() {
           type: 'text',
           nowrap: true,
           parse: v => String(v || '').trim(),
-          render: r => (r.codigo ? `<strong>${esc(r.codigo)}</strong>` : '<span class="muted">Ej: 5.2.08</span>'),
+          render: r => (r.codigo ? `${esc(r.codigo)}` : '<span class="muted">Ej: 5.2.08</span>'),
         },
         {
           key: 'nombre',
@@ -946,7 +946,7 @@ export async function renderPlanCuentasView() {
           type: 'text',
           nowrap: true,
           parse: v => String(v || '').trim(),
-          render: r => (r.codigo ? `<strong>${esc(r.codigo)}</strong>` : '<span class="muted">Ej: VTA-A</span>'),
+          render: r => (r.codigo ? `${esc(r.codigo)}` : '<span class="muted">Ej: VTA-A</span>'),
         },
         {
           key: 'nombre',

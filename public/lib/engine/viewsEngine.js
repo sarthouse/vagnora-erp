@@ -127,7 +127,7 @@ export function renderHierarchyTree(container, {
       if (q && !visibleIds.has(id)) return '';
       seen.add(id);
       const kids = (childrenMap.get(id) || []).filter(k => !q || visibleIds.has(String(k[idKey])));
-      const body = renderNode ? renderNode(node, kids, depth) : `<strong>${esc(node.nombre ?? id)}</strong>`;
+      const body = renderNode ? renderNode(node, kids, depth) : `${esc(node.nombre ?? id)}`;
       const addBtn = onAddChild
         ? `<button type="button" class="btn btn-sm" data-tree-add-child="${esc(id)}">${esc(addChildLabel)}</button>`
         : '';
@@ -217,7 +217,7 @@ export function renderKanbanBoard(container, {
               ${items.length
                 ? items.map(r => `
                   <div class="ve-kanban-card" ${onMove ? 'draggable="true"' : ''} data-kanban-id="${esc(r[idKey])}" data-kanban-from="${esc(colId)}">
-                    ${renderCard ? renderCard(r) : `<strong>${esc(r.nombre || r.codigo || r[idKey])}</strong>`}
+                    ${renderCard ? renderCard(r) : `${esc(r.nombre || r.codigo || r[idKey])}`}
                   </div>
                 `).join('')
                 : `<div class="muted sx-46d9e5">${esc(emptyText)}</div>`}
@@ -392,7 +392,7 @@ export function renderGanttChart(container, {
                     <div class="ve-gantt-info-main">
                       ${item.subs.length ? `<button type="button" class="ve-gantt-toggle" data-gantt-toggle="${idx}" title="Mostrar/ocultar etapas">▾</button>` : '<span class="sx-bf3efd"></span>'}
                       <div class="ve-gantt-info-text">
-                        ${labelRender ? labelRender(r) : `<strong>${esc(r.codigo || r.nombre)}</strong>`}
+                        ${labelRender ? labelRender(r) : `${esc(r.codigo || r.nombre)}`}
                       </div>
                     </div>
                   </div>

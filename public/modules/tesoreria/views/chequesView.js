@@ -126,7 +126,7 @@ export async function renderChequesView() {
           },
           {
             label: 'N° / Banco',
-            render: c => `<strong>${esc(c.numero)}</strong>${c.banco ? `<div class="muted sx-978ebc">${esc(c.banco)}</div>` : ''}`,
+            render: c => `${esc(c.numero)}${c.banco ? `<div class="muted sx-978ebc">${esc(c.banco)}</div>` : ''}`,
           },
           {
             label: 'Librador / Contraparte',

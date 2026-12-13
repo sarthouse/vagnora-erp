@@ -173,7 +173,7 @@ export async function renderVentasView() {
         {
           label: 'Número',
           sortKey: 'numero',
-          render: v => `<a href="/ventas/${v.id}" data-link class="link-primary"><strong>${esc(v.numero || '#' + v.id)}</strong></a>${v.clase_documento === CLASES_DOCUMENTO.NOTA_CREDITO ? ' <span class="badge badge-parcial">NC</span>' : v.clase_documento === CLASES_DOCUMENTO.NOTA_DEBITO ? ' <span class="badge badge-muted">ND</span>' : ''}`,
+          render: v => `<a href="/ventas/${v.id}" data-link class="link-primary">${esc(v.numero || '#' + v.id)}</a>${v.clase_documento === CLASES_DOCUMENTO.NOTA_CREDITO ? ' <span class="badge badge-parcial">NC</span>' : v.clase_documento === CLASES_DOCUMENTO.NOTA_DEBITO ? ' <span class="badge badge-muted">ND</span>' : ''}`,
         },
         { label: 'Estado', sortKey: 'estado', render: v => renderDocEstadoBadges(v) },
         {

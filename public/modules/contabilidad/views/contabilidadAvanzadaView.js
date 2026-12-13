@@ -168,7 +168,7 @@ export async function renderConciliacionBancariaView() {
       emptyText: 'Sin movimientos importados para esta cuenta.',
       columns: [
         { label: 'Fecha', render: e => fmtDate(e.fecha) },
-        { label: 'Descripción Extracto', render: e => `<strong>${esc(e.descripcion)}</strong>` },
+        { label: 'Descripción Extracto', render: e => `${esc(e.descripcion)}` },
         { label: 'Ref.', render: e => `<code>${esc(e.referencia || '-')}</code>` },
         { label: 'Monto', align: 'right', render: e => `<strong>${fmtMoney(e.monto)}</strong>` },
         { label: 'Estado', render: e => `<span class="badge ${e.estado === 'conciliado' ? 'badge-ok' : e.estado === 'ignorado' ? 'badge-muted' : 'badge-warn'}">${esc(e.estado)}</span>` },
@@ -430,7 +430,7 @@ export async function renderCierresYMonedasView() {
             { value: 'USD', label: 'USD — Dólar' },
             { value: 'EUR', label: 'EUR — Euro' },
           ],
-          render: c => `<strong>${esc(c.moneda || 'USD')}</strong>`,
+          render: c => `${esc(c.moneda || 'USD')}`,
         },
         {
           key: 'cotizacion',

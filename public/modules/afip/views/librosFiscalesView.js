@@ -121,7 +121,7 @@ export async function renderLibrosFiscalesView() {
       columns: [
         { label: 'Fecha', render: r => fmtDate(r.fecha) },
         { label: 'Cbte.', render: r => `<code>${esc(r.tipo_comprobante)} (${esc(r.afip_cod)})</code>` },
-        { label: 'Número', render: r => `<strong>${esc(r.numero)}</strong>` },
+        { label: 'Número', render: r => `${esc(r.numero)}` },
         { label: 'Razón Social', render: r => esc(r.razon_social) },
         { label: 'CUIT', render: r => esc(r.cuit || '-') },
         { label: 'Cond. IVA', render: r => esc(r.condicion_iva) },
@@ -209,7 +209,7 @@ export async function renderLibrosFiscalesView() {
       columns: [
         { label: 'Fecha', render: r => fmtDate(r.fecha) },
         { label: 'Dirección', render: r => `<span class="badge ${r.origen === 'venta' || r.origen === 'pago' ? 'badge-ok' : 'badge-muted'}">${esc(r.direccion)}</span>` },
-        { label: 'Comprobante / Cert.', render: r => `<strong>${esc(r.comprobante || '-')}</strong>` },
+        { label: 'Comprobante / Cert.', render: r => `${esc(r.comprobante || '-')}` },
         { label: 'Contacto', render: r => esc(r.contacto_razon_social || r.contacto_nombre || '-') },
         { label: 'CUIT', render: r => esc(r.cuit || '-') },
         { label: 'Jur.', render: r => `<code>${esc(r.jurisdiccion_codigo || 'NAC')}</code>` },
@@ -278,7 +278,7 @@ export async function renderLibrosFiscalesView() {
       exportFilename: `jurisdicciones_${state.tipoJur}.csv`,
       columns: [
         { label: 'Cód. SIFERE', render: r => `<code>${esc(r.codigo)}</code>` },
-        { label: 'Jurisdicción', render: r => `<strong>${esc(r.nombre)}</strong>` },
+        { label: 'Jurisdicción', render: r => `${esc(r.nombre)}` },
         { label: 'Comprobantes', align: 'right', render: r => String(r.cantidad) },
         { label: 'Neto Gravado / Base', align: 'right', render: r => fmtMoney(r.neto) },
         { label: 'IVA', align: 'right', render: r => fmtMoney(r.iva) },

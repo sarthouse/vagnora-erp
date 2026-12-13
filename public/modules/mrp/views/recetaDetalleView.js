@@ -293,7 +293,7 @@ export async function renderRecetaDetalleView({ id }) {
       entity: 'recetas',
       breadcrumb: { label: 'Volver a Recetas', href: '/recetas' },
       title: receta.nombre,
-      subtitle: `Producto: <strong>${esc(receta.plantilla_nombre)}</strong>${receta.producto_id ? ` · Variante: <strong>${esc(receta.producto_nombre || receta.producto_combinacion)}</strong>` : ''}${receta.referencia ? ` · Ref: <strong>${esc(receta.referencia)}</strong>` : ''}`,
+      subtitle: `Producto: ${esc(receta.plantilla_nombre)}${receta.producto_id ? ` · Variante: ${esc(receta.producto_nombre || receta.producto_combinacion)}` : ''}${receta.referencia ? ` · Ref: ${esc(receta.referencia)}` : ''}`,
       badge: {
         text: receta.activa ? 'Activa' : 'Inactiva',
         className: receta.activa ? 'badge-ok' : 'badge-muted',
@@ -439,7 +439,7 @@ export async function renderRecetaDetalleView({ id }) {
                 label: 'Etapa',
                 type: 'text',
                 parse: v => String(v || '').trim(),
-                render: et => (et.nombre ? `<strong>${esc(et.nombre)}</strong>` : '<span class="muted">Nueva etapa...</span>'),
+                render: et => (et.nombre ? `${esc(et.nombre)}` : '<span class="muted">Nueva etapa...</span>'),
               },
               {
                 key: 'descripcion',

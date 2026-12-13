@@ -203,7 +203,7 @@ export async function renderCrmPipelineView() {
               { label: '#', render: (r) => `<code>#${r.id}</code>` },
               { label: 'Contacto', render: (r) => r.contacto_id ? `<a href="/contactos/${r.contacto_id}" data-link class="link-primary">${esc(r.contacto_nombre || '')}</a>` : '<span class="muted">Sistema</span>' },
               { label: 'Canal', render: (r) => `<code>${esc(r.canal)}</code>` },
-              { label: 'Evento / Asunto', render: (r) => `<strong>${esc(r.evento)}</strong><div class="muted text-sm">${esc(r.asunto || r.mensaje)}</div>` },
+              { label: 'Evento / Asunto', render: (r) => `${esc(r.evento)}<div class="muted text-sm">${esc(r.asunto || r.mensaje)}</div>` },
               {
                 label: 'Estado',
                 render: (r) => {
