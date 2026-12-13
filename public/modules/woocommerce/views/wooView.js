@@ -1,7 +1,7 @@
 import { api, toast } from '../../../lib/api.js';
 import { esc, fmtMoney, fmtNum, fmtDateAr } from '../../../lib/format.js';
 import { renderActionBtn } from '../../../lib/icons.js';
-import { mountCombobox } from '../../../lib/autocomplete.js';
+import { mountCombobox, cleanupOrphanComboMenus } from '../../../lib/autocomplete.js';
 import {
   mountPageView,
   renderSpreadsheetTable,
@@ -1374,22 +1374,52 @@ export async function renderWooView() {
             {
               key: 'local_nombre',
               label: 'Vinculado a',
-              width: 195,
-              render: r => r.producto_id
-                ? `<span class="badge badge-ok">Vinculado</span> ${esc(r.local_nombre || r.local_sku || `#${r.producto_id}`)}`
-                : '<span class="badge badge-parcial">Sin vincular</span>',
+              width: 250,
+              exportValue: r => r.local_nombre || r.local_sku || '',
+              render: r => `<div class="woo-vinc-cell${r.producto_id ? '' : ' vinc-pendiente'}" data-woo-vinc-row="${r.id}"><div class="woo-vinc-combo"></div></div>`,
             },
             { key: 'regular_price', label: 'Precio Normal', width: 105, align: 'right', render: r => fmtMoney(r.regular_price) },
             { key: 'stock_quantity', label: 'Stock Woo', width: 85, align: 'right', render: r => r.stock_quantity !== null && r.stock_quantity !== undefined ? fmtNum(r.stock_quantity) : '-' },
             {
               key: 'acciones',
               label: 'Acción',
-              width: 190,
+              width: 170,
               render: r => !r.producto_id
-                ? `<div class="actions">${renderActionBtn({ icon: 'view', title: 'Ver / Vincular', className: 'woo-btn-ver-prod', attrs: { 'data-id': r.id } })}${renderActionBtn({ icon: 'plus', title: 'Importar producto', className: 'woo-btn-imp-prod', attrs: { 'data-id': r.id } })}</div>`
-                : `<div class="actions">${renderActionBtn({ icon: 'view', title: 'Ver / Vincular / Desvincular', className: 'woo-btn-ver-prod', attrs: { 'data-id': r.id } })}${renderActionBtn({ icon: 'sync', title: 'Sincronizar', className: 'woo-btn-sync-prod', attrs: { 'data-prod-id': r.producto_id } })}</div>`,
+                ? `<div class="actions">${renderActionBtn({ icon: 'view', title: 'Ver detalle', className: 'woo-btn-ver-prod', attrs: { 'data-id': r.id } })}${renderActionBtn({ icon: 'plus', title: 'Importar producto al ERP', className: 'woo-btn-imp-prod', attrs: { 'data-id': r.id } })}</div>`
+                : `<div class="actions">${renderActionBtn({ icon: 'view', title: 'Ver detalle', className: 'woo-btn-ver-prod', attrs: { 'data-id': r.id } })}${renderActionBtn({ icon: 'sync', title: 'Sincronizar stock y precio', className: 'woo-btn-sync-prod', attrs: { 'data-prod-id': r.producto_id } })}${renderActionBtn({ icon: 'cancel', title: 'Desvincular producto', variant: 'danger', className: 'woo-btn-unlink-prod', attrs: { 'data-id': r.id } })}</div>`,
             },
           ],
+        });
+
+        // Vínculo inline: combo buscable en la celda; al elegir guarda al instante.
+        cleanupOrphanComboMenus();
+        const productoItemsInline = (localProductos || []).map(p => ({
+          value: String(p.id),
+          label: `${p.sku ? `${p.sku} · ` : ''}${p.nombre || `Producto #${p.id}`}`,
+          sublabel: p.nombre || '',
+        }));
+        root.querySelectorAll('#woo-productos-sheet [data-woo-vinc-row]').forEach((cell) => {
+          cell.addEventListener('mousedown', (e) => e.stopPropagation());
+          const row = productos.find(r => String(r.id) === cell.dataset.wooVincRow);
+          if (!row) return;
+          mountCombobox(cell.querySelector('.woo-vinc-combo'), {
+            items: productoItemsInline,
+            value: row.producto_id ? String(row.producto_id) : '',
+            placeholder: 'Buscar y vincular…',
+            onSelect: async (item) => {
+              if (!item) return;
+              const productoId = Number(item.value);
+              if (!productoId || productoId === Number(row.producto_id || 0)) return;
+              try {
+                await api(`/api/woo/productos/${row.id}/vincular`, { method: 'PUT', body: { producto_id: productoId } });
+                toast('Producto vinculado con ERP', 'success');
+                await renderWooView();
+              } catch (err) {
+                toast(err.message || 'Error vinculando producto', 'error');
+                renderWooProductos();
+              }
+            },
+          });
         });
       };
       renderWooProductos();
@@ -1427,6 +1457,17 @@ export async function renderWooView() {
             await renderWooView();
           } catch (err) {
             toast(err.message || 'Error importando producto', 'error');
+          }
+          return;
+        }
+        const unlinkBtn = ev.target.closest('.woo-btn-unlink-prod');
+        if (unlinkBtn) {
+          try {
+            await api(`/api/woo/productos/${Number(unlinkBtn.dataset.id)}/vincular`, { method: 'DELETE' });
+            toast('Producto desvinculado', 'success');
+            await renderWooView();
+          } catch (err) {
+            toast(err.message || 'Error desvinculando producto', 'error');
           }
           return;
         }

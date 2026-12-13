@@ -1,5 +1,6 @@
 import { api, toast } from '../../../lib/api.js';
 import { esc, fmtMoney, fmtNum, fmtDateAr, renderActionBtn } from '../../../lib/format.js';
+import { mountCombobox, cleanupOrphanComboMenus } from '../../../lib/autocomplete.js';
 import { mountPageView, renderKpiStrip, renderDataTable, renderSpreadsheetTable, renderComboFlowChart, createModal } from '../../../lib/engine/index.js';
 
 function estadoBadge(estado) {
@@ -833,9 +834,9 @@ export async function renderMeliView() {
               },
               {
                 label: 'Producto ERP',
-                render: r => (r.producto_id
-                  ? `<a href="/plantillas/${r.plantilla_id || ''}" data-link class="link-primary">${esc(r.local_nombre || r.plantilla_nombre || `#${r.producto_id}`)}</a>`
-                  : '<span class="badge badge-parcial">Sin vincular</span>'),
+                width: 250,
+                exportValue: r => r.local_nombre || r.plantilla_nombre || '',
+                render: r => `<div class="meli-vinc-cell${r.producto_id ? '' : ' vinc-pendiente'}" data-meli-vinc-row="${r.id}"><div class="meli-vinc-combo"></div></div>`,
               },
               {
                 label: 'Acciones',
@@ -844,7 +845,7 @@ export async function renderMeliView() {
                   const unlinkBtn = r.producto_id
                     ? renderActionBtn({ icon: 'cancel', title: 'Desvincular producto', variant: 'danger', attrs: { 'data-desvincular-pub': r.id } })
                     : '';
-                  return `<div class="actions">${renderActionBtn({ icon: 'pay', title: 'Simular cargo', attrs: { 'data-cargo-pub': r.id } })} ${renderActionBtn({ icon: 'link', title: r.producto_id ? 'Cambiar vínculo' : 'Vincular producto', attrs: { 'data-vincular-pub': r.id } })}${unlinkBtn}</div>`;
+                  return `<div class="actions">${renderActionBtn({ icon: 'pay', title: 'Simular cargo', attrs: { 'data-cargo-pub': r.id } })}${unlinkBtn}</div>`;
                 },
               },
             ],
@@ -917,65 +918,38 @@ export async function renderMeliView() {
             });
           });
 
-          pubHost.querySelectorAll('[data-vincular-pub]').forEach((btn) => {
-            btn.addEventListener('click', () => {
-              const pub = publicaciones.find(p => Number(p.id) === Number(btn.dataset.vincularPub));
-              if (!pub) return;
-              const renderOptions = (filter = '') => {
-                const fq = filter.trim().toLowerCase();
-                return (productos || [])
-                  .filter(p => !fq || `${p.sku || ''} ${p.nombre || ''}`.toLowerCase().includes(fq))
-                  .slice(0, 200)
-                  .map(p => `<option value="${p.id}" ${Number(pub.producto_id) === Number(p.id) ? 'selected' : ''}>${esc((p.sku ? `${p.sku} · ` : '') + p.nombre)}</option>`)
-                  .join('');
-              };
-              const modal = createModal({
-                title: `Vincular publicación ${esc(pub.meli_item_id)}`,
-                bodyHtml: `
-                  <p class="muted text-sm mb-2">${esc(pub.titulo || '')}${pub.sku ? ` · SKU MeLi: <code>${esc(pub.sku)}</code>` : ''}</p>
-                  <div class="form-grid">
-                    <label class="full">Buscar producto ERP
-                      <input type="text" id="meli-vinc-filter" placeholder="Filtrar por nombre o SKU..." />
-                    </label>
-                    <label class="full">Producto ERP
-                      <select id="meli-vinc-select" size="8" class="full">
-                        ${renderOptions()}
-                      </select>
-                    </label>
-                  </div>
-                `,
-                footerHtml: `
-                  <button type="button" class="btn" data-modal-close>Cancelar</button>
-                  <button type="button" class="btn btn-primary" id="meli-vinc-save">Guardar vínculo</button>
-                `,
-                onMount: (el) => {
-                  el.querySelectorAll('[data-modal-close]').forEach(b => b.addEventListener('click', () => modal.close()));
-                  const filterEl = el.querySelector('#meli-vinc-filter');
-                  const selectEl = el.querySelector('#meli-vinc-select');
-                  filterEl?.addEventListener('input', () => {
-                    selectEl.innerHTML = renderOptions(filterEl.value) || '<option value="">Sin coincidencias</option>';
+          // Vínculo inline: combo buscable en la celda; al elegir guarda al instante.
+          cleanupOrphanComboMenus();
+          const productoItemsInline = (productos || []).map(p => ({
+            value: String(p.id),
+            label: `${p.sku ? `${p.sku} · ` : ''}${p.nombre || `Producto #${p.id}`}`,
+            sublabel: p.nombre || '',
+          }));
+          pubHost.querySelectorAll('[data-meli-vinc-row]').forEach((cell) => {
+            cell.addEventListener('mousedown', (e) => e.stopPropagation());
+            const pub = publicaciones.find(r => String(r.id) === cell.dataset.meliVincRow);
+            if (!pub) return;
+            mountCombobox(cell.querySelector('.meli-vinc-combo'), {
+              items: productoItemsInline,
+              value: pub.producto_id ? String(pub.producto_id) : '',
+              placeholder: 'Buscar y vincular…',
+              onSelect: async (item) => {
+                if (!item) return;
+                const productoId = Number(item.value);
+                if (!productoId || productoId === Number(pub.producto_id || 0)) return;
+                try {
+                  await api(`/api/meli/publicaciones/${pub.id}/vincular`, {
+                    method: 'PUT',
+                    body: JSON.stringify({ producto_id: productoId }),
                   });
-                  el.querySelector('#meli-vinc-save')?.addEventListener('click', async () => {
-                    const producto_id = Number(selectEl?.value || 0);
-                    if (!producto_id) {
-                      toast('Seleccioná un producto del ERP.', true);
-                      return;
-                    }
-                    try {
-                      await api(`/api/meli/publicaciones/${pub.id}/vincular`, {
-                        method: 'PUT',
-                        body: JSON.stringify({ producto_id }),
-                      });
-                      toast('Publicación vinculada correctamente');
-                      modal.close();
-                      state = await loadAll();
-                      draw();
-                    } catch (err) {
-                      toast(err.message, true);
-                    }
-                  });
-                },
-              });
+                  toast('Publicación vinculada correctamente');
+                  state = await loadAll();
+                  draw();
+                } catch (err) {
+                  toast(err.message, true);
+                  renderPubsTable();
+                }
+              },
             });
           });
         };
