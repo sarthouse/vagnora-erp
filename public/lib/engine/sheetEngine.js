@@ -1065,11 +1065,6 @@ export function mountGoogleSheet(container, opts = {}) {
 
     container.innerHTML = `
       <div class="gs-sheet-wrap">
-        <div class="gs-tabs" role="tablist" aria-label="Solapas de la hoja">
-          ${solapas.map((t, i) => `<button type="button" role="tab" aria-selected="${i === activeTab}" class="gs-tab ${i === activeTab ? 'active' : ''}" data-gs-tab="${i}" title="${esc(t.nombre)}">${esc(t.nombre)}</button>`).join('')}
-          <button type="button" class="gs-tab-add" data-gs-tab-add title="Nueva solapa" aria-label="Nueva solapa">+</button>
-          ${solapas.length > 1 ? `<button type="button" class="gs-tab-tool" data-gs-tab-ren title="Renombrar solapa" aria-label="Renombrar solapa">✎</button><button type="button" class="gs-tab-tool" data-gs-tab-dup title="Duplicar solapa" aria-label="Duplicar solapa">⧉</button><button type="button" class="gs-tab-tool" data-gs-tab-del title="Eliminar solapa" aria-label="Eliminar solapa">×</button>` : ''}
-        </div>
         <div class="gs-toolbar">
           <div class="gs-toolbar-group">
             <button type="button" class="rich-tb-btn ${activeStyle.bold ? 'rich-tb-btn-active' : ''}" data-gs-fmt="bold" title="Negrita"><strong>B</strong></button>
@@ -1188,6 +1183,11 @@ export function mountGoogleSheet(container, opts = {}) {
               `).join('')}
             </tbody>
           </table>
+        </div>
+        <div class="gs-tabs" role="tablist" aria-label="Solapas de la hoja">
+          ${solapas.map((t, i) => `<button type="button" role="tab" aria-selected="${i === activeTab}" class="gs-tab ${i === activeTab ? 'active' : ''}" data-gs-tab="${i}" title="${esc(t.nombre)}">${esc(t.nombre)}</button>`).join('')}
+          <button type="button" class="gs-tab-add" data-gs-tab-add title="Nueva solapa" aria-label="Nueva solapa">+</button>
+          ${solapas.length > 1 ? `<button type="button" class="gs-tab-tool" data-gs-tab-ren title="Renombrar solapa" aria-label="Renombrar solapa">✎</button><button type="button" class="gs-tab-tool" data-gs-tab-dup title="Duplicar solapa" aria-label="Duplicar solapa">⧉</button><button type="button" class="gs-tab-tool" data-gs-tab-del title="Eliminar solapa" aria-label="Eliminar solapa">×</button>` : ''}
         </div>
       </div>
     `;
