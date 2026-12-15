@@ -126,7 +126,7 @@ export async function renderTesoreriaCuentasView() {
           label: 'Tipo',
           type: 'select',
           options: Object.values(TIPOS_CUENTA_TESORERIA).map(t => ({ value: t, label: tiposCuentaLabels[t] || t })),
-          render: c => `<span class="badge badge-muted">${esc(c.tipo || 'efectivo')}</span>`,
+          render: c => `<span class="badge badge-muted">${esc(tiposCuentaLabels[c.tipo] || c.tipo || 'Efectivo')}</span>`,
         },
         {
           key: 'moneda',

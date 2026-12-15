@@ -76,7 +76,7 @@ export class CompraService {
       return qb;
     };
     const baseQuery = () => applyFilters(this.compraRepo.query('c')
-      .select('c.*', 'co.nombre as proveedor_nombre', 'co.nombre as contacto_nombre')
+      .select('c.*', 'c.contacto_id as proveedor_id', 'co.nombre as proveedor_nombre', 'co.nombre as contacto_nombre')
       .innerJoin('contactos', 'co', 'co.id', 'c.contacto_id')
       .orderBy('c.fecha', 'DESC')
       .orderBy('c.id', 'DESC'));
@@ -120,6 +120,7 @@ export class CompraService {
   const compra = compraRepo.query('c')
     .select(
       'c.*',
+      'c.contacto_id as proveedor_id',
       'co.nombre as proveedor_nombre',
       'co.nombre as contacto_nombre',
       'co.cuit as proveedor_cuit',

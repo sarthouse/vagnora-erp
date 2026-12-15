@@ -680,8 +680,11 @@ export function mountComprobantePagosCobrosSection(hostEl, {
   buildPayload,
   onPrint,
   onDone,
+  modoMovimiento = null,
+  chequesEnCartera = [],
 }) {
   if (!hostEl) return;
+  const esPago = (modoMovimiento || seqTipo) === 'pago';
   const hoy = new Date().toISOString().slice(0, 10);
   hostEl.innerHTML = `
     <div class="card-header">
@@ -701,6 +704,7 @@ export function mountComprobantePagosCobrosSection(hostEl, {
           <span>Cuenta *</span>
           <select name="cuenta_id" required>
             ${cuentas.map(ct => `<option value="${ct.id}">${esc(ct.nombre)} (${fmtMoney(ct.saldo_actual)})</option>`).join('')}
+            ${esPago && chequesEnCartera.length ? `<option value="__ENDOSO__">Endosar cheque de tercero (${chequesEnCartera.length} en cartera)</option>` : ''}
           </select>
         </label>
         <label>
@@ -717,6 +721,7 @@ export function mountComprobantePagosCobrosSection(hostEl, {
         <label><span>Monto *</span><input type="number" step="0.01" min="0.01" name="monto" required value="${Number(saldoPendiente) > 0 ? saldoPendiente : ''}" /></label>
         <div class="self-end"><button type="submit" class="btn btn-primary">${esc(submitLabel)}</button></div>
       </form>
+      <div class="comp-mov-cheque-panel"></div>
       <div class="comp-mov-table"></div>
     </div>
   `;
@@ -730,18 +735,99 @@ export function mountComprobantePagosCobrosSection(hostEl, {
   });
 
   bindPuntoVentaSeq(hostEl.querySelector('.comp-mov-pv'), hostEl.querySelector('.comp-mov-num'), seqTipo, api);
-  bindCuentaMetodoSync(
-    hostEl.querySelector('.comp-mov-form select[name="cuenta_id"]'),
-    hostEl.querySelector('.comp-mov-form select[name="metodo"]'),
-    cuentas
-  );
+  const cuentaSel = hostEl.querySelector('.comp-mov-form select[name="cuenta_id"]');
+  const metodoSel = hostEl.querySelector('.comp-mov-form select[name="metodo"]');
+  const montoIn = hostEl.querySelector('.comp-mov-form input[name="monto"]');
+  const chequePanel = hostEl.querySelector('.comp-mov-cheque-panel');
+  bindCuentaMetodoSync(cuentaSel, metodoSel, cuentas);
+
+  const syncChequePanel = () => {
+    if (!chequePanel) return;
+    const esEndoso = cuentaSel?.value === '__ENDOSO__';
+    if (esEndoso) {
+      metodoSel.innerHTML = '<option value="Endoso Cheque">Endoso Cheque</option>';
+      if (montoIn) montoIn.readOnly = true;
+      chequePanel.innerHTML = `
+        <div class="form-grid mt-sm mb-md">
+          <label><span>Cheque en cartera *</span>
+            <select name="cheque_endoso_id" required>
+              <option value="">-- Seleccionar cheque --</option>
+              ${chequesEnCartera.map(ch => `<option value="${ch.id}">${esc(ch.numero)} · ${esc(ch.banco || 'Sin banco')} · Vence ${esc(ch.fecha_pago || '-')} · ${fmtMoney(ch.monto)}</option>`).join('')}
+            </select>
+          </label>
+        </div>`;
+      chequePanel.querySelector('[name="cheque_endoso_id"]')?.addEventListener('change', (ev) => {
+        const ch = chequesEnCartera.find(x => String(x.id) === String(ev.target.value));
+        if (ch && montoIn) montoIn.value = Number(ch.monto);
+      });
+      return;
+    }
+    if (montoIn) montoIn.readOnly = false;
+    if (metodoSel?.value === 'Cheque') {
+      chequePanel.innerHTML = `
+        <div class="form-grid mt-sm mb-md">
+          <label><span>Número de cheque *</span><input type="text" name="ch_numero" required placeholder="Ej: 12345678" /></label>
+          ${esPago ? '' : '<label><span>Banco emisor</span><input type="text" name="ch_banco" placeholder="Ej: Banco Galicia" /></label>'}
+          <label><span>Modalidad</span>
+            <select name="ch_modalidad">
+              <option value="diferido">Diferido</option>
+              <option value="comun">Común</option>
+            </select>
+          </label>
+          <label><span>Vencimiento *</span><input type="date" name="ch_fecha_pago" required value="${hoy}" /></label>
+          ${esPago ? '' : `
+            <label><span>Librador</span><input type="text" name="ch_librador" placeholder="Nombre o razón social" /></label>
+            <label><span>CUIT del librador</span><input type="text" name="ch_cuit" placeholder="20-12345678-9" /></label>`}
+          <label class="checkbox-field"><input type="checkbox" name="ch_echeq" /><span>E-Cheq</span></label>
+        </div>`;
+    } else {
+      chequePanel.innerHTML = '';
+    }
+  };
+  cuentaSel?.addEventListener('change', syncChequePanel);
+  metodoSel?.addEventListener('change', syncChequePanel);
+  syncChequePanel();
 
   hostEl.querySelector('.comp-mov-form')?.addEventListener('submit', async (e) => {
     e.preventDefault();
     const fd = new FormData(e.target);
+    const payload = buildPayload(fd);
+    if (cuentaSel?.value === '__ENDOSO__') {
+      const chId = chequePanel?.querySelector('[name="cheque_endoso_id"]')?.value || '';
+      const ch = chequesEnCartera.find(x => String(x.id) === String(chId));
+      if (!ch) { toast('Elegí el cheque de la cartera que vas a endosar', true); return; }
+      payload.cuenta_id = null;
+      payload.metodo = 'Endoso Cheque';
+      payload.lineas = [{
+        cheque_id: Number(ch.id),
+        metodo: 'Endoso Cheque',
+        monto: Number(ch.monto),
+        referencia: `Endoso Ch. ${ch.numero}`,
+      }];
+    } else if (metodoSel?.value === 'Cheque') {
+      const numeroCh = String(chequePanel?.querySelector('[name="ch_numero"]')?.value || '').trim();
+      const vtoCh = chequePanel?.querySelector('[name="ch_fecha_pago"]')?.value || '';
+      if (!numeroCh || !vtoCh) { toast('Cargá el número y el vencimiento del cheque', true); return; }
+      payload.lineas = [{
+        cuenta_id: Number(fd.get('cuenta_id')),
+        metodo: 'Cheque',
+        monto: Number(fd.get('monto')),
+        referencia: `Ch. ${numeroCh}`,
+        cheque: {
+          numero: numeroCh,
+          banco: String(chequePanel?.querySelector('[name="ch_banco"]')?.value || '').trim(),
+          modalidad: chequePanel?.querySelector('[name="ch_modalidad"]')?.value || 'diferido',
+          fecha_pago: vtoCh,
+          fecha_emision: fd.get('fecha') || hoy,
+          librador_nombre: String(chequePanel?.querySelector('[name="ch_librador"]')?.value || '').trim(),
+          cuit_librador: String(chequePanel?.querySelector('[name="ch_cuit"]')?.value || '').trim(),
+          echeq: Boolean(chequePanel?.querySelector('[name="ch_echeq"]')?.checked),
+        },
+      }];
+    }
     await withButtonLock(e.target.querySelector('button[type="submit"]'), 'Registrando...', async () => {
       try {
-        await api(endpointBase, { method: 'POST', body: JSON.stringify(buildPayload(fd)) });
+        await api(endpointBase, { method: 'POST', body: JSON.stringify(payload) });
         toast('Movimiento registrado');
         await onDone?.();
       } catch (err) { toast(err.message, true); }

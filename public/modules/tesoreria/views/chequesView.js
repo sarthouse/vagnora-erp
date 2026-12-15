@@ -30,24 +30,29 @@ export async function renderChequesView() {
     const vencen7 = cheques.filter(c => ['En Cartera', 'Depositado', 'Emitido'].includes(c.estado) && c.fecha_pago && c.fecha_pago <= en7Dias);
     const sumMonto = (arr) => arr.reduce((s, c) => s + Number(c.monto || 0), 0);
 
-    const openNuevoChequeModal = () => {
+    const openNuevoChequeModal = async () => {
+      const contactos = await api('/api/contactos').catch((err) => { toast(err.message, true); return []; });
       showFormModal({
         title: 'Cargar Cheque de Tercero en Cartera',
         submitText: 'Guardar Cheque',
         initialState: {
           numero: '',
           banco: '',
+          sucursal: '',
           monto: '',
           modalidad: MODALIDADES_CHEQUE.DIFERIDO,
           fecha_emision: hoyIso,
           fecha_pago: hoyIso,
           librador_nombre: '',
           cuit_librador: '',
+          contacto_origen_id: '',
+          observaciones: '',
           echeq: false,
         },
         fields: [
           { name: 'numero', label: 'N° Cheque', type: 'text', required: true, placeholder: 'Ej: 12345678' },
           { name: 'banco', label: 'Banco Emisor', type: 'text', placeholder: 'Ej: Banco Galicia' },
+          { name: 'sucursal', label: 'Sucursal', type: 'text', placeholder: 'Ej: Sucursal 12' },
           { name: 'monto', label: 'Monto ($)', type: 'number', step: '0.01', min: '0.01', required: true, placeholder: '0.00' },
           {
             name: 'modalidad',
@@ -61,8 +66,30 @@ export async function renderChequesView() {
           },
           { name: 'fecha_emision', label: 'Fecha Emisión', type: 'date' },
           { name: 'fecha_pago', label: 'Fecha Pago / Vto', type: 'date', required: true },
-          { name: 'librador_nombre', label: 'Librador', type: 'text', placeholder: 'Nombre / Razón social' },
+          { name: 'librador_nombre', label: 'Librador', type: 'text', placeholder: 'Nombre / Razón social', help: 'Quién firma el cheque. Puede ser el cliente o un tercero.' },
           { name: 'cuit_librador', label: 'CUIT Librador', type: 'text', placeholder: '20-12345678-9' },
+          {
+            name: 'contacto_origen_id',
+            label: 'Entregado por',
+            type: 'combobox',
+            placeholder: 'Buscar contacto...',
+            help: 'Quién te entregó el cheque. Sirve para reclamarlo si es rechazado.',
+            items: contactos.map(c => ({ value: String(c.id), label: c.nombre, sublabel: c.cuit || '', raw: c })),
+            onSelect: (it, state) => {
+              if (!it?.raw) return;
+              if (!String(state.librador_nombre || '').trim()) {
+                state.librador_nombre = it.raw.nombre || '';
+                const libIn = document.querySelector('[data-field="librador_nombre"]');
+                if (libIn) libIn.value = state.librador_nombre;
+              }
+              if (!String(state.cuit_librador || '').trim() && it.raw.cuit) {
+                state.cuit_librador = it.raw.cuit;
+                const cuitIn = document.querySelector('[data-field="cuit_librador"]');
+                if (cuitIn) cuitIn.value = state.cuit_librador;
+              }
+            },
+          },
+          { name: 'observaciones', label: 'Observaciones', type: 'textarea', full: true, rows: 2, placeholder: 'Datos adicionales del valor...' },
           { name: 'echeq', label: 'Es E-Cheq', type: 'checkbox' },
         ],
         onSubmit: async (data) => {
@@ -72,12 +99,15 @@ export async function renderChequesView() {
               body: {
                 numero: data.numero,
                 banco: data.banco,
+                sucursal: data.sucursal,
                 monto: Number(data.monto || 0),
                 modalidad: data.modalidad,
                 fecha_emision: data.fecha_emision,
                 fecha_pago: data.fecha_pago,
                 librador_nombre: data.librador_nombre,
                 cuit_librador: data.cuit_librador,
+                contacto_origen_id: data.contacto_origen_id ? Number(data.contacto_origen_id) : null,
+                observaciones: data.observaciones,
                 echeq: Boolean(data.echeq),
               },
             });

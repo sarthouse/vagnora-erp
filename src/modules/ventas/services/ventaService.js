@@ -107,7 +107,7 @@ export class VentaService {
       return qb;
     };
     const baseQuery = () => applyFilters(this.ventaRepo.query('v')
-      .select('v.*', 'c.nombre as cliente_nombre', 'c.nombre as contacto_nombre')
+      .select('v.*', 'v.contacto_id as cliente_id', 'c.nombre as cliente_nombre', 'c.nombre as contacto_nombre')
       .innerJoin('contactos', 'c', 'c.id', 'v.contacto_id')
       .orderBy('v.fecha', 'DESC')
       .orderBy('v.id', 'DESC'));
@@ -150,6 +150,7 @@ export class VentaService {
   const venta = ventaRepo.query('v')
     .select(
       'v.*',
+      'v.contacto_id as cliente_id',
       'c.nombre as cliente_nombre',
       'c.nombre as contacto_nombre',
       'c.razon_social as cliente_razon_social',

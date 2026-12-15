@@ -403,6 +403,24 @@ export function backfillCctDesdeTextos(db) {
   return linked;
 }
 
+export function backfillContactoTesoreriaDesdeComprobante(db) {
+  // Pagos/cobros cargados desde una compra/venta quedaron sin contacto cuando
+  // el formulario rápido no lo enviaba: se deriva del comprobante origen.
+  db.exec(`
+    UPDATE pagos
+    SET contacto_id = (SELECT contacto_id FROM compras WHERE compras.id = pagos.compra_id),
+        categoria_gasto = CASE
+          WHEN categoria_gasto IS NULL OR categoria_gasto = '' OR categoria_gasto = 'Gastos operativos'
+          THEN 'Proveedores' ELSE categoria_gasto END
+    WHERE contacto_id IS NULL AND compra_id IS NOT NULL
+      AND EXISTS (SELECT 1 FROM compras WHERE compras.id = pagos.compra_id);
+    UPDATE cobros
+    SET contacto_id = (SELECT contacto_id FROM ventas WHERE ventas.id = cobros.venta_id)
+    WHERE contacto_id IS NULL AND venta_id IS NOT NULL
+      AND EXISTS (SELECT 1 FROM ventas WHERE ventas.id = cobros.venta_id);
+  `);
+}
+
 export function runPostSchemaMigrations(db) {
   migrateMultiEmpresaLegacy(db);
   migrateCompositeUniqueTables(db);
@@ -417,5 +435,10 @@ export function runPostSchemaMigrations(db) {
     backfillCctDesdeTextos(db);
   } catch (err) {
     console.warn(`[migraciones] backfill CCT omitido: ${err.message}`);
+  }
+  try {
+    backfillContactoTesoreriaDesdeComprobante(db);
+  } catch (err) {
+    console.warn(`[migraciones] backfill contacto tesorería omitido: ${err.message}`);
   }
 }

@@ -471,6 +471,7 @@ export function bindDocumentoInput(inputEl, tipoSelectOrGetter = 'CUIT') {
 export function bindCuentaMetodoSync(cuentaSelect, metodoSelect, cuentas = [], onMetodoChange = null) {
   if (!cuentaSelect || !metodoSelect) return;
   const sync = () => {
+    if (String(cuentaSelect.value || '').startsWith('__')) return;
     const cta = cuentas.find(c => String(c.id) === String(cuentaSelect.value));
     const allowed = getMetodosForCuenta(cta);
     const prev = metodoSelect.value;

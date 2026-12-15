@@ -442,16 +442,24 @@ export class CuentasService {
 
   validateCuentaMetodoLineas(repoCuenta, lineas) {
     for (const l of lineas) {
-      if (!l.cuenta_id) continue;
-      const cta = repoCuenta.findById(l.cuenta_id);
-      if (!cta) continue;
-      const permitidos = METODOS_POR_TIPO_CUENTA[cta.tipo];
-      if (!permitidos) continue;
       const metodo = String(l.metodo || '').trim();
-      if (!permitidos.some(m => m.toLowerCase() === metodo.toLowerCase())) {
-        throw new Error(
-          `La cuenta "${cta.nombre}" (${cta.tipo}) solo admite: ${permitidos.join(', ')}.`,
-        );
+      if (l.cuenta_id) {
+        const cta = repoCuenta.findById(l.cuenta_id);
+        const permitidos = cta ? METODOS_POR_TIPO_CUENTA[cta.tipo] : null;
+        if (cta && permitidos && !permitidos.some(m => m.toLowerCase() === metodo.toLowerCase())) {
+          throw new Error(
+            `La cuenta "${cta.nombre}" (${cta.tipo}) solo admite: ${permitidos.join(', ')}.`,
+          );
+        }
+      }
+      // Un cheque sin datos no es un medio de pago válido: en un cobro crea el
+      // valor en cartera y en un pago emite el cheque propio. Sin número, el
+      // movimiento caería directo contra el banco como si fuera transferencia.
+      if (metodo.toLowerCase() === 'cheque' && !l.cheque_id && !String(l.cheque?.numero || '').trim()) {
+        throw new Error('Para usar el método Cheque, cargá los datos del cheque: número y vencimiento. En un cobro entra a la cartera de cheques de terceros y en un pago sale como cheque propio emitido.');
+      }
+      if (metodo.toLowerCase() === 'endoso cheque' && !l.cheque_id) {
+        throw new Error('Para endosar un cheque, elegí el cheque de tercero en cartera.');
       }
     }
   }

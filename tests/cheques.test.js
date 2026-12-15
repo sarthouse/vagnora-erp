@@ -9,6 +9,10 @@ import * as contactoSvc from '../src/modules/contactos/services/contactoService.
 import * as tesSvc from '../src/modules/tesoreria/services/tesoreriaService.js';
 import * as chequeSvc from '../src/modules/tesoreria/services/chequeService.js';
 import * as asientoSvc from '../src/modules/contabilidad/services/asientoService.js';
+import * as compraSvc from '../src/modules/compras/services/compraService.js';
+import * as prodSvc from '../src/modules/inventario/services/productoService.js';
+import { BaseRepository } from '../src/core/BaseRepository.js';
+import { MODELS } from '../src/db/models.js';
 
 const TEST_DB = 'test_suite_cheques';
 
@@ -239,6 +243,56 @@ test('Cartera de Cheques (Fase 1) y validación Caja Efectivo', async (t) => {
           assert.equal(rowFin.values[pk], rowIni.values[nextPk], 'Saldo Final pasa a ser Saldo Inicial de la semana siguiente');
         }
       }
+    });
+  });
+
+  await t.test('cheque sin datos se rechaza, alias cliente/proveedor y contacto derivado de la compra', () => {
+    runWithDatabase(TEST_DB, () => {
+      const banco = tesSvc.listCuentas().find(c => c.tipo === 'banco');
+      const cliId = contactoSvc.createContacto({ nombre: 'Cliente Alias', es_cliente: true });
+      const provId = contactoSvc.createContacto({ nombre: 'Proveedor Alias', es_proveedor: true });
+
+      assert.throws(() => tesSvc.createCobro({
+        fecha: '2026-11-16', cliente_id: cliId,
+        lineas: [{ cuenta_id: banco.id, metodo: 'Cheque', monto: 1000 }],
+      }), /datos del cheque/i);
+
+      assert.throws(() => tesSvc.createPago({
+        fecha: '2026-11-16', proveedor_id: provId,
+        lineas: [{ cuenta_id: banco.id, metodo: 'Cheque', monto: 1000 }],
+      }), /datos del cheque/i);
+
+      assert.throws(() => tesSvc.createPago({
+        fecha: '2026-11-16', proveedor_id: provId,
+        lineas: [{ cuenta_id: null, metodo: 'Endoso Cheque', monto: 1000 }],
+      }), /elegí el cheque/i);
+
+      const cobroId = tesSvc.createCobro({
+        fecha: '2026-11-16', cliente_id: cliId,
+        lineas: [{ cuenta_id: banco.id, metodo: 'Transferencia', monto: 2000 }],
+      });
+      const cobroListado = tesSvc.listCobros().find(c => c.id === cobroId);
+      assert.equal(cobroListado.cliente_id, cliId);
+      assert.equal(cobroListado.cliente_nombre, 'Cliente Alias');
+
+      const pltRes = prodSvc.createPlantilla({ nombre: 'Insumo Alias', codigo: 'INS-ALIAS', se_fabrica: false, se_compra: true, se_vende: true, costo: 800, precio: 1200, udm: 'unidades' });
+      const pltId = typeof pltRes === 'object' ? (pltRes.id ?? pltRes.plantilla_id) : pltRes;
+      const prod = new BaseRepository({ model: MODELS.productos }).query().where('plantilla_id', pltId).get();
+      const cmpId = compraSvc.createCompra({
+        contacto_id: provId, caracter: 'interno', tipo_comprobante: 'FC-X', estado: 'Confirmado',
+        lineas: [{ producto_id: prod.id, cantidad: 1, precio_unitario: 800, alicuota_iva: 0 }],
+      });
+      assert.equal(compraSvc.getCompraById(cmpId).compra.proveedor_id, provId);
+
+      const pagoId = tesSvc.createPago({
+        fecha: '2026-11-16', compra_id: cmpId,
+        lineas: [{ cuenta_id: banco.id, metodo: 'Transferencia', monto: 800 }],
+      });
+      const pagoDet = tesSvc.getPagoById(pagoId);
+      assert.equal(pagoDet.pago.contacto_id, provId, 'el proveedor se deriva de la compra');
+      assert.equal(pagoDet.pago.proveedor_id, provId);
+      assert.equal(pagoDet.pago.categoria_gasto, 'Proveedores');
+      assert.equal(tesSvc.listPagos().find(p => p.id === pagoId).proveedor_id, provId);
     });
   });
 });
