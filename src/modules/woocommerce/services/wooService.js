@@ -1064,6 +1064,7 @@ export function procesarPedidoWoo(order, cfg = null, user = null, opts = {}) {
       let cuentaRow = cuentaId ? cuentaTesoreriaRepo.findById(cuentaId) : null;
       if (!cuentaRow) {
         cuentaRow = cuentaTesoreriaRepo.query().where('tipo', TIPOS_CUENTA_TESORERIA.BANCO).get()
+          || cuentaTesoreriaRepo.query().where('tipo', TIPOS_CUENTA_TESORERIA.BILLETERA).get()
           || cuentaTesoreriaRepo.query().get();
         cuentaId = cuentaRow?.id || null;
       }
@@ -1073,7 +1074,7 @@ export function procesarPedidoWoo(order, cfg = null, user = null, opts = {}) {
         if (!metodoNombre) {
           const tipoCta = String(cuentaRow?.tipo || '').toLowerCase();
           if (tipoCta === 'efectivo') metodoNombre = 'Efectivo';
-          else if (tipoCta === 'cheques') metodoNombre = 'Cheque';
+          else if (tipoCta === 'cheque') metodoNombre = 'Cheque';
           else metodoNombre = 'Transferencia';
         }
         cobroId = createCobro({

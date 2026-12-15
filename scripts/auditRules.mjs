@@ -218,7 +218,7 @@ async function main() {
     { name: 'TIPOS_CONTACTO', field: 'tipo_contacto', values: 'principal|contacto|entrega|facturacion' },
     { name: 'CONDICIONES_IVA', field: 'condicion_iva', values: 'responsable_inscripto|monotributista|exento|consumidor_final|no_categorizado' },
     { name: 'TIPOS_DOCUMENTO_IDENTIDAD', field: 'tipo_documento', values: 'CUIT|CUIL|DNI|CDI|Pasaporte' },
-    { name: 'TIPOS_CUENTA_TESORERIA', field: 'tipo', values: 'efectivo|banco|cheque|digital' },
+    { name: 'TIPOS_CUENTA_TESORERIA', field: 'tipo', values: 'efectivo|caja|banco|billetera|cheque|digital|otro' },
     { name: 'TIPOS_AUSENCIA', field: 'tipo', values: 'Vacaciones|Ausencia Injustificada|Ausencia Justificada|Licencia Médica|Licencia Maternidad|Permiso Especial' },
     { name: 'FRECUENCIAS_FLUJO', field: 'frecuencia', values: 'unico|semanal|quincenal|mensual|bimestral|trimestral|anual' },
   ];

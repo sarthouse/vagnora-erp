@@ -16,7 +16,10 @@ export async function renderTesoreriaCuentasView() {
     const cuentasActivas = (cuentas || []).filter(c => c.activa !== 0);
     const planActivas = (planCuentas || []).filter(pc => pc.activo !== 0);
     const planActivoImputable = planActivas.filter(pc => pc.imputable !== 0 && pc.tipo === TIPOS_PLAN_CUENTA.ACTIVO);
-    const planCajaDef = planActivoImputable.find(pc => pc.codigo === '1.1.01') || planActivoImputable[0];
+    const tiposCuentaLabels = {
+      efectivo: 'Efectivo', caja: 'Caja', banco: 'Banco', billetera: 'Billetera virtual',
+      cheque: 'Cheque', digital: 'Digital', otro: 'Otra',
+    };
     const movsInternos = (asientos || []).filter(a =>
       ['apertura_cuenta', 'ajuste_saldo', 'transferencia'].includes(a.tipo_origen)
     );
@@ -61,7 +64,7 @@ export async function renderTesoreriaCuentasView() {
         nombre: '',
         tipo: TIPOS_CUENTA_TESORERIA.EFECTIVO,
         moneda: 'ARS',
-        cuenta_contable_id: planCajaDef ? String(planCajaDef.id) : '',
+        cuenta_contable_id: '',
         saldo_inicial: 0,
         saldo_actual: 0,
       }),
@@ -99,7 +102,9 @@ export async function renderTesoreriaCuentasView() {
               moneda: key === 'moneda' ? value : row.moneda,
               cuenta_contable_id: key === 'cuenta_contable_id'
                 ? (value ? Number(value) : null)
-                : (row.cuenta_contable_id ? Number(row.cuenta_contable_id) : null),
+                : (key === 'tipo' && (!row.cuenta_contable_id || ['1.1.01', '1.1.02'].includes(row.plan_cuenta_codigo))
+                  ? null
+                  : (row.cuenta_contable_id ? Number(row.cuenta_contable_id) : null)),
             }),
           });
           toast('Cuenta actualizada');
@@ -120,12 +125,7 @@ export async function renderTesoreriaCuentasView() {
           key: 'tipo',
           label: 'Tipo',
           type: 'select',
-          options: [
-            { value: 'efectivo', label: 'Efectivo' },
-            { value: 'banco', label: 'Banco' },
-            { value: 'billetera', label: 'Billetera virtual' },
-            { value: 'otro', label: 'Otra' },
-          ],
+          options: Object.values(TIPOS_CUENTA_TESORERIA).map(t => ({ value: t, label: tiposCuentaLabels[t] || t })),
           render: c => `<span class="badge badge-muted">${esc(c.tipo || 'efectivo')}</span>`,
         },
         {
@@ -149,8 +149,8 @@ export async function renderTesoreriaCuentasView() {
           ],
           getValue: c => (c.cuenta_contable_id ? String(c.cuenta_contable_id) : ''),
           parse: v => (v ? Number(v) : null),
-          render: c => c.plan_cuenta_codigo
-            ? `<code>${esc(c.plan_cuenta_codigo)}</code> ${esc(c.plan_cuenta_nombre)}`
+          render: c => (c.plan_cuenta_codigo || c.plan_cuenta_codigo_efectivo)
+            ? `<code>${esc(c.plan_cuenta_codigo || c.plan_cuenta_codigo_efectivo)}</code> ${esc(c.plan_cuenta_nombre || c.plan_cuenta_nombre_efectivo)}`
             : '<span class="muted">Automática</span>',
         },
         {

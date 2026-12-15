@@ -171,9 +171,30 @@ function migrateCompositeUniqueTables(db) {
 export function runSchemaDataMigrations(db) {
   db.exec("UPDATE diarios SET es_fiscal = 1 WHERE caracter = 'fiscal' AND es_fiscal = 0");
   db.exec("UPDATE contactos SET condicion_iva = 'Consumidor Final' WHERE condicion_iva = 'consumidor_final'");
+  normalizeCuentasTipo(db);
   refreshOutdatedViews(db);
   normalizeLegacyGroupPermissions(db);
   reconcileStockQuantsSchemaAndReserves(db);
+}
+
+/**
+ * Normaliza cuentas.tipo a los siete valores canónicos del SSOT.
+ * Valores históricos fuera del set (mayúsculas, «cheques», textos libres)
+ * se mapean o caen a «efectivo». Idempotente en cada arranque.
+ */
+function normalizeCuentasTipo(db) {
+  try {
+    const canonicos = new Set(['efectivo', 'caja', 'banco', 'billetera', 'cheque', 'digital', 'otro']);
+    const legacy = { cheques: 'cheque' };
+    const filas = db.prepare('SELECT id, tipo FROM cuentas').all();
+    const upd = db.prepare('UPDATE cuentas SET tipo = ? WHERE id = ?');
+    for (const fila of filas) {
+      let t = String(fila.tipo ?? '').trim().toLowerCase();
+      t = legacy[t] || t;
+      if (!canonicos.has(t)) t = 'efectivo';
+      if (t !== fila.tipo) upd.run(t, fila.id);
+    }
+  } catch { /* la tabla puede no existir en bases mínimas de test */ }
 }
 
 /**

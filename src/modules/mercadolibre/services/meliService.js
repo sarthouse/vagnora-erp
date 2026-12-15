@@ -708,6 +708,7 @@ export function procesarOrdenMeli(order, { billingInfo = null, shipment = null, 
         let cuentaId = conf.cuenta_cobro_id || null;
         if (!cuentaId) {
           cuentaId = cuentaTesoreriaRepo.query().where('tipo', TIPOS_CUENTA_TESORERIA.BANCO).get()?.id
+            || cuentaTesoreriaRepo.query().where('tipo', TIPOS_CUENTA_TESORERIA.BILLETERA).get()?.id
             || cuentaTesoreriaRepo.query().get()?.id
             || null;
         }
@@ -718,7 +719,7 @@ export function procesarOrdenMeli(order, { billingInfo = null, shipment = null, 
           if (!metodoNombre) {
             const tipoCta = String(cuentaRow?.tipo || '').toLowerCase();
             if (tipoCta === 'efectivo') metodoNombre = 'Efectivo';
-            else if (tipoCta === 'cheques') metodoNombre = 'Cheque';
+            else if (tipoCta === 'cheque') metodoNombre = 'Cheque';
             else metodoNombre = 'Transferencia';
           }
           const fecha = String(order.date_created || '').slice(0, 10) || new Date().toISOString().slice(0, 10);
@@ -866,6 +867,7 @@ export function procesarOrdenMeli(order, { billingInfo = null, shipment = null, 
       let cuentaId = conf.cuenta_cobro_id || null;
       if (!cuentaId) {
         cuentaId = cuentaTesoreriaRepo.query().where('tipo', TIPOS_CUENTA_TESORERIA.BANCO).get()?.id
+          || cuentaTesoreriaRepo.query().where('tipo', TIPOS_CUENTA_TESORERIA.BILLETERA).get()?.id
           || cuentaTesoreriaRepo.query().get()?.id
           || null;
       }
@@ -876,7 +878,7 @@ export function procesarOrdenMeli(order, { billingInfo = null, shipment = null, 
         if (!metodoNombre) {
           const tipoCta = String(cuentaRow?.tipo || '').toLowerCase();
           if (tipoCta === 'efectivo') metodoNombre = 'Efectivo';
-          else if (tipoCta === 'cheques') metodoNombre = 'Cheque';
+          else if (tipoCta === 'cheque') metodoNombre = 'Cheque';
           else metodoNombre = 'Transferencia';
         }
         cobroId = createCobro({

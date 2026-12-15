@@ -193,6 +193,7 @@ export function createEmpresa(b = {}, user = null) {
       { codigo: 'COM', nombre: 'Compras Fiscales', tipo: TIPOS_DIARIO.COMPRAS, caracter: CARACTERES_DOCUMENTO.FISCAL, es_fiscal: 1, activo: 1 },
       { codigo: 'TES', nombre: 'Tesorería General', tipo: TIPOS_DIARIO.BANCO, caracter: CARACTERES_DOCUMENTO.INTERNO, es_fiscal: 0, activo: 1 },
       { codigo: 'CAJ', nombre: 'Caja Efectivo', tipo: TIPOS_DIARIO.CAJA, caracter: CARACTERES_DOCUMENTO.INTERNO, es_fiscal: 0, activo: 1 },
+      { codigo: 'GRAL', nombre: 'Operaciones Varias', tipo: TIPOS_DIARIO.GENERAL, caracter: CARACTERES_DOCUMENTO.AMBOS, es_fiscal: 0, activo: 1 },
     ];
     for (const d of defaultDiarios) {
       scopedDiario.create({ ...d, empresa_id: empId });

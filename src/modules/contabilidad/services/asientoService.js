@@ -17,6 +17,7 @@ export const asientoLineaRepo = new BaseRepository({ model: MODELS.asiento_linea
 export const planCuentaRepo = new BaseRepository({ model: MODELS.plan_cuentas, defaultOrder: 'codigo ASC' });
 export const impuestoConfigRepo = new BaseRepository({ model: MODELS.impuestos_config });
 export const diarioRepo = new BaseRepository({ model: MODELS.diarios, defaultOrder: 'codigo ASC' });
+export const cuentaTesoreriaRepo = new BaseRepository({ model: MODELS.cuentas });
 const cierreRepo = new BaseRepository({ model: MODELS.cierres_ejercicio });
 
 function round2(n) {
@@ -29,6 +30,7 @@ export class AsientoService {
     lineas = asientoLineaRepo,
     planCuentas = planCuentaRepo,
     diarios = diarioRepo,
+    cuentas = cuentaTesoreriaRepo,
     impuestos = impuestoConfigRepo,
     nextNumeroFn = (codigo) => getNextNumeroDocumento(codigo, null, { advance: true }).numero,
   } = {}) {
@@ -36,6 +38,7 @@ export class AsientoService {
     this.lineas = lineas;
     this.planCuentas = planCuentas;
     this.diarios = diarios;
+    this.cuentas = cuentas;
     this.impuestos = impuestos;
     this.nextNumeroFn = nextNumeroFn;
   }
@@ -80,7 +83,8 @@ export class AsientoService {
     return (customId ? this.resolvePlanCuenta(customId) : null) || this.resolvePlanCuenta(fallbackCodigo);
   }
 
-  resolveDiario({ codigo, tipo, caracter } = {}) {
+  resolveDiario(arg = {}) {
+    const { codigo, tipo, caracter } = (typeof arg === 'string' ? { tipo: arg } : arg);
     if (codigo) return this.diarios.query().where('codigo', codigo).get() || null;
     const q = this.diarios.query().where('activo', 1);
     if (tipo) q.where('tipo', tipo);
@@ -242,8 +246,21 @@ export class AsientoService {
   getAsientoById(id) {
     const asiento = this.asientos.findById(id);
     if (!asiento) return null;
-    const lineas = this.lineas.findWhere({ asiento_id: Number(id) }, { orderBy: 'id ASC' });
-    return { asiento, lineas };
+    const diario = asiento.diario_id ? this.diarios.findById(asiento.diario_id) : null;
+    const lineas = this.lineas.findWhere({ asiento_id: Number(id) }, { orderBy: 'id ASC' }).map(l => {
+      const plan = l.plan_cuenta_id ? this.planCuentas.findById(l.plan_cuenta_id) : null;
+      const ctaTes = l.cuenta_id ? this.cuentas.findById(l.cuenta_id) : null;
+      return {
+        ...l,
+        plan_cuenta_codigo: plan?.codigo || '',
+        plan_cuenta_nombre: plan?.nombre || '',
+        cuenta_tesoreria_nombre: ctaTes?.nombre || '',
+      };
+    });
+    return {
+      asiento: { ...asiento, diario_codigo: diario?.codigo || '', diario_nombre: diario?.nombre || '' },
+      lineas,
+    };
   }
 
   getBalanceSumasYSaldos({ desde, hasta } = {}) {
@@ -525,7 +542,7 @@ export class AsientoService {
     const ctaMerc = this.resolveDefaultCuenta('cta_mercaderias_id', '1.1.06');
     if (!ctaCmv || !ctaMerc) return null;
 
-    const diario = this.resolveDiario('general');
+    const diario = this.resolveDiario({ tipo: 'general' });
     return this.createAsiento({
       diario_id: diario?.id || null,
       fecha: fecha || new Date().toISOString().slice(0, 10),

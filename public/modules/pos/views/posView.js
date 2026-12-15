@@ -1,8 +1,9 @@
-import { api, apiBlob, toast } from '../../../lib/api.js';
+import { api, toast } from '../../../lib/api.js';
+import { openPdfFromGetEndpoint } from '../../../lib/printClient.js';
 import { esc, fmtMoney } from '../../../lib/format.js';
 import { renderDataTable, showFormModal } from '../../../lib/engine/index.js';
 import { registerViewShortcuts } from '../../../lib/shortcuts.js';
-import { ESTADOS_CAJA_SESION, CARACTERES_DOCUMENTO } from '../../../lib/ssotConstants.js';
+import { ESTADOS_CAJA_SESION, CARACTERES_DOCUMENTO, TIPOS_CUENTA_TESORERIA } from '../../../lib/ssotConstants.js';
 import { mountBarcodeInput, watchHidBarcodeScanner } from '../../../lib/barcodeScanner.js';
 import { registerRouteUnmount } from '../../../router.js';
 
@@ -47,7 +48,7 @@ export async function renderPosView() {
     if (ctx?.sesion?.cuenta_id) {
       state.cuentaId = ctx.sesion.cuenta_id;
     } else if (!state.cuentaId && ctx?.cuentas?.length) {
-      const caja = ctx.cuentas.find(c => c.tipo === 'caja') || ctx.cuentas[0];
+      const caja = ctx.cuentas.find(c => c.tipo === TIPOS_CUENTA_TESORERIA.CAJA || c.tipo === TIPOS_CUENTA_TESORERIA.EFECTIVO) || ctx.cuentas[0];
       state.cuentaId = caja.id;
     }
     if (ctx?.metodos_pago?.length && !ctx.metodos_pago.some(m => m.nombre === state.metodo)) {
@@ -94,17 +95,7 @@ export async function renderPosView() {
 
   const openTicketPdf = async (ventaId) => {
     try {
-      const det = await api(`/api/ventas/${ventaId}`);
-      const blob = await apiBlob('/api/print/venta-pdf', {
-        method: 'POST',
-        body: {
-          venta: det.venta || det,
-          lineas: det.lineas || [],
-          formato: 'ticket80',
-        },
-      });
-      const url = URL.createObjectURL(blob);
-      window.open(url, '_blank');
+      await openPdfFromGetEndpoint(`/api/print/venta/${ventaId}/pdf?formato=ticket80`);
     } catch (err) {
       toast(err.message, 'error');
     }

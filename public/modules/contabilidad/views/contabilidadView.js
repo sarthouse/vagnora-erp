@@ -4,7 +4,7 @@ import { ESTADOS_ASIENTO, NATURALEZAS_CUENTA, CARACTERES_DOCUMENTO, TIPOS_PLAN_C
 import { esc, fmtMoney, renderActionBtn } from '../../../lib/format.js';
 import { mountDetailView, mountFormFields, mountViewSchema, renderDataTable, renderKpiStrip, renderFilterBar, renderSpreadsheetTable } from '../../../lib/engine/index.js';
 import { DEFAULT_CTA_SECTIONS } from '../../../lib/cuentasDefaults.js';
-import { showConfirmModal, createModal } from '../../../lib/engine/index.js';
+import { showConfirmModal } from '../../../lib/engine/index.js';
 import { navigate } from '../../../router.js';
 
 export async function renderLibroDiarioView() {
@@ -110,47 +110,6 @@ export async function renderLibroDiarioView() {
       },
     });
 
-    const openAsientoDetail = (a) => {
-      const sumD = (a.lineas || []).reduce((s, l) => s + (Number(l.debe) || 0), 0);
-      const sumH = (a.lineas || []).reduce((s, l) => s + (Number(l.haber) || 0), 0);
-      const originLink = a.tipo_origen === 'venta' && a.origen_id
-        ? `<a href="/ventas/${a.origen_id}" data-link class="btn btn-sm" id="ld-modal-orig-link">Ir a Venta #${a.origen_id}</a>`
-        : '';
-      const { close } = createModal({
-        title: `Asiento ${a.numero || `#${a.id}`}`,
-        bodyHtml: `
-          <div class="detail-meta sx-04f840">
-            <div><span>Fecha</span><strong>${esc(a.fecha)}</strong></div>
-            <div><span>Diario</span><strong>${esc(a.diario_codigo || a.tipo_origen)}</strong></div>
-            <div><span>Estado</span><strong>${esc(a.estado)}</strong></div>
-            <div><span>Origen</span><strong>${esc(a.tipo_origen)}</strong></div>
-          </div>
-          <p class="sx-04f840"><strong>Concepto:</strong> ${esc(a.concepto || '-')}</p>
-          <div id="ld-asiento-modal-table"></div>
-        `,
-        footerHtml: `
-          ${originLink}
-          <button type="button" class="btn btn-primary" id="ld-modal-close">Cerrar</button>
-        `,
-        onMount: (modalEl) => {
-          renderDataTable(modalEl.querySelector('#ld-asiento-modal-table'), {
-            rows: a.lineas || [],
-            selectable: false,
-            sortable: false,
-            paginate: false,
-            emptyText: 'Sin líneas en el asiento.',
-            columns: [
-              { label: 'Cuenta Contable', render: l => esc(l.cuenta_contable), sum: () => '<strong>Totales</strong>' },
-              { label: 'Debe', align: 'right', render: l => l.debe > 0 ? fmtMoney(l.debe) : '-', sum: () => `<strong>${fmtMoney(sumD)}</strong>` },
-              { label: 'Haber', align: 'right', render: l => l.haber > 0 ? fmtMoney(l.haber) : '-', sum: () => `<strong>${fmtMoney(sumH)}</strong>` },
-            ],
-          });
-          modalEl.querySelector('#ld-modal-close')?.addEventListener('click', () => close());
-          modalEl.querySelector('#ld-modal-orig-link')?.addEventListener('click', () => close());
-        },
-      });
-    };
-
     const drawTable = () => {
       const filtered = search.trim()
         ? allAsientos.filter(a => {
@@ -228,8 +187,7 @@ export async function renderLibroDiarioView() {
       }
 
       root.querySelectorAll('[data-ld-det]').forEach(btn => btn.addEventListener('click', () => {
-        const found = filtered.find(a => String(a.id) === String(btn.dataset.ldDet));
-        if (found) openAsientoDetail(found);
+        navigate(`/contabilidad/asientos/${btn.dataset.ldDet}`);
       }));
 
       root.querySelectorAll('[data-ld-rev]').forEach(btn => btn.addEventListener('click', async () => {
@@ -257,6 +215,78 @@ export async function renderLibroDiarioView() {
   };
 
   await draw();
+}
+
+export async function renderAsientoDetalleView(params = {}) {
+  const root = document.getElementById('app-view');
+  let data = null;
+  let error = '';
+  try {
+    data = await api(`/api/tesoreria/asientos/${params.id}`);
+  } catch (err) {
+    error = err.message;
+  }
+  if (!data?.asiento) {
+    mountDetailView(root, {
+      breadcrumb: { label: 'Volver al Libro Diario', href: '/contabilidad' },
+      title: 'Asiento',
+      mainHtml: `<div class="empty-state">${esc(error || 'Asiento no encontrado.')}</div>`,
+    });
+    return;
+  }
+  const a = data.asiento;
+  const lineas = data.lineas || [];
+  const sumD = lineas.reduce((s, l) => s + (Number(l.debe) || 0), 0);
+  const sumH = lineas.reduce((s, l) => s + (Number(l.haber) || 0), 0);
+  const origenLinks = { venta: ['/ventas/', 'Ver venta'], compra: ['/compras/', 'Ver compra'] };
+  const origen = origenLinks[a.tipo_origen];
+  const actions = [
+    ...(origen && a.origen_id ? [{ label: origen[1], href: `${origen[0]}${a.origen_id}` }] : []),
+    ...(a.asiento_reversion_id ? [{ label: 'Ver reversión', href: `/contabilidad/asientos/${a.asiento_reversion_id}` }] : []),
+  ];
+
+  mountDetailView(root, {
+    breadcrumb: { label: 'Volver al Libro Diario', href: '/contabilidad' },
+    title: `Asiento ${a.numero || `#${a.id}`}`,
+    subtitle: a.concepto || '',
+    badge: { text: a.estado, className: a.estado === ESTADOS_ASIENTO.CONFIRMADO ? 'badge-ok' : a.estado === ESTADOS_ASIENTO.REVERTIDO ? 'badge-cancelado' : 'badge-warn' },
+    actions,
+    mainHtml: `
+      <div class="detail-meta">
+        <div><span>Fecha</span><strong>${esc(a.fecha)}</strong></div>
+        <div><span>Diario</span><strong>${esc([a.diario_codigo, a.diario_nombre].filter(Boolean).join(' · ') || a.tipo_origen)}</strong></div>
+        <div><span>Estado</span><strong>${esc(a.estado)}</strong></div>
+        <div><span>Origen</span><strong>${esc(a.tipo_origen)}${a.origen_id ? ` #${esc(a.origen_id)}` : ''}</strong></div>
+      </div>`,
+    tabs: [
+      { id: 'lineas', label: 'Líneas', html: '<div id="asiento-detalle-lineas"></div>' },
+    ],
+    defaultTab: 'lineas',
+    meta: {
+      entidadTipo: 'asiento',
+      entidadId: a.id,
+      titulo: `Asiento ${a.numero || `#${a.id}`}`,
+      record: a,
+    },
+    onAfterMount: () => {
+      renderDataTable(root.querySelector('#asiento-detalle-lineas'), {
+        rows: lineas,
+        selectable: false,
+        sortable: false,
+        paginate: false,
+        emptyText: 'Sin líneas en el asiento.',
+        columns: [
+          {
+            label: 'Cuenta Contable',
+            render: l => `${l.plan_cuenta_codigo ? `<code>${esc(l.plan_cuenta_codigo)}</code> ` : ''}${esc(l.cuenta_contable)}${l.cuenta_tesoreria_nombre ? `<span class="muted"> · ${esc(l.cuenta_tesoreria_nombre)}</span>` : ''}`,
+            sum: () => '<strong>Totales</strong>',
+          },
+          { label: 'Debe', align: 'right', render: l => (Number(l.debe) || 0) > 0 ? fmtMoney(l.debe) : '-', sum: () => `<strong>${fmtMoney(sumD)}</strong>` },
+          { label: 'Haber', align: 'right', render: l => (Number(l.haber) || 0) > 0 ? fmtMoney(l.haber) : '-', sum: () => `<strong>${fmtMoney(sumH)}</strong>` },
+        ],
+      });
+    },
+  });
 }
 
 export async function renderAsientoNuevoView() {
@@ -472,7 +502,7 @@ export async function renderLibroMayorView() {
           <p class="muted">Movimientos y saldo acumulado por cuenta del Plan de Cuentas.</p>
         </div>
         <div class="actions">
-          <button type="button" id="btn-lm-pdf" class="btn">Imprimir Libro Mayor</button>
+          ${renderActionBtn({ icon: 'pdf', title: 'Imprimir Libro Mayor en PDF', attrs: { id: 'btn-lm-pdf' } })}
         </div>
       </div>
 
@@ -563,8 +593,8 @@ export async function renderBalanceResultadosView() {
           <p class="muted">Estado de Resultados y Balance de Sumas y Saldos.</p>
         </div>
         <div class="actions">
-          <button type="button" id="btn-br-pdf-balance" class="btn">Imprimir Balance</button>
-          <button type="button" id="btn-br-pdf-er" class="btn btn-primary">Imprimir Estado de Resultados</button>
+          ${renderActionBtn({ icon: 'pdf', title: 'Imprimir Balance en PDF', attrs: { id: 'btn-br-pdf-balance' } })}
+          ${renderActionBtn({ icon: 'pdf', title: 'Imprimir Estado de Resultados en PDF', variant: 'primary', attrs: { id: 'btn-br-pdf-er' } })}
         </div>
       </div>
 

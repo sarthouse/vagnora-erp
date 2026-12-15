@@ -3,7 +3,7 @@ export const TESORERIA_MODELS = {
     table: 'cuentas',
     fields: {
       nombre: { type: 'TEXT', notNull: true },
-      tipo: { type: 'TEXT', notNull: true, default: 'efectivo' },
+      tipo: { type: 'TEXT', notNull: true, default: 'efectivo', enum: ['efectivo', 'caja', 'banco', 'billetera', 'cheque', 'digital', 'otro'] },
       moneda: { type: 'TEXT', notNull: true, default: 'ARS' },
       cuenta_contable_id: { type: 'INTEGER', references: 'plan_cuentas(id)', onDelete: 'SET NULL' },
       saldo_inicial: { type: 'REAL', notNull: true, default: 0 },
@@ -52,6 +52,7 @@ export const TESORERIA_MODELS = {
       tipo_cambio: { type: 'REAL', notNull: true, default: 1 },
       estado: { type: 'TEXT', notNull: true, default: 'Confirmado' },
       observaciones: { type: 'TEXT', default: '' },
+      snapshot_json: { type: 'TEXT', default: '' },
       archivado: { type: 'INTEGER', notNull: true, default: 0, boolean: true },
     },
     indexes: [
@@ -80,6 +81,7 @@ export const TESORERIA_MODELS = {
       tipo_cambio: { type: 'REAL', notNull: true, default: 1 },
       estado: { type: 'TEXT', notNull: true, default: 'Confirmado' },
       observaciones: { type: 'TEXT', default: '' },
+      snapshot_json: { type: 'TEXT', default: '' },
       archivado: { type: 'INTEGER', notNull: true, default: 0, boolean: true },
     },
     indexes: [

@@ -2,6 +2,7 @@ import { createModuleGuard } from '../../lib/moduleRegistry.js';
 import {
   renderLibroDiarioView,
   renderAsientoNuevoView,
+  renderAsientoDetalleView,
   renderLibroMayorView,
   renderBalanceResultadosView,
   renderPlanCuentasView,
@@ -17,6 +18,7 @@ export function registerContabilidadFrontend(registry, addRoute) {
 
   addRoute('/contabilidad', guard(() => renderLibroDiarioView()), 'contabilidad.ver');
   addRoute('/contabilidad/asientos/nuevo', guard(() => renderAsientoNuevoView()), 'contabilidad.editar');
+  addRoute('/contabilidad/asientos/:id', guard((_c, params) => renderAsientoDetalleView(params)), 'contabilidad.ver');
   addRoute('/contabilidad/mayor', guard(() => renderLibroMayorView()), 'contabilidad.ver');
   addRoute('/contabilidad/balance', guard(() => renderBalanceResultadosView()), 'contabilidad.ver');
   addRoute('/contabilidad/plan-cuentas', guard(() => renderPlanCuentasView()), 'contabilidad.ver');

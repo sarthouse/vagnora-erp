@@ -20,15 +20,18 @@ import {
   pagoLineaRepo,
   registrarAsiento,
   resolverDiarioParaCuenta,
+  resolverPlanContableParaCuenta,
   recalcCuentaSaldo,
   sanitizeTesoreriaLineas,
   validateCuentaMetodoLineas,
 } from './cuentasService.js';
+import { snapshotDesdeDetalle } from '../print/cobroPagoDeclarativo.js';
 
 const pagoRetencionRepo = new BaseRepository({ model: MODELS.pago_retenciones });
 const impuestoConfigRepo = new BaseRepository({ table: 'impuestos_config' });
 const metodoPagoRepo = new BaseRepository({ table: 'metodos_pago' });
 const planCuentaRepo = new BaseRepository({ model: MODELS.plan_cuentas });
+const chequeRepo = new BaseRepository({ model: MODELS.cheques });
 const compraRepo = new BaseRepository({ model: MODELS.compras });
 const imputacionRepo = new BaseRepository({ table: 'imputaciones' });
 
@@ -279,9 +282,11 @@ export class PagosService {
       } else if (l.cuenta_id) {
         const cta = cuentaRepo.findById(l.cuenta_id);
         cuentasAfectadas.add(l.cuenta_id);
+        const planCtaPago = cta ? resolverPlanContableParaCuenta(cta) : null;
         asientoLineas.push({
+          plan_cuenta_id: planCtaPago?.id || null,
           cuenta_id: l.cuenta_id,
-          cuenta_contable: cta?.nombre || l.metodo || 'Cuenta Tesorería',
+          cuenta_contable: planCtaPago ? `${planCtaPago.codigo} ${planCtaPago.nombre}` : (cta?.nombre || l.metodo || 'Cuenta Tesorería'),
           debe: 0,
           haber: l.monto,
         });
@@ -348,10 +353,26 @@ export class PagosService {
         hasChequeOrCuenta,
         retencionesCount: retenciones.length,
       });
+      this.congelarSnapshotPago(pagoId);
     }
     return pagoId;
   });
 }
+
+  congelarSnapshotPago(id) {
+    try {
+      const detalle = this.getPagoById(id);
+      if (!detalle?.pago) return;
+      const ids = [...new Set((detalle.lineas || []).map(l => l.cheque_id).filter(Boolean))];
+      const chequesById = {};
+      for (const cid of ids) {
+        const ch = chequeRepo.findById(cid);
+        if (ch) chequesById[cid] = ch;
+      }
+      const snap = snapshotDesdeDetalle({ doc: detalle.pago, lineas: detalle.lineas, retenciones: detalle.retenciones, chequesById });
+      this.pagoRepo.update(id, { snapshot_json: JSON.stringify(snap) });
+    } catch { /* el PDF cae al detalle vivo si el snapshot no se pudo congelar */ }
+  }
 
   confirmarPago(id, b = {}, user = null) {
     const ex = this.pagoRepo.findById(id);
@@ -374,9 +395,11 @@ export class PagosService {
       hasChequeOrCuenta = true;
       const cta = cuentaRepo.findById(l.cuenta_id);
       cuentasAfectadas.add(l.cuenta_id);
+      const planCtaPago = cta ? resolverPlanContableParaCuenta(cta) : null;
       asientoLineas.push({
+        plan_cuenta_id: planCtaPago?.id || null,
         cuenta_id: l.cuenta_id,
-        cuenta_contable: cta?.nombre || l.metodo || 'Cuenta Tesorería',
+        cuenta_contable: planCtaPago ? `${planCtaPago.codigo} ${planCtaPago.nombre}` : (cta?.nombre || l.metodo || 'Cuenta Tesorería'),
         debe: 0,
         haber: l.monto,
       });
@@ -415,6 +438,7 @@ export class PagosService {
       hasChequeOrCuenta,
       retencionesCount: retenciones.length,
     });
+    this.congelarSnapshotPago(id);
     return true;
   });
 }
@@ -474,3 +498,5 @@ export const confirmarPago = (...args) => defaultPagosService.confirmarPago(...a
 export const deletePago = (...args) => defaultPagosService.deletePago(...args);
 export const anularPago = (...args) => defaultPagosService.anularPago(...args);
 export const archivarPago = (...args) => defaultPagosService.archivarPago(...args);
+
+export const congelarSnapshotPago = (...args) => defaultPagosService.congelarSnapshotPago(...args);

@@ -413,8 +413,11 @@ export function exportRowsToCSV(headers, rows, filename) {
 
 const METODOS_POR_TIPO_CUENTA = {
   efectivo: ['Efectivo'],
+  caja: ['Efectivo'],
   banco: ['Transferencia', 'Cheque'],
   billetera: ['MercadoPago', 'Transferencia', 'Otro'],
+  cheque: ['Cheque'],
+  digital: ['Transferencia', 'Otro'],
 };
 const ALL_METODOS_PAGO = ['Transferencia', 'Efectivo', 'Cheque', 'MercadoPago', 'Otro'];
 

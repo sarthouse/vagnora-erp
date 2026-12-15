@@ -1148,7 +1148,7 @@ export class NominaService {
 
   if (lineas.length < 2) return null;
 
-  const diario = defaultAsientoService.resolveDiario('general');
+  const diario = defaultAsientoService.resolveDiario({ tipo: 'general' });
   const asientoId = defaultAsientoService.createAsiento({
     diario_id: diario?.id || null,
     fecha: liquidacion.fecha_liquidacion,

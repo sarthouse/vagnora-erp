@@ -42,12 +42,16 @@ export {
   updateCuenta,
   deleteCuenta,
   createTransferencia,
+  validarTipoCuenta,
+  resolverPlanContableParaCuenta,
+  resolverDiarioParaCuenta,
 } from './cuentasService.js';
 
 export {
   listPagos,
   getPagoById,
   createPago,
+  congelarSnapshotPago,
   confirmarPago,
   deletePago,
   anularPago,
@@ -58,6 +62,7 @@ export {
   listCobros,
   getCobroById,
   createCobro,
+  congelarSnapshotCobro,
   confirmarCobro,
   deleteCobro,
   anularCobro,

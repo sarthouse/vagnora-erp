@@ -15,6 +15,7 @@ export const CONTABILIDAD_MODELS = {
 
   asientos: {
     table: 'asientos',
+    audit: true,
     fields: {
       diario_id: { type: 'INTEGER', references: 'diarios(id)', onDelete: 'SET NULL' },
       numero: { type: 'TEXT', default: '' },

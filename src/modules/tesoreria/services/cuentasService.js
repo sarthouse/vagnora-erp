@@ -6,6 +6,7 @@ import { defaultAsientoService } from '../../contabilidad/services/asientoServic
 export const asientoRepo = new BaseRepository({ model: MODELS.asientos });
 export const asientoLineaRepo = new BaseRepository({ model: MODELS.asiento_lineas });
 export const cuentaRepo = new BaseRepository({ model: MODELS.cuentas });
+export const planCuentaRepo = new BaseRepository({ model: MODELS.plan_cuentas });
 export const cobroRepo = new BaseRepository({ model: MODELS.cobros });
 export const cobroLineaRepo = new BaseRepository({ model: MODELS.cobro_lineas });
 export const pagoRepo = new BaseRepository({ model: MODELS.pagos });
@@ -25,6 +26,48 @@ export function resolverDiarioParaCuenta(cuenta) {
   return resolveDiarioCuenta(cuenta);
 }
 
+export function resolverPlanContableParaCuenta(cuenta) {
+  return resolveCuentaPlanContable(cuenta);
+}
+
+const CODIGO_PADRE_POR_TIPO_CUENTA = {
+  efectivo: '1.1.01',
+  caja: '1.1.01',
+  banco: '1.1.02',
+  billetera: '1.1.02',
+  cheque: '1.1.02',
+  digital: '1.1.02',
+  otro: '1.1.02',
+};
+
+/**
+ * Subcuenta imputable propia de una cuenta de tesorería, creada al alta cuando
+ * no se elige una existente. Su código es el código visible de la cuenta.
+ */
+function asegurarSubcuentaParaCuenta(nombre, tipo) {
+  const padre = defaultAsientoService.resolvePlanCuenta(CODIGO_PADRE_POR_TIPO_CUENTA[tipo] || '1.1.02');
+  if (!padre) return null;
+  const existente = planCuentaRepo.query().where('padre_id', padre.id).where('nombre', nombre).get();
+  if (existente && Number(existente.activo) !== 0) return existente;
+  const hijos = planCuentaRepo.query().where('padre_id', padre.id).all();
+  let maxN = 0;
+  for (const h of hijos) {
+    const m = /\.(\d+)$/.exec(String(h.codigo || ''));
+    if (m) maxN = Math.max(maxN, Number(m[1]));
+  }
+  const codigo = `${padre.codigo}.${String(maxN + 1).padStart(2, '0')}`;
+  const id = planCuentaRepo.create({
+    codigo,
+    nombre,
+    tipo: padre.tipo,
+    naturaleza: padre.naturaleza,
+    imputable: 1,
+    padre_id: padre.id,
+    activo: 1,
+  });
+  return planCuentaRepo.findById(id);
+}
+
 function resolveDiarioCuenta(cuenta) {
   const isBanco = cuenta?.tipo === TIPOS_CUENTA_TESORERIA.BANCO || cuenta?.tipo === TIPOS_CUENTA_TESORERIA.BILLETERA;
   return defaultAsientoService.resolveDiario({ tipo: isBanco ? 'banco' : 'caja' })
@@ -33,9 +76,27 @@ function resolveDiarioCuenta(cuenta) {
 
 const METODOS_POR_TIPO_CUENTA = {
   efectivo: ['Efectivo'],
+  caja: ['Efectivo'],
   banco: ['Transferencia', 'Cheque'],
   billetera: ['MercadoPago', 'Transferencia', 'Otro'],
+  cheque: ['Cheque'],
+  digital: ['Transferencia', 'Otro'],
 };
+
+const TIPOS_CUENTA_VALIDOS = new Set(Object.values(TIPOS_CUENTA_TESORERIA));
+
+export function validarTipoCuenta(v) {
+  const t = String(v ?? '').trim().toLowerCase();
+  if (!t) return TIPOS_CUENTA_TESORERIA.EFECTIVO;
+  if (!TIPOS_CUENTA_VALIDOS.has(t)) {
+    throw new Error(`Tipo de cuenta inválido: «${v}». Valores válidos: efectivo, caja, banco, billetera, cheque, digital u otro.`);
+  }
+  return t;
+}
+
+function esTipoBancario(tipo) {
+  return tipo === TIPOS_CUENTA_TESORERIA.BANCO || tipo === TIPOS_CUENTA_TESORERIA.BILLETERA;
+}
 
 export class CuentasService {
   /**
@@ -156,22 +217,29 @@ export class CuentasService {
       .leftJoin('plan_cuentas', 'pc', 'pc.id', 'c.cuenta_contable_id')
       .orderBy('c.id', 'ASC')
       .all();
-    return cuentas.map(c => ({ ...c, saldo_actual: this.recalcCuentaSaldo(c.id) }));
+    return cuentas.map(c => {
+      const efectivo = c.cuenta_contable_id ? null : resolveCuentaPlanContable(c);
+      return {
+        ...c,
+        saldo_actual: this.recalcCuentaSaldo(c.id),
+        plan_cuenta_codigo_efectivo: efectivo?.codigo || '',
+        plan_cuenta_nombre_efectivo: efectivo?.nombre || '',
+      };
+    });
   }
 
   createCuenta(b) {
   const nombre = (b.nombre || '').trim();
   if (!nombre) throw new Error('El nombre de la cuenta es obligatorio');
-  const tipo = b.tipo || 'efectivo';
+  const tipo = validarTipoCuenta(b.tipo);
   const moneda = b.moneda || 'ARS';
   const saldoInicial = Number((Number(b.saldo_inicial) || 0).toFixed(2));
   const fecha = b.fecha || new Date().toISOString().slice(0, 10);
-  const planCuenta = b.cuenta_contable_id
-    ? defaultAsientoService.resolvePlanCuenta(Number(b.cuenta_contable_id))
-    : resolveCuentaPlanContable({ tipo });
-  const cuentaContableId = planCuenta?.id || (b.cuenta_contable_id ? Number(b.cuenta_contable_id) : null);
-
   return cuentaRepo.transaction(() => {
+    const planCuenta = b.cuenta_contable_id
+      ? defaultAsientoService.resolvePlanCuenta(Number(b.cuenta_contable_id))
+      : (asegurarSubcuentaParaCuenta(nombre, tipo) || resolveCuentaPlanContable({ tipo }));
+    const cuentaContableId = planCuenta?.id || (b.cuenta_contable_id ? Number(b.cuenta_contable_id) : null);
     const id = cuentaRepo.create({
       nombre,
       tipo,
@@ -271,12 +339,19 @@ export class CuentasService {
   updateCuenta(id, b) {
   const ex = cuentaRepo.findById(id);
   if (!ex) return false;
-  const cuentaContableId = b.cuenta_contable_id !== undefined
-    ? (b.cuenta_contable_id ? Number(b.cuenta_contable_id) : null)
-    : ex.cuenta_contable_id;
+  const tipo = b.tipo !== undefined ? validarTipoCuenta(b.tipo) : ex.tipo;
+  let cuentaContableId;
+  if (b.cuenta_contable_id !== undefined) {
+    // Null o vacío significa automática: se deriva del tipo vigente.
+    cuentaContableId = b.cuenta_contable_id ? Number(b.cuenta_contable_id) : (resolveCuentaPlanContable({ tipo })?.id || null);
+  } else if (tipo !== ex.tipo) {
+    cuentaContableId = resolveCuentaPlanContable({ tipo })?.id || null;
+  } else {
+    cuentaContableId = ex.cuenta_contable_id;
+  }
   cuentaRepo.update(id, {
     nombre: b.nombre !== undefined ? b.nombre.trim() : ex.nombre,
-    tipo: b.tipo !== undefined ? b.tipo : ex.tipo,
+    tipo,
     moneda: b.moneda !== undefined ? b.moneda : ex.moneda,
     cuenta_contable_id: cuentaContableId,
     saldo_inicial: b.saldo_inicial !== undefined ? Number(b.saldo_inicial) : ex.saldo_inicial,
@@ -306,7 +381,7 @@ export class CuentasService {
   const concepto = (b.concepto || `Transferencia ${ori.nombre} → ${des.nombre}`).trim();
   const planOri = resolveCuentaPlanContable(ori);
   const planDes = resolveCuentaPlanContable(des);
-  const diario = (ori.tipo === TIPOS_CUENTA_TESORERIA.BANCO || des.tipo === TIPOS_CUENTA_TESORERIA.BANCO)
+  const diario = (esTipoBancario(ori.tipo) || esTipoBancario(des.tipo))
     ? resolveDiarioCuenta({ tipo: TIPOS_CUENTA_TESORERIA.BANCO })
     : resolveDiarioCuenta({ tipo: TIPOS_CUENTA_TESORERIA.EFECTIVO });
 

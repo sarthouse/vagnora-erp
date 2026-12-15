@@ -231,7 +231,7 @@ export class ActivoFijoService {
       });
     }
 
-    const diario = defaultAsientoService.resolveDiario('general');
+    const diario = defaultAsientoService.resolveDiario({ tipo: 'general' });
     const asientoId = defaultAsientoService.createAsiento({
       diario_id: diario?.id || null,
       fecha: fechaAsiento,
@@ -307,7 +307,7 @@ export class ActivoFijoService {
         descripcion: `Baja Bien de Uso ${existing.codigo} — ${existing.nombre}`,
       });
 
-      const diario = defaultAsientoService.resolveDiario('general');
+      const diario = defaultAsientoService.resolveDiario({ tipo: 'general' });
       asientoId = defaultAsientoService.createAsiento({
         diario_id: diario?.id || null,
         fecha: fechaBaja,

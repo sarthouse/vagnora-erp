@@ -332,7 +332,7 @@ export async function renderMpView() {
           <label>Cuenta de tesorería vinculada
             <select name="cuenta_tesoreria_id">
               <option value="">-- Sin vincular --</option>
-              ${(cuentas || []).map(c => `<option value="${c.id}" ${Number(config.cuenta_tesoreria_id) === Number(c.id) ? 'selected' : ''}>${esc(c.nombre)}</option>`).join('')}
+              ${(cuentas || []).map(c => `<option value="${c.id}" ${Number(config.cuenta_tesoreria_id) === Number(c.id) ? 'selected' : ''}>${esc(c.nombre)} · ${esc(c.tipo || '')}${(c.plan_cuenta_codigo || c.plan_cuenta_codigo_efectivo) ? ` · ${esc(c.plan_cuenta_codigo || c.plan_cuenta_codigo_efectivo)}` : ''}</option>`).join('')}
             </select>
           </label>
           <label>Método de pago para cobros
