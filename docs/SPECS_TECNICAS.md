@@ -109,7 +109,7 @@ La autorización RBAC por prefijo se resuelve de forma declarativa por módulo e
 
 ### Impresión PDF (constructor declarativo sobre `core/print/declarative.js`, respuesta `application/pdf` inline)
 
-Regla única: todo documento persistido se imprime con `GET /api/print/{recurso}/:id/pdf` leído de la DB (o de su `snapshot_json` si está confirmado); los reportes de período responden en `GET /api/print/{reporte}/pdf` con filtros por query. El frontend abre la ruta en pestaña nueva, sin blob ni visor. Los POST `/api/print/*-pdf` anteriores quedan en dual-run sin uso en frontend hasta su retiro (§12 del roadmap).
+Regla única: todo documento persistido se imprime con `GET /api/print/{recurso}/:id/pdf` leído de la DB (o de su `snapshot_json` si está confirmado); los reportes de período responden en `GET /api/print/{reporte}/pdf` con filtros por query. El frontend abre la ruta en pestaña nueva, sin blob ni visor. Los POST `/api/print/*-pdf` anteriores fueron retirados con sus generadores al cerrar la migración (§12 del roadmap); el spool de etiquetas conserva su endpoint de cola de impresión, que no es un documento.
 
 | Método | Ruta | Servicio / Clase | Documento |
 |---|---|---|---|
@@ -118,10 +118,15 @@ Regla única: todo documento persistido se imprime con `GET /api/print/{recurso}
 | `GET` | `/api/print/orden-compra/:id/pdf` | `compraDeclarativo` (declarativo) | Orden de compra al proveedor |
 | `GET` | `/api/print/cobro/:id/pdf`, `/api/print/pago/:id/pdf` | `cobroPagoDeclarativo` (declarativo) | Recibo de cobro / Orden de pago |
 | `GET` | `/api/print/presupuesto/:id/pdf`, `/api/print/pedido/:id/pdf`, `/api/print/orden-produccion/:id/pdf`, `/api/print/receta/:id/pdf?con_costos=` | `produccionDeclarativo` (declarativo) | Presupuesto de producción, pedido a taller, orden de producción con hoja de ruta, ficha técnica de receta |
-| `POST` (legado en retiro) | `/api/print/remito-pdf`, `/api/print/cuenta-corriente-pdf`, `/api/print/existencias-pdf`, `/api/print/balance-pdf`, `/api/print/libro-mayor-pdf`, `/api/print/estado-resultados-pdf`, `/api/print/codigos-interno` y los POST soberanos de venta, compra, tesorería, presupuesto y orden | `remitoPdfService`, `cuentaCorrientePdfService`, `existenciasPdfService`, `reportesContablesPdfService`, `codigosInternosPdfService` (`DocumentoLogisticoPdf` / `ReciboTesoreriaPdf`) | Remito, cuenta corriente, existencias, balance, libro mayor, estado de resultados, códigos internos y los documentos ya migrados en dual-run |
-| `GET` | `/api/tesoreria/pagos/:pagoId/retencion/:retId/pdf` | `retencionPdfService` (`ReciboTesoreriaPdf`) | Certificado de retención fiscal |
-| `GET/POST` | `/api/nomina/liquidaciones/:id/pdf` | `nominaPdfService` (`ReciboNominaPdf`) | Planilla / resumen de liquidación de nómina |
-| `GET/POST` | `/api/nomina/liquidaciones/:id/recibos-pdf` | `reciboSueldoPdfService` (`ReciboNominaPdf`) | Recibos de sueldo LCT Art. 140 |
+| `GET` | `/api/print/remito/:id/pdf` | `remitoDeclarativo` (declarativo) | Remito/comprobante de ajuste desde la operación de stock, con sección de transporte |
+| `GET` | `/api/print/certificado-retencion/:retId/pdf` (alias legado anidado) | `certificadoDeclarativo` (declarativo) | Certificado de retención fiscal |
+| `GET` | `/api/print/contrato/:id/pdf`, `/api/print/documento/:id/pdf` (aliases legados `/api/contratos/:id/pdf`, `/api/proyecto-documentos/:id/pdf`) | `documentoDeclarativo` (declarativo) | Contrato y documento de proyecto con contenido almacenado y firmas electrónicas |
+| `GET` | `/api/print/balance/pdf?periodo=`, `/api/print/estado-resultados/pdf?periodo=` | `reportesDeclarativo` (contabilidad) | Balance de sumas y saldos y estado de resultados por período |
+| `GET` | `/api/print/libro-mayor/:cuentaId/pdf?desde=&hasta=`, `/api/print/cuenta-corriente/:contactoId/pdf` | `reportesDeclarativo` / `cuentaCorrienteDeclarativo` | Libro mayor de una cuenta y extracto de cuenta corriente por contacto |
+| `GET` | `/api/print/existencias/pdf` (filtros por query, `detalle_lote=1` para el detalle), `/api/print/codigos-interno/pdf?ids=` | `reportesDeclarativo` (inventario) | Existencias valorizadas y hoja interna de códigos |
+| `POST` (legado en retiro) | `/api/print/cuenta-corriente-pdf`, `/api/print/existencias-pdf`, `/api/print/balance-pdf`, `/api/print/libro-mayor-pdf`, `/api/print/estado-resultados-pdf`, `/api/print/codigos-interno` y los POST soberanos ya migrados | servicios imperativos anteriores | Dual-run sin uso en frontend hasta la Fase 8 |
+| `GET` | `/api/print/liquidacion/:id/pdf` (alias legado `/api/nomina/liquidaciones/:id/pdf`) | `rrhhDeclarativo` (declarativo) | Planilla / resumen de liquidación de nómina |
+| `GET` | `/api/print/recibo/:liquidacionId/pdf?recibo_id=` (alias legado `recibos-pdf`) | `rrhhDeclarativo` (declarativo) | Recibos de sueldo LCT Art. 140 (ORIGINAL y DUPLICADO) |
 
 ---|---|---|---|
 | `POST` | `/api/print/remito-pdf` | `remitoPdfService` (`DocumentoLogisticoPdf`) | Remito X / R (CAI automático desde `puntos_venta`) |
@@ -131,10 +136,15 @@ Regla única: todo documento persistido se imprime con `GET /api/print/{recurso}
 | `POST` | `/api/print/cuenta-corriente-pdf` | `cuentaCorrientePdfService` (`ReciboTesoreriaPdf`) | Extracto de cuenta corriente |
 | `POST` | `/api/print/existencias-pdf` | `existenciasPdfService` (`ReciboTesoreriaPdf`) | Existencias valorizadas multipágina |
 | `POST` | `/api/print/tesoreria-pdf` | `tesoreriaPdfService` (`ReciboTesoreriaPdf`) | Recibo de cobro / Orden de pago |
-| `GET` | `/api/tesoreria/pagos/:pagoId/retencion/:retId/pdf` | `retencionPdfService` (`ReciboTesoreriaPdf`) | Certificado de retención fiscal |
+| `GET` | `/api/print/certificado-retencion/:retId/pdf` (alias legado anidado) | `certificadoDeclarativo` (declarativo) | Certificado de retención fiscal |
+| `GET` | `/api/print/contrato/:id/pdf`, `/api/print/documento/:id/pdf` (aliases legados `/api/contratos/:id/pdf`, `/api/proyecto-documentos/:id/pdf`) | `documentoDeclarativo` (declarativo) | Contrato y documento de proyecto con contenido almacenado y firmas electrónicas |
+| `GET` | `/api/print/balance/pdf?periodo=`, `/api/print/estado-resultados/pdf?periodo=` | `reportesDeclarativo` (contabilidad) | Balance de sumas y saldos y estado de resultados por período |
+| `GET` | `/api/print/libro-mayor/:cuentaId/pdf?desde=&hasta=`, `/api/print/cuenta-corriente/:contactoId/pdf` | `reportesDeclarativo` / `cuentaCorrienteDeclarativo` | Libro mayor de una cuenta y extracto de cuenta corriente por contacto |
+| `GET` | `/api/print/existencias/pdf` (filtros por query, `detalle_lote=1` para el detalle), `/api/print/codigos-interno/pdf?ids=` | `reportesDeclarativo` (inventario) | Existencias valorizadas y hoja interna de códigos |
+| `POST` (legado en retiro) | `/api/print/cuenta-corriente-pdf`, `/api/print/existencias-pdf`, `/api/print/balance-pdf`, `/api/print/libro-mayor-pdf`, `/api/print/estado-resultados-pdf`, `/api/print/codigos-interno` y los POST soberanos ya migrados | servicios imperativos anteriores | Dual-run sin uso en frontend hasta la Fase 8 |
 | `GET/POST` | `/api/recetas/:id/pdf` | `recetaPdfService` (`DocumentoLogisticoPdf`) | Ficha técnica de receta / producto |
-| `GET/POST` | `/api/nomina/liquidaciones/:id/pdf` | `nominaPdfService` (`ReciboNominaPdf`) | Planilla / resumen de liquidación de nómina |
-| `GET/POST` | `/api/nomina/liquidaciones/:id/recibos-pdf` | `reciboSueldoPdfService` (`ReciboNominaPdf`) | Recibos de sueldo LCT Art. 140 |
+| `GET` | `/api/print/liquidacion/:id/pdf` (alias legado `/api/nomina/liquidaciones/:id/pdf`) | `rrhhDeclarativo` (declarativo) | Planilla / resumen de liquidación de nómina |
+| `GET` | `/api/print/recibo/:liquidacionId/pdf?recibo_id=` (alias legado `recibos-pdf`) | `rrhhDeclarativo` (declarativo) | Recibos de sueldo LCT Art. 140 (ORIGINAL y DUPLICADO) |
 
 ---
 

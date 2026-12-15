@@ -148,6 +148,7 @@ Los flujos centrales están correctos y completos en estructura: cobros/pagos co
 5. **Cortes mensuales y centros de costo:** bloqueo de asientos por período mensual (hoy solo cierre de ejercicio) y análisis por centro de costo/segmento en el plan de cuentas (campo + reportes), con presupuesto contable anual como fase siguiente.
 6. **Cuenta de tesorería por cuenta de Mercado Pago, cerrada desde la integración:** `mp_config.cuenta_tesoreria_id` ya existe y se usa en cobro, gasto, extracto y factura mensual. Falta: alta de la billetera desde la configuración de MP con nombre, tipo `billetera` y cuenta contable elegida; validación al guardar (cuenta activa, tipo billetera, misma empresa) y filtro del selector; subcuenta transitoria de comisiones por cada cuenta MP bajo `1.1.09` para que la factura de una cuenta no cancele comisiones de otra; desambiguar el uso de `5.2.10` entre comisiones de canales y publicidad.
 7. **Mayor por cuenta de tesorería:** `asiento_lineas.cuenta_id` ya registra la cuenta de tesorería de cada línea, así que el mayor por cuenta se puede filtrar y exportar sin PDFs separados de cobros, pagos y movimientos.
+8. **Cheques: tipos y chequera propia:** hoy cubiertos tercero/propio, común/diferido y e-cheq con ciclo completo. Falta registrar cruzado y no a la orden como atributos del valor, y el talonario propio por cuenta (rango de números, correlatividad, anulación de números y alerta de cheques por vencer ya emitidos).
 
 ### Criterios de aceptación
 - Cada ítem con test de regresión del flujo (imputación automática reversible, scoring sin falsos positivos sobre el match exacto actual, aging cuadrado contra el cuadre existente).
@@ -296,7 +297,7 @@ El encabezado es siempre el fiscal compartido (o el de empresa cuando el documen
 | Presupuesto de venta | Fiscal X/099, título PRESUPUESTO | Cliente | Igual que nota de pedido, con validez de la oferta si se carga | No | Sí |
 | Compra | Fiscal según reglas de abajo | Proveedor: nombre, CUIT, condición IVA, domicilio | Tabla igual a venta; totales neto, IVA discriminado solo si la letra lo permite; sección con número de remito del proveedor y condición o plazo de pago | No | Sí, con CUIT del proveedor |
 | Orden de compra | Fiscal X/099 | Proveedor: nombre, CUIT, teléfono y email | Tabla Código, Descripción, Cantidad, U.M., Precio u., Subtotal; total estimado; entrega estimada y estado en la sección del proveedor | Sí: proveedor y recepción | No |
-| Remito | Fiscal: R con CAI vigente o X/099 | Cliente o proveedor según sentido, con origen y destino (nombre y dirección si la ubicación la tiene) | Tabla Código, Descripción, Lote, Cantidad, U.M.; sección de comprobante, motivo, origen y destino; sección de transporte cuando hay datos: transportista, patente, bultos y código de seguimiento | Sí: recibí conforme (firma, aclaración, DNI, fecha) | No |
+| Remito | Fiscal: R con CAI vigente o X/099 | Cliente o proveedor según sentido, con origen y destino (nombre y dirección si la ubicación la tiene) | Tabla Código, Descripción, Lote, Cantidad, U.M.; sección de comprobante, motivo, origen y destino; sección de transporte cuando hay datos: transportista, patente, bultos y código de seguimiento | Sí: recibí conforme (firma, aclaración, DNI, fecha) | Sí: payload unificado `S<CUIT>-<número>-<fecha>` para escanear el remito al recibir |
 | Cobro | Fiscal X/099 | Cliente / pagador | Tabla Cuenta, Medio, Referencia, Importe; con medio cheque se discriminan banco emisor, número y vencimiento; sección de retenciones sufridas si hay; total bruto | Sí: recibí conforme y firma autorizada | Sí |
 | Pago | Fiscal X/099 | Proveedor / beneficiario | Igual que el cobro, espejado, con detalle de cheque si aplica; compra asociada si aplica | Sí: recibí conforme y firma autorizada | Sí |
 | Presupuesto MRP (insumos) | Fiscal X/099, título PRESUPUESTO TÉCNICO | Proveedor por fila, no contraparte única | Tabla Código, Insumo, Categoría, Proveedor, Precio unit., A comprar, Subtotal; totales | No | No |
@@ -366,6 +367,16 @@ La letra, el código y la leyenda se resuelven en un solo helper compartido por 
 - Bordes técnicos según lo propuesto: la nota de crédito y débito referencia al comprobante original desde el bloque fiscal; la moneda extranjera se refleja en totales y en el código AFIP; los bloques no partibles y el encabezado repetido son comportamiento del renderer; guion uniforme para toda celda sin dato; el ticket conserva su plantilla propia de ancho fijo dentro del mismo constructor.
 - Con CAE, el código de barras de la venta es el formato AFIP; el QR fiscal convive en el bloque de nota fiscal.
 
+### Firmas electrónicas operativas (decidido e implementado: sí, selectivo)
+
+La infraestructura ya existe y quedó diseñada para esto: tabla `documento_firmas` con tipos firmables `operacion_stock`, `venta` y `liquidacion_recibo`, firma interna con reautenticación, trazo en canvas para firma presencial y enlace externo por token para terceros, con hash SHA-256 del documento y sello HMAC (Ley 25.506 art. 5).
+
+- **Alcance v1:** remitos de recepción y entrega (operaciones de stock) y recibos de sueldo. Esos son los documentos donde una contraparte o el propio receptor firma conformidad sobre algo que ya quedó congelado.
+- **Fuera de alcance:** operaciones internas entre depósitos propios (ajustes y traslados: ya alcanza la auditoría con usuario), reportes de consulta, orden de compra (su aceptación por el proveedor llega con el portal de terceros) y producción interna.
+- **Captura:** interna con reautenticación para el encargado que recibe en depósito; trazo en pantalla para el receptor presente (cliente o transportista en el mostrador); enlace externo cuando el receptor no está presente. La firma no bloquea la confirmación de la operación: se estampa después, y el PDF impreso antes de firmar sale con el bloque de firma manuscrita, y después de firmar con la constancia electrónica en su lugar.
+- **Hash sobre el snapshot:** para `operacion_stock`, `venta` y `liquidacion_recibo` el hash se calcula sobre el `snapshot_json` congelado (no sobre un resumen de cabecera), de modo que la firma queda atada a líneas, cantidades, lote y totales exactos. Si el snapshot cambia, el hash no verifica: esa es la propiedad que se busca.
+- **Valor legal:** es firma electrónica simple en los términos del art. 5 de la Ley 25.506 (valor probatorio apreciado por el juez), no firma digital certificada del art. 2. No requiere certificados de los firmantes, que en recepciones de terceros no existen en la práctica.
+
 ### Decisiones menores abiertas (no bloquean la Fase 1)
 
 - Homologación: propuesta por defecto, extender la marca de entorno de pruebas a todo comprobante fiscal electrónico, no solo a la venta.
@@ -380,9 +391,9 @@ La letra, el código y la leyenda se resuelven en un solo helper compartido por 
 3. **Compras:** orden de compra con ruta nueva; compra migrada al declarativo.
 4. **Ventas (hecha):** hoja A4/A5 y ticket80/58 migrados al declarativo sobre `GET /api/print/venta/:id/pdf` (con `?formato=`), snapshot congelado al confirmar/entregar con relleno perezoso, títulos NOTA DE PEDIDO y PRESUPUESTO con X/099, letra oficial solo con CAE/CAI y QR fiscal en la nota fiscal. El POST `venta-pdf` queda en dual-run sin uso en frontend hasta la Fase 8.
 5. **Producción (hecha):** presupuesto, pedido (PDF nuevo), orden de producción y receta migrados al declarativo por sus rutas GET `/api/print/{presupuesto,pedido,orden-produccion,receta}/:id/pdf`; la orden congela snapshot al pasar a En Proceso (relleno perezoso al imprimir); presupuesto, pedido y receta imprimen desde sus datos vivos. Los POST duales quedan sin uso en frontend hasta la Fase 8.
-6. **Resto de documentos:** remito por operación, liquidación y recibos, contrato, documento de proyecto y certificado de retención.
-7. **Reportes:** libro mayor y cuenta corriente por entidad con id en el path; balance, estado de resultados y existencias por período o filtros.
-8. **Retiro:** se borran los endpoints POST `*-pdf`, las rutas GET duplicadas fuera de `/api/print`, el motor de formulario POST del frontend y todo el código imperativo migrado. El frontend queda con una sola función que abre rutas en pestaña nueva.
+6. **Resto de documentos (hecha):** remito por operación (`/api/print/remito/:id/pdf`, snapshot al confirmar la operación y sección de transporte con patente, bultos y seguimiento), liquidación y recibos de sueldo (snapshot al confirmar la liquidación), contrato y documento de proyecto (contenido almacenado y firmas electrónicas) y certificado de retención por sus rutas `/api/print/...`. El movimiento suelto de kardex conserva el POST legado hasta la Fase 8.
+7. **Reportes (hecha):** libro mayor (`/api/print/libro-mayor/:cuentaId/pdf`) y cuenta corriente (`/api/print/cuenta-corriente/:contactoId/pdf`) con id de entidad en el path; balance, estado de resultados, existencias y códigos internos por período o filtros en la query, todos generados en el servidor desde los servicios de datos.
+8. **Retiro (hecho):** eliminados los endpoints POST `*-pdf`, las rutas GET duplicadas fuera de `/api/print`, el motor de formulario POST del frontend (`openPdfFromEndpoint`/`downloadPdfFromEndpoint`) y los 16 servicios imperativos migrados, con sus exports en los barrels de módulo. El frontend queda con una sola función que abre rutas en pestaña nueva. `BasePrintDocument` y `PdfTheme` quedan porque el spool de etiquetas todavía los usa; `reportLayout` se retiró por huérfano.
 
 ### Criterios de aceptación
 
@@ -395,3 +406,9 @@ La letra, el código y la leyenda se resuelven en un solo helper compartido por 
 
 - Tomadas: una regla de rutas con el id siempre en el path salvo reportes de período; borrador guardado antes de imprimir; remito por operación de stock origen; certificado por id de retención.
 - Abierta: si alguna vez se quiere auditar cada emisión de reportes (quién imprimió qué balance), se suma un registro de emisiones como función separada, sin acoplar un id artificial a la generación.
+
+---
+
+## 13. Secuencias y numeración unificadas — [PENDIENTE DE APROBAR]
+
+Plan completo en [`docs/PLAN_SECUENCIAS.md`](PLAN_SECUENCIAS.md). Hoy el próximo número sale de un máximo de tres fuentes (escaneo de máximos en la tabla, `siguiente_numero` de la fila y campos legados de la empresa) y conviven códigos legados por letra (`venta_b`, `nc_compra`…) con los códigos por tipo AFIP (`cbte:FA-B`…), más filas globales congeladas que se ven duplicadas en configuración. El objetivo: un código canónico por documento, una sola fila por (empresa, código, punto de venta) como única fuente, avance atómico dentro de la transacción de guardado, remito y operación de stock en una sola serie, y retiro de los alias legados con migración que nunca repite un número ya emitido.
