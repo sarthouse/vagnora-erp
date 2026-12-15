@@ -6,6 +6,7 @@ import { mountFormFields } from './formEngine.js';
  * Soporta tamaños: 'sm' (440px), 'md' (620px), 'lg' (820px).
  */
 export function createModal({ title, bodyHtml, footerHtml = '', size = 'sm', onMount, onCancel }) {
+  const elementoPrevio = document.activeElement instanceof HTMLElement ? document.activeElement : null;
   const backdrop = document.createElement('div');
   backdrop.className = 've-modal-backdrop';
   const sizeClass = size === 'lg' ? 've-modal-lg' : size === 'md' ? 've-modal-md' : '';
@@ -27,6 +28,7 @@ export function createModal({ title, bodyHtml, footerHtml = '', size = 'sm', onM
     closed = true;
     document.removeEventListener('keydown', onKeyDown);
     backdrop.remove();
+    if (elementoPrevio?.isConnected) elementoPrevio.focus({ preventScroll: true });
   };
 
   const onKeyDown = (e) => {

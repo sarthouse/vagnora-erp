@@ -195,6 +195,13 @@ export async function resolveRoute() {
           activeUnmount = () => result.destroy();
         }
         syncDocumentTitle(container);
+        if (document.activeElement === document.body) {
+          const destinoFoco = container.querySelector('h1') || container;
+          if (destinoFoco instanceof HTMLElement) {
+            if (!destinoFoco.hasAttribute('tabindex')) destinoFoco.setAttribute('tabindex', '-1');
+            destinoFoco.focus({ preventScroll: true });
+          }
+        }
         enhanceAllSelects(container);
       } catch (err) {
         if (seq !== navSeq) return;
@@ -247,6 +254,7 @@ export function initRouter() {
   document.addEventListener('click', (e) => {
     const link = e.target.closest('a[data-link]');
     if (!link) return;
+    if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
     e.preventDefault();
     navigate(link.getAttribute('href'));
   });

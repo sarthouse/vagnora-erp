@@ -167,7 +167,18 @@ export const NAV_GROUPS = [
 
 const SEARCH_ICON_SVG = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="8"></circle><line x1="21" y1="21" x2="16.65" y2="16.65"></line></svg>`;
 
+let empresaSelectorOnSwitched = null;
+
+export async function refreshTopbarEmpresaSelector() {
+  const res = await api('/api/auth/me');
+  const user = res?.user;
+  if (!user) return;
+  window.__currentUser = user;
+  renderTopbarEmpresaSelector(user, empresaSelectorOnSwitched);
+}
+
 export function renderTopbarEmpresaSelector(user, onSwitched = null) {
+  empresaSelectorOnSwitched = onSwitched;
   const wrap = document.getElementById('topbar-empresa-wrap');
   if (!wrap) return;
   if (!user) {
@@ -263,6 +274,7 @@ export function mountAppShell(targetEl = document.body) {
   `).join('');
 
   targetEl.innerHTML = `
+    <a class="skip-link" href="#app-view">Saltar al contenido</a>
     <header class="topbar">
       <div class="topbar-inner navbar-inner">
         <div class="navbar-left">
@@ -272,7 +284,10 @@ export function mountAppShell(targetEl = document.body) {
             <span id="navbar-module-label">Módulo</span>
           </button>
           <div id="navbar-module-menu" class="navbar-dropdown" role="menu" hidden>
-            ${[...NAV_GROUPS].sort((a, b) => a.title.localeCompare(b.title, 'es')).map(g => `<button type="button" class="navbar-dropdown-item" role="menuitem" data-navbar-module="${esc(g.key)}"${g.moduleId ? ` data-module-id="${esc(g.moduleId)}"` : ''}>${esc(g.title)}</button>`).join('')}
+            ${[...NAV_GROUPS].sort((a, b) => a.title.localeCompare(b.title, 'es')).map(g => {
+              const hrefModulo = g.items.flatMap(it => (Array.isArray(it.children) && it.children.length ? it.children : [it]))[0]?.href || '/';
+              return `<a href="${esc(hrefModulo)}" data-link class="navbar-dropdown-item" role="menuitem" data-navbar-module="${esc(g.key)}"${g.moduleId ? ` data-module-id="${esc(g.moduleId)}"` : ''}>${esc(g.title)}</a>`;
+            }).join('')}
           </div>
         </div>
         <nav class="navbar-screens" id="navbar-screens" aria-label="Pantallas del módulo"></nav>
@@ -339,10 +354,10 @@ export function mountAppShell(targetEl = document.body) {
         </nav>
       </aside>
       <div class="sidebar-backdrop" id="sidebar-backdrop"></div>
-      <main class="container main-content" id="app-view"></main>
+      <main class="container main-content" id="app-view" tabindex="-1"></main>
     </div>
 
-    <div class="toast-container" id="toast-container"></div>
+    <div class="toast-container" id="toast-container" role="status" aria-live="polite"></div>
 
     <div class="cmd-palette-backdrop" id="cmd-palette-backdrop" hidden>
       <div class="cmd-palette" role="dialog" aria-modal="true" aria-label="Ir a pantalla">
@@ -649,14 +664,12 @@ function initNavbar() {
     setModuleOpen(menu.hidden);
   });
   menu.querySelectorAll('[data-navbar-module]').forEach(b => {
-    b.addEventListener('click', () => {
+    b.addEventListener('click', (e) => {
+      if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
       activeKey = b.dataset.navbarModule;
       try { localStorage.setItem('ve_navbar_module', activeKey); } catch { /* storage no disponible */ }
       setModuleOpen(false);
       renderScreens();
-      const group = groupByKey.get(activeKey);
-      const first = group?.items.flatMap(it => (Array.isArray(it.children) && it.children.length ? it.children : [it]))[0];
-      if (first?.href && window.location.pathname !== first.href) navigate(first.href);
     });
   });
   userBtn?.addEventListener('click', (e) => {

@@ -4,6 +4,7 @@ import { esc, PROVINCIAS_AR } from '../../../lib/format.js';
 import { mountFileDropzone } from '../../../lib/avatarUploader.js';
 import { mountViewSchema, renderSpreadsheetTable, showConfirmModal, showFormModal } from '../../../lib/engine/index.js';
 import { mountImpresorasTab, mountEtiquetasTab, mountSpoolTab } from './impresionConfigTabs.js';
+import { refreshTopbarEmpresaSelector } from '../../../lib/appShell.js';
 
 let activeConfigTab = 'empresa';
 
@@ -78,7 +79,12 @@ export async function renderConfigView() {
       };
       await api('/api/empresa', { method: 'PUT', body: JSON.stringify(payload) });
       await refreshKPIs();
-      toast('Configuración de empresa guardada');
+      try {
+        await refreshTopbarEmpresaSelector();
+        toast('Configuración de empresa guardada');
+      } catch {
+        toast('Configuración de empresa guardada. Recargá la página para ver el cambio en el selector.', true);
+      }
     } catch (err) { toast(err.message, true); }
   };
 
