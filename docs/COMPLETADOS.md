@@ -137,3 +137,7 @@
 ## 2026-12-15 — Navegación en pestaña nueva, accesibilidad y selector de empresa
 
 - · Apertura en pestaña nueva respetada en toda la aplicación: el router ya no intercepta Ctrl+clic, clic del medio ni atajos con modificadores, los ítems del selector de módulo son enlaces reales a su primera pantalla, el selector de empresa se refresca al guardar la configuración, y se suman salto al contenido, foco al navegar, retorno de foco al cerrar modales y anuncio de toasts para lectores de pantalla.
+
+## 2026-12-15 — Secuencias: consolidación de datos por PV (Fase 3)
+
+- · Secuencias §13 Fase 3: consolidación idempotente de datos al arrancar que crea las filas canónicas por punto de venta con el siguiente mayor entre filas legadas, canónicas y máximo emitido, desactiva legadas y globales sin borrarlas, y unifica la serie global de operaciones de stock, verificada sobre copia de la base real.

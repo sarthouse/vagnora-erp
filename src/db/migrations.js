@@ -421,6 +421,202 @@ export function backfillContactoTesoreriaDesdeComprobante(db) {
   `);
 }
 
+const SEQ_ALIAS_LEGADO_A_CANONICO = Object.freeze({
+  venta: 'FA-A',
+  venta_b: 'FA-B',
+  venta_c: 'FA-C',
+  venta_x: 'FX',
+  nc_venta: 'NC-A',
+  nc_venta_b: 'NC-B',
+  nc_venta_c: 'NC-C',
+  nc_venta_x: 'NCX',
+  nd_venta: 'ND-A',
+  nd_venta_b: 'ND-B',
+  nd_venta_c: 'ND-C',
+  nd_venta_x: 'NDX',
+});
+
+const SEQ_TIPOS_EQUIVALENTES_X = Object.freeze({
+  FX: { tipos: ['FX', 'INT', 'FC-X'], clase: 'factura' },
+  NCX: { tipos: ['NCX', 'INT'], clase: 'nota_credito' },
+  NDX: { tipos: ['NDX', 'INT'], clase: 'nota_debito' },
+});
+
+function seqNumeroFinalDe(numero) {
+  const m = String(numero || '').match(/-(\d+)[^\d]*$/);
+  return m ? Number(m[1]) || 0 : 0;
+}
+
+function seqPvDeNumero(numero) {
+  const m = String(numero || '').match(/\b(\d{4})-\d+/);
+  return m ? Number(m[1]) || 0 : 0;
+}
+
+function maxEmitidoVentasSeq(db, empresaId, codigoCanonico, pvNumero) {
+  const equiv = SEQ_TIPOS_EQUIVALENTES_X[codigoCanonico];
+  const tipos = equiv ? equiv.tipos : [codigoCanonico];
+  const placeholders = tipos.map(() => '?').join(', ');
+  const rows = db.prepare(
+    `SELECT numero, punto_venta, clase_documento FROM ventas WHERE empresa_id = ? AND tipo_comprobante IN (${placeholders})`,
+  ).all(empresaId, ...tipos);
+  let max = 0;
+  for (const r of rows) {
+    if (equiv && String(r.clase_documento || '') !== equiv.clase) continue;
+    const pvRow = seqPvDeNumero(r.numero) || Number(r.punto_venta || 0);
+    if (pvRow && pvRow !== pvNumero) continue;
+    max = Math.max(max, seqNumeroFinalDe(r.numero));
+  }
+  return max;
+}
+
+function maxEmitidoOperacionesSeq(db, empresaId) {
+  const rows = db.prepare('SELECT numero FROM operaciones_stock WHERE empresa_id = ?').all(empresaId);
+  let max = 0;
+  for (const r of rows) max = Math.max(max, seqNumeroFinalDe(r.numero));
+  return max;
+}
+
+// Secuencias §13 Fase 3: filas canónicas por PV con siguiente_final igual al
+// máximo entre las filas legadas que mapean, las canónicas existentes y lo ya
+// emitido. Las legadas y las globales canónicas quedan inactivas, no borradas.
+// Idempotente: si no quedan filas legadas activas ni globales activas, no toca nada.
+export function consolidarSecuenciasCanonicas(db) {
+  const codigosLegados = Object.keys(SEQ_ALIAS_LEGADO_A_CANONICO);
+  const placeholdersLegados = codigosLegados.map(() => '?').join(', ');
+  const pendientes = db.prepare(`
+    SELECT COUNT(*) AS n FROM secuencias
+    WHERE activo != 0 AND (
+      codigo IN (${placeholdersLegados})
+      OR codigo = 'remito'
+      OR (codigo LIKE 'cbte:%' AND punto_venta_id IS NULL)
+      OR EXISTS (
+        SELECT 1 FROM secuencias
+        WHERE codigo = 'operacion_stock' AND punto_venta_id IS NULL AND activo != 0
+        GROUP BY empresa_id HAVING COUNT(*) > 1
+      )
+    )
+  `).get(...codigosLegados);
+  if (!Number(pendientes?.n || 0)) return 0;
+
+  const inversoCanonico = new Map(Object.entries(SEQ_ALIAS_LEGADO_A_CANONICO).map(([legado, canon]) => [canon, legado]));
+  let consolidadas = 0;
+
+  db.exec('BEGIN IMMEDIATE');
+  try {
+    const empresas = db.prepare('SELECT id FROM empresas').all();
+    const upsertSeq = db.prepare(`
+      INSERT INTO secuencias (codigo, nombre, dominio, prefijo, sufijo, padding, siguiente_numero, usa_punto_venta, punto_venta_id, tipo_comprobante_code, activo, empresa_id, created_at, updated_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, 1, ?, ?, 1, ?, datetime('now'), datetime('now'))
+      ON CONFLICT(empresa_id, codigo, punto_venta_id) DO UPDATE SET
+        prefijo = excluded.prefijo,
+        sufijo = excluded.sufijo,
+        padding = excluded.padding,
+        siguiente_numero = excluded.siguiente_numero,
+        tipo_comprobante_code = excluded.tipo_comprobante_code,
+        activo = 1,
+        updated_at = datetime('now')
+    `);
+    const insertOp = db.prepare(`
+      INSERT INTO secuencias (codigo, nombre, dominio, prefijo, sufijo, padding, siguiente_numero, usa_punto_venta, punto_venta_id, tipo_comprobante_code, activo, empresa_id, created_at, updated_at)
+      VALUES ('operacion_stock', ?, 'inventario', ?, ?, ?, ?, 0, NULL, '', 1, ?, datetime('now'), datetime('now'))
+    `);
+    const updateOp = db.prepare(`
+      UPDATE secuencias SET siguiente_numero = ?, activo = 1, updated_at = datetime('now') WHERE id = ?
+    `);
+
+    for (const emp of empresas) {
+      const empresaId = Number(emp.id);
+      const pvs = db.prepare("SELECT id, numero FROM puntos_venta WHERE empresa_id = ? AND activo != 0 ORDER BY numero ASC").all(empresaId);
+      if (!pvs.length) continue;
+      const tipos = db.prepare("SELECT code, nombre, label, prefijo FROM tipos_comprobante WHERE activo != 0 AND COALESCE(usa_ventas, 1) != 0").all();
+      const filasSeq = db.prepare('SELECT * FROM secuencias WHERE empresa_id = ?').all(empresaId);
+      const porCodigoPv = (codigo, pvId) => filasSeq.find(s => s.codigo === codigo && Number(s.punto_venta_id || 0) === Number(pvId || 0)) || null;
+      const globalDe = (codigo) => porCodigoPv(codigo, null);
+
+      const codigosProcesados = new Set();
+      for (const tc of tipos) {
+        const canonico = `cbte:${tc.code}`;
+        const legado = inversoCanonico.get(tc.code) || null;
+        codigosProcesados.add(tc.code);
+        for (const pv of pvs) {
+          const filaLegacyPv = legado ? porCodigoPv(legado, pv.id) : null;
+          const filaLegacyGlobal = legado ? globalDe(legado) : null;
+          const filaCbtePv = porCodigoPv(canonico, pv.id);
+          const filaCbteGlobal = globalDe(canonico);
+          const siguienteFinal = Math.max(
+            1,
+            Number(filaLegacyPv?.siguiente_numero || 0),
+            Number(filaLegacyGlobal?.siguiente_numero || 0),
+            Number(filaCbtePv?.siguiente_numero || 0),
+            Number(filaCbteGlobal?.siguiente_numero || 0),
+            maxEmitidoVentasSeq(db, empresaId, tc.code, Number(pv.numero)) + 1,
+          );
+          const formato = filaLegacyPv || filaLegacyGlobal || filaCbtePv || filaCbteGlobal;
+          upsertSeq.run(
+            canonico,
+            filaCbtePv?.nombre || filaCbteGlobal?.nombre || `Comprobante ${tc.label || tc.nombre || tc.code}`,
+            'ventas',
+            formato?.prefijo ?? (tc.prefijo || ''),
+            formato?.sufijo ?? '',
+            Math.max(1, Number(formato?.padding || 8)),
+            siguienteFinal,
+            pv.id,
+            tc.code,
+            empresaId,
+          );
+          consolidadas += 1;
+        }
+      }
+
+      const filaOp = globalDe('operacion_stock');
+      const filasRemito = filasSeq.filter(s => s.codigo === 'remito');
+      const siguienteOp = Math.max(
+        1,
+        Number(filaOp?.siguiente_numero || 0),
+        ...filasRemito.map(s => Number(s.siguiente_numero || 0)),
+        maxEmitidoOperacionesSeq(db, empresaId) + 1,
+      );
+      const globalesOp = filasSeq.filter(s => s.codigo === 'operacion_stock' && !s.punto_venta_id);
+      if (globalesOp.length) {
+        const principalOp = globalesOp.reduce((a, b) => (Number(b.siguiente_numero || 0) > Number(a.siguiente_numero || 0) ? b : a));
+        updateOp.run(siguienteOp, principalOp.id);
+        for (const extra of globalesOp) {
+          if (extra.id !== principalOp.id) {
+            db.prepare("UPDATE secuencias SET activo = 0, updated_at = datetime('now') WHERE id = ?").run(extra.id);
+          }
+        }
+      } else {
+        insertOp.run(
+          'Operaciones de Stock',
+          'STK-',
+          '',
+          5,
+          siguienteOp,
+          empresaId,
+        );
+      }
+      consolidadas += 1;
+
+      const desactivar = db.prepare("UPDATE secuencias SET activo = 0, updated_at = datetime('now') WHERE id = ? AND empresa_id = ? AND activo != 0");
+      const idsDesactivar = new Set();
+      for (const legado of codigosProcesados) {
+        const codigoLegacy = inversoCanonico.get(legado);
+        if (codigoLegacy) filasSeq.filter(s => s.codigo === codigoLegacy).forEach(s => idsDesactivar.add(s.id));
+        filasSeq.filter(s => s.codigo === `cbte:${legado}` && !s.punto_venta_id).forEach(s => idsDesactivar.add(s.id));
+      }
+      filasSeq.filter(s => s.codigo === 'remito').forEach(s => idsDesactivar.add(s.id));
+      for (const idDesact of idsDesactivar) {
+        desactivar.run(idDesact, empresaId);
+      }
+    }
+    db.exec('COMMIT');
+  } catch (err) {
+    try { db.exec('ROLLBACK'); } catch { /* ignore */ }
+    throw err;
+  }
+  return consolidadas;
+}
+
 export function runPostSchemaMigrations(db) {
   migrateMultiEmpresaLegacy(db);
   migrateCompositeUniqueTables(db);
@@ -440,5 +636,10 @@ export function runPostSchemaMigrations(db) {
     backfillContactoTesoreriaDesdeComprobante(db);
   } catch (err) {
     console.warn(`[migraciones] backfill contacto tesorería omitido: ${err.message}`);
+  }
+  try {
+    consolidarSecuenciasCanonicas(db);
+  } catch (err) {
+    console.warn(`[migraciones] consolidación de secuencias omitida: ${err.message}`);
   }
 }

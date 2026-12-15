@@ -12,6 +12,9 @@ import {
 import * as contactoSvc from '../src/modules/contactos/services/contactoService.js';
 import * as prodSvc from '../src/modules/inventario/services/productoService.js';
 import * as ventaSvc from '../src/modules/ventas/services/ventaService.js';
+import { getConnection } from '../src/db/connection.js';
+import { consolidarSecuenciasCanonicas } from '../src/db/migrations.js';
+import { listSecuencias } from '../src/modules/base/services/configService.js';
 import { BaseRepository } from '../src/core/BaseRepository.js';
 import { MODELS } from '../src/db/models.js';
 
@@ -114,4 +117,23 @@ test('Secuencias (§13 Fase 1): resolución canónica y avance atómico', async 
     const n2 = parseInt(v2.numero.slice(-8), 10);
     assert.equal(n2, n1 + 1, 'las internas avanzan correlativas por la serie FX');
   }, 'secuencias_venta_int'));
+
+  await t.test('Fase 3: la base arranca consolidada y la consolidación es idempotente', () => withIsolatedDb((dbName) => {
+    const seqs = listSecuencias();
+    const legacyVenta = seqs.find(s => s.codigo === 'venta_b');
+    assert.ok(legacyVenta, 'la fila legada queda como respaldo');
+    assert.notEqual(Number(legacyVenta.activo), 1, 'la legada quedó inactiva');
+    const globalFaB = seqs.find(s => s.codigo === 'cbte:FA-B' && !s.punto_venta_id);
+    assert.ok(globalFaB);
+    assert.notEqual(Number(globalFaB.activo), 1, 'la global canónica quedó inactiva');
+    const porPv = seqs.find(s => s.codigo === 'cbte:FA-B' && s.punto_venta_id);
+    assert.ok(porPv, 'existe la fila canónica por PV');
+    assert.equal(Number(porPv.activo), 1);
+    assert.ok(porPv.siguiente_numero >= 1);
+    assert.equal(seqs.find(s => s.codigo === 'remito').activo !== undefined ? Number(seqs.find(s => s.codigo === 'remito').activo) : 1, 0, 'el remito quedó inactivo');
+    assert.equal(Number(seqs.find(s => s.codigo === 'operacion_stock').activo), 1);
+
+    const db = getConnection(dbName);
+    assert.equal(consolidarSecuenciasCanonicas(db), 0, 'una segunda corrida no toca nada');
+  }, 'secuencias_fase3'));
 });

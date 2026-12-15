@@ -204,9 +204,11 @@ describe('Flujo integral OOP & Partida Doble (Base limpia)', () => {
       assert.equal(impRes2.updated, 1);
 
       // Secuencias: prefijo, sufijo, padding, siguiente_numero y dominio
+      // (sobre la fila canónica por PV de la Fase 3, ya consolidada al arrancar)
       const seqs = configSvc.listSecuencias({ dominio: 'ventas' });
-      assert.ok(seqs.some(s => s.codigo === 'venta'));
-      const ventaSeq = seqs.find(s => s.codigo === 'venta');
+      const ventaSeq = seqs.find(s => s.codigo === 'cbte:FA-A' && s.punto_venta_id)
+        || seqs.find(s => s.codigo === 'cbte:FA-A');
+      assert.ok(ventaSeq, 'debe existir la fila canónica cbte:FA-A');
       configSvc.updateSecuencia(ventaSeq.id, { prefijo: 'FB', sufijo: '-AR', padding: 6, siguiente_numero: 42 });
       const nextNum = configSvc.getNextNumeroDocumento('venta', 1);
       assert.equal(nextNum.numero, 'FB 0001-000042-AR');
