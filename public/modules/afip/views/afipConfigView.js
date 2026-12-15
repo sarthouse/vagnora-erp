@@ -1,8 +1,8 @@
 import { api, toast } from '../../../lib/api.js';
-import { ENTORNOS_AFIP } from '../../../lib/ssotConstants.js';
+import { ENTORNOS_AFIP, TIPOS_IMPUESTO } from '../../../lib/ssotConstants.js';
 import { esc, fmtMoney } from '../../../lib/format.js';
 import { mountFileDropzone } from '../../../lib/avatarUploader.js';
-import { mountViewSchema, renderSpreadsheetTable, renderDataTable, showConfirmModal } from '../../../lib/engine/index.js';
+import { mountViewSchema, renderSpreadsheetTable, renderDataTable, showConfirmModal, showAlertModal } from '../../../lib/engine/index.js';
 
 let activeAfipTab = 'pv';
 
@@ -91,6 +91,29 @@ export async function renderAfipConfigView() {
               try {
                 const res = await api('/api/afip/test-wsfe', { method: 'POST', body: '{}' });
                 toast(res?.mensaje || 'Conexión WSAA/WSFEv1 exitosa');
+              } catch (err) { toast(err.message, true); }
+            },
+          },
+          {
+            label: 'Verificar parámetros AFIP',
+            onClick: async () => {
+              try {
+                const [res, impuestos] = await Promise.all([
+                  api('/api/afip/parametros/verificar'),
+                  api('/api/impuestos').catch(() => []),
+                ]);
+                const oficialesTrib = new Set((res.tributos || []).map(t => Number(t.id)));
+                const sinTributo = (impuestos || []).filter(i => i.tipo !== TIPOS_IMPUESTO.IVA && !i.tributo_afip_id).map(i => i.nombre);
+                const fueraDeTabla = (impuestos || []).filter(i => i.tributo_afip_id && oficialesTrib.size && !oficialesTrib.has(Number(i.tributo_afip_id))).map(i => `${i.nombre} (${i.tributo_afip_id})`);
+                const partes = [
+                  `Entorno ${res.entorno || '-'}`,
+                  `Tributos oficiales ${(res.tributos || []).length}`,
+                  `Alícuotas de IVA oficiales ${(res.ivas || []).length}`,
+                ];
+                if (sinTributo.length) partes.push(`Sin tributo AFIP cargado: ${sinTributo.join(', ')}`);
+                if (fueraDeTabla.length) partes.push(`Fuera de la tabla oficial: ${fueraDeTabla.join(', ')}`);
+                if ((res.errores || []).length) partes.push(`Errores: ${res.errores.join(' · ')}`);
+                await showAlertModal(partes.join(' · '), { title: 'Parámetros AFIP verificados' });
               } catch (err) { toast(err.message, true); }
             },
           },

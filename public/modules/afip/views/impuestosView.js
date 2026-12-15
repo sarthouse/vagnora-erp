@@ -18,6 +18,31 @@ export async function renderImpuestosView() {
   const planCuentas = (planCuentasRaw || []).filter(c => Number(c.activo) !== 0 && Number(c.imputable) !== 0);
   const jurisdicciones = config.jurisdicciones || [];
   const jurMap = new Map(jurisdicciones.map(j => [j.codigo, j.nombre]));
+  const empresa = config.empresa || {};
+  const planPorId = new Map(planCuentas.map(c => [String(c.id), c]));
+  const planPorCodigo = new Map(planCuentas.map(c => [String(c.codigo), c]));
+  const cuentaPorDefectoDeEmpresa = (campoCta, codigoFallback) => {
+    const porId = empresa[campoCta] ? planPorId.get(String(empresa[campoCta])) : null;
+    return porId || planPorCodigo.get(codigoFallback) || null;
+  };
+  const cuentasPorDefectoSegunTipo = (tipo) => {
+    if (tipo === 'iva') {
+      return {
+        compra: cuentaPorDefectoDeEmpresa('cta_iva_credito_id', '1.1.04'),
+        venta: cuentaPorDefectoDeEmpresa('cta_iva_debito_id', '2.1.02'),
+      };
+    }
+    if (tipo === 'retencion') {
+      return {
+        compra: cuentaPorDefectoDeEmpresa('cta_ret_depositar_id', '2.1.03'),
+        venta: cuentaPorDefectoDeEmpresa('cta_perc_sufridas_id', '1.1.05'),
+      };
+    }
+    return {
+      compra: cuentaPorDefectoDeEmpresa('cta_perc_sufridas_id', '1.1.05'),
+      venta: cuentaPorDefectoDeEmpresa('cta_ret_depositar_id', '2.1.03'),
+    };
+  };
 
   root.innerHTML = `
     <div class="page-header">
@@ -31,7 +56,7 @@ export async function renderImpuestosView() {
       <div class="card-header">
         <div>
           <h2>Impuestos</h2>
-          <span class="muted text-sm">Click en una celda para editar · Completá la fila inferior para agregar un nuevo impuesto. La cuenta contable separa las percepciones por jurisdicción y régimen; vacía usa la cuenta por defecto.</span>
+          <span class="muted text-sm">Click en una celda para editar · Completá la fila inferior para agregar un nuevo impuesto. La cuenta contable separa las percepciones por jurisdicción y régimen; un impuesto nuevo sin cuenta recibe su subcuenta al guardar, salvo el IVA.</span>
         </div>
       </div>
       <div id="impuestos-sheet-host"></div>
@@ -50,6 +75,8 @@ export async function renderImpuestosView() {
       jurisdiccion_codigo: '',
       codigo_regimen: '',
       cuenta_contable_id: '',
+      tributo_afip_id: '',
+      incluido_en_precio: 0,
       alicuota_defecto: 0,
       base_calculo: 'neto',
       activo: 1,
@@ -69,6 +96,8 @@ export async function renderImpuestosView() {
             jurisdiccion_codigo: row.jurisdiccion_codigo || '',
             codigo_regimen: row.codigo_regimen || '',
             cuenta_contable_id: row.cuenta_contable_id ? Number(row.cuenta_contable_id) : null,
+            tributo_afip_id: row.tributo_afip_id ? Number(row.tributo_afip_id) : null,
+            incluido_en_precio: Boolean(Number(row.incluido_en_precio)),
           }),
         });
         if (res?.id) row.id = res.id;
@@ -131,10 +160,50 @@ export async function renderImpuestosView() {
         parse: (v) => (v ? Number(v) : null),
         render: (imp) => {
           const pc = planCuentas.find(c => String(c.id) === String(imp.cuenta_contable_id));
-          return pc ? `${esc(pc.codigo)} — ${esc(pc.nombre)}` : '<span class="muted">Por defecto</span>';
+          if (pc) return `${esc(pc.codigo)} — ${esc(pc.nombre)}`;
+          const defs = cuentasPorDefectoSegunTipo(imp.tipo);
+          const fmtDefecto = (plan, lado) => plan ? `${lado} ${esc(plan.codigo)}` : null;
+          const partes = [fmtDefecto(defs.compra, 'Compra'), fmtDefecto(defs.venta, 'Venta')].filter(Boolean);
+          const titulo = [defs.compra, defs.venta].filter(Boolean).map(p => `${esc(p.codigo)} ${esc(p.nombre)}`).join(' · ');
+          return `<span class="muted">Por defecto</span>${partes.length ? `<div class="muted text-xs" title="${titulo}">${partes.join(' · ')}</div>` : ''}`;
         },
       },
+      {
+        key: 'tributo_afip_id',
+        label: 'Tributo AFIP',
+        type: 'select',
+        options: [
+          { value: '', label: '-- Según tipo --' },
+          { value: '1', label: '1 · Impuestos nacionales' },
+          { value: '2', label: '2 · Impuestos provinciales' },
+          { value: '3', label: '3 · Impuestos municipales' },
+          { value: '4', label: '4 · Impuestos internos' },
+          { value: '5', label: '5 · Ingresos brutos' },
+          { value: '6', label: '6 · Percepción de IVA' },
+          { value: '7', label: '7 · Percepción de ingresos brutos' },
+          { value: '8', label: '8 · Percepciones municipales' },
+          { value: '9', label: '9 · Otras percepciones' },
+          { value: '13', label: '13 · Percepción de IVA a no categorizado' },
+          { value: '99', label: '99 · Otros' },
+        ],
+        getValue: (imp) => imp.tributo_afip_id ? String(imp.tributo_afip_id) : '',
+        parse: (v) => (v ? Number(v) : null),
+        render: (imp) => imp.tributo_afip_id ? `<code>${esc(imp.tributo_afip_id)}</code>` : '<span class="muted">Según tipo</span>',
+      },
       { key: 'alicuota_defecto', label: 'Alícuota %', type: 'number', step: 0.01, min: 0, align: 'right', render: (imp) => `${Number(imp.alicuota_defecto || 0)}%`, parse: (v) => Number(v) || 0 },
+      {
+        key: 'incluido_en_precio',
+        label: 'Cálculo',
+        type: 'select',
+        searchable: false,
+        options: [
+          { value: '0', label: 'Se agrega al imponible' },
+          { value: '1', label: 'Incluido en el precio' },
+        ],
+        getValue: (imp) => (Number(imp.incluido_en_precio) === 1 ? '1' : '0'),
+        parse: (v) => (String(v) === '1' ? 1 : 0),
+        render: (imp) => Number(imp.incluido_en_precio) === 1 ? 'Incluido en el precio' : 'Se agrega al imponible',
+      },
       {
         key: 'base_calculo',
         label: 'Base',
@@ -163,6 +232,8 @@ export async function renderImpuestosView() {
             jurisdiccion_codigo: key === 'jurisdiccion_codigo' ? value : (row.jurisdiccion_codigo || ''),
             codigo_regimen: key === 'codigo_regimen' ? value : (row.codigo_regimen || ''),
             cuenta_contable_id: key === 'cuenta_contable_id' ? (value ? Number(value) : null) : (row.cuenta_contable_id ? Number(row.cuenta_contable_id) : null),
+            tributo_afip_id: key === 'tributo_afip_id' ? (value ? Number(value) : null) : (row.tributo_afip_id ? Number(row.tributo_afip_id) : null),
+            incluido_en_precio: key === 'incluido_en_precio' ? Boolean(Number(value)) : Boolean(Number(row.incluido_en_precio)),
             alicuota_defecto: key === 'alicuota_defecto' ? value : Number(row.alicuota_defecto || 0),
             base_calculo: key === 'base_calculo' ? value : (row.base_calculo || 'neto'),
             activo: key === 'activo' ? Boolean(Number(value)) : Boolean(row.activo),

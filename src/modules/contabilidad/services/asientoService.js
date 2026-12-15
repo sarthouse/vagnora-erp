@@ -67,6 +67,59 @@ export class AsientoService {
     return [...agrupado.values()].filter(g => g.monto > 0);
   }
 
+  _idsImpuestosDeLinea(linea = {}) {
+    let arr = [];
+    const raw = linea.impuestos_ids ?? linea.impuestos_json;
+    if (Array.isArray(raw)) arr = raw;
+    else if (typeof raw === 'string' && raw.trim()) {
+      try {
+        const parsed = JSON.parse(raw);
+        if (Array.isArray(parsed)) arr = parsed;
+      } catch { /* ignore */ }
+    }
+    return [...new Set(arr.map(Number).filter(n => Number.isInteger(n) && n > 0))];
+  }
+
+  _grupoIvaPorImpuesto(lineas = []) {
+    const grupos = new Map();
+    for (const l of lineas || []) {
+      const monto = round2(l.iva_monto || 0);
+      if (!monto) continue;
+      let impCfg = null;
+      for (const id of this._idsImpuestosDeLinea(l)) {
+        const cfg = this.impuestos.findById(id);
+        if (cfg && cfg.tipo === TIPOS_IMPUESTO.IVA) { impCfg = cfg; break; }
+      }
+      if (!impCfg && Number(l.alicuota_iva || 0) > 0) {
+        const ali = Number(l.alicuota_iva);
+        impCfg = (this.impuestos.findAll({ where: "tipo = 'iva' AND activo != 0" }) || [])
+          .find(c => Math.abs(Number(c.alicuota_defecto || 0) - ali) < 0.0001) || null;
+      }
+      const key = impCfg ? `imp:${impCfg.id}` : `ali:${Number(l.alicuota_iva || 0)}`;
+      const prev = grupos.get(key) || { impCfg, monto: 0 };
+      prev.monto = round2(prev.monto + monto);
+      grupos.set(key, prev);
+    }
+    return [...grupos.values()].filter(g => g.monto > 0);
+  }
+
+  _montoOtrosIncluidosLinea(linea = {}) {
+    let total = 0;
+    for (const id of this._idsImpuestosDeLinea(linea)) {
+      const cfg = this.impuestos.findById(id);
+      if (!cfg || cfg.tipo === TIPOS_IMPUESTO.IVA || cfg.tipo === TIPOS_IMPUESTO.RETENCION) continue;
+      if (Number(cfg.incluido_en_precio) !== 1) continue;
+      const ali = Math.max(0, Number(cfg.alicuota_defecto || 0));
+      if (!ali) continue;
+      total = round2(total + round2(Number(linea.subtotal || 0) * ali / (100 + ali)));
+    }
+    return total;
+  }
+
+  _netoLineaParaAsiento(linea = {}) {
+    return round2(Number(linea.subtotal || 0) - this._montoOtrosIncluidosLinea(linea));
+  }
+
   resolvePlanCuenta(codigoOrId) {
     if (!codigoOrId) return null;
     if (typeof codigoOrId === 'number' || /^\d+$/.test(String(codigoOrId))) {
@@ -404,7 +457,7 @@ export class AsientoService {
     if (Array.isArray(lineasCompra) && lineasCompra.length > 0) {
       const grouped = new Map();
       for (const l of lineasCompra) {
-        const sub = round2(l.subtotal);
+        const sub = this._netoLineaParaAsiento(l);
         if (sub <= 0) continue;
         const key = l.plan_cuenta_id ? Number(l.plan_cuenta_id) : 'default';
         grouped.set(key, round2((grouped.get(key) || 0) + sub));
@@ -430,9 +483,23 @@ export class AsientoService {
       .map(g => addSide(g.plan, '2.1.03 Retenciones a Depositar', g.monto, 'haber'))
       .filter(Boolean);
 
+    const ivaGruposCompra = this._grupoIvaPorImpuesto(lineasCompra);
+    const sumaIvaGruposCompra = round2(ivaGruposCompra.reduce((s, g) => s + g.monto, 0));
+    if (ivaGruposCompra.length && sumaIvaGruposCompra !== iva) {
+      ivaGruposCompra[0].monto = round2(ivaGruposCompra[0].monto + round2(iva - sumaIvaGruposCompra));
+    }
+    const ivaLinesCompra = (ivaGruposCompra.length ? ivaGruposCompra : [{ impCfg: null, monto: iva }])
+      .map(g => {
+        const plan = g.impCfg?.cuenta_contable_id
+          ? (this.resolvePlanCuenta(Number(g.impCfg.cuenta_contable_id)) || ctaIva)
+          : ctaIva;
+        return addSide(plan, '1.1.04 IVA Crédito Fiscal', g.monto, 'debe');
+      })
+      .filter(Boolean);
+
     const lineas = [
       ...gastoLines,
-      addSide(ctaIva, '1.1.04 IVA Crédito Fiscal', iva, 'debe'),
+      ...ivaLinesCompra,
       ...percLines,
       ...retLines,
       addSide(ctaProv, '2.1.01 Proveedores', total, 'haber', compra.contacto_id),
@@ -491,7 +558,7 @@ export class AsientoService {
     if (Array.isArray(lineasVenta) && lineasVenta.some(l => l.plan_cuenta_id)) {
       const byCuenta = new Map();
       for (const l of lineasVenta) {
-        const sub = round2(l.subtotal);
+        const sub = this._netoLineaParaAsiento(l);
         if (sub === 0) continue;
         const key = l.plan_cuenta_id ? Number(l.plan_cuenta_id) : (ctaVentas?.id || 0);
         byCuenta.set(key, round2((byCuenta.get(key) || 0) + sub));
@@ -513,11 +580,25 @@ export class AsientoService {
       .map(g => addSide(g.plan, '2.1.03 Percepciones a Depositar', g.monto, 'haber'))
       .filter(Boolean);
 
+    const ivaGruposVenta = this._grupoIvaPorImpuesto(lineasVenta);
+    const sumaIvaGruposVenta = round2(ivaGruposVenta.reduce((s, g) => s + g.monto, 0));
+    if (ivaGruposVenta.length && sumaIvaGruposVenta !== iva) {
+      ivaGruposVenta[0].monto = round2(ivaGruposVenta[0].monto + round2(iva - sumaIvaGruposVenta));
+    }
+    const ivaLinesVenta = (ivaGruposVenta.length ? ivaGruposVenta : [{ impCfg: null, monto: iva }])
+      .map(g => {
+        const plan = g.impCfg?.cuenta_contable_id
+          ? (this.resolvePlanCuenta(Number(g.impCfg.cuenta_contable_id)) || ctaIva)
+          : ctaIva;
+        return addSide(plan, '2.1.02 IVA Débito Fiscal', g.monto, 'haber');
+      })
+      .filter(Boolean);
+
     const lineas = [
       addSide(ctaCli, '1.1.03 Deudores por Ventas (Clientes)', total, 'debe', venta.contacto_id),
       ...retLines,
       ...ventaNetoLines,
-      addSide(ctaIva, '2.1.02 IVA Débito Fiscal', iva, 'haber'),
+      ...ivaLinesVenta,
       ...percLines,
     ].filter(Boolean);
 

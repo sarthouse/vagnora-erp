@@ -17,6 +17,7 @@ const categoriaRepo = new BaseRepository({ model: MODELS.categorias });
 const unidadRepo = new BaseRepository({ model: MODELS.unidades_medida });
 const varianteRepo = new BaseRepository({ model: MODELS.variantes });
 const impuestoConfigRepo = new BaseRepository({ model: MODELS.impuestos_config });
+const planCuentaRepo = new BaseRepository({ model: MODELS.plan_cuentas });
 const jurisdiccionRepo = new BaseRepository({ table: 'jurisdicciones' });
 const recetaLineaRepo = new BaseRepository({ table: 'receta_lineas', columns: ['udm_receta'] });
 const puntoVentaRepo = new BaseRepository({ model: MODELS.puntos_venta });
@@ -911,24 +912,83 @@ export function listImpuestos({ aplica_a, tipo, solo_activos } = {}) {
   return qb.orderBy('tipo', 'ASC').orderBy('alicuota_defecto', 'DESC').orderBy('nombre', 'ASC').all();
 }
 
+const CODIGO_PADRE_POR_TIPO_IMPUESTO = Object.freeze({
+  [TIPOS_IMPUESTO.PERCEPCION]: '1.1.05',
+  [TIPOS_IMPUESTO.RETENCION]: '2.1.03',
+  [TIPOS_IMPUESTO.OTRO]: '5.2.05',
+});
+
+// Mismo criterio que la subcuenta automática de cuentas de tesorería: padre por
+// tipo, código correlativo, tipo y naturaleza heredados, reutilización por
+// nombre bajo el mismo padre. Sin padre en el plan devuelve null y el impuesto
+// queda con los defaults de empresa por tipo y lado.
+function asegurarSubcuentaImpuesto(nombre, tipo) {
+  const padreCodigo = CODIGO_PADRE_POR_TIPO_IMPUESTO[tipo];
+  if (!padreCodigo) return null;
+  const padre = planCuentaRepo.query().where('codigo', padreCodigo).get() || null;
+  if (!padre) return null;
+  const existente = planCuentaRepo.query().where('padre_id', padre.id).where('nombre', nombre).get();
+  if (existente && Number(existente.activo) !== 0) return existente;
+  const hijos = planCuentaRepo.query().where('padre_id', padre.id).all();
+  let maxN = 0;
+  for (const h of hijos) {
+    const m = /\.(\d+)$/.exec(String(h.codigo || ''));
+    if (m) maxN = Math.max(maxN, Number(m[1]));
+  }
+  const codigo = `${padre.codigo}.${String(maxN + 1).padStart(2, '0')}`;
+  const id = planCuentaRepo.create({
+    codigo,
+    nombre,
+    tipo: padre.tipo,
+    naturaleza: padre.naturaleza,
+    imputable: 1,
+    padre_id: padre.id,
+    activo: 1,
+  });
+  return planCuentaRepo.findById(id);
+}
+
+// Id de tributo sugerido según la tabla oficial FEParamGetTiposTributos;
+// editable por impuesto en la grilla. El IVA no lleva tributo en el comprobante.
+function sugerirTributoAfipId(nombre, tipo) {
+  const txt = String(nombre || '').toLowerCase();
+  if (txt.includes('iibb') || txt.includes('ingresos brutos')) return tipo === TIPOS_IMPUESTO.PERCEPCION ? 7 : 5;
+  if (txt.includes('municipal')) return tipo === TIPOS_IMPUESTO.PERCEPCION ? 8 : 3;
+  if (txt.includes('interno')) return 4;
+  if (tipo === TIPOS_IMPUESTO.PERCEPCION && txt.includes('iva')) return 6;
+  if (txt.includes('ganancia') || txt.includes('nacional')) return 1;
+  return 99;
+}
+
 export function createImpuesto(b) {
   const nombre = (b.nombre || '').trim();
   if (!nombre) throw new Error('El nombre del impuesto es obligatorio');
-  const tipo = [TIPOS_IMPUESTO.IVA, TIPOS_IMPUESTO.PERCEPCION, TIPOS_IMPUESTO.RETENCION, TIPOS_IMPUESTO.OTRO].includes(b.tipo) ? b.tipo : TIPOS_IMPUESTO.PERCEPCION;
+  const tipoCrudo = b.tipo === 'impuesto_interno' ? TIPOS_IMPUESTO.OTRO : b.tipo;
+  const tipo = [TIPOS_IMPUESTO.IVA, TIPOS_IMPUESTO.PERCEPCION, TIPOS_IMPUESTO.RETENCION, TIPOS_IMPUESTO.OTRO].includes(tipoCrudo) ? tipoCrudo : TIPOS_IMPUESTO.PERCEPCION;
   const aplicaA = ['compras', 'ventas', 'ambos'].includes(b.aplica_a) ? b.aplica_a : 'ambos';
   const baseCalc = ['neto', 'total', 'manual', 'fijo'].includes(b.base_calculo) ? b.base_calculo : 'neto';
-  return impuestoConfigRepo.create({
-    nombre,
-    codigo: (b.codigo || '').trim().toUpperCase(),
-    tipo,
-    aplica_a: aplicaA,
-    alicuota_defecto: Math.max(0, Number(b.alicuota_defecto) || 0),
-    base_calculo: baseCalc,
-    jurisdiccion_codigo: (b.jurisdiccion_codigo || '').trim(),
-    codigo_regimen: (b.codigo_regimen || '').trim(),
-    minimo_no_imponible: Math.max(0, Number(b.minimo_no_imponible) || 0),
-    cuenta_contable_id: b.cuenta_contable_id ? Number(b.cuenta_contable_id) : null,
-    activo: 1,
+  return impuestoConfigRepo.transaction(() => {
+    let cuentaContableId = b.cuenta_contable_id ? Number(b.cuenta_contable_id) : null;
+    if (!cuentaContableId && tipo !== TIPOS_IMPUESTO.IVA) {
+      cuentaContableId = asegurarSubcuentaImpuesto(nombre, tipo)?.id || null;
+    }
+    return impuestoConfigRepo.create({
+      nombre,
+      codigo: (b.codigo || '').trim().toUpperCase(),
+      tipo,
+      aplica_a: aplicaA,
+      alicuota_defecto: Math.max(0, Number(b.alicuota_defecto) || 0),
+      base_calculo: baseCalc,
+      jurisdiccion_codigo: (b.jurisdiccion_codigo || '').trim(),
+      codigo_regimen: (b.codigo_regimen || '').trim(),
+      minimo_no_imponible: Math.max(0, Number(b.minimo_no_imponible) || 0),
+      cuenta_contable_id: cuentaContableId,
+      tributo_afip_id: tipo === TIPOS_IMPUESTO.IVA
+        ? null
+        : (b.tributo_afip_id ? Number(b.tributo_afip_id) : sugerirTributoAfipId(nombre, tipo)),
+      incluido_en_precio: b.incluido_en_precio ? 1 : 0,
+      activo: 1,
+    });
   });
 }
 
@@ -938,7 +998,7 @@ export function updateImpuesto(id, b) {
   impuestoConfigRepo.update(id, {
     nombre: b.nombre !== undefined ? (b.nombre.trim() || ex.nombre) : ex.nombre,
     codigo: b.codigo !== undefined ? b.codigo.trim().toUpperCase() : ex.codigo,
-    tipo: ['iva', 'percepcion', 'retencion', 'otro'].includes(b.tipo) ? b.tipo : ex.tipo,
+    tipo: ['iva', 'percepcion', 'retencion', 'otro'].includes(b.tipo === 'impuesto_interno' ? 'otro' : b.tipo) ? (b.tipo === 'impuesto_interno' ? 'otro' : b.tipo) : ex.tipo,
     aplica_a: ['compras', 'ventas', 'ambos'].includes(b.aplica_a) ? b.aplica_a : ex.aplica_a,
     alicuota_defecto: b.alicuota_defecto !== undefined ? Math.max(0, Number(b.alicuota_defecto) || 0) : ex.alicuota_defecto,
     base_calculo: ['neto', 'total', 'manual', 'fijo'].includes(b.base_calculo) ? b.base_calculo : ex.base_calculo,
@@ -946,6 +1006,8 @@ export function updateImpuesto(id, b) {
     codigo_regimen: b.codigo_regimen !== undefined ? (b.codigo_regimen || '').trim() : (ex.codigo_regimen || ''),
     minimo_no_imponible: b.minimo_no_imponible !== undefined ? Math.max(0, Number(b.minimo_no_imponible) || 0) : (ex.minimo_no_imponible || 0),
     cuenta_contable_id: b.cuenta_contable_id !== undefined ? (b.cuenta_contable_id ? Number(b.cuenta_contable_id) : null) : ex.cuenta_contable_id,
+    tributo_afip_id: b.tributo_afip_id !== undefined ? (b.tributo_afip_id ? Number(b.tributo_afip_id) : null) : (ex.tributo_afip_id ?? null),
+    incluido_en_precio: b.incluido_en_precio !== undefined ? (b.incluido_en_precio ? 1 : 0) : (Number(ex.incluido_en_precio) || 0),
     activo: b.activo !== undefined ? (b.activo ? 1 : 0) : ex.activo,
   });
   return true;

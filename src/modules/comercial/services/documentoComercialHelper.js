@@ -18,7 +18,7 @@ function parseImpuestosIds(raw) {
 
 function getImpuestosCatalogMap(repo = impCfgRepo) {
   const rows = typeof repo?.query === 'function'
-    ? repo.query().select('id', 'nombre', 'tipo', 'aplica_a', 'alicuota_defecto', 'activo').all()
+    ? repo.query().select('id', 'nombre', 'tipo', 'aplica_a', 'alicuota_defecto', 'incluido_en_precio', 'activo').all()
     : (typeof repo?.findAll === 'function' ? repo.findAll() : []);
   return new Map(rows.map(r => [Number(r.id), r]));
 }
@@ -73,13 +73,20 @@ export function sanitizeDocumentoLineas(lineas, {
       : Number((cantidad * precio_unitario * (1 - descuento_pct / 100)).toFixed(2));
     const impIds = noIva ? [] : parseImpuestosIds(l.impuestos_ids ?? l.impuestos_json);
     let alicuota_iva = noIva ? 0 : Math.max(0, Number(l.alicuota_iva ?? 21));
+    let ivaIncluidoEnPrecio = false;
     if (!noIva && impIds.length > 0) {
-      alicuota_iva = impIds
+      const ivaImpuestos = impIds
         .map(id => impMap.get(id))
-        .filter(imp => imp && imp.tipo === TIPOS_IMPUESTO.IVA)
-        .reduce((s, imp) => s + Number(imp.alicuota_defecto || 0), 0);
+        .filter(imp => imp && imp.tipo === TIPOS_IMPUESTO.IVA);
+      alicuota_iva = ivaImpuestos.reduce((s, imp) => s + Number(imp.alicuota_defecto || 0), 0);
+      ivaIncluidoEnPrecio = ivaImpuestos.some(imp => Number(imp.incluido_en_precio) === 1);
     }
-    const iva_monto = Number((subtotal * alicuota_iva / 100).toFixed(2));
+    let subtotalNeto = Number(subtotal.toFixed(2));
+    let iva_monto = Number((subtotalNeto * alicuota_iva / 100).toFixed(2));
+    if (ivaIncluidoEnPrecio && alicuota_iva > 0) {
+      subtotalNeto = Number((subtotalNeto / (1 + alicuota_iva / 100)).toFixed(2));
+      iva_monto = Number((Number(subtotal.toFixed(2)) - subtotalNeto).toFixed(2));
+    }
     return {
       producto_id: l.producto_id ? Number(l.producto_id) : null,
       plantilla_id: l.plantilla_id ? Number(l.plantilla_id) : null,
@@ -97,7 +104,7 @@ export function sanitizeDocumentoLineas(lineas, {
       impuestos_ids: impIds,
       impuestos_json: JSON.stringify(impIds),
       iva_monto,
-      subtotal: Number(subtotal.toFixed(2)),
+      subtotal: subtotalNeto,
     };
   }).filter(l => l.producto_id || l.descripcion || l.cantidad > 0 || l.subtotal !== 0);
 }
@@ -123,9 +130,13 @@ export function assertNumeroDocumentoLibre(repo, { tipo_comprobante = '', punto_
 
 export function sanitizeDocumentoImpuestos(impuestos, neto) {
   if (!Array.isArray(impuestos)) return [];
+  const impMap = getImpuestosCatalogMap();
   return impuestos.map(imp => {
-    const nombre = (imp.nombre || '').trim();
-    const tipo = [TIPOS_IMPUESTO.PERCEPCION, TIPOS_IMPUESTO.RETENCION, TIPOS_IMPUESTO.OTRO].includes(imp.tipo) ? imp.tipo : TIPOS_IMPUESTO.PERCEPCION;
+    const cfg = imp.impuesto_id ? impMap.get(Number(imp.impuesto_id)) : null;
+    const nombre = (imp.nombre || '').trim() || (cfg?.nombre || '').trim();
+    const tipo = [TIPOS_IMPUESTO.PERCEPCION, TIPOS_IMPUESTO.RETENCION, TIPOS_IMPUESTO.OTRO].includes(imp.tipo)
+      ? imp.tipo
+      : ([TIPOS_IMPUESTO.PERCEPCION, TIPOS_IMPUESTO.RETENCION, TIPOS_IMPUESTO.OTRO].includes(cfg?.tipo) ? cfg.tipo : TIPOS_IMPUESTO.PERCEPCION);
     const base = imp.base !== undefined && imp.base !== '' ? Number(imp.base) : neto;
     const alicuota = Math.max(0, Number(imp.alicuota) || 0);
     const monto = imp.monto !== undefined && imp.monto !== ''
@@ -165,7 +176,8 @@ export function computeDocumentoTotales(lineas, rawImpuestos, {
       if (!imp || imp.tipo === TIPOS_IMPUESTO.IVA) continue;
       const ali = Math.max(0, Number(imp.alicuota_defecto || 0));
       const base = Number(l.subtotal || 0);
-      const monto = Number((base * ali / 100).toFixed(2));
+      const incluido = imp.tipo !== TIPOS_IMPUESTO.RETENCION && Number(imp.incluido_en_precio) === 1;
+      const monto = Number((incluido ? base * ali / (100 + ali) : base * ali / 100).toFixed(2));
       if (!monto) continue;
       const prev = extraFromLineas.get(id) || {
         impuesto_id: id,
@@ -174,6 +186,7 @@ export function computeDocumentoTotales(lineas, rawImpuestos, {
         base: 0,
         alicuota: ali,
         monto: 0,
+        incluido,
       };
       prev.base = Number((prev.base + base).toFixed(2));
       prev.monto = Number((prev.monto + monto).toFixed(2));
@@ -184,6 +197,11 @@ export function computeDocumentoTotales(lineas, rawImpuestos, {
   const otrosImpuestosMonto = Number(
     allImpuestos.reduce((s, i) => s + (i.tipo === TIPOS_IMPUESTO.RETENCION ? -Number(i.monto) : Number(i.monto)), 0).toFixed(2),
   );
-  const total = Number((neto + ivaMonto + otrosImpuestosMonto).toFixed(2));
-  return { neto, ivaMonto, alicuotaIva, impuestos: allImpuestos, otrosImpuestosMonto, total };
+  let netoAjustado = neto;
+  for (const p of extraFromLineas.values()) {
+    if (p.incluido) netoAjustado = Number((netoAjustado - Number(p.monto || 0)).toFixed(2));
+  }
+  const alicuotaIvaAjustada = netoAjustado > 0 ? Number(((ivaMonto / netoAjustado) * 100).toFixed(2)) : alicuotaIva;
+  const total = Number((netoAjustado + ivaMonto + otrosImpuestosMonto).toFixed(2));
+  return { neto: netoAjustado, ivaMonto, alicuotaIva: alicuotaIvaAjustada, impuestos: allImpuestos, otrosImpuestosMonto, total };
 }

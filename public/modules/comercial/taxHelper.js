@@ -108,30 +108,47 @@ export function computeMultiTaxDocTotals(lineas = [], impMap = new Map(), { extr
   let totalCosto = 0;
 
   for (const l of lineas) {
-    const net = l.subtotal !== undefined && l.precio_unitario === undefined
+    const gross = l.subtotal !== undefined && l.precio_unitario === undefined
       ? Number(l.subtotal || 0)
       : calcLineNet(l);
-    subtotalNeto += net;
+    let net = gross;
 
     if (calcMargen && prodMap && l.producto_id) {
       const p = prodMap.get(String(l.producto_id));
       totalCosto += Math.max(0, Number(l.cantidad || 0)) * Number(p?.costo || 0);
     }
 
-    if (noIva) continue;
-    const impIds = parseImpuestosIds(l.impuestos_ids ?? l.impuestos_json);
-    if (impIds.length > 0) {
-      for (const impId of impIds) {
-        const imp = impMap.get(impId);
-        if (!imp) continue;
+    if (!noIva) {
+      const impIds = parseImpuestosIds(l.impuestos_ids ?? l.impuestos_json);
+      const chips = impIds.map(id => impMap.get(id)).filter(Boolean);
+      const ivaChips = chips.filter(imp => imp.tipo === 'iva');
+      const rateIva = ivaChips.reduce((s, imp) => s + Math.max(0, Number(imp.alicuota_defecto ?? imp.alicuota ?? 0)), 0);
+      if (ivaChips.length) {
+        const inclIva = ivaChips.some(imp => Number(imp.incluido_en_precio) === 1);
+        const montoIva = inclIva && rateIva > 0 ? (gross * rateIva) / (100 + rateIva) : (gross * rateIva) / 100;
+        for (const imp of ivaChips) {
+          const ali = Number(imp.alicuota_defecto ?? imp.alicuota ?? 0);
+          const montoChip = rateIva > 0 ? (montoIva * ali) / rateIva : 0;
+          totalImpuestos += montoChip;
+          const label = imp.nombre || `IVA ${ali}%`;
+          taxBreakdown.set(label, (taxBreakdown.get(label) || 0) + montoChip);
+        }
+        if (inclIva) net -= montoIva;
+      }
+      for (const imp of chips) {
+        if (imp.tipo === 'iva') continue;
         const ali = Number(imp.alicuota_defecto ?? imp.alicuota ?? 0);
-        const monto = (net * ali) / 100;
+        const incluido = imp.tipo !== 'retencion' && Number(imp.incluido_en_precio) === 1;
+        const monto = incluido ? (net * ali) / (100 + ali) : (net * ali) / 100;
         const signed = imp.tipo === 'retencion' ? -monto : monto;
         totalImpuestos += signed;
         const label = imp.nombre || `Impuesto ${ali}%`;
         taxBreakdown.set(label, (taxBreakdown.get(label) || 0) + signed);
+        if (incluido) net -= monto;
       }
     }
+
+    subtotalNeto += net;
   }
 
   for (const imp of extraImpuestos || []) {

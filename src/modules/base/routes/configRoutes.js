@@ -174,6 +174,16 @@ const router = createRouter()
     try { return await afipSvc.checkEstadoAfip(); }
     catch (e) { e.status = 502; throw e; }
   })
+  .post('/api/afip/test-wsfe', async () => {
+    try {
+      await afipSvc.checkEstadoAfip();
+      return { mensaje: 'Conexión WSAA/WSFEv1 exitosa' };
+    } catch (e) { e.status = 502; throw e; }
+  }, { status: 200 })
+  .get('/api/afip/parametros/verificar', async () => {
+    try { return await afipSvc.verificarParametrosAfip(); }
+    catch (e) { e.status = 502; throw e; }
+  })
   .get('/api/afip/vencimientos', ({ query }) => afipSvc.getVencimientosAfip({ dias: Number(query.get('dias') || 30) }))
   .get('/api/afip/comprobantes-recibidos', ({ query }) => compRecSvc.listComprobantesRecibidos({
     estado: query.get('estado') || '',

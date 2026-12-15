@@ -12,6 +12,8 @@ export const VENTAS_MODELS = {
       codigo_regimen: { type: 'TEXT', default: '' },
       minimo_no_imponible: { type: 'REAL', notNull: true, default: 0 },
       cuenta_contable_id: { type: 'INTEGER', references: 'plan_cuentas(id)', onDelete: 'SET NULL' },
+      tributo_afip_id: { type: 'INTEGER', default: null },
+      incluido_en_precio: { type: 'INTEGER', notNull: true, default: 0, boolean: true },
       activo: { type: 'INTEGER', notNull: true, default: 1, boolean: true },
     },
   },

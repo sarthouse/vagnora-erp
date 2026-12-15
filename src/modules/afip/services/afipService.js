@@ -22,6 +22,7 @@ const puntoVentaRepo = new BaseRepository({ model: MODELS.puntos_venta });
 const contactoRepo = new BaseRepository({ model: MODELS.contactos });
 const compraRepo = new BaseRepository({ model: MODELS.compras });
 const ventaImpuestoRepo = new BaseRepository({ model: MODELS.venta_impuestos });
+const impuestoConfigRepo = new BaseRepository({ model: MODELS.impuestos_config });
 const asientoRepo = new BaseRepository({ model: MODELS.asientos });
 const tipoComprobanteRepo = new BaseRepository({ model: MODELS.tipos_comprobante });
 const afipXmlLogRepo = new BaseRepository({ model: MODELS.afip_xml_logs });
@@ -116,14 +117,15 @@ function resolveAfipTributoId(nombre = '', tipo = '') {
 function buildTributosXml(ventaId, impTrib, impNeto) {
   if (impTrib <= 0) return '';
   const rows = ventaImpuestoRepo.query()
-    .select('nombre', 'tipo', 'base', 'alicuota', 'monto')
+    .select('impuesto_id', 'nombre', 'tipo', 'base', 'alicuota', 'monto')
     .where('venta_id', Number(ventaId))
     .all()
     .filter(r => r.tipo !== TIPOS_IMPUESTO.IVA && Number(r.monto || 0) > 0);
 
   const nodes = rows.length > 0
     ? rows.map(r => {
-      const id = resolveAfipTributoId(r.nombre, r.tipo);
+      const cfgTributoId = r.impuesto_id ? impuestoConfigRepo.findById(Number(r.impuesto_id))?.tributo_afip_id : null;
+      const id = cfgTributoId ? Number(cfgTributoId) : resolveAfipTributoId(r.nombre, r.tipo);
       const base = Number(r.base || impNeto || 0);
       const alic = Number(r.alicuota || 0);
       const imp = Number(r.monto || 0);
@@ -584,6 +586,72 @@ export async function getUltimoComprobanteAfip(ptoVta, cbteTipo) {
     throw new Error(`AFIP Error (${errs[0].code}): ${errs[0].msg}`);
   }
   return parseInt(extractTag(respXml, 'CbteNro') || '0', 10) || 0;
+}
+
+const PARAMETROS_WSFE_PERMITIDOS = new Set([
+  'FEParamGetTiposIva',
+  'FEParamGetTiposTributos',
+  'FEParamGetTiposComprobante',
+  'FEParamGetTiposConcepto',
+  'FEParamGetTiposDocumento',
+  'FEParamGetTiposMonedas',
+]);
+
+export async function consultarParametroWsfe(nombre) {
+  if (!PARAMETROS_WSFE_PERMITIDOS.has(nombre)) {
+    throw new Error(`Parámetro WSFE no soportado: ${nombre}`);
+  }
+  const { token, sign, cuit, entorno } = await getAuthToken('wsfe');
+  const envelope = [
+    '<?xml version="1.0" encoding="utf-8"?>',
+    '<soap:Envelope xmlns:soap="http://schemas.xmlsoap.org/soap/envelope/" xmlns:ar="http://ar.gov.afip.dif.FEV1/">',
+    '  <soap:Body>',
+    `    <ar:${nombre}>`,
+    '      <ar:Auth>',
+    `        <ar:Token>${escXml(token)}</ar:Token>`,
+    `        <ar:Sign>${escXml(sign)}</ar:Sign>`,
+    `        <ar:Cuit>${escXml(cuit)}</ar:Cuit>`,
+    '      </ar:Auth>',
+    `    </ar:${nombre}>`,
+    '  </soap:Body>',
+    '</soap:Envelope>',
+  ].join('\n');
+
+  const respXml = await soapPost(
+    ENDPOINTS[entorno].wsfe,
+    `http://ar.gov.afip.dif.FEV1/${nombre}`,
+    envelope,
+  );
+  const errs = parseWsfeMessages(respXml, 'Err');
+  if (errs.length) {
+    throw new Error(`AFIP Error (${errs[0].code}): ${errs[0].msg}`);
+  }
+  const items = [];
+  const rxPar = /<ar:Id>([^<]+)<\/ar:Id>\s*<ar:Desc>([^<]*)<\/ar:Desc>/g;
+  let m;
+  while ((m = rxPar.exec(respXml)) !== null) {
+    const idNum = Number(String(m[1]).trim());
+    items.push({ id: Number.isFinite(idNum) ? idNum : String(m[1]).trim(), desc: unescXml(String(m[2]).trim()) });
+  }
+  return { nombre, entorno, items };
+}
+
+export async function verificarParametrosAfip() {
+  const [tributos, ivas] = await Promise.allSettled([
+    consultarParametroWsfe('FEParamGetTiposTributos'),
+    consultarParametroWsfe('FEParamGetTiposIva'),
+  ]);
+  const desempaquetar = (res, nombre) => (res.status === 'fulfilled'
+    ? { items: res.value.items, entorno: res.value.entorno, error: null }
+    : { items: [], entorno: null, error: res.reason?.message || `Error al consultar ${nombre}` });
+  const trib = desempaquetar(tributos, 'FEParamGetTiposTributos');
+  const iva = desempaquetar(ivas, 'FEParamGetTiposIva');
+  return {
+    entorno: trib.entorno || iva.entorno,
+    tributos: trib.items,
+    ivas: iva.items,
+    errores: [trib.error, iva.error].filter(Boolean),
+  };
 }
 
 function parseWsfeMessages(xml, blockTag) {
@@ -1272,6 +1340,14 @@ export class AfipService {
 
   constatarCompraAfip(compraId) {
     return constatarCompraAfip(compraId);
+  }
+
+  consultarParametroWsfe(nombre) {
+    return consultarParametroWsfe(nombre);
+  }
+
+  verificarParametrosAfip() {
+    return verificarParametrosAfip();
   }
 }
 
