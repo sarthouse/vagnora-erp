@@ -761,7 +761,7 @@ export async function renderPagoFormView() {
             <div class="ve-doc-field-ctrl"><select name="punto_venta" id="pag-pv">${renderPuntoVentaOptions(puntosVenta, nextPagoSeq?.punto_venta)}</select></div>
           </div>
           <div class="ve-doc-field">
-            <label class="ve-doc-field-label">Comprobante</label>
+            <label class="ve-doc-field-label">Comprobante<span class="field-help-icon" data-help="Número sugerido. El definitivo se asigna recién al guardar." tabindex="0" role="note" aria-label="Ayuda">?</span></label>
             <div class="ve-doc-field-ctrl"><input type="text" name="numero" id="pag-num" value="${esc(nextPagoSeq?.numero || '')}" /></div>
           </div>
           <div class="ve-doc-field ve-doc-field-full">
@@ -1038,7 +1038,7 @@ export async function renderCobroFormView() {
             <div class="ve-doc-field-ctrl"><select name="punto_venta" id="cob-pv">${renderPuntoVentaOptions(puntosVenta, nextCobroSeq?.punto_venta)}</select></div>
           </div>
           <div class="ve-doc-field">
-            <label class="ve-doc-field-label">Comprobante</label>
+            <label class="ve-doc-field-label">Comprobante<span class="field-help-icon" data-help="Número sugerido. El definitivo se asigna recién al guardar." tabindex="0" role="note" aria-label="Ayuda">?</span></label>
             <div class="ve-doc-field-ctrl"><input type="text" name="numero" id="cob-num" value="${esc(nextCobroSeq?.numero || '')}" /></div>
           </div>
           <div class="ve-doc-field ve-doc-field-full">

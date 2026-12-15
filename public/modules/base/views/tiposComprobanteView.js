@@ -13,9 +13,10 @@ export async function renderTiposComprobanteView() {
     api('/api/secuencias').catch(() => []),
   ]);
   let tipos = tiposInit || [];
-  let secuenciasGenerales = (secuenciasInit || []).filter(
-    s => !String(s.codigo || '').startsWith('cbte:') && !s.tipo_comprobante_code
-  );
+  const esSecuenciaGeneralViva = (s) => Number(s.activo) !== 0
+    && !String(s.codigo || '').startsWith('cbte:')
+    && !s.tipo_comprobante_code;
+  let secuenciasGenerales = (secuenciasInit || []).filter(esSecuenciaGeneralViva);
   let filterGrupo = '';
   let search = '';
 
@@ -190,7 +191,7 @@ export async function renderTiposComprobanteView() {
                   } catch (err) {
                     toast(err.message, true);
                     const allSeq = await api('/api/secuencias').catch(() => []);
-                    secuenciasGenerales = (allSeq || []).filter(s => !String(s.codigo || '').startsWith('cbte:') && !s.tipo_comprobante_code);
+                    secuenciasGenerales = (allSeq || []).filter(esSecuenciaGeneralViva);
                     draw();
                   }
                 },

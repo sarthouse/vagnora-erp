@@ -507,6 +507,7 @@ export async function renderNotaAjusteFormView({ id, dominio = 'ventas', clase =
               {
                 name: 'numero',
                 label: 'Número',
+                help: 'Número sugerido. El definitivo se asigna recién al guardar.',
                 type: 'text',
                 readonly: !editable || (isVentas && state.caracter === CARACTERES_DOCUMENTO.FISCAL),
                 placeholder: isVentas ? 'Automático' : '0001-00001234',

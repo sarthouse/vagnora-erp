@@ -407,8 +407,3 @@ La infraestructura ya existe y quedó diseñada para esto: tabla `documento_firm
 - Tomadas: una regla de rutas con el id siempre en el path salvo reportes de período; borrador guardado antes de imprimir; remito por operación de stock origen; certificado por id de retención.
 - Abierta: si alguna vez se quiere auditar cada emisión de reportes (quién imprimió qué balance), se suma un registro de emisiones como función separada, sin acoplar un id artificial a la generación.
 
----
-
-## 13. Secuencias y numeración unificadas — [FASES 1 A 3 HECHAS, FALTAN FASES 4 Y 5]
-
-Plan completo en [`docs/PLAN_SECUENCIAS.md`](PLAN_SECUENCIAS.md). Hoy el próximo número sale de un máximo de tres fuentes (escaneo de máximos en la tabla, `siguiente_numero` de la fila y campos legados de la empresa) y conviven códigos legados por letra (`venta_b`, `nc_compra`…) con los códigos por tipo AFIP (`cbte:FA-B`…), más filas globales congeladas que se ven duplicadas en configuración. El objetivo: un código canónico por documento, una sola fila por (empresa, código, punto de venta) como única fuente, avance atómico dentro de la transacción de guardado, remito y operación de stock en una sola serie, y retiro de los alias legados con migración que nunca repite un número ya emitido. Las Fases 1 a 3 ya resuelven el código canónico con alias legados, avanzan con UPDATE atómico, pasan el código explícito en cada flujo y consolidaron las filas por PV sin repetir números; quedan la Fase 4 de retiro de fallbacks y la Fase 5 de pantallas.

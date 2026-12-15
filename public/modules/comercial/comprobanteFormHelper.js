@@ -717,7 +717,7 @@ export function mountComprobantePagosCobrosSection(hostEl, {
           <span>Punto de Venta</span>
           <select name="punto_venta" class="comp-mov-pv">${renderPuntoVentaOptions(puntosVenta, nextSeq?.punto_venta)}</select>
         </label>
-        <label><span>Comprobante</span><input type="text" name="numero" class="comp-mov-num" value="${esc(nextSeq?.numero || '')}" /></label>
+        <label><span>Comprobante<span class="field-help-icon" data-help="Número sugerido. El definitivo se asigna recién al guardar." tabindex="0" role="note" aria-label="Ayuda">?</span></span><input type="text" name="numero" class="comp-mov-num" value="${esc(nextSeq?.numero || '')}" /></label>
         <label><span>Monto *</span><input type="number" step="0.01" min="0.01" name="monto" required value="${Number(saldoPendiente) > 0 ? saldoPendiente : ''}" /></label>
         <div class="self-end"><button type="submit" class="btn btn-primary">${esc(submitLabel)}</button></div>
       </form>

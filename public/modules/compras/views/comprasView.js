@@ -510,7 +510,7 @@ export async function renderCompraFormView({ id } = {}) {
                 <div class="ve-doc-field-ctrl"><select name="punto_venta" id="cmp-pv" ${editable ? '' : 'disabled'}>${renderPuntoVentaOptions(puntosVenta, c?.punto_venta ?? nextCompraSeq?.punto_venta)}</select></div>
               </div>
               <div class="ve-doc-field">
-                <span class="ve-doc-field-label">Número Interno</span>
+                <span class="ve-doc-field-label">Número Interno<span class="field-help-icon" data-help="Número sugerido. El definitivo se asigna recién al guardar." tabindex="0" role="note" aria-label="Ayuda">?</span></span>
                 <div class="ve-doc-field-ctrl"><input type="text" name="numero" id="cmp-num" value="${esc(numero || nextCompraSeq?.numero || '')}" ${editable ? '' : 'disabled'} /></div>
               </div>
             `}

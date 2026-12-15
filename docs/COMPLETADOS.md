@@ -141,3 +141,11 @@
 ## 2026-12-15 — Secuencias: consolidación de datos por PV (Fase 3)
 
 - · Secuencias §13 Fase 3: consolidación idempotente de datos al arrancar que crea las filas canónicas por punto de venta con el siguiente mayor entre filas legadas, canónicas y máximo emitido, desactiva legadas y globales sin borrarlas, y unifica la serie global de operaciones de stock, verificada sobre copia de la base real.
+
+## 2026-12-15 — Secuencias: retiro de fallbacks y auditoría permanente (Fase 4)
+
+- · Secuencias §13 Fase 4: la fila canónica es la única fuente del próximo número, sin escaneo de máximos ni campos legados de empresa ni alias de venta y remito, con recreación desde formato semilla para secuencias internas faltantes, error visible para tipos no configurados y la verificación de desvíos como control permanente.
+
+## 2026-12-15 — Secuencias: pantallas y cierre del §13 (Fase 5)
+
+- · Secuencias §13 Fase 5 y cierre: la configuración de secuencias muestra solo filas vivas y los formularios rotulan el número como sugerido hasta guardar, con lo que la numeración unificada queda completa y el §13 sale del roadmap.
