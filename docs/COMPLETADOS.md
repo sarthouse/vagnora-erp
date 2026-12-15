@@ -124,3 +124,16 @@
 
 - · Secuencias §13 Fase 1: resolución canónica única con alias legados de venta al código `cbte:{CODIGO}`, serie única de remito y operación de stock, avance atómico en un solo UPDATE ejecutado por `BaseRepository` y empuje del número manual sobre la fila del mismo punto de venta, sin tocar datos; el escaneo de máximos queda como red de seguridad hasta la Fase 4.
 - · Secuencias §13 Fase 2: ventas pasa el código AFIP canónico explícito con internas mapeadas por clase a `FX`/`NCX`/`NDX` y la resolución mapea el genérico `INT`; operaciones de stock y remitos piden directamente la serie única `operacion_stock`; la compra interna avanza atómicamente al confirmar y la fiscal conserva el número del proveedor sin tocar el contador de ventas.
+
+## 2026-12-15 — Impuestos: cuenta propia, subcuenta automática e incluido en el precio
+
+- · Impuestos con cuenta propia respetada y discriminación de cálculo: el IVA discrimina su línea por impuesto en los asientos de compra y venta respetando su `cuenta_contable_id` antes que el default de la empresa, el impuesto nuevo sin cuenta, salvo el IVA, recibe su subcuenta automática bajo la cuenta padre de su tipo al crearse, y cada impuesto define si se calcula incluido en el precio, extrayéndolo del neto, o agregado al imponible.
+
+## 2026-12-15 — AFIP: tributo por impuesto y verificación de parámetros WSFE
+
+- · Pantallas de error del servidor: el error no manejado en una petición de página devuelve una página HTML con marca del sistema y mensaje genérico, el detalle queda solo en el log del servidor, la API responde JSON genérico, y un archivo estático inexistente con extensión devuelve 404 real en vez del index de la SPA.
+- · Tributo AFIP por impuesto y parámetros WSFE verificables: cada impuesto guarda su Id de tributo de `FEParamGetTiposTributos` con sugerencia oficial al crearse y el comprobante lo usa antes que la heurística por nombre, las consultas `FEParamGetTiposIva` y `FEParamGetTiposTributos` quedan implementadas con botón de verificación en la configuración AFIP, y la ruta de prueba WSFEv1 que faltaba en el backend fue agregada.
+
+## 2026-12-15 — Navegación en pestaña nueva, accesibilidad y selector de empresa
+
+- · Apertura en pestaña nueva respetada en toda la aplicación: el router ya no intercepta Ctrl+clic, clic del medio ni atajos con modificadores, los ítems del selector de módulo son enlaces reales a su primera pantalla, el selector de empresa se refresca al guardar la configuración, y se suman salto al contenido, foco al navegar, retorno de foco al cerrar modales y anuncio de toasts para lectores de pantalla.
