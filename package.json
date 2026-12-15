@@ -1,7 +1,7 @@
 {
   "name": "vagnora-erp",
   "version": "0.3.0",
-  "description": "Vagnora ERP (vagnora-erp) — ERP con MRP, MES, inventario, compras, ventas, tesorería y ARCA/AFIP",
+  "description": "Vagnora ERP (vagnora-erp) \u2014 ERP con MRP, MES, inventario, compras, ventas, tesorer\u00eda y ARCA/AFIP",
   "license": "GPL-3.0",
   "repository": {
     "type": "git",
@@ -14,6 +14,7 @@
     "demo": "node scripts/demoSetup.mjs",
     "audit": "node scripts/auditRules.mjs",
     "audit:security": "node scripts/securityAudit.mjs",
-    "check": "node scripts/auditRules.mjs && node scripts/securityAudit.mjs && node --test tests/*.test.js"
+    "check": "node scripts/auditRules.mjs && node scripts/securityAudit.mjs && node --test tests/*.test.js",
+    "audit:code": "node scripts/codeAudit.mjs"
   }
 }
