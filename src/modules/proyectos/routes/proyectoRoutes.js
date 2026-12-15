@@ -8,8 +8,9 @@ import { defaultProyectoHojaService } from '../services/hojaService.js';
 import { defaultProyectoTableroService } from '../services/tableroService.js';
 import { defaultProyectoIntegracionService } from '../services/integracionService.js';
 import { defaultFirmaElectronicaService } from '../services/firmaService.js';
-import { defaultProyectoInformePdfService } from '../print/proyectoInformePdfService.js';
 import { getEmpresaConfig } from '../../base/services/configService.js';
+import { renderDocument } from '../../../core/print/declarative.js';
+import { specDocumento } from '../print/documentoDeclarativo.js';
 
 const asNum = (v) => (v ? Number(v) : null);
 
@@ -107,11 +108,10 @@ pryRouter.get('/api/proyecto-documentos/metricas', ({ query }) => docs.generarSn
 const docPdfHandler = ({ params, res }) => {
   const docData = orNotFound(docs.getDocumento(Number(params.id)), 'Documento no encontrado');
   const firmas = defaultFirmaElectronicaService.listarFirmas('proyecto_documento', docData.id);
-  const pdfBuf = defaultProyectoInformePdfService.render({ ...docData, firmas }, getEmpresaConfig());
-  sendPdf(res, pdfBuf, `documento-${docData.id}.pdf`);
+  const empCfg = getEmpresaConfig();
+  sendPdf(res, renderDocument(specDocumento({ ...docData, firmas }, empCfg), empCfg), `documento-${docData.id}.pdf`);
 };
-pryRouter.get('/api/proyecto-documentos/:id/pdf', docPdfHandler);
-pryRouter.post('/api/proyecto-documentos/:id/pdf', docPdfHandler);
+pryRouter.get('/api/print/documento/:id/pdf', docPdfHandler);
 pryRouter.post('/api/proyecto-documentos/:id/publicar', ({ params, user }) => { orNotFound(docs.publicarDocumento(Number(params.id), user), 'Documento no encontrado'); return { ok: true }; }, { status: 200 });
 mountCrud(pryRouter, '/api/proyecto-documentos', {
   list: (q) => docs.listDocumentos({ proyecto_id: q.get('proyecto_id') || '', tipo: q.get('tipo') || '', estado: q.get('estado') || '', q: q.get('q') || '' }),

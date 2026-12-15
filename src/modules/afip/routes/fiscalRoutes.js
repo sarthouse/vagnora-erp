@@ -4,7 +4,12 @@ import * as contAvSvc from '../../contabilidad/services/contabilidadAvanzadaServ
 import * as activoSvc from '../../contabilidad/services/activoFijoService.js';
 import { COMPROBANTES_AR } from '../services/fiscalRules.js';
 import { getPagoById } from '../../tesoreria/services/tesoreriaService.js';
-import { generateRetencionPdf } from '../print/retencionPdfService.js';
+import { BaseRepository } from '../../../core/BaseRepository.js';
+import { MODELS } from '../../../db/models.js';
+import { renderDocument } from '../../../core/print/declarative.js';
+import { specCertificado } from '../print/certificadoDeclarativo.js';
+
+const pagoRetencionRepo = new BaseRepository({ model: MODELS.pago_retenciones });
 import { getConfig } from '../../base/services/configService.js';
 import { requirePasswordConfirmation } from '../../../middlewares/security.js';
 import { json, sendPdf, createRouter, orNotFound, mountCrud } from '../../../routes/http.js';
@@ -75,12 +80,12 @@ const router = createRouter()
     hasta: query.get('hasta') || '',
   }))
 
-  .get('/api/tesoreria/pagos/:pagoId/retencion/:retId/pdf', ({ res, params }) => {
-    const pagoData = orNotFound(getPagoById(Number(params.pagoId)), 'Pago no encontrado');
-    const ret = orNotFound((pagoData.retenciones || []).find(r => Number(r.id) === Number(params.retId)), 'Retención no encontrada');
+  .get('/api/print/certificado-retencion/:retId/pdf', ({ res, params }) => {
+    const ret = orNotFound(pagoRetencionRepo.findById(Number(params.retId)), 'Retención no encontrada');
+    const pagoData = orNotFound(getPagoById(Number(ret.pago_id)), 'Pago no encontrado');
     const emp = getConfig()?.empresa || {};
     const safeCert = String(ret.numero_certificado || ret.id).replace(/[^a-zA-Z0-9_-]+/g, '_');
-    sendPdf(res, generateRetencionPdf({ pago: pagoData.pago, retencion: ret }, emp), `Certificado_Retencion_${safeCert}.pdf`);
+    sendPdf(res, renderDocument(specCertificado({ pago: pagoData.pago, retencion: ret }, emp), emp), `Certificado_Retencion_${safeCert}.pdf`);
   })
 
   // --- IMPUTACIONES ---

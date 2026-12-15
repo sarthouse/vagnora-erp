@@ -1,5 +1,6 @@
 import { codigoDocumentoUnico, resolveCopyLabels } from '../../../core/print/printLayout.js';
 import { resolverLetraFiscal } from '../../../core/print/declarative.js';
+import { isFacturaAMonotributo } from '../../afip/services/fiscalRules.js';
 
 /**
  * Fase 4 (§12): venta y ticket como spec declarativo. La fuente es el
@@ -92,10 +93,10 @@ export function specVenta(detalle = {}, emp = {}, { formato } = {}) {
   const conLote = !esTicket && lineas.some(l => l.lote);
   const columnasHoja = [
     { clave: 'codigo', label: 'Código', ancho: 22 },
-    { clave: 'descripcion', label: 'Descripción', ancho: 58 },
+    { clave: 'descripcion', label: 'Descripción', ancho: 51 },
     ...(conLote ? [{ clave: 'lote', label: 'Lote', ancho: 18 }] : []),
     { clave: 'cantidad', label: 'Cantidad', ancho: 15, align: 'right', formato: 'num', total: true },
-    { clave: 'udm', label: 'U.M.', ancho: 13 },
+    { clave: 'udm', label: 'U.M.', ancho: 20 },
     { clave: 'precio_unitario', label: 'Precio u.', ancho: 24, align: 'right', formato: 'money' },
     { clave: 'subtotal', label: 'Subtotal', ancho: 28, align: 'right', formato: 'money', total: true },
   ];
@@ -141,9 +142,11 @@ export function specVenta(detalle = {}, emp = {}, { formato } = {}) {
       vtoCai: doc.cai_vencimiento || '',
       qrUrl: qrUrlVenta(doc, emp, fiscal, ptoVta, cbteNro),
       leyenda: doc.cae
-        ? (emp.afip_entorno === 'homologacion'
-          ? '[ENTORNO DE HOMOLOGACIÓN / PRUEBAS - AFIP] Sin validez tributaria.'
-          : 'Comprobante Autorizado por ARCA (Agencia de Recaudación y Control Aduanero).')
+        ? (isFacturaAMonotributo(emp.condicion_iva, doc.cliente_condicion_iva, fiscal.letra)
+          ? 'RG 5003/21: El crédito fiscal discriminado en el presente comprobante, sólo podrá ser computado a efectos del Régimen de Sostenimiento e Inclusión Fiscal (Ley 27.618).'
+          : emp.afip_entorno === 'homologacion'
+            ? '[ENTORNO DE HOMOLOGACIÓN / PRUEBAS - AFIP] Sin validez tributaria.'
+            : 'Comprobante Autorizado por ARCA (Agencia de Recaudación y Control Aduanero).')
         : 'Comprobante de resguardo manual autorizado por ARCA (RG 100 / RG 1415).',
     });
   } else if (isPresupuesto) {

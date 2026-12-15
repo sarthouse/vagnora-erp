@@ -54,9 +54,9 @@ export function specCompra(detalle = {}, emp = {}) {
       tipo: 'tabla',
       columnas: [
         { clave: 'codigo', label: 'Código', ancho: 24 },
-        { clave: 'descripcion', label: 'Descripción', ancho: 66 },
+        { clave: 'descripcion', label: 'Descripción', ancho: 59 },
         { clave: 'cantidad', label: 'Cantidad', ancho: 16, align: 'right', formato: 'num', total: true },
-        { clave: 'udm', label: 'U.M.', ancho: 14 },
+        { clave: 'udm', label: 'U.M.', ancho: 20 },
         { clave: 'precio_unitario', label: 'Precio u.', ancho: 26, align: 'right', formato: 'money' },
         { clave: 'subtotal', label: 'Subtotal', ancho: 30, align: 'right', formato: 'money', total: true },
       ],
@@ -154,9 +154,9 @@ export function specOrdenCompra(detalle = {}, emp = {}) {
       tipo: 'tabla',
       columnas: [
         { clave: 'codigo', label: 'Código', ancho: 24 },
-        { clave: 'descripcion', label: 'Descripción', ancho: 66 },
+        { clave: 'descripcion', label: 'Descripción', ancho: 59 },
         { clave: 'cantidad', label: 'Cantidad', ancho: 16, align: 'right', formato: 'num', total: true },
-        { clave: 'udm', label: 'U.M.', ancho: 14 },
+        { clave: 'udm', label: 'U.M.', ancho: 20 },
         { clave: 'precio_unitario', label: 'Precio u.', ancho: 26, align: 'right', formato: 'money' },
         { clave: 'subtotal', label: 'Subtotal', ancho: 30, align: 'right', formato: 'money', total: true },
       ],

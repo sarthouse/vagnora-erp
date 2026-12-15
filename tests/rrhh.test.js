@@ -16,7 +16,8 @@ import {
 import * as nominaSvc from '../src/modules/rrhh/services/nominaService.js';
 import * as lsdSvc from '../src/modules/rrhh/services/libroSueldosDigitalService.js';
 import { getAsientoById } from '../src/modules/contabilidad/services/asientoService.js';
-import { generateRecibosSueldoPdf, numeroALetrasPesos } from '../src/modules/rrhh/print/reciboSueldoPdfService.js';
+import { specRecibos, numeroALetrasPesos } from '../src/modules/rrhh/print/rrhhDeclarativo.js';
+import { renderDocument } from '../src/core/print/declarative.js';
 import * as contactoSvc from '../src/modules/contactos/services/contactoService.js';
 import * as prodSvc from '../src/modules/inventario/services/productoService.js';
 import * as opStockSvc from '../src/modules/inventario/services/operacionStockService.js';
@@ -137,7 +138,7 @@ test('Nómina Argentina: topes previsionales, devengamiento por sector, TXT LSD 
 
     // Recibos PDF LCT Art. 140: Hoja 1 ORIGINAL, Hoja 2 DUPLICADO
     assert.ok(numeroALetrasPesos(1250.5).includes('mil doscientos cincuenta con 50/100'));
-    const pdfBuf = generateRecibosSueldoPdf(det, { razon_social: 'Vagnora SRL', cuit: '30-71111111-9' }, { reciboId: det.recibos[0].id, params: nominaSvc.getParametrosPrevisionales() });
+    const pdfBuf = renderDocument(specRecibos(det, { razon_social: 'Vagnora SRL', cuit: '30-71111111-9' }, { reciboId: det.recibos[0].id, params: nominaSvc.getParametrosPrevisionales() }), { razon_social: 'Vagnora SRL', cuit: '30-71111111-9' });
     assert.ok(Buffer.isBuffer(pdfBuf) && pdfBuf.subarray(0, 5).toString('utf8') === '%PDF-');
     const pdfStr = pdfBuf.toString('latin1');
     assert.ok(pdfStr.includes('(ORIGINAL) Tj') && pdfStr.includes('(DUPLICADO) Tj'), 'Debe incluir ORIGINAL en hoja 1 y DUPLICADO en hoja 2');

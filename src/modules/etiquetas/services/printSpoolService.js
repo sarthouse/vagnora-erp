@@ -11,7 +11,12 @@ import {
 import { defaultLabelService } from './labelService.js';
 import { getEmpresaConfig } from '../../base/services/configService.js';
 import { createPrinterAdapter, WindowsRawAdapter } from '../print/printerAdapters.js';
-import { generateVentaPdf } from '../../ventas/print/ventaPdfService.js';
+import { renderDocument } from '../../../core/print/declarative.js';
+import { specVenta } from '../../ventas/print/ventaDeclarativo.js';
+
+function generarVentaDeclarativo(payload = {}, emp = {}) {
+  return renderDocument(specVenta(payload, emp, { formato: payload.formato }), emp);
+}
 
 function nowIso() {
   return new Date().toISOString();
@@ -59,7 +64,7 @@ export class PrintSpoolService {
     labelSvc = defaultLabelService,
     adapterFactory = createPrinterAdapter,
     windowsAdapter = new WindowsRawAdapter(),
-    ventaPdfFn = generateVentaPdf,
+    ventaPdfFn = generarVentaDeclarativo,
     empresaConfigFn = getEmpresaConfig,
   } = {}) {
     this.impresoraRepo = impresoraRepo;

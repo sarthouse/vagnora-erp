@@ -24,7 +24,8 @@ import {
   DocumentAssemblerService,
   ContratoService,
 } from '../src/modules/proyectos/services/contratoService.js';
-import { ProyectoInformePdfService } from '../src/modules/proyectos/print/proyectoInformePdfService.js';
+import { renderDocument } from '../src/core/print/declarative.js';
+import { specDocumento } from '../src/modules/proyectos/print/documentoDeclarativo.js';
 import { ArchivoGestionService } from '../src/modules/proyectos/services/archivoService.js';
 import { inspectPdf, mergePdfs, splitPdf, annotatePdf, fillPdfForm, createPdfFromContent, convertCsvToPdf, createAcroFormPdf } from '../src/core/print/pdfToolkit.js';
 import { PdfDocument } from '../src/core/print/pdfBuilder.js';
@@ -215,8 +216,7 @@ test('Proyectos Fase 3: documentos wiki, snapshot de métricas, sanitización HT
     assert.equal(docs.getDocumento(infId).estado, 'Publicado');
     assert.throws(() => docs.deleteDocumento(infId), /Publicado/);
 
-    const pdfSvc = new ProyectoInformePdfService();
-    const pdfBuf = pdfSvc.render(docs.getDocumento(infId), { nombre: 'Vagnora Test' });
+    const pdfBuf = renderDocument(specDocumento(docs.getDocumento(infId), { nombre: 'Vagnora Test' }), { nombre: 'Vagnora Test' });
     assert.ok(Buffer.isBuffer(pdfBuf) && pdfBuf.subarray(0, 5).toString('ascii') === '%PDF-', 'debe generar un PDF válido');
 
     runWithEmpresa(emp2, () => {
@@ -392,7 +392,7 @@ test('Proyectos Fase 6: vínculo Usuario->Contacto, firma electrónica (Ley 25.5
     assert.ok(lista.every(f => f.integridad_valida === true));
 
     // PDF estampado con firmas y QR
-    const pdfBuf = new ProyectoInformePdfService().render({ ...docs.getDocumento(docId), firmas: lista }, { nombre: 'Vagnora' });
+    const pdfBuf = renderDocument(specDocumento({ ...docs.getDocumento(docId), firmas: lista }, { nombre: 'Vagnora' }), { nombre: 'Vagnora' });
     assert.ok(Buffer.isBuffer(pdfBuf) && pdfBuf.subarray(0, 5).toString('ascii') === '%PDF-');
 
     // Modificar el documento invalida la integridad

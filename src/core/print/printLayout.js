@@ -67,7 +67,7 @@ export function drawEmpresaBlock(doc, emp = {}, { x, y, maxW, isCompact = false 
   let curY = y;
   if (theme.showLogo) {
     try {
-      const drawn = doc.image(theme.logoData, x, curY, { maxWMm: isCompact ? 28 : 36, maxHMm: isCompact ? 10 : 12 });
+      const drawn = doc.drawImage(theme.logoData, x, curY, isCompact ? 28 : 36, isCompact ? 10 : 12);
       if (drawn?.hMm) curY += drawn.hMm + 1.5;
     } catch { /* formato de imagen no soportado en PDF nativo */ }
   }

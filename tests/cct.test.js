@@ -146,3 +146,27 @@ test('CCT: el texto homologado se adjunta al convenio como archivo', async () =>
     assert.ok(listConvenios().some(c => Number(c.id) === Number(conv.id)));
   });
 });
+
+test('Fase 6 snapshot: la liquidación confirmada congela snapshot_json', async () => {
+  await withIsolatedDb(() => {
+    const empId = empleadoRepo.create({
+      nombre: 'Ana',
+      apellido: 'Snapshot',
+      activo: 1,
+    });
+    const liqId = nominaSvc.createLiquidacion({
+      periodo: '2026-03',
+      tipo_liquidacion: 'Mensual',
+      fecha_liquidacion: '2026-03-31',
+      empleado_ids: [empId],
+    });
+    nominaSvc.confirmarLiquidacion(liqId);
+    const row = new BaseRepository({ model: MODELS.liquidaciones_sueldos }).findById(liqId);
+    assert.ok(row.snapshot_json, 'la liquidación confirmada debe tener snapshot');
+    const snap = JSON.parse(row.snapshot_json);
+    assert.equal(snap.liquidacion.estado, 'Confirmada');
+    assert.equal(snap.liquidacion.periodo, '2026-03');
+    assert.equal(snap.recibos.length, 1);
+    assert.ok(snap.params && typeof snap.params === 'object', 'snapshot incluye parámetros previsionales');
+  });
+});

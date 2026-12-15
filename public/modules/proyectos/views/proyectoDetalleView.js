@@ -2,7 +2,7 @@ import { api, toast } from '../../../lib/api.js';
 import { ESTADOS_PROYECTO, ESTADOS_HITO, ESTADOS_TAREA, ESTADOS_DOCUMENTO_PROYECTO } from '../../../lib/ssotConstants.js';
 import { esc, fmtDate, fmtMoney, fmtNum, renderActionBtn, sanitizeRichHtml } from '../../../lib/format.js';
 import { mountRichEditor } from '../../../lib/engine/richEditorEngine.js';
-import { openPdfFromEndpoint } from '../../../lib/printClient.js';
+import { openPdfFromGetEndpoint } from '../../../lib/printClient.js';
 import { navigate } from '../../../router.js';
 import {
   mountDetailView,
@@ -604,7 +604,7 @@ export async function renderProyectoDetalleView(proyectoId) {
             panel.querySelectorAll('[data-pdoc-pdf]').forEach(btn => {
               btn.addEventListener('click', (e) => {
                 e.stopPropagation();
-                openPdfFromEndpoint(`/api/proyecto-documentos/${btn.dataset.pdocPdf}/pdf`, { filename: `informe-${btn.dataset.pdocPdf}.pdf` });
+                openPdfFromGetEndpoint(`/api/print/documento/${btn.dataset.pdocPdf}/pdf`);
               });
             });
           },

@@ -2,7 +2,7 @@ import { api, toast } from '../../../lib/api.js';
 import { ESTADOS_OP_STOCK, TIPOS_OPERACION_STOCK } from '../../../lib/ssotConstants.js';
 import { esc, fmtNum, badgeForEstado, renderPuntoVentaOptions, bindPuntoVentaSeq, bindNumeroPadding, isDocHidden, renderDocEstadoBadges, buildArchivarBulkActions, renderActionBtn } from '../../../lib/format.js';
 import { renderSpreadsheetTable, renderKpiStrip, renderFilterBar, renderDataTable, mountViewSchema, showConfirmModal } from '../../../lib/engine/index.js';
-import { printRemito } from '../print/remitoPrint.js';
+import { openPdfFromGetEndpoint } from '../../../lib/printClient.js';
 import { mountCombobox } from '../../../lib/autocomplete.js';
 import { quickCreateProveedor } from '../../contactos/components/quickCreateContacto.js';
 import { quickCreateProducto, toProductoOption } from '../components/quickCreateProducto.js';
@@ -35,57 +35,8 @@ function renderTipoBadge(tipo) {
   return `<span class="badge ${TIPO_BADGE_CLASS[tipo] || 'badge-muted'}">${esc(TIPO_LABELS[tipo] || tipo || '-')}</span>`;
 }
 
-async function imprimirOperacionById(id, empresa) {
-  const data = await api(`/api/operaciones-stock/${id}`);
-  const op = data.operacion || {};
-  const tipoDocMap = {
-    entrega: 'REMITO DE ENTREGA',
-    recepcion: 'REMITO DE RECEPCIÓN',
-    remito_taller: 'REMITO DE TRASLADO',
-    ajuste: 'COMPROBANTE DE AJUSTE',
-    traslado: 'REMITO DE TRASLADO',
-  };
-  const labelMap = {
-    entrega: 'Cliente',
-    recepcion: 'Proveedor',
-    remito_taller: 'Destinatario',
-    traslado: 'Destinatario',
-  };
-  const notasInternas = [
-    ...(Array.isArray(op.notas_internas) ? op.notas_internas : []),
-    op.contacto_observaciones || '',
-  ].filter(Boolean);
-  await printRemito({
-    tipoDoc: tipoDocMap[op.tipo] || 'REMITO',
-    numero: op.numero,
-    fecha: op.fecha,
-    origen: op.origen_nombre,
-    destino: op.destino_nombre,
-    mostrarOrigenDestino: op.tipo === TIPOS_OPERACION_STOCK.TRASLADO || op.tipo === TIPOS_OPERACION_STOCK.AJUSTE,
-    contraparteLabel: labelMap[op.tipo] || 'Destinatario',
-    contraparteNombre: op.contacto_nombre || op.contacto_razon_social || '',
-    contraparteCuit: op.contacto_cuit || '',
-    contraparteIva: op.contacto_iva || '',
-    contraparteDireccion: op.contacto_direccion || '',
-    contraparteLocalidad: op.contacto_localidad || '',
-    contraparteProvincia: op.contacto_provincia || '',
-    contraparteTelefono: op.contacto_telefono || '',
-    contraparteEmail: op.contacto_email || '',
-    motivo: op.motivo || '',
-    metodo_envio_nombre: op.metodo_envio_nombre || '',
-    transportista_nombre: op.transportista_nombre || '',
-    envio: op.envio || op.metodo_envio_nombre || '',
-    codigo_seguimiento: op.codigo_seguimiento || '',
-    notasInternas,
-    lineas: (data.lineas || []).map(l => ({
-      nombre: l.item_nombre,
-      lote: l.lote_codigo || l.lote || '',
-      cantidad: l.cantidad,
-      udm: l.udm || 'unidades',
-    })),
-    nota: op.observaciones || '',
-    empresa,
-  });
+async function imprimirOperacionById(id) {
+  await openPdfFromGetEndpoint(`/api/print/remito/${id}/pdf`);
 }
 
 let opShowHidden = false;
@@ -288,6 +239,7 @@ export async function renderOperacionesStockView() {
               ${o.estado === ESTADOS_OP_STOCK.CONFIRMADO ? renderActionBtn({ icon: 'cancel', title: 'Anular operación', attrs: { 'data-anul-op': o.id } }) : ''}
               ${renderActionBtn({ icon: 'view', title: 'Abrir operación', href: `/operaciones-stock/${o.id}` })}
               ${renderActionBtn({ icon: 'print', title: 'Imprimir remito', attrs: { 'data-print-op': o.id } })}
+              ${o.estado === ESTADOS_OP_STOCK.CONFIRMADO ? renderActionBtn({ icon: 'edit', title: 'Firmar recepción/entrega', attrs: { 'data-sign-op': o.id } }) : ''}
               ${o.estado === ESTADOS_OP_STOCK.BORRADOR ? renderActionBtn({ icon: 'delete', title: 'Eliminar operación', variant: 'danger', attrs: { 'data-del-op': o.id } }) : ''}
             </div>
           `,
@@ -298,6 +250,10 @@ export async function renderOperacionesStockView() {
     root.querySelectorAll('[data-print-op]').forEach(btn => btn.addEventListener('click', async () => {
       try { await imprimirOperacionById(btn.dataset.printOp, empresa); }
       catch (err) { toast(err.message, true); }
+    }));
+
+    root.querySelectorAll('[data-sign-op]').forEach(btn => btn.addEventListener('click', () => {
+      openFirmaModal({ entidadTipo: 'operacion_stock', entidadId: Number(btn.dataset.signOp), titulo: 'Remito / Operación de stock' });
     }));
 
     root.querySelectorAll('[data-conf-op]').forEach(btn => btn.addEventListener('click', async () => {
@@ -413,6 +369,8 @@ export async function renderOperacionStockFormView({ mode = 'operacion' } = {}) 
     transportista_id: '',
     envio: '',
     codigo_seguimiento: '',
+    patente: '',
+    bultos: '',
   };
   const lineas = [{ producto_id: '', lote: '', lote_id: '', descripcion: '', direccion: 'ingreso', cantidad: 1, udm: 'unidades' }];
 
@@ -545,6 +503,14 @@ export async function renderOperacionStockFormView({ mode = 'operacion' } = {}) 
               <label class="ve-doc-field-label">Código de Seguimiento</label>
               <div class="ve-doc-field-ctrl"><input type="text" id="op-seg" name="codigo_seguimiento" value="${esc(formState.codigo_seguimiento)}" placeholder="Ej: AR123456789" /></div>
             </div>
+            <div class="ve-doc-field">
+              <label class="ve-doc-field-label">Patente</label>
+              <div class="ve-doc-field-ctrl"><input type="text" id="op-patente" name="patente" value="${esc(formState.patente || '')}" placeholder="Ej: AA123BB" /></div>
+            </div>
+            <div class="ve-doc-field">
+              <label class="ve-doc-field-label">Bultos</label>
+              <div class="ve-doc-field-ctrl"><input type="number" id="op-bultos" name="bultos" value="${esc(formState.bultos || '')}" min="0" step="1" /></div>
+            </div>
           </div>
 
           <div class="mt-md">
@@ -576,6 +542,8 @@ export async function renderOperacionStockFormView({ mode = 'operacion' } = {}) 
       formState.transportista_id = root.querySelector('#op-transportista')?.value || '';
       formState.envio = root.querySelector('#op-envio')?.value || '';
       formState.codigo_seguimiento = root.querySelector('#op-seg')?.value || '';
+      formState.patente = root.querySelector('#op-patente')?.value || '';
+      formState.bultos = root.querySelector('#op-bultos')?.value || '';
       const numInp = root.querySelector('#op-numero');
       if (numInp) formState.numero = numInp.value || '';
     };
@@ -854,6 +822,8 @@ export async function renderOperacionStockFormView({ mode = 'operacion' } = {}) 
         transportista_id: formState.transportista_id ? Number(formState.transportista_id) : null,
         envio: formState.envio,
         codigo_seguimiento: formState.codigo_seguimiento,
+        patente: formState.patente || '',
+        bultos: Number(formState.bultos || 0),
         lineas,
       };
       if (formState.tipo === TIPOS_OPERACION_STOCK.TRASLADO) {
@@ -991,6 +961,10 @@ export async function renderOperacionStockDetalleView({ id }) {
   `;
 
   const actions = [
+    ...(op.estado === ESTADOS_OP_STOCK.CONFIRMADO ? [{
+      label: 'Firmar recepción',
+      onClick: () => openFirmaModal({ entidadTipo: 'operacion_stock', entidadId: id, titulo: `Remito ${op.numero || id}` }),
+    }] : []),
     {
       label: 'Imprimir Remito',
       onClick: async () => {

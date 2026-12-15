@@ -5,20 +5,12 @@ import { contactoRepo } from '../../contactos/services/contactoService.js';
 import { createRouter, mountCrud, orNotFound, parsePaginationParams, handlePdfPrint, sendPdf } from '../../../routes/http.js';
 import { renderDocument } from '../../../core/print/declarative.js';
 import { specCompra, specOrdenCompra, detalleDesdeSnapshotCompra, detalleDesdeSnapshotOc } from '../print/compraDeclarativo.js';
-import { generateOrdenCompraPdf } from '../print/ordenCompraPdfService.js';
-import { generateCompraPdf } from '../print/compraPdfService.js';
 import { getEmpresaConfig } from '../../base/services/configService.js';
 import { assertFinePermission } from '../../base/services/authService.js';
 
 const router = createRouter();
 
-router.post('/api/print/orden-compra-pdf', async ({ req, res }) => {
-  await handlePdfPrint(req, res, generateOrdenCompraPdf, b => `OrdenCompra_${b.orden?.numero || 'oc'}.pdf`, getEmpresaConfig);
-});
 
-router.post('/api/print/compra-pdf', async ({ req, res }) => {
-  await handlePdfPrint(req, res, generateCompraPdf, b => `Compra_${b.compra?.numero || 'compra'}.pdf`, getEmpresaConfig);
-});
 
 router.get('/api/print/compra/:id/pdf', async ({ res, params }) => {
   try {

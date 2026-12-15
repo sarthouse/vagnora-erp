@@ -3,7 +3,7 @@ import { ESTADOS_CONTRATO_COMERCIAL } from '../../../lib/ssotConstants.js';
 import { esc, fmtDate, fmtMoney, renderActionBtn } from '../../../lib/format.js';
 import { mountRichEditor } from '../../../lib/engine/richEditorEngine.js';
 import { navigate } from '../../../router.js';
-import { openPdfFromEndpoint } from '../../../lib/printClient.js';
+import { openPdfFromGetEndpoint } from '../../../lib/printClient.js';
 import { renderMetaPanel } from '../../../lib/metaPanel.js';
 import { mountPageView, renderDataTable, createModal, showConfirmModal } from '../../../lib/engine/index.js';
 import { openFirmaModal } from '../components/firmaModal.js';
@@ -283,7 +283,7 @@ export async function renderContratosView() {
             });
           }
           el.querySelector('#btn-ctr-pdf')?.addEventListener('click', () => {
-            openPdfFromEndpoint(`/api/contratos/${ctr.id}/pdf`, { filename: `contrato-${ctr.numero}.pdf` });
+            openPdfFromGetEndpoint(`/api/print/contrato/${ctr.id}/pdf`);
           });
           el.querySelector('#btn-ctr-facturar')?.addEventListener('click', async () => {
             try {
@@ -373,7 +373,7 @@ export async function renderContratosView() {
             }));
             panel.querySelectorAll('[data-ctr-pdf]').forEach(b => b.addEventListener('click', (e) => {
               e.stopPropagation();
-              openPdfFromEndpoint(`/api/contratos/${b.dataset.ctrPdf}/pdf`, { filename: `contrato-${b.dataset.ctrPdf}.pdf` });
+              openPdfFromGetEndpoint(`/api/print/contrato/${b.dataset.ctrPdf}/pdf`);
             }));
             panel.querySelectorAll('[data-ctr-del]').forEach(b => b.addEventListener('click', async (e) => {
               e.stopPropagation();

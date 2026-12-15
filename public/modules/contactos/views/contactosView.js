@@ -3,7 +3,8 @@ import { CANALES_COMUNICACION } from '../../../lib/ssotConstants.js';
 import { esc, fmtMoney, fmtDate, formatDocumento, renderActionBtn } from '../../../lib/format.js';
 import { navigate } from '../../../router.js';
 import { renderDataTable, mountViewSchema, mountFormFields, mountEntityView, showConfirmModal, showFormModal } from '../../../lib/engine/index.js';
-import { printCuentaCorriente, buildCuentaCorrienteMovimientos } from '../../tesoreria/print/cuentaCorrientePrint.js';
+import { buildCuentaCorrienteMovimientos } from '../../tesoreria/print/cuentaCorrientePrint.js';
+import { openPdfFromGetEndpoint } from '../../../lib/printClient.js';
 import { fetchCustomFieldDefs, withCustomFieldColumns, renderCustomFieldsSection } from '../../../lib/customFieldsHelper.js';
 import { JURISDICCIONES_AR } from '../../../lib/jurisdicciones.js';
 import { openMailComposeModal } from '../../base/components/mailCompose.js';
@@ -475,8 +476,7 @@ export async function renderContactosView() {
       onMount: (host, _rows, { reload }) => {
         host.querySelectorAll('[data-print-cc]').forEach(btn => btn.addEventListener('click', async () => {
           try {
-            const data = await api(`/api/contactos/${btn.dataset.printCc}`);
-            await printCuentaCorriente(data);
+            await openPdfFromGetEndpoint(`/api/print/cuenta-corriente/${btn.dataset.printCc}/pdf`);
           } catch (err) { toast(err.message, true); }
         }));
         host.querySelectorAll('[data-del-con]').forEach(btn => btn.addEventListener('click', async () => {
@@ -703,8 +703,8 @@ export async function renderContactoFormView({ id } = {}, container = null) {
             },
           },
           ...(c.email ? [{ label: 'Enviar correo', id: 'btn-con-mail', onClick: () => openMailComposeModal({ contacto: c }) }] : []),
-          { label: 'Ver Cta. Cte. PDF', id: 'btn-con-print-cc', onClick: () => printCuentaCorriente(existing) },
-      { label: 'Descargar Cta. Cte. PDF', id: 'btn-con-dl-cc', onClick: () => printCuentaCorriente(existing, null, { download: true }) },
+          { label: 'Ver Cta. Cte. PDF', id: 'btn-con-print-cc', onClick: () => openPdfFromGetEndpoint(`/api/print/cuenta-corriente/${existing.contacto?.id || c.id}/pdf`) },
+      { label: 'Descargar Cta. Cte. PDF', id: 'btn-con-dl-cc', onClick: () => openPdfFromGetEndpoint(`/api/print/cuenta-corriente/${existing.contacto?.id || c.id}/pdf`) },
           { label: '+ Nuevo Contacto', id: 'btn-con-nuevo', onClick: () => navigate('/contactos/nuevo') },
         ] : []),
         { label: isEdit ? 'Guardar Cambios' : 'Crear Contacto', primary: true, onClick: saveContacto },
@@ -835,7 +835,7 @@ export async function renderContactoFormView({ id } = {}, container = null) {
   if (isEdit && existing) {
     root.querySelector('#btn-con-print-cc')?.addEventListener('click', async () => {
       try {
-        await printCuentaCorriente(existing);
+        await openPdfFromGetEndpoint(`/api/print/cuenta-corriente/${existing.contacto?.id || c.id}/pdf`);
       } catch (err) { toast(err.message, true); }
     });
 

@@ -5,8 +5,9 @@ import {
   defaultContratoService,
 } from '../services/contratoService.js';
 import { defaultFirmaElectronicaService } from '../services/firmaService.js';
-import { defaultProyectoInformePdfService } from '../print/proyectoInformePdfService.js';
 import { getEmpresaConfig } from '../../base/services/configService.js';
+import { renderDocument } from '../../../core/print/declarative.js';
+import { specContrato } from '../print/documentoDeclarativo.js';
 
 const carpetas = defaultCarpetaExpedienteService;
 const assembler = defaultDocumentAssemblerService;
@@ -49,20 +50,11 @@ router.post('/api/contratos/:id/facturar', ({ params, body, user }) => contratos
 const contratoPdfHandler = ({ params, res }) => {
   const ctr = orNotFound(contratos.getContrato(Number(params.id)), 'Contrato no encontrado');
   const firmas = defaultFirmaElectronicaService.listarFirmas('contrato', ctr.id);
-  const pdfBuf = defaultProyectoInformePdfService.render({
-    titulo: `${ctr.numero} · ${ctr.titulo}`,
-    tipo: 'articulo',
-    estado: ctr.estado,
-    periodo_desde: ctr.fecha_inicio,
-    periodo_hasta: ctr.fecha_fin,
-    contenido_html: ctr.documento_html,
-    firmas,
-  }, getEmpresaConfig());
-  sendPdf(res, pdfBuf, `contrato-${ctr.numero}.pdf`);
+  const empCfg = getEmpresaConfig();
+  sendPdf(res, renderDocument(specContrato(ctr, firmas, empCfg), empCfg), `contrato-${ctr.numero}.pdf`);
 };
 
-router.get('/api/contratos/:id/pdf', contratoPdfHandler);
-router.post('/api/contratos/:id/pdf', contratoPdfHandler);
+router.get('/api/print/contrato/:id/pdf', contratoPdfHandler);
 mountCrud(router, '/api/contratos', {
   list: (q) => contratos.listContratos({ estado: q.get('estado') || '', tipo: q.get('tipo') || '', carpeta_id: q.get('carpeta_id') || '', contacto_id: q.get('contacto_id') || '', q: q.get('q') || '' }),
   get: (id) => contratos.getContrato(id),

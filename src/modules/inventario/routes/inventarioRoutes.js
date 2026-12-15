@@ -2,10 +2,11 @@ import * as invSvc from '../services/inventarioService.js';
 import * as prodCatSvc from '../services/productoService.js';
 import * as opStockSvc from '../services/operacionStockService.js';
 import * as cfgSvc from '../../base/services/configService.js';
-import { generateRemitoPdf } from '../print/remitoPdfService.js';
-import { generateExistenciasPdf } from '../print/existenciasPdfService.js';
-import { generateCodigosInternosPdf } from '../print/codigosInternosPdfService.js';
-import { json, handlePdfPrint, createRouter, orNotFound, parsePaginationParams, parseCustomFieldFilters, parseBoolParam } from '../../../routes/http.js';
+import { renderDocument } from '../../../core/print/declarative.js';
+import { specExistencias, specCodigosInternos } from '../print/reportesDeclarativo.js';
+import { json, handlePdfPrint, createRouter, orNotFound, parsePaginationParams, parseCustomFieldFilters, parseBoolParam, sendPdf } from '../../../routes/http.js';
+import { specRemito, detalleDesdeSnapshotRemito } from '../print/remitoDeclarativo.js';
+import { defaultFirmaElectronicaService } from '../../proyectos/services/firmaService.js';
 
 const mapOpToRemito = (op) => ({
   ...op,
@@ -25,14 +26,91 @@ function withConflict(fn, uniqueMsg, fkMsg) {
 }
 
 const router = createRouter()
-  .post('/api/print/remito-pdf', async ({ req, res }) => {
-    await handlePdfPrint(req, res, (b, emp) => generateRemitoPdf(cfgSvc.resolveRemitoCaiPayload(b), emp), b => `Remito_${b.numero || 'remito'}.pdf`, cfgSvc.getEmpresaConfig);
+  .get('/api/print/remito/:id/pdf', async ({ res, params }) => {
+    try {
+      const id = Number(params.id);
+      let detalle = opStockSvc.getOperacionStockById(id);
+      if (!detalle?.operacion) { res.writeHead(404, { 'Content-Type': 'application/json' }); res.end(JSON.stringify({ error: 'Operación no encontrada' })); return; }
+      if (detalle.operacion.estado === 'Confirmado' && !detalle.operacion.snapshot_json) {
+        opStockSvc.congelarSnapshotOperacion(id);
+        detalle = opStockSvc.getOperacionStockById(id);
+      }
+      const snap = detalleDesdeSnapshotRemito(detalle.operacion.snapshot_json, detalle.operacion.estado);
+      const empCfg = cfgSvc.getEmpresaConfig();
+      const firmas = defaultFirmaElectronicaService.listarFirmas('operacion_stock', id);
+      const spec = specRemito({ ...(snap || { ...detalle, estadoActual: detalle.operacion.estado }), firmas }, empCfg);
+      return sendPdf(res, renderDocument(spec, empCfg), `Remito_${String(detalle.operacion.numero || id).replace(/[^a-zA-Z0-9_.-]+/g, '_')}.pdf`);
+    } catch (e) {
+      res.writeHead(400, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ error: e.message }));
+    }
   })
-  .post('/api/print/existencias-pdf', async ({ req, res }) => {
-    await handlePdfPrint(req, res, generateExistenciasPdf, () => `Existencias_${new Date().toISOString().slice(0, 10)}.pdf`, cfgSvc.getEmpresaConfig);
+  .get('/api/print/existencias/pdf', ({ query, res }) => {
+    const empCfg = cfgSvc.getEmpresaConfig();
+    const detalleLote = query.get('detalle_lote') === '1';
+    const search = (query.get('search') || '').toLowerCase();
+    const onlyAlerts = query.get('onlyAlerts') === '1';
+    const catFilter = query.get('categoria') || '';
+    const tipoFilter = query.get('tipo') || '';
+    const ubicFilter = query.get('ubicacion_id') || '';
+    const inventario = invSvc.getInventarioResumen() || [];
+    const quantsRaw = detalleLote || ubicFilter ? invSvc.listStockQuants({ solo_internas: true }) : [];
+    const quants = Array.isArray(quantsRaw) ? quantsRaw : (quantsRaw?.items || []);
+    const prodIdsPorUbic = new Map();
+    for (const q of quants) {
+      const k = String(q.ubicacion_id);
+      if (!prodIdsPorUbic.has(k)) prodIdsPorUbic.set(k, new Set());
+      prodIdsPorUbic.get(k).add(Number(q.producto_id));
+    }
+    let items;
+    if (detalleLote) {
+      const invById = new Map(inventario.map(i => [Number(i.id), i]));
+      items = quants
+        .filter(q => !ubicFilter || String(q.ubicacion_id) === String(ubicFilter))
+        .map(q => {
+          const base = invById.get(Number(q.producto_id)) || {};
+          const disponible = Number(q.disponible ?? (Number(q.cantidad || 0) - Number(q.cantidad_reservada || 0)));
+          const costo = Number(q.lote_costo_unitario || base.costo || 0);
+          return {
+            ...base,
+            nombre: q.item_nombre || base.nombre || '',
+            lote: q.lote || '',
+            lote_fecha_vencimiento: q.lote_fecha_vencimiento || '',
+            ubicacion_nombre: q.ubicacion_nombre || '',
+            stock: Number(q.cantidad || 0),
+            reservado: Number(q.cantidad_reservada || 0),
+            disponible,
+            costo,
+            valor_disponible: disponible * costo,
+          };
+        })
+        .filter(r => {
+          if (!search) return true;
+          return [r.nombre, r.sku, r.lote, r.ubicacion_nombre].some(v => String(v || '').toLowerCase().includes(search));
+        });
+    } else {
+      items = inventario.filter(i => {
+        if (onlyAlerts && !i.alerta_minimo) return false;
+        if (catFilter && String(i.categoria || '') !== catFilter) return false;
+        if (tipoFilter && String(i.tipo || '') !== tipoFilter) return false;
+        if (ubicFilter && !prodIdsPorUbic.get(String(ubicFilter))?.has(Number(i.id))) return false;
+        if (search) {
+          const hay = [i.nombre, i.sku, i.codigo_barras, i.plantilla_nombre, i.proveedor_nombre, i.categoria, i.lote]
+            .some(v => String(v || '').toLowerCase().includes(search));
+          if (!hay) return false;
+        }
+        return true;
+      });
+    }
+    const spec = specExistencias(items, { porLote: detalleLote, filtros: { search: query.get('search') || '', onlyAlerts } }, empCfg);
+    return sendPdf(res, renderDocument(spec, empCfg), `Existencias_${new Date().toISOString().slice(0, 10)}.pdf`);
   })
-  .post('/api/print/codigos-interno', async ({ req, res }) => {
-    await handlePdfPrint(req, res, generateCodigosInternosPdf, () => `CodigosInternos_${new Date().toISOString().slice(0, 10)}.pdf`, cfgSvc.getEmpresaConfig);
+  .get('/api/print/codigos-interno/pdf', ({ query, res }) => {
+    const empCfg = cfgSvc.getEmpresaConfig();
+    const ids = String(query.get('ids') || '').split(',').map(v => Number(v)).filter(Boolean).slice(0, 500);
+    const items = ids.map(id => prodCatSvc.productoRepo.findById(id)).filter(Boolean)
+      .map(p => ({ nombre: p.nombre || p.producto_nombre || '-', sku: p.sku || '', codigo_barras: p.codigo_barras || '', id: p.id }));
+    return sendPdf(res, renderDocument(specCodigosInternos(items, empCfg), empCfg), `CodigosInternos_${new Date().toISOString().slice(0, 10)}.pdf`);
   })
   .get('/api/inventario/flujo-matriz', ({ query }) => invSvc.getFlujoStockMatriz({
     granularidad: query.get('granularidad') || 'semana',
@@ -164,6 +242,10 @@ const router = createRouter()
   .get('/api/operaciones-stock', ({ query }) => opStockSvc.listOperacionesStock({
     tipo: query.get('tipo') || undefined,
     estado: query.get('estado') || undefined,
+    contacto_id: query.get('contacto_id') || undefined,
+    orden_etapa_id: query.get('orden_etapa_id') || undefined,
+    referencia_tipo: query.get('referencia_tipo') || undefined,
+    referencia_id: query.get('referencia_id') || undefined,
     pagination: parsePaginationParams(query),
   }))
   .post('/api/operaciones-stock', ({ body, user }) => ({ id: opStockSvc.createOperacionStock(body, user) }));

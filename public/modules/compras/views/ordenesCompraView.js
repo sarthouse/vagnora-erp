@@ -78,7 +78,7 @@ export async function renderOrdenesCompraView() {
               key: 'origen_tipo',
               label: 'Origen',
               render: o => (o.origen_tipo
-                ? `<span class="badge badge-muted">${esc(o.origen_tipo)} #${o.origen_id || ''}</span>`
+                ? `<span class="badge badge-muted">${esc(o.origen_tipo)}</span>`
                 : '<span class="muted">Manual</span>'),
             },
             { key: 'estado', label: 'Estado', render: o => ocEstadoBadge(o.estado) },
@@ -87,7 +87,7 @@ export async function renderOrdenesCompraView() {
               key: 'compra_id',
               label: 'Factura',
               render: o => (o.compra_id
-                ? `<a href="/compras/${o.compra_id}" data-link class="badge badge-ok">Compra #${o.compra_id}</a>`
+                ? `<a href="/compras/${o.compra_id}" data-link class="badge badge-ok">${esc(o.compra_numero || 'Ver compra')}</a>`
                 : '<span class="muted">-</span>'),
             },
             {

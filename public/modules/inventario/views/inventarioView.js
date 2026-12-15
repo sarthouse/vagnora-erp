@@ -1,11 +1,10 @@
 import { api, toast } from '../../../lib/api.js';
 import { esc, fmtNum, fmtMoney, badgeForTipo, renderActionBtn } from '../../../lib/format.js';
 import { renderMetaPanel } from '../../../lib/metaPanel.js';
-import { printRemito } from '../print/remitoPrint.js';
-import { openPdfFromEndpoint } from '../../../lib/printClient.js';
+import { openPdfFromGetEndpoint } from '../../../lib/printClient.js';
 import { mountCombobox } from '../../../lib/autocomplete.js';
 import { renderDataTable, renderFilterBar, showFormModal } from '../../../lib/engine/index.js';
-import { LENGUAJES_IMPRESION } from '../../../lib/ssotConstants.js';
+import { LENGUAJES_IMPRESION, ESTADOS_OP_STOCK } from '../../../lib/ssotConstants.js';
 import { printEtiquetasRapido } from '../../../lib/barcodeScanner.js';
 import { openAjusteStockModal } from '../components/ajusteStockModal.js';
 
@@ -443,10 +442,8 @@ export async function renderInventarioView() {
 
     root.querySelector('#btn-inv-pdf')?.addEventListener('click', async () => {
       try {
-        await openPdfFromEndpoint('/api/print/existencias-pdf', {
-          items: filteredInv,
-          filtros: { search, onlyAlerts },
-        }, `Existencias_${new Date().toISOString().slice(0, 10)}.pdf`);
+        const qsEx = new URLSearchParams({ search: search || '', onlyAlerts: onlyAlerts ? '1' : '', categoria: catFilter || '', tipo: tipoFilter || '', ubicacion_id: ubicFilter || '' }).toString();
+        await openPdfFromGetEndpoint(`/api/print/existencias/pdf?${qsEx}`);
       } catch (err) {
         toast(err.message, true);
       }
@@ -478,11 +475,8 @@ export async function renderInventarioView() {
             const qq = search.toLowerCase();
             return [r.nombre, r.sku, r.lote, r.ubicacion_nombre].some(v => String(v || '').toLowerCase().includes(qq));
           });
-        await openPdfFromEndpoint('/api/print/existencias-pdf', {
-          items: itemsLote,
-          detalle_lote: true,
-          filtros: { search },
-        }, `ExistenciasPorLote_${new Date().toISOString().slice(0, 10)}.pdf`);
+        const qsLote = new URLSearchParams({ detalle_lote: '1', search: search || '', ubicacion_id: ubicFilter || '' }).toString();
+        await openPdfFromGetEndpoint(`/api/print/existencias/pdf?${qsLote}`);
       } catch (err) {
         toast(err.message, true);
       }
@@ -493,7 +487,7 @@ export async function renderInventarioView() {
         const items = filteredInv
           .map(i => ({ nombre: i.nombre, sku: i.sku || '', codigo_barras: i.codigo_barras || '', id: i.id }))
           .filter(i => i.codigo_barras || i.sku || i.id);
-        await openPdfFromEndpoint('/api/print/codigos-interno', { items }, `CodigosInternos_${new Date().toISOString().slice(0, 10)}.pdf`);
+        await openPdfFromGetEndpoint(`/api/print/codigos-interno/pdf?ids=${items.map(i => i.id).filter(Boolean).join(',')}`);
       } catch (err) {
         toast(err.message, true);
       }
@@ -583,28 +577,19 @@ export async function renderInventarioView() {
     root.querySelectorAll('[data-print-mov]').forEach(btn => btn.addEventListener('click', async () => {
       const m = movimientos.find(x => String(x.id) === String(btn.dataset.printMov));
       if (!m) return;
-      const t = String(m.tipo || '').toLowerCase();
-      let tipoDoc = 'REMITO DE MOVIMIENTO';
-      if (t === 'compra' || t === 'entrada_compra') tipoDoc = 'REMITO DE RECEPCIÓN';
-      else if (t === 'venta') tipoDoc = m.cantidad < 0 ? 'REMITO DE ENTREGA' : 'REMITO DE RECEPCIÓN';
-      else if (t === 'remito_taller' || t === 'salida_remito') tipoDoc = 'REMITO DE TRASLADO A TALLER';
-      else if (t === 'transferencia') tipoDoc = 'REMITO DE TRASLADO INTERNO';
-      else if (t === 'ajuste') tipoDoc = 'COMPROBANTE DE AJUSTE DE INVENTARIO';
-
-      await printRemito({
-        tipoDoc,
-        numero: `MOV-${String(m.id).padStart(6, '0')}`,
-        fecha: m.fecha,
-        origen: m.origen_nombre || '—',
-        destino: m.destino_nombre || '—',
-        lineas: [{
-          nombre: m.componente_nombre,
-          lote: m.lote || '',
-          cantidad: Math.abs(Number(m.cantidad) || 0),
-          udm: m.udm || 'unidades',
-        }],
-        nota: m.nota || '',
-      });
+      try {
+        let opId = m.referencia_tipo === 'operacion_stock' ? m.referencia_id : null;
+        if (!opId && m.referencia_tipo && m.referencia_id) {
+          const resOps = await api(`/api/operaciones-stock?referencia_tipo=${m.referencia_tipo}&referencia_id=${m.referencia_id}`).catch(() => null);
+          const itemsOps = Array.isArray(resOps) ? resOps : (resOps?.items || []);
+          opId = itemsOps.find(o => o.estado === ESTADOS_OP_STOCK.CONFIRMADO)?.id || itemsOps[0]?.id || null;
+        }
+        if (!opId) {
+          toast('El movimiento no tiene una operación asociada para imprimir el remito.', true);
+          return;
+        }
+        await openPdfFromGetEndpoint(`/api/print/remito/${opId}/pdf`);
+      } catch (err) { toast(err.message, true); }
     }));
   };
 

@@ -6,20 +6,61 @@ import { MONEDAS_AR } from '../../afip/services/fiscalRules.js';
 import { db } from '../../../db.js';
 import { listPlanCuentasTemplates, applyPlanCuentasTemplate } from '../../contabilidad/services/planCuentasTemplates.js';
 import { requirePasswordConfirmation } from '../../../middlewares/security.js';
-import { generateCuentaCorrientePdf } from '../print/cuentaCorrientePdfService.js';
-import { generateTesoreriaPdf } from '../print/tesoreriaPdfService.js';
-import { generateBalancePdf, generateLibroMayorPdf, generateEstadoResultadosPdf } from '../../contabilidad/print/reportesContablesPdfService.js';
 import { getEmpresaConfig } from '../../base/services/configService.js';
 import { handlePdfPrint, createRouter, orNotFound, parsePaginationParams, sendPdf } from '../../../routes/http.js';
 import { renderDocument } from '../../../core/print/declarative.js';
 import { specCobro, specPago, detalleDesdeSnapshot } from '../print/cobroPagoDeclarativo.js';
+import { specBalance, specLibroMayor, specEstadoResultados } from '../../contabilidad/print/reportesDeclarativo.js';
+import { specCuentaCorriente, buildCuentaCorrienteMovimientos } from '../print/cuentaCorrienteDeclarativo.js';
+import { contactoRepo } from '../../contactos/services/contactoService.js';
+import * as ventaSvc from '../../ventas/services/ventaService.js';
+import * as compraSvc from '../../compras/services/compraService.js';
+
+function rangoDesdeQuery(query) {
+  const periodo = query.get('periodo') || '';
+  if (/^\d{4}-\d{2}$/.test(periodo)) {
+    const desde = `${periodo}-01`;
+    const hasta = new Date(Date.UTC(Number(periodo.slice(0, 4)), Number(periodo.slice(5, 7)), 0)).toISOString().slice(0, 10);
+    return { desde, hasta };
+  }
+  return { desde: query.get('desde') || undefined, hasta: query.get('hasta') || undefined };
+}
 
 const router = createRouter()
-  .post('/api/print/cuenta-corriente-pdf', async ({ req, res }) => {
-    await handlePdfPrint(req, res, generateCuentaCorrientePdf, b => `CuentaCorriente_${b.contacto?.nombre || b.contacto?.id || 'contacto'}.pdf`, getEmpresaConfig);
+  .get('/api/print/balance/pdf', ({ query, res }) => {
+    const { desde, hasta } = rangoDesdeQuery(query);
+    const empCfg = getEmpresaConfig();
+    const items = asientoSvc.getBalanceSumasYSaldos({ desde, hasta });
+    return sendPdf(res, renderDocument(specBalance({ items, filtros: { desde, hasta } }, empCfg), empCfg), 'BalanceSumasYSaldos.pdf');
   })
-  .post('/api/print/tesoreria-pdf', async ({ req, res }) => {
-    await handlePdfPrint(req, res, generateTesoreriaPdf, b => `${b.letra || 'TES'}_${b.doc?.numero || b.doc?.id || 'comprobante'}.pdf`, getEmpresaConfig);
+  .get('/api/print/estado-resultados/pdf', ({ query, res }) => {
+    const { desde, hasta } = rangoDesdeQuery(query);
+    const empCfg = getEmpresaConfig();
+    const er = asientoSvc.getEstadoResultados({ desde, hasta });
+    return sendPdf(res, renderDocument(specEstadoResultados({ ...er, filtros: { desde, hasta } }, empCfg), empCfg), 'EstadoDeResultados.pdf');
+  })
+  .get('/api/print/libro-mayor/:cuentaId/pdf', ({ params, query, res }) => {
+    const { desde, hasta } = rangoDesdeQuery(query);
+    const detalle = orNotFound(asientoSvc.getLibroMayor({ plan_cuenta_id: Number(params.cuentaId), desde, hasta }), 'Cuenta no encontrada');
+    const empCfg = getEmpresaConfig();
+    return sendPdf(res, renderDocument(specLibroMayor({ ...detalle, filtros: { desde, hasta } }, empCfg), empCfg), `LibroMayor_${detalle.cuenta?.codigo || params.cuentaId}.pdf`);
+  })
+  .get('/api/print/cuenta-corriente/:contactoId/pdf', ({ params, res }) => {
+    const contacto = orNotFound(contactoRepo.findById(Number(params.contactoId)), 'Contacto no encontrado');
+    const ventas = ventaSvc.listVentas({ contacto_id: Number(params.contactoId) }) || [];
+    const compras = compraSvc.listCompras({ contacto_id: Number(params.contactoId) }) || [];
+    const cobros = tesSvc.listCobros({ contacto_id: Number(params.contactoId) }) || [];
+    const pagos = tesSvc.listPagos({ contacto_id: Number(params.contactoId) }) || [];
+    const { movsCliente, movsProveedor } = buildCuentaCorrienteMovimientos({ ventas, compras, cobros, pagos });
+    const empCfg = getEmpresaConfig();
+    const spec = specCuentaCorriente({
+      contacto,
+      movsCliente,
+      movsProveedor,
+      saldoCliente: movsCliente.length ? movsCliente[movsCliente.length - 1].saldo : 0,
+      saldoProveedor: movsProveedor.length ? movsProveedor[movsProveedor.length - 1].saldo : 0,
+    }, empCfg);
+    return sendPdf(res, renderDocument(spec, empCfg), `CuentaCorriente_${String(contacto.nombre || params.contactoId).replace(/[^a-zA-Z0-9_.-]+/g, '_')}.pdf`);
   })
   .get('/api/print/cobro/:id/pdf', ({ params, res }) => {
     const id = Number(params.id);
@@ -46,15 +87,6 @@ const router = createRouter()
     const empCfg = getEmpresaConfig();
     const spec = specPago(snap ? { ...snap, estadoActual: fresco.pago.estado } : { ...fresco, estadoActual: fresco.pago.estado }, empCfg);
     return sendPdf(res, renderDocument(spec, empCfg), `Pago_${fresco.pago.numero || id}.pdf`);
-  })
-  .post('/api/print/balance-pdf', async ({ req, res }) => {
-    await handlePdfPrint(req, res, generateBalancePdf, () => 'BalanceSumasYSaldos.pdf', getEmpresaConfig);
-  })
-  .post('/api/print/libro-mayor-pdf', async ({ req, res }) => {
-    await handlePdfPrint(req, res, generateLibroMayorPdf, b => `LibroMayor_${b.cuenta?.codigo || 'cuenta'}.pdf`, getEmpresaConfig);
-  })
-  .post('/api/print/estado-resultados-pdf', async ({ req, res }) => {
-    await handlePdfPrint(req, res, generateEstadoResultadosPdf, () => 'EstadoDeResultados.pdf', getEmpresaConfig);
   })
 
   // --- CUENTAS ---

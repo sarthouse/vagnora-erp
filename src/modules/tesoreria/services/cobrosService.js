@@ -71,16 +71,16 @@ export class CobrosService {
 
   listCobros({ cuenta_id, contacto_id, cliente_id } = {}) {
     const qb = this.cobroRepo.query('co')
-    .select("co.*, COALESCE(c.nombre, '') as cuenta_nombre, COALESCE(ct.nombre, '') as cliente_nombre, COALESCE(ct.nombre, '') as contacto_nombre")
+    .select("co.*, co.contacto_id as cliente_id, COALESCE(c.nombre, '') as cuenta_nombre, COALESCE(ct.nombre, '') as cliente_nombre, COALESCE(ct.nombre, '') as contacto_nombre")
     .leftJoin('cuentas', 'c', 'c.id', 'co.cuenta_id')
     .leftJoin('contactos', 'ct', 'ct.id', 'co.contacto_id');
   const filterContacto = contacto_id || cliente_id;
   if (cuenta_id) qb.where('co.cuenta_id', Number(cuenta_id));
   if (filterContacto) qb.where('co.contacto_id', Number(filterContacto));
   const rows = qb.orderBy('co.fecha', 'DESC').orderBy('co.id', 'DESC').all();
-  const asientos = asientoRepo.query().select('id, origen_id').where('tipo_origen', 'cobro').all();
-  const asientoByOrigen = new Map(asientos.map(a => [Number(a.origen_id), a.id]));
-  return rows.map(r => ({ ...r, asiento_id: asientoByOrigen.get(Number(r.id)) || null }));
+  const asientos = asientoRepo.query().select('id, numero, origen_id').where('tipo_origen', 'cobro').all();
+  const asientoByOrigen = new Map(asientos.map(a => [Number(a.origen_id), a]));
+  return rows.map(r => { const asA = asientoByOrigen.get(Number(r.id)) || null; return { ...r, asiento_id: asA?.id || null, asiento_numero: asA?.numero || '' }; });
 }
 
   getCobroById(id) {
@@ -88,6 +88,7 @@ export class CobrosService {
     .select(
       'co.*',
       "COALESCE(c.nombre, '') as cuenta_nombre",
+      "co.contacto_id as cliente_id",
       "COALESCE(ct.nombre, '') as cliente_nombre",
       "COALESCE(ct.nombre, '') as contacto_nombre",
       "COALESCE(NULLIF(ct.razon_social, ''), ct.nombre, '') as contacto_razon_social",
@@ -243,7 +244,11 @@ export class CobrosService {
 
   const cuentaId = lineas[0].cuenta_id || (b.cuenta_id ? Number(b.cuenta_id) : null);
   const metodoCab = lineas.length > 1 ? 'Mixto' : lineas[0].metodo;
-  const contactoId = (b.contacto_id || b.cliente_id || b.proveedor_id) ? Number(b.contacto_id || b.cliente_id || b.proveedor_id) : null;
+  let contactoId = (b.contacto_id || b.cliente_id || b.proveedor_id) ? Number(b.contacto_id || b.cliente_id || b.proveedor_id) : null;
+  if (!contactoId && b.venta_id) {
+    const vtaCli = ventaRepo.query().select('contacto_id').where('id', Number(b.venta_id)).get();
+    if (vtaCli?.contacto_id) contactoId = Number(vtaCli.contacto_id);
+  }
   const fecha = b.fecha || new Date().toISOString().slice(0, 10);
   const concepto = (b.concepto || '').trim();
   const numero = resolveNumeroDocumento('cobro', b.numero, b.punto_venta);

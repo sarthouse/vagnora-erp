@@ -10,8 +10,9 @@ import * as ventaSvc from '../src/modules/ventas/services/ventaService.js';
 import * as tesSvc from '../src/modules/tesoreria/services/tesoreriaService.js';
 import { VentaService } from '../src/modules/ventas/services/ventaService.js';
 import * as libroIvaSvc from '../src/modules/afip/services/libroIvaService.js';
-import { generateRetencionPdf } from '../src/modules/afip/print/retencionPdfService.js';
-import { generateVentaPdf } from '../src/modules/ventas/print/ventaPdfService.js';
+import { specCertificado } from '../src/modules/afip/print/certificadoDeclarativo.js';
+import { specVenta } from '../src/modules/ventas/print/ventaDeclarativo.js';
+import { renderDocument } from '../src/core/print/declarative.js';
 import {
   resolveLetraFiscal,
   validateComprobanteFiscal,
@@ -170,7 +171,7 @@ test('Localización Fiscal Argentina: Jurisdicciones, Padrón IIBB, Libro IVA Di
     assert.equal(totHaber, 10000);
 
     // Certificado de Retención PDF
-    const certPdf = generateRetencionPdf({ pago: pagoData.pago, retencion: pagoData.retenciones[0] }, { razon_social: 'Vagnora SA', cuit: '30-70000000-1' });
+    const certPdf = renderDocument(specCertificado({ pago: pagoData.pago, retencion: pagoData.retenciones[0] }, { razon_social: 'Vagnora SA', cuit: '30-70000000-1' }), { razon_social: 'Vagnora SA', cuit: '30-70000000-1' });
     assert.ok(certPdf.toString('ascii', 0, 5) === '%PDF-');
 
     // Libros Auxiliares + SICORE + SIFERE
@@ -186,7 +187,7 @@ test('Localización Fiscal Argentina: Jurisdicciones, Padrón IIBB, Libro IVA Di
 
     // 5. QR AFIP en PDF de factura
     const ventaRow = ventasRepo.findById(vFaId);
-    const ventaPdf = generateVentaPdf({ venta: { ...ventaRow, cae_vencimiento: '2026-11-20', cliente_cuit: '30-71111111-9' }, lineas: [] }, { razon_social: 'Vagnora SA', cuit: '30-70000000-1' });
+    const ventaPdf = renderDocument(specVenta({ venta: { ...ventaRow, cae_vencimiento: '2026-11-20', cliente_cuit: '30-71111111-9' }, lineas: [] }, { razon_social: 'Vagnora SA', cuit: '30-70000000-1' }), { razon_social: 'Vagnora SA', cuit: '30-70000000-1' });
     assert.ok(ventaPdf.toString('ascii', 0, 5) === '%PDF-');
   });
 });
@@ -231,11 +232,11 @@ test('fiscalRules: matriz Emisor x Receptor ARCA (RG 1415 / RG 5003)', () => {
   }));
 });
 
-test('fiscalRules + ventaPdfService: leyenda RG 5003/21 en Factura A a Monotributista', () => {
+test('fiscalRules + ventaDeclarativo: leyenda RG 5003/21 en Factura A a Monotributista', () => {
   assert.equal(isFacturaAMonotributo('Responsable Inscripto', 'Monotributo', 'A'), true);
   assert.equal(isFacturaAMonotributo('Responsable Inscripto', 'Responsable Inscripto', 'A'), false);
 
-  const buf = generateVentaPdf({
+  const buf = renderDocument(specVenta({
     venta: {
       id: 10,
       numero: 'FA 0001-00000010',
@@ -251,6 +252,10 @@ test('fiscalRules + ventaPdfService: leyenda RG 5003/21 en Factura A a Monotribu
     },
     lineas: [{ descripcion: 'Servicio', cantidad: 1, udm: 'un.', precio_unitario: 1000, alicuota_iva: 21, subtotal: 1000 }],
   }, {
+    razon_social: 'Mi Empresa SA',
+    condicion_iva: 'Responsable Inscripto',
+    cuit: '30-71234567-9',
+  }), {
     razon_social: 'Mi Empresa SA',
     condicion_iva: 'Responsable Inscripto',
     cuit: '30-71234567-9',

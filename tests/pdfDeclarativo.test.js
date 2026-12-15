@@ -333,3 +333,184 @@ test('Fase 5: specs declarativos de presupuesto, orden, receta y pedido', () => 
   assert.ok(hayPe('D2038449379587-0001-00001042-20261215'), 'payload único del pedido');
   assert.ok(hayPe('Entrega / Recepción'), 'firma de entrega del pedido');
 });
+
+import { specRemito } from '../src/modules/inventario/print/remitoDeclarativo.js';
+import { specLiquidacion, specRecibos } from '../src/modules/rrhh/print/rrhhDeclarativo.js';
+import { specContrato, specDocumento } from '../src/modules/proyectos/print/documentoDeclarativo.js';
+import { specCertificado } from '../src/modules/afip/print/certificadoDeclarativo.js';
+
+test('Fase 6: specs de remito, liquidación, recibo, contrato, documento y certificado', () => {
+  const rem = extraerTextos(renderDocument(specRemito({
+    operacion: {
+      numero: 'REM-000001', fecha: '2026-12-15', tipo: 'recepcion', estado: 'Confirmada',
+      contacto_nombre: 'Proveedor SA', contacto_cuit: '30-70999888-1', origen_nombre: 'Depósito Central', destino_nombre: 'Depósito Central',
+      motivo: 'Compra OC-000001', envio: 'Transporte propio', transportista_nombre: 'Transporte Sur',
+      patente: 'AA123BB', bultos: 4, codigo_seguimiento: 'TRK-778', notas_internas: ['Entregar de mañana'],
+    },
+    lineas: [
+      { codigo: 'CUERO-1', descripcion: 'Cuero vacuno', lote_codigo: 'L-100', cantidad: 40, udm: 'pares' },
+      { codigo: 'HILO-2', descripcion: 'Hilo encerado', lote_codigo: '', cantidad: 3, udm: 'unidades' },
+    ],
+    estadoActual: 'Confirmada',
+  }, EMP), EMP));
+  const hayRem = (t) => rem.some(x => x.text.includes(t));
+  assert.ok(hayRem('REMITO DE RECEPCIÓN'), 'título remito recepción');
+  assert.ok(hayRem('CUERO-1'), 'código en primera columna');
+  assert.ok(hayRem('L-100'), 'lote en su columna');
+  assert.ok(hayRem('AA123BB'), 'patente del transporte');
+  assert.ok(hayRem('TRK-778'), 'código de seguimiento');
+  assert.ok(hayRem('Recepción (firma') || hayRem('DNI y fecha'), 'firmas de recepción');
+
+  const liq = extraerTextos(renderDocument(specLiquidacion({
+    liquidacion: { periodo: '2026-03', tipo_liquidacion: 'Mensual', fecha_liquidacion: '2026-03-31', fecha_pago: '2026-04-05', estado: 'Confirmada', total_remunerativo: 100000, total_no_remunerativo: 0, total_descuentos: 20000, total_contribuciones: 25000, total_neto: 80000 },
+    recibos: [{ legajo: 'L-1', nombre_completo: 'Luis CCT', sector: 'Producción', total_remunerativo: 100000, total_no_remunerativo: 0, total_descuentos: 20000, total_contribuciones: 25000, neto_a_pagar: 80000, lineas: [] }],
+    estadoActual: 'Confirmada',
+  }, EMP), EMP));
+  const hayLiq = (t) => liq.some(x => x.text.includes(t));
+  assert.ok(hayLiq('LIQUIDACIÓN DE SUELDOS'), 'título liquidación');
+  assert.ok(hayLiq('Luis CCT'), 'empleado en tabla');
+  assert.ok(hayLiq('TOTAL NETO A PAGAR'), 'total neto');
+
+  const rec = extraerTextos(renderDocument(specRecibos({
+    liquidacion: { periodo: '2026-03', tipo_liquidacion: 'Mensual', fecha_liquidacion: '2026-03-31', fecha_pago: '2026-04-05', estado: 'Confirmada' },
+    recibos: [{
+      nombre_completo: 'Luis CCT', legajo: 'L-1', cuil: '20-38449379-587', categoria_laboral: 'Oficial',
+      total_remunerativo: 100000, total_no_remunerativo: 0, total_descuentos: 20000, total_contribuciones: 25000,
+      neto_a_pagar: 80000, forma_pago: 'Transferencia', cbu: '0123456789012345678901',
+      lineas: [
+        { descripcion: 'Sueldo básico', cantidad: 1, base_calculo: 100000, importe_haber: 100000, importe_contribucion: 25000, codigo_afip_lsd: '810001' },
+        { descripcion: 'Jubilación', cantidad: 11, base_calculo: 100000, importe_descuento: 20000, codigo_afip_lsd: '810001' },
+      ],
+    }],
+    params: {}, emp: EMP, estadoActual: 'Confirmada',
+  }, EMP), EMP));
+  const hayRec = (t) => rec.some(x => x.text.includes(t));
+  assert.ok(hayRec('RECIBO DE HABERES'), 'título del recibo');
+  assert.ok(hayRec('Luis CCT'), 'empleado en el recibo');
+  assert.ok(hayRec('COSTO TOTAL EMPLEADOR'), 'sección contribuciones');
+  assert.ok(hayRec('NETO A PERCIBIR'), 'neto a percibir');
+  assert.ok(rec.filter(x => x.text.includes('ORIGINAL')).length >= 1, 'ejemplar ORIGINAL');
+  assert.ok(rec.filter(x => x.text.includes('DUPLICADO')).length >= 1, 'ejemplar DUPLICADO');
+
+  const ctr = extraerTextos(renderDocument(specContrato({
+    numero: 'CTR-2026-001', titulo: 'Contrato de taller', estado: 'Vigente',
+    contacto_nombre: 'Taller Norte', documento_html: '<p>Las partes acuerdan producir calzado.</p><h2>Plazos</h2><p>Entrega en 15 días.</p>',
+  }, [{ firmante_nombre: 'Ana Pérez', tipo: 'Firma electrónica', fecha: '2026-12-01', hash: 'abcdef0123456789deadbeef', estado: 'valida' }], EMP), EMP));
+  const hayCtr = (t) => ctr.some(x => x.text.includes(t));
+  assert.ok(hayCtr('Las partes acuerdan'), 'contenido del contrato');
+  assert.ok(hayCtr('Ana Pérez'), 'firmante electrónica');
+  assert.ok(hayCtr('CONSTANCIA DE FIRMA'), 'constancia de firma electrónica');
+
+  const doc = extraerTextos(renderDocument(specDocumento({
+    titulo: 'Informe semanal', estado: 'Borrador', proyecto_nombre: 'Colección Verano', proyecto_codigo: 'PRY-01',
+    contenido_html: '<p>Se completaron los cortes.</p>', metricas: { tareas_total: 10, tareas_completadas: 4, tareas_atrasadas: 1, puntualidad_pct: 80, horas_reales: 12, horas_estimadas: 20 },
+  }, EMP), EMP));
+  assert.ok(doc.some(x => x.text.includes('Colección Verano')), 'proyecto en contraparte del documento');
+  assert.ok(doc.some(x => x.text.includes('Se completaron los cortes')), 'contenido del documento');
+
+  const cert = extraerTextos(renderDocument(specCertificado({
+    pago: { numero: 'OP 0001-00000003', fecha: '2026-12-15', estado: 'Confirmado', contacto_nombre: 'Proveedor SA', contacto_cuit: '30-70999888-1', contacto_condicion_iva: 'Responsable Inscripto', contacto_direccion: 'Calle 1', contacto_localidad: 'CABA' },
+    retencion: { nombre: 'Ganancias', numero_certificado: '300712345678901234', jurisdiccion_codigo: '901', codigo_regimen: '123', base_imponible: 100000, alicuota: 2, monto: 2000 },
+  }, EMP), EMP));
+  const hayCert = (t) => cert.some(x => x.text.includes(t));
+  assert.ok(hayCert('CERTIFICADO DE RETENCIÓN'), 'título del certificado');
+  assert.ok(hayCert('300712345678901234'), 'número de certificado');
+  assert.ok(hayCert('TOTAL RETENIDO'), 'total retenido');
+});
+
+import { specBalance, specLibroMayor, specEstadoResultados } from '../src/modules/contabilidad/print/reportesDeclarativo.js';
+import { specCuentaCorriente, buildCuentaCorrienteMovimientos } from '../src/modules/tesoreria/print/cuentaCorrienteDeclarativo.js';
+import { specExistencias, specCodigosInternos } from '../src/modules/inventario/print/reportesDeclarativo.js';
+
+test('Fase 7: specs declarativos de reportes (balance, mayor, ER, cta cte, existencias, códigos)', () => {
+  const bal = extraerTextos(renderDocument(specBalance({
+    items: [
+      { codigo: '1.1.02', nombre: 'Bancos', tipo: 'activo', total_debe: 1500, total_haber: 500 },
+      { codigo: '4.1.01', nombre: 'Ventas', tipo: 'ingreso', total_debe: 0, total_haber: 1500 },
+    ],
+    filtros: { desde: '2026-12-01', hasta: '2026-12-31' },
+  }, EMP), EMP));
+  const hayB = (t) => bal.some(x => x.text.includes(t));
+  assert.ok(hayB('BALANCE DE SUMAS Y SALDOS'), 'título balance');
+  assert.ok(hayB('1.1.02'), 'código de cuenta');
+  assert.ok(hayB('DIFERENCIA'), 'fila de diferencia');
+
+  const lm = extraerTextos(renderDocument(specLibroMayor({
+    cuenta: { codigo: '1.1.02.01', nombre: 'Banco Galicia' },
+    movimientos: [{ fecha: '2026-12-01', asiento_numero: 'ASI-0001', concepto: 'Cobro venta', debe: 1000, haber: 0, saldo_acumulado: 1000 }],
+    total_debe: 1000, total_haber: 0, saldo_final: 1000,
+    filtros: { desde: '2026-12-01', hasta: '2026-12-31' },
+  }, EMP), EMP));
+  assert.ok(lm.some(x => x.text.includes('LIBRO MAYOR')), 'título libro mayor');
+  assert.ok(lm.some(x => x.text.includes('Banco Galicia')), 'cuenta del mayor');
+  assert.ok(lm.some(x => x.text.includes('SALDO FINAL')), 'saldo final');
+
+  const er = extraerTextos(renderDocument(specEstadoResultados({
+    ingresos: [{ codigo: '4.1.01', nombre: 'Ventas', importe: 5000 }],
+    egresos: [{ codigo: '5.2.01', nombre: 'Sueldos', importe: 2000 }],
+    total_ingresos: 5000, total_egresos: 2000, resultado_neto: 3000,
+    filtros: { desde: '2026-12-01', hasta: '2026-12-31' },
+  }, EMP), EMP));
+  assert.ok(er.some(x => x.text.includes('INGRESOS')), 'sección ingresos');
+  assert.ok(er.some(x => x.text.includes('RESULTADO NETO')), 'resultado neto');
+
+  const movs = buildCuentaCorrienteMovimientos({
+    ventas: [{ id: 1, fecha: '2026-12-01', numero: 'FX 0001-1', estado: 'Confirmada', clase_documento: 'factura', total: 1000 }],
+    cobros: [{ id: 2, fecha: '2026-12-02', numero: 'RC-2', estado: 'Confirmado', monto: 400 }],
+    compras: [], pagos: [],
+  });
+  assert.equal(movs.movsCliente.length, 2);
+  assert.equal(movs.movsCliente[1].saldo, 600);
+  const cc = extraerTextos(renderDocument(specCuentaCorriente({
+    contacto: { nombre: 'Cliente Prueba', cuit: '20-38449379-587', es_cliente: 1 },
+    ...movs,
+    saldoCliente: 600,
+    saldoProveedor: 0,
+  }, EMP), EMP));
+  assert.ok(cc.some(x => x.text.includes('EXTRACTO DE CUENTA CORRIENTE')), 'título cuenta corriente');
+  assert.ok(cc.some(x => x.text.includes('Saldo a Cobrar')), 'saldo a cobrar');
+  assert.ok(cc.some(x => x.text.includes('FX 0001-1')), 'comprobante en extracto');
+
+  const ex = extraerTextos(renderDocument(specExistencias([
+    { sku: 'SKU-1', nombre: 'Cuero vacuno', categoria: 'Cuero', stock: 10, reservado: 2, disponible: 8, stock_minimo: 5, costo: 100, udm: 'pares' },
+  ], { porLote: false, filtros: { search: 'cuero' } }, EMP), EMP));
+  assert.ok(ex.some(x => x.text.includes('REPORTE DE EXISTENCIAS')), 'título existencias');
+  assert.ok(ex.some(x => x.text.includes('SKU-1')), 'código en existencias');
+  assert.ok(ex.some(x => x.text.includes('VALORIZACIÓN TOTAL')), 'valorización total');
+
+  const exLote = extraerTextos(renderDocument(specExistencias([
+    { nombre: 'Cuero vacuno', lote: 'L-100', lote_fecha_vencimiento: '2027-06-30', ubicacion_nombre: 'Depósito Central', stock: 10, reservado: 2, disponible: 8, costo: 100, udm: 'pares' },
+  ], { porLote: true, filtros: {} }, EMP), EMP));
+  assert.ok(exLote.some(x => x.text.includes('L-100')), 'lote en existencias por lote');
+  assert.ok(exLote.some(x => x.text.includes('Depósito Central')), 'ubicación en detalle por lote');
+
+  const cod = extraerTextos(renderDocument(specCodigosInternos([
+    { nombre: 'Cuero vacuno', sku: 'CUERO-1', codigo_barras: '', id: 55 },
+  ], EMP), EMP));
+  assert.ok(cod.some(x => x.text.includes('HOJA INTERNA')), 'título hoja de códigos');
+  assert.ok(cod.some(x => x.text.includes('CUERO-1')), 'código impreso en etiqueta');
+});
+
+test('Fase 6+: el remito lleva código de barras de la operación', () => {
+  const buf = renderDocument(specRemito({
+    operacion: { numero: 'STK-00001', fecha: '2026-12-11', tipo: 'ajuste', estado: 'Confirmado', origen_nombre: 'Ajustes (Virtual)', destino_nombre: 'Depósito Central', motivo: 'Conteo' },
+    lineas: [{ codigo: 'SKU-1', descripcion: 'Modelo Moran (35)', lote: '', cantidad: 5, udm: 'pares' }],
+    estadoActual: 'Confirmado',
+  }, EMP), EMP);
+  const textos = extraerTextos(buf);
+  assert.ok(textos.some(x => x.text.includes('S2038449379587-STK00001-20261211')), 'payload unificado S-CUIT-número-fecha en el remito');
+});
+
+test('Declarativo: ninguna tabla supera el ancho útil de la página', () => {
+  const buf = renderDocument(specCuentaCorriente({
+    contacto: { nombre: 'Cliente Prueba', es_cliente: 1 },
+    movsCliente: [{ fecha: '2026-12-11', tipo: 'Factura / Venta', numero: 'FX 0001-00000001', debe: 62240, haber: 0, saldo: 62240 }],
+    movsProveedor: [],
+    saldoCliente: 62240,
+    saldoProveedor: 0,
+  }, EMP), EMP);
+  const textos = extraerTextos(buf);
+  const fuera = textos.filter(x => x.x + x.ancho > 595);
+  assert.equal(fuera.length, 0, `textos fuera de página: ${fuera.map(x => x.text).join(' | ')}`);
+  assert.ok(textos.some(x => x.text === 'Saldo'), 'columna Saldo visible adentro de la hoja');
+});

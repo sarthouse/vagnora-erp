@@ -1,5 +1,15 @@
 import { api, toast } from '../../../lib/api.js';
-import { ESTADOS_COBRO, ESTADOS_PAGO, ORIGENES_CHEQUE, TIPOS_PLAN_CUENTA } from '../../../lib/ssotConstants.js';
+import { ESTADOS_COBRO, ESTADOS_PAGO, ORIGENES_CHEQUE, TIPOS_PLAN_CUENTA, TIPOS_CUENTA_TESORERIA } from '../../../lib/ssotConstants.js';
+
+const TIPOS_CUENTA_TESORERIA_LABELS = {
+  [TIPOS_CUENTA_TESORERIA.EFECTIVO]: 'Efectivo',
+  [TIPOS_CUENTA_TESORERIA.CAJA]: 'Caja',
+  [TIPOS_CUENTA_TESORERIA.BANCO]: 'Banco',
+  [TIPOS_CUENTA_TESORERIA.BILLETERA]: 'Billetera virtual',
+  [TIPOS_CUENTA_TESORERIA.CHEQUE]: 'Cheque',
+  [TIPOS_CUENTA_TESORERIA.DIGITAL]: 'Digital',
+  [TIPOS_CUENTA_TESORERIA.OTRO]: 'Otra',
+};
 import { esc, fmtMoney, fmtDate, badgeForEstado, renderPuntoVentaOptions, bindPuntoVentaSeq, bindNumeroPadding, getMetodosForCuenta, filterVisibleDocs, renderDocEstadoBadges, buildArchivarBulkActions, renderActionBtn } from '../../../lib/format.js';
 import { renderMetaPanel } from '../../../lib/metaPanel.js';
 import { openPdfFromGetEndpoint } from '../../../lib/printClient.js';
@@ -18,7 +28,7 @@ function renderTesoreriaEstadoAsientoCell(doc) {
   return `
     <span class="badge ${cls}">${esc(est)}</span>
     ${doc.asiento_id
-      ? `<a href="/contabilidad/asientos/${doc.asiento_id}" data-link class="badge badge-muted" title="Ver asiento">Asiento #${doc.asiento_id}${est === 'Anulado' ? ' (Rev.)' : ''}</a>`
+      ? `<a href="/contabilidad/asientos/${doc.asiento_id}" data-link class="badge badge-muted" title="Ver asiento">Asiento ${esc(doc.asiento_numero || '')}${est === 'Anulado' ? ' (Rev.)' : ''}</a>`
       : ''}
   `;
 }
@@ -126,7 +136,7 @@ export async function renderTesoreriaView() {
               emptyText: 'No hay cuentas de tesorería configuradas.',
               columns: [
                 { label: 'Cuenta', render: c => `${esc(c.nombre)}` },
-                { label: 'Tipo', render: c => `<span class="badge badge-muted">${esc(c.tipo)}</span>` },
+                { label: 'Tipo', render: c => `<span class="badge badge-muted">${esc(TIPOS_CUENTA_TESORERIA_LABELS[c.tipo] || c.tipo)}</span>` },
                 { label: 'Moneda', render: c => esc(c.moneda || 'ARS') },
                 { label: 'Cuenta Contable', render: c => esc(c.plan_cuenta_codigo ? `${c.plan_cuenta_codigo} — ${c.plan_cuenta_nombre}` : '-') },
                 {
@@ -159,8 +169,8 @@ export async function renderTesoreriaView() {
                 { label: 'Cuenta', render: c => esc(c.cuenta_nombre || '-') },
                 {
                   label: 'Cliente / Contraparte',
-                  render: c => c.cliente_id
-                    ? `<a href="/contactos/${c.cliente_id}" data-link class="link-primary">${esc(c.cliente_nombre || '-')}</a>`
+                  render: c => (c.cliente_id || c.contacto_id)
+                    ? `<a href="/contactos/${c.cliente_id || c.contacto_id}" data-link class="link-primary">${esc(c.cliente_nombre || c.contacto_nombre || '-')}</a>`
                     : esc(c.proveedor_nombre || '-'),
                 },
                 { label: 'Concepto', render: c => esc(c.concepto || '-') },
@@ -243,8 +253,8 @@ export async function renderTesoreriaView() {
                 { label: 'Cuenta', render: p => esc(p.cuenta_nombre || '-') },
                 {
                   label: 'Proveedor / Categoría',
-                  render: p => p.proveedor_id
-                    ? `<a href="/contactos/${p.proveedor_id}" data-link class="link-primary">${esc(p.proveedor_nombre || '-')}</a>`
+                  render: p => (p.proveedor_id || p.contacto_id)
+                    ? `<a href="/contactos/${p.proveedor_id || p.contacto_id}" data-link class="link-primary">${esc(p.proveedor_nombre || p.contacto_nombre || '-')}</a>`
                     : esc(p.categoria_gasto || '-'),
                 },
                 { label: 'Concepto', render: p => esc(p.concepto || '-') },
@@ -631,7 +641,7 @@ export async function renderPagosView() {
           { label: 'Comprobante', render: p => `${esc(p.numero || '#' + p.id)}` },
           { label: 'Estado', render: p => renderDocEstadoBadges(p) },
           { label: 'Cuenta', render: p => esc(p.cuenta_nombre || '-') },
-          { label: 'Proveedor / Categoría', render: p => p.proveedor_id ? `<a href="/contactos/${p.proveedor_id}" data-link class="link-primary">${esc(p.proveedor_nombre || '-')}</a>` : esc(p.categoria_gasto || '-') },
+          { label: 'Proveedor / Categoría', render: p => (p.proveedor_id || p.contacto_id) ? `<a href="/contactos/${p.proveedor_id || p.contacto_id}" data-link class="link-primary">${esc(p.proveedor_nombre || p.contacto_nombre || '-')}</a>` : esc(p.categoria_gasto || '-') },
           { label: 'Método', render: p => esc(p.metodo) },
           { label: 'Estado / Asiento', render: p => renderTesoreriaEstadoAsientoCell(p) },
           { label: 'Monto', align: 'right', render: p => `<strong>${fmtMoney(p.monto)}</strong>` },
@@ -925,7 +935,7 @@ export async function renderCobrosView() {
           { label: 'Comprobante', render: c => `${esc(c.numero || '#' + c.id)}` },
           { label: 'Estado', render: c => renderDocEstadoBadges(c) },
           { label: 'Cuenta', render: c => esc(c.cuenta_nombre || '-') },
-          { label: 'Cliente / Contraparte', render: c => c.cliente_id ? `<a href="/contactos/${c.cliente_id}" data-link class="link-primary">${esc(c.cliente_nombre || '-')}</a>` : esc(c.proveedor_nombre || '-') },
+          { label: 'Cliente / Contraparte', render: c => (c.cliente_id || c.contacto_id) ? `<a href="/contactos/${c.cliente_id || c.contacto_id}" data-link class="link-primary">${esc(c.cliente_nombre || c.contacto_nombre || '-')}</a>` : esc(c.proveedor_nombre || '-') },
           { label: 'Método', render: c => esc(c.metodo) },
           { label: 'Estado / Asiento', render: c => renderTesoreriaEstadoAsientoCell(c) },
           { label: 'Monto', align: 'right', render: c => `<strong>${fmtMoney(c.monto)}</strong>` },

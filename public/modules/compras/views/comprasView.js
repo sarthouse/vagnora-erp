@@ -1,7 +1,6 @@
 import { api, toast } from '../../../lib/api.js';
-import { ESTADOS_COMPRA, CLASES_DOCUMENTO, CARACTERES_DOCUMENTO, TIPOS_PLAN_CUENTA, TIPOS_IMPUESTO } from '../../../lib/ssotConstants.js';
+import { ESTADOS_COMPRA, ESTADOS_OP_STOCK, CLASES_DOCUMENTO, CARACTERES_DOCUMENTO, TIPOS_PLAN_CUENTA, TIPOS_IMPUESTO, TIPOS_OPERACION_STOCK } from '../../../lib/ssotConstants.js';
 import { esc, fmtMoney, badgeForEstado, renderPuntoVentaOptions, bindPuntoVentaSeq, bindNumeroPadding, bindCuentaMetodoSync, exportRowsToCSV, isDocHidden, renderDocEstadoBadges, buildArchivarBulkActions, renderActionBtn } from '../../../lib/format.js';
-import { printRemito } from '../../inventario/print/remitoPrint.js';
 import { openPdfFromGetEndpoint } from '../../../lib/printClient.js';
 import { quickCreateProveedor } from '../../contactos/components/quickCreateContacto.js';
 import { calcDocumentTotals, parseImpuestosIds, calcLineNet } from '../../comercial/taxHelper.js';
@@ -35,27 +34,20 @@ async function imprimirComprobanteCompra(compraId) {
   await openPdfFromGetEndpoint(`/api/print/compra/${compraId}/pdf`, `Compra_${compraId}.pdf`);
 }
 
-async function imprimirRemitoCompra(compraId, empresa) {
-  const data = await api(`/api/compras/${compraId}`);
-  const cmp = data.compra || {};
-  await printRemito({
-    tipoDoc: 'REMITO DE COMPRA / RECEPCIÓN',
-    numero: cmp.numero,
-    fecha: cmp.fecha,
-    mostrarOrigenDestino: false,
-    contraparteLabel: 'Proveedor',
-    contraparteNombre: cmp.proveedor_nombre || '',
-    contraparteCuit: cmp.proveedor_cuit || '',
-    contraparteDireccion: cmp.proveedor_direccion || '',
-    contraparteLocalidad: cmp.proveedor_localidad || '',
-    contraparteProvincia: cmp.proveedor_provincia || '',
-    contraparteCp: cmp.proveedor_codigo_postal || '',
-    contraparteTelefono: cmp.proveedor_telefono || '',
-    contraparteEmail: cmp.proveedor_email || '',
-    lineas: data.lineas || [],
-    nota: cmp.observaciones || '',
-    empresa,
-  });
+async function abrirRemitoPorReferencia(referenciaTipo, referenciaId, tipoOp, mensajeSinOperacion) {
+  const res = await api(`/api/operaciones-stock?${referenciaTipo ? `referencia_tipo=${referenciaTipo}&` : ''}referencia_id=${referenciaId}`).catch(() => null);
+  const items = (Array.isArray(res) ? res : (res?.items || []))
+    .filter(o => String(o.referencia_tipo || '') === String(referenciaTipo) && Number(o.referencia_id) === Number(referenciaId));
+  const op = items.find(o => o.tipo === tipoOp && o.estado === ESTADOS_OP_STOCK.CONFIRMADO) || items.find(o => o.tipo === tipoOp) || items[0];
+  if (!op?.id) {
+    toast(mensajeSinOperacion, true);
+    return;
+  }
+  await openPdfFromGetEndpoint(`/api/print/remito/${op.id}/pdf`);
+}
+
+async function imprimirRemitoCompra(compraId) {
+  await abrirRemitoPorReferencia('compra', compraId, 'recepcion', 'La compra no tiene una operación de recepción registrada.');
 }
 
 let cmpShowHidden = false;
@@ -222,7 +214,7 @@ export async function renderComprasView() {
             ? '<span class="badge badge-muted">Interno</span>'
             : (c.afip_constatado ? `<span class="badge badge-ok" title="Constatado en AFIP ${esc(c.afip_constatado_fecha || '')}">AFIP OK</span>` : '<span class="badge badge-muted">-</span>'),
         },
-        { label: 'Proveedor', sortKey: 'proveedor_nombre', render: c => `<a href="/contactos/${c.proveedor_id}" data-link class="link-primary">${esc(c.proveedor_nombre)}</a>` },
+        { label: 'Proveedor', sortKey: 'proveedor_nombre', render: c => `<a href="/contactos/${c.proveedor_id || c.contacto_id}" data-link class="link-primary">${esc(c.proveedor_nombre)}</a>` },
         { label: 'Total', sortKey: 'total', align: 'right', render: c => `<strong>${fmtMoney(c.total)}</strong>` },
         { label: 'Pagado', align: 'right', render: c => fmtMoney(c.pagado) },
         { label: 'Saldo', align: 'right', render: c => `<strong class="${c.saldo_pendiente > 0 ? 'text-accent' : 'text-success'}">${fmtMoney(c.saldo_pendiente)}</strong>` },
@@ -370,6 +362,7 @@ export async function renderCompraFormView({ id } = {}) {
     api('/api/config/tipos-comprobante?activo=1&ambito=compras').catch(loadFailed([])),
   ]);
   const opsCompra = (operacionesStock || []).filter(o => o.referencia_tipo === 'compra' && Number(o.referencia_id) === Number(id));
+  const chequesEnCartera = isEdit ? await api('/api/tesoreria/cheques?origen=terceros&estado=En+Cartera').catch(loadFailed([])) : [];
 
   const ubicacionesActivas = (ubicaciones || []).filter(u => u.activa !== 0 && u.activo !== 0);
   const cuentasEgreso = planCuentas.filter(pc => pc.activo !== 0 && pc.imputable !== 0 && pc.tipo === TIPOS_PLAN_CUENTA.EGRESO);
@@ -763,13 +756,15 @@ export async function renderCompraFormView({ id } = {}) {
             nextSeq: nextPagoSeq,
             seqTipo: 'pago',
             endpointBase: '/api/tesoreria/pagos',
+            modoMovimiento: 'pago',
+            chequesEnCartera,
             submitLabel: '+ Registrar Pago',
             rows: pagos,
             emptyText: 'Sin pagos asociados todavía.',
             buildPayload: (fd) => ({
               fecha: fd.get('fecha'),
               cuenta_id: Number(fd.get('cuenta_id')),
-              proveedor_id: c.proveedor_id,
+              proveedor_id: c.contacto_id || c.proveedor_id,
               compra_id: c.id,
               metodo: fd.get('metodo'),
               numero: fd.get('numero'),
@@ -849,10 +844,12 @@ export async function renderCompraFormView({ id } = {}) {
             draw();
           });
 
-          const cuentaOpts = [
-            { value: '', label: '-- Por defecto --' },
-            ...cuentasEgreso.map(pc => ({ value: String(pc.id), label: `${pc.codigo} ${pc.nombre}` })),
-          ];
+        }
+
+        const cuentaOpts = [
+          { value: '', label: '-- Por defecto --' },
+          ...cuentasEgreso.map(pc => ({ value: String(pc.id), label: `${pc.codigo} ${pc.nombre}` })),
+        ];
           mountComprobanteLinesSheet(root.querySelector('#cmp-lines-sheet'), {
             lineas,
             productos,
@@ -942,6 +939,7 @@ export async function renderCompraFormView({ id } = {}) {
             },
           });
 
+        if (editable) {
           root.querySelector('#btn-cmp-constatar')?.addEventListener('click', async (ev) => {
             syncHeaderMeta();
             const t = calcDocumentTotals(lineas, impuestos, caracter, tipoComprobante);

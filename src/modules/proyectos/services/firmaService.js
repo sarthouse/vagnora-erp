@@ -60,16 +60,25 @@ export class FirmaElectronicaService {
     if (entidadTipo === 'venta') {
       const v = this.ventaRepo.findById(id);
       if (!v) throw badRequest('Comprobante de venta no encontrado.', 404);
+      if (v.snapshot_json) {
+        try { return { label: `${v.tipo_comprobante || 'Venta'} #${v.numero || v.id}`, resumen: JSON.parse(v.snapshot_json) }; } catch { /* cae al resumen */ }
+      }
       return { label: `${v.tipo_comprobante || 'Venta'} #${v.numero || v.id}`, resumen: { id: v.id, numero: v.numero, total: v.total, fecha: v.fecha, contacto_id: v.contacto_id } };
     }
     if (entidadTipo === 'operacion_stock') {
       const op = this.opStockRepo.findById(id);
       if (!op) throw badRequest('Operación de stock no encontrada.', 404);
+      if (op.snapshot_json) {
+        try { return { label: `Remito / Op. Stock #${op.codigo || op.id}`, resumen: JSON.parse(op.snapshot_json) }; } catch { /* cae al resumen */ }
+      }
       return { label: `Remito / Op. Stock #${op.codigo || op.id}`, resumen: { id: op.id, codigo: op.codigo, tipo: op.tipo, estado: op.estado } };
     }
     if (entidadTipo === 'liquidacion_recibo') {
       const l = this.liqRepo.findById(id);
       if (!l) throw badRequest('Liquidación no encontrada.', 404);
+      if (l.snapshot_json) {
+        try { return { label: `Recibo #${l.id} (${l.periodo || ''})`, resumen: JSON.parse(l.snapshot_json) }; } catch { /* cae al resumen */ }
+      }
       return { label: `Recibo #${l.id} (${l.periodo || ''})`, resumen: { id: l.id, periodo: l.periodo, total_neto: l.total_neto } };
     }
     const contratoRepo = new BaseRepository({ table: 'contratos' });

@@ -90,6 +90,7 @@ export class OrdenCompraService {
       'oc.*',
       "COALESCE(c.nombre, '') as proveedor_nombre",
       '(SELECT COUNT(*) FROM orden_compra_lineas l WHERE l.orden_compra_id = oc.id) as cantidad_items',
+      "(SELECT numero FROM compras WHERE id = oc.compra_id) as compra_numero",
     )
     .leftJoin('contactos', 'c', 'c.id', 'oc.proveedor_id')
     .orderBy('oc.fecha', 'DESC')

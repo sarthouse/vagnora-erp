@@ -1,4 +1,5 @@
 import { BaseRepository } from '../../../core/BaseRepository.js';
+import { snapshotRemitoDesdeDetalle } from '../print/remitoDeclarativo.js';
 import {
   createStateMachine,
   ESTADOS_OP_STOCK,
@@ -395,6 +396,20 @@ export class OperacionStockService {
   return { operacion, lineas };
 }
 
+  congelarSnapshotOperacion(id) {
+    try {
+      const detalle = this.getOperacionStockById(id);
+      if (!detalle?.operacion) return;
+      const skuPorProductoId = {};
+      for (const pid of new Set((detalle.lineas || []).map(l => l.producto_id).filter(Boolean))) {
+        const prod = productoRepo.findById(pid);
+        if (prod) skuPorProductoId[pid] = prod.sku || '';
+      }
+      const snap = snapshotRemitoDesdeDetalle(detalle, skuPorProductoId);
+      operacionStockRepo.update(id, { snapshot_json: JSON.stringify(snap) });
+    } catch { /* el PDF cae al detalle vivo si el snapshot no se pudo congelar */ }
+  }
+
   createOperacionStock(b, user = null) {
   const tipo = VALID_TIPOS.has(b.tipo) ? b.tipo : TIPOS_OPERACION_STOCK.TRASLADO;
   const estado = b.estado === ESTADOS_OP_STOCK.BORRADOR ? ESTADOS_OP_STOCK.BORRADOR : ESTADOS_OP_STOCK.CONFIRMADO;
@@ -490,6 +505,8 @@ export class OperacionStockService {
       transportista_id: transportistaId,
       envio: envioTexto,
       codigo_seguimiento: (b.codigo_seguimiento || '').trim(),
+      patente: (b.patente || '').trim(),
+      bultos: Math.max(0, Number(b.bultos || 0)),
     }, user);
 
     for (const l of lineas) {
@@ -538,6 +555,7 @@ export class OperacionStockService {
           user,
         });
       }
+      this.congelarSnapshotOperacion(id);
       domainBus.emit('operacion_stock.confirmada', {
         operacion: { id, numero, fecha, tipo },
         lineas,
@@ -557,6 +575,8 @@ export class OperacionStockService {
     if (b.transportista_id !== undefined) patch.transportista_id = b.transportista_id ? Number(b.transportista_id) : null;
     if (b.envio !== undefined) patch.envio = String(b.envio || '').trim();
     if (b.codigo_seguimiento !== undefined) patch.codigo_seguimiento = String(b.codigo_seguimiento || '').trim();
+    if (b.patente !== undefined) patch.patente = String(b.patente || '').trim();
+    if (b.bultos !== undefined) patch.bultos = Math.max(0, Number(b.bultos || 0));
     if (b.observaciones !== undefined) patch.observaciones = String(b.observaciones || '').trim();
     if (Object.keys(patch).length > 0) {
       this.operacionStockRepo.update(id, patch, user);
@@ -758,6 +778,7 @@ export class OperacionStockService {
     if (backorderId) {
       return { ok: true, backorder_id: backorderId };
     }
+    this.congelarSnapshotOperacion(id);
     return Array.isArray(b?.lineas) ? { ok: true, backorder_id: null } : true;
   });
 }
@@ -808,3 +829,5 @@ export const confirmarOperacionStock = (...args) => defaultOperacionStockService
 export const anularOperacionStock = (...args) => defaultOperacionStockService.anularOperacionStock(...args);
 export const deleteOperacionStock = (...args) => defaultOperacionStockService.deleteOperacionStock(...args);
 export const archivarOperacionStock = (...args) => defaultOperacionStockService.archivarOperacionStock(...args);
+
+export const congelarSnapshotOperacion = (...args) => defaultOperacionStockService.congelarSnapshotOperacion(...args);

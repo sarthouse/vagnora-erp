@@ -19,7 +19,9 @@ import * as importSvc from '../src/modules/exchange/services/importService.js';
 import * as configSvc from '../src/modules/base/services/configService.js';
 import * as compraSvc from '../src/modules/compras/services/compraService.js';
 import * as asientoSvc from '../src/modules/contabilidad/services/asientoService.js';
-import { buildRecetaFichaPdf } from '../src/modules/mrp/print/recetaPdfService.js';
+import { getRecetaById } from '../src/modules/mrp/services/recetaService.js';
+import { renderDocument } from '../src/core/print/declarative.js';
+import { specReceta } from '../src/modules/mrp/print/produccionDeclarativo.js';
 import { BaseRepository } from '../src/core/BaseRepository.js';
 
 const TEST_DB = 'test_suite_domain';
@@ -366,8 +368,8 @@ describe('Flujo integral OOP & Partida Doble (Base limpia)', () => {
       if (recDet.etapas[0]) {
         recetaSvc.updateRecetaEtapa(recDet.etapas[0].id, { imagen_data: tinyPng });
       }
-      const pdfConCostos = buildRecetaFichaPdf(recId, { conCostos: true });
-      const pdfSinCostos = buildRecetaFichaPdf(recId, { conCostos: false });
+      const pdfConCostos = renderDocument(specReceta(getRecetaById(recId), {}, { conCostos: true }), {});
+      const pdfSinCostos = renderDocument(specReceta(getRecetaById(recId), {}, { conCostos: false }), {});
       assertValidPdf(pdfConCostos, 'Ficha Receta con costos');
       assertValidPdf(pdfSinCostos, 'Ficha Receta sin costos');
       assert.ok(pdfConCostos.toString('latin1').includes('/Subtype /Image'));

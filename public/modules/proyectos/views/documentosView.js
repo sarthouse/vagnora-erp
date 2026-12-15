@@ -1,7 +1,7 @@
 import { api, toast } from '../../../lib/api.js';
 import { ESTADOS_DOCUMENTO_PROYECTO, TIPOS_DOCUMENTO_PROYECTO } from '../../../lib/ssotConstants.js';
 import { esc, fmtDate, renderActionBtn } from '../../../lib/format.js';
-import { openPdfFromEndpoint } from '../../../lib/printClient.js';
+import { openPdfFromGetEndpoint } from '../../../lib/printClient.js';
 import {
   mountPageView,
   renderFilterBar,
@@ -161,7 +161,7 @@ export async function renderDocumentosView() {
         root.querySelectorAll('[data-doc-pdf]').forEach((btn) => {
           btn.addEventListener('click', (e) => {
             e.stopPropagation();
-            openPdfFromEndpoint(`/api/proyecto-documentos/${btn.dataset.docPdf}/pdf`, { filename: `documento-${btn.dataset.docPdf}.pdf` });
+            openPdfFromGetEndpoint(`/api/print/documento/${btn.dataset.docPdf}/pdf`);
           });
         });
         root.querySelectorAll('[data-doc-del]').forEach((btn) => {

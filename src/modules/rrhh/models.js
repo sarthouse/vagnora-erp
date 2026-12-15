@@ -235,6 +235,7 @@ export const RRHH_MODELS = {
       total_contribuciones: { type: 'REAL', notNull: true, default: 0 },
       total_neto: { type: 'REAL', notNull: true, default: 0 },
       asiento_id: { type: 'INTEGER', references: 'asientos(id)', onDelete: 'SET NULL' },
+      snapshot_json: { type: 'TEXT', default: '' },
       observaciones: { type: 'TEXT', default: '' },
     },
     indexes: [{ name: 'idx_liq_sueldos_periodo', columns: ['periodo', 'estado'] }],

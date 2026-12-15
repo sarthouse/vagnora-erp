@@ -8,7 +8,7 @@ import {
   AREAS_EMPLEADO,
 } from '../../../lib/ssotConstants.js';
 import { esc, fmtMoney, fmtDate, renderActionBtn, mountAvatarUploader } from '../../../lib/format.js';
-import { openPdfFromEndpoint } from '../../../lib/printClient.js';
+import { openPdfFromGetEndpoint } from '../../../lib/printClient.js';
 import { fetchCustomFieldDefs, renderCustomFieldsSection } from '../../../lib/customFieldsHelper.js';
 import {
   mountViewSchema,
@@ -443,9 +443,7 @@ export async function renderEmpleadoDetalleView(params = {}) {
 
         root.querySelectorAll('[data-print-rec]').forEach(btn => {
           btn.addEventListener('click', () => {
-            openPdfFromEndpoint(`/api/nomina/liquidaciones/${btn.dataset.liqId}/recibos-pdf?recibo_id=${btn.dataset.printRec}`, {
-              title: `Recibo LCT — ${nombreCompleto}`,
-            });
+            openPdfFromGetEndpoint(`/api/print/recibo/${btn.dataset.liqId}/pdf?recibo_id=${btn.dataset.printRec}`);
           });
         });
 

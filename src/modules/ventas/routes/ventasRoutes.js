@@ -4,7 +4,6 @@ import * as afipSvc from '../../afip/services/afipService.js';
 import { getMonotributoControl } from '../../afip/services/libroIvaService.js';
 import * as ticketSvc from '../services/ticketFacturacionService.js';
 import * as cfgSvc from '../../base/services/configService.js';
-import { generateVentaPdf } from '../print/ventaPdfService.js';
 import { envioRepo, cuponRepo, recargoRepo, validarCupon } from '../services/comercialReglasService.js';
 import { handlePdfPrint, createRouter, orNotFound, mountCrud, parsePaginationParams, sendPdf } from '../../../routes/http.js';
 import { renderDocument } from '../../../core/print/declarative.js';
@@ -13,11 +12,6 @@ import { ESTADOS_VENTA } from '../../../core/stateMachine.js';
 import { assertFinePermission } from '../../base/services/authService.js';
 
 const router = createRouter()
-  .post('/api/print/venta-pdf', async ({ req, res }) => {
-    await handlePdfPrint(req, res, (b, emp) => generateVentaPdf(cfgSvc.resolveVentaCaiPayload(b), emp), b => `Comprobante_${b.venta?.numero || b.venta?.id || 'comprobante'}.pdf`, cfgSvc.getEmpresaConfig);
-  })
-  // Apertura directa por link (sin blob ni popup asíncrono): el navegador
-  // navega a esta URL en pestaña nueva dentro del gesto del usuario.
   .get('/api/print/venta/:id/pdf', async ({ res, params, query }) => {
     try {
       const id = Number(params.id);

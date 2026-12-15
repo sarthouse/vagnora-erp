@@ -1,8 +1,7 @@
 import { api, toast } from '../../../lib/api.js';
-import { CARACTERES_DOCUMENTO, CLASES_DOCUMENTO, TIPOS_IMPUESTO } from '../../../lib/ssotConstants.js';
+import { CARACTERES_DOCUMENTO, CLASES_DOCUMENTO, TIPOS_IMPUESTO, ESTADOS_OP_STOCK, TIPOS_OPERACION_STOCK } from '../../../lib/ssotConstants.js';
 import { esc, fmtMoney, renderPuntoVentaOptions, bindPuntoVentaSeq, bindNumeroPadding, bindCuentaMetodoSync, exportRowsToCSV, isDocHidden, renderDocEstadoBadges, buildArchivarBulkActions, renderActionBtn } from '../../../lib/format.js';
 import { navigate } from '../../../router.js';
-import { printRemito } from '../../inventario/print/remitoPrint.js';
 import { openPdfFromGetEndpoint } from '../../../lib/printClient.js';
 import { quickCreateCliente } from '../../contactos/components/quickCreateContacto.js';
 import { calcDocumentTotals, parseImpuestosIds, calcLineNet } from '../../comercial/taxHelper.js';
@@ -181,7 +180,7 @@ export async function renderVentasView() {
             ? '<span class="badge badge-muted">Interno</span>'
             : (v.cae ? `<span class="badge badge-ok" title="CAE ${esc(v.cae)}">CAE</span>` : '<span class="badge badge-warn">Sin CAE</span>'),
         },
-        { label: 'Cliente', sortKey: 'cliente_nombre', render: v => `<a href="/contactos/${v.cliente_id}" data-link class="link-primary">${esc(v.cliente_nombre)}</a>` },
+        { label: 'Cliente', sortKey: 'cliente_nombre', render: v => `<a href="/contactos/${v.cliente_id || v.contacto_id}" data-link class="link-primary">${esc(v.cliente_nombre)}</a>` },
         { label: 'Total', sortKey: 'total', align: 'right', render: v => `<strong>${fmtMoney(v.total)}</strong>` },
         { label: 'Cobrado', align: 'right', render: v => fmtMoney(Number(v.cobrado || 0)) },
         {
@@ -222,24 +221,15 @@ export async function renderVentasView() {
         try {
           const data = await api(`/api/ventas/${btn.dataset.printVta}`);
           const vta = data.venta || {};
-          await printRemito({
-            tipoDoc: 'REMITO DE ENTREGA',
-            numero: vta.numero,
-            fecha: vta.fecha,
-            mostrarOrigenDestino: false,
-            contraparteLabel: 'Cliente',
-            contraparteNombre: vta.cliente_nombre || '',
-            contraparteCuit: vta.cliente_cuit || '',
-            contraparteIva: vta.cliente_iva || '',
-            contraparteDireccion: vta.cliente_direccion || '',
-            contraparteLocalidad: vta.cliente_localidad || '',
-            contraparteProvincia: vta.cliente_provincia || '',
-            contraparteCp: vta.cliente_codigo_postal || '',
-            contraparteTelefono: vta.cliente_telefono || '',
-            contraparteEmail: vta.cliente_email || '',
-            lineas: data.lineas || [],
-            nota: vta.observaciones || '',
-          });
+          const resOps = await api(`/api/operaciones-stock?referencia_tipo=venta&referencia_id=${btn.dataset.printVta}`).catch(() => null);
+          const itemsOps = (Array.isArray(resOps) ? resOps : (resOps?.items || []))
+            .filter(o => String(o.referencia_tipo || '') === 'venta' && Number(o.referencia_id) === Number(btn.dataset.printVta));
+          const opEntrega = itemsOps.find(o => o.tipo === TIPOS_OPERACION_STOCK.ENTREGA && o.estado === ESTADOS_OP_STOCK.CONFIRMADO) || itemsOps.find(o => o.tipo === TIPOS_OPERACION_STOCK.ENTREGA) || itemsOps[0];
+          if (!opEntrega?.id) {
+            toast('La venta no tiene una operación de entrega registrada.', true);
+          } else {
+            await openPdfFromGetEndpoint(`/api/print/remito/${opEntrega.id}/pdf`);
+          }
         } catch (err) {
           toast(err.message, true);
         }

@@ -2,7 +2,7 @@ import { api, toast } from '../../../lib/api.js';
 import { ESTADOS_NOMINA } from '../../../lib/stateMachine.js';
 import { esc, fmtMoney, fmtDate, renderActionBtn } from '../../../lib/format.js';
 import { navigate } from '../../../router.js';
-import { openPdfFromEndpoint } from '../../../lib/printClient.js';
+import { openPdfFromGetEndpoint } from '../../../lib/printClient.js';
 import {
   mountDetailView,
   mountViewSchema,
@@ -176,9 +176,10 @@ export async function renderLiquidacionDetalleView(params = {}) {
     const conceptosActivos = (conceptos || []).filter(c => Number(c.activo) !== 0);
 
     const actions = [
+      ...(liq.estado === ESTADOS_NOMINA.CONFIRMADA ? [{ label: 'Firmar recibos', onClick: () => openFirmaModal({ entidadTipo: 'liquidacion_recibo', entidadId: liq.id, titulo: `Liquidación ${liq.periodo || liq.id}` }) }] : []),
       { label: 'TXT LSD (ARCA)', onClick: () => window.open(`/api/nomina/liquidaciones/${liq.id}/lsd.txt`, '_blank') },
-      { label: 'Ver Recibos PDF', onClick: () => openPdfFromEndpoint(`/api/nomina/liquidaciones/${liq.id}/recibos-pdf`, { title: `Recibos LCT — ${liq.numero}` }, `Recibos_${liq.numero || liq.id}.pdf`) },
-      { label: 'Descargar Recibos PDF', onClick: () => openPdfFromEndpoint(`/api/nomina/liquidaciones/${liq.id}/recibos-pdf`, { title: `Recibos LCT — ${liq.numero}` }, `Recibos_${liq.numero || liq.id}.pdf`, { download: true }) },
+      { label: 'Ver Recibos PDF', onClick: () => openPdfFromGetEndpoint(`/api/print/recibo/${liq.id}/pdf`) },
+      { label: 'Descargar Recibos PDF', onClick: () => openPdfFromGetEndpoint(`/api/print/recibo/${liq.id}/pdf`) },
     ];
     if (isBorrador) {
       actions.push({
@@ -391,9 +392,7 @@ export async function renderLiquidacionDetalleView(params = {}) {
 
         root.querySelector('#btn-print-sel-recibo')?.addEventListener('click', () => {
           if (selRecibo) {
-            openPdfFromEndpoint(`/api/nomina/liquidaciones/${liq.id}/recibos-pdf?recibo_id=${selRecibo.id}`, {
-              title: `Recibo LCT — ${selRecibo.nombre_completo}`,
-            });
+            openPdfFromGetEndpoint(`/api/print/recibo/${liq.id}/pdf?recibo_id=${selRecibo.id}`);
           }
         });
 

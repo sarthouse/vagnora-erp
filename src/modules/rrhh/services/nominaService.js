@@ -1164,6 +1164,37 @@ export class NominaService {
   return asientoId;
 }
 
+  congelarSnapshotLiquidacion(id) {
+    try {
+      const det = this.getLiquidacionById(id);
+      if (!det?.liquidacion) return;
+      const empCfg = getEmpresaConfig() || {};
+      const snap = {
+        liquidacion: det.liquidacion,
+        recibos: det.recibos || [],
+        params: this.getParametrosPrevisionales(),
+        emp: {
+          razon_social: empCfg.razon_social || '',
+          nombre_fantasia: empCfg.nombre_fantasia || '',
+          cuit: empCfg.cuit || '',
+          condicion_iva: empCfg.condicion_iva || '',
+          direccion: empCfg.direccion || '',
+          localidad: empCfg.localidad || '',
+          provincia: empCfg.provincia || '',
+          telefono: empCfg.telefono || '',
+          email: empCfg.email || '',
+          lct_ultimo_deposito_periodo: empCfg.lct_ultimo_deposito_periodo || '',
+          lct_ultimo_deposito_fecha: empCfg.lct_ultimo_deposito_fecha || '',
+          lct_ultimo_deposito_banco: empCfg.lct_ultimo_deposito_banco || '',
+        },
+      };
+      const doc = { ...snap.liquidacion };
+      delete doc.snapshot_json;
+      snap.liquidacion = doc;
+      this.liquidacionRepo.update(id, { snapshot_json: JSON.stringify(snap) });
+    } catch { /* el PDF cae al detalle vivo si el snapshot no se pudo congelar */ }
+  }
+
   confirmarLiquidacion(id, user = null) {
     const det = this.getLiquidacionById(id);
     if (!det) return false;
@@ -1175,6 +1206,7 @@ export class NominaService {
     return this.liquidacionRepo.transaction(() => {
       this.registerSubscribers();
       this.liquidacionRepo.update(id, { estado: ESTADOS_NOMINA.CONFIRMADA }, user);
+      this.congelarSnapshotLiquidacion(id);
       this.domainBus.emit('nomina.confirmada', {
         liquidacion: { ...det.liquidacion, estado: ESTADOS_NOMINA.CONFIRMADA },
         recibos: det.recibos,
@@ -1661,3 +1693,5 @@ export const getCalendarioAusencias = (...args) => defaultNominaService.getCalen
 export const listEntradasTrabajo = (...args) => defaultNominaService.listEntradasTrabajo(...args);
 export const createEntradaTrabajo = (...args) => defaultNominaService.createEntradaTrabajo(...args);
 export const deleteEntradaTrabajo = (...args) => defaultNominaService.deleteEntradaTrabajo(...args);
+
+export const congelarSnapshotLiquidacion = (...args) => defaultNominaService.congelarSnapshotLiquidacion(...args);

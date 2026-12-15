@@ -377,7 +377,7 @@ async function openWooProductoModal(id, localProductos, onDone) {
             <div class="detail-badges">
               ${wooProductStatusBadge(det.status)}
               <span class="badge">${esc(wooTipoProductoLabel(det.tipo))}</span>
-              <span class="badge">Woo #${esc(det.woo_id)}</span>
+              <span class="badge">Woo ID ${esc(det.woo_id)}</span>
             </div>
           </div>
           <div class="form-grid">

@@ -1,6 +1,6 @@
 import { api, toast } from '../../../lib/api.js';
 import { esc, renderActionBtn } from '../../../lib/format.js';
-import { openPdfFromEndpoint } from '../../../lib/printClient.js';
+import { openPdfFromGetEndpoint } from '../../../lib/printClient.js';
 import { mountDetailView, mountRichEditor, mountGoogleSheet, renderDataTable, showConfirmModal } from '../../../lib/engine/index.js';
 import { evaluateGrid, indexToColLetters, SUPPORTED_FUNCTIONS, FUNCTION_CATALOG } from '../lib/formulaEngine.js';
 import { navigate } from '../../../router.js';
@@ -238,10 +238,10 @@ export async function renderWorkspaceDetalleView(container, tipo, idParam) {
     });
   }
   if (!isNew && tipo === 'contrato') {
-    actions.push({ label: 'Descargar PDF', variant: 'secondary', onClick: () => openPdfFromEndpoint(`/api/contratos/${idParam}/pdf`, {}, `contrato-${idParam}.pdf`) });
+    actions.push({ label: 'Descargar PDF', variant: 'secondary', onClick: () => openPdfFromGetEndpoint(`/api/print/contrato/${idParam}/pdf`) });
   }
   if (!isNew && tipo === 'documento') {
-    actions.push({ label: 'Descargar PDF', variant: 'secondary', onClick: () => openPdfFromEndpoint(`/api/proyecto-documentos/${idParam}/pdf`, {}, `documento-${idParam}.pdf`) });
+    actions.push({ label: 'Descargar PDF', variant: 'secondary', onClick: () => openPdfFromGetEndpoint(`/api/print/documento/${idParam}/pdf`) });
   }
   if (!isNew && tipo === 'tarea') {
     actions.push({

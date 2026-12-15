@@ -8,6 +8,7 @@ import {
   fmtMoneyAr,
 } from './printLayout.js';
 import { drawCode128 } from './code128.js';
+import { drawEan13 } from './ean13.js';
 import { encodeQrMatrix } from './qrEncoder.js';
 
 /**
@@ -107,9 +108,14 @@ export function renderDocument(spec = {}, emp = {}) {
     const enc = spec.encabezado;
     if (!enc || enc.tipo === null) return m + 2;
     if (enc.tipo === 'empresa') {
-      const finIzq = drawEmpresaBlock(doc, emp, { x: m + 3, y: m + 2.5, maxW: w * 0.55, isCompact: true });
+      let yEnc = m + 2.5;
+      if (copias.length > 1 && copyLabel) {
+        doc.text(String(copyLabel), midX, yEnc, { size: baseSz + 0.5, bold: true, align: 'center' });
+        yEnc += 4.5;
+      }
+      const finIzq = drawEmpresaBlock(doc, emp, { x: m + 3, y: yEnc, maxW: w * 0.55, isCompact: true });
       if (enc.titulo) {
-        doc.text(String(enc.titulo), m + w - 3, m + 3, { size: isA5 ? 10 : 12, bold: true, align: 'right', color: borderCol, maxWidth: w * 0.42 });
+        doc.text(String(enc.titulo), m + w - 3, yEnc + 0.5, { size: isA5 ? 10 : 12, bold: true, align: 'right', color: borderCol, maxWidth: w * 0.42 });
       }
       const yLine = Math.max(finIzq, m + 14);
       doc.line(m, yLine, m + w, yLine, { color: borderCol, lineWidth: 0.7 });
@@ -219,7 +225,7 @@ export function renderDocument(spec = {}, emp = {}) {
     const columnas = bloque.columnas || [];
     const filas = bloque.filas || [];
     const totalW = columnas.reduce((s, c) => s + (Number(c.ancho) || 0), 0) || w;
-    const escala = (totalW - 4) / totalW;
+    const escala = Math.min(1, (w - 4) / totalW);
     const anchos = columnas.map(c => (Number(c.ancho) || 0) * escala);
     const x0 = m + 2;
     const xs = [];
@@ -340,6 +346,96 @@ export function renderDocument(spec = {}, emp = {}) {
     curY += 20;
   };
 
+  const dibujarParrafos = (bloque) => {
+    for (const item of bloque.items || []) {
+      if (item.hr) {
+        asegurarEspacio(6);
+        doc.line(m, curY + 2, m + w, curY + 2, { color: borderCol, lineWidth: 0.5 });
+        curY += 6;
+        continue;
+      }
+      const size = item.heading ? baseSz + 2 : baseSz;
+      const xItem = item.quote ? m + 9 : m + 3;
+      const anchoItem = w - 6 - (item.quote ? 9 : 0);
+      const alto = wrapTextMm(String(item.texto || item.text || ''), anchoItem, size, Boolean(item.heading || item.bold)).length * (size * 1.3) / 2.83 + 2;
+      asegurarEspacio(alto);
+      curY = doc.textBlock(String(item.texto || item.text || ''), xItem, curY, anchoItem, {
+        size,
+        bold: Boolean(item.heading || item.bold),
+        color: item.quote ? mutedCol : '#0F1F2A',
+        lineHeight: 1.3,
+      }) + 1.5;
+    }
+    curY += 2;
+  };
+
+  const dibujarMetricas = (bloque) => {
+    const items = bloque.items || [];
+    const porFila = Math.min(4, Math.max(1, items.length));
+    for (let i = 0; i < items.length; i += porFila) {
+      const filaItems = items.slice(i, i + porFila);
+      asegurarEspacio(16);
+      const cw = (w - 6) / porFila;
+      filaItems.forEach((it, idx) => {
+        const bx = m + 3 + idx * cw;
+        doc.rect(bx, curY, cw - 2, 13, { fill: '#F8FAFC', stroke: borderCol, lineWidth: 0.35 });
+        doc.text(String(it.label || ''), bx + 3, curY + 2, { size: baseSz - 0.8, color: mutedCol, maxWidth: cw - 8 });
+        doc.text(String(it.valor ?? '-'), bx + 3, curY + 7.5, { size: baseSz + 0.8, bold: true, maxWidth: cw - 8 });
+      });
+      curY += 15;
+    }
+    curY += 2;
+  };
+
+  const dibujarFirmasElectronicas = (bloque) => {
+    const firmas = bloque.firmas || [];
+    if (!firmas.length) return;
+    asegurarEspacio(10);
+    doc.text('CONSTANCIA DE FIRMA ELECTRÓNICA (LEY 25.506)', m + 3, curY, { size: baseSz - 0.3, bold: true, color: '#1D5FA8' });
+    curY += 5;
+    for (const f of firmas) {
+      asegurarEspacio(19);
+      const invalida = /inval/i.test(String(f.estado || ''));
+      const docFra = f.firmante_dni ? ` · ${f.firmante_tipo_doc || 'Doc'}: ${f.firmante_dni}` : '';
+      const hashTxt = invalida
+        ? 'ALERTA: DOCUMENTO MODIFICADO POST-FIRMA'
+        : (f.hash ? `SHA-256: ${String(f.hash).slice(0, 16)}...` : '');
+      doc.rect(m, curY, w, 16, { fill: '#F8FAFC', stroke: borderCol, lineWidth: 0.35 });
+      doc.text(`${f.firmante_nombre || '-'}${docFra}`, m + 3, curY + 2, { size: baseSz - 0.5, bold: true, maxWidth: w - 8 });
+      doc.text(`${f.tipo || f.tipo_firma || 'Firma electrónica'} · ${f.fecha || f.fecha_firma || '-'}`, m + 3, curY + 6.5, { size: baseSz - 0.8, color: mutedCol, maxWidth: w - 8 });
+      if (hashTxt) doc.text(hashTxt, m + 3, curY + 11, { size: baseSz - 1, color: invalida ? '#B91C1C' : mutedCol, maxWidth: w - 8 });
+      curY += 18.5;
+    }
+    curY += 2;
+  };
+
+  const dibujarEtiquetasCodigo = (bloque) => {
+    const items = bloque.items || [];
+    for (const it of items) {
+      asegurarEspacio(16);
+      doc.text(String(it.nombre || '-'), m + 3, curY + 1.5, { size: baseSz + 0.8, bold: true, maxWidth: 92 });
+      doc.text(String(it.codigo || ''), m + 3, curY + 6.5, { size: baseSz - 0.3, color: mutedCol, maxWidth: 92 });
+      const bcX = m + 98;
+      const bcW = Math.min(78, m + w - 6 - bcX);
+      const drawn = drawEan13(doc, it.codigo, bcX, curY, bcW, 9, { fill: '#0F172A' })
+        || drawCode128(doc, it.codigo, bcX, curY, bcW, 9, { fill: '#0F172A' });
+      if (!drawn) doc.text(`(sin barcode válido: ${it.codigo})`, bcX, curY + 4, { size: baseSz - 0.8, color: mutedCol });
+      curY += 13;
+      doc.line(m + 2, curY, m + w - 5, curY, { color: borderCol, lineWidth: 0.4 });
+      curY += 3;
+    }
+  };
+
+  const dibujarImagen = (bloque) => {
+    if (!bloque.dataUrl) return;
+    const maxW = Math.min(Number(bloque.anchoMm) || 60, w - 6);
+    const maxH = Number(bloque.altoMm) || 45;
+    asegurarEspacio(maxH + 4);
+    let drawn = null;
+    try { drawn = doc.drawImage(bloque.dataUrl, m + 3, curY, maxW, maxH); } catch { drawn = null; }
+    curY += (Number(drawn?.hMm) || maxH) + 3;
+  };
+
   const dibujarBloque = (bloque) => {
     switch (bloque?.tipo) {
       case 'tabla': dibujarTabla(bloque); break;
@@ -347,6 +443,11 @@ export function renderDocument(spec = {}, emp = {}) {
       case 'totales': dibujarTotales(bloque); break;
       case 'notaFiscal': dibujarNotaFiscal(bloque); break;
       case 'firmas': dibujarFirmas(bloque); break;
+      case 'parrafos': dibujarParrafos(bloque); break;
+      case 'metricas': dibujarMetricas(bloque); break;
+      case 'firmasElectronicas': dibujarFirmasElectronicas(bloque); break;
+      case 'etiquetasCodigo': dibujarEtiquetasCodigo(bloque); break;
+      case 'imagen': dibujarImagen(bloque); break;
       case 'texto':
       default:
         if (bloque?.texto) dibujarTexto(bloque);

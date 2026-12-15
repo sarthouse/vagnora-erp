@@ -10,7 +10,6 @@ import * as ventaSvc from '../src/modules/ventas/services/ventaService.js';
 import { defaultAsientoService } from '../src/modules/contabilidad/services/asientoService.js';
 import { Readable } from 'node:stream';
 import { handlePdfPrint } from '../src/routes/http.js';
-import { generateTesoreriaPdf } from '../src/modules/tesoreria/print/tesoreriaPdfService.js';
 
 const cuentasRepo = new BaseRepository({ model: MODELS.cuentas });
 const asientosRepo = new BaseRepository({ model: MODELS.asientos });

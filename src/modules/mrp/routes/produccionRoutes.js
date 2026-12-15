@@ -4,9 +4,6 @@ import * as presSvc from '../services/presupuestoService.js';
 import * as pedSvc from '../services/pedidoService.js';
 import * as prodSvc from '../services/produccionService.js';
 import { defaultCostoConsolidadoService } from '../services/costoConsolidadoService.js';
-import { buildRecetaFichaPdf } from '../print/recetaPdfService.js';
-import { generatePresupuestoPdf } from '../print/presupuestoPdfService.js';
-import { generateOrdenPdf } from '../print/ordenPdfService.js';
 import { getEmpresaConfig } from '../../base/services/configService.js';
 import { renderDocument } from '../../../core/print/declarative.js';
 import { specPresupuesto, specOrdenProduccion, specReceta, specPedido, detalleDesdeSnapshotOrden } from '../print/produccionDeclarativo.js';
@@ -51,12 +48,6 @@ const legacyEntregaGone = ({ res }) => {
 };
 
 const router = createRouter()
-  .post('/api/print/presupuesto-pdf', async ({ req, res }) => {
-    await handlePdfPrint(req, res, (b, emp) => generatePresupuestoPdf(b.presupuesto || b, emp), b => `Presupuesto_${b.presupuesto?.id || b.id || 'presupuesto'}.pdf`, getEmpresaConfig);
-  })
-  .post('/api/print/orden-pdf', async ({ req, res }) => {
-    await handlePdfPrint(req, res, generateOrdenPdf, b => `Orden_${b.orden?.codigo || b.codigo || b.id || 'orden'}.pdf`, getEmpresaConfig);
-  })
   .get('/api/print/presupuesto/:id/pdf', presupuestoPdfHandler)
   .get('/api/print/orden-produccion/:id/pdf', ordenPdfHandler)
   .get('/api/print/pedido/:id/pdf', pedidoPdfHandler)
@@ -142,8 +133,6 @@ const router = createRouter()
     if (!body.plantilla_id || !body.nombre?.trim()) throw new Error('Producto y nombre de receta son obligatorios');
     return { id: recSvc.createReceta(body) };
   })
-  .get('/api/recetas/:id/pdf', recetaPdfHandler)
-  .post('/api/recetas/:id/pdf', recetaPdfHandler)
   .post('/api/recetas/:id/calcular-costo', ({ params, body, user }) =>
     orNotFound(recSvc.calcularCostoDesdeReceta(Number(params.id), { aplicar: body?.aplicar !== false, user }), 'Receta no encontrada'), { status: 200 })
   .post('/api/recetas/:id/duplicar', ({ params, body }) => ({

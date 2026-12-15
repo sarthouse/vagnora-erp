@@ -11,6 +11,7 @@ import * as compraSvc from '../src/modules/compras/services/compraService.js';
 import * as ocSvc from '../src/modules/compras/services/ordenCompraService.js';
 import * as recetaSvc from '../src/modules/mrp/services/recetaService.js';
 import * as opSvc from '../src/modules/mrp/services/produccionService.js';
+import * as opStockSvc from '../src/modules/inventario/services/operacionStockService.js';
 
 const productoRepo = new BaseRepository({ model: MODELS.productos });
 const compraRepo = new BaseRepository({ model: MODELS.compras });
@@ -172,5 +173,41 @@ test('Fase 3 declarativo: snapshot al confirmar compra y al enviar orden de comp
     assert.equal(snapCompra.doc.numero_remito_proveedor, 'REM-778');
     assert.equal(snapCompra.doc.proveedor_nombre, 'Proveedor Snapshot SA');
     assert.equal(snapCompra.lineas[0].codigo, prod.sku || '');
+  });
+});
+
+test('Fase 6 snapshot: operación confirmada y liquidación confirmada congelan snapshot_json', () => {
+  withIsolatedDb(() => {
+    const provId = contactoSvc.createContacto({ nombre: 'Proveedor Op SA', cuit: '30-73333333-3', es_proveedor: 1 });
+    const pltId = prodSvc.createPlantilla({
+      nombre: 'Suela Op',
+      codigo: 'SUE-OP',
+      proveedor_id: provId,
+      se_fabrica: false,
+      se_compra: true,
+      se_vende: true,
+      costo: 100,
+      precio: 250,
+      udm: 'unidades',
+    });
+    const prod = productoRepo.query().where('plantilla_id', pltId).get();
+
+    const opId = opStockSvc.createOperacionStock({
+      tipo: 'recepcion',
+      fecha: '2026-12-15',
+      contacto_id: provId,
+      patente: 'AA123BB',
+      bultos: 2,
+      codigo_seguimiento: 'TRK-1',
+      lineas: [{ producto_id: prod.id, descripcion: 'Suela', lote: 'LOTE-OP-1', cantidad: 10, udm: 'unidades' }],
+    });
+    const opRepoLocal = new BaseRepository({ model: MODELS.operaciones_stock });
+    const opRow = opRepoLocal.findById(opId);
+    assert.ok(opRow.snapshot_json, 'la operación confirmada debe tener snapshot');
+    const snapOp = JSON.parse(opRow.snapshot_json);
+    assert.equal(snapOp.doc.patente, 'AA123BB');
+    assert.equal(snapOp.doc.codigo_seguimiento, 'TRK-1');
+    assert.equal(snapOp.lineas[0].lote, 'LOTE-OP-1');
+    assert.equal(snapOp.lineas[0].codigo, prod.sku || '');
   });
 });

@@ -211,6 +211,7 @@ export function specReceta(detalle = {}, emp = {}, { conCostos = true } = {}) {
   const etapas = detalle.etapas || [];
   const lineas = detalle.lineas || [];
   const bloques = [];
+  if (receta.plantilla_imagen) bloques.push({ tipo: 'imagen', dataUrl: receta.plantilla_imagen, anchoMm: 55, altoMm: 45 });
 
   const fichaTexto = quitarHtml(receta.ficha_tecnica_html);
   if (fichaTexto) {
@@ -247,6 +248,7 @@ export function specReceta(detalle = {}, emp = {}, { conCostos = true } = {}) {
       { clave: 'categoria', label: 'Categoría', ancho: 26 },
       { clave: 'cantidad', label: 'Cant.', ancho: 18, align: 'right', formato: 'num' },
       { clave: 'udm_receta', label: 'UDM', ancho: 16 },
+      ...(!conCostos ? [{ clave: '_variantes', label: 'Variantes', ancho: 40 }] : []),
       ...(conCostos ? [
         { clave: 'precio', label: 'Costo/u', ancho: 22, align: 'right', formato: 'money' },
         { clave: 'costo_par', label: 'Subtotal', ancho: 26, align: 'right', formato: 'money', total: true },
@@ -261,6 +263,7 @@ export function specReceta(detalle = {}, emp = {}, { conCostos = true } = {}) {
       udm_receta: l.udm_receta || l.udm || '',
       precio: Number(l.precio || 0),
       costo_par: Number(l.costo_par || 0),
+      _variantes: Array.isArray(l.variantes) ? l.variantes.map(v => (v && typeof v === 'object' ? (v.nombre || v.sku || '') : String(v))).filter(Boolean).join(', ') : '',
     })),
   });
 

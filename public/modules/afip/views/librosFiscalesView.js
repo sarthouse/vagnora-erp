@@ -221,7 +221,7 @@ export async function renderLibrosFiscalesView() {
         {
           label: 'Acciones',
           render: r => r.origen === 'pago'
-            ? renderActionBtn({ icon: 'pdf', title: 'Descargar Certificado de Retención PDF', href: `/api/tesoreria/pagos/${r.documento_id}/retencion/${r.id}/pdf`, dataLink: false, attrs: { target: '_blank', rel: 'noopener' } })
+            ? renderActionBtn({ icon: 'pdf', title: 'Descargar Certificado de Retención PDF', href: `/api/print/certificado-retencion/${r.id}/pdf`, dataLink: false, attrs: { target: '_blank', rel: 'noopener' } })
             : '-',
         },
       ],

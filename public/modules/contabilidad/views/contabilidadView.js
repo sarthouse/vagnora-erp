@@ -1,11 +1,28 @@
 import { api, toast } from '../../../lib/api.js';
-import { openPdfFromEndpoint } from '../../../lib/printClient.js';
+import { openPdfFromGetEndpoint } from '../../../lib/printClient.js';
 import { ESTADOS_ASIENTO, NATURALEZAS_CUENTA, CARACTERES_DOCUMENTO, TIPOS_PLAN_CUENTA } from '../../../lib/ssotConstants.js';
 import { esc, fmtMoney, renderActionBtn } from '../../../lib/format.js';
 import { mountDetailView, mountFormFields, mountViewSchema, renderDataTable, renderKpiStrip, renderFilterBar, renderSpreadsheetTable } from '../../../lib/engine/index.js';
 import { DEFAULT_CTA_SECTIONS } from '../../../lib/cuentasDefaults.js';
 import { showConfirmModal } from '../../../lib/engine/index.js';
 import { navigate } from '../../../router.js';
+
+function capitalizarTexto(valor) {
+  const s = String(valor || '').trim();
+  return s ? s.charAt(0).toUpperCase() + s.slice(1) : s;
+}
+
+function renderTipoPlanCuentaBadge(tipo) {
+  const clave = String(tipo || 'otra').toLowerCase();
+  const cfg = {
+    [TIPOS_PLAN_CUENTA.ACTIVO]: { cls: 'badge-info', label: 'Activo' },
+    [TIPOS_PLAN_CUENTA.PASIVO]: { cls: 'badge-warn', label: 'Pasivo' },
+    [TIPOS_PLAN_CUENTA.PATRIMONIO]: { cls: 'badge-patrimonio', label: 'Patrimonio' },
+    [TIPOS_PLAN_CUENTA.INGRESO]: { cls: 'badge-ok', label: 'Ingreso' },
+    [TIPOS_PLAN_CUENTA.EGRESO]: { cls: 'badge-danger', label: 'Egreso' },
+  }[clave] || { cls: 'badge-muted', label: capitalizarTexto(clave) };
+  return `<span class="badge ${cfg.cls}">${esc(cfg.label)}</span>`;
+}
 
 export async function renderLibroDiarioView() {
   const root = document.getElementById('app-view');
@@ -554,14 +571,8 @@ export async function renderLibroMayorView() {
 
     root.querySelector('#btn-lm-pdf')?.addEventListener('click', async () => {
       try {
-        await openPdfFromEndpoint('/api/print/libro-mayor-pdf', {
-          cuenta: mayor.cuenta,
-          movimientos: mayor.movimientos,
-          total_debe: mayor.total_debe,
-          total_haber: mayor.total_haber,
-          saldo_final: mayor.saldo_final,
-          filtros: { desde: filterState.desde, hasta: filterState.hasta },
-        }, `LibroMayor_${mayor.cuenta?.codigo || 'cuenta'}.pdf`);
+        const qsLm = new URLSearchParams({ desde: filterState.desde || '', hasta: filterState.hasta || '' }).toString();
+        await openPdfFromGetEndpoint(`/api/print/libro-mayor/${mayor.cuenta.id}/pdf?${qsLm}`);
       } catch (err) { toast(err.message, true); }
     });
   };
@@ -659,7 +670,7 @@ export async function renderBalanceResultadosView() {
       columns: [
         { label: 'Código', render: r => `${esc(r.codigo || '-')}` },
         { label: 'Cuenta', key: 'nombre' },
-        { label: 'Tipo', render: r => `<span class="badge badge-muted">${esc(r.tipo || 'otra')}</span>` },
+        { label: 'Tipo', render: r => renderTipoPlanCuentaBadge(r.tipo) },
         { label: 'Suma Debe', align: 'right', render: r => fmtMoney(r.total_debe) },
         { label: 'Suma Haber', align: 'right', render: r => fmtMoney(r.total_haber) },
         { label: 'Saldo', align: 'right', render: r => `<strong>${fmtMoney(r.saldo)}</strong>` },
@@ -669,22 +680,14 @@ export async function renderBalanceResultadosView() {
 
     root.querySelector('#btn-br-pdf-balance')?.addEventListener('click', async () => {
       try {
-        await openPdfFromEndpoint('/api/print/balance-pdf', {
-          items: balance,
-          filtros: { desde: periodState.desde, hasta: periodState.hasta },
-        }, 'BalanceSumasYSaldos.pdf');
+        const qsB = new URLSearchParams({ desde: periodState.desde || '', hasta: periodState.hasta || '' }).toString();
+        await openPdfFromGetEndpoint(`/api/print/balance/pdf?${qsB}`);
       } catch (err) { toast(err.message, true); }
     });
     root.querySelector('#btn-br-pdf-er')?.addEventListener('click', async () => {
       try {
-        await openPdfFromEndpoint('/api/print/estado-resultados-pdf', {
-          ingresos: er.ingresos,
-          egresos: er.egresos,
-          total_ingresos: er.total_ingresos,
-          total_egresos: er.total_egresos,
-          resultado_neto: er.resultado_neto,
-          filtros: { desde: periodState.desde, hasta: periodState.hasta },
-        }, 'EstadoDeResultados.pdf');
+        const qsEr = new URLSearchParams({ desde: periodState.desde || '', hasta: periodState.hasta || '' }).toString();
+        await openPdfFromGetEndpoint(`/api/print/estado-resultados/pdf?${qsEr}`);
       } catch (err) { toast(err.message, true); }
     });
   };
@@ -833,18 +836,7 @@ export async function renderPlanCuentasView() {
             { value: 'pasivo', label: 'Pasivo' },
             { value: 'patrimonio', label: 'Patrimonio' },
           ],
-          render: (r) => {
-            const tipo = String(r.tipo || 'egreso').toLowerCase();
-            const badgeMap = {
-              activo: { cls: 'badge-info', label: 'Activo' },
-              pasivo: { cls: 'badge-warn', label: 'Pasivo' },
-              patrimonio: { cls: 'badge-patrimonio', label: 'Patrimonio' },
-              ingreso: { cls: 'badge-ok', label: 'Ingreso' },
-              egreso: { cls: 'badge-danger', label: 'Egreso' },
-            };
-            const cfg = badgeMap[tipo] || { cls: 'badge-muted', label: tipo };
-            return `<span class="badge ${cfg.cls}">${esc(cfg.label)}</span>`;
-          },
+          render: (r) => renderTipoPlanCuentaBadge(r.tipo || TIPOS_PLAN_CUENTA.EGRESO),
         },
         {
           key: 'naturaleza',
@@ -996,7 +988,7 @@ export async function renderPlanCuentasView() {
             { value: 'banco', label: 'Banco' },
             { value: 'general', label: 'General' },
           ],
-          render: r => `<span class="badge badge-muted">${esc(r.tipo || 'ventas')}</span>`,
+          render: r => `<span class="badge badge-muted">${esc(capitalizarTexto(r.tipo || 'ventas'))}</span>`,
         },
         {
           key: 'caracter',

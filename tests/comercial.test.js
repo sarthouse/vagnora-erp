@@ -37,7 +37,8 @@ import {
   resolverPrecioCompra,
 } from '../src/modules/comercial/services/condicionesComercialesService.js';
 import { createCobro } from '../src/modules/tesoreria/services/tesoreriaService.js';
-import { generateRemitoPdf } from '../src/modules/inventario/print/remitoPdfService.js';
+import { specRemito } from '../src/modules/inventario/print/remitoDeclarativo.js';
+import { renderDocument } from '../src/core/print/declarative.js';
 
 
 // === CMV y Notas de Crédito ===
@@ -488,16 +489,7 @@ test('Términos de pago (compra/venta), Métodos de pago, Tarifas por variante y
       assert.equal(opDet.operacion.metodo_envio_nombre, 'Correo Argentino Clásico');
       assert.equal(opDet.operacion.codigo_seguimiento, 'CP123456789AR');
 
-      const pdfBuf = generateRemitoPdf({
-        numero: opDet.operacion.numero,
-        fecha: opDet.operacion.fecha,
-        contraparteNombre: opDet.operacion.contacto_nombre,
-        envio: opDet.operacion.envio,
-        metodo_envio_nombre: opDet.operacion.metodo_envio_nombre,
-        transportista_nombre: opDet.operacion.transportista_nombre,
-        codigo_seguimiento: opDet.operacion.codigo_seguimiento,
-        lineas: opDet.lineas.map(l => ({ nombre: l.item_nombre, cantidad: l.cantidad, udm: l.udm })),
-      });
+      const pdfBuf = renderDocument(specRemito(opDet, {}), {});
       assert.ok(Buffer.isBuffer(pdfBuf) && pdfBuf.length > 500);
       assert.ok(pdfBuf.toString('latin1').includes('Correo Argentino'));
     });

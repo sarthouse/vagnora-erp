@@ -54,17 +54,27 @@ test('ACL: subrutas de producción exigen produccion.*', () => {
 });
 
 test('ACL: los PDF de impresión exigen el permiso de lectura de su módulo', () => {
-  assertPerm('/api/print/venta-pdf', true, 'ventas.ver');
-  assertPerm('/api/print/orden-compra-pdf', true, 'compras.ver');
-  assertPerm('/api/print/remito-pdf', true, 'inventario.ver');
-  assertPerm('/api/print/existencias-pdf', true, 'inventario.ver');
-  assertPerm('/api/print/presupuesto-pdf', true, 'produccion.ver');
-  assertPerm('/api/print/orden-pdf', true, 'produccion.ver');
-  assertPerm('/api/print/cuenta-corriente-pdf', true, 'tesoreria.ver');
-  assertPerm('/api/print/tesoreria-pdf', true, 'tesoreria.ver');
-  assertPerm('/api/print/balance-pdf', true, 'contabilidad.ver');
-  assertPerm('/api/print/libro-mayor-pdf', true, 'contabilidad.ver');
-  assertPerm('/api/print/estado-resultados-pdf', true, 'contabilidad.ver');
+  assertPerm('/api/print/venta/1/pdf', false, 'ventas.ver');
+  assertPerm('/api/print/compra/1/pdf', false, 'compras.ver');
+  assertPerm('/api/print/orden-compra/1/pdf', false, 'compras.ver');
+  assertPerm('/api/print/remito/1/pdf', false, 'inventario.ver');
+  assertPerm('/api/print/existencias/pdf', false, 'inventario.ver');
+  assertPerm('/api/print/codigos-interno/pdf', false, 'inventario.ver');
+  assertPerm('/api/print/presupuesto/1/pdf', false, 'produccion.ver');
+  assertPerm('/api/print/orden-produccion/1/pdf', false, 'produccion.ver');
+  assertPerm('/api/print/pedido/1/pdf', false, 'produccion.ver');
+  assertPerm('/api/print/receta/1/pdf', false, 'produccion.ver');
+  assertPerm('/api/print/cuenta-corriente/1/pdf', false, 'tesoreria.ver');
+  assertPerm('/api/print/cobro/1/pdf', false, 'tesoreria.ver');
+  assertPerm('/api/print/pago/1/pdf', false, 'tesoreria.ver');
+  assertPerm('/api/print/certificado-retencion/1/pdf', false, 'tesoreria.ver');
+  assertPerm('/api/print/balance/pdf', false, 'contabilidad.ver');
+  assertPerm('/api/print/libro-mayor/1/pdf', false, 'contabilidad.ver');
+  assertPerm('/api/print/estado-resultados/pdf', false, 'contabilidad.ver');
+  assertPerm('/api/print/contrato/1/pdf', false, 'proyectos.ver');
+  assertPerm('/api/print/documento/1/pdf', false, 'proyectos.ver');
+  assertPerm('/api/print/liquidacion/1/pdf', false, 'rrhh.ver');
+  assertPerm('/api/print/recibo/1/pdf', false, 'rrhh.ver');
 });
 
 test('ACL: sugerir percepciones y lecturas de etiquetas/spool no quedan abiertas', () => {

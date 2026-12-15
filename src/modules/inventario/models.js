@@ -230,6 +230,9 @@ export const INVENTARIO_MODELS = {
       transportista_id: { type: 'INTEGER', references: 'contactos(id)', onDelete: 'SET NULL' },
       envio: { type: 'TEXT', default: '' },
       codigo_seguimiento: { type: 'TEXT', default: '' },
+      patente: { type: 'TEXT', default: '' },
+      bultos: { type: 'INTEGER', notNull: true, default: 0 },
+      snapshot_json: { type: 'TEXT', default: '' },
       archivado: { type: 'INTEGER', notNull: true, default: 0, boolean: true },
     },
     indexes: [

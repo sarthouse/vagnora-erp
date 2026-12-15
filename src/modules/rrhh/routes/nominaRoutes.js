@@ -1,10 +1,11 @@
 import * as nominaSvc from '../services/nominaService.js';
 import * as cctSvc from '../services/cctService.js';
 import * as lsdSvc from '../services/libroSueldosDigitalService.js';
-import { generateNominaPdf } from '../print/nominaPdfService.js';
-import { generateRecibosSueldoPdf } from '../print/reciboSueldoPdfService.js';
 import { getConfig } from '../../base/services/configService.js';
 import { sendPdf, createRouter, orNotFound } from '../../../routes/http.js';
+import { renderDocument } from '../../../core/print/declarative.js';
+import { specLiquidacion, specRecibos, detalleDesdeSnapshotLiquidacion } from '../print/rrhhDeclarativo.js';
+import { defaultFirmaElectronicaService } from '../../proyectos/services/firmaService.js';
 
 function sendTxtAttachment(res, txt, filename) {
   const buf = Buffer.from(txt, 'utf8');
@@ -16,18 +17,31 @@ function sendTxtAttachment(res, txt, filename) {
   res.end(buf);
 }
 
+function detalleLiquidacionParaPdf(id) {
+  let det = orNotFound(nominaSvc.getLiquidacionById(id), 'Liquidación no encontrada');
+  if (det.liquidacion.estado === 'Confirmada' && !det.liquidacion.snapshot_json) {
+    nominaSvc.congelarSnapshotLiquidacion(id);
+    det = nominaSvc.getLiquidacionById(id);
+  }
+  const snap = detalleDesdeSnapshotLiquidacion(det.liquidacion.snapshot_json, det.liquidacion.estado);
+  return snap || { ...det, estadoActual: det.liquidacion.estado };
+}
+
 const recibosPdfHandler = ({ res, params, query, body }) => {
-  const det = orNotFound(nominaSvc.getLiquidacionById(Number(params.id)), 'Liquidación no encontrada');
+  const det = detalleLiquidacionParaPdf(Number(params.id));
   const emp = getConfig()?.empresa || {};
-  const p = nominaSvc.getParametrosPrevisionales();
+  const p = det.params && Object.keys(det.params).length ? det.params : nominaSvc.getParametrosPrevisionales();
   const reciboId = query.get('recibo_id') || body?.recibo_id || null;
-  sendPdf(res, generateRecibosSueldoPdf(det, emp, { reciboId, params: p }), `Recibos_Sueldo_${det.liquidacion.periodo || params.id}.pdf`);
+  const firmas = defaultFirmaElectronicaService.listarFirmas('liquidacion_recibo', Number(params.id));
+  const spec = specRecibos({ ...det, firmas }, emp, { reciboId, params: p });
+  sendPdf(res, renderDocument(spec, emp), `Recibos_Sueldo_${det.liquidacion.periodo || params.id}.pdf`);
 };
 
 const nominaPdfHandler = ({ res, params }) => {
-  const det = orNotFound(nominaSvc.getLiquidacionById(Number(params.id)), 'Liquidación no encontrada');
+  const det = detalleLiquidacionParaPdf(Number(params.id));
   const emp = getConfig()?.empresa || {};
-  sendPdf(res, generateNominaPdf({ ...det, items: det.recibos }, emp), `Liquidacion_Sueldos_${det.liquidacion.periodo || params.id}.pdf`);
+  const spec = specLiquidacion(det, emp);
+  sendPdf(res, renderDocument(spec, emp), `Liquidacion_Sueldos_${det.liquidacion.periodo || params.id}.pdf`);
 };
 
 const router = createRouter()
@@ -121,10 +135,8 @@ const router = createRouter()
     try { return lsdSvc.getPapelTrabajoF931(Number(params.id)); }
     catch (e) { e.status = 404; throw e; }
   })
-  .get('/api/nomina/liquidaciones/:id/recibos-pdf', recibosPdfHandler)
-  .post('/api/nomina/liquidaciones/:id/recibos-pdf', recibosPdfHandler)
-  .get('/api/nomina/liquidaciones/:id/pdf', nominaPdfHandler)
-  .post('/api/nomina/liquidaciones/:id/pdf', nominaPdfHandler)
+  .get('/api/print/liquidacion/:id/pdf', nominaPdfHandler)
+  .get('/api/print/recibo/:id/pdf', recibosPdfHandler)
   .post('/api/nomina/liquidaciones/:id/confirmar', ({ params, user }) => { orNotFound(nominaSvc.confirmarLiquidacion(Number(params.id), user), 'Liquidación no encontrada'); return { ok: true }; }, { status: 200 })
   .post('/api/nomina/liquidaciones/:id/anular', ({ params, user }) => { orNotFound(nominaSvc.anularLiquidacion(Number(params.id), user), 'Liquidación no encontrada'); return { ok: true }; }, { status: 200 })
   .get('/api/nomina/liquidaciones/:id', ({ params }) => orNotFound(nominaSvc.getLiquidacionById(Number(params.id)), 'Liquidación no encontrada'))

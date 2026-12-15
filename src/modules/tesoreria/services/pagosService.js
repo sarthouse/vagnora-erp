@@ -69,16 +69,16 @@ export class PagosService {
 
   listPagos({ cuenta_id, contacto_id, proveedor_id } = {}) {
     const qb = this.pagoRepo.query('p')
-    .select("p.*, COALESCE(c.nombre, '') as cuenta_nombre, COALESCE(co.nombre, '') as proveedor_nombre, COALESCE(co.nombre, '') as contacto_nombre")
+    .select("p.*, p.contacto_id as proveedor_id, COALESCE(c.nombre, '') as cuenta_nombre, COALESCE(co.nombre, '') as proveedor_nombre, COALESCE(co.nombre, '') as contacto_nombre")
     .leftJoin('cuentas', 'c', 'c.id', 'p.cuenta_id')
     .leftJoin('contactos', 'co', 'co.id', 'p.contacto_id');
   const filterContacto = contacto_id || proveedor_id;
   if (cuenta_id) qb.where('p.cuenta_id', Number(cuenta_id));
   if (filterContacto) qb.where('p.contacto_id', Number(filterContacto));
   const rows = qb.orderBy('p.fecha', 'DESC').orderBy('p.id', 'DESC').all();
-  const asientos = asientoRepo.query().select('id, origen_id').where('tipo_origen', 'pago').all();
-  const asientoByOrigen = new Map(asientos.map(a => [Number(a.origen_id), a.id]));
-  return rows.map(r => ({ ...r, asiento_id: asientoByOrigen.get(Number(r.id)) || null }));
+  const asientos = asientoRepo.query().select('id, numero, origen_id').where('tipo_origen', 'pago').all();
+  const asientoByOrigen = new Map(asientos.map(a => [Number(a.origen_id), a]));
+  return rows.map(r => { const asA = asientoByOrigen.get(Number(r.id)) || null; return { ...r, asiento_id: asA?.id || null, asiento_numero: asA?.numero || '' }; });
 }
 
   getPagoById(id) {
@@ -86,6 +86,7 @@ export class PagosService {
     .select(
       'p.*',
       "COALESCE(c.nombre, '') as cuenta_nombre",
+      "p.contacto_id as proveedor_id",
       "COALESCE(co.nombre, '') as proveedor_nombre",
       "COALESCE(co.nombre, '') as contacto_nombre",
       "COALESCE(NULLIF(co.razon_social, ''), co.nombre, '') as contacto_razon_social",
@@ -215,7 +216,11 @@ export class PagosService {
   const totalBruto = Number((monto + totalRetenciones).toFixed(2));
   const cuentaId = lineas[0].cuenta_id || (b.cuenta_id ? Number(b.cuenta_id) : null);
   const metodoCab = lineas.length > 1 ? 'Mixto' : lineas[0].metodo;
-  const contactoId = (b.contacto_id || b.proveedor_id) ? Number(b.contacto_id || b.proveedor_id) : null;
+  let contactoId = (b.contacto_id || b.proveedor_id) ? Number(b.contacto_id || b.proveedor_id) : null;
+  if (!contactoId && b.compra_id) {
+    const cmpProv = compraRepo.query().select('contacto_id').where('id', Number(b.compra_id)).get();
+    if (cmpProv?.contacto_id) contactoId = Number(cmpProv.contacto_id);
+  }
   const planCuentaId = b.plan_cuenta_id ? Number(b.plan_cuenta_id) : null;
   const fecha = b.fecha || new Date().toISOString().slice(0, 10);
   const categoriaGasto = (b.categoria_gasto || (contactoId ? 'Proveedores' : 'Gastos operativos')).trim();
