@@ -30,7 +30,7 @@ export function mountDetailView(container, {
   if (!container) return;
 
   const resolvedTabs = [...(tabs || [])];
-  if (meta && resolvedTabs.length > 0 && (meta.entidadTipo || meta.tipo) && (meta.entidadId || meta.id) && !resolvedTabs.some(t => t.id === 'tareas_ctx')) {
+  if (meta && resolvedTabs.length > 0 && (meta.entidadTipo || meta.tipo) && (meta.entidadId || meta.id) && !resolvedTabs.some(t => t.id === 'tareas_ctx' || t.id === 'tareas' || t.label === 'Tareas')) {
     resolvedTabs.push({
       id: 'tareas_ctx',
       label: 'Tareas',

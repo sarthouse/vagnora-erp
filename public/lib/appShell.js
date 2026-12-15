@@ -265,6 +265,7 @@ export function mountAppShell(targetEl = document.body) {
   targetEl.innerHTML = `
     <header class="topbar">
       <div class="topbar-inner navbar-inner">
+        <div class="navbar-left">
         <button type="button" id="btn-toggle-sidebar" class="drawer-toggle" aria-label="Alternar menú">☰</button>
         <div class="navbar-module-wrap">
           <button type="button" id="navbar-module-btn" class="navbar-module-btn" aria-haspopup="true" aria-expanded="false" title="Cambiar de módulo">
@@ -275,6 +276,7 @@ export function mountAppShell(targetEl = document.body) {
           </div>
         </div>
         <nav class="navbar-screens" id="navbar-screens" aria-label="Pantallas del módulo"></nav>
+        </div>
         <a href="/" data-link class="brand brand-center" title="Ir al Dashboard" aria-label="Ir al Dashboard">
           <div class="brand-icon">
             <img src="/favicon.svg" alt="VG" width="34" height="34" />
@@ -396,6 +398,28 @@ function initScanMode() {
     const code = String(rawCode || '').trim();
     if (!code) return;
     const q = code.toLowerCase();
+    // Remitos impresos: payload unificado S<CUIT>-<NÚMERO>-<FECHA> (y legado S-<número>)
+    const remitoBc = /^S(?:(\d{11})-)?([A-Za-z]+\d+)(?:-(\d{8}))?$/.exec(code);
+    const remitoBcLegacy = remitoBc ? null : /^S-(.+)$/.exec(code);
+    if (remitoBc || remitoBcLegacy) {
+      const numBc = remitoBc ? remitoBc[2] : remitoBcLegacy[1];
+      const fechaBc = remitoBc ? (remitoBc[3] || '') : '';
+      const normNum = (v) => String(v || '').replace(/[^A-Za-z0-9]/g, '').toUpperCase();
+      const resOp = await api(`/api/operaciones-stock?search=${encodeURIComponent(numBc)}&pageSize=6`).catch(() => null);
+      const itemsOp = Array.isArray(resOp) ? resOp : (resOp?.items || []);
+      const hitOp = itemsOp.find(o =>
+        normNum(o.numero) === normNum(numBc)
+        && (!fechaBc || String(o.fecha || '').replace(/\D/g, '') === fechaBc));
+      if (hitOp) {
+        showResult(`Operación ${hitOp.numero}`, true);
+        setOpen(false);
+        navigate(`/operaciones-stock/${hitOp.id}`);
+      } else {
+        showResult(`Operación no encontrada: ${code}`, false);
+        if (!panel.hidden) { input.value = ''; input.focus(); }
+      }
+      return;
+    }
     // Comprobantes impresos: payload único V/C + CUIT + PV + número + fecha
     const docBc = /^([VCPK])(?:(\d{11})-)?(\d{4})-(\d{8})(?:-(\d{8}))?$/.exec(code);
     if (docBc) {

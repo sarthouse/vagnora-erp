@@ -420,6 +420,13 @@ export function renderDataTable(container, {
 
   let sortColIdx = container.__veSortColIdx ?? -1;
   let sortDir = container.__veSortDir ?? 1;
+  if (sortColIdx < 0 && prefs.sortColId) {
+    const idxPref = columns.findIndex((c, i) => getColId(c, i) === prefs.sortColId);
+    if (idxPref >= 0) {
+      sortColIdx = idxPref;
+      sortDir = prefs.sortDir === -1 ? -1 : 1;
+    }
+  }
   let currentPage = container.__vePage ?? 1;
   let currentPageSize = container.__vePageSize !== undefined ? container.__vePageSize : pageSize;
   let activeGroupBy = container.__veGroupBy !== undefined
@@ -630,7 +637,7 @@ export function renderDataTable(container, {
                   c.width !== undefined ? `data-ve-width="${esc(typeof c.width === 'number' ? `${c.width}px` : c.width)}"` : '',
                   c.minWidth !== undefined ? `data-ve-minwidth="${esc(typeof c.minWidth === 'number' ? `${c.minWidth}px` : c.minWidth)}"` : '',
                 ].filter(Boolean).join(' ');
-                return `<th class="${cls}" data-col-id="${esc(colId)}" data-col-label="${esc(c.label)}" ${widthAttrs} ${canSort ? `data-ve-sort="${idx}" aria-label="Ordenar por ${esc(c.label)}"` : ''}>${c.help ? `<span class="ve-th-help" data-help="${esc(c.help)}" tabindex="0">${esc(c.label)}</span>` : esc(c.label)}${arrow ? `<span class="ve-sort-ind">${arrow}</span>` : ''}${canResize ? `<span class="ve-col-resizer" data-ve-resize="${esc(colId)}" aria-hidden="true"></span>` : ''}</th>`;
+                return `<th class="${cls}" data-col-id="${esc(colId)}" data-col-label="${esc(c.label)}" ${widthAttrs} ${canSort ? `data-ve-sort="${idx}" tabindex="0" role="button" aria-label="Ordenar por ${esc(c.label)}" aria-sort="${activeSort ? (sortDir === 1 ? 'ascending' : 'descending') : 'none'}" title="Ordenar por ${esc(c.label)}"` : ''}>${c.help ? `<span class="ve-th-help" data-help="${esc(c.help)}" tabindex="0">${esc(c.label)}</span>` : esc(c.label)}${arrow ? `<span class="ve-sort-ind">${arrow}</span>` : ''}${canResize ? `<span class="ve-col-resizer" data-ve-resize="${esc(colId)}" aria-hidden="true"></span>` : ''}</th>`;
               }).join('')}
               ${showColPicker ? renderColPickerThHtml() : ''}
             </tr>
@@ -697,24 +704,36 @@ export function renderDataTable(container, {
       });
     };
 
+    const toggleOrden = (idx) => {
+      if (sortColIdx === idx) {
+        if (sortDir === 1) sortDir = -1;
+        else { sortColIdx = -1; sortDir = 1; }
+      } else {
+        sortColIdx = idx;
+        sortDir = 1;
+      }
+      container.__veSortColIdx = sortColIdx;
+      container.__veSortDir = sortDir;
+      savePrefs({
+        ...loadPrefs(),
+        sortColId: sortColIdx >= 0 ? getColId(columns[sortColIdx], sortColIdx) : null,
+        sortDir,
+      });
+      if (serverSide && typeof onPageChange === 'function') {
+        currentPage = 1;
+        emitServerPage();
+        return;
+      }
+      drawTable();
+    };
+
     container.querySelectorAll('[data-ve-sort]').forEach(th => {
-      th.addEventListener('click', () => {
-        const idx = Number(th.dataset.veSort);
-        if (sortColIdx === idx) {
-          if (sortDir === 1) sortDir = -1;
-          else { sortColIdx = -1; sortDir = 1; }
-        } else {
-          sortColIdx = idx;
-          sortDir = 1;
+      th.addEventListener('click', () => toggleOrden(Number(th.dataset.veSort)));
+      th.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter' || e.key === ' ') {
+          e.preventDefault();
+          toggleOrden(Number(th.dataset.veSort));
         }
-        container.__veSortColIdx = sortColIdx;
-        container.__veSortDir = sortDir;
-        if (serverSide && typeof onPageChange === 'function') {
-          currentPage = 1;
-          emitServerPage();
-          return;
-        }
-        drawTable();
       });
     });
 

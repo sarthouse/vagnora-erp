@@ -425,17 +425,29 @@ button.topbar-empresa-select {
 
 /* ═══ NAVBAR HORIZONTAL (desktop): módulo + pantallas a la derecha ═══ */
 .navbar-inner {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  align-items: center;
   flex-wrap: nowrap;
   gap: 10px;
   padding: 8px 12px;
 }
 
+.navbar-left {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.navbar-actions {
+  justify-self: end;
+}
+
 .topbar .brand .subtitle { display: none; }
 
 .brand-center {
-  position: absolute;
-  left: 50%;
-  transform: translateX(-50%);
+  justify-self: center;
 }
 
 .drawer-toggle { display: none; }
