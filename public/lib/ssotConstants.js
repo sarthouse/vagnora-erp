@@ -257,6 +257,12 @@ export const TIPOS_LINEA_COMERCIAL = Object.freeze({
 export const DOMINIOS_COMERCIALES = Object.freeze({
   VENTAS: 'ventas',
   COMPRAS: 'compras',
+  INVENTARIO: 'inventario',
+  PRODUCCION: 'produccion',
+  TESORERIA: 'tesoreria',
+  CONTABILIDAD: 'contabilidad',
+  RRHH: 'rrhh',
+  GENERAL: 'general',
 });
 
 export const AMBITOS_IMPUESTO = Object.freeze({

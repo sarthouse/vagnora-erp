@@ -97,7 +97,7 @@ const router = createRouter()
 
   .get('/api/secuencias/siguiente', ({ query }) => {
     const pv = query.get('pv') ?? query.get('punto_venta');
-    return configSvc.getNextNumeroDocumento(query.get('tipo') || 'venta', pv, { code: query.get('code') || null });
+    return configSvc.getNextNumeroDocumento(query.get('tipo') || '', pv, { code: query.get('code') || null });
   })
   .get('/api/config/tipos-comprobante', ({ query }) => configSvc.listTiposComprobante({
     activo: query.get('activo') ?? undefined,

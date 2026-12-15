@@ -344,7 +344,7 @@ export async function renderOperacionStockFormView({ mode = 'operacion' } = {}) 
     api('/api/stock-quants'),
     api('/api/contactos'),
     api('/api/puntos-venta'),
-    api('/api/secuencias/siguiente?tipo=remito'),
+    api('/api/secuencias/siguiente?tipo=operacion_stock'),
     api('/api/ventas/envios').catch(loadFailed([])),
   ]);
   const proveedoresTransporte = (contactos || []).filter(c => Number(c.es_proveedor) === 1);
@@ -454,7 +454,7 @@ export async function renderOperacionStockFormView({ mode = 'operacion' } = {}) 
                 <div class="ve-doc-field-ctrl"><select name="punto_venta" id="op-rem-pv">${renderPuntoVentaOptions(puntosVenta, nextRemitoSeq?.punto_venta)}</select></div>
               </div>
               <div class="ve-doc-field">
-                <label class="ve-doc-field-label">Número</label>
+                <label class="ve-doc-field-label">Número<span class="field-help-icon" data-help="Número sugerido. El definitivo se asigna recién al guardar." tabindex="0" role="note" aria-label="Ayuda">?</span></label>
                 <div class="ve-doc-field-ctrl"><input type="text" id="op-numero" name="numero" value="${esc(formState.numero || '')}" placeholder="Automático" /></div>
               </div>
             ` : ''}
@@ -631,7 +631,7 @@ export async function renderOperacionStockFormView({ mode = 'operacion' } = {}) 
     }
 
     if (t === 'traslado') {
-      bindPuntoVentaSeq(root.querySelector('#op-rem-pv'), root.querySelector('#op-numero'), 'remito', api);
+      bindPuntoVentaSeq(root.querySelector('#op-rem-pv'), root.querySelector('#op-numero'), 'operacion_stock', api);
     }
     bindNumeroPadding(root.querySelector('#op-numero'), () => ({
       pvDefault: root.querySelector('#op-rem-pv')?.value || 1,

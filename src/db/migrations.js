@@ -617,6 +617,37 @@ export function consolidarSecuenciasCanonicas(db) {
   return consolidadas;
 }
 
+// Control permanente de la Fase 4: el siguiente_numero de cada fila canónica
+// debe superar todo lo ya emitido para su tipo y PV. Devuelve los desvíos;
+// una base sana devuelve lista vacía. No corrige nada.
+export function verificarConsolidacionSecuencias(db) {
+  const desvios = [];
+  const empresas = db.prepare('SELECT id FROM empresas').all();
+  const tipos = db.prepare("SELECT code FROM tipos_comprobante WHERE activo != 0 AND COALESCE(usa_ventas, 1) != 0").all();
+  for (const emp of empresas) {
+    const empresaId = Number(emp.id);
+    const pvs = db.prepare("SELECT id, numero FROM puntos_venta WHERE empresa_id = ? AND activo != 0 ORDER BY numero ASC").all(empresaId);
+    const filasSeq = db.prepare("SELECT codigo, punto_venta_id, siguiente_numero, activo FROM secuencias WHERE empresa_id = ?").all(empresaId);
+    for (const tc of tipos) {
+      for (const pv of pvs) {
+        const fila = filasSeq.find(s => s.codigo === `cbte:${tc.code}` && Number(s.punto_venta_id || 0) === Number(pv.id) && Number(s.activo) !== 0) || null;
+        const maxEmitido = maxEmitidoVentasSeq(db, empresaId, tc.code, Number(pv.numero));
+        if (!fila) {
+          desvios.push({ empresa_id: empresaId, codigo: `cbte:${tc.code}`, punto_venta_id: pv.id, siguiente_numero: null, max_emitido: maxEmitido });
+        } else if (Number(fila.siguiente_numero || 0) <= maxEmitido) {
+          desvios.push({ empresa_id: empresaId, codigo: `cbte:${tc.code}`, punto_venta_id: pv.id, siguiente_numero: Number(fila.siguiente_numero || 0), max_emitido: maxEmitido });
+        }
+      }
+    }
+    const filaOp = filasSeq.find(s => s.codigo === 'operacion_stock' && !s.punto_venta_id && Number(s.activo) !== 0) || null;
+    const maxOp = maxEmitidoOperacionesSeq(db, empresaId);
+    if (!filaOp || Number(filaOp.siguiente_numero || 0) <= maxOp) {
+      desvios.push({ empresa_id: empresaId, codigo: 'operacion_stock', punto_venta_id: null, siguiente_numero: filaOp ? Number(filaOp.siguiente_numero || 0) : null, max_emitido: maxOp });
+    }
+  }
+  return desvios;
+}
+
 export function runPostSchemaMigrations(db) {
   migrateMultiEmpresaLegacy(db);
   migrateCompositeUniqueTables(db);

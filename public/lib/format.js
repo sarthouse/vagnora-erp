@@ -181,11 +181,13 @@ export function renderPuntoVentaOptions(puntosVenta = [], selectedNum = null) {
   }).join('');
 }
 
-export function bindPuntoVentaSeq(pvSelectEl, numInputEl, tipo, apiFn) {
+export function bindPuntoVentaSeq(pvSelectEl, numInputEl, tipo, apiFn, codeOrGetter = null) {
   if (!pvSelectEl || !numInputEl) return;
   pvSelectEl.addEventListener('change', async () => {
     try {
-      const res = await apiFn(`/api/secuencias/siguiente?tipo=${encodeURIComponent(tipo)}&pv=${encodeURIComponent(pvSelectEl.value)}`);
+      const codeVal = typeof codeOrGetter === 'function' ? codeOrGetter() : codeOrGetter;
+      const codeQs = codeVal ? `&code=${encodeURIComponent(codeVal)}` : '';
+      const res = await apiFn(`/api/secuencias/siguiente?tipo=${encodeURIComponent(tipo)}&pv=${encodeURIComponent(pvSelectEl.value)}${codeQs}`);
       if (res) {
         if (res.prefijo !== undefined) numInputEl.dataset.seqPrefijo = res.prefijo || '';
         if (res.sufijo !== undefined) numInputEl.dataset.seqSufijo = res.sufijo || '';

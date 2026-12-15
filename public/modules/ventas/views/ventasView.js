@@ -374,7 +374,7 @@ export async function renderVentaFormView({ id } = {}) {
     api('/api/productos?se_vende=1'),
     api('/api/empresa'),
     api('/api/puntos-venta'),
-    !isEdit ? api('/api/secuencias/siguiente?tipo=venta') : Promise.resolve(null),
+    !isEdit ? api('/api/secuencias/siguiente?code=FA-A') : Promise.resolve(null),
     isEdit ? api(`/api/ventas/${id}`) : Promise.resolve(null),
     api('/api/impuestos?aplica_a=ventas&solo_activos=1').catch(loadFailed([])),
     api('/api/ubicaciones').catch(loadFailed([])),
@@ -587,7 +587,7 @@ export async function renderVentaFormView({ id } = {}) {
               </div>
             </div>
             <div class="ve-doc-field">
-              <span class="ve-doc-field-label">Número</span>
+              <span class="ve-doc-field-label">Número<span class="field-help-icon" data-help="Número sugerido. El definitivo se asigna recién al guardar." tabindex="0" role="note" aria-label="Ayuda">?</span></span>
               <div class="ve-doc-field-ctrl"><input type="text" name="numero" id="vta-num" value="${esc(v.numero || '')}" /></div>
             </div>
             <div class="ve-doc-field">
@@ -1228,7 +1228,7 @@ export async function renderVentaFormView({ id } = {}) {
           },
         });
 
-        if (!isEdit) bindPuntoVentaSeq(root.querySelector('#vta-pv'), root.querySelector('#vta-num'), 'venta', api);
+        if (!isEdit) bindPuntoVentaSeq(root.querySelector('#vta-pv'), root.querySelector('#vta-num'), 'venta', api, () => v.tipo_comprobante);
         bindNumeroPadding(root.querySelector('#vta-num'), () => ({
           padding: nextSeq?.padding || 8,
           prefijo: nextSeq?.prefijo || '',

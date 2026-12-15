@@ -210,7 +210,7 @@ describe('Flujo integral OOP & Partida Doble (Base limpia)', () => {
         || seqs.find(s => s.codigo === 'cbte:FA-A');
       assert.ok(ventaSeq, 'debe existir la fila canónica cbte:FA-A');
       configSvc.updateSecuencia(ventaSeq.id, { prefijo: 'FB', sufijo: '-AR', padding: 6, siguiente_numero: 42 });
-      const nextNum = configSvc.getNextNumeroDocumento('venta', 1);
+      const nextNum = configSvc.getNextNumeroDocumento('venta', 1, { code: 'FA-A' });
       assert.equal(nextNum.numero, 'FB 0001-000042-AR');
       assert.equal(nextNum.dominio, 'ventas');
 
