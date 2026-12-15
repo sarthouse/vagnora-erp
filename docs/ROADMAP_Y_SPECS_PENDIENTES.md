@@ -146,9 +146,12 @@ Los flujos centrales están correctos y completos en estructura: cobros/pagos co
 3. **Pantalla de cartera/cobranza:** el aging ya se calcula en el cuadre de cuentas corrientes; falta la vista accionable por contacto (vencidas, días de mora, promesa de pago) con acceso directo a registrar el cobro/pago desde cada deuda.
 4. **Proyecciones recurrentes:** generación automática periódica de eventos del flujo proyectado (sueldos, impuestos, servicios) en vez de carga manual; hoy solo entran por proyección manual.
 5. **Cortes mensuales y centros de costo:** bloqueo de asientos por período mensual (hoy solo cierre de ejercicio) y análisis por centro de costo/segmento en el plan de cuentas (campo + reportes), con presupuesto contable anual como fase siguiente.
+6. **Cuenta de tesorería por cuenta de Mercado Pago, cerrada desde la integración:** `mp_config.cuenta_tesoreria_id` ya existe y se usa en cobro, gasto, extracto y factura mensual. Falta: alta de la billetera desde la configuración de MP con nombre, tipo `billetera` y cuenta contable elegida; validación al guardar (cuenta activa, tipo billetera, misma empresa) y filtro del selector; subcuenta transitoria de comisiones por cada cuenta MP bajo `1.1.09` para que la factura de una cuenta no cancele comisiones de otra; desambiguar el uso de `5.2.10` entre comisiones de canales y publicidad.
+7. **Mayor por cuenta de tesorería:** `asiento_lineas.cuenta_id` ya registra la cuenta de tesorería de cada línea, así que el mayor por cuenta se puede filtrar y exportar sin PDFs separados de cobros, pagos y movimientos.
 
 ### Criterios de aceptación
 - Cada ítem con test de regresión del flujo (imputación automática reversible, scoring sin falsos positivos sobre el match exacto actual, aging cuadrado contra el cuadre existente).
+- Ítems 6 y 7 con tests de regresión: cobro MP exige billetera vinculada válida y cancela solo su propia subcuenta transitoria; mayor por cuenta de tesorería cuadrado contra el saldo de la cuenta.
 - Ningún cambio altera los saldos históricos: los ajustes son aditivos y reversibles vía anulación.
 
 ---
@@ -167,3 +170,228 @@ Expansiones posibles, por prioridad:
 4. **Adjuntos generados al vuelo:** PDF de venta/compra/orden adjunto sin persistirlo antes como adjunto (buffer directo al MIME), además de los archivos ya guardados en el servidor.
 5. **Firma y remitente por usuario:** firma personal del usuario logueado con prioridad sobre la predeterminada de la empresa, y remitente (`from`) elegible por envío cuando el SMTP lo permite.
 6. **Bandeja de entrada (IMAP) — solo si se pide:** lectura de respuestas y rebotes con un cliente IMAP propio sin dependencias; esfuerzo mayor y superficie nueva, queda como decisión separada.
+
+---
+
+## 11. Paquetes por proveedor y múltiplo de compra — [PENDIENTE DE IMPLEMENTAR]
+
+Hoy `producto_proveedores` ya resuelve precio por escalas de `cantidad_minima` y guarda `multiplo_compra`, y las pantallas de Compras y Órdenes de Compra normalizan la cantidad al elegir el producto. El backend no valida nada, no hay presentación en paquetes y la ficha de plantilla no expone la columna de múltiplo.
+
+Alcance decidido:
+
+1. **Paquete por proveedor, con varias presentaciones:** tabla hija de la tarifa de proveedor con denominación (caja, rollo, pack), cantidad de unidades base por paquete y precio cargado **por paquete**. La tarifa sigue resolviendo por escalas; el precio por unidad de la línea se deriva del precio por paquete.
+2. **Snapshot en la línea:** cantidad por paquete, factor aplicado, precio de tarifa y referencia a la presentación quedan guardados en `compra_lineas` y `orden_compra_lineas`.
+3. **Normalización silenciosa en backend:** al crear, editar y confirmar compras y órdenes de compra, la cantidad se ajusta al mínimo y al múltiplo de la tarifa aplicable sin error, igual que hoy hace la pantalla. Quedan exentas las notas de crédito, las compras internas de taller/facón y los comprobantes recibidos de AFIP, que no cargan productos.
+4. **Recepción y costo:** al recibir, el stock ingresa en unidades base usando el factor del snapshot de la línea, y el último costo del producto se calcula por unidad base.
+5. **Generadores automáticos:** MRP y venta con faltante dejan de mirar solo `productos.minimo_compra` y pasan a resolver mínimo, múltiplo y presentación contra la tarifa del proveedor.
+6. **Pantallas:** columna de múltiplo y presentaciones en la ficha de plantilla; re-resolución de precio, mínimo y múltiplo al cambiar el proveedor o la cantidad en Compras y Órdenes de Compra, con hidratación en borradores guardados.
+7. **Extensión a ventas y operaciones, desactivable:** la misma presentación puede usarse al vender y al mover stock, pero como opción de configuración apagable por empresa. Apagada, el sistema se comporta como hoy.
+
+### Criterios de aceptación
+- Tarifa con dos presentaciones (por ejemplo caja de 12 y caja de 24) resuelve precio por unidad correcto para cada una y la línea guarda su snapshot.
+- Compra y orden de compra creadas por API con cantidad fuera de múltiplo quedan normalizadas en silencio; la nota de crédito conserva la cantidad original.
+- Recepción de paquetes ingresa stock en unidades base y el costo unitario en el producto no se contamina con el precio por paquete.
+- Con la opción de ventas apagada, vender y operar stock no cambia ningún comportamiento actual.
+
+---
+
+## 12. Motor PDF declarativo y rutas `/pdf` unificadas — [PENDIENTE DE IMPLEMENTAR]
+
+### Diagnóstico
+
+Hoy imprimir funciona por tres caminos incompatibles según el documento: rutas GET por id bajo `/api/print` (venta y compra), endpoints POST que reciben el documento armado en pantalla (`venta-pdf`, `tesoreria-pdf`, `orden-compra-pdf`, `presupuesto-pdf`, `orden-pdf`, `remito-pdf`, reportes), y rutas GET sueltas fuera de `/api/print` (recetas, liquidación, contratos, documentos, certificado de retención). Encima, cada generador dibuja con coordenadas absolutas y cursores propios, con los errores repetidos de solapamiento, pisos desparejos entre documentos y pies que invaden el contenido. La solución tiene dos patas inseparables: una sola regla de rutas y un solo constructor declarativo de documentos sobre el renderer actual, sin dependencias nuevas.
+
+### Principio 1 — Toda ruta lleva la identidad del objeto en el path
+
+Todo lo que se imprime es un objeto del sistema con id, o un reporte sobre un objeto con id, o un reporte de período. No hay cuarta categoría:
+
+- **Documentos-entidad:** el PDF es el documento guardado. Ruta: `GET /api/print/{recurso}/:id/pdf`. El servidor lee la fila de la DB y arma el documento; el frontend solo abre la ruta en pestaña nueva.
+- **Reportes sobre una entidad:** el PDF es la vista imprimible de un objeto. Ruta: `GET /api/print/{reporte}/:{entidadId}/pdf` más la query de filtros secundarios. El libro mayor es de una cuenta, la cuenta corriente es de un contacto, los códigos internos son de una hoja: en los tres casos el id de la entidad va en el path y las fechas quedan en la query.
+- **Reportes de período o de conjunto:** no existe una fila que los represente, porque no son objetos guardados sino el resultado de una consulta sobre un rango o sobre todo el stock. Inventarles un id de fila por generación no les da identidad: el mismo balance de diciembre pedido dos veces es el mismo reporte. Su identidad canónica es el período, y la ruta es `GET /api/print/{reporte}/pdf?periodo=AAAA-MM`. La URL con la query es reproducible y compartible: dos aperturas de la misma URL son el mismo documento. Si en el futuro se quiere auditar cada emisión (quién imprimió qué balance y cuándo), eso es una función separada —un registro de emisiones— y no se acopla a la generación del PDF.
+
+El borrador sin guardar no se imprime hasta guardar: venta, compra y orden ya persisten borrador con id, así que la ruta por id sirve para borrador y confirmado por igual y la pantalla pide guardar primero si todavía no hay id.
+
+### Mapa completo de rutas
+
+| Hoy | Destino |
+|---|---|
+| `POST /api/print/venta-pdf` | `GET /api/print/venta/:id/pdf` (ya existe; migrar el servicio) |
+| `POST /api/print/compra-pdf` | `GET /api/print/compra/:id/pdf` (ya existe; migrar el servicio) |
+| `POST /api/print/orden-compra-pdf` | `GET /api/print/orden-compra/:id/pdf` |
+| `POST /api/print/tesoreria-pdf` | `GET /api/print/cobro/:id/pdf` y `/api/print/pago/:id/pdf` |
+| `POST /api/print/remito-pdf` | `GET /api/print/remito/:operacionId/pdf` (el remito nace de la operación de stock) |
+| `POST /api/print/presupuesto-pdf` | `GET /api/print/presupuesto/:id/pdf` |
+| `POST /api/print/orden-pdf` | `GET /api/print/orden-produccion/:id/pdf` |
+| sin PDF | `GET /api/print/pedido/:id/pdf` (nuevo) |
+| `GET /api/recetas/:id/pdf` | `GET /api/print/receta/:id/pdf` |
+| `GET /api/nomina/liquidaciones/:id/pdf` y `recibos-pdf` | `GET /api/print/liquidacion/:id/pdf` con `?recibo_id=` opcional |
+| `GET /api/contratos/:id/pdf` | `GET /api/print/contrato/:id/pdf` |
+| `GET /api/proyecto-documentos/:id/pdf` | `GET /api/print/documento/:id/pdf` |
+| `GET /api/tesoreria/pagos/:pagoId/retencion/:retId/pdf` | `GET /api/print/certificado-retencion/:retId/pdf` |
+| `POST /api/print/libro-mayor-pdf` | `GET /api/print/libro-mayor/:cuentaId/pdf?desde=&hasta=` |
+| `POST /api/print/cuenta-corriente-pdf` | `GET /api/print/cuenta-corriente/:contactoId/pdf?desde=&hasta=` |
+| `POST /api/print/codigos-interno` | `GET /api/print/codigos-interno/:hojaId/pdf` |
+| `POST /api/print/balance-pdf` | `GET /api/print/balance/pdf?periodo=AAAA-MM` |
+| `POST /api/print/estado-resultados-pdf` | `GET /api/print/estado-resultados/pdf?periodo=AAAA-MM` |
+| `POST /api/print/existencias-pdf` | `GET /api/print/existencias/pdf` con los filtros actuales por query |
+
+El spool de etiquetas térmicas queda fuera de la regla: no es un documento, es una cola de impresión inmediata.
+
+### Principio 2 — Un solo constructor declarativo
+
+Cada servicio deja de dibujar y pasa a devolver el documento como datos puros:
+
+```js
+{
+  formato: 'A4' | 'A5' | 'ticket80' | 'ticket58',
+  copias: ['ORIGINAL'],
+  encabezado: { tipo: 'fiscal', titulo, numero, fecha, extraLineas } // letra/código/leyenda resueltos por el helper único: oficial con CAE o X/099
+             | { tipo: 'empresa' } | null,
+  contraparte: { rotulo, nombre, datos: [...] },
+  bloques: [
+    { tipo: 'tabla', columnas: [{ clave, label, ancho, align, formato, total }], filas },
+    { tipo: 'texto', texto, size, bold, color },
+    { tipo: 'seccion', titulo, lineas: [{ label, valor }] },
+    { tipo: 'totales', lineas: [{ label, monto }], total: { label, monto } },
+    { tipo: 'notaFiscal', cae, vencimiento, qr, cai },
+    { tipo: 'firmas', izquierda, derecha },
+  ],
+  codigoBarras: 'V2038449379587-0001-00000022-20261215', // payload único buscable, o formato AFIP cuando hay CAE
+  anulado: false, // el renderer lo estampa al final del documento según el estado actual del registro
+}
+```
+
+El renderer (`core/print/declarativo.js`) aplica la plantilla de página: banda de copias, encabezado compartido, **zona de contenido con piso reservado** para totales, firmas y código de barras, y pie sellado centrado fuera de esa zona. Cada bloque devuelve la nueva `y` según su alto real y la paginación corta entre renglones repitiendo el encabezado de tabla: pisar el bloque siguiente o el pie es imposible por construcción, y todos los documentos cierran en la misma zona inferior. El constructor de bajo nivel (`pdfBuilder.js`, milímetros) queda como renderer de primitivas; no se suma ninguna dependencia.
+
+### Código de barras declarativo
+
+El código de barras es un campo más del documento (`codigoBarras`), declarado por el servicio y renderizado por el motor siempre en la zona reservada del pie, con el payload legible debajo. Ningún servicio dibuja barras a mano ni puede invadir el bloque siguiente.
+
+- **Documentos numerados que circulan o se escanean** (venta, ticket, nota de pedido, presupuesto de venta, compra, cobro, pago y pedido): payload único y buscable compuesto por el motor desde el encabezado —prefijo de tipo (`V`, `C`, `K`, `P`, `D`), CUIT emisor (en la compra, el CUIT del proveedor emisor del comprobante), punto de venta, número y fecha— en Code128. El texto legible bajo las barras es el payload completo, no solo el número: lo que se lee es lo que se escanea.
+- **Venta fiscal con CAE:** el payload es el formato AFIP de código de barras (CUIT, fecha, punto de venta, tipo, número, importe, moneda, CAE y vencimiento, con dígito verificador), que convive con el QR fiscal del bloque `notaFiscal`. Sin CAE, la venta usa el payload único interno.
+- **Sin código de barras:** orden de compra, remito (sus códigos escaneables son los de las líneas, para recepción ítem por ítem), presupuesto MRP, orden de producción, receta, liquidación y recibo de haberes, contrato, documento de proyecto, certificado de retención y todos los reportes de consulta. Las etiquetas de códigos internos son el contenido en sí, no un campo del documento.
+- **Escaneo:** el watcher global reconoce los tres formatos —payload único `V/C/K/P/D`, formato AFIP de comprobantes y el EAN legado `779/780`— y resuelve al documento por número y fecha. Los códigos viejos impresos siguen funcionando.
+
+### Nomenclatura única de tablas de ítems
+
+En toda tabla de ítems o movimientos de stock, las columnas son siempre estas, en este orden, con estos rótulos exactos:
+
+1. **Código** — el código del artículo o producto (SKU / código interno). Reemplaza al correlativo «Ítem» que hoy ocupa la primera columna del remito (01, 02, 03…), que no identifica nada. Nunca se deriva del lote.
+2. **Descripción** — nombre del producto más variante o detalle libre de la línea.
+3. **Lote** — exclusivamente el código de lote. Reemplaza al actual «Lote / Código», que mezcla dos conceptos en una celda. Si la línea no lleva lote, la celda va vacía con guion.
+4. **Cantidad** y **U.M.** — siempre separadas.
+5. **Precio u.** y **Subtotal** — solo en documentos con valuación (venta, compra, orden de compra, presupuesto, ticket). Los documentos logísticos internos (remito, orden de producción, pedido) no llevan precios.
+
+El título comercial de la venta interna confirmada sin fiscalizar es solo **NOTA DE PEDIDO** (hoy «NOTA DE PEDIDO / VENTA»): una identidad propia, separada de la factura y del comprobante de venta fiscal. El presupuesto de venta conserva su título PRESUPUESTO.
+
+### Matriz de documentos: encabezado, bloques y firmas
+
+El encabezado es siempre el fiscal compartido (o el de empresa cuando el documento no es comprobante numerado). `firmas` indica si el documento prueba recepción, conformidad o un acto legal y por lo tanto lleva el bloque de firmas.
+
+| Documento | Encabezado | Contraparte | Bloques principales | Firmas | Código de barras |
+|---|---|---|---|---|---|
+| Venta (A4/A5) | Fiscal según reglas de abajo | Cliente: nombre, documento, condición IVA, domicilio | Tabla Código, Descripción, Lote si aplica, Cantidad, U.M., Precio u., Subtotal; totales con discriminación según letra; nota fiscal | No | Sí, payload único |
+| Ticket de venta 80/58 | Ticket según letra resuelta | Cliente simple | Cantidad x Descripción x Precio, totales, nota fiscal corta | No | Sí, payload corto |
+| Nota de pedido | Fiscal X/099 | Cliente | Igual tabla y totales que la venta, sin discriminar IVA | No | Sí |
+| Presupuesto de venta | Fiscal X/099, título PRESUPUESTO | Cliente | Igual que nota de pedido, con validez de la oferta si se carga | No | Sí |
+| Compra | Fiscal según reglas de abajo | Proveedor: nombre, CUIT, condición IVA, domicilio | Tabla igual a venta; totales neto, IVA discriminado solo si la letra lo permite; sección con número de remito del proveedor y condición o plazo de pago | No | Sí, con CUIT del proveedor |
+| Orden de compra | Fiscal X/099 | Proveedor: nombre, CUIT, teléfono y email | Tabla Código, Descripción, Cantidad, U.M., Precio u., Subtotal; total estimado; entrega estimada y estado en la sección del proveedor | Sí: proveedor y recepción | No |
+| Remito | Fiscal: R con CAI vigente o X/099 | Cliente o proveedor según sentido, con origen y destino (nombre y dirección si la ubicación la tiene) | Tabla Código, Descripción, Lote, Cantidad, U.M.; sección de comprobante, motivo, origen y destino; sección de transporte cuando hay datos: transportista, patente, bultos y código de seguimiento | Sí: recibí conforme (firma, aclaración, DNI, fecha) | No |
+| Cobro | Fiscal X/099 | Cliente / pagador | Tabla Cuenta, Medio, Referencia, Importe; con medio cheque se discriminan banco emisor, número y vencimiento; sección de retenciones sufridas si hay; total bruto | Sí: recibí conforme y firma autorizada | Sí |
+| Pago | Fiscal X/099 | Proveedor / beneficiario | Igual que el cobro, espejado, con detalle de cheque si aplica; compra asociada si aplica | Sí: recibí conforme y firma autorizada | Sí |
+| Presupuesto MRP (insumos) | Fiscal X/099, título PRESUPUESTO TÉCNICO | Proveedor por fila, no contraparte única | Tabla Código, Insumo, Categoría, Proveedor, Precio unit., A comprar, Subtotal; totales | No | No |
+| Pedido a taller o depósito | Fiscal X/099 | Taller o depósito destino | Encabezado con número de pedido, solicitante, fecha necesaria y destino; tabla Código, Producto, Lote sugerido, Cantidad requerida, U.M., Cantidad entregada, Estado | Sí: solicitante y entrega | Sí |
+| Orden de producción | Fiscal X/099 | Cliente de la orden si aplica | Encabezado con cliente y fecha prometida; curva de variantes a producir con tela por variante; hoja de ruta (etapa, taller, fechas estimadas, avance, estado); insumos requeridos (código, insumo, categoría, cantidad requerida, stock actual); control de taller | Sí: responsable y conformidad de taller | No |
+| Receta / ficha técnica | Empresa (sin letra fiscal: es una ficha técnica interna, no un comprobante numerado) | Producto y variante | Especificaciones y notas técnicas; secuencia de etapas y procesos (orden, etapa, taller, plazo, costo si se expone); lista de insumos (código, insumo, etapa, variantes, cantidad, UDM, costo, subtotal); desglose de costos por variante | No | No |
+| Liquidación de sueldos | Empresa | Empleados en tabla | Resumen por empleado ordenado por legajo y nombre (agrupable por sector o categoría): legajo, nombre, bruto, descuentos, neto, costo empleador | No (reporte de consulta) | No |
+| Recibo de haberes | Recibo de haberes Ley 20.744 (formato propio, no fiscal) | Empleador y empleado | Composición salarial detallada, neto a percibir, costo total empleador | Sí: empleado y empleador | No |
+| Contrato | Empresa | Partes | Contenido redactado del contrato | Sí: partes | No |
+| Documento de proyecto | Empresa | Proyecto y responsable | Contenido redactado | No, salvo que la plantilla del documento incluya firmas | No |
+| Certificado de retención | Certificado impositivo (formato propio, no fiscal) | Agente de retención y sujeto retenido (con domicilio) | Datos del certificado (número en formato de constancia, fecha, régimen); tabla Impuesto, Jurisdicción, Cód. régimen, Base imponible, Alícuota, Importe retenido | No: es constancia emitida por el sistema | No |
+| Balance de sumas y saldos | Empresa, título del reporte | — | Tabla Código, Cuenta, Debe, Haber, Saldo deudor, Saldo acreedor; totales por columna | No | No |
+| Libro mayor | Empresa, título del reporte y cuenta | Cuenta contable del reporte | Fecha, Asiento (con enlace interno en pantalla), Concepto, Debe, Haber, Saldo acumulado | No | No |
+| Estado de resultados | Empresa, título del reporte | — | Código, Cuenta, Monto agrupado en ingresos y egresos; resultado neto del período destacado | No | No |
+| Cuenta corriente | Empresa, título del reporte | Contacto: nombre, documento, domicilio y contacto | Fecha, Comprobante, Concepto, Debe, Haber, Saldo acumulado | No | No |
+| Existencias | Empresa, título del reporte | — | Código, Producto, Lote, Ubicación, Stock, U.M., Costo unitario, Valorizado | No | No |
+| Códigos internos | Sin encabezado de comprobante: hoja de etiquetas | — | Grilla de etiquetas con código de barras EAN, SKU y nombre por producto | No | El propio contenido |
+
+Regla general de firmas: llevan firma los documentos que prueban una recepción o un acto entre partes (remito, cobro, pago, orden de compra, orden de producción en su control de taller, pedido en su entrega, recibo de haberes y contrato). No llevan los comprobantes fiscales ni comerciales unilaterales (venta, compra, nota de pedido, presupuestos), las fichas técnicas (receta) ni ningún reporte de consulta.
+
+### Reglas fiscales y tipos de comprobantes
+
+La letra, el código y la leyenda se resuelven en un solo helper compartido por venta, compra, remito y ticket. Nunca por servicio.
+
+- **Comprobante fiscal electrónico (con CAE vigente):** letra oficial según el tipo —A, B, C, M o E—, código AFIP por clase (factura, nota de débito, nota de crédito: A 001/002/003, B 006/007/008, C 011/012/013, M 051/052/053, E 019/020/021), leyenda «COMPROBANTE FISCAL». El bloque `notaFiscal` renderiza CAE, vencimiento y QR AFIP (solo en ventas emitidas por el sistema; en compras recibidas se muestran CAE y vencimiento del proveedor, sin regenerar QR).
+- **Discriminación de IVA:** solo con letra A o M (responsable inscripto emisor o receptor facturando a responsable). Con B, C o E, los totales no discriminan neto e IVA: el total las incluye y la leyenda de régimen que ya existe se mantiene. En compras recibidas rige la misma regla según la letra del comprobante del proveedor.
+- **CAI (resguardo manual):** solo ventas con CAI vigente cargado. La letra sigue la regla de mapeo de tipos, pero el bloque muestra CAI y vencimiento en lugar de CAE, con la constancia de resguardo manual, y no lleva QR.
+- **No fiscal (todo lo demás):** sin CAE ni CAI vigente, o tipo interno (INT), borrador, presupuesto, nota de pedido, remito interno, orden de compra, cobro, pago y todo documento de producción. Siempre letra **X**, código **099** y leyenda **«DOCUMENTO NO VÁLIDO COMO FACTURA»**, sin QR, sin CAE y sin discriminación de IVA en los totales (los impuestos de una nota de pedido se muestran como detalle informativo, no como crédito o débito fiscal).
+- **Remito:** letra **R** con CAI vigente y código de remito; sin CAI, X/099. Nunca una letra de factura.
+- **Presupuesto y nota de pedido de venta:** nunca llevan letra oficial. La nota de pedido es la venta interna confirmada sin emitir factura; el presupuesto es la propuesta comercial previa, con su validez si se cargó. Ambos X/099.
+- **Ticket:** aplica exactamente la misma resolución de letra que la hoja de venta de esa venta (fiscal con CAE, o X interno); solo cambia el formato y el payload corto del código de barras.
+
+### Impacto en reportes y trazabilidad
+
+- **Existencias:** la separación Código/Lote se refleja tal cual: Código es el SKU del producto y Lote es el lote del quant valorizado. Ningún reporte vuelve a mezclarlos en una celda. La valorización por costo de lote no cambia.
+- **Libro mayor:** no usa códigos de producto. El impacto ya quedó resuelto del lado contable: cada cuenta de tesorería lleva su subcuenta propia y el mayor filtra por cuenta del plan, así que el dinero de cada banco o billetera se lee en su subcuenta sin mezclar.
+- **Cuenta corriente:** sin impacto. Es por contacto y sus columnas no llevan artículos.
+- **Trazabilidad de stock:** el remito y la orden de producción son las dos caras del mismo movimiento y deben leerse en espejo: el remito muestra Código y Lote efectivos de cada línea de la operación (origen y destino), y la orden muestra el Código del insumo con la cantidad requerida contra el stock actual como plan. El lote realmente consumido o recibido en un taller no está en la orden: está en el remito de envío y recepción de esa etapa. Por eso el pedido lleva Lote sugerido y el remito lleva el lote efectivo: el plan sugiere por FEFO, el movimiento concrete es el que queda en el remito y en los quants.
+- **Datos:** las líneas de operación, remito y orden ya guardan producto y lote por separado; el código de producto se resuelve por el SKU vigente al imprimir. En líneas históricas sin producto, la columna Código va con guion y nunca se completa desde el lote.
+
+### Decisiones cerradas en la revisión
+
+**Fuente de datos del PDF: snapshot congelado al confirmar**
+
+- El PDF se genera siempre on the fly desde la DB, pero los documentos confirmados leen sus datos históricos congelados, nunca los maestros vivos: si el cliente cambia de domicilio o el precio se actualiza, la reimpresión de una venta confirmada muestra lo que se emitió.
+- Cada documento que se confirma guarda un `snapshot_json` con todos los campos que imprime: emisor (razón social, fantasía, CUIT, IIBB, inicio de actividades, domicilio, condición frente al IVA, teléfono, email), contraparte (nombre, documento, condición, domicilio, teléfono, email), líneas completas (código, descripción, lote, cantidad, UDM, precio, subtotal e impuestos por línea), totales ya calculados, datos fiscales (letra, código, punto de venta, número, CAE o CAI con vencimientos) y condiciones propias (plazo de pago, transporte, detalle de cheque).
+- El snapshot se escribe una sola vez en la transición a confirmado (venta, compra, cobro, pago, operación de stock del remito, pedido al entregar, orden al cerrar, liquidación al cerrar) y nunca se actualiza. El borrador sin confirmar imprime desde los datos vivos, por eso se guarda antes de imprimir.
+- Documentos históricos confirmados sin snapshot: la migración de cada fase puebla el `snapshot_json` desde los datos actuales al momento del deploy; en adelante queda congelado.
+- **ANULADO es dinámico:** no forma parte del snapshot. Si el estado actual del registro es anulado o revertido, el renderer estampa ANULADO al final del documento, después de todos los bloques. Una reversión posterior se refleja en la próxima impresión sin tocar el snapshot.
+
+**Información adoptada por documento**
+
+- Remito: datos de transporte en la operación de stock (transportista, patente, bultos y código de seguimiento del transportista), impresos en su sección cuando existen. Origen y destino muestran nombre y dirección cuando la ubicación la tiene.
+- Orden de compra: teléfono y email del proveedor en la contraparte.
+- Compra: número de remito del proveedor y condición o plazo de pago como sección propia.
+- Cobro y pago con cheque: discriminación del cheque (banco emisor, número, vencimiento) en la tabla.
+- Pedido: se modela como objeto con número, solicitante, fecha necesaria y destino antes de su PDF.
+- Orden de producción: cliente y fecha prometida en el encabezado, tela por variante en la curva.
+- Receta: rendimiento o cantidad base, merma y marca de versión vigente en especificaciones.
+- Liquidación: orden por legajo y nombre, agrupación opcional por sector o categoría.
+- Certificado de retención: número con formato de constancia y domicilio del sujeto.
+- Reportes: moneda ARS en esta unificación (la venta en moneda extranjera y la letra E se resuelven en el borde técnico de abajo); órdenes por defecto: existencias por producto y lote, libro mayor cronológico, balance por código de cuenta.
+
+**Reglas transversales adoptadas**
+
+- Copias: ORIGINAL/DUPLICADO/TRIPLICADO solo en documentos papel de intercambio (remito y recibos); el resto siempre ORIGINAL.
+- Bordes técnicos según lo propuesto: la nota de crédito y débito referencia al comprobante original desde el bloque fiscal; la moneda extranjera se refleja en totales y en el código AFIP; los bloques no partibles y el encabezado repetido son comportamiento del renderer; guion uniforme para toda celda sin dato; el ticket conserva su plantilla propia de ancho fijo dentro del mismo constructor.
+- Con CAE, el código de barras de la venta es el formato AFIP; el QR fiscal convive en el bloque de nota fiscal.
+
+### Decisiones menores abiertas (no bloquean la Fase 1)
+
+- Homologación: propuesta por defecto, extender la marca de entorno de pruebas a todo comprobante fiscal electrónico, no solo a la venta.
+- Nombre de archivo: convención única `{Recurso}_{numero}.pdf` derivada del documento, sin depender de la letra que mande la pantalla (hoy cobro y pago componen el nombre desde el payload).
+- Permisos y base activa: cada ruta nueva se declara en los manifiestos con el permiso de lectura del módulo dueño, y la URL de pestaña nueva propaga el parámetro de base cuando la sesión lo usa.
+- Correo: mantener los generadores como funciones puras de datos a PDF, reutilizables para adjuntar el documento a un envío sin pasar por la ruta HTTP.
+
+### Fases de migración
+
+1. **Primitivas y plantilla (hecha):** renderer declarativo en `core/print/declarative.js` (encabezados fiscal y de empresa, contraparte, tabla con encabezado repetido y totales, texto, sección, totales, nota fiscal con QR, firmas, ANULADO dinámico al final y código de barras en zona reservada), helper único de letra fiscal, y tests de no solapamiento y paginación en `tests/pdfDeclarativo.test.js`. Ningún servicio migrado todavía.
+2. **Piloto Tesorería (hecho):** cobro y pago imprimen desde `GET /api/print/cobro/:id/pdf` y `/api/print/pago/:id/pdf` con el servicio convertido a spec declarativo (`tesoreria/print/cobroPagoDeclarativo.js`), snapshot congelado al confirmar y relleno perezoso en la primera impresión de históricos. El endpoint POST anterior queda en dual-run sin uso en frontend hasta su retiro en la Fase 8.
+3. **Compras:** orden de compra con ruta nueva; compra migrada al declarativo.
+4. **Ventas (hecha):** hoja A4/A5 y ticket80/58 migrados al declarativo sobre `GET /api/print/venta/:id/pdf` (con `?formato=`), snapshot congelado al confirmar/entregar con relleno perezoso, títulos NOTA DE PEDIDO y PRESUPUESTO con X/099, letra oficial solo con CAE/CAI y QR fiscal en la nota fiscal. El POST `venta-pdf` queda en dual-run sin uso en frontend hasta la Fase 8.
+5. **Producción (hecha):** presupuesto, pedido (PDF nuevo), orden de producción y receta migrados al declarativo por sus rutas GET `/api/print/{presupuesto,pedido,orden-produccion,receta}/:id/pdf`; la orden congela snapshot al pasar a En Proceso (relleno perezoso al imprimir); presupuesto, pedido y receta imprimen desde sus datos vivos. Los POST duales quedan sin uso en frontend hasta la Fase 8.
+6. **Resto de documentos:** remito por operación, liquidación y recibos, contrato, documento de proyecto y certificado de retención.
+7. **Reportes:** libro mayor y cuenta corriente por entidad con id en el path; balance, estado de resultados y existencias por período o filtros.
+8. **Retiro:** se borran los endpoints POST `*-pdf`, las rutas GET duplicadas fuera de `/api/print`, el motor de formulario POST del frontend y todo el código imperativo migrado. El frontend queda con una sola función que abre rutas en pestaña nueva.
+
+### Criterios de aceptación
+
+- Ningún PDF se genera desde un payload armado en pantalla: toda ruta lee de la DB por id, o de filtros canónicos por query en los reportes de período.
+- Ningún bloque se pisa con el siguiente, con el código de barras ni con el pie, en documentos con datos límite de cada generador migrado (tests por servicio sobre el stream generado).
+- Misma salida fiscal y comercial que hoy: letra, código, leyenda, QR/CAE, totales y códigos buscables, con paridad de contenido verificada por extracción de texto del PDF.
+- Todos los documentos cierran en la misma zona inferior de la hoja, con el pie centrado visible y sin recortes.
+
+### Decisiones tomadas y abiertas
+
+- Tomadas: una regla de rutas con el id siempre en el path salvo reportes de período; borrador guardado antes de imprimir; remito por operación de stock origen; certificado por id de retención.
+- Abierta: si alguna vez se quiere auditar cada emisión de reportes (quién imprimió qué balance), se suma un registro de emisiones como función separada, sin acoplar un id artificial a la generación.

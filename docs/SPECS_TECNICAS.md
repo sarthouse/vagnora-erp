@@ -107,10 +107,23 @@ La autorización RBAC por prefijo se resuelve de forma declarativa por módulo e
 | `GET/POST/PUT` | `/api/woo/*`, `/api/meli/*` | `sistema.config` (`/config`, `/oauth`) / `comercial.*` | `wooService`, `meliService` |
 | `GET/POST/PUT` | `/api/mercadopago/cuentas` (+`DELETE /:id`), `/api/mercadopago/config` (+`test`), `/api/mercadopago/{movimientos,pagos,resumen,logs}`, `POST /api/mercadopago/sync/{extracto,pagos}`, `POST /api/mercadopago/{extracto,pagos}/importar-csv`, `POST /api/mercadopago/extracto-mensual/importar-csv` (a `extracto_movimientos` de la cuenta vinculada, para conciliación), `GET /api/mercadopago/pagos/:id/sugerencias`, `PUT /api/mercadopago/pagos/:id/vincular-venta`, `POST /api/mercadopago/pagos/:id/crear-cobro` (cobro nativo con retenciones sufridas + transitoria de comisiones 1.1.09, link bidireccional con la orden MeLi), `POST /api/mercadopago/pagos/:id/crear-gasto` (Pago de gasto desde un egreso MP), `POST /api/mercadopago/transacciones/importar-{csv,xlsx}`, `POST /api/mercadopago/facturas/cargar` (compra de servicio mensual + cancelación de transitoria), `POST /api/mercadopago/constancias/sirtac`, `GET /api/mercadopago/resumenes` (cierres mensuales con saldo contable), `GET /api/mercadopago/resumen/pyl` (resultado del canal por período), `GET /api/mercadopago/flujo-liberaciones` (liberaciones futuras por fecha), `GET /api/mercadopago/analytics`, `GET /api/meli/analytics` (facturación/comisiones/envíos/top productos/provincias/alertas), `POST /api/mercadopago/conciliacion/agrupada`, `POST /api/woo/pedidos/:id/crear-venta`, `POST /api/meli/ordenes/:id/crear-venta` | `sistema.config` (`config`) / `tesoreria.*` (resto) | `MercadoPagoService` — multi-cuenta por empresa (`cuenta_id` + `es_default`, tokens enmascarados en `mp_config`, nunca en `.env`); descarga `settlement_report` y `payments/search` a espejos `mp_movimientos`/`mp_pagos` idempotentes por cuenta (sin crear ventas/cobros/asientos), resumen por rubro y logs |
 
-### Impresión PDF (respuesta `application/pdf` inline sobre `BasePrintDocument` + `PdfTheme`)
+### Impresión PDF (constructor declarativo sobre `core/print/declarative.js`, respuesta `application/pdf` inline)
 
-| Método | Ruta | Servicio / Clase POO | Documento |
+Regla única: todo documento persistido se imprime con `GET /api/print/{recurso}/:id/pdf` leído de la DB (o de su `snapshot_json` si está confirmado); los reportes de período responden en `GET /api/print/{reporte}/pdf` con filtros por query. El frontend abre la ruta en pestaña nueva, sin blob ni visor. Los POST `/api/print/*-pdf` anteriores quedan en dual-run sin uso en frontend hasta su retiro (§12 del roadmap).
+
+| Método | Ruta | Servicio / Clase | Documento |
 |---|---|---|---|
+| `GET` | `/api/print/venta/:id/pdf?formato=` | `ventaDeclarativo` (declarativo) | Factura / NC / ND / nota de pedido / presupuesto (A4/A5, ticket80/58 con `?formato=`, QR AFIP, RG 5003) |
+| `GET` | `/api/print/compra/:id/pdf` | `compraDeclarativo` (declarativo) | Comprobante de compra registrado |
+| `GET` | `/api/print/orden-compra/:id/pdf` | `compraDeclarativo` (declarativo) | Orden de compra al proveedor |
+| `GET` | `/api/print/cobro/:id/pdf`, `/api/print/pago/:id/pdf` | `cobroPagoDeclarativo` (declarativo) | Recibo de cobro / Orden de pago |
+| `GET` | `/api/print/presupuesto/:id/pdf`, `/api/print/pedido/:id/pdf`, `/api/print/orden-produccion/:id/pdf`, `/api/print/receta/:id/pdf?con_costos=` | `produccionDeclarativo` (declarativo) | Presupuesto de producción, pedido a taller, orden de producción con hoja de ruta, ficha técnica de receta |
+| `POST` (legado en retiro) | `/api/print/remito-pdf`, `/api/print/cuenta-corriente-pdf`, `/api/print/existencias-pdf`, `/api/print/balance-pdf`, `/api/print/libro-mayor-pdf`, `/api/print/estado-resultados-pdf`, `/api/print/codigos-interno` y los POST soberanos de venta, compra, tesorería, presupuesto y orden | `remitoPdfService`, `cuentaCorrientePdfService`, `existenciasPdfService`, `reportesContablesPdfService`, `codigosInternosPdfService` (`DocumentoLogisticoPdf` / `ReciboTesoreriaPdf`) | Remito, cuenta corriente, existencias, balance, libro mayor, estado de resultados, códigos internos y los documentos ya migrados en dual-run |
+| `GET` | `/api/tesoreria/pagos/:pagoId/retencion/:retId/pdf` | `retencionPdfService` (`ReciboTesoreriaPdf`) | Certificado de retención fiscal |
+| `GET/POST` | `/api/nomina/liquidaciones/:id/pdf` | `nominaPdfService` (`ReciboNominaPdf`) | Planilla / resumen de liquidación de nómina |
+| `GET/POST` | `/api/nomina/liquidaciones/:id/recibos-pdf` | `reciboSueldoPdfService` (`ReciboNominaPdf`) | Recibos de sueldo LCT Art. 140 |
+
+---|---|---|---|
 | `POST` | `/api/print/remito-pdf` | `remitoPdfService` (`DocumentoLogisticoPdf`) | Remito X / R (CAI automático desde `puntos_venta`) |
 | `POST` | `/api/print/venta-pdf` | `ventaPdfService` (`ComprobanteFiscalPdf`) | Factura / NC / ND (A4/A5/ticket80/ticket58, QR AFIP, RG 5003) |
 | `POST` | `/api/print/presupuesto-pdf` | `presupuestoPdfService` (`DocumentoLogisticoPdf`) | Presupuesto de producción |
