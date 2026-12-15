@@ -107,17 +107,27 @@ export function wrapTextMm(str, maxWidthMm, sizePt, bold = false) {
       lines.push('');
       continue;
     }
-    let cur = words[0];
-    for (let i = 1; i < words.length; i++) {
-      const cand = cur + ' ' + words[i];
+    let cur = '';
+    const cortarPalabraLarga = (word) => {
+      let resto = word;
+      while (estimateTextWidthPt(resto, sizePt, bold) > maxPt && resto.length > 1) {
+        let corte = 1;
+        while (corte < resto.length && estimateTextWidthPt(resto.slice(0, corte + 1), sizePt, bold) <= maxPt) corte++;
+        lines.push(resto.slice(0, corte));
+        resto = resto.slice(corte);
+      }
+      return resto;
+    };
+    for (const word of words) {
+      const cand = cur ? `${cur} ${word}` : word;
       if (estimateTextWidthPt(cand, sizePt, bold) <= maxPt) {
         cur = cand;
       } else {
-        lines.push(cur);
-        cur = words[i];
+        if (cur) lines.push(cur);
+        cur = cortarPalabraLarga(word);
       }
     }
-    lines.push(cur);
+    if (cur) lines.push(cur);
   }
   return lines;
 }

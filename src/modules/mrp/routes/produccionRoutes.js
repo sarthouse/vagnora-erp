@@ -8,14 +8,42 @@ import { buildRecetaFichaPdf } from '../print/recetaPdfService.js';
 import { generatePresupuestoPdf } from '../print/presupuestoPdfService.js';
 import { generateOrdenPdf } from '../print/ordenPdfService.js';
 import { getEmpresaConfig } from '../../base/services/configService.js';
+import { renderDocument } from '../../../core/print/declarative.js';
+import { specPresupuesto, specOrdenProduccion, specReceta, specPedido, detalleDesdeSnapshotOrden } from '../print/produccionDeclarativo.js';
 import { json, handlePdfPrint, sendPdf, createRouter, orNotFound, parsePaginationParams, parseCustomFieldFilters } from '../../../routes/http.js';
 
 const recetaPdfHandler = ({ res, params, query }) => {
-  const pdfBuf = orNotFound(
-    buildRecetaFichaPdf(Number(params.id), { conCostos: query.get('con_costos') !== '0' }),
-    'Receta no encontrada',
-  );
-  sendPdf(res, pdfBuf, `ficha-receta-${params.id}.pdf`);
+  const detalle = orNotFound(recSvc.getRecetaById(Number(params.id)), 'Receta no encontrada');
+  const empCfg = getEmpresaConfig();
+  const spec = specReceta(detalle, empCfg, { conCostos: query.get('con_costos') !== '0' });
+  sendPdf(res, renderDocument(spec, empCfg), `ficha-receta-${params.id}.pdf`);
+};
+
+const presupuestoPdfHandler = ({ res, params }) => {
+  const detalle = orNotFound(presSvc.getPresupuestoById(Number(params.id)), 'Presupuesto no encontrado');
+  const empCfg = getEmpresaConfig();
+  const spec = specPresupuesto(detalle, empCfg);
+  sendPdf(res, renderDocument(spec, empCfg), `Presupuesto_${params.id}.pdf`);
+};
+
+const ordenPdfHandler = ({ res, params }) => {
+  const id = Number(params.id);
+  let detalle = orNotFound(prodSvc.getOrdenDetalle(id), 'Orden no encontrada');
+  if (!['Borrador', 'Planificada'].includes(detalle.orden.estado) && !detalle.orden.snapshot_json) {
+    prodSvc.congelarSnapshotOrden(id);
+    detalle = prodSvc.getOrdenDetalle(id);
+  }
+  const snap = detalleDesdeSnapshotOrden(detalle.orden.snapshot_json, detalle.orden.estado);
+  const empCfg = getEmpresaConfig();
+  const spec = specOrdenProduccion(snap || { ...detalle, estadoActual: detalle.orden.estado }, empCfg);
+  sendPdf(res, renderDocument(spec, empCfg), `Orden_${detalle.orden.codigo || id}.pdf`);
+};
+
+const pedidoPdfHandler = ({ res, params }) => {
+  const detalle = orNotFound(pedSvc.getPedidoDetalle(Number(params.id)), 'Pedido no encontrado');
+  const empCfg = getEmpresaConfig();
+  const spec = specPedido({ ...detalle, estadoActual: detalle.pedido.estado }, empCfg);
+  sendPdf(res, renderDocument(spec, empCfg), `Pedido_${detalle.pedido.pedido || params.id}.pdf`);
 };
 
 const legacyEntregaGone = ({ res }) => {
@@ -29,6 +57,10 @@ const router = createRouter()
   .post('/api/print/orden-pdf', async ({ req, res }) => {
     await handlePdfPrint(req, res, generateOrdenPdf, b => `Orden_${b.orden?.codigo || b.codigo || b.id || 'orden'}.pdf`, getEmpresaConfig);
   })
+  .get('/api/print/presupuesto/:id/pdf', presupuestoPdfHandler)
+  .get('/api/print/orden-produccion/:id/pdf', ordenPdfHandler)
+  .get('/api/print/pedido/:id/pdf', pedidoPdfHandler)
+  .get('/api/print/receta/:id/pdf', recetaPdfHandler)
 
   // --- ORDENES DE PRODUCCION Y CRONOGRAMA ---
   .get('/api/ordenes', ({ query }) => prodSvc.listOrdenes({

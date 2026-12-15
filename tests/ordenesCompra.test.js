@@ -127,3 +127,50 @@ test('Abastecimiento Producción genera Orden de Compra en Borrador sin ensuciar
     assert.equal(ocs[0].estado, 'Borrador');
   });
 });
+
+test('Fase 3 declarativo: snapshot al confirmar compra y al enviar orden de compra', () => {
+  withIsolatedDb(() => {
+    const provId = contactoSvc.createContacto({ nombre: 'Proveedor Snapshot SA', cuit: '30-72222222-7', es_proveedor: 1, telefono: '11-5555-0000', email: 'prov@example.com' });
+    const pltId = prodSvc.createPlantilla({
+      nombre: 'Suela Snapshot',
+      codigo: 'SUE-9',
+      proveedor_id: provId,
+      se_fabrica: false,
+      se_compra: true,
+      se_vende: true,
+      costo: 100,
+      precio: 250,
+      udm: 'unidades',
+    });
+    const prod = productoRepo.query().where('plantilla_id', pltId).get();
+
+    const ocId = ocSvc.createOrdenCompra({
+      proveedor_id: provId,
+      fecha_entrega_est: '2026-12-20',
+      estado: 'Enviada',
+      lineas: [{ producto_id: prod.id, descripcion: 'Suela', cantidad: 4, precio_unitario: 100, udm: 'unidades' }],
+    });
+    const ocRepoLocal = new BaseRepository({ model: MODELS.ordenes_compra });
+    const ocRow = ocRepoLocal.findById(ocId);
+    assert.ok(ocRow.snapshot_json, 'la OC creada como Enviada debe congelar snapshot');
+    const snapOc = JSON.parse(ocRow.snapshot_json);
+    assert.equal(snapOc.doc.numero, ocRow.numero);
+    assert.equal(snapOc.lineas[0].codigo, prod.sku || snapOc.lineas[0].codigo);
+
+    const compraId = compraSvc.createCompra({
+      contacto_id: provId,
+      caracter: 'interno',
+      tipo_comprobante: 'FC-X',
+      estado: 'Confirmado',
+      numero_remito_proveedor: 'REM-778',
+      lineas: [{ producto_id: prod.id, cantidad: 2, precio_unitario: 100, alicuota_iva: 0 }],
+    });
+    const compraRow = compraRepo.findById(compraId);
+    assert.equal(compraRow.numero_remito_proveedor, 'REM-778');
+    assert.ok(compraRow.snapshot_json, 'la compra confirmada debe congelar snapshot');
+    const snapCompra = JSON.parse(compraRow.snapshot_json);
+    assert.equal(snapCompra.doc.numero_remito_proveedor, 'REM-778');
+    assert.equal(snapCompra.doc.proveedor_nombre, 'Proveedor Snapshot SA');
+    assert.equal(snapCompra.lineas[0].codigo, prod.sku || '');
+  });
+});

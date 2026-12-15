@@ -1,13 +1,13 @@
 import { fmtDateAr, fmtNumAr, wrapTextMm } from '../../../core/print/pdfBuilder.js';
 import { DocumentoLogisticoPdf } from '../../../core/print/basePrintDocument.js';
 import { splitComprobanteNumero } from '../../inventario/print/remitoPdfService.js';
-import { fmtMoneyAr } from '../../../core/print/printLayout.js';
-import { drawEan13, ean13CheckDigit } from '../../../core/print/ean13.js';
+import { fmtMoneyAr, codigoDocumentoUnico } from '../../../core/print/printLayout.js';
+import { drawCode128 } from '../../../core/print/code128.js';
 
 /**
  * Comprobante de compra imprimible desde lo registrado en el ERP (independiente
  * del archivo del proveedor): proveedor, comprobante, ítems, totales y barcode
- * interno EAN 780+id para búsqueda global por escaneo.
+ * único y buscable (CUIT del proveedor + PV + número + fecha) para escaneo global.
  * Payload esperado: { compra: {...}, lineas: [...] }
  */
 export class CompraPdfService extends DocumentoLogisticoPdf {
@@ -34,13 +34,21 @@ export class CompraPdfService extends DocumentoLogisticoPdf {
     let ctx = this.createPageContext(doc, emp, fmt);
     let { m, w, yBottom, borderCol, mutedCol, fillHeader, baseSz } = ctx;
     const { ptoVta, cbteNro } = splitComprobanteNumero(compra.numero || '');
-    const letra = String(compra.tipo_comprobante || '').split('-').pop()?.slice(0, 1).toUpperCase() || 'X';
+    const tipoRaw = String(compra.tipo_comprobante || '').toUpperCase();
+    const letraRaw = tipoRaw.split('-').pop()?.slice(0, 1).toUpperCase() || '';
+    const esNc = tipoRaw.startsWith('NC');
+    const esNd = tipoRaw.startsWith('ND');
+    const esFiscalOficial = Boolean(compra.cae) && ['A', 'B', 'C', 'M'].includes(letraRaw);
+    const letra = esFiscalOficial ? letraRaw : 'X';
+    const codAfip = esFiscalOficial
+      ? `COD. ${{ A: esNc ? '003' : esNd ? '002' : '001', B: esNc ? '008' : esNd ? '007' : '006', C: esNc ? '013' : esNd ? '012' : '011', M: esNc ? '053' : esNd ? '052' : '051' }[letraRaw]}`
+      : 'COD. 099';
 
     const { curY } = this.drawFiscalHeader(doc, ctx, emp, {
       copyLabel,
       letra,
-      codAfip: 'COMPRA',
-      subLetra: 'COMPROBANTE DEL PROVEEDOR · REGISTRO INTERNO',
+      codAfip,
+      subLetra: esFiscalOficial ? 'COMPROBANTE FISCAL' : 'DOCUMENTO NO VÁLIDO COMO FACTURA',
       titulo: 'COMPROBANTE DE COMPRA',
       ptoVta,
       cbteNro,
@@ -49,7 +57,7 @@ export class CompraPdfService extends DocumentoLogisticoPdf {
     let y = curY + 4;
 
     const provNombre = compra.proveedor_nombre || compra.contacto_nombre || '-';
-    doc.text(`Proveedor: ${provNombre}`, m, y, { size: baseSz, bold: true });
+    doc.text(`Proveedor: ${provNombre}`, m + 3, y, { size: baseSz, bold: true });
     y += 4.2;
     const provDatos = [
       compra.proveedor_cuit ? `CUIT: ${compra.proveedor_cuit}` : '',
@@ -57,7 +65,7 @@ export class CompraPdfService extends DocumentoLogisticoPdf {
       compra.proveedor_direccion ? `${compra.proveedor_direccion}${compra.proveedor_localidad ? `, ${compra.proveedor_localidad}` : ''}` : '',
     ].filter(Boolean).join('   ·   ');
     if (provDatos) {
-      doc.text(provDatos, m, y, { size: baseSz - 0.3, color: mutedCol });
+      doc.text(provDatos, m + 3, y, { size: baseSz - 0.3, color: mutedCol });
       y += 3.6;
     }
     const cbteDatos = [
@@ -68,21 +76,24 @@ export class CompraPdfService extends DocumentoLogisticoPdf {
       compra.estado ? `Estado: ${compra.estado}` : '',
     ].filter(Boolean).join('   ·   ');
     if (cbteDatos) {
-      doc.text(cbteDatos, m, y, { size: baseSz - 0.3, color: mutedCol });
+      doc.text(cbteDatos, m + 3, y, { size: baseSz - 0.3, color: mutedCol });
       y += 3.6;
     }
     y += 2;
 
     const cCant = 12;
+    const cUdm = 16;
     const cPrecio = 24;
     const cSubtotal = 26;
     const xCant = m + 2;
-    const xDesc = xCant + cCant;
+    const xUdm = xCant + cCant;
+    const xDesc = xUdm + cUdm;
     const xPrecio = m + w - cSubtotal - cPrecio;
     const xSubtotal = xPrecio + cPrecio;
     const drawTableHeader = () => {
       doc.rect(m, y, w, 6, { fill: fillHeader, stroke: borderCol, lineWidth: 0.5 });
       doc.text('Cant.', xCant, y + 1.8, { size: baseSz - 0.4, bold: true });
+      doc.text('U.M.', xUdm, y + 1.8, { size: baseSz - 0.4, bold: true });
       doc.text('Descripción', xDesc, y + 1.8, { size: baseSz - 0.4, bold: true });
       doc.text('Precio u.', xPrecio + cPrecio - 2, y + 1.8, { size: baseSz - 0.4, bold: true, align: 'right' });
       doc.text('Subtotal', xSubtotal + cSubtotal - 2, y + 1.8, { size: baseSz - 0.4, bold: true, align: 'right' });
@@ -109,7 +120,7 @@ export class CompraPdfService extends DocumentoLogisticoPdf {
         drawTableHeader();
       }
       doc.text(fmtNumAr(cantidad), xCant, y + 1.2, { size: baseSz - 0.3 });
-      if (l.udm) doc.text(` ${l.udm}`, xCant + 10, y + 1.2, { size: baseSz - 0.9, color: mutedCol });
+      if (l.udm) doc.text(String(l.udm), xUdm, y + 1.2, { size: baseSz - 0.5, color: mutedCol });
       doc.textBlock(desc, xDesc, y + 1.2, xPrecio - xDesc - 3, { size: baseSz - 0.3, lineHeight: 1.15 });
       doc.text(fmtMoneyAr(precio), xPrecio + cPrecio - 2, y + 1.2, { size: baseSz - 0.3, align: 'right' });
       doc.text(fmtMoneyAr(subtotal), xSubtotal + cSubtotal - 2, y + 1.2, { size: baseSz - 0.3, align: 'right' });
@@ -138,13 +149,12 @@ export class CompraPdfService extends DocumentoLogisticoPdf {
     }
 
     if (compra.id) {
-      const eanBody = `780${String(Math.abs(Math.floor(Number(compra.id)) || 0)).padStart(9, '0').slice(-9)}`;
-      const ean = eanBody + ean13CheckDigit(eanBody);
-      const bcW = Math.min(74, w * 0.55);
+      const payloadBc = codigoDocumentoUnico('C', { cuit: compra.proveedor_cuit || emp.cuit, ptoVta, cbteNro, fecha: compra.fecha });
+      const bcW = Math.min(110, w * 0.7);
       y += 3;
-      if (drawEan13(doc, ean, m + (w - bcW) / 2, y, bcW, 9, { fill: '#0F172A' })) {
+      if (drawCode128(doc, payloadBc, m + (w - bcW) / 2, y, bcW, 9, { fill: '#0F172A' })) {
         y += 10.5;
-        doc.text(compra.numero || `Compra #${compra.id}`, m + w / 2, y, { size: baseSz - 1, align: 'center', color: mutedCol });
+        doc.text(payloadBc, m + w / 2, y, { size: baseSz - 1.4, align: 'center', color: mutedCol });
         y += 3.5;
       }
     }

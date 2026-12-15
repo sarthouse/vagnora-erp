@@ -40,6 +40,7 @@ import {
   devolverRemanenteEtapa as devolverRemanenteEtapaHelper,
   resumenStockTallerEtapa,
 } from './produccionStockHelper.js';
+import { snapshotOrdenDesdeDetalle } from '../print/produccionDeclarativo.js';
 import {
   getIngresadoPorOrdenMap,
   ingresarRemanenteAlCompletarOrden,
@@ -399,6 +400,15 @@ export class ProduccionService {
   return { orden, lineas, etapas, insumos: insumosPorEtapa, movimientos };
 }
 
+  congelarSnapshotOrden(id) {
+    try {
+      const detalle = this.getOrdenDetalle(id);
+      if (!detalle?.orden) return;
+      const snap = snapshotOrdenDesdeDetalle(detalle);
+      ordenRepo.update(id, { snapshot_json: JSON.stringify(snap) });
+    } catch { /* el PDF cae al detalle vivo si el snapshot no se pudo congelar */ }
+  }
+
   createOrden(b, user = null) {
   const plantillaId = Number(b.plantilla_id);
   if (!plantillaId) throw new Error('Debe seleccionar un producto fabricable');
@@ -668,7 +678,7 @@ export class ProduccionService {
       ingresarRemanenteAlCompletarOrden({ orden, etapas: allEtapas, fecha: today, user });
       if (emitEtapaCompletada) emitOrdenCompletada = true;
     } else if (allEtapas.some(e => e.estado === ESTADOS_ETAPA.EN_PROCESO || e.estado === ESTADOS_ETAPA.TERMINADA || e.estado === ESTADOS_ETAPA.COMPLETADA)) {
-      if (orden.estado === ESTADOS_ORDEN.PLANIFICADA) ordenRepo.update(orden.id, { estado: ESTADOS_ORDEN.EN_PROCESO }, user);
+      if (orden.estado === ESTADOS_ORDEN.PLANIFICADA) { ordenRepo.update(orden.id, { estado: ESTADOS_ORDEN.EN_PROCESO }, user); this.congelarSnapshotOrden(orden.id); }
     }
     reconciliarReservasStock();
     return true;
@@ -920,6 +930,7 @@ export class ProduccionService {
     const res = ingresarParcialOrden({ orden, lineas, reqMap, fecha, destUbi, lote, nota: b.nota, user });
     if (orden.estado === ESTADOS_ORDEN.PLANIFICADA) {
       ordenRepo.update(orden.id, { estado: ESTADOS_ORDEN.EN_PROCESO }, user);
+      this.congelarSnapshotOrden(orden.id);
     }
     return { ok: true, ...res };
   });
@@ -1253,3 +1264,5 @@ export const cancelarOrden = (...args) => defaultProduccionService.cancelarOrden
 export const archivarOrden = (...args) => defaultProduccionService.archivarOrden(...args);
 export const computeCronogramaCompras = (...args) => defaultProduccionService.computeCronogramaCompras(...args);
 export const getPendientesOperativos = (...args) => defaultProduccionService.getPendientesOperativos(...args);
+
+export const congelarSnapshotOrden = (...args) => defaultProduccionService.congelarSnapshotOrden(...args);

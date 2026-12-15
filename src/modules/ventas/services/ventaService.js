@@ -12,7 +12,8 @@ import {
 } from '../../../core/stateMachine.js';
 import { domainBus } from '../../../core/eventBus.js';
 import { MODELS } from '../../../db/models.js';
-import { getEmpresaConfig, resolveNumeroDocumento } from '../../base/services/configService.js';
+import { getEmpresaConfig, resolveNumeroDocumento, resolveVentaCaiPayload } from '../../base/services/configService.js';
+import { snapshotVentaDesdeDetalle } from '../print/ventaDeclarativo.js';
 import { operacionStockRepo } from '../../inventario/services/operacionStockService.js';
 import { defaultAsientoService } from '../../contabilidad/services/asientoService.js';
 import { getFacturaImputado } from '../../tesoreria/services/imputacionService.js';
@@ -42,6 +43,7 @@ export const ventaRepo = new BaseRepository({
 const ventaLineaRepo = new BaseRepository({ model: MODELS.venta_lineas });
 const ventaImpuestoRepo = new BaseRepository({ model: MODELS.venta_impuestos });
 const productoRepo = new BaseRepository({ model: MODELS.productos });
+const loteRepo = new BaseRepository({ model: MODELS.lotes });
 const plantillaRepo = new BaseRepository({ model: MODELS.producto_plantillas });
 const contactoRepo = new BaseRepository({ model: MODELS.contactos });
 const empresaRepo = new BaseRepository({ model: MODELS.empresa_config });
@@ -451,6 +453,7 @@ export class VentaService {
       if (claseDocumento === 'nota_credito' && b.comprobante_origen_id) {
         aplicarImputacionNotaCreditoVenta({ id, fecha, total, comprobanteOrigenId: b.comprobante_origen_id });
       }
+      this.congelarSnapshotVenta(id);
       const eventName = estado === ESTADOS_VENTA.ENTREGADA ? 'venta.entregada' : 'venta.confirmada';
       registerDomainSubscribers();
       domainBus.emit(eventName, {
@@ -482,6 +485,26 @@ export class VentaService {
     return id;
   });
 }
+
+  congelarSnapshotVenta(id) {
+    try {
+      const detalle = this.getVentaById(id);
+      if (!detalle?.venta) return;
+      const payload = resolveVentaCaiPayload({ venta: detalle.venta, lineas: detalle.lineas || [], impuestos: detalle.impuestos || [] });
+      const skuPorProductoId = {};
+      for (const pid of new Set((payload.lineas || []).map(l => l.producto_id).filter(Boolean))) {
+        const prod = productoRepo.findById(pid);
+        if (prod) skuPorProductoId[pid] = prod.sku || '';
+      }
+      const lotePorId = {};
+      for (const lid of new Set((payload.lineas || []).map(l => l.lote_id).filter(Boolean))) {
+        const lote = loteRepo.findById(lid);
+        if (lote) lotePorId[lid] = lote.codigo || '';
+      }
+      const snap = snapshotVentaDesdeDetalle(payload, { skuPorProductoId, lotePorId });
+      ventaRepo.update(id, { snapshot_json: JSON.stringify(snap) });
+    } catch { /* el PDF cae al detalle vivo si el snapshot no se pudo congelar */ }
+  }
 
   updateVenta(id, b, user = null) {
   const ex = getVentaById(id);
@@ -650,6 +673,9 @@ export class VentaService {
         asiento_id: prev.asiento_id,
       };
 
+      if (estado === ESTADOS_VENTA.CONFIRMADA || estado === ESTADOS_VENTA.ENTREGADA) {
+        this.congelarSnapshotVenta(id);
+      }
       if (estado === ESTADOS_VENTA.CONFIRMADA && existingOps.length === 0) {
         domainBus.emit('venta.confirmada', { venta: ventaPayload, lineas, impuestos, diarioId: nextDiarioId, user });
       } else if (estado === ESTADOS_VENTA.ENTREGADA) {
@@ -806,3 +832,5 @@ export const deleteVenta = (...args) => defaultVentaService.deleteVenta(...args)
 export const archivarVenta = (...args) => defaultVentaService.archivarVenta(...args);
 export const generarNotaCreditoDesdeVenta = (...args) => defaultVentaService.generarNotaCreditoDesdeVenta(...args);
 export const assertFiscalVentaConfirmable = (...args) => defaultVentaService.assertFiscalVentaConfirmable(...args);
+
+export const congelarSnapshotVenta = (...args) => defaultVentaService.congelarSnapshotVenta(...args);

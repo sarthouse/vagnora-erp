@@ -1,7 +1,7 @@
 import { api, toast } from '../../../lib/api.js';
 import { exportRowsToCSV, esc, fmtMoney, fmtNum } from '../../../lib/format.js';
 import { renderMetaPanel } from '../../../lib/metaPanel.js';
-import { openPdfFromEndpoint } from '../../../lib/printClient.js';
+import { openPdfFromGetEndpoint } from '../../../lib/printClient.js';
 import { mountDetailView } from '../../../lib/engine/detailEngine.js';
 import { renderDataTable } from '../../../lib/engine/index.js';
 
@@ -27,7 +27,7 @@ export async function renderPresupuestoDetalleView(container, params) {
         primary: true,
         onClick: async () => {
           try {
-            await openPdfFromEndpoint('/api/print/presupuesto-pdf', { presupuesto: p }, `Presupuesto_${p.id}.pdf`);
+            await openPdfFromGetEndpoint(`/api/print/presupuesto/${p.id}/pdf`);
           } catch (err) {
             toast(err.message, true);
           }
@@ -37,7 +37,7 @@ export async function renderPresupuestoDetalleView(container, params) {
         label: 'Descargar PDF',
         onClick: async () => {
           try {
-            await openPdfFromEndpoint('/api/print/presupuesto-pdf', { presupuesto: p }, `Presupuesto_${p.id}.pdf`, { download: true });
+            await openPdfFromGetEndpoint(`/api/print/presupuesto/${p.id}/pdf`);
           } catch (err) {
             toast(err.message, true);
           }

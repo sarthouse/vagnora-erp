@@ -10,7 +10,9 @@ import { generateCuentaCorrientePdf } from '../print/cuentaCorrientePdfService.j
 import { generateTesoreriaPdf } from '../print/tesoreriaPdfService.js';
 import { generateBalancePdf, generateLibroMayorPdf, generateEstadoResultadosPdf } from '../../contabilidad/print/reportesContablesPdfService.js';
 import { getEmpresaConfig } from '../../base/services/configService.js';
-import { handlePdfPrint, createRouter, orNotFound, parsePaginationParams } from '../../../routes/http.js';
+import { handlePdfPrint, createRouter, orNotFound, parsePaginationParams, sendPdf } from '../../../routes/http.js';
+import { renderDocument } from '../../../core/print/declarative.js';
+import { specCobro, specPago, detalleDesdeSnapshot } from '../print/cobroPagoDeclarativo.js';
 
 const router = createRouter()
   .post('/api/print/cuenta-corriente-pdf', async ({ req, res }) => {
@@ -18,6 +20,32 @@ const router = createRouter()
   })
   .post('/api/print/tesoreria-pdf', async ({ req, res }) => {
     await handlePdfPrint(req, res, generateTesoreriaPdf, b => `${b.letra || 'TES'}_${b.doc?.numero || b.doc?.id || 'comprobante'}.pdf`, getEmpresaConfig);
+  })
+  .get('/api/print/cobro/:id/pdf', ({ params, res }) => {
+    const id = Number(params.id);
+    let fresco = tesSvc.getCobroById(id);
+    if (!fresco?.cobro) return orNotFound(null, 'Cobro no encontrado');
+    if (fresco.cobro.estado === 'Confirmado' && !fresco.cobro.snapshot_json) {
+      tesSvc.congelarSnapshotCobro(id);
+      fresco = tesSvc.getCobroById(id);
+    }
+    const snap = detalleDesdeSnapshot(fresco.cobro.snapshot_json, fresco.cobro.estado);
+    const empCfg = getEmpresaConfig();
+    const spec = specCobro(snap ? { ...snap, estadoActual: fresco.cobro.estado } : { ...fresco, estadoActual: fresco.cobro.estado }, empCfg);
+    return sendPdf(res, renderDocument(spec, empCfg), `Cobro_${fresco.cobro.numero || id}.pdf`);
+  })
+  .get('/api/print/pago/:id/pdf', ({ params, res }) => {
+    const id = Number(params.id);
+    let fresco = tesSvc.getPagoById(id);
+    if (!fresco?.pago) return orNotFound(null, 'Pago no encontrado');
+    if (fresco.pago.estado === 'Confirmado' && !fresco.pago.snapshot_json) {
+      tesSvc.congelarSnapshotPago(id);
+      fresco = tesSvc.getPagoById(id);
+    }
+    const snap = detalleDesdeSnapshot(fresco.pago.snapshot_json, fresco.pago.estado);
+    const empCfg = getEmpresaConfig();
+    const spec = specPago(snap ? { ...snap, estadoActual: fresco.pago.estado } : { ...fresco, estadoActual: fresco.pago.estado }, empCfg);
+    return sendPdf(res, renderDocument(spec, empCfg), `Pago_${fresco.pago.numero || id}.pdf`);
   })
   .post('/api/print/balance-pdf', async ({ req, res }) => {
     await handlePdfPrint(req, res, generateBalancePdf, () => 'BalanceSumasYSaldos.pdf', getEmpresaConfig);
@@ -104,6 +132,7 @@ const router = createRouter()
 
   // --- CONTABILIDAD / ASIENTOS / PLAN CUENTAS / DIARIOS ---
   .post('/api/tesoreria/asientos/:id/revertir', ({ params, body }) => ({ id: asientoSvc.revertirAsiento(Number(params.id), body || {}) }))
+  .get('/api/tesoreria/asientos/:id', ({ params }) => orNotFound(asientoSvc.getAsientoById(Number(params.id)), 'Asiento no encontrado'))
   .get('/api/tesoreria/asientos', ({ query }) => asientoSvc.listAsientos({
     diario_id: query.get('diario_id') || undefined,
     estado: query.get('estado') || undefined,

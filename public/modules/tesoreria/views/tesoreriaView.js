@@ -2,7 +2,7 @@ import { api, toast } from '../../../lib/api.js';
 import { ESTADOS_COBRO, ESTADOS_PAGO, ORIGENES_CHEQUE, TIPOS_PLAN_CUENTA } from '../../../lib/ssotConstants.js';
 import { esc, fmtMoney, fmtDate, badgeForEstado, renderPuntoVentaOptions, bindPuntoVentaSeq, bindNumeroPadding, getMetodosForCuenta, filterVisibleDocs, renderDocEstadoBadges, buildArchivarBulkActions, renderActionBtn } from '../../../lib/format.js';
 import { renderMetaPanel } from '../../../lib/metaPanel.js';
-import { printOrdenPago, printReciboCobro } from '../print/tesoreriaPrint.js';
+import { openPdfFromGetEndpoint } from '../../../lib/printClient.js';
 import { navigate } from '../../../router.js';
 import {
   mountDetailView,
@@ -18,7 +18,7 @@ function renderTesoreriaEstadoAsientoCell(doc) {
   return `
     <span class="badge ${cls}">${esc(est)}</span>
     ${doc.asiento_id
-      ? `<a href="/contabilidad" data-link class="badge badge-muted" title="Ver en Libro Diario">Asiento #${doc.asiento_id}${est === 'Anulado' ? ' (Rev.)' : ''}</a>`
+      ? `<a href="/contabilidad/asientos/${doc.asiento_id}" data-link class="badge badge-muted" title="Ver asiento">Asiento #${doc.asiento_id}${est === 'Anulado' ? ' (Rev.)' : ''}</a>`
       : ''}
   `;
 }
@@ -182,7 +182,7 @@ export async function renderTesoreriaView() {
             panelEl.querySelectorAll('[data-print-cobro]').forEach(btn => btn.addEventListener('click', async () => {
               try {
                 const data = await api(`/api/tesoreria/cobros/${btn.dataset.printCobro}`);
-                await printReciboCobro({ cobro: data.cobro || {}, lineas: data.lineas || [] });
+                await openPdfFromGetEndpoint(`/api/print/cobro/${btn.dataset.printCobro}/pdf`);
               } catch (err) { toast(err.message, true); }
             }));
 
@@ -266,7 +266,7 @@ export async function renderTesoreriaView() {
             panelEl.querySelectorAll('[data-print-pago]').forEach(btn => btn.addEventListener('click', async () => {
               try {
                 const data = await api(`/api/tesoreria/pagos/${btn.dataset.printPago}`);
-                await printOrdenPago({ pago: data.pago || {}, lineas: data.lineas || [] });
+                await openPdfFromGetEndpoint(`/api/print/pago/${btn.dataset.printPago}/pdf`);
               } catch (err) { toast(err.message, true); }
             }));
 
@@ -645,7 +645,7 @@ export async function renderPagosView() {
       root.querySelectorAll('[data-print-pago]').forEach(btn => btn.addEventListener('click', async () => {
         try {
           const data = await api(`/api/tesoreria/pagos/${btn.dataset.printPago}`);
-          await printOrdenPago({ pago: data.pago || {}, lineas: data.lineas || [] });
+          await openPdfFromGetEndpoint(`/api/print/pago/${btn.dataset.printPago}/pdf`);
         } catch (err) { toast(err.message, true); }
       }));
 
@@ -939,7 +939,7 @@ export async function renderCobrosView() {
       root.querySelectorAll('[data-print-cobro]').forEach(btn => btn.addEventListener('click', async () => {
         try {
           const data = await api(`/api/tesoreria/cobros/${btn.dataset.printCobro}`);
-          await printReciboCobro({ cobro: data.cobro || {}, lineas: data.lineas || [] });
+          await openPdfFromGetEndpoint(`/api/print/cobro/${btn.dataset.printCobro}/pdf`);
         } catch (err) { toast(err.message, true); }
       }));
 

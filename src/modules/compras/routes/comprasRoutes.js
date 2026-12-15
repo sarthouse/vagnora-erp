@@ -2,7 +2,9 @@ import * as compraSvc from '../services/compraService.js';
 import * as ocSvc from '../services/ordenCompraService.js';
 import * as afipSvc from '../../afip/services/afipService.js';
 import { contactoRepo } from '../../contactos/services/contactoService.js';
-import { createRouter, mountCrud, orNotFound, parsePaginationParams, handlePdfPrint } from '../../../routes/http.js';
+import { createRouter, mountCrud, orNotFound, parsePaginationParams, handlePdfPrint, sendPdf } from '../../../routes/http.js';
+import { renderDocument } from '../../../core/print/declarative.js';
+import { specCompra, specOrdenCompra, detalleDesdeSnapshotCompra, detalleDesdeSnapshotOc } from '../print/compraDeclarativo.js';
 import { generateOrdenCompraPdf } from '../print/ordenCompraPdfService.js';
 import { generateCompraPdf } from '../print/compraPdfService.js';
 import { getEmpresaConfig } from '../../base/services/configService.js';
@@ -20,12 +22,36 @@ router.post('/api/print/compra-pdf', async ({ req, res }) => {
 
 router.get('/api/print/compra/:id/pdf', async ({ res, params }) => {
   try {
-    const data = compraSvc.getCompraById(Number(params.id));
+    const id = Number(params.id);
+    let data = compraSvc.getCompraById(id);
     if (!data?.compra) { res.writeHead(404, { 'Content-Type': 'application/json' }); res.end(JSON.stringify({ error: 'Compra no encontrada' })); return; }
-    const buf = generateCompraPdf({ compra: data.compra, lineas: data.lineas || [], impuestos: data.impuestos || [] }, getEmpresaConfig());
-    const safeName = `Compra_${String(data.compra.numero || data.compra.id).replace(/[^a-zA-Z0-9_.-]+/g, '_')}.pdf`;
-    res.writeHead(200, { 'Content-Type': 'application/pdf', 'Content-Disposition': `inline; filename="${safeName}"`, 'Content-Length': buf.length, 'Cache-Control': 'no-store' });
-    res.end(buf);
+    if (data.compra.estado === 'Confirmado' && !data.compra.snapshot_json) {
+      compraSvc.congelarSnapshotCompra(id);
+      data = compraSvc.getCompraById(id);
+    }
+    const snap = detalleDesdeSnapshotCompra(data.compra.snapshot_json, data.compra.estado);
+    const empCfg = getEmpresaConfig();
+    const spec = specCompra(snap || { ...data, estadoActual: data.compra.estado }, empCfg);
+    return sendPdf(res, renderDocument(spec, empCfg), `Compra_${String(data.compra.numero || id).replace(/[^a-zA-Z0-9_.-]+/g, '_')}.pdf`);
+  } catch (e) {
+    res.writeHead(400, { 'Content-Type': 'application/json' });
+    res.end(JSON.stringify({ error: e.message }));
+  }
+});
+
+router.get('/api/print/orden-compra/:id/pdf', async ({ res, params }) => {
+  try {
+    const id = Number(params.id);
+    let data = ocSvc.getOrdenCompraById(id);
+    if (!data?.orden) { res.writeHead(404, { 'Content-Type': 'application/json' }); res.end(JSON.stringify({ error: 'Orden de compra no encontrada' })); return; }
+    if (data.orden.estado !== 'Borrador' && !data.orden.snapshot_json) {
+      ocSvc.congelarSnapshotOrdenCompra(id);
+      data = ocSvc.getOrdenCompraById(id);
+    }
+    const snap = detalleDesdeSnapshotOc(data.orden.snapshot_json, data.orden.estado);
+    const empCfg = getEmpresaConfig();
+    const spec = specOrdenCompra(snap || { ...data, estadoActual: data.orden.estado }, empCfg);
+    return sendPdf(res, renderDocument(spec, empCfg), `OrdenCompra_${String(data.orden.numero || id).replace(/[^a-zA-Z0-9_.-]+/g, '_')}.pdf`);
   } catch (e) {
     res.writeHead(400, { 'Content-Type': 'application/json' });
     res.end(JSON.stringify({ error: e.message }));

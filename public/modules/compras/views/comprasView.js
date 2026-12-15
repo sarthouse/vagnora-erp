@@ -2,8 +2,7 @@ import { api, toast } from '../../../lib/api.js';
 import { ESTADOS_COMPRA, CLASES_DOCUMENTO, CARACTERES_DOCUMENTO, TIPOS_PLAN_CUENTA, TIPOS_IMPUESTO } from '../../../lib/ssotConstants.js';
 import { esc, fmtMoney, badgeForEstado, renderPuntoVentaOptions, bindPuntoVentaSeq, bindNumeroPadding, bindCuentaMetodoSync, exportRowsToCSV, isDocHidden, renderDocEstadoBadges, buildArchivarBulkActions, renderActionBtn } from '../../../lib/format.js';
 import { printRemito } from '../../inventario/print/remitoPrint.js';
-import { openPdfFromEndpoint } from '../../../lib/printClient.js';
-import { printOrdenPago } from '../../tesoreria/print/tesoreriaPrint.js';
+import { openPdfFromGetEndpoint } from '../../../lib/printClient.js';
 import { quickCreateProveedor } from '../../contactos/components/quickCreateContacto.js';
 import { calcDocumentTotals, parseImpuestosIds, calcLineNet } from '../../comercial/taxHelper.js';
 import { renderKpiStrip, renderFilterBar, renderDataTable, mountViewSchema, showConfirmModal, showPromptModal } from '../../../lib/engine/index.js';
@@ -32,14 +31,8 @@ const loadFailed = (fallback) => (err) => {
 
 
 async function imprimirComprobanteCompra(compraId) {
-  const win = window.open(`/api/print/compra/${compraId}/pdf`, '_blank');
-  if (win) return;
-  const data = await api(`/api/compras/${compraId}`);
-  await openPdfFromEndpoint('/api/print/compra-pdf', {
-    compra: data.compra || {},
-    lineas: data.lineas || [],
-    impuestos: data.impuestos || [],
-  }, `Compra_${data.compra?.numero || compraId}.pdf`);
+  // Mismo motor de impresión que el resto: PDF generado desde la DB y visor interno.
+  await openPdfFromGetEndpoint(`/api/print/compra/${compraId}/pdf`, `Compra_${compraId}.pdf`);
 }
 
 async function imprimirRemitoCompra(compraId, empresa) {
@@ -529,6 +522,10 @@ export async function renderCompraFormView({ id } = {}) {
               </div>
             `}
             <div class="ve-doc-field">
+              <span class="ve-doc-field-label">Remito del proveedor</span>
+              <div class="ve-doc-field-ctrl"><input type="text" name="numero_remito_proveedor" id="cmp-remito-prov" value="${esc(c?.numero_remito_proveedor || '')}" placeholder="Opcional" ${editable ? '' : 'disabled'} /></div>
+            </div>
+            <div class="ve-doc-field">
               <span class="ve-doc-field-label">Estado *</span>
               <div class="ve-doc-field-ctrl">
                 <input type="text" value="${esc(isEdit ? (c?.estado || 'Borrador') : 'Borrador')}" readonly />
@@ -780,8 +777,7 @@ export async function renderCompraFormView({ id } = {}) {
               concepto: `Pago compra ${c.numero || '#' + c.id}`,
             }),
             onPrint: async (movId) => {
-              const data = await api(`/api/tesoreria/pagos/${movId}`);
-              await printOrdenPago({ pago: data.pago || {}, lineas: data.lineas || [] });
+              await openPdfFromGetEndpoint(`/api/print/pago/${movId}/pdf`);
             },
             onDone: () => renderCompraFormView({ id }),
           });
@@ -1010,6 +1006,7 @@ export async function renderCompraFormView({ id } = {}) {
                   fecha_vencimiento: fd.get('fecha_vencimiento') || '',
                   metodo_pago_id: fd.get('metodo_pago_id') ? Number(fd.get('metodo_pago_id')) : null,
                   cae: fd.get('cae') || '',
+                  numero_remito_proveedor: fd.get('numero_remito_proveedor') || '',
                   lineas,
                   impuestos,
                 };

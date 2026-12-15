@@ -1,4 +1,5 @@
 import { api, toast, refreshKPIs } from '../../../lib/api.js';
+import { openPdfFromGetEndpoint } from '../../../lib/printClient.js';
 import { esc, fmtMoney, fmtNum, badgeForEstado, badgeForTipo, downloadCSV } from '../../../lib/format.js';
 import { mountViewSchema, renderSpreadsheetTable, showConfirmModal, renderDataTable } from '../../../lib/engine/index.js';
 import { navigate } from '../../../router.js';
@@ -89,6 +90,7 @@ export async function renderPedidoDetalleView({ id }) {
       }] : []),
       ...(!isBorrador && pedido.estado !== ESTADOS_PEDIDO.CANCELADO ? [{ label: '+ Registrar Entrega', href: `/entregas/nueva?lote=${pedido.pedido}` }] : []),
       ...(pedido.estado !== ESTADOS_PEDIDO.CANCELADO ? [{ label: '+ Crear Venta', href: `/ventas/nueva?pedido_id=${pedido.id}` }] : []),
+      { label: 'Imprimir Pedido', onClick: async () => { await openPdfFromGetEndpoint(`/api/print/pedido/${pedido.id}/pdf`); } },
       { label: 'Editar Pedido', href: `/pedidos/${pedido.id}/editar` },
       ...(!isBorrador && pedido.plantilla_id && pedido.estado !== ESTADOS_PEDIDO.CANCELADO ? [{
         label: 'Lanzar Orden de Producción',

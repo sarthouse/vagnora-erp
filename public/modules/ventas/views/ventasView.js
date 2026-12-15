@@ -3,8 +3,7 @@ import { CARACTERES_DOCUMENTO, CLASES_DOCUMENTO, TIPOS_IMPUESTO } from '../../..
 import { esc, fmtMoney, renderPuntoVentaOptions, bindPuntoVentaSeq, bindNumeroPadding, bindCuentaMetodoSync, exportRowsToCSV, isDocHidden, renderDocEstadoBadges, buildArchivarBulkActions, renderActionBtn } from '../../../lib/format.js';
 import { navigate } from '../../../router.js';
 import { printRemito } from '../../inventario/print/remitoPrint.js';
-import { printVentaComprobante } from '../print/ventaPrint.js';
-import { printReciboCobro } from '../../tesoreria/print/tesoreriaPrint.js';
+import { openPdfFromGetEndpoint } from '../../../lib/printClient.js';
 import { quickCreateCliente } from '../../contactos/components/quickCreateContacto.js';
 import { calcDocumentTotals, parseImpuestosIds, calcLineNet } from '../../comercial/taxHelper.js';
 import { renderKpiStrip, renderFilterBar, renderDataTable, mountViewSchema, showConfirmModal, showFormModal, showPromptModal } from '../../../lib/engine/index.js';
@@ -212,12 +211,7 @@ export async function renderVentasView() {
     root.querySelectorAll('[data-print-pdf-vta]').forEach(btn => {
       btn.addEventListener('click', async () => {
         try {
-          const data = await api(`/api/ventas/${btn.dataset.printPdfVta}`);
-          await printVentaComprobante({
-            venta: data.venta || {},
-            lineas: data.lineas || [],
-            impuestos: data.impuestos || [],
-          });
+          await openPdfFromGetEndpoint(`/api/print/venta/${btn.dataset.printPdfVta}/pdf`);
         } catch (err) {
           toast(err.message, true);
         }
@@ -861,38 +855,12 @@ export async function renderVentaFormView({ id } = {}) {
         },
       }] : []),
       ...(() => {
-        const emitVentaPdf = async (download = false) => {
-          try {
-            const isDraft = DRAFT_VENTA_STATES.includes(v.estado);
-            if (isEdit && !isDraft) {
-              const data = await api(`/api/ventas/${id}`);
-              await printVentaComprobante({ venta: data.venta || {}, lineas: data.lineas || [], impuestos: data.impuestos || [], download });
-              return;
-            }
-            captureForm?.();
-            const cli = clientes.find(c => String(c.id) === String(v.cliente_id)) || {};
-            const t = calcDocumentTotals(lineas, impuestos, v.caracter, v.tipo_comprobante);
-            const ventaPayload = {
-              ...(existing?.venta || {}),
-              ...v,
-              neto: t.neto,
-              iva_monto: t.ivaTotal,
-              otros_impuestos_monto: t.otrosImpuestos,
-              total: t.total,
-              cliente_nombre: cli.nombre || existing?.venta?.cliente_nombre || '',
-              cliente_razon_social: cli.razon_social || cli.nombre || existing?.venta?.cliente_razon_social || '',
-              cliente_cuit: cli.cuit || existing?.venta?.cliente_cuit || '',
-              cliente_tipo_documento: cli.tipo_documento || existing?.venta?.cliente_tipo_documento || 'CUIT',
-              cliente_condicion_iva: cli.condicion_iva || existing?.venta?.cliente_condicion_iva || '',
-              cliente_direccion: cli.direccion || existing?.venta?.cliente_direccion || '',
-              cliente_localidad: cli.localidad || existing?.venta?.cliente_localidad || '',
-              cliente_provincia: cli.provincia || existing?.venta?.cliente_provincia || '',
-              cliente_codigo_postal: cli.codigo_postal || existing?.venta?.cliente_codigo_postal || '',
-              cliente_telefono: cli.telefono || existing?.venta?.cliente_telefono || '',
-              cliente_email: cli.email || existing?.venta?.cliente_email || '',
-            };
-            await printVentaComprobante({ venta: ventaPayload, lineas, impuestos, empresa, download });
-          } catch (err) { toast(err.message, true); }
+        const emitVentaPdf = async () => {
+          if (!isEdit) {
+            toast('Guardá la venta para imprimir el comprobante.', true);
+            return;
+          }
+          await openPdfFromGetEndpoint(`/api/print/venta/${id}/pdf`);
         };
         const puedeFacturar = isEdit
           && v.caracter === CARACTERES_DOCUMENTO.INTERNO
@@ -913,12 +881,15 @@ export async function renderVentaFormView({ id } = {}) {
           }] : []),
           {
             label: DRAFT_VENTA_STATES.includes(v.estado) ? 'Ver Presupuesto PDF' : 'Ver PDF',
-            onClick: () => {
-              // Guardada y confirmada: apertura directa por URL (sincrónica,
-              // sin bloqueos de popup) generada desde la DB en el servidor.
+            onClick: async () => {
+              // Guardada y confirmada: el mismo motor de impresión que el resto,
+              // generando el PDF desde la DB en el servidor y mostrándolo en el visor.
               if (isEdit && !DRAFT_VENTA_STATES.includes(v.estado)) {
-                const win = window.open(`/api/print/venta/${id}/pdf`, '_blank');
-                if (win) return;
+                try {
+                  const nombre = `Venta_${String(v.numero || id).replace(/[^a-zA-Z0-9_-]+/g, '_')}.pdf`;
+                  await openPdfFromGetEndpoint(`/api/print/venta/${id}/pdf`, nombre);
+                } catch (err) { toast(err.message, true); }
+                return;
               }
               return emitVentaPdf(false);
             },
@@ -1031,7 +1002,7 @@ export async function renderVentaFormView({ id } = {}) {
             }),
             onPrint: async (movId) => {
               const cb = (cobroBundle?.cobros || []).find(x => String(x.id) === String(movId));
-              if (cb) await printReciboCobro({ cobro: cb, venta: v });
+              if (cb?.id) await openPdfFromGetEndpoint(`/api/print/cobro/${cb.id}/pdf`);
             },
             onDone: () => renderVentaFormView({ id }),
           });

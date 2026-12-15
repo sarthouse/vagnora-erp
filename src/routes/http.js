@@ -49,9 +49,22 @@ export function parseBody(req, maxBytes = 2e6) {
       }
     });
     req.on('end', () => {
-      if (!body) return resolve({});
+      const done = (valor) => { req._parsedBody = valor; resolve(valor); };
+      if (!body) return done({});
+      const contentType = String(req.headers?.['content-type'] || '');
+      if (contentType.includes('application/x-www-form-urlencoded')) {
+        // Formularios de impresión en pestaña nueva: el payload va como
+        // JSON en el campo «payload» y reemplaza al cuerpo completo.
+        try {
+          const campos = Object.fromEntries(new URLSearchParams(body));
+          if (campos.payload !== undefined) return done(JSON.parse(campos.payload || '{}'));
+          return done(campos);
+        } catch {
+          return reject(new Error('JSON inválido'));
+        }
+      }
       try {
-        resolve(JSON.parse(body));
+        done(JSON.parse(body));
       } catch {
         reject(new Error('JSON inválido'));
       }
@@ -90,7 +103,8 @@ export function setSessionCookie(res, token) {
 
 export async function handlePdfPrint(req, res, generatorFn, getFilename, getEmpresaFn = null) {
   try {
-    const body = await parseBody(req);
+    // El router ya parseó el cuerpo: reutilizarlo en vez de releer el stream agotado.
+    const body = req._parsedBody ?? await parseBody(req);
     const emp = body.empresa || (getEmpresaFn ? getEmpresaFn() : null) || {};
     const pdfBuf = generatorFn(body, emp);
     const safeName = String(getFilename(body) || 'documento').replace(/[^a-zA-Z0-9_.-]+/g, '_');

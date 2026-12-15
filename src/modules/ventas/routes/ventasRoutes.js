@@ -6,7 +6,9 @@ import * as ticketSvc from '../services/ticketFacturacionService.js';
 import * as cfgSvc from '../../base/services/configService.js';
 import { generateVentaPdf } from '../print/ventaPdfService.js';
 import { envioRepo, cuponRepo, recargoRepo, validarCupon } from '../services/comercialReglasService.js';
-import { handlePdfPrint, createRouter, orNotFound, mountCrud, parsePaginationParams } from '../../../routes/http.js';
+import { handlePdfPrint, createRouter, orNotFound, mountCrud, parsePaginationParams, sendPdf } from '../../../routes/http.js';
+import { renderDocument } from '../../../core/print/declarative.js';
+import { specVenta, detalleDesdeSnapshotVenta } from '../print/ventaDeclarativo.js';
 import { ESTADOS_VENTA } from '../../../core/stateMachine.js';
 import { assertFinePermission } from '../../base/services/authService.js';
 
@@ -16,15 +18,23 @@ const router = createRouter()
   })
   // Apertura directa por link (sin blob ni popup asíncrono): el navegador
   // navega a esta URL en pestaña nueva dentro del gesto del usuario.
-  .get('/api/print/venta/:id/pdf', async ({ res, params }) => {
+  .get('/api/print/venta/:id/pdf', async ({ res, params, query }) => {
     try {
-      const data = ventaSvc.getVentaById(Number(params.id));
+      const id = Number(params.id);
+      let data = ventaSvc.getVentaById(id);
       if (!data?.venta) { res.writeHead(404, { 'Content-Type': 'application/json' }); res.end(JSON.stringify({ error: 'Venta no encontrada' })); return; }
-      const payload = cfgSvc.resolveVentaCaiPayload({ venta: data.venta, lineas: data.lineas || [], impuestos: data.impuestos || [] });
-      const buf = generateVentaPdf(payload, cfgSvc.getEmpresaConfig());
-      const safeName = `Comprobante_${String(data.venta.numero || data.venta.id).replace(/[^a-zA-Z0-9_.-]+/g, '_')}.pdf`;
-      res.writeHead(200, { 'Content-Type': 'application/pdf', 'Content-Disposition': `inline; filename="${safeName}"`, 'Content-Length': buf.length, 'Cache-Control': 'no-store' });
-      res.end(buf);
+      if (['Confirmada', 'Entregada'].includes(data.venta.estado) && !data.venta.snapshot_json) {
+        ventaSvc.congelarSnapshotVenta(id);
+        data = ventaSvc.getVentaById(id);
+      }
+      const empCfg = cfgSvc.getEmpresaConfig();
+      const formatoQ = query.get('formato') || '';
+      const formato = ['A4', 'A5', 'ticket80', 'ticket58'].includes(formatoQ)
+        ? formatoQ
+        : (['A4', 'A5', 'ticket80', 'ticket58'].includes(empCfg.print_formato_comprobante) ? empCfg.print_formato_comprobante : 'A4');
+      const snap = detalleDesdeSnapshotVenta(data.venta.snapshot_json, data.venta.estado);
+      const spec = specVenta(snap || { ...data, estadoActual: data.venta.estado }, empCfg, { formato });
+      return sendPdf(res, renderDocument(spec, empCfg), `Comprobante_${String(data.venta.numero || id).replace(/[^a-zA-Z0-9_.-]+/g, '_')}.pdf`);
     } catch (e) {
       res.writeHead(400, { 'Content-Type': 'application/json' });
       res.end(JSON.stringify({ error: e.message }));

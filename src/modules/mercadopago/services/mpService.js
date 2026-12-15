@@ -2,7 +2,7 @@ import { BaseRepository } from '../../../core/BaseRepository.js';
 import { MODELS } from '../../../db/models.js';
 import { MP_SYNC_SM, RUBROS_MP, SENTIDOS_MP, ESTADOS_MP_SYNC, ESTADOS_VENTA, ESTADOS_COMPRA, ESTADOS_COBRO, ESTADOS_PAGO, ESTADOS_ASIENTO, ESTADOS_CONCILIACION, CARACTERES_DOCUMENTO, CLASES_DOCUMENTO, ESTADOS_PAGO_MP, TIPOS_PLAN_CUENTA, NATURALEZAS_CUENTA, TIPOS_IMPUESTO } from '../../../core/stateMachine.js';
 import { importarExtractoMovimientos } from '../../contabilidad/services/contabilidadAvanzadaService.js';
-import { createCobro, createPago } from '../../tesoreria/services/tesoreriaService.js';
+import { createCobro, createPago, resolverPlanContableParaCuenta, resolverDiarioParaCuenta } from '../../tesoreria/services/tesoreriaService.js';
 import { getFacturaImputado } from '../../tesoreria/services/imputacionService.js';
 import { createCompra, getCompraById } from '../../compras/services/compraService.js';
 import { createContacto } from '../../contactos/services/contactoService.js';
@@ -2179,16 +2179,21 @@ export class MercadoPagoService {
           haber: transitoriaMonto,
         });
       }
+      let diarioCancelacionId = null;
       if (restoReal > 0.05) {
         const cta = this.mpCuentaRepo.findById(cuentaTesoreriaId);
+        const planCta = cta ? resolverPlanContableParaCuenta(cta) : null;
+        diarioCancelacionId = cta ? (resolverDiarioParaCuenta(cta)?.id || null) : null;
         lineas.push({
+          plan_cuenta_id: planCta?.id || null,
           cuenta_id: cuentaTesoreriaId,
-          cuenta_contable: cta?.nombre || 'Cuenta Mercado Pago',
+          cuenta_contable: planCta ? `${planCta.codigo} ${planCta.nombre}` : (cta?.nombre || 'Cuenta Mercado Pago'),
           debe: 0,
           haber: restoReal,
         });
       }
       asientoId = defaultAsientoService.createAsiento({
+        diario_id: diarioCancelacionId,
         fecha: body.fecha_cancelacion || body.fecha || undefined,
         tipo_origen: 'manual',
         concepto: `Cancelación factura ${concepto.label} ${numero}`,

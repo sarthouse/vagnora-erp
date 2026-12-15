@@ -162,6 +162,7 @@ export function registerCoreManifests(registry = defaultModuleRegistry) {
       { prefixes: ['/api/tesoreria/pagos', '/api/tesoreria/cheques', '/api/tesoreria/transferencias'], read: 'tesoreria.ver', write: ['tesoreria.pagar', 'tesoreria.editar'] },
       { prefixes: ['/api/tesoreria'], read: 'tesoreria.ver', write: 'tesoreria.editar' },
       { exact: ['/api/print/cuenta-corriente-pdf', '/api/print/tesoreria-pdf'], read: 'tesoreria.ver', write: 'tesoreria.ver' },
+      { prefixes: ['/api/print/cobro/', '/api/print/pago/'], read: 'tesoreria.ver', write: 'tesoreria.ver' },
     ],
   });
   registry.register({
@@ -177,7 +178,7 @@ export function registerCoreManifests(registry = defaultModuleRegistry) {
     aclRules: [
       { prefixes: ['/api/compras', '/api/ordenes-compra'], read: 'compras.ver', write: 'compras.editar' },
       { exact: ['/api/print/orden-compra-pdf', '/api/print/compra-pdf'], read: 'compras.ver', write: 'compras.ver' },
-      { prefixes: ['/api/print/compra/'], read: 'compras.ver', write: 'compras.ver' },
+      { prefixes: ['/api/print/compra/', '/api/print/orden-compra/'], read: 'compras.ver', write: 'compras.ver' },
     ],
   });
   registry.register({
@@ -222,6 +223,7 @@ export function registerCoreManifests(registry = defaultModuleRegistry) {
         write: 'produccion.editar',
       },
       { exact: ['/api/print/presupuesto-pdf', '/api/print/orden-pdf'], read: 'produccion.ver', write: 'produccion.ver' },
+      { prefixes: ['/api/print/presupuesto/', '/api/print/orden-produccion/', '/api/print/pedido/', '/api/print/receta/'], read: 'produccion.ver', write: 'produccion.ver' },
     ],
   });
 

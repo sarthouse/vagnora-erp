@@ -50,7 +50,9 @@ export class BasePrintDocument {
     const m = spec.margin;
     const w = spec.w - m * 2;
     const yTop = m;
-    const yBottom = spec.h - m;
+    // El contenido termina 6 mm antes del margen inferior: esa franja es
+    // del pie sellado (Emitido/Página), que nunca debe pisar el contenido.
+    const yBottom = spec.h - m - 6;
     const midX = m + w / 2;
 
     if (drawFrame) {

@@ -466,6 +466,9 @@ test('Orden de Compra PDF: proveedor, ítems, total estimado y firmas', () => {
   assert.ok(str.includes('Hebillas'), 'Debe incluir los ítems');
   assert.ok(str.includes('1.500,00'), 'Debe mostrar el total estimado');
   assert.ok(str.includes('Proveedor'), 'Debe incluir línea de firma del proveedor');
+  assert.ok(str.includes('U.M.'), 'La unidad de medida va en columna propia, sin invadir la descripción');
+  assert.ok(str.includes('DOCUMENTO NO V') && str.includes('COMO FACTURA'), 'La leyenda bajo la letra fiscal es la unificada y se corta dentro de su columna');
+  assert.ok(!str.includes('COMERCIAL'), 'La leyenda unificada no dice comercial');
 });
 
 test('Reportes contables PDF: Balance, Libro Mayor y Estado de Resultados válidos con totales', () => {

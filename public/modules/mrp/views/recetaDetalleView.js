@@ -4,7 +4,7 @@ import { navigate } from '../../../router.js';
 import { esc, fmtMoney, fmtNum, compressImageToDataUrl } from '../../../lib/format.js';
 import { mountRichEditor } from '../../../lib/engine/richEditorEngine.js';
 import { showConfirmModal, showFormModal, renderSpreadsheetTable, renderDataTable, mountViewSchema } from '../../../lib/engine/index.js';
-import { openPdfFromEndpoint } from '../../../lib/printClient.js';
+import { openPdfFromGetEndpoint } from '../../../lib/printClient.js';
 import { toProductoOption } from '../../inventario/components/quickCreateProducto.js';
 
 export async function renderRecetaDetalleView({ id }) {
@@ -218,17 +218,17 @@ export async function renderRecetaDetalleView({ id }) {
     actions.push({
       label: 'PDF Ficha (Con Costos)',
       className: 'btn',
-      onClick: () => openPdfFromEndpoint(`/api/recetas/${id}/pdf?con_costos=1`, {}, `ficha-receta-${id}.pdf`),
+      onClick: () => openPdfFromGetEndpoint(`/api/print/receta/${id}/pdf?con_costos=1`),
     });
     actions.push({
       label: 'Descargar Ficha PDF',
       className: 'btn',
-      onClick: () => openPdfFromEndpoint(`/api/recetas/${id}/pdf?con_costos=1`, {}, `ficha-receta-${id}.pdf`, { download: true }),
+      onClick: () => openPdfFromGetEndpoint(`/api/print/receta/${id}/pdf?con_costos=1`),
     });
     actions.push({
       label: 'PDF Ficha (Taller)',
       className: 'btn',
-      onClick: () => openPdfFromEndpoint(`/api/recetas/${id}/pdf?con_costos=0`, `ficha-taller-${id}.pdf`),
+      onClick: () => openPdfFromGetEndpoint(`/api/print/receta/${id}/pdf?con_costos=0`),
     });
     actions.push({
       label: 'Duplicar Receta',

@@ -1,7 +1,7 @@
 import { api, toast } from '../../../lib/api.js';
 import { ESTADOS_ORDEN, ESTADOS_ETAPA, TIPOS_PLAN_CUENTA } from '../../../lib/ssotConstants.js';
 import { esc, fmtNum, fmtMoney, badgeForTipo, renderActionBtn } from '../../../lib/format.js';
-import { openPdfFromEndpoint } from '../../../lib/printClient.js';
+import { openPdfFromGetEndpoint } from '../../../lib/printClient.js';
 import { mountViewSchema, createModal, renderGanttChart, showConfirmModal, renderSpreadsheetTable, renderDataTable } from '../../../lib/engine/index.js';
 import { fetchCustomFieldDefs } from '../../../lib/customFieldsHelper.js';
 
@@ -92,7 +92,7 @@ export async function renderOrdenDetalleView({ id }) {
         label: 'Ver PDF',
         onClick: async () => {
           try {
-            await openPdfFromEndpoint('/api/print/orden-pdf', detail, `Orden_${orden.codigo || id}.pdf`);
+            await openPdfFromGetEndpoint(`/api/print/orden-produccion/${id}/pdf`);
           } catch (err) {
             toast(err.message, true);
           }
@@ -102,7 +102,7 @@ export async function renderOrdenDetalleView({ id }) {
         label: 'Descargar PDF',
         onClick: async () => {
           try {
-            await openPdfFromEndpoint('/api/print/orden-pdf', detail, `Orden_${orden.codigo || id}.pdf`, { download: true });
+            await openPdfFromGetEndpoint(`/api/print/orden-produccion/${id}/pdf`);
           } catch (err) {
             toast(err.message, true);
           }

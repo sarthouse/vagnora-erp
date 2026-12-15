@@ -11,7 +11,7 @@ import {
 import { renderKpiStrip, renderDataTable, mountViewSchema, showConfirmModal } from '../../../lib/engine/index.js';
 import { COMPROBANTES_AR, resolveNotaTipoFromOrigen, extractLetraComprobante } from '../../../lib/comprobantesAr.js';
 import { parseImpuestosIds, calcLineNet } from '../../comercial/taxHelper.js';
-import { printVentaComprobante } from '../print/ventaPrint.js';
+import { openPdfFromGetEndpoint } from '../../../lib/printClient.js';
 import { ESTADOS_VENTA, ESTADOS_COMPRA, CLASES_DOCUMENTO, MOTIVOS_AJUSTE } from '../../../lib/stateMachine.js';
 
 const loadFailed = (fallback) => (err) => {
@@ -108,8 +108,7 @@ export async function renderNotasAjusteView({ dominio = 'ventas', clase = CLASES
         root.querySelectorAll('[data-print-na]').forEach(btn => {
           btn.addEventListener('click', async () => {
             try {
-              const d = await api(`/api/ventas/${btn.dataset.printNa}`);
-              await printVentaComprobante({ venta: d.venta || {}, lineas: d.lineas || [], impuestos: d.impuestos || [] });
+              await openPdfFromGetEndpoint(`/api/print/venta/${btn.dataset.printNa}/pdf`);
             } catch (err) { toast(err.message, true); }
           });
         });
@@ -391,8 +390,7 @@ export async function renderNotaAjusteFormView({ id, dominio = 'ventas', clase =
         label: 'Imprimir / PDF',
         onClick: async () => {
           try {
-            const d = await api(`/api/ventas/${id}`);
-            await printVentaComprobante({ venta: d.venta || {}, lineas: d.lineas || [], impuestos: d.impuestos || [], empresa });
+            await openPdfFromGetEndpoint(`/api/print/venta/${id}/pdf`);
           } catch (err) { toast(err.message, true); }
         },
       }] : []),

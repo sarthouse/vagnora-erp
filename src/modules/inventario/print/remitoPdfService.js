@@ -29,7 +29,7 @@ function renderRemitoSheetPage(service, doc, data, emp, copyLabel, fmt) {
     copyLabel,
     letra: letter,
     codAfip: codLetra,
-    subLetra: 'NO VÁLIDO FACTURA',
+    subLetra: 'DOCUMENTO NO VÁLIDO COMO FACTURA',
     titulo: (data.tipoDoc || 'REMITO').toUpperCase(),
     ptoVta,
     cbteNro,

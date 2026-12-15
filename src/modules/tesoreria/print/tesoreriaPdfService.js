@@ -1,5 +1,8 @@
 import { ReciboTesoreriaPdf } from '../../../core/print/basePrintDocument.js';
 import { numeroALetrasPesos } from '../../rrhh/print/reciboSueldoPdfService.js';
+import { splitComprobanteNumero } from '../../inventario/print/remitoPdfService.js';
+import { drawCode128 } from '../../../core/print/code128.js';
+import { codigoDocumentoUnico } from '../../../core/print/printLayout.js';
 
 export class TesoreriaPdfService extends ReciboTesoreriaPdf {
   constructor(deps = {}) {
@@ -10,10 +13,9 @@ export class TesoreriaPdfService extends ReciboTesoreriaPdf {
     const ctx = this.createPageContext(doc, emp, 'A4');
     const { m, w, yTop, yBottom, midX, fillHeader, borderCol, mutedCol, fillTotal, totalTextCol } = ctx;
 
-    const titulo = payload.titulo || 'COMPROBANTE DE TESORERÍA';
+    const titulo = payload.titulo || 'COMPROBANTE';
     const docData = payload.doc || {};
     const numero = docData.numero || `#${docData.id || ''}`;
-    const letra = String(payload.letra || (titulo.toUpperCase().includes('PAGO') ? 'X' : 'X')).slice(0, 2);
     const contraparteLabel = payload.contraparteLabel || 'Destinatario / Contacto';
     const contraparteFallback = payload.contraparteFallback || '-';
     const docRefLabel = payload.docRefLabel || 'Comprobante Ref.';
@@ -27,34 +29,24 @@ export class TesoreriaPdfService extends ReciboTesoreriaPdf {
           monto: docData.monto || 0,
         }];
 
-    const headerTop = this.drawTopBand(doc, ctx, 'ORIGINAL · COMPROBANTE DE TESORERÍA');
-    const headerH = 40;
-    const letterW = 17;
-    const letterH = 15;
-    doc.line(midX, headerTop + letterH, midX, headerTop + headerH, { color: borderCol, lineWidth: 0.55 });
-    doc.line(m, headerTop + headerH, m + w, headerTop + headerH, { color: borderCol, lineWidth: 0.7 });
+    const { ptoVta, cbteNro } = splitComprobanteNumero(numero);
+    const { curY: headerEndY } = this.drawFiscalHeader(doc, ctx, emp, {
+      copyLabel: payload.copyLabel || 'ORIGINAL',
+      letra: 'X',
+      codAfip: 'COD. 099',
+      subLetra: 'DOCUMENTO NO VÁLIDO COMO FACTURA',
+      titulo,
+      ptoVta,
+      cbteNro,
+      nroLabel: 'Nro',
+      fecha: docData.fecha,
+      extraRightLines: [
+        `Estado: ${docData.estado || 'Confirmado'}`,
+        docRefNumero ? `${docRefLabel}: ${docRefNumero}` : '',
+      ],
+    });
 
-    doc.rect(midX - letterW / 2, headerTop, letterW, letterH, { stroke: borderCol, fill: fillHeader, lineWidth: 0.8 });
-    doc.text(letra, midX, headerTop + 2.8, { size: 15, bold: true, align: 'center' });
-    doc.text('TES', midX, headerTop + letterH - 4, { size: 6.5, bold: true, align: 'center', color: mutedCol });
-
-    this.drawEmpresa(doc, emp, { x: m + 3, y: headerTop + 2.5, maxW: midX - m - letterW / 2 - 5, isCompact: true });
-
-    const rightX = midX + letterW / 2 + 4;
-    let ry = headerTop + 3;
-    doc.text(titulo, rightX, ry, { size: 10.5, bold: true });
-    ry += 5.5;
-    doc.text(`N°: ${numero}`, rightX, ry, { size: 9.5, bold: true });
-    ry += 4.8;
-    doc.text(`Fecha: ${this.fmtDate(docData.fecha || new Date().toISOString().slice(0, 10))}`, rightX, ry, { size: 8 });
-    ry += 4.5;
-    doc.text(`Estado: ${docData.estado || 'Confirmado'}`, rightX, ry, { size: 8, color: mutedCol });
-    if (docRefNumero) {
-      ry += 4.5;
-      doc.text(`${docRefLabel}: ${docRefNumero}`, rightX, ry, { size: 7.5, color: mutedCol });
-    }
-
-    let curY = headerTop + headerH;
+    let curY = headerEndY;
     const cpBoxH = 21;
     doc.rect(m, curY, w, cpBoxH, { stroke: borderCol, lineWidth: 0.55 });
     const cpNombre = docData.contacto_razon_social || docData.contacto_nombre || docData.cliente_nombre || docData.proveedor_nombre || contraparteFallback;
@@ -88,7 +80,26 @@ export class TesoreriaPdfService extends ReciboTesoreriaPdf {
       curY += 7;
     }
 
-    const totalFinal = Number(docData.monto || total || 0);
+    const retenciones = Array.isArray(payload.retenciones) ? payload.retenciones : [];
+    let totalRet = 0;
+    if (retenciones.length) {
+      curY += 2;
+      doc.text('Retenciones sufridas:', m + 3, curY, { size: 8, bold: true, color: mutedCol });
+      curY += 4;
+      for (const r of retenciones) {
+        const montoRet = Number(r.monto || 0);
+        totalRet += montoRet;
+        doc.text(String(r.nombre || r.impuesto_nombre || 'Retención'), m + 3, curY, { size: 8, maxWidth: w - 40 });
+        doc.text(this.fmtMoney(montoRet), m + w - 3, curY, { size: 8, align: 'right' });
+        curY += 3.6;
+      }
+      curY += 1.5;
+    }
+
+    const baseTotal = Number(docData.monto ?? total) || total;
+    const totalFinal = docData.total_bruto !== undefined && docData.total_bruto !== null
+      ? Number(docData.total_bruto)
+      : baseTotal + totalRet;
     curY += 4;
     const letras = numeroALetrasPesos(totalFinal);
     doc.rect(m, curY, w, 12, { stroke: borderCol, fill: fillHeader, lineWidth: 0.55 });
@@ -97,12 +108,23 @@ export class TesoreriaPdfService extends ReciboTesoreriaPdf {
     curY += 15;
 
     if (docData.concepto || docData.observaciones) {
-      doc.text(`Concepto / Observaciones: ${docData.concepto || docData.observaciones}`, m + 3, curY, { size: 8, color: mutedCol, maxWidth: w - 6 });
+      curY = doc.textBlock(`Concepto / Observaciones: ${docData.concepto || docData.observaciones}`, m + 3, curY, w - 6, { size: 8, color: mutedCol, lineHeight: 1.25 });
+      curY += 1.5;
     }
 
     const signH = 26;
     const totH = 10;
     const footerTop = yBottom - signH - totH - 4;
+
+    if (docData.id && curY + 14 < footerTop) {
+      const payloadBc = codigoDocumentoUnico(titulo.toUpperCase().includes('PAGO') ? 'P' : 'K', { cuit: emp.cuit, ptoVta, cbteNro, fecha: docData.fecha });
+      const bcW = Math.min(110, w * 0.7);
+      const bcY = curY + 1;
+      if (drawCode128(doc, payloadBc, m + (w - bcW) / 2, bcY, bcW, 8.5, { fill: '#0F172A' })) {
+        doc.text(payloadBc, midX, bcY + 10.8, { size: 7, align: 'center', color: mutedCol });
+        curY = bcY + 14;
+      }
+    }
     doc.rect(m, footerTop, w, totH, { stroke: borderCol, fill: fillTotal, lineWidth: 0.7 });
     doc.text('TOTAL COMPROBANTE:', m + 4, footerTop + 2.8, { size: 9.5, bold: true, color: totalTextCol });
     doc.text(this.fmtMoney(totalFinal), m + w - 4, footerTop + 2.8, { size: 10.5, bold: true, align: 'right', color: totalTextCol });

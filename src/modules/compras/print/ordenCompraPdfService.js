@@ -37,7 +37,7 @@ export class OrdenCompraPdfService extends DocumentoLogisticoPdf {
       copyLabel,
       letra: 'X',
       codAfip: 'COD. 099',
-      subLetra: 'DOCUMENTO COMERCIAL · NO VÁLIDO COMO FACTURA',
+      subLetra: 'DOCUMENTO NO VÁLIDO COMO FACTURA',
       titulo: 'ORDEN DE COMPRA',
       ptoVta,
       cbteNro,
@@ -46,10 +46,10 @@ export class OrdenCompraPdfService extends DocumentoLogisticoPdf {
     let y = curY + 4;
 
     const provNombre = orden.proveedor_nombre || data.proveedor_nombre || '-';
-    doc.text(`Proveedor: ${provNombre}`, m, y, { size: baseSz, bold: true });
+    doc.text(`Proveedor: ${provNombre}`, m + 3, y, { size: baseSz, bold: true });
     y += 4.2;
     if (orden.proveedor_cuit) {
-      doc.text(`CUIT: ${orden.proveedor_cuit}`, m, y, { size: baseSz - 0.3, color: mutedCol });
+      doc.text(`CUIT: ${orden.proveedor_cuit}`, m + 3, y, { size: baseSz - 0.3, color: mutedCol });
       y += 3.6;
     }
     const datos = [
@@ -57,21 +57,24 @@ export class OrdenCompraPdfService extends DocumentoLogisticoPdf {
       orden.estado ? `Estado: ${orden.estado}` : '',
     ].filter(Boolean).join('   ·   ');
     if (datos) {
-      doc.text(datos, m, y, { size: baseSz - 0.3, color: mutedCol });
+      doc.text(datos, m + 3, y, { size: baseSz - 0.3, color: mutedCol });
       y += 3.6;
     }
     y += 2;
 
     const cCant = 12;
+    const cUdm = 16;
     const cPrecio = 24;
     const cSubtotal = 26;
     const xCant = m + 2;
-    const xDesc = xCant + cCant;
+    const xUdm = xCant + cCant;
+    const xDesc = xUdm + cUdm;
     const xPrecio = m + w - cSubtotal - cPrecio;
     const xSubtotal = xPrecio + cPrecio;
     const drawTableHeader = () => {
       doc.rect(m, y, w, 6, { fill: fillHeader, stroke: borderCol, lineWidth: 0.5 });
       doc.text('Cant.', xCant, y + 1.8, { size: baseSz - 0.4, bold: true });
+      doc.text('U.M.', xUdm, y + 1.8, { size: baseSz - 0.4, bold: true });
       doc.text('Descripción', xDesc, y + 1.8, { size: baseSz - 0.4, bold: true });
       doc.text('Precio u.', xPrecio + cPrecio - 2, y + 1.8, { size: baseSz - 0.4, bold: true, align: 'right' });
       doc.text('Subtotal', xSubtotal + cSubtotal - 2, y + 1.8, { size: baseSz - 0.4, bold: true, align: 'right' });
@@ -96,7 +99,7 @@ export class OrdenCompraPdfService extends DocumentoLogisticoPdf {
         drawTableHeader();
       }
       doc.text(fmtNumAr(cantidad), xCant, y + 1.2, { size: baseSz - 0.3 });
-      if (l.udm) doc.text(` ${l.udm}`, xCant + 10, y + 1.2, { size: baseSz - 0.9, color: mutedCol });
+      if (l.udm) doc.text(String(l.udm), xUdm, y + 1.2, { size: baseSz - 0.5, color: mutedCol });
       doc.textBlock(desc, xDesc, y + 1.2, xPrecio - xDesc - 3, { size: baseSz - 0.3, lineHeight: 1.15 });
       doc.text(fmtMoneyAr(precio), xPrecio + cPrecio - 2, y + 1.2, { size: baseSz - 0.3, align: 'right' });
       doc.text(fmtMoneyAr(subtotal), xSubtotal + cSubtotal - 2, y + 1.2, { size: baseSz - 0.3, align: 'right' });

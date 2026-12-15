@@ -1,56 +1,58 @@
-import { apiBlob } from './api.js';
-import { createModal } from './engine/modalEngine.js';
+import { toast } from './api.js';
 
-function openPdfViewer(url, finalName) {
-  const modal = createModal({
-    title: finalName,
-    size: 'lg',
-    bodyHtml: `<iframe class="pdf-viewer-frame" src="${url}" title="Vista previa del PDF"></iframe>`,
-    footerHtml: `
-      <a class="btn" href="${url}" download="${finalName.replace(/"/g, '')}">Descargar</a>
-      <button type="button" class="btn" data-pdf-print>Imprimir</button>
-      <button type="button" class="btn btn-primary" data-pdf-close>Cerrar</button>
-    `,
-    onMount: (el) => {
-      el.querySelector('[data-pdf-close]')?.addEventListener('click', () => modal.close());
-      el.querySelector('[data-pdf-print]')?.addEventListener('click', () => {
-        const frame = el.querySelector('.pdf-viewer-frame');
-        try {
-          frame?.contentWindow?.focus();
-          frame?.contentWindow?.print();
-        } catch { /* el visor propio del navegador también imprime con Ctrl+P */ }
-      });
-    },
-  });
-  return modal;
+/**
+ * Motor único de impresión: todo PDF se genera en el servidor contra su
+ * ruta /pdf y se abre en una pestaña nueva del navegador.
+ * Sin blob, sin visor interno y sin modal.
+ */
+
+const MSG_BLOQUEO = 'El navegador bloqueó la pestaña del PDF. Permitila para este sitio e intentá de nuevo.';
+
+function abrirPestana(url) {
+  const win = window.open(url, '_blank');
+  if (!win) toast(MSG_BLOQUEO, true);
+  return win;
 }
 
-export async function openPdfFromEndpoint(endpoint, payload = {}, downloadName = 'comprobante.pdf', { download = false } = {}) {
+/**
+ * Generadores que resuelven por id vía GET (venta y compra confirmadas):
+ * la pestaña navega directo a la ruta del PDF.
+ */
+export function openPdfFromGetEndpoint(endpoint, downloadName = 'comprobante.pdf', { download = false } = {}) {
+  abrirPestana(endpoint);
+}
+
+/**
+ * Generadores que reciben el payload armado en pantalla: se abre una
+ * pestaña nueva y un formulario POST envía el payload a la ruta del PDF,
+ * que responde el documento en esa misma pestaña.
+ */
+export function openPdfFromEndpoint(endpoint, payload = {}, downloadName = 'comprobante.pdf', { download = false } = {}) {
   let bodyPayload = payload;
-  let finalName = downloadName;
-  if (typeof payload === 'string') {
-    finalName = payload;
-    bodyPayload = {};
+  if (typeof payload === 'string') bodyPayload = {};
+  const win = window.open('', '_blank');
+  if (!win) {
+    toast(MSG_BLOQUEO, true);
+    return;
   }
-  const blob = await apiBlob(endpoint, {
-    method: 'POST',
-    body: bodyPayload,
-  });
-  const url = URL.createObjectURL(blob);
-  if (download) {
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = finalName;
-    document.body.appendChild(a);
-    a.click();
-    a.remove();
-    setTimeout(() => URL.revokeObjectURL(url), 60000);
-  } else {
-    openPdfViewer(url, finalName);
-    setTimeout(() => URL.revokeObjectURL(url), 300000);
-  }
+  const target = `print_${Date.now()}_${Math.floor(Math.random() * 1e6)}`;
+  try { win.name = target; } catch { /* la pestaña igual recibe el formulario vía target */ }
+  const form = document.createElement('form');
+  form.method = 'POST';
+  form.action = endpoint;
+  form.target = target;
+  form.style.display = 'none';
+  const input = document.createElement('input');
+  input.type = 'hidden';
+  input.name = 'payload';
+  input.value = JSON.stringify(bodyPayload || {});
+  form.appendChild(input);
+  document.body.appendChild(form);
+  form.submit();
+  form.remove();
+  try { win.focus(); } catch { /* noop */ }
 }
 
 export function downloadPdfFromEndpoint(endpoint, payload = {}, downloadName = 'comprobante.pdf') {
-  return openPdfFromEndpoint(endpoint, payload, downloadName, { download: true });
+  openPdfFromEndpoint(endpoint, payload, downloadName);
 }

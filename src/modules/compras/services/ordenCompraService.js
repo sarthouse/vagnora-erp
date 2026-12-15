@@ -1,5 +1,6 @@
 import { BaseRepository } from '../../../core/BaseRepository.js';
 import { createStateMachine, ESTADOS_OC, ESTADOS_COMPRA, DOMINIOS_COMERCIALES, TIPOS_IMPUESTO } from '../../../core/stateMachine.js';
+import { snapshotOrdenCompraDesdeDetalle } from '../print/compraDeclarativo.js';
 import { MODELS } from '../../../db/models.js';
 import { getNextNumeroDocumento } from '../../base/services/configService.js';
 import { defaultCompraService } from './compraService.js';
@@ -101,7 +102,7 @@ export class OrdenCompraService {
 
   getOrdenCompraById(id) {
   const orden = ocRepo.query('oc')
-    .select('oc.*', "COALESCE(c.nombre, '') as proveedor_nombre")
+    .select('oc.*', "COALESCE(c.nombre, '') as proveedor_nombre", "COALESCE(c.cuit, '') as proveedor_cuit", "COALESCE(c.telefono, '') as proveedor_telefono", "COALESCE(c.email, '') as proveedor_email")
     .leftJoin('contactos', 'c', 'c.id', 'oc.proveedor_id')
     .where('oc.id', Number(id))
     .get();
@@ -121,6 +122,15 @@ export class OrdenCompraService {
 
   return { orden, lineas };
 }
+
+  congelarSnapshotOrdenCompra(id) {
+    try {
+      const detalle = this.getOrdenCompraById(id);
+      if (!detalle?.orden) return;
+      const snap = snapshotOrdenCompraDesdeDetalle(detalle);
+      this.ocRepo.update(id, { snapshot_json: JSON.stringify(snap) });
+    } catch { /* el PDF cae al detalle vivo si el snapshot no se pudo congelar */ }
+  }
 
   createOrdenCompra(b, user = null) {
   const proveedorId = Number(b.proveedor_id || b.contacto_id || 0);
@@ -178,6 +188,7 @@ export class OrdenCompraService {
         ...l,
       });
     }
+    if (estado !== ESTADOS_OC.BORRADOR) this.congelarSnapshotOrdenCompra(ocId);
     return ocId;
   });
 }
@@ -316,6 +327,7 @@ export class OrdenCompraService {
       throw new Error('La Orden de Compra debe tener al menos un ítem para enviarse.');
     }
     this.ocRepo.update(id, { estado: ESTADOS_OC.ENVIADA }, user);
+    this.congelarSnapshotOrdenCompra(id);
     return true;
   }
 
@@ -405,3 +417,5 @@ export const enviarOrdenCompra = (...args) => defaultOrdenCompraService.enviarOr
 export const cancelarOrdenCompra = (...args) => defaultOrdenCompraService.cancelarOrdenCompra(...args);
 export const deleteOrdenCompra = (...args) => defaultOrdenCompraService.deleteOrdenCompra(...args);
 export const convertirOrdenCompraACompra = (...args) => defaultOrdenCompraService.convertirOrdenCompraACompra(...args);
+
+export const congelarSnapshotOrdenCompra = (...args) => defaultOrdenCompraService.congelarSnapshotOrdenCompra(...args);

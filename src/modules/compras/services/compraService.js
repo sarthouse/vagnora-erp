@@ -17,6 +17,7 @@ import { calcularFechaVencimiento, getContactoCondiciones, resolverPrecioCompra 
 import { sanitizeDocumentoLineas, computeDocumentoTotales, validateLineasImpuestos, assertNumeroDocumentoLibre } from '../../comercial/services/documentoComercialHelper.js';
 import { registerDomainSubscribers } from '../../domainEvents.js';
 import { getPlantillaForProducto } from './compraEfectosHelper.js';
+import { snapshotCompraDesdeDetalle } from '../print/compraDeclarativo.js';
 import { resolveNotaTipoFromOrigen, extractLetraComprobante, normalizeMoneda } from '../../afip/services/fiscalRules.js';
 import { resolveTipoCambio } from '../../contabilidad/services/contabilidadAvanzadaService.js';
 
@@ -33,6 +34,7 @@ export const compraRepo = new BaseRepository({
 const compraLineaRepo = new BaseRepository({ model: MODELS.compra_lineas });
 const compraImpuestoRepo = new BaseRepository({ model: MODELS.compra_impuestos });
 const pagoRepo = new BaseRepository({ model: MODELS.pagos });
+const productoRepo = new BaseRepository({ model: MODELS.productos });
 
 function sanitizeCompraLineas(lineas, caracter = 'fiscal', tipoComp = 'FA-A') {
   return sanitizeDocumentoLineas(lineas, {
@@ -301,6 +303,7 @@ export class CompraService {
       moneda: normalizeMoneda(b.moneda),
       tipo_cambio: resolveTipoCambio(normalizeMoneda(b.moneda), fecha, b.tipo_cambio),
       observaciones: (b.observaciones || '').trim(),
+      numero_remito_proveedor: (b.numero_remito_proveedor || '').trim(),
     }, user);
 
     for (const l of lineas) {
@@ -352,6 +355,7 @@ export class CompraService {
           }
         }
       }
+      this.congelarSnapshotCompra(id);
       this.registerSubscribers();
       domainBus.emit('compra.confirmada', {
         compra: {
@@ -443,6 +447,7 @@ export class CompraService {
       otros_impuestos_monto: otrosImpuestosMonto,
       total,
       observaciones: b.observaciones !== undefined ? String(b.observaciones || '').trim() : (ex.compra.observaciones || ''),
+      numero_remito_proveedor: b.numero_remito_proveedor !== undefined ? String(b.numero_remito_proveedor || '').trim() : (ex.compra.numero_remito_proveedor || ''),
     }, user);
 
     compraLineaRepo.query().where('compra_id', id).delete();
@@ -482,6 +487,20 @@ export class CompraService {
     return true;
   });
 }
+
+  congelarSnapshotCompra(id) {
+    try {
+      const detalle = this.getCompraById(id);
+      if (!detalle?.compra) return;
+      const skuPorProductoId = {};
+      for (const pid of new Set((detalle.lineas || []).map(l => l.producto_id).filter(Boolean))) {
+        const prod = productoRepo.findById(pid);
+        if (prod) skuPorProductoId[pid] = prod.sku || '';
+      }
+      const snap = snapshotCompraDesdeDetalle(detalle, skuPorProductoId);
+      compraRepo.update(id, { snapshot_json: JSON.stringify(snap) });
+    } catch { /* el PDF cae al detalle vivo si el snapshot no se pudo congelar */ }
+  }
 
   confirmarCompra(id, b = {}, user = null) {
   const ex = this.getCompraById(id);
@@ -536,6 +555,7 @@ export class CompraService {
       }
     }
 
+    this.congelarSnapshotCompra(id);
     domainBus.emit('compra.confirmada', {
       compra: {
         ...ex.compra,
@@ -683,3 +703,5 @@ export const deleteCompra = (...args) => defaultCompraService.deleteCompra(...ar
 export const anularCompra = (...args) => defaultCompraService.anularCompra(...args);
 export const archivarCompra = (...args) => defaultCompraService.archivarCompra(...args);
 export const generarNotaCreditoDesdeCompra = (...args) => defaultCompraService.generarNotaCreditoDesdeCompra(...args);
+
+export const congelarSnapshotCompra = (...args) => defaultCompraService.congelarSnapshotCompra(...args);

@@ -86,6 +86,7 @@ export const VENTAS_MODELS = {
       woo_id: { type: 'INTEGER' },
       meli_order_id: { type: 'INTEGER' },
       observaciones: { type: 'TEXT', default: '' },
+      snapshot_json: { type: 'TEXT', default: '' },
       motivo_anulacion: { type: 'TEXT', default: '' },
       fecha_confirmacion: { type: 'TEXT', default: '' },
       archivado: { type: 'INTEGER', notNull: true, default: 0, boolean: true },

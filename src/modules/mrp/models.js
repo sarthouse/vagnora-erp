@@ -218,6 +218,7 @@ export const MRP_MODELS = {
       fecha_inicio: { type: 'TEXT', notNull: true },
       fecha_objetivo: { type: 'TEXT' },
       notas: { type: 'TEXT', default: '' },
+      snapshot_json: { type: 'TEXT', default: '' },
       custom_fields_json: { type: 'TEXT', notNull: true, default: '{}', trim: false },
       archivado: { type: 'INTEGER', notNull: true, default: 0, boolean: true },
     },

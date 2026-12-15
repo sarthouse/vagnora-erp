@@ -18,6 +18,19 @@ export function resolvePrintFormat(reqFmt, empFmt, allowed = ['A4', 'A5', 'ticke
   return allowed.includes(candidate) ? candidate : 'A4';
 }
 
+/**
+ * Payload único y buscable para el código de barras de un comprobante:
+ * prefijo de tipo + CUIT emisor + punto de venta + número + fecha.
+ * Ej: V2038449379587-0001-00000022-20261215 (venta) / C... (compra).
+ */
+export function codigoDocumentoUnico(prefijo, { cuit = '', ptoVta = '', cbteNro = '', fecha = '' } = {}) {
+  const cuitD = String(cuit || '').replace(/\D/g, '');
+  const pv = String(ptoVta || '').replace(/\D/g, '') || '0000';
+  const num = String(cbteNro || '').replace(/\D/g, '') || '00000000';
+  const f = String(fecha || '').replace(/\D/g, '');
+  return `${prefijo}${cuitD ? `${cuitD}-` : ''}${pv}-${num}${f ? `-${f}` : ''}`;
+}
+
 export function fmtMoneyAr(n) {
   return '$' + Number(n || 0).toLocaleString('es-AR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 }
@@ -32,12 +45,13 @@ export function getPrintTheme(emp = {}) {
     showLogo,
     logoData: showLogo ? String(emp.logo_data) : '',
     fillHeader: eco ? '#FFFFFF' : '#F1F5F9',
-    fillTotal: eco ? '#FFFFFF' : '#0F1F2A',
-    totalTextCol: eco ? '#0F1F2A' : '#FFFFFF',
+    fillTotal: eco ? '#FFFFFF' : '#E8EEF4',
+    totalTextCol: '#0F1F2A',
     borderCol: '#0F1F2A',
     mutedCol: '#475569',
     pieTexto: String(emp.print_pie_comprobante || '').trim(),
-    empresaNombre: emp.razon_social || emp.nombre_fantasia || 'Empresa',
+    empresaNombre: emp.nombre_fantasia || emp.razon_social || 'Empresa',
+    razonSocial: emp.razon_social && emp.razon_social !== (emp.nombre_fantasia || '') ? emp.razon_social : '',
     nombreFantasia: emp.nombre_fantasia && emp.nombre_fantasia !== emp.razon_social ? emp.nombre_fantasia : '',
     cuit: emp.cuit ? `CUIT: ${emp.cuit}` : '',
     condicionIva: emp.condicion_iva || '',
@@ -61,8 +75,8 @@ export function drawEmpresaBlock(doc, emp = {}, { x, y, maxW, isCompact = false 
   const metaSize = isCompact ? 6.8 : 7.5;
   curY = doc.textBlock(theme.empresaNombre, x, curY, maxW, { size: brandSize, bold: true });
   curY += 0.5;
-  if (theme.nombreFantasia) {
-    curY = doc.textBlock(theme.nombreFantasia, x, curY, maxW, { size: metaSize, color: theme.mutedCol });
+  if (theme.razonSocial) {
+    curY = doc.textBlock(`Razón Social: ${theme.razonSocial}`, x, curY, maxW, { size: metaSize, color: theme.mutedCol });
   }
   const fiscalLine = [theme.cuit, theme.condicionIva].filter(Boolean).join(' · ');
   if (fiscalLine) {
@@ -85,17 +99,13 @@ export function stampUnifiedFooter(doc, emp = {}, { margin = 10, extraText = '' 
   const theme = getPrintTheme(emp);
   const hoy = fmtDateAr(new Date().toISOString().slice(0, 10));
   doc.stampAllPages((pageNum, totalPages, page) => {
-    const w = page.w - margin * 2;
-    const y = page.h - margin + 2.2;
-    const leftParts = [theme.pieTexto, extraText].filter(Boolean).join(' · ');
-    if (leftParts) {
-      doc.text(leftParts, margin, y, { size: 6.8, color: theme.mutedCol, maxWidth: w - 48 });
+    const w = page.wMm - margin * 2;
+    const y = page.hMm - margin - 1.5;
+    const partes = [theme.pieTexto, extraText, `Emitido: ${hoy}`, `Página ${pageNum} de ${totalPages}`].filter(Boolean);
+    const txt = partes.join(' · ');
+    if (txt) {
+      doc.text(txt, margin + w / 2, y, { size: 7.2, color: theme.mutedCol, align: 'center', maxWidth: w });
     }
-    doc.text(`Emitido: ${hoy} · Página ${pageNum} de ${totalPages}`, margin + w, y, {
-      size: 6.8,
-      align: 'right',
-      color: theme.mutedCol,
-    });
   });
 }
 
@@ -124,7 +134,10 @@ export function drawFiscalSheetHeader(doc, {
   doc.rect(letterX, headerTop, letterW, letterH, { stroke: theme.borderCol, fill: '#FFFFFF', lineWidth: 0.9 });
   doc.text(letra, midX, headerTop + (isA5 ? 1.8 : 2.2), { size: isA5 ? 16 : 20, bold: true, align: 'center' });
   doc.text(codAfip, midX, headerTop + letterH - (isA5 ? 3.8 : 4.3), { size: isA5 ? 5.8 : 6.5, bold: true, align: 'center' });
-  doc.text(subLetra, midX, headerTop + letterH + 1.2, { size: 5.2, bold: true, align: 'center', color: theme.mutedCol });
+  if (subLetra) {
+    const subMaxW = letterW + 6;
+    doc.textBlock(subLetra, midX - subMaxW / 2, headerTop + letterH + 1.2, subMaxW, { size: 5.2, bold: true, align: 'center', color: theme.mutedCol, lineHeight: 1.15 });
+  }
 
   // Columna Izquierda: Emisor
   const emisorBrand = emp.nombre_fantasia || emp.razon_social || 'Vagnora ERP';

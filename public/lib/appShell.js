@@ -396,7 +396,30 @@ function initScanMode() {
     const code = String(rawCode || '').trim();
     if (!code) return;
     const q = code.toLowerCase();
-    // Comprobantes: EAN 779 = venta, 780 = compra (id interno de 9 dígitos)
+    // Comprobantes impresos: payload único V/C + CUIT + PV + número + fecha
+    const docBc = /^([VCPK])(?:(\d{11})-)?(\d{4})-(\d{8})(?:-(\d{8}))?$/.exec(code);
+    if (docBc) {
+      const [, tipoBc, , pvBc, numBc, fechaBc] = docBc;
+      const esCompraBc = tipoBc === 'C';
+      const esTesoreriaBc = tipoBc === 'K' || tipoBc === 'P';
+      const endpointBc = tipoBc === 'K' ? 'tesoreria/cobros' : tipoBc === 'P' ? 'tesoreria/pagos' : esCompraBc ? 'compras' : 'ventas';
+      const resBc = await api(`/${endpointBc}?search=${encodeURIComponent(`${pvBc}-${numBc}`)}&pageSize=6`).catch(() => null);
+      const itemsBc = Array.isArray(resBc) ? resBc : (resBc?.items || []);
+      const hitBc = itemsBc.find(d =>
+        String(d.numero || '').replace(/\D/g, '') === `${pvBc}${numBc}`
+        && (!fechaBc || String(d.fecha || '').replace(/\D/g, '') === fechaBc));
+      if (hitBc) {
+        const labelBc = tipoBc === 'K' ? 'Cobro' : tipoBc === 'P' ? 'Pago' : esCompraBc ? 'Compra' : 'Venta';
+        showResult(`${labelBc} ${hitBc.numero || `${pvBc}-${numBc}`}`, true);
+        setOpen(false);
+        navigate(esTesoreriaBc ? '/tesoreria' : esCompraBc ? `/compras/${hitBc.id}` : `/ventas/${hitBc.id}`);
+      } else {
+        showResult(`Comprobante no encontrado: ${code}`, false);
+        if (!panel.hidden) { input.value = ''; input.focus(); }
+      }
+      return;
+    }
+    // Comprobantes legados: EAN 779 = venta, 780 = compra (id interno de 9 dígitos)
     if (/^78[09]\d{10}$/.test(code) && eanCheckDigit(code.slice(0, 12)) === code[12]) {
       const docId = Number(code.slice(3, 12));
       const esCompra = code.startsWith('780');

@@ -3,9 +3,9 @@ import { ESTADOS_VENTA } from '../../../core/stateMachine.js';
 import { splitComprobanteNumero } from '../../inventario/print/remitoPdfService.js';
 import { isFacturaAMonotributo } from '../../afip/services/fiscalRules.js';
 import { encodeQrMatrix } from '../../../core/print/qrEncoder.js';
-import { drawEan13, ean13CheckDigit } from '../../../core/print/ean13.js';
+import { drawCode128 } from '../../../core/print/code128.js';
 import { ComprobanteFiscalPdf } from '../../../core/print/basePrintDocument.js';
-import { fmtMoneyAr, drawTicketHeader } from '../../../core/print/printLayout.js';
+import { fmtMoneyAr, drawTicketHeader, codigoDocumentoUnico } from '../../../core/print/printLayout.js';
 
 function resolveLetraAndTitulo(venta = {}) {
   const caracter = venta.caracter || 'fiscal';
@@ -23,7 +23,7 @@ function resolveLetraAndTitulo(venta = {}) {
   if (clase === 'nota_credito') titulo = 'NOTA DE CRÉDITO';
   else if (clase === 'nota_debito') titulo = 'NOTA DE DÉBITO';
   else if (isPresupuesto) titulo = 'PRESUPUESTO';
-  else if (caracter === 'interno' || letra === 'X') titulo = 'NOTA DE PEDIDO / VENTA';
+  else if (caracter === 'interno' || letra === 'X') titulo = 'NOTA DE PEDIDO';
 
   let codAfip = 'COD. 099';
   if (letra === 'A') codAfip = clase === 'nota_credito' ? 'COD. 003' : clase === 'nota_debito' ? 'COD. 002' : 'COD. 001';
@@ -31,7 +31,7 @@ function resolveLetraAndTitulo(venta = {}) {
   else if (letra === 'C') codAfip = clase === 'nota_credito' ? 'COD. 013' : clase === 'nota_debito' ? 'COD. 012' : 'COD. 011';
   else if (letra === 'M') codAfip = clase === 'nota_credito' ? 'COD. 053' : clase === 'nota_debito' ? 'COD. 052' : 'COD. 051';
 
-  const subLetra = isPresupuesto ? 'PRESUPUESTO · NO VÁLIDO FACTURA' : (letra === 'X' ? 'NO VÁLIDO FACTURA' : 'COMPROBANTE FISCAL');
+  const subLetra = letra === 'X' ? 'DOCUMENTO NO VÁLIDO COMO FACTURA' : 'COMPROBANTE FISCAL';
   const discriminaIva = caracter === 'fiscal' && (letra === 'A' || letra === 'M');
   return { letra, codAfip, titulo, subLetra, discriminaIva, clase, isPresupuesto };
 }
@@ -258,12 +258,12 @@ function renderVentaSheetPage(service, doc, { venta = {}, lineas = [] }, emp, co
   doc.text(fmtMoneyAr(totalFinal), rxVal, totBarY + 2.5, { size: isA5 ? 9.5 : 11, bold: true, align: 'right' });
 
   if (venta.id && bcH) {
-    const eanBody = `779${String(Math.abs(Math.floor(Number(venta.id)) || 0)).padStart(9, '0').slice(-9)}`;
-    const ean = eanBody + ean13CheckDigit(eanBody);
-    const bcY = curFootY + totalsH + 1.5;
-    const bcW = Math.min(74, w * 0.55);
-    if (drawEan13(doc, ean, m + (w - bcW) / 2, bcY, bcW, 8.5, { fill: '#0F172A' })) {
-      doc.text(numero, midX, bcY + 10.8, { size: baseSz - 1, align: 'center', color: mutedCol });
+    const bcTop = curFootY + totalsH;
+    doc.rect(m, bcTop, w, bcH, { stroke: borderCol, lineWidth: 0.5 });
+    const payloadBc = codigoDocumentoUnico('V', { cuit: emp.cuit, ptoVta, cbteNro, fecha: venta.fecha });
+    const bcW = Math.min(110, w * 0.7);
+    if (drawCode128(doc, payloadBc, m + (w - bcW) / 2, bcTop + 1.8, bcW, 8, { fill: '#0F172A' })) {
+      doc.text(payloadBc, midX, bcTop + 11, { size: baseSz - 1.4, align: 'center', color: mutedCol });
     }
   }
 
@@ -468,12 +468,11 @@ function renderVentaTicketPage(doc, { venta = {}, lineas = [] }, emp, copyLabel,
   }
 
   if (venta.id) {
-    const eanBody = `779${String(Math.abs(Math.floor(Number(venta.id)) || 0)).padStart(9, '0').slice(-9)}`;
-    const ean = eanBody + ean13CheckDigit(eanBody);
+    const payloadBc = codigoDocumentoUnico('V', { ptoVta, cbteNro });
     const bcW = cw * 0.8;
-    if (drawEan13(doc, ean, m + (cw - bcW) / 2, y, bcW, 9, { fill: '#0F172A' })) {
+    if (drawCode128(doc, payloadBc, m + (cw - bcW) / 2, y, bcW, 9, { fill: '#0F172A' })) {
       y += 10.5;
-      doc.text(numero, wMm / 2, y, { size: sz - 1, align: 'center', color: '#475569' });
+      doc.text(payloadBc, wMm / 2, y, { size: sz - 1, align: 'center', color: '#475569' });
       y += 3.5;
     }
   }
