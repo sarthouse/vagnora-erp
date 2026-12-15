@@ -36,6 +36,46 @@ const MIME_TYPES = {
   '.ico': 'image/x-icon',
 };
 
+function escHtml(valor) {
+  return String(valor ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
+
+function enviarPaginaError(res, status, titulo, mensaje, ruta) {
+  const html = `<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>${status} · Vagnora ERP</title>
+<style>
+  body { margin:0; font-family: system-ui, -apple-system, "Segoe UI", sans-serif; background:#eef1f5; color:#1c2b3a; display:flex; align-items:center; justify-content:center; min-height:100vh; }
+  .card { background:#fff; border:1px solid #d8e0e8; border-radius:10px; padding:40px 44px; text-align:center; max-width:520px; margin:16px; box-shadow:0 10px 30px rgba(15,31,42,.10); }
+  .code { font-size:13px; font-weight:700; letter-spacing:.14em; color:#8a97a5; }
+  h1 { font-size:26px; margin:10px 0 8px; }
+  p { color:#52616e; line-height:1.5; margin:0 0 10px; }
+  .ruta { font-size:13px; color:#8a97a5; word-break:break-all; }
+  a.btn { display:inline-block; margin-top:18px; background:#175c8a; color:#fff; text-decoration:none; padding:10px 20px; border-radius:6px; font-weight:600; }
+  a.btn:hover { background:#124a70; }
+</style>
+</head>
+<body>
+  <main class="card">
+    <div class="code">${escHtml(status)}</div>
+    <h1>${escHtml(titulo)}</h1>
+    <p>${escHtml(mensaje)}</p>
+    <p class="ruta">Ruta solicitada: <code>${escHtml(ruta || '')}</code></p>
+    <a class="btn" href="/">Volver al inicio</a>
+  </main>
+</body>
+</html>`;
+  res.writeHead(status, { 'Content-Type': 'text/html; charset=utf-8' });
+  res.end(html);
+}
+
 const server = http.createServer(async (req, res) => {
   try {
     applySecurityHeaders(res);
@@ -106,6 +146,14 @@ const server = http.createServer(async (req, res) => {
     }
 
     if (!fs.existsSync(filePath) || fs.statSync(filePath).isDirectory()) {
+      const extRuta = path.extname(pathname).toLowerCase();
+      if (extRuta) {
+        if (extRuta === '.html') {
+          return enviarPaginaError(res, 404, 'Página no encontrada', 'La página solicitada no existe.', pathname);
+        }
+        res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' });
+        return res.end('Not found');
+      }
       filePath = path.join(PUBLIC_DIR, 'index.html');
     }
 
@@ -140,7 +188,12 @@ const server = http.createServer(async (req, res) => {
   } catch (err) {
     log.error('Error no manejado en request HTTP', err, { method: req.method, url: req.url, ip: getClientIp(req) });
     if (!res.headersSent) {
-      json(res, 500, { error: err.message || 'Error interno del servidor' });
+      const rutaCatch = String(req.url || '').split('?')[0];
+      if (rutaCatch.startsWith('/api/')) {
+        json(res, 500, { error: 'Error interno del servidor' });
+      } else {
+        enviarPaginaError(res, 500, 'Algo salió mal', 'Ocurrió un error inesperado en el servidor. El detalle quedó registrado para revisarlo.', rutaCatch);
+      }
     } else if (!res.writableEnded) {
       res.end();
     }
