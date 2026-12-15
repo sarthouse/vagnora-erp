@@ -360,7 +360,10 @@ export class VentaService {
     const letra = String(tipoComprobante || '').split('-').pop()?.toUpperCase();
     if (letra === 'B' || letra === 'C') seqCode = `${seqBase}_${letra.toLowerCase()}`;
   }
-  const numero = resolveNumeroDocumento(seqCode, b.numero, puntoVentaFinal, { code: tipoComprobante });
+  const codeCanonico = caracter === 'interno'
+    ? (claseDocumento === 'nota_credito' ? 'NCX' : claseDocumento === 'nota_debito' ? 'NDX' : 'FX')
+    : tipoComprobante;
+  const numero = resolveNumeroDocumento(seqCode, b.numero, puntoVentaFinal, { code: codeCanonico });
   assertNumeroDocumentoLibre(ventaRepo, { tipo_comprobante: tipoComprobante, punto_venta: puntoVentaFinal, numero });
 
   const skipLimiteCredito = b.validar_limite_credito === false

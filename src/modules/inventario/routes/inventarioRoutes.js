@@ -204,7 +204,7 @@ const router = createRouter()
     const tallerId = Number(body.taller_id || body.contacto_id);
     if (!tallerId) throw new Error('Debe seleccionar un taller o destinatario');
     const rawNum = (body.numero || '').trim();
-    const numero = (!rawNum || rawNum.endsWith('-')) ? cfgSvc.getNextNumeroDocumento('remito', body.punto_venta).numero : rawNum;
+    const numero = (!rawNum || rawNum.endsWith('-')) ? cfgSvc.getNextNumeroDocumento('operacion_stock', body.punto_venta).numero : rawNum;
     return {
       id: opStockSvc.createOperacionStock({
         numero,

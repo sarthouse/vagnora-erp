@@ -1,6 +1,6 @@
 # Plan: secuencias y numeración unificadas
 
-Estado: **pendiente de aprobación**. Hoy el próximo número de un comprobante sale de tres fuentes a la vez y conviven dos sistemas de códigos por el mismo documento. Este plan deja un solo sistema, atómico y auditable, sin cambiar la numeración visible de los documentos.
+Estado: **aprobado, Fases 1 y 2 implementadas**. Hoy el próximo número de un comprobante sale de tres fuentes a la vez y conviven dos sistemas de códigos por el mismo documento. Este plan deja un solo sistema, atómico y auditable, sin cambiar la numeración visible de los documentos.
 
 ## Diagnóstico (evidencia en el código y en la DB)
 
@@ -70,8 +70,8 @@ Por cada (empresa, código canónico, PV): `siguiente_final = max( siguiente de 
 
 ## Fases
 
-1. **Resolución única y avance atómico:** se reescribe `getNextNumeroDocumento` para resolver el código canónico (con tabla de alias legados) y avanzar con UPDATE atómico dentro de la transacción del llamador. Sin tocar datos. Tests: dos avances seguidos no repiten; la vista previa no consume; la letra/tipo AFIP correcto por PV.
-2. **Callers:** cada flujo pasa el código canónico explícito (`code` de tipo AFIP en fiscales, código interno en el resto). Se auditan los callers de `resolveNumeroDocumento` en ventas, compras, tesorería, stock y producción.
+1. **Resolución única y avance atómico (hecha):** `getNextNumeroDocumento` resuelve el código canónico con tabla de alias legados de venta (`venta_b` → `cbte:FA-B`, `venta_x` → `cbte:FX`…) y el remito la serie única `operacion_stock`; el avance es un solo UPDATE atómico ejecutado por `BaseRepository` (`advanceMaxReturning`), y el número manual empuja la fila del mismo PV con `pushMax`. Sin tocar datos: el escaneo de máximos y los fallback de empresa quedan como red de seguridad hasta la Fase 4, y la fila legada aliada aporta formato y piso de numeración hasta la consolidación de la Fase 3. Tests en `tests/secuencias.test.js`: dos avances no repiten, la vista previa no consume, FA-A/FA-B y cada PV numeran en paralelo, alias y código canónico comparten fila, una sola serie de remito y el manual empuja solo su PV.
+2. **Callers (hecha):** cada flujo pasa el código canónico explícito. Ventas deriva el código AFIP del tipo de comprobante y, en internas, el canónico por clase (`FX`, `NCX`, `NDX`); la resolución mapea además el genérico `INT` a esos códigos, así la vista previa con `code=INT` ya sugiere el número correcto. Operaciones de stock y la ruta de remito piden directamente la serie única `operacion_stock`. La compra interna conserva su serie interna explícita (`compra`, `nc_compra`, `nd_compra`) y la fiscal mantiene el número del proveedor empujando esa serie por PV, sin tocar el contador de ventas del tipo AFIP, porque la numeración recibida es del emisor proveedor. Al confirmar una compra interna sin número, la asignación ahora avanza la secuencia atómicamente dentro de la transacción. Cobros, pagos, retenciones, asientos, legajos, órdenes de compra y de producción ya pasaban su código interno explícito y no requirieron cambios.
 3. **Consolidación de datos:** script idempotente (en las migraciones post-schema) que crea las filas canónicas por PV con el `siguiente_final` calculado, desactiva las legadas y deja las globales como inactivas. Verificación: por empresa/PV/tipo, el próximo asignado es mayor que todo lo emitido.
 4. **Retiro de fallbacks:** se eliminan el escaneo de máximos, los `prox_num_*`/`prefijo_*` de empresa y los alias legados. La aserción de auditoría queda como control permanente.
 5. **Pantallas:** configuración de secuencias muestra solo filas vivas; los formularios rotulan el número como sugerido hasta guardar.

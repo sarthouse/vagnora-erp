@@ -285,6 +285,45 @@ export class BaseRepository {
     return info.changes > 0;
   }
 
+  _empresaWhereClause() {
+    const empId = this._resolveEmpresaId();
+    if (empId && this.model?.scopedByEmpresa) return { sql: ' AND empresa_id = ?', params: [empId] };
+    if (empId && this.model?.sharedByEmpresa) return { sql: ' AND (empresa_id IS NULL OR empresa_id = ?)', params: [empId] };
+    return { sql: '', params: [] };
+  }
+
+  _assertWritableColumn(columna) {
+    if (!/^[a-z_][a-z0-9_]*$/i.test(columna) || (this.columns && !this.columns.includes(columna))) {
+      throw new Error(`Columna no escribible para avance atómico: ${columna}`);
+    }
+  }
+
+  advanceMaxReturning(id, columna, piso) {
+    this._assertWritableColumn(columna);
+    const emp = this._empresaWhereClause();
+    const setUpdated = Boolean(this.columns?.includes('updated_at'));
+    const ahora = new Date().toISOString().slice(0, 19).replace('T', ' ');
+    const sql = `UPDATE ${this.table} SET ${columna} = MAX(${columna}, ?) + 1${setUpdated ? ', updated_at = ?' : ''} WHERE ${this.primaryKey} = ?${emp.sql} RETURNING ${columna}`;
+    const params = setUpdated
+      ? [piso, ahora, Number(id), ...emp.params]
+      : [piso, Number(id), ...emp.params];
+    const fila = this.db.prepare(sql).get(...params);
+    return fila ? Number(fila[columna]) - 1 : null;
+  }
+
+  pushMax(id, columna, minimo) {
+    this._assertWritableColumn(columna);
+    const emp = this._empresaWhereClause();
+    const setUpdated = Boolean(this.columns?.includes('updated_at'));
+    const ahora = new Date().toISOString().slice(0, 19).replace('T', ' ');
+    const sql = `UPDATE ${this.table} SET ${columna} = MAX(${columna}, ?)${setUpdated ? ', updated_at = ?' : ''} WHERE ${this.primaryKey} = ?${emp.sql}`;
+    const params = setUpdated
+      ? [minimo, ahora, Number(id), ...emp.params]
+      : [minimo, Number(id), ...emp.params];
+    const info = this.db.prepare(sql).run(...params);
+    return info.changes > 0;
+  }
+
   setArchivado(id, archivado = true, actor = null) {
     return this.update(id, { archivado: archivado ? 1 : 0 }, actor);
   }

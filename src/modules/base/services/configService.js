@@ -662,30 +662,64 @@ export function updateTipoComprobante(id, b = {}) {
   });
 }
 
-export function getNextNumeroDocumento(tipo, puntoVentaNum, { advance = false, code = null, puntoVentaId = null, empresaId = null } = {}) {
-  const empId = Number(empresaId ?? getActiveEmpresaId() ?? 1);
-  const scopedSeqRepo = secuenciaRepo.withEmpresa(empId);
-  const scopedPvRepo = puntoVentaRepo.withEmpresa(empId);
-  const rawCode = code || (String(tipo || '').startsWith('cbte:') ? String(tipo).slice(5) : null);
-  const tc = rawCode
-    ? tipoComprobanteRepo.query().where('code', String(rawCode).trim().toUpperCase()).get()
-    : (tipo ? tipoComprobanteRepo.query().where('code', String(tipo).trim().toUpperCase()).get() : null);
-  const effectiveCode = tc ? tc.code : (rawCode ? String(rawCode).trim().toUpperCase() : null);
-  const seqCodigo = effectiveCode ? `cbte:${effectiveCode}` : tipo;
+// --- Secuencias: resolución canónica y avance atómico (Plan §13, Fase 1) ---
+// Los códigos legados de venta se resuelven al código canónico cbte:{CODIGO};
+// el remito comparte la serie única de operaciones de stock. Las compras
+// internas conservan su serie propia hasta la Fase 2 de callers.
+const ALIASES_SECUENCIA_LEGADOS = Object.freeze({
+  venta: 'FA-A',
+  venta_b: 'FA-B',
+  venta_c: 'FA-C',
+  venta_x: 'FX',
+  nc_venta: 'NC-A',
+  nc_venta_b: 'NC-B',
+  nc_venta_c: 'NC-C',
+  nc_venta_x: 'NCX',
+  nd_venta: 'ND-A',
+  nd_venta_b: 'ND-B',
+  nd_venta_c: 'ND-C',
+  nd_venta_x: 'NDX',
+});
 
+function buscarTipoComprobantePorCodigo(code) {
+  if (!code) return null;
+  return tipoComprobanteRepo.query().where('code', String(code).trim().toUpperCase()).get() || null;
+}
+
+function resolverCodigoSecuencia(tipo, code = null) {
+  const tipoStr = String(tipo || '').trim();
+  let rawCode = code || (tipoStr.startsWith('cbte:') ? tipoStr.slice(5) : null);
+  if (String(rawCode || '').trim().toUpperCase() === 'INT' || (!rawCode && tipoStr.toUpperCase() === 'INT')) {
+    const tipoMin = tipoStr.toLowerCase();
+    rawCode = tipoMin.startsWith('nc_') ? 'NCX' : tipoMin.startsWith('nd_') ? 'NDX' : 'FX';
+  }
+  const tc = buscarTipoComprobantePorCodigo(rawCode) || buscarTipoComprobantePorCodigo(tipoStr);
+  if (tc) return { seqCodigo: `cbte:${tc.code}`, tc, tipoTabla: tipoStr, aliasDe: null };
+  const aliasCode = ALIASES_SECUENCIA_LEGADOS[tipoStr];
+  const tcAlias = aliasCode ? buscarTipoComprobantePorCodigo(aliasCode) : null;
+  if (tcAlias) return { seqCodigo: `cbte:${tcAlias.code}`, tc: tcAlias, tipoTabla: tipoStr, aliasDe: tipoStr };
+  if (tipoStr === 'remito') return { seqCodigo: 'operacion_stock', tc: null, tipoTabla: 'operacion_stock', aliasDe: null };
+  return { seqCodigo: tipoStr, tc: null, tipoTabla: tipoStr, aliasDe: null };
+}
+
+function resolverPuntoVentaSecuencia(empId, puntoVentaNum, puntoVentaId) {
+  const scopedPvRepo = puntoVentaRepo.withEmpresa(empId);
   let pv = null;
   if (puntoVentaId) pv = scopedPvRepo.findById(Number(puntoVentaId));
   else if (puntoVentaNum) pv = scopedPvRepo.query().where('numero', parseInt(puntoVentaNum, 10)).first();
   if (!pv) {
     pv = scopedPvRepo.query().where('activo', 1).orderBy('es_default', 'DESC').orderBy('numero', 'ASC').first();
   }
+  return pv;
+}
 
+function resolverFilaSecuencia(scopedSeqRepo, empId, seqCodigo, tc, pv) {
   let seq = pv?.id
     ? scopedSeqRepo.query().where('codigo', seqCodigo).where('punto_venta_id', pv.id).where('activo', 1).first()
     : null;
   if (!seq) {
     seq = scopedSeqRepo.query().where('codigo', seqCodigo).whereNull('punto_venta_id').where('activo', 1).first()
-      || (effectiveCode && tc ? ensureSecuenciaForTipoComprobante(tc) : null);
+      || (tc ? ensureSecuenciaForTipoComprobante(tc) : null);
     if (seq && seq.usa_punto_venta && pv?.id && !seq.punto_venta_id) {
       const clonedId = scopedSeqRepo.create({
         empresa_id: empId,
@@ -704,6 +738,33 @@ export function getNextNumeroDocumento(tipo, puntoVentaNum, { advance = false, c
       seq = scopedSeqRepo.findById(clonedId);
     }
   }
+  return seq;
+}
+
+function avanzarSecuenciaAtomico(scopedSeqRepo, seqId, piso) {
+  return scopedSeqRepo.advanceMaxReturning(seqId, 'siguiente_numero', piso);
+}
+
+function empujarSecuenciaAtomico(scopedSeqRepo, seqId, siguienteMinimo) {
+  scopedSeqRepo.pushMax(seqId, 'siguiente_numero', siguienteMinimo);
+}
+
+function buscarFilaSecuenciaSimple(scopedSeqRepo, codigo, pv) {
+  if (pv?.id) {
+    const porPv = scopedSeqRepo.query().where('codigo', codigo).where('punto_venta_id', pv.id).where('activo', 1).first();
+    if (porPv) return porPv;
+  }
+  return scopedSeqRepo.query().where('codigo', codigo).whereNull('punto_venta_id').where('activo', 1).first() || null;
+}
+
+export function getNextNumeroDocumento(tipo, puntoVentaNum, { advance = false, code = null, puntoVentaId = null, empresaId = null } = {}) {
+  const empId = Number(empresaId ?? getActiveEmpresaId() ?? 1);
+  const scopedSeqRepo = secuenciaRepo.withEmpresa(empId);
+  const { seqCodigo, tc, tipoTabla, aliasDe } = resolverCodigoSecuencia(tipo, code);
+  const pv = resolverPuntoVentaSecuencia(empId, puntoVentaNum, puntoVentaId);
+  const seq = resolverFilaSecuencia(scopedSeqRepo, empId, seqCodigo, tc, pv);
+  const legacySeq = aliasDe ? buscarFilaSecuenciaSimple(scopedSeqRepo, aliasDe, pv) : null;
+  const seqFormato = legacySeq || seq;
 
   const emp = getEmpresaConfig(empId);
   const tableMap = {
@@ -731,20 +792,20 @@ export function getNextNumeroDocumento(tipo, puntoVentaNum, { advance = false, c
     legajo: 'empleados',
   };
 
-  const prefijo = seq
-    ? String(seq.prefijo || '')
+  const prefijo = seqFormato
+    ? String(seqFormato.prefijo || '')
     : (String(emp[`prefijo_${tipo}`] || 'DOC').replace(/-+$/, '').trim() || 'DOC');
-  const sufijo = seq ? String(seq.sufijo || '') : '';
-  const padding = Math.max(1, Number(seq?.padding || 8));
+  const sufijo = seqFormato ? String(seqFormato.sufijo || '') : '';
+  const padding = Math.max(1, Number(seqFormato?.padding || 8));
   const usaPv = seq ? Boolean(seq.usa_punto_venta) : true;
   const minNext = Math.max(1, Number(seq?.siguiente_numero ?? emp[`prox_num_${tipo}`] ?? 1));
 
   const pvNum = usaPv ? (pv?.numero || parseInt(puntoVentaNum, 10) || 1) : null;
 
   let max = 0;
-  const targetTable = effectiveCode
-    ? ((tc && !Number(tc.usa_ventas) && Number(tc.usa_compras)) ? 'compras' : 'ventas')
-    : tableMap[tipo];
+  const targetTable = tc
+    ? ((!Number(tc.usa_ventas) && Number(tc.usa_compras)) ? 'compras' : 'ventas')
+    : tableMap[tipoTabla];
   if (targetTable) {
     const col = tipo === 'orden' ? 'codigo' : tipo === 'legajo' ? 'legajo' : 'numero';
     const pvPad = usaPv ? String(pvNum).padStart(4, '0') : '';
@@ -770,9 +831,18 @@ export function getNextNumeroDocumento(tipo, puntoVentaNum, { advance = false, c
     }
   }
 
-  const nextNumber = Math.max(max + 1, minNext);
+  const piso = Math.max(max + 1, minNext, legacySeq ? Number(legacySeq.siguiente_numero || 1) : 1);
+  let nextNumber = piso;
   if (advance && seq) {
-    scopedSeqRepo.update(seq.id, { siguiente_numero: nextNumber + 1 });
+    const asignado = avanzarSecuenciaAtomico(scopedSeqRepo, seq.id, piso);
+    if (asignado !== null) {
+      nextNumber = asignado;
+    } else {
+      scopedSeqRepo.update(seq.id, { siguiente_numero: piso + 1 });
+    }
+    if (legacySeq && legacySeq.id !== seq.id) {
+      empujarSecuenciaAtomico(scopedSeqRepo, legacySeq.id, nextNumber + 1);
+    }
   }
   const compPad = String(nextNumber).padStart(padding, '0');
   const pvPart = usaPv ? ` ${String(pvNum).padStart(4, '0')}-` : '';
@@ -813,15 +883,20 @@ export function resolveNumeroDocumento(tipo, rawNumero, puntoVentaNum = null, { 
     return getNextNumeroDocumento(tipo, puntoVentaNum, { advance, code }).numero;
   }
   if (advance) {
-    const seqCode = code ? `cbte:${String(code).trim().toUpperCase()}` : tipo;
-    const scopedSeqRepo = secuenciaRepo.withEmpresa(Number(getActiveEmpresaId() ?? 1) || 1);
-    const seq = scopedSeqRepo.query().where('codigo', seqCode).where('activo', 1).get()
-      || (code ? scopedSeqRepo.query().where('codigo', tipo).where('activo', 1).get() : null);
+    const empId = Number(getActiveEmpresaId() ?? 1) || 1;
+    const scopedSeqRepo = secuenciaRepo.withEmpresa(empId);
+    const { seqCodigo, tc, aliasDe } = resolverCodigoSecuencia(tipo, code);
+    const pv = resolverPuntoVentaSecuencia(empId, puntoVentaNum, null);
+    const seq = resolverFilaSecuencia(scopedSeqRepo, empId, seqCodigo, tc, pv);
     if (seq) {
       const m = raw.match(/(\d+)$/);
       const n = m ? parseInt(m[1], 10) : 0;
-      if (n >= Number(seq.siguiente_numero || 1)) {
-        scopedSeqRepo.update(seq.id, { siguiente_numero: n + 1 });
+      if (n > 0) {
+        empujarSecuenciaAtomico(scopedSeqRepo, seq.id, n + 1);
+        const legacySeq = aliasDe ? buscarFilaSecuenciaSimple(scopedSeqRepo, aliasDe, pv) : null;
+        if (legacySeq && legacySeq.id !== seq.id) {
+          empujarSecuenciaAtomico(scopedSeqRepo, legacySeq.id, n + 1);
+        }
       }
     }
   }

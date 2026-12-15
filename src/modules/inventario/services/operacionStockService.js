@@ -477,8 +477,7 @@ export class OperacionStockService {
   }
 
   const fecha = b.fecha || new Date().toISOString().slice(0, 10);
-  const seqTipo = (tipo === 'traslado' || tipo === 'remito_taller') ? 'remito' : 'operacion_stock';
-  const numero = resolveNumeroDocumento(seqTipo, b.numero, b.punto_venta);
+  const numero = resolveNumeroDocumento('operacion_stock', b.numero, b.punto_venta);
 
   const metodoEnvioId = b.metodo_envio_id ? Number(b.metodo_envio_id) : null;
   const metodoEnvio = metodoEnvioId ? metodoEnvioRepo.findById(metodoEnvioId) : null;

@@ -119,3 +119,8 @@
 - · Cheques de terceros: el alta suma sucursal, observaciones y contacto que entrega el valor con buscador, sin obligar a crear un contacto para cada librador.
 - · Ficha de compra y venta sin pestaña Tareas duplicada: el motor de detalle reconoce la pestaña propia y no agrega la automática.
 - · Navbar sin solapes: módulo, logo y acciones en grilla de tres columnas con el logo centrado, y las pantallas del módulo contenidas en su franja con desplazamiento interno.
+
+## 2026-12-15 — Secuencias: resolución canónica, avance atómico y callers explícitos (Fases 1 y 2)
+
+- · Secuencias §13 Fase 1: resolución canónica única con alias legados de venta al código `cbte:{CODIGO}`, serie única de remito y operación de stock, avance atómico en un solo UPDATE ejecutado por `BaseRepository` y empuje del número manual sobre la fila del mismo punto de venta, sin tocar datos; el escaneo de máximos queda como red de seguridad hasta la Fase 4.
+- · Secuencias §13 Fase 2: ventas pasa el código AFIP canónico explícito con internas mapeadas por clase a `FX`/`NCX`/`NDX` y la resolución mapea el genérico `INT`; operaciones de stock y remitos piden directamente la serie única `operacion_stock`; la compra interna avanza atómicamente al confirmar y la fiscal conserva el número del proveedor sin tocar el contador de ventas.

@@ -262,6 +262,9 @@ export class CompraService {
   const terminoPagoId = b.termino_pago_id ? Number(b.termino_pago_id) : (condContacto?.termino_pago_compra_id || condContacto?.termino_pago_id || null);
   const metodoPagoId = b.metodo_pago_id ? Number(b.metodo_pago_id) : (condContacto?.metodo_pago_id || null);
   const fechaVencimiento = (b.fecha_vencimiento || '').trim() || (terminoPagoId ? calcularFechaVencimiento(fecha, terminoPagoId) : '');
+  // Secuencias §13 Fase 2: la compra interna usa su serie interna explícita;
+  // la fiscal conserva el número del proveedor, que empuja esa misma serie
+  // interna por PV sin tocar el contador de ventas del tipo AFIP.
   const seqCode = claseDocumento === 'nota_credito' ? 'nc_compra' : claseDocumento === 'nota_debito' ? 'nd_compra' : 'compra';
   const rawNum = (b.numero || '').trim();
   const numero = caracter === 'interno'
@@ -512,7 +515,7 @@ export class CompraService {
   const caracter = ex.compra.caracter || 'fiscal';
   const seqCode = ex.compra.clase_documento === CLASES_DOCUMENTO.NOTA_CREDITO ? 'nc_compra' : ex.compra.clase_documento === CLASES_DOCUMENTO.NOTA_DEBITO ? 'nd_compra' : 'compra';
   const finalNum = (caracter === 'interno' && (!numero || numero.endsWith('-')))
-    ? getNextNumeroDocumento(seqCode, ex.compra.punto_venta).numero
+    ? getNextNumeroDocumento(seqCode, ex.compra.punto_venta, { advance: true }).numero
     : numero;
   if (caracter === 'fiscal' && !finalNum) {
     throw new Error('Ingresá el número de comprobante del proveedor para confirmar');
