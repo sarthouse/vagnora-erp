@@ -901,6 +901,20 @@ export function attachBulkSelection(container, {
     tr.insertBefore(td, tr.firstChild);
   });
 
+  // El pie también lleva la columna inyectada: sin esto, los totales de la
+  // fila de totales quedan corridos una columna a la izquierda.
+  const footTr = table.querySelector('tfoot tr');
+  if (footTr) {
+    const footCells = Array.from(footTr.children);
+    if (footCells.length === 1 && footCells[0].hasAttribute('colspan')) {
+      footCells[0].setAttribute('colspan', String(Number(footCells[0].getAttribute('colspan') || 1) + 1));
+    } else {
+      const td = document.createElement('td');
+      td.className = 'bulk-col';
+      footTr.insertBefore(td, footTr.firstChild);
+    }
+  }
+
   const barWrap = document.createElement('div');
   barWrap.innerHTML = renderBulkBarHtml(bulkActions);
   const barEl = barWrap.firstElementChild;
