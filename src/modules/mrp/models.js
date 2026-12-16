@@ -8,6 +8,7 @@ export const MRP_MODELS = {
       orden: { type: 'INTEGER', notNull: true, default: 1 },
       dias_estimados: { type: 'INTEGER', notNull: true, default: 3 },
       costo_unidad: { type: 'REAL', notNull: true, default: 0 },
+      minutos_por_unidad: { type: 'REAL', notNull: true, default: 0 },
       taller_id: { type: 'INTEGER', references: 'contactos(id)', onDelete: 'SET NULL' },
       plan_cuenta_id: { type: 'INTEGER', references: 'plan_cuentas(id)', onDelete: 'SET NULL' },
       depende_de_id: { type: 'INTEGER' },
@@ -41,6 +42,7 @@ export const MRP_MODELS = {
       orden: { type: 'INTEGER', notNull: true, default: 1 },
       dias_estimados: { type: 'INTEGER', notNull: true, default: 3 },
       costo_unidad: { type: 'REAL', notNull: true, default: 0 },
+      minutos_por_unidad: { type: 'REAL', notNull: true, default: 0 },
       taller_id: { type: 'INTEGER', references: 'contactos(id)', onDelete: 'SET NULL' },
       plan_cuenta_id: { type: 'INTEGER', references: 'plan_cuentas(id)', onDelete: 'SET NULL' },
       depende_de_id: { type: 'INTEGER' },
@@ -249,6 +251,9 @@ export const MRP_MODELS = {
       descripcion: { type: 'TEXT', default: '' },
       orden_num: { type: 'INTEGER', notNull: true, default: 1 },
       taller_id: { type: 'INTEGER', references: 'contactos(id)', onDelete: 'SET NULL' },
+      empleado_id: { type: 'INTEGER', references: 'empleados(id)', onDelete: 'SET NULL' },
+      horas_trabajadas: { type: 'REAL', notNull: true, default: 0 },
+      horas_estandar: { type: 'REAL', notNull: true, default: 0 },
       plan_cuenta_id: { type: 'INTEGER', references: 'plan_cuentas(id)', onDelete: 'SET NULL' },
       compra_id: { type: 'INTEGER', references: 'compras(id)', onDelete: 'SET NULL' },
       estado: { type: 'TEXT', notNull: true, default: 'Pendiente' },
@@ -285,6 +290,20 @@ export const MRP_MODELS = {
       activo: { type: 'INTEGER', notNull: true, default: 1, boolean: true },
     },
     indexes: [{ name: 'idx_taller_tarifas_taller', columns: ['taller_id', 'activo'] }],
+  },
+
+  centros_trabajo: {
+    table: 'centros_trabajo',
+    audit: true,
+    defaultOrder: 'nombre ASC, id ASC',
+    fields: {
+      nombre: { type: 'TEXT', notNull: true, required: true },
+      tipo: { type: 'TEXT', notNull: true, default: 'interno', enum: ['interno', 'taller'] },
+      contacto_id: { type: 'INTEGER', references: 'contactos(id)', onDelete: 'SET NULL' },
+      capacidad_unidades_dia: { type: 'REAL', notNull: true, default: 0, min: 0 },
+      activo: { type: 'INTEGER', notNull: true, default: 1, boolean: true },
+    },
+    indexes: [{ name: 'idx_centros_trabajo_tipo', columns: ['tipo', 'activo'] }],
   },
 
   canal_costos_config: {

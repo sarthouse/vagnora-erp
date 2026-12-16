@@ -26,6 +26,7 @@ export const ETAPA_SM = createStateMachine({
   [ESTADOS_ETAPA.COMPLETADA]: [],
 }, { label: 'Etapa de Producción' });
 import { getEmpresaConfig, resolveNumeroDocumento } from '../../base/services/configService.js';
+import { resolverPrecioCompra } from '../../comercial/services/condicionesComercialesService.js';
 import { getActiveRecetaForPlantilla } from './recetaService.js';
 import { getInventarioResumen, reconciliarReservasStock } from '../../inventario/services/inventarioService.js';
 import { anularOperacionStock, deleteOperacionStock, createOperacionStock, confirmarOperacionStock } from '../../inventario/services/operacionStockService.js';
@@ -60,6 +61,7 @@ class OrdenRepository extends BaseRepository {
 
 export const ordenRepo = new OrdenRepository();
 export const ordenEtapaRepo = new BaseRepository({ model: MODELS.orden_etapas });
+export const centroTrabajoRepo = new BaseRepository({ model: MODELS.centros_trabajo });
 export const ordenLineaRepo = new BaseRepository({ model: MODELS.orden_lineas });
 export const planCuentaRepo = new BaseRepository({ model: MODELS.plan_cuentas });
 
@@ -214,6 +216,186 @@ export class ProduccionService {
     return this.tallerTarifaRepo.delete(Number(id));
   }
 
+  // ── Centros de trabajo, capacidad y rendimiento ─────────────────────────────
+
+  listCentrosTrabajo() {
+    return centroTrabajoRepo.query('ct')
+      .select('ct.*', "COALESCE(c.nombre, '') as contacto_nombre")
+      .leftJoin('contactos', 'c', 'c.id', 'ct.contacto_id')
+      .orderBy('ct.nombre', 'ASC')
+      .orderBy('ct.id', 'ASC')
+      .all();
+  }
+
+  _payloadCentroTrabajo(b = {}, ex = null) {
+    const nombre = String(b.nombre !== undefined ? b.nombre : ex?.nombre || '').trim();
+    if (!nombre) throw new Error('El nombre del centro de trabajo es obligatorio.');
+    const tipoRaw = b.tipo !== undefined ? b.tipo : ex?.tipo;
+    const tipo = ['interno', 'taller'].includes(tipoRaw) ? tipoRaw : 'interno';
+    const contactoId = b.contacto_id !== undefined ? (b.contacto_id ? Number(b.contacto_id) : null) : (ex?.contacto_id || null);
+    if (tipo === 'taller' && !contactoId) throw new Error('Un centro de tipo taller requiere el contacto del taller.');
+    return {
+      nombre,
+      tipo,
+      contacto_id: tipo === 'taller' ? contactoId : null,
+      capacidad_unidades_dia: Math.max(0, Number(b.capacidad_unidades_dia !== undefined ? b.capacidad_unidades_dia : ex?.capacidad_unidades_dia || 0) || 0),
+      activo: b.activo !== undefined ? (Number(b.activo) ? 1 : 0) : Number(ex?.activo ?? 1),
+    };
+  }
+
+  createCentroTrabajo(b = {}, user = null) {
+    const payload = this._payloadCentroTrabajo(b);
+    centroTrabajoRepo.validate(payload);
+    const id = centroTrabajoRepo.create(payload, user);
+    return centroTrabajoRepo.findById(id);
+  }
+
+  updateCentroTrabajo(id, b = {}, user = null) {
+    const ex = centroTrabajoRepo.findById(Number(id));
+    if (!ex) return false;
+    const payload = this._payloadCentroTrabajo(b, ex);
+    centroTrabajoRepo.validate(payload, { partial: true });
+    return centroTrabajoRepo.update(Number(id), payload, user);
+  }
+
+  deleteCentroTrabajo(id) {
+    return centroTrabajoRepo.delete(Number(id));
+  }
+
+  _resolverCentroEtapa(etapa, centros) {
+    if (etapa.taller_id) {
+      return centros.find(c => c.tipo === 'taller' && Number(c.contacto_id || 0) === Number(etapa.taller_id)) || null;
+    }
+    return centros.find(c => c.tipo === 'interno') || null;
+  }
+
+  /**
+   * Carga diaria por centro contra su capacidad en unidades por día. La
+   * carga de una etapa se prorratea entre los días de su ventana estimada.
+   * Capacidad 0 = sin límite (se informa la carga, sin porcentaje).
+   */
+  getCapacidadTrabajo({ desde = '', hasta = '' } = {}) {
+    const hoy = new Date().toISOString().slice(0, 10);
+    let desdeF = String(desde || hoy).slice(0, 10);
+    let hastaF = String(hasta || addDaysISO(desdeF, 30)).slice(0, 10);
+    if (hastaF < desdeF) [desdeF, hastaF] = [hastaF, desdeF];
+    if ((diffDaysISO(desdeF, hastaF) ?? 0) > 366) hastaF = addDaysISO(desdeF, 366);
+
+    const centros = this.listCentrosTrabajo()
+      .filter(c => Number(c.activo ?? 1) === 1)
+      .sort((a, b) => Number(a.id) - Number(b.id));
+    const etapas = ordenEtapaRepo.query('oe')
+      .select('oe.id, oe.orden_id, oe.nombre, oe.taller_id, oe.estado, oe.cantidad_objetivo, oe.fecha_inicio_est, oe.fecha_fin_est, op.fecha_inicio as orden_fecha_inicio')
+      .innerJoin('ordenes_produccion', 'op', 'op.id', 'oe.orden_id')
+      .whereIn('oe.estado', [ESTADOS_ETAPA.PENDIENTE, ESTADOS_ETAPA.EN_PROCESO, ESTADOS_ETAPA.TERMINADA])
+      .all()
+      .map(e => ({ ...e, _centro_id: this._resolverCentroEtapa(e, centros)?.id || null }));
+
+    const dias = [];
+    for (let fecha = desdeF, i = 0; fecha <= hastaF && i <= 400; fecha = addDaysISO(fecha, 1), i += 1) {
+      for (const centro of centros) {
+        let carga = 0;
+        const detalle = [];
+        for (const e of etapas) {
+          if (e._centro_id !== centro.id) continue;
+          const ini = String(e.fecha_inicio_est || e.orden_fecha_inicio || desdeF).slice(0, 10);
+          let fin = String(e.fecha_fin_est || ini).slice(0, 10);
+          if (fin < ini) fin = ini;
+          if (fecha < ini || fecha > fin) continue;
+          const cantDias = Math.max(1, diffDaysISO(ini, fin) ?? 0);
+          const aporte = Number(e.cantidad_objetivo || 0) / cantDias;
+          carga += aporte;
+          detalle.push({
+            etapa_id: e.id,
+            orden_id: e.orden_id,
+            nombre: e.nombre,
+            aporte_unidades: Number(aporte.toFixed(4)),
+          });
+        }
+        const capacidad = Math.max(0, Number(centro.capacidad_unidades_dia || 0));
+        dias.push({
+          fecha,
+          centro_id: centro.id,
+          centro_nombre: centro.nombre,
+          tipo: centro.tipo,
+          contacto_id: centro.contacto_id || null,
+          capacidad_diaria: capacidad,
+          carga_unidades: Number(carga.toFixed(4)),
+          porcentaje: capacidad > 0 ? Number(((carga / capacidad) * 100).toFixed(1)) : 0,
+          excedido: capacidad > 0 && carga > capacidad + 0.0001,
+          sin_limite: capacidad <= 0,
+          etapas: detalle,
+        });
+      }
+    }
+    return { desde: desdeF, hasta: hastaF, centros, dias };
+  }
+
+  /**
+   * Rendimiento por responsable: horas estándar (de los minutos por unidad
+   * de la etapa) contra horas trabajadas cargadas. Porcentaje mayor a 100 =
+   * más rápido que el estándar.
+   */
+  getRendimientoTrabajo({ desde = '', hasta = '', empleado_id = null } = {}) {
+    const qb = ordenEtapaRepo.query('oe')
+      .select(
+        'oe.empleado_id', 'oe.taller_id', 'oe.horas_trabajadas', 'oe.horas_estandar',
+        'oe.cantidad_producida', 'oe.estado', 'oe.fecha_inicio_real', 'oe.fecha_fin_real',
+        "COALESCE(TRIM(COALESCE(e.apellido, '') || ' ' || COALESCE(e.nombre, '')), '') as empleado_nombre",
+        "COALESCE(c.nombre, '') as taller_nombre",
+      )
+      .leftJoin('empleados', 'e', 'e.id', 'oe.empleado_id')
+      .leftJoin('contactos', 'c', 'c.id', 'oe.taller_id')
+      .where('oe.horas_trabajadas', '>', 0);
+    if (empleado_id) qb.where('oe.empleado_id', Number(empleado_id));
+    const rows = qb.all().filter(r => {
+      const f = String(r.fecha_fin_real || r.fecha_inicio_real || '').slice(0, 10);
+      if (desde && f && f < String(desde).slice(0, 10)) return false;
+      if (hasta && f && f > String(hasta).slice(0, 10)) return false;
+      return true;
+    });
+    const grupos = new Map();
+    for (const r of rows) {
+      const clave = r.empleado_id ? `empleado:${r.empleado_id}` : (r.taller_id ? `taller:${r.taller_id}` : 'sin_asignar');
+      if (!grupos.has(clave)) {
+        grupos.set(clave, {
+          clave,
+          empleado_id: r.empleado_id || null,
+          empleado_nombre: r.empleado_nombre || '',
+          taller_id: r.taller_id || null,
+          taller_nombre: r.taller_nombre || '',
+          horas_trabajadas: 0,
+          horas_estandar: 0,
+          cantidad_producida: 0,
+          etapas: 0,
+        });
+      }
+      const g = grupos.get(clave);
+      g.horas_trabajadas = Number((g.horas_trabajadas + Number(r.horas_trabajadas || 0)).toFixed(4));
+      g.horas_estandar = Number((g.horas_estandar + Number(r.horas_estandar || 0)).toFixed(4));
+      g.cantidad_producida = Number((g.cantidad_producida + Number(r.cantidad_producida || 0)).toFixed(4));
+      g.etapas += 1;
+    }
+    const items = [...grupos.values()]
+      .map(g => ({
+        ...g,
+        rendimiento_pct: g.horas_trabajadas > 0 && g.horas_estandar > 0
+          ? Number(((g.horas_estandar / g.horas_trabajadas) * 100).toFixed(1))
+          : null,
+      }))
+      .sort((a, b) => Number(b.horas_trabajadas) - Number(a.horas_trabajadas));
+    const totalTrabajadas = Number(items.reduce((s, g) => s + g.horas_trabajadas, 0).toFixed(4));
+    const totalEstandar = Number(items.reduce((s, g) => s + g.horas_estandar, 0).toFixed(4));
+    return {
+      items,
+      total_horas_trabajadas: totalTrabajadas,
+      total_horas_estandar: totalEstandar,
+      rendimiento_pct: totalTrabajadas > 0 && totalEstandar > 0
+        ? Number(((totalEstandar / totalTrabajadas) * 100).toFixed(1))
+        : null,
+    };
+  }
+
   listOrdenes({ pagination = null, customFields = null } = {}) {
   const rows = ordenRepo.query('op')
     .select('op.*, pt.nombre as plantilla_nombre, r.nombre as receta_nombre, ped.pedido as pedido_numero')
@@ -289,12 +471,14 @@ export class ProduccionService {
     .select(
       'oe.*',
       "COALESCE(c.nombre, '') as taller_nombre",
+      "COALESCE(TRIM(COALESCE(e.apellido, '') || ' ' || COALESCE(e.nombre, '')), '') as empleado_nombre",
       "COALESCE(pc.codigo || ' ' || pc.nombre, '') as plan_cuenta_nombre",
       "COALESCE(cmp.numero, '') as compra_numero",
       "COALESCE(pred.nombre, '') as depende_de_nombre",
       "COALESCE(pred.estado, '') as depende_de_estado"
     )
     .leftJoin('contactos', 'c', 'c.id', 'oe.taller_id')
+    .leftJoin('empleados', 'e', 'e.id', 'oe.empleado_id')
     .leftJoin('plan_cuentas', 'pc', 'pc.id', 'oe.plan_cuenta_id')
     .leftJoin('compras', 'cmp', 'cmp.id', 'oe.compra_id')
     .leftJoin('orden_etapas', 'pred', 'pred.id', 'oe.depende_de_orden_etapa_id')
@@ -302,6 +486,11 @@ export class ProduccionService {
     .orderBy('oe.orden_num', 'ASC')
     .orderBy('oe.id', 'ASC')
     .all();
+  for (const e of etapas) {
+    const est = Number(e.horas_estandar || 0);
+    const trab = Number(e.horas_trabajadas || 0);
+    e.rendimiento_pct = est > 0 && trab > 0 ? Number(((est / trab) * 100).toFixed(1)) : null;
+  }
   orden.costo_procesos_est = Number(etapas.reduce((s, e) => s + (Number(e.costo_estimado) || 0), 0).toFixed(2));
   orden.costo_procesos_real = Number(etapas.reduce((s, e) => s + (Number(e.costo_real) || 0), 0).toFixed(2));
 
@@ -493,6 +682,7 @@ export class ProduccionService {
       }) : 0;
       const tarifaUnidad = tarifaAcordada > 0 ? tarifaAcordada : (Number(ec.costo_unidad) || 0);
       const costoEst = Number((tarifaUnidad * totalCantidadOrden).toFixed(2));
+      const horasEstandar = Number((((Number(ec.minutos_por_unidad) || 0) / 60) * totalCantidadOrden).toFixed(2));
       if (tallerDelOrigen) ensureUbicacionTaller(tallerDelOrigen);
       const newEtapaId = ordenEtapaRepo.create({
         orden_id: ordenId,
@@ -508,6 +698,7 @@ export class ProduccionService {
         fecha_fin_est: win.fin,
         costo_estimado: costoEst,
         costo_real: costoEst,
+        horas_estandar: horasEstandar,
         tarifa_unidad: tarifaUnidad,
         cantidad_objetivo: totalCantidadOrden,
       });
@@ -651,6 +842,8 @@ export class ProduccionService {
     }
 
     ordenEtapaRepo.update(etapaRowId, {
+      empleado_id: b.empleado_id !== undefined ? (b.empleado_id ? Number(b.empleado_id) : null) : (etapa.empleado_id || null),
+      horas_trabajadas: b.horas_trabajadas !== undefined ? Math.max(0, Number(b.horas_trabajadas) || 0) : (Number(etapa.horas_trabajadas) || 0),
       taller_id: nextTallerId,
       plan_cuenta_id: nextPlanCuentaId,
       compra_id: nextCompraId,
@@ -1038,6 +1231,16 @@ export class ProduccionService {
   const invList = getInventarioResumen();
   const invMap = new Map(invList.map(i => [i.id, i]));
 
+  // Cantidad a comprar contra la tarifa del proveedor: mínimo, múltiplo y
+  // presentación automática, en vez de solo el mínimo del producto.
+  const normalizarConTarifa = (productoId, proveedorId, qtyBase) => {
+    const qty = Math.max(0, Number(qtyBase) || 0);
+    if (!proveedorId || qty <= 0) return { cantidad: qty, presentacion_denominacion: '' };
+    const pr = resolverPrecioCompra({ contacto_id: proveedorId, producto_id: productoId, cantidad: qty, auto_presentacion: true });
+    if (!pr.tarifa_id && !pr.presentacion) return { cantidad: qty, presentacion_denominacion: '' };
+    return { cantidad: pr.cantidad_normalizada, presentacion_denominacion: pr.presentacion_denominacion || '' };
+  };
+
   const ordenes = ordenRepo.query('op')
     .select('op.*, pt.nombre as plantilla_nombre')
     .innerJoin('producto_plantillas', 'pt', 'pt.id', 'op.plantilla_id')
@@ -1087,7 +1290,9 @@ export class ProduccionService {
           const fechaNecesaria = etapaOrden?.fecha_inicio_est || op.fecha_inicio;
           const fechaOptimaCompra = addDaysISO(fechaNecesaria, -itemLead);
           const disponible = inv ? inv.disponible : 0;
-          const aComprar = disponible < 0 ? Math.min(cantReq, Math.abs(disponible)) : 0;
+          const aComprarCrudo = disponible < 0 ? Math.min(cantReq, Math.abs(disponible)) : 0;
+          const aComprarBase = aComprarCrudo > 0 && l.minimo_compra > 0 ? Math.max(aComprarCrudo, l.minimo_compra) : aComprarCrudo;
+          const aComprarNorm = normalizarConTarifa(item.producto_id, inv?.proveedor_id || null, aComprarBase);
 
           requerimientos.push({
             origen: op.codigo,
@@ -1097,10 +1302,11 @@ export class ProduccionService {
             producto_id: item.producto_id,
             producto_nombre: item.producto_nombre,
             proveedor_nombre: l.proveedor_nombre,
+            presentacion_denominacion: aComprarNorm.presentacion_denominacion,
             udm: l.udm,
             cantidad_necesaria: cantReq,
             stock_disponible: disponible,
-            a_comprar: Number((aComprar > 0 && l.minimo_compra > 0 ? Math.max(aComprar, l.minimo_compra) : aComprar).toFixed(4)),
+            a_comprar: Number(aComprarNorm.cantidad.toFixed(4)),
             fecha_necesaria: fechaNecesaria,
             lead_time_dias: itemLead,
             fecha_compra_optima: fechaOptimaCompra,
@@ -1114,7 +1320,8 @@ export class ProduccionService {
   for (const inv of invList) {
     if (!inv.se_compra || inv.stock_minimo <= 0 || inv.disponible >= inv.stock_minimo) continue;
     const faltanteMin = Math.max(0, inv.stock_minimo - inv.disponible);
-    const aComprarMin = faltanteMin > 0 && inv.minimo_compra > 0 ? Math.max(faltanteMin, inv.minimo_compra) : faltanteMin;
+    const aComprarMinBase = faltanteMin > 0 && inv.minimo_compra > 0 ? Math.max(faltanteMin, inv.minimo_compra) : faltanteMin;
+    const aComprarMin = normalizarConTarifa(inv.id, inv.proveedor_id || null, aComprarMinBase);
     const itemLead = Number(inv.lead_time_dias) > 0 ? Number(inv.lead_time_dias) : leadTimeGlobal;
     requerimientos.push({
       origen: 'Stock Mínimo',
@@ -1124,10 +1331,11 @@ export class ProduccionService {
       producto_id: inv.id,
       producto_nombre: inv.nombre,
       proveedor_nombre: inv.proveedor_nombre,
+      presentacion_denominacion: aComprarMin.presentacion_denominacion,
       udm: inv.udm,
       cantidad_necesaria: Number(faltanteMin.toFixed(4)),
       stock_disponible: inv.disponible,
-      a_comprar: Number(aComprarMin.toFixed(4)),
+      a_comprar: Number(aComprarMin.cantidad.toFixed(4)),
       fecha_necesaria: today,
       lead_time_dias: itemLead,
       fecha_compra_optima: today,
@@ -1147,18 +1355,20 @@ export class ProduccionService {
       const deficit = stockMin > 0
         ? Math.max(0, stockMin - disponible)
         : (disponible < 0 ? Math.abs(disponible) : 0);
-      const aComprar = deficit > 0 && minCompra > 0 ? Math.max(deficit, minCompra) : deficit;
+      const aComprarBase = deficit > 0 && minCompra > 0 ? Math.max(deficit, minCompra) : deficit;
+      const aComprarNorm = normalizarConTarifa(r.producto_id, inv?.proveedor_id || null, aComprarBase);
       consolidadoMap.set(r.producto_id, {
         producto_id: r.producto_id,
         producto_nombre: r.producto_nombre,
         proveedor_id: inv?.proveedor_id || null,
         proveedor_nombre: r.proveedor_nombre,
+        presentacion_denominacion: aComprarNorm.presentacion_denominacion,
         udm: r.udm,
         demanda_ordenes: r.orden_id ? r.cantidad_necesaria : 0,
         stock_disponible: disponible,
         stock_minimo: stockMin,
         minimo_compra: minCompra,
-        a_comprar: Number(aComprar.toFixed(4)),
+        a_comprar: Number(aComprarNorm.cantidad.toFixed(4)),
         lead_time_dias: r.lead_time_dias,
         fecha_necesaria: r.fecha_necesaria,
         fecha_compra_optima: r.fecha_compra_optima,
@@ -1264,5 +1474,11 @@ export const cancelarOrden = (...args) => defaultProduccionService.cancelarOrden
 export const archivarOrden = (...args) => defaultProduccionService.archivarOrden(...args);
 export const computeCronogramaCompras = (...args) => defaultProduccionService.computeCronogramaCompras(...args);
 export const getPendientesOperativos = (...args) => defaultProduccionService.getPendientesOperativos(...args);
+export const listCentrosTrabajo = (...args) => defaultProduccionService.listCentrosTrabajo(...args);
+export const createCentroTrabajo = (...args) => defaultProduccionService.createCentroTrabajo(...args);
+export const updateCentroTrabajo = (...args) => defaultProduccionService.updateCentroTrabajo(...args);
+export const deleteCentroTrabajo = (...args) => defaultProduccionService.deleteCentroTrabajo(...args);
+export const getCapacidadTrabajo = (...args) => defaultProduccionService.getCapacidadTrabajo(...args);
+export const getRendimientoTrabajo = (...args) => defaultProduccionService.getRendimientoTrabajo(...args);
 
 export const congelarSnapshotOrden = (...args) => defaultProduccionService.congelarSnapshotOrden(...args);

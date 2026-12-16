@@ -11,6 +11,7 @@ export const PEDIDO_SM = createStateMachine({
 }, { label: 'Pedido de Producción' });
 import { convertUnitFromDb } from '../../base/services/configService.js';
 import { listProductosFabricablesConCurva } from './curvaService.js';
+import { resolverPrecioCompra } from '../../comercial/services/condicionesComercialesService.js';
 import { resolveVariantForPlantilla } from './presupuestoService.js';
 import { applicableQtyForLine, getActiveRecetaForPlantilla } from './recetaService.js';
 
@@ -132,7 +133,7 @@ export class PedidoService {
 
   if (recetaId) {
     const rLineas = recetaLineaRepo.query('rl')
-      .select("p.id as producto_id, p.plantilla_id, p.nombre, pt.tipo, pt.categoria, pt.udm, p.precio, p.minimo_compra, COALESCE(c.nombre, '') as proveedor_nombre, rl.coeficiente, rl.udm_receta, rl.variantes_json")
+      .select("p.id as producto_id, p.plantilla_id, p.nombre, pt.tipo, pt.categoria, pt.udm, p.precio, p.minimo_compra, pt.proveedor_id as proveedor_id, COALESCE(c.nombre, '') as proveedor_nombre, rl.coeficiente, rl.udm_receta, rl.variantes_json")
       .innerJoin('productos', 'p', 'p.id', 'rl.producto_id')
       .innerJoin('v_plantillas', 'pt', 'pt.id', 'p.plantilla_id')
       .leftJoin('contactos', 'c', 'c.id', 'pt.proveedor_id')
@@ -167,6 +168,7 @@ export class PedidoService {
           proveedor_nombre: r.proveedor_nombre,
           udm: r.udm,
           precio: r.precio,
+          proveedor_id: r.proveedor_id || null,
           minimo_compra: r.tipo === TIPOS_PRODUCTO.SERVICIO ? 0 : Number(r.minimo_compra || 0),
           cantReq: 0,
         });
@@ -182,8 +184,13 @@ export class PedidoService {
   for (const item of agg.values()) {
     const cantReq = Number(item.cantReq.toFixed(4));
     const min = item.minimo_compra;
-    const cantComprar = (cantReq > 0 && min > 0) ? Math.max(cantReq, min) : cantReq;
-    const subtotal = Number((cantComprar * item.precio).toFixed(2));
+    const cantBase = (cantReq > 0 && min > 0) ? Math.max(cantReq, min) : cantReq;
+    const resuelto = item.proveedor_id && item.tipo !== TIPOS_PRODUCTO.SERVICIO
+      ? resolverPrecioCompra({ contacto_id: item.proveedor_id, producto_id: item.producto_id, cantidad: cantBase, precio_base: Number(item.precio) || 0, auto_presentacion: true })
+      : null;
+    const cantComprar = resuelto && (resuelto.tarifa_id || resuelto.presentacion) ? resuelto.cantidad_normalizada : cantBase;
+    const precioInsumo = resuelto && resuelto.origen !== 'costo_catalogo' ? resuelto.precio_unitario : item.precio;
+    const subtotal = Number((cantComprar * precioInsumo).toFixed(2));
     pedidoInsumoRepo.create({
       pedido_id: pedidoId,
       producto_id: item.producto_id,
@@ -192,7 +199,7 @@ export class PedidoService {
       categoria: item.categoria,
       proveedor_nombre: item.proveedor_nombre,
       udm: item.udm,
-      precio_unitario: item.precio,
+      precio_unitario: precioInsumo,
       minimo_compra: min,
       coeficiente: Number((cantReq / totalParesPedido).toFixed(6)),
       cantidad_requerida: cantReq,

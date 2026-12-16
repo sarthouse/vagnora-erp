@@ -213,14 +213,14 @@ export function registerCoreManifests(registry = defaultModuleRegistry) {
     requires: ['inventario', 'compras'],
     models: MRP_MODELS,
     permissions: ['produccion.ver', 'produccion.editar', 'produccion.taller'],
-    routePrefixes: ['/api/recetas', '/api/pedidos', '/api/presupuestos', '/api/ordenes', '/api/etapas', '/api/produccion/taller', '/api/taller-tarifas', '/api/costos-consolidados', '/api/canal-costos'],
+    routePrefixes: ['/api/recetas', '/api/pedidos', '/api/presupuestos', '/api/ordenes', '/api/etapas', '/api/produccion/taller', '/api/taller-tarifas', '/api/costos-consolidados', '/api/canal-costos', '/api/centros-trabajo', '/api/produccion/capacidad', '/api/produccion/rendimiento'],
     aclRules: [
       { prefixes: ['/api/produccion/taller'], read: 'produccion.taller', write: 'produccion.taller' },
       { prefixes: ['/api/taller-tarifas'], read: 'produccion.ver', write: 'produccion.editar' },
       { prefixes: ['/api/costos-consolidados', '/api/canal-costos'], read: 'produccion.ver', write: 'produccion.editar' },
       { prefixes: ['/api/etapas'], write: 'sistema.config' },
       {
-        prefixes: ['/api/ordenes', '/api/orden-etapas', '/api/cronograma-compras', '/api/recetas', '/api/receta-etapas', '/api/receta-lineas', '/api/pedido-insumos', '/api/curva', '/api/presupuesto', '/api/pedidos', '/api/entregas', '/api/pendientes', '/api/costos'],
+        prefixes: ['/api/ordenes', '/api/orden-etapas', '/api/cronograma-compras', '/api/recetas', '/api/receta-etapas', '/api/receta-lineas', '/api/pedido-insumos', '/api/curva', '/api/presupuesto', '/api/pedidos', '/api/entregas', '/api/pendientes', '/api/costos', '/api/centros-trabajo', '/api/produccion/capacidad', '/api/produccion/rendimiento'],
         read: 'produccion.ver',
         write: 'produccion.editar',
       },

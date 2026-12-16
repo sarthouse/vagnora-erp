@@ -5,6 +5,7 @@ import { resolveVariantForPlantilla } from './presupuestoService.js';
 import { applicableQtyForLine, getActiveRecetaForPlantilla } from './recetaService.js';
 import { createOperacionStock, deleteOperacionStock } from '../../inventario/services/operacionStockService.js';
 import { createOrdenCompra } from '../../compras/services/ordenCompraService.js';
+import { resolverPrecioCompra } from '../../comercial/services/condicionesComercialesService.js';
 
 const recetaLineaRepo = new BaseRepository({ table: 'receta_lineas' });
 const ordenLineaRepo = new BaseRepository({ table: 'orden_lineas' });
@@ -187,7 +188,15 @@ export function planificarDocumentosOrden({ ordenId, codigo, fechaInicio, insumo
 
     if (faltante > 0 && prod.proveedor_id) {
       const minimo = Number(prod.minimo_compra || 0);
-      const qtyComprar = minimo > 0 ? Math.max(faltante, minimo) : faltante;
+      const qtyBase = minimo > 0 ? Math.max(faltante, minimo) : faltante;
+      const resuelto = resolverPrecioCompra({
+        contacto_id: prod.proveedor_id,
+        producto_id: ins.producto_id,
+        cantidad: qtyBase,
+        precio_base: Number(prod.costo || prod.precio || 0),
+        auto_presentacion: true,
+      });
+      const qtyComprar = (resuelto.tarifa_id || resuelto.presentacion) ? resuelto.cantidad_normalizada : qtyBase;
       if (!comprasPorProveedor.has(prod.proveedor_id)) {
         comprasPorProveedor.set(prod.proveedor_id, []);
       }
@@ -196,8 +205,13 @@ export function planificarDocumentosOrden({ ordenId, codigo, fechaInicio, insumo
         descripcion: ins.producto_nombre,
         cantidad: qtyComprar,
         udm: ins.udm || 'unidades',
-        precio_unitario: Number(prod.costo || prod.precio || 0),
+        precio_unitario: Number(resuelto.precio_unitario || prod.costo || prod.precio || 0),
         alicuota_iva: Number(prod.alicuota_iva ?? 21),
+        presentacion_id: resuelto.presentacion_id || null,
+        presentacion_denominacion: resuelto.presentacion_denominacion || '',
+        cantidad_paquete: resuelto.cantidad_paquete || 1,
+        cantidad_paquetes: resuelto.cantidad_paquetes || 0,
+        precio_paquete: resuelto.precio_paquete || 0,
       });
     }
   }

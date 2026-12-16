@@ -99,6 +99,21 @@ const router = createRouter()
   .del('/api/taller-tarifas/:id', ({ params }) => { orNotFound(prodSvc.deleteTarifaTaller(Number(params.id)), 'Tarifa no encontrada'); return { ok: true }; })
   .get('/api/cronograma-compras', () => prodSvc.computeCronogramaCompras())
 
+  // --- CENTROS DE TRABAJO, CAPACIDAD Y RENDIMIENTO ---
+  .get('/api/centros-trabajo', () => prodSvc.listCentrosTrabajo())
+  .post('/api/centros-trabajo', ({ body, user }) => ({ id: prodSvc.createCentroTrabajo(body || {}, user)?.id }))
+  .put('/api/centros-trabajo/:id', ({ params, body, user }) => { orNotFound(prodSvc.updateCentroTrabajo(Number(params.id), body || {}, user), 'Centro de trabajo no encontrado'); return { ok: true }; })
+  .del('/api/centros-trabajo/:id', ({ params }) => { orNotFound(prodSvc.deleteCentroTrabajo(Number(params.id)), 'Centro de trabajo no encontrado'); return { ok: true }; })
+  .get('/api/produccion/capacidad', ({ query }) => prodSvc.getCapacidadTrabajo({
+    desde: query.get('desde') || '',
+    hasta: query.get('hasta') || '',
+  }))
+  .get('/api/produccion/rendimiento', ({ query }) => prodSvc.getRendimientoTrabajo({
+    desde: query.get('desde') || '',
+    hasta: query.get('hasta') || '',
+    empleado_id: query.get('empleado_id') ? Number(query.get('empleado_id')) : null,
+  }))
+
   // --- COSTOS CONSOLIDADOS POR CANAL ---
   .get('/api/canal-costos', () => defaultCostoConsolidadoService.listConfig())
   .put('/api/canal-costos/:canal', ({ params, body, user }) => defaultCostoConsolidadoService.saveConfig(params.canal, body || {}, user))

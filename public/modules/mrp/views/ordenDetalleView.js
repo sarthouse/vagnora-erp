@@ -2,18 +2,20 @@ import { api, toast } from '../../../lib/api.js';
 import { ESTADOS_ORDEN, ESTADOS_ETAPA, TIPOS_PLAN_CUENTA } from '../../../lib/ssotConstants.js';
 import { esc, fmtNum, fmtMoney, badgeForTipo, renderActionBtn } from '../../../lib/format.js';
 import { openPdfFromGetEndpoint } from '../../../lib/printClient.js';
+import { compartirEnlacePortal } from '../../../lib/portalLink.js';
 import { mountViewSchema, createModal, renderGanttChart, showConfirmModal, renderSpreadsheetTable, renderDataTable } from '../../../lib/engine/index.js';
 import { fetchCustomFieldDefs } from '../../../lib/customFieldsHelper.js';
 
 export async function renderOrdenDetalleView({ id }) {
   const root = document.getElementById('app-view');
-  const [detail, talleres, operaciones, compras, planCuentas, ordenCfDefs] = await Promise.all([
+  const [detail, talleres, operaciones, compras, planCuentas, ordenCfDefs, empleados] = await Promise.all([
     api(`/api/ordenes/${id}`),
     api('/api/contactos?es_taller=1'),
     api('/api/operaciones-stock').catch(() => []),
     api('/api/compras').catch(() => []),
     api('/api/tesoreria/plan-cuentas').catch(() => []),
     fetchCustomFieldDefs('ordenes_produccion'),
+    api('/api/nomina/empleados').catch(() => []),
   ]);
 
   const { orden, lineas, etapas, insumos, movimientos } = detail;
@@ -358,6 +360,8 @@ export async function renderOrdenDetalleView({ id }) {
 
       const buildEtapaPayload = (e) => ({
         taller_id: e.taller_id || null,
+        empleado_id: e.empleado_id || null,
+        horas_trabajadas: Number(e.horas_trabajadas) || 0,
         plan_cuenta_id: e.plan_cuenta_id || null,
         fecha_inicio_est: e.fecha_inicio_est || null,
         fecha_fin_est: e.fecha_fin_est || null,
@@ -390,6 +394,15 @@ export async function renderOrdenDetalleView({ id }) {
             parse: (v) => (v ? Number(v) : null),
           },
           {
+            key: 'empleado_id',
+            label: 'Empleado',
+            type: 'select',
+            options: [{ value: '', label: '-- Sin asignar --' }, ...(empleados || []).map(emp => ({ value: String(emp.id), label: `${emp.apellido || ''} ${emp.nombre || ''}`.trim() || `#${emp.id}` }))],
+            getValue: (e) => (e.empleado_id ? String(e.empleado_id) : ''),
+            parse: (v) => (v ? Number(v) : null),
+            render: (e) => e.empleado_nombre ? esc(e.empleado_nombre) : '<span class="muted">Sin asignar</span>',
+          },
+          {
             key: 'plan_cuenta_id',
             label: 'Cuenta Contable',
             type: 'select',
@@ -419,6 +432,31 @@ export async function renderOrdenDetalleView({ id }) {
             align: 'right',
             nowrap: true,
             parse: (v) => Math.max(0, Number(v) || 0),
+          },
+          {
+            key: 'horas_trabajadas',
+            label: 'Horas trab.',
+            type: 'number',
+            min: 0,
+            step: 0.25,
+            align: 'right',
+            nowrap: true,
+            parse: (v) => Math.max(0, Number(v) || 0),
+            render: (e) => fmtNum(e.horas_trabajadas || 0),
+          },
+          {
+            key: 'rendimiento_pct',
+            label: 'Rendimiento',
+            type: 'readonly',
+            align: 'right',
+            nowrap: true,
+            render: (e) => {
+              const est = Number(e.horas_estandar || 0);
+              const trab = Number(e.horas_trabajadas || 0);
+              if (!(est > 0) || !(trab > 0)) return '<span class="muted">-</span>';
+              const pct = Number(((est / trab) * 100).toFixed(1));
+              return `<strong>${pct}%</strong> <span class="muted text-sm">(${fmtNum(est)} h estándar)</span>`;
+            },
           },
           {
             key: 'costo_real',
@@ -460,6 +498,7 @@ export async function renderOrdenDetalleView({ id }) {
             ${e.compra_id ? `<a href="/compras/${e.compra_id}" data-link class="badge badge-ok" title="Compra ${esc(e.compra_numero || '#' + e.compra_id)}">${esc(e.compra_numero || '#' + e.compra_id)}</a>` : ''}
             ${e.estado === ESTADOS_ETAPA.PENDIENTE ? renderActionBtn({ icon: 'play', title: 'Iniciar etapa', attrs: { class: 'btn btn-icon btn-estado-etapa', 'data-etapa-id': e.id, 'data-estado': 'En Proceso' }, disabled: bloqueada }) : ''}
             ${esTaller && e.estado !== ESTADOS_ETAPA.COMPLETADA ? renderActionBtn({ icon: 'send', title: 'Enviar insumos al taller', attrs: { class: 'btn btn-icon btn-etapa-enviar', 'data-etapa-id': e.id } }) : ''}
+            ${esTaller && e.estado !== ESTADOS_ETAPA.COMPLETADA && e.estado !== ESTADOS_ETAPA.TERMINADA ? renderActionBtn({ icon: 'link', title: 'Enlace externo para el taller (sin usuario)', attrs: { class: 'btn btn-icon btn-etapa-link', 'data-etapa-id': e.id, 'data-taller-id': e.taller_id || '' } }) : ''}
             ${esTaller && e.estado === ESTADOS_ETAPA.TERMINADA ? renderActionBtn({ icon: 'receive', title: 'Recepcionar etapa terminada', variant: 'success', attrs: { class: 'btn btn-icon btn-etapa-recepcionar', 'data-etapa-id': e.id } }) : ''}
             ${esTaller && saldoTallerPositivo ? renderActionBtn({ icon: 'history', title: 'Devolver remanente del taller', attrs: { class: 'btn btn-icon btn-etapa-devolver', 'data-etapa-id': e.id } }) : ''}
             ${e.estado !== ESTADOS_ETAPA.COMPLETADA && e.estado !== ESTADOS_ETAPA.TERMINADA ? renderActionBtn({ icon: 'check', title: 'Completar etapa', variant: 'primary', attrs: { class: 'btn btn-icon btn-icon-primary btn-estado-etapa', 'data-etapa-id': e.id, 'data-estado': 'Completada' }, disabled: bloqueada }) : ''}
@@ -509,6 +548,19 @@ export async function renderOrdenDetalleView({ id }) {
           } catch (err) {
             toast(err.message, true);
           }
+        });
+      });
+
+      container.querySelectorAll('.btn-etapa-link').forEach(btn => {
+        btn.addEventListener('click', async () => {
+          const eid = btn.dataset.etapaId;
+          const etapaRow = etapas.find(x => String(x.id) === String(eid));
+          await compartirEnlacePortal({
+            entidad_tipo: 'taller_etapa',
+            entidad_id: Number(eid),
+            titulo: `${orden.codigo || 'Orden'} · Etapa ${etapaRow?.nombre || ''}`,
+            contacto_id: btn.dataset.tallerId ? Number(btn.dataset.tallerId) : null,
+          });
         });
       });
 

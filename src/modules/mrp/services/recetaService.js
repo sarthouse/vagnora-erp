@@ -159,6 +159,7 @@ function cloneDefaultEtapasToReceta(recetaId) {
       orden: d.orden,
       dias_estimados: d.dias_estimados,
       costo_unidad: Number(d.costo_unidad) || 0,
+      minutos_por_unidad: Number(d.minutos_por_unidad) || 0,
       taller_id: d.taller_id || null,
       plan_cuenta_id: d.plan_cuenta_id || null,
     });
@@ -341,7 +342,7 @@ export function deleteReceta(id) {
   return recetaRepo.delete(id);
 }
 
-export function addRecetaEtapa(recetaId, { nombre, descripcion = '', orden, dias_estimados, costo_unidad, taller_id, plan_cuenta_id, depende_de_id, imagen_data = '', etapa_config_id = null }) {
+export function addRecetaEtapa(recetaId, { nombre, descripcion = '', orden, dias_estimados, costo_unidad, minutos_por_unidad, taller_id, plan_cuenta_id, depende_de_id, imagen_data = '', etapa_config_id = null }) {
   return recetaEtapaRepo.create({
     receta_id: recetaId,
     etapa_config_id: etapa_config_id ? Number(etapa_config_id) : null,
@@ -350,6 +351,7 @@ export function addRecetaEtapa(recetaId, { nombre, descripcion = '', orden, dias
     orden: Number(orden) || 1,
     dias_estimados: Math.max(0, Number(dias_estimados) || 0),
     costo_unidad: Math.max(0, Number(costo_unidad) || 0),
+    minutos_por_unidad: Math.max(0, Number(minutos_por_unidad) || 0),
     taller_id: taller_id ? Number(taller_id) : null,
     plan_cuenta_id: plan_cuenta_id ? Number(plan_cuenta_id) : null,
     depende_de_id: depende_de_id ? Number(depende_de_id) : null,
@@ -357,7 +359,7 @@ export function addRecetaEtapa(recetaId, { nombre, descripcion = '', orden, dias
   });
 }
 
-export function updateRecetaEtapa(id, { nombre, descripcion, orden, dias_estimados, costo_unidad, taller_id, plan_cuenta_id, depende_de_id, imagen_data }) {
+export function updateRecetaEtapa(id, { nombre, descripcion, orden, dias_estimados, costo_unidad, minutos_por_unidad, taller_id, plan_cuenta_id, depende_de_id, imagen_data }) {
   const existing = recetaEtapaRepo.findById(id);
   if (!existing) return false;
   const nextDep = depende_de_id !== undefined
@@ -369,6 +371,7 @@ export function updateRecetaEtapa(id, { nombre, descripcion, orden, dias_estimad
     orden: orden !== undefined ? Number(orden) : existing.orden,
     dias_estimados: dias_estimados !== undefined ? Math.max(0, Number(dias_estimados)) : existing.dias_estimados,
     costo_unidad: costo_unidad !== undefined ? Math.max(0, Number(costo_unidad) || 0) : (existing.costo_unidad ?? 0),
+    minutos_por_unidad: minutos_por_unidad !== undefined ? Math.max(0, Number(minutos_por_unidad) || 0) : (existing.minutos_por_unidad ?? 0),
     taller_id: taller_id !== undefined ? (taller_id ? Number(taller_id) : null) : (existing.taller_id ?? null),
     plan_cuenta_id: plan_cuenta_id !== undefined ? (plan_cuenta_id ? Number(plan_cuenta_id) : null) : (existing.plan_cuenta_id ?? null),
     depende_de_id: nextDep,
@@ -628,6 +631,7 @@ export function duplicateReceta(sourceRecetaId, opts = {}) {
         descripcion: et.descripcion || '',
         dias_estimados: Math.max(0, Number(et.dias_estimados) || 0),
         costo_unidad: Math.max(0, Number(et.costo_unidad) || 0),
+        minutos_por_unidad: Math.max(0, Number(et.minutos_por_unidad) || 0),
         taller_id: et.taller_id ? Number(et.taller_id) : null,
         plan_cuenta_id: et.plan_cuenta_id ? Number(et.plan_cuenta_id) : null,
         imagen_data: et.imagen_data || '',

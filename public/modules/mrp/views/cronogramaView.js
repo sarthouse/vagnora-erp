@@ -1,10 +1,18 @@
-import { api } from '../../../lib/api.js';
+import { api, toast } from '../../../lib/api.js';
 import { esc, fmtNum } from '../../../lib/format.js';
-import { renderDataTable, renderKpiStrip, mountPageView } from '../../../lib/engine/index.js';
+import { renderDataTable, renderKpiStrip, mountPageView, renderSpreadsheetTable } from '../../../lib/engine/index.js';
 
 export async function renderCronogramaView() {
   const root = document.getElementById('app-view');
-  const data = await api('/api/cronograma-compras');
+  const hoy = new Date().toISOString().slice(0, 10);
+  const hasta = new Date(Date.now() + 30 * 86400000).toISOString().slice(0, 10);
+  const [data, centros, capacidad, rendimiento, talleresCap] = await Promise.all([
+    api('/api/cronograma-compras'),
+    api('/api/centros-trabajo').catch(() => []),
+    api(`/api/produccion/capacidad?desde=${hoy}&hasta=${hasta}`).catch(() => ({ dias: [] })),
+    api('/api/produccion/rendimiento').catch(() => ({ items: [] })),
+    api('/api/contactos?es_taller=1').catch(() => []),
+  ]);
 
   const urgBadge = (u) => {
     if (u === 'Comprar Hoy') return '<span class="badge badge-cancelado">Comprar Hoy</span>';
@@ -40,6 +48,30 @@ export async function renderCronogramaView() {
         <h2>Reposición por Stock Mínimo</h2>
       </div>
       <div id="mrp-min-table"></div>
+    </div>
+
+    <div class="card">
+      <div class="card-header">
+        <div>
+          <h2>Centros de Trabajo y Capacidad</h2>
+          <span class="muted text-sm">Capacidad diaria en unidades por centro (taller externo o planta interna). 0 = sin límite.</span>
+        </div>
+      </div>
+      <div id="mrp-centros-table"></div>
+      <div class="card-body">
+        <h2 class="mb-sm">Carga diaria contra capacidad</h2>
+        <div id="mrp-capacidad-table"></div>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-header">
+        <div>
+          <h2>Rendimiento del personal</h2>
+          <span class="muted text-sm">Horas estándar de cada etapa contra horas trabajadas cargadas en la orden.</span>
+        </div>
+      </div>
+      <div id="mrp-rendimiento-table"></div>
     </div>
   `,
   });
@@ -89,6 +121,95 @@ export async function renderCronogramaView() {
       { label: 'Req.', align: 'right', render: r => `${fmtNum(r.cantidad_necesaria)} ${esc(r.udm)}` },
       { label: 'Disponible', align: 'right', render: r => fmtNum(r.stock_disponible) },
       { label: 'A Comprar', align: 'right', render: r => `<strong>${r.a_comprar > 0 ? `${fmtNum(r.a_comprar)} ${esc(r.udm)}` : '-'}</strong>` },
+    ],
+  });
+
+  const centrosRows = (centros || []).map(c => ({ ...c }));
+  const tallerOptsCap = [{ value: '', label: '-- Interno / Sin taller --' }, ...(talleresCap || []).map(t => ({ value: String(t.id), label: t.nombre }))];
+  renderSpreadsheetTable(root.querySelector('#mrp-centros-table'), {
+    rows: centrosRows,
+    compact: true,
+    emptyText: 'Sin centros de trabajo cargados.',
+    defaultNewRow: () => ({ nombre: '', tipo: 'interno', contacto_id: null, capacidad_unidades_dia: 0, activo: 1 }),
+    onCreateRow: async ({ row }) => {
+      if (!String(row.nombre || '').trim()) return false;
+      const res = await api('/api/centros-trabajo', {
+        method: 'POST',
+        body: {
+          nombre: String(row.nombre).trim(),
+          tipo: row.tipo === 'taller' ? 'taller' : 'interno',
+          contacto_id: row.tipo === 'taller' && row.contacto_id ? Number(row.contacto_id) : null,
+          capacidad_unidades_dia: Math.max(0, Number(row.capacidad_unidades_dia) || 0),
+        },
+      });
+      if (res?.id) row.id = res.id;
+      toast('Centro de trabajo guardado');
+      return true;
+    },
+    columns: [
+      { key: 'nombre', label: 'Centro', type: 'text', render: (c) => esc(c.nombre || '-') },
+      {
+        key: 'tipo', label: 'Tipo', type: 'select', nowrap: true,
+        options: [{ value: 'interno', label: 'Interno (planta)' }, { value: 'taller', label: 'Taller externo' }],
+        getValue: (c) => c.tipo || 'interno',
+        parse: (v) => v,
+        render: (c) => c.tipo === 'taller' ? '<span class="badge badge-info">Taller</span>' : '<span class="badge badge-muted">Interno</span>',
+      },
+      {
+        key: 'contacto_id', label: 'Taller', type: 'select', nowrap: true,
+        options: tallerOptsCap,
+        getValue: (c) => (c.contacto_id ? String(c.contacto_id) : ''),
+        parse: (v) => (v ? Number(v) : null),
+        render: (c) => esc(c.contacto_nombre || '-'),
+      },
+      { key: 'capacidad_unidades_dia', label: 'Capacidad / día', type: 'number', min: 0, step: 0.01, align: 'right', nowrap: true, parse: (v) => Math.max(0, Number(v) || 0), render: (c) => Number(c.capacidad_unidades_dia) > 0 ? `${fmtNum(c.capacidad_unidades_dia)} u.` : '<span class="muted">Sin límite</span>' },
+      { key: 'activo', label: 'Activo', type: 'checkbox', align: 'center', getValue: (c) => (Number(c.activo) !== 0 ? 1 : 0), parse: (v) => (v ? 1 : 0) },
+    ],
+    onDeleteRow: async (c, idx) => {
+      if (c.id) await api(`/api/centros-trabajo/${c.id}`, { method: 'DELETE' });
+      centrosRows.splice(idx, 1);
+      toast('Centro de trabajo quitado');
+      await renderCronogramaView();
+    },
+    onCellChange: async ({ row }) => {
+      if (!row.id) return;
+      await api(`/api/centros-trabajo/${row.id}`, {
+        method: 'PUT',
+        body: {
+          nombre: String(row.nombre || '').trim(),
+          tipo: row.tipo === 'taller' ? 'taller' : 'interno',
+          contacto_id: row.tipo === 'taller' && row.contacto_id ? Number(row.contacto_id) : null,
+          capacidad_unidades_dia: Math.max(0, Number(row.capacidad_unidades_dia) || 0),
+          activo: Number(row.activo) ? 1 : 0,
+        },
+      });
+      toast('Centro de trabajo guardado');
+    },
+  });
+
+  renderDataTable(root.querySelector('#mrp-capacidad-table'), {
+    rows: (capacidad?.dias || []).filter(d => Number(d.carga_unidades) > 0),
+    emptyText: 'Sin carga programada en los próximos 30 días.',
+    columns: [
+      { label: 'Fecha', key: 'fecha', nowrap: true },
+      { label: 'Centro', render: d => esc(d.centro_nombre) },
+      { label: 'Capacidad / día', align: 'right', render: d => d.sin_limite ? '<span class="muted">Sin límite</span>' : `${fmtNum(d.capacidad_diaria)} u.` },
+      { label: 'Carga', align: 'right', render: d => `<strong>${fmtNum(d.carga_unidades)} u.</strong>` },
+      { label: 'Uso', align: 'right', render: d => d.sin_limite ? '-' : `${fmtNum(d.porcentaje)}%` },
+      { label: 'Estado', render: d => d.excedido ? '<span class="badge badge-cancelado">Excedido</span>' : (d.sin_limite ? '<span class="badge badge-muted">Sin límite</span>' : '<span class="badge badge-ok">En capacidad</span>') },
+    ],
+  });
+
+  renderDataTable(root.querySelector('#mrp-rendimiento-table'), {
+    rows: rendimiento?.items || [],
+    emptyText: 'Todavía no hay horas trabajadas cargadas en etapas.',
+    columns: [
+      { label: 'Responsable', render: r => esc(r.empleado_nombre || r.taller_nombre || 'Sin asignar') },
+      { label: 'Etapas', align: 'right', render: r => fmtNum(r.etapas) },
+      { label: 'Horas trabajadas', align: 'right', render: r => fmtNum(r.horas_trabajadas) },
+      { label: 'Horas estándar', align: 'right', render: r => fmtNum(r.horas_estandar) },
+      { label: 'Cantidad producida', align: 'right', render: r => fmtNum(r.cantidad_producida) },
+      { label: 'Rendimiento', align: 'right', render: r => r.rendimiento_pct === null || r.rendimiento_pct === undefined ? '<span class="muted">-</span>' : `<strong>${fmtNum(r.rendimiento_pct)}%</strong>` },
     ],
   });
 
