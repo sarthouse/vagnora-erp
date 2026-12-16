@@ -729,7 +729,7 @@ export async function renderWooView() {
       <div class="card-header">
         <div>
           <h2>Catálogo WooCommerce</h2>
-          <span class="muted text-sm">Productos simples, variables y variaciones mapeados por woo_id y SKU.</span>
+          <span class="muted text-sm">Productos simples, variables y variaciones mapeados por vínculo con la tienda y SKU.</span>
         </div>
         <div class="actions">
           <button type="button" class="btn btn-secondary" id="woo-btn-importar-erp-masivo">Importar productos (Masivo)</button>

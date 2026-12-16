@@ -338,9 +338,15 @@ export class ProductoService {
     .orderBy('r.id', 'DESC')
     .all();
 
+  const prodIdsPlt = variantes.map(v => Number(v.id)).filter(Boolean);
+  const vincPlt = prodIdsPlt.length
+    ? this.vinculoRepo.query().whereIn('producto_id', prodIdsPlt).where('activo', 1).all()
+    : [];
   return {
     plantilla: {
       ...plantilla,
+      woo_publicado: vincPlt.some(v => v.canal === 'woo'),
+      meli_publicado: vincPlt.some(v => v.canal === 'meli'),
       atributos: parseJson(plantilla.atributos_json, []),
       impuestos_venta_ids: normalizeImpuestoIds(plantilla.impuestos_venta_json),
       impuestos_compra_ids: normalizeImpuestoIds(plantilla.impuestos_compra_json),
@@ -600,14 +606,6 @@ export class ProductoService {
     return true;
   }
 
-  setPlantillaExternalId(id, { woo_id, meli_item_id } = {}) {
-    const patch = {};
-    if (woo_id !== undefined) patch.woo_id = woo_id ? Number(woo_id) : null;
-    if (meli_item_id !== undefined) patch.meli_item_id = meli_item_id ? String(meli_item_id) : '';
-    if (Object.keys(patch).length === 0) return false;
-    return this.plantillaRepo.update(Number(id), patch);
-  }
-
   /**
    * Vínculo producto ERP ↔ publicación por canal/tienda (SSOT del mapeo).
    * Upsert por (canal, tienda, producto): una fila por producto y tienda.
@@ -661,7 +659,6 @@ export const listProductos = (...args) => defaultProductoService.listProductos(.
 export const registrarHistorialCostoPrecio = (...args) => defaultProductoService.registrarHistorialCostoPrecio(...args);
 export const listHistorialPrecios = (...args) => defaultProductoService.listHistorialPrecios(...args);
 export const updateProducto = (...args) => defaultProductoService.updateProducto(...args);
-export const setPlantillaExternalId = (...args) => defaultProductoService.setPlantillaExternalId(...args);
 export const upsertVinculoProductoTienda = (...args) => defaultProductoService.upsertVinculoProductoTienda(...args);
 export const resolverVinculoPorProducto = (...args) => defaultProductoService.resolverVinculoPorProducto(...args);
 export const resolverVinculoPorItem = (...args) => defaultProductoService.resolverVinculoPorItem(...args);

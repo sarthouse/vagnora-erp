@@ -10,7 +10,7 @@ import { createCobro } from '../../tesoreria/services/cobrosService.js';
 import { resolverPrecioLista } from '../../comercial/services/condicionesComercialesService.js';
 import { createContacto, updateContacto } from '../../contactos/services/contactoService.js';
 import { extraerIdsMpPagoDesdeMeta, extraerIdsMpPreferenciaDesdeMeta } from './mpMeta.js';
-import { createPlantilla, setPlantillaExternalId, calcularStockDisponibleProducto, upsertVinculoProductoTienda, resolverVinculoPorItem } from '../../inventario/services/productoService.js';
+import { createPlantilla, calcularStockDisponibleProducto, upsertVinculoProductoTienda, resolverVinculoPorItem, resolverVinculoPorProducto, vinculoProductoTiendaRepo } from '../../inventario/services/productoService.js';
 import { getJurisdiccionByProvincia } from '../../../../public/lib/jurisdicciones.js';
 import {
   ESTADOS_VENTA,
@@ -512,12 +512,9 @@ function upsertWooProductoMirror({ tiendaId = 0, esDefault = 0, wooId, wooParent
 
 function resolveLocalProducto({ wooId = 0, sku = '', tiendaId = 0 }) {
   let prod = null;
-  if (Number(wooId) > 0 && Number(tiendaId) > 0) {
-    const vinculo = resolverVinculoPorItem({ canal: 'woo', tienda_id: Number(tiendaId), item_id: Number(wooId) });
+  if (Number(wooId) > 0) {
+    const vinculo = resolverVinculoPorItem({ canal: 'woo', tienda_id: Number(tiendaId) || 0, item_id: Number(wooId) });
     if (vinculo?.producto_id) prod = productoRepo.findById(Number(vinculo.producto_id));
-  }
-  if (!prod && Number(wooId) > 0) {
-    prod = productoRepo.query().where('woo_id', Number(wooId)).get();
   }
   if (!prod && String(sku || '').trim()) {
     const cleanSku = String(sku || '').trim();
@@ -574,21 +571,20 @@ export async function importarProductos({ page = 1, per_page = 50, tienda_id = n
   wooProductoRepo.transaction(() => {
     for (const p of list) {
       const isVar = p.type === 'variable';
-      let localPlt = plantillaRepo.query().where('woo_id', p.id).get();
+      let localPlt = null;
+      const vincPlt = resolverVinculoPorItem({ canal: 'woo', tienda_id: cfg.id || 0, item_id: p.id });
+      if (vincPlt?.producto_id) {
+        const prodVinc = productoRepo.findById(Number(vincPlt.producto_id));
+        if (prodVinc?.plantilla_id) localPlt = plantillaRepo.findById(prodVinc.plantilla_id);
+      }
       if (!localPlt && p.sku) {
         localPlt = plantillaRepo.query().where('codigo', String(p.sku).trim()).get();
       }
       const localProd = isVar ? null : resolveLocalProducto({ wooId: p.id, sku: p.sku, tiendaId: cfg.id });
-      if (localProd && !localProd.woo_id) {
-        productoRepo.update(localProd.id, { woo_id: p.id }, user);
-      }
       if (localProd) {
         upsertVinculoProductoTienda({ canal: 'woo', tienda_id: cfg.id, producto_id: localProd.id, item_id: p.id }, user);
       }
       const pltId = localPlt?.id || localProd?.plantilla_id || null;
-      if (pltId && localPlt && !localPlt.woo_id) {
-        setPlantillaExternalId(pltId, { woo_id: p.id });
-      }
 
       upsertWooProductoMirror({
         tiendaId: cfg.id,
@@ -606,9 +602,6 @@ export async function importarProductos({ page = 1, per_page = 50, tienda_id = n
         const vars = variationsMap.get(p.id) || [];
         for (const v of vars) {
           const vProd = resolveLocalProducto({ wooId: v.id, sku: v.sku, tiendaId: cfg.id });
-          if (vProd && !vProd.woo_id) {
-            productoRepo.update(vProd.id, { woo_id: v.id }, user);
-          }
           if (vProd) {
             upsertVinculoProductoTienda({ canal: 'woo', tienda_id: cfg.id, producto_id: vProd.id, item_id: v.id }, user);
           }
@@ -1302,8 +1295,10 @@ export async function exportarProductoAWoo(plantillaId, user = null) {
   if (!plt) throw new Error('Plantilla no encontrada');
   const vars = productoRepo.query().where('plantilla_id', plt.id).where('activo', 1).all();
   if (vars.length === 0) throw new Error('La plantilla no tiene variantes activas');
+  const vincVars = vars.map(v => resolverVinculoPorProducto({ canal: 'woo', tienda_id: cfg.id || 0, producto_id: v.id }));
+  const yaVinculado = vincVars.some(Boolean);
 
-  if (vars.length === 1 && !plt.woo_id) {
+  if (vars.length === 1 && !yaVinculado) {
     const v = vars[0];
     const prices = calcularPreciosProducto(v.id, cfg);
     const stockQty = calcularStockDisponibleProducto(v.id, cfg.ubicacion_stock_id);
@@ -1322,8 +1317,6 @@ export async function exportarProductoAWoo(plantillaId, user = null) {
         description: plt.descripcion || '',
       },
     });
-    setPlantillaExternalId(plt.id, { woo_id: created.id });
-    productoRepo.update(v.id, { woo_id: created.id }, user);
     upsertVinculoProductoTienda({ canal: 'woo', tienda_id: cfg.id, producto_id: v.id, item_id: created.id }, user);
     upsertWooProductoMirror({
       tiendaId: cfg.id,
@@ -1338,8 +1331,8 @@ export async function exportarProductoAWoo(plantillaId, user = null) {
     return { woo_id: created.id };
   }
 
-  // Si no existe woo_id en plantilla y tiene múltiples variantes (producto variable)
-  if (!plt.woo_id && vars.length > 1) {
+  // Sin vínculo en la tienda por defecto y con múltiples variantes (producto variable)
+  if (!yaVinculado && vars.length > 1) {
     let rawAtribs = [];
     try { rawAtribs = JSON.parse(plt.atributos_json || '[]'); } catch { rawAtribs = []; }
     const wooAttrs = (Array.isArray(rawAtribs) ? rawAtribs : [])
@@ -1363,7 +1356,6 @@ export async function exportarProductoAWoo(plantillaId, user = null) {
         attributes: wooAttrs,
       },
     });
-    setPlantillaExternalId(plt.id, { woo_id: createdParent.id });
     upsertWooProductoMirror({
       tiendaId: cfg.id,
       esDefault: cfg.es_default,
@@ -1395,7 +1387,6 @@ export async function exportarProductoAWoo(plantillaId, user = null) {
           attributes: vAttrs,
         },
       });
-      productoRepo.update(v.id, { woo_id: createdVar.id }, user);
       upsertVinculoProductoTienda({ canal: 'woo', tienda_id: cfg.id, producto_id: v.id, item_id: createdVar.id }, user);
       upsertWooProductoMirror({
         tiendaId: cfg.id,
@@ -1412,11 +1403,11 @@ export async function exportarProductoAWoo(plantillaId, user = null) {
     return { woo_id: createdParent.id, tipo: 'variable', variations: varWooIds.length };
   }
 
-  // Si ya existe woo_id en plantilla, sincronizar stock y precios de sus variantes
+  // Si ya hay vínculo en la tienda, sincronizar stock y precios de sus variantes
   const prodIds = vars.map(v => v.id);
   await syncStockWoo(prodIds, user);
   await syncPreciosWoo(prodIds, user);
-  return { woo_id: plt.woo_id, synced_variants: prodIds.length };
+  return { woo_id: vincVars.find(Boolean)?.item_id || null, synced_variants: prodIds.length };
 }
 
 export async function sincronizarProductosMasivo({ plantilla_ids = null, producto_ids = null } = {}, user = null) {
@@ -1424,7 +1415,11 @@ export async function sincronizarProductosMasivo({ plantilla_ids = null, product
   if (Array.isArray(plantilla_ids) && plantilla_ids.length > 0) {
     for (const pid of plantilla_ids.map(Number).filter(Boolean)) {
       const plt = plantillaRepo.findById(pid);
-      if (plt && !plt.woo_id) {
+      if (!plt) continue;
+      const varsPlt = productoRepo.query().where('plantilla_id', pid).all();
+      const vinculado = varsPlt.some(v => resolverVinculoPorProducto({ canal: 'woo', producto_id: v.id })
+        || vinculoProductoTiendaRepo.query().where('canal', 'woo').where('producto_id', v.id).where('activo', 1).get());
+      if (!vinculado) {
         await exportarProductoAWoo(pid, user);
         exported++;
       }
@@ -1471,7 +1466,6 @@ export function importarProductoDesdeWoo(wooProductoId, user = null) {
         se_fabrica: 0,
         atributos,
       });
-      setPlantillaExternalId(pltId, { woo_id: mirror.woo_id });
       wooProductoRepo.update(mirror.id, { plantilla_id: pltId }, user);
 
       const localVars = productoRepo.query().where('plantilla_id', pltId).all();
@@ -1490,11 +1484,11 @@ export function importarProductoDesdeWoo(wooProductoId, user = null) {
         }
         if (matched) {
           productoRepo.update(matched.id, {
-            woo_id: cm.woo_id,
             sku: cm.sku || matched.sku,
             precio: Number(cm.regular_price || matched.precio || 0) || 0,
             woo_backorders: ['no', 'notify', 'yes'].includes(cm.backorders) ? cm.backorders : backorders,
           }, user);
+          upsertVinculoProductoTienda({ canal: 'woo', tienda_id: mirror.tienda_id || 0, producto_id: matched.id, item_id: cm.woo_id }, user);
           wooProductoRepo.update(cm.id, { plantilla_id: pltId, producto_id: matched.id }, user);
           linkedVars++;
         }
@@ -1511,15 +1505,14 @@ export function importarProductoDesdeWoo(wooProductoId, user = null) {
       se_compra: 1,
       se_fabrica: 0,
     });
-    setPlantillaExternalId(pltId, { woo_id: mirror.woo_id });
     const localProd = productoRepo.query().where('plantilla_id', pltId).get();
     if (localProd) {
       productoRepo.update(localProd.id, {
-        woo_id: mirror.woo_id,
         sku: mirror.sku || localProd.sku,
         precio: Number(mirror.regular_price || localProd.precio || 0) || 0,
         woo_backorders: backorders,
       }, user);
+      upsertVinculoProductoTienda({ canal: 'woo', tienda_id: mirror.tienda_id || 0, producto_id: localProd.id, item_id: mirror.woo_id }, user);
       wooProductoRepo.update(mirror.id, { plantilla_id: pltId, producto_id: localProd.id }, user);
     }
     return { created: true, plantilla_id: pltId, producto_id: localProd?.id || null };
@@ -1585,13 +1578,7 @@ export function vincularProductoWoo(wooProductoId, productoId, user = null) {
       plantilla_id: prod.plantilla_id,
       last_sync_at: nowIso(),
     }, user);
-    productoRepo.update(prod.id, { woo_id: mirror.woo_id }, user);
-    if (mirror.woo_parent_id === 0 && prod.plantilla_id) {
-      const plt = plantillaRepo.findById(prod.plantilla_id);
-      if (plt && !plt.woo_id) {
-        setPlantillaExternalId(plt.id, { woo_id: mirror.woo_id });
-      }
-    }
+    upsertVinculoProductoTienda({ canal: 'woo', tienda_id: mirror.tienda_id || 0, producto_id: prod.id, item_id: mirror.woo_id }, user);
     return getWooProductoDetalle(mirror.id);
   });
 }
@@ -1605,6 +1592,11 @@ export function desvincularProductoWoo(wooProductoId, user = null) {
       plantilla_id: null,
       last_sync_at: nowIso(),
     }, user);
+    vinculoProductoTiendaRepo.query()
+      .where('canal', 'woo')
+      .where('tienda_id', Number(mirror.tienda_id || 0))
+      .where('item_id', String(mirror.woo_id))
+      .update({ activo: 0 });
     return getWooProductoDetalle(mirror.id);
   });
 }

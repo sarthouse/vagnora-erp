@@ -59,9 +59,7 @@ export const INVENTARIO_MODELS = {
       imagen_data: { type: 'TEXT', default: '', trim: false },
       imagen_url: { type: 'TEXT', default: '' },
       atributos_json: { type: 'TEXT', notNull: true, default: '[]', trim: false },
-      woo_id: { type: 'INTEGER' },
       woo_sync_activo: { type: 'INTEGER', notNull: true, default: 1, boolean: true },
-      meli_item_id: { type: 'TEXT', default: '' },
       meli_sync_activo: { type: 'INTEGER', notNull: true, default: 1, boolean: true },
       custom_fields_json: { type: 'TEXT', notNull: true, default: '{}', trim: false },
     },
@@ -83,8 +81,6 @@ export const INVENTARIO_MODELS = {
       minimo_compra: { type: 'REAL', notNull: true, default: 0, min: 0 },
       stock: { type: 'REAL', notNull: true, default: 0 },
       stock_minimo: { type: 'REAL', notNull: true, default: 0, min: 0 },
-      woo_id: { type: 'INTEGER' },
-      meli_variation_id: { type: 'INTEGER' },
       woo_backorders: { type: 'TEXT', notNull: true, default: 'no', enum: ['no', 'notify', 'yes'] },
       custom_fields_json: { type: 'TEXT', notNull: true, default: '{}', trim: false },
       activo: { type: 'INTEGER', notNull: true, default: 1, boolean: true },
@@ -123,8 +119,8 @@ export const INVENTARIO_MODELS = {
     constraints: ['UNIQUE(producto_id, variante_id)'],
   },
 
-  // Vínculo producto ERP ↔ publicación por canal/tienda (reemplaza gradualmente
-  // a los escalares woo_id/meli_item_id/meli_variation_id de productos/plantillas).
+  // Vínculo producto ERP ↔ publicación por canal/tienda (única fuente del
+  // mapeo; los escalares de productos/plantillas se retiraron en el paso 3).
   vinculos_producto_tienda: {
     table: 'vinculos_producto_tienda',
     fields: {

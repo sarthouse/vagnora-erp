@@ -6,8 +6,7 @@ import { listDatabases } from '../../base/services/dbManagerService.js';
 import { createContacto, updateContacto } from '../../contactos/services/contactoService.js';
 import { createVenta, updateVenta } from '../../ventas/services/ventaService.js';
 import { createCobro } from '../../tesoreria/services/tesoreriaService.js';
-import { calcularStockDisponibleProducto, upsertVinculoProductoTienda, resolverVinculoPorItem } from '../../inventario/services/productoService.js';
-import { setPlantillaExternalId } from '../../inventario/services/productoService.js';
+import { calcularStockDisponibleProducto, upsertVinculoProductoTienda, resolverVinculoPorItem, vinculoProductoTiendaRepo } from '../../inventario/services/productoService.js';
 import { ESTADOS_VENTA, ESTADOS_COBRO, TIPOS_CUENTA_TESORERIA } from '../../../core/stateMachine.js';
 import { CARACTERES_DOCUMENTO } from '../../../../public/lib/ssotConstants.js';
 import { createLogger } from '../../../core/logger.js';
@@ -395,17 +394,32 @@ function resolveLocalProductoMeli({ meliItemId, meliVariationId = 0, sku = '', t
     }
   }
   if (meliVariationId > 0) {
-    const byVar = productoRepo.query().where('meli_variation_id', Number(meliVariationId)).get();
-    if (byVar) return byVar;
+    const vincVar = vinculoProductoTiendaRepo.query()
+      .where('canal', 'meli')
+      .where('variation_id', Number(meliVariationId))
+      .where('activo', 1)
+      .get();
+    if (vincVar?.producto_id) {
+      const byVar = productoRepo.findById(Number(vincVar.producto_id));
+      if (byVar) return byVar;
+    }
   }
   if (sku) {
     const bySku = productoRepo.query().where('sku', String(sku).trim()).get();
     if (bySku) return bySku;
   }
   if (meliItemId) {
-    const plt = plantillaRepo.query().where('meli_item_id', String(meliItemId)).get();
-    if (plt) {
-      return productoRepo.query().where('plantilla_id', plt.id).orderBy('id', 'ASC').get();
+    const vincItem = vinculoProductoTiendaRepo.query()
+      .where('canal', 'meli')
+      .where('item_id', String(meliItemId))
+      .where('activo', 1)
+      .orderBy('id', 'ASC')
+      .get();
+    if (vincItem?.producto_id) {
+      const prodVinc = productoRepo.findById(Number(vincItem.producto_id));
+      if (prodVinc?.plantilla_id) {
+        return productoRepo.query().where('plantilla_id', prodVinc.plantilla_id).orderBy('id', 'ASC').get();
+      }
     }
   }
   return null;
@@ -489,21 +503,20 @@ export async function importarPublicacionesMeli({ offset = 0, limit = 50, tienda
     for (const item of items) {
       const vars = Array.isArray(item.variations) ? item.variations : [];
       if (vars.length > 0) {
-        let localPlt = plantillaRepo.query().where('meli_item_id', String(item.id)).get();
+        let localPlt = null;
+        const vincItem = resolverVinculoPorItem({ canal: 'meli', tienda_id: cfg?.id || 0, item_id: String(item.id) });
+        if (vincItem?.producto_id) {
+          const prodVinc = productoRepo.findById(Number(vincItem.producto_id));
+          if (prodVinc?.plantilla_id) localPlt = plantillaRepo.findById(prodVinc.plantilla_id);
+        }
         for (const v of vars) {
           const sku = extractItemSku(item, v);
           const prod = resolveLocalProductoMeli({ meliItemId: item.id, meliVariationId: v.id, sku, tiendaId: cfg?.id || 0 });
-          if (prod && !prod.meli_variation_id) {
-            productoRepo.update(prod.id, { meli_variation_id: Number(v.id) }, user);
-          }
           if (prod) {
             upsertVinculoProductoTienda({ canal: 'meli', tienda_id: cfg.id, producto_id: prod.id, item_id: item.id, variation_id: v.id }, user);
           }
           if (!localPlt && prod?.plantilla_id) {
             localPlt = plantillaRepo.findById(prod.plantilla_id);
-          }
-          if (localPlt && !localPlt.meli_item_id) {
-            setPlantillaExternalId(localPlt.id, { meli_item_id: String(item.id) });
           }
           const attrNames = (v.attribute_combinations || []).map(a => a.value_name).filter(Boolean).join(' / ');
           upsertMeliPubMirror({
@@ -527,10 +540,7 @@ export async function importarPublicacionesMeli({ offset = 0, limit = 50, tienda
       } else {
         const sku = extractItemSku(item);
         const prod = resolveLocalProductoMeli({ meliItemId: item.id, sku, tiendaId: cfg?.id || 0 });
-        const plt = prod?.plantilla_id ? plantillaRepo.findById(prod.plantilla_id) : plantillaRepo.query().where('meli_item_id', String(item.id)).get();
-        if (plt && !plt.meli_item_id) {
-          setPlantillaExternalId(plt.id, { meli_item_id: String(item.id) });
-        }
+        const plt = prod?.plantilla_id ? plantillaRepo.findById(prod.plantilla_id) : null;
         if (prod) {
           upsertVinculoProductoTienda({ canal: 'meli', tienda_id: cfg.id, producto_id: prod.id, item_id: item.id, variation_id: 0 }, user);
         }
@@ -1489,14 +1499,6 @@ export class MeliService {
       }, user);
 
       upsertVinculoProductoTienda({ canal: 'meli', tienda_id: mirror.tienda_id || 0, producto_id: prod.id, item_id: mirror.meli_item_id, variation_id: mirror.meli_variation_id || 0 }, user);
-      if (Number(mirror.meli_variation_id || 0) > 0) {
-        productoRepo.update(prod.id, { meli_variation_id: Number(mirror.meli_variation_id) }, user);
-      } else if (prod.plantilla_id) {
-        const plt = plantillaRepo.findById(prod.plantilla_id);
-        if (plt && !plt.meli_item_id) {
-          setPlantillaExternalId(plt.id, { meli_item_id: String(mirror.meli_item_id) });
-        }
-      }
 
       logMeliSync({
         direccion: 'inbound',
@@ -1525,6 +1527,12 @@ export class MeliService {
         plantilla_id: null,
         last_sync_at: nowIso(),
       }, user);
+      vinculoProductoTiendaRepo.query()
+        .where('canal', 'meli')
+        .where('tienda_id', Number(mirror.tienda_id || 0))
+        .where('item_id', String(mirror.meli_item_id))
+        .where('variation_id', Number(mirror.meli_variation_id || 0))
+        .update({ activo: 0 });
       logMeliSync({
         direccion: 'inbound',
         entidad: 'publicaciones',

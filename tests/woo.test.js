@@ -194,7 +194,10 @@ test('WooCommerce importa catálogo con variaciones, procesa pedidos atómicamen
       assert.equal(catRes.count, 2);
 
       const prodAfter = productoRepo.findById(prod.id);
-      assert.equal(prodAfter.woo_id, 501);
+      assert.equal('woo_id' in prodAfter, false, 'el escalar woo_id ya no existe en productos');
+      const vinc501 = prodSvc.resolverVinculoPorItem({ canal: 'woo', item_id: 501 });
+      assert.equal(Number(vinc501?.producto_id), Number(prod.id));
+      assert.equal(String(vinc501?.item_id), '501');
 
       // Primera corrida de polling: crea venta + cobro
       const poll1 = await wooSvc.runWooPollingCycleForCurrentDb({ force: true });
@@ -247,7 +250,8 @@ test('WooCommerce calcula stock desde stock_quants y precios desde listas_precio
 
     const pltId = prodSvc.createPlantilla({ nombre: 'Zapato Clásico', codigo: 'ZAP-1', tipo: 'almacenable' });
     const prod = productoRepo.query().where('plantilla_id', pltId).get();
-    productoRepo.update(prod.id, { sku: 'ZAP-1', precio: 10000, woo_id: 888 });
+    productoRepo.update(prod.id, { sku: 'ZAP-1', precio: 10000 });
+    prodSvc.upsertVinculoProductoTienda({ canal: 'woo', tienda_id: 0, producto_id: prod.id, item_id: 888 });
 
     // Ingresar stock vía operación de stock confirmada (15 unidades)
     opStockSvc.createOperacionStock({
@@ -444,7 +448,8 @@ test('WooCommerce Fase 1: corte histórico, modo mock ACID, desglose IVA fiscal 
 
     const pltId = prodSvc.createPlantilla({ nombre: 'Bota Cuero', codigo: 'BOT-1', tipo: 'almacenable' });
     const prod = productoRepo.query().where('plantilla_id', pltId).get();
-    productoRepo.update(prod.id, { sku: 'BOT-1', precio: 121000, woo_id: 501 });
+    productoRepo.update(prod.id, { sku: 'BOT-1', precio: 121000 });
+    prodSvc.upsertVinculoProductoTienda({ canal: 'woo', tienda_id: 0, producto_id: prod.id, item_id: 501 });
 
     // 1) Pedido anterior al corte histórico: guarda espejo pero NO crea venta ni reserva stock
     const resHist = wooSvc.procesarPedidoWoo({
@@ -527,7 +532,8 @@ test('WooCommerce Fase 2: stock_futuro en v_productos, woo_backorders, abastecim
 
     const pltId = prodSvc.createPlantilla({ nombre: 'Bota Fabricable', codigo: 'FAB-1', tipo: 'almacenable', se_fabrica: 1, se_compra: 0 });
     const prod = productoRepo.query().where('plantilla_id', pltId).get();
-    productoRepo.update(prod.id, { sku: 'FAB-1', woo_id: 601, woo_backorders: 'notify' });
+    productoRepo.update(prod.id, { sku: 'FAB-1', woo_backorders: 'notify' });
+    prodSvc.upsertVinculoProductoTienda({ canal: 'woo', tienda_id: 0, producto_id: prod.id, item_id: 601 });
 
     const prodUdm = new BaseRepository({ model: { table: 'v_plantillas', fields: {} } }).query().where('id', pltId).get()?.udm || 'unidades';
 
@@ -790,8 +796,10 @@ test('WooCommerce Fase 3b: vincularProductoWoo, getWooProductoDetalle y updatePr
     const linked = wooSvc.vincularProductoWoo(mirrorId, prod.id);
     assert.equal(linked.producto_id, prod.id);
     assert.equal(linked.local_backorders, 'yes');
-    assert.equal(productoRepo.findById(prod.id).woo_id, 999);
-    assert.equal(new BaseRepository({ model: MODELS.producto_plantillas }).findById(pltId).woo_id, 999);
+    assert.equal('woo_id' in productoRepo.findById(prod.id), false, 'el escalar woo_id ya no existe en productos');
+    assert.equal('woo_id' in new BaseRepository({ model: MODELS.producto_plantillas }).findById(pltId), false, 'el escalar woo_id ya no existe en plantillas');
+    const vinc999 = prodSvc.resolverVinculoPorProducto({ canal: 'woo', tienda_id: 0, producto_id: prod.id });
+    assert.equal(String(vinc999?.item_id), '999');
   });
 });
 

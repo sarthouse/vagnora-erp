@@ -228,6 +228,11 @@ export function backfillVinculosProductoTienda(db) {
   const hasVinculos = db.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'vinculos_producto_tienda'").get();
   if (!hasVinculos) return 0;
   const tiendaDefault = (tabla, aliasEmp) => `COALESCE((SELECT id FROM ${tabla} c WHERE c.empresa_id = ${aliasEmp} ORDER BY c.es_default DESC, c.id ASC LIMIT 1), 0)`;
+  const colsDe = (tabla) => {
+    try { return new Set(db.prepare(`PRAGMA table_info(${tabla})`).all().map(c => c.name)); } catch { return new Set(); }
+  };
+  const prodCols = colsDe('productos');
+  const pltCols = colsDe('producto_plantillas');
   const stmts = [
     // Espejos Woo vinculados (producto_id ERP ya resuelto al importar/publicar)
     `INSERT OR IGNORE INTO vinculos_producto_tienda (empresa_id, canal, tienda_id, producto_id, item_id, variation_id, sku_override, activo)
@@ -237,21 +242,33 @@ export function backfillVinculosProductoTienda(db) {
     `INSERT OR IGNORE INTO vinculos_producto_tienda (empresa_id, canal, tienda_id, producto_id, item_id, variation_id, sku_override, activo)
      SELECT empresa_id, 'meli', tienda_id, producto_id, meli_item_id, meli_variation_id, '', 1
      FROM meli_publicaciones WHERE producto_id IS NOT NULL AND meli_item_id IS NOT NULL AND meli_item_id <> ''`,
-    // Escalar Woo del producto
-    `INSERT OR IGNORE INTO vinculos_producto_tienda (empresa_id, canal, tienda_id, producto_id, item_id, variation_id, sku_override, activo)
-     SELECT COALESCE(p.empresa_id, 1), 'woo', ${tiendaDefault('woo_config', 'COALESCE(p.empresa_id, 1)')}, p.id, CAST(p.woo_id AS TEXT), 0, '', 1
-     FROM productos p WHERE p.woo_id IS NOT NULL`,
-    // Escalar Woo de la plantilla (publicación padre) para productos sin woo_id propio
-    `INSERT OR IGNORE INTO vinculos_producto_tienda (empresa_id, canal, tienda_id, producto_id, item_id, variation_id, sku_override, activo)
-     SELECT COALESCE(p.empresa_id, 1), 'woo', ${tiendaDefault('woo_config', 'COALESCE(p.empresa_id, 1)')}, p.id, CAST(pt.woo_id AS TEXT), 0, '', 1
-     FROM productos p JOIN producto_plantillas pt ON pt.id = p.plantilla_id
-     WHERE p.woo_id IS NULL AND pt.woo_id IS NOT NULL`,
-    // Escalar MeLi: ítem en la plantilla + variación en el producto
-    `INSERT OR IGNORE INTO vinculos_producto_tienda (empresa_id, canal, tienda_id, producto_id, item_id, variation_id, sku_override, activo)
-     SELECT COALESCE(p.empresa_id, 1), 'meli', ${tiendaDefault('meli_config', 'COALESCE(p.empresa_id, 1)')}, p.id, pt.meli_item_id, COALESCE(p.meli_variation_id, 0), '', 1
-     FROM productos p JOIN producto_plantillas pt ON pt.id = p.plantilla_id
-     WHERE pt.meli_item_id IS NOT NULL AND pt.meli_item_id <> ''`,
   ];
+  // Fuentes escalares legacy: solo mientras las columnas todavía existan
+  // (el retiro corre después del backfill en el mismo arranque).
+  if (prodCols.has('woo_id')) {
+    stmts.push(
+      `INSERT OR IGNORE INTO vinculos_producto_tienda (empresa_id, canal, tienda_id, producto_id, item_id, variation_id, sku_override, activo)
+       SELECT COALESCE(p.empresa_id, 1), 'woo', ${tiendaDefault('woo_config', 'COALESCE(p.empresa_id, 1)')}, p.id, CAST(p.woo_id AS TEXT), 0, '', 1
+       FROM productos p WHERE p.woo_id IS NOT NULL`,
+    );
+  }
+  if (pltCols.has('woo_id')) {
+    stmts.push(
+      `INSERT OR IGNORE INTO vinculos_producto_tienda (empresa_id, canal, tienda_id, producto_id, item_id, variation_id, sku_override, activo)
+       SELECT COALESCE(p.empresa_id, 1), 'woo', ${tiendaDefault('woo_config', 'COALESCE(p.empresa_id, 1)')}, p.id, CAST(pt.woo_id AS TEXT), 0, '', 1
+       FROM productos p JOIN producto_plantillas pt ON pt.id = p.plantilla_id
+       WHERE ${prodCols.has('woo_id') ? 'p.woo_id IS NULL AND ' : ''}pt.woo_id IS NOT NULL`,
+    );
+  }
+  if (pltCols.has('meli_item_id')) {
+    const varExpr = prodCols.has('meli_variation_id') ? 'COALESCE(p.meli_variation_id, 0)' : '0';
+    stmts.push(
+      `INSERT OR IGNORE INTO vinculos_producto_tienda (empresa_id, canal, tienda_id, producto_id, item_id, variation_id, sku_override, activo)
+       SELECT COALESCE(p.empresa_id, 1), 'meli', ${tiendaDefault('meli_config', 'COALESCE(p.empresa_id, 1)')}, p.id, pt.meli_item_id, ${varExpr}, '', 1
+       FROM productos p JOIN producto_plantillas pt ON pt.id = p.plantilla_id
+       WHERE pt.meli_item_id IS NOT NULL AND pt.meli_item_id <> ''`,
+    );
+  }
   let created = 0;
   for (const sql of stmts) {
     try {
@@ -261,6 +278,33 @@ export function backfillVinculosProductoTienda(db) {
     }
   }
   return created;
+}
+
+/**
+ * Paso 3 del mapeo producto↔tienda: retira las columnas escalares de
+ * productos/plantillas una vez poblados los vínculos. Debe correr DESPUÉS
+ * de backfillVinculosProductoTienda en el mismo arranque, para no perder
+ * mapeos que solo existían en el escalar. Idempotente.
+ */
+export function retirarEscalaresMapeoTienda(db) {
+  const objetivos = [
+    ['productos', 'woo_id'],
+    ['productos', 'meli_variation_id'],
+    ['producto_plantillas', 'woo_id'],
+    ['producto_plantillas', 'meli_item_id'],
+  ];
+  let retiradas = 0;
+  for (const [tabla, columna] of objetivos) {
+    try {
+      const cols = db.prepare(`PRAGMA table_info(${tabla})`).all().map(c => c.name);
+      if (!cols.includes(columna)) continue;
+      db.exec(`ALTER TABLE ${tabla} DROP COLUMN ${columna}`);
+      retiradas += 1;
+    } catch (err) {
+      console.warn(`[migraciones] retiro de escalar ${tabla}.${columna} omitido: ${err.message}`);
+    }
+  }
+  return retiradas;
 }
 
 /**
@@ -653,6 +697,11 @@ export function runPostSchemaMigrations(db) {
   migrateCompositeUniqueTables(db);
   ensureNumeroUnicoIndexes(db);
   backfillVinculosProductoTienda(db);
+  try {
+    retirarEscalaresMapeoTienda(db);
+  } catch (err) {
+    console.warn(`[migraciones] retiro de escalares de mapeo omitido: ${err.message}`);
+  }
   try {
     backfillWooMercadoPagoIds(db);
   } catch (err) {

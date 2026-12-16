@@ -325,11 +325,11 @@ export async function renderPlantillaFormView({ id } = {}) {
           { label: 'Ajustar / Cargar Stock', onClick: () => openAjusteStockModal({ plantillaId: id, onSaved: () => renderPlantillaFormView({ id }) }) },
           { label: 'Operar Stock', href: '/operaciones-stock' },
           ...(Number(wooConfig?.activo) === 1 ? [{
-            label: pt.woo_id ? 'Sincronizar con Woo' : 'Publicar en Woo',
+            label: pt.woo_publicado ? 'Sincronizar con Woo' : 'Publicar en Woo',
             onClick: async () => {
               try {
                 await api(`/api/woo/productos/${id}/exportar`, { method: 'POST', body: '{}' });
-                toast(pt.woo_id ? 'Sincronizado con WooCommerce' : 'Publicado en WooCommerce');
+                toast(pt.woo_publicado ? 'Sincronizado con WooCommerce' : 'Publicado en WooCommerce');
                 await renderPlantillaFormView({ id });
               } catch (err) {
                 toast(err.message || 'Error al sincronizar con WooCommerce', true);

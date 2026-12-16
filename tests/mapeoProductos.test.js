@@ -5,7 +5,7 @@ import { db } from '../src/db.js';
 import { MODELS } from '../src/db/models.js';
 import { BaseRepository } from '../src/core/BaseRepository.js';
 import * as prodSvc from '../src/modules/inventario/services/productoService.js';
-import { backfillVinculosProductoTienda } from '../src/db/migrations.js';
+import { backfillVinculosProductoTienda, retirarEscalaresMapeoTienda } from '../src/db/migrations.js';
 import { vincularPublicacionMeli } from '../src/modules/mercadolibre/services/meliService.js';
 
 import { withIsolatedDb } from './helpers/isolatedDb.js';
@@ -17,7 +17,7 @@ const wooProductoRepo = new BaseRepository({ model: MODELS.woo_productos });
 const meliPubRepo = new BaseRepository({ model: MODELS.meli_publicaciones });
 const vinculoRepo = new BaseRepository({ model: MODELS.vinculos_producto_tienda });
 
-test('Mapeo paso 1: backfill desde escalares y espejos vinculados, idempotente y con unicidad', async () => {
+test('Mapeo pasos 1 y 3: backfill desde escalares legacy, retiro de columnas e idempotencia', async () => {
   await withIsolatedDb(() => {
     const wooCfgId = wooConfigRepo.create({
       nombre_tienda: 'Tienda Principal',
@@ -31,10 +31,16 @@ test('Mapeo paso 1: backfill desde escalares y espejos vinculados, idempotente y
       activo: 1,
     });
 
-    // Producto con escalares propios (Woo en el producto, MeLi partido plantilla+variación)
+    // Producto con escalares legacy: se recrean las columnas viejas a mano
+    // (el modelo ya no las declara) para probar backfill + retiro del paso 3.
     const plt1 = prodSvc.createPlantilla({ nombre: 'Zapato' });
-    prodSvc.setPlantillaExternalId(plt1, { woo_id: 555, meli_item_id: 'MLA555' });
-    const p1 = productoRepo.create({ plantilla_id: plt1, nombre: 'Zapato 42', woo_id: 777, meli_variation_id: 55 });
+    const p1 = productoRepo.create({ plantilla_id: plt1, nombre: 'Zapato 42' });
+    db.exec('ALTER TABLE productos ADD COLUMN woo_id INTEGER');
+    db.exec('ALTER TABLE productos ADD COLUMN meli_variation_id INTEGER');
+    db.exec('ALTER TABLE producto_plantillas ADD COLUMN woo_id INTEGER');
+    db.exec("ALTER TABLE producto_plantillas ADD COLUMN meli_item_id TEXT DEFAULT ''");
+    db.prepare('UPDATE producto_plantillas SET woo_id = 555, meli_item_id = ? WHERE id = ?').run('MLA555', plt1);
+    db.prepare('UPDATE productos SET woo_id = 777, meli_variation_id = 55 WHERE id = ?').run(p1);
 
     // Producto sin escalares, vinculado solo vía espejo Woo de otra tienda
     const plt2 = prodSvc.createPlantilla({ nombre: 'Botín' });
@@ -84,7 +90,17 @@ test('Mapeo paso 1: backfill desde escalares y espejos vinculados, idempotente y
 
     assert.equal(byProducto(p4).length, 0);
 
-    // Idempotencia: una segunda corrida no crea duplicados
+    // Paso 3: con los vínculos ya poblados, las columnas escalares se retiran
+    assert.equal(retirarEscalaresMapeoTienda(db), 4);
+    const colsProd = db.prepare('PRAGMA table_info(productos)').all().map(c => c.name);
+    const colsPlt = db.prepare('PRAGMA table_info(producto_plantillas)').all().map(c => c.name);
+    assert.equal(colsProd.includes('woo_id'), false);
+    assert.equal(colsProd.includes('meli_variation_id'), false);
+    assert.equal(colsPlt.includes('woo_id'), false);
+    assert.equal(colsPlt.includes('meli_item_id'), false);
+    assert.equal(retirarEscalaresMapeoTienda(db), 0, 'el retiro es idempotente');
+
+    // Idempotencia: una segunda corrida de backfill no crea duplicados
     assert.equal(backfillVinculosProductoTienda(db), 0);
     assert.equal(vinculoRepo.query().all().length, created);
 
