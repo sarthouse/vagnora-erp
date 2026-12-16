@@ -7,7 +7,7 @@
 - **Monoinstancia** Node.js 24 sin build step ni dependencias runtime: `node server.js`. SQLite por base de datos (una por empresa-instancia o copia de trabajo), acceso siempre vía `BaseRepository`.
 - **Volúmenes persistentes obligatorios:** `db/` (archivos `.sqlite` + `afip_crts/`), `src/uploads/` (adjuntos por base e `imagenes/` compartida) y `logs/`. Sin volumen, cualquier redeploy pierde datos.
 - **No escalar a múltiples réplicas** sobre el mismo SQLite: el acceso es sincrónico al archivo. Si algún día hay hosting multi-instancia o SaaS con escrituras concurrentes reales, recién ahí se evalúa Postgres (ver §17/roadmap); hoy es costo sin beneficio.
-- Arranque containerizado disponible: `Dockerfile` (Node 24 Alpine, `HEALTHCHECK` a `/health`, volúmenes declarados). Sin Docker: `npm start` con Node 24+ alcanza.
+- En Railway el despliegue va por autodetección de Node del builder, sin Dockerfile en el repo: no agregar uno, porque el servicio está configurado para ese camino y un Dockerfile cambia el builder y puede romper la validación. Sin plataforma: `npm start` con Node 24+ alcanza.
 
 ## Checklist antes de salir a producción
 
