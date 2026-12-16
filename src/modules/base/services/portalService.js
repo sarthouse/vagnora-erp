@@ -3,6 +3,7 @@ import { BaseRepository } from '../../../core/BaseRepository.js';
 import { MODELS } from '../../../db/models.js';
 import { getActiveEmpresaId } from '../../../core/empresaContext.js';
 import { getEmpresaConfig } from './configService.js';
+import { ESTADOS_COBRO, ESTADOS_LIQUIDACION, ESTADOS_MAIL, ESTADOS_PAGO } from '../../../core/stateMachine.js';
 import { renderDocument } from '../../../core/print/declarative.js';
 function badRequest(message, status = 400) {
   const err = new Error(message);
@@ -17,13 +18,27 @@ const ENTIDADES_PORTAL = Object.freeze({
   presupuesto: { label: 'Presupuesto', perm: 'produccion.editar' },
   operacion_stock: { label: 'Remito / operación de stock', perm: 'inventario.editar' },
   taller_etapa: { label: 'Etapa de taller', perm: 'produccion.editar' },
+  cliente_ventas: { label: 'Todas las ventas del cliente', perm: 'ventas.editar' },
+  proveedor_compras: { label: 'Todas las compras del proveedor', perm: 'compras.editar' },
+  taller_trabajos: { label: 'Todos los trabajos del taller', perm: 'produccion.editar' },
 });
+
+// Portales por contacto: el enlace lista todos los documentos de la persona
+// (ventas del cliente, compras y órdenes del proveedor, etapas del taller).
+export const PORTALES_POR_CONTACTO = Object.freeze(new Set(['cliente_ventas', 'proveedor_compras', 'taller_trabajos']));
 
 export class PortalService {
   constructor(deps = {}) {
     this.portalRepo = deps.portalRepo || new BaseRepository({ model: MODELS.portal_enlaces });
     this.contactoRepo = deps.contactoRepo || new BaseRepository({ model: MODELS.contactos });
     this.presupuestoRepo = deps.presupuestoRepo || new BaseRepository({ model: MODELS.presupuestos });
+    this.proyectoRepo = deps.proyectoRepo || new BaseRepository({ model: MODELS.proyectos });
+    this.tareaRepo = deps.tareaRepo || new BaseRepository({ model: MODELS.tareas });
+    this.empleadoRepo = deps.empleadoRepo || new BaseRepository({ model: MODELS.empleados });
+    this.cobroRepo = deps.cobroRepo || new BaseRepository({ model: MODELS.cobros });
+    this.pagoRepo = deps.pagoRepo || new BaseRepository({ model: MODELS.pagos });
+    this.carpetaRepo = deps.carpetaRepo || new BaseRepository({ model: MODELS.carpetas });
+    this.reciboRepo = deps.reciboRepo || new BaseRepository({ model: MODELS.liquidacion_recibos });
   }
 
   defEntidad(tipo) {
@@ -116,6 +131,69 @@ export class PortalService {
           cantidad: Number(l.cantidad || 0), udm: l.udm || '',
           precio_unitario: Number(l.precio_unitario || 0), subtotal: Number(l.subtotal || 0),
         })),
+      };
+    }
+    if (PORTALES_POR_CONTACTO.has(tipo)) {
+      const contacto = this.contactoRepo.findById(numId);
+      if (!contacto) throw badRequest('Contacto no encontrado.', 404);
+      const base = {
+        tipo, id: numId, detalle: contacto, doc: contacto,
+        numero: '', fecha: '', estado: '', moneda: 'ARS',
+        contacto_id: numId, contacto_nombre: contacto.nombre || contacto.razon_social || '',
+        lineas: [], documentos: [],
+      };
+      if (tipo === 'cliente_ventas') {
+        const { listVentas } = await import('../../ventas/services/ventaService.js');
+        const rows = listVentas({ contacto_id: numId, incluir_archivadas: true });
+        const arr = Array.isArray(rows) ? rows : (rows?.items || []);
+        const documentos = arr.map(v => ({
+          tipo: 'venta', id: v.id,
+          numero: v.numero || `#${v.id}`, fecha: v.fecha || '', estado: v.estado || '',
+          total: Number(v.total || 0), moneda: v.moneda || 'ARS',
+          pdf_url: `/api/portal/public/__TOKEN__/pdf/venta/${v.id}`,
+        }));
+        return {
+          ...base,
+          titulo: `Comprobantes de ${base.contacto_nombre}`.trim(),
+          total: Number(documentos.reduce((s, d) => s + d.total, 0).toFixed(2)),
+          documentos,
+        };
+      }
+      if (tipo === 'proveedor_compras') {
+        const { listCompras } = await import('../../compras/services/compraService.js');
+        const { listOrdenesCompra } = await import('../../compras/services/ordenCompraService.js');
+        const comprasRows = listCompras({ contacto_id: numId, incluir_archivadas: true });
+        const comprasArr = Array.isArray(comprasRows) ? comprasRows : (comprasRows?.items || []);
+        const ocs = listOrdenesCompra({ proveedor_id: numId }) || [];
+        const documentos = [
+          ...comprasArr.map(c => ({
+            tipo: 'compra', id: c.id,
+            numero: c.numero || `#${c.id}`, fecha: c.fecha || '', estado: c.estado || '',
+            total: Number(c.total || 0), moneda: c.moneda || 'ARS',
+            pdf_url: `/api/portal/public/__TOKEN__/pdf/compra/${c.id}`,
+          })),
+          ...ocs.map(o => ({
+            tipo: 'orden_compra', id: o.id,
+            numero: o.numero || `#${o.id}`, fecha: o.fecha || '', estado: o.estado || '',
+            total: Number(o.total_estimado || 0), moneda: 'ARS',
+            pdf_url: `/api/portal/public/__TOKEN__/pdf/orden_compra/${o.id}`,
+          })),
+        ].sort((a, b) => String(b.fecha || '').localeCompare(String(a.fecha || '')));
+        return {
+          ...base,
+          titulo: `Comprobantes de ${base.contacto_nombre}`.trim(),
+          total: Number(documentos.filter(d => d.tipo === 'compra').reduce((s, d) => s + d.total, 0).toFixed(2)),
+          documentos,
+        };
+      }
+      // taller_trabajos
+      const { defaultProduccionService } = await import('../../mrp/services/produccionService.js');
+      const etapas = defaultProduccionService.listEtapasPorTaller(numId);
+      return {
+        ...base,
+        titulo: `Trabajos de ${base.contacto_nombre}`.trim(),
+        total: null,
+        taller_trabajos: { etapas },
       };
     }
     if (tipo === 'taller_etapa') {
@@ -217,8 +295,14 @@ export class PortalService {
       decision_at: tk.decision_at || '',
       es_presupuesto: tk.entidad_tipo === 'presupuesto',
       es_taller: tk.entidad_tipo === 'taller_etapa',
+      es_portal_contacto: PORTALES_POR_CONTACTO.has(tk.entidad_tipo),
+      documentos: (resuelto.documentos || []).map(d => ({
+        ...d,
+        pdf_url: d.pdf_url ? d.pdf_url.replace('__TOKEN__', tk.token) : '',
+      })),
+      taller_etapas: resuelto.taller_trabajos?.etapas || null,
       taller_etapa: resuelto.taller_etapa || null,
-      pdf_url: tk.entidad_tipo === 'taller_etapa' ? '' : `/api/portal/public/${tk.token}/pdf`,
+      pdf_url: (tk.entidad_tipo === 'taller_etapa' || PORTALES_POR_CONTACTO.has(tk.entidad_tipo)) ? '' : `/api/portal/public/${tk.token}/pdf`,
       empresa: {
         nombre_fantasia: emp.nombre_fantasia || emp.razon_social || '',
         razon_social: emp.razon_social || '',
@@ -262,37 +346,53 @@ export class PortalService {
    */
   async avisarTaller(token, b = {}, { ip = '' } = {}) {
     const tk = this._validarToken(token);
-    if (tk.entidad_tipo !== 'taller_etapa') throw badRequest('Este enlace no admite aviso de terminación.');
-    if (tk.decision === 'terminada') throw badRequest('Esta etapa ya avisó su terminación.', 409);
+    const esListaTaller = tk.entidad_tipo === 'taller_trabajos';
+    if (tk.entidad_tipo !== 'taller_etapa' && !esListaTaller) throw badRequest('Este enlace no admite aviso de terminación.');
+    if (!esListaTaller && tk.decision === 'terminada') throw badRequest('Esta etapa ya avisó su terminación.', 409);
     const cantidadPresentada = Math.max(0, Number(b.cantidad_presentada ?? b.cantidad_producida) || 0);
     const cantidadMerma = Math.max(0, Number(b.cantidad_merma) || 0);
     const cantidadRechazada = Math.max(0, Number(b.cantidad_rechazada) || 0);
     const notas = String(b.notas || '').trim().slice(0, 1000);
+    const etapaId = esListaTaller ? Number(b.etapa_id || 0) : tk.entidad_id;
+    if (!etapaId) throw badRequest('Indicá la etapa a avisar.');
     const { defaultProduccionService } = await import('../../mrp/services/produccionService.js');
     const res = defaultProduccionService.avisarEtapaTaller({
       contactoId: tk.contacto_id,
-      etapaId: tk.entidad_id,
+      etapaId,
       b: { cantidad_presentada: cantidadPresentada, cantidad_merma: cantidadMerma, cantidad_rechazada: cantidadRechazada, notas },
       user: null,
     });
     if (res === false) throw badRequest('Etapa no encontrada.', 404);
     const hash = crypto.createHash('sha256').update(JSON.stringify({
-      etapa_id: tk.entidad_id,
+      etapa_id: etapaId,
       cantidad_presentada: cantidadPresentada,
       cantidad_merma: cantidadMerma,
       cantidad_rechazada: cantidadRechazada,
       notas,
     })).digest('hex');
     const at = new Date().toISOString();
-    this.portalRepo.update(tk.id, {
-      decision: 'terminada',
-      decision_nombre: String(b.nombre || '').trim().slice(0, 240),
-      decision_email: String(b.email || '').trim().slice(0, 240),
-      decision_hash: hash,
-      decision_at: at,
-      decision_ip: String(ip || '').slice(0, 64),
-    });
+    if (!esListaTaller) {
+      this.portalRepo.update(tk.id, {
+        decision: 'terminada',
+        decision_nombre: String(b.nombre || '').trim().slice(0, 240),
+        decision_email: String(b.email || '').trim().slice(0, 240),
+        decision_hash: hash,
+        decision_at: at,
+        decision_ip: String(ip || '').slice(0, 64),
+      });
+    }
     return { ok: true, decision: 'terminada', decision_at: at, decision_hash: hash };
+  }
+
+  /** PDF de un documento dentro de un portal por contacto (mismo contacto del enlace). */
+  async generarPdfDocumentoPorToken(token, tipo, entidadId) {
+    const tk = this._validarToken(token, { registrarAcceso: false });
+    if (!PORTALES_POR_CONTACTO.has(tk.entidad_tipo)) throw badRequest('Este enlace no lista documentos.');
+    const resuelto = await this._resolverDoc(tipo, entidadId);
+    if (!tk.contacto_id || Number(resuelto.contacto_id || 0) !== Number(tk.contacto_id)) {
+      throw badRequest('El documento no pertenece al contacto del enlace.', 403);
+    }
+    return this.generarPdfDocumento(tipo, entidadId, tk.empresa_id);
   }
 
   async generarPdfPorToken(token) {
@@ -337,6 +437,304 @@ export class PortalService {
       filename = `Remito_${String(data.operacion.numero || tk.entidad_id).replace(/[^a-zA-Z0-9_.-]+/g, '_')}.pdf`;
     }
     return { buffer: renderDocument(spec, empCfg), filename };
+  }
+
+  // ── Portal autenticado del contacto (login con usuario vinculado) ──────────
+
+  _contactoIdDeUsuario(user) {
+    const cid = Number(user?.contacto_id || 0);
+    if (!cid) throw badRequest('Tu usuario no está vinculado a un contacto. Pedile al administrador que lo vincule.', 403);
+    return cid;
+  }
+
+  async resumenContactoAutenticado(user) {
+    const contactoId = Number(user?.contacto_id || 0);
+    if (!contactoId) return { vinculado: false };
+    const contacto = this.contactoRepo.findById(contactoId);
+    if (!contacto) return { vinculado: false };
+    const resumen = {
+      vinculado: true,
+      contacto: {
+        ...contacto,
+        es_cliente: Number(contacto.es_cliente) === 1,
+        es_proveedor: Number(contacto.es_proveedor) === 1,
+        es_taller: Number(contacto.es_taller) === 1,
+      },
+      ventas: null,
+      compras: null,
+      trabajos: null,
+    };
+    if (resumen.contacto.es_cliente) {
+      const r = await this._resolverDoc('cliente_ventas', contactoId);
+      resumen.ventas = r.documentos || [];
+    }
+    if (resumen.contacto.es_proveedor) {
+      const r = await this._resolverDoc('proveedor_compras', contactoId);
+      resumen.compras = r.documentos || [];
+    }
+    if (resumen.contacto.es_taller) {
+      const r = await this._resolverDoc('taller_trabajos', contactoId);
+      resumen.trabajos = r.taller_trabajos?.etapas || [];
+    }
+    resumen.cobros = this.listMisCobros(user);
+    resumen.pagos = this.listMisPagos(user);
+    resumen.operaciones_stock = await this.listMisOperacionesStock(user);
+    const emp = this._empleadoSiExiste(user);
+    resumen.es_empleado = Boolean(emp);
+    if (emp) {
+      const nominaSvc = (await import('../../rrhh/services/nominaService.js')).defaultNominaService;
+      const detalle = nominaSvc.getEmpleadoDetalle(emp.id);
+      resumen.liquidaciones = (detalle?.recibos || []).map(r => this._reciboLight(r));
+      resumen.licencias = detalle?.licencias || [];
+    }
+    return resumen;
+  }
+
+  getMiContacto(user) {
+    const contactoId = this._contactoIdDeUsuario(user);
+    const contacto = this.contactoRepo.findById(contactoId);
+    if (!contacto) throw badRequest('Contacto no encontrado.', 404);
+    return contacto;
+  }
+
+  actualizarMiContacto(user, b = {}) {
+    const contactoId = this._contactoIdDeUsuario(user);
+    const actual = this.contactoRepo.findById(contactoId);
+    if (!actual) throw badRequest('Contacto no encontrado.', 404);
+    // Lista blanca de campos auto-editables: nunca datos fiscales ni roles.
+    const editables = ['direccion', 'direccion_fiscal', 'localidad', 'provincia', 'codigo_postal', 'telefono', 'email', 'contacto_nombre', 'observaciones', 'web'];
+    const patch = {};
+    for (const campo of editables) {
+      if (b[campo] !== undefined) patch[campo] = String(b[campo] || '').trim();
+    }
+    if (patch.email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(patch.email)) {
+      throw badRequest('El email cargado no es válido.');
+    }
+    if (Object.keys(patch).length) this.contactoRepo.update(contactoId, patch, user);
+    return this.contactoRepo.findById(contactoId);
+  }
+
+  _empleadoSiExiste(user) {
+    const cid = Number(user?.contacto_id || 0);
+    if (!cid) return null;
+    return this.empleadoRepo.query().where('contacto_id', cid).get() || null;
+  }
+
+  _empleadoDeUsuario(user) {
+    this._contactoIdDeUsuario(user);
+    const emp = this._empleadoSiExiste(user);
+    if (!emp) throw badRequest('Tu contacto no está vinculado a un legajo de empleado.', 403);
+    return emp;
+  }
+
+  _reciboLight(r) {
+    return {
+      id: r.id,
+      liquidacion_id: r.liquidacion_id,
+      periodo: r.periodo || '',
+      tipo_liquidacion: r.tipo_liquidacion || '',
+      fecha_pago: r.fecha_pago || '',
+      neto_a_pagar: Number(r.neto_a_pagar || 0),
+      total_remunerativo: Number(r.total_remunerativo || 0),
+      total_no_remunerativo: Number(r.total_no_remunerativo || 0),
+      total_descuentos: Number(r.total_descuentos || 0),
+      forma_pago: r.forma_pago || '',
+    };
+  }
+
+  listMisCobros(user) {
+    const cid = this._contactoIdDeUsuario(user);
+    return this.cobroRepo.query()
+      .select('id, numero, fecha, contacto_id, venta_id, concepto, metodo, monto, moneda, estado')
+      .where('contacto_id', cid)
+      .orderBy('fecha', 'DESC').orderBy('id', 'DESC')
+      .all()
+      .map(c => ({ ...c, tipo: 'cobro', pdf_url: `/api/portal-auth/pdf/cobro/${c.id}` }));
+  }
+
+  listMisPagos(user) {
+    const cid = this._contactoIdDeUsuario(user);
+    return this.pagoRepo.query()
+      .select('id, numero, fecha, contacto_id, compra_id, concepto, metodo, monto, moneda, estado')
+      .where('contacto_id', cid)
+      .orderBy('fecha', 'DESC').orderBy('id', 'DESC')
+      .all()
+      .map(c => ({ ...c, tipo: 'pago', pdf_url: `/api/portal-auth/pdf/pago/${c.id}` }));
+  }
+
+  async listMisOperacionesStock(user) {
+    const cid = this._contactoIdDeUsuario(user);
+    const { listOperacionesStock } = await import('../../inventario/services/operacionStockService.js');
+    const rows = listOperacionesStock({ contacto_id: cid });
+    const arr = Array.isArray(rows) ? rows : (rows?.items || []);
+    return arr.slice(0, 100).map(o => ({
+      id: o.id,
+      numero: o.numero || `#${o.id}`,
+      tipo: o.tipo || '',
+      fecha: o.fecha || '',
+      estado: o.estado || '',
+      origen_nombre: o.origen_nombre || '',
+      destino_nombre: o.destino_nombre || '',
+      pdf_url: `/api/portal-auth/pdf/operacion_stock/${o.id}`,
+    }));
+  }
+
+  async getMiLegajo(user) {
+    const emp = this._empleadoDeUsuario(user);
+    const nominaSvc = (await import('../../rrhh/services/nominaService.js')).defaultNominaService;
+    const detalle = nominaSvc.getEmpleadoDetalle(emp.id);
+    const nombresCct = nominaSvc._resolverNombresCct?.({
+      convenio_id: emp.convenio_cct_id,
+      categoria_id: emp.categoria_cct_id,
+    }) || {};
+    return {
+      empleado: detalle?.empleado || emp,
+      cct: {
+        convenio: nombresCct.convenio_cct || nombresCct.convenio_nombre || '',
+        categoria: nombresCct.categoria_cct || nombresCct.categoria_nombre || '',
+      },
+      contratos: detalle?.contratos || [],
+      asignaciones_licencia: detalle?.asignaciones_licencia || [],
+      licencias: detalle?.licencias || [],
+      recibos: (detalle?.recibos || []).map(r => this._reciboLight(r)),
+      entradas_trabajo: detalle?.entradas_trabajo || [],
+    };
+  }
+
+  async listMisLiquidaciones(user) {
+    const emp = this._empleadoDeUsuario(user);
+    const nominaSvc = (await import('../../rrhh/services/nominaService.js')).defaultNominaService;
+    const detalle = nominaSvc.getEmpleadoDetalle(emp.id);
+    return (detalle?.recibos || []).map(r => this._reciboLight(r));
+  }
+
+  async listMisLicencias(user) {
+    const emp = this._empleadoDeUsuario(user);
+    const { listLicencias } = await import('../../rrhh/services/nominaService.js');
+    return listLicencias({ empleado_id: emp.id });
+  }
+
+  async solicitarLicencia(user, b = {}) {
+    const emp = this._empleadoDeUsuario(user);
+    const { ESTADOS_AUSENCIA } = await import('../../../core/stateMachine.js');
+    const { createLicencia } = await import('../../rrhh/services/nominaService.js');
+    const tiposPermitidos = new Set(['Vacaciones', 'Ausencia Justificada', 'Licencia Médica', 'Licencia Maternidad', 'Permiso Especial', 'Otro']);
+    const tipo = String(b.tipo || 'Vacaciones').trim();
+    if (!tiposPermitidos.has(tipo)) throw badRequest(`Tipo de solicitud no válido: ${tipo}.`);
+    const id = createLicencia({
+      empleado_id: emp.id,
+      tipo,
+      fecha_desde: b.fecha_desde,
+      fecha_hasta: b.fecha_hasta || b.fecha_desde,
+      dias: b.dias,
+      con_goce: b.con_goce,
+      observaciones: String(b.motivo || b.observaciones || '').trim(),
+      estado: ESTADOS_AUSENCIA.PENDIENTE,
+    }, user);
+    return { id, estado: ESTADOS_AUSENCIA.PENDIENTE };
+  }
+
+  listMisExpedientes(user) {
+    const cid = this._contactoIdDeUsuario(user);
+    const carpetas = this.carpetaRepo.query()
+      .select('id, nombre, tipo, codigo, estado, proyecto_id')
+      .where('contacto_id', cid)
+      .orderBy('id', 'DESC')
+      .all();
+    return { carpetas, proyectos: this.listMisProyectos(user) };
+  }
+
+  /** PDF de un documento propio desde el portal autenticado (cobro, pago, recibo u operación). */
+  async generarPdfAutenticado(user, tipo, entidadId) {
+    const cid = this._contactoIdDeUsuario(user);
+    const empCfg = getEmpresaConfig(user?.empresa_id || null) || {};
+    const { renderDocument } = await import('../../../core/print/declarative.js');
+
+    if (tipo === 'cobro' || tipo === 'pago') {
+      const tesSvc = await import('../../tesoreria/services/tesoreriaService.js');
+      const { specCobro, specPago, detalleDesdeSnapshot } = await import('../../tesoreria/print/cobroPagoDeclarativo.js');
+      if (tipo === 'cobro') {
+        let fresco = tesSvc.getCobroById(Number(entidadId));
+        if (!fresco?.cobro) throw badRequest('Cobro no encontrado.', 404);
+        if (Number(fresco.cobro.contacto_id || 0) !== cid) throw badRequest('El documento no pertenece a tu contacto.', 403);
+        if (fresco.cobro.estado === ESTADOS_COBRO.CONFIRMADO && !fresco.cobro.snapshot_json) {
+          tesSvc.congelarSnapshotCobro(Number(entidadId));
+          fresco = tesSvc.getCobroById(Number(entidadId));
+        }
+        const snap = detalleDesdeSnapshot(fresco.cobro.snapshot_json, fresco.cobro.estado);
+        const spec = specCobro(snap ? { ...snap, estadoActual: fresco.cobro.estado } : { ...fresco, estadoActual: fresco.cobro.estado }, empCfg);
+        return { buffer: renderDocument(spec, empCfg), filename: `Cobro_${fresco.cobro.numero || entidadId}.pdf` };
+      }
+      let fresco = tesSvc.getPagoById(Number(entidadId));
+      if (!fresco?.pago) throw badRequest('Pago no encontrado.', 404);
+      if (Number(fresco.pago.contacto_id || 0) !== cid) throw badRequest('El documento no pertenece a tu contacto.', 403);
+      if (fresco.pago.estado === ESTADOS_PAGO.CONFIRMADO && !fresco.pago.snapshot_json) {
+        tesSvc.congelarSnapshotPago(Number(entidadId));
+        fresco = tesSvc.getPagoById(Number(entidadId));
+      }
+      const snap = detalleDesdeSnapshot(fresco.pago.snapshot_json, fresco.pago.estado);
+      const spec = specPago(snap ? { ...snap, estadoActual: fresco.pago.estado } : { ...fresco, estadoActual: fresco.pago.estado }, empCfg);
+      return { buffer: renderDocument(spec, empCfg), filename: `Pago_${fresco.pago.numero || entidadId}.pdf` };
+    }
+
+    if (tipo === 'recibo') {
+      const emp = this._empleadoDeUsuario(user);
+      const recibo = this.reciboRepo.findById(Number(entidadId));
+      if (!recibo) throw badRequest('Recibo no encontrado.', 404);
+      if (Number(recibo.empleado_id) !== Number(emp.id)) throw badRequest('El recibo no pertenece a tu legajo.', 403);
+      const nominaSvc = await import('../../rrhh/services/nominaService.js');
+      const { specRecibos, detalleDesdeSnapshotLiquidacion } = await import('../../rrhh/print/rrhhDeclarativo.js');
+      const { defaultFirmaElectronicaService } = await import('../../proyectos/services/firmaService.js');
+      const { getConfig } = await import('./configService.js');
+      let det = nominaSvc.getLiquidacionById(Number(recibo.liquidacion_id));
+      if (!det?.liquidacion) throw badRequest('Liquidación no encontrada.', 404);
+      if (det.liquidacion.estado === ESTADOS_LIQUIDACION.CONFIRMADA && !det.liquidacion.snapshot_json) {
+        nominaSvc.congelarSnapshotLiquidacion(Number(recibo.liquidacion_id));
+        det = nominaSvc.getLiquidacionById(Number(recibo.liquidacion_id));
+      }
+      const snap = detalleDesdeSnapshotLiquidacion(det.liquidacion.snapshot_json, det.liquidacion.estado);
+      const detalleFinal = snap || { ...det, estadoActual: det.liquidacion.estado };
+      const empCfg2 = getConfig()?.empresa || empCfg;
+      const p = detalleFinal.params && Object.keys(detalleFinal.params).length ? detalleFinal.params : nominaSvc.getParametrosPrevisionales();
+      const firmas = defaultFirmaElectronicaService.listarFirmas('liquidacion_recibo', Number(recibo.liquidacion_id));
+      const spec = specRecibos({ ...detalleFinal, firmas }, empCfg2, { reciboId: Number(recibo.id), params: p });
+      return { buffer: renderDocument(spec, empCfg2), filename: `Recibo_${det.liquidacion.periodo || recibo.id}.pdf` };
+    }
+
+    const resuelto = await this._resolverDoc(tipo, entidadId);
+    if (Number(resuelto.contacto_id || 0) !== cid) {
+      throw badRequest('El documento no pertenece a tu contacto.', 403);
+    }
+    return this.generarPdfDocumento(tipo, entidadId, user?.empresa_id || null);
+  }
+
+  listMisProyectos(user) {
+    const contactoId = this._contactoIdDeUsuario(user);
+    return this.proyectoRepo.query('p')
+      .select('p.id, p.codigo, p.nombre, p.tipo, p.estado, p.fecha_inicio, p.fecha_fin_estimada, p.fecha_fin_real')
+      .where('p.contacto_id', contactoId)
+      .orderBy('p.id', 'DESC')
+      .all();
+  }
+
+  listMisTareas(user) {
+    const contactoId = this._contactoIdDeUsuario(user);
+    const uid = Number(user?.id || 0);
+    const porContacto = this.tareaRepo.query('t')
+      .select('t.id, t.titulo, t.estado, t.prioridad, t.fecha_vencimiento, t.proyecto_id, COALESCE(pr.nombre, \'\') as proyecto_nombre')
+      .leftJoin('proyectos', 'pr', 'pr.id', 't.proyecto_id')
+      .where('t.contacto_id', contactoId)
+      .all();
+    const vistos = new Set(porContacto.map(t => Number(t.id)));
+    const propias = uid > 0
+      ? this.tareaRepo.query('t')
+          .select('t.id, t.titulo, t.estado, t.prioridad, t.fecha_vencimiento, t.proyecto_id, COALESCE(pr.nombre, \'\') as proyecto_nombre')
+          .leftJoin('proyectos', 'pr', 'pr.id', 't.proyecto_id')
+          .where('t.responsable_id', uid)
+          .all()
+          .filter(t => !vistos.has(Number(t.id)))
+      : [];
+    return [...porContacto, ...propias].sort((a, b) => String(a.fecha_vencimiento || '9999').localeCompare(String(b.fecha_vencimiento || '9999')));
   }
 
   listarEnlaces({ entidad_tipo = null, entidad_id = null } = {}) {

@@ -4,7 +4,7 @@ const MODULES = [
   {
     id: 'base',
     label: 'Base',
-    prefixes: ['/sistema', '/configuracion', '/config/comprobantes', '/bases-datos'],
+    prefixes: ['/sistema', '/configuracion', '/config/comprobantes', '/bases-datos', '/databases', '/portal', '/mi-portal'],
     load: () => import('./base/index.js'),
     register: 'registerBaseFrontend',
   },
@@ -95,7 +95,7 @@ const MODULES = [
   {
     id: 'proyectos',
     label: 'Proyectos',
-    prefixes: ['/proyectos', '/mi-dia', '/tareas'],
+    prefixes: ['/proyectos', '/mi-dia', '/tareas', '/firmar'],
     load: () => import('./proyectos/index.js'),
     register: 'registerProyectosFrontend',
   },

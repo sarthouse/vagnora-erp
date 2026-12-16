@@ -23,7 +23,7 @@ import { handleAdminAuthRoutes } from './routes/authRoutes.js';
 import { handleMetaRoutes } from './routes/metaRoutes.js';
 import { handleConfigRoutes } from './routes/configRoutes.js';
 import { handleMailRoutes } from './routes/mailRoutes.js';
-import { handlePortalRoutes } from './routes/portalRoutes.js';
+import { handlePortalRoutes, handlePortalAuthRoutes } from './routes/portalRoutes.js';
 
 export const routeHandlers = [
   handleAdminAuthRoutes,
@@ -31,4 +31,5 @@ export const routeHandlers = [
   handleConfigRoutes,
   handleMailRoutes,
   handlePortalRoutes,
+  handlePortalAuthRoutes,
 ];

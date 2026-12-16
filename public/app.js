@@ -70,6 +70,9 @@ initFieldTooltips(document.body);
 
 function setAuthenticatedUI(user) {
   window.__currentUser = user || null;
+  // Rutas públicas (portal de terceros y firma): sin barra ni menú interno,
+  // estés logueado o no. El visitante solo ve el documento compartido.
+  document.body.classList.toggle('portal-publico', /^\/(portal|firmar)\//.test(window.location.pathname || ''));
   const shell = document.getElementById('app-shell');
   const sidebarEl = document.getElementById('sidebar');
   const toggleBtnEl = document.getElementById('btn-toggle-sidebar');

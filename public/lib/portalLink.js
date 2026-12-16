@@ -6,7 +6,7 @@ import { createModal } from './engine/index.js';
  * Crea un enlace del portal de terceros para un documento y lo muestra
  * para copiar o enviar por correo al contacto del documento.
  */
-export async function compartirEnlacePortal({ entidad_tipo, entidad_id, titulo = '', contacto_id = null } = {}) {
+export async function compartirEnlacePortal({ entidad_tipo, entidad_id, titulo = '', contacto_id = null, tituloEnlace = '' } = {}) {
   try {
     const enlace = await api('/api/portal/enlaces', {
       method: 'POST',
@@ -19,7 +19,7 @@ export async function compartirEnlacePortal({ entidad_tipo, entidad_id, titulo =
     } catch { /* la cookie de base alcanza en la misma sesión */ }
 
     createModal({
-      title: 'Enlace para el cliente o proveedor',
+      title: tituloEnlace || 'Enlace para el cliente o proveedor',
       bodyHtml: `
         <p class="muted text-sm">Quien reciba este enlace ve el documento y puede descargarlo, sin usuario ni contraseña. Vence el ${esc(String(enlace.expira_at || '').slice(0, 10))}.</p>
         <div class="form-grid">

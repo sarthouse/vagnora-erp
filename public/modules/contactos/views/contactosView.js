@@ -8,6 +8,7 @@ import { openPdfFromGetEndpoint } from '../../../lib/printClient.js';
 import { fetchCustomFieldDefs, withCustomFieldColumns, renderCustomFieldsSection } from '../../../lib/customFieldsHelper.js';
 import { JURISDICCIONES_AR } from '../../../lib/jurisdicciones.js';
 import { openMailComposeModal } from '../../base/components/mailCompose.js';
+import { compartirEnlacePortal } from '../../../lib/portalLink.js';
 
 // Metadata única de campos de Contacto: de acá derivan columnas de lista,
 // campos de ficha (principal + facturación), filtros y búsqueda.
@@ -703,6 +704,9 @@ export async function renderContactoFormView({ id } = {}, container = null) {
             },
           },
           ...(c.email ? [{ label: 'Enviar correo', id: 'btn-con-mail', onClick: () => openMailComposeModal({ contacto: c }) }] : []),
+          ...(Number(c.es_cliente) === 1 ? [{ label: 'Portal del cliente', id: 'btn-con-portal-cliente', onClick: () => compartirEnlacePortal({ entidad_tipo: 'cliente_ventas', entidad_id: id, contacto_id: id, titulo: 'Tus comprobantes', tituloEnlace: 'Portal del cliente (todas sus ventas)' }) }] : []),
+          ...(Number(c.es_proveedor) === 1 ? [{ label: 'Portal del proveedor', id: 'btn-con-portal-prov', onClick: () => compartirEnlacePortal({ entidad_tipo: 'proveedor_compras', entidad_id: id, contacto_id: id, titulo: 'Tus comprobantes', tituloEnlace: 'Portal del proveedor (compras y órdenes)' }) }] : []),
+          ...(Number(c.es_taller) === 1 ? [{ label: 'Portal del taller', id: 'btn-con-portal-taller', onClick: () => compartirEnlacePortal({ entidad_tipo: 'taller_trabajos', entidad_id: id, contacto_id: id, titulo: 'Tus trabajos en producción', tituloEnlace: 'Portal del taller (sus trabajos)' }) }] : []),
           { label: 'Ver Cta. Cte. PDF', id: 'btn-con-print-cc', onClick: () => openPdfFromGetEndpoint(`/api/print/cuenta-corriente/${existing.contacto?.id || c.id}/pdf`) },
       { label: 'Descargar Cta. Cte. PDF', id: 'btn-con-dl-cc', onClick: () => openPdfFromGetEndpoint(`/api/print/cuenta-corriente/${existing.contacto?.id || c.id}/pdf`) },
           { label: '+ Nuevo Contacto', id: 'btn-con-nuevo', onClick: () => navigate('/contactos/nuevo') },

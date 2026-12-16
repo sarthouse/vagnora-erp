@@ -143,6 +143,10 @@ body {
   position: relative;
 }
 
+body.portal-publico .topbar { display: none !important; }
+body.portal-publico .sidebar { display: none !important; }
+body.portal-publico .sidebar-backdrop { display: none !important; }
+
 .app-shell.sidebar-collapsed .sidebar {
   width: 0;
   padding-left: 0;

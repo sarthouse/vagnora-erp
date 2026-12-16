@@ -44,6 +44,24 @@ export const portalRouter = createRouter()
     return { ok: true };
   });
 
+export const portalAuthRouter = createRouter()
+  .get('/api/portal-auth/resumen', ({ user }) => defaultPortalService.resumenContactoAutenticado(user))
+  .get('/api/portal-auth/mi-contacto', ({ user }) => defaultPortalService.getMiContacto(user))
+  .put('/api/portal-auth/mi-contacto', ({ body, user }) => defaultPortalService.actualizarMiContacto(user, body || {}))
+  .get('/api/portal-auth/mis-proyectos', ({ user }) => defaultPortalService.listMisProyectos(user))
+  .get('/api/portal-auth/mis-tareas', ({ user }) => defaultPortalService.listMisTareas(user))
+  .get('/api/portal-auth/mi-legajo', ({ user }) => defaultPortalService.getMiLegajo(user))
+  .get('/api/portal-auth/mis-liquidaciones', ({ user }) => defaultPortalService.listMisLiquidaciones(user))
+  .get('/api/portal-auth/mis-licencias', ({ user }) => defaultPortalService.listMisLicencias(user))
+  .post('/api/portal-auth/solicitar-licencia', ({ body, user }) => defaultPortalService.solicitarLicencia(user, body || {}), { status: 201 })
+  .get('/api/portal-auth/mis-expedientes', ({ user }) => defaultPortalService.listMisExpedientes(user))
+  .get('/api/portal-auth/pdf/:tipo/:docId', async ({ params, user, res }) => {
+    const { buffer, filename } = await defaultPortalService.generarPdfAutenticado(user, params.tipo, params.docId);
+    return sendPdf(res, buffer, filename);
+  });
+
+export const handlePortalAuthRoutes = portalAuthRouter.handler();
+
 export const handlePortalRoutes = portalRouter.handler();
 
 export const portalPublicRouter = createRouter()
@@ -55,6 +73,10 @@ export const portalPublicRouter = createRouter()
     ip: getClientIp(req),
     user_agent: String(req.headers['user-agent'] || '').slice(0, 240),
   }), { status: 200 })
+  .get('/api/portal/public/:token/pdf/:tipo/:docId', async ({ params, res }) => {
+    const { buffer, filename } = await defaultPortalService.generarPdfDocumentoPorToken(params.token, params.tipo, params.docId);
+    return sendPdf(res, buffer, filename);
+  })
   .get('/api/portal/public/:token/pdf', async ({ params, res }) => {
     const { buffer, filename } = await defaultPortalService.generarPdfPorToken(params.token);
     return sendPdf(res, buffer, filename);

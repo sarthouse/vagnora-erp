@@ -1,6 +1,6 @@
 import { api, toast } from '../../../lib/api.js';
-import { esc, fmtMoney, fmtDate } from '../../../lib/format.js';
-import { mountPageView, renderDataTable } from '../../../lib/engine/index.js';
+import { esc, fmtMoney, fmtDate, fmtNum, renderActionBtn } from '../../../lib/format.js';
+import { mountPageView, renderDataTable, createModal } from '../../../lib/engine/index.js';
 import { ESTADOS_ETAPA } from '../../../lib/ssotConstants.js';
 
 /**
@@ -34,6 +34,135 @@ export async function renderPortalPublicView(container, token) {
   }
 
   const empresaNombre = doc.empresa?.nombre_fantasia || doc.empresa?.razon_social || 'Vagnora ERP';
+
+  // Portal por contacto: lista todos los documentos de la persona (ventas del
+  // cliente, compras del proveedor, trabajos del taller), no uno solo.
+  if (doc.es_portal_contacto) {
+    const esTallerLista = Array.isArray(doc.taller_etapas);
+    const documentos = doc.documentos || [];
+    const etapas = doc.taller_etapas || [];
+    const activas = etapas.filter(e => e.estado === ESTADOS_ETAPA.PENDIENTE || e.estado === ESTADOS_ETAPA.EN_PROCESO).length;
+    const tipoLabel = (t) => ({ venta: 'Venta', compra: 'Compra', orden_compra: 'Orden de compra' }[t] || t);
+
+    mountPageView(root, {
+      title: doc.titulo,
+      subtitle: `${esc(empresaNombre)}${doc.empresa?.cuit ? ` · CUIT ${esc(doc.empresa.cuit)}` : ''}${doc.contacto_nombre ? ` · ${esc(doc.contacto_nombre)}` : ''}`,
+      bodyHtml: `
+        <div class="card mb-md">
+          <div class="card-body">
+            ${esTallerLista
+              ? `<span class="muted">Trabajos asignados:</span> <strong>${etapas.length}</strong> · <span class="muted">En curso:</span> <strong>${activas}</strong>`
+              : `<span class="muted">Documentos:</span> <strong>${documentos.length}</strong>${doc.total !== null && doc.total !== undefined ? ` · <span class="muted">Total:</span> <strong>${fmtMoney(doc.total)}</strong>` : ''}`}
+          </div>
+        </div>
+        <div class="card">
+          <div class="card-header"><h2>${esTallerLista ? 'Mis trabajos en producción' : 'Documentos'}</h2></div>
+          <div class="card-body">
+            <div id="portal-contacto-table"></div>
+            <p class="muted text-sm mt-md">Enlace válido hasta ${fmtDate(doc.expira_at)}.</p>
+          </div>
+        </div>
+      `,
+      onAfterMount: () => {
+        if (esTallerLista) {
+          renderDataTable(root.querySelector('#portal-contacto-table'), {
+            rows: etapas,
+            selectable: false,
+            paginate: false,
+            emptyText: 'No tenés trabajos asignados por el momento.',
+            columns: [
+              { label: 'Orden', render: e => esc(e.orden_codigo || `#${e.orden_id}`) },
+              { label: 'Etapa', render: e => `<strong>${esc(e.nombre)}</strong>${e.depende_de_nombre ? `<div class="muted text-sm">Depende de: ${esc(e.depende_de_nombre)}</div>` : ''}` },
+              { label: 'Estado', render: e => `<span class="badge ${e.estado === ESTADOS_ETAPA.COMPLETADA ? 'badge-ok' : e.estado === ESTADOS_ETAPA.TERMINADA ? 'badge-info' : e.estado === ESTADOS_ETAPA.EN_PROCESO ? 'badge-warn' : 'badge-muted'}">${esc(e.estado)}</span>` },
+              { label: 'Objetivo', align: 'right', render: e => fmtNum(e.cantidad_objetivo || 0) },
+              { label: 'Presentada', align: 'right', render: e => fmtNum(e.cantidad_presentada || e.cantidad_producida || 0) },
+              {
+                label: 'Insumos',
+                render: e => (e.insumos_a_retirar || []).length
+                  ? e.insumos_a_retirar.map(i => `<div>${esc(i.producto_nombre || `#${i.producto_id}`)}: ${fmtNum(i.cantidad)} ${esc(i.udm || '')} <span class="muted text-sm">${esc(i.estado)}${i.numero ? ` · ${esc(i.numero)}` : ''}</span></div>`).join('')
+                  : '<span class="muted">Sin insumos cargados</span>',
+              },
+              {
+                label: 'Acciones',
+                align: 'right',
+                render: e => (e.estado === ESTADOS_ETAPA.PENDIENTE || e.estado === ESTADOS_ETAPA.EN_PROCESO)
+                  ? `<div class="actions">${renderActionBtn({ icon: 'send', title: 'Avisar que terminé la etapa', attrs: { 'data-portal-avisar': e.id } })}</div>`
+                  : '',
+              },
+            ],
+          });
+          root.querySelectorAll('[data-portal-avisar]').forEach(btn => {
+            btn.addEventListener('click', () => {
+              const etapa = etapas.find(x => String(x.id) === btn.dataset.portalAvisar);
+              if (!etapa) return;
+              createModal({
+                title: `Avisar terminación · ${etapa.orden_codigo || ''} ${etapa.nombre}`,
+                size: 'md',
+                bodyHtml: `
+                  <form id="portal-avisar-form" class="form-grid">
+                    <label><span>Cantidad presentada *</span><input type="number" name="cantidad_presentada" min="0" step="1" required value="${esc(etapa.cantidad_objetivo || 0)}" /></label>
+                    <label><span>Merma</span><input type="number" name="cantidad_merma" min="0" step="1" value="0" /></label>
+                    <label><span>Rechazada</span><input type="number" name="cantidad_rechazada" min="0" step="1" value="0" /></label>
+                    <label class="full"><span>Observaciones</span><textarea name="notas" rows="2"></textarea></label>
+                    <p class="muted text-sm full">Al avisar, tu etapa queda pendiente de recepción interna. No se descuenta stock todavía.</p>
+                  </form>
+                `,
+                footerHtml: `
+                  <div class="actions">
+                    <button type="button" class="btn" data-ve-cancel>Cancelar</button>
+                    <button type="submit" form="portal-avisar-form" class="btn btn-primary">Avisar terminación</button>
+                  </div>
+                `,
+                onMount: (el, cleanup) => {
+                  el.querySelector('[data-ve-cancel]')?.addEventListener('click', cleanup);
+                  el.querySelector('#portal-avisar-form')?.addEventListener('submit', async (ev) => {
+                    ev.preventDefault();
+                    const fd = new FormData(ev.target);
+                    try {
+                      await api(`/api/portal/public/${encodeURIComponent(token)}/aviso`, {
+                        method: 'POST',
+                        body: JSON.stringify({
+                          etapa_id: Number(etapa.id),
+                          cantidad_presentada: Number(fd.get('cantidad_presentada') || 0),
+                          cantidad_merma: Number(fd.get('cantidad_merma') || 0),
+                          cantidad_rechazada: Number(fd.get('cantidad_rechazada') || 0),
+                          notas: String(fd.get('notas') || ''),
+                        }),
+                      });
+                      toast('Terminación avisada. Queda pendiente de recepción.');
+                      cleanup();
+                      await renderPortalPublicView(root, token);
+                    } catch (err) { toast(err.message, true); }
+                  });
+                },
+              });
+            });
+          });
+          return;
+        }
+
+        renderDataTable(root.querySelector('#portal-contacto-table'), {
+          rows: documentos,
+          selectable: false,
+          paginate: false,
+          emptyText: 'Todavía no hay documentos para mostrar.',
+          columns: [
+            { label: 'Tipo', render: d => esc(tipoLabel(d.tipo)) },
+            { label: 'Número', render: d => esc(d.numero || `#${d.id}`) },
+            { label: 'Fecha', render: d => (d.fecha ? fmtDate(d.fecha) : '-') },
+            { label: 'Estado', render: d => esc(d.estado || '-') },
+            { label: 'Total', align: 'right', render: d => fmtMoney(d.total) },
+            {
+              label: 'PDF',
+              align: 'right',
+              render: d => d.pdf_url ? `<div class="actions">${renderActionBtn({ icon: 'pdf', title: 'Descargar PDF', href: d.pdf_url })}</div>` : '',
+            },
+          ],
+        });
+      },
+    });
+    return;
+  }
   const tallerEtapa = doc.taller_etapa || null;
   const tallerAvisoHtml = doc.es_taller ? (doc.decision === 'terminada' ? `
     <div class="card mb-md">
