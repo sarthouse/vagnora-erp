@@ -383,6 +383,7 @@ export class ProductoService {
       categoria_id: resolveCategoriaId(b.categoria_id, b.categoria, seFabrica ? 'Calzado' : 'Otros insumos'),
       unidad_id: resolveUnidadId(b.unidad_id, b.udm, seFabrica ? 'pares' : 'unidades'),
       requiere_lote: b.requiere_lote ? 1 : 0,
+      requiere_serial: b.requiere_serial ? 1 : 0,
       estrategia_salida: b.estrategia_salida === ESTRATEGIAS_SALIDA_STOCK.FIFO ? ESTRATEGIAS_SALIDA_STOCK.FIFO : ESTRATEGIAS_SALIDA_STOCK.FEFO,
       alicuota_iva: alicuotaIvaVenta,
       alicuota_iva_compra: alicuotaIvaCompra,
@@ -446,6 +447,7 @@ export class ProductoService {
       ? resolveUnidadId(b.unidad_id, b.udm)
       : existing.unidad_id,
     requiere_lote: b.requiere_lote !== undefined ? (b.requiere_lote ? 1 : 0) : (existing.requiere_lote || 0),
+    requiere_serial: b.requiere_serial !== undefined ? (b.requiere_serial ? 1 : 0) : (existing.requiere_serial || 0),
     estrategia_salida: b.estrategia_salida !== undefined
       ? (b.estrategia_salida === ESTRATEGIAS_SALIDA_STOCK.FIFO ? ESTRATEGIAS_SALIDA_STOCK.FIFO : ESTRATEGIAS_SALIDA_STOCK.FEFO)
       : (existing.estrategia_salida || ESTRATEGIAS_SALIDA_STOCK.FEFO),

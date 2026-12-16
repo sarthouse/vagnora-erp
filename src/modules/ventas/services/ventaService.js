@@ -185,6 +185,10 @@ export class VentaService {
     .all();
 
   const impuestos = ventaImpuestoRepo.findWhere({ venta_id: Number(id) }, { orderBy: 'id ASC' });
+  const seriales = new BaseRepository({ model: MODELS.venta_linea_seriales }).query()
+    .where('venta_id', Number(id))
+    .orderBy('id', 'ASC')
+    .all();
   const cobrado = getFacturaImputado('ventas', id);
   return {
     venta: {
@@ -195,6 +199,7 @@ export class VentaService {
     lineas,
     impuestos,
     cobros,
+    seriales,
   };
 }
 

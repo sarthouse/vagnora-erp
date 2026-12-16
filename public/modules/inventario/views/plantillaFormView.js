@@ -1,6 +1,7 @@
 import { api, toast } from '../../../lib/api.js';
 import { TIPOS_PLAN_CUENTA, TIPOS_PRODUCTO, TIPOS_IMPUESTO, DOMINIOS_COMERCIALES, CARACTERES_DOCUMENTO, LENGUAJES_IMPRESION, ESTRATEGIAS_SALIDA_STOCK } from '../../../lib/ssotConstants.js';
 import { esc, fmtMoney, fmtNum, compressImageToDataUrl, renderActionBtn } from '../../../lib/format.js';
+import { PLANTILLA_FIELD_LABELS } from '../plantillaFields.js';
 import { mountRichEditor } from '../../../lib/engine/richEditorEngine.js';
 import { navigate } from '../../../router.js';
 import { mountMultiSelect } from '../../../lib/autocomplete.js';
@@ -227,6 +228,7 @@ export async function renderPlantillaFormView({ id } = {}) {
     se_compra: Boolean(pt.se_compra),
     se_vende: pt.se_vende !== 0,
     requiere_lote: Boolean(pt.requiere_lote),
+    requiere_serial: Boolean(pt.requiere_serial),
     estrategia_salida: pt.estrategia_salida === ESTRATEGIAS_SALIDA_STOCK.FIFO ? ESTRATEGIAS_SALIDA_STOCK.FIFO : ESTRATEGIAS_SALIDA_STOCK.FEFO,
     imagen_url: pt.imagen_url || pt.imagen_data || '',
     costo: 0,
@@ -265,6 +267,7 @@ export async function renderPlantillaFormView({ id } = {}) {
       categoria: formState.categoria,
       udm: formState.udm,
       requiere_lote: formState.requiere_lote ? 1 : 0,
+      requiere_serial: formState.requiere_serial ? 1 : 0,
       estrategia_salida: formState.estrategia_salida === ESTRATEGIAS_SALIDA_STOCK.FIFO ? ESTRATEGIAS_SALIDA_STOCK.FIFO : ESTRATEGIAS_SALIDA_STOCK.FEFO,
       alicuota_iva: selectedVentaIva ? Number(selectedVentaIva.alicuota_defecto) : defaultIva,
       alicuota_iva_compra: selectedCompraIva ? Number(selectedCompraIva.alicuota_defecto) : defaultIvaCompra,
@@ -351,11 +354,11 @@ export async function renderPlantillaFormView({ id } = {}) {
         {
           title: 'Datos Principales',
           fields: [
-            { name: 'codigo', label: 'Código / Prefijo SKU', help: 'Prefijo que se combina con el código de cada variante para formar su SKU.', type: 'text', placeholder: 'Ej: MOD-01, INS-001' },
-            { name: 'nombre', label: 'Nombre', type: 'text', required: true, placeholder: 'Ej: Producto Modelo A / Insumo Base' },
+            { name: 'codigo', label: PLANTILLA_FIELD_LABELS.codigo, help: 'Prefijo que se combina con el código de cada variante para formar su SKU.', type: 'text', placeholder: 'Ej: MOD-01, INS-001' },
+            { name: 'nombre', label: PLANTILLA_FIELD_LABELS.nombre, type: 'text', required: true, placeholder: 'Ej: Producto Modelo A / Insumo Base' },
             {
               name: 'tipo',
-              label: 'Tipo', help: 'Almacenable = controla stock. Consumible = se usa pero no se stockea como producto. Servicio = sin stock.',
+              label: PLANTILLA_FIELD_LABELS.tipo, help: 'Almacenable = controla stock. Consumible = se usa pero no se stockea como producto. Servicio = sin stock.',
               type: 'select',
               required: true,
               options: [
@@ -366,7 +369,7 @@ export async function renderPlantillaFormView({ id } = {}) {
             },
             {
               name: 'categoria',
-              label: 'Categoría',
+              label: PLANTILLA_FIELD_LABELS.categoria,
               widget: 'many2one',
               required: true,
               placeholder: 'Buscar o crear categoría...',
@@ -410,19 +413,23 @@ export async function renderPlantillaFormView({ id } = {}) {
                   <div class="sx-473234">
                     <label class="checkbox-inline nowrap-m0">
                       <input type="checkbox" id="pt-se-fabrica" ${state.se_fabrica ? 'checked' : ''} />
-                      <span>Se fabrica</span>
+                      <span>${PLANTILLA_FIELD_LABELS.se_fabrica}</span>
                     </label>
                     <label class="checkbox-inline nowrap-m0">
                       <input type="checkbox" id="pt-se-compra" ${state.se_compra ? 'checked' : ''} />
-                      <span>Se compra</span>
+                      <span>${PLANTILLA_FIELD_LABELS.se_compra}</span>
                     </label>
                     <label class="checkbox-inline nowrap-m0">
                       <input type="checkbox" id="pt-se-vende" ${state.se_vende ? 'checked' : ''} />
-                      <span>Se vende</span>
+                      <span>${PLANTILLA_FIELD_LABELS.se_vende}</span>
                     </label>
                     <label class="checkbox-inline nowrap-m0">
                       <input type="checkbox" id="pt-req-lote" ${state.requiere_lote ? 'checked' : ''} />
-                      <span>Requiere lote</span>
+                      <span>${PLANTILLA_FIELD_LABELS.requiere_lote}</span>
+                    </label>
+                    <label class="checkbox-inline nowrap-m0">
+                      <input type="checkbox" id="pt-req-serial" ${state.requiere_serial ? 'checked' : ''} />
+                      <span>${PLANTILLA_FIELD_LABELS.requiere_serial}</span>
                     </label>
                     <label class="nowrap-m0">Salida de stock
                       <select id="pt-estrategia-salida" aria-label="Estrategia de salida de stock">
@@ -436,6 +443,7 @@ export async function renderPlantillaFormView({ id } = {}) {
                 host.querySelector('#pt-se-compra')?.addEventListener('change', (e) => { state.se_compra = e.target.checked; });
                 host.querySelector('#pt-se-vende')?.addEventListener('change', (e) => { state.se_vende = e.target.checked; });
                 host.querySelector('#pt-req-lote')?.addEventListener('change', (e) => { state.requiere_lote = e.target.checked; });
+                host.querySelector('#pt-req-serial')?.addEventListener('change', (e) => { state.requiere_serial = e.target.checked; });
                 host.querySelector('#pt-estrategia-salida')?.addEventListener('change', (e) => { state.estrategia_salida = e.target.value; });
               },
             },

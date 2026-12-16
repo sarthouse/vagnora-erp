@@ -41,6 +41,7 @@ export const INVENTARIO_MODELS = {
       categoria_id: { type: 'INTEGER', references: 'categorias(id)', onDelete: 'SET NULL' },
       unidad_id: { type: 'INTEGER', references: 'unidades_medida(id)', onDelete: 'SET NULL' },
       requiere_lote: { type: 'INTEGER', notNull: true, default: 0, boolean: true },
+      requiere_serial: { type: 'INTEGER', notNull: true, default: 0, boolean: true },
       estrategia_salida: { type: 'TEXT', notNull: true, default: 'FEFO', enum: ['FEFO', 'FIFO'] },
       alicuota_iva: { type: 'REAL', notNull: true, default: 21, min: 0 },
       alicuota_iva_compra: { type: 'REAL', notNull: true, default: 21, min: 0 },
@@ -255,7 +256,49 @@ export const INVENTARIO_MODELS = {
       cantidad: { type: 'REAL', notNull: true, default: 0 },
       udm: { type: 'TEXT', default: 'unidades' },
       costo_unitario: { type: 'REAL', notNull: true, default: 0, min: 0 },
+      seriales_json: { type: 'TEXT', notNull: true, default: '[]' },
+      venta_linea_id: { type: 'INTEGER' },
     },
+  },
+
+  stock_seriales: {
+    table: 'stock_seriales',
+    fields: {
+      producto_id: { type: 'INTEGER', notNull: true, references: 'productos(id)', onDelete: 'CASCADE' },
+      lote_id: { type: 'INTEGER', references: 'lotes(id)', onDelete: 'SET NULL' },
+      codigo: { type: 'TEXT', notNull: true },
+      estado: {
+        type: 'TEXT',
+        notNull: true,
+        default: 'en_stock',
+        enum: ['en_stock', 'reservado', 'vendido', 'devuelto', 'anulado'],
+      },
+      ubicacion_id: { type: 'INTEGER', references: 'ubicaciones(id)', onDelete: 'SET NULL' },
+      costo_unitario: { type: 'REAL', notNull: true, default: 0, min: 0 },
+      fecha_alta: { type: 'TEXT', notNull: true, default: "(date('now'))" },
+      operacion_ingreso_id: { type: 'INTEGER', references: 'operaciones_stock(id)', onDelete: 'SET NULL' },
+    },
+    constraints: ['UNIQUE(producto_id, codigo)'],
+    indexes: [
+      { name: 'idx_seriales_estado', columns: ['estado'] },
+      { name: 'idx_seriales_ubicacion', columns: ['ubicacion_id'] },
+      { name: 'idx_seriales_producto', columns: ['producto_id'] },
+    ],
+  },
+
+  venta_linea_seriales: {
+    table: 'venta_linea_seriales',
+    timestamps: false,
+    fields: {
+      venta_id: { type: 'INTEGER', notNull: true, references: 'ventas(id)', onDelete: 'CASCADE' },
+      venta_linea_id: { type: 'INTEGER' },
+      serial_id: { type: 'INTEGER', notNull: true, references: 'stock_seriales(id)', onDelete: 'CASCADE' },
+      codigo: { type: 'TEXT', notNull: true },
+    },
+    indexes: [
+      { name: 'idx_vlineas_seriales_venta', columns: ['venta_id'] },
+      { name: 'idx_vlineas_seriales_linea', columns: ['venta_linea_id'] },
+    ],
   },
 };
 

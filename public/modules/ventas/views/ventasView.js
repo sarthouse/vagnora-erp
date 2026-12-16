@@ -6,7 +6,7 @@ import { openPdfFromGetEndpoint } from '../../../lib/printClient.js';
 import { compartirEnlacePortal } from '../../../lib/portalLink.js';
 import { quickCreateCliente } from '../../contactos/components/quickCreateContacto.js';
 import { calcDocumentTotals, parseImpuestosIds, calcLineNet } from '../../comercial/taxHelper.js';
-import { renderKpiStrip, renderFilterBar, renderDataTable, mountViewSchema, showConfirmModal, showFormModal, showPromptModal } from '../../../lib/engine/index.js';
+import { renderKpiStrip, renderFilterBar, renderDataTable, mountViewSchema, showConfirmModal, showFormModal, showPromptModal, mountPageView } from '../../../lib/engine/index.js';
 import { COMPROBANTES_AR, resolveComprobanteMeta, resolveLetraFiscalClient } from '../../../lib/comprobantesAr.js';
 import { ESTADOS_VENTA } from '../../../lib/stateMachine.js';
 import { renderContextTasksPanel } from '../../base/components/contextTasksTab.js';
@@ -38,12 +38,19 @@ let vtaShowHidden = false;
 
 export async function renderVentasView() {
   const root = document.getElementById('app-view');
-  let filterEstado = '';
-  let filterClase = '';
-  let filterDesde = '';
-  let filterHasta = '';
-  let search = '';
-  let pageState = { page: 1, pageSize: 25, sortBy: null, sortDir: 'DESC' };
+  const urlParamsVta = new URLSearchParams(window.location.search);
+  if (urlParamsVta.has('hidden')) vtaShowHidden = urlParamsVta.get('hidden') === '1';
+  let filterEstado = urlParamsVta.get('estado') || '';
+  let filterClase = urlParamsVta.get('clase') || '';
+  let filterDesde = urlParamsVta.get('desde') || '';
+  let filterHasta = urlParamsVta.get('hasta') || '';
+  let search = urlParamsVta.get('q') || '';
+  let pageState = {
+    page: Math.max(1, parseInt(urlParamsVta.get('page'), 10) || 1),
+    pageSize: Math.max(1, parseInt(urlParamsVta.get('pageSize'), 10) || 25),
+    sortBy: urlParamsVta.get('sortBy') || null,
+    sortDir: urlParamsVta.get('sortDir') === 'ASC' ? 'ASC' : 'DESC',
+  };
   let ventasKpis = null;
 
   const fetchVentasPage = async () => {
@@ -267,22 +274,31 @@ export async function renderVentasView() {
   };
 
   const draw = async () => {
+    {
+      const u = new URL(window.location.href);
+      const setP = (k, v) => { if (v !== undefined && v !== null && v !== '') u.searchParams.set(k, String(v)); else u.searchParams.delete(k); };
+      setP('q', search.trim());
+      setP('estado', filterEstado);
+      setP('clase', filterClase);
+      setP('desde', filterDesde);
+      setP('hasta', filterHasta);
+      setP('page', pageState.page > 1 ? pageState.page : '');
+      setP('pageSize', pageState.pageSize !== 25 ? pageState.pageSize : '');
+      setP('sortBy', pageState.sortBy || '');
+      setP('sortDir', pageState.sortBy ? pageState.sortDir : '');
+      setP('hidden', vtaShowHidden ? '1' : '');
+      window.history.replaceState({}, '', u);
+    }
     const pageRes = await fetchVentasPage();
-    root.innerHTML = `
-      <div class="page-header">
-        <div>
-          <h1>Ventas</h1>
-          <p class="muted">Registro de ventas y cobros.</p>
-        </div>
-        <div class="actions">
-          <button type="button" id="btn-vta-toggle-hidden" class="btn ${vtaShowHidden ? 'btn-primary' : ''}">
-            ${vtaShowHidden ? 'Ocultar anuladas / archivadas' : 'Mostrar anuladas / archivadas'}
-          </button>
-          <a href="/ventas/reglas" data-link class="btn">Envíos, Cupones y Recargos</a>
-          <a href="/ventas/nueva" data-link class="btn btn-primary">+ Nueva Venta</a>
-        </div>
-      </div>
-
+    mountPageView(root, {
+      title: 'Ventas',
+      subtitle: 'Registro de ventas y cobros.',
+      actions: [
+        { label: vtaShowHidden ? 'Ocultar anuladas / archivadas' : 'Mostrar anuladas / archivadas', id: 'btn-vta-toggle-hidden', className: vtaShowHidden ? 'btn btn-primary' : 'btn' },
+        { label: 'Envíos, Cupones y Recargos', href: '/ventas/reglas' },
+        { label: '+ Nueva Venta', href: '/ventas/nueva', primary: true },
+      ],
+      bodyHtml: `
       <div id="vta-kpis"></div>
       <div id="vta-monotributo" class="mb-3"></div>
 
@@ -290,7 +306,8 @@ export async function renderVentasView() {
         <div id="vta-filters"></div>
         <div id="vta-table-wrap"></div>
       </div>
-    `;
+    `,
+    });
     root.querySelector('#btn-vta-toggle-hidden').addEventListener('click', () => {
       vtaShowHidden = !vtaShowHidden;
       pageState.page = 1;
@@ -671,6 +688,8 @@ export async function renderVentaFormView({ id } = {}) {
           </div>
           <div id="vta-totals-host"></div>
         </div>
+
+        ${(existing?.seriales?.length) ? `<div class="card mb-md"><div class="card-header"><h2>Series entregadas</h2></div><div class="card-body">${existing.seriales.map(sr => `<div><code>${esc(sr.codigo)}</code> <span class="muted text-sm">Línea #${esc(sr.venta_linea_id || '-')} · ${esc(sr.serial_estado || '')}</span></div>`).join('')}</div></div>` : ''}
 
         <div id="vta-global-imp-card" class="card mb-md"></div>
       </form>

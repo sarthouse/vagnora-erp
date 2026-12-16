@@ -12,6 +12,7 @@ import { domainBus } from '../../../core/eventBus.js';
 import { MODELS } from '../../../db/models.js';
 import { registrarMovimientoStock, resolveOrCreateLote, reconciliarReservasStock } from './inventarioService.js';
 import { stockQuantRepo } from './stockQuantHelper.js';
+import { defaultSerialService, parseCodigosSeriales } from './serialService.js';
 import { convertUnitFromDb, resolveNumeroDocumento, resolverCaiVigente } from '../../base/services/configService.js';
 
 export const OP_STOCK_SM = createStateMachine({
@@ -76,6 +77,9 @@ function sanitizeLineas(lineas, { tipo = '', defaultDireccion = 'ingreso' } = {}
     cantidad: Number(l.cantidad) || 0,
     udm: (l.udm || 'unidades').trim(),
     costo_unitario: Math.max(0, Number(l.costo_unitario) || 0),
+    seriales: parseCodigosSeriales(l),
+    seriales_json: JSON.stringify(parseCodigosSeriales(l)),
+    venta_linea_id: l.venta_linea_id ? Number(l.venta_linea_id) : null,
   })).filter(l => l.producto_id && l.cantidad > 0);
 }
 
@@ -249,11 +253,11 @@ function allocarLotesFEFO({ producto_id, ubicacion_id, cantidadBase, consumidos 
 function expandirLineaSinLoteFEFO(line, { ubicacion_id, consumidos }) {
   if (line.lote || line.lote_id) return [line];
   const prod = productoRepo.query('p')
-    .select('p.id', 'pt.udm', 'pt.requiere_lote')
+    .select('p.id', 'pt.udm', 'pt.requiere_lote', 'pt.requiere_serial')
     .innerJoin('v_plantillas', 'pt', 'pt.id', 'p.plantilla_id')
     .where('p.id', Number(line.producto_id))
     .get();
-  if (!prod || Number(prod.requiere_lote) === 1) return [line];
+  if (!prod || Number(prod.requiere_lote) === 1 || Number(prod.requiere_serial) === 1) return [line];
   if (!ubicacion_id) return [line];
   const udmBase = prod.udm || line.udm || 'unidades';
   const udmLinea = line.udm || udmBase;
@@ -519,7 +523,7 @@ export class OperacionStockService {
       const resolvedLoteCod = loteRow?.codigo || l.lote || '';
       l.lote_id = resolvedLoteId;
       l.lote = resolvedLoteCod;
-      lineaRepo.create({
+      const lineaCreadaId = lineaRepo.create({
         operacion_id: id,
         producto_id: l.producto_id,
         lote_id: resolvedLoteId,
@@ -529,11 +533,21 @@ export class OperacionStockService {
         cantidad: l.cantidad,
         udm: l.udm,
         costo_unitario: l.costo_unitario || 0,
+        seriales_json: l.seriales_json || JSON.stringify(l.seriales || []),
+        venta_linea_id: l.venta_linea_id || null,
       });
+      l.id = lineaCreadaId;
     }
 
     if (estado === ESTADOS_OP_STOCK.CONFIRMADO) {
       assertStockDisponiblePorLote({ tipo, ubicacion_origen_id: origId, ubicacion_destino_id: destId, lineas });
+      const virtAjusteAlta = tipo === TIPOS_OPERACION_STOCK.AJUSTE ? getUbicacionIdByCodigo('VIRT-AJUSTE') : null;
+      defaultSerialService.aplicarConfirmacionOperacion({
+        op: { id, numero, fecha, tipo, ubicacion_origen_id: origId, ubicacion_destino_id: destId, referencia_tipo: (b.referencia_tipo || '').trim(), referencia_id: b.referencia_id ? Number(b.referencia_id) : null },
+        lineas,
+        ubicacionIngreso: tipo === TIPOS_OPERACION_STOCK.AJUSTE ? (destId && Number(destId) !== Number(virtAjusteAlta || 0) ? destId : origId) : destId,
+        ubicacionEgreso: tipo === TIPOS_OPERACION_STOCK.AJUSTE ? (origId && Number(origId) !== Number(virtAjusteAlta || 0) ? origId : destId) : origId,
+      });
       applyOperacionMovements({
         id, numero, fecha, tipo,
         ubicacion_origen_id: origId,
@@ -628,8 +642,8 @@ export class OperacionStockService {
         const esSalidaFEFO = [TIPOS_OPERACION_STOCK.ENTREGA, TIPOS_OPERACION_STOCK.REMITO_TALLER, TIPOS_OPERACION_STOCK.TRASLADO].includes(ex.operacion.tipo)
           || (ex.operacion.tipo === TIPOS_OPERACION_STOCK.AJUSTE && dirVal === 'egreso');
         if (esSalidaFEFO && !loteStr && !orig.lote_id && ubicConfirmFEFO) {
-          const prodRow = productoRepo.query('p').select('p.id', 'pt.udm', 'pt.requiere_lote').innerJoin('v_plantillas', 'pt', 'pt.id', 'p.plantilla_id').where('p.id', Number(orig.producto_id)).get();
-          if (prodRow && Number(prodRow.requiere_lote) !== 1) {
+          const prodRow = productoRepo.query('p').select('p.id', 'pt.udm', 'pt.requiere_lote', 'pt.requiere_serial').innerJoin('v_plantillas', 'pt', 'pt.id', 'p.plantilla_id').where('p.id', Number(orig.producto_id)).get();
+          if (prodRow && Number(prodRow.requiere_lote) !== 1 && Number(prodRow.requiere_serial) !== 1) {
             const udmBase = prodRow.udm || orig.udm || 'unidades';
             const udmLinea = orig.udm || udmBase;
             const base = convertUnitFromDb(reqQty, udmLinea, udmBase);
@@ -695,11 +709,15 @@ export class OperacionStockService {
             resolvedLoteId = loteRow?.id || null;
             resolvedLoteCod = loteRow?.codigo || loteStr;
           }
+          const codigosConfirmar = (match && (match.seriales !== undefined || match.seriales_json !== undefined))
+            ? parseCodigosSeriales(match)
+            : parseCodigosSeriales(orig);
           lineaRepo.update(orig.id, {
             cantidad: Number(reqQty.toFixed(4)),
             lote_id: resolvedLoteId,
             lote: resolvedLoteCod,
             direccion: dirVal,
+            seriales_json: JSON.stringify(codigosConfirmar),
           });
           confirmedLines.push({
             ...orig,
@@ -707,6 +725,8 @@ export class OperacionStockService {
             lote_id: resolvedLoteId,
             lote: resolvedLoteCod,
             direccion: dirVal,
+            seriales: codigosConfirmar,
+            seriales_json: JSON.stringify(codigosConfirmar),
           });
         }
       } else {
@@ -736,6 +756,17 @@ export class OperacionStockService {
       ubicacion_origen_id: ex.operacion.ubicacion_origen_id,
       ubicacion_destino_id: ex.operacion.ubicacion_destino_id,
       lineas: confirmedLines,
+    });
+
+    defaultSerialService.aplicarConfirmacionOperacion({
+      op: ex.operacion,
+      lineas: confirmedLines,
+      ubicacionIngreso: ex.operacion.tipo === TIPOS_OPERACION_STOCK.AJUSTE
+        ? (ex.operacion.ubicacion_destino_id && Number(ex.operacion.ubicacion_destino_id) !== Number(virtAjusteConf || 0) ? ex.operacion.ubicacion_destino_id : ex.operacion.ubicacion_origen_id)
+        : ex.operacion.ubicacion_destino_id,
+      ubicacionEgreso: ex.operacion.tipo === TIPOS_OPERACION_STOCK.AJUSTE
+        ? (ex.operacion.ubicacion_origen_id && Number(ex.operacion.ubicacion_origen_id) !== Number(virtAjusteConf || 0) ? ex.operacion.ubicacion_origen_id : ex.operacion.ubicacion_destino_id)
+        : ex.operacion.ubicacion_origen_id,
     });
 
     operacionStockRepo.update(id, { estado: ESTADOS_OP_STOCK.CONFIRMADO }, user);
@@ -788,6 +819,17 @@ export class OperacionStockService {
     OP_STOCK_SM.assertTransition(ex.operacion.estado, 'Anulado');
     return this.operacionStockRepo.transaction(() => {
       this.operacionStockRepo.update(id, { estado: ESTADOS_OP_STOCK.ANULADO }, user);
+      const virtAjusteAnul = ex.operacion.tipo === TIPOS_OPERACION_STOCK.AJUSTE ? getUbicacionIdByCodigo('VIRT-AJUSTE') : null;
+      defaultSerialService.revertirOperacion({
+        op: ex.operacion,
+        lineas: ex.lineas,
+        ubicacionIngreso: ex.operacion.tipo === TIPOS_OPERACION_STOCK.AJUSTE
+          ? (ex.operacion.ubicacion_destino_id && Number(ex.operacion.ubicacion_destino_id) !== Number(virtAjusteAnul || 0) ? ex.operacion.ubicacion_destino_id : ex.operacion.ubicacion_origen_id)
+          : ex.operacion.ubicacion_destino_id,
+        ubicacionEgreso: ex.operacion.tipo === TIPOS_OPERACION_STOCK.AJUSTE
+          ? (ex.operacion.ubicacion_origen_id && Number(ex.operacion.ubicacion_origen_id) !== Number(virtAjusteAnul || 0) ? ex.operacion.ubicacion_origen_id : ex.operacion.ubicacion_destino_id)
+          : ex.operacion.ubicacion_origen_id,
+      });
       applyOperacionMovements(ex.operacion, ex.lineas, true, user);
       if (ex.operacion.cmv_asiento_id || (ex.operacion.tipo === TIPOS_OPERACION_STOCK.ENTREGA && ex.operacion.referencia_tipo === REFERENCIAS_TIPO.VENTA)) {
         this.domainBus.emit('entrega_venta.anulada', { operacion: ex.operacion, user });

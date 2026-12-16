@@ -1,7 +1,7 @@
 import { api, toast } from '../../../lib/api.js';
 import { ESTADOS_OP_STOCK, TIPOS_OPERACION_STOCK } from '../../../lib/ssotConstants.js';
 import { esc, fmtNum, badgeForEstado, renderPuntoVentaOptions, bindPuntoVentaSeq, bindNumeroPadding, isDocHidden, renderDocEstadoBadges, buildArchivarBulkActions, renderActionBtn } from '../../../lib/format.js';
-import { renderSpreadsheetTable, renderKpiStrip, renderFilterBar, renderDataTable, mountViewSchema, showConfirmModal } from '../../../lib/engine/index.js';
+import { renderSpreadsheetTable, renderKpiStrip, renderFilterBar, renderDataTable, mountViewSchema, showConfirmModal, mountPageView } from '../../../lib/engine/index.js';
 import { openPdfFromGetEndpoint } from '../../../lib/printClient.js';
 import { mountCombobox } from '../../../lib/autocomplete.js';
 import { quickCreateProveedor } from '../../contactos/components/quickCreateContacto.js';
@@ -86,27 +86,22 @@ export async function renderOperacionesStockView() {
     ).entries()
   ).sort((a, b) => a[1].localeCompare(b[1]));
 
-  root.innerHTML = `
-    <div class="page-header">
-      <div>
-        <h1>Operaciones de Stock</h1>
-        <p class="muted">Recepciones, entregas, traslados y ajustes de inventario.</p>
-      </div>
-      <div class="actions">
-        <button type="button" id="btn-op-toggle-hidden" class="btn ${opShowHidden ? 'btn-primary' : ''}">
-          ${opShowHidden ? 'Ocultar anuladas / archivadas' : 'Mostrar anuladas / archivadas'}
-        </button>
-        <a href="/operaciones-stock/nueva" data-link class="btn btn-primary">+ Nueva Operación</a>
-      </div>
-    </div>
-
+  mountPageView(root, {
+    title: 'Operaciones de Stock',
+    subtitle: 'Recepciones, entregas, traslados y ajustes de inventario.',
+    actions: [
+      { label: opShowHidden ? 'Ocultar anuladas / archivadas' : 'Mostrar anuladas / archivadas', id: 'btn-op-toggle-hidden', className: opShowHidden ? 'btn btn-primary' : 'btn' },
+      { label: '+ Nueva Operación', href: '/operaciones-stock/nueva', primary: true },
+    ],
+    bodyHtml: `
     <div id="op-kpis"></div>
 
     <div class="card">
       <div id="op-filters"></div>
       <div id="op-table-wrap"></div>
     </div>
-  `;
+  `,
+  });
 
   const borradores = operaciones.filter(o => o.estado === ESTADOS_OP_STOCK.BORRADOR).length;
   const confirmados = operaciones.filter(o => o.estado === ESTADOS_OP_STOCK.CONFIRMADO).length;
@@ -762,6 +757,23 @@ export async function renderOperacionStockFormView({ mode = 'operacion' } = {}) 
             },
             render: (l) => l.lote ? `<code>${esc(l.lote)}</code>` : '<span class="muted">-</span>',
           },
+          {
+            key: 'seriales',
+            label: 'Series',
+            type: 'text',
+            placeholder: 'Series separadas por coma',
+            getValue: (l) => {
+              let v = l.seriales ?? l.seriales_json;
+              try { if (typeof v === 'string' && v.trim().startsWith('[')) v = JSON.parse(v); } catch { /* texto libre */ }
+              return Array.isArray(v) ? v.join(', ') : String(v || '');
+            },
+            render: (l) => {
+              let v = l.seriales ?? l.seriales_json;
+              try { if (typeof v === 'string' && v.trim().startsWith('[')) v = JSON.parse(v); } catch { /* texto libre */ }
+              const arr = Array.isArray(v) ? v : String(v || '').split(/[,;\n]+/).map(x => x.trim()).filter(Boolean);
+              return arr.length ? arr.map(c => `<code>${esc(c)}</code>`).join(' ') : '<span class="muted">-</span>';
+            },
+          },
           ...(formState.tipo === TIPOS_OPERACION_STOCK.AJUSTE ? [{
             key: 'direccion',
             label: 'Dirección',
@@ -945,6 +957,10 @@ export async function renderOperacionStockDetalleView({ id }) {
   if (isBorrador) {
     lineas.forEach(l => {
       l.lote_edit = l.lote_codigo || l.lote || '';
+      try {
+        const sj = Array.isArray(l.seriales_json) ? l.seriales_json : JSON.parse(l.seriales_json || '[]');
+        l.seriales_edit = Array.isArray(sj) ? sj.join(', ') : '';
+      } catch { l.seriales_edit = ''; }
       l.a_procesar = Number(l.cantidad || 0);
     });
   }
@@ -984,6 +1000,7 @@ export async function renderOperacionStockDetalleView({ id }) {
             producto_id: Number(l.producto_id),
             cantidad: Number(l.a_procesar) || 0,
             lote: String(l.lote_edit || '').trim() || undefined,
+            seriales: String(l.seriales_edit || '').trim() || undefined,
             ...(op.tipo === TIPOS_OPERACION_STOCK.AJUSTE ? { direccion: l.direccion || 'ingreso' } : {}),
           }));
           const res = await api(`/api/operaciones-stock/${id}/confirmar`, {
@@ -1076,6 +1093,7 @@ export async function renderOperacionStockDetalleView({ id }) {
               { key: 'item_nombre', label: 'Producto', type: 'readonly', render: (l) => `${esc(l.item_nombre || l.descripcion || '-')}` },
               { key: 'sku', label: 'SKU', type: 'readonly', nowrap: true, render: (l) => `<span class="muted">${esc(l.sku || '-')}</span>` },
               { key: 'lote_edit', label: 'Lote', type: 'text', render: (l) => l.lote_edit ? `<code>${esc(l.lote_edit)}</code>` : '<span class="muted">-</span>' },
+              { key: 'seriales_edit', label: 'Series', type: 'text', placeholder: 'Series separadas por coma', render: (l) => l.seriales_edit ? esc(l.seriales_edit) : '<span class="muted">-</span>' },
               ...(op.tipo === TIPOS_OPERACION_STOCK.AJUSTE ? [{
                 key: 'direccion',
                 label: 'Dirección',
@@ -1106,6 +1124,7 @@ export async function renderOperacionStockDetalleView({ id }) {
             { label: 'Producto', render: l => `${esc(l.item_nombre || l.descripcion || '-')}` },
             { label: 'SKU', render: l => `<span class="muted">${esc(l.sku || '-')}</span>` },
             { label: 'Lote', render: l => (l.lote_codigo || l.lote) ? `<span class="badge badge-muted">${esc(l.lote_codigo || l.lote)}</span>` : '<span class="muted">-</span>' },
+            { label: 'Series', render: l => { try { const arr = JSON.parse(l.seriales_json || '[]'); return Array.isArray(arr) && arr.length ? arr.map(c => `<code>${esc(c)}</code>`).join(' ') : '<span class="muted">-</span>'; } catch { return '<span class="muted">-</span>'; } } },
             ...(op.tipo === TIPOS_OPERACION_STOCK.AJUSTE ? [{
               label: 'Dirección',
               render: l => l.direccion === 'egreso'
