@@ -206,3 +206,7 @@
 - · Portal externo de taller por enlace: la etapa de una orden se comparte por token sin usuario, el taller ve sus insumos y avisa la terminación con cantidades y observaciones, y el aviso queda registrado en el enlace con identidad declarada, huella, fecha e IP, reutilizando el portal de terceros existente.
 - · Capacidad de centros de trabajo: centros internos o de taller con capacidad diaria en unidades, carga prorrateada por día desde las ventanas estimadas de las etapas activas y alerta de excedente en el cronograma.
 - · Rendimiento de producción: minutos estándar por unidad en la etapa de configuración, snapshot de horas estándar en la etapa de la orden, empleado responsable y horas trabajadas por etapa, porcentaje de rendimiento en la ficha de la orden y resumen por responsable en el cronograma.
+
+## 2026-12-16 — Mapeo producto↔tienda paso 3: retiro de escalares de canales
+
+- · Paso 3 del mapeo producto↔tienda cerrado: retiradas las columnas escalares de Woo y Mercado Libre en productos y plantillas, con migración que corre el backfill de vínculos antes de soltar las columnas en el mismo arranque, resolución e importación de Woo y Mercado Libre únicamente por `vinculos_producto_tienda` y espejos por tienda en curso, desvinculación que también desactiva el vínculo, publicación ya-vinculada derivada del vínculo en la ficha de producto, y regresión actualizada con la migración ejercida sobre columnas legacy recreadas y verificada sobre copia de la base real.
