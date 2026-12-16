@@ -16,6 +16,7 @@ const ENTIDADES_PORTAL = Object.freeze({
   orden_compra: { label: 'Orden de compra', perm: 'compras.editar' },
   presupuesto: { label: 'Presupuesto', perm: 'produccion.editar' },
   operacion_stock: { label: 'Remito / operación de stock', perm: 'inventario.editar' },
+  taller_etapa: { label: 'Etapa de taller', perm: 'produccion.editar' },
 });
 
 export class PortalService {
@@ -117,6 +118,34 @@ export class PortalService {
         })),
       };
     }
+    if (tipo === 'taller_etapa') {
+      const { ordenEtapaRepo, defaultProduccionService } = await import('../../mrp/services/produccionService.js');
+      const etapa = ordenEtapaRepo.findById(numId);
+      if (!etapa) throw badRequest('Etapa no encontrada.', 404);
+      const dto = defaultProduccionService.listEtapasPorTaller(etapa.taller_id).find(e => Number(e.id) === numId)
+        || { ...etapa, orden_codigo: '', insumos_a_retirar: [] };
+      return {
+        tipo, id: numId, detalle: dto, doc: dto,
+        titulo: `${dto.orden_codigo || 'Orden de producción'} · Etapa ${dto.nombre || ''}`.trim(),
+        numero: dto.orden_codigo || '', fecha: dto.fecha_fin_est || '', estado: dto.estado || etapa.estado || '', total: null, moneda: 'ARS',
+        contacto_id: etapa.taller_id || null, contacto_nombre: dto.taller_nombre || '',
+        lineas: (dto.insumos_a_retirar || []).map(i => ({
+          descripcion: i.producto_nombre || '',
+          cantidad: Number(i.cantidad || 0), udm: i.udm || '',
+          precio_unitario: 0, subtotal: 0,
+        })),
+        taller_etapa: {
+          etapa_id: numId,
+          orden_id: dto.orden_id || etapa.orden_id || null,
+          orden_codigo: dto.orden_codigo || '',
+          nombre: dto.nombre || etapa.nombre || '',
+          estado: dto.estado || etapa.estado || '',
+          cantidad_objetivo: Number(dto.cantidad_objetivo || 0),
+          cantidad_presentada: Number(dto.cantidad_presentada || dto.cantidad_producida || 0),
+          fecha_fin_est: dto.fecha_fin_est || '',
+        },
+      };
+    }
     throw badRequest(`Tipo de documento no habilitado para el portal: ${tipo}`);
   }
 
@@ -187,7 +216,9 @@ export class PortalService {
       decision: tk.decision || '',
       decision_at: tk.decision_at || '',
       es_presupuesto: tk.entidad_tipo === 'presupuesto',
-      pdf_url: `/api/portal/public/${tk.token}/pdf`,
+      es_taller: tk.entidad_tipo === 'taller_etapa',
+      taller_etapa: resuelto.taller_etapa || null,
+      pdf_url: tk.entidad_tipo === 'taller_etapa' ? '' : `/api/portal/public/${tk.token}/pdf`,
       empresa: {
         nombre_fantasia: emp.nombre_fantasia || emp.razon_social || '',
         razon_social: emp.razon_social || '',
@@ -224,6 +255,46 @@ export class PortalService {
     return { ok: true, decision, decision_at: at, decision_hash: hash };
   }
 
+  /**
+   * Aviso de terminación desde el enlace externo del taller: mismo efecto
+   * que el aviso del portal con usuario, y el aviso queda registrado en el
+   * enlace (decisión, identidad declarada, hash, fecha e IP).
+   */
+  async avisarTaller(token, b = {}, { ip = '' } = {}) {
+    const tk = this._validarToken(token);
+    if (tk.entidad_tipo !== 'taller_etapa') throw badRequest('Este enlace no admite aviso de terminación.');
+    if (tk.decision === 'terminada') throw badRequest('Esta etapa ya avisó su terminación.', 409);
+    const cantidadPresentada = Math.max(0, Number(b.cantidad_presentada ?? b.cantidad_producida) || 0);
+    const cantidadMerma = Math.max(0, Number(b.cantidad_merma) || 0);
+    const cantidadRechazada = Math.max(0, Number(b.cantidad_rechazada) || 0);
+    const notas = String(b.notas || '').trim().slice(0, 1000);
+    const { defaultProduccionService } = await import('../../mrp/services/produccionService.js');
+    const res = defaultProduccionService.avisarEtapaTaller({
+      contactoId: tk.contacto_id,
+      etapaId: tk.entidad_id,
+      b: { cantidad_presentada: cantidadPresentada, cantidad_merma: cantidadMerma, cantidad_rechazada: cantidadRechazada, notas },
+      user: null,
+    });
+    if (res === false) throw badRequest('Etapa no encontrada.', 404);
+    const hash = crypto.createHash('sha256').update(JSON.stringify({
+      etapa_id: tk.entidad_id,
+      cantidad_presentada: cantidadPresentada,
+      cantidad_merma: cantidadMerma,
+      cantidad_rechazada: cantidadRechazada,
+      notas,
+    })).digest('hex');
+    const at = new Date().toISOString();
+    this.portalRepo.update(tk.id, {
+      decision: 'terminada',
+      decision_nombre: String(b.nombre || '').trim().slice(0, 240),
+      decision_email: String(b.email || '').trim().slice(0, 240),
+      decision_hash: hash,
+      decision_at: at,
+      decision_ip: String(ip || '').slice(0, 64),
+    });
+    return { ok: true, decision: 'terminada', decision_at: at, decision_hash: hash };
+  }
+
   async generarPdfPorToken(token) {
     const tk = this._validarToken(token);
     return this.generarPdfDocumento(tk.entidad_tipo, tk.entidad_id, tk.empresa_id);
@@ -236,6 +307,7 @@ export class PortalService {
     const data = resuelto.detalle;
     let spec = null;
     let filename = `Portal_${tk.entidad_tipo}_${tk.entidad_id}.pdf`;
+    if (tk.entidad_tipo === 'taller_etapa') throw badRequest('Este enlace no genera un PDF.');
     if (tk.entidad_tipo === 'venta') {
       const { specVenta, detalleDesdeSnapshotVenta } = await import('../../ventas/print/ventaDeclarativo.js');
       const snap = detalleDesdeSnapshotVenta(data.venta?.snapshot_json, data.venta?.estado);
@@ -287,6 +359,7 @@ export const defaultPortalService = new PortalService();
 export const crearEnlacePortal = (...args) => defaultPortalService.crearEnlace(...args);
 export const getPortalPublico = (...args) => defaultPortalService.getPublico(...args);
 export const decidirPortal = (...args) => defaultPortalService.decidir(...args);
+export const avisarTallerPortal = (...args) => defaultPortalService.avisarTaller(...args);
 export const generarPdfPortal = (...args) => defaultPortalService.generarPdfPorToken(...args);
 export const listarEnlacesPortal = (...args) => defaultPortalService.listarEnlaces(...args);
 export const revocarEnlacePortal = (...args) => defaultPortalService.revocarEnlace(...args);

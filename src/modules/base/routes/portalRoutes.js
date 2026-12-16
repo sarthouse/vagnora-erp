@@ -48,6 +48,9 @@ export const handlePortalRoutes = portalRouter.handler();
 
 export const portalPublicRouter = createRouter()
   .get('/api/portal/public/:token', ({ params }) => defaultPortalService.getPublico(params.token))
+  .post('/api/portal/public/:token/aviso', ({ params, body, req }) => defaultPortalService.avisarTaller(params.token, body || {}, {
+    ip: getClientIp(req),
+  }), { status: 200 })
   .post('/api/portal/public/:token/decision', ({ params, body, req }) => defaultPortalService.decidir(params.token, body || {}, {
     ip: getClientIp(req),
     user_agent: String(req.headers['user-agent'] || '').slice(0, 240),
