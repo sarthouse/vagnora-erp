@@ -346,3 +346,36 @@ test('Fase 4 snapshot: la venta confirmada congela snapshot_json', (t) => {
     assert.equal(snap.lineas[0].descripcion, 'Item libre snapshot');
   });
 });
+
+test('Tesorería Cuentas: una cuenta histórica sin subcuenta recibe la suya al listar', (t) => {
+  cleanupDb();
+  initDb(TEST_DB);
+  t.after(() => cleanupDb());
+
+  runWithDatabase(TEST_DB, () => {
+    // Cuenta creada por fuera del alta normal (semilla/histórica), sin plan contable.
+    const ctaId = cuentasRepo.create({
+      nombre: 'Caja Histórica Sin Subcuenta',
+      tipo: 'efectivo',
+      moneda: 'ARS',
+      cuenta_contable_id: null,
+      saldo_inicial: 0,
+      saldo_actual: 0,
+      activa: 1,
+    });
+
+    const lista1 = tesSvc.listCuentas();
+    const fila = lista1.find(c => Number(c.id) === Number(ctaId));
+    assert.ok(fila, 'la cuenta histórica aparece en el listado');
+    assert.ok(fila.cuenta_contable_id > 0, 'el listado le asigna su subcuenta propia');
+    assert.match(fila.plan_cuenta_codigo || '', /^1\.1\.01\.\d+$/, 'efectivo/caja cuelga de 1\.1\.01 con código visible');
+    assert.equal(fila.plan_cuenta_nombre, 'Caja Histórica Sin Subcuenta');
+
+    const persistida = cuentasRepo.findById(ctaId);
+    assert.equal(Number(persistida.cuenta_contable_id), Number(fila.cuenta_contable_id), 'la asignación queda persistida');
+
+    const lista2 = tesSvc.listCuentas();
+    const fila2 = lista2.find(c => Number(c.id) === Number(ctaId));
+    assert.equal(Number(fila2.cuenta_contable_id), Number(fila.cuenta_contable_id), 'la segunda pasada no crea otra subcuenta');
+  });
+});

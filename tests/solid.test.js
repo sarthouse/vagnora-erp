@@ -480,7 +480,9 @@ test('SOLID (DIP): Finanzas (Cuentas, Cobros, Pagos, Imputacion, ActivoFijo) val
     },
   });
   assert.equal(cuentasSvc.deleteCuenta(1), true);
-  assert.throws(() => cuentasSvc.validateCuentaMetodoLineas(cuentasSvc.cuentaRepo, [{ cuenta_id: 1, metodo: 'Cheque' }]), /solo admite: Efectivo/);
+  assert.throws(() => cuentasSvc.validateCuentaMetodoLineas(cuentasSvc.cuentaRepo, [{ cuenta_id: 1, metodo: 'Cheque' }]), /solo admite: Efectivo, Transferencia, Otro/);
+  cuentasSvc.validateCuentaMetodoLineas(cuentasSvc.cuentaRepo, [{ cuenta_id: 1, metodo: 'Transferencia' }]);
+  cuentasSvc.validateCuentaMetodoLineas(cuentasSvc.cuentaRepo, [{ cuenta_id: 1, metodo: 'Otro' }]);
 
   // CobrosService
   const cobrosSvc = new CobrosService({

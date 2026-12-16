@@ -75,8 +75,8 @@ function resolveDiarioCuenta(cuenta) {
 }
 
 const METODOS_POR_TIPO_CUENTA = {
-  efectivo: ['Efectivo'],
-  caja: ['Efectivo'],
+  efectivo: ['Efectivo', 'Transferencia', 'Otro'],
+  caja: ['Efectivo', 'Transferencia', 'Otro'],
   banco: ['Transferencia', 'Cheque'],
   billetera: ['MercadoPago', 'Transferencia', 'Otro'],
   cheque: ['Cheque'],
@@ -212,6 +212,15 @@ export class CuentasService {
 }
 
   listCuentas() {
+    // Backfill perezoso: las cuentas históricas sin subcuenta propia (semilla
+    // o alta previa a la regla) reciben la suya acá, igual que al crear una
+    // cuenta nueva. Sin esto, el listado muestra la cuenta contable vacía.
+    for (const c of this.cuentaRepo.findAll()) {
+      if (!c.cuenta_contable_id) {
+        const sub = asegurarSubcuentaParaCuenta(c.nombre, c.tipo);
+        if (sub?.id) this.cuentaRepo.update(c.id, { cuenta_contable_id: sub.id });
+      }
+    }
     const cuentas = this.cuentaRepo.query('c')
       .select("c.*, COALESCE(pc.codigo, '') as plan_cuenta_codigo, COALESCE(pc.nombre, '') as plan_cuenta_nombre")
       .leftJoin('plan_cuentas', 'pc', 'pc.id', 'c.cuenta_contable_id')
@@ -222,8 +231,8 @@ export class CuentasService {
       return {
         ...c,
         saldo_actual: this.recalcCuentaSaldo(c.id),
-        plan_cuenta_codigo_efectivo: efectivo?.codigo || '',
-        plan_cuenta_nombre_efectivo: efectivo?.nombre || '',
+        plan_cuenta_codigo_efectivo: efectivo?.codigo || c.plan_cuenta_codigo || '',
+        plan_cuenta_nombre_efectivo: efectivo?.nombre || c.plan_cuenta_nombre || '',
       };
     });
   }

@@ -39,19 +39,27 @@ test('Cartera de Cheques (Fase 1) y validación Caja Efectivo', async (t) => {
       assert.ok(caja, 'Debe existir Caja Efectivo');
       assert.ok(banco, 'Debe existir cuenta Banco');
 
+      // La caja registradora cobra hoy efectivo, transferencia y otro;
+      // MercadoPago sigue reservado a las billeteras.
+      const cobroTransferenciaId = tesSvc.createCobro({
+        fecha: '2026-11-14',
+        lineas: [{ cuenta_id: caja.id, metodo: 'Transferencia', monto: 1000 }],
+      });
+      assert.ok(cobroTransferenciaId > 0);
+
       assert.throws(() => {
         tesSvc.createCobro({
           fecha: '2026-11-14',
-          lineas: [{ cuenta_id: caja.id, metodo: 'Transferencia', monto: 1000 }],
+          lineas: [{ cuenta_id: caja.id, metodo: 'MercadoPago', monto: 1000 }],
         });
-      }, /solo admite: Efectivo/i);
+      }, /solo admite: Efectivo, Transferencia, Otro/i);
 
       assert.throws(() => {
         tesSvc.createPago({
           fecha: '2026-11-14',
           lineas: [{ cuenta_id: caja.id, metodo: 'Cheque', monto: 500 }],
         });
-      }, /solo admite: Efectivo/i);
+      }, /solo admite: Efectivo, Transferencia, Otro/i);
 
       for (const metodoInvalido of ['Efectivo', 'MercadoPago', 'Otro']) {
         assert.throws(() => {

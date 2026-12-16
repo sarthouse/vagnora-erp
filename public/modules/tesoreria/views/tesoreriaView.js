@@ -139,7 +139,11 @@ export async function renderTesoreriaView() {
                 { label: 'Cuenta', render: c => `${esc(c.nombre)}` },
                 { label: 'Tipo', render: c => `<span class="badge badge-muted">${esc(TIPOS_CUENTA_TESORERIA_LABELS[c.tipo] || c.tipo)}</span>` },
                 { label: 'Moneda', render: c => esc(c.moneda || 'ARS') },
-                { label: 'Cuenta Contable', render: c => esc(c.plan_cuenta_codigo ? `${c.plan_cuenta_codigo} — ${c.plan_cuenta_nombre}` : '-') },
+                { label: 'Cuenta Contable', render: c => {
+                  const cod = c.plan_cuenta_codigo || c.plan_cuenta_codigo_efectivo || '';
+                  const nom = c.plan_cuenta_nombre || c.plan_cuenta_nombre_efectivo || '';
+                  return cod ? `<code>${esc(cod)}</code> ${esc(nom)}` : '-';
+                } },
                 {
                   label: 'Saldo Actual',
                   align: 'right',

@@ -414,8 +414,8 @@ export function exportRowsToCSV(headers, rows, filename) {
 }
 
 const METODOS_POR_TIPO_CUENTA = {
-  efectivo: ['Efectivo'],
-  caja: ['Efectivo'],
+  efectivo: ['Efectivo', 'Transferencia', 'Otro'],
+  caja: ['Efectivo', 'Transferencia', 'Otro'],
   banco: ['Transferencia', 'Cheque'],
   billetera: ['MercadoPago', 'Transferencia', 'Otro'],
   cheque: ['Cheque'],
