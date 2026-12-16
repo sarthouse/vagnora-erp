@@ -179,3 +179,23 @@
 ## 2026-12-16 — Portal de terceros por enlace para clientes y proveedores
 
 - · Portal de terceros por token sin login: enlaces vigentes y revocables para comprobantes de venta y compra, órdenes de compra, presupuestos y remitos, con vista pública del documento, descarga de su PDF por la misma ruta pública, registro de accesos, envío del enlace por correo desde la ficha y decisión de aprobación o rechazo del presupuesto con identidad del decisor, huella del contenido y cambio de estado, sin exponer saldos ni otros documentos.
+
+## 2026-12-16 — Inventario: números seriales por unidad (bloque 2)
+
+- · Series por unidad en productos serializables: flag de plantilla, captura obligatoria al recepcionar con unicidad por producto, selección obligatoria al entregar con validación de estado, ubicación y lote, trazabilidad de la serie vendida por línea de venta con su reversa al anular la entrega, reingreso automático de las series de la venta origen al confirmar la nota de crédito, y reversa de recepciones y traslados al anular la operación.
+
+## 2026-12-16 — Vistas: carcasa estandarizada por motor en todas las pantallas (§2 parcial)
+
+- · Ninguna vista no exenta arma su encabezado a mano: las 28 cabeceras manuales de listados y pantallas simples de dashboard, ventas, compras, tesorería, contabilidad, inventario, producción, proyectos, AFIP y base migraron a `mountPageView` conservando ids, acciones y cableado, el motor suma acciones con id y HTML crudo para switchers, y la auditoría de reglas ahora exige motor del engine y prohíbe el encabezado manual en toda vista nueva. Queda pendiente la metadata única de campos por entidad y el estado completo en la URL.
+
+## 2026-12-16 — Vistas: Pedidos declarativo completo y URL de modo y filtros
+
+- · Pedidos migra a `mountEntityView` con búsqueda, filtro de estado y ocultos en la URL y error de carga con reintento, Órdenes y Tareas sincronizan su modo en la URL conservando la persistencia local, y Plantillas lleva rol, tipo, categoría y búsqueda a la URL en cada dibujo.
+
+## 2026-12-16 — Vistas: metadata única, URL de estado y cierre del bloque 2
+
+- · Estándar de vistas completado: Pedidos y Contactos montan con `mountEntityView` con búsqueda, filtros y ocultos en la URL y error de carga con reintento, Órdenes y Tareas sincronizan su modo en la URL, Plantillas, Ventas, Compras y Existencias llevan sus filtros y paginación a la URL, y las etiquetas de Empleado y Producto salen de una definición única de campos consumida por la grilla y por la ficha, sobre la carcasa estandarizada por motor y forzada por auditoría de la tanda anterior.
+
+## 2026-12-16 — Motor PDF: decisiones menores cerradas (bloque 6)
+
+- · Decisiones menores del motor PDF cerradas: la marca de entorno de homologación rige también para el remito con CAI, el nombre de descarga de la venta sigue la convención única por recurso y número, el cliente de impresión propaga la base activa por parámetro en la URL de pestaña nueva, y el correo puede adjuntar un documento generado al vuelo reutilizando el generador declarativo compartido con el portal, quedando el registro de emisiones de reportes como función separada futura, sin acoplar a la generación.
