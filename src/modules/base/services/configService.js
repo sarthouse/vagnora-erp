@@ -79,6 +79,7 @@ function buildEmpresaPayload(b, cur = {}) {
     print_mostrar_logo: b.print_mostrar_logo !== undefined ? (b.print_mostrar_logo ? 1 : 0) : (cur.print_mostrar_logo ?? 1),
     print_modo_economico: b.print_modo_economico !== undefined ? (b.print_modo_economico ? 1 : 0) : (cur.print_modo_economico ?? 0),
     print_pie_comprobante: b.print_pie_comprobante !== undefined ? String(b.print_pie_comprobante) : (cur.print_pie_comprobante ?? ''),
+    usa_presentaciones_ventas: b.usa_presentaciones_ventas !== undefined ? (b.usa_presentaciones_ventas ? 1 : 0) : (cur.usa_presentaciones_ventas ?? 0),
     lct_ultimo_deposito_fecha: b.lct_ultimo_deposito_fecha !== undefined ? String(b.lct_ultimo_deposito_fecha || '') : (cur.lct_ultimo_deposito_fecha ?? ''),
     lct_ultimo_deposito_banco: b.lct_ultimo_deposito_banco !== undefined ? String(b.lct_ultimo_deposito_banco || '') : (cur.lct_ultimo_deposito_banco ?? ''),
     lct_ultimo_deposito_periodo: b.lct_ultimo_deposito_periodo !== undefined ? String(b.lct_ultimo_deposito_periodo || '') : (cur.lct_ultimo_deposito_periodo ?? ''),
@@ -349,20 +350,21 @@ export function deleteVarianteAtributo(atributo) {
   varianteRepo.query().where('atributo', atributo).delete();
 }
 
-export function createEtapa({ nombre, descripcion = '', orden, dias_estimados, costo_unidad, taller_id, plan_cuenta_id, depende_de_id }) {
+export function createEtapa({ nombre, descripcion = '', orden, dias_estimados, costo_unidad, minutos_por_unidad, taller_id, plan_cuenta_id, depende_de_id }) {
   return etapaConfigRepo.create({
     nombre: nombre.trim(),
     descripcion: String(descripcion || '').trim(),
     orden: Number(orden) || 1,
     dias_estimados: Math.max(0, Number(dias_estimados) || 0),
     costo_unidad: Math.max(0, Number(costo_unidad) || 0),
+    minutos_por_unidad: Math.max(0, Number(minutos_por_unidad) || 0),
     taller_id: taller_id ? Number(taller_id) : null,
     plan_cuenta_id: plan_cuenta_id ? Number(plan_cuenta_id) : null,
     depende_de_id: depende_de_id ? Number(depende_de_id) : null,
   });
 }
 
-export function updateEtapa(id, { nombre, descripcion, orden, dias_estimados, costo_unidad, taller_id, plan_cuenta_id, depende_de_id }) {
+export function updateEtapa(id, { nombre, descripcion, orden, dias_estimados, costo_unidad, minutos_por_unidad, taller_id, plan_cuenta_id, depende_de_id }) {
   const existing = etapaConfigRepo.findById(id);
   if (!existing) return false;
   const nextDep = depende_de_id !== undefined
@@ -374,6 +376,7 @@ export function updateEtapa(id, { nombre, descripcion, orden, dias_estimados, co
     orden: orden !== undefined ? Number(orden) : existing.orden,
     dias_estimados: dias_estimados !== undefined ? Math.max(0, Number(dias_estimados)) : existing.dias_estimados,
     costo_unidad: costo_unidad !== undefined ? Math.max(0, Number(costo_unidad) || 0) : (existing.costo_unidad ?? 0),
+    minutos_por_unidad: minutos_por_unidad !== undefined ? Math.max(0, Number(minutos_por_unidad) || 0) : (existing.minutos_por_unidad ?? 0),
     taller_id: taller_id !== undefined ? (taller_id ? Number(taller_id) : null) : (existing.taller_id ?? null),
     plan_cuenta_id: plan_cuenta_id !== undefined ? (plan_cuenta_id ? Number(plan_cuenta_id) : null) : (existing.plan_cuenta_id ?? null),
     depende_de_id: nextDep,

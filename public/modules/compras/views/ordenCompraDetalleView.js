@@ -368,15 +368,26 @@ export async function renderOrdenCompraDetalleView({ id } = {}) {
                 let resolvedPrice = Number(p.costo || p.precio || 0);
                 if (provId) {
                   try {
-                    let res = await api(`/api/producto-proveedores/resolver?contacto_id=${provId}&producto_id=${p.id}&cantidad=${Number(l.cantidad || 1)}&precio_base=${resolvedPrice}`);
+                    let res = await api(`/api/producto-proveedores/resolver?contacto_id=${provId}&producto_id=${p.id}&cantidad=${Number(l.cantidad || 1)}&precio_base=${resolvedPrice}${l.presentacion_id ? `&presentacion_id=${l.presentacion_id}` : ''}`);
                     const minQ = Math.max(1, Number(res?.cantidad_minima || 1));
                     const mult = Math.max(1, Number(res?.multiplo_compra || 1));
                     l._min_compra = minQ;
                     l._multiplo_compra = mult;
-                    const targetQty = normalizeQtyToPurchaseRule(l.cantidad || 1, minQ, mult);
+                    l._presentaciones = res?.presentaciones || [];
+                    if (res?.tarifa_id || res?.presentacion) {
+                      l.presentacion_id = res.presentacion_id;
+                      l.presentacion_denominacion = res.presentacion_denominacion;
+                      l.cantidad_paquete = res.cantidad_paquete;
+                      l.cantidad_paquetes = res.cantidad_paquetes;
+                      l.precio_paquete = res.precio_paquete;
+                    }
+                    const targetQty = (res?.tarifa_id && Number(res.cantidad_normalizada) > 0)
+                      ? Number(res.cantidad_normalizada)
+                      : normalizeQtyToPurchaseRule(l.cantidad || 1, minQ, mult);
                     if (targetQty > Number(l.cantidad || 1)) {
                       l.cantidad = targetQty;
-                      res = await api(`/api/producto-proveedores/resolver?contacto_id=${provId}&producto_id=${p.id}&cantidad=${l.cantidad}&precio_base=${resolvedPrice}`);
+                      res = await api(`/api/producto-proveedores/resolver?contacto_id=${provId}&producto_id=${p.id}&cantidad=${l.cantidad}&precio_base=${resolvedPrice}${l.presentacion_id ? `&presentacion_id=${l.presentacion_id}` : ''}`);
+                      l._presentaciones = res?.presentaciones || l._presentaciones;
                     }
                     if (res && res.origen !== 'costo_catalogo' && res.precio_unitario !== undefined) resolvedPrice = Number(res.precio_unitario);
                     else if (res?.precio_minimo_regla !== null && res?.precio_minimo_regla !== undefined) resolvedPrice = Number(res.precio_minimo_regla);
@@ -401,6 +412,24 @@ export async function renderOrdenCompraDetalleView({ id } = {}) {
               align: 'right',
               editable: () => editable,
               parse: v => Math.max(0, Number(v) || 0),
+            },
+            {
+              key: 'presentacion_id',
+              label: 'Presentación',
+              type: 'select',
+              nowrap: true,
+              editable: () => editable,
+              options: (row) => {
+                const opts = [{ value: '', label: 'Por unidad' }];
+                for (const pr of (row._presentaciones || [])) opts.push({ value: String(pr.id), label: `${pr.denominacion} x${pr.cantidad_paquete}` });
+                if (row.presentacion_id && !(row._presentaciones || []).some(pr => String(pr.id) === String(row.presentacion_id))) {
+                  opts.push({ value: String(row.presentacion_id), label: `${row.presentacion_denominacion || 'Presentación'} x${row.cantidad_paquete || 1}` });
+                }
+                return opts;
+              },
+              getValue: (l) => (l.presentacion_id ? String(l.presentacion_id) : ''),
+              parse: (v) => (v ? Number(v) : null),
+              render: (l) => l.presentacion_denominacion ? esc(l.presentacion_denominacion) : '<span class="muted">Por unidad</span>',
             },
             {
               key: 'udm',
@@ -466,6 +495,26 @@ export async function renderOrdenCompraDetalleView({ id } = {}) {
           ],
           onCellChange: async ({ row, key, value }) => {
             let finalValue = value;
+            if (key === 'presentacion_id') {
+              const provIdPres = formCabecera?.querySelector('[name="proveedor_id"]')?.value || orden.proveedor_id;
+              if (provIdPres && row.producto_id) {
+                try {
+                  const pr = await api(`/api/producto-proveedores/resolver?contacto_id=${provIdPres}&producto_id=${row.producto_id}&cantidad=${Number(row.cantidad || 1)}${value ? `&presentacion_id=${value}` : ''}`);
+                  if (pr && (pr.tarifa_id || pr.presentacion)) {
+                    row._presentaciones = pr.presentaciones || [];
+                    row.cantidad = pr.cantidad_normalizada;
+                    row.precio_unitario = pr.precio_unitario;
+                    row.presentacion_id = pr.presentacion_id;
+                    row.presentacion_denominacion = pr.presentacion_denominacion;
+                    row.cantidad_paquete = pr.cantidad_paquete;
+                    row.cantidad_paquetes = pr.cantidad_paquetes;
+                    row.precio_paquete = pr.precio_paquete;
+                    finalValue = pr.presentacion_id;
+                    toast('Presentación aplicada: cantidad y precio re-resueltos');
+                  }
+                } catch {}
+              }
+            }
             if (key === 'cantidad') {
               const provId = formCabecera?.querySelector('[name="proveedor_id"]')?.value || orden.proveedor_id;
               if (provId && row.producto_id && (!row._min_compra || !row._multiplo_compra)) {

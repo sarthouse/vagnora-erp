@@ -139,6 +139,7 @@ export function mountComprobanteLinesSheet(hostEl, {
   extraColumnsAfterDesc = [],
   onPickProducto,
   onCantidadChange,
+  onPresentacionChange,
   onTotalsChange,
 }) {
   if (!hostEl) return;
@@ -295,6 +296,15 @@ export function mountComprobanteLinesSheet(hostEl, {
       onCellChange: async ({ rowIndex, key }) => {
         const row = lineas[rowIndex];
         if (row) {
+          if (key === 'presentacion_id' && typeof onPresentacionChange === 'function') {
+            const changed = await onPresentacionChange(row, rowIndex);
+            if (changed === 'redraw') {
+              row.subtotal = Number(calcLineNet(row).toFixed(2));
+              onTotalsChange?.(rowIndex);
+              redraw();
+              return;
+            }
+          }
           if (key === 'cantidad' && typeof onCantidadChange === 'function') {
             const changed = await onCantidadChange(row, rowIndex);
             if (changed === 'redraw') {

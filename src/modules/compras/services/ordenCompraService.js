@@ -5,6 +5,7 @@ import { MODELS } from '../../../db/models.js';
 import { getNextNumeroDocumento } from '../../base/services/configService.js';
 import { defaultCompraService } from './compraService.js';
 import { validateLineasImpuestos } from '../../comercial/services/documentoComercialHelper.js';
+import { resolverPrecioCompra } from '../../comercial/services/condicionesComercialesService.js';
 
 export const ocRepo = new BaseRepository({ model: MODELS.ordenes_compra });
 export const ocLineaRepo = new BaseRepository({ model: MODELS.orden_compra_lineas });
@@ -52,6 +53,34 @@ function calcLineaTotalPct(l, impMap) {
     return ids.reduce((s, id) => s + Number(impMap.get(id)?.alicuota || 0), 0);
   }
   return Number(l.alicuota_iva ?? 21);
+}
+
+/** Normalización silenciosa contra la tarifa del proveedor (mínimo, múltiplo y paquetes). */
+function aplicarReglaCompraOC(lineas, proveedorId) {
+  if (!proveedorId || !Array.isArray(lineas)) return lineas;
+  return lineas.map(l => {
+    if (!l?.producto_id) return l;
+    const pr = resolverPrecioCompra({
+      contacto_id: proveedorId,
+      producto_id: l.producto_id,
+      cantidad: Number(l.cantidad) || 0,
+      presentacion_id: l.presentacion_id || null,
+    });
+    if (!pr.tarifa_id && !pr.presentacion) return l;
+    const next = {
+      ...l,
+      cantidad: pr.cantidad_normalizada,
+      presentacion_id: pr.presentacion_id,
+      presentacion_denominacion: pr.presentacion_denominacion,
+      cantidad_paquete: pr.cantidad_paquete,
+      cantidad_paquetes: pr.cantidad_paquetes,
+      precio_paquete: pr.precio_paquete,
+    };
+    if (pr.presentacion && (next.precio_unitario === undefined || next.precio_unitario === null || next.precio_unitario === '' || Number(next.precio_unitario) === 0)) {
+      next.precio_unitario = pr.precio_unitario;
+    }
+    return next;
+  });
 }
 
 function calcTotalEstimado(lineas = [], impMap = null) {
@@ -160,12 +189,18 @@ export class OrdenCompraService {
         udm: String(l.udm || 'unidades').trim(),
         alicuota_iva: ali,
         impuestos_json: JSON.stringify(impIds),
+        presentacion_id: l.presentacion_id ? Number(l.presentacion_id) : null,
+        presentacion_denominacion: String(l.presentacion_denominacion || '').trim(),
+        cantidad_paquete: Math.max(0.0001, Number(l.cantidad_paquete) || 1),
+        cantidad_paquetes: Math.max(0, Number(l.cantidad_paquetes) || 0),
+        precio_paquete: Math.max(0, Number(l.precio_paquete) || 0),
       };
     })
     .filter(l => l.cantidad > 0 || l.producto_id || l.descripcion);
+  const lineasNorm = aplicarReglaCompraOC(lineas, proveedorId);
 
   const estado = b.estado || ESTADOS_OC.BORRADOR;
-  const totalEstimado = calcTotalEstimado(lineas, impMap);
+  const totalEstimado = calcTotalEstimado(lineasNorm, impMap);
 
   return ocRepo.transaction(() => {
     const numero = resolveOcNumero(b.numero);
@@ -183,7 +218,7 @@ export class OrdenCompraService {
     ocRepo.validate(payload);
     const ocId = ocRepo.create(payload, user);
 
-    for (const l of lineas) {
+    for (const l of lineasNorm) {
       ocLineaRepo.create({
         orden_compra_id: ocId,
         ...l,
@@ -210,7 +245,7 @@ export class OrdenCompraService {
 
     if (Array.isArray(b.lineas)) {
       ocLineaRepo.where('orden_compra_id', Number(id)).delete();
-      const nextLineas = b.lineas.map(l => ({
+      const nextLineas = aplicarReglaCompraOC(b.lineas.map(l => ({
         orden_compra_id: Number(id),
         producto_id: l.producto_id ? Number(l.producto_id) : null,
         descripcion: String(l.descripcion || '').trim(),
@@ -219,7 +254,12 @@ export class OrdenCompraService {
         precio_unitario: Math.max(0, Number(l.precio_unitario || 0)),
         udm: String(l.udm || 'unidades').trim(),
         alicuota_iva: Number(l.alicuota_iva ?? 21),
-      }));
+        presentacion_id: l.presentacion_id ? Number(l.presentacion_id) : null,
+        presentacion_denominacion: String(l.presentacion_denominacion || '').trim(),
+        cantidad_paquete: Math.max(0.0001, Number(l.cantidad_paquete) || 1),
+        cantidad_paquetes: Math.max(0, Number(l.cantidad_paquetes) || 0),
+        precio_paquete: Math.max(0, Number(l.precio_paquete) || 0),
+      })), b.proveedor_id !== undefined ? Number(b.proveedor_id) : ex.orden.proveedor_id);
       for (const l of nextLineas) ocLineaRepo.create(l);
       patch.total_estimado = calcTotalEstimado(nextLineas);
     }
@@ -249,8 +289,7 @@ export class OrdenCompraService {
         .reduce((s, imp) => s + Number(imp.alicuota || 0), 0)
     : (hasExplicitImp ? Number(l.alicuota_iva ?? 0) : Number(l.alicuota_iva ?? 21));
   return ocRepo.transaction(() => {
-    const lineaId = ocLineaRepo.create({
-      orden_compra_id: Number(ocId),
+    const lineaBase = aplicarReglaCompraOC([{
       producto_id: l.producto_id ? Number(l.producto_id) : null,
       descripcion: String(l.descripcion || '').trim(),
       cantidad: Math.max(0, Number(l.cantidad || 1)),
@@ -260,6 +299,11 @@ export class OrdenCompraService {
       udm: String(l.udm || 'unidades').trim(),
       alicuota_iva: ali,
       impuestos_json: JSON.stringify(impIds),
+      presentacion_id: l.presentacion_id ? Number(l.presentacion_id) : null,
+    }], ex.orden.proveedor_id)[0];
+    const lineaId = ocLineaRepo.create({
+      orden_compra_id: Number(ocId),
+      ...lineaBase,
     });
     const all = ocLineaRepo.query().where('orden_compra_id', Number(ocId)).all();
     ocRepo.update(ocId, { total_estimado: calcTotalEstimado(all, impMap) }, user);
@@ -296,6 +340,19 @@ export class OrdenCompraService {
         : 0;
     } else if (patch.alicuota_iva !== undefined) {
       upd.alicuota_iva = Number(patch.alicuota_iva ?? 21);
+    }
+
+    if (patch.producto_id !== undefined || patch.cantidad !== undefined || patch.presentacion_id !== undefined) {
+      const merged = aplicarReglaCompraOC([{ ...linea, ...upd }], oc.proveedor_id)[0];
+      upd.cantidad = merged.cantidad;
+      upd.presentacion_id = merged.presentacion_id;
+      upd.presentacion_denominacion = merged.presentacion_denominacion;
+      upd.cantidad_paquete = merged.cantidad_paquete;
+      upd.cantidad_paquetes = merged.cantidad_paquetes;
+      upd.precio_paquete = merged.precio_paquete;
+      if (patch.presentacion_id !== undefined && patch.precio_unitario === undefined && merged.presentacion_id) {
+        upd.precio_unitario = merged.precio_unitario;
+      }
     }
 
     ocLineaRepo.update(lineaId, upd);
@@ -372,6 +429,11 @@ export class OrdenCompraService {
               precio_unitario: puNeto,
               alicuota_iva: Number(l.alicuota_iva ?? 21),
               impuestos_ids: parseImpuestosIds(l.impuestos_json),
+              presentacion_id: l.presentacion_id || null,
+              presentacion_denominacion: l.presentacion_denominacion || '',
+              cantidad_paquete: l.cantidad_paquete || 1,
+              cantidad_paquetes: l.cantidad_paquetes || 0,
+              precio_paquete: l.precio_paquete || 0,
             };
           });
 

@@ -42,6 +42,7 @@ export async function renderConfigView() {
     print_pie_comprobante: empresa.print_pie_comprobante || '',
     print_mostrar_logo: Number(empresa.print_mostrar_logo ?? 1) === 1,
     print_modo_economico: Number(empresa.print_modo_economico ?? 0) === 1,
+    usa_presentaciones_ventas: Number(empresa.usa_presentaciones_ventas ?? 0) === 1,
     lct_ultimo_deposito_periodo: empresa.lct_ultimo_deposito_periodo || '',
     lct_ultimo_deposito_fecha: empresa.lct_ultimo_deposito_fecha || '',
     lct_ultimo_deposito_banco: empresa.lct_ultimo_deposito_banco || '',
@@ -74,6 +75,7 @@ export async function renderConfigView() {
         dias_entrega_defecto: Math.max(1, Number(state.dias_entrega_defecto || 7)),
         print_mostrar_logo: state.print_mostrar_logo ? 1 : 0,
         print_modo_economico: state.print_modo_economico ? 1 : 0,
+        usa_presentaciones_ventas: state.usa_presentaciones_ventas ? 1 : 0,
         smtp_enabled: state.smtp_enabled ? 1 : 0,
         smtp_port: Math.max(1, Math.min(65535, Number(state.smtp_port || 587))),
       };
@@ -216,6 +218,7 @@ export async function renderConfigView() {
                         },
                         { name: 'print_mostrar_logo', label: 'Mostrar logo en PDF', type: 'checkbox' },
                         { name: 'print_modo_economico', label: 'Modo tinta económico', type: 'checkbox' },
+                        { name: 'usa_presentaciones_ventas', label: 'Usar presentaciones en ventas y operaciones de stock', type: 'checkbox' },
                         { name: 'print_pie_comprobante', label: 'Pie fijo en comprobantes', type: 'text', full: true },
                         { name: 'lct_ultimo_deposito_periodo', label: 'Últ. Depósito LCT (Período)', type: 'month' },
                         { name: 'lct_ultimo_deposito_fecha', label: 'Últ. Depósito LCT (Fecha)', type: 'date' },

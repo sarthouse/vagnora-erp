@@ -13,7 +13,8 @@ import { MODELS } from '../../../db/models.js';
 import { registrarMovimientoStock, resolveOrCreateLote, reconciliarReservasStock } from './inventarioService.js';
 import { stockQuantRepo } from './stockQuantHelper.js';
 import { defaultSerialService, parseCodigosSeriales } from './serialService.js';
-import { convertUnitFromDb, resolveNumeroDocumento, resolverCaiVigente } from '../../base/services/configService.js';
+import { convertUnitFromDb, resolveNumeroDocumento, resolverCaiVigente, getEmpresaConfig } from '../../base/services/configService.js';
+import { resolverPresentacionParaProducto, normalizarCantidadCompra } from '../../comercial/services/condicionesComercialesService.js';
 
 export const OP_STOCK_SM = createStateMachine({
   [ESTADOS_OP_STOCK.BORRADOR]: [ESTADOS_OP_STOCK.CONFIRMADO],
@@ -67,20 +68,36 @@ function normalizeAjusteDireccion(val, fallback = 'ingreso') {
 function sanitizeLineas(lineas, { tipo = '', defaultDireccion = 'ingreso' } = {}) {
   if (!Array.isArray(lineas)) return [];
   const isAjuste = tipo === TIPOS_OPERACION_STOCK.AJUSTE;
-  return lineas.map(l => ({
-    producto_id: l.producto_id ? Number(l.producto_id) : null,
-    lote_id: l.lote_id ? Number(l.lote_id) : null,
-    lote: String(l.lote || '').trim(),
-    fecha_vencimiento: String(l.fecha_vencimiento || '').trim(),
-    descripcion: (l.descripcion || '').trim(),
-    direccion: isAjuste ? normalizeAjusteDireccion(l.direccion ?? l.ajuste_dir ?? l.dir, defaultDireccion) : '',
-    cantidad: Number(l.cantidad) || 0,
-    udm: (l.udm || 'unidades').trim(),
-    costo_unitario: Math.max(0, Number(l.costo_unitario) || 0),
-    seriales: parseCodigosSeriales(l),
-    seriales_json: JSON.stringify(parseCodigosSeriales(l)),
-    venta_linea_id: l.venta_linea_id ? Number(l.venta_linea_id) : null,
-  })).filter(l => l.producto_id && l.cantidad > 0);
+  // Presentaciones en operaciones: solo con la opción de empresa encendida.
+  const usaPresentaciones = Number(getEmpresaConfig()?.usa_presentaciones_ventas ?? 0) === 1;
+  const snapVacio = { presentacion_id: null, presentacion_denominacion: '', cantidad_paquete: 1, cantidad_paquetes: 0, precio_paquete: 0 };
+  return lineas.map(l => {
+    let cantidad = Number(l.cantidad) || 0;
+    let snap = snapVacio;
+    if (usaPresentaciones && l.presentacion_id && l.producto_id) {
+      const res = resolverPresentacionParaProducto(l.producto_id, l.presentacion_id, cantidad);
+      if (res) {
+        const paq = Number(res.presentacion.cantidad_paquete) || 1;
+        cantidad = normalizarCantidadCompra(cantidad, { cantidad_paquete: paq });
+        snap = { ...res.snapshot, cantidad_paquetes: Number((cantidad / paq).toFixed(4)) };
+      }
+    }
+    return {
+      producto_id: l.producto_id ? Number(l.producto_id) : null,
+      lote_id: l.lote_id ? Number(l.lote_id) : null,
+      lote: String(l.lote || '').trim(),
+      fecha_vencimiento: String(l.fecha_vencimiento || '').trim(),
+      descripcion: (l.descripcion || '').trim(),
+      direccion: isAjuste ? normalizeAjusteDireccion(l.direccion ?? l.ajuste_dir ?? l.dir, defaultDireccion) : '',
+      cantidad,
+      udm: (l.udm || 'unidades').trim(),
+      costo_unitario: Math.max(0, Number(l.costo_unitario) || 0),
+      seriales: parseCodigosSeriales(l),
+      seriales_json: JSON.stringify(parseCodigosSeriales(l)),
+      venta_linea_id: l.venta_linea_id ? Number(l.venta_linea_id) : null,
+      ...snap,
+    };
+  }).filter(l => l.producto_id && l.cantidad > 0);
 }
 
 function applyOperacionMovements(op, lineas, reverse = false, user = null) {
@@ -535,6 +552,11 @@ export class OperacionStockService {
         costo_unitario: l.costo_unitario || 0,
         seriales_json: l.seriales_json || JSON.stringify(l.seriales || []),
         venta_linea_id: l.venta_linea_id || null,
+        presentacion_id: l.presentacion_id || null,
+        presentacion_denominacion: l.presentacion_denominacion || '',
+        cantidad_paquete: l.cantidad_paquete || 1,
+        cantidad_paquetes: l.cantidad_paquetes || 0,
+        precio_paquete: l.precio_paquete || 0,
       });
       l.id = lineaCreadaId;
     }
@@ -682,6 +704,11 @@ export class OperacionStockService {
                   direccion: dirVal,
                   cantidad: chunk.cantidad,
                   udm: udmBase,
+                  presentacion_id: orig.presentacion_id || null,
+                  presentacion_denominacion: orig.presentacion_denominacion || '',
+                  cantidad_paquete: orig.cantidad_paquete || 1,
+                  cantidad_paquetes: 0,
+                  precio_paquete: orig.precio_paquete || 0,
                 };
                 lineaRepo.create(newLinea);
                 confirmedLines.push({ ...newLinea });
@@ -696,6 +723,7 @@ export class OperacionStockService {
                   direccion: dirVal,
                   cantidad: restoTotal,
                   udm: udmLinea,
+                  ...(orig.presentacion_id ? { presentacion_id: orig.presentacion_id } : {}),
                 });
               }
             }

@@ -35,6 +35,7 @@ const EMPRESA_BASE_FIELDS = {
   print_mostrar_logo: { type: 'INTEGER', notNull: true, default: 1 },
   print_modo_economico: { type: 'INTEGER', notNull: true, default: 0 },
   print_pie_comprobante: { type: 'TEXT', default: '' },
+  usa_presentaciones_ventas: { type: 'INTEGER', notNull: true, default: 0, boolean: true },
   lct_ultimo_deposito_fecha: { type: 'TEXT', default: '' },
   lct_ultimo_deposito_banco: { type: 'TEXT', default: '' },
   lct_ultimo_deposito_periodo: { type: 'TEXT', default: '' },

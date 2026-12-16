@@ -333,7 +333,7 @@ export async function renderOperacionesStockView() {
 
 export async function renderOperacionStockFormView({ mode = 'operacion' } = {}) {
   const root = document.getElementById('app-view');
-  const [ubicaciones, productos, quants, contactos, puntosVenta, nextRemitoSeq, metodosEnvio] = await Promise.all([
+  const [ubicaciones, productos, quants, contactos, puntosVenta, nextRemitoSeq, metodosEnvio, empresaCfg] = await Promise.all([
     api('/api/ubicaciones'),
     api('/api/productos'),
     api('/api/stock-quants'),
@@ -341,7 +341,9 @@ export async function renderOperacionStockFormView({ mode = 'operacion' } = {}) 
     api('/api/puntos-venta'),
     api('/api/secuencias/siguiente?tipo=operacion_stock'),
     api('/api/ventas/envios').catch(loadFailed([])),
+    api('/api/empresa').catch(() => null),
   ]);
+  const usaPresentacionesOps = Number(empresaCfg?.usa_presentaciones_ventas ?? 0) === 1;
   const proveedoresTransporte = (contactos || []).filter(c => Number(c.es_proveedor) === 1);
 
   const internas = ubicaciones.filter(u => u.activa && (u.tipo === 'interna' || u.tipo === 'dedicada'));
@@ -732,11 +734,19 @@ export async function renderOperacionStockFormView({ mode = 'operacion' } = {}) 
               const p = productos.find(pr => String(pr.id) === String(l.producto_id));
               return p ? `<strong>${esc(p.nombre)}</strong>` : '<span class="muted">Seleccionar producto...</span>';
             },
-            onPickItem: (l, raw) => {
+            onPickItem: async (l, raw) => {
               if (!raw) return;
               l.producto_id = String(raw.id);
               l.descripcion = raw.nombre;
               l.udm = raw.udm || 'unidades';
+              l.presentacion_id = null;
+              l.presentacion_denominacion = '';
+              if (usaPresentacionesOps) {
+                try {
+                  const tarifasProv = await api(`/api/producto-proveedores?producto_id=${raw.id}`).catch(() => []);
+                  l._presentaciones = (tarifasProv || []).flatMap(t => t.presentaciones || []);
+                } catch { l._presentaciones = []; }
+              }
             },
           },
           {
@@ -787,6 +797,23 @@ export async function renderOperacionStockFormView({ mode = 'operacion' } = {}) 
               ? '<span class="badge badge-danger">- Egreso</span>'
               : '<span class="badge badge-ok">+ Ingreso</span>',
           }] : []),
+          ...(usaPresentacionesOps ? [{
+            key: 'presentacion_id',
+            label: 'Presentación',
+            type: 'select',
+            nowrap: true,
+            options: (l) => {
+              const opts = [{ value: '', label: 'Por unidad' }];
+              for (const pr of (l._presentaciones || [])) opts.push({ value: String(pr.id), label: `${pr.denominacion} x${pr.cantidad_paquete}` });
+              if (l.presentacion_id && !(l._presentaciones || []).some(pr => String(pr.id) === String(l.presentacion_id))) {
+                opts.push({ value: String(l.presentacion_id), label: `${l.presentacion_denominacion || 'Presentación'} x${l.cantidad_paquete || 1}` });
+              }
+              return opts;
+            },
+            getValue: (l) => (l.presentacion_id ? String(l.presentacion_id) : ''),
+            parse: (v) => (v ? Number(v) : null),
+            render: (l) => l.presentacion_denominacion ? esc(l.presentacion_denominacion) : '<span class="muted">Por unidad</span>',
+          }] : []),
           {
             key: 'cantidad',
             label: 'Cantidad',
@@ -813,7 +840,23 @@ export async function renderOperacionStockFormView({ mode = 'operacion' } = {}) 
           lineas.splice(idx, 1);
           renderLinesSheet();
         },
-        onCellChange: () => {},
+        onCellChange: async ({ row, key }) => {
+          if (key !== 'presentacion_id' || !usaPresentacionesOps || !row.producto_id) return;
+          try {
+            const pr = await api(`/api/producto-proveedor-presentaciones/resolver?producto_id=${row.producto_id}&cantidad=${row.cantidad || 1}${row.presentacion_id ? `&presentacion_id=${row.presentacion_id}` : ''}`);
+            if (!pr?.presentacion) {
+              row.presentacion_id = null; row.presentacion_denominacion = ''; row.cantidad_paquete = 1; row.cantidad_paquetes = 0; row.precio_paquete = 0;
+            } else {
+              row.cantidad = pr.cantidad_normalizada;
+              row.presentacion_id = pr.presentacion_id;
+              row.presentacion_denominacion = pr.presentacion_denominacion;
+              row.cantidad_paquete = pr.cantidad_paquete;
+              row.cantidad_paquetes = pr.cantidad_paquetes;
+              row.precio_paquete = pr.precio_paquete;
+            }
+            renderLinesSheet();
+          } catch {}
+        },
       });
     };
     renderLinesSheet();

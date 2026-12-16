@@ -45,6 +45,36 @@ function sanitizeCompraLineas(lineas, caracter = 'fiscal', tipoComp = 'FA-A') {
   });
 }
 
+/**
+ * Normalización silenciosa contra la tarifa del proveedor: cantidad al
+ * mínimo y múltiplo (y a paquetes enteros si hay presentación), con
+ * snapshot de la presentación en la línea. Las notas de crédito no se
+ * normalizan: conservan la cantidad cargada.
+ */
+function normalizarLineasCompra(lineas, contactoId, { exenta = false } = {}) {
+  if (exenta || !contactoId || !Array.isArray(lineas)) return lineas;
+  return lineas.map(l => {
+    if (!l?.producto_id) return l;
+    const pr = resolverPrecioCompra({
+      contacto_id: contactoId,
+      producto_id: l.producto_id,
+      cantidad: Number(l.cantidad) || 0,
+      presentacion_id: l.presentacion_id || null,
+    });
+    if (!pr.tarifa_id && !pr.presentacion) return l;
+    const next = { ...l, cantidad: pr.cantidad_normalizada };
+    next.presentacion_id = pr.presentacion_id;
+    next.presentacion_denominacion = pr.presentacion_denominacion;
+    next.cantidad_paquete = pr.cantidad_paquete;
+    next.cantidad_paquetes = pr.cantidad_paquetes;
+    next.precio_paquete = pr.precio_paquete;
+    if ((next.precio_unitario === undefined || next.precio_unitario === null || next.precio_unitario === '') && pr.origen !== 'costo_catalogo') {
+      next.precio_unitario = pr.precio_unitario;
+    }
+    return next;
+  });
+}
+
 export class CompraService {
   /**
    * @param {object} [deps]
@@ -238,6 +268,7 @@ export class CompraService {
               contacto_id: contactoId,
               producto_id: next.producto_id,
               cantidad: Number(next.cantidad) || 1,
+              presentacion_id: next.presentacion_id || null,
             });
             next.precio_unitario = pr.precio_unitario;
           }
@@ -249,8 +280,11 @@ export class CompraService {
         return next;
       })
     : [];
-  validateLineasImpuestos(rawLineas, { dominio: DOMINIOS_COMERCIALES.COMPRAS });
-  const lineas = sanitizeCompraLineas(rawLineas, caracter, tipoComprobante);
+  const lineasNormalizadas = normalizarLineasCompra(rawLineas, contactoId, {
+    exenta: claseDocumento === CLASES_DOCUMENTO.NOTA_CREDITO,
+  });
+  validateLineasImpuestos(lineasNormalizadas, { dominio: DOMINIOS_COMERCIALES.COMPRAS });
+  const lineas = sanitizeCompraLineas(lineasNormalizadas, caracter, tipoComprobante);
   const { neto, ivaMonto, alicuotaIva, impuestos, otrosImpuestosMonto, total } = computeDocumentoTotales(
     lineas,
     b.impuestos,
@@ -327,6 +361,11 @@ export class CompraService {
         impuestos_json: l.impuestos_json || '[]',
         iva_monto: l.iva_monto,
         subtotal: l.subtotal,
+        presentacion_id: l.presentacion_id || null,
+        presentacion_denominacion: l.presentacion_denominacion || '',
+        cantidad_paquete: l.cantidad_paquete || 1,
+        cantidad_paquetes: l.cantidad_paquetes || 0,
+        precio_paquete: l.precio_paquete || 0,
       });
     }
     for (const imp of impuestos) {
@@ -411,7 +450,11 @@ export class CompraService {
     ? 'INT'
     : ((b.tipo_comprobante ?? ex.compra.tipo_comprobante ?? defaultTipo).trim() || defaultTipo);
 
-  const lineas = sanitizeCompraLineas(b.lineas !== undefined ? b.lineas : ex.lineas, caracter, tipoComprobante);
+  const lineasOrigen = b.lineas !== undefined ? b.lineas : ex.lineas;
+  const lineasPreNormalizadas = normalizarLineasCompra(lineasOrigen, contactoId, {
+    exenta: claseDocumento === CLASES_DOCUMENTO.NOTA_CREDITO,
+  });
+  const lineas = sanitizeCompraLineas(lineasPreNormalizadas, caracter, tipoComprobante);
   const { neto, ivaMonto, alicuotaIva, impuestos, otrosImpuestosMonto, total } = computeDocumentoTotales(
     lineas,
     b.impuestos !== undefined ? b.impuestos : ex.impuestos,
@@ -474,6 +517,11 @@ export class CompraService {
         impuestos_json: l.impuestos_json || '[]',
         iva_monto: l.iva_monto,
         subtotal: l.subtotal,
+        presentacion_id: l.presentacion_id || null,
+        presentacion_denominacion: l.presentacion_denominacion || '',
+        cantidad_paquete: l.cantidad_paquete || 1,
+        cantidad_paquetes: l.cantidad_paquetes || 0,
+        precio_paquete: l.precio_paquete || 0,
       });
     }
     for (const imp of impuestos) {
@@ -527,6 +575,26 @@ export class CompraService {
     excludeId: id,
   });
 
+  // Normalización silenciosa al confirmar (mínimo, múltiplo y paquetes):
+  // solo reescribe si la cantidad o el snapshot difieren de lo guardado.
+  const lineasNormConfirm = normalizarLineasCompra(ex.lineas, ex.compra.contacto_id, {
+    exenta: ex.compra.clase_documento === CLASES_DOCUMENTO.NOTA_CREDITO,
+  });
+  const difiereConfirm = (lineasNormConfirm || []).some((l, i) =>
+    Math.abs(Number(l.cantidad || 0) - Number(ex.lineas[i]?.cantidad || 0)) > 0.000001
+    || Number(l.presentacion_id || 0) !== Number(ex.lineas[i]?.presentacion_id || 0));
+  let lineasEmit = ex.lineas;
+  let impuestosEmit = ex.impuestos;
+  let totalesConfirm = null;
+  if (difiereConfirm) {
+    lineasEmit = sanitizeCompraLineas(lineasNormConfirm, caracter, ex.compra.tipo_comprobante);
+    totalesConfirm = computeDocumentoTotales(lineasEmit, ex.impuestos, {
+      fallbackNeto: Number(ex.compra.neto) || 0,
+      fallbackAlicuotaIva: ex.compra.alicuota_iva ?? 0,
+    });
+    impuestosEmit = totalesConfirm.impuestos;
+  }
+
   return compraRepo.transaction(() => {
     const fechaFinal = b.fecha || ex.compra.fecha;
     compraRepo.update(id, {
@@ -538,7 +606,54 @@ export class CompraService {
       motivo_ajuste: b.motivo_ajuste !== undefined ? String(b.motivo_ajuste).trim() : (ex.compra.motivo_ajuste || ''),
       revierte_stock: b.revierte_stock !== undefined ? ((Number(b.revierte_stock) === 1 || b.revierte_stock === true) ? 1 : 0) : Number(ex.compra.revierte_stock || 0),
       estado: ESTADOS_COMPRA.CONFIRMADO,
+      ...(totalesConfirm ? {
+        neto: totalesConfirm.neto,
+        alicuota_iva: totalesConfirm.alicuotaIva,
+        iva_monto: totalesConfirm.ivaMonto,
+        otros_impuestos_monto: totalesConfirm.otrosImpuestosMonto,
+        total: totalesConfirm.total,
+      } : {}),
     }, user);
+
+    if (totalesConfirm) {
+      compraLineaRepo.query().where('compra_id', id).delete();
+      compraImpuestoRepo.query().where('compra_id', id).delete();
+      for (const l of lineasEmit) {
+        compraLineaRepo.create({
+          compra_id: id,
+          producto_id: l.producto_id,
+          lote_id: l.lote_id || null,
+          lote: l.lote || '',
+          fecha_vencimiento: l.fecha_vencimiento || '',
+          plan_cuenta_id: l.plan_cuenta_id,
+          descripcion: l.descripcion,
+          cantidad: l.cantidad,
+          udm: l.udm,
+          precio_unitario: l.precio_unitario,
+          descuento_pct: l.descuento_pct || 0,
+          alicuota_iva: l.alicuota_iva,
+          impuestos_json: l.impuestos_json || '[]',
+          iva_monto: l.iva_monto,
+          subtotal: l.subtotal,
+          presentacion_id: l.presentacion_id || null,
+          presentacion_denominacion: l.presentacion_denominacion || '',
+          cantidad_paquete: l.cantidad_paquete || 1,
+          cantidad_paquetes: l.cantidad_paquetes || 0,
+          precio_paquete: l.precio_paquete || 0,
+        });
+      }
+      for (const imp of impuestosEmit) {
+        compraImpuestoRepo.create({
+          compra_id: id,
+          impuesto_id: imp.impuesto_id,
+          nombre: imp.nombre,
+          tipo: imp.tipo,
+          base: imp.base,
+          alicuota: imp.alicuota,
+          monto: imp.monto,
+        });
+      }
+    }
 
     this.registerSubscribers();
     if (ex.compra.clase_documento === CLASES_DOCUMENTO.NOTA_CREDITO && ex.compra.comprobante_origen_id) {
@@ -568,9 +683,14 @@ export class CompraService {
         fecha: fechaFinal,
         motivo_ajuste: b.motivo_ajuste !== undefined ? String(b.motivo_ajuste).trim() : (ex.compra.motivo_ajuste || ''),
         revierte_stock: b.revierte_stock !== undefined ? ((Number(b.revierte_stock) === 1 || b.revierte_stock === true) ? 1 : 0) : Number(ex.compra.revierte_stock || 0),
+        ...(totalesConfirm ? {
+          neto: totalesConfirm.neto,
+          iva_monto: totalesConfirm.ivaMonto,
+          total: totalesConfirm.total,
+        } : {}),
       },
-      impuestos: ex.impuestos,
-      lineas: ex.lineas,
+      impuestos: impuestosEmit,
+      lineas: lineasEmit,
       recibirInmediato: Boolean(b.recibir_inmediato),
       syncCosto: true,
       user,

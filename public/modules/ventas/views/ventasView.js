@@ -480,6 +480,11 @@ export async function renderVentaFormView({ id } = {}) {
     impuestos_ids: parseImpuestosIds(l.impuestos_ids ?? l.impuestos_json),
     alicuota_iva: Number(l.alicuota_iva ?? v.alicuota_iva ?? defaultIva),
     subtotal: Number(l.subtotal) || 0,
+    presentacion_id: l.presentacion_id ? Number(l.presentacion_id) : null,
+    presentacion_denominacion: l.presentacion_denominacion || '',
+    cantidad_paquete: Number(l.cantidad_paquete) || 1,
+    cantidad_paquetes: Number(l.cantidad_paquetes) || 0,
+    precio_paquete: Number(l.precio_paquete) || 0,
   }));
 
   let impuestos = (existing?.impuestos || []).map(imp => ({
@@ -1222,7 +1227,42 @@ export async function renderVentaFormView({ id } = {}) {
           noIva: noIvaNow,
           udmDefault: 'pares',
           unidades,
+          extraColumnsAfterDesc: Number(empresa?.usa_presentaciones_ventas ?? 0) === 1 ? [{
+              key: 'presentacion_id',
+              label: 'Presentación',
+              type: 'select',
+              editable: () => true,
+              options: (l) => {
+                const opts = [{ value: '', label: 'Por unidad' }];
+                for (const pr of (l._presentaciones || [])) opts.push({ value: String(pr.id), label: `${pr.denominacion} x${pr.cantidad_paquete}` });
+                if (l.presentacion_id && !(l._presentaciones || []).some(pr => String(pr.id) === String(l.presentacion_id))) {
+                  opts.push({ value: String(l.presentacion_id), label: `${l.presentacion_denominacion || 'Presentación'} x${l.cantidad_paquete || 1}` });
+                }
+                return opts;
+              },
+              getValue: (l) => (l.presentacion_id ? String(l.presentacion_id) : ''),
+              parse: (v) => (v ? Number(v) : null),
+              render: (l) => l.presentacion_denominacion ? esc(l.presentacion_denominacion) : '<span class="muted">Por unidad</span>',
+            }] : [],
           onTotalsChange: syncTotals,
+          onPresentacionChange: async (l) => {
+            if (!l.producto_id) return false;
+            try {
+              const pr = await api(`/api/producto-proveedor-presentaciones/resolver?producto_id=${l.producto_id}&cantidad=${l.cantidad || 1}${l.presentacion_id ? `&presentacion_id=${l.presentacion_id}` : ''}`);
+              if (!pr?.presentacion) {
+                l.presentacion_id = null; l.presentacion_denominacion = ''; l.cantidad_paquete = 1; l.cantidad_paquetes = 0; l.precio_paquete = 0;
+                return 'redraw';
+              }
+              l.cantidad = pr.cantidad_normalizada;
+              l.presentacion_id = pr.presentacion_id;
+              l.presentacion_denominacion = pr.presentacion_denominacion;
+              l.cantidad_paquete = pr.cantidad_paquete;
+              l.cantidad_paquetes = pr.cantidad_paquetes;
+              l.precio_paquete = pr.precio_paquete;
+              return 'redraw';
+            } catch {}
+            return false;
+          },
           onPickProducto: async (l, p) => {
             l.producto_id = String(p.id);
             l.descripcion = p.nombre;
@@ -1235,6 +1275,10 @@ export async function renderVentaFormView({ id } = {}) {
               if (pr && typeof pr.precio_unitario === 'number') resolvedPrice = pr.precio_unitario;
             } catch {}
             l.precio_unitario = resolvedPrice;
+            try {
+              const tarifasProv = await api(`/api/producto-proveedores?producto_id=${p.id}`).catch(() => []);
+              l._presentaciones = (tarifasProv || []).flatMap(t => t.presentaciones || []);
+            } catch { l._presentaciones = []; }
             l.descuento_pct = Number(l.descuento_pct || 0);
             l.alicuota_iva = Number(p.alicuota_iva ?? defaultIva);
             const prodImpIds = parseImpuestosIds(p.impuestos_venta_ids ?? p.impuestos_venta_json);

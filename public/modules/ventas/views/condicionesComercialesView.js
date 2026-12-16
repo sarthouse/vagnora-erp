@@ -91,6 +91,20 @@ export async function renderCondicionesComercialesView() {
         </div>
         <div id="tarifas-sheet-host"></div>
       </div>
+      <div class="card">
+        <div class="card-header">
+          <div>
+            <h2>Presentaciones por tarifa</h2>
+            <span class="muted text-sm">Paquetes del proveedor: denominación, unidades base por paquete y precio por paquete. La cantidad a comprar se normaliza a paquetes enteros.</span>
+          </div>
+        </div>
+        <div class="card-body">
+          <label><span>Tarifa</span><select id="pres-tarifa-sel" class="form-control">
+            ${(tarifasCompra || []).filter(t => t.id).map(t => `<option value="${t.id}">${esc(t.proveedor_nombre || `#${t.contacto_id}`)} · ${esc(t.producto_nombre || t.plantilla_nombre || '')} · ${esc(fmtMoney(t.precio || 0))}</option>`).join('')}
+          </select></label>
+          <div id="presentaciones-sheet-host" class="mt-md"></div>
+        </div>
+      </div>
     `;
 
     mountPageView(root, {
@@ -490,6 +504,67 @@ export async function renderCondicionesComercialesView() {
           });
         };
         renderTarifasSheet();
+
+        const presSel = root.querySelector('#pres-tarifa-sel');
+        const renderPresentacionesSheet = () => {
+          const host = root.querySelector('#presentaciones-sheet-host');
+          if (!host || !presSel?.value) return;
+          const tarifa = tarifasRows.find(t => String(t.id) === presSel.value);
+          if (!tarifa) return;
+          if (!Array.isArray(tarifa.presentaciones)) tarifa.presentaciones = [];
+          const presRows = tarifa.presentaciones;
+          renderSpreadsheetTable(host, {
+            rows: presRows,
+            compact: true,
+            emptyText: 'Sin presentaciones para esta tarifa.',
+            defaultNewRow: () => ({ denominacion: '', cantidad_paquete: 1, precio_paquete: 0, codigo_proveedor: '' }),
+            onCreateRow: async ({ row }) => {
+              if (!String(row.denominacion || '').trim() || !(Number(row.cantidad_paquete) > 0)) return false;
+              const res = await api(`/api/producto-proveedores/${tarifa.id}/presentaciones`, {
+                method: 'POST',
+                body: {
+                  denominacion: String(row.denominacion).trim(),
+                  cantidad_paquete: Number(row.cantidad_paquete),
+                  precio_paquete: Number(row.precio_paquete || 0),
+                  codigo_proveedor: row.codigo_proveedor || '',
+                },
+              });
+              if (res?.id) row.id = res.id;
+              tarifa.presentaciones.push({ ...row });
+              toast('Presentación agregada');
+              return true;
+            },
+            columns: [
+              { key: 'denominacion', label: 'Denominación', type: 'text', placeholder: 'Caja, pack, rollo...', render: (pr) => esc(pr.denominacion || '-') },
+              { key: 'cantidad_paquete', label: 'Unid. por paquete', type: 'number', step: 0.0001, min: 0.0001, align: 'right', nowrap: true, parse: (v) => Math.max(0.0001, Number(v) || 1) },
+              { key: 'precio_paquete', label: 'Precio por paquete', type: 'number', step: 0.01, min: 0, align: 'right', nowrap: true, parse: (v) => Math.max(0, Number(v) || 0), render: (pr) => `<strong>${fmtMoney(pr.precio_paquete || 0)}</strong>` },
+              { key: 'codigo_proveedor', label: 'Cód. Prov.', type: 'text', render: (pr) => esc(pr.codigo_proveedor || '-') },
+            ],
+            onDeleteRow: async (pr, idx) => {
+              if (pr.id) await api(`/api/producto-proveedor-presentaciones/${pr.id}`, { method: 'DELETE' });
+              presRows.splice(idx, 1);
+              const ix = (tarifa.presentaciones || []).findIndex(x => String(x.id) === String(pr.id));
+              if (ix >= 0) tarifa.presentaciones.splice(ix, 1);
+              toast('Presentación quitada');
+              renderPresentacionesSheet();
+            },
+            onCellChange: async ({ row }) => {
+              if (!row.id) return;
+              await api(`/api/producto-proveedor-presentaciones/${row.id}`, {
+                method: 'PUT',
+                body: {
+                  denominacion: String(row.denominacion || '').trim(),
+                  cantidad_paquete: Number(row.cantidad_paquete || 1),
+                  precio_paquete: Number(row.precio_paquete || 0),
+                  codigo_proveedor: row.codigo_proveedor || '',
+                },
+              });
+              toast('Presentación guardada');
+            },
+          });
+        };
+        presSel?.addEventListener('change', renderPresentacionesSheet);
+        renderPresentacionesSheet();
       },
     });
   }

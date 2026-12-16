@@ -1004,6 +1004,7 @@ export async function renderPlantillaFormView({ id } = {}) {
             codigo_proveedor: '',
             precio: 0,
             cantidad_minima: 1,
+            multiplo_compra: 1,
             lead_time_dias: 0,
           }),
           columns: [
@@ -1056,6 +1057,23 @@ export async function renderPlantillaFormView({ id } = {}) {
               render: (r) => fmtNum(r.cantidad_minima || 1),
             },
             {
+              key: 'multiplo_compra',
+              label: 'Múltiplo',
+              type: 'number',
+              align: 'right',
+              step: 1,
+              min: 1,
+              render: (r) => fmtNum(r.multiplo_compra || 1),
+            },
+            {
+              key: 'presentaciones',
+              label: 'Presentaciones',
+              type: 'readonly',
+              render: (r) => (r.presentaciones || []).length
+                ? r.presentaciones.map(pr => `<div>${esc(pr.denominacion)} x${esc(pr.cantidad_paquete)}: ${fmtMoney(pr.precio_paquete || 0)}</div>`).join('')
+                : '<span class="muted">-</span>',
+            },
+            {
               key: 'lead_time_dias',
               label: 'Plazo (días)',
               type: 'number',
@@ -1082,6 +1100,7 @@ export async function renderPlantillaFormView({ id } = {}) {
                   codigo_proveedor: row.codigo_proveedor || '',
                   precio: Number(row.precio || 0),
                   cantidad_minima: Math.max(1, Number(row.cantidad_minima || 1)),
+                  multiplo_compra: Math.max(1, Number(row.multiplo_compra || 1)),
                   lead_time_dias: Math.max(0, Number(row.lead_time_dias || 0)),
                 },
               });
@@ -1105,6 +1124,7 @@ export async function renderPlantillaFormView({ id } = {}) {
                   codigo_proveedor: row.codigo_proveedor || '',
                   precio: Number(row.precio || 0),
                   cantidad_minima: Math.max(1, Number(row.cantidad_minima || 1)),
+                  multiplo_compra: Math.max(1, Number(row.multiplo_compra || 1)),
                   lead_time_dias: Math.max(0, Number(row.lead_time_dias || 0)),
                 },
               });

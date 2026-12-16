@@ -152,7 +152,30 @@ const router = createRouter()
     producto_id: query.get('producto_id') ? Number(query.get('producto_id')) : null,
     cantidad: query.get('cantidad') ? Number(query.get('cantidad')) : 1,
     precio_base: query.get('precio_base') !== null ? Number(query.get('precio_base')) : null,
-  }));
+    presentacion_id: query.get('presentacion_id') ? Number(query.get('presentacion_id')) : null,
+    auto_presentacion: query.get('auto_presentacion') === '1',
+  }))
+  .get('/api/producto-proveedor-presentaciones/resolver', ({ query }) => {
+    const res = condSvc.resolverPresentacionParaProducto(
+      query.get('producto_id') ? Number(query.get('producto_id')) : null,
+      query.get('presentacion_id') ? Number(query.get('presentacion_id')) : null,
+      query.get('cantidad') ? Number(query.get('cantidad')) : 0,
+    );
+    if (!res) return { presentacion: null, presentacion_id: null, presentacion_denominacion: '', cantidad_paquete: 1, cantidad_paquetes: 0, precio_paquete: 0 };
+    const paq = Number(res.presentacion.cantidad_paquete) || 1;
+    const cantNorm = condSvc.normalizarCantidadCompra(query.get('cantidad') ? Number(query.get('cantidad')) : 0, { cantidad_paquete: paq });
+    return {
+      presentacion: res.presentacion,
+      tarifa_id: res.tarifa.id,
+      ...res.snapshot,
+      cantidad_normalizada: cantNorm,
+      cantidad_paquetes: Number((cantNorm / paq).toFixed(4)),
+    };
+  })
+  .get('/api/producto-proveedores/:id/presentaciones', ({ params }) => condSvc.listPresentacionesPorTarifa(Number(params.id)))
+  .post('/api/producto-proveedores/:id/presentaciones', ({ params, body }) => ({ id: condSvc.createPresentacionProveedor({ ...(body || {}), producto_proveedor_id: Number(params.id) }) }))
+  .put('/api/producto-proveedor-presentaciones/:id', ({ params, body }) => { orNotFound(condSvc.updatePresentacionProveedor(Number(params.id), body || {}), 'Presentación no encontrada'); return { ok: true }; })
+  .del('/api/producto-proveedor-presentaciones/:id', ({ params }) => { orNotFound(condSvc.deletePresentacionProveedor(Number(params.id)), 'Presentación no encontrada'); return { ok: true }; });
 
 mountCrud(router, '/api/terminos-pago', {
   list: (query) => condSvc.listTerminosPago({ solo_activos: query.get('solo_activos') === '1' }),

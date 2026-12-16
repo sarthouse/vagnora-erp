@@ -20,7 +20,7 @@ import { getFacturaImputado, quitarImputacionesAutomaticas } from '../../tesorer
 import { validateComprobanteFiscal, resolveNotaTipoFromOrigen, extractLetraComprobante, normalizeMoneda } from '../../afip/services/fiscalRules.js';
 import { resolveTipoCambio } from '../../contabilidad/services/contabilidadAvanzadaService.js';
 import { incrementarUsoCupon } from './comercialReglasService.js';
-import { calcularFechaVencimiento, getContactoCondiciones, resolverPrecioLista } from '../../comercial/services/condicionesComercialesService.js';
+import { calcularFechaVencimiento, getContactoCondiciones, resolverPrecioLista, resolverPresentacionParaProducto, normalizarCantidadCompra } from '../../comercial/services/condicionesComercialesService.js';
 import { sanitizeDocumentoLineas, computeDocumentoTotales, validateLineasImpuestos, assertNumeroDocumentoLibre } from '../../comercial/services/documentoComercialHelper.js';
 import { registerDomainSubscribers } from '../../domainEvents.js';
 import {
@@ -50,6 +50,27 @@ const empresaRepo = new BaseRepository({ model: MODELS.empresa_config });
 const diarioRepo = new BaseRepository({ model: MODELS.diarios });
 const puntoVentaRepo = new BaseRepository({ model: MODELS.puntos_venta });
 const cobroRepo = new BaseRepository({ model: MODELS.cobros });
+
+/**
+ * Presentaciones en ventas: opción apagada por empresa por defecto. Apagada,
+ * se descarta cualquier snapshot entrante y vender se comporta como siempre;
+ * encendida, la cantidad se normaliza a paquetes enteros y queda snapshot.
+ */
+function aplicarPresentacionesVenta(lineas) {
+  if (!Array.isArray(lineas)) return lineas;
+  const usa = Number(getEmpresaConfig()?.usa_presentaciones_ventas ?? 0) === 1;
+  const vacio = { presentacion_id: null, presentacion_denominacion: '', cantidad_paquete: 1, cantidad_paquetes: 0, precio_paquete: 0 };
+  return lineas.map(l => {
+    if (!l?.presentacion_id && !l?.presentacion_denominacion) return l;
+    if (!usa) return { ...l, ...vacio };
+    if (!l.producto_id) return { ...l, ...vacio };
+    const res = resolverPresentacionParaProducto(l.producto_id, l.presentacion_id, Number(l.cantidad) || 0);
+    if (!res) return { ...l, ...vacio };
+    const paq = Number(res.presentacion.cantidad_paquete) || 1;
+    const cantNorm = normalizarCantidadCompra(Number(l.cantidad) || 0, { cantidad_paquete: paq });
+    return { ...l, ...res.snapshot, cantidad: cantNorm, cantidad_paquetes: Number((cantNorm / paq).toFixed(4)) };
+  });
+}
 
 function sanitizeVentaLineas(lineas, caracter = 'fiscal', tipoComp = 'FA-B') {
   return sanitizeDocumentoLineas(lineas, {
@@ -348,7 +369,7 @@ export class VentaService {
         return l;
       })
     : [];
-  const lineas = sanitizeVentaLineas(rawLineas, caracter, tipoComprobante);
+  const lineas = sanitizeVentaLineas(aplicarPresentacionesVenta(rawLineas), caracter, tipoComprobante);
   const { neto, ivaMonto, alicuotaIva, impuestos, otrosImpuestosMonto, total } = computeDocumentoTotales(
     lineas,
     b.impuestos,
@@ -441,6 +462,11 @@ export class VentaService {
         impuestos_json: l.impuestos_json || '[]',
         iva_monto: l.iva_monto,
         subtotal: l.subtotal,
+        presentacion_id: l.presentacion_id || null,
+        presentacion_denominacion: l.presentacion_denominacion || '',
+        cantidad_paquete: l.cantidad_paquete || 1,
+        cantidad_paquetes: l.cantidad_paquetes || 0,
+        precio_paquete: l.precio_paquete || 0,
       });
     }
     for (const imp of impuestos) {
@@ -540,7 +566,7 @@ export class VentaService {
   const tipoComprobante = caracter === 'interno'
     ? (b.tipo_comprobante || prev.tipo_comprobante || defaultIntComp)
     : (b.tipo_comprobante !== undefined ? b.tipo_comprobante : (prev.tipo_comprobante || 'FA-B'));
-  const lineas = b.lineas !== undefined ? sanitizeVentaLineas(b.lineas, caracter, tipoComprobante) : prevLineas;
+  const lineas = b.lineas !== undefined ? sanitizeVentaLineas(aplicarPresentacionesVenta(b.lineas), caracter, tipoComprobante) : prevLineas;
   const { neto, ivaMonto, alicuotaIva, impuestos, otrosImpuestosMonto, total } = computeDocumentoTotales(
     lineas,
     b.impuestos !== undefined ? b.impuestos : ex.impuestos,
@@ -633,6 +659,11 @@ export class VentaService {
           impuestos_json: l.impuestos_json || '[]',
           iva_monto: l.iva_monto,
           subtotal: l.subtotal,
+          presentacion_id: l.presentacion_id || null,
+          presentacion_denominacion: l.presentacion_denominacion || '',
+          cantidad_paquete: l.cantidad_paquete || 1,
+          cantidad_paquetes: l.cantidad_paquetes || 0,
+          precio_paquete: l.precio_paquete || 0,
         });
       }
     }

@@ -423,6 +423,11 @@ export async function renderCompraFormView({ id } = {}) {
     impuestos_ids: parseImpuestosIds(l.impuestos_ids ?? l.impuestos_json),
     alicuota_iva: Number(l.alicuota_iva ?? defaultIva),
     subtotal: Number(l.subtotal) || 0,
+    presentacion_id: l.presentacion_id ? Number(l.presentacion_id) : null,
+    presentacion_denominacion: l.presentacion_denominacion || '',
+    cantidad_paquete: Number(l.cantidad_paquete) || 1,
+    cantidad_paquetes: Number(l.cantidad_paquetes) || 0,
+    precio_paquete: Number(l.precio_paquete) || 0,
   }));
 
   let impuestos = (existing?.impuestos || []).map(imp => ({
@@ -893,8 +898,46 @@ export async function renderCompraFormView({ id } = {}) {
             unidades,
             extraColumnsAfterDesc: [
               { key: 'plan_cuenta_id', label: 'Cuenta Gasto', type: 'select', editable: () => editable, options: cuentaOpts, parse: v => (v ? Number(v) : '') },
+              {
+              key: 'presentacion_id',
+              label: 'Presentación',
+              type: 'select',
+              editable: () => editable,
+              options: (l) => {
+                const opts = [{ value: '', label: 'Por unidad' }];
+                for (const pr of (l._presentaciones || [])) opts.push({ value: String(pr.id), label: `${pr.denominacion} x${pr.cantidad_paquete}` });
+                if (l.presentacion_id && !(l._presentaciones || []).some(pr => String(pr.id) === String(l.presentacion_id))) {
+                  opts.push({ value: String(l.presentacion_id), label: `${l.presentacion_denominacion || 'Presentación'} x${l.cantidad_paquete || 1}` });
+                }
+                return opts;
+              },
+              getValue: (l) => (l.presentacion_id ? String(l.presentacion_id) : ''),
+              parse: (v) => (v ? Number(v) : null),
+              render: (l) => l.presentacion_denominacion ? esc(l.presentacion_denominacion) : '<span class="muted">Por unidad</span>',
+            },
             ],
             onTotalsChange: syncTotals,
+            onPresentacionChange: async (l) => {
+              if (!proveedorId || !l.producto_id) return false;
+              try {
+                const p = prodMap.get(String(l.producto_id));
+                const baseC = Number(p?.costo || p?.precio || l.precio_unitario || 0);
+                const pr = await api(`/api/producto-proveedores/resolver?contacto_id=${proveedorId}&producto_id=${l.producto_id}&cantidad=${l.cantidad || 1}&precio_base=${baseC}${l.presentacion_id ? `&presentacion_id=${l.presentacion_id}` : ''}`);
+                if (!pr) return false;
+                l._presentaciones = pr.presentaciones || [];
+                if (pr.tarifa_id || pr.presentacion) {
+                  l.cantidad = pr.cantidad_normalizada;
+                  l.precio_unitario = pr.precio_unitario;
+                  l.presentacion_id = pr.presentacion_id;
+                  l.presentacion_denominacion = pr.presentacion_denominacion;
+                  l.cantidad_paquete = pr.cantidad_paquete;
+                  l.cantidad_paquetes = pr.cantidad_paquetes;
+                  l.precio_paquete = pr.precio_paquete;
+                  return 'redraw';
+                }
+              } catch {}
+              return false;
+            },
             onCantidadChange: async (l) => {
               const minQ = Math.max(1, Number(l._min_compra || 1));
               const mult = Math.max(1, Number(l._multiplo_compra || 1));
@@ -913,10 +956,22 @@ export async function renderCompraFormView({ id } = {}) {
                 try {
                   const p = prodMap.get(String(l.producto_id));
                   const baseC = Number(p?.costo || p?.precio || l.precio_unitario || 0);
-                  const pr = await api(`/api/producto-proveedores/resolver?contacto_id=${proveedorId}&producto_id=${l.producto_id}&cantidad=${l.cantidad || 1}&precio_base=${baseC}`);
+                  const pr = await api(`/api/producto-proveedores/resolver?contacto_id=${proveedorId}&producto_id=${l.producto_id}&cantidad=${l.cantidad || 1}&precio_base=${baseC}${l.presentacion_id ? `&presentacion_id=${l.presentacion_id}` : ''}`);
                   if (pr && pr.origen !== 'costo_catalogo' && typeof pr.precio_unitario === 'number') {
                     l.precio_unitario = pr.precio_unitario;
                     adjusted = true;
+                  }
+                  if (pr && (pr.tarifa_id || pr.presentacion)) {
+                    l._presentaciones = pr.presentaciones || [];
+                    if (Number(pr.cantidad_normalizada) > 0 && Number(pr.cantidad_normalizada) !== Number(l.cantidad)) {
+                      l.cantidad = pr.cantidad_normalizada;
+                      adjusted = true;
+                    }
+                    l.presentacion_id = pr.presentacion_id;
+                    l.presentacion_denominacion = pr.presentacion_denominacion;
+                    l.cantidad_paquete = pr.cantidad_paquete;
+                    l.cantidad_paquetes = pr.cantidad_paquetes;
+                    l.precio_paquete = pr.precio_paquete;
                   }
                 } catch {}
               }
@@ -929,15 +984,26 @@ export async function renderCompraFormView({ id } = {}) {
               let resolvedCosto = Number(p.costo || p.precio || 0);
               try {
                 if (proveedorId) {
-                  let pr = await api(`/api/producto-proveedores/resolver?contacto_id=${proveedorId}&producto_id=${p.id}&cantidad=${l.cantidad || 1}&precio_base=${resolvedCosto}`);
+                  let pr = await api(`/api/producto-proveedores/resolver?contacto_id=${proveedorId}&producto_id=${p.id}&cantidad=${l.cantidad || 1}&precio_base=${resolvedCosto}${l.presentacion_id ? `&presentacion_id=${l.presentacion_id}` : ''}`);
                   const minQ = Math.max(1, Number(pr?.cantidad_minima || 1));
                   const mult = Math.max(1, Number(pr?.multiplo_compra || 1));
                   l._min_compra = minQ;
                   l._multiplo_compra = mult;
-                  const targetQty = normalizeQtyToPurchaseRule(l.cantidad || 1, minQ, mult);
+                  l._presentaciones = pr?.presentaciones || [];
+                  if (pr?.tarifa_id || pr?.presentacion) {
+                    l.presentacion_id = pr.presentacion_id;
+                    l.presentacion_denominacion = pr.presentacion_denominacion;
+                    l.cantidad_paquete = pr.cantidad_paquete;
+                    l.cantidad_paquetes = pr.cantidad_paquetes;
+                    l.precio_paquete = pr.precio_paquete;
+                  }
+                  const targetQty = (pr?.tarifa_id && Number(pr.cantidad_normalizada) > 0)
+                    ? Number(pr.cantidad_normalizada)
+                    : normalizeQtyToPurchaseRule(l.cantidad || 1, minQ, mult);
                   if (targetQty > Number(l.cantidad || 1)) {
                     l.cantidad = targetQty;
-                    pr = await api(`/api/producto-proveedores/resolver?contacto_id=${proveedorId}&producto_id=${p.id}&cantidad=${l.cantidad}&precio_base=${resolvedCosto}`);
+                    pr = await api(`/api/producto-proveedores/resolver?contacto_id=${proveedorId}&producto_id=${p.id}&cantidad=${l.cantidad}&precio_base=${resolvedCosto}${l.presentacion_id ? `&presentacion_id=${l.presentacion_id}` : ''}`);
+                    l._presentaciones = pr?.presentaciones || l._presentaciones;
                   }
                   if (pr && pr.origen !== 'costo_catalogo' && typeof pr.precio_unitario === 'number') resolvedCosto = pr.precio_unitario;
                   else if (pr?.precio_minimo_regla !== null && pr?.precio_minimo_regla !== undefined) resolvedCosto = Number(pr.precio_minimo_regla);

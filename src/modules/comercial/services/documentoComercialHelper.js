@@ -103,6 +103,11 @@ export function sanitizeDocumentoLineas(lineas, {
       alicuota_iva,
       impuestos_ids: impIds,
       impuestos_json: JSON.stringify(impIds),
+      presentacion_id: l.presentacion_id ? Number(l.presentacion_id) : null,
+      presentacion_denominacion: String(l.presentacion_denominacion || '').trim(),
+      cantidad_paquete: Math.max(0.0001, Number(l.cantidad_paquete) || 1),
+      cantidad_paquetes: Math.max(0, Number(l.cantidad_paquetes) || 0),
+      precio_paquete: Math.max(0, Number(l.precio_paquete) || 0),
       iva_monto,
       subtotal: subtotalNeto,
     };

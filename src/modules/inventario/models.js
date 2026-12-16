@@ -258,6 +258,11 @@ export const INVENTARIO_MODELS = {
       costo_unitario: { type: 'REAL', notNull: true, default: 0, min: 0 },
       seriales_json: { type: 'TEXT', notNull: true, default: '[]' },
       venta_linea_id: { type: 'INTEGER' },
+      presentacion_id: { type: 'INTEGER', references: 'producto_proveedor_presentaciones(id)', onDelete: 'SET NULL' },
+      presentacion_denominacion: { type: 'TEXT', default: '' },
+      cantidad_paquete: { type: 'REAL', notNull: true, default: 1 },
+      cantidad_paquetes: { type: 'REAL', notNull: true, default: 0 },
+      precio_paquete: { type: 'REAL', notNull: true, default: 0 },
     },
   },
 

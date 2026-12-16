@@ -7,6 +7,7 @@ export const metodoPagoRepo = new BaseRepository({ model: MODELS.metodos_pago, d
 export const listaPrecioRepo = new BaseRepository({ model: MODELS.listas_precios, defaultOrder: 'es_default DESC, nombre ASC' });
 export const listaPrecioItemRepo = new BaseRepository({ model: MODELS.lista_precio_items, defaultOrder: 'id ASC' });
 export const productoProveedorRepo = new BaseRepository({ model: MODELS.producto_proveedores, defaultOrder: 'prioridad ASC, id ASC' });
+export const productoProveedorPresentacionRepo = new BaseRepository({ model: MODELS.producto_proveedor_presentaciones, defaultOrder: 'prioridad ASC, cantidad_paquete ASC, id ASC' });
 const productoRepo = new BaseRepository({ model: MODELS.productos });
 const contactoRepo = new BaseRepository({ model: MODELS.contactos });
 
@@ -399,6 +400,151 @@ function parseProductoIdsJson(raw, fallbackProductoId = null) {
   return ids;
 }
 
+// ── Presentaciones por tarifa de proveedor (paquetes) ─────────────────────────
+
+function sanitizePresentacionInput(b = {}) {
+  const denominacion = String(b.denominacion || '').trim();
+  const cantidadPaquete = Number(b.cantidad_paquete);
+  if (!denominacion) throw new Error('La denominación de la presentación es obligatoria');
+  if (!(cantidadPaquete > 0)) throw new Error('La cantidad por paquete debe ser mayor a cero');
+  return {
+    denominacion,
+    cantidad_paquete: Number(cantidadPaquete.toFixed(4)),
+    precio_paquete: Math.max(0, Number(b.precio_paquete) || 0),
+    codigo_proveedor: String(b.codigo_proveedor || '').trim(),
+    prioridad: Math.max(1, Math.round(Number(b.prioridad) || 1)),
+    activo: b.activo === false || b.activo === 0 ? 0 : 1,
+  };
+}
+
+export function listPresentacionesPorTarifa(tarifaId) {
+  const id = Number(tarifaId);
+  if (!id) return [];
+  return productoProveedorPresentacionRepo.query()
+    .where('producto_proveedor_id', id)
+    .orderBy('prioridad', 'ASC')
+    .orderBy('cantidad_paquete', 'ASC')
+    .orderBy('id', 'ASC')
+    .all();
+}
+
+export function createPresentacionProveedor(b = {}) {
+  const tarifaId = Number(b.producto_proveedor_id || 0);
+  if (!tarifaId || !productoProveedorRepo.findById(tarifaId)) throw new Error('La tarifa indicada no existe');
+  return productoProveedorPresentacionRepo.create({
+    producto_proveedor_id: tarifaId,
+    ...sanitizePresentacionInput(b),
+  });
+}
+
+export function updatePresentacionProveedor(id, b = {}) {
+  const existing = productoProveedorPresentacionRepo.findById(Number(id));
+  if (!existing) return false;
+  productoProveedorPresentacionRepo.update(Number(id), {
+    denominacion: b.denominacion !== undefined ? String(b.denominacion || '').trim() || existing.denominacion : existing.denominacion,
+    cantidad_paquete: b.cantidad_paquete !== undefined ? Math.max(0.0001, Number(b.cantidad_paquete) || existing.cantidad_paquete) : existing.cantidad_paquete,
+    precio_paquete: b.precio_paquete !== undefined ? Math.max(0, Number(b.precio_paquete) || 0) : existing.precio_paquete,
+    codigo_proveedor: b.codigo_proveedor !== undefined ? String(b.codigo_proveedor || '').trim() : (existing.codigo_proveedor || ''),
+    prioridad: b.prioridad !== undefined ? Math.max(1, Math.round(Number(b.prioridad) || 1)) : existing.prioridad,
+    activo: b.activo !== undefined ? (b.activo === false || b.activo === 0 ? 0 : 1) : existing.activo,
+  });
+  return true;
+}
+
+export function deletePresentacionProveedor(id) {
+  return productoProveedorPresentacionRepo.delete(Number(id));
+}
+
+function replacePresentacionesDeTarifa(tarifaId, presentaciones = []) {
+  productoProveedorPresentacionRepo.query().where('producto_proveedor_id', Number(tarifaId)).delete();
+  for (const pres of presentaciones) {
+    productoProveedorPresentacionRepo.create({
+      producto_proveedor_id: Number(tarifaId),
+      ...sanitizePresentacionInput(pres),
+    });
+  }
+}
+
+/**
+ * Normaliza una cantidad de compra (unidades base) al mínimo de la tarifa,
+ * a su múltiplo y, si hay presentación elegida, a paquetes enteros.
+ */
+export function normalizarCantidadCompra(cantidad, { cantidad_minima = 1, multiplo_compra = 1, cantidad_paquete = 1 } = {}) {
+  let q = Math.max(0, Number(cantidad) || 0);
+  if (q <= 0) return 0;
+  const min = Math.max(0, Number(cantidad_minima) || 0);
+  const mult = Math.max(1, Number(multiplo_compra) || 1);
+  const paq = Math.max(1, Number(cantidad_paquete) || 1);
+  q = Math.max(q, min);
+  const esEntero = (n) => Math.abs(n - Math.round(n)) < 1e-9;
+  if (paq > 1 && mult > 1 && esEntero(paq) && esEntero(mult)) {
+    const gcd = (a, b) => (b === 0 ? a : gcd(b, a % b));
+    const paso = (paq * mult) / gcd(Math.round(paq), Math.round(mult));
+    q = Math.ceil(q / paso) * paso;
+  } else if (paq > 1) {
+    q = Math.ceil(q / paq) * paq;
+  } else if (mult > 1) {
+    q = Math.ceil(q / mult) * mult;
+  }
+  return Number(q.toFixed(4));
+}
+
+/** Presentación automática para generadores: menor precio por unidad entre las alcanzables. */
+export function elegirPresentacionAutomatica(presentaciones = [], cantidadObjetivo = 1) {
+  const activas = (presentaciones || []).filter(pr => Number(pr.activo ?? 1) !== 0 && Number(pr.cantidad_paquete) > 0);
+  if (!activas.length) return null;
+  const objetivo = Math.max(0, Number(cantidadObjetivo) || 0);
+  const menorPaquete = Math.min(...activas.map(pr => Number(pr.cantidad_paquete)));
+  const alcanzables = activas.filter(pr => Number(pr.cantidad_paquete) <= Math.max(objetivo, menorPaquete));
+  const ratio = (pr) => {
+    const pp = Number(pr.precio_paquete) || 0;
+    return pp > 0 ? pp / Number(pr.cantidad_paquete) : Number.POSITIVE_INFINITY;
+  };
+  return [...alcanzables].sort((a, b) =>
+    (ratio(a) - ratio(b))
+    || (Number(b.cantidad_paquete) - Number(a.cantidad_paquete))
+    || (Number(a.prioridad || 1) - Number(b.prioridad || 1))
+    || (Number(a.id) - Number(b.id)),
+  )[0] || null;
+}
+
+/** Snapshot de presentación para una línea: denominación, factor y precio de paquete. */
+export function snapshotPresentacion(presentacion, cantidadBase = 0) {
+  if (!presentacion) {
+    return { presentacion_id: null, presentacion_denominacion: '', cantidad_paquete: 1, cantidad_paquetes: 0, precio_paquete: 0 };
+  }
+  const paq = Math.max(0.0001, Number(presentacion.cantidad_paquete) || 1);
+  return {
+    presentacion_id: Number(presentacion.id),
+    presentacion_denominacion: String(presentacion.denominacion || ''),
+    cantidad_paquete: Number(paq.toFixed(4)),
+    cantidad_paquetes: Number((Math.max(0, Number(cantidadBase) || 0) / paq).toFixed(4)),
+    precio_paquete: Math.max(0, Number(presentacion.precio_paquete) || 0),
+  };
+}
+
+/**
+ * Resuelve una presentación suelta para un producto (ventas y operaciones de
+ * stock, solo si la empresa lo habilita): busca la presentación en las
+ * tarifas activas que aplican al producto.
+ */
+export function resolverPresentacionParaProducto(producto_id, presentacion_id, cantidad = 0) {
+  const presId = Number(presentacion_id || 0);
+  const prodId = Number(producto_id || 0);
+  if (!presId || !prodId) return null;
+  const pres = productoProveedorPresentacionRepo.findById(presId);
+  if (!pres || Number(pres.activo ?? 1) === 0) return null;
+  const tarifa = productoProveedorRepo.findById(pres.producto_proveedor_id);
+  if (!tarifa || Number(tarifa.activo ?? 1) === 0) return null;
+  const prod = productoRepo.query().select('id', 'plantilla_id').where('id', prodId).get();
+  if (!prod) return null;
+  const ids = parseProductoIdsJson(tarifa.producto_ids_json, tarifa.producto_id);
+  const aplica = ids.includes(prodId)
+    || (prod.plantilla_id && Number(tarifa.plantilla_id) === Number(prod.plantilla_id) && ids.length === 0);
+  if (!aplica) return null;
+  return { presentacion: pres, tarifa, snapshot: snapshotPresentacion(pres, cantidad) };
+}
+
 export function listProductoProveedores({ plantilla_id = null, producto_id = null, contacto_id = null } = {}) {
   const qb = productoProveedorRepo.query('pp')
     .select(
@@ -418,7 +564,7 @@ export function listProductoProveedores({ plantilla_id = null, producto_id = nul
   if (contacto_id) qb.where('pp.contacto_id', Number(contacto_id));
   let rows = qb.all().map(r => {
     const ids = parseProductoIdsJson(r.producto_ids_json, r.producto_id);
-    return { ...r, producto_ids: ids };
+    return { ...r, producto_ids: ids, presentaciones: listPresentacionesPorTarifa(r.id) };
   });
   if (producto_id) {
     const pid = Number(producto_id);
@@ -446,19 +592,23 @@ export function createProductoProveedor(b = {}) {
     const p = productoRepo.query().select('plantilla_id').where('id', productoIds[0]).get();
     plantillaId = p?.plantilla_id || null;
   }
-  return productoProveedorRepo.create({
-    plantilla_id: plantillaId,
-    producto_id: productoId,
-    producto_ids_json: JSON.stringify(productoIds),
-    contacto_id: contactoId,
-    codigo_proveedor: String(b.codigo_proveedor || '').trim(),
-    precio: Math.max(0, Number(b.precio) || 0),
-    moneda: String(b.moneda || 'ARS').trim().toUpperCase(),
-    cantidad_minima: Math.max(0, Number(b.cantidad_minima) || 1),
-    multiplo_compra: Math.max(1, Number(b.multiplo_compra) || 1),
-    lead_time_dias: Math.max(0, Math.round(Number(b.lead_time_dias) || 0)),
-    prioridad: Math.max(1, Math.round(Number(b.prioridad) || 1)),
-    activo: b.activo === false || b.activo === 0 ? 0 : 1,
+  return productoProveedorRepo.transaction(() => {
+    const id = productoProveedorRepo.create({
+      plantilla_id: plantillaId,
+      producto_id: productoId,
+      producto_ids_json: JSON.stringify(productoIds),
+      contacto_id: contactoId,
+      codigo_proveedor: String(b.codigo_proveedor || '').trim(),
+      precio: Math.max(0, Number(b.precio) || 0),
+      moneda: String(b.moneda || 'ARS').trim().toUpperCase(),
+      cantidad_minima: Math.max(0, Number(b.cantidad_minima) || 1),
+      multiplo_compra: Math.max(1, Number(b.multiplo_compra) || 1),
+      lead_time_dias: Math.max(0, Math.round(Number(b.lead_time_dias) || 0)),
+      prioridad: Math.max(1, Math.round(Number(b.prioridad) || 1)),
+      activo: b.activo === false || b.activo === 0 ? 0 : 1,
+    });
+    if (Array.isArray(b.presentaciones)) replacePresentacionesDeTarifa(id, b.presentaciones);
+    return id;
   });
 }
 
@@ -492,6 +642,7 @@ export function updateProductoProveedor(id, b = {}) {
     prioridad: b.prioridad !== undefined ? Math.max(1, Math.round(Number(b.prioridad) || 1)) : existing.prioridad,
     activo: b.activo !== undefined ? (b.activo === false || b.activo === 0 ? 0 : 1) : existing.activo,
   });
+  if (Array.isArray(b.presentaciones)) replacePresentacionesDeTarifa(Number(id), b.presentaciones);
   return true;
 }
 
@@ -499,7 +650,7 @@ export function deleteProductoProveedor(id) {
   return productoProveedorRepo.delete(id);
 }
 
-export function resolverPrecioCompra({ contacto_id = null, producto_id = null, cantidad = 1, precio_base = null } = {}) {
+export function resolverPrecioCompra({ contacto_id = null, producto_id = null, cantidad = 1, precio_base = null, presentacion_id = null, auto_presentacion = false } = {}) {
   const prod = producto_id
     ? productoRepo.query().select('id', 'plantilla_id', 'costo').where('id', Number(producto_id)).get()
     : null;
@@ -531,18 +682,57 @@ export function resolverPrecioCompra({ contacto_id = null, producto_id = null, c
 
     regla = aplicables.find(matchVariant) || aplicables.find(matchPlantilla) || null;
     reglaMinima = regla || todas.find(matchVariant) || todas.find(matchPlantilla) || null;
+
+    // Presentación explícita: manda la tarifa dueña, aunque la escala por
+    // cantidad mínima apunte a otra fila de la misma tarifa madre.
+    if (presentacion_id) {
+      for (const t of todas) {
+        if (listPresentacionesPorTarifa(t.id).some(pr => Number(pr.id) === Number(presentacion_id) && Number(pr.activo ?? 1) !== 0)) {
+          regla = t;
+          break;
+        }
+      }
+    }
   }
 
   const reglaMeta = regla || reglaMinima;
+  const presentaciones = reglaMeta
+    ? listPresentacionesPorTarifa(reglaMeta.id).filter(pr => Number(pr.activo ?? 1) !== 0)
+    : [];
+  let elegida = null;
+  if (presentacion_id && presentaciones.length) {
+    elegida = presentaciones.find(pr => Number(pr.id) === Number(presentacion_id)) || null;
+  }
+  if (!elegida && auto_presentacion && presentaciones.length) {
+    elegida = elegirPresentacionAutomatica(presentaciones, Math.max(qty, Number(reglaMeta?.cantidad_minima || 1)));
+  }
+  const cantidadMinima = reglaMeta ? Math.max(1, Number(reglaMeta.cantidad_minima || 1)) : 1;
+  const multiploCompra = reglaMeta ? Math.max(1, Number(reglaMeta.multiplo_compra || 1)) : 1;
+  const cantidadNormalizada = normalizarCantidadCompra(qty, {
+    cantidad_minima: cantidadMinima,
+    multiplo_compra: multiploCompra,
+    cantidad_paquete: elegida ? Number(elegida.cantidad_paquete) : 1,
+  });
+  let precioUnitario = regla ? Number(Number(regla.precio || 0).toFixed(2)) : Number(base.toFixed(2));
+  if (elegida) {
+    const paq = Math.max(0.0001, Number(elegida.cantidad_paquete) || 1);
+    precioUnitario = Number((Number(elegida.precio_paquete || 0) / paq).toFixed(4));
+  }
+  const snap = snapshotPresentacion(elegida, cantidadNormalizada);
   return {
     precio_base: Number(base.toFixed(2)),
-    precio_unitario: regla ? Number(Number(regla.precio || 0).toFixed(2)) : Number(base.toFixed(2)),
+    precio_unitario: precioUnitario,
     precio_minimo_regla: reglaMinima ? Number(Number(reglaMinima.precio || 0).toFixed(2)) : null,
-    cantidad_minima: reglaMeta ? Math.max(1, Number(reglaMeta.cantidad_minima || 1)) : 1,
-    multiplo_compra: reglaMeta ? Math.max(1, Number(reglaMeta.multiplo_compra || 1)) : 1,
+    cantidad_minima: cantidadMinima,
+    multiplo_compra: multiploCompra,
+    cantidad_normalizada: cantidadNormalizada,
     moneda: reglaMeta?.moneda || 'ARS',
     lead_time_dias: reglaMeta ? Number(reglaMeta.lead_time_dias || 0) : 0,
     codigo_proveedor: reglaMeta?.codigo_proveedor || '',
+    tarifa_id: reglaMeta?.id || null,
+    presentacion: elegida ? { ...elegida } : null,
+    presentaciones,
+    ...snap,
     origen: regla ? (regla.producto_id ? 'tarifa_variante' : 'tarifa_plantilla') : 'costo_catalogo',
   };
 }

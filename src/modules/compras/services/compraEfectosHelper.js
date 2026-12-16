@@ -18,6 +18,32 @@ export function getPlantillaForProducto(productoId) {
     .get();
 }
 
+function getUdmProducto(productoId) {
+  return productoRepo.query('p')
+    .select('pt.udm')
+    .innerJoin('v_plantillas', 'pt', 'pt.id', 'p.plantilla_id')
+    .where('p.id', Number(productoId))
+    .get()?.udm || null;
+}
+
+/**
+ * Costo por unidad base de una línea de compra: con snapshot de
+ * presentación, el precio se deriva del paquete (precio_paquete /
+ * cantidad_paquete); sin snapshot, es el precio unitario de la línea.
+ * En ambos casos se divide por el factor de la UDM de la línea contra
+ * la UDM base del producto.
+ */
+export function costoBaseDeLineaCompra(l) {
+  const udmProd = getUdmProducto(l.producto_id) || l.udm || 'unidades';
+  const factor = convertUnitFromDb(1, l.udm || udmProd, udmProd);
+  let precioPorUnidadLinea = Number(l.precio_unitario || 0);
+  const paq = Number(l.cantidad_paquete || 0);
+  if (l.presentacion_id && paq > 0 && Number(l.precio_paquete || 0) > 0) {
+    precioPorUnidadLinea = Number(l.precio_paquete) / paq;
+  }
+  return factor > 0 ? Number((precioPorUnidadLinea / factor).toFixed(4)) : precioPorUnidadLinea;
+}
+
 export function createCompraOperacion(compra, lineas, recibirInmediato = false, user = null) {
   const stockLines = (lineas || []).filter(l => {
     if (!l.producto_id || l.cantidad <= 0) return false;
@@ -41,20 +67,28 @@ export function createCompraOperacion(compra, lineas, recibirInmediato = false, 
     estado: recibirInmediato ? ESTADOS_OP_STOCK.CONFIRMADO : ESTADOS_OP_STOCK.BORRADOR,
     motivo: `${isNC ? 'Devolución NC' : 'Recepción'} ${compra.numero || `Compra #${compra.id}`}`,
     lineas: stockLines.map(l => {
-      const udmProd = getPlantillaForProducto(l.producto_id)?.udm || l.udm || 'unidades';
-      const factor = convertUnitFromDb(1, l.udm || udmProd, udmProd);
+      // Con presentación, la cantidad que ingresa a stock sale del snapshot:
+      // paquetes comprados por unidades base de cada paquete.
+      const paq = Number(l.cantidad_paquete || 0);
+      const paquetes = Number(l.cantidad_paquetes || 0);
+      const cantidadBase = (l.presentacion_id && paq > 0 && paquetes > 0)
+        ? Number((paquetes * paq).toFixed(4))
+        : l.cantidad;
       return {
         producto_id: l.producto_id,
         descripcion: l.descripcion,
-        cantidad: l.cantidad,
+        cantidad: cantidadBase,
         udm: l.udm,
         lote_id: l.lote_id || null,
         lote: l.lote || '',
         fecha_vencimiento: l.fecha_vencimiento || '',
+        presentacion_id: l.presentacion_id || null,
+        presentacion_denominacion: l.presentacion_denominacion || '',
+        cantidad_paquete: l.cantidad_paquete || 1,
+        cantidad_paquetes: l.cantidad_paquetes || 0,
+        precio_paquete: l.precio_paquete || 0,
         // Costo por unidad base (UDM del producto) para valuación de lote/CMV.
-        costo_unitario: factor > 0
-          ? Number((Number(l.precio_unitario || 0) / factor).toFixed(4))
-          : Number(l.precio_unitario || 0),
+        costo_unitario: costoBaseDeLineaCompra(l),
       };
     }),
   }, user);
@@ -85,7 +119,8 @@ export function anularEfectosCompra({ id, asientoId = null, user = null }) {
 export function syncUltimoCostoProductos(lineas, { compraId = null, numero = '', user = null } = {}) {
   for (const l of lineas || []) {
     const pid = Number(l.producto_id || 0);
-    const costo = Number(l.precio_unitario || 0);
+    // Último costo por unidad base: nunca el precio por paquete.
+    const costo = pid > 0 ? costoBaseDeLineaCompra(l) : Number(l.precio_unitario || 0);
     if (pid > 0 && costo > 0) {
       const prev = productoRepo.findById(pid);
       if (prev) {

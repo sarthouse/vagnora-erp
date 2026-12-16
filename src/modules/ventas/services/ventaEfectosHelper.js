@@ -128,21 +128,28 @@ export function dispararAbastecimientoVenta(venta, lineas, user = null) {
         if (pp?.contacto_id) provId = Number(pp.contacto_id);
       }
       if (!provId) continue;
-      const cantComprar = Math.max(faltante, Number(prod.minimo_compra) || 0);
+      const cantBase = Math.max(faltante, Number(prod.minimo_compra) || 0);
       const resuelto = resolverPrecioCompra({
         contacto_id: provId,
         producto_id: prod.id,
-        cantidad: cantComprar,
+        cantidad: cantBase,
         precio_base: Number(prod.costo || prod.precio) || 0,
+        auto_presentacion: true,
       });
+      const cantComprar = (resuelto.tarifa_id || resuelto.presentacion) ? resuelto.cantidad_normalizada : cantBase;
       if (!comprasPorProveedor.has(provId)) comprasPorProveedor.set(provId, []);
       comprasPorProveedor.get(provId).push({
         producto_id: prod.id,
         descripcion: prod.nombre,
-        cantidad: Number(cantComprar.toFixed(2)),
+        cantidad: Number(cantComprar.toFixed(4)),
         udm: prod.udm || 'unidades',
         precio_unitario: Number(resuelto.precio_unitario || prod.costo || prod.precio) || 0,
         alicuota_iva: Number(prod.alicuota_iva ?? 21),
+        presentacion_id: resuelto.presentacion_id || null,
+        presentacion_denominacion: resuelto.presentacion_denominacion || '',
+        cantidad_paquete: resuelto.cantidad_paquete || 1,
+        cantidad_paquetes: resuelto.cantidad_paquetes || 0,
+        precio_paquete: resuelto.precio_paquete || 0,
       });
     }
   }
