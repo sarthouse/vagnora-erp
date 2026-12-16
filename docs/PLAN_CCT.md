@@ -2,7 +2,7 @@
 
 > Desarrollo del ítem 4 de [`ROADMAP_Y_SPECS_PENDIENTES.md`](ROADMAP_Y_SPECS_PENDIENTES.md). Este plan aterriza el alcance acordado contra el estado real del código.
 
-> **Estado:** fases 1–5 implementadas (modelo + backfill, servicio CCT, integración en legajo/contrato/liquidación/LSU, adjunto del texto homologado y presupuestos/facturación de horas de proyecto con tarifa CCT). Pendiente: fase 6 (retiro del texto libre).
+> **Estado:** fases 1–6 implementadas (modelo + backfill, servicio CCT, integración en legajo/contrato/liquidación/LSU, adjunto del texto homologado, presupuestos/facturación de horas de proyecto con tarifa CCT y retiro del texto libre).
 
 ## 0. Estado actual (punto de partida)
 
@@ -44,7 +44,7 @@ Backfill idempotente en `runPostSchemaMigrations` (mismo patrón que el mapeo de
 
 - Adjuntos con `entidad_tipo = 'convenio_cct'` e `entidad_id = convenio.id` (el sistema genérico actual, sin tabla nueva).
 - Desde la ficha del convenio: subir/ver el **texto homologado** (PDF) en el visor de Archivos; cada nueva vigencia sube su archivo y queda versionado por la vigencia del convenio.
-- Los modos Lista/Mosaicos/Detalle de Archivos (§5 del roadmap) son **opcionales** para esta fase: con la lista y el visor actuales alcanza.
+- Los modos Lista/Mosaicos/Detalle de Archivos son **opcionales** para esta fase: con la lista y el visor actuales alcanza.
 
 ## 5. Integración Proyectos
 

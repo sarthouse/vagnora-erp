@@ -68,8 +68,6 @@ export async function renderNominaView({ section, defaultTab = 'liquidaciones' }
               nombre: '',
               cuil: '',
               fecha_ingreso: new Date().toISOString().slice(0, 10),
-              convenio_cct: 'CCT Calzado (UTICRA)',
-              categoria_laboral: 'Oficial',
               sector: 'Producción',
               cbu: '',
               sueldo_basico: 0,
@@ -101,8 +99,6 @@ export async function renderNominaView({ section, defaultTab = 'liquidaciones' }
               { key: 'nombre', label: 'Nombre', type: 'text', render: e => (e.nombre ? `<a href="/rrhh/empleados/${e.id}" data-link class="link-primary">${esc(e.nombre)}</a>` : '<span class="muted">Nuevo...</span>') },
               { key: 'cuil', label: 'CUIL', type: 'text', nowrap: true },
               { key: 'fecha_ingreso', label: 'Ingreso', type: 'date', render: e => fmtDate(e.fecha_ingreso) },
-              { key: 'convenio_cct', label: 'CCT', type: 'text' },
-              { key: 'categoria_laboral', label: 'Categoría', type: 'text' },
               {
                 key: 'sector',
                 label: 'Sector',

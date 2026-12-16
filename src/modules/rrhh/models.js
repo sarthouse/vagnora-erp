@@ -15,9 +15,7 @@ export const RRHH_MODELS = {
       condicion_afip: { type: 'TEXT', notNull: true, default: '01' },
       actividad_afip: { type: 'TEXT', notNull: true, default: '049' },
       obra_social_codigo: { type: 'TEXT', notNull: true, default: '104309' },
-      convenio_cct: { type: 'TEXT', default: 'CCT Calzado (UTICRA)' },
       convenio_cct_id: { type: 'INTEGER', references: 'convenios_cct(id)', onDelete: 'SET NULL' },
-      categoria_laboral: { type: 'TEXT', default: 'Oficial' },
       categoria_cct_id: { type: 'INTEGER', references: 'cct_categorias(id)', onDelete: 'SET NULL' },
       puesto: { type: 'TEXT', default: '' },
       sector: {
@@ -83,9 +81,7 @@ export const RRHH_MODELS = {
         enum: ['Indeterminado', 'Plazo Fijo', 'Eventual', 'Tiempo Parcial', 'Pasantía'],
       },
       modalidad_contrato_afip: { type: 'TEXT', notNull: true, default: '008' },
-      convenio_cct: { type: 'TEXT', default: 'CCT Calzado (UTICRA)' },
       convenio_cct_id: { type: 'INTEGER', references: 'convenios_cct(id)', onDelete: 'SET NULL' },
-      categoria_laboral: { type: 'TEXT', default: 'Oficial' },
       categoria_cct_id: { type: 'INTEGER', references: 'cct_categorias(id)', onDelete: 'SET NULL' },
       puesto: { type: 'TEXT', default: '' },
       sector: {

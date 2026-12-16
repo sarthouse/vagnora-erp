@@ -134,7 +134,7 @@ export function exportarLiquidacionLsdTxt(liquidacionId) {
       cuilDigits,
       '0',
       '00',
-      (r.convenio_cct_id || (r.convenio_cct && !String(r.convenio_cct).toLowerCase().includes('fuera'))) ? '1' : '0',
+      r.convenio_cct_id ? '1' : '0',
       '1',
       '0',
       '1',

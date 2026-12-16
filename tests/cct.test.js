@@ -24,21 +24,17 @@ const adjuntoRepo = new BaseRepository({ model: MODELS.adjuntos });
 
 test('CCT: el backfill crea convenio/categorias desde los textos y enlaza las FKs (idempotente)', async () => {
   await withIsolatedDb(() => {
-    const empId = empleadoRepo.create({
-      legajo: 'LEG-CCT-1',
-      nombre: 'Ana',
-      apellido: 'CCT',
-      convenio_cct: 'CCT Calzado (UTICRA)',
-      categoria_laboral: 'Oficial',
-      sueldo_basico: 500000,
-    });
-    contratoRepo.create({
-      empleado_id: empId,
-      fecha_inicio: '2026-01-01',
-      convenio_cct: 'CCT Calzado (UTICRA)',
-      categoria_laboral: 'Oficial',
-      sueldo_basico: 480000,
-    });
+    // Base legada simulada: las columnas de texto ya no están en el modelo
+    db.exec("ALTER TABLE empleados ADD COLUMN convenio_cct TEXT DEFAULT ''");
+    db.exec("ALTER TABLE empleados ADD COLUMN categoria_laboral TEXT DEFAULT ''");
+    db.exec("ALTER TABLE empleado_contratos ADD COLUMN convenio_cct TEXT DEFAULT ''");
+    db.exec("ALTER TABLE empleado_contratos ADD COLUMN categoria_laboral TEXT DEFAULT ''");
+    const empId = Number(db.prepare(
+      "INSERT INTO empleados (legajo, nombre, apellido, convenio_cct, categoria_laboral, sueldo_basico) VALUES (?, ?, ?, ?, ?, ?)",
+    ).run('LEG-CCT-1', 'Ana', 'CCT', 'CCT Calzado (UTICRA)', 'Oficial', 500000).lastInsertRowid);
+    db.prepare(
+      "INSERT INTO empleado_contratos (empleado_id, fecha_inicio, convenio_cct, categoria_laboral, sueldo_basico) VALUES (?, ?, ?, ?, ?)",
+    ).run(empId, '2026-01-01', 'CCT Calzado (UTICRA)', 'Oficial', 480000);
 
     const linked1 = backfillCctDesdeTextos(db);
     assert.ok(linked1 >= 2, `se esperaban enlaces, hubo ${linked1}`);
@@ -95,16 +91,15 @@ test('CCT: el contrato no puede pactar un basico por debajo de la escala y la li
     const empId = empleadoRepo.create({
       nombre: 'Luis',
       apellido: 'CCT',
-      convenio_cct: 'CCT Calzado (UTICRA)',
       convenio_cct_id: conv.id,
-      categoria_laboral: 'Oficial',
       categoria_cct_id: catNueva.id,
       sueldo_basico: 0,
       activo: 1,
     });
     const emp = empleadoRepo.findById(empId);
-    assert.equal(emp.convenio_cct, 'CCT Calzado (UTICRA)');
-    assert.equal(emp.categoria_laboral, 'Oficial');
+    assert.equal(Number(emp.convenio_cct_id), Number(conv.id));
+    assert.equal(Number(emp.categoria_cct_id), Number(catNueva.id));
+    assert.equal(emp.convenio_cct, undefined, 'el texto libre ya no forma parte del modelo');
 
     assert.throws(() => nominaSvc.createContrato({
       empleado_id: empId,

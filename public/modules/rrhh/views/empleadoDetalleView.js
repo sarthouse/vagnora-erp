@@ -86,12 +86,13 @@ export async function renderEmpleadoDetalleView(params = {}) {
     };
 
     let empImagenUrl = emp.imagen_url || '';
+    const categoriaEmpNombre = (conveniosCct || []).flatMap(cv => (cv.categorias || [])).find(ct => Number(ct.id) === Number(emp.categoria_cct_id))?.nombre || '';
 
     mountViewSchema(root, {
       entity: 'empleados',
       breadcrumb: { href: '/rrhh/empleados', label: 'Padrón de Empleados' },
       title: `${nombreCompleto}${emp.legajo ? ` (${emp.legajo})` : ''}`,
-      subtitle: `${emp.puesto || emp.categoria_laboral || 'Empleado'} · ${emp.sector} · CUIL: ${emp.cuil || 'Sin informar'} · Básico: ${fmtMoney(emp.sueldo_basico || 0)}`,
+      subtitle: `${emp.puesto || categoriaEmpNombre || 'Empleado'} · ${emp.sector} · CUIL: ${emp.cuil || 'Sin informar'} · Básico: ${fmtMoney(emp.sueldo_basico || 0)}`,
       badge: `<span class="badge ${Number(emp.activo) !== 0 ? 'badge-ok' : 'badge-muted'}">${Number(emp.activo) !== 0 ? 'Activo' : 'Inactivo'}</span>`,
       statusbar: {
         actions: [

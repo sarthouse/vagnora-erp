@@ -330,7 +330,7 @@ export function backfillCctDesdeTextos(db) {
   const hasTable = (name) => db.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name = ?").get(name);
   if (!hasTable('convenios_cct') || !hasTable('cct_categorias') || !hasTable('empleados')) return 0;
   const colsEmp = new Set(db.prepare('PRAGMA table_info(empleados)').all().map(c => c.name));
-  if (!colsEmp.has('convenio_cct_id')) return 0;
+  if (!colsEmp.has('convenio_cct_id') || !colsEmp.has('convenio_cct') || !colsEmp.has('categoria_laboral')) return 0;
 
   const mkCodigo = (nombre) => {
     const paren = String(nombre || '').match(/\(([^)]+)\)/);

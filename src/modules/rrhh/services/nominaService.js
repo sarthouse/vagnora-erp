@@ -262,15 +262,9 @@ export class NominaService {
     condicion_afip: String(b.condicion_afip || '01').trim(),
     actividad_afip: String(b.actividad_afip || '049').trim(),
     obra_social_codigo: String(b.obra_social_codigo || '104309').trim(),
-    convenio_cct: (b.convenio_cct_id || b.categoria_cct_id)
-      ? this._resolverNombresCct({ convenio_id: b.convenio_cct_id, categoria_id: b.categoria_cct_id }).convenio_cct
-      : String(b.convenio_cct || 'CCT Calzado (UTICRA)').trim(),
     convenio_cct_id: (b.convenio_cct_id || b.categoria_cct_id)
       ? this._resolverNombresCct({ convenio_id: b.convenio_cct_id, categoria_id: b.categoria_cct_id }).convenio_cct_id
       : null,
-    categoria_laboral: (b.convenio_cct_id || b.categoria_cct_id)
-      ? this._resolverNombresCct({ convenio_id: b.convenio_cct_id, categoria_id: b.categoria_cct_id }).categoria_laboral
-      : String(b.categoria_laboral || 'Oficial').trim(),
     categoria_cct_id: (b.convenio_cct_id || b.categoria_cct_id)
       ? this._resolverNombresCct({ convenio_id: b.convenio_cct_id, categoria_id: b.categoria_cct_id }).categoria_cct_id
       : null,
@@ -303,7 +297,7 @@ export class NominaService {
   const strFields = [
     'legajo', 'nombre', 'apellido', 'fecha_ingreso', 'fecha_egreso',
     'modalidad_contrato_afip', 'situacion_revista_afip', 'condicion_afip',
-    'actividad_afip', 'obra_social_codigo', 'convenio_cct', 'categoria_laboral',
+    'actividad_afip', 'obra_social_codigo',
     'puesto', 'sector', 'observaciones', 'notas',
   ];
   for (const k of strFields) {
@@ -319,8 +313,6 @@ export class NominaService {
     const nombres = this._resolverNombresCct({ convenio_id: convFinal, categoria_id: catFinal });
     patch.convenio_cct_id = nombres.convenio_cct_id;
     patch.categoria_cct_id = nombres.categoria_cct_id;
-    if (nombres.convenio_cct) patch.convenio_cct = nombres.convenio_cct;
-    if (nombres.categoria_laboral) patch.categoria_laboral = nombres.categoria_laboral;
   }
   {
     const catFinal = patch.categoria_cct_id !== undefined ? patch.categoria_cct_id : ex.categoria_cct_id;
@@ -715,9 +707,8 @@ export class NominaService {
       'e.condicion_afip',
       'e.actividad_afip',
       'e.obra_social_codigo',
-      'e.convenio_cct',
       'e.convenio_cct_id',
-      'e.categoria_laboral',
+      'e.categoria_cct_id',
       'e.puesto',
       'e.sector',
       'e.obra_social_adherentes',
@@ -746,6 +737,9 @@ export class NominaService {
     lineasByRecibo.get(l.recibo_id).push(l);
   }
   for (const r of recibos) {
+    const nombresCctRecibo = this._resolverNombresCct({ convenio_id: r.convenio_cct_id, categoria_id: r.categoria_cct_id });
+    r.convenio_cct = nombresCctRecibo.convenio_cct;
+    r.categoria_laboral = nombresCctRecibo.categoria_laboral;
     r.lineas = lineasByRecibo.get(r.id) || [];
     r.nombre_completo = [r.empleado_apellido, r.empleado_nombre].filter(Boolean).join(', ') || r.empleado_nombre;
   }
@@ -1262,9 +1256,7 @@ export class NominaService {
     this.empleadoRepo.update(Number(empId), {
       sueldo_basico: Number(contrato.sueldo_basico || 0),
       modalidad_contrato_afip: contrato.modalidad_contrato_afip || '008',
-      convenio_cct: contrato.convenio_cct || '',
       convenio_cct_id: contrato.convenio_cct_id || null,
-      categoria_laboral: contrato.categoria_laboral || '',
       categoria_cct_id: contrato.categoria_cct_id || null,
       puesto: contrato.puesto || '',
       sector: contrato.sector || 'Producción',
@@ -1296,9 +1288,7 @@ export class NominaService {
       empleado_id: empId,
       tipo_contrato: b.tipo_contrato || TIPOS_CONTRATO_LCT.INDETERMINADO,
       modalidad_contrato_afip: String(b.modalidad_contrato_afip || emp.modalidad_contrato_afip || '008').trim(),
-      convenio_cct: nombresCctContrato.convenio_cct || String(b.convenio_cct ?? emp.convenio_cct ?? '').trim(),
       convenio_cct_id: nombresCctContrato.convenio_cct_id || convIdContrato || null,
-      categoria_laboral: nombresCctContrato.categoria_laboral || String(b.categoria_laboral ?? emp.categoria_laboral ?? '').trim(),
       categoria_cct_id: nombresCctContrato.categoria_cct_id || catIdContrato || null,
       puesto: String(b.puesto ?? emp.puesto ?? '').trim(),
       sector: b.sector || emp.sector || 'Producción',
