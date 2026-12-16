@@ -73,46 +73,7 @@ Hoy no existe concepto de serie: un producto serializable se emula con lotes uni
 
 ---
 
-## 4. CCT como modelo definido, integrado con Proyectos, Contratos y Archivos
-
-> **Avance:** fases 1–5 implementadas según [`PLAN_CCT.md`](PLAN_CCT.md) (modelo, backfill, servicio, Nómina/LSD, Archivos y presupuestos/facturación de horas de Proyectos con tarifa CCT). Solo queda abierto el retiro del texto libre (fase 6).
-
-Hoy el convenio es un **campo de texto libre** (`empleados.convenio_cct` y `empleado_contratos.convenio_cct`, default «CCT Calzado (UTICRA)») junto a `categoria_laboral` (también texto) y `sueldo_basico` duplicado en legajo y contrato.
-
-### Alcance técnico
-- **Modelo:** `convenios_cct` (`empresa_id, codigo, nombre, sindicato, norma/resolución homologatoria, vigencia_desde, vigencia_hasta, activo`) y `cct_categorias` (`convenio_id, codigo, nombre, sueldo_basico, adicionales_pct, vigencia_desde/hasta`) con escalas **por período** (una liquidación histórica se recalcula con la escala de su período, nunca con la vigente).
-- **Migración:** backfill desde los textos actuales (un convenio y sus categorías por valor distinto) → FK `convenio_cct_id` + `categoria_cct_id` en `empleados` y `empleado_contratos`; retiro del texto libre en el paso final (mismo patrón que el mapeo de canales §1).
-- **Integración Contratos (RRHH):** el contrato hereda convenio/categoría del legajo; al asignar o modificar el básico se valida contra la escala vigente de la categoría (alerta o bloqueo configurable); la liquidación sugiere el básico de la escala del período en vez de copiar el del legajo.
-- **Integración Proyectos:** el presupuesto de un proyecto puede costear sus horas de trabajo con la tarifa de la categoría CCT (costo laboral por hora según convenio/categoría), y el expediente del proyecto referencia el convenio aplicable.
-- **Integración Archivos:** el texto homologado de cada convenio se guarda como **archivo** (módulo de Archivos, ver §5) vinculado al convenio y versionado por vigencia; desde la ficha del convenio se abre en el visor.
-- **UI:** CRUD de convenios dentro de RRHH (lista + ficha con categorías y archivo adjunto); legajo y contrato eligen convenio/categoría con el widget relacional del motor de vistas (sin texto libre).
-
-### Criterios de aceptación
-- No quedan campos de texto `convenio_cct`/`categoria_laboral` en empleados ni contratos (solo FK).
-- Liquidar un período pasado usa la escala CCT de ese período aunque el convenio haya cambiado después.
-- Todo convenio tiene su texto homologado accesible desde Archivos; tests de backfill, validación de escala y liquidación histórica en verde.
-
----
-
-## 5. Vistas de Archivos: Lista, Mosaicos y Detalle
-
-> **Avance:** Lista y Mosaicos implementados en `/proyectos/archivos` (selector con persistencia en URL `?view=mosaico` + localStorage, título descargable y columna “Adjunto a” con enlace a la entidad dueña). Queda abierto el modo Detalle como pantalla propia y reutilizar los modos en las solapas de adjuntos de cada ficha.
-
-Hoy `/proyectos/archivos` ofrece únicamente una tabla (con filtros por categoría/entidad/búsqueda y visor modal). Se suman los modos de visualización como parte de la definición de vista por entidad (§3), con selector de modo y estado en la URL (`?view=lista|mosaico|detalle`):
-
-- **Lista:** la tabla actual (nombre, categoría, entidad, fecha, tamaño, acciones) — se conserva como modo por defecto en pantallas densas.
-- **Mosaicos:** grilla de tarjetas con miniatura o ícono por tipo (imagen, PDF, resto), nombre, categoría, fecha y entidad; selección múltiple para fusionar PDFs y acciones masivas; densidad de grilla configurable.
-- **Detalle:** ficha del archivo con metadatos completos, visor integrado a pantalla completa, entidades vinculadas, historial/versiones si aplica y acciones (descargar, renombrar, mover de carpeta, convertir/fusionar PDF, enviar a firma).
-- **Persistencia:** modo elegido recordado por usuario (localStorage + URL) y reutilización de estos tres modos en cualquier solapa de adjuntos de una ficha (contacto, proyecto, convenio CCT §4).
-
-### Criterios de aceptación
-- El selector Lista/Mosaicos/Detalle funciona con el mismo datasource y filtros (sin recargar ni perder la búsqueda).
-- El Detalle abre el visor actual sin salir de Archivos y vuelve conservando modo y filtros.
-- `auditRules` y suite en verde; sin librerías nuevas (miniaturas desde el visor/PDF ya existentes).
-
----
-
-## 6. Homologación ARCA / AFIP en Producción — [PENDIENTE CERT REAL]
+## 4. Homologación ARCA / AFIP en Producción — [PENDIENTE CERT REAL]
 
 ### Pendiente
 - Validar el flujo completo con certificados reales de Homologación/Producción en `empresa_config` y `afipService.js` (el alta/renovación real en el portal de ARCA es acción del operador).
@@ -122,7 +83,7 @@ Hoy `/proyectos/archivos` ofrece únicamente una tabla (con filtros por categor�
 
 ---
 
-## 7. Módulo Opcional de Reclutamiento (RRHH)
+## 5. Módulo Opcional de Reclutamiento (RRHH)
 
 ### Alcance técnico
 - **Puestos / Búsquedas abiertas (`puestos_trabajo`):** cargo, sector/taller, cantidad de vacantes, descripción, requisitos y estado (`Abierta`, `Pausada`, `Cerrada`).
@@ -131,35 +92,7 @@ Hoy `/proyectos/archivos` ofrece únicamente una tabla (con filtros por categor�
 
 ---
 
-## 8. Portal de terceros (decisión de producto)
-
-Hoy solo hay descarga directa de PDF. Un portal público (comprobantes, aprobación de presupuestos) reutilizaría el mecanismo de token de `/firmar/:token`. Pendiente de decisión de alcance y permisos antes de implementar.
-
----
-
-## 9. Tesorería y Contabilidad — profundización de flujos existentes
-
-Los flujos centrales están correctos y completos en estructura: cobros/pagos con máquina de estados y contra-asiento al anular, líneas mixtas, retenciones/cargos, cheques con ciclo completo (incluido rechazo con gastos), imputaciones con anticipos y NC disponibles, estado de cuenta por contacto con aging y cuadre contable vs. operativo, flujo histórico en base caja y proyectado (ventas/compras pendientes, cheques, liberaciones MP, proyecciones manuales), conciliación de extractos con match automático básico y cierres de ejercicio que bloquean asientos predatados. Faltantes de profundidad, por prioridad:
-
-1. **Auto-imputación de anticipos:** al confirmar una venta/compra, imputar automáticamente anticipos (cobros/pagos sin aplicar) y NC disponibles del contacto, FIFO por fecha — hoy es manual desde el estado de cuenta. Al anular la factura, la imputación se revierte sola.
-2. **Conciliación bancaria con scoring:** el auto-match actual es monto ±0.01 y fecha ≤3 días. Sumar referencia/número y concepto del extracto como factores, tolerancia por cuenta, y sugerencias rankeadas (sin conciliar) para los pendientes sin match exacto; permitir conciliación parcial.
-3. **Pantalla de cartera/cobranza:** el aging ya se calcula en el cuadre de cuentas corrientes; falta la vista accionable por contacto (vencidas, días de mora, promesa de pago) con acceso directo a registrar el cobro/pago desde cada deuda.
-4. **Proyecciones recurrentes:** generación automática periódica de eventos del flujo proyectado (sueldos, impuestos, servicios) en vez de carga manual; hoy solo entran por proyección manual.
-5. **Cortes mensuales y centros de costo:** bloqueo de asientos por período mensual (hoy solo cierre de ejercicio) y análisis por centro de costo/segmento en el plan de cuentas (campo + reportes), con presupuesto contable anual como fase siguiente.
-6. **Cuenta de tesorería por cuenta de Mercado Pago, cerrada desde la integración:** `mp_config.cuenta_tesoreria_id` ya existe y se usa en cobro, gasto, extracto y factura mensual. Falta: alta de la billetera desde la configuración de MP con nombre, tipo `billetera` y cuenta contable elegida; validación al guardar (cuenta activa, tipo billetera, misma empresa) y filtro del selector; subcuenta transitoria de comisiones por cada cuenta MP bajo `1.1.09` para que la factura de una cuenta no cancele comisiones de otra; desambiguar el uso de `5.2.10` entre comisiones de canales y publicidad.
-7. **Mayor por cuenta de tesorería:** `asiento_lineas.cuenta_id` ya registra la cuenta de tesorería de cada línea, así que el mayor por cuenta se puede filtrar y exportar sin PDFs separados de cobros, pagos y movimientos.
-8. **Cheques: tipos y chequera propia:** hoy cubiertos tercero/propio, común/diferido y e-cheq con ciclo completo. Falta registrar cruzado y no a la orden como atributos del valor, y el talonario propio por cuenta (rango de números, correlatividad, anulación de números y alerta de cheques por vencer ya emitidos).
-
-### Criterios de aceptación
-- Cada ítem con test de regresión del flujo (imputación automática reversible, scoring sin falsos positivos sobre el match exacto actual, aging cuadrado contra el cuadre existente).
-- Ítems 6 y 7 con tests de regresión: cobro MP exige billetera vinculada válida y cancela solo su propia subcuenta transitoria; mayor por cuenta de tesorería cuadrado contra el saldo de la cuenta.
-- Ningún cambio altera los saldos históricos: los ajustes son aditivos y reversibles vía anulación.
-
----
-
----
-
-## 10. Correo — expansión del dominio (`base-correo`)
+## 6. Correo — expansión del dominio (`base-correo`)
 
 El correo ya existe como dominio propio de la capa base (**no** como app desactivable: de él dependen el recupero de contraseña, los adjuntos persistidos y los avisos internos; la conexión SMTP sigue en `base-config`). Estado actual: plantillas con variables, firmas (predeterminada por empresa), envío a contactos o email suelto, adjuntos desde Archivos o nuevos, registro `Enviado`/`Fallido` con reintento manual programado (1 h → 6 h → 24 h) y pantalla en *Configuración → Correo* (permiso `sistema.mail`).
 
@@ -174,7 +107,7 @@ Expansiones posibles, por prioridad:
 
 ---
 
-## 11. Paquetes por proveedor y múltiplo de compra — [PENDIENTE DE IMPLEMENTAR]
+## 7. Paquetes por proveedor y múltiplo de compra — [PENDIENTE DE IMPLEMENTAR]
 
 Hoy `producto_proveedores` ya resuelve precio por escalas de `cantidad_minima` y guarda `multiplo_compra`, y las pantallas de Compras y Órdenes de Compra normalizan la cantidad al elegir el producto. El backend no valida nada, no hay presentación en paquetes y la ficha de plantilla no expone la columna de múltiplo.
 
@@ -196,7 +129,7 @@ Alcance decidido:
 
 ---
 
-## 12. Motor PDF declarativo y rutas `/pdf` unificadas — [PENDIENTE DE IMPLEMENTAR]
+## 8. Motor PDF declarativo y rutas `/pdf` unificadas — [PENDIENTE DE IMPLEMENTAR]
 
 ### Diagnóstico
 

@@ -149,3 +149,33 @@
 ## 2026-12-15 — Secuencias: pantallas y cierre del §13 (Fase 5)
 
 - · Secuencias §13 Fase 5 y cierre: la configuración de secuencias muestra solo filas vivas y los formularios rotulan el número como sugerido hasta guardar, con lo que la numeración unificada queda completa y el §13 sale del roadmap.
+
+## 2026-12-16 — Tesorería: otros ingresos discriminados en cobros
+
+- · Otros ingresos discriminados en cobros: el cobro elige su cuenta de ingreso con la misma prioridad que el pago elige la de gasto, el ingreso sin cliente cae a la cuenta por defecto de la empresa configurable como otros ingresos, y el formulario suma el selector espejando el de pagos.
+
+## 2026-12-16 — Tesorería: cierre MP, mayor por cuenta y chequeras propias (§9 ítems 6, 7 y 8)
+
+- · Mercado Pago cerrado desde la integración: la cuenta vinculada se valida como billetera activa de la empresa al guardar, el selector solo lista billeteras con alta de billetera nueva desde la propia configuración, cada cuenta de MP tiene su subcuenta transitoria bajo `1.1.09` con reclasificación única del saldo histórico cuando hay una sola cuenta, la factura mensual cancela solo contra la subcuenta de su cuenta y los servicios digitales tienen cuenta propia `5.2.11` separada de la publicidad `5.2.10`.
+- · Mayor por cuenta de tesorería: consulta de movimientos por cuenta con saldo inicial, corrido y final por período, accesible desde la grilla de cuentas con exportación CSV y enlace al asiento de cada movimiento.
+- · Cheques: marcas cruzado y no a la orden en el alta de terceros y propios, y chequeras propias por cuenta bancaria con rango, correlatividad estricta al emitir, anulación de números con salto del siguiente y rechazos visibles fuera de rango, anulados o fuera de correlatividad.
+
+## 2026-12-16 — Tesorería: cierre del bloque §9 (ítems 1 a 5)
+
+- · Auto-imputación de anticipos al confirmar ventas y compras: los cobros, pagos y notas de crédito disponibles del contacto se imputan solos en orden FIFO contra la factura recién confirmada, marcados con origen automático, y al anular la factura esas imputaciones se revierten sin tocar las manuales.
+- · Conciliación bancaria con scoring: cada movimiento del extracto se puntúa contra los del sistema por monto, cercanía de fecha y coincidencia de texto, con sugerencias rankeadas visibles antes de conciliar, auto-conciliación por umbral de puntaje y conciliación parcial con monto conciliado registrado.
+- · Pantalla de cartera y cobranza: saldos por contacto con antigüedad en buckets corriente, 1 a 30, 31 a 60, 61 a 90 y más de 90 días, días de mora máximo, promesa de pago registrada por contacto con fecha, monto y nota, y acceso directo al cobro o pago con el contacto preseleccionado.
+- · Proyecciones recurrentes con plantillas de alta rápida para sueldos, IVA, IIBB, servicios y alquiler, que crean la definición mensual lista para expandirse en el flujo proyectado.
+- · Cortes mensuales y centros de costo: cierre y reapertura por período con bloqueo en el registro de asientos, campo de centro de costo por línea del asiento manual y resumen por centro en el Balance con exportación. El presupuesto anual queda como fase siguiente del ex ítem 5.
+
+## 2026-12-16 — CCT: retiro del texto libre (Fase 6, cierre del bloque 4)
+
+- · CCT Fase 6: empleados y contratos conservan solo las claves foráneas de convenio y categoría, la liquidación resuelve los nombres vigentes desde esas claves para el recibo, el backfill legado quedó protegido para bases sin las columnas viejas y la grilla de empleados ya no expone los textos libres.
+
+## 2026-12-16 — Archivos: modo Detalle y modos reutilizados en fichas (cierre del bloque 5)
+
+- · Archivos modo Detalle en el repositorio general con lista maestra persistida en la URL, metadatos completos, visor integrado de imagen o PDF en el panel, descarga, visor de herramientas y renombre de adjuntos con endpoint propio, más los modos Lista, Mosaico y Detalle reutilizados en la solapa de adjuntos del proyecto sobre el mismo datasource y filtros.
+
+## 2026-12-16 — Portal de terceros por enlace para clientes y proveedores
+
+- · Portal de terceros por token sin login: enlaces vigentes y revocables para comprobantes de venta y compra, órdenes de compra, presupuestos y remitos, con vista pública del documento, descarga de su PDF por la misma ruta pública, registro de accesos, envío del enlace por correo desde la ficha y decisión de aprobación o rechazo del presupuesto con identidad del decisor, huella del contenido y cambio de estado, sin exponer saldos ni otros documentos.
