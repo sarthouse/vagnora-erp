@@ -152,7 +152,8 @@ export async function renderInventarioView() {
         { label: 'Exportar PDF', id: 'btn-inv-pdf' },
         { label: 'PDF por lote', id: 'btn-inv-pdf-lote' },
         { label: 'Códigos internos', id: 'btn-inv-codigos' },
-        { label: 'Ajustar / Cargar Stock', id: 'btn-inv-ajuste' },
+        { label: 'Ajustar stock', id: 'btn-inv-ajuste' },
+        { label: 'Ver operaciones', href: '/operaciones-stock' },
         { label: '+ Nueva Operación', href: '/operaciones-stock', primary: true },
       ],
       bodyHtml: `
@@ -442,6 +443,7 @@ export async function renderInventarioView() {
           label: 'Acciones',
           render: m => `
             <div class="actions">
+              ${m.referencia_tipo === 'operacion_stock' && m.referencia_id ? renderActionBtn({ icon: 'view', title: 'Ver operación', href: `/operaciones-stock/${m.referencia_id}` }) : ''}
               ${renderActionBtn({ icon: 'print', title: 'Imprimir remito', attrs: { 'data-print-mov': m.id } })}
               ${renderActionBtn({ icon: 'history', title: 'Notas y adjuntos', attrs: { 'data-meta-mov': m.id } })}
             </div>

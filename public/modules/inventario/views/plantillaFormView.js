@@ -322,7 +322,7 @@ export async function renderPlantillaFormView({ id } = {}) {
           onClick: () => savePlantilla(),
         },
         ...(isEdit ? [
-          { label: 'Ajustar / Cargar Stock', onClick: () => openAjusteStockModal({ plantillaId: id, onSaved: () => renderPlantillaFormView({ id }) }) },
+          { label: 'Ajustar stock', onClick: () => openAjusteStockModal({ plantillaId: id, onSaved: () => renderPlantillaFormView({ id }) }) },
           { label: 'Operar Stock', href: '/operaciones-stock' },
           ...(Number(wooConfig?.activo) === 1 ? [{
             label: pt.woo_publicado ? 'Sincronizar con Woo' : 'Publicar en Woo',

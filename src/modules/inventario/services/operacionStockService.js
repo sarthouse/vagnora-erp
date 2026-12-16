@@ -619,6 +619,53 @@ export class OperacionStockService {
     return true;
   }
 
+  /** Agrega líneas a una operación en Borrador (las confirmadas no se tocan). */
+  agregarLineasOperacion(id, b = {}, user = null) {
+    const op = this.operacionStockRepo.findById(Number(id));
+    if (!op) return false;
+    if (op.estado !== ESTADOS_OP_STOCK.BORRADOR) {
+      throw new Error('Solo se pueden agregar ítems a una operación en Borrador.');
+    }
+    const defaultDir = op.tipo === TIPOS_OPERACION_STOCK.AJUSTE
+      ? normalizeAjusteDireccion(b.direccion || 'ingreso', 'ingreso')
+      : 'ingreso';
+    const rawLineas = sanitizeLineas(Array.isArray(b.lineas) ? b.lineas : [], {
+      tipo: op.tipo,
+      defaultDireccion: defaultDir,
+    });
+    if (!rawLineas.length) throw new Error('Indicá al menos un ítem válido para agregar.');
+    return operacionStockRepo.transaction(() => {
+      for (const l of rawLineas) {
+        const loteRow = resolveOrCreateLote({
+          producto_id: l.producto_id,
+          lote: l.lote,
+          lote_id: l.lote_id,
+          fecha_vencimiento: l.fecha_vencimiento || '',
+        });
+        lineaRepo.create({
+          operacion_id: Number(id),
+          producto_id: l.producto_id,
+          lote_id: loteRow?.id || l.lote_id || null,
+          lote: loteRow?.codigo || l.lote || '',
+          descripcion: l.descripcion || '',
+          direccion: l.direccion || '',
+          cantidad: l.cantidad,
+          udm: l.udm,
+          costo_unitario: l.costo_unitario || 0,
+          seriales_json: l.seriales_json || '[]',
+          venta_linea_id: l.venta_linea_id || null,
+          presentacion_id: l.presentacion_id || null,
+          presentacion_denominacion: l.presentacion_denominacion || '',
+          cantidad_paquete: l.cantidad_paquete || 1,
+          cantidad_paquetes: l.cantidad_paquetes || 0,
+          precio_paquete: l.precio_paquete || 0,
+        });
+      }
+      reconciliarReservasStock();
+      return this.getOperacionStockById(Number(id));
+    });
+  }
+
   confirmarOperacionStock(id, b = {}, user = null) {
     // Soportar firma legacy confirmarOperacionStock(id, user) cuando el 2do arg es user
     if (b && !user && (b.username !== undefined || b.es_admin !== undefined || b.permisos !== undefined)) {
@@ -895,6 +942,7 @@ export const getOperacionStockById = (...args) => defaultOperacionStockService.g
 export const createOperacionStock = (...args) => defaultOperacionStockService.createOperacionStock(...args);
 export const updateOperacionStockMeta = (...args) => defaultOperacionStockService.updateOperacionStockMeta(...args);
 export const confirmarOperacionStock = (...args) => defaultOperacionStockService.confirmarOperacionStock(...args);
+export const agregarLineasOperacion = (...args) => defaultOperacionStockService.agregarLineasOperacion(...args);
 export const anularOperacionStock = (...args) => defaultOperacionStockService.anularOperacionStock(...args);
 export const deleteOperacionStock = (...args) => defaultOperacionStockService.deleteOperacionStock(...args);
 export const archivarOperacionStock = (...args) => defaultOperacionStockService.archivarOperacionStock(...args);

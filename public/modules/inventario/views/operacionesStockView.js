@@ -1,7 +1,7 @@
 import { api, toast } from '../../../lib/api.js';
-import { ESTADOS_OP_STOCK, TIPOS_OPERACION_STOCK } from '../../../lib/ssotConstants.js';
+import { ESTADOS_OP_STOCK, TIPOS_OPERACION_STOCK, TIPOS_PRODUCTO } from '../../../lib/ssotConstants.js';
 import { esc, fmtNum, badgeForEstado, renderPuntoVentaOptions, bindPuntoVentaSeq, bindNumeroPadding, isDocHidden, renderDocEstadoBadges, buildArchivarBulkActions, renderActionBtn } from '../../../lib/format.js';
-import { renderSpreadsheetTable, renderKpiStrip, renderFilterBar, renderDataTable, mountViewSchema, showConfirmModal, mountPageView } from '../../../lib/engine/index.js';
+import { renderSpreadsheetTable, renderKpiStrip, renderFilterBar, renderDataTable, mountViewSchema, showConfirmModal, mountPageView, createModal } from '../../../lib/engine/index.js';
 import { openPdfFromGetEndpoint } from '../../../lib/printClient.js';
 import { mountCombobox } from '../../../lib/autocomplete.js';
 import { quickCreateProveedor } from '../../contactos/components/quickCreateContacto.js';
@@ -915,11 +915,12 @@ export async function renderOperacionStockFormView({ mode = 'operacion' } = {}) 
 
 export async function renderOperacionStockDetalleView({ id }) {
   const root = document.getElementById('app-view');
-  const [data, empresa, metodosEnvio, proveedores] = await Promise.all([
+  const [data, empresa, metodosEnvio, proveedores, productosOps] = await Promise.all([
     api(`/api/operaciones-stock/${id}`),
     api('/api/empresa'),
     api('/api/ventas/envios').catch(loadFailed([])),
     api('/api/contactos?es_proveedor=1').catch(loadFailed([])),
+    api('/api/productos').then(r => (Array.isArray(r) ? r : (r?.items || []))).catch(loadFailed([])),
   ]);
   const op = data?.operacion;
   const lineas = data?.lineas || [];
@@ -1014,6 +1015,7 @@ export async function renderOperacionStockDetalleView({ id }) {
           <h2>Ítems (${lineas.length})</h2>
           ${isBorrador ? `<span class="muted text-sm">Podés ajustar la cantidad a procesar hoy; si es menor al total pedido se generará automáticamente un documento en Borrador por el saldo pendiente.</span>` : ''}
         </div>
+        ${isBorrador ? `<button type="button" class="btn btn-sm" id="opd-add-line">+ Agregar ítem</button>` : ''}
       </div>
       ${isBorrador ? `<div id="opd-lines-sheet"></div>` : `<div id="opd-lines-readonly"></div>`}
     </div>
@@ -1186,6 +1188,86 @@ export async function renderOperacionStockDetalleView({ id }) {
         const envioInp = container.querySelector('#opd-envio');
         if (m.proveedor_id && transpSel) transpSel.value = String(m.proveedor_id);
         if (m.nombre && envioInp && !envioInp.value.trim()) envioInp.value = m.nombre;
+      });
+      container.querySelector('#opd-add-line')?.addEventListener('click', () => {
+        const prodList = (productosOps || []).filter(pr => pr.tipo !== TIPOS_PRODUCTO.SERVICIO && Number(pr.activo) !== 0);
+        const prodPorId = new Map(prodList.map(pr => [String(pr.id), pr]));
+        const grupos = new Map();
+        for (const pr of prodList) {
+          const g = pr.plantilla_nombre || 'Productos';
+          if (!grupos.has(g)) grupos.set(g, []);
+          grupos.get(g).push(pr);
+        }
+        const opciones = [...grupos.entries()].map(([g, items]) => `
+          <optgroup label="${esc(g)}">
+            ${items.map(pr => `<option value="${esc(pr.id)}">${esc(pr.nombre)}${pr.sku ? ` (${esc(pr.sku)})` : ''}</option>`).join('')}
+          </optgroup>`).join('');
+        createModal({
+          title: `Agregar ítem · ${esc(op.numero || '#' + op.id)}`,
+          size: 'md',
+          bodyHtml: `
+            <form id="opd-add-form" class="form-grid">
+              <label class="full"><span>Producto *</span>
+                <select id="opd-add-prod" required>
+                  <option value="">Elegí un producto...</option>
+                  ${opciones}
+                </select>
+              </label>
+              <label><span>Cantidad *</span><input type="number" id="opd-add-qty" step="0.0001" min="0.0001" required placeholder="Ej: 10" /></label>
+              ${op.tipo === TIPOS_OPERACION_STOCK.AJUSTE ? `<label><span>Dirección *</span>
+                <select id="opd-add-dir">
+                  <option value="ingreso">+ Ingreso</option>
+                  <option value="egreso">- Egreso</option>
+                </select>
+              </label>` : ''}
+              <label id="opd-add-lote-wrap" class="full" hidden><span>Lote *</span><input type="text" id="opd-add-lote" placeholder="Código de lote..." /></label>
+            </form>
+          `,
+          footerHtml: `
+            <button type="button" class="btn" data-ve-cancel>Cancelar</button>
+            <button type="submit" form="opd-add-form" class="btn btn-primary">Agregar ítem</button>
+          `,
+          onMount: (el, cleanup) => {
+            const prodSel = el.querySelector('#opd-add-prod');
+            const loteWrap = el.querySelector('#opd-add-lote-wrap');
+            const loteInp = el.querySelector('#opd-add-lote');
+            const syncLote = () => {
+              const pr = prodPorId.get(String(prodSel.value || ''));
+              const req = Number(pr?.requiere_lote) === 1;
+              if (loteWrap) loteWrap.hidden = !req;
+              if (loteInp) loteInp.required = req;
+            };
+            prodSel.addEventListener('change', syncLote);
+            el.querySelector('[data-ve-cancel]')?.addEventListener('click', () => cleanup());
+            el.querySelector('#opd-add-form')?.addEventListener('submit', async (ev) => {
+              ev.preventDefault();
+              const pr = prodPorId.get(String(prodSel.value || ''));
+              if (!pr) { toast('Elegí un producto', true); return; }
+              const qty = Number(el.querySelector('#opd-add-qty')?.value || 0);
+              if (!(qty > 0)) { toast('La cantidad debe ser mayor a 0', true); return; }
+              const lote = String(loteInp?.value || '').trim();
+              if (Number(pr.requiere_lote) === 1 && !lote) { toast('Este producto requiere especificar un lote', true); return; }
+              try {
+                await api(`/api/operaciones-stock/${id}/lineas`, {
+                  method: 'POST',
+                  body: {
+                    lineas: [{
+                      producto_id: Number(pr.id),
+                      cantidad: qty,
+                      udm: pr.udm || 'unidades',
+                      lote,
+                      ...(op.tipo === TIPOS_OPERACION_STOCK.AJUSTE ? { direccion: el.querySelector('#opd-add-dir')?.value || 'ingreso' } : {}),
+                    }],
+                  },
+                });
+                toast('Ítem agregado a la operación');
+                cleanup();
+                await renderOperacionStockDetalleView({ id });
+              } catch (err) { toast(err.message, true); }
+            });
+            prodSel.focus();
+          },
+        });
       });
       container.querySelector('#btn-opd-save-envio')?.addEventListener('click', async () => {
         try {

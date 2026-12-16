@@ -512,3 +512,101 @@ test('FIFO: con estrategia FIFO la salida sin lote consume primero el lote más 
     assert.equal(Number(fila.valor_disponible), 200);
   });
 });
+
+test('Asistente de Ajuste por conteo: el filtro por producto/ubicación y la diferencia ajustan al contado', () => {
+  withIsolatedDb(() => {
+    const depCentral = ubicacionRepo.findBy('codigo', 'DEP-CENTRAL');
+    assert.ok(depCentral);
+
+    const pltId = prodSvc.createPlantilla({
+      nombre: 'Insumo Conteo', codigo: 'CON-01', tipo: 'almacenable', categoria: 'Otros insumos',
+      udm: 'unidades', costo: 50, precio: 80,
+    });
+    const prod = productoRepo.findWhere({ plantilla_id: pltId })[0];
+    assert.ok(prod);
+
+    // Carga inicial de 20 en Depósito Central (ajuste por diferencia).
+    opStockSvc.createOperacionStock({
+      tipo: 'ajuste', ubicacion_id: depCentral.id, direccion: '+', motivo: 'Carga inicial',
+      estado: 'Confirmado',
+      lineas: [{ producto_id: prod.id, cantidad: 20, udm: 'unidades' }],
+    });
+
+    // El filtro nuevo devuelve solo los quants del producto en esa ubicación.
+    const quants = invSvc.listStockQuants({ producto_id: prod.id, ubicacion_id: depCentral.id });
+    const sistema = Number(quants.reduce((s, q) => s + Number(q.cantidad || 0), 0).toFixed(4));
+    assert.equal(sistema, 20);
+
+    // Conteo físico: hay 17. La diferencia (-3) se registra como egreso.
+    const contadaMenos = 17;
+    const diffMenos = Number((contadaMenos - sistema).toFixed(4));
+    assert.equal(diffMenos, -3);
+    opStockSvc.createOperacionStock({
+      tipo: 'ajuste', ubicacion_id: depCentral.id,
+      direccion: diffMenos > 0 ? '+' : '-', motivo: 'Conteo físico: faltante',
+      estado: 'Confirmado',
+      lineas: [{ producto_id: prod.id, cantidad: Math.abs(diffMenos), udm: 'unidades' }],
+    });
+    const trasMenos = invSvc.listStockQuants({ producto_id: prod.id, ubicacion_id: depCentral.id });
+    assert.equal(Number(trasMenos.reduce((s, q) => s + Number(q.cantidad || 0), 0).toFixed(4)), 17);
+
+    // Conteo físico: hay 19. La diferencia (+2) se registra como ingreso.
+    const sistema2 = Number(invSvc.listStockQuants({ producto_id: prod.id, ubicacion_id: depCentral.id })
+      .reduce((s, q) => s + Number(q.cantidad || 0), 0));
+    const diffMas = Number((19 - sistema2).toFixed(4));
+    assert.equal(diffMas, 2);
+    opStockSvc.createOperacionStock({
+      tipo: 'ajuste', ubicacion_id: depCentral.id,
+      direccion: diffMas > 0 ? '+' : '-', motivo: 'Conteo físico: sobrante',
+      estado: 'Confirmado',
+      lineas: [{ producto_id: prod.id, cantidad: Math.abs(diffMas), udm: 'unidades' }],
+    });
+    const trasMas = invSvc.listStockQuants({ producto_id: prod.id, ubicacion_id: depCentral.id });
+    assert.equal(Number(trasMas.reduce((s, q) => s + Number(q.cantidad || 0), 0).toFixed(4)), 19);
+
+    // Motivo de conteo obligatorio igual que cualquier ajuste.
+    assert.throws(() => {
+      opStockSvc.createOperacionStock({
+        tipo: 'ajuste', ubicacion_id: depCentral.id, direccion: '-',
+        lineas: [{ producto_id: prod.id, cantidad: 1, udm: 'unidades' }],
+      });
+    }, /motivo/i);
+  });
+});
+
+test('Operación en borrador: se pueden agregar líneas y confirmar todo junto', () => {
+  withIsolatedDb(() => {
+    const depCentral = ubicacionRepo.findBy('codigo', 'DEP-CENTRAL');
+    assert.ok(depCentral);
+    const plt1 = prodSvc.createPlantilla({ nombre: 'Item Uno Agregar', codigo: 'ADD-1', tipo: 'almacenable', categoria: 'Otros insumos', udm: 'unidades', costo: 10, precio: 15 });
+    const plt2 = prodSvc.createPlantilla({ nombre: 'Item Dos Agregar', codigo: 'ADD-2', tipo: 'almacenable', categoria: 'Otros insumos', udm: 'unidades', costo: 20, precio: 30 });
+    const p1 = productoRepo.findWhere({ plantilla_id: plt1 })[0];
+    const p2 = productoRepo.findWhere({ plantilla_id: plt2 })[0];
+    assert.ok(p1 && p2);
+
+    const opId = opStockSvc.createOperacionStock({
+      tipo: 'ajuste', ubicacion_id: depCentral.id, direccion: '+', motivo: 'Conteo',
+      estado: 'Borrador',
+      lineas: [{ producto_id: p1.id, cantidad: 5, udm: 'unidades' }],
+    });
+
+    const conSegunda = opStockSvc.agregarLineasOperacion(opId, {
+      lineas: [{ producto_id: p2.id, cantidad: 3, udm: 'unidades', direccion: 'ingreso' }],
+    });
+    assert.equal(conSegunda.lineas.length, 2);
+
+    opStockSvc.confirmarOperacionStock(opId, {});
+    const detalle = opStockSvc.getOperacionStockById(opId);
+    assert.equal(detalle.operacion.estado, 'Confirmado');
+    assert.equal(detalle.lineas.length, 2);
+    const q1 = stockQuantRepo.findWhere({ ubicacion_id: depCentral.id, producto_id: p1.id }).reduce((s, q) => s + Number(q.cantidad || 0), 0);
+    const q2 = stockQuantRepo.findWhere({ ubicacion_id: depCentral.id, producto_id: p2.id }).reduce((s, q) => s + Number(q.cantidad || 0), 0);
+    assert.equal(q1, 5);
+    assert.equal(q2, 3);
+
+    // Una operación confirmada ya no acepta líneas nuevas.
+    assert.throws(() => {
+      opStockSvc.agregarLineasOperacion(opId, { lineas: [{ producto_id: p1.id, cantidad: 1, udm: 'unidades' }] });
+    }, /Borrador/);
+  });
+});

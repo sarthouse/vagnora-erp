@@ -43,7 +43,7 @@ export async function renderPlantillasView() {
       title: 'Productos',
       subtitle: 'Catálogo unificado de modelos fabricables, insumos, consumibles y servicios con sus variantes.',
       actions: [
-        { label: 'Ajustar / Cargar Stock', id: 'btn-pt-ajuste' },
+        { label: 'Ajustar stock', id: 'btn-pt-ajuste' },
         { label: '+ Nuevo Producto', href: '/plantillas/nueva', primary: true },
       ],
       bodyHtml: `

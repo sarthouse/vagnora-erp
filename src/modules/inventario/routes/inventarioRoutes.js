@@ -129,7 +129,7 @@ const router = createRouter()
 
   .get('/api/lotes', ({ query }) => invSvc.listLotes({ producto_id: query.get('producto_id') || undefined, ubicacion_id: query.get('ubicacion_id') || undefined }))
   .post('/api/lotes', ({ body }) => ({ id: invSvc.createLote(body) }))
-  .get('/api/stock-quants', ({ query }) => invSvc.listStockQuants({ ubicacion_id: query.get('ubicacion_id') || undefined, solo_internas: query.get('solo_internas') === '1', pagination: parsePaginationParams(query) }))
+  .get('/api/stock-quants', ({ query }) => invSvc.listStockQuants({ ubicacion_id: query.get('ubicacion_id') || undefined, producto_id: query.get('producto_id') || undefined, solo_internas: query.get('solo_internas') === '1', pagination: parsePaginationParams(query) }))
   .get('/api/inventario/lotes-por-vencer', ({ query }) => invSvc.listLotesPorVencer({ dias: Number(query.get('dias') || 30) }))
   .get('/api/movimientos-stock', ({ query }) => invSvc.listMovimientosStock({
     producto_id: query.get('producto_id') || undefined,
@@ -224,6 +224,7 @@ const router = createRouter()
     };
   })
 
+  .post('/api/operaciones-stock/:id/lineas', ({ params, body, user }) => orNotFound(opStockSvc.agregarLineasOperacion(Number(params.id), body || {}, user), 'Operación no encontrada'), { status: 200 })
   .post('/api/operaciones-stock/:id/confirmar', ({ params, body, user }) => {
     const resConf = orNotFound(opStockSvc.confirmarOperacionStock(Number(params.id), body || {}, user), 'Operación no encontrada');
     return typeof resConf === 'object' ? resConf : { ok: true };

@@ -73,7 +73,7 @@ export function registerBaseTours() {
         perm: 'inventario.ver',
         title: 'Paso 4: Revisar y cargar Stock',
         whatIsIt: 'Muestra cuántas unidades reales tenés en cada depósito.',
-        body: 'Desde Inventario podés ver el stock actual y usar "Ajustar / Cargar Stock" para ingresar tu inventario inicial antes de empezar a vender.',
+        body: 'Desde Inventario podés ver el stock actual y usar "Ajustar stock" para ingresar tu inventario inicial antes de empezar a vender.',
         tip: 'El sistema nunca te deja entregar mercadería física que no existe en "Stock Disponible" si el producto es Almacenable.',
       },
       {
