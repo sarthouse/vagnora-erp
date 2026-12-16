@@ -127,6 +127,7 @@ function setAuthenticatedUI(user) {
     api('/api/databases/current').then(res => {
       const badge = document.getElementById('topbar-db-badge');
       if (badge && res?.current) {
+        window.__currentDbName = res.current;
         badge.textContent = `Base: ${res.current}`;
         badge.style.display = '';
       }

@@ -91,6 +91,9 @@ export function specRemito(detalle = {}, emp = {}) {
   if (seccionMovimiento.length) bloques.push({ tipo: 'seccion', titulo: 'Movimiento', lineas: seccionMovimiento });
   if (seccionTransporte.length) bloques.push({ tipo: 'seccion', titulo: 'Transporte', lineas: seccionTransporte });
   if (notas.length) bloques.push({ tipo: 'texto', texto: `Observaciones: ${notas.join(' | ')}` });
+  if (doc.cai && emp.afip_entorno === 'homologacion') {
+    bloques.push({ tipo: 'texto', texto: '[ENTORNO DE HOMOLOGACIÓN / PRUEBAS - AFIP] Sin validez tributaria.' });
+  }
   if (Array.isArray(detalle.firmas) && detalle.firmas.length) {
     bloques.push({ tipo: 'firmasElectronicas', firmas: detalle.firmas });
   } else {

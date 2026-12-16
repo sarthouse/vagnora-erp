@@ -28,7 +28,7 @@ const router = createRouter()
         : (['A4', 'A5', 'ticket80', 'ticket58'].includes(empCfg.print_formato_comprobante) ? empCfg.print_formato_comprobante : 'A4');
       const snap = detalleDesdeSnapshotVenta(data.venta.snapshot_json, data.venta.estado);
       const spec = specVenta(snap || { ...data, estadoActual: data.venta.estado }, empCfg, { formato });
-      return sendPdf(res, renderDocument(spec, empCfg), `Comprobante_${String(data.venta.numero || id).replace(/[^a-zA-Z0-9_.-]+/g, '_')}.pdf`);
+      return sendPdf(res, renderDocument(spec, empCfg), `Venta_${String(data.venta.numero || id).replace(/[^a-zA-Z0-9_.-]+/g, '_')}.pdf`);
     } catch (e) {
       res.writeHead(400, { 'Content-Type': 'application/json' });
       res.end(JSON.stringify({ error: e.message }));

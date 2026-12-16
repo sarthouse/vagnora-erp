@@ -48,7 +48,7 @@ test('Portal de terceros: enlace valido, accesos registrados, revocacion y venci
 
     const pdf = await defaultPortalService.generarPdfPorToken(enlace.token);
     assert.ok(pdf.buffer.length > 500);
-    assert.match(pdf.filename, /^Comprobante_/);
+    assert.match(pdf.filename, /^Venta_/);
 
     defaultPortalService.revocarEnlace(enlace.id);
     await assert.rejects(() => defaultPortalService.getPublico(enlace.token), /revocado/);
@@ -100,4 +100,44 @@ test('Portal: compra valida contacto, tipo no habilitado rechazado y presupuesto
       /ya registró/,
     );
   }, 'portal_compra');
+});
+
+test('Correo: adjunto generado al vuelo desde el documento, sin archivo previo', async () => {
+  const { MailService } = await import('../src/modules/base/services/mailService.js');
+  await withIsolatedDb(async () => {
+    const cliId = contactoSvc.createContacto({ nombre: 'Cliente Adjunto Gen', email: 'adjgen@ejemplo.com', es_cliente: true });
+    const prod = crearProducto();
+    const ventaId = ventaSvc.createVenta({
+      contacto_id: cliId, caracter: 'interno', tipo_comprobante: 'INT', estado: 'Confirmada',
+      lineas: [{ producto_id: prod.id, cantidad: 1, precio_unitario: 1500, alicuota_iva: 0 }],
+    });
+    const capturados = [];
+    const svc = new MailService({
+      isConfigured: () => true,
+      sendViaSmtp: async (args) => { capturados.push(args); return { ok: true, response: '250 OK' }; },
+    });
+    await svc.enviarMail({
+      contacto_id: cliId,
+      asunto: 'Tu comprobante',
+      cuerpo_html: '<p>Adjunto tu comprobante.</p>',
+      adjuntos: [{ generado: { tipo: 'venta', id: ventaId } }],
+    }, null);
+    assert.equal(capturados.length, 1);
+    assert.equal(capturados[0].attachments.length, 1);
+    assert.match(capturados[0].attachments[0].filename, /^Venta_/);
+    assert.equal(capturados[0].attachments[0].content.toString('latin1').startsWith('%PDF'), true);
+    const envios = svc.listEnvios({ contacto_id: cliId });
+    assert.equal(envios[0].adjuntos.length, 1);
+    assert.ok(envios[0].adjuntos[0].adjunto_id > 0, 'el generado queda persistido como adjunto del envio para reintentar');
+  }, 'portal_mailgen');
+});
+
+test('PDF remito: la marca de homologacion aparece con CAI en entorno de pruebas', async () => {
+  const { specRemito } = await import('../src/modules/inventario/print/remitoDeclarativo.js');
+  const spec = specRemito(
+    { operacion: { numero: 'STK-00001', fecha: '2026-12-15', tipo: 'entrega', estado: 'Confirmado', cai: '71234567890123' }, lineas: [] },
+    { afip_entorno: 'homologacion', cuit: '20-38449379-587' },
+  );
+  const textos = spec.bloques.filter(b => b.tipo === 'texto').map(b => b.texto || '');
+  assert.ok(textos.some(t => t.includes('HOMOLOGACIÓN')), `bloques: ${textos.join(' | ')}`);
 });

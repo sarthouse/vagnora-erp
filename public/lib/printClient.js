@@ -14,7 +14,14 @@ const MSG_BLOQUEO = 'El navegador bloqueó la pestaña del PDF. Permitila para e
  * lo pone el servidor en Content-Disposition.
  */
 export function openPdfFromGetEndpoint(endpoint, downloadName = 'comprobante.pdf', { download = false } = {}) {
-  const win = window.open(endpoint, '_blank');
+  let urlFinal = endpoint;
+  try {
+    const dbActual = window.__currentDbName || new URLSearchParams(window.location.search).get('db');
+    if (dbActual && String(endpoint).startsWith('/api/') && !/[?&]db=/.test(String(endpoint))) {
+      urlFinal = `${endpoint}${String(endpoint).includes('?') ? '&' : '?'}db=${encodeURIComponent(dbActual)}`;
+    }
+  } catch { /* sin ventana: la cookie de sesión alcanza */ }
+  const win = window.open(urlFinal, '_blank');
   if (!win) toast(MSG_BLOQUEO, true);
   return win;
 }

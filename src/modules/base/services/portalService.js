@@ -226,8 +226,13 @@ export class PortalService {
 
   async generarPdfPorToken(token) {
     const tk = this._validarToken(token);
-    const empCfg = getEmpresaConfig(tk.empresa_id || null) || {};
-    const resuelto = await this._resolverDoc(tk.entidad_tipo, tk.entidad_id);
+    return this.generarPdfDocumento(tk.entidad_tipo, tk.entidad_id, tk.empresa_id);
+  }
+
+  async generarPdfDocumento(tipo, entidadId, empresaId = null) {
+    const empCfg = getEmpresaConfig(empresaId || null) || {};
+    const resuelto = await this._resolverDoc(tipo, entidadId);
+    const tk = { entidad_tipo: tipo, entidad_id: entidadId };
     const data = resuelto.detalle;
     let spec = null;
     let filename = `Portal_${tk.entidad_tipo}_${tk.entidad_id}.pdf`;
@@ -235,7 +240,7 @@ export class PortalService {
       const { specVenta, detalleDesdeSnapshotVenta } = await import('../../ventas/print/ventaDeclarativo.js');
       const snap = detalleDesdeSnapshotVenta(data.venta?.snapshot_json, data.venta?.estado);
       spec = specVenta(snap || { ...data, estadoActual: data.venta.estado }, empCfg, {});
-      filename = `Comprobante_${String(data.venta.numero || tk.entidad_id).replace(/[^a-zA-Z0-9_.-]+/g, '_')}.pdf`;
+      filename = `Venta_${String(data.venta.numero || tk.entidad_id).replace(/[^a-zA-Z0-9_.-]+/g, '_')}.pdf`;
     } else if (tk.entidad_tipo === 'compra') {
       const { specCompra, detalleDesdeSnapshotCompra } = await import('../../compras/print/compraDeclarativo.js');
       const snap = detalleDesdeSnapshotCompra(data.compra?.snapshot_json, data.compra?.estado);

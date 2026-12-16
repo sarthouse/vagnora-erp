@@ -5,6 +5,7 @@ import { sanitizeRichHtml } from '../../../core/sanitize.js';
 import { getActiveEmpresaId } from '../../../core/empresaContext.js';
 import { defaultSmtpService } from './smtpService.js';
 import { getAdjunto as getAdjuntoDefault, saveAdjunto as saveAdjuntoDefault } from './metaService.js';
+import { defaultPortalService } from './portalService.js';
 
 export const mailPlantillaRepo = new BaseRepository({ model: MODELS.mail_plantillas });
 export const mailFirmaRepo = new BaseRepository({ model: MODELS.mail_firmas });
@@ -295,7 +296,7 @@ export class MailService {
     return new Date(Date.now() + horas * 3600 * 1000).toISOString();
   }
 
-  _normalizarAdjuntosEntrada(adjuntos = []) {
+  async _normalizarAdjuntosEntrada(adjuntos = []) {
     const specs = [];
     let total = 0;
     for (const item of Array.isArray(adjuntos) ? adjuntos : []) {
@@ -315,6 +316,20 @@ export class MailService {
           origen: 'archivo',
         });
         total += tamano;
+      } else if (item.generado?.tipo && item.generado?.id) {
+        const generado = await defaultPortalService.generarPdfDocumento(item.generado.tipo, item.generado.id);
+        const buf = generado.buffer;
+        if (!buf?.length) throw badRequest('El documento generado está vacío.');
+        if (buf.length > 10 * 1024 * 1024) throw badRequest('Cada adjunto puede pesar hasta 10 MB.');
+        specs.push({
+          adjunto_id: null,
+          nombre: String(item.nombre || generado.filename || 'documento.pdf').replace(/[\/:*?"<>|]/g, '_'),
+          mime_type: 'application/pdf',
+          tamano: buf.length,
+          origen: 'nuevo',
+          data_base64: buf.toString('base64'),
+        });
+        total += buf.length;
       } else if (item.data_base64) {
         const b64 = String(item.data_base64).replace(/^data:[^;]+;base64,/, '');
         const buf = Buffer.from(b64, 'base64');
@@ -466,7 +481,7 @@ export class MailService {
     });
     if (!rendered.asunto) throw badRequest('El asunto es obligatorio.');
 
-    const specs = this._normalizarAdjuntosEntrada(Array.isArray(b.adjuntos) ? b.adjuntos : []);
+    const specs = await this._normalizarAdjuntosEntrada(Array.isArray(b.adjuntos) ? b.adjuntos : []);
 
     // Registro previo: si el envío falla, el correo queda guardado (con sus
     // adjuntos ya persistidos) a la espera de un reintento.
