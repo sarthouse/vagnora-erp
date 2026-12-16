@@ -617,6 +617,9 @@ export async function renderProyectoDetalleView(proyectoId) {
               <div class="card-header">
                 <h2>Archivos del Proyecto</h2>
                 <div class="ve-toolbar-actions">
+                  <button type="button" class="btn btn-sm btn-primary" data-pry-viewmode="lista">Lista</button>
+                  <button type="button" class="btn btn-sm" data-pry-viewmode="mosaico">Mosaico</button>
+                  <button type="button" class="btn btn-sm" data-pry-viewmode="detalle">Detalle</button>
                   <select id="pry-archivo-cat" class="input-sm">
                     <option value="">Todos los tipos</option>
                     <option value="Imágenes">Imágenes</option>

@@ -45,3 +45,21 @@ test('Archivos: cada adjunto resuelve su entidad duena con nombre y enlace de de
     assert.equal(filtrados[0].nombre_original, 'texto-homologado.pdf');
   });
 });
+
+test('Archivos: renombrar un adjunto actualiza su nombre visible sin tocar el archivo', async () => {
+  await withIsolatedDb(() => {
+    const contactoId = contactoSvc.createContacto({ nombre: 'Cliente Renombre SA', email: 'b@ejemplo.com', es_cliente: true });
+    const adjId = metaSvc.saveAdjunto({
+      tipo: 'contacto',
+      id: contactoId,
+      nombre: 'viejo.pdf',
+      mime_type: 'application/pdf',
+      data_base64: Buffer.from('%PDF-renombre').toString('base64'),
+    });
+    const renamed = metaSvc.renameAdjunto(adjId, 'nuevo nombre.pdf');
+    assert.equal(renamed.nombre_original, 'nuevo nombre.pdf');
+    assert.equal(metaSvc.getAdjunto(adjId).nombre_original, 'nuevo nombre.pdf');
+    assert.equal(metaSvc.renameAdjunto(999999, 'x.pdf'), null);
+    assert.throws(() => metaSvc.renameAdjunto(adjId, '   '), /Indicá el nuevo nombre/);
+  });
+});

@@ -93,6 +93,15 @@ export function getAdjunto(adjuntoId) {
   return { ...row, fullPath };
 }
 
+export function renameAdjunto(adjuntoId, nombre) {
+  const row = adjuntoRepo.findById(Number(adjuntoId));
+  if (!row) return null;
+  const safe = path.basename(String(nombre || '')).replace(/[^\w.\- ()]/g, '_').trim();
+  if (!safe) throw new Error('Indicá el nuevo nombre del archivo');
+  adjuntoRepo.update(row.id, { nombre_original: safe });
+  return adjuntoRepo.findById(row.id);
+}
+
 export function deleteAdjunto(adjuntoId) {
   const row = getAdjunto(adjuntoId);
   if (!row) return;

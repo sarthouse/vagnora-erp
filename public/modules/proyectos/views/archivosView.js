@@ -1,6 +1,6 @@
 import { api, toast } from '../../../lib/api.js';
 import { esc, fmtDateTimeAr, renderActionBtn } from '../../../lib/format.js';
-import { mountPageView, renderFilterBar, renderDataTable, showConfirmModal } from '../../../lib/engine/index.js';
+import { mountPageView, renderFilterBar, renderDataTable, showConfirmModal, showPromptModal } from '../../../lib/engine/index.js';
 import { openFileViewerModal, openMergePdfModal } from '../components/fileViewerModal.js';
 import { openCreatePdfModal, openConvertToPdfModal } from '../components/pdfCreatorModal.js';
 
@@ -43,7 +43,7 @@ function entidadLink(a) {
 
 function modoInicial() {
   const urlMode = new URLSearchParams(window.location.search).get('view');
-  if (urlMode === 'mosaico' || urlMode === 'lista') return urlMode;
+  if (urlMode === 'mosaico' || urlMode === 'lista' || urlMode === 'detalle') return urlMode;
   try { return localStorage.getItem('archivos_view_mode') || 'lista'; } catch { return 'lista'; }
 }
 
@@ -60,12 +60,14 @@ export async function renderArchivosView() {
   const root = document.getElementById('app-view');
   const filters = { categoria: '', entidad_tipo: '', q: '' };
   let viewMode = modoInicial();
+  let archivoSelId = new URLSearchParams(window.location.search).get('archivo') || '';
   const setViewMode = (mode) => {
     viewMode = mode;
     try { localStorage.setItem('archivos_view_mode', mode); } catch { /* sin persistencia */ }
     const url = new URL(window.location.href);
-    if (mode === 'mosaico') url.searchParams.set('view', 'mosaico');
-    else url.searchParams.delete('view');
+    if (mode === 'lista') url.searchParams.delete('view');
+    else url.searchParams.set('view', mode);
+    if (mode !== 'detalle') url.searchParams.delete('archivo');
     window.history.replaceState({}, '', url);
   };
 
@@ -98,6 +100,7 @@ export async function renderArchivosView() {
                 <div class="actions">
                   <button type="button" class="btn ${viewMode === 'lista' ? 'btn-primary' : ''}" data-arch-viewmode="lista">Lista</button>
                   <button type="button" class="btn ${viewMode === 'mosaico' ? 'btn-primary' : ''}" data-arch-viewmode="mosaico">Mosaico</button>
+                  <button type="button" class="btn ${viewMode === 'detalle' ? 'btn-primary' : ''}" data-arch-viewmode="detalle">Detalle</button>
                   <label class="btn btn-primary">
                     + Subir Archivo
                     <input type="file" id="arch-global-upload" class="hidden" />
@@ -188,6 +191,49 @@ export async function renderArchivosView() {
               }).join('')}
             </div>
           ` : '<div class="card-body muted">No hay archivos cargados.</div>';
+        } else if (viewMode === 'detalle') {
+          if (!archivoSelId || !archivos.some(x => String(x.id) === String(archivoSelId))) {
+            archivoSelId = archivos[0]?.id ? String(archivos[0].id) : '';
+          }
+          const sel = archivos.find(x => String(x.id) === String(archivoSelId)) || null;
+          const visorDetalle = !sel ? '<p class="muted">Seleccioná un archivo de la lista.</p>'
+            : sel.existe === false
+              ? '<p class="muted">El archivo ya no está en el servidor.</p>'
+              : sel.categoria === 'imagen'
+                ? `<img src="/api/adjuntos/${sel.id}/download" alt="${esc(sel.nombre_original)}" class="arch-detalle-img">`
+                : sel.categoria === 'pdf'
+                  ? `<iframe src="/api/adjuntos/${sel.id}/download" title="${esc(sel.nombre_original)}" class="arch-detalle-frame"></iframe>`
+                  : '<p class="muted">Este formato no tiene vista previa. Descargalo para abrirlo.</p>';
+          archHost.innerHTML = `
+            <div class="arch-detalle-layout">
+              <div class="arch-detalle-list">
+                ${archivos.length ? archivos.map(a => `
+                  <button type="button" class="arch-detalle-item ${String(a.id) === String(archivoSelId) ? 'active' : ''}" data-arch-sel="${a.id}">
+                    <span>${esc(a.nombre_original)}</span>
+                    <span class="muted text-sm">${esc(a.entidad_label || a.entidad_tipo || '')} · ${fmtTam(a.tamano)}</span>
+                  </button>`).join('') : '<p class="muted">No hay archivos cargados.</p>'}
+              </div>
+              <div class="arch-detalle-panel">
+                ${sel ? `
+                  <h3>${esc(sel.nombre_original)}</h3>
+                  <div class="arch-detalle-meta">
+                    <div><span class="muted text-sm">Formato</span><div><span class="badge badge-info">${esc(String(sel.categoria || '').toUpperCase())}</span></div></div>
+                    <div><span class="muted text-sm">Tamaño</span><div>${fmtTam(sel.tamano)}</div></div>
+                    <div><span class="muted text-sm">Subido por</span><div>${esc(sel.autor_nombre || '-')}</div></div>
+                    <div><span class="muted text-sm">Fecha</span><div>${sel.created_at ? fmtDateTimeAr(sel.created_at) : '-'}</div></div>
+                    <div><span class="muted text-sm">Adjunto a</span><div>${entidadLink(sel)}</div></div>
+                    <div><span class="muted text-sm">Estado</span><div>${sel.existe === false ? '<span class="badge badge-danger">No encontrado</span>' : '<span class="badge badge-ok">En el servidor</span>'}</div></div>
+                  </div>
+                  <div class="mt-md">${visorDetalle}</div>
+                  <div class="actions mt-md">
+                    ${sel.existe === false ? '' : `<a class="btn btn-sm" href="/api/adjuntos/${sel.id}/download" target="_blank" rel="noopener">Descargar</a>`}
+                    ${renderActionBtn({ icon: 'view', title: 'Ver / Editar PDF', attrs: { 'data-arch-view': sel.id } })}
+                    ${renderActionBtn({ icon: 'edit', title: 'Renombrar', attrs: { 'data-arch-rename': sel.id } })}
+                    ${renderActionBtn({ icon: 'delete', title: 'Eliminar', variant: 'danger', attrs: { 'data-arch-del': sel.id } })}
+                  </div>
+                ` : '<p class="muted">Seleccioná un archivo de la lista.</p>'}
+              </div>
+            </div>`;
         } else {
           renderDataTable(archHost, {
             tableKey: 'archivos_globales',
@@ -230,6 +276,26 @@ export async function renderArchivosView() {
           draw();
         }));
         root.querySelectorAll('[data-arch-open]').forEach(b => b.addEventListener('click', (e) => e.stopPropagation()));
+        root.querySelectorAll('[data-arch-sel]').forEach(b => b.addEventListener('click', () => {
+          archivoSelId = String(b.dataset.archSel);
+          const url = new URL(window.location.href);
+          url.searchParams.set('view', 'detalle');
+          url.searchParams.set('archivo', archivoSelId);
+          window.history.replaceState({}, '', url);
+          draw();
+        }));
+        root.querySelectorAll('[data-arch-rename]').forEach(b => b.addEventListener('click', async (e) => {
+          e.stopPropagation();
+          const arch = archivos.find(x => String(x.id) === b.dataset.archRename);
+          if (!arch) return;
+          const nuevo = await showPromptModal('Nuevo nombre del archivo:', arch.nombre_original);
+          if (!nuevo || !String(nuevo).trim()) return;
+          try {
+            await api(`/api/adjuntos/${arch.id}`, { method: 'PUT', body: JSON.stringify({ nombre: String(nuevo).trim() }) });
+            toast('Archivo renombrado');
+            await draw();
+          } catch (err) { toast(err.message, true); }
+        }));
 
         root.querySelectorAll('[data-arch-view]').forEach(b => b.addEventListener('click', (e) => {
           e.stopPropagation();

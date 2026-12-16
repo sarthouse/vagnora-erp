@@ -51,5 +51,10 @@ router.del('/api/adjuntos/:id', ({ params }) => {
   metaSvc.deleteAdjunto(Number(params.id));
   return { ok: true };
 });
+router.put('/api/adjuntos/:id', ({ params, body }) => {
+  const renamed = metaSvc.renameAdjunto(Number(params.id), body?.nombre);
+  if (!renamed) throw Object.assign(new Error('Archivo no encontrado'), { status: 404 });
+  return { ok: true, nombre: renamed.nombre_original };
+});
 
 export const handleMetaRoutes = router.handler();
