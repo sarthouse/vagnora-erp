@@ -85,6 +85,7 @@ function buildEmpresaPayload(b, cur = {}) {
     cta_clientes_id: ctaField('cta_clientes_id'),
     cta_proveedores_id: ctaField('cta_proveedores_id'),
     cta_ventas_id: ctaField('cta_ventas_id'),
+    cta_ingresos_id: ctaField('cta_ingresos_id'),
     cta_compras_id: ctaField('cta_compras_id'),
     cta_mano_obra_id: ctaField('cta_mano_obra_id'),
     cta_iva_credito_id: ctaField('cta_iva_credito_id'),

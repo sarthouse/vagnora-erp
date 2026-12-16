@@ -29,6 +29,7 @@ import { defaultComisionService } from './ventas/services/comisionService.js';
 import { createVenta } from './ventas/services/ventaService.js';
 import { createOrden } from './mrp/services/produccionService.js';
 import { defaultProyectoIntegracionService } from './proyectos/services/integracionService.js';
+import { defaultImputacionService } from './tesoreria/services/imputacionService.js';
 import { defaultTareaService } from './proyectos/services/tareaService.js';
 import { WEBHOOK_EVENTS } from './base/services/apiDocsService.js';
 import { dispatchWebhookEvent } from './base/services/webhookService.js';
@@ -204,6 +205,16 @@ export function registerDomainSubscribers() {
   domainBus.on('compra.confirmada', ({ compra, impuestos, lineas, user }) => {
     generarYGuardarAsientoCompra(compra, impuestos, lineas, user);
   }, { id: 'compra.confirmada:asiento', priority: 10 });
+
+  domainBus.on('venta.confirmada', ({ venta }) => {
+    if (!venta?.id || venta.clase_documento !== CLASES_DOCUMENTO.FACTURA) return;
+    defaultImputacionService.autoImputarAnticipos({ dominio: 'ventas', factura_id: venta.id });
+  }, { id: 'venta.confirmada:autoimputacion', priority: 60 });
+
+  domainBus.on('compra.confirmada', ({ compra }) => {
+    if (!compra?.id || compra.clase_documento !== CLASES_DOCUMENTO.FACTURA) return;
+    defaultImputacionService.autoImputarAnticipos({ dominio: 'compras', factura_id: compra.id });
+  }, { id: 'compra.confirmada:autoimputacion', priority: 60 });
 
   domainBus.on('compra.anulada', ({ id, asientoId, user }) => {
     anularEfectosCompra({ id, asientoId, user });

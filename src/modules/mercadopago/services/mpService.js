@@ -1,6 +1,6 @@
 import { BaseRepository } from '../../../core/BaseRepository.js';
 import { MODELS } from '../../../db/models.js';
-import { MP_SYNC_SM, RUBROS_MP, SENTIDOS_MP, ESTADOS_MP_SYNC, ESTADOS_VENTA, ESTADOS_COMPRA, ESTADOS_COBRO, ESTADOS_PAGO, ESTADOS_ASIENTO, ESTADOS_CONCILIACION, CARACTERES_DOCUMENTO, CLASES_DOCUMENTO, ESTADOS_PAGO_MP, TIPOS_PLAN_CUENTA, NATURALEZAS_CUENTA, TIPOS_IMPUESTO } from '../../../core/stateMachine.js';
+import { MP_SYNC_SM, RUBROS_MP, SENTIDOS_MP, ESTADOS_MP_SYNC, ESTADOS_VENTA, ESTADOS_COMPRA, ESTADOS_COBRO, ESTADOS_PAGO, ESTADOS_ASIENTO, ESTADOS_CONCILIACION, CARACTERES_DOCUMENTO, CLASES_DOCUMENTO, ESTADOS_PAGO_MP, TIPOS_PLAN_CUENTA, NATURALEZAS_CUENTA, TIPOS_IMPUESTO, TIPOS_CUENTA_TESORERIA } from '../../../core/stateMachine.js';
 import { importarExtractoMovimientos } from '../../contabilidad/services/contabilidadAvanzadaService.js';
 import { createCobro, createPago, resolverPlanContableParaCuenta, resolverDiarioParaCuenta } from '../../tesoreria/services/tesoreriaService.js';
 import { getFacturaImputado } from '../../tesoreria/services/imputacionService.js';
@@ -788,14 +788,21 @@ export class MercadoPagoService {
     const nombrePorDefecto = crearCuenta
       ? `Cuenta ${this.mpConfigRepo.query().count() + 1}`
       : 'Cuenta Principal';
+    const cuentaTesoreriaNueva = body.cuenta_tesoreria_id !== undefined
+      ? (body.cuenta_tesoreria_id ? Number(body.cuenta_tesoreria_id) : null)
+      : (cur.cuenta_tesoreria_id ?? null);
+    if (cuentaTesoreriaNueva) {
+      const ctaTes = this.mpCuentaRepo.findById(cuentaTesoreriaNueva);
+      if (!ctaTes) throw new Error('La cuenta de tesorería indicada no existe en esta empresa.');
+      if (Number(ctaTes.activo) === 0) throw new Error('La cuenta de tesorería indicada está inactiva.');
+      if (ctaTes.tipo !== TIPOS_CUENTA_TESORERIA.BILLETERA) throw new Error('La cuenta de tesorería vinculada a Mercado Pago debe ser de tipo billetera.');
+    }
     const patch = {
       nombre_cuenta: body.nombre_cuenta !== undefined
         ? (String(body.nombre_cuenta || '').trim() || nombrePorDefecto)
         : (cur.nombre_cuenta || nombrePorDefecto),
       es_default: body.es_default !== undefined ? (body.es_default ? 1 : 0) : (cur.id ? (cur.es_default ?? 1) : 1),
-      cuenta_tesoreria_id: body.cuenta_tesoreria_id !== undefined
-        ? (body.cuenta_tesoreria_id ? Number(body.cuenta_tesoreria_id) : null)
-        : (cur.cuenta_tesoreria_id ?? null),
+      cuenta_tesoreria_id: cuentaTesoreriaNueva,
       metodo_pago_id: body.metodo_pago_id !== undefined
         ? (body.metodo_pago_id ? Number(body.metodo_pago_id) : null)
         : (cur.metodo_pago_id ?? null),
@@ -1490,6 +1497,51 @@ export class MercadoPagoService {
     return this._asegurarCuentaContable('1.1.09', 'Comisiones MP a Rendir', TIPOS_PLAN_CUENTA.ACTIVO);
   }
 
+  _asegurarSubcuentaTransitoriaMp(cfg) {
+    const padre = this._asegurarCuentaTransitoriaComisiones();
+    if (!padre) return null;
+    const nombre = String(cfg?.nombre_cuenta || '').trim() || (cfg?.id ? `Cuenta MP #${cfg.id}` : 'Cuenta MP');
+    const existente = this.mpPlanCuentaRepo.query().where('padre_id', padre.id).where('nombre', nombre).get();
+    if (existente && Number(existente.activo) !== 0) return existente;
+    const hijos = this.mpPlanCuentaRepo.query().where('padre_id', padre.id).all();
+    let maxN = 0;
+    for (const h of hijos) {
+      const m = /\.(\d+)$/.exec(String(h.codigo || ''));
+      if (m) maxN = Math.max(maxN, Number(m[1]));
+    }
+    const id = this.mpPlanCuentaRepo.create({
+      codigo: `${padre.codigo}.${String(maxN + 1).padStart(2, '0')}`,
+      nombre,
+      tipo: padre.tipo,
+      naturaleza: padre.naturaleza,
+      imputable: 1,
+      padre_id: padre.id,
+    });
+    const subcuenta = this.mpPlanCuentaRepo.findById(id);
+    const saldoPadre = this._saldoPlanCuenta(padre.codigo);
+    const totalCuentasMp = this.mpConfigRepo.query().where('activo', 1).count();
+    if (subcuenta && saldoPadre > 0.05 && totalCuentasMp === 1) {
+      defaultAsientoService.createAsiento({
+        fecha: new Date().toISOString().slice(0, 10),
+        tipo_origen: 'manual',
+        concepto: `Reclasificación transitoria de comisiones Mercado Pago a ${nombre}`,
+        lineas: [
+          { plan_cuenta_id: subcuenta.id, cuenta_contable: `${subcuenta.codigo} ${subcuenta.nombre}`, debe: saldoPadre, haber: 0 },
+          { plan_cuenta_id: padre.id, cuenta_contable: `${padre.codigo} ${padre.nombre}`, debe: 0, haber: saldoPadre },
+        ],
+      });
+    }
+    return subcuenta;
+  }
+
+  _saldoTransitoriaTotal() {
+    const padre = this.mpPlanCuentaRepo.query().select('id, codigo').where('codigo', '1.1.09').limit(1).get();
+    if (!padre) return 0;
+    const hijos = this.mpPlanCuentaRepo.query().select('codigo').where('padre_id', padre.id).all();
+    const suma = [padre.codigo, ...hijos.map(h => h.codigo)].reduce((acc, cod) => acc + this._saldoPlanCuenta(cod), 0);
+    return Number(suma.toFixed(2));
+  }
+
   /**
    * Anota un cobro ya existente (p. ej. el directo de WooCommerce) con la
    * referencia del pago de Mercado Pago, sin tocar montos ni crear otro
@@ -1748,7 +1800,7 @@ export class MercadoPagoService {
       throw new Error(`Los cargos del pago no cierran contra el bruto (bruto ${pago.bruto}, componentes ${sumaComponentes}): puede haber cargos diferidos que todavía no se debitaron. Revisá el pago o forzá la creación.`);
     }
 
-    const ctaTransitoria = transitoriaMonto > 0 ? this._asegurarCuentaTransitoriaComisiones() : null;
+    const ctaTransitoria = transitoriaMonto > 0 ? this._asegurarSubcuentaTransitoriaMp(cfg) : null;
     const cargosExtra = [];
     if (transitoriaMonto > 0) {
       cargosExtra.push({
@@ -1758,11 +1810,11 @@ export class MercadoPagoService {
       });
     }
     if (digitalMonto > 0) {
-      const ctaImp = this._asegurarCuentaContable('5.2.10', 'Comisiones y costos de canales', TIPOS_PLAN_CUENTA.EGRESO);
+      const ctaImp = this._asegurarCuentaContable('5.2.11', 'Servicios digitales', TIPOS_PLAN_CUENTA.EGRESO);
       cargosExtra.push({
         monto: digitalMonto,
         plan_cuenta_id: ctaImp?.id || null,
-        cuenta_contable: ctaImp ? `${ctaImp.codigo} ${ctaImp.nombre}` : '5.2.10 Comisiones y costos de canales',
+        cuenta_contable: ctaImp ? `${ctaImp.codigo} ${ctaImp.nombre}` : '5.2.11 Servicios digitales',
       });
     }
 
@@ -2105,8 +2157,9 @@ export class MercadoPagoService {
     if (transitoriaMonto < 0 || transitoriaMonto > neto + 0.05) {
       throw new Error('El monto a cancelar desde la transitoria no puede superar el neto de la factura.');
     }
+    const subcuentaTransitoria = transitoriaMonto > 0 ? this._asegurarSubcuentaTransitoriaMp(cfg) : null;
     if (transitoriaMonto > 0) {
-      const saldoTransitoria = this._saldoPlanCuenta('1.1.09');
+      const saldoTransitoria = subcuentaTransitoria ? this._saldoPlanCuenta(subcuentaTransitoria.codigo) : this._saldoPlanCuenta('1.1.09');
       if (saldoTransitoria < transitoriaMonto - 0.05) {
         throw new Error(`Saldo insuficiente en la transitoria de comisiones (saldo ${saldoTransitoria}, a cancelar ${transitoriaMonto}).`);
       }
@@ -2162,7 +2215,7 @@ export class MercadoPagoService {
 
     let asientoId = null;
     if (transitoriaMonto > 0 || restoReal > 0.05) {
-      const ctaTransitoria = transitoriaMonto > 0 ? this._asegurarCuentaTransitoriaComisiones() : null;
+      const ctaTransitoria = subcuentaTransitoria;
       const lineas = [{
         plan_cuenta_codigo: '2.1.01',
         contacto_id: proveedor.id,
@@ -2173,8 +2226,8 @@ export class MercadoPagoService {
       if (transitoriaMonto > 0) {
         lineas.push({
           plan_cuenta_id: ctaTransitoria?.id || null,
-          plan_cuenta_codigo: '1.1.09',
-          cuenta_contable: '1.1.09 Comisiones MP a Rendir',
+          plan_cuenta_codigo: ctaTransitoria?.codigo || '1.1.09',
+          cuenta_contable: ctaTransitoria ? `${ctaTransitoria.codigo} ${ctaTransitoria.nombre}` : '1.1.09 Comisiones MP a Rendir',
           debe: 0,
           haber: transitoriaMonto,
         });
@@ -2471,7 +2524,7 @@ export class MercadoPagoService {
       iva: round2(comprasMensuales.reduce((s, c) => s + c.iva, 0)),
       percepciones: round2(comprasMensuales.reduce((s, c) => s + c.percepciones, 0)),
       total: round2(comprasMensuales.reduce((s, c) => s + c.total, 0)),
-      saldo_transitoria: this._saldoPlanCuenta('1.1.09'),
+      saldo_transitoria: this._saldoTransitoriaTotal(),
       percepciones_en_pagos: round2(percepcionesPagos),
       facturas: comprasMensuales,
     };

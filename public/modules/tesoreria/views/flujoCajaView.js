@@ -178,7 +178,14 @@ export async function renderFlujoCajaView() {
             <h2>Gastos e Ingresos Recurrentes / Estimados</h2>
             <span class="muted text-sm">Alquileres, sueldos, servicios fijos o ingresos estimados que alimentan las semanas proyectadas.</span>
           </div>
-          <button type="button" id="btn-fc-new-proy" class="btn btn-sm">+ Nueva Proyección</button>
+          <div class="flex-row-md">
+            <button type="button" class="btn btn-sm" data-plantilla-proy="sueldos">Sueldos</button>
+            <button type="button" class="btn btn-sm" data-plantilla-proy="iva">IVA</button>
+            <button type="button" class="btn btn-sm" data-plantilla-proy="iibb">IIBB</button>
+            <button type="button" class="btn btn-sm" data-plantilla-proy="servicios">Servicios</button>
+            <button type="button" class="btn btn-sm" data-plantilla-proy="alquiler">Alquiler</button>
+            <button type="button" id="btn-fc-new-proy" class="btn btn-sm">+ Nueva Proyección</button>
+          </div>
         </div>
         <div id="fc-proy-table"></div>
       </div>
@@ -264,6 +271,42 @@ export async function renderFlujoCajaView() {
           html: recurrentesTabHtml,
           onMount: (panelEl) => {
             panelEl.querySelector('#btn-fc-new-proy')?.addEventListener('click', openNuevaProyeccionModal);
+            panelEl.querySelectorAll('[data-plantilla-proy]').forEach(btn => btn.addEventListener('click', () => {
+              const plantillaId = btn.dataset.plantillaProy;
+              showFormModal({
+                title: `Proyección recurrente · ${btn.textContent.trim()}`,
+                submitText: 'Agregar proyección',
+                initialState: {
+                  monto: '',
+                  fecha_inicio: new Date().toISOString().slice(0, 10),
+                  fecha_fin: '',
+                },
+                fields: [
+                  { name: 'monto', label: 'Monto ($)', type: 'number', step: '0.01', min: '0.01', required: true, placeholder: '0.00' },
+                  { name: 'fecha_inicio', label: 'Fecha Inicio', type: 'date', required: true },
+                  { name: 'fecha_fin', label: 'Fecha Fin (Opcional)', type: 'date' },
+                ],
+                onSubmit: async (data) => {
+                  try {
+                    await api('/api/tesoreria/proyecciones/plantilla', {
+                      method: 'POST',
+                      body: JSON.stringify({
+                        plantilla_id: plantillaId,
+                        monto: Number(data.monto || 0),
+                        fecha_inicio: data.fecha_inicio,
+                        fecha_fin: data.fecha_fin || '',
+                      }),
+                    });
+                    toast('Proyección recurrente agregada');
+                    await loadAndRender();
+                    return true;
+                  } catch (err) {
+                    toast(err.message, true);
+                    throw err;
+                  }
+                },
+              });
+            }));
             renderDataTable(panelEl.querySelector('#fc-proy-table'), {
               rows: proyecciones,
               emptyText: 'No hay gastos o ingresos recurrentes configurados.',

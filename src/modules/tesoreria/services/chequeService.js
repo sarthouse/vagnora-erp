@@ -18,10 +18,12 @@ const todayIso = () => new Date().toISOString().slice(0, 10);
 export class ChequeService {
   constructor({
     chequeRepo = new BaseRepository({ model: MODELS.cheques }),
+    chequeraRepo = new BaseRepository({ model: MODELS.chequeras }),
     cuentaRepo = new BaseRepository({ model: MODELS.cuentas }),
     asientoService = defaultAsientoService,
   } = {}) {
     this.chequeRepo = chequeRepo;
+    this.chequeraRepo = chequeraRepo;
     this.cuentaRepo = cuentaRepo;
     this.asientoService = asientoService;
   }
@@ -98,6 +100,8 @@ export class ChequeService {
         origen: ORIGENES_CHEQUE.TERCEROS,
         modalidad,
         echeq: b.echeq ? 1 : 0,
+        cruzado: b.cruzado ? 1 : 0,
+        no_a_la_orden: b.no_a_la_orden ? 1 : 0,
         numero,
         banco: String(b.banco || '').trim(),
         sucursal: String(b.sucursal || '').trim(),
@@ -253,10 +257,34 @@ export class ChequeService {
     const contactoId = b.contacto_origen_id ? Number(b.contacto_origen_id) : null;
 
     return this.chequeRepo.transaction(() => {
+      const chequera = this.chequeraRepo.query()
+        .where('cuenta_bancaria_id', cta.id)
+        .where('activo', 1)
+        .orderBy('numero_desde', 'ASC')
+        .first();
+      if (chequera) {
+        const nro = parseInt(String(numero).replace(/\D/g, ''), 10);
+        const desde = Number(chequera.numero_desde);
+        const hasta = Number(chequera.numero_hasta);
+        if (!Number.isFinite(nro) || nro < desde || nro > hasta) {
+          throw new Error(`El número de cheque ${numero} está fuera de la chequera de la cuenta (rango ${desde} a ${hasta}).`);
+        }
+        let anulados = [];
+        try { anulados = JSON.parse(chequera.anulados_json || '[]'); } catch { anulados = []; }
+        if (anulados.map(Number).includes(nro)) {
+          throw new Error(`El número de cheque ${numero} fue anulado en la chequera.`);
+        }
+        if (nro !== Number(chequera.siguiente_numero)) {
+          throw new Error(`El próximo número de la chequera es ${chequera.siguiente_numero} y se intentó emitir el ${numero}.`);
+        }
+        this.chequeraRepo.update(chequera.id, { siguiente_numero: nro + 1 });
+      }
       const id = this.chequeRepo.create({
         origen: ORIGENES_CHEQUE.PROPIO,
         modalidad,
         echeq: b.echeq ? 1 : 0,
+        cruzado: b.cruzado ? 1 : 0,
+        no_a_la_orden: b.no_a_la_orden ? 1 : 0,
         numero,
         banco: String(b.banco || cta.nombre || '').trim(),
         sucursal: String(b.sucursal || '').trim(),
@@ -287,6 +315,87 @@ export class ChequeService {
       }
       return id;
     });
+  }
+
+  listChequeras({ cuenta_bancaria_id = null } = {}) {
+    const qb = this.chequeraRepo.query('ch')
+      .select("ch.*, COALESCE(cb.nombre, '') as cuenta_bancaria_nombre")
+      .leftJoin('cuentas', 'cb', 'cb.id', 'ch.cuenta_bancaria_id')
+      .orderBy('ch.cuenta_bancaria_id', 'ASC')
+      .orderBy('ch.numero_desde', 'ASC');
+    if (cuenta_bancaria_id) qb.where('ch.cuenta_bancaria_id', Number(cuenta_bancaria_id));
+    return qb.all();
+  }
+
+  createChequera(b) {
+    const cuentaId = b.cuenta_bancaria_id ? Number(b.cuenta_bancaria_id) : null;
+    if (!cuentaId) throw new Error('La cuenta bancaria de la chequera es obligatoria');
+    const cta = this.cuentaRepo.findById(cuentaId);
+    if (!cta) throw new Error('La cuenta bancaria indicada no existe');
+    const desde = parseInt(b.numero_desde, 10);
+    const hasta = parseInt(b.numero_hasta, 10);
+    if (!Number.isFinite(desde) || desde < 1) throw new Error('El número desde de la chequera debe ser mayor a 0');
+    if (!Number.isFinite(hasta) || hasta < desde) throw new Error('El número hasta de la chequera no puede ser menor que el número desde');
+    const siguiente = b.siguiente_numero !== undefined && b.siguiente_numero !== null && b.siguiente_numero !== ''
+      ? parseInt(b.siguiente_numero, 10)
+      : desde;
+    if (!Number.isFinite(siguiente) || siguiente < desde || siguiente > hasta + 1) {
+      throw new Error(`El próximo número de la chequera debe estar entre ${desde} y ${hasta + 1}`);
+    }
+    return this.chequeraRepo.create({
+      cuenta_bancaria_id: cuentaId,
+      nombre: String(b.nombre || '').trim() || `Chequera ${cta.nombre}`,
+      numero_desde: desde,
+      numero_hasta: hasta,
+      siguiente_numero: siguiente,
+      anulados_json: '[]',
+      activo: b.activo !== undefined ? (b.activo ? 1 : 0) : 1,
+    });
+  }
+
+  updateChequera(id, b) {
+    const ex = this.chequeraRepo.findById(Number(id));
+    if (!ex) return false;
+    const desde = b.numero_desde !== undefined ? parseInt(b.numero_desde, 10) : Number(ex.numero_desde);
+    const hasta = b.numero_hasta !== undefined ? parseInt(b.numero_hasta, 10) : Number(ex.numero_hasta);
+    if (!Number.isFinite(desde) || desde < 1) throw new Error('El número desde de la chequera debe ser mayor a 0');
+    if (!Number.isFinite(hasta) || hasta < desde) throw new Error('El número hasta de la chequera no puede ser menor que el número desde');
+    const patch = {
+      nombre: b.nombre !== undefined ? String(b.nombre || '').trim() : ex.nombre,
+      numero_desde: desde,
+      numero_hasta: hasta,
+      siguiente_numero: b.siguiente_numero !== undefined ? parseInt(b.siguiente_numero, 10) : Number(ex.siguiente_numero),
+      activo: b.activo !== undefined ? (b.activo ? 1 : 0) : Number(ex.activo),
+    };
+    if (!Number.isFinite(patch.siguiente_numero) || patch.siguiente_numero < desde || patch.siguiente_numero > hasta + 1) {
+      throw new Error(`El próximo número de la chequera debe estar entre ${desde} y ${hasta + 1}`);
+    }
+    this.chequeraRepo.update(Number(id), patch);
+    return true;
+  }
+
+  anularNumeroChequera(id, { numero } = {}) {
+    const chequera = this.chequeraRepo.findById(Number(id));
+    if (!chequera) throw new Error('Chequera no encontrada');
+    const nro = parseInt(String(numero || '').replace(/\D/g, ''), 10);
+    if (!Number.isFinite(nro)) throw new Error('Indicá el número a anular');
+    if (nro < Number(chequera.numero_desde) || nro > Number(chequera.numero_hasta)) {
+      throw new Error(`El número ${nro} está fuera de la chequera (rango ${chequera.numero_desde} a ${chequera.numero_hasta}).`);
+    }
+    let anulados = [];
+    try { anulados = JSON.parse(chequera.anulados_json || '[]'); } catch { anulados = []; }
+    if (anulados.map(Number).includes(nro)) {
+      throw new Error(`El número ${nro} ya está anulado en esta chequera.`);
+    }
+    anulados.push(nro);
+    anulados.sort((a, b2) => a - b2);
+    let siguiente = Number(chequera.siguiente_numero);
+    while (anulados.includes(siguiente)) siguiente += 1;
+    this.chequeraRepo.update(chequera.id, {
+      anulados_json: JSON.stringify(anulados),
+      siguiente_numero: siguiente,
+    });
+    return this.chequeraRepo.findById(chequera.id);
   }
 
   debitarCheque(id, { fecha } = {}) {
@@ -398,3 +507,7 @@ export const endosarCheque = (id, opts) => defaultChequeService.endosarCheque(id
 export const registrarChequePropio = (b, u) => defaultChequeService.registrarChequePropio(b, u);
 export const debitarCheque = (id, opts) => defaultChequeService.debitarCheque(id, opts);
 export const rechazarCheque = (id, opts) => defaultChequeService.rechazarCheque(id, opts);
+export const listChequeras = (f) => defaultChequeService.listChequeras(f);
+export const createChequera = (b) => defaultChequeService.createChequera(b);
+export const updateChequera = (id, b) => defaultChequeService.updateChequera(id, b);
+export const anularNumeroChequera = (id, opts) => defaultChequeService.anularNumeroChequera(id, opts);

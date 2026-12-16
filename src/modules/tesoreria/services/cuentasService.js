@@ -228,6 +228,44 @@ export class CuentasService {
     });
   }
 
+  listMayorCuentaTesoreria(cuentaId, { desde = null, hasta = null } = {}) {
+    const cuenta = this.cuentaRepo.findById(Number(cuentaId));
+    if (!cuenta) return null;
+    const round2 = (n) => Number((Number(n) || 0).toFixed(2));
+    const baseQuery = () => this.asientoLineaRepo.query('al')
+      .select("a.fecha AS fecha, a.numero AS asiento_numero, a.concepto AS asiento_concepto, a.tipo_origen, a.id AS asiento_id, al.debe, al.haber, al.cuenta_contable")
+      .innerJoin('asientos', 'a', 'a.id', 'al.asiento_id')
+      .where('al.cuenta_id', Number(cuentaId))
+      .where('a.estado', ESTADOS_ASIENTO.CONFIRMADO);
+    let saldoInicial = 0;
+    if (desde) {
+      const previas = baseQuery().where('a.fecha', '<', String(desde).slice(0, 10)).all();
+      saldoInicial = round2(previas.reduce((s, l) => s + Number(l.debe || 0) - Number(l.haber || 0), 0));
+    }
+    const qb = baseQuery().orderBy('a.fecha', 'ASC').orderBy('a.id', 'ASC').orderBy('al.id', 'ASC');
+    if (desde) qb.where('a.fecha', '>=', String(desde).slice(0, 10));
+    if (hasta) qb.where('a.fecha', '<=', String(hasta).slice(0, 10));
+    let saldo = saldoInicial;
+    let totalDebe = 0;
+    let totalHaber = 0;
+    const filas = qb.all().map(l => {
+      const debe = round2(l.debe);
+      const haber = round2(l.haber);
+      totalDebe = round2(totalDebe + debe);
+      totalHaber = round2(totalHaber + haber);
+      saldo = round2(saldo + debe - haber);
+      return { ...l, debe, haber, saldo };
+    });
+    return {
+      cuenta: { id: cuenta.id, nombre: cuenta.nombre, tipo: cuenta.tipo, moneda: cuenta.moneda || 'ARS' },
+      saldo_inicial: saldoInicial,
+      filas,
+      total_debe: totalDebe,
+      total_haber: totalHaber,
+      saldo_final: saldo,
+    };
+  }
+
   createCuenta(b) {
   const nombre = (b.nombre || '').trim();
   if (!nombre) throw new Error('El nombre de la cuenta es obligatorio');
@@ -471,6 +509,7 @@ export const registrarAsiento = (...args) => defaultCuentasService.registrarAsie
 export const listAsientos = (...args) => defaultCuentasService.listAsientos(...args);
 export const recalcCuentaSaldo = (...args) => defaultCuentasService.recalcCuentaSaldo(...args);
 export const listCuentas = (...args) => defaultCuentasService.listCuentas(...args);
+export const listMayorCuentaTesoreria = (...args) => defaultCuentasService.listMayorCuentaTesoreria(...args);
 export const createCuenta = (...args) => defaultCuentasService.createCuenta(...args);
 export const ajustarSaldoCuenta = (...args) => defaultCuentasService.ajustarSaldoCuenta(...args);
 export const updateCuenta = (...args) => defaultCuentasService.updateCuenta(...args);

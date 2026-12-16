@@ -15,6 +15,7 @@ import { defaultAsientoService } from './asientoService.js';
 const cotizRepo = new BaseRepository({ model: MODELS.cotizaciones_moneda });
 const extractoRepo = new BaseRepository({ model: MODELS.extracto_movimientos });
 const cierreRepo = new BaseRepository({ model: MODELS.cierres_ejercicio });
+const cierreMensualRepo = new BaseRepository({ model: MODELS.cierres_mensuales });
 const cobroRepo = new BaseRepository({ model: MODELS.cobros });
 const pagoRepo = new BaseRepository({ model: MODELS.pagos });
 const asientoLineaRepo = new BaseRepository({ model: MODELS.asiento_lineas });
@@ -257,7 +258,9 @@ export function importarExtractoCsv({ cuenta_id, contenido } = {}) {
 export function listMovimientosSistemaCuenta(cuenta_id) {
   const ctaId = Number(cuenta_id);
   const conciliados = new Set(
-    extractoRepo.findWhere({ estado: 'conciliado' })
+    extractoRepo.query()
+      .whereIn('estado', ['conciliado', 'conciliado_parcial'])
+      .all()
       .map(e => `${e.entidad_tipo}:${e.entidad_id}`)
   );
 
@@ -292,6 +295,54 @@ function diffDays(f1, f2) {
   return Math.abs((d1 - d2) / 86400000);
 }
 
+function tokensConciliacion(txt) {
+  const stop = new Set(['de', 'la', 'el', 'en', 'y', 'a', 'los', 'las', 'un', 'una', 'por', 'para', 'con', 'sin']);
+  return new Set(String(txt || '')
+    .toLowerCase()
+    .normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+    .split(/[^a-z0-9]+/)
+    .filter(t => t.length > 2 && !stop.has(t)));
+}
+
+export function puntuarCoincidenciaConciliacion(ext, sis) {
+  const montoExt = Number(ext?.monto || 0);
+  const montoSis = Number(sis?.monto || 0);
+  const diffMonto = Number(Math.abs(montoExt - montoSis).toFixed(2));
+  const dias = Math.floor(diffDays(sis?.fecha, ext?.fecha));
+  let montoPuntos = 0;
+  if (diffMonto <= 0.01) montoPuntos = 50;
+  else if (diffMonto <= Math.max(1, Math.abs(montoExt) * 0.01)) montoPuntos = 25;
+  const fechaPuntos = dias === 0 ? 25 : dias === 1 ? 20 : dias === 2 ? 15 : dias <= 3 ? 10 : dias <= 7 ? 5 : 0;
+  const tokensExt = tokensConciliacion(`${ext?.descripcion || ''} ${ext?.referencia || ''}`);
+  const tokensSis = tokensConciliacion(`${sis?.concepto || ''} ${sis?.numero || ''} ${sis?.entidad_tipo || ''}`);
+  let textoPuntos = 0;
+  if (tokensExt.size && tokensSis.size) {
+    const inter = [...tokensExt].filter(t => tokensSis.has(t)).length;
+    const union = new Set([...tokensExt, ...tokensSis]).size;
+    textoPuntos = union ? Math.round((inter / union) * 25) : 0;
+  }
+  const score = montoPuntos + fechaPuntos + textoPuntos;
+  return {
+    score,
+    monto_puntos: montoPuntos,
+    fecha_puntos: fechaPuntos,
+    texto_puntos: textoPuntos,
+    dias_diferencia: dias,
+    diferencia_monto: diffMonto,
+  };
+}
+
+export function sugerirConciliacionesExtracto(extractoId) {
+  const ext = extractoRepo.findById(Number(extractoId));
+  if (!ext) return null;
+  const sisMovs = listMovimientosSistemaCuenta(ext.cuenta_id);
+  return sisMovs
+    .map(m => ({ movimiento: m, ...puntuarCoincidenciaConciliacion(ext, m) }))
+    .filter(s => s.score > 0 && s.dias_diferencia <= 7)
+    .sort((a, b) => (b.score - a.score) || String(a.movimiento.fecha).localeCompare(String(b.movimiento.fecha)))
+    .slice(0, 5);
+}
+
 export function autoConciliarExtracto(cuenta_id) {
   const ctaId = Number(cuenta_id);
   const pendientes = extractoRepo.findWhere({ cuenta_id: ctaId, estado: 'pendiente' });
@@ -301,18 +352,22 @@ export function autoConciliarExtracto(cuenta_id) {
   let matched = 0;
 
   for (const ext of pendientes) {
-    const match = sisMovs.find(m => {
+    let best = null;
+    let bestScore = -1;
+    for (const m of sisMovs) {
       const key = `${m.entidad_tipo}:${m.entidad_id}`;
-      if (usedKeys.has(key)) return false;
-      if (Math.abs(Number(m.monto) - Number(ext.monto)) > 0.01) return false;
-      return diffDays(m.fecha, ext.fecha) <= 3;
-    });
-    if (match) {
-      usedKeys.add(`${match.entidad_tipo}:${match.entidad_id}`);
+      if (usedKeys.has(key)) continue;
+      const puntaje = puntuarCoincidenciaConciliacion(ext, m);
+      if (puntaje.dias_diferencia > 7) continue;
+      if (puntaje.score > bestScore) { best = m; bestScore = puntaje.score; }
+    }
+    if (best && bestScore >= 60) {
+      usedKeys.add(`${best.entidad_tipo}:${best.entidad_id}`);
       extractoRepo.update(ext.id, {
         estado: 'conciliado',
-        entidad_tipo: match.entidad_tipo,
-        entidad_id: match.entidad_id,
+        monto_conciliado: Number(ext.monto || 0),
+        entidad_tipo: best.entidad_tipo,
+        entidad_id: best.entidad_id,
         fecha_conciliacion: hoy,
       });
       matched++;
@@ -321,10 +376,21 @@ export function autoConciliarExtracto(cuenta_id) {
   return { matched };
 }
 
-export function conciliarExtractoItem(extractoId, { entidad_tipo, entidad_id }) {
+export function conciliarExtractoItem(extractoId, { entidad_tipo, entidad_id, monto_parcial } = {}) {
   const hoy = new Date().toISOString().slice(0, 10);
+  const ext = extractoRepo.findById(Number(extractoId));
+  if (!ext) throw new Error('Movimiento de extracto no encontrado');
+  const montoExt = Number(ext.monto || 0);
+  const parcial = monto_parcial !== undefined && monto_parcial !== null && String(monto_parcial).trim() !== ''
+    ? Number(Number(monto_parcial).toFixed(2))
+    : null;
+  if (parcial !== null && (parcial <= 0 || parcial > montoExt + 0.01)) {
+    throw new Error(`El monto parcial a conciliar debe ser mayor a 0 y no superar el monto del extracto (${montoExt}).`);
+  }
+  const esParcial = parcial !== null && parcial < montoExt - 0.01;
   return extractoRepo.update(Number(extractoId), {
-    estado: 'conciliado',
+    estado: esParcial ? 'conciliado_parcial' : 'conciliado',
+    monto_conciliado: esParcial ? parcial : montoExt,
     entidad_tipo: entidad_tipo || 'manual',
     entidad_id: entidad_id ? Number(entidad_id) : null,
     fecha_conciliacion: hoy,
@@ -338,6 +404,7 @@ export function ignorarExtractoItem(extractoId) {
 export function desconciliarExtractoItem(extractoId) {
   return extractoRepo.update(Number(extractoId), {
     estado: 'pendiente',
+    monto_conciliado: 0,
     entidad_tipo: '',
     entidad_id: null,
     fecha_conciliacion: '',
@@ -408,8 +475,53 @@ export function resolveTipoCambio(moneda = 'ARS', fecha = '', explicitTipoCambio
 // 4. CIERRE DE EJERCICIO Y REFUNDICIÓN DE RESULTADOS
 // ═══════════════════════════════════════════════════════════════════════════════
 
+export function listCierresMensuales() {
+  return cierreMensualRepo.query().orderBy('periodo', 'DESC').all();
+}
+
+export function cerrarMes({ periodo, descripcion = '' } = {}) {
+  const per = String(periodo || '').trim();
+  if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(per)) throw new Error('Indicá el período a cerrar con formato AAAA-MM');
+  const existente = cierreMensualRepo.query().where('periodo', per).get();
+  if (existente) {
+    cierreMensualRepo.update(existente.id, { estado: ESTADOS_CIERRE_EJERCICIO.CERRADO, descripcion: String(descripcion || '').trim() || existente.descripcion });
+    return existente.id;
+  }
+  return cierreMensualRepo.create({ periodo: per, descripcion: String(descripcion || '').trim(), estado: ESTADOS_CIERRE_EJERCICIO.CERRADO });
+}
+
+export function reabrirMes(id) {
+  return cierreMensualRepo.update(Number(id), { estado: ESTADOS_CIERRE_EJERCICIO.REABIERTO });
+}
+
+export function getResumenCentrosCosto({ desde = '', hasta = '' } = {}) {
+  const qb = asientoLineaRepo.query('al')
+    .select("COALESCE(NULLIF(TRIM(al.centro_costo), ''), 'Sin asignar') AS centro_costo, COALESCE(SUM(al.debe), 0) AS total_debe, COALESCE(SUM(al.haber), 0) AS total_haber")
+    .innerJoin('asientos', 'a', 'a.id', 'al.asiento_id')
+    .where('a.estado', ESTADOS_ASIENTO.CONFIRMADO)
+    .groupBy('centro_costo')
+    .orderBy('total_debe', 'DESC');
+  if (desde) qb.where('a.fecha', '>=', String(desde).slice(0, 10));
+  if (hasta) qb.where('a.fecha', '<=', String(hasta).slice(0, 10));
+  return qb.all().map(r => ({
+    centro_costo: r.centro_costo,
+    total_debe: Number(Number(r.total_debe || 0).toFixed(2)),
+    total_haber: Number(Number(r.total_haber || 0).toFixed(2)),
+    neto: Number((Number(r.total_debe || 0) - Number(r.total_haber || 0)).toFixed(2)),
+  }));
+}
+
 export function assertFechaAbierta(fecha) {
   if (!fecha) return;
+  const periodoMes = String(fecha).slice(0, 7);
+  const cerradoMes = cierreMensualRepo.query()
+    .where('periodo', periodoMes)
+    .where('estado', ESTADOS_CIERRE_EJERCICIO.CERRADO)
+    .limit(1)
+    .get();
+  if (cerradoMes) {
+    throw new Error(`El período ${periodoMes} está cerrado (cierre mensual). Reabrilo para registrar movimientos.`);
+  }
   const closed = cierreRepo.query()
     .select('id', 'descripcion', 'fecha_desde', 'fecha_hasta')
     .where('estado', ESTADOS_CIERRE_EJERCICIO.CERRADO)

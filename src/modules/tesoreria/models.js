@@ -71,6 +71,7 @@ export const TESORERIA_MODELS = {
       cuenta_id: { type: 'INTEGER', references: 'cuentas(id)', onDelete: 'SET NULL' },
       contacto_id: { type: 'INTEGER', references: 'contactos(id)', onDelete: 'SET NULL' },
       venta_id: { type: 'INTEGER', references: 'ventas(id)', onDelete: 'SET NULL' },
+      plan_cuenta_id: { type: 'INTEGER', references: 'plan_cuentas(id)', onDelete: 'SET NULL' },
       concepto: { type: 'TEXT', default: '' },
       metodo_pago_id: { type: 'INTEGER', references: 'metodos_pago(id)', onDelete: 'SET NULL' },
       metodo: { type: 'TEXT', default: 'Transferencia' },
@@ -126,6 +127,8 @@ export const TESORERIA_MODELS = {
       origen: { type: 'TEXT', notNull: true, enum: ['terceros', 'propio'] },
       modalidad: { type: 'TEXT', notNull: true, default: 'diferido', enum: ['comun', 'diferido'] },
       echeq: { type: 'INTEGER', notNull: true, default: 0, boolean: true },
+      cruzado: { type: 'INTEGER', notNull: true, default: 0, boolean: true },
+      no_a_la_orden: { type: 'INTEGER', notNull: true, default: 0, boolean: true },
       numero: { type: 'TEXT', notNull: true, required: true },
       banco: { type: 'TEXT', notNull: true, default: '' },
       sucursal: { type: 'TEXT', default: '' },
@@ -156,6 +159,23 @@ export const TESORERIA_MODELS = {
     ],
   },
 
+  chequeras: {
+    table: 'chequeras',
+    defaultOrder: 'cuenta_bancaria_id ASC, numero_desde ASC',
+    fields: {
+      cuenta_bancaria_id: { type: 'INTEGER', notNull: true, references: 'cuentas(id)', onDelete: 'CASCADE' },
+      nombre: { type: 'TEXT', default: '' },
+      numero_desde: { type: 'INTEGER', notNull: true, min: 1 },
+      numero_hasta: { type: 'INTEGER', notNull: true, min: 1 },
+      siguiente_numero: { type: 'INTEGER', notNull: true, default: 1, min: 1 },
+      anulados_json: { type: 'TEXT', default: '[]' },
+      activo: { type: 'INTEGER', notNull: true, default: 1, boolean: true },
+    },
+    indexes: [
+      { name: 'idx_chequeras_cuenta', columns: ['cuenta_bancaria_id'] },
+    ],
+  },
+
   imputaciones: {
     table: 'imputaciones',
     timestamps: false,
@@ -166,10 +186,27 @@ export const TESORERIA_MODELS = {
       comprobante_id: { type: 'INTEGER', notNull: true },
       factura_id: { type: 'INTEGER', notNull: true },
       monto_imputado: { type: 'REAL', notNull: true, default: 0 },
+      origen: { type: 'TEXT', notNull: true, default: 'manual', enum: ['manual', 'automatica'] },
     },
     indexes: [
       { name: 'idx_imputaciones_factura', columns: ['dominio', 'factura_id'] },
       { name: 'idx_imputaciones_comp', columns: ['comprobante_tipo', 'comprobante_id'] },
+    ],
+  },
+
+  cartera_promesas: {
+    table: 'cartera_promesas',
+    defaultOrder: 'fecha_promesa DESC, id DESC',
+    fields: {
+      contacto_id: { type: 'INTEGER', notNull: true, references: 'contactos(id)', onDelete: 'CASCADE' },
+      dominio: { type: 'TEXT', notNull: true, default: 'ventas', enum: ['ventas', 'compras'] },
+      fecha_promesa: { type: 'TEXT', notNull: true },
+      monto: { type: 'REAL', notNull: true, default: 0, min: 0 },
+      nota: { type: 'TEXT', default: '' },
+      usuario_id: { type: 'INTEGER' },
+    },
+    indexes: [
+      { name: 'idx_cartera_promesas_contacto', columns: ['contacto_id', 'dominio'] },
     ],
   },
 

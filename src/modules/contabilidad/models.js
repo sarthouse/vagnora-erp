@@ -41,6 +41,7 @@ export const CONTABILIDAD_MODELS = {
       cuenta_id: { type: 'INTEGER', references: 'cuentas(id)', onDelete: 'SET NULL' },
       contacto_id: { type: 'INTEGER', references: 'contactos(id)', onDelete: 'SET NULL' },
       cuenta_contable: { type: 'TEXT', notNull: true },
+      centro_costo: { type: 'TEXT', default: '' },
       debe: { type: 'REAL', notNull: true, default: 0 },
       haber: { type: 'REAL', notNull: true, default: 0 },
       moneda_origen: { type: 'TEXT', default: 'ARS' },
@@ -65,13 +66,24 @@ export const CONTABILIDAD_MODELS = {
       monto: { type: 'REAL', notNull: true, default: 0 },
       saldo_parcial: { type: 'REAL', notNull: true, default: 0 },
       periodo: { type: 'TEXT', default: '' },
-      estado: { type: 'TEXT', notNull: true, default: 'pendiente', enum: ['pendiente', 'conciliado', 'ignorado'] },
+      estado: { type: 'TEXT', notNull: true, default: 'pendiente', enum: ['pendiente', 'conciliado', 'conciliado_parcial', 'ignorado'] },
+      monto_conciliado: { type: 'REAL', notNull: true, default: 0 },
       entidad_tipo: { type: 'TEXT', default: '' },
       entidad_id: { type: 'INTEGER' },
       fecha_conciliacion: { type: 'TEXT', default: '' },
     },
     indexes: [{ name: 'idx_extracto_cta_est', columns: ['cuenta_id', 'estado', 'fecha'] }],
     constraints: ['UNIQUE(cuenta_id, fecha, descripcion, referencia, monto, saldo_parcial)'],
+  },
+
+  cierres_mensuales: {
+    table: 'cierres_mensuales',
+    fields: {
+      periodo: { type: 'TEXT', notNull: true },
+      descripcion: { type: 'TEXT', default: '' },
+      estado: { type: 'TEXT', notNull: true, default: 'cerrado', enum: ['cerrado', 'reabierto'] },
+    },
+    constraints: ['UNIQUE(empresa_id, periodo)'],
   },
 
   cierres_ejercicio: {

@@ -5,6 +5,7 @@ import {
   mountPageView,
   renderFilterBar,
   renderDataTable,
+  renderSpreadsheetTable,
   showFormModal,
   showConfirmModal,
   createModal,
@@ -17,9 +18,10 @@ export async function renderChequesView() {
   let search = '';
 
   const loadAndRender = async () => {
-    const [cheques, cuentas] = await Promise.all([
+    const [cheques, cuentas, chequeras] = await Promise.all([
       api('/api/tesoreria/cheques').catch(() => []),
       api('/api/tesoreria/cuentas').catch(() => []),
+      api('/api/tesoreria/chequeras').catch(() => []),
     ]);
 
     const hoyIso = new Date().toISOString().slice(0, 10);
@@ -48,6 +50,8 @@ export async function renderChequesView() {
           contacto_origen_id: '',
           observaciones: '',
           echeq: false,
+          cruzado: false,
+          no_a_la_orden: false,
         },
         fields: [
           { name: 'numero', label: 'N° Cheque', type: 'text', required: true, placeholder: 'Ej: 12345678' },
@@ -91,6 +95,8 @@ export async function renderChequesView() {
           },
           { name: 'observaciones', label: 'Observaciones', type: 'textarea', full: true, rows: 2, placeholder: 'Datos adicionales del valor...' },
           { name: 'echeq', label: 'Es E-Cheq', type: 'checkbox' },
+          { name: 'cruzado', label: 'Cruzado', type: 'checkbox' },
+          { name: 'no_a_la_orden', label: 'No a la orden', type: 'checkbox' },
         ],
         onSubmit: async (data) => {
           try {
@@ -109,6 +115,8 @@ export async function renderChequesView() {
                 contacto_origen_id: data.contacto_origen_id ? Number(data.contacto_origen_id) : null,
                 observaciones: data.observaciones,
                 echeq: Boolean(data.echeq),
+                cruzado: Boolean(data.cruzado),
+                no_a_la_orden: Boolean(data.no_a_la_orden),
               },
             });
             toast('Cheque cargado en cartera');
@@ -151,7 +159,7 @@ export async function renderChequesView() {
             label: 'Origen',
             render: c => `
               <span class="badge ${c.origen === ORIGENES_CHEQUE.TERCEROS ? 'badge-info' : 'badge-warn'}">${c.origen === ORIGENES_CHEQUE.TERCEROS ? 'Tercero' : 'Propio'}</span>
-              <span class="muted sx-5a9b7a">${c.modalidad === MODALIDADES_CHEQUE.COMUN ? 'Común' : 'Diferido'}${c.echeq ? ' · E-Cheq' : ''}</span>
+              <span class="muted sx-5a9b7a">${c.modalidad === MODALIDADES_CHEQUE.COMUN ? 'Común' : 'Diferido'}${c.echeq ? ' · E-Cheq' : ''}${Number(c.cruzado) === 1 ? ' · Cruzado' : ''}${Number(c.no_a_la_orden) === 1 ? ' · No a la orden' : ''}</span>
             `,
           },
           {
@@ -301,6 +309,98 @@ export async function renderChequesView() {
       }));
     };
 
+    const drawChequeras = () => {
+      const host = root.querySelector('#cheq-chequeras-host');
+      if (!host) return;
+      const bancos = cuentas.filter(c => c.tipo !== TIPOS_CUENTA_TESORERIA.EFECTIVO);
+      renderSpreadsheetTable(host, {
+        rows: chequeras,
+        compact: true,
+        emptyText: 'No hay chequeras propias configuradas.',
+        addRowLabel: '+ Nueva chequera',
+        defaultNewRow: () => ({
+          cuenta_bancaria_id: '',
+          nombre: '',
+          numero_desde: '',
+          numero_hasta: '',
+          siguiente_numero: '',
+          activo: 1,
+        }),
+        onCreateRow: async ({ row }) => {
+          try {
+            const res = await api('/api/tesoreria/chequeras', {
+              method: 'POST',
+              body: JSON.stringify({
+                cuenta_bancaria_id: row.cuenta_bancaria_id ? Number(row.cuenta_bancaria_id) : null,
+                nombre: String(row.nombre || '').trim(),
+                numero_desde: Number(row.numero_desde) || 0,
+                numero_hasta: Number(row.numero_hasta) || 0,
+                siguiente_numero: row.siguiente_numero ? Number(row.siguiente_numero) : undefined,
+                activo: row.activo !== 0,
+              }),
+            });
+            if (res?.id) row.id = res.id;
+            toast('Chequera creada');
+            await loadAndRender();
+            return true;
+          } catch (err) {
+            toast(err.message, true);
+            throw err;
+          }
+        },
+        onCellChange: async ({ row, key, value }) => {
+          try {
+            const payload = { [key]: (key === 'activo' || key === 'cuenta_bancaria_id' || key.startsWith('numero') || key === 'siguiente_numero')
+              ? (key === 'activo' ? Boolean(value) : (value ? Number(value) : value))
+              : value };
+            await api(`/api/tesoreria/chequeras/${row.id}`, { method: 'PUT', body: JSON.stringify(payload) });
+          } catch (err) { toast(err.message, true); }
+        },
+        columns: [
+          {
+            key: 'cuenta_bancaria_id',
+            label: 'Cuenta',
+            type: 'select',
+            options: bancos.map(b => ({ value: String(b.id), label: b.nombre })),
+            getValue: (ch) => ch.cuenta_bancaria_id ? String(ch.cuenta_bancaria_id) : '',
+            parse: (v) => (v ? Number(v) : null),
+            render: (ch) => esc(ch.cuenta_bancaria_nombre || bancos.find(b => String(b.id) === String(ch.cuenta_bancaria_id))?.nombre || '-'),
+          },
+          { key: 'nombre', label: 'Nombre', type: 'text', render: (ch) => ch.nombre ? esc(ch.nombre) : '<span class="muted">Chequera...</span>' },
+          { key: 'numero_desde', label: 'Desde', type: 'number', align: 'right', min: 1, parse: (v) => Number(v) || 0 },
+          { key: 'numero_hasta', label: 'Hasta', type: 'number', align: 'right', min: 1, parse: (v) => Number(v) || 0 },
+          { key: 'siguiente_numero', label: 'Próximo', type: 'number', align: 'right', min: 1, parse: (v) => Number(v) || 0 },
+          { key: 'activo', label: 'Activa', type: 'checkbox', align: 'center' },
+        ],
+        extraActions: (ch) => renderActionBtn({ icon: 'cancel', title: 'Anular un número de la chequera', attrs: { 'data-anular-numero': ch.id } }),
+      });
+      host.querySelectorAll('[data-anular-numero]').forEach(btn => btn.addEventListener('click', () => {
+        const ch = chequeras.find(x => String(x.id) === String(btn.dataset.anularNumero));
+        createModal({
+          title: `Anular número · ${esc(ch?.nombre || 'Chequera')}`,
+          bodyHtml: `
+            <div class="form-grid">
+              <label><span>Número a anular *</span><input type="number" min="1" id="anul-numero" /></label>
+            </div>`,
+          footerHtml: `
+            <button type="button" class="btn" data-ve-cancel>Cancelar</button>
+            <button type="button" class="btn btn-danger" data-ve-ok>Anular número</button>`,
+          onMount: (el, cleanup) => {
+            el.querySelector('[data-ve-cancel]')?.addEventListener('click', cleanup);
+            el.querySelector('[data-ve-ok]')?.addEventListener('click', async () => {
+              try {
+                const numero = Number(el.querySelector('#anul-numero').value || 0);
+                await api(`/api/tesoreria/chequeras/${ch.id}/anular-numero`, { method: 'POST', body: JSON.stringify({ numero }) });
+                cleanup();
+                toast('Número anulado en la chequera');
+                await loadAndRender();
+              } catch (err) { toast(err.message, true); }
+            });
+          },
+        });
+      }));
+    };
+
     mountPageView(root, {
       breadcrumb: { label: 'Tesorería', href: '/tesoreria' },
       title: 'Cheques',
@@ -318,6 +418,15 @@ export async function renderChequesView() {
         <div class="card">
           <div id="cheq-filter-bar"></div>
           <div id="cheq-table-wrap"></div>
+        </div>
+        <div class="card">
+          <div class="card-header">
+            <div>
+              <h2>Chequeras propias</h2>
+              <span class="muted text-sm">Rangos de numeración por cuenta bancaria. Al emitir un cheque propio, el número debe ser el próximo de la chequera.</span>
+            </div>
+          </div>
+          <div id="cheq-chequeras-host"></div>
         </div>
       `,
       onAfterMount: () => {
@@ -351,6 +460,7 @@ export async function renderChequesView() {
           },
         });
         drawTableOnly();
+        drawChequeras();
       },
     });
   };

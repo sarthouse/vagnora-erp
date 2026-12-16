@@ -37,6 +37,7 @@ export {
   listAsientos,
   recalcCuentaSaldo,
   listCuentas,
+  listMayorCuentaTesoreria,
   createCuenta,
   ajustarSaldoCuenta,
   updateCuenta,
@@ -512,6 +513,35 @@ export function updateProyeccion(id, b) {
 
 export function deleteProyeccion(id) {
   proyeccionRepo.delete(Number(id));
+}
+
+export const PLANTILLAS_PROYECCION = Object.freeze([
+  Object.freeze({ id: 'sueldos', concepto: 'Sueldos', tipo: TIPOS_FLUJO_CAJA.EGRESO, categoria: 'Sueldos', frecuencia: FRECUENCIAS_FLUJO.MENSUAL }),
+  Object.freeze({ id: 'iva', concepto: 'IVA mensual', tipo: TIPOS_FLUJO_CAJA.EGRESO, categoria: 'Impuestos', frecuencia: FRECUENCIAS_FLUJO.MENSUAL }),
+  Object.freeze({ id: 'iibb', concepto: 'IIBB mensual', tipo: TIPOS_FLUJO_CAJA.EGRESO, categoria: 'Impuestos', frecuencia: FRECUENCIAS_FLUJO.MENSUAL }),
+  Object.freeze({ id: 'servicios', concepto: 'Servicios públicos', tipo: TIPOS_FLUJO_CAJA.EGRESO, categoria: 'Servicios', frecuencia: FRECUENCIAS_FLUJO.MENSUAL }),
+  Object.freeze({ id: 'alquiler', concepto: 'Alquiler', tipo: TIPOS_FLUJO_CAJA.EGRESO, categoria: 'Alquiler', frecuencia: FRECUENCIAS_FLUJO.MENSUAL }),
+]);
+
+export function listPlantillasProyeccion() {
+  return PLANTILLAS_PROYECCION.map(p => ({ ...p }));
+}
+
+export function crearProyeccionDesdePlantilla(plantillaId, b = {}) {
+  const plantilla = PLANTILLAS_PROYECCION.find(p => p.id === String(plantillaId || ''));
+  if (!plantilla) throw new Error(`Plantilla de proyección no encontrada: ${plantillaId}`);
+  return createProyeccion({
+    concepto: plantilla.concepto,
+    tipo: plantilla.tipo,
+    categoria: plantilla.categoria,
+    frecuencia: plantilla.frecuencia,
+    monto: b.monto,
+    fecha_inicio: b.fecha_inicio,
+    fecha_fin: b.fecha_fin || '',
+    cuenta_id: b.cuenta_id || null,
+    plan_cuenta_id: b.plan_cuenta_id || null,
+    observaciones: `Plantilla recurrente ${plantilla.id}`,
+  });
 }
 
 function addDaysIso(iso, days) {

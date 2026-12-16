@@ -12,7 +12,7 @@ import {
 import { domainBus } from '../../../core/eventBus.js';
 import { MODELS } from '../../../db/models.js';
 import { getNextNumeroDocumento, resolveNumeroDocumento } from '../../base/services/configService.js';
-import { crearImputacion, getFacturaImputado } from '../../tesoreria/services/imputacionService.js';
+import { crearImputacion, getFacturaImputado, quitarImputacionesAutomaticas } from '../../tesoreria/services/imputacionService.js';
 import { calcularFechaVencimiento, getContactoCondiciones, resolverPrecioCompra } from '../../comercial/services/condicionesComercialesService.js';
 import { sanitizeDocumentoLineas, computeDocumentoTotales, validateLineasImpuestos, assertNumeroDocumentoLibre } from '../../comercial/services/documentoComercialHelper.js';
 import { registerDomainSubscribers } from '../../domainEvents.js';
@@ -596,10 +596,11 @@ export class CompraService {
     const ex = this.getCompraById(id);
     if (!ex) return false;
     COMPRA_SM.assertTransition(ex.compra.estado, ESTADOS_COMPRA.ANULADA);
-    if (getFacturaImputado('compras', Number(id)) > 0) {
-      throw new Error('No se puede anular directamente una compra con pagos o notas de crédito imputadas; emití una Nota de Crédito del proveedor.');
-    }
     return this.compraRepo.transaction(() => {
+      quitarImputacionesAutomaticas('compras', Number(id));
+      if (getFacturaImputado('compras', Number(id)) > 0) {
+        throw new Error('No se puede anular directamente una compra con pagos o notas de crédito imputadas; emití una Nota de Crédito del proveedor.');
+      }
       this.registerSubscribers();
       this.domainBus.emit('compra.anulada', { id, asientoId: ex.compra.asiento_id, user });
       this.compraRepo.update(id, { estado: ESTADOS_COMPRA.ANULADA }, user);

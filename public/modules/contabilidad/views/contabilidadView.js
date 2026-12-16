@@ -422,6 +422,7 @@ export async function renderAsientoNuevoView() {
             <td class="num"><strong id="ld-sum-debe">${fmtMoney(sD)}</strong></td>
             <td class="num"><strong id="ld-sum-haber">${fmtMoney(sH)}</strong></td>
             <td></td>
+            <td></td>
           </tr>
         `,
         columns: [
@@ -457,9 +458,16 @@ export async function renderAsientoNuevoView() {
             render: (l) => (Number(l.haber) ? fmtMoney(l.haber) : '<span class="muted">$0,00</span>'),
             parse: (v) => Math.max(0, Number(v) || 0),
           },
+                  {
+            key: 'centro_costo',
+            label: 'Centro de costo',
+            type: 'text',
+            width: 140,
+            render: (l) => l.centro_costo ? esc(l.centro_costo) : '<span class="muted">Sin asignar</span>',
+          },
         ],
         onAddRow: () => {
-          asientoLineas.push({ plan_cuenta_id: '', cuenta_contable: '', debe: 0, haber: 0 });
+          asientoLineas.push({ plan_cuenta_id: '', cuenta_contable: '', debe: 0, haber: 0, centro_costo: '' });
           renderAsientoSheet();
         },
         onDeleteRow: (_row, idx) => {
@@ -589,9 +597,10 @@ export async function renderBalanceResultadosView() {
     if (periodState.desde) qs.set('desde', periodState.desde);
     if (periodState.hasta) qs.set('hasta', periodState.hasta);
 
-    const [balance, er] = await Promise.all([
+    const [balance, er, centrosCosto] = await Promise.all([
       api(`/api/tesoreria/balance?${qs.toString()}`).catch(() => []),
       api(`/api/tesoreria/estado-resultados?${qs.toString()}`).catch(() => ({ ingresos: [], egresos: [], total_ingresos: 0, total_egresos: 0, resultado_neto: 0 })),
+      api(`/api/contabilidad/centros-costo?${qs.toString()}`).catch(() => []),
     ]);
 
     const totDebe = balance.reduce((s, r) => s + Number(r.total_debe || 0), 0);
@@ -624,6 +633,11 @@ export async function renderBalanceResultadosView() {
           <div class="card-header"><h2>Costos y Gastos</h2></div>
           <div id="br-egresos"></div>
         </div>
+      </div>
+
+      <div class="card">
+        <div class="card-header"><h2>Centros de costo</h2></div>
+        <div id="br-centros"></div>
       </div>
 
       <div class="card">
@@ -676,6 +690,18 @@ export async function renderBalanceResultadosView() {
         { label: 'Saldo', align: 'right', render: r => `<strong>${fmtMoney(r.saldo)}</strong>` },
       ],
       rows: balance,
+    });
+
+    renderDataTable(root.querySelector('#br-centros'), {
+      emptyText: 'Sin movimientos en el período.',
+      exportFilename: 'centros_costo.csv',
+      columns: [
+        { label: 'Centro de costo', render: r => `${esc(r.centro_costo)}` },
+        { label: 'Debe', align: 'right', render: r => fmtMoney(r.total_debe) },
+        { label: 'Haber', align: 'right', render: r => fmtMoney(r.total_haber) },
+        { label: 'Neto', align: 'right', render: r => `<strong>${fmtMoney(r.neto)}</strong>` },
+      ],
+      rows: centrosCosto,
     });
 
     root.querySelector('#btn-br-pdf-balance')?.addEventListener('click', async () => {

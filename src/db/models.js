@@ -38,8 +38,8 @@ export const MODELS = {
 
 const SCOPED_BY_EMPRESA_MODELS = [
   'puntos_venta', 'punto_venta_cais', 'secuencias', 'diarios', 'ventas', 'compras',
-  'ordenes_compra', 'pagos', 'cobros', 'cheques', 'imputaciones', 'asientos',
-  'cierres_ejercicio', 'cuentas', 'extracto_movimientos', 'flujo_proyecciones',
+  'ordenes_compra', 'pagos', 'cobros', 'cheques', 'chequeras', 'cartera_promesas', 'imputaciones', 'asientos',
+  'cierres_ejercicio', 'cierres_mensuales', 'cuentas', 'extracto_movimientos', 'flujo_proyecciones',
   'empleados', 'empleado_contratos', 'convenios_cct', 'cct_categorias',
   'feriados', 'empleado_asignaciones_licencia', 'nomina_entradas_trabajo',
   'liquidaciones_sueldos', 'activos_fijos', 'operaciones_stock',

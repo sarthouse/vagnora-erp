@@ -20,6 +20,7 @@ import {
   renderDataTable,
   renderSpreadsheetTable,
   showConfirmModal,
+  createModal,
 } from '../../../lib/engine/index.js';
 
 function renderTesoreriaEstadoAsientoCell(doc) {
@@ -322,6 +323,98 @@ export async function renderTesoreriaView() {
           },
         },
         {
+          id: 'cartera',
+          label: 'Cartera',
+          html: `
+            <div class="card">
+              <div class="card-header">
+                <div>
+                  <h2>Cartera y cobranza</h2>
+                  <span class="muted text-sm">Saldos por contacto con antigüedad de facturas pendientes y promesas de pago.</span>
+                </div>
+                <div class="flex-row-md">
+                  <button type="button" class="btn btn-sm btn-primary" data-cartera-dom="ventas">Clientes</button>
+                  <button type="button" class="btn btn-sm" data-cartera-dom="compras">Proveedores</button>
+                </div>
+              </div>
+              <div id="tes-cartera-table"></div>
+            </div>
+          `,
+          onMount: (panelEl) => {
+            let dominioCartera = 'ventas';
+            const cargarCartera = async () => {
+              try {
+                const filas = await api(`/api/tesoreria/cartera?dominio=${dominioCartera}`);
+                panelEl.querySelectorAll('[data-cartera-dom]').forEach(b => b.classList.toggle('btn-primary', b.dataset.carteraDom === dominioCartera));
+                renderDataTable(panelEl.querySelector('#tes-cartera-table'), {
+                  rows: filas,
+                  emptyText: 'Sin saldos pendientes.',
+                  exportFilename: `cartera_${dominioCartera}.csv`,
+                  columns: [
+                    { label: 'Contacto', render: r => `<a href="/contactos/${r.contacto_id}" data-link class="link-primary">${esc(r.contacto_nombre || '-')}</a>` },
+                    { label: 'Saldo', align: 'right', render: r => `<strong>${fmtMoney(r.saldo)}</strong>`, sum: rows => `<strong>${fmtMoney(rows.reduce((s, x) => s + Number(x.saldo || 0), 0))}</strong>` },
+                    { label: 'Corriente', align: 'right', render: r => fmtMoney(r.corriente) },
+                    { label: '1 a 30 días', align: 'right', render: r => fmtMoney(r.d1_30) },
+                    { label: '31 a 60 días', align: 'right', render: r => fmtMoney(r.d31_60) },
+                    { label: '61 a 90 días', align: 'right', render: r => fmtMoney(r.d61_90) },
+                    { label: 'Más de 90', align: 'right', render: r => fmtMoney(r.mas_90) },
+                    { label: 'Mora máx.', align: 'right', render: r => Number(r.dias_mora_max) > 30 ? `<strong class="text-accent">${r.dias_mora_max} días</strong>` : `${r.dias_mora_max} días` },
+                    { label: 'Promesa de pago', render: r => r.promesa ? `${esc(r.promesa.fecha_promesa)} · ${fmtMoney(r.promesa.monto)}${r.promesa.nota ? ` · ${esc(r.promesa.nota)}` : ''}` : '<span class="muted">Sin promesa</span>' },
+                    {
+                      label: 'Acciones',
+                      render: r => `<div class="actions">${renderActionBtn({ icon: 'pay', title: dominioCartera === 'ventas' ? 'Registrar cobro' : 'Registrar pago', attrs: { 'data-cartera-accion': r.contacto_id } })}${renderActionBtn({ icon: 'history', title: 'Cargar promesa de pago', attrs: { 'data-cartera-promesa': r.contacto_id } })}</div>`,
+                    },
+                  ],
+                });
+                panelEl.querySelectorAll('[data-cartera-accion]').forEach(btn => btn.addEventListener('click', () => {
+                  const cid = btn.dataset.carteraAccion;
+                  navigate(dominioCartera === 'ventas' ? `/tesoreria/cobros/nuevo?cliente_id=${cid}` : `/tesoreria/pagos/nuevo?proveedor_id=${cid}`);
+                }));
+                panelEl.querySelectorAll('[data-cartera-promesa]').forEach(btn => btn.addEventListener('click', () => {
+                  const cid = btn.dataset.carteraPromesa;
+                  createModal({
+                    title: 'Promesa de pago',
+                    bodyHtml: `
+                      <div class="form-grid">
+                        <label><span>Fecha prometida *</span><input type="date" id="prom-fecha" value="${new Date().toISOString().slice(0, 10)}" /></label>
+                        <label><span>Monto prometido</span><input type="number" step="0.01" min="0" id="prom-monto" /></label>
+                        <label class="full"><span>Nota</span><input type="text" id="prom-nota" placeholder="Detalle acordado..." /></label>
+                      </div>`,
+                    footerHtml: `
+                      <button type="button" class="btn" data-ve-cancel>Cancelar</button>
+                      <button type="button" class="btn btn-primary" data-ve-ok>Guardar promesa</button>`,
+                    onMount: (el, cleanup) => {
+                      el.querySelector('[data-ve-cancel]')?.addEventListener('click', cleanup);
+                      el.querySelector('[data-ve-ok]')?.addEventListener('click', async () => {
+                        try {
+                          await api('/api/tesoreria/cartera/promesa', {
+                            method: 'POST',
+                            body: JSON.stringify({
+                              contacto_id: Number(cid),
+                              dominio: dominioCartera,
+                              fecha_promesa: el.querySelector('#prom-fecha').value,
+                              monto: Number(el.querySelector('#prom-monto').value || 0),
+                              nota: el.querySelector('#prom-nota').value,
+                            }),
+                          });
+                          cleanup();
+                          toast('Promesa de pago registrada');
+                          await cargarCartera();
+                        } catch (err) { toast(err.message, true); }
+                      });
+                    },
+                  });
+                }));
+              } catch (err) { toast(err.message, true); }
+            };
+            panelEl.querySelectorAll('[data-cartera-dom]').forEach(b => b.addEventListener('click', () => {
+              dominioCartera = b.dataset.carteraDom;
+              cargarCartera();
+            }));
+            cargarCartera();
+          },
+        },
+        {
           id: 'movimientos_internos',
           label: 'Transferencias y Ajustes',
           badge: movsInternos.length,
@@ -389,6 +482,8 @@ function mountMediosLines(container, cuentas, initialLines, { mode = 'cobro', ch
     ch_librador: '',
     ch_cuit: '',
     ch_echeq: false,
+    ch_cruzado: false,
+    ch_no_orden: false,
   });
 
   let lineas = initialLines && initialLines.length
@@ -440,6 +535,14 @@ function mountMediosLines(container, cuentas, initialLines, { mode = 'cobro', ch
               <label class="sx-487100">
                 <input type="checkbox" class="ml-ch-echeq" data-idx="${idx}" ${l.ch_echeq ? 'checked' : ''} />
                 <span>E-Cheq</span>
+              </label>
+              <label class="sx-487100">
+                <input type="checkbox" class="ml-ch-cruzado" data-idx="${idx}" ${l.ch_cruzado ? 'checked' : ''} />
+                <span>Cruzado</span>
+              </label>
+              <label class="sx-487100">
+                <input type="checkbox" class="ml-ch-noorden" data-idx="${idx}" ${l.ch_no_orden ? 'checked' : ''} />
+                <span>No a la orden</span>
               </label>
             </div>
           </div>
@@ -536,6 +639,8 @@ function mountMediosLines(container, cuentas, initialLines, { mode = 'cobro', ch
     container.querySelectorAll('.ml-ch-lib').forEach(el => el.addEventListener('input', () => { lineas[Number(el.dataset.idx)].ch_librador = el.value; }));
     container.querySelectorAll('.ml-ch-cuit').forEach(el => el.addEventListener('input', () => { lineas[Number(el.dataset.idx)].ch_cuit = el.value; }));
     container.querySelectorAll('.ml-ch-echeq').forEach(el => el.addEventListener('change', () => { lineas[Number(el.dataset.idx)].ch_echeq = el.checked; }));
+    container.querySelectorAll('.ml-ch-cruzado').forEach(el => el.addEventListener('change', () => { lineas[Number(el.dataset.idx)].ch_cruzado = el.checked; }));
+    container.querySelectorAll('.ml-ch-noorden').forEach(el => el.addEventListener('change', () => { lineas[Number(el.dataset.idx)].ch_no_orden = el.checked; }));
     container.querySelectorAll('.ml-ch-endoso').forEach(el => el.addEventListener('change', () => {
       const idx = Number(el.dataset.idx);
       const ch = chequesEnCartera.find(x => String(x.id) === String(el.value));
@@ -570,6 +675,8 @@ function mountMediosLines(container, cuentas, initialLines, { mode = 'cobro', ch
         librador_nombre: (l.ch_librador || '').trim(),
         cuit_librador: (l.ch_cuit || '').trim(),
         echeq: !!l.ch_echeq,
+        cruzado: !!l.ch_cruzado,
+        no_a_la_orden: !!l.ch_no_orden,
       };
     }
     return base;
@@ -704,6 +811,7 @@ export async function renderPagosView() {
 
 export async function renderPagoFormView() {
   const root = document.getElementById('app-view');
+  const proveedorPresetId = new URLSearchParams(window.location.search).get('proveedor_id');
   const [cuentas, proveedores, puntosVenta, nextPagoSeq, planCuentas, chequesEnCartera, retencionesConfig] = await Promise.all([
     api('/api/tesoreria/cuentas'),
     api('/api/contactos?es_proveedor=1'),
@@ -739,7 +847,7 @@ export async function renderPagoFormView() {
             <div class="ve-doc-field-ctrl">
               <select name="proveedor_id">
                 <option value="">-- Gasto operativo / Sin proveedor --</option>
-                ${proveedores.map(p => `<option value="${p.id}">${esc(p.nombre)}</option>`).join('')}
+                ${proveedores.map(p => `<option value="${p.id}" ${String(p.id) === String(proveedorPresetId || '') ? 'selected' : ''}>${esc(p.nombre)}</option>`).join('')}
               </select>
             </div>
           </div>
@@ -998,12 +1106,15 @@ export async function renderCobrosView() {
 
 export async function renderCobroFormView() {
   const root = document.getElementById('app-view');
-  const [cuentas, clientes, puntosVenta, nextCobroSeq] = await Promise.all([
+  const clientePresetId = new URLSearchParams(window.location.search).get('cliente_id');
+  const [cuentas, clientes, puntosVenta, nextCobroSeq, planCuentas] = await Promise.all([
     api('/api/tesoreria/cuentas'),
     api('/api/contactos?es_cliente=1'),
     api('/api/puntos-venta'),
     api('/api/secuencias/siguiente?tipo=cobro'),
+    api('/api/tesoreria/plan-cuentas').catch(() => []),
   ]);
+  const cuentasIngreso = (planCuentas || []).filter(pc => pc.activo !== 0 && pc.imputable !== 0 && pc.tipo === TIPOS_PLAN_CUENTA.INGRESO);
 
   mountDetailView(root, {
     breadcrumb: { label: 'Volver a Cobros', href: '/tesoreria/cobros' },
@@ -1029,7 +1140,16 @@ export async function renderCobroFormView() {
             <div class="ve-doc-field-ctrl">
               <select name="cliente_id">
                 <option value="">-- Otro ingreso / Sin cliente --</option>
-                ${clientes.map(c => `<option value="${c.id}">${esc(c.nombre)}</option>`).join('')}
+                ${clientes.map(c => `<option value="${c.id}" ${String(c.id) === String(clientePresetId || '') ? 'selected' : ''}>${esc(c.nombre)}</option>`).join('')}
+              </select>
+            </div>
+          </div>
+          <div class="ve-doc-field">
+            <label class="ve-doc-field-label">Cuenta de ingreso</label>
+            <div class="ve-doc-field-ctrl">
+              <select name="plan_cuenta_id">
+                <option value="">-- Automática --</option>
+                ${cuentasIngreso.map(pc => `<option value="${pc.id}">${esc(pc.codigo)} — ${esc(pc.nombre)}</option>`).join('')}
               </select>
             </div>
           </div>
@@ -1079,6 +1199,7 @@ export async function renderCobroFormView() {
             body: {
               fecha: fd.get('fecha'),
               cliente_id: fd.get('cliente_id') ? Number(fd.get('cliente_id')) : null,
+              plan_cuenta_id: fd.get('plan_cuenta_id') ? Number(fd.get('plan_cuenta_id')) : null,
               numero: fd.get('numero'),
               concepto: fd.get('concepto'),
               lineas,

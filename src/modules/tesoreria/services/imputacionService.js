@@ -19,6 +19,8 @@ const compraRepo = new BaseRepository({ model: MODELS.compras });
 const ventaRepo = new BaseRepository({ model: MODELS.ventas });
 const planCuentaRepo = new BaseRepository({ model: MODELS.plan_cuentas });
 const asientoLineaRepo = new BaseRepository({ model: MODELS.asiento_lineas });
+const terminoPagoRepo = new BaseRepository({ table: 'terminos_pago' });
+const promesaRepo = new BaseRepository({ model: MODELS.cartera_promesas });
 
 function calcAgingBucket(fechaRef, fechaCorte) {
   const dRef = new Date(fechaRef);
@@ -175,7 +177,7 @@ export class ImputacionService {
   };
 }
 
-  crearImputacion({ fecha, dominio, comprobante_tipo, comprobante_id, factura_id, monto_imputado, generar_asiento_dc = true } = {}) {
+  crearImputacion({ fecha, dominio, comprobante_tipo, comprobante_id, factura_id, monto_imputado, generar_asiento_dc = true, origen = 'manual' } = {}) {
   if (!['compras', 'ventas'].includes(dominio)) throw new Error('Dominio inválido (compras/ventas)');
   if (!['pago', 'cobro', 'nota_credito'].includes(comprobante_tipo)) throw new Error('Tipo de comprobante inválido');
 
@@ -206,6 +208,7 @@ export class ImputacionService {
     comprobante_id: Number(comprobante_id),
     factura_id: factura.id,
     monto_imputado: monto,
+    origen: origen === 'automatica' ? 'automatica' : 'manual',
   });
 
   // Diferencia de cambio automática si es moneda extranjera con distinto tipo de cambio
@@ -257,6 +260,160 @@ export class ImputacionService {
     const asientoRepo = new BaseRepository({ model: MODELS.asientos });
     asientoRepo.query().where('tipo_origen', 'diferencia_cambio').where('origen_id', impId).delete();
     return this.impRepo.delete(impId);
+  }
+
+  autoImputarAnticipos({ dominio, factura_id } = {}) {
+    if (!['compras', 'ventas'].includes(dominio)) return [];
+    const isVentas = dominio === 'ventas';
+    const docRepo = isVentas ? ventaRepo : compraRepo;
+    const factura = docRepo.findById(Number(factura_id));
+    if (!factura || factura.clase_documento === CLASES_DOCUMENTO.NOTA_CREDITO) return [];
+    const contactoId = factura.contacto_id ? Number(factura.contacto_id) : null;
+    if (!contactoId) return [];
+    let restante = Number(Math.max(0, Number(factura.total || 0) - getFacturaImputado(dominio, factura.id)).toFixed(2));
+    if (restante <= 0.005) return [];
+
+    const fechaImp = String(factura.fecha || '').slice(0, 10) || new Date().toISOString().slice(0, 10);
+    const candidatos = [];
+    const compRepo = isVentas ? cobroRepo : pagoRepo;
+    const tipoComp = isVentas ? TIPOS_COMPROBANTE_TESORERIA.COBRO : TIPOS_COMPROBANTE_TESORERIA.PAGO;
+    const anticipos = compRepo.query()
+      .select('id', 'fecha')
+      .where('contacto_id', contactoId)
+      .where('estado', ESTADOS_COBRO.CONFIRMADO)
+      .orderBy('fecha', 'ASC')
+      .orderBy('id', 'ASC')
+      .all();
+    for (const a of anticipos) {
+      const disp = getComprobanteDisponible(dominio, tipoComp, a.id);
+      if (disp.disponible > 0 && (disp.moneda || 'ARS') === (factura.moneda || 'ARS')) {
+        candidatos.push({ tipo: tipoComp, id: a.id, fecha: a.fecha, disponible: disp.disponible });
+      }
+    }
+    const ncs = docRepo.query()
+      .select('id', 'fecha')
+      .where('contacto_id', contactoId)
+      .where('clase_documento', CLASES_DOCUMENTO.NOTA_CREDITO)
+      .whereNotIn('estado', [ESTADOS_VENTA.BORRADOR, ESTADOS_VENTA.PRESUPUESTO, ESTADOS_VENTA.ANULADA, ESTADOS_PEDIDO.CANCELADO])
+      .orderBy('fecha', 'ASC')
+      .orderBy('id', 'ASC')
+      .all();
+    for (const nc of ncs) {
+      const disp = getComprobanteDisponible(dominio, 'nota_credito', nc.id);
+      if (disp.disponible > 0 && (disp.moneda || 'ARS') === (factura.moneda || 'ARS')) {
+        candidatos.push({ tipo: 'nota_credito', id: nc.id, fecha: nc.fecha, disponible: disp.disponible });
+      }
+    }
+    candidatos.sort((a, b) => String(a.fecha).localeCompare(String(b.fecha)) || (a.id - b.id));
+
+    const creadas = [];
+    for (const cand of candidatos) {
+      if (restante <= 0.005) break;
+      const monto = Number(Math.min(cand.disponible, restante).toFixed(2));
+      if (monto <= 0) continue;
+      const impId = this.crearImputacion({
+        fecha: fechaImp,
+        dominio,
+        comprobante_tipo: cand.tipo,
+        comprobante_id: cand.id,
+        factura_id: factura.id,
+        monto_imputado: monto,
+        origen: 'automatica',
+      });
+      creadas.push(impId);
+      restante = Number((restante - monto).toFixed(2));
+    }
+    return creadas;
+  }
+
+  quitarImputacionesAutomaticas(dominio, facturaId) {
+    const rows = impRepo.query()
+      .select('id')
+      .where('dominio', dominio)
+      .where('factura_id', Number(facturaId))
+      .where('origen', 'automatica')
+      .all();
+    for (const r of rows) impRepo.delete(r.id);
+    return rows.length;
+  }
+
+  getCartera({ dominio = 'ventas', fecha_corte = null } = {}) {
+    const isVentas = dominio !== 'compras';
+    const dom = isVentas ? DOMINIOS_COMERCIALES.VENTAS : DOMINIOS_COMERCIALES.COMPRAS;
+    const docRepo = isVentas ? ventaRepo : compraRepo;
+    const corte = String(fecha_corte || new Date().toISOString().slice(0, 10)).slice(0, 10);
+    const terminos = new Map(terminoPagoRepo.findAll().map(t => [Number(t.id), Number(t.dias || 0)]));
+    const promesas = promesaRepo.findAll({ orderBy: 'fecha_promesa DESC, id DESC' });
+    const promesaPorContacto = new Map();
+    for (const p of promesas) {
+      const clave = `${p.dominio}:${p.contacto_id}`;
+      if (!promesaPorContacto.has(clave)) promesaPorContacto.set(clave, p);
+    }
+
+    const facturas = docRepo.query('f')
+      .select("f.id, f.contacto_id, f.fecha, f.fecha_vencimiento, f.termino_pago_id, f.numero, f.total, COALESCE(co.nombre, '') AS contacto_nombre")
+      .leftJoin('contactos', 'co', 'co.id', 'f.contacto_id')
+      .where('f.clase_documento', '!=', CLASES_DOCUMENTO.NOTA_CREDITO)
+      .whereNotIn('f.estado', [ESTADOS_VENTA.BORRADOR, ESTADOS_VENTA.PRESUPUESTO, ESTADOS_VENTA.ANULADA, ESTADOS_PEDIDO.CANCELADO])
+      .orderBy('f.fecha', 'ASC')
+      .all();
+
+    const porContacto = new Map();
+    for (const f of facturas) {
+      const contactoId = f.contacto_id ? Number(f.contacto_id) : null;
+      if (!contactoId) continue;
+      const imputado = getFacturaImputado(dom, f.id);
+      const pendiente = Number(Math.max(0, Number(f.total || 0) - imputado).toFixed(2));
+      if (pendiente <= 0.005) continue;
+      let vencimiento = f.fecha_vencimiento ? String(f.fecha_vencimiento).slice(0, 10) : null;
+      if (!vencimiento && f.termino_pago_id && terminos.has(Number(f.termino_pago_id))) {
+        const base = new Date(`${String(f.fecha).slice(0, 10)}T00:00:00Z`);
+        base.setUTCDate(base.getUTCDate() + (terminos.get(Number(f.termino_pago_id)) || 0));
+        vencimiento = base.toISOString().slice(0, 10);
+      }
+      if (!vencimiento) vencimiento = String(f.fecha || corte).slice(0, 10);
+      const bucket = calcAgingBucket(vencimiento, corte);
+      const diasMora = Math.max(0, Math.floor((new Date(`${corte}T00:00:00Z`) - new Date(`${vencimiento}T00:00:00Z`)) / 86400000));
+      if (!porContacto.has(contactoId)) {
+        porContacto.set(contactoId, {
+          contacto_id: contactoId,
+          contacto_nombre: f.contacto_nombre || '',
+          saldo: 0,
+          corriente: 0,
+          d1_30: 0,
+          d31_60: 0,
+          d61_90: 0,
+          mas_90: 0,
+          vencido: 0,
+          dias_mora_max: 0,
+          cantidad_facturas: 0,
+          promesa: promesaPorContacto.get(`${dom}:${contactoId}`) || null,
+        });
+      }
+      const row = porContacto.get(contactoId);
+      row.saldo = Number((row.saldo + pendiente).toFixed(2));
+      row[bucket] = Number((row[bucket] + pendiente).toFixed(2));
+      if (bucket !== 'corriente') row.vencido = Number((row.vencido + pendiente).toFixed(2));
+      row.dias_mora_max = Math.max(row.dias_mora_max, diasMora);
+      row.cantidad_facturas += 1;
+    }
+    return [...porContacto.values()].sort((a, b) => b.saldo - a.saldo);
+  }
+
+  registrarPromesaPago({ contacto_id, dominio = 'ventas', fecha_promesa, monto = 0, nota = '' } = {}, user = null) {
+    const contactoId = contacto_id ? Number(contacto_id) : null;
+    if (!contactoId) throw new Error('Indicá el contacto de la promesa');
+    if (!['compras', 'ventas'].includes(dominio)) throw new Error('Dominio inválido (compras/ventas)');
+    const fechaP = String(fecha_promesa || '').slice(0, 10);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(fechaP)) throw new Error('Indicá la fecha prometida');
+    return promesaRepo.create({
+      contacto_id: contactoId,
+      dominio,
+      fecha_promesa: fechaP,
+      monto: Number(Number(monto || 0).toFixed(2)),
+      nota: String(nota || '').trim(),
+      usuario_id: user?.id ? Number(user.id) : null,
+    });
   }
 
   getEstadoCuentaContacto(contactoId, dominio = 'ventas') {
@@ -416,4 +573,8 @@ export const getComprobanteDisponible = (...args) => defaultImputacionService.ge
 export const crearImputacion = (...args) => defaultImputacionService.crearImputacion(...args);
 export const eliminarImputacion = (...args) => defaultImputacionService.eliminarImputacion(...args);
 export const getEstadoCuentaContacto = (...args) => defaultImputacionService.getEstadoCuentaContacto(...args);
+export const autoImputarAnticipos = (...args) => defaultImputacionService.autoImputarAnticipos(...args);
+export const quitarImputacionesAutomaticas = (...args) => defaultImputacionService.quitarImputacionesAutomaticas(...args);
+export const getCartera = (...args) => defaultImputacionService.getCartera(...args);
+export const registrarPromesaPago = (...args) => defaultImputacionService.registrarPromesaPago(...args);
 export const getCuadreCuentasCorrientes = (...args) => defaultImputacionService.getCuadreCuentasCorrientes(...args);

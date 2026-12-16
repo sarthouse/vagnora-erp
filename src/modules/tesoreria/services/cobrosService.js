@@ -123,13 +123,18 @@ export class CobrosService {
 
   _aplicarAsientoEImputacionesCobro(cobroId, {
   fecha, contactoId, concepto, monto, ventaId = null, imputaciones = null,
-  asientoLineas = [], cuentasAfectadas = new Set(), hasChequeOrCuenta = false, totalBruto = null,
+  asientoLineas = [], cuentasAfectadas = new Set(), hasChequeOrCuenta = false, totalBruto = null, planCuentaId = null,
 }) {
   const montoTotal = Number(totalBruto ?? monto);
   if (hasChequeOrCuenta && asientoLineas.length > 0) {
-    const planCta = contactoId
-      ? defaultAsientoService.resolvePlanCuenta('1.1.03')
-      : defaultAsientoService.resolvePlanCuenta('4.1.01');
+    let planCta = planCuentaId
+      ? (planCuentaRepo.query().select('id, codigo, nombre').where('id', Number(planCuentaId)).get() || null)
+      : null;
+    if (!planCta) {
+      planCta = contactoId
+        ? defaultAsientoService.resolvePlanCuenta('1.1.03')
+        : defaultAsientoService.resolveDefaultCuenta('cta_ingresos_id', '4.1.01');
+    }
     const contrapartida = planCta
       ? `${planCta.codigo} ${planCta.nombre}`
       : (contactoId ? 'Clientes por Cobrar' : 'Otros Ingresos');
@@ -265,6 +270,7 @@ export class CobrosService {
       cuenta_id: cuentaId,
       contacto_id: contactoId,
       venta_id: b.venta_id ? Number(b.venta_id) : null,
+      plan_cuenta_id: b.plan_cuenta_id ? Number(b.plan_cuenta_id) : null,
       concepto,
       metodo_pago_id: metodoPagoId,
       metodo: metodoCab,
@@ -373,6 +379,7 @@ export class CobrosService {
         asientoLineas,
         cuentasAfectadas,
         hasChequeOrCuenta,
+        planCuentaId: b.plan_cuenta_id ? Number(b.plan_cuenta_id) : null,
       });
       this.congelarSnapshotCobro(cobroId);
       registerDomainSubscribers();
@@ -462,6 +469,7 @@ export class CobrosService {
       asientoLineas,
       cuentasAfectadas,
       hasChequeOrCuenta,
+      planCuentaId: ex.plan_cuenta_id || null,
     });
     this.congelarSnapshotCobro(id);
     registerDomainSubscribers();

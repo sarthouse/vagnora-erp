@@ -1,7 +1,7 @@
 import { api, toast, refreshKPIs } from '../../../lib/api.js';
 import { TIPOS_CUENTA_TESORERIA, ESTADOS_CIERRE_EJERCICIO } from '../../../lib/ssotConstants.js';
 import { esc, fmtMoney, fmtDate, renderActionBtn } from '../../../lib/format.js';
-import { mountPageView, showConfirmModal, renderSpreadsheetTable, renderDataTable } from '../../../lib/engine/index.js';
+import { mountPageView, showConfirmModal, renderSpreadsheetTable, renderDataTable, createModal } from '../../../lib/engine/index.js';
 
 function currentMonthRange() {
   const now = new Date();
@@ -171,7 +171,7 @@ export async function renderConciliacionBancariaView() {
         { label: 'Descripción Extracto', render: e => `${esc(e.descripcion)}` },
         { label: 'Ref.', render: e => `<code>${esc(e.referencia || '-')}</code>` },
         { label: 'Monto', align: 'right', render: e => `<strong>${fmtMoney(e.monto)}</strong>` },
-        { label: 'Estado', render: e => `<span class="badge ${e.estado === 'conciliado' ? 'badge-ok' : e.estado === 'ignorado' ? 'badge-muted' : 'badge-warn'}">${esc(e.estado)}</span>` },
+        { label: 'Estado', render: e => `<span class="badge ${e.estado === 'conciliado' ? 'badge-ok' : e.estado === 'conciliado_parcial' ? 'badge-info' : e.estado === 'ignorado' ? 'badge-muted' : 'badge-warn'}">${esc(e.estado === 'conciliado_parcial' ? 'Conciliado parcial' : e.estado)}${e.estado === 'conciliado_parcial' ? ` · ${fmtMoney(e.monto_conciliado)}` : ''}</span>` },
         {
           label: 'Vinculado a',
           render: e => e.entidad_tipo ? `<code>${esc(e.entidad_tipo)} #${e.entidad_id || ''}</code>` : (e.estado === 'pendiente' && sisMovs.length ? `
@@ -186,7 +186,7 @@ export async function renderConciliacionBancariaView() {
           render: e => `
             <div class="actions">
               ${e.estado === 'pendiente'
-                ? renderActionBtn({ icon: 'close', title: 'Ignorar movimiento', attrs: { 'data-ignorar': e.id } })
+                ? `${renderActionBtn({ icon: 'view', title: 'Ver sugerencias de conciliación', attrs: { 'data-sugerir': e.id } })}${renderActionBtn({ icon: 'close', title: 'Ignorar movimiento', attrs: { 'data-ignorar': e.id } })}`
                 : renderActionBtn({ icon: 'history', title: 'Deshacer conciliación', attrs: { 'data-desconciliar': e.id } })}
             </div>
           `,
@@ -243,6 +243,63 @@ export async function renderConciliacionBancariaView() {
       await api(`/api/tesoreria/conciliacion/${btn.dataset.desconciliar}/desconciliar`, { method: 'POST', body: '{}' });
       render();
     }));
+
+    root.querySelectorAll('[data-sugerir]').forEach(btn => btn.addEventListener('click', async () => {
+      const extractoId = btn.dataset.sugerir;
+      const extRow = extractos.find(e => String(e.id) === String(extractoId));
+      try {
+        const sugerencias = await api(`/api/tesoreria/conciliacion/sugerencias/${extractoId}`);
+        createModal({
+          title: 'Sugerencias de conciliación',
+          size: 'lg',
+          bodyHtml: `
+            <p class="muted text-sm">Movimiento del extracto: <strong>${esc(extRow?.descripcion || '')}</strong> · ${fmtMoney(extRow?.monto)} · ${fmtDate(extRow?.fecha)}</p>
+            <div class="form-grid mb-md">
+              <label><span>Monto a conciliar</span><input type="number" step="0.01" min="0" id="sug-monto-parcial" value="${extRow?.monto ?? ''}" /></label>
+              <span class="muted text-sm self-end">Dejalo en el monto del extracto para conciliar completo, o bajalo para una conciliación parcial.</span>
+            </div>
+            <div id="sug-table"></div>`,
+          footerHtml: `<button type="button" class="btn" data-ve-cancel>Cerrar</button>`,
+          onMount: (el, cleanup) => {
+            el.querySelector('[data-ve-cancel]')?.addEventListener('click', cleanup);
+            renderDataTable(el.querySelector('#sug-table'), {
+              rows: sugerencias || [],
+              selectable: false,
+              paginate: false,
+              emptyText: 'Sin sugerencias con coincidencia suficiente en los últimos 7 días.',
+              columns: [
+                { label: 'Puntaje', align: 'right', render: s => `<strong>${s.score}</strong>`, sortKey: 'score' },
+                { label: 'Movimiento', render: s => `${esc(s.movimiento.entidad_tipo)} #${esc(s.movimiento.entidad_id)} · ${esc(s.movimiento.numero || s.movimiento.concepto || '')}` },
+                { label: 'Fecha', render: s => fmtDate(s.movimiento.fecha) },
+                { label: 'Monto', align: 'right', render: s => fmtMoney(s.movimiento.monto) },
+                { label: 'Detalle', render: s => `<span class="muted text-xs">Monto ${s.monto_puntos} · Fecha ${s.fecha_puntos} · Texto ${s.texto_puntos} · ${s.dias_diferencia} día(s)</span>` },
+                {
+                  label: 'Acciones',
+                  render: s => renderActionBtn({ icon: 'confirm', title: 'Conciliar con este movimiento', variant: 'primary', attrs: { 'data-conciliar-sug': `${s.movimiento.entidad_tipo}:${s.movimiento.entidad_id}` } }),
+                },
+              ],
+            });
+            el.querySelectorAll('[data-conciliar-sug]').forEach(b => b.addEventListener('click', async () => {
+              const [entidad_tipo, entidad_id] = b.dataset.conciliarSug.split(':');
+              try {
+                const montoParcial = el.querySelector('#sug-monto-parcial').value;
+                await api(`/api/tesoreria/conciliacion/${extractoId}/conciliar`, {
+                  method: 'POST',
+                  body: JSON.stringify({
+                    entidad_tipo,
+                    entidad_id: Number(entidad_id),
+                    monto_parcial: montoParcial ? Number(montoParcial) : undefined,
+                  }),
+                });
+                cleanup();
+                toast('Movimiento conciliado');
+                render();
+              } catch (err) { toast(err.message, true); }
+            }));
+          },
+        });
+      } catch (err) { toast(err.message, true); }
+    }));
   }
 
   await render();
@@ -253,10 +310,11 @@ export async function renderCierresYMonedasView() {
   const year = new Date().getFullYear();
 
   async function render() {
-    const [cierres, cotizaciones, cuadre] = await Promise.all([
+    const [cierres, cotizaciones, cuadre, cierresMensuales] = await Promise.all([
       api('/api/contabilidad/cierres'),
       api('/api/fiscal/cotizaciones'),
       api('/api/tesoreria/imputaciones/cuadre').catch(() => null),
+      api('/api/contabilidad/cierres-mensuales').catch(() => []),
     ]);
 
     root.innerHTML = `
@@ -288,6 +346,16 @@ export async function renderCierresYMonedasView() {
           </form>
           <div id="cierre-preview-box" class="mb-md"></div>
           <div id="cierres-hist-table"></div>
+        </div>
+
+        <div class="card">
+          <div class="card-header"><h2>Cierres Mensuales</h2></div>
+          <form id="form-cierre-mes" class="form-grid mb-md">
+            <label><span>Período *</span><input type="month" name="periodo" required value="${year}-${String(new Date().getMonth() + 1).padStart(2, '0')}" /></label>
+            <label><span>Descripción</span><input type="text" name="descripcion" placeholder="Cierre mensual" /></label>
+            <div class="self-end"><button type="submit" class="btn btn-primary">Cerrar mes</button></div>
+          </form>
+          <div id="cierres-mensuales-table"></div>
         </div>
 
         <div class="card">
@@ -342,6 +410,39 @@ export async function renderCierresYMonedasView() {
         { label: 'Acciones', render: c => c.estado === ESTADOS_CIERRE_EJERCICIO.CERRADO ? renderActionBtn({ icon: 'history', title: 'Reabrir período', attrs: { 'data-reabrir': c.id } }) : '-' },
       ],
     });
+
+    renderDataTable(root.querySelector('#cierres-mensuales-table'), {
+      rows: cierresMensuales,
+      selectable: false,
+      paginate: false,
+      emptyText: 'Sin cierres mensuales registrados.',
+      columns: [
+        { label: 'Período', render: c => `<code>${esc(c.periodo)}</code>` },
+        { label: 'Descripción', render: c => esc(c.descripcion || '-') },
+        { label: 'Estado', render: c => `<span class="badge ${c.estado === ESTADOS_CIERRE_EJERCICIO.CERRADO ? 'badge-ok' : 'badge-muted'}">${esc(c.estado)}</span>` },
+        { label: 'Acciones', render: c => c.estado === ESTADOS_CIERRE_EJERCICIO.CERRADO ? renderActionBtn({ icon: 'history', title: 'Reabrir mes', attrs: { 'data-reabrir-mes': c.id } }) : '-' },
+      ],
+    });
+    root.querySelector('#form-cierre-mes')?.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const fd = new FormData(e.target);
+      try {
+        await api('/api/contabilidad/cierres-mensuales', {
+          method: 'POST',
+          body: JSON.stringify({ periodo: fd.get('periodo'), descripcion: fd.get('descripcion') }),
+        });
+        toast('Mes cerrado');
+        render();
+      } catch (err) { toast(err.message, true); }
+    });
+    root.querySelectorAll('[data-reabrir-mes]').forEach(btn => btn.addEventListener('click', async () => {
+      if (!(await showConfirmModal('¿Reabrir este mes?'))) return;
+      try {
+        await api(`/api/contabilidad/cierres-mensuales/${btn.dataset.reabrirMes}/reabrir`, { method: 'POST', body: '{}' });
+        toast('Mes reabierto');
+        render();
+      } catch (err) { toast(err.message, true); }
+    }));
 
     root.querySelector('#btn-preview-cierre')?.addEventListener('click', async () => {
       const form = root.querySelector('#form-cierre-ej');

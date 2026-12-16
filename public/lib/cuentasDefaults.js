@@ -8,6 +8,7 @@ export const DEFAULT_CTA_SECTIONS = [
         { key: 'cta_clientes_id', label: 'Clientes / Deudores', def: '1.1.03' },
         { key: 'cta_proveedores_id', label: 'Proveedores', def: '2.1.01' },
         { key: 'cta_ventas_id', label: 'Ventas por Defecto', def: '4.1.01' },
+        { key: 'cta_ingresos_id', label: 'Otros Ingresos (sin cliente)', def: '4.1.01' },
         { key: 'cta_compras_id', label: 'Compras / Costo', def: '5.1.01' },
       ],
     },

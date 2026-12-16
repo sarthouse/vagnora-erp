@@ -16,7 +16,7 @@ import { getEmpresaConfig, resolveNumeroDocumento, resolveVentaCaiPayload } from
 import { snapshotVentaDesdeDetalle } from '../print/ventaDeclarativo.js';
 import { operacionStockRepo } from '../../inventario/services/operacionStockService.js';
 import { defaultAsientoService } from '../../contabilidad/services/asientoService.js';
-import { getFacturaImputado } from '../../tesoreria/services/imputacionService.js';
+import { getFacturaImputado, quitarImputacionesAutomaticas } from '../../tesoreria/services/imputacionService.js';
 import { validateComprobanteFiscal, resolveNotaTipoFromOrigen, extractLetraComprobante, normalizeMoneda } from '../../afip/services/fiscalRules.js';
 import { resolveTipoCambio } from '../../contabilidad/services/contabilidadAvanzadaService.js';
 import { incrementarUsoCupon } from './comercialReglasService.js';
@@ -523,9 +523,7 @@ export class VentaService {
     if ((prev.cae || '').trim()) {
       throw new Error('No se puede anular directamente una venta con CAE emitido; emití una Nota de Crédito.');
     }
-    if (getFacturaImputado('ventas', Number(id)) > 0) {
-      throw new Error('No se puede anular directamente una venta con cobros o notas de crédito imputadas; emití una Nota de Crédito.');
-    }
+
   }
   const claseDocumento = ['factura', 'nota_credito', 'nota_debito'].includes(b.clase_documento)
     ? b.clase_documento
@@ -570,6 +568,10 @@ export class VentaService {
   return ventaRepo.transaction(() => {
     registerDomainSubscribers();
     if (prev.estado !== ESTADOS_VENTA.ANULADA && estado === ESTADOS_VENTA.ANULADA) {
+      quitarImputacionesAutomaticas('ventas', Number(id));
+      if (getFacturaImputado('ventas', Number(id)) > 0) {
+        throw new Error('No se puede anular directamente una venta con cobros o notas de crédito imputadas; emití una Nota de Crédito.');
+      }
       domainBus.emit('venta.anulada', { id, asientoId: prev.asiento_id, user });
     }
     ventaRepo.update(id, {

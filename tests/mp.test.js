@@ -365,8 +365,8 @@ test('Mercado Pago: parser de extracto mensual valida header y cadena de saldos'
 
 test('Mercado Pago: extracto mensual a conciliación con deduplicación y continuidad', async () => {
   await withIsolatedDb(async () => {
-    const banco = new BaseRepository({ model: MODELS.cuentas }).query().where('tipo', 'banco').get();
-    assert.ok(banco?.id, 'se espera una cuenta bancaria de seed para conciliar');
+    const bancoId = new BaseRepository({ model: MODELS.cuentas }).create({ nombre: 'Mercado Pago Extracto', tipo: 'billetera' });
+    const banco = { id: bancoId };
 
     saveMpConfig({
       nombre_cuenta: 'Cuenta Principal',
@@ -532,10 +532,10 @@ test('Mercado Pago: cobro desde pago con retenciones sufridas, transitoria e imp
     const codigosDebe = lineasAsiento
       .filter(l => Number(l.debe || 0) > 0 && l.plan_cuenta_id)
       .map(l => planRepo.findById(l.plan_cuenta_id)?.codigo);
-    assert.ok(codigosDebe.includes('1.1.09'), `transitoria en debe: ${codigosDebe}`);
+    assert.ok(codigosDebe.includes('1.1.09.01'), `transitoria por cuenta en debe: ${codigosDebe}`);
     assert.ok(codigosDebe.includes('1.1.12'), `percepción SIRTAC CABA en debe: ${codigosDebe}`);
     assert.ok(!codigosDebe.includes('1.1.05'), `no debe caer en la genérica: ${codigosDebe}`);
-    assert.ok(codigosDebe.includes('5.2.10'), `servicios digitales a gasto: ${codigosDebe}`);
+    assert.ok(codigosDebe.includes('5.2.11'), `servicios digitales a gasto: ${codigosDebe}`);
 
     assert.equal(getFacturaImputado('ventas', ventaId), 12100);
 
@@ -1226,5 +1226,25 @@ test('Mercado Pago: quitar el link de pago limpia la venta y es idempotente', as
     assert.equal(segunda.removed, false);
 
     assert.throws(() => eliminarLinkPagoMp(999999), /Venta no encontrada/);
+  });
+});
+
+test('Mercado Pago §9 ítem 6: la cuenta vinculada debe ser billetera activa de la empresa', async () => {
+  await withIsolatedDb(async () => {
+    const cuentasRepo = new BaseRepository({ model: MODELS.cuentas });
+    const bancoId = cuentasRepo.create({ nombre: 'Banco Común Test', tipo: 'banco' });
+    assert.throws(
+      () => saveMpConfig({ nombre_cuenta: 'Cuenta Principal', access_token: 'APP_USR-token-billetera-1', cuenta_tesoreria_id: bancoId, activo: 1 }),
+      /debe ser de tipo billetera/,
+    );
+
+    const billeteraId = cuentasRepo.create({ nombre: 'Mercado Pago Billetera Test', tipo: 'billetera' });
+    saveMpConfig({
+      nombre_cuenta: 'Cuenta Principal',
+      access_token: 'APP_USR-token-billetera-2',
+      cuenta_tesoreria_id: billeteraId,
+      activo: 1,
+    });
+    assert.equal(getMpConfig().cuenta_tesoreria_id, billeteraId);
   });
 });

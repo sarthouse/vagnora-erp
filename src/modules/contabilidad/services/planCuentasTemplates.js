@@ -29,6 +29,7 @@ export const PLAN_CUENTAS_TEMPLATES = {
       { codigo: '5.2.05', nombre: 'Monotributo / IIBB / Tasas', tipo: TIPOS_PLAN_CUENTA.EGRESO, naturaleza: NATURALEZAS_CUENTA.DEUDORA, imputable: 1 },
       { codigo: '5.2.07', nombre: 'Otros Gastos Operativos', tipo: TIPOS_PLAN_CUENTA.EGRESO, naturaleza: NATURALEZAS_CUENTA.DEUDORA, imputable: 1 },
       { codigo: '5.2.10', nombre: 'Comisiones y costos de canales', tipo: TIPOS_PLAN_CUENTA.EGRESO, naturaleza: NATURALEZAS_CUENTA.DEUDORA, imputable: 1 },
+      { codigo: '5.2.11', nombre: 'Servicios digitales', tipo: TIPOS_PLAN_CUENTA.EGRESO, naturaleza: NATURALEZAS_CUENTA.DEUDORA, imputable: 1 },
     ],
   },
   ri_pyme: {
@@ -71,6 +72,7 @@ export const PLAN_CUENTAS_TEMPLATES = {
       { codigo: '5.2.08', nombre: 'Diferencia de Cambio Negativa', tipo: TIPOS_PLAN_CUENTA.EGRESO, naturaleza: NATURALEZAS_CUENTA.DEUDORA, imputable: 1 },
       { codigo: '5.2.09', nombre: 'Amortizaciones del Ejercicio', tipo: TIPOS_PLAN_CUENTA.EGRESO, naturaleza: NATURALEZAS_CUENTA.DEUDORA, imputable: 1 },
       { codigo: '5.2.10', nombre: 'Comisiones y costos de canales', tipo: TIPOS_PLAN_CUENTA.EGRESO, naturaleza: NATURALEZAS_CUENTA.DEUDORA, imputable: 1 },
+      { codigo: '5.2.11', nombre: 'Servicios digitales', tipo: TIPOS_PLAN_CUENTA.EGRESO, naturaleza: NATURALEZAS_CUENTA.DEUDORA, imputable: 1 },
     ],
   },
   exento_servicios: {
@@ -93,6 +95,7 @@ export const PLAN_CUENTAS_TEMPLATES = {
       { codigo: '5.2.04', nombre: 'Gastos Bancarios y Comisiones', tipo: TIPOS_PLAN_CUENTA.EGRESO, naturaleza: NATURALEZAS_CUENTA.DEUDORA, imputable: 1 },
       { codigo: '5.2.07', nombre: 'Otros Gastos Operativos', tipo: TIPOS_PLAN_CUENTA.EGRESO, naturaleza: NATURALEZAS_CUENTA.DEUDORA, imputable: 1 },
       { codigo: '5.2.10', nombre: 'Comisiones y costos de canales', tipo: TIPOS_PLAN_CUENTA.EGRESO, naturaleza: NATURALEZAS_CUENTA.DEUDORA, imputable: 1 },
+      { codigo: '5.2.11', nombre: 'Servicios digitales', tipo: TIPOS_PLAN_CUENTA.EGRESO, naturaleza: NATURALEZAS_CUENTA.DEUDORA, imputable: 1 },
     ],
   },
 };

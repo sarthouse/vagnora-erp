@@ -96,6 +96,11 @@ const router = createRouter()
     return impSvc.getEstadoCuentaContacto(cId, query.get('dominio') || 'ventas');
   })
   .post('/api/tesoreria/imputaciones', ({ body }) => ({ id: impSvc.crearImputacion(body) }))
+  .get('/api/tesoreria/cartera', ({ query }) => impSvc.getCartera({
+    dominio: query.get('dominio') || 'ventas',
+    fecha_corte: query.get('fecha_corte') || undefined,
+  }))
+  .post('/api/tesoreria/cartera/promesa', ({ body, user }) => ({ id: impSvc.registrarPromesaPago(body || {}, user) }))
   .del('/api/tesoreria/imputaciones/:id', ({ params }) => { impSvc.eliminarImputacion(Number(params.id)); return { ok: true }; })
 
   // --- POSICIÓN MENSUAL DE IVA ---
@@ -116,6 +121,7 @@ const router = createRouter()
   .post('/api/tesoreria/conciliacion/importar', ({ body }) => contAvSvc.importarExtractoCsv(body), { status: 200 })
   .post('/api/tesoreria/conciliacion/auto', ({ body }) => contAvSvc.autoConciliarExtracto(body.cuenta_id), { status: 200 })
   .post('/api/tesoreria/conciliacion/:id/conciliar', ({ params, body }) => { contAvSvc.conciliarExtractoItem(Number(params.id), body); return { ok: true }; }, { status: 200 })
+  .get('/api/tesoreria/conciliacion/sugerencias/:id', ({ params }) => orNotFound(contAvSvc.sugerirConciliacionesExtracto(Number(params.id)), 'Movimiento de extracto no encontrado'))
   .post('/api/tesoreria/conciliacion/:id/ignorar', ({ params }) => { contAvSvc.ignorarExtractoItem(Number(params.id)); return { ok: true }; }, { status: 200 })
   .post('/api/tesoreria/conciliacion/:id/desconciliar', ({ params }) => { contAvSvc.desconciliarExtractoItem(Number(params.id)); return { ok: true }; }, { status: 200 })
   .get('/api/tesoreria/conciliacion', ({ query }) => contAvSvc.listExtractoMovimientos({
@@ -139,6 +145,13 @@ const router = createRouter()
     fecha_hasta: query.get('fecha_hasta') || '',
   }))
   .get('/api/contabilidad/cierres', () => contAvSvc.listCierresEjercicio())
+  .get('/api/contabilidad/cierres-mensuales', () => contAvSvc.listCierresMensuales())
+  .post('/api/contabilidad/cierres-mensuales', ({ body }) => ({ id: contAvSvc.cerrarMes(body || {}) }))
+  .post('/api/contabilidad/cierres-mensuales/:id/reabrir', ({ params }) => { contAvSvc.reabrirMes(Number(params.id)); return { ok: true }; }, { status: 200 })
+  .get('/api/contabilidad/centros-costo', ({ query }) => contAvSvc.getResumenCentrosCosto({
+    desde: query.get('desde') || '',
+    hasta: query.get('hasta') || '',
+  }))
   .post('/api/contabilidad/cierres', ({ req, res, body, user }) => {
     if (requirePasswordConfirmation(req, res, user, body, { actionLabel: 'ejecutar cierre de ejercicio' })) return;
     return contAvSvc.ejecutarCierreEjercicio(body);

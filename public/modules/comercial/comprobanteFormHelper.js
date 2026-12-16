@@ -779,6 +779,8 @@ export function mountComprobantePagosCobrosSection(hostEl, {
             <label><span>Librador</span><input type="text" name="ch_librador" placeholder="Nombre o razón social" /></label>
             <label><span>CUIT del librador</span><input type="text" name="ch_cuit" placeholder="20-12345678-9" /></label>`}
           <label class="checkbox-field"><input type="checkbox" name="ch_echeq" /><span>E-Cheq</span></label>
+          <label class="checkbox-field"><input type="checkbox" name="ch_cruzado" /><span>Cruzado</span></label>
+          <label class="checkbox-field"><input type="checkbox" name="ch_noorden" /><span>No a la orden</span></label>
         </div>`;
     } else {
       chequePanel.innerHTML = '';
@@ -822,6 +824,8 @@ export function mountComprobantePagosCobrosSection(hostEl, {
           librador_nombre: String(chequePanel?.querySelector('[name="ch_librador"]')?.value || '').trim(),
           cuit_librador: String(chequePanel?.querySelector('[name="ch_cuit"]')?.value || '').trim(),
           echeq: Boolean(chequePanel?.querySelector('[name="ch_echeq"]')?.checked),
+          cruzado: Boolean(chequePanel?.querySelector('[name="ch_cruzado"]')?.checked),
+          no_a_la_orden: Boolean(chequePanel?.querySelector('[name="ch_noorden"]')?.checked),
         },
       }];
     }

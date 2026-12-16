@@ -19,7 +19,7 @@ import {
   operacionStockRepo,
 } from '../../inventario/services/operacionStockService.js';
 import { defaultAsientoService } from '../../contabilidad/services/asientoService.js';
-import { crearImputacion, getFacturaImputado } from '../../tesoreria/services/imputacionService.js';
+import { crearImputacion, getFacturaImputado, quitarImputacionesAutomaticas } from '../../tesoreria/services/imputacionService.js';
 import { resolverPrecioCompra } from '../../comercial/services/condicionesComercialesService.js';
 import { createOrdenCompra } from '../../compras/services/ordenCompraService.js';
 import { listProductos } from '../../inventario/services/productoService.js';
@@ -212,6 +212,7 @@ export function aplicarImputacionNotaCreditoVenta({ id, fecha, total, comprobant
 }
 
 export function anularEfectosVenta({ id, asientoId = null, user = null }) {
+  quitarImputacionesAutomaticas(DOMINIOS_COMERCIALES.VENTAS, Number(id));
   const ops = operacionStockRepo.query()
     .where('referencia_tipo', REFERENCIAS_TIPO.VENTA)
     .where('referencia_id', Number(id))

@@ -1,7 +1,7 @@
 import { api, toast } from '../../../lib/api.js';
 import { esc, fmtMoney, fmtDateAr, renderActionBtn } from '../../../lib/format.js';
 import { mountPageView, renderKpiStrip, renderDataTable, renderSpreadsheetTable, renderComboFlowChart, createModal } from '../../../lib/engine/index.js';
-import { RUBROS_MP, SENTIDOS_MP, ESTADOS_PAGO_MP, TIPOS_IMPUESTO } from '../../../lib/ssotConstants.js';
+import { RUBROS_MP, SENTIDOS_MP, ESTADOS_PAGO_MP, TIPOS_IMPUESTO, TIPOS_CUENTA_TESORERIA } from '../../../lib/ssotConstants.js';
 import { navigate } from '../../../router.js';
 import { mountGlobalImpuestosSection, mountComprobanteContactoCombo, buildComprobanteCatalogMeta, syncComprobanteTotals } from '../../comercial/comprobanteFormHelper.js';
 import { quickCreateProveedor } from '../../contactos/components/quickCreateContacto.js';
@@ -332,9 +332,10 @@ export async function renderMpView() {
           <label>Cuenta de tesorería vinculada
             <select name="cuenta_tesoreria_id">
               <option value="">-- Sin vincular --</option>
-              ${(cuentas || []).map(c => `<option value="${c.id}" ${Number(config.cuenta_tesoreria_id) === Number(c.id) ? 'selected' : ''}>${esc(c.nombre)} · ${esc(c.tipo || '')}${(c.plan_cuenta_codigo || c.plan_cuenta_codigo_efectivo) ? ` · ${esc(c.plan_cuenta_codigo || c.plan_cuenta_codigo_efectivo)}` : ''}</option>`).join('')}
+              ${[...(cuentas || []).filter(c => c.tipo === TIPOS_CUENTA_TESORERIA.BILLETERA), ...(cuentas || []).filter(c => Number(c.id) === Number(config.cuenta_tesoreria_id) && c.tipo !== TIPOS_CUENTA_TESORERIA.BILLETERA)].map(c => `<option value="${c.id}" ${Number(config.cuenta_tesoreria_id) === Number(c.id) ? 'selected' : ''}>${esc(c.nombre)} · ${esc(c.tipo || '')}${(c.plan_cuenta_codigo || c.plan_cuenta_codigo_efectivo) ? ` · ${esc(c.plan_cuenta_codigo || c.plan_cuenta_codigo_efectivo)}` : ''}</option>`).join('')}
             </select>
           </label>
+          <div><button type="button" class="btn btn-sm" id="mp-btn-nueva-billetera">+ Nueva billetera</button></div>
           <label>Método de pago para cobros
             <select name="metodo_pago_id">
               <option value="">Mercado Pago</option>
@@ -1363,6 +1364,55 @@ export async function renderMpView() {
               const res = await api('/api/mercadopago/config/test', { method: 'POST', body: JSON.stringify({ cuenta_id: cuentaActivaId || undefined }) });
               toast(`Conexión correcta: ${res.nickname || res.usuario_id || 'cuenta verificada'}`);
             } catch (err) { toast(err.message, true); }
+          });
+        });
+
+        root.querySelector('#mp-btn-nueva-billetera')?.addEventListener('click', async () => {
+          const planCuentas = await api('/api/tesoreria/plan-cuentas').catch(() => []);
+          const imputables = (planCuentas || []).filter(pc => pc.activo !== 0 && pc.imputable !== 0);
+          createModal({
+            title: 'Nueva billetera de Mercado Pago',
+            bodyHtml: `
+              <div class="form-grid">
+                <label><span>Nombre *</span><input type="text" id="mp-nueva-billetera-nombre" placeholder="Mercado Pago Principal" /></label>
+                <label><span>Cuenta contable</span>
+                  <select id="mp-nueva-billetera-plan">
+                    <option value="">-- Automática según tipo --</option>
+                    ${imputables.map(pc => `<option value="${pc.id}">${esc(pc.codigo)} — ${esc(pc.nombre)}</option>`).join('')}
+                  </select>
+                </label>
+              </div>`,
+            footerHtml: `
+              <button type="button" class="btn" data-ve-cancel>Cancelar</button>
+              <button type="button" class="btn btn-primary" data-ve-ok>Crear billetera</button>`,
+            onMount: (el, cleanup) => {
+              el.querySelector('[data-ve-cancel]')?.addEventListener('click', cleanup);
+              el.querySelector('[data-ve-ok]')?.addEventListener('click', async () => {
+                try {
+                  const nombre = String(el.querySelector('#mp-nueva-billetera-nombre').value || '').trim();
+                  if (!nombre) { toast('Indicá el nombre de la billetera', true); return; }
+                  const planId = el.querySelector('#mp-nueva-billetera-plan').value;
+                  const res = await api('/api/tesoreria/cuentas', {
+                    method: 'POST',
+                    body: JSON.stringify({
+                      nombre,
+                      tipo: TIPOS_CUENTA_TESORERIA.BILLETERA,
+                      cuenta_contable_id: planId ? Number(planId) : null,
+                    }),
+                  });
+                  const sel = root.querySelector('#mp-config-form select[name="cuenta_tesoreria_id"]');
+                  if (sel && res?.id) {
+                    const opt = document.createElement('option');
+                    opt.value = String(res.id);
+                    opt.textContent = `${nombre} · ${TIPOS_CUENTA_TESORERIA.BILLETERA}`;
+                    sel.appendChild(opt);
+                    sel.value = String(res.id);
+                  }
+                  cleanup();
+                  toast('Billetera creada. Guardá la configuración para vincularla.');
+                } catch (err) { toast(err.message, true); }
+              });
+            },
           });
         });
 

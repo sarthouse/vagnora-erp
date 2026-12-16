@@ -19,6 +19,7 @@ export const impuestoConfigRepo = new BaseRepository({ model: MODELS.impuestos_c
 export const diarioRepo = new BaseRepository({ model: MODELS.diarios, defaultOrder: 'codigo ASC' });
 export const cuentaTesoreriaRepo = new BaseRepository({ model: MODELS.cuentas });
 const cierreRepo = new BaseRepository({ model: MODELS.cierres_ejercicio });
+const cierreMensualRepo = new BaseRepository({ model: MODELS.cierres_mensuales });
 
 function round2(n) {
   return Number((Number(n) || 0).toFixed(2));
@@ -169,6 +170,19 @@ export class AsientoService {
         throw new Error(`El período ${closed.fecha_desde} a ${closed.fecha_hasta} está cerrado (${closed.descripcion || 'Cierre de ejercicio'}).`);
       }
     }
+    if (fecha && tipo_origen !== 'cierre_ejercicio') {
+      const periodoMes = String(fecha).slice(0, 7);
+      let cerradoMes = null;
+      try {
+        cerradoMes = cierreMensualRepo.query()
+          .where('periodo', periodoMes)
+          .where('estado', ESTADOS_CIERRE_EJERCICIO.CERRADO)
+          .get();
+      } catch { /* En tests unitarios en memoria sin SQLite activo */ }
+      if (cerradoMes) {
+        throw new Error(`El período ${periodoMes} está cerrado (cierre mensual). Reabrilo para registrar movimientos en ese mes.`);
+      }
+    }
     if (!Array.isArray(lineas) || lineas.length < 2) {
       throw new Error('Un asiento contable requiere al menos 2 líneas (Debe y Haber)');
     }
@@ -198,6 +212,7 @@ export class AsientoService {
         cuenta_id: l.cuenta_id ? Number(l.cuenta_id) : null,
         contacto_id: l.contacto_id ? Number(l.contacto_id) : null,
         cuenta_contable: cuentaNombre,
+        centro_costo: String(l.centro_costo || '').trim(),
         debe,
         haber,
         moneda_origen: l.moneda_origen ? String(l.moneda_origen).toUpperCase() : 'ARS',

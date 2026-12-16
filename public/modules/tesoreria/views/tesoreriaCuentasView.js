@@ -1,7 +1,7 @@
 import { api, toast } from '../../../lib/api.js';
 import { TIPOS_PLAN_CUENTA, TIPOS_CUENTA_TESORERIA } from '../../../lib/ssotConstants.js';
 import { esc, fmtMoney, renderActionBtn } from '../../../lib/format.js';
-import { showConfirmModal, showFormModal, renderDataTable, renderSpreadsheetTable } from '../../../lib/engine/index.js';
+import { showConfirmModal, showFormModal, renderDataTable, renderSpreadsheetTable, createModal } from '../../../lib/engine/index.js';
 
 export async function renderTesoreriaCuentasView() {
   const root = document.getElementById('app-view');
@@ -55,6 +55,52 @@ export async function renderTesoreriaCuentasView() {
         <div id="tc-movs-table"></div>
       </div>
     `;
+
+    const openMayorModal = (cta) => {
+      if (!cta) return;
+      const hoyLocal = new Date().toISOString().slice(0, 10);
+      const desdeDef = `${hoyLocal.slice(0, 8)}01`;
+      createModal({
+        title: `Mayor de cuenta · ${cta.nombre}`,
+        size: 'lg',
+        bodyHtml: `
+          <div class="form-grid mb-md">
+            <label><span>Desde</span><input type="date" id="mayor-desde" value="${desdeDef}" /></label>
+            <label><span>Hasta</span><input type="date" id="mayor-hasta" value="${hoyLocal}" /></label>
+            <div class="self-end"><button type="button" class="btn btn-primary" id="mayor-consultar">Consultar</button></div>
+          </div>
+          <p class="muted text-sm" id="mayor-resumen"></p>
+          <div id="mayor-table"></div>
+        `,
+        footerHtml: `<button type="button" class="btn" data-ve-cancel>Cerrar</button>`,
+        onMount: (el, cleanup) => {
+          el.querySelector('[data-ve-cancel]')?.addEventListener('click', cleanup);
+          const cargar = async () => {
+            try {
+              const desde = el.querySelector('#mayor-desde').value;
+              const hasta = el.querySelector('#mayor-hasta').value;
+              const res = await api(`/api/tesoreria/cuentas/${cta.id}/mayor?desde=${encodeURIComponent(desde)}&hasta=${encodeURIComponent(hasta)}`);
+              el.querySelector('#mayor-resumen').textContent = `Saldo inicial ${fmtMoney(res.saldo_inicial)} · Debe ${fmtMoney(res.total_debe)} · Haber ${fmtMoney(res.total_haber)} · Saldo final ${fmtMoney(res.saldo_final)}`;
+              renderDataTable(el.querySelector('#mayor-table'), {
+                rows: res.filas,
+                emptyText: 'Sin movimientos en el período.',
+                exportFilename: `mayor_cuenta_${cta.id}.csv`,
+                columns: [
+                  { label: 'Fecha', render: l => esc(l.fecha) },
+                  { label: 'Asiento', render: l => `<a href="/contabilidad/asientos/${l.asiento_id}" data-link class="link-primary"><code>${esc(l.asiento_numero || '#' + l.asiento_id)}</code></a>` },
+                  { label: 'Concepto', render: l => esc(l.asiento_concepto || l.cuenta_contable || '-') },
+                  { label: 'Debe', align: 'right', render: l => fmtMoney(l.debe) },
+                  { label: 'Haber', align: 'right', render: l => fmtMoney(l.haber) },
+                  { label: 'Saldo', align: 'right', render: l => `<strong>${fmtMoney(l.saldo)}</strong>` },
+                ],
+              });
+            } catch (err) { toast(err.message, true); }
+          };
+          el.querySelector('#mayor-consultar')?.addEventListener('click', cargar);
+          cargar();
+        },
+      });
+    };
 
     renderSpreadsheetTable(root.querySelector('#tc-cuentas-sheet'), {
       rows: cuentasActivas,
@@ -170,7 +216,7 @@ export async function renderTesoreriaCuentasView() {
           render: c => c.__isNew ? '<span class="muted">—</span>' : `<strong>${fmtMoney(c.saldo_actual)}</strong>`,
         },
       ],
-      extraActions: (c) => renderActionBtn({ icon: 'pay', title: 'Ajustar saldo / arqueo', attrs: { 'data-adj-cta': c.id } }),
+      extraActions: (c) => `${renderActionBtn({ icon: 'pay', title: 'Ajustar saldo / arqueo', attrs: { 'data-adj-cta': c.id } })}${renderActionBtn({ icon: 'history', title: 'Ver mayor de la cuenta', attrs: { 'data-mayor-cta': c.id } })}`,
       onDeleteRow: async (c) => {
         if (!(await showConfirmModal('¿Eliminar esta cuenta?'))) return;
         try {
@@ -180,6 +226,10 @@ export async function renderTesoreriaCuentasView() {
         } catch (err) { toast(err.message, true); }
       },
     });
+
+    root.querySelectorAll('[data-mayor-cta]').forEach(btn => btn.addEventListener('click', () => {
+      openMayorModal(cuentasActivas.find(c => String(c.id) === String(btn.dataset.mayorCta)));
+    }));
 
     renderDataTable(root.querySelector('#tc-movs-table'), {
       rows: movsInternos,

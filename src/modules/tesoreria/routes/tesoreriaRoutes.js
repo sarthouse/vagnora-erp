@@ -91,6 +91,13 @@ const router = createRouter()
 
   // --- CUENTAS ---
   .get('/api/tesoreria/cuentas', () => tesSvc.listCuentas())
+  .get('/api/tesoreria/cuentas/:id/mayor', ({ params, query }) => orNotFound(
+    tesSvc.listMayorCuentaTesoreria(Number(params.id), {
+      desde: query.get('desde') || undefined,
+      hasta: query.get('hasta') || undefined,
+    }),
+    'Cuenta no encontrada',
+  ))
   .post('/api/tesoreria/cuentas', ({ body }) => ({ id: tesSvc.createCuenta(body) }))
   .post('/api/tesoreria/cuentas/:id/ajuste', ({ req, res, params, body, user }) => {
     if (requirePasswordConfirmation(req, res, user, body, { actionLabel: 'ajustar saldo de cuenta' })) return;
@@ -159,6 +166,8 @@ const router = createRouter()
   }))
   .get('/api/tesoreria/proyecciones', () => tesSvc.listProyecciones())
   .post('/api/tesoreria/proyecciones', ({ body }) => ({ id: tesSvc.createProyeccion(body) }))
+  .get('/api/tesoreria/proyecciones/plantillas', () => tesSvc.listPlantillasProyeccion())
+  .post('/api/tesoreria/proyecciones/plantilla', ({ body }) => ({ id: tesSvc.crearProyeccionDesdePlantilla(body?.plantilla_id, body || {}) }))
   .put('/api/tesoreria/proyecciones/:id', ({ params, body }) => { orNotFound(tesSvc.updateProyeccion(Number(params.id), body), 'Proyección no encontrada'); return { ok: true }; })
   .del('/api/tesoreria/proyecciones/:id', ({ params }) => { tesSvc.deleteProyeccion(Number(params.id)); return { ok: true }; })
 
@@ -207,6 +216,15 @@ const router = createRouter()
   .post('/api/tesoreria/transferencias', ({ body }) => ({ id: tesSvc.createTransferencia(body) }))
 
   // --- CHEQUES ---
+  .get('/api/tesoreria/chequeras', ({ query }) => chequeSvc.listChequeras({
+    cuenta_bancaria_id: query.get('cuenta_id') || undefined,
+  }))
+  .post('/api/tesoreria/chequeras', ({ body }) => ({ id: chequeSvc.createChequera(body || {}) }))
+  .put('/api/tesoreria/chequeras/:id', ({ params, body }) => {
+    orNotFound(chequeSvc.updateChequera(Number(params.id), body || {}), 'Chequera no encontrada');
+    return { ok: true };
+  })
+  .post('/api/tesoreria/chequeras/:id/anular-numero', ({ params, body }) => chequeSvc.anularNumeroChequera(Number(params.id), body || {}), { status: 200 })
   .post('/api/tesoreria/cheques/:id/depositar', ({ params, body }) => chequeSvc.depositarCheque(Number(params.id), body || {}), { status: 200 })
   .post('/api/tesoreria/cheques/:id/acreditar', ({ params, body }) => chequeSvc.acreditarChequeDepositado(Number(params.id), body || {}), { status: 200 })
   .post('/api/tesoreria/cheques/:id/debitar', ({ params, body }) => chequeSvc.debitarCheque(Number(params.id), body || {}), { status: 200 })
