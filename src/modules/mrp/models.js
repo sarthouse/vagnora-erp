@@ -162,7 +162,7 @@ export const MRP_MODELS = {
     fields: {
       titulo: { type: 'TEXT', notNull: true },
       fecha: { type: 'TEXT', notNull: true },
-      estado: { type: 'TEXT', notNull: true, default: 'Borrador', enum: ['Borrador', 'Confirmado', 'Cancelado'] },
+      estado: { type: 'TEXT', notNull: true, default: 'Borrador', enum: ['Borrador', 'Confirmado', 'Aprobado', 'Rechazado', 'Cancelado'] },
       usuario_id: { type: 'INTEGER', references: 'usuarios(id)', onDelete: 'SET NULL' },
       contacto_id: { type: 'INTEGER', references: 'contactos(id)', onDelete: 'SET NULL' },
       vendedor_usuario_id: { type: 'INTEGER', references: 'usuarios(id)', onDelete: 'SET NULL' },

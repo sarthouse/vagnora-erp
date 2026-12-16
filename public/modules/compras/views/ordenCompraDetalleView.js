@@ -1,5 +1,6 @@
 import { api, toast } from '../../../lib/api.js';
 import { openPdfFromGetEndpoint } from '../../../lib/printClient.js';
+import { compartirEnlacePortal } from '../../../lib/portalLink.js';
 import { ESTADOS_OC, TIPOS_IMPUESTO } from '../../../lib/ssotConstants.js';
 import { esc, fmtMoney, fmtDate } from '../../../lib/format.js';
 import { navigate } from '../../../router.js';
@@ -193,6 +194,17 @@ export async function renderOrdenCompraDetalleView({ id } = {}) {
         href: `/compras/${orden.compra_id}`,
       });
     }
+    actions.push({
+      label: 'Enlace al proveedor',
+      onClick: async () => {
+        await compartirEnlacePortal({
+          entidad_tipo: 'orden_compra',
+          entidad_id: id,
+          titulo: `Orden de compra ${orden.numero || ''}`.trim(),
+          contacto_id: Number(orden.proveedor_id || orden.contacto_id || 0) || null,
+        });
+      },
+    });
     actions.push({
       label: 'Imprimir OC',
       onClick: async () => {

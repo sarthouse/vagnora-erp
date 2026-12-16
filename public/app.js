@@ -151,7 +151,8 @@ function setAuthenticatedUI(user) {
     if (sidebar) sidebar.style.display = 'none';
     const appView = document.getElementById('app-view');
     const pubFirma = window.location.pathname.match(/^\/firmar\/([a-f0-9]{16,128})$/i);
-    if (pubFirma && !routerInitialized) {
+    const pubPortal = window.location.pathname.match(/^\/portal\/([a-f0-9]{16,128})$/i);
+    if ((pubFirma || pubPortal) && !routerInitialized) {
       routerInitialized = true;
       initRouter();
       return;

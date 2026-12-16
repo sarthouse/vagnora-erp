@@ -42,14 +42,19 @@ export function registerCoreManifests(registry = defaultModuleRegistry) {
     description: 'Ajustes generales de empresa, uploads, SMTP, secuencias documentales, notas y campos personalizados.',
     kind: MODULE_KINDS.BASE,
     requires: ['base-auth'],
-    tables: ['empresa_config', 'secuencias', 'custom_field_defs', 'notas_internas', 'adjuntos', 'api_keys', 'webhooks', 'webhook_deliveries'],
+    tables: ['empresa_config', 'secuencias', 'custom_field_defs', 'notas_internas', 'adjuntos', 'api_keys', 'webhooks', 'webhook_deliveries', 'portal_enlaces'],
     permissions: ['sistema.config', 'sistema.importar'],
-    routePrefixes: ['/api/config', '/api/custom-fields', '/api/uploads', '/api/notas', '/api/adjuntos', '/api/api-keys', '/api/webhooks', '/api/integraciones', '/api/docs'],
+    routePrefixes: ['/api/config', '/api/custom-fields', '/api/uploads', '/api/notas', '/api/adjuntos', '/api/api-keys', '/api/webhooks', '/api/integraciones', '/api/docs', '/api/portal'],
     aclRules: [
       {
         prefixes: ['/api/api-keys', '/api/webhooks', '/api/integraciones'],
         read: 'sistema.config',
         write: 'sistema.config',
+      },
+      {
+        prefixes: ['/api/portal/enlaces'],
+        read: ['ventas.editar', 'compras.editar', 'produccion.editar', 'inventario.editar', 'sistema.config'],
+        write: ['ventas.editar', 'compras.editar', 'produccion.editar', 'inventario.editar', 'sistema.config'],
       },
       {
         prefixes: ['/api/importar', '/api/json/'],

@@ -2,6 +2,7 @@ import { api, toast } from '../../../lib/api.js';
 import { exportRowsToCSV, esc, fmtMoney, fmtNum } from '../../../lib/format.js';
 import { renderMetaPanel } from '../../../lib/metaPanel.js';
 import { openPdfFromGetEndpoint } from '../../../lib/printClient.js';
+import { compartirEnlacePortal } from '../../../lib/portalLink.js';
 import { mountDetailView } from '../../../lib/engine/detailEngine.js';
 import { renderDataTable } from '../../../lib/engine/index.js';
 
@@ -41,6 +42,17 @@ export async function renderPresupuestoDetalleView(container, params) {
           } catch (err) {
             toast(err.message, true);
           }
+        },
+      },
+      {
+        label: 'Enlace al cliente',
+        onClick: async () => {
+          await compartirEnlacePortal({
+            entidad_tipo: 'presupuesto',
+            entidad_id: p.id,
+            titulo: `Presupuesto ${p.titulo || ''}`.trim(),
+            contacto_id: Number(p.contacto_id || 0) || null,
+          });
         },
       },
       {

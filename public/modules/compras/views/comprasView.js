@@ -2,6 +2,7 @@ import { api, toast } from '../../../lib/api.js';
 import { ESTADOS_COMPRA, ESTADOS_OP_STOCK, CLASES_DOCUMENTO, CARACTERES_DOCUMENTO, TIPOS_PLAN_CUENTA, TIPOS_IMPUESTO, TIPOS_OPERACION_STOCK } from '../../../lib/ssotConstants.js';
 import { esc, fmtMoney, badgeForEstado, renderPuntoVentaOptions, bindPuntoVentaSeq, bindNumeroPadding, bindCuentaMetodoSync, exportRowsToCSV, isDocHidden, renderDocEstadoBadges, buildArchivarBulkActions, renderActionBtn } from '../../../lib/format.js';
 import { openPdfFromGetEndpoint } from '../../../lib/printClient.js';
+import { compartirEnlacePortal } from '../../../lib/portalLink.js';
 import { quickCreateProveedor } from '../../contactos/components/quickCreateContacto.js';
 import { calcDocumentTotals, parseImpuestosIds, calcLineNet } from '../../comercial/taxHelper.js';
 import { renderKpiStrip, renderFilterBar, renderDataTable, mountViewSchema, showConfirmModal, showPromptModal } from '../../../lib/engine/index.js';
@@ -680,6 +681,17 @@ export async function renderCompraFormView({ id } = {}) {
         onClick: async () => {
           try { await imprimirRemitoCompra(c.id, empresa); }
           catch (err) { toast(err.message, true); }
+        },
+      },
+      {
+        label: 'Enlace al proveedor',
+        onClick: async () => {
+          await compartirEnlacePortal({
+            entidad_tipo: 'compra',
+            entidad_id: c.id,
+            titulo: `Comprobante ${c.numero || ''}`.trim(),
+            contacto_id: Number(c.contacto_id || c.proveedor_id || 0) || null,
+          });
         },
       }] : []),
       ...(editable ? [{ label: 'Cancelar', href: '/compras' }] : []),

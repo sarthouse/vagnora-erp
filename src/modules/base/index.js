@@ -16,15 +16,19 @@ export * as apiDocsSvc from './services/apiDocsService.js';
 export { authenticateApiKeyRequest } from './services/apiKeyService.js';
 export { handleDbRoutes } from './routes/dbRoutes.js';
 export { handlePublicAuthRoutes, handleAdminAuthRoutes } from './routes/authRoutes.js';
+export { handlePublicPortalRoutes } from './routes/portalRoutes.js';
+export * as portalSvc from './services/portalService.js';
 
 import { handleAdminAuthRoutes } from './routes/authRoutes.js';
 import { handleMetaRoutes } from './routes/metaRoutes.js';
 import { handleConfigRoutes } from './routes/configRoutes.js';
 import { handleMailRoutes } from './routes/mailRoutes.js';
+import { handlePortalRoutes } from './routes/portalRoutes.js';
 
 export const routeHandlers = [
   handleAdminAuthRoutes,
   handleMetaRoutes,
   handleConfigRoutes,
   handleMailRoutes,
+  handlePortalRoutes,
 ];

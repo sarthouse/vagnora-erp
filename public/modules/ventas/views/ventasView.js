@@ -3,6 +3,7 @@ import { CARACTERES_DOCUMENTO, CLASES_DOCUMENTO, TIPOS_IMPUESTO, ESTADOS_OP_STOC
 import { esc, fmtMoney, renderPuntoVentaOptions, bindPuntoVentaSeq, bindNumeroPadding, bindCuentaMetodoSync, exportRowsToCSV, isDocHidden, renderDocEstadoBadges, buildArchivarBulkActions, renderActionBtn } from '../../../lib/format.js';
 import { navigate } from '../../../router.js';
 import { openPdfFromGetEndpoint } from '../../../lib/printClient.js';
+import { compartirEnlacePortal } from '../../../lib/portalLink.js';
 import { quickCreateCliente } from '../../contactos/components/quickCreateContacto.js';
 import { calcDocumentTotals, parseImpuestosIds, calcLineNet } from '../../comercial/taxHelper.js';
 import { renderKpiStrip, renderFilterBar, renderDataTable, mountViewSchema, showConfirmModal, showFormModal, showPromptModal } from '../../../lib/engine/index.js';
@@ -794,6 +795,17 @@ export async function renderVentaFormView({ id } = {}) {
               toast(`Factura emitida. CAE ${res.cae}`);
               navigate(`/ventas/${res.venta_fiscal_id}`);
             } catch (err) { toast(err.message, true); }
+          });
+        },
+      }] : []),
+      ...(isEdit ? [{
+        label: 'Enlace al cliente',
+        onClick: async () => {
+          await compartirEnlacePortal({
+            entidad_tipo: 'venta',
+            entidad_id: id,
+            titulo: `Comprobante ${v.numero || ''}`.trim(),
+            contacto_id: Number(v.cliente_id || v.contacto_id || 0) || null,
           });
         },
       }] : []),

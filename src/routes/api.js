@@ -1,7 +1,7 @@
 import { hasActiveDatabase } from '../db.js';
 import { ENV } from '../config/env.js';
 import { runWithEmpresa } from '../core/empresaContext.js';
-import { authSvc, authenticateApiKeyRequest, handleDbRoutes, handlePublicAuthRoutes } from '../modules/base/index.js';
+import { authSvc, authenticateApiKeyRequest, handleDbRoutes, handlePublicAuthRoutes, handlePublicPortalRoutes } from '../modules/base/index.js';
 import { handlePublicFirmaRoutes } from '../modules/proyectos/index.js';
 import { json, parseBody, serializeApiBooleans } from './http.js';
 import { registerCoreManifests } from '../modules/manifests.js';
@@ -81,6 +81,7 @@ export async function handleApi(req, res, pathname) {
 
   if (await handlePublicAuthRoutes(req, res, pathname)) return;
   if (await handlePublicFirmaRoutes(req, res, pathname)) return;
+  if (await handlePublicPortalRoutes(req, res, pathname)) return;
 
   let user = authSvc.getSessionUser(req);
   if (!user) {
