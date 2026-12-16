@@ -167,3 +167,47 @@ test('Correo: adjuntos del servidor y nuevos persisten para reintentar un envio 
     assert.equal(nota.content.toString('utf8'), 'hola adjunto');
   });
 });
+
+test('Correo: borrador guardable, editable y enviable con variables renderizadas', async () => {
+  await withIsolatedDb(async () => {
+    const contactoId = contactoSvc.createContacto({ nombre: 'Cliente Borrador', email: 'borrador@ejemplo.com', es_cliente: true });
+    const capturados = [];
+    const svc = new MailService({
+      isConfigured: () => true,
+      sendViaSmtp: async (args) => { capturados.push(args); return { ok: true, response: '250 OK borrador' }; },
+    });
+
+    // Guardar con asunto y cuerpo incompletos: el borrador lo permite.
+    const borrador = await svc.guardarBorrador({
+      contacto_id: contactoId,
+      asunto: 'Hola {{contacto.nombre}}',
+      cuerpo_html: '',
+    }, null);
+    assert.equal(borrador.estado, 'Borrador');
+    assert.equal(borrador.destinatario_email, 'borrador@ejemplo.com');
+
+    // Enviar sin cuerpo todavía falla y no pierde el borrador.
+    await assert.rejects(() => svc.enviarBorrador(borrador.id, null), /cuerpo/i);
+    assert.equal(svc.getEnvio(borrador.id).estado, 'Borrador');
+
+    // Completar el cuerpo editando el borrador.
+    const editado = await svc.actualizarBorrador(borrador.id, {
+      cuerpo_html: '<p>Hola {{contacto.nombre}}, tu pedido salió.</p>',
+    }, null);
+    assert.equal(editado.estado, 'Borrador');
+
+    // No se puede editar ni enviar dos veces un correo ya enviado.
+    const enviado = await svc.enviarBorrador(borrador.id, null);
+    assert.equal(enviado.estado, 'Enviado');
+    assert.equal(capturados.length, 1);
+    assert.match(capturados[0].subject, /Cliente Borrador/);
+    assert.match(capturados[0].html, /tu pedido salió/);
+    await assert.rejects(() => svc.enviarBorrador(borrador.id, null), /no es un borrador/i);
+
+    // Eliminar solo borradores: el enviado no se puede borrar por esta vía.
+    assert.throws(() => svc.eliminarEnvio(borrador.id), /borradores/i);
+    const otro = await svc.guardarBorrador({ destinatario_email: 'x@ejemplo.com', asunto: 'tmp' }, null);
+    assert.equal(svc.eliminarEnvio(otro.id), true);
+    assert.equal(svc.getEnvio(otro.id), null);
+  }, 'mail_borrador');
+});

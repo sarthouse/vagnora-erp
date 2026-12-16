@@ -7,6 +7,8 @@ import { renderAppsConfigView } from './views/appsView.js';
 import { renderImportacionView } from './views/importacionView.js';
 import { renderIntegracionesView } from './views/integracionesView.js';
 import { renderMailView } from './views/mailView.js';
+import { renderMailComposeView } from './views/mailComposeView.js';
+import { renderMiPortalView } from './views/miPortalView.js';
 import { renderPortalPublicView } from './views/portalPublicView.js';
 import { registerBaseTours } from './tour.js';
 
@@ -24,8 +26,11 @@ export function registerBaseFrontend(registry, addRoute) {
   addRoute('/sistema/apps', () => renderAppsConfigView(), 'sistema.config');
   addRoute('/sistema/importacion', () => renderImportacionView(), 'sistema.config');
   addRoute('/sistema/integraciones', () => renderIntegracionesView(), 'sistema.config');
+  addRoute('/configuracion/correo/nuevo', () => renderMailComposeView(), 'sistema.mail');
+  addRoute('/configuracion/correo/borrador/:id', (c, { id }) => renderMailComposeView({ borradorId: id }), 'sistema.mail');
   addRoute('/configuracion/correo', () => renderMailView(), 'sistema.mail');
   addRoute('/portal/:token', (c, { token }) => renderPortalPublicView(c || document.getElementById('app-view'), token));
+  addRoute('/mi-portal', () => renderMiPortalView());
   addRoute('/bases-datos', (c) => renderDatabasesView(c));
   addRoute('/databases', (c) => renderDatabasesView(c));
 }

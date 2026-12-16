@@ -9,6 +9,7 @@ import {
   mountRichEditor,
 } from '../../../lib/engine/index.js';
 import { MAIL_VARIABLES, openMailComposeModal } from '../components/mailCompose.js';
+import { ESTADOS_MAIL } from '../../../lib/ssotConstants.js';
 
 const CATEGORIAS_MAIL = ['general', 'ventas', 'compras', 'cobranza', 'produccion', 'rrhh', 'otro'];
 
@@ -184,17 +185,22 @@ export async function renderMailView() {
       });
     };
 
+    const borradores = (envios || []).filter(e => e.estado === ESTADOS_MAIL.BORRADOR);
+    const enviadosYFallidos = (envios || []).filter(e => e.estado !== ESTADOS_MAIL.BORRADOR);
+
     mountPageView(root, {
       title: 'Correo',
       subtitle: 'Plantillas, firmas y registro de correos enviados a contactos por SMTP.',
+      defaultTab: new URLSearchParams(window.location.search).get('tab') || undefined,
       actions: [
         { label: '+ Nueva plantilla', onClick: () => abrirEditorPlantilla() },
-        { label: 'Enviar correo', primary: true, onClick: () => openMailComposeModal() },
+        { label: '+ Nuevo correo', href: '/configuracion/correo/nuevo', primary: true },
       ],
       kpis: [
         { label: 'Plantillas activas', value: String((plantillas || []).filter(p => Number(p.activo) !== 0).length) },
         { label: 'Firmas', value: String((firmas || []).length) },
         { label: 'Correos enviados', value: String(envios.filter(e => e.estado === 'Enviado').length), tone: 'ok' },
+        { label: 'Borradores', value: String(borradores.length), tone: borradores.length ? 'warn' : 'default', href: '/configuracion/correo?tab=borradores' },
         { label: 'A reintentar', value: String(aReintentar), tone: aReintentar ? 'warn' : '' },
       ],
       tabs: [
@@ -300,7 +306,7 @@ export async function renderMailView() {
         {
           id: 'enviados',
           label: 'Enviados',
-          badge: (envios || []).length,
+          badge: enviadosYFallidos.length,
           html: `
             <div class="card">
               <div id="mail-envios-filters"></div>
@@ -310,7 +316,7 @@ export async function renderMailView() {
           onMount: (panel) => {
             const filtros = { estado: '', q: '' };
             const dibujarEnvios = () => {
-              const filas = (envios || []).filter(e =>
+              const filas = enviadosYFallidos.filter(e =>
                 (!filtros.estado || e.estado === filtros.estado)
                 && (!filtros.q || `${e.destinatario_email} ${e.destinatario_nombre} ${e.asunto} ${e.contacto_nombre}`.toLowerCase().includes(filtros.q.toLowerCase())));
               renderDataTable(panel.querySelector('#mail-envios-table'), {
@@ -380,9 +386,62 @@ export async function renderMailView() {
             dibujarEnvios();
           },
         },
+        {
+          id: 'borradores',
+          label: 'Borradores',
+          badge: borradores.length,
+          html: '<div class="card"><div id="mail-borradores-table"></div></div>',
+          onMount: (panel) => {
+            renderDataTable(panel.querySelector('#mail-borradores-table'), {
+              tableKey: 'mail_borradores',
+              emptyText: 'No hay borradores guardados. Los correos que dejaste a medio escribir aparecen acá.',
+              rows: borradores,
+              columns: [
+                { key: 'destinatario_email', label: 'Para', render: (e) => `<div><strong>${esc(e.destinatario_nombre || e.contacto_nombre || '')}</strong><div class="muted text-sm">${esc(e.destinatario_email || '(sin destino)')}</div></div>` },
+                { key: 'asunto', label: 'Asunto', render: (e) => esc(e.asunto || '(sin asunto)') },
+                { key: 'plantilla_nombre', label: 'Plantilla', render: (e) => esc(e.plantilla_nombre || '—') },
+                { key: 'adjuntos', label: 'Adjuntos', align: 'right', render: (e) => esc(String((e.adjuntos || []).length)) },
+                {
+                  key: 'acciones',
+                  label: '',
+                  align: 'right',
+                  render: (e) => `
+                    <div class="actions">
+                      ${renderActionBtn({ icon: 'send', title: 'Enviar borrador', variant: 'primary', attrs: { 'data-mail-borrador-enviar': e.id } })}
+                      ${renderActionBtn({ icon: 'edit', title: 'Abrir borrador', href: `/configuracion/correo/borrador/${e.id}` })}
+                      ${renderActionBtn({ icon: 'delete', title: 'Eliminar borrador', variant: 'danger', attrs: { 'data-mail-borrador-del': e.id } })}
+                    </div>
+                  `,
+                },
+              ],
+            });
+            panel.querySelectorAll('[data-mail-borrador-enviar]').forEach(btn => btn.addEventListener('click', async (ev) => {
+              ev.stopPropagation();
+              btn.disabled = true;
+              try {
+                const res = await api(`/api/mail/borradores/${btn.dataset.mailBorradorEnviar}/enviar`, { method: 'POST', body: JSON.stringify({}) });
+                toast(`Correo enviado a ${res.destinatario_email || 'destinatario'}`);
+                await draw();
+              } catch (err) {
+                toast(err.message, true);
+                await draw();
+              }
+            }));
+            panel.querySelectorAll('[data-mail-borrador-del]').forEach(btn => btn.addEventListener('click', async (ev) => {
+              ev.stopPropagation();
+              if (!(await showConfirmModal('¿Eliminar este borrador?'))) return;
+              try {
+                await api(`/api/mail/envios/${btn.dataset.mailBorradorDel}`, { method: 'DELETE' });
+                toast('Borrador eliminado');
+                await draw();
+              } catch (err) { toast(err.message, true); }
+            }));
+          },
+        },
       ],
     });
   };
 
   await draw();
+
 }

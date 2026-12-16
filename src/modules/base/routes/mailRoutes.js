@@ -23,6 +23,10 @@ const router = createRouter()
   .del('/api/mail/firmas/:id', ({ params }) => { orNotFound(svc.deleteFirma(Number(params.id)), 'Firma no encontrada'); return { ok: true }; })
 
   // Envío y registro
+  .post('/api/mail/borradores', ({ body, user }) => svc.guardarBorrador(body || {}, user), { status: 201 })
+  .put('/api/mail/borradores/:id', ({ params, body, user }) => orNotFound(svc.actualizarBorrador(Number(params.id), body || {}, user), 'Borrador no encontrado'))
+  .post('/api/mail/borradores/:id/enviar', ({ params, user }) => svc.enviarBorrador(Number(params.id), user), { status: 200 })
+  .del('/api/mail/envios/:id', ({ params }) => { orNotFound(svc.eliminarEnvio(Number(params.id)), 'Envío no encontrado'); return { ok: true }; })
   .post('/api/mail/enviar', ({ body, user }) => svc.enviarMail(body || {}, user), { status: 200 })
   .post('/api/mail/envios/:id/reintentar', ({ params, user }) => orNotFound(svc.reintentarEnvio(Number(params.id), user), 'Envío no encontrado'), { status: 200 })
   .get('/api/mail/envios', ({ query }) => svc.listEnvios({

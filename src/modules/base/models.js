@@ -394,7 +394,7 @@ export const BASE_MODELS = {
       asunto: { type: 'TEXT', notNull: true, default: '' },
       cuerpo_html: { type: 'TEXT', default: '', trim: false },
       cuerpo_texto: { type: 'TEXT', default: '', trim: false },
-      estado: { type: 'TEXT', notNull: true, default: 'Enviado', enum: ['Enviado', 'Fallido'] },
+      estado: { type: 'TEXT', notNull: true, default: 'Enviado', enum: ['Enviado', 'Fallido', 'Borrador'] },
       intentos: { type: 'INTEGER', notNull: true, default: 0 },
       pendiente_reintento: { type: 'INTEGER', notNull: true, default: 0, boolean: true },
       ultimo_intento_at: { type: 'TEXT', default: '' },

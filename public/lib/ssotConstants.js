@@ -56,6 +56,12 @@ export const ESTADOS_PRESUPUESTO = Object.freeze({
   RECHAZADO: 'Rechazado',
 });
 
+export const ESTADOS_LIQUIDACION = Object.freeze({
+  BORRADOR: 'Borrador',
+  CONFIRMADA: 'Confirmada',
+  ANULADA: 'Anulada',
+});
+
 export const ESTADOS_PAGO = Object.freeze({
   BORRADOR: 'Borrador',
   CONFIRMADO: 'Confirmado',
@@ -104,6 +110,12 @@ export const ESTADOS_TAREA = Object.freeze({
   EN_PROGRESO: 'En Progreso',
   COMPLETADA: 'Completada',
   CANCELADA: 'Cancelada',
+});
+
+export const ESTADOS_MAIL = Object.freeze({
+  ENVIADO: 'Enviado',
+  FALLIDO: 'Fallido',
+  BORRADOR: 'Borrador',
 });
 
 export const ESTADOS_OC = Object.freeze({

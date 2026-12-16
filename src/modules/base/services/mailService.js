@@ -3,6 +3,7 @@ import { BaseRepository } from '../../../core/BaseRepository.js';
 import { MODELS } from '../../../db/models.js';
 import { sanitizeRichHtml } from '../../../core/sanitize.js';
 import { getActiveEmpresaId } from '../../../core/empresaContext.js';
+import { ESTADOS_MAIL } from '../../../core/stateMachine.js';
 import { defaultSmtpService } from './smtpService.js';
 import { getAdjunto as getAdjuntoDefault, saveAdjunto as saveAdjuntoDefault } from './metaService.js';
 import { defaultPortalService } from './portalService.js';
@@ -443,6 +444,159 @@ export class MailService {
       throw err;
     }
     return this._intentarEnvio(registro, attachments, user);
+  }
+
+  async _persistirSpecsNuevos(registroId, specs = [], user = null) {
+    for (const spec of specs) {
+      if (spec.origen === 'nuevo' && !spec.adjunto_id) {
+        spec.adjunto_id = this.saveAdjuntoFn({
+          tipo: 'mail_envio',
+          id: registroId,
+          nombre: spec.nombre,
+          mime_type: spec.mime_type,
+          data_base64: spec.data_base64,
+          user,
+        });
+      }
+    }
+    return specs;
+  }
+
+  /** Guarda un borrador de correo sin enviar: destinatario, asunto y cuerpo pueden estar incompletos. */
+  async guardarBorrador(b = {}, user = null) {
+    const contactoId = b.contacto_id ? Number(b.contacto_id) : null;
+    const contacto = contactoId ? this.contactos.findById(contactoId) : null;
+    if (contactoId && !contacto) throw badRequest('Contacto no encontrado.', 404);
+    const plantillaId = b.plantilla_id ? Number(b.plantilla_id) : null;
+    const plantilla = plantillaId ? this.getPlantilla(plantillaId) : null;
+    if (plantillaId && !plantilla) throw badRequest('Plantilla no encontrada.', 404);
+
+    const destinatarioEmail = String(b.destinatario_email || b.email || contacto?.email || '').trim().toLowerCase();
+    if (destinatarioEmail && !EMAIL_RE.test(destinatarioEmail)) {
+      throw badRequest('El email de destino no es válido.');
+    }
+    const specs = await this._normalizarAdjuntosEntrada(Array.isArray(b.adjuntos) ? b.adjuntos : []);
+    const id = this.envios.create({
+      contacto_id: contacto?.id || null,
+      destinatario_email: destinatarioEmail,
+      destinatario_nombre: String(b.destinatario_nombre || contacto?.nombre || '').trim(),
+      plantilla_id: plantilla?.id || null,
+      firma_id: b.firma_id ? Number(b.firma_id) : null,
+      asunto: String(b.asunto || '').trim(),
+      cuerpo_html: b.cuerpo_html !== undefined ? sanitizeRichHtml(String(b.cuerpo_html || '')) : '',
+      cuerpo_texto: String(b.cuerpo_texto || ''),
+      estado: ESTADOS_MAIL.BORRADOR,
+      intentos: 0,
+      pendiente_reintento: 0,
+      adjuntos_json: JSON.stringify(this._specsParaRegistro(specs)),
+      respuesta_smtp: '',
+      error: '',
+      usuario_id: user?.id || null,
+      usuario_nombre: user?.nombre || user?.username || '',
+      fecha_envio: '',
+    }, user);
+    await this._persistirSpecsNuevos(id, specs, user);
+    if (specs.length) {
+      this.envios.update(id, { adjuntos_json: JSON.stringify(this._specsParaRegistro(specs)) }, user);
+    }
+    return this.getEnvio(id);
+  }
+
+  async actualizarBorrador(id, b = {}, user = null) {
+    const registro = this.envios.findById(Number(id));
+    if (!registro) return false;
+    if (registro.estado !== ESTADOS_MAIL.BORRADOR) throw badRequest('Solo se puede editar un borrador.');
+    const patch = {};
+    if (b.contacto_id !== undefined) {
+      const contactoId = b.contacto_id ? Number(b.contacto_id) : null;
+      const contacto = contactoId ? this.contactos.findById(contactoId) : null;
+      if (contactoId && !contacto) throw badRequest('Contacto no encontrado.', 404);
+      patch.contacto_id = contacto?.id || null;
+      if (contacto) patch.destinatario_nombre = contacto.nombre || patch.destinatario_nombre || '';
+    }
+    if (b.destinatario_email !== undefined) {
+      const email = String(b.destinatario_email || '').trim().toLowerCase();
+      if (email && !EMAIL_RE.test(email)) throw badRequest('El email de destino no es válido.');
+      patch.destinatario_email = email;
+    }
+    if (b.destinatario_nombre !== undefined) patch.destinatario_nombre = String(b.destinatario_nombre || '').trim();
+    if (b.plantilla_id !== undefined) patch.plantilla_id = b.plantilla_id ? Number(b.plantilla_id) : null;
+    if (b.firma_id !== undefined) patch.firma_id = b.firma_id ? Number(b.firma_id) : null;
+    if (b.asunto !== undefined) patch.asunto = String(b.asunto || '').trim();
+    if (b.cuerpo_html !== undefined) patch.cuerpo_html = sanitizeRichHtml(String(b.cuerpo_html || ''));
+    if (b.cuerpo_texto !== undefined) patch.cuerpo_texto = String(b.cuerpo_texto || '');
+    if (Array.isArray(b.adjuntos)) {
+      const specs = await this._normalizarAdjuntosEntrada(b.adjuntos);
+      await this._persistirSpecsNuevos(registro.id, specs, user);
+      patch.adjuntos_json = JSON.stringify(this._specsParaRegistro(specs));
+    }
+    this.envios.update(registro.id, patch, user);
+    return this.getEnvio(registro.id);
+  }
+
+  /** Envía un borrador guardado: renderiza variables y firma sobre el contenido almacenado. */
+  async enviarBorrador(id, user = null) {
+    const registro = this.envios.findById(Number(id));
+    if (!registro) return false;
+    if (registro.estado !== ESTADOS_MAIL.BORRADOR) throw badRequest('Este correo no es un borrador.');
+    const destinatarioEmail = String(registro.destinatario_email || '').trim().toLowerCase();
+    if (!destinatarioEmail || !EMAIL_RE.test(destinatarioEmail)) {
+      throw badRequest('El borrador no tiene un email de destino válido.');
+    }
+    const contacto = registro.contacto_id ? this.contactos.findById(Number(registro.contacto_id)) : null;
+    const plantilla = registro.plantilla_id ? this.getPlantilla(Number(registro.plantilla_id)) : null;
+    const firma = this._resolverFirma({ firmaId: registro.firma_id || null, plantilla });
+    const vars = this.buildVariables({ contacto, user, custom: {} });
+    const rendered = this.renderMail({
+      asunto: registro.asunto || '',
+      cuerpoHtml: registro.cuerpo_html || '',
+      cuerpoTexto: registro.cuerpo_texto || '',
+      firma,
+      vars,
+    });
+    if (!rendered.asunto) throw badRequest('El asunto es obligatorio.');
+    if (!String(rendered.html || '').trim() && !String(rendered.texto || '').trim()) {
+      throw badRequest('El cuerpo del correo es obligatorio.');
+    }
+    const actualizado = this._actualizarEnvio(registro.id, {
+      destinatario_email: destinatarioEmail,
+      asunto: rendered.asunto,
+      cuerpo_html: rendered.html,
+      cuerpo_texto: rendered.texto,
+      firma_id: firma?.id || null,
+    }, user);
+    const specs = this._parseJsonArray(actualizado.adjuntos_json);
+    let attachments;
+    try {
+      attachments = this._cargarBuffersAdjuntos(specs);
+    } catch (err) {
+      const intentos = Number(actualizado.intentos || 0) + 1;
+      this._actualizarEnvio(actualizado.id, {
+        estado: 'Fallido',
+        pendiente_reintento: 1,
+        intentos,
+        ultimo_intento_at: new Date().toISOString(),
+        proximo_reintento_at: this._proximoReintento(intentos),
+        error: String(err?.message || err).slice(0, 500),
+      }, user);
+      throw err;
+    }
+    const envio = await this._intentarEnvio(actualizado, attachments, user);
+    return {
+      id: envio?.id || null,
+      estado: 'Enviado',
+      destinatario_email: destinatarioEmail,
+      respuesta_smtp: envio?.respuesta_smtp || '',
+      envio,
+    };
+  }
+
+  eliminarEnvio(id) {
+    const registro = this.envios.findById(Number(id));
+    if (!registro) return false;
+    if (registro.estado !== ESTADOS_MAIL.BORRADOR) throw badRequest('Solo se pueden eliminar borradores.');
+    this.envios.delete(Number(id));
+    return true;
   }
 
   async enviarMail(b = {}, user = null) {

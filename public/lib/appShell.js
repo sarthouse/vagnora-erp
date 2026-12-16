@@ -149,13 +149,27 @@ export const NAV_GROUPS = [
     ],
   },
   {
+    key: 'correo',
+    title: 'Correo',
+    items: [
+      { href: '/configuracion/correo', label: 'Correos y plantillas', perm: 'sistema.mail' },
+      { href: '/configuracion/correo/nuevo', label: 'Nuevo correo', perm: 'sistema.mail' },
+    ],
+  },
+  {
+    key: 'mi-portal',
+    title: 'Mi portal',
+    items: [
+      { href: '/mi-portal', label: 'Mi portal' },
+    ],
+  },
+  {
     key: 'sistema',
     title: 'Configuración',
     items: [
       { href: '/configuracion', label: 'Ajustes de Empresa', menu: 'Empresa' },
       { href: '/config/afip', label: 'Facturación Electrónica (ARCA)', menu: 'Empresa', perm: 'sistema.config', moduleId: 'afip' },
       { href: '/config/comprobantes', label: 'Comprobantes y Secuencias', menu: 'Empresa', perm: 'sistema.config' },
-      { href: '/configuracion/correo', label: 'Correo: plantillas y envíos', menu: 'Empresa', perm: 'sistema.mail' },
       { href: '/sistema/usuarios', label: 'Usuarios y Permisos', menu: 'Administración', perm: 'sistema.usuarios' },
       { href: '/sistema/apps', label: 'Aplicaciones y Módulos', menu: 'Administración', perm: 'sistema.config' },
       { href: '/sistema/importacion', label: 'Importación y Exportación', menu: 'Integraciones', perm: 'sistema.config' },
