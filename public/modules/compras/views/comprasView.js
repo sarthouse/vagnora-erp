@@ -5,7 +5,7 @@ import { openPdfFromGetEndpoint } from '../../../lib/printClient.js';
 import { compartirEnlacePortal } from '../../../lib/portalLink.js';
 import { quickCreateProveedor } from '../../contactos/components/quickCreateContacto.js';
 import { calcDocumentTotals, parseImpuestosIds, calcLineNet } from '../../comercial/taxHelper.js';
-import { renderKpiStrip, renderFilterBar, renderDataTable, mountViewSchema, showConfirmModal, showPromptModal } from '../../../lib/engine/index.js';
+import { renderKpiStrip, renderFilterBar, renderDataTable, mountViewSchema, showConfirmModal, showPromptModal, mountPageView } from '../../../lib/engine/index.js';
 import {
   withButtonLock,
   buildComprobanteCatalogMeta,
@@ -57,12 +57,19 @@ export async function renderComprasView() {
   const root = document.getElementById('app-view');
   const empresa = await api('/api/empresa').catch(loadFailed({}));
 
-  let filterEstado = '';
-  let filterClase = '';
-  let filterDesde = '';
-  let filterHasta = '';
-  let search = '';
-  let pageState = { page: 1, pageSize: 25, sortBy: null, sortDir: 'DESC' };
+  const urlParamsCmp = new URLSearchParams(window.location.search);
+  if (urlParamsCmp.has('hidden')) cmpShowHidden = urlParamsCmp.get('hidden') === '1';
+  let filterEstado = urlParamsCmp.get('estado') || '';
+  let filterClase = urlParamsCmp.get('clase') || '';
+  let filterDesde = urlParamsCmp.get('desde') || '';
+  let filterHasta = urlParamsCmp.get('hasta') || '';
+  let search = urlParamsCmp.get('q') || '';
+  let pageState = {
+    page: Math.max(1, parseInt(urlParamsCmp.get('page'), 10) || 1),
+    pageSize: Math.max(1, parseInt(urlParamsCmp.get('pageSize'), 10) || 25),
+    sortBy: urlParamsCmp.get('sortBy') || null,
+    sortDir: urlParamsCmp.get('sortDir') === 'ASC' ? 'ASC' : 'DESC',
+  };
   let comprasKpis = null;
 
   const fetchComprasPage = async () => {
@@ -81,28 +88,38 @@ export async function renderComprasView() {
   };
   const paginaInicial = await fetchComprasPage();
 
-  root.innerHTML = `
-    <div class="page-header">
-      <div>
-        <h1>Compras</h1>
-        <p class="muted">Registro de compras a proveedores.</p>
-      </div>
-      <div class="actions">
-        <button type="button" id="btn-cmp-toggle-hidden" class="btn ${cmpShowHidden ? 'btn-primary' : ''}">
-          ${cmpShowHidden ? 'Ocultar anuladas / archivadas' : 'Mostrar anuladas / archivadas'}
-        </button>
-        <a href="/compras/nueva" data-link class="btn btn-primary">+ Nueva Compra</a>
-      </div>
-    </div>
-
+  mountPageView(root, {
+    title: 'Compras',
+    subtitle: 'Registro de compras a proveedores.',
+    actions: [
+      { label: cmpShowHidden ? 'Ocultar anuladas / archivadas' : 'Mostrar anuladas / archivadas', id: 'btn-cmp-toggle-hidden', className: cmpShowHidden ? 'btn btn-primary' : 'btn' },
+      { label: '+ Nueva Compra', href: '/compras/nueva', primary: true },
+    ],
+    bodyHtml: `
     <div id="cmp-kpis"></div>
 
     <div class="card">
       <div id="cmp-filters"></div>
       <div id="cmp-table-wrap"></div>
     </div>
-  `;
+  `,
+  });
 
+  {
+    const u = new URL(window.location.href);
+    const setP = (k, v) => { if (v !== undefined && v !== null && v !== '') u.searchParams.set(k, String(v)); else u.searchParams.delete(k); };
+    setP('q', search.trim());
+    setP('estado', filterEstado);
+    setP('clase', filterClase);
+    setP('desde', filterDesde);
+    setP('hasta', filterHasta);
+    setP('page', pageState.page > 1 ? pageState.page : '');
+    setP('pageSize', pageState.pageSize !== 25 ? pageState.pageSize : '');
+    setP('sortBy', pageState.sortBy || '');
+    setP('sortDir', pageState.sortBy ? pageState.sortDir : '');
+    setP('hidden', cmpShowHidden ? '1' : '');
+    window.history.replaceState({}, '', u);
+  }
   root.querySelector('#btn-cmp-toggle-hidden').addEventListener('click', () => {
     cmpShowHidden = !cmpShowHidden;
     renderComprasView();

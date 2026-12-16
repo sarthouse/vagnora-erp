@@ -1,6 +1,6 @@
 import { api, refreshKPIs, toast } from '../../../lib/api.js';
 import { esc, badgeForEstado, fmtNum, renderActionBtn } from '../../../lib/format.js';
-import { renderDataTable, renderKpiStrip } from '../../../lib/engine/index.js';
+import { renderDataTable, renderKpiStrip, mountPageView } from '../../../lib/engine/index.js';
 import { showConfirmModal } from '../../../lib/engine/index.js';
 
 export async function renderPendientesView() {
@@ -9,18 +9,14 @@ export async function renderPendientesView() {
   const entregas = data.entregas_pendientes || [];
   const ordenes = data.ordenes_pendientes || [];
 
-  root.innerHTML = `
-    <div class="page-header">
-      <div>
-        <h1>Pendientes</h1>
-        <p class="muted">Entregas pendientes de despacho y órdenes de producción activas.</p>
-      </div>
-      <div class="actions">
-        <a href="/operaciones-stock" data-link class="btn">Operaciones</a>
-        <a href="/ordenes/nueva" data-link class="btn btn-primary">+ Nueva Orden</a>
-      </div>
-    </div>
-
+  mountPageView(root, {
+    title: 'Pendientes',
+    subtitle: 'Entregas pendientes de despacho y órdenes de producción activas.',
+    actions: [
+      { label: 'Operaciones', href: '/operaciones-stock' },
+      { label: '+ Nueva Orden', href: '/ordenes/nueva', primary: true },
+    ],
+    bodyHtml: `
     <div id="pend-kpis"></div>
 
     <div class="card">
@@ -36,7 +32,8 @@ export async function renderPendientesView() {
       </div>
       <div id="pend-ordenes-table"></div>
     </div>
-  `;
+  `,
+  });
 
   renderKpiStrip(root.querySelector('#pend-kpis'), [
     { label: 'Entregas Pendientes', value: entregas.length, tone: entregas.length > 0 ? 'warn' : 'default' },

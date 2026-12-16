@@ -2,7 +2,7 @@ import { api, toast } from '../../../lib/api.js';
 import { openPdfFromGetEndpoint } from '../../../lib/printClient.js';
 import { ESTADOS_ASIENTO, NATURALEZAS_CUENTA, CARACTERES_DOCUMENTO, TIPOS_PLAN_CUENTA } from '../../../lib/ssotConstants.js';
 import { esc, fmtMoney, renderActionBtn } from '../../../lib/format.js';
-import { mountDetailView, mountFormFields, mountViewSchema, renderDataTable, renderKpiStrip, renderFilterBar, renderSpreadsheetTable } from '../../../lib/engine/index.js';
+import { mountDetailView, mountFormFields, mountViewSchema, renderDataTable, renderKpiStrip, renderFilterBar, renderSpreadsheetTable, mountPageView } from '../../../lib/engine/index.js';
 import { DEFAULT_CTA_SECTIONS } from '../../../lib/cuentasDefaults.js';
 import { showConfirmModal } from '../../../lib/engine/index.js';
 import { navigate } from '../../../router.js';
@@ -58,17 +58,13 @@ export async function renderLibroDiarioView() {
     const totalDebe = asientos.filter(a => a.estado === ESTADOS_ASIENTO.CONFIRMADO).reduce((s, a) => s + a.lineas.reduce((sl, l) => sl + (Number(l.debe) || 0), 0), 0);
     const confirmados = asientos.filter(a => a.estado === ESTADOS_ASIENTO.CONFIRMADO).length;
 
-    root.innerHTML = `
-      <div class="page-header">
-        <div>
-          <h1>Libro Diario</h1>
-          <p class="muted">Asientos automáticos y manuales de partida doble.</p>
-        </div>
-        <div class="actions">
-          <a href="/contabilidad/asientos/nuevo" data-link class="btn btn-primary">+ Nuevo Asiento</a>
-        </div>
-      </div>
-
+    mountPageView(root, {
+      title: 'Libro Diario',
+      subtitle: 'Asientos automáticos y manuales de partida doble.',
+      actions: [
+        { label: '+ Nuevo Asiento', href: '/contabilidad/asientos/nuevo', primary: true },
+      ],
+      bodyHtml: `
       <div id="ld-kpis"></div>
 
       <div class="card">
@@ -87,7 +83,8 @@ export async function renderLibroDiarioView() {
         </div>
         <div id="ld-table"></div>
       </div>
-    `;
+    `,
+    });
 
     renderKpiStrip(root.querySelector('#ld-kpis'), [
       { label: 'Asientos en Período', value: String(asientos.length) },
@@ -520,17 +517,13 @@ export async function renderLibroMayorView() {
     if (filterState.hasta) qs.set('hasta', filterState.hasta);
     const mayor = await api(`/api/tesoreria/libro-mayor?${qs.toString()}`).catch(() => ({ cuenta: null, movimientos: [], total_debe: 0, total_haber: 0, saldo_final: 0 }));
 
-    root.innerHTML = `
-      <div class="page-header">
-        <div>
-          <h1>Libro Mayor</h1>
-          <p class="muted">Movimientos y saldo acumulado por cuenta del Plan de Cuentas.</p>
-        </div>
-        <div class="actions">
-          ${renderActionBtn({ icon: 'pdf', title: 'Imprimir Libro Mayor en PDF', attrs: { id: 'btn-lm-pdf' } })}
-        </div>
-      </div>
-
+    mountPageView(root, {
+      title: 'Libro Mayor',
+      subtitle: 'Movimientos y saldo acumulado por cuenta del Plan de Cuentas.',
+      actions: [
+        { html: renderActionBtn({ icon: 'pdf', title: 'Imprimir Libro Mayor en PDF', attrs: { id: 'btn-lm-pdf' } }) },
+      ],
+      bodyHtml: `
       <div class="card">
         <div id="lm-fields" class="form-grid sx-3b2074"></div>
       </div>
@@ -541,7 +534,8 @@ export async function renderLibroMayorView() {
         <div class="card-header"><h2>Movimientos</h2></div>
         <div id="lm-table"></div>
       </div>
-    `;
+    `,
+    });
 
     mountFormFields(root.querySelector('#lm-fields'), [
       {
@@ -606,18 +600,14 @@ export async function renderBalanceResultadosView() {
     const totDebe = balance.reduce((s, r) => s + Number(r.total_debe || 0), 0);
     const totHaber = balance.reduce((s, r) => s + Number(r.total_haber || 0), 0);
 
-    root.innerHTML = `
-      <div class="page-header">
-        <div>
-          <h1>Balance</h1>
-          <p class="muted">Estado de Resultados y Balance de Sumas y Saldos.</p>
-        </div>
-        <div class="actions">
-          ${renderActionBtn({ icon: 'pdf', title: 'Imprimir Balance en PDF', attrs: { id: 'btn-br-pdf-balance' } })}
-          ${renderActionBtn({ icon: 'pdf', title: 'Imprimir Estado de Resultados en PDF', variant: 'primary', attrs: { id: 'btn-br-pdf-er' } })}
-        </div>
-      </div>
-
+    mountPageView(root, {
+      title: 'Balance',
+      subtitle: 'Estado de Resultados y Balance de Sumas y Saldos.',
+      actions: [
+        { html: renderActionBtn({ icon: 'pdf', title: 'Imprimir Balance en PDF', attrs: { id: 'btn-br-pdf-balance' } }) },
+        { html: renderActionBtn({ icon: 'pdf', title: 'Imprimir Estado de Resultados en PDF', variant: 'primary', attrs: { id: 'btn-br-pdf-er' } }) },
+      ],
+      bodyHtml: `
       <div class="card">
         <div id="br-fields" class="form-grid mb-0"></div>
       </div>
@@ -647,7 +637,8 @@ export async function renderBalanceResultadosView() {
         </div>
         <div id="br-balance"></div>
       </div>
-    `;
+    `,
+    });
 
     mountFormFields(root.querySelector('#br-fields'), [
       { name: 'desde', label: 'Período Desde', type: 'date' },
@@ -733,14 +724,10 @@ export async function renderPlanCuentasView() {
       api('/api/empresa').catch(() => ({})),
     ]);
 
-    root.innerHTML = `
-      <div class="page-header">
-        <div>
-          <h1>Plan de Cuentas</h1>
-          <p class="muted">Estructura de cuentas contables y diarios de imputación.</p>
-        </div>
-      </div>
-
+    mountPageView(root, {
+      title: 'Plan de Cuentas',
+      subtitle: 'Estructura de cuentas contables y diarios de imputación.',
+      bodyHtml: `
       <div id="pc-kpis"></div>
 
       <div class="card">
@@ -793,7 +780,8 @@ export async function renderPlanCuentasView() {
         </div>
         <div id="pc-diarios-table"></div>
       </div>
-    `;
+    `,
+    });
 
     renderKpiStrip(root.querySelector('#pc-kpis'), [
       { label: 'Activas', value: String(planCuentas.filter(p => p.activo !== 0).length), tone: 'success' },

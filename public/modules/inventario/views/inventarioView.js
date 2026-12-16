@@ -3,7 +3,7 @@ import { esc, fmtNum, fmtMoney, badgeForTipo, renderActionBtn } from '../../../l
 import { renderMetaPanel } from '../../../lib/metaPanel.js';
 import { openPdfFromGetEndpoint } from '../../../lib/printClient.js';
 import { mountCombobox } from '../../../lib/autocomplete.js';
-import { renderDataTable, renderFilterBar, showFormModal } from '../../../lib/engine/index.js';
+import { renderDataTable, renderFilterBar, showFormModal, mountPageView } from '../../../lib/engine/index.js';
 import { LENGUAJES_IMPRESION, ESTADOS_OP_STOCK } from '../../../lib/ssotConstants.js';
 import { printEtiquetasRapido } from '../../../lib/barcodeScanner.js';
 import { openAjusteStockModal } from '../components/ajusteStockModal.js';
@@ -30,7 +30,8 @@ const MOV_LABEL = {
 
 export async function renderInventarioView() {
   const root = document.getElementById('app-view');
-  let movCompFilter = '';
+  const urlParamsInv = new URLSearchParams(window.location.search);
+  let movCompFilter = urlParamsInv.get('prod') || '';
   let movPageState = { page: 1, pageSize: 25, sortBy: null, sortDir: 'DESC' };
   let movsTotal = 0;
   const fetchMovsPage = async () => {
@@ -51,12 +52,12 @@ export async function renderInventarioView() {
   ]);
   let movimientos = movimientosIniciales;
 
-  let onlyAlerts = false;
-  let search = '';
-  let ubicFilter = new URLSearchParams(window.location.search).get('ubicacion_id') || '';
-  let catFilter = '';
-  let tipoFilter = '';
-  let quantUbicFilter = '';
+  let onlyAlerts = urlParamsInv.get('alerts') === '1';
+  let search = urlParamsInv.get('q') || '';
+  let ubicFilter = urlParamsInv.get('ubicacion_id') || '';
+  let catFilter = urlParamsInv.get('cat') || '';
+  let tipoFilter = urlParamsInv.get('tipo') || '';
+  let quantUbicFilter = urlParamsInv.get('quantUbic') || '';
   let invGroupBy = (() => {
     try {
       const saved = JSON.parse(localStorage.getItem('ve_table_prefs:inventario_saldos') || 'null');
@@ -80,6 +81,18 @@ export async function renderInventarioView() {
   const conFaltante = inventario.filter(i => i.a_comprar > 0).length;
 
   const draw = async () => {
+    {
+      const u = new URL(window.location.href);
+      const setP = (k, v) => { if (v !== undefined && v !== null && v !== '') u.searchParams.set(k, String(v)); else u.searchParams.delete(k); };
+      setP('q', search.trim());
+      setP('ubicacion_id', ubicFilter);
+      setP('alerts', onlyAlerts ? '1' : '');
+      setP('prod', movCompFilter);
+      setP('cat', catFilter);
+      setP('tipo', tipoFilter);
+      setP('quantUbic', quantUbicFilter);
+      window.history.replaceState({}, '', u);
+    }
     movimientos = await fetchMovsPage();
     document.querySelectorAll('.combo-menu').forEach(m => m.remove());
     const matchesInvFilters = (i) => {
@@ -132,21 +145,17 @@ export async function renderInventarioView() {
 
     const filteredMovs = movimientos;
 
-    root.innerHTML = `
-      <div class="page-header">
-        <div>
-          <h1>Existencias</h1>
-          <p class="muted">Saldos por producto, ubicaciones y movimientos de stock.</p>
-        </div>
-        <div class="actions">
-          <button type="button" id="btn-inv-pdf" class="btn">Exportar PDF</button>
-          <button type="button" id="btn-inv-pdf-lote" class="btn">PDF por lote</button>
-          <button type="button" id="btn-inv-codigos" class="btn">Códigos internos</button>
-          <button type="button" id="btn-inv-ajuste" class="btn">Ajustar / Cargar Stock</button>
-          <a href="/operaciones-stock" data-link class="btn btn-primary">+ Nueva Operación</a>
-        </div>
-      </div>
-
+    mountPageView(root, {
+      title: 'Existencias',
+      subtitle: 'Saldos por producto, ubicaciones y movimientos de stock.',
+      actions: [
+        { label: 'Exportar PDF', id: 'btn-inv-pdf' },
+        { label: 'PDF por lote', id: 'btn-inv-pdf-lote' },
+        { label: 'Códigos internos', id: 'btn-inv-codigos' },
+        { label: 'Ajustar / Cargar Stock', id: 'btn-inv-ajuste' },
+        { label: '+ Nueva Operación', href: '/operaciones-stock', primary: true },
+      ],
+      bodyHtml: `
       <div class="summary-cards">
         <div class="summary-card">
           <div class="label">Productos</div>
@@ -196,7 +205,8 @@ export async function renderInventarioView() {
         <div id="inv-movs-table"></div>
       </div>
       <div id="inv-meta-panel"></div>
-    `;
+    `,
+    });
 
     const isFiltering = Boolean(search.trim() || onlyAlerts || ubicFilter || catFilter || tipoFilter);
     renderDataTable(root.querySelector('#inv-stock-table'), {

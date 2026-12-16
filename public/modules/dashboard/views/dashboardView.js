@@ -1,6 +1,6 @@
 import { api } from '../../../lib/api.js';
 import { esc, fmtMoney, fmtNum, fmtDate, badgeForEstado } from '../../../lib/format.js';
-import { renderKpiStrip, renderDataTable, renderGroupedBarsChart } from '../../../lib/engine/index.js';
+import { renderKpiStrip, renderDataTable, renderGroupedBarsChart, mountPageView } from '../../../lib/engine/index.js';
 
 const PERIODO_LABELS = {
   hoy: 'Hoy',
@@ -65,19 +65,15 @@ export async function renderDashboardView() {
     const desdeVal = d.periodo?.desde || filterState.desde || '';
     const hastaVal = d.periodo?.hasta || filterState.hasta || '';
 
-    root.innerHTML = `
-      <div class="page-header">
-        <div>
-          <h1>Dashboard</h1>
-          <p class="muted">Resumen financiero, ventas, facturación, cobros, pagos y alertas operativas.</p>
-        </div>
-        <div class="actions">
-          <a href="/ventas" data-link class="btn">+ Nueva Venta</a>
-          <a href="/compras" data-link class="btn">+ Nueva Compra</a>
-          <a href="/ordenes/nueva" data-link class="btn btn-primary">+ Nueva Orden</a>
-        </div>
-      </div>
-
+    mountPageView(root, {
+      title: 'Dashboard',
+      subtitle: 'Resumen financiero, ventas, facturación, cobros, pagos y alertas operativas.',
+      actions: [
+        { label: '+ Nueva Venta', href: '/ventas' },
+        { label: '+ Nueva Compra', href: '/compras' },
+        { label: '+ Nueva Orden', href: '/ordenes/nueva', primary: true },
+      ],
+      bodyHtml: `
       <div class="card dash-filter-card">
         <div class="dash-filter-bar">
           <div class="dash-presets" id="dash-period-presets">
@@ -164,7 +160,8 @@ export async function renderDashboardView() {
         </div>
         <div id="dash-mis-tareas"></div>
       </div>
-    `;
+    `,
+    });
 
     root.querySelectorAll('#dash-period-presets [data-periodo]').forEach((btn) => {
       btn.addEventListener('click', () => {

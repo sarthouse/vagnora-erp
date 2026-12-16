@@ -121,14 +121,10 @@ export async function renderConciliacionBancariaView() {
       state.cuentaId ? api(`/api/tesoreria/conciliacion/sistema?cuenta_id=${state.cuentaId}`) : Promise.resolve([]),
     ]);
 
-    root.innerHTML = `
-      <div class="page-header">
-        <div>
-          <h1>Conciliación</h1>
-          <p class="muted">Importá el extracto bancario y conciliá movimientos contra cobros, pagos y transferencias.</p>
-        </div>
-      </div>
-
+    mountPageView(root, {
+      title: 'Conciliación',
+      subtitle: 'Importá el extracto bancario y conciliá movimientos contra cobros, pagos y transferencias.',
+      bodyHtml: `
       <div class="card mb-lg">
         <div class="toolbar sx-5f4e6a">
           <div>
@@ -160,7 +156,8 @@ export async function renderConciliacionBancariaView() {
         <div class="card-header"><h2>Movimientos del Extracto (${extractos.length}) · Sin conciliar en sistema: ${sisMovs.length}</h2></div>
         <div id="conc-extractos-table"></div>
       </div>
-    `;
+    `,
+    });
 
     renderDataTable(root.querySelector('#conc-extractos-table'), {
       rows: extractos,
@@ -317,14 +314,10 @@ export async function renderCierresYMonedasView() {
       api('/api/contabilidad/cierres-mensuales').catch(() => []),
     ]);
 
-    root.innerHTML = `
-      <div class="page-header">
-        <div>
-          <h1>Cierres</h1>
-          <p class="muted">Refundición de cuentas de resultado, bloqueo de períodos cerrados, cuadre de cuentas corrientes y cotizaciones.</p>
-        </div>
-      </div>
-
+    mountPageView(root, {
+      title: 'Cierres',
+      subtitle: 'Refundición de cuentas de resultado, bloqueo de períodos cerrados, cuadre de cuentas corrientes y cotizaciones.',
+      bodyHtml: `
       ${cuadre ? `
         <div class="card mb-md">
           <div class="card-header"><h2>Cuadre Contable y Antigüedad de Saldos</h2></div>
@@ -368,7 +361,8 @@ export async function renderCierresYMonedasView() {
           <div id="cotiz-sheet-host"></div>
         </div>
       </div>
-    `;
+    `,
+    });
 
     if (cuadre) {
       renderDataTable(root.querySelector('#cierres-cuadre-table'), {

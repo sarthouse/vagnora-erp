@@ -1,7 +1,8 @@
 import { api, toast } from '../../../lib/api.js';
 import { TIPOS_PRODUCTO } from '../../../lib/ssotConstants.js';
 import { esc, fmtMoney, fmtNum, badgeForTipo, exportRowsToCSV, renderActionBtn } from '../../../lib/format.js';
-import { renderDataTable, renderKpiStrip, renderFilterBar } from '../../../lib/engine/index.js';
+import { PLANTILLA_FIELD_LABELS } from '../plantillaFields.js';
+import { renderDataTable, renderKpiStrip, renderFilterBar, mountPageView } from '../../../lib/engine/index.js';
 import { showConfirmModal } from '../../../lib/engine/index.js';
 import { openAjusteStockModal } from '../components/ajusteStockModal.js';
 import { fetchCustomFieldDefs, withCustomFieldColumns } from '../../../lib/customFieldsHelper.js';
@@ -14,10 +15,11 @@ export async function renderPlantillasView() {
     fetchCustomFieldDefs('producto_plantillas'),
   ]);
 
-  let filterRol = '';
-  let filterTipo = '';
-  let filterCat = '';
-  let search = '';
+  const urlParamsPlt = new URLSearchParams(window.location.search);
+  let filterRol = urlParamsPlt.get('rol') || '';
+  let filterTipo = urlParamsPlt.get('tipo') || '';
+  let filterCat = urlParamsPlt.get('cat') || '';
+  let search = urlParamsPlt.get('q') || '';
 
   const draw = () => {
     const filtered = plantillas.filter(p => {
@@ -37,18 +39,14 @@ export async function renderPlantillasView() {
       return true;
     });
 
-    root.innerHTML = `
-      <div class="page-header">
-        <div>
-          <h1>Productos</h1>
-          <p class="muted">Catálogo unificado de modelos fabricables, insumos, consumibles y servicios con sus variantes.</p>
-        </div>
-        <div class="actions">
-          <button type="button" id="btn-pt-ajuste" class="btn">Ajustar / Cargar Stock</button>
-          <a href="/plantillas/nueva" data-link class="btn btn-primary">+ Nuevo Producto</a>
-        </div>
-      </div>
-
+    mountPageView(root, {
+      title: 'Productos',
+      subtitle: 'Catálogo unificado de modelos fabricables, insumos, consumibles y servicios con sus variantes.',
+      actions: [
+        { label: 'Ajustar / Cargar Stock', id: 'btn-pt-ajuste' },
+        { label: '+ Nuevo Producto', href: '/plantillas/nueva', primary: true },
+      ],
+      bodyHtml: `
       <div id="pt-kpis"></div>
 
       <div class="card">
@@ -64,7 +62,17 @@ export async function renderPlantillasView() {
 
         <div id="plt-table-wrap"></div>
       </div>
-    `;
+    `,
+    });
+
+    {
+      const urlPlt = new URL(window.location.href);
+      for (const [clave, valor] of [['rol', filterRol], ['tipo', filterTipo], ['cat', filterCat], ['q', search]]) {
+        if (valor) urlPlt.searchParams.set(clave, valor);
+        else urlPlt.searchParams.delete(clave);
+      }
+      window.history.replaceState({}, '', urlPlt);
+    }
 
     renderDataTable(root.querySelector('#plt-table-wrap'), {
       rows: filtered,
@@ -95,24 +103,24 @@ export async function renderPlantillasView() {
               ${p.se_vende ? '<span class="badge badge-ok">Vende</span>' : ''}
             `,
           },
-          { label: 'Tipo', render: p => badgeForTipo(p.tipo) },
-          { label: 'Categoría', render: p => `<span class="badge badge-muted">${esc(p.categoria)}</span>` },
+          { label: PLANTILLA_FIELD_LABELS.tipo, render: p => badgeForTipo(p.tipo) },
+          { label: PLANTILLA_FIELD_LABELS.categoria, render: p => `<span class="badge badge-muted">${esc(p.categoria)}</span>` },
           {
-            label: 'Proveedor',
+            label: PLANTILLA_FIELD_LABELS.proveedor_id,
             render: p => p.proveedor_id
               ? `<a href="/contactos/${p.proveedor_id}" data-link class="link-primary">${esc(p.proveedor_nombre)}</a>`
               : '<span class="muted">-</span>',
           },
           { label: 'Variantes', align: 'right', render: p => `<span class="badge badge-muted">${p.variantes_count}</span>` },
           {
-            label: 'Costo',
+            label: PLANTILLA_FIELD_LABELS.costo,
             align: 'right',
             render: p => p.costo_min === p.costo_max
               ? fmtMoney(p.costo_min)
               : `${fmtMoney(p.costo_min)} – ${fmtMoney(p.costo_max)}`,
           },
           {
-            label: 'Precio',
+            label: PLANTILLA_FIELD_LABELS.precio,
             align: 'right',
             render: p => p.precio_min === p.precio_max
               ? fmtMoney(p.precio_min)

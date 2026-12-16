@@ -1,7 +1,7 @@
 import { api, toast } from '../../../lib/api.js';
 import { TIPOS_PLAN_CUENTA, TIPOS_CUENTA_TESORERIA } from '../../../lib/ssotConstants.js';
 import { esc, fmtMoney, renderActionBtn } from '../../../lib/format.js';
-import { showConfirmModal, showFormModal, renderDataTable, renderSpreadsheetTable, createModal } from '../../../lib/engine/index.js';
+import { showConfirmModal, showFormModal, renderDataTable, renderSpreadsheetTable, createModal, mountPageView } from '../../../lib/engine/index.js';
 
 export async function renderTesoreriaCuentasView() {
   const root = document.getElementById('app-view');
@@ -25,17 +25,13 @@ export async function renderTesoreriaCuentasView() {
     );
     const hoy = new Date().toISOString().slice(0, 10);
 
-    root.innerHTML = `
-      <div class="page-header">
-        <div>
-          <div class="mb-xs"><a href="/tesoreria" data-link class="muted text-md">← Volver a Tesorería</a></div>
-          <h1>Cuentas y Transferencias</h1>
-        </div>
-        <div class="actions">
-          <button type="button" id="btn-nueva-transferencia" class="btn btn-primary">Transferencia entre Cuentas</button>
-        </div>
-      </div>
-
+    mountPageView(root, {
+      breadcrumb: { href: '/tesoreria', label: 'Volver a Tesorería' },
+      title: 'Cuentas y Transferencias',
+      actions: [
+        { label: 'Transferencia entre Cuentas', id: 'btn-nueva-transferencia', primary: true },
+      ],
+      bodyHtml: `
       <div class="card">
         <div class="card-header">
           <div>
@@ -54,7 +50,8 @@ export async function renderTesoreriaCuentasView() {
         </div>
         <div id="tc-movs-table"></div>
       </div>
-    `;
+    `,
+    });
 
     const openMayorModal = (cta) => {
       if (!cta) return;

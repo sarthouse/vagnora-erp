@@ -1,6 +1,6 @@
 import { api } from '../../../lib/api.js';
 import { esc, fmtNum } from '../../../lib/format.js';
-import { renderDataTable, renderKpiStrip } from '../../../lib/engine/index.js';
+import { renderDataTable, renderKpiStrip, mountPageView } from '../../../lib/engine/index.js';
 
 export async function renderCronogramaView() {
   const root = document.getElementById('app-view');
@@ -12,17 +12,13 @@ export async function renderCronogramaView() {
     return '<span class="badge badge-ok">En Fecha</span>';
   };
 
-  root.innerHTML = `
-    <div class="page-header">
-      <div>
-        <h1>Abastecimiento</h1>
-        <p class="muted">Fechas recomendadas de compra según etapas de órdenes activas, plazos de entrega y stock mínimo.</p>
-      </div>
-      <div class="actions">
-        <a href="/compras" data-link class="btn btn-primary">+ Nueva Compra</a>
-      </div>
-    </div>
-
+  mountPageView(root, {
+    title: 'Abastecimiento',
+    subtitle: 'Fechas recomendadas de compra según etapas de órdenes activas, plazos de entrega y stock mínimo.',
+    actions: [
+      { label: '+ Nueva Compra', href: '/compras', primary: true },
+    ],
+    bodyHtml: `
     <div id="mrp-kpis"></div>
 
     <div class="card">
@@ -45,7 +41,8 @@ export async function renderCronogramaView() {
       </div>
       <div id="mrp-min-table"></div>
     </div>
-  `;
+  `,
+  });
 
   renderKpiStrip(root.querySelector('#mrp-kpis'), [
     { label: 'Lead Time Promedio Histórico', value: `${data.lead_time_global_dias} días` },

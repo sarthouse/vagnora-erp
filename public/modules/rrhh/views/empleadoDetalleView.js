@@ -8,6 +8,7 @@ import {
   AREAS_EMPLEADO,
 } from '../../../lib/ssotConstants.js';
 import { esc, fmtMoney, fmtDate, renderActionBtn, mountAvatarUploader } from '../../../lib/format.js';
+import { EMPLEADO_FIELD_LABELS } from '../empleadoFields.js';
 import { openPdfFromGetEndpoint } from '../../../lib/printClient.js';
 import { fetchCustomFieldDefs, renderCustomFieldsSection } from '../../../lib/customFieldsHelper.js';
 import {
@@ -138,31 +139,31 @@ export async function renderEmpleadoDetalleView(params = {}) {
               <div class="ve-doc-field-ctrl"><input type="text" name="legajo" value="${esc(emp.legajo || '')}" /></div>
             </div>
             <div class="ve-doc-field">
-              <label class="ve-doc-field-label">CUIL</label>
+              <label class="ve-doc-field-label">${EMPLEADO_FIELD_LABELS.cuil}</label>
               <div class="ve-doc-field-ctrl"><input type="text" name="cuil" value="${esc(emp.cuil || '')}" /></div>
             </div>
             <div class="ve-doc-field">
-              <label class="ve-doc-field-label">Apellido</label>
+              <label class="ve-doc-field-label">${EMPLEADO_FIELD_LABELS.apellido}</label>
               <div class="ve-doc-field-ctrl"><input type="text" name="apellido" value="${esc(emp.apellido || '')}" /></div>
             </div>
             <div class="ve-doc-field">
-              <label class="ve-doc-field-label">Nombre *</label>
+              <label class="ve-doc-field-label">${EMPLEADO_FIELD_LABELS.nombre} *</label>
               <div class="ve-doc-field-ctrl"><input type="text" name="nombre" value="${esc(emp.nombre || '')}" required /></div>
             </div>
             <div class="ve-doc-field">
-              <label class="ve-doc-field-label">Fecha Ingreso</label>
+              <label class="ve-doc-field-label">${EMPLEADO_FIELD_LABELS.fecha_ingreso}</label>
               <div class="ve-doc-field-ctrl"><input type="date" name="fecha_ingreso" value="${esc(emp.fecha_ingreso || '')}" /></div>
             </div>
             <div class="ve-doc-field">
-              <label class="ve-doc-field-label">Fecha Egreso</label>
+              <label class="ve-doc-field-label">${EMPLEADO_FIELD_LABELS.fecha_egreso}</label>
               <div class="ve-doc-field-ctrl"><input type="date" name="fecha_egreso" value="${esc(emp.fecha_egreso || '')}" /></div>
             </div>
             <div class="ve-doc-field">
-              <label class="ve-doc-field-label">Puesto</label>
+              <label class="ve-doc-field-label">${EMPLEADO_FIELD_LABELS.puesto}</label>
               <div class="ve-doc-field-ctrl"><input type="text" name="puesto" value="${esc(emp.puesto || '')}" /></div>
             </div>
             <div class="ve-doc-field">
-              <label class="ve-doc-field-label">Sector</label>
+              <label class="ve-doc-field-label">${EMPLEADO_FIELD_LABELS.sector}</label>
               <div class="ve-doc-field-ctrl">
                 <select name="sector">
                   ${['Producción', 'Administración', 'Comercial'].map(s => `<option value="${s}" ${emp.sector === s ? 'selected' : ''}>${s}</option>`).join('')}
@@ -170,7 +171,7 @@ export async function renderEmpleadoDetalleView(params = {}) {
               </div>
             </div>
             <div class="ve-doc-field">
-              <label class="ve-doc-field-label">Convenio CCT</label>
+              <label class="ve-doc-field-label">${EMPLEADO_FIELD_LABELS.convenio_cct_id}</label>
               <div class="ve-doc-field-ctrl">
                 <select name="convenio_cct_id" id="emp-convenio-sel">
                   <option value="">Sin convenio</option>
@@ -179,21 +180,21 @@ export async function renderEmpleadoDetalleView(params = {}) {
               </div>
             </div>
             <div class="ve-doc-field">
-              <label class="ve-doc-field-label">Categoría</label>
+              <label class="ve-doc-field-label">${EMPLEADO_FIELD_LABELS.categoria_cct_id}</label>
               <div class="ve-doc-field-ctrl">
                 <select name="categoria_cct_id" id="emp-categoria-sel"></select>
               </div>
             </div>
             <div class="ve-doc-field">
-              <label class="ve-doc-field-label">Sueldo Básico ($)</label>
+              <label class="ve-doc-field-label">${EMPLEADO_FIELD_LABELS.sueldo_basico}</label>
               <div class="ve-doc-field-ctrl"><input type="number" step="0.01" min="0" name="sueldo_basico" value="${Number(emp.sueldo_basico || 0)}" /></div>
             </div>
             <div class="ve-doc-field">
-              <label class="ve-doc-field-label">CBU (22 dígitos)</label>
+              <label class="ve-doc-field-label">${EMPLEADO_FIELD_LABELS.cbu}</label>
               <div class="ve-doc-field-ctrl"><input type="text" name="cbu" value="${esc(emp.cbu || '')}" /></div>
             </div>
             <div class="ve-doc-field">
-              <label class="ve-doc-field-label">Cuenta Sueldos</label>
+              <label class="ve-doc-field-label">${EMPLEADO_FIELD_LABELS.cuenta_sueldos_id}</label>
               <div class="ve-doc-field-ctrl">
                 <select name="cuenta_sueldos_id">
                   <option value="">Por defecto del sector</option>

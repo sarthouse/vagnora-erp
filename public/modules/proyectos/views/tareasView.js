@@ -14,6 +14,7 @@ import {
   renderKanbanBoard,
   renderGanttChart,
   renderDataTable,
+  mountPageView,
 } from '../../../lib/engine/index.js';
 
 const ESTADOS = ['Pendiente', 'En Proceso', 'En Revisión', 'Completada', 'Cancelada'];
@@ -35,6 +36,10 @@ const ESTADO_COLOR = {
 let activeViewMode = persistedViewMode('ve_view_mode:tareas', [
   { id: 'kanban' }, { id: 'gantt' }, { id: 'lista' },
 ], 'kanban');
+{
+  const modoUrlTareas = new URLSearchParams(window.location.search).get('mode');
+  if (['kanban', 'gantt', 'lista'].includes(modoUrlTareas)) activeViewMode = modoUrlTareas;
+}
 
 function isOverdue(t) {
   const hoy = new Date().toISOString().slice(0, 10);
@@ -399,19 +404,15 @@ export async function renderTareasView() {
     else renderLista(bodyEl);
   };
 
-  root.innerHTML = `
-    <div class="page-header">
-      <div>
-        <h1>Tareas</h1>
-        <p class="muted">Gestión operativa con vistas Kanban, Gantt y Lista. El calendario unificado de eventos, hitos y tareas está en Proyectos → Calendario.</p>
-      </div>
-      <div class="actions sx-aace3e">
-        <div id="tareas-view-switcher"></div>
-        <a href="/proyectos/calendario" data-link class="btn">Calendario</a>
-        <button type="button" id="btn-nueva-tarea" class="btn btn-primary">+ Nueva Tarea</button>
-      </div>
-    </div>
-
+  mountPageView(root, {
+    title: 'Tareas',
+    subtitle: 'Gestión operativa con vistas Kanban, Gantt y Lista. El calendario unificado de eventos, hitos y tareas está en Proyectos → Calendario.',
+    actions: [
+      { html: '<div id="tareas-view-switcher"></div>' },
+      { label: 'Calendario', href: '/proyectos/calendario' },
+      { label: '+ Nueva Tarea', id: 'btn-nueva-tarea', primary: true },
+    ],
+    bodyHtml: `
     <div id="tareas-kpis"></div>
 
     <div class="ve-toolbar-actions mb-md">
@@ -424,7 +425,8 @@ export async function renderTareasView() {
 
     <div id="tareas-filter-bar"></div>
     <div id="tareas-view-body"></div>
-  `;
+  `,
+  });
 
   root.querySelector('#btn-nueva-tarea')?.addEventListener('click', () => openTareaModal());
 
@@ -438,6 +440,10 @@ export async function renderTareasView() {
     onChange: (mode) => {
       activeViewMode = mode;
       savePersistedViewMode('ve_view_mode:tareas', mode);
+      const urlTar = new URL(window.location.href);
+      if (mode === 'lista') urlTar.searchParams.delete('mode');
+      else urlTar.searchParams.set('mode', mode);
+      window.history.replaceState({}, '', urlTar);
       renderBody();
     },
   });

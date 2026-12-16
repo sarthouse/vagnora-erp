@@ -1,7 +1,7 @@
 import { api, toast } from '../../../lib/api.js';
 import { TIPOS_IMPUESTO } from '../../../lib/ssotConstants.js';
 import { esc } from '../../../lib/format.js';
-import { showConfirmModal, renderSpreadsheetTable } from '../../../lib/engine/index.js';
+import { showConfirmModal, renderSpreadsheetTable, mountPageView } from '../../../lib/engine/index.js';
 
 const loadFailed = (fallback) => (err) => {
   toast(`No se pudo cargar parte de la información: ${err?.message || err}`, true);
@@ -44,14 +44,10 @@ export async function renderImpuestosView() {
     };
   };
 
-  root.innerHTML = `
-    <div class="page-header">
-      <div>
-        <h1>Impuestos</h1>
-        <p class="muted">IVA, IIBB, percepciones, retenciones y otros tributos aplicables en compras y ventas.</p>
-      </div>
-    </div>
-
+  mountPageView(root, {
+    title: 'Impuestos',
+    subtitle: 'IVA, IIBB, percepciones, retenciones y otros tributos aplicables en compras y ventas.',
+    bodyHtml: `
     <div class="card">
       <div class="card-header">
         <div>
@@ -61,7 +57,8 @@ export async function renderImpuestosView() {
       </div>
       <div id="impuestos-sheet-host"></div>
     </div>
-  `;
+  `,
+  });
 
   renderSpreadsheetTable(root.querySelector('#impuestos-sheet-host'), {
     rows: impuestos,

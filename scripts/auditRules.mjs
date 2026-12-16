@@ -261,6 +261,23 @@ async function main() {
       errors.push(`[Regla 8 - Meta Tab] ${r} usa renderMetaPanel() suelto junto a tabs (usar opción meta en mountDetailView/mountViewSchema)`);
     }
 
+    // Vista declarativa por metadata (§16): toda pantalla monta con un motor
+    // del engine y nunca arma su page-header a mano. Exentas: POS (pantalla
+    // operativa propia), login y pantallas públicas sin sesión.
+    const VISTAS_EXENTAS_ESTANDAR = new Set([
+      'public/modules/pos/views/posView.js',
+      'public/modules/base/views/authView.js',
+      'public/modules/proyectos/views/firmarPublicView.js',
+    ]);
+    if (isView && /View\.js$/.test(r) && !VISTAS_EXENTAS_ESTANDAR.has(r)) {
+      if (/<div\s+class="page-header/.test(raw)) {
+        errors.push(`[Regla 8 - Vista Declarativa] ${r} arma su page-header a mano (usar mountPageView)`);
+      }
+      if (!/mount(PageView|ViewSchema|DetailView|EntityView|GoogleSheet)\s*\(/.test(raw)) {
+        errors.push(`[Regla 8 - Vista Declarativa] ${r} no monta con ningún motor del engine (usar mountPageView, mountViewSchema, mountDetailView o mountEntityView)`);
+      }
+    }
+
     lines.forEach((line, i) => {
       const code = stripComments(line);
       if (/(?<![.\w$])fetch\s*\(/.test(code)) {

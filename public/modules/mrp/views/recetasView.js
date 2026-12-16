@@ -1,7 +1,7 @@
 import { api, toast } from '../../../lib/api.js';
 import { navigate } from '../../../router.js';
 import { esc, fmtMoney, renderActionBtn } from '../../../lib/format.js';
-import { renderDataTable, renderFilterBar, showConfirmModal, mountDetailView, mountFormFields } from '../../../lib/engine/index.js';
+import { renderDataTable, renderFilterBar, showConfirmModal, mountDetailView, mountFormFields, mountPageView } from '../../../lib/engine/index.js';
 
 export async function renderRecetasView() {
   const root = document.getElementById('app-view');
@@ -23,23 +23,20 @@ export async function renderRecetasView() {
       return true;
     });
 
-    root.innerHTML = `
-      <div class="page-header">
-        <div>
-          <h1>Recetas</h1>
-          <p class="muted">Cada producto fabricable puede tener múltiples recetas; marcá una como activa para calcular el presupuesto y la producción.</p>
-        </div>
-        <div class="actions">
-          <a href="/recetas/nueva" data-link class="btn btn-primary">+ Nueva Receta</a>
-        </div>
-      </div>
-
+    mountPageView(root, {
+      title: 'Recetas',
+      subtitle: 'Cada producto fabricable puede tener múltiples recetas; marcá una como activa para calcular el presupuesto y la producción.',
+      actions: [
+        { label: '+ Nueva Receta', href: '/recetas/nueva', primary: true },
+      ],
+      bodyHtml: `
       <div class="card">
         <div id="rec-filterbar"></div>
 
         <div id="recetas-table-wrap"></div>
       </div>
-    `;
+    `,
+    });
 
     renderDataTable(root.querySelector('#recetas-table-wrap'), {
       rows: filtered,

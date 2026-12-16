@@ -202,12 +202,14 @@ export function mountPageView(container, {
     : (defaultTab && tabs.some(t => t.id === defaultTab) ? defaultTab : (tabs[0]?.id || null));
 
   const renderAction = (a, idx) => {
+    if (a.html) return a.html;
     const cls = a.className || (a.primary ? 'btn btn-primary' : 'btn');
     const tourAttr = a.primary ? ' data-tour="btn-primary-action"' : '';
+    const idAttr = a.id ? ` id="${esc(a.id)}"` : '';
     if (a.href) {
-      return `<a href="${esc(a.href)}" data-link class="${esc(cls)}"${tourAttr}>${esc(a.label)}</a>`;
+      return `<a href="${esc(a.href)}" data-link class="${esc(cls)}"${idAttr}${tourAttr}>${esc(a.label)}</a>`;
     }
-    return `<button type="button" class="${esc(cls)}" data-page-action="${idx}"${tourAttr}>${esc(a.label)}</button>`;
+    return `<button type="button" class="${esc(cls)}"${idAttr} data-page-action="${idx}"${tourAttr}>${esc(a.label)}</button>`;
   };
 
   container.innerHTML = `

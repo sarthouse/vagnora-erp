@@ -1,6 +1,6 @@
 import { api, toast } from '../../../lib/api.js';
 import { esc, fmtNum, renderActionBtn } from '../../../lib/format.js';
-import { renderHierarchyTree, renderViewSwitcher, persistedViewMode, savePersistedViewMode, renderSpreadsheetTable, renderDataTable } from '../../../lib/engine/index.js';
+import { renderHierarchyTree, renderViewSwitcher, persistedViewMode, savePersistedViewMode, renderSpreadsheetTable, renderDataTable, mountPageView } from '../../../lib/engine/index.js';
 import { showConfirmModal, showPromptModal, showFormModal } from '../../../lib/engine/index.js';
 
 const loadFailed = (fallback) => (err) => {
@@ -18,24 +18,21 @@ export async function renderCategoriasView() {
   const config = await api('/api/config');
   const categorias = config.categorias || [];
 
-  root.innerHTML = `
-    <div class="page-header">
-      <div>
-        <h1>Categorías</h1>
-        <p class="muted">Organizá tus productos en categorías y subcategorías jerárquicas.</p>
-      </div>
-      <div class="actions">
-        <div id="cat-view-switch"></div>
-      </div>
-    </div>
-
+  mountPageView(root, {
+    title: 'Categorías',
+    subtitle: 'Organizá tus productos en categorías y subcategorías jerárquicas.',
+    actions: [
+      { html: '<div id="cat-view-switch"></div>' },
+    ],
+    bodyHtml: `
     <div class="card">
       <div class="card-header">
         <h2>Categorías</h2>
       </div>
       <div id="cat-list-container"></div>
     </div>
-  `;
+  `,
+  });
 
   const renderCatBody = () => {
     renderViewSwitcher(root.querySelector('#cat-view-switch'), {
@@ -186,17 +183,13 @@ export async function renderVariantesView() {
   }
   const grupos = Array.from(gruposMap.entries());
 
-  root.innerHTML = `
-    <div class="page-header">
-      <div>
-        <h1>Variantes</h1>
-        <p class="muted">Atributos y valores agrupados horizontalmente para clasificar productos y componentes.</p>
-      </div>
-      <div class="actions">
-        <button type="button" id="btn-seed-talles" class="btn">Generar Talles 35–45</button>
-      </div>
-    </div>
-
+  mountPageView(root, {
+    title: 'Variantes',
+    subtitle: 'Atributos y valores agrupados horizontalmente para clasificar productos y componentes.',
+    actions: [
+      { label: 'Generar Talles 35–45', id: 'btn-seed-talles' },
+    ],
+    bodyHtml: `
     <div class="card">
       <div class="card-header">
         <h2>Atributos y Valores</h2>
@@ -205,7 +198,8 @@ export async function renderVariantesView() {
         <div id="cat-variantes-table"></div>
       </div>
     </div>
-  `;
+  `,
+  });
 
   const tableRows = [
     ...grupos.map(([attr, vals]) => ({ id: attr, attr, vals })),
@@ -362,17 +356,13 @@ export async function renderUnidadesView() {
     } catch (err) { toast(err.message, true); }
   };
 
-  root.innerHTML = `
-    <div class="page-header">
-      <div>
-        <h1>Unidades de Medida</h1>
-        <p class="muted">Agrupadas por categoría; la unidad base tiene factor ×1 y las demás muestran su factor de conversión.</p>
-      </div>
-      <div class="actions">
-        <button type="button" id="btn-add-unit-top" class="btn btn-primary">+ Nueva Unidad</button>
-      </div>
-    </div>
-
+  mountPageView(root, {
+    title: 'Unidades de Medida',
+    subtitle: 'Agrupadas por categoría; la unidad base tiene factor ×1 y las demás muestran su factor de conversión.',
+    actions: [
+      { label: '+ Nueva Unidad', id: 'btn-add-unit-top', primary: true },
+    ],
+    bodyHtml: `
     <div class="card">
       <div class="card-header">
         <h2>Categorías y Unidades</h2>
@@ -381,7 +371,8 @@ export async function renderUnidadesView() {
         <div id="cat-unidades-table"></div>
       </div>
     </div>
-  `;
+  `,
+  });
 
   renderDataTable(root.querySelector('#cat-unidades-table'), {
     rows: gruposVisibles.map(([grupo, list]) => ({ id: grupo, grupo, list })),
@@ -461,14 +452,10 @@ export async function renderUbicacionesView() {
   }
   const internasUbic = ubicaciones.filter(u => u.tipo === 'interna' && u.activa);
 
-  root.innerHTML = `
-    <div class="page-header">
-      <div>
-        <h1>Ubicaciones</h1>
-        <p class="muted">Ubicaciones internas, dedicadas y virtuales.</p>
-      </div>
-    </div>
-
+  mountPageView(root, {
+    title: 'Ubicaciones',
+    subtitle: 'Ubicaciones internas, dedicadas y virtuales.',
+    bodyHtml: `
     <div class="card">
       <div class="card-header">
         <h2>Ubicaciones</h2>
@@ -487,7 +474,8 @@ export async function renderUbicacionesView() {
         <div id="ubic-tree-host"></div>
       </div>
     </div>
-  `;
+  `,
+  });
 
   renderSpreadsheetTable(root.querySelector('#ubic-sheet-host'), {
     rows: ubicaciones,

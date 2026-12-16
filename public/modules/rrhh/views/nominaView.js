@@ -1,6 +1,7 @@
 import { api, toast } from '../../../lib/api.js';
 import { ESTADOS_NOMINA, ESTADOS_TAREA, ESTADOS_AUSENCIA, TIPOS_CONCEPTO_NOMINA, TIPOS_AUSENCIA } from '../../../lib/ssotConstants.js';
 import { esc, fmtMoney, fmtDate, renderActionBtn } from '../../../lib/format.js';
+import { EMPLEADO_FIELD_LABELS } from '../empleadoFields.js';
 import { mountAusenciasExtraSection, mountEntradasTrabajoSection } from './nominaExtraTabs.js';
 import {
   fetchCustomFieldDefs,
@@ -94,14 +95,14 @@ export async function renderNominaView({ section, defaultTab = 'liquidaciones' }
               }
             },
             columns: withCustomFieldColumns('empleados', [
-              { key: 'legajo', label: 'Legajo', type: 'text', nowrap: true, render: e => (e.legajo ? `<code>${esc(e.legajo)}</code>` : '<span class="muted">Auto</span>') },
-              { key: 'apellido', label: 'Apellido', type: 'text' },
-              { key: 'nombre', label: 'Nombre', type: 'text', render: e => (e.nombre ? `<a href="/rrhh/empleados/${e.id}" data-link class="link-primary">${esc(e.nombre)}</a>` : '<span class="muted">Nuevo...</span>') },
-              { key: 'cuil', label: 'CUIL', type: 'text', nowrap: true },
-              { key: 'fecha_ingreso', label: 'Ingreso', type: 'date', render: e => fmtDate(e.fecha_ingreso) },
+              { key: 'legajo', label: EMPLEADO_FIELD_LABELS.legajo, type: 'text', nowrap: true, render: e => (e.legajo ? `<code>${esc(e.legajo)}</code>` : '<span class="muted">Auto</span>') },
+              { key: 'apellido', label: EMPLEADO_FIELD_LABELS.apellido, type: 'text' },
+              { key: 'nombre', label: EMPLEADO_FIELD_LABELS.nombre, type: 'text', render: e => (e.nombre ? `<a href="/rrhh/empleados/${e.id}" data-link class="link-primary">${esc(e.nombre)}</a>` : '<span class="muted">Nuevo...</span>') },
+              { key: 'cuil', label: EMPLEADO_FIELD_LABELS.cuil, type: 'text', nowrap: true },
+              { key: 'fecha_ingreso', label: EMPLEADO_FIELD_LABELS.fecha_ingreso, type: 'date', render: e => fmtDate(e.fecha_ingreso) },
               {
                 key: 'sector',
-                label: 'Sector',
+                label: EMPLEADO_FIELD_LABELS.sector,
                 type: 'select',
                 options: [
                   { value: 'Producción', label: 'Producción' },
@@ -109,18 +110,18 @@ export async function renderNominaView({ section, defaultTab = 'liquidaciones' }
                   { value: 'Comercial', label: 'Comercial' },
                 ],
               },
-              { key: 'cbu', label: 'CBU (22 díg.)', type: 'text', nowrap: true },
-              { key: 'sueldo_basico', label: 'Básico', type: 'number', min: 0, step: 0.01, align: 'right', parse: v => Math.max(0, Number(v) || 0), render: e => fmtMoney(e.sueldo_basico || 0) },
+              { key: 'cbu', label: EMPLEADO_FIELD_LABELS.cbu, type: 'text', nowrap: true },
+              { key: 'sueldo_basico', label: EMPLEADO_FIELD_LABELS.sueldo_basico, type: 'number', min: 0, step: 0.01, align: 'right', parse: v => Math.max(0, Number(v) || 0), render: e => fmtMoney(e.sueldo_basico || 0) },
               {
                 key: 'cuenta_sueldos_id',
-                label: 'Cuenta Contable',
+                label: EMPLEADO_FIELD_LABELS.cuenta_sueldos_id,
                 type: 'select',
                 options: [{ value: '', label: '-- Según Sector --' }, ...cuentasEgreso.map(c => ({ value: String(c.id), label: `${c.codigo} — ${c.nombre}` }))],
                 getValue: e => (e.cuenta_sueldos_id ? String(e.cuenta_sueldos_id) : ''),
                 parse: v => (v ? Number(v) : null),
                 render: e => (e.cuenta_nombre ? esc(e.cuenta_nombre) : '<span class="muted">Según sector</span>'),
               },
-              { key: 'activo', label: 'Activo', type: 'checkbox', align: 'center', getValue: e => (Number(e.activo) !== 0 ? 1 : 0) },
+              { key: 'activo', label: EMPLEADO_FIELD_LABELS.activo, type: 'checkbox', align: 'center', getValue: e => (Number(e.activo) !== 0 ? 1 : 0) },
               {
                 key: '_ficha',
                 label: 'Ficha',

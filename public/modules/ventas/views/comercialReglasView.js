@@ -1,6 +1,6 @@
 import { api, toast } from '../../../lib/api.js';
 import { esc, fmtMoney } from '../../../lib/format.js';
-import { showConfirmModal, renderSpreadsheetTable } from '../../../lib/engine/index.js';
+import { showConfirmModal, renderSpreadsheetTable, mountPageView } from '../../../lib/engine/index.js';
 
 const loadFailed = (fallback) => (err) => {
   toast(`No se pudo cargar parte de la información: ${err?.message || err}`, true);
@@ -24,17 +24,7 @@ export async function renderComercialReglasView({ embedded = false, container = 
     ];
     const provNameById = new Map((proveedores || []).map(p => [String(p.id), p.nombre]));
 
-    root.innerHTML = `
-      ${embedded ? '' : `
-        <div class="page-header">
-          <div>
-            <div class="mb-xs"><a href="/ventas" data-link class="muted text-md">← Volver a Ventas</a></div>
-            <h1>Envíos, Cupones y Recargos</h1>
-            <p class="muted">Reglas comerciales que se agregan como líneas facturables (sin mover stock ni salir en remito) y mapean directo a WooCommerce.</p>
-          </div>
-        </div>
-      `}
-
+    const reglasBodyHtml = `
       <div class="card">
         <div class="card-header"><h2>Tipos de Envío</h2></div>
         <div id="reglas-envios-sheet"></div>
@@ -50,6 +40,16 @@ export async function renderComercialReglasView({ embedded = false, container = 
         <div id="reglas-recargos-sheet"></div>
       </div>
     `;
+    if (embedded) {
+      root.innerHTML = reglasBodyHtml;
+    } else {
+      mountPageView(root, {
+        breadcrumb: { href: '/ventas', label: 'Volver a Ventas' },
+        title: 'Envíos, Cupones y Recargos',
+        subtitle: 'Reglas comerciales que se agregan como líneas facturables (sin mover stock ni salir en remito) y mapean directo a WooCommerce.',
+        bodyHtml: reglasBodyHtml,
+      });
+    }
 
     renderSpreadsheetTable(root.querySelector('#reglas-envios-sheet'), {
       rows: envios,

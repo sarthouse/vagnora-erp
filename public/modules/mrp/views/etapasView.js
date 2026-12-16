@@ -1,7 +1,7 @@
 import { api, toast } from '../../../lib/api.js';
 import { TIPOS_PLAN_CUENTA } from '../../../lib/ssotConstants.js';
 import { esc } from '../../../lib/format.js';
-import { showConfirmModal, renderSpreadsheetTable } from '../../../lib/engine/index.js';
+import { showConfirmModal, renderSpreadsheetTable, mountPageView } from '../../../lib/engine/index.js';
 
 export async function renderEtapasView() {
   const root = document.getElementById('app-view');
@@ -14,14 +14,10 @@ export async function renderEtapasView() {
   const etapas = config.etapas || [];
   const cuentasEgreso = (planCuentas || []).filter(c => Number(c.activo) !== 0 && Number(c.imputable) !== 0 && (c.tipo === TIPOS_PLAN_CUENTA.EGRESO || c.tipo === TIPOS_PLAN_CUENTA.ACTIVO));
 
-  root.innerHTML = `
-    <div class="page-header">
-      <div>
-        <h1>Etapas</h1>
-        <p class="muted">Plantilla base de etapas para nuevas recetas.</p>
-      </div>
-    </div>
-
+  mountPageView(root, {
+    title: 'Etapas',
+    subtitle: 'Plantilla base de etapas para nuevas recetas.',
+    bodyHtml: `
     <div class="card">
       <div class="card-header">
         <h2>Etapas</h2>
@@ -38,7 +34,8 @@ export async function renderEtapasView() {
       </div>
       <div id="taller-tarifas-sheet-host"></div>
     </div>
-  `;
+  `,
+  });
 
   renderSpreadsheetTable(root.querySelector('#etapas-sheet-host'), {
     rows: etapas,

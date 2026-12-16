@@ -1,6 +1,6 @@
 import { api, toast } from '../../../lib/api.js';
 import { esc, fmtDateTimeAr, renderActionBtn } from '../../../lib/format.js';
-import { showConfirmModal, showPromptModal, renderDataTable } from '../../../lib/engine/index.js';
+import { showConfirmModal, showPromptModal, renderDataTable, mountPageView } from '../../../lib/engine/index.js';
 
 function fmtSize(bytes) {
   const n = Number(bytes || 0);
@@ -26,19 +26,15 @@ export async function renderDatabasesView(container, { onBack = null, requireSel
   }
 
   function draw() {
-    target.innerHTML = `
-      <div class="page-header">
-        <div>
-          <h1>Instancias de Base de Datos</h1>
-          <p class="muted">
-            ${state.current
-              ? `Base activa en esta sesión: <strong>${esc(state.current)}.sqlite</strong>`
-              : 'No hay ninguna base de datos activa. Desbloqueá con la clave maestra para crear o elegir una.'}
-          </p>
-        </div>
-        ${onBack && !requireSelection ? `<div class="actions"><button type="button" class="btn btn-secondary" id="btn-db-back">← Volver al Login</button></div>` : ''}
-      </div>
-
+    mountPageView(target, {
+      title: 'Instancias de Base de Datos',
+      subtitle: state.current
+        ? `Base activa en esta sesión: ${state.current}.sqlite`
+        : 'No hay ninguna base de datos activa. Desbloqueá con la clave maestra para crear o elegir una.',
+      actions: (onBack && !requireSelection)
+        ? [{ label: '← Volver al Login', id: 'btn-db-back', className: 'btn btn-secondary' }]
+        : [],
+      bodyHtml: `
       ${!state.unlocked ? `
         <div class="card sx-3c9977">
           <div class="card-header"><h2>Autorización Requerida</h2></div>
@@ -72,7 +68,8 @@ export async function renderDatabasesView(container, { onBack = null, requireSel
           <div id="db-table-wrap"></div>
         </div>
       `}
-    `;
+    `,
+    });
 
     if (state.unlocked) {
       renderDataTable(target.querySelector('#db-table-wrap'), {

@@ -4,11 +4,15 @@ import { esc, exportRowsToCSV, filterVisibleDocs, renderDocEstadoBadges, buildAr
 import { renderKpiStrip, renderDataTable, renderGroupedList, renderKanbanBoard, renderGanttChart, renderViewSwitcher, persistedViewMode, savePersistedViewMode, renderSpreadsheetTable, mountDetailView } from '../../../lib/engine/index.js';
 import { fetchCustomFieldDefs, renderCustomFieldsSection, withCustomFieldColumns } from '../../../lib/customFieldsHelper.js';
 import { navigate } from '../../../router.js';
-import { showConfirmModal } from '../../../lib/engine/index.js';
+import { showConfirmModal, mountPageView } from '../../../lib/engine/index.js';
 
 let ordenesViewMode = persistedViewMode('ve_view_mode:ordenes', [
   { id: 'lista' }, { id: 'agrupada' }, { id: 'kanban' }, { id: 'gantt' },
 ], 'lista');
+{
+  const modoUrl = new URLSearchParams(window.location.search).get('mode');
+  if (['lista', 'agrupada', 'kanban', 'gantt'].includes(modoUrl)) ordenesViewMode = modoUrl;
+}
 let ganttSoloPendientes = true;
 let ordenesShowHidden = false;
 
@@ -25,24 +29,19 @@ export async function renderOrdenesView() {
   const completadas = ordenesAll.filter(o => o.estado === ESTADOS_ORDEN.COMPLETADA).length;
   const unidades = ordenesAll.filter(o => o.estado !== ESTADOS_ORDEN.CANCELADA).reduce((s, o) => s + (Number(o.cantidad) || 0), 0);
 
-  root.innerHTML = `
-    <div class="page-header">
-      <div>
-        <h1>Órdenes</h1>
-        <p class="muted">Planificación y seguimiento por etapas productivas asociadas a cada receta y taller.</p>
-      </div>
-      <div class="actions">
-        <div id="ordenes-view-switch"></div>
-        <button type="button" id="btn-ord-toggle-hidden" class="btn ${ordenesShowHidden ? 'btn-primary' : ''}">
-          ${ordenesShowHidden ? 'Ocultar canceladas / archivadas' : 'Mostrar canceladas / archivadas'}
-        </button>
-        <a href="/ordenes/nueva" data-link class="btn btn-primary">+ Nueva Orden</a>
-      </div>
-    </div>
-
+  mountPageView(root, {
+    title: 'Órdenes',
+    subtitle: 'Planificación y seguimiento por etapas productivas asociadas a cada receta y taller.',
+    actions: [
+      { html: '<div id="ordenes-view-switch"></div>' },
+      { label: ordenesShowHidden ? 'Ocultar canceladas / archivadas' : 'Mostrar canceladas / archivadas', id: 'btn-ord-toggle-hidden', className: ordenesShowHidden ? 'btn btn-primary' : 'btn' },
+      { label: '+ Nueva Orden', href: '/ordenes/nueva', primary: true },
+    ],
+    bodyHtml: `
     <div id="ordenes-kpis"></div>
     <div class="card" id="ordenes-table-card"></div>
-  `;
+  `,
+  });
 
   root.querySelector('#btn-ord-toggle-hidden').addEventListener('click', () => {
     ordenesShowHidden = !ordenesShowHidden;
@@ -123,6 +122,10 @@ export async function renderOrdenesView() {
       onChange: (mode) => {
         ordenesViewMode = mode;
         savePersistedViewMode('ve_view_mode:ordenes', mode);
+        const urlOrd = new URL(window.location.href);
+        if (mode === 'lista') urlOrd.searchParams.delete('mode');
+        else urlOrd.searchParams.set('mode', mode);
+        window.history.replaceState({}, '', urlOrd);
         drawBody();
       },
     });

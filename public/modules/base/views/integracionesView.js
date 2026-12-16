@@ -1,6 +1,6 @@
 import { api, toast } from '../../../lib/api.js';
 import { esc, fmtDateTime, renderActionBtn } from '../../../lib/format.js';
-import { createModal, showConfirmModal, renderDataTable } from '../../../lib/engine/index.js';
+import { createModal, showConfirmModal, renderDataTable, mountPageView } from '../../../lib/engine/index.js';
 
 let activeTab = 'keys';
 function asList(data, fallbackKey = 'items') {
@@ -46,20 +46,18 @@ export async function renderIntegracionesView() {
   const root = document.getElementById('app-view');
   if (!root) return;
 
-  root.innerHTML = `
-    <div class="page-header">
-      <div>
-        <h1>REST API y Webhooks</h1>
-        <p class="muted">Credenciales de acceso programático, permisos granulares, suscripciones a eventos y documentación OpenAPI.</p>
-      </div>
-    </div>
+  mountPageView(root, {
+    title: 'REST API y Webhooks',
+    subtitle: 'Credenciales de acceso programático, permisos granulares, suscripciones a eventos y documentación OpenAPI.',
+    bodyHtml: `
     <div class="ve-detail-tabs mb-md" id="integ-tabs">
       <button type="button" class="ve-detail-tab ${activeTab === 'keys' ? 'active' : ''}" data-tab="keys">API Keys y Permisos</button>
       <button type="button" class="ve-detail-tab ${activeTab === 'webhooks' ? 'active' : ''}" data-tab="webhooks">Webhooks Salientes</button>
       <button type="button" class="ve-detail-tab ${activeTab === 'docs' ? 'active' : ''}" data-tab="docs">Documentación API</button>
     </div>
     <div id="integ-tab-body"></div>
-  `;
+  `,
+  });
 
   const bodyEl = root.querySelector('#integ-tab-body');
   const docsData = await api('/api/integraciones/docs').catch(() => ({
