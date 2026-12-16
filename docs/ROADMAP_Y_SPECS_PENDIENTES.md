@@ -49,25 +49,3 @@ Expansiones posibles, por prioridad:
 5. **Firma y remitente por usuario:** firma personal del usuario logueado con prioridad sobre la predeterminada de la empresa, y remitente (`from`) elegible por envío cuando el SMTP lo permite.
 6. **Bandeja de entrada (IMAP) — solo si se pide:** lectura de respuestas y rebotes con un cliente IMAP propio sin dependencias; esfuerzo mayor y superficie nueva, queda como decisión separada.
 
----
-
-## 5. Paquetes por proveedor y múltiplo de compra — [PENDIENTE DE IMPLEMENTAR]
-
-Hoy `producto_proveedores` ya resuelve precio por escalas de `cantidad_minima` y guarda `multiplo_compra`, y las pantallas de Compras y Órdenes de Compra normalizan la cantidad al elegir el producto. El backend no valida nada, no hay presentación en paquetes y la ficha de plantilla no expone la columna de múltiplo.
-
-Alcance decidido:
-
-1. **Paquete por proveedor, con varias presentaciones:** tabla hija de la tarifa de proveedor con denominación (caja, rollo, pack), cantidad de unidades base por paquete y precio cargado **por paquete**. La tarifa sigue resolviendo por escalas; el precio por unidad de la línea se deriva del precio por paquete.
-2. **Snapshot en la línea:** cantidad por paquete, factor aplicado, precio de tarifa y referencia a la presentación quedan guardados en `compra_lineas` y `orden_compra_lineas`.
-3. **Normalización silenciosa en backend:** al crear, editar y confirmar compras y órdenes de compra, la cantidad se ajusta al mínimo y al múltiplo de la tarifa aplicable sin error, igual que hoy hace la pantalla. Quedan exentas las notas de crédito, las compras internas de taller/facón y los comprobantes recibidos de AFIP, que no cargan productos.
-4. **Recepción y costo:** al recibir, el stock ingresa en unidades base usando el factor del snapshot de la línea, y el último costo del producto se calcula por unidad base.
-5. **Generadores automáticos:** MRP y venta con faltante dejan de mirar solo `productos.minimo_compra` y pasan a resolver mínimo, múltiplo y presentación contra la tarifa del proveedor.
-6. **Pantallas:** columna de múltiplo y presentaciones en la ficha de plantilla; re-resolución de precio, mínimo y múltiplo al cambiar el proveedor o la cantidad en Compras y Órdenes de Compra, con hidratación en borradores guardados.
-7. **Extensión a ventas y operaciones, desactivable:** la misma presentación puede usarse al vender y al mover stock, pero como opción de configuración apagable por empresa. Apagada, el sistema se comporta como hoy.
-
-### Criterios de aceptación
-- Tarifa con dos presentaciones (por ejemplo caja de 12 y caja de 24) resuelve precio por unidad correcto para cada una y la línea guarda su snapshot.
-- Compra y orden de compra creadas por API con cantidad fuera de múltiplo quedan normalizadas en silencio; la nota de crédito conserva la cantidad original.
-- Recepción de paquetes ingresa stock en unidades base y el costo unitario en el producto no se contamina con el precio por paquete.
-- Con la opción de ventas apagada, vender y operar stock no cambia ningún comportamiento actual.
-

@@ -199,3 +199,10 @@
 ## 2026-12-16 — Motor PDF: decisiones menores cerradas (bloque 6)
 
 - · Decisiones menores del motor PDF cerradas: la marca de entorno de homologación rige también para el remito con CAI, el nombre de descarga de la venta sigue la convención única por recurso y número, el cliente de impresión propaga la base activa por parámetro en la URL de pestaña nueva, y el correo puede adjuntar un documento generado al vuelo reutilizando el generador declarativo compartido con el portal, quedando el registro de emisiones de reportes como función separada futura, sin acoplar a la generación.
+
+## 2026-12-16 — Paquetes y múltiplos de compra, portal externo de taller, capacidad y rendimiento
+
+- · Paquetes por proveedor y múltiplo de compra: tabla de presentaciones por tarifa con precio por paquete, snapshot completo en compra y orden de compra, normalización silenciosa de cantidad en backend al crear, editar y confirmar (exentas las notas de crédito), recepción en unidades base con último costo por unidad correcto, generadores automáticos de MRP, venta con faltante, cronograma y pedido resolviendo contra la tarifa, columna de múltiplo y presentaciones en la ficha de producto y selector de presentación con re-resolución en Compras y Órdenes de Compra, y extensión a ventas y operaciones de stock detrás de la opción apagada por defecto de la empresa.
+- · Portal externo de taller por enlace: la etapa de una orden se comparte por token sin usuario, el taller ve sus insumos y avisa la terminación con cantidades y observaciones, y el aviso queda registrado en el enlace con identidad declarada, huella, fecha e IP, reutilizando el portal de terceros existente.
+- · Capacidad de centros de trabajo: centros internos o de taller con capacidad diaria en unidades, carga prorrateada por día desde las ventanas estimadas de las etapas activas y alerta de excedente en el cronograma.
+- · Rendimiento de producción: minutos estándar por unidad en la etapa de configuración, snapshot de horas estándar en la etapa de la orden, empleado responsable y horas trabajadas por etapa, porcentaje de rendimiento en la ficha de la orden y resumen por responsable en el cronograma.
