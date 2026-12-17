@@ -498,7 +498,10 @@ export class OperacionStockService {
   }
 
   const fecha = b.fecha || new Date().toISOString().slice(0, 10);
-  const numero = resolveNumeroDocumento('operacion_stock', b.numero, b.punto_venta);
+  // El remito con PV numerado (fiscal R) usa su propia serie por PV; el resto
+  // de los movimientos comparte la serie única de operaciones de stock.
+  const esRemitoFiscal = ['entrega', 'remito_taller'].includes(tipo) && Number(b.punto_venta || 0) > 0;
+  const numero = resolveNumeroDocumento(esRemitoFiscal ? 'remito_fiscal' : 'operacion_stock', b.numero, b.punto_venta);
 
   const metodoEnvioId = b.metodo_envio_id ? Number(b.metodo_envio_id) : null;
   const metodoEnvio = metodoEnvioId ? metodoEnvioRepo.findById(metodoEnvioId) : null;

@@ -42,9 +42,9 @@ export const COMPROBANTES_AR = [
   { code: 'NDE-C', codigo_afip: '212', nombre: 'Nota de Débito MiPyME C', label: '212 · Nota de Débito MiPyME C', clase: 'nota_debito', caracter: CARACTERES_DOCUMENTO.FISCAL, letra: 'C', seqBase: 'nd_venta', group: 'Notas de Débito Fiscales', prefijo: 'NDEC', usa_ventas: 1, usa_compras: 1, activo: 1, orden: 380 },
 
   // Comprobantes Internos X
-  { code: 'FX', codigo_afip: '099', nombre: 'Factura X (Interna)', label: 'FX · Factura X (Interna)', clase: 'factura', caracter: CARACTERES_DOCUMENTO.INTERNO, letra: 'X', seqBase: 'venta', group: 'Comprobantes Internos', prefijo: 'FX', usa_ventas: 1, usa_compras: 1, activo: 1, orden: 410 },
-  { code: 'NCX', codigo_afip: '099', nombre: 'Nota de Crédito X (Interna)', label: 'NCX · Nota de Crédito X (Interna)', clase: 'nota_credito', caracter: CARACTERES_DOCUMENTO.INTERNO, letra: 'X', seqBase: 'nc_venta', group: 'Comprobantes Internos', prefijo: 'NCX', usa_ventas: 1, usa_compras: 1, activo: 1, orden: 420 },
-  { code: 'NDX', codigo_afip: '099', nombre: 'Nota de Débito X (Interna)', label: 'NDX · Nota de Débito X (Interna)', clase: 'nota_debito', caracter: CARACTERES_DOCUMENTO.INTERNO, letra: 'X', seqBase: 'nd_venta', group: 'Comprobantes Internos', prefijo: 'NDX', usa_ventas: 1, usa_compras: 1, activo: 1, orden: 430 },
+  { code: 'FX', codigo_afip: '099', nombre: 'Factura X (Interna)', label: 'FX · Factura X (Interna)', clase: 'factura', caracter: CARACTERES_DOCUMENTO.INTERNO, letra: 'X', seqBase: 'venta', group: 'Comprobantes Internos', prefijo: 'FX-', usa_ventas: 1, usa_compras: 1, activo: 1, orden: 410 },
+  { code: 'NCX', codigo_afip: '099', nombre: 'Nota de Crédito X (Interna)', label: 'NCX · Nota de Crédito X (Interna)', clase: 'nota_credito', caracter: CARACTERES_DOCUMENTO.INTERNO, letra: 'X', seqBase: 'nc_venta', group: 'Comprobantes Internos', prefijo: 'NCX-', usa_ventas: 1, usa_compras: 1, activo: 1, orden: 420 },
+  { code: 'NDX', codigo_afip: '099', nombre: 'Nota de Débito X (Interna)', label: 'NDX · Nota de Débito X (Interna)', clase: 'nota_debito', caracter: CARACTERES_DOCUMENTO.INTERNO, letra: 'X', seqBase: 'nd_venta', group: 'Comprobantes Internos', prefijo: 'NDX-', usa_ventas: 1, usa_compras: 1, activo: 1, orden: 430 },
 ];
 
 export function resolveComprobanteMeta(code, fallbackClase = 'factura') {

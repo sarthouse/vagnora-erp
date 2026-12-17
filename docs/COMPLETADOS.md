@@ -3,6 +3,11 @@
 > Una línea por ítem: qué se entregó y dónde verificarlo (código/tests/commits). El detalle de diseño original queda en el historial git del roadmap.
 > **Convención:** al cerrar un ítem del roadmap se agrega su línea acá y el ítem deja de existir en el roadmap (sin punteros). Las referencias §N de este changelog usan la numeración vigente al momento del cierre (renumerado el 2026-12-12).
 
+## 2026-12-17 — Ajuste de PV en secuencias
+
+### Plataforma
+- · Punto de venta solo donde manda AFIP: `usa_punto_venta` nace del carácter (fiscal sí, interno no) en semilla, alta de tipos y resolver; migración `ajustarSecuenciasInternasSinPv` consolida las series internas (compra interna, cobro, pago y cbte internos) en una fila única sin PV con el siguiente mayor, prefijos propios para compras internas (`CCI`/`CNC`/`CND`) y serie propia por PV para el remito fiscal R (`remito_fiscal`); `verificarConsolidacionSecuencias` actualizado al modelo.
+
 ## 2026-12-17 — Grillas de líneas sin botón Agregar y ajuste por conteo
 
 ### Inventario y plataforma

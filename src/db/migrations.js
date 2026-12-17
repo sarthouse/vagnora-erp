@@ -532,7 +532,13 @@ export function consolidarSecuenciasCanonicas(db) {
     WHERE activo != 0 AND (
       codigo IN (${placeholdersLegados})
       OR codigo = 'remito'
-      OR (codigo LIKE 'cbte:%' AND punto_venta_id IS NULL)
+      OR (codigo LIKE 'cbte:%' AND punto_venta_id IS NULL AND usa_punto_venta != 0)
+      OR EXISTS (
+        SELECT 1 FROM secuencias s
+        JOIN tipos_comprobante tc ON tc.code = substr(s.codigo, 6)
+        WHERE s.codigo LIKE 'cbte:%' AND tc.caracter = 'interno' AND s.activo != 0
+          AND (s.punto_venta_id IS NOT NULL OR s.usa_punto_venta != 0)
+      )
       OR EXISTS (
         SELECT 1 FROM secuencias
         WHERE codigo = 'operacion_stock' AND punto_venta_id IS NULL AND activo != 0
@@ -550,8 +556,9 @@ export function consolidarSecuenciasCanonicas(db) {
     const empresas = db.prepare('SELECT id FROM empresas').all();
     const upsertSeq = db.prepare(`
       INSERT INTO secuencias (codigo, nombre, dominio, prefijo, sufijo, padding, siguiente_numero, usa_punto_venta, punto_venta_id, tipo_comprobante_code, activo, empresa_id, created_at, updated_at)
-      VALUES (?, ?, ?, ?, ?, ?, ?, 1, ?, ?, 1, ?, datetime('now'), datetime('now'))
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, datetime('now'), datetime('now'))
       ON CONFLICT(empresa_id, codigo, punto_venta_id) DO UPDATE SET
+        usa_punto_venta = excluded.usa_punto_venta,
         prefijo = excluded.prefijo,
         sufijo = excluded.sufijo,
         padding = excluded.padding,
@@ -572,7 +579,7 @@ export function consolidarSecuenciasCanonicas(db) {
       const empresaId = Number(emp.id);
       const pvs = db.prepare("SELECT id, numero FROM puntos_venta WHERE empresa_id = ? AND activo != 0 ORDER BY numero ASC").all(empresaId);
       if (!pvs.length) continue;
-      const tipos = db.prepare("SELECT code, nombre, label, prefijo FROM tipos_comprobante WHERE activo != 0 AND COALESCE(usa_ventas, 1) != 0").all();
+      const tipos = db.prepare("SELECT code, nombre, label, prefijo, caracter FROM tipos_comprobante WHERE activo != 0 AND COALESCE(usa_ventas, 1) != 0").all();
       const filasSeq = db.prepare('SELECT * FROM secuencias WHERE empresa_id = ?').all(empresaId);
       const porCodigoPv = (codigo, pvId) => filasSeq.find(s => s.codigo === codigo && Number(s.punto_venta_id || 0) === Number(pvId || 0)) || null;
       const globalDe = (codigo) => porCodigoPv(codigo, null);
@@ -582,6 +589,31 @@ export function consolidarSecuenciasCanonicas(db) {
         const canonico = `cbte:${tc.code}`;
         const legado = inversoCanonico.get(tc.code) || null;
         codigosProcesados.add(tc.code);
+        if (tc.caracter === 'interno') {
+          const filasInternas = filasSeq.filter(f => f.codigo === canonico || (legado && f.codigo === legado));
+          const siguienteInterno = Math.max(
+            1,
+            ...filasInternas.map(f => Number(f.siguiente_numero || 0)),
+            ...pvs.map(pv => maxEmitidoVentasSeq(db, empresaId, tc.code, Number(pv.numero)) + 1),
+          );
+          const principal = filasSeq.find(f => f.codigo === canonico && !f.punto_venta_id)
+            || filasSeq.filter(f => f.codigo === canonico || (legado && f.codigo === legado))
+              .reduce((a, b) => (Number(b.siguiente_numero || 0) > Number(a?.siguiente_numero || 0) ? b : a), null);
+          if (principal) {
+            db.prepare("UPDATE secuencias SET punto_venta_id = NULL, usa_punto_venta = 0, siguiente_numero = ?, activo = 1, updated_at = datetime('now') WHERE id = ?")
+              .run(siguienteInterno, principal.id);
+            for (const extra of filasInternas) {
+              if (extra.id !== principal.id) {
+                db.prepare("UPDATE secuencias SET activo = 0, updated_at = datetime('now') WHERE id = ?").run(extra.id);
+              }
+            }
+          } else {
+            db.prepare("INSERT INTO secuencias (codigo, nombre, dominio, prefijo, sufijo, padding, siguiente_numero, usa_punto_venta, punto_venta_id, tipo_comprobante_code, activo, empresa_id, created_at, updated_at) VALUES (?, ?, 'ventas', ?, '', 8, ?, 0, NULL, ?, 1, ?, datetime('now'), datetime('now'))")
+              .run(canonico, `Comprobante ${tc.label || tc.nombre || tc.code}`, tc.prefijo || String(tc.code).replace(/-/g, ''), siguienteInterno, tc.code, empresaId);
+          }
+          consolidadas += 1;
+          continue;
+        }
         for (const pv of pvs) {
           const filaLegacyPv = legado ? porCodigoPv(legado, pv.id) : null;
           const filaLegacyGlobal = legado ? globalDe(legado) : null;
@@ -604,6 +636,7 @@ export function consolidarSecuenciasCanonicas(db) {
             formato?.sufijo ?? '',
             Math.max(1, Number(formato?.padding || 8)),
             siguienteFinal,
+            1,
             pv.id,
             tc.code,
             empresaId,
@@ -643,10 +676,13 @@ export function consolidarSecuenciasCanonicas(db) {
 
       const desactivar = db.prepare("UPDATE secuencias SET activo = 0, updated_at = datetime('now') WHERE id = ? AND empresa_id = ? AND activo != 0");
       const idsDesactivar = new Set();
+      const codigosInternos = new Set(tipos.filter(t => t.caracter === 'interno').map(t => t.code));
       for (const legado of codigosProcesados) {
         const codigoLegacy = inversoCanonico.get(legado);
         if (codigoLegacy) filasSeq.filter(s => s.codigo === codigoLegacy).forEach(s => idsDesactivar.add(s.id));
-        filasSeq.filter(s => s.codigo === `cbte:${legado}` && !s.punto_venta_id).forEach(s => idsDesactivar.add(s.id));
+        if (!codigosInternos.has(legado)) {
+          filasSeq.filter(s => s.codigo === `cbte:${legado}` && !s.punto_venta_id).forEach(s => idsDesactivar.add(s.id));
+        }
       }
       filasSeq.filter(s => s.codigo === 'remito').forEach(s => idsDesactivar.add(s.id));
       for (const idDesact of idsDesactivar) {
@@ -661,18 +697,87 @@ export function consolidarSecuenciasCanonicas(db) {
   return consolidadas;
 }
 
+/**
+ * Ajuste de PV: las series internas genéricas (compra interna, cobro, pago)
+ * son de empresa, no por PV. Consolida las filas clonadas por PV en la fila
+ * sin PV con el siguiente mayor, la marca usa_punto_venta = 0 y desactiva las
+ * demás. De paso renombra los prefijos que colisionaban con los de venta
+ * (FC/NCC/NDC) solo si todavía están con el valor viejo. Idempotente.
+ */
+export function ajustarSecuenciasInternasSinPv(db) {
+  const internos = [
+    { codigo: 'compra', prefijoNuevo: 'CCI', prefijoViejo: 'FC' },
+    { codigo: 'nc_compra', prefijoNuevo: 'CNC', prefijoViejo: 'NCC' },
+    { codigo: 'nd_compra', prefijoNuevo: 'CND', prefijoViejo: 'NDC' },
+    { codigo: 'cobro', prefijoNuevo: null, prefijoViejo: null },
+    { codigo: 'pago', prefijoNuevo: null, prefijoViejo: null },
+  ];
+  let ajustadas = 0;
+  db.exec('BEGIN IMMEDIATE');
+  try {
+    const empresas = db.prepare('SELECT id FROM empresas').all();
+    for (const emp of empresas) {
+      const empresaId = Number(emp.id);
+      for (const { codigo, prefijoNuevo, prefijoViejo } of internos) {
+        const filas = db.prepare('SELECT * FROM secuencias WHERE empresa_id = ? AND codigo = ?').all(empresaId, codigo);
+        if (!filas.length) continue;
+        const siguienteFinal = Math.max(1, ...filas.map(f => Number(f.siguiente_numero || 0)));
+        const principal = filas.find(f => !f.punto_venta_id && Number(f.activo) !== 0)
+          || filas.filter(f => Number(f.activo) !== 0)
+            .reduce((a, b) => (Number(b.siguiente_numero || 0) > Number(a?.siguiente_numero || 0) ? b : a), null)
+          || filas.reduce((a, b) => (Number(b.siguiente_numero || 0) > Number(a?.siguiente_numero || 0) ? b : a), null);
+        if (!principal) continue;
+        const prefijoFinal = (prefijoNuevo && String(principal.prefijo || '') === prefijoViejo) ? prefijoNuevo : principal.prefijo;
+        const necesitaCambio = Number(principal.activo) === 0
+          || principal.punto_venta_id !== null
+          || Number(principal.usa_punto_venta || 0) !== 0
+          || Number(principal.siguiente_numero || 0) !== siguienteFinal
+          || prefijoFinal !== principal.prefijo
+          || filas.some(f => f.id !== principal.id && Number(f.activo) !== 0);
+        if (!necesitaCambio) continue;
+        db.prepare("UPDATE secuencias SET punto_venta_id = NULL, usa_punto_venta = 0, siguiente_numero = ?, prefijo = ?, activo = 1, updated_at = datetime('now') WHERE id = ?")
+          .run(siguienteFinal, prefijoFinal, principal.id);
+        for (const extra of filas) {
+          if (extra.id !== principal.id && Number(extra.activo) !== 0) {
+            db.prepare("UPDATE secuencias SET activo = 0, updated_at = datetime('now') WHERE id = ?").run(extra.id);
+          }
+        }
+        ajustadas += 1;
+      }
+    }
+    db.exec('COMMIT');
+  } catch (err) {
+    try { db.exec('ROLLBACK'); } catch { /* ignore */ }
+    throw err;
+  }
+  return ajustadas;
+}
+
 // Control permanente de la Fase 4: el siguiente_numero de cada fila canónica
 // debe superar todo lo ya emitido para su tipo y PV. Devuelve los desvíos;
 // una base sana devuelve lista vacía. No corrige nada.
 export function verificarConsolidacionSecuencias(db) {
   const desvios = [];
   const empresas = db.prepare('SELECT id FROM empresas').all();
-  const tipos = db.prepare("SELECT code FROM tipos_comprobante WHERE activo != 0 AND COALESCE(usa_ventas, 1) != 0").all();
+  const tipos = db.prepare("SELECT code, caracter FROM tipos_comprobante WHERE activo != 0 AND COALESCE(usa_ventas, 1) != 0").all();
   for (const emp of empresas) {
     const empresaId = Number(emp.id);
     const pvs = db.prepare("SELECT id, numero FROM puntos_venta WHERE empresa_id = ? AND activo != 0 ORDER BY numero ASC").all(empresaId);
-    const filasSeq = db.prepare("SELECT codigo, punto_venta_id, siguiente_numero, activo FROM secuencias WHERE empresa_id = ?").all(empresaId);
+    const filasSeq = db.prepare("SELECT codigo, punto_venta_id, siguiente_numero, activo, usa_punto_venta FROM secuencias WHERE empresa_id = ?").all(empresaId);
     for (const tc of tipos) {
+      if (tc.caracter === 'interno') {
+        const fila = filasSeq.find(s => s.codigo === `cbte:${tc.code}` && !s.punto_venta_id && Number(s.activo) !== 0) || null;
+        const conPvActivas = filasSeq.filter(s => s.codigo === `cbte:${tc.code}` && s.punto_venta_id && Number(s.activo) !== 0);
+        const maxEmitido = pvs.length
+          ? Math.max(0, ...pvs.map(pv => maxEmitidoVentasSeq(db, empresaId, tc.code, Number(pv.numero))))
+          : maxEmitidoVentasSeq(db, empresaId, tc.code, 0);
+        if (!fila || conPvActivas.length > 0) {
+          desvios.push({ empresa_id: empresaId, codigo: `cbte:${tc.code}`, punto_venta_id: null, siguiente_numero: fila ? Number(fila.siguiente_numero || 0) : null, max_emitido: maxEmitido });
+        } else if (Number(fila.siguiente_numero || 0) <= maxEmitido) {
+          desvios.push({ empresa_id: empresaId, codigo: `cbte:${tc.code}`, punto_venta_id: null, siguiente_numero: Number(fila.siguiente_numero || 0), max_emitido: maxEmitido });
+        }
+        continue;
+      }
       for (const pv of pvs) {
         const fila = filasSeq.find(s => s.codigo === `cbte:${tc.code}` && Number(s.punto_venta_id || 0) === Number(pv.id) && Number(s.activo) !== 0) || null;
         const maxEmitido = maxEmitidoVentasSeq(db, empresaId, tc.code, Number(pv.numero));
@@ -721,5 +826,10 @@ export function runPostSchemaMigrations(db) {
     consolidarSecuenciasCanonicas(db);
   } catch (err) {
     console.warn(`[migraciones] consolidación de secuencias omitida: ${err.message}`);
+  }
+  try {
+    ajustarSecuenciasInternasSinPv(db);
+  } catch (err) {
+    console.warn(`[migraciones] ajuste de secuencias internas omitido: ${err.message}`);
   }
 }

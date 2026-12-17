@@ -13,7 +13,7 @@ import * as contactoSvc from '../src/modules/contactos/services/contactoService.
 import * as prodSvc from '../src/modules/inventario/services/productoService.js';
 import * as ventaSvc from '../src/modules/ventas/services/ventaService.js';
 import { getConnection } from '../src/db/connection.js';
-import { consolidarSecuenciasCanonicas, verificarConsolidacionSecuencias } from '../src/db/migrations.js';
+import { consolidarSecuenciasCanonicas, verificarConsolidacionSecuencias, ajustarSecuenciasInternasSinPv } from '../src/db/migrations.js';
 import { listSecuencias } from '../src/modules/base/services/configService.js';
 import { BaseRepository } from '../src/core/BaseRepository.js';
 import { MODELS } from '../src/db/models.js';
@@ -77,25 +77,25 @@ test('Secuencias (§13 Fase 1): resolución canónica y avance atómico', async 
     assert.throws(() => getNextNumeroDocumento('remito', 1, { advance: false }), /Secuencia no configurada/);
   }, 'seq_rem'));
 
-  await t.test('el número manual empuja solo la secuencia del PV cargado', () => withIsolatedDb(() => {
+  await t.test('el número manual empuja la serie única de cobro (sin PV)', () => withIsolatedDb(() => {
     const nroPv2 = crearPvLibre('Sucursal Dos');
     const pv2Pad = String(nroPv2).padStart(4, '0');
-    const antesPv1 = getNextNumeroDocumento('cobro', 1, { advance: false }).siguiente;
 
     const manual = `RC ${pv2Pad}-00000100`;
     const devuelto = resolveNumeroDocumento('cobro', manual, nroPv2);
     assert.equal(devuelto, manual);
 
-    const despuesPv2 = getNextNumeroDocumento('cobro', nroPv2, { advance: false }).siguiente;
-    const despuesPv1 = getNextNumeroDocumento('cobro', 1, { advance: false }).siguiente;
-    assert.equal(despuesPv2, 101, 'el PV nuevo quedó empujado por encima del número manual');
-    assert.equal(despuesPv1, antesPv1, 'el PV 1 no se tocó');
+    const despuesPv2 = getNextNumeroDocumento('cobro', nroPv2, { advance: false });
+    const despuesPv1 = getNextNumeroDocumento('cobro', 1, { advance: false });
+    assert.equal(despuesPv2.siguiente, 101, 'la serie única quedó empujada sobre el manual');
+    assert.equal(despuesPv1.siguiente, 101, 'sin PV la serie es la misma para cualquier PV');
+    assert.match(despuesPv1.numero, /^RC\d{8}$/);
   }, 'seq_man'));
 
   await t.test('Fase 2: el código INT de la vista previa resuelve a FX', () => withIsolatedDb(() => {
     const porInt = getNextNumeroDocumento('venta_x', 1, { advance: false, code: 'INT' });
     const porFx = getNextNumeroDocumento('venta_x', 1, { advance: false, code: 'FX' });
-    assert.match(porInt.numero, /^FX 0001-/);
+    assert.match(porInt.numero, /^FX-\d{8}$/, 'la interna numera sin PV');
     assert.equal(porInt.siguiente, porFx.siguiente);
   }, 'seq_int'));
 
@@ -115,7 +115,7 @@ test('Secuencias (§13 Fase 1): resolución canónica y avance atómico', async 
     });
     const v1 = ventaSvc.getVentaById(crearInterna()).venta;
     const v2 = ventaSvc.getVentaById(crearInterna()).venta;
-    assert.match(v1.numero, /^FX 0001-\d{8}$/);
+    assert.match(v1.numero, /^FX-\d{8}$/);
     const n1 = parseInt(v1.numero.slice(-8), 10);
     const n2 = parseInt(v2.numero.slice(-8), 10);
     assert.equal(n2, n1 + 1, 'las internas avanzan correlativas por la serie FX');
@@ -133,7 +133,7 @@ test('Secuencias (§13 Fase 1): resolución canónica y avance atómico', async 
     assert.ok(porPv, 'existe la fila canónica por PV');
     assert.equal(Number(porPv.activo), 1);
     assert.ok(porPv.siguiente_numero >= 1);
-    assert.equal(seqs.find(s => s.codigo === 'remito').activo !== undefined ? Number(seqs.find(s => s.codigo === 'remito').activo) : 1, 0, 'el remito quedó inactivo');
+    assert.equal(Number(seqs.find(s => s.codigo === 'remito_fiscal')?.activo), 1, 'la serie de remito fiscal existe y está activa');
     assert.equal(Number(seqs.find(s => s.codigo === 'operacion_stock').activo), 1);
 
     const db = getConnection(dbName);
@@ -147,4 +147,36 @@ test('Secuencias (§13 Fase 1): resolución canónica y avance atómico', async 
       'la auditoría detecta el desvío cuando el siguiente quedó por debajo de lo emitido',
     );
   }, 'seq_f3'));
+
+  await t.test('ajuste PV: las series internas quedan únicas sin PV y el remito fiscal numera por PV', () => withIsolatedDb((dbName) => {
+    const db = getConnection(dbName);
+    const seqs = listSecuencias();
+
+    const fx = seqs.find(s => s.codigo === 'cbte:FX');
+    assert.ok(fx, 'existe la serie FX');
+    assert.equal(Number(fx.usa_punto_venta), 0, 'FX no usa PV');
+    assert.equal(fx.punto_venta_id, null, 'FX es serie única sin PV');
+
+    const cobro = seqs.find(s => s.codigo === 'cobro');
+    assert.ok(cobro);
+    assert.equal(Number(cobro.usa_punto_venta), 0, 'cobro no usa PV');
+    assert.equal(cobro.punto_venta_id, null);
+
+    // Re-clonar a mano una fila de cobro con PV y verificar que el ajuste la consolida.
+    const repo = new BaseRepository({ model: MODELS.secuencias });
+    const pvId = listPuntosVenta()[0].id;
+    repo.create({ codigo: 'cobro', nombre: 'Recibos de Cobro (PV 1)', dominio: 'tesoreria', prefijo: 'RC', padding: 8, siguiente_numero: 50, usa_punto_venta: 1, punto_venta_id: pvId });
+    const ajustadas = ajustarSecuenciasInternasSinPv(db);
+    assert.ok(ajustadas >= 1, 'el ajuste consolidó filas');
+    const cobroFinal = repo.query().where('codigo', 'cobro').where('activo', 1).all();
+    assert.equal(cobroFinal.length, 1, 'queda una sola fila activa de cobro');
+    assert.equal(cobroFinal[0].punto_venta_id, null);
+    assert.ok(Number(cobroFinal[0].siguiente_numero) >= 50, 'el siguiente conserva el máximo clonado');
+    assert.equal(ajustarSecuenciasInternasSinPv(db), 0, 'el ajuste es idempotente');
+
+    const rem1 = getNextNumeroDocumento('remito_fiscal', 1, { advance: true });
+    const rem2 = getNextNumeroDocumento('remito_fiscal', 1, { advance: true });
+    assert.match(rem1.numero, /^REM 0001-/);
+    assert.equal(rem2.siguiente, rem1.siguiente + 1, 'el remito fiscal numera por PV');
+  }, 'seq_pv2'));
 });

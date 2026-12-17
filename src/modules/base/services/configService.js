@@ -557,7 +557,7 @@ export function ensureSecuenciaForTipoComprobante(tc, { siguienteNumero = null }
       sufijo: '',
       padding: 8,
       siguiente_numero: Math.max(1, Number(siguienteNumero || 1)),
-      usa_punto_venta: 1,
+      usa_punto_venta: tc.caracter === CARACTERES_DOCUMENTO.INTERNO ? 0 : 1,
       tipo_comprobante_code: tc.code,
       activo: tc.activo ?? 1,
     });
@@ -691,11 +691,12 @@ function resolverPuntoVentaSecuencia(empId, puntoVentaNum, puntoVentaId) {
 }
 
 const FORMATOS_SECUENCIA_INTERNA = Object.freeze({
-  compra: { prefijo: 'FC', padding: 8, usa_punto_venta: 1, dominio: DOMINIOS_COMERCIALES.COMPRAS, nombre: 'Facturas de Compra' },
-  nc_compra: { prefijo: 'NCC', padding: 8, usa_punto_venta: 1, dominio: DOMINIOS_COMERCIALES.COMPRAS, nombre: 'Notas de Crédito Compra' },
-  nd_compra: { prefijo: 'NDC', padding: 8, usa_punto_venta: 1, dominio: DOMINIOS_COMERCIALES.COMPRAS, nombre: 'Notas de Débito Compra' },
-  cobro: { prefijo: 'RC', padding: 8, usa_punto_venta: 1, dominio: DOMINIOS_COMERCIALES.TESORERIA, nombre: 'Recibos de Cobro' },
-  pago: { prefijo: 'OP', padding: 8, usa_punto_venta: 1, dominio: DOMINIOS_COMERCIALES.TESORERIA, nombre: 'Órdenes de Pago' },
+  compra: { prefijo: 'CCI', padding: 8, usa_punto_venta: 0, dominio: DOMINIOS_COMERCIALES.COMPRAS, nombre: 'Facturas de Compra Internas' },
+  nc_compra: { prefijo: 'CNC', padding: 8, usa_punto_venta: 0, dominio: DOMINIOS_COMERCIALES.COMPRAS, nombre: 'Notas de Crédito Compra Internas' },
+  nd_compra: { prefijo: 'CND', padding: 8, usa_punto_venta: 0, dominio: DOMINIOS_COMERCIALES.COMPRAS, nombre: 'Notas de Débito Compra Internas' },
+  cobro: { prefijo: 'RC', padding: 8, usa_punto_venta: 0, dominio: DOMINIOS_COMERCIALES.TESORERIA, nombre: 'Recibos de Cobro' },
+  pago: { prefijo: 'OP', padding: 8, usa_punto_venta: 0, dominio: DOMINIOS_COMERCIALES.TESORERIA, nombre: 'Órdenes de Pago' },
+  remito_fiscal: { prefijo: 'REM', padding: 8, usa_punto_venta: 1, dominio: DOMINIOS_COMERCIALES.INVENTARIO, nombre: 'Remitos Fiscales R' },
   retencion: { prefijo: 'RET-', padding: 8, usa_punto_venta: 0, dominio: DOMINIOS_COMERCIALES.TESORERIA, nombre: 'Certificados de Retención' },
   operacion_stock: { prefijo: 'STK-', padding: 5, usa_punto_venta: 0, dominio: DOMINIOS_COMERCIALES.INVENTARIO, nombre: 'Operaciones de Stock' },
   orden: { prefijo: 'OP-', padding: 5, usa_punto_venta: 0, dominio: DOMINIOS_COMERCIALES.PRODUCCION, nombre: 'Órdenes de Producción' },
@@ -724,7 +725,25 @@ function crearFilaSecuenciaSemilla(scopedSeqRepo, empId, seqCodigo) {
   return scopedSeqRepo.findById(id);
 }
 
+function secuenciaRequierePuntoVenta(scopedSeqRepo, seqCodigo, tc) {
+  if (tc) return tc.caracter !== CARACTERES_DOCUMENTO.INTERNO;
+  const formato = FORMATOS_SECUENCIA_INTERNA[seqCodigo];
+  if (formato) return Boolean(formato.usa_punto_venta);
+  const previa = scopedSeqRepo.query().where('codigo', seqCodigo).first();
+  return previa ? Boolean(previa.usa_punto_venta) : true;
+}
+
 function resolverFilaSecuencia(scopedSeqRepo, empId, seqCodigo, tc, pv) {
+  if (!secuenciaRequierePuntoVenta(scopedSeqRepo, seqCodigo, tc)) {
+    let seqSinPv = scopedSeqRepo.query().where('codigo', seqCodigo).whereNull('punto_venta_id').where('activo', 1).first()
+      || (tc ? ensureSecuenciaForTipoComprobante(tc) : null)
+      || crearFilaSecuenciaSemilla(scopedSeqRepo, empId, seqCodigo);
+    if (!seqSinPv) {
+      seqSinPv = scopedSeqRepo.query().where('codigo', seqCodigo).where('activo', 1)
+        .orderBy('siguiente_numero', 'DESC').first() || null;
+    }
+    return seqSinPv;
+  }
   let seq = pv?.id
     ? scopedSeqRepo.query().where('codigo', seqCodigo).where('punto_venta_id', pv.id).where('activo', 1).first()
     : null;

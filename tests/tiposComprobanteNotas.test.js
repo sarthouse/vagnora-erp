@@ -34,7 +34,7 @@ test('tipos_comprobante CRUD y secuencias independientes por code (FA-A vs FA-B 
     });
     assert.ok(customId > 0);
     const seqCustom = configSvc.getNextNumeroDocumento('venta', 1, { code: 'PRE-X' });
-    assert.equal(seqCustom.numero, 'PREX 0001-00000005');
+    assert.equal(seqCustom.numero, 'PREX00000005', 'el tipo interno numera sin PV');
 
     configSvc.updateTipoComprobante(customId, { activo: 0, prefijo: 'PRX' });
     const activos = configSvc.listTiposComprobante({ activo: 1 });
