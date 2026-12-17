@@ -157,13 +157,6 @@ export const NAV_GROUPS = [
     ],
   },
   {
-    key: 'mi-portal',
-    title: 'Mi portal',
-    items: [
-      { href: '/mi-portal', label: 'Mi portal', perm: 'portal.acceder' },
-    ],
-  },
-  {
     key: 'sistema',
     title: 'Configuración',
     items: [
@@ -348,6 +341,7 @@ export function mountAppShell(targetEl = document.body) {
                 <span id="topbar-user-empresa" class="muted text-xs"></span>
                 <span id="topbar-user-base" class="muted text-xs"></span>
               </div>
+              <a href="/mi-portal" id="navbar-mi-portal-item" data-link class="navbar-dropdown-item" role="menuitem" hidden>Mi portal</a>
               <a href="/configuracion" data-link class="navbar-dropdown-item" role="menuitem">Configuración de empresa</a>
               <button type="button" id="btn-logout" class="navbar-dropdown-item" role="menuitem">Salir</button>
             </div>
@@ -738,6 +732,9 @@ function initCommandPalette() {
           el: a,
         };
       });
+    if (typeof window.__hasPerm === 'function' && window.__hasPerm('portal.acceder')) {
+      routeItems.push({ label: 'Mi portal', href: '/mi-portal', group: 'Usuario', el: null });
+    }
     routeItems.push({
       label: 'Ver atajos de teclado (?)',
       href: 'shortcut:help',

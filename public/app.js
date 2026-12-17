@@ -94,6 +94,11 @@ function setAuthenticatedUI(user) {
     kpiCards.forEach(el => { el.style.display = ''; });
     if (userBox) userBox.style.display = 'flex';
     if (userName) userName.textContent = user.nombre || user.username;
+    const miPortalItem = document.getElementById('navbar-mi-portal-item');
+    if (miPortalItem) {
+      const permsUser = user.permisos || [];
+      miPortalItem.hidden = !(user.es_admin || permsUser.includes('*') || permsUser.includes('portal.acceder'));
+    }
     if (userGroup) userGroup.textContent = user.grupo_nombre || (user.es_admin ? 'Admin' : 'Usuario');
     const userEmail = document.getElementById('topbar-user-email');
     if (userEmail) userEmail.textContent = user.email || user.username || '';
