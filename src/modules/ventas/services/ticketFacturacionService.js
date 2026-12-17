@@ -110,7 +110,12 @@ export class TicketFacturacionService {
 
     this.ventaSvc.ventaRepo.update(fiscalId, { estado: ESTADOS_VENTA.CONFIRMADA });
     this.ventaSvc.ventaRepo.update(tk.id, { facturado_por_id: fiscalId, pendiente_factura: 0 });
-    return { ...cae, venta_fiscal_id: fiscalId, ticket_id: tk.id, venta_origen_id: tk.id };
+    let facturaMeli = { omitido: true };
+    try {
+      const { subirComprobanteFiscalMeliSiAuto } = await import('../../mercadolibre/services/meliService.js');
+      facturaMeli = await subirComprobanteFiscalMeliSiAuto(fiscalId, user);
+    } catch { /* la subida automática nunca traba la emisión ya autorizada */ }
+    return { ...cae, venta_fiscal_id: fiscalId, ticket_id: tk.id, venta_origen_id: tk.id, factura_meli: facturaMeli };
   }
 }
 

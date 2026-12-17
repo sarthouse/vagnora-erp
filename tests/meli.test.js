@@ -787,3 +787,70 @@ test('Mercado Libre P3: reprocesarOrdenesErrorMeli recupera espejos en error', a
     assert.ok(espejo.venta_id);
   });
 });
+
+test('Mercado Libre: billing-info nuevo trae el DNI y completa el contacto al reprocesar', async () => {
+  await withIsolatedDb(async () => {
+    const { cfg, orden } = setupMeliCorteFixture();
+    const ord = orden(9700001, '2026-12-03T10:00:00.000-03:00');
+    ord.buyer.billing_info = { id: '677487519924852462' };
+
+    const r1 = meliSvc.procesarOrdenMeli(ord, { billingInfo: null, cfg });
+    assert.ok(r1.venta_id);
+
+    const contactoRepoLocal = new BaseRepository({ model: MODELS.contactos });
+    let contacto = contactoRepoLocal.query().where('meli_buyer_id', 888111).get();
+    assert.ok(contacto);
+    assert.ok(!contacto.cuit);
+
+    const billingNuevo = {
+      site_id: 'MLA',
+      buyer: {
+        cust_id: 888111,
+        billing_info: {
+          name: 'Juan',
+          last_name: 'Perez',
+          identification: { type: 'DNI', number: '30123456' },
+          taxes: { taxpayer_type: { id: '01', description: 'Consumidor Final' } },
+          address: {
+            street_name: 'Av Siempre Viva', street_number: '742', city_name: 'Springfield',
+            state: { code: '01', name: 'Buenos Aires' }, zip_code: '1704', country_id: 'AR',
+          },
+        },
+      },
+    };
+
+    const urls = [];
+    const origFetch = globalThis.fetch;
+    globalThis.fetch = async (url) => {
+      const u = String(url);
+      urls.push(u);
+      if (u.includes('/orders/billing-info/MLA/677487519924852462')) {
+        return new Response(JSON.stringify(billingNuevo), { status: 200, headers: { 'Content-Type': 'application/json' } });
+      }
+      if (u.includes('/billing_info')) {
+        return new Response(JSON.stringify({ message: 'deprecated' }), { status: 404, headers: { 'Content-Type': 'application/json' } });
+      }
+      return new Response(JSON.stringify({}), { status: 200, headers: { 'Content-Type': 'application/json' } });
+    };
+    try {
+      const cfgVigente = meliSvc.getMeliConfig({ unmask: true });
+      const bi = await meliSvc.obtenerBillingInfoMeli(ord, cfgVigente);
+      assert.equal(bi.buyer.billing_info.identification.number, '30123456');
+      assert.ok(urls.some(u => u.includes('/orders/billing-info/MLA/677487519924852462')));
+      assert.ok(urls.some(u => u.includes('order.id=9700001')));
+      assert.ok(!urls.some(u => u.includes('/orders/9700001/billing_info')));
+
+      const r2 = meliSvc.procesarOrdenMeli(ord, { billingInfo: bi, cfg });
+      assert.equal(r2.reconciled, true);
+    } finally {
+      globalThis.fetch = origFetch;
+    }
+
+    contacto = contactoRepoLocal.findById(contacto.id);
+    assert.equal(contacto.cuit, '30123456');
+    assert.equal(contacto.tipo_documento, 'DNI');
+
+    const espejo = meliSvc.meliOrdenRepo.query().where('meli_order_id', 9700001).get();
+    assert.ok(String(espejo.billing_info_json).includes('30123456'));
+  });
+});

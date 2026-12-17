@@ -387,7 +387,7 @@ export async function renderVentaFormView({ id } = {}) {
   const params = new URLSearchParams(window.location.search);
   const pedidoIdParam = !isEdit ? params.get('pedido_id') : null;
 
-  const [clientes, productos, empresa, puntosVenta, nextSeq, existing, impuestosConfig, ubicaciones, diarios, enviosConfig, recargosConfig, cuentas, nextCobroSeq, terminosPago, metodosPago, listasPrecios, operacionesStock, unidades, pedidoSource, tiposComprobanteDb] = await Promise.all([
+  const [clientes, productos, empresa, puntosVenta, nextSeq, existing, impuestosConfig, ubicaciones, diarios, enviosConfig, recargosConfig, cuentas, nextCobroSeq, terminosPago, metodosPago, listasPrecios, operacionesStock, unidades, pedidoSource, tiposComprobanteDb, estadoMeli] = await Promise.all([
     api('/api/contactos?es_cliente=1'),
     api('/api/productos?se_vende=1'),
     api('/api/empresa'),
@@ -408,6 +408,7 @@ export async function renderVentaFormView({ id } = {}) {
     api('/api/unidades').catch(loadFailed([])),
     pedidoIdParam ? api(`/api/pedidos/${pedidoIdParam}`).catch(() => null) : Promise.resolve(null),
     api('/api/config/tipos-comprobante?activo=1&ambito=ventas').catch(loadFailed([])),
+    isEdit ? api(`/api/meli/factura-fiscal/estado?venta_id=${id}`).catch(() => null) : Promise.resolve(null),
   ]);
   const opsVenta = (operacionesStock || []).filter(o => o.referencia_tipo === 'venta' && Number(o.referencia_id) === Number(id));
   const prevEstado = existing?.venta?.estado || ESTADOS_VENTA.CONFIRMADA;
@@ -860,6 +861,37 @@ export async function renderVentaFormView({ id } = {}) {
             if (!ok) { toast('No hay XML AFIP archivado para esta venta', true); return; }
             window.location.href = `/api/afip/xml/${ok.id}/download?parte=res`;
           } catch (err) { toast(err.message, true); }
+        },
+      }] : []),
+      ...(isEdit && estadoMeli?.elegible && !estadoMeli.ya_subido ? [{
+        label: v.clase_documento === CLASES_DOCUMENTO.NOTA_CREDITO ? 'Subir nota de crédito a MeLi' : 'Subir a Mercado Libre',
+        onClick: async (ev) => {
+          const esNc = v.clase_documento === CLASES_DOCUMENTO.NOTA_CREDITO;
+          const mensaje = esNc && estadoMeli.documento_id
+            ? 'Mercado Libre ya tiene la factura subida: se va a reemplazar por esta nota de crédito. El comprador va a ver la nota en el detalle de la compra.'
+            : 'Se va a subir el PDF de este comprobante fiscal a la orden de Mercado Libre. El comprador lo va a poder descargar desde el detalle de la compra.';
+          if (!(await showConfirmModal(mensaje))) return;
+          await withButtonLock(ev?.currentTarget, 'Subiendo...', async () => {
+            try {
+              const res = await api('/api/meli/factura-fiscal/subir', { method: 'POST', body: JSON.stringify({ venta_id: Number(id) }) });
+              toast(res?.ya_subido ? 'Este comprobante ya estaba subido a Mercado Libre' : 'Comprobante fiscal subido a Mercado Libre');
+              await renderVentaFormView({ id });
+            } catch (err) { toast(err.message, true); }
+          });
+        },
+      }] : []),
+      ...(isEdit && estadoMeli?.documento_id ? [{
+        label: 'Quitar de Mercado Libre',
+        className: 'btn btn-danger',
+        onClick: async (ev) => {
+          if (!(await showConfirmModal('¿Bajar el comprobante fiscal de Mercado Libre? El comprador dejará de verlo en el detalle de la compra.'))) return;
+          await withButtonLock(ev?.currentTarget, 'Bajando...', async () => {
+            try {
+              await api('/api/meli/factura-fiscal/bajar', { method: 'POST', body: JSON.stringify({ venta_id: Number(id) }) });
+              toast('Comprobante fiscal bajado de Mercado Libre');
+              await renderVentaFormView({ id });
+            } catch (err) { toast(err.message, true); }
+          });
         },
       }] : []),
       ...(isEdit && v.clase_documento === CLASES_DOCUMENTO.FACTURA && [ESTADOS_VENTA.CONFIRMADA, ESTADOS_VENTA.ENTREGADA].includes(v.estado) ? [

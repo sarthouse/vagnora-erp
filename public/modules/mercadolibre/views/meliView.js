@@ -1,14 +1,31 @@
 import { api, toast } from '../../../lib/api.js';
 import { esc, fmtMoney, fmtNum, fmtDateAr, renderActionBtn } from '../../../lib/format.js';
 import { mountCombobox, cleanupOrphanComboMenus } from '../../../lib/autocomplete.js';
-import { mountPageView, renderKpiStrip, renderDataTable, renderSpreadsheetTable, renderComboFlowChart, createModal } from '../../../lib/engine/index.js';
+import { mountPageView, renderKpiStrip, renderDataTable, renderSpreadsheetTable, renderComboFlowChart, createModal, showConfirmModal } from '../../../lib/engine/index.js';
+
+const ESTADO_MELI_LABELS = {
+  paid: 'Pagada',
+  confirmed: 'Confirmada',
+  cancelled: 'Cancelada',
+  pending: 'Pendiente',
+  ready_to_ship: 'Lista para despachar',
+  shipped: 'En camino',
+  delivered: 'Entregada',
+  handling: 'En preparación',
+};
+
+function etiquetaEstadoMeli(estado) {
+  const s = String(estado || '').toLowerCase();
+  return ESTADO_MELI_LABELS[s] || estado || '-';
+}
 
 function estadoBadge(estado) {
   const s = String(estado || '').toLowerCase();
-  if (s === 'paid' || s === 'sincronizado' || s === 'ok' || s === 'active') return `<span class="badge badge-ok">${esc(estado)}</span>`;
-  if (s === 'error' || s === 'cancelled') return `<span class="badge badge-danger">${esc(estado)}</span>`;
-  if (s === 'warning' || s === 'pendiente' || s === 'paused') return `<span class="badge badge-parcial">${esc(estado)}</span>`;
-  return `<span class="badge badge-muted">${esc(estado || '-')}</span>`;
+  const label = etiquetaEstadoMeli(estado);
+  if (s === 'paid' || s === 'sincronizado' || s === 'ok' || s === 'active' || s === 'delivered' || s === 'confirmed') return `<span class="badge badge-ok">${esc(label)}</span>`;
+  if (s === 'error' || s === 'cancelled') return `<span class="badge badge-danger">${esc(label)}</span>`;
+  if (s === 'warning' || s === 'pendiente' || s === 'paused' || s === 'pending' || s === 'ready_to_ship' || s === 'shipped' || s === 'handling') return `<span class="badge badge-parcial">${esc(label)}</span>`;
+  return `<span class="badge badge-muted">${esc(label)}</span>`;
 }
 
 function parseJsonSafe(raw, fallback = {}) {
@@ -38,7 +55,8 @@ function logisticBadge(logisticType) {
   if (!lt) return '';
   if (lt === 'fulfillment') return '<span class="badge badge-ok">Full</span>';
   if (lt === 'self_service') return '<span class="badge badge-info">Flex</span>';
-  if (lt === 'xd_drop_off' || lt === 'drop_off' || lt === 'cross_docking') return '<span class="badge badge-muted">Correo/Places</span>';
+  if (lt === 'xd_drop_off' || lt === 'drop_off') return '<span class="badge badge-muted">Sucursal de correo</span>';
+  if (lt === 'cross_docking') return '<span class="badge badge-muted">Derivación</span>';
   if (lt === 'custom' || lt === 'not_specified') return '<span class="badge badge-muted">Acordar</span>';
   return `<span class="badge badge-muted">${esc(lt)}</span>`;
 }
@@ -407,6 +425,7 @@ export async function renderMeliView() {
           <label class="checkbox-label"><input type="checkbox" name="polling_activo" ${Number(config.polling_activo) ? 'checked' : ''} /> Sincronización Automática</label>
           <label class="checkbox-label"><input type="checkbox" name="auto_confirmar_ventas" ${Number(config.auto_confirmar_ventas) ? 'checked' : ''} /> Confirmar Ventas Pagas</label>
           <label class="checkbox-label"><input type="checkbox" name="auto_crear_cobros" ${Number(config.auto_crear_cobros) ? 'checked' : ''} /> Registrar Cobro Automático</label>
+          <label class="checkbox-label"><input type="checkbox" name="auto_subir_factura_fiscal" ${Number(config.auto_subir_factura_fiscal) ? 'checked' : ''} /> Subir factura fiscal a Mercado Libre al emitir el CAE</label>
           ${config.advertencia_doble_cobro_mp ? '<div class="full"><span class="badge badge-warn">Mercado Pago también crea cobros automáticos: pueden duplicarse</span></div>' : ''}
           <label class="checkbox-label"><input type="checkbox" name="sync_stock_auto" ${Number(config.sync_stock_auto) ? 'checked' : ''} /> Actualizar stock al vender</label>
           <label class="checkbox-label"><input type="checkbox" name="modo_mock" ${Number(config.modo_mock) ? 'checked' : ''} /> Modo de prueba</label>
@@ -709,6 +728,7 @@ export async function renderMeliView() {
                     <div><strong>Dirección envío:</strong> ${esc(recv.address_line || [recv.street_name, recv.street_number].filter(Boolean).join(' ') || '-')}</div>
                     <div><strong>Localidad / Provincia:</strong> ${esc([recv.city?.name, recv.state?.name, recv.zip_code].filter(Boolean).join(', ') || '-')}</div>
                     <div><strong>Venta ERP:</strong> ${ord.venta_id ? `<a href="/ventas/${ord.venta_id}" data-link class="link-primary">${esc(ord.venta_numero || `#${ord.venta_id}`)}</a>` : '-'}</div>
+                    <div><strong>Factura fiscal:</strong> ${ord.factura_meli_documento_id ? `Subida el ${esc(String(ord.factura_meli_subida_at || '').slice(0, 10))} · comprobante ${ord.factura_meli_venta_id ? `<a href="/ventas/${ord.factura_meli_venta_id}" data-link class="link-primary">${esc(ord.factura_subida_numero || ord.fiscal_numero || `#${ord.factura_meli_venta_id}`)}</a>` : '-'}` : (ord.fiscal_numero && ord.fiscal_cae ? `${esc(ord.fiscal_numero)} generada, sin subir` : (ord.venta_caracter === 'fiscal' && ord.venta_cae ? `${esc(ord.venta_numero || '')} generada, sin subir` : 'Sin factura fiscal generada'))}</div>
                     <div><strong>Total / Comisión / Neto:</strong> ${fmtMoney(ord.total_amount || 0)} · Com. ${fmtMoney(sum.totalSaleFee)} · <strong>Neto ${fmtMoney(sum.netAmount)}</strong></div>
                   </div>
                   <div class="card">
@@ -716,8 +736,39 @@ export async function renderMeliView() {
                     <div id="meli-ord-det-items"></div>
                   </div>
                 `,
-                footerHtml: `${ord.venta_id ? '' : '<button type="button" class="btn btn-primary" id="meli-det-crear-venta">Crear venta</button>'}<button type="button" class="btn btn-secondary" data-modal-close>Cerrar</button>`,
+                footerHtml: `${ord.venta_id ? '' : '<button type="button" class="btn btn-primary" id="meli-det-crear-venta">Crear venta</button>'}${ord.factura_meli_documento_id ? '<button type="button" class="btn btn-danger" id="meli-det-bajar-factura">Bajar factura de MeLi</button>' : ((ord.fiscal_numero && ord.fiscal_cae) || (ord.venta_caracter === 'fiscal' && ord.venta_cae) ? '<button type="button" class="btn btn-primary" id="meli-det-subir-factura">Subir factura fiscal</button>' : '')}<button type="button" class="btn btn-secondary" data-modal-close>Cerrar</button>`,
                 onMount: (el) => {
+                  el.querySelector('#meli-det-subir-factura')?.addEventListener('click', async (ev) => {
+                    const btn = ev.currentTarget;
+                    btn.disabled = true;
+                    try {
+                      const res = await api(`/api/meli/ordenes/${ord.id}/factura-fiscal/subir`, { method: 'POST', body: {} });
+                      toast(res?.ya_subido ? 'La factura fiscal ya estaba subida a Mercado Libre' : 'Factura fiscal subida a Mercado Libre');
+                      modal.close();
+                      state = await loadAll();
+                      draw();
+                    } catch (err) {
+                      toast(err.message || 'No se pudo subir la factura fiscal', 'error');
+                    } finally {
+                      btn.disabled = false;
+                    }
+                  });
+                  el.querySelector('#meli-det-bajar-factura')?.addEventListener('click', async (ev) => {
+                    if (!(await showConfirmModal('¿Bajar el comprobante fiscal de esta orden en Mercado Libre? El comprador dejará de verlo en el detalle de la compra.'))) return;
+                    const btn = ev.currentTarget;
+                    btn.disabled = true;
+                    try {
+                      await api(`/api/meli/ordenes/${ord.id}/factura-fiscal/bajar`, { method: 'POST', body: {} });
+                      toast('Comprobante fiscal bajado de Mercado Libre');
+                      modal.close();
+                      state = await loadAll();
+                      draw();
+                    } catch (err) {
+                      toast(err.message || 'No se pudo bajar la factura fiscal', 'error');
+                    } finally {
+                      btn.disabled = false;
+                    }
+                  });
                   el.querySelector('#meli-det-crear-venta')?.addEventListener('click', async (ev) => {
                     const btn = ev.currentTarget;
                     btn.disabled = true;
@@ -1110,6 +1161,7 @@ export async function renderMeliView() {
                 polling_activo: form.querySelector('[name="polling_activo"]').checked ? 1 : 0,
                 auto_confirmar_ventas: form.querySelector('[name="auto_confirmar_ventas"]').checked ? 1 : 0,
                 auto_crear_cobros: form.querySelector('[name="auto_crear_cobros"]').checked ? 1 : 0,
+                auto_subir_factura_fiscal: form.querySelector('[name="auto_subir_factura_fiscal"]').checked ? 1 : 0,
                 sync_stock_auto: form.querySelector('[name="sync_stock_auto"]').checked ? 1 : 0,
               }),
             });

@@ -7,7 +7,7 @@ import { createContacto, updateContacto } from '../../contactos/services/contact
 import { createVenta, updateVenta } from '../../ventas/services/ventaService.js';
 import { createCobro } from '../../tesoreria/services/tesoreriaService.js';
 import { calcularStockDisponibleProducto, upsertVinculoProductoTienda, resolverVinculoPorItem, vinculoProductoTiendaRepo } from '../../inventario/services/productoService.js';
-import { ESTADOS_VENTA, ESTADOS_COBRO, TIPOS_CUENTA_TESORERIA } from '../../../core/stateMachine.js';
+import { ESTADOS_VENTA, ESTADOS_COBRO, TIPOS_CUENTA_TESORERIA, CLASES_DOCUMENTO } from '../../../core/stateMachine.js';
 import { CARACTERES_DOCUMENTO } from '../../../../public/lib/ssotConstants.js';
 import { createLogger } from '../../../core/logger.js';
 import { agregarSeriePorPeriodo, normalizarAgrupacion, rangoUltimosDias } from '../../../core/analyticsSeries.js';
@@ -130,6 +130,7 @@ export function saveMeliConfig(b = {}, user = null) {
     metodo_pago_id: b.metodo_pago_id !== undefined ? (b.metodo_pago_id ? Number(b.metodo_pago_id) : null) : (cur.metodo_pago_id ?? null),
     auto_confirmar_ventas: b.auto_confirmar_ventas !== undefined ? (b.auto_confirmar_ventas ? 1 : 0) : (cur.auto_confirmar_ventas ?? 1),
     auto_crear_cobros: b.auto_crear_cobros !== undefined ? (b.auto_crear_cobros ? 1 : 0) : (cur.auto_crear_cobros ?? 1),
+    auto_subir_factura_fiscal: b.auto_subir_factura_fiscal !== undefined ? (b.auto_subir_factura_fiscal ? 1 : 0) : (cur.auto_subir_factura_fiscal ?? 0),
     sync_stock_auto: b.sync_stock_auto !== undefined ? (b.sync_stock_auto ? 1 : 0) : (cur.sync_stock_auto ?? 1),
     polling_activo: b.polling_activo !== undefined ? (b.polling_activo ? 1 : 0) : (cur.polling_activo ?? 0),
     polling_intervalo_min: b.polling_intervalo_min !== undefined ? Math.max(1, Number(b.polling_intervalo_min || 5)) : (cur.polling_intervalo_min ?? 5),
@@ -316,15 +317,16 @@ export async function meliFetch(endpoint, { method = 'GET', body = null, query =
     }
   }
 
+  const esFormData = typeof FormData !== 'undefined' && body instanceof FormData;
   const res = await fetch(url.toString(), {
     method,
     headers: {
       Authorization: `Bearer ${token}`,
       Accept: 'application/json',
-      ...(body !== null ? { 'Content-Type': 'application/json' } : {}),
+      ...(body !== null && !esFormData ? { 'Content-Type': 'application/json' } : {}),
       ...headers,
     },
-    ...(body !== null ? { body: JSON.stringify(body) } : {}),
+    ...(body !== null ? { body: esFormData ? body : JSON.stringify(body) } : {}),
   });
 
   if (res.status === 401 && !_retried) {
@@ -575,6 +577,33 @@ export async function importarPublicacionesMeli({ offset = 0, limit = 50, tienda
   return { count: totalUpserted };
 }
 
+/**
+ * Datos fiscales del comprador. El endpoint legado /orders/{id}/billing_info
+ * fue deprecado (devuelve 404): el flujo vigente toma buyer.billing_info.id
+ * de la orden y consulta /orders/billing-info/{site}/{billing_id}?order.id=.
+ * El legado queda como respaldo por si el nuevo no responde.
+ */
+export async function obtenerBillingInfoMeli(order, cfg) {
+  const billingId = order?.buyer?.billing_info?.id;
+  const siteId = String(cfg?.site_id || order?.site_id || 'MLA').trim().toUpperCase() || 'MLA';
+  if (order?.id && billingId) {
+    try {
+      return await meliFetch(`/orders/billing-info/${siteId}/${encodeURIComponent(billingId)}`, {
+        cfg,
+        query: { 'order.id': Number(order.id) },
+      });
+    } catch { /* respaldo legado */ }
+  }
+  if (order?.id) {
+    try {
+      return await meliFetch(`/orders/${order.id}/billing_info`, { cfg, headers: { 'x-version': '2' } });
+    } catch {
+      return null;
+    }
+  }
+  return null;
+}
+
 function mapBillingInfoToContacto(order, billingInfo, shipment = null) {
   const bi = billingInfo?.buyer?.billing_info || billingInfo?.billing_info || billingInfo || {};
   const buyerBi = order?.buyer?.billing_info || {};
@@ -773,6 +802,35 @@ export function procesarOrdenMeli(order, { billingInfo = null, shipment = null, 
           }
         } catch {}
       }
+      // Completar los datos fiscales del contacto si esta pasada trajo el
+      // documento y la primera importación no lo había traído.
+      if (billingInfo) {
+        try {
+          const mappedCli = mapBillingInfoToContacto(order, billingInfo, shipment);
+          const ventaActual = ventaRepo.findById(existing.venta_id);
+          const contactoIdBackfill = ventaActual?.contacto_id
+            || contactoRepo.query().where('meli_buyer_id', Number(order.buyer?.id || 0)).get()?.id;
+          if (contactoIdBackfill && mappedCli.cuit) {
+            const actual = contactoRepo.findById(Number(contactoIdBackfill));
+            if (actual) {
+              const patchBackfill = { tipo_documento: mappedCli.tipo_documento, cuit: mappedCli.cuit };
+              if (order.buyer?.id) patchBackfill.meli_buyer_id = Number(order.buyer.id);
+              const biTax = billingInfo?.buyer?.billing_info?.taxes?.taxpayer_type || billingInfo?.billing_info?.taxes?.taxpayer_type || null;
+              if (biTax && (!actual.condicion_iva || actual.condicion_iva === 'Consumidor Final')) {
+                patchBackfill.condicion_iva = mappedCli.condicion_iva;
+              }
+              if (!actual.direccion && mappedCli.direccion) patchBackfill.direccion = mappedCli.direccion;
+              if (!actual.localidad && mappedCli.localidad) patchBackfill.localidad = mappedCli.localidad;
+              if (!actual.provincia && mappedCli.provincia) patchBackfill.provincia = mappedCli.provincia;
+              if (!actual.codigo_postal && mappedCli.codigo_postal) patchBackfill.codigo_postal = mappedCli.codigo_postal;
+              if (!actual.telefono && mappedCli.telefono) patchBackfill.telefono = mappedCli.telefono;
+              updateContacto(Number(contactoIdBackfill), patchBackfill, user);
+            }
+          }
+        } catch (err) {
+          log.warn('No se pudo completar el documento del contacto desde billing_info', { error: err.message });
+        }
+      }
       meliOrdenRepo.update(ordenMirrorId, { sync_estado: 'sincronizado', sync_error: '', has_backorder: sinStockNow ? 1 : 0, cobro_id: cobroId || existing.cobro_id || null }, user);
       return { created: false, orden_id: ordenMirrorId, venta_id: existing.venta_id, cobro_id: cobroId || existing.cobro_id || null, reconciled: true };
     }
@@ -942,10 +1000,7 @@ export async function crearVentaDesdeOrdenMeli(ordenMirrorId, user = null) {
   const cfg = getMeliConfig({ unmask: true, tienda_id: mirror.tienda_id || null });
   if (!cfg?.access_token) throw new Error('Configurá la conexión con Mercado Libre antes de crear la venta.');
   const ord = await meliFetch(`/orders/${mirror.meli_order_id}`, { cfg });
-  let billingInfo = null;
-  try {
-    billingInfo = await meliFetch(`/orders/${ord.id}/billing_info`, { cfg, headers: { 'x-version': '2' } });
-  } catch { /* billing_info opcional si no aplica */ }
+  const billingInfo = await obtenerBillingInfoMeli(ord, cfg);
   let shipment = null;
   if (ord.shipping?.id) {
     try {
@@ -953,6 +1008,235 @@ export async function crearVentaDesdeOrdenMeli(ordenMirrorId, user = null) {
     } catch { /* shipment opcional */ }
   }
   return procesarOrdenMeli(ord, { billingInfo, shipment, cfg }, user);
+}
+
+// --- Factura fiscal en Mercado Libre (emisión propia) ---
+// MeLi admite un único PDF fiscal por pack (hasta 1 MB): la factura subida
+// queda visible al comprador en el detalle de la compra. Una nota de crédito
+// fiscal reemplaza a la factura subida (DELETE + POST), porque no pueden
+// convivir dos PDF. Solo suben comprobantes fiscales ya generados: carácter
+// fiscal, clase factura o nota de crédito, confirmados y con CAE.
+export const FISCAL_MELI_MAX_BYTES = 1024 * 1024;
+
+export function validarComprobanteFiscalSubible(venta) {
+  if (!venta) throw new Error('Venta no encontrada.');
+  if (venta.caracter !== CARACTERES_DOCUMENTO.FISCAL) {
+    throw new Error('Solo se suben a Mercado Libre comprobantes fiscales. Esta venta es interna.');
+  }
+  const clase = venta.clase_documento || CLASES_DOCUMENTO.FACTURA;
+  if (![CLASES_DOCUMENTO.FACTURA, CLASES_DOCUMENTO.NOTA_CREDITO].includes(clase)) {
+    throw new Error('Solo se suben facturas y notas de crédito fiscales a Mercado Libre.');
+  }
+  if (![ESTADOS_VENTA.CONFIRMADA, ESTADOS_VENTA.ENTREGADA].includes(venta.estado)) {
+    throw new Error('El comprobante debe estar confirmado para subirse a Mercado Libre.');
+  }
+  if (!String(venta.cae || '').trim()) {
+    throw new Error('El comprobante todavía no tiene CAE: primero generá la factura fiscal.');
+  }
+  return true;
+}
+
+/**
+ * Resuelve la orden espejo de Mercado Libre de una venta siguiendo la cadena
+ * de vínculos: la venta misma, su factura fiscal solo documental
+ * (ticket_origen_id) y la nota de crédito (comprobante_origen_id).
+ */
+export function resolverOrdenMeliDesdeVenta(ventaOrId) {
+  let venta = (ventaOrId && typeof ventaOrId === 'object') ? ventaOrId : ventaRepo.findById(Number(ventaOrId));
+  const vistos = new Set();
+  for (let i = 0; venta && i < 6; i++) {
+    if (vistos.has(Number(venta.id))) break;
+    vistos.add(Number(venta.id));
+    const porVenta = meliOrdenRepo.query().where('venta_id', Number(venta.id)).get();
+    if (porVenta) return { orden: porVenta, ventaBase: venta };
+    if (venta.meli_order_id) {
+      const porOrden = meliOrdenRepo.query().where('meli_order_id', Number(venta.meli_order_id)).get();
+      if (porOrden) return { orden: porOrden, ventaBase: venta };
+    }
+    const siguienteId = venta.ticket_origen_id || venta.comprobante_origen_id || null;
+    if (!siguienteId) break;
+    venta = ventaRepo.findById(Number(siguienteId));
+  }
+  return null;
+}
+
+async function pdfVentaMeliDefault(ventaId) {
+  const { defaultPortalService } = await import('../../base/services/portalService.js');
+  return defaultPortalService.generarPdfDocumento('venta', Number(ventaId));
+}
+
+export async function subirComprobanteFiscalMeli(ventaId, user = null, deps = {}) {
+  const venta = ventaRepo.findById(Number(ventaId));
+  validarComprobanteFiscalSubible(venta);
+  const resuelto = resolverOrdenMeliDesdeVenta(venta);
+  if (!resuelto) throw new Error('Esta venta no está vinculada a una orden de Mercado Libre.');
+  const { orden } = resuelto;
+  const cfg = getMeliConfig({ unmask: true, tienda_id: orden.tienda_id || null }) || getMeliConfig({ unmask: true });
+  if (!cfg?.access_token) throw new Error('Configurá la conexión con Mercado Libre antes de subir la factura.');
+  const packId = orden.pack_id || orden.meli_order_id;
+  if (!packId) throw new Error('La orden de Mercado Libre no tiene pack_id ni order_id para adjuntar la factura.');
+
+  const documentoPrevio = String(orden.factura_meli_documento_id || '');
+  if (documentoPrevio && Number(orden.factura_meli_venta_id) === Number(venta.id)) {
+    return { ya_subido: true, documento_id: documentoPrevio, orden_id: orden.id, pack_id: packId, venta_id: venta.id };
+  }
+
+  const esNotaCredito = (venta.clase_documento || CLASES_DOCUMENTO.FACTURA) === CLASES_DOCUMENTO.NOTA_CREDITO;
+  let reemplazaFactura = false;
+  if (documentoPrevio && !esNotaCredito) {
+    throw new Error('Esta orden ya tiene un comprobante fiscal subido en Mercado Libre. Para corregirlo, bajalo primero o subí una nota de crédito fiscal.');
+  }
+
+  const pdfFn = deps.pdfFn || pdfVentaMeliDefault;
+  const generado = await pdfFn(venta.id);
+  const buffer = Buffer.isBuffer(generado?.buffer) ? generado.buffer : Buffer.from(generado?.buffer || []);
+  if (!buffer.length) throw new Error('No se pudo generar el PDF del comprobante.');
+  if (buffer.length > FISCAL_MELI_MAX_BYTES) {
+    throw new Error(`El PDF del comprobante supera el máximo de 1 MB que acepta Mercado Libre (${(buffer.length / 1024).toFixed(0)} KB).`);
+  }
+
+  const fetchMeli = deps.fetchFn || meliFetch;
+  if (esNotaCredito && documentoPrevio) {
+    await fetchMeli(`/packs/${packId}/fiscal_documents`, { method: 'DELETE', cfg });
+    meliOrdenRepo.update(orden.id, { factura_meli_documento_id: '', factura_meli_venta_id: null, factura_meli_subida_at: '' }, user);
+    reemplazaFactura = true;
+  }
+
+  const form = new FormData();
+  form.append('fiscal_document', new Blob([buffer], { type: 'application/pdf' }), generado?.filename || `Venta_${venta.numero || venta.id}.pdf`);
+  const data = await fetchMeli(`/packs/${packId}/fiscal_documents`, { method: 'POST', body: form, cfg });
+  const documentoId = String(data?.ids?.[0] || data?.id || '');
+  if (!documentoId) throw new Error('Mercado Libre no devolvió el id del documento fiscal subido.');
+
+  meliOrdenRepo.update(orden.id, {
+    factura_meli_documento_id: documentoId,
+    factura_meli_venta_id: Number(venta.id),
+    factura_meli_subida_at: nowIso(),
+  }, user);
+  logMeliSync({
+    direccion: 'outbound',
+    entidad: 'factura_fiscal',
+    referencia: String(venta.numero || venta.id),
+    mensaje: `${esNotaCredito ? 'Nota de crédito' : 'Factura'} fiscal subida a Mercado Libre${reemplazaFactura ? ' (reemplaza a la factura anterior)' : ''}: documento ${documentoId}`,
+    payload: { orden_id: orden.meli_order_id, pack_id: packId, venta_id: venta.id },
+    tienda_id: orden.tienda_id || 0,
+  });
+  return { subido: true, documento_id: documentoId, orden_id: orden.id, pack_id: packId, venta_id: venta.id, reemplazada: reemplazaFactura };
+}
+
+export async function borrarComprobanteFiscalMeli(ventaId, user = null, deps = {}) {
+  const venta = ventaRepo.findById(Number(ventaId));
+  if (!venta) throw new Error('Venta no encontrada.');
+  const resuelto = resolverOrdenMeliDesdeVenta(venta);
+  if (!resuelto) throw new Error('Esta venta no está vinculada a una orden de Mercado Libre.');
+  const { orden } = resuelto;
+  if (!orden.factura_meli_documento_id) throw new Error('Esta orden no tiene ningún comprobante fiscal subido en Mercado Libre.');
+  const cfg = getMeliConfig({ unmask: true, tienda_id: orden.tienda_id || null }) || getMeliConfig({ unmask: true });
+  if (!cfg?.access_token) throw new Error('Configurá la conexión con Mercado Libre antes de bajar la factura.');
+  const packId = orden.pack_id || orden.meli_order_id;
+  const fetchMeli = deps.fetchFn || meliFetch;
+  await fetchMeli(`/packs/${packId}/fiscal_documents`, { method: 'DELETE', cfg });
+  meliOrdenRepo.update(orden.id, { factura_meli_documento_id: '', factura_meli_venta_id: null, factura_meli_subida_at: '' }, user);
+  logMeliSync({
+    direccion: 'outbound',
+    entidad: 'factura_fiscal',
+    referencia: String(venta.numero || venta.id),
+    mensaje: `Comprobante fiscal bajado de Mercado Libre (orden ${orden.meli_order_id})`,
+    payload: { orden_id: orden.meli_order_id, pack_id: packId },
+    tienda_id: orden.tienda_id || 0,
+  });
+  return { bajado: true, orden_id: orden.id, pack_id: packId };
+}
+
+export async function subirComprobanteFiscalDesdeOrden(ordenMirrorId, user = null, deps = {}) {
+  const orden = meliOrdenRepo.findById(Number(ordenMirrorId));
+  if (!orden) throw new Error('Orden de Mercado Libre no encontrada.');
+  const base = orden.venta_id ? ventaRepo.findById(Number(orden.venta_id)) : null;
+  if (!base) throw new Error('La orden todavía no tiene una venta generada en el ERP.');
+  let fiscalVenta = base.facturado_por_id
+    ? ventaRepo.findById(Number(base.facturado_por_id))
+    : (base.caracter === CARACTERES_DOCUMENTO.FISCAL ? base : null);
+  if (!fiscalVenta && base.caracter !== CARACTERES_DOCUMENTO.FISCAL) {
+    fiscalVenta = ventaRepo.query()
+      .where('ticket_origen_id', Number(base.id))
+      .where('caracter', CARACTERES_DOCUMENTO.FISCAL)
+      .where('solo_documental', 1)
+      .get() || null;
+  }
+  let candidato = fiscalVenta;
+  if (fiscalVenta) {
+    const notas = ventaRepo.query()
+      .where('comprobante_origen_id', Number(fiscalVenta.id))
+      .where('clase_documento', CLASES_DOCUMENTO.NOTA_CREDITO)
+      .where('caracter', CARACTERES_DOCUMENTO.FISCAL)
+      .all()
+      .filter(nc => String(nc.cae || '').trim())
+      .sort((a, b) => Number(b.id) - Number(a.id));
+    if (notas.length) candidato = notas[0];
+  }
+  if (!candidato) {
+    validarComprobanteFiscalSubible(base);
+    throw new Error('La orden todavía no tiene una factura fiscal generada.');
+  }
+  return subirComprobanteFiscalMeli(candidato.id, user, deps);
+}
+
+export async function borrarComprobanteFiscalDesdeOrden(ordenMirrorId, user = null, deps = {}) {
+  const orden = meliOrdenRepo.findById(Number(ordenMirrorId));
+  if (!orden) throw new Error('Orden de Mercado Libre no encontrada.');
+  const ventaId = orden.factura_meli_venta_id || orden.venta_id;
+  if (!ventaId) throw new Error('La orden no tiene comprobante fiscal subido.');
+  return borrarComprobanteFiscalMeli(Number(ventaId), user, deps);
+}
+
+/**
+ * Subida automática post-CAE: solo si la tienda tiene la opción activa.
+ * Nunca lanza: el CAE ya fue emitido, un fallo de subida queda registrado.
+ */
+export async function subirComprobanteFiscalMeliSiAuto(ventaId, user = null, deps = {}) {
+  try {
+    const resuelto = resolverOrdenMeliDesdeVenta(Number(ventaId));
+    if (!resuelto) return { omitido: true };
+    const cfg = getMeliConfig({ unmask: true, tienda_id: resuelto.orden.tienda_id || null });
+    if (Number(cfg?.auto_subir_factura_fiscal || 0) !== 1) return { omitido: true };
+    return await subirComprobanteFiscalMeli(Number(ventaId), user, deps);
+  } catch (err) {
+    logMeliSync({
+      direccion: 'outbound',
+      entidad: 'factura_fiscal',
+      referencia: String(ventaId),
+      estado: 'error',
+      mensaje: `No se pudo subir el comprobante fiscal a Mercado Libre: ${err.message}`,
+      tienda_id: 0,
+    });
+    return { error: err.message };
+  }
+}
+
+export function estadoFacturaFiscalMeli(ventaId) {
+  const venta = ventaRepo.findById(Number(ventaId));
+  try {
+    validarComprobanteFiscalSubible(venta);
+  } catch (err) {
+    return { elegible: false, motivo: err.message, venta_id: Number(ventaId) };
+  }
+  const resuelto = resolverOrdenMeliDesdeVenta(venta);
+  if (!resuelto) {
+    return { elegible: false, motivo: 'Esta venta no viene de una orden de Mercado Libre.', venta_id: Number(ventaId) };
+  }
+  const { orden } = resuelto;
+  return {
+    elegible: true,
+    motivo: null,
+    venta_id: Number(ventaId),
+    orden_id: orden.id,
+    pack_id: orden.pack_id || orden.meli_order_id,
+    meli_order_id: orden.meli_order_id,
+    documento_id: String(orden.factura_meli_documento_id || ''),
+    venta_id_subida: orden.factura_meli_venta_id ? Number(orden.factura_meli_venta_id) : null,
+    subida_at: String(orden.factura_meli_subida_at || ''),
+    ya_subido: Boolean(orden.factura_meli_documento_id) && Number(orden.factura_meli_venta_id) === Number(ventaId),
+  };
 }
 
 export async function importarOrdenesMeli({ date_from = '', offset = 0, limit = 50, tienda_id = null } = {}, user = null) {
@@ -988,10 +1272,7 @@ export async function importarOrdenesMeli({ date_from = '', offset = 0, limit = 
     if (toEpoch(createdRaw) > toEpoch(maxCreated)) maxCreated = createdRaw;
     if (toEpoch(updatedRaw) > toEpoch(maxUpdated)) maxUpdated = updatedRaw;
 
-    let billingInfo = null;
-    try {
-      billingInfo = await meliFetch(`/orders/${ord.id}/billing_info`, { cfg, headers: { 'x-version': '2' } });
-    } catch { /* billing_info opcional si no aplica */ }
+    const billingInfo = await obtenerBillingInfoMeli(ord, cfg);
 
     let shipment = null;
     if (ord.shipping?.id) {
@@ -1446,8 +1727,10 @@ export function getMeliAnalytics({ desde = '', hasta = '', tienda_id = null, agr
 
 export function listMeliOrdenes({ tienda_id = null } = {}) {
   const q = meliOrdenRepo.query('mo')
-    .select('mo.*', 'v.numero as venta_numero', 'v.estado as venta_estado', 'v.observaciones as venta_observaciones', 'c.numero as cobro_numero')
+    .select('mo.*', 'v.numero as venta_numero', 'v.estado as venta_estado', 'v.caracter as venta_caracter', 'v.clase_documento as venta_clase', 'v.cae as venta_cae', 'v.facturado_por_id as venta_facturado_por_id', 'fv.numero as fiscal_numero', 'fv.estado as fiscal_estado', 'fv.cae as fiscal_cae', 'sv.numero as factura_subida_numero', 'v.observaciones as venta_observaciones', 'c.numero as cobro_numero')
     .leftJoin('ventas', 'v', 'v.id', 'mo.venta_id')
+    .leftJoin('ventas', 'fv', 'fv.id', 'v.facturado_por_id')
+    .leftJoin('ventas', 'sv', 'sv.id', 'mo.factura_meli_venta_id')
     .leftJoin('cobros', 'c', 'c.id', 'mo.cobro_id');
   if (tienda_id) q.where('mo.tienda_id', Number(tienda_id));
   return q.orderBy('mo.id', 'DESC').limit(200).all();

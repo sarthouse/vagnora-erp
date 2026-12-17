@@ -3,6 +3,12 @@
 > Una línea por ítem: qué se entregó y dónde verificarlo (código/tests/commits). El detalle de diseño original queda en el historial git del roadmap.
 > **Convención:** al cerrar un ítem del roadmap se agrega su línea acá y el ítem deja de existir en el roadmap (sin punteros). Las referencias §N de este changelog usan la numeración vigente al momento del cierre (renumerado el 2026-12-12).
 
+## 2026-12-17 — Factura fiscal en Mercado Libre
+
+### Canales
+- · Subida de factura y nota de crédito fiscales a MeLi (`POST /packs/{pack_id}/fiscal_documents`, un PDF por pack): solo comprobantes fiscales confirmados con CAE, botón en la ficha de venta y en la orden, registrada en `meli_ordenes.factura_meli_*`, la NC reemplaza a la factura subida y subida automática opcional al emitir el CAE (`auto_subir_factura_fiscal` en `meli_config`); regresión en `tests/meliFacturaFiscal.test.js`.
+- · DNI del comprador de MeLi por el endpoint vigente `/orders/billing-info/{site}/{id}` (el legado `/orders/{id}/billing_info` devuelve 404): se guarda en el espejo y completa documento, condición IVA y domicilio del contacto al reprocesar órdenes ya importadas; estados de envío de la orden traducidos en pantalla.
+
 ## 2026-12-12 — Auditoría y cierre masivo del roadmap
 
 ### Plataforma y arquitectura
