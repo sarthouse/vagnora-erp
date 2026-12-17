@@ -2,7 +2,7 @@ import { api, toast } from '../../../lib/api.js';
 import { esc, fmtDate, fmtMoney, fmtNum, renderActionBtn } from '../../../lib/format.js';
 import { mountPageView, renderDataTable, mountViewSchema, mountFormFields, mountRichEditor, showConfirmModal, showPromptModal } from '../../../lib/engine/index.js';
 import { buildContactoFormConfig } from '../../contactos/views/contactosView.js';
-import { ESTADOS_TAREA } from '../../../lib/ssotConstants.js';
+import { ESTADOS_TAREA, TIPOS_AUSENCIA } from '../../../lib/ssotConstants.js';
 import { navigate } from '../../../router.js';
 
 /**
@@ -410,11 +410,9 @@ const docColumns = [
               <form id="miportal-licencia-form" class="form-grid">
                 <label><span>Tipo de solicitud *</span>
                   <select name="tipo" required>
-                    <option value="Vacaciones">Vacaciones</option>
-                    <option value="Ausencia Justificada">Ausencia justificada</option>
-                    <option value="Licencia Médica">Licencia médica</option>
-                    <option value="Permiso Especial">Permiso especial</option>
-                    <option value="Otro">Otro</option>
+                    ${Object.values(TIPOS_AUSENCIA)
+                      .filter(t => t !== TIPOS_AUSENCIA.AUSENCIA_INJUSTIFICADA)
+                      .map(t => `<option value="${esc(t)}">${esc(t)}</option>`).join('')}
                   </select>
                 </label>
                 <label><span>Desde *</span><input type="date" name="fecha_desde" required /></label>
@@ -551,7 +549,8 @@ export async function renderMiDatosView() {
                 ${st.es_cliente ? '<span class="badge badge-ok">Cliente</span>' : ''}
                 ${st.es_proveedor ? '<span class="badge badge-confirmado">Proveedor</span>' : ''}
                 ${st.es_taller ? '<span class="badge badge-parcial">Taller</span>' : ''}
-                ${!st.es_cliente && !st.es_proveedor && !st.es_taller ? '<span class="muted">Sin roles comerciales</span>' : ''}
+                ${st.es_empleado ? '<span class="badge badge-info">Empleado</span>' : ''}
+                ${!st.es_cliente && !st.es_proveedor && !st.es_taller && !st.es_empleado ? '<span class="muted">Sin roles comerciales</span>' : ''}
               </div>`;
           },
         }

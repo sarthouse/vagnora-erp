@@ -16,6 +16,7 @@ export function registerRrhhFrontend(registry, addRoute) {
       { path: '/rrhh/liquidaciones/nueva' },
       { path: '/rrhh/liquidaciones/:id' },
       { path: '/rrhh/empleados' },
+      { path: '/rrhh/empleados/nuevo' },
       { path: '/rrhh/empleados/:id' },
       { path: '/rrhh/licencias' },
       { path: '/rrhh/conceptos' },
@@ -31,6 +32,7 @@ export function registerRrhhFrontend(registry, addRoute) {
   addRoute('/rrhh/liquidaciones/nueva', guard(() => renderLiquidacionDetalleView({ isNew: true })), 'rrhh.editar');
   addRoute('/rrhh/liquidaciones/:id', guard((_c, params) => renderLiquidacionDetalleView(params)), 'rrhh.ver');
   addRoute('/rrhh/empleados', guard(() => renderNominaView({ section: 'empleados' })), 'rrhh.ver');
+  addRoute('/rrhh/empleados/nuevo', guard(() => renderEmpleadoDetalleView({})), 'rrhh.editar');
   addRoute('/rrhh/empleados/:id', guard((_c, params) => renderEmpleadoDetalleView(params)), 'rrhh.ver');
   addRoute('/rrhh/licencias', guard(() => renderNominaView({ section: 'licencias' })), 'rrhh.ver');
   addRoute('/rrhh/conceptos', guard(() => renderNominaView({ section: 'conceptos' })), 'rrhh.ver');

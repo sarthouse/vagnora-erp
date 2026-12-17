@@ -91,7 +91,7 @@ test('Portal: compra valida contacto, tipo no habilitado rechazado y presupuesto
     });
     const enlacePres = await defaultPortalService.crearEnlace({ entidad_tipo: 'presupuesto', entidad_id: presId });
     const decision = await defaultPortalService.decidir(enlacePres.token, {
-      decision: 'aprobado', nombre: 'Proveedor Portal', dni: '20-38449379-5', email: 'prov@ejemplo.com',
+      decision: 'aprobado', nombre: 'Proveedor Portal', dni: '20-38449379-4', email: 'prov@ejemplo.com',
     }, { ip: '127.0.0.1' });
     assert.equal(decision.decision, 'aprobado');
     assert.ok(decision.decision_hash.length === 64);
@@ -316,6 +316,15 @@ test('Portal autenticado empleado: legajo, solicitud de vacaciones pendiente y c
       /no válido/i,
     );
 
+    // Tipos LCT nuevos: nacen Pendiente y con goce por defecto.
+    const solMatrimonio = await defaultPortalService.solicitarLicencia(user, {
+      tipo: 'Licencia por Matrimonio', fecha_desde: '2027-03-01', fecha_hasta: '2027-03-10', motivo: 'Casamiento',
+    });
+    assert.ok(solMatrimonio.id > 0);
+    const licMatrimonio = (await defaultPortalService.listMisLicencias(user)).find(l => Number(l.id) === Number(solMatrimonio.id));
+    assert.equal(licMatrimonio.tipo, 'Licencia por Matrimonio');
+    assert.equal(Number(licMatrimonio.con_goce), 1);
+
     // Cobro y pago propios aparecen en el resumen; el ajeno no.
     const cobroRepo = new BaseRepository({ model: MODELS.cobros });
     const pagoRepo = new BaseRepository({ model: MODELS.pagos });
@@ -342,23 +351,23 @@ test('Portal autenticado: el alta de empleado crea su contacto persona y el lega
 
     // Alta de empleado sin contacto previo: se crea la ficha persona sola.
     const empId = nominaSvc.createEmpleado({
-      nombre: 'María', apellido: 'Prueba', cuil: '27-30123456-9', fecha_ingreso: '2026-01-15', sector: 'Administración',
+      nombre: 'María', apellido: 'Prueba', cuil: '27-30123456-8', fecha_ingreso: '2026-01-15', sector: 'Administración',
     });
     const emp = empleadoRepo.findById(empId);
     assert.ok(emp.contacto_id > 0, 'el empleado nace con su contacto vinculado');
     const contactoEmp = contactoRepo.findById(emp.contacto_id);
-    assert.equal(String(contactoEmp.cuit).replace(/\D/g, ''), '27301234569');
+    assert.equal(String(contactoEmp.cuit).replace(/\D/g, ''), '27301234568');
     assert.equal(contactoEmp.nombre, 'Prueba María');
 
     // Segunda alta con el mismo CUIL reutiliza la misma ficha.
     const emp2Id = nominaSvc.createEmpleado({
-      nombre: 'María', apellido: 'Prueba', cuil: '27301234569', fecha_ingreso: '2026-02-01', sector: 'Administración',
+      nombre: 'María', apellido: 'Prueba', cuil: '27301234568', fecha_ingreso: '2026-02-01', sector: 'Administración',
     });
     assert.equal(empleadoRepo.findById(emp2Id).contacto_id, emp.contacto_id);
 
     // Legajo histórico sin contacto: el portal lo enlaza por CUIL al entrar.
-    const cliId = contactoSvc.createContacto({ nombre: 'Empleado Histórico', email: 'historico@ejemplo.com', es_cliente: true, cuit: '20-20998877-1' });
-    const empHId = empleadoRepo.create({ nombre: 'Historico', apellido: 'Empleado', cuil: '20-20998877-1', contacto_id: null, sector: 'Producción' });
+    const cliId = contactoSvc.createContacto({ nombre: 'Empleado Histórico', email: 'historico@ejemplo.com', es_cliente: true, cuit: '20-20998877-2' });
+    const empHId = empleadoRepo.create({ nombre: 'Historico', apellido: 'Empleado', cuil: '20-20998877-2', contacto_id: null, sector: 'Producción' });
     const authSvc = await import('../src/modules/base/services/authService.js');
     const admin = authSvc.setupInitialAdmin({ username: 'historico_auth', nombre: 'Historico', password: 'Password123!' });
     const user = { id: admin.user.id, username: 'historico_auth', nombre: 'Historico', contacto_id: cliId, permisos: ['portal.acceder'] };

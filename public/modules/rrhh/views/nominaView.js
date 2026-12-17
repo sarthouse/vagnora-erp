@@ -1,5 +1,5 @@
 import { api, toast } from '../../../lib/api.js';
-import { ESTADOS_NOMINA, ESTADOS_TAREA, ESTADOS_AUSENCIA, TIPOS_CONCEPTO_NOMINA, TIPOS_AUSENCIA } from '../../../lib/ssotConstants.js';
+import { ESTADOS_NOMINA, ESTADOS_TAREA, ESTADOS_AUSENCIA, TIPOS_CONCEPTO_NOMINA, TIPOS_AUSENCIA, parseMontoAr } from '../../../lib/ssotConstants.js';
 import { esc, fmtMoney, fmtDate, renderActionBtn } from '../../../lib/format.js';
 import { EMPLEADO_FIELD_LABELS } from '../empleadoFields.js';
 import { mountAusenciasExtraSection, mountEntradasTrabajoSection } from './nominaExtraTabs.js';
@@ -27,6 +27,8 @@ function liqEstadoBadge(estado) {
 export async function renderNominaView({ section, defaultTab = 'liquidaciones' } = {}) {
   const root = document.getElementById('app-view');
   const activeSection = section || defaultTab || 'liquidaciones';
+  let licFiltroTipo = 'all';
+  let licFiltroEstado = 'all';
 
   const draw = async () => {
     if (activeSection === 'empleados') {
@@ -42,7 +44,10 @@ export async function renderNominaView({ section, defaultTab = 'liquidaciones' }
       mountPageView(root, {
         title: 'Padrón de Empleados',
         subtitle: 'Legajos SICOSS / ARCA, CCT, categorías, CBU y cuenta contable de sueldos.',
-        actions: [{ label: '+ Nueva Liquidación', href: '/rrhh/liquidaciones/nueva' }],
+        actions: [
+          { label: '+ Nueva Liquidación', href: '/rrhh/liquidaciones/nueva' },
+          { label: '+ Nuevo Empleado', href: '/rrhh/empleados/nuevo', primary: true },
+        ],
         kpis: [
           { label: 'Empleados Activos', value: String(activos.length) },
           { label: 'Masa Básica Mensual', value: fmtMoney(masaSalarial), tone: 'accent' },
@@ -52,7 +57,7 @@ export async function renderNominaView({ section, defaultTab = 'liquidaciones' }
             <div class="card-header">
               <div>
                 <h2>Padrón de Empleados (Datos SICOSS / ARCA)</h2>
-                <span class="muted text-sm">Click en celda para editar · Completá la fila inferior para dar de alta un trabajador.</span>
+                <span class="muted text-sm">Click en celda para editar · El alta de un trabajador se hace desde su ficha.</span>
               </div>
             </div>
             <div id="nomina-emp-sheet"></div>
@@ -63,37 +68,6 @@ export async function renderNominaView({ section, defaultTab = 'liquidaciones' }
             rows: empleados,
             emptyText: 'No hay empleados cargados.',
             compact: true,
-            defaultNewRow: () => ({
-              legajo: '',
-              apellido: '',
-              nombre: '',
-              cuil: '',
-              fecha_ingreso: new Date().toISOString().slice(0, 10),
-              sector: 'Producción',
-              cbu: '',
-              sueldo_basico: 0,
-              cuenta_sueldos_id: '',
-              activo: 1,
-            }),
-            onCreateRow: async ({ row }) => {
-              if (!String(row.nombre || '').trim()) return false;
-              try {
-                await api('/api/nomina/empleados', {
-                  method: 'POST',
-                  body: JSON.stringify({
-                    ...row,
-                    sueldo_basico: Number(row.sueldo_basico || 0),
-                    cuenta_sueldos_id: row.cuenta_sueldos_id ? Number(row.cuenta_sueldos_id) : null,
-                  }),
-                });
-                toast('Empleado registrado');
-                await draw();
-                return false;
-              } catch (err) {
-                toast(err.message, true);
-                throw err;
-              }
-            },
             columns: withCustomFieldColumns('empleados', [
               { key: 'legajo', label: EMPLEADO_FIELD_LABELS.legajo, type: 'text', nowrap: true, render: e => (e.legajo ? `<code>${esc(e.legajo)}</code>` : '<span class="muted">Auto</span>') },
               { key: 'apellido', label: EMPLEADO_FIELD_LABELS.apellido, type: 'text' },
@@ -111,7 +85,7 @@ export async function renderNominaView({ section, defaultTab = 'liquidaciones' }
                 ],
               },
               { key: 'cbu', label: EMPLEADO_FIELD_LABELS.cbu, type: 'text', nowrap: true },
-              { key: 'sueldo_basico', label: EMPLEADO_FIELD_LABELS.sueldo_basico, type: 'number', min: 0, step: 0.01, align: 'right', parse: v => Math.max(0, Number(v) || 0), render: e => fmtMoney(e.sueldo_basico || 0) },
+              { key: 'sueldo_basico', label: EMPLEADO_FIELD_LABELS.sueldo_basico, type: 'number', min: 0, step: 0.01, align: 'right', parse: v => Math.max(0, parseMontoAr(v)), render: e => fmtMoney(e.sueldo_basico || 0) },
               {
                 key: 'cuenta_sueldos_id',
                 label: EMPLEADO_FIELD_LABELS.cuenta_sueldos_id,
@@ -164,6 +138,9 @@ export async function renderNominaView({ section, defaultTab = 'liquidaciones' }
         api('/api/nomina/empleados').catch(() => []),
       ]);
       const activosList = empleados.filter(e => Number(e.activo) !== 0);
+      const licenciasFiltradas = licencias.filter(l =>
+        (licFiltroTipo === 'all' || l.tipo === licFiltroTipo)
+        && (licFiltroEstado === 'all' || l.estado === licFiltroEstado));
 
       mountPageView(root, {
         title: 'Vacaciones, Ausencias y Licencias',
@@ -179,6 +156,20 @@ export async function renderNominaView({ section, defaultTab = 'liquidaciones' }
               <div>
                 <h2>Vacaciones, Ausencias y Licencias del Personal</h2>
                 <span class="muted text-sm">Click en celda para editar o completá la fila inferior para cargar una novedad.</span>
+                <div class="flex gap-sm flex-wrap mt-sm">
+                  <label class="muted text-sm">Tipo
+                    <select id="lic-filtro-tipo">
+                      <option value="all" ${licFiltroTipo === 'all' ? 'selected' : ''}>Todos los tipos</option>
+                      ${Object.values(TIPOS_AUSENCIA).map(t => `<option value="${esc(t)}" ${licFiltroTipo === t ? 'selected' : ''}>${esc(t)}</option>`).join('')}
+                    </select>
+                  </label>
+                  <label class="muted text-sm">Estado
+                    <select id="lic-filtro-estado">
+                      <option value="all" ${licFiltroEstado === 'all' ? 'selected' : ''}>Todos los estados</option>
+                      ${Object.values(ESTADOS_AUSENCIA).map(t => `<option value="${esc(t)}" ${licFiltroEstado === t ? 'selected' : ''}>${esc(t)}</option>`).join('')}
+                    </select>
+                  </label>
+                </div>
               </div>
             </div>
             <div id="nomina-lic-sheet"></div>
@@ -186,13 +177,15 @@ export async function renderNominaView({ section, defaultTab = 'liquidaciones' }
           <div id="nomina-ausencias-extra"></div>
         `,
         onAfterMount: () => {
+          root.querySelector('#lic-filtro-tipo')?.addEventListener('change', (e) => { licFiltroTipo = e.target.value; draw(); });
+          root.querySelector('#lic-filtro-estado')?.addEventListener('change', (e) => { licFiltroEstado = e.target.value; draw(); });
           renderSpreadsheetTable(root.querySelector('#nomina-lic-sheet'), {
-            rows: licencias,
+            rows: licenciasFiltradas,
             emptyText: 'No hay vacaciones, ausencias ni licencias registradas.',
             compact: true,
             defaultNewRow: () => ({
               empleado_id: activosList[0]?.id ? String(activosList[0].id) : '',
-              tipo: TIPOS_AUSENCIA.VACACIONES,
+              tipo: licFiltroTipo !== 'all' ? licFiltroTipo : TIPOS_AUSENCIA.VACACIONES,
               fecha_desde: new Date().toISOString().slice(0, 10),
               fecha_hasta: new Date().toISOString().slice(0, 10),
               dias: 1,

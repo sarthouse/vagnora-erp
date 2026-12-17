@@ -6,6 +6,7 @@ import { getEmpresaConfig } from './configService.js';
 import { sanitizeRichHtml } from '../../../core/sanitize.js';
 import { ESTADOS_COBRO, ESTADOS_LIQUIDACION, ESTADOS_MAIL, ESTADOS_PAGO, ESTADOS_TAREA } from '../../../core/stateMachine.js';
 import { renderDocument } from '../../../core/print/declarative.js';
+import { TIPOS_AUSENCIA } from '../../../../public/lib/ssotConstants.js';
 function badRequest(message, status = 400) {
   const err = new Error(message);
   err.status = status;
@@ -561,6 +562,7 @@ export class PortalService {
     resumen.operaciones_stock = await this.listMisOperacionesStock(user);
     const emp = this._empleadoSiExiste(user);
     resumen.es_empleado = Boolean(emp);
+    resumen.contacto.es_empleado = Boolean(emp);
     if (emp) {
       const nominaSvc = (await import('../../rrhh/services/nominaService.js')).defaultNominaService;
       const detalle = nominaSvc.getEmpleadoDetalle(emp.id);
@@ -574,7 +576,7 @@ export class PortalService {
     const contactoId = this._contactoIdDeUsuario(user);
     const contacto = this.contactoRepo.findById(contactoId);
     if (!contacto) throw badRequest('Contacto no encontrado.', 404);
-    return contacto;
+    return { ...contacto, es_empleado: Boolean(this._empleadoSiExiste(user)) ? 1 : 0 };
   }
 
   actualizarMiContacto(user, b = {}) {
@@ -708,7 +710,7 @@ export class PortalService {
     const emp = this._empleadoDeUsuario(user);
     const { ESTADOS_AUSENCIA } = await import('../../../core/stateMachine.js');
     const { createLicencia } = await import('../../rrhh/services/nominaService.js');
-    const tiposPermitidos = new Set(['Vacaciones', 'Ausencia Justificada', 'Licencia Médica', 'Licencia Maternidad', 'Permiso Especial', 'Otro']);
+    const tiposPermitidos = new Set(Object.values(TIPOS_AUSENCIA).filter(t => t !== TIPOS_AUSENCIA.AUSENCIA_INJUSTIFICADA));
     const tipo = String(b.tipo || 'Vacaciones').trim();
     if (!tiposPermitidos.has(tipo)) throw badRequest(`Tipo de solicitud no válido: ${tipo}.`);
     const id = createLicencia({

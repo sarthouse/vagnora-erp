@@ -143,7 +143,7 @@ test('Proyectos: partes de horas acumulan horas_reales, validan límites y alime
 test('Proyectos: aislamiento multiempresa de proyectos, hitos y partes de horas', async () => {
   await withIsolatedDb(() => {
     const empresaRepo = new BaseRepository({ model: MODELS.empresas });
-    const emp2 = empresaRepo.create({ nombre: 'Emp 2', razon_social: 'Emp 2', cuit: '30711111119', condicion_iva: 'responsable_inscripto', activa: 1 });
+    const emp2 = empresaRepo.create({ nombre: 'Emp 2', razon_social: 'Emp 2', cuit: '30711111111', condicion_iva: 'responsable_inscripto', activa: 1 });
     const { proyectos } = mk();
 
     const idEmp1 = runWithEmpresa(1, () => proyectos.createProyecto({ nombre: 'Solo Emp 1', codigo: 'PRY-X' }));
@@ -161,7 +161,7 @@ test('Proyectos: aislamiento multiempresa de proyectos, hitos y partes de horas'
 test('Proyectos Fase 2: eventos de calendario, validaciones y calendario unificado (eventos + hitos + tareas)', async () => {
   await withIsolatedDb(() => {
     const empresaRepo = new BaseRepository({ model: MODELS.empresas });
-    const emp2 = empresaRepo.create({ nombre: 'Emp 2', razon_social: 'Emp 2', cuit: '30711111119', condicion_iva: 'responsable_inscripto', activa: 1 });
+    const emp2 = empresaRepo.create({ nombre: 'Emp 2', razon_social: 'Emp 2', cuit: '30711111111', condicion_iva: 'responsable_inscripto', activa: 1 });
     const { proyectos, tareas, eventos } = mk();
 
     const pid = proyectos.createProyecto({ nombre: 'Calendario Test' });
@@ -195,7 +195,7 @@ test('Proyectos Fase 2: eventos de calendario, validaciones y calendario unifica
 test('Proyectos Fase 3: documentos wiki, snapshot de métricas, sanitización HTML y exportación PDF', async () => {
   await withIsolatedDb(() => {
     const empresaRepo = new BaseRepository({ model: MODELS.empresas });
-    const emp2 = empresaRepo.create({ nombre: 'Emp 2', razon_social: 'Emp 2', cuit: '30711111119', condicion_iva: 'responsable_inscripto', activa: 1 });
+    const emp2 = empresaRepo.create({ nombre: 'Emp 2', razon_social: 'Emp 2', cuit: '30711111111', condicion_iva: 'responsable_inscripto', activa: 1 });
     const { proyectos, tareas, tiempos, docs } = mk();
 
     const pid = proyectos.createProyecto({ nombre: 'Wiki Test', presupuesto_horas: 20 });
@@ -285,7 +285,7 @@ test('Proyectos Fase 4: formulaEngine seguro (sin eval) y ProyectoHojaService co
 
   await withIsolatedDb(() => {
     const empresaRepo = new BaseRepository({ model: MODELS.empresas });
-    const emp2 = empresaRepo.create({ nombre: 'Emp 2', razon_social: 'Emp 2', cuit: '30711111119', condicion_iva: 'responsable_inscripto', activa: 1 });
+    const emp2 = empresaRepo.create({ nombre: 'Emp 2', razon_social: 'Emp 2', cuit: '30711111111', condicion_iva: 'responsable_inscripto', activa: 1 });
     const { proyectos, hojas } = mk();
 
     const pid = proyectos.createProyecto({ nombre: 'Hojas Test' });
@@ -312,7 +312,7 @@ test('Proyectos Fase 5: tableros personalizados, métricas de productividad de e
   await withIsolatedDb(() => {
     const admin = authSvc.setupInitialAdmin({ username: 'admin_tb', nombre: 'Admin Tablero', password: 'Password123!' });
     const empresaRepo = new BaseRepository({ model: MODELS.empresas });
-    const emp2 = empresaRepo.create({ nombre: 'Emp 2', razon_social: 'Emp 2', cuit: '30711111119', condicion_iva: 'responsable_inscripto', activa: 1 });
+    const emp2 = empresaRepo.create({ nombre: 'Emp 2', razon_social: 'Emp 2', cuit: '30711111111', condicion_iva: 'responsable_inscripto', activa: 1 });
     const { proyectos, tareas, tiempos, tableros } = mk();
 
     const pid = proyectos.createProyecto({ nombre: 'Tablero Test' });
@@ -359,12 +359,12 @@ test('Proyectos Fase 6: vínculo Usuario->Contacto, firma electrónica (Ley 25.5
       grupo_id: admin.user.grupo_id,
       crear_contacto: true,
       tipo_documento: 'CUIL',
-      cuit: '27301112224',
+      cuit: '27301112225',
       direccion: 'Av. Corrientes 1234',
     });
     const usrRow = authSvc.listUsuarios().find(u => u.id === uid);
     assert.ok(usrRow.contacto_id, 'createUsuario debe vincular contacto automático');
-    assert.equal(usrRow.contacto_cuit, '27301112224');
+    assert.equal(usrRow.contacto_cuit, '27-30111222-5');
 
     const { proyectos, docs, firmas } = mk();
     const pid = proyectos.createProyecto({ nombre: 'Contrato Legal' });
@@ -377,14 +377,14 @@ test('Proyectos Fase 6: vínculo Usuario->Contacto, firma electrónica (Ley 25.5
     const f1 = firmas.firmarInterno({ entidad_tipo: 'proyecto_documento', entidad_id: docId, tipo_firma: 'interna_reauth', password: 'ClaveUser1!' }, usrRow, { ip: '127.0.0.1' });
     assert.equal(f1.firmante_nombre, 'María López');
     assert.equal(f1.firmante_tipo_doc, 'CUIL');
-    assert.equal(f1.firmante_dni, '27301112224');
+    assert.equal(f1.firmante_dni, '27-30111222-5');
     assert.equal(f1.firmante_direccion, 'Av. Corrientes 1234');
 
     // Enlace externo y firma única
-    const link = firmas.crearEnlaceExterno({ entidad_tipo: 'proyecto_documento', entidad_id: docId, firmante_nombre: 'Cliente Externo', firmante_dni: '30711111119', firmante_tipo_doc: 'CUIT' }, usrRow);
+    const link = firmas.crearEnlaceExterno({ entidad_tipo: 'proyecto_documento', entidad_id: docId, firmante_nombre: 'Cliente Externo', firmante_dni: '30711111111', firmante_tipo_doc: 'CUIT' }, usrRow);
     const resumen = firmas.getResumenPorToken(link.token);
     assert.equal(resumen.documento_titulo, 'Informe Final');
-    firmas.firmarConToken(link.token, { firmante_nombre: 'Cliente Externo', firmante_dni: '30711111119', trazo_svg_data: 'M 10 10 L 50 40' });
+    firmas.firmarConToken(link.token, { firmante_nombre: 'Cliente Externo', firmante_dni: '30711111111', trazo_svg_data: 'M 10 10 L 50 40' });
     assert.throws(() => firmas.getResumenPorToken(link.token), /ya fue utilizado/);
 
     let lista = firmas.listarFirmas('proyecto_documento', docId);
@@ -501,7 +501,7 @@ test('Proyectos Fase 9: expedientes jerárquicos, ensamblado de plantillas/cláu
   await withIsolatedDb(() => {
     const admin = authSvc.setupInitialAdmin({ username: 'admin_ctr', nombre: 'Admin Ctr', password: 'Password123!' });
     const contactoRepo = new BaseRepository({ model: MODELS.contactos });
-    const cid = contactoRepo.create({ nombre: 'Distribuidora Sur', razon_social: 'Distribuidora Sur SA', cuit: '30712345678', es_cliente: 1 });
+    const cid = contactoRepo.create({ nombre: 'Distribuidora Sur', razon_social: 'Distribuidora Sur SA', cuit: '30712345671', es_cliente: 1 });
 
     const { carpetas, assembler, contratos, tareas } = mk();
     const expId = carpetas.createCarpeta({ nombre: 'Expediente 2026', tipo: 'expediente', contacto_id: cid }, admin.user);
@@ -523,7 +523,7 @@ test('Proyectos Fase 9: expedientes jerárquicos, ensamblado de plantillas/cláu
     }, admin.user);
     const ctr = contratos.getContrato(ctrId);
     assert.match(ctr.numero, /^CTR-\d{4}-001$/);
-    assert.ok(ctr.documento_html.includes('Distribuidora Sur SA') && ctr.documento_html.includes('30712345678'));
+    assert.ok(ctr.documento_html.includes('Distribuidora Sur SA') && ctr.documento_html.includes('30712345671'));
 
     assert.throws(() => contratos.updateContrato(ctrId, { estado: 'Rescindido' }) && contratos.updateContrato(ctrId, { estado: 'Vigente' }), /Transición inválida/);
 
@@ -637,7 +637,7 @@ test('Proyectos PDF Creator & Converter: crear PDF de texto, CSV->PDF y construc
   assert.equal(insp.pageCount, 1);
   assert.equal(insp.fields.length, 3);
 
-  const filled = fillPdfForm(formPdf, { razon_social: 'Cuero Norte SRL', cuit: '30711223344', acepta_terminos: true });
+  const filled = fillPdfForm(formPdf, { razon_social: 'Cuero Norte SRL', cuit: '30711223343', acepta_terminos: true });
   const inspAfter = inspectPdf(filled);
   assert.equal(inspAfter.fields.find(f => f.name === 'razon_social').value, 'Cuero Norte SRL');
   assert.equal(inspAfter.fields.find(f => f.name === 'acepta_terminos').value, 'Yes');

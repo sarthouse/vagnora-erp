@@ -102,12 +102,14 @@ const CONTACTO_FIELDS = [
           ${c.es_proveedor ? '<span class="badge badge-confirmado">Proveedor</span>' : ''}
           ${c.es_taller ? '<span class="badge badge-parcial">Taller</span>' : ''}
           ${c.es_cliente ? '<span class="badge badge-ok">Cliente</span>' : ''}
+          ${c.es_empleado ? '<span class="badge badge-info">Empleado</span>' : ''}
         </div>
       `,
     },
     render: (host, st) => {
       host.innerHTML = `
         <div class="sx-473234">
+          ${st.es_empleado ? '<span class="badge badge-info" title="Rol derivado del legajo vinculado">Empleado</span>' : ''}
           <label class="checkbox-inline nowrap-m0">
             <input type="checkbox" id="con-rol-cli" ${st.es_cliente ? 'checked' : ''} />
             <span>Es Cliente</span>
@@ -285,6 +287,7 @@ export function buildContactoFormConfig({ contacto = null, terminosPago = [], me
     es_cliente: isEdit ? Boolean(c.es_cliente) : true,
     es_proveedor: Boolean(c.es_proveedor),
     es_taller: Boolean(c.es_taller),
+    es_empleado: Boolean(c.es_empleado),
     parent_id: c.parent_id ? String(c.parent_id) : '',
     tipo_contacto: c.tipo_contacto || 'principal',
     categoria: c.categoria || '',
@@ -390,6 +393,7 @@ export async function renderContactosView() {
           if (st.rol === 'prov' && !c.es_proveedor) return false;
           if (st.rol === 'taller' && !c.es_taller) return false;
           if (st.rol === 'cli' && !c.es_cliente) return false;
+          if (st.rol === 'emp' && !c.es_empleado) return false;
           if (st.origen === 'woo' && !c.woo_id) return false;
           if (st.origen === 'meli' && !c.meli_buyer_id) return false;
           if (st.origen === 'directo' && (c.woo_id || c.meli_buyer_id)) return false;
@@ -412,6 +416,7 @@ export async function renderContactosView() {
               { value: 'cli', label: 'Clientes' },
               { value: 'prov', label: 'Proveedores' },
               { value: 'taller', label: 'Talleres' },
+              { value: 'emp', label: 'Empleados' },
             ],
           },
           ...(categoriasPresentes.length ? [{
@@ -446,7 +451,7 @@ export async function renderContactosView() {
         const totalProvSaldo = rows.reduce((s, c) => s + (c.es_proveedor ? Number(c.saldo_proveedor || 0) : 0), 0);
         const totalCliSaldo = rows.reduce((s, c) => s + (c.es_cliente ? Number(c.saldo_cliente || 0) : 0), 0);
         return [
-          { label: 'Clientes / Proveedores / Talleres', value: `${rows.filter(c => c.es_cliente).length} / ${rows.filter(c => c.es_proveedor).length} / ${rows.filter(c => c.es_taller).length}` },
+          { label: 'Clientes / Proveedores / Talleres / Empleados', value: `${rows.filter(c => c.es_cliente).length} / ${rows.filter(c => c.es_proveedor).length} / ${rows.filter(c => c.es_taller).length} / ${rows.filter(c => c.es_empleado).length}` },
           { label: 'Saldo Proveedores', value: fmtMoney(totalProvSaldo), tone: totalProvSaldo > 0 ? 'accent' : 'default' },
           { label: 'Saldo Clientes', value: fmtMoney(totalCliSaldo), tone: totalCliSaldo > 0 ? 'success' : 'default' },
         ];
@@ -659,7 +664,7 @@ export async function renderContactoFormView({ id } = {}, container = null) {
     entity: 'contactos',
     breadcrumb: { label: 'Contactos', href: '/contactos' },
     title: isEdit ? c.nombre : 'Nuevo Contacto',
-    subtitle: isEdit ? [c.es_cliente ? 'Cliente' : '', c.es_proveedor ? 'Proveedor' : '', c.es_taller ? 'Taller' : ''].filter(Boolean).join(' · ') : 'Alta de cliente, proveedor o taller',
+    subtitle: isEdit ? [c.es_cliente ? 'Cliente' : '', c.es_proveedor ? 'Proveedor' : '', c.es_taller ? 'Taller' : '', c.es_empleado ? 'Empleado' : ''].filter(Boolean).join(' · ') : 'Alta de cliente, proveedor o taller',
     kpis: [],
     avatarField: 'imagen_url',
     avatarFallback: (st) => st.nombre || 'Contacto',

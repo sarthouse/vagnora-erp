@@ -6,10 +6,15 @@ import {
   ESTADOS_CONTRATO,
   TIPOS_CONTRATO_LCT,
   AREAS_EMPLEADO,
+  MODALIDADES_CONTRATACION_AFIP,
+  SITUACIONES_REVISTA_AFIP,
+  parseMontoAr,
 } from '../../../lib/ssotConstants.js';
 import { esc, fmtMoney, fmtDate, renderActionBtn, mountAvatarUploader } from '../../../lib/format.js';
 import { EMPLEADO_FIELD_LABELS } from '../empleadoFields.js';
 import { openPdfFromGetEndpoint } from '../../../lib/printClient.js';
+import { navigate } from '../../../router.js';
+import { mountCombobox } from '../../../lib/autocomplete.js';
 import { fetchCustomFieldDefs, renderCustomFieldsSection } from '../../../lib/customFieldsHelper.js';
 import {
   mountViewSchema,
@@ -24,15 +29,18 @@ export async function renderEmpleadoDetalleView(params = {}) {
   const root = document.getElementById('app-view');
   const empId = Number(params.id);
 
+  const esAlta = !empId || Number.isNaN(empId);
+
   const draw = async () => {
-    const [det, planCuentas, empCfDefs, conveniosCct] = await Promise.all([
-      api(`/api/nomina/empleados/${empId}`).catch(() => null),
+    const [det, planCuentas, empCfDefs, conveniosCct, contactosExistentes] = await Promise.all([
+      esAlta ? Promise.resolve(null) : api(`/api/nomina/empleados/${empId}`).catch(() => null),
       api('/api/tesoreria/plan-cuentas').catch(() => []),
       fetchCustomFieldDefs('empleados'),
       api('/api/nomina/convenios').catch(() => []),
+      esAlta ? api('/api/contactos?limit=500').catch(() => []) : Promise.resolve([]),
     ]);
 
-    if (!det || !det.empleado) {
+    if (!esAlta && (!det || !det.empleado)) {
       mountViewSchema(root, {
         breadcrumb: { href: '/rrhh/empleados', label: 'Empleados' },
         title: 'Empleado no encontrado',
@@ -42,7 +50,14 @@ export async function renderEmpleadoDetalleView(params = {}) {
       return;
     }
 
-    const { empleado: emp, licencias = [], recibos = [], contratos = [] } = det;
+    const emp = esAlta ? {
+      legajo: '', cuil: '', nombre: '', apellido: '', fecha_ingreso: new Date().toISOString().slice(0, 10),
+      fecha_egreso: '', puesto: '', sector: 'Producción', convenio_cct_id: null, categoria_cct_id: null,
+      sueldo_basico: 0, cbu: '', cuenta_sueldos_id: null, modalidad_contrato_afip: '008',
+      situacion_revista_afip: '01', condicion_afip: '01', actividad_afip: '049', obra_social_codigo: '104309',
+      observaciones: '', notas: '', activo: 1, contacto_id: null, imagen_url: '', custom_fields: {},
+    } : det.empleado;
+    const { licencias = [], recibos = [], contratos = [] } = esAlta ? {} : det;
     const nombreCompleto = `${emp.apellido || ''} ${emp.nombre || ''}`.trim();
     const cuentasEgreso = (planCuentas || []).filter(c => Number(c.activo) !== 0 && Number(c.imputable) !== 0 && c.tipo === TIPOS_PLAN_CUENTA.EGRESO);
     const diasVacaciones = licencias.filter(l => l.tipo === TIPOS_AUSENCIA.VACACIONES && l.estado !== ESTADOS_AUSENCIA.RECHAZADA).reduce((s, l) => s + Number(l.dias || 0), 0);
@@ -89,14 +104,29 @@ export async function renderEmpleadoDetalleView(params = {}) {
     let empImagenUrl = emp.imagen_url || '';
     const categoriaEmpNombre = (conveniosCct || []).flatMap(cv => (cv.categorias || [])).find(ct => Number(ct.id) === Number(emp.categoria_cct_id))?.nombre || '';
 
+    const opcionesAfip = (catalogo, actual, pad) => {
+      const actualNorm = String(actual || '').replace(/\D/g, '').padStart(pad, '0');
+      const base = catalogo.map(o => `<option value="${o.codigo}" ${o.codigo === actualNorm ? 'selected' : ''}>${o.codigo} · ${esc(o.descripcion)}</option>`).join('');
+      const extra = actualNorm && !catalogo.some(o => o.codigo === actualNorm)
+        ? `<option value="${actualNorm}" selected>${actualNorm} · Código actual</option>`
+        : '';
+      return extra + base;
+    };
+    const modalidadOptionsHtml = opcionesAfip(MODALIDADES_CONTRATACION_AFIP, emp.modalidad_contrato_afip || '008', 3);
+    const situacionOptionsHtml = opcionesAfip(SITUACIONES_REVISTA_AFIP, emp.situacion_revista_afip || '01', 2);
+
     mountViewSchema(root, {
       entity: 'empleados',
       breadcrumb: { href: '/rrhh/empleados', label: 'Padrón de Empleados' },
-      title: `${nombreCompleto}${emp.legajo ? ` (${emp.legajo})` : ''}`,
-      subtitle: `${emp.puesto || categoriaEmpNombre || 'Empleado'} · ${emp.sector} · CUIL: ${emp.cuil || 'Sin informar'} · Básico: ${fmtMoney(emp.sueldo_basico || 0)}`,
-      badge: `<span class="badge ${Number(emp.activo) !== 0 ? 'badge-ok' : 'badge-muted'}">${Number(emp.activo) !== 0 ? 'Activo' : 'Inactivo'}</span>`,
+      title: esAlta ? 'Nuevo Empleado' : `${nombreCompleto}${emp.legajo ? ` (${emp.legajo})` : ''}`,
+      subtitle: esAlta
+        ? 'Completá los datos del legajo. Podés elegir un contacto existente para precargar nombre y CUIL; si no, su ficha persona se crea al guardar.'
+        : `${emp.puesto || categoriaEmpNombre || 'Empleado'} · ${emp.sector} · CUIL: ${emp.cuil || 'Sin informar'} · Básico: ${fmtMoney(emp.sueldo_basico || 0)}`,
+      badge: esAlta ? undefined : `<span class="badge ${Number(emp.activo) !== 0 ? 'badge-ok' : 'badge-muted'}">${Number(emp.activo) !== 0 ? 'Activo' : 'Inactivo'}</span>`,
       statusbar: {
-        actions: [
+        actions: esAlta ? [
+          { label: 'Crear Empleado', primary: true, onClick: () => root.querySelector('#form-emp-detalle')?.requestSubmit() },
+        ] : [
           emp.contacto_id
             ? { label: 'Ver Ficha Contacto', href: `/contactos/${emp.contacto_id}` }
             : {
@@ -134,6 +164,15 @@ export async function renderEmpleadoDetalleView(params = {}) {
             <div id="emp-avatar-host"></div>
           </div>
           <div class="ve-doc-fields-grid">
+            ${esAlta ? `
+            <div class="ve-doc-field ve-doc-field-full">
+              <label class="ve-doc-field-label">Contacto existente (opcional)</label>
+              <div class="ve-doc-field-ctrl">
+                <div id="emp-contacto-combo"></div>
+                <input type="hidden" name="contacto_id" id="emp-contacto-id" value="" />
+                <span class="muted text-sm" id="emp-contacto-hint">Si elegís uno, precarga nombre y CUIL y se vincula esa ficha.</span>
+              </div>
+            </div>` : ''}
             <div class="ve-doc-field">
               <label class="ve-doc-field-label">Legajo</label>
               <div class="ve-doc-field-ctrl"><input type="text" name="legajo" value="${esc(emp.legajo || '')}" /></div>
@@ -203,12 +242,12 @@ export async function renderEmpleadoDetalleView(params = {}) {
               </div>
             </div>
             <div class="ve-doc-field">
-              <label class="ve-doc-field-label">Cód. Modalidad AFIP</label>
-              <div class="ve-doc-field-ctrl"><input type="text" name="modalidad_contrato_afip" value="${esc(emp.modalidad_contrato_afip || '008')}" /></div>
+              <label class="ve-doc-field-label">Modalidad de contratación</label>
+              <div class="ve-doc-field-ctrl"><select name="modalidad_contrato_afip">${modalidadOptionsHtml}</select></div>
             </div>
             <div class="ve-doc-field">
-              <label class="ve-doc-field-label">Cód. Situación Revista</label>
-              <div class="ve-doc-field-ctrl"><input type="text" name="situacion_revista_afip" value="${esc(emp.situacion_revista_afip || '01')}" /></div>
+              <label class="ve-doc-field-label">Situación de revista</label>
+              <div class="ve-doc-field-ctrl"><select name="situacion_revista_afip">${situacionOptionsHtml}</select></div>
             </div>
             <div class="ve-doc-field ve-doc-field-full">
               <label class="ve-doc-field-label">Observaciones</label>
@@ -221,11 +260,11 @@ export async function renderEmpleadoDetalleView(params = {}) {
           </div>
           <div id="emp-custom-fields-host" class="mt-sm"></div>
           <div class="ve-doc-sheet-actions">
-            <button type="submit" class="btn btn-primary">Guardar Cambios del Legajo</button>
+            <button type="submit" class="btn btn-primary">${esAlta ? 'Crear Empleado' : 'Guardar Cambios del Legajo'}</button>
           </div>
         </form>
       `,
-        tabs: [
+        tabs: esAlta ? [] : [
           {
             id: 'licencias',
             label: 'Vacaciones, Ausencias y Licencias',
@@ -274,7 +313,7 @@ export async function renderEmpleadoDetalleView(params = {}) {
           },
         ],
       },
-      meta: {
+      meta: esAlta ? undefined : {
         entidadTipo: 'empleado',
         entidadId: emp.id,
         titulo: nombreCompleto,
@@ -449,11 +488,13 @@ export async function renderEmpleadoDetalleView(params = {}) {
           });
         });
 
-        mountAvatarUploader(root.querySelector('#emp-avatar-host'), {
-          currentUrl: empImagenUrl,
-          fallbackText: nombreCompleto,
-          onUploaded: (url) => { empImagenUrl = url; },
-        });
+        if (!esAlta) {
+          mountAvatarUploader(root.querySelector('#emp-avatar-host'), {
+            currentUrl: empImagenUrl,
+            fallbackText: nombreCompleto,
+            onUploaded: (url) => { empImagenUrl = url; },
+          });
+        }
 
         const getEmpCustomFields = renderCustomFieldsSection(
           root.querySelector('#emp-custom-fields-host'),
@@ -475,15 +516,64 @@ export async function renderEmpleadoDetalleView(params = {}) {
           convSel?.addEventListener('change', () => poblarCategorias(convSel.value, ''));
         }
 
+        if (esAlta) {
+          mountCombobox(root.querySelector('#emp-contacto-combo'), {
+            name: 'contacto_existente',
+            value: '',
+            placeholder: 'Buscar por nombre, CUIL o email...',
+            items: (contactosExistentes || []).map(c => ({
+              value: String(c.id),
+              label: c.nombre || '',
+              sublabel: [c.cuit ? `${c.tipo_documento || ''} ${c.cuit}`.trim() : '', c.email || ''].filter(Boolean).join(' · '),
+              raw: c,
+            })),
+            onSelect: (it) => {
+              const hidden = root.querySelector('#emp-contacto-id');
+              const hint = root.querySelector('#emp-contacto-hint');
+              if (!it?.raw) {
+                if (hidden) hidden.value = '';
+                if (hint) hint.textContent = 'Si elegís uno, precarga nombre y CUIL y se vincula esa ficha.';
+                return;
+              }
+              const raw = it.raw;
+              if (hidden) hidden.value = String(raw.id);
+              const nombreInp = root.querySelector('#form-emp-detalle input[name="nombre"]');
+              const apellidoInp = root.querySelector('#form-emp-detalle input[name="apellido"]');
+              const cuilInp = root.querySelector('#form-emp-detalle input[name="cuil"]');
+              const partes = String(raw.nombre || '').trim().split(/\s+/).filter(Boolean);
+              if (apellidoInp && !apellidoInp.value && partes.length > 1) {
+                apellidoInp.value = partes[partes.length - 1];
+                if (nombreInp) nombreInp.value = partes.slice(0, -1).join(' ');
+              } else if (nombreInp && !nombreInp.value) {
+                nombreInp.value = raw.nombre || '';
+              }
+              if (cuilInp && String(raw.cuit || '').replace(/\D/g, '').length === 11) {
+                cuilInp.value = raw.cuit;
+              }
+              if (hint) hint.textContent = `Se vincula la ficha de ${raw.nombre || 'este contacto'}.`;
+            },
+          });
+        }
+
         root.querySelector('#form-emp-detalle')?.addEventListener('submit', async (e) => {
           e.preventDefault();
           const fd = new FormData(e.target);
           const payload = Object.fromEntries(fd.entries());
-          payload.sueldo_basico = Number(payload.sueldo_basico || 0);
+          payload.sueldo_basico = Math.max(0, parseMontoAr(payload.sueldo_basico));
+          if (String(payload.cbu || '').trim() && String(payload.cbu).replace(/\D/g, '').length !== 22) {
+            toast('El CBU debe tener exactamente 22 dígitos.', true);
+            return;
+          }
           payload.cuenta_sueldos_id = payload.cuenta_sueldos_id ? Number(payload.cuenta_sueldos_id) : null;
           payload.imagen_url = empImagenUrl || '';
           payload.custom_fields = getEmpCustomFields();
           try {
+            if (esAlta) {
+              const res = await api('/api/nomina/empleados', { method: 'POST', body: JSON.stringify(payload) });
+              toast('Empleado creado');
+              navigate(res?.id ? `/rrhh/empleados/${res.id}` : '/rrhh/empleados');
+              return;
+            }
             await api(`/api/nomina/empleados/${emp.id}`, { method: 'PUT', body: JSON.stringify(payload) });
             toast('Legajo actualizado');
             await draw();
