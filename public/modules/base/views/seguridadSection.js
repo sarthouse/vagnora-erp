@@ -151,91 +151,6 @@ export async function renderSeguridadSection(container) {
       }
     };
 
-    const openUsuarioModal = (usr = null) => {
-      showFormModal({
-        title: usr ? `Editar Usuario — ${usr.username}` : 'Nuevo Usuario',
-        submitText: usr ? 'Guardar Usuario' : 'Crear Usuario',
-        footerExtraHtml: usr ? '<button type="button" class="btn btn-secondary" id="btn-enviar-recupero">Enviar recupero de contraseña</button>' : '',
-        onMount: (el) => {
-          el.querySelector('#btn-enviar-recupero')?.addEventListener('click', (e) => enviarRecupero(usr, e.currentTarget));
-        },
-        size: 'md',
-        initialState: {
-          username: usr?.username || '',
-          nombre: usr?.nombre || '',
-          email: usr?.email || '',
-          password: '',
-          grupo_id: usr?.grupo_id ? String(usr.grupo_id) : (grupos[0]?.id ? String(grupos[0].id) : ''),
-          contacto_id: usr?.contacto_id ? String(usr.contacto_id) : '',
-          crear_contacto: !usr,
-          tipo_documento: usr?.contacto_tipo_doc || 'DNI',
-          cuit: usr?.contacto_cuit || '',
-          direccion: usr?.contacto_direccion || '',
-          activo: usr ? Boolean(usr.activo) : true,
-        },
-        fields: [
-          { name: 'username', label: 'Usuario', type: 'text', required: true, disabled: Boolean(usr), placeholder: 'Ej: jperez', help: usr ? 'El nombre de usuario no se puede cambiar.' : undefined },
-          { name: 'nombre', label: 'Nombre completo', type: 'text', required: true, placeholder: 'Juan Pérez' },
-          { name: 'email', label: 'Email', type: 'email', placeholder: 'juan@empresa.com' },
-          { name: 'password', label: usr ? 'Nueva contraseña (opcional, mín. 8)' : 'Contraseña (mín. 8)', type: 'password', required: !usr, placeholder: '••••••••' },
-          {
-            name: 'grupo_id',
-            label: 'Grupo',
-            type: 'select',
-            required: true,
-            options: grupos.map(g => ({ value: String(g.id), label: g.nombre })),
-          },
-          {
-            name: 'contacto_id',
-            label: 'Contacto vinculado',
-            type: 'select',
-            options: [{ value: '', label: '-- Sin vincular / Crear nuevo --' }, ...(Array.isArray(contactos) ? contactos : []).map(c => ({ value: String(c.id), label: `${c.nombre}${c.cuit ? ` (${c.cuit})` : ''}` }))],
-          },
-          { name: 'crear_contacto', label: 'Crear contacto automático si no elegiste uno', type: 'checkbox' },
-          {
-            name: 'tipo_documento',
-            label: 'Tipo de documento',
-            type: 'select',
-            options: ['DNI', 'CUIL', 'CUIT', 'Pasaporte', 'Otro'].map(v => ({ value: v, label: v })),
-          },
-          { name: 'cuit', label: 'N° Documento / CUIT', type: 'text', placeholder: 'Ej: 30123456' },
-          { name: 'direccion', label: 'Dirección', type: 'text', placeholder: 'Av. Siempre Viva 123' },
-          { name: 'activo', label: 'Usuario activo', type: 'checkbox' },
-        ],
-        onSubmit: async (data) => {
-          const payload = {
-            username: data.username,
-            nombre: data.nombre,
-            email: data.email,
-            grupo_id: Number(data.grupo_id),
-            activo: Boolean(data.activo),
-          };
-          if (data.contacto_id) payload.contacto_id = Number(data.contacto_id);
-          else {
-            payload.crear_contacto = Boolean(data.crear_contacto);
-            payload.tipo_documento = data.tipo_documento;
-            payload.cuit = data.cuit;
-            payload.direccion = data.direccion;
-          }
-          if (String(data.password || '')) payload.password = String(data.password);
-          try {
-            if (usr) {
-              await api(`/api/usuarios/${usr.id}`, { method: 'PUT', body: JSON.stringify(payload) });
-              toast('Usuario actualizado');
-            } else {
-              await api('/api/usuarios', { method: 'POST', body: JSON.stringify(payload) });
-              toast('Usuario creado');
-            }
-            await loadAndDraw();
-            return true;
-          } catch (err) {
-            toast(err.message, true);
-            throw err;
-          }
-        },
-      });
-    };
-
     container.innerHTML = `
       <div class="card">
         <div class="card-header">
@@ -255,7 +170,7 @@ export async function renderSeguridadSection(container) {
             <h2>Usuarios</h2>
             <p class="subtitle">Administrá cuentas de acceso, grupos asignados y estado.</p>
           </div>
-          <button type="button" id="btn-nuevo-usuario" class="btn btn-primary btn-sm">+ Nuevo Usuario</button>
+          <a href="/sistema/usuarios/nuevo" data-link class="btn btn-primary btn-sm">+ Nuevo Usuario</a>
         </div>
 
         <div id="seg-usuarios-table"></div>
@@ -297,13 +212,12 @@ export async function renderSeguridadSection(container) {
         { label: 'Estado', render: u => u.activo ? '<span class="badge badge-ok">Activo</span>' : '<span class="badge badge-muted">Inactivo</span>' },
         {
           label: 'Acciones',
-          render: u => `<div class="actions">${renderActionBtn({ icon: 'edit', title: 'Editar usuario', attrs: { 'data-edit-usr': u.id } })}${u.activo && u.email ? renderActionBtn({ icon: 'send', title: 'Enviar recupero de contraseña', attrs: { 'data-recupero-usr': u.id } }) : ''}</div>`,
+          render: u => `<div class="actions">${renderActionBtn({ icon: 'edit', title: 'Editar usuario', href: `/sistema/usuarios/${u.id}` })}${u.activo && u.email ? renderActionBtn({ icon: 'send', title: 'Enviar recupero de contraseña', attrs: { 'data-recupero-usr': u.id } }) : ''}</div>`,
         },
       ],
     });
 
     container.querySelector('#btn-nuevo-grupo')?.addEventListener('click', () => openGrupoModal(null));
-    container.querySelector('#btn-nuevo-usuario')?.addEventListener('click', () => openUsuarioModal(null));
 
     container.querySelectorAll('[data-edit-grupo]').forEach(btn => btn.addEventListener('click', () => {
       const g = grupos.find(x => String(x.id) === String(btn.dataset.editGrupo)) || null;
@@ -319,11 +233,6 @@ export async function renderSeguridadSection(container) {
       } catch (err) {
         toast(err.message, true);
       }
-    }));
-
-    container.querySelectorAll('[data-edit-usr]').forEach(btn => btn.addEventListener('click', () => {
-      const u = usuarios.find(x => String(x.id) === String(btn.dataset.editUsr)) || null;
-      if (u) openUsuarioModal(u);
     }));
 
     container.querySelectorAll('[data-recupero-usr]').forEach(btn => btn.addEventListener('click', (e) => {

@@ -3,6 +3,7 @@ import { renderDatabasesView } from './views/databasesView.js';
 import { renderConfigView } from './views/configView.js';
 import { renderTiposComprobanteView } from './views/tiposComprobanteView.js';
 import { renderUsuariosPermisosView } from './views/usuariosPermisosView.js';
+import { renderUsuarioDetalleView } from './views/usuarioDetalleView.js';
 import { renderAppsConfigView } from './views/appsView.js';
 import { renderImportacionView } from './views/importacionView.js';
 import { renderIntegracionesView } from './views/integracionesView.js';
@@ -22,6 +23,8 @@ export function registerBaseFrontend(registry, addRoute) {
 
   addRoute('/configuracion', () => renderConfigView());
   addRoute('/config/comprobantes', () => renderTiposComprobanteView(), 'sistema.config');
+  addRoute('/sistema/usuarios/nuevo', () => renderUsuarioDetalleView(), 'sistema.config');
+  addRoute('/sistema/usuarios/:id', (c, { id }) => renderUsuarioDetalleView({ usuarioId: id }), 'sistema.config');
   addRoute('/sistema/usuarios', () => renderUsuariosPermisosView(), 'sistema.config');
   addRoute('/sistema/apps', () => renderAppsConfigView(), 'sistema.config');
   addRoute('/sistema/importacion', () => renderImportacionView(), 'sistema.config');
