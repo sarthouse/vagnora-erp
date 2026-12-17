@@ -8,8 +8,8 @@ import { initDb, runWithDatabase, closeConnection, getDbPath } from '../../src/d
  * Reemplaza las copias locales que cada archivo de test definía.
  */
 export async function withIsolatedDb(fn, label = 'test') {
-  const safe = String(label || 'test').replace(/[^a-z0-9_]/gi, '_').toLowerCase();
-  const dbName = `test_${safe}_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+  const safe = String(label || 'test').replace(/[^a-z0-9_]/gi, '_').toLowerCase().slice(0, 10);
+  const dbName = `test_${safe}_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`;
   initDb(dbName);
   try {
     return await runWithDatabase(dbName, () => fn(dbName));

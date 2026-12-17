@@ -43,7 +43,7 @@ export function registerCoreManifests(registry = defaultModuleRegistry) {
     kind: MODULE_KINDS.BASE,
     requires: ['base-auth'],
     tables: ['empresa_config', 'secuencias', 'custom_field_defs', 'notas_internas', 'adjuntos', 'api_keys', 'webhooks', 'webhook_deliveries', 'portal_enlaces'],
-    permissions: ['sistema.config', 'sistema.importar'],
+    permissions: ['sistema.config', 'sistema.importar', 'portal.acceder'],
     routePrefixes: ['/api/config', '/api/custom-fields', '/api/uploads', '/api/notas', '/api/adjuntos', '/api/api-keys', '/api/webhooks', '/api/integraciones', '/api/docs', '/api/portal'],
     aclRules: [
       {

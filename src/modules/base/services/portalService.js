@@ -3,7 +3,8 @@ import { BaseRepository } from '../../../core/BaseRepository.js';
 import { MODELS } from '../../../db/models.js';
 import { getActiveEmpresaId } from '../../../core/empresaContext.js';
 import { getEmpresaConfig } from './configService.js';
-import { ESTADOS_COBRO, ESTADOS_LIQUIDACION, ESTADOS_MAIL, ESTADOS_PAGO } from '../../../core/stateMachine.js';
+import { sanitizeRichHtml } from '../../../core/sanitize.js';
+import { ESTADOS_COBRO, ESTADOS_LIQUIDACION, ESTADOS_MAIL, ESTADOS_PAGO, ESTADOS_TAREA } from '../../../core/stateMachine.js';
 import { renderDocument } from '../../../core/print/declarative.js';
 function badRequest(message, status = 400) {
   const err = new Error(message);
@@ -39,6 +40,8 @@ export class PortalService {
     this.pagoRepo = deps.pagoRepo || new BaseRepository({ model: MODELS.pagos });
     this.carpetaRepo = deps.carpetaRepo || new BaseRepository({ model: MODELS.carpetas });
     this.reciboRepo = deps.reciboRepo || new BaseRepository({ model: MODELS.liquidacion_recibos });
+    this.adjuntoRepo = deps.adjuntoRepo || new BaseRepository({ model: MODELS.adjuntos });
+    this.usuarioRepo = deps.usuarioRepo || new BaseRepository({ model: MODELS.usuarios });
   }
 
   defEntidad(tipo) {
@@ -150,7 +153,7 @@ export class PortalService {
           tipo: 'venta', id: v.id,
           numero: v.numero || `#${v.id}`, fecha: v.fecha || '', estado: v.estado || '',
           total: Number(v.total || 0), moneda: v.moneda || 'ARS',
-          pdf_url: `/api/portal/public/__TOKEN__/pdf/venta/${v.id}`,
+          pdf_url: `/api/portal/public/__TOKEN__/pdf/venta/${encodeURIComponent(v.numero || v.id)}`,
         }));
         return {
           ...base,
@@ -170,13 +173,13 @@ export class PortalService {
             tipo: 'compra', id: c.id,
             numero: c.numero || `#${c.id}`, fecha: c.fecha || '', estado: c.estado || '',
             total: Number(c.total || 0), moneda: c.moneda || 'ARS',
-            pdf_url: `/api/portal/public/__TOKEN__/pdf/compra/${c.id}`,
+            pdf_url: `/api/portal/public/__TOKEN__/pdf/compra/${encodeURIComponent(c.numero || c.id)}`,
           })),
           ...ocs.map(o => ({
             tipo: 'orden_compra', id: o.id,
             numero: o.numero || `#${o.id}`, fecha: o.fecha || '', estado: o.estado || '',
             total: Number(o.total_estimado || 0), moneda: 'ARS',
-            pdf_url: `/api/portal/public/__TOKEN__/pdf/orden_compra/${o.id}`,
+            pdf_url: `/api/portal/public/__TOKEN__/pdf/orden_compra/${encodeURIComponent(o.numero || o.id)}`,
           })),
         ].sort((a, b) => String(b.fecha || '').localeCompare(String(a.fecha || '')));
         return {
@@ -275,9 +278,18 @@ export class PortalService {
     return tk;
   }
 
-  async getPublico(token) {
+  async _dbQuerySuffix() {
+    try {
+      const { getCurrentDbName } = await import('../../../db.js');
+      const name = getCurrentDbName();
+      return name ? `?db=${encodeURIComponent(name)}` : '';
+    } catch { return ''; }
+  }
+
+  async getPublico(token, { dbName = null } = {}) {
     const tk = this._validarToken(token);
     const resuelto = await this._resolverDoc(tk.entidad_tipo, tk.entidad_id);
+    const dbSuffix = dbName ? `?db=${encodeURIComponent(dbName)}` : await this._dbQuerySuffix();
     const emp = getEmpresaConfig(tk.empresa_id || null) || {};
     return {
       entidad_tipo: tk.entidad_tipo,
@@ -298,11 +310,11 @@ export class PortalService {
       es_portal_contacto: PORTALES_POR_CONTACTO.has(tk.entidad_tipo),
       documentos: (resuelto.documentos || []).map(d => ({
         ...d,
-        pdf_url: d.pdf_url ? d.pdf_url.replace('__TOKEN__', tk.token) : '',
+        pdf_url: d.pdf_url ? d.pdf_url.replace('__TOKEN__', tk.token) + dbSuffix : '',
       })),
       taller_etapas: resuelto.taller_trabajos?.etapas || null,
       taller_etapa: resuelto.taller_etapa || null,
-      pdf_url: (tk.entidad_tipo === 'taller_etapa' || PORTALES_POR_CONTACTO.has(tk.entidad_tipo)) ? '' : `/api/portal/public/${tk.token}/pdf`,
+      pdf_url: (tk.entidad_tipo === 'taller_etapa' || PORTALES_POR_CONTACTO.has(tk.entidad_tipo)) ? '' : `/api/portal/public/${tk.token}/pdf${dbSuffix}`,
       empresa: {
         nombre_fantasia: emp.nombre_fantasia || emp.razon_social || '',
         razon_social: emp.razon_social || '',
@@ -384,15 +396,43 @@ export class PortalService {
     return { ok: true, decision: 'terminada', decision_at: at, decision_hash: hash };
   }
 
+  /** Resuelve un documento por id interno o por número visible, siempre del contacto dado. */
+  async _resolverDocPorRef(tipo, ref, contactoId) {
+    const tryId = async () => {
+      try {
+        const r = await this._resolverDoc(tipo, ref);
+        if (r && Number(r.contacto_id || 0) === Number(contactoId)) return r;
+      } catch { /* puede ser un número visible */ }
+      return null;
+    };
+    const porId = await tryId();
+    if (porId) return porId;
+    const texto = String(ref || '').trim();
+    if (!texto) return null;
+    let encontrados = [];
+    if (tipo === 'venta') {
+      const { listVentas } = await import('../../ventas/services/ventaService.js');
+      const rows = listVentas({ contacto_id: contactoId, incluir_archivadas: true });
+      encontrados = (Array.isArray(rows) ? rows : (rows?.items || [])).filter(v => String(v.numero || '') === texto);
+    } else if (tipo === 'compra') {
+      const { listCompras } = await import('../../compras/services/compraService.js');
+      const rows = listCompras({ contacto_id: contactoId, incluir_archivadas: true });
+      encontrados = (Array.isArray(rows) ? rows : (rows?.items || [])).filter(c => String(c.numero || '') === texto);
+    } else if (tipo === 'orden_compra') {
+      const { listOrdenesCompra } = await import('../../compras/services/ordenCompraService.js');
+      encontrados = (listOrdenesCompra({ proveedor_id: contactoId }) || []).filter(o => String(o.numero || '') === texto);
+    }
+    if (encontrados.length !== 1) return null;
+    return this._resolverDoc(tipo, encontrados[0].id);
+  }
+
   /** PDF de un documento dentro de un portal por contacto (mismo contacto del enlace). */
-  async generarPdfDocumentoPorToken(token, tipo, entidadId) {
+  async generarPdfDocumentoPorToken(token, tipo, ref) {
     const tk = this._validarToken(token, { registrarAcceso: false });
     if (!PORTALES_POR_CONTACTO.has(tk.entidad_tipo)) throw badRequest('Este enlace no lista documentos.');
-    const resuelto = await this._resolverDoc(tipo, entidadId);
-    if (!tk.contacto_id || Number(resuelto.contacto_id || 0) !== Number(tk.contacto_id)) {
-      throw badRequest('El documento no pertenece al contacto del enlace.', 403);
-    }
-    return this.generarPdfDocumento(tipo, entidadId, tk.empresa_id);
+    const resuelto = await this._resolverDocPorRef(tipo, ref, tk.contacto_id);
+    if (!resuelto) throw badRequest('Documento no encontrado para este enlace.', 404);
+    return this.generarPdfDocumento(tipo, resuelto.id, tk.empresa_id);
   }
 
   async generarPdfPorToken(token) {
@@ -441,15 +481,55 @@ export class PortalService {
 
   // ── Portal autenticado del contacto (login con usuario vinculado) ──────────
 
-  _contactoIdDeUsuario(user) {
+  _assertPortalPermiso(user) {
+    const perms = user?.permisos || [];
+    if (user?.es_admin || perms.includes('*') || perms.includes('portal.acceder')) return;
+    throw badRequest('Tu grupo no tiene acceso al portal.', 403);
+  }
+
+  /**
+   * Contacto vinculado al usuario, con auto-vinculación: si el usuario no
+   * tiene contacto, se reutiliza el existente por email (o CUIT) o se crea
+   * la ficha persona con los datos de la sesión. Nadie debería necesitar
+   * pedirle a un administrador que lo vincule a mano.
+   */
+  _asegurarContactoDeUsuario(user) {
+    this._assertPortalPermiso(user);
     const cid = Number(user?.contacto_id || 0);
-    if (!cid) throw badRequest('Tu usuario no está vinculado a un contacto. Pedile al administrador que lo vincule.', 403);
-    return cid;
+    if (cid) return cid;
+    const emailNorm = String(user?.email || '').trim().toLowerCase();
+    const cuitDigits = String(user?.cuit || '').replace(/\D/g, '');
+    let contactoId = null;
+    if (emailNorm || cuitDigits) {
+      const match = this.contactoRepo.query().select('id', 'email', 'cuit').all()
+        .find(c => (emailNorm && String(c.email || '').trim().toLowerCase() === emailNorm)
+          || (cuitDigits && String(c.cuit || '').replace(/\D/g, '') === cuitDigits));
+      if (match) contactoId = Number(match.id);
+    }
+    if (!contactoId) {
+      const nombreAuto = String(user?.nombre || user?.username || '').trim();
+      if (!nombreAuto) {
+        throw badRequest('Tu usuario no está vinculado a un contacto. Pedile al administrador que lo vincule.', 403);
+      }
+      contactoId = this.contactoRepo.create({
+        nombre: nombreAuto,
+        email: String(user?.email || '').trim(),
+        cuit: String(user?.cuit || '').trim(),
+        tipo_documento: cuitDigits ? 'CUIL' : 'DNI',
+        direccion: '',
+      });
+    }
+    if (user?.id) this.usuarioRepo.update(Number(user.id), { contacto_id: contactoId }, user);
+    user.contacto_id = contactoId;
+    return contactoId;
+  }
+
+  _contactoIdDeUsuario(user) {
+    return this._asegurarContactoDeUsuario(user);
   }
 
   async resumenContactoAutenticado(user) {
-    const contactoId = Number(user?.contacto_id || 0);
-    if (!contactoId) return { vinculado: false };
+    const contactoId = this._asegurarContactoDeUsuario(user);
     const contacto = this.contactoRepo.findById(contactoId);
     if (!contacto) return { vinculado: false };
     const resumen = {
@@ -502,7 +582,7 @@ export class PortalService {
     const actual = this.contactoRepo.findById(contactoId);
     if (!actual) throw badRequest('Contacto no encontrado.', 404);
     // Lista blanca de campos auto-editables: nunca datos fiscales ni roles.
-    const editables = ['direccion', 'direccion_fiscal', 'localidad', 'provincia', 'codigo_postal', 'telefono', 'email', 'contacto_nombre', 'observaciones', 'web'];
+    const editables = ['nombre', 'razon_social', 'categoria', 'imagen_url', 'direccion', 'direccion_fiscal', 'localidad', 'provincia', 'codigo_postal', 'pais', 'telefono', 'email', 'contacto_nombre', 'observaciones', 'web', 'banco', 'cbu_cvu', 'alias', 'titular_cuenta'];
     const patch = {};
     for (const campo of editables) {
       if (b[campo] !== undefined) patch[campo] = String(b[campo] || '').trim();
@@ -517,7 +597,17 @@ export class PortalService {
   _empleadoSiExiste(user) {
     const cid = Number(user?.contacto_id || 0);
     if (!cid) return null;
-    return this.empleadoRepo.query().where('contacto_id', cid).get() || null;
+    const porContacto = this.empleadoRepo.query().where('contacto_id', cid).get();
+    if (porContacto) return porContacto;
+    // Legajos históricos sin contacto: se enlazan por CUIL contra la ficha.
+    const contacto = this.contactoRepo.findById(cid);
+    const cuitDigits = String(contacto?.cuit || '').replace(/\D/g, '');
+    if (!cuitDigits) return null;
+    const porCuil = this.empleadoRepo.query().select('id', 'cuil', 'contacto_id').all()
+      .find(e => String(e.cuil || '').replace(/\D/g, '') === cuitDigits);
+    if (!porCuil) return null;
+    this.empleadoRepo.update(porCuil.id, { contacto_id: cid }, user);
+    return this.empleadoRepo.findById(porCuil.id);
   }
 
   _empleadoDeUsuario(user) {
@@ -549,7 +639,7 @@ export class PortalService {
       .where('contacto_id', cid)
       .orderBy('fecha', 'DESC').orderBy('id', 'DESC')
       .all()
-      .map(c => ({ ...c, tipo: 'cobro', pdf_url: `/api/portal-auth/pdf/cobro/${c.id}` }));
+      .map(c => ({ ...c, tipo: 'cobro', pdf_url: `/api/portal-auth/pdf/cobro/${encodeURIComponent(c.numero || c.id)}` }));
   }
 
   listMisPagos(user) {
@@ -559,7 +649,7 @@ export class PortalService {
       .where('contacto_id', cid)
       .orderBy('fecha', 'DESC').orderBy('id', 'DESC')
       .all()
-      .map(c => ({ ...c, tipo: 'pago', pdf_url: `/api/portal-auth/pdf/pago/${c.id}` }));
+      .map(c => ({ ...c, tipo: 'pago', pdf_url: `/api/portal-auth/pdf/pago/${encodeURIComponent(c.numero || c.id)}` }));
   }
 
   async listMisOperacionesStock(user) {
@@ -575,7 +665,7 @@ export class PortalService {
       estado: o.estado || '',
       origen_nombre: o.origen_nombre || '',
       destino_nombre: o.destino_nombre || '',
-      pdf_url: `/api/portal-auth/pdf/operacion_stock/${o.id}`,
+      pdf_url: `/api/portal-auth/pdf/operacion_stock/${encodeURIComponent(o.numero || o.id)}`,
     }));
   }
 
@@ -653,6 +743,13 @@ export class PortalService {
     if (tipo === 'cobro' || tipo === 'pago') {
       const tesSvc = await import('../../tesoreria/services/tesoreriaService.js');
       const { specCobro, specPago, detalleDesdeSnapshot } = await import('../../tesoreria/print/cobroPagoDeclarativo.js');
+      // La referencia puede ser el número visible o el id interno.
+      if (!/^\d+$/.test(String(entidadId))) {
+        const repoBusqueda = tipo === 'cobro' ? this.cobroRepo : this.pagoRepo;
+        const porNumero = repoBusqueda.query().where('contacto_id', cid).where('numero', String(entidadId)).get();
+        if (!porNumero) throw badRequest('Documento no encontrado.', 404);
+        entidadId = porNumero.id;
+      }
       if (tipo === 'cobro') {
         let fresco = tesSvc.getCobroById(Number(entidadId));
         if (!fresco?.cobro) throw badRequest('Cobro no encontrado.', 404);
@@ -679,7 +776,19 @@ export class PortalService {
 
     if (tipo === 'recibo') {
       const emp = this._empleadoDeUsuario(user);
-      const recibo = this.reciboRepo.findById(Number(entidadId));
+      let recibo = (/^\d+$/.test(String(entidadId)) && String(entidadId).length > 4)
+        ? this.reciboRepo.query().where('empleado_id', emp.id).where('id', Number(entidadId)).get()
+        : null;
+      if (!recibo) {
+        // Referencia limpia: período de la liquidación (2026-12).
+        recibo = this.reciboRepo.query('r')
+          .select('r.*')
+          .innerJoin('liquidaciones_sueldos', 'l', 'l.id', 'r.liquidacion_id')
+          .where('r.empleado_id', emp.id)
+          .where('l.periodo', String(entidadId))
+          .orderBy('r.id', 'DESC')
+          .get();
+      }
       if (!recibo) throw badRequest('Recibo no encontrado.', 404);
       if (Number(recibo.empleado_id) !== Number(emp.id)) throw badRequest('El recibo no pertenece a tu legajo.', 403);
       const nominaSvc = await import('../../rrhh/services/nominaService.js');
@@ -701,11 +810,240 @@ export class PortalService {
       return { buffer: renderDocument(spec, empCfg2), filename: `Recibo_${det.liquidacion.periodo || recibo.id}.pdf` };
     }
 
-    const resuelto = await this._resolverDoc(tipo, entidadId);
-    if (Number(resuelto.contacto_id || 0) !== cid) {
-      throw badRequest('El documento no pertenece a tu contacto.', 403);
+    const resuelto = await this._resolverDocPorRef(tipo, entidadId, cid);
+    if (!resuelto) throw badRequest('Documento no encontrado.', 404);
+    return this.generarPdfDocumento(tipo, resuelto.id, user?.empresa_id || null);
+  }
+
+  async _cuentaCorrienteDeContacto(contactoId) {
+    const { listVentas } = await import('../../ventas/services/ventaService.js');
+    const { listCompras } = await import('../../compras/services/compraService.js');
+    const tesSvc = await import('../../tesoreria/services/tesoreriaService.js');
+    const { buildCuentaCorrienteMovimientos } = await import('../../tesoreria/print/cuentaCorrienteDeclarativo.js');
+    const ventas = listVentas({ contacto_id: contactoId }) || [];
+    const compras = listCompras({ contacto_id: contactoId }) || [];
+    const cobros = tesSvc.listCobros({ contacto_id: contactoId }) || [];
+    const pagos = tesSvc.listPagos({ contacto_id: contactoId }) || [];
+    return buildCuentaCorrienteMovimientos({
+      ventas: Array.isArray(ventas) ? ventas : (ventas?.items || []),
+      compras: Array.isArray(compras) ? compras : (compras?.items || []),
+      cobros: Array.isArray(cobros) ? cobros : (cobros?.items || []),
+      pagos: Array.isArray(pagos) ? pagos : (pagos?.items || []),
+    });
+  }
+
+  async miCuentaCorriente(user) {
+    const contactoId = this._contactoIdDeUsuario(user);
+    const { movsCliente, movsProveedor } = await this._cuentaCorrienteDeContacto(contactoId);
+    return {
+      movsCliente,
+      movsProveedor,
+      saldoCliente: movsCliente.length ? movsCliente[movsCliente.length - 1].saldo : 0,
+      saldoProveedor: movsProveedor.length ? movsProveedor[movsProveedor.length - 1].saldo : 0,
+    };
+  }
+
+  async generarPdfCuentaCorriente(user) {
+    const contactoId = this._contactoIdDeUsuario(user);
+    const contacto = this.contactoRepo.findById(contactoId);
+    if (!contacto) throw badRequest('Contacto no encontrado.', 404);
+    const { specCuentaCorriente } = await import('../../tesoreria/print/cuentaCorrienteDeclarativo.js');
+    const { renderDocument } = await import('../../../core/print/declarative.js');
+    const { movsCliente, movsProveedor } = await this._cuentaCorrienteDeContacto(contactoId);
+    const empCfg = getEmpresaConfig(user?.empresa_id || null) || {};
+    const spec = specCuentaCorriente({
+      contacto,
+      movsCliente,
+      movsProveedor,
+      saldoCliente: movsCliente.length ? movsCliente[movsCliente.length - 1].saldo : 0,
+      saldoProveedor: movsProveedor.length ? movsProveedor[movsProveedor.length - 1].saldo : 0,
+    }, empCfg);
+    return {
+      buffer: renderDocument(spec, empCfg),
+      filename: `CuentaCorriente_${String(contacto.nombre || contactoId).replace(/[^a-zA-Z0-9_.-]+/g, '_')}.pdf`,
+    };
+  }
+
+  async listMisArchivos(user) {
+    const cid = this._contactoIdDeUsuario(user);
+    const adjuntoLight = (a, origen) => ({
+      id: a.id,
+      nombre: a.nombre_original || a.nombre || 'archivo',
+      mime_type: a.mime_type || '',
+      tamano: Number(a.tamano || 0),
+      entidad_tipo: a.entidad_tipo,
+      entidad_id: a.entidad_id,
+      origen,
+      created_at: a.created_at || '',
+    });
+    const directos = this.adjuntoRepo.query()
+      .select('id, entidad_tipo, entidad_id, nombre_original, mime_type, tamano, created_at')
+      .where('entidad_tipo', 'contacto')
+      .where('entidad_id', cid)
+      .all()
+      .map(a => adjuntoLight(a, 'Mi ficha'));
+
+    const carpetas = this.carpetaRepo.query().select('id, nombre').where('contacto_id', cid).all();
+    const deCarpetas = carpetas.length
+      ? this.adjuntoRepo.query()
+          .select('id, entidad_tipo, entidad_id, nombre_original, mime_type, tamano, created_at')
+          .where('entidad_tipo', 'carpeta')
+          .whereIn('entidad_id', carpetas.map(c => c.id))
+          .all()
+          .map(a => adjuntoLight(a, `Carpeta: ${carpetas.find(c => Number(c.id) === Number(a.entidad_id))?.nombre || ''}`))
+      : [];
+
+    const proyectos = this.proyectoRepo.query().select('id, codigo, nombre').where('contacto_id', cid).all();
+    const deProyectos = proyectos.length
+      ? this.adjuntoRepo.query()
+          .select('id, entidad_tipo, entidad_id, nombre_original, mime_type, tamano, created_at')
+          .where('entidad_tipo', 'proyecto')
+          .whereIn('entidad_id', proyectos.map(p => p.id))
+          .all()
+          .map(a => adjuntoLight(a, `Proyecto: ${proyectos.find(p => Number(p.id) === Number(a.entidad_id))?.nombre || ''}`))
+      : [];
+
+    return [...directos, ...deCarpetas, ...deProyectos].sort((a, b) => Number(b.id) - Number(a.id));
+  }
+
+  async descargarArchivoAutenticado(user, adjuntoId) {
+    const archivos = await this.listMisArchivos(user);
+    if (!archivos.some(a => Number(a.id) === Number(adjuntoId))) {
+      throw badRequest('El archivo no pertenece a tu contacto.', 403);
     }
-    return this.generarPdfDocumento(tipo, entidadId, user?.empresa_id || null);
+    const { getAdjunto } = await import('./metaService.js');
+    const adj = getAdjunto(Number(adjuntoId));
+    if (!adj?.fullPath) throw badRequest('Archivo no encontrado.', 404);
+    return adj;
+  }
+
+  _tareaPropia(user, tareaId) {
+    const cid = this._contactoIdDeUsuario(user);
+    const tarea = this.tareaRepo.findById(Number(tareaId));
+    if (!tarea) throw badRequest('Tarea no encontrada.', 404);
+    const esMia = Number(tarea.contacto_id || 0) === cid || Number(tarea.responsable_id || 0) === Number(user?.id || 0);
+    if (!esMia) throw badRequest('La tarea no pertenece a tu contacto.', 403);
+    return tarea;
+  }
+
+  getMiTarea(user, tareaId) {
+    const tarea = this._tareaPropia(user, tareaId);
+    const proyecto = tarea.proyecto_id ? this.proyectoRepo.findById(Number(tarea.proyecto_id)) : null;
+    return { ...tarea, proyecto_nombre: proyecto?.nombre || '' };
+  }
+
+  _payloadTareaPortal(user, b = {}, actual = null) {
+    const cid = this._contactoIdDeUsuario(user);
+    const estadosValidos = new Set(Object.values(ESTADOS_TAREA));
+    const prioridadesValidas = new Set(['Baja', 'Media', 'Alta', 'Urgente']);
+    const payload = {};
+    if (!actual || b.titulo !== undefined) {
+      const titulo = String(b.titulo ?? actual?.titulo ?? '').trim();
+      if (!titulo) throw badRequest('El título de la tarea es obligatorio.');
+      payload.titulo = titulo;
+    }
+    if (b.descripcion !== undefined || !actual) payload.descripcion = sanitizeRichHtml(String(b.descripcion || ''));
+    if (b.estado !== undefined) {
+      if (!estadosValidos.has(b.estado)) throw badRequest(`Estado de tarea no válido: ${b.estado}.`);
+      payload.estado = b.estado;
+    } else if (!actual) payload.estado = ESTADOS_TAREA.PENDIENTE;
+    if (b.prioridad !== undefined) {
+      if (!prioridadesValidas.has(b.prioridad)) throw badRequest(`Prioridad no válida: ${b.prioridad}.`);
+      payload.prioridad = b.prioridad;
+    } else if (!actual) payload.prioridad = 'Media';
+    if (b.fecha_inicio !== undefined || !actual) payload.fecha_inicio = String(b.fecha_inicio || '').trim();
+    if (b.fecha_vencimiento !== undefined || !actual) payload.fecha_vencimiento = String(b.fecha_vencimiento || '').trim();
+    if (b.proyecto_id !== undefined || !actual) {
+      const pid = b.proyecto_id ? Number(b.proyecto_id) : null;
+      if (pid) {
+        const proy = this.proyectoRepo.findById(pid);
+        if (!proy) throw badRequest('Proyecto no encontrado.', 404);
+        if (Number(proy.contacto_id || 0) !== cid && Number(proy.responsable_id || 0) !== Number(user?.id || 0)) {
+          throw badRequest('El proyecto no pertenece a tu contacto.', 403);
+        }
+      }
+      payload.proyecto_id = pid;
+    }
+    return payload;
+  }
+
+  crearMiTarea(user, b = {}) {
+    const cid = this._contactoIdDeUsuario(user);
+    const payload = this._payloadTareaPortal(user, b, null);
+    const id = this.tareaRepo.create({
+      ...payload,
+      contacto_id: cid,
+      responsable_id: Number(user?.id || 0) || null,
+      referencia_tipo: '',
+      referencia_id: null,
+      orden: 0,
+      completada_en: payload.estado === ESTADOS_TAREA.COMPLETADA ? new Date().toISOString() : null,
+    }, user);
+    return this.getMiTarea(user, id);
+  }
+
+  actualizarMiTarea(user, tareaId, b = {}) {
+    const actual = this._tareaPropia(user, tareaId);
+    const patch = this._payloadTareaPortal(user, b, actual);
+    if (patch.estado === ESTADOS_TAREA.COMPLETADA && actual.estado !== ESTADOS_TAREA.COMPLETADA) {
+      patch.completada_en = new Date().toISOString();
+    }
+    if (patch.estado && patch.estado !== ESTADOS_TAREA.COMPLETADA && actual.estado === ESTADOS_TAREA.COMPLETADA) {
+      patch.completada_en = null;
+    }
+    this.tareaRepo.update(Number(tareaId), patch, user);
+    return this.getMiTarea(user, tareaId);
+  }
+
+  async subirMiArchivo(user, b = {}) {
+    const cid = this._contactoIdDeUsuario(user);
+    const nombre = String(b.nombre || '').trim();
+    const dataBase64 = String(b.data_base64 || '');
+    if (!nombre) throw badRequest('Indicá el nombre del archivo.');
+    if (!dataBase64) throw badRequest('Falta el contenido del archivo.');
+    const b64 = dataBase64.replace(/^data:[^;]+;base64,/, '');
+    if (Math.floor((b64.length * 3) / 4) > 10 * 1024 * 1024) {
+      throw badRequest('Cada archivo puede pesar hasta 10 MB.');
+    }
+    const { saveAdjunto, getAdjunto } = await import('./metaService.js');
+    const id = saveAdjunto({
+      tipo: 'contacto',
+      id: cid,
+      nombre,
+      mime_type: String(b.mime_type || 'application/octet-stream'),
+      data_base64: dataBase64,
+      user,
+    });
+    const adj = getAdjunto(Number(id));
+    return {
+      id: adj?.id || id,
+      nombre: adj?.nombre_original || nombre,
+      mime_type: adj?.mime_type || b.mime_type || '',
+      tamano: Number(adj?.tamano || 0),
+      origen: 'Mi ficha',
+      created_at: adj?.created_at || '',
+    };
+  }
+
+  async renombrarMiArchivo(user, adjuntoId, b = {}) {
+    const archivos = await this.listMisArchivos(user);
+    if (!archivos.some(a => Number(a.id) === Number(adjuntoId))) {
+      throw badRequest('El archivo no pertenece a tu contacto.', 403);
+    }
+    const { renameAdjunto } = await import('./metaService.js');
+    const renombrado = renameAdjunto(Number(adjuntoId), String(b.nombre || '').trim());
+    if (!renombrado) throw badRequest('Archivo no encontrado.', 404);
+    return { ok: true, nombre: renombrado.nombre_original };
+  }
+
+  async eliminarMiArchivo(user, adjuntoId) {
+    const archivos = await this.listMisArchivos(user);
+    if (!archivos.some(a => Number(a.id) === Number(adjuntoId))) {
+      throw badRequest('El archivo no pertenece a tu contacto.', 403);
+    }
+    const { deleteAdjunto } = await import('./metaService.js');
+    deleteAdjunto(Number(adjuntoId));
+    return true;
   }
 
   listMisProyectos(user) {

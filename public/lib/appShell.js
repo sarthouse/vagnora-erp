@@ -160,7 +160,7 @@ export const NAV_GROUPS = [
     key: 'mi-portal',
     title: 'Mi portal',
     items: [
-      { href: '/mi-portal', label: 'Mi portal' },
+      { href: '/mi-portal', label: 'Mi portal', perm: 'portal.acceder' },
     ],
   },
   {

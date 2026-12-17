@@ -82,6 +82,7 @@ export const ALL_PERMISSIONS = [
   { key: 'sistema.usuarios', label: 'Sistema · Usuarios y Grupos' },
   { key: 'sistema.importar', label: 'Sistema · Importar y exportar datos' },
   { key: 'sistema.mail', label: 'Correo · Plantillas, firmas y envíos a contactos' },
+  { key: 'portal.acceder', label: 'Portal · Mi portal del contacto (documentos, datos, proyectos, tareas y legajo propios)' },
   { key: 'canales.config', label: 'Canales · Configurar WooCommerce, Mercado Libre y Mercado Pago' },
   { key: 'fiscal.config', label: 'Fiscal · Configurar AFIP/ARCA (certificados y entorno)' },
 ];

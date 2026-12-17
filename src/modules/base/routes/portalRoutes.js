@@ -1,4 +1,6 @@
+import fs from 'node:fs';
 import { createRouter, orNotFound, sendPdf } from '../../../routes/http.js';
+import { getCurrentDbName } from '../../../db.js';
 import { defaultPortalService } from '../services/portalService.js';
 import * as authSvc from '../services/authService.js';
 import { getClientIp } from '../../../middlewares/security.js';
@@ -55,17 +57,40 @@ export const portalAuthRouter = createRouter()
   .get('/api/portal-auth/mis-licencias', ({ user }) => defaultPortalService.listMisLicencias(user))
   .post('/api/portal-auth/solicitar-licencia', ({ body, user }) => defaultPortalService.solicitarLicencia(user, body || {}), { status: 201 })
   .get('/api/portal-auth/mis-expedientes', ({ user }) => defaultPortalService.listMisExpedientes(user))
+  .get('/api/portal-auth/mis-archivos', ({ user }) => defaultPortalService.listMisArchivos(user))
+  .get('/api/portal-auth/archivos/:id/download', async ({ params, user, res }) => {
+    const adj = await defaultPortalService.descargarArchivoAutenticado(user, Number(params.id));
+    if (!fs.existsSync(adj.fullPath)) return orNotFound(null, 'Archivo no encontrado');
+    const safeInline = /^(image\/(png|jpeg|jpg|webp|gif)|application\/pdf|text\/plain)$/i.test(adj.mime_type || '');
+    res.writeHead(200, {
+      'Content-Type': safeInline ? adj.mime_type : 'application/octet-stream',
+      'Content-Disposition': `${safeInline ? 'inline' : 'attachment'}; filename="${encodeURIComponent(adj.nombre_original)}"`,
+      'X-Content-Type-Options': 'nosniff',
+    });
+    fs.createReadStream(adj.fullPath).pipe(res);
+  })
+  .get('/api/portal-auth/mi-cuenta-corriente', ({ user }) => defaultPortalService.miCuentaCorriente(user))
+  .get('/api/portal-auth/pdf/cuenta-corriente', async ({ user, res }) => {
+    const { buffer, filename } = await defaultPortalService.generarPdfCuentaCorriente(user);
+    return sendPdf(res, buffer, filename);
+  })
   .get('/api/portal-auth/pdf/:tipo/:docId', async ({ params, user, res }) => {
     const { buffer, filename } = await defaultPortalService.generarPdfAutenticado(user, params.tipo, params.docId);
     return sendPdf(res, buffer, filename);
-  });
+  })
+  .get('/api/portal-auth/mis-tareas/:id', ({ params, user }) => defaultPortalService.getMiTarea(user, Number(params.id)))
+  .post('/api/portal-auth/mis-tareas', ({ body, user }) => defaultPortalService.crearMiTarea(user, body || {}), { status: 201 })
+  .put('/api/portal-auth/mis-tareas/:id', ({ params, body, user }) => defaultPortalService.actualizarMiTarea(user, Number(params.id), body || {}))
+  .post('/api/portal-auth/mis-archivos', ({ body, user }) => defaultPortalService.subirMiArchivo(user, body || {}), { status: 201 })
+  .put('/api/portal-auth/mis-archivos/:id', ({ params, body, user }) => defaultPortalService.renombrarMiArchivo(user, Number(params.id), body || {}))
+  .del('/api/portal-auth/mis-archivos/:id', ({ params, user }) => { defaultPortalService.eliminarMiArchivo(user, Number(params.id)); return { ok: true }; });
 
 export const handlePortalAuthRoutes = portalAuthRouter.handler();
 
 export const handlePortalRoutes = portalRouter.handler();
 
 export const portalPublicRouter = createRouter()
-  .get('/api/portal/public/:token', ({ params }) => defaultPortalService.getPublico(params.token))
+  .get('/api/portal/public/:token', ({ params }) => defaultPortalService.getPublico(params.token, { dbName: getCurrentDbName() }))
   .post('/api/portal/public/:token/aviso', ({ params, body, req }) => defaultPortalService.avisarTaller(params.token, body || {}, {
     ip: getClientIp(req),
   }), { status: 200 })

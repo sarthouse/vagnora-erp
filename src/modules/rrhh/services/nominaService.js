@@ -34,6 +34,8 @@ export const reciboLineaRepo = new BaseRepository({ model: MODELS.liquidacion_re
 const empresaRepo = new BaseRepository({ model: MODELS.empresa_config });
 const empresasRepo = new BaseRepository({ model: MODELS.empresas });
 const planCuentaRepo = new BaseRepository({ model: MODELS.plan_cuentas });
+const contactoRepoEmp = new BaseRepository({ model: MODELS.contactos });
+const usuarioRepoEmp = new BaseRepository({ model: MODELS.usuarios });
 
 export const NOMINA_SM = createStateMachine({
   [ESTADOS_NOMINA.BORRADOR]: [ESTADOS_NOMINA.CONFIRMADA],
@@ -249,6 +251,32 @@ export class NominaService {
     if (!v.ok) throw new Error(v.mensaje);
   }
 
+  _asegurarContactoEmpleado({ nombre = '', apellido = '', cuil = '', contactoId = null } = {}) {
+    if (contactoId) {
+      if (!contactoRepoEmp.findById(Number(contactoId))) throw new Error('El contacto seleccionado no existe.');
+      return Number(contactoId);
+    }
+    const cuitDigits = String(cuil || '').replace(/\D/g, '');
+    const nombreCompleto = `${apellido || ''} ${nombre || ''}`.trim();
+    if (cuitDigits) {
+      const match = contactoRepoEmp.query().select('id', 'cuit').all()
+        .find(c => String(c.cuit || '').replace(/\D/g, '') === cuitDigits);
+      if (match) return Number(match.id);
+    }
+    if (nombreCompleto) {
+      const matchNom = contactoRepoEmp.query().select('id', 'nombre').all()
+        .find(c => String(c.nombre || '').trim().toLowerCase() === nombreCompleto.toLowerCase());
+      if (matchNom) return Number(matchNom.id);
+    }
+    return contactoRepoEmp.create({
+      nombre: nombreCompleto,
+      cuit: cuitDigits ? formatCuil(cuil) : '',
+      tipo_documento: cuitDigits ? 'CUIL' : 'DNI',
+      email: '',
+      direccion: '',
+    });
+  }
+
   createEmpleado(b, user = null) {
   const payload = {
     legajo: String(b.legajo || '').trim() || getNextNumeroDocumento('legajo', null, { advance: true }).numero,
@@ -277,6 +305,12 @@ export class NominaService {
     observaciones: String(b.observaciones || '').trim(),
     notas: String(b.notas || '').trim(),
     activo: b.activo === undefined ? 1 : (Number(b.activo) ? 1 : 0),
+    contacto_id: this._asegurarContactoEmpleado({
+      nombre: String(b.nombre || '').trim(),
+      apellido: String(b.apellido || '').trim(),
+      cuil: formatCuil(b.cuil),
+      contactoId: b.contacto_id ? Number(b.contacto_id) : null,
+    }),
     ...(b.custom_fields !== undefined ? { custom_fields: b.custom_fields } : {}),
   };
   if (payload.categoria_cct_id && payload.sueldo_basico > 0) {
@@ -287,7 +321,17 @@ export class NominaService {
     });
   }
   empleadoRepo.validate(payload);
-  return empleadoRepo.create(payload, user);
+  const empleadoId = empleadoRepo.create(payload, user);
+  if (payload.contacto_id) {
+    const contactoCreado = contactoRepoEmp.findById(payload.contacto_id);
+    const emailContacto = String(contactoCreado?.email || '').trim().toLowerCase();
+    if (emailContacto) {
+      const usr = usuarioRepoEmp.query().select('id', 'contacto_id').all()
+        .find(u => !u.contacto_id && u.email && String(u.email).trim().toLowerCase() === emailContacto);
+      if (usr) usuarioRepoEmp.update(usr.id, { contacto_id: payload.contacto_id }, user);
+    }
+  }
+  return empleadoId;
 }
 
   updateEmpleado(id, b, user = null) {
@@ -307,6 +351,19 @@ export class NominaService {
   if (b.cbu !== undefined) patch.cbu = validateCbu(b.cbu);
   if (b.obra_social_adherentes !== undefined) patch.obra_social_adherentes = Math.max(0, Math.round(Number(b.obra_social_adherentes || 0)));
   if (b.sueldo_basico !== undefined) patch.sueldo_basico = Math.max(0, Number(b.sueldo_basico || 0));
+  if (b.contacto_id !== undefined) {
+    patch.contacto_id = b.contacto_id ? Number(b.contacto_id) : null;
+    if (patch.contacto_id && !contactoRepoEmp.findById(patch.contacto_id)) {
+      throw new Error('El contacto seleccionado no existe.');
+    }
+  } else if (!ex.contacto_id) {
+    patch.contacto_id = this._asegurarContactoEmpleado({
+      nombre: patch.nombre !== undefined ? patch.nombre : ex.nombre,
+      apellido: patch.apellido !== undefined ? patch.apellido : ex.apellido,
+      cuil: patch.cuil !== undefined ? patch.cuil : ex.cuil,
+      contactoId: null,
+    });
+  }
   if (b.convenio_cct_id !== undefined || b.categoria_cct_id !== undefined) {
     const convFinal = b.convenio_cct_id !== undefined ? (b.convenio_cct_id ? Number(b.convenio_cct_id) : null) : (ex.convenio_cct_id || null);
     const catFinal = b.categoria_cct_id !== undefined ? (b.categoria_cct_id ? Number(b.categoria_cct_id) : null) : (ex.categoria_cct_id || null);

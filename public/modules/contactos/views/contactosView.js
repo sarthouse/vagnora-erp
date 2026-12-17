@@ -276,7 +276,7 @@ function contactoSearchText(c) {
   return parts.join(' ').toLowerCase();
 }
 
-function buildContactoFormConfig({ contacto = null, terminosPago = [], metodosPago = [], listasPrecios = [], principales = [], usuarios = [] } = {}) {
+export function buildContactoFormConfig({ contacto = null, terminosPago = [], metodosPago = [], listasPrecios = [], principales = [], usuarios = [] } = {}) {
   const c = contacto || {};
   const isEdit = Boolean(c.id);
 

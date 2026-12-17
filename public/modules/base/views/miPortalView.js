@@ -1,6 +1,9 @@
 import { api, toast } from '../../../lib/api.js';
 import { esc, fmtDate, fmtMoney, fmtNum, renderActionBtn } from '../../../lib/format.js';
-import { mountPageView, renderDataTable } from '../../../lib/engine/index.js';
+import { mountPageView, renderDataTable, mountViewSchema, mountFormFields, mountRichEditor, showConfirmModal, showPromptModal } from '../../../lib/engine/index.js';
+import { buildContactoFormConfig } from '../../contactos/views/contactosView.js';
+import { ESTADOS_TAREA } from '../../../lib/ssotConstants.js';
+import { navigate } from '../../../router.js';
 
 /**
  * Portal autenticado del contacto: con tu usuario vinculado a un contacto
@@ -20,7 +23,7 @@ export async function renderMiPortalView() {
         <div class="card">
           <div class="card-body text-center">
             <h2>Tu usuario todavía no está vinculado a un contacto</h2>
-            <p class="muted">Pedile al administrador de tu empresa que vincule tu usuario con tu ficha de contacto. Una vez vinculado, acá ves tus comprobantes, tus datos, tus proyectos y tus tareas.</p>
+            <p class="muted">Si sos empleado, verificá con RRHH que tu legajo tenga tu contacto cargado. Si no, pedile al administrador que vincule tu usuario con tu ficha de contacto.</p>
           </div>
         </div>
       `,
@@ -62,29 +65,7 @@ export async function renderMiPortalView() {
     ${!resumen.ventas && !resumen.compras && !resumen.trabajos ? '<div class="card"><div class="card-body"><p class="muted">Tu contacto no está marcado como cliente, proveedor ni taller, así que no hay documentos comerciales para mostrar. Igual podés ver tus cobros, pagos y operaciones de stock acá abajo si existen.</p></div></div>' : ''}
   `;
 
-  const datosHtml = `
-    <div class="card">
-      <div class="card-body">
-        <form id="miportal-datos-form" class="form-grid">
-          <label><span>Nombre / Razón social</span><input type="text" value="${esc(contacto.nombre || contacto.razon_social || '')}" readonly /></label>
-          <label><span>CUIT</span><input type="text" value="${esc(contacto.cuit || '')}" readonly /></label>
-          <label><span>Persona de contacto</span><input type="text" name="contacto_nombre" value="${esc(contacto.contacto_nombre || '')}" /></label>
-          <label><span>Email</span><input type="email" name="email" value="${esc(contacto.email || '')}" /></label>
-          <label><span>Teléfono</span><input type="text" name="telefono" value="${esc(contacto.telefono || '')}" /></label>
-          <label><span>Sitio web</span><input type="text" name="web" value="${esc(contacto.web || '')}" /></label>
-          <label class="full"><span>Dirección</span><input type="text" name="direccion" value="${esc(contacto.direccion || '')}" /></label>
-          <label><span>Localidad</span><input type="text" name="localidad" value="${esc(contacto.localidad || '')}" /></label>
-          <label><span>Provincia</span><input type="text" name="provincia" value="${esc(contacto.provincia || '')}" /></label>
-          <label><span>Código postal</span><input type="text" name="codigo_postal" value="${esc(contacto.codigo_postal || '')}" /></label>
-          <label class="full"><span>Observaciones</span><textarea name="observaciones" rows="2">${esc(contacto.observaciones || '')}</textarea></label>
-          <p class="muted text-sm full">Los datos fiscales se cambian desde la administración de la empresa. Acá solo se editan tus datos de contacto.</p>
-          <div class="actions full"><button type="submit" class="btn btn-primary">Guardar mis datos</button></div>
-        </form>
-      </div>
-    </div>
-  `;
-
-  const docColumns = [
+const docColumns = [
     { label: 'Tipo', render: d => esc(tipoLabel(d.tipo)) },
     { label: 'Número', render: d => esc(d.numero || `#${d.id}`) },
     { label: 'Fecha', render: d => (d.fecha ? fmtDate(d.fecha) : '-') },
@@ -114,6 +95,10 @@ export async function renderMiPortalView() {
 
   mountPageView(root, {
     title: 'Mi portal',
+    defaultTab: new URLSearchParams(window.location.search).get('tab') || undefined,
+    actions: [
+      { label: 'Editar mis datos', href: '/mi-portal/datos' },
+    ],
     subtitle: `${esc(contacto.nombre || contacto.razon_social || '')}${contacto.cuit ? ` · CUIT ${esc(contacto.cuit)}` : ''}`,
     tabs: [
       {
@@ -188,30 +173,128 @@ export async function renderMiPortalView() {
         },
       },
       {
-        id: 'datos',
-        label: 'Mis datos',
-        html: datosHtml,
-        onMount: (panel) => {
-          panel.querySelector('#miportal-datos-form')?.addEventListener('submit', async (ev) => {
-            ev.preventDefault();
-            const fd = new FormData(ev.target);
+        id: 'cuenta-corriente',
+        label: 'Cuenta corriente',
+        html: `
+          <div class="card mb-md">
+            <div class="card-header">
+              <h2>Como cliente</h2>
+              <a href="/api/portal-auth/pdf/cuenta-corriente" target="_blank" rel="noopener" class="btn btn-sm">Descargar PDF</a>
+            </div>
+            <div id="miportal-cc-cliente-table"></div>
+          </div>
+          <div class="card mb-md">
+            <div class="card-header"><h2>Como proveedor</h2></div>
+            <div id="miportal-cc-proveedor-table"></div>
+          </div>
+        `,
+        onMount: async (panel) => {
+          const cc = await api('/api/portal-auth/mi-cuenta-corriente').catch(() => null);
+          const colsCc = [
+            { label: 'Fecha', render: m => (m.fecha ? fmtDate(m.fecha) : '-') },
+            { label: 'Comprobante', render: m => `<strong>${esc(m.tipo || '')}</strong> <span class="muted">${esc(m.numero || '')}</span>` },
+            { label: 'Debe', align: 'right', render: m => Number(m.debe) > 0 ? fmtMoney(m.debe) : '<span class="muted">-</span>' },
+            { label: 'Haber', align: 'right', render: m => Number(m.haber) > 0 ? fmtMoney(m.haber) : '<span class="muted">-</span>' },
+            { label: 'Saldo', align: 'right', render: m => `<strong>${fmtMoney(m.saldo || 0)}</strong>` },
+          ];
+          renderDataTable(panel.querySelector('#miportal-cc-cliente-table'), {
+            rows: cc?.movsCliente || [],
+            selectable: false,
+            paginate: false,
+            emptyText: 'Sin movimientos como cliente.',
+            columns: colsCc,
+          });
+          renderDataTable(panel.querySelector('#miportal-cc-proveedor-table'), {
+            rows: cc?.movsProveedor || [],
+            selectable: false,
+            paginate: false,
+            emptyText: 'Sin movimientos como proveedor.',
+            columns: colsCc,
+          });
+        },
+      },
+      {
+        id: 'archivos',
+        label: 'Mis archivos',
+        html: `
+          <div class="card">
+            <div class="card-header">
+              <h2>Mis archivos</h2>
+              <label class="btn btn-sm btn-primary" for="miportal-upload">Subir archivo</label>
+              <input type="file" id="miportal-upload" class="hidden" multiple />
+            </div>
+            <div id="miportal-archivos-table"></div>
+          </div>
+        `,
+        onMount: async (panel) => {
+          const rows = await api('/api/portal-auth/mis-archivos').catch(() => []);
+          const fmtTam = (bytes) => {
+            const n = Number(bytes || 0);
+            if (n >= 1024 * 1024) return `${(n / 1024 / 1024).toFixed(1)} MB`;
+            if (n >= 1024) return `${Math.round(n / 1024)} KB`;
+            return `${n} B`;
+          };
+          renderDataTable(panel.querySelector('#miportal-archivos-table'), {
+            rows: rows || [],
+            selectable: false,
+            paginate: false,
+            emptyText: 'No tenés archivos cargados en tu ficha, tus carpetas o tus proyectos.',
+            columns: [
+              { label: 'Archivo', render: a => `<strong>${esc(a.nombre)}</strong><div class="muted text-sm">${esc(a.origen || '')}</div>` },
+              { label: 'Tipo', render: a => `<span class="muted">${esc(a.mime_type || '—')}</span>` },
+              { label: 'Tamaño', align: 'right', render: a => fmtTam(a.tamano) },
+              { label: 'Subido', render: a => (a.created_at ? fmtDate(a.created_at) : '-') },
+              {
+                label: 'Acciones', align: 'right',
+                render: a => `
+                  <div class="actions">
+                    ${renderActionBtn({ icon: 'view', title: 'Descargar archivo', href: `/api/portal-auth/archivos/${a.id}/download` })}
+                    ${renderActionBtn({ icon: 'edit', title: 'Renombrar archivo', attrs: { 'data-mia-renombrar': a.id, 'data-mia-nombre': a.nombre } })}
+                    ${renderActionBtn({ icon: 'delete', title: 'Eliminar archivo', variant: 'danger', attrs: { 'data-mia-eliminar': a.id } })}
+                  </div>`,
+              },
+            ],
+          });
+          panel.querySelectorAll('[data-mia-renombrar]').forEach(btn => btn.addEventListener('click', async () => {
+            const nuevo = await showPromptModal('Nuevo nombre del archivo', { title: 'Renombrar archivo', defaultValue: btn.dataset.miaNombre || '', required: true });
+            if (!nuevo || !String(nuevo).trim()) return;
             try {
-              await api('/api/portal-auth/mi-contacto', {
-                method: 'PUT',
-                body: JSON.stringify({
-                  contacto_nombre: String(fd.get('contacto_nombre') || '').trim(),
-                  email: String(fd.get('email') || '').trim(),
-                  telefono: String(fd.get('telefono') || '').trim(),
-                  web: String(fd.get('web') || '').trim(),
-                  direccion: String(fd.get('direccion') || '').trim(),
-                  localidad: String(fd.get('localidad') || '').trim(),
-                  provincia: String(fd.get('provincia') || '').trim(),
-                  codigo_postal: String(fd.get('codigo_postal') || '').trim(),
-                  observaciones: String(fd.get('observaciones') || '').trim(),
-                }),
-              });
-              toast('Tus datos quedaron guardados');
+              await api(`/api/portal-auth/mis-archivos/${btn.dataset.miaRenombrar}`, { method: 'PUT', body: JSON.stringify({ nombre: String(nuevo).trim() }) });
+              toast('Archivo renombrado');
+              await renderMiPortalView();
             } catch (err) { toast(err.message, true); }
+          }));
+          panel.querySelectorAll('[data-mia-eliminar]').forEach(btn => btn.addEventListener('click', async () => {
+            if (!(await showConfirmModal('¿Eliminar este archivo? Esta acción no se puede deshacer.'))) return;
+            try {
+              await api(`/api/portal-auth/mis-archivos/${btn.dataset.miaEliminar}`, { method: 'DELETE' });
+              toast('Archivo eliminado');
+              await renderMiPortalView();
+            } catch (err) { toast(err.message, true); }
+          }));
+          panel.querySelector('#miportal-upload')?.addEventListener('change', async (ev) => {
+            const files = [...(ev.target.files || [])];
+            ev.target.value = '';
+            for (const file of files) {
+              if (file.size > 10 * 1024 * 1024) {
+                toast(`"${file.name}" supera el máximo de 10 MB por archivo.`, true);
+                continue;
+              }
+              try {
+                const dataBase64 = await new Promise((resolve, reject) => {
+                  const r = new FileReader();
+                  r.onload = () => resolve(String(r.result || ''));
+                  r.onerror = () => reject(new Error('No se pudo leer el archivo'));
+                  r.readAsDataURL(file);
+                });
+                await api('/api/portal-auth/mis-archivos', {
+                  method: 'POST',
+                  body: JSON.stringify({ nombre: file.name, mime_type: file.type || 'application/octet-stream', data_base64: dataBase64 }),
+                });
+              } catch (err) { toast(err.message, true); }
+            }
+            toast(files.length ? 'Archivo(s) subido(s) a tu ficha' : 'Sin archivos para subir');
+            await renderMiPortalView();
           });
         },
       },
@@ -406,7 +489,15 @@ export async function renderMiPortalView() {
       {
         id: 'tareas',
         label: 'Mis tareas',
-        html: '<div class="card"><div id="miportal-tareas-table"></div></div>',
+        html: `
+          <div class="card">
+            <div class="card-header">
+              <h2>Mis tareas</h2>
+              <a href="/mi-portal/tareas/nueva" data-link class="btn btn-sm btn-primary">+ Nueva tarea</a>
+            </div>
+            <div id="miportal-tareas-table"></div>
+          </div>
+        `,
         onMount: async (panel) => {
           const rows = await api('/api/portal-auth/mis-tareas').catch(() => []);
           renderDataTable(panel.querySelector('#miportal-tareas-table'), {
@@ -415,7 +506,7 @@ export async function renderMiPortalView() {
             paginate: false,
             emptyText: 'No tenés tareas asignadas.',
             columns: [
-              { label: 'Tarea', render: t => esc(t.titulo || '') },
+              { label: 'Tarea', render: t => `<a href="/mi-portal/tareas/${t.id}" data-link class="link-primary"><strong>${esc(t.titulo || '')}</strong></a>` },
               { label: 'Proyecto', render: t => esc(t.proyecto_nombre || '—') },
               { label: 'Estado', render: t => esc(t.estado || '') },
               { label: 'Prioridad', render: t => esc(t.prioridad || '') },
@@ -425,5 +516,219 @@ export async function renderMiPortalView() {
         },
       },
     ],
+  });
+}
+
+/**
+ * Mis datos como pantalla propia, construida con las mismas definiciones de
+ * campos que la ficha de edición de contactos: mismo motor, mismos
+ * selectores y mismo orden en dos columnas. Lo fiscal (documento y condición
+ * IVA) se muestra en solo lectura y el servidor además lo bloquea.
+ */
+export async function renderMiDatosView() {
+  const root = document.getElementById('app-view');
+  if (!root) return;
+  const c = await api('/api/portal-auth/mi-contacto').catch(() => null);
+  if (!c?.id) {
+    mountPageView(root, {
+      title: 'Mis datos',
+      bodyHtml: '<div class="card"><div class="card-body text-center"><p class="muted">No pudimos cargar tus datos. Si sos empleado, verificá con RRHH que tu legajo tenga tu contacto cargado.</p><a href="/mi-portal" data-link class="btn btn-primary">Volver a Mi portal</a></div></div>',
+    });
+    return;
+  }
+
+  const { initialState: state, fields } = buildContactoFormConfig({ contacto: c });
+  state.titular_cuenta = c.titular_cuenta || '';
+
+  const sheetFields = fields
+    .filter(f => f.formGroup === 'principal')
+    .map(f => (f.name === '_roles'
+      ? {
+          ...f,
+          render: (host, st) => {
+            host.innerHTML = `
+              <div class="actions">
+                ${st.es_cliente ? '<span class="badge badge-ok">Cliente</span>' : ''}
+                ${st.es_proveedor ? '<span class="badge badge-confirmado">Proveedor</span>' : ''}
+                ${st.es_taller ? '<span class="badge badge-parcial">Taller</span>' : ''}
+                ${!st.es_cliente && !st.es_proveedor && !st.es_taller ? '<span class="muted">Sin roles comerciales</span>' : ''}
+              </div>`;
+          },
+        }
+      : f));
+
+  const CAMPOS_FACT_PORTAL = new Set(['banco', 'cbu_cvu', 'alias', 'contacto_nombre', 'observaciones']);
+  const factFields = fields.filter(f => f.formGroup === 'facturacion' && CAMPOS_FACT_PORTAL.has(f.name));
+  factFields.push({ name: 'titular_cuenta', label: 'Titular de la cuenta', type: 'text', formGroup: 'facturacion', list: false });
+
+  const guardar = async () => {
+    try {
+      await api('/api/portal-auth/mi-contacto', {
+        method: 'PUT',
+        body: JSON.stringify({
+          nombre: String(state.nombre || '').trim(),
+          razon_social: String(state.razon_social || '').trim(),
+          telefono: String(state.telefono || '').trim(),
+          email: String(state.email || '').trim(),
+          categoria: String(state.categoria || '').trim(),
+          direccion: String(state.direccion || '').trim(),
+          localidad: String(state.localidad || '').trim(),
+          provincia: String(state.provincia || '').trim(),
+          codigo_postal: String(state.codigo_postal || '').trim(),
+          banco: String(state.banco || '').trim(),
+          cbu_cvu: String(state.cbu_cvu || '').trim(),
+          alias: String(state.alias || '').trim(),
+          titular_cuenta: String(state.titular_cuenta || '').trim(),
+          contacto_nombre: String(state.contacto_nombre || '').trim(),
+          observaciones: String(state.observaciones || '').trim(),
+          imagen_url: String(state.imagen_url || '').trim(),
+        }),
+      });
+      toast('Tus datos quedaron guardados');
+    } catch (err) { toast(err.message, true); }
+  };
+
+  mountViewSchema(root, {
+    entity: 'contactos',
+    breadcrumb: { label: 'Mi portal', href: '/mi-portal' },
+    title: c.nombre || 'Mis datos',
+    subtitle: 'Tus datos de contacto y bancarios.',
+    avatarField: 'imagen_url',
+    avatarFallback: (st) => st.nombre || 'Contacto',
+    hero: {
+      render: (host, st, { avatarCtrl }) => {
+        host.innerHTML = `
+          <input type="text" id="con-hero-nombre" class="ve-hero-title-input" value="${esc(st.nombre)}" placeholder="Nombre o Razón Comercial *" required />
+        `;
+        const nombreInput = host.querySelector('#con-hero-nombre');
+        nombreInput?.addEventListener('input', () => {
+          st.nombre = nombreInput.value;
+          avatarCtrl?.setFallbackText(st.nombre || 'Contacto');
+        });
+      },
+    },
+    statusbar: {
+      actions: [
+        { label: 'Guardar mis datos', primary: true, onClick: guardar },
+      ],
+    },
+    state,
+    sheet: {
+      groups: [{ fields: sheetFields }],
+      tabs: [
+        {
+          id: 'facturacion',
+          label: 'Facturación y Bancos',
+          html: `
+            <div class="card">
+              <div class="card-body">
+                <div id="miportal-fact-fields" class="form-grid"></div>
+                <p class="muted text-sm mt-md">Los datos fiscales como CUIT y condición IVA se cambian desde la administración de la empresa.</p>
+              </div>
+            </div>
+          `,
+        },
+      ],
+    },
+    onAfterMount: (container) => {
+      mountFormFields(container.querySelector('#miportal-fact-fields'), factFields, state);
+      container.querySelector('#con-doc-tipo')?.setAttribute('disabled', '');
+      container.querySelector('#con-doc-nro')?.setAttribute('disabled', '');
+      container.querySelector('select[name="condicion_iva"]')?.setAttribute('disabled', '');
+    },
+  });
+}
+
+/**
+ * Pantalla propia de una tarea del portal: verla y gestionarla completa
+ * (título, descripción, estado, prioridad, fechas y proyecto), sin modal.
+ * Sin id crea una tarea nueva asignada al contacto de la sesión.
+ */
+export async function renderMiTareaView({ tareaId = null } = {}) {
+  const root = document.getElementById('app-view');
+  if (!root) return;
+
+  const [tarea, proyectos] = await Promise.all([
+    tareaId ? api(`/api/portal-auth/mis-tareas/${tareaId}`).catch(() => null) : Promise.resolve(null),
+    api('/api/portal-auth/mis-proyectos').catch(() => []),
+  ]);
+
+  if (tareaId && !tarea) {
+    mountPageView(root, {
+      title: 'Tarea no disponible',
+      bodyHtml: '<div class="card"><div class="card-body text-center"><p class="muted">Esta tarea no existe o no pertenece a tu contacto.</p><a href="/mi-portal?tab=tareas" data-link class="btn btn-primary">Volver a Mis tareas</a></div></div>',
+    });
+    return;
+  }
+
+  const prioridades = ['Baja', 'Media', 'Alta', 'Urgente'];
+  mountPageView(root, {
+    title: tarea ? 'Tarea' : 'Nueva tarea',
+    subtitle: tarea ? `${esc(tarea.proyecto_nombre || 'Sin proyecto')} · ${esc(tarea.estado || '')}` : 'Cargá una tarea para tu contacto.',
+    actions: [
+      { label: 'Volver a Mis tareas', href: '/mi-portal?tab=tareas' },
+    ],
+    bodyHtml: `
+      <div class="card">
+        <div class="card-body">
+          <form id="miportal-tarea-form" class="form-grid">
+            <label class="full"><span>Título *</span><input type="text" name="titulo" required value="${esc(tarea?.titulo || '')}" placeholder="Ej: Revisar documentación del pedido" /></label>
+            <label><span>Proyecto</span>
+              <select name="proyecto_id">
+                <option value="">Sin proyecto</option>
+                ${(proyectos || []).map(pr => `<option value="${pr.id}" ${String(tarea?.proyecto_id || '') === String(pr.id) ? 'selected' : ''}>${esc(pr.codigo || '')} ${esc(pr.nombre || '')}</option>`).join('')}
+              </select>
+            </label>
+            <label><span>Estado</span>
+              <select name="estado">
+                ${Object.values(ESTADOS_TAREA).map(e => `<option value="${esc(e)}" ${e === (tarea?.estado || ESTADOS_TAREA.PENDIENTE) ? 'selected' : ''}>${esc(e)}</option>`).join('')}
+              </select>
+            </label>
+            <label><span>Prioridad</span>
+              <select name="prioridad">
+                ${prioridades.map(pr => `<option value="${esc(pr)}" ${pr === (tarea?.prioridad || 'Media') ? 'selected' : ''}>${esc(pr)}</option>`).join('')}
+              </select>
+            </label>
+            <label><span>Fecha de inicio</span><input type="date" name="fecha_inicio" value="${esc(tarea?.fecha_inicio || '')}" /></label>
+            <label><span>Vencimiento</span><input type="date" name="fecha_vencimiento" value="${esc(tarea?.fecha_vencimiento || '')}" /></label>
+            <div class="full">
+              <span class="muted text-sm">Descripción</span>
+              <div id="miportal-tarea-editor" class="mt-sm"></div>
+            </div>
+            <div class="actions full">
+              <a href="/mi-portal?tab=tareas" data-link class="btn">Volver</a>
+              <button type="submit" class="btn btn-primary">${tarea ? 'Guardar tarea' : 'Crear tarea'}</button>
+            </div>
+          </form>
+        </div>
+      </div>
+    `,
+    onAfterMount: (container) => {
+      const editor = mountRichEditor(container.querySelector('#miportal-tarea-editor'), { placeholder: 'Detalle de la tarea...' });
+      if (tarea?.descripcion) editor?.setHtml(tarea.descripcion);
+      container.querySelector('#miportal-tarea-form')?.addEventListener('submit', async (ev) => {
+        ev.preventDefault();
+        const fd = new FormData(ev.target);
+        const payload = {
+          titulo: String(fd.get('titulo') || '').trim(),
+          proyecto_id: fd.get('proyecto_id') ? Number(fd.get('proyecto_id')) : null,
+          estado: String(fd.get('estado') || ESTADOS_TAREA.PENDIENTE),
+          prioridad: String(fd.get('prioridad') || 'Media'),
+          fecha_inicio: String(fd.get('fecha_inicio') || '').trim(),
+          fecha_vencimiento: String(fd.get('fecha_vencimiento') || '').trim(),
+          descripcion: editor?.getHtml() || '',
+        };
+        try {
+          if (tarea) {
+            await api(`/api/portal-auth/mis-tareas/${tarea.id}`, { method: 'PUT', body: JSON.stringify(payload) });
+            toast('Tarea guardada');
+          } else {
+            await api('/api/portal-auth/mis-tareas', { method: 'POST', body: JSON.stringify(payload) });
+            toast('Tarea creada');
+          }
+          navigate('/mi-portal?tab=tareas');
+        } catch (err) { toast(err.message, true); }
+      });
+    },
   });
 }
