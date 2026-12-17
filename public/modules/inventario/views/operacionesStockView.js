@@ -965,33 +965,8 @@ export async function renderOperacionStockDetalleView({ id }) {
           <div class="ve-doc-field-ctrl">${esc(op.observaciones || '-')}</div>
         </div>
         <div class="ve-doc-field">
-          <label class="ve-doc-field-label">Tipo de Envío</label>
-          <div class="ve-doc-field-ctrl">
-            <select id="opd-metodo-envio">
-              <option value="">-- Personalizado / Sin definir --</option>
-              ${(metodosEnvio || []).map(m => `<option value="${m.id}" ${Number(op.metodo_envio_id) === Number(m.id) ? 'selected' : ''}>${esc(m.nombre)}</option>`).join('')}
-            </select>
-          </div>
-        </div>
-        <div class="ve-doc-field">
-          <label class="ve-doc-field-label">Proveedor / Transportista</label>
-          <div class="ve-doc-field-ctrl">
-            <select id="opd-transportista">
-              <option value="">-- Sin transportista asignado --</option>
-              ${(proveedores || []).map(p => `<option value="${p.id}" ${Number(op.transportista_resuelto_id || op.transportista_id) === Number(p.id) ? 'selected' : ''}>${esc(p.nombre)}</option>`).join('')}
-            </select>
-          </div>
-        </div>
-        <div class="ve-doc-field">
-          <label class="ve-doc-field-label">Transporte / Detalle</label>
-          <div class="ve-doc-field-ctrl"><input type="text" id="opd-envio" value="${esc(op.envio || '')}" placeholder="Ej: Andreani, Correo Argentino..." /></div>
-        </div>
-        <div class="ve-doc-field">
-          <label class="ve-doc-field-label">Código de Seguimiento</label>
-          <div class="ve-doc-field-ctrl flex-row-md">
-            <input type="text" id="opd-seg" value="${esc(op.codigo_seguimiento || '')}" placeholder="Ej: AR123456789" class="sx-da5cd6" />
-            <button type="button" id="btn-opd-save-envio" class="btn btn-sm">Guardar envío</button>
-          </div>
+          <span class="ve-doc-field-label">Envío</span>
+          <div class="ve-doc-field-ctrl"><span class="muted">Ver solapa Envío</span></div>
         </div>
       </div>
     </div>
@@ -1008,6 +983,55 @@ export async function renderOperacionStockDetalleView({ id }) {
       l.a_procesar = Number(l.cantidad || 0);
     });
   }
+  const incotermsBase = ['', 'EXW', 'FCA', 'CPT', 'CIP', 'DAP', 'DPU', 'DDP', 'FAS', 'FOB', 'CFR', 'CIF'];
+  const incotermActual = String(op.incoterm || '').toUpperCase();
+  const incotermOptions = incotermsBase.includes(incotermActual) ? incotermsBase : ['', incotermActual, ...incotermsBase.slice(1)];
+  const envioHtml = `
+    <div class="card">
+      <div class="card-body">
+        <div class="ve-doc-fields-grid">
+          <div class="ve-doc-field">
+            <label class="ve-doc-field-label" for="opd-metodo-envio">Tipo de Envío</label>
+            <div class="ve-doc-field-ctrl">
+              <select id="opd-metodo-envio">
+                <option value="">-- Personalizado / Sin definir --</option>
+                ${(metodosEnvio || []).map(m => `<option value="${m.id}" ${Number(op.metodo_envio_id) === Number(m.id) ? 'selected' : ''}>${esc(m.nombre)}</option>`).join('')}
+              </select>
+            </div>
+          </div>
+          <div class="ve-doc-field">
+            <label class="ve-doc-field-label" for="opd-transportista">Proveedor / Transportista</label>
+            <div class="ve-doc-field-ctrl">
+              <select id="opd-transportista">
+                <option value="">-- Sin transportista asignado --</option>
+                ${(proveedores || []).map(pr => `<option value="${pr.id}" ${Number(op.transportista_resuelto_id || op.transportista_id) === Number(pr.id) ? 'selected' : ''}>${esc(pr.nombre)}</option>`).join('')}
+              </select>
+            </div>
+          </div>
+          <div class="ve-doc-field">
+            <label class="ve-doc-field-label" for="opd-envio">Transporte / Detalle</label>
+            <div class="ve-doc-field-ctrl"><input type="text" id="opd-envio" value="${esc(op.envio || '')}" placeholder="Ej: Andreani, Correo Argentino..." /></div>
+          </div>
+          <div class="ve-doc-field">
+            <label class="ve-doc-field-label" for="opd-seg">Código de Seguimiento</label>
+            <div class="ve-doc-field-ctrl"><input type="text" id="opd-seg" value="${esc(op.codigo_seguimiento || '')}" placeholder="Ej: AR123456789" /></div>
+          </div>
+          <div class="ve-doc-field">
+            <label class="ve-doc-field-label" for="opd-incoterm">Incoterm</label>
+            <div class="ve-doc-field-ctrl">
+              <select id="opd-incoterm">
+                ${incotermOptions.map(v => `<option value="${esc(v)}" ${v === incotermActual ? 'selected' : ''}>${v ? esc(v) : '-- Sin definir --'}</option>`).join('')}
+              </select>
+            </div>
+          </div>
+        </div>
+        <div class="actions mt-md">
+          <button type="button" id="btn-opd-save-envio" class="btn btn-primary">Guardar envío</button>
+        </div>
+      </div>
+    </div>
+  `;
+
   const itemsHtml = `
     <div class="card">
       <div class="card-header">
@@ -1117,6 +1141,7 @@ export async function renderOperacionStockDetalleView({ id }) {
       footerHtml: datosHtml,
       tabs: [
         { id: 'items', label: 'Ítems', badge: lineas.length, html: itemsHtml },
+        { id: 'envio', label: 'Envío', html: envioHtml },
       ],
     },
     meta: {
@@ -1275,6 +1300,7 @@ export async function renderOperacionStockDetalleView({ id }) {
           const transportista_id = container.querySelector('#opd-transportista')?.value || '';
           const envio = container.querySelector('#opd-envio')?.value || '';
           const codigo_seguimiento = container.querySelector('#opd-seg')?.value || '';
+          const incoterm = container.querySelector('#opd-incoterm')?.value || '';
           await api(`/api/operaciones-stock/${id}`, {
             method: 'PATCH',
             body: {
@@ -1282,6 +1308,7 @@ export async function renderOperacionStockDetalleView({ id }) {
               transportista_id: transportista_id ? Number(transportista_id) : null,
               envio,
               codigo_seguimiento,
+              incoterm,
             },
           });
           toast('Datos de envío y seguimiento guardados');

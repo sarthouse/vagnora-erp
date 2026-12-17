@@ -609,6 +609,7 @@ export class OperacionStockService {
     if (b.metodo_envio_id !== undefined) patch.metodo_envio_id = b.metodo_envio_id ? Number(b.metodo_envio_id) : null;
     if (b.transportista_id !== undefined) patch.transportista_id = b.transportista_id ? Number(b.transportista_id) : null;
     if (b.envio !== undefined) patch.envio = String(b.envio || '').trim();
+    if (b.incoterm !== undefined) patch.incoterm = String(b.incoterm || '').trim().toUpperCase().slice(0, 10);
     if (b.codigo_seguimiento !== undefined) patch.codigo_seguimiento = String(b.codigo_seguimiento || '').trim();
     if (b.patente !== undefined) patch.patente = String(b.patente || '').trim();
     if (b.bultos !== undefined) patch.bultos = Math.max(0, Number(b.bultos || 0));

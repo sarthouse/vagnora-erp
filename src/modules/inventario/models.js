@@ -226,6 +226,7 @@ export const INVENTARIO_MODELS = {
       metodo_envio_id: { type: 'INTEGER', references: 'metodos_envio(id)', onDelete: 'SET NULL' },
       transportista_id: { type: 'INTEGER', references: 'contactos(id)', onDelete: 'SET NULL' },
       envio: { type: 'TEXT', default: '' },
+      incoterm: { type: 'TEXT', default: '' },
       codigo_seguimiento: { type: 'TEXT', default: '' },
       patente: { type: 'TEXT', default: '' },
       bultos: { type: 'INTEGER', notNull: true, default: 0 },
