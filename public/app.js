@@ -65,6 +65,7 @@ function applyNavPermissions(sidebar) {
   });
 }
 
+document.body.classList.add('sin-navegacion');
 mountAppShell(document.getElementById('app-shell-root') || document.body);
 initFieldTooltips(document.body);
 
@@ -73,6 +74,9 @@ function setAuthenticatedUI(user) {
   // Rutas públicas (portal de terceros y firma): sin barra ni menú interno,
   // estés logueado o no. El visitante solo ve el documento compartido.
   document.body.classList.toggle('portal-publico', /^\/(portal|firmar)\//.test(window.location.pathname || ''));
+  // Sin sesión no hay navegación: login, registro, recupero y configuración
+  // inicial se muestran sin barra, sin buscador, sin escaneo ni tutoriales.
+  document.body.classList.toggle('sin-navegacion', !user);
   const shell = document.getElementById('app-shell');
   const sidebarEl = document.getElementById('sidebar');
   const toggleBtnEl = document.getElementById('btn-toggle-sidebar');
@@ -139,6 +143,12 @@ function setAuthenticatedUI(user) {
     }).catch(() => {});
     if (window.location.pathname === '/login' || window.location.pathname === '/database') {
       window.history.replaceState({}, '', '/');
+    }
+    // Usuario solo-portal (cliente, proveedor, taller o empleado sin módulos
+    // internos): entra directo a Mi portal, nunca al panel general.
+    if (window.location.pathname === '/' && window.__hasPerm('portal.acceder')) {
+      const tieneModuloInterno = ['ventas.ver', 'compras.ver', 'inventario.ver', 'produccion.ver', 'tesoreria.ver', 'contabilidad.ver', 'rrhh.ver', 'proyectos.ver', 'contactos.ver', 'sistema.config', 'sistema.usuarios', 'sistema.mail'].some(pp => window.__hasPerm(pp));
+      if (!tieneModuloInterno) window.history.replaceState({}, '', '/mi-portal');
     }
     if (!routerInitialized) {
       routerInitialized = true;

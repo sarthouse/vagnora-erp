@@ -165,6 +165,14 @@ export async function resolveRoute() {
     const match = pathname.match(r.regex);
     if (match) {
       if (r.permission && typeof window.__hasPerm === 'function' && !window.__hasPerm(r.permission)) {
+        // Los permisos definen qué módulos se ven y a cuáles se entra: si no
+        // tenés el permiso de esta pantalla, no hay pantalla 403, se redirige
+        // al inicio del usuario (su portal si lo tiene, o el dashboard).
+        const destino = window.__hasPerm('portal.acceder') ? '/mi-portal' : '/';
+        if (pathname !== destino) {
+          window.history.replaceState({}, '', destino);
+          return resolveRoute();
+        }
         renderStatusPage(container, {
           code: '403',
           title: 'Acceso denegado',

@@ -143,9 +143,12 @@ body {
   position: relative;
 }
 
-body.portal-publico .topbar { display: none !important; }
-body.portal-publico .sidebar { display: none !important; }
-body.portal-publico .sidebar-backdrop { display: none !important; }
+body.portal-publico .topbar,
+body.sin-navegacion .topbar { display: none !important; }
+body.portal-publico .sidebar,
+body.sin-navegacion .sidebar { display: none !important; }
+body.portal-publico .sidebar-backdrop,
+body.sin-navegacion .sidebar-backdrop { display: none !important; }
 
 .app-shell.sidebar-collapsed .sidebar {
   width: 0;
