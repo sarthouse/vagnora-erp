@@ -2,7 +2,7 @@ import { api, toast } from '../../../lib/api.js';
 import { openPdfFromGetEndpoint } from '../../../lib/printClient.js';
 import { compartirEnlacePortal } from '../../../lib/portalLink.js';
 import { ESTADOS_OC, TIPOS_IMPUESTO } from '../../../lib/ssotConstants.js';
-import { esc, fmtMoney, fmtDate } from '../../../lib/format.js';
+import { esc, fmtMoney, fmtDate, productoCellHtml } from '../../../lib/format.js';
 import { navigate } from '../../../router.js';
 import { mountCombobox } from '../../../lib/autocomplete.js';
 import { quickCreateProveedor } from '../../contactos/components/quickCreateContacto.js';
@@ -356,6 +356,8 @@ export async function renderOrdenCompraDetalleView({ id } = {}) {
                 if (!p) return;
                 l.producto_id = p.id;
                 l.producto_nombre = p.nombre;
+                l.sku = p.sku || l.sku || '';
+                l.codigo_barras = p.codigo_barras || l.codigo_barras || '';
                 l.descripcion = p.nombre;
                 l.udm = p.udm || 'unidades';
                 const prodImpIds = parseImpuestosIds(p.impuestos_compra_json);
@@ -395,7 +397,7 @@ export async function renderOrdenCompraDetalleView({ id } = {}) {
                 }
                 l.precio_unitario = resolvedPrice;
               },
-              render: l => (l.producto_nombre ? `${esc(l.producto_nombre)}` : '<span class="muted">Seleccionar...</span>'),
+              render: l => (l.producto_nombre ? productoCellHtml({ nombre: l.producto_nombre, sku: l.sku || '', codigo_barras: l.codigo_barras || '' }) : '<span class="muted">Seleccionar...</span>'),
             },
             {
               key: 'descripcion',

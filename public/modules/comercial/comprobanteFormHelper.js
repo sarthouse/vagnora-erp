@@ -1,5 +1,5 @@
 import { api, toast } from '../../lib/api.js';
-import { esc, fmtMoney, renderPuntoVentaOptions, bindPuntoVentaSeq, bindCuentaMetodoSync } from '../../lib/format.js';
+import { esc, fmtMoney, productoCellHtml, renderPuntoVentaOptions, bindPuntoVentaSeq, bindCuentaMetodoSync } from '../../lib/format.js';
 import { mountCombobox } from '../../lib/autocomplete.js';
 import { mountBarcodeInput } from '../../lib/barcodeScanner.js';
 import { toProductoOption } from '../inventario/components/quickCreateProducto.js';
@@ -174,7 +174,7 @@ export function mountComprobanteLinesSheet(hostEl, {
           options: prodItems,
           render: (l) => {
             const p = prodMap.get(String(l.producto_id));
-            return p ? `<strong>${esc(p.nombre)}</strong>` : '<span class="muted">Seleccionar...</span>';
+            return p ? productoCellHtml(p) : '<span class="muted">Seleccionar...</span>';
           },
           onPickItem: async (l, p) => {
             if (!p) return;
