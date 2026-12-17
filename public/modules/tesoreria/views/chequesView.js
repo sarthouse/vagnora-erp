@@ -317,7 +317,6 @@ export async function renderChequesView() {
         rows: chequeras,
         compact: true,
         emptyText: 'No hay chequeras propias configuradas.',
-        addRowLabel: '+ Nueva chequera',
         defaultNewRow: () => ({
           cuenta_bancaria_id: '',
           nombre: '',

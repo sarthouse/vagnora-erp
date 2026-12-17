@@ -492,7 +492,7 @@ function mountMediosLines(container, cuentas, initialLines, { mode = 'cobro', ch
 
   let lineas = initialLines && initialLines.length
     ? initialLines.map(l => ({ ...newDefaultLine(), ...l }))
-    : [newDefaultLine()];
+    : [];
 
   const getCuentaOpts = () => [
     ...cuentas.map(c => ({ value: String(c.id), label: `${c.nombre} (${fmtMoney(c.saldo_actual)})` })),
@@ -575,7 +575,6 @@ function mountMediosLines(container, cuentas, initialLines, { mode = 'cobro', ch
       rows: lineas,
       compact: true,
       showDirty: false,
-      addRowLabel: '+ Agregar medio',
       tfootHtml: `<tr><td colspan="3"><strong>Total medios</strong></td><td class="num"><strong class="ml-total">${fmtMoney(total)}</strong></td><td></td></tr>`,
       columns: [
         {
@@ -607,12 +606,15 @@ function mountMediosLines(container, cuentas, initialLines, { mode = 'cobro', ch
           render: (l) => l.monto ? fmtMoney(l.monto) : '<span class="muted">$0,00</span>',
         },
       ],
-      onAddRow: () => {
-        lineas.push(newDefaultLine());
+      defaultNewRow: newDefaultLine,
+      onCreateRow: ({ row }) => {
+        if (!row.cuenta_id || !(Number(row.monto) > 0)) return false;
+        const { __isNew, ...cleanRow } = row;
+        lineas.push(cleanRow);
         drawMedios();
+        return false;
       },
       onDeleteRow: (_row, idx) => {
-        if (lineas.length <= 1) { toast('Debe haber al menos un medio', true); return; }
         lineas.splice(idx, 1);
         drawMedios();
       },

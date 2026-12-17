@@ -103,6 +103,7 @@
 
 ### Higiene de Pantallas, Vistas y Botones
 - **Cero botones redundantes**: **Prohibido** agregar botones `+ Nuevo` / `+ Agregar` externos cuando la grilla usa `renderSpreadsheetTable` con `defaultNewRow`. **Prohibido** duplicar botones de exportar CSV o limpiar filtros que ya proveen `tableEngine` y `renderFilterBar`.
+- **Grillas de líneas de documentos, asientos y medios**: `renderSpreadsheetTable` siempre con fila en blanco anexa (`defaultNewRow` + `onCreateRow` con guarda de la clave que completa la línea) y el arreglo de líneas solo con filas reales; al completar una línea, el motor anexa la siguiente vacía. **Prohibido** `onAddRow` / `addRowLabel` (botón «+ Agregar…») en estas grillas; forzado por auditoría (`Regla 8 - Grilla Líneas` en `auditRules.mjs`). El botón «+ Agregar…» solo procede para acciones que no son líneas de una grilla.
 - **Jerarquía de acciones**: máximo **una** acción principal (`.btn-primary`) por cabecera de página.
 - **Vistas especializadas con criterio real**: usar `renderGanttChart`, `renderKanbanBoard` o `renderGroupedList` únicamente cuando el modelo de datos tenga fechas reales de inicio/fin o estados de flujo reales.
 

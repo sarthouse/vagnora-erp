@@ -3,6 +3,12 @@
 > Una línea por ítem: qué se entregó y dónde verificarlo (código/tests/commits). El detalle de diseño original queda en el historial git del roadmap.
 > **Convención:** al cerrar un ítem del roadmap se agrega su línea acá y el ítem deja de existir en el roadmap (sin punteros). Las referencias §N de este changelog usan la numeración vigente al momento del cierre (renumerado el 2026-12-12).
 
+## 2026-12-17 — Grillas de líneas sin botón Agregar y ajuste por conteo
+
+### Inventario y plataforma
+- · Norma de fila en blanco anexa en grillas de líneas (`defaultNewRow` + `onCreateRow`, §16 con control `Regla 8 - Grilla Líneas` en `auditRules`): migradas la creación de operaciones de stock, el asiento manual y los medios de cobro/pago; sin `onAddRow` ni `addRowLabel` en las vistas.
+- · Ajuste de stock por conteo en la pantalla de nueva operación: columna «Stock actual» solo lectura solo en Ajuste desde el primer ítem, columnas Contado/Diferencia por línea y conversión a movimiento contra stock fresco al guardar (`public/modules/inventario/lib/ajusteConteo.js`); regresión en `tests/ajusteConteo.test.js`.
+
 ## 2026-12-17 — Factura fiscal en Mercado Libre
 
 ### Canales

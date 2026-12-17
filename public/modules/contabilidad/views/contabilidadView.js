@@ -315,10 +315,7 @@ export async function renderAsientoNuevoView() {
     diario_id: '',
     concepto: '',
   };
-  const asientoLineas = [
-    { plan_cuenta_id: '', cuenta_contable: '', debe: 0, haber: 0 },
-    { plan_cuenta_id: '', cuenta_contable: '', debe: 0, haber: 0 },
-  ];
+  const asientoLineas = [];
 
   const draw = () => {
     const sumD = asientoLineas.reduce((s, l) => s + (Number(l.debe) || 0), 0);
@@ -408,7 +405,6 @@ export async function renderAsientoNuevoView() {
         rows: asientoLineas,
         compact: true,
         showDirty: false,
-        addRowLabel: '+ Línea',
         tfootHtml: `
           <tr>
             <td>
@@ -463,9 +459,13 @@ export async function renderAsientoNuevoView() {
             render: (l) => l.centro_costo ? esc(l.centro_costo) : '<span class="muted">Sin asignar</span>',
           },
         ],
-        onAddRow: () => {
-          asientoLineas.push({ plan_cuenta_id: '', cuenta_contable: '', debe: 0, haber: 0, centro_costo: '' });
+        defaultNewRow: () => ({ plan_cuenta_id: '', cuenta_contable: '', debe: 0, haber: 0, centro_costo: '' }),
+        onCreateRow: ({ row }) => {
+          if (!row.plan_cuenta_id && !row.cuenta_contable) return false;
+          const { __isNew, ...cleanRow } = row;
+          asientoLineas.push(cleanRow);
           renderAsientoSheet();
+          return false;
         },
         onDeleteRow: (_row, idx) => {
           if (asientoLineas.length <= 2) { toast('Un asiento debe tener al menos 2 líneas', true); return; }

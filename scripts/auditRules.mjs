@@ -301,6 +301,12 @@ async function main() {
       if (isView && /btn-icon/.test(code) && !/aria-label=/.test(code) && !/renderActionBtn\s*\(/.test(code)) {
         warnings.push(`[Regla 8 - Frontend Íconos] Botón .btn-icon sin aria-label en ${r}:${i + 1}`);
       }
+      if (isView && /\bonAddRow\s*:/.test(code)) {
+        errors.push(`[Regla 8 - Grilla Líneas] ${r}:${i + 1} usa onAddRow (botón Agregar): usar fila en blanco anexa con defaultNewRow + onCreateRow`);
+      }
+      if (isView && /\baddRowLabel\s*:/.test(code)) {
+        errors.push(`[Regla 8 - Grilla Líneas] ${r}:${i + 1} usa addRowLabel (botón Agregar): usar fila en blanco anexa con defaultNewRow + onCreateRow`);
+      }
     });
 
     if (isView) {

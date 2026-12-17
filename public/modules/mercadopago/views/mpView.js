@@ -1126,7 +1126,6 @@ export async function renderMpView() {
                   rows: facturaItems,
                   compact: true,
                   showDirty: false,
-                  addRowLabel: '+ Agregar Ítem',
                   emptyText: 'Sin ítems cargados.',
                   columns: [
                     {

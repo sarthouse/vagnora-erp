@@ -164,7 +164,6 @@ export function mountComprobanteLinesSheet(hostEl, {
       rows: lineas,
       compact: true,
       showDirty: false,
-      addRowLabel: '+ Agregar Ítem',
       columns: [
         {
           key: 'producto_id',
