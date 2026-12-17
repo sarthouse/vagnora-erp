@@ -31,7 +31,6 @@ export async function renderUsuarioDetalleView({ usuarioId = null } = {}) {
     password: '',
     grupo_id: usr?.grupo_id ? String(usr.grupo_id) : (grupos[0]?.id ? String(grupos[0].id) : ''),
     contacto_id: usr?.contacto_id ? String(usr.contacto_id) : '',
-    crear_contacto: !usr,
     tipo_documento: usr?.contacto_tipo_doc || 'DNI',
     cuit: usr?.contacto_cuit || '',
     direccion: usr?.contacto_direccion || '',
@@ -48,7 +47,6 @@ export async function renderUsuarioDetalleView({ usuarioId = null } = {}) {
     };
     if (state.contacto_id) payload.contacto_id = Number(state.contacto_id);
     else {
-      payload.crear_contacto = Boolean(state.crear_contacto);
       payload.tipo_documento = state.tipo_documento;
       payload.cuit = state.cuit;
       payload.direccion = state.direccion;
@@ -80,7 +78,7 @@ export async function renderUsuarioDetalleView({ usuarioId = null } = {}) {
 
   mountViewSchema(root, {
     entity: 'usuarios',
-    breadcrumb: { label: 'Usuarios y Permisos', href: '/sistema/usuarios' },
+    breadcrumb: { label: 'Usuarios', href: '/sistema/usuarios' },
     title: usr ? `Editar Usuario — ${esc(usr.username)}` : 'Nuevo Usuario',
     subtitle: 'Cuenta de acceso al sistema y su vínculo con el contacto.',
     statusbar: {
@@ -97,7 +95,59 @@ export async function renderUsuarioDetalleView({ usuarioId = null } = {}) {
           { name: 'username', label: 'Usuario', type: 'text', required: true, disabled: Boolean(usr), placeholder: 'Ej: jperez', help: usr ? 'El nombre de usuario no se puede cambiar.' : undefined },
           { name: 'nombre', label: 'Nombre completo', type: 'text', required: true, placeholder: 'Juan Pérez' },
           { name: 'email', label: 'Email', type: 'email', placeholder: 'juan@empresa.com' },
-          { name: 'password', label: usr ? `Nueva contraseña (opcional, mín. ${PASSWORD_MIN_LENGTH})` : `Contraseña (mín. ${PASSWORD_MIN_LENGTH})`, type: 'password', required: !usr, placeholder: '••••••••', help: `La contraseña debe tener al menos ${PASSWORD_MIN_LENGTH} caracteres.` },
+          {
+            name: 'password',
+            label: usr ? `Nueva contraseña (opcional, mín. ${PASSWORD_MIN_LENGTH})` : `Contraseña (mín. ${PASSWORD_MIN_LENGTH})`,
+            type: 'custom',
+            required: !usr,
+            help: `La contraseña debe tener al menos ${PASSWORD_MIN_LENGTH} caracteres.`,
+            render: (host, st) => {
+              host.innerHTML = `
+                <div class="ve-toolbar-actions">
+                  <input type="password" id="usr-password-input" autocomplete="new-password" placeholder="••••••••" value="${esc(st.password || '')}" />
+                  <button type="button" class="btn btn-secondary" id="usr-btn-generar-password">Generar</button>
+                  <button type="button" class="btn btn-secondary" id="usr-btn-copiar-password" title="Copiar contraseña" aria-label="Copiar contraseña">Copiar</button>
+                </div>`;
+              const input = host.querySelector('#usr-password-input');
+              input?.addEventListener('input', (e) => { st.password = e.target.value; });
+              host.querySelector('#usr-btn-generar-password')?.addEventListener('click', async (e) => {
+                const btn = e.currentTarget;
+                btn.disabled = true;
+                try {
+                  const res = await api('/api/usuarios/generar-password', { method: 'POST', body: JSON.stringify({}) });
+                  st.password = res.password;
+                  if (input) {
+                    input.value = res.password;
+                    input.type = 'text';
+                    input.select();
+                  }
+                  try {
+                    await navigator.clipboard.writeText(res.password);
+                    toast('Contraseña generada y copiada al portapapeles');
+                  } catch {
+                    toast('Contraseña generada: copiala con Ctrl+C', true);
+                  }
+                } catch (err) {
+                  toast(err.message, true);
+                } finally {
+                  btn.disabled = false;
+                }
+              });
+              host.querySelector('#usr-btn-copiar-password')?.addEventListener('click', async () => {
+                if (!st.password) {
+                  toast('Todavía no hay contraseña para copiar', true);
+                  return;
+                }
+                try {
+                  await navigator.clipboard.writeText(st.password);
+                  toast('Contraseña copiada');
+                } catch {
+                  input?.select();
+                  toast('Seleccioná la contraseña y copiala con Ctrl+C', true);
+                }
+              });
+            },
+          },
           {
             name: 'grupo_id',
             label: 'Grupo',
@@ -111,7 +161,6 @@ export async function renderUsuarioDetalleView({ usuarioId = null } = {}) {
             type: 'select',
             options: [{ value: '', label: '-- Sin vincular / Crear nuevo --' }, ...(Array.isArray(contactos) ? contactos : []).map(c => ({ value: String(c.id), label: `${c.nombre}${c.cuit ? ` (${c.cuit})` : ''}` }))],
           },
-          { name: 'crear_contacto', label: 'Crear contacto automático si no elegiste uno', type: 'checkbox' },
           {
             name: 'tipo_documento',
             label: 'Tipo de documento',

@@ -84,8 +84,13 @@ const adminRouter = createRouter()
   })
   .get('/api/usuarios', () => authSvc.listUsuarios())
   .post('/api/usuarios', ({ body }) => throwUniqueAsConflict(() => ({ id: authSvc.createUsuario(body) })))
+  .post('/api/usuarios/generar-password', () => ({ password: authSvc.generarPasswordSegura() }), { status: 200 })
   .put('/api/usuarios/:id', ({ params, body }) => {
     orNotFound(authSvc.updateUsuario(Number(params.id), body), 'Usuario no encontrado');
+    return { ok: true };
+  })
+  .put('/api/usuarios/:id/activo', ({ params, body, user }) => {
+    orNotFound(authSvc.setUsuarioActivo(Number(params.id), body?.activo !== false && body?.activo !== 0, user), 'Usuario no encontrado');
     return { ok: true };
   })
   .post('/api/usuarios/:id/enviar-recupero', async ({ req, res, params }) => {

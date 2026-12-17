@@ -181,6 +181,24 @@ const DEFAULT_GRUPOS = [
     permisos_json: JSON.stringify(['ventas.ver', 'ventas.editar', 'inventario.ver', 'contactos.ver', 'canales.config']),
     es_admin: 0,
   },
+  {
+    nombre: 'Cliente (Portal)',
+    descripcion: 'Sin acceso al sistema interno: solo Mi portal (documentos, datos y cuenta corriente propios)',
+    permisos_json: JSON.stringify(['portal.acceder']),
+    es_admin: 0,
+  },
+  {
+    nombre: 'Proveedor (Portal)',
+    descripcion: 'Sin acceso al sistema interno: solo Mi portal (compras, datos y cuenta corriente propios)',
+    permisos_json: JSON.stringify(['portal.acceder']),
+    es_admin: 0,
+  },
+  {
+    nombre: 'Empleado (Portal)',
+    descripcion: 'Sin acceso al sistema interno: solo Mi portal (datos, legajo, recibos, licencias y tareas propias)',
+    permisos_json: JSON.stringify(['portal.acceder']),
+    es_admin: 0,
+  },
 ];
 
 const DEFAULT_NOMINA_CONCEPTOS = [

@@ -4,7 +4,7 @@ import { MODELS } from '../../../db/models.js';
 import { ENV } from '../../../config/env.js';
 import { isSmtpConfigured, sendSmtpMail } from './smtpService.js';
 import { getCurrentDbName } from '../../../db.js';
-import { PASSWORD_MIN_LENGTH } from '../../../../public/lib/ssotConstants.js';
+import { PASSWORD_MIN_LENGTH, soloDigitosDocumento, esCuitCuilValido, formatearCuitCuil } from '../../../../public/lib/ssotConstants.js';
 
 export { PASSWORD_MIN_LENGTH };
 
@@ -321,6 +321,25 @@ export function login({ username, password }) {
   return { token: signedToken, user };
 }
 
+export function generarPasswordSegura(longitud = 16) {
+  const clases = [
+    'abcdefghjkmnpqrstuvwxyz',
+    'ABCDEFGHJKLMNPQRSTUVWXYZ',
+    '23456789',
+    '!@#$%&*?',
+  ];
+  const todos = clases.join('');
+  const total = Math.max(PASSWORD_MIN_LENGTH, Math.min(64, Number(longitud || 16)));
+  const elegir = (set) => set[crypto.randomInt(set.length)];
+  const caracteres = [elegir(clases[0]), elegir(clases[1]), elegir(clases[2]), elegir(clases[3])];
+  while (caracteres.length < total) caracteres.push(elegir(todos));
+  for (let i = caracteres.length - 1; i > 0; i--) {
+    const j = crypto.randomInt(i + 1);
+    [caracteres[i], caracteres[j]] = [caracteres[j], caracteres[i]];
+  }
+  return caracteres.join('');
+}
+
 export function assertPasswordPolicy(password) {
   if (!password || String(password).length < PASSWORD_MIN_LENGTH) {
     throw new Error(`La contraseña debe tener al menos ${PASSWORD_MIN_LENGTH} caracteres`);
@@ -340,11 +359,23 @@ function findOrCreateContactoPersona({ nombre = '', email = '', cuit = '', tipo_
       || (cuitDigits && String(c.cuit || '').replace(/\D/g, '') === cuitDigits));
     if (match) return Number(match.id);
   }
+  const tipoDocPersona = String(tipo_documento || 'DNI').trim().toUpperCase() || 'DNI';
+  let cuitFinal = String(cuit || '').trim();
+  if (cuitFinal) {
+    if (tipoDocPersona === 'CUIT' || tipoDocPersona === 'CUIL' || tipoDocPersona === 'CDI') {
+      if (cuitDigits.length !== 11) throw new Error('El CUIT/CUIL debe tener 11 dígitos');
+      if (!esCuitCuilValido(cuitDigits)) throw new Error('El CUIT/CUIL no es válido: revisá el número');
+      cuitFinal = formatearCuitCuil(cuitDigits);
+    } else if (tipoDocPersona === 'DNI') {
+      if (cuitDigits.length < 7 || cuitDigits.length > 9) throw new Error('El DNI debe tener entre 7 y 9 dígitos');
+      cuitFinal = cuitDigits;
+    }
+  }
   return contactoRepo.create({
     nombre: String(nombre || '').trim(),
     email: String(email || '').trim(),
-    cuit: String(cuit || '').trim(),
-    tipo_documento: String(tipo_documento || 'DNI').trim() || 'DNI',
+    cuit: cuitFinal,
+    tipo_documento: tipoDocPersona,
     direccion: String(direccion || '').trim(),
   });
 }
@@ -356,7 +387,8 @@ export function register({ username, nombre, email, password }) {
   if (!fullName) throw new Error('El nombre es obligatorio');
   assertPasswordPolicy(password);
 
-  const defaultGrp = grupoRepo.query().select('id').where('es_admin', 0).orderBy('id', 'ASC').limit(1).get();
+  const defaultGrp = grupoRepo.query().select('id').where('nombre', 'Cliente (Portal)').get()
+    || grupoRepo.query().select('id').where('es_admin', 0).orderBy('id', 'ASC').limit(1).get();
   const uid = usuarioRepo.transaction(() => {
     const contactoId = String(email || '').trim()
       ? findOrCreateContactoPersona({ nombre: fullName, email })
@@ -579,6 +611,38 @@ export function updateGrupo(id, b) {
   return true;
 }
 
+export function setUsuarioActivo(id, activo, actor = null) {
+  const ex = usuarioRepo.query('u')
+    .select('u.*, g.es_admin as es_admin')
+    .leftJoin('grupos', 'g', 'g.id', 'u.grupo_id')
+    .where('u.id', Number(id))
+    .get();
+  if (!ex) return false;
+  const siguiente = activo ? 1 : 0;
+  if (Number(ex.activo) === siguiente) return true;
+  if (!siguiente) {
+    if (actor && Number(actor.id) === Number(id)) {
+      throw new Error('No podés deshabilitar tu propio usuario.');
+    }
+    if (ex.es_admin && ex.activo) {
+      const activeAdmins = usuarioRepo.query('u')
+        .innerJoin('grupos', 'g', 'g.id', 'u.grupo_id')
+        .where('g.es_admin', 1)
+        .where('u.activo', 1)
+        .count();
+      if (activeAdmins <= 1) {
+        throw new Error('No se puede desactivar al único Administrador activo.');
+      }
+    }
+  }
+  usuarioRepo.update(Number(id), { activo: siguiente });
+  if (!siguiente) {
+    // Deshabilitar corta las sesiones abiertas del usuario.
+    sesionRepo.query().where('usuario_id', Number(id)).delete();
+  }
+  return true;
+}
+
 export function deleteGrupo(id) {
   const ex = grupoRepo.findById(id);
   if (!ex) return;
@@ -607,14 +671,10 @@ function resolveOrCreateUsuarioContacto(b, nombre, email, fallbackId = null) {
     if (cid && !contactoRepo.findById(cid)) throw new Error('El contacto seleccionado no existe.');
     return cid;
   }
-  const hasDocData = Boolean(String(b.cuit || b.documento || '').trim() || String(b.direccion || '').trim());
-  if (!b.crear_contacto && !hasDocData) {
-    // Sin contacto previo, el email alcanza para crear/reutilizar la persona.
-    if (!fallbackId && String(email || '').trim()) {
-      return findOrCreateContactoPersona({ nombre: String(b.contacto_nombre || nombre).trim(), email });
-    }
-    return fallbackId;
-  }
+  // Sin contacto elegido, la ficha persona se crea siempre (el flag histórico
+  // crear_contacto ya no gobierna: el alta de usuario siempre vincula una
+  // persona, con email/documento si están cargados o solo con el nombre).
+  if (fallbackId) return fallbackId;
   return findOrCreateContactoPersona({
     nombre: String(b.contacto_nombre || nombre).trim(),
     tipo_documento: String(b.tipo_documento || 'DNI').trim() || 'DNI',
