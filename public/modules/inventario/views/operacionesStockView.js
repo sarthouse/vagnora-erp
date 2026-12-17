@@ -1,11 +1,12 @@
 import { api, toast } from '../../../lib/api.js';
 import { ESTADOS_OP_STOCK, TIPOS_OPERACION_STOCK, TIPOS_PRODUCTO } from '../../../lib/ssotConstants.js';
-import { esc, fmtNum, badgeForEstado, renderPuntoVentaOptions, bindPuntoVentaSeq, bindNumeroPadding, isDocHidden, renderDocEstadoBadges, buildArchivarBulkActions, renderActionBtn } from '../../../lib/format.js';
+import { esc, fmtNum, productoCellHtml, badgeForEstado, renderPuntoVentaOptions, bindPuntoVentaSeq, bindNumeroPadding, isDocHidden, renderDocEstadoBadges, buildArchivarBulkActions, renderActionBtn } from '../../../lib/format.js';
 import { renderSpreadsheetTable, renderKpiStrip, renderFilterBar, renderDataTable, mountViewSchema, showConfirmModal, mountPageView, createModal } from '../../../lib/engine/index.js';
 import { openPdfFromGetEndpoint } from '../../../lib/printClient.js';
 import { mountCombobox } from '../../../lib/autocomplete.js';
 import { quickCreateProveedor } from '../../contactos/components/quickCreateContacto.js';
 import { quickCreateProducto, toProductoOption } from '../components/quickCreateProducto.js';
+import { convertirLineasAjusteConteo, stockActualDesdeQuants } from '../lib/ajusteConteo.js';
 import { mountBarcodeInput } from '../../../lib/barcodeScanner.js';
 import { navigate } from '../../../router.js';
 
@@ -369,7 +370,7 @@ export async function renderOperacionStockFormView({ mode = 'operacion' } = {}) 
     patente: '',
     bultos: '',
   };
-  const lineas = [{ producto_id: '', lote: '', lote_id: '', descripcion: '', direccion: 'ingreso', cantidad: 1, udm: 'unidades' }];
+  const lineas = [];
 
   const getOriginIdForLotes = () => {
     if (formState.tipo === TIPOS_OPERACION_STOCK.TRASLADO) return Number(formState.origen_id) || null;
@@ -377,6 +378,11 @@ export async function renderOperacionStockFormView({ mode = 'operacion' } = {}) 
     if (formState.tipo === TIPOS_OPERACION_STOCK.AJUSTE) return Number(formState.ubicacion_id) || null;
     return null;
   };
+
+  const esAjuste = () => formState.tipo === TIPOS_OPERACION_STOCK.AJUSTE;
+  const stockActualDeLinea = (l) => (!l?.producto_id
+    ? null
+    : stockActualDesdeQuants(quants, { producto_id: l.producto_id, ubicacion_id: getOriginIdForLotes(), lote: l.lote || '' }));
 
   const draw = () => {
     document.querySelectorAll('.combo-menu').forEach(m => m.remove());
@@ -674,26 +680,38 @@ export async function renderOperacionStockFormView({ mode = 'operacion' } = {}) 
           // ¿Es un lote? Se asigna a la línea del producto del quant (o a una vacía)
           const quantFound = quants.find(qu => String(qu.lote_codigo || '').trim().toLowerCase() === q && Number(qu.cantidad) > 0);
           if (quantFound) {
-            const target = [...lineas].reverse().find(l => String(l.producto_id) === String(quantFound.producto_id))
-              || lineas.find(l => !l.producto_id)
+            const p = productos.find(pr => String(pr.id) === String(quantFound.producto_id));
+            let target = [...lineas].reverse().find(l => String(l.producto_id) === String(quantFound.producto_id))
               || lineas[lineas.length - 1];
-            if (target) {
+            if (!target) {
+              target = {
+                producto_id: String(quantFound.producto_id), lote: quantFound.lote_codigo || '',
+                lote_id: quantFound.lote_id || '', descripcion: p?.nombre || '', direccion: 'ingreso',
+                cantidad: 1, udm: p?.udm || 'unidades', contado: null,
+                _requiere_serial: Number(p?.requiere_serial || 0),
+              };
+              lineas.push(target);
+            } else {
               target.producto_id = String(quantFound.producto_id);
               target.lote = quantFound.lote_codigo || '';
               target.lote_id = quantFound.lote_id || '';
-              const p = productos.find(pr => String(pr.id) === String(quantFound.producto_id));
               if (p && !target.descripcion) target.descripcion = p.nombre;
-              toast(`Lote ${quantFound.lote_codigo} asignado`);
-              renderLinesSheet();
-              return;
             }
+            target._requiere_serial = Number(p?.requiere_serial || 0);
+            toast(`Lote ${quantFound.lote_codigo} asignado`);
+            renderLinesSheet();
+            return;
           }
           toast(`Código no reconocido: "${code}" (ni producto, ni ubicación, ni lote)`, true);
           return;
         }
         const existingLine = lineas.find(l => String(l.producto_id) === String(found.id));
         if (existingLine) {
-          existingLine.cantidad = Number(existingLine.cantidad || 0) + 1;
+          if (esAjuste() && existingLine.contado !== null && existingLine.contado !== undefined) {
+            existingLine.contado = Number(existingLine.contado || 0) + 1;
+          } else {
+            existingLine.cantidad = Number(existingLine.cantidad || 0) + 1;
+          }
         } else {
           const emptyIdx = lineas.findIndex(l => !l.producto_id);
           const nextLine = {
@@ -705,6 +723,8 @@ export async function renderOperacionStockFormView({ mode = 'operacion' } = {}) 
             lote_id: null,
             lote: '',
             fecha_vencimiento: '',
+            contado: null,
+            _requiere_serial: Number(found.requiere_serial || 0),
           };
           if (emptyIdx >= 0) lineas[emptyIdx] = nextLine;
           else lineas.push(nextLine);
@@ -722,7 +742,6 @@ export async function renderOperacionStockFormView({ mode = 'operacion' } = {}) 
         rows: lineas,
         compact: true,
         showDirty: false,
-        addRowLabel: '+ Agregar Ítem',
         columns: [
           {
             key: 'producto_id',
@@ -732,13 +751,14 @@ export async function renderOperacionStockFormView({ mode = 'operacion' } = {}) 
             options: () => prodItems(),
             render: (l) => {
               const p = productos.find(pr => String(pr.id) === String(l.producto_id));
-              return p ? `<strong>${esc(p.nombre)}</strong>` : '<span class="muted">Seleccionar producto...</span>';
+              return productoCellHtml(p);
             },
             onPickItem: async (l, raw) => {
               if (!raw) return;
               l.producto_id = String(raw.id);
               l.descripcion = raw.nombre;
               l.udm = raw.udm || 'unidades';
+              l._requiere_serial = Number(raw.requiere_serial || 0);
               l.presentacion_id = null;
               l.presentacion_denominacion = '';
               if (usaPresentacionesOps) {
@@ -784,20 +804,45 @@ export async function renderOperacionStockFormView({ mode = 'operacion' } = {}) 
               return arr.length ? arr.map(c => `<code>${esc(c)}</code>`).join(' ') : '<span class="muted">-</span>';
             },
           },
-          ...(formState.tipo === TIPOS_OPERACION_STOCK.AJUSTE ? [{
-            key: 'direccion',
-            label: 'Dirección',
-            type: 'select',
+          ...(esAjuste() && lineas.some(l => l.producto_id) ? [{
+            key: 'stock_actual',
+            label: 'Stock actual',
+            type: 'readonly',
+            align: 'right',
             nowrap: true,
-            options: [
-              { value: 'ingreso', label: '+ Ingreso' },
-              { value: 'egreso', label: '- Egreso' },
-            ],
-            render: (l) => l.direccion === 'egreso'
-              ? '<span class="badge badge-danger">- Egreso</span>'
-              : '<span class="badge badge-ok">+ Ingreso</span>',
+            render: (l) => {
+              const stock = stockActualDeLinea(l);
+              return stock === null ? '<span class="muted">-</span>' : fmtNum(stock);
+            },
           }] : []),
-          ...(usaPresentacionesOps ? [{
+          ...(esAjuste() ? [{
+            key: 'contado',
+            label: 'Contado',
+            type: 'number',
+            step: 0.01,
+            min: 0,
+            align: 'right',
+            placeholder: 'Lo que hay físicamente',
+            getValue: (l) => (l.contado === null || l.contado === undefined ? '' : l.contado),
+            parse: (v) => (v === '' || v === null || v === undefined ? null : Math.max(0, Number(v) || 0)),
+          }, {
+            key: 'diferencia',
+            label: 'Diferencia',
+            type: 'readonly',
+            align: 'right',
+            nowrap: true,
+            render: (l) => {
+              if (!l.producto_id || l.contado === null || l.contado === undefined || l.contado === '') return '<span class="muted">-</span>';
+              const stock = stockActualDeLinea(l);
+              if (stock === null) return '<span class="muted">-</span>';
+              const diff = Number((Number(l.contado || 0) - stock).toFixed(4));
+              if (diff === 0) return '<span class="muted">0</span>';
+              return diff > 0
+                ? `<span class="badge badge-ok">+${fmtNum(diff)}</span>`
+                : `<span class="badge badge-danger">-${fmtNum(Math.abs(diff))}</span>`;
+            },
+          }] : []),
+          ...(usaPresentacionesOps && !esAjuste() ? [{
             key: 'presentacion_id',
             label: 'Presentación',
             type: 'select',
@@ -814,7 +859,7 @@ export async function renderOperacionStockFormView({ mode = 'operacion' } = {}) 
             parse: (v) => (v ? Number(v) : null),
             render: (l) => l.presentacion_denominacion ? esc(l.presentacion_denominacion) : '<span class="muted">Por unidad</span>',
           }] : []),
-          {
+          ...(esAjuste() ? [] : [{
             key: 'cantidad',
             label: 'Cantidad',
             type: 'number',
@@ -822,7 +867,7 @@ export async function renderOperacionStockFormView({ mode = 'operacion' } = {}) 
             min: 0.01,
             align: 'right',
             parse: (v) => Math.max(0.01, Number(v) || 1),
-          },
+          }]),
           {
             key: 'udm',
             label: 'Unidad',
@@ -831,17 +876,23 @@ export async function renderOperacionStockFormView({ mode = 'operacion' } = {}) 
             render: (l) => `<span class="badge badge-muted">${esc(l.udm || 'unidades')}</span>`,
           },
         ],
-        onAddRow: () => {
-          lineas.push({ producto_id: '', lote: '', lote_id: '', descripcion: '', direccion: 'ingreso', cantidad: 1, udm: 'unidades' });
+        defaultNewRow: () => ({
+          producto_id: '', lote: '', lote_id: '', descripcion: '', direccion: 'ingreso',
+          cantidad: 1, udm: 'unidades', contado: null, _requiere_serial: 0,
+        }),
+        onCreateRow: ({ row }) => {
+          if (!row.producto_id) return false;
+          const { __isNew, ...cleanRow } = row;
+          lineas.push(cleanRow);
           renderLinesSheet();
+          return false;
         },
         onDeleteRow: (_row, idx) => {
-          if (lineas.length <= 1) { toast('Debe haber al menos una línea', true); return; }
           lineas.splice(idx, 1);
           renderLinesSheet();
         },
         onCellChange: async ({ row, key }) => {
-          if (key !== 'presentacion_id' || !usaPresentacionesOps || !row.producto_id) return;
+          if (key !== 'presentacion_id' || !usaPresentacionesOps || !row.producto_id || esAjuste()) return;
           try {
             const pr = await api(`/api/producto-proveedor-presentaciones/resolver?producto_id=${row.producto_id}&cantidad=${row.cantidad || 1}${row.presentacion_id ? `&presentacion_id=${row.presentacion_id}` : ''}`);
             if (!pr?.presentacion) {
@@ -867,6 +918,52 @@ export async function renderOperacionStockFormView({ mode = 'operacion' } = {}) 
         toast('Seleccioná o creá un contacto destinatario', true);
         return;
       }
+      let lineasSalida = lineas.filter(l => l.producto_id);
+      if (!lineasSalida.length) {
+        toast('Cargá al menos un ítem', true);
+        return;
+      }
+      if (esAjuste()) {
+        if (!Number(formState.ubicacion_id)) { toast('Seleccioná una ubicación', true); return; }
+        const sinLote = lineasSalida.find(l => {
+          const prod = productos.find(pr => String(pr.id) === String(l.producto_id));
+          return Number(prod?.requiere_lote || 0) === 1 && !String(l.lote || '').trim();
+        });
+        if (sinLote) {
+          toast('Los productos con lote obligatorio requieren el lote cargado para ajustar por conteo', true);
+          return;
+        }
+        // Stock fresco por producto al momento de guardar (no el de pantalla).
+        const quantsPorProducto = new Map();
+        for (const pid of [...new Set(lineasSalida.map(l => String(l.producto_id)))]) {
+          const qs = await api(`/api/stock-quants?producto_id=${pid}&ubicacion_id=${formState.ubicacion_id}`).catch(() => null);
+          if (!qs) {
+            toast('No se pudo consultar el stock actual para calcular el ajuste', true);
+            return;
+          }
+          quantsPorProducto.set(pid, Array.isArray(qs) ? qs : (qs?.items || []));
+        }
+        const conversion = convertirLineasAjusteConteo(lineasSalida, (l) =>
+          stockActualDesdeQuants(quantsPorProducto.get(String(l.producto_id)) || [], {
+            producto_id: l.producto_id, ubicacion_id: formState.ubicacion_id, lote: l.lote || '',
+          }));
+        if (conversion.errores.length) {
+          toast(conversion.errores[0], true);
+          return;
+        }
+        if (!conversion.lineas.length) {
+          toast('La cantidad contada coincide con el stock en sistema. No hay ajuste para registrar.');
+          return;
+        }
+        lineasSalida = conversion.lineas;
+      }
+      lineasSalida = lineasSalida.map((l) => {
+        const limpia = {};
+        for (const [k, v] of Object.entries(l)) {
+          if (!k.startsWith('_') && k !== 'contado') limpia[k] = v;
+        }
+        return limpia;
+      });
       const body = {
         tipo: formState.tipo,
         fecha: formState.fecha,
@@ -879,7 +976,7 @@ export async function renderOperacionStockFormView({ mode = 'operacion' } = {}) 
         codigo_seguimiento: formState.codigo_seguimiento,
         patente: formState.patente || '',
         bultos: Number(formState.bultos || 0),
-        lineas,
+        lineas: lineasSalida,
       };
       if (formState.tipo === TIPOS_OPERACION_STOCK.TRASLADO) {
         body.ubicacion_origen_id = Number(formState.origen_id);

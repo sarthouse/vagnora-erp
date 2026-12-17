@@ -147,6 +147,16 @@ export function esc(str) {
     .replace(/"/g, '&quot;');
 }
 
+/** Celda de producto en grillas de líneas: primero los códigos (SKU y código de barras), después el nombre. */
+export function productoCellHtml(p) {
+  if (!p) return '<span class="muted">Seleccionar producto...</span>';
+  const codigos = [p.sku || p.codigo || '', p.codigo_barras || '']
+    .map(c => String(c || '').trim())
+    .filter((c, i, arr) => c && arr.indexOf(c) === i);
+  const nombre = `<strong>${esc(p.nombre || '')}</strong>`;
+  return codigos.length ? `<code>${esc(codigos.join(' · '))}</code> · ${nombre}` : nombre;
+}
+
 export function badgeForEstado(estado) {
   const e = (estado || '').toLowerCase();
   if (e.includes('entregado')) return `<span class="badge badge-entregado">${esc(estado)}</span>`;
