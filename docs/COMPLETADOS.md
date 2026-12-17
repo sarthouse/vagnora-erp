@@ -6,6 +6,9 @@
 ## 2026-12-17 — Ajuste de PV en secuencias
 
 ### Plataforma
+- · Tipos de licencia LCT en el catálogo compartido (matrimonio, nacimiento, fallecimiento, examen, donación de sangre y mudanza, con goce por defecto) y Licencia por Maternidad ofrecida en Mi portal; la ausencia injustificada sigue siendo carga exclusiva de RRHH.
+- · Validación real de CUIT/CUIL en servidor (dígito verificador AFIP en SSOT `esCuitCuilValido`, con casos especiales 20/23/24): contactos, CUIL de empleados, CUIT de empresa, contacto-persona de usuarios, importación de contactos y CUIT del librador de cheques; al emitir, AFIP corta antes con mensaje claro si el CUIT del cliente es inválido. El registro público cae en el grupo Cliente (Portal).
+- · Botón «Generar» en la ficha de usuario: contraseña segura de 16 caracteres creada en el servidor (`generarPasswordSegura`, sin caracteres ambiguos) con copia al portapapeles; requisitos visibles en registro y recupero desde la SSOT `PASSWORD_MIN_LENGTH`.
 - · Punto de venta solo donde manda AFIP: `usa_punto_venta` nace del carácter (fiscal sí, interno no) en semilla, alta de tipos y resolver; migración `ajustarSecuenciasInternasSinPv` consolida las series internas (compra interna, cobro, pago y cbte internos) en una fila única sin PV con el siguiente mayor, prefijos propios para compras internas (`CCI`/`CNC`/`CND`) y serie propia por PV para el remito fiscal R (`remito_fiscal`); `verificarConsolidacionSecuencias` actualizado al modelo.
 
 ## 2026-12-17 — Grillas de líneas sin botón Agregar y ajuste por conteo

@@ -83,3 +83,63 @@ Los dos documentos ya existen y ya tienen su circuito completo del lado interno:
 - El cliente nunca ve costos, insumos valorizados ni datos de otros clientes.
 - Aceptación fase 1: un cliente logueado crea un pedido con dos variantes y lo ve en Mis pedidos como Solicitado; el equipo lo confirma adentro y eso dispara el circuito normal de órdenes e insumos sin cargar nada dos veces.
 - Aceptación fase 2: un pedido de presupuesto llega como Borrador con precios de la lista del cliente, se confirma adentro, el cliente lo aprueba por el enlace portal y se convierte a pedidos sin retrabajar la curva.
+
+---
+
+## 6. Licencias de salud, paternidad y ART — [PENDIENTE]
+
+Estado real contrastado contra el código: la licencia médica es un tipo genérico único (con goce por defecto, sin certificado adjunto ni diagnóstico), la maternidad ya existe como tipo y situación de revista 05, y de ART solo hay parámetros globales de liquidación (cuota fija + alícuota variable sobre la base imponible y concepto `CONTRIB_ART` manual). No hay aseguradora registrada, ni registro de siniestros, ni distinción entre enfermedad inculpable y accidente/enfermedad profesional. La exención de situaciones de revista 18/19 (ILT) y los tramos de pago empleador/ART tampoco están modelados.
+
+### Fase 1 — Tipos de salud y paternidad
+
+- **Licencia por Paternidad** como tipo propio (2 días corridos, Art. 158 LCT) o renombre del actual «Licencia por Nacimiento» con subtipo: decisión de catálogo al implementar; hoy ambas situaciones caerían en el genérico recién agregado.
+- **Enfermedad inculpable** diferenciada de «Licencia Médica» genérica: plazos de goce según antigüedad y carga de familia (Art. 208 LCT: 3 o 6 meses), con tope de saldo configurable por empleado como las asignaciones de vacaciones.
+- **Certificado adjunto** en la solicitud (portal y carga interna): archivo persistido como adjunto de la licencia en Archivos, visible en la ficha del empleado y en la pantalla global de aprobación.
+- **Registro y seguimiento de certificados médicos** como entidad propia vinculada a la licencia: tipo de certificado, emisor/prestador, fechas de emisión y vencimiento, estado de validación (pendiente/validado/rechazado por RRHH) y alertas de vencimiento en la pantalla global; el certificado no se da por válido hasta que RRHH lo valida, y la licencia médica aprobada sin certificado válido queda visible como observación de auditoría.
+- Datos mínimos del evento de salud: prestador (obra social / ART / particular), diagnóstico o motivo en texto libre acotado y fecha de alta médica prevista —sin historia clínica, solo lo necesario para liquidar y seguir el caso—.
+
+### Fase 2 — ART y siniestros
+
+- **Aseguradora de la empresa:** razón social, número de contrato/póliza y vigencia, como configuración de nómina junto a la cuota fija y la alícuota variable que ya existen.
+- **Registro de siniestros** por empleado: fecha del evento, tipo (accidente de trabajo / enfermedad profesional / in itinere), número de denuncia, prestador interviniente, estado (denunciado, en tratamiento, con alta) y fecha de alta médica. La licencia vinculada nace de este registro, no de un alta suelta.
+- **Impacto en liquidación:** los días cubiertos por la ART no deben seguir pagándose como día trabajado pleno —el empleador sostiene los primeros 10 días y luego operan las prestaciones dinerarias de la ART—, con el tramo empleador/ART visible en el recibo; hoy todo día con goce se liquida igual.
+- **Situación de revista 20** (trabajador siniestrado en nómina de ART) sugerida automáticamente mientras el siniestro está abierto, para que el LSD/F.931 no dependa de cargarla a mano en el legajo.
+
+### Fase 3 — Avisos
+
+- Aviso al empleado cuando RRHH aprueba o rechaza su solicitud (aprovecha el binding plantilla↔evento de §4 si se implementa; si no, plantilla fija de nómina).
+- Vencimientos de certificados médicos y de contratos de ART como alertas en la pantalla global de licencias.
+
+### Criterio de aceptación
+
+- Un empleado pide Licencia Médica desde Mi portal adjuntando el certificado y la solicitud se ve con el archivo en RRHH.
+- Un siniestro cargado abre la licencia vinculada, marca la situación 20 en el LSD del período y la liquidación separa los días del empleador de los de la ART.
+
+---
+
+## 7. Registros de entrada y salida: usuarios y empleados (tablas distintas) — [PENDIENTE]
+
+Son dos registros diferentes, con propósitos y pantallas propias; no se mezclan en una sola tabla.
+
+### 7a. Accesos de usuarios del sistema
+
+Hoy la sesión es efímera: la fila vive en `sesiones` mientras dura el login y se borra al salir, al desactivar la cuenta o al cambiar la contraseña; no queda historial de quién entró, cuándo ni desde dónde.
+
+- **Tabla nueva `accesos_usuarios`** (append-only, sin borrado por operación normal): `usuario_id`, `empresa_id`, base activa, evento (`login`, `logout`, `login_fallido`, `cambio_empresa`), fecha y hora, IP y user-agent resumido, resultado. Nunca token ni contraseña.
+- Los intentos fallidos de login se registran igual que los correctos (el rate-limit actual no deja rastro consultable).
+- Pantalla en Usuarios: último acceso y actividad reciente por usuario; exportación para auditoría de seguridad.
+- Política de retención: purga por antigüedad configurable, nunca durante la sesión vigente.
+
+### 7b. Fichajes de empleados (jornada)
+
+Hoy las novedades de horas se cargan a mano como `nomina_entradas_trabajo` por período (horas extra, feriado trabajado, ausencia injustificada); no hay registro de entrada/salida real del día.
+
+- **Tabla nueva `empleado_fichajes`**: `empleado_id`, tipo de evento (`entrada`/`salida`), fecha y hora, origen (`manual` RRHH, portal, reloj/biométrico futuro), observaciones y usuario que cargó el ajuste manual. La jornada se arma por pares entrada/salida del mismo día.
+- RRHH puede corregir o completar fichas faltantes con motivo obligatorio; el fichaje nunca se pisa, se ajusta con un evento nuevo que lo contrarresta.
+- De las jornadas confirmadas se sugieren las novedades de liquidación (`nomina_entradas_trabajo` en Borrador: horas normales, extras 50/100, feriado trabajado), que RRHH confirma antes de liquidar; el fichaje solo no liquida nada automático.
+- Sin geolocalización ni biometría en esta etapa: el origen queda como campo para sumar un reloj externo después.
+
+### Criterio de aceptación
+
+- Deshabilitar y rehabilitar un usuario deja constancia en `accesos_usuarios` junto con sus logins y logouts, visible desde su ficha.
+- Un empleado ficha entrada y salida desde el portal, RRHH ve la jornada armada y confirma las novedades sugeridas para la liquidación del período.
