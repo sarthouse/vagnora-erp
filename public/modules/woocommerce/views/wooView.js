@@ -523,7 +523,7 @@ async function openMockImportModal(onDone) {
     title: 'Importar pedidos de ejemplo (Sin afectar stock ni contabilidad)',
     size: 'md',
     bodyHtml: `
-      <p class="text-sm muted mb-2">Pegá un JSON con array de pedidos o un objeto <code>{ "pedidos": [...] }</code> (ej. <code>utils/woo_sample_vagner.json</code>).</p>
+      <p class="text-sm muted mb-2">Pegá un JSON con array de pedidos o un objeto <code>{ "pedidos": [...] }</code> (ej. <code>utils/datos/woo_sample_vagner.json</code>).</p>
       <textarea id="woo-mock-json" class="input" rows="10" placeholder='{"pedidos": [...]}'></textarea>
     `,
     footerHtml: `

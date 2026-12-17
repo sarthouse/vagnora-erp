@@ -133,7 +133,7 @@ function csvAObjetos(texto) {
 
 /**
  * Clasifica un movimiento del extracto en un rubro operativo, con la misma
- * lógica que el prototipo Python de `utils/mp-reportes`.
+ * lógica que el prototipo Python de `utils/proyectos/mp-reportes`.
  * @param {{ detalle?: string, unidad?: string, medio?: string, sentido?: string }} datos
  * @returns {string} Rubro de RUBROS_MP
  */
@@ -276,7 +276,7 @@ export function calcularResumenPagos(pagos = []) {
  * Normaliza un pago de `/v1/payments/search` a una fila de `mp_pagos`.
  * Desglosa `fee_details` en comisión de Mercado Pago, costo de financiación
  * (cuotas) e impuestos, igual que las columnas del CSV de órdenes de
- * `utils/mp-reportes`.
+ * `utils/proyectos/mp-reportes`.
  * @param {object} p Pago crudo de Mercado Pago
  * @param {{ es_historico?: number }} [opts]
  * @returns {object}
@@ -453,7 +453,7 @@ export function normalizarPagoMp(p = {}, { es_historico = 0, cuentaUsuarioId = n
   };
 }
 
-/** Parsea el CSV de órdenes/pagos (`ordenes_mp_*.csv` de utils/mp-reportes). */
+/** Parsea el CSV de órdenes/pagos (`ordenes_mp_*.csv` de utils/proyectos/mp-reportes). */
 export function parsePagosCsv(csvText) {
   return csvAObjetos(csvText).map((row) => {
     const r = {};
@@ -496,7 +496,7 @@ export function parsePagosCsv(csvText) {
  * Parsea el extracto mensual de cuenta de Mercado Pago (`YYYYMM.csv`
  * descargado desde la web) validando el encabezado de resumen (créditos,
  * débitos y saldo final) y la cadena de saldo parcial fila por fila, igual
- * que el prototipo de `utils/resumen-cuenta`. NO es el CSV del API
+ * que el prototipo de `utils/proyectos/resumen-cuenta`. NO es el CSV del API
  * `settlement_report` (ese lo procesa `procesarMovimientosCsv`).
  * @param {string} csvText
  * @param {{ nombreArchivo?: string }} [opts]
