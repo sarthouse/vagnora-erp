@@ -17,7 +17,7 @@ export function registerMpTours() {
         title: 'Paso 1: Cargá tu token de Mercado Pago',
         whatIsIt: 'Es la llave que usa el sistema para pedir tus movimientos a Mercado Pago, igual que en la carpeta de reportes.',
         body: 'En la pestaña Configuración pegá el token de acceso de tu aplicación de Mercado Pago y guardá. El sistema lo muestra siempre enmascarado y te pide tu contraseña para cambiarlo. Con el botón Probar conexión verificás que la llave funciona.',
-        tip: 'Si todavía no tenés el token, creá una aplicación en el panel de desarrolladores de Mercado Pago. Podés cargar varias cuentas (una por tienda) con Agregar cuenta: cada una guarda su propio token y sus movimientos quedan separados.',
+        tip: 'Si todavía no tenés el token, creá una aplicación en el panel de desarrolladores de Mercado Pago. Podés cargar varias cuentas (una por tienda) con Agregar cuenta, acá en Configuración: cada una guarda su propio token y sus movimientos quedan separados.',
       },
       {
         id: 'mp-extracto',

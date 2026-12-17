@@ -185,11 +185,10 @@ export async function renderMpView() {
           </div>
           <div class="actions">
             <label>Cuenta
-              <select id="mp-cuenta-select">
+              <select id="mp-cuenta-select" class="mp-cuenta-select">
                 ${cuentasMp && cuentasMp.length ? cuentaOptions : '<option value="">Cuenta principal</option>'}
               </select>
             </label>
-            <button type="button" class="btn btn-secondary" id="mp-btn-nueva-cuenta">Agregar cuenta</button>
             <label>Período
               <select id="mp-dias">
                 <option value="7">7 días</option>
@@ -312,6 +311,12 @@ export async function renderMpView() {
             <span class="muted text-sm">Configurá el token de acceso de tu aplicación de Mercado Pago. Se muestra siempre enmascarado.</span>
           </div>
           <div class="actions">
+            <label>Cuenta
+              <select class="mp-cuenta-select">
+                ${cuentasMp && cuentasMp.length ? cuentaOptions : '<option value="">Cuenta principal</option>'}
+              </select>
+            </label>
+            <button type="button" class="btn btn-secondary" id="mp-btn-nueva-cuenta">Agregar cuenta</button>
             <button type="button" class="btn mp-btn-factura">Cargar factura de servicio</button>
             <button type="button" class="btn" id="mp-btn-constancias">Constancias SIRTAC</button>
             <button type="button" class="btn btn-secondary" id="mp-btn-test">Probar conexión</button>
@@ -1005,12 +1010,14 @@ export async function renderMpView() {
         }
         bindCsvImport('#mp-btn-csv-pagos', '#mp-file-pagos', '/api/mercadopago/pagos/importar-csv', 'Pagos CSV importados');
 
-        root.querySelector('#mp-cuenta-select')?.addEventListener('change', async (e) => {
-          selectedCuentaId = Number(e.target.value || 0) || null;
-          if (selectedCuentaId) localStorage.setItem('mp_cuenta_id', String(selectedCuentaId));
-          else localStorage.removeItem('mp_cuenta_id');
-          state = await loadAll();
-          draw();
+        root.querySelectorAll('.mp-cuenta-select').forEach((sel) => {
+          sel.addEventListener('change', async (e) => {
+            selectedCuentaId = Number(e.target.value || 0) || null;
+            if (selectedCuentaId) localStorage.setItem('mp_cuenta_id', String(selectedCuentaId));
+            else localStorage.removeItem('mp_cuenta_id');
+            state = await loadAll();
+            draw();
+          });
         });
 
         root.querySelector('#mp-btn-nueva-cuenta')?.addEventListener('click', async () => {
