@@ -67,7 +67,7 @@ test('OrdenCompra StateMachine bloquea Facturada -> Cancelada, Cancelada -> Envi
 
 test('Venta StateMachine bloquea edición sobre Confirmada y anulación con cobros imputados', () => {
   withIsolatedDb(() => {
-    const cliId = contactoSvc.createContacto({ nombre: 'Cli Venta SM', cuit: '30-72222222-2', es_cliente: 1 });
+    const cliId = contactoSvc.createContacto({ nombre: 'Cli Venta SM', cuit: '30-72222222-5', es_cliente: 1 });
     const pltId = prodSvc.createPlantilla({ nombre: 'Prod Venta SM', codigo: 'PV-SM', tipo: 'servicio' });
     const prod = productoRepo.query().where('plantilla_id', pltId).get();
 
@@ -150,7 +150,7 @@ test('Nomina StateMachine bloquea re-confirmación y anulación sobre Borrador o
       legajo: 'SM-001',
       nombre: 'Empleado',
       apellido: 'SM',
-      cuil: '20-30111222-3',
+      cuil: '20-30111222-0',
       sueldo_basico: 500000,
       activo: 1,
     });
@@ -234,7 +234,7 @@ test('Produccion StateMachine bloquea orden cancelada/completada y reapertura de
 
 test('Rollback atómico real: si falla un listener de domainEvents durante createVenta Confirmada, revierte venta, stock y asientos', () => {
   withIsolatedDb(() => {
-    const cliId = contactoSvc.createContacto({ nombre: 'Cli Rollback', cuit: '30-73333333-3', es_cliente: 1 });
+    const cliId = contactoSvc.createContacto({ nombre: 'Cli Rollback', cuit: '30-73333333-9', es_cliente: 1 });
     const pltId = prodSvc.createPlantilla({ nombre: 'Prod Rollback', codigo: 'PR-RB', tipo: 'almacenable' });
     const prod = productoRepo.query().where('plantilla_id', pltId).get();
 

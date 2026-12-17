@@ -5,6 +5,35 @@
 
 export const PASSWORD_MIN_LENGTH = 8;
 
+export function soloDigitosDocumento(raw) {
+  return String(raw || '').replace(/\D/g, '');
+}
+
+/** CUIT/CUIL válido: 11 dígitos y dígito verificador (algoritmo AFIP). */
+export function esCuitCuilValido(raw) {
+  const d = soloDigitosDocumento(raw);
+  if (d.length !== 11) return false;
+  const tipo = Number(d.slice(0, 2));
+  const mult = [5, 4, 3, 2, 7, 6, 5, 4, 3, 2];
+  let suma = 0;
+  for (let i = 0; i < 10; i++) suma += Number(d[i]) * mult[i];
+  const resto = suma % 11;
+  const digito = Number(d[10]);
+  if (resto === 0) return digito === 0;
+  if (resto === 1) {
+    if (tipo === 20) return digito === 9;
+    if (tipo === 23) return digito === 8;
+    if (tipo === 24) return digito === 4;
+    return false;
+  }
+  return digito === 11 - resto;
+}
+
+export function formatearCuitCuil(raw) {
+  const d = soloDigitosDocumento(raw);
+  return d.length === 11 ? `${d.slice(0, 2)}-${d.slice(2, 10)}-${d.slice(10)}` : String(raw || '').trim();
+}
+
 export const ESTADOS_VENTA = Object.freeze({
   BORRADOR: 'Borrador',
   PRESUPUESTO: 'Presupuesto',
@@ -399,6 +428,12 @@ export const TIPOS_AUSENCIA = Object.freeze({
   AUSENCIA_JUSTIFICADA: 'Ausencia Justificada',
   LICENCIA_MEDICA: 'Licencia Médica',
   LICENCIA_MATERNIDAD: 'Licencia Maternidad',
+  LICENCIA_MATRIMONIO: 'Licencia por Matrimonio',
+  LICENCIA_NACIMIENTO: 'Licencia por Nacimiento',
+  LICENCIA_FALLECIMIENTO: 'Licencia por Fallecimiento',
+  LICENCIA_EXAMEN: 'Licencia por Examen',
+  DONACION_SANGRE: 'Donación de Sangre',
+  LICENCIA_MUDANZA: 'Licencia por Mudanza',
   PERMISO_ESPECIAL: 'Permiso Especial',
   OTRO: 'Otro',
 });
@@ -608,3 +643,93 @@ export const ESTADOS_CONTRATO_COMERCIAL = Object.freeze({
   VENCIDO: 'Vencido',
   RESCINDIDO: 'Rescindido',
 });
+/** Modalidades de contratación AFIP/SICOSS vigentes (Tabla T03, uso general). */
+export const MODALIDADES_CONTRATACION_AFIP = Object.freeze([
+  { codigo: '008', descripcion: 'Tiempo completo indeterminado / Trabajo permanente' },
+  { codigo: '001', descripcion: 'Tiempo parcial indeterminado / Permanente' },
+  { codigo: '021', descripcion: 'Tiempo parcial determinado (plazo fijo)' },
+  { codigo: '022', descripcion: 'Tiempo completo determinado (plazo fijo)' },
+  { codigo: '011', descripcion: 'Trabajo de temporada' },
+  { codigo: '012', descripcion: 'Trabajo eventual' },
+  { codigo: '003', descripcion: 'De aprendizaje Ley 25.013' },
+  { codigo: '010', descripcion: 'Pasantía sin obra social' },
+  { codigo: '027', descripcion: 'Pasantía Ley 26.427 con obra social' },
+  { codigo: '014', descripcion: 'Nuevo período de prueba' },
+  { codigo: '002', descripcion: 'Becarios - Residencias médicas Ley 22.127' },
+  { codigo: '018', descripcion: 'Trabajador discapacitado Art. 34 Ley 24.147' },
+  { codigo: '030', descripcion: 'Nuevo período de prueba discapacitado Art. 87 Ley 24.013' },
+  { codigo: '031', descripcion: 'Trabajador discapacitado Art. 87 Ley 24.013' },
+  { codigo: '023', descripcion: 'Personal no permanente Ley 22.248' },
+  { codigo: '024', descripcion: 'Personal de la construcción Ley 22.250' },
+  { codigo: '044', descripcion: 'Changa solidaria CCT 62/75' },
+  { codigo: '045', descripcion: 'Personal no permanente hoteles CCT 362/03' },
+  { codigo: '046', descripcion: 'Planta transitoria Adm. Pública' },
+  { codigo: '047', descripcion: 'Representación gremial' },
+  { codigo: '048', descripcion: 'Traslado temporario exterior / convenios bilaterales' },
+  { codigo: '049', descripcion: 'Director - Empleado SA con obra social y LRT' },
+  { codigo: '060', descripcion: 'Taller Protegido Especial para el Empleo Ley 26.816' },
+  { codigo: '061', descripcion: 'Actor/Intérprete con obra social Ley 27.203' },
+  { codigo: '062', descripcion: 'Actor/Intérprete sin obra social' },
+  { codigo: '063', descripcion: 'Acciones de entrenamiento para el trabajo' },
+  { codigo: '065', descripcion: 'Tiempo indeterminado / permanente discontinuo' },
+  { codigo: '099', descripcion: 'LRT (directores SA, municipios y organismos)' },
+  { codigo: '102', descripcion: 'Empleado de servicio eventual en usuaria' },
+  { codigo: '103', descripcion: 'Retiro voluntario Decreto 263/2018' },
+  { codigo: '110', descripcion: 'Trabajo permanente prestación continua Ley 26.727' },
+  { codigo: '111', descripcion: 'Trabajo temporario Ley 26.727' },
+  { codigo: '112', descripcion: 'Trabajo permanente discontinuo Ley 26.727' },
+  { codigo: '601', descripcion: 'Plazo indeterminado tiempo completo, beneficio Dec. 551/22' },
+  { codigo: '602', descripcion: 'Plazo indeterminado tiempo parcial, beneficio Dec. 551/22' },
+  { codigo: '603', descripcion: 'Plazo fijo tiempo completo, beneficio Dec. 551/22' },
+  { codigo: '604', descripcion: 'Plazo fijo tiempo parcial, beneficio Dec. 551/22' },
+  { codigo: '605', descripcion: 'Temporada tiempo completo, beneficio Dec. 551/22' },
+  { codigo: '606', descripcion: 'Temporada tiempo parcial, beneficio Dec. 551/22' },
+  { codigo: '613', descripcion: 'Construcción tiempo completo, beneficio Dec. 551/22' },
+  { codigo: '614', descripcion: 'Construcción tiempo parcial, beneficio Dec. 551/22' },
+]);
+
+/** Situaciones de revista AFIP/SICOSS vigentes (Tabla T03). */
+export const SITUACIONES_REVISTA_AFIP = Object.freeze([
+  { codigo: '01', descripcion: 'Activo' },
+  { codigo: '02', descripcion: 'Bajas otras causales' },
+  { codigo: '03', descripcion: 'Activo Decreto 796/97' },
+  { codigo: '04', descripcion: 'Baja otras causales Decreto 796/97' },
+  { codigo: '05', descripcion: 'Licencia por maternidad' },
+  { codigo: '06', descripcion: 'Suspendido por otras causales' },
+  { codigo: '07', descripcion: 'Baja por despido' },
+  { codigo: '08', descripcion: 'Baja por despido Decreto 796/97' },
+  { codigo: '09', descripcion: 'Suspendido Ley 20.744 Art. 223 bis' },
+  { codigo: '10', descripcion: 'Licencia por excedencia' },
+  { codigo: '11', descripcion: 'Licencia por maternidad Down' },
+  { codigo: '12', descripcion: 'Licencia por vacaciones' },
+  { codigo: '13', descripcion: 'Licencia sin goce de haberes' },
+  { codigo: '14', descripcion: 'Reserva de puesto' },
+  { codigo: '15', descripcion: 'ESE Cese transitorio de servicios' },
+  { codigo: '16', descripcion: 'Personal siniestrado de terceros' },
+  { codigo: '17', descripcion: 'Reingreso por disposición judicial' },
+  { codigo: '20', descripcion: 'Trabajador siniestrado en nómina de ART' },
+  { codigo: '21', descripcion: 'Temporada con reserva de puesto' },
+  { codigo: '31', descripcion: 'Funciones en el exterior del país' },
+  { codigo: '32', descripcion: 'Licencia por paternidad' },
+  { codigo: '33', descripcion: 'Licencia por fuerza mayor' },
+  { codigo: '00', descripcion: 'Baja por fallecimiento' },
+]);
+
+/** Parsea un monto tipeado en formato argentino o plano a número. */
+export function parseMontoAr(raw) {
+  if (typeof raw === 'number') return Number.isFinite(raw) ? raw : 0;
+  let texto = String(raw ?? '').trim().replace(/[$\s]/g, '');
+  if (!texto) return 0;
+  const negativo = texto.startsWith('-');
+  texto = texto.replace(/^[-+]/, '');
+  if (texto.includes(',') && texto.includes('.')) {
+    texto = texto.replace(/\./g, '').replace(',', '.');
+  } else if (texto.includes(',')) {
+    texto = texto.replace(',', '.');
+  } else if (/^\d{1,3}(\.\d{3})+$/.test(texto)) {
+    texto = texto.replace(/\./g, '');
+  }
+  const valor = Number(texto);
+  if (!Number.isFinite(valor)) return 0;
+  return negativo ? -valor : valor;
+}

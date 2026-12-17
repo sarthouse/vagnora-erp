@@ -13,7 +13,7 @@ test('qrEncoder genera matrices QR válidas para payloads fiscales AFIP/ARCA y s
   const payloadAfip = {
     ver: 1,
     fecha: '2026-11-20',
-    cuit: 30712345679,
+    cuit: 30712345671,
     ptoVta: 1,
     tipoCmp: 1,
     nroCmp: 42,

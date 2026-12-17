@@ -52,7 +52,7 @@ import { withIsolatedDb } from './helpers/isolatedDb.js';
 
 test('CMV automático al confirmar entrega de venta y reversión al anular', () => {
   withIsolatedDb(() => {
-    const cliId = contactoSvc.createContacto({ nombre: 'Cliente CMV SA', cuit: '30-71111111-9', es_cliente: 1 });
+    const cliId = contactoSvc.createContacto({ nombre: 'Cliente CMV SA', cuit: '30-71111111-1', es_cliente: 1 });
     const pltRes = prodSvc.createPlantilla({
       nombre: 'Zapatilla CMV',
       codigo: 'ZAP-CMV',
@@ -119,7 +119,7 @@ test('CMV automático al confirmar entrega de venta y reversión al anular', () 
 
 test('Notas de Crédito vinculadas en Ventas y Compras: stock inverso, asiento invertido e imputación automática', () => {
   withIsolatedDb(() => {
-    const cliId = contactoSvc.createContacto({ nombre: 'Cliente NC SA', cuit: '30-72222222-9', es_cliente: 1 });
+    const cliId = contactoSvc.createContacto({ nombre: 'Cliente NC SA', cuit: '30-72222222-5', es_cliente: 1 });
     const provId = contactoSvc.createContacto({ nombre: 'Proveedor NC SA', cuit: '30-73333333-9', es_proveedor: 1 });
 
     const pltRes = prodSvc.createPlantilla({
@@ -503,7 +503,7 @@ test('Términos de pago (compra/venta), Métodos de pago, Tarifas por variante y
 
 test('CMV por lote: la entrega consume al costo del lote recepcionado, no al costo del producto', () => {
   withIsolatedDb(() => {
-    const cliId = contactoSvc.createContacto({ nombre: 'Cliente CMV Lote SA', cuit: '30-71111111-9', es_cliente: 1 });
+    const cliId = contactoSvc.createContacto({ nombre: 'Cliente CMV Lote SA', cuit: '30-71111111-1', es_cliente: 1 });
     const pltRes = prodSvc.createPlantilla({
       nombre: 'Zapatilla CMV Lote',
       codigo: 'ZAP-CMV-LOT',
@@ -556,7 +556,7 @@ test('CMV por lote: la entrega consume al costo del lote recepcionado, no al cos
 
 test('Abastecimiento de fabricación: venta confirmada sin stock crea la orden de producción por el faltante', () => {
   withIsolatedDb(() => {
-    const cliId = contactoSvc.createContacto({ nombre: 'Cliente Fab SA', cuit: '30-71111111-9', es_cliente: 1 });
+    const cliId = contactoSvc.createContacto({ nombre: 'Cliente Fab SA', cuit: '30-71111111-1', es_cliente: 1 });
     const pltRes = prodSvc.createPlantilla({
       nombre: 'Zapatilla Fabricable',
       codigo: 'ZAP-FAB-A',
@@ -594,8 +594,8 @@ test('Abastecimiento de fabricación: venta confirmada sin stock crea la orden d
 
 test('Lote en líneas de compra/venta: recepción de producto requiere_lote con lote cargado en la línea', () => {
   withIsolatedDb(() => {
-    const provId = contactoSvc.createContacto({ nombre: 'Proveedor Lote SA', cuit: '30-72222222-9', es_proveedor: 1 });
-    const cliId = contactoSvc.createContacto({ nombre: 'Cliente Lote SA', cuit: '30-71111111-9', es_cliente: 1 });
+    const provId = contactoSvc.createContacto({ nombre: 'Proveedor Lote SA', cuit: '30-72222222-5', es_proveedor: 1 });
+    const cliId = contactoSvc.createContacto({ nombre: 'Cliente Lote SA', cuit: '30-71111111-1', es_cliente: 1 });
     const pltRes = prodSvc.createPlantilla({
       nombre: 'Pegamento Loteado',
       codigo: 'PEG-LOTE',
@@ -661,8 +661,8 @@ test('Lote en líneas de compra/venta: recepción de producto requiere_lote con 
 
 test('Numeración única: venta/compra duplicada en tipo, punto de venta y número se rechaza', () => {
   withIsolatedDb(() => {
-    const cliId = contactoSvc.createContacto({ nombre: 'Cliente Dup SA', cuit: '30-71111111-9', es_cliente: 1 });
-    const provId = contactoSvc.createContacto({ nombre: 'Proveedor Dup SA', cuit: '30-72222222-9', es_proveedor: 1 });
+    const cliId = contactoSvc.createContacto({ nombre: 'Cliente Dup SA', cuit: '30-71111111-1', es_cliente: 1 });
+    const provId = contactoSvc.createContacto({ nombre: 'Proveedor Dup SA', cuit: '30-72222222-5', es_proveedor: 1 });
 
     const mkVenta = () => ventaSvc.createVenta({
       contacto_id: cliId,
@@ -692,7 +692,7 @@ test('Numeración única: venta/compra duplicada en tipo, punto de venta y núme
 
 test('Paginación server-side: listVentas paginado excluye archivadas por defecto y trae KPIs', () => {
   withIsolatedDb(() => {
-    const cliId = contactoSvc.createContacto({ nombre: 'Cliente Pag SA', cuit: '30-71111111-9', es_cliente: 1 });
+    const cliId = contactoSvc.createContacto({ nombre: 'Cliente Pag SA', cuit: '30-71111111-1', es_cliente: 1 });
     const mk = (numero, estado, total) => ventaSvc.createVenta({
       contacto_id: cliId,
       caracter: 'interno',

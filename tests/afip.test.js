@@ -127,7 +127,7 @@ test('WSAA getAuthToken parsea token/sign, persiste en caché y reutiliza sin re
   await withIsolatedDb(async () => {
     const { certPem, privateKeyPem } = createTestCertAndKey();
     empresaRepo.update(1, {
-      cuit: '30-71234567-9',
+      cuit: '30-71234567-1',
       afip_entorno: 'homologacion',
       afip_crt: certPem,
       afip_private_key: privateKeyPem,
@@ -175,7 +175,7 @@ test('WSFEv1 emitirFacturaAfip aprueba CAE, maneja rechazo Resultado=R y constat
     });
 
     empresaRepo.update(1, {
-      cuit: '30-71234567-9',
+      cuit: '30-71234567-1',
       condicion_iva: 'Responsable Inscripto',
       afip_entorno: 'homologacion',
       afip_crt: certPem,
@@ -191,7 +191,7 @@ test('WSFEv1 emitirFacturaAfip aprueba CAE, maneja rechazo Resultado=R y constat
     const cliId = contactoSvc.createContacto({
       nombre: 'Cliente Fiscal SA',
       tipo_documento: 'CUIT',
-      cuit: '30-70999888-1',
+      cuit: '30-70999888-5',
       condicion_iva: 'Responsable Inscripto',
       es_cliente: 1,
     });
@@ -254,7 +254,7 @@ test('WSFEv1 emitirFacturaAfip aprueba CAE, maneja rechazo Resultado=R y constat
 
       // 3) Constatación de comprobante (WSCDC)
       const constRes = await afipSvc.constatarComprobanteAfip({
-        cuitEmisor: '30-71234567-9',
+        cuitEmisor: '30-71234567-1',
         tipoComprobante: 'FA-A',
         puntoVenta: '0001',
         numero: '0001-00000042',
@@ -275,7 +275,7 @@ test('WSFEv1 Producción: Tributos, CanMisMonExt (USD), Concepto Servicios, FCE 
     const { certPem, privateKeyPem } = createTestCertAndKey();
     const emp = empresaRepo.findById(1);
     const afipData = {
-      cuit: '30-71234567-9',
+      cuit: '30-71234567-1',
       condicion_iva: 'Responsable Inscripto',
       afip_entorno: 'homologacion',
       afip_private_key: privateKeyPem,
@@ -292,7 +292,7 @@ test('WSFEv1 Producción: Tributos, CanMisMonExt (USD), Concepto Servicios, FCE 
     const cliId = contactoSvc.createContacto({
       nombre: 'Cliente RI SA',
       es_cliente: 1,
-      cuit: '30-60000001-8',
+      cuit: '30-60000001-9',
       tipo_documento: 'CUIT',
       condicion_iva: 'Responsable Inscripto',
     });
@@ -437,7 +437,7 @@ test('WSFEv1 Matriz Comprobantes: FA-B/C, NC-A/B/C y ND-A/B/C con CbtesAsoc y pe
     const { certPem, privateKeyPem } = createTestCertAndKey();
     const emp = empresaRepo.findById(1);
     const afipData = {
-      cuit: '30-71234567-9',
+      cuit: '30-71234567-1',
       condicion_iva: 'Responsable Inscripto',
       afip_entorno: 'homologacion',
       afip_private_key: privateKeyPem,
@@ -452,7 +452,7 @@ test('WSFEv1 Matriz Comprobantes: FA-B/C, NC-A/B/C y ND-A/B/C con CbtesAsoc y pe
     const cliRiId = contactoSvc.createContacto({
       nombre: 'Cliente RI Matriz',
       tipo_documento: 'CUIT',
-      cuit: '30-71112223-9',
+      cuit: '30-71112223-7',
       condicion_iva: 'Responsable Inscripto',
       es_cliente: 1,
     });
@@ -610,8 +610,8 @@ test('WSFEv1 Matriz Comprobantes: FA-B/C, NC-A/B/C y ND-A/B/C con CbtesAsoc y pe
 
 const CSV_RECIBIDOS = [
   'Fecha;Tipo de Comprobante;Punto de Venta;Número;CUIT;Denominación;Neto Gravado;IVA 21%;Otros Tributos;Importe Total;CAE',
-  '05/12/2026;Factura A;0003;00000123;20-30111222-3;Proveedor Uno SA;10000,00;2100,00;0,00;12100,00;12345678901234',
-  '06/12/2026;Factura B;0002;00000456;27-20999888-1;Proveedor Dos SRL;5000,00;0,00;100,00;5100,00;12345678901235',
+  '05/12/2026;Factura A;0003;00000123;20-30111222-0;Proveedor Uno SA;10000,00;2100,00;0,00;12100,00;12345678901234',
+  '06/12/2026;Factura B;0002;00000456;27-20999888-8;Proveedor Dos SRL;5000,00;0,00;100,00;5100,00;12345678901235',
 ].join('\n');
 
 test('AFIP Mis Comprobantes: importar CSV ARCA, deduplicar y crear compra desde pendiente', async () => {
@@ -631,7 +631,7 @@ test('AFIP Mis Comprobantes: importar CSV ARCA, deduplicar y crear compra desde 
     assert.equal(Number(filaA.total), 12100);
     assert.equal(Number(filaA.neto), 10000);
     assert.equal(Number(filaA.iva_total), 2100);
-    assert.equal(filaA.cuit_emisor, '20301112223');
+    assert.equal(filaA.cuit_emisor, '20301112220');
 
     const res = await compRecSvc.crearCompraDesdeComprobanteRecibido(filaA.id);
     assert.equal(res.creado, true);
@@ -645,7 +645,7 @@ test('AFIP Mis Comprobantes: importar CSV ARCA, deduplicar y crear compra desde 
 
     const contactoRepo = new BaseRepository({ model: MODELS.contactos });
     const proveedor = contactoRepo.findById(compra.contacto_id);
-    assert.equal(String(proveedor.cuit).replace(/\D/g, ''), '20301112223');
+    assert.equal(String(proveedor.cuit).replace(/\D/g, ''), '20301112220');
     assert.equal(proveedor.nombre, 'Proveedor Uno SA');
 
     const trasCrear = compRecSvc.listComprobantesRecibidos({ estado: 'vinculado' });
@@ -663,7 +663,7 @@ test('AFIP Mis Comprobantes: importar CSV ARCA, deduplicar y crear compra desde 
 
 test('AFIP Mis Comprobantes: vincula solo contra compra existente con mismo numero y total', async () => {
   await withIsolatedDb(async () => {
-    const contactoId = contactoSvc.createContacto({ nombre: 'Proveedor Uno SA', cuit: '20-30111222-3', es_proveedor: 1 });
+    const contactoId = contactoSvc.createContacto({ nombre: 'Proveedor Uno SA', cuit: '20-30111222-0', es_proveedor: 1 });
     const compraId = createCompra({
       contacto_id: contactoId,
       fecha: '2026-12-05',
@@ -746,7 +746,7 @@ test('AFIP Mis Comprobantes: constatar sin CAE rechaza sin llamar a ARCA', async
   await withIsolatedDb(async () => {
     const csvSinCae = [
       'Fecha;Tipo de Comprobante;Punto de Venta;Número;CUIT;Denominación;Neto Gravado;IVA 21%;Importe Total;CAE',
-      '05/12/2026;Factura A;0003;00000777;20-30111222-3;Proveedor Uno SA;100,00;21,00;121,00;',
+      '05/12/2026;Factura A;0003;00000777;20-30111222-0;Proveedor Uno SA;100,00;21,00;121,00;',
     ].join('\n');
     compRecSvc.importarComprobantesRecibidos({ csvText: csvSinCae });
     const fila = compRecSvc.listComprobantesRecibidos({ estado: 'pendiente' })[0];

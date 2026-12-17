@@ -24,7 +24,7 @@ const cobroLineaRepo = new BaseRepository({ model: MODELS.cobro_lineas });
 
 test('MP↔Woo: la sugerencia por pedido Woo vincula el pago con su venta', async () => {
   await withIsolatedDb(() => {
-    const cliId = contactoRepo.create({ nombre: 'Cliente Woo', es_cliente: 1, cuit: '20301112223', condicion_iva: 'Consumidor Final' });
+    const cliId = contactoRepo.create({ nombre: 'Cliente Woo', es_cliente: 1, cuit: '20301112220', condicion_iva: 'Consumidor Final' });
     const ventaId = ventaRepo.create({
       numero: 'FX 0001-00000077',
       fecha: '2026-12-01',
@@ -64,7 +64,7 @@ test('MP↔Woo: la sugerencia por pedido Woo vincula el pago con su venta', asyn
 
 test('MP↔Woo: si la venta ya tiene cobro, el pago se ata a ese cobro y al pedido Woo', async () => {
   await withIsolatedDb(() => {
-    const cliId = contactoRepo.create({ nombre: 'Cliente Woo Cobrado', es_cliente: 1, cuit: '20301112224', condicion_iva: 'Consumidor Final' });
+    const cliId = contactoRepo.create({ nombre: 'Cliente Woo Cobrado', es_cliente: 1, cuit: '20301112220', condicion_iva: 'Consumidor Final' });
     const ventaId = ventaRepo.create({
       numero: 'FX 0001-00000078',
       fecha: '2026-12-01',
@@ -127,7 +127,7 @@ test('Woo MP meta: extrae payment y preference IDs desde las keys del plugin', (
 
 test('MP↔Woo: el payment_id de Mercado Pago matchea por meta keys aunque no haya refs externas', async () => {
   await withIsolatedDb(() => {
-    const cliId = contactoRepo.create({ nombre: 'Cliente Woo MP', es_cliente: 1, cuit: '20301112225', condicion_iva: 'Consumidor Final' });
+    const cliId = contactoRepo.create({ nombre: 'Cliente Woo MP', es_cliente: 1, cuit: '20301112220', condicion_iva: 'Consumidor Final' });
     const ventaId = ventaRepo.create({
       numero: 'FX 0001-00000079',
       fecha: '2026-12-01',

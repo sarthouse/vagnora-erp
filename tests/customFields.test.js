@@ -94,7 +94,7 @@ test('Campos Personalizados: colisiones con MODELS, validación tipada/requerido
 
     // 3. Validaciones de requerido, enum, number y date en createContacto
     assert.throws(
-      () => contactoSvc.createContacto({ nombre: 'Sin Canal', cuit: '30-71111111-9', es_cliente: 1 }),
+      () => contactoSvc.createContacto({ nombre: 'Sin Canal', cuit: '30-71111111-1', es_cliente: 1 }),
       /obligatorio/i,
     );
     assert.throws(

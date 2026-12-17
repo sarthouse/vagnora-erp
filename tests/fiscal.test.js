@@ -52,12 +52,12 @@ test('Localización Fiscal Argentina: Jurisdicciones, Padrón IIBB, Libro IVA Di
     const cliPbaId = contactoSvc.createContacto({
       nombre: 'Cliente PBA SA',
       razon_social: 'Cliente PBA SA',
-      cuit: '30-71111111-9',
+      cuit: '30-71111111-1',
       condicion_iva: 'Responsable Inscripto',
       provincia: 'Buenos Aires',
       es_cliente: true,
     });
-    const impOut = libroIvaSvc.importPadronCsv('30-71111111-9;4.25\n20-12345678-9;1.50', {
+    const impOut = libroIvaSvc.importPadronCsv('30-71111111-1;4.25\n20-12345678-9;1.50', {
       jurisdiccion_codigo: '902',
       tipo: 'percepcion',
     });
@@ -136,7 +136,7 @@ test('Localización Fiscal Argentina: Jurisdicciones, Padrón IIBB, Libro IVA Di
     // 4. Retenciones en Orden de Pago + Asiento balanceado + Certificado PDF + SICORE/SIFERE
     const provId = contactoSvc.createContacto({
       nombre: 'Curtiduría Norte SA',
-      cuit: '30-72222222-8',
+      cuit: '30-72222222-5',
       condicion_iva: 'Responsable Inscripto',
       provincia: 'Buenos Aires',
       es_proveedor: true,
@@ -171,7 +171,7 @@ test('Localización Fiscal Argentina: Jurisdicciones, Padrón IIBB, Libro IVA Di
     assert.equal(totHaber, 10000);
 
     // Certificado de Retención PDF
-    const certPdf = renderDocument(specCertificado({ pago: pagoData.pago, retencion: pagoData.retenciones[0] }, { razon_social: 'Vagnora SA', cuit: '30-70000000-1' }), { razon_social: 'Vagnora SA', cuit: '30-70000000-1' });
+    const certPdf = renderDocument(specCertificado({ pago: pagoData.pago, retencion: pagoData.retenciones[0] }, { razon_social: 'Vagnora SA', cuit: '30-70000000-8' }), { razon_social: 'Vagnora SA', cuit: '30-70000000-8' });
     assert.ok(certPdf.toString('ascii', 0, 5) === '%PDF-');
 
     // Libros Auxiliares + SICORE + SIFERE
@@ -187,7 +187,7 @@ test('Localización Fiscal Argentina: Jurisdicciones, Padrón IIBB, Libro IVA Di
 
     // 5. QR AFIP en PDF de factura
     const ventaRow = ventasRepo.findById(vFaId);
-    const ventaPdf = renderDocument(specVenta({ venta: { ...ventaRow, cae_vencimiento: '2026-11-20', cliente_cuit: '30-71111111-9' }, lineas: [] }, { razon_social: 'Vagnora SA', cuit: '30-70000000-1' }), { razon_social: 'Vagnora SA', cuit: '30-70000000-1' });
+    const ventaPdf = renderDocument(specVenta({ venta: { ...ventaRow, cae_vencimiento: '2026-11-20', cliente_cuit: '30-71111111-1' }, lineas: [] }, { razon_social: 'Vagnora SA', cuit: '30-70000000-8' }), { razon_social: 'Vagnora SA', cuit: '30-70000000-8' });
     assert.ok(ventaPdf.toString('ascii', 0, 5) === '%PDF-');
   });
 });
@@ -254,11 +254,11 @@ test('fiscalRules + ventaDeclarativo: leyenda RG 5003/21 en Factura A a Monotrib
   }, {
     razon_social: 'Mi Empresa SA',
     condicion_iva: 'Responsable Inscripto',
-    cuit: '30-71234567-9',
+    cuit: '30-71234567-1',
   }), {
     razon_social: 'Mi Empresa SA',
     condicion_iva: 'Responsable Inscripto',
-    cuit: '30-71234567-9',
+    cuit: '30-71234567-1',
   });
   const text = buf.toString('latin1');
   assert.match(text, /RG 5003\/21/);

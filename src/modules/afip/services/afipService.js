@@ -13,6 +13,7 @@ import {
 } from './afipCrypto.js';
 import { validateComprobanteFiscal, getMonedaAfipCode } from './fiscalRules.js';
 import { ESTADOS_VENTA } from '../../../core/stateMachine.js';
+import { esCuitCuilValido } from '../../../../public/lib/ssotConstants.js';
 
 const empresaRepo = new BaseRepository({ model: MODELS.empresa_config });
 const empresasRepo = new BaseRepository({ model: MODELS.empresas });
@@ -718,6 +719,9 @@ export async function emitirFacturaAfip(ventaId) {
   if (docTipo !== 99 && !docNroDigits) {
     docTipo = 99;
     docNro = 0;
+  }
+  if (docTipo === 80 && !esCuitCuilValido(docNroDigits)) {
+    throw new Error('El CUIT del cliente no es válido: revisá el documento del contacto antes de emitir.');
   }
   if (docTipo === 99 && [1, 2, 3, 4, 51, 52, 53, 201, 202, 203].includes(cbteTipo)) {
     throw new Error(`El comprobante ${venta.tipo_comprobante} requiere CUIT/DNI identificado en el cliente (no admite Consumidor Final anónimo).`);

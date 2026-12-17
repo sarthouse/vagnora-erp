@@ -595,13 +595,13 @@ test('Imputaciones N-a-N, Multimoneda (Dif. Cambio), Posición IVA, Conciliació
   runWithDatabase(TEST_DB_AV, () => {
     const cliId = contactoSvc.createContacto({
       nombre: 'Zapatería Multi SA',
-      cuit: '30-71111111-9',
+      cuit: '30-71111111-1',
       condicion_iva: 'Responsable Inscripto',
       es_cliente: true,
     });
     const provId = contactoSvc.createContacto({
       nombre: 'Insumos Sur SRL',
-      cuit: '30-72222222-8',
+      cuit: '30-72222222-5',
       condicion_iva: 'Responsable Inscripto',
       es_proveedor: true,
     });

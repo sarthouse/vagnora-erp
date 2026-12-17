@@ -1,3 +1,4 @@
+import { soloDigitosDocumento, esCuitCuilValido, formatearCuitCuil } from '../../../../public/lib/ssotConstants.js';
 import { MODELS } from '../../../db/models.js';
 import { BaseRepository } from '../../../core/BaseRepository.js';
 import {
@@ -105,7 +106,14 @@ export class ChequeService {
         numero,
         banco: String(b.banco || '').trim(),
         sucursal: String(b.sucursal || '').trim(),
-        cuit_librador: String(b.cuit_librador || '').trim(),
+        cuit_librador: (() => {
+          const raw = String(b.cuit_librador || '').trim();
+          if (!raw) return '';
+          const digits = soloDigitosDocumento(raw);
+          if (digits.length !== 11) throw new Error('El CUIT del librador debe tener 11 dígitos');
+          if (!esCuitCuilValido(digits)) throw new Error('El CUIT del librador no es válido: revisá el número');
+          return formatearCuitCuil(digits);
+        })(),
         librador_nombre: String(b.librador_nombre || '').trim(),
         fecha_emision: fechaEmision,
         fecha_pago: fechaPago,

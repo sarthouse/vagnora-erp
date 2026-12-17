@@ -4,6 +4,7 @@ import { ESTADOS_VENTA, ESTADOS_COMPRA, ESTADOS_PAGO, ESTADOS_COBRO, CLASES_DOCU
 import { MODELS } from '../../../db/models.js';
 import { applyListOptions } from '../../../routes/http.js';
 import { getJurisdiccionByProvincia } from '../../../../public/lib/jurisdicciones.js';
+import { soloDigitosDocumento, esCuitCuilValido, formatearCuitCuil } from '../../../../public/lib/ssotConstants.js';
 import { canonicalizeCondicionIva, normalizeRegimenIibb } from '../../afip/services/fiscalRules.js';
 
 class ContactoRepository extends BaseRepository {
@@ -14,6 +15,24 @@ class ContactoRepository extends BaseRepository {
 
 export const contactoRepo = new ContactoRepository();
 
+function normalizarDocumentoContacto(tipoDoc, raw) {
+  const texto = String(raw ?? '').trim();
+  if (!texto) return '';
+  const t = String(tipoDoc || 'CUIT').toUpperCase();
+  if (t === 'CUIT' || t === 'CUIL' || t === 'CDI') {
+    const d = soloDigitosDocumento(texto);
+    if (d.length !== 11) throw new Error('El CUIT/CUIL debe tener 11 dígitos');
+    if (!esCuitCuilValido(d)) throw new Error('El CUIT/CUIL no es válido: revisá el número');
+    return formatearCuitCuil(d);
+  }
+  if (t === 'DNI') {
+    const d = soloDigitosDocumento(texto);
+    if (d.length < 7 || d.length > 9) throw new Error('El DNI debe tener entre 7 y 9 dígitos');
+    return d;
+  }
+  return texto;
+}
+
 function normalizeContactoPayload(b, fallback = {}) {
   const rawProvincia = b.provincia !== undefined ? (b.provincia || '').trim() : (fallback.provincia || '');
   const rawJuris = b.jurisdiccion_codigo !== undefined ? (b.jurisdiccion_codigo || '').trim() : (fallback.jurisdiccion_codigo || '');
@@ -22,7 +41,10 @@ function normalizeContactoPayload(b, fallback = {}) {
     nombre: b.nombre !== undefined ? (b.nombre || '').trim() : fallback.nombre,
     razon_social: b.razon_social !== undefined ? (b.razon_social || '').trim() : (fallback.razon_social || ''),
     tipo_documento: b.tipo_documento !== undefined ? (b.tipo_documento || 'CUIT') : (fallback.tipo_documento || 'CUIT'),
-    cuit: b.cuit !== undefined ? (b.cuit || '').trim() : (fallback.cuit || ''),
+    cuit: normalizarDocumentoContacto(
+      b.tipo_documento !== undefined ? b.tipo_documento : (fallback.tipo_documento || 'CUIT'),
+      b.cuit !== undefined ? b.cuit : (fallback.cuit || ''),
+    ),
     condicion_iva: canonicalizeCondicionIva(b.condicion_iva !== undefined ? b.condicion_iva : (fallback.condicion_iva || 'Consumidor Final')),
     jurisdiccion_codigo: rawJuris || jurMatch?.codigo || '',
     iibb_numero: b.iibb_numero !== undefined ? (b.iibb_numero || '').trim() : (fallback.iibb_numero || ''),
@@ -86,6 +108,7 @@ export class ContactoService {
     ventaRepo = new BaseRepository({ model: MODELS.ventas }),
     cobroRepo = new BaseRepository({ model: MODELS.cobros }),
     remitoRepo = new BaseRepository({ model: MODELS.operaciones_stock }),
+    empleadoRepo = new BaseRepository({ model: MODELS.empleados }),
   } = {}) {
     this.contactoRepo = cRepo;
     this.compraRepo = compraRepo;
@@ -93,9 +116,18 @@ export class ContactoService {
     this.ventaRepo = ventaRepo;
     this.cobroRepo = cobroRepo;
     this.remitoRepo = remitoRepo;
+    this.empleadoRepo = empleadoRepo;
   }
 
-  listContactos({ es_proveedor, es_cliente, es_taller, search, include_subcontactos = false, pagination = null, customFields = null } = {}) {
+  /** Rol Empleado derivado: existe legajo vinculado al contacto. */
+  esEmpleadoDeContacto(contactoId) {
+    if (!contactoId) return null;
+    try {
+      return this.empleadoRepo.query().where('contacto_id', Number(contactoId)).first() || null;
+    } catch { return null; }
+  }
+
+  listContactos({ es_proveedor, es_cliente, es_taller, es_empleado, search, include_subcontactos = false, pagination = null, customFields = null } = {}) {
     let rows = this.contactoRepo.findAll();
     if (!include_subcontactos || include_subcontactos === '0' || include_subcontactos === false) {
       rows = rows.filter(c => !c.parent_id);
@@ -109,6 +141,15 @@ export class ContactoService {
     }
     if (Number(es_taller) === 1 || es_taller === true) {
       rows = rows.filter(c => Number(c.es_taller) === 1);
+    }
+    const empleadosPorContacto = new Map();
+    try {
+      for (const e of this.empleadoRepo.findAll()) {
+        if (e.contacto_id) empleadosPorContacto.set(Number(e.contacto_id), e);
+      }
+    } catch { /* sin legajos cargados */ }
+    if (Number(es_empleado) === 1 || es_empleado === true) {
+      rows = rows.filter(c => empleadosPorContacto.has(Number(c.id)));
     }
     if (search) {
       const q = String(search).toLowerCase();
@@ -140,6 +181,7 @@ export class ContactoService {
       const total_cobros = cobrosMap.get(id) || 0;
       return {
         ...c,
+        es_empleado: empleadosPorContacto.has(id) ? 1 : 0,
         parent_nombre: c.parent_id ? (byId.get(Number(c.parent_id)) || '') : '',
         total_compras,
         total_pagos,
@@ -177,10 +219,11 @@ export class ContactoService {
     for (const x of compras) if (x.estado === ESTADOS_COMPRA.CONFIRMADO) addMoneda(x.moneda, 'saldo_proveedor', Number(x.total || 0) * docSign(x));
     for (const x of pagos) if (x.estado === ESTADOS_PAGO.CONFIRMADO) addMoneda(x.moneda, 'saldo_proveedor', -Number(x.monto || 0));
 
+    const empleado = this.esEmpleadoDeContacto(c.id);
     const subcontactos = this.contactoRepo.findWhere({ parent_id: c.id });
     const parent = c.parent_id ? this.contactoRepo.findById(c.parent_id) : null;
     return {
-      contacto: c,
+      contacto: { ...c, es_empleado: empleado ? 1 : 0, empleado_id: empleado?.id || null, legajo: empleado?.legajo || '' },
       parent,
       subcontactos,
       compras,

@@ -343,7 +343,7 @@ test('Fase 6: specs de remito, liquidación, recibo, contrato, documento y certi
   const rem = extraerTextos(renderDocument(specRemito({
     operacion: {
       numero: 'REM-000001', fecha: '2026-12-15', tipo: 'recepcion', estado: 'Confirmada',
-      contacto_nombre: 'Proveedor SA', contacto_cuit: '30-70999888-1', origen_nombre: 'Depósito Central', destino_nombre: 'Depósito Central',
+      contacto_nombre: 'Proveedor SA', contacto_cuit: '30-70999888-5', origen_nombre: 'Depósito Central', destino_nombre: 'Depósito Central',
       motivo: 'Compra OC-000001', envio: 'Transporte propio', transportista_nombre: 'Transporte Sur',
       patente: 'AA123BB', bultos: 4, codigo_seguimiento: 'TRK-778', notas_internas: ['Entregar de mañana'],
     },
@@ -409,7 +409,7 @@ test('Fase 6: specs de remito, liquidación, recibo, contrato, documento y certi
   assert.ok(doc.some(x => x.text.includes('Se completaron los cortes')), 'contenido del documento');
 
   const cert = extraerTextos(renderDocument(specCertificado({
-    pago: { numero: 'OP 0001-00000003', fecha: '2026-12-15', estado: 'Confirmado', contacto_nombre: 'Proveedor SA', contacto_cuit: '30-70999888-1', contacto_condicion_iva: 'Responsable Inscripto', contacto_direccion: 'Calle 1', contacto_localidad: 'CABA' },
+    pago: { numero: 'OP 0001-00000003', fecha: '2026-12-15', estado: 'Confirmado', contacto_nombre: 'Proveedor SA', contacto_cuit: '30-70999888-5', contacto_condicion_iva: 'Responsable Inscripto', contacto_direccion: 'Calle 1', contacto_localidad: 'CABA' },
     retencion: { nombre: 'Ganancias', numero_certificado: '300712345678901234', jurisdiccion_codigo: '901', codigo_regimen: '123', base_imponible: 100000, alicuota: 2, monto: 2000 },
   }, EMP), EMP));
   const hayCert = (t) => cert.some(x => x.text.includes(t));

@@ -194,7 +194,7 @@ test('Mercado Libre: importar publicaciones, polling órdenes con billing_info, 
         assert.equal(init.headers?.['x-version'], '2');
         return new Response(JSON.stringify({
           billing_info: {
-            identification: { type: 'CUIT', number: '20301112223' },
+            identification: { type: 'CUIT', number: '20301112220' },
             additional_info: [
               { type: 'TAXPAYER_TYPE_ID', value: 'IVA_RESPONSABLE_INSCRIPTO' },
               { type: 'BUSINESS_NAME', value: 'Zapatería Compradora SA' },
@@ -345,7 +345,7 @@ test('Mercado Libre: la importación numera las ventas en orden cronológico, no
       if (u.includes('/billing_info')) {
         return new Response(JSON.stringify({
           billing_info: {
-            identification: { type: 'CUIT', number: '20301112223' },
+            identification: { type: 'CUIT', number: '20301112220' },
             additional_info: [
               { type: 'TAXPAYER_TYPE_ID', value: 'IVA_RESPONSABLE_INSCRIPTO' },
               { type: 'BUSINESS_NAME', value: 'Zapatería Compradora SA' },
@@ -424,7 +424,7 @@ function setupMeliCorteFixture() {
   });
   const billingInfo = {
     billing_info: {
-      identification: { type: 'CUIT', number: '20301112223' },
+      identification: { type: 'CUIT', number: '20301112220' },
       additional_info: [
         { type: 'TAXPAYER_TYPE_ID', value: 'IVA_RESPONSABLE_INSCRIPTO' },
         { type: 'BUSINESS_NAME', value: 'Zapatería Compradora SA' },

@@ -3,6 +3,7 @@ import { MODELS } from '../../../db/models.js';
 import { ESTADOS_OP_STOCK, REFERENCIAS_TIPO, TIPOS_OPERACION_STOCK } from '../../../core/stateMachine.js';
 import { sanitizeRichHtml } from '../../../core/sanitize.js';
 import { getJurisdiccionByProvincia } from '../../../../public/lib/jurisdicciones.js';
+import { esCuitCuilValido, formatearCuitCuil } from '../../../../public/lib/ssotConstants.js';
 import { canonicalizeCondicionIva, normalizeRegimenIibb } from '../../afip/services/fiscalRules.js';
 import { createContacto, updateContacto } from '../../contactos/services/contactoService.js';
 import { createPlantilla, updatePlantilla, updateProducto } from '../../inventario/services/productoService.js';
@@ -260,8 +261,13 @@ export function importContactos(rows, defaults = {}, { dryRun = false } = {}) {
           const tipoDoc = sanitizeCsvText(r.tipo_documento || 'CUIT', 'tipo_documento') || 'CUIT';
           const cuitRaw = sanitizeCsvText(r.cuit || '', 'cuit');
           const cuitDigits = cuitRaw.replace(/\D+/g, '');
-          if ((tipoDoc === 'CUIT' || tipoDoc === 'CUIL') && cuitDigits && cuitDigits.length !== 11) {
-            throw new Error(`CUIT/CUIL inválido (${cuitRaw}): debe tener 11 dígitos`);
+          if ((tipoDoc === 'CUIT' || tipoDoc === 'CUIL') && cuitDigits) {
+            if (cuitDigits.length !== 11) {
+              throw new Error(`CUIT/CUIL inválido (${cuitRaw}): debe tener 11 dígitos`);
+            }
+            if (!esCuitCuilValido(cuitDigits)) {
+              throw new Error(`CUIT/CUIL inválido (${cuitRaw}): dígito verificador incorrecto`);
+            }
           }
           const emailNorm = sanitizeCsvText(r.email || '', 'email').toLowerCase();
           const rawProvincia = sanitizeCsvText(r.provincia || '', 'provincia');
@@ -274,7 +280,7 @@ export function importContactos(rows, defaults = {}, { dryRun = false } = {}) {
             nombre,
             razon_social: sanitizeCsvText(r.razon_social || '', 'razon_social'),
             tipo_documento: tipoDoc,
-            cuit: cuitRaw,
+            cuit: (tipoDoc === 'CUIT' || tipoDoc === 'CUIL') && cuitDigits ? formatearCuitCuil(cuitDigits) : cuitRaw,
             condicion_iva: canonicalizeCondicionIva(sanitizeCsvText(r.condicion_iva || 'Consumidor Final', 'condicion_iva')),
             jurisdiccion_codigo,
             iibb_numero: sanitizeCsvText(r.iibb_numero || '', 'iibb_numero'),

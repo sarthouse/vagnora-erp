@@ -764,7 +764,7 @@ test('Mercado Pago: factura mensual de servicio cancela la transitoria y deja IV
     const res = svc.cargarFacturaMensualServicio({
       concepto: 'mp_comisiones',
       proveedor_nombre: 'Mercado Pago Test SA',
-      proveedor_cuit: '30-12345678-9',
+      proveedor_cuit: '30-12345678-1',
       fecha: '2026-11-30',
       numero: 'FA-A 0001-00000100',
       periodo: '2026-11',

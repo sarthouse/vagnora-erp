@@ -180,14 +180,14 @@ describe('ConfigService — Múltiples CAIs por Punto de Venta y Comprobante', (
         total: 1210,
       },
       lineas: [{ descripcion: 'Producto A', cantidad: 1, precio_unitario: 1000, subtotal: 1000 }],
-    }, { razon_social: 'Vagnora SA', cuit: '30-12345678-9' }), { razon_social: 'Vagnora SA', cuit: '30-12345678-9' });
+    }, { razon_social: 'Vagnora SA', cuit: '30-12345678-1' }), { razon_social: 'Vagnora SA', cuit: '30-12345678-1' });
     assert.ok(Buffer.isBuffer(pdfVenta));
     assert.ok(pdfVenta.toString('latin1').includes('71234567890123'));
 
     const pdfRemito = renderDocument(specRemito({
       operacion: { numero: '0001-00000010', fecha: '2026-12-03', tipo: 'entrega', cai: '79876543210987', cai_vto: '2027-12-31', estado: 'Confirmado' },
       lineas: [{ descripcion: 'Insumo X', cantidad: 5, udm: 'u.' }],
-    }, { razon_social: 'Vagnora SA', cuit: '30-12345678-9' }), { razon_social: 'Vagnora SA', cuit: '30-12345678-9' });
+    }, { razon_social: 'Vagnora SA', cuit: '30-12345678-1' }), { razon_social: 'Vagnora SA', cuit: '30-12345678-1' });
     assert.ok(Buffer.isBuffer(pdfRemito));
     assert.ok(pdfRemito.toString('latin1').includes('79876543210987'));
   });

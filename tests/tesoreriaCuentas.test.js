@@ -328,7 +328,7 @@ test('Fase 4 snapshot: la venta confirmada congela snapshot_json', (t) => {
   t.after(() => cleanupDb());
 
   runWithDatabase(TEST_DB, () => {
-    const cliId = contactoSvc.createContacto({ nombre: 'Cliente Snapshot', cuit: '20-11111111-9', es_cliente: 1 });
+    const cliId = contactoSvc.createContacto({ nombre: 'Cliente Snapshot', cuit: '20-11111111-2', es_cliente: 1 });
     const ventaId = ventaSvc.createVenta({
       contacto_id: cliId,
       caracter: 'interno',

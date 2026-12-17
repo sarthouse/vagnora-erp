@@ -20,8 +20,8 @@ import { withIsolatedDb } from './helpers/isolatedDb.js';
 
 test('Abastecimiento Retail (Venta) genera Orden de Compra en Borrador y conversión a Factura de Compra', () => {
   withIsolatedDb(() => {
-    const provId = contactoSvc.createContacto({ nombre: 'Proveedor Retail SA', cuit: '30-74444444-9', es_proveedor: 1 });
-    const cliId = contactoSvc.createContacto({ nombre: 'Cliente Retail SA', cuit: '30-75555555-9', es_cliente: 1 });
+    const provId = contactoSvc.createContacto({ nombre: 'Proveedor Retail SA', cuit: '30-74444444-2', es_proveedor: 1 });
+    const cliId = contactoSvc.createContacto({ nombre: 'Cliente Retail SA', cuit: '30-75555555-6', es_cliente: 1 });
 
     const pltId = prodSvc.createPlantilla({
       nombre: 'Cordón Importado',
@@ -77,7 +77,7 @@ test('Abastecimiento Retail (Venta) genera Orden de Compra en Borrador y convers
 
 test('Abastecimiento Producción genera Orden de Compra en Borrador sin ensuciar Compras fiscales', () => {
   withIsolatedDb(() => {
-    const provId = contactoSvc.createContacto({ nombre: 'Proveedor Cuero SA', cuit: '30-76666666-9', es_proveedor: 1 });
+    const provId = contactoSvc.createContacto({ nombre: 'Proveedor Cuero SA', cuit: '30-76666667-8', es_proveedor: 1 });
     const insPltId = prodSvc.createPlantilla({
       nombre: 'Cuero Vacuno OC',
       codigo: 'CUERO-OC',
@@ -131,7 +131,7 @@ test('Abastecimiento Producción genera Orden de Compra en Borrador sin ensuciar
 
 test('Fase 3 declarativo: snapshot al confirmar compra y al enviar orden de compra', () => {
   withIsolatedDb(() => {
-    const provId = contactoSvc.createContacto({ nombre: 'Proveedor Snapshot SA', cuit: '30-72222222-7', es_proveedor: 1, telefono: '11-5555-0000', email: 'prov@example.com' });
+    const provId = contactoSvc.createContacto({ nombre: 'Proveedor Snapshot SA', cuit: '30-72222222-5', es_proveedor: 1, telefono: '11-5555-0000', email: 'prov@example.com' });
     const pltId = prodSvc.createPlantilla({
       nombre: 'Suela Snapshot',
       codigo: 'SUE-9',
@@ -178,7 +178,7 @@ test('Fase 3 declarativo: snapshot al confirmar compra y al enviar orden de comp
 
 test('Fase 6 snapshot: operación confirmada y liquidación confirmada congelan snapshot_json', () => {
   withIsolatedDb(() => {
-    const provId = contactoSvc.createContacto({ nombre: 'Proveedor Op SA', cuit: '30-73333333-3', es_proveedor: 1 });
+    const provId = contactoSvc.createContacto({ nombre: 'Proveedor Op SA', cuit: '30-73333333-9', es_proveedor: 1 });
     const pltId = prodSvc.createPlantilla({
       nombre: 'Suela Op',
       codigo: 'SUE-OP',

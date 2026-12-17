@@ -26,8 +26,8 @@ test('Importación CSV atómica: rollback completo si falla una fila y stock ini
     const beforeContactos = contactoRepo.query().count();
     assert.throws(
       () => importSvc.importContactos([
-        { nombre: 'Cliente Válido SA', cuit: '30-71111111-9', es_cliente: '1' },
-        { nombre: '', cuit: '20-12345678-9' }, // falta nombre -> debe revertir todo
+        { nombre: 'Cliente Válido SA', cuit: '30-71111111-1', es_cliente: '1' },
+        { nombre: '', cuit: '20-12345678-6' }, // falta nombre -> debe revertir todo
       ]),
       /Importación abortada.*Fila 2.*nombre/i,
     );
@@ -84,11 +84,11 @@ test('JSON Exchange: rollback atómico, sanitización HTML y round-trip de Plan 
     assert.equal(hija.padre_id, padre.id);
 
     jsonExSvc.importEntityJson('contactos', {
-      items: [{ nombre: 'Contacto RoundTrip', cuit: '30-79999999-1', es_cliente: 1 }],
+      items: [{ nombre: 'Contacto RoundTrip', cuit: '30-79999999-0', es_cliente: 1 }],
     });
     // Re-importar mismo CUIT sin guiones debe actualizar (idempotencia), no duplicar
     const rtUpd = jsonExSvc.importEntityJson('contactos', {
-      items: [{ nombre: 'Contacto RoundTrip Editado', cuit: '30799999991', es_cliente: 1 }],
+      items: [{ nombre: 'Contacto RoundTrip Editado', cuit: '30799999990', es_cliente: 1 }],
     });
     assert.equal(rtUpd.updated, 1);
     assert.equal(rtUpd.created, 0);
@@ -99,7 +99,7 @@ test('QueryBuilder: whitelisting de columnas contra MODELS y validación estrict
   const memDb = new DatabaseSync(':memory:');
   memDb.exec('CREATE TABLE contactos (id INTEGER PRIMARY KEY, nombre TEXT, cuit TEXT);');
   const qb = new QueryBuilder(memDb, 'contactos', null, MODELS.contactos);
-  qb.insert({ nombre: 'Test', cuit: '20-12345678-9' });
+  qb.insert({ nombre: 'Test', cuit: '20-12345678-6' });
 
   assert.equal(qb.where('nombre', 'Test').orderBy('id', 'DESC').count(), 1);
   assert.throws(() => new QueryBuilder(memDb, 'contactos', null, MODELS.contactos).where('columna_inexistente', 'x'), /Columna no permitida/);
@@ -112,8 +112,8 @@ test('Import/Exchange endurecido: dryRun con rollback, CSV Formula Injection, de
 
     // 1. dryRun en importContactos: acumula errores y revierte todo
     const dryRes = importSvc.importContactos([
-      { nombre: 'Contacto DryRun Válido', cuit: '30-71111111-9', provincia: 'Córdoba', es_cliente: '1' },
-      { nombre: '=CMD("calc")', cuit: '30-71111112-9' }, // CSV Formula Injection
+      { nombre: 'Contacto DryRun Válido', cuit: '30-71111111-1', provincia: 'Córdoba', es_cliente: '1' },
+      { nombre: '=CMD("calc")', cuit: '30-71111113-8' }, // CSV Formula Injection
       { nombre: '', cuit: '20-123' }, // falta nombre
     ], {}, { dryRun: true });
     assert.equal(dryRes.dryRun, true);
@@ -123,7 +123,7 @@ test('Import/Exchange endurecido: dryRun con rollback, CSV Formula Injection, de
 
     // 2. Normalización regional AR (jurisdicción por provincia + decimales 1.250,50) + batching de stock inicial
     const realContacto = importSvc.importContactos([
-      { nombre: 'Cliente Córdoba SA', cuit: '30-71111111-9', provincia: 'Córdoba', es_cliente: '1' },
+      { nombre: 'Cliente Córdoba SA', cuit: '30-71111111-1', provincia: 'Córdoba', es_cliente: '1' },
     ]);
     assert.equal(realContacto.created, 1);
     const cli = contactoRepo.query().where('nombre', 'Cliente Córdoba SA').get();
@@ -204,8 +204,8 @@ test('Importación CSV de recetas (etapas + insumos) y plantilla guía JSON de r
 test('Importación de productos (CSV y JSON) carga y exporta líneas de proveedores (producto_proveedores)', () => {
   withIsolatedDb(() => {
     importSvc.importContactos([
-      { nombre: 'Curtiembre Alfa', cuit: '30-70000001-9', es_proveedor: '1' },
-      { nombre: 'Curtiembre Beta', cuit: '30-70000002-7', es_proveedor: '1' },
+      { nombre: 'Curtiembre Alfa', cuit: '30-70000001-6', es_proveedor: '1' },
+      { nombre: 'Curtiembre Beta', cuit: '30-70000002-4', es_proveedor: '1' },
     ]);
 
     // 1. CSV: crea plantilla y línea en producto_proveedores
@@ -275,8 +275,8 @@ test('SSOT getJurisdiccionByProvincia: resuelve CABA, alias, tildes, código y l
 
   withIsolatedDb(() => {
     const csvRes = importSvc.importContactos([
-      { nombre: 'Contacto CABA CSV', cuit: '30-71234561-9', provincia: 'CABA', es_cliente: '1' },
-      { nombre: 'Contacto Letra CSV', cuit: '30-71234562-7', provincia: 'X', es_cliente: '1' },
+      { nombre: 'Contacto CABA CSV', cuit: '30-71234561-2', provincia: 'CABA', es_cliente: '1' },
+      { nombre: 'Contacto Letra CSV', cuit: '30-71234562-0', provincia: 'X', es_cliente: '1' },
     ]);
     assert.equal(csvRes.created, 2);
     const c1 = contactoRepo.query().where('nombre', 'Contacto CABA CSV').get();
@@ -287,7 +287,7 @@ test('SSOT getJurisdiccionByProvincia: resuelve CABA, alias, tildes, código y l
     assert.equal(c2.jurisdiccion_codigo, '904');
 
     const jsonRes = jsonExSvc.importEntityJson('contactos', [
-      { nombre: 'Contacto CABA JSON', cuit: '30-71234563-5', provincia: 'caba', es_proveedor: 1 },
+      { nombre: 'Contacto CABA JSON', cuit: '30-71234563-9', provincia: 'caba', es_proveedor: 1 },
     ]);
     assert.equal(jsonRes.created, 1);
     const c3 = contactoRepo.query().where('nombre', 'Contacto CABA JSON').get();
@@ -301,7 +301,7 @@ test('Contactos Empresa + Subcontactos: importación CSV en 2 pasadas y round-tr
     // 1. CSV: subcontacto aparece antes que la empresa padre en el archivo
     const csvRes = importSvc.importContactos([
       { nombre: 'María Facturación', contacto_padre: 'Empresa Matriz SRL', tipo_contacto: 'facturacion', sector: 'Administración', email: 'fact@matriz.com', es_proveedor: '1' },
-      { nombre: 'Empresa Matriz SRL', cuit: '30-75555555-9', condicion_iva: 'RI', iibb_numero: '901-777888-9', regimen_iibb: 'CM', categoria: 'Insumos / Productos', provincia: 'CABA', banco: 'Galicia', cbu_cvu: '0070012345678901234567', alias: 'MATRIZ.GALICIA', observaciones: 'Cuenta principal', es_proveedor: '1' },
+      { nombre: 'Empresa Matriz SRL', cuit: '30-75555555-6', condicion_iva: 'RI', iibb_numero: '901-777888-9', regimen_iibb: 'CM', categoria: 'Insumos / Productos', provincia: 'CABA', banco: 'Galicia', cbu_cvu: '0070012345678901234567', alias: 'MATRIZ.GALICIA', observaciones: 'Cuenta principal', es_proveedor: '1' },
     ]);
     assert.equal(csvRes.created, 2);
 
@@ -331,7 +331,7 @@ test('Contactos Empresa + Subcontactos: importación CSV en 2 pasadas y round-tr
     assert.equal(expPadre.observaciones, 'Cuenta principal');
 
     const jsonMono = jsonExSvc.importEntityJson('contactos', [
-      { nombre: 'Taller Mono JSON', cuit: '20-30111222-3', condicion_iva: 'Monotributista', iibb_numero: '902-111222-3', regimen_iibb: 'Contribuyente Local', es_taller: 1 },
+      { nombre: 'Taller Mono JSON', cuit: '20-30111222-0', condicion_iva: 'Monotributista', iibb_numero: '902-111222-3', regimen_iibb: 'Contribuyente Local', es_taller: 1 },
     ]);
     assert.equal(jsonMono.created, 1);
     const monoRec = contactoRepo.query().where('nombre', 'Taller Mono JSON').get();

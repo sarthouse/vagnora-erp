@@ -50,7 +50,7 @@ test('Nómina Argentina: topes previsionales, devengamiento por sector, TXT LSD 
       legajo: '001',
       apellido: 'Pérez',
       nombre: 'Juan',
-      cuil: '20301112223',
+      cuil: '20301112220',
       fecha_ingreso: '2022-03-01',
       puesto: 'Cortador',
       sector: 'Producción',
@@ -61,7 +61,7 @@ test('Nómina Argentina: topes previsionales, devengamiento por sector, TXT LSD 
       legajo: '002',
       apellido: 'Gómez',
       nombre: 'Ana',
-      cuil: '27312223334',
+      cuil: '27312223339',
       fecha_ingreso: '2021-01-15',
       puesto: 'Gerente Admin',
       sector: 'Administración',
@@ -138,7 +138,7 @@ test('Nómina Argentina: topes previsionales, devengamiento por sector, TXT LSD 
 
     // Recibos PDF LCT Art. 140: Hoja 1 ORIGINAL, Hoja 2 DUPLICADO
     assert.ok(numeroALetrasPesos(1250.5).includes('mil doscientos cincuenta con 50/100'));
-    const pdfBuf = renderDocument(specRecibos(det, { razon_social: 'Vagnora SRL', cuit: '30-71111111-9' }, { reciboId: det.recibos[0].id, params: nominaSvc.getParametrosPrevisionales() }), { razon_social: 'Vagnora SRL', cuit: '30-71111111-9' });
+    const pdfBuf = renderDocument(specRecibos(det, { razon_social: 'Vagnora SRL', cuit: '30-71111111-1' }, { reciboId: det.recibos[0].id, params: nominaSvc.getParametrosPrevisionales() }), { razon_social: 'Vagnora SRL', cuit: '30-71111111-1' });
     assert.ok(Buffer.isBuffer(pdfBuf) && pdfBuf.subarray(0, 5).toString('utf8') === '%PDF-');
     const pdfStr = pdfBuf.toString('latin1');
     assert.ok(pdfStr.includes('(ORIGINAL) Tj') && pdfStr.includes('(DUPLICADO) Tj'), 'Debe incluir ORIGINAL en hoja 1 y DUPLICADO en hoja 2');
@@ -160,7 +160,7 @@ test('RRHH: detalle de empleado, ausencias sin goce descontadas automáticamente
       legajo: 'RRHH-1',
       nombre: 'Laura',
       apellido: 'Méndez',
-      cuil: '27-30111222-4',
+      cuil: '27-30111222-5',
       sueldo_basico: 600000,
       observaciones: 'Turno mañana',
       notas: 'Excelente asistencia previa',
@@ -170,7 +170,7 @@ test('RRHH: detalle de empleado, ausencias sin goce descontadas automáticamente
       legajo: 'RRHH-2',
       nombre: 'Pedro',
       apellido: 'Sosa',
-      cuil: '20-31222333-5',
+      cuil: '20-31222333-4',
       sueldo_basico: 500000,
       activo: 1,
     });
@@ -392,7 +392,7 @@ test('Nómina: anulación genera contra-asiento contable y recibos calculan nove
       legajo: 'NOV-001',
       nombre: 'María',
       apellido: 'López',
-      cuil: '27-31555666-4',
+      cuil: '27-31555666-5',
       sueldo_basico: 800000,
       activo: 1,
     });
@@ -436,7 +436,7 @@ test('Producción: ingreso parcial y CRUD de pedidoService con cálculo de pendi
   await withIsolatedDb(() => {
     const dep = ubicacionRepo.query().where('codigo', 'DEP-CENTRAL').get()
       || ubicacionRepo.query().where('tipo', 'interna').get();
-    const cliId = contactoSvc.createContacto({ nombre: 'Zapatería Sur', cuit: '30-79999888-7', es_cliente: 1 });
+    const cliId = contactoSvc.createContacto({ nombre: 'Zapatería Sur', cuit: '30-79999888-9', es_cliente: 1 });
     const ptPltId = prodSvc.createPlantilla({ nombre: 'Zapatilla Runner', codigo: 'ZAP-RUN', tipo: 'almacenable' });
     const ptProd = productoRepo.query().where('plantilla_id', ptPltId).get();
 
@@ -547,5 +547,25 @@ test('WooCommerce extendido: exportarProductoAWoo, importarClientes/Cupones/Envi
     } finally {
       globalThis.fetch = origFetch;
     }
+  });
+});
+
+test('Legajo: sueldo con formato argentino, códigos AFIP normalizados y CBU de 22 dígitos', async () => {
+  await withIsolatedDb(async () => {
+    const empRepo = new BaseRepository({ model: MODELS.empleados });
+    const id = nominaSvc.createEmpleado({
+      nombre: 'Formato', apellido: 'Ar', cuil: '27-30123456-8',
+      fecha_ingreso: '2026-01-15', sector: 'Administración', puesto: 'Administrativa',
+      sueldo_basico: '1.234,56', modalidad_contrato_afip: '8', situacion_revista_afip: '1',
+      cbu: '2850590940090418138012',
+    });
+    const emp = empRepo.findById(id);
+    assert.equal(Number(emp.sueldo_basico), 1234.56);
+    assert.equal(emp.modalidad_contrato_afip, '008');
+    assert.equal(emp.situacion_revista_afip, '01');
+
+    assert.throws(() => nominaSvc.updateEmpleado(id, { modalidad_contrato_afip: 'ABC' }), /modalidad de contratación/i);
+    assert.throws(() => nominaSvc.updateEmpleado(id, { situacion_revista_afip: '123' }), /situación de revista/i);
+    assert.throws(() => nominaSvc.updateEmpleado(id, { cbu: '12345' }), /22 dígitos/);
   });
 });

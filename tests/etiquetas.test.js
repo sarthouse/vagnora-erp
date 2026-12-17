@@ -68,7 +68,7 @@ test('Etiquetas: CRUD de plantillas con aislamiento multiempresa y resolución p
     const emp2Id = empresaRepo.create({
       nombre: 'Sucursal Sur',
       razon_social: 'Sucursal Sur SRL',
-      cuit: '30744444449',
+      cuit: '30744444442',
       condicion_iva: 'responsable_inscripto',
       activa: 1,
     });

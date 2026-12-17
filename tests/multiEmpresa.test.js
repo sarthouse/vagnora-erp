@@ -31,7 +31,7 @@ function makeMockResponse(body, status = 200) {
   };
 }
 
-function createEmpresaExtra(nombre = 'Empresa Secundaria', cuit = '30711111119') {
+function createEmpresaExtra(nombre = 'Empresa Secundaria', cuit = '30711111111') {
   const id = empresaRepo.create({
     nombre,
     razon_social: nombre,
@@ -153,7 +153,7 @@ test('Aislamiento multiempresa en recetas, tareas, woo_config, woo_pedidos y mel
 
 test('Stock por empresa via v_producto_stock_empresa en listProductos y getPlantillaById', async () => {
   await withIsolatedDb(() => {
-    const emp2 = createEmpresaExtra('Empresa Dos', '30722222229');
+    const emp2 = createEmpresaExtra('Empresa Dos', '30722222225');
 
     const pltId = runWithEmpresa(1, () => prodSvc.createPlantilla({
       nombre: 'Filtro Aceite',
@@ -273,7 +273,7 @@ test('Polling WooCommerce y MeLi ejecuta todas las tiendas activas de la empresa
 
 test('Aislamiento multiempresa en stock_quants y constraints UNIQUE compuestas (pedidos, ordenes_produccion, empleados)', async () => {
   await withIsolatedDb(async () => {
-    const emp2 = createEmpresaExtra('Empresa Dos', '30722222229');
+    const emp2 = createEmpresaExtra('Empresa Dos', '30722222225');
 
     let prodId;
     let ubicId;
@@ -326,7 +326,7 @@ test('Aislamiento multiempresa en stock_quants y constraints UNIQUE compuestas (
 
 test('Aislamiento multiempresa: empresa_id inyectado en create/update no cruza de empresa', async () => {
   await withIsolatedDb(async () => {
-    const emp2 = createEmpresaExtra('Empresa Secundaria B', '30722222229');
+    const emp2 = createEmpresaExtra('Empresa Secundaria B', '30722222225');
 
     const tareaId = runWithEmpresa(1, () => {
       const id = tareaRepo.create({

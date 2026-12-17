@@ -41,7 +41,7 @@ test('Asientos: Cobros/Pagos numeran por la secuencia asiento igual que Ventas/C
 test('Asientos: un cobro real deja su asiento numerado por secuencia', async () => {
   await withIsolatedDb(() => {
     const cuentaId = cuentaRepo.create({ nombre: 'Billetera Secuencia', tipo: 'billetera' });
-    const cliId = contactoRepo.create({ nombre: 'Cliente Secuencia', es_cliente: 1, cuit: '20301112227', condicion_iva: 'Consumidor Final' });
+    const cliId = contactoRepo.create({ nombre: 'Cliente Secuencia', es_cliente: 1, cuit: '20301112220', condicion_iva: 'Consumidor Final' });
     const ventaId = ventaRepo.create({
       fecha: '2026-12-01',
       numero: 'FX 0001-00000901',
@@ -78,7 +78,7 @@ test('Límite de crédito: bloquea la venta que supera el saldo permitido', asyn
     const cliId = contactoRepo.create({
       nombre: 'Cliente Credito',
       es_cliente: 1,
-      cuit: '20301112228',
+      cuit: '20301112220',
       condicion_iva: 'Consumidor Final',
       limite_credito: 10000,
     });

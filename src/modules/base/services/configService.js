@@ -3,6 +3,7 @@ import { getActiveEmpresaId } from '../../../core/empresaContext.js';
 import { encryptSecret } from '../../../core/cryptoVault.js';
 import { MODELS } from '../../../db/models.js';
 import { ESTADOS_VENTA, CARACTERES_DOCUMENTO, TIPOS_DIARIO, TIPOS_IMPUESTO, DOMINIOS_COMERCIALES } from '../../../core/stateMachine.js';
+import { soloDigitosDocumento, esCuitCuilValido, formatearCuitCuil } from '../../../../public/lib/ssotConstants.js';
 
 export const secuenciaRepo = new BaseRepository({ model: MODELS.secuencias });
 export const tipoComprobanteRepo = new BaseRepository({ model: MODELS.tipos_comprobante });
@@ -56,7 +57,14 @@ function buildEmpresaPayload(b, cur = {}) {
   return {
     razon_social: b.razon_social ?? cur.razon_social ?? '',
     nombre_fantasia: b.nombre_fantasia ?? cur.nombre_fantasia ?? '',
-    cuit: b.cuit ?? cur.cuit ?? '',
+    cuit: (() => {
+      const rawCuit = String(b.cuit ?? cur.cuit ?? '').trim();
+      if (!rawCuit) return '';
+      const digits = soloDigitosDocumento(rawCuit);
+      if (digits.length !== 11) throw new Error('El CUIT de la empresa debe tener 11 dígitos');
+      if (!esCuitCuilValido(digits)) throw new Error('El CUIT de la empresa no es válido: revisá el número');
+      return formatearCuitCuil(digits);
+    })(),
     condicion_iva: b.condicion_iva ?? cur.condicion_iva ?? 'Responsable Inscripto',
     monotributo_categoria: b.monotributo_categoria !== undefined ? String(b.monotributo_categoria || '').trim().toUpperCase() : (cur.monotributo_categoria || ''),
     monotributo_limite_anual: b.monotributo_limite_anual !== undefined ? Math.max(0, Number(b.monotributo_limite_anual) || 0) : (cur.monotributo_limite_anual ?? 0),

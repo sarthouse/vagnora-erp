@@ -42,7 +42,7 @@ test('tipos_comprobante CRUD y secuencias independientes por code (FA-A vs FA-B 
 
     // Secuencias independientes por code: emitir FA-A #1 no incrementa FA-B ni FCE-A ni NC-A ni ND-A
     configSvc.updateEmpresaConfig({ condicion_iva: 'Responsable Inscripto' });
-    const cliRi = contactoSvc.createContacto({ nombre: 'Cliente RI SA', cuit: '30-71111111-9', condicion_iva: 'Responsable Inscripto', es_cliente: 1 });
+    const cliRi = contactoSvc.createContacto({ nombre: 'Cliente RI SA', cuit: '30-71111111-1', condicion_iva: 'Responsable Inscripto', es_cliente: 1 });
     const cliCf = contactoSvc.createContacto({ nombre: 'Consumidor Final', condicion_iva: 'Consumidor Final', es_cliente: 1 });
 
     const pltRes = prodSvc.createPlantilla({
@@ -92,7 +92,7 @@ test('tipos_comprobante CRUD y secuencias independientes por code (FA-A vs FA-B 
 test('NC por devolución mueve stock e imputa saldo; NC por bonificación no mueve stock; ND por intereses incrementa saldo sin stock', () => {
   withIsolatedDb(() => {
     configSvc.updateEmpresaConfig({ condicion_iva: 'Responsable Inscripto' });
-    const cliRi = contactoSvc.createContacto({ nombre: 'Cliente Notas SRL', cuit: '30-72222222-7', condicion_iva: 'Responsable Inscripto', es_cliente: 1 });
+    const cliRi = contactoSvc.createContacto({ nombre: 'Cliente Notas SRL', cuit: '30-72222222-5', condicion_iva: 'Responsable Inscripto', es_cliente: 1 });
     const pltRes = prodSvc.createPlantilla({
       nombre: 'Bota Cuero',
       codigo: 'BOT-NC',

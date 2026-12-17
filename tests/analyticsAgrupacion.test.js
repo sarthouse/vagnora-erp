@@ -169,7 +169,7 @@ test('Monotributo: el control suma solo facturas fiscales confirmadas del año (
       monotributo_categoria: 'H',
       monotributo_limite_anual: 100000,
     });
-    const cliId = contactoRepo.create({ nombre: 'Cliente Fiscal', es_cliente: 1, cuit: '20301112226', condicion_iva: 'Consumidor Final' });
+    const cliId = contactoRepo.create({ nombre: 'Cliente Fiscal', es_cliente: 1, cuit: '20301112220', condicion_iva: 'Consumidor Final' });
     let seq = 0;
     const crearVenta = (extra) => ventaRepo.create({
       fecha: '2026-03-01',

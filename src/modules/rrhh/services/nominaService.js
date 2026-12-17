@@ -14,6 +14,7 @@ import {
   TIPOS_AUSENCIA,
 } from '../../../core/stateMachine.js';
 import { domainBus } from '../../../core/eventBus.js';
+import { soloDigitosDocumento, esCuitCuilValido, formatearCuitCuil, parseMontoAr } from '../../../../public/lib/ssotConstants.js';
 import { getActiveEmpresaId } from '../../../core/empresaContext.js';
 import { MODELS } from '../../../db/models.js';
 import { defaultAsientoService } from '../../contabilidad/services/asientoService.js';
@@ -78,12 +79,20 @@ function ensureCuenta(codigo, def) {
 }
 
 function formatCuil(raw) {
-  const digits = String(raw || '').replace(/\D+/g, '');
-  if (!digits) return '';
-  if (digits.length === 11) {
-    return `${digits.slice(0, 2)}-${digits.slice(2, 10)}-${digits.slice(10)}`;
-  }
-  return String(raw || '').trim();
+  const texto = String(raw || '').trim();
+  if (!texto) return '';
+  const digits = soloDigitosDocumento(texto);
+  if (digits.length !== 11) throw new Error('El CUIL debe tener 11 dígitos');
+  if (!esCuitCuilValido(digits)) throw new Error('El CUIL no es válido: revisá el número');
+  return formatearCuitCuil(digits);
+}
+
+function normalizarCodigoAfip(raw, { pad = 3, defecto = '', nombre = 'El código' } = {}) {
+  const texto = String(raw ?? '').trim();
+  if (!texto) return defecto;
+  const digits = soloDigitosDocumento(texto);
+  if (!digits || digits.length > pad) throw new Error(`${nombre} debe ser un código numérico de hasta ${pad} dígitos`);
+  return digits.padStart(pad, '0');
 }
 
 function validateCbu(raw) {
@@ -285,8 +294,8 @@ export class NominaService {
     apellido: String(b.apellido || '').trim(),
     fecha_ingreso: b.fecha_ingreso || new Date().toISOString().slice(0, 10),
     fecha_egreso: b.fecha_egreso || '',
-    modalidad_contrato_afip: String(b.modalidad_contrato_afip || '008').trim(),
-    situacion_revista_afip: String(b.situacion_revista_afip || '01').trim(),
+    modalidad_contrato_afip: normalizarCodigoAfip(b.modalidad_contrato_afip, { pad: 3, defecto: '008', nombre: 'La modalidad de contratación' }),
+    situacion_revista_afip: normalizarCodigoAfip(b.situacion_revista_afip, { pad: 2, defecto: '01', nombre: 'La situación de revista' }),
     condicion_afip: String(b.condicion_afip || '01').trim(),
     actividad_afip: String(b.actividad_afip || '049').trim(),
     obra_social_codigo: String(b.obra_social_codigo || '104309').trim(),
@@ -300,7 +309,7 @@ export class NominaService {
     sector: b.sector || 'Producción',
     obra_social_adherentes: Math.max(0, Math.round(Number(b.obra_social_adherentes || 0))),
     cbu: validateCbu(b.cbu),
-    sueldo_basico: Math.max(0, Number(b.sueldo_basico || 0)),
+    sueldo_basico: Math.max(0, parseMontoAr(b.sueldo_basico)),
     cuenta_sueldos_id: b.cuenta_sueldos_id ? Number(b.cuenta_sueldos_id) : null,
     observaciones: String(b.observaciones || '').trim(),
     notas: String(b.notas || '').trim(),
@@ -350,7 +359,13 @@ export class NominaService {
   if (b.cuil !== undefined) patch.cuil = formatCuil(b.cuil);
   if (b.cbu !== undefined) patch.cbu = validateCbu(b.cbu);
   if (b.obra_social_adherentes !== undefined) patch.obra_social_adherentes = Math.max(0, Math.round(Number(b.obra_social_adherentes || 0)));
-  if (b.sueldo_basico !== undefined) patch.sueldo_basico = Math.max(0, Number(b.sueldo_basico || 0));
+  if (b.sueldo_basico !== undefined) patch.sueldo_basico = Math.max(0, parseMontoAr(b.sueldo_basico));
+  if (b.modalidad_contrato_afip !== undefined) {
+    patch.modalidad_contrato_afip = normalizarCodigoAfip(b.modalidad_contrato_afip, { pad: 3, nombre: 'La modalidad de contratación' });
+  }
+  if (b.situacion_revista_afip !== undefined) {
+    patch.situacion_revista_afip = normalizarCodigoAfip(b.situacion_revista_afip, { pad: 2, nombre: 'La situación de revista' });
+  }
   if (b.contacto_id !== undefined) {
     patch.contacto_id = b.contacto_id ? Number(b.contacto_id) : null;
     if (patch.contacto_id && !contactoRepoEmp.findById(patch.contacto_id)) {

@@ -29,7 +29,7 @@ test('Spool: CRUD impresoras multiempresa, envío ZPL con mock adapter, error + 
     const emp2Id = empresaRepo.create({
       nombre: 'Sucursal Oeste',
       razon_social: 'Sucursal Oeste SRL',
-      cuit: '30755555559',
+      cuit: '30755555556',
       condicion_iva: 'responsable_inscripto',
       activa: 1,
     });

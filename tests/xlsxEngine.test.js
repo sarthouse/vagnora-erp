@@ -57,7 +57,7 @@ test('importación: resolverFilasImportacion acepta XLSX en base64 igual que fil
   const buf = writeXlsxBuffer([
     ['nombre', 'cuit', 'es_proveedor'],
     ['Curtiembre Sur', '30-98765432-1', 1],
-    ['Zapatería Centro', '30-12345678-9', 0],
+    ['Zapatería Centro', '30-12345678-1', 0],
   ], { sheetName: 'contactos' });
 
   const desdeXlsx = resolverFilasImportacion({ archivo_base64: buf.toString('base64') });
