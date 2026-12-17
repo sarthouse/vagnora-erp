@@ -29,31 +29,66 @@ function groupPermissions(permsList) {
   return Array.from(map.values());
 }
 
-export async function renderSeguridadSection(container) {
+function renderGroupPerms(permisos, g) {
+  const permByKey = new Map(permisos.map(p => [p.key, splitPermission(p)]));
+  if (g.es_admin || (g.permisos || []).includes('*')) {
+    return '<span class="badge badge-confirmado">Acceso total</span>';
+  }
+  const keys = g.permisos || [];
+  if (!keys.length) return '<span class="muted">Sin permisos</span>';
+  const byCat = new Map();
+  for (const k of keys) {
+    const meta = permByKey.get(k);
+    const cat = meta?.category || k.split('.')[0] || 'General';
+    const act = meta?.action || k.split('.').slice(1).join('.') || k;
+    if (!byCat.has(cat)) byCat.set(cat, []);
+    byCat.get(cat).push(act);
+  }
+  return `<div class="perm-group-list">${Array.from(byCat.entries()).map(([cat, acts]) =>
+    `<span class="perm-group-chip"><strong>${esc(cat)}:</strong> ${esc(acts.join(' · '))}</span>`
+  ).join('')}</div>`;
+}
+
+async function enviarRecuperoUsuario(usr, btn = null) {
+  if (!usr?.id) return;
+  if (btn) btn.disabled = true;
+  try {
+    const res = await api(`/api/usuarios/${usr.id}/enviar-recupero`, { method: 'POST', body: JSON.stringify({}) });
+    if (res?.sent_via === 'smtp') {
+      toast(`Enviamos el enlace de recuperación a ${usr.email || 'su correo'}`);
+    } else {
+      toast('SMTP no configurado: el enlace quedó solo en la consola del servidor (no llegó al usuario).', true);
+    }
+  } catch (err) {
+    toast(err.message, true);
+  } finally {
+    if (btn) btn.disabled = false;
+  }
+}
+
+function errorCardHtml(container, titulo, err) {
+  container.innerHTML = `
+    <div class="card">
+      <div class="card-header"><h2>${titulo}</h2></div>
+      <div class="empty-state">${esc(err.message || 'No tenés permisos para administrar esta sección.')}</div>
+    </div>
+  `;
+}
+
+export async function renderGruposSection(container) {
   if (!container) return;
 
   let permisos = [];
   let grupos = [];
-  let usuarios = [];
-  let contactos = [];
-  let editingGrupo = null;
-  let editingUsuario = null;
 
   async function loadAndDraw() {
     try {
-      [permisos, grupos, usuarios, contactos] = await Promise.all([
+      [permisos, grupos] = await Promise.all([
         api('/api/permisos'),
         api('/api/grupos'),
-        api('/api/usuarios'),
-        api('/api/contactos?limit=200').catch(() => []),
       ]);
     } catch (err) {
-      container.innerHTML = `
-        <div class="card">
-          <div class="card-header"><h2>Usuarios, Grupos y Permisos</h2></div>
-          <div class="empty-state">${esc(err.message || 'No tenés permisos para administrar usuarios y grupos.')}</div>
-        </div>
-      `;
+      errorCardHtml(container, 'Grupos y Permisos', err);
       return;
     }
     draw();
@@ -61,25 +96,6 @@ export async function renderSeguridadSection(container) {
 
   function draw() {
     const permByKey = new Map(permisos.map(p => [p.key, splitPermission(p)]));
-
-    const renderGroupPerms = (g) => {
-      if (g.es_admin || (g.permisos || []).includes('*')) {
-        return '<span class="badge badge-confirmado">Acceso total</span>';
-      }
-      const keys = g.permisos || [];
-      if (!keys.length) return '<span class="muted">Sin permisos</span>';
-      const byCat = new Map();
-      for (const k of keys) {
-        const meta = permByKey.get(k);
-        const cat = meta?.category || k.split('.')[0] || 'General';
-        const act = meta?.action || k.split('.').slice(1).join('.') || k;
-        if (!byCat.has(cat)) byCat.set(cat, []);
-        byCat.get(cat).push(act);
-      }
-      return `<div class="perm-group-list">${Array.from(byCat.entries()).map(([cat, acts]) =>
-        `<span class="perm-group-chip"><strong>${esc(cat)}:</strong> ${esc(acts.join(' · '))}</span>`
-      ).join('')}</div>`;
-    };
 
     const openGrupoModal = (grupo = null) => {
       const gSelPerms = new Set(grupo?.permisos || []);
@@ -134,23 +150,6 @@ export async function renderSeguridadSection(container) {
       });
     };
 
-    const enviarRecupero = async (usr, btn = null) => {
-      if (!usr?.id) return;
-      if (btn) btn.disabled = true;
-      try {
-        const res = await api(`/api/usuarios/${usr.id}/enviar-recupero`, { method: 'POST', body: JSON.stringify({}) });
-        if (res?.sent_via === 'smtp') {
-          toast(`Enviamos el enlace de recuperación a ${usr.email || 'su correo'}`);
-        } else {
-          toast('SMTP no configurado: el enlace quedó solo en la consola del servidor (no llegó al usuario).', true);
-        }
-      } catch (err) {
-        toast(err.message, true);
-      } finally {
-        if (btn) btn.disabled = false;
-      }
-    };
-
     container.innerHTML = `
       <div class="card">
         <div class="card-header">
@@ -163,18 +162,6 @@ export async function renderSeguridadSection(container) {
 
         <div id="seg-grupos-table"></div>
       </div>
-
-      <div class="card">
-        <div class="card-header">
-          <div>
-            <h2>Usuarios</h2>
-            <p class="subtitle">Administrá cuentas de acceso, grupos asignados y estado.</p>
-          </div>
-          <a href="/sistema/usuarios/nuevo" data-link class="btn btn-primary btn-sm">+ Nuevo Usuario</a>
-        </div>
-
-        <div id="seg-usuarios-table"></div>
-      </div>
     `;
 
     renderDataTable(container.querySelector('#seg-grupos-table'), {
@@ -185,7 +172,7 @@ export async function renderSeguridadSection(container) {
       columns: [
         { label: 'Grupo', render: g => `<strong>${esc(g.nombre)}</strong> ${g.es_admin ? '<span class="badge badge-ok">Admin</span>' : ''}` },
         { label: 'Descripción', render: g => `<span class="muted">${esc(g.descripcion || '—')}</span>` },
-        { label: 'Permisos', render: g => `<span class="sx-6b9c17">${renderGroupPerms(g)}</span>` },
+        { label: 'Permisos', render: g => `<span class="sx-6b9c17">${renderGroupPerms(permisos, g)}</span>` },
         {
           label: 'Acciones',
           render: g => `
@@ -194,25 +181,6 @@ export async function renderSeguridadSection(container) {
               ${!g.es_admin ? renderActionBtn({ icon: 'delete', title: 'Eliminar grupo', variant: 'danger', attrs: { 'data-del-grupo': g.id } }) : ''}
             </div>
           `,
-        },
-      ],
-    });
-
-    renderDataTable(container.querySelector('#seg-usuarios-table'), {
-      rows: usuarios,
-      selectable: false,
-      paginate: false,
-      emptyText: 'Sin usuarios configurados.',
-      columns: [
-        { label: 'Usuario', render: u => esc(u.username) },
-        { label: 'Nombre', render: u => esc(u.nombre) },
-        { label: 'Contacto / Doc.', render: u => u.contacto_id ? `${esc(u.contacto_nombre || u.nombre)}${u.contacto_cuit ? ` <span class="muted">(${esc(u.contacto_tipo_doc)} ${esc(u.contacto_cuit)})</span>` : ''}` : '<span class="muted">Sin vincular</span>' },
-        { label: 'Email', render: u => `<span class="muted">${esc(u.email || '—')}</span>` },
-        { label: 'Grupo', render: u => `<span class="badge badge-confirmado">${esc(u.grupo_nombre || '—')}</span>` },
-        { label: 'Estado', render: u => u.activo ? '<span class="badge badge-ok">Activo</span>' : '<span class="badge badge-muted">Inactivo</span>' },
-        {
-          label: 'Acciones',
-          render: u => `<div class="actions">${renderActionBtn({ icon: 'edit', title: 'Editar usuario', href: `/sistema/usuarios/${u.id}` })}${u.activo && u.email ? renderActionBtn({ icon: 'send', title: 'Enviar recupero de contraseña', attrs: { 'data-recupero-usr': u.id } }) : ''}</div>`,
         },
       ],
     });
@@ -234,11 +202,78 @@ export async function renderSeguridadSection(container) {
         toast(err.message, true);
       }
     }));
+  }
+
+  await loadAndDraw();
+}
+
+export async function renderUsuariosSection(container) {
+  if (!container) return;
+
+  let usuarios = [];
+
+  async function loadAndDraw() {
+    try {
+      usuarios = await api('/api/usuarios');
+    } catch (err) {
+      errorCardHtml(container, 'Usuarios', err);
+      return;
+    }
+    draw();
+  }
+
+  function draw() {
+    container.innerHTML = `
+      <div class="card">
+        <div class="card-header">
+          <div>
+            <h2>Usuarios</h2>
+            <p class="subtitle">Administrá cuentas de acceso, grupos asignados y estado.</p>
+          </div>
+          <a href="/sistema/usuarios/nuevo" data-link class="btn btn-primary btn-sm">+ Nuevo Usuario</a>
+        </div>
+
+        <div id="seg-usuarios-table"></div>
+      </div>
+    `;
+
+    renderDataTable(container.querySelector('#seg-usuarios-table'), {
+      rows: usuarios,
+      selectable: false,
+      paginate: false,
+      emptyText: 'Sin usuarios configurados.',
+      columns: [
+        { label: 'Usuario', render: u => esc(u.username) },
+        { label: 'Nombre', render: u => esc(u.nombre) },
+        { label: 'Contacto / Doc.', render: u => u.contacto_id ? `${esc(u.contacto_nombre || u.nombre)}${u.contacto_cuit ? ` <span class="muted">(${esc(u.contacto_tipo_doc)} ${esc(u.contacto_cuit)})</span>` : ''}` : '<span class="muted">Sin vincular</span>' },
+        { label: 'Email', render: u => `<span class="muted">${esc(u.email || '—')}</span>` },
+        { label: 'Grupo', render: u => `<span class="badge badge-confirmado">${esc(u.grupo_nombre || '—')}</span>` },
+        { label: 'Estado', render: u => u.activo ? '<span class="badge badge-ok">Activo</span>' : '<span class="badge badge-muted">Inactivo</span>' },
+        {
+          label: 'Acciones',
+          render: u => `<div class="actions">${renderActionBtn({ icon: 'edit', title: 'Editar usuario', href: `/sistema/usuarios/${u.id}` })}${renderActionBtn({ icon: 'power', title: u.activo ? 'Deshabilitar usuario' : 'Habilitar usuario', variant: u.activo ? 'danger' : 'success', attrs: { 'data-toggle-activo': u.id } })}${u.activo && u.email ? renderActionBtn({ icon: 'send', title: 'Enviar recupero de contraseña', attrs: { 'data-recupero-usr': u.id } }) : ''}</div>`,
+        },
+      ],
+    });
+
+    container.querySelectorAll('[data-toggle-activo]').forEach(btn => btn.addEventListener('click', async () => {
+      const u = usuarios.find(x => String(x.id) === String(btn.dataset.toggleActivo)) || null;
+      if (!u) return;
+      const habilitar = !u.activo;
+      if (!habilitar && !(await showConfirmModal(`¿Deshabilitar a ${u.nombre || u.username}? Se cierran sus sesiones abiertas y no va a poder iniciar sesión.`))) return;
+      try {
+        await api(`/api/usuarios/${u.id}/activo`, { method: 'PUT', body: JSON.stringify({ activo: habilitar }) });
+        toast(habilitar ? 'Usuario habilitado' : 'Usuario deshabilitado');
+        await loadAndDraw();
+      } catch (err) {
+        toast(err.message, true);
+      }
+    }));
 
     container.querySelectorAll('[data-recupero-usr]').forEach(btn => btn.addEventListener('click', (e) => {
       e.stopPropagation();
       const u = usuarios.find(x => String(x.id) === String(btn.dataset.recuperoUsr)) || null;
-      if (u) enviarRecupero(u, btn);
+      if (u) enviarRecuperoUsuario(u, btn);
     }));
   }
 

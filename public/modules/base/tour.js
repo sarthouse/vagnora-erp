@@ -122,7 +122,7 @@ export function registerBaseTours() {
         target: '[data-tour="data-table"]',
         title: 'Usuarios y Grupos de Permisos (RBAC)',
         whatIsIt: 'Controla quién puede ver o modificar cada módulo del sistema.',
-        body: 'Primero creá Grupos por rol (ej. "Vendedores", "Depósito", "Administración") marcando sus permisos, y luego asigná cada usuario a su grupo.',
+        body: 'Primero creá grupos por rol en Grupos y Permisos (ej. "Vendedores", "Depósito", "Administración") marcando sus permisos, y luego asigná cada usuario a su grupo desde su ficha.',
         tip: 'Por seguridad, un usuario sin permiso de edición verá las pantallas en modo lectura o no podrá confirmar operaciones sensibles.',
       },
       {

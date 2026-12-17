@@ -308,7 +308,7 @@ export async function renderAuthView(container, onAuthSuccess) {
               </div>
             ` : `
               <div class="sx-b26cd7">
-                Las cuentas nuevas quedan <strong>pendientes de habilitación</strong> por un administrador en Configuración → Usuarios y Permisos.
+                Las cuentas nuevas quedan <strong>pendientes de habilitación</strong> por un administrador en Configuración → Usuarios.
               </div>
             `}
             ${dbFooterHtml()}
