@@ -105,12 +105,19 @@ export function renderFilterBar(container, { searchValue = '', searchPlaceholder
     return out;
   };
 
+  let searchTimer = null;
   const emit = () => {
+    clearTimeout(searchTimer);
+    searchTimer = null;
     syncClearBtn();
     container.__veFilterOnChange?.(getState());
   };
 
-  container.querySelector('.ve-search')?.addEventListener('input', emit);
+  container.querySelector('.ve-search')?.addEventListener('input', () => {
+    syncClearBtn();
+    clearTimeout(searchTimer);
+    searchTimer = setTimeout(emit, 180);
+  });
   container.querySelectorAll('.ve-filter').forEach(sel => sel.addEventListener('change', emit));
   container.querySelector('.ve-date-from')?.addEventListener('change', emit);
   container.querySelector('.ve-date-to')?.addEventListener('change', emit);
@@ -203,7 +210,11 @@ export function mountPageView(container, {
     const tag = ae.tagName;
     if (tag !== 'INPUT' && tag !== 'TEXTAREA' && tag !== 'SELECT') return null;
     let selStart = null;
-    try { selStart = (ae.selectionStart !== null && ae.selectionStart !== undefined) ? ae.selectionStart : null; } catch { selStart = null; }
+    let selEnd = null;
+    try {
+      selStart = (ae.selectionStart !== null && ae.selectionStart !== undefined) ? ae.selectionStart : null;
+      selEnd = (ae.selectionEnd !== null && ae.selectionEnd !== undefined) ? ae.selectionEnd : selStart;
+    } catch { selStart = null; selEnd = null; }
     return {
       id: ae.id || '',
       name: ae.getAttribute('name') || '',
@@ -213,6 +224,7 @@ export function mountPageView(container, {
       dataFilter: ae.dataset?.filter || '',
       placeholder: ae.getAttribute('placeholder') || '',
       selStart,
+      selEnd,
     };
   })();
   const restaurarFoco = () => {
@@ -226,7 +238,7 @@ export function mountPageView(container, {
     if (!el) return;
     el.focus({ preventScroll: true });
     if (focoPrevio.selStart !== null && typeof el.setSelectionRange === 'function') {
-      try { el.setSelectionRange(focoPrevio.selStart, focoPrevio.selStart); } catch { /* ignore */ }
+      try { el.setSelectionRange(focoPrevio.selStart, focoPrevio.selEnd ?? focoPrevio.selStart); } catch { /* ignore */ }
     }
   };
 

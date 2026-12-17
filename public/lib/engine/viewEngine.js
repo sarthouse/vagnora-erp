@@ -395,6 +395,7 @@ export async function mountEntityView(container, def = {}) {
   if (!modes.some(m => m.id === state.mode)) state.mode = defaults.mode;
 
   let allRows = [];
+  let drawListToken = 0;
 
   const syncUrl = () => {
     if (typeof window === 'undefined' || typeof history === 'undefined') return;
@@ -450,6 +451,7 @@ export async function mountEntityView(container, def = {}) {
     const host = container.querySelector('#ve-entity-mode-host');
     if (!host) return;
     const listDef = def.list || {};
+    const token = ++drawListToken;
     try {
       allRows = listDef.load ? await listDef.load(state) : await api(def.endpoint);
       if (!Array.isArray(allRows)) allRows = allRows?.items || [];
@@ -463,16 +465,21 @@ export async function mountEntityView(container, def = {}) {
       host.querySelector('[data-entity-retry]')?.addEventListener('click', () => drawList());
       return;
     }
+    if (token !== drawListToken) return;
     const filtered = listDef.applyFilters ? listDef.applyFilters(allRows, state) : allRows;
     const kpiHost = container.querySelector('#ve-entity-kpis');
     if (kpiHost && listDef.kpis) renderKpiStrip(kpiHost, listDef.kpis(allRows, state));
     const filtersSpec = typeof listDef.filters === 'function' ? listDef.filters(state, allRows) : (listDef.filters || []);
-    host.innerHTML = `
-      <div class="card">
-        ${filtersSpec.length || listDef.searchPlaceholder !== false ? '<div id="ve-entity-filters"></div>' : ''}
-        <div id="ve-entity-table"></div>
-      </div>`;
-    if (filtersSpec.length || listDef.searchPlaceholder !== false) {
+    // El contenedor de filtros se construye una sola vez: al filtrar solo se
+    // reemplaza la tabla, así el buscador conserva foco y cursor tipee lo que tipee.
+    if (!host.querySelector('#ve-entity-filters')) {
+      host.innerHTML = `
+        <div class="card">
+          ${filtersSpec.length || listDef.searchPlaceholder !== false ? '<div id="ve-entity-filters"></div>' : ''}
+          <div id="ve-entity-table"></div>
+        </div>`;
+    }
+    if ((filtersSpec.length || listDef.searchPlaceholder !== false) && host.querySelector('#ve-entity-filters')) {
       renderFilterBar(host.querySelector('#ve-entity-filters'), {
         searchValue: state.search || '',
         searchPlaceholder: listDef.searchPlaceholder || 'Buscar...',
