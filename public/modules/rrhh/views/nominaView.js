@@ -1,5 +1,5 @@
 import { api, toast } from '../../../lib/api.js';
-import { ESTADOS_NOMINA, ESTADOS_TAREA, ESTADOS_AUSENCIA, TIPOS_CONCEPTO_NOMINA, TIPOS_AUSENCIA, parseMontoAr } from '../../../lib/ssotConstants.js';
+import { ESTADOS_NOMINA, ESTADOS_TAREA, ESTADOS_AUSENCIA, TIPOS_CONCEPTO_NOMINA, TIPOS_AUSENCIA, parseMontoAr, sincronizarFechasLicencia } from '../../../lib/ssotConstants.js';
 import { esc, fmtMoney, fmtDate, renderActionBtn } from '../../../lib/format.js';
 import { EMPLEADO_FIELD_LABELS } from '../empleadoFields.js';
 import { mountAusenciasExtraSection, mountEntradasTrabajoSection } from './nominaExtraTabs.js';
@@ -156,19 +156,19 @@ export async function renderNominaView({ section, defaultTab = 'liquidaciones' }
               <div>
                 <h2>Vacaciones, Ausencias y Licencias del Personal</h2>
                 <span class="muted text-sm">Click en celda para editar o completá la fila inferior para cargar una novedad.</span>
-                <div class="flex gap-sm flex-wrap mt-sm">
-                  <label class="muted text-sm">Tipo
+                <div class="actions mt-sm">
+                  <span class="muted text-sm">Tipo
                     <select id="lic-filtro-tipo">
                       <option value="all" ${licFiltroTipo === 'all' ? 'selected' : ''}>Todos los tipos</option>
                       ${Object.values(TIPOS_AUSENCIA).map(t => `<option value="${esc(t)}" ${licFiltroTipo === t ? 'selected' : ''}>${esc(t)}</option>`).join('')}
                     </select>
-                  </label>
-                  <label class="muted text-sm">Estado
+                  </span>
+                  <span class="muted text-sm">Estado
                     <select id="lic-filtro-estado">
                       <option value="all" ${licFiltroEstado === 'all' ? 'selected' : ''}>Todos los estados</option>
                       ${Object.values(ESTADOS_AUSENCIA).map(t => `<option value="${esc(t)}" ${licFiltroEstado === t ? 'selected' : ''}>${esc(t)}</option>`).join('')}
                     </select>
-                  </label>
+                  </span>
                 </div>
               </div>
             </div>
@@ -190,11 +190,12 @@ export async function renderNominaView({ section, defaultTab = 'liquidaciones' }
               fecha_hasta: new Date().toISOString().slice(0, 10),
               dias: 1,
               con_goce: 1,
-              estado: 'Aprobada',
+              estado: ESTADOS_AUSENCIA.PENDIENTE,
               observaciones: '',
             }),
             onCreateRow: async ({ row }) => {
               if (!row.empleado_id || !row.fecha_desde) return false;
+              sincronizarFechasLicencia(row, (Number(row.dias) > 1 && row.fecha_hasta <= row.fecha_desde) ? 'dias' : 'fecha_hasta');
               try {
                 await api('/api/nomina/licencias', {
                   method: 'POST',
@@ -214,12 +215,17 @@ export async function renderNominaView({ section, defaultTab = 'liquidaciones' }
               }
             },
             onCellChange: async ({ row, key, value }) => {
+              sincronizarFechasLicencia(row, key);
               try {
+                const patchLic = {
+                  [key]: ['con_goce'].includes(key) ? (Number(value) ? 1 : 0) : (key === 'dias' ? Number(value) : value),
+                };
+                if (['dias', 'fecha_desde', 'fecha_hasta', 'tipo'].includes(key)) {
+                  Object.assign(patchLic, { dias: row.dias, fecha_desde: row.fecha_desde, fecha_hasta: row.fecha_hasta, tipo: row.tipo });
+                }
                 await api(`/api/nomina/licencias/${row.id}`, {
                   method: 'PUT',
-                  body: JSON.stringify({
-                    [key]: ['con_goce'].includes(key) ? (Number(value) ? 1 : 0) : (key === 'dias' ? Number(value) : value),
-                  }),
+                  body: JSON.stringify(patchLic),
                 });
                 toast('Licencia actualizada');
                 await draw();

@@ -438,6 +438,58 @@ export const TIPOS_AUSENCIA = Object.freeze({
   OTRO: 'Otro',
 });
 
+function sumarDiasFechaISO(fechaISO, dias) {
+  const f = new Date(`${fechaISO}T12:00:00Z`);
+  if (Number.isNaN(f.getTime())) return fechaISO;
+  f.setUTCDate(f.getUTCDate() + Number(dias || 0));
+  return f.toISOString().slice(0, 10);
+}
+
+function contarDiasLicencia(desde, hasta, corridos) {
+  const d1 = new Date(`${desde}T12:00:00Z`);
+  const d2 = new Date(`${hasta}T12:00:00Z`);
+  if (Number.isNaN(d1.getTime()) || Number.isNaN(d2.getTime()) || d2 < d1) return 0;
+  if (corridos) return Math.round((d2 - d1) / 86400000) + 1;
+  let n = 0;
+  const cursor = new Date(d1);
+  while (cursor <= d2) {
+    const dia = cursor.getUTCDay();
+    if (dia >= 1 && dia <= 5) n++;
+    cursor.setUTCDate(cursor.getUTCDate() + 1);
+  }
+  return n;
+}
+
+/**
+ * Sincroniza días con desde/hasta en una línea de licencia/ausencia.
+ * Vacaciones cuenta días corridos; el resto cuenta días hábiles (lun a vie).
+ * campo 'dias' deriva hasta desde; 'fecha_desde'/'fecha_hasta'/'tipo' derivan días.
+ */
+export function sincronizarFechasLicencia(row, campoModificado) {
+  if (!row?.fecha_desde) return row;
+  const corridos = row.tipo === TIPOS_AUSENCIA.VACACIONES;
+  if (!row.fecha_hasta || row.fecha_hasta < row.fecha_desde) row.fecha_hasta = row.fecha_desde;
+  if (campoModificado === 'dias') {
+    const dias = Math.max(1, Math.round(Number(row.dias || 0)));
+    row.dias = dias;
+    if (corridos) {
+      row.fecha_hasta = sumarDiasFechaISO(row.fecha_desde, dias - 1);
+    } else {
+      let restantes = dias;
+      let cursor = row.fecha_desde;
+      while (restantes > 1) {
+        cursor = sumarDiasFechaISO(cursor, 1);
+        const dia = new Date(`${cursor}T12:00:00Z`).getUTCDay();
+        if (dia >= 1 && dia <= 5) restantes--;
+      }
+      row.fecha_hasta = cursor;
+    }
+  } else {
+    row.dias = contarDiasLicencia(row.fecha_desde, row.fecha_hasta, corridos);
+  }
+  return row;
+}
+
 export const ESTADOS_AUSENCIA = Object.freeze({
   PENDIENTE: 'Pendiente',
   APROBADA: 'Aprobada',

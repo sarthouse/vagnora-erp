@@ -2,7 +2,7 @@ import { api, toast } from '../../../lib/api.js';
 import { esc, fmtDate, fmtMoney, fmtNum, renderActionBtn } from '../../../lib/format.js';
 import { mountPageView, renderDataTable, mountViewSchema, mountFormFields, mountRichEditor, showConfirmModal, showPromptModal } from '../../../lib/engine/index.js';
 import { buildContactoFormConfig } from '../../contactos/views/contactosView.js';
-import { ESTADOS_TAREA, TIPOS_AUSENCIA } from '../../../lib/ssotConstants.js';
+import { ESTADOS_TAREA, TIPOS_AUSENCIA, sincronizarFechasLicencia } from '../../../lib/ssotConstants.js';
 import { navigate } from '../../../router.js';
 
 /**
@@ -417,6 +417,7 @@ const docColumns = [
                 </label>
                 <label><span>Desde *</span><input type="date" name="fecha_desde" required /></label>
                 <label><span>Hasta *</span><input type="date" name="fecha_hasta" required /></label>
+                <p class="muted text-sm full" id="miportal-lic-dias-estimados">Días estimados: —</p>
                 <label class="full"><span>Motivo</span><textarea name="motivo" rows="2" placeholder="Contanos el motivo de la solicitud"></textarea></label>
                 <p class="muted text-sm full">Tu solicitud queda pendiente de aprobación. El responsable la aprueba o rechaza desde Nómina.</p>
                 <div class="actions full"><button type="submit" class="btn btn-primary">Enviar solicitud</button></div>
@@ -444,6 +445,17 @@ const docColumns = [
             });
           };
           await dibujarLicencias();
+          const actualizarDiasEstimados = () => {
+            const form = panel.querySelector('#miportal-licencia-form');
+            const out = panel.querySelector('#miportal-lic-dias-estimados');
+            if (!form || !out) return;
+            const desde = String(form.querySelector('[name="fecha_desde"]')?.value || '');
+            const hasta = String(form.querySelector('[name="fecha_hasta"]')?.value || '');
+            if (!desde || !hasta) { out.textContent = 'Días estimados: —'; return; }
+            const calc = sincronizarFechasLicencia({ tipo: String(form.querySelector('[name="tipo"]')?.value || 'Vacaciones'), fecha_desde: desde, fecha_hasta: hasta }, 'fecha_hasta');
+            out.textContent = `Días estimados: ${calc.dias}`;
+          };
+          panel.querySelector('#miportal-licencia-form')?.addEventListener('change', actualizarDiasEstimados);
           panel.querySelector('#miportal-licencia-form')?.addEventListener('submit', async (ev) => {
             ev.preventDefault();
             const fd = new FormData(ev.target);

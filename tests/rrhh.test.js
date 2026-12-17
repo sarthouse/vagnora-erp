@@ -569,3 +569,19 @@ test('Legajo: sueldo con formato argentino, códigos AFIP normalizados y CBU de 
     assert.throws(() => nominaSvc.updateEmpleado(id, { cbu: '12345' }), /22 dígitos/);
   });
 });
+
+test('Licencias: el alta sin estado nace Pendiente y el portal no las aprueba solo', async () => {
+  await withIsolatedDb(async () => {
+    const empId = nominaSvc.createEmpleado({
+      nombre: 'Pendiente', apellido: 'Default', cuil: '27-30123456-8',
+      fecha_ingreso: '2026-01-15', sector: 'Administración', puesto: 'Administrativa',
+    });
+    const licId = nominaSvc.createLicencia({
+      empleado_id: empId, tipo: TIPOS_AUSENCIA.AUSENCIA_JUSTIFICADA,
+      fecha_desde: '2026-06-01', fecha_hasta: '2026-06-02',
+    });
+    const lic = new BaseRepository({ model: MODELS.empleado_licencias }).findById(licId);
+    assert.equal(lic.estado, ESTADOS_AUSENCIA.PENDIENTE);
+    assert.equal(Number(lic.dias), 2);
+  });
+});

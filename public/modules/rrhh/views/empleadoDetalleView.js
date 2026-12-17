@@ -9,6 +9,7 @@ import {
   MODALIDADES_CONTRATACION_AFIP,
   SITUACIONES_REVISTA_AFIP,
   parseMontoAr,
+  sincronizarFechasLicencia,
 } from '../../../lib/ssotConstants.js';
 import { esc, fmtMoney, fmtDate, renderActionBtn, mountAvatarUploader } from '../../../lib/format.js';
 import { EMPLEADO_FIELD_LABELS } from '../empleadoFields.js';
@@ -330,11 +331,12 @@ export async function renderEmpleadoDetalleView(params = {}) {
             fecha_hasta: new Date().toISOString().slice(0, 10),
             dias: 1,
             con_goce: 1,
-            estado: 'Aprobada',
+            estado: ESTADOS_AUSENCIA.PENDIENTE,
             observaciones: '',
           }),
           onCreateRow: async ({ row }) => {
             if (!row.fecha_desde) return false;
+            sincronizarFechasLicencia(row, (Number(row.dias) > 1 && row.fecha_hasta <= row.fecha_desde) ? 'dias' : 'fecha_hasta');
             try {
               await api('/api/nomina/licencias', {
                 method: 'POST',
@@ -354,12 +356,17 @@ export async function renderEmpleadoDetalleView(params = {}) {
             }
           },
           onCellChange: async ({ row, key, value }) => {
+            sincronizarFechasLicencia(row, key);
             try {
+              const patchLic = {
+                [key]: ['con_goce'].includes(key) ? (Number(value) ? 1 : 0) : (key === 'dias' ? Number(value) : value),
+              };
+              if (['dias', 'fecha_desde', 'fecha_hasta', 'tipo'].includes(key)) {
+                Object.assign(patchLic, { dias: row.dias, fecha_desde: row.fecha_desde, fecha_hasta: row.fecha_hasta, tipo: row.tipo });
+              }
               await api(`/api/nomina/licencias/${row.id}`, {
                 method: 'PUT',
-                body: JSON.stringify({
-                  [key]: ['con_goce'].includes(key) ? (Number(value) ? 1 : 0) : (key === 'dias' ? Number(value) : value),
-                }),
+                body: JSON.stringify(patchLic),
               });
               toast('Licencia actualizada');
               await draw();

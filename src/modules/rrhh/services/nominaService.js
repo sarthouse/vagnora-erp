@@ -479,7 +479,7 @@ export class NominaService {
     const fechaHasta = String(b.fecha_hasta || fechaDesde).slice(0, 10);
     const periodo = String(b.periodo || fechaDesde.slice(0, 7)).trim();
     const tipo = b.tipo || TIPOS_AUSENCIA.VACACIONES;
-    const estado = b.estado || ESTADOS_AUSENCIA.APROBADA;
+    const estado = b.estado || ESTADOS_AUSENCIA.PENDIENTE;
     const dias = b.dias !== undefined && b.dias !== ''
       ? Math.max(0, Math.round(Number(b.dias)))
       : this.contarDiasHabilesSinFeriados(fechaDesde, fechaHasta, { incluirFinesDeSemana: tipo === TIPOS_AUSENCIA.VACACIONES });
