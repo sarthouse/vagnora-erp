@@ -43,3 +43,43 @@ Expansiones posibles, por prioridad:
 5. **Firma y remitente por usuario:** firma personal del usuario logueado con prioridad sobre la predeterminada de la empresa, y remitente (`from`) elegible por envío cuando el SMTP lo permite.
 6. **Bandeja de entrada (IMAP) — solo si se pide:** lectura de respuestas y rebotes con un cliente IMAP propio sin dependencias; esfuerzo mayor y superficie nueva, queda como decisión separada.
 
+
+---
+
+## 5. Pedidos del cliente desde Mi portal — [PLANIFICADO, SIN IMPLEMENTAR]
+
+El cliente autenticado (usuario vinculado a un contacto con `portal.acceder`) ya ve sus documentos en Mi portal. El paso siguiente es que pueda **originar** trabajo desde ahí: un pedido directo de producción o una solicitud de presupuesto, sin que producción tenga que cargar la curva a mano desde una llamada o un mensaje.
+
+### Por qué encaja sin circuito paralelo
+
+Los dos documentos ya existen y ya tienen su circuito completo del lado interno:
+
+- **Pedido de producción** (`pedidos` + `pedido_lineas` + snapshot de insumos): nace desde la curva y de ahí sigue a órdenes de producción. Un pedido del portal es el mismo documento con `contacto_id` del cliente y cantidades por variante.
+- **Presupuesto** (`presupuestos` + ítems): el cliente ya puede aprobarlo o rechazarlo online por el enlace portal con identidad y huella del contenido, y aprobado se convierte a pedidos con el flujo existente. Falta solo el alta originada por el cliente.
+
+### Alcance por fases
+
+**Fase 1 — Pedido directo de producción**
+
+- Pantalla propia en Mi portal (`/mi-portal/pedidos/nuevo`): elegir modelo entre las plantillas fabricables activas, cargar cantidad por variante —la curva de talles, igual que adentro— y opcionalmente fecha deseada y observaciones.
+- Endpoint autenticado acotado al contacto de sesión (`POST /api/portal-auth/mis-pedidos`): valida que la plantilla sea fabricable, que cada variante pertenezca a esa plantilla y que las cantidades sean positivas. Crea el pedido con el servicio existente (`createPedido`, que ya genera el snapshot de insumos) en estado **Solicitado** (decisión cerrada): el SSOT ya lo contempla como `ESTADOS_PEDIDO.SOLICITADO` con transiciones a Confirmado (aceptación del equipo interno) y a Cancelado (rechazo), para distinguirlo de los pedidos cargados adentro, que nacen en Borrador.
+- Solapa **Mis pedidos** en Mi portal: lista con número, modelo, cantidades, fecha estimada, estado y órdenes vinculadas. El equipo interno lo confirma o ajusta desde la pantalla de Pedidos de siempre (la acción masiva de confirmación debe incluir también los Solicitado, hoy filtra solo Borrador); ningún circuito nuevo del lado interno.
+- Vista **Mis remitos** en Mi portal: las operaciones de stock del contacto como documentos, renombradas por tipo —entregas para el cliente, recepciones y devoluciones para el proveedor, remitos a taller y devolución de remanente para el taller— todas con su PDF. Hoy esa información ya está disponible mezclada en «Mis operaciones de stock»; la vista dedicada es el filtro con nombre propio (el ajuste no aparece nunca porque no lleva contacto).
+
+**Fase 2 — Pedido de presupuesto**
+
+- La misma pantalla ofrece «Pedir presupuesto» en vez de pedido directo: crea un **Presupuesto en Borrador** a nombre del contacto con los ítems explotados de la receta y los precios de la lista del cliente (`resolverPrecioLista` con su `lista_precio_id`), nunca costos internos.
+- Requiere un método nuevo en el servicio de presupuestos: el alta actual (`savePresupuestoSnapshot`) trabaja sobre la curva global activa y no sirve tal cual para un alta por contacto con líneas propias. El nuevo método reutiliza la explosión de receta existente y guarda el snapshot de ítems igual que el flujo interno.
+- El equipo ajusta precios y confirma el presupuesto desde su pantalla actual, lo envía por el enlace portal que ya existe, el cliente aprueba online con su decisión registrada, y la conversión a pedidos es la existente desde el presupuesto aprobado.
+
+**Fase 3 — Seguimiento y comodidades**
+
+- El cliente sigue su pedido hasta la orden de producción: estado del pedido y de sus órdenes, sin acceso a costos ni a datos internos.
+- Repetir un pedido anterior en un clic, y catálogo visible con foto y ficha por modelo si se pide.
+
+### Reglas de seguridad y criterio de aceptación
+
+- Todo nace y se lee acotado al contacto de la sesión (`portal.acceder` + vínculo): ningún parámetro del cliente puede apuntar a otro contacto, otra plantilla no fabricable o precios fuera de su lista.
+- El cliente nunca ve costos, insumos valorizados ni datos de otros clientes.
+- Aceptación fase 1: un cliente logueado crea un pedido con dos variantes y lo ve en Mis pedidos como Solicitado; el equipo lo confirma adentro y eso dispara el circuito normal de órdenes e insumos sin cargar nada dos veces.
+- Aceptación fase 2: un pedido de presupuesto llega como Borrador con precios de la lista del cliente, se confirma adentro, el cliente lo aprueba por el enlace portal y se convierte a pedidos sin retrabajar la curva.

@@ -42,6 +42,7 @@ export const ESTADOS_ETAPA = Object.freeze({
 });
 
 export const ESTADOS_PEDIDO = Object.freeze({
+  SOLICITADO: 'Solicitado',
   BORRADOR: 'Borrador',
   CONFIRMADO: 'Confirmado',
   EN_PRODUCCION: 'En Producción',
