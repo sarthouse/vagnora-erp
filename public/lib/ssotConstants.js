@@ -465,9 +465,9 @@ function contarDiasLicencia(desde, hasta, corridos) {
  * Vacaciones cuenta días corridos; el resto cuenta días hábiles (lun a vie).
  * campo 'dias' deriva hasta desde; 'fecha_desde'/'fecha_hasta'/'tipo' derivan días.
  */
-export function sincronizarFechasLicencia(row, campoModificado) {
+export function sincronizarFechasLicencia(row, campoModificado, { corridos: corridosForzados } = {}) {
   if (!row?.fecha_desde) return row;
-  const corridos = row.tipo === TIPOS_AUSENCIA.VACACIONES;
+  const corridos = typeof corridosForzados === 'boolean' ? corridosForzados : true;
   if (!row.fecha_hasta || row.fecha_hasta < row.fecha_desde) row.fecha_hasta = row.fecha_desde;
   if (campoModificado === 'dias') {
     const dias = Math.max(1, Math.round(Number(row.dias || 0)));

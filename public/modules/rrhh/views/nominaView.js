@@ -195,7 +195,9 @@ export async function renderNominaView({ section, defaultTab = 'liquidaciones' }
             }),
             onCreateRow: async ({ row }) => {
               if (!row.empleado_id || !row.fecha_desde) return false;
-              sincronizarFechasLicencia(row, (Number(row.dias) > 1 && row.fecha_hasta <= row.fecha_desde) ? 'dias' : 'fecha_hasta');
+              sincronizarFechasLicencia(row, (Number(row.dias) > 1 && row.fecha_hasta <= row.fecha_desde) ? 'dias' : 'fecha_hasta', {
+                corridos: row.convenio_modo_dias === 'corridos' ? true : (row.convenio_modo_dias === 'habiles' ? false : undefined),
+              });
               try {
                 await api('/api/nomina/licencias', {
                   method: 'POST',
@@ -215,7 +217,9 @@ export async function renderNominaView({ section, defaultTab = 'liquidaciones' }
               }
             },
             onCellChange: async ({ row, key, value }) => {
-              sincronizarFechasLicencia(row, key);
+              sincronizarFechasLicencia(row, key, {
+                corridos: row.convenio_modo_dias === 'corridos' ? true : (row.convenio_modo_dias === 'habiles' ? false : undefined),
+              });
               try {
                 const patchLic = {
                   [key]: ['con_goce'].includes(key) ? (Number(value) ? 1 : 0) : (key === 'dias' ? Number(value) : value),
@@ -482,7 +486,7 @@ export async function renderNominaView({ section, defaultTab = 'liquidaciones' }
         const res = await showFormModal({
           title: conv ? 'Editar convenio' : 'Nuevo convenio',
           submitText: 'Guardar',
-          initialState: conv ? { ...conv } : { activo: 1 },
+          initialState: conv ? { ...conv, modo_dias_licencia: conv.modo_dias_licencia || 'corridos' } : { activo: 1, modo_dias_licencia: 'corridos' },
           fields: [
             { name: 'nombre', label: 'Nombre *', type: 'text', required: true },
             { name: 'codigo', label: 'Código', type: 'text' },
@@ -491,6 +495,13 @@ export async function renderNominaView({ section, defaultTab = 'liquidaciones' }
             { name: 'codigo_afip', label: 'Código AFIP (LSD)', type: 'text' },
             { name: 'vigencia_desde', label: 'Vigencia desde', type: 'month' },
             { name: 'vigencia_hasta', label: 'Vigencia hasta', type: 'month' },
+            {
+              name: 'modo_dias_licencia', label: 'Días de licencias', type: 'select',
+              options: [
+                { value: 'corridos', label: 'Días corridos' },
+                { value: 'habiles', label: 'Días hábiles' },
+              ],
+            },
           ],
         });
         if (!res) return;

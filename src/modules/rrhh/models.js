@@ -295,6 +295,10 @@ export const RRHH_MODELS = {
       norma_homologatoria: { type: 'TEXT', default: '' },
       codigo_afip: { type: 'TEXT', default: '' },
       vigencia_desde: { type: 'TEXT', default: '' },
+      modo_dias_licencia: {
+        type: 'TEXT', notNull: true, default: 'corridos',
+        enum: ['', 'corridos', 'habiles'],
+      },
       vigencia_hasta: { type: 'TEXT', default: '' },
       activo: { type: 'INTEGER', notNull: true, default: 1, boolean: true },
     },

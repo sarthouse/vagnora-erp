@@ -59,6 +59,8 @@ export async function renderEmpleadoDetalleView(params = {}) {
       observaciones: '', notas: '', activo: 1, contacto_id: null, imagen_url: '', custom_fields: {},
     } : det.empleado;
     const { licencias = [], recibos = [], contratos = [] } = esAlta ? {} : det;
+    const modoDiasEmp = (conveniosCct || []).find(c => Number(c.id) === Number(emp.convenio_cct_id))?.modo_dias_licencia || '';
+    const corridosEmp = modoDiasEmp === 'corridos' ? true : (modoDiasEmp === 'habiles' ? false : undefined);
     const nombreCompleto = `${emp.apellido || ''} ${emp.nombre || ''}`.trim();
     const cuentasEgreso = (planCuentas || []).filter(c => Number(c.activo) !== 0 && Number(c.imputable) !== 0 && c.tipo === TIPOS_PLAN_CUENTA.EGRESO);
     const diasVacaciones = licencias.filter(l => l.tipo === TIPOS_AUSENCIA.VACACIONES && l.estado !== ESTADOS_AUSENCIA.RECHAZADA).reduce((s, l) => s + Number(l.dias || 0), 0);
@@ -336,7 +338,7 @@ export async function renderEmpleadoDetalleView(params = {}) {
           }),
           onCreateRow: async ({ row }) => {
             if (!row.fecha_desde) return false;
-            sincronizarFechasLicencia(row, (Number(row.dias) > 1 && row.fecha_hasta <= row.fecha_desde) ? 'dias' : 'fecha_hasta');
+            sincronizarFechasLicencia(row, (Number(row.dias) > 1 && row.fecha_hasta <= row.fecha_desde) ? 'dias' : 'fecha_hasta', { corridos: corridosEmp });
             try {
               await api('/api/nomina/licencias', {
                 method: 'POST',
@@ -356,7 +358,7 @@ export async function renderEmpleadoDetalleView(params = {}) {
             }
           },
           onCellChange: async ({ row, key, value }) => {
-            sincronizarFechasLicencia(row, key);
+            sincronizarFechasLicencia(row, key, { corridos: corridosEmp });
             try {
               const patchLic = {
                 [key]: ['con_goce'].includes(key) ? (Number(value) ? 1 : 0) : (key === 'dias' ? Number(value) : value),

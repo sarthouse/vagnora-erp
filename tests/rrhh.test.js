@@ -14,6 +14,7 @@ import {
   TIPOS_FERIADO,
 } from '../src/core/stateMachine.js';
 import * as nominaSvc from '../src/modules/rrhh/services/nominaService.js';
+import { defaultCctService } from '../src/modules/rrhh/services/cctService.js';
 import * as lsdSvc from '../src/modules/rrhh/services/libroSueldosDigitalService.js';
 import { getAsientoById } from '../src/modules/contabilidad/services/asientoService.js';
 import { specRecibos, numeroALetrasPesos } from '../src/modules/rrhh/print/rrhhDeclarativo.js';
@@ -583,5 +584,36 @@ test('Licencias: el alta sin estado nace Pendiente y el portal no las aprueba so
     const lic = new BaseRepository({ model: MODELS.empleado_licencias }).findById(licId);
     assert.equal(lic.estado, ESTADOS_AUSENCIA.PENDIENTE);
     assert.equal(Number(lic.dias), 2);
+  });
+});
+
+test('Licencias: el conteo de días lo manda el convenio (corridos o hábiles)', async () => {
+  await withIsolatedDb(async () => {
+    const convHabiles = defaultCctService.createConvenio({ nombre: 'Convenio Habiles Test', modo_dias_licencia: 'habiles' });
+    const convDefault = defaultCctService.createConvenio({ nombre: 'Convenio Default Test' });
+    assert.equal(convDefault.modo_dias_licencia, 'corridos', 'el modo por defecto es corridos');
+    const empId = nominaSvc.createEmpleado({
+      nombre: 'Habiles', apellido: 'Test', cuil: '27-30123456-8',
+      fecha_ingreso: '2026-01-15', sector: 'Administración', puesto: 'Administrativa',
+      convenio_cct_id: convHabiles.id,
+    });
+    // Viernes 2026-05-08 a lunes 2026-05-11: hábiles = 2 (vie + lun), corridos = 4.
+    const licHab = nominaSvc.createLicencia({
+      empleado_id: empId, tipo: TIPOS_AUSENCIA.VACACIONES,
+      fecha_desde: '2026-05-08', fecha_hasta: '2026-05-11', estado: ESTADOS_AUSENCIA.PENDIENTE,
+    });
+    assert.equal(Number(new BaseRepository({ model: MODELS.empleado_licencias }).findById(licHab).dias), 2);
+
+    const convCorridos = defaultCctService.createConvenio({ nombre: 'Convenio Corridos Test', modo_dias_licencia: 'corridos' });
+    const empId2 = nominaSvc.createEmpleado({
+      nombre: 'Corridos', apellido: 'Test', cuil: '27-30111222-5',
+      fecha_ingreso: '2026-01-15', sector: 'Administración', puesto: 'Administrativa',
+      convenio_cct_id: convCorridos.id,
+    });
+    const licCorr = nominaSvc.createLicencia({
+      empleado_id: empId2, tipo: TIPOS_AUSENCIA.LICENCIA_MEDICA,
+      fecha_desde: '2026-05-08', fecha_hasta: '2026-05-11', estado: ESTADOS_AUSENCIA.PENDIENTE,
+    });
+    assert.equal(Number(new BaseRepository({ model: MODELS.empleado_licencias }).findById(licCorr).dias), 4);
   });
 });

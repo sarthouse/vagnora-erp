@@ -20,7 +20,7 @@ import { MODELS } from '../../../db/models.js';
 import { defaultAsientoService } from '../../contabilidad/services/asientoService.js';
 import { getEmpresaConfig, getNextNumeroDocumento } from '../../base/services/configService.js';
 import { registerDomainSubscribers } from '../../domainEvents.js';
-import { defaultCctService } from './cctService.js';
+import { defaultCctService, convenioCctRepo } from './cctService.js';
 
 export const empleadoRepo = new BaseRepository({ model: MODELS.empleados });
 export const licenciaRepo = new BaseRepository({ model: MODELS.empleado_licencias });
@@ -431,8 +431,9 @@ export class NominaService {
 
   listLicencias({ empleado_id, periodo, tipo, estado } = {}) {
   const qb = licenciaRepo.query('lic')
-    .select('lic.*', 'e.legajo', 'e.nombre as empleado_nombre', 'e.apellido as empleado_apellido', 'e.sector')
+    .select('lic.*', 'e.legajo', 'e.nombre as empleado_nombre', 'e.apellido as empleado_apellido', 'e.sector', 'e.convenio_cct_id', 'cv.modo_dias_licencia as convenio_modo_dias')
     .innerJoin('empleados', 'e', 'e.id', 'lic.empleado_id')
+    .leftJoin('convenios_cct', 'cv', 'cv.id', 'e.convenio_cct_id')
     .orderBy('lic.fecha_desde', 'DESC')
     .orderBy('lic.id', 'DESC');
   if (empleado_id) qb.where('lic.empleado_id', Number(empleado_id));
@@ -444,6 +445,17 @@ export class NominaService {
     empleado_nombre_completo: `${r.empleado_apellido || ''} ${r.empleado_nombre || ''}`.trim(),
   }));
 }
+
+  /** Días corridos o hábiles según el convenio del empleado; sin convenio manda el tipo. */
+  _cuentaDiasCorridos(empId, tipo) {
+    const emp = empId ? this.empleadoRepo.findById(Number(empId)) : null;
+    if (emp?.convenio_cct_id) {
+      const conv = convenioCctRepo.findById(Number(emp.convenio_cct_id));
+      if (conv?.modo_dias_licencia === 'corridos') return true;
+      if (conv?.modo_dias_licencia === 'habiles') return false;
+    }
+    return true;
+  }
 
   _assertSinSolapamientoLicencia(empId, fechaDesde, fechaHasta, excludeId = null) {
     if (!fechaDesde || !fechaHasta) return;
@@ -482,7 +494,7 @@ export class NominaService {
     const estado = b.estado || ESTADOS_AUSENCIA.PENDIENTE;
     const dias = b.dias !== undefined && b.dias !== ''
       ? Math.max(0, Math.round(Number(b.dias)))
-      : this.contarDiasHabilesSinFeriados(fechaDesde, fechaHasta, { incluirFinesDeSemana: tipo === TIPOS_AUSENCIA.VACACIONES });
+      : this.contarDiasHabilesSinFeriados(fechaDesde, fechaHasta, { incluirFinesDeSemana: this._cuentaDiasCorridos(empId, tipo) });
 
     this._assertSinSolapamientoLicencia(empId, fechaDesde, fechaHasta);
     if (estado === ESTADOS_AUSENCIA.APROBADA) {

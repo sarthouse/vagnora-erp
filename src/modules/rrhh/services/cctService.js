@@ -71,6 +71,7 @@ export class CctService {
       codigo_afip: String(b.codigo_afip || '').trim(),
       vigencia_desde: String(b.vigencia_desde || '').slice(0, 7),
       vigencia_hasta: String(b.vigencia_hasta || '').slice(0, 7),
+      modo_dias_licencia: ['corridos', 'habiles'].includes(String(b.modo_dias_licencia || '')) ? String(b.modo_dias_licencia) : 'corridos',
       activo: b.activo === undefined ? 1 : (Number(b.activo) ? 1 : 0),
     };
     if (payload.vigencia_hasta && payload.vigencia_desde && payload.vigencia_hasta < payload.vigencia_desde) {
@@ -90,6 +91,9 @@ export class CctService {
     }
     if (b.vigencia_desde !== undefined) patch.vigencia_desde = String(b.vigencia_desde || '').slice(0, 7);
     if (b.vigencia_hasta !== undefined) patch.vigencia_hasta = String(b.vigencia_hasta || '').slice(0, 7);
+    if (b.modo_dias_licencia !== undefined) {
+      patch.modo_dias_licencia = ['corridos', 'habiles'].includes(String(b.modo_dias_licencia || '')) ? String(b.modo_dias_licencia) : 'corridos';
+    }
     if (b.activo !== undefined) patch.activo = Number(b.activo) ? 1 : 0;
     const desde = patch.vigencia_desde ?? ex.vigencia_desde ?? '';
     const hasta = patch.vigencia_hasta ?? ex.vigencia_hasta ?? '';
