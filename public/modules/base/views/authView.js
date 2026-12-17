@@ -1,6 +1,11 @@
 import { api, toast } from '../../../lib/api.js';
 import { esc } from '../../../lib/format.js';
+import { PASSWORD_MIN_LENGTH } from '../../../lib/ssotConstants.js';
 import { renderDatabasesView } from './databasesView.js';
+
+function passwordHintHtml(id) {
+  return `<p class="muted sx-0f9ed7" id="${esc(id)}">La contraseña debe tener al menos ${PASSWORD_MIN_LENGTH} caracteres.</p>`;
+}
 
 export async function renderAuthView(container, onAuthSuccess) {
   let mode = 'login';
@@ -84,8 +89,9 @@ export async function renderAuthView(container, onAuthSuccess) {
                 </label>
                 <label class="full">
                   <span>Contraseña *</span>
-                  <input type="password" id="setup-password" required minlength="8" autocomplete="new-password" placeholder="••••••••" />
+                  <input type="password" id="setup-password" required minlength="${PASSWORD_MIN_LENGTH}" aria-describedby="setup-password-hint" autocomplete="new-password" placeholder="••••••••" />
                 </label>
+                ${passwordHintHtml('setup-password-hint')}
                 <button type="submit" class="btn btn-primary sx-f585b4">Crear Administrador y Entrar</button>
               </form>
               ${dbFooterHtml()}
@@ -97,6 +103,10 @@ export async function renderAuthView(container, onAuthSuccess) {
       bindDbMgr();
       container.querySelector('#auth-setup-form').addEventListener('submit', async (e) => {
         e.preventDefault();
+        if (container.querySelector('#setup-password').value.length < PASSWORD_MIN_LENGTH) {
+          toast(`La contraseña debe tener al menos ${PASSWORD_MIN_LENGTH} caracteres`, true);
+          return;
+        }
         try {
           const res = await api('/api/auth/setup', {
             method: 'POST',
@@ -185,11 +195,12 @@ export async function renderAuthView(container, onAuthSuccess) {
               <form id="auth-reset-form" class="form-grid grid-1col">
                 <label class="full">
                   <span>Nueva Contraseña *</span>
-                  <input type="password" id="reset-pass-1" required minlength="8" autocomplete="new-password" placeholder="••••••••" />
+                  <input type="password" id="reset-pass-1" required minlength="${PASSWORD_MIN_LENGTH}" aria-describedby="reset-password-hint" autocomplete="new-password" placeholder="••••••••" />
                 </label>
+                ${passwordHintHtml('reset-password-hint')}
                 <label class="full">
                   <span>Confirmar Contraseña *</span>
-                  <input type="password" id="reset-pass-2" required minlength="8" autocomplete="new-password" placeholder="••••••••" />
+                  <input type="password" id="reset-pass-2" required minlength="${PASSWORD_MIN_LENGTH}" autocomplete="new-password" placeholder="••••••••" />
                 </label>
                 <button type="submit" class="btn btn-primary flex-center-full">Guardar Nueva Contraseña</button>
                 <button type="button" class="btn btn-secondary flex-center-full" id="btn-reset-to-login">Ir al Login</button>
@@ -211,6 +222,10 @@ export async function renderAuthView(container, onAuthSuccess) {
         e.preventDefault();
         const p1 = container.querySelector('#reset-pass-1').value;
         const p2 = container.querySelector('#reset-pass-2').value;
+        if (p1.length < PASSWORD_MIN_LENGTH) {
+          toast(`La contraseña debe tener al menos ${PASSWORD_MIN_LENGTH} caracteres`, true);
+          return;
+        }
         if (p1 !== p2) {
           toast('Las contraseñas no coinciden', true);
           return;
@@ -270,8 +285,9 @@ export async function renderAuthView(container, onAuthSuccess) {
               ` : ''}
               <label class="full">
                 <span>Contraseña *</span>
-                <input type="password" id="auth-password" required autocomplete="${mode === 'login' ? 'current-password' : 'new-password'}" placeholder="••••••••" />
+                <input type="password" id="auth-password" required ${mode === 'register' ? `minlength="${PASSWORD_MIN_LENGTH}" aria-describedby="auth-password-hint"` : ''} autocomplete="${mode === 'login' ? 'current-password' : 'new-password'}" placeholder="••••••••" />
               </label>
+              ${mode === 'register' ? passwordHintHtml('auth-password-hint') : ''}
               <button type="submit" class="btn btn-primary sx-f585b4">
                 ${mode === 'login' ? 'Entrar' : 'Crear Cuenta'}
               </button>
@@ -338,6 +354,10 @@ export async function renderAuthView(container, onAuthSuccess) {
       e.preventDefault();
       const username = container.querySelector('#auth-username').value.trim();
       const password = container.querySelector('#auth-password').value;
+      if (mode === 'register' && password.length < PASSWORD_MIN_LENGTH) {
+        toast(`La contraseña debe tener al menos ${PASSWORD_MIN_LENGTH} caracteres`, true);
+        return;
+      }
       try {
         let res;
         if (mode === 'login') {

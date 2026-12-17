@@ -3,6 +3,8 @@
  * Módulo puro ES sin dependencias de Node.js.
  */
 
+export const PASSWORD_MIN_LENGTH = 8;
+
 export const ESTADOS_VENTA = Object.freeze({
   BORRADOR: 'Borrador',
   PRESUPUESTO: 'Presupuesto',

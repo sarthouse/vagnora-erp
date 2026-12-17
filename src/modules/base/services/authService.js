@@ -4,6 +4,9 @@ import { MODELS } from '../../../db/models.js';
 import { ENV } from '../../../config/env.js';
 import { isSmtpConfigured, sendSmtpMail } from './smtpService.js';
 import { getCurrentDbName } from '../../../db.js';
+import { PASSWORD_MIN_LENGTH } from '../../../../public/lib/ssotConstants.js';
+
+export { PASSWORD_MIN_LENGTH };
 
 const sesionRepo = new BaseRepository({ model: MODELS.sesiones });
 const empresaRepo = new BaseRepository({ model: MODELS.empresas });
@@ -317,8 +320,6 @@ export function login({ username, password }) {
   user.empresas = listUserEmpresas(user.id, user.es_admin);
   return { token: signedToken, user };
 }
-
-export const PASSWORD_MIN_LENGTH = 8;
 
 export function assertPasswordPolicy(password) {
   if (!password || String(password).length < PASSWORD_MIN_LENGTH) {
