@@ -195,6 +195,41 @@ export function mountPageView(container, {
 } = {}) {
   if (!container) return;
 
+  // Preservar foco y cursor al redibujar: las pantallas que se reconstruyen
+  // al filtrar (draw()) no deben patear al usuario fuera del buscador.
+  const focoPrevio = (() => {
+    const ae = document.activeElement;
+    if (!ae || !container.contains(ae)) return null;
+    const tag = ae.tagName;
+    if (tag !== 'INPUT' && tag !== 'TEXTAREA' && tag !== 'SELECT') return null;
+    let selStart = null;
+    try { selStart = (ae.selectionStart !== null && ae.selectionStart !== undefined) ? ae.selectionStart : null; } catch { selStart = null; }
+    return {
+      id: ae.id || '',
+      name: ae.getAttribute('name') || '',
+      type: ae.getAttribute('type') || '',
+      tag,
+      esBuscador: Boolean(ae.classList?.contains('ve-search')),
+      dataFilter: ae.dataset?.filter || '',
+      placeholder: ae.getAttribute('placeholder') || '',
+      selStart,
+    };
+  })();
+  const restaurarFoco = () => {
+    if (!focoPrevio) return;
+    let el = null;
+    if (focoPrevio.id) el = container.querySelector(`#${CSS.escape(focoPrevio.id)}`);
+    if (!el && focoPrevio.dataFilter) el = container.querySelector(`[data-filter="${focoPrevio.dataFilter}"]`);
+    if (!el && focoPrevio.name) el = container.querySelector(`${focoPrevio.tag.toLowerCase()}[name="${focoPrevio.name}"]`);
+    if (!el && focoPrevio.esBuscador) el = container.querySelector('.ve-search');
+    if (!el && focoPrevio.placeholder) el = container.querySelector(`input[placeholder="${focoPrevio.placeholder}"]`);
+    if (!el) return;
+    el.focus({ preventScroll: true });
+    if (focoPrevio.selStart !== null && typeof el.setSelectionRange === 'function') {
+      try { el.setSelectionRange(focoPrevio.selStart, focoPrevio.selStart); } catch { /* ignore */ }
+    }
+  };
+
   const routeKey = typeof window !== 'undefined' ? window.location.pathname : '';
   const rememberedTab = routeKey ? lastPageTabByRoute.get(routeKey) : null;
   const activeTabId = (rememberedTab && tabs.some(t => t.id === rememberedTab))
@@ -288,4 +323,5 @@ export function mountPageView(container, {
   }
 
   onAfterMount?.(container);
+  restaurarFoco();
 }
