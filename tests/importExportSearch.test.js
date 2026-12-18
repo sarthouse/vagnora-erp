@@ -352,3 +352,35 @@ test('Contactos Empresa + Subcontactos: importación CSV en 2 pasadas y round-tr
     assert.equal(hijos.length, 2);
   });
 });
+
+test('Importación JSON de productos sin variantes: costo_base y precio_base llegan a la variante única', () => {
+  withIsolatedDb(() => {
+    const res = jsonExSvc.importEntityJson('productos', {
+      items: [
+        {
+          nombre: 'Insumo Sin Variantes', codigo: 'INS-SV-1', categoria: 'Componentes', unidad: 'unidades',
+          precio_base: 0, costo_base: 1234.5, se_fabrica: 0, se_compra: 1, se_vende: 0,
+          proveedores: [],
+        },
+      ],
+    });
+    assert.ok(res.created >= 1);
+    const plt = plantillaRepo.query().where('codigo', 'INS-SV-1').get();
+    assert.ok(plt);
+    let prod = productoRepo.query().where('plantilla_id', plt.id).get();
+    assert.equal(Number(prod.costo), 1234.5);
+
+    jsonExSvc.importEntityJson('productos', {
+      items: [
+        {
+          nombre: 'Insumo Sin Variantes', codigo: 'INS-SV-1', categoria: 'Componentes', unidad: 'unidades',
+          precio_base: 2500, costo_base: 1300, se_fabrica: 0, se_compra: 1, se_vende: 1,
+          proveedores: [],
+        },
+      ],
+    });
+    prod = productoRepo.query().where('plantilla_id', plt.id).get();
+    assert.equal(Number(prod.costo), 1300);
+    assert.equal(Number(prod.precio), 2500);
+  });
+});

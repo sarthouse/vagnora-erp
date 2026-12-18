@@ -727,6 +727,18 @@ const REGISTRY = {
             if (newVarData.sku) ctx.productosBySku.set(newVarData.sku.toLowerCase(), vRec);
           }
         }
+        if (!Array.isArray(item.variantes) || !item.variantes.length) {
+          const unicas = ctx.productosByPlantilla.get(existing.id) || [];
+          if (unicas.length === 1) {
+            const patchUnica = {};
+            if (Number(item.costo_base || 0) > 0) patchUnica.costo = Number(item.costo_base);
+            if (Number(item.precio_base || 0) > 0) patchUnica.precio = Number(item.precio_base);
+            if (Object.keys(patchUnica).length) {
+              productoRepo.update(unicas[0].id, patchUnica);
+              Object.assign(unicas[0], patchUnica);
+            }
+          }
+        }
         syncProductoProveedores(existing.id, item.proveedores, ctx);
         return 'updated';
       }
