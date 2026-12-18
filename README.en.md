@@ -101,8 +101,7 @@ It is designed for Argentine industrial and commercial SMEs that need a fast sys
 ## 🚀 Quick Start and Commands
 
 ```powershell
-# 1. Configure the environment
-Copy-Item .env.example .env
+# 1. Configure the environment: on first run the .env file is generated for you (active SECRET_TOKEN + the rest commented out)
 
 # 2. Start the server (default http://localhost:3000) or double-click iniciar.bat (Windows)
 npm start
@@ -118,7 +117,7 @@ node scripts/securityAudit.mjs
 > **Windows / PowerShell note:** if `npm test` is blocked by execution policy, use `node --test`.
 
 <details>
-<summary>⚙️ Main environment variables (<code>.env.example</code>)</summary>
+<summary>⚙️ Main environment variables (generated into <code>.env</code> on first run)</summary>
 
 | Variable | Description | Default |
 |---|---|---|

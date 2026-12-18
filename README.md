@@ -101,8 +101,7 @@ Está pensado para PyMEs industriales y comerciales de Argentina que necesitan u
 ## 🚀 Inicio Rápido y Comandos
 
 ```powershell
-# 1. Configurar entorno
-Copy-Item .env.example .env
+# 1. Configurar entorno: al primer arranque se genera el .env solo (SECRET_TOKEN activo + resto comentado)
 
 # 2. Iniciar servidor (default http://localhost:3000) o doble clic en iniciar.bat (Windows)
 npm start
@@ -118,7 +117,7 @@ node scripts/securityAudit.mjs
 > **Nota Windows / PowerShell:** si `npm test` está bloqueado por política de ejecución, usar `node --test`.
 
 <details>
-<summary>⚙️ Variables de entorno principales (<code>.env.example</code>)</summary>
+<summary>⚙️ Variables de entorno principales (generadas en <code>.env</code> al primer arranque)</summary>
 
 | Variable | Descripción | Default |
 |---|---|---|

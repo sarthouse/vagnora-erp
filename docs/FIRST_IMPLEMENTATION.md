@@ -10,11 +10,10 @@
 - Clone the repo and prepare the environment:
 
 ```bash
-cp .env.example .env   # on Windows: Copy-Item .env.example .env
 npm start              # http://localhost:3000
 ```
 
-- In `.env`, you must change `SECRET_TOKEN` and `DB_MASTER_KEY` (long random values). Optional: `PORT`, `ALLOWED_HOSTS`, `COOKIE_SECURE=true` behind HTTPS, `DEMO_MODE=true` for the per-visitor isolated demo mode.
+- On first run the `.env` file is generated for you: it contains an active generated `SECRET_TOKEN` and every other variable **commented out with its description**. Uncomment and fill what you need —especially `DB_MASTER_KEY` (a long random value)—. Optional: `PORT`, `ALLOWED_HOSTS`, `COOKIE_SECURE=true` behind HTTPS, `DEMO_MODE=true` for the per-visitor isolated demo mode.
 - **First run:** with no users yet, the login screen shows the **setup wizard**: you create the administrator user (username, full name, email, password). That account becomes a full administrator.
 - **Demo mode:** `npm run demo` brings up a sample database (`admin` / `admin123`) to explore without loading real data.
 

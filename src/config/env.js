@@ -48,8 +48,49 @@ function ensurePersistentSecret() {
 
 const resolvedSecret = ensurePersistentSecret();
 
+const ENV_TEMPLATE_FIELDS = [
+  ['PORT', 'Puerto donde escucha la app (detrás de reverse proxy puede quedar interno)', '3000'],
+  ['HOST', 'Interfaz de escucha: vacío = todas; 127.0.0.1 detrás de un proxy en la misma máquina', ''],
+  ['ALLOWED_HOSTS', 'Hosts permitidos separados por coma (o * solo en desarrollo)', 'localhost,127.0.0.1'],
+  ['DB_MASTER_KEY', 'Clave maestra para administrar las bases de datos (gestión de instancias)', ''],
+  ['DEFAULT_DB', 'Base SQLite por defecto (DB_DIR/<nombre>.sqlite)', 'database'],
+  ['DB_DIR', 'Directorio de bases SQLite y XML de AFIP (relativo a la raíz del repo)', './db'],
+  ['NODE_ENV', 'production en despliegue real (baja el ruido de log)', 'production'],
+  ['COOKIE_SECURE', 'true detrás de HTTPS (reverse proxy); false en LAN/Tailscale por HTTP', 'false'],
+  ['DEMO_MODE', 'Modo demo aislado por visitante (clona db/demo.sqlite)', 'false'],
+  ['DEMO_TTL_HOURS', 'Vigencia de cada demo aislada, en horas', '2'],
+  ['DEMO_MAX_INSTANCES', 'Máximo de demos aisladas simultáneas', '50'],
+  ['LOG_LEVEL', 'Nivel de log: info, warn, error o debug', 'info'],
+  ['LOG_CONSOLE', 'Salida de logs a consola', 'true'],
+  ['LOG_TO_FILE', 'Persistencia de logs en archivos', 'true'],
+  ['LOG_DIR', 'Carpeta de logs (relativa a la raíz del repo)', 'logs/'],
+  ['INSTALLED_APPS', 'Apps habilitadas al arrancar, separadas por coma (vacío = las activas en DB)', ''],
+];
+
+function asegurarBloqueEnvComentado() {
+  const isTestRun = Boolean(process.env.NODE_TEST_CONTEXT) || process.env.NODE_ENV === 'test';
+  if (isTestRun) return;
+  try {
+    const contenido = fs.existsSync(ENV_PATH) ? fs.readFileSync(ENV_PATH, 'utf8') : '';
+    const faltantes = ENV_TEMPLATE_FIELDS.filter(([key]) => !new RegExp(`^${key}=`, 'm').test(contenido));
+    if (!faltantes.length) return;
+    const bloque = ['',
+      '# --- Configuración del servidor (descomentá lo que necesites; el resto usa estos defaults) ---',
+      ...faltantes.flatMap(([key, descripcion, defecto]) => [`# ${descripcion}`, `#${key}=${defecto}`]),
+      '',
+    ].join('\n');
+    const prefix = contenido && !contenido.endsWith('\n') ? '\n' : '';
+    fs.appendFileSync(ENV_PATH, `${prefix}${bloque}`, { encoding: 'utf8', mode: 0o600 });
+  } catch {
+    console.warn('[ENV] No se pudo completar el .env con la plantilla comentada.');
+  }
+}
+
+asegurarBloqueEnvComentado();
+
 export const ENV = {
   PORT: Number(process.env.PORT) || 3000,
+  HOST: String(process.env.HOST || '').trim(),
   ALLOWED_HOSTS: String(process.env.ALLOWED_HOSTS || 'localhost,127.0.0.1')
     .split(',')
     .map(s => s.trim().toLowerCase())
