@@ -1,8 +1,10 @@
 import { api, toast } from '../../../lib/api.js';
 import { ETAPAS_OPORTUNIDAD, MOTIVOS_PERDIDA_CRM, ESTADOS_OUTBOX_CRM } from '../../../lib/ssotConstants.js';
 import { esc, fmtMoney, fmtDate } from '../../../lib/format.js';
+import { parseMontoAr } from '../../../lib/ssotConstants.js';
+import { crmProductoInteresHtml, bindCrmProductoInteresPicker } from '../components/productoInteresPicker.js';
 import { openQuickCreateContactoModal } from '../../../lib/quickCreateModals.js';
-import { mountPageView, renderDataTable, createModal, showFormModal } from '../../../lib/engine/index.js';
+import { mountPageView, renderDataTable, createModal, showFormModal, showConfirmModal } from '../../../lib/engine/index.js';
 
 function etapaBadge(etapa) {
   if (etapa === ETAPAS_OPORTUNIDAD.GANADO) return '<span class="badge badge-ok">Ganado</span>';
@@ -84,8 +86,8 @@ export async function renderCrmPipelineView() {
                     </select>
                   </label>
                   <label>
-                    <span>Valor Estimado ($)</span>
-                    <input type="number" name="valor_estimado" value="0" min="0" step="0.01" />
+                    <span>Valor estimado</span>
+                    <input type="text" inputmode="decimal" data-money-input name="valor_estimado" value="${fmtMoney(0)}" />
                   </label>
                   <label>
                     <span>Canal de Origen</span>
@@ -96,20 +98,8 @@ export async function renderCrmPipelineView() {
                     <input type="date" name="fecha_cierre_estimada" />
                   </label>
                   <div class="full">
-                    <span class="muted">Productos de interés (solo vendibles · selección múltiple)</span>
-                    <div class="perm-list mt-xs">
-                      <div class="perm-group">
-                        ${(productos || []).length
-                          ? (productos || []).map(p => `
-                              <label class="checkbox-row">
-                                <input type="checkbox" name="productos_interes_ids" value="${p.id}" />
-                                <span>${esc(p.nombre)}</span>
-                                ${p.sku ? `<code class="perm-code">${esc(p.sku)}</code>` : ''}
-                              </label>
-                            `).join('')
-                          : '<div class="card-body"><span class="muted">No hay productos vendibles cargados.</span></div>'}
-                      </div>
-                    </div>
+                    <span class="muted">Productos de interés</span>
+                    ${crmProductoInteresHtml(productos || [], new Set())}
                   </div>
                   <label class="full">
                     <span>Notas</span>
@@ -122,10 +112,16 @@ export async function renderCrmPipelineView() {
                 <button type="button" class="btn secondary" data-close-modal>Cancelar</button>
               `,
               onMount: (modal, close) => {
+                const seleccionadosNueva = new Set();
+                bindCrmProductoInteresPicker(modal, { productos: productos || [], seleccionados: seleccionadosNueva });
+                modal.querySelectorAll('[data-money-input]').forEach(inp => {
+                  inp.addEventListener('focus', () => inp.select?.());
+                  inp.addEventListener('blur', () => { inp.value = fmtMoney(parseMontoAr(inp.value)); });
+                });
                 modal.querySelector('#form-new-op')?.addEventListener('submit', async (ev) => {
                   ev.preventDefault();
                   const fd = new FormData(ev.currentTarget);
-                  const prodIds = fd.getAll('productos_interes_ids').map(Number).filter(Boolean);
+                  const prodIds = Array.from(seleccionadosNueva).map(Number).filter(Boolean);
                   try {
                     await api('/api/crm/oportunidades', {
                       method: 'POST',
@@ -133,7 +129,7 @@ export async function renderCrmPipelineView() {
                         contacto_id: Number(fd.get('contacto_id')),
                         titulo: String(fd.get('titulo') || '').trim(),
                         etapa: String(fd.get('etapa') || ETAPAS_OPORTUNIDAD.LEAD),
-                        valor_estimado: Number(fd.get('valor_estimado') || 0),
+                        valor_estimado: parseMontoAr(fd.get('valor_estimado') || 0),
                         origen_canal: String(fd.get('origen_canal') || 'directo').trim(),
                         fecha_cierre_estimada: String(fd.get('fecha_cierre_estimada') || '').trim(),
                         notas: String(fd.get('notas') || '').trim(),
@@ -313,7 +309,7 @@ export async function renderCrmPipelineView() {
                 return [mot, prods].filter(Boolean).join(' ') || '<span class="muted">-</span>';
               },
             },
-            { label: 'Presupuesto', render: (r) => r.presupuesto_id ? `<a href="/presupuestos/${r.presupuesto_id}" data-link class="badge badge-ok">#${r.presupuesto_id}</a>` : '<span class="muted">-</span>' },
+            { label: 'Presupuesto', render: (r) => r.presupuesto_id ? `<a href="/presupuestos/${r.presupuesto_id}" data-link class="badge badge-ok">${esc(r.presupuesto_titulo || `#${r.presupuesto_id}`)}</a>` : '<span class="muted">-</span>' },
           ],
           actions: [
             {
@@ -340,6 +336,25 @@ export async function renderCrmPipelineView() {
                     }),
                   });
                   toast('Etapa actualizada');
+                  await draw();
+                } catch (err) {
+                  toast(err.message, true);
+                }
+              },
+            },
+            {
+              label: 'Borrar',
+              className: 'btn btn-sm btn-danger',
+              show: (r) => r.etapa !== ETAPAS_OPORTUNIDAD.GANADO && !r.venta_id,
+              onClick: async (r) => {
+                const ok = await showConfirmModal(
+                  `¿Borrar la oportunidad "${r.titulo}"? Se borran también su bitácora y su lista de espera.${r.presupuesto_id ? ' El presupuesto vinculado no se borra.' : ''}`,
+                  { title: 'Borrar oportunidad', confirmText: 'Borrar oportunidad' },
+                );
+                if (!ok) return;
+                try {
+                  await api(`/api/crm/oportunidades/${r.id}`, { method: 'DELETE' });
+                  toast('Oportunidad borrada');
                   await draw();
                 } catch (err) {
                   toast(err.message, true);

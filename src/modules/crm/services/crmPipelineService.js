@@ -98,10 +98,13 @@ export class CrmPipelineService {
         'c.telefono as contacto_telefono',
         'p.nombre as producto_esperado_nombre',
         'u.nombre as usuario_nombre',
+        'pr.titulo as presupuesto_titulo',
+        'pr.fecha as presupuesto_fecha',
       )
       .innerJoin('contactos', 'c', 'c.id', 'o.contacto_id')
       .leftJoin('productos', 'p', 'p.id', 'o.producto_esperado_id')
       .leftJoin('usuarios', 'u', 'u.id', 'o.usuario_id')
+      .leftJoin('presupuestos', 'pr', 'pr.id', 'o.presupuesto_id')
       .orderBy('o.id', 'DESC');
     if (etapa) qb.where('o.etapa', String(etapa).trim());
     if (contacto_id) qb.where('o.contacto_id', Number(contacto_id));
@@ -117,9 +120,12 @@ export class CrmPipelineService {
         'c.email as contacto_email',
         'c.telefono as contacto_telefono',
         'p.nombre as producto_esperado_nombre',
+        'pr.titulo as presupuesto_titulo',
+        'pr.fecha as presupuesto_fecha',
       )
       .innerJoin('contactos', 'c', 'c.id', 'o.contacto_id')
       .leftJoin('productos', 'p', 'p.id', 'o.producto_esperado_id')
+      .leftJoin('presupuestos', 'pr', 'pr.id', 'o.presupuesto_id')
       .where('o.id', Number(id))
       .get();
     return this._hydrateOportunidad(row);
@@ -168,6 +174,19 @@ export class CrmPipelineService {
     }
     this.oportunidadRepo.update(Number(id), patch, user);
     return this.getOportunidadById(id);
+  }
+
+  deleteOportunidad(id) {
+    const ex = this.oportunidadRepo.findById(Number(id));
+    if (!ex) return false;
+    if (ex.venta_id || ex.etapa === ETAPAS_OPORTUNIDAD.GANADO) {
+      throw new Error('No se puede borrar una oportunidad ganada o ya convertida en venta.');
+    }
+    return this.oportunidadRepo.transaction(() => {
+      this.interaccionRepo.query().where('oportunidad_id', Number(id)).delete();
+      this.listaEsperaRepo.query().where('oportunidad_id', Number(id)).delete();
+      return this.oportunidadRepo.delete(Number(id));
+    });
   }
 
   _registrarListaEsperaSiCorresponde({ contacto_id, producto_id, oportunidad_id, canal_preferido = CANALES_COMUNICACION.EMAIL_FLUENTCRM }, user = null) {

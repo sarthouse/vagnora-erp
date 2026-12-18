@@ -338,6 +338,9 @@ test('CRM Fase 1: conversión 1-clic a Presupuesto y bloqueo de transición desd
     const conv = defaultCrmPipelineService.convertirAPresupuesto(op.id, { total_pares: 20 });
     assert.ok(conv.presupuesto_id > 0);
     assert.equal(conv.oportunidad.etapa, ETAPAS_OPORTUNIDAD.PRESUPUESTO);
+    assert.equal(conv.oportunidad.presupuesto_titulo, 'Equipamiento Flota');
+    const listada = defaultCrmPipelineService.listOportunidades().find(o => Number(o.id) === Number(op.id));
+    assert.equal(listada.presupuesto_titulo, 'Equipamiento Flota');
 
     defaultCrmPipelineService.createInteraccion({
       contacto_id: ctoId,
@@ -357,5 +360,36 @@ test('CRM Fase 1: conversión 1-clic a Presupuesto y bloqueo de transición desd
     const tl = defaultCrmPipelineService.getContactoTimeline(ctoId);
     assert.ok(tl.some((t) => t.tipo === 'presupuesto' && t.id === conv.presupuesto_id));
     assert.ok(tl.some((t) => t.tipo === 'interaccion' && t.canal === CANALES_COMUNICACION.WHATSAPP));
+  });
+});
+
+test('CRM: borrar oportunidad elimina bitácora y lista de espera, conserva el presupuesto y bloquea las ganadas', async () => {
+  await withIsolatedDb(async () => {
+    const ctoId = contactoRepo.create({ nombre: 'Cliente Borrable', es_cliente: 1 });
+    const op = defaultCrmPipelineService.createOportunidad({
+      contacto_id: ctoId,
+      titulo: 'Oportunidad Borrable',
+      valor_estimado: 50000,
+    });
+    const conv = defaultCrmPipelineService.convertirAPresupuesto(op.id, { total_pares: 5 });
+    assert.ok(conv.presupuesto_id > 0);
+    defaultCrmPipelineService.createInteraccion({
+      contacto_id: ctoId,
+      oportunidad_id: op.id,
+      canal: CANALES_COMUNICACION.WHATSAPP,
+      mensaje: 'Simple contacto',
+    });
+    const interRepo = new BaseRepository({ model: MODELS.crm_interacciones });
+    assert.ok(interRepo.query().where('oportunidad_id', op.id).all().length >= 1);
+
+    assert.equal(defaultCrmPipelineService.deleteOportunidad(op.id), true);
+    assert.equal(defaultCrmPipelineService.getOportunidadById(op.id), null);
+    assert.equal(interRepo.query().where('oportunidad_id', op.id).all().length, 0);
+    const presRepo = new BaseRepository({ model: MODELS.presupuestos });
+    assert.ok(presRepo.findById(conv.presupuesto_id), 'el presupuesto vinculado queda intacto');
+
+    const ganada = defaultCrmPipelineService.createOportunidad({ contacto_id: ctoId, titulo: 'Ya Ganada', etapa: ETAPAS_OPORTUNIDAD.GANADO });
+    assert.throws(() => defaultCrmPipelineService.deleteOportunidad(ganada.id), /ganada|convertida/i);
+    assert.equal(defaultCrmPipelineService.deleteOportunidad(999999), false);
   });
 });

@@ -21,6 +21,7 @@ router.get('/api/crm/oportunidades', ({ query }) => pipe.listOportunidades({
 router.post('/api/crm/oportunidades', ({ body, user }) => pipe.createOportunidad(body, user));
 router.get('/api/crm/oportunidades/:id', ({ params }) => orNotFound(pipe.getOportunidadById(Number(params.id)), 'Oportunidad no encontrada'));
 router.put('/api/crm/oportunidades/:id', ({ params, body, user }) => orNotFound(pipe.updateOportunidad(Number(params.id), body, user), 'Oportunidad no encontrada'));
+router.del('/api/crm/oportunidades/:id', ({ params }) => ({ deleted: orNotFound(pipe.deleteOportunidad(Number(params.id)), 'Oportunidad no encontrada') }));
 router.post('/api/crm/oportunidades/:id/etapa', ({ params, body, user }) => pipe.moverEtapa(Number(params.id), body, user), { status: 200 });
 router.post('/api/crm/oportunidades/:id/convertir-presupuesto', ({ params, body, user }) => pipe.convertirAPresupuesto(Number(params.id), body, user));
 

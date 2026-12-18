@@ -1,11 +1,18 @@
 import { api, toast } from '../../../lib/api.js';
 import { esc, fmtMoney, fmtDateTime } from '../../../lib/format.js';
+import { parseMontoAr } from '../../../lib/ssotConstants.js';
+import { crmProductoInteresHtml, bindCrmProductoInteresPicker } from '../components/productoInteresPicker.js';
 import { mountDetailView } from '../../../lib/engine/detailEngine.js';
-import { showFormModal } from '../../../lib/engine/modalEngine.js';
+import { showFormModal, showConfirmModal } from '../../../lib/engine/modalEngine.js';
 import { navigate } from '../../../router.js';
 
 const ETAPAS = ['Lead', 'Calificado', 'Presupuesto', 'Seguimiento', 'Ganado', 'Perdido'];
 const MOTIVOS_PERDIDA = ['Precio', 'Stock / Talle', 'Demora', 'Competencia', 'Sin respuesta', 'Otro'];
+
+const loadFailed = (fallback) => (err) => {
+  toast(`No se pudo cargar parte de la información: ${err?.message || err}`, true);
+  return fallback;
+};
 
 export async function renderCrmOportunidadDetalleView(container, id) {
   const root = container || document.getElementById('app-view');
@@ -13,12 +20,13 @@ export async function renderCrmOportunidadDetalleView(container, id) {
 
   const [op, timeline, productos] = await Promise.all([
     api(`/api/crm/oportunidades/${id}`),
-    api(`/api/crm/interacciones?oportunidad_id=${id}`).catch(() => []),
-    api('/api/productos?se_vende=1').catch(() => []),
+    api(`/api/crm/interacciones?oportunidad_id=${id}`).catch(loadFailed([])),
+    api('/api/productos?se_vende=1').catch(loadFailed([])),
   ]);
 
   const prodVendibles = Array.isArray(productos) ? productos : [];
   let selectedProdIds = new Set((op.productos_interes_ids || []).map(Number));
+  let reenfocarBuscador = false;
 
   const renderStageBar = () => `
     <div class="card mb-md">
@@ -37,7 +45,7 @@ export async function renderCrmOportunidadDetalleView(container, id) {
     ${renderStageBar()}
     <div class="card mb-md">
       <div class="card-header">
-        <h3>Propiedades y Productos de Interés (vendibles)</h3>
+        <h3>Propiedades y productos de interés</h3>
       </div>
       <form id="form-op-det" class="form-grid">
         <label>
@@ -45,31 +53,15 @@ export async function renderCrmOportunidadDetalleView(container, id) {
           <input type="text" name="titulo" required value="${esc(op.titulo || '')}" />
         </label>
         <label>
-          <span>Valor Estimado</span>
-          <input type="number" step="0.01" min="0" name="valor_estimado" value="${Number(op.valor_estimado || 0)}" />
-        </label>
-        <label>
-          <span>Probabilidad (%)</span>
-          <input type="number" min="0" max="100" name="probabilidad" value="${Number(op.probabilidad || 0)}" />
+          <span>Valor estimado</span>
+          <input type="text" inputmode="decimal" data-money-input name="valor_estimado" value="${fmtMoney(op.valor_estimado || 0)}" />
         </label>
         <label>
           <span>Cierre Estimado</span>
           <input type="date" name="fecha_cierre_estimada" value="${esc(op.fecha_cierre_estimada || '')}" />
         </label>
         <div class="full">
-          <span class="muted">Productos de interés (solo productos marcados como "Se vende")</span>
-          <div class="actions mt-xs" id="op-prod-chips">
-            ${Array.from(selectedProdIds).map(pid => {
-              const p = prodVendibles.find(x => Number(x.id) === pid) || (op.productos_interes || []).find(x => Number(x.id) === pid);
-              return `<span class="badge badge-info">${esc(p?.nombre || `#${pid}`)} <button type="button" class="btn-icon-inline" data-rm-prod="${pid}" title="Quitar" aria-label="Quitar producto">×</button></span>`;
-            }).join('') || '<span class="muted">Ninguno seleccionado</span>'}
-          </div>
-          <div class="mt-xs">
-            <select id="sel-add-prod-interes">
-              <option value="">+ Agregar producto vendible...</option>
-              ${prodVendibles.map(p => `<option value="${p.id}">${esc(p.nombre)}${p.sku ? ` (${esc(p.sku)})` : ''}</option>`).join('')}
-            </select>
-          </div>
+          ${crmProductoInteresHtml(prodVendibles, selectedProdIds)}
         </div>
         <label class="full">
           <span>Notas</span>
@@ -124,7 +116,7 @@ export async function renderCrmOportunidadDetalleView(container, id) {
     ],
     actions: [
       ...(op.presupuesto_id ? [{
-        label: `Ver Presupuesto #${op.presupuesto_id}`,
+        label: `Ver Presupuesto: ${op.presupuesto_titulo || `#${op.presupuesto_id}`}`,
         variant: 'secondary',
         onClick: () => navigate(`/presupuestos/${op.presupuesto_id}`),
       }] : [{
@@ -138,6 +130,24 @@ export async function renderCrmOportunidadDetalleView(container, id) {
             else renderCrmOportunidadDetalleView(root, id);
           } catch (err) {
             toast(err.message || 'No se pudo convertir', true);
+          }
+        },
+      }]),
+      ...(op.etapa === 'Ganado' || op.venta_id ? [] : [{
+        label: 'Borrar oportunidad',
+        variant: 'danger',
+        onClick: async () => {
+          const ok = await showConfirmModal(
+            `¿Borrar la oportunidad "${op.titulo}"? Se borran también su bitácora y su lista de espera.${op.presupuesto_id ? ' El presupuesto vinculado no se borra.' : ''}`,
+            { title: 'Borrar oportunidad', confirmText: 'Borrar oportunidad' },
+          );
+          if (!ok) return;
+          try {
+            await api(`/api/crm/oportunidades/${op.id}`, { method: 'DELETE' });
+            toast('Oportunidad borrada');
+            navigate('/crm/pipeline');
+          } catch (err) {
+            toast(err.message || 'No se pudo borrar', true);
           }
         },
       }]),
@@ -180,21 +190,18 @@ export async function renderCrmOportunidadDetalleView(container, id) {
             });
           });
 
-          const selAdd = panel.querySelector('#sel-add-prod-interes');
-          selAdd?.addEventListener('change', () => {
-            const pid = Number(selAdd.value);
-            if (pid) {
-              selectedProdIds.add(pid);
-              selAdd.value = '';
+          bindCrmProductoInteresPicker(panel, {
+            productos: prodVendibles,
+            seleccionados: selectedProdIds,
+            onChange: () => {
+              reenfocarBuscador = true;
               panel.querySelector('#form-op-det')?.requestSubmit();
-            }
+            },
           });
 
-          panel.querySelectorAll('[data-rm-prod]').forEach(b => {
-            b.addEventListener('click', () => {
-              selectedProdIds.delete(Number(b.dataset.rmProd));
-              panel.querySelector('#form-op-det')?.requestSubmit();
-            });
+          panel.querySelectorAll('[data-money-input]').forEach(inp => {
+            inp.addEventListener('focus', () => inp.select?.());
+            inp.addEventListener('blur', () => { inp.value = fmtMoney(parseMontoAr(inp.value)); });
           });
 
           panel.querySelector('#form-op-det')?.addEventListener('submit', async (ev) => {
@@ -205,8 +212,7 @@ export async function renderCrmOportunidadDetalleView(container, id) {
                 method: 'PUT',
                 body: {
                   titulo: String(fd.get('titulo') || '').trim(),
-                  valor_estimado: Number(fd.get('valor_estimado') || 0),
-                  probabilidad: Number(fd.get('probabilidad') || 0),
+                  valor_estimado: parseMontoAr(fd.get('valor_estimado') || 0),
                   fecha_cierre_estimada: String(fd.get('fecha_cierre_estimada') || '').trim(),
                   notas: String(fd.get('notas') || '').trim(),
                   productos_interes_ids: Array.from(selectedProdIds),
@@ -214,6 +220,10 @@ export async function renderCrmOportunidadDetalleView(container, id) {
               });
               toast('Oportunidad actualizada');
               await renderCrmOportunidadDetalleView(root, id);
+              if (reenfocarBuscador) {
+                reenfocarBuscador = false;
+                root.querySelector('[data-crm-prod-search]')?.focus();
+              }
             } catch (err) {
               toast(err.message || 'Error al guardar', true);
             }
