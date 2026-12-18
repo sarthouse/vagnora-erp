@@ -11,7 +11,7 @@ import {
 
 function refreshOutdatedViews(db) {
   const vProdCols = db.prepare('PRAGMA table_info(v_productos)').all();
-  if (!vProdCols.some(c => c.name === 'costo') || !vProdCols.some(c => c.name === 'custom_fields_json') || !vProdCols.some(c => c.name === 'stock_fisico')) {
+  if (!vProdCols.some(c => c.name === 'costo') || !vProdCols.some(c => c.name === 'costo_promedio') || !vProdCols.some(c => c.name === 'woo_backorders') || !vProdCols.some(c => c.name === 'custom_fields_json') || !vProdCols.some(c => c.name === 'stock_fisico')) {
     db.exec('DROP VIEW IF EXISTS v_productos');
     db.exec(buildSchemaSql([], VIEWS.filter(v => v.name === 'v_productos')));
   }
@@ -131,6 +131,7 @@ function migrateCompositeUniqueTables(db) {
     { model: MODELS.pedidos, expected: 'UNIQUE(empresa_id, pedido)' },
     { model: MODELS.ordenes_produccion, expected: 'UNIQUE(empresa_id, codigo)' },
     { model: MODELS.empleados, expected: 'UNIQUE(empresa_id, legajo)' },
+    { model: MODELS.ubicaciones, expected: 'UNIQUE(empresa_id, codigo)' },
   ];
   const pending = targets.filter(({ model, expected }) => {
     const row = db.prepare("SELECT sql FROM sqlite_master WHERE type='table' AND name = ?").get(model.table);

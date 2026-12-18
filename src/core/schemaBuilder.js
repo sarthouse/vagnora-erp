@@ -123,6 +123,28 @@ export function syncModelColumns(db, models) {
       db.exec(`ALTER TABLE ${model.table} ADD COLUMN ${name} ${ddl}`);
       existing.add(name);
     }
+
+    const extraCols = [];
+    if (model.audit) {
+      extraCols.push(
+        ['autor_id', 'INTEGER'],
+        ['autor_nombre', "TEXT DEFAULT ''"],
+        ['actualizado_por_id', 'INTEGER'],
+        ['actualizado_por_nombre', "TEXT DEFAULT ''"],
+        ['updated_at', 'TEXT'],
+      );
+    }
+    if (model.timestamps !== false && !existing.has('created_at')) {
+      extraCols.push(['created_at', "TEXT NOT NULL DEFAULT (datetime('now'))"]);
+    }
+    if (model.updatedAt && !existing.has('updated_at') && !extraCols.some(([n]) => n === 'updated_at')) {
+      extraCols.push(['updated_at', "TEXT NOT NULL DEFAULT (datetime('now'))"]);
+    }
+    for (const [name, ddl] of extraCols) {
+      if (existing.has(name)) continue;
+      db.exec(`ALTER TABLE ${model.table} ADD COLUMN ${name} ${ddl}`);
+      existing.add(name);
+    }
   }
 }
 

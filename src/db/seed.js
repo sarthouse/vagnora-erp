@@ -81,14 +81,40 @@ const DEFAULT_IMPUESTOS = [
   { nombre: 'IVA 10.5%', codigo: 'IVA-10.5', tipo: 'iva', aplica_a: 'ambos', alicuota_defecto: 10.5, base_calculo: 'neto' },
   { nombre: 'IVA 27%', codigo: 'IVA-27', tipo: 'iva', aplica_a: 'ambos', alicuota_defecto: 27.0, base_calculo: 'neto' },
   { nombre: 'IVA 0% / Exento', codigo: 'IVA-0', tipo: 'iva', aplica_a: 'ambos', alicuota_defecto: 0, base_calculo: 'neto' },
-  { nombre: 'Percepción IIBB ARBA', codigo: 'PERC-IIBB-ARBA', tipo: 'percepcion', aplica_a: 'ambos', alicuota_defecto: 3.0, base_calculo: 'neto', jurisdiccion_codigo: '902', codigo_regimen: '902' },
-  { nombre: 'Percepción IIBB AGIP / CABA', codigo: 'PERC-IIBB-CABA', tipo: 'percepcion', aplica_a: 'ambos', alicuota_defecto: 2.5, base_calculo: 'neto', jurisdiccion_codigo: '901', codigo_regimen: '901' },
+  { nombre: 'Percepción IIBB Buenos Aires', codigo: 'PERC-IIBB-ARBA', tipo: 'percepcion', aplica_a: 'ambos', alicuota_defecto: 3.0, base_calculo: 'neto', jurisdiccion_codigo: '902', codigo_regimen: 'IIBB' },
+  { nombre: 'Percepción IIBB Ciudad Autónoma de Buenos Aires', codigo: 'PERC-IIBB-CABA', tipo: 'percepcion', aplica_a: 'ambos', alicuota_defecto: 2.5, base_calculo: 'neto', jurisdiccion_codigo: '901', codigo_regimen: 'IIBB' },
   { nombre: 'Percepción IVA', codigo: 'PERC-IVA', tipo: 'percepcion', aplica_a: 'compras', alicuota_defecto: 3.0, base_calculo: 'neto', jurisdiccion_codigo: '', codigo_regimen: '493' },
   { nombre: 'Retención Ganancias', codigo: 'RET-GAN', tipo: 'retencion', aplica_a: 'ambos', alicuota_defecto: 2.0, base_calculo: 'neto', jurisdiccion_codigo: '', codigo_regimen: '78' },
-  { nombre: 'Retención IIBB ARBA', codigo: 'RET-IIBB-ARBA', tipo: 'retencion', aplica_a: 'ambos', alicuota_defecto: 1.5, base_calculo: 'neto', jurisdiccion_codigo: '902', codigo_regimen: '902' },
-  { nombre: 'Retención IIBB AGIP / CABA', codigo: 'RET-IIBB-CABA', tipo: 'retencion', aplica_a: 'ambos', alicuota_defecto: 1.5, base_calculo: 'neto', jurisdiccion_codigo: '901', codigo_regimen: '901' },
+  { nombre: 'Retención IIBB Buenos Aires', codigo: 'RET-IIBB-ARBA', tipo: 'retencion', aplica_a: 'ambos', alicuota_defecto: 1.5, base_calculo: 'neto', jurisdiccion_codigo: '902', codigo_regimen: 'IIBB' },
+  { nombre: 'Retención IIBB Ciudad Autónoma de Buenos Aires', codigo: 'RET-IIBB-CABA', tipo: 'retencion', aplica_a: 'ambos', alicuota_defecto: 1.5, base_calculo: 'neto', jurisdiccion_codigo: '901', codigo_regimen: 'IIBB' },
   { nombre: 'Impuesto Interno / Otro', codigo: 'OTRO-IMP', tipo: 'otro', aplica_a: 'ambos', alicuota_defecto: 0, base_calculo: 'neto', jurisdiccion_codigo: '', codigo_regimen: '' },
 ];
+
+const PERCEPCIONES_IIBB_POR_JURISDICCION = JURISDICCIONES_AR
+  .filter(j => !['901', '902'].includes(j.codigo))
+  .map(j => ({
+    nombre: `Percepción IIBB ${j.nombre}`,
+    codigo: `PERC-IIBB-${j.letra}`,
+    tipo: 'percepcion',
+    aplica_a: 'ambos',
+    alicuota_defecto: 0,
+    base_calculo: 'neto',
+    jurisdiccion_codigo: j.codigo,
+    codigo_regimen: 'IIBB',
+  }));
+
+const RETENCIONES_IIBB_POR_JURISDICCION = JURISDICCIONES_AR
+  .filter(j => !['901', '902'].includes(j.codigo))
+  .map(j => ({
+    nombre: `Retención IIBB ${j.nombre}`,
+    codigo: `RET-IIBB-${j.letra}`,
+    tipo: 'retencion',
+    aplica_a: 'ambos',
+    alicuota_defecto: 0,
+    base_calculo: 'neto',
+    jurisdiccion_codigo: j.codigo,
+    codigo_regimen: 'IIBB',
+  }));
 
 const DEFAULT_UBICACIONES = [
   { codigo: 'DEP-CENTRAL', nombre: 'Depósito Central', tipo: 'interna', es_default: 1, activa: 1 },
@@ -321,9 +347,46 @@ export function seedBase(db) {
       if (ex && !ex.letra && j.letra) jurRepo.update(ex.id, { letra: j.letra });
     }
 
-    seedMissingByKey(repoFor(MODELS.impuestos_config), 'codigo', DEFAULT_IMPUESTOS);
+    const impRepo = repoFor(MODELS.impuestos_config);
+    seedMissingByKey(impRepo, 'codigo', [...DEFAULT_IMPUESTOS, ...PERCEPCIONES_IIBB_POR_JURISDICCION, ...RETENCIONES_IIBB_POR_JURISDICCION]);
+    const renombresImpuestos = [
+      ['PERC-IIBB-CABA', 'Percepción IIBB Ciudad Autónoma de Buenos Aires'],
+      ['PERC-IIBB-ARBA', 'Percepción IIBB Buenos Aires'],
+      ['RET-IIBB-CABA', 'Retención IIBB Ciudad Autónoma de Buenos Aires'],
+      ['RET-IIBB-ARBA', 'Retención IIBB Buenos Aires'],
+    ];
+    for (const [codigo, nombreNuevo] of renombresImpuestos) {
+      const ex = impRepo.query().select('id, nombre, codigo_regimen').where('codigo', codigo).get();
+      if (!ex) continue;
+      const patch = {};
+      if (/AGIP|ARBA/i.test(ex.nombre || '')) patch.nombre = nombreNuevo;
+      if (['901', '902'].includes(String(ex.codigo_regimen || ''))) patch.codigo_regimen = 'IIBB';
+      if (Object.keys(patch).length) impRepo.update(ex.id, patch);
+    }
+    const nombresCategoriasContacto = [...new Set(
+      repoFor(MODELS.contactos).query().select('categoria').all()
+        .map(c => String(c.categoria || '').trim())
+        .filter(Boolean),
+    )];
+    if (nombresCategoriasContacto.length) {
+      seedMissingByKey(
+        repoFor(MODELS.categorias_contactos),
+        'nombre',
+        nombresCategoriasContacto.map(nombre => ({ nombre, descripcion: '', activo: 1 })),
+      );
+    }
     seedMissingByKey(repoFor(MODELS.ubicaciones), 'codigo', DEFAULT_UBICACIONES);
-    seedMissingByKey(repoFor(MODELS.grupos), 'nombre', DEFAULT_GRUPOS);
+    const gruposRepo = repoFor(MODELS.grupos);
+    seedMissingByKey(gruposRepo, 'nombre', DEFAULT_GRUPOS);
+    for (const grupo of gruposRepo.query().all()) {
+      let permisos = [];
+      try { permisos = JSON.parse(grupo.permisos_json || '[]'); } catch { continue; }
+      if (!Array.isArray(permisos) || permisos.includes('*')) continue;
+      const nuevos = [...permisos];
+      if (nuevos.includes('produccion.ver') && !nuevos.includes('inventario.ver')) nuevos.push('inventario.ver');
+      if (nuevos.includes('produccion.editar') && !nuevos.includes('inventario.editar')) nuevos.push('inventario.editar');
+      if (nuevos.length !== permisos.length) gruposRepo.update(grupo.id, { permisos_json: JSON.stringify(nuevos) });
+    }
     seedMissingByKey(repoFor(MODELS.mail_plantillas), 'nombre', [
       {
         nombre: 'Recuperación de contraseña',

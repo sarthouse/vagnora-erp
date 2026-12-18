@@ -66,3 +66,22 @@ test('Seed idempotente: no duplica registros, no pisa ediciones del usuario, agr
     assert.ok(contactoRepo.query().count() >= 2);
   });
 });
+
+test('Seed: los grupos con permiso de Producción reciben el de Inventario equivalente', () => {
+  withIsolatedDb((conn) => {
+    const gruposRepo = new BaseRepository({ model: MODELS.grupos, db: conn });
+    const grupoId = gruposRepo.create({
+      nombre: 'Solo Producción',
+      descripcion: 'Grupo de prueba',
+      permisos_json: JSON.stringify(['produccion.ver', 'produccion.editar']),
+      es_admin: 0,
+    });
+
+    runSeeds(conn);
+
+    const actualizado = gruposRepo.findById(grupoId);
+    const permisos = JSON.parse(actualizado.permisos_json);
+    assert.ok(permisos.includes('inventario.ver'));
+    assert.ok(permisos.includes('inventario.editar'));
+  });
+});
