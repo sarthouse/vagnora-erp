@@ -19,6 +19,7 @@ export const MRP_MODELS = {
   recetas: {
     table: 'recetas',
     defaultOrder: 'id DESC',
+    audit: true,
     fields: {
       plantilla_id: { type: 'INTEGER', notNull: true, required: true, references: 'producto_plantillas(id)', onDelete: 'CASCADE' },
       producto_id: { type: 'INTEGER', references: 'productos(id)', onDelete: 'CASCADE' },

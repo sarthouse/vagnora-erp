@@ -285,8 +285,10 @@ export class ProductoService {
       'COALESCE(SUM(CASE WHEN p.activo = 1 THEN p.stock ELSE 0 END), 0) as stock_total',
       'COALESCE(MIN(CASE WHEN p.activo = 1 THEN p.costo END), 0) as costo_min',
       'COALESCE(MAX(CASE WHEN p.activo = 1 THEN p.costo END), 0) as costo_max',
+      'COALESCE(AVG(CASE WHEN p.activo = 1 THEN p.costo END), 0) as costo_prom',
       'COALESCE(MIN(CASE WHEN p.activo = 1 THEN p.precio END), 0) as precio_min',
       'COALESCE(MAX(CASE WHEN p.activo = 1 THEN p.precio END), 0) as precio_max',
+      'COALESCE(AVG(CASE WHEN p.activo = 1 THEN p.precio END), 0) as precio_prom',
       'COALESCE(MIN(CASE WHEN p.activo = 1 THEN p.stock_minimo END), 0) as stock_minimo',
       'COALESCE(MIN(CASE WHEN p.activo = 1 THEN p.minimo_compra END), 0) as minimo_compra'
     )

@@ -1,6 +1,6 @@
 import { api, toast } from '../../../lib/api.js';
 import { navigate } from '../../../router.js';
-import { esc, fmtMoney, renderActionBtn } from '../../../lib/format.js';
+import { esc, fmtMoney, renderActionBtn, columnaModificacion } from '../../../lib/format.js';
 import { renderDataTable, renderFilterBar, showConfirmModal, mountDetailView, mountFormFields, mountPageView } from '../../../lib/engine/index.js';
 
 export async function renderRecetasView() {
@@ -63,14 +63,14 @@ export async function renderRecetasView() {
         },
         { label: 'Referencia', render: r => esc(r.referencia || '-') },
         { label: 'Insumos', align: 'right', key: 'lineas_count' },
+        { label: 'Materiales / u', align: 'right', render: r => fmtMoney(r.costo_materiales ?? 0) },
+        { label: 'Procesos / u', align: 'right', render: r => fmtMoney(r.costo_procesos ?? 0) },
         {
           label: 'Costo Total / u',
           align: 'right',
-          render: r => `
-            <strong>${fmtMoney(r.costo_total_unidad ?? 0)}</strong>
-            <div class="muted text-xs">Mat: ${fmtMoney(r.costo_materiales ?? 0)} · Proc: ${fmtMoney(r.costo_procesos ?? 0)}</div>
-          `,
+          render: r => `<strong>${fmtMoney(r.costo_total_unidad ?? 0)}</strong>`,
         },
+        columnaModificacion(),
         {
           label: 'Acciones',
           render: r => `

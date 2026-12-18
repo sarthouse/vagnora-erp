@@ -1,6 +1,7 @@
 import { api, toast } from '../../../lib/api.js';
 import { TIPOS_PLAN_CUENTA, TIPOS_PRODUCTO, TIPOS_IMPUESTO, DOMINIOS_COMERCIALES, CARACTERES_DOCUMENTO, LENGUAJES_IMPRESION, ESTRATEGIAS_SALIDA_STOCK, PARAMETROS_COSTO_CANAL } from '../../../lib/ssotConstants.js';
-import { esc, fmtMoney, fmtNum, compressImageToDataUrl, renderActionBtn, badgeMargenPct } from '../../../lib/format.js';
+import { esc, fmtMoney, fmtNum, fmtPct, compressImageToDataUrl, renderActionBtn, badgeMargenPct } from '../../../lib/format.js';
+import { copiarTablaComoImagen } from '../../../lib/copyTableImage.js';
 import { PLANTILLA_FIELD_LABELS } from '../plantillaFields.js';
 import { mountRichEditor } from '../../../lib/engine/richEditorEngine.js';
 import { navigate } from '../../../router.js';
@@ -212,6 +213,10 @@ export async function renderPlantillaFormView({ id } = {}) {
               <option value="6" selected>6 cuotas</option>
               <option value="12">12 cuotas</option>
             </select>
+          </label>
+          <label>Descuento %
+            <input type="number" id="pt-rent-descuento" data-no-money min="0" max="99" step="0.01" placeholder="0" aria-label="Descuento sobre el precio en porcentaje" />
+
           </label>
           <label>Variante
             <select id="pt-rent-variante"></select>
@@ -563,7 +568,7 @@ export async function renderPlantillaFormView({ id } = {}) {
       titulo: pt.nombre ? `Producto ${pt.nombre}` : 'Producto',
       record: pt,
     } : null,
-    onAfterMount: () => {
+    onAfterMount: async () => {
       const attrMultiSelects = new Map();
       syncSelectedAttrsFromDom = () => {
         selectedAttrMap.clear();
@@ -1195,15 +1200,23 @@ export async function renderPlantillaFormView({ id } = {}) {
 
       const recEl = root.querySelector('#pt-recetas-table');
       if (recEl) {
+        let recetasConCosto = recetas || [];
+        try {
+          const todasRecetas = await api('/api/recetas').catch(() => []);
+          const costoPorId = new Map((Array.isArray(todasRecetas) ? todasRecetas : []).map(r => [Number(r.id), r]));
+          recetasConCosto = (recetas || []).map(r => ({ ...r, ...(costoPorId.get(Number(r.id)) || {}) }));
+        } catch { /* quedan las recetas base sin costo */ }
         renderDataTable(recEl, {
-          rows: recetas || [],
+          rows: recetasConCosto,
           selectable: false,
           paginate: false,
           emptyText: 'Sin recetas todavía.',
           columns: [
-            { label: 'Receta', render: r => `<strong>${esc(r.nombre)}</strong>` },
+            { label: 'Receta', render: r => `<a href="/recetas/${r.id}" data-link class="link-primary"><strong>${esc(r.nombre)}</strong></a>` },
             { label: 'Estado', render: r => r.activa ? '<span class="badge badge-ok">Activa</span>' : '<span class="badge badge-muted">Inactiva</span>' },
+            { label: 'Referencia', render: r => esc(r.referencia || '-') },
             { label: 'Líneas', align: 'right', render: r => String(r.lineas_count ?? 0) },
+            { label: 'Costo Total / u', align: 'right', render: r => `<strong>${fmtMoney(r.costo_total_unidad ?? 0)}</strong><div class="muted text-xs">Mat: ${fmtMoney(r.costo_materiales ?? 0)} · Proc: ${fmtMoney(r.costo_procesos ?? 0)}</div>` },
             { label: 'Acciones', render: r => renderActionBtn({ icon: 'view', title: 'Abrir receta', href: `/recetas/${r.id}` }) },
           ],
         });
@@ -1251,7 +1264,8 @@ export async function renderPlantillaFormView({ id } = {}) {
           const selVariante = root.querySelector('#pt-rent-variante');
           const variantePrevia = selVariante?.value || '';
           try {
-            const data = await api(`/api/costos-consolidados?canal=${encodeURIComponent(canal)}&cuotas=${encodeURIComponent(cuotas)}&plantilla_id=${id}`);
+            const descRent = root.querySelector('#pt-rent-descuento')?.value || '';
+            const data = await api(`/api/costos-consolidados?canal=${encodeURIComponent(canal)}&cuotas=${encodeURIComponent(cuotas)}&plantilla_id=${id}${Number(descRent) > 0 ? `&descuento_pct=${encodeURIComponent(descRent)}` : ''}`);
             if (selVariante) {
               const filas = data?.filas || [];
               selVariante.innerHTML = filas.length
@@ -1261,10 +1275,51 @@ export async function renderPlantillaFormView({ id } = {}) {
             renderDataTable(rentEl, {
               rows: data?.filas || [],
               emptyText: 'Sin variantes con precio para este canal.',
+              bulkActions: [
+                {
+                  id: 'copiar-imagen',
+                  label: 'Copiar como imagen',
+                  onClick: async (sel) => {
+                    try {
+                      const canalRent = root.querySelector('#pt-rent-canal')?.value || 'web';
+                      const cuotasRent = root.querySelector('#pt-rent-cuotas')?.value || '6';
+                      const descRentVal = root.querySelector('#pt-rent-descuento')?.value || '';
+                      const cfgRent = data?.config || {};
+                      const modo = await copiarTablaComoImagen({
+                        titulo: `${pt.nombre || 'Producto'} · ${canalRent === 'mercadolibre' ? 'Mercado Libre' : canalRent === 'afiliados' ? 'Afiliados' : 'Web / Mercado Pago'} · ${cuotasRent} cuota(s)${Number(descRentVal) > 0 ? ` · Desc. ${descRentVal}%` : ''} — Rentabilidad por canal`,
+                        subtitulo: `${sel.length} variante(s) · Verde desde ${fmtNum(cfgRent.margen_verde_min_pct ?? 20, 1)}% · Amarillo desde ${fmtNum(cfgRent.margen_amarillo_min_pct ?? 10, 1)}%`,
+                        columnas: [
+                          { label: 'Variante', ancho: 190, align: 'left', texto: r => `${r.nombre || ''}${r.sku ? ` (${r.sku})` : ''}` },
+                          { label: 'Costo s/IVA', key: 'costo_neto', ancho: 105, align: 'right', money: true },
+                          { label: 'Precio c/IVA', key: 'precio', ancho: 110, align: 'right', money: true },
+                          { label: 'Precio normal', key: 'precio_lista', ancho: 115, align: 'right', money: true },
+                          { label: 'Desc. %', key: 'descuento_pct', ancho: 75, align: 'right', pct: true },
+                          { label: 'IIBB', key: 'iibb', ancho: 80, align: 'right', money: true },
+                          { label: 'Comisión', key: 'comision', ancho: 95, align: 'right', money: true },
+                          { label: 'Financiación', key: 'financiacion', ancho: 105, align: 'right', money: true },
+                          { label: 'Adquisición', key: 'adquisicion', ancho: 105, align: 'right', money: true },
+                          { label: 'Envío', key: 'envio', ancho: 75, align: 'right', money: true },
+                          { label: 'Gestión', key: 'gestion', ancho: 85, align: 'right', money: true },
+                          { label: 'Margen $', key: 'margen', ancho: 115, align: 'right', money: true, margen: true },
+                          { label: 'Margen %', key: 'margen_pct', ancho: 85, align: 'right', pct: true, margen: true },
+                        ],
+                        filas: sel,
+                        cfg: cfgRent,
+                        nombreArchivo: `rentabilidad-${pt.codigo || id}.png`,
+                      });
+                      toast(modo === 'copiada' ? 'Imagen copiada al portapapeles' : 'Imagen descargada');
+                    } catch (err) {
+                      toast(err.message || 'No se pudo copiar la imagen', true);
+                    }
+                  },
+                },
+              ],
               columns: [
                 { key: 'nombre', label: 'Variante', render: r => `<div>${esc(r.nombre || '-')}</div><div class="muted text-sm">${esc(r.sku || '')}</div>` },
                 { key: 'costo_neto', label: 'Costo prod. s/IVA', align: 'right', render: r => fmtMoney(r.costo_neto) },
-                { key: 'precio', label: 'Precio c/IVA', align: 'right', render: r => fmtMoney(r.precio) },
+                { key: 'precio', label: 'Precio c/IVA', align: 'right', render: r => fmtMoney(r.precio, 'costos') },
+                { key: 'precio_lista', label: 'Precio normal', align: 'right', render: r => `<span class="muted">${fmtMoney(r.precio_lista ?? r.precio, 'costos')}</span>` },
+                { key: 'descuento_pct', label: 'Desc.', align: 'right', render: r => Number(r.descuento_pct || 0) > 0 ? fmtPct(r.descuento_pct, 'costos') : '<span class="muted">-</span>' },
                 { key: 'iibb', label: 'IIBB', align: 'right', render: r => fmtMoney(r.iibb) },
                 { key: 'comision', label: 'Comisión', align: 'right', render: r => fmtMoney(r.comision) },
                 { key: 'financiacion', label: 'Financiación', align: 'right', render: r => fmtMoney(r.financiacion) },
@@ -1304,6 +1359,7 @@ export async function renderPlantillaFormView({ id } = {}) {
         };
         root.querySelector('#pt-rent-canal')?.addEventListener('change', cargarRentabilidad);
         root.querySelector('#pt-rent-cuotas')?.addEventListener('change', cargarRentabilidad);
+        root.querySelector('#pt-rent-descuento')?.addEventListener('change', cargarRentabilidad);
         root.querySelector('#pt-rent-variante')?.addEventListener('change', cargarAjustes);
         root.querySelector('#pt-rent-guardar')?.addEventListener('click', () => guardarAjustes(false));
         root.querySelector('#pt-rent-limpiar')?.addEventListener('click', () => guardarAjustes(true));

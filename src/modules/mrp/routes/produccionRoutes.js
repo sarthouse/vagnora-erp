@@ -124,6 +124,7 @@ const router = createRouter()
     cuotas: query.get('cuotas') ? Number(query.get('cuotas')) : 6,
     lista_precio_id: query.get('lista_precio_id') ? Number(query.get('lista_precio_id')) : null,
     plantilla_id: query.get('plantilla_id') ? Number(query.get('plantilla_id')) : null,
+    descuento_pct: query.get('descuento_pct') ? Number(query.get('descuento_pct')) : 0,
   }))
 
   // --- CURVA ---
@@ -147,27 +148,27 @@ const router = createRouter()
 
   // --- RECETAS ---
   .get('/api/recetas', () => recSvc.listRecetas())
-  .post('/api/recetas', ({ body }) => {
+  .post('/api/recetas', ({ body, user }) => {
     if (!body.plantilla_id || !body.nombre?.trim()) throw new Error('Producto y nombre de receta son obligatorios');
-    return { id: recSvc.createReceta(body) };
+    return { id: recSvc.createReceta(body, user) };
   })
   .post('/api/recetas/:id/calcular-costo', ({ params, body, user }) =>
     orNotFound(recSvc.calcularCostoDesdeReceta(Number(params.id), { aplicar: body?.aplicar !== false, user }), 'Receta no encontrada'), { status: 200 })
-  .post('/api/recetas/:id/duplicar', ({ params, body }) => ({
-    id: orNotFound(recSvc.duplicateReceta(Number(params.id), body || {}), 'Receta no encontrada'),
+  .post('/api/recetas/:id/duplicar', ({ params, body, user }) => ({
+    id: orNotFound(recSvc.duplicateReceta(Number(params.id), body || {}, user), 'Receta no encontrada'),
   }))
-  .post('/api/recetas/:id/lineas', ({ params, body }) => ({ id: recSvc.addRecetaLinea(Number(params.id), body) }))
-  .post('/api/recetas/:id/etapas', ({ params, body }) => {
+  .post('/api/recetas/:id/lineas', ({ params, body, user }) => ({ id: recSvc.addRecetaLinea(Number(params.id), body, user) }))
+  .post('/api/recetas/:id/etapas', ({ params, body, user }) => {
     if (!body.nombre?.trim()) throw new Error('El nombre de la etapa es obligatorio');
-    return { id: recSvc.addRecetaEtapa(Number(params.id), body) };
+    return { id: recSvc.addRecetaEtapa(Number(params.id), body, user) };
   })
   .get('/api/recetas/:id', ({ params }) => orNotFound(recSvc.getRecetaById(Number(params.id)), 'Receta no encontrada'))
-  .put('/api/recetas/:id', ({ params, body }) => { orNotFound(recSvc.updateReceta(Number(params.id), body), 'Receta no encontrada'); return { ok: true }; })
+  .put('/api/recetas/:id', ({ params, body, user }) => { orNotFound(recSvc.updateReceta(Number(params.id), body, user), 'Receta no encontrada'); return { ok: true }; })
   .del('/api/recetas/:id', ({ params }) => { recSvc.deleteReceta(Number(params.id)); return { ok: true }; })
-  .put('/api/receta-etapas/:id', ({ params, body }) => { orNotFound(recSvc.updateRecetaEtapa(Number(params.id), body), 'Etapa de receta no encontrada'); return { ok: true }; })
-  .del('/api/receta-etapas/:id', ({ params }) => { recSvc.deleteRecetaEtapa(Number(params.id)); return { ok: true }; })
-  .put('/api/receta-lineas/:id', ({ params, body }) => { orNotFound(recSvc.updateRecetaLinea(Number(params.id), body), 'Línea de receta no encontrada'); return { ok: true }; })
-  .del('/api/receta-lineas/:id', ({ params }) => { recSvc.deleteRecetaLinea(Number(params.id)); return { ok: true }; })
+  .put('/api/receta-etapas/:id', ({ params, body, user }) => { orNotFound(recSvc.updateRecetaEtapa(Number(params.id), body, user), 'Etapa de receta no encontrada'); return { ok: true }; })
+  .del('/api/receta-etapas/:id', ({ params, user }) => { recSvc.deleteRecetaEtapa(Number(params.id), user); return { ok: true }; })
+  .put('/api/receta-lineas/:id', ({ params, body, user }) => { orNotFound(recSvc.updateRecetaLinea(Number(params.id), body, user), 'Línea de receta no encontrada'); return { ok: true }; })
+  .del('/api/receta-lineas/:id', ({ params, user }) => { recSvc.deleteRecetaLinea(Number(params.id), user); return { ok: true }; })
 
   // --- PRESUPUESTOS ---
   .get('/api/presupuesto', ({ query }) => {

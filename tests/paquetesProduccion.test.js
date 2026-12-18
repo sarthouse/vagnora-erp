@@ -339,3 +339,33 @@ test('Presentaciones en ventas y operaciones: apagado no cambia nada; encendido 
     assert.equal(opDet.lineas[0].presentacion_denominacion, 'Caja x12');
   }, 'paq_ventas');
 });
+
+test('Recetas: editar etapas e insumos actualiza la auditoría de la receta con el usuario', async () => {
+  await withIsolatedDb(async () => {
+    const user = { id: 7, nombre: 'Usuario Prueba' };
+    const pltId = prodSvc.createPlantilla({ nombre: 'Prod Auditable', codigo: 'AUD-1', se_fabrica: true, se_vende: true, udm: 'unidades' });
+    const recId = recetaSvc.createReceta({ plantilla_id: pltId, nombre: 'Receta Auditable', activa: true }, user);
+    const creada = recetaSvc.getRecetaById(recId).receta;
+    assert.equal(creada.autor_nombre, 'Usuario Prueba');
+
+    const insumo = crearInsumo({ nombre: 'Insumo Auditable', codigo: 'IA-OK', costo: 10 });
+    const etapaId = recetaSvc.addRecetaEtapa(recId, { nombre: 'Corte', orden: 1, dias_estimados: 2, costo_unidad: 100 }, user);
+    const lineaId = recetaSvc.addRecetaLinea(recId, { producto_id: insumo.id, coeficiente: 1, udm_receta: 'unidades' }, user);
+    let trasHijos = recetaSvc.getRecetaById(recId).receta;
+    assert.equal(trasHijos.actualizado_por_nombre, 'Usuario Prueba');
+
+    await new Promise(resolve => setTimeout(resolve, 1100));
+    recetaSvc.updateRecetaEtapa(etapaId, { dias_estimados: 5 }, user);
+    trasHijos = recetaSvc.getRecetaById(recId).receta;
+    assert.equal(trasHijos.actualizado_por_nombre, 'Usuario Prueba');
+    assert.ok(trasHijos.updated_at > (creada.updated_at || creada.created_at), 'la edición de etapa mueve el updated_at de la receta');
+
+    recetaSvc.updateRecetaLinea(lineaId, { coeficiente: 3 }, user);
+    trasHijos = recetaSvc.getRecetaById(recId).receta;
+    assert.equal(trasHijos.actualizado_por_nombre, 'Usuario Prueba');
+
+    recetaSvc.updateReceta(recId, { notas: 'Nota nueva' }, user);
+    trasHijos = recetaSvc.getRecetaById(recId).receta;
+    assert.equal(trasHijos.actualizado_por_nombre, 'Usuario Prueba');
+  });
+});

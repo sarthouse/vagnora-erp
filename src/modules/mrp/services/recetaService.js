@@ -287,7 +287,12 @@ export function getRecetaById(id) {
   };
 }
 
-export function createReceta({ plantilla_id, producto_id, nombre, referencia, activa, notas, ficha_tecnica_html }) {
+function tocarReceta(recetaId, user = null) {
+  if (!recetaId) return;
+  try { recetaRepo.update(Number(recetaId), {}, user || null); } catch { /* la receta pudo borrarse en la misma operacion */ }
+}
+
+export function createReceta({ plantilla_id, producto_id, nombre, referencia, activa, notas, ficha_tecnica_html }, user = null) {
   const pltId = Number(plantilla_id);
   const prodId = producto_id ? Number(producto_id) : null;
   const isActiva = activa ? 1 : 0;
@@ -306,13 +311,13 @@ export function createReceta({ plantilla_id, producto_id, nombre, referencia, ac
       activa: isActiva,
       notas: (notas || '').trim(),
       ficha_tecnica_html: String(ficha_tecnica_html || ''),
-    });
+    }, user || null);
     cloneDefaultEtapasToReceta(recId);
     return recId;
   });
 }
 
-export function updateReceta(id, { plantilla_id, producto_id, nombre, referencia, activa, notas, ficha_tecnica_html }) {
+export function updateReceta(id, { plantilla_id, producto_id, nombre, referencia, activa, notas, ficha_tecnica_html }, user = null) {
   const existing = recetaRepo.findById(id);
   if (!existing) return false;
   const pltId = plantilla_id !== undefined ? Number(plantilla_id) : existing.plantilla_id;
@@ -333,7 +338,7 @@ export function updateReceta(id, { plantilla_id, producto_id, nombre, referencia
       activa: isActiva,
       notas: notas !== undefined ? notas.trim() : existing.notas,
       ficha_tecnica_html: ficha_tecnica_html !== undefined ? String(ficha_tecnica_html || '') : (existing.ficha_tecnica_html || ''),
-    });
+    }, user || null);
     return true;
   });
 }
@@ -342,8 +347,8 @@ export function deleteReceta(id) {
   return recetaRepo.delete(id);
 }
 
-export function addRecetaEtapa(recetaId, { nombre, descripcion = '', orden, dias_estimados, costo_unidad, minutos_por_unidad, taller_id, plan_cuenta_id, depende_de_id, imagen_data = '', etapa_config_id = null }) {
-  return recetaEtapaRepo.create({
+export function addRecetaEtapa(recetaId, { nombre, descripcion = '', orden, dias_estimados, costo_unidad, minutos_por_unidad, taller_id, plan_cuenta_id, depende_de_id, imagen_data = '', etapa_config_id = null }, user = null) {
+  const etapaId = recetaEtapaRepo.create({
     receta_id: recetaId,
     etapa_config_id: etapa_config_id ? Number(etapa_config_id) : null,
     nombre: nombre.trim(),
@@ -357,15 +362,17 @@ export function addRecetaEtapa(recetaId, { nombre, descripcion = '', orden, dias
     depende_de_id: depende_de_id ? Number(depende_de_id) : null,
     imagen_data: String(imagen_data || ''),
   });
+  tocarReceta(recetaId, user);
+  return etapaId;
 }
 
-export function updateRecetaEtapa(id, { nombre, descripcion, orden, dias_estimados, costo_unidad, minutos_por_unidad, taller_id, plan_cuenta_id, depende_de_id, imagen_data }) {
+export function updateRecetaEtapa(id, { nombre, descripcion, orden, dias_estimados, costo_unidad, minutos_por_unidad, taller_id, plan_cuenta_id, depende_de_id, imagen_data }, user = null) {
   const existing = recetaEtapaRepo.findById(id);
   if (!existing) return false;
   const nextDep = depende_de_id !== undefined
     ? (depende_de_id && Number(depende_de_id) !== Number(id) ? Number(depende_de_id) : null)
     : existing.depende_de_id;
-  return recetaEtapaRepo.update(id, {
+  const okEtapa = recetaEtapaRepo.update(id, {
     nombre: nombre !== undefined ? nombre.trim() : existing.nombre,
     descripcion: descripcion !== undefined ? String(descripcion || '').trim() : (existing.descripcion ?? ''),
     orden: orden !== undefined ? Number(orden) : existing.orden,
@@ -377,10 +384,14 @@ export function updateRecetaEtapa(id, { nombre, descripcion, orden, dias_estimad
     depende_de_id: nextDep,
     imagen_data: imagen_data !== undefined ? String(imagen_data || '') : (existing.imagen_data || ''),
   });
+  if (okEtapa) tocarReceta(existing.receta_id, user);
+  return okEtapa;
 }
 
-export function deleteRecetaEtapa(id) {
+export function deleteRecetaEtapa(id, user = null) {
+  const existing = recetaEtapaRepo.findById(Number(id));
   recetaEtapaRepo.delete(id);
+  if (existing) tocarReceta(existing.receta_id, user);
 }
 
 function syncRecetaLineaVariantes(recetaLineaId, vars = []) {
@@ -412,7 +423,7 @@ function syncRecetaLineaVariantes(recetaLineaId, vars = []) {
   }
 }
 
-export function addRecetaLinea(recetaId, { producto_id, receta_etapa_id, etapa_id, coeficiente, udm_receta, variantes, emparejar_variante }) {
+export function addRecetaLinea(recetaId, { producto_id, receta_etapa_id, etapa_id, coeficiente, udm_receta, variantes, emparejar_variante }, user = null) {
   const prod = productoRepo.query('p')
     .select('p.id', 'pt.udm')
     .innerJoin('v_plantillas', 'pt', 'pt.id', 'p.plantilla_id')
@@ -432,10 +443,11 @@ export function addRecetaLinea(recetaId, { producto_id, receta_etapa_id, etapa_i
     emparejar_variante: emparejar,
   });
   syncRecetaLineaVariantes(newLineId, vars);
+  tocarReceta(recetaId, user);
   return newLineId;
 }
 
-export function updateRecetaLinea(lineId, { producto_id, receta_etapa_id, etapa_id, coeficiente, udm_receta, variantes, emparejar_variante }) {
+export function updateRecetaLinea(lineId, { producto_id, receta_etapa_id, etapa_id, coeficiente, udm_receta, variantes, emparejar_variante }, user = null) {
   const existing = recetaLineaRepo.findById(lineId);
   if (!existing) return false;
   const vars = Array.isArray(variantes) ? variantes : JSON.parse(existing.variantes_json || '[]');
@@ -450,11 +462,14 @@ export function updateRecetaLinea(lineId, { producto_id, receta_etapa_id, etapa_
     emparejar_variante: emparejar,
   });
   syncRecetaLineaVariantes(lineId, vars);
+  tocarReceta(existing.receta_id, user);
   return true;
 }
 
-export function deleteRecetaLinea(lineId) {
+export function deleteRecetaLinea(lineId, user = null) {
+  const existing = recetaLineaRepo.findById(Number(lineId));
   recetaLineaRepo.delete(lineId);
+  if (existing) tocarReceta(existing.receta_id, user);
 }
 
 export function getActiveRecetaForPlantilla(plantillaId, productoId = null) {
@@ -578,7 +593,7 @@ export function calcularCostoDesdeReceta(recetaId, { aplicar = false, user = nul
   };
 }
 
-export function duplicateReceta(sourceRecetaId, opts = {}) {
+export function duplicateReceta(sourceRecetaId, opts = {}, user = null) {
   const srcId = Number(sourceRecetaId);
   const src = recetaRepo.findById(srcId);
   if (!src) return null;
@@ -620,7 +635,7 @@ export function duplicateReceta(sourceRecetaId, opts = {}) {
       activa: isActiva,
       notas: src.notas || '',
       ficha_tecnica_html: src.ficha_tecnica_html || '',
-    });
+    }, user || null);
 
     const etapaIdMap = new Map();
     for (const et of etapas) {

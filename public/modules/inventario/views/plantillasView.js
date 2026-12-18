@@ -1,6 +1,6 @@
 import { api, toast } from '../../../lib/api.js';
 import { TIPOS_PRODUCTO } from '../../../lib/ssotConstants.js';
-import { esc, fmtMoney, fmtNum, badgeForTipo, exportRowsToCSV, renderActionBtn } from '../../../lib/format.js';
+import { esc, fmtMoney, fmtNum, badgeForTipo, exportRowsToCSV, renderActionBtn, columnaModificacion } from '../../../lib/format.js';
 import { PLANTILLA_FIELD_LABELS } from '../plantillaFields.js';
 import { renderDataTable, renderKpiStrip, renderFilterBar, mountPageView } from '../../../lib/engine/index.js';
 import { showConfirmModal } from '../../../lib/engine/index.js';
@@ -115,23 +115,19 @@ export async function renderPlantillasView() {
           {
             label: PLANTILLA_FIELD_LABELS.costo,
             align: 'right',
-            render: p => p.costo_min === p.costo_max
-              ? fmtMoney(p.costo_min)
-              : `${fmtMoney(p.costo_min)} – ${fmtMoney(p.costo_max)}`,
+            render: p => fmtMoney(p.costo_prom ?? ((Number(p.costo_min || 0) + Number(p.costo_max || 0)) / 2)),
           },
           {
             label: PLANTILLA_FIELD_LABELS.precio,
             align: 'right',
-            render: p => p.precio_min === p.precio_max
-              ? fmtMoney(p.precio_min)
-              : `${fmtMoney(p.precio_min)} – ${fmtMoney(p.precio_max)}`,
+            render: p => fmtMoney(p.precio_prom ?? ((Number(p.precio_min || 0) + Number(p.precio_max || 0)) / 2)),
           },
           {
             label: 'Margen',
             align: 'right',
             render: p => {
-              const pr = Number(p.precio_min || 0);
-              const ct = Number(p.costo_min || 0);
+              const pr = Number(p.precio_prom ?? ((Number(p.precio_min || 0) + Number(p.precio_max || 0)) / 2));
+              const ct = Number(p.costo_prom ?? ((Number(p.costo_min || 0) + Number(p.costo_max || 0)) / 2));
               if (pr <= 0) return '<span class="muted">-</span>';
               const pct = ((pr - ct) / pr) * 100;
               return `<span class="badge ${pct >= 20 ? 'badge-ok' : pct > 0 ? 'badge-muted' : 'badge-cancelado'}">${pct.toFixed(0)}%</span>`;
@@ -145,6 +141,7 @@ export async function renderPlantillasView() {
               : `<strong>${fmtNum(p.stock_total)}</strong> <span class="muted">${esc(p.udm)}</span>`,
           },
         ], pltCfDefs),
+        columnaModificacion(),
         {
           label: 'Acciones',
           render: p => `
