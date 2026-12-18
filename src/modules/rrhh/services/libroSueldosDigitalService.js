@@ -4,6 +4,7 @@ import { getEmpresaConfig } from '../../base/services/configService.js';
 import { getLiquidacionById, listConceptos } from './nominaService.js';
 
 const empresaRepo = new BaseRepository({ model: MODELS.empresa_config });
+const licenciaRepoLsd = new BaseRepository({ model: MODELS.empleado_licencias });
 
 function padLeftZero(val, len) {
   return String(val ?? '').replace(/\D+/g, '').slice(0, len).padStart(len, '0');
@@ -85,8 +86,24 @@ export function exportarLiquidacionLsdTxt(liquidacionId) {
     padLeftZero(recibos.length, 6),
   ].join(''));
 
+  const periodoDesde = `${String(liq.periodo || '').slice(0, 7)}-01`;
+  const periodoHasta = (() => {
+    const [y, m] = String(liq.periodo || '').split('-').map(Number);
+    if (!y || !m) return periodoDesde;
+    return new Date(Date.UTC(y, m, 0)).toISOString().slice(0, 10);
+  })();
+  const situacionPorEmpleado = new Map();
+  for (const lic of licenciaRepoLsd.query().where('estado', 'Aprobada').where('paga_art', 1).all()) {
+    const desde = String(lic.fecha_desde || '').slice(0, 10);
+    const hasta = String(lic.fecha_hasta || lic.fecha_desde || '').slice(0, 10);
+    if (desde && hasta && desde <= periodoHasta && hasta >= periodoDesde) {
+      situacionPorEmpleado.set(Number(lic.empleado_id), '20');
+    }
+  }
+
   for (const r of recibos) {
     const cuilDigits = padLeftZero(r.cuil || '00000000000', 11);
+    const situacionRevista = situacionPorEmpleado.get(Number(r.empleado_id)) || padLeftZero(r.situacion_revista_afip || '01', 2);
 
     // Registro 02: Datos Referenciales del Trabajador
     lines.push([
@@ -99,7 +116,7 @@ export function exportarLiquidacionLsdTxt(liquidacionId) {
       fechaPagoAAAAMMDD,
       '        ',
       mapFormaPagoLsd(r.forma_pago),
-      padLeftZero(r.situacion_revista_afip || '01', 2),
+      situacionRevista,
       padLeftZero(r.condicion_afip || '01', 2),
       padLeftZero(r.actividad_afip || '049', 3),
       padLeftZero(r.obra_social_codigo || '104309', 6),
@@ -139,7 +156,7 @@ export function exportarLiquidacionLsdTxt(liquidacionId) {
       '0',
       '1',
       '0',
-      padLeftZero(r.situacion_revista_afip || '01', 2),
+      situacionRevista,
       padLeftZero(r.condicion_afip || '01', 2),
       padLeftZero(r.actividad_afip || '049', 3),
       padLeftZero(r.modalidad_contrato_afip || '008', 3),

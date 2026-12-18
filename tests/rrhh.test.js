@@ -617,3 +617,55 @@ test('Licencias: el conteo de días lo manda el convenio (corridos o hábiles)',
     assert.equal(Number(new BaseRepository({ model: MODELS.empleado_licencias }).findById(licCorr).dias), 4);
   });
 });
+
+test('ART: póliza única activa, siniestro vinculado, días pagos por ART fuera del básico y situación 20 en LSD', () => {
+  withIsolatedDb(() => {
+    const empId = nominaSvc.createEmpleado({
+      legajo: 'ART-1', apellido: 'Siniestro', nombre: 'Luis', cuil: '20301112220',
+      fecha_ingreso: '2024-01-01', sector: 'Producción',
+      cbu: '0110599520000012345678', sueldo_basico: 300000,
+    });
+
+    const poliza1 = nominaSvc.createPolizaArt({
+      aseguradora: 'Aseguradora Uno', numero_poliza: 'P-1', cuota_fija: 1500,
+      alicuota_variable_pct: 2, vigencia_desde: '2026-01-01', activo: 1,
+    });
+    nominaSvc.createPolizaArt({
+      aseguradora: 'Aseguradora Dos', numero_poliza: 'P-2', cuota_fija: 2000,
+      alicuota_variable_pct: 2.5, vigencia_desde: '2026-06-01', activo: 1,
+    });
+    assert.equal(Number(nominaSvc.listPolizasArt().find(p => p.id === poliza1.id).activo), 0);
+
+    const licId = nominaSvc.createLicencia({
+      empleado_id: empId, tipo: TIPOS_AUSENCIA.ACCIDENTE_TRABAJO,
+      fecha_desde: '2026-11-10', fecha_hasta: '2026-11-19',
+      periodo: '2026-11', estado: ESTADOS_AUSENCIA.APROBADA,
+      certificado_vencimiento: '2026-12-31',
+    });
+    const licRepo = new BaseRepository({ model: MODELS.empleado_licencias });
+    assert.equal(Number(licRepo.findById(licId).paga_art), 1);
+    assert.equal(Number(licRepo.findById(licId).dias), 10);
+
+    const siniestro = nominaSvc.createSiniestroArt({
+      empleado_id: empId, licencia_id: licId, fecha_siniestro: '2026-11-10',
+      tipo: 'Accidente de trabajo', descripcion: 'Accidente en planta',
+    });
+    assert.equal(Number(licRepo.findById(licId).siniestro_id), Number(siniestro.id));
+
+    const liqId = nominaSvc.createLiquidacion({
+      periodo: '2026-11', tipo_liquidacion: 'Mensual', fecha_liquidacion: '2026-11-30',
+    });
+    const det = nominaSvc.getLiquidacionById(liqId);
+    const rec = det.recibos.find(r => r.empleado_id === empId);
+    assert.ok(rec);
+    assert.equal(Number(rec.dias_art), 10);
+    assert.equal(Number(rec.importe_art), 100000);
+    assert.equal(Number(rec.dias_trabajados), 20);
+
+    const lineas = lsdSvc.exportarLiquidacionLsdTxt(liqId).split('\r\n');
+    const reg02 = lineas.find(l => l.startsWith('02'));
+    const reg04 = lineas.find(l => l.startsWith('04'));
+    assert.equal(reg02.slice(115, 117), '20');
+    assert.equal(reg04.slice(21, 23), '20');
+  });
+});

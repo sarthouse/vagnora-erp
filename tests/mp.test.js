@@ -22,10 +22,12 @@ import {
   normalizarPagoMp,
   parsePagosCsv,
   procesarFilasDetalleTransacciones,
+  clasificarCargosMp,
   determinarSentidoMp,
   eliminarLinkPagoMp,
 } from '../src/modules/mercadopago/services/mpService.js';
 import { RUBROS_MP, SENTIDOS_MP } from '../src/core/stateMachine.js';
+import { JURISDICCIONES_AR } from '../public/lib/jurisdicciones.js';
 
 import { withIsolatedDb } from './helpers/isolatedDb.js';
 
@@ -507,7 +509,7 @@ test('Mercado Pago: cobro desde pago con retenciones sufridas, transitoria e imp
       fee_details: [],
       charges_details: [
         { name: 'mercadopago_fee', type: 'fee', amounts: { original: 1000, refunded: 0 } },
-        { name: 'digital_services-caba', type: 'tax', amounts: { original: 100, refunded: 0 } },
+        { name: 'digital_services-null', type: 'tax', amounts: { original: 100, refunded: 0 } },
         { name: 'tax_withholding_sirtac-caba', type: 'tax', rate: 1.65, base_amount: 12100, amounts: { original: 200, refunded: 0 } },
       ],
       transaction_details: { net_received_amount: 10800 },
@@ -1136,6 +1138,51 @@ test('Mercado Pago: gasto desde egreso crea Pago con plan publicidad y advierte 
 
     assert.throws(() => svc.crearGastoDesdeOperacionMp(egresoId, { proveedor_nombre: 'Meta' }), /ya tiene un pago de gasto/);
     assert.throws(() => svc.crearCobroDesdePago(egresoId, { venta_id: 1 }), /egreso\/gasto/);
+
+    // Egreso autorizado sin capturar: el neto todavía es 0 y el gasto va por el bruto.
+    const autorizadoId = new BaseRepository({ model: MODELS.mp_pagos }).create({
+      cuenta_id: cfg.id,
+      payment_id: '9999002',
+      external_reference: '',
+      order_id: '',
+      estado: 'authorized',
+      estado_detalle: 'pending_capture',
+      medio_pago: 'account_money',
+      tipo_medio: 'account_money',
+      cuotas: 1,
+      descripcion: 'Facebk *autorizado',
+      fecha_creacion: '2026-12-12 10:00:00',
+      fecha_liberacion: '2026-12-12 00:00:00',
+      bruto: 35035.16,
+      comision_mp: 3774.99,
+      costo_cuotas: 0,
+      impuestos: 8058.08,
+      costo_envio: 0,
+      monto_reembolsado: 0,
+      neto_recibido: 0,
+      sentido: 'egreso',
+      sync_estado: 'sincronizado',
+    });
+    const resAutorizado = svc.crearGastoDesdeOperacionMp(autorizadoId, { proveedor_nombre: 'Meta' });
+    assert.equal(Number(getPagoById(resAutorizado.pago_gasto_id).pago.monto), 35035.16);
+
+    const pendienteId = new BaseRepository({ model: MODELS.mp_pagos }).create({
+      cuenta_id: cfg.id,
+      payment_id: '9999003',
+      external_reference: '',
+      order_id: '',
+      estado: 'pending',
+      estado_detalle: 'pending_waiting_payment',
+      medio_pago: 'account_money',
+      cuotas: 1,
+      descripcion: 'Facebk *pendiente',
+      fecha_creacion: '2026-12-12 11:00:00',
+      bruto: 1000,
+      neto_recibido: 0,
+      sentido: 'egreso',
+      sync_estado: 'sincronizado',
+    });
+    assert.throws(() => svc.crearGastoDesdeOperacionMp(pendienteId, { proveedor_nombre: 'Meta' }), /aprobada o autorizada/);
   });
 });
 
@@ -1419,5 +1466,54 @@ test('Mercado Pago: mediación y reembolso no crean cobro; el parcial cobra el r
     const ana2 = svc.getMpAnalytics({ desde: '2026-12-01', hasta: '2026-12-31' });
     assert.equal(ana2.alertas.reembolsados_count, 2);
     assert.equal(ana2.alertas.con_cobro_en_revision_count, 1);
+  });
+});
+
+test('Mercado Pago: tax_withholding por jurisdicción y servicios digitales se mapean a percepciones sembradas', async () => {
+  await withIsolatedDb(async () => {
+    const cargos = clasificarCargosMp({
+      total_paid_amount: 222800,
+      charges_details: [
+        { name: 'tax_withholding-santa_fe', type: 'tax', rate: 5, base_amount: 167400, amounts: { original: 8370, refunded: 0 } },
+        { name: 'digital_services-null', type: 'tax', rate: 21, base_amount: 35035.16, amounts: { original: 7357.38, refunded: 0 } },
+        { name: 'digital_services-caba', type: 'tax', rate: 2, base_amount: 35035.16, amounts: { original: 700.7, refunded: 0 } },
+      ],
+    });
+    assert.equal(cargos.digital_monto, 7357.38);
+    assert.equal(cargos.retenciones.length, 2);
+
+    const santaFe = cargos.retenciones.find(r => r.jurisdiccion_codigo === '921');
+    assert.ok(santaFe);
+    assert.equal(santaFe.nombre, 'Percepción IIBB Santa Fe');
+    assert.equal(santaFe.codigo_regimen, 'IIBB');
+    assert.equal(santaFe.monto, 8370);
+
+    const digitalCaba = cargos.retenciones.find(r => r.charge_name === 'digital_services-caba');
+    assert.ok(digitalCaba);
+    assert.equal(digitalCaba.nombre, 'Percepción IIBB servicios digitales Ciudad Autónoma de Buenos Aires');
+    assert.equal(digitalCaba.codigo_regimen, 'IIBB');
+    assert.equal(digitalCaba.monto, 700.7);
+
+    assert.equal(cargos.impuestos, 16428.08);
+
+    const impRepo = new BaseRepository({ model: MODELS.impuestos_config });
+    const percepciones = impRepo.query().where('tipo', 'percepcion').where('jurisdiccion_codigo', '!=', '').all();
+    const retencionesIIBB = impRepo.query().where('tipo', 'retencion').where('jurisdiccion_codigo', '!=', '').all();
+    for (const jur of JURISDICCIONES_AR) {
+      assert.ok(
+        percepciones.some(p => p.jurisdiccion_codigo === jur.codigo),
+        `falta la percepción IIBB sembrada para ${jur.nombre}`,
+      );
+      assert.ok(
+        retencionesIIBB.some(p => p.jurisdiccion_codigo === jur.codigo),
+        `falta la retención IIBB sembrada para ${jur.nombre}`,
+      );
+    }
+    const percCaba = impRepo.query().where('codigo', 'PERC-IIBB-CABA').get();
+    assert.equal(percCaba.nombre, 'Percepción IIBB Ciudad Autónoma de Buenos Aires');
+    assert.equal(percCaba.codigo_regimen, 'IIBB');
+    const retBa = impRepo.query().where('codigo', 'RET-IIBB-ARBA').get();
+    assert.equal(retBa.nombre, 'Retención IIBB Buenos Aires');
+    assert.equal(retBa.codigo_regimen, 'IIBB');
   });
 });

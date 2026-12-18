@@ -964,3 +964,18 @@ test('Mercado Libre: si Mercado Libre no autoriza billing_info, el aviso queda e
     assert.match(avisos[0].mensaje, /Facturación/);
   });
 });
+
+test('Mercado Libre: la ubicación de stock no puede ser virtual', async () => {
+  await withIsolatedDb(async () => {
+    const ubicRepo = new BaseRepository({ model: MODELS.ubicaciones });
+    const virt = ubicRepo.query().where('tipo', 'virtual').get();
+    assert.ok(virt, 'existe una ubicación virtual sembrada');
+    assert.throws(
+      () => meliSvc.saveMeliConfig({ ubicacion_stock_id: virt.id, crear_tienda: true }),
+      /interna o dedicada/,
+    );
+    const dep = ubicRepo.query().where('tipo', 'interna').get();
+    const saved = meliSvc.saveMeliConfig({ ubicacion_stock_id: dep.id, crear_tienda: true });
+    assert.equal(Number(saved.ubicacion_stock_id), Number(dep.id));
+  });
+});

@@ -133,9 +133,10 @@ export async function renderNominaView({ section, defaultTab = 'liquidaciones' }
     }
 
     if (activeSection === 'licencias') {
-      const [licencias, empleados] = await Promise.all([
+      const [licencias, empleados, siniestrosArt] = await Promise.all([
         api('/api/nomina/licencias').catch(() => []),
         api('/api/nomina/empleados').catch(() => []),
+        api('/api/nomina/art/siniestros').catch(() => []),
       ]);
       const activosList = empleados.filter(e => Number(e.activo) !== 0);
       const licenciasFiltradas = licencias.filter(l =>
@@ -222,8 +223,9 @@ export async function renderNominaView({ section, defaultTab = 'liquidaciones' }
               });
               try {
                 const patchLic = {
-                  [key]: ['con_goce'].includes(key) ? (Number(value) ? 1 : 0) : (key === 'dias' ? Number(value) : value),
+                  [key]: ['con_goce', 'paga_art'].includes(key) ? (Number(value) ? 1 : 0) : (key === 'dias' ? Number(value) : value),
                 };
+                if (key === 'siniestro_id') patchLic.siniestro_id = value ? Number(value) : null;
                 if (['dias', 'fecha_desde', 'fecha_hasta', 'tipo'].includes(key)) {
                   Object.assign(patchLic, { dias: row.dias, fecha_desde: row.fecha_desde, fecha_hasta: row.fecha_hasta, tipo: row.tipo });
                 }
@@ -264,6 +266,26 @@ export async function renderNominaView({ section, defaultTab = 'liquidaciones' }
               { key: 'fecha_hasta', label: 'Hasta', type: 'date', render: r => fmtDate(r.fecha_hasta) },
               { key: 'dias', label: 'Días', type: 'number', align: 'right' },
               { key: 'con_goce', label: 'Con Goce', type: 'checkbox', align: 'center', getValue: r => (Number(r.con_goce) ? 1 : 0) },
+              { key: 'certificado_vencimiento', label: 'Certificado vence', type: 'date', render: r => fmtDate(r.certificado_vencimiento) },
+              { key: 'paga_art', label: 'Paga ART', type: 'checkbox', align: 'center', getValue: r => (Number(r.paga_art) ? 1 : 0) },
+              {
+                key: 'siniestro_id',
+                label: 'Siniestro',
+                type: 'select',
+                options: [
+                  { value: '', label: '-- Sin siniestro --' },
+                  ...siniestrosArt.map(s => ({
+                    value: String(s.id),
+                    label: `${s.empleado_nombre_completo || ''} · ${s.tipo || ''} · ${String(s.fecha_siniestro || '').slice(0, 10)}`,
+                  })),
+                ],
+                getValue: r => (r.siniestro_id ? String(r.siniestro_id) : ''),
+                parse: v => (v ? Number(v) : null),
+                render: r => {
+                  const s = siniestrosArt.find(x => Number(x.id) === Number(r.siniestro_id));
+                  return s ? esc(`${s.tipo || ''} · ${String(s.fecha_siniestro || '').slice(0, 10)}`) : '<span class="muted">Sin siniestro</span>';
+                },
+              },
               { key: 'estado', label: 'Estado', type: 'select', options: Object.values(ESTADOS_AUSENCIA).map(v => ({ value: v, label: v })) },
               { key: 'observaciones', label: 'Observaciones', type: 'text' },
             ],

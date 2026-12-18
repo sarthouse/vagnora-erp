@@ -371,6 +371,7 @@ export function buildContactoFormConfig({ contacto = null, terminosPago = [], me
 export async function renderContactosView() {
   const root = document.getElementById('app-view');
   let contactoCfDefs = [];
+  let categoriasContactoCatalogo = [];
 
   await mountEntityView(root, {
     title: 'Contactos',
@@ -380,11 +381,13 @@ export async function renderContactosView() {
     initialState: { rol: 'all' },
     list: {
       load: async () => {
-        const [rows, cfDefs] = await Promise.all([
+        const [rows, cfDefs, catsContacto] = await Promise.all([
           api('/api/contactos'),
           fetchCustomFieldDefs('contactos'),
+          api('/api/contactos/categorias').catch(() => []),
         ]);
         contactoCfDefs = cfDefs;
+        categoriasContactoCatalogo = catsContacto || [];
         return rows;
       },
       applyFilters: (rows, st) => {
@@ -397,6 +400,7 @@ export async function renderContactosView() {
           if (st.origen === 'woo' && !c.woo_id) return false;
           if (st.origen === 'meli' && !c.meli_buyer_id) return false;
           if (st.origen === 'directo' && (c.woo_id || c.meli_buyer_id)) return false;
+          if (st.origen === 'canal' && !c.woo_id && !c.meli_buyer_id) return false;
           if (st.categoria && String(c.categoria || '').trim() !== st.categoria) return false;
           if (st.saldo === 'con_saldo' && Number(c.saldo_proveedor || 0) <= 0 && Number(c.saldo_cliente || 0) <= 0) return false;
           if (q && !contactoSearchText(c).includes(q)) return false;
@@ -405,7 +409,10 @@ export async function renderContactosView() {
       },
       searchPlaceholder: 'Buscar nombre, razón social, CUIT o localidad...',
       filters: (st, rows) => {
-        const categoriasPresentes = [...new Set(rows.map(c => String(c.categoria || '').trim()).filter(Boolean))]
+        const categoriasPresentes = [...new Set([
+          ...rows.map(c => String(c.categoria || '').trim()).filter(Boolean),
+          ...(categoriasContactoCatalogo || []).filter(cat => Number(cat.activo) !== 0).map(cat => String(cat.nombre || '').trim()).filter(Boolean),
+        ])]
           .sort((a, b) => a.localeCompare(b));
         return [
           {
@@ -432,7 +439,8 @@ export async function renderContactosView() {
             value: st.origen || '',
             options: [
               { value: '', label: 'Todos los orígenes' },
-              { value: 'directo', label: 'Carga directa' },
+              { value: 'directo', label: 'Sin canal online' },
+              { value: 'canal', label: 'De canales online' },
               { value: 'woo', label: 'WooCommerce' },
               { value: 'meli', label: 'Mercado Libre' },
             ],
@@ -447,13 +455,20 @@ export async function renderContactosView() {
           },
         ];
       },
-      kpis: (rows) => {
-        const totalProvSaldo = rows.reduce((s, c) => s + (c.es_proveedor ? Number(c.saldo_proveedor || 0) : 0), 0);
-        const totalCliSaldo = rows.reduce((s, c) => s + (c.es_cliente ? Number(c.saldo_cliente || 0) : 0), 0);
+      kpis: (rows, state) => {
+        const rolActivo = state?.rol || 'all';
+        const tarjetaRol = (rol, label, cantidad) => ({
+          label,
+          value: String(cantidad),
+          tone: rolActivo === rol ? 'accent' : 'default',
+          href: `/contactos?mode=list&rol=${rolActivo === rol ? 'all' : rol}`,
+        });
         return [
-          { label: 'Clientes / Proveedores / Talleres / Empleados', value: `${rows.filter(c => c.es_cliente).length} / ${rows.filter(c => c.es_proveedor).length} / ${rows.filter(c => c.es_taller).length} / ${rows.filter(c => c.es_empleado).length}` },
-          { label: 'Saldo Proveedores', value: fmtMoney(totalProvSaldo), tone: totalProvSaldo > 0 ? 'accent' : 'default' },
-          { label: 'Saldo Clientes', value: fmtMoney(totalCliSaldo), tone: totalCliSaldo > 0 ? 'success' : 'default' },
+          { label: 'Todos los roles', value: String(rows.length), tone: rolActivo === 'all' ? 'accent' : 'default', href: '/contactos?mode=list&rol=all' },
+          tarjetaRol('cli', 'Clientes', rows.filter(c => c.es_cliente).length),
+          tarjetaRol('prov', 'Proveedores', rows.filter(c => c.es_proveedor).length),
+          tarjetaRol('taller', 'Talleres', rows.filter(c => c.es_taller).length),
+          tarjetaRol('emp', 'Empleados', rows.filter(c => c.es_empleado).length),
         ];
       },
       table: () => ({

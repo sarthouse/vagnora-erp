@@ -392,7 +392,7 @@ export async function renderMeliView() {
           <label>Depósito Stock
             <select name="ubicacion_stock_id">
               <option value="">-- Todos los depósitos --</option>
-              ${(ubicaciones || []).filter(u => u.tipo === 'interna' || !u.tipo).map(u => `<option value="${u.id}" ${Number(config.ubicacion_stock_id) === Number(u.id) ? 'selected' : ''}>${esc(u.nombre)}</option>`).join('')}
+              ${(ubicaciones || []).filter(u => ['interna', 'dedicada', '', null, undefined].includes(u.tipo)).map(u => `<option value="${u.id}" ${Number(config.ubicacion_stock_id) === Number(u.id) ? 'selected' : ''}>${esc(u.parent_nombre ? `${u.parent_nombre} / ${u.nombre}` : u.nombre)}</option>`).join('')}
             </select>
           </label>
           <label>Lista de Precios

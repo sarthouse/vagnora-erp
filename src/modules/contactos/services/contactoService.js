@@ -14,6 +14,7 @@ class ContactoRepository extends BaseRepository {
 }
 
 export const contactoRepo = new ContactoRepository();
+export const categoriaContactoRepo = new BaseRepository({ model: MODELS.categorias_contactos });
 
 function normalizarDocumentoContacto(tipoDoc, raw) {
   const texto = String(raw ?? '').trim();
@@ -109,7 +110,9 @@ export class ContactoService {
     cobroRepo = new BaseRepository({ model: MODELS.cobros }),
     remitoRepo = new BaseRepository({ model: MODELS.operaciones_stock }),
     empleadoRepo = new BaseRepository({ model: MODELS.empleados }),
+    categoriaContactoRepo: catRepo = categoriaContactoRepo,
   } = {}) {
+    this.categoriaContactoRepo = catRepo;
     this.contactoRepo = cRepo;
     this.compraRepo = compraRepo;
     this.pagoRepo = pagoRepo;
@@ -271,6 +274,68 @@ export class ContactoService {
     }
     return this.contactoRepo.delete(id);
   }
+
+  _normalizarNombreCategoriaContacto(nombre) {
+    return String(nombre || '').trim().replace(/\s+/g, ' ');
+  }
+
+  listCategoriasContactos() {
+    const conteo = new Map();
+    for (const c of this.contactoRepo.findAll()) {
+      const nombre = String(c.categoria || '').trim();
+      if (nombre) conteo.set(nombre, (conteo.get(nombre) || 0) + 1);
+    }
+    return this.categoriaContactoRepo.query().orderBy('nombre', 'ASC').all()
+      .map(cat => ({ ...cat, cantidad_contactos: conteo.get(String(cat.nombre || '').trim()) || 0 }));
+  }
+
+  createCategoriaContacto(b = {}) {
+    const nombre = this._normalizarNombreCategoriaContacto(b.nombre);
+    if (!nombre) throw new Error('El nombre de la categoría es obligatorio');
+    const duplicada = this.categoriaContactoRepo.query().all()
+      .find(c => String(c.nombre || '').trim().toLowerCase() === nombre.toLowerCase());
+    if (duplicada) throw new Error('Ya existe una categoría de contactos con ese nombre');
+    const id = this.categoriaContactoRepo.create({
+      nombre,
+      descripcion: String(b.descripcion || '').trim(),
+      activo: b.activo !== undefined ? (b.activo ? 1 : 0) : 1,
+    });
+    return this.categoriaContactoRepo.findById(id);
+  }
+
+  updateCategoriaContacto(id, b = {}) {
+    const ex = this.categoriaContactoRepo.findById(Number(id));
+    if (!ex) return false;
+    const nombreNuevo = b.nombre !== undefined ? this._normalizarNombreCategoriaContacto(b.nombre) : String(ex.nombre || '');
+    if (!nombreNuevo) throw new Error('El nombre de la categoría es obligatorio');
+    const duplicada = this.categoriaContactoRepo.query().all()
+      .find(c => Number(c.id) !== Number(ex.id) && String(c.nombre || '').trim().toLowerCase() === nombreNuevo.toLowerCase());
+    if (duplicada) throw new Error('Ya existe una categoría de contactos con ese nombre');
+    const patch = {
+      nombre: nombreNuevo,
+      descripcion: b.descripcion !== undefined ? String(b.descripcion || '').trim() : (ex.descripcion || ''),
+      activo: b.activo !== undefined ? (b.activo ? 1 : 0) : (ex.activo ?? 1),
+    };
+    return this.categoriaContactoRepo.transaction(() => {
+      this.categoriaContactoRepo.update(ex.id, patch);
+      if (nombreNuevo !== String(ex.nombre || '')) {
+        for (const c of this.contactoRepo.query().where('categoria', String(ex.nombre)).all()) {
+          this.contactoRepo.update(c.id, { categoria: nombreNuevo });
+        }
+      }
+      return this.categoriaContactoRepo.findById(ex.id);
+    });
+  }
+
+  deleteCategoriaContacto(id) {
+    const ex = this.categoriaContactoRepo.findById(Number(id));
+    if (!ex) return false;
+    const enUso = this.contactoRepo.query().where('categoria', String(ex.nombre)).all().length;
+    if (enUso > 0) {
+      throw new Error(`No se puede eliminar la categoría porque hay ${enUso} contactos con ella. Renombrala o reasigná esos contactos primero.`);
+    }
+    return this.categoriaContactoRepo.delete(ex.id);
+  }
 }
 
 export const defaultContactoService = new ContactoService();
@@ -280,3 +345,7 @@ export const getContactoById = (id) => defaultContactoService.getContactoById(id
 export const createContacto = (b) => defaultContactoService.createContacto(b);
 export const updateContacto = (id, b) => defaultContactoService.updateContacto(id, b);
 export const deleteContacto = (id) => defaultContactoService.deleteContacto(id);
+export const listCategoriasContactos = () => defaultContactoService.listCategoriasContactos();
+export const createCategoriaContacto = (b) => defaultContactoService.createCategoriaContacto(b);
+export const updateCategoriaContacto = (id, b) => defaultContactoService.updateCategoriaContacto(id, b);
+export const deleteCategoriaContacto = (id) => defaultContactoService.deleteCategoriaContacto(id);

@@ -1189,3 +1189,18 @@ test('WooCommerce: el cobro directo de un pago MP guarda referencia y observaci�
     assert.equal(String(lineas[0].referencia), '146247556995');
   });
 });
+
+test('WooCommerce: la ubicación de stock no puede ser virtual', async () => {
+  await withIsolatedDb(async () => {
+    const virt = ubicacionRepo.query().where('codigo', 'VIRT-CLI').get()
+      || ubicacionRepo.query().where('tipo', 'virtual').get();
+    assert.ok(virt, 'existe una ubicación virtual sembrada');
+    assert.throws(
+      () => wooSvc.saveWooConfig({ store_url: 'https://tienda.ejemplo.com', ubicacion_stock_id: virt.id, crear_tienda: true }),
+      /interna o dedicada/,
+    );
+    const dep = ubicacionRepo.query().where('tipo', 'interna').get();
+    const saved = wooSvc.saveWooConfig({ store_url: 'https://tienda.ejemplo.com', ubicacion_stock_id: dep.id, crear_tienda: true });
+    assert.equal(Number(saved.ubicacion_stock_id), Number(dep.id));
+  });
+});

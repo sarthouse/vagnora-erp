@@ -344,8 +344,9 @@ function jurisdiccionDesdeSlug(slug) {
 /**
  * Clasifica los cargos de un pago (formato actual `charges_details`, con
  * `fee_details` legacy como respaldo) separando percepciones sufridas
- * (`tax_withholding_*`, listas para retenciones del cobro) de los impuestos
- * de servicios digitales (costo, no pago a cuenta).
+ * (`tax_withholding_*` y la percepción de IIBB sobre servicios digitales,
+ * listas para retenciones del cobro por jurisdicción) del IVA de servicios
+ * digitales (costo, no pago a cuenta).
  * @param {object} p Pago crudo de Mercado Pago
  * @returns {{ comision_mp: number, costo_cuotas: number, costo_envio: number, impuestos: number, digital_monto: number, percepciones_monto: number, retenciones: Array<object> }}
  */
@@ -366,12 +367,13 @@ export function clasificarCargosMp(p = {}) {
       const nombre = String(charge?.name || '').toLowerCase();
       const tipo = String(charge?.type || '').toLowerCase();
       if (tipo === 'coupon') continue;
+      const sufijoCargo = nombre.split('-').slice(1).join('-');
       if (tipo === 'shipping' || nombre.startsWith('shp_')) {
         costoEnvio += monto;
-      } else if (nombre.startsWith('digital_services')) {
+      } else if (nombre.startsWith('digital_services') && (!sufijoCargo || sufijoCargo === 'null')) {
         digitalMonto += monto;
       } else if (tipo === 'tax' || nombre.includes('tax_withholding')) {
-        const sufijo = nombre.split('-').slice(1).join('-') || nombre;
+        const sufijo = sufijoCargo || nombre;
         const jur = jurisdiccionDesdeSlug(sufijo);
         let nombreRet;
         let codigoRegimen;
@@ -384,9 +386,15 @@ export function clasificarCargosMp(p = {}) {
         } else if (nombre.includes('iibb')) {
           nombreRet = `Percepción IIBB${jur ? ` ${jur.nombre}` : ''}`;
           codigoRegimen = 'IIBB';
+        } else if (nombre.startsWith('digital_services')) {
+          nombreRet = `Percepción IIBB servicios digitales${jur ? ` ${jur.nombre}` : ''}`;
+          codigoRegimen = 'IIBB';
         } else if (nombre.includes('debitos')) {
           nombreRet = 'Percepción Impuesto a los Débitos y Créditos';
           codigoRegimen = 'DEBITOS-CREDITOS';
+        } else if (jur && nombre.startsWith('tax_withholding')) {
+          nombreRet = `Percepción IIBB${jur ? ` ${jur.nombre}` : ''}`;
+          codigoRegimen = 'IIBB';
         } else {
           nombreRet = `Retención ${sufijo.replace(/_/g, ' ')}`;
           codigoRegimen = sufijo.toUpperCase();
@@ -1721,11 +1729,13 @@ export class MercadoPagoService {
     if (pago.sentido !== SENTIDOS_MP.EGRESO) {
       throw new Error('Solo los egresos/gastos pueden registrarse como gasto desde una operación.');
     }
-    if (String(pago.estado || '') !== ESTADOS_PAGO_MP.APROBADO) {
-      throw new Error(`Solo se puede registrar el gasto desde una operación aprobada (estado actual: ${pago.estado || 'sin estado'}).`);
+    if (![ESTADOS_PAGO_MP.APROBADO, ESTADOS_PAGO_MP.AUTORIZADO].includes(String(pago.estado || ''))) {
+      throw new Error(`Solo se puede registrar el gasto desde una operación aprobada o autorizada (estado actual: ${pago.estado || 'sin estado'}).`);
     }
     if (pago.pago_gasto_id) throw new Error(`La operación ya tiene un pago de gasto registrado (#${pago.pago_gasto_id}).`);
-    const monto = round2(Math.abs(Number(pago.neto_recibido || 0)));
+    // Autorizado pero aún sin capturar: el neto todavía es 0 y el monto del
+    // gasto es el bruto, que es lo que se debita al capturarse el pago.
+    const monto = round2(Math.abs(Number(pago.neto_recibido || 0)) || Math.abs(Number(pago.bruto || 0)));
     if (!(monto > 0)) throw new Error('La operación no tiene monto para registrar como gasto.');
 
     const cfg = this._configRow(pago.cuenta_id || null);
@@ -1871,6 +1881,7 @@ export class MercadoPagoService {
         const candidatas = this.mpImpuestoConfigRepo.query()
           .where('jurisdiccion_codigo', r.jurisdiccion_codigo)
           .where('tipo', TIPOS_IMPUESTO.PERCEPCION)
+          .where('activo', 1)
           .orderBy('id', 'ASC')
           .all();
         const esSufrida = (c) => ['compras', 'ambos'].includes(String(c.aplica_a || 'ambos'));

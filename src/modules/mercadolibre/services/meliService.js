@@ -15,6 +15,7 @@ import { agregarSeriePorPeriodo, normalizarAgrupacion, rangoUltimosDias } from '
 const log = createLogger('meli');
 
 export const meliConfigRepo = new BaseRepository({ model: MODELS.meli_config });
+const ubicacionRepoMeli = new BaseRepository({ model: MODELS.ubicaciones });
 export const meliPubRepo = new BaseRepository({ model: MODELS.meli_publicaciones });
 export const meliOrdenRepo = new BaseRepository({ model: MODELS.meli_ordenes });
 export const meliLogRepo = new BaseRepository({ model: MODELS.meli_sync_logs });
@@ -113,6 +114,14 @@ export function saveMeliConfig(b = {}, user = null) {
     cur = {};
   } else {
     cur = getMeliConfig({ unmask: true }) || {};
+  }
+
+  if (b.ubicacion_stock_id) {
+    const ubicStock = ubicacionRepoMeli.findById(Number(b.ubicacion_stock_id));
+    if (!ubicStock) throw new Error('La ubicación de stock indicada no existe.');
+    if (!['interna', 'dedicada', ''].includes(String(ubicStock.tipo || ''))) {
+      throw new Error('La ubicación de stock debe ser una ubicación interna o dedicada.');
+    }
   }
 
   const patch = {

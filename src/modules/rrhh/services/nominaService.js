@@ -24,6 +24,10 @@ import { defaultCctService, convenioCctRepo } from './cctService.js';
 
 export const empleadoRepo = new BaseRepository({ model: MODELS.empleados });
 export const licenciaRepo = new BaseRepository({ model: MODELS.empleado_licencias });
+export const polizaArtRepo = new BaseRepository({ model: MODELS.art_polizas });
+export const siniestroRepo = new BaseRepository({ model: MODELS.empleado_siniestros });
+
+export const TIPOS_ART = new Set([TIPOS_AUSENCIA.ACCIDENTE_TRABAJO, TIPOS_AUSENCIA.ENFERMEDAD_PROFESIONAL]);
 export const contratoRepo = new BaseRepository({ model: MODELS.empleado_contratos });
 export const feriadoRepo = new BaseRepository({ model: MODELS.feriados });
 export const asignacionLicenciaRepo = new BaseRepository({ model: MODELS.empleado_asignaciones_licencia });
@@ -114,6 +118,8 @@ export class NominaService {
   constructor({
     empleadoRepo: eRepo = empleadoRepo,
     licenciaRepo: lRepo = licenciaRepo,
+    polizaArtRepo: pArtRepo = polizaArtRepo,
+    siniestroRepo: sRepo = siniestroRepo,
     contratoRepo: ctRepo = contratoRepo,
     feriadoRepo: fRepo = feriadoRepo,
     asignacionLicenciaRepo: aRepo = asignacionLicenciaRepo,
@@ -131,6 +137,8 @@ export class NominaService {
   } = {}) {
     this.empleadoRepo = eRepo;
     this.licenciaRepo = lRepo;
+    this.polizaArtRepo = pArtRepo;
+    this.siniestroRepo = sRepo;
     this.contratoRepo = ctRepo;
     this.feriadoRepo = fRepo;
     this.asignacionLicenciaRepo = aRepo;
@@ -509,6 +517,9 @@ export class NominaService {
       fecha_hasta: fechaHasta,
       dias,
       con_goce: b.con_goce === undefined ? (tipo === TIPOS_AUSENCIA.AUSENCIA_INJUSTIFICADA ? 0 : 1) : (Number(b.con_goce) ? 1 : 0),
+      siniestro_id: this._validarSiniestroParaLicencia(b.siniestro_id, empId),
+      certificado_vencimiento: String(b.certificado_vencimiento || '').trim().slice(0, 10),
+      paga_art: b.paga_art !== undefined ? (Number(b.paga_art) ? 1 : 0) : (TIPOS_ART.has(tipo) ? 1 : 0),
       estado,
       observaciones: String(b.observaciones || '').trim(),
     };
@@ -527,6 +538,9 @@ export class NominaService {
     else if (patch.fecha_desde) patch.periodo = patch.fecha_desde.slice(0, 7);
     if (b.dias !== undefined) patch.dias = Math.max(0, Math.round(Number(b.dias || 0)));
     if (b.con_goce !== undefined) patch.con_goce = Number(b.con_goce) ? 1 : 0;
+    if (b.siniestro_id !== undefined) patch.siniestro_id = this._validarSiniestroParaLicencia(b.siniestro_id, ex.empleado_id);
+    if (b.certificado_vencimiento !== undefined) patch.certificado_vencimiento = String(b.certificado_vencimiento || '').trim().slice(0, 10);
+    if (b.paga_art !== undefined) patch.paga_art = Number(b.paga_art) ? 1 : 0;
     if (b.estado !== undefined && b.estado !== ex.estado) {
       LICENCIA_SM.assertTransition(ex.estado, b.estado);
       patch.estado = b.estado;
@@ -557,6 +571,145 @@ export class NominaService {
   deleteLicencia(id) {
   return licenciaRepo.delete(Number(id));
 }
+
+  _validarSiniestroParaLicencia(siniestroId, empleadoId) {
+    if (siniestroId === undefined || siniestroId === null || siniestroId === '') return null;
+    const sin = this.siniestroRepo.findById(Number(siniestroId));
+    if (!sin) throw new Error('El siniestro indicado no existe.');
+    if (Number(sin.empleado_id) !== Number(empleadoId)) throw new Error('El siniestro pertenece a otro empleado.');
+    return Number(sin.id);
+  }
+
+  // ── ART: pólizas y siniestros ─────────────────────────────────────────────
+
+  listPolizasArt() {
+    return this.polizaArtRepo.query().orderBy('vigencia_desde', 'DESC').orderBy('id', 'DESC').all();
+  }
+
+  _payloadPolizaArt(b = {}, fallback = {}) {
+    const nombreVal = (campo) => (b[campo] !== undefined ? String(b[campo] || '').trim() : (fallback[campo] || ''));
+    const numVal = (campo) => (b[campo] !== undefined ? Math.max(0, Number(b[campo]) || 0) : Number(fallback[campo] || 0));
+    return {
+      aseguradora: nombreVal('aseguradora'),
+      numero_poliza: nombreVal('numero_poliza'),
+      cuit: nombreVal('cuit'),
+      cuota_fija: numVal('cuota_fija'),
+      alicuota_variable_pct: numVal('alicuota_variable_pct'),
+      vigencia_desde: nombreVal('vigencia_desde').slice(0, 10),
+      vigencia_hasta: nombreVal('vigencia_hasta').slice(0, 10),
+      activo: b.activo !== undefined ? (b.activo ? 1 : 0) : (fallback.activo ?? 1),
+    };
+  }
+
+  _desactivarPolizasArtRestantes(activaId) {
+    for (const p of this.polizaArtRepo.query().where('activo', 1).all()) {
+      if (Number(p.id) !== Number(activaId)) this.polizaArtRepo.update(p.id, { activo: 0 });
+    }
+  }
+
+  createPolizaArt(b = {}, user = null) {
+    const payload = this._payloadPolizaArt(b);
+    if (!payload.aseguradora) throw new Error('La aseguradora es obligatoria');
+    this.polizaArtRepo.validate(payload);
+    return this.polizaArtRepo.transaction(() => {
+      const id = this.polizaArtRepo.create(payload, user);
+      if (payload.activo) this._desactivarPolizasArtRestantes(id);
+      return this.polizaArtRepo.findById(id);
+    });
+  }
+
+  updatePolizaArt(id, b = {}, user = null) {
+    const ex = this.polizaArtRepo.findById(Number(id));
+    if (!ex) return false;
+    const payload = this._payloadPolizaArt(b, ex);
+    if (!payload.aseguradora) throw new Error('La aseguradora es obligatoria');
+    this.polizaArtRepo.validate(payload, { partial: true });
+    return this.polizaArtRepo.transaction(() => {
+      this.polizaArtRepo.update(ex.id, payload, user);
+      if (payload.activo) this._desactivarPolizasArtRestantes(ex.id);
+      return this.polizaArtRepo.findById(ex.id);
+    });
+  }
+
+  deletePolizaArt(id) {
+    const ex = this.polizaArtRepo.findById(Number(id));
+    if (!ex) return false;
+    return this.polizaArtRepo.delete(ex.id);
+  }
+
+  listSiniestrosArt() {
+    return this.siniestroRepo.query('s')
+      .select('s.*', 'e.legajo', 'e.nombre as empleado_nombre', 'e.apellido as empleado_apellido', 'lic.tipo as licencia_tipo', 'lic.fecha_desde as licencia_desde', 'lic.fecha_hasta as licencia_hasta')
+      .innerJoin('empleados', 'e', 'e.id', 's.empleado_id')
+      .leftJoin('empleado_licencias', 'lic', 'lic.id', 's.licencia_id')
+      .orderBy('s.fecha_siniestro', 'DESC')
+      .orderBy('s.id', 'DESC')
+      .all()
+      .map(s => ({ ...s, empleado_nombre_completo: `${s.empleado_apellido || ''} ${s.empleado_nombre || ''}`.trim() }));
+  }
+
+  _payloadSiniestroArt(b = {}, fallback = {}) {
+    const empleadoId = b.empleado_id !== undefined ? Number(b.empleado_id || 0) : Number(fallback.empleado_id || 0);
+    if (!empleadoId || !this.empleadoRepo.findById(empleadoId)) throw new Error('Debe seleccionar un empleado válido');
+    let licenciaId = b.licencia_id !== undefined ? (b.licencia_id ? Number(b.licencia_id) : null) : (fallback.licencia_id ?? null);
+    if (licenciaId) {
+      const lic = this.licenciaRepo.findById(licenciaId);
+      if (!lic) throw new Error('La licencia indicada no existe.');
+      if (Number(lic.empleado_id) !== empleadoId) throw new Error('La licencia pertenece a otro empleado.');
+    }
+    return {
+      empleado_id: empleadoId,
+      licencia_id: licenciaId,
+      fecha_siniestro: String(b.fecha_siniestro !== undefined ? b.fecha_siniestro : (fallback.fecha_siniestro || '')).trim().slice(0, 10),
+      tipo: b.tipo !== undefined ? String(b.tipo || '').trim() : (fallback.tipo || 'Accidente de trabajo'),
+      descripcion: b.descripcion !== undefined ? String(b.descripcion || '').trim() : (fallback.descripcion || ''),
+      estado: b.estado !== undefined ? String(b.estado || '').trim() : (fallback.estado || 'Abierto'),
+      fecha_alta_medica: String(b.fecha_alta_medica !== undefined ? b.fecha_alta_medica : (fallback.fecha_alta_medica || '')).trim().slice(0, 10),
+      observaciones: b.observaciones !== undefined ? String(b.observaciones || '').trim() : (fallback.observaciones || ''),
+    };
+  }
+
+  _vincularLicenciaSiniestro(siniestro, user = null) {
+    if (!siniestro?.licencia_id) return;
+    this.licenciaRepo.update(Number(siniestro.licencia_id), { siniestro_id: Number(siniestro.id), paga_art: 1 }, user);
+  }
+
+  createSiniestroArt(b = {}, user = null) {
+    const payload = this._payloadSiniestroArt(b);
+    if (!payload.fecha_siniestro) throw new Error('La fecha del siniestro es obligatoria');
+    this.siniestroRepo.validate(payload);
+    return this.siniestroRepo.transaction(() => {
+      const id = this.siniestroRepo.create(payload, user);
+      const creado = this.siniestroRepo.findById(id);
+      this._vincularLicenciaSiniestro(creado, user);
+      return creado;
+    });
+  }
+
+  updateSiniestroArt(id, b = {}, user = null) {
+    const ex = this.siniestroRepo.findById(Number(id));
+    if (!ex) return false;
+    const payload = this._payloadSiniestroArt(b, ex);
+    if (!payload.fecha_siniestro) throw new Error('La fecha del siniestro es obligatoria');
+    this.siniestroRepo.validate(payload, { partial: true });
+    return this.siniestroRepo.transaction(() => {
+      this.siniestroRepo.update(ex.id, payload, user);
+      const actualizado = this.siniestroRepo.findById(ex.id);
+      this._vincularLicenciaSiniestro(actualizado, user);
+      return actualizado;
+    });
+  }
+
+  deleteSiniestroArt(id) {
+    const ex = this.siniestroRepo.findById(Number(id));
+    if (!ex) return false;
+    return this.siniestroRepo.transaction(() => {
+      for (const lic of this.licenciaRepo.query().where('siniestro_id', ex.id).all()) {
+        this.licenciaRepo.update(lic.id, { siniestro_id: null, paga_art: 0 });
+      }
+      return this.siniestroRepo.delete(ex.id);
+    });
+  }
 
 // ── Motor de Cálculo de Recibos y Topes Previsionales ─────────────────────────
 
@@ -896,10 +1049,13 @@ export class NominaService {
       const diasSinGoceLic = empLics
         .filter(l => Number(l.con_goce) === 0)
         .reduce((s, l) => s + Number(l.dias || 0), 0);
+      const diasArtLic = empLics
+        .filter(l => Number(l.paga_art) === 1)
+        .reduce((s, l) => s + Number(l.dias || 0), 0);
       const diasAusEntradas = empEntradas
         .filter(en => en.tipo === TIPOS_ENTRADA_TRABAJO.AUSENCIA_INJUSTIFICADA && !(Number(en.importe_override) > 0))
         .reduce((s, en) => s + Number(en.cantidad || 0), 0);
-      const defaultDias = Math.max(0, 30 - diasSinGoceLic - diasAusEntradas);
+      const defaultDias = Math.max(0, 30 - diasSinGoceLic - diasAusEntradas - diasArtLic);
 
       const autoNovedades = this._buildNovedadesDesdeEntradas(emp, empEntradas, conceptosByCode);
       const manualLineas = [...autoNovedades, ...(nov?.novedades || [])];
@@ -923,6 +1079,8 @@ export class NominaService {
         liquidacion_id: liqId,
         empleado_id: emp.id,
         dias_trabajados: calc.dias_trabajados,
+        dias_art: diasArtLic,
+        importe_art: Number(((basicoEfectivo * diasArtLic) / 30).toFixed(2)),
         base_imponible_1: calc.base_imponible_1,
         base_imponible_2: calc.base_imponible_2,
         base_imponible_3: calc.base_imponible_3,
@@ -1769,3 +1927,11 @@ export const createEntradaTrabajo = (...args) => defaultNominaService.createEntr
 export const deleteEntradaTrabajo = (...args) => defaultNominaService.deleteEntradaTrabajo(...args);
 
 export const congelarSnapshotLiquidacion = (...args) => defaultNominaService.congelarSnapshotLiquidacion(...args);
+export const listPolizasArt = (...args) => defaultNominaService.listPolizasArt(...args);
+export const createPolizaArt = (...args) => defaultNominaService.createPolizaArt(...args);
+export const updatePolizaArt = (...args) => defaultNominaService.updatePolizaArt(...args);
+export const deletePolizaArt = (...args) => defaultNominaService.deletePolizaArt(...args);
+export const listSiniestrosArt = (...args) => defaultNominaService.listSiniestrosArt(...args);
+export const createSiniestroArt = (...args) => defaultNominaService.createSiniestroArt(...args);
+export const updateSiniestroArt = (...args) => defaultNominaService.updateSiniestroArt(...args);
+export const deleteSiniestroArt = (...args) => defaultNominaService.deleteSiniestroArt(...args);

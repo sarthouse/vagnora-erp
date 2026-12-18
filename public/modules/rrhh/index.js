@@ -2,6 +2,7 @@ import { createModuleGuard } from '../../lib/moduleRegistry.js';
 import { renderNominaView } from './views/nominaView.js';
 import { renderEmpleadoDetalleView } from './views/empleadoDetalleView.js';
 import { renderLiquidacionDetalleView } from './views/liquidacionDetalleView.js';
+import { renderArtView } from './views/artView.js';
 import { registerRrhhTours } from './tour.js';
 
 export function registerRrhhFrontend(registry, addRoute) {
@@ -19,6 +20,7 @@ export function registerRrhhFrontend(registry, addRoute) {
       { path: '/rrhh/empleados/nuevo' },
       { path: '/rrhh/empleados/:id' },
       { path: '/rrhh/licencias' },
+      { path: '/rrhh/art' },
       { path: '/rrhh/conceptos' },
       { path: '/rrhh/convenios' },
     ],
@@ -35,6 +37,7 @@ export function registerRrhhFrontend(registry, addRoute) {
   addRoute('/rrhh/empleados/nuevo', guard(() => renderEmpleadoDetalleView({})), 'rrhh.editar');
   addRoute('/rrhh/empleados/:id', guard((_c, params) => renderEmpleadoDetalleView(params)), 'rrhh.ver');
   addRoute('/rrhh/licencias', guard(() => renderNominaView({ section: 'licencias' })), 'rrhh.ver');
+  addRoute('/rrhh/art', guard(() => renderArtView()), 'rrhh.ver');
   addRoute('/rrhh/conceptos', guard(() => renderNominaView({ section: 'conceptos' })), 'rrhh.ver');
   addRoute('/rrhh/convenios', guard(() => renderNominaView({ section: 'convenios' })), 'rrhh.ver');
 }

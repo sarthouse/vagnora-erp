@@ -411,7 +411,7 @@ const docColumns = [
                 <label><span>Tipo de solicitud *</span>
                   <select name="tipo" required>
                     ${Object.values(TIPOS_AUSENCIA)
-                      .filter(t => t !== TIPOS_AUSENCIA.AUSENCIA_INJUSTIFICADA)
+                      .filter(t => ![TIPOS_AUSENCIA.AUSENCIA_INJUSTIFICADA, TIPOS_AUSENCIA.ACCIDENTE_TRABAJO, TIPOS_AUSENCIA.ENFERMEDAD_PROFESIONAL].includes(t))
                       .map(t => `<option value="${esc(t)}">${esc(t)}</option>`).join('')}
                   </select>
                 </label>

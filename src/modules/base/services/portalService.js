@@ -710,7 +710,7 @@ export class PortalService {
     const emp = this._empleadoDeUsuario(user);
     const { ESTADOS_AUSENCIA } = await import('../../../core/stateMachine.js');
     const { createLicencia } = await import('../../rrhh/services/nominaService.js');
-    const tiposPermitidos = new Set(Object.values(TIPOS_AUSENCIA).filter(t => t !== TIPOS_AUSENCIA.AUSENCIA_INJUSTIFICADA));
+    const tiposPermitidos = new Set(Object.values(TIPOS_AUSENCIA).filter(t => ![TIPOS_AUSENCIA.AUSENCIA_INJUSTIFICADA, TIPOS_AUSENCIA.ACCIDENTE_TRABAJO, TIPOS_AUSENCIA.ENFERMEDAD_PROFESIONAL].includes(t)));
     const tipo = String(b.tipo || 'Vacaciones').trim();
     if (!tiposPermitidos.has(tipo)) throw badRequest(`Tipo de solicitud no válido: ${tipo}.`);
     const id = createLicencia({

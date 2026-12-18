@@ -51,6 +51,17 @@ export const CONTACTOS_MODELS = {
     },
   },
 
+  categorias_contactos: {
+    table: 'categorias_contactos',
+    timestamps: false,
+    defaultOrder: 'nombre ASC',
+    fields: {
+      nombre: { type: 'TEXT', unique: true, notNull: true, required: true },
+      descripcion: { type: 'TEXT', default: '' },
+      activo: { type: 'INTEGER', notNull: true, default: 1, boolean: true },
+    },
+  },
+
   jurisdicciones: {
     table: 'jurisdicciones',
     timestamps: false,

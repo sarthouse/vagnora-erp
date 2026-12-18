@@ -6,6 +6,7 @@ import { navigate } from '../../../router.js';
 import { mountGlobalImpuestosSection, mountComprobanteContactoCombo, buildComprobanteCatalogMeta, syncComprobanteTotals } from '../../comercial/comprobanteFormHelper.js';
 import { quickCreateProveedor } from '../../contactos/components/quickCreateContacto.js';
 import { parseImpuestosIds } from '../../comercial/taxHelper.js';
+import { JURISDICCIONES_AR } from '../../../lib/jurisdicciones.js';
 
 function fmtSigned(n) {
   const v = Number(n || 0);
@@ -35,6 +36,39 @@ function pagoBadge(estado, estadoDetalle = '', montoReembolsado = 0) {
   if (s === ESTADOS_PAGO_MP.DEVUELTO) return `<span class="badge badge-danger">Reembolsado</span>`;
   if (s === ESTADOS_PAGO_MP.CONTRA_CARGO) return `<span class="badge badge-danger">Contracargo</span>`;
   return `<span class="badge badge-muted">${esc(estado || '-')}</span>`;
+}
+
+function desgloseImpuestosPago(r) {
+  let raw = {};
+  try { raw = JSON.parse(r.raw_json || '{}'); } catch { return ''; }
+  const charges = (Array.isArray(raw.charges_details) ? raw.charges_details : [])
+    .filter(c => String(c?.type || '').toLowerCase() === 'tax');
+  if (!charges.length) return '';
+  const nombreJur = (sufijo) => {
+    const norm = (t) => String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/_/g, ' ').trim();
+    const buscado = norm(sufijo);
+    if (!buscado) return '';
+    const jur = JURISDICCIONES_AR.find(j => norm(j.nombre) === buscado || (j.aliases || []).some(a => norm(a) === buscado));
+    return jur ? jur.nombre : sufijo.replace(/_/g, ' ').replace(/\b\w/g, ch => ch.toUpperCase());
+  };
+  const label = (c) => {
+    const nombre = String(c?.name || '').toLowerCase();
+    const sufijo = nombre.split('-').slice(1).join('-') || '';
+    const jur = nombreJur(sufijo);
+    if (nombre.startsWith('digital_services')) {
+      return sufijo === 'null' ? 'IVA servicios digitales' : `Percepción IIBB servicios digitales${jur ? ` ${jur}` : ''}`;
+    }
+    if (nombre.includes('sirtac') && nombre.includes('sobretasa')) return `Percepción IIBB SIRTAC sobretasa${jur ? ` ${jur}` : ''}`;
+    if (nombre.includes('sirtac')) return `Percepción IIBB SIRTAC${jur ? ` ${jur}` : ''}`;
+    if (nombre.includes('iibb')) return `Percepción IIBB${jur ? ` ${jur}` : ''}`;
+    if (nombre.includes('debitos')) return 'Percepción débitos y créditos';
+    if (jur && nombre.startsWith('tax_withholding')) return `Percepción IIBB ${jur}`;
+    return nombre || 'Impuesto';
+  };
+  return charges.map(c => {
+    const monto = Math.max(0, Number(c?.amounts?.original ?? c?.amount ?? 0) - Number(c?.amounts?.refunded ?? 0));
+    return `<div class="muted text-sm">${esc(label(c))} ${fmtMoney(monto)}</div>`;
+  }).join('');
 }
 
 function logBadge(estado) {
@@ -709,7 +743,7 @@ export async function renderMpView() {
               {
                 label: 'Neto recibido',
                 align: 'right',
-                render: r => `<strong>${fmtMoney(r.neto_recibido || 0)}</strong>${Number(r.es_historico) ? ' <span class="badge badge-muted">Histórico</span>' : ''}${Number(r.monto_reembolsado || 0) > 0 ? `<div class="muted text-sm">Reembolso ${fmtMoney(r.monto_reembolsado)}</div>` : ''}`,
+                render: r => `<strong>${fmtMoney(r.neto_recibido || 0)}</strong>${Number(r.es_historico) ? ' <span class="badge badge-muted">Histórico</span>' : ''}`,
               },
               {
                 label: 'Venta / Cobro',
@@ -733,14 +767,17 @@ export async function renderMpView() {
                 label: 'Acciones',
                 align: 'center',
                 render: r => {
-                  if (r.cobro_id) return '';
-                  if (String(r.estado || '').toLowerCase() !== ESTADOS_PAGO_MP.APROBADO) return '<span class="muted">No cobrable</span>';
+                  const verBtn = renderActionBtn({ icon: 'view', title: 'Ver detalle de la operación', attrs: { 'data-mp-detalle': r.id } });
+                  if (r.cobro_id) return `<div class="actions">${verBtn}</div>`;
+                  const estadoPago = String(r.estado || '').toLowerCase();
                   if (r.sentido === 'egreso') {
+                    if (![ESTADOS_PAGO_MP.APROBADO, ESTADOS_PAGO_MP.AUTORIZADO].includes(estadoPago)) return `<div class="actions">${verBtn}<span class="muted">No registrable</span></div>`;
                     return r.pago_gasto_id
-                      ? ''
-                      : `<div class="actions">${renderActionBtn({ icon: 'pay', title: 'Cargar gasto desde la operación', attrs: { 'data-mp-gasto': r.id } })}</div>`;
+                      ? `<div class="actions">${verBtn}</div>`
+                      : `<div class="actions">${verBtn}${renderActionBtn({ icon: 'pay', title: 'Cargar gasto desde la operación', attrs: { 'data-mp-gasto': r.id } })}</div>`;
                   }
-                  return `<div class="actions">${renderActionBtn({ icon: r.venta_id ? 'collect' : 'link', title: r.venta_id ? 'Crear cobro desde el pago' : 'Vincular a una venta', attrs: { 'data-mp-cobro': r.id } })}</div>`;
+                  if (estadoPago !== ESTADOS_PAGO_MP.APROBADO) return `<div class="actions">${verBtn}<span class="muted">No cobrable</span></div>`;
+                  return `<div class="actions">${verBtn}${renderActionBtn({ icon: r.venta_id ? 'collect' : 'link', title: r.venta_id ? 'Crear cobro desde el pago' : 'Vincular a una venta', attrs: { 'data-mp-cobro': r.id } })}</div>`;
                 },
               },
             ],
@@ -899,6 +936,56 @@ export async function renderMpView() {
           });
         });
 
+        const abrirModalDetalle = (mpPagoId) => {
+          const pago = pagos.find(p => Number(p.id) === Number(mpPagoId));
+          if (!pago) return;
+          const cuotas = Number(pago.cuotas || 1);
+          const montoRow = (label, html) => `
+            <div style="display:flex;justify-content:space-between;gap:16px;padding:6px 0;border-bottom:1px solid var(--border-color, #e5e7eb)">
+              <span class="muted">${esc(label)}</span>
+              <span style="text-align:right">${html}</span>
+            </div>`;
+          const modal = createModal({
+            title: `Operación de Mercado Pago #${esc(pago.payment_id || pago.id)}`,
+            size: 'md',
+            bodyHtml: `
+              <div class="form-grid mb-md">
+                <div><div class="muted text-sm">Estado</div><div>${pagoBadge(pago.estado, pago.estado_detalle, pago.monto_reembolsado)}</div></div>
+                <div><div class="muted text-sm">Sentido</div><div>${pago.sentido === 'egreso' ? '<span class="badge badge-warn">Gasto</span>' : '<span class="badge badge-ok">Ingreso</span>'}</div></div>
+                <div><div class="muted text-sm">Fecha</div><div>${esc(fmtDateAr(pago.fecha_creacion) || pago.fecha_creacion || '-')}</div></div>
+                <div><div class="muted text-sm">Liberación</div><div>${esc(fmtDateAr(pago.fecha_liberacion) || pago.fecha_liberacion || '-')}</div></div>
+                <div><div class="muted text-sm">Medio de pago</div><div>${esc(pago.medio_pago || '-')}${cuotas > 1 ? ` · ${cuotas} cuotas` : ''}</div></div>
+                <div><div class="muted text-sm">Referencia externa</div><div>${esc(pago.external_reference || '-')}</div></div>
+                <div><div class="muted text-sm">Orden de Mercado Pago</div><div>${esc(pago.order_id || '-')}</div></div>
+                <div><div class="muted text-sm">Histórico</div><div>${Number(pago.es_historico) ? 'Sí' : 'No'}</div></div>
+                ${pago.descripcion ? `<div class="full"><div class="muted text-sm">Descripción</div><div>${esc(pago.descripcion)}</div></div>` : ''}
+              </div>
+              <h3 class="config-section-title">Montos</h3>
+              <div class="mb-md">
+                ${montoRow('Bruto', fmtMoney(pago.bruto || 0))}
+                ${montoRow('Comisión de Mercado Pago', fmtDeduccion(pago.comision_mp))}
+                ${montoRow('Costo de financiación', fmtDeduccion(pago.costo_cuotas))}
+                ${montoRow('Impuestos', `${fmtDeduccion(pago.impuestos)}${desgloseImpuestosPago(pago)}`)}
+                ${montoRow('Envío', fmtDeduccion(pago.costo_envio))}
+                ${Number(pago.monto_reembolsado || 0) > 0 ? montoRow('Monto reembolsado', fmtMoney(pago.monto_reembolsado)) : ''}
+                ${montoRow('Neto recibido', `<strong>${fmtMoney(pago.neto_recibido || 0)}</strong>`)}
+              </div>
+              <h3 class="config-section-title">Vinculación</h3>
+              <div class="form-grid">
+                <div><div class="muted text-sm">Venta</div><div>${pago.venta_id ? `<a href="/ventas/${pago.venta_id}" data-link class="link-primary">${esc(pago.venta_numero || `#${pago.venta_id}`)}</a>` : '<span class="muted">Sin vincular</span>'}</div></div>
+                <div><div class="muted text-sm">Cobro</div><div>${pago.cobro_numero ? esc(pago.cobro_numero) : (pago.cobro_id ? `#${pago.cobro_id}` : '<span class="muted">Sin cobro</span>')}</div></div>
+                <div><div class="muted text-sm">Pago de gasto</div><div>${pago.gasto_pago_numero ? esc(pago.gasto_pago_numero) : (pago.pago_gasto_id ? `#${pago.pago_gasto_id}` : '<span class="muted">Sin gasto</span>')}</div></div>
+              </div>
+            `,
+            footerHtml: `
+              <button type="button" class="btn btn-secondary" data-modal-close>Cerrar</button>
+            `,
+            onMount: (el) => {
+              el.querySelector('[data-modal-close]')?.addEventListener('click', () => modal.close());
+            },
+          });
+        };
+
         const abrirModalCobro = async (mpPagoId) => {
           let data;
           try {
@@ -982,7 +1069,7 @@ export async function renderMpView() {
               <form id="mp-gasto-form" class="form-grid">
                 <div>
                   <strong>Operación</strong> <code>#${esc(pago.payment_id || mpPagoId)}</code>
-                  <div class="muted text-sm">${esc(desc || 'Sin detalle')} · ${fmtMoney(Math.abs(Number(pago.neto_recibido || 0)))}</div>
+                  <div class="muted text-sm">${esc(desc || 'Sin detalle')} · ${fmtMoney(Math.abs(Number(pago.neto_recibido || 0)) || Math.abs(Number(pago.bruto || 0)))}</div>
                 </div>
                 <label>Proveedor
                   <input type="text" name="proveedor_nombre" value="${esc(proveedorSugerido)}" placeholder="Ej: Meta" required />
@@ -1024,6 +1111,9 @@ export async function renderMpView() {
         };
 
         if (pagoHost) {
+          pagoHost.querySelectorAll('[data-mp-detalle]').forEach(btn => {
+            btn.addEventListener('click', () => abrirModalDetalle(btn.dataset.mpDetalle));
+          });
           pagoHost.querySelectorAll('[data-mp-gasto]').forEach(btn => {
             btn.addEventListener('click', () => abrirModalGasto(btn.dataset.mpGasto));
           });

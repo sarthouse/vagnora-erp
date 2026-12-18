@@ -81,6 +81,15 @@ const router = createRouter()
   }, { status: 200 })
   .put('/api/nomina/licencias/:id', ({ params, body, user }) => { orNotFound(nominaSvc.updateLicencia(Number(params.id), body, user), 'Licencia no encontrada'); return { ok: true }; })
   .del('/api/nomina/licencias/:id', ({ params }) => { orNotFound(nominaSvc.deleteLicencia(Number(params.id)), 'Licencia no encontrada'); return { ok: true }; })
+  .get('/api/nomina/art/polizas', () => nominaSvc.listPolizasArt())
+  .post('/api/nomina/art/polizas', ({ body, user }) => ({ id: nominaSvc.createPolizaArt(body || {}, user)?.id }), { status: 200 })
+  .put('/api/nomina/art/polizas/:id', ({ params, body, user }) => { orNotFound(nominaSvc.updatePolizaArt(Number(params.id), body || {}, user), 'Póliza ART no encontrada'); return { ok: true }; })
+  .del('/api/nomina/art/polizas/:id', ({ params }) => { orNotFound(nominaSvc.deletePolizaArt(Number(params.id)), 'Póliza ART no encontrada'); return { ok: true }; })
+  .get('/api/nomina/art/siniestros', () => nominaSvc.listSiniestrosArt())
+  .post('/api/nomina/art/siniestros', ({ body, user }) => ({ id: nominaSvc.createSiniestroArt(body || {}, user)?.id }), { status: 200 })
+  .put('/api/nomina/art/siniestros/:id', ({ params, body, user }) => { orNotFound(nominaSvc.updateSiniestroArt(Number(params.id), body || {}, user), 'Siniestro no encontrado'); return { ok: true }; })
+  .del('/api/nomina/art/siniestros/:id', ({ params }) => { orNotFound(nominaSvc.deleteSiniestroArt(Number(params.id)), 'Siniestro no encontrado'); return { ok: true }; })
+
   .get('/api/nomina/licencias', ({ query }) => nominaSvc.listLicencias({
     empleado_id: query.get('empleado_id') ? Number(query.get('empleado_id')) : undefined,
     periodo: query.get('periodo') || undefined,

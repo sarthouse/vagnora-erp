@@ -30,7 +30,7 @@ function readFileAsDataUrl(file) {
  * @param {string} [opts.currentUrl]
  * @param {string} [opts.fallbackText]
  * @param {boolean} [opts.readonly]
- * @param {boolean} [opts.large] - caja grande tipo foto de producto (220px)
+ * @param {boolean} [opts.large] - caja grande tipo foto de producto (128px)
  * @param {(url: string) => void} [opts.onUploaded]
  */
 export function mountAvatarUploader(container, opts = {}) {

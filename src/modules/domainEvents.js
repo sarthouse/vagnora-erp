@@ -22,6 +22,7 @@ import { registerCoreManifests } from './manifests.js';
 import { registerRrhhListeners } from './rrhh/listeners.js';
 import { getCurrentDbName, runWithDatabase } from '../db.js';
 import { getActiveEmpresaId, runWithEmpresa } from '../core/empresaContext.js';
+import { getEmpresaConfig } from './base/services/configService.js';
 import { syncStockProductosPostCommit } from './woocommerce/services/wooService.js';
 import { syncStockMeliPostCommit } from './mercadolibre/services/meliService.js';
 import { defaultCrmPipelineService } from './crm/services/crmPipelineService.js';
@@ -224,18 +225,20 @@ export function registerDomainSubscribers() {
   domainBus.on('entrega_venta.confirmada', ({ operacion, lineas, user }) => {
     if (!operacion?.id || operacion.tipo !== TIPOS_OPERACION_STOCK.ENTREGA || operacion.referencia_tipo !== REFERENCIAS_TIPO.VENTA) return;
     let costoTotal = 0;
+    const metodoPromedio = getEmpresaConfig()?.metodo_valuacion_inventario === 'promedio';
     for (const l of (lineas || [])) {
       const pid = Number(l.producto_id || 0);
       const qty = Number(l.cantidad || 0);
       if (pid > 0 && qty > 0) {
         // Valuación por lote: si la línea consumió un lote con costo
         // cargado, el CMV va a ese costo; si no, al costo del producto.
-        const loteCosto = l.lote_id ? Number(loteEvtRepo.findById(Number(l.lote_id))?.costo_unitario || 0) : 0;
-        if (loteCosto > 0) {
-          costoTotal += qty * loteCosto;
+        // Con método promedio, el CMV va al costo promedio del producto.
+        const prod = productoEvtRepo.findById(pid);
+        if (metodoPromedio) {
+          costoTotal += qty * (Number(prod?.costo_promedio || 0) > 0 ? Number(prod.costo_promedio) : Number(prod?.costo || 0));
         } else {
-          const prod = productoEvtRepo.findById(pid);
-          costoTotal += qty * Number(prod?.costo || 0);
+          const loteCosto = l.lote_id ? Number(loteEvtRepo.findById(Number(l.lote_id))?.costo_unitario || 0) : 0;
+          costoTotal += qty * (loteCosto > 0 ? loteCosto : Number(prod?.costo || 0));
         }
       }
     }

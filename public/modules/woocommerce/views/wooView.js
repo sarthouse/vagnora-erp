@@ -917,7 +917,7 @@ export async function renderWooView() {
         <label>Depósito para calcular stock
           <select name="ubicacion_stock_id">
             <option value="">Todas las internas/dedicadas</option>
-            ${(ubicaciones || []).map(u => `<option value="${u.id}" ${Number(config.ubicacion_stock_id) === Number(u.id) ? 'selected' : ''}>${esc(u.nombre)}</option>`).join('')}
+            ${(ubicaciones || []).filter(u => ['interna', 'dedicada', '', null, undefined].includes(u.tipo)).map(u => `<option value="${u.id}" ${Number(config.ubicacion_stock_id) === Number(u.id) ? 'selected' : ''}>${esc(u.parent_nombre ? `${u.parent_nombre} / ${u.nombre}` : u.nombre)}</option>`).join('')}
           </select>
         </label>
         <label>Lista Precio Normal

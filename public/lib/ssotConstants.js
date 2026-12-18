@@ -225,6 +225,37 @@ export const ESTADOS_PAGO_MP = Object.freeze({
   CONTRA_CARGO: 'charged_back',
 });
 
+/**
+ * Definiciones de los parámetros de costo por canal de venta: única lista
+ * que alimenta los valores por defecto de cada canal, el ajuste propio por
+ * producto y los formularios de carga. Para sumar un parámetro nuevo se
+ * agrega su definición acá y su uso en la fórmula del cálculo.
+ */
+export const PARAMETROS_COSTO_CANAL = Object.freeze([
+  { key: 'iibb_pct', label: 'Ingresos brutos (% s/precio)', porDefecto: { web: 3, mercadolibre: 3, afiliados: 3 } },
+  { key: 'comision_pct', label: 'Comisión canal (% s/precio)', porDefecto: { web: 5.79, mercadolibre: 14.49, afiliados: 0 } },
+  { key: 'financiacion_pct', label: 'Financiación por defecto (% si las cuotas no tienen valor)', porDefecto: { web: 10.3, mercadolibre: 5, afiliados: 17.8 } },
+  { key: 'financiacion_json', label: 'Financiación por cuotas', mapaCuotas: true, porDefecto: { web: { 6: 10.3, 12: 17.8 }, mercadolibre: { 1: 0, 6: 5 }, afiliados: { 12: 17.8 } } },
+  { key: 'adquisicion_pct', label: 'Costo de adquisición (% s/precio)', porDefecto: { web: 8, mercadolibre: 0, afiliados: 0 } },
+  { key: 'adquisicion_fijo', label: 'Costo de adquisición fijo ($ por venta)', porDefecto: { web: 0, mercadolibre: 0, afiliados: 10000 } },
+  { key: 'envio_fijo', label: 'Costo de envío fijo neto ($, sin IVA)', porDefecto: { web: 0, mercadolibre: 10890, afiliados: 0 } },
+  { key: 'gestion_pct', label: 'Gestión (% s/precio)', porDefecto: { web: 0, mercadolibre: 6, afiliados: 0 } },
+  { key: 'iva_deducciones_pct', label: 'IVA sobre deducciones (%)', porDefecto: { web: 21, mercadolibre: 21, afiliados: 21 } },
+]);
+
+export const ESTADOS_EXPORTACION = Object.freeze({
+  PENDIENTE: 'Pendiente',
+  PROCESANDO: 'Procesando',
+  LISTO: 'Listo',
+  ERROR: 'Error',
+  CANCELADO: 'Cancelado',
+});
+
+export const METODOS_VALUACION_INVENTARIO = Object.freeze({
+  LOTE: 'lote',
+  PROMEDIO: 'promedio',
+});
+
 export const TIPOS_OPERACION_STOCK = Object.freeze({
   RECEPCION: 'recepcion',
   RECEPCION_COMPRA: 'recepcion_compra',
@@ -430,6 +461,9 @@ export const TIPOS_AUSENCIA = Object.freeze({
   AUSENCIA_INJUSTIFICADA: 'Ausencia Injustificada',
   AUSENCIA_JUSTIFICADA: 'Ausencia Justificada',
   LICENCIA_MEDICA: 'Licencia Médica',
+  ENFERMEDAD_INCULPABLE: 'Enfermedad Inculpable',
+  ACCIDENTE_TRABAJO: 'Accidente de Trabajo',
+  ENFERMEDAD_PROFESIONAL: 'Enfermedad Profesional',
   LICENCIA_MATERNIDAD: 'Licencia Maternidad',
   LICENCIA_MATRIMONIO: 'Licencia por Matrimonio',
   LICENCIA_NACIMIENTO: 'Licencia por Nacimiento',

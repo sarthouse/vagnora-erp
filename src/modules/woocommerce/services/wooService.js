@@ -192,6 +192,13 @@ export function saveWooConfig(b = {}, user = null) {
     modo_mock: b.modo_mock !== undefined ? (Number(b.modo_mock) ? 1 : 0) : (existing?.modo_mock ?? 0),
   };
 
+  if (b.ubicacion_stock_id) {
+    const ubicStock = ubicacionRepo.findById(Number(b.ubicacion_stock_id));
+    if (!ubicStock) throw new Error('La ubicación de stock indicada no existe.');
+    if (!['interna', 'dedicada', ''].includes(String(ubicStock.tipo || ''))) {
+      throw new Error('La ubicación de stock debe ser una ubicación interna o dedicada.');
+    }
+  }
   const nombreTienda = String(b.nombre_tienda ?? existing?.nombre_tienda ?? 'Tienda Principal').trim() || 'Tienda Principal';
   const esDefault = b.es_default !== undefined ? (b.es_default ? 1 : 0) : (existing ? (existing.es_default ?? 1) : 1);
   payload.nombre_tienda = nombreTienda;
