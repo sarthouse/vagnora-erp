@@ -3,6 +3,13 @@
 > Una línea por ítem: qué se entregó y dónde verificarlo (código/tests/commits). El detalle de diseño original queda en el historial git del roadmap.
 > **Convención:** al cerrar un ítem del roadmap se agrega su línea acá y el ítem deja de existir en el roadmap (sin punteros). Las referencias §N de este changelog usan la numeración vigente al momento del cierre (renumerado el 2026-12-12).
 
+## 2026-12-18 — Canales: Mercado Pago y Mercado Libre
+
+### Canales
+- · Datos fiscales del comprador en Mercado Libre: si `/orders/search` no trae `buyer.billing_info.id` se busca la orden completa antes de consultar `/orders/billing-info`, y una pasada posterior sin datos ya no borra el `billing_info_json` guardado; el detalle de la orden muestra el documento con respaldo en el contacto, y un `403` por falta del permiso funcional Facturación queda avisado una vez por orden en el historial de sincronización.
+- · Nota de crédito automática al cancelar una orden de Mercado Libre con venta confirmada o entregada: interna confirmada, o fiscal en Borrador hasta el CAE cuando hay factura fiscal vinculada, idempotente por origen y con reversión de stock solo si hubo entrega confirmada.
+- · Mercado Pago: estados completos en pantalla con mediación, reembolso y contracargo traducidos; el espejo guarda `estado_detalle` y `monto_reembolsado`, esos pagos no crean cobro ni gasto, el reembolso parcial aprobado cobra solo el bruto retenido y la entrada en revisión de un pago con cobro queda avisada en el historial y en las alertas de analítica.
+
 ## 2026-12-17 — Ajuste de PV en secuencias
 
 ### Plataforma
