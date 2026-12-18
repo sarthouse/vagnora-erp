@@ -348,3 +348,24 @@ No se parametriza lo que manda la norma externa —tipos fiscales, unicidad de n
 - Una recepción de compra con ruta de tres pasos deja la mercadería no disponible hasta conformar el control, y disponible en el destino final al completar el último paso.
 - Un traslado con paso de tránsito muestra la mercadería fuera de ambos depósitos mientras viaja.
 - Sin rutas ni reglas configuradas, ventas, compras, POS y operaciones se comportan exactamente como hoy.
+
+## 13. Buscador global de objetos — [PLANIFICADO, SIN IMPLEMENTAR]
+
+Hoy el buscador global tiene dos piezas separadas: la paleta Ctrl+K busca pantallas y productos, y el botón de escaneo de la barra resuelve códigos impresos y navega al documento. Falta la búsqueda de objetos por texto, que es lo que el usuario espera de un buscador global: tipear un cliente, un número de comprobante o el nombre de una receta y caer en la ficha.
+
+### Fase 1 — Búsqueda de objetos desde la paleta, sin endpoint nuevo
+
+- La paleta suma fuentes sobre los listados que ya aceptan búsqueda: contactos por nombre, razón social y CUIT; ventas y compras por número y cliente; productos, que ya está; proyectos y empleados con sus campos de búsqueda actuales.
+- Cada fuente aporta hasta 3 o 4 resultados agrupados por tipo, con debounce como el que ya usa productos y mínimo de caracteres.
+- El match exacto por número de comprobante, código de barras o SKU va primero, con la misma prioridad que hoy tienen los productos exactos.
+- Permisos y empresa los resuelve cada endpoint: quien no tiene permiso sobre una entidad simplemente no ve resultados de ese tipo, sin cambios de backend.
+
+### Fase 2 — Endpoint único de búsqueda
+
+- Si el fan-out por endpoints se nota lento o desordenado, unificar en un endpoint de búsqueda en el servidor con registro de proveedores por entidad, ranking propio y límite global.
+- Incluir las entidades que hoy no buscan por texto en su listado, empezando por recetas.
+
+### Criterio de aceptación
+
+- Con Ctrl+K, buscar el nombre de un cliente lleva a su ficha, buscar un número de factura lleva a la venta, y buscar una pantalla sigue funcionando como hoy.
+- Un usuario sin permiso de ventas no ve ventas en los resultados.
