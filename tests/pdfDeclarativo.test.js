@@ -309,7 +309,7 @@ test('Fase 5: specs declarativos de presupuesto, orden, receta y pedido', () => 
 
   const rec = extraerTextos(renderDocument(specReceta({
     receta: { id: 3, nombre: 'Base M324', plantilla_nombre: 'Base M324', plantilla_codigo: 'BASE324', referencia: 'REF-1', activa: 1, notas: 'Cuidar el tono del cuero', costo_materiales: 390176.60, costo_procesos: 20000, costo_total_unidad: 20508.83 },
-    etapas: [{ orden: 1, nombre: 'Corte', taller_nombre: 'Taller Norte', plazo_est: '2 días', costo_unidad: 1000 }],
+    etapas: [{ orden: 1, nombre: 'Corte', descripcion: '<p>Cortar paneles según molde</p>', taller_nombre: 'Taller Norte', dias_estimados: 3, plazo_est: '2 días', costo_unidad: 1000 }],
     lineas: [{ producto_sku: 'CUERO-1', producto_nombre: 'Cuero vacuno', etapa_nombre: 'Corte', categoria: 'Cuero', cantidad: 2, udm_receta: 'unidades', precio: 19508.83, costo_par: 39017.66 }],
     desgloseVariantes: [{ sku: 'SKU-36', nombre: 'Base 36', materiales: 390176.60, procesos: 20000, total: 410176.60 }],
   }, EMP), EMP));
@@ -318,6 +318,17 @@ test('Fase 5: specs declarativos de presupuesto, orden, receta y pedido', () => 
   assert.ok(hayR('SECUENCIA DE ETAPAS'), 'sección de etapas');
   assert.ok(hayR('CUERO-1'), 'código del insumo en receta');
   assert.ok(hayR('DESGLOSE DE COSTOS POR VARIANTE'), 'desglose por variante');
+  assert.ok(hayR('3 días'), 'el plazo sale de dias_estimados');
+  assert.ok(hayR('Cortar paneles según molde'), 'la descripción de la etapa entra en la tabla');
+
+  const recSinCostos = extraerTextos(renderDocument(specReceta({
+    receta: { id: 3, nombre: 'Base M324', referencia: 'REF-1', activa: 1 },
+    etapas: [{ orden: 1, nombre: 'Corte', descripcion: 'Cortar paneles según molde', taller_nombre: 'Taller Norte', dias_estimados: 3, costo_unidad: 1000 }],
+    lineas: [{ producto_sku: 'CUERO-1', producto_nombre: 'Cuero vacuno', etapa_nombre: 'Corte', categoria: 'Cuero', cantidad: 2, udm_receta: 'unidades', precio: 19508.83, costo_par: 39017.66 }],
+  }, EMP, { conCostos: false }), EMP));
+  const hayRS = (t) => recSinCostos.some(x => x.text.includes(t));
+  assert.ok(hayRS('3 días'), 'la ficha sin costos también muestra el plazo');
+  assert.ok(hayRS('Cortar paneles según molde'), 'la ficha sin costos también muestra la descripción');
   assert.ok(!hayR('ANULADO'), 'la receta no lleva marca de anulado');
 
   const ped = extraerTextos(renderDocument(specPedido({

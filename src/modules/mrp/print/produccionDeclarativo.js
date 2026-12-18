@@ -225,16 +225,20 @@ export function specReceta(detalle = {}, emp = {}, { conCostos = true } = {}) {
     tipo: 'tabla',
     titulo: 'SECUENCIA DE ETAPAS Y PROCESOS',
     columnas: [
-      { clave: '_etapa', label: 'Orden / Etapa', ancho: 70 },
-      { clave: 'taller_nombre', label: 'Taller', ancho: 60 },
-      { clave: '_plazo', label: 'Plazo Est.', ancho: 30, align: 'right' },
-      ...(conCostos ? [{ clave: 'costo_unidad', label: 'Costo / u.', ancho: 30, align: 'right', formato: 'money' }] : []),
+      { clave: '_etapa', label: 'Orden / Etapa', ancho: 48 },
+      { clave: '_descripcion', label: 'Descripción', ancho: 54 },
+      { clave: 'taller_nombre', label: 'Taller', ancho: 40 },
+      { clave: '_plazo', label: 'Plazo Est.', ancho: 22, align: 'right' },
+      ...(conCostos ? [{ clave: 'costo_unidad', label: 'Costo / u.', ancho: 26, align: 'right', formato: 'money' }] : []),
     ],
     filas: etapas.map(e => ({
       ...e,
       _etapa: `${e.orden ?? ''}. ${e.nombre || ''}`.trim(),
+      _descripcion: quitarHtml(e.descripcion) || '-',
       taller_nombre: e.taller_nombre || '-',
-      _plazo: String(e.plazo_est ?? e.plazo_dias ?? e.dias ?? '-'),
+      _plazo: e.dias_estimados !== null && e.dias_estimados !== undefined && e.dias_estimados !== ''
+        ? `${Number(e.dias_estimados)} días`
+        : String(e.plazo_est ?? e.plazo_dias ?? e.dias ?? '-'),
     })),
   });
 

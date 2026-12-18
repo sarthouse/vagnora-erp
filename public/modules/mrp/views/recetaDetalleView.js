@@ -33,6 +33,139 @@ export async function renderRecetaDetalleView({ id }) {
     ...cuentasEgreso.map(c => `<option value="${c.id}" ${Number(selectedId) === Number(c.id) ? 'selected' : ''}>${esc(c.codigo)} · ${esc(c.nombre)}</option>`),
   ].join('');
 
+  const copiarTablaComoImagen = ({ titulo, subtitulo = '', columnas, filas, nombreArchivo = 'receta.png' }) => new Promise((resolve, reject) => {
+    const escala = 2;
+    const pad = 16;
+    const altoFila = 26;
+    const altoTitulo = subtitulo ? 52 : 34;
+    const anchoTotal = columnas.reduce((s2, c) => s2 + c.ancho, 0) + pad * 2;
+    const canvas = document.createElement('canvas');
+    canvas.width = anchoTotal * escala;
+    canvas.height = (altoTitulo + altoFila * (filas.length + 1) + pad * 2) * escala;
+    const ctx = canvas.getContext('2d');
+    ctx.scale(escala, escala);
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(0, 0, anchoTotal, canvas.height / escala);
+    ctx.fillStyle = '#111827';
+    ctx.font = '600 15px system-ui, sans-serif';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(titulo, pad, pad + 17);
+    if (subtitulo) {
+      ctx.font = '400 12px system-ui, sans-serif';
+      ctx.fillStyle = '#6b7280';
+      ctx.fillText(subtitulo, pad, pad + 40);
+    }
+    let y = pad + altoTitulo;
+    const dibujarFila = (items, esHeader) => {
+      let x = pad;
+      for (const col of columnas) {
+        if (esHeader) { ctx.fillStyle = '#f3f4f6'; ctx.fillRect(x, y, col.ancho, altoFila); }
+        ctx.font = esHeader ? '600 12px system-ui, sans-serif' : (col.negrita ? '600 13px system-ui, sans-serif' : '13px system-ui, sans-serif');
+        ctx.fillStyle = col.color || (esHeader ? '#374151' : '#111827');
+        const txt = esHeader ? col.label : col.texto(items);
+        const txtCorto = txt.length > 44 ? txt.slice(0, 43) + '…' : txt;
+        if (col.align === 'right') { ctx.textAlign = 'right'; ctx.fillText(txtCorto, x + col.ancho - 8, y + altoFila / 2 + 1); }
+        else { ctx.textAlign = 'left'; ctx.fillText(txtCorto, x + 8, y + altoFila / 2 + 1); }
+        x += col.ancho;
+      }
+      ctx.textAlign = 'left';
+      y += altoFila;
+    };
+    dibujarFila(null, true);
+    let zebra = false;
+    for (const f of filas) {
+      if (zebra) { ctx.fillStyle = '#f9fafb'; ctx.fillRect(pad, y, anchoTotal - pad * 2, altoFila); }
+      dibujarFila(f, false);
+      zebra = !zebra;
+    }
+    canvas.toBlob(async (blob) => {
+      if (!blob) return reject(new Error('No se pudo generar la imagen.'));
+      try {
+        if (navigator.clipboard?.write && typeof ClipboardItem !== 'undefined') {
+          await navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })]);
+          return resolve('copiada');
+        }
+        throw new Error('clipboard no disponible');
+      } catch {
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = nombreArchivo;
+        a.click();
+        setTimeout(() => URL.revokeObjectURL(url), 4000);
+        return resolve('descargada');
+      }
+    }, 'image/png');
+  });
+
+  const copiarEtapasComoImagen = () => new Promise((resolve, reject) => {
+    const columnas = [
+      { label: 'Orden', ancho: 55, align: 'left', texto: e => String(e.orden ?? '') },
+      { label: 'Etapa', ancho: 130, align: 'left', texto: e => String(e.nombre || '') },
+      { label: 'Descripción', ancho: 240, align: 'left', texto: e => String(e.descripcion || '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim() },
+      { label: 'Días est.', ancho: 80, align: 'right', texto: e => `${Number(e.dias_estimados || 0)} días` },
+      { label: 'Costo / u.', ancho: 110, align: 'right', texto: e => fmtMoney(e.costo_unidad || 0) },
+      { label: 'Taller', ancho: 140, align: 'left', texto: e => e.taller_nombre || (talleres || []).find(t => Number(t.id) === Number(e.taller_id))?.nombre || '-' },
+    ];
+    const escala = 2;
+    const pad = 16;
+    const altoFila = 26;
+    const altoTitulo = 34;
+    const anchoTotal = columnas.reduce((s, c) => s + c.ancho, 0) + pad * 2;
+    const canvas = document.createElement('canvas');
+    canvas.width = anchoTotal * escala;
+    canvas.height = (altoTitulo + altoFila * (etapas.length + 1) + pad * 2) * escala;
+    const ctx = canvas.getContext('2d');
+    ctx.scale(escala, escala);
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(0, 0, anchoTotal, canvas.height / escala);
+    ctx.fillStyle = '#111827';
+    ctx.font = '600 15px system-ui, sans-serif';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(`Receta ${receta.nombre || id} — Etapas de producción`, pad, pad + altoTitulo / 2);
+    let y = pad + altoTitulo;
+    const dibujar = (items, esHeader) => {
+      let x = pad;
+      for (const col of columnas) {
+        if (esHeader) { ctx.fillStyle = '#f3f4f6'; ctx.fillRect(x, y, col.ancho, altoFila); }
+        ctx.font = esHeader ? '600 12px system-ui, sans-serif' : '13px system-ui, sans-serif';
+        ctx.fillStyle = esHeader ? '#374151' : '#111827';
+        const txt = esHeader ? col.label : col.texto(items);
+        const txtCorto = txt.length > 42 ? txt.slice(0, 41) + '…' : txt;
+        if (col.align === 'right') { ctx.textAlign = 'right'; ctx.fillText(txtCorto, x + col.ancho - 8, y + altoFila / 2 + 1); }
+        else { ctx.textAlign = 'left'; ctx.fillText(txtCorto, x + 8, y + altoFila / 2 + 1); }
+        x += col.ancho;
+      }
+      ctx.textAlign = 'left';
+      y += altoFila;
+    };
+    dibujar(null, true);
+    let zebra = false;
+    for (const e of etapas) {
+      if (zebra) { ctx.fillStyle = '#f9fafb'; ctx.fillRect(pad, y, anchoTotal - pad * 2, altoFila); }
+      dibujar(e, false);
+      zebra = !zebra;
+    }
+    canvas.toBlob(async (blob) => {
+      if (!blob) return reject(new Error('No se pudo generar la imagen.'));
+      try {
+        if (navigator.clipboard?.write && typeof ClipboardItem !== 'undefined') {
+          await navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })]);
+          return resolve('copiada');
+        }
+        throw new Error('clipboard no disponible');
+      } catch {
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = `etapas-receta-${id}.png`;
+        a.click();
+        setTimeout(() => URL.revokeObjectURL(url), 4000);
+        return resolve('descargada');
+      }
+    }, 'image/png');
+  });
+
   const targetVariantesMap = new Map();
   for (const p of productos) {
     if (Number(p.plantilla_id) !== Number(receta.plantilla_id)) continue;
@@ -75,6 +208,7 @@ export async function renderRecetaDetalleView({ id }) {
             <select name="plantilla_id" id="hdr-plt-select" required>
               ${plantillas.map(p => `<option value="${p.id}" ${p.id === receta.plantilla_id ? 'selected' : ''}>${esc(p.nombre)}</option>`).join('')}
             </select>
+            <a href="/plantillas/${esc(receta.plantilla_id)}" data-link id="hdr-plt-link" class="link-primary text-sm">Ver ficha del producto</a>
           </label>
           <label>
             <span>Variante específica</span>
@@ -112,6 +246,7 @@ export async function renderRecetaDetalleView({ id }) {
             <h2>Etapas de Producción</h2>
             <span class="muted text-sm">Orden y días estimados propios de esta receta. Click en celda para editar o completá la fila inferior.</span>
           </div>
+          <button type="button" class="btn btn-sm" id="btn-copiar-etapas-img">Copiar etapas como imagen</button>
         </div>
         <div id="receta-etapas-sheet"></div>
       </div>
@@ -125,6 +260,15 @@ export async function renderRecetaDetalleView({ id }) {
             <span class="text-sm-muted">Click en una celda para editar · Tab/Enter navega · Ctrl+V pega desde planilla · Costo base: <strong>${fmtMoney(costoBase)} / u.</strong></span>
           </div>
           <button type="button" class="btn btn-sm" id="btn-map-plantilla-variantes">+ Mapear por variante</button>
+        </div>
+        <div class="ve-toolbar-actions mb-md">
+          <input type="search" id="ins-filtro-texto" class="input-sm" placeholder="Buscar insumo, SKU o categoría..." aria-label="Buscar insumo" />
+          <select id="ins-filtro-etapa" class="input-sm" aria-label="Filtrar por etapa">
+            <option value="">Todas las etapas</option>
+            <option value="__general">General (sin etapa)</option>
+            ${etapas.map(e => `<option value="${esc(e.id)}">${esc(e.orden)}. ${esc(e.nombre)}</option>`).join('')}
+          </select>
+          <span class="muted text-sm" id="ins-filtro-count"></span>
         </div>
         <div id="receta-insumos-sheet"></div>
       </div>
@@ -144,8 +288,11 @@ export async function renderRecetaDetalleView({ id }) {
         return `
           <div class="card mt-md">
             <div class="card-header">
-              <h2>Desglose de Costos</h2>
-              <span class="text-sm-muted">Base común (sin variantes específicas) + procesos + adicionales por variante</span>
+              <div>
+                <h2>Desglose de Costos</h2>
+                <span class="text-sm-muted">Base común (sin variantes específicas) + procesos + adicionales por variante</span>
+              </div>
+              <button type="button" class="btn btn-sm" id="btn-copiar-desglose-img">Copiar desglose como imagen</button>
             </div>
             <div class="ve-detail-kpis mb-md">
               <div class="ve-kpi-card">
@@ -217,11 +364,6 @@ export async function renderRecetaDetalleView({ id }) {
 
     actions.push({
       label: 'PDF Ficha (Con Costos)',
-      className: 'btn',
-      onClick: () => openPdfFromGetEndpoint(`/api/print/receta/${id}/pdf?con_costos=1`),
-    });
-    actions.push({
-      label: 'Descargar Ficha PDF',
       className: 'btn',
       onClick: () => openPdfFromGetEndpoint(`/api/print/receta/${id}/pdf?con_costos=1`),
     });
@@ -328,6 +470,8 @@ export async function renderRecetaDetalleView({ id }) {
       onAfterMount: (container) => {
         container.querySelector('#hdr-plt-select')?.addEventListener('change', (e) => {
           container.querySelector('#hdr-prod-select').innerHTML = buildHdrVarOptions(e.target.value, null);
+          const linkProd = container.querySelector('#hdr-plt-link');
+          if (linkProd) linkProd.href = `/plantillas/${e.target.value}`;
         });
 
         container.querySelector('#form-receta-header')?.addEventListener('submit', async (e) => {
@@ -558,9 +702,49 @@ export async function renderRecetaDetalleView({ id }) {
             .filter(p => !usedIds.has(String(p.id)))
             .map(toProductoOption);
 
-          renderSpreadsheetTable(sheetHost, {
-            rows: lineas,
+          const pintarInsumos = () => {
+            const textoFiltro = String(container.querySelector('#ins-filtro-texto')?.value || '').trim().toLowerCase();
+            const etapaFiltro = String(container.querySelector('#ins-filtro-etapa')?.value || '');
+            const filasFiltradas = lineas.filter(l => {
+              if (etapaFiltro === '__general') { if (l.receta_etapa_id) return false; }
+              else if (etapaFiltro && String(l.receta_etapa_id || '') !== etapaFiltro) return false;
+              if (textoFiltro && ![l.producto_nombre || l.nombre, l.producto_sku || l.sku, l.categoria, l.proveedor_nombre].some(v => String(v || '').toLowerCase().includes(textoFiltro))) return false;
+              return true;
+            });
+            const contadorIns = container.querySelector('#ins-filtro-count');
+            if (contadorIns) contadorIns.textContent = `${filasFiltradas.length} de ${lineas.length} insumos`;
+            renderSpreadsheetTable(sheetHost, {
+            rows: filasFiltradas,
             compact: true,
+            selectable: true,
+            exportFilename: `insumos-receta-${id}.csv`,
+            bulkActions: [
+              {
+                id: 'copiar-imagen',
+                label: 'Copiar como imagen',
+                onClick: async (sel) => {
+                  try {
+                    const modo = await copiarTablaComoImagen({
+                      titulo: `Receta ${receta.nombre || id} — Insumos seleccionados`,
+                      subtitulo: `Costo base: ${fmtMoney(costoBase)} / u.`,
+                      nombreArchivo: `insumos-receta-${id}.png`,
+                      columnas: [
+                        { label: 'Insumo', ancho: 280, align: 'left', texto: l => `${l.producto_nombre || l.nombre || ''}${l.producto_sku || l.sku ? ` (${l.producto_sku || l.sku})` : ''}` },
+                        { label: 'Etapa', ancho: 110, align: 'left', texto: l => l.etapa_nombre || 'General' },
+                        { label: 'Cantidad', ancho: 90, align: 'right', texto: l => fmtNum(l.coeficiente ?? l.cantidad ?? 0) },
+                        { label: 'UdM', ancho: 80, align: 'left', texto: l => l.udm_receta || l.udm || '' },
+                        { label: 'Costo / u.', ancho: 115, align: 'right', texto: l => fmtMoney(l.precio ?? l.costo ?? 0) },
+                        { label: 'Subtotal', ancho: 125, align: 'right', negrita: true, texto: l => fmtMoney(l.costo_par ?? 0) },
+                      ],
+                      filas: sel,
+                    });
+                    toast(modo === 'copiada' ? 'Imagen de insumos copiada al portapapeles' : 'Imagen de insumos descargada');
+                  } catch (err) {
+                    toast(err.message || 'No se pudo copiar la imagen', true);
+                  }
+                },
+              },
+            ],
             defaultNewRow: () => ({
               producto_id: '',
               producto_nombre: '',
@@ -690,7 +874,64 @@ export async function renderRecetaDetalleView({ id }) {
               }
             },
           });
+          };
+          pintarInsumos();
+          let timerFiltroIns = null;
+          container.querySelector('#ins-filtro-texto')?.addEventListener('input', () => {
+            clearTimeout(timerFiltroIns);
+            timerFiltroIns = setTimeout(pintarInsumos, 180);
+          });
+          container.querySelector('#ins-filtro-etapa')?.addEventListener('change', () => pintarInsumos());
         }
+
+        container.querySelector('#btn-copiar-desglose-img')?.addEventListener('click', async () => {
+          try {
+            const comunesImg = lineas.filter(l => !l.variantes || l.variantes.length === 0);
+            const costoComunesImg = comunesImg.reduce((s2, l) => s2 + (Number(l.costo_par) || 0), 0);
+            const costoEtapasImg = etapas.reduce((s2, e) => s2 + (Number(e.costo_unidad) || 0), 0);
+            const costoGlobalImg = costoComunesImg + costoEtapasImg;
+            const byVarImg = new Map();
+            for (const l of lineas) {
+              if (!l.variantes || l.variantes.length === 0) continue;
+              for (const v of l.variantes) {
+                const label = typeof v === 'string' ? v : `${v.atributo}: ${v.valor}`;
+                byVarImg.set(label, (byVarImg.get(label) || 0) + (Number(l.costo_par) || 0));
+              }
+            }
+            const filasDesglose = Array.from(byVarImg.entries()).map(([varLabel, varCost]) => ({
+              varLabel,
+              varCost,
+              comunes: costoComunesImg,
+              procesos: costoEtapasImg,
+              total: costoGlobalImg + varCost,
+            }));
+            const modo = await copiarTablaComoImagen({
+              titulo: `Receta ${receta.nombre || id} — Desglose de costos por variante`,
+              subtitulo: `Base común: ${fmtMoney(costoComunesImg)} · Procesos: ${fmtMoney(costoEtapasImg)} · Base global: ${fmtMoney(costoGlobalImg)}`,
+              nombreArchivo: `desglose-receta-${id}.png`,
+              columnas: [
+                { label: 'Variante', ancho: 180, align: 'left', texto: r => r.varLabel },
+                { label: 'Insumos comunes', ancho: 140, align: 'right', texto: r => fmtMoney(r.comunes) },
+                { label: 'Insumos variante', ancho: 140, align: 'right', texto: r => fmtMoney(r.varCost) },
+                { label: 'Procesos', ancho: 120, align: 'right', texto: r => fmtMoney(r.procesos) },
+                { label: 'Costo total / u.', ancho: 150, align: 'right', negrita: true, texto: r => fmtMoney(r.total) },
+              ],
+              filas: filasDesglose,
+            });
+            toast(modo === 'copiada' ? 'Imagen de desglose copiada al portapapeles' : 'Imagen de desglose descargada');
+          } catch (err) {
+            toast(err.message || 'No se pudo copiar la imagen', true);
+          }
+        });
+
+        container.querySelector('#btn-copiar-etapas-img')?.addEventListener('click', async () => {
+          try {
+            const modo = await copiarEtapasComoImagen();
+            toast(modo === 'copiada' ? 'Imagen de etapas copiada al portapapeles' : 'Imagen de etapas descargada');
+          } catch (err) {
+            toast(err.message || 'No se pudo copiar la imagen', true);
+          }
+        });
 
         container.querySelector('#btn-map-plantilla-variantes')?.addEventListener('click', async () => {
           const plantillasMap = new Map();

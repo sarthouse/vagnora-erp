@@ -2,6 +2,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 
 import { withIsolatedDb } from './helpers/isolatedDb.js';
+import { BaseRepository } from '../src/core/BaseRepository.js';
+import { MODELS } from '../src/db/models.js';
+import { PARAMETROS_COSTO_CANAL } from '../public/lib/ssotConstants.js';
 import * as prodSvc from '../src/modules/inventario/services/productoService.js';
 import { CostoConsolidadoService } from '../src/modules/mrp/services/costoConsolidadoService.js';
 import { ProyectoHojaService } from '../src/modules/proyectos/services/hojaService.js';
@@ -92,5 +95,78 @@ test('Hojas: solapas multiples dentro de la misma hoja (crear, leer, actualizar 
     assert.equal(parsed.solapas.length, 1);
     assert.equal(parsed.solapas[0].nombre, 'Parseada');
     assert.equal(svc.listHojas({}).length, 1, 'parsear no crea registros');
+  });
+});
+
+test('Costos consolidados: filtro por plantilla y ajuste propio por producto sobre el default del canal', async () => {
+  await withIsolatedDb(async () => {
+    const plantillaRepo = new BaseRepository({ model: MODELS.producto_plantillas });
+    const productoRepo = new BaseRepository({ model: MODELS.productos });
+    const pltA = plantillaRepo.create({ nombre: 'Plantilla A', se_vende: 1, se_compra: 0, se_fabrica: 0 });
+    const pltB = plantillaRepo.create({ nombre: 'Plantilla B', se_vende: 1, se_compra: 0, se_fabrica: 0 });
+    const prodA = productoRepo.create({ nombre: 'Variante A', sku: 'A-1', plantilla_id: pltA, costo: 10000, precio: 12100, activo: 1 });
+    productoRepo.create({ nombre: 'Variante B', sku: 'B-1', plantilla_id: pltB, costo: 5000, precio: 12100, activo: 1 });
+
+    const svc = new CostoConsolidadoService();
+    const filtrado = svc.calcularConsolidado({ canal: 'web', cuotas: 6, plantilla_id: pltA });
+    assert.equal(filtrado.filas.length, 1);
+    assert.equal(filtrado.filas[0].sku, 'A-1');
+    const margenBase = filtrado.filas[0].margen;
+
+    const cfgProd = svc.getConfigProducto(prodA, 'web');
+    assert.equal(cfgProd.ajuste, null);
+    assert.equal(cfgProd.efectiva.envio_fijo, cfgProd.defecto.envio_fijo);
+
+    svc.saveConfigProducto(prodA, { canal: 'web', envio_fijo: 1000 });
+    const cfgTrasAjuste = svc.getConfigProducto(prodA, 'web');
+    assert.equal(Number(cfgTrasAjuste.ajuste.envio_fijo), 1000);
+    assert.equal(Number(cfgTrasAjuste.efectiva.envio_fijo), 1000);
+
+    const conAjuste = svc.calcularConsolidado({ canal: 'web', cuotas: 6, plantilla_id: pltA });
+    assert.equal(conAjuste.filas.length, 1);
+    assert.equal(conAjuste.filas[0].envio, 1210);
+    assert.equal(conAjuste.filas[0].margen, Number((margenBase - 1210).toFixed(2)));
+
+    svc.saveConfigProducto(prodA, { canal: 'web', envio_fijo: null });
+    const limpio = svc.calcularConsolidado({ canal: 'web', cuotas: 6, plantilla_id: pltA });
+    assert.equal(limpio.filas[0].margen, margenBase);
+  });
+});
+
+test('Parámetros de costo: la lista única de definiciones alimenta los defaults de cada canal', async () => {
+  await withIsolatedDb(async () => {
+    const svc = new CostoConsolidadoService();
+    for (const cfg of svc.listConfig()) {
+      for (const def of PARAMETROS_COSTO_CANAL) {
+        const esperado = def.mapaCuotas
+          ? JSON.stringify(def.porDefecto[cfg.canal] || {})
+          : def.porDefecto[cfg.canal];
+        assert.equal(cfg[def.key], esperado, `${cfg.canal}.${def.key}`);
+      }
+    }
+  });
+});
+
+test('Costos consolidados: umbrales de margen por canal configurables con validación', async () => {
+  await withIsolatedDb(async () => {
+    const svc = new CostoConsolidadoService();
+    const inicial = svc.listConfig().find(c => c.canal === 'web');
+    assert.equal(Number(inicial.margen_verde_min_pct), 20);
+    assert.equal(Number(inicial.margen_amarillo_min_pct), 10);
+
+    const guardada = svc.saveConfig('web', { margen_verde_min_pct: 30, margen_amarillo_min_pct: 15 });
+    assert.equal(Number(guardada.margen_verde_min_pct), 30);
+    assert.equal(Number(guardada.margen_amarillo_min_pct), 15);
+    assert.equal(Number(svc.listConfig().find(c => c.canal === 'web').margen_verde_min_pct), 30);
+    assert.equal(Number(svc.listConfig().find(c => c.canal === 'mercadolibre').margen_verde_min_pct), 20);
+
+    assert.throws(
+      () => svc.saveConfig('web', { margen_verde_min_pct: 5, margen_amarillo_min_pct: 15 }),
+      /mayor o igual/,
+    );
+
+    const data = svc.calcularConsolidado({ canal: 'web', cuotas: 6 });
+    assert.equal(Number(data.config.margen_verde_min_pct), 30);
+    assert.equal(Number(data.config.margen_amarillo_min_pct), 15);
   });
 });
