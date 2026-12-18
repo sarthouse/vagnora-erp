@@ -107,6 +107,47 @@ function confirmLabelFor(url, method) {
   return hit?.label || null;
 }
 
+
+const CACHEABLE_GET = new Set([
+  '/api/config/tipos-comprobante',
+  '/api/unidades',
+  '/api/ubicaciones',
+  '/api/impuestos',
+  '/api/terminos-pago',
+  '/api/metodos-pago',
+  '/api/listas-precios',
+  '/api/puntos-venta',
+  '/api/tesoreria/diarios',
+  '/api/tesoreria/cuentas',
+  '/api/ventas/envios',
+  '/api/ventas/recargos',
+  '/api/empresa',
+  '/api/modules',
+  '/api/contactos',
+  '/api/productos',
+  '/api/config',
+  '/api/custom-fields',
+  '/api/plantillas',
+  '/api/pos/contexto',
+  '/api/pos/sesiones',
+  '/api/pos/productos',
+]);
+const TTL_CACHE_GET_MS = 60000;
+const cacheGet = new Map();
+
+export function clearApiCache() {
+  cacheGet.clear();
+}
+
+function clonarCache(valor) {
+  try { return structuredClone(valor); } catch { return JSON.parse(JSON.stringify(valor)); }
+}
+
+function claveCacheGet(url) {
+  const pathname = String(url || '').split('?')[0];
+  return CACHEABLE_GET.has(pathname) ? String(url) : null;
+}
+
 export async function api(url, options = {}) {
   const { responseType = 'json', _retriedConfirm = false, ...opts } = options;
   const rawBody = opts.body;
@@ -144,6 +185,21 @@ export async function api(url, options = {}) {
       finalUrl = `${url}${url.includes('?') ? '&' : '?'}db=${encodeURIComponent(pageDb)}`;
     }
   } catch { /* sin ventana: se usa la cookie de base */ }
+  const cacheKey = (method === 'GET' && responseType === 'json' && options.cache !== false)
+    ? claveCacheGet(finalUrl)
+    : null;
+  let resolverCache = null;
+  let rechazarCache = null;
+  if (cacheKey) {
+    const hit = cacheGet.get(cacheKey);
+    if (hit) {
+      if (hit.expires > Date.now()) return clonarCache(await hit.promise);
+      cacheGet.delete(cacheKey);
+    }
+    const promesaEnCurso = new Promise((resolve, reject) => { resolverCache = resolve; rechazarCache = reject; });
+    promesaEnCurso.catch(() => {});
+    cacheGet.set(cacheKey, { expires: Date.now() + TTL_CACHE_GET_MS, promise: promesaEnCurso });
+  }
   let res;
   try {
     res = await fetch(finalUrl, {
@@ -152,6 +208,7 @@ export async function api(url, options = {}) {
       body: fetchBody,
     });
   } catch (fetchErr) {
+    if (cacheKey) { cacheGet.delete(cacheKey); rechazarCache?.(new Error('Sin conexión con el servidor.')); }
     const err = new Error('Sin conexión con el servidor. Verificá que el servidor esté activo e intentá nuevamente.');
     err.status = 0;
     err.isNetworkError = true;
@@ -174,13 +231,20 @@ export async function api(url, options = {}) {
       }
     }
     const err = new Error(data.error || `Error ${res.status}`);
+    if (cacheKey) { cacheGet.delete(cacheKey); rechazarCache?.(err); }
     err.status = res.status;
     err.requiresPasswordConfirm = Boolean(data?.requires_password_confirm);
     throw err;
   }
   if (responseType === 'blob') return res.blob();
   if (responseType === 'text') return res.text();
-  return res.json().catch(() => ({}));
+  const datos = await res.json().catch(() => ({}));
+  if (method !== 'GET') {
+    clearApiCache();
+  } else if (resolverCache) {
+    resolverCache(datos);
+  }
+  return cacheKey ? clonarCache(datos) : datos;
 }
 
 export function apiBlob(url, options = {}) {
