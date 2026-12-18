@@ -105,9 +105,20 @@
 
   /* ---- Forma ---- */
   --radius-sm: 4px;
-  --radius-md: 6px;
-  --radius: 6px;
-  --radius-lg: 10px;
+  --radius-md: 8px;
+  --radius: 8px;
+  --radius-lg: 8px;
+  --radius-panel: 8px;
+  --shadow-panel: 0 1px 3px rgba(15, 31, 42, 0.08), 0 8px 24px rgba(15, 31, 42, 0.06);
+  --bg-app: #F1F5F9;
+  --brand: #0F1F2A;
+  --brand-action: #1D5FA8;
+  --brand-action-hover: #174A84;
+  --ok: #15803D;
+  --warn: #B45309;
+  --danger: #C93B3B;
+  --text-strong: #0F172A;
+  --text-secondary: #64748B;
   --radius-pill: 999px;
   --shadow: 0 1px 3px rgba(15, 31, 42, 0.08), 0 1px 2px rgba(15, 31, 42, 0.04);
   --shadow-color-md: rgba(15, 31, 42, 0.2);

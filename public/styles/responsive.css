@@ -48,7 +48,11 @@
     z-index: 65;
   }
 
-  .pos-layout { grid-template-columns: 1fr; }
+  .pos-layout { grid-template-columns: 1fr; height: auto; min-height: 0; }
+  .pos-layout.catalogo-colapsado { grid-template-columns: 1fr; }
+  .pos-prod-grid { max-height: 52vh; }
+  .pos-ticket { overflow: visible; }
+  .pos-cart-list { min-height: 120px; max-height: 300px; }
 }
 
 @media (max-width: 768px) {

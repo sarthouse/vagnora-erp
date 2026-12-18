@@ -10,6 +10,7 @@ import * as prodSvc from '../src/modules/inventario/services/productoService.js'
 import * as opStockSvc from '../src/modules/inventario/services/operacionStockService.js';
 import * as posSvc from '../src/modules/pos/services/posService.js';
 import * as ventaSvc from '../src/modules/ventas/services/ventaService.js';
+import { updateEmpresaConfig } from '../src/modules/base/services/configService.js';
 import net from 'node:net';
 
 const empresaRepo = new BaseRepository({ model: MODELS.empresas });
@@ -462,5 +463,97 @@ test('POS: impresión térmica ESC/POS con pulso de cajón por TCP y respaldo si
     } finally {
       server.close();
     }
+  });
+});
+
+test('POS: descuento y precio editable por linea, y venta sin stock con permiso por operacion', async () => {
+  await withIsolatedDb(async () => {
+    const cajaId = cuentaRepo.create({ nombre: 'Caja Descuento', tipo: 'caja', moneda: 'ARS', saldo_inicial: 0, activa: 1 });
+    const ubiId = ubicacionRepo.create({ codigo: 'LOC-POS-DC', nombre: 'Local Descuento', tipo: 'interna' });
+    const pltId = prodSvc.createPlantilla({
+      nombre: 'Producto Descuento', codigo: 'DC-01', tipo: 'almacenable', se_vende: 1, udm: 'unidades', precio: 1000,
+    });
+    const prod = productoRepo.query().where('plantilla_id', pltId).get();
+    productoRepo.update(prod.id, { sku: 'DC-01', precio: 1000 });
+    opStockSvc.createOperacionStock({
+      tipo: 'ingreso', ubicacion_destino_id: ubiId, estado: 'Confirmado',
+      lineas: [{ producto_id: prod.id, cantidad: 2 }],
+    });
+    const sesion = posSvc.abrirSesionPos({ cuenta_id: cajaId, ubicacion_id: ubiId, saldo_inicial: 0 });
+
+    // Sin stock y sin permiso: bloquea (hay 2, se piden 5)
+    await assert.rejects(
+      () => posSvc.procesarVentaPos({
+        caja_sesion_id: sesion.id, caracter: 'interno', tipo_comprobante: 'FX',
+        lineas: [{ producto_id: prod.id, cantidad: 5, precio_unitario: 1000, alicuota_iva: 21 }],
+        pagos: [{ cuenta_id: cajaId, metodo: 'Efectivo', monto: 5000 }],
+      }),
+      /Sin stock suficiente/,
+    );
+
+    // Con permiso por operacion, precio cambiado y descuento del 10%: total 5 * 2000 * 0.9 = 9000
+    const res = await posSvc.procesarVentaPos({
+      caja_sesion_id: sesion.id, caracter: 'interno', tipo_comprobante: 'FX', permitir_sin_stock: true,
+      lineas: [{ producto_id: prod.id, cantidad: 5, precio_unitario: 2000, descuento_pct: 10, alicuota_iva: 21 }],
+      pagos: [{ cuenta_id: cajaId, metodo: 'Efectivo', monto: 9000 }],
+    });
+    assert.equal(Number(res.venta.total), 9000);
+    assert.equal(res.saldo_pendiente, 0);
+  });
+});
+
+test('POS: el medio de pago se valida segun el tipo de la cuenta destino antes de crear la venta', async () => {
+  await withIsolatedDb(async () => {
+    const cajaId = cuentaRepo.create({ nombre: 'Caja Metodo', tipo: 'caja', moneda: 'ARS', saldo_inicial: 0, activa: 1 });
+    const bancoId = cuentaRepo.create({ nombre: 'Banco Metodo', tipo: 'banco', moneda: 'ARS', saldo_inicial: 0, activa: 1 });
+    const ubiId = ubicacionRepo.create({ codigo: 'LOC-POS-MP', nombre: 'Local Metodo', tipo: 'interna' });
+    const pltId = prodSvc.createPlantilla({
+      nombre: 'Producto Metodo', codigo: 'MP-01', tipo: 'almacenable', se_vende: 1, udm: 'unidades', precio: 1000,
+    });
+    const prod = productoRepo.query().where('plantilla_id', pltId).get();
+    productoRepo.update(prod.id, { sku: 'MP-01', precio: 1000 });
+    opStockSvc.createOperacionStock({
+      tipo: 'ingreso', ubicacion_destino_id: ubiId, estado: 'Confirmado',
+      lineas: [{ producto_id: prod.id, cantidad: 5 }],
+    });
+    const sesion = posSvc.abrirSesionPos({ cuenta_id: cajaId, ubicacion_id: ubiId, saldo_inicial: 0 });
+    const ventaRepoLocal = new BaseRepository({ model: MODELS.ventas });
+    const ventasAntes = ventaRepoLocal.query().all().length;
+
+    await assert.rejects(
+      () => posSvc.procesarVentaPos({
+        caja_sesion_id: sesion.id, caracter: 'interno', tipo_comprobante: 'FX',
+        lineas: [{ producto_id: prod.id, cantidad: 1, precio_unitario: 1000, alicuota_iva: 21 }],
+        pagos: [{ cuenta_id: bancoId, metodo: 'Efectivo', monto: 1000 }],
+      }),
+      /solo admite: Transferencia, Cheque, Tarjeta de Débito, Tarjeta de Crédito/i,
+    );
+    assert.equal(ventaRepoLocal.query().all().length, ventasAntes, 'no debe crearse la venta si el medio no es valido para la cuenta');
+
+    const res = await posSvc.procesarVentaPos({
+      caja_sesion_id: sesion.id, caracter: 'interno', tipo_comprobante: 'FX',
+      lineas: [{ producto_id: prod.id, cantidad: 1, precio_unitario: 1000, alicuota_iva: 21 }],
+      pagos: [{ cuenta_id: bancoId, metodo: 'Tarjeta de Crédito', monto: 1000 }],
+    });
+    assert.equal(Number(res.venta.total), 1000);
+    assert.equal(res.saldo_pendiente, 0);
+  });
+});
+
+test('POS: medio de pago por defecto y tope de Consumidor Final configuran el contexto', async () => {
+  await withIsolatedDb(async () => {
+    let ctx = posSvc.getContextoPos();
+    assert.equal(ctx.pos_config.medio_pago_defecto, 'Efectivo');
+    assert.equal(ctx.pos_config.tope_consumidor_final, 0);
+
+    updateEmpresaConfig({ pos_medio_pago_defecto: 'Transferencia', pos_tope_consumidor_final: 250000 });
+    ctx = posSvc.getContextoPos();
+    assert.equal(ctx.pos_config.medio_pago_defecto, 'Transferencia');
+    assert.equal(ctx.pos_config.tope_consumidor_final, 250000);
+
+    // Un medio que no esta en el catalogo vuelve al efectivo por defecto.
+    updateEmpresaConfig({ pos_medio_pago_defecto: 'MetodoInexistente' });
+    ctx = posSvc.getContextoPos();
+    assert.equal(ctx.pos_config.medio_pago_defecto, 'Efectivo');
   });
 });

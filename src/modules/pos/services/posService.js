@@ -11,6 +11,7 @@ import {
 } from '../../../core/stateMachine.js';
 import { defaultVentaService } from '../../ventas/services/ventaService.js';
 import { defaultCobrosService } from '../../tesoreria/services/cobrosService.js';
+import { validateCuentaMetodoLineas } from '../../tesoreria/services/cuentasService.js';
 import { defaultProductoService } from '../../inventario/services/productoService.js';
 import { resolverPrecioLista } from '../../comercial/services/condicionesComercialesService.js';
 import { facturarTicket } from '../../ventas/services/ticketFacturacionService.js';
@@ -196,7 +197,19 @@ export class PosService {
       puntos_venta: puntosVenta,
       consumidor_final: consumidorFinal,
       impresoras_ticket: this.listImpresorasTicket(),
-      pos_config: { bloquear_sin_stock: this._bloquearSinStock() },
+      pos_config: {
+        bloquear_sin_stock: this._bloquearSinStock(),
+        medio_pago_defecto: (() => {
+          try {
+            const def = String(this.empresaConfigFn?.()?.pos_medio_pago_defecto || '').trim();
+            return def && metodosPago.some(m => m.nombre === def) ? def : 'Efectivo';
+          } catch { return 'Efectivo'; }
+        })(),
+        tope_consumidor_final: (() => {
+          try { return Math.max(0, Number(this.empresaConfigFn?.()?.pos_tope_consumidor_final) || 0); }
+          catch { return 0; }
+        })(),
+      },
     };
   }
 
@@ -388,6 +401,8 @@ export class PosService {
         stock_disponible: Number(stockDisp || 0),
         requiere_lote: requiereLote ? 1 : 0,
         requiere_serial: requiereSerial ? 1 : 0,
+        imagen_url: p.imagen_url || '',
+        imagen_data: p.imagen_data || '',
         lotes,
         exact_match: exactMatches.length > 0,
       };
@@ -445,7 +460,7 @@ export class PosService {
         alicuota_iva: l.alicuota_iva !== undefined ? Number(l.alicuota_iva) : 21,
       }));
 
-      if (ubicacionId && this._bloquearSinStock()) {
+      if (ubicacionId && b.permitir_sin_stock !== true && this._bloquearSinStock()) {
         const pedidoPorProducto = new Map();
         for (const l of lineas) {
           if (!l.producto_id) continue;
@@ -469,6 +484,20 @@ export class PosService {
       const requiereFactura = caracterSolicitado === CARACTERES_DOCUMENTO.FISCAL;
       const caracter = CARACTERES_DOCUMENTO.INTERNO;
       const tipoComprobante = requiereFactura ? 'FX' : (b.tipo_comprobante || 'FX');
+
+      // El medio de pago debe ser valido para el tipo de la cuenta destino.
+      // Se valida antes de crear la venta para no dejar el documento sin cobro.
+      {
+        const pagosAValidar = (Array.isArray(b.pagos) && b.pagos.length
+          ? b.pagos
+          : (b.permitir_fiado === true ? [] : [{ cuenta_id: b.cuenta_id || sesion.cuenta_id, metodo: b.metodo || 'Efectivo' }]))
+          .map(pg => ({
+            cuenta_id: pg.cuenta_id ? Number(pg.cuenta_id) : Number(sesion.cuenta_id),
+            metodo: String(pg.metodo || 'Efectivo').trim() || 'Efectivo',
+            monto: Number(pg.monto || 0),
+          }));
+        validateCuentaMetodoLineas(this.cuentaRepo, pagosAValidar);
+      }
 
       const ventaId = this.ventaSvc.createVenta({
         external_source: 'pos',
