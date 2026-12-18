@@ -129,7 +129,20 @@ const router = createRouter()
 
   .get('/api/lotes', ({ query }) => invSvc.listLotes({ producto_id: query.get('producto_id') || undefined, ubicacion_id: query.get('ubicacion_id') || undefined }))
   .post('/api/lotes', ({ body }) => ({ id: invSvc.createLote(body) }))
-  .get('/api/stock-quants', ({ query }) => invSvc.listStockQuants({ ubicacion_id: query.get('ubicacion_id') || undefined, producto_id: query.get('producto_id') || undefined, solo_internas: query.get('solo_internas') === '1', pagination: parsePaginationParams(query) }))
+  .get('/api/stock-quants', ({ query }) => invSvc.listStockQuants({ ubicacion_id: query.get('ubicacion_id') || undefined, producto_id: query.get('producto_id') || undefined, solo_internas: query.get('solo_internas') === '1', incluir_hijas: query.get('incluir_hijas') === '1', pagination: parsePaginationParams(query) }))
+  .get('/api/inventario/kardex', ({ query }) => invSvc.getKardexInventario({
+    producto_id: query.get('producto_id') || undefined,
+    ubicacion_id: query.get('ubicacion_id') || undefined,
+    desde: query.get('desde') || '',
+    hasta: query.get('hasta') || '',
+  }))
+  .get('/api/inventario/valoracion', () => invSvc.getValoracionInventario())
+  .get('/api/inventario/trazabilidad', ({ query }) => invSvc.getTrazabilidadInventario({
+    lote: query.get('lote') || '',
+    producto_id: query.get('producto_id') || undefined,
+    orden_id: query.get('orden_id') || undefined,
+    venta_id: query.get('venta_id') || undefined,
+  }))
   .get('/api/inventario/lotes-por-vencer', ({ query }) => invSvc.listLotesPorVencer({ dias: Number(query.get('dias') || 30) }))
   .get('/api/movimientos-stock', ({ query }) => invSvc.listMovimientosStock({
     producto_id: query.get('producto_id') || undefined,

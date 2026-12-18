@@ -7,7 +7,8 @@ import {
   ESTADOS_COMPRA,
   ESTADOS_ORDEN,
 } from '../../../core/stateMachine.js';
-import { convertUnitFromDb } from '../../base/services/configService.js';
+import { convertUnitFromDb, getEmpresaConfig } from '../../base/services/configService.js';
+import { MODELS } from '../../../db/models.js';
 import { defaultModuleRegistry } from '../../../core/moduleRegistry.js';
 
 export class UbicacionRepository extends BaseRepository {
@@ -15,7 +16,7 @@ export class UbicacionRepository extends BaseRepository {
     super({
       table: 'ubicaciones',
       defaultOrder: 'tipo ASC, es_default DESC, nombre ASC',
-      columns: ['codigo', 'nombre', 'tipo', 'parent_id', 'es_default', 'es_sistema', 'activa'],
+      columns: ['codigo', 'nombre', 'tipo', 'parent_id', 'empresa_id', 'es_default', 'es_sistema', 'activa'],
     });
   }
 }
@@ -55,6 +56,7 @@ export const movimientoStockRepo = new BaseRepository({
 });
 
 const productoRepo = new BaseRepository({ table: 'productos', columns: ['stock'] });
+const productoCostoRepo = new BaseRepository({ model: MODELS.productos });
 const vProductoRepo = new BaseRepository({ table: 'v_productos' });
 const ordenRepo = new BaseRepository({ table: 'ordenes_produccion' });
 const ordenEtapaRepo = new BaseRepository({ table: 'orden_etapas' });
@@ -238,6 +240,19 @@ export function registrarMovimientoStock({
         : costoNuevo;
       loteRepo.update(resolvedLoteId, { costo_unitario: Number(ponderado.toFixed(4)) });
       if (loteRow) loteRow.costo_unitario = ponderado;
+    }
+  }
+
+  const stockPreMov = getInternalStockTotal(prodId);
+  if (destinoId && Number(costo_unitario) > 0 && qty > 0) {
+    const destTipoCmp = ubicacionRepo.query().select('tipo').where('id', destinoId).get()?.tipo;
+    if (isInternalTipo(destTipoCmp) && getEmpresaConfig()?.metodo_valuacion_inventario === 'promedio') {
+      const prodCosto = productoCostoRepo.findById(prodId);
+      const avgPre = Number(prodCosto?.costo_promedio || 0) > 0 ? Number(prodCosto.costo_promedio) : Number(prodCosto?.costo || 0);
+      const nuevoPromedio = stockPreMov > 0 && avgPre > 0
+        ? (stockPreMov * avgPre + qty * Number(costo_unitario)) / (stockPreMov + qty)
+        : Number(costo_unitario);
+      productoCostoRepo.update(prodId, { costo_promedio: Number(nuevoPromedio.toFixed(4)) });
     }
   }
 

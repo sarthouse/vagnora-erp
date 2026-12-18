@@ -71,7 +71,7 @@ function sanitizeLineas(lineas, { tipo = '', defaultDireccion = 'ingreso' } = {}
   // Presentaciones en operaciones: solo con la opción de empresa encendida.
   const usaPresentaciones = Number(getEmpresaConfig()?.usa_presentaciones_ventas ?? 0) === 1;
   const snapVacio = { presentacion_id: null, presentacion_denominacion: '', cantidad_paquete: 1, cantidad_paquetes: 0, precio_paquete: 0 };
-  return lineas.map(l => {
+  const sanitizadas = lineas.map(l => {
     let cantidad = Number(l.cantidad) || 0;
     let snap = snapVacio;
     if (usaPresentaciones && l.presentacion_id && l.producto_id) {
@@ -98,6 +98,42 @@ function sanitizeLineas(lineas, { tipo = '', defaultDireccion = 'ingreso' } = {}
       ...snap,
     };
   }).filter(l => l.producto_id && l.cantidad > 0);
+  // Líneas duplicadas del mismo producto y lote se consolidan en la primera:
+  // se suman las cantidades y se unen los series, sin perder el lote.
+  const consolidadas = [];
+  const indicePorClave = new Map();
+  for (const linea of sanitizadas) {
+    const clave = [
+      linea.producto_id,
+      linea.lote_id || '',
+      String(linea.lote || '').trim().toLowerCase(),
+      linea.udm || '',
+      linea.presentacion_id || '',
+      linea.direccion || '',
+      linea.venta_linea_id || '',
+    ].join('|');
+    const previa = indicePorClave.get(clave);
+    if (!previa) {
+      indicePorClave.set(clave, linea);
+      consolidadas.push(linea);
+      continue;
+    }
+    const cantidadTotal = Number((Number(previa.cantidad || 0) + Number(linea.cantidad || 0)).toFixed(4));
+    const costoPrevio = Number(previa.costo_unitario || 0);
+    const costoNuevo = Number(linea.costo_unitario || 0);
+    if (costoPrevio > 0 && costoNuevo > 0 && cantidadTotal > 0) {
+      previa.costo_unitario = Number((((Number(previa.cantidad || 0) * costoPrevio) + (Number(linea.cantidad || 0) * costoNuevo)) / cantidadTotal).toFixed(4));
+    } else if (!(previa.costo_unitario > 0)) {
+      previa.costo_unitario = costoNuevo;
+    }
+    previa.cantidad = cantidadTotal;
+    if (!previa.fecha_vencimiento && linea.fecha_vencimiento) previa.fecha_vencimiento = linea.fecha_vencimiento;
+    if (!previa.descripcion && linea.descripcion) previa.descripcion = linea.descripcion;
+    const serialesUnidos = [...new Set([...(previa.seriales || []), ...(linea.seriales || [])])];
+    previa.seriales = serialesUnidos;
+    previa.seriales_json = JSON.stringify(serialesUnidos);
+  }
+  return consolidadas;
 }
 
 function applyOperacionMovements(op, lineas, reverse = false, user = null) {
@@ -236,7 +272,7 @@ function allocarLotesFEFO({ producto_id, ubicacion_id, cantidadBase, consumidos 
     .innerJoin('v_plantillas', 'pt', 'pt.id', 'p.plantilla_id')
     .where('p.id', Number(producto_id))
     .get();
-  const esFIFO = prodRow?.estrategia === ESTRATEGIAS_SALIDA_STOCK.FIFO;
+  const esFIFO = prodRow?.estrategia !== ESTRATEGIAS_SALIDA_STOCK.FEFO;
   const candidatos = rows
     .map(r => ({ ...r, disponible: Number(r.cantidad || 0) - Number(r.cantidad_reservada || 0) - (consumidos.get(r.id) || 0) + (disponibleExtra.get(r.id) || 0) }))
     .filter(r => r.disponible > 0.0001)

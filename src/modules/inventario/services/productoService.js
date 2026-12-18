@@ -390,7 +390,7 @@ export class ProductoService {
       unidad_id: resolveUnidadId(b.unidad_id, b.udm, seFabrica ? 'pares' : 'unidades'),
       requiere_lote: b.requiere_lote ? 1 : 0,
       requiere_serial: b.requiere_serial ? 1 : 0,
-      estrategia_salida: b.estrategia_salida === ESTRATEGIAS_SALIDA_STOCK.FIFO ? ESTRATEGIAS_SALIDA_STOCK.FIFO : ESTRATEGIAS_SALIDA_STOCK.FEFO,
+      estrategia_salida: b.estrategia_salida === ESTRATEGIAS_SALIDA_STOCK.FEFO ? ESTRATEGIAS_SALIDA_STOCK.FEFO : ESTRATEGIAS_SALIDA_STOCK.FIFO,
       alicuota_iva: alicuotaIvaVenta,
       alicuota_iva_compra: alicuotaIvaCompra,
       impuestos_venta_json: JSON.stringify(impVentaIds),
@@ -412,8 +412,8 @@ export class ProductoService {
     syncPlantillaImpuestosJoin(id, impVentaIds, impCompraIds);
 
     this.syncVariantesForPlantilla(id, {
-      costo: b.costo || 0,
-      precio: b.precio || 0,
+      costo: b.costo ?? b.costo_base ?? 0,
+      precio: b.precio ?? b.precio_base ?? 0,
       minimo_compra: b.minimo_compra || 0,
       stock: b.stock || 0,
       stock_minimo: b.stock_minimo || 0,
@@ -455,8 +455,8 @@ export class ProductoService {
     requiere_lote: b.requiere_lote !== undefined ? (b.requiere_lote ? 1 : 0) : (existing.requiere_lote || 0),
     requiere_serial: b.requiere_serial !== undefined ? (b.requiere_serial ? 1 : 0) : (existing.requiere_serial || 0),
     estrategia_salida: b.estrategia_salida !== undefined
-      ? (b.estrategia_salida === ESTRATEGIAS_SALIDA_STOCK.FIFO ? ESTRATEGIAS_SALIDA_STOCK.FIFO : ESTRATEGIAS_SALIDA_STOCK.FEFO)
-      : (existing.estrategia_salida || ESTRATEGIAS_SALIDA_STOCK.FEFO),
+      ? (b.estrategia_salida === ESTRATEGIAS_SALIDA_STOCK.FEFO ? ESTRATEGIAS_SALIDA_STOCK.FEFO : ESTRATEGIAS_SALIDA_STOCK.FIFO)
+      : (existing.estrategia_salida || ESTRATEGIAS_SALIDA_STOCK.FIFO),
     alicuota_iva: alicuotaIvaVenta,
     alicuota_iva_compra: alicuotaIvaCompra,
     impuestos_venta_json: JSON.stringify(impVentaIds),
@@ -503,6 +503,8 @@ export class ProductoService {
       'pt.se_fabrica',
       'pt.se_vende',
       'pt.proveedor_id',
+      'pt.requiere_lote',
+      'pt.requiere_serial',
       "COALESCE(c.nombre, '') as proveedor_nombre"
     )
     .innerJoin('v_plantillas', 'pt', 'pt.id', 'p.plantilla_id')

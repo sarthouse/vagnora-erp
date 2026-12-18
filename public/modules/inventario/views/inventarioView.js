@@ -69,6 +69,24 @@ export async function renderInventarioView() {
   const ubicacionesFiltro = ubicaciones.filter(u => u.tipo === 'interna' || u.tipo === 'dedicada');
   const categoriasUnicas = [...new Set(inventario.map(i => i.categoria).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'es'));
   const tiposUnicos = [...new Set(inventario.map(i => i.tipo).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'es'));
+  const hijosPorUbic = new Map();
+  for (const u of ubicaciones) {
+    if (!u.parent_id) continue;
+    const padre = String(u.parent_id);
+    if (!hijosPorUbic.has(padre)) hijosPorUbic.set(padre, []);
+    hijosPorUbic.get(padre).push(String(u.id));
+  }
+  const idsSubarbol = (raiz) => {
+    const salida = new Set([String(raiz)]);
+    const cola = [String(raiz)];
+    while (cola.length) {
+      const actual = cola.shift();
+      for (const hijo of hijosPorUbic.get(actual) || []) {
+        if (!salida.has(hijo)) { salida.add(hijo); cola.push(hijo); }
+      }
+    }
+    return salida;
+  };
   const prodIdsPorUbic = new Map();
   for (const q of quants) {
     const uid = String(q.ubicacion_id || '');
@@ -99,7 +117,7 @@ export async function renderInventarioView() {
       if (onlyAlerts && !i.alerta_minimo) return false;
       if (catFilter && String(i.categoria || '') !== catFilter) return false;
       if (tipoFilter && String(i.tipo || '') !== tipoFilter) return false;
-      if (ubicFilter && !prodIdsPorUbic.get(ubicFilter)?.has(Number(i.id))) return false;
+      if (ubicFilter && ![...idsSubarbol(ubicFilter)].some(uid => prodIdsPorUbic.get(uid)?.has(Number(i.id)))) return false;
       if (search) {
         const q = search.toLowerCase();
         const hay = [i.nombre, i.sku, i.codigo_barras, i.plantilla_nombre, i.proveedor_nombre, i.categoria, i.lote]
@@ -113,7 +131,7 @@ export async function renderInventarioView() {
     const isUbicHierarchy = invGroupBy === 'ubicacion' || invGroupBy === 'ubicacion_producto_lote';
     const quantRows = isUbicHierarchy
       ? quants
-        .filter(q => !ubicFilter || String(q.ubicacion_id) === String(ubicFilter))
+        .filter(q => !ubicFilter || idsSubarbol(ubicFilter).has(String(q.ubicacion_id)))
         .map((q, idx) => {
           const base = invById.get(Number(q.producto_id)) || {};
           return {
@@ -186,10 +204,10 @@ export async function renderInventarioView() {
 
       <div class="card">
         <div class="card-header">
-          <h2>Saldos por Ubicación (${quants.filter(q => !quantUbicFilter || String(q.ubicacion_id) === String(quantUbicFilter)).length})</h2>
+          <h2>Saldos por Ubicación (${quants.filter(q => !quantUbicFilter || idsSubarbol(quantUbicFilter).has(String(q.ubicacion_id))).length})</h2>
           <select id="quant-ubic-filter" class="input-sm">
             <option value="">Todas las ubicaciones internas</option>
-            ${ubicaciones.filter(u => u.tipo === 'interna').map(u => `<option value="${u.id}" ${String(quantUbicFilter) === String(u.id) ? 'selected' : ''}>${esc(u.nombre)}</option>`).join('')}
+            ${ubicaciones.filter(u => u.tipo === 'interna').map(u => `<option value="${u.id}" ${String(quantUbicFilter) === String(u.id) ? 'selected' : ''}>${esc(u.parent_nombre ? `${u.parent_nombre} / ${u.nombre}` : u.nombre)}</option>`).join('')}
           </select>
         </div>
         <div id="inv-quants-table"></div>
@@ -243,7 +261,7 @@ export async function renderInventarioView() {
           label: 'Stock Físico',
           align: 'right',
           nowrap: true,
-          render: i => `${fmtNum(i.stock)} ${esc(i.udm)}`,
+          render: i => `${fmtNum(i.stock, undefined, 'stock')} ${esc(i.udm)}`,
           sum: (gRows) => `<strong>${fmtNum(gRows.reduce((s, r) => s + Number(r.stock || 0), 0))} ${esc(gRows[0]?.udm || '')}</strong>`,
         },
         {
@@ -252,7 +270,7 @@ export async function renderInventarioView() {
           help: 'Cantidad apartada por ventas y órdenes de producción todavía en borrador.',
           align: 'right',
           nowrap: true,
-          render: i => fmtNum(i.stock_reservado ?? i.reservado),
+          render: i => fmtNum(i.stock_reservado ?? i.reservado, undefined, 'stock'),
           sum: (gRows) => `<strong>${fmtNum(gRows.reduce((s, r) => s + Number(r.stock_reservado ?? r.reservado ?? 0), 0))}</strong>`,
         },
         {
@@ -261,10 +279,10 @@ export async function renderInventarioView() {
           help: 'Físico menos reservado: lo que realmente podés vender o entregar hoy.',
           align: 'right',
           nowrap: true,
-          render: i => `<strong class="${(i.stock_disponible ?? i.disponible) < 0 ? 'text-accent' : ''}">${fmtNum(i.stock_disponible ?? i.disponible)}</strong>`,
+          render: i => `<strong class="${(i.stock_disponible ?? i.disponible) < 0 ? 'text-accent' : ''}">${fmtNum(i.stock_disponible ?? i.disponible, undefined, 'stock')}</strong>`,
           sum: (gRows) => {
             const sumDisp = gRows.reduce((s, r) => s + Number(r.stock_disponible ?? r.disponible ?? 0), 0);
-            return `<strong class="${sumDisp < 0 ? 'text-accent' : ''}">${fmtNum(sumDisp)}</strong>`;
+            return `<strong class="${sumDisp < 0 ? 'text-accent' : ''}">${fmtNum(sumDisp, undefined, 'stock')}</strong>`;
           },
         },
         {
@@ -272,7 +290,7 @@ export async function renderInventarioView() {
           label: 'Próximo',
           align: 'right',
           nowrap: true,
-          render: i => fmtNum(i.stock_proximo ?? i.proximo),
+          render: i => fmtNum(i.stock_proximo ?? i.proximo, undefined, 'stock'),
           sum: (gRows) => `<strong>${fmtNum(gRows.reduce((s, r) => s + Number(r.stock_proximo ?? r.proximo ?? 0), 0))}</strong>`,
         },
         {
@@ -280,7 +298,7 @@ export async function renderInventarioView() {
           label: 'Stock Mínimo',
           align: 'right',
           nowrap: true,
-          render: i => fmtNum(i.stock_minimo),
+          render: i => fmtNum(i.stock_minimo, undefined, 'stock'),
           sum: (gRows) => fmtNum(gRows.reduce((s, r) => s + Number(r.stock_minimo || 0), 0)),
         },
         {
@@ -288,10 +306,10 @@ export async function renderInventarioView() {
           label: 'A Comprar',
           align: 'right',
           nowrap: true,
-          render: i => `<strong>${i.a_comprar > 0 ? fmtNum(i.a_comprar) : '-'}</strong>`,
+          render: i => `<strong>${i.a_comprar > 0 ? fmtNum(i.a_comprar, undefined, 'stock') : '-'}</strong>`,
           sum: (gRows) => {
             const sumComp = gRows.reduce((s, r) => s + Number(r.a_comprar || 0), 0);
-            return `<strong>${sumComp > 0 ? fmtNum(sumComp) : '-'}</strong>`;
+            return `<strong>${sumComp > 0 ? fmtNum(sumComp, undefined, 'stock') : '-'}</strong>`;
           },
         },
         {
@@ -303,7 +321,7 @@ export async function renderInventarioView() {
       ],
     });
 
-    const filteredQuants = quants.filter(q => !quantUbicFilter || String(q.ubicacion_id) === String(quantUbicFilter));
+    const filteredQuants = quants.filter(q => !quantUbicFilter || idsSubarbol(quantUbicFilter).has(String(q.ubicacion_id)));
     renderDataTable(root.querySelector('#inv-quants-table'), {
       rows: filteredQuants,
       tableKey: 'inventario_quants',
@@ -406,8 +424,8 @@ export async function renderInventarioView() {
             return `<span class="muted">${esc(vto)}</span>`;
           },
         },
-        { label: 'Cantidad', align: 'right', render: q => `<strong>${fmtNum(q.cantidad)} ${esc(q.udm)}</strong>` },
-        { label: 'Reservado', help: 'Cantidad apartada por ventas y órdenes de producción todavía en borrador.', align: 'right', render: q => fmtNum(q.cantidad_reservada || 0) },
+        { label: 'Cantidad', align: 'right', render: q => `<strong>${fmtNum(q.cantidad, undefined, 'stock')} ${esc(q.udm)}</strong>` },
+        { label: 'Reservado', help: 'Cantidad apartada por ventas y órdenes de producción todavía en borrador.', align: 'right', render: q => fmtNum(q.cantidad_reservada || 0, undefined, 'stock') },
         { label: 'Disponible', help: 'Físico menos reservado: lo que realmente podés vender o entregar hoy.', align: 'right', render: q => `<strong>${fmtNum(q.disponible ?? (Number(q.cantidad || 0) - Number(q.cantidad_reservada || 0)))} ${esc(q.udm)}</strong>` },
         { label: 'Valor', align: 'right', render: q => fmtMoney(q.valor_disponible || 0) },
       ],
@@ -436,8 +454,8 @@ export async function renderInventarioView() {
             : esc(m.destino_nombre || m.origen_nombre || '—'),
         },
         { label: 'Lote', render: m => `<span class="muted">${esc(m.lote || '—')}</span>` },
-        { label: 'Cantidad', align: 'right', render: m => `<strong>${m.cantidad > 0 ? '+' : ''}${fmtNum(m.cantidad)} ${esc(m.udm)}</strong>` },
-        { label: 'Stock Total', align: 'right', render: m => `${fmtNum(m.stock_resultante)} ${esc(m.udm)}` },
+        { label: 'Cantidad', align: 'right', render: m => `<strong>${m.cantidad > 0 ? '+' : ''}${fmtNum(m.cantidad, undefined, 'stock')} ${esc(m.udm)}</strong>` },
+        { label: 'Stock Total', align: 'right', render: m => `${fmtNum(m.stock_resultante, undefined, 'stock')} ${esc(m.udm)}` },
         { label: 'Referencia / Nota', render: m => `<span class="muted">${esc(m.nota || '-')}</span>` },
         {
           label: 'Acciones',
@@ -468,7 +486,7 @@ export async function renderInventarioView() {
           .map(q => {
             const base = invById.get(Number(q.producto_id)) || {};
             const disponible = Number(q.disponible ?? (Number(q.cantidad || 0) - Number(q.cantidad_reservada || 0)));
-            const costo = Number(q.lote_costo_unitario || base.costo || 0);
+            const costo = Number(q.costo_valuacion || q.lote_costo_unitario || base.costo || 0);
             return {
               ...base,
               nombre: q.item_nombre || base.nombre || '',
@@ -533,7 +551,7 @@ export async function renderInventarioView() {
           value: ubicFilter,
           options: [
             { value: '', label: 'Todas las ubicaciones' },
-            ...ubicacionesFiltro.map(u => ({ value: String(u.id), label: u.nombre })),
+            ...ubicacionesFiltro.map(u => ({ value: String(u.id), label: u.parent_nombre ? `${u.parent_nombre} / ${u.nombre}` : u.nombre })),
           ],
         },
         {

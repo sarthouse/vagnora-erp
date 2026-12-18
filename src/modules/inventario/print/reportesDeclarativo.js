@@ -9,7 +9,7 @@ import { fmtMoneyAr } from '../../../core/print/printLayout.js';
 export function specExistencias(items = [], { porLote = false, filtros = {} } = {}, emp = {}) {
   const totalValorizado = items.reduce((s, it) => {
     const stock = Number(it.stock || 0);
-    const costo = Number(it.lote_costo_unitario || 0) > 0 ? Number(it.lote_costo_unitario) : Number(it.costo || it.producto_costo || 0);
+    const costo = Number(it.costo_valuacion || 0) > 0 ? Number(it.costo_valuacion) : (Number(it.lote_costo_unitario || 0) > 0 ? Number(it.lote_costo_unitario) : Number(it.costo || it.producto_costo || 0));
     return s + (it.valor_disponible !== undefined && it.valor_disponible !== null
       ? Number(it.valor_disponible)
       : Math.max(0, stock) * costo);
@@ -44,7 +44,7 @@ export function specExistencias(items = [], { porLote = false, filtros = {} } = 
         { clave: '_costo', label: 'Costo u.', ancho: 24, align: 'right' },
       ];
 
-  const costoDe = (it) => Number(it.lote_costo_unitario || 0) > 0 ? Number(it.lote_costo_unitario) : Number(it.costo || it.producto_costo || 0);
+  const costoDe = (it) => Number(it.costo_valuacion || 0) > 0 ? Number(it.costo_valuacion) : (Number(it.lote_costo_unitario || 0) > 0 ? Number(it.lote_costo_unitario) : Number(it.costo || it.producto_costo || 0));
 
   return {
     formato: 'A4',

@@ -1,6 +1,6 @@
 import { api, toast } from '../../../lib/api.js';
-import { TIPOS_PLAN_CUENTA, TIPOS_PRODUCTO, TIPOS_IMPUESTO, DOMINIOS_COMERCIALES, CARACTERES_DOCUMENTO, LENGUAJES_IMPRESION, ESTRATEGIAS_SALIDA_STOCK } from '../../../lib/ssotConstants.js';
-import { esc, fmtMoney, fmtNum, compressImageToDataUrl, renderActionBtn } from '../../../lib/format.js';
+import { TIPOS_PLAN_CUENTA, TIPOS_PRODUCTO, TIPOS_IMPUESTO, DOMINIOS_COMERCIALES, CARACTERES_DOCUMENTO, LENGUAJES_IMPRESION, ESTRATEGIAS_SALIDA_STOCK, PARAMETROS_COSTO_CANAL } from '../../../lib/ssotConstants.js';
+import { esc, fmtMoney, fmtNum, compressImageToDataUrl, renderActionBtn, badgeMargenPct } from '../../../lib/format.js';
 import { PLANTILLA_FIELD_LABELS } from '../plantillaFields.js';
 import { mountRichEditor } from '../../../lib/engine/richEditorEngine.js';
 import { navigate } from '../../../router.js';
@@ -190,6 +190,50 @@ export async function renderPlantillaFormView({ id } = {}) {
     </div>
   ` : '';
 
+  const rentabilidadTabHtml = (isEdit && pt.se_vende !== 0) ? `
+    <div class="card">
+      <div class="card-header">
+        <h2>Rentabilidad por Canal</h2>
+        <a href="/inventario/costos" data-link class="btn btn-sm">Ver todos los productos</a>
+      </div>
+      <div class="card-body">
+        <div class="form-grid mb-md">
+          <label>Canal
+            <select id="pt-rent-canal">
+              <option value="web" selected>Web / Mercado Pago</option>
+              <option value="mercadolibre">Mercado Libre</option>
+              <option value="afiliados">Afiliados</option>
+            </select>
+          </label>
+          <label>Cuotas
+            <select id="pt-rent-cuotas">
+              <option value="1">1 cuota</option>
+              <option value="3">3 cuotas</option>
+              <option value="6" selected>6 cuotas</option>
+              <option value="12">12 cuotas</option>
+            </select>
+          </label>
+          <label>Variante
+            <select id="pt-rent-variante"></select>
+          </label>
+        </div>
+        <div id="pt-rentabilidad-table"></div>
+        <h3 class="config-section-title">Ajustes de esta variante</h3>
+        <p class="muted text-sm">Vacío usa el parámetro por defecto del canal. Lo que cargues acá aplica solo a esta variante en este canal.</p>
+        <div class="form-grid">
+          ${PARAMETROS_COSTO_CANAL.map(def => def.mapaCuotas
+            ? [1, 3, 6, 12].map(n => `<label>Financiación ${n} cuota${n > 1 ? 's' : ''} %<input type="number" min="0" step="0.01" id="pt-rent-ov-fin_${n}" /></label>`).join('')
+            : `<label>${esc(def.label)}<input type="number" min="0" step="0.01" id="pt-rent-ov-${def.key}" /></label>`).join('')}
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-sm" id="pt-rent-limpiar">Quitar ajustes</button>
+          <button type="button" class="btn btn-sm btn-primary" id="pt-rent-guardar">Guardar ajustes</button>
+        </div>
+        <p class="muted text-sm">El costo productivo es el costo cargado en cada variante, que viene de la última compra o del costo de receta aplicado. Los parámetros por defecto de cada canal se editan en Inventario → Costos consolidados.</p>
+      </div>
+    </div>
+  ` : '';
+
   const historialTabHtml = isEdit ? `
     <div class="card">
       <div class="card-header"><h2>Historial de Costos y Precios</h2></div>
@@ -207,6 +251,7 @@ export async function renderPlantillaFormView({ id } = {}) {
       html: condicionesTabHtml,
     }] : []),
     ...(isEdit && pt.se_fabrica ? [{ id: 'recetas', label: 'Recetas', badge: recetas.length, html: recetasTabHtml }] : []),
+    ...(isEdit && pt.se_vende !== 0 ? [{ id: 'rentabilidad', label: 'Rentabilidad por Canal', html: rentabilidadTabHtml }] : []),
     ...(isEdit ? [{ id: 'historial', label: 'Historial de Precios', badge: historialPrecios.length, html: historialTabHtml }] : []),
   ];
 
@@ -229,7 +274,7 @@ export async function renderPlantillaFormView({ id } = {}) {
     se_vende: pt.se_vende !== 0,
     requiere_lote: Boolean(pt.requiere_lote),
     requiere_serial: Boolean(pt.requiere_serial),
-    estrategia_salida: pt.estrategia_salida === ESTRATEGIAS_SALIDA_STOCK.FIFO ? ESTRATEGIAS_SALIDA_STOCK.FIFO : ESTRATEGIAS_SALIDA_STOCK.FEFO,
+    estrategia_salida: pt.estrategia_salida === ESTRATEGIAS_SALIDA_STOCK.FEFO ? ESTRATEGIAS_SALIDA_STOCK.FEFO : ESTRATEGIAS_SALIDA_STOCK.FIFO,
     imagen_url: pt.imagen_url || pt.imagen_data || '',
     costo: 0,
     precio: 0,
@@ -268,7 +313,7 @@ export async function renderPlantillaFormView({ id } = {}) {
       udm: formState.udm,
       requiere_lote: formState.requiere_lote ? 1 : 0,
       requiere_serial: formState.requiere_serial ? 1 : 0,
-      estrategia_salida: formState.estrategia_salida === ESTRATEGIAS_SALIDA_STOCK.FIFO ? ESTRATEGIAS_SALIDA_STOCK.FIFO : ESTRATEGIAS_SALIDA_STOCK.FEFO,
+      estrategia_salida: formState.estrategia_salida === ESTRATEGIAS_SALIDA_STOCK.FEFO ? ESTRATEGIAS_SALIDA_STOCK.FEFO : ESTRATEGIAS_SALIDA_STOCK.FIFO,
       alicuota_iva: selectedVentaIva ? Number(selectedVentaIva.alicuota_defecto) : defaultIva,
       alicuota_iva_compra: selectedCompraIva ? Number(selectedCompraIva.alicuota_defecto) : defaultIvaCompra,
       impuestos_venta_ids: impVentaIds,
@@ -434,8 +479,8 @@ export async function renderPlantillaFormView({ id } = {}) {
                     </label>
                     <label class="nowrap-m0">Salida de stock
                       <select id="pt-estrategia-salida" aria-label="Estrategia de salida de stock">
-                        <option value="${ESTRATEGIAS_SALIDA_STOCK.FEFO}" ${state.estrategia_salida !== ESTRATEGIAS_SALIDA_STOCK.FIFO ? 'selected' : ''}>Primero vence (FEFO)</option>
-                        <option value="${ESTRATEGIAS_SALIDA_STOCK.FIFO}" ${state.estrategia_salida === ESTRATEGIAS_SALIDA_STOCK.FIFO ? 'selected' : ''}>Primero entra (FIFO)</option>
+                        <option value="${ESTRATEGIAS_SALIDA_STOCK.FEFO}" ${state.estrategia_salida === ESTRATEGIAS_SALIDA_STOCK.FEFO ? 'selected' : ''}>Primero vence (FEFO)</option>
+                        <option value="${ESTRATEGIAS_SALIDA_STOCK.FIFO}" ${state.estrategia_salida !== ESTRATEGIAS_SALIDA_STOCK.FEFO ? 'selected' : ''}>Primero entra (FIFO)</option>
                       </select>
                     </label>
                   </div>
@@ -1162,6 +1207,107 @@ export async function renderPlantillaFormView({ id } = {}) {
             { label: 'Acciones', render: r => renderActionBtn({ icon: 'view', title: 'Abrir receta', href: `/recetas/${r.id}` }) },
           ],
         });
+      }
+
+      const rentEl = root.querySelector('#pt-rentabilidad-table');
+      if (rentEl) {
+        const CAMPOS_AJUSTE = PARAMETROS_COSTO_CANAL.filter(def => !def.mapaCuotas).map(def => def.key);
+        const inputAjuste = (campo) => root.querySelector(`#pt-rent-ov-${campo}`);
+        const valorInput = (campo) => {
+          const v = String(inputAjuste(campo)?.value ?? '').trim();
+          return v === '' ? null : Number(v);
+        };
+        const cargarAjustes = async () => {
+          const productoId = root.querySelector('#pt-rent-variante')?.value || '';
+          if (!productoId) return;
+          const canal = root.querySelector('#pt-rent-canal')?.value || 'web';
+          try {
+            const data = await api(`/api/canal-costos/producto/${productoId}?canal=${encodeURIComponent(canal)}`);
+            const defecto = data?.defecto || {};
+            const ajuste = data?.ajuste || {};
+            for (const campo of CAMPOS_AJUSTE) {
+              const inp = inputAjuste(campo);
+              if (!inp) continue;
+              inp.value = ajuste?.[campo] !== null && ajuste?.[campo] !== undefined ? String(ajuste[campo]) : '';
+              inp.placeholder = `Por defecto: ${defecto?.[campo] ?? 0}`;
+            }
+            let finDef = {};
+            let finAjuste = {};
+            try { finDef = JSON.parse(defecto?.financiacion_json || '{}'); } catch { finDef = {}; }
+            try { finAjuste = JSON.parse(ajuste?.financiacion_json || '{}'); } catch { finAjuste = {}; }
+            for (const n of [1, 3, 6, 12]) {
+              const inp = inputAjuste(`fin_${n}`);
+              if (!inp) continue;
+              inp.value = finAjuste[String(n)] !== undefined ? String(finAjuste[String(n)]) : '';
+              inp.placeholder = `Por defecto: ${finDef[String(n)] ?? ''}`;
+            }
+          } catch (err) {
+            toast(err.message, true);
+          }
+        };
+        const cargarRentabilidad = async () => {
+          const canal = root.querySelector('#pt-rent-canal')?.value || 'web';
+          const cuotas = root.querySelector('#pt-rent-cuotas')?.value || '6';
+          const selVariante = root.querySelector('#pt-rent-variante');
+          const variantePrevia = selVariante?.value || '';
+          try {
+            const data = await api(`/api/costos-consolidados?canal=${encodeURIComponent(canal)}&cuotas=${encodeURIComponent(cuotas)}&plantilla_id=${id}`);
+            if (selVariante) {
+              const filas = data?.filas || [];
+              selVariante.innerHTML = filas.length
+                ? filas.map(f => `<option value="${f.producto_id}"${String(f.producto_id) === variantePrevia ? ' selected' : ''}>${esc(f.nombre || `Producto #${f.producto_id}`)}${f.sku ? ` · ${esc(f.sku)}` : ''}</option>`).join('')
+                : '<option value="">Sin variantes con precio</option>';
+            }
+            renderDataTable(rentEl, {
+              rows: data?.filas || [],
+              emptyText: 'Sin variantes con precio para este canal.',
+              columns: [
+                { key: 'nombre', label: 'Variante', render: r => `<div>${esc(r.nombre || '-')}</div><div class="muted text-sm">${esc(r.sku || '')}</div>` },
+                { key: 'costo_neto', label: 'Costo prod. s/IVA', align: 'right', render: r => fmtMoney(r.costo_neto) },
+                { key: 'precio', label: 'Precio c/IVA', align: 'right', render: r => fmtMoney(r.precio) },
+                { key: 'iibb', label: 'IIBB', align: 'right', render: r => fmtMoney(r.iibb) },
+                { key: 'comision', label: 'Comisión', align: 'right', render: r => fmtMoney(r.comision) },
+                { key: 'financiacion', label: 'Financiación', align: 'right', render: r => fmtMoney(r.financiacion) },
+                { key: 'adquisicion', label: 'Adquisición', align: 'right', render: r => fmtMoney(r.adquisicion) },
+                { key: 'envio', label: 'Envío', align: 'right', render: r => fmtMoney(r.envio) },
+                { key: 'gestion', label: 'Gestión', align: 'right', render: r => fmtMoney(r.gestion) },
+                { key: 'margen', label: 'Margen $', align: 'right', render: r => badgeMargenPct(r.margen_pct, data?.config || {}, fmtMoney(r.margen)) },
+                { key: 'margen_pct', label: 'Margen %', align: 'right', render: r => badgeMargenPct(r.margen_pct, data?.config || {}) },
+              ],
+            });
+            await cargarAjustes();
+          } catch (err) {
+            toast(err.message, true);
+          }
+        };
+        const guardarAjustes = async (limpiar = false) => {
+          const productoId = root.querySelector('#pt-rent-variante')?.value || '';
+          if (!productoId) { toast('Seleccioná una variante con precio para este canal.', true); return; }
+          const canal = root.querySelector('#pt-rent-canal')?.value || 'web';
+          const body = { canal };
+          for (const campo of CAMPOS_AJUSTE) body[campo] = limpiar ? null : valorInput(campo);
+          const fin = {};
+          if (!limpiar) {
+            for (const n of [1, 3, 6, 12]) {
+              const v = valorInput(`fin_${n}`);
+              if (v !== null) fin[String(n)] = v;
+            }
+          }
+          body.financiacion_json = limpiar || !Object.keys(fin).length ? null : JSON.stringify(fin);
+          try {
+            await api(`/api/canal-costos/producto/${productoId}`, { method: 'PUT', body: JSON.stringify(body) });
+            toast(limpiar ? 'Ajustes de la variante quitados' : 'Ajustes de la variante guardados');
+            await cargarRentabilidad();
+          } catch (err) {
+            toast(err.message, true);
+          }
+        };
+        root.querySelector('#pt-rent-canal')?.addEventListener('change', cargarRentabilidad);
+        root.querySelector('#pt-rent-cuotas')?.addEventListener('change', cargarRentabilidad);
+        root.querySelector('#pt-rent-variante')?.addEventListener('change', cargarAjustes);
+        root.querySelector('#pt-rent-guardar')?.addEventListener('click', () => guardarAjustes(false));
+        root.querySelector('#pt-rent-limpiar')?.addEventListener('click', () => guardarAjustes(true));
+        cargarRentabilidad();
       }
 
       const histEl = root.querySelector('#pt-historial-table');

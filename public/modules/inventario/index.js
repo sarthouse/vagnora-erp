@@ -10,6 +10,9 @@ import {
   renderUbicacionesView,
 } from './views/catalogoConfigView.js';
 import { registerInventarioTours } from './tour.js';
+import { renderCostosConsolidadosView } from '../mrp/views/costosConsolidadosView.js';
+import { renderKardexView } from './views/kardexView.js';
+import { renderTrazabilidadView } from './views/trazabilidadView.js';
 
 export function registerInventarioFrontend(registry, addRoute, { navigate } = {}) {
   registry.register({ id: 'inventario', label: 'Inventario', kind: 'core' });
@@ -27,6 +30,9 @@ export function registerInventarioFrontend(registry, addRoute, { navigate } = {}
   addRoute('/remitos/nuevo', () => renderOperacionStockFormView({ mode: 'remito' }), 'inventario.editar');
   addRoute('/operaciones-stock/:id', (_c, params) => renderOperacionStockDetalleView(params), 'inventario.ver');
   addRoute('/inventario/categorias', () => renderCategoriasView(), 'inventario.ver');
+  addRoute('/inventario/costos', () => renderCostosConsolidadosView(), 'inventario.ver');
+  addRoute('/inventario/kardex', () => renderKardexView(), 'inventario.ver');
+  addRoute('/inventario/trazabilidad', () => renderTrazabilidadView(), 'inventario.ver');
   addRoute('/inventario/variantes', () => renderVariantesView(), 'inventario.ver');
   addRoute('/inventario/unidades', () => renderUnidadesView(), 'inventario.ver');
   addRoute('/inventario/ubicaciones', () => renderUbicacionesView(), 'inventario.ver');

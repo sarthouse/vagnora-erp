@@ -651,6 +651,37 @@ export async function renderOperacionStockFormView({ mode = 'operacion' } = {}) 
 
     const prodItems = () => productos.map(p => toProductoOption(p));
 
+    const consolidarLineasDuplicadas = () => {
+      const parseSeriales = (l) => {
+        let v = l.seriales ?? l.seriales_json;
+        try { if (typeof v === 'string' && v.trim().startsWith('[')) v = JSON.parse(v); } catch { /* texto libre */ }
+        return Array.isArray(v) ? v : String(v || '').split(/[,;\n]+/).map(x => x.trim()).filter(Boolean);
+      };
+      let cambio = false;
+      const vistos = new Map();
+      for (let i = 0; i < lineas.length; i++) {
+        const l = lineas[i];
+        if (!l.producto_id) continue;
+        const clave = [l.producto_id, l.lote_id || '', String(l.lote || '').trim().toLowerCase(), l.presentacion_id || '', l.direccion || ''].join('|');
+        const primera = vistos.get(clave);
+        if (!primera) {
+          vistos.set(clave, l);
+          continue;
+        }
+        if (esAjuste() && primera.contado !== null && primera.contado !== undefined && l.contado !== null && l.contado !== undefined) {
+          primera.contado = Number((Number(primera.contado || 0) + Number(l.contado || 0)).toFixed(4));
+        } else {
+          primera.cantidad = Number((Number(primera.cantidad || 0) + Number(l.cantidad || 0)).toFixed(4));
+        }
+        const seriales = [...new Set([...parseSeriales(primera), ...parseSeriales(l)])];
+        if (seriales.length) primera.seriales = seriales.join(', ');
+        lineas.splice(i, 1);
+        i -= 1;
+        cambio = true;
+      }
+      return cambio;
+    };
+
     mountBarcodeInput(root.querySelector('#op-barcode-scan'), {
       onScan: (code) => {
         const q = code.toLowerCase();
@@ -677,12 +708,25 @@ export async function renderOperacionStockFormView({ mode = 'operacion' } = {}) 
             }
             return;
           }
-          // ¿Es un lote? Se asigna a la línea del producto del quant (o a una vacía)
+          // ¿Es un lote? Suma uno a la línea de ese producto y lote.
           const quantFound = quants.find(qu => String(qu.lote_codigo || '').trim().toLowerCase() === q && Number(qu.cantidad) > 0);
           if (quantFound) {
             const p = productos.find(pr => String(pr.id) === String(quantFound.producto_id));
-            let target = [...lineas].reverse().find(l => String(l.producto_id) === String(quantFound.producto_id))
-              || lineas[lineas.length - 1];
+            const sumarUno = (l) => {
+              if (esAjuste() && l.contado !== null && l.contado !== undefined) l.contado = Number(l.contado || 0) + 1;
+              else l.cantidad = Number(l.cantidad || 0) + 1;
+            };
+            const mismoLote = (l) => String(l.producto_id) === String(quantFound.producto_id)
+              && ((l.lote_id && quantFound.lote_id && String(l.lote_id) === String(quantFound.lote_id))
+                || (String(l.lote || '').trim() !== '' && String(l.lote || '').trim().toLowerCase() === String(quantFound.lote_codigo || '').trim().toLowerCase()));
+            let target = lineas.find(mismoLote);
+            if (target) {
+              sumarUno(target);
+              toast(`+1 lote ${quantFound.lote_codigo}`);
+              renderLinesSheet();
+              return;
+            }
+            target = [...lineas].reverse().find(l => String(l.producto_id) === String(quantFound.producto_id) && !l.lote && !l.lote_id);
             if (!target) {
               target = {
                 producto_id: String(quantFound.producto_id), lote: quantFound.lote_codigo || '',
@@ -692,10 +736,12 @@ export async function renderOperacionStockFormView({ mode = 'operacion' } = {}) 
               };
               lineas.push(target);
             } else {
+              const teniaProducto = Boolean(target.producto_id);
               target.producto_id = String(quantFound.producto_id);
               target.lote = quantFound.lote_codigo || '';
               target.lote_id = quantFound.lote_id || '';
               if (p && !target.descripcion) target.descripcion = p.nombre;
+              if (teniaProducto) sumarUno(target);
             }
             target._requiere_serial = Number(p?.requiere_serial || 0);
             toast(`Lote ${quantFound.lote_codigo} asignado`);
@@ -892,6 +938,10 @@ export async function renderOperacionStockFormView({ mode = 'operacion' } = {}) 
           renderLinesSheet();
         },
         onCellChange: async ({ row, key }) => {
+          if (['producto_id', 'lote', 'presentacion_id'].includes(key) && consolidarLineasDuplicadas()) {
+            renderLinesSheet();
+            if (key !== 'presentacion_id' || !lineas.includes(row)) return;
+          }
           if (key !== 'presentacion_id' || !usaPresentacionesOps || !row.producto_id || esAjuste()) return;
           try {
             const pr = await api(`/api/producto-proveedor-presentaciones/resolver?producto_id=${row.producto_id}&cantidad=${row.cantidad || 1}${row.presentacion_id ? `&presentacion_id=${row.presentacion_id}` : ''}`);
@@ -918,6 +968,7 @@ export async function renderOperacionStockFormView({ mode = 'operacion' } = {}) 
         toast('Seleccioná o creá un contacto destinatario', true);
         return;
       }
+      consolidarLineasDuplicadas();
       let lineasSalida = lineas.filter(l => l.producto_id);
       if (!lineasSalida.length) {
         toast('Cargá al menos un ítem', true);

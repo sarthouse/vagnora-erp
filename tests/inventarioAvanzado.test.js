@@ -12,6 +12,8 @@ import * as contactoSvc from '../src/modules/contactos/services/contactoService.
 import * as ventaSvc from '../src/modules/ventas/services/ventaService.js';
 import * as recetaSvc from '../src/modules/mrp/services/recetaService.js';
 import * as produccionSvc from '../src/modules/mrp/services/produccionService.js';
+import { updateEmpresaConfig } from '../src/modules/base/services/configService.js';
+import { runWithEmpresa } from '../src/core/empresaContext.js';
 
 const productoRepo = new BaseRepository({ model: MODELS.productos });
 const ubicacionRepo = new BaseRepository({ model: MODELS.ubicaciones });
@@ -359,7 +361,7 @@ test('FEFO: la salida sin lote consume primero el lote de vencimiento más próx
     const cliUbi = ubicacionRepo.query().where('codigo', 'VIRT-CLI').get();
     assert.ok(dep?.id && cliUbi?.id);
 
-    const pltId = prodSvc.createPlantilla({ nombre: 'Queso FEFO', codigo: 'QUE-FEFO', tipo: 'almacenable' });
+    const pltId = prodSvc.createPlantilla({ nombre: 'Queso FEFO', codigo: 'QUE-FEFO', tipo: 'almacenable', estrategia_salida: 'FEFO' });
     const prod = productoRepo.query().where('plantilla_id', pltId).get();
 
     const recepcion = (lote, vto, cantidad) => opStockSvc.createOperacionStock({
@@ -469,7 +471,6 @@ test('FIFO: con estrategia FIFO la salida sin lote consume primero el lote más 
       codigo: 'QUE-FIFO',
       tipo: 'almacenable',
       costo: 50,
-      estrategia_salida: 'FIFO',
     });
     const prod = productoRepo.query().where('plantilla_id', pltId).get();
     const pltRow = new BaseRepository({ model: MODELS.producto_plantillas }).findById(pltId);
@@ -608,5 +609,148 @@ test('Operación en borrador: se pueden agregar líneas y confirmar todo junto',
     assert.throws(() => {
       opStockSvc.agregarLineasOperacion(opId, { lineas: [{ producto_id: p1.id, cantidad: 1, udm: 'unidades' }] });
     }, /Borrador/);
+  });
+});
+
+test('Valuación promedio: el promedio móvil pondera entradas, valora existencias y el kardex cuadra', () => {
+  withIsolatedDb(() => {
+    updateEmpresaConfig({ metodo_valuacion_inventario: 'promedio' });
+    const dep = ubicacionRepo.query().where('codigo', 'DEP-CENTRAL').get()
+      || ubicacionRepo.query().where('tipo', 'interna').get();
+    const cliUbi = ubicacionRepo.query().where('codigo', 'VIRT-CLI').get();
+    assert.ok(dep?.id && cliUbi?.id);
+
+    const pltId = prodSvc.createPlantilla({ nombre: 'Promedio', codigo: 'PROM-1', tipo: 'almacenable', costo: 0, precio: 500 });
+    const prod = productoRepo.query().where('plantilla_id', pltId).get();
+
+    const recibir = (lote, cantidad, costo) => opStockSvc.createOperacionStock({
+      fecha: '2026-11-20',
+      tipo: 'recepcion',
+      ubicacion_destino_id: dep.id,
+      estado: 'Confirmado',
+      lineas: [{ producto_id: prod.id, cantidad, lote, costo_unitario: costo }],
+    });
+    recibir('PA', 10, 100);
+    recibir('PB', 10, 200);
+    assert.equal(Number(productoRepo.findById(prod.id).costo_promedio), 150);
+
+    opStockSvc.createOperacionStock({
+      fecha: '2026-11-21',
+      tipo: 'entrega',
+      ubicacion_origen_id: dep.id,
+      ubicacion_destino_id: cliUbi.id,
+      estado: 'Confirmado',
+      lineas: [{ producto_id: prod.id, cantidad: 5 }],
+    });
+    assert.equal(Number(productoRepo.findById(prod.id).costo_promedio), 150);
+
+    const quants = invSvc.listStockQuants({ producto_id: prod.id, solo_internas: true });
+    const valorTotal = Number(quants.reduce((s, q) => s + Number(q.valor_disponible || 0), 0).toFixed(2));
+    assert.equal(valorTotal, 2250);
+
+    const kardex = invSvc.getKardexInventario({ producto_id: prod.id });
+    assert.equal(kardex.metodo, 'promedio');
+    assert.equal(kardex.saldo_final.cantidad, 15);
+    assert.equal(kardex.saldo_final.valor, 2250);
+    assert.equal(kardex.filas.length, 3);
+
+    const valoracion = invSvc.getValoracionInventario();
+    assert.equal(valoracion.metodo, 'promedio');
+    assert.equal(valoracion.total_valorizado, 2250);
+  });
+});
+
+test('Trazabilidad y consolidación: líneas duplicadas del mismo lote se suman y el lote muestra entradas y salidas', () => {
+  withIsolatedDb(() => {
+    const dep = ubicacionRepo.query().where('codigo', 'DEP-CENTRAL').get()
+      || ubicacionRepo.query().where('tipo', 'interna').get();
+    const cliUbi = ubicacionRepo.query().where('codigo', 'VIRT-CLI').get();
+    assert.ok(dep?.id && cliUbi?.id);
+
+    const pltId = prodSvc.createPlantilla({ nombre: 'Trazable', codigo: 'TRAZ-1', tipo: 'almacenable' });
+    const prod = productoRepo.query().where('plantilla_id', pltId).get();
+
+    const opId = opStockSvc.createOperacionStock({
+      fecha: '2026-11-20',
+      tipo: 'recepcion',
+      ubicacion_destino_id: dep.id,
+      estado: 'Confirmado',
+      lineas: [
+        { producto_id: prod.id, cantidad: 6, lote: 'L-TRZ', costo_unitario: 100 },
+        { producto_id: prod.id, cantidad: 4, lote: 'L-TRZ', costo_unitario: 100 },
+      ],
+    });
+    const op = opStockSvc.getOperacionStockById(opId);
+    assert.equal(op.lineas.length, 1);
+    assert.equal(Number(op.lineas[0].cantidad), 10);
+
+    opStockSvc.createOperacionStock({
+      fecha: '2026-11-21',
+      tipo: 'entrega',
+      ubicacion_origen_id: dep.id,
+      ubicacion_destino_id: cliUbi.id,
+      estado: 'Confirmado',
+      lineas: [{ producto_id: prod.id, cantidad: 4 }],
+    });
+
+    const traz = invSvc.getTrazabilidadInventario({ lote: 'L-TRZ' });
+    assert.equal(traz.lotes.length, 1);
+    assert.equal(traz.lotes[0].codigo, 'L-TRZ');
+    assert.equal(traz.lotes[0].stock_total, 6);
+    assert.equal(traz.lotes[0].movimientos.reduce((s, m) => s + Number(m.entrada || 0), 0), 10);
+    assert.equal(traz.lotes[0].movimientos.reduce((s, m) => s + Number(m.salida || 0), 0), 4);
+  });
+});
+
+test('Ubicaciones: código único por empresa y stock del depósito sumando sus hijas', async () => {
+  await withIsolatedDb(async () => {
+    const empresaRepo = new BaseRepository({ model: MODELS.empresas });
+    const emp2Id = empresaRepo.create({
+      nombre: 'Sucursal Ubicaciones',
+      razon_social: 'Sucursal Ubicaciones SRL',
+      cuit: '30733333339',
+      condicion_iva: 'responsable_inscripto',
+      activa: 1,
+    });
+
+    const pltId = prodSvc.createPlantilla({ nombre: 'Producto Jerarquia', codigo: 'JER-01', tipo: 'almacenable', se_vende: 1, udm: 'unidades' });
+    const prod = productoRepo.query().where('plantilla_id', pltId).get();
+
+    const depId = invSvc.createUbicacion({ codigo: 'DEP-X', nombre: 'Deposito X', tipo: 'interna' });
+    const estId = invSvc.createUbicacion({ codigo: 'EST-X', nombre: 'Estante X', tipo: 'interna', parent_id: depId });
+
+    assert.throws(
+      () => invSvc.createUbicacion({ codigo: 'DEP-X', nombre: 'Deposito Duplicado', tipo: 'interna' }),
+      /Ya existe una ubicación con el código DEP-X/,
+    );
+
+    opStockSvc.createOperacionStock({
+      tipo: 'ingreso', ubicacion_destino_id: estId, estado: 'Confirmado',
+      lineas: [{ producto_id: prod.id, cantidad: 3 }],
+    });
+    opStockSvc.createOperacionStock({
+      tipo: 'ingreso', ubicacion_destino_id: depId, estado: 'Confirmado',
+      lineas: [{ producto_id: prod.id, cantidad: 2 }],
+    });
+
+    const subarbol = invSvc.ubicacionIdsSubarbol(depId);
+    assert.deepEqual([...subarbol].sort((a, b) => a - b), [depId, estId].sort((a, b) => a - b));
+
+    const soloDep = invSvc.listStockQuants({ ubicacion_id: depId, producto_id: prod.id });
+    assert.equal(soloDep.reduce((s, q) => s + Number(q.cantidad), 0), 2);
+
+    const conHijas = invSvc.listStockQuants({ ubicacion_id: depId, producto_id: prod.id, incluir_hijas: true });
+    assert.equal(conHijas.reduce((s, q) => s + Number(q.cantidad), 0), 5);
+
+    runWithEmpresa(emp2Id, () => {
+      const dep2Id = invSvc.createUbicacion({ codigo: 'DEP-X', nombre: 'Deposito X Sucursal', tipo: 'interna' });
+      assert.ok(dep2Id, 'la segunda empresa puede tener su propio DEP-X');
+      const encontrado = ubicacionRepo.findById(dep2Id);
+      assert.equal(encontrado.codigo, 'DEP-X');
+      assert.throws(
+        () => invSvc.createUbicacion({ codigo: 'DEP-X', nombre: 'Duplicado Sucursal', tipo: 'interna' }),
+        /Ya existe una ubicación/,
+      );
+    });
   });
 });

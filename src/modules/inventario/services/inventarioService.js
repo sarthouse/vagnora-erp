@@ -11,6 +11,28 @@ import {
   getInventarioResumen,
 } from './stockQuantHelper.js';
 import { getFlujoStockMatriz } from './stockProyeccionHelper.js';
+import { BaseRepository } from '../../../core/BaseRepository.js';
+import { MODELS } from '../../../db/models.js';
+import { getEmpresaConfig } from '../../base/services/configService.js';
+import { REFERENCIAS_TIPO } from '../../../core/stateMachine.js';
+import { getActiveEmpresaId } from '../../../core/empresaContext.js';
+
+const ordenProduccionRepoTraz = new BaseRepository({ model: MODELS.ordenes_produccion });
+const ventaRepoTraz = new BaseRepository({ model: MODELS.ventas });
+const ventaLineaRepoTraz = new BaseRepository({ model: MODELS.venta_lineas });
+const planCuentaRepoVal = new BaseRepository({ model: MODELS.plan_cuentas });
+const asientoLineaRepoVal = new BaseRepository({ model: MODELS.asiento_lineas });
+
+export function metodoValuacionInventario() {
+  return getEmpresaConfig()?.metodo_valuacion_inventario === 'promedio' ? 'promedio' : 'lote';
+}
+
+export function costoValuacionUnitario(r = {}, metodo = metodoValuacionInventario()) {
+  if (metodo === 'promedio') {
+    return Number(r.producto_costo_promedio || 0) > 0 ? Number(r.producto_costo_promedio) : Number(r.producto_costo || 0);
+  }
+  return Number(r.lote_costo_unitario || 0) > 0 ? Number(r.lote_costo_unitario) : Number(r.producto_costo || 0);
+}
 
 export {
   ubicacionRepo,
@@ -46,6 +68,29 @@ export function listUbicaciones() {
   });
 }
 
+export function ubicacionIdsSubarbol(ubicacionId) {
+  const raiz = Number(ubicacionId);
+  if (!Number.isFinite(raiz) || raiz <= 0) return [];
+  const todas = ubicacionRepo.query().select('id', 'parent_id').all();
+  const hijosPorPadre = new Map();
+  for (const u of todas) {
+    const padre = u.parent_id ? Number(u.parent_id) : null;
+    if (!padre) continue;
+    if (!hijosPorPadre.has(padre)) hijosPorPadre.set(padre, []);
+    hijosPorPadre.get(padre).push(Number(u.id));
+  }
+  const salida = [raiz];
+  const cola = [raiz];
+  while (cola.length) {
+    const actual = cola.shift();
+    for (const hijo of hijosPorPadre.get(actual) || []) {
+      salida.push(hijo);
+      cola.push(hijo);
+    }
+  }
+  return salida;
+}
+
 /**
  * Servicio base de Ubicaciones y Lotes (SOLID: SRP + DIP/LSP).
  */
@@ -64,6 +109,10 @@ export class InventarioBaseService {
     const nombre = (b.nombre || '').trim();
     if (!nombre) throw new Error('El nombre de la ubicación es obligatorio');
     const codigo = (b.codigo || nombre.toUpperCase().replace(/[^A-Z0-9]+/g, '-').slice(0, 20)).trim();
+    const empresaActivaId = getActiveEmpresaId() || 1;
+    const duplicada = this.ubicacionRepo.findWhere({ codigo })
+      .find(u => !u.empresa_id || Number(u.empresa_id) === Number(empresaActivaId));
+    if (duplicada) throw new Error(`Ya existe una ubicación con el código ${codigo} en esta empresa.`);
     const tipo = ['interna', 'virtual', 'dedicada'].includes(b.tipo) ? b.tipo : 'interna';
     const parentId = b.parent_id ? Number(b.parent_id) : null;
     if (parentId) {
@@ -78,6 +127,7 @@ export class InventarioBaseService {
       nombre,
       tipo,
       parent_id: parentId,
+      empresa_id: getActiveEmpresaId() || 1,
       es_default: 0,
       es_sistema: 0,
       activa: 1,
@@ -206,15 +256,23 @@ export function createLote(b) {
   });
 }
 
-export function listStockQuants({ ubicacion_id, producto_id, solo_internas, pagination = null } = {}) {
+export function listStockQuants({ ubicacion_id, producto_id, solo_internas, incluir_hijas = false, pagination = null } = {}) {
   const qb = stockQuantRepo.query('sq')
-    .select("sq.*, (sq.cantidad - sq.cantidad_reservada) as disponible, l.fecha_alta as lote_fecha_alta, l.fecha_vencimiento as lote_fecha_vencimiento, l.costo_unitario as lote_costo_unitario, p.costo as producto_costo, u.codigo as ubicacion_codigo, u.nombre as ubicacion_nombre, u.tipo as ubicacion_tipo, p.nombre as item_nombre, COALESCE(pt.udm, 'unidades') as udm, COALESCE(pt.categoria, '') as categoria")
+    .select("sq.*, (sq.cantidad - sq.cantidad_reservada) as disponible, l.fecha_alta as lote_fecha_alta, l.fecha_vencimiento as lote_fecha_vencimiento, l.costo_unitario as lote_costo_unitario, p.costo as producto_costo, p.costo_promedio as producto_costo_promedio, u.codigo as ubicacion_codigo, u.nombre as ubicacion_nombre, u.tipo as ubicacion_tipo, p.nombre as item_nombre, COALESCE(pt.udm, 'unidades') as udm, COALESCE(pt.categoria, '') as categoria")
     .innerJoin('ubicaciones', 'u', 'u.id', 'sq.ubicacion_id')
     .innerJoin('v_productos', 'p', 'p.id', 'sq.producto_id')
     .innerJoin('v_plantillas', 'pt', 'pt.id', 'p.plantilla_id')
     .leftJoin('lotes', 'l', 'l.id', 'sq.lote_id')
     .where('sq.cantidad', '!=', 0);
-  if (ubicacion_id) qb.where('sq.ubicacion_id', Number(ubicacion_id));
+  if (ubicacion_id) {
+    if (incluir_hijas === true || incluir_hijas === 1 || incluir_hijas === '1') {
+      const ids = ubicacionIdsSubarbol(ubicacion_id);
+      if (ids.length > 1) qb.whereIn('sq.ubicacion_id', ids);
+      else qb.where('sq.ubicacion_id', Number(ubicacion_id));
+    } else {
+      qb.where('sq.ubicacion_id', Number(ubicacion_id));
+    }
+  }
   if (producto_id) qb.where('sq.producto_id', Number(producto_id));
   if (solo_internas) qb.whereIn('u.tipo', ['interna', 'dedicada']);
   if (pagination) {
@@ -225,8 +283,8 @@ export function listStockQuants({ ubicacion_id, producto_id, solo_internas, pagi
     });
     const items = pageRes.items.map((r) => {
       const disp = Number(r.cantidad || 0) - Number(r.cantidad_reservada || 0);
-      const costoUnit = Number(r.lote_costo_unitario || 0) > 0 ? Number(r.lote_costo_unitario) : Number(r.producto_costo || 0);
-      return { ...r, valor_disponible: Number((disp * costoUnit).toFixed(2)) };
+      const costoUnit = costoValuacionUnitario(r);
+      return { ...r, costo_valuacion: costoUnit, valor_disponible: Number((disp * costoUnit).toFixed(2)) };
     });
     return { ...pageRes, items };
   }
@@ -234,8 +292,8 @@ export function listStockQuants({ ubicacion_id, producto_id, solo_internas, pagi
   // Valuación del disponible: al costo del lote si está cargado, si no al costo del producto.
   return rows.map(r => {
     const disp = Number(r.cantidad || 0) - Number(r.cantidad_reservada || 0);
-    const costoUnit = Number(r.lote_costo_unitario || 0) > 0 ? Number(r.lote_costo_unitario) : Number(r.producto_costo || 0);
-    return { ...r, valor_disponible: Number((disp * costoUnit).toFixed(2)) };
+    const costoUnit = costoValuacionUnitario(r);
+    return { ...r, costo_valuacion: costoUnit, valor_disponible: Number((disp * costoUnit).toFixed(2)) };
   });
 }
 
@@ -285,6 +343,284 @@ export function listMovimientosStock({ producto_id, tipo, pagination = null } = 
     });
   }
   return qb.limit(300).all();
+}
+
+export function getKardexInventario({ producto_id = null, ubicacion_id = null, desde = '', hasta = '' } = {}) {
+  const metodo = metodoValuacionInventario();
+  const ubicId = ubicacion_id ? Number(ubicacion_id) : null;
+  const qb = movimientoStockRepo.query('ms')
+    .select('ms.*', 'p.nombre as producto_nombre', 'p.sku', 'p.costo as producto_costo', 'p.costo_promedio as producto_costo_promedio', 'l.costo_unitario as lote_costo_actual', 'uo.nombre as origen_nombre', 'uo.tipo as origen_tipo', 'ud.nombre as destino_nombre', 'ud.tipo as destino_tipo')
+    .innerJoin('productos', 'p', 'p.id', 'ms.producto_id')
+    .leftJoin('lotes', 'l', 'l.id', 'ms.lote_id')
+    .leftJoin('ubicaciones', 'uo', 'uo.id', 'ms.ubicacion_origen_id')
+    .leftJoin('ubicaciones', 'ud', 'ud.id', 'ms.ubicacion_destino_id')
+    .orderBy('ms.fecha', 'ASC')
+    .orderBy('ms.id', 'ASC');
+  if (producto_id) qb.where('ms.producto_id', Number(producto_id));
+  const todos = qb.all();
+
+  const deltaDe = (r) => {
+    const absQty = Math.abs(Number(r.cantidad || 0));
+    if (ubicId) {
+      return (Number(r.ubicacion_destino_id) === ubicId ? absQty : 0)
+        - (Number(r.ubicacion_origen_id) === ubicId ? absQty : 0);
+    }
+    if (isInternalTipo(r.origen_tipo) && isInternalTipo(r.destino_tipo)) return 0;
+    return Number(r.cantidad || 0);
+  };
+  const costoMovDe = (r, delta) => {
+    const prom = Number(r.producto_costo_promedio || 0) > 0 ? Number(r.producto_costo_promedio) : Number(r.producto_costo || 0);
+    if (metodo === 'promedio' && delta < 0) return prom;
+    const loteCosto = Number(r.lote_costo_actual || 0);
+    if (loteCosto > 0) return loteCosto;
+    return metodo === 'promedio' ? prom : Number(r.producto_costo || 0);
+  };
+
+  let saldoCantidad = 0;
+  let saldoValor = 0;
+  const saldoInicial = { cantidad: 0, valor: 0 };
+  const filas = [];
+  for (const r of todos) {
+    const delta = deltaDe(r);
+    if (!delta) continue;
+    const costoUnit = costoMovDe(r, delta);
+    const valorMov = Number((Math.abs(delta) * costoUnit).toFixed(2));
+    saldoCantidad = Number((saldoCantidad + delta).toFixed(4));
+    saldoValor = Number((saldoValor + (delta > 0 ? valorMov : -valorMov)).toFixed(2));
+    const fecha = String(r.fecha || '').slice(0, 10);
+    if (desde && fecha < desde) {
+      saldoInicial.cantidad = saldoCantidad;
+      saldoInicial.valor = saldoValor;
+      continue;
+    }
+    if (hasta && fecha > hasta) continue;
+    filas.push({
+      id: r.id,
+      fecha: r.fecha,
+      tipo: r.tipo,
+      lote: r.lote || '',
+      ubicacion_origen: r.origen_nombre || '',
+      ubicacion_destino: r.destino_nombre || '',
+      referencia_tipo: r.referencia_tipo || '',
+      referencia_id: r.referencia_id || null,
+      nota: r.nota || '',
+      entrada: delta > 0 ? Number(delta.toFixed(4)) : 0,
+      salida: delta < 0 ? Number(Math.abs(delta).toFixed(4)) : 0,
+      costo_unitario: Number(costoUnit.toFixed(4)),
+      valor: valorMov,
+      saldo_cantidad: saldoCantidad,
+      saldo_valor: saldoValor,
+    });
+  }
+  return {
+    metodo,
+    producto_id: producto_id ? Number(producto_id) : null,
+    ubicacion_id: ubicId,
+    saldo_inicial: saldoInicial,
+    filas,
+    saldo_final: { cantidad: saldoCantidad, valor: saldoValor },
+  };
+}
+
+export function getValoracionInventario() {
+  const metodo = metodoValuacionInventario();
+  const rows = stockQuantRepo.query('sq')
+    .select('sq.cantidad', 'l.costo_unitario as lote_costo_unitario', 'p.costo as producto_costo', 'p.costo_promedio as producto_costo_promedio')
+    .innerJoin('ubicaciones', 'u', 'u.id', 'sq.ubicacion_id')
+    .innerJoin('productos', 'p', 'p.id', 'sq.producto_id')
+    .leftJoin('lotes', 'l', 'l.id', 'sq.lote_id')
+    .whereIn('u.tipo', ['interna', 'dedicada'])
+    .where('sq.cantidad', '!=', 0)
+    .all();
+  const totalValorizado = Number(rows.reduce((s, r) => s + Number(r.cantidad || 0) * costoValuacionUnitario(r, metodo), 0).toFixed(2));
+
+  const empCfg = getEmpresaConfig() || {};
+  let planIds = [];
+  if (empCfg.cta_mercaderias_id) {
+    planIds = [Number(empCfg.cta_mercaderias_id)];
+  } else {
+    planIds = planCuentaRepoVal.query().select('id').where('codigo', 'LIKE', '1.1.06%').all().map(p => Number(p.id));
+  }
+  let saldoContable = 0;
+  if (planIds.length) {
+    const lineas = asientoLineaRepoVal.query('al')
+      .select('al.debe AS debe', 'al.haber AS haber')
+      .innerJoin('asientos', 'a', 'a.id', 'al.asiento_id')
+      .whereIn('al.plan_cuenta_id', planIds)
+      .where('a.estado', 'Confirmado')
+      .all();
+    saldoContable = Number(lineas.reduce((s, l) => s + Number(l.debe || 0) - Number(l.haber || 0), 0).toFixed(2));
+  }
+  return {
+    metodo,
+    total_valorizado: totalValorizado,
+    saldo_contable: saldoContable,
+    diferencia: Number((totalValorizado - saldoContable).toFixed(2)),
+  };
+}
+
+export function getTrazabilidadInventario({ lote = '', producto_id = null, orden_id = null, venta_id = null } = {}) {
+  const metodo = metodoValuacionInventario();
+  const loteCodigo = String(lote || '').trim();
+  const ordenPedida = orden_id ? ordenProduccionRepoTraz.findById(Number(orden_id)) : null;
+  const ordenPorCodigo = !ordenPedida && loteCodigo
+    ? ordenProduccionRepoTraz.query().where('codigo', loteCodigo).get() || null
+    : null;
+  const orden = ordenPedida || ordenPorCodigo;
+  const venta = venta_id ? ventaRepoTraz.findById(Number(venta_id)) : null;
+
+  const lotesSet = new Map();
+  const sumarLote = (loteRow) => {
+    if (loteRow?.id) lotesSet.set(Number(loteRow.id), loteRow);
+  };
+  if (loteCodigo) {
+    let qbLotes = loteRepo.query().where('codigo', loteCodigo);
+    if (producto_id) qbLotes.where('producto_id', Number(producto_id));
+    for (const l of qbLotes.all()) sumarLote(l);
+    if (!lotesSet.size && orden) {
+      // El ingreso de la orden usa por defecto el código de la orden como lote:
+      // se buscan los lotes de los movimientos registrados contra esa orden.
+      const movsOrden = movimientoStockRepo.query('ms')
+        .select('ms.lote_id')
+        .where('ms.referencia_tipo', REFERENCIAS_TIPO.ORDEN)
+        .where('ms.referencia_id', Number(orden.id))
+        .where('ms.lote_id', '!=', null)
+        .all();
+      for (const m of movsOrden) {
+        const l = loteRepo.findById(Number(m.lote_id));
+        if (l) sumarLote(l);
+      }
+    }
+  }
+  if (venta) {
+    for (const vl of ventaLineaRepoTraz.query().where('venta_id', Number(venta.id)).all()) {
+      if (vl.lote_id) sumarLote(loteRepo.findById(Number(vl.lote_id)));
+    }
+  }
+  if (orden) {
+    const movsIngreso = movimientoStockRepo.query('ms')
+      .select('ms.lote_id')
+      .where('ms.referencia_tipo', REFERENCIAS_TIPO.ORDEN)
+      .where('ms.referencia_id', Number(orden.id))
+      .where('ms.lote_id', '!=', null)
+      .all();
+    for (const m of movsIngreso) sumarLote(loteRepo.findById(Number(m.lote_id)));
+  }
+
+  const deltaGlobal = (r) => {
+    if (isInternalTipo(r.origen_tipo) && isInternalTipo(r.destino_tipo)) return 0;
+    return Number(r.cantidad || 0);
+  };
+  const costoMovDe = (r, delta) => {
+    const prom = Number(r.producto_costo_promedio || 0) > 0 ? Number(r.producto_costo_promedio) : Number(r.producto_costo || 0);
+    if (metodo === 'promedio' && delta < 0) return prom;
+    const loteCosto = Number(r.lote_costo_actual || 0);
+    if (loteCosto > 0) return loteCosto;
+    return metodo === 'promedio' ? prom : Number(r.producto_costo || 0);
+  };
+
+  const lotes = [...lotesSet.values()].map((loteRow) => {
+    const qbMovs = movimientoStockRepo.query('ms')
+      .select('ms.*', 'p.nombre as producto_nombre', 'p.sku', 'p.costo as producto_costo', 'p.costo_promedio as producto_costo_promedio', 'l.costo_unitario as lote_costo_actual', 'uo.nombre as origen_nombre', 'uo.tipo as origen_tipo', 'ud.nombre as destino_nombre', 'ud.tipo as destino_tipo')
+      .innerJoin('productos', 'p', 'p.id', 'ms.producto_id')
+      .leftJoin('lotes', 'l', 'l.id', 'ms.lote_id')
+      .leftJoin('ubicaciones', 'uo', 'uo.id', 'ms.ubicacion_origen_id')
+      .leftJoin('ubicaciones', 'ud', 'ud.id', 'ms.ubicacion_destino_id')
+      .where('ms.lote_id', Number(loteRow.id))
+      .orderBy('ms.fecha', 'ASC')
+      .orderBy('ms.id', 'ASC');
+    const movimientos = qbMovs.all()
+      .map(r => {
+        const delta = deltaGlobal(r);
+        return {
+          id: r.id,
+          fecha: r.fecha,
+          tipo: r.tipo,
+          producto_id: r.producto_id,
+          producto_nombre: r.producto_nombre || '',
+          sku: r.sku || '',
+          lote: r.lote || loteRow.codigo || '',
+          entrada: delta > 0 ? Number(delta.toFixed(4)) : 0,
+          salida: delta < 0 ? Number(Math.abs(delta).toFixed(4)) : 0,
+          costo_unitario: Number(costoMovDe(r, delta).toFixed(4)),
+          ubicacion_origen: r.origen_nombre || '',
+          ubicacion_destino: r.destino_nombre || '',
+          referencia_tipo: r.referencia_tipo || '',
+          referencia_id: r.referencia_id || null,
+          nota: r.nota || '',
+        };
+      })
+      .filter(m => m.entrada > 0 || m.salida > 0);
+    const stockActual = stockQuantRepo.query('sq')
+      .select('sq.ubicacion_id', 'sq.cantidad', 'sq.cantidad_reservada', 'u.nombre as ubicacion_nombre', 'u.tipo as ubicacion_tipo')
+      .innerJoin('ubicaciones', 'u', 'u.id', 'sq.ubicacion_id')
+      .where('sq.lote_id', Number(loteRow.id))
+      .where('sq.cantidad', '!=', 0)
+      .all();
+    return {
+      lote_id: Number(loteRow.id),
+      codigo: loteRow.codigo || '',
+      producto_id: loteRow.producto_id || null,
+      fecha_alta: loteRow.fecha_alta || '',
+      fecha_vencimiento: loteRow.fecha_vencimiento || '',
+      costo_unitario: Number(loteRow.costo_unitario || 0),
+      stock_actual: stockActual,
+      stock_total: Number(stockActual.filter(s => isInternalTipo(s.ubicacion_tipo)).reduce((sum, s) => sum + Number(s.cantidad || 0), 0).toFixed(4)),
+      movimientos,
+    };
+  });
+
+  let ordenInfo = null;
+  if (orden) {
+    const insumos = movimientoStockRepo.query('ms')
+      .select('ms.*', 'p.nombre as producto_nombre', 'p.sku')
+      .innerJoin('productos', 'p', 'p.id', 'ms.producto_id')
+      .where('ms.referencia_tipo', REFERENCIAS_TIPO.ORDEN)
+      .where('ms.referencia_id', Number(orden.id))
+      .where('ms.cantidad', '<', 0)
+      .orderBy('ms.fecha', 'ASC')
+      .orderBy('ms.id', 'ASC')
+      .all()
+      .map(r => ({
+        id: r.id,
+        fecha: r.fecha,
+        producto_id: r.producto_id,
+        producto_nombre: r.producto_nombre || '',
+        sku: r.sku || '',
+        lote: r.lote || '',
+        cantidad: Number(Math.abs(Number(r.cantidad || 0)).toFixed(4)),
+        nota: r.nota || '',
+      }));
+    ordenInfo = { ...orden, insumos_consumidos: insumos };
+  }
+
+  let ventaInfo = null;
+  if (venta) {
+    const lineasVenta = ventaLineaRepoTraz.query('vl')
+      .select('vl.*', 'p.nombre as producto_nombre', 'p.sku')
+      .leftJoin('productos', 'p', 'p.id', 'vl.producto_id')
+      .where('vl.venta_id', Number(venta.id))
+      .orderBy('vl.id', 'ASC')
+      .all()
+      .map(l => ({
+        id: l.id,
+        producto_id: l.producto_id || null,
+        producto_nombre: l.producto_nombre || l.descripcion || '',
+        sku: l.sku || '',
+        cantidad: Number(l.cantidad || 0),
+        lote_id: l.lote_id || null,
+        lote: l.lote || '',
+      }));
+    ventaInfo = { ...venta, lineas: lineasVenta };
+  }
+
+  return {
+    criterio: { lote: loteCodigo, producto_id: producto_id ? Number(producto_id) : null, orden_id: orden_id ? Number(orden_id) : null, venta_id: venta_id ? Number(venta_id) : null },
+    metodo,
+    lotes,
+    orden: ordenInfo,
+    venta: ventaInfo,
+  };
 }
 
 export function getPlantillasConMovimientos() {

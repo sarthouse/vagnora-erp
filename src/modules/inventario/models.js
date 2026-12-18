@@ -42,7 +42,7 @@ export const INVENTARIO_MODELS = {
       unidad_id: { type: 'INTEGER', references: 'unidades_medida(id)', onDelete: 'SET NULL' },
       requiere_lote: { type: 'INTEGER', notNull: true, default: 0, boolean: true },
       requiere_serial: { type: 'INTEGER', notNull: true, default: 0, boolean: true },
-      estrategia_salida: { type: 'TEXT', notNull: true, default: 'FEFO', enum: ['FEFO', 'FIFO'] },
+      estrategia_salida: { type: 'TEXT', notNull: true, default: 'FIFO', enum: ['FEFO', 'FIFO'] },
       alicuota_iva: { type: 'REAL', notNull: true, default: 21, min: 0 },
       alicuota_iva_compra: { type: 'REAL', notNull: true, default: 21, min: 0 },
       impuestos_venta_json: { type: 'TEXT', notNull: true, default: '[]', trim: false },
@@ -77,6 +77,7 @@ export const INVENTARIO_MODELS = {
       nombre: { type: 'TEXT', notNull: true, required: true, label: 'Nombre' },
       combinacion_json: { type: 'TEXT', notNull: true, default: '{}', trim: false },
       costo: { type: 'REAL', notNull: true, default: 0, min: 0 },
+      costo_promedio: { type: 'REAL', notNull: true, default: 0, min: 0 },
       precio: { type: 'REAL', notNull: true, default: 0, min: 0 },
       minimo_compra: { type: 'REAL', notNull: true, default: 0, min: 0 },
       stock: { type: 'REAL', notNull: true, default: 0 },
@@ -145,7 +146,7 @@ export const INVENTARIO_MODELS = {
   ubicaciones: {
     table: 'ubicaciones',
     fields: {
-      codigo: { type: 'TEXT', unique: true, notNull: true },
+      codigo: { type: 'TEXT', notNull: true },
       nombre: { type: 'TEXT', notNull: true },
       tipo: { type: 'TEXT', notNull: true, default: 'interna' },
       parent_id: { type: 'INTEGER', references: 'ubicaciones(id)', onDelete: 'SET NULL' },
@@ -153,6 +154,7 @@ export const INVENTARIO_MODELS = {
       es_sistema: { type: 'INTEGER', notNull: true, default: 0, boolean: true },
       activa: { type: 'INTEGER', notNull: true, default: 1, boolean: true },
     },
+    constraints: ['UNIQUE(empresa_id, codigo)'],
   },
 
   lotes: {
@@ -355,7 +357,7 @@ export const INVENTARIO_VIEWS = [
     alias: 'p',
     select: [
       'p.id', 'p.plantilla_id', 'p.sku', 'p.codigo_barras', 'p.nombre', 'p.combinacion_json',
-      'p.costo', 'p.precio', 'p.minimo_compra', 'p.stock_minimo', 'p.woo_backorders', 'p.custom_fields_json', 'p.activo',
+      'p.costo', 'p.costo_promedio', 'p.precio', 'p.minimo_compra', 'p.stock_minimo', 'p.woo_backorders', 'p.custom_fields_json', 'p.activo',
       'p.created_at', 'p.updated_at',
       'COALESCE(vps.stock_fisico, 0) AS stock',
       'COALESCE(vps.stock_fisico, 0) AS stock_fisico',
