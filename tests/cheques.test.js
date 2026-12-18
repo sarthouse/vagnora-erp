@@ -67,7 +67,7 @@ test('Cartera de Cheques (Fase 1) y validación Caja Efectivo', async (t) => {
             fecha: '2026-11-14',
             lineas: [{ cuenta_id: banco.id, metodo: metodoInvalido, monto: 500 }],
           });
-        }, /solo admite: Transferencia, Cheque/i);
+        }, /solo admite: Transferencia, Cheque, Tarjeta de Débito, Tarjeta de Crédito/i);
       }
 
       const cobroCajaId = tesSvc.createCobro({

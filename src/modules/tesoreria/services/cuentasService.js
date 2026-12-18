@@ -77,7 +77,7 @@ function resolveDiarioCuenta(cuenta) {
 const METODOS_POR_TIPO_CUENTA = {
   efectivo: ['Efectivo', 'Transferencia', 'Otro'],
   caja: ['Efectivo', 'Transferencia', 'Otro'],
-  banco: ['Transferencia', 'Cheque'],
+  banco: ['Transferencia', 'Cheque', 'Tarjeta de Débito', 'Tarjeta de Crédito'],
   billetera: ['MercadoPago', 'Transferencia', 'Otro'],
   cheque: ['Cheque'],
   digital: ['Transferencia', 'Otro'],

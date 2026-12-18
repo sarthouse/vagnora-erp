@@ -191,7 +191,7 @@ const docColumns = [
         onMount: async (panel) => {
           const cc = await api('/api/portal-auth/mi-cuenta-corriente').catch(() => null);
           const colsCc = [
-            { label: 'Fecha', render: m => (m.fecha ? fmtDate(m.fecha) : '-') },
+            { label: 'Fecha y hora', render: m => (m.fechaHora ? esc(m.fechaHora) : (m.fecha ? fmtDate(m.fecha) : '-')) },
             { label: 'Comprobante', render: m => `<strong>${esc(m.tipo || '')}</strong> <span class="muted">${esc(m.numero || '')}</span>` },
             { label: 'Debe', align: 'right', render: m => Number(m.debe) > 0 ? fmtMoney(m.debe) : '<span class="muted">-</span>' },
             { label: 'Haber', align: 'right', render: m => Number(m.haber) > 0 ? fmtMoney(m.haber) : '<span class="muted">-</span>' },

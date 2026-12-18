@@ -888,7 +888,7 @@ export async function renderContactoFormView({ id } = {}, container = null) {
           paginate: false,
           emptyText: 'Sin movimientos confirmados.',
           columns: [
-            { label: 'Fecha', render: m => esc(m.fecha) },
+            { label: 'Fecha y hora', render: m => esc(m.fechaHora || m.fecha || '-') },
             { label: 'Comprobante', render: m => esc(m.tipo) },
             {
               label: 'Número',
