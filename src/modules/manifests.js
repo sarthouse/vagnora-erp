@@ -195,6 +195,7 @@ export function registerCoreManifests(registry = defaultModuleRegistry) {
     permissions: ['ventas.ver', 'ventas.editar', 'ventas.anular', 'comisiones.liquidar'],
     routePrefixes: ['/api/ventas', '/api/listas-precios', '/api/comisiones'],
     aclRules: [
+      { prefixes: ['/api/exportaciones'], read: ['ventas.ver', 'compras.ver', 'contabilidad.ver'], write: ['ventas.editar', 'compras.editar'] },
       { prefixes: ['/api/ventas'], read: 'ventas.ver', write: 'ventas.editar' },
       { prefixes: ['/api/print/venta/'], read: 'ventas.ver', write: 'ventas.ver' },
       {
@@ -217,7 +218,7 @@ export function registerCoreManifests(registry = defaultModuleRegistry) {
     aclRules: [
       { prefixes: ['/api/produccion/taller'], read: 'produccion.taller', write: 'produccion.taller' },
       { prefixes: ['/api/taller-tarifas'], read: 'produccion.ver', write: 'produccion.editar' },
-      { prefixes: ['/api/costos-consolidados', '/api/canal-costos'], read: 'produccion.ver', write: 'produccion.editar' },
+      { prefixes: ['/api/costos-consolidados', '/api/canal-costos'], read: ['produccion.ver', 'inventario.ver'], write: ['produccion.editar', 'inventario.editar'] },
       { prefixes: ['/api/etapas'], write: 'sistema.config' },
       {
         prefixes: ['/api/ordenes', '/api/orden-etapas', '/api/cronograma-compras', '/api/recetas', '/api/receta-etapas', '/api/receta-lineas', '/api/pedido-insumos', '/api/curva', '/api/presupuesto', '/api/pedidos', '/api/entregas', '/api/pendientes', '/api/costos', '/api/centros-trabajo', '/api/produccion/capacidad', '/api/produccion/rendimiento'],
@@ -290,7 +291,7 @@ export function registerCoreManifests(registry = defaultModuleRegistry) {
     category: 'Canales y Extensiones',
     description: 'Cajas de mostrador, apertura/cierre con arqueo, venta rápida y emisión de tickets.',
     kind: MODULE_KINDS.APP,
-    requires: ['ventas', 'inventario', 'tesoreria'],
+    requires: ['ventas', 'inventario', 'tesoreria', 'etiquetas-spool'],
     models: POS_MODELS,
     permissions: ['ventas.ver', 'ventas.editar'],
     routePrefixes: ['/api/pos'],

@@ -9,12 +9,18 @@ import { ESTADOS_CAJA_SESION, ESTADOS_VENTA, ESTADOS_COBRO } from '../src/core/s
 import * as prodSvc from '../src/modules/inventario/services/productoService.js';
 import * as opStockSvc from '../src/modules/inventario/services/operacionStockService.js';
 import * as posSvc from '../src/modules/pos/services/posService.js';
+import * as ventaSvc from '../src/modules/ventas/services/ventaService.js';
+import net from 'node:net';
 
 const empresaRepo = new BaseRepository({ model: MODELS.empresas });
 const cuentaRepo = new BaseRepository({ model: MODELS.cuentas });
 const ubicacionRepo = new BaseRepository({ model: MODELS.ubicaciones });
 const productoRepo = new BaseRepository({ model: MODELS.productos });
 const cobroRepo = new BaseRepository({ model: MODELS.cobros });
+const serialRepo = new BaseRepository({ model: MODELS.stock_seriales });
+const contactoRepo = new BaseRepository({ model: MODELS.contactos });
+const cajaMovRepo = new BaseRepository({ model: MODELS.caja_movimientos });
+const impresoraRepo = new BaseRepository({ model: MODELS.impresoras_config });
 
 import { withIsolatedDb } from './helpers/isolatedDb.js';
 
@@ -142,5 +148,319 @@ test('POS aislamiento multiempresa en caja_sesiones', async () => {
       assert.notEqual(ses2.id, ses1.id);
       assert.equal(posSvc.listSesionesPos().length, 1);
     });
+  });
+});
+
+test('POS: venta con lote y series escaneadas (buscador, lookup por serie y entrega)', async () => {
+  await withIsolatedDb(async () => {
+    const cajaId = cuentaRepo.create({ nombre: 'Caja Lote Serie', tipo: 'caja', moneda: 'ARS', saldo_inicial: 0, activa: 1 });
+    const ubiId = ubicacionRepo.create({ codigo: 'LOC-POS-LS', nombre: 'Local Lote Serie', tipo: 'interna' });
+
+    const pltRes = prodSvc.createPlantilla({
+      nombre: 'Taladro Lote Serie',
+      codigo: 'TAL-LS-01',
+      tipo: 'almacenable',
+      se_vende: 1,
+      se_compra: 1,
+      udm: 'unidades',
+      requiere_lote: 1,
+      requiere_serial: 1,
+      costo: 3000,
+      precio: 5000,
+    });
+    const pltId = typeof pltRes === 'object' ? (pltRes.id ?? pltRes.plantilla_id) : pltRes;
+    const prod = productoRepo.query().where('plantilla_id', pltId).get();
+    productoRepo.update(prod.id, { sku: 'TAL-LS-01', codigo_barras: '7790000001234', precio: 5000 });
+
+    opStockSvc.createOperacionStock({
+      tipo: 'recepcion',
+      ubicacion_destino_id: ubiId,
+      estado: 'Confirmado',
+      lineas: [{
+        producto_id: prod.id, cantidad: 2, udm: 'unidades', costo_unitario: 3000,
+        lote: 'LOTE-POS-1', fecha_vencimiento: '2028-06-01', seriales: ['SN-POS-1', 'SN-POS-2'],
+      }],
+    });
+
+    const sesion = posSvc.abrirSesionPos({ cuenta_id: cajaId, ubicacion_id: ubiId, saldo_inicial: 0 });
+
+    const found = posSvc.buscarProductosPos({ q: '7790000001234', ubicacion_id: ubiId });
+    assert.equal(found.length, 1);
+    assert.equal(found[0].requiere_serial, 1);
+    assert.equal(found[0].requiere_lote, 1);
+    assert.equal(found[0].lotes.length, 1);
+    assert.equal(found[0].lotes[0].lote, 'LOTE-POS-1');
+    assert.ok(found[0].lotes[0].lote_id, 'el lote disponible trae su id');
+    const loteId = found[0].lotes[0].lote_id;
+
+    const porSerie = posSvc.buscarSerialPos('sn-pos-1');
+    assert.ok(porSerie, 'el lookup por serie encuentra la unidad (sin importar mayúsculas)');
+    assert.equal(Number(porSerie.producto_id), prod.id);
+    assert.equal(porSerie.lote, 'LOTE-POS-1');
+    assert.equal(porSerie.estado, 'en_stock');
+
+    const base = {
+      caja_sesion_id: sesion.id,
+      caracter: 'interno',
+      tipo_comprobante: 'FX',
+      pagos: [{ cuenta_id: cajaId, metodo: 'Efectivo', monto: 10000 }],
+    };
+
+    await assert.rejects(
+      () => posSvc.procesarVentaPos({
+        ...base,
+        lineas: [{ producto_id: prod.id, cantidad: 2, precio_unitario: 5000, alicuota_iva: 21, seriales: ['SN-POS-1', 'SN-POS-2'] }],
+      }),
+      /lote/i,
+    );
+
+    await assert.rejects(
+      () => posSvc.procesarVentaPos({
+        ...base,
+        lineas: [{ producto_id: prod.id, cantidad: 2, precio_unitario: 5000, alicuota_iva: 21, lote_id: loteId, lote: 'LOTE-POS-1' }],
+      }),
+      /serie/i,
+    );
+
+    const res = await posSvc.procesarVentaPos({
+      ...base,
+      lineas: [{
+        producto_id: prod.id, cantidad: 2, precio_unitario: 5000, alicuota_iva: 21,
+        lote_id: loteId, lote: 'LOTE-POS-1', seriales: ['SN-POS-1', 'SN-POS-2'],
+      }],
+    });
+    assert.equal(res.venta.estado, ESTADOS_VENTA.ENTREGADA);
+
+    const detalleVenta = ventaSvc.getVentaById(res.venta_id);
+    assert.deepEqual((detalleVenta.seriales || []).map(s => s.codigo).sort(), ['SN-POS-1', 'SN-POS-2']);
+    assert.equal(detalleVenta.lineas[0].lote, 'LOTE-POS-1');
+
+    const series = serialRepo.query().where('producto_id', prod.id).all();
+    assert.ok(series.every(s => s.estado === 'vendido'), 'las series quedan vendidas');
+
+    const after = posSvc.buscarProductosPos({ q: '7790000001234', ubicacion_id: ubiId });
+    assert.equal(after[0].stock_disponible, 0);
+  });
+});
+
+function esperarHasta(fn, timeoutMs = 4000) {
+  return new Promise((resolve, reject) => {
+    const inicio = Date.now();
+    const tick = () => {
+      if (fn()) return resolve(true);
+      if (Date.now() - inicio > timeoutMs) return reject(new Error('Tiempo de espera agotado'));
+      setTimeout(tick, 25);
+    };
+    tick();
+  });
+}
+
+test('POS: cobro mixto con fiado a cliente identificado y bloqueo de venta sin stock', async () => {
+  await withIsolatedDb(async () => {
+    const cajaId = cuentaRepo.create({ nombre: 'Caja Fiado', tipo: 'caja', moneda: 'ARS', saldo_inicial: 0, activa: 1 });
+    const bancoId = cuentaRepo.create({ nombre: 'Banco Fiado', tipo: 'banco', moneda: 'ARS', saldo_inicial: 0, activa: 1 });
+    const ubiId = ubicacionRepo.create({ codigo: 'LOC-POS-FI', nombre: 'Local Fiado', tipo: 'interna' });
+    const clienteId = contactoRepo.create({
+      nombre: 'Cliente Fiado POS', tipo: 'persona', condicion_iva: 'responsable_inscripto', es_cliente: 1, es_proveedor: 0,
+    });
+
+    const pltId = prodSvc.createPlantilla({
+      nombre: 'Producto Fiado', codigo: 'FI-01', tipo: 'almacenable', se_vende: 1, udm: 'unidades', precio: 5000,
+    });
+    const prod = productoRepo.query().where('plantilla_id', pltId).get();
+    productoRepo.update(prod.id, { sku: 'FI-01', precio: 5000 });
+    opStockSvc.createOperacionStock({
+      tipo: 'ingreso', ubicacion_destino_id: ubiId, estado: 'Confirmado',
+      lineas: [{ producto_id: prod.id, cantidad: 5 }],
+    });
+
+    const sesion = posSvc.abrirSesionPos({ cuenta_id: cajaId, ubicacion_id: ubiId, saldo_inicial: 1000 });
+    const linea = [{ producto_id: prod.id, cantidad: 2, precio_unitario: 5000, alicuota_iva: 21 }];
+
+    await assert.rejects(
+      () => posSvc.procesarVentaPos({
+        caja_sesion_id: sesion.id, caracter: 'interno', tipo_comprobante: 'FX', lineas: linea,
+        pagos: [{ cuenta_id: cajaId, metodo: 'Efectivo', monto: 3000 }],
+      }),
+      /coincidir/,
+    );
+
+    await assert.rejects(
+      () => posSvc.procesarVentaPos({
+        caja_sesion_id: sesion.id, caracter: 'interno', tipo_comprobante: 'FX', lineas: linea, permitir_fiado: true,
+        pagos: [{ cuenta_id: cajaId, metodo: 'Efectivo', monto: 3000 }],
+      }),
+      /cliente identificado/,
+    );
+
+    const res = await posSvc.procesarVentaPos({
+      caja_sesion_id: sesion.id, contacto_id: clienteId, caracter: 'interno', tipo_comprobante: 'FX', lineas: linea,
+      permitir_fiado: true,
+      pagos: [
+        { cuenta_id: cajaId, metodo: 'Efectivo', monto: 3000 },
+        { cuenta_id: bancoId, metodo: 'Transferencia', monto: 2000 },
+      ],
+    });
+    assert.equal(res.total_pagado, 5000);
+    assert.equal(res.saldo_pendiente, 5000);
+    assert.equal(Number(cobroRepo.findById(res.cobro_id).monto), 5000);
+    assert.equal(Number(res.sesion.total_ventas), 10000);
+    assert.equal(Number(res.sesion.total_cobrado_efectivo), 3000);
+    assert.equal(Number(res.sesion.total_cobrado_otros), 2000);
+    assert.equal(Number(res.sesion.saldo_esperado_efectivo), 4000);
+
+    const plt2Id = prodSvc.createPlantilla({
+      nombre: 'Producto Escaso', codigo: 'ESC-01', tipo: 'almacenable', se_vende: 1, udm: 'unidades', precio: 1000,
+    });
+    const prod2 = productoRepo.query().where('plantilla_id', plt2Id).get();
+    productoRepo.update(prod2.id, { sku: 'ESC-01', precio: 1000 });
+    opStockSvc.createOperacionStock({
+      tipo: 'ingreso', ubicacion_destino_id: ubiId, estado: 'Confirmado',
+      lineas: [{ producto_id: prod2.id, cantidad: 1 }],
+    });
+
+    await assert.rejects(
+      () => posSvc.procesarVentaPos({
+        caja_sesion_id: sesion.id, caracter: 'interno', tipo_comprobante: 'FX',
+        lineas: [{ producto_id: prod2.id, cantidad: 2, precio_unitario: 1000, alicuota_iva: 21 }],
+        pagos: [{ cuenta_id: cajaId, metodo: 'Efectivo', monto: 2000 }],
+      }),
+      /Sin stock suficiente/,
+    );
+
+    empresaRepo.update(1, { pos_bloquear_sin_stock: 0 });
+    const sinBloqueo = await posSvc.procesarVentaPos({
+      caja_sesion_id: sesion.id, caracter: 'interno', tipo_comprobante: 'FX',
+      lineas: [{ producto_id: prod2.id, cantidad: 2, precio_unitario: 1000, alicuota_iva: 21 }],
+      pagos: [{ cuenta_id: cajaId, metodo: 'Efectivo', monto: 2000 }],
+    });
+    assert.ok(sinBloqueo.venta_id, 'con el bloqueo apagado la venta sin stock pasa');
+  });
+});
+
+test('POS: tickets de la sesión, anulación con reverso de cobro y stock, NC con devolución y arqueo por denominaciones', async () => {
+  await withIsolatedDb(async () => {
+    const cajaId = cuentaRepo.create({ nombre: 'Caja Tickets', tipo: 'caja', moneda: 'ARS', saldo_inicial: 0, activa: 1 });
+    const ubiId = ubicacionRepo.create({ codigo: 'LOC-POS-TK', nombre: 'Local Tickets', tipo: 'interna' });
+    const pltId = prodSvc.createPlantilla({
+      nombre: 'Producto Tickets', codigo: 'TK-01', tipo: 'almacenable', se_vende: 1, udm: 'unidades', precio: 1000,
+    });
+    const prod = productoRepo.query().where('plantilla_id', pltId).get();
+    productoRepo.update(prod.id, { sku: 'TK-01', precio: 1000 });
+    opStockSvc.createOperacionStock({
+      tipo: 'ingreso', ubicacion_destino_id: ubiId, estado: 'Confirmado',
+      lineas: [{ producto_id: prod.id, cantidad: 10 }],
+    });
+
+    const sesion = posSvc.abrirSesionPos({ cuenta_id: cajaId, ubicacion_id: ubiId, saldo_inicial: 500 });
+    const vender = (cantidad) => posSvc.procesarVentaPos({
+      caja_sesion_id: sesion.id, caracter: 'interno', tipo_comprobante: 'FX',
+      lineas: [{ producto_id: prod.id, cantidad, precio_unitario: 1000, alicuota_iva: 21 }],
+      pagos: [{ cuenta_id: cajaId, metodo: 'Efectivo', monto: cantidad * 1000 }],
+    });
+
+    const v1 = await vender(2);
+    let tickets = posSvc.listVentasSesionPos(sesion.id);
+    assert.equal(tickets.length, 1);
+    assert.equal(Number(tickets[0].total), 2000);
+    assert.equal(Number(tickets[0].cobrado), 2000);
+
+    const anulada = posSvc.anularVentaPos(v1.venta_id, { motivo: 'Error de carga' });
+    assert.equal(anulada.estado, 'Anulada');
+    assert.equal(cobroRepo.findById(v1.cobro_id).estado, 'Anulado');
+    assert.equal(Number(anulada.sesion.total_ventas), 0);
+    assert.equal(Number(anulada.sesion.total_cobrado_efectivo), 0);
+    assert.equal(Number(anulada.sesion.saldo_esperado_efectivo), 500);
+    tickets = posSvc.listVentasSesionPos(sesion.id);
+    assert.equal(tickets.length, 1, 'el ticket anulado sigue en el listado de la sesión');
+    assert.equal(tickets[0].estado, 'Anulada');
+    const stockTrasAnular = posSvc.buscarProductosPos({ q: 'TK-01', ubicacion_id: ubiId });
+    assert.equal(stockTrasAnular[0].stock_disponible, 10, 'el stock volvió tras anular');
+
+    assert.throws(() => posSvc.anularVentaPos(v1.venta_id, {}), /ya está anulada/i);
+
+    const v2 = await vender(3);
+    const ncRes = posSvc.notaCreditoPos(v2.venta_id, { monto_devolucion: 3000, metodo: 'Efectivo' });
+    assert.equal(ncRes.nc.clase_documento, 'nota_credito');
+    assert.equal(ncRes.nc.estado, 'Confirmada');
+    assert.equal(Number(ncRes.total_nc), 3000);
+    assert.equal(Number(ncRes.monto_devolucion), 3000);
+    assert.equal(Number(ncRes.sesion.total_ventas), 0);
+    assert.equal(Number(ncRes.sesion.total_cobrado_efectivo), 0);
+    assert.equal(Number(ncRes.sesion.saldo_esperado_efectivo), 500);
+    const stockTrasNc = posSvc.buscarProductosPos({ q: 'TK-01', ubicacion_id: ubiId });
+    assert.equal(stockTrasNc[0].stock_disponible, 10, 'la NC devolvió la mercadería al stock');
+    const retiroNc = cajaMovRepo.query().where('caja_sesion_id', sesion.id).where('tipo', 'retiro').all()
+      .find(m => String(m.concepto || '').includes('Devolución NC'));
+    assert.ok(retiroNc, 'la devolución quedó como movimiento de caja');
+    assert.equal(Number(retiroNc.monto), 3000);
+
+    const cerrada = posSvc.cerrarSesionPos(sesion.id, {
+      arqueo: [
+        { denominacion: 1000, cantidad: 1 },
+        { denominacion: 500, cantidad: 2 },
+      ],
+    });
+    assert.equal(Number(cerrada.sesion.saldo_contado_efectivo), 2000);
+    assert.equal(Number(cerrada.sesion.diferencia_arqueo), 1500);
+    const arqueoGuardado = JSON.parse(cerrada.sesion.arqueo_json);
+    assert.equal(arqueoGuardado.reduce((s, d) => s + d.subtotal, 0), 2000);
+
+    assert.throws(() => posSvc.anularVentaPos(v2.venta_id, {}), /caja.*cerrada/i);
+  });
+});
+
+test('POS: impresión térmica ESC/POS con pulso de cajón por TCP y respaldo sin impresora', async () => {
+  await withIsolatedDb(async () => {
+    const cajaId = cuentaRepo.create({ nombre: 'Caja Termica', tipo: 'caja', moneda: 'ARS', saldo_inicial: 0, activa: 1 });
+    const ubiId = ubicacionRepo.create({ codigo: 'LOC-POS-TM', nombre: 'Local Termica', tipo: 'interna' });
+    const pltId = prodSvc.createPlantilla({
+      nombre: 'Producto Termica', codigo: 'TM-01', tipo: 'almacenable', se_vende: 1, udm: 'unidades', precio: 2500,
+    });
+    const prod = productoRepo.query().where('plantilla_id', pltId).get();
+    productoRepo.update(prod.id, { sku: 'TM-01', precio: 2500 });
+    opStockSvc.createOperacionStock({
+      tipo: 'ingreso', ubicacion_destino_id: ubiId, estado: 'Confirmado',
+      lineas: [{ producto_id: prod.id, cantidad: 4 }],
+    });
+    const sesion = posSvc.abrirSesionPos({ cuenta_id: cajaId, ubicacion_id: ubiId, saldo_inicial: 0 });
+    const venta = await posSvc.procesarVentaPos({
+      caja_sesion_id: sesion.id, caracter: 'interno', tipo_comprobante: 'FX',
+      lineas: [{ producto_id: prod.id, cantidad: 1, precio_unitario: 2500, alicuota_iva: 21 }],
+      pagos: [{ cuenta_id: cajaId, metodo: 'Efectivo', monto: 2500 }],
+    });
+
+    const sinImpresora = await posSvc.imprimirTicketPos(venta.venta_id, {});
+    assert.equal(sinImpresora.modo, 'sin_impresora');
+    const cajonSin = await posSvc.abrirCajonPos({});
+    assert.equal(cajonSin.modo, 'sin_impresora');
+
+    const recibidos = [];
+    const server = net.createServer((socket) => {
+      socket.on('data', (chunk) => recibidos.push(Buffer.from(chunk)));
+    });
+    await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+    try {
+      const puerto = server.address().port;
+      impresoraRepo.create({
+        nombre: 'Termica Mostrador', rol: 'ticket', lenguaje: 'ESC_POS', driver: 'tcp_ip',
+        destino: `127.0.0.1:${puerto}`, puerto, es_default: 1, activa: 1,
+      });
+
+      const imp = await posSvc.imprimirTicketPos(venta.venta_id, { abrir_cajon: true });
+      assert.equal(imp.modo, 'termica');
+      await esperarHasta(() => Buffer.concat(recibidos).toString('latin1').includes('TOTAL'));
+      const bytes1 = Buffer.concat(recibidos);
+      assert.ok(bytes1.includes(0x1b) && bytes1.includes(0x70), 'el trabajo trae el pulso de cajón ESC p');
+
+      const antes = Buffer.concat(recibidos).length;
+      const cajon = await posSvc.abrirCajonPos({});
+      assert.equal(cajon.modo, 'termica');
+      await esperarHasta(() => Buffer.concat(recibidos).length > antes);
+      const bytes2 = Buffer.concat(recibidos).subarray(antes);
+      assert.ok(bytes2.includes(0x1b) && bytes2.includes(0x70), 'el comando suelto abre el cajón');
+    } finally {
+      server.close();
+    }
   });
 });

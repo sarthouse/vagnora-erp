@@ -1,7 +1,7 @@
 import { api, toast } from '../../../lib/api.js';
 import { openPdfFromGetEndpoint } from '../../../lib/printClient.js';
 import { esc, fmtMoney } from '../../../lib/format.js';
-import { renderDataTable, showFormModal } from '../../../lib/engine/index.js';
+import { renderDataTable, showFormModal, createModal, showConfirmModal } from '../../../lib/engine/index.js';
 import { registerViewShortcuts } from '../../../lib/shortcuts.js';
 import { ESTADOS_CAJA_SESION, CARACTERES_DOCUMENTO, TIPOS_CUENTA_TESORERIA } from '../../../lib/ssotConstants.js';
 import { mountBarcodeInput, watchHidBarcodeScanner } from '../../../lib/barcodeScanner.js';
@@ -27,6 +27,10 @@ export async function renderPosView() {
     emitirAfip: false,
     cuentaId: null,
     metodo: 'Efectivo',
+    pagos: [{ metodo: 'Efectivo', cuentaId: null, monto: '' }],
+    permitirFiado: false,
+    imprimirAuto: false,
+    impresoraTicketId: '',
     montoRecibido: '',
     ultimaVenta: null,
     showHistorial: false,
@@ -54,6 +58,25 @@ export async function renderPosView() {
     if (ctx?.metodos_pago?.length && !ctx.metodos_pago.some(m => m.nombre === state.metodo)) {
       state.metodo = ctx.metodos_pago[0].nombre;
     }
+    if (!state.pagos?.length) state.pagos = [{ metodo: state.metodo, cuentaId: state.cuentaId, monto: '' }];
+    if (!state.pagos[0].cuentaId && state.cuentaId) state.pagos[0].cuentaId = state.cuentaId;
+    if (!state.pagos[0].metodo) state.pagos[0].metodo = state.metodo;
+    if (!state.impresoraTicketId && ctx?.impresoras_ticket?.length) {
+      state.impresoraTicketId = ctx.impresoras_ticket[0].id;
+    }
+  };
+
+  const imprimirTicket = async (ventaId) => {
+    const res = await api(`/api/pos/ventas/${ventaId}/imprimir`, {
+      method: 'POST',
+      body: { impresora_id: state.impresoraTicketId || null, abrir_cajon: true },
+    });
+    if (res?.modo === 'termica') {
+      toast('Ticket impreso en la térmica', 'ok');
+      return res;
+    }
+    await openTicketPdf(ventaId);
+    return res;
   };
 
   const loadProductos = async (q = '') => {
@@ -75,22 +98,92 @@ export async function renderPosView() {
     return round2(total);
   };
 
-  const addToCart = (prod) => {
-    const existing = state.cart.find(c => Number(c.producto_id) === Number(prod.id));
+  const addToCart = (prod, opts = {}) => {
+    const serialCodigo = opts.serial ? String(opts.serial).trim().toUpperCase() : '';
+    const loteSel = opts.lote || (Array.isArray(prod.lotes) && prod.lotes.length === 1 ? prod.lotes[0] : null);
+    const loteId = loteSel?.lote_id ?? null;
+    const loteTxt = String(loteSel?.lote || '');
+    const existing = state.cart.find(c => Number(c.producto_id) === Number(prod.id)
+      && Number(c.lote_id || 0) === Number(loteId || 0)
+      && String(c.lote || '') === loteTxt);
     if (existing) {
-      existing.cantidad = round2(existing.cantidad + 1);
+      existing.seriales = Array.isArray(existing.seriales) ? existing.seriales : [];
+      if (serialCodigo) {
+        if (!existing.seriales.includes(serialCodigo)) existing.seriales.push(serialCodigo);
+        existing.cantidad = existing.seriales.length;
+      } else {
+        existing.cantidad = round2(existing.cantidad + 1);
+        if (existing.requiere_serial) toast(`Cargá la serie de "${existing.nombre}" escaneándola o desde el carrito.`, 'warn');
+      }
     } else {
       state.cart.push({
         producto_id: prod.id,
         nombre: prod.nombre,
         sku: prod.sku || prod.codigo_barras || '',
-        cantidad: 1,
+        udm: prod.udm || 'unidades',
+        cantidad: serialCodigo ? 1 : 1,
         precio_unitario: Number(prod.precio_unitario || 0),
         descuento_pct: 0,
         alicuota_iva: Number(prod.alicuota_iva ?? 21),
+        requiere_lote: Number(prod.requiere_lote || 0) === 1,
+        requiere_serial: Number(prod.requiere_serial || 0) === 1,
+        stock_disponible: prod.stock_disponible !== undefined ? Number(prod.stock_disponible) : null,
+        lotes: Array.isArray(prod.lotes) ? prod.lotes : [],
+        lote_id: loteId,
+        lote: loteTxt,
+        fecha_vencimiento: String(loteSel?.fecha_vencimiento || ''),
+        seriales: serialCodigo ? [serialCodigo] : [],
       });
+      if (Number(prod.requiere_serial || 0) === 1 && !serialCodigo) {
+        toast(`Cargá la serie de "${prod.nombre}" escaneándola o desde el carrito.`, 'warn');
+      }
     }
     render();
+  };
+
+  const agregarPorCodigo = async (codigo) => {
+    const cod = String(codigo || '').trim();
+    if (!cod) return false;
+    try {
+      const ser = await api(`/api/pos/serial?codigo=${encodeURIComponent(cod)}`);
+      if (ser?.producto_id) {
+        if (!['en_stock', 'devuelto'].includes(String(ser.estado || ''))) {
+          toast(`La serie ${ser.codigo} no está disponible (${ser.estado || 'sin estado'}).`, 'warn');
+          return true;
+        }
+        let prod = state.productos.find(p => Number(p.id) === Number(ser.producto_id));
+        if (!prod) {
+          const list = await loadProductos(ser.codigo_barras || ser.sku || cod);
+          prod = list.find(p => Number(p.id) === Number(ser.producto_id)) || state.productos.find(p => Number(p.id) === Number(ser.producto_id));
+        }
+        if (!prod) {
+          prod = {
+            id: ser.producto_id,
+            nombre: ser.producto_nombre || ser.sku || `Producto #${ser.producto_id}`,
+            sku: ser.sku || '',
+            codigo_barras: ser.codigo_barras || '',
+            precio_unitario: Number(ser.precio || 0),
+            alicuota_iva: 21,
+            requiere_serial: 1,
+            requiere_lote: ser.lote_id ? 1 : 0,
+            lotes: ser.lote_id ? [{ lote_id: ser.lote_id, lote: ser.lote || '', fecha_vencimiento: ser.fecha_vencimiento || '' }] : [],
+          };
+        }
+        addToCart(prod, {
+          serial: ser.codigo || cod,
+          lote: ser.lote_id ? { lote_id: ser.lote_id, lote: ser.lote || '', fecha_vencimiento: ser.fecha_vencimiento || '' } : null,
+        });
+        toast(`Serie agregada: ${ser.codigo || cod}`, 'ok');
+        return true;
+      }
+    } catch { /* no es una serie: sigue como código de producto */ }
+    const list = await loadProductos(cod);
+    if (list.length === 1 || list.some(p => p.exact_match)) {
+      const prod = list.find(p => p.exact_match) || list[0];
+      addToCart(prod);
+      return true;
+    }
+    return false;
   };
 
   const openTicketPdf = async (ventaId) => {
@@ -131,39 +224,241 @@ export async function renderPosView() {
     });
   };
 
+  const DENOMINACIONES_AR = [20000, 10000, 5000, 2000, 1000, 500, 200, 100, 50, 25, 10, 5, 1];
+
   const handleCerrarCajaModal = async () => {
     const ses = state.contexto?.sesion;
     if (!ses) return;
-    await showFormModal({
+    const esperado = Number(ses.saldo_esperado_efectivo || 0);
+    createModal({
       title: `Cerrar Caja POS — Sesión #${ses.id}`,
-      fields: [
-        {
-          name: 'saldo_contado_efectivo',
-          label: `Efectivo contado (Esperado: ${fmtMoney(ses.saldo_esperado_efectivo)})`,
-          type: 'number',
-          required: true,
-          min: 0,
-          step: '0.01',
-        },
-        { name: 'observaciones', label: 'Observaciones de cierre', type: 'textarea', full: true },
-      ],
-      initialState: {
-        saldo_contado_efectivo: Number(ses.saldo_esperado_efectivo || 0).toFixed(2),
-        observaciones: '',
+      size: 'md',
+      bodyHtml: `
+        <p class="muted">Contá el efectivo por denominación. Esperado en caja: <strong>${fmtMoney(esperado)}</strong></p>
+        <div class="pos-arqueo-grid">
+          ${DENOMINACIONES_AR.map(d => `
+            <label><span>${fmtMoney(d)}</span><input type="number" min="0" step="1" data-arqueo-cant="${d}" value="" placeholder="0" /></label>
+          `).join('')}
+        </div>
+        <div class="pos-arqueo-total">
+          <span>Contado: <strong data-arqueo-total>${fmtMoney(0)}</strong></span>
+          <span>Diferencia: <strong data-arqueo-diff>${fmtMoney(-esperado)}</strong></span>
+        </div>
+        <label class="ve-field-full"><span>Observaciones de cierre</span><textarea data-arqueo-obs rows="2"></textarea></label>
+      `,
+      footerHtml: `
+        <button type="button" class="btn" data-close-modal>Cancelar</button>
+        <button type="button" class="btn btn-danger" data-arqueo-confirmar>Cerrar y Arquear Caja</button>
+      `,
+      onMount: (backdrop, cleanup) => {
+        const recalcular = () => {
+          let total = 0;
+          backdrop.querySelectorAll('[data-arqueo-cant]').forEach(inp => {
+            total += Number(inp.dataset.arqueoCant || 0) * Math.max(0, Number(inp.value || 0));
+          });
+          const totalEl = backdrop.querySelector('[data-arqueo-total]');
+          const diffEl = backdrop.querySelector('[data-arqueo-diff]');
+          if (totalEl) totalEl.textContent = fmtMoney(total);
+          if (diffEl) diffEl.textContent = fmtMoney(round2(total - esperado));
+          return round2(total);
+        };
+        backdrop.querySelectorAll('[data-arqueo-cant]').forEach(inp => inp.addEventListener('input', recalcular));
+        backdrop.querySelector('[data-arqueo-confirmar]')?.addEventListener('click', async () => {
+          const contado = recalcular();
+          const arqueo = [...backdrop.querySelectorAll('[data-arqueo-cant]')]
+            .map(inp => ({ denominacion: Number(inp.dataset.arqueoCant), cantidad: Math.max(0, Math.floor(Number(inp.value || 0))) }))
+            .filter(d => d.cantidad > 0);
+          try {
+            const res = await api(`/api/pos/sesiones/${ses.id}/cerrar`, {
+              method: 'POST',
+              body: {
+                saldo_contado_efectivo: contado,
+                arqueo,
+                observaciones: String(backdrop.querySelector('[data-arqueo-obs]')?.value || ''),
+              },
+            });
+            const diff = Number(res?.sesion?.diferencia_arqueo || 0);
+            toast(
+              diff === 0
+                ? 'Caja cerrada sin diferencias de arqueo'
+                : `Caja cerrada. Diferencia de arqueo: ${fmtMoney(diff)}`,
+              diff === 0 ? 'ok' : 'warn',
+            );
+            cleanup();
+            state.cart = [];
+            await loadContext();
+            render();
+          } catch (err) {
+            toast(err.message, 'error');
+          }
+        });
+        backdrop.querySelector('[data-arqueo-cant]')?.focus();
       },
-      submitText: 'Cerrar y Arquear Caja',
-      onSubmit: async (data) => {
-        const res = await api(`/api/pos/sesiones/${ses.id}/cerrar`, { method: 'POST', body: data });
-        const diff = Number(res?.sesion?.diferencia_arqueo || 0);
-        toast(
-          diff === 0
-            ? 'Caja cerrada sin diferencias de arqueo'
-            : `Caja cerrada. Diferencia de arqueo: ${fmtMoney(diff)}`,
-          diff === 0 ? 'ok' : 'warn',
-        );
-        state.cart = [];
-        await loadContext();
-        render();
+    });
+  };
+
+  const abrirModalNotaCredito = async (row) => {
+    const ses = state.contexto?.sesion;
+    let detalle = null;
+    try {
+      detalle = await api(`/api/ventas/${row.venta_id}`);
+    } catch (err) {
+      toast(err.message, 'error');
+      return;
+    }
+    const lineasOrig = detalle?.lineas || [];
+    const metodos = (state.contexto?.metodos_pago || []).map(m => m.nombre);
+    const metodoOptsNc = (metodos.length ? metodos : ['Efectivo', 'Transferencia']).map(m =>
+      `<option value="${esc(m)}" ${m === 'Efectivo' ? 'selected' : ''}>${esc(m)}</option>`,
+    ).join('');
+    createModal({
+      title: `Nota de crédito — Venta ${row.numero || `#${row.venta_id}`}`,
+      size: 'lg',
+      bodyHtml: `
+        <p class="muted">Devolución de mercadería. La cantidad vuelve al stock de la ubicación de la venta.</p>
+        <div class="pos-nc-lines">
+          ${lineasOrig.map(l => `
+            <div class="pos-nc-line">
+              <span class="pos-nc-desc">${esc(l.descripcion || l.producto_nombre || 'Ítem')}</span>
+              <span class="muted">Vendidas: ${esc(l.cantidad)} · ${fmtMoney(l.precio_unitario)} c/u</span>
+              <label><span>Devolver</span><input type="number" min="0" step="0.01" value="${esc(l.cantidad)}" data-nc-cantidad="${esc(l.id)}" data-nc-producto="${esc(l.producto_id || '')}" data-nc-precio="${esc(l.precio_unitario || 0)}" data-nc-alicuota="${esc(l.alicuota_iva ?? 21)}" /></label>
+            </div>
+          `).join('') || '<p class="muted">La venta no tiene líneas.</p>'}
+        </div>
+        <div class="pos-pay-grid">
+          <label><span>Devolución de dinero ($)</span><input type="number" id="pos-nc-dev" min="0" step="0.01" value="${Number(row.total || 0).toFixed(2)}" /></label>
+          <label><span>Medio de devolución</span><select id="pos-nc-metodo">${metodoOptsNc}</select></label>
+        </div>
+        <p class="muted">Poner 0 en la devolución deja el importe como saldo a favor del cliente.</p>
+      `,
+      footerHtml: `
+        <button type="button" class="btn" data-close-modal>Cancelar</button>
+        <button type="button" class="btn btn-primary" data-nc-confirmar>Emitir nota de crédito</button>
+      `,
+      onMount: (backdrop, cleanup) => {
+        backdrop.querySelector('[data-nc-confirmar]')?.addEventListener('click', async () => {
+          const lineas = [...backdrop.querySelectorAll('[data-nc-cantidad]')]
+            .map(inp => ({
+              id: Number(inp.dataset.ncCantidad),
+              producto_id: Number(inp.dataset.ncProducto) || null,
+              cantidad: Number(inp.value || 0),
+              precio_unitario: Number(inp.dataset.ncPrecio || 0),
+              alicuota_iva: Number(inp.dataset.ncAlicuota ?? 21),
+            }))
+            .filter(l => l.cantidad > 0);
+          if (!lineas.length) { toast('Cargá al menos una cantidad a devolver mayor a 0.', 'warn'); return; }
+          try {
+            const res = await api(`/api/pos/ventas/${row.venta_id}/nota-credito`, {
+              method: 'POST',
+              body: {
+                lineas,
+                monto_devolucion: Number(backdrop.querySelector('#pos-nc-dev')?.value || 0),
+                metodo: backdrop.querySelector('#pos-nc-metodo')?.value || 'Efectivo',
+              },
+            });
+            toast(`Nota de crédito ${res.nc?.numero || `#${res.nc_id}`} emitida. Devolución: ${fmtMoney(res.monto_devolucion || 0)}`, 'ok');
+            cleanup();
+            await loadContext();
+            await loadProductos('');
+            render();
+          } catch (err) {
+            toast(err.message, 'error');
+          }
+        });
+      },
+    });
+    void ses;
+  };
+
+  const handleTicketsModal = async () => {
+    const ses = state.contexto?.sesion;
+    if (!ses) return;
+    let ventas = [];
+    try {
+      ventas = await api(`/api/pos/sesiones/${ses.id}/ventas`);
+    } catch (err) {
+      toast(err.message, 'error');
+      return;
+    }
+    createModal({
+      title: `Tickets de la sesión #${ses.id}`,
+      size: 'lg',
+      bodyHtml: ventas?.length ? '<div id="pos-tickets-host"></div>' : '<p class="muted">Esta sesión todavía no tiene ventas.</p>',
+      footerHtml: '<button type="button" class="btn" data-close-modal>Cerrar</button>',
+      onMount: (backdrop, cleanup) => {
+        const host = backdrop.querySelector('#pos-tickets-host');
+        if (host) {
+          renderDataTable(host, {
+            rows: ventas || [],
+            emptyText: 'Esta sesión todavía no tiene ventas.',
+            columns: [
+              {
+                label: 'Ticket',
+                render: v => `<strong>${esc(v.numero || `#${v.venta_id}`)}</strong><div class="muted">${esc(String(v.fecha || '').slice(0, 10))}</div>`,
+              },
+              {
+                label: 'Cliente',
+                render: v => `${esc(v.contacto_nombre || '-')}<div class="muted">${esc(v.metodo || '')}</div>`,
+              },
+              {
+                label: 'Monto',
+                align: 'right',
+                render: v => `${fmtMoney(v.total)}${Number(v.saldo_pendiente || 0) > 0.05 ? `<div class="muted">A cuenta: ${fmtMoney(v.saldo_pendiente)}</div>` : ''}`,
+              },
+              { label: 'Estado', render: v => esc(v.estado || '') },
+              {
+                label: 'Acciones',
+                render: v => {
+                  const anulada = v.estado === 'Anulada';
+                  const esNc = v.clase_documento === 'nota_credito';
+                  return `
+                    <span class="pos-ticket-actions">
+                      <button type="button" class="btn btn-sm" data-ticket-pdf="${esc(v.venta_id)}" title="Reimprimir ticket en PDF" aria-label="Reimprimir ticket en PDF">PDF</button>
+                      <button type="button" class="btn btn-sm" data-ticket-termica="${esc(v.venta_id)}" title="Imprimir en térmica" aria-label="Imprimir en térmica">Térmica</button>
+                      <button type="button" class="btn btn-sm" data-ticket-nc="${esc(v.venta_id)}" ${anulada || esNc ? 'disabled' : ''} title="Nota de crédito por devolución" aria-label="Nota de crédito por devolución">Nota de crédito</button>
+                      <button type="button" class="btn btn-sm btn-danger" data-ticket-anular="${esc(v.venta_id)}" ${anulada ? 'disabled' : ''} title="Anular venta" aria-label="Anular venta">Anular</button>
+                    </span>
+                  `;
+                },
+              },
+            ],
+          });
+        }
+        const porId = new Map((ventas || []).map(v => [Number(v.venta_id), v]));
+        backdrop.querySelectorAll('[data-ticket-pdf]').forEach(btn => {
+          btn.addEventListener('click', () => openTicketPdf(Number(btn.dataset.ticketPdf)));
+        });
+        backdrop.querySelectorAll('[data-ticket-termica]').forEach(btn => {
+          btn.addEventListener('click', async () => {
+            try { await imprimirTicket(Number(btn.dataset.ticketTermica)); } catch (err) { toast(err.message, 'error'); }
+          });
+        });
+        backdrop.querySelectorAll('[data-ticket-nc]').forEach(btn => {
+          btn.addEventListener('click', () => {
+            const row = porId.get(Number(btn.dataset.ticketNc));
+            if (row) abrirModalNotaCredito(row);
+          });
+        });
+        backdrop.querySelectorAll('[data-ticket-anular]').forEach(btn => {
+          btn.addEventListener('click', async () => {
+            const row = porId.get(Number(btn.dataset.ticketAnular));
+            const ok = await showConfirmModal(
+              `¿Anular la venta ${row?.numero || `#${btn.dataset.ticketAnular}`}? La mercadería vuelve al stock y el cobro se anula.`,
+              { title: 'Anular venta POS', confirmText: 'Anular venta' },
+            );
+            if (!ok) return;
+            try {
+              await api(`/api/pos/ventas/${btn.dataset.ticketAnular}/anular`, { method: 'POST', body: {} });
+              toast('Venta anulada. El stock volvió a la ubicación de la caja.', 'ok');
+              cleanup();
+              await loadContext();
+              await loadProductos('');
+              render();
+            } catch (err) {
+              toast(err.message, 'error');
+            }
+          });
+        });
       },
     });
   };
@@ -177,11 +472,65 @@ export async function renderPosView() {
       toast('Agregá al menos un producto al carrito.', 'warn');
       return;
     }
+    for (const item of state.cart) {
+      if (item.requiere_lote && !item.lote_id && !String(item.lote || '').trim()) {
+        toast(`Elegí el lote de "${item.nombre}" antes de cobrar.`, 'warn');
+        return;
+      }
+      if (item.requiere_serial) {
+        const cant = Math.round(Number(item.cantidad || 0));
+        const cargadas = Array.isArray(item.seriales) ? item.seriales.length : 0;
+        if (!cargadas || cargadas !== cant) {
+          toast(`Cargá las series de "${item.nombre}" (${cargadas} de ${cant}). Escaneá cada serie o cargála en el carrito.`, 'warn');
+          return;
+        }
+      }
+    }
     const total = calcCartTotals();
-    const recibido = state.montoRecibido !== '' ? Number(state.montoRecibido) : total;
-    if (state.metodo.toLowerCase() === 'efectivo' && recibido < total) {
-      toast(`El monto recibido (${fmtMoney(recibido)}) es menor al total (${fmtMoney(total)}).`, 'warn');
-      return;
+    const unicoEfectivo = state.pagos.length === 1 && String(state.pagos[0].metodo || '').toLowerCase() === 'efectivo' && !state.permitirFiado;
+    let pagosPayload;
+    if (unicoEfectivo) {
+      const montoFila = state.pagos[0].monto === '' || state.pagos[0].monto === null || state.pagos[0].monto === undefined ? null : Number(state.pagos[0].monto);
+      if (montoFila !== null && montoFila < total - 0.05 && state.montoRecibido === '') {
+        toast(`Faltan ${fmtMoney(round2(total - montoFila))} para completar el total.`, 'warn');
+        return;
+      }
+      const recibido = state.montoRecibido !== '' ? Number(state.montoRecibido) : total;
+      if (recibido < total) {
+        toast(`El monto recibido (${fmtMoney(recibido)}) es menor al total (${fmtMoney(total)}).`, 'warn');
+        return;
+      }
+      pagosPayload = [{ cuenta_id: state.pagos[0].cuentaId || state.cuentaId || state.contexto.sesion.cuenta_id, metodo: state.pagos[0].metodo, monto: total }];
+    } else {
+      const filas = state.pagos.map(p => ({
+        cuenta_id: p.cuentaId || state.cuentaId || state.contexto.sesion.cuenta_id,
+        metodo: String(p.metodo || 'Efectivo'),
+        monto: (p.monto === '' || p.monto === null || p.monto === undefined) ? null : round2(Number(p.monto)),
+      }));
+      const vacias = filas.filter(f => f.monto === null);
+      const sumaExplicit = round2(filas.reduce((s, f) => s + (f.monto || 0), 0));
+      if (vacias.length > 1) {
+        toast('Cargá el monto de cada medio de pago o dejá vacío solo el que completa el resto.', 'warn');
+        return;
+      }
+      if (vacias.length === 1) vacias[0].monto = round2(total - sumaExplicit);
+      pagosPayload = filas.filter(f => (f.monto || 0) > 0);
+      const sumaPagos = round2(pagosPayload.reduce((s, f) => s + f.monto, 0));
+      if (sumaPagos > total + 0.05) {
+        toast(`Los pagos (${fmtMoney(sumaPagos)}) superan el total (${fmtMoney(total)}).`, 'warn');
+        return;
+      }
+      if (sumaPagos < total - 0.05) {
+        if (!state.permitirFiado) {
+          toast(`Faltan ${fmtMoney(round2(total - sumaPagos))} para completar el total.`, 'warn');
+          return;
+        }
+        const cfId = state.contexto?.consumidor_final?.id;
+        if (!state.contactoId || Number(state.contactoId) === Number(cfId)) {
+          toast('Para vender a cuenta corriente elegí un cliente identificado.', 'warn');
+          return;
+        }
+      }
     }
 
     try {
@@ -193,24 +542,39 @@ export async function renderPosView() {
           caracter: state.caracter,
           tipo_comprobante: state.tipoComprobante,
           emitir_afip: state.emitirAfip,
-          lineas: state.cart,
-          pagos: [{
-            cuenta_id: state.cuentaId || state.contexto.sesion.cuenta_id,
-            metodo: state.metodo,
-            monto: total,
-          }],
+          permitir_fiado: state.permitirFiado,
+          lineas: state.cart.map(item => ({
+            producto_id: item.producto_id,
+            cantidad: item.cantidad,
+            precio_unitario: item.precio_unitario,
+            descuento_pct: item.descuento_pct || 0,
+            alicuota_iva: item.alicuota_iva,
+            udm: item.udm || 'unidades',
+            lote_id: item.lote_id || null,
+            lote: String(item.lote || '').trim(),
+            fecha_vencimiento: String(item.fecha_vencimiento || '').trim(),
+            seriales: Array.isArray(item.seriales) ? item.seriales : [],
+          })),
+          pagos: pagosPayload,
         },
       });
       state.ultimaVenta = res.venta;
       state.cart = [];
       state.montoRecibido = '';
+      state.permitirFiado = false;
+      state.pagos = [{ metodo: state.pagos[0]?.metodo || state.metodo, cuentaId: state.pagos[0]?.cuentaId || state.cuentaId, monto: '' }];
       state.searchText = '';
       await loadContext();
       await loadProductos('');
       if (res.afip_error) {
         toast(`Venta #${res.venta?.numero || res.venta_id} cobrada, pero falló AFIP: ${res.afip_error}`, 'warn');
+      } else if (Number(res.saldo_pendiente || 0) > 0.05) {
+        toast(`Venta ${res.venta?.numero || `#${res.venta_id}`} por ${fmtMoney(total)}. Queda a cuenta: ${fmtMoney(res.saldo_pendiente)}`, 'ok');
       } else {
         toast(`Venta ${res.venta?.numero || `#${res.venta_id}`} cobrada por ${fmtMoney(total)}`, 'ok');
+      }
+      if (state.imprimirAuto && res.venta_id) {
+        try { await imprimirTicket(res.venta_id); } catch (err) { toast(err.message, 'error'); }
       }
       render();
       document.getElementById('pos-search-input')?.focus();
@@ -242,7 +606,10 @@ export async function renderPosView() {
     const ses = ctx?.sesion || null;
     const total = calcCartTotals();
     const recibidoNum = state.montoRecibido !== '' ? Number(state.montoRecibido) : total;
-    const vuelto = state.metodo.toLowerCase() === 'efectivo' ? Math.max(0, round2(recibidoNum - total)) : 0;
+    const primerMetodo = state.pagos?.[0]?.metodo || state.metodo;
+    const vuelto = String(primerMetodo).toLowerCase() === 'efectivo' && state.pagos.length === 1 && !state.permitirFiado
+      ? Math.max(0, round2(recibidoNum - total))
+      : 0;
 
     if (!ses) {
       const cuentasOpts = (ctx?.cuentas || []).map(c => `<option value="${esc(c.id)}" ${Number(c.id) === Number(state.cuentaId) ? 'selected' : ''}>${esc(c.nombre)} (${esc(c.tipo)})</option>`).join('');
@@ -308,13 +675,22 @@ export async function renderPosView() {
     const clienteOpts = (state.clientes || []).map(c =>
       `<option value="${esc(c.id)}" ${Number(c.id) === Number(state.contactoId) ? 'selected' : ''}>${esc(c.nombre)}</option>`,
     ).join('');
-    const metodoOpts = (ctx?.metodos_pago || []).length
-      ? ctx.metodos_pago.map(m => `<option value="${esc(m.nombre)}" ${m.nombre === state.metodo ? 'selected' : ''}>${esc(m.nombre)}</option>`).join('')
-      : ['Efectivo', 'Transferencia', 'Tarjeta Débito', 'Tarjeta Crédito', 'Mercado Pago'].map(m =>
-        `<option value="${esc(m)}" ${m === state.metodo ? 'selected' : ''}>${esc(m)}</option>`,
-      ).join('');
-    const cuentaOpts = (ctx?.cuentas || []).map(c =>
-      `<option value="${esc(c.id)}" ${Number(c.id) === Number(state.cuentaId) ? 'selected' : ''}>${esc(c.nombre)}</option>`,
+    const metodosBase = (ctx?.metodos_pago || []).length
+      ? ctx.metodos_pago.map(m => m.nombre)
+      : ['Efectivo', 'Transferencia', 'Tarjeta Débito', 'Tarjeta Crédito', 'Mercado Pago'];
+    const metodoOptsFor = (sel) => metodosBase.map(m =>
+      `<option value="${esc(m)}" ${m === sel ? 'selected' : ''}>${esc(m)}</option>`,
+    ).join('');
+    const cuentaOptsFor = (sel) => (ctx?.cuentas || []).map(c =>
+      `<option value="${esc(c.id)}" ${Number(c.id) === Number(sel) ? 'selected' : ''}>${esc(c.nombre)}</option>`,
+    ).join('');
+    if (!state.pagos?.length) state.pagos = [{ metodo: state.metodo, cuentaId: state.cuentaId, monto: '' }];
+    const unicoEfectivo = state.pagos.length === 1 && String(state.pagos[0].metodo || '').toLowerCase() === 'efectivo' && !state.permitirFiado;
+    const sumaPagos = round2(state.pagos.reduce((s, p) => s + ((p.monto === '' || p.monto === null || p.monto === undefined) ? 0 : Number(p.monto || 0)), 0));
+    const quedaCuenta = state.permitirFiado ? Math.max(0, round2(total - sumaPagos)) : Math.max(0, round2(total - sumaPagos));
+    const impresorasTicket = ctx?.impresoras_ticket || [];
+    const impresoraOpts = impresorasTicket.map(i =>
+      `<option value="${esc(i.id)}" ${Number(i.id) === Number(state.impresoraTicketId) ? 'selected' : ''}>${esc(i.nombre)}</option>`,
     ).join('');
 
     const prodCardsHtml = state.productos.length
@@ -324,6 +700,7 @@ export async function renderPosView() {
             <div class="pos-prod-meta">
               <span>${esc(p.codigo_barras || p.sku || `ID ${p.id}`)}</span>
               <span>Stock: ${esc(p.stock_disponible)}</span>
+              ${Number(p.requiere_serial || 0) === 1 ? '<span>Con serie</span>' : (Number(p.requiere_lote || 0) === 1 ? '<span>Con lote</span>' : '')}
             </div>
             <div class="pos-prod-price">${fmtMoney(p.precio_unitario)}</div>
           </button>
@@ -336,6 +713,33 @@ export async function renderPosView() {
             <div class="pos-cart-info">
               <div class="pos-cart-name">${esc(item.nombre)}</div>
               <div class="pos-cart-sku muted">${esc(item.sku)} · ${fmtMoney(item.precio_unitario)} c/u</div>
+              ${item.stock_disponible !== null && item.stock_disponible !== undefined && Number(item.cantidad || 0) > Number(item.stock_disponible) ? `<div class="pos-cart-stock-warn">Sin stock suficiente: disponible ${esc(item.stock_disponible)}</div>` : ''}
+              ${item.requiere_lote ? `
+                <div class="pos-cart-lote">
+                  ${Array.isArray(item.lotes) && item.lotes.length ? `
+                    <label><span>Lote</span>
+                      <select data-cart-lote="${idx}">
+                        <option value="">Elegir lote</option>
+                        ${item.lotes.map(l => `<option value="${esc(l.lote_id ?? l.lote)}" data-lote="${esc(l.lote || '')}" ${Number(item.lote_id || 0) === Number(l.lote_id || 0) && String(item.lote || '') === String(l.lote || '') ? 'selected' : ''}>${esc(l.lote || `Lote #${l.lote_id}`)} · disp ${esc(l.cantidad)}${l.fecha_vencimiento ? ` · vence ${esc(String(l.fecha_vencimiento).slice(0, 10))}` : ''}</option>`).join('')}
+                      </select>
+                    </label>
+                  ` : `
+                    <label><span>Lote</span><input type="text" data-cart-lote-text="${idx}" value="${esc(item.lote || '')}" placeholder="Lote" /></label>
+                  `}
+                </div>
+              ` : ''}
+              ${item.requiere_serial ? `
+                <div class="pos-cart-seriales">
+                  <span class="muted">Series: ${(item.seriales || []).length}/${esc(Math.round(Number(item.cantidad || 0)))}</span>
+                  ${(item.seriales || []).map((cod, si) => `
+                    <span class="pos-serie-chip"><code>${esc(cod)}</code><button type="button" data-cart-serie-del="${idx}:${si}" title="Quitar serie" aria-label="Quitar serie ${esc(cod)}">×</button></span>
+                  `).join('')}
+                  <span class="pos-serie-add">
+                    <input type="text" placeholder="Serie" data-cart-serie-input="${idx}" />
+                    <button type="button" class="btn btn-sm" data-cart-serie-add="${idx}">Agregar</button>
+                  </span>
+                </div>
+              ` : ''}
             </div>
             <div class="pos-cart-controls">
               <button type="button" class="btn btn-sm" data-cart-dec="${idx}">−</button>
@@ -360,6 +764,8 @@ export async function renderPosView() {
         </div>
         <div class="actions">
           ${state.ultimaVenta ? `<button type="button" class="btn" id="pos-btn-print-last" data-shortcut="f10">Imprimir Último Ticket (F10)</button>` : ''}
+          <button type="button" class="btn" id="pos-btn-tickets">Tickets de la sesión</button>
+          ${impresorasTicket.length ? `<button type="button" class="btn" id="pos-btn-cajon">Abrir cajón</button>` : ''}
           <button type="button" class="btn" id="pos-btn-mov" data-shortcut="f4">Ingreso / Retiro (F4)</button>
           <button type="button" class="btn" id="pos-btn-hist">${state.showHistorial ? 'Volver al POS' : 'Sesiones'}</button>
           <button type="button" class="btn btn-danger" id="pos-btn-cerrar" data-shortcut="f12">Cerrar Caja (F12)</button>
@@ -408,18 +814,47 @@ export async function renderPosView() {
                 <span>Total a Cobrar</span>
                 <strong class="pos-total-amount">${fmtMoney(total)}</strong>
               </div>
-              <div class="pos-pay-grid">
-                <label><span>Medio de Pago (F8)</span><select id="pos-metodo-select">${metodoOpts}</select></label>
-                <label><span>Cuenta Destino</span><select id="pos-cuenta-select">${cuentaOpts}</select></label>
-                <label>
-                  <span>Recibido ($) (Alt+R)</span>
-                  <input type="number" id="pos-recibido-input" data-shortcut="alt+r" step="0.01" min="0" placeholder="${total.toFixed(2)}" value="${esc(state.montoRecibido)}" />
-                </label>
-                <div class="pos-vuelto-box">
-                  <span class="muted">Vuelto</span>
-                  <strong>${fmtMoney(vuelto)}</strong>
+              <div class="pos-pagos">
+                ${state.pagos.map((pago, pi) => `
+                  <div class="pos-pago-row">
+                    <label><span>Medio de Pago${pi === 0 ? ' (F8)' : ''}</span><select data-pago-metodo="${pi}">${metodoOptsFor(pago.metodo)}</select></label>
+                    <label><span>Cuenta Destino</span><select data-pago-cuenta="${pi}">${cuentaOptsFor(pago.cuentaId || state.cuentaId)}</select></label>
+                    <label><span>Monto ($)</span><input type="number" data-pago-monto="${pi}" step="0.01" min="0" placeholder="Resto" value="${esc(pago.monto)}" /></label>
+                    ${state.pagos.length > 1 ? `<button type="button" class="btn btn-sm btn-danger" data-pago-del="${pi}" title="Quitar medio de pago" aria-label="Quitar medio de pago">×</button>` : ''}
+                  </div>
+                `).join('')}
+                <div class="pos-pagos-resumen">
+                  <button type="button" class="btn btn-sm" id="pos-btn-add-pago">+ Agregar medio de pago</button>
+                  <span class="muted" data-pagos-resumen>${unicoEfectivo
+                    ? `Pagado: ${fmtMoney(total)}`
+                    : (quedaCuenta > 0.05 ? `Falta: ${fmtMoney(quedaCuenta)}${state.permitirFiado ? ' · queda a cuenta del cliente' : ''}` : `Pagado: ${fmtMoney(sumaPagos)}`)}</span>
                 </div>
+                ${unicoEfectivo ? `
+                  <div class="pos-pay-grid">
+                    <label>
+                      <span>Recibido ($) (Alt+R)</span>
+                      <input type="number" id="pos-recibido-input" data-shortcut="alt+r" step="0.01" min="0" placeholder="${total.toFixed(2)}" value="${esc(state.montoRecibido)}" />
+                    </label>
+                    <div class="pos-vuelto-box">
+                      <span class="muted">Vuelto</span>
+                      <strong>${fmtMoney(vuelto)}</strong>
+                    </div>
+                  </div>
+                ` : ''}
               </div>
+              <label class="pos-afip-check">
+                <input type="checkbox" id="pos-fiado-check" ${state.permitirFiado ? 'checked' : ''} />
+                <span>Vender a cuenta corriente (el resto queda como saldo del cliente)</span>
+              </label>
+              ${impresorasTicket.length ? `
+                <div class="pos-pay-grid">
+                  <label><span>Impresora de ticket</span><select id="pos-impresora-select">${impresoraOpts}</select></label>
+                  <label class="pos-afip-check">
+                    <input type="checkbox" id="pos-print-auto-check" ${state.imprimirAuto ? 'checked' : ''} />
+                    <span>Imprimir ticket al cobrar</span>
+                  </label>
+                </div>
+              ` : ''}
               <label class="pos-afip-check">
                 <input type="checkbox" id="pos-afip-check" ${state.emitirAfip ? 'checked' : ''} />
                 <span>Emitir CAE AFIP automáticamente</span>
@@ -441,6 +876,13 @@ export async function renderPosView() {
     });
     document.getElementById('pos-btn-print-last')?.addEventListener('click', () => {
       if (state.ultimaVenta?.id) openTicketPdf(state.ultimaVenta.id);
+    });
+    document.getElementById('pos-btn-tickets')?.addEventListener('click', handleTicketsModal);
+    document.getElementById('pos-btn-cajon')?.addEventListener('click', async () => {
+      try {
+        const res = await api('/api/pos/caja/abrir-cajon', { method: 'POST', body: { impresora_id: state.impresoraTicketId || null } });
+        toast(res?.modo === 'termica' ? 'Cajón abierto' : 'No hay impresora térmica configurada para abrir el cajón', res?.modo === 'termica' ? 'ok' : 'warn');
+      } catch (err) { toast(err.message, 'error'); }
     });
 
     if (state.showHistorial) {
@@ -464,6 +906,7 @@ export async function renderPosView() {
                   <div class="pos-prod-meta">
                     <span>${esc(p.codigo_barras || p.sku || `ID ${p.id}`)}</span>
                     <span>Stock: ${esc(p.stock_disponible)}</span>
+                    ${Number(p.requiere_serial || 0) === 1 ? '<span>Con serie</span>' : (Number(p.requiere_lote || 0) === 1 ? '<span>Con lote</span>' : '')}
                   </div>
                   <div class="pos-prod-price">${fmtMoney(p.precio_unitario)}</div>
                 </button>
@@ -476,9 +919,8 @@ export async function renderPosView() {
 
     mountBarcodeInput(searchEl, {
       onScan: async (q) => {
-        const list = await loadProductos(q);
-        if (list.length === 1 || list.some(p => p.exact_match)) {
-          addToCart(list[0]);
+        const ok = await agregarPorCodigo(q);
+        if (ok) {
           state.searchText = '';
           await loadProductos('');
           render();
@@ -535,25 +977,132 @@ export async function renderPosView() {
       });
     });
 
+    appView.querySelectorAll('[data-cart-lote]').forEach(sel => {
+      sel.addEventListener('change', () => {
+        const idx = Number(sel.dataset.cartLote);
+        const item = state.cart[idx];
+        if (!item) return;
+        const opt = sel.options[sel.selectedIndex];
+        const lote = item.lotes?.find(l => String(l.lote_id ?? l.lote) === String(sel.value));
+        item.lote_id = lote?.lote_id ?? null;
+        item.lote = String(opt?.dataset?.lote || lote?.lote || '').trim();
+        item.fecha_vencimiento = String(lote?.fecha_vencimiento || '');
+        render();
+      });
+    });
+    appView.querySelectorAll('[data-cart-lote-text]').forEach(inp => {
+      inp.addEventListener('change', () => {
+        const item = state.cart[Number(inp.dataset.cartLoteText)];
+        if (!item) return;
+        item.lote_id = null;
+        item.lote = String(inp.value || '').trim();
+      });
+    });
+
+    const cargarSerieDesdeInput = (idx) => {
+      const item = state.cart[idx];
+      if (!item) return;
+      const inp = appView.querySelector(`[data-cart-serie-input="${idx}"]`);
+      const cod = String(inp?.value || '').trim().toUpperCase();
+      if (!cod) { toast('Cargá la serie antes de agregar.', 'warn'); return; }
+      item.seriales = Array.isArray(item.seriales) ? item.seriales : [];
+      if (item.seriales.includes(cod)) { toast(`La serie ${cod} ya está en el carrito.`, 'warn'); return; }
+      item.seriales.push(cod);
+      if (item.seriales.length > Number(item.cantidad || 0)) item.cantidad = item.seriales.length;
+      else item.cantidad = item.seriales.length;
+      render();
+      document.getElementById('pos-search-input')?.focus();
+    };
+    appView.querySelectorAll('[data-cart-serie-add]').forEach(btn => {
+      btn.addEventListener('click', () => cargarSerieDesdeInput(Number(btn.dataset.cartSerieAdd)));
+    });
+    appView.querySelectorAll('[data-cart-serie-input]').forEach(inp => {
+      inp.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter') { e.preventDefault(); cargarSerieDesdeInput(Number(inp.dataset.cartSerieInput)); }
+      });
+    });
+    appView.querySelectorAll('[data-cart-serie-del]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const [idxTxt, siTxt] = String(btn.dataset.cartSerieDel).split(':');
+        const item = state.cart[Number(idxTxt)];
+        if (!item || !Array.isArray(item.seriales)) return;
+        item.seriales.splice(Number(siTxt), 1);
+        item.cantidad = item.seriales.length;
+        render();
+      });
+    });
+
     document.getElementById('pos-cliente-select')?.addEventListener('change', (e) => {
       state.contactoId = Number(e.target.value);
+      const cfId = state.contexto?.consumidor_final?.id;
+      if (state.permitirFiado && (!state.contactoId || Number(state.contactoId) === Number(cfId))) {
+        state.permitirFiado = false;
+        render();
+      }
     });
     document.getElementById('pos-tipo-select')?.addEventListener('change', (e) => {
       state.tipoComprobante = e.target.value;
       state.caracter = e.target.value === 'FX' ? CARACTERES_DOCUMENTO.INTERNO : CARACTERES_DOCUMENTO.FISCAL;
     });
-    document.getElementById('pos-metodo-select')?.addEventListener('change', (e) => {
-      state.metodo = e.target.value;
+    const actualizarResumenPagos = () => {
+      const tot = calcCartTotals();
+      const suma = round2(state.pagos.reduce((s, p) => s + ((p.monto === '' || p.monto === null || p.monto === undefined) ? 0 : Number(p.monto || 0)), 0));
+      const falta = Math.max(0, round2(tot - suma));
+      const resumenEl = appView.querySelector('[data-pagos-resumen]');
+      if (resumenEl) resumenEl.textContent = falta > 0.05 ? `Falta: ${fmtMoney(falta)}${state.permitirFiado ? ' · queda a cuenta del cliente' : ''}` : `Pagado: ${fmtMoney(suma)}`;
+    };
+    appView.querySelectorAll('[data-pago-metodo]').forEach(sel => {
+      sel.addEventListener('change', () => {
+        const pi = Number(sel.dataset.pagoMetodo);
+        if (!state.pagos[pi]) return;
+        state.pagos[pi].metodo = sel.value;
+        if (pi === 0) state.metodo = sel.value;
+        render();
+      });
+    });
+    appView.querySelectorAll('[data-pago-cuenta]').forEach(sel => {
+      sel.addEventListener('change', () => {
+        const pi = Number(sel.dataset.pagoCuenta);
+        if (!state.pagos[pi]) return;
+        state.pagos[pi].cuentaId = Number(sel.value);
+        if (pi === 0) state.cuentaId = Number(sel.value);
+      });
+    });
+    appView.querySelectorAll('[data-pago-monto]').forEach(inp => {
+      inp.addEventListener('input', () => {
+        const pi = Number(inp.dataset.pagoMonto);
+        if (!state.pagos[pi]) return;
+        state.pagos[pi].monto = inp.value;
+        actualizarResumenPagos();
+      });
+    });
+    appView.querySelectorAll('[data-pago-del]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        state.pagos.splice(Number(btn.dataset.pagoDel), 1);
+        if (!state.pagos.length) state.pagos = [{ metodo: state.metodo, cuentaId: state.cuentaId, monto: '' }];
+        render();
+      });
+    });
+    document.getElementById('pos-btn-add-pago')?.addEventListener('click', () => {
+      const otroMetodo = metodosBase.find(m => m.toLowerCase() !== 'efectivo') || 'Transferencia';
+      state.pagos.push({ metodo: otroMetodo, cuentaId: state.cuentaId, monto: '' });
       render();
     });
-    document.getElementById('pos-cuenta-select')?.addEventListener('change', (e) => {
-      state.cuentaId = Number(e.target.value);
+    document.getElementById('pos-fiado-check')?.addEventListener('change', (e) => {
+      state.permitirFiado = e.target.checked;
+      render();
+    });
+    document.getElementById('pos-impresora-select')?.addEventListener('change', (e) => {
+      state.impresoraTicketId = e.target.value;
+    });
+    document.getElementById('pos-print-auto-check')?.addEventListener('change', (e) => {
+      state.imprimirAuto = e.target.checked;
     });
     document.getElementById('pos-recibido-input')?.addEventListener('input', (e) => {
       state.montoRecibido = e.target.value;
       const tot = calcCartTotals();
       const rec = e.target.value !== '' ? Number(e.target.value) : tot;
-      const v = state.metodo.toLowerCase() === 'efectivo' ? Math.max(0, round2(rec - tot)) : 0;
+      const v = String(state.pagos[0]?.metodo || state.metodo).toLowerCase() === 'efectivo' ? Math.max(0, round2(rec - tot)) : 0;
       const vueltoEl = appView.querySelector('.pos-vuelto-box strong');
       if (vueltoEl) vueltoEl.textContent = fmtMoney(v);
     });
@@ -593,10 +1142,11 @@ export async function renderPosView() {
   };
 
   const cycleMetodoPago = () => {
-    const sel = document.getElementById('pos-metodo-select');
+    const sel = appView.querySelector('[data-pago-metodo="0"]');
     if (!sel || !sel.options.length) return;
     const nextIdx = (sel.selectedIndex + 1) % sel.options.length;
     state.metodo = sel.options[nextIdx].value;
+    if (state.pagos[0]) state.pagos[0].metodo = state.metodo;
     render();
     toast(`Medio de pago: ${state.metodo}`, 'info');
   };
@@ -675,10 +1225,11 @@ export async function renderPosView() {
   const stopHidScanner = watchHidBarcodeScanner({
     onScan: async (code) => {
       if (!state.contexto?.sesion) return;
-      const list = await loadProductos(code);
-      if (list.length === 1 || list.some(p => p.exact_match)) {
-        addToCart(list[0]);
-        toast(`Escaneado: ${list[0].nombre}`, 'ok');
+      const antes = state.cart.reduce((s, i) => s + Number(i.cantidad || 0), 0);
+      const ok = await agregarPorCodigo(code);
+      if (ok) {
+        const despues = state.cart.reduce((s, i) => s + Number(i.cantidad || 0), 0);
+        if (despues > antes) toast('Agregado al carrito', 'ok');
       } else {
         toast(`Código no encontrado: ${code}`, 'warn');
       }

@@ -15,6 +15,8 @@ import { defaultProductoService } from '../../inventario/services/productoServic
 import { resolverPrecioLista } from '../../comercial/services/condicionesComercialesService.js';
 import { facturarTicket } from '../../ventas/services/ticketFacturacionService.js';
 import { calcularStockDisponibleProducto } from '../../inventario/services/productoService.js';
+import { getEmpresaConfig, convertUnitFromDb } from '../../base/services/configService.js';
+import { ROLES_IMPRESORA, LENGUAJES_IMPRESION, DRIVERS_IMPRESORA } from '../../../../public/lib/ssotConstants.js';
 
 function nowIso() {
   return new Date().toISOString();
@@ -34,11 +36,19 @@ export class PosService {
     listaPrecioRepo = new BaseRepository({ model: MODELS.listas_precios }),
     ubicacionRepo = new BaseRepository({ model: MODELS.ubicaciones }),
     puntoVentaRepo = new BaseRepository({ model: MODELS.puntos_venta }),
+    stockQuantRepo = new BaseRepository({ model: MODELS.stock_quants }),
+    serialRepo = new BaseRepository({ model: MODELS.stock_seriales }),
+    ventaRepo = new BaseRepository({ model: MODELS.ventas }),
+    cobroRepo = new BaseRepository({ model: MODELS.cobros }),
+    cobroLineaRepo = new BaseRepository({ model: MODELS.cobro_lineas }),
+    impresoraRepo = new BaseRepository({ model: MODELS.impresoras_config }),
     ventaSvc = defaultVentaService,
     cobrosSvc = defaultCobrosService,
     productoSvc = defaultProductoService,
     resolverPrecioListaFn = resolverPrecioLista,
     facturarTicketFn = facturarTicket,
+    empresaConfigFn = getEmpresaConfig,
+    spoolSvc = null,
   } = {}) {
     this.cajaSesionRepo = cajaSesionRepo;
     this.cajaMovRepo = cajaMovRepo;
@@ -48,6 +58,14 @@ export class PosService {
     this.listaPrecioRepo = listaPrecioRepo;
     this.ubicacionRepo = ubicacionRepo;
     this.puntoVentaRepo = puntoVentaRepo;
+    this.stockQuantRepo = stockQuantRepo;
+    this.serialRepo = serialRepo;
+    this.ventaRepo = ventaRepo;
+    this.cobroRepo = cobroRepo;
+    this.cobroLineaRepo = cobroLineaRepo;
+    this.impresoraRepo = impresoraRepo;
+    this.empresaConfigFn = empresaConfigFn;
+    this.spoolSvc = spoolSvc;
     this.ventaSvc = ventaSvc;
     this.cobrosSvc = cobrosSvc;
     this.productoSvc = productoSvc;
@@ -58,8 +76,7 @@ export class PosService {
   resolveConsumidorFinal() {
     const all = this.contactoRepo.query().where('es_cliente', 1).orderBy('id', 'ASC').all();
     const cf = all.find(c => /consumidor\s+final/i.test(c.nombre || ''))
-      || all.find(c => /consumidor[_\s]final/i.test(c.condicion_iva || ''))
-      || all[0];
+      || all.find(c => /consumidor[_\s]final/i.test(c.condicion_iva || ''));
     if (cf) return cf;
 
     const id = this.contactoRepo.create({
@@ -70,6 +87,49 @@ export class PosService {
       es_proveedor: 0,
     });
     return this.contactoRepo.findById(id);
+  }
+
+  async _spool() {
+    if (this.spoolSvc) return this.spoolSvc;
+    const mod = await import('../../etiquetas/services/printSpoolService.js');
+    this.spoolSvc = mod.defaultPrintSpoolService;
+    return this.spoolSvc;
+  }
+
+  _bloquearSinStock() {
+    try {
+      const emp = this.empresaConfigFn?.() || {};
+      const valor = emp.pos_bloquear_sin_stock;
+      return !(valor === 0 || valor === false || valor === '0');
+    } catch { return true; }
+  }
+
+  _sesionDeVenta(ventaId) {
+    const mov = this.cajaMovRepo.query()
+      .where('venta_id', Number(ventaId))
+      .where('tipo', 'venta')
+      .orderBy('id', 'ASC')
+      .get();
+    if (!mov) return { mov: null, sesion: null };
+    return { mov, sesion: this.cajaSesionRepo.findById(Number(mov.caja_sesion_id)) || null };
+  }
+
+  _recalcularEsperado(sesion) {
+    return round2(
+      round2(sesion.saldo_inicial)
+      + round2(sesion.total_cobrado_efectivo)
+      + round2(sesion.total_ingresos_manuales)
+      - round2(sesion.total_egresos_manuales),
+    );
+  }
+
+  listImpresorasTicket() {
+    return this.impresoraRepo.query()
+      .where('rol', ROLES_IMPRESORA.TICKET)
+      .where('activa', 1)
+      .orderBy('es_default', 'DESC')
+      .orderBy('id', 'ASC')
+      .all();
   }
 
   getSesionAbierta(usuarioId = null) {
@@ -135,6 +195,8 @@ export class PosService {
       ubicaciones,
       puntos_venta: puntosVenta,
       consumidor_final: consumidorFinal,
+      impresoras_ticket: this.listImpresorasTicket(),
+      pos_config: { bloquear_sin_stock: this._bloquearSinStock() },
     };
   }
 
@@ -229,9 +291,24 @@ export class PosService {
         + round2(sesion.total_ingresos_manuales)
         - round2(sesion.total_egresos_manuales),
       );
-      const contado = b.saldo_contado_efectivo !== undefined && b.saldo_contado_efectivo !== null
-        ? round2(b.saldo_contado_efectivo)
-        : esperado;
+      const arqueoCrudo = Array.isArray(b.arqueo) ? b.arqueo : (Array.isArray(b.denominaciones) ? b.denominaciones : null);
+      let arqueo = null;
+      let contadoDesdeArqueo = null;
+      if (arqueoCrudo) {
+        arqueo = arqueoCrudo
+          .map(d => ({
+            denominacion: round2(d.denominacion ?? d.valor ?? d.monto_unitario),
+            cantidad: Math.max(0, Math.floor(Number(d.cantidad || 0))),
+          }))
+          .filter(d => d.denominacion > 0 && d.cantidad > 0)
+          .map(d => ({ ...d, subtotal: round2(d.denominacion * d.cantidad) }));
+        contadoDesdeArqueo = round2(arqueo.reduce((s, d) => s + d.subtotal, 0));
+      }
+      const contado = contadoDesdeArqueo !== null
+        ? contadoDesdeArqueo
+        : (b.saldo_contado_efectivo !== undefined && b.saldo_contado_efectivo !== null
+          ? round2(b.saldo_contado_efectivo)
+          : esperado);
       const diferencia = round2(contado - esperado);
 
       this.cajaSesionRepo.update(sesion.id, {
@@ -240,6 +317,7 @@ export class PosService {
         saldo_esperado_efectivo: esperado,
         saldo_contado_efectivo: contado,
         diferencia_arqueo: diferencia,
+        arqueo_json: arqueo ? JSON.stringify(arqueo) : (sesion.arqueo_json || ''),
         observaciones: b.observaciones !== undefined ? String(b.observaciones || '').trim() : (sesion.observaciones || ''),
       }, user);
 
@@ -278,6 +356,26 @@ export class PosService {
         ? calcularStockDisponibleProducto(p.id, ubiId)
         : Number(p.stock_disponible ?? p.stock ?? 0);
 
+      const requiereLote = Number(p.requiere_lote || 0) === 1;
+      const requiereSerial = Number(p.requiere_serial || 0) === 1;
+      let lotes = [];
+      if (ubiId && (requiereLote || requiereSerial)) {
+        lotes = this.stockQuantRepo.query('sq')
+          .select('sq.lote_id', 'sq.lote', 'sq.cantidad', 'l.fecha_vencimiento')
+          .leftJoin('lotes', 'l', 'l.id', 'sq.lote_id')
+          .where('sq.producto_id', Number(p.id))
+          .where('sq.ubicacion_id', ubiId)
+          .where('sq.cantidad', '>', 0)
+          .orderBy('l.fecha_alta', 'ASC')
+          .orderBy('l.id', 'ASC')
+          .all()
+          .map(q => ({
+            lote_id: q.lote_id || null,
+            lote: q.lote || '',
+            cantidad: Number(q.cantidad || 0),
+            fecha_vencimiento: q.fecha_vencimiento || '',
+          }));
+      }
       return {
         id: p.id,
         plantilla_id: p.plantilla_id,
@@ -288,9 +386,24 @@ export class PosService {
         alicuota_iva: Number(p.alicuota_iva ?? 21),
         precio_unitario: round2(precioUnitario),
         stock_disponible: Number(stockDisp || 0),
+        requiere_lote: requiereLote ? 1 : 0,
+        requiere_serial: requiereSerial ? 1 : 0,
+        lotes,
         exact_match: exactMatches.length > 0,
       };
     });
+  }
+
+  buscarSerialPos(codigo) {
+    const cod = String(codigo || '').trim();
+    if (!cod) return null;
+    const buscar = (valor) => this.serialRepo.query('ss')
+      .select('ss.codigo', 'ss.producto_id', 'ss.lote_id', 'ss.estado', 'ss.ubicacion_id', 'l.codigo as lote', 'l.fecha_vencimiento', 'p.nombre as producto_nombre', 'p.sku', 'p.codigo_barras', 'p.precio')
+      .innerJoin('productos', 'p', 'p.id', 'ss.producto_id')
+      .leftJoin('lotes', 'l', 'l.id', 'ss.lote_id')
+      .where('ss.codigo', valor)
+      .get() || null;
+    return buscar(cod) || buscar(cod.toUpperCase());
   }
 
   async procesarVentaPos(b = {}, user = null) {
@@ -314,16 +427,42 @@ export class PosService {
         ? Number(b.ubicacion_id)
         : (sesion.ubicacion_id ? Number(sesion.ubicacion_id) : null);
 
-      const prodUdmById = new Map(this.productoSvc.listProductos().map(p => [Number(p.id), p.udm || 'unidades']));
+      const prodById = new Map(this.productoSvc.listProductos().map(p => [Number(p.id), p]));
+      const prodUdmById = new Map([...prodById.entries()].map(([id, p]) => [id, p.udm || 'unidades']));
       const lineas = rawLineas.map(l => ({
         producto_id: Number(l.producto_id),
         descripcion: l.descripcion || '',
+        lote_id: l.lote_id ? Number(l.lote_id) : null,
+        lote: String(l.lote || '').trim(),
+        fecha_vencimiento: String(l.fecha_vencimiento || '').trim(),
+        seriales: Array.isArray(l.seriales)
+          ? l.seriales.map(s => String(s).trim()).filter(Boolean)
+          : (typeof l.seriales === 'string' && l.seriales.trim() ? l.seriales.split(/[,;\n]+/).map(s => s.trim()).filter(Boolean) : []),
         cantidad: Number(l.cantidad || 1),
         udm: l.udm || prodUdmById.get(Number(l.producto_id)) || 'unidades',
         precio_unitario: round2(l.precio_unitario),
         descuento_pct: Number(l.descuento_pct || 0),
         alicuota_iva: l.alicuota_iva !== undefined ? Number(l.alicuota_iva) : 21,
       }));
+
+      if (ubicacionId && this._bloquearSinStock()) {
+        const pedidoPorProducto = new Map();
+        for (const l of lineas) {
+          if (!l.producto_id) continue;
+          const prod = prodById.get(Number(l.producto_id));
+          if (prod && prod.tipo === 'servicio') continue;
+          const udmBase = prod?.udm || l.udm || 'unidades';
+          const cantBase = Number(convertUnitFromDb(l.cantidad, l.udm || udmBase, udmBase).toFixed(4));
+          pedidoPorProducto.set(Number(l.producto_id), (pedidoPorProducto.get(Number(l.producto_id)) || 0) + cantBase);
+        }
+        for (const [prodId, cantPedida] of pedidoPorProducto.entries()) {
+          const prod = prodById.get(prodId);
+          const disponible = Number(calcularStockDisponibleProducto(prodId, ubicacionId) || 0);
+          if (cantPedida > disponible + 0.0001) {
+            throw new Error(`Sin stock suficiente de "${prod?.nombre || `#${prodId}`}": disponible ${disponible}, pedido ${Number(cantPedida.toFixed(2))}.`);
+          }
+        }
+      }
 
       const caracterSolicitado = b.caracter === CARACTERES_DOCUMENTO.INTERNO ? CARACTERES_DOCUMENTO.INTERNO : CARACTERES_DOCUMENTO.FISCAL;
       // Venta fiscal en POS: se opera siempre con ticket interno X y la factura se emite después (pendiente_factura).
@@ -351,13 +490,14 @@ export class PosService {
       const venta = det?.venta || det;
       const totalVenta = round2(venta.total);
 
+      const permitirFiado = b.permitir_fiado === true;
       const rawPagos = Array.isArray(b.pagos) && b.pagos.length > 0
         ? b.pagos
-        : [{
+        : (permitirFiado ? [] : [{
           cuenta_id: b.cuenta_id ? Number(b.cuenta_id) : Number(sesion.cuenta_id),
           metodo: b.metodo || 'Efectivo',
           monto: totalVenta,
-        }];
+        }]);
 
       const pagosLineas = rawPagos.map(p => ({
         cuenta_id: p.cuenta_id ? Number(p.cuenta_id) : Number(sesion.cuenta_id),
@@ -367,18 +507,31 @@ export class PosService {
       })).filter(p => p.monto > 0);
 
       const totalPagado = round2(pagosLineas.reduce((s, p) => s + p.monto, 0));
-      if (Math.abs(totalPagado - totalVenta) > 0.05) {
-        throw new Error(`El total cobrado (${totalPagado}) debe coincidir con el total de la venta (${totalVenta}).`);
+      const saldoPendiente = round2(totalVenta - totalPagado);
+      if (totalPagado > totalVenta + 0.05) {
+        throw new Error(`El total cobrado (${totalPagado}) supera el total de la venta (${totalVenta}).`);
+      }
+      if (saldoPendiente > 0.05) {
+        if (!permitirFiado) {
+          throw new Error(`El total cobrado (${totalPagado}) debe coincidir con el total de la venta (${totalVenta}). Para vender a cuenta corriente, activá el fiado.`);
+        }
+        const cf = this.resolveConsumidorFinal();
+        if (!b.contacto_id || Number(contactoId) === Number(cf?.id)) {
+          throw new Error('Para vender a cuenta corriente elegí un cliente identificado.');
+        }
+        if (typeof this.ventaSvc.assertLimiteCredito === 'function') {
+          this.ventaSvc.assertLimiteCredito({ contactoId, total: saldoPendiente, claseDocumento: CLASES_DOCUMENTO.FACTURA });
+        }
       }
 
-      const cobroId = this.cobrosSvc.createCobro({
+      const cobroId = totalPagado > 0.005 ? this.cobrosSvc.createCobro({
         contacto_id: contactoId,
         venta_id: ventaId,
         fecha,
         concepto: `Cobro POS ${venta.numero || `#${ventaId}`}`,
         estado: ESTADOS_COBRO.CONFIRMADO,
         lineas: pagosLineas,
-      }, user);
+      }, user) : null;
 
       const cobroEfectivo = round2(
         pagosLineas
@@ -390,11 +543,13 @@ export class PosService {
       this.cajaMovRepo.create({
         caja_sesion_id: sesion.id,
         tipo: 'venta',
-        monto: totalVenta,
-        metodo: pagosLineas.length > 1 ? 'Mixto' : pagosLineas[0].metodo,
+        monto: totalPagado,
+        metodo: pagosLineas.length > 1 ? 'Mixto' : (pagosLineas[0]?.metodo || 'Cuenta corriente'),
         venta_id: ventaId,
         cobro_id: cobroId,
-        concepto: `Venta POS ${venta.numero || `#${ventaId}`}`,
+        concepto: saldoPendiente > 0.05
+          ? `Venta POS ${venta.numero || `#${ventaId}`} · a cuenta ${saldoPendiente}`
+          : `Venta POS ${venta.numero || `#${ventaId}`}`,
         usuario_id: user?.id ? Number(user.id) : null,
         fecha: nowIso(),
       }, user);
@@ -420,6 +575,8 @@ export class PosService {
         venta_id: ventaId,
         cobro_id: cobroId,
         venta,
+        total_pagado: totalPagado,
+        saldo_pendiente: saldoPendiente,
         sesion: this.getResumenSesion(sesion.id).sesion,
       };
     });
@@ -444,6 +601,192 @@ export class PosService {
       factura,
     };
   }
+
+  listVentasSesion(sesionId) {
+    const sesion = this.cajaSesionRepo.findById(Number(sesionId));
+    if (!sesion) {
+      const err = new Error('Sesión de caja no encontrada');
+      err.status = 404;
+      throw err;
+    }
+    const movs = this.cajaMovRepo.query()
+      .where('caja_sesion_id', sesion.id)
+      .where('tipo', 'venta')
+      .orderBy('id', 'DESC')
+      .all()
+      .filter(m => Number(m.monto || 0) >= 0 && m.venta_id);
+    const contactoById = new Map(this.contactoRepo.query().all().map(c => [Number(c.id), c]));
+    return movs.map(m => {
+      const venta = this.ventaRepo.findById(Number(m.venta_id));
+      return {
+        movimiento_id: m.id,
+        venta_id: m.venta_id,
+        cobro_id: m.cobro_id || null,
+        numero: venta?.numero || `#${m.venta_id}`,
+        fecha: venta?.fecha || String(m.fecha || '').slice(0, 10),
+        contacto_id: venta?.contacto_id || null,
+        contacto_nombre: contactoById.get(Number(venta?.contacto_id))?.nombre || '',
+        estado: venta?.estado || '',
+        clase_documento: venta?.clase_documento || '',
+        total: Number(venta?.total || 0),
+        cobrado: Number(m.monto || 0),
+        saldo_pendiente: round2(Number(venta?.total || 0) - Number(m.monto || 0)),
+        metodo: m.metodo || '',
+        concepto: m.concepto || '',
+      };
+    });
+  }
+
+  _totalesCobro(cobroId) {
+    const lineas = this.cobroLineaRepo.query().where('cobro_id', Number(cobroId)).all();
+    const efectivo = round2(lineas.filter(l => String(l.metodo || '').toLowerCase() === 'efectivo').reduce((s, l) => s + Number(l.monto || 0), 0));
+    const total = round2(lineas.reduce((s, l) => s + Number(l.monto || 0), 0));
+    return { efectivo, otros: round2(total - efectivo), total };
+  }
+
+  anularVentaPos(ventaId, b = {}, user = null) {
+    const venta = this.ventaRepo.findById(Number(ventaId));
+    if (!venta) throw new Error('Venta no encontrada.');
+    if (venta.estado === ESTADOS_VENTA.ANULADA) throw new Error('La venta ya está anulada.');
+    if (venta.clase_documento === CLASES_DOCUMENTO.NOTA_CREDITO) {
+      throw new Error('Una nota de crédito no se anula desde el POS. Anulala desde Ventas.');
+    }
+    const { mov, sesion } = this._sesionDeVenta(ventaId);
+    if (!mov || !sesion) throw new Error('Esta venta no pertenece a una sesión de caja POS.');
+    if (sesion.estado !== ESTADOS_CAJA_SESION.ABIERTA) {
+      throw new Error('La caja de esta venta ya está cerrada. La anulación se hace desde Ventas.');
+    }
+
+    return this.cajaSesionRepo.transaction(() => {
+      const cobros = this.cobroRepo.query()
+        .where('venta_id', Number(ventaId))
+        .where('estado', ESTADOS_COBRO.CONFIRMADO)
+        .all();
+      let efectivo = 0;
+      let otros = 0;
+      let cobradoTotal = 0;
+      for (const cobro of cobros) {
+        const tot = this._totalesCobro(cobro.id);
+        efectivo = round2(efectivo + tot.efectivo);
+        otros = round2(otros + tot.otros);
+        cobradoTotal = round2(cobradoTotal + tot.total);
+        if (typeof this.cobrosSvc.anularCobro === 'function') this.cobrosSvc.anularCobro(cobro.id, user);
+      }
+
+      this.ventaSvc.updateVenta(Number(ventaId), { estado: ESTADOS_VENTA.ANULADA }, user);
+
+      const sesionActual = this.cajaSesionRepo.findById(sesion.id);
+      const nextEfectivo = round2(round2(sesionActual.total_cobrado_efectivo) - efectivo);
+      const nextOtros = round2(round2(sesionActual.total_cobrado_otros) - otros);
+      const nextVentas = round2(round2(sesionActual.total_ventas) - round2(venta.total));
+      this.cajaSesionRepo.update(sesion.id, {
+        total_cobrado_efectivo: nextEfectivo,
+        total_cobrado_otros: nextOtros,
+        total_ventas: nextVentas,
+        saldo_esperado_efectivo: this._recalcularEsperado({ ...sesionActual, total_cobrado_efectivo: nextEfectivo }),
+      }, user);
+
+      this.cajaMovRepo.create({
+        caja_sesion_id: sesion.id,
+        tipo: 'venta',
+        monto: -cobradoTotal,
+        metodo: mov.metodo || 'Efectivo',
+        venta_id: Number(ventaId),
+        cobro_id: cobros[0]?.id || null,
+        concepto: `Anulación venta POS ${venta.numero || `#${ventaId}`}${b.motivo ? ` · ${String(b.motivo).trim()}` : ''}`,
+        usuario_id: user?.id ? Number(user.id) : null,
+        fecha: nowIso(),
+      }, user);
+
+      return {
+        venta_id: Number(ventaId),
+        estado: ESTADOS_VENTA.ANULADA,
+        sesion: this.getResumenSesion(sesion.id).sesion,
+      };
+    });
+  }
+
+  notaCreditoPos(ventaId, b = {}, user = null) {
+    const venta = this.ventaRepo.findById(Number(ventaId));
+    if (!venta) throw new Error('Venta no encontrada.');
+    const { sesion } = this._sesionDeVenta(ventaId);
+    if (!sesion) throw new Error('Esta venta no pertenece a una sesión de caja POS.');
+    if (sesion.estado !== ESTADOS_CAJA_SESION.ABIERTA) {
+      throw new Error('La caja de esta venta ya está cerrada. La nota de crédito se emite desde Ventas.');
+    }
+
+    return this.cajaSesionRepo.transaction(() => {
+      const ncId = this.ventaSvc.generarNotaCreditoDesdeVenta(Number(ventaId), {
+        lineas: Array.isArray(b.lineas) && b.lineas.length ? b.lineas : undefined,
+        estado: ESTADOS_VENTA.CONFIRMADA,
+        observaciones: String(b.observaciones || `Devolución POS sobre ${venta.numero || `#${ventaId}`}`).trim(),
+      }, user);
+      const nc = this.ventaSvc.getVentaById(ncId)?.venta || null;
+      const totalNc = round2(nc?.total || 0);
+      const devolucion = b.monto_devolucion !== undefined && b.monto_devolucion !== null
+        ? Math.min(totalNc, Math.max(0, round2(b.monto_devolucion)))
+        : totalNc;
+      const metodoDev = String(b.metodo || 'Efectivo').trim() || 'Efectivo';
+
+      const sesionActual = this.cajaSesionRepo.findById(sesion.id);
+      const esEfectivo = metodoDev.toLowerCase() === 'efectivo';
+      const nextEfectivo = round2(round2(sesionActual.total_cobrado_efectivo) - (esEfectivo ? devolucion : 0));
+      const nextOtros = round2(round2(sesionActual.total_cobrado_otros) - (esEfectivo ? 0 : devolucion));
+      const nextVentas = round2(round2(sesionActual.total_ventas) - totalNc);
+      this.cajaSesionRepo.update(sesion.id, {
+        total_cobrado_efectivo: nextEfectivo,
+        total_cobrado_otros: nextOtros,
+        total_ventas: nextVentas,
+        saldo_esperado_efectivo: this._recalcularEsperado({ ...sesionActual, total_cobrado_efectivo: nextEfectivo }),
+      }, user);
+
+      if (devolucion > 0.005) {
+        this.cajaMovRepo.create({
+          caja_sesion_id: sesion.id,
+          tipo: 'retiro',
+          monto: devolucion,
+          metodo: metodoDev,
+          venta_id: ncId,
+          cobro_id: null,
+          concepto: `Devolución NC ${nc?.numero || `#${ncId}`} sobre venta ${venta.numero || `#${ventaId}`}`,
+          usuario_id: user?.id ? Number(user.id) : null,
+          fecha: nowIso(),
+        }, user);
+      }
+
+      return {
+        nc_id: ncId,
+        nc,
+        total_nc: totalNc,
+        monto_devolucion: devolucion,
+        sesion: this.getResumenSesion(sesion.id).sesion,
+      };
+    });
+  }
+
+  async imprimirTicketPos(ventaId, b = {}, user = null) {
+    const venta = this.ventaRepo.findById(Number(ventaId));
+    if (!venta) throw new Error('Venta no encontrada.');
+    const spool = await this._spool();
+    const imp = spool.resolveImpresora({ impresora_id: b.impresora_id ? Number(b.impresora_id) : null, rol: ROLES_IMPRESORA.TICKET });
+    if (!imp) return { modo: 'sin_impresora', venta_id: Number(ventaId) };
+    if (String(imp.lenguaje || '').toUpperCase() !== LENGUAJES_IMPRESION.ESC_POS || imp.driver === DRIVERS_IMPRESORA.BROWSER) {
+      return { modo: 'pdf', venta_id: Number(ventaId), impresora_id: imp.id };
+    }
+    const proc = await spool.imprimirTicketVenta(Number(ventaId), {
+      impresora_id: imp.id,
+      abrir_cajon: b.abrir_cajon === true,
+    }, user);
+    if (proc?.error) throw new Error(`No se pudo imprimir el ticket: ${proc.error}`);
+    return { modo: 'termica', venta_id: Number(ventaId), impresora_id: imp.id, job_estado: proc?.job?.estado || '' };
+  }
+
+  async abrirCajonPos(b = {}, user = null) {
+    const spool = await this._spool();
+    const res = await spool.abrirCajon({ impresora_id: b.impresora_id ? Number(b.impresora_id) : null }, user);
+    if (res?.modo === 'termica' && res.error) throw new Error(`No se pudo abrir el cajón: ${res.error}`);
+    return res;
+  }
 }
 
 export const defaultPosService = new PosService();
@@ -457,3 +800,9 @@ export const registrarMovimientoCajaPos = (...args) => defaultPosService.registr
 export const cerrarSesionPos = (...args) => defaultPosService.cerrarSesion(...args);
 export const buscarProductosPos = (...args) => defaultPosService.buscarProductosPos(...args);
 export const procesarVentaPos = (...args) => defaultPosService.procesarVentaPos(...args);
+export const buscarSerialPos = (...args) => defaultPosService.buscarSerialPos(...args);
+export const listVentasSesionPos = (...args) => defaultPosService.listVentasSesion(...args);
+export const anularVentaPos = (...args) => defaultPosService.anularVentaPos(...args);
+export const notaCreditoPos = (...args) => defaultPosService.notaCreditoPos(...args);
+export const imprimirTicketPos = (...args) => defaultPosService.imprimirTicketPos(...args);
+export const abrirCajonPos = (...args) => defaultPosService.abrirCajonPos(...args);

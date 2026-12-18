@@ -22,7 +22,7 @@ function nowIso() {
   return new Date().toISOString();
 }
 
-function buildEscPosTicket(venta = {}, lineas = [], emp = {}) {
+export function buildEscPosTicket(venta = {}, lineas = [], emp = {}, { abrirCajon = false } = {}) {
   const lines = [];
   const lineW = 42;
   const sep = '-'.repeat(lineW);
@@ -50,6 +50,7 @@ function buildEscPosTicket(venta = {}, lineas = [], emp = {}) {
   if (venta.cae) lines.push(`CAE: ${venta.cae}\n`);
   lines.push('\x1B\x61\x01');
   lines.push('\nGracias por su compra\n\n\n');
+  if (abrirCajon) lines.push('\x1B\x70\x00\x19\xFA'); // ESC p: pulso al cajón de dinero
   lines.push('\x1D\x56\x00'); // cut
   return lines.join('');
 }
@@ -335,7 +336,24 @@ export class PrintSpoolService {
     };
   }
 
-  async imprimirTicketVenta(ventaId, { impresora_id = null, formato = 'ticket80', copias = 1 } = {}, user = null) {
+  async abrirCajon({ impresora_id = null } = {}, user = null) {
+    const imp = this.resolveImpresora({ impresora_id, rol: ROLES_IMPRESORA.TICKET });
+    if (!imp) return { modo: 'sin_impresora' };
+    if (String(imp.lenguaje || '').toUpperCase() !== LENGUAJES_IMPRESION.ESC_POS) return { modo: 'pdf', impresora_id: imp.id };
+    const job = this.encolarTrabajo({
+      impresora_id: imp.id,
+      tipo_documento: ROLES_IMPRESORA.TICKET,
+      referencia_tipo: 'cajon',
+      lenguaje: imp.lenguaje,
+      formato: 'ticket80',
+      payload_raw: '\x1B\x40\x1B\x70\x00\x19\xFA',
+      payload_json: { accion: 'abrir_cajon' },
+    }, user);
+    const proc = await this.procesarTrabajo(job.id, user);
+    return { modo: 'termica', impresora_id: imp.id, job: proc.job, error: proc.error || null };
+  }
+
+  async imprimirTicketVenta(ventaId, { impresora_id = null, formato = 'ticket80', copias = 1, abrir_cajon = false } = {}, user = null) {
     const venta = this.ventaRepo.findById(Number(ventaId));
     if (!venta) {
       const err = new Error('Venta no encontrada');
@@ -353,7 +371,7 @@ export class PrintSpoolService {
     let pdfBuffer = null;
 
     if (lenguaje === LENGUAJES_IMPRESION.ESC_POS) {
-      payloadRaw = buildEscPosTicket(ventaHydrated, lineas, emp);
+      payloadRaw = buildEscPosTicket(ventaHydrated, lineas, emp, { abrirCajon: abrir_cajon === true });
     } else {
       pdfBuffer = this.ventaPdfFn({ venta: ventaHydrated, lineas, formato }, emp);
       payloadRaw = pdfBuffer.toString('base64');
@@ -423,4 +441,5 @@ export const reintentarPrintJob = (...args) => defaultPrintSpoolService.reintent
 export const cancelarPrintJob = (...args) => defaultPrintSpoolService.cancelarTrabajo(...args);
 export const imprimirEtiquetasSpool = (...args) => defaultPrintSpoolService.imprimirEtiquetas(...args);
 export const imprimirTicketVentaSpool = (...args) => defaultPrintSpoolService.imprimirTicketVenta(...args);
+export const abrirCajonSpool = (...args) => defaultPrintSpoolService.abrirCajon(...args);
 export const testImpresoraSpool = (...args) => defaultPrintSpoolService.testImpresora(...args);

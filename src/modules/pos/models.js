@@ -20,6 +20,7 @@ export const POS_MODELS = {
       saldo_esperado_efectivo: { type: 'REAL', notNull: true, default: 0 },
       saldo_contado_efectivo: { type: 'REAL' },
       diferencia_arqueo: { type: 'REAL', notNull: true, default: 0 },
+      arqueo_json: { type: 'TEXT', notNull: true, default: '', trim: false },
       observaciones: { type: 'TEXT', default: '' },
     },
     indexes: [
