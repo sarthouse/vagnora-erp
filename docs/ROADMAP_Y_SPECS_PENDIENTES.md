@@ -239,3 +239,112 @@ Separada de los correos transaccionales y de las integraciones externas (§9): a
 ### Criterio de aceptación
 
 - Una conversación sobre una oportunidad muestra sus participantes y llega como tarea/notificación, sin abrir un chat aparte.
+
+---
+
+## 11. Reportes de nómina — [PENDIENTE]
+
+Hoy la etapa de sueldos produce por liquidación: recibo PDF legal, resumen de liquidación en PDF, TXT del Libro de Sueldos Digital por liquidación, TXT de conceptos, papel de trabajo F.931 en pantalla y calendario de ausencias. Falta todo lo que se lee por período completo, por empleado o por sector.
+
+### Fase 1 — Cierre mensual
+
+- **LSD consolidado del período:** un solo archivo del mes con todas sus liquidaciones (mensual, quincenas y SAC), en vez de un TXT por liquidación.
+- **Archivo bancario de pago de sueldos:** lote de transferencias con CBU y monto neto de cada recibo de la liquidación.
+- **Papel de trabajo F.931 exportable:** el resumen previsional actual en pantalla, descargable en PDF o CSV para guardar junto a la declaración jurada.
+
+### Fase 2 — Costo laboral y provisiones
+
+- **Costo laboral total por empleado y por sector:** remunerativo, no remunerativo, aportes, contribuciones, ART, seguro de vida y neto, con las provisiones de SAC y vacaciones separadas.
+- **Saldos y provisión de vacaciones y SAC:** días restantes por empleado y año, y el monto provisionado para el cierre contable.
+
+### Fase 3 — Legales frecuentes
+
+- **Certificado de trabajo del artículo 80:** ingreso, egreso, puesto y remuneración promedio, generado desde el legajo al egresar.
+- **Constancia de aportes por empleado y año:** bases y aportes declarados por período, para trámites previsionales.
+- **Remesa sindical por sindicato y período:** cuotas y aportes de cada empleado agrupados por el sindicato del convenio, listos para rendir.
+
+### Fase 4 — Ausentismo y vencimientos
+
+- **Reporte de ausentismo:** días e índice por empleado, sector y tipo de licencia, exportable.
+- **Vencimientos:** certificados médicos por vencer, licencias por terminar y siniestros ART abiertos con antigüedad. Los datos ya se cargan en la licencia y en ART; falta la vista de alertas.
+
+### Criterio de aceptación
+
+- Con una liquidación mensual, una quincena y un SAC en el mismo período, el LSD consolidado del mes contiene los recibos de las tres y el archivo bancario suma exactamente el neto a pagar de la liquidación mensual.
+- El costo laboral por sector cuadra contra el asiento de devengamiento de sueldos del período.
+
+## 12. Rutas de flujo, reglas de stock push/pull y parametrización profunda — [PLANIFICADO, SIN IMPLEMENTAR]
+
+Hoy cada movimiento de mercadería se confirma de una vez: la operación nativa de stock tiene un solo recorrido, `Borrador → Confirmado`, y el stock se mueve al confirmar. El control de calidad solo existe como recepción conforme en facón, y la reposición es reactiva: al faltar en una venta se genera la compra o la producción.
+
+La propuesta generaliza ese patrón con dos capas configurables, sin reemplazar las operaciones actuales: las rutas son la plantilla de pasos de la operación nativa misma, y las reglas deciden qué dispara la entrada de mercadería.
+
+### Principio rector
+
+- Todo es configurable por empresa y, cuando aplica, por producto, ubicación, canal o documento. Nada queda fijo en el código.
+- Sin configuración cargada, el sistema opera exactamente como hoy. Parametrizar agrega detalle, nunca traba el uso diario.
+- El POS queda con salida directa de un paso, exento de pasos por defecto.
+- El tablero de flujo vive en Inventario, junto a Existencias y Movimientos de Stock.
+
+### Fase 1 — Operaciones nativas con pasos configurables y control de calidad de entrada
+
+- Cada tipo de operación nativa —recepción de compra, entrega, traslado, remito a taller, devolución por nota de crédito y ajuste— tiene su secuencia de pasos editable por empresa, con nombre propio por paso.
+- Cada paso declara tipo —movimiento, aprobación, calidad o espera—, ubicaciones, rol responsable, obligatoriedad, datos exigidos al avanzar y destino si el resultado es negativo.
+- Qué paso aplica el efecto de stock es configurable: en una recepción con calidad, la mercadería no está disponible hasta conformar; en un traslado con tránsito, sale del origen al despachar y entra al destino al recibirla.
+- La operación guarda su ruta y su paso actual; el historial de pasos es su historial, con responsable y marca de tiempo por paso.
+
+### Fase 2 — Reglas pull por producto y ubicación
+
+- Estrategia por producto y ubicación: pull puro con stock mínimo, de seguridad y reposición por tarjetas kanban simples, o híbrido con la red reactiva actual ante faltantes de venta.
+- Disparadores por consumo, bajo mínimo y faltante de venta, generando siempre borradores de compra, producción o pedido, nunca documentos confirmados solos.
+- Cantidades según regla, respetando presentación de proveedor, múltiplos y mínimo de compra vigentes.
+
+### Fase 3 — Push programado
+
+- Punto de pedido calculado con demanda diaria promedio de movimientos, lead time y stock de seguridad, con lote de reposición editable.
+- Sugerencias programadas de compra y producción visibles en el cronograma MRP existente.
+
+### Fase 4 — Rutas de salida y traslado con pasos y aprobaciones
+
+- Salida por venta con reserva, preparación y despacho como pasos cuando la ruta lo define.
+- Traslado entre depósitos con control de calidad opcional en destino.
+- Aprobación por rol y por monto en pasos sensibles, con permisos finos existentes.
+
+### Fase 5 — Tablero de flujo en Inventario
+
+- Mercadería en curso por ruta y paso, antigüedad contra el tiempo esperado por paso, cuellos de botella por paso y responsable.
+- Filtros por flujo, ubicación y responsable, con umbral de antigüedad para marcar atraso, todo parametrizable.
+
+### Parametrización profunda asociada
+
+Con el mismo criterio se parametrizan reglas que hoy están fijas en el código, priorizando las de mayor fricción diaria:
+
+- **Conciliación bancaria:** pesos del puntaje por monto, fecha y texto, ventana de días para sugerir y umbral de auto-conciliación.
+- **Autorizaciones por monto:** umbrales por rol para confirmar y anular ventas, compras y pagos.
+- **Calidad con muestreo:** revisión total o por muestra según proveedor o producto, y tolerancia de cantidad y precio al recibir contra lo comprado.
+- **Stock:** bloquear o permitir venta sin stock por producto o canal —hoy solo el bloqueo del POS por empresa— y reserva de stock editable al presupuestar o al confirmar.
+- **Precios:** descuento máximo por rol en venta y en mostrador, y redondeo del vuelto por denominación en POS.
+- **Tesorería:** días a fecha de cheques propios por cuenta y parámetros de recordatorios de promesas.
+- **Notificaciones:** qué eventos generan tarea o correo, con plantillas ya editables.
+- **Portal:** documentos visibles por rol de contacto y vencimiento de enlaces compartidos.
+- **Acceso:** caducidad de sesión y mínimos de contraseña por empresa.
+
+No se parametriza lo que manda la norma externa —tipos fiscales, unicidad de numeración, partida doble— ni las invariantes de datos: unicidad por empresa, snapshots inmutables y reversas por anulación.
+
+### Decisiones ya tomadas
+
+- Todo configurable, con valores por defecto que reproducen el comportamiento actual.
+- El tablero de flujo vive en Inventario.
+- Las operaciones nativas no se envuelven desde afuera: sus pasos son la ruta.
+
+### Decisiones pendientes antes de la fase 1
+
+- Si el paso de calidad de entrada nace obligatorio para productos con lote o series, o solo cuando la ruta lo declara.
+- Si la cuarentena es una dedicada por depósito sembrada por el sistema, o una ubicación elegida en la ruta.
+- Si las rutas se asignan solo por tipo de flujo, o también por canal, cliente o categoría de producto.
+
+### Criterio de aceptación
+
+- Una recepción de compra con ruta de tres pasos deja la mercadería no disponible hasta conformar el control, y disponible en el destino final al completar el último paso.
+- Un traslado con paso de tránsito muestra la mercadería fuera de ambos depósitos mientras viaja.
+- Sin rutas ni reglas configuradas, ventas, compras, POS y operaciones se comportan exactamente como hoy.
