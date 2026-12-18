@@ -1,5 +1,6 @@
 import { JURISDICCIONES_AR, PROVINCIAS_AR, getJurisdiccionByProvincia } from './jurisdicciones.js';
 import { toast } from './api.js';
+import { parseMontoAr } from './ssotConstants.js';
 
 export { JURISDICCIONES_AR, PROVINCIAS_AR, getJurisdiccionByProvincia };
 
@@ -50,6 +51,29 @@ export function fmtMoney(n, dominio = null) {
 
 export function fmtMoneyInput(n) {
   return '$ ' + Number(n || 0).toLocaleString('es-AR', { minimumFractionDigits: DECIMALES.monto, maximumFractionDigits: DECIMALES.monto });
+}
+
+export function attachMoneyLiveFormat(inp) {
+  if (!inp || inp.dataset.moneyLive === '1') return;
+  inp.dataset.moneyLive = '1';
+  const formatear = (mantenerCursor = false) => {
+    const pos = mantenerCursor ? (inp.selectionStart ?? inp.value.length) : null;
+    const digitosAntes = pos !== null ? inp.value.slice(0, pos).replace(/[^\d]/g, '').length : null;
+    const limpio = parseMontoAr(inp.value);
+    inp.value = fmtMoney(limpio);
+    if (pos !== null && digitosAntes !== null) {
+      let cont = 0;
+      let idx = inp.value.length;
+      for (let i = 0; i < inp.value.length; i++) {
+        if (/\d/.test(inp.value[i])) cont++;
+        if (cont === digitosAntes) { idx = i + 1; break; }
+      }
+      try { inp.setSelectionRange(idx, idx); } catch { /* sin seleccion disponible */ }
+    }
+  };
+  inp.addEventListener('input', () => formatear(true));
+  inp.addEventListener('blur', () => formatear(false));
+  inp.addEventListener('focus', () => inp.select?.());
 }
 
 export function fmtPct(n, dominio = null) {
@@ -502,7 +526,7 @@ export function exportRowsToCSV(headers, rows, filename) {
 const METODOS_POR_TIPO_CUENTA = {
   efectivo: ['Efectivo', 'Transferencia', 'Otro'],
   caja: ['Efectivo', 'Transferencia', 'Otro'],
-  banco: ['Transferencia', 'Cheque'],
+  banco: ['Transferencia', 'Cheque', 'Tarjeta de Débito', 'Tarjeta de Crédito'],
   billetera: ['MercadoPago', 'Transferencia', 'Otro'],
   cheque: ['Cheque'],
   digital: ['Transferencia', 'Otro'],

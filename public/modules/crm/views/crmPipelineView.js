@@ -114,10 +114,7 @@ export async function renderCrmPipelineView() {
               onMount: (modal, close) => {
                 const seleccionadosNueva = new Set();
                 bindCrmProductoInteresPicker(modal, { productos: productos || [], seleccionados: seleccionadosNueva });
-                modal.querySelectorAll('[data-money-input]').forEach(inp => {
-                  inp.addEventListener('focus', () => inp.select?.());
-                  inp.addEventListener('blur', () => { inp.value = fmtMoney(parseMontoAr(inp.value)); });
-                });
+                modal.querySelectorAll('[data-money-input]').forEach(inp => attachMoneyLiveFormat(inp));
                 modal.querySelector('#form-new-op')?.addEventListener('submit', async (ev) => {
                   ev.preventDefault();
                   const fd = new FormData(ev.currentTarget);

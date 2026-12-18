@@ -1,5 +1,5 @@
 import { api, toast } from '../../../lib/api.js';
-import { esc, fmtMoney, fmtDateTime } from '../../../lib/format.js';
+import { esc, fmtMoney, fmtDateTime, attachMoneyLiveFormat } from '../../../lib/format.js';
 import { parseMontoAr } from '../../../lib/ssotConstants.js';
 import { crmProductoInteresHtml, bindCrmProductoInteresPicker } from '../components/productoInteresPicker.js';
 import { mountDetailView } from '../../../lib/engine/detailEngine.js';
@@ -199,10 +199,7 @@ export async function renderCrmOportunidadDetalleView(container, id) {
             },
           });
 
-          panel.querySelectorAll('[data-money-input]').forEach(inp => {
-            inp.addEventListener('focus', () => inp.select?.());
-            inp.addEventListener('blur', () => { inp.value = fmtMoney(parseMontoAr(inp.value)); });
-          });
+          panel.querySelectorAll('[data-money-input]').forEach(inp => attachMoneyLiveFormat(inp));
 
           panel.querySelector('#form-op-det')?.addEventListener('submit', async (ev) => {
             ev.preventDefault();
