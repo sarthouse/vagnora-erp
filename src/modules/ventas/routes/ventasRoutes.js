@@ -10,8 +10,38 @@ import { renderDocument } from '../../../core/print/declarative.js';
 import { specVenta, detalleDesdeSnapshotVenta } from '../print/ventaDeclarativo.js';
 import { ESTADOS_VENTA } from '../../../core/stateMachine.js';
 import { assertFinePermission } from '../../base/services/authService.js';
+import { crearExportacion, obtenerExportacion, listarExportaciones, leerArchivoExportacion } from '../../comercial/services/exportJobService.js';
 
 const router = createRouter()
+  .post('/api/exportaciones', ({ body, user }) => {
+    const job = crearExportacion(body?.tipo, body?.parametros || {}, user);
+    return { id: job.id, estado: job.estado };
+  }, { status: 200 })
+  .get('/api/exportaciones', ({ query }) => listarExportaciones({ tipo: query.get('tipo') || '', estado: query.get('estado') || '' }))
+  .get('/api/exportaciones/:id', ({ params }) => orNotFound(obtenerExportacion(Number(params.id)), 'Exportación no encontrada'))
+  .get('/api/exportaciones/:id/descargar', ({ res, params }) => {
+    const job = orNotFound(obtenerExportacion(Number(params.id)), 'Exportación no encontrada');
+    if (job.estado !== 'Listo') {
+      res.writeHead(409, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ error: `La exportación todavía no está lista (estado: ${job.estado})${job.error_msg ? `: ${job.error_msg}` : ''}` }));
+      return;
+    }
+    const buffer = leerArchivoExportacion(job);
+    if (!buffer) {
+      res.writeHead(404, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ error: 'El archivo de la exportación no está disponible' }));
+      return;
+    }
+    const esPdf = String(job.nombre_archivo || '').toLowerCase().endsWith('.pdf');
+    const esZip = String(job.nombre_archivo || '').toLowerCase().endsWith('.zip');
+    res.writeHead(200, {
+      'Content-Type': esPdf ? 'application/pdf' : (esZip ? 'application/zip' : 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'),
+      'Content-Disposition': `attachment; filename="${String(job.nombre_archivo || 'exportacion').replace(/"/g, '')}"`,
+      'Content-Length': buffer.length,
+    });
+    res.end(buffer);
+  })
+
   .get('/api/print/venta/:id/pdf', async ({ res, params, query }) => {
     try {
       const id = Number(params.id);

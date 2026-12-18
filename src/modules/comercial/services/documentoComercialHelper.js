@@ -61,7 +61,7 @@ export function sanitizeDocumentoLineas(lineas, {
   if (!Array.isArray(lineas)) return [];
   const noIva = caracter === 'interno' || /-C$/i.test(String(tipoComprobante || ''));
   const impMap = getImpuestosCatalogMap();
-  return lineas.map(l => {
+  const sanitizadas = lineas.map(l => {
     const tipo_linea = allowTiposLinea && ['producto', 'envio', 'descuento', 'recargo'].includes(l.tipo_linea)
       ? l.tipo_linea
       : 'producto';
@@ -103,6 +103,9 @@ export function sanitizeDocumentoLineas(lineas, {
       alicuota_iva,
       impuestos_ids: impIds,
       impuestos_json: JSON.stringify(impIds),
+      seriales: Array.isArray(l.seriales)
+        ? l.seriales.map(s => String(s).trim()).filter(Boolean)
+        : (typeof l.seriales === 'string' && l.seriales.trim() ? l.seriales.split(/[,;\n]+/).map(s => s.trim()).filter(Boolean) : []),
       presentacion_id: l.presentacion_id ? Number(l.presentacion_id) : null,
       presentacion_denominacion: String(l.presentacion_denominacion || '').trim(),
       cantidad_paquete: Math.max(0.0001, Number(l.cantidad_paquete) || 1),
@@ -112,6 +115,51 @@ export function sanitizeDocumentoLineas(lineas, {
       subtotal: subtotalNeto,
     };
   }).filter(l => l.producto_id || l.descripcion || l.cantidad > 0 || l.subtotal !== 0);
+  // Líneas duplicadas del mismo producto y lote se consolidan en la primera:
+  // se suman las cantidades y los subtotales, sin perder el lote.
+  const consolidadas = [];
+  const indicePorClave = new Map();
+  for (const linea of sanitizadas) {
+    if (!linea.producto_id) {
+      consolidadas.push(linea);
+      continue;
+    }
+    const clave = [
+      linea.producto_id,
+      linea.tipo_linea,
+      linea.lote_id || '',
+      String(linea.lote || '').trim().toLowerCase(),
+      linea.fecha_vencimiento || '',
+      linea.plan_cuenta_id || '',
+      linea.presentacion_id || '',
+      linea.udm || '',
+      linea.precio_unitario,
+      linea.descuento_pct,
+      linea.alicuota_iva,
+      linea.impuestos_json || '',
+    ].join('|');
+    const previa = indicePorClave.get(clave);
+    if (!previa) {
+      indicePorClave.set(clave, linea);
+      consolidadas.push(linea);
+      continue;
+    }
+    previa.cantidad = Number((Number(previa.cantidad || 0) + Number(linea.cantidad || 0)).toFixed(4));
+    if (Array.isArray(linea.seriales) && linea.seriales.length) {
+      const unidos = new Set((previa.seriales || []).map(s => String(s).trim().toUpperCase()));
+      for (const cod of linea.seriales) {
+        const claveCod = String(cod).trim().toUpperCase();
+        if (claveCod) unidos.add(claveCod);
+      }
+      previa.seriales = [...unidos];
+    }
+    previa.subtotal = Number((Number(previa.subtotal || 0) + Number(linea.subtotal || 0)).toFixed(2));
+    previa.iva_monto = Number((Number(previa.iva_monto || 0) + Number(linea.iva_monto || 0)).toFixed(2));
+    if (Number(previa.cantidad_paquete || 0) > 0) {
+      previa.cantidad_paquetes = Number((previa.cantidad / previa.cantidad_paquete).toFixed(4));
+    }
+  }
+  return consolidadas;
 }
 
 /**

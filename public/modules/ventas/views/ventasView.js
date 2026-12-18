@@ -3,6 +3,7 @@ import { CARACTERES_DOCUMENTO, CLASES_DOCUMENTO, TIPOS_IMPUESTO, ESTADOS_OP_STOC
 import { esc, fmtMoney, renderPuntoVentaOptions, bindPuntoVentaSeq, bindNumeroPadding, bindCuentaMetodoSync, exportRowsToCSV, isDocHidden, renderDocEstadoBadges, buildArchivarBulkActions, renderActionBtn } from '../../../lib/format.js';
 import { navigate } from '../../../router.js';
 import { openPdfFromGetEndpoint } from '../../../lib/printClient.js';
+import { descargarExportacion } from '../../../lib/exportJobs.js';
 import { compartirEnlacePortal } from '../../../lib/portalLink.js';
 import { quickCreateCliente } from '../../contactos/components/quickCreateContacto.js';
 import { calcDocumentTotals, parseImpuestosIds, calcLineNet } from '../../comercial/taxHelper.js';
@@ -146,6 +147,16 @@ export async function renderVentasView() {
             await renderVentasView();
           },
         },
+        {
+          id: 'descargar-zip',
+          label: 'Descargar ZIP',
+          onClick: async (sel) => {
+            try {
+              await descargarExportacion('zip_ventas', { ids: sel.map(v => v.id) });
+              toast('ZIP listo');
+            } catch (err) { toast(err.message, true); }
+          },
+        },
         ...buildArchivarBulkActions({
           api,
           toast,
@@ -189,7 +200,7 @@ export async function renderVentasView() {
             : (v.cae ? `<span class="badge badge-ok" title="CAE ${esc(v.cae)}">CAE</span>` : '<span class="badge badge-warn">Sin CAE</span>'),
         },
         { label: 'Cliente', sortKey: 'cliente_nombre', render: v => `<a href="/contactos/${v.cliente_id || v.contacto_id}" data-link class="link-primary">${esc(v.cliente_nombre)}</a>` },
-        { label: 'Total', sortKey: 'total', align: 'right', render: v => `<strong>${fmtMoney(v.total)}</strong>` },
+        { label: 'Total', sortKey: 'total', align: 'right', render: v => `<strong>${fmtMoney(v.total, 'ventas')}</strong>` },
         { label: 'Cobrado', align: 'right', render: v => fmtMoney(Number(v.cobrado || 0)) },
         {
           label: 'Saldo',
@@ -197,7 +208,7 @@ export async function renderVentasView() {
           align: 'right',
           render: v => {
             const saldo = Math.max(0, Number(v.total || 0) - Number(v.cobrado || 0));
-            return `<strong class="${saldo > 0 ? 'text-accent' : 'text-success'}">${fmtMoney(saldo)}</strong>`;
+            return `<strong class="${saldo > 0 ? 'text-accent' : 'text-success'}">${fmtMoney(saldo, 'ventas')}</strong>`;
           },
         },
         {
@@ -296,6 +307,19 @@ export async function renderVentasView() {
       actions: [
         { label: vtaShowHidden ? 'Ocultar anuladas / archivadas' : 'Mostrar anuladas / archivadas', id: 'btn-vta-toggle-hidden', className: vtaShowHidden ? 'btn btn-primary' : 'btn' },
         { label: 'Envíos, Cupones y Recargos', href: '/ventas/reglas' },
+        {
+          label: 'Exporte contable',
+          onClick: async () => {
+            try {
+              await descargarExportacion('comprobantes_ventas', {
+                estado: filterEstado || undefined,
+                clase: filterClase || undefined,
+                search: search || undefined,
+              });
+              toast('Exporte contable listo');
+            } catch (err) { toast(err.message, true); }
+          },
+        },
         { label: '+ Nueva Venta', href: '/ventas/nueva', primary: true },
       ],
       bodyHtml: `
@@ -316,10 +340,10 @@ export async function renderVentasView() {
     const renderVtaKpis = () => {
       const k = ventasKpis || {};
       renderKpiStrip(root.querySelector('#vta-kpis'), [
-        { label: 'Ventas Confirmadas', value: fmtMoney(k.confirmadas_total || 0) },
+        { label: 'Ventas Confirmadas', value: fmtMoney(k.confirmadas_total || 0, 'ventas') },
         { label: 'Presupuestos', value: String(k.presupuestos || 0), tone: (k.presupuestos || 0) > 0 ? 'warn' : 'default' },
-        { label: 'Cobrado', value: fmtMoney(k.cobrado || 0), tone: 'success' },
-        { label: 'Por Cobrar', value: fmtMoney(k.por_cobrar || 0), tone: (k.por_cobrar || 0) > 0 ? 'accent' : 'default' },
+        { label: 'Cobrado', value: fmtMoney(k.cobrado || 0, 'ventas'), tone: 'success' },
+        { label: 'Por Cobrar', value: fmtMoney(k.por_cobrar || 0, 'ventas'), tone: (k.por_cobrar || 0) > 0 ? 'accent' : 'default' },
       ]);
     };
     renderVtaKpis();
@@ -332,9 +356,9 @@ export async function renderVentasView() {
           const tonePct = mono.estado === 'excedido' ? 'danger' : (mono.estado === 'critico' || mono.estado === 'atencion') ? 'warn' : mono.estado === 'ok' ? 'ok' : 'default';
           const estadoLabel = { ok: 'En verde', atencion: 'Cerca del límite', critico: 'Muy cerca del límite', excedido: 'Excedido', sin_limite: 'Sin límite' }[mono.estado] || mono.estado;
           renderKpiStrip(host, [
-            { label: `Monotributo ${mono.anio} — Facturación fiscal`, value: fmtMoney(mono.acumulado || 0), sub: `${mono.cantidad_comprobantes || 0} comprobantes fiscales confirmados` },
+            { label: `Monotributo ${mono.anio} — Facturación fiscal`, value: fmtMoney(mono.acumulado || 0, 'ventas'), sub: `${mono.cantidad_comprobantes || 0} comprobantes fiscales confirmados` },
             { label: '% del límite anual', value: pct === null ? 'Sin límite' : `${pct}%`, tone: tonePct, sub: mono.categoria ? `Categoría ${mono.categoria}` : 'Cargá categoría y límite en Configuración' },
-            { label: 'Restante anual', value: mono.restante === null ? '—' : fmtMoney(mono.restante), tone: tonePct, sub: mono.limite_anual ? `Límite: ${fmtMoney(mono.limite_anual)}` : 'Sin límite cargado' },
+            { label: 'Restante anual', value: mono.restante === null ? '—' : fmtMoney(mono.restante, 'ventas'), tone: tonePct, sub: mono.limite_anual ? `Límite: ${fmtMoney(mono.limite_anual, 'ventas')}` : 'Sin límite cargado' },
             { label: 'Estado', value: estadoLabel, tone: tonePct, sub: 'Solo facturas fiscales del sistema' },
           ]);
         });
@@ -415,7 +439,7 @@ export async function renderVentaFormView({ id } = {}) {
   const cobroBundle = existing;
   const enviosActivos = (enviosConfig || []).filter(e => e.activo !== 0);
   const recargosActivos = (recargosConfig || []).filter(r => r.activo !== 0);
-  const ubicacionesActivas = (ubicaciones || []).filter(u => u.activa !== 0 && u.activo !== 0);
+  const ubicacionesActivas = (ubicaciones || []).filter(u => (u.activa !== 0 && u.activo !== 0) && ['interna', 'dedicada', '', null, undefined].includes(u.tipo));
   const diariosVentas = (diarios || []).filter(d => d.tipo === 'ventas' && d.activo !== 0);
   const defaultDiarioFor = (caracter) => {
     const wantFiscal = caracter === 'fiscal';
@@ -1358,7 +1382,7 @@ export async function renderVentaFormView({ id } = {}) {
               label: 'Tipo de envío *',
               type: 'select',
               required: true,
-              options: enviosActivos.map(e => ({ value: String(e.id), label: `${e.nombre} (${fmtMoney(e.precio)})` })),
+              options: enviosActivos.map(e => ({ value: String(e.id), label: `${e.nombre} (${fmtMoney(e.precio, 'ventas')})` })),
             }],
             onSubmit: (data) => {
               const env = enviosActivos.find(e => String(e.id) === String(data.envio_id));
@@ -1425,7 +1449,7 @@ export async function renderVentaFormView({ id } = {}) {
                 alicuota_iva: Number(res.alicuota_iva ?? defaultIva),
                 subtotal: -res.descuento,
               });
-              toast(`Cupón ${res.codigo} aplicado (-${fmtMoney(res.descuento)})`);
+              toast(`Cupón ${res.codigo} aplicado (-${fmtMoney(res.descuento, 'ventas')})`);
             }
             render();
           } catch (err) { toast(err.message, true); }
@@ -1446,7 +1470,7 @@ export async function renderVentaFormView({ id } = {}) {
               label: 'Recargo *',
               type: 'select',
               required: true,
-              options: recargosActivos.map(r => ({ value: String(r.id), label: `${r.nombre} (${r.tipo === 'porcentaje' ? `${r.valor}%` : fmtMoney(r.valor)})` })),
+              options: recargosActivos.map(r => ({ value: String(r.id), label: `${r.nombre} (${r.tipo === 'porcentaje' ? `${r.valor}%` : fmtMoney(r.valor, 'ventas')})` })),
             }],
             onSubmit: (data) => {
               const rec = recargosActivos.find(r => String(r.id) === String(data.recargo_id));

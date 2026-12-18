@@ -2,6 +2,7 @@ import { api, toast } from '../../../lib/api.js';
 import { ESTADOS_COMPRA, ESTADOS_OP_STOCK, CLASES_DOCUMENTO, CARACTERES_DOCUMENTO, TIPOS_PLAN_CUENTA, TIPOS_IMPUESTO, TIPOS_OPERACION_STOCK } from '../../../lib/ssotConstants.js';
 import { esc, fmtMoney, badgeForEstado, renderPuntoVentaOptions, bindPuntoVentaSeq, bindNumeroPadding, bindCuentaMetodoSync, exportRowsToCSV, isDocHidden, renderDocEstadoBadges, buildArchivarBulkActions, renderActionBtn } from '../../../lib/format.js';
 import { openPdfFromGetEndpoint } from '../../../lib/printClient.js';
+import { descargarExportacion } from '../../../lib/exportJobs.js';
 import { compartirEnlacePortal } from '../../../lib/portalLink.js';
 import { quickCreateProveedor } from '../../contactos/components/quickCreateContacto.js';
 import { calcDocumentTotals, parseImpuestosIds, calcLineNet } from '../../comercial/taxHelper.js';
@@ -93,6 +94,19 @@ export async function renderComprasView() {
     subtitle: 'Registro de compras a proveedores.',
     actions: [
       { label: cmpShowHidden ? 'Ocultar anuladas / archivadas' : 'Mostrar anuladas / archivadas', id: 'btn-cmp-toggle-hidden', className: cmpShowHidden ? 'btn btn-primary' : 'btn' },
+      {
+        label: 'Exporte contable',
+        onClick: async () => {
+          try {
+            await descargarExportacion('comprobantes_compras', {
+              estado: filterEstado || undefined,
+              clase: filterClase || undefined,
+              search: search || undefined,
+            });
+            toast('Exporte contable listo');
+          } catch (err) { toast(err.message, true); }
+        },
+      },
       { label: '+ Nueva Compra', href: '/compras/nueva', primary: true },
     ],
     bodyHtml: `
@@ -128,10 +142,10 @@ export async function renderComprasView() {
   const renderCmpKpis = () => {
     const k = comprasKpis || {};
     renderKpiStrip(root.querySelector('#cmp-kpis'), [
-      { label: 'Compras Confirmadas', value: fmtMoney(k.confirmadas_total || 0) },
+      { label: 'Compras Confirmadas', value: fmtMoney(k.confirmadas_total || 0, 'compras') },
       { label: 'En Borrador', value: String(k.en_borrador || 0), tone: (k.en_borrador || 0) > 0 ? 'warn' : 'default' },
-      { label: 'Total Pagado', value: fmtMoney(k.pagado || 0), tone: 'success' },
-      { label: 'Saldo por Pagar', value: fmtMoney(k.saldo_pendiente || 0), tone: (k.saldo_pendiente || 0) > 0 ? 'accent' : 'default' },
+      { label: 'Total Pagado', value: fmtMoney(k.pagado || 0, 'compras'), tone: 'success' },
+      { label: 'Saldo por Pagar', value: fmtMoney(k.saldo_pendiente || 0, 'compras'), tone: (k.saldo_pendiente || 0) > 0 ? 'accent' : 'default' },
     ]);
   };
   renderCmpKpis();
@@ -190,6 +204,16 @@ export async function renderComprasView() {
             await renderComprasView();
           },
         },
+        {
+          id: 'descargar-zip',
+          label: 'Descargar ZIP',
+          onClick: async (sel) => {
+            try {
+              await descargarExportacion('zip_compras', { ids: sel.map(c => c.id) });
+              toast('ZIP listo');
+            } catch (err) { toast(err.message, true); }
+          },
+        },
         ...buildArchivarBulkActions({
           api,
           toast,
@@ -233,9 +257,9 @@ export async function renderComprasView() {
             : (c.afip_constatado ? `<span class="badge badge-ok" title="Constatado en AFIP ${esc(c.afip_constatado_fecha || '')}">AFIP OK</span>` : '<span class="badge badge-muted">-</span>'),
         },
         { label: 'Proveedor', sortKey: 'proveedor_nombre', render: c => `<a href="/contactos/${c.proveedor_id || c.contacto_id}" data-link class="link-primary">${esc(c.proveedor_nombre)}</a>` },
-        { label: 'Total', sortKey: 'total', align: 'right', render: c => `<strong>${fmtMoney(c.total)}</strong>` },
-        { label: 'Pagado', align: 'right', render: c => fmtMoney(c.pagado) },
-        { label: 'Saldo', align: 'right', render: c => `<strong class="${c.saldo_pendiente > 0 ? 'text-accent' : 'text-success'}">${fmtMoney(c.saldo_pendiente)}</strong>` },
+        { label: 'Total', sortKey: 'total', align: 'right', render: c => `<strong>${fmtMoney(c.total, 'compras')}</strong>` },
+        { label: 'Pagado', align: 'right', render: c => fmtMoney(c.pagado, 'compras') },
+        { label: 'Saldo', align: 'right', render: c => `<strong class="${c.saldo_pendiente > 0 ? 'text-accent' : 'text-success'}">${fmtMoney(c.saldo_pendiente, 'compras')}</strong>` },
         {
           label: 'Acciones',
           render: c => `
@@ -382,7 +406,7 @@ export async function renderCompraFormView({ id } = {}) {
   const opsCompra = (operacionesStock || []).filter(o => o.referencia_tipo === 'compra' && Number(o.referencia_id) === Number(id));
   const chequesEnCartera = isEdit ? await api('/api/tesoreria/cheques?origen=terceros&estado=En+Cartera').catch(loadFailed([])) : [];
 
-  const ubicacionesActivas = (ubicaciones || []).filter(u => u.activa !== 0 && u.activo !== 0);
+  const ubicacionesActivas = (ubicaciones || []).filter(u => (u.activa !== 0 && u.activo !== 0) && ['interna', 'dedicada', '', null, undefined].includes(u.tipo));
   const cuentasEgreso = planCuentas.filter(pc => pc.activo !== 0 && pc.imputable !== 0 && pc.tipo === TIPOS_PLAN_CUENTA.EGRESO);
   const prodMap = new Map(productos.map(p => [String(p.id), p]));
   const defaultIva = Number(empresa?.alicuota_iva_compras_defecto ?? empresa?.alicuota_iva_defecto ?? 21);

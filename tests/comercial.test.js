@@ -1,7 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import { initDb, runWithDatabase, closeConnection, getDbPath } from '../src/db.js';
+import { initDb, runWithDatabase, closeConnection, getDbPath, getConnection } from '../src/db.js';
+import { seedBase } from '../src/db/seed.js';
 import { MODELS } from '../src/db/models.js';
 import { BaseRepository } from '../src/core/BaseRepository.js';
 import * as contactoSvc from '../src/modules/contactos/services/contactoService.js';
@@ -12,6 +13,7 @@ import { getFlujoStockMatriz } from '../src/modules/inventario/services/inventar
 import * as ventaSvc from '../src/modules/ventas/services/ventaService.js';
 import { createVenta, getVentaById } from '../src/modules/ventas/services/ventaService.js';
 import * as compraSvc from '../src/modules/compras/services/compraService.js';
+import * as ocSvc from '../src/modules/compras/services/ordenCompraService.js';
 import { createCompra, getCompraById } from '../src/modules/compras/services/compraService.js';
 import * as opStockSvc from '../src/modules/inventario/services/operacionStockService.js';
 import { getAsientoById } from '../src/modules/contabilidad/services/asientoService.js';
@@ -717,5 +719,86 @@ test('Paginación server-side: listVentas paginado excluye archivadas por defect
     assert.equal(conArchivadas.total, 3);
     assert.ok(conArchivadas.items.some(v => v.id === v2));
     assert.ok(v1 > 0);
+  });
+});
+
+test('Categorías de contactos: alta, renombre con propagación, borrado bloqueado en uso y semilla', () => {
+  withIsolatedDb((dbName) => {
+    const catRepo = new BaseRepository({ model: MODELS.categorias_contactos });
+    const cliId = contactoSvc.createContacto({ nombre: 'Cliente Categoría', categoria: 'Mayorista', es_cliente: 1 });
+
+    // Al reejecutar la semilla como en el arranque, la categoría ya usada queda en el catálogo.
+    seedBase(getConnection(dbName));
+    assert.ok(catRepo.query().where('nombre', 'Mayorista').get());
+
+    const creada = contactoSvc.createCategoriaContacto({ nombre: '  Minorista  ', descripcion: 'Venta al detalle' });
+    assert.equal(creada.nombre, 'Minorista');
+    assert.throws(() => contactoSvc.createCategoriaContacto({ nombre: 'minorista' }), /Ya existe/);
+
+    contactoSvc.updateContacto(cliId, { nombre: 'Cliente Categoría', categoria: 'Minorista' });
+    const lista = contactoSvc.listCategoriasContactos();
+    assert.equal(lista.find(c => c.nombre === 'Minorista').cantidad_contactos, 1);
+    assert.throws(() => contactoSvc.deleteCategoriaContacto(creada.id), /contactos con ella/);
+
+    const renombrada = contactoSvc.updateCategoriaContacto(creada.id, { nombre: 'Minorista Premium' });
+    assert.equal(renombrada.nombre, 'Minorista Premium');
+    assert.equal(contactoSvc.getContactoById(cliId).contacto.categoria || contactoSvc.getContactoById(cliId).categoria || '', 'Minorista Premium');
+
+    contactoSvc.updateContacto(cliId, { nombre: 'Cliente Categoría', categoria: '' });
+    assert.equal(contactoSvc.deleteCategoriaContacto(creada.id), true);
+    assert.equal(catRepo.findById(creada.id), null);
+  });
+});
+
+test('Líneas duplicadas mismo producto y lote se consolidan en ventas, compras y órdenes de compra', () => {
+  withIsolatedDb(() => {
+    const cliId = contactoSvc.createContacto({ nombre: 'Cliente Dup SA', cuit: '30-74444444-2', es_cliente: 1 });
+    const provId = contactoSvc.createContacto({ nombre: 'Proveedor Dup SA', cuit: '30-75555555-6', es_proveedor: 1 });
+    const pltRes = prodSvc.createPlantilla({
+      nombre: 'Producto Dup', codigo: 'DUP-1', se_fabrica: false, se_compra: true, se_vende: true,
+      costo: 500, precio: 1000, udm: 'unidades',
+    });
+    const pltId = typeof pltRes === 'object' ? (pltRes.id ?? pltRes.plantilla_id) : pltRes;
+    const prod = productoRepo.query().where('plantilla_id', pltId).get();
+
+    const ventaId = ventaSvc.createVenta({
+      contacto_id: cliId,
+      caracter: 'interno',
+      tipo_comprobante: 'FX',
+      estado: 'Confirmada',
+      lineas: [
+        { producto_id: prod.id, cantidad: 2, precio_unitario: 1000, lote: 'L-DUP', alicuota_iva: 0 },
+        { producto_id: prod.id, cantidad: 3, precio_unitario: 1000, lote: 'L-DUP', alicuota_iva: 0 },
+        { producto_id: prod.id, cantidad: 1, precio_unitario: 1000, lote: 'L-OTRO', alicuota_iva: 0 },
+      ],
+    });
+    const ventaLineas = ventaSvc.getVentaById(ventaId).lineas;
+    assert.equal(ventaLineas.length, 2);
+    assert.equal(Number(ventaLineas.find(l => l.lote === 'L-DUP').cantidad), 5);
+
+    const compraId = compraSvc.createCompra({
+      contacto_id: provId,
+      caracter: 'interno',
+      tipo_comprobante: 'FC-X',
+      estado: 'Borrador',
+      lineas: [
+        { producto_id: prod.id, cantidad: 2, precio_unitario: 500, lote: 'L-DUP', alicuota_iva: 0 },
+        { producto_id: prod.id, cantidad: 4, precio_unitario: 500, lote: 'L-DUP', alicuota_iva: 0 },
+      ],
+    });
+    const compraLineas = compraSvc.getCompraById(compraId).lineas;
+    assert.equal(compraLineas.length, 1);
+    assert.equal(Number(compraLineas[0].cantidad), 6);
+
+    const ocId = ocSvc.createOrdenCompra({
+      proveedor_id: provId,
+      lineas: [
+        { producto_id: prod.id, cantidad: 2, precio_unitario: 500, alicuota_iva: 0 },
+        { producto_id: prod.id, cantidad: 3, precio_unitario: 500, alicuota_iva: 0 },
+      ],
+    });
+    const ocLineas = ocSvc.getOrdenCompraById(ocId).lineas;
+    assert.equal(ocLineas.length, 1);
+    assert.equal(Number(ocLineas[0].cantidad), 5);
   });
 });

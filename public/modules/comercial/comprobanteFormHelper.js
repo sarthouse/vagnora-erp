@@ -159,6 +159,36 @@ export function mountComprobanteLinesSheet(hostEl, {
     subtotal: 0,
   });
 
+  const consolidarLineasDuplicadas = () => {
+    let cambio = false;
+    const vistos = new Map();
+    for (let i = 0; i < lineas.length; i++) {
+      const l = lineas[i];
+      if (!l.producto_id) continue;
+      const clave = [
+        l.producto_id,
+        l.lote_id || '',
+        String(l.lote || '').trim().toLowerCase(),
+        l.presentacion_id || '',
+        l.udm || '',
+        Number(l.precio_unitario || 0),
+        Number(l.descuento_pct || 0),
+        parseImpuestosIds(l.impuestos_ids ?? l.impuestos_json).slice().sort((a, b) => a - b).join(','),
+      ].join('|');
+      const primera = vistos.get(clave);
+      if (!primera) {
+        vistos.set(clave, l);
+        continue;
+      }
+      primera.cantidad = Number((Number(primera.cantidad || 0) + Number(l.cantidad || 0)).toFixed(4));
+      primera.subtotal = Number(calcLineNet(primera).toFixed(2));
+      lineas.splice(i, 1);
+      i -= 1;
+      cambio = true;
+    }
+    return cambio;
+  };
+
   const redraw = () => {
     renderSpreadsheetTable(hostEl, {
       rows: lineas,
@@ -282,6 +312,7 @@ export function mountComprobanteLinesSheet(hostEl, {
           const { __isNew, ...cleanRow } = row;
           cleanRow.subtotal = Number(calcLineNet(cleanRow).toFixed(2));
           lineas.push(cleanRow);
+          consolidarLineasDuplicadas();
           onTotalsChange?.();
           redraw();
           return false;
@@ -320,6 +351,11 @@ export function mountComprobanteLinesSheet(hostEl, {
           }
           row.subtotal = Number(calcLineNet(row).toFixed(2));
         }
+        if (['producto_id', 'lote', 'presentacion_id', 'precio_unitario', 'descuento_pct', 'impuestos_ids'].includes(key) && consolidarLineasDuplicadas()) {
+          onTotalsChange?.(rowIndex);
+          redraw();
+          return;
+        }
         onTotalsChange?.(rowIndex);
       },
     });
@@ -335,16 +371,38 @@ export function mountComprobanteLinesSheet(hostEl, {
     mountBarcodeInput(wrap.querySelector('[data-scan-input]'), {
       onScan: async (code) => {
         const q = code.toLowerCase();
-        const found = (productos || []).find(p =>
+        let found = (productos || []).find(p =>
           String(p.codigo_barras || '').trim().toLowerCase() === q
           || String(p.sku || '').trim().toLowerCase() === q);
+        let loteCodigo = '';
+        let loteId = '';
+        if (!found) {
+          try {
+            const qs = await api(`/api/stock-quants?search=${encodeURIComponent(code)}&pageSize=50`);
+            const arr = Array.isArray(qs) ? qs : (qs?.items || []);
+            const qf = arr.find(qu => String(qu.lote || qu.lote_codigo || '').trim().toLowerCase() === q && Number(qu.cantidad) > 0);
+            if (qf) {
+              found = (productos || []).find(p => String(p.id) === String(qf.producto_id));
+              loteCodigo = qf.lote || qf.lote_codigo || '';
+              loteId = qf.lote_id || '';
+            }
+          } catch { /* sin lote reconocido sigue el aviso de no encontrado */ }
+        }
         if (!found) {
           toast(`Producto no encontrado para código "${code}"`, true);
           return;
         }
-        let rowIdx = lineas.findIndex(l => String(l.producto_id) === String(found.id));
+        let rowIdx = loteCodigo
+          ? lineas.findIndex(l => String(l.producto_id) === String(found.id)
+            && (String(l.lote || '').trim().toLowerCase() === loteCodigo.toLowerCase()
+              || (loteId && String(l.lote_id) === String(loteId))))
+          : lineas.findIndex(l => String(l.producto_id) === String(found.id));
         if (rowIdx >= 0) {
           const row = lineas[rowIdx];
+          if (loteCodigo && !row.lote) {
+            row.lote = loteCodigo;
+            row.lote_id = loteId || row.lote_id || '';
+          }
           row.cantidad = Number(row.cantidad || 0) + 1;
           row.subtotal = Number(calcLineNet(row).toFixed(2));
           toast(`+1 ${found.nombre}`);
@@ -358,10 +416,16 @@ export function mountComprobanteLinesSheet(hostEl, {
           row.producto_id = String(found.id);
           row.descripcion = found.nombre;
           row.udm = found.udm || udmDefault;
+          if (loteCodigo) {
+            row.lote = loteCodigo;
+            row.lote_id = loteId || '';
+          }
           await onPickProducto?.(row, found);
+          if (loteCodigo && !row.lote) row.lote = loteCodigo;
           row.subtotal = Number(calcLineNet(row).toFixed(2));
           toast(`+1 ${found.nombre}`);
         }
+        consolidarLineasDuplicadas();
         onTotalsChange?.(rowIdx);
         redraw();
       },

@@ -14,6 +14,7 @@ import {
   renderDocTotalsBlock,
 } from '../../comercial/taxHelper.js';
 import { buildUdmOptionsForRow, normalizeQtyToPurchaseRule } from '../../comercial/comprobanteFormHelper.js';
+import { mountBarcodeInput } from '../../../lib/barcodeScanner.js';
 import {
 
 
@@ -289,6 +290,33 @@ export async function renderOrdenCompraDetalleView({ id } = {}) {
         if (totalsHost) totalsHost.innerHTML = renderDocTotalsBlock(computeMultiTaxDocTotals(lineas, impMap));
       };
 
+      const consolidarLineasOCVista = () => {
+        let cambio = false;
+        const vistos = new Map();
+        for (let i = 0; i < lineas.length; i++) {
+          const l = lineas[i];
+          if (!l.producto_id) continue;
+          const clave = [
+            l.producto_id,
+            l.presentacion_id || '',
+            l.udm || 'unidades',
+            Number(l.precio_unitario || 0),
+            Number(l.descuento_pct || 0),
+            parseImpuestosIds(l.impuestos_ids ?? l.impuestos_json).slice().sort((a, b) => a - b).join(','),
+          ].join('|');
+          const previa = vistos.get(clave);
+          if (!previa) {
+            vistos.set(clave, l);
+            continue;
+          }
+          previa.cantidad = Number((Number(previa.cantidad || 0) + Number(l.cantidad || 0)).toFixed(4));
+          lineas.splice(i, 1);
+          i -= 1;
+          cambio = true;
+        }
+        return cambio;
+      };
+
       const renderLinesSheet = () => {
         if (!sheetHost) return;
         renderSpreadsheetTable(sheetHost, {
@@ -323,6 +351,7 @@ export async function renderOrdenCompraDetalleView({ id } = {}) {
                   impuestos_ids: impIds,
                   alicuota_iva: impIds.reduce((s, iid) => s + Number(impMap.get(iid)?.alicuota || 0), 0),
                 });
+                consolidarLineasOCVista();
                 refreshTotals();
                 renderLinesSheet();
                 return false;
@@ -541,6 +570,11 @@ export async function renderOrdenCompraDetalleView({ id } = {}) {
             }
             if (isNew) {
               row[key] = key === 'impuestos_ids' ? parseImpuestosIds(finalValue) : finalValue;
+              if (['producto_id', 'precio_unitario', 'descuento_pct', 'impuestos_ids', 'presentacion_id'].includes(key) && consolidarLineasOCVista()) {
+                refreshTotals();
+                renderLinesSheet();
+                return;
+              }
               refreshTotals();
               return;
             }
@@ -587,6 +621,87 @@ export async function renderOrdenCompraDetalleView({ id } = {}) {
       };
 
       renderLinesSheet();
+
+      if (editable && sheetHost?.parentNode && !sheetHost.parentNode.querySelector('[data-scan-input]')) {
+        const wrapScan = document.createElement('div');
+        wrapScan.className = 'mb-sm';
+        wrapScan.innerHTML = '<input type="search" data-scan-input placeholder="Escanear código de barras, SKU o lote para sumar ítem (Enter)..." autocomplete="off" />';
+        sheetHost.parentNode.insertBefore(wrapScan, sheetHost);
+        mountBarcodeInput(wrapScan.querySelector('[data-scan-input]'), {
+          onScan: async (code) => {
+            const q = code.toLowerCase();
+            let found = (productos || []).find(p =>
+              String(p.codigo_barras || '').trim().toLowerCase() === q
+              || String(p.sku || '').trim().toLowerCase() === q);
+            if (!found) {
+              try {
+                const qs = await api(`/api/stock-quants?search=${encodeURIComponent(code)}&pageSize=50`);
+                const arr = Array.isArray(qs) ? qs : (qs?.items || []);
+                const qf = arr.find(qu => String(qu.lote || qu.lote_codigo || '').trim().toLowerCase() === q && Number(qu.cantidad) > 0);
+                if (qf) found = (productos || []).find(p => String(p.id) === String(qf.producto_id));
+              } catch { /* sigue el aviso de no encontrado */ }
+            }
+            if (!found) {
+              toast(`Producto no encontrado para código "${code}"`, true);
+              return;
+            }
+            const existente = lineas.find(l => String(l.producto_id) === String(found.id));
+            if (existente) {
+              existente.cantidad = Number(existente.cantidad || 0) + 1;
+              if (isNew) {
+                consolidarLineasOCVista();
+                refreshTotals();
+                renderLinesSheet();
+                toast(`+1 ${found.nombre}`);
+              } else {
+                try {
+                  await api(`/api/ordenes-compra/lineas/${existente.id}`, {
+                    method: 'PUT',
+                    body: JSON.stringify({ cantidad: existente.cantidad }),
+                  });
+                  toast(`+1 ${found.nombre}`);
+                  await renderOrdenCompraDetalleView({ id });
+                } catch (err) { toast(err.message, true); }
+              }
+              return;
+            }
+            if (isNew) {
+              lineas.push({
+                id: `tmp_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+                producto_id: found.id,
+                producto_nombre: found.nombre || '',
+                descripcion: found.nombre || '',
+                cantidad: 1,
+                udm: found.udm || 'unidades',
+                precio_unitario: Number(found.costo || found.precio || 0),
+                descuento_pct: 0,
+                impuestos_ids: defaultIvaImp ? [String(defaultIvaImp.id)] : [],
+                alicuota_iva: defaultIvaImp ? Number(defaultIvaImp.alicuota) : 21,
+              });
+              consolidarLineasOCVista();
+              refreshTotals();
+              renderLinesSheet();
+              toast(`+1 ${found.nombre}`);
+            } else {
+              try {
+                await api(`/api/ordenes-compra/${id}/lineas`, {
+                  method: 'POST',
+                  body: JSON.stringify({
+                    producto_id: found.id,
+                    descripcion: found.nombre || '',
+                    cantidad: 1,
+                    udm: found.udm || 'unidades',
+                    precio_unitario: Number(found.costo || found.precio || 0),
+                    impuestos_ids: defaultIvaImp ? [String(defaultIvaImp.id)] : [],
+                  }),
+                });
+                toast(`+1 ${found.nombre}`);
+                await renderOrdenCompraDetalleView({ id });
+              } catch (err) { toast(err.message, true); }
+            }
+          },
+        });
+      }
 
       formCabecera?.addEventListener('submit', async (e) => {
         e.preventDefault();

@@ -83,6 +83,42 @@ function aplicarReglaCompraOC(lineas, proveedorId) {
   });
 }
 
+function claveLineaOC(l) {
+  return [
+    l.producto_id || '',
+    l.presentacion_id || '',
+    String(l.udm || 'unidades').trim(),
+    Number(l.precio_unitario || 0),
+    Number(l.descuento_pct || 0),
+    Number(l.alicuota_iva ?? 21),
+    String(l.impuestos_json || (Array.isArray(l.impuestos_ids) ? JSON.stringify(l.impuestos_ids) : '')),
+  ].join('|');
+}
+
+function consolidarLineasOC(lineas = []) {
+  const consolidadas = [];
+  const indice = new Map();
+  for (const linea of lineas) {
+    if (!linea.producto_id) {
+      consolidadas.push(linea);
+      continue;
+    }
+    const clave = claveLineaOC(linea);
+    const previa = indice.get(clave);
+    if (!previa) {
+      indice.set(clave, linea);
+      consolidadas.push(linea);
+      continue;
+    }
+    previa.cantidad = Number((Number(previa.cantidad || 0) + Number(linea.cantidad || 0)).toFixed(4));
+    previa.cantidad_recibida = Number((Number(previa.cantidad_recibida || 0) + Number(linea.cantidad_recibida || 0)).toFixed(4));
+    if (Number(previa.cantidad_paquete || 0) > 0) {
+      previa.cantidad_paquetes = Number((previa.cantidad / previa.cantidad_paquete).toFixed(4));
+    }
+  }
+  return consolidadas;
+}
+
 function calcTotalEstimado(lineas = [], impMap = null) {
   const map = impMap || getImpuestosMap();
   return Number(
@@ -197,7 +233,7 @@ export class OrdenCompraService {
       };
     })
     .filter(l => l.cantidad > 0 || l.producto_id || l.descripcion);
-  const lineasNorm = aplicarReglaCompraOC(lineas, proveedorId);
+  const lineasNorm = consolidarLineasOC(aplicarReglaCompraOC(lineas, proveedorId));
 
   const estado = b.estado || ESTADOS_OC.BORRADOR;
   const totalEstimado = calcTotalEstimado(lineasNorm, impMap);
@@ -245,7 +281,7 @@ export class OrdenCompraService {
 
     if (Array.isArray(b.lineas)) {
       ocLineaRepo.where('orden_compra_id', Number(id)).delete();
-      const nextLineas = aplicarReglaCompraOC(b.lineas.map(l => ({
+      const nextLineas = consolidarLineasOC(aplicarReglaCompraOC(b.lineas.map(l => ({
         orden_compra_id: Number(id),
         producto_id: l.producto_id ? Number(l.producto_id) : null,
         descripcion: String(l.descripcion || '').trim(),
@@ -259,7 +295,7 @@ export class OrdenCompraService {
         cantidad_paquete: Math.max(0.0001, Number(l.cantidad_paquete) || 1),
         cantidad_paquetes: Math.max(0, Number(l.cantidad_paquetes) || 0),
         precio_paquete: Math.max(0, Number(l.precio_paquete) || 0),
-      })), b.proveedor_id !== undefined ? Number(b.proveedor_id) : ex.orden.proveedor_id);
+      })), b.proveedor_id !== undefined ? Number(b.proveedor_id) : ex.orden.proveedor_id));
       for (const l of nextLineas) ocLineaRepo.create(l);
       patch.total_estimado = calcTotalEstimado(nextLineas);
     }
@@ -301,6 +337,26 @@ export class OrdenCompraService {
       impuestos_json: JSON.stringify(impIds),
       presentacion_id: l.presentacion_id ? Number(l.presentacion_id) : null,
     }], ex.orden.proveedor_id)[0];
+    const claveBase = claveLineaOC(lineaBase);
+    const previa = ocLineaRepo.query().where('orden_compra_id', Number(ocId)).all()
+      .find(l => claveLineaOC(l) === claveBase);
+    if (previa) {
+      const merged = aplicarReglaCompraOC([{
+        ...previa,
+        cantidad: Number(previa.cantidad || 0) + Number(lineaBase.cantidad || 0),
+      }], ex.orden.proveedor_id)[0];
+      ocLineaRepo.update(previa.id, {
+        cantidad: merged.cantidad,
+        presentacion_id: merged.presentacion_id,
+        presentacion_denominacion: merged.presentacion_denominacion,
+        cantidad_paquete: merged.cantidad_paquete,
+        cantidad_paquetes: Number((Number(merged.cantidad || 0) / Math.max(0.0001, Number(merged.cantidad_paquete || 1))).toFixed(4)),
+        precio_paquete: merged.precio_paquete,
+      }, user);
+      const allTrasMerge = ocLineaRepo.query().where('orden_compra_id', Number(ocId)).all();
+      ocRepo.update(ocId, { total_estimado: calcTotalEstimado(allTrasMerge, impMap) }, user);
+      return previa.id;
+    }
     const lineaId = ocLineaRepo.create({
       orden_compra_id: Number(ocId),
       ...lineaBase,
@@ -356,6 +412,25 @@ export class OrdenCompraService {
     }
 
     ocLineaRepo.update(lineaId, upd);
+    // Si el cambio dejó dos líneas con la misma clave, se consolidan en la primera.
+    const porClave = new Map();
+    for (const fila of ocLineaRepo.query().where('orden_compra_id', oc.id).orderBy('id', 'ASC').all()) {
+      if (!fila.producto_id) continue;
+      const clave = claveLineaOC(fila);
+      const primera = porClave.get(clave);
+      if (!primera) {
+        porClave.set(clave, fila);
+        continue;
+      }
+      const cantidadTotal = Number((Number(primera.cantidad || 0) + Number(fila.cantidad || 0)).toFixed(4));
+      ocLineaRepo.update(primera.id, {
+        cantidad: cantidadTotal,
+        cantidad_recibida: Number((Number(primera.cantidad_recibida || 0) + Number(fila.cantidad_recibida || 0)).toFixed(4)),
+        cantidad_paquetes: Number((cantidadTotal / Math.max(0.0001, Number(primera.cantidad_paquete || 1))).toFixed(4)),
+      });
+      ocLineaRepo.delete(fila.id);
+      primera.cantidad = cantidadTotal;
+    }
     const all = ocLineaRepo.query().where('orden_compra_id', oc.id).all();
     ocRepo.update(oc.id, { total_estimado: calcTotalEstimado(all, impMap) }, user);
     return true;

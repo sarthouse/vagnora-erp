@@ -71,6 +71,7 @@ export function createVentaOperacion(venta, lineas, confirmar = false, user = nu
       lote_id: l.lote_id || null,
       lote: l.lote || '',
       fecha_vencimiento: l.fecha_vencimiento || '',
+      seriales: Array.isArray(l.seriales) ? l.seriales : [],
       venta_linea_id: l.id || null,
     })),
   }, user);
