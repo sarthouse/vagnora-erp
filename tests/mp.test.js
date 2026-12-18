@@ -152,6 +152,37 @@ test('Mercado Pago: normalización de pagos (fee_details) y CSV de órdenes', ()
   assert.equal(pagoCharges.impuestos, 3823.2);
   assert.equal(pagoCharges.neto_recibido, 181544.4);
 
+  // Mediación, reembolso total y reembolso parcial: estado, detalle y monto.
+  const enMediacion = normalizarPagoMp({
+    id: 7001, status: 'in_mediation', status_detail: 'pending',
+    total_paid_amount: 12100, transaction_amount: 12100, transaction_amount_refunded: 0,
+    fee_details: [], transaction_details: { net_received_amount: 0 },
+  });
+  assert.equal(enMediacion.estado, 'in_mediation');
+  assert.equal(enMediacion.estado_detalle, 'pending');
+  assert.equal(enMediacion.monto_reembolsado, 0);
+
+  const reembolsadoTotal = normalizarPagoMp({
+    id: 7002, status: 'refunded', status_detail: 'refunded',
+    total_paid_amount: 12100, transaction_amount: 12100, transaction_amount_refunded: 12100,
+    fee_details: [], transaction_details: { net_received_amount: 0 },
+  });
+  assert.equal(reembolsadoTotal.estado, 'refunded');
+  assert.equal(reembolsadoTotal.monto_reembolsado, 12100);
+
+  const reembolsoParcial = normalizarPagoMp({
+    id: 7003, status: 'approved', status_detail: 'partially_refunded',
+    total_paid_amount: 12100, transaction_amount: 12100, transaction_amount_refunded: 2100,
+    charges_details: [
+      { name: 'mercadopago_fee', type: 'fee', amounts: { original: 1000, refunded: 100 } },
+    ],
+    fee_details: [], transaction_details: { net_received_amount: 9100 },
+  });
+  assert.equal(reembolsoParcial.estado, 'approved');
+  assert.equal(reembolsoParcial.estado_detalle, 'partially_refunded');
+  assert.equal(reembolsoParcial.monto_reembolsado, 2100);
+  assert.equal(reembolsoParcial.comision_mp, 900);
+
   // Sentido: cobrador = cuenta => ingreso; pagador = cuenta => egreso;
   // cobrador = otro (Facebk) => egreso; sin usuario, respaldo por cargos.
   assert.equal(determinarSentidoMp({ collector: { id: 3706991242 }, payer: { id: 555 }, description: 'Venta' }, 3706991242), 'ingreso');
@@ -170,6 +201,18 @@ test('Mercado Pago: normalización de pagos (fee_details) y CSV de órdenes', ()
   assert.equal(filas.length, 1);
   assert.equal(filas[0].payment_id, '777');
   assert.equal(filas[0].neto_recibido, 43500);
+
+  const csvRiesgo = [
+    'payment_id;order_id;external_reference;fecha_creacion;fecha_liberacion;estado;medio_pago;cuotas;productos;bruto;comision_mp;costo_cuotas;impuestos;neto_recibido;estado_detalle;monto_reembolsado',
+    '701;801;;2026-12-05 10:00:00;;in_mediation;visa;1;Casco;12100;1000;0;0;0;pending;0',
+    '702;802;;2026-12-05 11:00:00;;refunded;visa;1;Casco;12100;1000;0;0;0;refunded;12100',
+  ].join('\n');
+  const filasRiesgo = parsePagosCsv(csvRiesgo);
+  assert.equal(filasRiesgo.length, 2);
+  assert.equal(filasRiesgo[0].estado_detalle, 'pending');
+  assert.equal(filasRiesgo[0].monto_reembolsado, 0);
+  assert.equal(filasRiesgo[1].estado_detalle, 'refunded');
+  assert.equal(filasRiesgo[1].monto_reembolsado, 12100);
 });
 
 test('Mercado Pago: configuración enmascarada, extracto y pagos espejo con API simulada', async () => {
@@ -1246,5 +1289,135 @@ test('Mercado Pago §9 ítem 6: la cuenta vinculada debe ser billetera activa de
       activo: 1,
     });
     assert.equal(getMpConfig().cuenta_tesoreria_id, billeteraId);
+  });
+});
+
+test('Mercado Pago: mediación y reembolso no crean cobro; el parcial cobra el retenido y la entrada en revisión con cobro avisa', async () => {
+  await withIsolatedDb(async () => {
+    const billeteraId = new BaseRepository({ model: MODELS.cuentas }).create({ nombre: 'Mercado Pago Riesgo Test', tipo: 'billetera' });
+    const contactoId = new BaseRepository({ model: MODELS.contactos }).create({ nombre: 'Cliente MP Riesgo' });
+    const ventaId = new BaseRepository({ model: MODELS.ventas }).create({
+      fecha: '2026-12-10',
+      numero: 'FX 0001-00000099',
+      contacto_id: contactoId,
+      estado: 'Confirmada',
+      total: 12100,
+    });
+    saveMpConfig({
+      nombre_cuenta: 'Cuenta Principal',
+      access_token: 'APP_USR-token-riesgo-7777',
+      cuenta_tesoreria_id: billeteraId,
+      auto_crear_cobros: 1,
+      activo: 1,
+    });
+
+    const pagoBase = (id, extra) => ({
+      id,
+      external_reference: 'FX 0001-00000099',
+      payment_method_id: 'visa',
+      payment_type_id: 'credit_card',
+      installments: 1,
+      date_created: '2026-12-10T10:00:00.000-03:00',
+      money_release_date: '2026-12-11T00:00:00.000-03:00',
+      total_paid_amount: 12100,
+      additional_info: { items: [{ title: 'Producto MP', quantity: 1 }] },
+      ...extra,
+    });
+    const pagosApi = [
+      pagoBase(7001, {
+        status: 'in_mediation',
+        status_detail: 'pending',
+        transaction_amount_refunded: 0,
+        fee_details: [],
+        charges_details: [{ name: 'mercadopago_fee', type: 'fee', amounts: { original: 1000, refunded: 0 } }],
+        transaction_details: { net_received_amount: 11100 },
+      }),
+      pagoBase(7002, {
+        status: 'refunded',
+        status_detail: 'refunded',
+        transaction_amount_refunded: 12100,
+        fee_details: [],
+        charges_details: [{ name: 'mercadopago_fee', type: 'fee', amounts: { original: 1000, refunded: 1000 } }],
+        transaction_details: { net_received_amount: 0 },
+      }),
+      pagoBase(7003, {
+        status: 'approved',
+        status_detail: 'partially_refunded',
+        transaction_amount_refunded: 2100,
+        fee_details: [],
+        charges_details: [{ name: 'mercadopago_fee', type: 'fee', amounts: { original: 1000, refunded: 100 } }],
+        transaction_details: { net_received_amount: 9100 },
+      }),
+    ];
+
+    const svc = new MercadoPagoService({
+      sleepImpl: async () => {},
+      fetchImpl: async (url) => {
+        const u = String(url);
+        if (u.includes('/users/me')) {
+          return new Response(JSON.stringify({ id: 4242, nickname: 'tienda_test', site_id: 'MLA' }), { status: 200 });
+        }
+        if (u.includes('/v1/payments/search')) {
+          return new Response(JSON.stringify({
+            paging: { total: pagosApi.length, limit: 50, offset: 0 },
+            results: pagosApi,
+          }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+        }
+        return new Response('{}', { status: 404 });
+      },
+    });
+
+    await svc.importarPagos({ dias: 30 });
+    const porPaymentId = (pid) => svc.listarPagos({}).find(p => p.payment_id === pid);
+
+    const enMediacion = porPaymentId('7001');
+    assert.equal(enMediacion.estado, 'in_mediation');
+    assert.equal(enMediacion.estado_detalle, 'pending');
+    assert.equal(enMediacion.cobro_id, null);
+    assert.throws(() => svc.crearCobroDesdePago(enMediacion.id, { venta_id: ventaId }), /mediación/);
+
+    const reembolsado = porPaymentId('7002');
+    assert.equal(reembolsado.estado, 'refunded');
+    assert.equal(Number(reembolsado.monto_reembolsado), 12100);
+    assert.equal(reembolsado.cobro_id, null);
+    assert.throws(() => svc.crearCobroDesdePago(reembolsado.id, { venta_id: ventaId }), /reembolsado/);
+
+    const parcial = porPaymentId('7003');
+    assert.equal(parcial.estado_detalle, 'partially_refunded');
+    assert.equal(Number(parcial.monto_reembolsado), 2100);
+    assert.ok(parcial.cobro_id, 'el reembolso parcial aprobado crea el cobro por el retenido');
+    const cobroParcial = getCobroById(parcial.cobro_id).cobro;
+    assert.equal(Number(cobroParcial.monto), 9100);
+
+    const pyl = svc.resumenPylMp({ desde: '2026-12-01', hasta: '2026-12-31' });
+    assert.equal(pyl.monto_reembolsado, 2100);
+
+    const ana = svc.getMpAnalytics({ desde: '2026-12-01', hasta: '2026-12-31' });
+    assert.equal(ana.kpis.reembolsos_total, 2100);
+    assert.equal(ana.alertas.en_mediacion_count, 1);
+    assert.equal(ana.alertas.reembolsados_count, 1);
+    assert.equal(ana.alertas.con_cobro_en_revision_count, 0);
+
+    // El pago parcial pasa a reembolsado total con el cobro ya creado.
+    pagosApi[2] = pagoBase(7003, {
+      status: 'refunded',
+      status_detail: 'refunded',
+      transaction_amount_refunded: 12100,
+      fee_details: [],
+      charges_details: [{ name: 'mercadopago_fee', type: 'fee', amounts: { original: 1000, refunded: 1000 } }],
+      transaction_details: { net_received_amount: 0 },
+    });
+    await svc.importarPagos({ dias: 30 });
+
+    assert.throws(
+      () => svc.crearCobroDesdePago(parcial.id, { venta_id: ventaId }),
+      /ya tiene un cobro, pero entró en mediación, reembolso o contracargo/,
+    );
+    const logs = svc.listMpSyncLogs();
+    assert.ok(logs.some(l => l.entidad === 'cobros' && l.estado === 'warning' && String(l.referencia) === '7003'));
+
+    const ana2 = svc.getMpAnalytics({ desde: '2026-12-01', hasta: '2026-12-31' });
+    assert.equal(ana2.alertas.reembolsados_count, 2);
+    assert.equal(ana2.alertas.con_cobro_en_revision_count, 1);
   });
 });

@@ -17,11 +17,23 @@ function fmtDeduccion(n) {
   return v ? `-${fmtMoney(v)}` : '<span class="muted">$0</span>';
 }
 
-function pagoBadge(estado) {
+function pagoBadge(estado, estadoDetalle = '', montoReembolsado = 0) {
   const s = String(estado || '').toLowerCase();
-  if (s === ESTADOS_PAGO_MP.APROBADO) return `<span class="badge badge-ok">Aprobado</span>`;
-  if (s === ESTADOS_PAGO_MP.PENDIENTE || s === ESTADOS_PAGO_MP.EN_REVISION) return `<span class="badge badge-parcial">${esc(estado)}</span>`;
-  if (s === ESTADOS_PAGO_MP.RECHAZADO || s === ESTADOS_PAGO_MP.CANCELADO) return `<span class="badge badge-danger">${esc(estado)}</span>`;
+  const detalle = String(estadoDetalle || '').toLowerCase();
+  const reembolsoParcial = detalle.includes('partially_refunded') || detalle.includes('partially_bpp') || Number(montoReembolsado || 0) > 0;
+  if (s === ESTADOS_PAGO_MP.APROBADO) {
+    return reembolsoParcial
+      ? `<span class="badge badge-parcial">Aprobado · reembolso parcial</span>`
+      : `<span class="badge badge-ok">Aprobado</span>`;
+  }
+  if (s === ESTADOS_PAGO_MP.AUTORIZADO) return `<span class="badge badge-parcial">Autorizado</span>`;
+  if (s === ESTADOS_PAGO_MP.PENDIENTE) return `<span class="badge badge-parcial">Pendiente</span>`;
+  if (s === ESTADOS_PAGO_MP.EN_REVISION) return `<span class="badge badge-parcial">En revisión</span>`;
+  if (s === ESTADOS_PAGO_MP.EN_MEDIACION) return `<span class="badge badge-warn">En mediación</span>`;
+  if (s === ESTADOS_PAGO_MP.RECHAZADO) return `<span class="badge badge-danger">Rechazado</span>`;
+  if (s === ESTADOS_PAGO_MP.CANCELADO) return `<span class="badge badge-danger">Cancelado</span>`;
+  if (s === ESTADOS_PAGO_MP.DEVUELTO) return `<span class="badge badge-danger">Reembolsado</span>`;
+  if (s === ESTADOS_PAGO_MP.CONTRA_CARGO) return `<span class="badge badge-danger">Contracargo</span>`;
   return `<span class="badge badge-muted">${esc(estado || '-')}</span>`;
 }
 
@@ -260,11 +272,14 @@ export async function renderMpView() {
             <select id="mp-pago-estado">
               <option value="">Todos</option>
               <option value="${ESTADOS_PAGO_MP.APROBADO}" ${pagoEstado === ESTADOS_PAGO_MP.APROBADO ? 'selected' : ''}>Aprobado</option>
+              <option value="${ESTADOS_PAGO_MP.AUTORIZADO}" ${pagoEstado === ESTADOS_PAGO_MP.AUTORIZADO ? 'selected' : ''}>Autorizado</option>
               <option value="${ESTADOS_PAGO_MP.PENDIENTE}" ${pagoEstado === ESTADOS_PAGO_MP.PENDIENTE ? 'selected' : ''}>Pendiente</option>
               <option value="${ESTADOS_PAGO_MP.EN_REVISION}" ${pagoEstado === ESTADOS_PAGO_MP.EN_REVISION ? 'selected' : ''}>En revisión</option>
+              <option value="${ESTADOS_PAGO_MP.EN_MEDIACION}" ${pagoEstado === ESTADOS_PAGO_MP.EN_MEDIACION ? 'selected' : ''}>En mediación</option>
               <option value="${ESTADOS_PAGO_MP.RECHAZADO}" ${pagoEstado === ESTADOS_PAGO_MP.RECHAZADO ? 'selected' : ''}>Rechazado</option>
               <option value="${ESTADOS_PAGO_MP.CANCELADO}" ${pagoEstado === ESTADOS_PAGO_MP.CANCELADO ? 'selected' : ''}>Cancelado</option>
-              <option value="${ESTADOS_PAGO_MP.DEVUELTO}" ${pagoEstado === ESTADOS_PAGO_MP.DEVUELTO ? 'selected' : ''}>Devuelto</option>
+              <option value="${ESTADOS_PAGO_MP.DEVUELTO}" ${pagoEstado === ESTADOS_PAGO_MP.DEVUELTO ? 'selected' : ''}>Reembolsado</option>
+              <option value="${ESTADOS_PAGO_MP.CONTRA_CARGO}" ${pagoEstado === ESTADOS_PAGO_MP.CONTRA_CARGO ? 'selected' : ''}>Contracargo</option>
             </select>
           </label>
         </div>
@@ -420,7 +435,11 @@ export async function renderMpView() {
             alertsHost.innerHTML = `
               <span class="badge badge-warn">Sin vincular a una venta: ${a.sin_vincular_count || 0}</span>
               <span class="badge badge-warn">Con venta pero sin cobro: ${a.sin_cobro_count || 0}</span>
-              <span class="badge">Gastos pagos (egresos): ${a.egresos_count || 0}</span>`;
+              <span class="badge">Gastos pagos (egresos): ${a.egresos_count || 0}</span>
+              <span class="badge badge-warn">En mediación: ${a.en_mediacion_count || 0}</span>
+              <span class="badge badge-danger">Reembolsados: ${a.reembolsados_count || 0}</span>
+              ${a.contracargos_count ? `<span class="badge badge-danger">Contracargos: ${a.contracargos_count}</span>` : ''}
+              ${a.con_cobro_en_revision_count ? `<span class="badge badge-danger">Con cobro en revisión: ${a.con_cobro_en_revision_count}</span>` : ''}`;
           }
           const fm = ana?.facturacion_mensual || {};
           const fmHost = root.querySelector('#mp-ana-facturacion-resumen');
@@ -648,7 +667,7 @@ export async function renderMpView() {
                 label: 'Producto / Referencia',
                 render: r => `<div>${esc(r.descripcion || '-')}</div><div class="muted text-sm">${esc(r.external_reference || '')}</div>`,
               },
-              { label: 'Estado', render: r => pagoBadge(r.estado) },
+              { label: 'Estado', render: r => pagoBadge(r.estado, r.estado_detalle, r.monto_reembolsado) },
               {
                 label: 'Sentido',
                 render: r => r.sentido === 'egreso'
@@ -690,7 +709,7 @@ export async function renderMpView() {
               {
                 label: 'Neto recibido',
                 align: 'right',
-                render: r => `<strong>${fmtMoney(r.neto_recibido || 0)}</strong>${Number(r.es_historico) ? ' <span class="badge badge-muted">Histórico</span>' : ''}`,
+                render: r => `<strong>${fmtMoney(r.neto_recibido || 0)}</strong>${Number(r.es_historico) ? ' <span class="badge badge-muted">Histórico</span>' : ''}${Number(r.monto_reembolsado || 0) > 0 ? `<div class="muted text-sm">Reembolso ${fmtMoney(r.monto_reembolsado)}</div>` : ''}`,
               },
               {
                 label: 'Venta / Cobro',
@@ -699,8 +718,10 @@ export async function renderMpView() {
                     ? `<a href="/ventas/${r.venta_id}" data-link class="link-primary">${esc(r.venta_numero || `#${r.venta_id}`)}</a>`
                     : '<span class="muted">Sin vincular</span>';
                   const cobroHtml = r.cobro_numero ? `<div class="muted text-sm">Cobro ${esc(r.cobro_numero)}</div>` : '';
+                  const estadoPago = String(r.estado || '').toLowerCase();
+                  const enRevision = [ESTADOS_PAGO_MP.EN_MEDIACION, ESTADOS_PAGO_MP.DEVUELTO, ESTADOS_PAGO_MP.CONTRA_CARGO].includes(estadoPago);
                   const accionHtml = r.cobro_id
-                    ? '<span class="badge badge-ok">Cobrado</span>'
+                    ? (enRevision ? '<span class="badge badge-warn">Cobro en revisión</span>' : '<span class="badge badge-ok">Cobrado</span>')
                     : (r.sentido === 'egreso' && r.pago_gasto_id
                       ? '<span class="badge badge-ok">Gasto registrado</span>'
                       : '');
@@ -713,6 +734,7 @@ export async function renderMpView() {
                 align: 'center',
                 render: r => {
                   if (r.cobro_id) return '';
+                  if (String(r.estado || '').toLowerCase() !== ESTADOS_PAGO_MP.APROBADO) return '<span class="muted">No cobrable</span>';
                   if (r.sentido === 'egreso') {
                     return r.pago_gasto_id
                       ? ''
@@ -776,6 +798,7 @@ export async function renderMpView() {
             renderDataTable(tablaHost, {
               rows: [
                 { concepto: 'Ventas brutas (pagos aprobados)', monto: pyl.bruto || 0, fuerte: true },
+                ...(Number(pyl.monto_reembolsado || 0) > 0 ? [{ concepto: 'Reembolsos parciales', monto: -(pyl.monto_reembolsado || 0) }] : []),
                 { concepto: 'Comisión de Mercado Pago', monto: -(pyl.comision_mp || 0) },
                 { concepto: 'Costo de financiación (cuotas)', monto: -(pyl.costo_cuotas || 0) },
                 { concepto: 'Costo de envío', monto: -(pyl.costo_envio || 0) },
@@ -890,7 +913,7 @@ export async function renderMpView() {
               <div class="form-grid">
                 <div>
                   <strong>Pago</strong> <code>#${esc(data.pago?.payment_id || mpPagoId)}</code>
-                  <div class="muted text-sm">Bruto ${fmtMoney(data.pago?.bruto || 0)} · Neto ${fmtMoney(data.pago?.neto_recibido || 0)}</div>
+                  <div class="muted text-sm">Bruto ${fmtMoney(data.pago?.bruto || 0)} · Neto ${fmtMoney(data.pago?.neto_recibido || 0)}${Number(data.pago?.monto_reembolsado || 0) > 0 ? ` · Reembolso ${fmtMoney(data.pago.monto_reembolsado)}` : ''}</div>
                 </div>
                 <label>Venta a cobrar
                   <select id="mp-cobro-venta">

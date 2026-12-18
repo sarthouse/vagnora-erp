@@ -248,6 +248,39 @@ export function calcularResumenMp(movimientos = []) {
   };
 }
 
+/**
+ * Monto reembolsado al pagador según la API: `transaction_amount_refunded`
+ * cuando viene informado; en un pago totalmente devuelto sin ese campo se
+ * toma el bruto. Acepta tanto el pago crudo como la fila espejo ya guardada.
+ */
+export function montoReembolsadoDesdePagoMp(p = {}) {
+  const round2 = v => Number((Number(v) || 0).toFixed(2));
+  const candidatos = [p.transaction_amount_refunded, p.amount_refunded, p.monto_reembolsado];
+  for (const candidato of candidatos) {
+    if (candidato === undefined || candidato === null || String(candidato).trim() === '') continue;
+    const n = Number(candidato);
+    if (Number.isFinite(n)) return round2(Math.max(0, n));
+  }
+  const estado = String(p.estado || p.status || '').toLowerCase();
+  const detalle = String(p.estado_detalle || p.status_detail || '').toLowerCase();
+  if (estado === ESTADOS_PAGO_MP.DEVUELTO && !detalle.includes('covered')) {
+    return round2(Math.max(0, Number(p.bruto ?? p.total_paid_amount ?? p.transaction_amount ?? 0) || 0));
+  }
+  return 0;
+}
+
+/** Bruto que queda en manos del vendedor: bruto original menos lo reembolsado. */
+export function brutoRetenidoPagoMp(p = {}) {
+  const bruto = Number(p.bruto ?? p.total_paid_amount ?? p.transaction_amount ?? 0) || 0;
+  return Number(Math.max(0, bruto - montoReembolsadoDesdePagoMp(p)).toFixed(2));
+}
+
+/** Estados en los que el dinero puede revertirse: no son cobrables. */
+export function esEstadoMpEnRevision(estado) {
+  return [ESTADOS_PAGO_MP.EN_MEDIACION, ESTADOS_PAGO_MP.DEVUELTO, ESTADOS_PAGO_MP.CONTRA_CARGO]
+    .includes(String(estado || '').toLowerCase());
+}
+
 export function calcularResumenPagos(pagos = []) {
   const resumen = {
     cantidad: pagos.length,
@@ -257,6 +290,10 @@ export function calcularResumenPagos(pagos = []) {
     impuestos: 0,
     costo_envio: 0,
     neto_recibido: 0,
+    monto_reembolsado: 0,
+    en_mediacion_count: 0,
+    reembolsados_count: 0,
+    contracargos_count: 0,
     por_estado: {},
   };
   for (const p of pagos) {
@@ -266,9 +303,14 @@ export function calcularResumenPagos(pagos = []) {
     resumen.impuestos += Number(p.impuestos || 0);
     resumen.costo_envio += Number(p.costo_envio || 0);
     resumen.neto_recibido += Number(p.neto_recibido || 0);
+    resumen.monto_reembolsado += montoReembolsadoDesdePagoMp(p);
     const estado = String(p.estado || 'sin_estado');
     resumen.por_estado[estado] = (resumen.por_estado[estado] || 0) + 1;
+    if (estado === ESTADOS_PAGO_MP.EN_MEDIACION) resumen.en_mediacion_count += 1;
+    if (estado === ESTADOS_PAGO_MP.DEVUELTO) resumen.reembolsados_count += 1;
+    if (estado === ESTADOS_PAGO_MP.CONTRA_CARGO) resumen.contracargos_count += 1;
   }
+  resumen.monto_reembolsado = Number(resumen.monto_reembolsado.toFixed(2));
   return resumen;
 }
 
@@ -433,6 +475,7 @@ export function normalizarPagoMp(p = {}, { es_historico = 0, cuentaUsuarioId = n
     order_id: String(p.order?.id ?? p.order_id ?? ''),
     external_reference: sanitizarTextoCsv(String(p.external_reference || '')),
     estado: String(p.status || ''),
+    estado_detalle: String(p.status_detail || ''),
     medio_pago: String(p.payment_method_id || ''),
     tipo_medio: String(p.payment_type_id || ''),
     cuotas: Math.max(1, Number(p.installments || 1)),
@@ -440,6 +483,7 @@ export function normalizarPagoMp(p = {}, { es_historico = 0, cuentaUsuarioId = n
     fecha_creacion: normalizarFecha(p.date_created || ''),
     fecha_liberacion: normalizarFecha(p.money_release_date || p.transaction_details?.money_release_date || p.date_approved || ''),
     bruto,
+    monto_reembolsado: montoReembolsadoDesdePagoMp(p),
     comision_mp: comisionMp,
     costo_cuotas: costoCuotas,
     impuestos,
@@ -466,11 +510,20 @@ export function parsePagosCsv(csvText) {
     const neto = r.neto_recibido !== undefined && String(r.neto_recibido).trim() !== ''
       ? parseNumeroAr(r.neto_recibido)
       : bruto - comisionMp - costoCuotas - impuestos - costoEnvio;
+    const estadoDetalle = String(r.estado_detalle || r.status_detail || '');
+    const montoReembolsado = montoReembolsadoDesdePagoMp({
+      estado: String(r.estado || ''),
+      estado_detalle: estadoDetalle,
+      bruto,
+      monto_reembolsado: r.monto_reembolsado,
+      transaction_amount_refunded: r.transaction_amount_refunded ?? r.amount_refunded,
+    });
     return {
       payment_id: String(r.payment_id || ''),
       order_id: String(r.order_id || ''),
       external_reference: sanitizarTextoCsv(String(r.external_reference || '')),
       estado: String(r.estado || ''),
+      estado_detalle: estadoDetalle,
       medio_pago: String(r.medio_pago || ''),
       tipo_medio: '',
       cuotas: Math.max(1, Number(r.cuotas || 1)),
@@ -478,6 +531,7 @@ export function parsePagosCsv(csvText) {
       fecha_creacion: normalizarFecha(r.fecha_creacion || ''),
       fecha_liberacion: normalizarFecha(r.fecha_liberacion || ''),
       bruto,
+      monto_reembolsado: montoReembolsado,
       comision_mp: comisionMp,
       costo_cuotas: costoCuotas,
       impuestos,
@@ -1162,6 +1216,17 @@ export class MercadoPagoService {
         cuenta_id: cuentaId,
       }))
       .filter(fila => fila.payment_id);
+    const previosConCobro = new Map();
+    if (!body.dryRun) {
+      for (const fila of filas) {
+        const previo = this.mpPagoRepo.query()
+          .select('id', 'estado', 'cobro_id')
+          .where('cuenta_id', cuentaId)
+          .where('payment_id', fila.payment_id)
+          .get();
+        if (previo?.cobro_id) previosConCobro.set(fila.payment_id, previo);
+      }
+    }
     const resultado = this._persistirPagos(filas, { dryRun: Boolean(body.dryRun), user });
     if (!resultado.dryRun) {
       this._tocarConfig({ ultimo_sync_pagos_at: nowIso() }, user, cuentaId || null);
@@ -1172,6 +1237,17 @@ export class MercadoPagoService {
         mensaje: `Pagos importados: ${resultado.total} (${resultado.creados} nuevos, ${resultado.actualizados} actualizados)`,
         payload: { rango: { desde: fmtZ(inicio), hasta: fmtZ(fin) } },
       });
+      for (const fila of filas) {
+        const previo = previosConCobro.get(fila.payment_id);
+        if (!previo || !esEstadoMpEnRevision(fila.estado) || String(previo.estado || '') === String(fila.estado || '')) continue;
+        this.logMpSync({
+          cuenta_id: cuentaId,
+          entidad: 'cobros',
+          referencia: fila.payment_id,
+          estado: 'warning',
+          mensaje: `El pago MP ${fila.payment_id} pasó a ${fila.estado} y ya tiene un cobro creado: revisá el cobro.`,
+        });
+      }
     }
     if (!resultado.dryRun) {
       const cfgAuto = this._configRow(cuentaId || null);
@@ -1453,6 +1529,8 @@ export class MercadoPagoService {
         external_reference: pago.external_reference || '',
         order_id: pago.order_id || '',
         estado: pago.estado || '',
+        estado_detalle: pago.estado_detalle || '',
+        monto_reembolsado: Number(pago.monto_reembolsado || 0),
         bruto: Number(pago.bruto || 0),
         neto_recibido: Number(pago.neto_recibido || 0),
         venta_id: pago.venta_id || null,
@@ -1643,6 +1721,9 @@ export class MercadoPagoService {
     if (pago.sentido !== SENTIDOS_MP.EGRESO) {
       throw new Error('Solo los egresos/gastos pueden registrarse como gasto desde una operación.');
     }
+    if (String(pago.estado || '') !== ESTADOS_PAGO_MP.APROBADO) {
+      throw new Error(`Solo se puede registrar el gasto desde una operación aprobada (estado actual: ${pago.estado || 'sin estado'}).`);
+    }
     if (pago.pago_gasto_id) throw new Error(`La operación ya tiene un pago de gasto registrado (#${pago.pago_gasto_id}).`);
     const monto = round2(Math.abs(Number(pago.neto_recibido || 0)));
     if (!(monto > 0)) throw new Error('La operación no tiene monto para registrar como gasto.');
@@ -1714,6 +1795,9 @@ export class MercadoPagoService {
       if (cobroPrevio?.estado === ESTADOS_COBRO.ANULADO) {
         throw new Error('El pago tiene un cobro anulado: anulá el vínculo o generá un nuevo cobro desde Tesorería.');
       }
+      if (esEstadoMpEnRevision(pago.estado)) {
+        throw new Error('El pago ya tiene un cobro, pero entró en mediación, reembolso o contracargo: revisá el cobro antes de seguir.');
+      }
       this._anotarCobroPagoMp(pago.cobro_id, pago, user);
       this._vincularWooOrdenCobro(pago, pago.cobro_id, pago.venta_id || null, user);
       this._vincularMeliOrdenCobro(pago, pago.cobro_id, pago.venta_id || null, user);
@@ -1722,8 +1806,16 @@ export class MercadoPagoService {
     if (pago.sentido === SENTIDOS_MP.EGRESO) {
       throw new Error('Es un egreso/gasto de la cuenta (ej. publicidad), no un cobro: no se puede crear un cobro desde esta operación.');
     }
-    if (String(pago.estado || '') !== ESTADOS_PAGO_MP.APROBADO) {
-      throw new Error(`Solo se puede cobrar un pago aprobado (estado actual: ${pago.estado || 'sin estado'}).`);
+    const estadoPago = String(pago.estado || '');
+    if (estadoPago !== ESTADOS_PAGO_MP.APROBADO) {
+      const motivo = estadoPago === ESTADOS_PAGO_MP.EN_MEDIACION
+        ? 'está en mediación'
+        : estadoPago === ESTADOS_PAGO_MP.DEVUELTO
+          ? 'fue reembolsado'
+          : estadoPago === ESTADOS_PAGO_MP.CONTRA_CARGO
+            ? 'tiene un contracargo'
+            : 'no está aprobado';
+      throw new Error(`Solo se puede cobrar un pago aprobado: este pago ${motivo} (estado actual: ${estadoPago || 'sin estado'}).`);
     }
     const neto = Number(pago.neto_recibido || 0);
     if (!(neto > 0)) throw new Error('El pago no tiene neto recibido para cobrar.');
@@ -1796,8 +1888,10 @@ export class MercadoPagoService {
     const transitoriaMonto = round2(Number(pago.comision_mp || 0) + Number(pago.costo_cuotas || 0) + Number(pago.costo_envio || 0));
     const digitalMonto = round2(cargos.digital_monto);
     const sumaComponentes = round2(neto + totalRetenciones + digitalMonto + transitoriaMonto);
-    if (!forzar && Math.abs(sumaComponentes - Number(pago.bruto || 0)) > 0.05) {
-      throw new Error(`Los cargos del pago no cierran contra el bruto (bruto ${pago.bruto}, componentes ${sumaComponentes}): puede haber cargos diferidos que todavía no se debitaron. Revisá el pago o forzá la creación.`);
+    const montoReembolsado = Math.max(montoReembolsadoDesdePagoMp(pago), montoReembolsadoDesdePagoMp(raw));
+    const brutoRetenido = round2(Math.max(0, Number(pago.bruto || 0) - montoReembolsado));
+    if (!forzar && Math.abs(sumaComponentes - brutoRetenido) > 0.05) {
+      throw new Error(`Los cargos del pago no cierran contra el bruto retenido (bruto retenido ${brutoRetenido}, componentes ${sumaComponentes}): puede haber cargos diferidos que todavía no se debitaron. Revisá el pago o forzá la creación.`);
     }
 
     const ctaTransitoria = transitoriaMonto > 0 ? this._asegurarSubcuentaTransitoriaMp(cfg) : null;
@@ -2315,6 +2409,7 @@ export class MercadoPagoService {
       servicios_digitales: 0,
       impuestos_total: 0,
       neto_recibido: 0,
+      monto_reembolsado: 0,
     };
     for (const pago of pagos) {
       let raw = {};
@@ -2331,8 +2426,9 @@ export class MercadoPagoService {
       resumen.servicios_digitales += cargos.digital_monto;
       resumen.impuestos_total += Number(pago.impuestos || 0);
       resumen.neto_recibido += Number(pago.neto_recibido || 0);
+      resumen.monto_reembolsado += Math.max(montoReembolsadoDesdePagoMp(pago), montoReembolsadoDesdePagoMp(raw));
     }
-    for (const k of ['bruto', 'comision_mp', 'costo_cuotas', 'costo_envio', 'percepciones', 'servicios_digitales', 'impuestos_total', 'neto_recibido']) {
+    for (const k of ['bruto', 'comision_mp', 'costo_cuotas', 'costo_envio', 'percepciones', 'servicios_digitales', 'impuestos_total', 'neto_recibido', 'monto_reembolsado']) {
       resumen[k] = round2(resumen[k]);
     }
     resumen.deducciones_mp = round2(resumen.comision_mp + resumen.costo_cuotas + resumen.costo_envio);
@@ -2423,6 +2519,17 @@ export class MercadoPagoService {
     };
 
     const pagosIngresos = pagosIngresosTodos.filter(p => enRango(p.fecha_creacion));
+    const qRiesgos = this.mpPagoRepo.query('mp').whereIn('mp.estado', [
+      ESTADOS_PAGO_MP.EN_MEDIACION,
+      ESTADOS_PAGO_MP.DEVUELTO,
+      ESTADOS_PAGO_MP.CONTRA_CARGO,
+    ]);
+    if (cuenta_id) qRiesgos.where('mp.cuenta_id', Number(cuenta_id));
+    const pagosEnRevision = qRiesgos.all().filter(p =>
+      p.sentido !== SENTIDOS_MP.EGRESO
+      && !/facebk|facebook|meta ads|google ads|tiktok/i.test(String(p.descripcion || ''))
+      && enRango(p.fecha_creacion),
+    );
     const qEgresos = this.mpPagoRepo.query('mp').where('mp.sentido', SENTIDOS_MP.EGRESO);
     if (cuenta_id) qEgresos.where('mp.cuenta_id', Number(cuenta_id));
     const pagosEgresos = qEgresos.all().filter(p => enRango(p.fecha_creacion));
@@ -2430,6 +2537,7 @@ export class MercadoPagoService {
     let bruto = 0;
     let deducciones = 0;
     let neto = 0;
+    let reembolsos = 0;
     let percepcionesPagos = 0;
     let sinVincular = 0;
     let sinCobro = 0;
@@ -2446,6 +2554,7 @@ export class MercadoPagoService {
 
       try {
         const raw = JSON.parse(p.raw_json || '{}');
+        reembolsos += Math.max(montoReembolsadoDesdePagoMp(p), montoReembolsadoDesdePagoMp(raw));
         const cargos = clasificarCargosMp(raw);
         const perc = cargos.retenciones.length
           ? cargos.percepciones_monto
@@ -2539,6 +2648,7 @@ export class MercadoPagoService {
         operaciones_ingreso: pagosIngresos.length,
         operaciones_egreso: pagosEgresos.length,
         bruto_total: round2(bruto),
+        reembolsos_total: round2(reembolsos),
         deducciones_total: round2(deducciones),
         neto_total: round2(neto),
         ticket_promedio: pagosIngresos.length ? round2(bruto / pagosIngresos.length) : 0,
@@ -2560,6 +2670,10 @@ export class MercadoPagoService {
         sin_vincular_count: sinVincular,
         sin_cobro_count: sinCobro,
         egresos_count: pagosEgresos.length,
+        en_mediacion_count: pagosEnRevision.filter(p => p.estado === ESTADOS_PAGO_MP.EN_MEDIACION).length,
+        reembolsados_count: pagosEnRevision.filter(p => p.estado === ESTADOS_PAGO_MP.DEVUELTO).length,
+        contracargos_count: pagosEnRevision.filter(p => p.estado === ESTADOS_PAGO_MP.CONTRA_CARGO).length,
+        con_cobro_en_revision_count: pagosEnRevision.filter(p => p.cobro_id).length,
       },
     };
   }

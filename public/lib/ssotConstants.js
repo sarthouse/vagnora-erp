@@ -215,11 +215,14 @@ export const ESTADOS_MP_SYNC = Object.freeze({
 
 export const ESTADOS_PAGO_MP = Object.freeze({
   APROBADO: 'approved',
+  AUTORIZADO: 'authorized',
   PENDIENTE: 'pending',
   EN_REVISION: 'in_process',
+  EN_MEDIACION: 'in_mediation',
   RECHAZADO: 'rejected',
   CANCELADO: 'cancelled',
   DEVUELTO: 'refunded',
+  CONTRA_CARGO: 'charged_back',
 });
 
 export const TIPOS_OPERACION_STOCK = Object.freeze({
