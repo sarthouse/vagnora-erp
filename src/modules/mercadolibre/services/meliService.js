@@ -4,10 +4,10 @@ import { getCurrentDbName, runWithDatabase } from '../../../db.js';
 import { getActiveEmpresaId, runWithEmpresa } from '../../../core/empresaContext.js';
 import { listDatabases } from '../../base/services/dbManagerService.js';
 import { createContacto, updateContacto } from '../../contactos/services/contactoService.js';
-import { createVenta, updateVenta } from '../../ventas/services/ventaService.js';
+import { createVenta, generarNotaCreditoDesdeVenta, updateVenta } from '../../ventas/services/ventaService.js';
 import { createCobro } from '../../tesoreria/services/tesoreriaService.js';
 import { calcularStockDisponibleProducto, upsertVinculoProductoTienda, resolverVinculoPorItem, vinculoProductoTiendaRepo } from '../../inventario/services/productoService.js';
-import { ESTADOS_VENTA, ESTADOS_COBRO, TIPOS_CUENTA_TESORERIA, CLASES_DOCUMENTO } from '../../../core/stateMachine.js';
+import { ESTADOS_VENTA, ESTADOS_COBRO, ESTADOS_OP_STOCK, TIPOS_CUENTA_TESORERIA, TIPOS_OPERACION_STOCK, REFERENCIAS_TIPO, MOTIVOS_AJUSTE, CLASES_DOCUMENTO } from '../../../core/stateMachine.js';
 import { CARACTERES_DOCUMENTO } from '../../../../public/lib/ssotConstants.js';
 import { createLogger } from '../../../core/logger.js';
 import { agregarSeriePorPeriodo, normalizarAgrupacion, rangoUltimosDias } from '../../../core/analyticsSeries.js';
@@ -37,6 +37,7 @@ const jurisdiccionRepo = new BaseRepository({ model: MODELS.jurisdicciones });
 const cuentaTesoreriaRepo = new BaseRepository({ model: MODELS.cuentas });
 const metodoPagoRepo = new BaseRepository({ model: MODELS.metodos_pago });
 const ventaRepo = new BaseRepository({ model: MODELS.ventas });
+const operacionStockRepo = new BaseRepository({ model: MODELS.operaciones_stock });
 const empresaRepo = new BaseRepository({ model: MODELS.empresas });
 
 const MELI_API_BASE = 'https://api.mercadolibre.com';
@@ -577,27 +578,79 @@ export async function importarPublicacionesMeli({ offset = 0, limit = 50, tienda
   return { count: totalUpserted };
 }
 
+function billingInfoConContenido(billingInfo) {
+  return Boolean(billingInfo && typeof billingInfo === 'object' && Object.keys(billingInfo).length > 0);
+}
+
+function jsonConContenido(texto) {
+  try {
+    const obj = JSON.parse(texto || '{}');
+    return Boolean(obj && typeof obj === 'object' && Object.keys(obj).length > 0);
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * La búsqueda de órdenes puede no traer buyer.billing_info.id: en ese caso
+ * se busca la orden completa por id, que es de donde sale el identificador
+ * para consultar los datos fiscales.
+ */
+export async function obtenerOrdenCompletaMeli(order, cfg) {
+  if (!order?.id || order?.buyer?.billing_info?.id) return order;
+  try {
+    const completa = await meliFetch(`/orders/${order.id}`, { cfg });
+    return completa?.id ? completa : order;
+  } catch {
+    return order;
+  }
+}
+
 /**
  * Datos fiscales del comprador. El endpoint legado /orders/{id}/billing_info
  * fue deprecado (devuelve 404): el flujo vigente toma buyer.billing_info.id
  * de la orden y consulta /orders/billing-info/{site}/{billing_id}?order.id=.
  * El legado queda como respaldo por si el nuevo no responde.
  */
+const billingInfoAvisos = new Set();
+
+function avisarBillingInfoNoDisponible(order, cfg, err) {
+  const clave = `${cfg?.id || 0}:${order?.id || ''}`;
+  if (billingInfoAvisos.has(clave)) return;
+  billingInfoAvisos.add(clave);
+  logMeliSync({
+    direccion: 'inbound',
+    entidad: 'billing_info',
+    referencia: String(order?.id || ''),
+    estado: 'warning',
+    mensaje: `No se pudieron obtener los datos fiscales del comprador: ${err?.message || 'sin respuesta de Mercado Libre'}. Si la respuesta es 403, falta habilitar el permiso funcional Facturación en la aplicación de Mercado Libre y reconectar la cuenta.`,
+    tienda_id: cfg?.id || 0,
+  });
+}
+
 export async function obtenerBillingInfoMeli(order, cfg) {
-  const billingId = order?.buyer?.billing_info?.id;
+  let billingId = order?.buyer?.billing_info?.id;
   const siteId = String(cfg?.site_id || order?.site_id || 'MLA').trim().toUpperCase() || 'MLA';
+  let ultimoError = null;
+  if (order?.id && !billingId) {
+    try {
+      const completa = await meliFetch(`/orders/${order.id}`, { cfg });
+      billingId = completa?.buyer?.billing_info?.id || null;
+    } catch (err) { ultimoError = err; /* sigue el respaldo legado */ }
+  }
   if (order?.id && billingId) {
     try {
       return await meliFetch(`/orders/billing-info/${siteId}/${encodeURIComponent(billingId)}`, {
         cfg,
         query: { 'order.id': Number(order.id) },
       });
-    } catch { /* respaldo legado */ }
+    } catch (err) { ultimoError = err; /* respaldo legado */ }
   }
   if (order?.id) {
     try {
       return await meliFetch(`/orders/${order.id}/billing_info`, { cfg, headers: { 'x-version': '2' } });
-    } catch {
+    } catch (err) {
+      avisarBillingInfoNoDisponible(order, cfg, err || ultimoError);
       return null;
     }
   }
@@ -673,6 +726,81 @@ function mapBillingInfoToContacto(order, billingInfo, shipment = null) {
   };
 }
 
+/**
+ * Nota de crédito automática por cancelación de la orden: solo cuando ya
+ * hay una venta confirmada o entregada vinculada. Si existe factura fiscal
+ * vinculada, la NC nace sobre ella en Borrador hasta obtener el CAE; si la
+ * venta es interna, nace la NC interna confirmada. Revierte stock únicamente
+ * cuando la mercadería llegó a salir con una entrega confirmada. Idempotente:
+ * si el origen ya tiene una nota de crédito, no crea otra.
+ */
+function crearNotaCreditoAutomaticaCancelacionMeli({ existente = null, order = null, cfg = null, user = null } = {}) {
+  try {
+    const base = existente?.venta_id ? ventaRepo.findById(Number(existente.venta_id)) : null;
+    if (!base) return { omitido: true };
+    if (![ESTADOS_VENTA.CONFIRMADA, ESTADOS_VENTA.ENTREGADA].includes(base.estado)) return { omitido: true };
+    if (base.clase_documento && base.clase_documento !== CLASES_DOCUMENTO.FACTURA) return { omitido: true };
+
+    let origen = base;
+    if (base.caracter === CARACTERES_DOCUMENTO.INTERNO && base.facturado_por_id) {
+      const fiscal = ventaRepo.findById(Number(base.facturado_por_id));
+      if (fiscal
+        && fiscal.caracter === CARACTERES_DOCUMENTO.FISCAL
+        && (!fiscal.clase_documento || fiscal.clase_documento === CLASES_DOCUMENTO.FACTURA)
+        && [ESTADOS_VENTA.CONFIRMADA, ESTADOS_VENTA.ENTREGADA].includes(fiscal.estado)) {
+        origen = fiscal;
+      }
+    }
+
+    const ncPrevia = ventaRepo.query()
+      .where('comprobante_origen_id', Number(origen.id))
+      .where('clase_documento', CLASES_DOCUMENTO.NOTA_CREDITO)
+      .whereNotIn('estado', [ESTADOS_VENTA.ANULADA])
+      .orderBy('id', 'DESC')
+      .get();
+    if (ncPrevia) return { ya_creada: true, nota_credito_id: ncPrevia.id };
+
+    const entregaConfirmada = base.estado === ESTADOS_VENTA.ENTREGADA
+      || operacionStockRepo.query()
+        .where('referencia_tipo', REFERENCIAS_TIPO.VENTA)
+        .where('referencia_id', Number(base.id))
+        .where('tipo', TIPOS_OPERACION_STOCK.ENTREGA)
+        .where('estado', ESTADOS_OP_STOCK.CONFIRMADO)
+        .count() > 0;
+    const esFiscal = origen.caracter === CARACTERES_DOCUMENTO.FISCAL;
+    const notaCreditoId = generarNotaCreditoDesdeVenta(Number(origen.id), {
+      fecha: String(order?.date_last_updated || order?.date_created || '').slice(0, 10) || undefined,
+      estado: esFiscal ? ESTADOS_VENTA.BORRADOR : ESTADOS_VENTA.CONFIRMADA,
+      motivo_ajuste: entregaConfirmada ? MOTIVOS_AJUSTE.DEVOLUCION_MERCADERIA : MOTIVOS_AJUSTE.ERROR_FACTURACION,
+      revierte_stock: entregaConfirmada,
+      observaciones: `NC automática por cancelación de la orden de Mercado Libre #${order?.id || ''} sobre ${origen.numero || `#${origen.id}`}`,
+    }, user);
+
+    logMeliSync({
+      direccion: 'inbound',
+      entidad: 'nota_credito_automatica',
+      referencia: String(order?.id || ''),
+      estado: 'ok',
+      mensaje: esFiscal
+        ? `Nota de crédito automática creada en Borrador por cancelación de la orden: #${notaCreditoId}. Falta obtener el CAE.`
+        : `Nota de crédito automática creada por cancelación de la orden: #${notaCreditoId}`,
+      payload: { nota_credito_id: notaCreditoId, venta_origen_id: Number(origen.id), revierte_stock: entregaConfirmada ? 1 : 0 },
+      tienda_id: cfg?.id || existente?.tienda_id || 0,
+    });
+    return { nota_credito_id: notaCreditoId, es_fiscal: esFiscal };
+  } catch (err) {
+    logMeliSync({
+      direccion: 'inbound',
+      entidad: 'nota_credito_automatica',
+      referencia: String(order?.id || ''),
+      estado: 'warning',
+      mensaje: `No se pudo crear la nota de crédito automática por cancelación: ${err.message}`,
+      tienda_id: cfg?.id || existente?.tienda_id || 0,
+    });
+    return { omitido: true, error: err.message };
+  }
+}
+
 export function procesarOrdenMeli(order, { billingInfo = null, shipment = null, cfg = null } = {}, user = null) {
   const conf = cfg || getMeliConfig({ unmask: true });
   if (!order || !order.id) throw new Error('Orden de Mercado Libre inválida');
@@ -701,7 +829,9 @@ export function procesarOrdenMeli(order, { billingInfo = null, shipment = null, 
       shipping_cost: shipCost,
       total_amount: Number(order.total_amount || 0),
       currency_id: String(order.currency_id || 'ARS'),
-      billing_info_json: JSON.stringify(billingInfo || {}),
+      billing_info_json: billingInfoConContenido(billingInfo)
+        ? JSON.stringify(billingInfo)
+        : (jsonConContenido(existing?.billing_info_json) ? existing.billing_info_json : JSON.stringify(billingInfo || {})),
       shipping_json: JSON.stringify(shipment || order.shipping || {}),
       raw_json: JSON.stringify(order),
       es_historico: esHistorico ? 1 : 0,
@@ -734,8 +864,17 @@ export function procesarOrdenMeli(order, { billingInfo = null, shipment = null, 
 
     const status = String(order.status || '').toLowerCase();
     if (status === 'cancelled') {
+      const ncAuto = crearNotaCreditoAutomaticaCancelacionMeli({ existente: existing, order, cfg: conf, user });
       meliOrdenRepo.update(ordenMirrorId, { sync_estado: 'pendiente', sync_error: '' }, user);
-      return { created: false, orden_id: ordenMirrorId, venta_id: existing?.venta_id || null, cobro_id: existing?.cobro_id || null, cancelled: true };
+      return {
+        created: false,
+        orden_id: ordenMirrorId,
+        venta_id: existing?.venta_id || null,
+        cobro_id: existing?.cobro_id || null,
+        cancelled: true,
+        nota_credito_id: ncAuto.nota_credito_id || null,
+        nota_credito_error: ncAuto.error || null,
+      };
     }
 
     // Reconciliar: si ya existe venta, actualizar estado/cobro cuando pasa a paid.
@@ -1272,17 +1411,18 @@ export async function importarOrdenesMeli({ date_from = '', offset = 0, limit = 
     if (toEpoch(createdRaw) > toEpoch(maxCreated)) maxCreated = createdRaw;
     if (toEpoch(updatedRaw) > toEpoch(maxUpdated)) maxUpdated = updatedRaw;
 
-    const billingInfo = await obtenerBillingInfoMeli(ord, cfg);
+    const ordCompleta = await obtenerOrdenCompletaMeli(ord, cfg);
+    const billingInfo = await obtenerBillingInfoMeli(ordCompleta, cfg);
 
     let shipment = null;
-    if (ord.shipping?.id) {
+    if (ordCompleta.shipping?.id) {
       try {
-        shipment = await meliFetch(`/shipments/${ord.shipping.id}`, { cfg });
+        shipment = await meliFetch(`/shipments/${ordCompleta.shipping.id}`, { cfg });
       } catch { /* shipment opcional */ }
     }
 
     try {
-      const res = procesarOrdenMeli(ord, { billingInfo, shipment, cfg }, user);
+      const res = procesarOrdenMeli(ordCompleta, { billingInfo, shipment, cfg }, user);
       if (res.created) created++;
     } catch (err) {
       errors++;
@@ -1727,13 +1867,33 @@ export function getMeliAnalytics({ desde = '', hasta = '', tienda_id = null, agr
 
 export function listMeliOrdenes({ tienda_id = null } = {}) {
   const q = meliOrdenRepo.query('mo')
-    .select('mo.*', 'v.numero as venta_numero', 'v.estado as venta_estado', 'v.caracter as venta_caracter', 'v.clase_documento as venta_clase', 'v.cae as venta_cae', 'v.facturado_por_id as venta_facturado_por_id', 'fv.numero as fiscal_numero', 'fv.estado as fiscal_estado', 'fv.cae as fiscal_cae', 'sv.numero as factura_subida_numero', 'v.observaciones as venta_observaciones', 'c.numero as cobro_numero')
+    .select('mo.*', 'v.numero as venta_numero', 'v.estado as venta_estado', 'v.caracter as venta_caracter', 'v.clase_documento as venta_clase', 'v.cae as venta_cae', 'v.facturado_por_id as venta_facturado_por_id', 'fv.numero as fiscal_numero', 'fv.estado as fiscal_estado', 'fv.cae as fiscal_cae', 'sv.numero as factura_subida_numero', 'v.observaciones as venta_observaciones', 'c.numero as cobro_numero', 'ct.tipo_documento as contacto_tipo_documento', 'ct.cuit as contacto_cuit')
     .leftJoin('ventas', 'v', 'v.id', 'mo.venta_id')
     .leftJoin('ventas', 'fv', 'fv.id', 'v.facturado_por_id')
     .leftJoin('ventas', 'sv', 'sv.id', 'mo.factura_meli_venta_id')
-    .leftJoin('cobros', 'c', 'c.id', 'mo.cobro_id');
+    .leftJoin('cobros', 'c', 'c.id', 'mo.cobro_id')
+    .leftJoin('contactos', 'ct', 'ct.id', 'v.contacto_id');
   if (tienda_id) q.where('mo.tienda_id', Number(tienda_id));
-  return q.orderBy('mo.id', 'DESC').limit(200).all();
+  const filas = q.orderBy('mo.id', 'DESC').limit(200).all();
+  for (const fila of filas) {
+    fila.nota_credito_id = null;
+    fila.nota_credito_numero = '';
+    fila.nota_credito_estado = '';
+    fila.nota_credito_cae = '';
+    const origenIds = [fila.venta_id, fila.venta_facturado_por_id].filter(Boolean).map(Number);
+    if (!origenIds.length) continue;
+    const nc = ventaRepo.query()
+      .whereIn('comprobante_origen_id', origenIds)
+      .where('clase_documento', CLASES_DOCUMENTO.NOTA_CREDITO)
+      .orderBy('id', 'DESC')
+      .get();
+    if (!nc) continue;
+    fila.nota_credito_id = nc.id;
+    fila.nota_credito_numero = nc.numero || '';
+    fila.nota_credito_estado = nc.estado || '';
+    fila.nota_credito_cae = nc.cae || '';
+  }
+  return filas;
 }
 
 export function listMeliPublicaciones({ tienda_id = null } = {}) {

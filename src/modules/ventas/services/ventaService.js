@@ -820,6 +820,8 @@ export class VentaService {
     tipo_comprobante: b.tipo_comprobante || VentaService.mapTipoComprobanteNc(orig.tipo_comprobante),
     clase_documento: CLASES_DOCUMENTO.NOTA_CREDITO,
     comprobante_origen_id: orig.id,
+    motivo_ajuste: b.motivo_ajuste,
+    revierte_stock: b.revierte_stock,
     punto_venta: b.punto_venta ?? orig.punto_venta,
     fecha: b.fecha || new Date().toISOString().slice(0, 10),
     moneda: orig.moneda || 'ARS',

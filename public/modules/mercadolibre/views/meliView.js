@@ -712,8 +712,8 @@ export async function renderMeliView() {
               const getAdd = (t) => add.find(x => x.type === t)?.value || '';
               const ship = parseJsonSafe(ord.shipping_json, {});
               const recv = ship.receiver_address || raw.shipping?.receiver_address || {};
-              const docNum = bi.identification?.number || getAdd('DOC_NUMBER') || raw.buyer?.billing_info?.doc_number || '';
-              const docType = bi.identification?.type || getAdd('DOC_TYPE') || raw.buyer?.billing_info?.doc_type || 'DNI';
+              const docNum = bi.identification?.number || getAdd('DOC_NUMBER') || raw.buyer?.billing_info?.doc_number || ord.contacto_cuit || '';
+              const docType = bi.identification?.type || getAdd('DOC_TYPE') || raw.buyer?.billing_info?.doc_type || ord.contacto_tipo_documento || 'DNI';
               const items = sum.items;
 
               const modal = createModal({
@@ -729,6 +729,7 @@ export async function renderMeliView() {
                     <div><strong>Localidad / Provincia:</strong> ${esc([recv.city?.name, recv.state?.name, recv.zip_code].filter(Boolean).join(', ') || '-')}</div>
                     <div><strong>Venta ERP:</strong> ${ord.venta_id ? `<a href="/ventas/${ord.venta_id}" data-link class="link-primary">${esc(ord.venta_numero || `#${ord.venta_id}`)}</a>` : '-'}</div>
                     <div><strong>Factura fiscal:</strong> ${ord.factura_meli_documento_id ? `Subida el ${esc(String(ord.factura_meli_subida_at || '').slice(0, 10))} · comprobante ${ord.factura_meli_venta_id ? `<a href="/ventas/${ord.factura_meli_venta_id}" data-link class="link-primary">${esc(ord.factura_subida_numero || ord.fiscal_numero || `#${ord.factura_meli_venta_id}`)}</a>` : '-'}` : (ord.fiscal_numero && ord.fiscal_cae ? `${esc(ord.fiscal_numero)} generada, sin subir` : (ord.venta_caracter === 'fiscal' && ord.venta_cae ? `${esc(ord.venta_numero || '')} generada, sin subir` : 'Sin factura fiscal generada'))}</div>
+                    <div><strong>Nota de crédito:</strong> ${ord.nota_credito_id ? `<a href="/ventas/${ord.nota_credito_id}" data-link class="link-primary">${esc(ord.nota_credito_numero || `#${ord.nota_credito_id}`)}</a> · ${esc(ord.nota_credito_estado || '-')}${ord.nota_credito_cae ? ' · Con CAE' : ''}` : '-'}</div>
                     <div><strong>Total / Comisión / Neto:</strong> ${fmtMoney(ord.total_amount || 0)} · Com. ${fmtMoney(sum.totalSaleFee)} · <strong>Neto ${fmtMoney(sum.netAmount)}</strong></div>
                   </div>
                   <div class="card">

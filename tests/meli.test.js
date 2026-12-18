@@ -715,7 +715,7 @@ test('Mercado Libre backorder: la venta pagada se confirma igual (MeLi es la fue
   });
 });
 
-test('Mercado Libre P3: orden pending→paid reconcilia sin duplicar; cancelación posterior deja la venta intacta', async () => {
+test('Mercado Libre P3: orden pending→paid reconcilia sin duplicar; cancelación posterior crea NC automática sin duplicarla', async () => {
   await withIsolatedDb(async () => {
     const { cfg, billingInfo, orden } = setupMeliCorteFixture();
     const ventaRepoLocal = new BaseRepository({ model: MODELS.ventas });
@@ -741,6 +741,19 @@ test('Mercado Libre P3: orden pending→paid reconcilia sin duplicar; cancelaci�
     assert.equal(r3.cancelled, true);
     assert.equal(ventaRepoLocal.findById(r1.venta_id).estado, 'Confirmada');
     assert.equal(ventaRepoLocal.query().where('meli_order_id', 9500001).all().length, 1);
+    assert.ok(r3.nota_credito_id);
+    const ncAuto = ventaRepoLocal.findById(r3.nota_credito_id);
+    assert.equal(ncAuto.tipo_comprobante, 'NC-X');
+    assert.equal(ncAuto.clase_documento, 'nota_credito');
+    assert.equal(Number(ncAuto.comprobante_origen_id), Number(r1.venta_id));
+    assert.equal(Number(ncAuto.revierte_stock), 0);
+
+    const r4 = meliSvc.procesarOrdenMeli(oCancelled, { billingInfo, cfg });
+    assert.equal(r4.nota_credito_id, r3.nota_credito_id);
+    assert.equal(
+      ventaRepoLocal.query().where('comprobante_origen_id', Number(r1.venta_id)).where('clase_documento', 'nota_credito').all().length,
+      1,
+    );
   });
 });
 
@@ -852,5 +865,102 @@ test('Mercado Libre: billing-info nuevo trae el DNI y completa el contacto al re
 
     const espejo = meliSvc.meliOrdenRepo.query().where('meli_order_id', 9700001).get();
     assert.ok(String(espejo.billing_info_json).includes('30123456'));
+
+    // Una pasada posterior sin billing_info no debe borrar el documento ya traído.
+    const oCancelSinBilling = { ...ord, status: 'cancelled' };
+    meliSvc.procesarOrdenMeli(oCancelSinBilling, { billingInfo: null, cfg });
+    const espejoTrasCancel = meliSvc.meliOrdenRepo.query().where('meli_order_id', 9700001).get();
+    assert.ok(String(espejoTrasCancel.billing_info_json).includes('30123456'));
+  });
+});
+
+test('Mercado Libre: si el buscador no trae billing id, la importación busca la orden completa y trae el documento', async () => {
+  await withIsolatedDb(async () => {
+    const { cfg } = setupMeliCorteFixture();
+    const base = {
+      id: 9800001,
+      status: 'paid',
+      date_created: '2026-12-03T10:00:00.000-03:00',
+      date_last_updated: '2026-12-03T10:00:00.000-03:00',
+      total_amount: 25000,
+      currency_id: 'ARS',
+      buyer: { id: 888111, nickname: 'COMPRADOR_ML', email: 'comp@ml.test' },
+      order_items: [{
+        item: { id: 'MLA1001', variation_id: 77001, title: 'Bota Meli Cuero', seller_sku: 'BOTA-ML-40' },
+        quantity: 1,
+        unit_price: 25000,
+      }],
+    };
+    const completa = { ...base, buyer: { ...base.buyer, billing_info: { id: '677487519924852462' } } };
+    const billingNuevo = {
+      site_id: 'MLA',
+      buyer: {
+        cust_id: 888111,
+        billing_info: {
+          name: 'Juan',
+          last_name: 'Perez',
+          identification: { type: 'DNI', number: '30123456' },
+          taxes: { taxpayer_type: { id: '01', description: 'Consumidor Final' } },
+          address: { street_name: 'Av Siempre Viva', street_number: '742', city_name: 'Springfield', state: { name: 'Buenos Aires' }, zip_code: '1704' },
+        },
+      },
+    };
+
+    const urls = [];
+    const origFetch = globalThis.fetch;
+    globalThis.fetch = async (url) => {
+      const u = String(url);
+      urls.push(u);
+      if (u.includes('/orders/search')) {
+        return new Response(JSON.stringify({ results: [base] }), { status: 200 });
+      }
+      if (u.includes('/orders/billing-info/MLA/677487519924852462')) {
+        return new Response(JSON.stringify(billingNuevo), { status: 200, headers: { 'Content-Type': 'application/json' } });
+      }
+      if (u.includes('/orders/9800001')) {
+        return new Response(JSON.stringify(completa), { status: 200, headers: { 'Content-Type': 'application/json' } });
+      }
+      return new Response(JSON.stringify({}), { status: 200, headers: { 'Content-Type': 'application/json' } });
+    };
+    try {
+      const res = await meliSvc.importarOrdenesMeli({ tienda_id: cfg.id });
+      assert.equal(res.created, 1);
+    } finally {
+      globalThis.fetch = origFetch;
+    }
+
+    assert.ok(urls.some(u => u.includes('/orders/9800001')));
+    const espejo = meliSvc.meliOrdenRepo.query().where('meli_order_id', 9800001).get();
+    assert.ok(String(espejo.billing_info_json).includes('30123456'));
+    const contacto = new BaseRepository({ model: MODELS.contactos }).query().where('meli_buyer_id', 888111).get();
+    assert.equal(contacto.cuit, '30123456');
+  });
+});
+
+test('Mercado Libre: si Mercado Libre no autoriza billing_info, el aviso queda en el historial una sola vez', async () => {
+  await withIsolatedDb(async () => {
+    const { cfg } = setupMeliCorteFixture();
+    const ord = {
+      id: 9900001,
+      status: 'paid',
+      buyer: { id: 888111, billing_info: { id: '677487519924852462' } },
+    };
+    const cfgVigente = meliSvc.getMeliConfig({ unmask: true });
+    const origFetch = globalThis.fetch;
+    globalThis.fetch = async () => new Response(
+      JSON.stringify({ message: 'At least one policy returned UNAUTHORIZED.', status: 403 }),
+      { status: 403, headers: { 'Content-Type': 'application/json' } },
+    );
+    try {
+      assert.equal(await meliSvc.obtenerBillingInfoMeli(ord, cfgVigente), null);
+      assert.equal(await meliSvc.obtenerBillingInfoMeli(ord, cfgVigente), null);
+    } finally {
+      globalThis.fetch = origFetch;
+    }
+    const avisos = meliSvc.listMeliSyncLogs({ tienda_id: cfg.id })
+      .filter(l => l.entidad === 'billing_info' && l.estado === 'warning' && String(l.referencia) === '9900001');
+    assert.equal(avisos.length, 1);
+    assert.match(avisos[0].mensaje, /403/);
+    assert.match(avisos[0].mensaje, /Facturación/);
   });
 });
