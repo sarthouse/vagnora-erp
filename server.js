@@ -200,7 +200,7 @@ const server = http.createServer(async (req, res) => {
   }
 });
 
-server.listen(PORT, () => {
+server.listen(PORT, ENV.HOST || undefined, () => {
   log.info(`Servidor corriendo en http://localhost:${PORT}`, {
     logLevel: ENV.LOG_LEVEL,
     logToFile: ENV.LOG_TO_FILE,

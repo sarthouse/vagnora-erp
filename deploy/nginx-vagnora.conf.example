@@ -1,0 +1,51 @@
+# Ejemplo de reverse proxy con nginx para Vagnora ERP.
+# La app escucha en 127.0.0.1:3000 (instalar con VAGNORA_HOST=127.0.0.1);
+# nginx ocupa 80/443, termina TLS y redirige HTTP -> HTTPS.
+# Reemplazar erp.tuempresa.com.ar por el dominio real y emitir el
+# certificado antes (certbot --nginx -d erp.tuempresa.com.ar).
+
+server {
+    listen 80;
+    server_name erp.tuempresa.com.ar;
+
+    # Desafío ACME de Let's Encrypt (certbot): dejar pasar .well-known.
+    location /.well-known/acme-challenge/ {
+        root /var/www/html;
+    }
+
+    location / {
+        return 301 https://$host$request_uri;
+    }
+}
+
+server {
+    listen 443 ssl;
+    http2 on;
+    server_name erp.tuempresa.com.ar;
+
+    ssl_certificate     /etc/letsencrypt/live/erp.tuempresa.com.ar/fullchain.pem;
+    ssl_certificate_key /etc/letsencrypt/live/erp.tuempresa.com.ar/privkey.pem;
+
+    # Importaciones y adjuntos: por encima del máximo configurado en la app (12 MB).
+    client_max_body_size 20m;
+
+    location / {
+        proxy_pass http://127.0.0.1:3000;
+        proxy_http_version 1.1;
+
+        # La app valida el Host contra ALLOWED_HOSTS: preservarlo.
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+
+        # PDFs e importaciones pueden tardar más que el default de 60 s.
+        proxy_connect_timeout 10s;
+        proxy_send_timeout    120s;
+        proxy_read_timeout    120s;
+
+        # Los módulos JS no llevan hash en el nombre: nada de caché larga,
+        # un deploy tiene que verse sin forzar recarga en cada cliente.
+        expires off;
+    }
+}
