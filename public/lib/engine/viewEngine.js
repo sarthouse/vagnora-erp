@@ -251,6 +251,7 @@ export function mountViewSchema(container, schema = {}) {
           ? schema.avatarFallback(state)
           : (schema.avatarFallback || state.nombre || schema.title || '');
         avatarCtrl = mountAvatarUploader(avatarHost, {
+          large: Boolean(schema.avatarLarge),
           currentUrl: state[avatarField] || '',
           fallbackText: fallback,
           readonly: readonlyGlobal,

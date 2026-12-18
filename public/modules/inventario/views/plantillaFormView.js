@@ -342,6 +342,7 @@ export async function renderPlantillaFormView({ id } = {}) {
     },
     kpis: [],
     avatarField: 'imagen_url',
+    avatarLarge: true,
     avatarFallback: (st) => st.nombre || 'Producto',
     hero: {
       render: (host, st) => {

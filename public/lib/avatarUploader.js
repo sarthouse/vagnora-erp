@@ -30,6 +30,7 @@ function readFileAsDataUrl(file) {
  * @param {string} [opts.currentUrl]
  * @param {string} [opts.fallbackText]
  * @param {boolean} [opts.readonly]
+ * @param {boolean} [opts.large] - caja grande tipo foto de producto (220px)
  * @param {(url: string) => void} [opts.onUploaded]
  */
 export function mountAvatarUploader(container, opts = {}) {
@@ -44,7 +45,7 @@ export function mountAvatarUploader(container, opts = {}) {
     const initials = computeInitials(fallbackText);
     const hasImg = Boolean(currentUrl);
     container.innerHTML = `
-      <div class="ve-avatar-box ${readonly ? 'is-readonly' : ''} ${busy ? 'is-busy' : ''}">
+      <div class="ve-avatar-box ${opts.large ? 've-avatar-box-lg' : ''} ${readonly ? 'is-readonly' : ''} ${busy ? 'is-busy' : ''}">
         ${hasImg
           ? `<img src="${esc(currentUrl)}" alt="${esc(fallbackText || 'Avatar')}" class="ve-avatar-img" />`
           : `<span class="ve-avatar-initials">${esc(initials)}</span>`}
