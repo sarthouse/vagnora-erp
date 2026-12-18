@@ -32,6 +32,23 @@ const TIPO_BADGE_CLASS = {
   ajuste: 'badge-parcial',
 };
 
+const REFERENCIA_LABELS = {
+  venta: 'Venta',
+  compra: 'Compra',
+  orden: 'Orden de compra',
+  orden_produccion: 'Orden de producción',
+  proyecto: 'Proyecto',
+  operacion_stock: 'Operación',
+  receta: 'Receta',
+  caja_sesion: 'Sesión de caja',
+};
+
+function nombreReferencia(r) {
+  const base = REFERENCIA_LABELS[r?.referencia_tipo] || r?.referencia_tipo || '';
+  if (!base) return '-';
+  return r.referencia_numero ? `${base} ${r.referencia_numero}` : `${base} #${r.referencia_id}`;
+}
+
 function renderTipoBadge(tipo) {
   return `<span class="badge ${TIPO_BADGE_CLASS[tipo] || 'badge-muted'}">${esc(TIPO_LABELS[tipo] || tipo || '-')}</span>`;
 }
@@ -220,7 +237,7 @@ export async function renderOperacionesStockView() {
           label: 'Doc. Origen',
           render: o => {
             if (!o.referencia_tipo || !o.referencia_id) return '<span class="muted">-</span>';
-            const label = `${o.referencia_tipo} #${o.referencia_id}`;
+            const label = nombreReferencia(o);
             if (o.referencia_tipo === 'venta') return `<a href="/ventas/${o.referencia_id}" data-link class="link-primary">${esc(label)}</a>`;
             if (o.referencia_tipo === 'orden') return `<a href="/ordenes/${o.referencia_id}" data-link class="link-primary">${esc(label)}</a>`;
             if (o.referencia_tipo === 'compra') return `<a href="/compras/${o.referencia_id}" data-link class="link-primary">${esc(label)}</a>`;
@@ -1080,6 +1097,7 @@ export async function renderOperacionStockDetalleView({ id }) {
   let refLink = '';
   if (op.referencia_tipo === 'venta' && op.referencia_id) refLink = `/ventas/${op.referencia_id}`;
   else if (op.referencia_tipo === 'orden' && op.referencia_id) refLink = `/ordenes/${op.referencia_id}`;
+  else if (op.referencia_tipo === 'compra' && op.referencia_id) refLink = `/compras/${op.referencia_id}`;
 
   const totalUnidades = lineas.reduce((s, l) => s + Number(l.cantidad || 0), 0);
   const tipoLabel = TIPO_LABELS[op.tipo] || op.tipo || 'Operación';
@@ -1102,7 +1120,7 @@ export async function renderOperacionStockDetalleView({ id }) {
         </div>
         <div class="ve-doc-field">
           <span class="ve-doc-field-label">Documento Origen</span>
-          <div class="ve-doc-field-ctrl">${refLink ? `<a href="${esc(refLink)}" data-link class="link-primary"><strong>${esc(`${op.referencia_tipo} #${op.referencia_id}`)}</strong></a>` : esc(op.referencia_tipo ? `${op.referencia_tipo} #${op.referencia_id}` : '-')}</div>
+          <div class="ve-doc-field-ctrl">${refLink ? `<a href="${esc(refLink)}" data-link class="link-primary"><strong>${esc(nombreReferencia(op))}</strong></a>` : esc(op.referencia_tipo ? nombreReferencia(op) : '-')}</div>
         </div>
         <div class="ve-doc-field">
           <span class="ve-doc-field-label">Motivo</span>
@@ -1261,7 +1279,7 @@ export async function renderOperacionStockDetalleView({ id }) {
 
   const smartButtons = [{ label: 'Ítems', count: lineas.length }];
   if (refLink) {
-    smartButtons.push({ label: `${op.referencia_tipo} #${op.referencia_id}`, count: '↗', href: refLink });
+    smartButtons.push({ label: nombreReferencia(op), count: '↗', href: refLink });
   }
 
   mountViewSchema(root, {

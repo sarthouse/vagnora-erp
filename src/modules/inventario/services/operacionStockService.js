@@ -357,11 +357,15 @@ export class OperacionStockService {
         "COALESCE(uo.nombre, '') as origen_nombre",
         "COALESCE(ud.nombre, '') as destino_nombre",
         "COALESCE(c.nombre, '') as contacto_nombre",
-        '(SELECT COUNT(*) FROM operacion_stock_lineas l WHERE l.operacion_id = os.id) as cantidad_lineas'
+        '(SELECT COUNT(*) FROM operacion_stock_lineas l WHERE l.operacion_id = os.id) as cantidad_lineas',
+        "CASE WHEN os.referencia_tipo = 'venta' THEN v.numero WHEN os.referencia_tipo = 'compra' THEN cpr.numero WHEN os.referencia_tipo = 'orden' THEN oc.numero ELSE NULL END as referencia_numero"
       )
       .leftJoin('ubicaciones', 'uo', 'uo.id', 'os.ubicacion_origen_id')
       .leftJoin('ubicaciones', 'ud', 'ud.id', 'os.ubicacion_destino_id')
-      .leftJoin('contactos', 'c', 'c.id', 'os.contacto_id');
+      .leftJoin('contactos', 'c', 'c.id', 'os.contacto_id')
+      .leftJoin('ventas', 'v', 'v.id', 'os.referencia_id')
+      .leftJoin('compras', 'cpr', 'cpr.id', 'os.referencia_id')
+      .leftJoin('ordenes_compra', 'oc', 'oc.id', 'os.referencia_id');
 
     if (tipo) q.where('os.tipo', tipo);
     if (estado) q.where('os.estado', estado);
@@ -403,11 +407,14 @@ export class OperacionStockService {
       "COALESCE(os.transportista_id, me.proveedor_id) as transportista_resuelto_id",
       "COALESCE(tr.nombre, mep.nombre, '') as transportista_nombre",
       "COALESCE(tr.cuit, mep.cuit, '') as transportista_cuit",
+      "CASE WHEN os.referencia_tipo = 'venta' THEN v.numero WHEN os.referencia_tipo = 'compra' THEN cpr.numero WHEN os.referencia_tipo = 'orden' THEN oc.numero ELSE NULL END as referencia_numero",
     )
     .leftJoin('ubicaciones', 'uo', 'uo.id', 'os.ubicacion_origen_id')
     .leftJoin('ubicaciones', 'ud', 'ud.id', 'os.ubicacion_destino_id')
     .leftJoin('contactos', 'c', 'c.id', 'os.contacto_id')
     .leftJoin('ventas', 'v', 'v.id', 'os.referencia_id')
+    .leftJoin('compras', 'cpr', 'cpr.id', 'os.referencia_id')
+    .leftJoin('ordenes_compra', 'oc', 'oc.id', 'os.referencia_id')
     .leftJoin('contactos', 'vc', 'vc.id', 'v.contacto_id')
     .leftJoin('metodos_envio', 'me', 'me.id', 'os.metodo_envio_id')
     .leftJoin('contactos', 'tr', 'tr.id', 'os.transportista_id')
