@@ -3,12 +3,74 @@ import { toast } from './api.js';
 
 export { JURISDICCIONES_AR, PROVINCIAS_AR, getJurisdiccionByProvincia };
 
-export function fmtMoney(n) {
-  return '$' + Number(n || 0).toLocaleString('es-AR', { minimumFractionDigits: 0, maximumFractionDigits: 2 });
+const DECIMALES = { monto: 2, cantidad: 3, porcentaje: 1 };
+const DECIMALES_DOMINIO = {};
+
+export function resolverDecimales(dominio = null) {
+  const extra = dominio ? (DECIMALES_DOMINIO[String(dominio)] || {}) : {};
+  return {
+    monto: extra.monto !== undefined ? extra.monto : DECIMALES.monto,
+    cantidad: extra.cantidad !== undefined ? extra.cantidad : DECIMALES.cantidad,
+    porcentaje: extra.porcentaje !== undefined ? extra.porcentaje : DECIMALES.porcentaje,
+  };
+}
+
+export function setDecimalesConfig(cfg = {}) {
+  const clamp = (v, def, max) => {
+    const n = Math.floor(Number(v));
+    return Number.isFinite(n) && n >= 0 ? Math.min(max, n) : def;
+  };
+  DECIMALES.monto = clamp(cfg.decimales_monto ?? cfg.formato_decimales_monto ?? cfg.monto, DECIMALES.monto, 4);
+  DECIMALES.cantidad = clamp(cfg.decimales_cantidad ?? cfg.formato_decimales_cantidad ?? cfg.cantidad, DECIMALES.cantidad, 4);
+  DECIMALES.porcentaje = clamp(cfg.decimales_porcentaje ?? cfg.formato_decimales_porcentaje ?? cfg.porcentaje, DECIMALES.porcentaje, 2);
+  let dominiosRaw = cfg.dominios ?? cfg.formato_decimales_dominio_json;
+  if (typeof dominiosRaw === 'string') {
+    try { dominiosRaw = JSON.parse(dominiosRaw || '{}'); } catch { dominiosRaw = {}; }
+  }
+  for (const key of Object.keys(DECIMALES_DOMINIO)) delete DECIMALES_DOMINIO[key];
+  if (dominiosRaw && typeof dominiosRaw === 'object') {
+    for (const [dominio, item] of Object.entries(dominiosRaw)) {
+      if (!item || typeof item !== 'object') continue;
+      const limpio = {};
+      if (item.monto !== undefined) limpio.monto = clamp(item.monto, DECIMALES.monto, 4);
+      if (item.cantidad !== undefined) limpio.cantidad = clamp(item.cantidad, DECIMALES.cantidad, 4);
+      if (item.porcentaje !== undefined) limpio.porcentaje = clamp(item.porcentaje, DECIMALES.porcentaje, 2);
+      if (Object.keys(limpio).length) DECIMALES_DOMINIO[String(dominio)] = limpio;
+    }
+  }
+}
+
+export function getDecimalesConfig() {
+  return { ...DECIMALES };
+}
+
+export function fmtMoney(n, dominio = null) {
+  return '$' + Number(n || 0).toLocaleString('es-AR', { minimumFractionDigits: 0, maximumFractionDigits: resolverDecimales(dominio).monto });
 }
 
 export function fmtMoneyInput(n) {
-  return '$ ' + Number(n || 0).toLocaleString('es-AR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  return '$ ' + Number(n || 0).toLocaleString('es-AR', { minimumFractionDigits: DECIMALES.monto, maximumFractionDigits: DECIMALES.monto });
+}
+
+export function fmtPct(n, dominio = null) {
+  const dec = resolverDecimales(dominio).porcentaje;
+  return Number(n || 0).toLocaleString('es-AR', { minimumFractionDigits: dec, maximumFractionDigits: dec }) + '%';
+}
+
+export const UMBRALES_MARGEN_DEFAULT = Object.freeze({ verde: 20, amarillo: 10 });
+
+export function claseMargenPct(pct, umbrales = {}) {
+  const verde = Number(umbrales.margen_verde_min_pct ?? umbrales.verde ?? UMBRALES_MARGEN_DEFAULT.verde);
+  const amarillo = Number(umbrales.margen_amarillo_min_pct ?? umbrales.amarillo ?? UMBRALES_MARGEN_DEFAULT.amarillo);
+  const v = Number(pct || 0);
+  if (v >= verde) return 'badge-ok';
+  if (v >= amarillo) return 'badge-warn';
+  return 'badge-danger';
+}
+
+export function badgeMargenPct(pct, umbrales = {}, texto = null) {
+  const txt = texto !== null && texto !== undefined ? texto : fmtPct(pct, 'costos');
+  return `<span class="badge ${claseMargenPct(pct, umbrales)}">${txt}</span>`;
 }
 
 const MONEY_INCLUDE_RE = /(costo|precio|price|monto|importe|saldo|tarifa|limite_credito|minimo_no_imponible|debe|haber|subtotal|total|fijo|efectivo|base)/i;
@@ -109,10 +171,11 @@ export function observeMoneyInputs(root = document.body) {
   obs.observe(root, { childList: true, subtree: true });
 }
 
-export function fmtNum(n, dec = 3) {
+export function fmtNum(n, dec, dominio = null) {
+  const decEfectivo = dec === undefined ? resolverDecimales(dominio).cantidad : dec;
   const v = Number(n || 0);
   if (Number.isInteger(v)) return v.toLocaleString('es-AR');
-  return v.toLocaleString('es-AR', { minimumFractionDigits: 0, maximumFractionDigits: dec });
+  return v.toLocaleString('es-AR', { minimumFractionDigits: 0, maximumFractionDigits: decEfectivo });
 }
 
 export function fmtDateAr(val) {

@@ -1,4 +1,4 @@
-import { esc } from './format.js';
+import { esc, setDecimalesConfig } from './format.js';
 import { openShortcutsHelpModal } from './shortcuts.js';
 import { toast, api } from './api.js';
 import { defaultFrontendRegistry } from './moduleRegistry.js';
@@ -17,7 +17,6 @@ export const NAV_GROUPS = [
       { href: '/pendientes', label: 'Pendientes', menu: 'Órdenes', perm: 'produccion.ver' },
       { href: '/produccion/taller', label: 'Mi taller', menu: 'Órdenes', perm: 'produccion.taller' },
       { href: '/recetas', label: 'Recetas', menu: 'Configuración', perm: 'produccion.ver' },
-      { href: '/produccion/costos', label: 'Costos consolidados', menu: 'Configuración', perm: 'produccion.ver' },
     ],
   },
   {
@@ -30,6 +29,9 @@ export const NAV_GROUPS = [
       { href: '/inventario/flujo-stock', label: 'Flujo de Stock', menu: 'Stock', perm: 'inventario.ver' },
       { href: '/operaciones-stock', label: 'Operaciones', menu: 'Stock', perm: 'inventario.ver' },
       { href: '/inventario/categorias', label: 'Categorías', menu: 'Catálogo', perm: 'inventario.ver' },
+      { href: '/inventario/costos', label: 'Costos consolidados', menu: 'Catálogo', perm: 'inventario.ver' },
+      { href: '/inventario/kardex', label: 'Kardex valorizado', menu: 'Stock', perm: 'inventario.ver' },
+      { href: '/inventario/trazabilidad', label: 'Trazabilidad de lotes', menu: 'Stock', perm: 'inventario.ver' },
       { href: '/inventario/variantes', label: 'Variantes', menu: 'Catálogo', perm: 'inventario.ver' },
       { href: '/inventario/unidades', label: 'Unidades', menu: 'Catálogo', perm: 'inventario.ver' },
       { href: '/inventario/ubicaciones', label: 'Ubicaciones', menu: 'Catálogo', perm: 'inventario.ver' },
@@ -65,6 +67,7 @@ export const NAV_GROUPS = [
     title: 'Contactos',
     items: [
       { href: '/contactos', label: 'Contactos', perm: 'contactos.ver' },
+      { href: '/contactos/categorias', label: 'Categorías de Contactos', perm: 'contactos.ver' },
     ],
   },
   {
@@ -141,11 +144,12 @@ export const NAV_GROUPS = [
     moduleId: 'rrhh',
     title: 'RRHH / Nómina',
     items: [
-      { href: '/rrhh/liquidaciones', label: 'Liquidaciones', perm: 'rrhh.ver' },
-      { href: '/rrhh/empleados', label: 'Empleados', perm: 'rrhh.ver' },
-      { href: '/rrhh/licencias', label: 'Vacaciones y Ausencias', perm: 'rrhh.ver' },
-      { href: '/rrhh/conceptos', label: 'Conceptos y Topes', perm: 'rrhh.ver' },
-      { href: '/rrhh/convenios', label: 'Convenios CCT', perm: 'rrhh.ver' },
+      { href: '/rrhh/liquidaciones', label: 'Liquidaciones', menu: 'Liquidación y Sueldos', perm: 'rrhh.ver' },
+      { href: '/rrhh/conceptos', label: 'Conceptos y Topes', menu: 'Liquidación y Sueldos', perm: 'rrhh.ver' },
+      { href: '/rrhh/licencias', label: 'Licencias y Ausencias', menu: 'Liquidación y Sueldos', perm: 'rrhh.ver' },
+      { href: '/rrhh/art', label: 'ART y Siniestros', menu: 'Liquidación y Sueldos', perm: 'rrhh.ver' },
+      { href: '/rrhh/empleados', label: 'Empleados', menu: 'Personal', perm: 'rrhh.ver' },
+      { href: '/rrhh/convenios', label: 'Convenios CCT', menu: 'Personal', perm: 'rrhh.ver' },
     ],
   },
   {
@@ -179,6 +183,7 @@ let empresaSelectorOnSwitched = null;
 
 export async function refreshTopbarEmpresaSelector() {
   const res = await api('/api/auth/me');
+  if (res?.formatos) setDecimalesConfig(res.formatos);
   const user = res?.user;
   if (!user) return;
   window.__currentUser = user;

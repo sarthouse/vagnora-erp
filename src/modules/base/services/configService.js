@@ -48,6 +48,34 @@ export function getEmpresaConfig(empresaId = null) {
   return sanitizeEmpresaRow(row);
 }
 
+export const DOMINIOS_DECIMALES = ['ventas', 'compras', 'stock', 'costos', 'tesoreria', 'rrhh', 'produccion'];
+
+export function sanitizarDecimalesDominio(input) {
+  let parsed = input;
+  if (typeof parsed === 'string') {
+    try { parsed = JSON.parse(parsed || '{}'); } catch { parsed = {}; }
+  }
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return '{}';
+  const clamp = (v, max) => {
+    const n = Math.floor(Number(v));
+    return Number.isFinite(n) && n >= 0 ? Math.min(max, n) : null;
+  };
+  const salida = {};
+  for (const dominio of DOMINIOS_DECIMALES) {
+    const cfg = parsed[dominio];
+    if (!cfg || typeof cfg !== 'object') continue;
+    const item = {};
+    const monto = clamp(cfg.monto, 4);
+    const cantidad = clamp(cfg.cantidad, 4);
+    const porcentaje = clamp(cfg.porcentaje, 2);
+    if (monto !== null) item.monto = monto;
+    if (cantidad !== null) item.cantidad = cantidad;
+    if (porcentaje !== null) item.porcentaje = porcentaje;
+    if (Object.keys(item).length) salida[dominio] = item;
+  }
+  return JSON.stringify(salida);
+}
+
 function buildEmpresaPayload(b, cur = {}) {
   const proxInt = (val, fallback) => Math.max(1, parseInt(val ?? fallback ?? 1, 10) || 1);
   const ivaCompras = b.alicuota_iva_compras_defecto !== undefined ? Number(b.alicuota_iva_compras_defecto) : (cur.alicuota_iva_compras_defecto ?? cur.alicuota_iva_defecto ?? 21);
@@ -88,6 +116,12 @@ function buildEmpresaPayload(b, cur = {}) {
     print_modo_economico: b.print_modo_economico !== undefined ? (b.print_modo_economico ? 1 : 0) : (cur.print_modo_economico ?? 0),
     print_pie_comprobante: b.print_pie_comprobante !== undefined ? String(b.print_pie_comprobante) : (cur.print_pie_comprobante ?? ''),
     usa_presentaciones_ventas: b.usa_presentaciones_ventas !== undefined ? (b.usa_presentaciones_ventas ? 1 : 0) : (cur.usa_presentaciones_ventas ?? 0),
+    pos_bloquear_sin_stock: b.pos_bloquear_sin_stock !== undefined ? (b.pos_bloquear_sin_stock ? 1 : 0) : (cur.pos_bloquear_sin_stock ?? 1),
+    formato_decimales_monto: b.formato_decimales_monto !== undefined ? Math.max(0, Math.min(4, Math.floor(Number(b.formato_decimales_monto) || 0))) : (cur.formato_decimales_monto ?? 2),
+    formato_decimales_cantidad: b.formato_decimales_cantidad !== undefined ? Math.max(0, Math.min(4, Math.floor(Number(b.formato_decimales_cantidad) || 0))) : (cur.formato_decimales_cantidad ?? 3),
+    formato_decimales_porcentaje: b.formato_decimales_porcentaje !== undefined ? Math.max(0, Math.min(2, Math.floor(Number(b.formato_decimales_porcentaje) || 0))) : (cur.formato_decimales_porcentaje ?? 1),
+    formato_decimales_dominio_json: b.formato_decimales_dominio_json !== undefined ? sanitizarDecimalesDominio(b.formato_decimales_dominio_json) : (cur.formato_decimales_dominio_json ?? '{}'),
+    metodo_valuacion_inventario: ['lote', 'promedio'].includes(b.metodo_valuacion_inventario) ? b.metodo_valuacion_inventario : (cur.metodo_valuacion_inventario || 'lote'),
     lct_ultimo_deposito_fecha: b.lct_ultimo_deposito_fecha !== undefined ? String(b.lct_ultimo_deposito_fecha || '') : (cur.lct_ultimo_deposito_fecha ?? ''),
     lct_ultimo_deposito_banco: b.lct_ultimo_deposito_banco !== undefined ? String(b.lct_ultimo_deposito_banco || '') : (cur.lct_ultimo_deposito_banco ?? ''),
     lct_ultimo_deposito_periodo: b.lct_ultimo_deposito_periodo !== undefined ? String(b.lct_ultimo_deposito_periodo || '') : (cur.lct_ultimo_deposito_periodo ?? ''),

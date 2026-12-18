@@ -8,6 +8,16 @@ import { refreshTopbarEmpresaSelector } from '../../../lib/appShell.js';
 
 let activeConfigTab = 'empresa';
 
+const DOMINIOS_DECIMALES_UI = [
+  { k: 'ventas', label: 'Ventas', campos: ['monto'] },
+  { k: 'compras', label: 'Compras', campos: ['monto'] },
+  { k: 'stock', label: 'Stock', campos: ['cantidad'] },
+  { k: 'costos', label: 'Costos', campos: ['monto', 'porcentaje'] },
+  { k: 'tesoreria', label: 'Tesorería', campos: ['monto'] },
+  { k: 'rrhh', label: 'RRHH', campos: ['monto'] },
+  { k: 'produccion', label: 'Producción', campos: ['cantidad'] },
+];
+
 export async function renderConfigView() {
   const root = document.getElementById('app-view');
   const [config, customFields] = await Promise.all([
@@ -17,6 +27,15 @@ export async function renderConfigView() {
 
   const empresa = config?.empresa || {};
   const impuestos = config?.impuestos || [];
+  let dominiosDecGuardados = {};
+  try { dominiosDecGuardados = JSON.parse(empresa.formato_decimales_dominio_json || '{}'); } catch { dominiosDecGuardados = {}; }
+  const decPorDominioInit = {};
+  for (const dom of DOMINIOS_DECIMALES_UI) {
+    for (const campo of dom.campos) {
+      const v = dominiosDecGuardados?.[dom.k]?.[campo];
+      decPorDominioInit[`dec_${dom.k}_${campo}`] = v !== undefined && v !== null ? v : '';
+    }
+  }
 
   const state = {
     razon_social: empresa.razon_social || '',
@@ -43,6 +62,12 @@ export async function renderConfigView() {
     print_mostrar_logo: Number(empresa.print_mostrar_logo ?? 1) === 1,
     print_modo_economico: Number(empresa.print_modo_economico ?? 0) === 1,
     usa_presentaciones_ventas: Number(empresa.usa_presentaciones_ventas ?? 0) === 1,
+    pos_bloquear_sin_stock: Number(empresa.pos_bloquear_sin_stock ?? 1) === 1,
+    formato_decimales_monto: Number(empresa.formato_decimales_monto ?? 2),
+    formato_decimales_cantidad: Number(empresa.formato_decimales_cantidad ?? 3),
+    formato_decimales_porcentaje: Number(empresa.formato_decimales_porcentaje ?? 1),
+    ...decPorDominioInit,
+    metodo_valuacion_inventario: empresa.metodo_valuacion_inventario === 'promedio' ? 'promedio' : 'lote',
     lct_ultimo_deposito_periodo: empresa.lct_ultimo_deposito_periodo || '',
     lct_ultimo_deposito_fecha: empresa.lct_ultimo_deposito_fecha || '',
     lct_ultimo_deposito_banco: empresa.lct_ultimo_deposito_banco || '',
@@ -76,6 +101,24 @@ export async function renderConfigView() {
         print_mostrar_logo: state.print_mostrar_logo ? 1 : 0,
         print_modo_economico: state.print_modo_economico ? 1 : 0,
         usa_presentaciones_ventas: state.usa_presentaciones_ventas ? 1 : 0,
+        pos_bloquear_sin_stock: state.pos_bloquear_sin_stock ? 1 : 0,
+        formato_decimales_monto: Math.max(0, Math.min(4, Math.floor(Number(state.formato_decimales_monto ?? 2) || 0))),
+        formato_decimales_cantidad: Math.max(0, Math.min(4, Math.floor(Number(state.formato_decimales_cantidad ?? 3) || 0))),
+        formato_decimales_porcentaje: Math.max(0, Math.min(2, Math.floor(Number(state.formato_decimales_porcentaje ?? 1) || 0))),
+        formato_decimales_dominio_json: JSON.stringify((() => {
+          const out = {};
+          for (const dom of DOMINIOS_DECIMALES_UI) {
+            const item = {};
+            for (const campo of dom.campos) {
+              const raw = state[`dec_${dom.k}_${campo}`];
+              if (raw === '' || raw === null || raw === undefined) continue;
+              const max = campo === 'porcentaje' ? 2 : 4;
+              item[campo] = Math.max(0, Math.min(max, Math.floor(Number(raw) || 0)));
+            }
+            if (Object.keys(item).length) out[dom.k] = item;
+          }
+          return out;
+        })()),
         smtp_enabled: state.smtp_enabled ? 1 : 0,
         smtp_port: Math.max(1, Math.min(65535, Number(state.smtp_port || 587))),
       };
@@ -219,6 +262,28 @@ export async function renderConfigView() {
                         { name: 'print_mostrar_logo', label: 'Mostrar logo en PDF', type: 'checkbox' },
                         { name: 'print_modo_economico', label: 'Modo tinta económico', type: 'checkbox' },
                         { name: 'usa_presentaciones_ventas', label: 'Usar presentaciones en ventas y operaciones de stock', type: 'checkbox' },
+                        { name: 'pos_bloquear_sin_stock', label: 'Bloquear ventas POS sin stock en la ubicación de la caja', type: 'checkbox' },
+                        { name: 'formato_decimales_monto', label: 'Decimales en montos', type: 'number', min: 0, max: 4, step: 1 },
+                        { name: 'formato_decimales_cantidad', label: 'Decimales en cantidades', type: 'number', min: 0, max: 4, step: 1 },
+                        { name: 'formato_decimales_porcentaje', label: 'Decimales en porcentajes', type: 'number', min: 0, max: 2, step: 1 },
+                        ...DOMINIOS_DECIMALES_UI.flatMap(dom => dom.campos.map(campo => ({
+                          name: `dec_${dom.k}_${campo}`,
+                          label: `${dom.label} · decimales en ${campo === 'monto' ? 'montos' : campo === 'cantidad' ? 'cantidades' : 'porcentajes'} (vacío = global)`,
+                          type: 'number',
+                          min: 0,
+                          max: campo === 'porcentaje' ? 2 : 4,
+                          step: 1,
+                        }))),
+                        {
+                          name: 'metodo_valuacion_inventario',
+                          label: 'Método de valuación de inventario',
+                          type: 'select',
+                          searchable: false,
+                          options: [
+                            { value: 'lote', label: 'Por lote: costo de cada lote' },
+                            { value: 'promedio', label: 'Promedio ponderado móvil por producto' },
+                          ],
+                        },
                         { name: 'print_pie_comprobante', label: 'Pie fijo en comprobantes', type: 'text', full: true },
                         { name: 'lct_ultimo_deposito_periodo', label: 'Últ. Depósito LCT (Período)', type: 'month' },
                         { name: 'lct_ultimo_deposito_fecha', label: 'Últ. Depósito LCT (Fecha)', type: 'date' },

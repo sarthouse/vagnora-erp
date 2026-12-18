@@ -201,3 +201,39 @@ test('Monotributo: el control suma solo facturas fiscales confirmadas del año (
     assert.equal(control.cantidad_comprobantes, 3);
   });
 });
+
+test('Configuración de empresa: decimales de monto, cantidad y porcentaje con clamp', async () => {
+  await withIsolatedDb(async () => {
+    const { getEmpresaConfig } = await import('../src/modules/base/services/configService.js');
+    let cfg = getEmpresaConfig();
+    assert.equal(Number(cfg.formato_decimales_monto ?? 2), 2);
+    assert.equal(Number(cfg.formato_decimales_cantidad ?? 3), 3);
+    assert.equal(Number(cfg.formato_decimales_porcentaje ?? 1), 1);
+
+    updateEmpresaConfig({ formato_decimales_monto: 0, formato_decimales_cantidad: 2, formato_decimales_porcentaje: 2 });
+    cfg = getEmpresaConfig();
+    assert.equal(Number(cfg.formato_decimales_monto), 0);
+    assert.equal(Number(cfg.formato_decimales_cantidad), 2);
+    assert.equal(Number(cfg.formato_decimales_porcentaje), 2);
+
+    updateEmpresaConfig({ formato_decimales_monto: 9, formato_decimales_porcentaje: 7 });
+    cfg = getEmpresaConfig();
+    assert.equal(Number(cfg.formato_decimales_monto), 4);
+    assert.equal(Number(cfg.formato_decimales_porcentaje), 2);
+  });
+});
+
+test('Configuración de empresa: decimales por dominio con clamp y dominios desconocidos ignorados', async () => {
+  await withIsolatedDb(async () => {
+    const { getEmpresaConfig, sanitizarDecimalesDominio } = await import('../src/modules/base/services/configService.js');
+    assert.equal(
+      sanitizarDecimalesDominio({ ventas: { monto: 0 }, stock: { cantidad: 9 }, otro: { monto: 1 }, costos: { porcentaje: 5, monto: -1 } }),
+      JSON.stringify({ ventas: { monto: 0 }, stock: { cantidad: 4 }, costos: { porcentaje: 2 } }),
+    );
+
+    updateEmpresaConfig({ formato_decimales_dominio_json: { compras: { monto: 3 }, produccion: { cantidad: 1 } } });
+    const cfg = getEmpresaConfig();
+    const parsed = JSON.parse(cfg.formato_decimales_dominio_json);
+    assert.deepEqual(parsed, { compras: { monto: 3 }, produccion: { cantidad: 1 } });
+  });
+});

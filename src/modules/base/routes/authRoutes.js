@@ -1,4 +1,5 @@
 import * as authSvc from '../services/authService.js';
+import { getEmpresaConfig } from '../services/configService.js';
 import { ENV } from '../../../config/env.js';
 import { checkRateLimit } from '../../../middlewares/security.js';
 import { json, cookieFlags, setSessionCookie, createRouter, orNotFound } from '../../../routes/http.js';
@@ -52,7 +53,16 @@ const publicRouter = createRouter()
   .get('/api/auth/me', ({ req, res }) => {
     const user = authSvc.getSessionUser(req);
     if (!user) { json(res, 401, { error: 'No autenticado' }); return; }
-    return { user };
+    const cfgEmp = getEmpresaConfig(user.empresa_id || null) || {};
+    return {
+      user,
+      formatos: {
+        decimales_monto: Number(cfgEmp.formato_decimales_monto ?? 2),
+        decimales_cantidad: Number(cfgEmp.formato_decimales_cantidad ?? 3),
+        decimales_porcentaje: Number(cfgEmp.formato_decimales_porcentaje ?? 1),
+        dominios: (() => { try { return JSON.parse(cfgEmp.formato_decimales_dominio_json || '{}'); } catch { return {}; } })(),
+      },
+    };
   })
   .post('/api/auth/switch-empresa', ({ req, body }) => authSvc.switchEmpresa(req, body.empresa_id), { status: 200 })
   .get('/api/auth/status', () => ({ needs_db: false, needs_setup: authSvc.needsInitialSetup(), demo_mode: ENV.DEMO_MODE }))
