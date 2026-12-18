@@ -13,6 +13,7 @@ import { createLogger } from './src/core/logger.js';
 import { startWooPollingWorker } from './src/modules/woocommerce/services/wooService.js';
 import { startMeliPollingWorker } from './src/modules/mercadolibre/services/meliService.js';
 import { startDemoCleanupWorker } from './src/modules/base/services/demoSandboxService.js';
+import { startExportWorker } from './src/modules/comercial/services/exportJobService.js';
 
 const log = createLogger('SERVER');
 const httpLog = createLogger('HTTP');
@@ -208,6 +209,7 @@ server.listen(PORT, ENV.HOST || undefined, () => {
   });
   startWooPollingWorker();
   startMeliPollingWorker();
+  startExportWorker();
   startDemoCleanupWorker();
 });
 

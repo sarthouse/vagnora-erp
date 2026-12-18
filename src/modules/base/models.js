@@ -36,6 +36,12 @@ const EMPRESA_BASE_FIELDS = {
   print_modo_economico: { type: 'INTEGER', notNull: true, default: 0 },
   print_pie_comprobante: { type: 'TEXT', default: '' },
   usa_presentaciones_ventas: { type: 'INTEGER', notNull: true, default: 0, boolean: true },
+  pos_bloquear_sin_stock: { type: 'INTEGER', notNull: true, default: 1, boolean: true },
+  formato_decimales_monto: { type: 'INTEGER', notNull: true, default: 2, min: 0 },
+  formato_decimales_cantidad: { type: 'INTEGER', notNull: true, default: 3, min: 0 },
+  formato_decimales_porcentaje: { type: 'INTEGER', notNull: true, default: 1, min: 0 },
+  formato_decimales_dominio_json: { type: 'TEXT', notNull: true, default: '{}', trim: false },
+  metodo_valuacion_inventario: { type: 'TEXT', notNull: true, default: 'lote', enum: ['lote', 'promedio'] },
   lct_ultimo_deposito_fecha: { type: 'TEXT', default: '' },
   lct_ultimo_deposito_banco: { type: 'TEXT', default: '' },
   lct_ultimo_deposito_periodo: { type: 'TEXT', default: '' },
@@ -127,6 +133,22 @@ export const BASE_MODELS = {
       { name: 'idx_usuario_empresas_usr', columns: ['usuario_id'] },
       { name: 'idx_usuario_empresas_emp', columns: ['empresa_id'] },
     ],
+  },
+
+  export_jobs: {
+    table: 'export_jobs',
+    defaultOrder: 'id DESC',
+    updatedAt: true,
+    fields: {
+      tipo: { type: 'TEXT', notNull: true, required: true, enum: ['comprobantes_ventas', 'comprobantes_compras', 'zip_ventas', 'zip_compras'] },
+      parametros_json: { type: 'TEXT', notNull: true, default: '{}', trim: false },
+      estado: { type: 'TEXT', notNull: true, default: 'Pendiente', enum: ['Pendiente', 'Procesando', 'Listo', 'Error', 'Cancelado'] },
+      nombre_archivo: { type: 'TEXT', default: '' },
+      error_msg: { type: 'TEXT', default: '' },
+      usuario_id: { type: 'INTEGER', references: 'usuarios(id)', onDelete: 'SET NULL' },
+      fecha_completado: { type: 'TEXT', default: '' },
+    },
+    indexes: [{ name: 'idx_export_jobs_estado', columns: ['empresa_id', 'estado', 'id'] }],
   },
 
   secuencias: {

@@ -369,34 +369,67 @@ function zipStoredBuffer(entries) {
  * @param {{ sheetName?: string }} [opts]
  * @returns {Buffer}
  */
-export function writeXlsxBuffer(rows = [], { sheetName = 'Datos' } = {}) {
-  const nombreHoja = String(sheetName || 'Datos').replace(/[\[\]:*?/\\]/g, ' ').trim().slice(0, 31) || 'Datos';
-  const sheetRows = rows.map((row, ri) => {
-    const cells = [];
-    (row || []).forEach((val, ci) => {
-      if (val === null || val === undefined || val === '') return;
-      const ref = `${colIndexToLetters(ci)}${ri + 1}`;
-      if (typeof val === 'number' && Number.isFinite(val)) {
-        cells.push(`<c r="${ref}"><v>${val}</v></c>`);
-      } else {
-        cells.push(`<c r="${ref}" t="inlineStr"><is><t xml:space="preserve">${escapeXml(String(val))}</t></is></c>`);
-      }
-    });
-    return `<row r="${ri + 1}">${cells.join('')}</row>`;
-  }).join('');
-  const sheetXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData>${sheetRows}</sheetData></worksheet>`;
-  const contentTypes = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/></Types>`;
+export function writeXlsxBuffer(rows = [], { sheetName = 'Datos', sheets = null } = {}) {
+  const hojas = (Array.isArray(sheets) && sheets.length)
+    ? sheets.map(s => ({ nombre: String(s.name || s.sheetName || 'Datos').replace(/[\[\]:*?/\\]/g, ' ').trim().slice(0, 31) || 'Datos', rows: s.rows || [] }))
+    : [{ nombre: String(sheetName || 'Datos').replace(/[\[\]:*?/\\]/g, ' ').trim().slice(0, 31) || 'Datos', rows }];
+  const sheetXmlDe = (filas) => {
+    const sheetRows = filas.map((row, ri) => {
+      const cells = [];
+      (row || []).forEach((val, ci) => {
+        if (val === null || val === undefined || val === '') return;
+        const ref = `${colIndexToLetters(ci)}${ri + 1}`;
+        if (typeof val === 'number' && Number.isFinite(val)) {
+          cells.push(`<c r="${ref}"><v>${val}</v></c>`);
+        } else {
+          cells.push(`<c r="${ref}" t="inlineStr"><is><t xml:space="preserve">${escapeXml(String(val))}</t></is></c>`);
+        }
+      });
+      return `<row r="${ri + 1}">${cells.join('')}</row>`;
+    }).join('');
+    return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData>${sheetRows}</sheetData></worksheet>`;
+  };
+  const overrides = hojas.map((_, i) => `<Override PartName="/xl/worksheets/sheet${i + 1}.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>`).join('');
+  const contentTypes = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>${overrides}</Types>`;
   const rels = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>`;
-  const workbook = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet name="${escapeXml(nombreHoja)}" sheetId="1" r:id="rId1"/></sheets></workbook>`;
-  const workbookRels = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/></Relationships>`;
+  const workbook = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets>${hojas.map((h, i) => `<sheet name="${escapeXml(h.nombre)}" sheetId="${i + 1}" r:id="rId${i + 1}"/>`).join('')}</sheets></workbook>`;
+  const workbookRels = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">${hojas.map((_, i) => `<Relationship Id="rId${i + 1}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet${i + 1}.xml"/>`).join('')}</Relationships>`;
 
   return zipStoredBuffer([
     ['[Content_Types].xml', contentTypes],
     ['_rels/.rels', rels],
     ['xl/workbook.xml', workbook],
     ['xl/_rels/workbook.xml.rels', workbookRels],
-    ['xl/worksheets/sheet1.xml', sheetXml],
+    ...hojas.map((h, i) => [`xl/worksheets/sheet${i + 1}.xml`, sheetXmlDe(h.rows)]),
   ]);
+}
+
+/** Escribe un ZIP sin compresión desde entradas [nombre, contenido]. */
+export function writeZipBuffer(entries = []) {
+  return zipStoredBuffer(entries.map(([name, content]) => [String(name), content]));
+}
+
+/** Lista los nombres de las entradas de un ZIP desde su directorio central. */
+export function listZipEntries(buf) {
+  const names = [];
+  if (!Buffer.isBuffer(buf) && !(buf instanceof Uint8Array)) return names;
+  const b = Buffer.from(buf);
+  let eocd = -1;
+  for (let i = b.length - 22; i >= 0; i--) {
+    if (b.readUInt32LE(i) === 0x06054b50) { eocd = i; break; }
+  }
+  if (eocd < 0) return names;
+  const count = b.readUInt16LE(eocd + 10);
+  let offset = b.readUInt32LE(eocd + 16);
+  for (let i = 0; i < count; i++) {
+    if (offset + 46 > b.length || b.readUInt32LE(offset) !== 0x02014b50) break;
+    const nameLen = b.readUInt16LE(offset + 28);
+    const extraLen = b.readUInt16LE(offset + 30);
+    const commentLen = b.readUInt16LE(offset + 32);
+    names.push(b.subarray(offset + 46, offset + 46 + nameLen).toString('utf8'));
+    offset += 46 + nameLen + extraLen + commentLen;
+  }
+  return names;
 }
 
 /**

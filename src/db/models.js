@@ -40,11 +40,11 @@ const SCOPED_BY_EMPRESA_MODELS = [
   'puntos_venta', 'punto_venta_cais', 'secuencias', 'diarios', 'ventas', 'compras',
   'ordenes_compra', 'pagos', 'cobros', 'cheques', 'chequeras', 'cartera_promesas', 'imputaciones', 'asientos',
   'cierres_ejercicio', 'cierres_mensuales', 'cuentas', 'extracto_movimientos', 'flujo_proyecciones',
-  'empleados', 'empleado_contratos', 'convenios_cct', 'cct_categorias',
+  'empleados', 'empleado_contratos', 'convenios_cct', 'cct_categorias', 'art_polizas', 'empleado_siniestros',
   'feriados', 'empleado_asignaciones_licencia', 'nomina_entradas_trabajo',
   'liquidaciones_sueldos', 'activos_fijos', 'operaciones_stock',
   'movimientos_stock', 'stock_quants', 'stock_seriales', 'venta_linea_seriales', 'vinculos_producto_tienda', 'pedidos', 'ordenes_produccion',
-  'presupuestos', 'recetas', 'taller_tarifas', 'canal_costos_config', 'tareas', 'proyectos', 'proyecto_hitos', 'tarea_tiempos', 'proyecto_eventos', 'proyecto_documentos', 'proyecto_hojas', 'proyecto_tableros', 'documento_firmas', 'documento_firma_tokens', 'carpetas', 'documento_clausulas', 'documento_plantillas', 'contratos',
+  'presupuestos', 'recetas', 'taller_tarifas', 'canal_costos_config', 'canal_costos_producto_config', 'tareas', 'proyectos', 'proyecto_hitos', 'tarea_tiempos', 'proyecto_eventos', 'proyecto_documentos', 'proyecto_hojas', 'proyecto_tableros', 'documento_firmas', 'documento_firma_tokens', 'carpetas', 'documento_clausulas', 'documento_plantillas', 'contratos',
   'caja_sesiones', 'caja_movimientos',
   'impresoras_config', 'etiqueta_plantillas', 'print_jobs',
   'crm_oportunidades', 'crm_interacciones', 'crm_lista_espera_stock',
@@ -54,7 +54,7 @@ const SCOPED_BY_EMPRESA_MODELS = [
   'woo_descuentos', 'woo_metodos_envio', 'woo_metodos_pago', 'woo_sync_logs',
   'meli_config', 'meli_publicaciones', 'meli_ordenes', 'meli_sync_logs',
   'mp_config', 'mp_movimientos', 'mp_pagos', 'mp_sync_logs', 'mp_resumenes_mensuales',
-  'afip_xml_logs', 'afip_comprobantes_recibidos', 'mail_plantillas', 'mail_firmas', 'mail_envios',
+  'afip_xml_logs', 'afip_comprobantes_recibidos', 'mail_plantillas', 'mail_firmas', 'mail_envios', 'export_jobs',
 ];
 
 for (const key of SCOPED_BY_EMPRESA_MODELS) {
@@ -67,7 +67,7 @@ for (const key of SCOPED_BY_EMPRESA_MODELS) {
 }
 
 const SHARED_BY_EMPRESA_MODELS = [
-  'contactos', 'producto_plantillas', 'productos', 'categorias', 'plan_cuentas',
+  'contactos', 'categorias_contactos', 'producto_plantillas', 'productos', 'categorias', 'plan_cuentas',
   'listas_precios', 'terminos_pago', 'metodos_pago', 'impuestos_config', 'ubicaciones',
 ];
 
