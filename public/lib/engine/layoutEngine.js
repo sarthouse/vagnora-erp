@@ -244,9 +244,12 @@ export function mountPageView(container, {
 
   const routeKey = typeof window !== 'undefined' ? window.location.pathname : '';
   const rememberedTab = routeKey ? lastPageTabByRoute.get(routeKey) : null;
-  const activeTabId = (rememberedTab && tabs.some(t => t.id === rememberedTab))
-    ? rememberedTab
-    : (defaultTab && tabs.some(t => t.id === defaultTab) ? defaultTab : (tabs[0]?.id || null));
+  const urlTab = typeof window !== 'undefined' ? new URLSearchParams(window.location.search).get('tab') : null;
+  const activeTabId = (urlTab && tabs.some(t => t.id === urlTab))
+    ? urlTab
+    : (rememberedTab && tabs.some(t => t.id === rememberedTab))
+      ? rememberedTab
+      : (defaultTab && tabs.some(t => t.id === defaultTab) ? defaultTab : (tabs[0]?.id || null));
 
   const renderAction = (a, idx) => {
     if (a.html) return a.html;

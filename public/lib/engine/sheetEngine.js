@@ -1,4 +1,4 @@
-import { esc } from '../format.js';
+import { esc, exportRowsToCSV } from '../format.js';
 import { ICONS } from '../icons.js';
 import { mountMultiSelect, mountCombobox } from '../autocomplete.js';
 import { mountColumnResizers } from './tableEngine.js';
@@ -36,6 +36,9 @@ export function renderSpreadsheetTable(container, opts = {}) {
     defaultCollapsed = false,
     resizable = true,
     tableKey = '',
+    selectable = false,
+    bulkActions = [],
+    exportFilename = 'seleccion.csv',
   } = opts;
   if (!container) return;
 
@@ -55,6 +58,8 @@ export function renderSpreadsheetTable(container, opts = {}) {
 
   const collapsedGroups = container.__veSheetCollapsed || new Set();
   container.__veSheetCollapsed = collapsedGroups;
+  const selectedRowsSet = container.__veSheetSelected || new Set();
+  container.__veSheetSelected = selectedRowsSet;
 
   let groupedEntries = null;
   let visibleRows = rows;
@@ -89,6 +94,11 @@ export function renderSpreadsheetTable(container, opts = {}) {
 
   let focused = null; // { r, c }
   let editing = null; // { r, c, prevVal }
+  let selStart = null;
+  let selEnd = null;
+  let clipboardInterno = null;
+  let arrastrandoSel = false;
+  let arrastreMovido = false;
   const dirtyCells = new Set();
 
   const isColEditable = (col, row) => {
@@ -148,6 +158,7 @@ export function renderSpreadsheetTable(container, opts = {}) {
     const rid = r.__isNew ? '__new__' : String(getRowId(r, rIdx));
     return `
       <tr data-sheet-row="${rIdx}" data-row-id="${esc(rid)}" ${r.__isNew ? 'class="ve-sheet-new-row"' : ''}>
+        ${selectable ? `<td class="bulk-col">${r.__isNew ? '' : `<input type="checkbox" class="bulk-check" data-sheet-bulk-row="${esc(rid)}" ${selectedRowsSet.has(rid) ? 'checked' : ''} title="Seleccionar fila" aria-label="Seleccionar fila" />`}</td>` : ''}
         ${columns.map((c, cIdx) => {
           const editable = isColEditable(c, r);
           const cls = [
@@ -177,9 +188,9 @@ export function renderSpreadsheetTable(container, opts = {}) {
       const isCollapsed = collapsedGroups.has(gKey);
       const caretHtml = `<span class="ve-matrix-caret">${isCollapsed ? '▸' : '▾'}</span>`;
       if (typeof renderGroupRow === 'function') {
-        tbodyHtml += `<tr class="ve-sheet-group-row" data-sheet-group="${esc(gKey)}">${renderGroupRow(gKey, gRows, isCollapsed, caretHtml)}</tr>`;
+        tbodyHtml += `<tr class="ve-sheet-group-row" data-sheet-group="${esc(gKey)}">${selectable ? '<td class="bulk-col"></td>' : ''}${renderGroupRow(gKey, gRows, isCollapsed, caretHtml)}</tr>`;
       } else {
-        tbodyHtml += `<tr class="ve-sheet-group-row" data-sheet-group="${esc(gKey)}"><td colspan="${columns.length + (hasActionsCol ? 1 : 0)}">${caretHtml} <strong>${esc(gKey)}</strong> <span class="badge badge-muted">${gRows.length}</span></td></tr>`;
+        tbodyHtml += `<tr class="ve-sheet-group-row" data-sheet-group="${esc(gKey)}">${selectable ? '<td class="bulk-col"></td>' : ''}<td colspan="${columns.length + (hasActionsCol ? 1 : 0)}">${caretHtml} <strong>${esc(gKey)}</strong> <span class="badge badge-muted">${gRows.length}</span></td></tr>`;
       }
       if (!isCollapsed) {
         for (const r of gRows) {
@@ -197,10 +208,23 @@ export function renderSpreadsheetTable(container, opts = {}) {
   const hasSavedWidths = Object.keys(colWidths).length > 0;
 
   container.innerHTML = `
+    ${selectable ? `
+      <div class="bulk-bar" data-sheet-bulk-bar hidden>
+        <div class="bulk-bar-info">
+          <span data-sheet-bulk-count>0 seleccionados</span>
+          <button type="button" class="btn btn-sm" data-sheet-bulk-clear>Limpiar</button>
+        </div>
+        <div class="bulk-bar-actions">
+          ${bulkActions.map(a => `<button type="button" class="btn btn-sm ${a.variant === 'danger' ? 'btn-danger' : a.variant === 'primary' ? 'btn-primary' : ''}" data-sheet-bulk-act="${esc(a.id)}">${esc(a.label)}</button>`).join('')}
+          <button type="button" class="btn btn-sm" data-sheet-bulk-export>Exportar CSV</button>
+        </div>
+      </div>
+    ` : ''}
     <div class="table-wrap">
       <table class="data-table ve-sheet-table ${compact ? 've-table-compact' : ''} ${esc(className)} no-bulk">
         <thead>
           <tr>
+            ${selectable ? '<th class="bulk-col"><input type="checkbox" class="bulk-check" data-sheet-bulk-all title="Seleccionar todos" aria-label="Seleccionar todos" /></th>' : ''}
             ${columns.map((c, idx) => {
               const colId = String(c.key || idx);
               const canResize = resizable && c.resizable !== false;
@@ -235,6 +259,102 @@ export function renderSpreadsheetTable(container, opts = {}) {
     th.style.width = th.dataset.initWidth;
   });
 
+  if (selectable) {
+    const bulkBar = container.querySelector('[data-sheet-bulk-bar]');
+    const bulkCount = container.querySelector('[data-sheet-bulk-count]');
+    const bulkAll = container.querySelector('[data-sheet-bulk-all]');
+    const bulkRowCbs = Array.from(container.querySelectorAll('[data-sheet-bulk-row]'));
+    const todosIds = bulkRowCbs.map(cb => cb.dataset.sheetBulkRow);
+    for (const rid of Array.from(selectedRowsSet)) {
+      if (!todosIds.includes(rid)) selectedRowsSet.delete(rid);
+    }
+    const filasSeleccionadas = () => displayRows.filter((r, i) => !r.__isNew && selectedRowsSet.has(String(getRowId(r, i))));
+    const syncBulk = () => {
+      const n = selectedRowsSet.size;
+      if (bulkBar) bulkBar.hidden = n === 0;
+      if (bulkCount) bulkCount.textContent = `${n} ${n === 1 ? 'seleccionado' : 'seleccionados'}`;
+      if (bulkAll) {
+        bulkAll.checked = n > 0 && n === todosIds.length;
+        bulkAll.indeterminate = n > 0 && n < todosIds.length;
+      }
+      bulkRowCbs.forEach(cb => {
+        const isSel = selectedRowsSet.has(cb.dataset.sheetBulkRow);
+        cb.checked = isSel;
+        cb.closest('tr')?.classList.toggle('row-selected', isSel);
+      });
+    };
+    let ultimoIdxBulk = -1;
+    bulkRowCbs.forEach((cb, idx) => {
+      cb.addEventListener('click', (e) => {
+        e.stopPropagation();
+        if (e.shiftKey && ultimoIdxBulk >= 0 && ultimoIdxBulk !== idx) {
+          const [from, to] = ultimoIdxBulk < idx ? [ultimoIdxBulk, idx] : [idx, ultimoIdxBulk];
+          const destino = cb.checked;
+          for (let i = from; i <= to; i++) {
+            const rid = bulkRowCbs[i].dataset.sheetBulkRow;
+            if (destino) selectedRowsSet.add(rid);
+            else selectedRowsSet.delete(rid);
+          }
+          syncBulk();
+        }
+        ultimoIdxBulk = idx;
+      });
+      cb.addEventListener('change', () => {
+        if (cb.checked) selectedRowsSet.add(cb.dataset.sheetBulkRow);
+        else selectedRowsSet.delete(cb.dataset.sheetBulkRow);
+        syncBulk();
+      });
+    });
+    bulkAll?.addEventListener('click', (e) => e.stopPropagation());
+    bulkAll?.addEventListener('change', () => {
+      if (bulkAll.checked) todosIds.forEach(rid => selectedRowsSet.add(rid));
+      else todosIds.forEach(rid => selectedRowsSet.delete(rid));
+      syncBulk();
+    });
+    container.querySelector('[data-sheet-bulk-clear]')?.addEventListener('click', () => {
+      selectedRowsSet.clear();
+      syncBulk();
+    });
+    container.querySelectorAll('[data-sheet-bulk-act]').forEach(btn => {
+      btn.addEventListener('click', async () => {
+        const act = bulkActions.find(a => String(a.id) === String(btn.dataset.sheetBulkAct));
+        if (!act) return;
+        const sel = filasSeleccionadas();
+        if (!sel.length) return;
+        btn.disabled = true;
+        try {
+          await act.onClick?.(sel, { clear: () => { selectedRowsSet.clear(); syncBulk(); } });
+        } finally {
+          btn.disabled = false;
+        }
+      });
+    });
+    container.querySelector('[data-sheet-bulk-export]')?.addEventListener('click', () => {
+      const sel = filasSeleccionadas();
+      if (!sel.length) return;
+      const cols = columns.filter(c => c.label && String(c.label).toLowerCase() !== 'acciones');
+      const headers = cols.map(c => c.label);
+      const stripTxt = (html) => {
+        const tmp = document.createElement('div');
+        tmp.innerHTML = html || '';
+        return (tmp.textContent || '').replace(/\s+/g, ' ').trim();
+      };
+      const matrix = sel.map(r => cols.map(c => {
+        if (typeof c.exportValue === 'function') return c.exportValue(r);
+        if (c.key && r[c.key] !== undefined && r[c.key] !== null && typeof getCellRawValue === 'function') {
+          const v = getCellRawValue(r, c);
+          if (typeof v === 'boolean') return v ? 1 : 0;
+          if (typeof v === 'object') return JSON.stringify(v);
+          return v;
+        }
+        if (c.render) return stripTxt(c.render(r));
+        return '';
+      }));
+      exportRowsToCSV(headers, matrix, exportFilename);
+    });
+    syncBulk();
+  }
+
   if (resizable) {
     mountColumnResizers(container, {
       colWidths,
@@ -263,11 +383,34 @@ export function renderSpreadsheetTable(container, opts = {}) {
 
   const getCellEl = (r, c) => table.querySelector(`td[data-r="${r}"][data-c="${c}"]`);
 
-  const setFocus = (r, c) => {
+  const rectSel = () => {
+    const a = selStart || focused || { r: 0, c: 0 };
+    const b = selEnd || a;
+    return {
+      r1: Math.min(a.r, b.r), r2: Math.max(a.r, b.r),
+      c1: Math.min(a.c, b.c), c2: Math.max(a.c, b.c),
+    };
+  };
+
+  const pintarSeleccion = () => {
+    table.querySelectorAll('.ve-sheet-cell.is-in-selection').forEach(el => el.classList.remove('is-in-selection'));
+    if (!selStart) return;
+    const rect = rectSel();
+    for (let rr = rect.r1; rr <= rect.r2; rr++) {
+      for (let cc = rect.c1; cc <= rect.c2; cc++) {
+        getCellEl(rr, cc)?.classList.add('is-in-selection');
+      }
+    }
+  };
+
+  const setFocus = (r, c, opts = {}) => {
     table.querySelectorAll('.ve-sheet-cell.is-focused').forEach(el => el.classList.remove('is-focused'));
     const el = getCellEl(r, c);
     if (el) {
       focused = { r, c };
+      if (opts.extender && selStart) selEnd = { r, c };
+      else { selStart = { r, c }; selEnd = { r, c }; }
+      pintarSeleccion();
       el.classList.add('is-focused');
       el.focus({ preventScroll: false });
     }
@@ -616,6 +759,7 @@ export function renderSpreadsheetTable(container, opts = {}) {
     const c = Number(el.dataset.c);
 
     el.addEventListener('click', () => {
+      if (arrastreMovido) { arrastreMovido = false; return; }
       if (editing && editing.r === r && editing.c === c) return;
       setFocus(r, c);
       startEdit(r, c);
@@ -623,6 +767,18 @@ export function renderSpreadsheetTable(container, opts = {}) {
 
     el.addEventListener('keydown', (e) => {
       if (editing && editing.r === r && editing.c === c) return;
+      if (e.shiftKey && ['ArrowRight', 'ArrowLeft', 'ArrowDown', 'ArrowUp'].includes(e.key)) {
+        e.preventDefault();
+        e.stopPropagation();
+        const base = selEnd || { r, c };
+        const dr = e.key === 'ArrowDown' ? 1 : e.key === 'ArrowUp' ? -1 : 0;
+        const dc = e.key === 'ArrowRight' ? 1 : e.key === 'ArrowLeft' ? -1 : 0;
+        const nr = Math.max(0, Math.min(displayRows.length - 1, base.r + dr));
+        const nc = Math.max(0, Math.min(columns.length - 1, base.c + dc));
+        if (!selStart) selStart = { r, c };
+        setFocus(nr, nc, { extender: true });
+        return;
+      }
       if (e.key === 'Enter' || e.key === 'F2' || e.key === ' ') {
         e.preventDefault();
         e.stopPropagation();
@@ -652,18 +808,117 @@ export function renderSpreadsheetTable(container, opts = {}) {
     });
   });
 
+  const copiarSeleccion = async (cortar = false) => {
+    const rect = rectSel();
+    const matrix = [];
+    for (let rr = rect.r1; rr <= rect.r2; rr++) {
+      const rowArr = [];
+      for (let cc = rect.c1; cc <= rect.c2; cc++) {
+        const v = getCellRawValue(displayRows[rr], columns[cc]);
+        rowArr.push(typeof v === 'object' && v !== null ? JSON.stringify(v) : String(v ?? ''));
+      }
+      matrix.push(rowArr);
+    }
+    clipboardInterno = matrix;
+    const tsv = matrix.map(rowArr => rowArr.join('\t')).join('\n');
+    try { await navigator.clipboard?.writeText(tsv); } catch { /* el interno alcanza */ }
+    if (cortar) {
+      for (let rr = rect.r1; rr <= rect.r2; rr++) {
+        for (let cc = rect.c1; cc <= rect.c2; cc++) {
+          if (!isColEditable(columns[cc], displayRows[rr])) continue;
+          const cellEl = getCellEl(rr, cc);
+          if (cellEl) await commitValue(rr, cc, '', cellEl);
+        }
+      }
+    }
+  };
+
+  const pegarInterno = async (r0, c0) => {
+    if (!clipboardInterno?.length) return;
+    for (let dr = 0; dr < clipboardInterno.length; dr++) {
+      const rr = r0 + dr;
+      if (rr >= displayRows.length) break;
+      for (let dc = 0; dc < clipboardInterno[dr].length; dc++) {
+        const cc = c0 + dc;
+        if (cc >= columns.length) continue;
+        if (!isColEditable(columns[cc], displayRows[rr])) continue;
+        const cellEl = getCellEl(rr, cc);
+        if (cellEl) await commitValue(rr, cc, clipboardInterno[dr][dc], cellEl);
+      }
+    }
+  };
+
+  table.querySelectorAll('td.ve-sheet-cell').forEach(el => {
+    const r = Number(el.dataset.r);
+    const c = Number(el.dataset.c);
+    el.addEventListener('mousedown', (e) => {
+      if (e.button !== 0 || editing) return;
+      if (e.shiftKey && selStart) {
+        selEnd = { r, c };
+        arrastreMovido = true;
+        pintarSeleccion();
+        return;
+      }
+      focused = { r, c };
+      arrastrandoSel = true;
+      arrastreMovido = false;
+      selStart = { r, c };
+      selEnd = { r, c };
+      pintarSeleccion();
+    });
+    el.addEventListener('focusin', () => {
+      if (!focused) focused = { r, c };
+    });
+    el.addEventListener('mouseover', (e) => {
+      if (!arrastrandoSel || !(e.buttons & 1)) return;
+      selEnd = { r, c };
+      const rect = rectSel();
+      if (rect.r2 > rect.r1 || rect.c2 > rect.c1) arrastreMovido = true;
+      pintarSeleccion();
+    });
+    el.addEventListener('keydown', (e) => {
+      if (editing) return;
+      if (!(e.ctrlKey || e.metaKey) || e.altKey) return;
+      const k = String(e.key || '').toLowerCase();
+      if (k === 'c') { e.preventDefault(); e.stopPropagation(); copiarSeleccion(false); }
+      else if (k === 'x') { e.preventDefault(); e.stopPropagation(); copiarSeleccion(true); }
+      else if (k === 'v') {
+        if (clipboardInterno?.length) { e.preventDefault(); e.stopPropagation(); pegarInterno(r, c); }
+      } else if (k === 'a') {
+        e.preventDefault();
+        e.stopPropagation();
+        selStart = { r: 0, c: 0 };
+        selEnd = { r: displayRows.length - 1, c: columns.length - 1 };
+        pintarSeleccion();
+      }
+    });
+  });
+  document.addEventListener('mouseup', () => { arrastrandoSel = false; });
+
   if (pasteEnabled) {
     table.addEventListener('paste', async (e) => {
-      if (!focused || editing) return;
       const text = e.clipboardData?.getData('text/plain');
       if (!text || (!text.includes('\t') && !text.includes('\n'))) return;
+      const anclaDom = document.activeElement?.dataset;
+      let anchor = editing
+        ? { r: editing.r, c: editing.c }
+        : (selStart ? { r: rectSel().r1, c: rectSel().c1 } : (focused || (anclaDom?.r !== undefined ? { r: Number(anclaDom.r), c: Number(anclaDom.c) } : null)));
+      if (!anchor) return;
       e.preventDefault();
+      if (editing) {
+        const { r, c } = editing;
+        const cellEl = getCellEl(r, c);
+        const editorEl = cellEl?.querySelector('input, textarea, select');
+        editing = null;
+        focused = { r, c };
+        if (editorEl) await commitValue(r, c, editorEl.value, cellEl);
+      }
       const matrix = text.replace(/\r\n/g, '\n').replace(/\n$/, '').split('\n').map(line => line.split('\t'));
       for (let dr = 0; dr < matrix.length; dr++) {
-        const rr = focused.r + dr;
+        const rr = anchor.r + dr;
         if (rr >= displayRows.length) break;
         for (let dc = 0; dc < matrix[dr].length; dc++) {
-          const cc = focused.c + dc;
+          const cc = anchor.c + dc;
           if (cc >= columns.length) break;
           if (!isColEditable(columns[cc], displayRows[rr])) continue;
           const cellEl = getCellEl(rr, cc);

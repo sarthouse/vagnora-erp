@@ -46,13 +46,14 @@ function compareSortValues(a, b, dir = 1) {
   return String(a.val).localeCompare(String(b.val), 'es', { numeric: true }) * dir;
 }
 
-function bindBulkBarAndCheckboxes(rootEl, { rows, idList, bulkActions = [], exportColumns = null, exportFilename = 'seleccion.csv', serverSide = false, totalRows: totalRowsAll = null, onExportAllRows = null }) {
+function bindBulkBarAndCheckboxes(rootEl, { rows, idList, bulkActions = [], exportColumns = null, exportFilename = 'seleccion.csv', serverSide = false, totalRows: totalRowsAll = null, onExportAllRows = null, groupRowIds = null }) {
   const bar = rootEl.querySelector('[data-bulk-bar]');
   const countEl = rootEl.querySelector('[data-bulk-count]');
   const clearBtn = rootEl.querySelector('[data-bulk-clear]');
   const allCb = rootEl.querySelector('[data-bulk-all]');
   const rowCbs = Array.from(rootEl.querySelectorAll('[data-bulk-row]'));
-  if (!bar || !rowCbs.length) return;
+  const groupCbs = Array.from(rootEl.querySelectorAll('[data-bulk-group]'));
+  if (!bar || (!rowCbs.length && !groupCbs.length)) return;
 
   const selected = new Set();
   let lastClickedIdx = -1;
@@ -62,9 +63,16 @@ function bindBulkBarAndCheckboxes(rootEl, { rows, idList, bulkActions = [], expo
     bar.hidden = n === 0;
     if (countEl) countEl.textContent = `${n} ${n === 1 ? 'seleccionado' : 'seleccionados'}`;
     if (allCb) {
-      allCb.checked = n > 0 && n === rowCbs.length;
-      allCb.indeterminate = n > 0 && n < rowCbs.length;
+      allCb.checked = n > 0 && n === idList.length;
+      allCb.indeterminate = n > 0 && n < idList.length;
     }
+    groupCbs.forEach(cb => {
+      const rids = (groupRowIds && groupRowIds[cb.dataset.bulkGroup]) || [];
+      const sel = rids.filter(rid => selected.has(String(rid))).length;
+      cb.checked = rids.length > 0 && sel === rids.length;
+      cb.indeterminate = sel > 0 && sel < rids.length;
+      cb.closest('tr')?.classList.toggle('row-selected', rids.length > 0 && sel === rids.length);
+    });
     rowCbs.forEach(cb => {
       const isSel = selected.has(cb.dataset.bulkRow);
       cb.checked = isSel;
@@ -73,9 +81,18 @@ function bindBulkBarAndCheckboxes(rootEl, { rows, idList, bulkActions = [], expo
   };
 
   allCb?.addEventListener('change', () => {
-    if (allCb.checked) rowCbs.forEach(cb => selected.add(cb.dataset.bulkRow));
+    if (allCb.checked) idList.forEach(rid => selected.add(String(rid)));
     else selected.clear();
     sync();
+  });
+
+  groupCbs.forEach(cb => {
+    cb.addEventListener('change', () => {
+      const rids = (groupRowIds && groupRowIds[cb.dataset.bulkGroup]) || [];
+      if (cb.checked) rids.forEach(rid => selected.add(String(rid)));
+      else rids.forEach(rid => selected.delete(String(rid)));
+      sync();
+    });
   });
 
   clearBtn?.addEventListener('click', () => {
@@ -159,7 +176,12 @@ function bindBulkBarAndCheckboxes(rootEl, { rows, idList, bulkActions = [], expo
       const headers = cols.map(c => c.label);
       const matrix = selRows.map(r => cols.map(c => {
         if (typeof c.exportValue === 'function') return c.exportValue(r);
-        if (c.key && r[c.key] !== undefined && r[c.key] !== null) return r[c.key];
+        if (c.key && r[c.key] !== undefined && r[c.key] !== null) {
+          const v = r[c.key];
+          if (typeof v === 'boolean') return v ? 1 : 0;
+          if (typeof v === 'object') return JSON.stringify(v);
+          return v;
+        }
         if (c.render) return stripHtmlText(c.render(r));
         return '';
       }));
@@ -542,9 +564,12 @@ export function renderDataTable(container, {
     };
 
     let tbodyHtml = '';
+    const groupRowIds = {};
     if (groupedEntries) {
       let cursor = 0;
       for (const [gKey, gRows] of groupedEntries) {
+        const ridsDelGrupo = gRows.map((_, gi) => idList[cursor + gi]).filter(v => v !== undefined);
+        groupRowIds[gKey] = ridsDelGrupo;
         if (flattenSingleGroups && gRows.length === 1) {
           tbodyHtml += renderDataRow(gRows[0], cursor, false);
           cursor++;
@@ -553,13 +578,13 @@ export function renderDataTable(container, {
         const isCollapsed = collapsedGroups.has(gKey);
         const caretHtml = `<span class="ve-tree-caret">${isCollapsed ? '▸' : '▾'}</span>`;
         if (typeof renderGroupRow === 'function') {
-          tbodyHtml += `<tr class="ve-tree-group-row" data-ve-group="${esc(gKey)}">${renderGroupRow(gKey, gRows, isCollapsed, caretHtml, activeColumns, { selectable, showColPicker })}</tr>`;
+          tbodyHtml += `<tr class="ve-tree-group-row" data-ve-group="${esc(gKey)}">${renderGroupRow(gKey, gRows, isCollapsed, caretHtml, activeColumns, { selectable, showColPicker, groupRowIds: ridsDelGrupo })}</tr>`;
         } else {
           const hasGroupSums = activeColumns.some(c => typeof c.sum === 'function');
           if (hasGroupSums) {
             tbodyHtml += `
               <tr class="ve-tree-group-row" data-ve-group="${esc(gKey)}">
-                ${selectable ? '<td class="bulk-col"></td>' : ''}
+                ${selectable ? `<td class="bulk-col"><input type="checkbox" class="bulk-check" data-bulk-group="${esc(gKey)}" title="Seleccionar variantes del grupo" aria-label="Seleccionar variantes del grupo ${esc(gKey)}" /></td>` : ''}
                 ${activeColumns.map((c, idx) => {
                   if (idx === 0) {
                     return `<td>${caretHtml}<span>${esc(gKey)}</span><span class="ve-tree-badge">(${gRows.length})</span></td>`;
@@ -575,7 +600,8 @@ export function renderDataTable(container, {
           } else {
             tbodyHtml += `
               <tr class="ve-tree-group-row" data-ve-group="${esc(gKey)}">
-                <td colspan="${totalColSpan}">${caretHtml}<span>${esc(gKey)}</span><span class="ve-tree-badge">(${gRows.length})</span></td>
+                ${selectable ? `<td class="bulk-col"><input type="checkbox" class="bulk-check" data-bulk-group="${esc(gKey)}" title="Seleccionar variantes del grupo" aria-label="Seleccionar variantes del grupo ${esc(gKey)}" /></td>` : ''}
+                <td colspan="${totalColSpan - (selectable ? 1 : 0)}">${caretHtml}<span>${esc(gKey)}</span><span class="ve-tree-badge">(${gRows.length})</span></td>
               </tr>
             `;
           }
@@ -691,6 +717,7 @@ export function renderDataTable(container, {
         serverSide,
         totalRowsAll: totalRows,
         onExportAllRows,
+        groupRowIds,
       });
     }
 
@@ -785,7 +812,8 @@ export function renderDataTable(container, {
     });
 
     container.querySelectorAll('[data-ve-group]').forEach(tr => {
-      tr.addEventListener('click', () => {
+      tr.addEventListener('click', (e) => {
+        if (e.target?.closest?.('input, button, a, select, textarea')) return;
         const gKey = tr.dataset.veGroup;
         if (collapsedGroups.has(gKey)) collapsedGroups.delete(gKey);
         else collapsedGroups.add(gKey);

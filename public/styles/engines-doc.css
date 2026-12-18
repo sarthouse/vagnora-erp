@@ -89,8 +89,11 @@
   overflow: hidden;
 }
 .ve-avatar-box.ve-avatar-box-lg {
-  width: min(220px, 42vw);
-  height: min(220px, 42vw);
+  width: min(128px, 42vw);
+  height: min(128px, 42vw);
+}
+.ve-avatar-box.ve-avatar-box-lg .ve-avatar-initials {
+  font-size: 34px;
 }
 .ve-avatar-img {
   width: 100%;
@@ -673,6 +676,9 @@ body.ve-col-resizing {
   outline: 2px solid var(--color-blue);
   outline-offset: -2px;
   background: rgba(34, 113, 177, 0.06);
+}
+.ve-sheet-cell.is-in-selection {
+  background: rgba(34, 113, 177, 0.16);
 }
 .ve-sheet-cell.is-editing {
   padding: 0 !important;

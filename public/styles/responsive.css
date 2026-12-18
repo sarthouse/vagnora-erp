@@ -162,6 +162,8 @@
   .tes-budget-row,
   .pos-ticket-header,
   .pos-pay-grid,
+  .pos-pago-row,
+  .pos-nc-line,
   .tb-widget-cfg-row {
     grid-template-columns: 1fr;
   }

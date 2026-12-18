@@ -75,9 +75,12 @@ export function mountDetailView(container, {
 
   const routeKey = typeof window !== 'undefined' ? window.location.pathname : '';
   const rememberedTab = routeKey ? lastActiveTabByRoute.get(routeKey) : null;
-  const activeTabId = (rememberedTab && resolvedTabs.some(t => t.id === rememberedTab))
-    ? rememberedTab
-    : (defaultTab && resolvedTabs.some(t => t.id === defaultTab) ? defaultTab : (resolvedTabs[0]?.id || null));
+  const urlTab = typeof window !== 'undefined' ? new URLSearchParams(window.location.search).get('tab') : null;
+  const activeTabId = (urlTab && resolvedTabs.some(t => t.id === urlTab))
+    ? urlTab
+    : (rememberedTab && resolvedTabs.some(t => t.id === rememberedTab))
+      ? rememberedTab
+      : (defaultTab && resolvedTabs.some(t => t.id === defaultTab) ? defaultTab : (resolvedTabs[0]?.id || null));
 
   const renderAction = (a, idx) => {
     const cls = a.className || (a.primary ? 'btn btn-primary' : 'btn');

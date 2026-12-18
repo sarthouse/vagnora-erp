@@ -721,6 +721,48 @@
 .pos-cart-sku {
   font-size: 0.75rem;
 }
+.pos-cart-lote {
+  margin-top: 4px;
+  max-width: 260px;
+}
+.pos-cart-lote label {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-size: 0.75rem;
+}
+.pos-cart-seriales {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  margin-top: 4px;
+  font-size: 0.75rem;
+}
+.pos-serie-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 1px 4px;
+  border: 1px solid var(--color-border);
+  border-radius: 6px;
+  background: var(--color-bg);
+}
+.pos-serie-chip button {
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+  padding: 0 2px;
+}
+.pos-serie-add {
+  display: inline-flex;
+  gap: 4px;
+  align-items: center;
+}
+.pos-serie-add input {
+  width: 110px;
+  padding: 3px 6px;
+}
 .pos-cart-controls {
   display: flex;
   align-items: center;
@@ -780,6 +822,174 @@
 .pos-empty {
   padding: 20px;
   text-align: center;
+}
+.pos-cart-stock-warn {
+  font-size: 0.75rem;
+  color: var(--color-danger, #b91c1c);
+  margin-top: 2px;
+}
+.pos-pagos {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.pos-pago-row {
+  display: grid;
+  grid-template-columns: 1.2fr 1.2fr 0.9fr auto;
+  gap: 6px;
+  align-items: end;
+}
+.pos-pago-row label {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 0.8rem;
+}
+.crm-prod-picker {
+  border: 1px solid var(--color-border);
+  border-radius: 10px;
+  padding: 12px;
+  background: var(--color-bg);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.crm-prod-picker-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 8px;
+  flex-wrap: wrap;
+  font-weight: var(--fw-semibold);
+  font-size: 0.9rem;
+}
+.crm-prod-selected {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.crm-prod-card {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 12px;
+  border: 1px solid var(--color-border);
+  border-radius: 8px;
+  background: var(--color-surface);
+}
+.crm-prod-card-main {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.crm-prod-card-name {
+  font-weight: var(--fw-semibold);
+  font-size: 0.9rem;
+}
+.crm-prod-card-meta {
+  font-size: 0.78rem;
+  color: var(--color-muted);
+}
+.crm-prod-empty {
+  margin: 0;
+}
+.crm-prod-search {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.crm-prod-search input {
+  width: 100%;
+  padding: 9px 11px;
+  border: 1px solid var(--color-border);
+  border-radius: 8px;
+  background: var(--color-surface);
+}
+.crm-prod-results {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.crm-prod-result {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  width: 100%;
+  text-align: left;
+  padding: 9px 11px;
+  border: 1px solid var(--color-border);
+  border-radius: 8px;
+  background: var(--color-surface);
+  cursor: pointer;
+}
+.crm-prod-result:hover {
+  border-color: var(--color-primary);
+}
+.crm-prod-result-main {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.crm-prod-result-empty {
+  padding: 8px 2px;
+}
+.pos-pagos-resumen {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.pos-arqueo-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(110px, 1fr));
+  gap: 8px;
+  margin: 10px 0;
+}
+.pos-arqueo-grid label {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 0.8rem;
+}
+.pos-arqueo-total {
+  display: flex;
+  gap: 20px;
+  flex-wrap: wrap;
+  margin-bottom: 10px;
+}
+.pos-nc-lines {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+.pos-nc-line {
+  display: grid;
+  grid-template-columns: 1.4fr 1fr 0.8fr;
+  gap: 8px;
+  align-items: end;
+}
+.pos-nc-line label {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 0.8rem;
+}
+.pos-tickets-wrap {
+  overflow-x: auto;
+}
+.pos-ticket-actions {
+  white-space: nowrap;
+}
+.pos-ticket-actions .btn {
+  margin-right: 4px;
+}
+.pos-num {
+  text-align: right;
 }
 
 /* Dashboard mejorado: espaciado, gráficos SVG y barras */
