@@ -1287,7 +1287,7 @@ export function listAfipXmlLogs({ entidad_tipo, entidad_id, entorno } = {}) {
   const qb = afipXmlLogRepo.query()
     .select(
       'id', 'entorno', 'servicio', 'operacion', 'entidad_tipo', 'entidad_id', 'referencia',
-      'resultado', 'cae', 'observaciones_json', 'error_msg', 'archivo_req', 'archivo_res', 'created_at'
+      'resultado', 'cae', 'archivo_req', 'archivo_res', 'created_at'
     )
     .orderBy('id', 'DESC')
     .limit(100);
@@ -1316,7 +1316,7 @@ export class AfipService {
     const qb = this.afipXmlLogRepo.query()
       .select(
         'id', 'entorno', 'servicio', 'operacion', 'entidad_tipo', 'entidad_id', 'referencia',
-        'resultado', 'cae', 'observaciones_json', 'error_msg', 'archivo_req', 'archivo_res', 'created_at'
+        'resultado', 'cae', 'archivo_req', 'archivo_res', 'created_at'
       )
       .orderBy('id', 'DESC')
       .limit(100);
