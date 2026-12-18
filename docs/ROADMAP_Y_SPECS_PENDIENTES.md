@@ -41,7 +41,15 @@ Expansiones posibles, por prioridad:
 3. **Campañas a segmentos:** envío a una lista de contactos (clientes/proveedores/talleres por categoría/tipo) con variables por destinatario, un registro por persona, respeto a `acepta_marketing` y progreso visible; sin tracking de aperturas.
 4. **Adjuntos generados al vuelo:** PDF de venta/compra/orden adjunto sin persistirlo antes como adjunto (buffer directo al MIME), además de los archivos ya guardados en el servidor.
 5. **Firma y remitente por usuario:** firma personal del usuario logueado con prioridad sobre la predeterminada de la empresa, y remitente (`from`) elegible por envío cuando el SMTP lo permite.
-6. **Bandeja de entrada (IMAP) — solo si se pide:** lectura de respuestas y rebotes con un cliente IMAP propio sin dependencias; esfuerzo mayor y superficie nueva, queda como decisión separada.
+6. **Bandeja de entrada (recepción de correo) — solo si se pide, por fases:** hoy el dominio solo envía (SMTP propio sobre sockets TLS, credenciales cifradas con `cryptoVault`, HTML saliente sin sanitizar porque lo firma el usuario). Recibir suma protocolo, parseo MIME, carpetas y superficie de ataque nueva; se ataca en tres fases:
+   - **Principio rector — bandeja integrada acotada, no un cliente de correo completo:** el ERP no reemplaza Outlook/Gmail como cliente diario de cada usuario (eso exige búsqueda global, reglas, múltiples cuentas por persona, notificaciones push y mantenimiento permanente, sin aportar al negocio). Lo que se construye es una bandeja mínima y contextual sobre el buzón que el cliente ya tiene, vía IMAP: listar/buscar/leer/responder lo sincronizado y, sobre todo, ver el correo en su contexto (timeline del contacto, oportunidad y legajo). El buzón del proveedor sigue siendo el dueño de carpetas, spam y cuota; el ERP es espejo de lectura con acciones acotadas.
+   - **Fase A — Importación manual y webhook de proveedor:** parser `.eml` para adjuntar un correo puntual a un contacto/oportunidad, y webhook de inbound-parse (Brevo/SendGrid) con firma HMAC verificada y endpoint público opt-in. Cero credenciales de buzón guardadas en esta fase.
+   - **Fase B — Sincronización IMAP de solo lectura:** cliente IMAP propio sin dependencias —mismo criterio que el SMTP actual— contra el buzón que el cliente ya tiene (Google/Microsoft/hosting), para que el filtrado antispam lo siga haciendo el proveedor. Seguridad: TLS obligatorio sin downgrade (`rejectUnauthorized`), credencial cifrada con `cryptoVault`, HTML entrante siempre por `sanitizeRichHtml`, adjuntos con tope de tamaño y tipos permitidos guardados como archivos del sistema (nunca ejecutados), deduplicación por `Message-ID` + UID por carpeta, y ventana de sincronización acotada (últimos N días) para no traer el buzón entero.
+   - **Carpetas:** espejo de lectura primero (INBOX + carpetas elegidas mapeadas a una carpeta local del correo); `UIDVALIDITY` distinto fuerza resincronización limpia. Recién en una fase posterior, sincronización bidireccional acotada: flag «leído» y copia a Enviados al enviar; mover/borrar remoto nunca por defecto.
+   - **Recepción limpia por diseño (nunca espejo total del buzón):** lo sincronizado cae primero en una **zona de recepción separada** (`mail_entrantes`), no directo a timelines ni a interacciones. Un correo recién llega a la timeline del contacto/oportunidad cuando se lo vincula —automáticamente si el remitente matchea un contacto del padrón, o a mano desde la bandeja «sin vincular»—. Por defecto se sincronizan solo las carpetas elegidas (INBOX por defecto; categorías tipo Promociones/Social fuera), con ventana de días y tope de mensajes por corrida configurables. Lo masivo/automático (newsletters, notificaciones, `List-Unsubscribe`/`Precedence: bulk`) se descarta por regla contando el descarte, sin guardar el cuerpo. Lo sin vincular tiene retención acotada con purga automática: lo que nadie vincula, desaparece a los N días que se configuren. Nunca se crea un contacto ni una oportunidad desde un entrante sin confirmación.
+   - **Contactos:** el entrante se vincula por email normalizado contra el padrón (con sugerencia visible, no creación silenciosa); si no hay contacto, queda en una bandeja de «sin vincular» para asignarlo a mano o crear la ficha con la misma lógica de dedupe del alta de usuarios.
+   - **Fase C — Reglas locales:** filtros simples sobre lo ya sincronizado (dominio remitente → contacto/oportunidad/etiqueta), sin tocar el filtrado antispam del proveedor. Servidor SMTP propio recibiendo en el puerto 25: descartado (reputación, SPF/DKIM/DMARC y rDNS exceden el alcance local-first).
+   - **Criterio de aceptación:** un correo real de un buzón de prueba aparece en la timeline del contacto con sus adjuntos abiertos desde Archivos, marcado leído en ambos lados si la fase bidireccional está activa, y ningún adjunto ejecutable llega al disco.
 
 
 ---
@@ -110,6 +118,13 @@ Estado real contrastado contra el código: la licencia médica es un tipo genér
 - Aviso al empleado cuando RRHH aprueba o rechaza su solicitud (aprovecha el binding plantilla↔evento de §4 si se implementa; si no, plantilla fija de nómina).
 - Vencimientos de certificados médicos y de contratos de ART como alertas en la pantalla global de licencias.
 
+
+### Criterio de aceptación
+
+- Una conversación sobre una oportunidad muestra sus participantes y llega como tarea/notificación, sin abrir un chat aparte.
+
+---
+
 ### Criterio de aceptación
 
 - Un empleado pide Licencia Médica desde Mi portal adjuntando el certificado y la solicitud se ve con el archivo en RRHH.
@@ -143,3 +158,84 @@ Hoy las novedades de horas se cargan a mano como `nomina_entradas_trabajo` por p
 
 - Deshabilitar y rehabilitar un usuario deja constancia en `accesos_usuarios` junto con sus logins y logouts, visible desde su ficha.
 - Un empleado ficha entrada y salida desde el portal, RRHH ve la jornada armada y confirma las novedades sugeridas para la liquidación del período.
+
+---
+
+## 8. CRM — saneamiento y expansión del pipeline actual — [PENDIENTE]
+
+Estado real contrastado contra el código: el CRM existe y funciona como pipeline de oportunidades (etapas Lead→Ganado/Perdido con máquina de estados, probabilidad por etapa, motivos de pérdida, conversión a presupuesto, bitácora de interacciones y timeline en la ficha del contacto), lista de espera por reposición de stock con aviso automático al confirmar recepción/producción, outbox multicanal (nota interna, WhatsApp, Telegram, FluentCRM, Mailchimp), analítica RFM con campaña de reactivación y comisiones de venta cableadas. Lo que sigue es deuda y expansión, en orden:
+
+### Fase 1 — Saneamiento (sin funcionalidad nueva visible)
+
+- **Credenciales de canales cifradas de verdad:** `api_key_enc`/`api_secret_enc` hoy se guardan y viajan en claro pese al nombre; pasan a `cryptoVault` como el resto de las integraciones, con enmascarado al leer.
+- **Unificar el correo con `base-correo`:** el canal de email del CRM no pasa por plantillas, firmas, registro ni reintentos del dominio de correo; el adapter de email delega en ese servicio y el outbox del CRM queda para WhatsApp/Telegram/nota interna. Se retira el adapter de Mailchimp como «suscripción» silenciosa (no envía campañas) o se lo deja solo como alta de contacto con opt-in explícito.
+- **WhatsApp sin configurar no es éxito:** hoy sin token/phone-id devuelve un link `wa.me` y el outbox lo da por aceptado; pasa a estado incierto con el link como acción visible para el operador, nunca como envío confirmado.
+- **Lista de espera:** `notificado` se marca solo cuando el aviso queda aceptado por el canal; si el envío falla, la fila sigue pendiente y se reintenta (hoy se marca antes de enviar).
+
+### Fase 2 — Pipeline serio
+
+- **Etapas configurables por empresa** (tabla `crm_etapas`: nombre, orden, color, probabilidad y marca de ganada/perdida) en vez del enum fijo en el modelo y el mapa de probabilidades en el servicio; la máquina de estados se genera desde esa configuración.
+- **Próxima acción por oportunidad:** fecha y texto de próximo paso, responsable obligatorio al salir de Lead, y recordatorio como tarea del sistema (la del dashboard/calendario ya existente) al vencer.
+- **Kanban con arrastre** en la pantalla de pipeline (hoy es tabla por solapas): las tarjetas se mueven entre columnas respetando la máquina de estados y pidiendo motivo solo al pasar a Perdida.
+- **Conversión a presupuesto completa:** reutiliza el servicio de presupuestos con líneas desde los productos de interés, cantidades y precios de la lista del cliente (el mismo método nuevo que pide la Fase 2 de §5), en vez del encabezado solo que crea hoy.
+- **Anticipación de duplicados al crear el lead:** buscador de contacto existente por nombre/email/CUIT antes de crear la oportunidad, con la misma precarga que ya usa el alta de empleado.
+
+### Fase 3 — Captura y conversación
+
+- **Webhook público de leads** con token revocable (mismo patrón que el portal público): un formulario externo crea contacto + oportunidad Lead con origen estructurado (`origen_canal` enum: directo, web, Meta, referido…), deduplicando por email/CUIT.
+- **WhatsApp entrante:** webhook de Meta que registra las respuestas como interacciones entrantes en la timeline del contacto/oportunidad; la salida usa la misma conversación.
+- **Preguntas de Mercado Libre/WooCommerce** como interacciones entrantes de la oportunidad/contacto, sin pisar el módulo de mensajes de cada canal.
+- Email entrante: depende de la decisión de bandeja IMAP de §4; hasta entonces la carga manual de interacciones sigue siendo la vía.
+
+### Fase 4 — Campañas y segmentación
+
+- **Segmentos guardados** sobre Contactos (rol, categoría, RFM, saldo, última compra) reutilizables por campañas, en vez de la única campaña de reactivación actual.
+- **Plantillas CRM** sobre las de `base-correo` (variables del contacto y de la oportunidad), con envío programado y opt-out unificado (`acepta_marketing` ya existe en contactos).
+- **Atribución:** la oportunidad creada desde una campaña guarda campaña y canal estructurados, para medir conversión por campaña en Analíticas en vez del texto libre de origen actual.
+
+### Criterio de aceptación
+
+- Las credenciales de canal se leen enmascaradas y en la base quedan cifradas; un WhatsApp sin configurar nunca figura aceptado.
+- Cambiar las etapas desde la configuración se refleja en el Kanban y en la probabilidad ponderada del pipeline sin redeploy.
+- Un lead que entra por el webhook aparece en el pipeline con su contacto deduplicado antes de que nadie lo cargue a mano.
+
+---
+
+## 9. Correos transaccionales e integraciones de mensajería externa — [PENDIENTE]
+
+Complementa a §8 (CRM) y a §4 (Correo), y queda separado de la mensajería interna entre usuarios (§10). Hoy la mensajería saliente del CRM se despacha a mano desde la pantalla (no hay worker que procese el outbox), WhatsApp sin configurar resuelve a un link `wa.me`, y no existe mensajería entrante de ningún canal.
+
+### 9a. Proveedores transaccionales: Brevo, SendGrid, Twilio
+
+- **Email (Brevo/SendGrid):** por SMTP relay ya funcionan hoy sin código, con la configuración actual de `base-correo`. Un adapter por API solo se justifica si se quieren campañas, estadísticas de apertura/clic o webhooks de eventos; en ese caso se implementa con `fetch` (sin SDKs, como el resto de las integraciones) y credenciales cifradas según Fase 1 de §8.
+- **SMS/voz/WhatsApp (Twilio):** gateway alojado; la salida es simple, pero la entrante exige webhook HTTPS público accesible —el mismo requisito que la API oficial de WhatsApp—, así que no resuelve el problema local-first, lo terceriza.
+- **Templates y opt-out unificados:** cualquier proveedor nuevo reutiliza las plantillas de `base-correo` y el `acepta_marketing` del contacto; no se crea un segundo registro de envíos por proveedor.
+
+### 9b. WhatsApp conectado respetando local-first
+
+El servidor corre en la red del cliente (local, LAN o VPN): no tiene por qué quedar expuesto. Las opciones reales, en orden:
+
+1. **Sin exposición (saliente puro):** links `wa.me` y envío por la API oficial con token del cliente, sin webhook entrante. La respuesta del cliente se carga a mano como interacción. Es lo que hay hoy, formalizado: el outbox deja de dar por confirmado lo que solo fue abrir un link.
+2. **API oficial de Meta con webhook opt-in:** la única vía soportada con entrantes. Requiere que el cliente exponga **solo** el endpoint de webhook por HTTPS (dominio propio o túnel con URL pública, explícitamente activado en configuración), verificación `X-Hub-Signature`, plantillas aprobadas por Meta y la ventana de 24 h para texto libre. El resto del sistema sigue local. **Instagram (vía Meta)** entra por la misma vía oficial: webhook de mensajes de Instagram con la misma conversación por contacto, sin integración separada.
+3. **Descartadas por decisión:** cualquier automatización que viole los términos de servicio del proveedor (puentes no oficiales sobre WhatsApp Web, scraping, alta automática de cuentas, etc.) queda fuera de consideración, aunque sea técnicamente viable o local-first. Solo se implementan vías soportadas por cada plataforma.
+
+Piezas necesarias en cualquier modo conectado: worker de despacho del outbox (hoy manual), identidad por teléfono normalizado E.164 contra Contactos, tablas `crm_conversaciones`/`crm_mensajes` entrantes y salientes con media en `src/uploads/`, estado de conexión visible y alertas de sesión caída, y reintentos con la misma disciplina del outbox actual.
+
+### Criterio de aceptación
+
+- Con el modo saliente puro, ningún mensaje figura aceptado sin envío real; con webhook opt-in, una respuesta de WhatsApp aparece sola en la timeline del contacto.
+- Brevo o SendGrid por SMTP funcionan sin tocar código; un adapter por API solo entra con campaña/estadística medida.
+
+---
+
+## 10. Mensajería interna entre usuarios — [PENDIENTE]
+
+Separada de los correos transaccionales y de las integraciones externas (§9): acá el canal es entre usuarios del sistema, sin proveedores de mensajería de por medio.
+
+- **No como chat libre separado:** un módulo de mensajería usuario-a-usuario duplicaría correo, tareas y notas, y crearía un silo sin contexto.
+- **Sí como conversaciones ancladas a entidades:** extender el patrón de `notas_internas` (ya polimórfico por entidad) a hilos con participantes, menciones y notificaciones integradas a Tareas: la conversación vive en la oportunidad, el proyecto, la tarea o el contacto, y el historial queda donde se trabaja.
+- Un chat directo sin entidad puede agregarse después sobre la misma tabla con `entidad` nula, si el uso real lo pide; no se diseña antes de que exista esa necesidad.
+
+### Criterio de aceptación
+
+- Una conversación sobre una oportunidad muestra sus participantes y llega como tarea/notificación, sin abrir un chat aparte.

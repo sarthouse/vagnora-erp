@@ -6,6 +6,7 @@
 ## 2026-12-17 — Ajuste de PV en secuencias
 
 ### Plataforma
+- · Flujos de correo del sistema por plantillas editables: recupero de contraseña, aviso de cambio de contraseña y documento compartido por portal salen de `mail_plantillas` (sembradas por nombre) y quedan registrados en `mail_envios` con reintentos, con fallback al texto anterior si falta la plantilla.
 - · Tipos de licencia LCT en el catálogo compartido (matrimonio, nacimiento, fallecimiento, examen, donación de sangre y mudanza, con goce por defecto) y Licencia por Maternidad ofrecida en Mi portal; la ausencia injustificada sigue siendo carga exclusiva de RRHH.
 - · Validación real de CUIT/CUIL en servidor (dígito verificador AFIP en SSOT `esCuitCuilValido`, con casos especiales 20/23/24): contactos, CUIL de empleados, CUIT de empresa, contacto-persona de usuarios, importación de contactos y CUIT del librador de cheques; al emitir, AFIP corta antes con mensaje claro si el CUIT del cliente es inválido. El registro público cae en el grupo Cliente (Portal).
 - · Botón «Generar» en la ficha de usuario: contraseña segura de 16 caracteres creada en el servidor (`generarPasswordSegura`, sin caracteres ambiguos) con copia al portapapeles; requisitos visibles en registro y recupero desde la SSOT `PASSWORD_MIN_LENGTH`.
