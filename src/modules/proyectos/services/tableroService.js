@@ -4,7 +4,33 @@ import { MODELS } from '../../../db/models.js';
 
 const TIPOS_WIDGET = new Set([
   'kpis', 'grafico_carga', 'lista_tareas', 'kanban', 'calendario', 'articulo', 'hoja',
+  'mis_tareas', 'vencimientos', 'avance_proyectos',
 ]);
+
+const CONFIG_WIDGET_KEYS = ['documento_id', 'hoja_id', 'estado', 'solo_mias', 'limite'];
+
+function sanitizarConfigWidget(tipo, config = {}) {
+  const salida = {};
+  if (!config || typeof config !== 'object') return salida;
+  for (const key of CONFIG_WIDGET_KEYS) {
+    if (!(key in config)) continue;
+    const valor = config[key];
+    if (key === 'documento_id' || key === 'hoja_id') {
+      const n = Number(valor);
+      if (Number.isFinite(n) && n > 0) salida[key] = n;
+    } else if (key === 'estado') {
+      const txt = String(valor || '').trim();
+      if (txt) salida.estado = txt;
+    } else if (key === 'solo_mias') {
+      if (valor === true || valor === 1 || valor === '1') salida.solo_mias = 1;
+    } else if (key === 'limite') {
+      const n = Math.floor(Number(valor));
+      if (Number.isFinite(n) && n > 0) salida.limite = Math.min(100, n);
+    }
+  }
+  void tipo;
+  return salida;
+}
 
 const cut10 = (v) => String(v || '').trim().slice(0, 10);
 const toId = (v) => (v ? Number(v) : null);
@@ -30,7 +56,7 @@ function parseWidgets(raw) {
       id: String(w.id || `w_${idx + 1}`),
       tipo: w.tipo,
       titulo: String(w.titulo || w.tipo),
-      config: w.config && typeof w.config === 'object' ? w.config : {},
+      config: sanitizarConfigWidget(w.tipo, w.config),
     }));
 }
 
@@ -80,6 +106,17 @@ export class ProyectoTableroService {
     return this._hydrate(row);
   }
 
+  _limpiarDefaults(exceptoId, usuarioId) {
+    const objetivo = usuarioId ? Number(usuarioId) : null;
+    for (const row of this.tableroRepo.query().all()) {
+      if (Number(row.id) === Number(exceptoId)) continue;
+      const dueño = row.usuario_id ? Number(row.usuario_id) : null;
+      if (dueño === objetivo && Number(row.es_default || 0) === 1) {
+        this.tableroRepo.update(row.id, { es_default: 0 });
+      }
+    }
+  }
+
   createTablero(b, user = null) {
     const nombre = String(b.nombre || '').trim();
     if (!nombre) throw badRequest('El nombre del tablero es obligatorio.');
@@ -98,7 +135,9 @@ export class ProyectoTableroService {
       widgets_json: JSON.stringify(widgets),
     };
     this.tableroRepo.validate(payload);
-    return this.tableroRepo.create(payload, user);
+    const id = this.tableroRepo.create(payload, user);
+    if (payload.es_default === 1) this._limpiarDefaults(id, payload.usuario_id);
+    return id;
   }
 
   updateTablero(id, b, user = null) {
@@ -107,13 +146,18 @@ export class ProyectoTableroService {
     const widgets = b.widgets !== undefined
       ? JSON.stringify(parseWidgets(b.widgets))
       : (b.widgets_json !== undefined ? JSON.stringify(parseWidgets(b.widgets_json)) : ex.widgets_json);
+    const usuarioId = b.compartido !== undefined
+      ? (b.compartido ? null : (ex.usuario_id ? Number(ex.usuario_id) : (user?.id ? Number(user.id) : null)))
+      : (ex.usuario_id ? Number(ex.usuario_id) : null);
     const payload = {
       nombre: b.nombre !== undefined ? (String(b.nombre).trim() || ex.nombre) : ex.nombre,
+      usuario_id: usuarioId,
       es_default: b.es_default !== undefined ? (b.es_default ? 1 : 0) : ex.es_default,
       widgets_json: widgets,
     };
     this.tableroRepo.validate(payload, { partial: true });
     this.tableroRepo.update(ex.id, payload, user);
+    if (payload.es_default === 1) this._limpiarDefaults(ex.id, usuarioId);
     return true;
   }
 

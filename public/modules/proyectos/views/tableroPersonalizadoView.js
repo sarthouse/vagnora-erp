@@ -11,6 +11,13 @@ import {
   showConfirmModal,
 } from '../../../lib/engine/index.js';
 
+const hoyIso = () => new Date().toISOString().slice(0, 10);
+
+const loadFailed = (fallback) => (err) => {
+  toast(`No se pudo cargar parte de la información: ${err?.message || err}`, true);
+  return fallback;
+};
+
 const WIDGET_TIPOS = [
   { value: 'kpis', label: 'Resumen de Indicadores' },
   { value: 'grafico_carga', label: 'Gráfico de Horas por Persona' },
@@ -19,6 +26,9 @@ const WIDGET_TIPOS = [
   { value: 'calendario', label: 'Calendario Resumido' },
   { value: 'articulo', label: 'Artículo Fijado' },
   { value: 'hoja', label: 'Tabla / Hoja Rápida' },
+  { value: 'mis_tareas', label: 'Mis Tareas' },
+  { value: 'vencimientos', label: 'Vencimientos y Atrasos' },
+  { value: 'avance_proyectos', label: 'Avance por Proyecto' },
 ];
 
 const ESTADOS_TAREA_LIST = [
@@ -31,8 +41,11 @@ const ESTADOS_TAREA_LIST = [
 export async function renderTableroPersonalizadoView() {
   const root = document.getElementById('app-view');
   let selectedTableroId = null;
+  let prodDesde = '';
+  let prodHasta = '';
+  const miUsuarioId = window.__currentUser?.id ? Number(window.__currentUser.id) : null;
 
-  const openTableroModal = (tablero = null, proyectos = []) => {
+  const openTableroModal = (tablero = null, proyectos = [], docs = [], hojas = []) => {
     const isEdit = Boolean(tablero?.id);
     const widgets = (tablero?.widgets?.length ? tablero.widgets : [
       { id: 'w1', tipo: 'kpis', titulo: 'Resumen Ejecutivo', config: {} },
@@ -55,6 +68,14 @@ export async function renderTableroPersonalizadoView() {
               <option value="">-- Todos los proyectos --</option>
               ${proyectos.map(p => `<option value="${p.id}" ${String(tablero?.proyecto_id || '') === String(p.id) ? 'selected' : ''}>${esc(p.codigo)} · ${esc(p.nombre)}</option>`).join('')}
             </select>
+          </label>
+          <label class="checkbox-inline">
+            <input type="checkbox" name="compartido" ${tablero && !tablero.usuario_id ? 'checked' : ''} />
+            <span>Compartido con todo el equipo</span>
+          </label>
+          <label class="checkbox-inline">
+            <input type="checkbox" name="es_default" ${Number(tablero?.es_default || 0) === 1 ? 'checked' : ''} />
+            <span>Tablero principal al entrar</span>
           </label>
           <div class="full">
             <div class="card-header">
@@ -91,11 +112,65 @@ export async function renderTableroPersonalizadoView() {
                   <button type="button" class="btn btn-sm btn-danger" data-w-rm="${i}">Quitar</button>
                 </div>
               </div>
+                <div data-w-configuracion="${i}"></div>
             `).join('')
             : '<p class="muted">Sin bloques. Agregá al menos uno.</p>';
 
+          cfgHost.querySelectorAll('[data-w-configuracion]').forEach(host => {
+            const i = Number(host.dataset.wConfiguracion);
+            const w = widgets[i];
+            w.config = w.config && typeof w.config === 'object' ? w.config : {};
+            const tipo = w.tipo;
+            if (tipo === 'articulo') {
+              host.innerHTML = `<label><span>Documento</span><select class="input-sm" data-w-doc="${i}">
+                <option value="">Primero disponible</option>
+                ${(docs || []).map(d => `<option value="${d.id}" ${Number(w.config.documento_id || 0) === Number(d.id) ? 'selected' : ''}>${esc(d.titulo || d.nombre || `Documento #${d.id}`)}</option>`).join('')}
+              </select></label>`;
+            } else if (tipo === 'hoja') {
+              host.innerHTML = `<label><span>Hoja</span><select class="input-sm" data-w-hoja="${i}">
+                <option value="">Primera disponible</option>
+                ${(hojas || []).map(h => `<option value="${h.id}" ${Number(w.config.hoja_id || 0) === Number(h.id) ? 'selected' : ''}>${esc(h.nombre || h.titulo || `Hoja #${h.id}`)}</option>`).join('')}
+              </select></label>`;
+            } else if (tipo === 'lista_tareas') {
+              host.innerHTML = `
+                <label><span>Estado</span><select class="input-sm" data-w-estado="${i}">
+                  <option value="">Activas</option>
+                  ${ESTADOS_TAREA_LIST.map(est => `<option value="${esc(est)}" ${w.config.estado === est ? 'selected' : ''}>${esc(est)}</option>`).join('')}
+                </select></label>
+                <label class="checkbox-inline"><input type="checkbox" data-w-mias="${i}" ${Number(w.config.solo_mias || 0) === 1 ? 'checked' : ''} /><span>Solo mías</span></label>
+              `;
+            } else if (tipo === 'kanban') {
+              host.innerHTML = `<label class="checkbox-inline"><input type="checkbox" data-w-mias="${i}" ${Number(w.config.solo_mias || 0) === 1 ? 'checked' : ''} /><span>Solo mías</span></label>`;
+            } else {
+              host.innerHTML = '';
+            }
+          });
+          cfgHost.querySelectorAll('[data-w-doc]').forEach(sel => {
+            sel.addEventListener('change', () => {
+              const w = widgets[Number(sel.dataset.wDoc)];
+              w.config = { ...(w.config || {}), documento_id: sel.value ? Number(sel.value) : undefined };
+            });
+          });
+          cfgHost.querySelectorAll('[data-w-hoja]').forEach(sel => {
+            sel.addEventListener('change', () => {
+              const w = widgets[Number(sel.dataset.wHoja)];
+              w.config = { ...(w.config || {}), hoja_id: sel.value ? Number(sel.value) : undefined };
+            });
+          });
+          cfgHost.querySelectorAll('[data-w-estado]').forEach(sel => {
+            sel.addEventListener('change', () => {
+              const w = widgets[Number(sel.dataset.wEstado)];
+              w.config = { ...(w.config || {}), estado: sel.value || undefined };
+            });
+          });
+          cfgHost.querySelectorAll('[data-w-mias]').forEach(chk => {
+            chk.addEventListener('change', () => {
+              const w = widgets[Number(chk.dataset.wMias)];
+              w.config = { ...(w.config || {}), solo_mias: chk.checked ? 1 : undefined };
+            });
+          });
           cfgHost.querySelectorAll('[data-w-tipo]').forEach(s => {
-            s.addEventListener('change', () => { widgets[Number(s.dataset.wTipo)].tipo = s.value; });
+            s.addEventListener('change', () => { widgets[Number(s.dataset.wTipo)].tipo = s.value; drawWidgetsCfg(); });
           });
           cfgHost.querySelectorAll('[data-w-titulo]').forEach(inp => {
             inp.addEventListener('input', () => { widgets[Number(inp.dataset.wTitulo)].titulo = inp.value; });
@@ -140,6 +215,8 @@ export async function renderTableroPersonalizadoView() {
           const payload = {
             nombre: fd.get('nombre'),
             proyecto_id: fd.get('proyecto_id') ? Number(fd.get('proyecto_id')) : null,
+            compartido: fd.get('compartido') === 'on',
+            es_default: fd.get('es_default') === 'on' ? 1 : 0,
             widgets,
           };
           try {
@@ -162,22 +239,28 @@ export async function renderTableroPersonalizadoView() {
   };
 
   const draw = async () => {
-    const [proyectos, tableros, productividad] = await Promise.all([
-      api('/api/proyectos').catch(() => []),
-      api('/api/proyecto-tableros').catch(() => []),
-      api('/api/proyectos/productividad').catch(() => ({ por_miembro: [] })),
+    const [proyectos, tableros] = await Promise.all([
+      api('/api/proyectos').catch(loadFailed([])),
+      api('/api/proyecto-tableros').catch(loadFailed([])),
     ]);
 
     const current = tableros.find(t => t.id === selectedTableroId) || tableros[0] || null;
     if (current) selectedTableroId = current.id;
 
     const pidQuery = current?.proyecto_id ? `?proyecto_id=${current.proyecto_id}` : '';
-    const [tareas, calItems, docs, hojas] = await Promise.all([
-      api(`/api/tareas${pidQuery}`).catch(() => []),
-      api(`/api/proyectos/calendario${pidQuery}`).catch(() => []),
-      api(`/api/proyecto-documentos${pidQuery}`).catch(() => []),
-      api(`/api/proyecto-hojas${pidQuery}`).catch(() => []),
+    const prodParams = new URLSearchParams();
+    if (current?.proyecto_id) prodParams.set('proyecto_id', String(current.proyecto_id));
+    if (prodDesde) prodParams.set('desde', prodDesde);
+    if (prodHasta) prodParams.set('hasta', prodHasta);
+    const prodQs = prodParams.toString() ? `?${prodParams.toString()}` : '';
+    const [productividad, tareas, calItems, docs, hojas] = await Promise.all([
+      api(`/api/proyectos/productividad${prodQs}`).catch(loadFailed({ por_miembro: [] })),
+      api(`/api/tareas${pidQuery}`).catch(loadFailed([])),
+      api(`/api/proyectos/calendario${pidQuery}`).catch(loadFailed([])),
+      api(`/api/proyecto-documentos${pidQuery}`).catch(loadFailed([])),
+      api(`/api/proyecto-hojas${pidQuery}`).catch(loadFailed([])),
     ]);
+    const tareasTodas = Array.isArray(tareas) ? tareas : (tareas?.items || tareas?.rows || []);
 
     const widgets = current?.widgets?.length ? current.widgets : [
       { id: 'def1', tipo: 'kpis', titulo: 'Resumen General' },
@@ -190,8 +273,26 @@ export async function renderTableroPersonalizadoView() {
       subtitle: 'Armá tu tablero con bloques configurables y seguí el rendimiento del equipo.',
       actions: [
         { label: 'Proyectos', href: '/proyectos' },
-        ...(current ? [{ label: 'Configurar Bloques', onClick: () => openTableroModal(current, proyectos) }] : []),
-        { label: '+ Nuevo Tablero', primary: true, onClick: () => openTableroModal(null, proyectos) },
+        ...(current ? [{ label: 'Configurar Bloques', onClick: () => openTableroModal(current, proyectos, docs, hojas) }] : []),
+        ...(current ? [{
+          label: 'Duplicar tablero',
+          onClick: async () => {
+            try {
+              const res = await api('/api/proyecto-tableros', {
+                method: 'POST',
+                body: JSON.stringify({
+                  nombre: `${current.nombre} (copia)`,
+                  proyecto_id: current.proyecto_id || null,
+                  widgets: current.widgets || [],
+                }),
+              });
+              selectedTableroId = res.id;
+              toast('Tablero duplicado');
+              await draw();
+            } catch (err) { toast(err.message, true); }
+          },
+        }] : []),
+        { label: '+ Nuevo Tablero', primary: true, onClick: () => openTableroModal(null, proyectos, docs, hojas) },
       ],
       kpis: [
         { label: 'Tareas Totales', value: String(productividad.tareas_total || 0) },
@@ -235,8 +336,8 @@ export async function renderTableroPersonalizadoView() {
               const host = panel.querySelector(`#tb-widget-${i}`);
               if (!host) return;
               if (w.tipo === 'kpis') {
-                const activas = tareas.filter(t => t.estado !== ESTADOS_TAREA.COMPLETADA && t.estado !== ESTADOS_TAREA.CANCELADA).length;
-                const hechas = tareas.filter(t => t.estado === ESTADOS_TAREA.COMPLETADA).length;
+                const activas = tareasTodas.filter(t => t.estado !== ESTADOS_TAREA.COMPLETADA && t.estado !== ESTADOS_TAREA.CANCELADA).length;
+                const hechas = tareasTodas.filter(t => t.estado === ESTADOS_TAREA.COMPLETADA).length;
                 host.innerHTML = `
                   <div class="kv-grid">
                     <div><span class="muted">Tareas activas</span><strong>${activas}</strong></div>
@@ -262,22 +363,31 @@ export async function renderTableroPersonalizadoView() {
                   });
                 }
               } else if (w.tipo === 'lista_tareas') {
-                const activas = tareas.filter(t => t.estado !== ESTADOS_TAREA.COMPLETADA && t.estado !== ESTADOS_TAREA.CANCELADA).slice(0, 10);
+                const cfg = w.config || {};
+                let lista = tareasTodas;
+                if (cfg.estado) lista = lista.filter(t => t.estado === cfg.estado);
+                else lista = lista.filter(t => t.estado !== ESTADOS_TAREA.COMPLETADA && t.estado !== ESTADOS_TAREA.CANCELADA);
+                if (Number(cfg.solo_mias || 0) === 1 && miUsuarioId) lista = lista.filter(t => Number(t.responsable_id) === miUsuarioId);
+                const activas = lista.slice(0, 10);
                 renderDataTable(host, {
                   tableKey: `tb_tareas_${i}`,
                   emptyText: 'Sin tareas pendientes.',
                   rows: activas,
                   columns: [
-                    { key: 'titulo', label: 'Tarea', render: (r) => `${esc(r.titulo)}` },
+                    { key: 'titulo', label: 'Tarea', render: (r) => `<a href="/tareas/${esc(r.id)}" data-link class="link-primary">${esc(r.titulo)}</a>` },
                     { key: 'estado', label: 'Estado' },
                     { key: 'responsable_nombre', label: 'Responsable' },
                     { key: 'fecha_vencimiento', label: 'Vence', render: (r) => (r.fecha_vencimiento ? fmtDate(r.fecha_vencimiento) : '-') },
                   ],
                 });
               } else if (w.tipo === 'kanban') {
+                const cfgKanban = w.config || {};
+                const itemsKanban = Number(cfgKanban.solo_mias || 0) === 1 && miUsuarioId
+                  ? tareasTodas.filter(t => Number(t.responsable_id) === miUsuarioId)
+                  : tareasTodas;
                 renderKanbanBoard(host, {
                   columns: ESTADOS_TAREA_LIST.map(est => ({ key: est, label: est })),
-                  items: tareas,
+                  items: itemsKanban,
                   getColumnKey: (t) => t.estado,
                   getItemId: (t) => t.id,
                   renderCard: (t) => `<strong>${esc(t.titulo)}</strong><div class="muted">${esc(t.responsable_nombre || 'Sin asignar')}</div>`,
@@ -291,12 +401,14 @@ export async function renderTableroPersonalizadoView() {
               } else if (w.tipo === 'calendario') {
                 renderCalendarView(host, { events: calItems, mode: 'agenda' });
               } else if (w.tipo === 'articulo') {
-                const art = docs[0];
+                const cfgArt = w.config || {};
+                const art = (docs || []).find(d => Number(d.id) === Number(cfgArt.documento_id || 0)) || docs[0];
                 host.innerHTML = art
                   ? `<div><strong>${esc(art.titulo)}</strong><div>${sanitizeRichHtml(art.contenido_html || '')}</div></div>`
                   : '<p class="muted">No hay artículos o documentos disponibles.</p>';
               } else if (w.tipo === 'hoja') {
-                const h = hojas[0];
+                const cfgHoja = w.config || {};
+                const h = (hojas || []).find(x => Number(x.id) === Number(cfgHoja.hoja_id || 0)) || hojas[0];
                 if (!h) { host.innerHTML = '<p class="muted">No hay hojas de cálculo disponibles.</p>'; return; }
                 renderDataTable(host, {
                   tableKey: `tb_hoja_${h.id}`,
@@ -307,6 +419,59 @@ export async function renderTableroPersonalizadoView() {
                     render: (r) => esc(Array.isArray(r) ? (r[cIdx] ?? '') : ''),
                   })),
                 });
+              } else if (w.tipo === 'mis_tareas' || w.tipo === 'vencimientos') {
+                const hoy = new Date().toISOString().slice(0, 10);
+                const en7 = new Date(Date.now() + 7 * 24 * 3600 * 1000).toISOString().slice(0, 10);
+                let lista = tareasTodas.filter(t => t.estado !== ESTADOS_TAREA.COMPLETADA && t.estado !== ESTADOS_TAREA.CANCELADA);
+                if (w.tipo === 'mis_tareas') {
+                  lista = miUsuarioId ? lista.filter(t => Number(t.responsable_id) === miUsuarioId) : [];
+                } else {
+                  lista = lista.filter(t => t.fecha_vencimiento && String(t.fecha_vencimiento).slice(0, 10) <= en7);
+                }
+                lista = [...lista].sort((a, b) => String(a.fecha_vencimiento || '9999').localeCompare(String(b.fecha_vencimiento || '9999'))).slice(0, 10);
+                renderDataTable(host, {
+                  tableKey: `tb_${w.tipo}_${i}`,
+                  emptyText: w.tipo === 'mis_tareas' ? 'No tenés tareas activas.' : 'Sin vencimientos esta semana.',
+                  rows: lista,
+                  columns: [
+                    { key: 'titulo', label: 'Tarea', render: (r) => `<a href="/tareas/${esc(r.id)}" data-link class="link-primary">${esc(r.titulo)}</a>` },
+                    { key: 'estado', label: 'Estado' },
+                    { key: 'fecha_vencimiento', label: 'Vence', render: (r) => {
+                      const fv = r.fecha_vencimiento ? String(r.fecha_vencimiento).slice(0, 10) : '';
+                      if (!fv) return '-';
+                      return fv < hoy ? `<span class="badge badge-cancelado">Vencida ${fmtDate(fv)}</span>` : fmtDate(fv);
+                    } },
+                  ],
+                });
+              } else if (w.tipo === 'avance_proyectos') {
+                const filasAvance = (proyectos || []).map(pr => {
+                  const delProyecto = tareasTodas.filter(t => Number(t.proyecto_id) === Number(pr.id));
+                  const validas = delProyecto.filter(t => t.estado !== ESTADOS_TAREA.CANCELADA);
+                  const hechas = validas.filter(t => t.estado === ESTADOS_TAREA.COMPLETADA).length;
+                  const atrasadas = validas.filter(t => t.estado !== ESTADOS_TAREA.COMPLETADA && t.fecha_vencimiento && String(t.fecha_vencimiento).slice(0, 10) < hoyIso()).length;
+                  return {
+                    proyecto_id: pr.id,
+                    nombre: pr.nombre,
+                    codigo: pr.codigo || '',
+                    avance_pct: pr.avance_pct !== undefined ? pr.avance_pct : (validas.length ? Math.round((hechas / validas.length) * 100) : 0),
+                    tareas_atrasadas: pr.tareas_atrasadas !== undefined ? pr.tareas_atrasadas : atrasadas,
+                    horas_reales: pr.horas_reales || 0,
+                    presupuesto_horas: pr.presupuesto_horas || 0,
+                    consumo_presupuesto_pct: pr.consumo_presupuesto_pct ?? null,
+                  };
+                });
+                renderDataTable(host, {
+                  tableKey: `tb_avance_${i}`,
+                  emptyText: 'Sin proyectos para mostrar.',
+                  rows: filasAvance,
+                  columns: [
+                    { key: 'nombre', label: 'Proyecto', render: (r) => `<a href="/proyectos/${esc(r.proyecto_id)}" data-link class="link-primary">${esc(r.codigo ? `${r.codigo} · ` : '')}${esc(r.nombre)}</a>` },
+                    { key: 'avance_pct', label: 'Avance', align: 'right', render: (r) => `${esc(r.avance_pct)}%` },
+                    { key: 'tareas_atrasadas', label: 'Atrasadas', align: 'right' },
+                    { key: 'horas_reales', label: 'Horas reales', align: 'right', render: (r) => `${fmtNum(r.horas_reales, 1)} / ${fmtNum(r.presupuesto_horas, 1)} h` },
+                    { key: 'consumo_presupuesto_pct', label: 'Consumo', align: 'right', render: (r) => (r.consumo_presupuesto_pct === null || r.consumo_presupuesto_pct === undefined ? '-' : `${esc(r.consumo_presupuesto_pct)}%`) },
+                  ],
+                });
               }
             });
           },
@@ -314,8 +479,28 @@ export async function renderTableroPersonalizadoView() {
         {
           id: 'productividad',
           label: 'Productividad del Equipo',
-          html: '<div class="card"><div id="tb-equipo-table"></div></div>',
+          html: `
+            <div class="card">
+              <div class="ve-toolbar-actions">
+                <label><span>Desde</span><input type="date" id="tb-prod-desde" class="input-sm" value="${esc(prodDesde)}" /></label>
+                <label><span>Hasta</span><input type="date" id="tb-prod-hasta" class="input-sm" value="${esc(prodHasta)}" /></label>
+                <button type="button" class="btn btn-sm" id="tb-prod-aplicar">Aplicar período</button>
+                ${(prodDesde || prodHasta) ? '<button type="button" class="btn btn-sm" id="tb-prod-limpiar">Limpiar</button>' : ''}
+              </div>
+              <div id="tb-equipo-table"></div>
+            </div>
+          `,
           onMount: (panel) => {
+            panel.querySelector('#tb-prod-aplicar')?.addEventListener('click', () => {
+              prodDesde = String(panel.querySelector('#tb-prod-desde')?.value || '');
+              prodHasta = String(panel.querySelector('#tb-prod-hasta')?.value || '');
+              draw();
+            });
+            panel.querySelector('#tb-prod-limpiar')?.addEventListener('click', () => {
+              prodDesde = '';
+              prodHasta = '';
+              draw();
+            });
             renderDataTable(panel.querySelector('#tb-equipo-table'), {
               tableKey: 'proyectos_productividad_equipo',
               emptyText: 'Sin actividad registrada.',

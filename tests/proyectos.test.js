@@ -348,6 +348,41 @@ test('Proyectos Fase 5: tableros personalizados, métricas de productividad de e
   });
 });
 
+test('Proyectos tableros: configuración por bloque respetada, compartir y principal exclusivo', async () => {
+  await withIsolatedDb(async () => {
+    const admin = authSvc.setupInitialAdmin({ username: 'admin_tb2', nombre: 'Admin Tablero 2', password: 'Password123!' });
+    const { tableros } = mk();
+    const user = admin.user;
+
+    const tb1 = tableros.createTablero({
+      nombre: 'Principal',
+      es_default: 1,
+      compartido: true,
+      widgets: [
+        { id: 'a', tipo: 'articulo', titulo: 'Doc', config: { documento_id: 7, clave_mala: 'x' } },
+        { id: 'b', tipo: 'lista_tareas', titulo: 'Lista', config: { estado: 'Pendiente', solo_mias: 1, limite: 500 } },
+        { id: 'c', tipo: 'mis_tareas', titulo: 'Mías', config: {} },
+        { id: 'd', tipo: 'vencimientos', titulo: 'Vencen', config: {} },
+        { id: 'e', tipo: 'avance_proyectos', titulo: 'Avance', config: {} },
+      ],
+    }, user);
+    const leido1 = tableros.getTablero(tb1);
+    assert.equal(leido1.usuario_id, null, 'compartido queda sin dueño y visible para el equipo');
+    assert.equal(leido1.widgets.length, 5);
+    assert.deepEqual(leido1.widgets[0].config, { documento_id: 7 });
+    assert.deepEqual(leido1.widgets[1].config, { estado: 'Pendiente', solo_mias: 1, limite: 100 });
+
+    const tb2 = tableros.createTablero({ nombre: 'Otro principal', es_default: 1, compartido: true, widgets: [] }, user);
+    assert.equal(Number(tableros.getTablero(tb1).es_default), 0, 'el nuevo principal apaga al anterior');
+    assert.equal(Number(tableros.getTablero(tb2).es_default), 1);
+
+    tableros.updateTablero(tb2, { compartido: false }, user);
+    assert.equal(Number(tableros.getTablero(tb2).usuario_id), Number(user.id), 'al dejar de compartir vuelve al dueño');
+    assert.equal(tableros.listTableros({ usuario_id: user.id }).length, 2);
+    assert.equal(tableros.listTableros({ usuario_id: 99999 }).length, 1, 'otro usuario solo ve el compartido');
+  });
+});
+
 test('Proyectos Fase 6: vínculo Usuario->Contacto, firma electrónica (Ley 25.506), integridad SHA-256, portal externo y PDF', async () => {
   await withIsolatedDb(() => {
     const admin = authSvc.setupInitialAdmin({ username: 'admin_firma', nombre: 'Admin Firma', password: 'Password123!' });
