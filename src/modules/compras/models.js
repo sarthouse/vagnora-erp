@@ -68,6 +68,7 @@ export const COMPRAS_MODELS = {
     timestamps: false,
     fields: {
       compra_id: { type: 'INTEGER', notNull: true, references: 'compras(id)', onDelete: 'CASCADE' },
+      orden: { type: 'INTEGER', notNull: true, default: 0 },
       producto_id: { type: 'INTEGER', references: 'productos(id)', onDelete: 'SET NULL' },
       lote_id: { type: 'INTEGER', references: 'lotes(id)', onDelete: 'SET NULL' },
       lote: { type: 'TEXT', default: '' },
@@ -170,6 +171,7 @@ export const COMPRAS_MODELS = {
     timestamps: false,
     fields: {
       orden_compra_id: { type: 'INTEGER', notNull: true, references: 'ordenes_compra(id)', onDelete: 'CASCADE' },
+      orden: { type: 'INTEGER', notNull: true, default: 0 },
       producto_id: { type: 'INTEGER', references: 'productos(id)', onDelete: 'RESTRICT' },
       descripcion: { type: 'TEXT', default: '' },
       cantidad: { type: 'REAL', notNull: true, default: 0, min: 0 },

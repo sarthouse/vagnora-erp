@@ -56,6 +56,7 @@ export const MRP_MODELS = {
     timestamps: false,
     fields: {
       receta_id: { type: 'INTEGER', notNull: true, references: 'recetas(id)', onDelete: 'CASCADE' },
+      orden: { type: 'INTEGER', notNull: true, default: 0 },
       producto_id: { type: 'INTEGER', notNull: true, references: 'productos(id)', onDelete: 'CASCADE' },
       etapa_id: { type: 'INTEGER', references: 'etapas_config(id)', onDelete: 'SET NULL' },
       receta_etapa_id: { type: 'INTEGER', references: 'receta_etapas(id)', onDelete: 'SET NULL' },

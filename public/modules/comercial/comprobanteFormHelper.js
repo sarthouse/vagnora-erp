@@ -141,6 +141,8 @@ export function mountComprobanteLinesSheet(hostEl, {
   onCantidadChange,
   onPresentacionChange,
   onTotalsChange,
+  docId = null,
+  reorderEndpoint = null,
 }) {
   if (!hostEl) return;
   const prodMapLocal = prodMap || new Map((productos || []).map(p => [String(p.id), p]));
@@ -193,6 +195,18 @@ export function mountComprobanteLinesSheet(hostEl, {
     renderSpreadsheetTable(hostEl, {
       rows: lineas,
       compact: true,
+      onRowReorder: editable ? async (ordered) => {
+        lineas.splice(0, lineas.length, ...ordered);
+        lineas.forEach((l, i) => { l.orden = (i + 1) * 10; });
+        onTotalsChange?.();
+        if (docId && reorderEndpoint) {
+          try {
+            await api(reorderEndpoint, { method: 'PUT', body: JSON.stringify({ ids: ordered.map(l => l.id).filter(Boolean) }) });
+          } catch (err) {
+            toast(err.message, true);
+          }
+        }
+      } : null,
       showDirty: false,
       columns: [
         {

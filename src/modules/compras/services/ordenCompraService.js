@@ -178,7 +178,7 @@ export class OrdenCompraService {
     .select('l.*', "COALESCE(p.nombre, l.descripcion, '') as producto_nombre", "COALESCE(p.sku, '') as sku")
     .leftJoin('productos', 'p', 'p.id', 'l.producto_id')
     .where('l.orden_compra_id', Number(id))
-    .orderBy('l.id', 'ASC')
+    .orderBy('l.orden', 'ASC').orderBy('l.id', 'ASC')
     .all()
     .map(l => ({
       ...l,
@@ -254,12 +254,13 @@ export class OrdenCompraService {
     ocRepo.validate(payload);
     const ocId = ocRepo.create(payload, user);
 
-    for (const l of lineasNorm) {
+    lineasNorm.forEach((l, idx) => {
       ocLineaRepo.create({
         orden_compra_id: ocId,
         ...l,
+        orden: Number(l.orden) > 0 ? Number(l.orden) : (idx + 1) * 10,
       });
-    }
+    });
     if (estado !== ESTADOS_OC.BORRADOR) this.congelarSnapshotOrdenCompra(ocId);
     return ocId;
   });
@@ -295,6 +296,7 @@ export class OrdenCompraService {
         cantidad_paquete: Math.max(0.0001, Number(l.cantidad_paquete) || 1),
         cantidad_paquetes: Math.max(0, Number(l.cantidad_paquetes) || 0),
         precio_paquete: Math.max(0, Number(l.precio_paquete) || 0),
+        orden: Math.max(0, Number(l.orden) || 0),
       })), b.proveedor_id !== undefined ? Number(b.proveedor_id) : ex.orden.proveedor_id));
       for (const l of nextLineas) ocLineaRepo.create(l);
       patch.total_estimado = calcTotalEstimado(nextLineas);
@@ -472,6 +474,23 @@ export class OrdenCompraService {
     return true;
   }
 
+  reordenarLineasOrdenCompra(id, ids = [], user = null) {
+    const ex = this.getOrdenCompraById(Number(id));
+    if (!ex) throw new Error('Orden de compra no encontrada.');
+    if (ex.orden.estado !== ESTADOS_OC.BORRADOR) {
+      throw new Error('Solo se pueden reordenar las líneas de una orden de compra en borrador.');
+    }
+    const listaIds = (Array.isArray(ids) ? ids : []).map(Number).filter(Boolean);
+    const actuales = (ex.lineas || []).map(l => Number(l.id));
+    if (listaIds.length !== actuales.length || !listaIds.every(x => actuales.includes(x))) {
+      throw new Error('Los ids de líneas no coinciden con las líneas actuales de la orden de compra.');
+    }
+    return ocRepo.transaction(() => {
+      listaIds.forEach((lineaId, idx) => ocLineaRepo.update(lineaId, { orden: (idx + 1) * 10 }, user || null));
+      return true;
+    });
+  }
+
   deleteOrdenCompra(id) {
     const oc = this.ocRepo.findById(id);
     if (!oc) return false;
@@ -554,6 +573,7 @@ export const deleteOrdenCompraLinea = (...args) => defaultOrdenCompraService.del
 export const enviarOrdenCompra = (...args) => defaultOrdenCompraService.enviarOrdenCompra(...args);
 export const cancelarOrdenCompra = (...args) => defaultOrdenCompraService.cancelarOrdenCompra(...args);
 export const deleteOrdenCompra = (...args) => defaultOrdenCompraService.deleteOrdenCompra(...args);
+export const reordenarLineasOrdenCompra = (...args) => defaultOrdenCompraService.reordenarLineasOrdenCompra(...args);
 export const convertirOrdenCompraACompra = (...args) => defaultOrdenCompraService.convertirOrdenCompraACompra(...args);
 
 export const congelarSnapshotOrdenCompra = (...args) => defaultOrdenCompraService.congelarSnapshotOrdenCompra(...args);

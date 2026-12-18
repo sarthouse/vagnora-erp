@@ -321,6 +321,17 @@ export async function renderOrdenCompraDetalleView({ id } = {}) {
         if (!sheetHost) return;
         renderSpreadsheetTable(sheetHost, {
           rows: lineas,
+          onRowReorder: editable ? async (ordered) => {
+            lineas.splice(0, lineas.length, ...ordered);
+            lineas.forEach((l, i) => { l.orden = (i + 1) * 10; });
+            if (!isNew) {
+              try {
+                await api(`/api/ordenes-compra/${id}/lineas-orden`, { method: 'PUT', body: JSON.stringify({ ids: ordered.map(l => l.id).filter(Boolean) }) });
+              } catch (err) {
+                toast(err.message, true);
+              }
+            }
+          } : null,
           emptyText: 'Sin ítems en esta orden de compra.',
           compact: true,
           ...(editable ? {

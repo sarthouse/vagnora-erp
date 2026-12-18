@@ -12,7 +12,6 @@ const pendingSheetFocus = new Map();
  */
 export function renderSpreadsheetTable(container, opts = {}) {
   const {
-    columns = [],
     rows = [],
     emptyText = 'Sin registros.',
     getRowId = (r, i) => r?.id ?? i,
@@ -39,7 +38,11 @@ export function renderSpreadsheetTable(container, opts = {}) {
     selectable = false,
     bulkActions = [],
     exportFilename = 'seleccion.csv',
+    reorderColumns = true,
+    onColumnReorder = null,
+    onRowReorder = null,
   } = opts;
+  let columns = Array.isArray(opts.columns) ? opts.columns : [];
   if (!container) return;
 
   const prefKey = `ve_sheet_prefs:${tableKey || `${window.location.pathname}:${container.id || 'default'}`}`;
@@ -55,6 +58,15 @@ export function renderSpreadsheetTable(container, opts = {}) {
   const colWidths = (loadSheetPrefs().colWidths && typeof loadSheetPrefs().colWidths === 'object')
     ? { ...loadSheetPrefs().colWidths }
     : {};
+  const colIdDe = (c) => String(c.key || c.label || `col_${(opts.columns || []).indexOf(c)}`);
+  const ordenColsSheet = Array.isArray(loadSheetPrefs().colOrder) ? loadSheetPrefs().colOrder.map(String) : [];
+  if (ordenColsSheet.length && columns.length) {
+    const porIdSheet = new Map(columns.map(c => [colIdDe(c), c]));
+    columns = [
+      ...ordenColsSheet.map(id => porIdSheet.get(id)).filter(Boolean),
+      ...columns.filter(c => !ordenColsSheet.includes(colIdDe(c))),
+    ];
+  }
 
   const collapsedGroups = container.__veSheetCollapsed || new Set();
   container.__veSheetCollapsed = collapsedGroups;
@@ -81,6 +93,17 @@ export function renderSpreadsheetTable(container, opts = {}) {
       if (!collapsedGroups.has(k)) visibleRows.push(...gRows);
     }
   }
+
+  const ordenFilasRefs = container.__veSheetRowOrderRefs;
+  if (!groupedEntries && Array.isArray(ordenFilasRefs) && ordenFilasRefs.length) {
+    const posRef = new Map(ordenFilasRefs.map((r, i) => [r, i]));
+    visibleRows = [...visibleRows].sort((a, b) => {
+      const pa = posRef.has(a) ? posRef.get(a) : Number.MAX_SAFE_INTEGER - visibleRows.indexOf(a);
+      const pb = posRef.has(b) ? posRef.get(b) : Number.MAX_SAFE_INTEGER - visibleRows.indexOf(b);
+      return pa - pb;
+    });
+  }
+  const puedeReordenarFilasSheet = Boolean(onRowReorder) && !groupedEntries;
 
   const hasBlankAppend = typeof defaultNewRow === 'function';
   const displayRows = hasBlankAppend
@@ -158,6 +181,7 @@ export function renderSpreadsheetTable(container, opts = {}) {
     const rid = r.__isNew ? '__new__' : String(getRowId(r, rIdx));
     return `
       <tr data-sheet-row="${rIdx}" data-row-id="${esc(rid)}" ${r.__isNew ? 'class="ve-sheet-new-row"' : ''}>
+        ${puedeReordenarFilasSheet ? `<td class="ve-drag-handle" data-ve-row-handle="${esc(rid)}" title="Arrastrar para reordenar" aria-label="Arrastrar para reordenar fila">${r.__isNew ? '' : '⠿'}</td>` : ''}
         ${selectable ? `<td class="bulk-col">${r.__isNew ? '' : `<input type="checkbox" class="bulk-check" data-sheet-bulk-row="${esc(rid)}" ${selectedRowsSet.has(rid) ? 'checked' : ''} title="Seleccionar fila" aria-label="Seleccionar fila" />`}</td>` : ''}
         ${columns.map((c, cIdx) => {
           const editable = isColEditable(c, r);
@@ -196,6 +220,8 @@ export function renderSpreadsheetTable(container, opts = {}) {
         for (const r of gRows) {
           tbodyHtml += renderDataRow(r, cursor++);
         }
+      } else {
+        cursor += gRows.length;
       }
     }
     if (hasBlankAppend) {
@@ -224,6 +250,7 @@ export function renderSpreadsheetTable(container, opts = {}) {
       <table class="data-table ve-sheet-table ${compact ? 've-table-compact' : ''} ${esc(className)} no-bulk">
         <thead>
           <tr>
+            ${puedeReordenarFilasSheet ? '<th class="ve-drag-th"></th>' : ''}
             ${selectable ? '<th class="bulk-col"><input type="checkbox" class="bulk-check" data-sheet-bulk-all title="Seleccionar todos" aria-label="Seleccionar todos" /></th>' : ''}
             ${columns.map((c, idx) => {
               const colId = String(c.key || idx);
@@ -233,7 +260,7 @@ export function renderSpreadsheetTable(container, opts = {}) {
                 canResize ? 've-resizable-th' : '',
               ].filter(Boolean).join(' ');
               const initAttr = !colWidths[colId] && c.width ? ` data-init-width="${esc(c.width)}"` : '';
-              return `<th class="${cls}" data-col-id="${esc(colId)}"${initAttr}>${esc(c.label)}${canResize ? `<span class="ve-col-resizer" data-ve-resize="${esc(colId)}" title="Arrastrar para ajustar ancho"></span>` : ''}</th>`;
+              return `<th class="${cls}" data-col-id="${esc(colId)}" ${reorderColumns ? 'data-ve-col-drag="1"' : ''}${initAttr}>${esc(c.label)}${canResize ? `<span class="ve-col-resizer" data-ve-resize="${esc(colId)}" title="Arrastrar para ajustar ancho"></span>` : ''}</th>`;
             }).join('')}
             ${hasActionsCol ? '<th>Acciones</th>' : ''}
           </tr>
@@ -353,6 +380,103 @@ export function renderSpreadsheetTable(container, opts = {}) {
       exportRowsToCSV(headers, matrix, exportFilename);
     });
     syncBulk();
+  }
+
+  if (puedeReordenarFilasSheet) {
+    let dragRowIdxSheet = null;
+    container.querySelectorAll('[data-ve-row-handle]').forEach(handle => {
+      handle.addEventListener('mousedown', () => {
+        handle.closest('tr')?.setAttribute('draggable', 'true');
+      });
+    });
+    container.querySelectorAll('tbody tr[data-sheet-row]').forEach(tr => {
+      tr.addEventListener('dragstart', (e) => {
+        if (tr.classList.contains('ve-sheet-new-row')) { e.preventDefault(); return; }
+        dragRowIdxSheet = Number(tr.dataset.sheetRow);
+        tr.classList.add('ve-row-dragging');
+        try { e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', String(dragRowIdxSheet)); } catch { /* sin dataTransfer */ }
+      });
+      tr.addEventListener('dragend', () => {
+        dragRowIdxSheet = null;
+        tr.removeAttribute('draggable');
+        tr.classList.remove('ve-row-dragging');
+        container.querySelectorAll('.ve-row-drop-before, .ve-row-drop-after').forEach(x => x.classList.remove('ve-row-drop-before', 've-row-drop-after'));
+      });
+      tr.addEventListener('dragover', (e) => {
+        if (dragRowIdxSheet === null || Number(tr.dataset.sheetRow) === dragRowIdxSheet) return;
+        if (tr.classList.contains('ve-sheet-new-row')) return;
+        e.preventDefault();
+        const rect = tr.getBoundingClientRect();
+        const after = (e.clientY - rect.top) > rect.height / 2;
+        tr.classList.toggle('ve-row-drop-after', after);
+        tr.classList.toggle('ve-row-drop-before', !after);
+      });
+      tr.addEventListener('dragleave', () => tr.classList.remove('ve-row-drop-before', 've-row-drop-after'));
+      tr.addEventListener('drop', (e) => {
+        e.preventDefault();
+        const targetIdx = Number(tr.dataset.sheetRow);
+        if (dragRowIdxSheet === null || targetIdx === dragRowIdxSheet) return;
+        const rect = tr.getBoundingClientRect();
+        const after = (e.clientY - rect.top) > rect.height / 2;
+        const datos = displayRows.filter(r => !r.__isNew);
+        const [movida] = datos.splice(dragRowIdxSheet, 1);
+        let destino = datos.indexOf(displayRows[targetIdx]);
+        if (destino < 0) destino = datos.length;
+        if (after) destino += 1;
+        datos.splice(destino, 0, movida);
+        container.__veSheetRowOrderRefs = [...datos];
+        onRowReorder?.(datos);
+        renderSpreadsheetTable(container, opts);
+      });
+    });
+  }
+
+  if (reorderColumns) {
+    let dragColIdSheet = null;
+    container.querySelectorAll('th[data-ve-col-drag]').forEach(th => {
+      th.addEventListener('mousedown', (e) => {
+        if (e.target.closest('.ve-col-resizer')) return;
+        th.draggable = true;
+      });
+      th.addEventListener('dragstart', (e) => {
+        dragColIdSheet = th.dataset.colId;
+        th.classList.add('ve-col-dragging');
+        try { e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', dragColIdSheet); } catch { /* sin dataTransfer */ }
+      });
+      th.addEventListener('dragend', () => {
+        dragColIdSheet = null;
+        th.draggable = false;
+        th.classList.remove('ve-col-dragging');
+        container.querySelectorAll('.ve-col-drop-before, .ve-col-drop-after').forEach(x => x.classList.remove('ve-col-drop-before', 've-col-drop-after'));
+      });
+      th.addEventListener('dragover', (e) => {
+        if (!dragColIdSheet || th.dataset.colId === dragColIdSheet) return;
+        e.preventDefault();
+        const rect = th.getBoundingClientRect();
+        const after = (e.clientX - rect.left) > rect.width / 2;
+        th.classList.toggle('ve-col-drop-after', after);
+        th.classList.toggle('ve-col-drop-before', !after);
+      });
+      th.addEventListener('dragleave', () => th.classList.remove('ve-col-drop-before', 've-col-drop-after'));
+      th.addEventListener('drop', (e) => {
+        e.preventDefault();
+        const targetId = th.dataset.colId;
+        if (!dragColIdSheet || dragColIdSheet === targetId) return;
+        const rect = th.getBoundingClientRect();
+        const after = (e.clientX - rect.left) > rect.width / 2;
+        const ids = columns.map(c => colIdDe(c));
+        const from = ids.indexOf(dragColIdSheet);
+        if (from < 0) return;
+        ids.splice(from, 1);
+        let to = ids.indexOf(targetId);
+        if (to < 0) to = ids.length;
+        if (after) to += 1;
+        ids.splice(to, 0, dragColIdSheet);
+        saveSheetPrefs({ ...loadSheetPrefs(), colOrder: ids });
+        onColumnReorder?.(ids);
+        renderSpreadsheetTable(container, opts);
+      });
+    });
   }
 
   if (resizable) {

@@ -415,6 +415,9 @@ export function renderDataTable(container, {
   renderGroupRow = null,
   flattenSingleGroups = false,
   onGroupByChange = null,
+  reorderColumns = true,
+  onColumnReorder = null,
+  onRowReorder = null,
 } = {}) {
   if (!container) return;
   if (!rows.length) {
@@ -439,6 +442,13 @@ export function renderDataTable(container, {
     .filter(Boolean);
   const hiddenCols = new Set(Array.isArray(prefs.hiddenCols) ? prefs.hiddenCols : getDefaultHiddenIds());
   const colWidths = (prefs.colWidths && typeof prefs.colWidths === 'object') ? { ...prefs.colWidths } : {};
+  const ordenColsPrefs = Array.isArray(prefs.colOrder) ? prefs.colOrder.map(String) : [];
+  const porColId = new Map(columns.map((c, i) => [getColId(c, i), c]));
+  const columnasOrdenadas = [
+    ...ordenColsPrefs.map(id => porColId.get(id)).filter(Boolean),
+    ...columns.filter((c, i) => !ordenColsPrefs.includes(getColId(c, i))),
+  ];
+  let rowOrderIds = container.__veRowOrderIds || (Array.isArray(prefs.rowOrderIds) ? prefs.rowOrderIds.map(String) : null);
 
   let sortColIdx = container.__veSortColIdx ?? -1;
   let sortDir = container.__veSortDir ?? 1;
@@ -467,7 +477,8 @@ export function renderDataTable(container, {
   };
 
   const drawTable = () => {
-    const visibleColumns = columns.filter((c, idx) => {
+    const visibleColumns = columnasOrdenadas.filter((c) => {
+      const idx = columns.indexOf(c);
       const isAction = !c.label || c.label.toLowerCase() === 'acciones';
       return c.lock || isAction || !hiddenCols.has(getColId(c, idx));
     });
@@ -477,6 +488,10 @@ export function renderDataTable(container, {
     if (!serverSide && sortable && sortColIdx >= 0 && sortColIdx < columns.length) {
       const col = columns[sortColIdx];
       orderedRows.sort((a, b) => compareSortValues(getColSortValue(a, col), getColSortValue(b, col), sortDir));
+    } else if (!serverSide && Array.isArray(rowOrderIds) && rowOrderIds.length) {
+      const posById = new Map(rowOrderIds.map((id, i) => [String(id), i]));
+      const posPorFila = new Map(rows.map((r, i) => [r, posById.has(String(resolveId(r, i))) ? posById.get(String(resolveId(r, i))) : Number.MAX_SAFE_INTEGER - i]));
+      orderedRows.sort((a, b) => (posPorFila.get(a) ?? 0) - (posPorFila.get(b) ?? 0));
     }
 
     const totalRows = serverSide && serverTotalRows !== null ? Number(serverTotalRows) : orderedRows.length;
@@ -539,17 +554,19 @@ export function renderDataTable(container, {
 
     const idList = visibleRows.map((r, i) => String(resolveId(r, i)));
     const hasFooter = activeColumns.some(c => typeof c.sum === 'function' || c.footer !== undefined);
-    const toggleableCols = columns
-      .map((c, idx) => ({ idx, id: getColId(c, idx), label: c.label, lock: Boolean(c.lock) }))
+    const toggleableCols = columnasOrdenadas
+      .map((c) => ({ idx: columns.indexOf(c), id: getColId(c, columns.indexOf(c)), label: c.label, lock: Boolean(c.lock) }))
       .filter(c => c.label && c.label.toLowerCase() !== 'acciones');
     const showColPicker = toggleableCols.length > 1;
-    const totalColSpan = activeColumns.length + (selectable ? 1 : 0) + (showColPicker ? 1 : 0);
+    const puedeReordenarFilas = Boolean(onRowReorder) && !serverSide && !groupedEntries && sortColIdx < 0 && visibleRows.length === orderedRows.length;
+    const totalColSpan = activeColumns.length + (selectable ? 1 : 0) + (puedeReordenarFilas ? 1 : 0) + (showColPicker ? 1 : 0);
 
     const renderDataRow = (r, visibleIdx, isTreeChild = false) => {
       const rid = idList[visibleIdx];
       return `
         <tr data-row-id="${esc(rid)}" ${isTreeChild ? 'class="ve-tree-child-row"' : ''}>
           ${selectable ? `<td class="bulk-col"><input type="checkbox" class="bulk-check" data-bulk-row="${esc(rid)}" /></td>` : ''}
+          ${puedeReordenarFilas ? `<td class="ve-drag-handle" data-ve-row-handle="${esc(rid)}" title="Arrastrar para reordenar" aria-label="Arrastrar para reordenar fila">⠿</td>` : ''}
           ${activeColumns.map(c => {
             const content = c.render ? c.render(r) : esc(r[c.key] ?? '');
             const tdCls = [
@@ -611,6 +628,8 @@ export function renderDataTable(container, {
             tbodyHtml += renderDataRow(gRows[j], cursor, true);
             cursor++;
           }
+        } else {
+          cursor += gRows.length;
         }
       }
     } else {
@@ -644,6 +663,7 @@ export function renderDataTable(container, {
           <thead>
             <tr>
               ${selectable ? '<th class="bulk-col"><input type="checkbox" class="bulk-check" data-bulk-all title="Seleccionar todos" /></th>' : ''}
+              ${puedeReordenarFilas ? '<th class="ve-drag-th"></th>' : ''}
               ${activeColumns.map((c) => {
                 const idx = columns.indexOf(c);
                 const colId = getColId(c, idx);
@@ -663,7 +683,7 @@ export function renderDataTable(container, {
                   c.width !== undefined ? `data-ve-width="${esc(typeof c.width === 'number' ? `${c.width}px` : c.width)}"` : '',
                   c.minWidth !== undefined ? `data-ve-minwidth="${esc(typeof c.minWidth === 'number' ? `${c.minWidth}px` : c.minWidth)}"` : '',
                 ].filter(Boolean).join(' ');
-                return `<th class="${cls}" data-col-id="${esc(colId)}" data-col-label="${esc(c.label)}" ${widthAttrs} ${canSort ? `data-ve-sort="${idx}" tabindex="0" role="button" aria-label="Ordenar por ${esc(c.label)}" aria-sort="${activeSort ? (sortDir === 1 ? 'ascending' : 'descending') : 'none'}" title="Ordenar por ${esc(c.label)}"` : ''}>${c.help ? `<span class="ve-th-help" data-help="${esc(c.help)}" tabindex="0">${esc(c.label)}</span>` : esc(c.label)}${arrow ? `<span class="ve-sort-ind">${arrow}</span>` : ''}${canResize ? `<span class="ve-col-resizer" data-ve-resize="${esc(colId)}" aria-hidden="true"></span>` : ''}</th>`;
+                return `<th class="${cls}" data-col-id="${esc(colId)}" data-col-label="${esc(c.label)}" ${reorderColumns && !isFixedAction ? 'data-ve-col-drag="1"' : ''} ${widthAttrs} ${canSort ? `data-ve-sort="${idx}" tabindex="0" role="button" aria-label="Ordenar por ${esc(c.label)}" aria-sort="${activeSort ? (sortDir === 1 ? 'ascending' : 'descending') : 'none'}" title="Ordenar por ${esc(c.label)}"` : ''}>${c.help ? `<span class="ve-th-help" data-help="${esc(c.help)}" tabindex="0">${esc(c.label)}</span>` : esc(c.label)}${arrow ? `<span class="ve-sort-ind">${arrow}</span>` : ''}${canResize ? `<span class="ve-col-resizer" data-ve-resize="${esc(colId)}" aria-hidden="true"></span>` : ''}</th>`;
               }).join('')}
               ${showColPicker ? renderColPickerThHtml() : ''}
             </tr>
@@ -675,6 +695,7 @@ export function renderDataTable(container, {
             <tfoot>
               <tr>
                 ${selectable ? '<td class="bulk-col"></td>' : ''}
+                ${puedeReordenarFilas ? '<td></td>' : ''}
                 ${activeColumns.map((c, idx) => {
                   const content = typeof c.sum === 'function'
                     ? c.sum(orderedRows)
@@ -763,6 +784,110 @@ export function renderDataTable(container, {
         }
       });
     });
+
+    if (reorderColumns) {
+      let dragColId = null;
+      container.querySelectorAll('th[data-ve-col-drag]').forEach(th => {
+        th.addEventListener('mousedown', (e) => {
+          if (e.target.closest('.ve-col-resizer')) return;
+          th.draggable = true;
+        });
+        th.addEventListener('dragstart', (e) => {
+          if (th.dataset.colLabel?.toLowerCase() === 'acciones') { e.preventDefault(); return; }
+          dragColId = th.dataset.colId;
+          th.classList.add('ve-col-dragging');
+          try { e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', dragColId); } catch { /* sin dataTransfer */ }
+        });
+        th.addEventListener('dragend', () => {
+          dragColId = null;
+          th.draggable = false;
+          th.classList.remove('ve-col-dragging');
+          container.querySelectorAll('.ve-col-drop-before, .ve-col-drop-after').forEach(x => x.classList.remove('ve-col-drop-before', 've-col-drop-after'));
+        });
+        th.addEventListener('dragover', (e) => {
+          if (!dragColId || th.dataset.colId === dragColId) return;
+          e.preventDefault();
+          const rect = th.getBoundingClientRect();
+          const after = (e.clientX - rect.left) > rect.width / 2;
+          th.classList.toggle('ve-col-drop-after', after);
+          th.classList.toggle('ve-col-drop-before', !after);
+        });
+        th.addEventListener('dragleave', () => th.classList.remove('ve-col-drop-before', 've-col-drop-after'));
+        th.addEventListener('drop', (e) => {
+          e.preventDefault();
+          const targetId = th.dataset.colId;
+          if (!dragColId || dragColId === targetId) return;
+          const rect = th.getBoundingClientRect();
+          const after = (e.clientX - rect.left) > rect.width / 2;
+          const ids = columnasOrdenadas.map((c) => getColId(c, columns.indexOf(c)));
+          const from = ids.indexOf(dragColId);
+          if (from < 0) return;
+          ids.splice(from, 1);
+          let to = ids.indexOf(targetId);
+          if (to < 0) to = ids.length;
+          if (after) to += 1;
+          ids.splice(to, 0, dragColId);
+          savePrefs({ ...loadPrefs(), colOrder: ids });
+          onColumnReorder?.(ids);
+          drawTable();
+        });
+      });
+    }
+
+    if (puedeReordenarFilas) {
+      let dragRowId = null;
+      const filasTbody = () => Array.from(container.querySelectorAll('tbody tr[data-row-id]'));
+      container.querySelectorAll('[data-ve-row-handle]').forEach(handle => {
+        handle.addEventListener('mousedown', () => {
+          handle.closest('tr')?.setAttribute('draggable', 'true');
+        });
+      });
+      container.querySelectorAll('tbody tr[data-row-id]').forEach(tr => {
+        tr.addEventListener('dragstart', (e) => {
+          dragRowId = tr.dataset.rowId;
+          tr.classList.add('ve-row-dragging');
+          try { e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', dragRowId); } catch { /* sin dataTransfer */ }
+        });
+        tr.addEventListener('dragend', () => {
+          dragRowId = null;
+          tr.removeAttribute('draggable');
+          tr.classList.remove('ve-row-dragging');
+          container.querySelectorAll('.ve-row-drop-before, .ve-row-drop-after').forEach(x => x.classList.remove('ve-row-drop-before', 've-row-drop-after'));
+        });
+        tr.addEventListener('dragover', (e) => {
+          if (!dragRowId || tr.dataset.rowId === dragRowId) return;
+          e.preventDefault();
+          const rect = tr.getBoundingClientRect();
+          const after = (e.clientY - rect.top) > rect.height / 2;
+          tr.classList.toggle('ve-row-drop-after', after);
+          tr.classList.toggle('ve-row-drop-before', !after);
+        });
+        tr.addEventListener('dragleave', () => tr.classList.remove('ve-row-drop-before', 've-row-drop-after'));
+        tr.addEventListener('drop', (e) => {
+          e.preventDefault();
+          const targetId = tr.dataset.rowId;
+          if (!dragRowId || dragRowId === targetId) return;
+          const rect = tr.getBoundingClientRect();
+          const after = (e.clientY - rect.top) > rect.height / 2;
+          const ids = orderedRows.map((r, i) => String(resolveId(r, i)));
+          const from = ids.indexOf(dragRowId);
+          if (from < 0) return;
+          const [movida] = orderedRows.splice(from, 1);
+          ids.splice(from, 1);
+          let to = ids.indexOf(targetId);
+          if (to < 0) to = ids.length;
+          if (after) to += 1;
+          orderedRows.splice(to, 0, movida);
+          ids.splice(to, 0, dragRowId);
+          rowOrderIds = ids;
+          container.__veRowOrderIds = ids;
+          savePrefs({ ...loadPrefs(), rowOrderIds: ids });
+          onRowReorder?.(orderedRows);
+          drawTable();
+        });
+      });
+      void filasTbody;
+    }
 
     container.querySelector('[data-ve-page-size]')?.addEventListener('change', (e) => {
       currentPageSize = Number(e.target.value);

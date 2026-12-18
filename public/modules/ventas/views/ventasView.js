@@ -947,6 +947,7 @@ export async function renderVentaFormView({ id } = {}) {
         };
         const puedeFacturar = isEdit
           && v.caracter === CARACTERES_DOCUMENTO.INTERNO
+          && Number(v.pendiente_factura) !== 1
           && v.clase_documento === CLASES_DOCUMENTO.FACTURA
           && (v.estado === ESTADOS_VENTA.CONFIRMADA || v.estado === ESTADOS_VENTA.ENTREGADA)
           && !v.facturado_por_id;
@@ -1281,6 +1282,8 @@ export async function renderVentaFormView({ id } = {}) {
           defaultIva,
           defaultIvaImp,
           editable: true,
+          docId: id || null,
+          reorderEndpoint: id ? `/api/ventas/${id}/lineas-orden` : null,
           noIva: noIvaNow,
           udmDefault: 'pares',
           unidades,

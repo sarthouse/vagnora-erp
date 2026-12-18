@@ -106,6 +106,7 @@ export function sanitizeDocumentoLineas(lineas, {
       seriales: Array.isArray(l.seriales)
         ? l.seriales.map(s => String(s).trim()).filter(Boolean)
         : (typeof l.seriales === 'string' && l.seriales.trim() ? l.seriales.split(/[,;\n]+/).map(s => s.trim()).filter(Boolean) : []),
+      orden: l.orden !== undefined ? Math.floor(Number(l.orden)) || 0 : 0,
       presentacion_id: l.presentacion_id ? Number(l.presentacion_id) : null,
       presentacion_denominacion: String(l.presentacion_denominacion || '').trim(),
       cantidad_paquete: Math.max(0.0001, Number(l.cantidad_paquete) || 1),

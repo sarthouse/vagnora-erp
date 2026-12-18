@@ -126,6 +126,7 @@ const router = createRouter()
     assertFinePermission(user, 'ventas.anular', 'No tenés permiso para emitir notas de crédito (ventas.anular).');
     return { id: ventaSvc.generarNotaCreditoDesdeVenta(Number(params.id), body || {}, user) };
   })
+  .put('/api/ventas/:id/lineas-orden', ({ params, body, user }) => ({ ok: ventaSvc.reordenarLineasVenta(Number(params.id), body?.ids || [], user) }))
   .get('/api/ventas/:id', ({ params }) => orNotFound(ventaSvc.getVentaById(Number(params.id)), 'Venta no encontrada'))
   .put('/api/ventas/:id', ({ params, body, user }) => {
     if (body.estado === ESTADOS_VENTA.ANULADA) {

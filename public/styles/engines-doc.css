@@ -680,6 +680,34 @@ body.ve-col-resizing {
 .ve-sheet-cell.is-in-selection {
   background: rgba(34, 113, 177, 0.16);
 }
+th.ve-col-dragging {
+  opacity: 0.45;
+}
+th.ve-col-drop-before {
+  box-shadow: inset 3px 0 0 var(--color-primary);
+}
+th.ve-col-drop-after {
+  box-shadow: inset -3px 0 0 var(--color-primary);
+}
+.ve-drag-handle {
+  cursor: grab;
+  text-align: center;
+  color: var(--color-muted);
+  user-select: none;
+  width: 26px;
+}
+.ve-drag-handle:active {
+  cursor: grabbing;
+}
+tr.ve-row-dragging {
+  opacity: 0.45;
+}
+tr.ve-row-drop-before {
+  box-shadow: inset 0 3px 0 var(--color-primary);
+}
+tr.ve-row-drop-after {
+  box-shadow: inset 0 -3px 0 var(--color-primary);
+}
 .ve-sheet-cell.is-editing {
   padding: 0 !important;
   box-shadow: inset 0 0 0 2px var(--color-primary);

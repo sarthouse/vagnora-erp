@@ -191,10 +191,10 @@ export class VentaService {
   if (!venta) return null;
 
   const lineas = ventaLineaRepo.query('vl')
-    .select('vl.*', 'COALESCE(p.nombre, vl.descripcion) as producto_nombre')
+    .select('vl.*', 'COALESCE(p.nombre, vl.descripcion) as producto_nombre', "COALESCE(p.sku, '') as sku")
     .leftJoin('productos', 'p', 'p.id', 'vl.producto_id')
     .where('vl.venta_id', Number(id))
-    .orderBy('vl.id', 'ASC')
+    .orderBy('vl.orden', 'ASC').orderBy('vl.id', 'ASC')
     .all();
 
   const cobros = cobroRepo.query('cb')
@@ -444,9 +444,11 @@ export class VentaService {
       observaciones: (b.observaciones || '').trim(),
     }, user);
 
-    for (const l of lineas) {
+    for (let idxLinea = 0; idxLinea < lineas.length; idxLinea++) {
+      const l = lineas[idxLinea];
       ventaLineaRepo.create({
         venta_id: id,
+        orden: Number(l.orden) > 0 ? Number(l.orden) : (idxLinea + 1) * 10,
         producto_id: l.producto_id,
         plantilla_id: l.plantilla_id,
         lote_id: l.lote_id || null,
@@ -641,9 +643,11 @@ export class VentaService {
 
     if (b.lineas !== undefined) {
       ventaLineaRepo.query().where('venta_id', Number(id)).delete();
-      for (const l of lineas) {
+      for (let idxLinea = 0; idxLinea < lineas.length; idxLinea++) {
+        const l = lineas[idxLinea];
         ventaLineaRepo.create({
           venta_id: Number(id),
+          orden: Number(l.orden) > 0 ? Number(l.orden) : (idxLinea + 1) * 10,
           producto_id: l.producto_id,
           plantilla_id: l.plantilla_id,
           lote_id: l.lote_id || null,
@@ -735,6 +739,23 @@ export class VentaService {
     return true;
   });
 }
+
+  reordenarLineasVenta(id, ids = [], user = null) {
+    const venta = ventaRepo.findById(Number(id));
+    if (!venta) throw new Error('Venta no encontrada.');
+    if (![ESTADOS_VENTA.PRESUPUESTO, ESTADOS_VENTA.BORRADOR].includes(venta.estado)) {
+      throw new Error('Solo se pueden reordenar las líneas de un presupuesto o borrador.');
+    }
+    const listaIds = (Array.isArray(ids) ? ids : []).map(Number).filter(Boolean);
+    const actuales = ventaLineaRepo.query().where('venta_id', Number(id)).all().map(l => Number(l.id));
+    if (listaIds.length !== actuales.length || !listaIds.every(x => actuales.includes(x))) {
+      throw new Error('Los ids de líneas no coinciden con las líneas actuales de la venta.');
+    }
+    return ventaRepo.transaction(() => {
+      listaIds.forEach((lineaId, idx) => ventaLineaRepo.update(lineaId, { orden: (idx + 1) * 10 }, user || null));
+      return true;
+    });
+  }
 
   deleteVenta(id, user = null) {
     const ex = this.getVentaById(id);
@@ -879,6 +900,7 @@ export const getVentaById = (...args) => defaultVentaService.getVentaById(...arg
 export const createVenta = (...args) => defaultVentaService.createVenta(...args);
 export const updateVenta = (...args) => defaultVentaService.updateVenta(...args);
 export const deleteVenta = (...args) => defaultVentaService.deleteVenta(...args);
+export const reordenarLineasVenta = (...args) => defaultVentaService.reordenarLineasVenta(...args);
 export const archivarVenta = (...args) => defaultVentaService.archivarVenta(...args);
 export const generarNotaCreditoDesdeVenta = (...args) => defaultVentaService.generarNotaCreditoDesdeVenta(...args);
 export const assertFiscalVentaConfirmable = (...args) => defaultVentaService.assertFiscalVentaConfirmable(...args);

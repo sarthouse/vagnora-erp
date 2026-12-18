@@ -167,10 +167,10 @@ export class CompraService {
   if (!compra) return null;
 
   const lineas = compraLineaRepo.query('cl')
-    .select('cl.*', 'COALESCE(p.nombre, cl.descripcion) as item_nombre')
+    .select('cl.*', 'COALESCE(p.nombre, cl.descripcion) as item_nombre', "COALESCE(p.sku, '') as sku")
     .leftJoin('productos', 'p', 'p.id', 'cl.producto_id')
     .where('cl.compra_id', Number(id))
-    .orderBy('cl.id', 'ASC')
+    .orderBy('cl.orden', 'ASC').orderBy('cl.id', 'ASC')
     .all();
 
   const pagos = pagoRepo.query('p')
@@ -344,9 +344,11 @@ export class CompraService {
       numero_remito_proveedor: (b.numero_remito_proveedor || '').trim(),
     }, user);
 
-    for (const l of lineas) {
+    for (let idxLinea = 0; idxLinea < lineas.length; idxLinea++) {
+      const l = lineas[idxLinea];
       compraLineaRepo.create({
         compra_id: id,
+        orden: Number(l.orden) > 0 ? Number(l.orden) : (idxLinea + 1) * 10,
         producto_id: l.producto_id,
         lote_id: l.lote_id || null,
         lote: l.lote || '',
@@ -500,9 +502,11 @@ export class CompraService {
     compraLineaRepo.query().where('compra_id', id).delete();
     compraImpuestoRepo.query().where('compra_id', id).delete();
 
-    for (const l of lineas) {
+    for (let idxLinea = 0; idxLinea < lineas.length; idxLinea++) {
+      const l = lineas[idxLinea];
       compraLineaRepo.create({
         compra_id: id,
+        orden: Number(l.orden) > 0 ? Number(l.orden) : (idxLinea + 1) * 10,
         producto_id: l.producto_id,
         lote_id: l.lote_id || null,
         lote: l.lote || '',
@@ -699,6 +703,23 @@ export class CompraService {
   });
 }
 
+  reordenarLineasCompra(id, ids = [], user = null) {
+    const compra = compraRepo.findById(Number(id));
+    if (!compra) throw new Error('Compra no encontrada.');
+    if (compra.estado !== ESTADOS_COMPRA.BORRADOR) {
+      throw new Error('Solo se pueden reordenar las líneas de una compra en borrador.');
+    }
+    const listaIds = (Array.isArray(ids) ? ids : []).map(Number).filter(Boolean);
+    const actuales = compraLineaRepo.query().where('compra_id', Number(id)).all().map(l => Number(l.id));
+    if (listaIds.length !== actuales.length || !listaIds.every(x => actuales.includes(x))) {
+      throw new Error('Los ids de líneas no coinciden con las líneas actuales de la compra.');
+    }
+    return compraRepo.transaction(() => {
+      listaIds.forEach((lineaId, idx) => compraLineaRepo.update(lineaId, { orden: (idx + 1) * 10 }, user || null));
+      return true;
+    });
+  }
+
   deleteCompra(id, user = null) {
     const ex = this.getCompraById(id);
     if (!ex) return;
@@ -825,6 +846,7 @@ export const createCompra = (...args) => defaultCompraService.createCompra(...ar
 export const updateCompra = (...args) => defaultCompraService.updateCompra(...args);
 export const confirmarCompra = (...args) => defaultCompraService.confirmarCompra(...args);
 export const deleteCompra = (...args) => defaultCompraService.deleteCompra(...args);
+export const reordenarLineasCompra = (...args) => defaultCompraService.reordenarLineasCompra(...args);
 export const anularCompra = (...args) => defaultCompraService.anularCompra(...args);
 export const archivarCompra = (...args) => defaultCompraService.archivarCompra(...args);
 export const generarNotaCreditoDesdeCompra = (...args) => defaultCompraService.generarNotaCreditoDesdeCompra(...args);

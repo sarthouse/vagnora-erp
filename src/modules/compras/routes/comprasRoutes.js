@@ -90,6 +90,8 @@ mountCrud(router, '/api/compras', {
 });
 
 // Órdenes de Compra (OC)
+router.put('/api/compras/:id/lineas-orden', ({ params, body, user }) => ({ ok: compraSvc.reordenarLineasCompra(Number(params.id), body?.ids || [], user) }));
+router.put('/api/ordenes-compra/:id/lineas-orden', ({ params, body, user }) => ({ ok: ocSvc.reordenarLineasOrdenCompra(Number(params.id), body?.ids || [], user) }));
 router.put('/api/ordenes-compra/lineas/:id', ({ params, body, user }) => { orNotFound(ocSvc.updateOrdenCompraLinea(Number(params.id), body, user), 'Línea de OC no encontrada'); return { ok: true }; });
 router.del('/api/ordenes-compra/lineas/:id', ({ params, user }) => { orNotFound(ocSvc.deleteOrdenCompraLinea(Number(params.id), user), 'Línea de OC no encontrada'); return { ok: true }; });
 router.post('/api/ordenes-compra/:id/lineas', ({ params, body, user }) => ({ id: ocSvc.addOrdenCompraLinea(Number(params.id), body, user) }));

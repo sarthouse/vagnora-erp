@@ -158,6 +158,7 @@ const router = createRouter()
     id: orNotFound(recSvc.duplicateReceta(Number(params.id), body || {}, user), 'Receta no encontrada'),
   }))
   .post('/api/recetas/:id/lineas', ({ params, body, user }) => ({ id: recSvc.addRecetaLinea(Number(params.id), body, user) }))
+  .put('/api/recetas/:id/lineas-orden', ({ params, body, user }) => ({ ok: recSvc.reordenarLineasReceta(Number(params.id), body?.ids || [], user) }))
   .post('/api/recetas/:id/etapas', ({ params, body, user }) => {
     if (!body.nombre?.trim()) throw new Error('El nombre de la etapa es obligatorio');
     return { id: recSvc.addRecetaEtapa(Number(params.id), body, user) };

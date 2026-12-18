@@ -106,6 +106,7 @@ export const VENTAS_MODELS = {
     timestamps: false,
     fields: {
       venta_id: { type: 'INTEGER', notNull: true, references: 'ventas(id)', onDelete: 'CASCADE' },
+      orden: { type: 'INTEGER', notNull: true, default: 0 },
       producto_id: { type: 'INTEGER', references: 'productos(id)', onDelete: 'SET NULL' },
       plantilla_id: { type: 'INTEGER', references: 'producto_plantillas(id)', onDelete: 'SET NULL' },
       lote_id: { type: 'INTEGER', references: 'lotes(id)', onDelete: 'SET NULL' },

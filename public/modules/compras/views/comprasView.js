@@ -918,6 +918,8 @@ export async function renderCompraFormView({ id } = {}) {
             defaultIva,
             defaultIvaImp,
             editable,
+            docId: id || null,
+            reorderEndpoint: id ? `/api/compras/${id}/lineas-orden` : null,
             noIva: noIvaNow,
             udmDefault: 'unidades',
             unidades,
