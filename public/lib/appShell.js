@@ -29,9 +29,9 @@ export const NAV_GROUPS = [
       { href: '/inventario/flujo-stock', label: 'Flujo de Stock', menu: 'Stock', perm: 'inventario.ver' },
       { href: '/operaciones-stock', label: 'Operaciones', menu: 'Stock', perm: 'inventario.ver' },
       { href: '/inventario/categorias', label: 'Categorías', menu: 'Catálogo', perm: 'inventario.ver' },
-      { href: '/inventario/costos', label: 'Costos consolidados', menu: 'Catálogo', perm: 'inventario.ver' },
       { href: '/inventario/kardex', label: 'Kardex valorizado', menu: 'Stock', perm: 'inventario.ver' },
       { href: '/inventario/trazabilidad', label: 'Trazabilidad de lotes', menu: 'Stock', perm: 'inventario.ver' },
+      { href: '/inventario/costos', label: 'Costos consolidados', perm: 'inventario.ver' },
       { href: '/inventario/variantes', label: 'Variantes', menu: 'Catálogo', perm: 'inventario.ver' },
       { href: '/inventario/unidades', label: 'Unidades', menu: 'Catálogo', perm: 'inventario.ver' },
       { href: '/inventario/ubicaciones', label: 'Ubicaciones', menu: 'Catálogo', perm: 'inventario.ver' },
@@ -597,8 +597,8 @@ function initNavbar() {
         <div class="navbar-dropdown navbar-screen-menu" hidden>${links}</div>
       </div>`;
     }).join('');
-    screensEl.innerHTML = inline.map(f => screenLink(f)).join('')
-      + menusHtml;
+    screensEl.innerHTML = menusHtml
+      + inline.map(f => screenLink(f)).join('');
     if (bestHref) {
       screensEl.querySelectorAll('a.tab').forEach(a => {
         if (a.getAttribute('href') === bestHref) a.classList.add('active');

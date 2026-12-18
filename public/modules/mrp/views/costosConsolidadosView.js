@@ -1,7 +1,7 @@
 import { api, toast } from '../../../lib/api.js';
 import { PARAMETROS_COSTO_CANAL } from '../../../lib/ssotConstants.js';
 import { esc, fmtMoney, fmtNum, fmtPct, renderActionBtn, badgeMargenPct } from '../../../lib/format.js';
-import { copiarTablaComoImagen } from '../../../lib/copyTableImage.js';
+import { copiarTablaComoImagen, copiarComparativoComoImagen } from '../../../lib/copyTableImage.js';
 import {
   mountPageView,
   renderDataTable,
@@ -19,8 +19,8 @@ const CUOTAS_OPCIONES = [1, 3, 6, 12].map(n => ({ value: String(n), label: `${n}
 const COLUMNAS_COSTOS = [
       { label: 'Producto', key: 'nombre', ancho: 250, align: 'left' },
       { label: 'Costo s/IVA', key: 'costo_neto', ancho: 105, align: 'right', money: true },
-      { label: 'Precio c/IVA', key: 'precio', ancho: 110, align: 'right', money: true },
-  { label: 'Precio normal', key: 'precio_lista', ancho: 115, align: 'right', money: true },
+      { label: 'Precio normal', key: 'precio_lista', ancho: 115, align: 'right', money: true },
+  { label: 'Precio c/IVA', key: 'precio', ancho: 110, align: 'right', money: true },
       { label: 'Desc. %', key: 'descuento_pct', ancho: 75, align: 'right', pct: true },
       { label: 'IIBB', key: 'iibb', ancho: 80, align: 'right', money: true },
       { label: 'Comisión', key: 'comision', ancho: 95, align: 'right', money: true },
@@ -141,7 +141,9 @@ export async function renderCostosConsolidadosView() {
           <div class="card-body">
             <p class="muted text-sm">
               Fórmula: precio final − IIBB (${fmtNum(cfg.iibb_pct || 0, 2)}%) − comisión y financiación sobre el precio con IVA sobre las deducciones (${fmtNum(cfg.iva_deducciones_pct ?? 21, 0)}%)
-              − adquisición − envío − gestión − costo productivo con IVA. Sin precio cargado el producto no entra en el reporte;
+              − adquisición − envío − gestión − costo productivo con IVA. ${data?.monotributo
+                ? 'Como monotributista no discriminás IVA: el costo y las deducciones se calculan sobre el precio final, sin gross-up.'
+                : 'El costo de la columna va sin IVA y entra al margen multiplicado por el IVA del producto, para compararlo contra el precio final con IVA; comisión, financiación y envío también llevan ese gross-up de IVA, calculado sobre el precio cobrado.'} Sin precio cargado el producto no entra en el reporte;
               el costo sale de la receta aplicada o la última compra.
               Verde desde ${fmtNum(cfg.margen_verde_min_pct ?? 20, 1)}% · amarillo desde ${fmtNum(cfg.margen_amarillo_min_pct ?? 10, 1)}%.
             </p>
@@ -238,7 +240,17 @@ export async function renderCostosConsolidadosView() {
                       paraDibujar.push(...selGrupo);
                     }
                   }
-                  const modo = await copiarTablaComoImagen({
+                  const soloPromedios = paraDibujar.length > 1 && paraDibujar.length <= 6
+                    && paraDibujar.every(f => String(f.nombre || '').endsWith('(promedio)'));
+                  const modo = soloPromedios
+                    ? await copiarComparativoComoImagen({
+                        titulo: `${CANALES.find(c => c.value === filters.canal)?.label || filters.canal} · ${filters.cuotas} cuota(s)${Number(filters.descuento_pct) > 0 ? ` · Desc. ${filters.descuento_pct}%` : ''} — Comparativo de costos`,
+                        subtitulo: `Verde desde ${fmtNum(cfg.margen_verde_min_pct ?? 20, 1)}% · Amarillo desde ${fmtNum(cfg.margen_amarillo_min_pct ?? 10, 1)}%`,
+                        filas: paraDibujar,
+                        cfg,
+                        nombreArchivo: 'comparativo-costos.png',
+                      })
+                    : await copiarTablaComoImagen({
                     titulo: `${CANALES.find(c => c.value === filters.canal)?.label || filters.canal} · ${filters.cuotas} cuota(s)${Number(filters.descuento_pct) > 0 ? ` · Desc. ${filters.descuento_pct}%` : ''} — Costos consolidados`,
                     subtitulo: `${paraDibujar.length} producto(s) · Verde desde ${fmtNum(cfg.margen_verde_min_pct ?? 20, 1)}% · Amarillo desde ${fmtNum(cfg.margen_amarillo_min_pct ?? 10, 1)}%`,
                     columnas: COLUMNAS_COSTOS,
@@ -260,8 +272,8 @@ export async function renderCostosConsolidadosView() {
               render: r => `<a href="/plantillas/${r.plantilla_id}?tab=rentabilidad" data-link class="link-primary">${esc(r.nombre)}</a><div class="muted text-sm">${esc(r.plantilla_nombre || '')}${r.sku ? ` · ${esc(r.sku)}` : ''}</div>`,
             },
             { key: 'costo_neto', label: 'Costo prod. s/IVA', align: 'right', render: r => fmtMoney(r.costo_neto) },
-            { key: 'precio', label: 'Precio c/IVA', align: 'right', render: r => fmtMoney(r.precio, 'costos') },
             { key: 'precio_lista', label: 'Precio normal', align: 'right', render: r => `<span class="muted">${fmtMoney(r.precio_lista ?? r.precio, 'costos')}</span>` },
+            { key: 'precio', label: 'Precio c/IVA', align: 'right', render: r => fmtMoney(r.precio, 'costos') },
             { key: 'descuento_pct', label: 'Desc.', align: 'right', render: r => Number(r.descuento_pct || 0) > 0 ? fmtPct(r.descuento_pct, 'costos') : '<span class="muted">-</span>' },
             { key: 'iibb', label: 'IIBB', align: 'right', render: r => fmtMoney(r.iibb) },
             { key: 'comision', label: 'Comisión', align: 'right', render: r => fmtMoney(r.comision) },

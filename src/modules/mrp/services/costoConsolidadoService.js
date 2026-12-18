@@ -169,6 +169,9 @@ export class CostoConsolidadoService {
    */
   calcularConsolidado({ canal = 'web', cuotas = 6, lista_precio_id = null, plantilla_id = null, descuento_pct = 0 } = {}) {
     const descuentoPct = Math.max(0, Math.min(99, Number(descuento_pct) || 0));
+    const empresaCfg = getEmpresaConfig() || {};
+    const condicionIva = String(empresaCfg.condicion_iva || '').toLowerCase();
+    const esMonotributo = condicionIva.includes('monotributo');
     const cfg = this._resolverConfig(canal);
     const cuotasNum = Math.max(1, Number(cuotas) || 6);
     const finPctDe = (config) => {
@@ -206,7 +209,7 @@ export class CostoConsolidadoService {
       const precio = round2(precioLista * (1 - descuentoPct / 100));
       const cfgProducto = this._mergeConfigProducto(cfg, ajustesPorProducto.get(Number(p.id)) || null);
       const finPct = finPctDe(cfgProducto);
-      const grossUp = 1 + pctNum(cfgProducto.iva_deducciones_pct) / 100;
+      const grossUp = esMonotributo ? 1 : 1 + pctNum(cfgProducto.iva_deducciones_pct) / 100;
       const costoNeto = getEmpresaConfig()?.metodo_valuacion_inventario === 'promedio'
         ? (Number(p.costo_promedio || 0) > 0 ? Number(p.costo_promedio) : Number(p.costo || 0))
         : Number(p.costo || 0);
@@ -217,7 +220,7 @@ export class CostoConsolidadoService {
       const adquisicion = round2(precio * pctNum(cfgProducto.adquisicion_pct) / 100 + pctNum(cfgProducto.adquisicion_fijo));
       const envio = round2(pctNum(cfgProducto.envio_fijo) * grossUp);
       const gestion = round2(precio * pctNum(cfgProducto.gestion_pct) / 100);
-      const costoProdCiva = round2(costoNeto * (1 + alicuota / 100));
+      const costoProdCiva = esMonotributo ? round2(costoNeto) : round2(costoNeto * (1 + alicuota / 100));
       const deducciones = round2(iibb + comision + financiacion + adquisicion + envio + gestion);
       const margen = round2(precio - deducciones - costoProdCiva);
       filas.push({
@@ -251,7 +254,7 @@ export class CostoConsolidadoService {
       margen_promedio_pct: filas.length ? round2(filas.reduce((s, f) => s + f.margen_pct, 0) / filas.length) : 0,
       financiacion_pct_aplicada: finPctBase,
     };
-    return { canal: cfg.canal, cuotas: cuotasNum, descuento_pct: descuentoPct, config: cfg, resumen, filas };
+    return { canal: cfg.canal, cuotas: cuotasNum, descuento_pct: descuentoPct, monotributo: esMonotributo, config: cfg, resumen, filas };
   }
 }
 

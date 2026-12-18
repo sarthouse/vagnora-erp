@@ -191,3 +191,26 @@ test('Costos consolidados: el descuento reduce el precio cobrado y las deduccion
     function round2esperado(n) { return Number(Number(n).toFixed(2)); }
   });
 });
+
+test('Costos consolidados: como monotributista no hay gross-up de IVA en costo ni en deducciones', async () => {
+  await withIsolatedDb(async () => {
+    const { updateEmpresaConfig } = await import('../src/modules/base/services/configService.js');
+    prodSvc.createPlantilla({
+      nombre: 'Prod Monotributo', tipo: 'almacenable', udm: 'unidades', costo: 1000, precio: 5000, alicuota_iva: 21,
+    });
+    const svc = new CostoConsolidadoService();
+    const normal = svc.calcularConsolidado({ canal: 'web', cuotas: 6 });
+    assert.equal(normal.monotributo, false);
+    assert.equal(normal.filas[0].costo_civa, 1210);
+
+    updateEmpresaConfig({ condicion_iva: 'Monotributo' });
+    const mono = svc.calcularConsolidado({ canal: 'web', cuotas: 6 });
+    assert.equal(mono.monotributo, true);
+    const f = mono.filas[0];
+    assert.equal(f.costo_civa, 1000);
+    assert.equal(f.comision, 289.5); // 5000 * 5.79% sin gross-up
+    assert.equal(f.financiacion, 515); // 5000 * 10.3% sin gross-up
+    assert.equal(f.margen, round2mono(f.precio - f.iibb - f.comision - f.financiacion - f.adquisicion - f.envio - f.gestion - f.costo_civa));
+    function round2mono(n) { return Number(Number(n).toFixed(2)); }
+  });
+});
