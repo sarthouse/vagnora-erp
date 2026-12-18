@@ -1,11 +1,35 @@
 # Roadmap y Especificaciones Técnicas Pendientes — Vagnora ERP
 
 > Especificaciones accionables para las próximas implementaciones, contrastadas contra el estado real del código (`src/`, `public/`, `tests/`).
-> Lo ya completado vive en [COMPLETADOS.md](COMPLETADOS.md) (changelog de una línea por ítem); este documento conserva solo trabajo pendiente, en orden de prioridad.
+> Lo ya completado vive en [COMPLETADOS.md](COMPLETADOS.md) (changelog de una línea por ítem); este documento conserva solo trabajo pendiente.
+> La numeración de secciones se mantiene estable porque otros documentos y el código la referencian: el orden de ejecución recomendado es la tabla siguiente, no la numeración.
+> La sección 1 no es trabajo pendiente: son decisiones vigentes que conviene leer primero al implementar canales.
+
+### Orden de trabajo recomendado
+
+| Orden | Ítem | Tamaño | Depende de |
+|---|---|---:|---|
+| 1 | §8 Fase 1 (saneamiento CRM: credenciales cifradas, WhatsApp sin configurar no figura aceptado) | S | — |
+| 2 | Worker de despacho compartido (§4.1: correo, outbox de §8/§9 y webhooks) | M | Patrón del worker de `export_jobs` |
+| 3 | §11 Fase 1 (LSD consolidado, archivo bancario, F.931 exportable) | M | — |
+| 4 | §5 Fase 1 (pedidos desde Mi portal y Mis remitos) | M | — (su Fase 2 comparte el método nuevo de presupuestos con §8 Fase 2) |
+| 5 | §13 Fase 1 (buscador global desde la paleta, sin backend nuevo) | S | — |
+| 6 | §7a (accesos de usuarios) | S | —; entra en cualquier hueco |
+| 7 | §14 (reglas de mostrador del POS) y la parametrización barata de §12 | S/M | — |
+| 8 | §8 Fases 2 a 4 (pipeline serio, captura y conversación, campañas) | L | Fase 1 propia; el email entrante depende de §4.6 |
+| 9 | §10 (mensajería interna anclada a entidades) | M | `notas_internas` actual |
+| 10 | §4.2 a §4.5 (expansiones de correo) y §6 (licencias de salud y ART) | M/L | Worker compartido para los avisos de §6 |
+| 11 | §9 (mensajería externa oficial) | L | §8 Fase 1 y worker compartido |
+| 12 | §12 (rutas de stock y parametrización profunda) | XL | Tres decisiones pendientes antes de la Fase 1; partirla y adelantar la parametrización barata |
+| 13 | §15 (operación: backups, restauración y monitoreo) | M | Worker compartido para el monitoreo |
+| — | §4.6 (bandeja de entrada) | L | Solo si se pide |
+| — | §2 (homologación real) y §3 (reclutamiento) | — | §2 depende del certificado del operador; §3 es decisión de producto |
+
+> Los tamaños S/M/L/XL son estimaciones gruesas de planificación, no compromisos.
 
 
 
-## 1. Decisiones vigentes de canales
+## 1. Decisiones vigentes de canales — referencia para quien implementa (no es trabajo pendiente)
 
 - Diario **interno por defecto** en canales (fiscal solo a propósito, sabiendo que el CAE se emite después; el import saltea el gate con `validar_fiscal:false`); **predatación permitida dentro de períodos abiertos** (los cierres contables bloquean; fiscales con fecha real de emisión); conversión interno→fiscal solo en Borrador/Presupuesto (una venta interna confirmada se fiscaliza con comprobante nuevo vinculado, no renumerando); numeración interna por tabla `secuencias` y fiscal re-sincronizada contra AFIP (`FECompUltimoAutorizado`) al emitir.
 
@@ -36,7 +60,7 @@ El correo ya existe como dominio propio de la capa base (**no** como app desacti
 
 Expansiones posibles, por prioridad:
 
-1. **Reintento automático:** worker interno que procese los `mail_envios` pendientes vencidos al arrancar y periódicamente (con `runWithDatabase` por base, como los workers salientes de canales), con tope de intentos antes de marcar el envío como fallido definitivo y avisar. Hoy el reintento es manual desde la pantalla.
+1. **Worker de despacho compartido (infraestructura única):** un solo worker interno, definido acá y reutilizado por todo el sistema, que procese al arrancar y periódicamente las colas salientes pendientes —`mail_envios` vencidos con tope de intentos antes del fallido definitivo y aviso, el outbox del CRM (§8) y las entregas de mensajería externa (§9)— con `runWithDatabase` por base, como el worker de `export_jobs`. Una sola implementación y un solo monitoreo (§15); no se construye un worker por dominio. Hoy el reintento de correo y el despacho del outbox del CRM son manuales desde la pantalla.
 2. **Envíos automáticos por evento:** binding plantilla↔evento de dominio (venta confirmada al cliente, etapa terminada al taller, vencimientos AFIP/de stock) con opt-in por plantilla y variables del evento; el registro de envío es el mismo y auditable.
 3. **Campañas a segmentos:** envío a una lista de contactos (clientes/proveedores/talleres por categoría/tipo) con variables por destinatario, un registro por persona, respeto a `acepta_marketing` y progreso visible; sin tracking de aperturas.
 4. **Adjuntos generados al vuelo:** PDF de venta/compra/orden adjunto sin persistirlo antes como adjunto (buffer directo al MIME), además de los archivos ya guardados en el servidor.
@@ -77,7 +101,7 @@ Los dos documentos ya existen y ya tienen su circuito completo del lado interno:
 **Fase 2 — Pedido de presupuesto**
 
 - La misma pantalla ofrece «Pedir presupuesto» en vez de pedido directo: crea un **Presupuesto en Borrador** a nombre del contacto con los ítems explotados de la receta y los precios de la lista del cliente (`resolverPrecioLista` con su `lista_precio_id`), nunca costos internos.
-- Requiere un método nuevo en el servicio de presupuestos: el alta actual (`savePresupuestoSnapshot`) trabaja sobre la curva global activa y no sirve tal cual para un alta por contacto con líneas propias. El nuevo método reutiliza la explosión de receta existente y guarda el snapshot de ítems igual que el flujo interno.
+- Requiere un método nuevo en el servicio de presupuestos: el alta actual (`savePresupuestoSnapshot`) trabaja sobre la curva global activa y no sirve tal cual para un alta por contacto con líneas propias. El nuevo método reutiliza la explosión de receta existente y guarda el snapshot de ítems igual que el flujo interno. Es el mismo método nuevo que pide §8 Fase 2: se implementa una sola vez en el servicio de presupuestos y ambas fases quedan secuenciadas detrás de quien lo haga primero.
 - El equipo ajusta precios y confirma el presupuesto desde su pantalla actual, lo envía por el enlace portal que ya existe, el cliente aprueba online con su decisión registrada, y la conversión a pedidos es la existente desde el presupuesto aprobado.
 
 **Fase 3 — Seguimiento y comodidades**
@@ -118,12 +142,6 @@ Estado real contrastado contra el código: la licencia médica es un tipo genér
 - Aviso al empleado cuando RRHH aprueba o rechaza su solicitud (aprovecha el binding plantilla↔evento de §4 si se implementa; si no, plantilla fija de nómina).
 - Vencimientos de certificados médicos y de contratos de ART como alertas en la pantalla global de licencias.
 
-
-### Criterio de aceptación
-
-- Una conversación sobre una oportunidad muestra sus participantes y llega como tarea/notificación, sin abrir un chat aparte.
-
----
 
 ### Criterio de aceptación
 
@@ -169,7 +187,7 @@ Estado real contrastado contra el código: el CRM existe y funciona como pipelin
 
 - **Credenciales de canales cifradas de verdad:** `api_key_enc`/`api_secret_enc` hoy se guardan y viajan en claro pese al nombre; pasan a `cryptoVault` como el resto de las integraciones, con enmascarado al leer.
 - **Unificar el correo con `base-correo`:** el canal de email del CRM no pasa por plantillas, firmas, registro ni reintentos del dominio de correo; el adapter de email delega en ese servicio y el outbox del CRM queda para WhatsApp/Telegram/nota interna. Se retira el adapter de Mailchimp como «suscripción» silenciosa (no envía campañas) o se lo deja solo como alta de contacto con opt-in explícito.
-- **WhatsApp sin configurar no es éxito:** hoy sin token/phone-id devuelve un link `wa.me` y el outbox lo da por aceptado; pasa a estado incierto con el link como acción visible para el operador, nunca como envío confirmado.
+- **WhatsApp sin configurar no es éxito:** hoy sin token/phone-id devuelve un link `wa.me` y el outbox lo da por aceptado; pasa a estado incierto con el link como acción visible para el operador, nunca como envío confirmado. Es el mismo saneamiento que formaliza §9b.1: se hace una sola vez acá.
 - **Lista de espera:** `notificado` se marca solo cuando el aviso queda aceptado por el canal; si el envío falla, la fila sigue pendiente y se reintenta (hoy se marca antes de enviar).
 
 ### Fase 2 — Pipeline serio
@@ -177,7 +195,7 @@ Estado real contrastado contra el código: el CRM existe y funciona como pipelin
 - **Etapas configurables por empresa** (tabla `crm_etapas`: nombre, orden, color, probabilidad y marca de ganada/perdida) en vez del enum fijo en el modelo y el mapa de probabilidades en el servicio; la máquina de estados se genera desde esa configuración.
 - **Próxima acción por oportunidad:** fecha y texto de próximo paso, responsable obligatorio al salir de Lead, y recordatorio como tarea del sistema (la del dashboard/calendario ya existente) al vencer.
 - **Kanban con arrastre** en la pantalla de pipeline (hoy es tabla por solapas): las tarjetas se mueven entre columnas respetando la máquina de estados y pidiendo motivo solo al pasar a Perdida.
-- **Conversión a presupuesto completa:** reutiliza el servicio de presupuestos con líneas desde los productos de interés, cantidades y precios de la lista del cliente (el mismo método nuevo que pide la Fase 2 de §5), en vez del encabezado solo que crea hoy.
+- **Conversión a presupuesto completa:** reutiliza el servicio de presupuestos con líneas desde los productos de interés, cantidades y precios de la lista del cliente (el mismo método nuevo que pide la Fase 2 de §5: se implementa una sola vez y lo consumen las dos pantallas), en vez del encabezado solo que crea hoy.
 - **Anticipación de duplicados al crear el lead:** buscador de contacto existente por nombre/email/CUIT antes de crear la oportunidad, con la misma precarga que ya usa el alta de empleado.
 
 ### Fase 3 — Captura y conversación
@@ -185,7 +203,7 @@ Estado real contrastado contra el código: el CRM existe y funciona como pipelin
 - **Webhook público de leads** con token revocable (mismo patrón que el portal público): un formulario externo crea contacto + oportunidad Lead con origen estructurado (`origen_canal` enum: directo, web, Meta, referido…), deduplicando por email/CUIT.
 - **WhatsApp entrante:** webhook de Meta que registra las respuestas como interacciones entrantes en la timeline del contacto/oportunidad; la salida usa la misma conversación.
 - **Preguntas de Mercado Libre/WooCommerce** como interacciones entrantes de la oportunidad/contacto, sin pisar el módulo de mensajes de cada canal.
-- Email entrante: depende de la decisión de bandeja IMAP de §4; hasta entonces la carga manual de interacciones sigue siendo la vía.
+- Email entrante: depende de la decisión de bandeja IMAP de §4.6 (solo si se pide); §9 queda en la misma condición para sus entrantes de correo. Hasta entonces la carga manual de interacciones sigue siendo la vía.
 
 ### Fase 4 — Campañas y segmentación
 
@@ -203,7 +221,7 @@ Estado real contrastado contra el código: el CRM existe y funciona como pipelin
 
 ## 9. Correos transaccionales e integraciones de mensajería externa — [PENDIENTE]
 
-Complementa a §8 (CRM) y a §4 (Correo), y queda separado de la mensajería interna entre usuarios (§10). Hoy la mensajería saliente del CRM se despacha a mano desde la pantalla (no hay worker que procese el outbox), WhatsApp sin configurar resuelve a un link `wa.me`, y no existe mensajería entrante de ningún canal.
+Complementa a §8 (CRM) y a §4 (Correo), y queda separado de la mensajería interna entre usuarios (§10). Hoy la mensajería saliente del CRM se despacha a mano desde la pantalla (el worker compartido de §4.1 la va a procesar), WhatsApp sin configurar resuelve a un link `wa.me`, y no existe mensajería entrante de ningún canal: los entrantes de correo dependen de §4.6 y los de WhatsApp/Instagram, de §9b.2.
 
 ### 9a. Proveedores transaccionales: Brevo, SendGrid, Twilio
 
@@ -215,11 +233,11 @@ Complementa a §8 (CRM) y a §4 (Correo), y queda separado de la mensajería int
 
 El servidor corre en la red del cliente (local, LAN o VPN): no tiene por qué quedar expuesto. Las opciones reales, en orden:
 
-1. **Sin exposición (saliente puro):** links `wa.me` y envío por la API oficial con token del cliente, sin webhook entrante. La respuesta del cliente se carga a mano como interacción. Es lo que hay hoy, formalizado: el outbox deja de dar por confirmado lo que solo fue abrir un link.
+1. **Sin exposición (saliente puro):** links `wa.me` y envío por la API oficial con token del cliente, sin webhook entrante. La respuesta del cliente se carga a mano como interacción. Es lo que hay hoy, formalizado: el outbox deja de dar por confirmado lo que solo fue abrir un link (saneamiento que se implementa una sola vez en §8 Fase 1).
 2. **API oficial de Meta con webhook opt-in:** la única vía soportada con entrantes. Requiere que el cliente exponga **solo** el endpoint de webhook por HTTPS (dominio propio o túnel con URL pública, explícitamente activado en configuración), verificación `X-Hub-Signature`, plantillas aprobadas por Meta y la ventana de 24 h para texto libre. El resto del sistema sigue local. **Instagram (vía Meta)** entra por la misma vía oficial: webhook de mensajes de Instagram con la misma conversación por contacto, sin integración separada.
 3. **Descartadas por decisión:** cualquier automatización que viole los términos de servicio del proveedor (puentes no oficiales sobre WhatsApp Web, scraping, alta automática de cuentas, etc.) queda fuera de consideración, aunque sea técnicamente viable o local-first. Solo se implementan vías soportadas por cada plataforma.
 
-Piezas necesarias en cualquier modo conectado: worker de despacho del outbox (hoy manual), identidad por teléfono normalizado E.164 contra Contactos, tablas `crm_conversaciones`/`crm_mensajes` entrantes y salientes con media en `src/uploads/`, estado de conexión visible y alertas de sesión caída, y reintentos con la misma disciplina del outbox actual.
+Piezas necesarias en cualquier modo conectado: el worker de despacho compartido de §4.1 (nada de un worker propio por canal), identidad por teléfono normalizado E.164 contra Contactos, tablas `crm_conversaciones`/`crm_mensajes` entrantes y salientes con media en `src/uploads/`, estado de conexión visible y alertas de sesión caída, y reintentos con la misma disciplina del outbox actual.
 
 ### Criterio de aceptación
 
@@ -275,9 +293,9 @@ Hoy la etapa de sueldos produce por liquidación: recibo PDF legal, resumen de l
 
 ## 12. Rutas de flujo, reglas de stock push/pull y parametrización profunda — [PLANIFICADO, SIN IMPLEMENTAR]
 
-Hoy cada movimiento de mercadería se confirma de una vez: la operación nativa de stock tiene un solo recorrido, `Borrador → Confirmado`, y el stock se mueve al confirmar. El control de calidad solo existe como recepción conforme en facón, y la reposición es reactiva: al faltar en una venta se genera la compra o la producción.
+Hoy cada movimiento de mercadería se confirma de una vez: la operación nativa de stock tiene un solo recorrido, `Borrador → Confirmado`, y el stock se mueve al confirmar. El control de calidad solo existe como recepción conforme en producción tercerizada, y la reposición es reactiva: al faltar en una venta se genera la compra o la producción.
 
-La propuesta generaliza ese patrón con dos capas configurables, sin reemplazar las operaciones actuales: las rutas son la plantilla de pasos de la operación nativa misma, y las reglas deciden qué dispara la entrada de mercadería.
+La propuesta generaliza ese patrón con dos capas configurables, sin reemplazar las operaciones actuales: las rutas son la plantilla de pasos de la operación nativa misma, y las reglas deciden qué dispara la entrada de mercadería. Es el ítem más grande del roadmap: la parametrización barata asociada puede adelantarse sin esperar las rutas, y las tres decisiones pendientes de abajo se resuelven antes de la Fase 1.
 
 ### Principio rector
 
@@ -322,8 +340,8 @@ Con el mismo criterio se parametrizan reglas que hoy están fijas en el código,
 - **Conciliación bancaria:** pesos del puntaje por monto, fecha y texto, ventana de días para sugerir y umbral de auto-conciliación.
 - **Autorizaciones por monto:** umbrales por rol para confirmar y anular ventas, compras y pagos.
 - **Calidad con muestreo:** revisión total o por muestra según proveedor o producto, y tolerancia de cantidad y precio al recibir contra lo comprado.
-- **Stock:** bloquear o permitir venta sin stock por producto o canal —hoy solo el bloqueo del POS por empresa— y reserva de stock editable al presupuestar o al confirmar.
-- **Precios:** descuento máximo por rol en venta y en mostrador, y redondeo del vuelto por denominación en POS.
+- **Stock:** reserva de stock editable al presupuestar o al confirmar. (Bloquear o permitir venta sin stock por producto o canal pasó a §14, junto al POS.)
+- **Precios:** descuento máximo por rol en venta general. (El descuento máximo en mostrador y el redondeo del vuelto en POS pasaron a §14.)
 - **Tesorería:** días a fecha de cheques propios por cuenta y parámetros de recordatorios de promesas.
 - **Notificaciones:** qué eventos generan tarea o correo, con plantillas ya editables.
 - **Portal:** documentos visibles por rol de contacto y vencimiento de enlaces compartidos.
@@ -369,3 +387,36 @@ Hoy el buscador global tiene dos piezas separadas: la paleta Ctrl+K busca pantal
 
 - Con Ctrl+K, buscar el nombre de un cliente lleva a su ficha, buscar un número de factura lleva a la venta, y buscar una pantalla sigue funcionando como hoy.
 - Un usuario sin permiso de ventas no ve ventas en los resultados.
+
+---
+
+## 14. POS — reglas de mostrador pendientes — [PENDIENTE]
+
+La mejora visual del POS ya quedó implementada (tokens de diseño, bloque Último escaneado, foco y atajos visibles, feedback de escaneo): el detalle está en [COMPLETADOS.md](COMPLETADOS.md). Estos tres puntos salieron de la parametrización profunda de §12 porque tocan la misma pantalla y conviene hacerlos junto con el uso diario del mostrador:
+
+- **Descuento máximo por rol en mostrador:** tope de descuento por línea (y sobre el total) según rol o permiso fino; superarlo exige un permiso superior y el descuento aplicado queda registrado en la venta. Hoy el descuento por línea del POS es libre.
+- **Venta sin stock por producto o canal:** hoy el bloqueo es por empresa (`pos_bloquear_sin_stock`) con permiso por operación desde la pantalla. Pasa a regla por producto y canal (mostrador, venta interna, WooCommerce, Mercado Libre), con el valor de empresa como defecto cuando no hay regla propia.
+- **Redondeo del vuelto por denominación en POS:** denominación mínima de vuelto configurable por empresa (por ejemplo, sin monedas): el vuelto se redondea y la diferencia queda registrada en la sesión de caja en vez de perderse en silencio.
+
+### Criterio de aceptación
+
+- Un cajero sin el permiso de descuento máximo no puede pasar el tope en una línea del POS; quien sí lo tiene, deja el descuento registrado en la venta.
+- Un producto bloqueado para mostrador no se vende en POS ni con el permiso por operación, pero sí por el canal que su regla permite.
+- Con el redondeo activo, el vuelto ofrecido es múltiplo de la denominación configurada y el monto redondeado suma en el arqueo de la sesión.
+
+---
+
+## 15. Operación: backups, restauración y monitoreo — [PENDIENTE]
+
+Cuando suman workers y webhooks, la operación diaria necesita tres piezas que hoy no están especificadas en ninguna sección:
+
+- **Backups programados:** copia de la base de cada empresa y del directorio de uploads con retención configurable, guardada fuera del directorio de la aplicación y verificable sin abrir la base a mano.
+- **Restauración probada:** procedimiento de restauración documentado y ensayado (restaurar en una base efímera y verificar login y un documento con su PDF), listo antes de que haga falta de verdad.
+- **Monitoreo de workers y colas:** salud del worker de despacho compartido (§4.1), del worker de exportaciones y de cada cola pendiente (correo, outbox del CRM, jobs) visible en Configuración, con aviso cuando una cola supera el umbral configurado en vez de enterarse por un cliente que no recibió nada.
+- **Salud de integraciones:** último éxito y último error por canal y cuenta, para distinguir «no hay nada nuevo» de «hace días que no sincroniza».
+
+### Criterio de aceptación
+
+- Una restauración de prueba desde el último backup deja el sistema operativo con los datos del respaldo.
+- Una cola de correo vencida sin procesar se ve en la pantalla de salud sin entrar a la base a mano.
+
