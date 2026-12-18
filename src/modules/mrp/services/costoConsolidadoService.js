@@ -167,7 +167,8 @@ export class CostoConsolidadoService {
    * campos con ajuste propio cargado para ese producto en
    * `canal_costos_producto_config`, que pisan al default solo en ese producto.
    */
-  calcularConsolidado({ canal = 'web', cuotas = 6, lista_precio_id = null, plantilla_id = null } = {}) {
+  calcularConsolidado({ canal = 'web', cuotas = 6, lista_precio_id = null, plantilla_id = null, descuento_pct = 0 } = {}) {
+    const descuentoPct = Math.max(0, Math.min(99, Number(descuento_pct) || 0));
     const cfg = this._resolverConfig(canal);
     const cuotasNum = Math.max(1, Number(cuotas) || 6);
     const finPctDe = (config) => {
@@ -200,8 +201,9 @@ export class CostoConsolidadoService {
 
     const filas = [];
     for (const p of productos) {
-      const precio = precioPorProducto.get(Number(p.id)) ?? precioPorPlantilla.get(Number(p.plantilla_id)) ?? Number(p.precio || 0);
-      if (!(precio > 0)) continue;
+      const precioLista = precioPorProducto.get(Number(p.id)) ?? precioPorPlantilla.get(Number(p.plantilla_id)) ?? Number(p.precio || 0);
+      if (!(precioLista > 0)) continue;
+      const precio = round2(precioLista * (1 - descuentoPct / 100));
       const cfgProducto = this._mergeConfigProducto(cfg, ajustesPorProducto.get(Number(p.id)) || null);
       const finPct = finPctDe(cfgProducto);
       const grossUp = 1 + pctNum(cfgProducto.iva_deducciones_pct) / 100;
@@ -224,6 +226,8 @@ export class CostoConsolidadoService {
         sku: p.sku || '',
         plantilla_id: Number(p.plantilla_id),
         plantilla_nombre: p.plantilla_nombre || '',
+        descuento_pct: descuentoPct,
+        precio_lista: round2(precioLista),
         costo_neto: round2(costoNeto),
         alicuota_iva: alicuota,
         costo_civa: costoProdCiva,
@@ -247,7 +251,7 @@ export class CostoConsolidadoService {
       margen_promedio_pct: filas.length ? round2(filas.reduce((s, f) => s + f.margen_pct, 0) / filas.length) : 0,
       financiacion_pct_aplicada: finPctBase,
     };
-    return { canal: cfg.canal, cuotas: cuotasNum, config: cfg, resumen, filas };
+    return { canal: cfg.canal, cuotas: cuotasNum, descuento_pct: descuentoPct, config: cfg, resumen, filas };
   }
 }
 

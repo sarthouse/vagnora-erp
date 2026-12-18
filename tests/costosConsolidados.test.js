@@ -170,3 +170,24 @@ test('Costos consolidados: umbrales de margen por canal configurables con valida
     assert.equal(Number(data.config.margen_amarillo_min_pct), 15);
   });
 });
+
+test('Costos consolidados: el descuento reduce el precio cobrado y las deducciones se calculan sobre el neto', async () => {
+  await withIsolatedDb(async () => {
+    prodSvc.createPlantilla({
+      nombre: 'Prod Descuento', tipo: 'almacenable', udm: 'unidades', costo: 1000, precio: 5000, alicuota_iva: 21,
+    });
+    const svc = new CostoConsolidadoService();
+    const sinDesc = svc.calcularConsolidado({ canal: 'web', cuotas: 6 }).filas[0];
+    const conDesc = svc.calcularConsolidado({ canal: 'web', cuotas: 6, descuento_pct: 10 }).filas[0];
+    assert.equal(conDesc.precio_lista, 5000);
+    assert.equal(conDesc.precio, 4500);
+    assert.equal(conDesc.descuento_pct, 10);
+    assert.equal(conDesc.iibb, 135);
+    assert.equal(conDesc.comision, round2esperado(sinDesc.comision * 0.9));
+    assert.equal(conDesc.financiacion, round2esperado(sinDesc.financiacion * 0.9));
+    assert.equal(conDesc.adquisicion, round2esperado(sinDesc.adquisicion * 0.9));
+    assert.equal(conDesc.costo_civa, sinDesc.costo_civa);
+    assert.ok(conDesc.margen < sinDesc.margen);
+    function round2esperado(n) { return Number(Number(n).toFixed(2)); }
+  });
+});

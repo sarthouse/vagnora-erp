@@ -74,7 +74,7 @@ export function badgeMargenPct(pct, umbrales = {}, texto = null) {
 }
 
 const MONEY_INCLUDE_RE = /(costo|precio|price|monto|importe|saldo|tarifa|limite_credito|minimo_no_imponible|debe|haber|subtotal|total|fijo|efectivo|base)/i;
-const MONEY_EXCLUDE_RE = /(pct|porcentaje|alicuota|cantidad|stock|dias|orden|padding|punto_venta|peso|coeficiente|tipo_cambio|cotizacion|moneda|minimo_compra|min_compra|no-money)/i;
+const MONEY_EXCLUDE_RE = /(pct|porcentaje|descuento|alicuota|cantidad|stock|dias|orden|padding|punto_venta|peso|coeficiente|tipo_cambio|cotizacion|moneda|minimo_compra|min_compra|no-money)/i;
 
 function isMoneyNumberInput(el) {
   if (!el || el.tagName !== 'INPUT' || el.type !== 'number') return false;
@@ -176,6 +176,19 @@ export function fmtNum(n, dec, dominio = null) {
   const v = Number(n || 0);
   if (Number.isInteger(v)) return v.toLocaleString('es-AR');
   return v.toLocaleString('es-AR', { minimumFractionDigits: 0, maximumFractionDigits: decEfectivo });
+}
+
+export function columnaModificacion({ label = 'Última modificación' } = {}) {
+  return {
+    key: 'updated_at',
+    label,
+    render: (r) => {
+      const fecha = r?.updated_at || r?.created_at || '';
+      const autor = r?.actualizado_por_nombre || r?.autor_nombre || '';
+      if (!fecha && !autor) return '<span class="muted">-</span>';
+      return `<div>${fecha ? fmtDateTime(fecha) : '-'}</div>${autor ? `<div class="muted text-sm">${esc(autor)}</div>` : ''}`;
+    },
+  };
 }
 
 export function fmtDateAr(val) {
