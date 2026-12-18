@@ -1,6 +1,6 @@
 import { api, toast } from '../../../lib/api.js';
 import { ETAPAS_OPORTUNIDAD, MOTIVOS_PERDIDA_CRM, ESTADOS_OUTBOX_CRM } from '../../../lib/ssotConstants.js';
-import { esc, fmtMoney, fmtDate } from '../../../lib/format.js';
+import { esc, fmtMoney, fmtDate, columnaModificacion } from '../../../lib/format.js';
 import { parseMontoAr } from '../../../lib/ssotConstants.js';
 import { crmProductoInteresHtml, bindCrmProductoInteresPicker } from '../components/productoInteresPicker.js';
 import { openQuickCreateContactoModal } from '../../../lib/quickCreateModals.js';
@@ -310,6 +310,7 @@ export async function renderCrmPipelineView() {
               },
             },
             { label: 'Presupuesto', render: (r) => r.presupuesto_id ? `<a href="/presupuestos/${r.presupuesto_id}" data-link class="badge badge-ok">${esc(r.presupuesto_titulo || `#${r.presupuesto_id}`)}</a>` : '<span class="muted">-</span>' },
+            columnaModificacion(),
           ],
           actions: [
             {

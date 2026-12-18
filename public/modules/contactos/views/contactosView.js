@@ -1,6 +1,6 @@
 import { api, toast } from '../../../lib/api.js';
 import { CANALES_COMUNICACION } from '../../../lib/ssotConstants.js';
-import { esc, fmtMoney, fmtDate, formatDocumento, renderActionBtn } from '../../../lib/format.js';
+import { esc, fmtMoney, fmtDate, formatDocumento, renderActionBtn, columnaModificacion } from '../../../lib/format.js';
 import { navigate } from '../../../router.js';
 import { renderDataTable, mountViewSchema, mountFormFields, mountEntityView, showConfirmModal, showFormModal } from '../../../lib/engine/index.js';
 import { buildCuentaCorrienteMovimientos } from '../../tesoreria/print/cuentaCorrientePrint.js';
@@ -479,6 +479,7 @@ export async function renderContactosView() {
         // guarda (solo contactos sin saldo), igual que en las demás fichas de datos maestros.
         columns: [
           ...withCustomFieldColumns('contactos', contactoListColumns(), contactoCfDefs),
+          columnaModificacion(),
           {
             label: 'Acciones',
             render: c => {

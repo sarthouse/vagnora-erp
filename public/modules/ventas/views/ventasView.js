@@ -1,6 +1,6 @@
 import { api, toast } from '../../../lib/api.js';
 import { CARACTERES_DOCUMENTO, CLASES_DOCUMENTO, TIPOS_IMPUESTO, ESTADOS_OP_STOCK, TIPOS_OPERACION_STOCK } from '../../../lib/ssotConstants.js';
-import { esc, fmtMoney, renderPuntoVentaOptions, bindPuntoVentaSeq, bindNumeroPadding, bindCuentaMetodoSync, exportRowsToCSV, isDocHidden, renderDocEstadoBadges, buildArchivarBulkActions, renderActionBtn } from '../../../lib/format.js';
+import { esc, fmtMoney, renderPuntoVentaOptions, bindPuntoVentaSeq, bindNumeroPadding, bindCuentaMetodoSync, exportRowsToCSV, isDocHidden, renderDocEstadoBadges, buildArchivarBulkActions, renderActionBtn, columnaModificacion } from '../../../lib/format.js';
 import { navigate } from '../../../router.js';
 import { openPdfFromGetEndpoint } from '../../../lib/printClient.js';
 import { descargarExportacion } from '../../../lib/exportJobs.js';
@@ -211,6 +211,7 @@ export async function renderVentasView() {
             return `<strong class="${saldo > 0 ? 'text-accent' : 'text-success'}">${fmtMoney(saldo, 'ventas')}</strong>`;
           },
         },
+        columnaModificacion(),
         {
           label: 'Acciones',
           render: v => `

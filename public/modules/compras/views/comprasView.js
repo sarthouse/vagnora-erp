@@ -1,6 +1,6 @@
 import { api, toast } from '../../../lib/api.js';
 import { ESTADOS_COMPRA, ESTADOS_OP_STOCK, CLASES_DOCUMENTO, CARACTERES_DOCUMENTO, TIPOS_PLAN_CUENTA, TIPOS_IMPUESTO, TIPOS_OPERACION_STOCK } from '../../../lib/ssotConstants.js';
-import { esc, fmtMoney, badgeForEstado, renderPuntoVentaOptions, bindPuntoVentaSeq, bindNumeroPadding, bindCuentaMetodoSync, exportRowsToCSV, isDocHidden, renderDocEstadoBadges, buildArchivarBulkActions, renderActionBtn } from '../../../lib/format.js';
+import { esc, fmtMoney, badgeForEstado, renderPuntoVentaOptions, bindPuntoVentaSeq, bindNumeroPadding, bindCuentaMetodoSync, exportRowsToCSV, isDocHidden, renderDocEstadoBadges, buildArchivarBulkActions, renderActionBtn, columnaModificacion } from '../../../lib/format.js';
 import { openPdfFromGetEndpoint } from '../../../lib/printClient.js';
 import { descargarExportacion } from '../../../lib/exportJobs.js';
 import { compartirEnlacePortal } from '../../../lib/portalLink.js';
@@ -260,6 +260,7 @@ export async function renderComprasView() {
         { label: 'Total', sortKey: 'total', align: 'right', render: c => `<strong>${fmtMoney(c.total, 'compras')}</strong>` },
         { label: 'Pagado', align: 'right', render: c => fmtMoney(c.pagado, 'compras') },
         { label: 'Saldo', align: 'right', render: c => `<strong class="${c.saldo_pendiente > 0 ? 'text-accent' : 'text-success'}">${fmtMoney(c.saldo_pendiente, 'compras')}</strong>` },
+        columnaModificacion(),
         {
           label: 'Acciones',
           render: c => `
