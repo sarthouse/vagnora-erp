@@ -716,6 +716,17 @@ export async function renderRecetaDetalleView({ id }) {
             renderSpreadsheetTable(sheetHost, {
             rows: filasFiltradas,
             compact: true,
+            onRowReorder: async (ordered) => {
+              const porId = new Map(ordered.map(l => [Number(l.id), l]));
+              const reordenadas = lineas.filter(l => porId.has(Number(l.id)));
+              lineas.splice(0, lineas.length, ...reordenadas);
+              lineas.forEach((l, i) => { l.orden = (i + 1) * 10; });
+              try {
+                await api(`/api/recetas/${id}/lineas-orden`, { method: 'PUT', body: JSON.stringify({ ids: ordered.map(l => l.id).filter(Boolean) }) });
+              } catch (err) {
+                toast(err.message, true);
+              }
+            },
             selectable: true,
             exportFilename: `insumos-receta-${id}.csv`,
             bulkActions: [

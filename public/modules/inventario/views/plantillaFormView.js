@@ -223,6 +223,7 @@ export async function renderPlantillaFormView({ id } = {}) {
           </label>
         </div>
         <div id="pt-rentabilidad-table"></div>
+        <p class="muted text-sm" id="pt-rent-aclaracion">El margen se calcula sobre el precio cobrado, ya descontado: precio normal menos descuento, menos IIBB, comisión, financiación, adquisición, envío y gestión, menos el costo productivo con IVA. El costo de la columna va sin IVA y entra multiplicado por el IVA del producto.</p>
         <h3 class="config-section-title">Ajustes de esta variante</h3>
         <p class="muted text-sm">Vacío usa el parámetro por defecto del canal. Lo que cargues acá aplica solo a esta variante en este canal.</p>
         <div class="form-grid">
@@ -1291,8 +1292,8 @@ export async function renderPlantillaFormView({ id } = {}) {
                         columnas: [
                           { label: 'Variante', ancho: 190, align: 'left', texto: r => `${r.nombre || ''}${r.sku ? ` (${r.sku})` : ''}` },
                           { label: 'Costo s/IVA', key: 'costo_neto', ancho: 105, align: 'right', money: true },
-                          { label: 'Precio c/IVA', key: 'precio', ancho: 110, align: 'right', money: true },
                           { label: 'Precio normal', key: 'precio_lista', ancho: 115, align: 'right', money: true },
+                          { label: 'Precio c/IVA', key: 'precio', ancho: 110, align: 'right', money: true },
                           { label: 'Desc. %', key: 'descuento_pct', ancho: 75, align: 'right', pct: true },
                           { label: 'IIBB', key: 'iibb', ancho: 80, align: 'right', money: true },
                           { label: 'Comisión', key: 'comision', ancho: 95, align: 'right', money: true },
@@ -1317,8 +1318,8 @@ export async function renderPlantillaFormView({ id } = {}) {
               columns: [
                 { key: 'nombre', label: 'Variante', render: r => `<div>${esc(r.nombre || '-')}</div><div class="muted text-sm">${esc(r.sku || '')}</div>` },
                 { key: 'costo_neto', label: 'Costo prod. s/IVA', align: 'right', render: r => fmtMoney(r.costo_neto) },
-                { key: 'precio', label: 'Precio c/IVA', align: 'right', render: r => fmtMoney(r.precio, 'costos') },
                 { key: 'precio_lista', label: 'Precio normal', align: 'right', render: r => `<span class="muted">${fmtMoney(r.precio_lista ?? r.precio, 'costos')}</span>` },
+                { key: 'precio', label: 'Precio c/IVA', align: 'right', render: r => fmtMoney(r.precio, 'costos') },
                 { key: 'descuento_pct', label: 'Desc.', align: 'right', render: r => Number(r.descuento_pct || 0) > 0 ? fmtPct(r.descuento_pct, 'costos') : '<span class="muted">-</span>' },
                 { key: 'iibb', label: 'IIBB', align: 'right', render: r => fmtMoney(r.iibb) },
                 { key: 'comision', label: 'Comisión', align: 'right', render: r => fmtMoney(r.comision) },
@@ -1330,6 +1331,12 @@ export async function renderPlantillaFormView({ id } = {}) {
                 { key: 'margen_pct', label: 'Margen %', align: 'right', render: r => badgeMargenPct(r.margen_pct, data?.config || {}) },
               ],
             });
+            const aclaracionRent = root.querySelector('#pt-rent-aclaracion');
+            if (aclaracionRent) {
+              aclaracionRent.textContent = data?.monotributo
+                ? 'El margen se calcula sobre el precio cobrado, ya descontado, sobre valores finales: como monotributista no discriminás IVA, el costo y las deducciones van sin gross-up.'
+                : 'El margen se calcula sobre el precio cobrado, ya descontado: precio normal menos descuento, menos IIBB, comisión, financiación, adquisición, envío y gestión, menos el costo productivo con IVA. El costo de la columna va sin IVA y entra multiplicado por el IVA del producto.';
+            }
             await cargarAjustes();
           } catch (err) {
             toast(err.message, true);

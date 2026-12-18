@@ -225,7 +225,7 @@ export function getRecetaById(id) {
     .orderBy('p.nombre', 'ASC')
     .orderBy('rl.id', 'ASC')
     .all()
-    .sort((a, b) => (a.etapa_orden - b.etapa_orden) || String(a.categoria || '').localeCompare(String(b.categoria || '')) || String(a.producto_nombre || '').localeCompare(String(b.producto_nombre || '')) || (a.id - b.id));
+    .sort((a, b) => (a.etapa_orden - b.etapa_orden) || (Number(a.orden || 0) - Number(b.orden || 0)) || String(a.categoria || '').localeCompare(String(b.categoria || '')) || String(a.producto_nombre || '').localeCompare(String(b.producto_nombre || '')) || (a.id - b.id));
 
   const lineas = rawLineas.map(l => {
     const udmReceta = l.udm_receta || l.udm;
@@ -432,8 +432,10 @@ export function addRecetaLinea(recetaId, { producto_id, receta_etapa_id, etapa_i
   if (!prod) throw new Error('Producto no encontrado');
   const vars = Array.isArray(variantes) ? variantes : [];
   const emparejar = Number(emparejar_variante) ? 1 : 0;
+  const maxOrdenRow = recetaLineaRepo.query().select('orden').where('receta_id', Number(recetaId)).orderBy('orden', 'DESC').get();
   const newLineId = recetaLineaRepo.create({
     receta_id: recetaId,
+    orden: (Number(maxOrdenRow?.orden) || 0) + 10,
     producto_id: Number(producto_id),
     receta_etapa_id: receta_etapa_id ? Number(receta_etapa_id) : null,
     etapa_id: etapa_id ? Number(etapa_id) : null,
@@ -470,6 +472,21 @@ export function deleteRecetaLinea(lineId, user = null) {
   const existing = recetaLineaRepo.findById(Number(lineId));
   recetaLineaRepo.delete(lineId);
   if (existing) tocarReceta(existing.receta_id, user);
+}
+
+export function reordenarLineasReceta(recetaId, ids = [], user = null) {
+  const receta = recetaRepo.findById(Number(recetaId));
+  if (!receta) throw new Error('Receta no encontrada.');
+  const listaIds = (Array.isArray(ids) ? ids : []).map(Number).filter(Boolean);
+  const actuales = recetaLineaRepo.query().where('receta_id', Number(recetaId)).all().map(l => Number(l.id));
+  if (listaIds.length !== actuales.length || !listaIds.every(x => actuales.includes(x))) {
+    throw new Error('Los ids de líneas no coinciden con las líneas actuales de la receta.');
+  }
+  return recetaRepo.transaction(() => {
+    listaIds.forEach((lineaId, idx) => recetaLineaRepo.update(lineaId, { orden: (idx + 1) * 10 }, user || null));
+    tocarReceta(recetaId, user);
+    return true;
+  });
 }
 
 export function getActiveRecetaForPlantilla(plantillaId, productoId = null) {
