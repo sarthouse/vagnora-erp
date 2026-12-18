@@ -11,7 +11,7 @@ import {
 import { MAIL_VARIABLES, openMailComposeModal } from '../components/mailCompose.js';
 import { ESTADOS_MAIL } from '../../../lib/ssotConstants.js';
 
-const CATEGORIAS_MAIL = ['general', 'ventas', 'compras', 'cobranza', 'produccion', 'rrhh', 'otro'];
+export const CATEGORIAS_MAIL = ['general', 'ventas', 'compras', 'cobranza', 'produccion', 'rrhh', 'otro'];
 
 export async function renderMailView() {
   const root = document.getElementById('app-view');
@@ -25,75 +25,6 @@ export async function renderMailView() {
     ]);
     const aReintentar = envios.filter(e => Number(e.pendiente_reintento) === 1).length;
 
-    const abrirEditorPlantilla = (plantilla = null) => {
-      let editor = null;
-      createModal({
-        title: plantilla ? `Editar plantilla · ${plantilla.nombre}` : 'Nueva plantilla de correo',
-        size: 'lg',
-        bodyHtml: `
-          <form id="form-mail-plantilla" class="form-grid">
-            <label><span>Nombre *</span><input type="text" name="nombre" required value="${esc(plantilla?.nombre || '')}" placeholder="Ej: Bienvenida a clientes" /></label>
-            <label><span>Categoría</span>
-              <select name="categoria">
-                ${CATEGORIAS_MAIL.map(cat => `<option value="${cat}" ${(plantilla?.categoria || 'general') === cat ? 'selected' : ''}>${esc(cat)}</option>`).join('')}
-              </select>
-            </label>
-            <label class="full"><span>Asunto *</span><input type="text" name="asunto" required value="${esc(plantilla?.asunto || '')}" placeholder="Hola {{contacto.nombre}}" /></label>
-            <label><span>Firma</span>
-              <select name="firma_id">
-                <option value="">Automática (predeterminada)</option>
-                ${(firmas || []).map(f => `<option value="${f.id}" ${String(plantilla?.firma_id || '') === String(f.id) ? 'selected' : ''}>${esc(f.nombre)}${Number(f.es_default) === 1 ? ' (predeterminada)' : ''}</option>`).join('')}
-              </select>
-            </label>
-            <label><span>Activa</span><input type="checkbox" name="activo" ${Number(plantilla?.activo ?? 1) === 1 ? 'checked' : ''} /></label>
-            <div class="full">
-              <span class="muted text-sm">Cuerpo (insertá variables como {{contacto.nombre}} con el menú “Variable…”)</span>
-              <div id="mail-plantilla-editor" class="mt-sm"></div>
-            </div>
-          </form>
-        `,
-        footerHtml: `
-          <div class="actions">
-            <button type="button" class="btn" data-ve-cancel>Cancelar</button>
-            <button type="submit" form="form-mail-plantilla" class="btn btn-primary">Guardar plantilla</button>
-          </div>
-        `,
-        onMount: (el, cleanup) => {
-          editor = mountRichEditor(el.querySelector('#mail-plantilla-editor'), {
-            value: plantilla?.cuerpo_html || '',
-            placeholder: 'Escribí el cuerpo de la plantilla...',
-            variables: MAIL_VARIABLES,
-          });
-          el.querySelector('[data-ve-cancel]')?.addEventListener('click', cleanup);
-          el.querySelector('input[name="nombre"]')?.focus();
-          el.querySelector('#form-mail-plantilla')?.addEventListener('submit', async (ev) => {
-            ev.preventDefault();
-            const fd = new FormData(ev.target);
-            const payload = {
-              nombre: String(fd.get('nombre') || '').trim(),
-              categoria: String(fd.get('categoria') || 'general'),
-              asunto: String(fd.get('asunto') || '').trim(),
-              cuerpo_html: editor?.getHtml() || '',
-              firma_id: fd.get('firma_id') ? Number(fd.get('firma_id')) : null,
-              activo: fd.get('activo') ? 1 : 0,
-            };
-            try {
-              if (plantilla?.id) {
-                await api(`/api/mail/plantillas/${plantilla.id}`, { method: 'PUT', body: JSON.stringify(payload) });
-                toast('Plantilla actualizada');
-              } else {
-                await api('/api/mail/plantillas', { method: 'POST', body: JSON.stringify(payload) });
-                toast('Plantilla creada');
-              }
-              cleanup();
-              await draw();
-            } catch (err) {
-              toast(err.message, true);
-            }
-          });
-        },
-      });
-    };
 
     const abrirEditorFirma = (firma = null) => {
       let editor = null;
@@ -193,7 +124,7 @@ export async function renderMailView() {
       subtitle: 'Plantillas, firmas y registro de correos enviados a contactos por SMTP.',
       defaultTab: new URLSearchParams(window.location.search).get('tab') || undefined,
       actions: [
-        { label: '+ Nueva plantilla', onClick: () => abrirEditorPlantilla() },
+        { label: '+ Nueva plantilla', href: '/configuracion/correo/plantillas/nueva' },
         { label: '+ Nuevo correo', href: '/configuracion/correo/nuevo', primary: true },
       ],
       kpis: [
@@ -226,7 +157,7 @@ export async function renderMailView() {
                   render: (p) => `
                     <div class="actions">
                       ${renderActionBtn({ icon: 'send', title: 'Enviar con esta plantilla', attrs: { 'data-mail-send': p.id } })}
-                      ${renderActionBtn({ icon: 'edit', title: 'Editar plantilla', attrs: { 'data-mail-plantilla-edit': p.id } })}
+                      ${renderActionBtn({ icon: 'edit', title: 'Editar plantilla', href: `/configuracion/correo/plantillas/${p.id}` })}
                       ${renderActionBtn({ icon: 'delete', title: 'Eliminar plantilla', variant: 'danger', attrs: { 'data-mail-plantilla-del': p.id } })}
                     </div>
                   `,
@@ -236,11 +167,6 @@ export async function renderMailView() {
             panel.querySelectorAll('[data-mail-send]').forEach(btn => btn.addEventListener('click', (e) => {
               e.stopPropagation();
               openMailComposeModal({ plantillaId: Number(btn.dataset.mailSend) });
-            }));
-            panel.querySelectorAll('[data-mail-plantilla-edit]').forEach(btn => btn.addEventListener('click', (e) => {
-              e.stopPropagation();
-              const p = (plantillas || []).find(x => String(x.id) === btn.dataset.mailPlantillaEdit);
-              if (p) abrirEditorPlantilla(p);
             }));
             panel.querySelectorAll('[data-mail-plantilla-del]').forEach(btn => btn.addEventListener('click', async (e) => {
               e.stopPropagation();

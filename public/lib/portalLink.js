@@ -44,9 +44,19 @@ export async function compartirEnlacePortal({ entidad_tipo, entidad_id, titulo =
           const btn = e.currentTarget;
           btn.disabled = true;
           try {
+            const plantillas = await api('/api/mail/plantillas?activas=1').catch(() => []);
+            const plantillaPortal = (Array.isArray(plantillas) ? plantillas : []).find(t => t.nombre === 'Documento compartido por portal');
             await api('/api/mail/enviar', {
               method: 'POST',
-              body: JSON.stringify({
+              body: JSON.stringify(plantillaPortal ? {
+                contacto_id: Number(contacto_id),
+                plantilla_id: plantillaPortal.id,
+                variables: {
+                  titulo_documento: titulo || 'Documento',
+                  enlace: urlAbsoluta,
+                  vencimiento: String(enlace.expira_at || '').slice(0, 10),
+                },
+              } : {
                 contacto_id: Number(contacto_id),
                 asunto: `${titulo || 'Documento'} — enlace para verlo y descargarlo`,
                 cuerpo_texto: `Podés ver tu documento y descargarlo desde este enlace:\n${urlAbsoluta}\n\nEl enlace vence el ${String(enlace.expira_at || '').slice(0, 10)}.`,

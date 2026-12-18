@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
+import crypto from 'node:crypto';
 import { MODELS } from '../src/db/models.js';
 import { BaseRepository } from '../src/core/BaseRepository.js';
 import { withIsolatedDb } from './helpers/isolatedDb.js';
@@ -62,13 +63,23 @@ test('Recupero: el flujo de token sigue vigente tras subir el criterio de contra
     const resetRepo = new BaseRepository({ model: MODELS.password_resets });
     const res = await authSvc.requestPasswordReset({ identifier: 'mlopez', baseUrl: 'http://localhost:3000' });
     assert.equal(res.ok, true);
-    const tk = resetRepo.query().where('usuario_id', uid).get();
-    assert.ok(tk?.token, 'se genera el token de recupero');
+    const tkEmitido = resetRepo.query().where('usuario_id', uid).get();
+    assert.ok(tkEmitido?.token, 'se genera el token de recupero');
+    assert.match(tkEmitido.token, /^[0-9a-f]{64}$/, 'el token se guarda hasheado, nunca en claro');
 
-    assert.throws(() => authSvc.resetPasswordWithToken({ token: tk.token, password: 'abc' }), /al menos 8/);
-    authSvc.resetPasswordWithToken({ token: tk.token, password: 'Recuperada123' });
+    // El token crudo solo viaja por correo: acá se siembra su hash conocido.
+    const rawToken = 'token-prueba-recupero';
+    resetRepo.query().where('usuario_id', uid).delete();
+    resetRepo.create({
+      usuario_id: uid,
+      token: crypto.createHash('sha256').update(rawToken).digest('hex'),
+      expira_en: new Date(Date.now() + 30 * 60 * 1000).toISOString().slice(0, 19).replace('T', ' '),
+    });
+
+    assert.throws(() => authSvc.resetPasswordWithToken({ token: rawToken, password: 'abc' }), /al menos 8/);
+    authSvc.resetPasswordWithToken({ token: rawToken, password: 'Recuperada123' });
     assert.equal(sesionRepo.query().where('usuario_id', uid).count(), 0, 'el recupero tambien cierra sesiones');
-    assert.throws(() => authSvc.resetPasswordWithToken({ token: tk.token, password: 'OtraClave123' }), /utilizado/);
+    assert.throws(() => authSvc.resetPasswordWithToken({ token: rawToken, password: 'OtraClave123' }), /utilizado/);
     assert.ok(authSvc.login({ username: 'mlopez', password: 'Recuperada123' }).token);
   });
 });

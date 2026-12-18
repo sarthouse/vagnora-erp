@@ -13,6 +13,8 @@ import { encryptSecret, decryptSecret, isEncryptedSecret } from '../src/core/cry
 import { DemoSandboxService } from '../src/modules/base/services/demoSandboxService.js';
 
 import { withIsolatedDb } from './helpers/isolatedDb.js';
+import { BaseRepository } from '../src/core/BaseRepository.js';
+import { MODELS } from '../src/db/models.js';
 
 function createMockReq({ method = 'GET', url = '/', headers = {}, body = null } = {}) {
   const chunks = body !== null && body !== undefined ? [Buffer.from(JSON.stringify(body), 'utf8')] : [];
@@ -160,7 +162,7 @@ test('SMTP nativo: testConnection reporta fallo 535 ante credenciales inválidas
   });
 });
 
-test('Recupero de contraseña: usa fallback a consola cuando SMTP no está habilitado', async () => {
+test('Recupero de contraseña: sin SMTP configurado no sale por consola y responde genérico', async () => {
   await withIsolatedDb(async () => {
     authSvc.setupInitialAdmin({
       username: 'admin',
@@ -174,7 +176,7 @@ test('Recupero de contraseña: usa fallback a consola cuando SMTP no está habil
       baseUrl: 'http://localhost:3000',
     });
     assert.equal(out.ok, true);
-    assert.equal(out.sent_via, 'console');
+    assert.equal(out.sent_via, 'none');
   });
 });
 
@@ -278,4 +280,35 @@ test('DemoSandboxService: bloquea si DEMO_MODE=false, clona por sesión, reutili
   // Limpiar todas las instancias creadas por este test usando maxAgeMs = -1
   const removed = svcEnabled.cleanupExpiredDemos({ maxAgeMs: -1 });
   assert.ok(removed >= 1);
+});
+
+test('Recupero: sale por la plantilla editable y queda registrado en mail_envios', async () => {
+  await withIsolatedDb(async () => {
+    authSvc.setupInitialAdmin({
+      username: 'admin_plantilla',
+      nombre: 'Admin Plantilla',
+      email: 'admin.plantilla@vanguard.local',
+      password: 'Password123',
+    });
+    const empRepo = new BaseRepository({ model: MODELS.empresas });
+    empRepo.update(1, {
+      smtp_enabled: 1, smtp_host: '127.0.0.1', smtp_port: 59999,
+      smtp_secure: 'none', smtp_user: '', smtp_from_email: 'noreply@vanguard.local',
+    });
+
+    const out = await authSvc.requestPasswordReset({
+      identifier: 'admin.plantilla@vanguard.local',
+      baseUrl: 'http://localhost:3000',
+    });
+    assert.equal(out.sent_via, 'none', 'sin SMTP real el enlace no sale por ningún lado');
+
+    const envioRepo = new BaseRepository({ model: MODELS.mail_envios });
+    const envio = envioRepo.query().where('destinatario_email', 'admin.plantilla@vanguard.local').get();
+    assert.ok(envio, 'el intento quedó registrado');
+    assert.ok(envio.plantilla_id > 0, 'usó la plantilla de sistema');
+    assert.match(envio.asunto, /Recuperación de contraseña/);
+    assert.match(envio.cuerpo_html, /reset-password\?token=/);
+    assert.doesNotMatch(envio.cuerpo_html, /token=[A-Za-z0-9_-]{20,}/, 'el token no queda persistido en el registro');
+    assert.equal(envio.estado, 'Fallido');
+  });
 });

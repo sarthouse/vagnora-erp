@@ -134,7 +134,7 @@ export async function renderAuthView(container, onAuthSuccess) {
               <div class="sx-b7ff7c">
                 <div class="mb-sm"><img src="/favicon.svg" alt="VG" width="52" height="52" class="sx-8a9ab5" /></div>
                 <h2 class="m-0">Recuperar Contraseña</h2>
-                <p class="muted sx-0f9ed7">Ingresá tu usuario o email. El enlace se imprimirá en la consola del servidor.</p>
+                <p class="muted sx-0f9ed7">Ingresá tu usuario o email. Te enviamos un enlace para restablecer tu contraseña.</p>
               </div>
 
               ${forgotSentMsg ? `
@@ -171,8 +171,8 @@ export async function renderAuthView(container, onAuthSuccess) {
             method: 'POST',
             body: JSON.stringify({ identifier: container.querySelector('#forgot-identifier').value.trim() }),
           });
-          forgotSentMsg = res.message || 'Enlace generado en la consola del servidor.';
-          toast('Revisá la consola del servidor para abrir el enlace');
+          forgotSentMsg = res.message || 'Si la cuenta existe y está activa, enviamos el enlace de recuperación a tu correo.';
+          toast('Si la cuenta existe, te enviamos el enlace por correo.');
           draw();
         } catch (err) {
           toast(err.message, true);

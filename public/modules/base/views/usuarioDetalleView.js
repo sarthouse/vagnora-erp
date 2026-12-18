@@ -72,7 +72,7 @@ export async function renderUsuarioDetalleView({ usuarioId = null } = {}) {
     try {
       const res = await api(`/api/usuarios/${usr.id}/enviar-recupero`, { method: 'POST', body: JSON.stringify({}) });
       if (res?.sent_via === 'smtp') toast(`Enviamos el enlace de recuperación a ${usr.email || 'su correo'}`);
-      else toast('SMTP no configurado: el enlace quedó solo en la consola del servidor (no llegó al usuario).', true);
+      else toast('No se pudo enviar el recupero: el correo del servidor no está configurado o falló. Cargá una contraseña nueva desde la ficha.', true);
     } catch (err) { toast(err.message, true); }
   };
 

@@ -340,6 +340,19 @@ export function generarPasswordSegura(longitud = 16) {
   return caracteres.join('');
 }
 
+async function enviarCorreoDePlantilla({ nombrePlantilla, contactoId = null, destinatarioEmail, destinatarioNombre = '', variables = {}, user = null }) {
+  const { defaultMailService, mailPlantillaRepo } = await import('./mailService.js');
+  const plantilla = mailPlantillaRepo.query().where('nombre', nombrePlantilla).where('activo', 1).first();
+  if (!plantilla) return null;
+  return defaultMailService.enviarMail({
+    contacto_id: contactoId,
+    destinatario_email: destinatarioEmail,
+    destinatario_nombre: destinatarioNombre,
+    plantilla_id: plantilla.id,
+    variables,
+  }, user);
+}
+
 export function assertPasswordPolicy(password) {
   if (!password || String(password).length < PASSWORD_MIN_LENGTH) {
     throw new Error(`La contraseña debe tener al menos ${PASSWORD_MIN_LENGTH} caracteres`);
@@ -479,11 +492,12 @@ export async function requestPasswordReset({ identifier, baseUrl }) {
   let sentViaSmtp = false;
   if (user && user.activo) {
     const token = crypto.randomBytes(24).toString('hex');
+    const tokenHash = crypto.createHash('sha256').update(token).digest('hex');
     passwordResetRepo.query().where('usuario_id', user.id).where('usado', 0).delete();
     const expiraEn = new Date(Date.now() + 30 * 60 * 1000).toISOString().slice(0, 19).replace('T', ' ');
     passwordResetRepo.create({
       usuario_id: user.id,
-      token,
+      token: tokenHash,
       expira_en: expiraEn,
     });
 
@@ -492,40 +506,41 @@ export async function requestPasswordReset({ identifier, baseUrl }) {
     const empId = Number(defaultEmp?.id || 1);
     if (user.email && isSmtpConfigured(empId)) {
       try {
-        await sendSmtpMail({
-          to: user.email,
-          subject: 'Recuperación de contraseña · Vagnora ERP',
-          text: `Hola ${user.nombre || user.username},\n\nIngresá al siguiente enlace para restablecer tu contraseña (válido por 30 minutos):\n${resetUrl}\n`,
-          html: `<p>Hola <strong>${user.nombre || user.username}</strong>,</p><p>Ingresá al siguiente enlace para restablecer tu contraseña (válido por 30 minutos):</p><p><a href="${resetUrl}">${resetUrl}</a></p>`,
-          empresaId: empId,
+        const enviado = await enviarCorreoDePlantilla({
+          nombrePlantilla: 'Recuperación de contraseña',
+          contactoId: user.contacto_id || null,
+          destinatarioEmail: user.email,
+          destinatarioNombre: user.nombre || user.username || '',
+          variables: { enlace_recupero: resetUrl },
+          user,
         });
-        sentViaSmtp = true;
+        if (enviado) {
+          if (enviado.estado === 'Enviado') sentViaSmtp = true;
+        } else {
+          await sendSmtpMail({
+            to: user.email,
+            subject: 'Recuperación de contraseña · Vagnora ERP',
+            text: `Hola ${user.nombre || user.username},\n\nIngresá al siguiente enlace para restablecer tu contraseña (válido por 30 minutos):\n${resetUrl}\n`,
+            html: `<p>Hola <strong>${user.nombre || user.username}</strong>,</p><p>Ingresá al siguiente enlace para restablecer tu contraseña (válido por 30 minutos):</p><p><a href="${resetUrl}">${resetUrl}</a></p>`,
+            empresaId: empId,
+          });
+          sentViaSmtp = true;
+        }
       } catch (err) {
         console.warn(`[SMTP] No se pudo enviar recupero a ${user.email}: ${err.message}`);
       }
     }
 
-    if (!sentViaSmtp && ENV.NODE_ENV !== 'production') {
-      // Solo fuera de producción: el enlace visible en consola es una ayuda de
-      // desarrollo cuando el SMTP no está configurado. En producción nunca se loguea.
-      console.log('');
-      console.log('============================================================');
-      console.log(`[RECUPERACIÓN DE CONTRASEÑA] Usuario: ${user.username} (${user.nombre})`);
-      console.log(`Enlace (válido por 30 minutos): ${resetUrl}`);
-      console.log('============================================================');
-      console.log('');
+    if (!sentViaSmtp) {
+      // Nunca se loguea el enlace: un token en el log es un secreto en texto plano.
+      console.warn(`[SMTP] No se pudo enviar el recupero a ${user.email}: correo del servidor no configurado o envío fallido.`);
     }
   }
 
-  const esProduccion = ENV.NODE_ENV === 'production';
   return {
     ok: true,
-    sent_via: sentViaSmtp ? 'smtp' : (esProduccion ? 'none' : 'console'),
-    message: sentViaSmtp
-      ? 'Si la cuenta existe y está activa, enviamos el enlace de recuperación a tu correo.'
-      : (esProduccion
-        ? 'Si la cuenta existe y está activa, el enlace de recuperación se enviará cuando el correo del servidor esté configurado.'
-        : 'Si la cuenta existe y está activa, se envió el enlace de recuperación a la consola del servidor.'),
+    sent_via: sentViaSmtp ? 'smtp' : 'none',
+    message: 'Si la cuenta existe y está activa, enviamos el enlace de recuperación a tu correo.',
   };
 }
 
@@ -545,7 +560,7 @@ export function resetPasswordWithToken({ token, password }) {
 
   const row = passwordResetRepo.query()
     .select('id, usuario_id, usado, expira_en')
-    .where('token', tk)
+    .where('token', crypto.createHash('sha256').update(tk).digest('hex'))
     .get();
 
   if (!row) throw new Error('El enlace de recuperación no es válido');
@@ -747,13 +762,29 @@ export function updateUsuario(id, b) {
       const defaultEmp = listUserEmpresas(Number(id), false)[0];
       const empId = Number(defaultEmp?.id || 1);
       if (isSmtpConfigured(empId)) {
-        void sendSmtpMail({
-          to: emailFinal,
-          subject: 'Tu contraseña fue restablecida · Vagnora ERP',
-          text: `Hola ${String(b.nombre !== undefined ? b.nombre : ex.nombre || '').trim() || ex.username},\n\nUn administrador restableció la contraseña de tu usuario ${ex.username} en Vagnora ERP y se cerraron tus sesiones abiertas.\nSi no lo reconocés, contactá a tu administrador de inmediato.\n`,
-          html: `<p>Hola <strong>${escHtmlText(String(b.nombre !== undefined ? b.nombre : ex.nombre || '').trim() || ex.username)}</strong>,</p><p>Un administrador restableció la contraseña de tu usuario <strong>${escHtmlText(ex.username)}</strong> en Vagnora ERP y se cerraron tus sesiones abiertas.</p><p>Si no lo reconocés, contactá a tu administrador de inmediato.</p>`,
-          empresaId: empId,
-        }).catch((err) => console.warn(`[SMTP] No se pudo avisar el cambio de contraseña a ${emailFinal}: ${err.message}`));
+        void (async () => {
+          const nombreAfectado = String(b.nombre !== undefined ? b.nombre : ex.nombre || '').trim() || ex.username;
+          const enviado = await enviarCorreoDePlantilla({
+            nombrePlantilla: 'Contraseña restablecida',
+            contactoId: ex.contacto_id || null,
+            destinatarioEmail: emailFinal,
+            destinatarioNombre: nombreAfectado,
+            variables: {},
+            user: { id: ex.id, nombre: nombreAfectado, username: ex.username, email: emailFinal },
+          }).catch((err) => {
+            console.warn(`[SMTP] No se pudo avisar el cambio de contraseña a ${emailFinal}: ${err.message}`);
+            return undefined;
+          });
+          if (!enviado) {
+            await sendSmtpMail({
+              to: emailFinal,
+              subject: 'Tu contraseña fue restablecida · Vagnora ERP',
+              text: `Hola ${nombreAfectado},\n\nUn administrador restableció la contraseña de tu usuario ${ex.username} en Vagnora ERP y se cerraron tus sesiones abiertas.\nSi no lo reconocés, contactá a tu administrador de inmediato.\n`,
+              html: `<p>Hola <strong>${escHtmlText(nombreAfectado)}</strong>,</p><p>Un administrador restableció la contraseña de tu usuario <strong>${escHtmlText(ex.username)}</strong> en Vagnora ERP y se cerraron tus sesiones abiertas.</p><p>Si no lo reconocés, contactá a tu administrador de inmediato.</p>`,
+              empresaId: empId,
+            }).catch((err) => console.warn(`[SMTP] No se pudo avisar el cambio de contraseña a ${emailFinal}: ${err.message}`));
+          }
+        })();
       }
     }
   }

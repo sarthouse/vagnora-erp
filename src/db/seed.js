@@ -324,6 +324,35 @@ export function seedBase(db) {
     seedMissingByKey(repoFor(MODELS.impuestos_config), 'codigo', DEFAULT_IMPUESTOS);
     seedMissingByKey(repoFor(MODELS.ubicaciones), 'codigo', DEFAULT_UBICACIONES);
     seedMissingByKey(repoFor(MODELS.grupos), 'nombre', DEFAULT_GRUPOS);
+    seedMissingByKey(repoFor(MODELS.mail_plantillas), 'nombre', [
+      {
+        nombre: 'Recuperación de contraseña',
+        categoria: 'cuenta',
+        asunto: 'Recuperación de contraseña · Vagnora ERP',
+        cuerpo_html: '<p>Hola <strong>{{usuario.nombre}}</strong>,</p><p>Ingresá al siguiente enlace para restablecer tu contraseña (válido por 30 minutos):</p><p><a href="{{enlace_recupero}}">{{enlace_recupero}}</a></p>',
+        cuerpo_texto: 'Hola {{usuario.nombre}},\n\nIngresá al siguiente enlace para restablecer tu contraseña (válido por 30 minutos):\n{{enlace_recupero}}\n',
+        variables_json: JSON.stringify(['usuario.nombre', 'enlace_recupero']),
+        activo: 1,
+      },
+      {
+        nombre: 'Contraseña restablecida',
+        categoria: 'cuenta',
+        asunto: 'Tu contraseña fue restablecida · Vagnora ERP',
+        cuerpo_html: '<p>Hola <strong>{{usuario.nombre}}</strong>,</p><p>Un administrador restableció la contraseña de tu usuario <strong>{{usuario.username}}</strong> en Vagnora ERP y se cerraron tus sesiones abiertas.</p><p>Si no lo reconocés, contactá a tu administrador de inmediato.</p>',
+        cuerpo_texto: 'Hola {{usuario.nombre}},\n\nUn administrador restableció la contraseña de tu usuario {{usuario.username}} en Vagnora ERP y se cerraron tus sesiones abiertas.\nSi no lo reconocés, contactá a tu administrador de inmediato.\n',
+        variables_json: JSON.stringify(['usuario.nombre', 'usuario.username']),
+        activo: 1,
+      },
+      {
+        nombre: 'Documento compartido por portal',
+        categoria: 'portal',
+        asunto: 'Tu documento — {{titulo_documento}}',
+        cuerpo_html: '<p>Podés ver y descargar tu documento desde el siguiente enlace:</p><p><a href="{{enlace}}">{{enlace}}</a></p><p>El enlace vence el {{vencimiento}}.</p>',
+        cuerpo_texto: 'Podés ver y descargar tu documento desde el siguiente enlace:\n{{enlace}}\n\nEl enlace vence el {{vencimiento}}.\n',
+        variables_json: JSON.stringify(['titulo_documento', 'enlace', 'vencimiento']),
+        activo: 1,
+      },
+    ]);
     seedMissingByKey(repoFor(MODELS.nomina_conceptos), 'codigo_interno', DEFAULT_NOMINA_CONCEPTOS);
 
     // 2. Tablas con FKs a las anteriores

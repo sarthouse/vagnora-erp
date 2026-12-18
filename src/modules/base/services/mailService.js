@@ -110,6 +110,7 @@ export class MailService {
       },
       usuario: {
         nombre: user?.nombre || user?.username || '',
+        username: user?.username || '',
         email: user?.email || '',
       },
       fecha: hoy.toLocaleDateString('es-AR'),
@@ -377,6 +378,19 @@ export class MailService {
     return this.envios.findById(Number(id));
   }
 
+  /** Los enlaces con token (recupero, portal) no quedan persistidos en el registro. */
+  _redactarTokensEnRegistro(id, user = null) {
+    const row = this.envios.findById(Number(id));
+    if (!row) return;
+    const patch = {};
+    for (const campo of ['asunto', 'cuerpo_html', 'cuerpo_texto']) {
+      const valor = String(row[campo] || '');
+      const redactado = valor.replace(/(token=)[^&\s"'<]+/gi, '$1…');
+      if (redactado !== valor) patch[campo] = redactado;
+    }
+    if (Object.keys(patch).length) this._actualizarEnvio(Number(id), patch, user);
+  }
+
   async _intentarEnvio(registro, attachments = [], user = null) {
     const intentos = Number(registro.intentos || 0) + 1;
     const ahora = new Date().toISOString();
@@ -582,6 +596,7 @@ export class MailService {
       throw err;
     }
     const envio = await this._intentarEnvio(actualizado, attachments, user);
+    this._redactarTokensEnRegistro(actualizado.id, user);
     return {
       id: envio?.id || null,
       estado: 'Enviado',
@@ -695,13 +710,21 @@ export class MailService {
     }
 
     const attachments = this._cargarBuffersAdjuntos(specs);
-    const envio = await this._intentarEnvio(registro, attachments, user);
+    let envio;
+    try {
+      envio = await this._intentarEnvio(registro, attachments, user);
+    } catch (err) {
+      this._redactarTokensEnRegistro(registro.id, user);
+      throw err;
+    }
+    this._redactarTokensEnRegistro(registro.id, user);
+    const envioFinal = this.envios.findById(registro.id) || envio;
     return {
-      id: envio?.id || null,
+      id: envioFinal?.id || null,
       estado: 'Enviado',
       destinatario_email: destinatarioEmail,
-      respuesta_smtp: envio?.respuesta_smtp || '',
-      envio,
+      respuesta_smtp: envioFinal?.respuesta_smtp || envio?.respuesta_smtp || '',
+      envio: envioFinal,
     };
   }
 

@@ -8,6 +8,7 @@ import { renderAppsConfigView } from './views/appsView.js';
 import { renderImportacionView } from './views/importacionView.js';
 import { renderIntegracionesView } from './views/integracionesView.js';
 import { renderMailView } from './views/mailView.js';
+import { renderMailPlantillaDetalleView } from './views/mailPlantillaDetalleView.js';
 import { renderMailComposeView } from './views/mailComposeView.js';
 import { renderMiPortalView, renderMiDatosView, renderMiTareaView } from './views/miPortalView.js';
 import { renderPortalPublicView } from './views/portalPublicView.js';
@@ -32,6 +33,8 @@ export function registerBaseFrontend(registry, addRoute) {
   addRoute('/sistema/integraciones', () => renderIntegracionesView(), 'sistema.config');
   addRoute('/configuracion/correo/nuevo', () => renderMailComposeView(), 'sistema.mail');
   addRoute('/configuracion/correo/borrador/:id', (c, { id }) => renderMailComposeView({ borradorId: id }), 'sistema.mail');
+  addRoute('/configuracion/correo/plantillas/nueva', () => renderMailPlantillaDetalleView({}), 'sistema.mail');
+  addRoute('/configuracion/correo/plantillas/:id', (c, { id }) => renderMailPlantillaDetalleView({ plantillaId: id }), 'sistema.mail');
   addRoute('/configuracion/correo', () => renderMailView(), 'sistema.mail');
   addRoute('/portal/:token', (c, { token }) => renderPortalPublicView(c || document.getElementById('app-view'), token));
   addRoute('/mi-portal', () => renderMiPortalView(), 'portal.acceder');
