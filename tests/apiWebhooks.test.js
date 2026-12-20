@@ -8,7 +8,10 @@ import { BaseRepository } from '../src/core/BaseRepository.js';
 import { handleApi } from '../src/routes/api.js';
 import { ApiKeyService, authenticateApiKeyRequest, createApiKey } from '../src/modules/base/services/apiKeyService.js';
 import { WebhookService, signWebhookPayload, validateWebhookUrl } from '../src/modules/base/services/webhookService.js';
-import { buildOpenApiSpec, getIntegracionesDocs } from '../src/modules/base/services/apiDocsService.js';
+import { buildOpenApiSpec, getIntegracionesDocs, WEBHOOK_EVENTS } from '../src/modules/base/services/apiDocsService.js';
+import { ENV } from '../src/config/env.js';
+import { handlePublicPortalRoutes } from '../src/modules/base/routes/portalRoutes.js';
+import { handlePublicMetaWhatsAppWebhookRoutes } from '../src/modules/crm/routes/metaWebhookRoutes.js';
 import { registerDomainSubscribers } from '../src/modules/domainEvents.js';
 import { domainBus } from '../src/core/eventBus.js';
 
@@ -92,6 +95,9 @@ test('ApiKeyService: creación, anti-escalación, rotación, whitelist IP, expir
     }));
     assert.equal(rl.ok, false);
     assert.equal(rl.status, 429);
+    assert.ok(Number(rl.headers['Retry-After']) > 0, '429 incluye Retry-After');
+    assert.equal(rl.headers['X-RateLimit-Limit'], '2');
+    assert.equal(rl.headers['X-RateLimit-Remaining'], '0');
 
     // Rotación invalida token previo
     const rotated = svc.rotateApiKey(created.id, adminUser);
@@ -423,4 +429,82 @@ test('Documentacion API: parametros de filtro por estado y fechas en listados v1
   assert.ok(nombres('/api/v1/ordenes').includes('desde'));
   assert.ok(nombres('/api/v1/proyectos').includes('responsable_id'));
   assert.equal(spec.servers[0].url, 'https://erp.ejemplo.com');
+});
+
+test('ApiKeyService: X-Forwarded-For falsificado no evade la whitelist sin TRUST_PROXY', async () => {
+  await withIsolatedDb(async () => {
+    const svc = new ApiKeyService({ apiKeyRepo: new BaseRepository({ model: MODELS.api_keys }) });
+    const adminUser = { id: 1, es_admin: true, permisos: ['*'] };
+    const creada = svc.createApiKey({
+      nombre: 'Whitelist XFF', permisos: ['ventas.ver'], rate_limit_rpm: 100, ip_whitelist: '10.0.0.5',
+    }, adminUser);
+    const previo = ENV.TRUST_PROXY;
+    const intentoSpoof = () => svc.authenticateRequest(makeMockReq({
+      headers: { authorization: `Bearer ${creada.token}`, 'x-forwarded-for': '10.0.0.5' },
+      remoteAddress: '192.168.1.99',
+    }));
+    try {
+      ENV.TRUST_PROXY = false;
+      const sinProxy = intentoSpoof();
+      assert.equal(sinProxy.status, 403, 'sin TRUST_PROXY se usa la IP real de la conexión');
+      ENV.TRUST_PROXY = true;
+      const conProxy = intentoSpoof();
+      assert.equal(conProxy.ok, true, 'con TRUST_PROXY=true se honra el primer X-Forwarded-For');
+    } finally {
+      ENV.TRUST_PROXY = previo;
+    }
+  });
+});
+
+test('Webhooks: WEBHOOK_EVENTS acepta suscripcion.ciclo_generado, afip.error_emision y mp.pago_en_revision', async () => {
+  await withIsolatedDb(async () => {
+    for (const ev of ['suscripcion.ciclo_generado', 'afip.error_emision', 'mp.pago_en_revision']) {
+      assert.ok(WEBHOOK_EVENTS.some((e) => e.id === ev), `evento documentado: ${ev}`);
+    }
+    const whSvc = new WebhookService({
+      webhookRepo: new BaseRepository({ model: MODELS.webhooks }),
+      deliveryRepo: new BaseRepository({ model: MODELS.webhook_deliveries }),
+      fetchFn: async () => ({ ok: true, status: 200, text: async () => 'ok' }),
+    });
+    const creado = whSvc.createWebhook({
+      nombre: 'Eventos nuevos',
+      url: 'https://hooks.ejemplo.com/nuevos',
+      eventos: ['suscripcion.ciclo_generado', 'afip.error_emision', 'mp.pago_en_revision'],
+    });
+    assert.deepEqual(creado.webhook.eventos, ['suscripcion.ciclo_generado', 'afip.error_emision', 'mp.pago_en_revision']);
+    const docs = getIntegracionesDocs();
+    assert.ok(docs.webhookEvents.some((e) => e.id === 'suscripcion.ciclo_generado'));
+  });
+});
+
+test('Portal público y webhook Meta: rate-limit por IP devuelve 429 al superar el tope', async () => {
+  await withIsolatedDb(async () => {
+    // Portal público GET: 60/min por IP.
+    const ipPortal = '203.0.113.7';
+    let ultimoStatus = 0;
+    for (let i = 0; i < 61; i++) {
+      const res = makeMockRes();
+      await handlePublicPortalRoutes(makeMockReq({
+        method: 'GET', url: '/api/portal/public/token-inexistente', remoteAddress: ipPortal,
+      }), res, '/api/portal/public/token-inexistente', null);
+      ultimoStatus = res.status;
+      if (i === 60) assert.ok(Number(res.headers['Retry-After']) > 0);
+    }
+    assert.equal(ultimoStatus, 429, 'la 61ª lectura en el minuto se corta con 429');
+
+    // Webhook Meta: 120/min por IP (antes de verificar firma/challenge).
+    const ipMeta = '203.0.113.9';
+    let ultimoMeta = 0;
+    for (let i = 0; i < 121; i++) {
+      const res = makeMockRes();
+      const handled = await handlePublicMetaWhatsAppWebhookRoutes(makeMockReq({
+        method: 'GET',
+        url: '/api/webhooks/meta/whatsapp?hub.mode=subscribe&hub.verify_token=x&hub.challenge=abc',
+        remoteAddress: ipMeta,
+      }), res, '/api/webhooks/meta/whatsapp');
+      assert.equal(handled, true);
+      ultimoMeta = res.status;
+    }
+    assert.equal(ultimoMeta, 429, 'la 121ª request en el minuto se corta con 429');
+  });
 });

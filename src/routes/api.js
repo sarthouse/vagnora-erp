@@ -90,7 +90,10 @@ export async function handleApi(req, res, pathname) {
   if (!user) {
     const apiAuth = authenticateApiKeyRequest(req);
     if (apiAuth) {
-      if (!apiAuth.ok) return json(res, apiAuth.status, { error: apiAuth.error });
+      if (!apiAuth.ok) {
+        for (const [k, v] of Object.entries(apiAuth.headers || {})) res.setHeader(k, v);
+        return json(res, apiAuth.status, { error: apiAuth.error });
+      }
       user = apiAuth.user;
     }
   }

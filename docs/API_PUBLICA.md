@@ -1,0 +1,129 @@
+# API pública REST & webhooks — Guía para integradores
+
+> Comportamiento real del código (`src/routes/api.js`, `apiKeyService.js`,
+> `webhookService.js`, `apiDocsService.js`). La referencia viva está en
+> `GET /api/docs/openapi.json` y en la UI: **Configuración → Integraciones →
+> «Abrir documentación API»** (`/sistema/integraciones/docs`).
+
+## Autenticación con API Keys
+
+- Formato del token: `vg_live_` + 48 caracteres hex. Se crea desde
+  **Integraciones → Claves de acceso** (solo administradores, con confirmación
+  de contraseña) y se muestra **una sola vez**: en el servidor solo queda su
+  hash SHA-256. Si se pierde, hay que rotarlo (el token anterior deja de
+  funcionar al instante).
+- Header en cada request: `Authorization: Bearer vg_live_TU_TOKEN`
+  (también se acepta el prefijo legado `vng_live_`).
+- **Scopes = permisos**: la clave opera solo con los permisos tildados al
+  crearla (módulos como `ventas.ver`, `ventas.editar`, `tesoreria.cobrar`,
+  etc.). Sin el permiso del endpoint, la API responde `403` aunque el token
+  sea válido. Un usuario no administrador no puede emitir claves con más
+  permisos que los propios; el permiso total `*` requiere administrador.
+- **Aislamiento por empresa**: la clave queda ligada a la empresa activa al
+  crearla y opera únicamente sobre esa empresa.
+- **Expiración**: opcional. Sin fecha cargada, la clave no vence hasta
+  desactivarla, eliminarla o rotarla (`401` al vencer).
+- **Whitelist de IP**: opcional, lista separada por comas. Detrás de un
+  proxy de confianza hay que habilitar `TRUST_PROXY=true` en el servidor
+  para que `X-Forwarded-For` cuente; sin ese flag la IP real es la de la
+  conexión.
+- **Rutas bloqueadas para API Keys** (403 siempre, aunque el token tenga el
+  permiso): `/api/usuarios*`, `/api/grupos*`, `/api/permisos*`,
+  `/api/databases*`, `/api/api-keys*`, `/api/webhooks*`, `/api/modules*`,
+  `/api/afip/generar-keys`, `/api/afip/subir-crt`, `/api/afip/entorno`.
+- `/api/v1/*` es la superficie versionada recomendada; es un alias de
+  `/api/*` que además devuelve los booleanos como `true/false` nativos.
+
+## Paginación
+
+Los listados paginados responden siempre:
+
+```json
+{ "items": [ /* ... */ ], "total": 123, "page": 1, "pageSize": 25 }
+```
+
+Query params: `page` (desde 1), `pageSize` (máx. 500), `search`, `sortBy`
+(`fecha`, `numero`, `total`, `estado`, `id`, nombre del contacto según el
+recurso), `sortDir` (`ASC`/`DESC`) y los filtros propios de cada recurso
+(`estado`, `desde`, `hasta`, `contacto_id`, `clase`, `es_cliente`, …).
+El detalle de cada endpoint está en el OpenAPI vivo.
+
+## Errores
+
+Todos los errores responden `{ "error": "<mensaje>" }`:
+
+| Código | Significado | Causas típicas |
+|---|---|---|
+| `401` | Clave inválida o ausente | Token incorrecto/inexistente, clave expirada |
+| `403` | Sin permiso o clave bloqueada | Falta el permiso del endpoint, clave desactivada, IP fuera de la whitelist, usuario asociado deshabilitado, ruta administrativa |
+| `429` | Rate limit por clave excedido | Incluye headers `Retry-After` (segundos) y `X-RateLimit-Limit` / `X-RateLimit-Remaining: 0` |
+| `400` | Request inválida | Validaciones del dominio (mensaje en `error`) |
+| `404` | Recurso o endpoint no encontrado | — |
+
+Cada clave tiene su propio límite `rate_limit_rpm` (default 120, máx. 5000),
+configurable al crearla o editarla.
+
+## Webhooks salientes
+
+Se configuran en **Integraciones → Avisos automáticos**. Cada webhook
+genérico recibe un `POST` JSON por evento suscripto, con el sobre:
+
+```json
+{
+  "id": "<uuid del evento>",
+  "event": "venta.confirmada",
+  "timestamp": "2026-12-20T13:00:00.000Z",
+  "empresa_id": 1,
+  "data": { /* payload del hecho de negocio */ }
+}
+```
+
+**Headers de cada entrega:**
+
+| Header | Contenido |
+|---|---|
+| `X-Vagnora-Event` | Nombre del evento |
+| `X-Vagnora-Delivery` | UUID de la entrega |
+| `X-Vagnora-Signature` | `t=<unix_ts>,v1=<hmac_sha256_hex>` |
+| `Content-Type` | `application/json` |
+
+**Verificación de la firma (Node/JS):**
+
+```js
+import crypto from 'node:crypto';
+
+const parts = Object.fromEntries(sigHeader.split(',').map(p => p.split('=')));
+const firmado = `${parts.t}.${rawBody}`; // rawBody = body exacto recibido, sin parsear
+const expected = crypto.createHmac('sha256', SECRET).update(firmado, 'utf8').digest('hex');
+const valid = crypto.timingSafeEqual(Buffer.from(parts.v1), Buffer.from(expected));
+```
+
+El secreto se muestra una sola vez al crear/rotar el webhook.
+
+**Reintentos y timeout:** ante respuesta no-2xx o error de red, reintenta
+con backoff exponencial `60s · 2^(intento-1)` hasta `max_reintentos`
+(default 5, máx. 10) y luego marca la entrega como `fallida` (queda visible
+en el historial del webhook, con reintento manual). El timeout por entrega
+es configurable entre 1 s y 30 s (default 8 s). No se siguen redirects.
+
+**Eventos disponibles** (mismo catálogo que `GET /api/integraciones/docs`):
+`venta.confirmada`, `venta.entregada`, `venta.anulada`,
+`venta.abastecimiento_produccion`, `venta.facturada`, `cobro.creado`,
+`cobro.anulado`, `pago.creado`, `pago.confirmado`, `compra.confirmada`,
+`compra.anulada`, `orden_compra.enviada`, `operacion_stock.confirmada`,
+`entrega_venta.confirmada`, `entrega_venta.anulada`, `caja.cerrada`,
+`crm.oportunidad_ganada`, `nomina.confirmada`, `nomina.anulada`,
+`licencia.solicitada`, `contrato.facturar`, `proyecto.facturar_horas`,
+`orden.etapa_terminada`, `orden.etapa_completada`, `orden.completada`,
+`presupuesto.decision`, `suscripcion.ciclo_generado`, `afip.error_emision`,
+`mp.pago_en_revision` y `webhook.test` (ping de prueba). También existe el
+tipo Slack, con payload `{ text }` y canal opcional.
+
+## Referencia viva
+
+- OpenAPI 3: `GET /api/docs/openapi.json` (con sesión o API Key con permiso
+  `sistema.config`).
+- Resumen para integraciones: `GET /api/integraciones/docs` (endpoints,
+  eventos, permisos y esquema de firma).
+- UI: `/sistema/integraciones/docs` — buscador de endpoints, snippets
+  copiables (curl/Python/Node/PHP) y guía de autenticación.

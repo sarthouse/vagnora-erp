@@ -26,7 +26,7 @@ function renderOneTimeSecretModal(title, label, secretVal) {
     `,
     footerHtml: `
       <button type="button" class="btn btn-primary" id="btn-copy-secret">Copiar</button>
-      <button type="button" class="btn secondary" data-close-modal>Cerrar</button>
+      <button type="button" class="btn btn-secondary" data-close-modal>Cerrar</button>
     `,
     onMount: (modal) => {
       modal.querySelector('#inp-one-time-secret')?.select();
@@ -691,7 +691,11 @@ export async function renderApiDocsView() {
   if (!root) return;
   activeTab = 'keys';
   root.innerHTML = '<div class="card"><p class="muted">Cargando documentación…</p></div>';
-  const docs = await api('/api/integraciones/docs').catch(() => ({ endpoints: [], webhookEvents: [], permissions: [], openapi: { paths: {}, components: { schemas: {} } } }));
+  const docsResultado = await api('/api/integraciones/docs')
+    .then((data) => ({ data, errorCarga: false }))
+    .catch(() => ({ data: { endpoints: [], webhookEvents: [], permissions: [], openapi: { paths: {}, components: { schemas: {} } } }, errorCarga: true }));
+  const docs = docsResultado.data;
+  const docsError = docsResultado.errorCarga;
   const baseUrl = String(docs.openapi?.servers?.[0]?.url || window.location.origin).replace(/\/+$/, '');
   const endpoints = (docs.endpoints || []).filter(ep => String(ep.path || '').startsWith('/api/v1/'));
   const paths = docs.openapi?.paths || {};
@@ -807,6 +811,7 @@ export async function renderApiDocsView() {
     subtitle: 'Endpoints REST versionados (/api/v1/*) generados desde las rutas reales del servidor.',
     breadcrumb: { label: 'Volver a Integraciones', href: '/sistema/integraciones' },
     bodyHtml: `
+    ${docsError ? '<div class="card mb-md"><p class="muted">No se pudo cargar la documentación de la API. Reintentá en unos segundos.</p></div>' : ''}
     <div class="api-docs-page">
       <nav class="api-docs-nav" aria-label="Secciones de la documentación">
         <button type="button" class="api-docs-nav-link is-active" data-api-anchor="api-docs-endpoints">Endpoints</button>

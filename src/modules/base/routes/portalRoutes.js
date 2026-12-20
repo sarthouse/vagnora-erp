@@ -1,9 +1,18 @@
 import fs from 'node:fs';
-import { createRouter, orNotFound, sendPdf } from '../../../routes/http.js';
+import { createRouter, json, orNotFound, sendPdf } from '../../../routes/http.js';
 import { getCurrentDbName } from '../../../db.js';
 import { defaultPortalService } from '../services/portalService.js';
 import * as authSvc from '../services/authService.js';
-import { getClientIp } from '../../../middlewares/security.js';
+import { getClientIp, checkRateLimit } from '../../../middlewares/security.js';
+
+/** Rate-limit por IP del portal público: devuelve true si ya respondió 429. */
+function limitarPortalPublico(req, res, scope, max, windowMs) {
+  const rl = checkRateLimit(req, scope, { max, windowMs });
+  if (rl.allowed) return false;
+  res.setHeader('Retry-After', String(rl.retryAfterSec));
+  json(res, 429, { error: `Demasiadas solicitudes. Probá en ${rl.retryAfterSec}s.` });
+  return true;
+}
 
 function assertPermisoEntidad(user, tipo) {
   const def = defaultPortalService.defEntidad(tipo);
@@ -96,19 +105,30 @@ export const handlePortalAuthRoutes = portalAuthRouter.handler();
 export const handlePortalRoutes = portalRouter.handler();
 
 export const portalPublicRouter = createRouter()
-  .get('/api/portal/public/:token', ({ params }) => defaultPortalService.getPublico(params.token, { dbName: getCurrentDbName() }))
-  .post('/api/portal/public/:token/aviso', ({ params, body, req }) => defaultPortalService.avisarTaller(params.token, body || {}, {
-    ip: getClientIp(req),
-  }), { status: 200 })
-  .post('/api/portal/public/:token/decision', ({ params, body, req }) => defaultPortalService.decidir(params.token, body || {}, {
-    ip: getClientIp(req),
-    user_agent: String(req.headers['user-agent'] || '').slice(0, 240),
-  }), { status: 200 })
-  .get('/api/portal/public/:token/pdf/:tipo/:docId', async ({ params, res }) => {
+  .get('/api/portal/public/:token', ({ params, req, res }) => {
+    if (limitarPortalPublico(req, res, 'portal-public-lectura', 60, 60 * 1000)) return;
+    return defaultPortalService.getPublico(params.token, { dbName: getCurrentDbName() });
+  })
+  .post('/api/portal/public/:token/aviso', ({ params, body, req, res }) => {
+    if (limitarPortalPublico(req, res, 'portal-public-escritura', 20, 10 * 60 * 1000)) return;
+    return defaultPortalService.avisarTaller(params.token, body || {}, {
+      ip: getClientIp(req),
+    });
+  }, { status: 200 })
+  .post('/api/portal/public/:token/decision', ({ params, body, req, res }) => {
+    if (limitarPortalPublico(req, res, 'portal-public-escritura', 20, 10 * 60 * 1000)) return;
+    return defaultPortalService.decidir(params.token, body || {}, {
+      ip: getClientIp(req),
+      user_agent: String(req.headers['user-agent'] || '').slice(0, 240),
+    });
+  }, { status: 200 })
+  .get('/api/portal/public/:token/pdf/:tipo/:docId', async ({ params, req, res }) => {
+    if (limitarPortalPublico(req, res, 'portal-public-lectura', 60, 60 * 1000)) return;
     const { buffer, filename } = await defaultPortalService.generarPdfDocumentoPorToken(params.token, params.tipo, params.docId);
     return sendPdf(res, buffer, filename);
   })
-  .get('/api/portal/public/:token/pdf', async ({ params, res }) => {
+  .get('/api/portal/public/:token/pdf', async ({ params, req, res }) => {
+    if (limitarPortalPublico(req, res, 'portal-public-lectura', 60, 60 * 1000)) return;
     const { buffer, filename } = await defaultPortalService.generarPdfPorToken(params.token);
     return sendPdf(res, buffer, filename);
   });

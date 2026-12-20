@@ -3,6 +3,7 @@ import { BaseRepository } from '../../../core/BaseRepository.js';
 import { MODELS } from '../../../db/models.js';
 import { runWithEmpresa } from '../../../core/empresaContext.js';
 import { ALL_PERMISSIONS, hasPermission } from './authService.js';
+import { getClientIp as getClientIpReal } from '../../../middlewares/security.js';
 
 const ALL_PERM_SET = new Set(ALL_PERMISSIONS.map(p => (typeof p === 'string' ? p : p.key)));
 
@@ -10,10 +11,11 @@ function sha256Hex(val) {
   return crypto.createHash('sha256').update(String(val || ''), 'utf8').digest('hex');
 }
 
+// Reutiliza el helper de security.js: X-Forwarded-For solo se honra con
+// TRUST_PROXY=true (sin flag, la whitelist no se puede evadir falsificando
+// el header).
 function getClientIp(req) {
-  const fwd = String(req?.headers?.['x-forwarded-for'] || '').split(',')[0].trim();
-  const raw = fwd || req?.socket?.remoteAddress || '';
-  return raw.replace(/^::ffff:/, '');
+  return String(getClientIpReal(req || {}) || '').replace(/^::ffff:/, '');
 }
 
 function parseJsonArray(raw, fallback = []) {
@@ -194,9 +196,9 @@ export class ApiKeyService {
     bucket.count += 1;
     if (bucket.count > rpm) {
       const retryAfterSec = Math.max(1, Math.ceil((bucket.start + windowMs - now) / 1000));
-      return { allowed: false, retryAfterSec };
+      return { allowed: false, retryAfterSec, limit: rpm, remaining: 0 };
     }
-    return { allowed: true };
+    return { allowed: true, limit: rpm, remaining: Math.max(0, rpm - bucket.count) };
   }
 
   authenticateRequest(req) {
@@ -229,7 +231,16 @@ export class ApiKeyService {
 
     const rl = this._checkKeyRateLimit(row.id, Number(row.rate_limit_rpm) || 120);
     if (!rl.allowed) {
-      return { ok: false, status: 429, error: `Rate limit excedido. Reintentá en ${rl.retryAfterSec}s.` };
+      return {
+        ok: false,
+        status: 429,
+        error: `Rate limit excedido. Reintentá en ${rl.retryAfterSec}s.`,
+        headers: {
+          'Retry-After': String(rl.retryAfterSec),
+          'X-RateLimit-Limit': String(rl.limit ?? (Number(row.rate_limit_rpm) || 120)),
+          'X-RateLimit-Remaining': String(rl.remaining ?? 0),
+        },
+      };
     }
 
     try {

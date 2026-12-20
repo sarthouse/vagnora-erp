@@ -2,6 +2,7 @@ import { parseBinaryBody } from '../../../routes/http.js';
 import { runWithEmpresa } from '../../../core/empresaContext.js';
 import { createLogger } from '../../../core/logger.js';
 import { defaultMetaWhatsAppWebhookService } from '../services/metaWhatsAppWebhookService.js';
+import { checkRateLimit } from '../../../middlewares/security.js';
 
 const log = createLogger('whatsapp-webhook');
 const svc = defaultMetaWhatsAppWebhookService;
@@ -19,6 +20,14 @@ function responderJson(res, status, data) {
  */
 export async function handlePublicMetaWhatsAppWebhookRoutes(req, res, pathname) {
   if (pathname !== '/api/webhooks/meta/whatsapp') return false;
+
+  // Límite por IP antes de procesar (la firma HMAC sigue verificándose adentro).
+  const rl = checkRateLimit(req, 'meta-webhook', { max: 120, windowMs: 60 * 1000 });
+  if (!rl.allowed) {
+    res.setHeader('Retry-After', String(rl.retryAfterSec));
+    responderJson(res, 429, { error: `Demasiadas solicitudes. Probá en ${rl.retryAfterSec}s.` });
+    return true;
+  }
 
   if (req.method === 'GET') {
     const query = new URL(req.url || '', 'http://localhost').searchParams;

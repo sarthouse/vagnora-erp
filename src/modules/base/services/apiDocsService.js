@@ -31,6 +31,9 @@ export const WEBHOOK_EVENTS = Object.freeze([
   { id: 'presupuesto.decision', modulo: 'Comercial', descripcion: 'El cliente aprueba o rechaza un presupuesto desde el enlace portal.' },
   { id: 'licencia.solicitada', modulo: 'RRHH', descripcion: 'Se registra una solicitud de licencia o ausencia.' },
   { id: 'webhook.test', modulo: 'Sistema', descripcion: 'Evento sintético enviado desde el botón Probar Webhook.' },
+  { id: 'suscripcion.ciclo_generado', modulo: 'Ventas', descripcion: 'Se genera un ciclo de una suscripción de ventas: se crea su venta (y el link de Mercado Pago si el modo de cobro es link_mp).' },
+  { id: 'afip.error_emision', modulo: 'Fiscal', descripcion: 'Falla la emisión de un comprobante fiscal en AFIP (no se obtuvo el CAE).' },
+  { id: 'mp.pago_en_revision', modulo: 'Mercado Pago', descripcion: 'Un pago de Mercado Pago ya cobrado pasa a revisión, mediación, contracargo o reembolso.' },
 ]);
 
 const API_ENDPOINTS_CATALOG = [
