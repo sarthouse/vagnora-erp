@@ -22,6 +22,7 @@
 ### Órdenes firmadas (e-OP) — módulo opcional apagado por defecto
 
 - **Sellos Ed25519**: payload canónico, Merkle del BOM y firma de la orden al crearla y de la recepción de etapa al recepcionarla, con clave por empresa cifrada (`cryptoVault`) y verificación anti-manipulación; scoring de talleristas desde los datos reales de etapas.
+- **Índices económicos y montos indexados**: tabla de series oficiales (IPIM, IPC, UVA, BADLAR) con carga por fecha y conversión entre cotizaciones; los hitos del módulo fiduciario pueden guardarse en unidades indexadas con snapshot y liberarse al valor vigente, sin fallback cuando falta la cotización.
 - **Módulo fiduciario**: escrow por hitos del facón (libera pago al taller en borrador), timelocks con mora y silencio positivo sobre el worker de despacho, declaraciones de avance del taller desde el portal y eventos webhook salientes firmados (`orden.sello_creado`, `eop.hito_liberado`, `eop.timelock_vencido`). Vive apagado por defecto (`defaultEnabled: false`): solo se activa para un piloto que lo requiera.
 
 ### Sitio público y navegación
