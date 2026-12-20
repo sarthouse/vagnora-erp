@@ -18,11 +18,19 @@ export function verificarSqliteEnDisco(rutaSqlite, tablasClave = []) {
       throw err;
     }
     const tablas = {};
-    for (const tabla of tablasClave) {
+    const existentes = new Set(
+      db.prepare("SELECT name FROM sqlite_master WHERE type='table'").all().map((f) => String(f.name || '')),
+    );
+    for (const tablaRaw of tablasClave) {
+      const tabla = String(tablaRaw || '');
+      // Nombre de tabla dinámico: whitelist estricta (formato + existencia real).
+      if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(tabla) || !existentes.has(tabla)) {
+        tablas[tabla] = null;
+        continue;
+      }
       try {
-        const existe = db.prepare("SELECT COUNT(*) AS n FROM sqlite_master WHERE type='table' AND name=?").get(tabla);
-        if (!existe || Number(existe.n) === 0) { tablas[tabla] = null; continue; }
-        const conteo = db.prepare(`SELECT COUNT(*) AS n FROM "${tabla}"`).get();
+        const sqlConteo = 'SELECT COUNT(*) AS n FROM "' + tabla + '"';
+        const conteo = db.prepare(sqlConteo).get();
         tablas[tabla] = Number(conteo?.n || 0);
       } catch {
         tablas[tabla] = null;

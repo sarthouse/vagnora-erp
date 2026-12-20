@@ -101,18 +101,18 @@ export async function renderTableroPersonalizadoView() {
         const drawWidgetsCfg = () => {
           cfgHost.innerHTML = widgets.length
             ? widgets.map((w, i) => `
-              <div class="tb-widget-cfg-row" data-w-idx="${i}">
-                <select class="input-sm" data-w-tipo="${i}">
+              <div class="tb-widget-cfg-row" data-w-idx="${esc(i)}">
+                <select class="input-sm" data-w-tipo="${esc(i)}">
                   ${WIDGET_TIPOS.map(t => `<option value="${t.value}" ${w.tipo === t.value ? 'selected' : ''}>${t.label}</option>`).join('')}
                 </select>
-                <input type="text" class="input-sm" data-w-titulo="${i}" value="${esc(w.titulo)}" placeholder="Título del bloque" />
+                <input type="text" class="input-sm" data-w-titulo="${esc(i)}" value="${esc(w.titulo)}" placeholder="Título del bloque" />
                 <div class="ve-toolbar-actions">
-                  <button type="button" class="btn btn-sm" data-w-up="${i}" ${i === 0 ? 'disabled' : ''}>↑</button>
-                  <button type="button" class="btn btn-sm" data-w-down="${i}" ${i === widgets.length - 1 ? 'disabled' : ''}>↓</button>
-                  <button type="button" class="btn btn-sm btn-danger" data-w-rm="${i}">Quitar</button>
+                  <button type="button" class="btn btn-sm" data-w-up="${esc(i)}" ${i === 0 ? 'disabled' : ''}>↑</button>
+                  <button type="button" class="btn btn-sm" data-w-down="${esc(i)}" ${i === widgets.length - 1 ? 'disabled' : ''}>↓</button>
+                  <button type="button" class="btn btn-sm btn-danger" data-w-rm="${esc(i)}">Quitar</button>
                 </div>
               </div>
-                <div data-w-configuracion="${i}"></div>
+                <div data-w-configuracion="${esc(i)}"></div>
             `).join('')
             : '<p class="muted">Sin bloques. Agregá al menos uno.</p>';
 
@@ -122,25 +122,25 @@ export async function renderTableroPersonalizadoView() {
             w.config = w.config && typeof w.config === 'object' ? w.config : {};
             const tipo = w.tipo;
             if (tipo === 'articulo') {
-              host.innerHTML = `<label><span>Documento</span><select class="input-sm" data-w-doc="${i}">
+              host.innerHTML = `<label><span>Documento</span><select class="input-sm" data-w-doc="${esc(i)}">
                 <option value="">Primero disponible</option>
                 ${(docs || []).map(d => `<option value="${d.id}" ${Number(w.config.documento_id || 0) === Number(d.id) ? 'selected' : ''}>${esc(d.titulo || d.nombre || `Documento #${d.id}`)}</option>`).join('')}
               </select></label>`;
             } else if (tipo === 'hoja') {
-              host.innerHTML = `<label><span>Hoja</span><select class="input-sm" data-w-hoja="${i}">
+              host.innerHTML = `<label><span>Hoja</span><select class="input-sm" data-w-hoja="${esc(i)}">
                 <option value="">Primera disponible</option>
                 ${(hojas || []).map(h => `<option value="${h.id}" ${Number(w.config.hoja_id || 0) === Number(h.id) ? 'selected' : ''}>${esc(h.nombre || h.titulo || `Hoja #${h.id}`)}</option>`).join('')}
               </select></label>`;
             } else if (tipo === 'lista_tareas') {
               host.innerHTML = `
-                <label><span>Estado</span><select class="input-sm" data-w-estado="${i}">
+                <label><span>Estado</span><select class="input-sm" data-w-estado="${esc(i)}">
                   <option value="">Activas</option>
                   ${ESTADOS_TAREA_LIST.map(est => `<option value="${esc(est)}" ${w.config.estado === est ? 'selected' : ''}>${esc(est)}</option>`).join('')}
                 </select></label>
-                <label class="checkbox-inline"><input type="checkbox" data-w-mias="${i}" ${Number(w.config.solo_mias || 0) === 1 ? 'checked' : ''} /><span>Solo mías</span></label>
+                <label class="checkbox-inline"><input type="checkbox" data-w-mias="${esc(i)}" ${Number(w.config.solo_mias || 0) === 1 ? 'checked' : ''} /><span>Solo mías</span></label>
               `;
             } else if (tipo === 'kanban') {
-              host.innerHTML = `<label class="checkbox-inline"><input type="checkbox" data-w-mias="${i}" ${Number(w.config.solo_mias || 0) === 1 ? 'checked' : ''} /><span>Solo mías</span></label>`;
+              host.innerHTML = `<label class="checkbox-inline"><input type="checkbox" data-w-mias="${esc(i)}" ${Number(w.config.solo_mias || 0) === 1 ? 'checked' : ''} /><span>Solo mías</span></label>`;
             } else {
               host.innerHTML = '';
             }
@@ -321,7 +321,7 @@ export async function renderTableroPersonalizadoView() {
               ${widgets.map((w, i) => `
                 <div class="card">
                   <div class="card-header"><h2>${esc(w.titulo)}</h2></div>
-                  <div id="tb-widget-${i}"></div>
+                  <div id="tb-widget-${esc(i)}"></div>
                 </div>
               `).join('')}
             </div>
@@ -333,7 +333,7 @@ export async function renderTableroPersonalizadoView() {
             });
 
             widgets.forEach((w, i) => {
-              const host = panel.querySelector(`#tb-widget-${i}`);
+              const host = panel.querySelector(`#tb-widget-${esc(i)}`);
               if (!host) return;
               if (w.tipo === 'kpis') {
                 const activas = tareasTodas.filter(t => t.estado !== ESTADOS_TAREA.COMPLETADA && t.estado !== ESTADOS_TAREA.CANCELADA).length;
@@ -370,7 +370,7 @@ export async function renderTableroPersonalizadoView() {
                 if (Number(cfg.solo_mias || 0) === 1 && miUsuarioId) lista = lista.filter(t => Number(t.responsable_id) === miUsuarioId);
                 const activas = lista.slice(0, 10);
                 renderDataTable(host, {
-                  tableKey: `tb_tareas_${i}`,
+                  tableKey: `tb_tareas_${esc(i)}`,
                   emptyText: 'Sin tareas pendientes.',
                   rows: activas,
                   columns: [
@@ -430,7 +430,7 @@ export async function renderTableroPersonalizadoView() {
                 }
                 lista = [...lista].sort((a, b) => String(a.fecha_vencimiento || '9999').localeCompare(String(b.fecha_vencimiento || '9999'))).slice(0, 10);
                 renderDataTable(host, {
-                  tableKey: `tb_${w.tipo}_${i}`,
+                  tableKey: `tb_${w.tipo}_${esc(i)}`,
                   emptyText: w.tipo === 'mis_tareas' ? 'No tenés tareas activas.' : 'Sin vencimientos esta semana.',
                   rows: lista,
                   columns: [
@@ -461,7 +461,7 @@ export async function renderTableroPersonalizadoView() {
                   };
                 });
                 renderDataTable(host, {
-                  tableKey: `tb_avance_${i}`,
+                  tableKey: `tb_avance_${esc(i)}`,
                   emptyText: 'Sin proyectos para mostrar.',
                   rows: filasAvance,
                   columns: [
