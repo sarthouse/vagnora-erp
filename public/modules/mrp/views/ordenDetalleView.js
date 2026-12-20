@@ -8,8 +8,9 @@ import { fetchCustomFieldDefs } from '../../../lib/customFieldsHelper.js';
 
 export async function renderOrdenDetalleView({ id }) {
   const root = document.getElementById('app-view');
-  const [detail, talleres, operaciones, compras, planCuentas, ordenCfDefs, empleados] = await Promise.all([
+  const [detail, talleres, operaciones, compras, planCuentas, ordenCfDefs, empleados, selloOrden] = await Promise.all([
     api(`/api/ordenes/${id}`),
+    api(`/api/mrp/ordenes/${id}/sello`).catch(() => null),
     api('/api/contactos?es_taller=1'),
     api('/api/operaciones-stock').catch(() => []),
     api('/api/compras').catch(() => []),
@@ -83,7 +84,7 @@ export async function renderOrdenDetalleView({ id }) {
     entity: 'ordenes_produccion',
     breadcrumb: { label: 'Volver a Órdenes', href: '/ordenes' },
     title: `${orden.codigo} — ${orden.plantilla_nombre}`,
-    subtitle: `Receta: ${esc(orden.receta_nombre || 'Activa')} · Inicio: ${esc(orden.fecha_inicio)} · Objetivo: ${esc(orden.fecha_objetivo || '-')}`,
+    subtitle: `Receta: ${esc(orden.receta_nombre || 'Activa')} · Inicio: ${esc(orden.fecha_inicio)} · Objetivo: ${esc(orden.fecha_objetivo || '-')}${selloOrden ? ` · Sello ${selloOrden.vigente ? 'vigente' : 'modificado tras sellar'} (${esc(String(selloOrden.payload_hash || '').slice(0, 8))})` : ''}`,
     badge: {
       text: orden.estado,
       className: orden.estado === ESTADOS_ORDEN.COMPLETADA ? 'badge-ok' : orden.estado === ESTADOS_ORDEN.EN_PROCESO ? 'badge-warn' : orden.estado === ESTADOS_ORDEN.CANCELADA ? 'badge-cancelado' : 'badge-confirmado',

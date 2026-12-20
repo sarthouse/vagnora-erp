@@ -1,0 +1,271 @@
+import { BaseRepository } from '../../../core/BaseRepository.js';
+import { MODELS } from '../../../db/models.js';
+import { domainBus } from '../../../core/eventBus.js';
+import { getEmpresaConfig } from '../../base/services/configService.js';
+import { isModuleEnabledForCurrentDb } from '../../moduleConfigService.js';
+import {
+  ESTADOS_ETAPA,
+  ESTADOS_HITO_ESCROW,
+  ESTADOS_DECLARACION_TALLER,
+  ESTADOS_PAGO,
+} from '../../../core/stateMachine.js';
+
+const round2 = (n) => Math.round((Number(n) || 0) * 100) / 100;
+const cut10 = (v) => String(v || '').slice(0, 10);
+const cut19 = (v) => String(v || '').slice(0, 19);
+
+function badRequest(message, status = 400) {
+  const err = new Error(message);
+  err.status = status;
+  return err;
+}
+
+function diasEntre(desdeIso, hastaIso) {
+  const a = Date.parse(`${cut10(desdeIso)}T00:00:00Z`);
+  const b = Date.parse(`${cut10(hastaIso)}T00:00:00Z`);
+  if (Number.isNaN(a) || Number.isNaN(b)) return 0;
+  return Math.max(0, Math.round((b - a) / 86400000));
+}
+
+/**
+ * Protocolo fiduciario de órdenes (módulo eop, apagado por defecto):
+ * hitos de escrow por etapa de taller, timelocks de vencimiento/mora y
+ * silencio positivo, más declaraciones de avance del taller. Sin módulo
+ * activo no se crea ni se procesa nada de esto.
+ */
+export class EopService {
+  constructor(deps = {}) {
+    this.hitoRepo = deps.hitoRepo || new BaseRepository({ model: MODELS.op_hitos_escrow });
+    this.declaracionRepo = deps.declaracionRepo || new BaseRepository({ model: MODELS.taller_declaraciones });
+    this.ordenRepo = deps.ordenRepo || new BaseRepository({ model: MODELS.ordenes_produccion });
+    this.etapaRepo = deps.etapaRepo || new BaseRepository({ model: MODELS.orden_etapas });
+    this.bus = deps.bus || domainBus;
+  }
+
+  moduloHabilitado() {
+    try { return isModuleEnabledForCurrentDb('eop'); } catch { return false; }
+  }
+
+  _cfgEop() {
+    let cfg = {};
+    try { cfg = getEmpresaConfig() || {}; } catch { cfg = {}; }
+    return {
+      silencioHoras: Math.max(0, Number(cfg.eop_silencio_horas ?? 48) || 0),
+      moraDiariaPct: Math.max(0, Number(cfg.eop_mora_diaria_pct ?? 0) || 0),
+    };
+  }
+
+  listHitos({ orden_id, taller_id, estado } = {}) {
+    const qb = this.hitoRepo.query('h')
+      .select('h.*', "COALESCE(o.codigo, '') as orden_codigo", "COALESCE(c.nombre, '') as taller_nombre", "COALESCE(oe.nombre, '') as etapa_nombre")
+      .leftJoin('ordenes_produccion', 'o', 'o.id', 'h.orden_id')
+      .leftJoin('contactos', 'c', 'c.id', 'h.taller_id')
+      .leftJoin('orden_etapas', 'oe', 'oe.id', 'h.orden_etapa_id')
+      .orderBy('h.id', 'DESC');
+    if (orden_id) qb.where('h.orden_id', Number(orden_id));
+    if (taller_id) qb.where('h.taller_id', Number(taller_id));
+    if (estado) qb.where('h.estado', estado);
+    return qb.all();
+  }
+
+  /** Genera (si faltan) los hitos desde las etapas con taller y tarifa de la orden. */
+  generarHitosDesdeOrden(ordenId, b = {}, user = null) {
+    const orden = this.ordenRepo.findById(Number(ordenId));
+    if (!orden) throw badRequest('La orden indicada no existe.', 404);
+    const etapas = this.etapaRepo.query().where('orden_id', orden.id).orderBy('orden_num', 'ASC').all()
+      .filter((e) => e.taller_id && round2(e.tarifa_unidad) > 0);
+    const creados = [];
+    for (const etapa of etapas) {
+      const existente = this.hitoRepo.query().where('orden_etapa_id', etapa.id).get();
+      if (existente) continue;
+      const deposito = b.depositar !== false;
+      const id = this.hitoRepo.create({
+        orden_id: orden.id,
+        orden_etapa_id: etapa.id,
+        taller_id: Number(etapa.taller_id),
+        monto: round2(Number(etapa.tarifa_unidad) * Number(etapa.cantidad_objetivo || 0)),
+        mora_devengada: 0,
+        estado: deposito ? ESTADOS_HITO_ESCROW.DEPOSITADO : ESTADOS_HITO_ESCROW.PENDIENTE,
+        silencio_positivo: 0,
+        fecha_vencimiento: cut10(etapa.fecha_fin_est) || cut10(orden.fecha_objetivo),
+        depositado_en: deposito ? new Date().toISOString() : '',
+        listo_en: '',
+        liberado_en: '',
+        pago_id: null,
+        observaciones: String(b.observaciones || '').trim(),
+      }, user);
+      creados.push(this.hitoRepo.findById(id));
+    }
+    return creados;
+  }
+
+  depositarHito(hitoId, user = null) {
+    const hito = this.hitoRepo.findById(Number(hitoId));
+    if (!hito) return null;
+    if (hito.estado !== ESTADOS_HITO_ESCROW.PENDIENTE) throw badRequest('Solo un hito pendiente puede depositarse.');
+    this.hitoRepo.update(hito.id, {
+      estado: ESTADOS_HITO_ESCROW.DEPOSITADO,
+      depositado_en: new Date().toISOString(),
+    }, user);
+    return this.hitoRepo.findById(hito.id);
+  }
+
+  async _generarPagoBorrador(hito, user = null) {
+    const { defaultPagosService } = await import('../../tesoreria/services/pagosService.js');
+    const cuentaRepo = new BaseRepository({ model: MODELS.cuentas });
+    const cuenta = cuentaRepo.query().where('activa', 1).orderBy('id', 'ASC').get();
+    if (!cuenta) throw badRequest('No hay una cuenta de tesorería activa para generar el pago.');
+    return defaultPagosService.createPago({
+      fecha: new Date().toISOString().slice(0, 10),
+      contacto_id: hito.taller_id,
+      estado: ESTADOS_PAGO.BORRADOR,
+      categoria_gasto: 'Producción',
+      concepto: `Hito escrow OP ${hito.orden_id} etapa ${hito.orden_etapa_id}`,
+      observaciones: 'Generado desde el módulo e-OP al liberar el hito',
+      lineas: [{ cuenta_id: cuenta.id, metodo: 'Transferencia', monto: round2(hito.monto) }],
+    }, user);
+  }
+
+  async liberarHito(hitoId, b = {}, user = null) {
+    const hito = this.hitoRepo.findById(Number(hitoId));
+    if (!hito) return null;
+    if (hito.estado === ESTADOS_HITO_ESCROW.LIBERADO) throw badRequest('El hito ya está liberado.');
+    if (hito.estado === ESTADOS_HITO_ESCROW.CANCELADO) throw badRequest('El hito está cancelado.');
+    let pagoId = b.pago_id ? Number(b.pago_id) : (hito.pago_id ? Number(hito.pago_id) : null);
+    let pagoGenerado = null;
+    if (!pagoId && b.generar_pago !== false && round2(hito.monto) > 0) {
+      try {
+        pagoGenerado = await this._generarPagoBorrador(hito, user);
+        pagoId = pagoGenerado?.id || pagoGenerado || null;
+      } catch { pagoGenerado = null; }
+    }
+    this.hitoRepo.update(hito.id, {
+      estado: ESTADOS_HITO_ESCROW.LIBERADO,
+      liberado_en: new Date().toISOString(),
+      pago_id: pagoId,
+    }, user);
+    const actualizado = this.hitoRepo.findById(hito.id);
+    try {
+      this.bus.emit('eop.hito_liberado', {
+        hitoId: actualizado.id,
+        orden_id: actualizado.orden_id,
+        orden_etapa_id: actualizado.orden_etapa_id,
+        taller_id: actualizado.taller_id,
+        monto: actualizado.monto,
+        pago_id: pagoId,
+        silencio_positivo: Number(actualizado.silencio_positivo) === 1,
+        user,
+      });
+    } catch { /* el bus nunca rompe la liberación */ }
+    return { ...actualizado, pago_generado: pagoGenerado };
+  }
+
+  /**
+   * Timelocks (cola eop_timelocks del worker): etapa completada → hito
+   * Listo; listo sin liberar vencido el silencio → Liberado (tácito);
+   * vencimiento pasado → Vencido con mora devengada. Idempotente.
+   */
+  procesarTimelocks() {
+    if (!this.moduloHabilitado()) return { procesados: 0, liberados: 0, vencidos: 0, listos: 0 };
+    const { silencioHoras, moraDiariaPct } = this._cfgEop();
+    const ahora = new Date();
+    const hoy = ahora.toISOString().slice(0, 10);
+    const abiertos = this.hitoRepo.query()
+      .whereIn('estado', [ESTADOS_HITO_ESCROW.DEPOSITADO, ESTADOS_HITO_ESCROW.LISTO])
+      .all();
+    let listos = 0;
+    let liberados = 0;
+    let vencidos = 0;
+    for (const hito of abiertos) {
+      let estado = hito.estado;
+      let listoEn = hito.listo_en || '';
+      const etapa = hito.orden_etapa_id ? this.etapaRepo.findById(Number(hito.orden_etapa_id)) : null;
+      let recienListo = false;
+      if (estado === ESTADOS_HITO_ESCROW.DEPOSITADO && etapa?.estado === ESTADOS_ETAPA.COMPLETADA) {
+        listoEn = ahora.toISOString();
+        this.hitoRepo.update(hito.id, { estado: ESTADOS_HITO_ESCROW.LISTO, listo_en: listoEn });
+        estado = ESTADOS_HITO_ESCROW.LISTO;
+        recienListo = true;
+        listos += 1;
+      }
+      if (estado === ESTADOS_HITO_ESCROW.LISTO && listoEn) {
+        const horasListo = (ahora.getTime() - new Date(listoEn).getTime()) / 3600000;
+        if (silencioHoras > 0 && horasListo >= silencioHoras) {
+          this.hitoRepo.update(hito.id, {
+            estado: ESTADOS_HITO_ESCROW.LIBERADO,
+            liberado_en: ahora.toISOString(),
+            silencio_positivo: 1,
+          });
+          liberados += 1;
+          try {
+            this.bus.emit('eop.hito_liberado', {
+              hitoId: hito.id, orden_id: hito.orden_id, orden_etapa_id: hito.orden_etapa_id,
+              taller_id: hito.taller_id, monto: hito.monto, pago_id: hito.pago_id || null,
+              silencio_positivo: true, user: null,
+            });
+          } catch { /* noop */ }
+          continue;
+        }
+      }
+      const venc = cut10(hito.fecha_vencimiento);
+      if (!recienListo && venc && venc < hoy && estado !== ESTADOS_HITO_ESCROW.LIBERADO) {
+        const dias = diasEntre(venc, hoy);
+        const mora = round2(Number(hito.monto || 0) * (moraDiariaPct / 100) * dias);
+        this.hitoRepo.update(hito.id, { estado: ESTADOS_HITO_ESCROW.VENCIDO, mora_devengada: mora });
+        vencidos += 1;
+        try {
+          this.bus.emit('eop.timelock_vencido', {
+            hitoId: hito.id, orden_id: hito.orden_id, taller_id: hito.taller_id,
+            monto: hito.monto, mora_devengada: mora, fecha_vencimiento: venc, user: null,
+          });
+        } catch { /* noop */ }
+      }
+    }
+    return { procesados: listos + liberados + vencidos, listos, liberados, vencidos };
+  }
+
+  // ── Declaraciones de avance del taller (portal) ──────────────────────────
+
+  registrarDeclaracion({ contactoId, etapaId, b = {}, user = null } = {}) {
+    if (!this.moduloHabilitado()) throw badRequest('El módulo e-OP no está activo.', 403);
+    const etapa = this.etapaRepo.findById(Number(etapaId));
+    if (!etapa) throw badRequest('La etapa indicada no existe.', 404);
+    if (!contactoId || Number(etapa.taller_id || 0) !== Number(contactoId)) {
+      throw badRequest('Esta etapa no pertenece a tu taller.', 403);
+    }
+    const cantidad = Number(b.cantidad ?? b.cantidad_producida ?? b.cantidad_presentada ?? 0);
+    const id = this.declaracionRepo.create({
+      orden_id: Number(etapa.orden_id),
+      orden_etapa_id: Number(etapa.id),
+      contacto_id: Number(contactoId),
+      cantidad: round2(cantidad),
+      lat: b.lat !== undefined && b.lat !== '' && Number.isFinite(Number(b.lat)) ? Number(b.lat) : null,
+      lng: b.lng !== undefined && b.lng !== '' && Number.isFinite(Number(b.lng)) ? Number(b.lng) : null,
+      usuario_id: user?.id ? Number(user.id) : null,
+      estado: ESTADOS_DECLARACION_TALLER.PENDIENTE,
+      notas: String(b.notas || '').trim().slice(0, 500),
+    }, user);
+    return this.declaracionRepo.findById(id);
+  }
+
+  confirmarDeclaracionesEtapa(etapaId, user = null) {
+    if (!this.moduloHabilitado()) return 0;
+    const pendientes = this.declaracionRepo.query()
+      .where('orden_etapa_id', Number(etapaId))
+      .where('estado', ESTADOS_DECLARACION_TALLER.PENDIENTE)
+      .orderBy('id', 'DESC')
+      .all();
+    if (!pendientes.length) return 0;
+    this.declaracionRepo.update(pendientes[0].id, { estado: ESTADOS_DECLARACION_TALLER.CONFIRMADA }, user);
+    return 1;
+  }
+
+  listDeclaraciones({ contacto_id, orden_id } = {}) {
+    const qb = this.declaracionRepo.query('d').orderBy('d.id', 'DESC');
+    if (contacto_id) qb.where('d.contacto_id', Number(contacto_id));
+    if (orden_id) qb.where('d.orden_id', Number(orden_id));
+    return qb.all();
+  }
+}
+
+export const defaultEopService = new EopService();

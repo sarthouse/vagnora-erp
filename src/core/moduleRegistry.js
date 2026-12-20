@@ -31,6 +31,7 @@ export class ModuleRegistry {
       description: manifest.description || '',
       category: manifest.category || 'General',
       kind,
+      defaultEnabled: manifest.defaultEnabled !== false,
       requires: Array.isArray(manifest.requires) ? [...manifest.requires] : [],
       tables: Array.isArray(manifest.tables) ? [...manifest.tables] : Object.keys(manifest.models || {}),
       models: manifest.models || {},
@@ -114,8 +115,25 @@ export class ModuleRegistry {
 
   getEnabledIds(installedAppsCsv = process.env.INSTALLED_APPS) {
     const sorted = this.topoSort();
-    if (!installedAppsCsv || String(installedAppsCsv).trim() === '' || String(installedAppsCsv).trim() === '*') {
+    const csvTrim = String(installedAppsCsv || '').trim();
+    if (csvTrim === '*') {
       return new Set(sorted.map(m => m.id));
+    }
+    if (!csvTrim) {
+      const enabled = new Set();
+      const addWithDepsDefault = (id) => {
+        if (enabled.has(id)) return;
+        const mod = this.manifests.get(id);
+        if (!mod) return;
+        for (const dep of mod.requires) addWithDepsDefault(dep);
+        enabled.add(id);
+      };
+      for (const mod of sorted) {
+        if (mod.kind !== MODULE_KINDS.APP || mod.defaultEnabled !== false) {
+          addWithDepsDefault(mod.id);
+        }
+      }
+      return enabled;
     }
     const requested = new Set(
       String(installedAppsCsv)

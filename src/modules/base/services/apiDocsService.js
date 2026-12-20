@@ -34,6 +34,9 @@ export const WEBHOOK_EVENTS = Object.freeze([
   { id: 'suscripcion.ciclo_generado', modulo: 'Ventas', descripcion: 'Se genera un ciclo de una suscripción de ventas: se crea su venta (y el link de Mercado Pago si el modo de cobro es link_mp).' },
   { id: 'afip.error_emision', modulo: 'Fiscal', descripcion: 'Falla la emisión de un comprobante fiscal en AFIP (no se obtuvo el CAE).' },
   { id: 'mp.pago_en_revision', modulo: 'Mercado Pago', descripcion: 'Un pago de Mercado Pago ya cobrado pasa a revisión, mediación, contracargo o reembolso.' },
+  { id: 'orden.sello_creado', modulo: 'Producción', descripcion: 'Se genera el sello criptográfico (Ed25519) de una orden de producción o recepción de taller.' },
+  { id: 'eop.hito_liberado', modulo: 'Producción', descripcion: 'Se libera un hito de escrow de una orden (incluye liberaciones por silencio positivo).' },
+  { id: 'eop.timelock_vencido', modulo: 'Producción', descripcion: 'Un hito de escrow venció su timelock sin liberarse (mora devengada calculada).' },
   { id: 'caso.cerrado', modulo: 'Postventa', descripcion: 'Un caso de soporte, garantía, RMA o servicio técnico pasa a Resuelto o Cerrado.' },
 ]);
 

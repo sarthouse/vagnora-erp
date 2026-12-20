@@ -125,6 +125,12 @@ export class DispatchWorkerService {
         } catch { /* noop */ }
         return { count: r.procesados || 0, errors: 0 };
       }));
+      this.registrarCola('eop_timelocks', () => this._procesarPollingPorEmpresas('eop_timelocks', async () => {
+        const eopMod = await import('../../eop/services/eopService.js');
+        if (!eopMod.defaultEopService.moduloHabilitado()) return { procesados: 0 };
+        const r = eopMod.defaultEopService.procesarTimelocks();
+        return { procesados: r.procesados || 0, fallidos: 0 };
+      }));
       this.registrarCola('notificaciones_salientes', async () => {
         const r = await this.slackNotificacionesService.procesarPendientes({ limit: 20 });
         return { procesados: r.procesados || 0, fallidos: r.fallidos || 0 };

@@ -17,6 +17,7 @@ export const NAV_GROUPS = [
       { href: '/produccion/etapas', label: 'Etapas', menu: 'Configuración', perm: 'produccion.ver' },
       { href: '/pendientes', label: 'Pendientes', menu: 'Órdenes', perm: 'produccion.ver' },
       { href: '/produccion/taller', label: 'Mi taller', menu: 'Órdenes', perm: 'produccion.taller' },
+      { href: '/eop', label: 'Fiduciario e-OP', menu: 'Órdenes', perm: 'eop.ver', moduleId: 'eop' },
       { href: '/recetas', label: 'Recetas', menu: 'Configuración', perm: 'produccion.ver' },
     ],
   },

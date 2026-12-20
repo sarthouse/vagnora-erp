@@ -100,6 +100,13 @@ const MODULES = [
     register: 'registerFlotasFrontend',
   },
   {
+    id: 'eop',
+    label: 'Órdenes Firmadas (e-OP)',
+    prefixes: ['/eop'],
+    load: () => import('./eop/index.js'),
+    register: 'registerEopFrontend',
+  },
+  {
     id: 'legal',
     label: 'Legal',
     prefixes: ['/legal'],

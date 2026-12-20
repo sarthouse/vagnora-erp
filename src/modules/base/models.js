@@ -37,6 +37,8 @@ const EMPRESA_BASE_FIELDS = {
   print_modo_economico: { type: 'INTEGER', notNull: true, default: 0 },
   print_pie_comprobante: { type: 'TEXT', default: '' },
   usa_presentaciones_ventas: { type: 'INTEGER', notNull: true, default: 0, boolean: true },
+  eop_silencio_horas: { type: 'INTEGER', notNull: true, default: 48 },
+  eop_mora_diaria_pct: { type: 'REAL', notNull: true, default: 0 },
   pos_bloquear_sin_stock: { type: 'INTEGER', notNull: true, default: 1, boolean: true },
   pos_recargos_json: { type: 'TEXT', default: '{}' },
   pos_redondeo_vuelto: { type: 'REAL', notNull: true, default: 0 },
