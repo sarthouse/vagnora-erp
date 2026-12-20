@@ -1,5 +1,7 @@
 import { createRouter, orNotFound } from '../../../routes/http.js';
 import { defaultFlotasService } from '../services/flotasService.js';
+import { defaultLogisticaProviderService } from '../services/logisticaProviderService.js';
+import { hasPermission } from '../../base/services/authService.js';
 
 const svc = defaultFlotasService;
 
@@ -19,6 +21,16 @@ const router = createRouter()
   .post('/api/flotas/hojas-ruta/:id/estado', ({ params, body, user }) => orNotFound(svc.cambiarEstadoHoja(Number(params.id), body?.estado || '', user), 'Hoja de ruta no encontrada'), { status: 200 })
   .post('/api/flotas/hojas-ruta/:id/paradas/remito', ({ params, body, user }) => svc.agregarParadaDesdeRemito(Number(params.id), body || {}, user), { status: 201 })
   .post('/api/flotas/paradas/:paradaId/estado', ({ params, body, user }) => orNotFound(svc.cambiarEstadoParada(Number(params.paradaId), body?.estado_parada || body?.estado || '', user), 'Parada no encontrada'), { status: 200 })
-  .del('/api/flotas/paradas/:paradaId', ({ params }) => { orNotFound(svc.deleteParada(Number(params.paradaId)) ? true : null, 'Parada no encontrada'); return { ok: true }; });
+  .del('/api/flotas/paradas/:paradaId', ({ params }) => { orNotFound(svc.deleteParada(Number(params.paradaId)) ? true : null, 'Parada no encontrada'); return { ok: true }; })
+
+  // Tracking de envíos (§19): consulta la API del proveedor con config activa.
+router.post('/api/operaciones/:id/tracking/consultar', async ({ params, user }) => {
+  if (user && !hasPermission(user, 'flotas.editar') && !hasPermission(user, 'sistema.config')) {
+    const err = new Error('Permiso denegado (flotas.editar)');
+    err.status = 403;
+    throw err;
+  }
+  return orNotFound(await defaultLogisticaProviderService.consultarTrackingOperacion(Number(params.id)), 'Operación no encontrada');
+}, { status: 200 });
 
 export const handleFlotasRoutes = router.handler();

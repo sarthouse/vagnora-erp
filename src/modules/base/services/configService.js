@@ -59,6 +59,21 @@ export function normalizarUrlPublica(v) {
   return u.toString().replace(/\/+$/, '');
 }
 
+export function sanitizarRecargosPos(input) {
+  let obj = {};
+  if (input && typeof input === 'object' && !Array.isArray(input)) obj = input;
+  else if (typeof input === 'string' && input.trim()) {
+    try { const parsed = JSON.parse(input); if (parsed && typeof parsed === 'object') obj = parsed; } catch { obj = {}; }
+  }
+  const salida = {};
+  for (const [clave, pct] of Object.entries(obj)) {
+    const n = Number(pct);
+    if (!clave || !Number.isFinite(n)) continue;
+    salida[String(clave).trim()] = Math.max(-50, Math.min(100, Math.round(n * 100) / 100));
+  }
+  return JSON.stringify(salida);
+}
+
 export function sanitizarDecimalesDominio(input) {
   let parsed = input;
   if (typeof parsed === 'string') {
@@ -130,6 +145,8 @@ function buildEmpresaPayload(b, cur = {}) {
     pos_medio_pago_defecto: b.pos_medio_pago_defecto !== undefined ? (String(b.pos_medio_pago_defecto || '').trim() || 'Efectivo') : (cur.pos_medio_pago_defecto || 'Efectivo'),
     pos_tope_consumidor_final: b.pos_tope_consumidor_final !== undefined ? Math.max(0, Number(b.pos_tope_consumidor_final) || 0) : Math.max(0, Number(cur.pos_tope_consumidor_final) || 0),
     pos_descuento_max_pct: b.pos_descuento_max_pct !== undefined ? Math.max(-1, Math.min(100, Number(b.pos_descuento_max_pct ?? -1))) : (cur.pos_descuento_max_pct ?? -1),
+    pos_recargos_json: b.pos_recargos_json !== undefined ? sanitizarRecargosPos(b.pos_recargos_json) : (cur.pos_recargos_json || '{}'),
+    pos_redondeo_vuelto: b.pos_redondeo_vuelto !== undefined ? Math.max(0, Number(b.pos_redondeo_vuelto) || 0) : (cur.pos_redondeo_vuelto ?? 0),
     formato_decimales_monto: b.formato_decimales_monto !== undefined ? Math.max(0, Math.min(4, Math.floor(Number(b.formato_decimales_monto) || 0))) : (cur.formato_decimales_monto ?? 2),
     formato_decimales_cantidad: b.formato_decimales_cantidad !== undefined ? Math.max(0, Math.min(4, Math.floor(Number(b.formato_decimales_cantidad) || 0))) : (cur.formato_decimales_cantidad ?? 3),
     formato_decimales_porcentaje: b.formato_decimales_porcentaje !== undefined ? Math.max(0, Math.min(2, Math.floor(Number(b.formato_decimales_porcentaje) || 0))) : (cur.formato_decimales_porcentaje ?? 1),

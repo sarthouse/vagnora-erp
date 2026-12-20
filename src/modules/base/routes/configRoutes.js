@@ -17,6 +17,7 @@ import { defaultDriveBackupService } from '../services/driveBackupService.js';
 import { defaultCalendarFeedService } from '../../proyectos/services/calendarFeedService.js';
 import { defaultDataExchangeService } from '../services/intercambioDatosService.js';
 import { defaultS3CompatibleService } from '../services/s3CompatibleService.js';
+import { defaultLogisticaProviderService } from '../../flotas/services/logisticaProviderService.js';
 import { buscarGlobal } from '../services/buscadorService.js';
 import { aplicarPresetRubro, listPresetsRubro } from '../../../db/presetsRubro.js';
 
@@ -246,6 +247,22 @@ const router = createRouter()
     }
     return { ok: orNotFound(defaultCalendarFeedService.revokeFeed(Number(params.id), user) ? true : null, 'Feed no encontrado') };
   }, { status: 200 })
+  .get('/api/config/logistica', ({ query, user }) => {
+    if (user && !hasPermission(user, 'sistema.config')) {
+      const err = new Error('Permiso denegado (sistema.config)');
+      err.status = 403;
+      throw err;
+    }
+    return defaultLogisticaProviderService.getConfig(query.get('proveedor') || 'correo_argentino');
+  })
+  .put('/api/config/logistica', ({ body, user }) => {
+    if (user && !hasPermission(user, 'sistema.config')) {
+      const err = new Error('Permiso denegado (sistema.config)');
+      err.status = 403;
+      throw err;
+    }
+    return defaultLogisticaProviderService.saveConfig(body?.proveedor || 'correo_argentino', body || {}, user);
+  })
   .get('/api/config/s3', ({ user }) => {
     if (user && !hasPermission(user, 'sistema.config')) {
       const err = new Error('Permiso denegado (sistema.config)');

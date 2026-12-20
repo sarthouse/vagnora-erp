@@ -795,3 +795,49 @@ export function linkMapa({ lat = null, lng = null, direccion = '', localidad = '
     wazeUrl: `https://waze.com/ul?q=${encodeURIComponent(texto)}&navigate=yes`,
   };
 }
+
+const TRACKING_PROVEEDORES = [
+  {
+    claves: ['correo argentino', 'correo', 'micorreo', 'paq.ar', 'paqar', 'paq'],
+    proveedor: 'Correo Argentino',
+    armarUrl: (codigo) => `https://www.correoargentino.com.ar/seguimiento-envio?codigo=${encodeURIComponent(codigo)}`,
+  },
+  {
+    claves: ['andreani'],
+    proveedor: 'Andreani',
+    armarUrl: (codigo) => `https://www.andreani.com/seguimiento?numero=${encodeURIComponent(codigo)}`,
+  },
+  {
+    claves: ['oca'],
+    proveedor: 'OCA',
+    armarUrl: (codigo) => `https://www.oca.com.ar/Envios/Tracking?codigo=${encodeURIComponent(codigo)}`,
+  },
+  {
+    claves: ['ocasa'],
+    proveedor: 'OCASA',
+    armarUrl: (codigo) => `https://www.ocasa.com.ar/seguimiento/${encodeURIComponent(codigo)}`,
+  },
+];
+
+function normalizarNombreProveedor(valor) {
+  return String(valor || '')
+    .normalize('NFD')
+    .replace(/[̀-ͯ]/g, '')
+    .toLowerCase()
+    .trim();
+}
+
+/**
+ * Link directo al seguimiento del transportista (Fase 0, sin API):
+ * tolerante a mayúsculas y acentos en el nombre del proveedor.
+ */
+export function linkSeguimientoEnvio({ codigo_seguimiento = '', transportista = '', proveedor_envio = '', metodo_envio = '' } = {}) {
+  const codigo = String(codigo_seguimiento || '').trim();
+  const nombreCrudo = String(proveedor_envio || metodo_envio || transportista || '').trim();
+  if (!codigo) return { proveedor: nombreCrudo || null, url: null, codigo: null };
+  const buscado = normalizarNombreProveedor(nombreCrudo);
+  const hallado = TRACKING_PROVEEDORES.find((tp) => tp.claves.some((c) => buscado === c))
+    || TRACKING_PROVEEDORES.find((tp) => tp.claves.some((c) => buscado.includes(c)));
+  if (!hallado) return { proveedor: nombreCrudo || null, url: null, codigo };
+  return { proveedor: hallado.proveedor, url: hallado.armarUrl(codigo), codigo };
+}

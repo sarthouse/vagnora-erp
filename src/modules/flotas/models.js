@@ -70,4 +70,34 @@ export const FLOTAS_MODELS = {
       { name: 'idx_hoja_paradas_hoja_orden', columns: ['empresa_id', 'hoja_ruta_id', 'orden'] },
     ],
   },
+
+  logistica_config: {
+    table: 'logistica_config',
+    audit: true,
+    updatedAt: true,
+    fields: {
+      empresa_id: { type: 'INTEGER', notNull: true, default: 1, references: 'empresas(id)', onDelete: 'RESTRICT' },
+      proveedor: {
+        type: 'TEXT', notNull: true, required: true,
+        enum: ['correo_argentino', 'andreani', 'oca', 'ocasa'],
+      },
+      activo: { type: 'INTEGER', notNull: true, default: 0, boolean: true },
+      entorno: {
+        type: 'TEXT', notNull: true, default: 'homologacion',
+        enum: ['homologacion', 'produccion'],
+      },
+      api_url: { type: 'TEXT', default: '' },
+      usuario_enc: { type: 'TEXT', default: '' },
+      password_enc: { type: 'TEXT', default: '' },
+      api_key_enc: { type: 'TEXT', default: '' },
+      contrato: { type: 'TEXT', default: '' },
+      cliente_id: { type: 'TEXT', default: '' },
+      creado_en: { type: 'TEXT', default: '' },
+      actualizado_en: { type: 'TEXT', default: '' },
+    },
+    constraints: ['UNIQUE(empresa_id, proveedor)'],
+    indexes: [
+      { name: 'idx_logistica_config_empresa', columns: ['empresa_id', 'proveedor'] },
+    ],
+  },
 };

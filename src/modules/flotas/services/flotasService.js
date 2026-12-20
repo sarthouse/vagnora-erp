@@ -121,9 +121,10 @@ export class FlotasService {
     const hoja = this.hojaRepo.findById(Number(id));
     if (!hoja) return null;
     const paradas = this.paradaRepo.query('p')
-      .select('p.*', "COALESCE(ct.nombre, '') as contacto_nombre", "COALESCE(os.numero, '') as operacion_numero")
+      .select('p.*', "COALESCE(ct.nombre, '') as contacto_nombre", "COALESCE(os.numero, '') as operacion_numero", "COALESCE(os.codigo_seguimiento, '') as codigo_seguimiento", "COALESCE(me.nombre, COALESCE(os.envio, '')) as proveedor_envio")
       .leftJoin('contactos', 'ct', 'ct.id', 'p.contacto_id')
       .leftJoin('operaciones_stock', 'os', 'os.id', 'p.operacion_stock_id')
+      .leftJoin('metodos_envio', 'me', 'me.id', 'os.metodo_envio_id')
       .where('p.hoja_ruta_id', Number(id))
       .orderBy('p.orden', 'ASC').orderBy('p.id', 'ASC')
       .all();

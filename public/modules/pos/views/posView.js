@@ -1,6 +1,8 @@
 import { api, toast } from '../../../lib/api.js';
 import { openPdfFromGetEndpoint } from '../../../lib/printClient.js';
 import { esc, fmtMoney, getMetodosForCuenta, cargarConFallback } from '../../../lib/format.js';
+import { calcularTotalesPos } from '../../../lib/posTotales.js';
+import { leerColaOffline, encolarVentaOffline, sincronizarColaOffline, esErrorEncolableOffline } from '../../../lib/posOfflineQueue.js';
 import { renderDataTable, showFormModal, createModal, showConfirmModal } from '../../../lib/engine/index.js';
 import { registerViewShortcuts } from '../../../lib/shortcuts.js';
 import { ESTADOS_CAJA_SESION, CARACTERES_DOCUMENTO, TIPOS_CUENTA_TESORERIA } from '../../../lib/ssotConstants.js';
@@ -22,6 +24,9 @@ export async function renderPosView() {
     clientes: [],
     sesiones: [],
     pendientesFactura: [],
+    colaOffline: [],
+    ventaProvisional: null,
+    clientTxId: null,
     cart: [],
     contactoId: null,
     tipoComprobante: 'FA-B',
@@ -48,7 +53,53 @@ export async function renderPosView() {
     descEditIdx: -1,
   };
 
+  const offlineDbName = () => {
+    try { return new URLSearchParams(window.location.search).get('db') || 'default'; } catch { return 'default'; }
+  };
+
+  const refrescarColaOffline = () => {
+    state.colaOffline = leerColaOffline(null, offlineDbName());
+  };
+
+  const sincronizarOfflineAhora = async () => {
+    refrescarColaOffline();
+    if (!state.colaOffline.length) { toast('No hay ventas offline pendientes.', 'info'); return; }
+    const { enviadas, marcadas } = await sincronizarColaOffline({
+      dbName: offlineDbName(),
+      enviar: (payload) => api('/api/pos/ventas', { method: 'POST', body: payload }),
+    });
+    refrescarColaOffline();
+    if (enviadas > 0) toast(`${enviadas} venta(s) offline sincronizada(s).`, 'ok');
+    if (marcadas > 0) toast(`${marcadas} venta(s) con error de validación quedaron marcadas para revisión.`, 'warn');
+    if (enviadas > 0) { await loadContext(); await loadProductos(''); }
+    render();
+  };
+
+  const totalesPosVivo = (subtotalCarrito) => {
+    const cfg = state.contexto?.pos_config || {};
+    const pagosVivos = (state.pagos || []).map(p => ({
+      metodo: p.metodo || state.metodo || 'Efectivo',
+      monto: (p.monto === '' || p.monto === null || p.monto === undefined) ? null : Number(p.monto),
+    }));
+    const sumaExpl = round2(pagosVivos.reduce((s2, p) => s2 + (p.monto || 0), 0));
+    const pagosCompletos = pagosVivos.map(p => ({ metodo: p.metodo, monto: p.monto === null ? round2((totalesBaseCache() + recargoEstimado()) - sumaExpl) : p.monto }));
+    function recargoEstimado() {
+      // Embebido: primero se estima sin la fila vacía para no circular.
+      const parcial = calcularTotalesPos({ subtotal: subtotalCarrito, pagos: pagosVivos.filter(p => p.monto !== null), recargos: cfg.recargos_pago || {} });
+      return parcial.recargo_total;
+    }
+    function totalesBaseCache() { return subtotalCarrito; }
+    return calcularTotalesPos({
+      subtotal: subtotalCarrito,
+      pagos: pagosCompletos,
+      recargos: cfg.recargos_pago || {},
+      redondeoVuelto: Number(cfg.redondeo_vuelto || 0),
+      montoRecibido: state.montoRecibido !== '' && state.montoRecibido !== null && state.montoRecibido !== undefined ? Number(state.montoRecibido) : null,
+    });
+  };
+
   const loadContext = async () => {
+    refrescarColaOffline();
     const { valores: [ctx, clientesRes, sesionesRes, pendientesRes], fallos } = await cargarConFallback([
       () => api('/api/pos/contexto'),
       () => api('/api/contactos?es_cliente=1&limit=200'),
@@ -351,6 +402,41 @@ export async function renderPosView() {
     try {
       await openPdfFromGetEndpoint(`/api/print/venta/${ventaId}/pdf?formato=ticket80`);
     } catch (err) {
+      if (esErrorEncolableOffline(err)) {
+        const payloadEncolado = {
+          client_tx_id: state.clientTxId || (state.clientTxId = (typeof crypto !== 'undefined' && crypto.randomUUID ? crypto.randomUUID() : `pos-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`)),
+          monto_recibido: state.montoRecibido !== '' && state.montoRecibido !== null && state.montoRecibido !== undefined ? Number(state.montoRecibido) : undefined,
+          caja_sesion_id: state.contexto.sesion.id,
+          contacto_id: state.contactoId,
+          caracter: state.caracter,
+          tipo_comprobante: state.tipoComprobante,
+          emitir_afip: state.emitirAfip,
+          permitir_fiado: state.permitirFiado,
+          permitir_sin_stock: state.permitirSinStock,
+          lineas: state.cart.map(item => ({
+            producto_id: item.producto_id,
+            cantidad: item.cantidad,
+            precio_unitario: item.precio_unitario,
+            descuento_pct: item.descuento_pct || 0,
+            alicuota_iva: item.alicuota_iva,
+            udm: item.udm || 'unidades',
+            lote_id: item.lote_id || null,
+            lote: String(item.lote || '').trim(),
+            fecha_vencimiento: String(item.fecha_vencimiento || '').trim(),
+            seriales: Array.isArray(item.seriales) ? item.seriales : [],
+          })),
+          pagos: pagosPayload,
+        };
+        encolarVentaOffline(payloadEncolado, { dbName: offlineDbName() });
+        refrescarColaOffline();
+        state.ventaProvisional = { total };
+        state.cart = [];
+        state.montoRecibido = '';
+        state.clientTxId = null;
+        toast('Sin conexión: la venta quedó guardada como pendiente de sincronizar (ticket provisional).', 'warn');
+        render();
+        return;
+      }
       toast(err.message, 'error');
     }
   };
@@ -696,7 +782,7 @@ export async function renderPosView() {
       }
       state.permitirSinStock = true;
     }
-    const total = calcCartTotals();
+    const total = totalesPosVivo(calcCartTotals()).total_final;
     if (state.pagos.length === 1 && !state.permitirFiado && (state.pagos[0].monto === '' || state.pagos[0].monto === null || state.pagos[0].monto === undefined) && total > 0) {
       state.pagos[0].monto = total;
     }
@@ -750,6 +836,8 @@ export async function renderPosView() {
       const res = await api('/api/pos/ventas', {
         method: 'POST',
         body: {
+          client_tx_id: state.clientTxId || (state.clientTxId = (typeof crypto !== 'undefined' && crypto.randomUUID ? crypto.randomUUID() : `pos-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`)),
+          monto_recibido: state.montoRecibido !== '' && state.montoRecibido !== null && state.montoRecibido !== undefined ? Number(state.montoRecibido) : undefined,
           caja_sesion_id: state.contexto.sesion.id,
           contacto_id: state.contactoId,
           caracter: state.caracter,
@@ -773,6 +861,8 @@ export async function renderPosView() {
         },
       });
       state.ultimaVenta = res.venta;
+      state.clientTxId = null;
+      state.ventaProvisional = null;
       state.cart = [];
       state.montoRecibido = '';
       state.permitirFiado = false;
@@ -842,6 +932,10 @@ export async function renderPosView() {
     const vuelto = String(primerMetodo).toLowerCase() === 'efectivo' && state.pagos.length === 1 && !state.permitirFiado
       ? Math.max(0, round2(recibidoNum - total))
       : 0;
+    const totalesVivos = totalesPosVivo(total);
+    const vueltoMostrado = String(primerMetodo).toLowerCase() === 'efectivo' && state.pagos.length === 1 && !state.permitirFiado
+      ? totalesVivos.vuelto_redondeado
+      : vuelto;
 
     if (!ses) {
       const cuentasOpts = (ctx?.cuentas || []).map(c => `<option value="${esc(c.id)}" ${Number(c.id) === Number(state.cuentaId) ? 'selected' : ''}>${esc(c.nombre)} (${esc(c.tipo)})</option>`).join('');
@@ -1153,6 +1247,7 @@ export async function renderPosView() {
         </div>
         <div class="actions">
           ${(state.pendientesFactura || []).length ? `<span class="badge badge-warn" title="Tickets vendidos sin factura fiscal emitida">${(state.pendientesFactura || []).length} pendiente(s) de facturar</span>` : ''}
+          ${(state.colaOffline || []).length ? `<span class="badge badge-warn" title="Ventas guardadas sin conexión, pendientes de sincronizar">${(state.colaOffline || []).length} offline pendiente(s)</span><button type="button" class="btn btn-secondary" id="pos-btn-sync-offline">Sincronizar ahora</button>` : ''}
           ${state.ultimaVenta ? `<button type="button" class="btn" id="pos-btn-print-last" data-shortcut="f10">Imprimir Último Ticket (F10)</button>` : ''}
           <button type="button" class="btn" id="pos-btn-tickets">Tickets de la sesión</button>
           ${impresorasTicket.length ? `<button type="button" class="btn" id="pos-btn-cajon">Abrir cajón</button>` : ''}
@@ -1180,6 +1275,8 @@ export async function renderPosView() {
       ` : `
         <div class="pos-layout ${state.catalogoColapsado ? 'catalogo-colapsado' : ''}">
           <div class="pos-left-col">
+            ${state.ventaProvisional ? `<div class="card mb-md pos-pendientes-panel"><div class="card-header"><h2>Ticket provisional — Pendiente de sincronizar</h2></div><p class="muted">Venta por ${esc(fmtMoney(state.ventaProvisional.total))} guardada sin conexión. Al reconectar se sincroniza sola o con «Sincronizar ahora».</p></div>` : ''}
+            ${(state.colaOffline || []).some((it) => it.error) ? `<div class="card mb-md pos-pendientes-panel"><div class="card-header"><h2>Ventas offline con error de validación</h2></div>${(state.colaOffline || []).filter((it) => it.error).map((it) => `<p class="muted">${esc(it.error)}</p>`).join('')}</div>` : ''}
             ${ultimoHtml}
             <div class="pos-catalog card">
               <div class="pos-catalog-head">
@@ -1284,7 +1381,9 @@ export async function renderPosView() {
                     </label>
                     <div class="pos-vuelto-box">
                       <span class="muted">Vuelto</span>
-                      <strong>${fmtMoney(vuelto)}</strong>
+                      <strong>${fmtMoney(vueltoMostrado)}</strong>
+                      ${totalesVivos.redondeo_diferencia > 0.005 ? `<span class="muted" title="Redondeo a la baja por denominación configurada">redondeo +${fmtMoney(totalesVivos.redondeo_diferencia)}</span>` : ''}
+                      ${Math.abs(totalesVivos.recargo_total) > 0.005 ? `<span class="muted">${totalesVivos.recargo_total > 0 ? 'Recargo' : 'Bonificación'} ${fmtMoney(totalesVivos.recargo_total)}</span>` : ''}
                     </div>
                     <div class="pos-billetes">
                       <button type="button" class="btn btn-sm btn-primary" data-billete="exacto" title="Cargar el total exacto (tecla 0)">Exacto <kbd class="pos-kbd pos-kbd-btn" aria-hidden="true">0</kbd></button>
@@ -1328,6 +1427,7 @@ export async function renderPosView() {
       `}
     `;
 
+    document.getElementById('pos-btn-sync-offline')?.addEventListener('click', () => { sincronizarOfflineAhora().catch((err) => toast(err.message, 'error')); });
     document.getElementById('pos-btn-mov')?.addEventListener('click', handleMovimientoModal);
     document.getElementById('pos-btn-cerrar')?.addEventListener('click', handleCerrarCajaModal);
     document.getElementById('pos-btn-hist')?.addEventListener('click', () => {
@@ -1559,7 +1659,7 @@ export async function renderPosView() {
       state.caracter = e.target.value === 'FX' ? CARACTERES_DOCUMENTO.INTERNO : CARACTERES_DOCUMENTO.FISCAL;
     });
     const actualizarResumenPagos = () => {
-      const tot = calcCartTotals();
+      const tot = totalesPosVivo(calcCartTotals()).total_final;
       const suma = round2(state.pagos.reduce((s, p) => s + ((p.monto === '' || p.monto === null || p.monto === undefined) ? 0 : Number(p.monto || 0)), 0));
       const falta = Math.max(0, round2(tot - suma));
       const resumenEl = appView.querySelector('[data-pagos-resumen]');
@@ -1654,9 +1754,9 @@ export async function renderPosView() {
 
     document.getElementById('pos-recibido-input')?.addEventListener('input', (e) => {
       state.montoRecibido = e.target.value;
-      const tot = calcCartTotals();
+      const tot = totalesPosVivo(calcCartTotals()).total_final;
       const rec = e.target.value !== '' ? Number(e.target.value) : tot;
-      const v = String(state.pagos[0]?.metodo || state.metodo).toLowerCase() === 'efectivo' ? Math.max(0, round2(rec - tot)) : 0;
+      const v = String(state.pagos[0]?.metodo || state.metodo).toLowerCase() === 'efectivo' ? totalesPosVivo(calcCartTotals()).vuelto_redondeado : 0;
       const vueltoEl = appView.querySelector('.pos-vuelto-box strong');
       if (vueltoEl) vueltoEl.textContent = fmtMoney(v);
     });
@@ -1840,6 +1940,11 @@ export async function renderPosView() {
     },
   });
   registerRouteUnmount(() => stopHidScanner());
+  if (!state._onlineListener) {
+    state._onlineListener = () => { sincronizarOfflineAhora().catch(() => {}); };
+    window.addEventListener('online', state._onlineListener);
+    registerRouteUnmount(() => window.removeEventListener('online', state._onlineListener));
+  }
 
   await loadContext();
   if (state.contexto?.sesion) {

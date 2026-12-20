@@ -18,6 +18,7 @@ import { facturarTicket, listTicketsPendientesFactura } from '../../ventas/servi
 import { calcularStockDisponibleProducto } from '../../inventario/services/productoService.js';
 import { getEmpresaConfig, convertUnitFromDb } from '../../base/services/configService.js';
 import { ROLES_IMPRESORA, LENGUAJES_IMPRESION, DRIVERS_IMPRESORA } from '../../../../public/lib/ssotConstants.js';
+import { calcularTotalesPos, parsearRecargosPos } from '../../../../public/lib/posTotales.js';
 import { domainBus } from '../../../core/eventBus.js';
 import { registerDomainSubscribers } from '../../domainEvents.js';
 
@@ -288,6 +289,8 @@ export class PosService {
           } catch { return 'Efectivo'; }
         })(),
         descuento_max_pos_pct: this._topeDescuentoPos(user),
+        recargos_pago: (() => { try { return parsearRecargosPos(this.empresaConfigFn?.()?.pos_recargos_json); } catch { return {}; } })(),
+        redondeo_vuelto: (() => { try { return Math.max(0, Number(this.empresaConfigFn?.()?.pos_redondeo_vuelto) || 0); } catch { return 0; } })(),
         tope_consumidor_final: (() => {
           try { return Math.max(0, Number(this.empresaConfigFn?.()?.pos_tope_consumidor_final) || 0); }
           catch { return 0; }
@@ -510,7 +513,37 @@ export class PosService {
     return buscar(cod) || buscar(cod.toUpperCase());
   }
 
+  _buscarVentaPorClientTxId(clientTxId) {
+    const txId = String(clientTxId || '').trim();
+    if (!txId) return null;
+    return this.ventaRepo.query()
+      .where('client_tx_id', txId)
+      .where('external_source', 'pos')
+      .get() || null;
+  }
+
+  _resultadoIdempotentePos(venta) {
+    const det = this.ventaSvc.getVentaById(venta.id);
+    const cobro = this.cobroRepo.query().where('venta_id', venta.id).orderBy('id', 'DESC').get();
+    return {
+      venta_id: venta.id,
+      cobro_id: cobro?.id || null,
+      venta: det?.venta || det || venta,
+      total_pagado: round2(venta.total || 0),
+      saldo_pendiente: 0,
+      recargo_monto: round2(venta.recargo_monto || 0),
+      redondeo_diferencia: round2(venta.redondeo_diferencia || 0),
+      idempotente: true,
+      sesion: null,
+    };
+  }
+
   async procesarVentaPos(b = {}, user = null) {
+    const clientTxId = String(b.client_tx_id || '').trim();
+    if (clientTxId) {
+      const previa = this._buscarVentaPorClientTxId(clientTxId);
+      if (previa) return this._resultadoIdempotentePos(previa);
+    }
     const rawLineas = Array.isArray(b.lineas) ? b.lineas : [];
     if (rawLineas.length === 0) throw new Error('Agregá al menos un producto al carrito.');
 
@@ -529,6 +562,11 @@ export class PosService {
       const _esSupervisorCaja = Boolean(user?.es_admin) || _permisosSesion.includes('*');
       if (user?.id && sesion.usuario_id && Number(sesion.usuario_id) !== Number(user.id) && !_esSupervisorCaja) {
         throw new Error('La sesión de caja pertenece a otro usuario: abrí tu propia sesión para cobrar.');
+      }
+
+      if (clientTxId) {
+        const previaTx = this._buscarVentaPorClientTxId(clientTxId);
+        if (previaTx) return this._resultadoIdempotentePos(previaTx);
       }
 
       const contactoId = b.contacto_id ? Number(b.contacto_id) : this.resolveConsumidorFinal().id;
@@ -581,6 +619,31 @@ export class PosService {
 
       this._validarTopeDescuentoPos(lineas, user);
 
+      // Recargo/bonificación por medio de pago: los montos que manda el cliente
+      // ya incluyen el recargo de cada medio; se anexa una línea tipo recargo
+      // (o descuento si bonifica) para que venta, cobro, caja y asiento cuadren.
+      const empCfgRecargo = (() => { try { return this.empresaConfigFn?.() || {}; } catch { return {}; } })();
+      const recargosMapa = parsearRecargosPos(empCfgRecargo.pos_recargos_json);
+      const redondeoPaso = Math.max(0, Number(empCfgRecargo.pos_redondeo_vuelto) || 0);
+      const subtotalEstimado = round2(lineas.reduce((s2, l) => s2 + Number(l.cantidad || 0) * Number(l.precio_unitario || 0) * (1 - Number(l.descuento_pct || 0) / 100), 0));
+      const pagosParaRecargo = (Array.isArray(b.pagos) && b.pagos.length ? b.pagos : [{ metodo: b.metodo || 'Efectivo', monto: subtotalEstimado }])
+        .map(pg => ({ metodo: String(pg.metodo || 'Efectivo'), monto: Number(pg.monto) > 0 ? Number(pg.monto) : subtotalEstimado }));
+      const totalesRecargo = calcularTotalesPos({ subtotal: subtotalEstimado, pagos: pagosParaRecargo, recargos: recargosMapa });
+      const recargoMonto = totalesRecargo.recargo_total;
+      if (Math.abs(recargoMonto) > 0.005) {
+        lineas.push({
+          producto_id: null,
+          tipo_linea: recargoMonto > 0 ? 'recargo' : 'descuento',
+          descripcion: recargoMonto > 0 ? 'Recargo por medio de pago' : 'Bonificación por medio de pago',
+          cantidad: 1,
+          udm: 'unidades',
+          precio_unitario: round2(Math.abs(recargoMonto)),
+          descuento_pct: 0,
+          alicuota_iva: 0,
+          lote_id: null, lote: '', fecha_vencimiento: '', seriales: [],
+        });
+      }
+
       // El medio de pago debe ser valido para el tipo de la cuenta destino.
       // Se valida antes de crear la venta para no dejar el documento sin cobro.
       {
@@ -614,6 +677,18 @@ export class PosService {
       const det = this.ventaSvc.getVentaById(ventaId);
       const venta = det?.venta || det;
       const totalVenta = round2(venta.total);
+      const totalesFinales = calcularTotalesPos({
+        subtotal: round2(totalVenta - recargoMonto),
+        pagos: pagosParaRecargo,
+        recargos: recargosMapa,
+        redondeoVuelto: redondeoPaso,
+        montoRecibido: b.monto_recibido !== undefined && b.monto_recibido !== null && b.monto_recibido !== '' ? Number(b.monto_recibido) : null,
+      });
+      this.ventaRepo.update(ventaId, {
+        client_tx_id: clientTxId,
+        recargo_monto: recargoMonto,
+        redondeo_diferencia: totalesFinales.redondeo_diferencia,
+      }, user);
 
       const permitirFiado = b.permitir_fiado === true;
       const rawPagos = Array.isArray(b.pagos) && b.pagos.length > 0
@@ -702,6 +777,9 @@ export class PosService {
         venta,
         total_pagado: totalPagado,
         saldo_pendiente: saldoPendiente,
+        recargo_monto: recargoMonto,
+        redondeo_diferencia: totalesFinales.redondeo_diferencia,
+        vuelto_redondeado: totalesFinales.vuelto_redondeado,
         sesion: this.getResumenSesion(sesion.id).sesion,
       };
     });

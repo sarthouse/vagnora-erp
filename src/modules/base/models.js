@@ -38,6 +38,8 @@ const EMPRESA_BASE_FIELDS = {
   print_pie_comprobante: { type: 'TEXT', default: '' },
   usa_presentaciones_ventas: { type: 'INTEGER', notNull: true, default: 0, boolean: true },
   pos_bloquear_sin_stock: { type: 'INTEGER', notNull: true, default: 1, boolean: true },
+  pos_recargos_json: { type: 'TEXT', default: '{}' },
+  pos_redondeo_vuelto: { type: 'REAL', notNull: true, default: 0 },
   pos_medio_pago_defecto: { type: 'TEXT', default: 'Efectivo' },
   pos_tope_consumidor_final: { type: 'REAL', notNull: true, default: 0 },
   pos_descuento_max_pct: { type: 'REAL', notNull: true, default: -1 },

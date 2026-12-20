@@ -1,6 +1,6 @@
 import { api, toast } from '../../../lib/api.js';
 import { ESTADOS_OP_STOCK, TIPOS_OPERACION_STOCK, TIPOS_PRODUCTO } from '../../../lib/ssotConstants.js';
-import { esc, fmtNum, productoCellHtml, badgeForEstado, renderPuntoVentaOptions, bindPuntoVentaSeq, bindNumeroPadding, isDocHidden, renderDocEstadoBadges, buildArchivarBulkActions, renderActionBtn } from '../../../lib/format.js';
+import { esc, fmtNum, productoCellHtml, badgeForEstado, renderPuntoVentaOptions, bindPuntoVentaSeq, bindNumeroPadding, isDocHidden, renderDocEstadoBadges, buildArchivarBulkActions, renderActionBtn, linkSeguimientoEnvio } from '../../../lib/format.js';
 import { renderSpreadsheetTable, renderKpiStrip, renderFilterBar, renderDataTable, mountViewSchema, showConfirmModal, mountPageView, createModal } from '../../../lib/engine/index.js';
 import { openPdfFromGetEndpoint } from '../../../lib/printClient.js';
 import { mountCombobox } from '../../../lib/autocomplete.js';
@@ -1193,6 +1193,7 @@ export async function renderOperacionStockDetalleView({ id }) {
         </div>
         <div class="actions mt-md">
           <button type="button" id="btn-opd-save-envio" class="btn btn-primary">Guardar envío</button>
+          ${(() => { const seg = linkSeguimientoEnvio({ codigo_seguimiento: op.codigo_seguimiento, transportista: op.transportista_nombre || '', proveedor_envio: op.metodo_envio_nombre || op.envio || '' }); return seg.url ? `<a class="btn" href="${esc(seg.url)}" target="_blank" rel="noopener">Seguir envío</a><button type="button" class="btn" id="btn-opd-copy-seg">Copiar código</button>` : (seg.codigo ? `<button type="button" class="btn" id="btn-opd-copy-seg">Copiar código</button>` : ''); })()}
         </div>
       </div>
     </div>
@@ -1461,6 +1462,12 @@ export async function renderOperacionStockDetalleView({ id }) {
             prodSel.focus();
           },
         });
+      });
+      container.querySelector('#btn-opd-copy-seg')?.addEventListener('click', async () => {
+        const cod = String(container.querySelector('#opd-seg')?.value || op.codigo_seguimiento || '').trim();
+        if (!cod) return;
+        try { await navigator.clipboard.writeText(cod); toast('Código de seguimiento copiado'); }
+        catch { toast(cod); }
       });
       container.querySelector('#btn-opd-save-envio')?.addEventListener('click', async () => {
         try {

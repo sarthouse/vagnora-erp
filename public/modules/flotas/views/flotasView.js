@@ -1,5 +1,5 @@
 import { api, toast } from '../../../lib/api.js';
-import { esc, estadoBadge, fmtDate, linkMapa } from '../../../lib/format.js';
+import { esc, estadoBadge, fmtDate, linkMapa, linkSeguimientoEnvio } from '../../../lib/format.js';
 import { navigate } from '../../../router.js';
 import { mountPageView, renderDataTable, showFormModal, showConfirmModal } from '../../../lib/engine/index.js';
 
@@ -220,6 +220,9 @@ export async function renderHojaRutaDetalleView({ id }) {
                 const partes = [];
                 if (links.googleMapsUrl) partes.push(`<a class="btn btn-sm" href="${esc(links.googleMapsUrl)}" target="_blank" rel="noopener">Google Maps</a>`);
                 if (links.wazeUrl) partes.push(`<a class="btn btn-sm" href="${esc(links.wazeUrl)}" target="_blank" rel="noopener">Waze</a>`);
+                const seg = linkSeguimientoEnvio({ codigo_seguimiento: r.codigo_seguimiento, proveedor_envio: r.proveedor_envio });
+                if (seg.url) partes.push(`<a class="btn btn-sm" href="${esc(seg.url)}" target="_blank" rel="noopener">Seguir envío</a>`);
+                else if (seg.codigo) partes.push(`<button type="button" class="btn btn-sm" data-copy-seg="${esc(seg.codigo)}">Copiar código</button>`);
                 return partes.join(' ') || '—';
               },
             },
@@ -232,6 +235,10 @@ export async function renderHojaRutaDetalleView({ id }) {
             },
           ],
         });
+        panel.querySelectorAll('[data-copy-seg]').forEach((btn) => btn.addEventListener('click', async () => {
+          try { await navigator.clipboard.writeText(btn.dataset.copySeg); toast('Código de seguimiento copiado'); }
+          catch { toast(btn.dataset.copySeg); }
+        }));
         panel.querySelectorAll('[data-parada-entregada]').forEach((btn) => btn.addEventListener('click', () => cambiarEstadoParada(Number(btn.dataset.paradaEntregada), 'Entregada')));
         panel.querySelectorAll('[data-parada-omitida]').forEach((btn) => btn.addEventListener('click', async () => {
           if (!(await showConfirmModal('¿Omitir esta parada del recorrido?'))) return;
