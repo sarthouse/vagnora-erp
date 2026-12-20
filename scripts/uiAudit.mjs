@@ -199,6 +199,7 @@ function auditarContrasteOscuro() {
     { nombre: 'header de tabla (legacy)', contraste: par('--color-secondary', '--table-header-bg') },
     { nombre: 'texto principal', contraste: par('--text-primary', '--surface') },
     { nombre: 'placeholder', contraste: par('--input-placeholder', '--input-bg') },
+    { nombre: 'hoja documental fondo/texto', contraste: par('--doc-paper-text', '--doc-paper-bg') },
   ];
   return { fallas, justos, paresClave, fondos: fondos.map((f) => ({ token: f.token, valor: f.valor })) };
 }

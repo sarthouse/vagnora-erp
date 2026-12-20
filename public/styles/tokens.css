@@ -466,4 +466,10 @@
   --color-purple-soft: #2E1065;
   --color-purple-border: #7C3AED;
   --scrollbar-thumb-soft: rgba(148, 163, 184, 0.25);
+  /* La hoja documental (.ve-doc-sheet) es el contenedor de los formularios:
+     en oscuro pasa a superficie oscura para que los controles del tema
+     (texto, inputs, labels) queden legibles. NO es la previsualizacion
+     de impresion, que se genera en el servidor. */
+  --doc-paper-bg: #111827;
+  --doc-paper-text: #F1F5F9;
 }
