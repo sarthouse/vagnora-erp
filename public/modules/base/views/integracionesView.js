@@ -870,7 +870,7 @@ export async function renderApiDocsView() {
     if (m === 'DELETE') return 'badge-danger';
     return 'badge-muted';
   };
-  const ORDEN_PASOS = { Contactos: 1, Inventario: 2, Ventas: 3, Compras: 4, Contabilidad: 5, Producción: 6, Proyectos: 7 };
+  const ORDEN_PASOS = { Contactos: 1, Inventario: 2, Ventas: 3, Compras: 4, Contabilidad: 5, Producción: 6, Proyectos: 7, Tesorería: 8, Casos: 9, RRHH: 10, CRM: 11, Flotas: 12 };
 
   const drawDetail = () => {
     dominioFiltro = seleccionado?.tag || null;
@@ -879,23 +879,14 @@ export async function renderApiDocsView() {
     drawPerms(root.querySelector('#api-docs-perms-search')?.value || '');
     if (!seleccionado) {
       const headersTxt = 'Authorization: Bearer vg_live_TU_TOKEN';
-      const hmacTxt = [
-        "import crypto from 'node:crypto';",
-        '',
-        "// Header recibido: X-Vagnora-Signature: t=1733600000,v1=abcdef...",
-        "const parts = Object.fromEntries(sigHeader.split(',').map(p => p.split('=')));",
-        "const firmado = parts.t + '.' + rawBody;",
-        "const expected = crypto.createHmac('sha256', SECRET).update(firmado, 'utf8').digest('hex');",
-        'const valid = crypto.timingSafeEqual(Buffer.from(parts.v1), Buffer.from(expected));',
-      ].join('\n');
       detailEl.innerHTML = `
         <div class="api-docs-detail-head">
           <span class="badge badge-info">Guía</span>
-          <span class="api-docs-detail-title">Autenticación y permisos</span>
+          <span class="api-docs-detail-title">Autenticación</span>
         </div>
-        <p>Para llamar a la API enviá tu API Key en cada request. El token opera solo con los permisos tildados al crearlo: sin el permiso de un endpoint, la respuesta es 403 aunque la clave sea válida.</p>
+        <p>Para llamar a la API enviá tu API Key en cada request, sin iniciar sesión.</p>
         <h3>Cómo conseguir el token por primera vez</h3>
-        <p>Con un usuario administrador: Integraciones → REST API y Webhooks → API Keys → Nueva API Key. Elegí nombre, usuario asociado y permisos, y confirmá con tu contraseña. El token (<code>vg_live_...</code>) se muestra una sola vez: copialo y guardalo en tu integración, porque en el servidor solo queda su hash y no se puede recuperar. Si lo perdés, rotá el token desde la ficha de la clave (el anterior deja de funcionar al instante).</p>
+        <p>Con un usuario administrador: Integraciones → REST API y Webhooks → API Keys → Nueva API Key. Elegí nombre y usuario asociado, y confirmá con tu contraseña. El token (<code>vg_live_...</code>) se muestra una sola vez: copialo y guardalo en tu integración, porque en el servidor solo queda su hash y no se puede recuperar. Si lo perdés, rotá el token desde la ficha de la clave (el anterior deja de funcionar al instante).</p>
         <h3>Duración del token</h3>
         <p>Sin fecha de expiración cargada, el token no vence: sigue activo hasta que lo desactives, lo elimines o lo rotes. Podés cargar una expiración al crear o editar la clave; al llegar esa fecha, la API responde 401 por clave expirada.</p>
         <h3>Headers de autenticación</h3>
@@ -906,19 +897,11 @@ export async function renderApiDocsView() {
         </div>
         <h3>Rate limit, expiración e IPs</h3>
         <p>Cada clave tiene su propio límite de requests por minuto (429 al excederlo), una fecha de expiración opcional y una whitelist de IPs opcional. Se configuran al crear la clave en Integraciones → API Keys.</p>
-        <h3>Firma de webhooks salientes</h3>
-        <p>Cada entrega incluye <code>X-Vagnora-Event</code>, <code>X-Vagnora-Delivery</code> y <code>X-Vagnora-Signature</code> con formato <code>t=&lt;timestamp&gt;,v1=&lt;hmac&gt;</code>, calculado sobre <code>&lt;timestamp&gt;.&lt;body JSON&gt;</code> con tu secreto HMAC en SHA-256.</p>
-        <p class="muted">Verificación en Node</p>
-        <div class="api-docs-codewrap">
-          <pre class="api-docs-code"><code>${esc(hmacTxt)}</code></pre>
-          <button type="button" class="btn btn-sm btn-primary api-docs-copy-btn" id="api-auth-copy-hmac" aria-label="Copiar ejemplo de verificación HMAC">Copiar</button>
-        </div>
         <h3>Especificación completa</h3>
         <p>OpenAPI 3.0.3 lista para importar en Postman, Insomnia o clientes tipados.</p>
         <p><a class="btn btn-primary" href="/api/v1/docs/openapi.json" target="_blank" rel="noopener">Descargar OpenAPI JSON</a></p>
       `;
       detailEl.querySelector('#api-auth-copy-headers')?.addEventListener('click', (ev) => copiar(headersTxt, ev.currentTarget));
-      detailEl.querySelector('#api-auth-copy-hmac')?.addEventListener('click', (ev) => copiar(hmacTxt, ev.currentTarget));
       return;
     }
     const snip = snippetsPara(seleccionado);
@@ -999,7 +982,7 @@ export async function renderApiDocsView() {
         <div class="api-docs-section-items" ${abiertoAuth ? '' : 'hidden'}>
           <button type="button" class="api-docs-item ${!seleccionado ? 'is-active' : ''}" data-api-auth>
             <span class="badge badge-info">Guía</span>
-            <span class="api-docs-item-text"><span class="api-docs-item-name">Cómo autenticarse</span><span class="api-docs-item-path">Headers, permisos y firma de webhooks</span></span>
+            <span class="api-docs-item-text"><span class="api-docs-item-name">Cómo autenticarse</span><span class="api-docs-item-path">Headers, expiración y límites</span></span>
           </button>
         </div>
       </div>
