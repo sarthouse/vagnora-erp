@@ -177,6 +177,34 @@ export class CrmAnalyticsService {
     };
   }
 
+  /** Conversión por campaña/origen: leads, ganados, monto ganado y tasa %. */
+  getConversionPorCampana({ desde = null, hasta = null } = {}) {
+    const ops = this.oportunidadRepo.query().all().filter((o) => {
+      const f = String(o.created_at || '').slice(0, 10);
+      if (desde && f && f < desde) return false;
+      if (hasta && f && f > hasta) return false;
+      return true;
+    });
+    const grupos = new Map();
+    const etapaGanada = (o) => String(o.etapa || '') === ETAPAS_OPORTUNIDAD.GANADO || Number(o.venta_id || 0) > 0;
+    for (const o of ops) {
+      const clave = String(o.campana || '').trim() || String(o.origen_canal || 'directo').trim() || 'directo';
+      if (!grupos.has(clave)) grupos.set(clave, { campana: clave, leads: 0, ganados: 0, monto_ganado: 0 });
+      const g = grupos.get(clave);
+      g.leads += 1;
+      if (etapaGanada(o)) {
+        g.ganados += 1;
+        g.monto_ganado += Number(o.valor_estimado || 0);
+      }
+    }
+    const por_campana = [...grupos.values()].map((g) => ({
+      ...g,
+      monto_ganado: Number(g.monto_ganado.toFixed(2)),
+      tasa_conversion_pct: g.leads > 0 ? Number(((g.ganados / g.leads) * 100).toFixed(2)) : 0,
+    })).sort((a, b) => b.leads - a.leads);
+    return { por_campana };
+  }
+
   encolarCampanaReactivacion({
     segmento = 'En Riesgo',
     canal = CANALES_COMUNICACION.EMAIL_FLUENTCRM,

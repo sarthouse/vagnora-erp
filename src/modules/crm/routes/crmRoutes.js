@@ -5,6 +5,8 @@ import { defaultCrmComunicacionesService } from '../services/crmComunicacionesSe
 import { defaultCrmAnalyticsService } from '../services/crmAnalyticsService.js';
 import { defaultCrmConversacionesService } from '../services/crmConversacionesService.js';
 import { defaultComisionService } from '../../ventas/services/comisionService.js';
+import { defaultCrmCampanasService } from '../services/crmCampanasService.js';
+const campanasSvc = defaultCrmCampanasService;
 
 const pipe = defaultCrmPipelineService;
 const comm = defaultCrmComunicacionesService;
@@ -75,6 +77,15 @@ router.get('/api/crm/analytics/frt', ({ query }) => conv.metricasFrt({
   sla_minutos: query.get('sla_minutos') ? Number(query.get('sla_minutos')) : 60,
 }));
 router.get('/api/crm/analytics', ({ query }) => ana.getAnalyticsSummary({ desde: query.get('desde') || null, hasta: query.get('hasta') || null }));
+router.get('/api/crm/analytics/conversion-campana', ({ query }) => ana.getConversionPorCampana({ desde: query.get('desde') || null, hasta: query.get('hasta') || null }));
+router.get('/api/crm/segmentos', () => campanasSvc.listSegmentos());
+router.post('/api/crm/segmentos', ({ body, user }) => ({ id: campanasSvc.createSegmento(body || {}, user).id }), { status: 201 });
+router.put('/api/crm/segmentos/:id', ({ params, body, user }) => orNotFound(campanasSvc.updateSegmento(Number(params.id), body || {}, user), 'Segmento no encontrado'));
+router.del('/api/crm/segmentos/:id', ({ params }) => { orNotFound(campanasSvc.deleteSegmento(Number(params.id)) ? true : null, 'Segmento no encontrado'); return { ok: true }; });
+router.get('/api/crm/plantillas-envio', () => campanasSvc.listPlantillasEnvio());
+router.post('/api/crm/plantillas-envio', ({ body, user }) => ({ id: campanasSvc.createPlantillaEnvio(body || {}, user).id }), { status: 201 });
+router.put('/api/crm/plantillas-envio/:id', ({ params, body, user }) => orNotFound(campanasSvc.updatePlantillaEnvio(Number(params.id), body || {}, user), 'Plantilla no encontrada'));
+router.del('/api/crm/plantillas-envio/:id', ({ params }) => { orNotFound(campanasSvc.deletePlantillaEnvio(Number(params.id)) ? true : null, 'Plantilla no encontrada'); return { ok: true }; });
 router.post('/api/crm/analytics/reactivacion', ({ body, user }) => ana.encolarCampanaReactivacion(body, user), { status: 200 });
 router.post('/api/crm/vincular-contacto', ({ body, user }) => com.vincularOCrearContacto(body, user), { status: 200 });
 
@@ -93,3 +104,33 @@ router.post('/api/crm/comisiones/movimientos/:id/estado', ({ params, body, user 
 router.post('/api/crm/comisiones/liquidar', ({ body, user }) => com.liquidarComisiones(body, user), { status: 200 });
 
 export const handleCrmRoutes = router.handler();
+
+/**
+ * Webhook público de leads por slug de catálogo (§8 Fase 3): sin sesión,
+ * con rate-limit por IP y validación de empresa habilitada. Se monta antes
+ * del gate de sesión (ver handlePublicCrmLeadsRoutes en api.js).
+ */
+export async function handlePublicCrmLeadsRoutes(req, res, pathname) {
+  const m = String(pathname || '').match(/^\/api\/public\/crm\/leads\/([a-z0-9-]+)$/i);
+  if (!m || req.method !== 'POST') return false;
+  const { parseBinaryBody, json } = await import('../../../routes/http.js');
+  const { checkRateLimit } = await import('../../../middlewares/security.js');
+  const { resolverEmpresaCatalogo } = await import('../../base/services/catalogoPublicoService.js');
+  const { runWithEmpresa } = await import('../../../core/empresaContext.js');
+  const rl = checkRateLimit(req, 'crm-leads-publico', { max: 10, windowMs: 10 * 60 * 1000 });
+  if (!rl.allowed) {
+    res.setHeader('Retry-After', String(rl.retryAfterSec));
+    json(res, 429, { error: `Demasiadas solicitudes. Probá en ${rl.retryAfterSec}s.` });
+    return true;
+  }
+  try {
+    const rawBody = await parseBinaryBody(req);
+    const body = JSON.parse(rawBody.toString('utf8') || '{}');
+    const empresa = resolverEmpresaCatalogo(m[1]);
+    const resultado = await runWithEmpresa(Number(empresa.id) || 1, async () => campanasSvc.crearLeadDesdeWebhook(body || {}, null));
+    json(res, 201, resultado);
+  } catch (err) {
+    json(res, err.status || 400, { error: err.message });
+  }
+  return true;
+}

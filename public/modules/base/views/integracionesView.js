@@ -2,6 +2,7 @@ import { api, toast } from '../../../lib/api.js';
 import { esc, fmtDateTime, renderActionBtn } from '../../../lib/format.js';
 import { createModal, showConfirmModal, renderDataTable, mountPageView } from '../../../lib/engine/index.js';
 import { navigate } from '../../../router.js';
+import { renderProveedoresTab } from './proveedoresTab.js';
 
 let activeTab = 'keys';
 function asList(data, fallbackKey = 'items') {
@@ -55,6 +56,7 @@ export async function renderIntegracionesView() {
     <div class="ve-detail-tabs mb-md" id="integ-tabs">
       <button type="button" class="ve-detail-tab ${activeTab === 'keys' ? 'active' : ''}" data-tab="keys">Claves de acceso</button>
       <button type="button" class="ve-detail-tab ${activeTab === 'webhooks' ? 'active' : ''}" data-tab="webhooks">Avisos automáticos</button>
+      <button type="button" class="ve-detail-tab ${activeTab === 'proveedores' ? 'active' : ''}" data-tab="proveedores">Proveedores transaccionales</button>
     </div>
     <div id="integ-tab-body"></div>
   `,
@@ -72,6 +74,8 @@ export async function renderIntegracionesView() {
 
     if (activeTab === 'keys') {
       await renderApiKeysTab(bodyEl, docsData.permissions || []);
+    } else if (activeTab === 'proveedores') {
+      await renderProveedoresTab(bodyEl);
     } else {
       await renderWebhooksTab(bodyEl, docsData.webhookEvents || []);
     }

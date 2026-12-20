@@ -5,7 +5,7 @@ import {
   TIPOS_ENTRADA_TRABAJO,
   ESTADOS_ENTRADA_TRABAJO,
 } from '../../../lib/ssotConstants.js';
-import { esc, fmtDate, fmtMoney } from '../../../lib/format.js';
+import { esc, fmtDate, fmtMoney, estadoBadge } from '../../../lib/format.js';
 import { renderDataTable, showConfirmModal, showFormModal } from '../../../lib/engine/index.js';
 import { openPdfFromGetEndpoint } from '../../../lib/printClient.js';
 import { descargarDesdeApi } from '../../../lib/download.js';
@@ -494,5 +494,38 @@ export async function mountCostoLaboralSection(hostEl) {
   hostEl.querySelector('#ausentismo-pdf')?.addEventListener('click', () => openPdfFromGetEndpoint(`/api/print/ausentismo/pdf?periodo=${encodeURIComponent(periodoActualDe())}`));
   hostEl.querySelector('#costo-lab-csv')?.addEventListener('click', async () => { try { await descargarDesdeApi(`/api/nomina/costo-laboral/csv?periodo=${encodeURIComponent(periodoActualDe())}`, 'costo-laboral.csv'); } catch (err) { toast(err.message, true); } });
   hostEl.querySelector('#ausentismo-csv')?.addEventListener('click', async () => { try { await descargarDesdeApi(`/api/nomina/ausentismo/csv?periodo=${encodeURIComponent(periodoActualDe())}`, 'ausentismo.csv'); } catch (err) { toast(err.message, true); } });
+  await dibujar();
+}
+
+export async function mountAlertasAusentismoSection(hostEl) {
+  if (!hostEl) return;
+  hostEl.innerHTML = `
+    <div class="card mt-md">
+      <div class="card-header">
+        <div>
+          <h2>Alertas y vencimientos</h2>
+          <span class="muted text-sm">Ausencias reiteradas, altas médicas y vencimientos de legajo próximos o vencidos.</span>
+        </div>
+        <button type="button" class="btn btn-sm" id="alertas-refresh">Actualizar</button>
+      </div>
+      <div id="alertas-ausentismo-table"><p class="muted">Cargando alertas…</p></div>
+    </div>`;
+  const dibujar = async () => {
+    const data = await api('/api/nomina/alertas-ausentismo').catch(() => null);
+    const host = hostEl.querySelector('#alertas-ausentismo-table');
+    if (!host) return;
+    if (!data) { host.innerHTML = '<p class="muted">No se pudieron cargar las alertas.</p>'; return; }
+    renderDataTable(host, {
+      rows: data.alertas || [],
+      emptyText: 'Sin alertas de ausentismo ni vencimientos próximos.',
+      columns: [
+        { label: 'Empleado', render: (a) => esc(a.empleado_nombre || '—') },
+        { label: 'Detalle', render: (a) => esc(a.detalle || '—') },
+        { label: 'Fecha', render: (a) => (a.fecha ? fmtDate(a.fecha) : '-') },
+        { label: 'Nivel', render: (a) => estadoBadge(a.nivel === 'danger' ? 'Vencido' : 'Próximo') },
+      ],
+    });
+  };
+  hostEl.querySelector('#alertas-refresh')?.addEventListener('click', dibujar);
   await dibujar();
 }

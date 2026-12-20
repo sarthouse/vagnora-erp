@@ -2,7 +2,7 @@ import { api, toast } from '../../../lib/api.js';
 import { ESTADOS_NOMINA, ESTADOS_TAREA, ESTADOS_AUSENCIA, TIPOS_CONCEPTO_NOMINA, TIPOS_AUSENCIA, parseMontoAr, sincronizarFechasLicencia } from '../../../lib/ssotConstants.js';
 import { esc, fmtMoney, fmtDate, renderActionBtn } from '../../../lib/format.js';
 import { EMPLEADO_FIELD_LABELS } from '../empleadoFields.js';
-import { mountAusenciasExtraSection, mountAnticiposSection, mountCostoLaboralSection, mountEntradasTrabajoSection } from './nominaExtraTabs.js';
+import { mountAusenciasExtraSection, mountAnticiposSection, mountCostoLaboralSection, mountEntradasTrabajoSection, mountAlertasAusentismoSection } from './nominaExtraTabs.js';
 import {
   fetchCustomFieldDefs,
   withCustomFieldColumns,
@@ -667,6 +667,7 @@ export async function renderNominaView({ section, defaultTab = 'liquidaciones' }
         <div id="nomina-entradas-extra"></div>
         <div id="nomina-anticipos-extra"></div>
         <div id="nomina-costo-laboral"></div>
+        <div id="nomina-alertas-host"></div>
       `,
       onAfterMount: () => {
         renderDataTable(root.querySelector('#nomina-liq-table'), {
@@ -735,6 +736,7 @@ export async function renderNominaView({ section, defaultTab = 'liquidaciones' }
         mountEntradasTrabajoSection(root.querySelector('#nomina-entradas-extra'), { empleados });
         mountAnticiposSection(root.querySelector('#nomina-anticipos-extra'), { empleados });
         mountCostoLaboralSection(root.querySelector('#nomina-costo-laboral'));
+        mountAlertasAusentismoSection(root.querySelector('#nomina-alertas-host'));
       },
     });
   };

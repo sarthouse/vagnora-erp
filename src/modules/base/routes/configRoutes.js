@@ -19,6 +19,7 @@ import { defaultDataExchangeService } from '../services/intercambioDatosService.
 import { defaultS3CompatibleService } from '../services/s3CompatibleService.js';
 import { defaultLogisticaProviderService } from '../../flotas/services/logisticaProviderService.js';
 import { defaultBackupRestoreService } from '../services/backupRestoreService.js';
+import { defaultProveedoresTransaccionalesService } from '../services/proveedoresTransaccionalesService.js';
 import { buscarGlobal } from '../services/buscadorService.js';
 import { aplicarPresetRubro, listPresetsRubro } from '../../../db/presetsRubro.js';
 
@@ -247,6 +248,30 @@ const router = createRouter()
       throw err;
     }
     return { ok: orNotFound(defaultCalendarFeedService.revokeFeed(Number(params.id), user) ? true : null, 'Feed no encontrado') };
+  }, { status: 200 })
+  .get('/api/config/proveedores-transaccionales', ({ user }) => {
+    if (user && !hasPermission(user, 'sistema.config')) {
+      const err = new Error('Permiso denegado (sistema.config)');
+      err.status = 403;
+      throw err;
+    }
+    return defaultProveedoresTransaccionalesService.getConfig();
+  })
+  .put('/api/config/proveedores-transaccionales', ({ body, user }) => {
+    if (user && !hasPermission(user, 'sistema.config')) {
+      const err = new Error('Permiso denegado (sistema.config)');
+      err.status = 403;
+      throw err;
+    }
+    return defaultProveedoresTransaccionalesService.saveConfig(body || {}, user);
+  })
+  .post('/api/config/proveedores-transaccionales/verificar', ({ user }) => {
+    if (user && !hasPermission(user, 'sistema.config')) {
+      const err = new Error('Permiso denegado (sistema.config)');
+      err.status = 403;
+      throw err;
+    }
+    return defaultProveedoresTransaccionalesService.verificarEstado();
   }, { status: 200 })
   .get('/api/config/logistica', ({ query, user }) => {
     if (user && !hasPermission(user, 'sistema.config')) {

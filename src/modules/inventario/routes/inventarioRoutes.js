@@ -78,6 +78,8 @@ const router = createRouter()
   }))
   .get('/api/inventario', () => invSvc.getInventarioResumen())
 
+  .get('/api/stock-rutas/tablero-flujo', () => defaultStockRutasService.getTableroFlujo())
+  .post('/api/stock-rutas/evaluar-pull-stock-minimo', ({ body, user }) => defaultStockRutasService.evaluarPullPorStockMinimo(body || {}, user), { status: 201 })
   .get('/api/stock-rutas', () => defaultStockRutasService.listRutas())
   .post('/api/stock-rutas', ({ body, user }) => ({ id: defaultStockRutasService.createRuta(body || {}, user).id }), { status: 201 })
   .get('/api/stock-rutas/:id', ({ params }) => orNotFound(defaultStockRutasService.getRuta(Number(params.id)), 'Ruta no encontrada'))

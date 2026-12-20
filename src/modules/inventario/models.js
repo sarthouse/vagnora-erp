@@ -352,6 +352,11 @@ export const INVENTARIO_MODELS = {
         enum: ['recepcion', 'interno', 'despacho'],
       },
       auto_confirmar: { type: 'INTEGER', notNull: true, default: 0, boolean: true },
+      requiere_qc: { type: 'INTEGER', notNull: true, default: 0, boolean: true },
+      producto_id: { type: 'INTEGER', references: 'productos(id)', onDelete: 'CASCADE' },
+      stock_minimo: { type: 'REAL', default: null },
+      cantidad_reposicion: { type: 'REAL', default: null },
+      horario_push: { type: 'TEXT', default: '' },
     },
     indexes: [
       { name: 'idx_stock_ruta_reglas_ruta', columns: ['empresa_id', 'ruta_id', 'secuencia'] },

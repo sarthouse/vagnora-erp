@@ -15,6 +15,8 @@ export class StockRutasService {
     this.reglaRepo = deps.reglaRepo || new BaseRepository({ model: MODELS.stock_ruta_reglas });
     this.operacionRepo = deps.operacionRepo || new BaseRepository({ model: MODELS.operaciones_stock });
     this.crearOperacionFn = deps.crearOperacionFn || createOperacionStock;
+    this.stockQuantRepo = deps.stockQuantRepo || new BaseRepository({ model: MODELS.stock_quants });
+    this.ubicacionRepo = deps.ubicacionRepo || new BaseRepository({ model: MODELS.ubicaciones });
     this.confirmarOperacionFn = deps.confirmarOperacionFn || confirmarOperacionStock;
   }
 
@@ -83,6 +85,11 @@ export class StockRutasService {
       ubicacion_destino_id: Number(b.ubicacion_destino_id),
       tipo_operacion: tipoOp,
       auto_confirmar: b.auto_confirmar ? 1 : 0,
+      requiere_qc: b.requiere_qc ? 1 : 0,
+      producto_id: b.producto_id ? Number(b.producto_id) : null,
+      stock_minimo: b.stock_minimo !== undefined && b.stock_minimo !== null && b.stock_minimo !== '' ? Number(b.stock_minimo) : null,
+      cantidad_reposicion: b.cantidad_reposicion !== undefined && b.cantidad_reposicion !== null && b.cantidad_reposicion !== '' ? Number(b.cantidad_reposicion) : null,
+      horario_push: String(b.horario_push || '').trim().slice(0, 5),
     }, user);
     return this.reglaRepo.findById(id);
   }
@@ -97,6 +104,11 @@ export class StockRutasService {
     if (b.ubicacion_destino_id !== undefined) patch.ubicacion_destino_id = Number(b.ubicacion_destino_id);
     if (b.tipo_operacion !== undefined) patch.tipo_operacion = b.tipo_operacion;
     if (b.auto_confirmar !== undefined) patch.auto_confirmar = b.auto_confirmar ? 1 : 0;
+    if (b.requiere_qc !== undefined) patch.requiere_qc = b.requiere_qc ? 1 : 0;
+    if (b.producto_id !== undefined) patch.producto_id = b.producto_id ? Number(b.producto_id) : null;
+    if (b.stock_minimo !== undefined) patch.stock_minimo = b.stock_minimo === null || b.stock_minimo === '' ? null : Number(b.stock_minimo);
+    if (b.cantidad_reposicion !== undefined) patch.cantidad_reposicion = b.cantidad_reposicion === null || b.cantidad_reposicion === '' ? null : Number(b.cantidad_reposicion);
+    if (b.horario_push !== undefined) patch.horario_push = String(b.horario_push || '').trim().slice(0, 5);
     this.reglaRepo.update(ex.id, patch, user);
     return this.reglaRepo.findById(ex.id);
   }
@@ -132,7 +144,7 @@ export class StockRutasService {
       })),
     }, user);
     const opId = typeof creadaId === 'object' ? (creadaId.id ?? creadaId) : creadaId;
-    if (Number(regla.auto_confirmar) === 1) {
+    if (Number(regla.auto_confirmar) === 1 && Number(regla.requiere_qc) !== 1) {
       try { this.confirmarOperacionFn(opId, {}, user); } catch { /* queda en borrador si la confirmación no aplica */ }
     }
     return opId;
@@ -163,8 +175,12 @@ export class StockRutasService {
     if (!op?.id || !op.ubicacion_destino_id) return { generadas: [] };
     const profundidad = this._profundidadDe(op.origen_operacion_id);
     if (profundidad >= STOCK_RUTAS_MAX_PROFUNDIDAD) return { generadas: [], motivo: 'profundidad_maxima' };
+    const productosLineas = new Set((lineas || []).map((l) => Number(l.producto_id)).filter(Boolean));
+    const horaActual = new Date().toTimeString().slice(0, 5);
     const reglas = this._reglasActivasDe('push')
-      .filter((r) => Number(r.ubicacion_origen_id) === Number(op.ubicacion_destino_id));
+      .filter((r) => Number(r.ubicacion_origen_id) === Number(op.ubicacion_destino_id))
+      .filter((r) => !r.producto_id || productosLineas.has(Number(r.producto_id)))
+      .filter((r) => !r.horario_push || horaActual >= String(r.horario_push).slice(0, 5));
     const generadas = [];
     for (const regla of reglas) {
       const opId = this._generarOperacionEncadenada({
@@ -205,6 +221,67 @@ export class StockRutasService {
       generadas.push(...haciaAtras.generadas);
     }
     return { generadas };
+  }
+  _stockEnUbicacion(productoId, ubicacionId) {
+    const fisicas = new Set(this.ubicacionRepo.query().whereIn('tipo', ['interna', 'dedicada']).all().map((u) => Number(u.id)));
+    if (!fisicas.has(Number(ubicacionId))) fisicas.add(Number(ubicacionId));
+    return this.stockQuantRepo.query()
+      .where('producto_id', Number(productoId))
+      .where('ubicacion_id', Number(ubicacionId))
+      .all()
+      .reduce((s2, q) => s2 + Math.max(0, Number(q.cantidad || 0) - Number(q.cantidad_reservada || 0)), 0);
+  }
+
+  /**
+   * Pull por stock mínimo: para cada regla pull con stock_minimo definido,
+   * si el stock del destino está debajo del mínimo se genera la operación
+   * por cantidad_reposicion (o el faltante hasta el mínimo).
+   */
+  evaluarPullPorStockMinimo(b = {}, userArg = null) {
+    const user = userArg || b?.user || null;
+    const generadas = [];
+    const evaluadas = [];
+    for (const regla of this._reglasActivasDe('pull')) {
+      if (regla.stock_minimo === null || regla.stock_minimo === undefined) continue;
+      if (!regla.producto_id) continue;
+      const actual = this._stockEnUbicacion(regla.producto_id, regla.ubicacion_destino_id);
+      const minimo = Number(regla.stock_minimo);
+      const cantidad = regla.cantidad_reposicion !== null && regla.cantidad_reposicion !== undefined
+        ? Number(regla.cantidad_reposicion)
+        : Math.max(0, minimo - actual);
+      evaluadas.push({ regla_id: regla.id, producto_id: regla.producto_id, stock_actual: actual, stock_minimo: minimo, cantidad_a_reponer: cantidad });
+      if (actual >= minimo || !(cantidad > 0)) continue;
+      const opId = this._generarOperacionEncadenada({
+        regla,
+        lineas: [{ producto_id: Number(regla.producto_id), cantidad }],
+        origenOperacionId: null,
+        referenciaId: null,
+        user,
+      });
+      if (opId) generadas.push(Number(opId));
+    }
+    return { generadas, evaluadas };
+  }
+
+  /** Tablero de flujo: resumen por ruta y estado de las operaciones encadenadas. */
+  getTableroFlujo() {
+    const rutas = this.listRutas();
+    const encadenadas = this.operacionRepo.query().all().filter((o) => o.origen_operacion_id || o.referencia_tipo === 'stock_ruta');
+    const porEstado = {};
+    for (const op of encadenadas) porEstado[op.estado] = (porEstado[op.estado] || 0) + 1;
+    return {
+      rutas: rutas.map((r) => ({
+        id: r.id,
+        nombre: r.nombre,
+        activa: r.activa,
+        reglas_push: (r.reglas || []).filter((g) => g.tipo === 'push').length,
+        reglas_pull: (r.reglas || []).filter((g) => g.tipo === 'pull').length,
+        reglas_qc: (r.reglas || []).filter((g) => Number(g.requiere_qc) === 1).length,
+      })),
+      operaciones_encadenadas: encadenadas.length,
+      por_estado: porEstado,
+      pendientes_qc: encadenadas.filter((o) => o.estado === 'Borrador').length,
+    };
   }
 }
 

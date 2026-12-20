@@ -53,7 +53,7 @@ const SCOPED_BY_EMPRESA_MODELS = [
   'presupuestos', 'recetas', 'taller_tarifas', 'canal_costos_config', 'canal_costos_producto_config', 'tareas', 'proyectos', 'proyecto_hitos', 'tarea_tiempos', 'proyecto_eventos', 'proyecto_documentos', 'proyecto_hojas', 'proyecto_tableros', 'documento_firmas', 'documento_firma_tokens', 'carpetas', 'documento_clausulas', 'documento_plantillas', 'contratos',
   'caja_sesiones', 'caja_movimientos',
   'impresoras_config', 'etiqueta_plantillas', 'print_jobs',
-  'crm_etapas', 'crm_oportunidades', 'crm_interacciones', 'crm_lista_espera_stock',
+  'crm_etapas', 'crm_oportunidades', 'crm_interacciones', 'crm_lista_espera_stock', 'crm_segmentos', 'crm_plantillas_envio',
   'crm_canales_config', 'crm_outbox',
   'comision_planes', 'comision_reglas', 'comision_movimientos',
   'suscripciones', 'suscripciones_items', 'suscripciones_ciclos',

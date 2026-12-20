@@ -1,6 +1,6 @@
 import { api, toast } from '../../../lib/api.js';
 import { CANALES_COMUNICACION } from '../../../lib/ssotConstants.js';
-import { esc, fmtMoney } from '../../../lib/format.js';
+import { esc, fmtMoney, cargarConFallback, estadoBadge } from '../../../lib/format.js';
 import { mountPageView, renderDataTable, renderGroupedBarsChart, showFormModal } from '../../../lib/engine/index.js';
 
 export async function renderCrmAnalyticsView() {
@@ -22,6 +22,12 @@ export async function renderCrmAnalyticsView() {
     }));
 
     const frt = await api(`/api/crm/analytics/frt?${qs.toString()}`).catch(() => null);
+    const { valores: [conversionData, segmentosData, plantillasData], fallos: fallosCrmAdv } = await cargarConFallback([
+      () => api(`/api/crm/analytics/conversion-campana?${qs.toString()}`),
+      () => api('/api/crm/segmentos'),
+      () => api('/api/crm/plantillas-envio'),
+    ], [{ por_campana: [] }, [], []]);
+    if (fallosCrmAdv > 0) toast('No se pudo cargar toda la información de campañas.', true);
 
     const rfmRows = segmentoFilter
       ? (data.rfm || []).filter((r) => r.segmento === segmentoFilter)
@@ -126,8 +132,88 @@ export async function renderCrmAnalyticsView() {
           </div>
           <div id="crm-an-rfm"></div>
         </div>
+
+        <div class="card mb-md">
+          <div class="card-header"><h2>Conversión por campaña</h2></div>
+          <div id="crm-an-conversion"></div>
+        </div>
+
+        <div class="grid-2 mb-md">
+          <div class="card">
+            <div class="card-header">
+              <h2>Segmentos guardados</h2>
+              <button type="button" class="btn btn-sm btn-primary" id="crm-new-segmento">+ Nuevo segmento</button>
+            </div>
+            <div id="crm-segmentos-table"></div>
+          </div>
+          <div class="card">
+            <div class="card-header">
+              <h2>Plantillas / envíos programados</h2>
+              <button type="button" class="btn btn-sm btn-primary" id="crm-new-plantilla">+ Nueva plantilla</button>
+            </div>
+            <div id="crm-plantillas-table"></div>
+          </div>
+        </div>
       `,
       onAfterMount: () => {
+        renderDataTable(root.querySelector('#crm-an-conversion'), {
+          rows: conversionData?.por_campana || [],
+          emptyText: 'Sin campañas en el período.',
+          columns: [
+            { label: 'Campaña / origen', render: (r) => esc(r.campana || '—') },
+            { label: 'Leads', align: 'right', render: (r) => esc(r.leads) },
+            { label: 'Ganados', align: 'right', render: (r) => esc(r.ganados) },
+            { label: 'Monto ganado', align: 'right', render: (r) => fmtMoney(r.monto_ganado) },
+            { label: 'Conversión %', align: 'right', render: (r) => esc(`${r.tasa_conversion_pct ?? 0}%`) },
+          ],
+        });
+        renderDataTable(root.querySelector('#crm-segmentos-table'), {
+          rows: segmentosData || [],
+          emptyText: 'Sin segmentos guardados.',
+          columns: [
+            { label: 'Nombre', render: (r) => `<strong>${esc(r.nombre || '—')}</strong>` },
+            { label: 'Filtros', render: (r) => esc(r.filtros_json || '—') },
+          ],
+        });
+        renderDataTable(root.querySelector('#crm-plantillas-table'), {
+          rows: plantillasData || [],
+          emptyText: 'Sin plantillas de envío.',
+          columns: [
+            { label: 'Nombre', render: (r) => `<strong>${esc(r.nombre || '—')}</strong>` },
+            { label: 'Canal', render: (r) => esc(r.canal || '—') },
+            { label: 'Programada', render: (r) => esc(r.programado_en || '—') },
+            { label: 'Estado', render: (r) => estadoBadge(r.estado) },
+          ],
+        });
+        root.querySelector('#crm-new-segmento')?.addEventListener('click', async () => {
+          const vals = await showFormModal({
+            title: 'Nuevo segmento',
+            submitLabel: 'Crear segmento',
+            fields: [
+              { name: 'nombre', label: 'Nombre *', required: true, full: true },
+              { name: 'filtros_json', label: 'Filtros (JSON)', placeholder: '{"categoria":"VIP"}', full: true },
+            ],
+          });
+          if (!vals) return;
+          try { await api('/api/crm/segmentos', { method: 'POST', body: { nombre: vals.nombre, filtros_json: vals.filtros_json || '{}' } }); toast('Segmento creado'); await draw(); }
+          catch (err) { toast(err.message, true); }
+        });
+        root.querySelector('#crm-new-plantilla')?.addEventListener('click', async () => {
+          const vals = await showFormModal({
+            title: 'Nueva plantilla de envío',
+            submitLabel: 'Guardar plantilla',
+            fields: [
+              { name: 'nombre', label: 'Nombre *', required: true, full: true },
+              { name: 'canal', label: 'Canal', type: 'select', value: 'email', options: [{ value: 'email', label: 'Email' }, { value: 'whatsapp', label: 'WhatsApp' }] },
+              { name: 'asunto', label: 'Asunto', full: true },
+              { name: 'cuerpo', label: 'Cuerpo', type: 'textarea', full: true },
+              { name: 'programado_en', label: 'Programar para (fecha y hora)', type: 'datetime-local' },
+            ],
+          });
+          if (!vals) return;
+          try { await api('/api/crm/plantillas-envio', { method: 'POST', body: { nombre: vals.nombre, canal: vals.canal, asunto: vals.asunto || '', cuerpo: vals.cuerpo || '', programado_en: vals.programado_en || '' } }); toast('Plantilla guardada'); await draw(); }
+          catch (err) { toast(err.message, true); }
+        });
         root.querySelector('#crm-an-apply')?.addEventListener('click', () => {
           desde = root.querySelector('#crm-an-desde')?.value || '';
           hasta = root.querySelector('#crm-an-hasta')?.value || '';

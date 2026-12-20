@@ -39,6 +39,10 @@ const router = createRouter()
   .get('/api/nomina/parametros', () => nominaSvc.getParametrosPrevisionales())
   .get('/api/nomina/costo-laboral', ({ query }) => nominaSvc.getCostoLaboralPeriodo(query.get('periodo') || ''))
   .get('/api/nomina/ausentismo', ({ query }) => nominaSvc.getAusentismoPeriodo(query.get('periodo') || ''))
+  .get('/api/nomina/alertas-ausentismo', ({ query }) => nominaSvc.getAlertasAusentismo({
+    hoy: query.get('hoy') || undefined,
+    umbralFaltas: query.get('umbral') ? Number(query.get('umbral')) : undefined,
+  }))
   .get('/api/print/costo-laboral/pdf', ({ query, res }) => {
     const datos = nominaSvc.getCostoLaboralPeriodo(query.get('periodo') || '');
     const empCfg = getConfig()?.empresa || {};

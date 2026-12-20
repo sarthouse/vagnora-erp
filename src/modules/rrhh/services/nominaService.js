@@ -1328,6 +1328,87 @@ export class NominaService {
     };
   }
 
+  /**
+   * §11 Fase 4: alertas de ausentismo reiterado y vencimientos próximos
+   * (alta médica, examen médico, contrato) reutilizando fichajes/licencias.
+   */
+  getAlertasAusentismo({ hoy = null, umbralFaltas = 3, diasVentana = 30, diasProximos = 7 } = {}) {
+    const hoyIso = String(hoy || new Date().toISOString().slice(0, 10)).slice(0, 10);
+    const desde = new Date(`${hoyIso}T00:00:00Z`);
+    desde.setUTCDate(desde.getUTCDate() - Number(diasVentana || 30));
+    const desdeIso = desde.toISOString().slice(0, 10);
+    const nombreDe = (emp) => (emp ? `${emp.apellido || ''} ${emp.nombre || ''}`.trim() : '');
+    const alertas = [];
+
+    // 1) Ausencias reiteradas: licencias injustificadas + entradas de ausencia en la ventana.
+    const licenciasVentana = this.licenciaRepo.query()
+      .where('fecha_desde', '>=', desdeIso)
+      .where('fecha_desde', '<=', hoyIso)
+      .all();
+    const porEmpleadoAus = new Map();
+    for (const lic of licenciasVentana) {
+      if (lic.tipo !== 'Ausencia Injustificada') continue;
+      porEmpleadoAus.set(lic.empleado_id, (porEmpleadoAus.get(lic.empleado_id) || 0) + Number(lic.dias || 0));
+    }
+    try {
+      const entradasAus = this.entradaTrabajoRepo.query()
+        .where('tipo', TIPOS_ENTRADA_TRABAJO.AUSENCIA_INJUSTIFICADA)
+        .where('estado', ESTADOS_ENTRADA_TRABAJO.CONFIRMADA)
+        .all()
+        .filter((en) => String(en.fecha || '').slice(0, 10) >= desdeIso && String(en.fecha || '').slice(0, 10) <= hoyIso);
+      for (const en of entradasAus) {
+        porEmpleadoAus.set(en.empleado_id, (porEmpleadoAus.get(en.empleado_id) || 0) + Number(en.cantidad || 0));
+      }
+    } catch { /* sin entradas legibles */ }
+    for (const [empleadoId, dias] of porEmpleadoAus.entries()) {
+      if (dias >= Number(umbralFaltas || 3)) {
+        const emp = this.empleadoRepo.findById(Number(empleadoId));
+        alertas.push({
+          tipo: 'ausentismo_reiterado', empleado_id: Number(empleadoId),
+          empleado_nombre: nombreDe(emp), legajo: emp?.legajo || '',
+          detalle: `${dias} día(s) de ausencia injustificada en los últimos ${diasVentana} días.`,
+          fecha: hoyIso, nivel: 'warn',
+        });
+      }
+    }
+
+    // 2) Alta médica vencida o próxima (≤ díasProximos) en licencias de salud/ART abiertas.
+    const hastaAlta = new Date(`${hoyIso}T00:00:00Z`);
+    hastaAlta.setUTCDate(hastaAlta.getUTCDate() + Number(diasProximos || 7));
+    const hastaIso = hastaAlta.toISOString().slice(0, 10);
+    for (const lic of this.licenciaRepo.query().where('fecha_alta_medica', '!=', '').all()) {
+      if (['Rechazada'].includes(String(lic.estado || ''))) continue;
+      const alta = String(lic.fecha_alta_medica || '').slice(0, 10);
+      if (!alta || alta > hastaIso) continue;
+      const emp = this.empleadoRepo.findById(Number(lic.empleado_id));
+      alertas.push({
+        tipo: 'alta_medica', empleado_id: Number(lic.empleado_id),
+        empleado_nombre: nombreDe(emp), legajo: emp?.legajo || '',
+        detalle: `Alta médica ${alta <= hoyIso ? 'vencida' : 'próxima'} (${alta})${lic.numero_siniestro_art ? ` · Siniestro ART ${lic.numero_siniestro_art}` : ''}.`,
+        fecha: alta, nivel: alta <= hoyIso ? 'danger' : 'warn',
+      });
+    }
+
+    // 3) Vencimientos de legajo: examen médico y contrato próximos (≤30 días) o vencidos.
+    const hastaVto = new Date(`${hoyIso}T00:00:00Z`);
+    hastaVto.setUTCDate(hastaVto.getUTCDate() + 30);
+    const hastaVtoIso = hastaVto.toISOString().slice(0, 10);
+    for (const emp of this.empleadoRepo.query().where('activo', 1).all()) {
+      for (const [campo, etiqueta] of [['examen_medico_vto', 'Examen médico'], ['vencimiento_contrato', 'Contrato']]) {
+        const fecha = String(emp[campo] || '').slice(0, 10);
+        if (!fecha || fecha > hastaVtoIso) continue;
+        alertas.push({
+          tipo: campo === 'examen_medico_vto' ? 'examen_medico_vto' : 'contrato_vto',
+          empleado_id: emp.id, empleado_nombre: nombreDe(emp), legajo: emp.legajo || '',
+          detalle: `${etiqueta} ${fecha <= hoyIso ? 'vencido' : 'próximo'} (${fecha}).`,
+          fecha, nivel: fecha <= hoyIso ? 'danger' : 'warn',
+        });
+      }
+    }
+    alertas.sort((a, b2) => String(a.fecha).localeCompare(String(b2.fecha)));
+    return { hoy: hoyIso, umbral_faltas: Number(umbralFaltas || 3), dias_ventana: Number(diasVentana || 30), alertas };
+  }
+
   // ── Anticipos de sueldo ────────────────────────────────────────────────────
 
   listAnticipos({ empleado_id = null, estado = null } = {}) {
@@ -2542,6 +2623,7 @@ export const deleteAnticipo = (...args) => defaultNominaService.deleteAnticipo(.
 export const solicitarFirmaRecibo = (...args) => defaultNominaService.solicitarFirmaRecibo(...args);
 export const getCostoLaboralPeriodo = (...args) => defaultNominaService.getCostoLaboralPeriodo(...args);
 export const getAusentismoPeriodo = (...args) => defaultNominaService.getAusentismoPeriodo(...args);
+export const getAlertasAusentismo = (...args) => defaultNominaService.getAlertasAusentismo(...args);
 export const estadoFirmaRecibo = (...args) => defaultNominaService.estadoFirmaRecibo(...args);
 export const anularLiquidacion = (...args) => defaultNominaService.anularLiquidacion(...args);
 export const deleteLiquidacion = (...args) => defaultNominaService.deleteLiquidacion(...args);

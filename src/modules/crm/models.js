@@ -262,4 +262,49 @@ export const CRM_MODELS = {
       { name: 'idx_crm_msg_dedupe', columns: ['empresa_id', 'canal', 'external_message_id'], unique: true },
     ],
   },
+
+  crm_segmentos: {
+    table: 'crm_segmentos',
+    audit: true,
+    updatedAt: true,
+    defaultOrder: 'nombre ASC',
+    fields: {
+      empresa_id: { type: 'INTEGER', notNull: true, default: 1, references: 'empresas(id)', onDelete: 'RESTRICT' },
+      nombre: { type: 'TEXT', notNull: true, required: true },
+      filtros_json: { type: 'TEXT', notNull: true, default: '{}', trim: false },
+      creado_en: { type: 'TEXT', default: '' },
+      actualizado_en: { type: 'TEXT', default: '' },
+    },
+    indexes: [
+      { name: 'idx_crm_segmentos_emp_nombre', columns: ['empresa_id', 'nombre'] },
+    ],
+  },
+
+  crm_plantillas_envio: {
+    table: 'crm_plantillas_envio',
+    audit: true,
+    updatedAt: true,
+    defaultOrder: 'id DESC',
+    fields: {
+      empresa_id: { type: 'INTEGER', notNull: true, default: 1, references: 'empresas(id)', onDelete: 'RESTRICT' },
+      nombre: { type: 'TEXT', notNull: true, required: true },
+      asunto: { type: 'TEXT', default: '' },
+      cuerpo: { type: 'TEXT', default: '' },
+      canal: {
+        type: 'TEXT', notNull: true, default: 'email',
+        enum: ['email', 'whatsapp'],
+      },
+      segmento_id: { type: 'INTEGER', references: 'crm_segmentos(id)', onDelete: 'SET NULL' },
+      programado_en: { type: 'TEXT', default: '' },
+      estado: {
+        type: 'TEXT', notNull: true, default: 'Borrador',
+        enum: ['Borrador', 'Programada', 'Enviada'],
+      },
+      creado_en: { type: 'TEXT', default: '' },
+      actualizado_en: { type: 'TEXT', default: '' },
+    },
+    indexes: [
+      { name: 'idx_crm_plantillas_emp_estado', columns: ['empresa_id', 'estado'] },
+    ],
+  },
 };
