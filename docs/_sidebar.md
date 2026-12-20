@@ -1,4 +1,19 @@
-- [Portada](/README.md)
-- [Para integradores](/API_PUBLICA.md)
-- [Despliegue y producción](/PRODUCCION.md)
-- [Presentaciones por rubro](/presentaciones/index.html)
+- **Inicio**
+  - [Portada](README.md)
+- **Guías de uso**
+  - [Primera implementación](PRIMERA_IMPLEMENTACION.md)
+  - [First implementation (EN)](FIRST_IMPLEMENTATION.md)
+  - [Producción y despliegue](PRODUCCION.md)
+  - [Integraciones](INTEGRACIONES.md)
+  - [Manual de usuario](manual/index.html ':ignore')
+  - [Manual en PDF](manual/manual.pdf ':ignore')
+- **Módulos y capacidades**
+  - [Recorrido rápido por módulos](MODULOS.md)
+- **API Pública**
+  - [Guía para integradores](API_PUBLICA.md)
+- **Presentaciones por rubro**
+  - [Todas las propuestas](presentaciones/index.html)
+  - [Gráficas e imprentas](presentaciones/grafica.html)
+  - [Servicios y estudios](presentaciones/servicios.html)
+- **Registro de cambios**
+  - [Resumen de versiones](CAMBIOS.md)

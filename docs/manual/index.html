@@ -1,0 +1,370 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<title>Manual de Vagnora ERP</title>
+<style>
+  * { margin:0; padding:0; box-sizing:border-box; }
+  body { font-family:"DejaVu Sans", Arial, sans-serif; color:#22303a; background:#eef1f4; display:flex; }
+  aside { width:270px; flex:0 0 270px; background:#0b161f; color:#c6d4de; min-height:100vh; position:sticky; top:0; height:100vh; overflow-y:auto; padding:28px 22px; }
+  aside .brand { color:#eef3f6; font-weight:bold; letter-spacing:2px; font-size:17px; margin-bottom:6px; }
+  aside .brand b { color:#d9a441; }
+  aside p.sub { font-size:12px; color:#7e97a7; margin-bottom:22px; line-height:1.5; }
+  aside a { display:block; color:#c6d4de; text-decoration:none; font-size:14px; padding:7px 10px; border-radius:6px; }
+  aside a:hover { background:#16262f; color:#fff; }
+  aside .grp { font-size:11px; letter-spacing:2px; color:#d9a441; text-transform:uppercase; margin:18px 10px 6px; font-weight:bold; }
+  main { flex:1; padding:36px 44px 80px; max-width:1080px; }
+  header.hero { background:#0b161f; color:#eef3f6; border-radius:14px; padding:38px 40px; margin-bottom:34px; }
+  header.hero h1 { font-size:38px; margin-bottom:10px; }
+  header.hero h1 .gold { color:#d9a441; }
+  header.hero p { font-size:16px; color:#b9c9d4; line-height:1.55; max-width:760px; }
+  section { background:#fff; border:1px solid #dde4e9; border-radius:14px; padding:30px 34px; margin-bottom:26px; }
+  h2 { font-size:25px; color:#0b161f; margin-bottom:6px; }
+  h2 .gold { color:#b07f1f; }
+  .intro { font-size:15.5px; color:#45565f; line-height:1.6; margin-bottom:16px; }
+  ol, ul { margin-left:22px; font-size:15.5px; line-height:1.65; color:#33454f; }
+  li { margin-bottom:5px; }
+  figure { margin:18px 0 6px; }
+  figure img { width:100%; border:1px solid #cfd9df; border-radius:10px; box-shadow:0 3px 14px rgba(11,22,31,.10); }
+  figcaption { font-size:13px; color:#7d8f9b; margin-top:8px; }
+  .nota { background:#fdf6e7; border:1px solid #ecd9a8; border-radius:10px; padding:14px 18px; font-size:14.5px; line-height:1.55; color:#6b5518; margin-top:16px; }
+  footer { font-size:13px; color:#8a9ba6; padding: 0 4px 30px; line-height:1.6; }
+  code { background:#e8edf0; padding:1px 6px; border-radius:5px; font-size:13px; }
+  header.hero code { background:#eef3f6; color:#0b161f; }
+
+  /* Versión imprimible: A4, sin menú lateral, secciones sin cortar y numeración automática. */
+  @page {
+    size: A4;
+    margin: 15mm 13mm 17mm 13mm;
+    @bottom-center {
+      content: "Vagnora ERP — Manual de uso  ·  " counter(page) " / " counter(pages);
+      font-family: "DejaVu Sans", Arial, sans-serif;
+      font-size: 9pt;
+      color: #8a9ba6;
+    }
+  }
+  @media print {
+    body { display: block; background: #fff; }
+    aside { display: none !important; }
+    main { max-width: none; padding: 0; }
+    header.hero { -webkit-print-color-adjust: exact; print-color-adjust: exact; border-radius: 0; }
+    section { break-inside: avoid; box-shadow: none; margin-bottom: 18px; }
+    figure img { box-shadow: none; }
+    a { color: inherit; text-decoration: none; }
+  }
+</style>
+</head>
+<body>
+
+<aside>
+  <div class="brand">VAGNORA <b>ERP</b></div>
+  <p class="sub">Manual de uso del sistema, con capturas reales de la demo (datos ficticios).</p>
+  <div class="grp">Empezar</div>
+  <a href="#ingreso">Cómo entrar</a>
+  <a href="#panel">Panel general</a>
+  <div class="grp">Operación diaria</div>
+  <a href="#ventas">Ventas</a>
+  <a href="#compras">Compras</a>
+  <a href="#productos">Productos e inventario</a>
+  <a href="#operaciones">Operaciones de stock</a>
+  <a href="#produccion">Producción</a>
+  <a href="#proyectos">Proyectos</a>
+  <a href="#flujos">Flujos de stock y de caja</a>
+  <a href="#pos">Punto de venta (POS)</a>
+  <div class="grp">Dinero y personas</div>
+  <a href="#tesoreria">Tesorería</a>
+  <a href="#credito">Herramientas crediticias</a>
+  <a href="#contabilidad">Contabilidad</a>
+  <a href="#nomina">Nómina</a>
+  <a href="#fichaje">Kiosco y control horario</a>
+  <a href="#contactos">Contactos</a>
+  <a href="#correo">Correo</a>
+  <a href="#miportal">Mi portal</a>
+  <div class="grp">Sistema</div>
+  <a href="#canales">Canales de venta</a>
+  <a href="#catalogo">Catálogo público y rutas de stock</a>
+  <a href="#configuracion">Configuración</a>
+</aside>
+
+<main>
+  <header class="hero">
+    <h1>Manual de <span class="gold">Vagnora ERP</span></h1>
+    <p>Guía práctica por módulo, con pasos numerados y capturas reales de la pantalla. Las capturas se generan automáticamente desde una base demo con datos ficticios: las capturas se regeneran automáticamente cuando la interfaz cambia.</p>
+  </header>
+
+  <section id="ingreso">
+    <h2>Cómo entrar</h2>
+    <p class="intro">El acceso es con usuario y contraseña. Si tu empresa trabaja con más de una base de datos, el selector de empresa de la barra superior permite cambiar entre ellas sin salir de tu sesión.</p>
+    <ol>
+      <li>Escribí tu usuario y contraseña en la pantalla de acceso.</li>
+      <li>Si es tu primer ingreso, podés crear la cuenta desde la solapa Registrarse: el sistema reutiliza o crea tu ficha de contacto automáticamente.</li>
+      <li>¿Olvidaste la contraseña? El enlace «Olvidé mi contraseña» envía un recupero válido por 30 minutos.</li>
+      <li>Una vez adentro, el selector de la izquierda muestra tu módulo actual, y el desplegable de módulos permite saltar entre pantallas. La barra lateral completa está en pantallas anchas.</li>
+    </ol>
+    <div class="nota">Sin sesión iniciada no se muestra ninguna navegación: ni módulos, ni buscador, ni escaneo, ni tutoriales. Es a propósito.</div>
+  </section>
+
+  <section id="panel">
+    <h2>Panel general</h2>
+    <p class="intro">El resumen del día a día: ventas, cobros, pagos, caja disponible y alertas de stock, con el período ajustable arriba a la derecha.</p>
+    <figure><img src="img/dashboard.png" alt="Panel general"><figcaption>Panel general con indicadores del período, evolución de ventas y cobros, y alertas operativas.</figcaption></figure>
+    <ol>
+      <li>Usá los botones de período —hoy, últimos 7 días, este mes, este año o histórico— o el rango desde/hasta.</li>
+      <li>Los accesos directos de arriba a la derecha crean venta, compra u orden sin pasar por los listados.</li>
+    </ol>
+  </section>
+
+  <section id="ventas">
+    <h2>Ventas</h2>
+    <p class="intro">Registro de comprobantes de venta, presupuestos y notas de crédito o débito, con su cobranza asociada.</p>
+    <figure><img src="img/ventas.png" alt="Listado de ventas"><figcaption>Listado de ventas con totales confirmados, cobrado y saldo pendiente por comprobante.</figcaption></figure>
+    <ol>
+      <li><b>Nueva venta</b> abre el documento: elegí cliente, tipo de comprobante y cargá las líneas. El precio sale de la lista del cliente cuando corresponde.</li>
+      <li>Guardá en borrador para revisar, o confirmá para que impacte en stock y en la cuenta corriente.</li>
+      <li>Desde la ficha se cobra el saldo, se imprime el PDF y se anula o se emite la nota de crédito asociada.</li>
+      <li>El buscador filtra por número, cliente y observaciones; el filtro de estado y el rango de fechas viven en la misma barra.</li>
+    </ol>
+    <figure><img src="img/venta-detalle.png" alt="Detalle de venta"><figcaption>Ficha de una venta confirmada, con sus líneas y acciones de cobro e impresión.</figcaption></figure>
+  </section>
+
+  <section id="pos">
+    <h2>Punto de venta (POS)</h2>
+    <p class="intro">La pantalla operativa de mostrador: sesión de caja abierta, escaneo o búsqueda de productos, cliente y cobro multipago en una sola vista, pensada para teclado y lector de códigos.</p>
+    <figure><img src="img/pos.png" alt="Punto de venta"><figcaption>POS con sesión de caja abierta: búsqueda por código, cliente, comprobante y medio de pago.</figcaption></figure>
+    <ol>
+      <li>Abrí la sesión desde <b>Sesiones</b> eligiendo la caja y el fondo inicial; queda una sola sesión abierta por cuenta.</li>
+      <li>Escaneá o buscá productos —tecla F2—: se agregan al ticket con su stock al momento.</li>
+      <li>Elegí cliente y comprobante con F6 y F7, el medio de pago con F8 y la cuenta destino. El vuelto se calcula solo.</li>
+      <li><b>Cobrar y Confirmar</b> con F9 registra la venta, baja el stock y, si lo activás, pide el CAE de AFIP en el momento.</li>
+      <li>Ingresos y retiros de efectivo con F4; al cerrar la caja con F12 queda el arqueo de la sesión.</li>
+    </ol>
+  </section>
+
+  <section id="compras">
+    <h2>Compras</h2>
+    <p class="intro">Facturas de proveedor y órdenes de compra. La orden precede a la factura: se emite, el proveedor entrega y la factura se registra contra esa orden.</p>
+    <figure><img src="img/compras.png" alt="Listado de compras"><figcaption>Listado de compras con su saldo pendiente de pago.</figcaption></figure>
+    <ol>
+      <li>Creá la orden de compra con proveedor, líneas y fecha de entrega estimada. Las cantidades se normalizan solas al mínimo y múltiplo de la tarifa del proveedor.</li>
+      <li>Al recibir la factura del proveedor, registrala contra la orden: las líneas traen el snapshot de presentación si era compra por caja o pack.</li>
+      <li>Al confirmar con recepción inmediata, el stock ingresa en unidades base y el último costo queda por unidad, nunca por paquete.</li>
+      <li>El pago se registra desde la ficha de la compra o desde Tesorería.</li>
+    </ol>
+  </section>
+
+  <section id="productos">
+    <h2>Productos e inventario</h2>
+    <p class="intro">El catálogo vive en plantillas —productos con variantes— y el stock se controla por ubicación y lote.</p>
+    <figure><img src="img/productos.png" alt="Listado de productos"><figcaption>Catálogo de productos agrupado por plantilla, con costo, precio y stock.</figcaption></figure>
+    <ol>
+      <li>Cada plantilla define tipo, unidad, costo, precio, proveedor habitual y si se fabrica, se compra y se vende.</li>
+      <li>Las variantes son los productos concretos —talle, color o medida— y llevan su propio SKU, código de barras, costo y precio.</li>
+      <li>El botón <b>Ajustar stock</b> abre el asistente de ajuste: por diferencia que ingresa o egresa, o por cantidad contada, que calcula la diferencia contra el stock en sistema de la ubicación.</li>
+    </ol>
+    <figure><img src="img/ficha-producto.png" alt="Ficha de producto"><figcaption>Ficha de una plantilla con sus variantes, tarifas de proveedor y recetas.</figcaption></figure>
+    <figure><img src="img/existencias.png" alt="Existencias"><figcaption>Existencias por producto y ubicación, con alertas de stock mínimo y movimientos.</figcaption></figure>
+  </section>
+
+  <section id="operaciones">
+    <h2>Operaciones de stock</h2>
+    <p class="intro">Recepciones, entregas, traslados, remitos a taller y ajustes conviven acá. Toda operación nace en borrador y confirma recién cuando se confirma el documento.</p>
+    <figure><img src="img/operaciones.png" alt="Operaciones de stock"><figcaption>Listado de operaciones con su tipo, estado y documento de origen.</figcaption></figure>
+    <ol>
+      <li>Creá la operación con tipo, ubicaciones y líneas. En borrador podés agregar ítems desde la propia ficha con <b>+ Agregar ítem</b>.</li>
+      <li>Al confirmar se puede procesar una cantidad parcial: el saldo queda en un borrador nuevo por el resto.</li>
+      <li>La solapa <b>Envío</b> guarda tipo de envío, transportista, detalle, código de seguimiento e <b>Incoterm</b>.</li>
+      <li>Anular una operación confirmada revierte sus movimientos y las series asociadas.</li>
+    </ol>
+  </section>
+
+  <section id="flujos">
+    <h2>Flujos de stock y de caja</h2>
+    <p class="intro">Dos tableros de proyección: qué va a entrar y salir de los depósitos, y qué va a entrar y salir de la caja en las próximas semanas.</p>
+    <figure><img src="img/flujo-stock.png" alt="Flujo de stock"><figcaption>Flujo de stock por producto: stock actual, entradas y salidas proyectadas, y saldo futuro.</figcaption></figure>
+    <ol>
+      <li>El flujo de stock cruza existencias, reservas de producción, recepciones en borrador y órdenes de compra en curso para anticipar quiebres.</li>
+      <li>Desde ahí se disparan las compras de reposición contra la tarifa del proveedor, con mínimo y múltiplo ya normalizados.</li>
+    </ol>
+    <figure><img src="img/flujo-caja.png" alt="Flujo de caja"><figcaption>Flujo de caja: vencimientos de cobros y pagos, proyecciones recurrentes y saldo proyectado.</figcaption></figure>
+    <ol>
+      <li>El flujo de caja suma vencimientos reales de cobros y pagos con las proyecciones recurrentes —sueldos, IVA, servicios, alquiler—.</li>
+      <li>Las promesas de pago de la cartera alimentan la proyección: lo prometido deja de ser sorpresa.</li>
+      <li>El saldo proyectado por fecha y por cuenta anticipa descubiertos antes de que ocurran.</li>
+    </ol>
+  </section>
+
+  <section id="produccion">
+    <h2>Producción</h2>
+    <p class="intro">Recetas con insumos por coeficiente y etapas encadenadas, pedidos que explotan insumos, y órdenes de producción con consumo real por lote.</p>
+    <figure><img src="img/ordenes.png" alt="Órdenes de producción"><figcaption>Órdenes de producción con su estado y avance por etapas.</figcaption></figure>
+    <ol>
+      <li>Definí la receta una vez: insumos, coeficientes y etapas con su taller y costo por unidad.</li>
+      <li>El pedido genera la orden y su cronograma de etapas, con la tarifa del taller congelada al iniciar.</li>
+      <li>El facón sale con remito de insumos al taller, se consume lo enviado y se recepciona con control de cantidad presentada, rechazada y merma.</li>
+      <li>El taller ve solo lo suyo en <b>Mi taller</b> o por el enlace externo, sin usuario.</li>
+      <li>El cronograma de abastecimiento cruza faltantes, plazos de entrega y stock mínimo para sugerir compras.</li>
+    </ol>
+  </section>
+
+
+  <section id="proyectos">
+    <h2>Proyectos</h2>
+    <p class="intro">Planificación del trabajo por proyecto: tablero Kanban, cronograma Gantt, documentos y registro de horas, todo en la misma ficha.</p>
+    <figure><img src="img/proyectos.png" alt="Listado de proyectos"><figcaption>Listado de proyectos con avance, tareas atrasadas y horas reales contra estimadas.</figcaption></figure>
+    <ol>
+      <li>Las tareas se ven en lista, <b>Kanban</b> (arrastrar y soltar entre estados) o <b>Gantt</b>, con subtareas, dependencias, <b>etiquetas</b> filtrables y un <b>checklist liviano</b> dentro de cada tarea.</li>
+      <li>El proyecto admite <b>miembros con rol</b> (responsable, colaborador u observador) y el filtro «Mis proyectos» muestra solo los propios.</li>
+      <li>Los <b>hitos</b> pueden ser también <b>sprints</b> con fecha de inicio y avance propio.</li>
+      <li>El <b>timer en vivo</b> de una tarea registra los minutos al detenerlo; las horas facturables se convierten en venta con tarifa manual o de convenio.</li>
+      <li>Los documentos aceptan <b>importar y exportar Markdown</b> (.md), y los contratos y recibos se firman electrónicamente.</li>
+    </ol>
+  </section>
+
+  <section id="tesoreria">
+    <h2>Tesorería</h2>
+    <p class="intro">Cuentas, cobros, pagos, cheques, conciliación bancaria y proyección de flujo de caja. Cada cuenta muestra su subcuenta del plan contable, que es su código visible en listados y selectores.</p>
+    <figure><img src="img/tesoreria.png" alt="Tesorería"><figcaption>Cuentas de tesorería con saldo actual conciliado por partida doble.</figcaption></figure>
+    <ol>
+      <li>Creá cobros y pagos eligiendo cuenta, método y, para cheques, los datos del cheque: sin número y vencimiento no se imputa contra el banco.</li>
+      <li>Las transferencias entre cuentas propias se registran como movimientos internos y quedan conciliadas.</li>
+      <li>En Conciliación, el sistema sugiere contrapartidas por monto, fecha y texto, con opción de conciliación parcial.</li>
+      <li>La cartera muestra saldos por contacto con antigüedad y promesas de pago.</li>
+    </ol>
+  </section>
+
+
+  <section id="credito">
+    <h2>Herramientas crediticias</h2>
+    <p class="intro">Cheques, préstamos y carpeta bancaria dentro de Tesorería, con vencimientos visibles en el Calendario unificado y en el flujo de caja proyectado.</p>
+    <figure><img src="img/prestamos.png" alt="Préstamos tomados y carpetas de crédito"><figcaption>Préstamos tomados con sus cuotas y carpetas de crédito sobre expedientes.</figcaption></figure>
+    <ol>
+      <li>Los cheques <b>en cartera</b> y <b>emitidos</b> (incluidos eCheqs) vencen en el Calendario y alimentan el flujo proyectado.</li>
+      <li>Al crear un <b>préstamo</b> (acreedor, capital, interés, cantidad de cuotas y primera cuota) el sistema genera las <b>cuotas mensuales</b> automáticamente: la última absorbe el redondeo.</li>
+      <li>Cada cuota se marca pagada desde la ficha del préstamo; las pendientes aparecen en el Calendario y como egresos del flujo. Al pagar la última, el préstamo queda cancelado.</li>
+      <li>La <b>carpeta de crédito</b> se arma sobre un expediente: checklist bancario (balance, estado de resultados, libro IVA, flujo de caja, estatuto y constancias) e impresión de la carátula en PDF.</li>
+    </ol>
+  </section>
+
+  <section id="contabilidad">
+    <h2>Contabilidad</h2>
+    <p class="intro">Partida doble completa: los documentos operativos generan sus asientos solos y los movimientos manuales se cargan contra el plan de cuentas.</p>
+    <figure><img src="img/contabilidad.png" alt="Libro Diario"><figcaption>Libro Diario: asientos automáticos de ventas, compras, caja y banco, y asientos manuales del diario general.</figcaption></figure>
+    <ol>
+      <li>Cada venta, compra, cobro y pago confirmado genera su asiento con las cuentas que correspondan; nada se duplica en planillas.</li>
+      <li>El Mayor por cuenta muestra el corrido completo, y el Balance de sumas y saldos resume el período con centros de costo.</li>
+      <li>Las cuentas de tesorería imputan contra su subcuenta propia: el código del plan es el código visible en listados y selectores.</li>
+      <li>Los cierres mensuales y de ejercicio bloquean la carga en períodos ya cerrados.</li>
+    </ol>
+    <figure><img src="img/balance.png" alt="Balance"><figcaption>Balance de sumas y saldos del período, con resultado por centro de costo.</figcaption></figure>
+  </section>
+
+  <section id="nomina">
+    <h2>Nómina</h2>
+    <p class="intro">Legajos, liquidaciones y licencias con el convenio CCT como fuente única de escalas y categorías.</p>
+    <figure><img src="img/empleados.png" alt="Padrón de empleados"><figcaption>Padrón de empleados: legajo automático, CUIL, sector, CBU y cuenta de sueldos.</figcaption></figure>
+    <ol>
+      <li>El alta de empleado crea solo su contacto persona y lo vincula al legajo: el empleado es también un contacto del padrón único.</li>
+      <li>Cada legajo guarda convenio y categoría CCT; el básico se valida contra la escala vigente a la fecha de ingreso.</li>
+      <li>La liquidación reúne conceptos remunerativos y no remunerativos, descuentos y contribuciones, y al confirmarse genera el recibo en PDF y el asiento.</li>
+    </ol>
+    <figure><img src="img/nomina.png" alt="Liquidaciones"><figcaption>Liquidaciones del período con estado, totales y acceso a recibos, F931 y Libro de Sueldos Digital.</figcaption></figure>
+    <ol>
+      <li>Las licencias y ausencias se cargan con saldos por tipo y año; las solicitudes que hace el empleado desde Mi portal nacen <b>Pendientes</b> y se aprueban o rechazan acá.</li>
+      <li>Los recibos quedan disponibles para el empleado en Mi portal, sin que tenga que pedirlos por mail.</li>
+    </ol>
+  </section>
+
+
+  <section id="fichaje">
+    <h2>Kiosco de fichaje y control horario</h2>
+    <p class="intro">Reloj de planta sin sesión: en una tablet o PC se abre la pantalla de fichaje y cada operario registra su entrada o salida con legajo o CUIL + PIN personal.</p>
+    <figure><img src="img/fichaje.png" alt="Reloj de fichaje de kiosco"><figcaption>Pantalla pública de fichaje: identificador, PIN, tipo de movimiento y teclado numérico.</figcaption></figure>
+    <ol>
+      <li>En la <b>ficha del empleado</b> se cargan el <b>PIN</b> (se guarda hasheado, nunca visible), la <b>hora de entrada esperada</b> y la <b>tolerancia</b> en minutos.</li>
+      <li>En <code>/fichaje</code> el operario ingresa legajo o CUIL + PIN y elige entrada, salida o pausa. El empleado dado de baja no puede fichar.</li>
+      <li>El <b>reporte de control horario</b> (PDF o CSV, desde la solapa Fichajes del legajo) muestra primera entrada, última salida, pausas, horas trabajadas y <b>llegadas tarde</b> contra la hora esperada más la tolerancia.</li>
+    </ol>
+  </section>
+
+  <section id="contactos">
+    <h2>Contactos</h2>
+    <p class="intro">Clientes, proveedores y talleres en un solo padrón. Un mismo contacto puede cumplir más de un rol; las marcas se cargan en su ficha.</p>
+    <figure><img src="img/contactos.png" alt="Listado de contactos"><figcaption>Padrón de contactos con rol, documento y saldos.</figcaption></figure>
+    <ol>
+      <li>La ficha reúne identificación, domicilio, facturación, datos bancarios y roles.</li>
+      <li>Desde la ficha se comparten los enlaces del portal: documento puntual, portal completo del contacto y, para talleres, el enlace de trabajo.</li>
+      <li>La cuenta corriente del contacto se imprime en PDF desde su ficha.</li>
+    </ol>
+    <figure><img src="img/ficha-contacto.png" alt="Ficha de contacto"><figcaption>Ficha de un cliente con su identificación, domicilio y datos de facturación.</figcaption></figure>
+  </section>
+
+  <section id="correo">
+    <h2>Correo</h2>
+    <p class="intro">Plantillas con variables, firmas, envío SMTP a contactos o emails sueltos, adjuntos del servidor o nuevos, y registro completo de envíos con reintentos.</p>
+    <figure><img src="img/correo.png" alt="Correo"><figcaption>Pantalla de correo con plantillas, firmas y registro de envíos.</figcaption></figure>
+    <ol>
+      <li>Creá plantillas con variables como <code>{{contacto.nombre}}</code> y una firma predeterminada por empresa.</li>
+      <li>El botón <b>+ Nuevo correo</b> abre la composición en pantalla completa: se puede guardar como borrador y enviar más tarde desde la solapa Borradores.</li>
+      <li>Si un envío falla, queda registrado con sus adjuntos y se reintenta con retroceso programado, manual o desde la propia pantalla.</li>
+      <li>Los documentos se adjuntan generados al vuelo, sin guardarlos antes como archivo.</li>
+    </ol>
+  </section>
+
+  <section id="miportal">
+    <h2>Mi portal</h2>
+    <p class="intro">El espacio del contacto autenticado: solo se accede con el permiso portal.acceder y todo se acota al contacto vinculado a tu usuario.</p>
+    <figure><img src="img/mi-portal.png" alt="Mi portal"><figcaption>Mi portal con documentos, datos propios, cuenta corriente, archivos, proyectos y tareas.</figcaption></figure>
+    <ol>
+      <li><b>Mis documentos</b>: ventas, compras, trabajos, cobros, pagos y operaciones del contacto, cada uno con su PDF. Las URLs usan el número visible del comprobante, no el id interno.</li>
+      <li><b>Editar mis datos</b>: la misma ficha de contactos, con los datos bancarios en su sección. Lo fiscal —CUIT y condición IVA— no se toca desde acá.</li>
+      <li><b>Cuenta corriente</b>: el estado de cuenta como cliente y como proveedor, con descarga en PDF.</li>
+      <li><b>Mis archivos</b>: los adjuntos de tu ficha, tus carpetas y expedientes y tus proyectos, con subida, renombre y borrado.</li>
+      <li><b>Mis proyectos y Mis tareas</b>: lo asignado a tu contacto, y las tareas se gestionan en pantalla propia.</li>
+      <li>Si además sos empleado, aparecen tu <b>legajo</b> con convenio y categoría CCT, tus <b>liquidaciones</b> con el recibo en PDF y la solicitud de <b>licencias</b> —vacaciones, ausencias justificadas, médicas o permisos— que nace pendiente de aprobación de RRHH.</li>
+    </ol>
+    <div class="nota">Sin cuenta, un cliente igual puede ver un documento o todo su portal con el enlace por token que se comparte desde la ficha del documento o del contacto. No expone ninguna navegación interna.</div>
+  </section>
+
+  <section id="canales">
+    <h2>Canales de venta</h2>
+    <p class="intro">WooCommerce, Mercado Libre y Mercado Pago se operan desde el módulo Canales Online, con analítica, pedidos, publicaciones y configuración por canal.</p>
+    <ol>
+      <li>Configurá cada canal en su solapa Configuración: URL de la tienda o cuenta, credenciales y mapeos de precio, stock y cobros. Las claves quedan guardadas en la base, nunca en archivos sueltos.</li>
+      <li>Publicá y vinculá productos: cada publicación de la tienda se vincula a un producto del ERP por tienda, así el mismo producto puede tener publicaciones distintas en cada canal y tienda.</li>
+      <li>Los pedidos pagos entran solos con su cliente, y se convierten en venta y cobro. El stock se publica con debounce y el backorder respeta la configuración del producto.</li>
+      <li>En Mercado Pago, cada pago se concilia contra su venta o su orden de WooCommerce y las comisiones quedan clasificadas por rubro contable.</li>
+    </ol>
+    <figure><img src="img/woocommerce.png" alt="WooCommerce"><figcaption>WooCommerce: analítica de facturación, pedidos, productos vinculados, cupones y envíos.</figcaption></figure>
+    <figure><img src="img/mercadolibre.png" alt="Mercado Libre"><figcaption>Mercado Libre: órdenes pagas, publicaciones vinculadas y alertas de despacho.</figcaption></figure>
+    <figure><img src="img/mercadopago.png" alt="Mercado Pago"><figcaption>Mercado Pago: extracto con comisiones e impuestos ya clasificados por rubro contable.</figcaption></figure>
+  </section>
+
+
+  <section id="catalogo">
+    <h2>Catálogo público y rutas de stock</h2>
+    <p class="intro">Dos piezas cortas: la tienda pública por enlace y los movimientos automáticos entre depósitos.</p>
+    <figure><img src="img/catalogo.png" alt="Catálogo público de la tienda"><figcaption>Catálogo público por slug: productos publicados, sin costo ni stock exacto, con pedido de presupuesto.</figcaption></figure>
+    <ol>
+      <li>El <b>catálogo público</b> se comparte como <code>/catalogo/&lt;tu-tienda&gt;</code>: muestra solo los productos marcados como publicados, nunca el costo ni el stock exacto, y el pedido crea un presupuesto en tu empresa.</li>
+      <li>Las <b>rutas de stock push/pull</b> (en Inventario) mueven mercadería entre ubicaciones según reglas: aceptación automática o manual, control de calidad (QC) que nunca auto-confirma, reposición por stock mínimo y ventana horaria, siempre con guarda anti-bucle.</li>
+    </ol>
+  </section>
+
+  <section id="configuracion">
+    <h2>Configuración</h2>
+    <p class="intro">Datos de la empresa, facturación electrónica, comprobantes y secuencias, correo saliente y aplicaciones activas.</p>
+    <figure><img src="img/configuracion.png" alt="Configuración"><figcaption>Configuración de empresa con sus solapas de datos fiscales, correo y numeración.</figcaption></figure>
+    <ol>
+      <li>Los certificados de ARCA y la llave privada viven en el servidor: trabajando en local o por VPN no hay exposición pública de ese material.</li>
+      <li>La numeración interna sale de la tabla de secuencias, re-sincronizada contra ARCA al emitir cada comprobante fiscal.</li>
+      <li>El correo saliente se configura acá: servidor SMTP, remitente y prueba de envío.</li>
+    </ol>
+  </section>
+
+  <footer>
+    Manual de Vagnora ERP — capturas generadas automáticamente desde una base demo con datos ficticios, sin clientes reales. Versión imprimible: <a href="manual.pdf">manual.pdf</a>.
+  </footer>
+</main>
+
+</body>
+</html>

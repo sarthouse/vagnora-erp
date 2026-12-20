@@ -1,0 +1,51 @@
+/* Estilos propios de la documentación de GitHub Pages (Docsify).
+   No forma parte de la app: public/styles/* queda intacto. */
+:root {
+  --brand: #2563eb;
+  --brand-soft: #eef3ff;
+  --bg: #ffffff;
+  --surface: #f6f7f9;
+  --border: #dde2ea;
+  --text: #1c2333;
+  --muted: #5b6472;
+}
+
+body { background: var(--bg); color: var(--text); }
+
+.markdown-section { max-width: 960px; color: var(--text); }
+.markdown-section h1, .markdown-section h2, .markdown-section h3 { color: var(--text); }
+.markdown-section a { color: var(--brand); }
+.markdown-section blockquote { border-color: var(--brand); background: var(--brand-soft); color: var(--text); }
+
+/* Sidebar prolija con buscador arriba y estado activo visible */
+.sidebar { background: var(--surface); border-right: 1px solid var(--border); }
+.sidebar .search { border-bottom: 1px solid var(--border); padding: 12px 16px; }
+.sidebar .search input { border: 1px solid var(--border); border-radius: 8px; background: var(--bg); color: var(--text); }
+.sidebar-nav > ul > li > a { font-weight: 600; color: var(--text); }
+.sidebar-nav ul li a { color: var(--muted); }
+.sidebar-nav ul li.active > a { color: var(--brand); border-right: 3px solid var(--brand); font-weight: 700; }
+
+/* Hero de portada */
+.hero { background: var(--brand-soft); border: 1px solid var(--border); border-radius: 16px; padding: 36px 28px; margin-bottom: 28px; }
+.hero h1 { margin: 0 0 6px; font-size: 2.2rem; }
+.hero p { color: var(--muted); font-size: 1.08rem; max-width: 680px; margin: 0 0 18px; }
+.hero-actions { display: flex; flex-wrap: wrap; gap: 12px; }
+.badge-version { display: inline-block; background: var(--brand); color: #ffffff; border-radius: 999px; padding: 2px 12px; font-size: .8rem; font-weight: 700; margin-bottom: 14px; }
+.btn-primary, .btn-secondary { display: inline-block; padding: 10px 20px; border-radius: 10px; font-weight: 700; text-decoration: none !important; }
+.btn-primary { background: var(--brand); color: #ffffff !important; }
+.btn-secondary { background: var(--bg); color: var(--brand) !important; border: 1px solid var(--brand); }
+
+/* Grilla de tarjetas de capacidades */
+.feature-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(270px, 1fr)); gap: 16px; margin: 20px 0 28px; }
+.feature-card { background: var(--surface); border: 1px solid var(--border); border-radius: 14px; padding: 20px; }
+.feature-card h3 { margin-top: 0; font-size: 1.05rem; }
+.feature-card p, .feature-card li { color: var(--muted); font-size: .94rem; }
+.feature-card ul { margin: 6px 0 0; padding-left: 18px; }
+
+
+@media (max-width: 640px) {
+  .hero { padding: 24px 18px; }
+  .hero h1 { font-size: 1.7rem; }
+  .feature-grid { grid-template-columns: 1fr; }
+  .markdown-section { padding: 24px 16px 64px; }
+}
