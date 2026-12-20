@@ -95,6 +95,7 @@ export const VENTAS_MODELS = {
     },
     indexes: [
       { name: 'idx_ventas_contacto', columns: ['contacto_id', 'fecha'] },
+      { name: 'idx_ventas_empresa_estado_fecha', columns: ['empresa_id', 'estado', 'fecha'] },
       { name: 'idx_ventas_clase_estado', columns: ['clase_documento', 'estado', 'fecha'] },
       { name: 'idx_ventas_origen', columns: ['comprobante_origen_id'] },
       { name: 'idx_ventas_numero_key', columns: ['empresa_id', 'tipo_comprobante', 'punto_venta', 'numero'] },

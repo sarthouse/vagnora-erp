@@ -124,9 +124,14 @@ function buildTributosXml(ventaId, impTrib, impNeto) {
     .all()
     .filter(r => r.tipo !== TIPOS_IMPUESTO.IVA && Number(r.monto || 0) > 0);
 
+  const impuestoIds = [...new Set(rows.map((r) => Number(r.impuesto_id)).filter(Boolean))];
+  const tributoPorImpuesto = new Map(
+    (impuestoIds.length ? impuestoConfigRepo.query().whereIn('id', impuestoIds).all() : [])
+      .map((cfg) => [Number(cfg.id), cfg.tributo_afip_id]),
+  );
   const nodes = rows.length > 0
     ? rows.map(r => {
-      const cfgTributoId = r.impuesto_id ? impuestoConfigRepo.findById(Number(r.impuesto_id))?.tributo_afip_id : null;
+      const cfgTributoId = r.impuesto_id ? tributoPorImpuesto.get(Number(r.impuesto_id)) : null;
       const id = cfgTributoId ? Number(cfgTributoId) : resolveAfipTributoId(r.nombre, r.tipo);
       const base = Number(r.base || impNeto || 0);
       const alic = Number(r.alicuota || 0);

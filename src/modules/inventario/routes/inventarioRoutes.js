@@ -49,66 +49,21 @@ const router = createRouter()
     const empCfg = cfgSvc.getEmpresaConfig();
     const detalleLote = query.get('detalle_lote') === '1';
     const search = (query.get('search') || '').toLowerCase();
-    const onlyAlerts = query.get('onlyAlerts') === '1';
-    const catFilter = query.get('categoria') || '';
-    const tipoFilter = query.get('tipo') || '';
-    const ubicFilter = query.get('ubicacion_id') || '';
-    const inventario = invSvc.getInventarioResumen() || [];
-    const quantsRaw = detalleLote || ubicFilter ? invSvc.listStockQuants({ solo_internas: true }) : [];
-    const quants = Array.isArray(quantsRaw) ? quantsRaw : (quantsRaw?.items || []);
-    const prodIdsPorUbic = new Map();
-    for (const q of quants) {
-      const k = String(q.ubicacion_id);
-      if (!prodIdsPorUbic.has(k)) prodIdsPorUbic.set(k, new Set());
-      prodIdsPorUbic.get(k).add(Number(q.producto_id));
-    }
-    let items;
-    if (detalleLote) {
-      const invById = new Map(inventario.map(i => [Number(i.id), i]));
-      items = quants
-        .filter(q => !ubicFilter || String(q.ubicacion_id) === String(ubicFilter))
-        .map(q => {
-          const base = invById.get(Number(q.producto_id)) || {};
-          const disponible = Number(q.disponible ?? (Number(q.cantidad || 0) - Number(q.cantidad_reservada || 0)));
-          const costo = Number(q.lote_costo_unitario || base.costo || 0);
-          return {
-            ...base,
-            nombre: q.item_nombre || base.nombre || '',
-            lote: q.lote || '',
-            lote_fecha_vencimiento: q.lote_fecha_vencimiento || '',
-            ubicacion_nombre: q.ubicacion_nombre || '',
-            stock: Number(q.cantidad || 0),
-            reservado: Number(q.cantidad_reservada || 0),
-            disponible,
-            costo,
-            valor_disponible: disponible * costo,
-          };
-        })
-        .filter(r => {
-          if (!search) return true;
-          return [r.nombre, r.sku, r.lote, r.ubicacion_nombre].some(v => String(v || '').toLowerCase().includes(search));
-        });
-    } else {
-      items = inventario.filter(i => {
-        if (onlyAlerts && !i.alerta_minimo) return false;
-        if (catFilter && String(i.categoria || '') !== catFilter) return false;
-        if (tipoFilter && String(i.tipo || '') !== tipoFilter) return false;
-        if (ubicFilter && !prodIdsPorUbic.get(String(ubicFilter))?.has(Number(i.id))) return false;
-        if (search) {
-          const hay = [i.nombre, i.sku, i.codigo_barras, i.plantilla_nombre, i.proveedor_nombre, i.categoria, i.lote]
-            .some(v => String(v || '').toLowerCase().includes(search));
-          if (!hay) return false;
-        }
-        return true;
-      });
-    }
-    const spec = specExistencias(items, { porLote: detalleLote, filtros: { search: query.get('search') || '', onlyAlerts } }, empCfg);
+    const items = invSvc.getExistenciasParaPdf({
+      detalleLote,
+      search,
+      onlyAlerts: query.get('onlyAlerts') === '1',
+      categoria: query.get('categoria') || '',
+      tipo: query.get('tipo') || '',
+      ubicacion_id: query.get('ubicacion_id') || '',
+    });
+    const spec = specExistencias(items, { porLote: detalleLote, filtros: { search: query.get('search') || '', onlyAlerts: query.get('onlyAlerts') === '1' } }, empCfg);
     return sendPdf(res, renderDocument(spec, empCfg), `Existencias_${new Date().toISOString().slice(0, 10)}.pdf`);
   })
   .get('/api/print/codigos-interno/pdf', ({ query, res }) => {
     const empCfg = cfgSvc.getEmpresaConfig();
     const ids = String(query.get('ids') || '').split(',').map(v => Number(v)).filter(Boolean).slice(0, 500);
-    const items = ids.map(id => prodCatSvc.productoRepo.findById(id)).filter(Boolean)
+    const items = prodCatSvc.listProductosByIds(ids)
       .map(p => ({ nombre: p.nombre || p.producto_nombre || '-', sku: p.sku || '', codigo_barras: p.codigo_barras || '', id: p.id }));
     return sendPdf(res, renderDocument(specCodigosInternos(items, empCfg), empCfg), `CodigosInternos_${new Date().toISOString().slice(0, 10)}.pdf`);
   })

@@ -182,7 +182,10 @@ export const INVENTARIO_MODELS = {
       cantidad_reservada: { type: 'REAL', notNull: true, default: 0 },
       updated_at: { type: 'TEXT', notNull: true, default: "(datetime('now'))" },
     },
-    indexes: [{ name: 'idx_quants_prod_ubic', columns: ['producto_id', 'ubicacion_id', 'lote'] }],
+    indexes: [
+      { name: 'idx_quants_prod_ubic', columns: ['producto_id', 'ubicacion_id', 'lote'] },
+      { name: 'idx_quants_empresa_ubic_prod', columns: ['empresa_id', 'ubicacion_id', 'producto_id'] },
+    ],
   },
 
   movimientos_stock: {

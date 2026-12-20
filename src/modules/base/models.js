@@ -222,6 +222,7 @@ export const BASE_MODELS = {
     indexes: [
       { name: 'idx_usuarios_accesos_usuario', columns: ['usuario_id', 'id'] },
       { name: 'idx_usuarios_accesos_evento', columns: ['evento', 'id'] },
+      { name: 'idx_usuarios_accesos_empresa_evento', columns: ['empresa_id', 'evento', 'id'] },
     ],
   },
 

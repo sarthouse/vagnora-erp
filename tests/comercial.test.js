@@ -17,7 +17,7 @@ import * as ocSvc from '../src/modules/compras/services/ordenCompraService.js';
 import { createCompra, getCompraById } from '../src/modules/compras/services/compraService.js';
 import * as opStockSvc from '../src/modules/inventario/services/operacionStockService.js';
 import { getAsientoById } from '../src/modules/contabilidad/services/asientoService.js';
-import { getFacturaImputado } from '../src/modules/tesoreria/services/imputacionService.js';
+import { getFacturaImputado, getFacturasImputadasMap } from '../src/modules/tesoreria/services/imputacionService.js';
 import { envioRepo, cuponRepo, recargoRepo, validarCupon } from '../src/modules/ventas/services/comercialReglasService.js';
 
 const productosRepo = new BaseRepository({ model: MODELS.productos });
@@ -183,6 +183,42 @@ test('Notas de Crédito vinculadas en Ventas y Compras: stock inverso, asiento i
     assert.equal(Number(productoRepo.findById(prod.id).stock), 1); // 0 + 1 = 1
     assert.equal(getFacturaImputado('ventas', vtaId), 1000);
     assert.ok(ncVta.venta.asiento_id);
+  });
+});
+
+test('Imputaciones batch: getFacturasImputadasMap coincide con getFacturaImputado por fila (incl. legado)', () => {
+  withIsolatedDb(() => {
+    const cliId = contactoSvc.createContacto({ nombre: 'Cliente Batch', es_cliente: 1 });
+    const pltRes = prodSvc.createPlantilla({
+      nombre: 'Insumo Batch', codigo: 'INS-BATCH', se_compra: true, se_vende: true,
+      costo: 500, precio: 1000, udm: 'unidades',
+    });
+    const pltId = typeof pltRes === 'object' ? (pltRes.id ?? pltRes.plantilla_id) : pltRes;
+    const prod = productoRepo.query().where('plantilla_id', pltId).get();
+    const mkVenta = () => ventaSvc.createVenta({
+      contacto_id: cliId, caracter: 'interno', tipo_comprobante: 'FX', estado: 'Borrador',
+      lineas: [{ producto_id: prod.id, cantidad: 1, udm: 'unidades', precio_unitario: 1000, alicuota_iva: 0 }],
+    });
+    const v1 = mkVenta();
+    const v2 = mkVenta();
+    const cuenta = cuentasRepo.query().where('tipo', 'banco').get() || cuentasRepo.query().get();
+
+    // v1: imputación normal por cobro. v2: cobro legado (sin fila de imputación).
+    createCobro({ fecha: '2026-12-01', cuenta_id: cuenta.id, contacto_id: cliId, venta_id: v1, monto: 400, metodo: 'Transferencia' });
+    const cobroLegadoId = createCobro({ fecha: '2026-12-01', cuenta_id: cuenta.id, contacto_id: cliId, venta_id: v2, monto: 250, metodo: 'Transferencia' });
+    new BaseRepository({ model: MODELS.imputaciones }).query().where('comprobante_id', cobroLegadoId).delete();
+
+    const mapa = getFacturasImputadasMap('ventas', [v1, v2, 999999]);
+    assert.equal(mapa.get(v1), getFacturaImputado('ventas', v1));
+    assert.equal(mapa.get(v2), getFacturaImputado('ventas', v2));
+    assert.equal(mapa.get(v1), 400);
+    assert.equal(mapa.get(v2), 250, 'el legado sin imputación también suma en batch');
+    assert.equal(mapa.get(999999), 0);
+
+    const lista = ventaSvc.listVentas({ contacto_id: cliId });
+    const porId = new Map(lista.map((v) => [Number(v.id), v.cobrado]));
+    assert.equal(porId.get(v1), 400);
+    assert.equal(porId.get(v2), 250);
   });
 });
 

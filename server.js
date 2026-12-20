@@ -13,6 +13,7 @@ import { createLogger } from './src/core/logger.js';
 import { startDemoCleanupWorker } from './src/modules/base/services/demoSandboxService.js';
 import { startExportWorker } from './src/modules/comercial/services/exportJobService.js';
 import { startDispatchWorker, stopDispatchWorker } from './src/modules/base/services/dispatchWorkerService.js';
+import { registerMailBindings } from './src/modules/base/services/mailBindingsService.js';
 
 const log = createLogger('SERVER');
 const httpLog = createLogger('HTTP');
@@ -206,6 +207,9 @@ server.listen(PORT, ENV.HOST || undefined, () => {
     logToFile: ENV.LOG_TO_FILE,
     logDir: ENV.LOG_TO_FILE ? ENV.LOG_DIR : undefined,
   });
+  // Correo por evento (§4 Fase A): listeners de bindings (fuera de
+  // domainEvents para cortar el ciclo mailService -> portal -> bindings).
+  registerMailBindings();
   // exportJobService mantiene su worker propio por ahora (fuera de la unificación §4.1).
   startExportWorker();
   startDispatchWorker();

@@ -11,10 +11,7 @@ import { handlePdfPrint, createRouter, orNotFound, parsePaginationParams, sendPd
 import { renderDocument } from '../../../core/print/declarative.js';
 import { specCobro, specPago, detalleDesdeSnapshot } from '../print/cobroPagoDeclarativo.js';
 import { specBalance, specLibroMayor, specEstadoResultados } from '../../contabilidad/print/reportesDeclarativo.js';
-import { specCuentaCorriente, buildCuentaCorrienteMovimientos } from '../print/cuentaCorrienteDeclarativo.js';
-import { contactoRepo } from '../../contactos/services/contactoService.js';
-import * as ventaSvc from '../../ventas/services/ventaService.js';
-import * as compraSvc from '../../compras/services/compraService.js';
+import { specCuentaCorriente } from '../print/cuentaCorrienteDeclarativo.js';
 
 function rangoDesdeQuery(query) {
   const periodo = query.get('periodo') || '';
@@ -45,22 +42,11 @@ const router = createRouter()
     const empCfg = getEmpresaConfig();
     return sendPdf(res, renderDocument(specLibroMayor({ ...detalle, filtros: { desde, hasta } }, empCfg), empCfg), `LibroMayor_${detalle.cuenta?.codigo || params.cuentaId}.pdf`);
   })
-  .get('/api/print/cuenta-corriente/:contactoId/pdf', ({ params, res }) => {
-    const contacto = orNotFound(contactoRepo.findById(Number(params.contactoId)), 'Contacto no encontrado');
-    const ventas = ventaSvc.listVentas({ contacto_id: Number(params.contactoId) }) || [];
-    const compras = compraSvc.listCompras({ contacto_id: Number(params.contactoId) }) || [];
-    const cobros = tesSvc.listCobros({ contacto_id: Number(params.contactoId) }) || [];
-    const pagos = tesSvc.listPagos({ contacto_id: Number(params.contactoId) }) || [];
-    const { movsCliente, movsProveedor } = buildCuentaCorrienteMovimientos({ ventas, compras, cobros, pagos });
+  .get('/api/print/cuenta-corriente/:contactoId/pdf', async ({ params, res }) => {
+    const cuentaCorriente = orNotFound(await tesSvc.getCuentaCorriente(Number(params.contactoId)), 'Contacto no encontrado');
     const empCfg = getEmpresaConfig();
-    const spec = specCuentaCorriente({
-      contacto,
-      movsCliente,
-      movsProveedor,
-      saldoCliente: movsCliente.length ? movsCliente[movsCliente.length - 1].saldo : 0,
-      saldoProveedor: movsProveedor.length ? movsProveedor[movsProveedor.length - 1].saldo : 0,
-    }, empCfg);
-    return sendPdf(res, renderDocument(spec, empCfg), `CuentaCorriente_${String(contacto.nombre || params.contactoId).replace(/[^a-zA-Z0-9_.-]+/g, '_')}.pdf`);
+    const spec = specCuentaCorriente(cuentaCorriente, empCfg);
+    return sendPdf(res, renderDocument(spec, empCfg), `CuentaCorriente_${String(cuentaCorriente.contacto.nombre || params.contactoId).replace(/[^a-zA-Z0-9_.-]+/g, '_')}.pdf`);
   })
   .get('/api/print/cobro/:id/pdf', ({ params, res }) => {
     const id = Number(params.id);

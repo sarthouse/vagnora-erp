@@ -2,6 +2,7 @@ import { BaseRepository } from '../../../core/BaseRepository.js';
 import { MODELS } from '../../../db/models.js';
 import { createLogger } from '../../../core/logger.js';
 import { defaultMailService } from './mailService.js';
+import { domainBus } from '../../../core/eventBus.js';
 
 const log = createLogger('mail-bindings');
 
@@ -39,21 +40,13 @@ export class MailBindingsService {
     plantillaRepo = new BaseRepository({ model: MODELS.mail_plantillas }),
     contactoRepo = new BaseRepository({ model: MODELS.contactos }),
     usuarioRepo = new BaseRepository({ model: MODELS.usuarios }),
-    mailService = null,
+    mailService = defaultMailService,
   } = {}) {
     this.bindingRepo = bindingRepo;
     this.plantillaRepo = plantillaRepo;
     this.contactoRepo = contactoRepo;
     this.usuarioRepo = usuarioRepo;
     this.mailService = mailService;
-  }
-
-  // Resolucion perezosa: importar este modulo desde domainEvents no debe
-  // instanciar nada mientras mailService todavia esta evaluando (ciclo
-  // mailService -> portalService -> domainEvents -> bindings).
-  _svc() {
-    if (!this.mailService) this.mailService = defaultMailService;
-    return this.mailService;
   }
 
   listBindings({ evento = null, soloActivos = false } = {}) {
@@ -226,7 +219,7 @@ export class MailBindingsService {
   }
 
   _encolarParaBinding(binding, evento, payload = {}) {
-    const plantilla = this._svc().getPlantilla?.(Number(binding.plantilla_id))
+    const plantilla = this.mailService.getPlantilla?.(Number(binding.plantilla_id))
       || this.plantillaRepo.findById(Number(binding.plantilla_id));
     if (!plantilla || Number(plantilla.activo) !== 1) return null;
 
@@ -260,13 +253,13 @@ export class MailBindingsService {
       return null;
     }
 
-    const vars = this._svc().buildVariables({
+    const vars = this.mailService.buildVariables({
       contacto,
       user: userEvento,
       custom: this._variablesEvento(evento, payload, contacto),
     });
-    const firma = this._svc()._resolverFirma({ plantilla });
-    const rendered = this._svc().renderMail({
+    const firma = this.mailService._resolverFirma({ plantilla });
+    const rendered = this.mailService.renderMail({
       asunto: plantilla.asunto || '',
       cuerpoHtml: plantilla.cuerpo_html || '',
       cuerpoTexto: plantilla.cuerpo_texto || '',
@@ -275,7 +268,7 @@ export class MailBindingsService {
     });
     if (!rendered.asunto) return null;
 
-    const id = this._svc().envios.create({
+    const id = this.mailService.envios.create({
       contacto_id: contacto?.id || null,
       destinatario_email: destinatarioEmail,
       destinatario_nombre: destinatarioNombre,
@@ -296,7 +289,7 @@ export class MailBindingsService {
       usuario_nombre: userEvento?.nombre || userEvento?.username || '',
       fecha_envio: '',
     }, userEvento);
-    return this._svc().getEnvio ? this._svc().getEnvio(id) : this._svc().envios.findById(id);
+    return this.mailService.getEnvio ? this.mailService.getEnvio(id) : this.mailService.envios.findById(id);
   }
 }
 
@@ -308,3 +301,24 @@ export function getMailBindingsService() {
 export const defaultMailBindingsService = getMailBindingsService();
 
 export const procesarEventoMailBindings = (evento, payload) => getMailBindingsService().procesarEvento(evento, payload);
+
+let _bindingsRegistrados = false;
+/**
+ * Registra los listeners de bindings de correo en el bus (antes vivían en
+ * domainEvents.js, cerrando el ciclo mailService -> portalService ->
+ * domainEvents -> bindings). Se llama una sola vez desde el arranque de
+ * la app (server.js). Idempotente.
+ */
+export function registerMailBindings() {
+  if (_bindingsRegistrados) return;
+  _bindingsRegistrados = true;
+  for (const evId of MAIL_BINDING_EVENTS) {
+    domainBus.on(evId, (payload) => {
+      try {
+        getMailBindingsService().procesarEvento(evId, payload && typeof payload === 'object' ? payload : {});
+      } catch {
+        // El correo automático jamás revierte el hecho de negocio.
+      }
+    }, { id: `mail-binding:${evId}`, priority: 948 });
+  }
+}

@@ -633,3 +633,58 @@ export function getPlantillasConMovimientos() {
       .filter(Boolean),
   );
 }
+
+/**
+ * Universo de existencias para el PDF de existencias: arma los quants por
+ * lote o el resumen filtrado (alertas, categoría, tipo, ubicación, búsqueda).
+ * Antes vivía en el handler de la ruta de impresión.
+ */
+export function getExistenciasParaPdf({ detalleLote = false, search = '', onlyAlerts = false, categoria = '', tipo = '', ubicacion_id = '' } = {}) {
+  const inventario = getInventarioResumen() || [];
+  const quantsRaw = detalleLote || ubicacion_id ? listStockQuants({ solo_internas: true }) : [];
+  const quants = Array.isArray(quantsRaw) ? quantsRaw : (quantsRaw?.items || []);
+  const prodIdsPorUbic = new Map();
+  for (const q of quants) {
+    const k = String(q.ubicacion_id);
+    if (!prodIdsPorUbic.has(k)) prodIdsPorUbic.set(k, new Set());
+    prodIdsPorUbic.get(k).add(Number(q.producto_id));
+  }
+  if (detalleLote) {
+    const invById = new Map(inventario.map(i => [Number(i.id), i]));
+    return quants
+      .filter(q => !ubicacion_id || String(q.ubicacion_id) === String(ubicacion_id))
+      .map(q => {
+        const base = invById.get(Number(q.producto_id)) || {};
+        const disponible = Number(q.disponible ?? (Number(q.cantidad || 0) - Number(q.cantidad_reservada || 0)));
+        const costo = Number(q.lote_costo_unitario || base.costo || 0);
+        return {
+          ...base,
+          nombre: q.item_nombre || base.nombre || '',
+          lote: q.lote || '',
+          lote_fecha_vencimiento: q.lote_fecha_vencimiento || '',
+          ubicacion_nombre: q.ubicacion_nombre || '',
+          stock: Number(q.cantidad || 0),
+          reservado: Number(q.cantidad_reservada || 0),
+          disponible,
+          costo,
+          valor_disponible: disponible * costo,
+        };
+      })
+      .filter(r => {
+        if (!search) return true;
+        return [r.nombre, r.sku, r.lote, r.ubicacion_nombre].some(v => String(v || '').toLowerCase().includes(search));
+      });
+  }
+  return inventario.filter(i => {
+    if (onlyAlerts && !i.alerta_minimo) return false;
+    if (categoria && String(i.categoria || '') !== categoria) return false;
+    if (tipo && String(i.tipo || '') !== tipo) return false;
+    if (ubicacion_id && !prodIdsPorUbic.get(String(ubicacion_id))?.has(Number(i.id))) return false;
+    if (search) {
+      const hay = [i.nombre, i.sku, i.codigo_barras, i.plantilla_nombre, i.proveedor_nombre, i.categoria, i.lote]
+        .some(v => String(v || '').toLowerCase().includes(search));
+      if (!hay) return false;
+    }
+    return true;
+  });
+}

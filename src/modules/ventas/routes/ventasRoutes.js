@@ -122,20 +122,7 @@ const router = createRouter()
   // --- VENTAS ---
   .get('/api/ventas/monotributo-control', ({ query }) => getMonotributoControl({ anio: query.get('anio') || '' }))
   .get('/api/ventas/pendientes-factura', () => ticketSvc.listTicketsPendientesFactura())
-  .post('/api/ventas/:id/cae', async ({ params, user }) => {
-    const ventaId = Number(params.id);
-    const prev = ventaSvc.getVentaById(ventaId)?.venta;
-    const result = await afipSvc.emitirFacturaAfip(ventaId);
-    if (prev && ['Borrador', 'Presupuesto'].includes(prev.estado)) {
-      ventaSvc.updateVenta(ventaId, { estado: 'Confirmada' }, user);
-    }
-    let facturaMeli = { omitido: true };
-    try {
-      const { subirComprobanteFiscalMeliSiAuto } = await import('../../mercadolibre/services/meliService.js');
-      facturaMeli = await subirComprobanteFiscalMeliSiAuto(ventaId, user);
-    } catch { /* la subida automática nunca traba la emisión ya autorizada */ }
-    return { ...result, factura_meli: facturaMeli };
-  }, { status: 200 })
+  .post('/api/ventas/:id/cae', async ({ params, user }) => ventaSvc.emitirCaeVenta(Number(params.id), user), { status: 200 })
   .post('/api/ventas/:id/facturar-ticket', ({ params, user }) => ticketSvc.facturarTicket(Number(params.id), user), { status: 200 })
   .post('/api/ventas/:id/facturar', ({ params, user }) => ticketSvc.facturarVentaInterna(Number(params.id), user), { status: 200 })
   .post('/api/ventas/:id/archivar', ({ params, body, user }) => {
@@ -153,16 +140,7 @@ const router = createRouter()
       assertFinePermission(user, 'ventas.anular', 'No tenés permiso para anular ventas (ventas.anular).');
     }
     const id = Number(params.id);
-    const prev = ventaSvc.getVentaById(id)?.venta || null;
-    if (prev) {
-      ventaSvc.assertFiscalVentaConfirmable({
-        diario_id: body.diario_id !== undefined ? body.diario_id : prev.diario_id,
-        caracter: body.caracter !== undefined ? body.caracter : prev.caracter,
-        estado: body.estado !== undefined ? body.estado : prev.estado,
-        cae: body.cae !== undefined ? body.cae : prev.cae,
-        prev,
-      }, { assertAfipConfig: afipSvc.assertAfipEntornoConfigurado });
-    }
+    ventaSvc.validarFiscalPreEdicion(id, body, afipSvc.assertAfipEntornoConfigurado);
     orNotFound(ventaSvc.updateVenta(id, body, user), 'Venta no encontrada');
     return { ok: true };
   })
@@ -177,12 +155,7 @@ const router = createRouter()
     incluir_archivadas: query.get('archivadas') === '1',
   }))
   .post('/api/ventas', ({ body, user }) => {
-    ventaSvc.assertFiscalVentaConfirmable({
-      diario_id: body.diario_id,
-      caracter: body.caracter || 'fiscal',
-      estado: body.estado || 'Confirmada',
-      cae: body.cae,
-    }, { assertAfipConfig: afipSvc.assertAfipEntornoConfigurado });
+    ventaSvc.validarFiscalPreCreacion(body, afipSvc.assertAfipEntornoConfigurado);
     return { id: ventaSvc.createVenta(body, user) };
   })
 

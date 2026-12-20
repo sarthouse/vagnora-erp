@@ -178,14 +178,16 @@ export class SuscripcionService {
       const k = Number(ciclo.suscripcion_id);
       conteoPorSusc.set(k, (conteoPorSusc.get(k) || 0) + 1);
     }
-    return rows.map((susc) => {
-      const contacto = this.contactoRepo.findById(Number(susc.contacto_id));
-      return {
-        ...susc,
-        contacto_nombre: contacto?.nombre || '',
-        ciclos_count: conteoPorSusc.get(Number(susc.id)) || 0,
-      };
-    });
+    const contactoIds = [...new Set(rows.map((susc) => Number(susc.contacto_id)).filter(Boolean))];
+    const contactoPorId = new Map(
+      (contactoIds.length ? this.contactoRepo.query().whereIn('id', contactoIds).all() : [])
+        .map((c) => [Number(c.id), c.nombre || '']),
+    );
+    return rows.map((susc) => ({
+      ...susc,
+      contacto_nombre: contactoPorId.get(Number(susc.contacto_id)) || '',
+      ciclos_count: conteoPorSusc.get(Number(susc.id)) || 0,
+    }));
   }
 
   getSuscripcion(id) {
@@ -196,11 +198,18 @@ export class SuscripcionService {
       ...suscripcion,
       contacto_nombre: contacto?.nombre || '',
       items: this._itemsDe(suscripcion.id),
-      ciclos: this.cicloRepo.query().where('suscripcion_id', Number(suscripcion.id)).orderBy('id', 'DESC').all()
-        .map((ciclo) => {
-          const venta = ciclo.venta_id ? this.ventaRepo.findById(Number(ciclo.venta_id)) : null;
+      ciclos: (() => {
+        const ciclos = this.cicloRepo.query().where('suscripcion_id', Number(suscripcion.id)).orderBy('id', 'DESC').all();
+        const ventaIds = [...new Set(ciclos.map((c) => Number(c.venta_id)).filter(Boolean))];
+        const ventaPorId = new Map(
+          (ventaIds.length ? this.ventaRepo.query().whereIn('id', ventaIds).all() : [])
+            .map((v) => [Number(v.id), v]),
+        );
+        return ciclos.map((ciclo) => {
+          const venta = ciclo.venta_id ? ventaPorId.get(Number(ciclo.venta_id)) : null;
           return { ...ciclo, venta_numero: venta?.numero || '', venta_total: Number(venta?.total || 0) };
-        }),
+        });
+      })(),
     };
   }
 

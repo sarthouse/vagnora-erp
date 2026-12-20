@@ -102,6 +102,53 @@ export class ImputacionService {
   return Number((Number(impSum || 0) + Number(legacySum || 0)).toFixed(2));
 }
 
+  /**
+   * Versión batch de getFacturaImputado: una sola pasada de queries para
+   * toda una página de comprobantes (imputaciones + legado sin imputación),
+   * en vez de una SUM por fila en los listados.
+   */
+  getFacturasImputadasMap(dominio, facturaIds = []) {
+    const ids = [...new Set((facturaIds || []).map(Number).filter(Boolean))];
+    const totales = new Map(ids.map((id) => [id, 0]));
+    if (!ids.length) return totales;
+
+    const filasImp = impRepo.query()
+      .select('factura_id', 'monto_imputado')
+      .where('dominio', dominio)
+      .whereIn('factura_id', ids)
+      .all();
+    for (const fila of filasImp) {
+      const k = Number(fila.factura_id);
+      totales.set(k, (totales.get(k) || 0) + Number(fila.monto_imputado || 0));
+    }
+
+    const esCompras = dominio === 'compras';
+    const tipoComp = esCompras ? TIPOS_COMPROBANTE_TESORERIA.PAGO : TIPOS_COMPROBANTE_TESORERIA.COBRO;
+    const imputedIds = new Set(
+      impRepo.query()
+        .select('comprobante_id')
+        .where('dominio', esCompras ? DOMINIOS_COMERCIALES.COMPRAS : DOMINIOS_COMERCIALES.VENTAS)
+        .where('comprobante_tipo', tipoComp)
+        .all()
+        .map(r => Number(r.comprobante_id))
+    );
+    const legacyRepo = esCompras ? pagoRepo : cobroRepo;
+    const campoFactura = esCompras ? 'compra_id' : 'venta_id';
+    const filasLegacy = legacyRepo.query()
+      .select('id', campoFactura, 'monto', 'total_bruto')
+      .whereIn(campoFactura, ids)
+      .where('estado', ESTADOS_COBRO.CONFIRMADO)
+      .all();
+    for (const fila of filasLegacy) {
+      if (imputedIds.has(Number(fila.id))) continue;
+      const k = Number(fila[campoFactura]);
+      totales.set(k, (totales.get(k) || 0) + Number(fila.total_bruto || fila.monto || 0));
+    }
+
+    for (const [k, v] of totales) totales.set(k, Number(Number(v || 0).toFixed(2)));
+    return totales;
+  }
+
   getComprobanteDisponible(dominio, tipo, comprobanteId) {
   const cId = Number(comprobanteId);
   let totalDoc = 0;
@@ -569,6 +616,7 @@ export class ImputacionService {
 export const defaultImputacionService = new ImputacionService();
 
 export const getFacturaImputado = (...args) => defaultImputacionService.getFacturaImputado(...args);
+export const getFacturasImputadasMap = (...args) => defaultImputacionService.getFacturasImputadasMap(...args);
 export const getComprobanteDisponible = (...args) => defaultImputacionService.getComprobanteDisponible(...args);
 export const crearImputacion = (...args) => defaultImputacionService.crearImputacion(...args);
 export const eliminarImputacion = (...args) => defaultImputacionService.eliminarImputacion(...args);

@@ -29,6 +29,8 @@ import {
 } from './cuentasService.js';
 import { listPagos } from './pagosService.js';
 import { listCobros } from './cobrosService.js';
+import { contactoRepo } from '../../contactos/services/contactoService.js';
+import { buildCuentaCorrienteMovimientos } from '../print/cuentaCorrienteDeclarativo.js';
 import { getVencimientosAfip } from '../../afip/services/afipService.js';
 import { listLotesPorVencer } from '../../inventario/services/inventarioService.js';
 
@@ -1096,3 +1098,29 @@ export class TesoreriaService {
 }
 
 export const defaultTesoreriaService = new TesoreriaService();
+
+/**
+ * Cuenta corriente de un contacto (cliente + proveedor) para el PDF de
+ * tesorería: junta ventas, compras, cobros y pagos y arma los movimientos
+ * con saldos. Antes vivía en el handler de la ruta de impresión.
+ * Los servicios de ventas/compras se importan perezosamente (ciclo con
+ * domainEvents). Devuelve null si el contacto no existe.
+ */
+export async function getCuentaCorriente(contactoId) {
+  const contacto = contactoRepo.findById(Number(contactoId));
+  if (!contacto) return null;
+  const ventaSvc = await import('../../ventas/services/ventaService.js');
+  const compraSvc = await import('../../compras/services/compraService.js');
+  const ventas = ventaSvc.listVentas({ contacto_id: Number(contactoId) }) || [];
+  const compras = compraSvc.listCompras({ contacto_id: Number(contactoId) }) || [];
+  const cobros = listCobros({ contacto_id: Number(contactoId) }) || [];
+  const pagos = listPagos({ contacto_id: Number(contactoId) }) || [];
+  const { movsCliente, movsProveedor } = buildCuentaCorrienteMovimientos({ ventas, compras, cobros, pagos });
+  return {
+    contacto,
+    movsCliente,
+    movsProveedor,
+    saldoCliente: movsCliente.length ? movsCliente[movsCliente.length - 1].saldo : 0,
+    saldoProveedor: movsProveedor.length ? movsProveedor[movsProveedor.length - 1].saldo : 0,
+  };
+}

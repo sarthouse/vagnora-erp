@@ -12,7 +12,8 @@ import {
 import { domainBus } from '../../../core/eventBus.js';
 import { MODELS } from '../../../db/models.js';
 import { getNextNumeroDocumento, resolveNumeroDocumento } from '../../base/services/configService.js';
-import { crearImputacion, getFacturaImputado, quitarImputacionesAutomaticas } from '../../tesoreria/services/imputacionService.js';
+import { crearImputacion, getFacturaImputado, getFacturasImputadasMap, quitarImputacionesAutomaticas } from '../../tesoreria/services/imputacionService.js';
+import { round2 } from '../../../core/formatUtils.js';
 import { calcularFechaVencimiento, getContactoCondiciones, resolverPrecioCompra } from '../../comercial/services/condicionesComercialesService.js';
 import { sanitizeDocumentoLineas, computeDocumentoTotales, validateLineasImpuestos, assertNumeroDocumentoLibre } from '../../comercial/services/documentoComercialHelper.js';
 import { registerDomainSubscribers } from '../../domainEvents.js';
@@ -111,13 +112,17 @@ export class CompraService {
       .orderBy('c.fecha', 'DESC')
       .orderBy('c.id', 'DESC'));
 
-    const mapRow = (c) => {
-      const pagado = getFacturaImputado('compras', c.id);
-      return {
-        ...c,
-        pagado: Number(pagado.toFixed(2)),
-        saldo_pendiente: Number(Math.max(0, (Number(c.total) || 0) - pagado).toFixed(2)),
-      };
+    // Batch: una sola consulta de imputados para todo el conjunto.
+    const conPagado = (rows = []) => {
+      const imputados = getFacturasImputadasMap('compras', rows.map((c) => c.id));
+      return rows.map((c) => {
+        const pagado = imputados.get(Number(c.id)) || 0;
+        return {
+          ...c,
+          pagado,
+          saldo_pendiente: round2(Math.max(0, (Number(c.total) || 0) - pagado)),
+        };
+      });
     };
 
     if (pagination) {
@@ -132,8 +137,8 @@ export class CompraService {
         .innerJoin('contactos', 'co', 'co.id', 'c.contacto_id');
       if (!incluir_archivadas) todasQ.where('c.archivado', 0);
       todasQ.searchWhere(['c.numero', 'c.tipo_comprobante', 'co.nombre'], pagination.search);
-      const todas = todasQ.all().map(mapRow);
-      const round2 = (n) => Number(Number(n).toFixed(2));
+      const todas = conPagado(todasQ.all());
+      const filaPorId = new Map(todas.map((c) => [Number(c.id), c]));
       const conf = todas.filter(c => c.estado !== ESTADOS_COMPRA.BORRADOR && c.estado !== ESTADOS_COMPRA.ANULADA);
       const kpis = {
         confirmadas_total: round2(conf.reduce((s, c) => s + (c.clase_documento === CLASES_DOCUMENTO.NOTA_CREDITO ? -Number(c.total || 0) : Number(c.total || 0)), 0)),
@@ -141,9 +146,13 @@ export class CompraService {
         pagado: round2(todas.reduce((s, c) => s + Number(c.pagado || 0), 0)),
         saldo_pendiente: round2(todas.reduce((s, c) => s + Number(c.saldo_pendiente || 0), 0)),
       };
-      return { ...pageRes, items: pageRes.items.map(mapRow), kpis };
+      return {
+        ...pageRes,
+        items: pageRes.items.map((c) => filaPorId.get(Number(c.id)) || { ...c, pagado: 0, saldo_pendiente: Number(c.total || 0) }),
+        kpis,
+      };
     }
-    return baseQuery().all().map(mapRow);
+    return conPagado(baseQuery().all());
   }
 
   getCompraById(id) {

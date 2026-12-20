@@ -16,7 +16,8 @@ import { getEmpresaConfig, resolveNumeroDocumento, resolveVentaCaiPayload } from
 import { snapshotVentaDesdeDetalle } from '../print/ventaDeclarativo.js';
 import { operacionStockRepo } from '../../inventario/services/operacionStockService.js';
 import { defaultAsientoService } from '../../contabilidad/services/asientoService.js';
-import { getFacturaImputado, quitarImputacionesAutomaticas } from '../../tesoreria/services/imputacionService.js';
+import { getFacturaImputado, getFacturasImputadasMap, quitarImputacionesAutomaticas } from '../../tesoreria/services/imputacionService.js';
+import { round2 } from '../../../core/formatUtils.js';
 import { validateComprobanteFiscal, resolveNotaTipoFromOrigen, extractLetraComprobante, normalizeMoneda } from '../../afip/services/fiscalRules.js';
 import { resolveTipoCambio } from '../../contabilidad/services/contabilidadAvanzadaService.js';
 import { incrementarUsoCupon } from './comercialReglasService.js';
@@ -133,9 +134,11 @@ export class VentaService {
       .orderBy('v.fecha', 'DESC')
       .orderBy('v.id', 'DESC'));
 
-    const mapRow = (v) => {
-      const cobrado = getFacturaImputado('ventas', v.id);
-      return { ...v, cobrado: Number(cobrado.toFixed(2)) };
+    // Batch: una sola consulta de imputados para todo el conjunto (evita
+    // una SUM por fila en listados y KPIs).
+    const conCobrado = (rows = []) => {
+      const imputados = getFacturasImputadasMap('ventas', rows.map((v) => v.id));
+      return rows.map((v) => ({ ...v, cobrado: imputados.get(Number(v.id)) || 0 }));
     };
 
     if (pagination) {
@@ -152,19 +155,23 @@ export class VentaService {
         .innerJoin('contactos', 'c', 'c.id', 'v.contacto_id');
       if (!incluir_archivadas) todasQ.where('v.archivado', 0);
       todasQ.searchWhere(['v.numero', 'v.tipo_comprobante', 'c.nombre'], pagination.search);
-      const todas = todasQ.all().map(mapRow);
+      const todas = conCobrado(todasQ.all());
+      const cobradoPorId = new Map(todas.map((v) => [Number(v.id), v.cobrado]));
       const esBorrador = (v) => [ESTADOS_VENTA.BORRADOR, ESTADOS_VENTA.PRESUPUESTO].includes(v.estado);
       const conf = todas.filter(v => !esBorrador(v) && v.estado !== ESTADOS_VENTA.ANULADA);
-      const round2 = (n) => Number(Number(n).toFixed(2));
       const kpis = {
         confirmadas_total: round2(conf.reduce((s, v) => s + (v.clase_documento === CLASES_DOCUMENTO.NOTA_CREDITO ? -Number(v.total || 0) : Number(v.total || 0)), 0)),
         presupuestos: todas.filter(esBorrador).length,
         cobrado: round2(todas.reduce((s, v) => s + Number(v.cobrado || 0), 0)),
         por_cobrar: round2(todas.reduce((s, v) => s + Math.max(0, Number(v.total || 0) - Number(v.cobrado || 0)), 0)),
       };
-      return { ...pageRes, items: pageRes.items.map(mapRow), kpis };
+      return {
+        ...pageRes,
+        items: pageRes.items.map((v) => ({ ...v, cobrado: cobradoPorId.get(Number(v.id)) ?? 0 })),
+        kpis,
+      };
     }
-    return baseQuery().all().map(mapRow);
+    return conCobrado(baseQuery().all());
   }
 
   getVentaById(id) {
@@ -229,7 +236,6 @@ export class VentaService {
     const contacto = this.contactoRepo.findById(Number(contactoId));
     const limite = Number(contacto?.limite_credito || 0);
     if (!contacto || !(limite > 0)) return;
-    const round2 = (n) => Number(Number(n || 0).toFixed(2));
     const signoDe = (clase) => (clase === CLASES_DOCUMENTO.NOTA_CREDITO ? -1 : 1);
     const ventasVigentes = this.ventaRepo.query('v')
       .where('v.contacto_id', Number(contactoId))
@@ -868,6 +874,55 @@ export class VentaService {
   }, user);
   }
 
+  /**
+   * Guard fiscal de la capa HTTP al crear: el confirmable-en-diario-fiscal
+   * sin CAE se bloquea solo en la UI; los callers internos (canales, POS)
+   * crean confirmadas por su propio circuito y no pasan por acá.
+   */
+  validarFiscalPreCreacion(body = {}, assertAfipConfig = null) {
+    this.assertFiscalVentaConfirmable({
+      diario_id: body.diario_id,
+      caracter: body.caracter || 'fiscal',
+      estado: body.estado || 'Confirmada',
+      cae: body.cae,
+    }, { assertAfipConfig });
+  }
+
+  /** Guard fiscal de la capa HTTP al editar (fusiona lo guardado con el body). */
+  validarFiscalPreEdicion(id, body = {}, assertAfipConfig = null) {
+    const prev = this.getVentaById(Number(id))?.venta || null;
+    if (!prev) return;
+    this.assertFiscalVentaConfirmable({
+      diario_id: body.diario_id !== undefined ? body.diario_id : prev.diario_id,
+      caracter: body.caracter !== undefined ? body.caracter : prev.caracter,
+      estado: body.estado !== undefined ? body.estado : prev.estado,
+      cae: body.cae !== undefined ? body.cae : prev.cae,
+      prev,
+    }, { assertAfipConfig });
+  }
+
+  /**
+   * Orquestación del CAE de una venta (antes en la ruta): emite en AFIP,
+   * confirma la venta si venía de borrador/presupuesto y sube el comprobante
+   * a MeLi cuando corresponde. Los servicios de AFIP/MeLi se importan
+   * perezosamente (ciclo con domainEvents).
+   */
+  async emitirCaeVenta(id, user = null) {
+    const ventaId = Number(id);
+    const prev = this.getVentaById(ventaId)?.venta;
+    const { emitirFacturaAfip } = await import('../../afip/services/afipService.js');
+    const result = await emitirFacturaAfip(ventaId);
+    if (prev && ['Borrador', 'Presupuesto'].includes(prev.estado)) {
+      this.updateVenta(ventaId, { estado: 'Confirmada' }, user);
+    }
+    let facturaMeli = { omitido: true };
+    try {
+      const { subirComprobanteFiscalMeliSiAuto } = await import('../../mercadolibre/services/meliService.js');
+      facturaMeli = await subirComprobanteFiscalMeliSiAuto(ventaId, user);
+    } catch { /* la subida automática nunca traba la emisión ya autorizada */ }
+    return { ...result, factura_meli: facturaMeli };
+  }
+
   assertFiscalVentaConfirmable({ diario_id, caracter, estado, cae, prev = null } = {}, { assertAfipConfig } = {}) {
     const targetEstado = estado || prev?.estado || ESTADOS_VENTA.CONFIRMADA;
     const isConfirming = [ESTADOS_VENTA.CONFIRMADA, ESTADOS_VENTA.ENTREGADA].includes(targetEstado);
@@ -904,5 +959,8 @@ export const reordenarLineasVenta = (...args) => defaultVentaService.reordenarLi
 export const archivarVenta = (...args) => defaultVentaService.archivarVenta(...args);
 export const generarNotaCreditoDesdeVenta = (...args) => defaultVentaService.generarNotaCreditoDesdeVenta(...args);
 export const assertFiscalVentaConfirmable = (...args) => defaultVentaService.assertFiscalVentaConfirmable(...args);
+export const validarFiscalPreCreacion = (...args) => defaultVentaService.validarFiscalPreCreacion(...args);
+export const validarFiscalPreEdicion = (...args) => defaultVentaService.validarFiscalPreEdicion(...args);
+export const emitirCaeVenta = (...args) => defaultVentaService.emitirCaeVenta(...args);
 
 export const congelarSnapshotVenta = (...args) => defaultVentaService.congelarSnapshotVenta(...args);

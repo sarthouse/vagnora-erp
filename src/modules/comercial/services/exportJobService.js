@@ -9,6 +9,9 @@ import { getActiveEmpresaId, runWithEmpresa } from '../../../core/empresaContext
 import { listDatabases } from '../../base/services/dbManagerService.js';
 import { ESTADOS_EXPORTACION } from '../../../../public/lib/ssotConstants.js';
 import { createLogger } from '../../../core/logger.js';
+import { lazyLoader } from '../../../core/lazyLoader.js';
+
+const cargarPortal = lazyLoader(() => import('../../base/services/portalService.js'));
 
 const log = createLogger('exportaciones');
 
@@ -176,7 +179,7 @@ export class ExportJobService {
       const ids = [...new Set((Array.isArray(parametros.ids) ? parametros.ids : []).map(Number).filter(Boolean))];
       if (!ids.length) throw new Error('No hay comprobantes seleccionados para exportar en ZIP.');
       const generar = this.generarPdfDocumento || (async (tipoDoc, id) => {
-        const { defaultPortalService } = await import('../../base/services/portalService.js');
+        const { defaultPortalService } = await cargarPortal();
         return defaultPortalService.generarPdfDocumento(tipoDoc, id);
       });
       const repoDocs = esVenta ? this.ventaRepo : this.compraRepo;

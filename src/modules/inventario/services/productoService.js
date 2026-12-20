@@ -18,6 +18,14 @@ class ProductoRepository extends BaseRepository {
 
 export const plantillaRepo = new PlantillaRepository();
 export const productoRepo = new ProductoRepository();
+
+/** Productos por IDs en una sola query, devueltos en el orden pedido. */
+export function listProductosByIds(ids = []) {
+  const cleanIds = [...new Set((ids || []).map(Number).filter(Boolean))];
+  if (!cleanIds.length) return [];
+  const porId = new Map(productoRepo.query().whereIn('id', cleanIds).all().map((p) => [Number(p.id), p]));
+  return cleanIds.map((id) => porId.get(id)).filter(Boolean);
+}
 export const historialPreciosRepo = new BaseRepository({ model: MODELS.producto_historial_precios });
 const plantillaImpuestoRepo = new BaseRepository({ model: MODELS.plantilla_impuestos });
 const impuestoConfigRepo = new BaseRepository({ model: MODELS.impuestos_config });

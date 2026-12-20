@@ -57,6 +57,7 @@ export const COMPRAS_MODELS = {
     },
     indexes: [
       { name: 'idx_compras_contacto', columns: ['contacto_id', 'fecha'] },
+      { name: 'idx_compras_empresa_estado_fecha', columns: ['empresa_id', 'estado', 'fecha'] },
       { name: 'idx_compras_clase_estado', columns: ['clase_documento', 'estado', 'fecha'] },
       { name: 'idx_compras_origen', columns: ['comprobante_origen_id'] },
       { name: 'idx_compras_numero_key', columns: ['empresa_id', 'tipo_comprobante', 'punto_venta', 'numero'] },

@@ -10,6 +10,11 @@ import { defaultSlackNotificacionesService } from './slackNotificacionesService.
 import { defaultWebhookService } from './webhookService.js';
 import { runWithEmpresa } from '../../../core/empresaContext.js';
 import { BaseRepository } from '../../../core/BaseRepository.js';
+import { lazyLoader } from '../../../core/lazyLoader.js';
+
+const cargarMeli = lazyLoader(() => import('../../mercadolibre/services/meliService.js'));
+const cargarWoo = lazyLoader(() => import('../../woocommerce/services/wooService.js'));
+const cargarSuscripciones = lazyLoader(() => import('../../ventas/services/suscripcionService.js'));
 import { MODELS } from '../../../db/models.js';
 
 const log = createLogger('despacho');
@@ -222,7 +227,7 @@ export class DispatchWorkerService {
 
   async _fetchMeliQuestionsFn() {
     if (this.fetchMeliQuestionsFn) return this.fetchMeliQuestionsFn;
-    const mod = await this._moduloMeli();
+    const mod = await cargarMeli();
     this.fetchMeliQuestionsFn = mod.fetchMeliQuestions;
     return this.fetchMeliQuestionsFn;
   }
@@ -273,30 +278,23 @@ export class DispatchWorkerService {
     return { procesados, fallidos: 0 };
   }
 
-  async _moduloMeli() {
-    if (!this._meliModuloPromesa) this._meliModuloPromesa = import('../../mercadolibre/services/meliService.js');
-    return this._meliModuloPromesa;
-  }
-
   async _meliPollingCycleFn() {
     if (this.meliPollingCycleFn) return this.meliPollingCycleFn;
-    const mod = await this._moduloMeli();
+    const mod = await cargarMeli();
     this.meliPollingCycleFn = mod.runMeliPollingCycleForCurrentDb;
     return this.meliPollingCycleFn;
   }
 
   async _wooPollingCycleFn() {
     if (this.wooPollingCycleFn) return this.wooPollingCycleFn;
-    if (!this._wooModuloPromesa) this._wooModuloPromesa = import('../../woocommerce/services/wooService.js');
-    const mod = await this._wooModuloPromesa;
+    const mod = await cargarWoo();
     this.wooPollingCycleFn = mod.runWooPollingCycleForCurrentDb;
     return this.wooPollingCycleFn;
   }
 
   async _suscripcionesProcesarFn() {
     if (this.suscripcionesProcesarFn) return this.suscripcionesProcesarFn;
-    if (!this._suscripcionesModuloPromesa) this._suscripcionesModuloPromesa = import('../../ventas/services/suscripcionService.js');
-    const mod = await this._suscripcionesModuloPromesa;
+    const mod = await cargarSuscripciones();
     this.suscripcionesProcesarFn = () => mod.defaultSuscripcionService.procesarSuscripcionesPendientes();
     return this.suscripcionesProcesarFn;
   }

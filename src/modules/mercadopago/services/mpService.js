@@ -18,6 +18,7 @@ import { createLogger } from '../../../core/logger.js';
 import { domainBus } from '../../../core/eventBus.js';
 import { getActiveEmpresaId } from '../../../core/empresaContext.js';
 import { agregarSeriePorPeriodo, normalizarAgrupacion, rangoUltimosDias } from '../../../core/analyticsSeries.js';
+import { round2 } from '../../../core/formatUtils.js';
 
 const log = createLogger('mercadopago');
 
@@ -265,7 +266,6 @@ export function calcularResumenMp(movimientos = []) {
  * toma el bruto. Acepta tanto el pago crudo como la fila espejo ya guardada.
  */
 export function montoReembolsadoDesdePagoMp(p = {}) {
-  const round2 = v => Number((Number(v) || 0).toFixed(2));
   const candidatos = [p.transaction_amount_refunded, p.amount_refunded, p.monto_reembolsado];
   for (const candidato of candidatos) {
     if (candidato === undefined || candidato === null || String(candidato).trim() === '') continue;
@@ -362,7 +362,6 @@ function jurisdiccionDesdeSlug(slug) {
  * @returns {{ comision_mp: number, costo_cuotas: number, costo_envio: number, impuestos: number, digital_monto: number, percepciones_monto: number, retenciones: Array<object> }}
  */
 export function clasificarCargosMp(p = {}) {
-  const round2 = v => Number((Number(v) || 0).toFixed(2));
   let comisionMp = 0;
   let costoCuotas = 0;
   let costoEnvio = 0;
@@ -580,7 +579,6 @@ export function parseExtractoMensualMpCsv(csvText, { nombreArchivo = '' } = {}) 
   if (filas.length < 4) {
     throw new Error('Formato de extracto mensual de Mercado Pago no reconocido: se esperaban el encabezado de resumen y el detalle.');
   }
-  const round2 = v => Number((Number(v) || 0).toFixed(2));
   const hdr = filas[1] || [];
   const initialBalance = parseNumeroAr(hdr[0]);
   const credits = parseNumeroAr(hdr[1]);
@@ -682,7 +680,6 @@ function normalizePaymentTypeMp(rawType, rawMethod) {
  * @returns {Array<object>} Detalle normalizado por operación
  */
 export function procesarFilasDetalleTransacciones(filas = []) {
-  const round2 = v => Number((Number(v) || 0).toFixed(2));
   const toNum = (val) => {
     const s = String(val ?? '').trim();
     if (!s) return 0;
@@ -1465,7 +1462,6 @@ export class MercadoPagoService {
   }
 
   _sugerenciasInternal(pago) {
-    const round2 = v => Number((Number(v) || 0).toFixed(2));
     const out = [];
     const seen = new Set();
     const add = (venta, motivo, extra = {}) => {
@@ -1670,7 +1666,6 @@ export class MercadoPagoService {
    * pago MP ya traen los cargos en su asiento y se saltean.
    */
   _asentarCargosPagoYaCobrado(pago, cobro, user = null) {
-    const round2 = (v) => Number((Number(v) || 0).toFixed(2));
     const cobroRow = cobro?.id ? cobro : (cobro ? this.mpCobroRepo.findById(Number(cobro)) : null);
     if (!pago?.id || !cobroRow) return { asentado: false };
     const paymentId = String(pago.payment_id || '').trim();
@@ -1884,7 +1879,6 @@ export class MercadoPagoService {
    * MP. El pago queda visible para conciliar contra el extracto mensual.
    */
   crearGastoDesdeOperacionMp(mpPagoId, { proveedor_id = null, proveedor_nombre = '', proveedor_cuit = '', plan_cuenta_codigo = '', concepto = '' } = {}, user = null) {
-    const round2 = v => Number((Number(v) || 0).toFixed(2));
     let pago = this.mpPagoRepo.findById(Number(mpPagoId));
     if (!pago) throw new Error('Operación de Mercado Pago no encontrada.');
     if (pago.sentido !== SENTIDOS_MP.EGRESO) {
@@ -1958,7 +1952,6 @@ export class MercadoPagoService {
    * digitales como gasto 5.2.05. Idempotente por `mp_pagos.cobro_id`.
    */
   crearCobroDesdePago(mpPagoId, { venta_id = null, forzar = false } = {}, user = null) {
-    const round2 = v => Number((Number(v) || 0).toFixed(2));
     let pago = this.mpPagoRepo.findById(Number(mpPagoId));
     if (!pago) throw new Error('Pago de Mercado Pago no encontrado.');
     if (pago.cobro_id) {
@@ -2123,7 +2116,6 @@ export class MercadoPagoService {
   }
 
   _saldoContableCuentaAl(cuentaId, fechaHasta) {
-    const round2 = v => Number((Number(v) || 0).toFixed(2));
     const cta = this.mpCuentaRepo.findById(Number(cuentaId));
     if (!cta) return null;
     let saldo = Number(cta.saldo_inicial || 0);
@@ -2139,7 +2131,6 @@ export class MercadoPagoService {
   }
 
   _saldoPlanCuenta(codigo) {
-    const round2 = v => Number((Number(v) || 0).toFixed(2));
     const plan = this.mpPlanCuentaRepo.query().select('id').where('codigo', String(codigo)).limit(1).get();
     if (!plan?.id) return 0;
     const lineas = this.mpAsientoLineaRepo.findWhere({ plan_cuenta_id: plan.id });
@@ -2147,7 +2138,6 @@ export class MercadoPagoService {
   }
 
   resumenesMensuales({ cuenta_id = null } = {}) {
-    const round2 = v => Number((Number(v) || 0).toFixed(2));
     const q = this.mpResumenRepo.query('mr');
     if (cuenta_id) q.where('mr.cuenta_id', Number(cuenta_id));
     const filas = q.orderBy('mr.periodo', 'ASC').all();
@@ -2167,7 +2157,6 @@ export class MercadoPagoService {
   }
 
   conciliarLiquidacionesAgrupadas(body = {}, user = null) {
-    const round2 = v => Number((Number(v) || 0).toFixed(2));
     const cuentaMpId = this._resolverCuentaId(body);
     const cfg = this._configRow(cuentaMpId || null);
     const ctaId = Number(body.cuenta_tesoreria_id || cfg?.cuenta_tesoreria_id || 0);
@@ -2223,7 +2212,6 @@ export class MercadoPagoService {
   }
 
   _importarDetalleFilas(filas, body, user) {
-    const round2 = v => Number((Number(v) || 0).toFixed(2));
     const cuentaId = this._resolverCuentaId(body || {});
     const detalles = procesarFilasDetalleTransacciones(filas);
     if (body?.dryRun) {
@@ -2345,7 +2333,6 @@ export class MercadoPagoService {
    * corresponda. El IVA discriminado entra como crédito fiscal de la compra.
    */
   cargarFacturaMensualServicio(body = {}, user = null) {
-    const round2 = v => Number((Number(v) || 0).toFixed(2));
     const CONCEPTOS = {
       mp_comisiones: { label: 'Comisiones Mercado Pago', proveedorDefecto: 'Mercado Pago', planCodigo: '5.2.04', transitoriaDefault: true },
       meli_comisiones: { label: 'Comisiones Mercado Libre', proveedorDefecto: 'Mercado Libre', planCodigo: '5.2.04', transitoriaDefault: true },
@@ -2566,7 +2553,6 @@ export class MercadoPagoService {
    * recuperables separadas de servicios digitales), contra el neto recibido.
    */
   resumenPylMp({ desde = '', hasta = '', cuenta_id = null } = {}) {
-    const round2 = v => Number((Number(v) || 0).toFixed(2));
     const q = this.mpPagoRepo.query('mp').where('mp.estado', ESTADOS_PAGO_MP.APROBADO).where('mp.sentido', SENTIDOS_MP.INGRESO);
     if (cuenta_id) q.where('mp.cuenta_id', Number(cuenta_id));
     if (desde) q.where('mp.fecha_creacion', '>=', String(desde).slice(0, 10));
@@ -2617,7 +2603,6 @@ export class MercadoPagoService {
    * fecha y monto netos ciertos para el flujo de caja proyectado.
    */
   flujoLiberacionesMp({ dias = 30, cuenta_id = null, desde = '' } = {}) {
-    const round2 = v => Number((Number(v) || 0).toFixed(2));
     const desdeIso = String(desde || new Date().toISOString().slice(0, 10)).slice(0, 10);
     const hastaDate = new Date(`${desdeIso}T00:00:00Z`);
     hastaDate.setUTCDate(hastaDate.getUTCDate() + Math.max(1, Number(dias || 30)));
@@ -2670,7 +2655,6 @@ export class MercadoPagoService {
    */
   getMpAnalytics({ desde = '', hasta = '', cuenta_id = null, agrupacion = 'dia', dias = null } = {}) {
     const agr = normalizarAgrupacion(agrupacion);
-    const round2 = v => Number((Number(v) || 0).toFixed(2));
 
     const qPagos = this.mpPagoRepo.query('mp').where('mp.estado', ESTADOS_PAGO_MP.APROBADO);
     if (cuenta_id) qPagos.where('mp.cuenta_id', Number(cuenta_id));
@@ -2858,7 +2842,6 @@ export class MercadoPagoService {
    * externa = número de venta. Devuelve el link de pago.
    */
   async crearPreferenciaPagoMp(ventaId, { cuenta_id = null } = {}, user = null) {
-    const round2 = v => Number((Number(v) || 0).toFixed(2));
     const venta = this.mpVentaRepo.findById(Number(ventaId));
     if (!venta) throw new Error('Venta no encontrada.');
     if (![ESTADOS_VENTA.CONFIRMADA, ESTADOS_VENTA.ENTREGADA].includes(venta.estado)) {

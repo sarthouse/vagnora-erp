@@ -701,10 +701,17 @@ export class PortalService {
       observaciones: pedido.observaciones || '',
       items_count: lineas.length,
       cantidad_total: lineas.reduce((a, l) => a + Number(l.cantidad || 0), 0),
-      lineas: lineas.map((l) => {
-        const prod = l.producto_id ? this.productoRepo.findById(Number(l.producto_id)) : null;
-        return { producto_id: l.producto_id, nombre: prod?.nombre || '', sku: prod?.sku || '', cantidad: Number(l.cantidad || 0) };
-      }),
+      lineas: (() => {
+        const prodIds = [...new Set(lineas.map((l) => Number(l.producto_id)).filter(Boolean))];
+        const prodPorId = new Map(
+          (prodIds.length ? this.productoRepo.query().whereIn('id', prodIds).all() : [])
+            .map((prod) => [Number(prod.id), prod]),
+        );
+        return lineas.map((l) => {
+          const prod = l.producto_id ? prodPorId.get(Number(l.producto_id)) : null;
+          return { producto_id: l.producto_id, nombre: prod?.nombre || '', sku: prod?.sku || '', cantidad: Number(l.cantidad || 0) };
+        });
+      })(),
     };
   }
 
