@@ -147,10 +147,12 @@ test('Spool: impresión de ticket de venta en ESC_POS y PDF ticket80', async () 
       }),
     });
 
-    // Sin impresora de ticket -> genera PDF ticket80 para navegador
+    // Sin impresora de ticket -> genera PDF ticket80 para navegador; el job NO se marca
+    // Completado (nada salió a hardware): queda en Error con el mensaje legible.
     const pdfRes = await spool.imprimirTicketVenta(ventaId);
     assert.equal(pdfRes.lenguaje, LENGUAJES_IMPRESION.PDF);
-    assert.equal(pdfRes.job.estado, ESTADOS_PRINT_JOB.COMPLETADO);
+    assert.equal(pdfRes.job.estado, ESTADOS_PRINT_JOB.ERROR);
+    assert.ok(String(pdfRes.job.error_msg).includes('Sin impresora'));
     assert.ok(Buffer.isBuffer(pdfRes.pdf_buffer));
     assert.equal(pdfRes.pdf_buffer.subarray(0, 5).toString('ascii'), '%PDF-');
 

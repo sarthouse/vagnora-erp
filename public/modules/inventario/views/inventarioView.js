@@ -1,5 +1,5 @@
 import { api, toast } from '../../../lib/api.js';
-import { esc, fmtNum, fmtMoney, badgeForTipo, renderActionBtn } from '../../../lib/format.js';
+import { esc, fmtNum, fmtMoney, badgeForTipo, renderActionBtn, cargarConFallback } from '../../../lib/format.js';
 import { renderMetaPanel } from '../../../lib/metaPanel.js';
 import { openPdfFromGetEndpoint } from '../../../lib/printClient.js';
 import { mountCombobox } from '../../../lib/autocomplete.js';
@@ -354,7 +354,10 @@ export async function renderInventarioView() {
               toast('La selección no tiene lotes imprimibles en esta vista', true);
               return;
             }
-            const tplData = await api('/api/etiquetas/plantillas?entidad=stock_quant').catch(() => null);
+            const { valores: [tplData], fallos: fallosTpl } = await cargarConFallback([
+              () => api('/api/etiquetas/plantillas?entidad=stock_quant'),
+            ], [null]);
+            if (fallosTpl > 0) toast('No se pudieron cargar las plantillas; se usa la predeterminada del sistema.', true);
             const plantillas = tplData?.plantillas || [];
             const vals = await showFormModal({
               title: 'Imprimir etiquetas de stock',

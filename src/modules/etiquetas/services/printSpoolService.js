@@ -10,7 +10,7 @@ import {
 } from '../../../core/stateMachine.js';
 import { defaultLabelService } from './labelService.js';
 import { getEmpresaConfig } from '../../base/services/configService.js';
-import { createPrinterAdapter, WindowsRawAdapter } from '../print/printerAdapters.js';
+import { createPrinterAdapter, WindowsRawAdapter, encodeCp850 } from '../print/printerAdapters.js';
 import { renderDocument } from '../../../core/print/declarative.js';
 import { specVenta } from '../../ventas/print/ventaDeclarativo.js';
 
@@ -22,13 +22,14 @@ function nowIso() {
   return new Date().toISOString();
 }
 
-export function buildEscPosTicket(venta = {}, lineas = [], emp = {}, { abrirCajon = false } = {}) {
+export function buildEscPosTicket(venta = {}, lineas = [], emp = {}, { abrirCajon = false, anchoMm = null } = {}) {
   const lines = [];
-  const lineW = 42;
+  const lineW = anchoMm !== null && anchoMm !== undefined && Number(anchoMm) <= 60 ? 32 : 42;
   const sep = '-'.repeat(lineW);
   const nombreEmp = String(emp.nombre_fantasia || emp.razon_social || 'VG ERP').trim();
 
   lines.push('\x1B\x40'); // ESC @ init
+  lines.push('\x1B\x74\x02'); // ESC t 2: tabla CP850 (acentos y ñ)
   lines.push('\x1B\x61\x01'); // center
   lines.push(`${nombreEmp}\n`);
   if (emp.cuit) lines.push(`CUIT: ${emp.cuit}\n`);
@@ -52,7 +53,7 @@ export function buildEscPosTicket(venta = {}, lineas = [], emp = {}, { abrirCajo
   lines.push('\nGracias por su compra\n\n\n');
   if (abrirCajon) lines.push('\x1B\x70\x00\x19\xFA'); // ESC p: pulso al cajón de dinero
   lines.push('\x1D\x56\x00'); // cut
-  return lines.join('');
+  return encodeCp850(lines.join('')).toString('latin1');
 }
 
 export class PrintSpoolService {
@@ -79,6 +80,36 @@ export class PrintSpoolService {
     this.ventaPdfFn = ventaPdfFn;
     this.empresaConfigFn = empresaConfigFn;
     this.printerLocks = new Map();
+    try { this.recuperarJobsHuerfanos(); } catch { /* sin DB lista al importar: se recupera bajo demanda */ }
+  }
+
+  /**
+   * Recupera jobs huérfanos en Imprimiendo (el proceso murió a mitad):
+   * vuelven a Pendiente salvo que hayan agotado los reintentos.
+   */
+  recuperarJobsHuerfanos(maxReintentos = 3) {
+    let recuperados = 0;
+    let vencidos = 0;
+    try {
+      const huerfanos = this.jobRepo.query().where('estado', ESTADOS_PRINT_JOB.IMPRIMIENDO).all();
+      for (const job of huerfanos) {
+        if (Number(job.reintentos || 0) >= maxReintentos) {
+          this.jobRepo.update(job.id, {
+            estado: ESTADOS_PRINT_JOB.ERROR,
+            error_msg: String(job.error_msg || 'Trabajo interrumpido por reinicio del servidor y sin reintentos disponibles.').slice(0, 500),
+          });
+          vencidos += 1;
+        } else {
+          this.jobRepo.update(job.id, {
+            estado: ESTADOS_PRINT_JOB.PENDIENTE,
+            reintentos: Number(job.reintentos || 0) + 1,
+            error_msg: 'Recuperado tras reinicio del servidor; listo para reintentar.',
+          });
+          recuperados += 1;
+        }
+      }
+    } catch { /* tabla aún no disponible */ }
+    return { recuperados, vencidos };
   }
 
   listImpresoras({ rol = null, incluir_inactivas = false } = {}) {
@@ -115,6 +146,10 @@ export class PrintSpoolService {
     }
 
     const rol = String(b.rol ?? existing?.rol ?? ROLES_IMPRESORA.ETIQUETA).trim();
+    const lenguajeFinal = String(b.lenguaje ?? existing?.lenguaje ?? LENGUAJES_IMPRESION.ZPL).trim().toUpperCase();
+    if (rol === ROLES_IMPRESORA.ETIQUETA && lenguajeFinal === LENGUAJES_IMPRESION.ESC_POS) {
+      throw new Error('Una impresora de etiquetas no puede usar ESC/POS: elegí ZPL, TSPL o PDF (ESC/POS es para tickets).');
+    }
     const esDefault = b.es_default !== undefined
       ? (b.es_default ? 1 : 0)
       : (existing ? Number(existing.es_default || 0) : 0);
@@ -237,15 +272,26 @@ export class PrintSpoolService {
       try {
         const imp = fresh.impresora_id ? this.getImpresoraById(fresh.impresora_id) : null;
         if (!imp) {
+          const msg = 'Sin impresora configurada: el trabajo no se envió a ningún dispositivo.';
           this.jobRepo.update(fresh.id, {
-            estado: ESTADOS_PRINT_JOB.COMPLETADO,
-            fecha_completado: nowIso(),
+            estado: ESTADOS_PRINT_JOB.ERROR,
+            reintentos: Number(fresh.reintentos || 0) + 1,
+            error_msg: msg,
           }, user);
-          return { job: this.getJobById(fresh.id), transport: { mode: 'browser' } };
+          return { job: this.getJobById(fresh.id), error: msg, transport: { mode: 'sin_impresora' } };
         }
 
         const adapter = this.adapterFactory(imp.driver);
         const transport = await adapter.enviar(fresh.payload_raw || '', imp);
+        if (transport?.mode === 'browser') {
+          const msg = 'Listo para descargar/ver en el navegador: no hubo envío a hardware.';
+          this.jobRepo.update(fresh.id, {
+            estado: ESTADOS_PRINT_JOB.PENDIENTE,
+            error_msg: msg,
+            fecha_completado: '',
+          }, user);
+          return { job: this.getJobById(fresh.id), transport, listo_para_descarga: true };
+        }
         this.jobRepo.update(fresh.id, {
           estado: ESTADOS_PRINT_JOB.COMPLETADO,
           fecha_completado: nowIso(),
@@ -345,7 +391,7 @@ export class PrintSpoolService {
       tipo_documento: ROLES_IMPRESORA.TICKET,
       referencia_tipo: 'cajon',
       lenguaje: imp.lenguaje,
-      formato: 'ticket80',
+      formato: Number(imp.ancho_mm) <= 60 ? 'ticket58' : 'ticket80',
       payload_raw: '\x1B\x40\x1B\x70\x00\x19\xFA',
       payload_json: { accion: 'abrir_cajon' },
     }, user);
@@ -371,7 +417,7 @@ export class PrintSpoolService {
     let pdfBuffer = null;
 
     if (lenguaje === LENGUAJES_IMPRESION.ESC_POS) {
-      payloadRaw = buildEscPosTicket(ventaHydrated, lineas, emp, { abrirCajon: abrir_cajon === true });
+      payloadRaw = buildEscPosTicket(ventaHydrated, lineas, emp, { abrirCajon: abrir_cajon === true, anchoMm: imp?.ancho_mm });
     } else {
       pdfBuffer = this.ventaPdfFn({ venta: ventaHydrated, lineas, formato }, emp);
       payloadRaw = pdfBuffer.toString('base64');
@@ -405,7 +451,7 @@ export class PrintSpoolService {
       throw err;
     }
     if (imp.rol === ROLES_IMPRESORA.TICKET && imp.lenguaje === LENGUAJES_IMPRESION.ESC_POS) {
-      const raw = buildEscPosTicket({ numero: 'TEST-001', fecha: nowIso().slice(0, 10), total: 0 }, [{ descripcion: 'Prueba de Impresora', cantidad: 1, subtotal: 0 }], {});
+      const raw = buildEscPosTicket({ numero: 'TEST-001', fecha: nowIso().slice(0, 10), total: 0 }, [{ descripcion: 'Prueba de Impresora', cantidad: 1, subtotal: 0 }], {}, { anchoMm: imp.ancho_mm });
       const job = this.encolarTrabajo({
         impresora_id: imp.id,
         tipo_documento: ROLES_IMPRESORA.TICKET,
@@ -442,4 +488,5 @@ export const cancelarPrintJob = (...args) => defaultPrintSpoolService.cancelarTr
 export const imprimirEtiquetasSpool = (...args) => defaultPrintSpoolService.imprimirEtiquetas(...args);
 export const imprimirTicketVentaSpool = (...args) => defaultPrintSpoolService.imprimirTicketVenta(...args);
 export const abrirCajonSpool = (...args) => defaultPrintSpoolService.abrirCajon(...args);
+export const recuperarJobsHuerfanosSpool = (...args) => defaultPrintSpoolService.recuperarJobsHuerfanos(...args);
 export const testImpresoraSpool = (...args) => defaultPrintSpoolService.testImpresora(...args);

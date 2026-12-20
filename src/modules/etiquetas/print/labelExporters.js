@@ -30,7 +30,7 @@ function normalizePlantilla(tpl = {}) {
     })();
 
   const dpi = Number(tpl.dpi || 203);
-  const dotsPerMm = dpi >= 280 ? 12 : 8;
+  const dotsPerMm = dpi / 25.4;
   return {
     ancho_mm: Math.max(10, Number(tpl.ancho_mm || 40)),
     alto_mm: Math.max(10, Number(tpl.alto_mm || 24)),
@@ -50,8 +50,8 @@ function resolveElementX(el, colWidthDots, offsetX) {
   return offsetX + Math.max(0, rawX);
 }
 
-function sanitizeZplField(str) {
-  return String(str || '').replace(/[\^~\\]/g, ' ');
+export function sanitizeZplField(str) {
+  return String(str || '').replace(/[\^~\\\r\n]+/g, ' ');
 }
 
 function sanitizeTsplString(str) {
@@ -277,5 +277,8 @@ export function createLabelExporter(lenguaje = LENGUAJES_IMPRESION.ZPL) {
   const lang = String(lenguaje || LENGUAJES_IMPRESION.ZPL).toUpperCase();
   if (lang === LENGUAJES_IMPRESION.TSPL) return new TsplExporter();
   if (lang === LENGUAJES_IMPRESION.PDF) return new LabelPdfExporter();
+  if (lang === LENGUAJES_IMPRESION.ESC_POS) {
+    throw new Error('Las etiquetas no se imprimen en impresoras ESC/POS: usá una impresora de etiquetas ZPL/TSPL o el rol Ticket para ESC/POS.');
+  }
   return new ZplExporter();
 }

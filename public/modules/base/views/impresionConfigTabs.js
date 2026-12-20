@@ -5,7 +5,7 @@ import {
   LENGUAJES_IMPRESION,
   ESTADOS_PRINT_JOB,
 } from '../../../lib/ssotConstants.js';
-import { esc, fmtDate } from '../../../lib/format.js';
+import { esc, fmtDate, cargarConFallback } from '../../../lib/format.js';
 import { renderDataTable, showConfirmModal, showFormModal } from '../../../lib/engine/index.js';
 
 const ENTIDAD_ETIQUETA_OPTS = [
@@ -27,7 +27,10 @@ function enumOptions(obj, labelMap = {}) {
 
 export async function mountImpresorasTab(panelEl) {
   const render = async () => {
-    const impresoras = await api('/api/spool/impresoras?incluir_inactivas=1').catch(() => []);
+    const { valores: [impresoras], fallos: fallosImp } = await cargarConFallback([
+      () => api('/api/spool/impresoras?incluir_inactivas=1'),
+    ], [[]]);
+    if (fallosImp > 0) toast('No se pudieron cargar las impresoras configuradas.', true);
     panelEl.innerHTML = `
       <div class="card">
         <div class="card-header">
@@ -193,7 +196,10 @@ export async function mountImpresorasTab(panelEl) {
 
 export async function mountEtiquetasTab(panelEl) {
   const render = async () => {
-    const data = await api('/api/etiquetas/plantillas?incluir_inactivas=1').catch(() => ({ plantillas: [], default_btw: null, presets: [] }));
+    const { valores: [data], fallos: fallosTpl } = await cargarConFallback([
+      () => api('/api/etiquetas/plantillas?incluir_inactivas=1'),
+    ], [{ plantillas: [], default_btw: null, presets: [] }]);
+    if (fallosTpl > 0) toast('No se pudieron cargar las plantillas de etiquetas.', true);
     const plantillas = data?.plantillas || [];
     const defaultBtw = data?.default_btw || {};
     const presets = data?.presets || [];
@@ -348,10 +354,11 @@ export async function mountSpoolTab(panelEl) {
   const render = async () => {
     const qs = new URLSearchParams({ limit: '80' });
     if (filtroEstado) qs.set('estado', filtroEstado);
-    const [jobs, impresoras] = await Promise.all([
-      api(`/api/spool/jobs?${qs.toString()}`).catch(() => []),
-      api('/api/spool/impresoras?incluir_inactivas=1').catch(() => []),
-    ]);
+    const { valores: [jobs, impresoras], fallos: fallosSpool } = await cargarConFallback([
+      () => api(`/api/spool/jobs?${qs.toString()}`),
+      () => api('/api/spool/impresoras?incluir_inactivas=1'),
+    ], [[], []]);
+    if (fallosSpool > 0) toast('No se pudo cargar toda la información de la cola de impresión.', true);
     const impById = new Map((impresoras || []).map((i) => [Number(i.id), i.nombre]));
 
     panelEl.innerHTML = `

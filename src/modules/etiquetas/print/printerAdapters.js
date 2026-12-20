@@ -2,6 +2,48 @@ import net from 'node:net';
 import { execFile } from 'node:child_process';
 import { DRIVERS_IMPRESORA } from '../../../../public/lib/ssotConstants.js';
 
+const CP850_ESPECIALES = { 'á': 0xA0, 'Á': 0xB5, 'é': 0x82, 'É': 0x90, 'í': 0xA1, 'Í': 0xD6, 'ó': 0xA2, 'Ó': 0xE0, 'ú': 0xA3, 'Ú': 0xE9, 'ñ': 0xA4, 'Ñ': 0xA5, 'ü': 0x81, 'Ü': 0x9A, '°': 0xF8, '¿': 0xA8, '¡': 0xAD, 'ä': 0x84, 'ë': 0x89, 'ï': 0x8B, 'ö': 0x94, 'Ä': 0x8E, 'Ë': 0xD4, 'Ï': 0xD7, 'Ö': 0xE3, 'à': 0x85, 'è': 0x8A, 'ì': 0x8C, 'ò': 0x95, 'ù': 0x97, 'À': 0xC0, 'È': 0xD4, 'Ì': 0xD8, 'Ò': 0xE2, 'Ù': 0xE3 };
+
+export function encodeCp850(texto) {
+  const bytes = [];
+  for (const ch of String(texto ?? '')) {
+    const especial = CP850_ESPECIALES[ch];
+    if (especial !== undefined) { bytes.push(especial); continue; }
+    const code = ch.codePointAt(0);
+    bytes.push(code !== undefined && code < 128 ? code : 0x3F);
+  }
+  return Buffer.from(bytes);
+}
+
+/** Buffer crudo para enviar: ESC_POS viaja en CP850 (latin1); el resto en UTF-8. */
+export function bufferParaImpresora(data, impresora = {}) {
+  if (Buffer.isBuffer(data)) return data;
+  const texto = String(data ?? '');
+  if (String(impresora.lenguaje || '').toUpperCase() === 'ESC_POS') {
+    return Buffer.from(texto.split('').map((c) => c.charCodeAt(0) & 0xFF));
+  }
+  return Buffer.from(texto, 'utf8');
+}
+
+export function parseHostPort(destino, puertoDefault = 9100) {
+  const raw = String(destino || '').trim();
+  if (!raw) return { host: '', port: Number(puertoDefault) || 9100 };
+  if (raw.startsWith('[')) {
+    const cierre = raw.indexOf(']');
+    const host = raw.slice(1, cierre === -1 ? raw.length : cierre);
+    const resto = cierre === -1 ? '' : raw.slice(cierre + 1);
+    const port = resto.startsWith(':') ? Number(resto.slice(1)) : Number(puertoDefault) || 9100;
+    return { host, port: Number.isFinite(port) && port > 0 ? port : 9100 };
+  }
+  const partes = raw.split(':');
+  if (partes.length === 2) {
+    const port = Number(partes[1]);
+    return { host: partes[0], port: Number.isFinite(port) && port > 0 ? port : 9100 };
+  }
+  // IPv6 sin corchetes o host sin puerto: puerto por defecto.
+  return { host: raw, port: Number(puertoDefault) || 9100 };
+}
+
 export class TcpRawAdapter {
   constructor({ connectFn = net.createConnection, timeoutMs = 5000 } = {}) {
     this.connectFn = connectFn;
@@ -11,9 +53,8 @@ export class TcpRawAdapter {
   enviar(data, impresora = {}) {
     const rawDest = String(impresora.destino || '').trim();
     if (!rawDest) return Promise.reject(new Error('La impresora TCP/IP no tiene IP o host configurado.'));
-    const [host, portStr] = rawDest.split(':');
-    const port = Number(portStr || impresora.puerto || 9100);
-    const buf = Buffer.isBuffer(data) ? data : Buffer.from(String(data || ''), 'utf8');
+    const { host, port } = parseHostPort(rawDest, impresora.puerto || 9100);
+    const buf = bufferParaImpresora(data, impresora);
 
     return new Promise((resolve, reject) => {
       let settled = false;
@@ -80,7 +121,7 @@ export class WindowsRawAdapter {
     if (!printerName) {
       return Promise.reject(new Error('Debe indicar el nombre de la impresora en Windows.'));
     }
-    const buf = Buffer.isBuffer(data) ? data : Buffer.from(String(data || ''), 'utf8');
+    const buf = bufferParaImpresora(data, impresora);
     const b64 = buf.toString('base64');
     const safePrinter = printerName.replace(/'/g, "''");
 
@@ -150,7 +191,8 @@ public class VngRawPrinter {
 export class BrowserPdfAdapter {
   enviar(data) {
     const bytes = Buffer.isBuffer(data) ? data.length : Buffer.byteLength(String(data || ''), 'utf8');
-    return Promise.resolve({ sent: true, mode: 'browser', bytes });
+    // Honesto: nada salió a hardware; el payload queda listo para descarga/vista en el navegador.
+    return Promise.resolve({ sent: false, mode: 'browser', listo_para_descarga: true, bytes });
   }
 }
 
