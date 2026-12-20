@@ -5,6 +5,10 @@
  * Escanea public/ y reporta por archivo: colores hardcodeados fuera de
  * tokens.css, z-index literales, !important, border-radius en px,
  * estilos inline en JS y clases sx-* emitidas sin definir en CSS.
+ * Ademas: contraste calculado de tokens en modo oscuro (valor efectivo
+ * tras resolver var() contra el bloque [data-theme="dark"]) y deteccion
+ * de filtros apilados (label+control de ancho completo en bloque simple,
+ * patron que rompe la fila de filtros de las listas).
  * Las excepciones documentadas (exportación a papel/canvas e HTML
  * imprimible) se reportan aparte, no cuentan como deuda.
  *
@@ -106,6 +110,119 @@ for (const f of jsFiles) {
 const sxHuerfanas = [...sxEmitidas.entries()]
   .filter(([clase]) => !sxDefinidas.has(clase))
   .map(([clase, archivo]) => ({ clase, archivo }));
+
+// ---- Contraste de tokens en modo oscuro (calculado, WCAG) ----
+const EXCEPCIONES_CONTRASTE = new Set(['--amber-ink', '--doc-paper-text']);
+const esExcepcionContraste = (tok) =>
+  EXCEPCIONES_CONTRASTE.has(tok)
+  || tok.startsWith('--swatch-fg-')   // color de contenido elegido por el usuario, con su fondo par
+  || tok.startsWith('--glass-');      // translucido sobre navy, no texto sobre superficie
+
+function bloqueCss(texto, selector) {
+  const i = texto.indexOf(selector);
+  if (i < 0) return '';
+  const j = texto.indexOf('{', i);
+  let profundidad = 0;
+  for (let k = j; k < texto.length; k++) {
+    if (texto[k] === '{') profundidad++;
+    else if (texto[k] === '}') { profundidad--; if (profundidad === 0) return texto.slice(j + 1, k); }
+  }
+  return '';
+}
+
+function auditarContrasteOscuro() {
+  const textoTokens = fs.readFileSync(tokensPath, 'utf8');
+  const parse = (txt) => Object.fromEntries(
+    [...txt.matchAll(/(--[a-z0-9-]+)\s*:\s*([^;]+);/g)].map((m) => [m[1], m[2].trim()]),
+  );
+  const efectivo = { ...parse(bloqueCss(textoTokens, ':root')), ...parse(bloqueCss(textoTokens, '[data-theme="dark"]')) };
+  const resolver = (tok, vistos = new Set()) => {
+    if (vistos.has(tok) || !(tok in efectivo)) return null;
+    vistos.add(tok);
+    const v = efectivo[tok];
+    const m = v.match(/^var\((--[a-z0-9-]+)(?:,\s*([^)]+))?\)$/);
+    return m ? (resolver(m[1], vistos) ?? (m[2] || '').trim()) : v;
+  };
+  const rgbDe = (v) => {
+    if (!v) return null;
+    const hex = v.match(/^#([0-9a-fA-F]{6}|[0-9a-fA-F]{3})$/);
+    if (hex) {
+      let h = hex[1];
+      if (h.length === 3) h = [...h].map((c) => c + c).join('');
+      return [0, 2, 4].map((i) => parseInt(h.slice(i, i + 2), 16));
+    }
+    const rgba = v.match(/^rgba?\((\d+),\s*(\d+),\s*(\d+)/);
+    return rgba ? [Number(rgba[1]), Number(rgba[2]), Number(rgba[3])] : null;
+  };
+  const luminancia = (rgb) => {
+    const lin = rgb.map((c) => { const x = c / 255; return x <= 0.03928 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4; });
+    return 0.2126 * lin[0] + 0.7152 * lin[1] + 0.0722 * lin[2];
+  };
+  const contraste = (a, b) => {
+    const [hi, lo] = [Math.max(luminancia(a), luminancia(b)), Math.min(luminancia(a), luminancia(b))];
+    return (hi + 0.05) / (lo + 0.05);
+  };
+
+  const fondos = ['--surface', '--bg-app', '--table-header-bg', '--input-bg']
+    .map((f) => ({ token: f, valor: resolver(f), rgb: rgbDe(resolver(f)) }))
+    .filter((f) => f.rgb);
+
+  const usadosComoTexto = new Set();
+  for (const f of cssFiles) {
+    if (f === tokensPath) continue;
+    for (const m of fs.readFileSync(f, 'utf8').matchAll(/(?<![-\w])color:\s*var\((--[a-z0-9-]+)\)/g)) usadosComoTexto.add(m[1]);
+  }
+
+  const fallas = [];
+  const justos = [];
+  for (const tok of [...usadosComoTexto].sort()) {
+    if (esExcepcionContraste(tok)) continue;
+    const valor = resolver(tok);
+    const rgb = rgbDe(valor);
+    if (!rgb) continue;
+    let peor = null;
+    for (const fondo of fondos) {
+      const c = contraste(rgb, fondo.rgb);
+      if (!peor || c < peor.contraste) peor = { fondo: fondo.token, contraste: Math.round(c * 100) / 100 };
+    }
+    if (peor.contraste < 3) fallas.push({ token: tok, valorOscuro: valor, peor });
+    else if (peor.contraste < 4.5) justos.push({ token: tok, valorOscuro: valor, peor });
+  }
+
+  const par = (textoTok, fondoTok) => {
+    const a = rgbDe(resolver(textoTok));
+    const b = rgbDe(resolver(fondoTok));
+    return a && b ? Math.round(contraste(a, b) * 100) / 100 : null;
+  };
+  const paresClave = [
+    { nombre: 'header de tabla (texto secundario)', contraste: par('--text-secondary', '--table-header-bg') },
+    { nombre: 'header de tabla (legacy)', contraste: par('--color-secondary', '--table-header-bg') },
+    { nombre: 'texto principal', contraste: par('--text-primary', '--surface') },
+    { nombre: 'placeholder', contraste: par('--input-placeholder', '--input-bg') },
+  ];
+  return { fallas, justos, paresClave, fondos: fondos.map((f) => ({ token: f.token, valor: f.valor })) };
+}
+
+// ---- Filtros apilados: bloque simple con varias label+control a ancho completo ----
+function auditarFiltrosApilados() {
+  const hallazgos = [];
+  for (const completa of jsFiles) {
+    if (!rel(completa).startsWith('public/modules/')) continue;
+    const texto = fs.readFileSync(completa, 'utf8');
+    for (const m of texto.matchAll(/<div class="mb-sm">/g)) {
+      const ventana = texto.slice(m.index, m.index + 1800);
+      const labels = (ventana.match(/<label for=/g) || []).length;
+      const controles = (ventana.match(/class="input"/g) || []).length;
+      if (labels >= 2 && controles >= 2 && !/ve-filterbar|toolbar/.test(ventana)) {
+        hallazgos.push({ archivo: rel(completa), linea: texto.slice(0, m.index).split('\n').length });
+      }
+    }
+  }
+  return hallazgos;
+}
+
+const conflictoContraste = auditarContrasteOscuro();
+const filtrosApilados = auditarFiltrosApilados();
 
 const total = (filas, campo) => filas.reduce((acc, r) => acc + (Array.isArray(r[campo]) ? r[campo].length : r[campo] || 0), 0);
 
@@ -218,10 +335,15 @@ const resumen = {
     styleInline: total(reporteJs, 'styleInline'),
     sxHuerfanas: sxHuerfanas.length,
   },
+  contrasteOscuro: {
+    fallas: conflictoContraste.fallas.length,
+    justos: conflictoContraste.justos.length,
+  },
+  filtrosApilados: filtrosApilados.length,
 };
 
 if (soloJson) {
-  console.log(JSON.stringify({ resumen, css: reporteCss, js: reporteJs, sxHuerfanas }, null, 2));
+  console.log(JSON.stringify({ resumen, css: reporteCss, js: reporteJs, sxHuerfanas, contrasteOscuro: conflictoContraste, filtrosApilados }, null, 2));
   process.exit(0);
 }
 
@@ -243,6 +365,14 @@ console.log('\nExcepciones documentadas (impresion/canvas, no cuentan como deuda
 linea('colores en archivos exceptuados', resumen.css.coloresEnExcepciones + resumen.js.coloresEnExcepciones);
 for (const f of EXCEPCIONES_COLOR) console.log(`  - ${f}`);
 
+console.log('\nContraste en modo oscuro (tokens usados como texto, WCAG calculado):');
+for (const f of conflictoContraste.fallas) console.log(`  FALLA ${f.token} = ${f.valorOscuro} vs ${f.peor.fondo} -> ${f.peor.contraste}:1`);
+for (const f of conflictoContraste.justos) console.log(`  justo ${f.token} = ${f.valorOscuro} vs ${f.peor.fondo} -> ${f.peor.contraste}:1`);
+if (!conflictoContraste.fallas.length) console.log('  FALLA 0 tokens bajo 3:1 (excepciones documentadas: papel, ámbar sobre ámbar, contenido swatch, glass)');
+for (const p of conflictoContraste.paresClave) console.log(`  par ${p.nombre}: ${p.contraste}:1`);
+console.log('\nFiltros apilados (bloque simple con label+control a ancho completo):');
+if (filtrosApilados.length) for (const h of filtrosApilados) console.log(`  ${h.archivo}:${h.linea}`);
+else console.log('  0 hallazgos (patrón esperado: renderFilterBar / toolbar ve-filterbar)');
 console.log('\nCobertura var(--...) por CSS:');
 for (const r of reporteCss) {
   const cobertura = r.declaraciones ? Math.round((r.varUsages / r.declaraciones) * 100) : 0;

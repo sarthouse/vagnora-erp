@@ -2,7 +2,7 @@ import { ESTADOS_CASO } from '../../../lib/ssotConstants.js';
 import { api, toast } from '../../../lib/api.js';
 import { esc, estadoBadge, fmtDate } from '../../../lib/format.js';
 import { navigate } from '../../../router.js';
-import { mountPageView, renderDataTable, showFormModal } from '../../../lib/engine/index.js';
+import { mountPageView, renderDataTable, renderFilterBar, showFormModal } from '../../../lib/engine/index.js';
 
 const TIPOS = [
   { value: 'soporte', label: 'Soporte' },
@@ -23,7 +23,7 @@ const prioridadBadge = (p) => {
 export async function renderCasosView() {
   const root = document.getElementById('app-view');
   if (!root) return;
-  const filtros = { tipo: '', estado: '', prioridad: '' };
+  const filtros = { busqueda: '', tipo: '', estado: '', prioridad: '' };
   const contactos = await api('/api/contactos?limit=500').catch(() => []);
   const clientes = (contactos || []).filter((c) => Number(c.es_cliente) === 1 || Number(c.es_proveedor) === 1);
 
@@ -62,7 +62,11 @@ export async function renderCasosView() {
     if (filtros.tipo) qs.set('tipo', filtros.tipo);
     if (filtros.estado) qs.set('estado', filtros.estado);
     if (filtros.prioridad) qs.set('prioridad', filtros.prioridad);
-    const casos = await api(`/api/casos${qs.toString() ? `?${qs}` : ''}`).catch(() => []);
+    let casos = await api(`/api/casos${qs.toString() ? `?${qs}` : ''}`).catch(() => []);
+    if (filtros.busqueda) {
+      const q = filtros.busqueda.toLowerCase();
+      casos = (casos || []).filter((c) => [c.numero, c.titulo, c.contacto_nombre].filter(Boolean).join(' ').toLowerCase().includes(q));
+    }
 
     mountPageView(root, {
       title: 'Casos y servicio técnico',
@@ -80,35 +84,26 @@ export async function renderCasosView() {
         badge: (casos || []).length,
         html: `
           <div class="card">
-            <div class="mb-sm">
-              <label for="casos-f-tipo">Tipo</label>
-              <select id="casos-f-tipo" class="input">
-                <option value="">Todos</option>
-                ${TIPOS.map((t) => `<option value="${t.value}" ${filtros.tipo === t.value ? 'selected' : ''}>${esc(t.label)}</option>`).join('')}
-              </select>
-              <label for="casos-f-estado">Estado</label>
-              <select id="casos-f-estado" class="input">
-                <option value="">Todos</option>
-                ${ESTADOS.map((e) => `<option value="${esc(e)}" ${filtros.estado === e ? 'selected' : ''}>${esc(e)}</option>`).join('')}
-              </select>
-              <label for="casos-f-prioridad">Prioridad</label>
-              <select id="casos-f-prioridad" class="input">
-                <option value="">Todas</option>
-                ${PRIORIDADES.map((pr) => `<option value="${esc(pr)}" ${filtros.prioridad === pr ? 'selected' : ''}>${esc(pr)}</option>`).join('')}
-              </select>
-            </div>
+            <div id="casos-filtros"></div>
             <div id="casos-table"></div>
           </div>`,
         onMount: (panel) => {
-          const alCambiar = () => {
-            filtros.tipo = panel.querySelector('#casos-f-tipo')?.value || '';
-            filtros.estado = panel.querySelector('#casos-f-estado')?.value || '';
-            filtros.prioridad = panel.querySelector('#casos-f-prioridad')?.value || '';
-            draw();
-          };
-          panel.querySelector('#casos-f-tipo')?.addEventListener('change', alCambiar);
-          panel.querySelector('#casos-f-estado')?.addEventListener('change', alCambiar);
-          panel.querySelector('#casos-f-prioridad')?.addEventListener('change', alCambiar);
+          renderFilterBar(panel.querySelector('#casos-filtros'), {
+            searchValue: filtros.busqueda,
+            searchPlaceholder: 'Buscar por título, número o cliente...',
+            filters: [
+              { name: 'tipo', value: filtros.tipo, options: [{ value: '', label: 'Todos los tipos' }, ...TIPOS] },
+              { name: 'estado', value: filtros.estado, options: [{ value: '', label: 'Todos los estados' }, ...ESTADOS.map((e) => ({ value: e, label: e }))] },
+              { name: 'prioridad', value: filtros.prioridad, options: [{ value: '', label: 'Todas las prioridades' }, ...PRIORIDADES.map((pr) => ({ value: pr, label: pr }))] },
+            ],
+            onChange: (st) => {
+              filtros.busqueda = st.search || '';
+              filtros.tipo = st.tipo || '';
+              filtros.estado = st.estado || '';
+              filtros.prioridad = st.prioridad || '';
+              draw();
+            },
+          });
           renderDataTable(panel.querySelector('#casos-table'), {
             rows: casos || [],
             emptyText: 'No hay casos para ese filtro. Creá el primero con «+ Nuevo caso».',

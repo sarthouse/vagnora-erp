@@ -1,6 +1,6 @@
 import { api, toast } from '../../../lib/api.js';
 import { esc, fmtMoney, fmtNum } from '../../../lib/format.js';
-import { mountPageView, renderDataTable } from '../../../lib/engine/index.js';
+import { mountPageView, renderDataTable, renderFilterBar } from '../../../lib/engine/index.js';
 import { openPdfFromGetEndpoint } from '../../../lib/printClient.js';
 import { descargarDesdeApi } from '../../../lib/download.js';
 
@@ -9,19 +9,39 @@ const fmtPct = (n) => `${fmtNum(Number(n || 0), 1)} %`;
 export async function renderMargenConsolidadoView() {
   const root = document.getElementById('app-view');
   if (!root) return;
-  const filtros = { agrupar: 'producto', desde: '', hasta: '' };
+  const filtros = { busqueda: '', agrupar: 'producto', desde: '', hasta: '' };
 
   const draw = async () => {
     const qs = new URLSearchParams({ agrupar: filtros.agrupar });
     if (filtros.desde) qs.set('desde', filtros.desde);
     if (filtros.hasta) qs.set('hasta', filtros.hasta);
     const data = await api(`/api/reportes/margen-consolidado?${qs}`).catch((err) => { toast(err.message, true); return null; });
-    const filas = data?.filas || [];
+    let filas = data?.filas || [];
+    if (filtros.busqueda) {
+      const q = filtros.busqueda.toLowerCase();
+      filas = filas.filter((r) => [r.producto_nombre, r.canal, r.vendedor_nombre].filter(Boolean).join(' ').toLowerCase().includes(q));
+    }
     const totales = data?.totales || {};
 
     mountPageView(root, {
       title: 'Margen consolidado',
       subtitle: 'Ingresos de ventas confirmadas menos CMV y cargos de canal estimados por configuración.',
+      actions: [
+        { label: 'Imprimir PDF', onClick: () => {
+          const qs2 = new URLSearchParams({ agrupar: filtros.agrupar });
+          if (filtros.desde) qs2.set('desde', filtros.desde);
+          if (filtros.hasta) qs2.set('hasta', filtros.hasta);
+          openPdfFromGetEndpoint(`/api/print/margen-consolidado/pdf?${qs2.toString()}`);
+        } },
+        { label: 'Exportar CSV', onClick: async () => {
+          try {
+            const qs2 = new URLSearchParams({ agrupar: filtros.agrupar });
+            if (filtros.desde) qs2.set('desde', filtros.desde);
+            if (filtros.hasta) qs2.set('hasta', filtros.hasta);
+            await descargarDesdeApi(`/api/reportes/margen-consolidado/csv?${qs2.toString()}`, 'margen-consolidado.csv');
+          } catch (err) { toast(err.message, true); }
+        } },
+      ],
       kpis: [
         { label: 'Ingresos netos', value: fmtMoney(totales.ingresos || 0) },
         { label: 'CMV', value: fmtMoney(totales.cmv || 0) },
@@ -34,43 +54,29 @@ export async function renderMargenConsolidadoView() {
         badge: filas.length,
         html: `
           <div class="card">
-            <div class="mb-sm">
-              <label for="margen-f-agrupar">Agrupar por</label>
-              <select id="margen-f-agrupar" class="input">
-                <option value="producto" ${filtros.agrupar === 'producto' ? 'selected' : ''}>Producto</option>
-                <option value="canal" ${filtros.agrupar === 'canal' ? 'selected' : ''}>Canal</option>
-                <option value="vendedor" ${filtros.agrupar === 'vendedor' ? 'selected' : ''}>Vendedor</option>
-              </select>
-              <label for="margen-f-desde">Desde</label>
-              <input type="date" id="margen-f-desde" class="input" value="${esc(filtros.desde || '')}">
-              <label for="margen-f-hasta">Hasta</label>
-              <input type="date" id="margen-f-hasta" class="input" value="${esc(filtros.hasta || '')}">
-              <button type="button" class="btn btn-secondary btn-sm" id="margen-aplicar">Aplicar</button>
-              <button type="button" class="btn btn-sm" id="margen-pdf">Imprimir PDF</button>
-              <button type="button" class="btn btn-sm" id="margen-csv">Exportar CSV</button>
-            </div>
+            <div id="margen-filtros"></div>
             <div id="margen-table"></div>
           </div>`,
         onMount: (panel) => {
-          panel.querySelector('#margen-pdf')?.addEventListener('click', () => {
-            const qs2 = new URLSearchParams({ agrupar: filtros.agrupar });
-            if (filtros.desde) qs2.set('desde', filtros.desde);
-            if (filtros.hasta) qs2.set('hasta', filtros.hasta);
-            openPdfFromGetEndpoint(`/api/print/margen-consolidado/pdf?${qs2.toString()}`);
-          });
-          panel.querySelector('#margen-csv')?.addEventListener('click', async () => {
-            try {
-              const qs2 = new URLSearchParams({ agrupar: filtros.agrupar });
-              if (filtros.desde) qs2.set('desde', filtros.desde);
-              if (filtros.hasta) qs2.set('hasta', filtros.hasta);
-              await descargarDesdeApi(`/api/reportes/margen-consolidado/csv?${qs2.toString()}`, 'margen-consolidado.csv');
-            } catch (err) { toast(err.message, true); }
-          });
-          panel.querySelector('#margen-aplicar')?.addEventListener('click', () => {
-            filtros.agrupar = panel.querySelector('#margen-f-agrupar')?.value || 'producto';
-            filtros.desde = panel.querySelector('#margen-f-desde')?.value || '';
-            filtros.hasta = panel.querySelector('#margen-f-hasta')?.value || '';
-            draw();
+          renderFilterBar(panel.querySelector('#margen-filtros'), {
+            searchValue: filtros.busqueda,
+            searchPlaceholder: 'Buscar por producto, canal o vendedor...',
+            filters: [{
+              name: 'agrupar', value: filtros.agrupar,
+              options: [
+                { value: 'producto', label: 'Por producto' },
+                { value: 'canal', label: 'Por canal' },
+                { value: 'vendedor', label: 'Por vendedor' },
+              ],
+            }],
+            dateRange: { from: filtros.desde, to: filtros.hasta },
+            onChange: (st) => {
+              filtros.busqueda = st.search || '';
+              filtros.agrupar = st.agrupar || 'producto';
+              filtros.desde = st.from || '';
+              filtros.hasta = st.to || '';
+              draw();
+            },
           });
           renderDataTable(panel.querySelector('#margen-table'), {
             rows: filas,
