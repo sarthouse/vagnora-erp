@@ -2,7 +2,7 @@ cff-version: 1.2.0
 title: "Vagnora ERP (vagnora-erp)"
 message: "Si usás o referenciás Vagnora ERP en proyectos o documentación, podés citarlo con estos datos."
 type: software
-version: 0.7.0
+version: 0.7.1
 license: GPL-3.0
 repository-code: "https://github.com/sarthouse/vagnora-erp"
 authors:

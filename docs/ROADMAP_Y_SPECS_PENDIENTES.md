@@ -9,10 +9,6 @@
 
 | Orden | Ítem | Tamaño | Depende de |
 |---|---|---:|---|
-| 1 | §11 Fase 4 (ausentismo y vencimientos; costo laboral y legales ya implementados en `62e560c`) | M | Fases 1 a 3 ya implementadas |
-| 2 | §8 resto de Fases 3 y 4 (captura/conversación y campañas; de la Fase 3 quedan leads, Instagram y Woo) | L | Fases 1 y 2 ya completadas; el email entrante depende de la bandeja de correo de §4 |
-| 3 | §9 (mensajería externa oficial; WhatsApp opt-in ya implementado) | L | — (worker compartido y §8 Fase 1 ya implementados) |
-| 4 | §12 resto (parametrización avanzada: pasos con QC, pull por stock mínimo, push programado y tablero de flujo) | L | MVP push/pull ya implementado (`f03df669`) |
 
 | — | §4 Bandeja de entrada (recepción de correo) | L | Solo si se pide |
 | — | §2 (homologación real) | — | Depende del certificado del operador |
@@ -21,7 +17,7 @@
 | — | §20 (Google Maps/Leaflet opcionales sobre el MVP de mapas y flotas) | S/M | Solo si un cliente lo requiere; la base sin costo ya está implementada |
 | — | §21 (integración Indinopy) y §22 (evaluación PostgreSQL) | — | Decisiones de arquitectura condicionales: no forkar Vagnora; Postgres solo ante escalado multi-instancia |
 
-> Completados y retirados de esta tabla: §8 Fases 1 y 2, el worker compartido (§4.1), §13 completo (Fases 1 y 2), §4 completo, §14 completo, §15 completo, §16 completo (Fases 1 y 2), §3 completo, §5 completo, §6 completo, §7 completo (7a y 7b) y §10 completo — detalle en [COMPLETADOS.md](COMPLETADOS.md).
+> Completados y retirados de esta tabla: §8 completo (Fases 1 a 4), el worker compartido (§4.1), §13 completo (Fases 1 y 2), §4 completo, §14 completo, §15 completo, §16 completo (Fases 1 y 2), §3 completo, §5 completo, §6 completo, §7 completo (7a y 7b), §10 completo, §11 completo, §9 completo (capa de adaptadores) y §12 completo — detalle en [COMPLETADOS.md](COMPLETADOS.md). La tabla queda sin filas de código pendientes: lo que resta vive en las filas condicionales de abajo (credenciales/contratos externos y decisiones de arquitectura).
 
 > Los tamaños S/M/L/XL son estimaciones gruesas de planificación, no compromisos.
 
@@ -175,7 +171,7 @@ Hoy las novedades de horas se cargan a mano como `nomina_entradas_trabajo` por p
 
 ---
 
-## 8. CRM — saneamiento y expansión del pipeline actual — [FASE 2 COMPLETADA (`c903f85`); restan Fases 3 y 4]
+## 8. CRM — saneamiento y expansión del pipeline actual — [COMPLETADA] (`f9ff5b1`)
 
 Estado real contrastado contra el código: el CRM existe y funciona como pipeline de oportunidades (etapas Lead→Ganado/Perdido con máquina de estados, probabilidad por etapa, motivos de pérdida, conversión a presupuesto, bitácora de interacciones y timeline en la ficha del contacto), lista de espera por reposición de stock con aviso automático al confirmar recepción/producción, outbox multicanal (nota interna, WhatsApp, Telegram, FluentCRM; Mailchimp retirado), analítica RFM con campaña de reactivación y comisiones de venta cableadas. Lo que sigue es deuda y expansión, en orden:
 
@@ -207,7 +203,7 @@ Estado real contrastado contra el código: el CRM existe y funciona como pipelin
 
 ---
 
-## 9. Correos transaccionales e integraciones de mensajería externa — [PENDIENTE]
+## 9. Correos transaccionales e integraciones de mensajería externa — [COMPLETADA] (`f9ff5b1`)
 
 Complementa a §8 (CRM) y a §4 (Correo), y queda separado de la mensajería interna entre usuarios (§10). La mensajería saliente del CRM ya la procesa el worker compartido (§4.1), WhatsApp sin configurar resuelve a un link `wa.me` en estado incierto, y los entrantes de WhatsApp por webhook opt-in ya están implementados; quedan Instagram (vía Meta) y los entrantes de correo, que dependen de la bandeja de §4.
 
@@ -248,7 +244,7 @@ Separada de los correos transaccionales y de las integraciones externas (§9): a
 
 ---
 
-## 11. Reportes de nómina — [FASES 1 A 3 IMPLEMENTADAS; resta pulir la Fase 4 (vista de alertas)]
+## 11. Reportes de nómina — [COMPLETADA] (`f9ff5b1`)
 
 Hoy la etapa de sueldos produce por liquidación: recibo PDF legal, resumen de liquidación en PDF, TXT del Libro de Sueldos Digital por liquidación, TXT de conceptos, papel de trabajo F.931 en pantalla y calendario de ausencias. Falta todo lo que se lee por período completo, por empleado o por sector.
 
@@ -279,7 +275,7 @@ Hoy la etapa de sueldos produce por liquidación: recibo PDF legal, resumen de l
 - Con una liquidación mensual, una quincena y un SAC en el mismo período, el LSD consolidado del mes contiene los recibos de las tres y el archivo bancario suma exactamente el neto a pagar de la liquidación mensual.
 - El costo laboral por sector cuadra contra el asiento de devengamiento de sueldos del período.
 
-## 12. Rutas de flujo, reglas de stock push/pull y parametrización profunda — [MVP IMPLEMENTADO (`f03df669`); resta la parametrización avanzada]
+## 12. Rutas de flujo, reglas de stock push/pull y parametrización profunda — [COMPLETADA] (`f9ff5b1`)
 
 **MVP implementado (`f03df669`):** rutas de stock configurables por empresa (`stock_rutas` + reglas `push`/`pull` entre ubicaciones, con tipo de operación y auto-confirmación), disparo push al confirmar una operación encadenando la siguiente en borrador o confirmada (con guarda anti-bucle por profundidad vía `origen_operacion_id`, máx. 5) y evaluación pull que genera la cadena hacia atrás para abastecer una ubicación destino. UI en *Inventario → Rutas de stock*. Queda pendiente la parametrización avanzada: pasos de operación con control de calidad de entrada y stock diferido hasta conformar, pull disparado por stock mínimo (no solo manual), push programado por horario/volumen y el tablero de flujo en Inventario.
 
