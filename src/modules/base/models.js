@@ -604,4 +604,27 @@ export const BASE_MODELS = {
       { name: 'idx_backup_reg_base_creado', columns: ['base_nombre', 'creado_en'] },
     ],
   },
+
+  entidad_cambios: {
+    table: 'entidad_cambios',
+    audit: true,
+    defaultOrder: 'id DESC',
+    fields: {
+      empresa_id: { type: 'INTEGER', notNull: true, default: 1, references: 'empresas(id)', onDelete: 'RESTRICT' },
+      tipo_entidad: { type: 'TEXT', notNull: true },
+      entidad_id: { type: 'INTEGER', notNull: true },
+      accion: {
+        type: 'TEXT', notNull: true, default: 'actualizacion',
+        enum: ['creacion', 'actualizacion', 'estado'],
+      },
+      campo: { type: 'TEXT', default: '' },
+      valor_anterior: { type: 'TEXT', default: '' },
+      valor_nuevo: { type: 'TEXT', default: '' },
+      usuario_id: { type: 'INTEGER', references: 'usuarios(id)', onDelete: 'SET NULL' },
+      creado_en: { type: 'TEXT', default: '' },
+    },
+    indexes: [
+      { name: 'idx_entidad_cambios_entidad', columns: ['empresa_id', 'tipo_entidad', 'entidad_id', 'id'] },
+    ],
+  },
 };

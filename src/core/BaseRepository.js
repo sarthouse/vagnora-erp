@@ -4,6 +4,14 @@ import { QueryBuilder } from './QueryBuilder.js';
 import { parseCustomFields, validateAndMergeCustomFieldsForDb } from './customFields.js';
 import { getActiveEmpresaId } from './empresaContext.js';
 
+// Entidades principales con historial de cambios para el Chatter (metaPanel).
+// Whitelist explícita: logs, tokens, sesiones y cachés nunca se registran.
+const ENTIDADES_CON_HISTORIAL = new Set(['ventas', 'compras', 'pedidos', 'proyectos', 'tareas', 'suscripciones']);
+const CAMPOS_TECNICOS_CAMBIOS = new Set([
+  'id', 'empresa_id', 'created_at', 'updated_at', 'actualizado_en', 'creado_en',
+  'autor_id', 'autor_nombre', 'actualizado_por_id', 'actualizado_por_nombre', 'snapshot_json',
+]);
+
 /**
  * BaseRepository: Clase base OOP para operaciones CRUD estandarizadas sobre SQLite.
  * Acepta un descriptor `model` (SSOT) o configuración explícita `{ table, columns, audit }`.
@@ -205,6 +213,32 @@ export class BaseRepository {
     return out;
   }
 
+  _fmtValorCambio(valor) {
+    if (valor === null || valor === undefined) return '';
+    const texto = typeof valor === 'object' ? JSON.stringify(valor) : String(valor);
+    return texto.length > 200 ? `${texto.slice(0, 200)}…` : texto;
+  }
+
+  _registrarCambioEntidad({ entidadId, accion, campo = '', valorAnterior = '', valorNuevo = '', actor = null } = {}) {
+    try {
+      if (!ENTIDADES_CON_HISTORIAL.has(this.table)) return;
+      this.db.prepare(
+        `INSERT INTO entidad_cambios (empresa_id, tipo_entidad, entidad_id, accion, campo, valor_anterior, valor_nuevo, usuario_id, creado_en)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      ).run(
+        this._resolveEmpresaId() || 1,
+        this.table,
+        Number(entidadId),
+        accion,
+        campo || '',
+        this._fmtValorCambio(valorAnterior),
+        this._fmtValorCambio(valorNuevo),
+        actor?.id || null,
+        new Date().toISOString(),
+      );
+    } catch { /* el historial nunca debe romper la operación principal */ }
+  }
+
   create(data, actor = null) {
     const payload = this._filterPayload(data);
     if (this.model?.scopedByEmpresa) {
@@ -236,7 +270,15 @@ export class BaseRepository {
     const info = this.db
       .prepare(`INSERT INTO ${this.table} (${cols.join(', ')}) VALUES (${placeholders})`)
       .run(...cols.map(c => payload[c]));
-    return Number(info.lastInsertRowid);
+    const nuevoId = Number(info.lastInsertRowid);
+    this._registrarCambioEntidad({
+      entidadId: nuevoId,
+      accion: 'creacion',
+      campo: payload.estado !== undefined ? 'estado' : '',
+      valorNuevo: payload.estado ?? '',
+      actor,
+    });
+    return nuevoId;
   }
 
   update(id, data, actor = null) {
@@ -270,6 +312,24 @@ export class BaseRepository {
     this.db
       .prepare(`UPDATE ${this.table} SET ${setSql} WHERE ${this.primaryKey} = ?`)
       .run(...cols.map(c => payload[c]), Number(id));
+    if (ENTIDADES_CON_HISTORIAL.has(this.table)) {
+      let registrados = 0;
+      for (const col of cols) {
+        if (registrados >= 20 || CAMPOS_TECNICOS_CAMBIOS.has(col)) continue;
+        const anteriorTxt = this._fmtValorCambio(existing[col]);
+        const nuevoTxt = this._fmtValorCambio(payload[col]);
+        if (anteriorTxt === nuevoTxt) continue;
+        this._registrarCambioEntidad({
+          entidadId: id,
+          accion: col === 'estado' ? 'estado' : 'actualizacion',
+          campo: col,
+          valorAnterior: existing[col],
+          valorNuevo: payload[col],
+          actor,
+        });
+        registrados += 1;
+      }
+    }
     return true;
   }
 

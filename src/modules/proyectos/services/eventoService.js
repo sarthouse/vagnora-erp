@@ -1,6 +1,8 @@
 import { BaseRepository } from '../../../core/BaseRepository.js';
-import { ESTADOS_TAREA } from '../../../core/stateMachine.js';
+import { ESTADOS_TAREA, ESTADOS_VENTA } from '../../../core/stateMachine.js';
 import { MODELS } from '../../../db/models.js';
+import { getVencimientosAfip } from '../../afip/services/afipService.js';
+import { getFacturasImputadasMap } from '../../tesoreria/services/imputacionService.js';
 
 const TIPOS_EVENTO = new Set(['reunion', 'entrega', 'recordatorio']);
 const cut16 = (v) => String(v || '').trim().slice(0, 16);
@@ -23,6 +25,9 @@ export class ProyectoEventoService {
     this.proyectoRepo = deps.proyectoRepo || new BaseRepository({ model: MODELS.proyectos });
     this.hitoRepo = deps.hitoRepo || new BaseRepository({ model: MODELS.proyecto_hitos });
     this.tareaRepo = deps.tareaRepo || new BaseRepository({ model: MODELS.tareas });
+    this.suscripcionRepo = deps.suscripcionRepo || new BaseRepository({ model: MODELS.suscripciones });
+    this.pedidoRepo = deps.pedidoRepo || new BaseRepository({ model: MODELS.pedidos });
+    this.ventaRepo = deps.ventaRepo || new BaseRepository({ model: MODELS.ventas });
   }
 
   listEventos({ proyecto_id, responsable_id, tipo, desde, hasta } = {}) {
@@ -182,7 +187,113 @@ export class ProyectoEventoService {
         };
       });
 
-    return [...eventos, ...hitos, ...tareas].sort((a, b) => a.fecha.localeCompare(b.fecha));
+    const suscripciones = this.suscripcionRepo.query()
+      .where('estado', 'activa')
+      .where('proximo_cobro_fecha', '!=', '')
+      .all()
+      .filter((s) => inRange(s.proximo_cobro_fecha))
+      .map((s) => ({
+        uid: `suscripcion-${s.id}`,
+        origen: 'suscripcion',
+        id: s.id,
+        proyecto_id: null,
+        proyecto_nombre: '',
+        titulo: `Suscripción: ${s.descripcion || `#${s.id}`}`,
+        descripcion: s.descripcion || '',
+        tipo: 'suscripcion',
+        estado: s.estado,
+        fecha: cut10(s.proximo_cobro_fecha),
+        fecha_inicio: cut10(s.proximo_cobro_fecha),
+        fecha_fin: cut10(s.proximo_cobro_fecha),
+        todo_el_dia: true,
+        responsable_nombre: '',
+      }));
+
+    const requerimientos = this.pedidoRepo.query()
+      .whereNotIn('estado', ['Cancelado', 'Entregado'])
+      .where('fecha_est', '!=', '')
+      .whereNotNull('fecha_est')
+      .all()
+      .filter((pd) => inRange(pd.fecha_est))
+      .map((pd) => ({
+        uid: `requerimiento-${pd.id}`,
+        origen: 'requerimiento',
+        id: pd.id,
+        proyecto_id: null,
+        proyecto_nombre: '',
+        titulo: `Requerimiento #${pd.pedido}`,
+        descripcion: pd.observaciones || '',
+        tipo: 'requerimiento',
+        estado: pd.estado,
+        fecha: cut10(pd.fecha_est),
+        fecha_inicio: cut10(pd.fecha_est),
+        fecha_fin: cut10(pd.fecha_est),
+        todo_el_dia: true,
+        responsable_nombre: '',
+      }));
+
+    const facturasVencidas = this._facturasPorVencer(inRange);
+
+    let afipItems = [];
+    try {
+      const diasVentana = desde && hasta
+        ? Math.max(0, Math.ceil((Date.parse(`${cut10(hasta)}T00:00:00Z`) - Date.parse(`${cut10(desde)}T00:00:00Z`)) / 86400000))
+        : 365;
+      afipItems = (getVencimientosAfip({ dias: diasVentana }) || [])
+        .filter((v) => v.fecha_vencimiento && inRange(v.fecha_vencimiento))
+        .map((v, idx) => ({
+          uid: `afip-${v.tipo}-${idx}`,
+          origen: 'afip',
+          id: null,
+          proyecto_id: null,
+          proyecto_nombre: '',
+          titulo: `AFIP: ${v.descripcion || v.tipo}`,
+          descripcion: v.estado || '',
+          tipo: 'afip',
+          estado: v.estado,
+          fecha: cut10(v.fecha_vencimiento),
+          fecha_inicio: cut10(v.fecha_vencimiento),
+          fecha_fin: cut10(v.fecha_vencimiento),
+          todo_el_dia: true,
+          responsable_nombre: '',
+        }));
+    } catch { /* sin AFIP configurado el calendario sigue sin esa fuente */ }
+
+    return [...eventos, ...hitos, ...tareas, ...suscripciones, ...requerimientos, ...facturasVencidas, ...afipItems]
+      .sort((a, b) => a.fecha.localeCompare(b.fecha));
+  }
+
+  _facturasPorVencer(inRange) {
+    try {
+      const ventas = this.ventaRepo.query()
+        .whereIn('estado', [ESTADOS_VENTA.CONFIRMADA, ESTADOS_VENTA.ENTREGADA])
+        .where('fecha_vencimiento', '!=', '')
+        .whereNotNull('fecha_vencimiento')
+        .all()
+        .filter((v) => inRange(v.fecha_vencimiento));
+      if (!ventas.length) return [];
+      const imputados = getFacturasImputadasMap('ventas', ventas.map((v) => v.id));
+      return ventas
+        .filter((v) => Number(v.total || 0) - (imputados.get(Number(v.id)) || 0) > 0.005)
+        .map((v) => ({
+          uid: `factura_vencimiento-${v.id}`,
+          origen: 'factura_vencimiento',
+          id: v.id,
+          proyecto_id: v.proyecto_id || null,
+          proyecto_nombre: '',
+          titulo: `Vence factura ${v.numero || `#${v.id}`}`,
+          descripcion: '',
+          tipo: 'factura_vencimiento',
+          estado: v.estado,
+          fecha: cut10(v.fecha_vencimiento),
+          fecha_inicio: cut10(v.fecha_vencimiento),
+          fecha_fin: cut10(v.fecha_vencimiento),
+          todo_el_dia: true,
+          responsable_nombre: '',
+        }));
+    } catch {
+      return [];
+    }
   }
 }
 

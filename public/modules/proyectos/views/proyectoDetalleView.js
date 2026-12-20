@@ -15,6 +15,7 @@ import {
 } from '../../../lib/engine/index.js';
 import { openEventoModal } from '../components/eventoModal.js';
 import { mountArchivosTab } from '../components/archivosTab.js';
+import { renderMetaPanel } from '../../../lib/metaPanel.js';
 
 const ESTADOS_TAREA_LIST = [
   ESTADOS_TAREA.PENDIENTE,
@@ -680,6 +681,16 @@ export async function renderProyectoDetalleView(proyectoId) {
               });
             });
           },
+        },
+        {
+          id: 'actividad',
+          label: 'Actividad',
+          html: '<div id="pry-actividad-host"></div>',
+          onMount: (panel) => renderMetaPanel(panel.querySelector('#pry-actividad-host'), {
+            entidadTipo: 'proyecto',
+            entidadId: id,
+            titulo: 'Actividad del proyecto',
+          }),
         },
         {
           id: 'rentabilidad',

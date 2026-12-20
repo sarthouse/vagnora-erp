@@ -8,6 +8,8 @@ import { MODELS } from '../../../db/models.js';
 
 const notaRepo = new BaseRepository({ model: MODELS.notas_internas });
 const adjuntoRepo = new BaseRepository({ model: MODELS.adjuntos });
+const cambioRepo = new BaseRepository({ model: MODELS.entidad_cambios });
+const usuarioRepoMeta = new BaseRepository({ model: MODELS.usuarios });
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 export const UPLOADS_DIR = path.join(__dirname, '..', '..', '..', 'uploads');
@@ -22,8 +24,14 @@ function getDbUploadsDir() {
 export const VALID_ENTIDADES = new Set([
   'compra', 'venta', 'movimiento', 'pago', 'cobro', 'orden', 'orden_compra', 'operacion_stock',
   'receta', 'pedido', 'presupuesto', 'contacto', 'plantilla', 'tarea',
-  'proyecto', 'proyecto_documento', 'contrato', 'carpeta', 'convenio_cct', 'mail_envio',
+  'proyecto', 'proyecto_documento', 'contrato', 'carpeta', 'convenio_cct', 'mail_envio', 'suscripcion',
 ]);
+
+// tipo_entidad del metaPanel (singular) -> tabla registrada en entidad_cambios.
+const TABLA_POR_TIPO_META = {
+  venta: 'ventas', compra: 'compras', pedido: 'pedidos',
+  proyecto: 'proyectos', tarea: 'tareas', suscripcion: 'suscripciones',
+};
 
 function assertTipo(tipo) {
   if (!VALID_ENTIDADES.has(tipo)) throw new Error('Tipo de entidad inválido');
@@ -119,6 +127,29 @@ export class MetaService {
   constructor(deps = {}) {
     this.notaRepo = deps.notaRepo || notaRepo;
     this.adjuntoRepo = deps.adjuntoRepo || adjuntoRepo;
+    this.cambioRepo = deps.cambioRepo || cambioRepo;
+    this.usuarioRepo = deps.usuarioRepo || usuarioRepoMeta;
+  }
+
+  listCambios(tipo, id) {
+    assertTipo(tipo);
+    const tabla = TABLA_POR_TIPO_META[tipo] || tipo;
+    const rows = this.cambioRepo.query()
+      .where('tipo_entidad', tabla)
+      .where('entidad_id', Number(id))
+      .orderBy('id', 'DESC')
+      .limit(100)
+      .all();
+    if (!rows.length) return rows;
+    const uids = [...new Set(rows.map((r) => Number(r.usuario_id)).filter(Boolean))];
+    const nombrePorId = new Map(
+      (uids.length ? this.usuarioRepo.query().select('id', 'nombre', 'username').whereIn('id', uids).all() : [])
+        .map((u) => [Number(u.id), u.nombre || u.username || '']),
+    );
+    return rows.map((r) => ({
+      ...r,
+      usuario_nombre: r.usuario_id ? (nombrePorId.get(Number(r.usuario_id)) || 'Sistema') : 'Sistema',
+    }));
   }
 
   listNotas(tipo, id) {
@@ -150,6 +181,7 @@ export class MetaService {
     return {
       notas: this.listNotas(tipo, id),
       adjuntos: this.listAdjuntos(tipo, id),
+      cambios: this.listCambios(tipo, id),
     };
   }
 }

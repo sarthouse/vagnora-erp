@@ -41,6 +41,9 @@ import { createCompra } from '../src/modules/compras/services/compraService.js';
 import { createPlantilla } from '../src/modules/inventario/services/productoService.js';
 import { defaultPedidoService } from '../src/modules/mrp/services/pedidoService.js';
 import { defaultPortalService } from '../src/modules/base/services/portalService.js';
+import { defaultSuscripcionService } from '../src/modules/ventas/services/suscripcionService.js';
+import { createCobro } from '../src/modules/tesoreria/services/tesoreriaService.js';
+import { defaultMetaService } from '../src/modules/base/services/metaService.js';
 
 const mk = () => {
   const tareas = new TareaService();
@@ -824,5 +827,61 @@ test('Proyectos: rentabilidad presupuesto vs real (ingresos sin duplicar, compra
     assert.equal(light.estado_cliente, 'En taller');
     const lightSolicitado = defaultPortalService._pedidoLight({ id: creado.id, pedido: detalle.pedido.pedido, estado: 'Solicitado', plantilla_id: pltId, contacto_id: cid });
     assert.equal(lightSolicitado.estado_cliente, 'En revisión');
+  });
+});
+
+test('Chatter/calendario: entidad_cambios en ventas (sin ruido en contactos) y orígenes nuevos del calendario', async () => {
+  await withIsolatedDb(async () => {
+    const admin = authSvc.setupInitialAdmin({ username: 'admin_chatter', nombre: 'Admin Chatter', password: 'Password123!' });
+    const contactoRepo = new BaseRepository({ model: MODELS.contactos });
+    const cid = contactoRepo.create({ nombre: 'Cliente Chatter SA', es_cliente: 1 });
+    const pltId = createPlantilla({ nombre: 'Insumo Chatter', codigo: 'INS-CHAT', tipo: 'almacenable', se_vende: true, se_compra: true, costo: 100, precio: 1000, udm: 'unidades' });
+    const prod = new BaseRepository({ model: MODELS.productos }).query().where('plantilla_id', pltId).get();
+
+    const ventaId = createVenta({
+      contacto_id: cid, caracter: 'interno', tipo_comprobante: 'FX', estado: 'Borrador',
+      fecha_vencimiento: '2026-12-15',
+      lineas: [{ producto_id: prod.id, cantidad: 1, precio_unitario: 1000, alicuota_iva: 0 }],
+    }, admin.user);
+
+    const { updateVenta } = await import('../src/modules/ventas/services/ventaService.js');
+    updateVenta(ventaId, { estado: 'Presupuesto' }, admin.user);
+
+    const bundle = defaultMetaService.getMetaBundle('venta', ventaId);
+    assert.ok(Array.isArray(bundle.notas) && Array.isArray(bundle.adjuntos), 'compat hacia atrás del bundle');
+    assert.ok(bundle.cambios.length >= 2, `historial con creación + cambio de estado: ${bundle.cambios.length}`);
+    assert.ok(bundle.cambios.some((c) => c.accion === 'creacion'));
+    const filaEstado = bundle.cambios.find((c) => c.accion === 'estado' && c.campo === 'estado');
+    assert.ok(filaEstado, 'el cambio de estado queda registrado');
+    assert.equal(filaEstado.valor_anterior, 'Borrador');
+    assert.equal(filaEstado.valor_nuevo, 'Presupuesto');
+    assert.equal(filaEstado.usuario_nombre, admin.user.nombre);
+
+    // Sin ruido: contactos no está en la whitelist de historial.
+    const cambiosContacto = new BaseRepository({ model: MODELS.entidad_cambios }).query()
+      .where('tipo_entidad', 'contactos').where('entidad_id', cid).all();
+    assert.equal(cambiosContacto.length, 0);
+
+    // Calendario: suscripciónactiva, requerimiento con fecha_est y factura por vencer confirmada.
+    defaultSuscripcionService.createSuscripcion({
+      contacto_id: cid, descripcion: 'Abono chatter', frecuencia: 'mensual', dia_emision: 10,
+      proximo_cobro_fecha: '2026-12-10',
+      items: [{ producto_id: prod.id, cantidad: 1, precio_unitario: 100 }],
+    });
+    defaultPedidoService.createPedido({
+      plantilla_id: pltId, fecha_est: '2026-12-12', estado: 'Confirmado',
+      lineas: [{ producto_id: prod.id, cantidad: 1 }],
+    });
+    const { updateVenta: upd2 } = await import('../src/modules/ventas/services/ventaService.js');
+    upd2(ventaId, { estado: 'Confirmada' }, admin.user);
+
+    const eventos = new ProyectoEventoService().getCalendarioUnificado({ desde: '2026-12-01', hasta: '2026-12-31' });
+    const origenes = new Set(eventos.map((e) => e.origen));
+    assert.ok(origenes.has('suscripcion'), `origen suscripcion: ${[...origenes].join(',')}`);
+    assert.ok(origenes.has('requerimiento'), 'origen requerimiento presente');
+    assert.ok(origenes.has('factura_vencimiento'), 'origen factura_vencimiento presente');
+    const itemSusc = eventos.find((e) => e.origen === 'suscripcion');
+    assert.equal(itemSusc.fecha, '2026-12-10');
+    assert.equal(itemSusc.todo_el_dia, true);
   });
 });

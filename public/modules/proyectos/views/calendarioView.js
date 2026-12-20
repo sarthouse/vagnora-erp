@@ -1,4 +1,5 @@
 import { api } from '../../../lib/api.js';
+import { esc } from '../../../lib/format.js';
 import { navigate } from '../../../router.js';
 import { mountPageView, renderFilterBar, renderCalendarView } from '../../../lib/engine/index.js';
 import { openEventoModal } from '../components/eventoModal.js';
@@ -10,6 +11,17 @@ export async function renderCalendarioView() {
     api('/api/tareas/responsables').catch(() => []),
   ]);
   const filters = { proyecto_id: '', responsable_id: '', mias: '' };
+  const ORIGENES_CAL = [
+    { id: 'evento', label: 'Eventos' },
+    { id: 'hito', label: 'Hitos' },
+    { id: 'tarea', label: 'Tareas' },
+    { id: 'suscripcion', label: 'Suscripciones' },
+    { id: 'requerimiento', label: 'Requerimientos' },
+    { id: 'afip', label: 'Vencimientos AFIP' },
+    { id: 'factura_vencimiento', label: 'Vencimientos de facturas' },
+  ];
+  const origenesActivos = new Set(ORIGENES_CAL.map((o) => o.id));
+  let todosItems = [];
 
   const draw = async () => {
     const qs = new URLSearchParams();
@@ -18,6 +30,7 @@ export async function renderCalendarioView() {
     if (filters.mias === '1' && miId) qs.set('responsable_id', String(miId));
     else if (filters.responsable_id) qs.set('responsable_id', filters.responsable_id);
     const items = await api(`/api/proyectos/calendario${qs.toString() ? `?${qs.toString()}` : ''}`).catch(() => []);
+    todosItems = Array.isArray(items) ? items : [];
 
     mountPageView(root, {
       title: 'Calendario de Proyectos',
@@ -37,6 +50,7 @@ export async function renderCalendarioView() {
           html: `
             <div class="card">
               <div id="cal-global-filters"></div>
+              <div id="cal-origenes" class="mb-sm"></div>
               <div id="cal-global-host"></div>
             </div>
           `,
@@ -67,8 +81,21 @@ export async function renderCalendarioView() {
           },
         });
 
+        const chipsHost = root.querySelector('#cal-origenes');
+        if (chipsHost) {
+          chipsHost.innerHTML = ORIGENES_CAL.map((o) => {
+            const activo = origenesActivos.has(o.id);
+            return `<button type="button" class="btn btn-sm ${activo ? 'btn-primary' : 'btn-secondary'}" data-cal-origen="${o.id}" aria-pressed="${activo}">${esc(o.label)}</button>`;
+          }).join(' ');
+          chipsHost.querySelectorAll('[data-cal-origen]').forEach((btn) => btn.addEventListener('click', () => {
+            const origen = btn.dataset.calOrigen;
+            if (origenesActivos.has(origen)) origenesActivos.delete(origen);
+            else origenesActivos.add(origen);
+            draw();
+          }));
+        }
         renderCalendarView(root.querySelector('#cal-global-host'), {
-          events: items,
+          events: todosItems.filter((ev) => origenesActivos.has(ev.origen || 'evento')),
           onDateClick: (iso) => openEventoModal({ defaultDate: iso, proyectos, responsables, onSaved: draw }),
           onEventClick: (ev) => {
             if (ev.origen === 'evento') {
