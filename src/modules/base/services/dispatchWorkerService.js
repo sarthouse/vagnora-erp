@@ -39,6 +39,7 @@ export class DispatchWorkerService {
     webhookService = defaultWebhookService,
     wooPollingCycleFn = null,
     meliPollingCycleFn = null,
+    suscripcionesProcesarFn = null,
     empresaRepo = new BaseRepository({ model: MODELS.empresas }),
     handlers = null,
     listDatabasesFn = listDatabases,
@@ -57,6 +58,7 @@ export class DispatchWorkerService {
     this.webhookService = webhookService;
     this.wooPollingCycleFn = wooPollingCycleFn;
     this.meliPollingCycleFn = meliPollingCycleFn;
+    this.suscripcionesProcesarFn = suscripcionesProcesarFn;
     this.empresaRepo = empresaRepo;
     this._ultimaCorridaCadencia = new Map();
     this.listDatabasesFn = listDatabasesFn;
@@ -97,6 +99,11 @@ export class DispatchWorkerService {
       this.registrarCola('meli_polling', () => this._procesarPollingPorEmpresas('meli_polling', async () => {
         const fn = await this._meliPollingCycleFn();
         return fn({ force: false });
+      }));
+      this.registrarCola('suscripciones_billing', () => this._procesarPollingPorEmpresas('suscripciones_billing', async () => {
+        const fn = await this._suscripcionesProcesarFn();
+        const r = await fn();
+        return { count: r.procesadas || 0, errors: r.fallidas || 0 };
       }));
       this.registrarCola('notificaciones_salientes', async () => {
         const r = await this.slackNotificacionesService.procesarPendientes({ limit: 20 });
@@ -284,6 +291,14 @@ export class DispatchWorkerService {
     const mod = await this._wooModuloPromesa;
     this.wooPollingCycleFn = mod.runWooPollingCycleForCurrentDb;
     return this.wooPollingCycleFn;
+  }
+
+  async _suscripcionesProcesarFn() {
+    if (this.suscripcionesProcesarFn) return this.suscripcionesProcesarFn;
+    if (!this._suscripcionesModuloPromesa) this._suscripcionesModuloPromesa = import('../../ventas/services/suscripcionService.js');
+    const mod = await this._suscripcionesModuloPromesa;
+    this.suscripcionesProcesarFn = () => mod.defaultSuscripcionService.procesarSuscripcionesPendientes();
+    return this.suscripcionesProcesarFn;
   }
 
   async _procesarPollingPorEmpresas(queueId, ejecutarCiclo) {

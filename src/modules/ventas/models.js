@@ -363,4 +363,81 @@ export const VENTAS_MODELS = {
       { name: 'idx_comision_mov_estado', columns: ['empresa_id', 'estado'] },
     ],
   },
+
+  suscripciones: {
+    table: 'suscripciones',
+    audit: true,
+    updatedAt: true,
+    defaultOrder: 'id DESC',
+    fields: {
+      empresa_id: { type: 'INTEGER', notNull: true, default: 1, references: 'empresas(id)', onDelete: 'RESTRICT' },
+      contacto_id: { type: 'INTEGER', notNull: true, required: true, references: 'contactos(id)', onDelete: 'RESTRICT' },
+      descripcion: { type: 'TEXT', notNull: true, default: '', required: true },
+      estado: {
+        type: 'TEXT', notNull: true, default: 'activa',
+        enum: ['activa', 'pausada', 'morosa', 'cancelada'],
+      },
+      frecuencia: {
+        type: 'TEXT', notNull: true, default: 'mensual',
+        enum: ['semanal', 'quincenal', 'mensual', 'bimestral', 'trimestral', 'anual'],
+      },
+      dia_emision: { type: 'INTEGER', notNull: true, default: 1, min: 1, max: 28 },
+      proximo_cobro_fecha: { type: 'TEXT', notNull: true, default: '' },
+      modo_cobro: {
+        type: 'TEXT', notNull: true, default: 'manual',
+        enum: ['manual', 'link_mp', 'debito_mp'],
+      },
+      politica_precio: {
+        type: 'TEXT', notNull: true, default: 'catalogo',
+        enum: ['fijo', 'catalogo'],
+      },
+      auto_confirmar_venta: { type: 'INTEGER', notNull: true, default: 0, boolean: true },
+      notas: { type: 'TEXT', default: '' },
+      creado_en: { type: 'TEXT', default: '' },
+      actualizado_en: { type: 'TEXT', default: '' },
+    },
+    indexes: [
+      { name: 'idx_suscripciones_contacto', columns: ['empresa_id', 'contacto_id'] },
+      { name: 'idx_suscripciones_estado_proximo', columns: ['empresa_id', 'estado', 'proximo_cobro_fecha'] },
+    ],
+  },
+
+  suscripciones_items: {
+    table: 'suscripciones_items',
+    timestamps: false,
+    fields: {
+      empresa_id: { type: 'INTEGER', notNull: true, default: 1, references: 'empresas(id)', onDelete: 'RESTRICT' },
+      suscripcion_id: { type: 'INTEGER', notNull: true, references: 'suscripciones(id)', onDelete: 'CASCADE' },
+      producto_id: { type: 'INTEGER', notNull: true, references: 'productos(id)', onDelete: 'RESTRICT' },
+      cantidad: { type: 'REAL', notNull: true, default: 1 },
+      precio_unitario: { type: 'REAL', notNull: true, default: 0, min: 0 },
+      descuento_pct: { type: 'REAL', notNull: true, default: 0, min: 0 },
+    },
+    indexes: [
+      { name: 'idx_suscripciones_items_susc', columns: ['empresa_id', 'suscripcion_id'] },
+    ],
+  },
+
+  suscripciones_ciclos: {
+    table: 'suscripciones_ciclos',
+    audit: true,
+    defaultOrder: 'id DESC',
+    fields: {
+      empresa_id: { type: 'INTEGER', notNull: true, default: 1, references: 'empresas(id)', onDelete: 'RESTRICT' },
+      suscripcion_id: { type: 'INTEGER', notNull: true, references: 'suscripciones(id)', onDelete: 'CASCADE' },
+      periodo: { type: 'TEXT', notNull: true, required: true },
+      venta_id: { type: 'INTEGER', references: 'ventas(id)', onDelete: 'SET NULL' },
+      estado: {
+        type: 'TEXT', notNull: true, default: 'generada',
+        enum: ['generada', 'pagada', 'fallida'],
+      },
+      error_detalle: { type: 'TEXT', default: '' },
+      creado_en: { type: 'TEXT', default: '' },
+    },
+    constraints: ['UNIQUE(suscripcion_id, periodo)'],
+    indexes: [
+      { name: 'idx_suscripciones_ciclos_susc', columns: ['empresa_id', 'suscripcion_id'] },
+      { name: 'idx_suscripciones_ciclos_venta', columns: ['empresa_id', 'venta_id'] },
+    ],
+  },
 };

@@ -27,6 +27,7 @@ import { syncStockProductosPostCommit } from './woocommerce/services/wooService.
 import { syncStockMeliPostCommit } from './mercadolibre/services/meliService.js';
 import { defaultCrmPipelineService } from './crm/services/crmPipelineService.js';
 import { defaultComisionService } from './ventas/services/comisionService.js';
+import { defaultSuscripcionService } from './ventas/services/suscripcionService.js';
 import { createVenta } from './ventas/services/ventaService.js';
 import { createOrden } from './mrp/services/produccionService.js';
 import { defaultProyectoIntegracionService } from './proyectos/services/integracionService.js';
@@ -176,6 +177,12 @@ export function registerDomainSubscribers() {
       }
     }
   }, { id: 'cobro.creado:comision', priority: 40 });
+
+  domainBus.on('cobro.creado', ({ ventaIds = [] } = {}) => {
+    for (const ventaId of ventaIds) {
+      try { defaultSuscripcionService.marcarCicloPagadoSiSaldada(ventaId); } catch { /* noop */ }
+    }
+  }, { id: 'cobro.creado:suscripciones', priority: 45 });
 
   domainBus.on('cobro.anulado', ({ cobroId, user }) => {
     try { defaultComisionService.anularComisionesDeCobro(cobroId, user); } catch { /* noop */ }

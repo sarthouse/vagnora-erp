@@ -50,6 +50,7 @@ const SCOPED_BY_EMPRESA_MODELS = [
   'crm_etapas', 'crm_oportunidades', 'crm_interacciones', 'crm_lista_espera_stock',
   'crm_canales_config', 'crm_outbox',
   'comision_planes', 'comision_reglas', 'comision_movimientos',
+  'suscripciones', 'suscripciones_items', 'suscripciones_ciclos',
   'woo_config', 'woo_pedidos', 'woo_productos', 'woo_clientes', 'woo_cupones',
   'woo_descuentos', 'woo_metodos_envio', 'woo_metodos_pago', 'woo_sync_logs',
   'meli_config', 'meli_publicaciones', 'meli_ordenes', 'meli_sync_logs',

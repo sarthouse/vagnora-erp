@@ -1,4 +1,5 @@
 import * as ventaSvc from '../services/ventaService.js';
+import { defaultSuscripcionService } from '../services/suscripcionService.js';
 import * as condSvc from '../../comercial/services/condicionesComercialesService.js';
 import * as afipSvc from '../../afip/services/afipService.js';
 import { getMonotributoControl } from '../../afip/services/libroIvaService.js';
@@ -98,6 +99,21 @@ const router = createRouter()
     return { ok: true };
   })
   .del('/api/ventas/recargos/:id', ({ params }) => { recargoRepo.delete(Number(params.id)); return { ok: true }; })
+
+  // --- SUSCRIPCIONES DE VENTAS (antes de /api/ventas/:id) ---
+  .get('/api/ventas/suscripciones', ({ query }) => defaultSuscripcionService.listSuscripciones({
+    estado: query.get('estado') || undefined,
+    contacto_id: query.get('contacto_id') || undefined,
+  }))
+  .get('/api/ventas/suscripciones/:id', ({ params }) => orNotFound(defaultSuscripcionService.getSuscripcion(Number(params.id)), 'Suscripción no encontrada'))
+  .post('/api/ventas/suscripciones', ({ body, user }) => ({ id: defaultSuscripcionService.createSuscripcion(body || {}, user).id }), { status: 201 })
+  .put('/api/ventas/suscripciones/:id', ({ params, body, user }) => orNotFound(defaultSuscripcionService.updateSuscripcion(Number(params.id), body || {}, user), 'Suscripción no encontrada'))
+  .post('/api/ventas/suscripciones/:id/estado', ({ params, body, user }) => orNotFound(defaultSuscripcionService.cambiarEstado(Number(params.id), body?.estado || '', user), 'Suscripción no encontrada'))
+  .post('/api/ventas/suscripciones/:id/generar-ciclo', async ({ params, body, user }) => {
+    const fechaRef = body?.fecha_ref || body?.fecha || new Date().toISOString().slice(0, 10);
+    const ciclo = await defaultSuscripcionService.generarCicloSuscripcion(Number(params.id), { fechaRef }, user);
+    return { ciclo_id: ciclo.id, venta_id: ciclo.venta_id || null, periodo: ciclo.periodo, estado: ciclo.estado, idempotente: Boolean(ciclo.idempotente) };
+  }, { status: 200 })
 
   // --- VENTAS ---
   .get('/api/ventas/monotributo-control', ({ query }) => getMonotributoControl({ anio: query.get('anio') || '' }))

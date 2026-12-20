@@ -130,7 +130,7 @@ test('Dispatch P1: getStatus incluye las 3 colas migradas junto a las existentes
     const status = worker.getStatus();
     for (const cola of [
       'mail', 'crm_outbox', 'telegram_polling', 'meli_preguntas', 'notificaciones_salientes',
-      'webhooks_reintentos', 'woo_polling', 'meli_polling',
+      'webhooks_reintentos', 'woo_polling', 'meli_polling', 'suscripciones_billing',
     ]) {
       assert.ok(status.colas[cola], `cola presente: ${cola}`);
     }
