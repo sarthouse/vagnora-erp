@@ -558,6 +558,11 @@
 .api-docs-detail h3 {
   margin: 16px 0 6px;
 }
+.api-docs-detail > p,
+.api-docs-detail > h3 {
+  padding-left: 0;
+  padding-right: 0;
+}
 .api-docs-detail > :first-child { margin-top: 0; }
 .api-docs-event-row code {
   color: var(--brand-action-hover);
@@ -742,8 +747,8 @@
 }
 .api-docs-copy-btn {
   position: absolute;
-  top: 10px;
-  right: 10px;
+  top: 12px;
+  right: 14px;
   z-index: var(--z-1);
   min-height: 32px;
 }
