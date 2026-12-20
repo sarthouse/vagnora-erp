@@ -472,9 +472,9 @@ Implicancias colaterales al separar: la selección de empresa debería resolvers
 
 ---
 
-## 18. Menú y RBAC — ajustes de auditoría (menú sin huérfanos y grupos completos) — [IMPLEMENTADO SIN COMMITEAR]
+## 18. Menú y RBAC — ajustes de auditoría (menú sin huérfanos y grupos completos) — [COMPLETADA] (`52d8910`)
 
-Ajustes de navegación y permisos que surgieron de la auditoría de menús/RBAC; quedaron implementados en `dev` pero pendientes de commit al momento de esta actualización (la entrada se conserva para que no se pierdan):
+Ajustes de navegación y permisos que surgieron de la auditoría de menús/RBAC, implementados y commiteados en `dev` (`52d8910`); el detalle vive en [COMPLETADOS.md](COMPLETADOS.md):
 
 - **Flotas al grupo Inventario:** el ítem «Flotas» pasó del grupo Proyectos al grupo Inventario en `public/lib/appShell.js` (corresponde a su menú «Stock»).
 - **Margen consolidado visible:** ítem nuevo «Margen consolidado» (`/reportes/margen-consolidado`, `tesoreria.ver`) en el grupo Tesorería; la ruta existía pero no tenía acceso por menú.
