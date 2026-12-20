@@ -57,7 +57,7 @@ export const CRM_MODELS = {
         type: 'TEXT',
         notNull: true,
         default: 'nota_interna',
-        enum: ['email', 'email_fluentcrm', 'email_mailchimp', 'whatsapp', 'telegram', 'nota_interna', 'llamada', 'reunion'],
+        enum: ['email', 'email_fluentcrm', 'email_mailchimp', 'whatsapp', 'telegram', 'nota_interna', 'llamada', 'reunion', 'mercadolibre'],
       },
       direccion: {
         type: 'TEXT',
@@ -176,7 +176,7 @@ export const CRM_MODELS = {
         type: 'TEXT',
         notNull: true,
         default: 'nota_interna',
-        enum: ['email', 'email_fluentcrm', 'email_mailchimp', 'whatsapp', 'telegram', 'nota_interna'],
+        enum: ['email', 'email_fluentcrm', 'email_mailchimp', 'whatsapp', 'telegram', 'nota_interna', 'mercadolibre'],
       },
       estado: {
         type: 'TEXT',
@@ -209,7 +209,7 @@ export const CRM_MODELS = {
         type: 'TEXT',
         notNull: true,
         default: 'nota_interna',
-        enum: ['email', 'email_fluentcrm', 'email_mailchimp', 'whatsapp', 'telegram', 'nota_interna'],
+        enum: ['email', 'email_fluentcrm', 'email_mailchimp', 'whatsapp', 'telegram', 'nota_interna', 'mercadolibre'],
       },
       direccion: {
         type: 'TEXT',

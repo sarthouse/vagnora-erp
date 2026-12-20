@@ -234,6 +234,7 @@ export async function exchangeMeliOAuthCode(code, user = null) {
     method: 'POST',
     headers: { 'Content-Type': 'application/x-www-form-urlencoded', Accept: 'application/json' },
     body: body.toString(),
+    signal: AbortSignal.timeout(30000),
   });
   const data = await res.json().catch(() => ({}));
   if (!res.ok || !data.access_token) {
@@ -275,6 +276,7 @@ async function refreshMeliTokenLocked(cfg) {
     method: 'POST',
     headers: { 'Content-Type': 'application/x-www-form-urlencoded', Accept: 'application/json' },
     body: body.toString(),
+    signal: AbortSignal.timeout(30000),
   });
   const data = await res.json().catch(() => ({}));
   if (!res.ok || !data.access_token) {
@@ -313,7 +315,9 @@ export async function getValidAccessToken({ forceRefresh = false, cfg = null } =
   return refreshLocks.get(lockKey);
 }
 
-export async function meliFetch(endpoint, { method = 'GET', body = null, query = null, headers = {}, cfg = null, _retried = false } = {}) {
+export const MELI_FETCH_TIMEOUT_MS = 30000;
+
+export async function meliFetch(endpoint, { method = 'GET', body = null, query = null, headers = {}, cfg = null, _retried = false, fetchFn = null } = {}) {
   const conf = cfg || getMeliConfig({ unmask: true });
   if (!conf?.activo && method !== 'GET') {
     throw new Error('La integración con Mercado Libre está desactivada.');
@@ -328,7 +332,7 @@ export async function meliFetch(endpoint, { method = 'GET', body = null, query =
   }
 
   const esFormData = typeof FormData !== 'undefined' && body instanceof FormData;
-  const res = await fetch(url.toString(), {
+  const res = await (fetchFn || fetch)(url.toString(), {
     method,
     headers: {
       Authorization: `Bearer ${token}`,
@@ -337,17 +341,18 @@ export async function meliFetch(endpoint, { method = 'GET', body = null, query =
       ...headers,
     },
     ...(body !== null ? { body: esFormData ? body : JSON.stringify(body) } : {}),
+    signal: AbortSignal.timeout(MELI_FETCH_TIMEOUT_MS),
   });
 
   if (res.status === 401 && !_retried) {
     await getValidAccessToken({ forceRefresh: true });
-    return meliFetch(endpoint, { method, body, query, headers, cfg: conf, _retried: true });
+    return meliFetch(endpoint, { method, body, query, headers, cfg: conf, _retried: true, fetchFn });
   }
 
   if (res.status === 429 && !_retried) {
     const retryAfterSec = Math.min(5, Math.max(1, Number(res.headers.get('retry-after')) || 1));
     await new Promise(r => setTimeout(r, retryAfterSec * 1000));
-    return meliFetch(endpoint, { method, body, query, headers, cfg: conf, _retried: true });
+    return meliFetch(endpoint, { method, body, query, headers, cfg: conf, _retried: true, fetchFn });
   }
 
   const text = await res.text();
@@ -358,6 +363,33 @@ export async function meliFetch(endpoint, { method = 'GET', body = null, query =
     throw new Error(`Mercado Libre API (${res.status}): ${msg}`);
   }
   return data;
+}
+
+export async function fetchMeliQuestions(config, { status = 'UNANSWERED', limit = 50, fetchFn = null } = {}) {
+  const cfg = config || getMeliConfig({ unmask: true });
+  const sellerId = cfg?.seller_id;
+  if (!sellerId) throw new Error('Falta seller_id en la configuración de Mercado Libre.');
+  const data = await meliFetch('/questions/search', {
+    method: 'GET',
+    query: { seller_id: sellerId, status, limit },
+    cfg,
+    fetchFn,
+  });
+  return Array.isArray(data?.questions) ? data.questions : [];
+}
+
+export async function answerMeliQuestion(config, questionId, text, { fetchFn = null } = {}) {
+  const cfg = config || getMeliConfig({ unmask: true });
+  const texto = String(text || '').trim();
+  if (!texto) throw new Error('La respuesta para Mercado Libre es obligatoria.');
+  const id = Number(questionId);
+  if (!Number.isFinite(id) || id <= 0) throw new Error('La pregunta de Mercado Libre no tiene un id válido.');
+  return meliFetch('/answers', {
+    method: 'POST',
+    body: { question_id: id, text: texto },
+    cfg,
+    fetchFn,
+  });
 }
 
 export async function testMeliConnection(tienda_id = null) {

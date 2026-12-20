@@ -8,6 +8,7 @@ const CANALES_OPCIONES = [
   { value: 'telegram', label: 'Telegram' },
   { value: 'email_fluentcrm', label: 'Email (FluentCRM)' },
   { value: 'nota_interna', label: 'Nota interna' },
+  { value: 'mercadolibre', label: 'Mercado Libre' },
 ];
 
 function formatearEspera(minutos) {

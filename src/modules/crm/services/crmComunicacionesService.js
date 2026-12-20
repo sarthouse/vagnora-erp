@@ -33,6 +33,8 @@ export class CrmComunicacionesService {
     adapterFactory = createCrmChannelAdapter,
     listaEsperaRepo = new BaseRepository({ model: MODELS.crm_lista_espera_stock }),
     conversacionesService = defaultCrmConversacionesService,
+    answerMeliQuestionFn = null,
+    getMeliConfigFn = null,
   } = {}) {
     this.canalRepo = canalRepo;
     this.outboxRepo = outboxRepo;
@@ -41,6 +43,8 @@ export class CrmComunicacionesService {
     this.adapterFactory = adapterFactory;
     this.listaEsperaRepo = listaEsperaRepo;
     this.conversacionesService = conversacionesService;
+    this.answerMeliQuestionFn = answerMeliQuestionFn;
+    this.getMeliConfigFn = getMeliConfigFn;
   }
 
   _cifrarSiNuevo(valor, existente) {
@@ -321,6 +325,44 @@ export class CrmComunicacionesService {
     }
     const texto = String(cuerpo || '').trim();
     if (!texto) throw new Error('El mensaje de respuesta es obligatorio.');
+
+    if (conv.canal === CANALES_COMUNICACION.MERCADOLIBRE) {
+      const mensajes = this.conversacionesService.mensajeRepo.query()
+        .where('conversacion_id', conv.id)
+        .orderBy('id', 'DESC')
+        .all();
+      const ultimaEntranteIdx = mensajes.findIndex((m) => m.direccion === 'entrante' && String(m.external_message_id || '').trim());
+      const ultimaEntrante = ultimaEntranteIdx >= 0 ? mensajes[ultimaEntranteIdx] : null;
+      const yaRespondida = ultimaEntranteIdx > 0 && mensajes.slice(0, ultimaEntranteIdx).some((m) => m.direccion === 'saliente');
+      if (!ultimaEntrante || yaRespondida) {
+        throw new Error('Esta conversación de Mercado Libre no tiene una pregunta pendiente de respuesta.');
+      }
+      let payloadPregunta = {};
+      try { payloadPregunta = JSON.parse(ultimaEntrante.payload_json || '{}'); } catch { payloadPregunta = {}; }
+      const meliMod = (!this.answerMeliQuestionFn || !this.getMeliConfigFn)
+        ? await import('../../mercadolibre/services/meliService.js')
+        : null;
+      const cfg = this.getMeliConfigFn
+        ? this.getMeliConfigFn({ unmask: true, tienda_id: payloadPregunta.tienda_id || null })
+        : meliMod.getMeliConfig({ unmask: true, tienda_id: payloadPregunta.tienda_id || null });
+      if (!cfg?.access_token) {
+        throw new Error('La cuenta de Mercado Libre no está configurada para responder preguntas.');
+      }
+      const responderFn = this.answerMeliQuestionFn || meliMod.answerMeliQuestion;
+      const respuesta = await responderFn(cfg, Number(ultimaEntrante.external_message_id), texto);
+      const r = this.conversacionesService.registrarMensaje({
+        contacto_id: conv.contacto_id,
+        oportunidad_id: conv.oportunidad_id || null,
+        canal: conv.canal,
+        direccion: 'saliente',
+        cuerpo: texto,
+        payload: { question_id: Number(ultimaEntrante.external_message_id), item_id: payloadPregunta.item_id ?? null },
+        estado_envio: ESTADOS_OUTBOX_CRM.ACCEPTED,
+        external_message_id: '',
+        identificador_externo: conv.identificador_externo || '',
+      }, user);
+      return { conversacion: r.conversacion, mensaje: r.mensaje, outbox: null, respuesta_meli: respuesta };
+    }
 
     if (conv.canal === CANALES_COMUNICACION.NOTA_INTERNA) {
       const r = this.conversacionesService.registrarMensaje({

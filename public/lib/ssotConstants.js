@@ -652,6 +652,7 @@ export const CANALES_COMUNICACION = Object.freeze({
   WHATSAPP: 'whatsapp',
   TELEGRAM: 'telegram',
   NOTA_INTERNA: 'nota_interna',
+  MERCADOLIBRE: 'mercadolibre',
 });
 
 export const ESTADOS_OUTBOX_CRM = Object.freeze({

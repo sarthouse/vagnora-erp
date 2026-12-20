@@ -30,6 +30,10 @@ export class DispatchWorkerService {
     contactoRepo = new BaseRepository({ model: MODELS.contactos }),
     telegramFetchUpdates = fetchTelegramUpdates,
     slackNotificacionesService = defaultSlackNotificacionesService,
+    meliConfigRepo = new BaseRepository({ model: MODELS.meli_config }),
+    meliOrdenRepo = new BaseRepository({ model: MODELS.meli_ordenes }),
+    ventaRepo = new BaseRepository({ model: MODELS.ventas }),
+    fetchMeliQuestionsFn = null,
     handlers = null,
     listDatabasesFn = listDatabases,
   } = {}) {
@@ -40,6 +44,10 @@ export class DispatchWorkerService {
     this.contactoRepo = contactoRepo;
     this.telegramFetchUpdates = telegramFetchUpdates;
     this.slackNotificacionesService = slackNotificacionesService;
+    this.meliConfigRepo = meliConfigRepo;
+    this.meliOrdenRepo = meliOrdenRepo;
+    this.ventaRepo = ventaRepo;
+    this.fetchMeliQuestionsFn = fetchMeliQuestionsFn;
     this.listDatabasesFn = listDatabasesFn;
     this.timer = null;
     this.enCurso = false;
@@ -66,6 +74,7 @@ export class DispatchWorkerService {
         };
       });
       this.registrarCola('telegram_polling', () => this._procesarTelegramPolling());
+      this.registrarCola('meli_preguntas', () => this._procesarMeliPreguntas());
       this.registrarCola('notificaciones_salientes', async () => {
         const r = await this.slackNotificacionesService.procesarPendientes({ limit: 20 });
         return { procesados: r.procesados || 0, fallidos: r.fallidos || 0 };
@@ -156,6 +165,81 @@ export class DispatchWorkerService {
       this.canalRepo.update(config.id, {
         config_json: JSON.stringify({ ...cfgJson, telegram_last_update_id: maxUpdateId }),
       });
+    }
+    return { procesados, fallidos: 0 };
+  }
+
+  _resolverContactoMeli(buyerId) {
+    const identificador = String(buyerId || '').trim();
+    if (!identificador) return null;
+    const conv = this.conversacionesService.conversacionRepo.query()
+      .where('canal', 'mercadolibre')
+      .where('identificador_externo', identificador)
+      .get();
+    if (conv?.contacto_id) return { contactoId: conv.contacto_id, conversacion: conv };
+    const buyerNum = Number(identificador);
+    if (Number.isFinite(buyerNum) && buyerNum > 0) {
+      const porBuyerId = this.contactoRepo.query().where('meli_buyer_id', buyerNum).get();
+      if (porBuyerId) return { contactoId: porBuyerId.id, conversacion: null };
+      const orden = this.meliOrdenRepo.query().where('buyer_id', buyerNum).where('venta_id', 'IS NOT', null).orderBy('id', 'DESC').get();
+      if (orden?.venta_id) {
+        const venta = this.ventaRepo.findById(Number(orden.venta_id));
+        if (venta?.contacto_id) return { contactoId: venta.contacto_id, conversacion: null };
+      }
+    }
+    return null;
+  }
+
+  async _fetchMeliQuestionsFn() {
+    if (this.fetchMeliQuestionsFn) return this.fetchMeliQuestionsFn;
+    if (!this._meliModuloPromesa) this._meliModuloPromesa = import('../../mercadolibre/services/meliService.js');
+    const mod = await this._meliModuloPromesa;
+    this.fetchMeliQuestionsFn = mod.fetchMeliQuestions;
+    return this.fetchMeliQuestionsFn;
+  }
+
+  async _procesarMeliPreguntas() {
+    const configs = this.meliConfigRepo.query().where('activo', 1).all()
+      .filter((c) => c.access_token && c.seller_id);
+    if (!configs.length) return { procesados: 0, fallidos: 0 };
+
+    let procesados = 0;
+    for (const cfg of configs) {
+      const fetchQuestions = await this._fetchMeliQuestionsFn();
+      const preguntas = await fetchQuestions(cfg, { status: 'UNANSWERED', limit: 50 });
+      for (const q of preguntas || []) {
+        const identificador = String(q?.from?.id || '').trim();
+        const externalId = String(q?.id || '').trim();
+        const cuerpo = String(q?.text || '').trim();
+        if (!identificador || !externalId || !cuerpo) continue;
+        procesados += 1;
+
+        const resuelto = this._resolverContactoMeli(identificador);
+        if (!resuelto) {
+          log.warn('Pregunta de Mercado Libre sin contacto vinculado; se omite sin crear contacto', {
+            preguntaUltimos4: externalId.slice(-4),
+          });
+          continue;
+        }
+        this.conversacionesService.registrarMensaje({
+          contacto_id: resuelto.contactoId,
+          oportunidad_id: resuelto.conversacion?.oportunidad_id || null,
+          canal: 'mercadolibre',
+          direccion: 'entrante',
+          asunto: '',
+          cuerpo,
+          payload: {
+            item_id: q.item_id ?? null,
+            status: q.status || 'UNANSWERED',
+            buyer_id: q.from?.id ?? null,
+            tienda_id: cfg.id ?? null,
+          },
+          estado_envio: 'recibido',
+          external_message_id: externalId,
+          identificador_externo: identificador,
+          sent_at: q.date_created || undefined,
+        }, null);
+      }
     }
     return { procesados, fallidos: 0 };
   }
