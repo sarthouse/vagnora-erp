@@ -163,6 +163,137 @@ export class CrmConversacionesService {
       duplicado: false,
     };
   }
+
+  _enriquecerConversaciones(rows) {
+    const ids = rows.map((r) => r.id);
+    const ultimoPorConv = new Map();
+    const ultimoSalientePorConv = new Map();
+    if (ids.length) {
+      const msgs = this.mensajeRepo.query().whereIn('conversacion_id', ids).orderBy('id', 'ASC').all();
+      for (const m of msgs) {
+        ultimoPorConv.set(m.conversacion_id, m);
+        if (m.direccion === 'saliente') ultimoSalientePorConv.set(m.conversacion_id, String(m.sent_at || m.created_at || ''));
+      }
+    }
+    const ahora = Date.now();
+    return rows.map((r) => {
+      const ult = ultimoPorConv.get(r.id);
+      const ultSaliente = ultimoSalientePorConv.get(r.id) || '';
+      const sinResponder = Boolean(r.ultima_entrante_at && (!ultSaliente || String(r.ultima_entrante_at) > ultSaliente));
+      const esperaMinutos = sinResponder
+        ? Math.max(0, Math.floor((ahora - new Date(r.ultima_entrante_at).getTime()) / 60000))
+        : 0;
+      return {
+        ...r,
+        ultimo_cuerpo: ult ? String(ult.cuerpo || '').slice(0, 140) : '',
+        ultimo_direccion: ult?.direccion || '',
+        sin_responder: sinResponder,
+        espera_minutos: esperaMinutos,
+      };
+    });
+  }
+
+  listarConversaciones({ canal = null, estado = null, sin_responder = 0, contacto_id = null, q = '', search = '' } = {}) {
+    const qb = this.conversacionRepo.query('cv')
+      .select('cv.*', "COALESCE(c.nombre, '') as contacto_nombre", "COALESCE(o.titulo, '') as oportunidad_titulo")
+      .leftJoin('contactos', 'c', 'c.id', 'cv.contacto_id')
+      .leftJoin('crm_oportunidades', 'o', 'o.id', 'cv.oportunidad_id')
+      .orderBy('cv.ultimo_mensaje_at', 'DESC')
+      .orderBy('cv.id', 'DESC');
+    if (canal) qb.where('cv.canal', canal);
+    if (estado) qb.where('cv.estado', estado);
+    if (contacto_id) qb.where('cv.contacto_id', Number(contacto_id));
+    let out = this._enriquecerConversaciones(qb.all());
+    const term = String(q || search || '').trim().toLowerCase();
+    if (term) {
+      out = out.filter((r) => `${r.contacto_nombre || ''} ${r.identificador_externo || ''} ${r.ultimo_cuerpo || ''} ${r.oportunidad_titulo || ''}`.toLowerCase().includes(term));
+    }
+    const soloSinResponder = sin_responder === 1 || sin_responder === '1' || sin_responder === true;
+    if (soloSinResponder) {
+      out = out.filter((r) => r.sin_responder);
+      out.sort((a, b) => b.espera_minutos - a.espera_minutos);
+    }
+    return out;
+  }
+
+  listarMensajes(conversacionId) {
+    const conversacion = this.conversacionRepo.findById(Number(conversacionId));
+    if (!conversacion) return null;
+    const mensajes = this.mensajeRepo.query()
+      .where('conversacion_id', Number(conversacionId))
+      .orderBy('id', 'ASC')
+      .all();
+    return { conversacion, mensajes };
+  }
+
+  metricasFrt({ desde = null, hasta = null, canal = null, sla_minutos = 60 } = {}) {
+    const sla = Math.max(1, Number(sla_minutos) || 60);
+    const desdeTxt = desde ? String(desde).slice(0, 10) : '';
+    const hastaTxt = hasta ? String(hasta).slice(0, 10) : '';
+    const enRango = (ts) => {
+      if (!ts) return false;
+      const dia = String(ts).slice(0, 10);
+      return (!desdeTxt || dia >= desdeTxt) && (!hastaTxt || dia <= hastaTxt);
+    };
+    let convs = this.conversacionRepo.query().orderBy('id', 'ASC').all();
+    if (canal) convs = convs.filter((c) => c.canal === canal);
+    const base = convs.filter((c) => c.ultima_entrante_at && enRango(c.ultima_entrante_at));
+    const enriquecidas = this._enriquecerConversaciones(base);
+
+    const msgs = this.mensajeRepo.query().orderBy('id', 'ASC').all();
+    const primeraEntrantePorConv = new Map();
+    for (const m of msgs) {
+      if (m.direccion !== 'entrante') continue;
+      if (!primeraEntrantePorConv.has(m.conversacion_id)) {
+        primeraEntrantePorConv.set(m.conversacion_id, String(m.sent_at || m.created_at || ''));
+      }
+    }
+    const frtDe = (conv) => {
+      if (!conv.primera_respuesta_at) return null;
+      const desdeTs = new Date(primeraEntrantePorConv.get(conv.id) || conv.ultima_entrante_at).getTime();
+      const hastaTs = new Date(conv.primera_respuesta_at).getTime();
+      if (!Number.isFinite(desdeTs) || !Number.isFinite(hastaTs)) return null;
+      return Math.max(0, Math.round(((hastaTs - desdeTs) / 60000) * 100) / 100);
+    };
+
+    const frts = enriquecidas.map(frtDe).filter((v) => v !== null);
+    const promedio = frts.length ? Math.round((frts.reduce((a, b) => a + b, 0) / frts.length) * 100) / 100 : 0;
+    const ordenadas = [...frts].sort((a, b) => a - b);
+    const mediana = ordenadas.length
+      ? (ordenadas.length % 2
+        ? ordenadas[Math.floor(ordenadas.length / 2)]
+        : Math.round(((ordenadas[ordenadas.length / 2 - 1] + ordenadas[ordenadas.length / 2]) / 2) * 100) / 100)
+      : 0;
+    const dentroSla = frts.filter((v) => v <= sla).length;
+
+    const porCanalMap = new Map();
+    for (const conv of enriquecidas) {
+      const key = conv.canal || 'sin_canal';
+      if (!porCanalMap.has(key)) porCanalMap.set(key, { canal: key, conversaciones: 0, sin_responder: 0, frts: [] });
+      const grupo = porCanalMap.get(key);
+      grupo.conversaciones += 1;
+      if (conv.sin_responder) grupo.sin_responder += 1;
+      const f = frtDe(conv);
+      if (f !== null) grupo.frts.push(f);
+    }
+    const por_canal = Array.from(porCanalMap.values()).map((g) => ({
+      canal: g.canal,
+      conversaciones: g.conversaciones,
+      sin_responder: g.sin_responder,
+      frt_promedio_min: g.frts.length ? Math.round((g.frts.reduce((a, b) => a + b, 0) / g.frts.length) * 100) / 100 : 0,
+    })).sort((a, b) => b.conversaciones - a.conversaciones);
+
+    return {
+      total_conversaciones: base.length,
+      abiertas: convs.filter((c) => c.estado === 'abierta').length,
+      sin_responder: enriquecidas.filter((c) => c.sin_responder).length,
+      frt_promedio_min: promedio,
+      frt_mediana_min: mediana,
+      dentro_sla_pct: frts.length ? Math.round((dentroSla / frts.length) * 1000) / 10 : 100,
+      sla_minutos: sla,
+      por_canal,
+    };
+  }
 }
 
 export const defaultCrmConversacionesService = new CrmConversacionesService();

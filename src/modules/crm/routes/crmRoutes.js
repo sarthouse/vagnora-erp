@@ -3,12 +3,14 @@ import { requirePasswordConfirmation } from '../../../middlewares/security.js';
 import { defaultCrmPipelineService } from '../services/crmPipelineService.js';
 import { defaultCrmComunicacionesService } from '../services/crmComunicacionesService.js';
 import { defaultCrmAnalyticsService } from '../services/crmAnalyticsService.js';
+import { defaultCrmConversacionesService } from '../services/crmConversacionesService.js';
 import { defaultComisionService } from '../../ventas/services/comisionService.js';
 
 const pipe = defaultCrmPipelineService;
 const comm = defaultCrmComunicacionesService;
 const ana = defaultCrmAnalyticsService;
 const com = defaultComisionService;
+const conv = defaultCrmConversacionesService;
 const numOrNull = (v) => (v ? Number(v) : null);
 
 const router = createRouter();
@@ -52,6 +54,21 @@ router.post('/api/crm/outbox/encolar', ({ body, user }) => comm.encolarMensaje(b
 router.post('/api/crm/outbox/despachar', ({ body, user }) => comm.despacharPendientes({ limit: body.limit || 20 }, user), { status: 200 });
 router.post('/api/crm/outbox/:id/reintentar', ({ params, user }) => comm.reintentarOutbox(Number(params.id), user), { status: 200 });
 
+router.get('/api/crm/conversaciones', ({ query }) => conv.listarConversaciones({
+  canal: query.get('canal') || null,
+  estado: query.get('estado') || null,
+  sin_responder: query.get('sin_responder') === '1' ? 1 : 0,
+  contacto_id: numOrNull(query.get('contacto_id')),
+  q: query.get('q') || query.get('search') || '',
+}));
+router.get('/api/crm/conversaciones/:id/mensajes', ({ params }) => orNotFound(conv.listarMensajes(Number(params.id)), 'Conversación no encontrada'));
+router.post('/api/crm/conversaciones/:id/responder', ({ params, body, user }) => comm.responderConversacion(Number(params.id), body?.cuerpo, user), { status: 200 });
+router.get('/api/crm/analytics/frt', ({ query }) => conv.metricasFrt({
+  desde: query.get('desde') || null,
+  hasta: query.get('hasta') || null,
+  canal: query.get('canal') || null,
+  sla_minutos: query.get('sla_minutos') ? Number(query.get('sla_minutos')) : 60,
+}));
 router.get('/api/crm/analytics', ({ query }) => ana.getAnalyticsSummary({ desde: query.get('desde') || null, hasta: query.get('hasta') || null }));
 router.post('/api/crm/analytics/reactivacion', ({ body, user }) => ana.encolarCampanaReactivacion(body, user), { status: 200 });
 router.post('/api/crm/vincular-contacto', ({ body, user }) => com.vincularOCrearContacto(body, user), { status: 200 });

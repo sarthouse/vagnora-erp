@@ -1,7 +1,7 @@
 import { api, toast } from '../../../lib/api.js';
 import { CANALES_COMUNICACION } from '../../../lib/ssotConstants.js';
 import { esc, fmtMoney } from '../../../lib/format.js';
-import { mountPageView, renderDataTable, showFormModal } from '../../../lib/engine/index.js';
+import { mountPageView, renderDataTable, renderGroupedBarsChart, showFormModal } from '../../../lib/engine/index.js';
 
 export async function renderCrmAnalyticsView() {
   const root = document.getElementById('app-view');
@@ -20,6 +20,8 @@ export async function renderCrmAnalyticsView() {
       resumen_rfm: {},
       comunicaciones: { waitlist_pendientes: 0, waitlist_notificados: 0, outbox_total: 0 },
     }));
+
+    const frt = await api(`/api/crm/analytics/frt?${qs.toString()}`).catch(() => null);
 
     const rfmRows = segmentoFilter
       ? (data.rfm || []).filter((r) => r.segmento === segmentoFilter)
@@ -88,6 +90,21 @@ export async function renderCrmAnalyticsView() {
           </div>
         </div>
 
+        <div class="card mb-md">
+          <div class="card-header">
+            <h2>Tiempos de primera respuesta</h2>
+            <a href="/crm/bandeja" data-link class="btn btn-sm">Ir a la bandeja</a>
+          </div>
+          <div class="crm-frt-stats muted">
+            Sin responder: <strong>${frt?.sin_responder ?? 0}</strong> ·
+            FRT promedio: <strong>${frt?.frt_promedio_min ?? 0} min</strong> ·
+            Mediana: <strong>${frt?.frt_mediana_min ?? 0} min</strong> ·
+            Dentro de SLA (${frt?.sla_minutos ?? 60} min): <strong>${frt?.dentro_sla_pct ?? 100}%</strong>
+          </div>
+          <div id="crm-frt-chart"></div>
+          <div id="crm-frt-table"></div>
+        </div>
+
         <div class="grid-2 mb-md">
           <div class="card">
             <div class="card-header"><h2>Ventas Confirmadas por Canal</h2></div>
@@ -119,6 +136,28 @@ export async function renderCrmAnalyticsView() {
         root.querySelector('#crm-an-seg')?.addEventListener('change', (ev) => {
           segmentoFilter = ev.target.value || '';
           draw();
+        });
+
+        renderGroupedBarsChart(root.querySelector('#crm-frt-chart'), {
+          bare: true,
+          title: 'Volumen y sin responder por canal',
+          series: [
+            { key: 'conversaciones', label: 'Conversaciones', color: 'var(--chart-1)' },
+            { key: 'sin_responder', label: 'Sin responder', color: 'var(--chart-2)' },
+          ],
+          groups: (frt?.por_canal || []).map((r) => ({ label: r.canal, values: [r.conversaciones || 0, r.sin_responder || 0] })),
+          emptyText: 'Sin conversaciones en el período.',
+        });
+
+        renderDataTable(root.querySelector('#crm-frt-table'), {
+          rows: frt?.por_canal || [],
+          emptyText: 'Sin conversaciones en el período.',
+          columns: [
+            { label: 'Canal', render: (r) => `<code>${esc(r.canal)}</code>` },
+            { label: 'Conversaciones', align: 'right', render: (r) => String(r.conversaciones) },
+            { label: 'Sin responder', align: 'right', render: (r) => String(r.sin_responder) },
+            { label: 'FRT promedio (min)', align: 'right', render: (r) => String(r.frt_promedio_min ?? 0) },
+          ],
         });
 
         renderDataTable(root.querySelector('#crm-an-canales'), {

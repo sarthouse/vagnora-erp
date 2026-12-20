@@ -85,6 +85,7 @@ export const NAV_GROUPS = [
     items: [
       { href: '/crm/pipeline', label: 'Pipeline CRM', perm: 'ventas.ver' },
       { href: '/crm/analiticas', label: 'Analíticas CRM', perm: 'ventas.ver' },
+      { href: '/crm/bandeja', label: 'Bandeja de consultas', perm: 'ventas.ver' },
     ],
   },
   {

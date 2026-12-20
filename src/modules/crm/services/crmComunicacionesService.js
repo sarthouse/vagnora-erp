@@ -312,6 +312,45 @@ export class CrmComunicacionesService {
     return { procesados: results.length, resultados: results };
   }
 
+  async responderConversacion(conversacionId, cuerpo, user = null) {
+    const conv = this.conversacionesService.conversacionRepo.findById(Number(conversacionId));
+    if (!conv) {
+      const err = new Error('Conversación no encontrada.');
+      err.status = 404;
+      throw err;
+    }
+    const texto = String(cuerpo || '').trim();
+    if (!texto) throw new Error('El mensaje de respuesta es obligatorio.');
+
+    if (conv.canal === CANALES_COMUNICACION.NOTA_INTERNA) {
+      const r = this.conversacionesService.registrarMensaje({
+        contacto_id: conv.contacto_id,
+        oportunidad_id: conv.oportunidad_id || null,
+        canal: conv.canal,
+        direccion: 'interno',
+        cuerpo: texto,
+        estado_envio: ESTADOS_OUTBOX_CRM.ACCEPTED,
+        identificador_externo: conv.identificador_externo || '',
+      }, user);
+      return { conversacion: r.conversacion, mensaje: r.mensaje, outbox: null };
+    }
+
+    const { outbox } = this.encolarMensaje({
+      contacto_id: conv.contacto_id,
+      oportunidad_id: conv.oportunidad_id || null,
+      evento: 'respuesta_manual',
+      canal: conv.canal,
+      mensaje: texto,
+      payload: { conversacion_id: conv.id, identificador_externo: conv.identificador_externo || '' },
+      transaccional: true,
+    }, user);
+    await this.despacharPendientes({ limit: 20 }, user).catch(() => {});
+    return {
+      outbox: this.outboxRepo.findById(outbox.id),
+      conversacion: this.conversacionesService.conversacionRepo.findById(conv.id),
+    };
+  }
+
   async reintentarOutbox(id, user = null) {
     const item = this.outboxRepo.findById(Number(id));
     if (!item) {
