@@ -315,6 +315,22 @@ export const TESORERIA_MODELS = {
     ],
   },
 
+  indices_economia: {
+    table: 'indices_economia',
+    audit: true,
+    defaultOrder: 'fecha DESC',
+    fields: {
+      serie: {
+        type: 'TEXT', notNull: true, required: true,
+        enum: ['ipim', 'ipc', 'uva', 'badlar'],
+      },
+      fecha: { type: 'TEXT', notNull: true, required: true },
+      valor: { type: 'REAL', notNull: true, min: 0 },
+    },
+    constraints: ['UNIQUE(empresa_id, serie, fecha)'],
+    indexes: [{ name: 'idx_indices_serie_fecha', columns: ['empresa_id', 'serie', 'fecha'] }],
+  },
+
   cotizaciones_moneda: {
     table: 'cotizaciones_moneda',
     fields: {

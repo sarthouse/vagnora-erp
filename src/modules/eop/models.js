@@ -8,6 +8,11 @@ export const EOP_MODELS = {
       orden_etapa_id: { type: 'INTEGER', references: 'orden_etapas(id)', onDelete: 'CASCADE' },
       taller_id: { type: 'INTEGER', references: 'contactos(id)', onDelete: 'SET NULL' },
       monto: { type: 'REAL', notNull: true, default: 0, min: 0 },
+      monto_uci: { type: 'REAL' },
+      monto_liberado: { type: 'REAL' },
+      indice_serie: { type: 'TEXT', notNull: true, default: '' },
+      indice_fecha_snapshot: { type: 'TEXT', default: '' },
+      indice_valor_snapshot: { type: 'REAL' },
       mora_devengada: { type: 'REAL', notNull: true, default: 0 },
       estado: {
         type: 'TEXT', notNull: true, default: 'Pendiente',

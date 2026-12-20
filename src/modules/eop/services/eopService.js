@@ -14,6 +14,7 @@ import {
   ESTADOS_COMUNICACION_OFICIAL,
 } from '../../../core/stateMachine.js';
 import { lazyLoader } from '../../../core/lazyLoader.js';
+import { defaultIndicesService } from '../../tesoreria/services/indicesService.js';
 
 // Import perezoso: el servicio de sellos vive en MRP y MRP importa este
 // servicio para las declaraciones del taller (ciclo eop <-> mrp).
@@ -55,6 +56,7 @@ export class EopService {
     this.contactoRepo = deps.contactoRepo || new BaseRepository({ model: MODELS.contactos });
     this.legalDocRepo = deps.legalDocRepo || new BaseRepository({ model: MODELS.legal_documentos });
     this.selloService = deps.selloService || null;
+    this.indicesService = deps.indicesService || defaultIndicesService;
   }
 
   moduloHabilitado() {
@@ -89,16 +91,28 @@ export class EopService {
     if (!orden) throw badRequest('La orden indicada no existe.', 404);
     const etapas = this.etapaRepo.query().where('orden_id', orden.id).orderBy('orden_num', 'ASC').all()
       .filter((e) => e.taller_id && round2(e.tarifa_unidad) > 0);
+    const serieIndexacion = (b.indexar === true || b.serie)
+      ? this.indicesService._assertSerie(b.serie || 'ipim')
+      : '';
+    const snapshotIndice = serieIndexacion
+      ? this.indicesService.cotizacionA(serieIndexacion, new Date().toISOString().slice(0, 10))
+      : null;
     const creados = [];
     for (const etapa of etapas) {
       const existente = this.hitoRepo.query().where('orden_etapa_id', etapa.id).get();
       if (existente) continue;
       const deposito = b.depositar !== false;
+      const montoNominal = round2(Number(etapa.tarifa_unidad) * Number(etapa.cantidad_objetivo || 0));
       const id = this.hitoRepo.create({
         orden_id: orden.id,
         orden_etapa_id: etapa.id,
         taller_id: Number(etapa.taller_id),
-        monto: round2(Number(etapa.tarifa_unidad) * Number(etapa.cantidad_objetivo || 0)),
+        monto: montoNominal,
+        monto_uci: snapshotIndice ? round2(montoNominal / snapshotIndice.valor) : null,
+        monto_liberado: null,
+        indice_serie: snapshotIndice ? snapshotIndice.serie : '',
+        indice_fecha_snapshot: snapshotIndice ? snapshotIndice.fecha : '',
+        indice_valor_snapshot: snapshotIndice ? snapshotIndice.valor : null,
         mora_devengada: 0,
         estado: deposito ? ESTADOS_HITO_ESCROW.DEPOSITADO : ESTADOS_HITO_ESCROW.PENDIENTE,
         silencio_positivo: 0,
@@ -125,7 +139,15 @@ export class EopService {
     return this.hitoRepo.findById(hito.id);
   }
 
-  async _generarPagoBorrador(hito, user = null) {
+  _montoLiberado(hito) {
+    if (hito.monto_uci !== null && hito.monto_uci !== undefined && hito.indice_serie) {
+      const vigente = this.indicesService.cotizacionA(hito.indice_serie, new Date().toISOString().slice(0, 10));
+      return round2(Number(hito.monto_uci) * vigente.valor);
+    }
+    return round2(hito.monto);
+  }
+
+  async _generarPagoBorrador(hito, user = null, montoOverride = null) {
     const { defaultPagosService } = await import('../../tesoreria/services/pagosService.js');
     const cuentaRepo = new BaseRepository({ model: MODELS.cuentas });
     const cuenta = cuentaRepo.query().where('activa', 1).orderBy('id', 'ASC').get();
@@ -137,7 +159,7 @@ export class EopService {
       categoria_gasto: 'Producción',
       concepto: `Hito escrow OP ${hito.orden_id} etapa ${hito.orden_etapa_id}`,
       observaciones: 'Generado desde el módulo e-OP al liberar el hito',
-      lineas: [{ cuenta_id: cuenta.id, metodo: 'Transferencia', monto: round2(hito.monto) }],
+      lineas: [{ cuenta_id: cuenta.id, metodo: 'Transferencia', monto: round2(montoOverride ?? hito.monto) }],
     }, user);
   }
 
@@ -148,15 +170,17 @@ export class EopService {
     if (hito.estado === ESTADOS_HITO_ESCROW.CANCELADO) throw badRequest('El hito está cancelado.');
     let pagoId = b.pago_id ? Number(b.pago_id) : (hito.pago_id ? Number(hito.pago_id) : null);
     let pagoGenerado = null;
-    if (!pagoId && b.generar_pago !== false && round2(hito.monto) > 0) {
+    const montoLiberado = this._montoLiberado(hito);
+    if (!pagoId && b.generar_pago !== false && montoLiberado > 0) {
       try {
-        pagoGenerado = await this._generarPagoBorrador(hito, user);
+        pagoGenerado = await this._generarPagoBorrador(hito, user, montoLiberado);
         pagoId = pagoGenerado?.id || pagoGenerado || null;
       } catch { pagoGenerado = null; }
     }
     this.hitoRepo.update(hito.id, {
       estado: ESTADOS_HITO_ESCROW.LIBERADO,
       liberado_en: new Date().toISOString(),
+      monto_liberado: montoLiberado,
       pago_id: pagoId,
     }, user);
     const actualizado = this.hitoRepo.findById(hito.id);
@@ -209,6 +233,7 @@ export class EopService {
           this.hitoRepo.update(hito.id, {
             estado: ESTADOS_HITO_ESCROW.LIBERADO,
             liberado_en: ahora.toISOString(),
+            monto_liberado: this._montoLiberado(hito),
             silencio_positivo: 1,
           });
           liberados += 1;

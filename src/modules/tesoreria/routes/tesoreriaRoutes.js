@@ -16,6 +16,7 @@ import { specCuentaCorriente } from '../print/cuentaCorrienteDeclarativo.js';
 import { getMargenConsolidado } from '../services/margenConsolidadoService.js';
 import { defaultConciliacionBancariaService } from '../services/conciliacionBancariaService.js';
 import { defaultPrestamoService } from '../services/prestamoService.js';
+import { defaultIndicesService } from '../services/indicesService.js';
 import { specCarpetaCredito } from '../print/carpetaCreditoDeclarativo.js';
 
 function rangoDesdeQuery(query) {
@@ -286,6 +287,12 @@ const router = createRouter()
 
   // --- PRESTAMOS Y CARPETA DE CREDITO ---
   .get('/api/tesoreria/bancos', () => defaultPrestamoService.listBancos())
+  .get('/api/tesoreria/indices', ({ query }) => defaultIndicesService.listIndices({
+    serie: query.get('serie') || undefined,
+    desde: query.get('desde') || undefined,
+    hasta: query.get('hasta') || undefined,
+  }))
+  .post('/api/tesoreria/indices', ({ body, user }) => defaultIndicesService.cargarIndice(body || {}, user), { status: 201 })
   .get('/api/tesoreria/prestamos', ({ query }) => defaultPrestamoService.listPrestamos({
     estado: query.get('estado') || undefined,
   }))

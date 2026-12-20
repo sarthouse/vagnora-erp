@@ -1,5 +1,5 @@
 import { api, toast } from '../../../lib/api.js';
-import { ESTADOS_HITO_ESCROW, ESTADOS_COMUNICACION_OFICIAL, ESTADOS_DILIGENCIA_ITEM } from '../../../lib/ssotConstants.js';
+import { ESTADOS_HITO_ESCROW, ESTADOS_COMUNICACION_OFICIAL, ESTADOS_DILIGENCIA_ITEM, TIPOS_INDICE_ECONOMIA } from '../../../lib/ssotConstants.js';
 import { cargarConFallback, esc, estadoBadge, fmtDate, fmtMoney, renderActionBtn } from '../../../lib/format.js';
 import { mountPageView, renderDataTable, showFormModal, showConfirmModal, createModal } from '../../../lib/engine/index.js';
 
@@ -48,7 +48,7 @@ export async function renderEopView() {
                 { label: 'Orden', render: (h) => esc(h.orden_codigo || `#${h.orden_id}`) },
                 { label: 'Etapa', render: (h) => esc(h.etapa_nombre || '-') },
                 { label: 'Taller', render: (h) => esc(h.taller_nombre || '-') },
-                { label: 'Monto', align: 'right', render: (h) => fmtMoney(h.monto) },
+                { label: 'Monto', align: 'right', render: (h) => `${fmtMoney(h.monto)}${h.monto_uci ? `<div class="muted text-sm">${esc(String(h.monto_uci))} ${esc(h.indice_serie || '')} · liberado ${fmtMoney(h.monto_liberado || 0)}</div>` : ''}` },
                 { label: 'Vencimiento', render: (h) => fmtDate(h.fecha_vencimiento) },
                 { label: 'Estado', render: (h) => `${estadoBadge(h.estado)}${Number(h.silencio_positivo) === 1 ? ' <span class="badge badge-info">Silencio positivo</span>' : ''}` },
                 {
@@ -67,11 +67,13 @@ export async function renderEopView() {
                 submitLabel: 'Generar',
                 fields: [
                   { name: 'orden_id', label: 'ID de la orden *', type: 'number', required: true, min: '1' },
+                  { name: 'serie', label: 'Índice de actualización', type: 'select', value: TIPOS_INDICE_ECONOMIA.IPIM, options: Object.values(TIPOS_INDICE_ECONOMIA).map((s) => ({ value: s, label: s.toUpperCase() })) },
+                  { name: 'indexar', label: 'Indexar los montos (snapshot UCI al generar)', type: 'checkbox', value: true },
                 ],
               });
               if (!vals?.orden_id) return;
               try {
-                const creados = await api(`/api/eop/ordenes/${Number(vals.orden_id)}/hitos/generar`, { method: 'POST', body: { depositar: true } });
+                const creados = await api(`/api/eop/ordenes/${Number(vals.orden_id)}/hitos/generar`, { method: 'POST', body: { depositar: true, serie: vals.serie || undefined, indexar: vals.indexar === true } });
                 toast(`Hitos generados: ${(creados || []).length}`);
                 await draw();
               } catch (err) { toast(err.message, true); }

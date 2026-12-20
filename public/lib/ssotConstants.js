@@ -816,6 +816,13 @@ export const ENTIDADES_SELLABLES = Object.freeze({
   COMUNICACION_OFICIAL: 'comunicacion_oficial',
 });
 
+export const TIPOS_INDICE_ECONOMIA = Object.freeze({
+  IPIM: 'ipim',
+  IPC: 'ipc',
+  UVA: 'uva',
+  BADLAR: 'badlar',
+});
+
 export const ESTADOS_DILIGENCIA = Object.freeze({
   VIGENTE: 'Vigente',
   VENCIDO: 'Vencido',
