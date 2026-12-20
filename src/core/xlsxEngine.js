@@ -362,45 +362,237 @@ function zipStoredBuffer(entries) {
   return Buffer.concat([...chunks, cd, eocd]);
 }
 
+const FORMULA_FN_EN = {
+  SUMA: 'SUM', PROMEDIO: 'AVERAGE', AVG: 'AVERAGE', MIN: 'MIN', MAX: 'MAX',
+  CONTAR: 'COUNT', 'CONTAR.SI': 'COUNTIF', 'SUMAR.SI': 'SUMIF', SI: 'IF',
+  'SI.ERROR': 'IFERROR', Y: 'AND', O: 'OR', NO: 'NOT', REDONDEAR: 'ROUND',
+  ABS: 'ABS', RAIZ: 'SQRT', POTENCIA: 'POWER', ENTERO: 'INT', RESIDUO: 'MOD',
+  CONCATENAR: 'CONCATENATE', MAYUSC: 'UPPER', MINUSC: 'LOWER', LARGO: 'LEN',
+  HOY: 'TODAY', AHORA: 'NOW', TRANSPONER: 'TRANSPOSE',
+};
+
 /**
- * Escribe filas como XLSX de una sola hoja (sin compresión).
- * Celdas numéricas como número; el resto como texto inline.
+ * Traduce una formula en espanol al ingles para OOXML: quita el `=` inicial,
+ * reemplaza nombres de funcion solo ante `(` y convierte `;` en `,` como
+ * separador de argumentos, siempre fuera de las cadenas entre comillas.
+ */
+export function translateFormulaToEn(raw = '', { rowOffset = 0 } = {}) {
+  let str = String(raw || '');
+  if (str.startsWith('=')) str = str.slice(1);
+  let out = '';
+  let i = 0;
+  let inStr = false;
+  while (i < str.length) {
+    const ch = str[i];
+    if (inStr) {
+      out += ch;
+      if (ch === '"') {
+        if (str[i + 1] === '"') { out += '"'; i += 2; continue; }
+        inStr = false;
+      }
+      i += 1;
+      continue;
+    }
+    if (ch === '"') { inStr = true; out += ch; i += 1; continue; }
+    if (ch === ';') { out += ','; i += 1; continue; }
+    const refM = rowOffset ? /^(\$?)([A-Za-z]{1,3})(\$?)(\d+)/.exec(str.slice(i)) : null;
+    if (refM && !/[A-Za-z0-9_.(]/.test(str[i + refM[0].length] || '')) {
+      out += `${refM[1]}${refM[2].toUpperCase()}${refM[3]}${Number(refM[4]) + rowOffset}`;
+      i += refM[0].length;
+      continue;
+    }
+    const m = /^[A-Za-z_][A-Za-z0-9_.]*/.exec(str.slice(i));
+    if (m) {
+      const name = m[0];
+      out += str[i + name.length] === '(' ? (FORMULA_FN_EN[name.toUpperCase()] || name) : name;
+      i += name.length;
+      continue;
+    }
+    out += ch;
+    i += 1;
+  }
+  return out;
+}
+
+function sanitizarNombreHoja(nombre, usados, fallback = 'Datos') {
+  let base = String(nombre || '').replace(/[\\/?*\[\]:]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 31) || fallback;
+  if (!usados.has(base.toLowerCase())) { usados.add(base.toLowerCase()); return base; }
+  for (let n = 2; n < 1000; n++) {
+    const sufijo = ` (${n})`;
+    const candidato = `${base.slice(0, 31 - sufijo.length)}${sufijo}`;
+    if (!usados.has(candidato.toLowerCase())) { usados.add(candidato.toLowerCase()); return candidato; }
+  }
+  return base;
+}
+
+const COLORES_NOMBRADOS_XLSX = { yellow: '#FEF9C3', green: '#DCFCE7', blue: '#DBEAFE', red: '#FEE2E2' };
+function colorArgb(v) {
+  if (!v) return null;
+  let raw = String(v).trim();
+  if (COLORES_NOMBRADOS_XLSX[raw.toLowerCase()]) raw = COLORES_NOMBRADOS_XLSX[raw.toLowerCase()];
+  const hex = /^#?([0-9a-f]{6})$/i.exec(raw)?.[1] || /^#?([0-9a-f]{3})$/i.exec(raw)?.[1]?.split('').map(c => c + c).join('');
+  return hex ? `FF${hex.toUpperCase()}` : null;
+}
+
+const ERROR_XLSX_MAP = { '#DIV/0!': '#DIV/0!', '#CICLO!': '#REF!', '#ERROR!': '#VALUE!', '#DESBORDAMIENTO!': '#SPILL!' };
+
+/**
+ * Escribe filas como XLSX (sin compresion). Modo clasico: filas planas como
+ * texto inline/numeros. Modo rico (solapas con `columnas`): primera fila =
+ * encabezados, resto = datos, con estilos deduplicados, freeze panes y
+ * celdas formula (`<f>`) con valor cacheado opcional por coordenada A1 de datos.
  * @param {Array<Array<string|number>>} rows
- * @param {{ sheetName?: string }} [opts]
+ * @param {{ sheetName?: string, sheets?: Array<object> }} [opts]
  * @returns {Buffer}
  */
 export function writeXlsxBuffer(rows = [], { sheetName = 'Datos', sheets = null } = {}) {
-  const hojas = (Array.isArray(sheets) && sheets.length)
-    ? sheets.map(s => ({ nombre: String(s.name || s.sheetName || 'Datos').replace(/[\[\]:*?/\\]/g, ' ').trim().slice(0, 31) || 'Datos', rows: s.rows || [] }))
-    : [{ nombre: String(sheetName || 'Datos').replace(/[\[\]:*?/\\]/g, ' ').trim().slice(0, 31) || 'Datos', rows }];
-  const sheetXmlDe = (filas) => {
-    const sheetRows = filas.map((row, ri) => {
-      const cells = [];
-      (row || []).forEach((val, ci) => {
-        if (val === null || val === undefined || val === '') return;
-        const ref = `${colIndexToLetters(ci)}${ri + 1}`;
-        if (typeof val === 'number' && Number.isFinite(val)) {
-          cells.push(`<c r="${ref}"><v>${val}</v></c>`);
-        } else {
-          cells.push(`<c r="${ref}" t="inlineStr"><is><t xml:space="preserve">${escapeXml(String(val))}</t></is></c>`);
-        }
-      });
-      return `<row r="${ri + 1}">${cells.join('')}</row>`;
-    }).join('');
-    return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData>${sheetRows}</sheetData></worksheet>`;
+  const usados = new Set();
+  const hojasRaw = (Array.isArray(sheets) && sheets.length) ? sheets : [{ name: sheetName, rows }];
+  const hojas = hojasRaw.map((sh, idx) => {
+    const esRica = Array.isArray(sh?.columnas) || Array.isArray(sh?.filas) || (sh?.estilos && typeof sh.estilos === 'object');
+    return {
+      nombre: sanitizarNombreHoja(sh?.nombre || sh?.name || sh?.sheetName || (esRica ? `Hoja ${idx + 1}` : 'Datos'), usados, esRica ? `Hoja ${idx + 1}` : 'Datos'),
+      esRica,
+      columnas: esRica && Array.isArray(sh.columnas) ? sh.columnas : null,
+      filas: esRica ? (Array.isArray(sh.filas) ? sh.filas : []) : (Array.isArray(sh.rows) ? sh.rows : []),
+      estilos: esRica && sh.estilos && typeof sh.estilos === 'object' ? sh.estilos : {},
+      freezeRows: Math.max(0, Math.min(10, Number(sh?.freezeRows) || 0)),
+      freezeCols: Math.max(0, Math.min(6, Number(sh?.freezeCols) || 0)),
+      cachedValues: esRica && sh.cachedValues && typeof sh.cachedValues === 'object' ? sh.cachedValues : null,
+    };
+  });
+
+  // Registro de estilos deduplicado (fonts/fills/borders/numFmts/cellXfs).
+  const fonts = [{ bold: false, italic: false, color: null }];
+  const fontPorClave = new Map([['0|0|', 0]]);
+  const fills = [null, null];
+  const fillPorClave = new Map([['none', 0], ['gray125', 1]]);
+  const borders = [{ color: null, width: 0 }];
+  const bordePorClave = new Map([['|0', 0]]);
+  const numFmtPorCodigo = new Map();
+  let proxNumFmtId = 164;
+  const cellXfs = [{ fontId: 0, fillId: 0, borderId: 0, numFmtId: 0, align: null }];
+  const xfPorClave = new Map([['0|0|0|0|', 0]]);
+
+  const fmtIdPara = (st) => {
+    const fmt = String(st?.fmt || '');
+    const custom = fmt === 'custom' ? String(st.customFmt || '').replaceAll('{v}', '0.00') : '';
+    const fijo = {
+      number: '#,##0.00',
+      currency: '"$"#,##0.00',
+      accounting: '_("$"* #,##0.00_);_("$"* (#,##0.00);_("$"* "-"??_);_(@_)',
+      percent: '0.00%',
+      units: custom || '#,##0.00',
+      date: 'dd/mm/yyyy',
+    }[fmt];
+    const code = fmt === 'custom' ? (custom || 'General') : fijo;
+    if (!code) return 0;
+    if (!numFmtPorCodigo.has(code)) numFmtPorCodigo.set(code, proxNumFmtId++);
+    return numFmtPorCodigo.get(code);
   };
-  const overrides = hojas.map((_, i) => `<Override PartName="/xl/worksheets/sheet${i + 1}.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>`).join('');
+
+  const xfParaEstilo = (st) => {
+    if (!st || typeof st !== 'object') return 0;
+    const colorFont = colorArgb(st.fgHex || st.fg);
+    const fontClave = `${st.bold ? 1 : 0}|${st.italic ? 1 : 0}|${colorFont || ''}`;
+    if (!fontPorClave.has(fontClave)) { fontPorClave.set(fontClave, fonts.length); fonts.push({ bold: !!st.bold, italic: !!st.italic, color: colorFont }); }
+    const fontId = fontPorClave.get(fontClave);
+
+    const fillArgb = colorArgb(st.bgHex || st.bg);
+    const fillClave = fillArgb || 'none';
+    if (!fillPorClave.has(fillClave)) { fillPorClave.set(fillClave, fills.length); fills.push(fillArgb); }
+    const fillId = fillPorClave.get(fillClave);
+
+    const bordeAncho = Math.max(0, Number(st.bordeAncho) || 0);
+    const bordeColor = bordeAncho > 0 ? colorArgb(st.bordeColor) : null;
+    const bordeClave = `${bordeColor || ''}|${bordeAncho}`;
+    if (!bordePorClave.has(bordeClave)) { bordePorClave.set(bordeClave, borders.length); borders.push({ color: bordeColor, width: bordeAncho }); }
+    const borderId = bordePorClave.get(bordeClave);
+
+    const numFmtId = fmtIdPara(st);
+    const align = ['left', 'center', 'right'].includes(st.align) ? st.align : null;
+    const xfClave = `${fontId}|${fillId}|${borderId}|${numFmtId}|${align || ''}`;
+    if (!xfPorClave.has(xfClave)) { xfPorClave.set(xfClave, cellXfs.length); cellXfs.push({ fontId, fillId, borderId, numFmtId, align }); }
+    return xfPorClave.get(xfClave);
+  };
+
+  const celdaXml = (val, ref, styleIdx, cached, esRica) => {
+    const sAttr = styleIdx > 0 ? ` s="${styleIdx}"` : '';
+    if (esRica && typeof val === 'string' && val.startsWith('=')) {
+      let tAttr = '';
+      let vXml = '';
+      if (cached !== undefined && cached !== null && cached !== '') {
+        if (typeof cached === 'number' && Number.isFinite(cached)) vXml = `<v>${cached}</v>`;
+        else if (typeof cached === 'boolean') { tAttr = ' t="b"'; vXml = `<v>${cached ? 1 : 0}</v>`; }
+        else if (typeof cached === 'string' && cached.startsWith('#')) { tAttr = ' t="e"'; vXml = `<v>${ERROR_XLSX_MAP[cached] || '#VALUE!'}</v>`; }
+        else { tAttr = ' t="str"'; vXml = `<v>${escapeXml(String(cached))}</v>`; }
+      }
+      return `<c r="${ref}"${sAttr}${tAttr}><f>${escapeXml(translateFormulaToEn(val, { rowOffset: esRica ? 1 : 0 }))}</f>${vXml}</c>`;
+    }
+    if (typeof val === 'boolean') return `<c r="${ref}"${sAttr} t="b"><v>${val ? 1 : 0}</v></c>`;
+    if (typeof val === 'number' && Number.isFinite(val)) return `<c r="${ref}"${sAttr}><v>${val}</v></c>`;
+    if (val === null || val === undefined || val === '') {
+      return styleIdx > 0 ? `<c r="${ref}"${sAttr}/>` : '';
+    }
+    return `<c r="${ref}"${sAttr} t="inlineStr"><is><t xml:space="preserve">${escapeXml(String(val))}</t></is></c>`;
+  };
+
+  const paneXml = (h) => {
+    if (!h.esRica || (!h.freezeRows && !h.freezeCols)) return '';
+    const ySplit = h.freezeRows + 1;
+    const topLeft = `${colIndexToLetters(h.freezeCols)}${ySplit + 1}`;
+    const activePane = h.freezeCols > 0 ? 'bottomRight' : 'bottomLeft';
+    const attrs = [
+      h.freezeCols > 0 ? `xSplit="${h.freezeCols}"` : '',
+      `ySplit="${ySplit}"`,
+      `topLeftCell="${topLeft}"`,
+      `activePane="${activePane}"`,
+      'state="frozen"',
+    ].filter(Boolean).join(' ');
+    return `<sheetViews><sheetView workbookViewId="0"><pane ${attrs}/><selection pane="${activePane}" activeCell="${topLeft}" sqref="${topLeft}"/></sheetView></sheetViews>`;
+  };
+
+  const sheetXmlDe = (h) => {
+    const rowXml = (excelRow, valores, conEstilos) => {
+      const cells = [];
+      (valores || []).forEach((val, ci) => {
+        const dataRow = excelRow - (h.esRica ? 1 : 0);
+        const coordDatos = `${colIndexToLetters(ci)}${dataRow}`;
+        const styleIdx = conEstilos ? xfParaEstilo(h.estilos?.[coordDatos]) : 0;
+        if (!h.esRica && (val === null || val === undefined || val === '')) return;
+        cells.push(celdaXml(val, `${colIndexToLetters(ci)}${excelRow}`, styleIdx, h.cachedValues?.[coordDatos], h.esRica));
+      });
+      return `<row r="${excelRow}">${cells.join('')}</row>`;
+    };
+    let rowsXml = '';
+    if (h.esRica) {
+      rowsXml += rowXml(1, (h.columnas || []).map(c => String(c?.nombre || '')), false);
+      h.filas.forEach((fila, di) => { rowsXml += rowXml(di + 2, fila || [], true); });
+    } else {
+      h.filas.forEach((fila, ri) => { rowsXml += rowXml(ri + 1, fila || [], false); });
+    }
+    return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">${paneXml(h)}<sheetData>${rowsXml}</sheetData></worksheet>`;
+  };
+
+  const sheetXmls = hojas.map(sheetXmlDe);
+  const hayEstilos = cellXfs.length > 1;
+
+  const stylesXml = hayEstilos ? `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">${numFmtPorCodigo.size ? `<numFmts count="${numFmtPorCodigo.size}">${Array.from(numFmtPorCodigo.entries()).map(([code, id]) => `<numFmt numFmtId="${id}" formatCode="${escapeXml(code)}"/>`).join('')}</numFmts>` : ''}<fonts count="${fonts.length}">${fonts.map(f => `<font>${f.bold ? '<b/>' : ''}${f.italic ? '<i/>' : ''}${f.color ? `<color rgb="${f.color}"/>` : '<color theme="1"/>'}<sz val="11"/><name val="Calibri"/><family val="2"/></font>`).join('')}</fonts><fills count="${fills.length}"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill>${fills.slice(2).map(argb => `<fill><patternFill patternType="solid"><fgColor rgb="${argb}"/><bgColor indexed="64"/></patternFill></fill>`).join('')}</fills><borders count="${borders.length}">${borders.map(b => { const estiloBorde = b.width >= 3 ? 'thick' : b.width === 2 ? 'medium' : 'thin'; const ladoXml = (style) => b.width > 0 ? `<${style} style="${estiloBorde}">${b.color ? `<color rgb="${b.color}"/>` : ''}</${style}>` : `<${style}/>`; return `<border>${ladoXml('left')}${ladoXml('right')}${ladoXml('top')}${ladoXml('bottom')}<diagonal/></border>`; }).join('')}</borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="${cellXfs.length}">${cellXfs.map((xf, i) => i === 0 ? '<xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>' : `<xf numFmtId="${xf.numFmtId}" fontId="${xf.fontId}" fillId="${xf.fillId}" borderId="${xf.borderId}" xfId="0" applyNumberFormat="1" applyFont="1" applyFill="1" applyBorder="1"${xf.align ? ` applyAlignment="1"` : ''}>${xf.align ? `<alignment horizontal="${xf.align}"/>` : ''}</xf>`).join('')}</cellXfs></styleSheet>` : null;
+
+  const overrides = hojas.map((_, i) => `<Override PartName="/xl/worksheets/sheet${i + 1}.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>`).join('')
+    + (stylesXml ? '<Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>' : '');
   const contentTypes = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>${overrides}</Types>`;
   const rels = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>`;
-  const workbook = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets>${hojas.map((h, i) => `<sheet name="${escapeXml(h.nombre)}" sheetId="${i + 1}" r:id="rId${i + 1}"/>`).join('')}</sheets></workbook>`;
-  const workbookRels = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">${hojas.map((_, i) => `<Relationship Id="rId${i + 1}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet${i + 1}.xml"/>`).join('')}</Relationships>`;
+  const workbook = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets>${hojas.map((h, i) => `<sheet name="${escapeXml(h.nombre)}" sheetId="${i + 1}" r:id="rId${i + 1}"/>`).join('')}</sheets><calcPr fullCalcOnLoad="1"/></workbook>`;
+  const workbookRels = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">${hojas.map((_, i) => `<Relationship Id="rId${i + 1}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet${i + 1}.xml"/>`).join('')}${stylesXml ? `<Relationship Id="rId${hojas.length + 1}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/>` : ''}</Relationships>`;
 
   return zipStoredBuffer([
     ['[Content_Types].xml', contentTypes],
     ['_rels/.rels', rels],
     ['xl/workbook.xml', workbook],
     ['xl/_rels/workbook.xml.rels', workbookRels],
-    ...hojas.map((h, i) => [`xl/worksheets/sheet${i + 1}.xml`, sheetXmlDe(h.rows)]),
+    ...(stylesXml ? [['xl/styles.xml', stylesXml]] : []),
+    ...sheetXmls.map((xml, i) => [`xl/worksheets/sheet${i + 1}.xml`, xml]),
   ]);
 }
 

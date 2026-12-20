@@ -1,4 +1,4 @@
-import { api, toast } from '../../../lib/api.js';
+import { api, apiBlob, toast } from '../../../lib/api.js';
 import { esc, renderActionBtn } from '../../../lib/format.js';
 import { openPdfFromGetEndpoint } from '../../../lib/printClient.js';
 import { mountDetailView, mountRichEditor, mountGoogleSheet, renderDataTable, showConfirmModal } from '../../../lib/engine/index.js';
@@ -458,6 +458,28 @@ export async function renderWorkspaceDetalleView(container, tipo, idParam) {
               indexToColLetters,
               supportedFunctions: SUPPORTED_FUNCTIONS,
               functionCatalog: FUNCTION_CATALOG,
+              onExportXlsx: async ({ cachedValues }) => {
+                if (!idParam || idParam === 'nuevo') {
+                  toast('Guardá la hoja primero para exportar el XLSX.', true);
+                  return;
+                }
+                try {
+                  const blob = await apiBlob(`/api/proyectos/hojas/${idParam}/export-xlsx`, {
+                    method: 'POST',
+                    body: { cachedValues },
+                  });
+                  const url = URL.createObjectURL(blob);
+                  const a = document.createElement('a');
+                  a.href = url;
+                  a.download = `${String(item?.nombre || 'hoja').replace(/[^a-zA-Z0-9_.-]+/g, '_') || 'hoja'}.xlsx`;
+                  document.body.appendChild(a);
+                  a.click();
+                  a.remove();
+                  setTimeout(() => URL.revokeObjectURL(url), 1000);
+                } catch (err) {
+                  toast(err.message || 'No se pudo exportar el XLSX', true);
+                }
+              },
             });
           }
 

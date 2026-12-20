@@ -1,4 +1,4 @@
-import { createRouter, mountCrud, sendPdf, sendCsv, orNotFound, parsePaginationParams, parseCustomFieldFilters } from '../../../routes/http.js';
+import { createRouter, mountCrud, sendPdf, sendCsv, sendXlsx, orNotFound, parsePaginationParams, parseCustomFieldFilters } from '../../../routes/http.js';
 import { defaultTareaService } from '../services/tareaService.js';
 import { defaultProyectoService } from '../services/proyectoService.js';
 import { defaultTiempoService } from '../services/tiempoService.js';
@@ -134,6 +134,14 @@ pryRouter.post('/api/proyecto-hojas/importar-xlsx', ({ body, user }) => {
   return hojas.importarXlsx({ proyecto_id: body?.proyecto_id || null, buffer: Buffer.from(b64, 'base64') }, user);
 }, { status: 201, maxBytes: 25e6 });
 pryRouter.get('/api/proyecto-hojas/:id/csv', ({ params, res }) => sendCsv(res, orNotFound(hojas.exportCsv(Number(params.id)), 'Hoja no encontrada'), `hoja-${params.id}.csv`));
+pryRouter.get('/api/proyecto-hojas/:id/export-xlsx', ({ params, res }) => {
+  const out = orNotFound(hojas.exportXlsx(Number(params.id)), 'Hoja no encontrada');
+  sendXlsx(res, out.buffer, out.filename);
+});
+pryRouter.post('/api/proyecto-hojas/:id/export-xlsx', ({ params, res, body }) => {
+  const out = orNotFound(hojas.exportXlsx(Number(params.id), null, body?.cachedValues || null), 'Hoja no encontrada');
+  sendXlsx(res, out.buffer, out.filename);
+}, { status: 200 });
 mountCrud(pryRouter, '/api/proyecto-hojas', {
   list: (q) => hojas.listHojas({ proyecto_id: q.get('proyecto_id') || '' }),
   get: (id) => hojas.getHoja(id),

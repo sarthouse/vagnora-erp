@@ -214,3 +214,49 @@ test('Costos consolidados: como monotributista no hay gross-up de IVA en costo n
     function round2mono(n) { return Number(Number(n).toFixed(2)); }
   });
 });
+
+test('Hojas: exportXlsx multi-solapa con formulas cacheadas y round-trip por parseXlsxSolapas', async () => {
+  await withIsolatedDb(async () => {
+    const svc = new ProyectoHojaService();
+    const id = svc.createHoja({
+      nombre: 'Libro exportable',
+      solapas: [
+        {
+          nombre: 'Enero/2026',
+          columnas: [
+            { key: 'c1', nombre: 'Concepto', tipo: 'text' },
+            { key: 'c2', nombre: 'Importe', tipo: 'currency' },
+          ],
+          filas: [['Cuero', 1000], ['Suelas', '=SUMA(B2:B2)']],
+          estilos: { A2: { bold: true } },
+          freezeRows: 1,
+          freezeCols: 1,
+        },
+        {
+          nombre: 'Febrero',
+          columnas: [{ key: 'c1', nombre: 'Concepto', tipo: 'text' }],
+          filas: [['Gastos', 500]],
+          estilos: {},
+        },
+      ],
+    });
+
+    const out = svc.exportXlsx(id, null, { 0: { B2: 1000 } });
+    assert.ok(out.buffer.length > 300);
+    assert.equal(out.filename, 'Libro_exportable.xlsx');
+
+    const xmlTxt = out.buffer.toString('utf8');
+    assert.ok(xmlTxt.includes('<f>SUM(B3:B3)</f><v>1000</v>'));
+    assert.ok(xmlTxt.includes('<calcPr fullCalcOnLoad="1"/>'));
+
+    const parsed = svc.parseXlsxSolapas({ buffer: out.buffer });
+    assert.equal(parsed.solapas.length, 2);
+    assert.equal(parsed.solapas[0].columnas[0].nombre, 'Concepto');
+    assert.equal(parsed.solapas[0].columnas[1].nombre, 'Importe');
+    assert.deepEqual(parsed.solapas[0].filas[0], ['Cuero', 1000]);
+    assert.equal(parsed.solapas[1].filas[0][0], 'Gastos');
+
+    // Aislamiento por empresa: otra empresa no puede exportar la hoja.
+    assert.equal(svc.exportXlsx(id, 999999, null), null);
+  });
+});

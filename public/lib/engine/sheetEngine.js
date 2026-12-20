@@ -1228,6 +1228,7 @@ export function mountGoogleSheet(container, opts = {}) {
     supportedFunctions = [],
     functionCatalog = null,
     onChange = null,
+    onExportXlsx = null,
   } = opts;
 
   // Solapas (pestañas) del libro: cada una con sus columnas/filas/estilos.
@@ -1590,6 +1591,7 @@ export function mountGoogleSheet(container, opts = {}) {
             <button type="button" class="rich-tb-btn" data-gs-act="clear-fmt" title="Limpiar formato de selección" aria-label="Limpiar formato de selección">${ICONS.eraser}</button>
             <button type="button" class="rich-tb-btn" data-gs-act="export-png" title="Exportar selección como imagen PNG" aria-label="Exportar selección como imagen PNG">${ICONS.image}</button>
             <button type="button" class="rich-tb-btn" data-gs-act="export-pdf" title="Exportar selección a PDF" aria-label="Exportar selección a PDF">${ICONS.pdf}</button>
+            <button type="button" class="rich-tb-btn" data-gs-act="export-xlsx" title="Exportar libro XLSX" aria-label="Exportar libro XLSX">${ICONS.receive}</button>
           </div>
         </div>
 
@@ -2025,6 +2027,29 @@ export function mountGoogleSheet(container, opts = {}) {
             colLetters: indexToColLetters,
             formatVal: formatSheetCellValue,
           });
+          return;
+        } else if (act === 'export-xlsx') {
+          if (typeof onExportXlsx === 'function') {
+            const datos = getData();
+            const tabsLista = Array.isArray(datos.tabs) && datos.tabs.length
+              ? datos.tabs
+              : [{ nombre: opts.sheetName || 'Hoja 1', columnas: datos.columns, filas: datos.rows, estilos: datos.styles }];
+            const cachedValues = {};
+            if (typeof evaluateGrid === 'function') {
+              tabsLista.forEach((tab, ti) => {
+                const evaluada = evaluateGrid(tab.filas || []);
+                const mapa = {};
+                (tab.filas || []).forEach((row, r) => (row || []).forEach((raw, c) => {
+                  if (typeof raw === 'string' && raw.startsWith('=')) {
+                    const v = evaluada?.[r]?.[c];
+                    if (v !== undefined && v !== null && v !== '') mapa[`${indexToColLetters(c)}${r + 1}`] = v;
+                  }
+                }));
+                if (Object.keys(mapa).length) cachedValues[ti] = mapa;
+              });
+            }
+            onExportXlsx({ cachedValues, tabs: tabsLista });
+          }
           return;
         }
         notify();

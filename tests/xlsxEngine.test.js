@@ -72,3 +72,50 @@ test('importación: resolverFilasImportacion acepta XLSX en base64 igual que fil
   const objetos = filasToObjects([['a', 'b'], ['1', '2'], ['', '']]);
   assert.deepEqual(objetos, [{ a: '1', b: '2' }]);
 });
+
+test('xlsxEngine: translateFormulaToEn traduce funciones y separadores fuera de comillas', async () => {
+  const { translateFormulaToEn } = await import('../src/core/xlsxEngine.js');
+  assert.equal(translateFormulaToEn('=SUMA(A1;A2)'), 'SUM(A1,A2)');
+  assert.equal(translateFormulaToEn('=AVG(A1:A3)'), 'AVERAGE(A1:A3)');
+  assert.equal(translateFormulaToEn('=PROMEDIO(A1:A3)'), 'AVERAGE(A1:A3)');
+  assert.equal(translateFormulaToEn('=SI(A1>0;SUMAR.SI(B1:B9;">0";C1:C9);0)'), 'IF(A1>0,SUMIF(B1:B9,">0",C1:C9),0)');
+  assert.equal(translateFormulaToEn('=CONCATENAR("a;SUMA(",A1)'), 'CONCATENATE("a;SUMA(",A1)');
+  assert.equal(translateFormulaToEn('=CONTAR.SI(A:A;YA(A1))'), 'COUNTIF(A:A,YA(A1))');
+  assert.equal(translateFormulaToEn('SUMA(A1)'), 'SUM(A1)');
+});
+
+test('xlsxEngine: escritura rica con formulas, cacheados, estilos, freeze y nombres saneados', async () => {
+  const { writeXlsxBuffer, readXlsxSheetsFromBuffer } = await import('../src/core/xlsxEngine.js');
+  const buf = writeXlsxBuffer([], {
+    sheets: [
+      {
+        nombre: 'A/B:C*',
+        columnas: [{ nombre: 'Concepto' }, { nombre: 'Importe' }],
+        filas: [['Cuero', '=SUMA(A2:A2)'], ['Suelas', 250.5], ['Error', '=1/0'], ['Texto', '=MAYUSC(B2)'], ['Saludo', '=MAYUSC(A2)']],
+        estilos: { A2: { bold: true, bgHex: '#FEF9C3' } },
+        freezeRows: 1,
+        freezeCols: 1,
+        cachedValues: { B1: 5, B3: '#DIV/0!', B4: '#CICLO!', B5: 'HOLA' },
+      },
+      { nombre: 'A B C', filas: [['x']], columnas: [{ nombre: 'Col' }] },
+    ],
+  });
+  const xmlTxt = buf.toString('utf8');
+  assert.ok(xmlTxt.includes('<calcPr fullCalcOnLoad="1"/>'));
+  assert.ok(xmlTxt.includes('<f>SUM(A3:A3)</f><v>5</v>'), 'la referencia se corre una fila por el encabezado');
+  assert.ok(xmlTxt.includes('t="e"'));
+  assert.ok(xmlTxt.includes('#DIV/0!'));
+  assert.ok(xmlTxt.includes('#REF!'));
+  assert.ok(xmlTxt.includes('t="str"'));
+  assert.ok(xmlTxt.includes('<v>HOLA</v>'));
+  assert.ok(xmlTxt.includes('ySplit="2"'));
+  assert.ok(xmlTxt.includes('topLeftCell="B3"'));
+  assert.ok(xmlTxt.includes('name="A B C (2)"'), 'el segundo nombre saneado se deduplica con sufijo');
+
+  const sheets = readXlsxSheetsFromBuffer(buf);
+  const filas = sheets['A B C'];
+  assert.deepEqual(filas[0], ['Concepto', 'Importe']);
+  assert.equal(filas[1][0], 'Cuero');
+  assert.equal(filas[1][1], '5', 'el valor cacheado de la formula se lee de vuelta');
+  assert.equal(filas[2][1], '250.5');
+});

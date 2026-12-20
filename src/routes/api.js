@@ -31,7 +31,8 @@ function checkAclPolicy(pathname, isWrite, user) {
     }
   }
   if (!matchedRule) return null;
-  const reqPerm = isWrite ? matchedRule.write : matchedRule.read;
+  const esExportLectura = /(^|\/)export-[a-z0-9-]+$/.test(pathname);
+  const reqPerm = (isWrite && !esExportLectura) ? matchedRule.write : matchedRule.read;
   if (!reqPerm) return null;
   const perms = Array.isArray(reqPerm) ? reqPerm : [reqPerm];
   if (perms.some((p) => authSvc.hasPermission(user, p))) return null;

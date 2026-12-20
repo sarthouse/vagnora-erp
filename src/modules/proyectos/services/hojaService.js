@@ -1,6 +1,6 @@
 import { BaseRepository } from '../../../core/BaseRepository.js';
 import { MODELS } from '../../../db/models.js';
-import { readXlsxSheetsStyledFromBuffer } from '../../../core/xlsxEngine.js';
+import { readXlsxSheetsStyledFromBuffer, writeXlsxBuffer } from '../../../core/xlsxEngine.js';
 
 const TIPOS_COL = new Set(['text', 'number', 'currency', 'date', 'select', 'checkbox']);
 const toId = (v) => (v ? Number(v) : null);
@@ -262,6 +262,30 @@ export class ProyectoHojaService {
       creadas.push({ id, nombre: solapa.nombre, filas: solapa.filas.length });
     }
     return { created: creadas };
+  }
+
+  exportXlsx(id, empresaId = null, cachedValues = null) {
+    const hoja = this.getHoja(id);
+    if (!hoja) return null;
+    if (empresaId !== null && empresaId !== undefined && hoja.empresa_id !== null && hoja.empresa_id !== undefined
+      && Number(hoja.empresa_id) !== Number(empresaId)) return null;
+    const cachePorSolapa = (idx) => {
+      if (!cachedValues || typeof cachedValues !== 'object') return null;
+      const mapa = cachedValues[idx] ?? cachedValues[String(idx)];
+      return mapa && typeof mapa === 'object' ? mapa : null;
+    };
+    const sheets = (hoja.solapas || []).map((t, idx) => ({
+      nombre: t.nombre,
+      columnas: t.columnas,
+      filas: t.filas,
+      estilos: t.estilos,
+      freezeRows: t.freezeRows || 0,
+      freezeCols: t.freezeCols || 0,
+      cachedValues: cachePorSolapa(idx),
+    }));
+    const buffer = writeXlsxBuffer([], { sheets });
+    const base = String(hoja.nombre || `hoja-${id}`).replace(/[^a-zA-Z0-9_.-]+/g, '_').replace(/^_+|_+$/g, '') || `hoja-${id}`;
+    return { buffer, filename: `${base}.xlsx` };
   }
 
   exportCsv(id) {

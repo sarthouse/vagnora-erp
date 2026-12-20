@@ -130,6 +130,15 @@ export function sendPdf(res, pdfBuf, filename = 'documento.pdf') {
   res.end(pdfBuf);
 }
 
+export function sendXlsx(res, buffer, filename = 'datos.xlsx') {
+  const safeName = String(filename || 'datos.xlsx').replace(/[^a-zA-Z0-9_.-]+/g, '_');
+  res.writeHead(200, {
+    'Content-Type': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+    'Content-Disposition': `attachment; filename="${safeName}"`,
+  });
+  res.end(buffer);
+}
+
 export function sendCsv(res, csvText, filename = 'datos.csv') {
   const safeName = String(filename || 'datos.csv').replace(/[^a-zA-Z0-9_.-]+/g, '_');
   res.writeHead(200, {
