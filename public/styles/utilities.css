@@ -464,7 +464,7 @@
 
 .sx-496256 { text-transform:capitalize; min-width:150px; text-align:center; }
 
-.text-primary { color: var(--color-primary); }
+.text-primary { color: var(--text-primary); }
 
 .text-warn { color: var(--color-warn-text); }
 

@@ -274,7 +274,7 @@ input[type="file"]::file-selector-button {
 
 .combo-detail-btn:hover {
   background: var(--surface-alt);
-  color: var(--color-primary);
+  color: var(--text-primary);
 }
 
 .combo-detail-btn.hidden { display: none !important; }

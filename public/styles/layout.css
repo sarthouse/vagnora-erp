@@ -744,7 +744,7 @@ a.navbar-dropdown-item {
   outline: none;
   background: transparent;
   font-size: var(--fs-md);
-  color: var(--color-primary);
+  color: var(--text-primary);
 }
 
 .cmd-palette-list {
@@ -765,7 +765,7 @@ a.navbar-dropdown-item {
   border-radius: 8px;
   text-align: left;
   cursor: pointer;
-  color: var(--color-primary);
+  color: var(--text-primary);
   font-size: 13.5px;
 }
 

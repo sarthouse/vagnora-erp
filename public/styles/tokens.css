@@ -314,6 +314,8 @@
 [data-theme="dark"] {
   color-scheme: dark;
   --bg-app: #0B1220;
+  --color-bg: #0B1220;
+  --color-bg-subtle: #16202E;
   --surface: #111827;
   --surface-alt: #1F2937;
   --surface-raised: #1E293B;
