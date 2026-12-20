@@ -31,6 +31,9 @@ export class ProyectoEventoService {
     this.casoRepo = deps.casoRepo || new BaseRepository({ model: MODELS.casos });
     this.empleadoRepo = deps.empleadoRepo || new BaseRepository({ model: MODELS.empleados });
     this.vehiculoRepo = deps.vehiculoRepo || new BaseRepository({ model: MODELS.flotas_vehiculos });
+    this.legalSociedadRepo = deps.legalSociedadRepo || new BaseRepository({ model: MODELS.legal_sociedades });
+    this.legalExpedienteRepo = deps.legalExpedienteRepo || new BaseRepository({ model: MODELS.legal_expedientes });
+    this.legalMovimientoRepo = deps.legalMovimientoRepo || new BaseRepository({ model: MODELS.legal_movimientos });
   }
 
   listEventos({ proyecto_id, responsable_id, tipo, desde, hasta } = {}) {
@@ -367,6 +370,67 @@ export class ProyectoEventoService {
       } catch { return []; }
     })();
 
+    const legal = (() => {
+      try {
+        const items = [];
+        for (const soc of this.legalSociedadRepo.query().where('activa', 1).all()) {
+          const fecha = cut10(soc.fecha_vencimiento_mandatos || '');
+          if (!fecha || !inRange(fecha)) continue;
+          items.push({
+            uid: `legal-sociedad-${soc.id}-mandatos`,
+            origen: 'legal',
+            id: soc.id,
+            proyecto_id: null,
+            proyecto_nombre: '',
+            titulo: `Vencen mandatos: ${soc.denominacion || ''}`.trim(),
+            descripcion: soc.tipo || '',
+            tipo: 'legal',
+            estado: 'mandatos',
+            fecha, fecha_inicio: fecha, fecha_fin: fecha,
+            todo_el_dia: true,
+            responsable_nombre: '',
+          });
+        }
+        for (const exp of this.legalExpedienteRepo.query().whereNotIn('estado', ['Cerrado']).all()) {
+          const fecha = cut10(exp.proximo_vencimiento || '');
+          if (fecha && inRange(fecha)) items.push({
+            uid: `legal-expediente-${exp.id}-vto`,
+            origen: 'legal',
+            id: exp.id,
+            proyecto_id: null,
+            proyecto_nombre: '',
+            titulo: `Vencimiento ${exp.codigo}: ${exp.caratula || ''}`.trim(),
+            descripcion: exp.juzgado || '',
+            tipo: 'legal',
+            estado: exp.estado || '',
+            fecha, fecha_inicio: fecha, fecha_fin: fecha,
+            todo_el_dia: true,
+            responsable_nombre: exp.abogado_responsable || '',
+          });
+        }
+        for (const mov of this.legalMovimientoRepo.query().where('cumplido', 0).all()) {
+          const fecha = cut10(mov.vencimiento || '');
+          if (!fecha || !inRange(fecha)) continue;
+          const exp = this.legalExpedienteRepo.findById(Number(mov.expediente_id));
+          items.push({
+            uid: `legal-movimiento-${mov.id}-vto`,
+            origen: 'legal',
+            id: mov.id,
+            proyecto_id: null,
+            proyecto_nombre: '',
+            titulo: `Movimiento ${exp?.codigo || ''}: ${mov.descripcion || ''}`.trim(),
+            descripcion: exp?.caratula || '',
+            tipo: 'legal',
+            estado: 'movimiento',
+            fecha, fecha_inicio: fecha, fecha_fin: fecha,
+            todo_el_dia: true,
+            responsable_nombre: exp?.abogado_responsable || '',
+          });
+        }
+        return items;
+      } catch { return []; }
+    })();
+
     const flota = (() => {
       try {
         const vehiculos = this.vehiculoRepo.query().where('activo', 1).all();
@@ -424,7 +488,7 @@ export class ProyectoEventoService {
       } catch { return []; }
     })();
 
-    return [...eventos, ...hitos, ...tareas, ...suscripciones, ...requerimientos, ...facturasVencidas, ...afipItems, ...casos, ...legales, ...flota, ...egresos]
+    return [...eventos, ...hitos, ...tareas, ...suscripciones, ...requerimientos, ...facturasVencidas, ...afipItems, ...casos, ...legales, ...flota, ...egresos, ...legal]
       .sort((a, b) => a.fecha.localeCompare(b.fecha));
   }
 

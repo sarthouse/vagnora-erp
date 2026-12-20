@@ -18,10 +18,12 @@ Un solo loop en segundo plano (§4.1) procesa todas las colas salientes/entrante
 | `webhooks_reintentos` | Reintentos de entregas de webhooks genéricos salientes (`webhook_deliveries`). |
 | `woo_polling` | Sincronización automática de pedidos de WooCommerce (cadencia mínima 60 s + intervalo por tienda). |
 | `meli_polling` | Sincronización automática de pedidos de Mercado Libre (cadencia mínima 60 s + intervalo por cuenta). |
+| `suscripciones_billing` | Generación de ciclos de suscripciones vencidos (venta Borrador/Confirmada + link MP). |
+| `backups` | Respaldo programado (local + Drive/S3) según la frecuencia configurada; también purga logs vencidos. |
 
 **Dónde ver el estado:** `GET /api/sistema/worker-status` (permiso `sistema.config`) devuelve el snapshot en memoria (última corrida, duración, procesados/fallidos acumulados y último error por cola). En pantalla: **Configuración → Slack y notificaciones → solapa «Cola y salud»**.
 
-`server.js` corre un **único timer de despacho** para las 8 colas (los starters viejos de Woo/MeLi/webhooks quedaron como no-op deprecados). Woo/MeLi además respetan su cadencia interna por tienda (`polling_intervalo_min`): el guard de 60 s del worker evita sobre-consultar si el tick de despacho se configura más frecuente. El worker de exportaciones (`exportJobService`) todavía corre aparte, fuera de esta unificación.
+`server.js` corre un **único timer de despacho** para las 10 colas (los starters viejos de Woo/MeLi/webhooks quedaron como no-op deprecados). Woo/MeLi además respetan su cadencia interna por tienda (`polling_intervalo_min`): el guard de 60 s del worker evita sobre-consultar si el tick de despacho se configura más frecuente. El worker de exportaciones (`exportJobService`) todavía corre aparte, fuera de esta unificación.
 
 ## Telegram (CRM)
 
@@ -50,7 +52,8 @@ Un solo loop en segundo plano (§4.1) procesa todas las colas salientes/entrante
   - *Canales*: nombre, dirección del webhook de Slack (se guarda cifrada y nunca se muestra; al editar, dejar vacío o `********` conserva la actual), canal por defecto, activa/default. Botón **Probar** para un envío inmediato.
   - *Reglas*: evento → canal destino, umbral de monto opcional (anti-spam) y `plantilla` editable con variables `{{numero}}`, `{{cliente}}`, `{{total}}`, `{{titulo}}`, `{{valor}}`, `{{etapa}}`, `{{codigo}}`, `{{periodo}}`/`{{total_neto}}` (nómina: solo totales), `{{diferencia}}`/`{{esperado}}`/`{{contado}}` (caja), `{{decision}}` (presupuesto), `{{tipo_comprobante}}`/`{{mensaje}}` (AFIP). Vacía = texto por defecto del sistema; las variables desconocidas quedan vacías. Los mensajes ya encolados no se modifican al editar una regla.
   - *Cola y salud*: estado del worker compartido y tabla de `notificaciones_salientes` (estado, intentos, último error) filtrable por estado.
-- **Eventos suscriptos**: venta confirmada, oportunidad ganada, orden y etapas completadas/terminadas, nómina liquidada, cierre de caja (con diferencia destacada), decisión de presupuesto y error de emisión AFIP. (Reemplazaron al inexistente `pos.cierre_diferencia`: el evento real de caja es `caja.cerrada`.) El listener solo encola (nunca llama a Slack dentro de la transacción); el worker envía con timeout de 10 s y backoff (5 min → 30 min → 2 h → 6 h → 12 h).
+- **Eventos suscriptos**: venta confirmada, oportunidad ganada, orden y etapas completadas/terminadas, nómina liquidada, cierre de caja (con diferencia destacada), decisión de presupuesto, error de emisión AFIP, **caso cerrado**, **pago de Mercado Pago en revisión** y **error de respaldo** (`backup.error`). (Reemplazaron al inexistente `pos.cierre_diferencia`: el evento real de caja es `caja.cerrada`.) El listener solo encola (nunca llama a Slack dentro de la transacción); el worker envía con timeout de 10 s y backoff (5 min → 30 min → 2 h → 6 h → 12 h).
+- **Comandos entrantes (Fase 2)**: el comando slash `/vagnora` se recibe en `POST /api/slack/comandos` con **verificación HMAC** (`x-slack-signature` + `x-slack-request-timestamp`, HMAC-SHA256 sobre `v0:timestamp:body` con anti-replay de 5 minutos) contra el `signing_secret` del canal —cifrado con `cryptoVault` y nunca devuelto en claro; se carga en el alta/edición del canal—. Comandos de solo lectura con respuesta Block Kit efímera: `stock <término>`, `caja` (resumen POS del día y pendientes de CAE) y `pendientes` (casos abiertos, pedidos sin entregar y salud de backups).
 
 ## WooCommerce · Mercado Pago · AFIP · Correo
 

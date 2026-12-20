@@ -30,11 +30,12 @@
 - [ ] SMTP configurado y **probado** desde *Ajustes de Empresa → Correo saliente* (sin SMTP, el recupero y los avisos no llegan: quedan en el registro como fallidos).
 - [ ] Alta de usuarios: cada persona con su contacto vinculado, grupos/permisos revisados (principio de menor privilegio: nadie con Administrador si no lo necesita).
 
-### 3. Backup y restore (probado, no teórico)
+### 3. Backup, restore ensayado y salud operativa
 
-- [ ] Backup descargado de cada base productiva (*Bases de Datos → Backup*, protegido por clave maestra) y **guardado fuera del servidor**.
-- [ ] **Simulacro de restore hecho**: descargar, abrir esa copia en otra instancia/carpeta, login y verificación de datos críticos (saldos, stock, comprobantes).
-- [ ] Rutina definida: frecuencia, retención y responsable. El `.sqlite` solo no alcanza: respaldar también `src/uploads/<base>/` (adjuntos) — el backup de base no incluye los archivos.
+- [ ] **Backup programado en cola activa** (*Configuración → Backups y Drive*: frecuencia manual/diaria/semanal, retención local configurable y registro en el historial). El respaldo incluye la base (checkpoint WAL) y `src/uploads/<base>/`; el `.sqlite` solo no alcanza.
+- [ ] **Copia fuera del servidor**: subilo a Google Drive o a un almacenamiento compatible **S3 cifrado** (AES-256-GCM, formato `VGNBKP1\0`; la clave deriva de `SECRET_TOKEN` vía scrypt). Configurá endpoint/región/bucket/prefijo y retención remota en la misma solapa; «Probar conexión» guarda y valida antes de subir.
+- [ ] **Ensayo de restore hecho desde la UI**: con el botón **«Verificar restore»** de cada backup correcto (o `POST /api/config/backups/:id/verificar`) el sistema extrae la base a un temporal aislado —nunca pisa la producción—, corre `integrity_check` y cuenta tablas clave; el resultado (integridad, conteos, cifrado, duración) queda visible. Repetilo tras cada cambio de versión.
+- [ ] **Salud y umbrales revisados**: la tarjeta «Salud y umbrales» de la misma solapa (o `GET /api/config/estado-operativo`) muestra antigüedad del último backup, errores de correo de 24 h, tickets POS pendientes de CAE y tamaño del WAL, con alertas según `alerta_backup_horas` (36), `alerta_mail_errores` (5) y `alerta_wal_mb` (50) configurables en la empresa.
 - [ ] Nota: `db/afip_crts/` es copia redundante; la fuente de verdad de certificados vive cifrada dentro de la base.
 
 ### 4. Operación

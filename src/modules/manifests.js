@@ -18,6 +18,7 @@ import { MP_MODELS } from './mercadopago/models.js';
 import { PROYECTOS_MODELS } from './proyectos/models.js';
 import { CASOS_MODELS } from './casos/models.js';
 import { FLOTAS_MODELS } from './flotas/models.js';
+import { LEGAL_MODELS } from './legal/models.js';
 
 export function registerCoreManifests(registry = defaultModuleRegistry) {
   if (registry.manifests.size > 0) return registry;
@@ -155,6 +156,21 @@ export function registerCoreManifests(registry = defaultModuleRegistry) {
     routePrefixes: ['/api/flotas'],
     aclRules: [
       { prefixes: ['/api/flotas'], read: 'flotas.ver', write: 'flotas.editar' },
+    ],
+  });
+  registry.register({
+    id: 'legal',
+    name: 'Legal y Bóveda Documental',
+    category: 'Gestión',
+    description: 'Sociedades y estatutos, expedientes judiciales/concursos y documentos privados cifrados con acceso por permiso.',
+    kind: MODULE_KINDS.APP,
+    requires: ['base-auth', 'base-config', 'contactos'],
+    models: LEGAL_MODELS,
+    permissions: ['legal.ver', 'legal.editar', 'legal.privado'],
+    routePrefixes: ['/api/legal'],
+    aclRules: [
+      { prefixes: ['/api/legal/documentos'], read: 'legal.ver', write: 'legal.editar' },
+      { prefixes: ['/api/legal'], read: 'legal.ver', write: 'legal.editar' },
     ],
   });
   registry.register({

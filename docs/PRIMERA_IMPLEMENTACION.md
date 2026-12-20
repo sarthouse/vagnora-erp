@@ -20,7 +20,8 @@ npm start              # http://localhost:3000
 ## 2. Orden sugerido de carga inicial
 
 1. **Empresa y fiscales:** en *Ajustes de Empresa* completá razón social, CUIT y condición frente al IVA. En *Comprobantes y Secuencias*, los puntos de venta y las secuencias (internas y fiscales) que vas a usar, y el plan de cuentas inicial (plantillas Responsable Inscripto / Monotributo / Exento).
-2. **Usuarios y permisos:** creá grupos por rol antes de dar de alta personas. Ya vienen presets útiles — *Vendedor* (cobra pero no anula ni liquida), *Tesorería* (cobra y paga), *Depósito*, *Contador*, *RRHH*, etc. Recordá que anular ventas/compras, liquidar comisiones/sueldos, ajustar stock y cerrar ejercicios tienen **permisos finos** separados: `editar` solo ya no alcanza para esas acciones.
+2. **Preset por rubro y apps:** en *Configuración → Rubros y presets* elegí el rubro (genérico, calzado, gráfica, textil, carpintería o servicio técnico): agrega unidades, categorías, atributos/variantes, etapas de MRP y apps recomendadas sin borrar lo que ya existe, y es idempotente. Después, en *Aplicaciones y Módulos*, prendé solo las apps que vas a usar (POS, Flotas, Casos, Legal, canales): lo apagado deja de mostrarse en el menú y sus rutas responden 404.
+3. **Usuarios y permisos:** creá grupos por rol antes de dar de alta personas. Ya vienen presets útiles — *Vendedor* (cobra pero no anula ni liquida), *Tesorería* (cobra y paga), *Depósito*, *Contador*, *RRHH*, etc. Recordá que anular ventas/compras, liquidar comisiones/sueldos, ajustar stock y cerrar ejercicios tienen **permisos finos** separados: `editar` solo ya no alcanza para esas acciones.
 3. **Estructura de inventario:** categorías, unidades, variantes y ubicaciones (con su código, ej. `DEP-CENTRAL`) — todo se carga en grilla, sin formularios intermedios.
 4. **Catálogo:** plantillas de producto (con su proveedor por defecto y tarifas), variantes con SKU y código de barras (se puede generar el EAN-13 desde la misma ficha), precios y stock mínimo.
 5. **Stock inicial:** con el botón *Ajustar / Cargar Stock* en Existencias (motivo obligatorio; canaliza por operaciones de stock, nunca tocando saldos a mano). Si el producto requiere lote, la carga ya lo pide. **Hacelo con las integraciones apagadas o sin publicar stock** (ver §4): si el canal ya está sincronizando, cada carga publica el disponible en la tienda.
@@ -38,9 +39,16 @@ Si venís de otro sistema, no cargues todo a mano: en *Configuración → Import
 
 ## 3. Primer circuito completo
 
+**POS en el mostrador:** cada cajero abre **su propia sesión** (nunca se hereda la caja de otro usuario; el supervisor ve las sesiones abiertas de todos). Los tickets vendidos sin factura fiscal quedan en la **cola de pendientes de CAE** visible en la cabecera, con reintento por comprobante. Podés configurar recargos/bonificaciones por medio de pago y el paso de redondeo de vuelto en *Configuración*; la venta sin stock se resuelve por producto (ficha: Heredar/Permitir/Bloquear) > canal > empresa. Sin conexión, la venta se guarda en la **cola offline** local (ticket provisional «Pendiente de sincronizar») y se sincroniza sola al volver la red, sin duplicar gracias al `client_tx_id`.
+
+**Flotas y logística:** cargá vehículos con vencimientos de VTV/seguro/ruta (aparecen en el Calendario), armá la hoja de ruta del día agregando paradas desde remitos (heredan dirección y coordenadas del cliente) y navegá cada parada con Google Maps/Waze. Los contactos se pueden geocodificar manualmente (Nominatim) desde su ficha. Para seguimiento postal, el botón «Seguir envío» resuelve el tracking del transportista desde el código; las credenciales de Correo Argentino/Andreani viven cifradas en *Configuración → Logística*.
+
+**RRHH de punta a punta:** Reclutamiento (vacantes y postulantes por etapa, con conversión a empleado en un clic) → legajo y licencias → liquidación mensual → al egresar: baja explícita con fecha y causal, telegramas/cartas documento respaldados en la solapa «Comunicaciones», liquidación final (SAC proporcional, vacaciones, integración del mes de despido, preaviso, Art. 245 con tope/Vizzoti si está configurado) y checklist de egreso (baja ARCA, pago en 4 días hábiles y certificado Art. 80 en 30 días corridos, ambos con alerta en el Calendario).
+
+
 1. **Compra:** orden de compra → recepción (operación de stock) → factura del proveedor → pago en Tesorería. La recepción actualiza stock, costos y asientos sola.
 2. **Venta:** presupuesto o venta directa → líneas (buscá por nombre, SKU o **escaneando el código de barras**) → confirmar (reserva/asiento/CMV automáticos) → entrega → cobro (multimétodo, con retenciones y cargos si aplica).
-3. **Impresión:** comprobante, remito, ticket y etiquetas salen de los botones de cada ficha/lista; el visor se abre dentro de la app.
+3. **Impresión:** comprobante, remito, ticket y etiquetas salen de los botones de cada ficha/lista. El PDF se abre en una **pestaña nueva** (sin blob ni visor interno, regla del motor único de impresión); las **ticketeras térmicas** imprimen por el spool con estado honesto (si no hay impresora, el trabajo queda en Error con el motivo, nunca como «completado» falso), con encoding **CP850** para acentos/ñ y ancho dinámico **58/80 mm** según la impresora configurada.
 4. **Cierre del día:** caja/banco conciliados en *Tesorería → Conciliación* (importar extracto y conciliar; el auto-match por monto/fecha ayuda).
 
 ## 4. Integraciones: cómo implementarlas

@@ -20,7 +20,8 @@ npm start              # http://localhost:3000
 ## 2. Suggested initial loading order
 
 1. **Company and fiscal setup:** in *Company Settings* fill legal name, CUIT and tax condition. In *Receipts and Sequences*, the points of sale and sequences (internal and fiscal) you will use, and the initial chart of accounts (RI / Monotributo / Exempt templates).
-2. **Users and permissions:** create groups by role before adding people. Useful presets already exist — *Seller* (collects but cannot annul or settle), *Treasury* (collects and pays), *Warehouse*, *Accountant*, *HR*, etc. Remember that annulling sales/purchases, settling commissions/payroll, stock adjustments and year-end closing have **fine-grained permissions**: plain `edit` no longer covers them.
+2. **Industry preset and apps:** in *Settings → Industry presets* pick your trade (general, footwear, print/graphic, textile, woodworking or technical service): it adds units, categories, attributes/variants, MRP stages and recommended apps without deleting anything, and is idempotent. Then enable only the apps you will use (*Applications and Modules*): disabled apps disappear from the menu and their routes answer 404.
+3. **Users and permissions:** create groups by role before adding people. Useful presets already exist — *Seller* (collects but cannot annul or settle), *Treasury* (collects and pays), *Warehouse*, *Accountant*, *HR*, etc. Remember that annulling sales/purchases, settling commissions/payroll, stock adjustments and year-end closing have **fine-grained permissions**: plain `edit` no longer covers them.
 3. **Inventory structure:** categories, units, variants and locations (with their code, e.g. `DEP-CENTRAL`) — everything is loaded in grids, with no intermediate forms.
 4. **Catalog:** product templates (with default supplier and rates), variants with SKU and barcode (the EAN-13 can be generated right from the sheet), prices and minimum stock.
 5. **Initial stock:** with the *Adjust / Load Stock* button in Stock levels (reason required; channelled through stock operations, never by editing balances by hand). If the product requires lot, loading already asks for it. **Do it with integrations off or stock publishing disabled** (see §4): if the channel is already syncing, every load publishes the available stock to the store.
@@ -38,9 +39,16 @@ If you are coming from another system, do not load everything by hand: *Configur
 
 ## 3. First complete circuit
 
+**POS at the counter:** each cashier opens **their own session** (a drawer is never inherited from another user; supervisors see all open sessions). Tickets sold without a fiscal invoice stay in the **pending-CAE queue** shown in the header, with per-receipt retry. Payment-method surcharges/discounts and the change-rounding step are configurable in *Settings*; selling out of stock resolves product (record: Inherit/Allow/Block) > channel > company. With no connection, the sale goes to the local **offline queue** (provisional "Pending sync" ticket) and syncs automatically when the network returns, deduplicated by `client_tx_id`.
+
+**Fleet and logistics:** register vehicles with ITV/insurance/route expirations (they appear in the Calendar), build the day's route sheet by adding stops from delivery notes (customer address/coordinates are copied automatically) and navigate each stop via Google Maps/Waze. Contacts can be geocoded manually (Nominatim) from their record. For postal tracking, the "Track shipment" button resolves the carrier link from the tracking code; Correo Argentino/Andreani credentials live encrypted under *Settings → Logistics*.
+
+**HR end to end:** Recruitment (vacancies and candidates by stage, one-click conversion to employee) → employee record and leave → monthly payroll → at exit: explicit termination with date and cause, telegrams/registered letters filed under "Communications", final settlement (proportional SAC, accrued vacation, dismissal-month integration, notice pay, Art. 245 severance with cap/Vizzoti when configured) and the exit checklist (ARCA deregistration, payment within 4 business days and Art. 80 certificate within 30 calendar days, both alerted in the Calendar).
+
+
 1. **Purchase:** purchase order → receipt (stock operation) → supplier invoice → payment in Treasury. Receiving updates stock, costs and entries by itself.
 2. **Sale:** quote or direct sale → lines (search by name, SKU or **scanning the barcode**) → confirm (automatic reservation/entry/COGS) → delivery → collection (multi-method, with withholdings and extra charges if applicable).
-3. **Printing:** receipts, delivery notes, tickets and labels come from each sheet/list buttons; the viewer opens inside the app.
+3. **Printing:** receipts, delivery notes, tickets and labels come from each sheet/list buttons. PDFs open in a **new tab** (no blob, no in-app viewer, per the single print engine); **thermal printers** go through the spool with honest status (no printer configured means an explicit Error job, never a fake completion), **CP850** encoding for accents/ñ and dynamic **58/80 mm** width from the configured printer.
 4. **End of day:** cash/bank reconciled in *Treasury → Reconciliation* (import statement and reconcile; the amount/date auto-match helps).
 
 ## 4. Integrations: how to implement them

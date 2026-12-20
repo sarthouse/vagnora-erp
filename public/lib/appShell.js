@@ -108,6 +108,14 @@ export const NAV_GROUPS = [
     ],
   },
   {
+    key: 'legal',
+    moduleId: 'legal',
+    title: 'Legal',
+    items: [
+      { href: '/legal', label: 'Legal y Bóveda', perm: 'legal.ver', moduleId: 'legal' },
+    ],
+  },
+  {
     key: 'canales',
     title: 'Canales Online',
     items: [

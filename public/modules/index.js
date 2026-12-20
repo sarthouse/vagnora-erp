@@ -100,6 +100,13 @@ const MODULES = [
     register: 'registerFlotasFrontend',
   },
   {
+    id: 'legal',
+    label: 'Legal',
+    prefixes: ['/legal'],
+    load: () => import('./legal/index.js'),
+    register: 'registerLegalFrontend',
+  },
+  {
     id: 'casos',
     label: 'Casos',
     prefixes: ['/casos'],

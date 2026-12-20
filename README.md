@@ -32,7 +32,7 @@ ERP/MES para PyMEs argentinas, pensado para correr **local-first** (servidor de 
 |---|---|
 | **Persistencia** | Modelos declarativos por módulo (`src/modules/<módulo>/models.js`) → `BaseRepository` empresa-scoped, auditoría y timestamps automáticos. |
 | **Eventos** | `src/modules/domainEvents.js`: los hechos del negocio (venta confirmada, nómina liquidada, baja de caja…) disparan efectos (stock, asientos, comisiones, tareas) y avisos. |
-| **Trabajo en segundo plano** | Worker compartido `dispatchWorkerService` (§4.1): colas `mail`, `crm_outbox`, `telegram_polling`, `meli_preguntas` y `notificaciones_salientes`, una corrida por base con guard anti-solape. Estado en `GET /api/sistema/worker-status` y en Configuración → Slack → «Cola y salud». |
+| **Trabajo en segundo plano** | Worker compartido `dispatchWorkerService` (§4.1): colas `mail`, `crm_outbox`, `telegram_polling`, `meli_preguntas`, `notificaciones_salientes`, `webhooks_reintentos`, `woo_polling`, `meli_polling`, `suscripciones_billing` y `backups`, una corrida por base con guard anti-solape. Estado en `GET /api/sistema/worker-status` y en Configuración → Slack → «Cola y salud». |
 | **Frontend** | Motores compartidos sobre metadata: `mountPageView`/`mountDetailView`/`mountViewSchema` (carcasa única), `renderDataTable`, `renderSpreadsheetTable`, `chartEngine`. Vistas declarativas como estándar (§16 de DEVELOPMENT_RULES). |
 | **Tema visual** | Tokens semánticos en `public/styles/tokens.css` (modo claro y `[data-theme="dark"]`); prohibido hex/rgba fuera de ese archivo (lo fuerza `npm run ui:audit`). |
 
@@ -40,18 +40,22 @@ ERP/MES para PyMEs argentinas, pensado para correr **local-first** (servidor de 
 
 - **Producción (MRP/MES)**: recetas multinivel, órdenes por etapas con facón a taller (remitos, QC, consumo por lotes), capacidad de centros de trabajo y rendimiento.
 - **Inventario**: movimientos inmutables y quants por lote (FEFO/FIFO), ubicaciones jerárquicas, series, ajuste de stock, conteo y existencias.
-- **Comercial**: ventas/compras con líneas reordenables, presupuestos, remitos, POS completo (sesión de caja, escaneo, cobro mixto, arqueo, ticket térmico), costos consolidados por canal y series propias por punto de venta.
+- **Etiquetas y spool**: diseñador de etiquetas (ZPL/TSPL/PDF) e impresoras térmicas con cola honesta (sin impresora = error visible, recupero de huérfanos), ticket ESC/POS con CP850 y ancho 58/80 mm.
+- **Flotas y logística**: vehículos con vencimientos al calendario, hojas de ruta con paradas desde remitos (Google Maps/Waze, tracking postal) y credenciales logísticas cifradas por proveedor. En el menú, Flotas vive en **Inventario** y el **Margen consolidado** en **Tesorería**.
+- **Legal**: sociedades/estatutos, expedientes judiciales y documentos privados cifrados (AES-256-GCM) con acceso por permiso.
+- **Comercial**: ventas/compras con líneas reordenables, presupuestos, remitos, POS completo (sesión propia por cajero, escaneo, cobro mixto con recargos por medio de pago, redondeo de vuelto, cola offline con idempotencia, arqueo, ticket térmico), costos consolidados por canal y series propias por punto de venta.
 - **CRM omnicanal**: pipeline de oportunidades, conversaciones bidireccionales, **Bandeja de consultas sin responder** (`/crm/bandeja`) con métricas de primera respuesta (FRT) en Analíticas, outbox multicanal y comisiones.
 - **Contabilidad y tesorería**: partida doble automática (ventas, compras, stock, CMV, sueldos), Libro IVA, cheques, flujo de caja y conciliación.
-- **RRHH**: legajos, CCT versionados, licencias (LCT + tipos por convenio, días corridos/hábiles), liquidación, LSD y F.931.
+- **RRHH**: legajos, reclutamiento con conversión a empleado, CCT versionados, licencias (LCT + tipos por convenio, días corridos/hábiles), liquidación, LSD y F.931, bajas explícitas con telegramas/cartas documento, liquidación final con indemnizaciones y checklist de egreso.
 - **Portal**: portal autenticado por contacto (`/mi-portal`) y enlaces públicos por token para consultar documentos y decidir presupuestos.
 - **Integraciones vigentes** (detalle operativo en [`docs/INTEGRACIONES.md`](docs/INTEGRACIONES.md)):
   - **WooCommerce** y **Mercado Libre**: catálogo, precios, stock y pedidos con polling saliente; en MeLi además **preguntas y respuestas en la Bandeja del CRM** (cola `meli_preguntas`).
   - **Mercado Pago**: extracto y pagos espejo (comisiones e impuestos por rubro), sin crear cobros automáticos.
   - **WhatsApp/Meta**: webhook público opt-in con verificación de firma y atribución Click-to-WhatsApp (`ctwa_clid`); **Telegram**: envío saliente + polling `getUpdates` de respuestas.
-  - **Slack**: avisos salientes por evento con reglas, umbrales y plantillas editables (Configuración → Slack).
+  - **Slack**: avisos salientes por evento (incluidos caso cerrado, pago MP en revisión y error de backup) con reglas, umbrales y plantillas editables, más comandos entrantes firmados HMAC `/vagnora stock|caja|pendientes` (Configuración → Slack).
   - **Correo**: SMTP propio con plantillas, firmas y reintentos; **ARCA/AFIP**: WSAA/WSFE con CAE, QR fiscal y libros digitales.
   - **REST API v1 + webhooks genéricos** firmados (Configuración → Integraciones y su documentación OpenAPI in-app).
+  - **Backups**: programados en cola, con copia a Drive o **S3 compatible cifrada** (`VGNBKP1\0`), ensayo de restore verificable y tarjeta de salud/umbrales operativos.
 
 ## Inicio rápido y comandos
 
