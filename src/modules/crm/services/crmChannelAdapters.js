@@ -160,6 +160,25 @@ export class TelegramAdapter {
   }
 }
 
+export async function fetchTelegramUpdates(config, { offset = undefined, timeout = 0, limit = 50, fetchFn = fetch } = {}) {
+  const token = String(config?.api_key_enc || '').trim();
+  if (!token) throw new Error('Telegram: falta el token del bot (api_key_enc).');
+  let base = String(config?.endpoint_url || '').trim().replace(/\/+$/, '');
+  if (base.endsWith('/sendMessage')) base = base.slice(0, -'/sendMessage'.length);
+  if (!base) base = `https://api.telegram.org/bot${token}`;
+  const params = new URLSearchParams();
+  if (offset !== undefined && offset !== null && Number(offset) > 0) params.set('offset', String(Math.trunc(Number(offset))));
+  params.set('timeout', String(Math.max(0, Math.min(60, Number(timeout) || 0))));
+  params.set('limit', String(Math.max(1, Math.min(100, Number(limit) || 50))));
+  const url = `${base}/getUpdates?${params.toString()}`;
+  const res = await (fetchFn || fetch)(url, { method: 'GET', signal: AbortSignal.timeout(FETCH_TIMEOUT_MS) });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok || data?.ok === false) {
+    throw new Error(`Telegram getUpdates HTTP ${res.status}: ${data?.description || res.statusText || 'error'}`);
+  }
+  return Array.isArray(data?.result) ? data.result : [];
+}
+
 export function createCrmChannelAdapter(canal, deps = {}) {
   switch (canal) {
     case CANALES_COMUNICACION.EMAIL:

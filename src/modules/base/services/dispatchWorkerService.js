@@ -3,6 +3,11 @@ import { listDatabases } from './dbManagerService.js';
 import { createLogger } from '../../../core/logger.js';
 import { defaultMailService } from './mailService.js';
 import { defaultCrmComunicacionesService } from '../../crm/services/crmComunicacionesService.js';
+import { fetchTelegramUpdates } from '../../crm/services/crmChannelAdapters.js';
+import { defaultCrmConversacionesService } from '../../crm/services/crmConversacionesService.js';
+import { decryptSecret } from '../../../core/cryptoVault.js';
+import { BaseRepository } from '../../../core/BaseRepository.js';
+import { MODELS } from '../../../db/models.js';
 
 const log = createLogger('despacho');
 
@@ -19,11 +24,19 @@ export class DispatchWorkerService {
   constructor({
     mailService = defaultMailService,
     comunicacionesService = defaultCrmComunicacionesService,
+    conversacionesService = defaultCrmConversacionesService,
+    canalRepo = new BaseRepository({ model: MODELS.crm_canales_config }),
+    contactoRepo = new BaseRepository({ model: MODELS.contactos }),
+    telegramFetchUpdates = fetchTelegramUpdates,
     handlers = null,
     listDatabasesFn = listDatabases,
   } = {}) {
     this.mailService = mailService;
     this.comunicacionesService = comunicacionesService;
+    this.conversacionesService = conversacionesService;
+    this.canalRepo = canalRepo;
+    this.contactoRepo = contactoRepo;
+    this.telegramFetchUpdates = telegramFetchUpdates;
     this.listDatabasesFn = listDatabasesFn;
     this.timer = null;
     this.enCurso = false;
@@ -49,7 +62,95 @@ export class DispatchWorkerService {
           fallidos: (r.resultados || []).filter((x) => x.estado === 'Failed').length,
         };
       });
+      this.registrarCola('telegram_polling', () => this._procesarTelegramPolling());
     }
+  }
+
+  _resolverContactoTelegram(chatId) {
+    const conv = this.conversacionesService.conversacionRepo.query()
+      .where('canal', 'telegram')
+      .where('identificador_externo', String(chatId))
+      .get();
+    if (conv?.contacto_id) return conv.contacto_id;
+    const candidatos = this.contactoRepo.query()
+      .where('custom_fields_json', 'like', `%${String(chatId)}%`)
+      .all();
+    for (const c of candidatos) {
+      let cf = {};
+      try { cf = typeof c.custom_fields_json === 'string' ? JSON.parse(c.custom_fields_json || '{}') : (c.custom_fields_json || {}); } catch { cf = {}; }
+      const vinculado = cf?.telegram_chat_id ?? cf?.telegramChatId ?? cf?.chat_id ?? cf?.telegram_id;
+      if (vinculado !== undefined && vinculado !== null && String(vinculado) === String(chatId)) return c.id;
+    }
+    return null;
+  }
+
+  async _procesarTelegramPolling() {
+    const config = this.canalRepo.query().where('canal', 'telegram').get();
+    if (!config || Number(config.activo) !== 1) return { procesados: 0, fallidos: 0 };
+    let token = '';
+    try { token = config.api_key_enc ? decryptSecret(config.api_key_enc) : ''; } catch { token = ''; }
+    if (!token) return { procesados: 0, fallidos: 0 };
+
+    let cfgJson = {};
+    try { cfgJson = JSON.parse(config.config_json || '{}') || {}; } catch { cfgJson = {}; }
+    const lastUpdateId = Math.max(0, Number(cfgJson.telegram_last_update_id) || 0);
+
+    const updates = await this.telegramFetchUpdates(
+      { ...config, api_key_enc: token },
+      { offset: lastUpdateId > 0 ? lastUpdateId + 1 : undefined, timeout: 0, limit: 50 },
+    );
+
+    let procesados = 0;
+    let maxUpdateId = lastUpdateId;
+    const ordenados = [...updates].sort((a, b) => Number(a.update_id || 0) - Number(b.update_id || 0));
+    for (const upd of ordenados) {
+      const updId = Number(upd?.update_id || 0);
+      if (updId > maxUpdateId) maxUpdateId = updId;
+      const msg = upd?.message;
+      if (!msg) continue;
+      const chatId = String(msg.chat?.id ?? '').trim();
+      const cuerpo = String(msg.text || msg.caption || '').trim();
+      if (!chatId || !cuerpo) continue;
+
+      const contactoId = this._resolverContactoTelegram(chatId);
+      if (!contactoId) {
+        log.warn('Mensaje de Telegram sin contacto vinculado; se omite sin crear contacto', { chatId });
+        procesados += 1;
+        continue;
+      }
+      const convPrevia = this.conversacionesService.conversacionRepo.query()
+        .where('canal', 'telegram')
+        .where('identificador_externo', chatId)
+        .get();
+      this.conversacionesService.registrarMensaje({
+        contacto_id: contactoId,
+        oportunidad_id: convPrevia?.oportunidad_id || null,
+        canal: 'telegram',
+        direccion: 'entrante',
+        asunto: '',
+        cuerpo,
+        payload: {
+          from: {
+            username: msg.from?.username || '',
+            first_name: msg.from?.first_name || '',
+            last_name: msg.from?.last_name || '',
+          },
+          chat: { id: msg.chat?.id ?? null, type: msg.chat?.type || '' },
+        },
+        estado_envio: 'recibido',
+        external_message_id: msg.message_id !== undefined && msg.message_id !== null ? String(msg.message_id) : '',
+        identificador_externo: chatId,
+        sent_at: msg.date ? new Date(Number(msg.date) * 1000).toISOString() : undefined,
+      }, null);
+      procesados += 1;
+    }
+
+    if (maxUpdateId > lastUpdateId) {
+      this.canalRepo.update(config.id, {
+        config_json: JSON.stringify({ ...cfgJson, telegram_last_update_id: maxUpdateId }),
+      });
+    }
+    return { procesados, fallidos: 0 };
   }
 
   registrarCola(id, procesar) {
