@@ -2,7 +2,7 @@ import { api, toast, refreshKPIs } from '../../../lib/api.js';
 import { TIPOS_IMPUESTO, CARACTERES_DOCUMENTO } from '../../../lib/ssotConstants.js';
 import { esc, PROVINCIAS_AR } from '../../../lib/format.js';
 import { mountFileDropzone } from '../../../lib/avatarUploader.js';
-import { mountViewSchema, renderSpreadsheetTable, showConfirmModal, showFormModal } from '../../../lib/engine/index.js';
+import { mountViewSchema, renderDataTable, renderSpreadsheetTable, showConfirmModal, showFormModal } from '../../../lib/engine/index.js';
 import { mountImpresorasTab, mountEtiquetasTab, mountSpoolTab } from './impresionConfigTabs.js';
 import { refreshTopbarEmpresaSelector } from '../../../lib/appShell.js';
 
@@ -20,10 +20,21 @@ const DOMINIOS_DECIMALES_UI = [
 
 export async function renderConfigView() {
   const root = document.getElementById('app-view');
-  const [config, customFields] = await Promise.all([
+  const [config, customFields, diagnosticoEntorno] = await Promise.all([
     api('/api/config'),
     api('/api/custom-fields').catch(() => []),
+    api('/api/config/diagnostico-entorno').catch(() => null),
   ]);
+  const filasDiagnostico = diagnosticoEntorno ? [
+    { parametro: 'Entorno', estado: diagnosticoEntorno.node_env || 'Sin definir', ok: null },
+    { parametro: 'Conexión segura por HTTPS', estado: diagnosticoEntorno.cookie_secure ? 'Activada' : 'Desactivada', ok: diagnosticoEntorno.cookie_secure ? 1 : 0 },
+    { parametro: 'IP real detrás de un proxy de confianza', estado: diagnosticoEntorno.trust_proxy ? 'Activada' : 'Desactivada', ok: diagnosticoEntorno.trust_proxy ? 0 : 1 },
+    { parametro: 'Protección HSTS', estado: diagnosticoEntorno.hsts_activo ? 'Activada' : 'Desactivada', ok: diagnosticoEntorno.hsts_activo ? 1 : 0 },
+    { parametro: 'Clave de bases de datos', estado: diagnosticoEntorno.db_master_key_configurada ? 'Configurada' : 'Sin configurar', ok: diagnosticoEntorno.db_master_key_configurada ? 1 : 0 },
+    { parametro: 'URL pública guardada', estado: diagnosticoEntorno.url_publica_configurada || 'Sin cargar', ok: diagnosticoEntorno.url_publica_configurada ? 1 : 0 },
+    { parametro: 'URL detectada en esta visita', estado: diagnosticoEntorno.url_detectada || 'Sin detectar', ok: null },
+    { parametro: 'Worker en segundo plano', estado: diagnosticoEntorno.dispatch_worker_activo ? 'En marcha' : 'Detenido', ok: diagnosticoEntorno.dispatch_worker_activo ? 1 : 0 },
+  ] : [];
 
   const empresa = config?.empresa || {};
   const impuestos = config?.impuestos || [];
@@ -391,6 +402,37 @@ export async function renderConfigView() {
                                 btn.disabled = false;
                                 btn.textContent = 'Probar conexión SMTP';
                               }
+                            });
+                          },
+                        },
+                      ],
+                    },
+                    {
+                      title: 'Diagnóstico del entorno',
+                      fields: [
+                        {
+                          name: 'diagnostico_entorno',
+                          label: 'Diagnóstico del entorno',
+                          type: 'custom',
+                          full: true,
+                          render: (hostEl) => {
+                            if (!diagnosticoEntorno) {
+                              hostEl.innerHTML = '<p class="muted">No se pudo leer el diagnóstico del entorno.</p>';
+                              return;
+                            }
+                            hostEl.innerHTML = '<div id="cfg-diagnostico"></div><p class="muted">Las variables de infraestructura (conexión segura, proxy y clave de bases) se editan en el archivo de entorno del servidor (.env) y requieren reiniciar el servidor. Acá solo se muestra su estado, nunca sus valores.</p>';
+                            renderDataTable(hostEl.querySelector('#cfg-diagnostico'), {
+                              rows: filasDiagnostico,
+                              emptyText: 'Sin datos de diagnóstico.',
+                              columns: [
+                                { label: 'Parámetro', render: (r) => esc(r.parametro) },
+                                {
+                                  label: 'Estado',
+                                  render: (r) => r.ok === 1
+                                    ? `<span class="badge badge-ok">${esc(r.estado)}</span>`
+                                    : (r.ok === 0 ? `<span class="badge badge-warn">${esc(r.estado)}</span>` : esc(r.estado)),
+                                },
+                              ],
                             });
                           },
                         },

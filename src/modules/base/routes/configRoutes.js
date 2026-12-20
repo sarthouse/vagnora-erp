@@ -10,6 +10,28 @@ import * as webhookSvc from '../services/webhookService.js';
 import * as apiDocsSvc from '../services/apiDocsService.js';
 import { saveUploadedImage } from '../services/uploadService.js';
 import { requirePasswordConfirmation } from '../../../middlewares/security.js';
+import { ENV } from '../../../config/env.js';
+import { hasPermission } from '../services/authService.js';
+import { defaultDispatchWorkerService } from '../services/dispatchWorkerService.js';
+
+/** Diagnóstico del entorno: solo flags no sensibles (nunca secretos ni valores de .env). */
+function diagnosticoEntorno(req) {
+  const protoDetectado = ENV.TRUST_PROXY
+    ? String(req.headers?.['x-forwarded-proto'] || 'http').split(',')[0].trim() || 'http'
+    : (req.socket?.encrypted ? 'https' : 'http');
+  const hostDetectado = String(req.headers?.host || '').trim();
+  const urlPublica = String(configSvc.getEmpresaConfig()?.url_publica || '').trim();
+  return {
+    node_env: ENV.NODE_ENV || null,
+    cookie_secure: ENV.COOKIE_SECURE,
+    trust_proxy: ENV.TRUST_PROXY,
+    hsts_activo: ENV.COOKIE_SECURE,
+    db_master_key_configurada: Boolean(ENV.DB_MASTER_KEY),
+    url_publica_configurada: urlPublica || null,
+    url_detectada: hostDetectado ? `${protoDetectado}://${hostDetectado}` : null,
+    dispatch_worker_activo: process.env.DISPATCH_WORKER !== 'off' && Boolean(defaultDispatchWorkerService.timer),
+  };
+}
 import { json, parseBody, parseBinaryBody, createRouter, orNotFound, mountCrud } from '../../../routes/http.js';
 
 function withUniqueConflict(fn, msg) {
@@ -33,6 +55,14 @@ const router = createRouter()
   })
   .put('/api/config/empresas/:id', ({ params, body }) => orNotFound(configSvc.updateEmpresa(Number(params.id), body), 'Empresa no encontrada'))
   .get('/api/config', () => configSvc.getConfig())
+  .get('/api/config/diagnostico-entorno', ({ req, user }) => {
+    if (user && !hasPermission(user, 'sistema.config')) {
+      const err = new Error('Permiso denegado (sistema.config)');
+      err.status = 403;
+      throw err;
+    }
+    return diagnosticoEntorno(req);
+  })
 
   // --- CATEGORIAS, UNIDADES, VARIANTES, ETAPAS ---
   .get('/api/categorias', () => configSvc.getConfig().categorias || [])

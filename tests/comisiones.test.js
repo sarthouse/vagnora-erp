@@ -305,3 +305,120 @@ test('Comisiones: anular la venta revierte el movimiento pendiente', async () =>
     assert.equal(movPost.estado, ESTADOS_COMISION.ANULADA);
   });
 });
+
+test('Comisiones: plan venta_cobrada prorratea cobros parciales sin duplicar y topa al 100%', async () => {
+  await withIsolatedDb(() => {
+    registerDomainSubscribers();
+    const usrId = usuarioRepo.create({
+      username: 'vend_parcial',
+      nombre: 'Vendedor Parcial',
+      password_hash: 'hash_parcial',
+    });
+    const clienteId = contactoRepo.create({
+      nombre: 'Cliente Parcial',
+      es_cliente: 1,
+      vendedor_usuario_id: usrId,
+    });
+    defaultComisionService.savePlan({
+      nombre: 'Plan Cobro Parcial',
+      base_calculo: BASES_CALCULO_COMISION.VENTA_COBRADA,
+      base_imponible: BASES_IMPONIBLE_COMISION.NETO_SIN_IVA,
+      porcentaje_default: 10,
+      activo: 1,
+    });
+    const ventaId = ventaRepo.create({
+      numero: 'FA-0001-00000996',
+      fecha: '2026-12-05',
+      contacto_id: clienteId,
+      estado: ESTADOS_VENTA.CONFIRMADA,
+      neto: 50000,
+      total: 50000,
+    });
+    const cuentaBanco = new BaseRepository({ model: MODELS.cuentas }).query().where('tipo', 'banco').get()
+      || new BaseRepository({ model: MODELS.cuentas }).query().get();
+    assert.ok(cuentaBanco?.id);
+
+    // Dos cobros parciales: 40% y 60% de la venta.
+    createCobro({ fecha: '2026-12-06', cuenta_id: cuentaBanco.id, contacto_id: clienteId, venta_id: ventaId, monto: 20000, metodo: 'Transferencia' });
+    createCobro({ fecha: '2026-12-07', cuenta_id: cuentaBanco.id, contacto_id: clienteId, venta_id: ventaId, monto: 30000, metodo: 'Transferencia' });
+
+    const movs = defaultComisionService.listMovimientos({ vendedor_usuario_id: usrId })
+      .filter(m => Number(m.venta_id) === Number(ventaId))
+      .sort((a, b) => a.id - b.id);
+    assert.equal(movs.length, 2);
+    assert.equal(movs[0].importe_comision, 2000, '40% de la comisión total (5000)');
+    assert.equal(movs[1].importe_comision, 3000, '60% restante, ajustado por diferencia');
+    assert.equal(movs.reduce((s, m) => s + Number(m.importe_comision), 0), 5000, 'la suma es el 100%, sin duplicar');
+
+    // Un sobrepago posterior no supera el tope del 100%.
+    createCobro({ fecha: '2026-12-08', cuenta_id: cuentaBanco.id, contacto_id: clienteId, venta_id: ventaId, monto: 10000, metodo: 'Transferencia' });
+    const movsPost = defaultComisionService.listMovimientos({ vendedor_usuario_id: usrId })
+      .filter(m => Number(m.venta_id) === Number(ventaId) && m.estado !== ESTADOS_COMISION.ANULADA);
+    assert.ok(movsPost.reduce((s, m) => s + Number(m.importe_comision), 0) <= 5000, 'el acumulado nunca supera el total');
+  });
+});
+
+test('Comisiones: reversión negativa neta en Nómina no se liquida ni se pierde (sin clamp a 0)', async () => {
+  await withIsolatedDb(() => {
+    const usrId = usuarioRepo.create({
+      username: 'vend_rev',
+      nombre: 'Vendedor Reversión',
+      email: 'rev@example.com',
+      password_hash: 'hash_rev',
+    });
+    const empId = nominaSvc.createEmpleado({
+      legajo: 'VEND-REV',
+      nombre: 'Vendedor',
+      apellido: 'Reversión',
+      sueldo_basico: 500000,
+    });
+    defaultComisionService.vincularOCrearContacto({ usuario_id: usrId, empleado_id: empId });
+    const plan = defaultComisionService.savePlan({
+      nombre: 'Plan Reversión',
+      base_calculo: BASES_CALCULO_COMISION.VENTA_CONFIRMADA,
+      base_imponible: BASES_IMPONIBLE_COMISION.NETO_SIN_IVA,
+      porcentaje_default: 10,
+      activo: 1,
+    });
+    const clienteId = contactoRepo.create({
+      nombre: 'Cliente Reversión',
+      es_cliente: 1,
+      vendedor_usuario_id: usrId,
+    });
+    const ventaId = ventaRepo.create({
+      numero: 'FA-0001-00000995',
+      fecha: '2026-12-05',
+      contacto_id: clienteId,
+      estado: ESTADOS_VENTA.CONFIRMADA,
+      neto: 50000,
+      total: 50000,
+    });
+    const movPos = defaultComisionService.calcularComisionParaVenta(ventaId, { plan_id: plan.id });
+    assert.equal(movPos.importe_comision, 5000);
+    const liqPos = defaultComisionService.liquidarComisiones({ ids: [movPos.id], destino: 'nomina', periodo: '2026-12' });
+    assert.equal(liqPos.liquidaciones.length, 1);
+    assert.equal(liqPos.liquidaciones[0].total, 5000);
+
+    // NC posterior: reversión negativa de $5.000 que se liquida sola.
+    const ncId = ventaRepo.create({
+      numero: 'NC-0001-00000095',
+      clase_documento: CLASES_DOCUMENTO.NOTA_CREDITO,
+      comprobante_origen_id: ventaId,
+      fecha: '2026-12-10',
+      contacto_id: clienteId,
+      estado: ESTADOS_VENTA.CONFIRMADA,
+      neto: 50000,
+      total: 50000,
+    });
+    const movNeg = defaultComisionService.calcularComisionParaVenta(ncId, { plan_id: plan.id });
+    assert.equal(movNeg.importe_comision, -5000);
+
+    const res = defaultComisionService.liquidarComisiones({ ids: [movNeg.id], destino: 'nomina', periodo: '2027-01' });
+    assert.equal(res.liquidaciones.length, 0, 'no crea una entrada en $0 que silencie la reversión');
+    assert.ok(Array.isArray(res.advertencias) && res.advertencias.length === 1, 'advertencia explícita en la respuesta');
+    assert.deepEqual(res.comisiones_no_liquidadas, [movNeg.id]);
+    const movPost = defaultComisionService.movRepo.findById(movNeg.id);
+    assert.equal(movPost.estado, ESTADOS_COMISION.APROBADA, 'queda aprobada y visible, nunca liquidada en $0');
+    assert.ok(!movPost.nomina_entrada_id, 'sin entrada de nómina asociada');
+  });
+});

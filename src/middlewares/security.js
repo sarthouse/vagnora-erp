@@ -1,5 +1,6 @@
 import { verifyUserPassword } from '../modules/base/services/authService.js';
 import { json } from '../routes/http.js';
+import { ENV } from '../config/env.js';
 
 const buckets = new Map();
 
@@ -8,6 +9,9 @@ export function applySecurityHeaders(res) {
   res.setHeader('X-Frame-Options', 'SAMEORIGIN');
   res.setHeader('Referrer-Policy', 'same-origin');
   res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
+  if (ENV.COOKIE_SECURE) {
+    res.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
+  }
   res.setHeader(
     'Content-Security-Policy',
     "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self'; frame-ancestors 'self'; base-uri 'self'; form-action 'self'"
@@ -15,9 +19,14 @@ export function applySecurityHeaders(res) {
 }
 
 export function getClientIp(req) {
-  const fwd = req.headers['x-forwarded-for'];
-  if (typeof fwd === 'string' && fwd.trim()) {
-    return fwd.split(',')[0].trim();
+  // X-Forwarded-For solo es confiable si hay un proxy de confianza delante
+  // que lo fija (TRUST_PROXY=true). Sin ese flag, un cliente LAN podria
+  // falsificarlo para evadir el rate-limit por IP y ensuciar la auditoria.
+  if (ENV.TRUST_PROXY) {
+    const fwd = req.headers['x-forwarded-for'];
+    if (typeof fwd === 'string' && fwd.trim()) {
+      return fwd.split(',')[0].trim();
+    }
   }
   return req.socket?.remoteAddress || 'unknown';
 }

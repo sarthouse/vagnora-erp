@@ -9,6 +9,7 @@ import {
   ESTADOS_ENTRADA_TRABAJO,
   CARACTERES_DOCUMENTO,
   ESTADOS_COMPRA,
+  ESTADOS_COBRO,
 } from '../../../core/stateMachine.js';
 import { MODELS } from '../../../db/models.js';
 
@@ -31,6 +32,8 @@ export class ComisionService {
     empleadoRepo = new BaseRepository({ model: MODELS.empleados }),
     entradaTrabajoRepo = new BaseRepository({ model: MODELS.nomina_entradas_trabajo }),
     compraRepo = new BaseRepository({ model: MODELS.compras }),
+    cobroRepo = new BaseRepository({ model: MODELS.cobros }),
+    imputacionRepo = new BaseRepository({ model: MODELS.imputaciones }),
   } = {}) {
     this.planRepo = planRepo;
     this.reglaRepo = reglaRepo;
@@ -42,6 +45,8 @@ export class ComisionService {
     this.empleadoRepo = empleadoRepo;
     this.entradaTrabajoRepo = entradaTrabajoRepo;
     this.compraRepo = compraRepo;
+    this.cobroRepo = cobroRepo;
+    this.imputacionRepo = imputacionRepo;
   }
 
   /**
@@ -154,7 +159,35 @@ export class ComisionService {
     return qb.all();
   }
 
-  calcularComisionParaVenta(ventaId, { plan_id = null, cobro_id = null, estado_inicial = ESTADOS_COMISION.PENDIENTE } = {}, user = null) {
+  /**
+   * Monto que un cobro imputo efectivamente a esta venta: suma de las
+   * imputaciones cobro->venta; fallback al total del cobro si es de esta
+   * venta y no hay imputaciones cargadas. null = no determinable (ratio 1).
+   */
+  _montoCobradoParaVenta(venta, cobroId, montoCobroOverride = null) {
+    if (montoCobroOverride !== null && montoCobroOverride !== undefined && Number.isFinite(Number(montoCobroOverride))) {
+      return Math.abs(Number(montoCobroOverride));
+    }
+    if (!cobroId) return null;
+    try {
+      const imps = this.imputacionRepo.query()
+        .where('comprobante_id', Number(cobroId))
+        .where('factura_id', Number(venta.id))
+        .where('dominio', 'ventas')
+        .where('comprobante_tipo', 'cobro')
+        .all();
+      const suma = imps.reduce((s, i) => s + Number(i.monto_imputado || 0), 0);
+      if (suma > 0) return suma;
+    } catch { /* sin imputaciones: fallback al cobro */ }
+    const cobro = this.cobroRepo.findById(Number(cobroId));
+    if (cobro && Number(cobro.venta_id || 0) === Number(venta.id) && cobro.estado !== ESTADOS_COBRO.ANULADO) {
+      const m = Number(cobro.total_bruto || cobro.monto || 0);
+      if (m > 0) return m;
+    }
+    return null;
+  }
+
+  calcularComisionParaVenta(ventaId, { plan_id = null, cobro_id = null, monto_cobro = null, estado_inicial = ESTADOS_COMISION.PENDIENTE } = {}, user = null) {
     const venta = this.ventaRepo.findById(Number(ventaId));
     if (!venta) {
       const err = new Error('Venta no encontrada.');
@@ -174,11 +207,13 @@ export class ComisionService {
       return null;
     }
 
-    const existente = this.movRepo.query()
+    const previosNoAnulados = this.movRepo.query()
       .where('venta_id', venta.id)
       .where('plan_id', plan.id)
       .all()
-      .find((m) => Number(m.cobro_id || 0) === Number(cobro_id || 0) && m.estado !== ESTADOS_COMISION.ANULADA);
+      .filter((m) => m.estado !== ESTADOS_COMISION.ANULADA);
+    const existente = previosNoAnulados
+      .find((m) => Number(m.cobro_id || 0) === Number(cobro_id || 0));
     if (existente) return existente;
 
     const reglas = this.reglaRepo.query().where('plan_id', plan.id).orderBy('prioridad', 'ASC').all();
@@ -223,6 +258,32 @@ export class ComisionService {
 
     baseTotal = Number(baseTotal.toFixed(2));
     comisionTotal = Number(comisionTotal.toFixed(2));
+
+    // Prorrateo por cobro (planes venta_cobrada): un cobro parcial devenga
+    // solo la proporcion cobrada de la base, y la suma acumulada de la venta
+    // nunca supera el 100% de la comision total (tope = restante; si el
+    // cobro completa la venta, el ultimo movimiento ajusta por diferencia).
+    if (cobro_id) {
+      const totalVentaAbs = Math.abs(Number(venta.total || 0));
+      const montoCobro = this._montoCobradoParaVenta(venta, cobro_id, monto_cobro);
+      const ratio = (montoCobro !== null && totalVentaAbs > 0)
+        ? Math.min(1, Math.max(0, montoCobro / totalVentaAbs))
+        : 1;
+      let prorrateada = Number((comisionTotal * ratio).toFixed(2));
+      const sumaPrevia = Number(previosNoAnulados
+        .reduce((s, m) => s + Number(m.importe_comision || 0), 0).toFixed(2));
+      let restante = Number((comisionTotal - sumaPrevia).toFixed(2));
+      if (comisionTotal >= 0) {
+        restante = Math.max(0, restante);
+        if (ratio >= 1 || prorrateada > restante) prorrateada = restante;
+      } else {
+        restante = Math.min(0, restante);
+        if (ratio >= 1 || prorrateada < restante) prorrateada = restante;
+      }
+      const factor = comisionTotal !== 0 ? prorrateada / comisionTotal : ratio;
+      baseTotal = Number((baseTotal * factor).toFixed(2));
+      comisionTotal = prorrateada;
+    }
     const pctEfectivo = baseTotal !== 0 ? Number(((comisionTotal / baseTotal) * 100).toFixed(2)) : Number(plan.porcentaje_default || 0);
 
     const id = this.movRepo.create({
@@ -305,6 +366,8 @@ export class ComisionService {
         }
 
         const entradasCreadas = [];
+        const advertencias = [];
+        const noLiquidadas = [];
         for (const [usuarioId, list] of porVendedor.entries()) {
           const usr = this.usuarioRepo.findById(usuarioId);
           let emp = this.empleadoRepo.query().where('usuario_id', usuarioId).get();
@@ -314,13 +377,23 @@ export class ComisionService {
           if (!emp) throw new Error(`El usuario vendedor #${usuarioId} no tiene un empleado vinculado en RRHH.`);
 
           const total = Number(list.reduce((s, m) => s + Number(m.importe_comision || 0), 0).toFixed(2));
+          // Reversion neta negativa (p. ej. NC posterior a la liquidacion):
+          // nomina_entradas_trabajo no admite monto negativo ni hay un tipo
+          // de descuento comisionable en el SSOT, asi que el grupo NO se
+          // liquida ni se clampea a 0: queda Aprobada con advertencia
+          // explicita para que la reversión nunca se pierda en silencio.
+          if (total < 0) {
+            advertencias.push(`Las comisiones ${list.map((x) => `#${x.id}`).join(', ')} del vendedor #${usuarioId} suman ${total} (reversión neta): quedan sin liquidar en Nómina hasta compensarlas con comisiones positivas del mismo vendedor.`);
+            noLiquidadas.push(...list.map((x) => x.id));
+            continue;
+          }
           const entradaId = this.entradaTrabajoRepo.create({
             empleado_id: emp.id,
             periodo: targetPeriodo,
             fecha: targetFecha,
             tipo: TIPOS_ENTRADA_TRABAJO.PREMIO_ASISTENCIA,
             cantidad: 1,
-            importe_override: Math.max(0, total),
+            importe_override: total,
             estado: ESTADOS_ENTRADA_TRABAJO.CONFIRMADA,
             observaciones: `Comisiones liquidadas (${list.map((x) => `#${x.id}`).join(', ')})`,
           }, user);
@@ -329,7 +402,7 @@ export class ComisionService {
           }
           entradasCreadas.push({ empleado_id: emp.id, nomina_entrada_id: entradaId, total });
         }
-        return { destino: 'nomina', liquidaciones: entradasCreadas };
+        return { destino: 'nomina', liquidaciones: entradasCreadas, advertencias, comisiones_no_liquidadas: noLiquidadas };
       }
 
       // destino === 'proveedor'

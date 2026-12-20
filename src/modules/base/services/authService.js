@@ -203,11 +203,19 @@ export function assertFinePermission(user, perm, message = null) {
   throw err;
 }
 
+/** En BD se guarda solo el hash SHA-256 del token de sesion (mismo patron
+ * que password_resets): robar el .sqlite ya no entrega sesiones vivas. La
+ * cookie calc_sid sigue llevando el token crudo firmado HMAC. Las sesiones
+ * previas a este cambio quedan invalidadas (hash puro, sin fallback). */
+export function hashSessionToken(token) {
+  return crypto.createHash('sha256').update(String(token || '')).digest('hex');
+}
+
 function createSession(userId, empresaId = null) {
   const rawToken = crypto.randomBytes(32).toString('hex');
   const expiresAt = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString();
   const empId = empresaId ? Number(empresaId) : resolveDefaultEmpresaId(userId);
-  sesionRepo.create({ token: rawToken, usuario_id: userId, empresa_id: empId, expires_at: expiresAt });
+  sesionRepo.create({ token: hashSessionToken(rawToken), usuario_id: userId, empresa_id: empId, expires_at: expiresAt });
   return { signedToken: signValue(rawToken), empresaId: empId };
 }
 
@@ -248,7 +256,7 @@ export function getSessionUser(req) {
     .innerJoin('usuarios', 'u', 'u.id', 's.usuario_id')
     .leftJoin('grupos', 'g', 'g.id', 'u.grupo_id')
     .leftJoin('empresas', 'e', 'e.id', 's.empresa_id')
-    .where('s.token', token)
+    .where('s.token', hashSessionToken(token))
     .where('s.expires_at', '>', new Date().toISOString())
     .where('u.activo', 1)
     .get();
@@ -290,7 +298,7 @@ export function switchEmpresa(req, empresaId) {
       throw err;
     }
   }
-  sesionRepo.query().where('token', token).update({ empresa_id: empId });
+  sesionRepo.query().where('token', hashSessionToken(token)).update({ empresa_id: empId });
   {
     const { ip, user_agent } = _ipUserAgentDeReq(req);
     registrarAccesoUsuario({ usuario_id: user.id, empresa_id: empId, email_intento: user.email || user.username || '', evento: 'cambio_empresa', ip, user_agent });
@@ -300,7 +308,7 @@ export function switchEmpresa(req, empresaId) {
 
 function _ipUserAgentDeReq(req) {
   if (!req) return { ip: '', user_agent: '' };
-  const forwarded = String(req.headers?.['x-forwarded-for'] || '').split(',')[0].trim();
+  const forwarded = ENV.TRUST_PROXY ? String(req.headers?.['x-forwarded-for'] || '').split(',')[0].trim() : '';
   const ip = forwarded || String(req.socket?.remoteAddress || req.connection?.remoteAddress || '').trim();
   return { ip: ip.slice(0, 60), user_agent: String(req.headers?.['user-agent'] || '').slice(0, 300) };
 }
@@ -518,7 +526,7 @@ export function logout(req) {
   const cookies = parseCookies(req);
   if (cookies.calc_sid) {
     const token = unsignValue(cookies.calc_sid) || cookies.calc_sid;
-    sesionRepo.query().where('token', token).delete();
+    sesionRepo.query().where('token', hashSessionToken(token)).delete();
   }
 }
 
