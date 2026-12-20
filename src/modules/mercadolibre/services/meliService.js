@@ -1,4 +1,5 @@
 import { BaseRepository } from '../../../core/BaseRepository.js';
+import { encryptSecret, decryptSecret } from '../../../core/cryptoVault.js';
 import { MODELS } from '../../../db/models.js';
 import { getCurrentDbName, runWithDatabase } from '../../../db.js';
 import { getActiveEmpresaId, runWithEmpresa } from '../../../core/empresaContext.js';
@@ -84,6 +85,22 @@ export function logMeliSync({ direccion = 'inbound', entidad = '', referencia = 
   }
 }
 
+function cifrarCredencialMeli(valor) {
+  const v = String(valor || '').trim();
+  if (!v || v.startsWith('enc:v1:')) return v;
+  return encryptSecret(v);
+}
+
+function descifrarConfigMeli(row) {
+  if (!row) return row;
+  return {
+    ...row,
+    client_secret: decryptSecret(row.client_secret || ''),
+    access_token: decryptSecret(row.access_token || ''),
+    refresh_token: decryptSecret(row.refresh_token || ''),
+  };
+}
+
 export function getMeliConfig({ unmask = false, tienda_id = null } = {}) {
   // Sin alta implícita: leer la config no debe crear filas. La primera
   // cuenta nace desde saveMeliConfig (crear_tienda o guardado inicial).
@@ -91,13 +108,13 @@ export function getMeliConfig({ unmask = false, tienda_id = null } = {}) {
     ? meliConfigRepo.findById(Number(tienda_id))
     : meliConfigRepo.query().orderBy('es_default', 'DESC').orderBy('id', 'ASC').get();
   if (!row) return null;
-  if (unmask) return row;
+  if (unmask) return descifrarConfigMeli(row);
   return {
     ...row,
-    client_secret_masked: maskSecret(row.client_secret),
-    client_secret: row.client_secret ? maskSecret(row.client_secret) : '',
-    access_token: row.access_token ? maskSecret(row.access_token) : '',
-    refresh_token: row.refresh_token ? maskSecret(row.refresh_token) : '',
+    client_secret_masked: maskSecret(decryptSecret(row.client_secret || '')),
+    client_secret: row.client_secret ? maskSecret(decryptSecret(row.client_secret || '')) : '',
+    access_token: row.access_token ? maskSecret(decryptSecret(row.access_token || '')) : '',
+    refresh_token: row.refresh_token ? maskSecret(decryptSecret(row.refresh_token || '')) : '',
     has_client_secret: Boolean(row.client_secret),
     has_oauth_tokens: Boolean(row.access_token && row.refresh_token),
     advertencia_doble_cobro_mp: Boolean(Number(row.auto_crear_cobros || 0) === 1 && Number(row.activo ?? 1) !== 0 && mpAutoCobroActivo()),
@@ -148,14 +165,21 @@ export function saveMeliConfig(b = {}, user = null) {
     modo_mock: b.modo_mock !== undefined ? (b.modo_mock ? 1 : 0) : (cur.modo_mock ?? 0),
     activo: b.activo !== undefined ? (b.activo ? 1 : 0) : (cur.activo ?? 0),
   };
+  const curRaw = cur.id ? meliConfigRepo.findById(cur.id) : null;
   if (b.client_secret !== undefined && !isMaskedValue(b.client_secret)) {
-    patch.client_secret = String(b.client_secret || '').trim();
+    patch.client_secret = cifrarCredencialMeli(b.client_secret);
+  } else if (curRaw?.client_secret) {
+    patch.client_secret = cifrarCredencialMeli(curRaw.client_secret);
   }
   if (b.access_token !== undefined && !isMaskedValue(b.access_token)) {
-    patch.access_token = String(b.access_token || '').trim();
+    patch.access_token = cifrarCredencialMeli(b.access_token);
+  } else if (curRaw?.access_token) {
+    patch.access_token = cifrarCredencialMeli(curRaw.access_token);
   }
   if (b.refresh_token !== undefined && !isMaskedValue(b.refresh_token)) {
-    patch.refresh_token = String(b.refresh_token || '').trim();
+    patch.refresh_token = cifrarCredencialMeli(b.refresh_token);
+  } else if (curRaw?.refresh_token) {
+    patch.refresh_token = cifrarCredencialMeli(curRaw.refresh_token);
   }
   let savedId = cur.id || null;
   if (cur.id) {
@@ -182,10 +206,10 @@ export function listMeliTiendas() {
     .all()
     .map(row => ({
       ...row,
-      client_secret_masked: maskSecret(row.client_secret),
-      client_secret: row.client_secret ? maskSecret(row.client_secret) : '',
-      access_token: row.access_token ? maskSecret(row.access_token) : '',
-      refresh_token: row.refresh_token ? maskSecret(row.refresh_token) : '',
+      client_secret_masked: maskSecret(decryptSecret(row.client_secret || '')),
+      client_secret: row.client_secret ? maskSecret(decryptSecret(row.client_secret || '')) : '',
+      access_token: row.access_token ? maskSecret(decryptSecret(row.access_token || '')) : '',
+      refresh_token: row.refresh_token ? maskSecret(decryptSecret(row.refresh_token || '')) : '',
       has_client_secret: Boolean(row.client_secret),
       has_oauth_tokens: Boolean(row.access_token && row.refresh_token),
     }));
@@ -225,7 +249,7 @@ export async function exchangeMeliOAuthCode(code, user = null) {
   const body = new URLSearchParams({
     grant_type: 'authorization_code',
     client_id: String(cfg.app_id),
-    client_secret: String(cfg.client_secret),
+    client_secret: decryptSecret(cfg.client_secret || ''),
     code: cleanCode,
     redirect_uri: cfg.redirect_uri || 'http://localhost:3000/api/meli/oauth/callback',
   });
@@ -243,8 +267,8 @@ export async function exchangeMeliOAuthCode(code, user = null) {
 
   const expiresAt = new Date(Date.now() + (Number(data.expires_in || 21600) * 1000)).toISOString();
   meliConfigRepo.update(cfg.id, {
-    access_token: data.access_token,
-    refresh_token: data.refresh_token || cfg.refresh_token || '',
+    access_token: cifrarCredencialMeli(data.access_token),
+    refresh_token: cifrarCredencialMeli(data.refresh_token || decryptSecret(cfg.refresh_token || '')),
     token_expires_at: expiresAt,
     seller_id: data.user_id ? Number(data.user_id) : cfg.seller_id,
     activo: 1,
@@ -269,8 +293,8 @@ async function refreshMeliTokenLocked(cfg) {
   const body = new URLSearchParams({
     grant_type: 'refresh_token',
     client_id: String(cfg.app_id),
-    client_secret: String(cfg.client_secret),
-    refresh_token: String(cfg.refresh_token),
+    client_secret: decryptSecret(cfg.client_secret || ''),
+    refresh_token: decryptSecret(cfg.refresh_token || ''),
   });
   const res = await fetch(`${MELI_API_BASE}/oauth/token`, {
     method: 'POST',
@@ -291,8 +315,8 @@ async function refreshMeliTokenLocked(cfg) {
   }
   const expiresAt = new Date(Date.now() + (Number(data.expires_in || 21600) * 1000)).toISOString();
   meliConfigRepo.update(cfg.id, {
-    access_token: data.access_token,
-    refresh_token: data.refresh_token || cfg.refresh_token,
+    access_token: cifrarCredencialMeli(data.access_token),
+    refresh_token: cifrarCredencialMeli(data.refresh_token || decryptSecret(cfg.refresh_token || '')),
     token_expires_at: expiresAt,
     seller_id: data.user_id ? Number(data.user_id) : cfg.seller_id,
   });
@@ -303,7 +327,7 @@ export async function getValidAccessToken({ forceRefresh = false, cfg = null } =
   const conf = cfg || getMeliConfig({ unmask: true });
   const expMs = conf?.token_expires_at ? new Date(conf.token_expires_at).getTime() : 0;
   const needsRefresh = forceRefresh || !conf?.access_token || !expMs || (expMs - Date.now() < 15 * 60 * 1000);
-  if (!needsRefresh) return conf.access_token;
+  if (!needsRefresh) return decryptSecret(conf.access_token || '');
 
   const dbName = getCurrentDbName() || 'default';
   const empresaId = getActiveEmpresaId() || 1;

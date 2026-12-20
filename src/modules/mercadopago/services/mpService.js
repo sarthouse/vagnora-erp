@@ -1,4 +1,5 @@
 import { BaseRepository } from '../../../core/BaseRepository.js';
+import { encryptSecret, decryptSecret } from '../../../core/cryptoVault.js';
 import { MODELS } from '../../../db/models.js';
 import { MP_SYNC_SM, RUBROS_MP, SENTIDOS_MP, ESTADOS_MP_SYNC, ESTADOS_VENTA, ESTADOS_COMPRA, ESTADOS_COBRO, ESTADOS_PAGO, ESTADOS_ASIENTO, ESTADOS_CONCILIACION, CARACTERES_DOCUMENTO, CLASES_DOCUMENTO, ESTADOS_PAGO_MP, TIPOS_PLAN_CUENTA, NATURALEZAS_CUENTA, TIPOS_IMPUESTO, TIPOS_CUENTA_TESORERIA } from '../../../core/stateMachine.js';
 import { importarExtractoMovimientos } from '../../contabilidad/services/contabilidadAvanzadaService.js';
@@ -44,6 +45,13 @@ const MASK_PREFIX = '****';
 const MAX_PAGINAS = 200;
 const SETTLEMENT_INTENTOS = 30;
 const SETTLEMENT_INTERVALO_MS = 5000;
+export const MP_FETCH_TIMEOUT_MS = 30000;
+
+function cifrarAccessTokenMp(valor) {
+  const v = String(valor || '').trim();
+  if (!v || v.startsWith('enc:v1:')) return v;
+  return encryptSecret(v);
+}
 
 function nowIso() {
   return new Date().toISOString().slice(0, 19).replace('T', ' ');
@@ -756,7 +764,10 @@ export class MercadoPagoService {
     this.mpCompraRepo = deps.mpCompraRepo || mpCompraRepo;
     this.mpCuentaRepo = deps.mpCuentaRepo || mpCuentaRepo;
     this.mpContactoRepo = deps.mpContactoRepo || mpContactoRepo;
-    this.fetchImpl = deps.fetchImpl || ((url, opts) => fetch(url, opts));
+    this.fetchImpl = deps.fetchImpl || ((url, opts = {}) => fetch(url, {
+      ...opts,
+      signal: opts?.signal || AbortSignal.timeout(MP_FETCH_TIMEOUT_MS),
+    }));
     this.sleepImpl = deps.sleepImpl || (ms => new Promise(resolve => setTimeout(resolve, ms)));
   }
 
@@ -791,7 +802,7 @@ export class MercadoPagoService {
   _maskConfigRow(row) {
     return {
       ...row,
-      access_token: row.access_token ? maskSecret(row.access_token) : '',
+      access_token: row.access_token ? maskSecret(decryptSecret(row.access_token || '')) : '',
       has_access_token: Boolean(row.access_token),
       advertencia_doble_cobro: Boolean(Number(row.auto_crear_cobros || 0) === 1 && Number(row.activo ?? 1) !== 0 && this._meliAutoCobroActivo()),
     };
@@ -836,7 +847,7 @@ export class MercadoPagoService {
         activo: 0,
       };
     }
-    if (unmask) return row;
+    if (unmask) return { ...row, access_token: decryptSecret(row.access_token || '') };
     return this._maskConfigRow(row);
   }
 
@@ -880,7 +891,9 @@ export class MercadoPagoService {
       activo: body.activo !== undefined ? (body.activo ? 1 : 0) : (cur.activo ?? 0),
     };
     if (body.access_token !== undefined && !isMaskedValue(body.access_token)) {
-      patch.access_token = String(body.access_token || '').trim();
+      patch.access_token = cifrarAccessTokenMp(body.access_token);
+    } else if (cur.id && cur.access_token) {
+      patch.access_token = cifrarAccessTokenMp(cur.access_token);
     }
     let savedId = cur.id || null;
     if (cur.id) {
@@ -923,7 +936,7 @@ export class MercadoPagoService {
     if (!cfg?.access_token) {
       throw new Error('Configurá el token de acceso de Mercado Pago antes de sincronizar.');
     }
-    return String(cfg.access_token);
+    return decryptSecret(String(cfg.access_token || ''));
   }
 
   _esHistorico(fecha, cuentaId = null) {

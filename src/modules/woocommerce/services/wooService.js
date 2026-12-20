@@ -1,4 +1,5 @@
 import { BaseRepository } from '../../../core/BaseRepository.js';
+import { encryptSecret, decryptSecret } from '../../../core/cryptoVault.js';
 import { MODELS } from '../../../db/models.js';
 import { createLogger } from '../../../core/logger.js';
 import { agregarSeriePorPeriodo, normalizarAgrupacion, rangoUltimosDias } from '../../../core/analyticsSeries.js';
@@ -123,6 +124,12 @@ export function logWooSync({ direccion = 'inbound', entidad = '', referencia = '
   }
 }
 
+function cifrarCredencialWoo(valor) {
+  const v = String(valor || '').trim();
+  if (!v || v.startsWith('enc:v1:')) return v;
+  return encryptSecret(v);
+}
+
 export function getWooConfig({ unmask = false, tienda_id = null } = {}) {
   const row = tienda_id
     ? wooConfigRepo.findById(Number(tienda_id))
@@ -149,11 +156,17 @@ export function getWooConfig({ unmask = false, tienda_id = null } = {}) {
     fecha_corte_historico: '',
     modo_mock: 0,
   };
-  if (unmask) return base;
+  if (unmask) {
+    return {
+      ...base,
+      consumer_key: decryptSecret(base.consumer_key || ''),
+      consumer_secret: decryptSecret(base.consumer_secret || ''),
+    };
+  }
   return {
     ...base,
-    consumer_key: maskSecret(base.consumer_key),
-    consumer_secret: maskSecret(base.consumer_secret),
+    consumer_key: maskSecret(decryptSecret(base.consumer_key || '')),
+    consumer_secret: maskSecret(decryptSecret(base.consumer_secret || '')),
   };
 }
 
@@ -172,8 +185,8 @@ export function saveWooConfig(b = {}, user = null) {
 
   const payload = {
     store_url: b.store_url !== undefined ? normalizeUrl(b.store_url) : (existing?.store_url || ''),
-    consumer_key: nextConsumerKey,
-    consumer_secret: nextConsumerSecret,
+    consumer_key: cifrarCredencialWoo(nextConsumerKey),
+    consumer_secret: cifrarCredencialWoo(nextConsumerSecret),
     activo: b.activo !== undefined ? (Number(b.activo) ? 1 : 0) : (existing?.activo ?? 0),
     polling_activo: b.polling_activo !== undefined ? (Number(b.polling_activo) ? 1 : 0) : (existing?.polling_activo ?? 0),
     polling_intervalo_min: b.polling_intervalo_min !== undefined ? Math.max(1, Number(b.polling_intervalo_min) || 3) : (existing?.polling_intervalo_min ?? 3),
@@ -227,8 +240,8 @@ export function listWooTiendas() {
     .all()
     .map(row => ({
       ...row,
-      consumer_key: maskSecret(row.consumer_key),
-      consumer_secret: maskSecret(row.consumer_secret),
+      consumer_key: maskSecret(decryptSecret(row.consumer_key || '')),
+      consumer_secret: maskSecret(decryptSecret(row.consumer_secret || '')),
     }));
 }
 
@@ -261,7 +274,7 @@ export async function wooFetch(endpoint, { method = 'GET', body = null, query = 
     }
   }
 
-  const auth = Buffer.from(`${conf.consumer_key}:${conf.consumer_secret}`, 'utf8').toString('base64');
+  const auth = Buffer.from(`${decryptSecret(conf.consumer_key || '')}:${decryptSecret(conf.consumer_secret || '')}`, 'utf8').toString('base64');
   const headers = {
     Authorization: `Basic ${auth}`,
     Accept: 'application/json',
