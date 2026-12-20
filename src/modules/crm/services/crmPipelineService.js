@@ -189,7 +189,7 @@ export class CrmPipelineService {
     });
   }
 
-  _registrarListaEsperaSiCorresponde({ contacto_id, producto_id, oportunidad_id, canal_preferido = CANALES_COMUNICACION.EMAIL_FLUENTCRM }, user = null) {
+  _registrarListaEsperaSiCorresponde({ contacto_id, producto_id, oportunidad_id, canal_preferido = CANALES_COMUNICACION.EMAIL }, user = null) {
     if (!contacto_id || !producto_id) return null;
     const existente = this.listaEsperaRepo.query()
       .where('contacto_id', Number(contacto_id))
@@ -347,15 +347,13 @@ export class CrmPipelineService {
       .all();
     if (!pendientes.length) return [];
 
-    const hoy = new Date().toISOString().slice(0, 10);
     const notificados = [];
     for (const w of pendientes) {
       const prod = this.productoRepo.findById(w.producto_id);
-      this.listaEsperaRepo.update(w.id, { notificado: 1, fecha_notificacion: hoy }, user);
       const interaccion = this.createInteraccion({
         contacto_id: w.contacto_id,
         oportunidad_id: w.oportunidad_id,
-        canal: w.canal_preferido || CANALES_COMUNICACION.EMAIL_FLUENTCRM,
+        canal: w.canal_preferido || CANALES_COMUNICACION.EMAIL,
         direccion: 'saliente',
         asunto: `Stock disponible: ${prod?.nombre || `Producto #${w.producto_id}`}`,
         mensaje: `Aviso automático de reposición de stock para ${prod?.nombre || `Producto #${w.producto_id}`}.`,
@@ -366,10 +364,10 @@ export class CrmPipelineService {
         contacto_id: w.contacto_id,
         oportunidad_id: w.oportunidad_id,
         evento: 'stock_repuesto',
-        canal: w.canal_preferido || CANALES_COMUNICACION.EMAIL_FLUENTCRM,
+        canal: w.canal_preferido || CANALES_COMUNICACION.EMAIL,
         asunto: `Stock disponible: ${prod?.nombre || `Producto #${w.producto_id}`}`,
         mensaje: `Aviso automático de reposición de stock para ${prod?.nombre || `Producto #${w.producto_id}`}.`,
-        payload: { producto_id: w.producto_id, sku: prod?.sku || '' },
+        payload: { producto_id: w.producto_id, sku: prod?.sku || '', waitlist_id: w.id },
         idempotency_key: `stock_waitlist:${w.id}`,
         transaccional: true,
       }, user);

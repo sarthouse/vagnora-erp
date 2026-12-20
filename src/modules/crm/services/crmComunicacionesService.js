@@ -3,6 +3,7 @@ import { BaseRepository } from '../../../core/BaseRepository.js';
 import { CANALES_COMUNICACION, ESTADOS_OUTBOX_CRM } from '../../../core/stateMachine.js';
 import { MODELS } from '../../../db/models.js';
 import { createCrmChannelAdapter } from './crmChannelAdapters.js';
+import { encryptSecret, decryptSecret } from '../../../core/cryptoVault.js';
 
 const MASK = '********';
 
@@ -29,12 +30,33 @@ export class CrmComunicacionesService {
     interaccionRepo = new BaseRepository({ model: MODELS.crm_interacciones }),
     contactoRepo = new BaseRepository({ model: MODELS.contactos }),
     adapterFactory = createCrmChannelAdapter,
+    listaEsperaRepo = new BaseRepository({ model: MODELS.crm_lista_espera_stock }),
   } = {}) {
     this.canalRepo = canalRepo;
     this.outboxRepo = outboxRepo;
     this.interaccionRepo = interaccionRepo;
     this.contactoRepo = contactoRepo;
     this.adapterFactory = adapterFactory;
+    this.listaEsperaRepo = listaEsperaRepo;
+  }
+
+  _cifrarSiNuevo(valor, existente) {
+    if (isMasked(valor)) return existente || '';
+    const limpio = String(valor).trim();
+    return limpio ? encryptSecret(limpio) : '';
+  }
+
+  _descifrarConfig(config) {
+    if (!config) return config;
+    const descifrar = (v) => {
+      if (!v) return '';
+      try { return decryptSecret(v); } catch { return String(v); }
+    };
+    return {
+      ...config,
+      api_key_enc: descifrar(config.api_key_enc),
+      api_secret_enc: descifrar(config.api_secret_enc),
+    };
   }
 
   listCanalesConfig() {
@@ -64,8 +86,8 @@ export class CrmComunicacionesService {
       canal,
       activo: b.activo !== undefined ? (Number(b.activo) ? 1 : 0) : (existing ? Number(existing.activo) : 1),
       endpoint_url: b.endpoint_url !== undefined ? String(b.endpoint_url || '').trim() : (existing?.endpoint_url || ''),
-      api_key_enc: isMasked(b.api_key_enc) ? (existing?.api_key_enc || '') : String(b.api_key_enc).trim(),
-      api_secret_enc: isMasked(b.api_secret_enc) ? (existing?.api_secret_enc || '') : String(b.api_secret_enc).trim(),
+      api_key_enc: this._cifrarSiNuevo(b.api_key_enc, existing?.api_key_enc || ''),
+      api_secret_enc: this._cifrarSiNuevo(b.api_secret_enc, existing?.api_secret_enc || ''),
       sender_id: b.sender_id !== undefined ? String(b.sender_id || '').trim() : (existing?.sender_id || ''),
       config_json: typeof b.config_json === 'string'
         ? b.config_json
@@ -118,7 +140,7 @@ export class CrmComunicacionesService {
     if (!transaccional && contacto && Number(contacto.acepta_marketing ?? 1) === 0 && canal !== CANALES_COMUNICACION.NOTA_INTERNA && canal !== CANALES_COMUNICACION.TELEGRAM) {
       estado = ESTADOS_OUTBOX_CRM.SUPPRESSED;
       errorMsg = 'Contacto con opt-out de marketing (acepta_marketing = 0).';
-    } else if ((canal === CANALES_COMUNICACION.EMAIL_FLUENTCRM || canal === CANALES_COMUNICACION.EMAIL_MAILCHIMP) && (!contacto || !String(contacto.email || '').trim())) {
+    } else if ((canal === CANALES_COMUNICACION.EMAIL || canal === CANALES_COMUNICACION.EMAIL_FLUENTCRM || canal === CANALES_COMUNICACION.EMAIL_MAILCHIMP) && (!contacto || !String(contacto.email || '').trim())) {
       estado = ESTADOS_OUTBOX_CRM.SUPPRESSED;
       errorMsg = 'El contacto no tiene email registrado.';
     } else if (canal === CANALES_COMUNICACION.WHATSAPP && (!contacto || !String(contacto.telefono || '').trim())) {
@@ -165,13 +187,39 @@ export class CrmComunicacionesService {
     const adapter = this.adapterFactory(item.canal);
     try {
       const res = await adapter.send({
-        config,
+        config: this._descifrarConfig(config),
         contacto,
         evento: item.evento,
         asunto: item.asunto,
         mensaje: item.mensaje,
         payload: payloadObj,
+        user,
       });
+
+      if (res?.sin_configurar) {
+        this.outboxRepo.update(item.id, {
+          estado: ESTADOS_OUTBOX_CRM.UNCERTAIN,
+          intentos: Number(item.intentos || 0) + 1,
+          external_message_id: '',
+          error_msg: 'WhatsApp sin configurar: se generó el enlace wa.me para envío manual; no se confirmó envío.',
+          sent_at: '',
+        }, user);
+        if (item.contacto_id) {
+          this.interaccionRepo.create({
+            contacto_id: item.contacto_id,
+            oportunidad_id: item.oportunidad_id || null,
+            canal: item.canal,
+            direccion: 'saliente',
+            asunto: item.asunto,
+            mensaje: item.mensaje,
+            estado_envio: ESTADOS_OUTBOX_CRM.UNCERTAIN,
+            referencia_externa: `wa-link:${item.id}`,
+            usuario_id: user?.id || null,
+          }, user);
+        }
+        const actualizadoWa = this.outboxRepo.findById(item.id);
+        return res.wa_link ? { ...actualizadoWa, wa_link: res.wa_link } : actualizadoWa;
+      }
 
       const nowIso = new Date().toISOString();
       this.outboxRepo.update(item.id, {
@@ -194,6 +242,19 @@ export class CrmComunicacionesService {
           referencia_externa: String(res?.external_message_id || `outbox:${item.id}`),
           usuario_id: user?.id || null,
         }, user);
+      }
+
+      if (item.evento === 'stock_repuesto' && payloadObj.waitlist_id) {
+        try {
+          this.listaEsperaRepo.update(Number(payloadObj.waitlist_id), {
+            notificado: 1,
+            fecha_notificacion: new Date().toISOString().slice(0, 10),
+          }, user);
+        } catch (err) {
+          this.outboxRepo.update(item.id, {
+            error_msg: `Aviso aceptado, pero la lista de espera no se marcó notificada: ${String(err?.message || err).slice(0, 200)}`,
+          }, user);
+        }
       }
 
       const updated = this.outboxRepo.findById(item.id);

@@ -53,30 +53,31 @@ export class MailchimpAdapter {
     this.fetchFn = fetchFn;
   }
 
-  async send({ config, contacto, evento, payload = {} }) {
-    const apiKey = String(config?.api_key_enc || '').trim();
-    const listId = String(config?.sender_id || '').trim();
-    if (!apiKey || !listId) throw new Error('Mailchimp: requiere API Key y List/Audience ID (sender_id).');
-    const dc = apiKey.includes('-') ? apiKey.split('-').pop() : 'us1';
-    const base = String(config?.endpoint_url || `https://${dc}.api.mailchimp.com/3.0`).replace(/\/+$/, '');
-    const res = await this.fetchFn(`${base}/lists/${encodeURIComponent(listId)}/members`, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Basic ${Buffer.from(`anystring:${apiKey}`).toString('base64')}`,
-      },
-      body: JSON.stringify({
-        email_address: contacto?.email || '',
-        status: 'subscribed',
-        merge_fields: { FNAME: contacto?.nombre || '', EVENTO: evento, ...payload },
-      }),
-    });
-    if (!res.ok) {
-      const txt = await res.text().catch(() => '');
-      throw new Error(`Mailchimp HTTP ${res.status}: ${txt || res.statusText}`);
-    }
-    const data = await res.json().catch(() => ({}));
-    return { external_message_id: String(data.id || `mc-${Date.now()}`), raw: data };
+  async send() {
+    throw new Error('Mailchimp ya no se usa para enviar avisos desde el CRM: el correo sale por el servicio de correo (canal email).');
+  }
+}
+
+export class EmailBaseAdapter {
+  constructor({ mailService = null } = {}) {
+    this.mailService = mailService;
+  }
+
+  async send({ contacto, asunto, mensaje, payload = {}, user = null }) {
+    const mailService = this.mailService || (await import('../../base/services/mailService.js')).defaultMailService;
+    const email = String(contacto?.email || '').trim();
+    if (!email) throw new Error('Email: el contacto no tiene email registrado.');
+    const res = await mailService.enviarMail({
+      contacto_id: contacto?.id || null,
+      destinatario_email: email,
+      asunto: String(asunto || '').trim() || 'Aviso de Vagnora ERP',
+      cuerpo_texto: String(mensaje || ''),
+      variables: (payload && typeof payload === 'object' && payload.variables) || {},
+    }, user);
+    return {
+      external_message_id: `mail-${res?.id || Date.now()}`,
+      raw: res,
+    };
   }
 }
 
@@ -93,7 +94,8 @@ export class WhatsAppAdapter {
 
     if (!token || !phoneId) {
       return {
-        external_message_id: `wa-link-${Date.now()}`,
+        external_message_id: '',
+        sin_configurar: true,
         wa_link: `https://wa.me/${phone}?text=${encodeURIComponent(mensaje || '')}`,
         raw: { mode: 'wa_link' },
       };
@@ -155,6 +157,8 @@ export class TelegramAdapter {
 
 export function createCrmChannelAdapter(canal, deps = {}) {
   switch (canal) {
+    case CANALES_COMUNICACION.EMAIL:
+      return new EmailBaseAdapter(deps);
     case CANALES_COMUNICACION.EMAIL_FLUENTCRM:
       return new FluentCrmAdapter(deps);
     case CANALES_COMUNICACION.EMAIL_MAILCHIMP:

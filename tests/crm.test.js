@@ -156,7 +156,8 @@ test('CRM Fase 2: enmascara credenciales, deduplica outbox y suprime opt-out / s
     assert.equal(resaved.has_api_key, true);
 
     const rawRow = svc.canalRepo.query().where('canal', CANALES_COMUNICACION.EMAIL_FLUENTCRM).get();
-    assert.equal(rawRow.api_key_enc, 'secreto-super-123');
+    assert.notEqual(rawRow.api_key_enc, 'secreto-super-123', 'la credencial queda cifrada en la base');
+    assert.ok(String(rawRow.api_key_enc).startsWith('enc:v1:'));
 
     const ctoOptOut = contactoRepo.create({
       nombre: 'Cliente Baja',
@@ -250,7 +251,7 @@ test('CRM Fase 2: despacho con adaptadores FluentCRM/WhatsApp, fallo y reintento
     assert.equal(retried.estado, ESTADOS_OUTBOX_CRM.ACCEPTED);
     assert.equal(retried.external_message_id, 'fc-msg-999');
 
-    // WhatsApp fallback wa.me cuando no hay Cloud API token
+    // WhatsApp sin Cloud API token: enlace wa.me como accion manual, nunca aceptado
     const { outbox: waMsg } = svc.encolarMensaje({
       contacto_id: ctoId,
       evento: 'pedido_listo',
@@ -260,13 +261,13 @@ test('CRM Fase 2: despacho con adaptadores FluentCRM/WhatsApp, fallo y reintento
     });
     const d2 = await svc.despacharPendientes();
     assert.equal(d2.resultados[0].id, waMsg.id);
-    assert.equal(d2.resultados[0].estado, ESTADOS_OUTBOX_CRM.ACCEPTED);
+    assert.equal(d2.resultados[0].estado, ESTADOS_OUTBOX_CRM.UNCERTAIN);
     assert.ok(String(d2.resultados[0].wa_link || '').startsWith('https://wa.me/5491144445555'));
   });
 });
 
 test('CRM Fase 1: pipeline, motivo obligatorio al perder, lista de espera y aviso automático por ingreso de stock', async () => {
-  await withIsolatedDb(() => {
+  await withIsolatedDb(async () => {
     registerDomainSubscribers();
     const ctoId = contactoRepo.create({
       nombre: 'Tienda Norte',
@@ -318,7 +319,19 @@ test('CRM Fase 1: pipeline, motivo obligatorio al perder, lista de espera y avis
       lineas: [{ producto_id: prod.id, cantidad: 5 }],
     });
 
-    const postPendientes = defaultCrmPipelineService.listListaEspera({ producto_id: prod.id, soloPendientes: true });
+    // Recien encolado: todavia no se marca notificado (recien al aceptar el aviso)
+    let postPendientes = defaultCrmPipelineService.listListaEspera({ producto_id: prod.id, soloPendientes: true });
+    assert.equal(postPendientes.length, 1);
+
+    // Con canal configurado y despacho aceptado, la lista de espera se marca notificada
+    const mockSvc = new CrmComunicacionesService({
+      adapterFactory: (canal) => createCrmChannelAdapter(canal, {
+        mailService: { enviarMail: async () => ({ id: 99, estado: 'Enviado' }) },
+      }),
+    });
+    mockSvc.saveCanalConfig({ canal: CANALES_COMUNICACION.EMAIL, activo: 1 });
+    await mockSvc.despacharPendientes();
+    postPendientes = defaultCrmPipelineService.listListaEspera({ producto_id: prod.id, soloPendientes: true });
     assert.equal(postPendientes.length, 0);
 
     const timeline = defaultCrmPipelineService.getContactoTimeline(ctoId);

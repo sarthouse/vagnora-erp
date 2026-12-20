@@ -646,6 +646,7 @@ export const MOTIVOS_PERDIDA_CRM = Object.freeze({
 });
 
 export const CANALES_COMUNICACION = Object.freeze({
+  EMAIL: 'email',
   EMAIL_FLUENTCRM: 'email_fluentcrm',
   EMAIL_MAILCHIMP: 'email_mailchimp',
   WHATSAPP: 'whatsapp',
