@@ -6,8 +6,9 @@
 export function createEventBus({ maxDepth = 10 } = {}) {
   const listeners = new Map();
   let depth = 0;
+  let moduleChecker = null;
 
-  const on = (eventName, handler, { id = null, priority = 0 } = {}) => {
+  const on = (eventName, handler, { id = null, priority = 0, moduleId = null } = {}) => {
     if (!eventName || typeof handler !== 'function') {
       throw new Error('EventBus.on requiere eventName y handler función');
     }
@@ -16,7 +17,7 @@ export function createEventBus({ maxDepth = 10 } = {}) {
     if (id && list.some(item => item.id === id)) {
       return;
     }
-    list.push({ id, priority: Number(priority) || 0, handler });
+    list.push({ id, priority: Number(priority) || 0, handler, moduleId: moduleId ? String(moduleId) : null });
     list.sort((a, b) => b.priority - a.priority);
   };
 
@@ -29,6 +30,8 @@ export function createEventBus({ maxDepth = 10 } = {}) {
     depth++;
     try {
       for (const entry of list) {
+        // Efectos de módulos APP apagados no se ejecutan.
+        if (entry.moduleId && moduleChecker && !moduleChecker(entry.moduleId)) continue;
         entry.handler(payload);
       }
     } finally {
@@ -43,7 +46,9 @@ export function createEventBus({ maxDepth = 10 } = {}) {
 
   const listenerCount = (eventName) => (listeners.get(eventName) || []).length;
 
-  return { on, emit, clear, listenerCount };
+  const setModuleChecker = (fn) => { moduleChecker = typeof fn === 'function' ? fn : null; };
+
+  return { on, emit, clear, listenerCount, setModuleChecker };
 }
 
 export const domainBus = createEventBus({ maxDepth: 10 });

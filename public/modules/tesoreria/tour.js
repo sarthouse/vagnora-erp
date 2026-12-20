@@ -74,6 +74,15 @@ export function registerTesoreriaTours() {
         body: 'Importá o cargá los movimientos del extracto bancario y tildá las coincidencias para confirmar que no falte registrar ningún gasto, comisión o transferencia.',
         tip: 'Hacer esto una vez por semana mantiene tus saldos bancarios exactos.',
       },
+      {
+        id: 'tes-concil-csv',
+        route: '/tesoreria/conciliacion',
+        target: '[data-tour="btn-primary-action"]',
+        title: 'Importar extracto CSV del banco',
+        whatIsIt: 'El extracto se sube como archivo CSV y el sistema propone los movimientos coincidentes.',
+        body: 'Subí el CSV del resumen bancario y revisá las coincidencias sugeridas antes de confirmar la conciliación; lo que no coincida queda marcado para revisar.',
+        tip: 'Si un movimiento no coincide, puede ser una comisión o un gasto todavía no registrado: revisalo contra cobros y pagos.',
+      },
     ],
   });
 }

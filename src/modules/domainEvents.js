@@ -20,6 +20,7 @@ import {
 import { defaultModuleRegistry } from '../core/moduleRegistry.js';
 import { registerCoreManifests } from './manifests.js';
 import { registerRrhhListeners } from './rrhh/listeners.js';
+import { isModuleEnabledForCurrentDb } from './moduleConfigService.js';
 import { getCurrentDbName, runWithDatabase } from '../db.js';
 import { getActiveEmpresaId, runWithEmpresa } from '../core/empresaContext.js';
 import { getEmpresaConfig } from './base/services/configService.js';
@@ -50,6 +51,9 @@ let registered = false;
 export function registerDomainSubscribers() {
   if (registered) return;
   registered = true;
+  domainBus.setModuleChecker((moduleId) => {
+    try { return isModuleEnabledForCurrentDb(moduleId); } catch { return true; }
+  });
 
   // ── Ventas ──────────────────────────────────────────────────────────────────
   domainBus.on('venta.confirmada', ({ venta, lineas, impuestos, diarioId, user }) => {
@@ -86,7 +90,7 @@ export function registerDomainSubscribers() {
         lineas: [{ producto_id: producto.id, cantidad: Number(faltante) }],
       }, user);
     } catch { /* el abastecimiento nunca debe tumbar la venta */ }
-  }, { id: 'venta.abastecimiento_produccion:crear_op', priority: 20 });
+  }, { id: 'venta.abastecimiento_produccion:crear_op', priority: 20, moduleId: 'mrp' });
 
   domainBus.on('venta.confirmada', ({ venta, user }) => {
     if (!venta?.id) return;
@@ -305,7 +309,7 @@ export function registerDomainSubscribers() {
       runWithDatabase(dbName, () => runWithEmpresa(empresaId, () => syncStockProductosPostCommit(productIds))).catch(() => {});
       runWithDatabase(dbName, () => runWithEmpresa(empresaId, () => syncStockMeliPostCommit(productIds))).catch(() => {});
     });
-  }, { id: 'operacion_stock.confirmada:woo_stock_sync', priority: 90 });
+  }, { id: 'operacion_stock.confirmada:woo_stock_sync', priority: 90, moduleId: 'woocommerce' });
 
   // ── Proyectos: Integración Cross-App (CRM, Ventas, MRP) ───────────────────
   domainBus.on('crm.oportunidad_ganada', ({ oportunidad, user }) => {
@@ -338,7 +342,7 @@ export function registerDomainSubscribers() {
       referencia_tipo: REFERENCIAS_TIPO.ORDEN_PRODUCCION,
       referencia_id: Number(orden.id),
     }, user);
-  }, { id: 'orden.etapa_terminada:crear_tarea_recepcion', priority: 30 });
+  }, { id: 'orden.etapa_terminada:crear_tarea_recepcion', priority: 30, moduleId: 'mrp' });
 
   domainBus.on('orden.etapa_completada', ({ orden, siguiente_etapa, user = null }) => {
     if (!orden?.id || !siguiente_etapa?.id) return;
@@ -348,7 +352,7 @@ export function registerDomainSubscribers() {
       referencia_tipo: REFERENCIAS_TIPO.ORDEN_PRODUCCION,
       referencia_id: Number(orden.id),
     }, user);
-  }, { id: 'orden.etapa_completada:crear_tarea_siguiente', priority: 30 });
+  }, { id: 'orden.etapa_completada:crear_tarea_siguiente', priority: 30, moduleId: 'mrp' });
 
   domainBus.on('orden.atrasada', ({ orden, proyecto_id = null, user = null }) => {
     if (!orden?.id) return;
@@ -359,7 +363,7 @@ export function registerDomainSubscribers() {
       referencia_tipo: REFERENCIAS_TIPO.ORDEN_PRODUCCION,
       referencia_id: Number(orden.id),
     }, user);
-  }, { id: 'orden.atrasada:crear_tarea', priority: 20 });
+  }, { id: 'orden.atrasada:crear_tarea', priority: 20, moduleId: 'mrp' });
 
   domainBus.on('contrato.facturar', ({ contrato, monto, descripcion, user, result }) => {
     const ventaId = createVenta({

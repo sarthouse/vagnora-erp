@@ -44,9 +44,9 @@ export function registerMrpTours() {
         id: 'mrp-pedidos',
         route: '/pedidos',
         target: '[data-tour="btn-primary-action"]',
-        title: 'Pedidos a Medida y Curvas de Talles',
-        whatIsIt: 'Registra pedidos de clientes (por ejemplo, 50 pares repartidos por talle) antes o junto con la fabricación.',
-        body: 'Creá un pedido, cargá la curva de cantidades por variante y generá las Órdenes de Producción asociadas en un clic.',
+        title: 'Requerimientos de producción y curvas de talles',
+        whatIsIt: 'Registra requerimientos de producción (por ejemplo, 50 pares repartidos por talle) antes o junto con la fabricación.',
+        body: 'Creá un requerimiento, cargá la curva de cantidades por variante y generá las Órdenes de Producción asociadas en un clic.',
         tip: 'Si ya tenés stock disponible de algunas variantes, el pedido muestra exactamente qué falta fabricar.',
       },
       {

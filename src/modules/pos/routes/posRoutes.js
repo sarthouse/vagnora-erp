@@ -15,11 +15,13 @@ import {
   notaCreditoPos,
   imprimirTicketPos,
   abrirCajonPos,
+  listPendientesFacturaPos,
 } from '../services/posService.js';
 
 const router = createRouter();
 
 router.get('/api/pos/contexto', ({ user }) => getContextoPos(user));
+router.get('/api/pos/pendientes-factura', () => listPendientesFacturaPos());
 router.get('/api/pos/serial', ({ query }) => buscarSerialPos(query.get('codigo') || ''));
 router.get('/api/pos/productos', ({ query }) => buscarProductosPos({
   q: query.get('q') || '',

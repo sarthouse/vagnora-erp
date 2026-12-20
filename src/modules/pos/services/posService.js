@@ -14,7 +14,7 @@ import { defaultCobrosService } from '../../tesoreria/services/cobrosService.js'
 import { validateCuentaMetodoLineas } from '../../tesoreria/services/cuentasService.js';
 import { defaultProductoService } from '../../inventario/services/productoService.js';
 import { resolverPrecioLista } from '../../comercial/services/condicionesComercialesService.js';
-import { facturarTicket } from '../../ventas/services/ticketFacturacionService.js';
+import { facturarTicket, listTicketsPendientesFactura } from '../../ventas/services/ticketFacturacionService.js';
 import { calcularStockDisponibleProducto } from '../../inventario/services/productoService.js';
 import { getEmpresaConfig, convertUnitFromDb } from '../../base/services/configService.js';
 import { ROLES_IMPRESORA, LENGUAJES_IMPRESION, DRIVERS_IMPRESORA } from '../../../../public/lib/ssotConstants.js';
@@ -51,6 +51,7 @@ export class PosService {
     productoSvc = defaultProductoService,
     resolverPrecioListaFn = resolverPrecioLista,
     facturarTicketFn = facturarTicket,
+    pendientesFacturaFn = listTicketsPendientesFactura,
     empresaConfigFn = getEmpresaConfig,
     spoolSvc = null,
   } = {}) {
@@ -76,6 +77,7 @@ export class PosService {
     this.productoSvc = productoSvc;
     this.resolverPrecioListaFn = resolverPrecioListaFn;
     this.facturarTicketFn = facturarTicketFn;
+    this.pendientesFacturaFn = pendientesFacturaFn;
   }
 
   resolveConsumidorFinal() {
@@ -178,16 +180,50 @@ export class PosService {
       .all();
   }
 
-  getSesionAbierta(usuarioId = null) {
-    const qb = this.cajaSesionRepo.query().where('estado', ESTADOS_CAJA_SESION.ABIERTA);
+  /**
+   * Sesión propia estricta por defecto: nunca hereda la caja de otro usuario.
+   * Con { incluirDeOtros: true } (supervisor/admin) devuelve además cualquier
+   * sesión abierta; el contexto lo completa con listSesionesAbiertas().
+   */
+  getSesionAbierta(usuarioId = null, { incluirDeOtros = false } = {}) {
     if (usuarioId) {
-      const byUser = qb.where('usuario_id', Number(usuarioId)).orderBy('id', 'DESC').get();
+      const byUser = this.cajaSesionRepo.query()
+        .where('estado', ESTADOS_CAJA_SESION.ABIERTA)
+        .where('usuario_id', Number(usuarioId))
+        .orderBy('id', 'DESC')
+        .get();
       if (byUser) return byUser;
     }
+    if (!incluirDeOtros) return null;
     return this.cajaSesionRepo.query()
       .where('estado', ESTADOS_CAJA_SESION.ABIERTA)
       .orderBy('id', 'DESC')
       .get();
+  }
+
+  listSesionesAbiertas() {
+    const cuentasById = new Map(this.cuentaRepo.query().all().map(c => [Number(c.id), c]));
+    return this.cajaSesionRepo.query()
+      .where('estado', ESTADOS_CAJA_SESION.ABIERTA)
+      .orderBy('id', 'DESC')
+      .all()
+      .map(s => ({
+        ...s,
+        cuenta_nombre: cuentasById.get(Number(s.cuenta_id))?.nombre || '',
+      }));
+  }
+
+  /** Tickets POS pendientes de facturar (empresa actual, alcance del repo). */
+  listPendientesFactura() {
+    const rows = typeof this.pendientesFacturaFn === 'function' ? (this.pendientesFacturaFn() || []) : [];
+    return rows
+      .filter(v => Number(v.pendiente_factura) === 1 && !v.facturado_por_id && v.estado !== ESTADOS_VENTA.ANULADA)
+      .filter(v => v.caja_sesion_id || String(v.canal || v.origen || '').toUpperCase() === 'POS')
+      .map(v => ({
+        id: v.id, numero: v.numero, fecha: v.fecha, total: v.total,
+        caja_sesion_id: v.caja_sesion_id || null, contacto_id: v.contacto_id || null,
+      }))
+      .sort((a, b) => Number(a.id) - Number(b.id));
   }
 
   listSesiones({ limit = 30 } = {}) {
@@ -235,6 +271,7 @@ export class PosService {
 
     return {
       sesion,
+      sesiones_abiertas: this.listSesionesAbiertas(),
       cuentas,
       metodos_pago: metodosPago,
       listas_precios: listasPrecios,
@@ -487,6 +524,11 @@ export class PosService {
       if (!sesion) throw new Error('Abrí una sesión de caja antes de cobrar en el POS.');
       if (sesion.estado !== ESTADOS_CAJA_SESION.ABIERTA) {
         throw new Error('La sesión de caja seleccionada está cerrada.');
+      }
+      const _permisosSesion = Array.isArray(user?.permisos) ? user.permisos : [];
+      const _esSupervisorCaja = Boolean(user?.es_admin) || _permisosSesion.includes('*');
+      if (user?.id && sesion.usuario_id && Number(sesion.usuario_id) !== Number(user.id) && !_esSupervisorCaja) {
+        throw new Error('La sesión de caja pertenece a otro usuario: abrí tu propia sesión para cobrar.');
       }
 
       const contactoId = b.contacto_id ? Number(b.contacto_id) : this.resolveConsumidorFinal().id;
@@ -876,6 +918,8 @@ export const defaultPosService = new PosService();
 
 export const getContextoPos = (...args) => defaultPosService.getContextoPos(...args);
 export const getSesionAbierta = (...args) => defaultPosService.getSesionAbierta(...args);
+export const listSesionesAbiertasPos = (...args) => defaultPosService.listSesionesAbiertas(...args);
+export const listPendientesFacturaPos = (...args) => defaultPosService.listPendientesFactura(...args);
 export const listSesionesPos = (...args) => defaultPosService.listSesiones(...args);
 export const getResumenSesionPos = (...args) => defaultPosService.getResumenSesion(...args);
 export const abrirSesionPos = (...args) => defaultPosService.abrirSesion(...args);

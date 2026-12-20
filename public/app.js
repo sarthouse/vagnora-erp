@@ -109,6 +109,10 @@ function setAuthenticatedUI(user) {
     }
     if (sidebar) {
       sidebar.style.display = '';
+      // Sin flash de menú: la navegación queda invisible hasta resolver los
+      // módulos habilitados (se restaura en el finally de /api/modules).
+      sidebar.style.visibility = 'hidden';
+      document.querySelectorAll('#navbar-screens').forEach((el) => { el.style.visibility = 'hidden'; });
       applyNavPermissions(sidebar);
       api('/api/modules').then(res => {
         if (Array.isArray(res?.modules)) {
@@ -127,6 +131,8 @@ function setAuthenticatedUI(user) {
           });
         }
       }).catch(() => {}).finally(() => {
+        sidebar.style.visibility = '';
+        document.querySelectorAll('#navbar-screens').forEach((el) => { el.style.visibility = ''; });
         maybePromptWelcomeTour();
       });
     }

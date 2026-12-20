@@ -18,6 +18,7 @@ import { defaultCalendarFeedService } from '../../proyectos/services/calendarFee
 import { defaultDataExchangeService } from '../services/intercambioDatosService.js';
 import { defaultS3CompatibleService } from '../services/s3CompatibleService.js';
 import { buscarGlobal } from '../services/buscadorService.js';
+import { aplicarPresetRubro, listPresetsRubro } from '../../../db/presetsRubro.js';
 
 /** Diagnóstico del entorno: solo flags no sensibles (nunca secretos ni valores de .env). */
 function diagnosticoEntorno(req) {
@@ -60,6 +61,14 @@ const router = createRouter()
   })
   .put('/api/config/empresas/:id', ({ params, body }) => orNotFound(configSvc.updateEmpresa(Number(params.id), body), 'Empresa no encontrada'))
   .get('/api/config', () => configSvc.getConfig())
+  .get('/api/config/presets-rubro', ({ user }) => {
+    if (user && !hasPermission(user, 'sistema.config')) { const err = new Error('Permiso denegado (sistema.config)'); err.status = 403; throw err; }
+    return listPresetsRubro();
+  })
+  .post('/api/config/aplicar-preset', ({ body, user }) => {
+    if (user && !hasPermission(user, 'sistema.config')) { const err = new Error('Permiso denegado (sistema.config)'); err.status = 403; throw err; }
+    return aplicarPresetRubro(String(body?.preset_id || body?.id || ''), {});
+  }, { status: 200 })
   .get('/api/buscar', ({ query, user }) => buscarGlobal({ q: query.get('q') || '', limit: query.get('limit') || 5, user }))
   .get('/api/config/diagnostico-entorno', ({ req, user }) => {
     if (user && !hasPermission(user, 'sistema.config')) {

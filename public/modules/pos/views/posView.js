@@ -1,6 +1,6 @@
 import { api, toast } from '../../../lib/api.js';
 import { openPdfFromGetEndpoint } from '../../../lib/printClient.js';
-import { esc, fmtMoney, getMetodosForCuenta } from '../../../lib/format.js';
+import { esc, fmtMoney, getMetodosForCuenta, cargarConFallback } from '../../../lib/format.js';
 import { renderDataTable, showFormModal, createModal, showConfirmModal } from '../../../lib/engine/index.js';
 import { registerViewShortcuts } from '../../../lib/shortcuts.js';
 import { ESTADOS_CAJA_SESION, CARACTERES_DOCUMENTO, TIPOS_CUENTA_TESORERIA } from '../../../lib/ssotConstants.js';
@@ -21,6 +21,7 @@ export async function renderPosView() {
     productos: [],
     clientes: [],
     sesiones: [],
+    pendientesFactura: [],
     cart: [],
     contactoId: null,
     tipoComprobante: 'FA-B',
@@ -48,11 +49,14 @@ export async function renderPosView() {
   };
 
   const loadContext = async () => {
-    const [ctx, clientesRes, sesionesRes] = await Promise.all([
-      api('/api/pos/contexto'),
-      api('/api/contactos?es_cliente=1&limit=200').catch(() => []),
-      api('/api/pos/sesiones?limit=15').catch(() => []),
-    ]);
+    const { valores: [ctx, clientesRes, sesionesRes, pendientesRes], fallos } = await cargarConFallback([
+      () => api('/api/pos/contexto'),
+      () => api('/api/contactos?es_cliente=1&limit=200'),
+      () => api('/api/pos/sesiones?limit=15'),
+      () => api('/api/pos/pendientes-factura'),
+    ], [null, [], [], []]);
+    if (fallos > 0) toast('No se pudo cargar toda la información de la caja. Revisá la conexión y recargá.', 'error');
+    state.pendientesFactura = Array.isArray(pendientesRes) ? pendientesRes : (pendientesRes?.rows || []);
     state.contexto = ctx;
     state.clientes = Array.isArray(clientesRes) ? clientesRes : (clientesRes?.rows || []);
     state.sesiones = Array.isArray(sesionesRes) ? sesionesRes : [];
@@ -827,6 +831,10 @@ export async function renderPosView() {
 
   const render = () => {
     const ctx = state.contexto;
+    if (!ctx) {
+      appView.innerHTML = `<div class="page-header"><div><h1>Punto de Venta (POS)</h1><p class="muted">No se pudo cargar la caja. Recargá la página en unos segundos.</p></div></div>`;
+      return;
+    }
     const ses = ctx?.sesion || null;
     const total = calcCartTotals();
     const recibidoNum = state.montoRecibido !== '' ? Number(state.montoRecibido) : total;
@@ -848,6 +856,11 @@ export async function renderPosView() {
             <p class="muted">Abrí una sesión de caja para comenzar a cobrar en mostrador.</p>
           </div>
         </div>
+        ${(ctx?.sesiones_abiertas || []).length ? `
+          <div class="card mb-md">
+            <div class="card-header"><h2>Sesiones abiertas de otros usuarios</h2></div>
+            ${(ctx.sesiones_abiertas || []).map(s => `<p class="muted">Caja ${esc(s.cuenta_nombre || s.cuenta_id)} · Sesión #${esc(s.id)} de otro usuario: no se reutiliza automáticamente. Abrí tu propia sesión.</p>`).join('')}
+          </div>` : ''}
         <div class="card mb-md">
           <div class="card-header"><h2>Apertura de Caja</h2></div>
           <form id="pos-open-form" class="form-grid" data-allow-enter="true">
@@ -1049,7 +1062,7 @@ export async function renderPosView() {
               </div>
               <div class="pos-cart-sku-row">
                 <span class="pos-sku-mono">${esc(item.sku)}</span>
-                <input type="number" class="pos-cart-precio" data-cart-precio="${idx}" min="0" step="any" style="width:96px" value="${Number(item.precio_unitario || 0)}" title="Precio unitario" aria-label="Precio unitario" />
+                <input type="number" class="pos-cart-precio" data-cart-precio="${idx}" min="0" step="any" value="${Number(item.precio_unitario || 0)}" title="Precio unitario" aria-label="Precio unitario" />
                 <span class="muted">c/u</span>
                 <span class="muted pos-cart-iva" title="Alícuota que se aplica al facturar">IVA ${esc(item.alicuota_iva ?? 21)}%</span>
                 ${mostrarDesc ? `<label class="pos-cart-desc">Desc. <input type="number" class="pos-cart-desc-input" data-cart-desc="${idx}" min="0" max="100" step="0.1" placeholder="0" value="${Number(item.descuento_pct || 0) > 0 ? esc(item.descuento_pct) : ''}" title="Descuento de la línea en porcentaje" aria-label="Descuento de la línea en porcentaje" /> %</label>` : `<button type="button" class="pos-cart-desc-btn" data-cart-desc-add="${idx}" title="Agregar descuento a la línea" aria-label="Agregar descuento a ${esc(item.nombre)}">+ Desc.</button>`}
@@ -1139,6 +1152,7 @@ export async function renderPosView() {
           </div>
         </div>
         <div class="actions">
+          ${(state.pendientesFactura || []).length ? `<span class="badge badge-warn" title="Tickets vendidos sin factura fiscal emitida">${(state.pendientesFactura || []).length} pendiente(s) de facturar</span>` : ''}
           ${state.ultimaVenta ? `<button type="button" class="btn" id="pos-btn-print-last" data-shortcut="f10">Imprimir Último Ticket (F10)</button>` : ''}
           <button type="button" class="btn" id="pos-btn-tickets">Tickets de la sesión</button>
           ${impresorasTicket.length ? `<button type="button" class="btn" id="pos-btn-cajon">Abrir cajón</button>` : ''}
@@ -1148,6 +1162,16 @@ export async function renderPosView() {
         </div>
       </div>
 
+      ${(state.pendientesFactura || []).length ? `
+        <div class="card mb-md pos-pendientes-panel">
+          <div class="card-header"><h2>Tickets pendientes de emisión fiscal</h2></div>
+          ${(state.pendientesFactura || []).map(p => `
+            <div class="pos-pendiente-fila">
+              <span>${esc(p.numero || `#${p.id}`)} · ${esc(fmtMoney(p.total))}</span>
+              <button type="button" class="btn btn-secondary btn-sm" data-pos-reemitir="${esc(p.id)}">Reintentar emisión</button>
+            </div>`).join('')}
+        </div>
+      ` : ''}
       ${state.showHistorial ? `
         <div class="card">
           <div class="card-header"><h2>Historial de Sesiones de Caja</h2></div>
@@ -1313,6 +1337,19 @@ export async function renderPosView() {
     document.getElementById('pos-btn-print-last')?.addEventListener('click', () => {
       if (state.ultimaVenta?.id) openTicketPdf(state.ultimaVenta.id);
     });
+    appView.querySelectorAll('[data-pos-reemitir]').forEach(btn => btn.addEventListener('click', async () => {
+      const ventaId = Number(btn.dataset.posReemitir);
+      btn.disabled = true;
+      try {
+        await api(`/api/ventas/${ventaId}/facturar-ticket`, { method: 'POST', body: {} });
+        toast('Factura emitida para el ticket', 'ok');
+        await loadContext();
+        render();
+      } catch (err) {
+        btn.disabled = false;
+        toast(err.message, 'error');
+      }
+    }));
     document.getElementById('pos-btn-tickets')?.addEventListener('click', handleTicketsModal);
     document.getElementById('pos-btn-cajon')?.addEventListener('click', async () => {
       try {

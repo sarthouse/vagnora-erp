@@ -523,6 +523,36 @@ export async function renderConfigView() {
             onMount: (panelEl) => mountEtiquetasTab(panelEl),
           },
           {
+            id: 'presets_rubro',
+            label: 'Rubros y presets',
+            onMount: async (panelEl) => {
+              panelEl.innerHTML = '<div class="card"><div class="card-header"><div><h2>Preset por rubro</h2></div></div><div id="preset-rubro-body"><p class="muted">Cargando…</p></div></div>';
+              const host = panelEl.querySelector('#preset-rubro-body');
+              const presets = await api('/api/config/presets-rubro').catch(() => null);
+              if (!presets) { host.innerHTML = '<p class="muted">No se pudieron cargar los presets de rubro.</p>'; return; }
+              host.innerHTML = `
+                <p class="muted">Agrega unidades, categorías, atributos, etapas de producción y apps recomendadas según el rubro, sin borrar lo que ya existe. Aplicarlo dos veces no duplica datos.</p>
+                <div class="form-grid">
+                  <label><span>Preset de rubro</span><select id="preset-rubro-select">${presets.map((pr) => `<option value="${esc(pr.id)}">${esc(pr.nombre)}</option>`).join('')}</select></label>
+                </div>
+                <p id="preset-rubro-desc" class="muted"></p>
+                <div class="actions"><button type="button" class="btn btn-primary" id="preset-rubro-aplicar">Aplicar preset</button></div>`;
+              const sel = host.querySelector('#preset-rubro-select');
+              const desc = host.querySelector('#preset-rubro-desc');
+              const syncDesc = () => { const pr = presets.find((x) => x.id === sel.value); desc.textContent = pr ? `${pr.descripcion} Apps recomendadas: ${(pr.apps_recomendadas || []).join(', ')}.` : ''; };
+              sel?.addEventListener('change', syncDesc);
+              syncDesc();
+              host.querySelector('#preset-rubro-aplicar')?.addEventListener('click', async () => {
+                if (!(await showConfirmModal('¿Aplicar este preset de rubro? Solo se agrega lo que falte.'))) return;
+                try {
+                  const res = await api('/api/config/aplicar-preset', { method: 'POST', body: { preset_id: sel.value } });
+                  const a = res?.agregados || {};
+                  toast(`Preset aplicado: ${a.unidades || 0} unidades, ${a.categorias || 0} categorías, ${a.atributos || 0} atributos y ${a.etapas || 0} etapas nuevas.`);
+                } catch (err) { toast(err.message, true); }
+              });
+            },
+          },
+          {
             id: 'spool',
             label: 'Monitor Spool',
             onMount: (panelEl) => mountSpoolTab(panelEl),
