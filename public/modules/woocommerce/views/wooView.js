@@ -155,6 +155,7 @@ async function openWooPedidoDetalleModal(id, onUpdated) {
             <div><div class="muted text-sm">Total</div><div><strong>${fmtMoney(det.total)}</strong></div></div>
             <div><div class="muted text-sm">Pago</div><div>${esc(det.payment_method_title || det.payment_method || '—')}</div>${(Array.isArray(det.mp_payment_ids) && det.mp_payment_ids.length) ? `<div class="text-sm muted">Mercado Pago: ${det.mp_payment_ids.map(id => esc(String(id))).join(', ')}</div>` : (det.mp_payment_id ? `<div class="text-sm muted">Mercado Pago: ${esc(String(det.mp_payment_id))}</div>` : '')}</div>
             <div><div class="muted text-sm">Venta ERP</div><div>${det.venta_id ? `<a href="/ventas/${det.venta_id}" data-link class="link-primary">${esc(det.venta_numero || ('#' + det.venta_id))}</a>` : '—'}</div></div>
+            <div><div class="muted text-sm">Cobro ERP</div><div>${det.cobro_id ? `<a href="/tesoreria/cobros" data-link class="link-primary">${esc(det.cobro_numero || ('#' + det.cobro_id))}</a>` : '—'}</div></div>
           </div>
         </div>
 
@@ -190,6 +191,20 @@ async function openWooPedidoDetalleModal(id, onUpdated) {
             </div>
           </div>
         </div>
+
+        ${det.sync_error ? `<div class="card card-flat"><strong>Aviso de sincronización</strong><div class="text-sm mt-1">${esc(det.sync_error)}</div></div>` : ''}
+
+        ${(() => {
+          const mapaMeta = new Map((det.meta_data || []).map(m => [String(m.key || '').toLowerCase(), String(m.value ?? '').trim()]));
+          const buscarMeta = (...claves) => claves.map(k => mapaMeta.get(k)).find(v => v && v !== '(none)') || '';
+          const filasAtrib = [
+            ['Origen (UTM source)', buscarMeta('_wc_order_attribution_utm_source', 'utm_source')],
+            ['Medio (UTM medium)', buscarMeta('_wc_order_attribution_utm_medium', 'utm_medium')],
+            ['Campaña (UTM campaign)', buscarMeta('_wc_order_attribution_utm_campaign', 'utm_campaign')],
+            ['Click ID', buscarMeta('ctwa_clid', 'fbclid', 'gclid', 'ttclid', 'msclkid')],
+          ].filter(([, v]) => v);
+          return filasAtrib.length ? `<div class="card card-flat"><strong>Atribución</strong><div class="form-grid mt-sm">${filasAtrib.map(([label, valor]) => `<div><div class="muted text-sm">${esc(label)}</div><div>${esc(valor)}</div></div>`).join('')}</div></div>` : '';
+        })()}
 
         ${det.customer_note ? `<div class="card card-flat"><strong>Nota del cliente</strong><div class="text-sm mt-1">${esc(det.customer_note)}</div></div>` : ''}
 

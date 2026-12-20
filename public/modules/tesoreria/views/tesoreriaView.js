@@ -178,7 +178,14 @@ export async function renderTesoreriaView() {
                     ? `<a href="/contactos/${c.cliente_id || c.contacto_id}" data-link class="link-primary">${esc(c.cliente_nombre || c.contacto_nombre || '-')}</a>`
                     : esc(c.proveedor_nombre || '-'),
                 },
-                { label: 'Concepto', render: c => esc(c.concepto || '-') },
+                {
+                  label: 'Concepto',
+                  render: c => {
+                    const textoMp = `${c.concepto || ''} ${c.observaciones || ''}`;
+                    const refMp = /Mercado Pago|Pago MP/i.test(textoMp);
+                    return `${esc(c.concepto || '-')}${refMp ? ` · <a href="/mercadopago" data-link class="link-primary">Mercado Pago</a>` : ''}`;
+                  },
+                },
                 { label: 'Método', render: c => esc(c.metodo) },
                 { label: 'Estado / Asiento', render: c => renderTesoreriaEstadoAsientoCell(c) },
                 {

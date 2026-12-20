@@ -73,6 +73,18 @@ export async function renderCrmOportunidadDetalleView(container, id) {
       </form>
     </div>
 
+    ${(op.utm_source || op.utm_medium || op.utm_campaign || op.campana || op.ctwa_clid) ? `
+    <div class="card mb-md">
+      <div class="card-header"><h3>Atribución</h3></div>
+      <div class="card-body form-grid">
+        ${op.utm_source ? `<div><span class="muted">Origen (UTM source)</span><div>${esc(op.utm_source)}</div></div>` : ''}
+        ${op.utm_medium ? `<div><span class="muted">Medio (UTM medium)</span><div>${esc(op.utm_medium)}</div></div>` : ''}
+        ${op.utm_campaign ? `<div><span class="muted">Campaña (UTM campaign)</span><div>${esc(op.utm_campaign)}</div></div>` : ''}
+        ${op.campana ? `<div><span class="muted">Campaña</span><div>${esc(op.campana)}</div></div>` : ''}
+        ${op.ctwa_clid ? `<div><span class="muted">Click ID (CTWA)</span><div>${esc(op.ctwa_clid)}</div></div>` : ''}
+      </div>
+    </div>` : ''}
+
     <div class="card">
       <div class="card-header">
         <h3>Bitácora de Interacciones (${timeline.length})</h3>

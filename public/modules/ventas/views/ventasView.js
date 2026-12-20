@@ -699,6 +699,15 @@ export async function renderVentaFormView({ id } = {}) {
                 <div class="ve-doc-field-ctrl"><input type="date" name="cae_vto" value="${esc(v.cae_vto || '')}" ${isPvElectronico && !v.cae ? 'readonly' : ''} /></div>
               </div>
             ` : ''}
+            ${(v.external_source || v.woo_id || v.meli_order_id) ? `
+            <div class="ve-doc-field ve-doc-field-full">
+              <span class="ve-doc-field-label">Origen</span>
+              <div class="ve-doc-field-ctrl text-sm">
+                ${v.woo_id ? `Pedido WooCommerce #${esc(v.external_id || v.woo_id)} · <a href="/woo" data-link class="link-primary">Ver pedidos</a>` : ''}
+                ${v.meli_order_id ? `Orden Mercado Libre #${esc(v.external_id || v.meli_order_id)} · <a href="/mercadolibre" data-link class="link-primary">Ver órdenes</a>` : ''}
+                ${(!v.woo_id && !v.meli_order_id && v.external_source) ? `${esc(v.external_source)}${v.external_id ? ` #${esc(v.external_id)}` : ''}` : ''}
+              </div>
+            </div>` : ''}
             <div class="ve-doc-field ve-doc-field-full">
               <span class="ve-doc-field-label">Observaciones</span>
               <div class="ve-doc-field-ctrl"><input type="text" name="observaciones" placeholder="Opcional" value="${esc(v.observaciones || '')}" /></div>

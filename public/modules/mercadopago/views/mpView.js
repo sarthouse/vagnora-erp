@@ -751,7 +751,7 @@ export async function renderMpView() {
                   const ventaHtml = r.venta_id
                     ? `<a href="/ventas/${r.venta_id}" data-link class="link-primary">${esc(r.venta_numero || `#${r.venta_id}`)}</a>`
                     : '<span class="muted">Sin vincular</span>';
-                  const cobroHtml = r.cobro_numero ? `<div class="muted text-sm">Cobro ${esc(r.cobro_numero)}</div>` : '';
+                  const cobroHtml = r.cobro_numero ? `<div class="muted text-sm">Cobro <a href="/tesoreria/cobros" data-link class="link-primary">${esc(r.cobro_numero)}</a></div>` : '';
                   const estadoPago = String(r.estado || '').toLowerCase();
                   const enRevision = [ESTADOS_PAGO_MP.EN_MEDIACION, ESTADOS_PAGO_MP.DEVUELTO, ESTADOS_PAGO_MP.CONTRA_CARGO].includes(estadoPago);
                   const accionHtml = r.cobro_id
@@ -973,7 +973,7 @@ export async function renderMpView() {
               <h3 class="config-section-title">Vinculación</h3>
               <div class="form-grid">
                 <div><div class="muted text-sm">Venta</div><div>${pago.venta_id ? `<a href="/ventas/${pago.venta_id}" data-link class="link-primary">${esc(pago.venta_numero || `#${pago.venta_id}`)}</a>` : '<span class="muted">Sin vincular</span>'}</div></div>
-                <div><div class="muted text-sm">Cobro</div><div>${pago.cobro_numero ? esc(pago.cobro_numero) : (pago.cobro_id ? `#${pago.cobro_id}` : '<span class="muted">Sin cobro</span>')}</div></div>
+                <div><div class="muted text-sm">Cobro</div><div>${pago.cobro_numero ? `<a href="/tesoreria/cobros" data-link class="link-primary">${esc(pago.cobro_numero)}</a>` : (pago.cobro_id ? `<a href="/tesoreria/cobros" data-link class="link-primary">#${pago.cobro_id}</a>` : '<span class="muted">Sin cobro</span>')}</div></div>
                 <div><div class="muted text-sm">Pago de gasto</div><div>${pago.gasto_pago_numero ? esc(pago.gasto_pago_numero) : (pago.pago_gasto_id ? `#${pago.pago_gasto_id}` : '<span class="muted">Sin gasto</span>')}</div></div>
               </div>
             `,
