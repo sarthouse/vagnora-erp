@@ -183,7 +183,7 @@ export function registerCoreManifests(registry = defaultModuleRegistry) {
     requires: ['base-config'],
     models: INVENTARIO_MODELS,
     permissions: ['inventario.ver', 'inventario.editar', 'inventario.ajustar'],
-    routePrefixes: ['/api/productos', '/api/plantillas', '/api/ubicaciones', '/api/inventario', '/api/operaciones-stock', '/api/stock-quants'],
+    routePrefixes: ['/api/productos', '/api/plantillas', '/api/ubicaciones', '/api/inventario', '/api/operaciones-stock', '/api/stock-quants', '/api/stock-rutas'],
     aclRules: [
       { prefixes: ['/api/movimientos-stock'], read: 'inventario.ver', write: 'inventario.ajustar' },
       {

@@ -1,0 +1,211 @@
+import { BaseRepository } from '../../../core/BaseRepository.js';
+import { MODELS } from '../../../db/models.js';
+import { createOperacionStock, confirmarOperacionStock } from './operacionStockService.js';
+
+const TIPO_OP_MAP = { recepcion: 'recepcion', interno: 'traslado', despacho: 'entrega' };
+export const STOCK_RUTAS_MAX_PROFUNDIDAD = 5;
+
+function ahoraIso() {
+  return new Date().toISOString();
+}
+
+export class StockRutasService {
+  constructor(deps = {}) {
+    this.rutaRepo = deps.rutaRepo || new BaseRepository({ model: MODELS.stock_rutas });
+    this.reglaRepo = deps.reglaRepo || new BaseRepository({ model: MODELS.stock_ruta_reglas });
+    this.operacionRepo = deps.operacionRepo || new BaseRepository({ model: MODELS.operaciones_stock });
+    this.crearOperacionFn = deps.crearOperacionFn || createOperacionStock;
+    this.confirmarOperacionFn = deps.confirmarOperacionFn || confirmarOperacionStock;
+  }
+
+  listRutas() {
+    return this.rutaRepo.query().orderBy('id', 'DESC').all().map((r) => ({
+      ...r,
+      reglas: this.reglaRepo.query().where('ruta_id', r.id).orderBy('secuencia', 'ASC').all(),
+    }));
+  }
+
+  getRuta(id) {
+    const ruta = this.rutaRepo.findById(Number(id));
+    if (!ruta) return null;
+    return { ...ruta, reglas: this.reglaRepo.query().where('ruta_id', ruta.id).orderBy('secuencia', 'ASC').all() };
+  }
+
+  createRuta(b = {}, user = null) {
+    const nombre = String(b.nombre || '').trim();
+    if (!nombre) throw new Error('El nombre de la ruta es obligatorio.');
+    const ahora = ahoraIso();
+    const id = this.rutaRepo.create({
+      nombre,
+      activa: b.activa === undefined ? 1 : (b.activa ? 1 : 0),
+      creado_en: ahora,
+      actualizado_en: ahora,
+    }, user);
+    return this.rutaRepo.findById(id);
+  }
+
+  updateRuta(id, b = {}, user = null) {
+    const ex = this.rutaRepo.findById(Number(id));
+    if (!ex) return null;
+    const patch = { actualizado_en: ahoraIso() };
+    if (b.nombre !== undefined) patch.nombre = String(b.nombre || '').trim() || ex.nombre;
+    if (b.activa !== undefined) patch.activa = b.activa ? 1 : 0;
+    this.rutaRepo.update(ex.id, patch, user);
+    return this.rutaRepo.findById(ex.id);
+  }
+
+  deleteRuta(id) {
+    return this.rutaRepo.delete(Number(id));
+  }
+
+  listReglas({ ruta_id = null } = {}) {
+    const qb = this.reglaRepo.query('r')
+      .select('r.*', "COALESCE(uo.nombre, '') as origen_nombre", "COALESCE(ud.nombre, '') as destino_nombre")
+      .leftJoin('ubicaciones', 'uo', 'uo.id', 'r.ubicacion_origen_id')
+      .leftJoin('ubicaciones', 'ud', 'ud.id', 'r.ubicacion_destino_id')
+      .where('r.ruta_id', Number(ruta_id || 0))
+      .orderBy('r.secuencia', 'ASC');
+    return ruta_id ? qb.all() : this.reglaRepo.query().orderBy('ruta_id', 'ASC').orderBy('secuencia', 'ASC').all();
+  }
+
+  createRegla(b = {}, user = null) {
+    const rutaId = Number(b.ruta_id || 0);
+    if (!rutaId || !this.rutaRepo.findById(rutaId)) throw new Error('La ruta indicada no existe.');
+    const tipo = String(b.tipo || 'push');
+    if (!['push', 'pull'].includes(tipo)) throw new Error(`Tipo de regla inválido: ${tipo}.`);
+    const tipoOp = String(b.tipo_operacion || 'interno');
+    if (!['recepcion', 'interno', 'despacho'].includes(tipoOp)) throw new Error(`Tipo de operación inválido: ${tipoOp}.`);
+    const id = this.reglaRepo.create({
+      ruta_id: rutaId,
+      secuencia: Math.max(1, Math.trunc(Number(b.secuencia) || 1)),
+      tipo,
+      ubicacion_origen_id: Number(b.ubicacion_origen_id),
+      ubicacion_destino_id: Number(b.ubicacion_destino_id),
+      tipo_operacion: tipoOp,
+      auto_confirmar: b.auto_confirmar ? 1 : 0,
+    }, user);
+    return this.reglaRepo.findById(id);
+  }
+
+  updateRegla(id, b = {}, user = null) {
+    const ex = this.reglaRepo.findById(Number(id));
+    if (!ex) return null;
+    const patch = {};
+    if (b.secuencia !== undefined) patch.secuencia = Math.max(1, Math.trunc(Number(b.secuencia) || 1));
+    if (b.tipo !== undefined) patch.tipo = b.tipo;
+    if (b.ubicacion_origen_id !== undefined) patch.ubicacion_origen_id = Number(b.ubicacion_origen_id);
+    if (b.ubicacion_destino_id !== undefined) patch.ubicacion_destino_id = Number(b.ubicacion_destino_id);
+    if (b.tipo_operacion !== undefined) patch.tipo_operacion = b.tipo_operacion;
+    if (b.auto_confirmar !== undefined) patch.auto_confirmar = b.auto_confirmar ? 1 : 0;
+    this.reglaRepo.update(ex.id, patch, user);
+    return this.reglaRepo.findById(ex.id);
+  }
+
+  deleteRegla(id) {
+    return this.reglaRepo.delete(Number(id));
+  }
+
+  _reglasActivasDe(tipo) {
+    const rutasActivas = new Set(this.rutaRepo.query().where('activa', 1).all().map((r) => Number(r.id)));
+    return this.reglaRepo.query().where('tipo', tipo).orderBy('secuencia', 'ASC').all()
+      .filter((r) => rutasActivas.has(Number(r.ruta_id)));
+  }
+
+  _generarOperacionEncadenada({ regla, lineas, origenOperacionId, referenciaId, user }) {
+    const tipoOp = TIPO_OP_MAP[regla.tipo_operacion] || 'traslado';
+    const creadaId = this.crearOperacionFn({
+      tipo: tipoOp,
+      estado: 'Borrador',
+      ubicacion_origen_id: Number(regla.ubicacion_origen_id),
+      ubicacion_destino_id: Number(regla.ubicacion_destino_id),
+      referencia_tipo: 'stock_ruta',
+      referencia_id: referenciaId || null,
+      origen_operacion_id: origenOperacionId || null,
+      motivo: `Ruta de stock #${regla.ruta_id} (${regla.tipo})`,
+      lineas: (lineas || []).map((l) => ({
+        producto_id: Number(l.producto_id),
+        lote_id: l.lote_id || null,
+        lote: String(l.lote_codigo || l.lote || ''),
+        descripcion: l.descripcion || '',
+        cantidad: Number(l.cantidad || 0),
+        udm: l.udm || 'unidades',
+      })),
+    }, user);
+    const opId = typeof creadaId === 'object' ? (creadaId.id ?? creadaId) : creadaId;
+    if (Number(regla.auto_confirmar) === 1) {
+      try { this.confirmarOperacionFn(opId, {}, user); } catch { /* queda en borrador si la confirmación no aplica */ }
+    }
+    return opId;
+  }
+
+  _profundidadDe(origenOperacionId, tope = STOCK_RUTAS_MAX_PROFUNDIDAD) {
+    let prof = 0;
+    let actualId = origenOperacionId ? Number(origenOperacionId) : null;
+    const vistos = new Set();
+    while (actualId && prof < tope + 2) {
+      if (vistos.has(actualId)) return tope + 1;
+      vistos.add(actualId);
+      const op = this.operacionRepo.findById(actualId);
+      if (!op?.origen_operacion_id) break;
+      prof += 1;
+      actualId = Number(op.origen_operacion_id);
+    }
+    return prof;
+  }
+
+  /**
+   * Push: al confirmar una operación, si su destino es el origen de una
+   * regla push activa, se encadena la operación siguiente. Guarda anti-bucle
+   * por profundidad (origen_operacion_id) con máximo 5.
+   */
+  evaluarReglasPush(operacionConfirmada, lineas = [], user = null) {
+    const op = operacionConfirmada?.operacion || operacionConfirmada;
+    if (!op?.id || !op.ubicacion_destino_id) return { generadas: [] };
+    const profundidad = this._profundidadDe(op.origen_operacion_id);
+    if (profundidad >= STOCK_RUTAS_MAX_PROFUNDIDAD) return { generadas: [], motivo: 'profundidad_maxima' };
+    const reglas = this._reglasActivasDe('push')
+      .filter((r) => Number(r.ubicacion_origen_id) === Number(op.ubicacion_destino_id));
+    const generadas = [];
+    for (const regla of reglas) {
+      const opId = this._generarOperacionEncadenada({
+        regla, lineas, origenOperacionId: op.id, referenciaId: op.referencia_id || null, user,
+      });
+      if (opId) generadas.push(Number(opId));
+    }
+    return { generadas };
+  }
+
+  /**
+   * Pull: para abastecer `ubicacionDestinoId` con `cantidad` de un producto,
+   * se genera la cadena de movimientos hacia atrás (cada regla trae stock
+   * desde su origen, y recursivamente se abastece ese origen).
+   */
+  evaluarReglasPull({ productoId, ubicacionDestinoId, cantidad = 1, user = null, profundidad = 0, origenOperacionId = null } = {}) {
+    if (profundidad > STOCK_RUTAS_MAX_PROFUNDIDAD) return { generadas: [], motivo: 'profundidad_maxima' };
+    const reglas = this._reglasActivasDe('pull')
+      .filter((r) => Number(r.ubicacion_destino_id) === Number(ubicacionDestinoId));
+    const generadas = [];
+    for (const regla of reglas) {
+      const opId = this._generarOperacionEncadenada({
+        regla,
+        lineas: [{ producto_id: Number(productoId), cantidad: Number(cantidad) || 1, udm: 'unidades' }],
+        origenOperacionId,
+        referenciaId: null,
+        user,
+      });
+      if (opId) generadas.push(Number(opId));
+      const haciaAtras = this.evaluarReglasPull({
+        productoId,
+        ubicacionDestinoId: Number(regla.ubicacion_origen_id),
+        cantidad,
+        user,
+        profundidad: profundidad + 1,
+        origenOperacionId: opId,
+      });
+      generadas.push(...haciaAtras.generadas);
+    }
+    return { generadas };
+  }
+}
+
+export const defaultStockRutasService = new StockRutasService();

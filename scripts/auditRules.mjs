@@ -268,6 +268,8 @@ async function main() {
       'public/modules/pos/views/posView.js',
       'public/modules/base/views/authView.js',
       'public/modules/proyectos/views/firmarPublicView.js',
+      'public/modules/base/views/catalogoPublicoView.js',
+      'public/modules/base/views/portalPublicView.js',
     ]);
     if (isView && /View\.js$/.test(r) && !VISTAS_EXENTAS_ESTANDAR.has(r)) {
       if (/<div\s+class="page-header/.test(raw)) {

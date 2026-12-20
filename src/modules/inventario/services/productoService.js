@@ -399,6 +399,7 @@ export class ProductoService {
       categoria_id: resolveCategoriaId(b.categoria_id, b.categoria, seFabrica ? 'Calzado' : 'Otros insumos'),
       unidad_id: resolveUnidadId(b.unidad_id, b.udm, seFabrica ? 'pares' : 'unidades'),
       requiere_lote: b.requiere_lote ? 1 : 0,
+      publicar_en_catalogo: b.publicar_en_catalogo ? 1 : 0,
       permitir_venta_sin_stock: (b.permitir_venta_sin_stock === undefined || b.permitir_venta_sin_stock === null || b.permitir_venta_sin_stock === '') ? null : (Number(b.permitir_venta_sin_stock) === 1 ? 1 : 0),
       requiere_serial: b.requiere_serial ? 1 : 0,
       estrategia_salida: b.estrategia_salida === ESTRATEGIAS_SALIDA_STOCK.FEFO ? ESTRATEGIAS_SALIDA_STOCK.FEFO : ESTRATEGIAS_SALIDA_STOCK.FIFO,
@@ -464,6 +465,7 @@ export class ProductoService {
       ? resolveUnidadId(b.unidad_id, b.udm)
       : existing.unidad_id,
     requiere_lote: b.requiere_lote !== undefined ? (b.requiere_lote ? 1 : 0) : (existing.requiere_lote || 0),
+    publicar_en_catalogo: b.publicar_en_catalogo !== undefined ? (b.publicar_en_catalogo ? 1 : 0) : (existing.publicar_en_catalogo || 0),
     permitir_venta_sin_stock: b.permitir_venta_sin_stock !== undefined ? ((b.permitir_venta_sin_stock === null || b.permitir_venta_sin_stock === '') ? null : (Number(b.permitir_venta_sin_stock) === 1 ? 1 : 0)) : (existing.permitir_venta_sin_stock ?? null),
     requiere_serial: b.requiere_serial !== undefined ? (b.requiere_serial ? 1 : 0) : (existing.requiere_serial || 0),
     estrategia_salida: b.estrategia_salida !== undefined

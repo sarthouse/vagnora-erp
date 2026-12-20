@@ -41,6 +41,7 @@ export const INVENTARIO_MODELS = {
       categoria_id: { type: 'INTEGER', references: 'categorias(id)', onDelete: 'SET NULL' },
       unidad_id: { type: 'INTEGER', references: 'unidades_medida(id)', onDelete: 'SET NULL' },
       requiere_lote: { type: 'INTEGER', notNull: true, default: 0, boolean: true },
+      publicar_en_catalogo: { type: 'INTEGER', notNull: true, default: 0, boolean: true },
       permitir_venta_sin_stock: { type: 'INTEGER', default: null },
       requiere_serial: { type: 'INTEGER', notNull: true, default: 0, boolean: true },
       estrategia_salida: { type: 'TEXT', notNull: true, default: 'FIFO', enum: ['FEFO', 'FIFO'] },
@@ -223,6 +224,7 @@ export const INVENTARIO_MODELS = {
       tipo: { type: 'TEXT', notNull: true, default: 'traslado', enum: ['recepcion', 'entrega', 'traslado', 'remito_taller', 'ajuste'] },
       ubicacion_origen_id: { type: 'INTEGER', references: 'ubicaciones(id)', onDelete: 'SET NULL' },
       ubicacion_destino_id: { type: 'INTEGER', references: 'ubicaciones(id)', onDelete: 'SET NULL' },
+      origen_operacion_id: { type: 'INTEGER', references: 'operaciones_stock(id)', onDelete: 'SET NULL' },
       contacto_id: { type: 'INTEGER', references: 'contactos(id)', onDelete: 'RESTRICT' },
       referencia_tipo: { type: 'TEXT', default: '' },
       referencia_id: { type: 'INTEGER' },
@@ -311,6 +313,48 @@ export const INVENTARIO_MODELS = {
     indexes: [
       { name: 'idx_vlineas_seriales_venta', columns: ['venta_id'] },
       { name: 'idx_vlineas_seriales_linea', columns: ['venta_linea_id'] },
+    ],
+  },
+
+  stock_rutas: {
+    table: 'stock_rutas',
+    audit: true,
+    updatedAt: true,
+    defaultOrder: 'id DESC',
+    fields: {
+      empresa_id: { type: 'INTEGER', notNull: true, default: 1, references: 'empresas(id)', onDelete: 'RESTRICT' },
+      nombre: { type: 'TEXT', notNull: true, required: true },
+      activa: { type: 'INTEGER', notNull: true, default: 1, boolean: true },
+      creado_en: { type: 'TEXT', default: '' },
+      actualizado_en: { type: 'TEXT', default: '' },
+    },
+    indexes: [
+      { name: 'idx_stock_rutas_emp_activa', columns: ['empresa_id', 'activa'] },
+    ],
+  },
+
+  stock_ruta_reglas: {
+    table: 'stock_ruta_reglas',
+    audit: true,
+    defaultOrder: 'ruta_id ASC, secuencia ASC',
+    fields: {
+      empresa_id: { type: 'INTEGER', notNull: true, default: 1, references: 'empresas(id)', onDelete: 'RESTRICT' },
+      ruta_id: { type: 'INTEGER', notNull: true, required: true, references: 'stock_rutas(id)', onDelete: 'CASCADE' },
+      secuencia: { type: 'INTEGER', notNull: true, default: 1, min: 1 },
+      tipo: {
+        type: 'TEXT', notNull: true, default: 'push',
+        enum: ['push', 'pull'],
+      },
+      ubicacion_origen_id: { type: 'INTEGER', notNull: true, required: true, references: 'ubicaciones(id)', onDelete: 'RESTRICT' },
+      ubicacion_destino_id: { type: 'INTEGER', notNull: true, required: true, references: 'ubicaciones(id)', onDelete: 'RESTRICT' },
+      tipo_operacion: {
+        type: 'TEXT', notNull: true, default: 'interno',
+        enum: ['recepcion', 'interno', 'despacho'],
+      },
+      auto_confirmar: { type: 'INTEGER', notNull: true, default: 0, boolean: true },
+    },
+    indexes: [
+      { name: 'idx_stock_ruta_reglas_ruta', columns: ['empresa_id', 'ruta_id', 'secuencia'] },
     ],
   },
 };

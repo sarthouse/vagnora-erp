@@ -33,6 +33,7 @@ export const NAV_GROUPS = [
       { href: '/inventario/categorias', label: 'Categorías', menu: 'Catálogo', perm: 'inventario.ver' },
       { href: '/inventario/kardex', label: 'Kardex valorizado', menu: 'Stock', perm: 'inventario.ver' },
       { href: '/inventario/trazabilidad', label: 'Trazabilidad de lotes', menu: 'Stock', perm: 'inventario.ver' },
+      { href: '/inventario/rutas', label: 'Rutas de stock', menu: 'Stock', perm: 'inventario.ver' },
       { href: '/inventario/costos', label: 'Costos consolidados', perm: 'inventario.ver' },
       { href: '/inventario/variantes', label: 'Variantes', menu: 'Catálogo', perm: 'inventario.ver' },
       { href: '/inventario/unidades', label: 'Unidades', menu: 'Catálogo', perm: 'inventario.ver' },

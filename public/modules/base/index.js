@@ -2,6 +2,7 @@ import { renderAuthView } from './views/authView.js';
 import { renderDatabasesView } from './views/databasesView.js';
 import { renderConfigView } from './views/configView.js';
 import { renderMensajesView } from './views/mensajesView.js';
+import { renderCatalogoPublicoView } from './views/catalogoPublicoView.js';
 import { renderTiposComprobanteView } from './views/tiposComprobanteView.js';
 import { renderGruposView, renderUsuariosView } from './views/usuariosPermisosView.js';
 import { renderUsuarioDetalleView } from './views/usuarioDetalleView.js';
@@ -45,6 +46,7 @@ export function registerBaseFrontend(registry, addRoute) {
   addRoute('/configuracion/correo', () => renderMailView(), 'sistema.mail');
   addRoute('/configuracion/slack', () => renderConfigSlackView(), 'sistema.config');
   addRoute('/mensajes', () => renderMensajesView());
+  addRoute('/catalogo/:slug', (c, { slug }) => renderCatalogoPublicoView(c || document.getElementById('app-view'), slug));
   addRoute('/portal/:token', (c, { token }) => renderPortalPublicView(c || document.getElementById('app-view'), token));
   addRoute('/mi-portal', () => renderMiPortalView(), 'portal.acceder');
   addRoute('/mi-portal/datos', () => renderMiDatosView(), 'portal.acceder');

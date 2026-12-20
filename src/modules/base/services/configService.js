@@ -59,6 +59,10 @@ export function normalizarUrlPublica(v) {
   return u.toString().replace(/\/+$/, '');
 }
 
+export function slugCatalogo(valor) {
+  return String(valor || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().trim().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 60);
+}
+
 export function sanitizarCanalesSinStock(input) {
   let obj = {};
   if (input && typeof input === 'object' && !Array.isArray(input)) obj = input;
@@ -167,6 +171,9 @@ function buildEmpresaPayload(b, cur = {}) {
     alerta_wal_mb: b.alerta_wal_mb !== undefined ? Math.max(0, Number(b.alerta_wal_mb) || 0) : (cur.alerta_wal_mb ?? 50),
     rrhh_tope_indemnizatorio: b.rrhh_tope_indemnizatorio !== undefined ? ((b.rrhh_tope_indemnizatorio === null || b.rrhh_tope_indemnizatorio === '') ? null : Math.max(0, Number(b.rrhh_tope_indemnizatorio) || 0)) : (cur.rrhh_tope_indemnizatorio ?? null),
     rrhh_aplicar_vizzoti: b.rrhh_aplicar_vizzoti !== undefined ? (b.rrhh_aplicar_vizzoti ? 1 : 0) : (Number(cur.rrhh_aplicar_vizzoti) === 1 ? 1 : 0),
+    catalogo_publico_habilitado: b.catalogo_publico_habilitado !== undefined ? (b.catalogo_publico_habilitado ? 1 : 0) : (Number(cur.catalogo_publico_habilitado) === 1 ? 1 : 0),
+    catalogo_slug: b.catalogo_slug !== undefined ? slugCatalogo(b.catalogo_slug) : (cur.catalogo_slug || ''),
+    catalogo_lista_precio_id: b.catalogo_lista_precio_id !== undefined ? (b.catalogo_lista_precio_id ? Number(b.catalogo_lista_precio_id) : null) : (cur.catalogo_lista_precio_id ?? null),
     formato_decimales_monto: b.formato_decimales_monto !== undefined ? Math.max(0, Math.min(4, Math.floor(Number(b.formato_decimales_monto) || 0))) : (cur.formato_decimales_monto ?? 2),
     formato_decimales_cantidad: b.formato_decimales_cantidad !== undefined ? Math.max(0, Math.min(4, Math.floor(Number(b.formato_decimales_cantidad) || 0))) : (cur.formato_decimales_cantidad ?? 3),
     formato_decimales_porcentaje: b.formato_decimales_porcentaje !== undefined ? Math.max(0, Math.min(2, Math.floor(Number(b.formato_decimales_porcentaje) || 0))) : (cur.formato_decimales_porcentaje ?? 1),

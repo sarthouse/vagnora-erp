@@ -279,6 +279,7 @@ export async function renderPlantillaFormView({ id } = {}) {
     se_compra: Boolean(pt.se_compra),
     se_vende: pt.se_vende !== 0,
     requiere_lote: Boolean(pt.requiere_lote),
+    publicar_en_catalogo: Boolean(pt.publicar_en_catalogo),
     requiere_serial: Boolean(pt.requiere_serial),
     estrategia_salida: pt.estrategia_salida === ESTRATEGIAS_SALIDA_STOCK.FEFO ? ESTRATEGIAS_SALIDA_STOCK.FEFO : ESTRATEGIAS_SALIDA_STOCK.FIFO,
     permitir_venta_sin_stock: pt.permitir_venta_sin_stock === null || pt.permitir_venta_sin_stock === undefined ? '' : String(Number(pt.permitir_venta_sin_stock)),
@@ -319,6 +320,7 @@ export async function renderPlantillaFormView({ id } = {}) {
       categoria: formState.categoria,
       udm: formState.udm,
       requiere_lote: formState.requiere_lote ? 1 : 0,
+      publicar_en_catalogo: formState.publicar_en_catalogo ? 1 : 0,
       requiere_serial: formState.requiere_serial ? 1 : 0,
       estrategia_salida: formState.estrategia_salida === ESTRATEGIAS_SALIDA_STOCK.FEFO ? ESTRATEGIAS_SALIDA_STOCK.FEFO : ESTRATEGIAS_SALIDA_STOCK.FIFO,
       permitir_venta_sin_stock: formState.permitir_venta_sin_stock === '' || formState.permitir_venta_sin_stock === null || formState.permitir_venta_sin_stock === undefined ? null : Number(formState.permitir_venta_sin_stock),
@@ -482,6 +484,10 @@ export async function renderPlantillaFormView({ id } = {}) {
                       <span>${PLANTILLA_FIELD_LABELS.requiere_lote}</span>
                     </label>
                     <label class="checkbox-inline nowrap-m0">
+                      <input type="checkbox" id="pt-publicar-catalogo" ${state.publicar_en_catalogo ? 'checked' : ''} />
+                      <span>Publicar en catálogo público</span>
+                    </label>
+                    <label class="checkbox-inline nowrap-m0">
                       <input type="checkbox" id="pt-req-serial" ${state.requiere_serial ? 'checked' : ''} />
                       <span>${PLANTILLA_FIELD_LABELS.requiere_serial}</span>
                     </label>
@@ -504,6 +510,7 @@ export async function renderPlantillaFormView({ id } = {}) {
                 host.querySelector('#pt-se-compra')?.addEventListener('change', (e) => { state.se_compra = e.target.checked; });
                 host.querySelector('#pt-se-vende')?.addEventListener('change', (e) => { state.se_vende = e.target.checked; });
                 host.querySelector('#pt-req-lote')?.addEventListener('change', (e) => { state.requiere_lote = e.target.checked; });
+                host.querySelector('#pt-publicar-catalogo')?.addEventListener('change', (e) => { state.publicar_en_catalogo = e.target.checked; });
                 host.querySelector('#pt-req-serial')?.addEventListener('change', (e) => { state.requiere_serial = e.target.checked; });
                 host.querySelector('#pt-estrategia-salida')?.addEventListener('change', (e) => { state.estrategia_salida = e.target.value; });
                 host.querySelector('#pt-permitir-sin-stock')?.addEventListener('change', (e) => { state.permitir_venta_sin_stock = e.target.value; });

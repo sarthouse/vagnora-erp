@@ -31,6 +31,7 @@ import { defaultComisionService } from './ventas/services/comisionService.js';
 import { defaultSuscripcionService } from './ventas/services/suscripcionService.js';
 import { createVenta } from './ventas/services/ventaService.js';
 import { createOrden } from './mrp/services/produccionService.js';
+import { defaultStockRutasService } from './inventario/services/stockRutasService.js';
 import { defaultProyectoIntegracionService } from './proyectos/services/integracionService.js';
 import { defaultImputacionService } from './tesoreria/services/imputacionService.js';
 import { defaultTareaService } from './proyectos/services/tareaService.js';
@@ -310,6 +311,11 @@ export function registerDomainSubscribers() {
       runWithDatabase(dbName, () => runWithEmpresa(empresaId, () => syncStockMeliPostCommit(productIds))).catch(() => {});
     });
   }, { id: 'operacion_stock.confirmada:woo_stock_sync', priority: 90, moduleId: 'woocommerce' });
+
+  // ── Rutas de stock (§12 MVP): push al confirmar recepción/movimiento ──────
+  domainBus.on('operacion_stock.confirmada', ({ operacion, lineas, user }) => {
+    try { defaultStockRutasService.evaluarReglasPush(operacion, lineas, user); } catch { /* una regla nunca tumba la confirmación */ }
+  }, { id: 'operacion_stock.confirmada:stock_rutas_push', priority: 60 });
 
   // ── Proyectos: Integración Cross-App (CRM, Ventas, MRP) ───────────────────
   domainBus.on('crm.oportunidad_ganada', ({ oportunidad, user }) => {

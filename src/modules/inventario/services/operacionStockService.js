@@ -582,6 +582,7 @@ export class OperacionStockService {
       patente: patenteFinal,
       vehiculo_id: vehiculoId,
       hoja_ruta_id: b.hoja_ruta_id ? Number(b.hoja_ruta_id) : null,
+      origen_operacion_id: b.origen_operacion_id ? Number(b.origen_operacion_id) : null,
       bultos: Math.max(0, Number(b.bultos || 0)),
     }, user);
 

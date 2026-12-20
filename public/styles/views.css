@@ -2401,3 +2401,9 @@
 .crm-kanban-card:active { cursor: grabbing; }
 .crm-kanban-card-title { font-weight: 600; color: var(--text-primary); }
 .crm-kanban-etapas-row { display: grid; grid-template-columns: 1.4fr 0.7fr 0.7fr 1fr auto; gap: 8px; align-items: end; margin-bottom: 8px; }
+
+.catalogo-grilla {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  gap: var(--space-3);
+}

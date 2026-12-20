@@ -6,6 +6,7 @@ import { renderDocument } from '../../../core/print/declarative.js';
 import { specExistencias, specCodigosInternos } from '../print/reportesDeclarativo.js';
 import { json, handlePdfPrint, createRouter, orNotFound, parsePaginationParams, parseCustomFieldFilters, parseBoolParam, sendPdf } from '../../../routes/http.js';
 import { specRemito, detalleDesdeSnapshotRemito } from '../print/remitoDeclarativo.js';
+import { defaultStockRutasService } from '../services/stockRutasService.js';
 import { defaultFirmaElectronicaService } from '../../proyectos/services/firmaService.js';
 
 const mapOpToRemito = (op) => ({
@@ -77,6 +78,16 @@ const router = createRouter()
   }))
   .get('/api/inventario', () => invSvc.getInventarioResumen())
 
+  .get('/api/stock-rutas', () => defaultStockRutasService.listRutas())
+  .post('/api/stock-rutas', ({ body, user }) => ({ id: defaultStockRutasService.createRuta(body || {}, user).id }), { status: 201 })
+  .get('/api/stock-rutas/:id', ({ params }) => orNotFound(defaultStockRutasService.getRuta(Number(params.id)), 'Ruta no encontrada'))
+  .put('/api/stock-rutas/:id', ({ params, body, user }) => orNotFound(defaultStockRutasService.updateRuta(Number(params.id), body || {}, user), 'Ruta no encontrada'))
+  .del('/api/stock-rutas/:id', ({ params }) => { orNotFound(defaultStockRutasService.deleteRuta(Number(params.id)) ? true : null, 'Ruta no encontrada'); return { ok: true }; })
+  .get('/api/stock-rutas/:id/reglas', ({ params }) => defaultStockRutasService.listReglas({ ruta_id: Number(params.id) }))
+  .post('/api/stock-rutas/:id/reglas', ({ params, body, user }) => ({ id: defaultStockRutasService.createRegla({ ...(body || {}), ruta_id: Number(params.id) }, user).id }), { status: 201 })
+  .put('/api/stock-rutas/reglas/:id', ({ params, body, user }) => orNotFound(defaultStockRutasService.updateRegla(Number(params.id), body || {}, user), 'Regla no encontrada'))
+  .del('/api/stock-rutas/reglas/:id', ({ params }) => { orNotFound(defaultStockRutasService.deleteRegla(Number(params.id)) ? true : null, 'Regla no encontrada'); return { ok: true }; })
+  .post('/api/stock-rutas/evaluar-pull', ({ body, user }) => defaultStockRutasService.evaluarReglasPull(body || {}, user), { status: 201 })
   .get('/api/ubicaciones', () => invSvc.listUbicaciones())
   .post('/api/ubicaciones', ({ body }) => withConflict(() => ({ id: invSvc.createUbicacion(body) }), 'Ya existe una ubicación con ese código.'))
   .put('/api/ubicaciones/:id', ({ params, body }) => { orNotFound(invSvc.updateUbicacion(Number(params.id), body), 'Ubicación no encontrada'); return { ok: true }; })
