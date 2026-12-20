@@ -1,5 +1,7 @@
 import { CANALES_COMUNICACION } from '../../../core/stateMachine.js';
 
+export const FETCH_TIMEOUT_MS = 10000;
+
 function cleanPhone(raw) {
   return String(raw || '').replace(/\D+/g, '');
 }
@@ -26,6 +28,7 @@ export class FluentCrmAdapter {
 
     const res = await this.fetchFn(endpoint, {
       method: 'POST',
+      signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
       headers,
       body: JSON.stringify({
         evento,
@@ -104,6 +107,7 @@ export class WhatsAppAdapter {
     const base = String(config?.endpoint_url || `https://graph.facebook.com/v19.0/${phoneId}/messages`).trim();
     const res = await this.fetchFn(base, {
       method: 'POST',
+      signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
       headers: {
         'Content-Type': 'application/json',
         Authorization: `Bearer ${token}`,
@@ -140,6 +144,7 @@ export class TelegramAdapter {
     const text = asunto ? `*${asunto}*\n${mensaje || ''}` : (mensaje || '');
     const res = await this.fetchFn(base, {
       method: 'POST',
+      signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ chat_id: chatId, text, parse_mode: 'Markdown' }),
     });

@@ -80,10 +80,10 @@ export async function renderCrmOportunidadDetalleView(container, id) {
       <form id="form-op-interaccion" class="toolbar">
         <select name="canal" class="w-auto">
           <option value="whatsapp">WhatsApp</option>
-          <option value="email_fluentcrm">Email</option>
+          <option value="email">Email</option>
           <option value="llamada">Llamada</option>
           <option value="reunion">Reunión</option>
-          <option value="nota">Nota interna</option>
+          <option value="nota_interna">Nota interna</option>
         </select>
         <input type="text" name="resumen" required placeholder="Registrar avance, llamado o mensaje..." />
         <button type="submit" class="btn btn-sm btn-primary">Registrar</button>

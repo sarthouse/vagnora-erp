@@ -4,6 +4,7 @@ import { CANALES_COMUNICACION, ESTADOS_OUTBOX_CRM } from '../../../core/stateMac
 import { MODELS } from '../../../db/models.js';
 import { createCrmChannelAdapter } from './crmChannelAdapters.js';
 import { encryptSecret, decryptSecret } from '../../../core/cryptoVault.js';
+import { defaultCrmConversacionesService } from './crmConversacionesService.js';
 
 const MASK = '********';
 
@@ -31,6 +32,7 @@ export class CrmComunicacionesService {
     contactoRepo = new BaseRepository({ model: MODELS.contactos }),
     adapterFactory = createCrmChannelAdapter,
     listaEsperaRepo = new BaseRepository({ model: MODELS.crm_lista_espera_stock }),
+    conversacionesService = defaultCrmConversacionesService,
   } = {}) {
     this.canalRepo = canalRepo;
     this.outboxRepo = outboxRepo;
@@ -38,6 +40,7 @@ export class CrmComunicacionesService {
     this.contactoRepo = contactoRepo;
     this.adapterFactory = adapterFactory;
     this.listaEsperaRepo = listaEsperaRepo;
+    this.conversacionesService = conversacionesService;
   }
 
   _cifrarSiNuevo(valor, existente) {
@@ -230,7 +233,8 @@ export class CrmComunicacionesService {
         sent_at: nowIso,
       }, user);
 
-      if (item.contacto_id) {
+      // Los canales externos se espejan en la bitacora via registrarMensaje (abajo).
+      if (item.contacto_id && item.canal === CANALES_COMUNICACION.NOTA_INTERNA) {
         this.interaccionRepo.create({
           contacto_id: item.contacto_id,
           oportunidad_id: item.oportunidad_id || null,
@@ -242,6 +246,29 @@ export class CrmComunicacionesService {
           referencia_externa: String(res?.external_message_id || `outbox:${item.id}`),
           usuario_id: user?.id || null,
         }, user);
+      }
+
+      if (item.canal !== CANALES_COMUNICACION.NOTA_INTERNA && item.contacto_id) {
+        try {
+          this.conversacionesService.registrarMensaje({
+            contacto_id: item.contacto_id,
+            oportunidad_id: item.oportunidad_id || null,
+            canal: item.canal,
+            direccion: 'saliente',
+            asunto: item.asunto,
+            cuerpo: item.mensaje,
+            payload: payloadObj,
+            estado_envio: ESTADOS_OUTBOX_CRM.ACCEPTED,
+            external_message_id: String(res?.external_message_id || ''),
+            usuario_id: user?.id || null,
+            identificador_externo: payloadObj.identificador_externo || payloadObj.chat_id || (item.canal === CANALES_COMUNICACION.TELEGRAM ? (config?.sender_id || null) : null),
+            sent_at: nowIso,
+          }, user);
+        } catch (errConv) {
+          this.outboxRepo.update(item.id, {
+            error_msg: `Aviso aceptado; no se pudo espejar en conversaciones: ${String(errConv?.message || errConv).slice(0, 200)}`,
+          }, user);
+        }
       }
 
       if (item.evento === 'stock_repuesto' && payloadObj.waitlist_id) {
