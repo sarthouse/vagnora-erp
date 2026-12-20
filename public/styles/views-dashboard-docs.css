@@ -521,7 +521,7 @@
 .api-docs-auth,
 .api-docs-section,
 .api-docs-detail {
-  padding: 14px 18px;
+  padding: 18px 24px;
 }
 .api-docs-index .api-docs-section {
   padding: 0;
@@ -647,8 +647,8 @@
 #api-docs-permisos {
   scroll-margin-top: 28px;
 }
-.card .api-docs-section > h2 { padding: 0 0 6px; }
-.card .api-docs-section > p { padding: 0 0 8px; }
+.card.api-docs-section > h2 { padding: 0 0 6px; }
+.card.api-docs-section > p { padding: 0 0 8px; }
 .api-docs-section-title {
   font-size: 1.25rem;
   font-weight: var(--fw-bold);
