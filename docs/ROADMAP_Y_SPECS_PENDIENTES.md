@@ -22,8 +22,10 @@
 | 11 | §9 (mensajería externa oficial) | L | §8 Fase 1 y worker compartido |
 | 12 | §12 (rutas de stock y parametrización profunda) | XL | Tres decisiones pendientes antes de la Fase 1; partirla y adelantar la parametrización barata |
 | 13 | §15 (operación: backups, restauración y monitoreo) | M | Worker compartido para el monitoreo |
+| 14 | §16 (notificaciones a Slack) | M | Worker compartido (§4.1) |
 | — | §4.6 (bandeja de entrada) | L | Solo si se pide |
 | — | §2 (homologación real) y §3 (reclutamiento) | — | §2 depende del certificado del operador; §3 es decisión de producto |
+| — | §17 (separación frontend/backend) | — | Decisión posterior de diseño; no bloquea nada del roadmap |
 
 > Los tamaños S/M/L/XL son estimaciones gruesas de planificación, no compromisos.
 
@@ -419,4 +421,59 @@ Cuando suman workers y webhooks, la operación diaria necesita tres piezas que h
 
 - Una restauración de prueba desde el último backup deja el sistema operativo con los datos del respaldo.
 - Una cola de correo vencida sin procesar se ve en la pantalla de salud sin entrar a la base a mano.
+
+---
+
+## 16. Notificaciones a canales de Slack — [PENDIENTE]
+
+Slack como canal saliente de avisos operativos: el ERP avisa a un canal de Slack cuando ocurre un hecho relevante, sin que nadie tenga que entrar a mirar pantallas. Encaja con la arquitectura existente: los hechos ya se emiten por el bus de eventos de dominio (`venta.confirmada`, `orden.completada`, `nomina.confirmada`, `crm.oportunidad_ganada`, etc. y los listeners de `domainEvents.js` ya reaccionan creando tareas), y el despacho lo hace el worker compartido de §4.1 siguiendo el patrón del worker de `export_jobs` (una sola cola, reintentos y monitoreo). Nunca se llama a Slack dentro de la transacción del evento: el listener solo encola, el worker envía.
+
+### Alcance por fases
+
+**Fase 1 — Webhooks entrantes de Slack (saliente puro)**
+
+- Configuración por empresa (mismo patrón que las cuentas de Woo/MeLi/MP): nombre, URL de webhook **cifrada con `cryptoVault`** (el webhook es un secreto: nunca en texto plano ni en logs), canal destino por defecto y activa/default.
+- Tabla de salida `notificaciones_salientes`: evento, canal destino, texto armado, estado (Pendiente/Enviado/Error), intentos, último error y marcas de tiempo. El worker compartido la procesa con reintentos acotados y deja rastro auditable, igual que `mail_envios`.
+- Reglas por evento en la configuración: evento → canal de Slack destino, activo, y umbral opcional (monto mínimo) para no spamear el canal. Cada empresa puede apuntar eventos distintos a canales distintos (#ventas, #produccion, #tesoreria…).
+- Textos de mensaje por evento en el código, cortos y con el número visible del documento (nunca el id interno); el enlace a la ficha acompaña solo cuando hay URL pública configurada.
+
+**Fase 2 — Bot de Slack (si se pide)**
+
+- Token de bot (`chat.postMessage`) en vez de webhook por canal: un solo bot para todo el workspace, con hilos de respuestas, botones que abren la ficha, y mensajes directos a usuarios (una cuenta de Slack por usuario del sistema). Requiere app de Slack instalada por el cliente y permisos acotados; el webhook de la Fase 1 alcanza para avisar.
+
+### Eventos prioritarios
+
+1. **Operación y tesorería:** cierre de caja POS con diferencia de arqueo; error de emisión AFIP (CAE rechazado); vencimiento de cheques en 48 h (job diario del worker, no evento); fallos definitivos de correo, exportaciones o sincronización de canales (§15: la salud se avisa, no se descubre entrando a mirar).
+2. **Comercial y producción:** venta confirmada sobre el umbral configurado (`venta.confirmada`); pedido Solicitado nuevo desde Mi portal (§5); orden de producción completada (`orden.completada`) y aviso de taller de etapa terminada (`orden.etapa_terminada`, hoy ya crea tarea); presupuesto aprobado o rechazado por el cliente desde el enlace portal; oportunidad ganada sobre umbral (`crm.oportunidad_ganada`).
+3. **RRHH y administración:** solicitud de licencia nueva pendiente desde el portal; nómina liquidada (solo totales, a un canal privado: nunca detalle por empleado).
+
+Anti-spam por diseño: umbrales por evento, resúmenes agrupados para lo repetitivo (stock bajo se avisa una vez por corrida, no por producto) y canal por tipo de hecho, para que cada canal sea una señal confiable y no un río de mensajes.
+
+### Criterio de aceptación
+
+- Confirmar una venta sobre el umbral deja un mensaje en el canal configurado con número y total, sin delay perceptible ni bloqueo de la venta si Slack está caído (queda en la cola y reintenta).
+- Un webhook inválido o un Slack caído no rompe ningún circuito: el hecho queda registrado en `notificaciones_salientes` con su error, visible en la pantalla de salud (§15).
+- Cambiar el canal destino de un evento en la configuración surte efecto sin reiniciar ni redesplegar.
+
+---
+
+## 17. Separación frontend/backend en servicios independientes — [DECISIÓN POSTERIOR DE DISEÑO]
+
+Hoy frontend y backend se despliegan juntos: la SPA se sirve desde el mismo origen que la API. Si algún día se separan en dos servicios, la autenticación máquina-a-máquina ya está resuelta (las API Keys Bearer son independientes del origen y no cambian); lo que hay que redeseñar es solo la **sesión de navegador**:
+
+- Estado actual: cookie de sesión opaca y revocable (`calc_sid`, HttpOnly, `SameSite=Lax`, 30 días, tabla `sesiones`), cookie `calc_db` firmada para la selección de empresa/base, **sin tokens CSRF** (la protección es el mismo origen) y frontend sin build servido desde el backend.
+- **Opción recomendada — servicios separados, mismo dominio:** frontend y backend como servicios distintos detrás de un proxy inverso (`/` al frontend, `/api/*` al backend). La cookie sigue siendo first-party, `SameSite=Lax` alcanza y la autenticación no cambia en absoluto. Es la separación de despliegue sin costo de autenticación.
+- **Subdominios del mismo dominio registrable (`app.` + `api.`):** la cookie sigue siendo same-site, pero se suma CORS con credenciales y origen explícito (nunca `*`) más un token CSRF (doble-submit o header custom en mutaciones). La sesión opaca revocable se mantiene tal cual.
+- **Dominios completamente distintos:** cookie `SameSite=None; Secure`, CORS estricto, CSRF obligatorio, y los enlaces de recupero/portal deben apuntar al origen del frontend (el campo `url_publica` de la empresa, pensado para ejemplos de API, sirve de base).
+- **JWT (access + refresh) solo si aparece un cliente no-navegador** (app móvil o terceros embebiendo): a cambio se pierde la revocación inmediata que hoy dan las sesiones en servidor (desactivar usuario o cambiar contraseña corta al instante), salvo blocklist, y aparece el riesgo XSS según dónde se guarde el token.
+- **OAuth2/OIDC con proveedor externo solo si se necesita SSO, MFA o login social.** Para integraciones máquina-a-máquina alcanza con las API Keys actuales (expiración, rotación, whitelist de IP y permisos) sin operar un IdP.
+
+Implicancias colaterales al separar: la selección de empresa debería resolverse solo del lado servidor desde la sesión (dejando `?db=` para desarrollo), los PDF/descargas autenticadas por fetch necesitan credenciales CORS cross-origin, y las imágenes públicas subidas siguen funcionando como `<img>` cross-origin sin cambios.
+
+### Criterio para revisitar
+
+- Se implementa cuando el despliegue lo exija (escalar frontend y backend por separado, CDN propio, o un cliente no-navegador), empezando por la opción de proxy mismo dominio.
+- Cualquier opción que se elija mantiene la revocación inmediata de sesiones y el modelo de permisos actual; cambiar el tipo de autenticación sin ese requisito no se justifica.
+
+
 
