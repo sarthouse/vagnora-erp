@@ -15,7 +15,8 @@
 | — | §17 (separación frontend/backend) | — | Decisión posterior de diseño; no bloquea nada del roadmap |
 | — | §19 Fase 1 real (credenciales y contrato activo de Correo Argentino/Andreani) | M | Fase 0 y base de adaptadores ya implementadas; depende de contrato comercial |
 | — | §20 (Google Maps/Leaflet opcionales sobre el MVP de mapas y flotas) | S/M | Solo si un cliente lo requiere; la base sin costo ya está implementada |
-| — | §21 (integración Indinopy) y §22 (evaluación PostgreSQL) | — | Decisiones de arquitectura condicionales: no forkar Vagnora; Postgres solo ante escalado multi-instancia |
+| — | §21 (integración con un sistema externo de manufactura) y §22 (evaluación PostgreSQL) | — | Decisiones de arquitectura condicionales: no forkar Vagnora; Postgres solo ante escalado multi-instancia |
+| — | §23 (confianza verificable: diligencia del taller, comunicaciones fehacientes y cupo progresivo) | M | En curso en la branch local; el módulo fiduciario sigue apagado por defecto |
 
 > Completados y retirados de esta tabla: §8 completo (Fases 1 a 4), el worker compartido (§4.1), §13 completo (Fases 1 y 2), §4 completo, §14 completo, §15 completo, §16 completo (Fases 1 y 2), §3 completo, §5 completo, §6 completo, §7 completo (7a y 7b), §10 completo, §11 completo, §9 completo (capa de adaptadores) y §12 completo — detalle en [COMPLETADOS.md](COMPLETADOS.md). La tabla queda sin filas de código pendientes: lo que resta vive en las filas condicionales de abajo (credenciales/contratos externos y decisiones de arquitectura).
 
@@ -519,17 +520,17 @@ El MVP ya está implementado (geocodificación manual Nominatim, links directos 
 
 ---
 
-## 21. Integración con Indinopy (https://github.com/sarthouse/indinopy) — [DECISIÓN DE ARQUITECTURA]
+## 21. Integración con un sistema externo de manufactura — [DECISIÓN DE ARQUITECTURA]
 
-Decisión vigente: **no forkear Vagnora ERP** para integrar Indinopy. La integración es desacoplada, reutilizando la superficie pública ya endurecida:
+Decisión vigente: **no forkear Vagnora ERP** para integrar un sistema externo de manufactura. La integración es desacoplada, reutilizando la superficie pública ya endurecida:
 
-- **API Keys + webhooks HMAC:** Indinopy consume la API REST v1 con su API key (whitelist de IP, rate-limit 429 con `Retry-After`) y Vagnora le despacha eventos fabriles firmados (órdenes, etapas, remitos de taller) por los webhooks salientes existentes; los reintentos y la cola de entregas ya existen.
-- **Módulo `APP` opcional:** si algún día se requiere UI propia dentro del ERP, Indinopy entra como módulo opcional más en `moduleRegistry` (con su manifiesto, permisos y `routePrefixes`), nunca como bifurcación del código.
+- **API Keys + webhooks HMAC:** el sistema externo consume la API REST v1 con su API key (whitelist de IP, rate-limit 429 con `Retry-After`) y Vagnora le despacha eventos fabriles firmados (órdenes, etapas, remitos de taller) por los webhooks salientes existentes; los reintentos y la cola de entregas ya existen.
+- **Módulo `APP` opcional:** si algún día se requiere UI propia dentro del ERP, entra como módulo opcional más en `moduleRegistry` (con su manifiesto, permisos y `routePrefixes`), nunca como bifurcación del código.
 
 
 ### Criterio de aceptación
 
-- Un evento de orden/etapa de Vagnora llega firmado a Indinopy y es verificable por HMAC; sin clave válida, la API responde 401/429 según corresponda.
+- Un evento de orden/etapa de Vagnora llega firmado al sistema externo y es verificable por HMAC; sin clave válida, la API responde 401/429 según corresponda.
 - Apagar el módulo (o no instalar la integración) no afecta en nada la operación del ERP.
 
 ---
@@ -544,3 +545,29 @@ Mientras tanto, se va aislando la sintaxis específica de SQLite en `src/db/` de
 
 - Hay un cliente real que necesita varias instancias concurrentes sobre la misma base o escritura concurrente sostenida por tenant.
 - Sin ese requisito, no se justifica migrar: SQLite WAL cubre la operación local-first actual.
+
+---
+
+## 23. Confianza verificable: diligencia del taller, comunicaciones fehacientes y cupo progresivo — [EN CURSO]
+
+Sobre el módulo fiduciario ya implementado (sellos Ed25519, escrow registral por hitos, timelocks, scoring y declaraciones del taller, apagado por defecto), se suman las piezas que le dan valor **sin necesidad de ninguna ley**: la confianza en el taller se construye con historial verificable, no con promesas.
+
+### Fase 1 — Diligencia debida del taller (CDD) y comunicaciones fehacientes (en curso)
+
+- **Diligencia del taller**: checklist por taller con F.931, ART, bancarización (CBU) y constancias, cada ítem con estado y vencimiento. El certificado se calcula: `Vigente` solo si todos los ítems están listos y ninguno vencido; `Vencido` si alguno venció; `Incompleto` si falta documentación. Los vencimientos aparecen en el calendario unificado.
+- **Comunicaciones oficiales**: nota a un taller/proveedor con asunto y cuerpo, sellada criptográficamente (mismo motor de sellos), con destinatario, plazo de acuse y acuse registrado desde el portal. Vencido el plazo sin acuse, la comunicación queda `Vencida` por el timelock diario. Reemplaza al «avisado por mensaje» en reclamos formales.
+
+### Fase 2 — Cupo progresivo y señales de imposibilidad
+
+- **Cupo operativo por taller**: según el scoring ya calculado, cada taller tiene un máximo de trabajo simultáneo (unidades en etapas no recepcionadas). Asignar por encima avisa (no bloquea) en la orden.
+- **Declaración con ubicación**: capturar lat/lng en la declaración del taller y alertar distancias imposibles entre recepciones simultáneas (mismo contacto, dos lugares lejos en minutos).
+
+### Fase 3 — Solo con contraparte real (módulo activo + ente liquidador)
+
+- Pauta de escrow paramétrica por tipo de hito, clearing por lote de pagos a talleres, revocación de certificados de firma si el taller contrafirma, y transmisión al nodo fiduciario por los webhooks existentes.
+- Sin contraparte, esta fase no se construye: el escrow sigue siendo registral y el pago lo ejecuta Tesorería.
+
+### Criterio de aceptación
+
+- Con el módulo apagado no se crea ni se muestra nada de esto; con el módulo activo, un taller sin ART vigente se ve `Vencido` en su ficha y en el calendario antes de asignarle la próxima etapa.
+- Una comunicación fehaciente queda sellada al enviarse, el taller acusa desde su portal y, sin acuse, el timelock la marca `Vencida` sin intervención manual.
