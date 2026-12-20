@@ -251,6 +251,7 @@ export async function renderMailView() {
               'venta.confirmada': 'Venta confirmada',
               'crm.oportunidad_ganada': 'Oportunidad ganada',
               'orden.etapa_terminada': 'Etapa de producción terminada',
+              'suscripcion.ciclo_generado': 'Ciclo de suscripción generado',
             };
             const destinoLabel = {
               contacto_entidad: 'Contacto de la entidad',

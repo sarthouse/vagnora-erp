@@ -109,6 +109,10 @@ const router = createRouter()
   .post('/api/ventas/suscripciones', ({ body, user }) => ({ id: defaultSuscripcionService.createSuscripcion(body || {}, user).id }), { status: 201 })
   .put('/api/ventas/suscripciones/:id', ({ params, body, user }) => orNotFound(defaultSuscripcionService.updateSuscripcion(Number(params.id), body || {}, user), 'Suscripción no encontrada'))
   .post('/api/ventas/suscripciones/:id/estado', ({ params, body, user }) => orNotFound(defaultSuscripcionService.cambiarEstado(Number(params.id), body?.estado || '', user), 'Suscripción no encontrada'))
+  .post('/api/ventas/suscripciones/:id/ciclos/:cicloId/generar-link-mp', async ({ params, user }) => {
+    const ciclo = await defaultSuscripcionService.generarLinkMpCiclo(Number(params.id), Number(params.cicloId), user);
+    return { ciclo_id: ciclo.id, mp_preference_id: ciclo.mp_preference_id || '', mp_init_point: ciclo.mp_init_point || '' };
+  }, { status: 200 })
   .post('/api/ventas/suscripciones/:id/generar-ciclo', async ({ params, body, user }) => {
     const fechaRef = body?.fecha_ref || body?.fecha || new Date().toISOString().slice(0, 10);
     const ciclo = await defaultSuscripcionService.generarCicloSuscripcion(Number(params.id), { fechaRef }, user);

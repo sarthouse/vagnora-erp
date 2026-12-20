@@ -432,6 +432,8 @@ export const VENTAS_MODELS = {
         enum: ['generada', 'pagada', 'fallida'],
       },
       error_detalle: { type: 'TEXT', default: '' },
+      mp_preference_id: { type: 'TEXT', default: '' },
+      mp_init_point: { type: 'TEXT', default: '' },
       creado_en: { type: 'TEXT', default: '' },
     },
     constraints: ['UNIQUE(suscripcion_id, periodo)'],

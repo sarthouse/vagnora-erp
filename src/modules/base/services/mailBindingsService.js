@@ -9,6 +9,7 @@ export const MAIL_BINDING_EVENTS = Object.freeze([
   'venta.confirmada',
   'crm.oportunidad_ganada',
   'orden.etapa_terminada',
+  'suscripcion.ciclo_generado',
 ]);
 
 const DESTINATARIO_TIPOS = new Set(['contacto_entidad', 'email_fijo', 'responsable']);
@@ -143,6 +144,7 @@ export class MailBindingsService {
     if (evento === 'venta.confirmada') return payload?.venta?.contacto_id || null;
     if (evento === 'crm.oportunidad_ganada') return payload?.oportunidad?.contacto_id || null;
     if (evento === 'orden.etapa_terminada') return payload?.etapa?.taller_id || null;
+    if (evento === 'suscripcion.ciclo_generado') return payload?.contacto_id || null;
     return null;
   }
 
@@ -165,6 +167,16 @@ export class MailBindingsService {
         cliente: contacto?.nombre || '',
         monto: op.valor_estimado ?? '',
         valor: op.valor_estimado ?? '',
+      };
+    }
+    if (evento === 'suscripcion.ciclo_generado') {
+      return {
+        cliente: contacto?.nombre || '',
+        descripcion: payload?.descripcion || '',
+        periodo: payload?.periodo || '',
+        total: payload?.total ?? '',
+        venta_id: payload?.venta_id ?? '',
+        link_pago: payload?.link_pago || '',
       };
     }
     if (evento === 'orden.etapa_terminada') {

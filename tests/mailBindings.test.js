@@ -140,3 +140,46 @@ test('Mail bindings: binding inactivo no envia; email fijo recibe oportunidad ga
     assert.equal(encolados[0].destinatario_email, 'alertas@ejemplo.com');
   });
 });
+
+test('Mail bindings: suscripcion.ciclo_generado encola con cliente, periodo, total y link_pago', async () => {
+  await withIsolatedDb(async () => {
+    const { mailSvc, bindings } = setup();
+    const plantillaSusc = mailSvc.createPlantilla({
+      nombre: 'Ciclo de suscripción',
+      categoria: 'ventas',
+      asunto: 'Ciclo {{periodo}} de {{descripcion}}',
+      cuerpo_html: '<p>Hola {{cliente}}, tu ciclo {{periodo}} por {{total}} ya está generado (venta {{venta_id}}). Pagalo acá: {{link_pago}}</p>',
+    });
+    const contactoId = contactoRepo.create({ nombre: 'Cliente Susc Mail', es_cliente: 1, email: 'susc@ejemplo.com' });
+
+    // Ningún binding nace activo.
+    const creado = bindings.createBinding({
+      evento: 'suscripcion.ciclo_generado', plantilla_id: plantillaSusc.id, destinatario_tipo: 'contacto_entidad',
+    });
+    assert.equal(creado.activo, 0);
+    assert.deepEqual(
+      bindings.procesarEvento('suscripcion.ciclo_generado', { contacto_id: contactoId, descripcion: 'Abono', periodo: '2026-12', total: 1210, venta_id: 77, link_pago: 'https://mp.test/x' }),
+      [],
+      'inactivo no encola',
+    );
+
+    bindings.updateBinding(creado.id, { activo: 1 });
+    const encolados = bindings.procesarEvento('suscripcion.ciclo_generado', {
+      contacto_id: contactoId,
+      descripcion: 'Abono mensual',
+      periodo: '2026-12',
+      total: 1210,
+      venta_id: 77,
+      link_pago: 'https://mp.test/link-susc',
+      user: { nombre: 'Operador' },
+    });
+    assert.equal(encolados.length, 1);
+    const envio = mailSvc.getEnvio(encolados[0].id);
+    assert.equal(envio.destinatario_email, 'susc@ejemplo.com');
+    assert.equal(envio.asunto, 'Ciclo 2026-12 de Abono mensual');
+    assert.ok(envio.cuerpo_html.includes('Hola Cliente Susc Mail'));
+    assert.ok(envio.cuerpo_html.includes('https://mp.test/link-susc'));
+    assert.ok(envio.cuerpo_html.includes('venta 77'));
+    assert.equal(envio.estado, 'Fallido', 'encolado para el worker de correo');
+  });
+});

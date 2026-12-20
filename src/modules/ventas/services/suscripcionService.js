@@ -75,6 +75,7 @@ export class SuscripcionService {
     ventaRepo = new BaseRepository({ model: MODELS.ventas }),
     bus = domainBus,
     crearVentaFn = null,
+    crearPreferenciaMpFn = null,
     imputadoFn = getFacturaImputado,
   } = {}) {
     this.suscripcionRepo = suscripcionRepo;
@@ -85,6 +86,7 @@ export class SuscripcionService {
     this.ventaRepo = ventaRepo;
     this.bus = bus;
     this.crearVentaFn = crearVentaFn;
+    this.crearPreferenciaMpFn = crearPreferenciaMpFn;
     this.imputadoFn = imputadoFn;
   }
 
@@ -266,6 +268,43 @@ export class SuscripcionService {
     });
   }
 
+  async _crearPreferenciaMp(ventaId, user) {
+    // Import perezoso: mpService participa del ciclo con domainEvents.
+    const fn = this.crearPreferenciaMpFn
+      || (await import('../../mercadopago/services/mpService.js')).crearPreferenciaPagoMp;
+    return fn(ventaId, {}, user);
+  }
+
+  /**
+   * Genera (o regenera) el link de Mercado Pago de un ciclo ya generado.
+   * Si MP falla, el error queda en error_detalle del ciclo (la venta y el
+   * ciclo no se tocan) y la excepción se propaga para avisar al operador.
+   */
+  async generarLinkMpCiclo(suscripcionId, cicloId, user = null) {
+    const ciclo = this.cicloRepo.findById(Number(cicloId));
+    if (!ciclo || Number(ciclo.suscripcion_id) !== Number(suscripcionId)) {
+      const err = new Error('Ciclo de suscripción no encontrado.');
+      err.status = 404;
+      throw err;
+    }
+    if (ciclo.estado === 'pagada') throw new Error('El ciclo ya está pagado: no necesita link de pago.');
+    if (!ciclo.venta_id) throw new Error('El ciclo todavía no tiene una venta asociada para generar el link.');
+    try {
+      const pref = await this._crearPreferenciaMp(ciclo.venta_id, user);
+      this.cicloRepo.update(ciclo.id, {
+        mp_preference_id: String(pref?.preference_id || ''),
+        mp_init_point: String(pref?.init_point || pref?.sandbox_init_point || ''),
+        error_detalle: '',
+      }, user);
+      return this.cicloRepo.findById(ciclo.id);
+    } catch (err) {
+      this.cicloRepo.update(ciclo.id, {
+        error_detalle: `Mercado Pago: ${String(err?.message || err).slice(0, 460)}`,
+      }, user);
+      throw err;
+    }
+  }
+
   /**
    * Genera el ciclo de un periodo de forma idempotente: si el ciclo ya
    * existe (generada/pagada) se devuelve sin tocar nada; si quedó fallida,
@@ -339,6 +378,29 @@ export class SuscripcionService {
       ciclo = this.cicloRepo.findById(cicloId);
     }
 
+    // Modo link_mp: la preferencia se crea DESPUES de persistir venta y
+    // ciclo. Si MP no esta configurado o falla, el ciclo queda 'generada'
+    // con el error en error_detalle (reintento manual con generarLinkMpCiclo)
+    // y la venta nunca se revierte ni se duplica.
+    let linkPago = '';
+    if (suscripcion.modo_cobro === 'link_mp') {
+      try {
+        const pref = await this._crearPreferenciaMp(ventaId, user);
+        linkPago = String(pref?.init_point || pref?.sandbox_init_point || '');
+        this.cicloRepo.update(ciclo.id, {
+          mp_preference_id: String(pref?.preference_id || ''),
+          mp_init_point: linkPago,
+          error_detalle: '',
+        }, user);
+        ciclo = this.cicloRepo.findById(ciclo.id);
+      } catch (err) {
+        this.cicloRepo.update(ciclo.id, {
+          error_detalle: `Mercado Pago: ${String(err?.message || err).slice(0, 460)}`,
+        }, user);
+        ciclo = this.cicloRepo.findById(ciclo.id);
+      }
+    }
+
     const baseAvance = esFechaIso(suscripcion.proximo_cobro_fecha) ? suscripcion.proximo_cobro_fecha : anchor;
     this.suscripcionRepo.update(suscripcion.id, {
       proximo_cobro_fecha: avanzarFechaSuscripcion(baseAvance, suscripcion.frecuencia, suscripcion.dia_emision),
@@ -353,6 +415,8 @@ export class SuscripcionService {
         contacto_id: suscripcion.contacto_id,
         periodo,
         total,
+        descripcion: suscripcion.descripcion || '',
+        link_pago: suscripcion.modo_cobro === 'link_mp' ? (ciclo.mp_init_point || linkPago || '') : '',
       });
     } catch { /* un listener nunca debe tumbar la generación ya persistida */ }
 

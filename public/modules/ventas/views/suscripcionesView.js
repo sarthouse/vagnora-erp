@@ -137,8 +137,9 @@ export async function renderSuscripcionesView() {
           value: existente?.modo_cobro || 'manual',
           options: [
             { value: 'manual', label: 'Cobro manual' },
+            { value: 'link_mp', label: 'Link de pago de Mercado Pago' },
           ],
-          help: 'El cobro por link o débito automático se suma en la próxima etapa.',
+          help: 'Con link de Mercado Pago, cada ciclo genera su enlace de pago. El débito automático se suma en la próxima etapa.',
           helpVisible: true,
         },
         { name: 'auto_confirmar_venta', label: 'Confirmar la venta al generar el ciclo', type: 'checkbox', value: existente ? Number(existente.auto_confirmar_venta) === 1 : false, help: 'Apagado, cada venta nace en borrador para revisar antes de confirmar.', helpVisible: true },
@@ -192,7 +193,7 @@ export async function renderSuscripcionesView() {
         <div class="mb-md"><h3>Ítems</h3><div id="susc-items-table"></div></div>
         <div><h3>Ciclos generados</h3><div id="susc-ciclos-table"></div></div>
       `,
-      onMount: (el) => {
+      onMount: (el, cleanup) => {
         renderDataTable(el.querySelector('#susc-items-table'), {
           rows: detalle.items || [],
           emptyText: 'Sin ítems.',
@@ -203,8 +204,9 @@ export async function renderSuscripcionesView() {
           ],
         });
         const db = dbActual();
+        const ciclos = detalle.ciclos || [];
         renderDataTable(el.querySelector('#susc-ciclos-table'), {
-          rows: detalle.ciclos || [],
+          rows: ciclos,
           emptyText: 'Todavía no se generó ningún ciclo.',
           columns: [
             { label: 'Período', render: (r) => esc(r.periodo) },
@@ -216,9 +218,46 @@ export async function renderSuscripcionesView() {
             },
             { label: 'Total', align: 'right', render: (r) => r.venta_id ? fmtMoney(r.venta_total) : '—' },
             { label: 'Estado', render: (r) => cicloBadge(r.estado) },
+            {
+              label: 'Link de pago',
+              render: (r) => {
+                const partes = [];
+                if (r.mp_init_point) {
+                  partes.push(`<a href="${esc(r.mp_init_point)}" target="_blank" rel="noopener">Pagar</a>`);
+                  partes.push(`<button type="button" class="btn btn-sm" data-susc-copiar="${ciclos.indexOf(r)}">Copiar enlace</button>`);
+                }
+                if (detalle.modo_cobro === 'link_mp' && r.venta_id && r.estado !== 'pagada') {
+                  partes.push(`<button type="button" class="btn btn-sm" data-susc-linkmp="${r.id}">${r.mp_init_point ? 'Regenerar enlace' : 'Generar enlace'}</button>`);
+                }
+                return partes.join(' ') || '—';
+              },
+            },
             { label: 'Detalle del error', render: (r) => esc(r.error_detalle || '—') },
           ],
         });
+        el.querySelectorAll('[data-susc-copiar]').forEach((b) => b.addEventListener('click', async () => {
+          const ciclo = ciclos[Number(b.dataset.suscCopiar)];
+          const link = ciclo?.mp_init_point || '';
+          if (!link) return;
+          try {
+            await navigator.clipboard.writeText(link);
+            toast('Enlace de pago copiado');
+          } catch {
+            toast(link);
+          }
+        }));
+        el.querySelectorAll('[data-susc-linkmp]').forEach((b) => b.addEventListener('click', async () => {
+          b.disabled = true;
+          try {
+            await api(`/api/ventas/suscripciones/${detalle.id}/ciclos/${b.dataset.suscLinkmp}/generar-link-mp`, { method: 'POST', body: {} });
+            toast('Enlace de pago generado');
+            cleanup();
+            await abrirDetalle(detalle.id);
+          } catch (err) {
+            toast(err.message, true);
+            b.disabled = false;
+          }
+        }));
       },
     });
   };

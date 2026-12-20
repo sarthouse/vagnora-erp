@@ -9,7 +9,7 @@ import { runWithEmpresa } from '../src/core/empresaContext.js';
 import * as prodSvc from '../src/modules/inventario/services/productoService.js';
 import { domainBus } from '../src/core/eventBus.js';
 import { registerDomainSubscribers } from '../src/modules/domainEvents.js';
-import { defaultSuscripcionService } from '../src/modules/ventas/services/suscripcionService.js';
+import { defaultSuscripcionService, SuscripcionService } from '../src/modules/ventas/services/suscripcionService.js';
 import { createCobro } from '../src/modules/tesoreria/services/tesoreriaService.js';
 import { handleVentasRoutes } from '../src/modules/ventas/routes/ventasRoutes.js';
 
@@ -289,5 +289,57 @@ test('Suscripciones API: rutas REST de ventas con ciclo manual idempotente', asy
     const ciclo2 = await invocar('POST', `/api/ventas/suscripciones/${suscId}/generar-ciclo`, { fecha_ref: '2026-12-05' });
     assert.equal(ciclo2.body.idempotente, true);
     assert.equal(ciclo2.body.ciclo_id, ciclo1.body.ciclo_id);
+  });
+});
+
+test('Suscripciones link_mp: guarda la preferencia; si MP falla conserva venta y ciclo y permite regenerar', async () => {
+  await withIsolatedDb(async () => {
+    let fallar = false;
+    const llamadas = [];
+    const svc = new SuscripcionService({
+      crearPreferenciaMpFn: async (ventaId) => {
+        llamadas.push(ventaId);
+        if (fallar) throw new Error('Mercado Pago no configurado');
+        return { preference_id: 'PREF-TEST-1', init_point: 'https://mp.test/link-susc' };
+      },
+    });
+    const clienteId = contactoRepo.create({ nombre: 'Cliente Link MP', es_cliente: 1 });
+    const producto = crearProducto('Prod Link', 1000);
+    const mk = (descripcion) => svc.createSuscripcion({
+      contacto_id: clienteId, descripcion, frecuencia: 'mensual', dia_emision: 5,
+      proximo_cobro_fecha: '2026-12-05', politica_precio: 'fijo', modo_cobro: 'link_mp',
+      items: [{ producto_id: producto.id, cantidad: 1, precio_unitario: 1000 }],
+    });
+
+    // Éxito: preferencia guardada en el ciclo.
+    const ok = mk('Con link');
+    const cicloOk = await svc.generarCicloSuscripcion(ok.id, { fechaRef: '2026-12-05' });
+    assert.equal(cicloOk.estado, 'generada');
+    assert.equal(cicloOk.mp_preference_id, 'PREF-TEST-1');
+    assert.equal(cicloOk.mp_init_point, 'https://mp.test/link-susc');
+    assert.equal(cicloOk.error_detalle, '');
+    assert.deepEqual(llamadas, [cicloOk.venta_id]);
+    assert.ok(ventaRepo.findById(cicloOk.venta_id));
+
+    // Fallo de MP: venta y ciclo se conservan en generada, error registrado.
+    fallar = true;
+    const mala = mk('Sin link');
+    const ventasAntes = ventaRepo.query().count();
+    const cicloMalo = await svc.generarCicloSuscripcion(mala.id, { fechaRef: '2026-12-05' });
+    assert.equal(cicloMalo.estado, 'generada', 'el ciclo no se revierte');
+    assert.equal(cicloMalo.mp_init_point, '');
+    assert.match(cicloMalo.error_detalle, /Mercado Pago no configurado/);
+    assert.equal(ventaRepo.query().count(), ventasAntes + 1, 'la venta se creó una sola vez');
+    assert.ok(ventaRepo.findById(cicloMalo.venta_id));
+    assert.equal(svc.getSuscripcion(mala.id).proximo_cobro_fecha, '2027-01-05');
+
+    // Regeneración manual del link del ciclo fallido.
+    fallar = false;
+    const regenerado = await svc.generarLinkMpCiclo(mala.id, cicloMalo.id);
+    assert.equal(regenerado.mp_preference_id, 'PREF-TEST-1');
+    assert.equal(regenerado.mp_init_point, 'https://mp.test/link-susc');
+    assert.equal(regenerado.error_detalle, '');
+    assert.equal(svc.getSuscripcion(mala.id).ciclos.length, 1, 'sin ciclos duplicados');
+    await assert.rejects(() => svc.generarLinkMpCiclo(ok.id, cicloMalo.id), /no encontrado/);
   });
 });
