@@ -15,6 +15,7 @@ import { startMeliPollingWorker } from './src/modules/mercadolibre/services/meli
 import { startDemoCleanupWorker } from './src/modules/base/services/demoSandboxService.js';
 import { startExportWorker } from './src/modules/comercial/services/exportJobService.js';
 import { startWebhookRetryWorker } from './src/modules/base/services/webhookService.js';
+import { startDispatchWorker, stopDispatchWorker } from './src/modules/base/services/dispatchWorkerService.js';
 
 const log = createLogger('SERVER');
 const httpLog = createLogger('HTTP');
@@ -212,11 +213,13 @@ server.listen(PORT, ENV.HOST || undefined, () => {
   startMeliPollingWorker();
   startExportWorker();
   startWebhookRetryWorker();
+  startDispatchWorker();
   startDemoCleanupWorker();
 });
 
 function shutdown(signal) {
   log.info(`[${signal}] Cerrando servidor y conexiones SQLite...`);
+  stopDispatchWorker();
   server.close(() => {
     closeAllConnections();
     process.exit(0);

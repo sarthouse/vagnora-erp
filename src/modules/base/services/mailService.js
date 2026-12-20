@@ -64,6 +64,8 @@ export function renderMailTemplate(text, vars = {}, { escape = false } = {}) {
   });
 }
 
+export const MAX_INTENTOS_MAIL = 5;
+
 function badRequest(message, status = 400) {
   const err = new Error(message);
   err.status = status;
@@ -458,6 +460,33 @@ export class MailService {
       throw err;
     }
     return this._intentarEnvio(registro, attachments, user);
+  }
+
+  async procesarReintentosMail({ limit = 20, ahora = new Date() } = {}) {
+    const vencidos = this.envios.query()
+      .where('pendiente_reintento', 1)
+      .where('estado', ESTADOS_MAIL.FALLIDO)
+      .orderBy('id', 'ASC')
+      .all()
+      .filter((r) => !r.proximo_reintento_at || String(r.proximo_reintento_at) <= ahora.toISOString());
+    let procesados = 0;
+    let fallidosDefinitivos = 0;
+    const tope = Math.max(1, Math.min(100, Number(limit) || 20));
+    for (const registro of vencidos.slice(0, tope)) {
+      if (Number(registro.intentos || 0) >= MAX_INTENTOS_MAIL) {
+        this._actualizarEnvio(registro.id, {
+          pendiente_reintento: 0,
+          error: `Reintentos agotados (${MAX_INTENTOS_MAIL} intentos). Último error: ${registro.error || ''}`.slice(0, 500),
+        }, null);
+        fallidosDefinitivos += 1;
+        continue;
+      }
+      procesados += 1;
+      try {
+        await this.reintentarEnvio(registro.id, null);
+      } catch { /* _intentarEnvio ya dejo el registro actualizado con el proximo reintento */ }
+    }
+    return { procesados, fallidosDefinitivos, vencidos: vencidos.length };
   }
 
   async _persistirSpecsNuevos(registroId, specs = [], user = null) {
