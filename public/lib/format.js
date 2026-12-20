@@ -99,7 +99,7 @@ export function badgeMargenPct(pct, umbrales = {}, texto = null) {
 }
 
 const MONEY_INCLUDE_RE = /(costo|precio|price|monto|importe|saldo|tarifa|limite_credito|minimo_no_imponible|debe|haber|subtotal|total|fijo|efectivo|base)/i;
-const MONEY_EXCLUDE_RE = /(pct|porcentaje|descuento|alicuota|cantidad|stock|dias|orden|padding|punto_venta|peso|coeficiente|tipo_cambio|cotizacion|moneda|minimo_compra|min_compra|no-money)/i;
+const MONEY_EXCLUDE_RE = /(pct|porcentaje|descuento|alicuota|cantidad|stock|dias|orden|padding|punto_venta|peso|coeficiente|tipo_cambio|cotizacion|moneda|minimo_compra|min_compra|no-money|decimales|dec_(ventas|compras|stock|costos|tesoreria|rrhh|produccion)_)/i;
 
 function isMoneyNumberInput(el) {
   if (!el || el.tagName !== 'INPUT' || el.type !== 'number') return false;

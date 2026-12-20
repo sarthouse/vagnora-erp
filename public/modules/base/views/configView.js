@@ -344,10 +344,10 @@ export async function renderConfigView() {
                       fields: [
                         { name: 'usa_presentaciones_ventas', label: 'Usar presentaciones en ventas y operaciones de stock', type: 'checkbox' },
                         { name: 'pos_bloquear_sin_stock', label: 'Bloquear ventas POS sin stock en la ubicación de la caja', type: 'checkbox' },
-                        { name: 'venta_sin_stock_pos', label: 'Venta sin stock en POS (el producto manda si está definido)', options: [{ value: '', label: 'Heredar' }, { value: '1', label: 'Permitir' }, { value: '0', label: 'Bloquear' }], type: 'select' },
-                        { name: 'venta_sin_stock_ventas', label: 'Venta sin stock en ventas internas', options: [{ value: '', label: 'Heredar' }, { value: '1', label: 'Permitir' }, { value: '0', label: 'Bloquear' }], type: 'select' },
-                        { name: 'venta_sin_stock_woo', label: 'Venta sin stock en WooCommerce', options: [{ value: '', label: 'Heredar' }, { value: '1', label: 'Permitir' }, { value: '0', label: 'Bloquear' }], type: 'select' },
-                        { name: 'venta_sin_stock_meli', label: 'Venta sin stock en Mercado Libre', options: [{ value: '', label: 'Heredar' }, { value: '1', label: 'Permitir' }, { value: '0', label: 'Bloquear' }], type: 'select' },
+                        { name: 'venta_sin_stock_pos', label: 'Venta sin stock en POS', help: 'Heredar aplica la política general de la empresa. Si el producto tiene una política propia definida, esa manda sobre esta opción.', options: [{ value: '', label: 'Heredar' }, { value: '1', label: 'Permitir' }, { value: '0', label: 'Bloquear' }], type: 'select' },
+                        { name: 'venta_sin_stock_ventas', label: 'Venta sin stock en ventas internas', help: 'Heredar aplica la política general de la empresa. Si el producto tiene una política propia definida, esa manda sobre esta opción.', options: [{ value: '', label: 'Heredar' }, { value: '1', label: 'Permitir' }, { value: '0', label: 'Bloquear' }], type: 'select' },
+                        { name: 'venta_sin_stock_woo', label: 'Venta sin stock en WooCommerce', help: 'Heredar aplica la política general de la empresa. Si el producto tiene una política propia definida, esa manda sobre esta opción.', options: [{ value: '', label: 'Heredar' }, { value: '1', label: 'Permitir' }, { value: '0', label: 'Bloquear' }], type: 'select' },
+                        { name: 'venta_sin_stock_meli', label: 'Venta sin stock en Mercado Libre', help: 'Heredar aplica la política general de la empresa. Si el producto tiene una política propia definida, esa manda sobre esta opción.', options: [{ value: '', label: 'Heredar' }, { value: '1', label: 'Permitir' }, { value: '0', label: 'Bloquear' }], type: 'select' },
                         {
                           name: 'pos_medio_pago_defecto',
                           label: 'Medio de pago por defecto en POS al iniciar cada venta',
@@ -360,26 +360,27 @@ export async function renderConfigView() {
                             { value: 'MercadoPago', label: 'MercadoPago' },
                           ],
                         },
-                        { name: 'pos_tope_consumidor_final', label: 'Tope para identificar al comprador en POS con Consumidor Final (0 = sin aviso)', type: 'number', min: 0, step: 'any' },
-                        { name: 'pos_descuento_max_pct', label: 'Descuento máximo en POS por defecto de empresa % (-1 = sin tope; el del grupo tiene prioridad)', type: 'number', min: -1, max: 100, step: 'any' },
+                        { name: 'pos_tope_consumidor_final', label: 'Tope para identificar al comprador en POS', type: 'number', min: 0, step: 'any', help: 'Monto máximo de una venta a Consumidor Final antes de pedir la identificación del comprador. El valor 0 deja el aviso desactivado.' },
+                        { name: 'pos_descuento_max_pct', label: 'Descuento máximo en POS', type: 'number', min: -1, max: 100, step: 'any', help: 'Tope por defecto de los descuentos en caja, expresado en porcentaje. El valor -1 significa sin tope. Si el grupo del usuario tiene un tope definido, ese tiene prioridad sobre este valor.' },
                       ],
                     },
                     {
                       title: 'Catálogo público',
                       fields: [
-                        { name: 'catalogo_slug', label: 'Slug del catálogo público', type: 'text', placeholder: 'mi-tienda' },
-                        { name: 'catalogo_lista_precio_id', label: 'Lista de precios del catálogo (vacía = Consultar)', type: 'select', options: [{ value: '', label: '-- Consultar --' }, ...((Array.isArray(listasPreciosCatalogo) ? listasPreciosCatalogo : (listasPreciosCatalogo?.rows || listasPreciosCatalogo?.items || [])).map(l => ({ value: String(l.id), label: l.nombre }))) ] },
+                        { name: 'catalogo_slug', label: 'Slug del catálogo público', type: 'text', placeholder: 'mi-tienda', help: 'Texto que va al final de la dirección pública del catálogo. Por ejemplo, configurando mi-tienda el catálogo se abre en midominio.com/catalogo/mi-tienda. Usá solo minúsculas, números y guiones.' },
+                        { name: 'catalogo_lista_precio_id', label: 'Lista de precios del catálogo', type: 'select', help: 'Lista cuyos precios se muestran en el catálogo público. Si queda vacía, el catálogo no muestra precios y pide consultar.', options: [{ value: '', label: '-- Consultar --' }, ...((Array.isArray(listasPreciosCatalogo) ? listasPreciosCatalogo : (listasPreciosCatalogo?.rows || listasPreciosCatalogo?.items || [])).map(l => ({ value: String(l.id), label: l.nombre }))) ] },
                       ],
                     },
                     {
                       title: 'Formatos numéricos',
                       fields: [
-                        { name: 'formato_decimales_monto', label: 'Decimales en montos', type: 'number', min: 0, max: 4, step: 1 },
-                        { name: 'formato_decimales_cantidad', label: 'Decimales en cantidades', type: 'number', min: 0, max: 4, step: 1 },
-                        { name: 'formato_decimales_porcentaje', label: 'Decimales en porcentajes', type: 'number', min: 0, max: 2, step: 1 },
+                        { name: 'formato_decimales_monto', label: 'Decimales en montos', type: 'number', min: 0, max: 4, step: 1, help: 'Cantidad de decimales para mostrar montos en todo el sistema. Con 2, un monto se ve como $ 1.234,56.' },
+                        { name: 'formato_decimales_cantidad', label: 'Decimales en cantidades', type: 'number', min: 0, max: 4, step: 1, help: 'Cantidad de decimales para mostrar cantidades en todo el sistema, como kilos, metros o unidades.' },
+                        { name: 'formato_decimales_porcentaje', label: 'Decimales en porcentajes', type: 'number', min: 0, max: 2, step: 1, help: 'Cantidad de decimales para mostrar porcentajes en todo el sistema. El máximo es 2.' },
                         ...DOMINIOS_DECIMALES_UI.flatMap(dom => dom.campos.map(campo => ({
                           name: `dec_${dom.k}_${campo}`,
-                          label: `${dom.label} · decimales en ${campo === 'monto' ? 'montos' : campo === 'cantidad' ? 'cantidades' : 'porcentajes'} (vacío = global)`,
+                          label: `${dom.label} · decimales en ${campo === 'monto' ? 'montos' : campo === 'cantidad' ? 'cantidades' : 'porcentajes'}`,
+                          help: 'Vacío usa los decimales globales definidos arriba. Un valor acá reemplaza solo para esta área.',
                           type: 'number',
                           min: 0,
                           max: campo === 'porcentaje' ? 2 : 4,
@@ -393,6 +394,7 @@ export async function renderConfigView() {
                         {
                           name: 'metodo_valuacion_inventario',
                           label: 'Método de valuación de inventario',
+                          help: 'Por lote valúa cada lote a su costo de compra. El promedio ponderado móvil mezcla los costos al ingresar mercadería del mismo producto.',
                           type: 'select',
                           searchable: false,
                           options: [
@@ -400,9 +402,9 @@ export async function renderConfigView() {
                             { value: 'promedio', label: 'Promedio ponderado móvil por producto' },
                           ],
                         },
-                        { name: 'lct_ultimo_deposito_periodo', label: 'Últ. Depósito LCT (Período)', type: 'month' },
-                        { name: 'lct_ultimo_deposito_fecha', label: 'Últ. Depósito LCT (Fecha)', type: 'date' },
-                        { name: 'lct_ultimo_deposito_banco', label: 'Últ. Depósito LCT (Banco)', type: 'text' },
+                        { name: 'lct_ultimo_deposito_periodo', label: 'Período del último depósito LCT', type: 'month' },
+                        { name: 'lct_ultimo_deposito_fecha', label: 'Fecha del último depósito LCT', type: 'date' },
+                        { name: 'lct_ultimo_deposito_banco', label: 'Banco del último depósito LCT', type: 'text' },
                       ],
                     },
                     {
