@@ -89,6 +89,7 @@ export const MRP_MODELS = {
       fecha_est: { type: 'TEXT' },
       estado: { type: 'TEXT', notNull: true, default: 'Confirmado' },
       contacto_id: { type: 'INTEGER', references: 'contactos(id)', onDelete: 'SET NULL' },
+      venta_id: { type: 'INTEGER', references: 'ventas(id)', onDelete: 'SET NULL' },
       vendedor_usuario_id: { type: 'INTEGER', references: 'usuarios(id)', onDelete: 'SET NULL' },
       comisionista_contacto_id: { type: 'INTEGER', references: 'contactos(id)', onDelete: 'SET NULL' },
       termino_pago_id: { type: 'INTEGER', references: 'terminos_pago(id)', onDelete: 'SET NULL' },

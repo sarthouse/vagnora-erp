@@ -37,8 +37,8 @@ export function registerMrpTours() {
     order: 51,
     moduleId: 'mrp',
     perm: 'produccion.ver',
-    title: 'Cómo cargar Pedidos y Órdenes de Producción (OP)',
-    description: 'Desde el pedido con curvas de talles hasta el consumo de insumos y el ingreso de producto terminado.',
+    title: 'Cómo cargar requerimientos y órdenes de producción (OP)',
+    description: 'Desde el requerimiento con curvas de talles hasta el consumo de insumos y el ingreso de producto terminado.',
     steps: [
       {
         id: 'mrp-pedidos',

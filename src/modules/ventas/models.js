@@ -64,6 +64,7 @@ export const VENTAS_MODELS = {
       fecha_vencimiento: { type: 'TEXT', default: '' },
       fecha_entrega_est: { type: 'TEXT', default: '' },
       contacto_id: { type: 'INTEGER', notNull: true, references: 'contactos(id)', onDelete: 'RESTRICT' },
+      proyecto_id: { type: 'INTEGER', references: 'proyectos(id)', onDelete: 'SET NULL' },
       vendedor_usuario_id: { type: 'INTEGER', references: 'usuarios(id)', onDelete: 'SET NULL' },
       comisionista_contacto_id: { type: 'INTEGER', references: 'contactos(id)', onDelete: 'SET NULL' },
       termino_pago_id: { type: 'INTEGER', references: 'terminos_pago(id)', onDelete: 'SET NULL' },
@@ -96,6 +97,7 @@ export const VENTAS_MODELS = {
     indexes: [
       { name: 'idx_ventas_contacto', columns: ['contacto_id', 'fecha'] },
       { name: 'idx_ventas_empresa_estado_fecha', columns: ['empresa_id', 'estado', 'fecha'] },
+      { name: 'idx_ventas_empresa_proyecto', columns: ['empresa_id', 'proyecto_id'] },
       { name: 'idx_ventas_clase_estado', columns: ['clase_documento', 'estado', 'fecha'] },
       { name: 'idx_ventas_origen', columns: ['comprobante_origen_id'] },
       { name: 'idx_ventas_numero_key', columns: ['empresa_id', 'tipo_comprobante', 'punto_venta', 'numero'] },

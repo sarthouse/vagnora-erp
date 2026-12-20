@@ -21,7 +21,7 @@ class PedidoRepository extends BaseRepository {
     super({
       table: 'pedidos',
       defaultOrder: 'pedido DESC',
-      columns: ['pedido', 'fecha', 'fecha_est', 'estado', 'contacto_id', 'plantilla_id', 'receta_id', 'compl', 'r_num', 'observaciones', 'armado', 'archivado'],
+      columns: ['pedido', 'fecha', 'fecha_est', 'estado', 'contacto_id', 'venta_id', 'plantilla_id', 'receta_id', 'compl', 'r_num', 'observaciones', 'armado', 'archivado'],
     });
   }
 }
@@ -58,6 +58,7 @@ const entregaLineaRepo = new BaseRepository({
 });
 const plantillaRepo = new BaseRepository({ table: 'producto_plantillas' });
 const productoRepo = new BaseRepository({ table: 'productos' });
+const ventaVinculoRepo = new BaseRepository({ table: 'ventas' });
 const recetaLineaRepo = new BaseRepository({ table: 'receta_lineas' });
 
 function addDaysISO(isoDate, days) {
@@ -238,6 +239,8 @@ export class PedidoService {
     .where('ped.id', id)
     .get();
   if (!pedido) return null;
+  const ventaVinculada = pedido.venta_id ? ventaVinculoRepo.findById(Number(pedido.venta_id)) : null;
+  pedido.venta_numero = ventaVinculada?.numero || '';
 
   const lineas = pedidoLineaRepo.query('pl')
     .select('pl.*, p.nombre as producto_nombre, p.sku, pt.udm')
@@ -278,6 +281,9 @@ export class PedidoService {
 }
 
   createPedido(b) {
+  if (b.venta_id && !ventaVinculoRepo.findById(Number(b.venta_id))) {
+    throw new Error('La venta vinculada al requerimiento no existe.');
+  }
   const maxRow = pedidoRepo.query().select('pedido').orderBy('pedido', 'DESC').limit(1).get();
   const nextPedido = b.pedido ? Number(b.pedido) : ((maxRow?.pedido || 0) + 1);
   const fecha = b.fecha || new Date().toISOString().slice(0, 10);
@@ -292,6 +298,7 @@ export class PedidoService {
       fecha_est: fechaEst,
       estado: b.estado || ESTADOS_PEDIDO.BORRADOR,
       contacto_id: b.contacto_id ? Number(b.contacto_id) : null,
+      venta_id: b.venta_id ? Number(b.venta_id) : null,
       plantilla_id: plantillaId,
       receta_id: b.receta_id ? Number(b.receta_id) : null,
       compl: b.compl || null,
@@ -357,6 +364,7 @@ export class PedidoService {
       fecha_est: b.fecha_est !== undefined ? b.fecha_est : existing.fecha_est,
       estado: nextEstado,
       contacto_id: b.contacto_id !== undefined ? (b.contacto_id ? Number(b.contacto_id) : null) : existing.contacto_id,
+      venta_id: b.venta_id !== undefined ? (b.venta_id ? Number(b.venta_id) : null) : (existing.venta_id || null),
       plantilla_id: b.plantilla_id !== undefined ? (b.plantilla_id ? Number(b.plantilla_id) : null) : existing.plantilla_id,
       compl: b.compl !== undefined ? b.compl : existing.compl,
       r_num: b.r_num !== undefined ? (b.r_num ? Number(b.r_num) : null) : existing.r_num,

@@ -11,8 +11,8 @@ export async function renderPedidosView() {
   if (urlParams.has('hidden')) pedShowHidden = urlParams.get('hidden') === 'true';
 
   await mountEntityView(root, {
-    title: 'Registro de Pedidos',
-    subtitle: 'Pedidos de producción con snapshot congelado de receta e insumos a comprar.',
+    title: 'Requerimientos de producción',
+    subtitle: 'Requerimientos de producción con snapshot congelado de receta e insumos a comprar.',
     actions: [
       {
         label: pedShowHidden ? 'Ocultar cancelados / archivados' : 'Mostrar cancelados / archivados',
@@ -25,7 +25,7 @@ export async function renderPedidosView() {
           ctrl.setMode('list');
         },
       },
-      { label: '+ Nuevo Pedido', href: '/pedidos/nuevo', primary: true },
+      { label: '+ Nuevo requerimiento', href: '/pedidos/nuevo', primary: true },
     ],
     stateKeys: ['search', 'estado', 'hidden'],
     initialState: { hidden: pedShowHidden },
@@ -127,7 +127,7 @@ export async function renderPedidosView() {
           },
         ],
         columns: [
-          { label: 'Pedido #', render: p => `<a href="/pedidos/${p.id}" data-link class="link-primary"><strong>#${p.pedido}</strong></a>` },
+          { label: 'Req. #', render: p => `<a href="/pedidos/${p.id}" data-link class="link-primary"><strong>#${p.pedido}</strong></a>` },
           { label: 'Estado', render: p => renderDocEstadoBadges(p) },
           { label: 'Producto', render: p => `${esc(p.plantilla_nombre)}` },
           { label: 'Cliente', render: p => esc(p.contacto_nombre || '-') },
@@ -155,7 +155,7 @@ export async function renderPedidosView() {
                 method: 'PUT',
                 body: JSON.stringify({ estado: ESTADOS_PEDIDO.CONFIRMADO }),
               });
-              toast(`Pedido #${btn.dataset.nro} confirmado`);
+              toast(`Requerimiento #${btn.dataset.nro} confirmado`);
               await refreshKPIs();
               await renderPedidosView();
             } catch (err) {
@@ -169,7 +169,7 @@ export async function renderPedidosView() {
             if (!(await showConfirmModal(`¿Eliminar el pedido #${btn.dataset.nro}?`))) return;
             try {
               await api(`/api/pedidos/${btn.dataset.del}`, { method: 'DELETE' });
-              toast('Pedido eliminado');
+              toast('Requerimiento eliminado');
               await refreshKPIs();
               await renderPedidosView();
             } catch (err) {

@@ -16,7 +16,7 @@ export async function renderPedidoDetalleView({ id }) {
 
   const detalleHtml = `
     <div class="card">
-      <div class="card-header"><h2>Detalle del Pedido vs Pendiente</h2></div>
+      <div class="card-header"><h2>Detalle del requerimiento vs. pendiente</h2></div>
       <div id="pedido-detalle-sheet"></div>
       ${pedido.observaciones ? `<p class="muted sx-404273">Observaciones: ${esc(pedido.observaciones)}</p>` : ''}
     </div>
@@ -27,7 +27,7 @@ export async function renderPedidoDetalleView({ id }) {
       <div class="card-header">
         <div>
           <h2>Insumos a Comprar</h2>
-          <p class="muted">Snapshot congelado al registrar el pedido con proveedor, mínimo de compra y estado.</p>
+          <p class="muted">Snapshot congelado al registrar el requerimiento con proveedor, mínimo de compra y estado.</p>
         </div>
       </div>
       <div id="pedido-snapshot-sheet"></div>
@@ -37,7 +37,7 @@ export async function renderPedidoDetalleView({ id }) {
   const entregasHtml = `
     <div class="card">
       <div class="card-header">
-        <h2>Entregas del Pedido</h2>
+        <h2>Entregas del requerimiento</h2>
         <a href="/entregas/nueva?lote=${pedido.pedido}" data-link class="btn">+ Nueva Entrega</a>
       </div>
       <div id="pedido-entregas-table"></div>
@@ -64,15 +64,15 @@ export async function renderPedidoDetalleView({ id }) {
 
   mountViewSchema(root, {
     entity: 'pedidos',
-    breadcrumb: { label: 'Volver a Pedidos', href: '/pedidos' },
-    title: `Pedido #${pedido.pedido} — ${pedido.plantilla_nombre}`,
-    subtitle: `${clienteHtml}Fecha pedido: ${esc(pedido.fecha || '-')} · Entrega estimada: ${esc(pedido.fecha_est || '-')}`,
+    breadcrumb: { label: 'Volver a requerimientos', href: '/pedidos' },
+    title: `Requerimiento #${pedido.pedido} — ${pedido.plantilla_nombre}`,
+    subtitle: `${clienteHtml}Fecha del requerimiento: ${esc(pedido.fecha || '-')} · Entrega estimada: ${esc(pedido.fecha_est || '-')}`,
     badge: { text: pedido.estado || ESTADOS_PEDIDO.BORRADOR, className: estadoBadgeClass },
     statusbar: {
       actions: [
-      { label: '+ Nuevo Pedido', href: '/pedidos/nuevo' },
+      { label: '+ Nuevo requerimiento', href: '/pedidos/nuevo' },
       ...(isBorrador ? [{
-        label: 'Confirmar Pedido',
+        label: 'Confirmar requerimiento',
         primary: true,
         onClick: async () => {
           try {
@@ -81,7 +81,7 @@ export async function renderPedidoDetalleView({ id }) {
               body: JSON.stringify({ estado: ESTADOS_PEDIDO.CONFIRMADO }),
             });
             await refreshKPIs();
-            toast('Pedido confirmado');
+            toast('Requerimiento confirmado');
             await renderPedidoDetalleView({ id });
           } catch (err) {
             toast(err.message, true);
@@ -90,8 +90,8 @@ export async function renderPedidoDetalleView({ id }) {
       }] : []),
       ...(!isBorrador && pedido.estado !== ESTADOS_PEDIDO.CANCELADO ? [{ label: '+ Registrar Entrega', href: `/entregas/nueva?lote=${pedido.pedido}` }] : []),
       ...(pedido.estado !== ESTADOS_PEDIDO.CANCELADO ? [{ label: '+ Crear Venta', href: `/ventas/nueva?pedido_id=${pedido.id}` }] : []),
-      { label: 'Imprimir Pedido', onClick: async () => { await openPdfFromGetEndpoint(`/api/print/pedido/${pedido.id}/pdf`); } },
-      { label: 'Editar Pedido', href: `/pedidos/${pedido.id}/editar` },
+      { label: 'Imprimir requerimiento', onClick: async () => { await openPdfFromGetEndpoint(`/api/print/pedido/${pedido.id}/pdf`); } },
+      { label: 'Editar requerimiento', href: `/pedidos/${pedido.id}/editar` },
       ...(!isBorrador && pedido.plantilla_id && pedido.estado !== ESTADOS_PEDIDO.CANCELADO ? [{
         label: 'Lanzar Orden de Producción',
         primary: true,
@@ -103,7 +103,7 @@ export async function renderPedidoDetalleView({ id }) {
                 plantilla_id: pedido.plantilla_id,
                 pedido_id: pedido.id,
                 receta_id: pedido.receta_id || null,
-                notas: `Generada desde Pedido #${pedido.pedido}`,
+                notas: `Generada desde requerimiento #${pedido.pedido}`,
               }),
             });
             await refreshKPIs();
@@ -115,14 +115,14 @@ export async function renderPedidoDetalleView({ id }) {
         },
       }] : []),
       ...(![ESTADOS_PEDIDO.ENTREGADO, ESTADOS_PEDIDO.CANCELADO].includes(pedido.estado) ? [{
-        label: 'Cancelar Pedido',
+        label: 'Cancelar requerimiento',
         className: 'btn btn-danger',
         onClick: async () => {
-          if (!(await showConfirmModal('¿Cancelar este pedido?'))) return;
+          if (!(await showConfirmModal('¿Cancelar este requerimiento?'))) return;
           try {
             await api(`/api/pedidos/${pedido.id}/cancelar`, { method: 'POST' });
             await refreshKPIs();
-            toast('Pedido cancelado');
+            toast('Requerimiento cancelado');
             await renderPedidoDetalleView({ id });
           } catch (err) {
             toast(err.message, true);
@@ -149,11 +149,15 @@ export async function renderPedidoDetalleView({ id }) {
     sheet: {
       footerHtml: `
         <div class="ve-doc-sheet mb-md">
-          <div class="ve-doc-sheet-title">Pedido #${esc(pedido.pedido)} — ${esc(pedido.plantilla_nombre)}</div>
+          <div class="ve-doc-sheet-title">Requerimiento #${esc(pedido.pedido)} — ${esc(pedido.plantilla_nombre)}</div>
           <div class="ve-doc-fields-grid">
             <div class="ve-doc-field">
               <span class="ve-doc-field-label">Producto</span>
               <div class="ve-doc-field-ctrl">${pedido.plantilla_id ? `<a href="/plantillas/${pedido.plantilla_id}" data-link class="link-primary"><strong>${esc(pedido.plantilla_nombre)}</strong></a>` : esc(pedido.plantilla_nombre || '-')}</div>
+            </div>
+            <div class="ve-doc-field">
+              <span class="ve-doc-field-label">Venta vinculada</span>
+              <div class="ve-doc-field-ctrl">${pedido.venta_id ? `<a href="/ventas/${pedido.venta_id}" data-link class="link-primary"><strong>${esc(pedido.venta_numero || `Venta #${pedido.venta_id}`)}</strong></a>` : '<span class="muted">Sin vincular</span>'}</div>
             </div>
             <div class="ve-doc-field">
               <span class="ve-doc-field-label">Cliente</span>
@@ -161,7 +165,7 @@ export async function renderPedidoDetalleView({ id }) {
             </div>
           <div class="ve-doc-fields-grid">
             <div class="ve-doc-field">
-              <span class="ve-doc-field-label">Fecha Pedido</span>
+              <span class="ve-doc-field-label">Fecha del requerimiento</span>
               <div class="ve-doc-field-ctrl">${esc(pedido.fecha || '-')}</div>
             </div>
             <div class="ve-doc-field">
@@ -200,7 +204,7 @@ export async function renderPedidoDetalleView({ id }) {
     meta: {
       entidadTipo: 'pedido',
       entidadId: id,
-      titulo: `Pedido #${pedido.pedido}`,
+      titulo: `Requerimiento #${pedido.pedido}`,
       record: pedido,
     },
     onAfterMount: (container) => {
@@ -213,7 +217,7 @@ export async function renderPedidoDetalleView({ id }) {
       });
       renderSpreadsheetTable(container.querySelector('#pedido-detalle-sheet'), {
         rows: detalleRows,
-        emptyText: 'Este pedido no tiene líneas.',
+        emptyText: 'Este requerimiento no tiene líneas.',
         compact: true,
         pasteEnabled: false,
         showDirty: false,
@@ -226,7 +230,7 @@ export async function renderPedidoDetalleView({ id }) {
           },
           {
             key: 'cantidad',
-            label: 'Pedido Original',
+            label: 'Requerimiento original',
             type: 'readonly',
             align: 'right',
             nowrap: true,
@@ -252,7 +256,7 @@ export async function renderPedidoDetalleView({ id }) {
 
       renderSpreadsheetTable(container.querySelector('#pedido-snapshot-sheet'), {
         rows: snapshot,
-        emptyText: 'Este pedido no tiene insumos en su snapshot.',
+        emptyText: 'Este requerimiento no tiene insumos en su snapshot.',
         compact: true,
         pasteEnabled: false,
         showDirty: false,

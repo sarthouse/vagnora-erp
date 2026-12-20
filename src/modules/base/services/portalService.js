@@ -686,6 +686,19 @@ export class PortalService {
     }));
   }
 
+  _estadoClientePedido(estado) {
+    const mapa = {
+      [ESTADOS_PEDIDO.SOLICITADO]: 'En revisión',
+      [ESTADOS_PEDIDO.BORRADOR]: 'En preparación',
+      [ESTADOS_PEDIDO.CONFIRMADO]: 'Confirmado',
+      [ESTADOS_PEDIDO.EN_PRODUCCION]: 'En taller',
+      [ESTADOS_PEDIDO.ENTREGA_PARCIAL]: 'Entrega parcial',
+      [ESTADOS_PEDIDO.ENTREGADO]: 'Entregado',
+      [ESTADOS_PEDIDO.CANCELADO]: 'Cancelado',
+    };
+    return mapa[estado] || 'En revisión';
+  }
+
   _pedidoLight(pedido) {
     if (!pedido) return null;
     const lineas = this.pedidoLineaRepo.query().where('pedido_id', pedido.id).all();
@@ -696,6 +709,7 @@ export class PortalService {
       fecha: pedido.fecha || '',
       fecha_est: pedido.fecha_est || '',
       estado: pedido.estado || '',
+      estado_cliente: this._estadoClientePedido(pedido.estado),
       plantilla_id: pedido.plantilla_id || null,
       plantilla_nombre: plantilla?.nombre || '',
       observaciones: pedido.observaciones || '',

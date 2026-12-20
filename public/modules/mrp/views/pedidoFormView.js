@@ -38,9 +38,9 @@ export async function renderPedidoFormView({ id } = {}) {
     const variantes = productos.filter(p => String(p.plantilla_id) === String(selectedPlantillaId));
 
     mountDetailView(root, {
-      breadcrumb: { label: isEdit ? 'Volver al Pedido' : 'Volver a Pedidos', href: isEdit ? `/pedidos/${id}` : '/pedidos' },
-      title: isEdit ? `Editar Pedido #${pedido.pedido}` : 'Nuevo Pedido de Producción',
-      subtitle: isEdit ? 'Editá cantidades, fechas o estado.' : 'Al registrar el pedido se guarda un snapshot de los insumos de la receta.',
+      breadcrumb: { label: isEdit ? 'Volver al requerimiento' : 'Volver a requerimientos', href: isEdit ? `/pedidos/${id}` : '/pedidos' },
+      title: isEdit ? `Editar requerimiento #${pedido.pedido}` : 'Nuevo requerimiento de producción',
+      subtitle: isEdit ? 'Editá cantidades, fechas o estado.' : 'Al registrar el requerimiento se guarda un snapshot de los insumos de la receta.',
       badge: { text: pedido.estado || ESTADOS_PEDIDO.BORRADOR, className: 'badge-muted' },
       steps: [
         { key: ESTADOS_PEDIDO.BORRADOR, label: ESTADOS_PEDIDO.BORRADOR },
@@ -53,7 +53,7 @@ export async function renderPedidoFormView({ id } = {}) {
       kpis: [],
       mainHtml: `
         <form id="form-pedido" class="ve-doc-sheet">
-          <div class="ve-doc-sheet-title">${isEdit ? `Pedido #${esc(pedido.pedido)}` : 'Nuevo Pedido de Producción'}</div>
+          <div class="ve-doc-sheet-title">${isEdit ? `Requerimiento #${esc(pedido.pedido)}` : 'Nuevo requerimiento de producción'}</div>
           <div class="ve-doc-fields-grid">
             <div class="ve-doc-field">
               <label class="ve-doc-field-label">Producto *</label>
@@ -90,7 +90,7 @@ export async function renderPedidoFormView({ id } = {}) {
             `}
 
             <div class="ve-doc-field">
-              <label class="ve-doc-field-label">Fecha de Pedido *</label>
+              <label class="ve-doc-field-label">Fecha del requerimiento *</label>
               <div class="ve-doc-field-ctrl"><input type="date" name="fecha" required value="${esc(pedido.fecha || '')}" /></div>
             </div>
 
@@ -114,7 +114,7 @@ export async function renderPedidoFormView({ id } = {}) {
 
           <div class="ve-doc-sheet-actions">
             <a href="${isEdit ? `/pedidos/${id}` : '/pedidos'}" data-link class="btn">Cancelar</a>
-            <button type="submit" class="btn btn-primary">${isEdit ? 'Guardar Cambios' : 'Registrar Pedido'}</button>
+            <button type="submit" class="btn btn-primary">${isEdit ? 'Guardar Cambios' : 'Registrar requerimiento'}</button>
           </div>
         </form>
       `,
@@ -195,12 +195,12 @@ export async function renderPedidoFormView({ id } = {}) {
       try {
         if (isEdit) {
           await api(`/api/pedidos/${id}`, { method: 'PUT', body: JSON.stringify(payload) });
-          toast('Pedido actualizado');
+          toast('Requerimiento actualizado');
           await refreshKPIs();
           navigate(`/pedidos/${id}`);
         } else {
           const res = await api('/api/pedidos', { method: 'POST', body: JSON.stringify(payload) });
-          toast('Pedido registrado con snapshot de insumos');
+          toast('Requerimiento registrado con snapshot de insumos');
           await refreshKPIs();
           navigate(`/pedidos/${res.id}`);
         }

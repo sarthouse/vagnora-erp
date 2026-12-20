@@ -12,7 +12,7 @@ export const NAV_GROUPS = [
     moduleId: 'mrp',
     title: 'Producción',
     items: [
-      { href: '/pedidos', label: 'Pedidos', menu: 'Órdenes', perm: 'produccion.ver' },
+      { href: '/pedidos', label: 'Requerimientos', menu: 'Órdenes', perm: 'produccion.ver' },
       { href: '/ordenes', label: 'Órdenes', menu: 'Órdenes', perm: 'produccion.ver' },
       { href: '/produccion/etapas', label: 'Etapas', menu: 'Configuración', perm: 'produccion.ver' },
       { href: '/pendientes', label: 'Pendientes', menu: 'Órdenes', perm: 'produccion.ver' },

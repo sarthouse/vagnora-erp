@@ -128,10 +128,16 @@ export class ProyectoIntegracionService {
     if (!pry) throw badRequest('Proyecto no encontrado.', 404);
 
     const tiempos = this.tiempoRepo.query().where('proyecto_id', pid).all();
-    const ventaIds = [...new Set(tiempos.map((t) => t.venta_id).filter(Boolean))];
+    // Ingresos: ventas vinculadas por proyecto_id O por tiempos.venta_id
+    // (las de contrato/horas ya nacen con proyecto_id); Set sin duplicar.
+    const ventaIds = [...new Set([
+      ...tiempos.map((t) => t.venta_id).filter(Boolean),
+      ...this.ventaRepo.query().select('id').where('proyecto_id', pid).all().map((v) => v.id),
+    ])];
     const ventas = ventaIds.length
       ? this.ventaRepo.query().whereIn('id', ventaIds).all()
       : [];
+    const comprasProyecto = this.compraRepo.query().where('proyecto_id', pid).all();
 
     const partesPendientes = tiempos.filter((t) => t.facturable && !t.venta_id);
     const horasFacturablesPendientes = round2(
@@ -157,15 +163,40 @@ export class ProyectoIntegracionService {
     const totalFacturado = round2(
       ventas.filter((v) => v.estado !== ESTADOS_VENTA.ANULADA).reduce((s, v) => s + Number(v.total || 0), 0),
     );
+    const ingresosConfirmados = round2(
+      ventas
+        .filter((v) => [ESTADOS_VENTA.CONFIRMADA, ESTADOS_VENTA.ENTREGADA].includes(v.estado))
+        .reduce((s, v) => s + Number(v.total || 0), 0),
+    );
+    const costosCompras = round2(
+      comprasProyecto
+        .filter((c) => !['Borrador', 'Anulada'].includes(c.estado))
+        .reduce((s, c) => s + Number(c.total || 0), 0),
+    );
+    const minutosTotales = tiempos.reduce((s, t) => s + Number(t.minutos || 0), 0);
+    const periodoCostoHoras = tiempos
+      .map((t) => String(t.fecha || '').slice(0, 7))
+      .filter(Boolean)
+      .sort()[0] || periodoTarifaCct;
+    const costoHoraParaTotal = typeof this.proyectoService?.costoHoraProyecto === 'function'
+      ? this.proyectoService.costoHoraProyecto(pry, periodoCostoHoras)
+      : costoHoraCct;
+    const costoHoras = round2((minutosTotales / 60) * Number(costoHoraParaTotal || 0));
     const totalComprasOc = round2(
       ordenesCompra.filter((o) => o.estado !== ESTADOS_OC.CANCELADA).reduce((s, o) => s + Number(o.total_estimado || 0), 0),
     );
 
+    const presupuestoMonto = round2(Number(pry.presupuesto_monto || 0));
     return {
-      presupuesto_monto: round2(Number(pry.presupuesto_monto || 0)),
+      presupuesto_monto: presupuestoMonto,
+      ingresos_facturados: ingresosConfirmados,
       total_facturado: totalFacturado,
+      costos_compras: costosCompras,
+      costo_horas: costoHoras,
+      compras: comprasProyecto,
+      margen_estimado: round2(ingresosConfirmados - costosCompras - costoHoras),
+      desvio_presupuesto: round2((costosCompras + costoHoras) - presupuestoMonto),
       total_compras_estimado: totalComprasOc,
-      margen_estimado: round2((totalFacturado || Number(pry.presupuesto_monto || 0)) - totalComprasOc),
       horas_facturables_pendientes: horasFacturablesPendientes,
       horas_facturadas: horasFacturadas,
       costo_hora_cct: round2(Number(costoHoraCct || 0)),

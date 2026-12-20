@@ -36,6 +36,11 @@ import { createConvenio, createCategoria } from '../src/modules/rrhh/services/cc
 import { evaluateGrid, SUPPORTED_FUNCTIONS, FUNCTION_CATALOG } from '../public/modules/proyectos/lib/formulaEngine.js';
 
 import { withIsolatedDb } from './helpers/isolatedDb.js';
+import { createVenta } from '../src/modules/ventas/services/ventaService.js';
+import { createCompra } from '../src/modules/compras/services/compraService.js';
+import { createPlantilla } from '../src/modules/inventario/services/productoService.js';
+import { defaultPedidoService } from '../src/modules/mrp/services/pedidoService.js';
+import { defaultPortalService } from '../src/modules/base/services/portalService.js';
 
 const mk = () => {
   const tareas = new TareaService();
@@ -745,5 +750,79 @@ test('Router declarativo (http.js): CRUD, params, query y 404 en rutas de proyec
 
     assert.equal(await handleFirmaRoutes(mockReqRes('GET', '/api/otro').req, mockReqRes('GET', '/api/otro').res, '/api/otro', admin.user), false);
     assert.equal(await handlePublicFirmaRoutes(mockReqRes('GET', '/api/firmas/public/noexiste1234567890').req, mockReqRes('GET', '/api/firmas/public/noexiste1234567890').res, '/api/firmas/public/noexiste1234567890'), true);
+  });
+});
+
+test('Proyectos: rentabilidad presupuesto vs real (ingresos sin duplicar, compras, costo hora CCT) y vínculo pedido-venta', async () => {
+  await withIsolatedDb(async () => {
+    const admin = authSvc.setupInitialAdmin({ username: 'admin_rent', nombre: 'Admin Rent', password: 'Password123!' });
+    const contactoRepo = new BaseRepository({ model: MODELS.contactos });
+    const cid = contactoRepo.create({ nombre: 'Cliente Rent SA', es_cliente: 1 });
+    const provId = contactoRepo.create({ nombre: 'Proveedor Rent SA', es_proveedor: 1 });
+
+    const conv = createConvenio({ nombre: 'CCT Rentabilidad', codigo: 'UTICRA-RENT' });
+    const cat = createCategoria({
+      convenio_id: conv.id, codigo: 'OFI', nombre: 'Oficial',
+      sueldo_basico: 200000, vigencia_desde: '2026-01', vigencia_hasta: '',
+    });
+
+    const { proyectos, tareas, tiempos } = mk();
+    const pry = proyectos.createProyecto({
+      nombre: 'Proyecto Rentable', presupuesto_monto: 100000, categoria_cct_id: cat.id,
+    }, admin.user);
+    const pid = pry.id ?? pry;
+
+    const tid = tareas.createTarea({ titulo: 'Trabajo rentable', proyecto_id: pid }, admin.user);
+    const pltId = createPlantilla({ nombre: 'Insumo Rent', codigo: 'INS-RENT', tipo: 'almacenable', se_vende: true, se_compra: true, costo: 100, precio: 50000, udm: 'unidades' });
+    const prod = new BaseRepository({ model: MODELS.productos }).query().where('plantilla_id', pltId).get();
+
+    // Venta confirmada vinculada por proyecto_id, y además por tiempo.venta_id (misma venta: no duplicar).
+    const ventaId = createVenta({
+      contacto_id: cid, proyecto_id: pid, caracter: 'interno', tipo_comprobante: 'FX', estado: 'Confirmada',
+      lineas: [{ producto_id: prod.id, cantidad: 1, precio_unitario: 50000, alicuota_iva: 0 }],
+    }, admin.user);
+    const tiempoId = tiempos.registrarTiempo({ tarea_id: tid, minutos: 120, facturable: true, venta_id: ventaId, fecha: '2026-12-01' }, admin.user);
+    assert.ok(tiempoId);
+    // Venta en borrador vinculada: no suma a ingresos confirmados.
+    createVenta({
+      contacto_id: cid, proyecto_id: pid, caracter: 'interno', tipo_comprobante: 'FX', estado: 'Borrador',
+      lineas: [{ producto_id: prod.id, cantidad: 1, precio_unitario: 99999, alicuota_iva: 0 }],
+    }, admin.user);
+
+    // Compra confirmada vinculada (suma) y en borrador (no suma).
+    createCompra({
+      contacto_id: provId, proyecto_id: pid, caracter: 'interno', tipo_comprobante: 'FC-X', estado: 'Confirmado',
+      recibir_inmediato: false,
+      lineas: [{ producto_id: prod.id, cantidad: 1, precio_unitario: 30000, alicuota_iva: 0 }],
+    }, admin.user);
+    createCompra({
+      contacto_id: provId, proyecto_id: pid, caracter: 'interno', tipo_comprobante: 'FC-X', estado: 'Borrador',
+      lineas: [{ producto_id: prod.id, cantidad: 1, precio_unitario: 7777, alicuota_iva: 0 }],
+    }, admin.user);
+
+    const rent = await proyectos.getRentabilidadProyecto(pid);
+    assert.equal(rent.presupuesto_monto, 100000);
+    assert.equal(rent.ingresos_facturados, 50000, 'solo confirmadas y sin duplicar por doble vía');
+    assert.equal(rent.costos_compras, 30000);
+    assert.equal(rent.costo_horas, 2000, '2 h × ($200.000/200)');
+    assert.equal(rent.margen_estimado, 18000);
+    assert.equal(rent.desvio_presupuesto, -68000);
+
+    // Pedido MRP con venta vinculada + traducción de estado en el portal.
+    const creado = defaultPedidoService.createPedido({
+      plantilla_id: pltId, venta_id: ventaId,
+      lineas: [{ producto_id: prod.id, cantidad: 2 }],
+    });
+    const detalle = defaultPedidoService.getPedidoDetalle(creado.id);
+    assert.equal(Number(detalle.pedido.venta_id), Number(ventaId));
+    assert.ok(detalle.pedido.venta_numero, 'el detalle trae el número de la venta vinculada');
+    assert.throws(() => defaultPedidoService.createPedido({
+      plantilla_id: pltId, venta_id: 999999, lineas: [{ producto_id: prod.id, cantidad: 1 }],
+    }), /no existe/);
+
+    const light = defaultPortalService._pedidoLight({ id: creado.id, pedido: detalle.pedido.pedido, estado: 'En Producción', plantilla_id: pltId, contacto_id: cid });
+    assert.equal(light.estado_cliente, 'En taller');
+    const lightSolicitado = defaultPortalService._pedidoLight({ id: creado.id, pedido: detalle.pedido.pedido, estado: 'Solicitado', plantilla_id: pltId, contacto_id: cid });
+    assert.equal(lightSolicitado.estado_cliente, 'En revisión');
   });
 });

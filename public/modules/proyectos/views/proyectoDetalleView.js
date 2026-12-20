@@ -687,7 +687,7 @@ export async function renderProyectoDetalleView(proyectoId) {
           html: `
             <div class="card">
               <div class="card-header">
-                <h2>Control de Rentabilidad y Facturación</h2>
+                <h2>Rentabilidad (Presupuesto vs. Real)</h2>
                 ${rent.horas_facturables_pendientes > 0
                   ? `<button type="button" class="btn btn-primary" id="btn-pry-facturar-horas">Facturar ${fmtNum(rent.horas_facturables_pendientes, 1)} h pendientes</button>`
                   : ''}
@@ -697,6 +697,9 @@ export async function renderProyectoDetalleView(proyectoId) {
                 <div><span class="muted">Facturado</span><strong>${fmtMoney(rent.total_facturado || 0)}</strong></div>
                 <div><span class="muted">Compras / OC est.</span><strong>${fmtMoney(rent.total_compras_estimado || 0)}</strong></div>
                 <div><span class="muted">Margen Estimado</span><strong>${fmtMoney(rent.margen_estimado || 0)}</strong></div>
+                <div><span class="muted">Compras confirmadas</span><strong>${fmtMoney(rent.costos_compras || 0)}</strong></div>
+                <div><span class="muted">Costo de horas</span><strong>${fmtMoney(rent.costo_horas || 0)}</strong></div>
+                <div><span class="muted">Desvío de presupuesto</span><strong>${fmtMoney(rent.desvio_presupuesto || 0)}</strong></div>
                 <div><span class="muted">Hs. Facturables Pendientes</span><strong>${fmtNum(rent.horas_facturables_pendientes || 0, 1)} h</strong></div>
                 <div><span class="muted">Hs. Ya Facturadas</span><strong>${fmtNum(rent.horas_facturadas || 0, 1)} h</strong></div>
                 <div><span class="muted">Tarifa CCT</span><strong>${Number(rent.costo_hora_cct) > 0 ? `${fmtMoney(rent.costo_hora_cct)}/h` : '-'}</strong></div>

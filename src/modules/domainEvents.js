@@ -315,6 +315,7 @@ export function registerDomainSubscribers() {
   domainBus.on('proyecto.facturar_horas', ({ proyecto, horas_total, tarifa_hora, user, result }) => {
     const ventaId = createVenta({
       contacto_id: proyecto.contacto_id,
+      proyecto_id: proyecto.id || null,
       estado: ESTADOS_VENTA.BORRADOR,
       caracter: CARACTERES_DOCUMENTO.INTERNO,
       fecha: new Date().toISOString().slice(0, 10),
@@ -363,6 +364,7 @@ export function registerDomainSubscribers() {
   domainBus.on('contrato.facturar', ({ contrato, monto, descripcion, user, result }) => {
     const ventaId = createVenta({
       contacto_id: contrato.contacto_id,
+      proyecto_id: contrato.proyecto_id || null,
       estado: ESTADOS_VENTA.BORRADOR,
       caracter: CARACTERES_DOCUMENTO.INTERNO,
       fecha: new Date().toISOString().slice(0, 10),

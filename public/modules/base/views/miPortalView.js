@@ -220,7 +220,7 @@ const docColumns = [
               { label: 'Modelo', render: (r) => esc(r.plantilla_nombre || '—') },
               { label: 'Fecha', render: (r) => (r.fecha ? fmtDate(r.fecha) : '-') },
               { label: 'Fecha deseada', render: (r) => (r.fecha_est ? fmtDate(r.fecha_est) : '-') },
-              { label: 'Estado', render: (r) => esc(r.estado || '-') },
+              { label: 'Estado', render: (r) => esc(r.estado_cliente || r.estado || '-') },
               { label: 'Ítems', align: 'right', render: (r) => `${esc(r.items_count ?? 0)} · ${esc(fmtNum(r.cantidad_total || 0))}` },
             ],
           });

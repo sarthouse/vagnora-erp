@@ -100,6 +100,17 @@ export class ProyectoService {
   }
 
   /** Métricas de un conjunto de tareas (avance, atrasadas, puntualidad y horas). */
+  /**
+   * Rentabilidad presupuesto vs. real (la implementación canónica vive en
+   * ProyectoIntegracionService.getRentabilidadYVinculos, que ya combina
+   * ventas, compras, OC y horas CCT; acá se expone con el nombre del
+   * dominio Proyectos sin crear un segundo cálculo).
+   */
+  async getRentabilidadProyecto(proyectoId) {
+    const { defaultProyectoIntegracionService } = await import('./integracionService.js');
+    return defaultProyectoIntegracionService.getRentabilidadYVinculos(Number(proyectoId));
+  }
+
   calcularMetricas(tareas, tiempos = [], presupuestoHoras = 0) {
     const hoy = hoyIso();
     const validas = tareas.filter((t) => t.estado !== ESTADOS_TAREA.CANCELADA);
