@@ -1,5 +1,5 @@
 import { esc, fmtMoney, setDecimalesConfig } from './format.js';
-import { tiposPermitidos, mapearGrupoResultados, ordenarItemsPaleta } from './cmdPaletteSearch.js';
+import { tiposPermitidos, mapearGrupoResultados, mapearResultadosBuscador, ordenarItemsPaleta } from './cmdPaletteSearch.js';
 import { openShortcutsHelpModal } from './shortcuts.js';
 import { toast, api } from './api.js';
 import { defaultFrontendRegistry } from './moduleRegistry.js';
@@ -742,6 +742,7 @@ function initCommandPalette() {
   let objectItems = [];
   let objectTimer = null;
   let buscandoObjetos = false;
+  let errorBusqueda = false;
   let paletteSeq = 0;
 
   const getRoutes = () => {
@@ -787,7 +788,9 @@ function initCommandPalette() {
     if (activeIdx >= currentItems.length) activeIdx = 0;
 
     if (!currentItems.length) {
-      list.innerHTML = '<div class="muted sx-d80e5a">Sin resultados.</div>';
+      list.innerHTML = errorBusqueda && q.length >= 2
+        ? '<div class="muted sx-d80e5a">No se pudo buscar. Reintentá en unos segundos.</div>'
+        : '<div class="muted sx-d80e5a">Sin resultados.</div>';
       return;
     }
 
@@ -817,6 +820,7 @@ function initCommandPalette() {
     input.value = '';
     objectItems = [];
     buscandoObjetos = false;
+    errorBusqueda = false;
     paletteSeq += 1;
     activeIdx = 0;
     renderList();
@@ -838,21 +842,24 @@ function initCommandPalette() {
 
   const fetchObjectsForPalette = async (rawQuery) => {
     const seq = paletteSeq;
-    const definiciones = tiposPermitidos(window.__hasPerm);
-    if (!definiciones.length) { buscandoObjetos = false; return; }
     buscandoObjetos = true;
     renderList();
-    const resultados = await Promise.allSettled(definiciones.map(async (def) => {
-      const res = await api(def.url(rawQuery));
-      return mapearGrupoResultados(def, res, { q: rawQuery, fmtTotal: (n) => (n === undefined || n === null || n === '' ? '' : fmtMoney(n)) });
-    }));
-    if (seq !== paletteSeq) return;
-    buscandoObjetos = false;
-    objectItems = ordenarItemsPaleta(resultados.filter(r => r.status === 'fulfilled').flatMap(r => r.value));
+    try {
+      const res = await api(`/api/buscar?q=${encodeURIComponent(rawQuery)}&limit=5`);
+      if (seq !== paletteSeq) return;
+      buscandoObjetos = false;
+      objectItems = mapearResultadosBuscador(res);
+    } catch {
+      if (seq !== paletteSeq) return;
+      buscandoObjetos = false;
+      objectItems = [];
+      errorBusqueda = true;
+    }
     if (input.value.trim() === rawQuery) renderList();
   };
 
   input.addEventListener('input', () => {
+    errorBusqueda = false;
     activeIdx = 0;
     paletteSeq += 1;
     renderList();

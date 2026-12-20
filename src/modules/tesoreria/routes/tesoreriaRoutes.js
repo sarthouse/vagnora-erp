@@ -13,6 +13,7 @@ import { specCobro, specPago, detalleDesdeSnapshot } from '../print/cobroPagoDec
 import { specBalance, specLibroMayor, specEstadoResultados } from '../../contabilidad/print/reportesDeclarativo.js';
 import { specCuentaCorriente } from '../print/cuentaCorrienteDeclarativo.js';
 import { getMargenConsolidado } from '../services/margenConsolidadoService.js';
+import { defaultConciliacionBancariaService } from '../services/conciliacionBancariaService.js';
 
 function rangoDesdeQuery(query) {
   const periodo = query.get('periodo') || '';
@@ -43,6 +44,26 @@ const router = createRouter()
     const empCfg = getEmpresaConfig();
     return sendPdf(res, renderDocument(specLibroMayor({ ...detalle, filtros: { desde, hasta } }, empCfg), empCfg), `LibroMayor_${detalle.cuenta?.codigo || params.cuentaId}.pdf`);
   })
+  .get('/api/tesoreria/cuentas/:id/conciliacion', ({ params }) => {
+    const cuentaId = Number(params.id);
+    const { resumen, lineas } = defaultConciliacionBancariaService.listConciliacion(cuentaId);
+    return { cuenta_id: cuentaId, resumen, lineas, sugerencias: defaultConciliacionBancariaService.sugerirMatches(cuentaId) };
+  })
+  .post('/api/tesoreria/cuentas/:id/conciliacion/importar', ({ params, body }) => defaultConciliacionBancariaService.importarDesdeCsv(
+    Number(params.id), body?.csv ?? body?.contenido ?? '', body?.mapping || {},
+  ), { status: 200 })
+  .post('/api/tesoreria/conciliacion/:lineaId/conciliar', ({ params, body }) => {
+    defaultConciliacionBancariaService.conciliarLinea(Number(params.lineaId), body || {});
+    return { ok: true };
+  }, { status: 200 })
+  .post('/api/tesoreria/conciliacion/:lineaId/ignorar', ({ params }) => {
+    defaultConciliacionBancariaService.ignorarLinea(Number(params.lineaId));
+    return { ok: true };
+  }, { status: 200 })
+  .post('/api/tesoreria/conciliacion/:lineaId/desconciliar', ({ params }) => {
+    defaultConciliacionBancariaService.desconciliarLinea(Number(params.lineaId));
+    return { ok: true };
+  }, { status: 200 })
   .get('/api/reportes/margen-consolidado', ({ query }) => getMargenConsolidado({
     desde: query.get('desde') || undefined,
     hasta: query.get('hasta') || undefined,

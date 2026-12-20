@@ -15,6 +15,7 @@ import { hasPermission } from '../services/authService.js';
 import { defaultDispatchWorkerService } from '../services/dispatchWorkerService.js';
 import { defaultDriveBackupService } from '../services/driveBackupService.js';
 import { defaultCalendarFeedService } from '../../proyectos/services/calendarFeedService.js';
+import { buscarGlobal } from '../services/buscadorService.js';
 
 /** Diagnóstico del entorno: solo flags no sensibles (nunca secretos ni valores de .env). */
 function diagnosticoEntorno(req) {
@@ -57,6 +58,7 @@ const router = createRouter()
   })
   .put('/api/config/empresas/:id', ({ params, body }) => orNotFound(configSvc.updateEmpresa(Number(params.id), body), 'Empresa no encontrada'))
   .get('/api/config', () => configSvc.getConfig())
+  .get('/api/buscar', ({ query, user }) => buscarGlobal({ q: query.get('q') || '', limit: query.get('limit') || 5, user }))
   .get('/api/config/diagnostico-entorno', ({ req, user }) => {
     if (user && !hasPermission(user, 'sistema.config')) {
       const err = new Error('Permiso denegado (sistema.config)');

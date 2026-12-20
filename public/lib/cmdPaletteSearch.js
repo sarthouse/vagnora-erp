@@ -117,3 +117,22 @@ export function ordenarItemsPaleta(objectItems) {
   const resto = objectItems.filter((i) => !i.exact);
   return [...exactos, ...resto];
 }
+
+const GRUPO_POR_TIPO_BUSCADOR = Object.freeze({
+  contacto: 'Contactos', producto: 'Productos', venta: 'Ventas', compra: 'Compras',
+  requerimiento: 'Requerimientos', orden: 'Órdenes de producción', proyecto: 'Proyectos',
+  tarea: 'Tareas', caso: 'Casos',
+});
+
+/** Mapea la respuesta de GET /api/buscar a ítems de la paleta (puro, testeable). */
+export function mapearResultadosBuscador(res) {
+  const lista = Array.isArray(res) ? res : (res?.resultados || []);
+  return lista.map((r) => ({
+    label: r.titulo || '',
+    subtitle: r.subtitulo || '',
+    group: GRUPO_POR_TIPO_BUSCADOR[r.tipo] || r.badge || 'Resultados',
+    href: r.ruta_ui || '',
+    tipo: r.tipo || '',
+    id: r.id ?? null,
+  }));
+}

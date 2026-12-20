@@ -4,6 +4,7 @@ import { renderChequesView } from './views/chequesView.js';
 import { renderTesoreriaCuentasView } from './views/tesoreriaCuentasView.js';
 import { renderConciliacionBancariaView } from '../contabilidad/views/contabilidadAvanzadaView.js';
 import { renderMargenConsolidadoView } from './views/margenConsolidadoView.js';
+import { renderConciliacionBancariaViewNueva } from './views/conciliacionBancariaView.js';
 import { registerTesoreriaTours } from './tour.js';
 
 export function registerTesoreriaFrontend(registry, addRoute) {
@@ -18,6 +19,6 @@ export function registerTesoreriaFrontend(registry, addRoute) {
   addRoute('/tesoreria/pagos/nuevo', () => renderPagoFormView(), 'tesoreria.editar');
   addRoute('/tesoreria/cobros', () => renderCobrosView(), 'tesoreria.ver');
   addRoute('/tesoreria/cobros/nuevo', () => renderCobroFormView(), 'tesoreria.editar');
-  addRoute('/tesoreria/conciliacion', () => renderConciliacionBancariaView(), 'tesoreria.ver');
+  addRoute('/tesoreria/conciliacion', () => renderConciliacionBancariaViewNueva(), 'tesoreria.ver');
   addRoute('/reportes/margen-consolidado', () => renderMargenConsolidadoView(), 'tesoreria.ver');
 }
