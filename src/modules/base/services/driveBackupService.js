@@ -7,6 +7,7 @@ import { ENV } from '../../../config/env.js';
 import { DB_DIR, getConnection, getDbPath, getCurrentDbName } from '../../../db.js';
 import { encryptSecret, decryptSecret } from '../../../core/cryptoVault.js';
 import { createLogger } from '../../../core/logger.js';
+import { domainBus } from '../../../core/eventBus.js';
 import { writeZipBuffer } from '../../../core/xlsxEngine.js';
 import { getEmpresaConfig } from './configService.js';
 import { UPLOADS_DIR } from './metaService.js';
@@ -287,6 +288,9 @@ export class DriveBackupService {
         error_detalle: String(err?.message || err).slice(0, 500),
         creado_en: new Date().toISOString(),
       }, user);
+      try {
+        domainBus.emit('backup.error', { archivo_nombre: archivoNombre, error_detalle: String(err?.message || err).slice(0, 500), destino: 'local' });
+      } catch { /* un listener nunca rompe el registro del error */ }
       return { registro: this.registroRepo.findById(id), ruta: null, buffer: null };
     }
   }

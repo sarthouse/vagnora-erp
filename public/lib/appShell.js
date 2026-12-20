@@ -155,6 +155,7 @@ export const NAV_GROUPS = [
       { href: '/rrhh/art', label: 'ART y Siniestros', menu: 'Liquidación y Sueldos', perm: 'rrhh.ver' },
       { href: '/rrhh/empleados', label: 'Empleados', menu: 'Personal', perm: 'rrhh.ver' },
       { href: '/rrhh/convenios', label: 'Convenios CCT', menu: 'Personal', perm: 'rrhh.ver' },
+      { href: '/rrhh/reclutamiento', label: 'Reclutamiento', menu: 'Personal', perm: 'rrhh.ver' },
     ],
   },
   {

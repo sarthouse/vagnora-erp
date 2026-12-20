@@ -3,6 +3,7 @@ import { MODELS } from '../../../db/models.js';
 import { encryptSecret, decryptSecret } from '../../../core/cryptoVault.js';
 import { formatearMensajeSlack } from './webhookService.js';
 import { fmtMoneyAr } from '../../../core/print/printLayout.js';
+import crypto from 'node:crypto';
 
 export const SLACK_FETCH_TIMEOUT_MS = 10000;
 export const SLACK_EVENTS = [
@@ -15,16 +16,49 @@ export const SLACK_EVENTS = [
   'caja.cerrada',
   'presupuesto.decision',
   'afip.error_emision',
+  'caso.cerrado',
+  'mp.pago_en_revision',
+  'backup.error',
 ];
 const BACKOFF_MINUTOS = [5, 30, 120, 360, 720];
 
 function enmascarar(row) {
   if (!row) return row;
   const tiene = Boolean(String(row.webhook_url_enc || '').trim());
+  const tieneSigning = Boolean(String(row.signing_secret_enc || '').trim());
   return {
     ...row,
     webhook_url_enc: tiene ? '********' : '',
+    signing_secret_enc: tieneSigning ? '********' : '',
     has_webhook_url: tiene,
+    has_signing_secret: tieneSigning,
+  };
+}
+
+/**
+ * Verificación de firma Slack v2018: HMAC-SHA256 sobre
+ * `v0:{timestamp}:{rawBody}` con el signing secret, comparación constante
+ * y ventana anti-replay de 5 minutos.
+ */
+export function verificarFirmaSlack({ secret = '', timestamp = '', rawBody = '', signature = '', ahoraSeg = null } = {}) {
+  const sec = String(secret || '').trim();
+  const ts = String(timestamp || '').trim();
+  const sig = String(signature || '').trim();
+  if (!sec || !ts || !sig) return false;
+  const tsNum = Number(ts);
+  if (!Number.isFinite(tsNum)) return false;
+  const ahora = ahoraSeg === null || ahoraSeg === undefined ? Math.floor(Date.now() / 1000) : Number(ahoraSeg);
+  if (Math.abs(ahora - tsNum) > 300) return false;
+  const esperado = `v0=${crypto.createHmac('sha256', sec).update(`v0:${ts}:${rawBody}`).digest('hex')}`;
+  const a = Buffer.from(esperado);
+  const b = Buffer.from(sig);
+  return a.length === b.length && crypto.timingSafeEqual(a, b);
+}
+
+function bloqueSlack(texto) {
+  return {
+    response_type: 'ephemeral',
+    blocks: [{ type: 'section', text: { type: 'mrkdwn', text: String(texto || '').slice(0, 2900) } }],
   };
 }
 
@@ -128,12 +162,28 @@ export class SlackNotificacionesService {
     reglaRepo = new BaseRepository({ model: MODELS.slack_reglas }),
     notifRepo = new BaseRepository({ model: MODELS.notificaciones_salientes }),
     empresaRepo = new BaseRepository({ model: MODELS.empresas }),
+    productoRepo = new BaseRepository({ model: MODELS.productos }),
+    stockQuantRepo = new BaseRepository({ model: MODELS.stock_quants }),
+    cajaSesionRepo = new BaseRepository({ model: MODELS.caja_sesiones }),
+    ventaRepo = new BaseRepository({ model: MODELS.ventas }),
+    casoRepo = new BaseRepository({ model: MODELS.casos }),
+    pedidoRepo = new BaseRepository({ model: MODELS.pedidos }),
+    backupRegistroRepo = new BaseRepository({ model: MODELS.backup_registros }),
+    ubicacionRepo = new BaseRepository({ model: MODELS.ubicaciones }),
     fetchFn = fetch,
   } = {}) {
     this.webhookRepo = webhookRepo;
     this.reglaRepo = reglaRepo;
     this.notifRepo = notifRepo;
     this.empresaRepo = empresaRepo;
+    this.productoRepo = productoRepo;
+    this.stockQuantRepo = stockQuantRepo;
+    this.cajaSesionRepo = cajaSesionRepo;
+    this.ventaRepo = ventaRepo;
+    this.casoRepo = casoRepo;
+    this.pedidoRepo = pedidoRepo;
+    this.backupRegistroRepo = backupRegistroRepo;
+    this.ubicacionRepo = ubicacionRepo;
     this.fetchFn = fetchFn;
   }
 
@@ -149,6 +199,8 @@ export class SlackNotificacionesService {
   saveWebhook(body = {}, user = null) {
     const urlPlano = String(body.webhook_url_enc || body.webhook_url || '').trim();
     const esMascara = !urlPlano || urlPlano === '********';
+    const signingPlano = String(body.signing_secret_enc || body.signing_secret || '').trim();
+    const esMascaraSigning = !signingPlano || signingPlano === '********';
     const payload = {
       nombre: String(body.nombre || '').trim(),
       canal_default: String(body.canal_default || '').trim(),
@@ -160,10 +212,12 @@ export class SlackNotificacionesService {
       const actual = this.webhookRepo.findById(Number(body.id));
       if (!actual) return null;
       if (!esMascara) payload.webhook_url_enc = encryptSecret(urlPlano);
+      if (!esMascaraSigning) payload.signing_secret_enc = encryptSecret(signingPlano);
       this.webhookRepo.update(Number(body.id), payload, user);
       id = Number(body.id);
     } else {
       payload.webhook_url_enc = esMascara ? '' : encryptSecret(urlPlano);
+      payload.signing_secret_enc = esMascaraSigning ? '' : encryptSecret(signingPlano);
       id = this.webhookRepo.create(payload, user);
     }
     if (payload.es_default === 1) {
@@ -329,6 +383,64 @@ export class SlackNotificacionesService {
       }
     }
     return { procesados: rows.length, enviados, fallidos };
+  }
+
+  /** Webhooks con signing secret que verifican la firma (empresa actual). */
+  webhooksQueVerifican(rawBody, timestamp, signature) {
+    const filas = this.webhookRepo.query().all().filter((w) => String(w.signing_secret_enc || '').trim());
+    const validos = [];
+    for (const w of filas) {
+      let secreto = '';
+      try { secreto = decryptSecret(w.signing_secret_enc); } catch { secreto = ''; }
+      if (secreto && verificarFirmaSlack({ secret: secreto, timestamp, rawBody, signature })) validos.push(w);
+    }
+    return validos;
+  }
+
+  _stockDeProducto(productoId) {
+    // Solo ubicaciones físicas: las virtuales espejan el movimiento en negativo.
+    const fisicas = new Set(this.ubicacionRepo.query().whereIn('tipo', ['interna', 'dedicada']).all().map((u) => Number(u.id)));
+    return this.stockQuantRepo.query()
+      .where('producto_id', Number(productoId))
+      .all()
+      .filter((q) => fisicas.has(Number(q.ubicacion_id)))
+      .reduce((s2, q) => s2 + Math.max(0, Number(q.cantidad || 0) - Number(q.cantidad_reservada || 0)), 0);
+  }
+
+  /** Comandos de solo lectura de Slack (§16 Fase 2), respuesta Block Kit. */
+  ejecutarComando(texto = '') {
+    const limpio = String(texto || '').trim();
+    const [verbo = '', ...resto] = limpio.split(/\s+/);
+    const arg = resto.join(' ');
+    if (verbo === 'stock') {
+      if (!arg) return bloqueSlack(':mag: Uso: `/vagnora stock <término>` (busca por nombre o SKU).');
+      const term = arg.toLowerCase();
+      const filas = this.productoRepo.query().all()
+        .filter((p) => String(p.nombre || '').toLowerCase().includes(term) || String(p.sku || '').toLowerCase().includes(term))
+        .slice(0, 10);
+      if (!filas.length) return bloqueSlack(`:mag: Sin productos que coincidan con “${arg}”.`);
+      const lineas = filas.map((p) => `• ${p.nombre || p.sku || `#${p.id}`} — stock ${this._stockDeProducto(p.id)}`);
+      return bloqueSlack(`*Stock para “${arg}”:*\n${lineas.join('\n')}`);
+    }
+    if (verbo === 'caja') {
+      const hoy = new Date().toISOString().slice(0, 10);
+      const sesionesAbiertas = this.cajaSesionRepo.query().where('estado', 'Abierta').count();
+      const ventasHoy = this.ventaRepo.query().where('external_source', 'pos').where('fecha', hoy).all()
+        .filter((v) => v.estado !== 'Anulada');
+      const totalHoy = ventasHoy.reduce((s2, v) => s2 + Number(v.total || 0), 0);
+      const pendientesCaE = this.ventaRepo.query().where('pendiente_factura', 1).where('external_source', 'pos').all()
+        .filter((v) => !v.facturado_por_id && v.estado !== 'Anulada').length;
+      return bloqueSlack(`:cash_register: *Caja de hoy:* ${ventasHoy.length} venta(s) POS por ${fmtMoneyAr(totalHoy)} · sesiones abiertas: ${sesionesAbiertas} · pendientes de CAE: ${pendientesCaE}`);
+    }
+    if (verbo === 'pendientes') {
+      const casosAbiertos = this.casoRepo.query().whereIn('estado', ['Abierto', 'En análisis', 'En curso']).count();
+      const pedidosSinEntregar = this.pedidoRepo.query().all()
+        .filter((p) => !['Entregado', 'Entregada', 'Cancelado', 'Cancelada'].includes(String(p.estado || ''))).length;
+      const ultimoBackup = this.backupRegistroRepo.query().where('estado', 'ok').orderBy('id', 'DESC').get();
+      const backupTxt = ultimoBackup?.creado_en ? `último backup OK ${String(ultimoBackup.creado_en).slice(0, 16).replace('T', ' ')}` : 'sin backups OK todavía';
+      return bloqueSlack(`:warning: *Pendientes:* casos abiertos: ${casosAbiertos} · pedidos sin entregar: ${pedidosSinEntregar} · ${backupTxt}`);
+    }
+    return bloqueSlack(':wave: Comandos disponibles: `/vagnora stock <término>`, `/vagnora caja`, `/vagnora pendientes`.');
   }
 
   async probarWebhook(id, user = null) {

@@ -45,6 +45,17 @@ export function formatearMensajeSlack(evento, data = {}) {
       const pago = d.pago || {};
       return unir(':outbox_tray: Pago confirmado', pago.numero || (d.pagoId ? `#${d.pagoId}` : ''), pago.monto ? money(pago.monto) : '', pago.metodo || '');
     }
+    case 'caso.cerrado': {
+      const caso = d.caso || {};
+      return unir(':white_check_mark: Caso cerrado', caso.numero || d.numero || (caso.id ? `#${caso.id}` : ''), caso.titulo || '');
+    }
+    case 'mp.pago_en_revision': {
+      const pago = d.pago || {};
+      return unir(':warning: Pago de Mercado Pago en revisión', pago.id || d.pago_id || '', d.estado || pago.estado || '');
+    }
+    case 'backup.error': {
+      return unir(':rotating_light: Error de respaldo', d.archivo_nombre || '', d.error_detalle || d.mensaje || '');
+    }
     case 'caja.cerrada': {
       const ses = d.sesion || {};
       const dif = Number(ses.diferencia_arqueo || 0);

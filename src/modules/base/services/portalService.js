@@ -47,6 +47,8 @@ export class PortalService {
     this.usuarioRepo = deps.usuarioRepo || new BaseRepository({ model: MODELS.usuarios });
     this.pedidoRepo = deps.pedidoRepo || new BaseRepository({ model: MODELS.pedidos });
     this.pedidoLineaRepo = deps.pedidoLineaRepo || new BaseRepository({ model: MODELS.pedido_lineas });
+    this.casoRepo = deps.casoRepo || new BaseRepository({ model: MODELS.casos });
+    this.anticipoRepo = deps.anticipoRepo || new BaseRepository({ model: MODELS.rrhh_anticipos });
     this.plantillaRepo = deps.plantillaRepo || new BaseRepository({ model: MODELS.producto_plantillas });
     this.productoRepo = deps.productoRepo || new BaseRepository({ model: MODELS.productos });
   }
@@ -581,8 +583,9 @@ export class PortalService {
     if (emp) {
       const nominaSvc = (await import('../../rrhh/services/nominaService.js')).defaultNominaService;
       const detalle = nominaSvc.getEmpleadoDetalle(emp.id);
-      resumen.liquidaciones = (detalle?.recibos || []).map(r => this._reciboLight(r));
+      resumen.liquidaciones = (detalle?.recibos || []).map(r => this._reciboLight(r, nominaSvc));
       resumen.licencias = detalle?.licencias || [];
+      resumen.anticipos = this.anticipoRepo.query().where('empleado_id', emp.id).orderBy('fecha', 'DESC').orderBy('id', 'DESC').all();
     }
     return resumen;
   }
@@ -634,8 +637,11 @@ export class PortalService {
     return emp;
   }
 
-  _reciboLight(r) {
+  _reciboLight(r, nominaSvc = null) {
+    let firmaEstado = 'Pendiente';
+    try { if (nominaSvc?.estadoFirmaRecibo) firmaEstado = nominaSvc.estadoFirmaRecibo(r.id); } catch { firmaEstado = 'Pendiente'; }
     return {
+      firma_estado: firmaEstado,
       id: r.id,
       liquidacion_id: r.liquidacion_id,
       periodo: r.periodo || '',
@@ -682,6 +688,9 @@ export class PortalService {
       estado: o.estado || '',
       origen_nombre: o.origen_nombre || '',
       destino_nombre: o.destino_nombre || '',
+      codigo_seguimiento: o.codigo_seguimiento || '',
+      metodo_envio_nombre: o.metodo_envio_nombre || '',
+      envio: o.envio || '',
       pdf_url: `/api/portal-auth/pdf/operacion_stock/${encodeURIComponent(o.numero || o.id)}`,
     }));
   }
@@ -813,7 +822,7 @@ export class PortalService {
     const emp = this._empleadoDeUsuario(user);
     const nominaSvc = (await import('../../rrhh/services/nominaService.js')).defaultNominaService;
     const detalle = nominaSvc.getEmpleadoDetalle(emp.id);
-    return (detalle?.recibos || []).map(r => this._reciboLight(r));
+    return (detalle?.recibos || []).map(r => this._reciboLight(r, nominaSvc));
   }
 
   async listMisLicencias(user) {
@@ -840,6 +849,70 @@ export class PortalService {
       estado: ESTADOS_AUSENCIA.PENDIENTE,
     }, user);
     return { id, estado: ESTADOS_AUSENCIA.PENDIENTE };
+  }
+
+  async listMisAnticipos(user) {
+    const emp = this._empleadoDeUsuario(user);
+    return this.anticipoRepo.query()
+      .where('empleado_id', emp.id)
+      .orderBy('fecha', 'DESC')
+      .orderBy('id', 'DESC')
+      .all();
+  }
+
+  _casoLight(c, { listNotasFn = null } = {}) {
+    let comentarios = [];
+    try {
+      if (listNotasFn) {
+        comentarios = (listNotasFn('caso', c.id) || []).map(n => ({
+          id: n.id, contenido: n.contenido, autor_nombre: n.autor_nombre || '', creado_en: n.creado_en || n.created_at || '',
+        }));
+      }
+    } catch { comentarios = []; }
+    return {
+      id: c.id, numero: c.numero, tipo: c.tipo, titulo: c.titulo, descripcion: c.descripcion,
+      estado: c.estado, prioridad: c.prioridad, resolucion: c.resolucion || '',
+      fecha_compromiso: c.fecha_compromiso || '', creado_en: c.creado_en || '',
+      comentarios,
+    };
+  }
+
+  async listMisCasos(user) {
+    const cid = this._contactoIdDeUsuario(user);
+    const { defaultCasoService } = await import('../../casos/services/casoService.js');
+    const { listNotas } = await import('./metaService.js');
+    const casos = defaultCasoService.listCasos({ contacto_id: cid });
+    return (casos || []).map(c => this._casoLight(c, { listNotasFn: listNotas }));
+  }
+
+  async crearMiCaso(user, b = {}) {
+    const cid = this._contactoIdDeUsuario(user);
+    const { defaultCasoService } = await import('../../casos/services/casoService.js');
+    if (b.venta_id) {
+      const { defaultVentaService } = await import('../../ventas/services/ventaService.js');
+      const venta = defaultVentaService.getVentaById(Number(b.venta_id))?.venta;
+      if (!venta || Number(venta.contacto_id) !== Number(cid)) throw badRequest('La venta indicada no pertenece a tu cuenta.');
+    }
+    const caso = defaultCasoService.createCaso({
+      tipo: String(b.tipo || 'soporte'),
+      prioridad: String(b.prioridad || 'media'),
+      titulo: String(b.titulo || '').trim(),
+      descripcion: String(b.descripcion || '').trim(),
+      contacto_id: cid,
+      venta_id: b.venta_id ? Number(b.venta_id) : null,
+    }, user);
+    return this._casoLight(caso);
+  }
+
+  async comentarMiCaso(user, casoId, b = {}) {
+    const cid = this._contactoIdDeUsuario(user);
+    const caso = this.casoRepo.findById(Number(casoId));
+    if (!caso || Number(caso.contacto_id) !== Number(cid)) throw badRequest('Caso no encontrado.', 404);
+    const contenido = String(b.contenido || b.comentario || '').trim();
+    if (!contenido) throw badRequest('El comentario no puede estar vacío.');
+    const { addNota, listNotas } = await import('./metaService.js');
+    addNota({ tipo: 'caso', id: caso.id, contenido, user });
+    return this._casoLight(caso, { listNotasFn: listNotas });
   }
 
   listMisExpedientes(user) {

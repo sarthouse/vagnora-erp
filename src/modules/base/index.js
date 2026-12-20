@@ -25,7 +25,8 @@ import { handleMetaRoutes } from './routes/metaRoutes.js';
 import { handleConfigRoutes } from './routes/configRoutes.js';
 import { handleMailRoutes, handleMailCampanasRoutes, handlePublicMailEntrantesRoutes } from './routes/mailRoutes.js';
 export { handlePublicMailEntrantesRoutes };
-import { handleSlackRoutes } from './routes/slackRoutes.js';
+import { handleSlackRoutes, handlePublicSlackCommandRoutes } from './routes/slackRoutes.js';
+export { handlePublicSlackCommandRoutes };
 import { handlePortalRoutes, handlePortalAuthRoutes } from './routes/portalRoutes.js';
 
 export const routeHandlers = [

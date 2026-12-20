@@ -395,4 +395,53 @@ export const RRHH_MODELS = {
     },
     indexes: [{ name: 'idx_cct_cat_convenio', columns: ['empresa_id', 'convenio_id', 'vigencia_desde'] }],
   },
+
+  rrhh_vacantes: {
+    table: 'rrhh_vacantes',
+    audit: true,
+    updatedAt: true,
+    defaultOrder: 'id DESC',
+    fields: {
+      empresa_id: { type: 'INTEGER', notNull: true, default: 1, references: 'empresas(id)', onDelete: 'RESTRICT' },
+      titulo: { type: 'TEXT', notNull: true, required: true },
+      area: { type: 'TEXT', default: '' },
+      descripcion: { type: 'TEXT', default: '' },
+      estado: {
+        type: 'TEXT', notNull: true, default: 'Borrador',
+        enum: ['Borrador', 'Abierta', 'En pausa', 'Cerrada'],
+      },
+      puestos_cantidad: { type: 'INTEGER', notNull: true, default: 1, min: 1 },
+      creado_en: { type: 'TEXT', default: '' },
+      actualizado_en: { type: 'TEXT', default: '' },
+    },
+    indexes: [
+      { name: 'idx_rrhh_vacantes_emp_estado', columns: ['empresa_id', 'estado'] },
+    ],
+  },
+
+  rrhh_postulantes: {
+    table: 'rrhh_postulantes',
+    audit: true,
+    updatedAt: true,
+    defaultOrder: 'id DESC',
+    fields: {
+      empresa_id: { type: 'INTEGER', notNull: true, default: 1, references: 'empresas(id)', onDelete: 'RESTRICT' },
+      vacante_id: { type: 'INTEGER', notNull: true, required: true, references: 'rrhh_vacantes(id)', onDelete: 'CASCADE' },
+      nombre: { type: 'TEXT', notNull: true, required: true },
+      email: { type: 'TEXT', default: '' },
+      telefono: { type: 'TEXT', default: '' },
+      etapa: {
+        type: 'TEXT', notNull: true, default: 'Postulado',
+        enum: ['Postulado', 'Entrevista', 'Propuesta', 'Contratado', 'Descartado'],
+      },
+      puntaje: { type: 'INTEGER', default: null },
+      notas: { type: 'TEXT', default: '' },
+      empleado_id: { type: 'INTEGER', references: 'empleados(id)', onDelete: 'SET NULL' },
+      creado_en: { type: 'TEXT', default: '' },
+      actualizado_en: { type: 'TEXT', default: '' },
+    },
+    indexes: [
+      { name: 'idx_rrhh_postulantes_vacante', columns: ['empresa_id', 'vacante_id', 'etapa'] },
+    ],
+  },
 };

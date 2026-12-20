@@ -38,3 +38,48 @@ const router = createRouter()
   });
 
 export const handleSlackRoutes = router.handler();
+
+/**
+ * Endpoint público de comandos Slack (§16 Fase 2): verifica la firma
+ * `x-slack-signature` (HMAC + anti-replay 5 min) en el cuerpo crudo y
+ * responde Block Kit efímero de solo lectura. Se monta antes del gate de
+ * sesión, igual que el webhook de WhatsApp.
+ */
+export async function handlePublicSlackCommandRoutes(req, res, pathname) {
+  if (pathname !== '/api/slack/comandos' || req.method !== 'POST') return false;
+  const { parseBinaryBody } = await import('../../../routes/http.js');
+  const { runWithEmpresa } = await import('../../../core/empresaContext.js');
+  const responder = (status, data) => {
+    res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8' });
+    res.end(JSON.stringify(data));
+  };
+  try {
+    const rawBody = await parseBinaryBody(req);
+    const rawTexto = rawBody.toString('utf8');
+    const timestamp = req.headers?.['x-slack-request-timestamp'] || req.headers?.['X-Slack-Request-Timestamp'] || '';
+    const signature = req.headers?.['x-slack-signature'] || req.headers?.['X-Slack-Signature'] || '';
+    const validos = svc.webhooksQueVerifican(rawTexto, timestamp, signature);
+    if (!validos.length) {
+      responder(401, { error: 'Firma de Slack inválida o no configurada' });
+      return true;
+    }
+    let texto = '';
+    try {
+      const campos = Object.fromEntries(new URLSearchParams(rawTexto));
+      texto = String(campos.text || '');
+      if (!texto && campos.payload) {
+        const payload = JSON.parse(campos.payload);
+        texto = String(payload?.text || payload?.command || '');
+      }
+    } catch { /* se intenta como JSON abajo */ }
+    if (!texto) {
+      try { texto = String(JSON.parse(rawTexto || '{}')?.text || ''); } catch { texto = ''; }
+    }
+    const empresaId = Number(validos[0].empresa_id) || 1;
+    const respuesta = runWithEmpresa(empresaId, () => svc.ejecutarComando(texto));
+    responder(200, respuesta);
+  } catch (err) {
+    responder(500, { error: 'Error procesando el comando de Slack' });
+  }
+  return true;
+}

@@ -85,6 +85,9 @@ export async function renderConfigSlackView() {
           { name: 'nombre', label: 'Nombre', required: true, value: existente?.nombre || '', placeholder: 'Ej: Ventas' },
           {
             name: 'webhook_url', label: 'Dirección del canal de Slack', value: existente ? '********' : '',
+          },
+          {
+            name: 'signing_secret', label: 'Signing secret de Slack (comandos /vagnora)', type: 'password', value: existente?.has_signing_secret ? '********' : '', placeholder: 'Se guarda cifrado; dejar vacío conserva el actual',
             placeholder: 'https://hooks.slack.com/services/…',
             help: existente ? 'Dejá el campo vacío o ******** para conservar el secreto actual. La dirección nunca se muestra.' : 'Se guarda cifrada y nunca se muestra.',
             helpVisible: true,
@@ -99,6 +102,7 @@ export async function renderConfigSlackView() {
         const payload = {
           nombre: vals.nombre,
           webhook_url: vals.webhook_url || '',
+          signing_secret: vals.signing_secret || '',
           canal_default: vals.canal_default || '',
           activa: vals.activa ? 1 : 0,
           es_default: vals.es_default ? 1 : 0,

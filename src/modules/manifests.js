@@ -309,11 +309,12 @@ export function registerCoreManifests(registry = defaultModuleRegistry) {
     requires: ['contactos'],
     models: RRHH_MODELS,
     permissions: ['rrhh.ver', 'rrhh.editar', 'rrhh.liquidar'],
-    routePrefixes: ['/api/nomina', '/api/empleados'],
+    routePrefixes: ['/api/nomina', '/api/empleados', '/api/rrhh'],
     aclRules: [
       { prefixes: ['/api/nomina/liquidaciones'], read: ['rrhh.ver', 'contabilidad.ver'], write: 'rrhh.liquidar' },
       { prefixes: ['/api/print/liquidacion/', '/api/print/recibo/'], read: ['rrhh.ver', 'contabilidad.ver'], write: 'rrhh.liquidar' },
       { prefixes: ['/api/nomina'], read: ['rrhh.ver', 'contabilidad.ver'], write: ['rrhh.editar', 'contabilidad.editar'] },
+      { prefixes: ['/api/rrhh/vacantes', '/api/rrhh/postulantes'], read: 'rrhh.ver', write: 'rrhh.editar' },
     ],
   });
   registry.register({

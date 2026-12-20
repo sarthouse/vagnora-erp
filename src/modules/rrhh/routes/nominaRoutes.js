@@ -6,6 +6,7 @@ import { sendPdf, sendCsv, createRouter, orNotFound } from '../../../routes/http
 import { renderDocument } from '../../../core/print/declarative.js';
 import { specLiquidacion, specRecibos, detalleDesdeSnapshotLiquidacion, specPapelTrabajoF931 } from '../print/rrhhDeclarativo.js';
 import { defaultFirmaElectronicaService } from '../../proyectos/services/firmaService.js';
+import { defaultReclutamientoService } from '../services/reclutamientoService.js';
 
 function sendTxtAttachment(res, txt, filename) {
   const buf = Buffer.from(txt, 'utf8');
@@ -212,6 +213,19 @@ const router = createRouter()
   .get('/api/nomina/liquidaciones/:id', ({ params }) => orNotFound(nominaSvc.getLiquidacionById(Number(params.id)), 'Liquidación no encontrada'))
   .del('/api/nomina/liquidaciones/:id', ({ params }) => { orNotFound(nominaSvc.deleteLiquidacion(Number(params.id)), 'Liquidación no encontrada'); return { ok: true }; })
   .get('/api/nomina/liquidaciones', () => nominaSvc.listLiquidaciones())
-  .post('/api/nomina/liquidaciones', ({ body, user }) => ({ id: nominaSvc.createLiquidacion(body, user) }));
+  .post('/api/nomina/liquidaciones', ({ body, user }) => ({ id: nominaSvc.createLiquidacion(body, user) }))
+  // Reclutamiento (§3): vacantes y postulantes (ACL /api/rrhh en el manifiesto rrhh).
+  .get('/api/rrhh/vacantes', ({ query }) => defaultReclutamientoService.listVacantes({ estado: query.get('estado') || undefined }))
+  .post('/api/rrhh/vacantes', ({ body, user }) => ({ id: defaultReclutamientoService.createVacante(body || {}, user).id }), { status: 201 })
+  .get('/api/rrhh/vacantes/:id', ({ params }) => orNotFound(defaultReclutamientoService.getVacante(Number(params.id)), 'Vacante no encontrada'))
+  .put('/api/rrhh/vacantes/:id', ({ params, body, user }) => orNotFound(defaultReclutamientoService.updateVacante(Number(params.id), body || {}, user), 'Vacante no encontrada'))
+  .del('/api/rrhh/vacantes/:id', ({ params }) => { orNotFound(defaultReclutamientoService.deleteVacante(Number(params.id)) ? true : null, 'Vacante no encontrada'); return { ok: true }; })
+  .get('/api/rrhh/postulantes', ({ query }) => defaultReclutamientoService.listPostulantes({ vacante_id: query.get('vacante_id') || undefined, etapa: query.get('etapa') || undefined }))
+  .post('/api/rrhh/postulantes', ({ body, user }) => ({ id: defaultReclutamientoService.createPostulante(body || {}, user).id }), { status: 201 })
+  .get('/api/rrhh/postulantes/:id', ({ params }) => orNotFound(defaultReclutamientoService.getPostulante(Number(params.id)), 'Postulante no encontrado'))
+  .put('/api/rrhh/postulantes/:id', ({ params, body, user }) => orNotFound(defaultReclutamientoService.updatePostulante(Number(params.id), body || {}, user), 'Postulante no encontrado'))
+  .post('/api/rrhh/postulantes/:id/etapa', ({ params, body, user }) => orNotFound(defaultReclutamientoService.cambiarEtapa(Number(params.id), body?.etapa || '', user), 'Postulante no encontrado'), { status: 200 })
+  .post('/api/rrhh/postulantes/:id/convertir-empleado', ({ params, body, user }) => orNotFound(defaultReclutamientoService.convertirAEmpleado(Number(params.id), body || {}, user), 'Postulante no encontrado'), { status: 200 })
+  .del('/api/rrhh/postulantes/:id', ({ params }) => { orNotFound(defaultReclutamientoService.deletePostulante(Number(params.id)) ? true : null, 'Postulante no encontrado'); return { ok: true }; });
 
 export const handleNominaRoutes = router.handler();

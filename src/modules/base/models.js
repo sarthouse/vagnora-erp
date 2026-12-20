@@ -486,6 +486,7 @@ export const BASE_MODELS = {
       empresa_id: { type: 'INTEGER', notNull: true, default: 1, references: 'empresas(id)', onDelete: 'RESTRICT' },
       nombre: { type: 'TEXT', notNull: true, required: true },
       webhook_url_enc: { type: 'TEXT', default: '' },
+      signing_secret_enc: { type: 'TEXT', default: '' },
       canal_default: { type: 'TEXT', default: '' },
       activa: { type: 'INTEGER', notNull: true, default: 1, boolean: true },
       es_default: { type: 'INTEGER', notNull: true, default: 0, boolean: true },

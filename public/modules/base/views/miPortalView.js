@@ -1,5 +1,5 @@
 import { api, toast } from '../../../lib/api.js';
-import { esc, fmtDate, fmtMoney, fmtNum, renderActionBtn } from '../../../lib/format.js';
+import { esc, fmtDate, fmtMoney, fmtNum, renderActionBtn, linkSeguimientoEnvio, estadoBadge, cargarConFallback } from '../../../lib/format.js';
 import { mountPageView, renderDataTable, mountViewSchema, mountFormFields, mountRichEditor, showConfirmModal, showPromptModal } from '../../../lib/engine/index.js';
 import { buildContactoFormConfig } from '../../contactos/views/contactosView.js';
 import { ESTADOS_TAREA, TIPOS_AUSENCIA, sincronizarFechasLicencia } from '../../../lib/ssotConstants.js';
@@ -237,6 +237,10 @@ const docColumns = [
               { label: 'Origen → Destino', render: (r) => `${esc(r.origen_nombre || '-')} → ${esc(r.destino_nombre || '-')}` },
               { label: 'Estado', render: (r) => esc(r.estado || '') },
               {
+                label: 'Seguimiento', align: 'right',
+                render: (r) => { const s2 = linkSeguimientoEnvio({ codigo_seguimiento: r.codigo_seguimiento, proveedor_envio: r.metodo_envio_nombre || r.envio }); return s2.url ? `<a class="btn btn-sm" href="${esc(s2.url)}" target="_blank" rel="noopener">Seguir envío</a>` : (s2.codigo ? `<span class="muted">${esc(s2.codigo)}</span>` : ''); },
+              },
+              {
                 label: 'PDF', align: 'right',
                 render: (r) => r.pdf_url ? `<div class="actions">${renderActionBtn({ icon: 'pdf', title: 'Descargar PDF', href: r.pdf_url })}</div>` : '',
               },
@@ -294,6 +298,67 @@ const docColumns = [
               toast(err.message || 'No se pudo enviar el pedido', true);
             }
           });
+        },
+      },
+      {
+        id: 'casos',
+        label: 'Mis casos',
+        html: `
+          <div class="card mb-md">
+            <div class="card-header"><h2>Nuevo reclamo o caso</h2></div>
+            <form id="miportal-caso-form" class="form-grid">
+              <label><span>Título *</span><input type="text" name="titulo" required placeholder="Ej: Falla en el producto recibido" /></label>
+              <label><span>Prioridad</span>
+                <select name="prioridad">
+                  <option value="baja">Baja</option>
+                  <option value="media" selected>Media</option>
+                  <option value="alta">Alta</option>
+                </select>
+              </label>
+              <label class="full"><span>Descripción *</span><textarea name="descripcion" required rows="3" placeholder="Contanos qué pasó"></textarea></label>
+              <div class="full actions"><button type="submit" class="btn btn-primary">Enviar caso</button></div>
+            </form>
+          </div>
+          <div class="card"><div id="miportal-casos-table"></div></div>
+        `,
+        onMount: async (panel) => {
+          const dibujarCasos = async () => {
+            const rows = await api('/api/portal-auth/mis-casos').catch(() => []);
+            renderDataTable(panel.querySelector('#miportal-casos-table'), {
+              rows: rows || [],
+              selectable: false,
+              paginate: false,
+              emptyText: 'No tenés casos abiertos.',
+              columns: [
+                { label: 'Número', render: r => esc(r.numero || `#${r.id}`) },
+                { label: 'Título', render: r => esc(r.titulo || '—') },
+                { label: 'Estado', render: r => estadoBadge(r.estado) },
+                { label: 'Comentarios', render: r => (r.comentarios || []).length ? (r.comentarios || []).map(c2 => esc(c2.contenido)).join('<br>') : '<span class="muted">—</span>' },
+                { label: 'Resolución', render: r => esc(r.resolucion || '—') },
+                { label: '', align: 'right', render: r => `<button type="button" class="btn btn-sm" data-caso-comentar="${r.id}">Comentar</button>` },
+              ],
+            });
+            panel.querySelectorAll('[data-caso-comentar]').forEach(btn => btn.addEventListener('click', async () => {
+              const texto = await showPromptModal('Comentario para el equipo', { title: 'Agregar comentario al caso', placeholder: 'Escribí tu mensaje…' });
+              if (!texto) return;
+              try {
+                await api(`/api/portal-auth/mis-casos/${btn.dataset.casoComentar}/comentarios`, { method: 'POST', body: { contenido: texto } });
+                toast('Comentario agregado');
+                await dibujarCasos();
+              } catch (err) { toast(err.message, true); }
+            }));
+          };
+          panel.querySelector('#miportal-caso-form')?.addEventListener('submit', async (e) => {
+            e.preventDefault();
+            const fd = new FormData(e.currentTarget);
+            try {
+              await api('/api/portal-auth/mis-casos', { method: 'POST', body: { titulo: fd.get('titulo'), descripcion: fd.get('descripcion'), prioridad: fd.get('prioridad') } });
+              toast('Caso enviado');
+              e.currentTarget.reset();
+              await dibujarCasos();
+            } catch (err) { toast(err.message, true); }
+          });
+          await dibujarCasos();
         },
       },
       {
@@ -502,9 +567,25 @@ const docColumns = [
       {
         id: 'liquidaciones',
         label: 'Liquidaciones',
-        html: '<div class="card"><div id="miportal-liquidaciones-table"></div></div>',
+        html: '<div class="card mb-md"><div id="miportal-liquidaciones-table"></div></div><div class="card"><div class="card-header"><h2>Mis anticipos</h2></div><div id="miportal-anticipos-table"></div></div>',
         onMount: async (panel) => {
-          const rows = await api('/api/portal-auth/mis-liquidaciones').catch(() => []);
+          const { valores: [rows, anticipos], fallos } = await cargarConFallback([
+            () => api('/api/portal-auth/mis-liquidaciones'),
+            () => api('/api/portal-auth/mis-anticipos'),
+          ], [[], []]);
+          if (fallos > 0) toast('No se pudo cargar toda tu información de liquidaciones.', true);
+          renderDataTable(panel.querySelector('#miportal-anticipos-table'), {
+            rows: anticipos || [],
+            selectable: false,
+            paginate: false,
+            emptyText: 'No tenés anticipos registrados.',
+            columns: [
+              { label: 'Fecha', render: r => (r.fecha ? fmtDate(r.fecha) : '-') },
+              { label: 'Monto', align: 'right', render: r => fmtMoney(r.monto) },
+              { label: 'Estado', render: r => estadoBadge(r.estado) },
+              { label: 'Observaciones', render: r => esc(r.observaciones || '—') },
+            ],
+          });
           renderDataTable(panel.querySelector('#miportal-liquidaciones-table'), {
             rows: rows || [],
             selectable: false,
@@ -515,6 +596,7 @@ const docColumns = [
               { label: 'Tipo', render: r => esc(r.tipo_liquidacion || '') },
               { label: 'Fecha de pago', render: r => (r.fecha_pago ? fmtDate(r.fecha_pago) : '-') },
               { label: 'Forma de pago', render: r => esc(r.forma_pago || '') },
+              { label: 'Firma', render: r => estadoBadge(r.firma_estado || 'Pendiente', 'firma_recibo') },
               { label: 'Neto a cobrar', align: 'right', render: r => fmtMoney(r.neto_a_pagar || 0) },
               {
                 label: 'Recibo', align: 'right',
@@ -563,7 +645,7 @@ const docColumns = [
                 { label: 'Desde', render: l => (l.fecha_desde ? fmtDate(l.fecha_desde) : '-') },
                 { label: 'Hasta', render: l => (l.fecha_hasta ? fmtDate(l.fecha_hasta) : '-') },
                 { label: 'Días', align: 'right', render: l => fmtNum(l.dias || 0) },
-                { label: 'Estado', render: l => esc(l.estado || '') },
+                { label: 'Estado', render: l => estadoBadge(l.estado) },
                 { label: 'Motivo', render: l => esc(l.observaciones || '—') },
               ],
             });
