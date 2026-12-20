@@ -445,6 +445,7 @@ button.topbar-empresa-select {
   align-items: center;
   gap: 10px;
   min-width: 0;
+  overflow: hidden;
 }
 
 .navbar-actions {
@@ -549,7 +550,7 @@ button.topbar-empresa-select {
   display: flex;
   align-items: center;
   gap: 2px;
-  overflow-x: auto;
+  overflow-x: hidden;
   scrollbar-width: none;
 }
 

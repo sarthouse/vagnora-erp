@@ -4,7 +4,7 @@ const MODULES = [
   {
     id: 'base',
     label: 'Base',
-    prefixes: ['/sistema', '/configuracion', '/config/comprobantes', '/bases-datos', '/databases', '/portal', '/mi-portal'],
+    prefixes: ['/sistema', '/configuracion', '/config/comprobantes', '/bases-datos', '/databases', '/portal', '/mi-portal', '/catalogo'],
     load: () => import('./base/index.js'),
     register: 'registerBaseFrontend',
   },
@@ -74,7 +74,7 @@ const MODULES = [
   {
     id: 'rrhh',
     label: 'RRHH',
-    prefixes: ['/rrhh'],
+    prefixes: ['/rrhh', '/fichaje'],
     load: () => import('./rrhh/index.js'),
     register: 'registerRrhhFrontend',
   },
