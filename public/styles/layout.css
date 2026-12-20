@@ -101,7 +101,7 @@ body {
 .subtitle {
   margin: 0;
   font-size: var(--fs-xs);
-  color: var(--border);
+  color: var(--text-tertiary);
 }
 
 .kpis {
@@ -122,7 +122,7 @@ body {
 
 .kpi-label {
   font-size: 10px;
-  color: var(--border);
+  color: var(--text-tertiary);
   text-transform: uppercase;
   letter-spacing: 0.5px;
 }
@@ -171,7 +171,7 @@ body.sin-navegacion .sidebar-backdrop { display: none !important; }
   font-weight: var(--fw-bold);
   text-transform: uppercase;
   letter-spacing: 0.7px;
-  color: var(--border);
+  color: var(--text-tertiary);
   padding: 9px 12px;
   border-radius: 7px;
   cursor: pointer;
@@ -228,7 +228,7 @@ body.sin-navegacion .sidebar-backdrop { display: none !important; }
   border-radius: 7px;
   font-size: var(--fs-sm);
   font-weight: var(--fw-medium);
-  color: var(--border);
+  color: var(--text-tertiary);
   user-select: none;
   transition: color 0.15s, background 0.15s;
 }
@@ -273,7 +273,7 @@ body.sin-navegacion .sidebar-backdrop { display: none !important; }
   font-family: inherit;
   font-size: var(--fs-sm);
   font-weight: var(--fw-medium);
-  color: var(--border);
+  color: var(--text-tertiary);
   cursor: pointer;
   white-space: nowrap;
   text-decoration: none;
@@ -833,7 +833,7 @@ a.navbar-dropdown-item {
   border-radius: 8px;
   border: 1px solid var(--glass-14);
   background: var(--glass-06);
-  color: var(--color-border-light);
+  color: var(--text-tertiary);
   font-size: 12.5px;
   cursor: pointer;
   transition: border-color 0.15s, background 0.15s;
@@ -852,7 +852,7 @@ a.navbar-dropdown-item {
   border-radius: 4px;
   background: var(--overlay-stronger);
   border: 1px solid var(--glass-16);
-  color: var(--border);
+  color: var(--text-tertiary);
 }
 
 .sidebar-user-box {

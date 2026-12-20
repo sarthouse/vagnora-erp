@@ -430,7 +430,7 @@
   background: var(--table-header-bg);
   font-weight: var(--fw-semibold);
   font-size: var(--fs-xs);
-  color: var(--color-secondary);
+  color: var(--text-secondary);
   text-transform: uppercase;
   letter-spacing: 0.03em;
   z-index: 2;
@@ -517,7 +517,7 @@
 .data-table td:has(.badge-cancelado), .data-table td:has(.badge-danger) { background: var(--danger-bg); }
 .data-table td:has(.badge-patrimonio) { background: var(--color-purple-bg); }
 
-.zero-val { color: var(--border); }
+.zero-val { color: var(--text-tertiary); }
 
 .empty-state {
   text-align: center;

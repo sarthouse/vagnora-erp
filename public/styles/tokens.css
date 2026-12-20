@@ -426,4 +426,44 @@
   --tint-03: rgba(148, 163, 184, 0.05);
   --hover-strong: rgba(148, 163, 184, 0.14);
   --gantt-weekend-bg: rgba(148, 163, 184, 0.12);
+  /* ---- Paleta legacy remapeada: los componentes viejos usan estos tokens
+     como texto/fondo; sin override quedaban con el valor claro (auditoria
+     de contraste: --color-secondary sobre --table-header-bg daba 1,22:1) ---- */
+  --color-text: #F1F5F9;
+  --color-secondary: #CBD5E1;
+  --color-muted: #94A3B8;
+  --color-muted-dark: #CBD5E1;
+  --color-surface: #111827;
+  --color-surface-alt: #1F2937;
+  --color-border: #334155;
+  --color-border-light: #263449;
+  --color-border-subtle: #1E293B;
+  --text-strong: #F1F5F9;
+  --brand-action: #60A5FA;
+  --brand-action-hover: #93C5FD;
+  --color-blue: #60A5FA;
+  --color-blue-dark: #93C5FD;
+  --color-blue-bg: #172554;
+  --color-blue-soft: #1E3A5F;
+  --color-danger: #F87171;
+  --color-danger-bg: #450A0A;
+  --color-danger-border: #991B1B;
+  --color-danger-dark: #FCA5A5;
+  --color-success: #4ADE80;
+  --color-success-dark: #86EFAC;
+  --color-success-text: #86EFAC;
+  --color-success-bg: #14532D;
+  --color-success-border: #166534;
+  --color-warn-dark: #FBBF24;
+  --color-warn-text: #FCD34D;
+  --color-warn-bg: #451A03;
+  --color-warn-border: #92400E;
+  --color-info-text: #93C5FD;
+  --color-info-border: #1D4ED8;
+  --color-purple: #C4B5FD;
+  --color-purple-dark: #DDD6FE;
+  --color-purple-bg: #2E1065;
+  --color-purple-soft: #2E1065;
+  --color-purple-border: #7C3AED;
+  --scrollbar-thumb-soft: rgba(148, 163, 184, 0.25);
 }
