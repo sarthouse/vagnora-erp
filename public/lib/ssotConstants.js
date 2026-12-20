@@ -124,6 +124,45 @@ export const ESTADOS_ACTIVO = Object.freeze({
   DADO_DE_BAJA: 'Dado de Baja',
 });
 
+export const ESTADOS_PRESTAMO = Object.freeze({
+  ACTIVO: 'Activo',
+  CANCELADO: 'Cancelado',
+});
+
+export const ESTADOS_CUOTA_PRESTAMO = Object.freeze({
+  PENDIENTE: 'Pendiente',
+  PAGADA: 'Pagada',
+  VENCIDA: 'Vencida',
+});
+
+export const ESTADOS_CARPETA_CREDITO_ITEM = Object.freeze({
+  PENDIENTE: 'Pendiente',
+  LISTO: 'Listo',
+});
+
+export const TIPOS_DOCUMENTO_BANCARIO = Object.freeze({
+  BALANCE: 'balance',
+  ESTADO_RESULTADOS: 'estado_resultados',
+  LIBRO_IVA: 'libro_iva',
+  FLUJO_CAJA: 'flujo_caja',
+  ESTATUTO: 'estatuto',
+  CONSTANCIAS: 'constancias',
+  OTRO: 'otro',
+});
+
+export const ORIGENES_FICHAJE = Object.freeze({
+  PORTAL: 'portal',
+  ADMIN: 'admin',
+  KIOSCO: 'kiosco',
+});
+
+export const TIPOS_FICHAJE = Object.freeze({
+  ENTRADA: 'entrada',
+  SALIDA: 'salida',
+  PAUSA_INICIO: 'pausa_inicio',
+  PAUSA_FIN: 'pausa_fin',
+});
+
 export const ESTADOS_CHEQUE = Object.freeze({
   EN_CARTERA: 'En Cartera',
   DEPOSITADO: 'Depositado',
@@ -375,6 +414,7 @@ export const ORIGENES_FLUJO_CAJA = Object.freeze({
   CHEQUE_TERCERO: 'cheque_tercero',
   CHEQUE_PROPIO: 'cheque_propio',
   RECURRENTE: 'recurrente',
+  PRESTAMO_CUOTA: 'prestamo_cuota',
 });
 
 export const FRECUENCIAS_FLUJO = Object.freeze({

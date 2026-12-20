@@ -1,6 +1,7 @@
 import { BaseRepository } from '../../../core/BaseRepository.js';
 import {
-  ESTADOS_TAREA, ESTADOS_VENTA, ESTADOS_PEDIDO, ESTADOS_LIQUIDACION, ESTADOS_CUOTA_PLAN, ESTADOS_AUSENCIA, ESTADOS_CASO
+  ESTADOS_TAREA, ESTADOS_VENTA, ESTADOS_PEDIDO, ESTADOS_LIQUIDACION, ESTADOS_CUOTA_PLAN, ESTADOS_AUSENCIA, ESTADOS_CASO,
+  ESTADOS_CHEQUE, ORIGENES_CHEQUE, ESTADOS_CUOTA_PRESTAMO, ESTADOS_PRESTAMO
 } from '../../../core/stateMachine.js';
 import { MODELS } from '../../../db/models.js';
 import { getVencimientosAfip } from '../../afip/services/afipService.js';
@@ -42,6 +43,9 @@ export class ProyectoEventoService {
     this.legalCuotaRepo = deps.legalCuotaRepo || new BaseRepository({ model: MODELS.legal_plan_cuotas });
     this.licenciaRepo = deps.licenciaRepo || new BaseRepository({ model: MODELS.empleado_licencias });
     this.oportunidadRepo = deps.oportunidadRepo || new BaseRepository({ model: MODELS.crm_oportunidades });
+    this.chequeRepo = deps.chequeRepo || new BaseRepository({ model: MODELS.cheques });
+    this.prestamoRepo = deps.prestamoRepo || new BaseRepository({ model: MODELS.prestamos });
+    this.prestamoCuotaRepo = deps.prestamoCuotaRepo || new BaseRepository({ model: MODELS.prestamo_cuotas });
   }
 
   listEventos({ proyecto_id, responsable_id, tipo, desde, hasta } = {}) {
@@ -591,7 +595,60 @@ export class ProyectoEventoService {
       } catch { return []; }
     })();
 
-    return [...eventos, ...hitos, ...tareas, ...suscripciones, ...requerimientos, ...facturasVencidas, ...afipItems, ...casos, ...legales, ...flota, ...egresos, ...legal, ...crmAcciones, ...altasMedicas]
+    const tesoreria = (() => {
+      try {
+        const items = [];
+        const cheques = this.chequeRepo.query()
+          .whereIn('estado', [ESTADOS_CHEQUE.EN_CARTERA, ESTADOS_CHEQUE.EMITIDO])
+          .all()
+          .filter((ch) => inRange(ch.fecha_pago));
+        for (const ch of cheques) {
+          const esIngreso = ch.origen === ORIGENES_CHEQUE.TERCEROS;
+          const fecha = cut10(ch.fecha_pago);
+          items.push({
+            uid: `tesoreria-cheque-${ch.id}`,
+            origen: 'tesoreria',
+            id: ch.id,
+            proyecto_id: null,
+            proyecto_nombre: '',
+            titulo: `${esIngreso ? 'Cheque en cartera' : 'Cheque emitido'} N° ${ch.numero || ''}${ch.echeq ? ' (E-Cheq)' : ''}`.trim(),
+            descripcion: `${ch.banco || ''} · $${Number(ch.monto || 0).toLocaleString('es-AR')}`.trim(),
+            tipo: 'tesoreria',
+            estado: ch.estado || '',
+            fecha, fecha_inicio: fecha, fecha_fin: fecha,
+            todo_el_dia: true,
+            responsable_nombre: '',
+          });
+        }
+        const prestamoById = new Map(this.prestamoRepo.query().all().map((p) => [Number(p.id), p]));
+        const cuotas = this.prestamoCuotaRepo.query()
+          .whereIn('estado', [ESTADOS_CUOTA_PRESTAMO.PENDIENTE, ESTADOS_CUOTA_PRESTAMO.VENCIDA])
+          .all()
+          .filter((c) => inRange(c.fecha_vencimiento))
+          .filter((c) => prestamoById.get(Number(c.prestamo_id))?.estado === ESTADOS_PRESTAMO.ACTIVO);
+        for (const c of cuotas) {
+          const pry = prestamoById.get(Number(c.prestamo_id));
+          const fecha = cut10(c.fecha_vencimiento);
+          items.push({
+            uid: `tesoreria-cuota-prestamo-${c.id}`,
+            origen: 'tesoreria',
+            id: c.id,
+            proyecto_id: null,
+            proyecto_nombre: '',
+            titulo: `Cuota ${c.numero_cuota}/${pry?.cantidad_cuotas || ''} préstamo ${pry?.acreedor || ''}`.trim(),
+            descripcion: `$${Number(c.monto || 0).toLocaleString('es-AR')}`.trim(),
+            tipo: 'tesoreria',
+            estado: c.estado || '',
+            fecha, fecha_inicio: fecha, fecha_fin: fecha,
+            todo_el_dia: true,
+            responsable_nombre: '',
+          });
+        }
+        return items;
+      } catch { return []; }
+    })();
+
+    return [...eventos, ...hitos, ...tareas, ...suscripciones, ...requerimientos, ...facturasVencidas, ...afipItems, ...casos, ...legales, ...flota, ...egresos, ...legal, ...crmAcciones, ...altasMedicas, ...tesoreria]
       .sort((a, b) => a.fecha.localeCompare(b.fecha));
   }
 

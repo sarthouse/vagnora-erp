@@ -29,6 +29,8 @@
 - [ ] Homologación ARCA/AFIP completada y promovida a producción con certificado real (ver instructivo §AFIP y roadmap §6). Sin esto: no emitir comprobantes fiscales reales.
 - [ ] SMTP configurado y **probado** desde *Ajustes de Empresa → Correo saliente* (sin SMTP, el recupero y los avisos no llegan: quedan en el registro como fallidos).
 - [ ] Alta de usuarios: cada persona con su contacto vinculado, grupos/permisos revisados (principio de menor privilegio: nadie con Administrador si no lo necesita).
+- [ ] **Crédito y tesorería:** cargá los préstamos tomados vigentes en *Tesorería → Préstamos* (las cuotas se generan solas y alimentan el flujo proyectado); verificá que los cheques en cartera/emitidos aparezcan en el Calendario. Las carpetas de crédito se arman sobre expedientes existentes: checklist bancario y PDF de carátula desde la misma pantalla.
+- [ ] **Reloj de fichaje:** si la planta usa el kiosco, `/fichaje` y `POST /api/public/fichajes` quedan expuestos **sin sesión** por diseño (legajo/CUIL + PIN hasheado, con rate-limit por IP y bloqueo de empleados dados de baja). Servilo solo detrás del mismo HTTPS/reverse proxy, asigná PIN por empleado desde su legajo (nunca se expone en la API) y probá un fichaje real antes de habilitar la tablet.
 
 ### 3. Backup, restore ensayado y salud operativa
 
@@ -67,7 +69,7 @@ Contratar o ejecutar un pentest autenticado sobre **staging idéntico a producci
 3. **Subida de archivos**: tipos/ejecutables disfrazados, traversal, límites de tamaño, descarga inline vs. attachment.
 4. **SSRF y salientes**: webhooks y polling de canales con URLs controladas por la configuración.
 5. **Concurrencia e integridad**: doble confirmación de comprobantes, carreras de stock/numeración bajo carga.
-6. **Superficie pública**: firma electrónica por token, registro público, demo sandbox.
+6. **Superficie pública**: firma electrónica por token, registro público, demo sandbox y reloj de fichaje de kiosco (PIN incorrecto, fuerza bruta con rate-limit, empleado dado de baja).
 
 Reglas: autorización escrita del titular, ventana acordada, **nunca** contra la base productiva con datos reales, y hallazgos reprocesados hasta cierre con el script interno + suite (298+ tests) en verde.
 

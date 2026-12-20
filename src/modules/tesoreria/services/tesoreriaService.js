@@ -17,6 +17,8 @@ import {
   ESTADOS_PAGO_MP,
   SENTIDOS_MP,
   ESTADOS_TAREA,
+  ESTADOS_PRESTAMO,
+  ESTADOS_CUOTA_PRESTAMO,
 } from '../../../core/stateMachine.js';
 import { MODELS } from '../../../db/models.js';
 import { listProductos } from '../../inventario/services/productoService.js';
@@ -77,6 +79,8 @@ const ventaRepo = new BaseRepository({ model: MODELS.ventas });
 const ordenRepo = new BaseRepository({ model: MODELS.ordenes_produccion });
 const productoRepo = new BaseRepository({ table: 'productos' });
 const chequeRepo = new BaseRepository({ table: 'cheques' });
+const prestamoRepoFlujo = new BaseRepository({ model: MODELS.prestamos });
+const prestamoCuotaRepoFlujo = new BaseRepository({ model: MODELS.prestamo_cuotas });
 const proyeccionRepo = new BaseRepository({ model: MODELS.flujo_proyecciones });
 const mpPagoRepo = new BaseRepository({ model: MODELS.mp_pagos });
 const mpConfigRepo = new BaseRepository({ model: MODELS.mp_config });
@@ -732,6 +736,31 @@ export function getFlujoProyectado({ desde, hasta, dias = 30, meses, cuenta_id, 
       monto: Number(((esIngreso ? 1 : -1) * Number(ch.monto || 0)).toFixed(2)),
     });
   }
+
+  try {
+    const prestamoByIdFlujo = new Map(prestamoRepoFlujo.query().all().map((p) => [Number(p.id), p]));
+    const cuotasPrestamo = prestamoCuotaRepoFlujo.query()
+      .whereIn('estado', [ESTADOS_CUOTA_PRESTAMO.PENDIENTE, ESTADOS_CUOTA_PRESTAMO.VENCIDA])
+      .all()
+      .filter((c) => prestamoByIdFlujo.get(Number(c.prestamo_id))?.estado === ESTADOS_PRESTAMO.ACTIVO);
+    for (const c of cuotasPrestamo) {
+      const fechaCuota = String(c.fecha_vencimiento || '').trim();
+      if (!fechaCuota || fechaCuota > limite) continue;
+      const pry = prestamoByIdFlujo.get(Number(c.prestamo_id));
+      if (cuenta_id && pry?.cuenta_id && Number(pry.cuenta_id) !== Number(cuenta_id)) continue;
+      eventos.push({
+        fecha: fechaCuota,
+        vencido: fechaCuota < hoy,
+        tipo: TIPOS_FLUJO_CAJA.EGRESO,
+        origen: ORIGENES_FLUJO_CAJA.PRESTAMO_CUOTA,
+        origen_id: c.id,
+        estado_flujo: c.estado,
+        contraparte: pry?.acreedor || '-',
+        concepto: `Cuota ${c.numero_cuota}/${pry?.cantidad_cuotas || ''} préstamo ${pry?.acreedor || ''}`.trim(),
+        monto: Number((-Number(c.monto || 0)).toFixed(2)),
+      });
+    }
+  } catch { /* sin préstamos cargados el flujo sigue sin esa fuente */ }
 
   eventos.sort((a, b) => a.fecha.localeCompare(b.fecha) || (a.origen > b.origen ? 1 : -1));
 

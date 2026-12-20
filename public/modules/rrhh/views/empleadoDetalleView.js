@@ -14,6 +14,7 @@ import {
 import { esc, fmtMoney, fmtDate, renderActionBtn, mountAvatarUploader, linkSeguimientoEnvio, estadoBadge } from '../../../lib/format.js';
 import { EMPLEADO_FIELD_LABELS } from '../empleadoFields.js';
 import { openPdfFromGetEndpoint } from '../../../lib/printClient.js';
+import { descargarDesdeApi } from '../../../lib/download.js';
 import { navigate } from '../../../router.js';
 import { mountCombobox } from '../../../lib/autocomplete.js';
 import { fetchCustomFieldDefs, renderCustomFieldsSection } from '../../../lib/customFieldsHelper.js';
@@ -253,6 +254,18 @@ export async function renderEmpleadoDetalleView(params = {}) {
               </div>
             </div>
             <div class="ve-doc-field">
+              <label class="ve-doc-field-label">PIN de fichaje</label>
+              <div class="ve-doc-field-ctrl"><input type="password" inputmode="numeric" name="pin" value="" placeholder="Dejar vacío para no cambiar" /></div>
+            </div>
+            <div class="ve-doc-field">
+              <label class="ve-doc-field-label">Hora de entrada esperada</label>
+              <div class="ve-doc-field-ctrl"><input type="time" name="hora_entrada_esperada" value="${esc(emp.hora_entrada_esperada || '')}" /></div>
+            </div>
+            <div class="ve-doc-field">
+              <label class="ve-doc-field-label">Tolerancia (minutos)</label>
+              <div class="ve-doc-field-ctrl"><input type="number" min="0" step="1" name="tolerancia_minutos" value="${Number(emp.tolerancia_minutos ?? 10)}" /></div>
+            </div>
+            <div class="ve-doc-field">
               <label class="ve-doc-field-label">Modalidad de contratación</label>
               <div class="ve-doc-field-ctrl"><select name="modalidad_contrato_afip">${modalidadOptionsHtml}</select></div>
             </div>
@@ -343,6 +356,8 @@ export async function renderEmpleadoDetalleView(params = {}) {
                 <div class="card-header">
                   <div><h2>Fichajes y horas trabajadas</h2><span class="muted text-sm">Entradas, salidas y pausas registradas desde el portal o por RRHH.</span></div>
                   <button type="button" class="btn btn-sm btn-primary" id="btn-emp-fichar">+ Fichar entrada</button>
+                  <button type="button" class="btn btn-sm" id="btn-emp-control-pdf">Control horario PDF</button>
+                  <button type="button" class="btn btn-sm" id="btn-emp-control-csv">Control horario CSV</button>
                 </div>
                 <p class="muted text-sm" id="emp-fichajes-resumen"></p>
                 <div id="emp-fichajes-table"></div>
@@ -427,6 +442,14 @@ export async function renderEmpleadoDetalleView(params = {}) {
           });
         };
         dibujarFichajes();
+        root.querySelector('#btn-emp-control-pdf')?.addEventListener('click', () => {
+          openPdfFromGetEndpoint(`/api/print/control-horario/pdf?empleado_id=${emp.id}`);
+        });
+        root.querySelector('#btn-emp-control-csv')?.addEventListener('click', async () => {
+          try {
+            await descargarDesdeApi(`/api/nomina/control-horario/csv?empleado_id=${emp.id}`, `control-horario-${emp.legajo || emp.id}.csv`);
+          } catch (err) { toast(err.message, true); }
+        });
         root.querySelector('#btn-emp-fichar')?.addEventListener('click', async () => {
           const vals = await showFormModal({
             title: 'Registrar fichaje',
@@ -785,6 +808,8 @@ export async function renderEmpleadoDetalleView(params = {}) {
             return;
           }
           payload.cuenta_sueldos_id = payload.cuenta_sueldos_id ? Number(payload.cuenta_sueldos_id) : null;
+          if (!String(payload.pin || '').trim()) delete payload.pin;
+          if (payload.tolerancia_minutos !== undefined && payload.tolerancia_minutos !== '') payload.tolerancia_minutos = Math.max(0, Math.round(Number(payload.tolerancia_minutos) || 0));
           payload.imagen_url = empImagenUrl || '';
           payload.custom_fields = getEmpCustomFields();
           try {

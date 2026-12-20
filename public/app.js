@@ -81,7 +81,7 @@ function setAuthenticatedUI(user) {
   window.__currentUser = user || null;
   // Rutas públicas (portal de terceros y firma): sin barra ni menú interno,
   // estés logueado o no. El visitante solo ve el documento compartido.
-  document.body.classList.toggle('portal-publico', /^\/(portal|firmar|catalogo)\//.test(window.location.pathname || ''));
+  document.body.classList.toggle('portal-publico', /^\/(portal|firmar|catalogo|fichaje)(\/|$)/.test(window.location.pathname || ''));
   // Sin sesión no hay navegación: login, registro, recupero y configuración
   // inicial se muestran sin barra, sin buscador, sin escaneo ni tutoriales.
   document.body.classList.toggle('sin-navegacion', !user);
@@ -186,7 +186,8 @@ function setAuthenticatedUI(user) {
     const pubFirma = window.location.pathname.match(/^\/firmar\/([a-f0-9]{16,128})$/i);
     const pubPortal = window.location.pathname.match(/^\/portal\/([a-f0-9]{16,128})$/i);
     const pubCatalogo = window.location.pathname.match(/^\/catalogo\/([a-z0-9-]+)$/i);
-    if ((pubFirma || pubPortal || pubCatalogo) && !routerInitialized) {
+    const pubFichaje = window.location.pathname === '/fichaje';
+    if ((pubFirma || pubPortal || pubCatalogo || pubFichaje) && !routerInitialized) {
       routerInitialized = true;
       initRouter();
       return;

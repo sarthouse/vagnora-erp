@@ -37,6 +37,9 @@ export const RRHH_MODELS = {
       sueldo_basico: { type: 'REAL', notNull: true, default: 0, min: 0 },
       cuenta_sueldos_id: { type: 'INTEGER', references: 'plan_cuentas(id)', onDelete: 'SET NULL' },
       usuario_id: { type: 'INTEGER', references: 'usuarios(id)', onDelete: 'SET NULL' },
+      pin_hash: { type: 'TEXT', default: '' },
+      hora_entrada_esperada: { type: 'TEXT', default: '' },
+      tolerancia_minutos: { type: 'INTEGER', notNull: true, default: 10, min: 0 },
       contacto_id: { type: 'INTEGER', references: 'contactos(id)', onDelete: 'SET NULL' },
       observaciones: { type: 'TEXT', default: '' },
       notas: { type: 'TEXT', default: '' },
@@ -503,7 +506,7 @@ export const RRHH_MODELS = {
       fecha_hora: { type: 'TEXT', notNull: true, required: true },
       origen: {
         type: 'TEXT', notNull: true, default: 'admin',
-        enum: ['portal', 'admin'],
+        enum: ['portal', 'admin', 'kiosco'],
       },
       notas: { type: 'TEXT', default: '' },
       creado_en: { type: 'TEXT', default: '' },

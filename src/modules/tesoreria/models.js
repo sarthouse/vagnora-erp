@@ -228,6 +228,78 @@ export const TESORERIA_MODELS = {
     },
   },
 
+  prestamos: {
+    table: 'prestamos',
+    audit: true,
+    defaultOrder: 'id DESC',
+    fields: {
+      acreedor: { type: 'TEXT', notNull: true, required: true, label: 'Acreedor' },
+      contacto_id: { type: 'INTEGER', references: 'contactos(id)', onDelete: 'SET NULL' },
+      cuenta_id: { type: 'INTEGER', references: 'cuentas(id)', onDelete: 'SET NULL' },
+      capital: { type: 'REAL', notNull: true, default: 0, min: 0 },
+      tasa_pct: { type: 'REAL', notNull: true, default: 0, min: 0 },
+      cantidad_cuotas: { type: 'INTEGER', notNull: true, default: 1, min: 1 },
+      cuota_monto: { type: 'REAL', notNull: true, default: 0 },
+      fecha_otorgamiento: { type: 'TEXT', default: '' },
+      fecha_primera_cuota: { type: 'TEXT', notNull: true, required: true },
+      estado: {
+        type: 'TEXT', notNull: true, default: 'Activo',
+        enum: ['Activo', 'Cancelado'],
+      },
+      observaciones: { type: 'TEXT', default: '' },
+    },
+    indexes: [
+      { name: 'idx_prestamos_estado', columns: ['empresa_id', 'estado'] },
+    ],
+  },
+
+  prestamo_cuotas: {
+    table: 'prestamo_cuotas',
+    audit: true,
+    defaultOrder: 'numero_cuota ASC, id ASC',
+    fields: {
+      prestamo_id: { type: 'INTEGER', notNull: true, required: true, references: 'prestamos(id)', onDelete: 'CASCADE' },
+      numero_cuota: { type: 'INTEGER', notNull: true, default: 1, min: 1 },
+      fecha_vencimiento: { type: 'TEXT', notNull: true, required: true },
+      capital: { type: 'REAL', notNull: true, default: 0 },
+      interes: { type: 'REAL', notNull: true, default: 0 },
+      monto: { type: 'REAL', notNull: true, default: 0 },
+      estado: {
+        type: 'TEXT', notNull: true, default: 'Pendiente',
+        enum: ['Pendiente', 'Pagada', 'Vencida'],
+      },
+      fecha_pago: { type: 'TEXT', default: '' },
+      pago_id: { type: 'INTEGER', references: 'pagos(id)', onDelete: 'SET NULL' },
+    },
+    constraints: ['UNIQUE(empresa_id, prestamo_id, numero_cuota)'],
+    indexes: [
+      { name: 'idx_prestamo_cuotas_estado', columns: ['empresa_id', 'estado', 'fecha_vencimiento'] },
+      { name: 'idx_prestamo_cuotas_prestamo', columns: ['prestamo_id'] },
+    ],
+  },
+
+  carpeta_credito_items: {
+    table: 'carpeta_credito_items',
+    audit: true,
+    defaultOrder: 'id ASC',
+    fields: {
+      carpeta_id: { type: 'INTEGER', notNull: true, required: true, references: 'carpetas(id)', onDelete: 'CASCADE' },
+      tipo: {
+        type: 'TEXT', notNull: true, default: 'otro',
+        enum: ['balance', 'estado_resultados', 'libro_iva', 'flujo_caja', 'estatuto', 'constancias', 'otro'],
+      },
+      descripcion: { type: 'TEXT', default: '' },
+      estado: {
+        type: 'TEXT', notNull: true, default: 'Pendiente',
+        enum: ['Pendiente', 'Listo'],
+      },
+      documento_ref: { type: 'TEXT', default: '' },
+    },
+    indexes: [
+      { name: 'idx_carpeta_credito_items_carpeta', columns: ['empresa_id', 'carpeta_id'] },
+    ],
+  },
+
   cotizaciones_moneda: {
     table: 'cotizaciones_moneda',
     fields: {

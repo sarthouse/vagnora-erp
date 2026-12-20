@@ -15,6 +15,8 @@ import { specBalance, specLibroMayor, specEstadoResultados } from '../../contabi
 import { specCuentaCorriente } from '../print/cuentaCorrienteDeclarativo.js';
 import { getMargenConsolidado } from '../services/margenConsolidadoService.js';
 import { defaultConciliacionBancariaService } from '../services/conciliacionBancariaService.js';
+import { defaultPrestamoService } from '../services/prestamoService.js';
+import { specCarpetaCredito } from '../print/carpetaCreditoDeclarativo.js';
 
 function rangoDesdeQuery(query) {
   const periodo = query.get('periodo') || '';
@@ -281,6 +283,24 @@ const router = createRouter()
   .post('/api/tesoreria/cheques', ({ body, user }) => ({
     id: chequeSvc.registrarChequeTercero({ ...body, generar_asiento: body.generar_asiento === true }, user),
   }))
+
+  // --- PRESTAMOS Y CARPETA DE CREDITO ---
+  .get('/api/tesoreria/prestamos', ({ query }) => defaultPrestamoService.listPrestamos({
+    estado: query.get('estado') || undefined,
+  }))
+  .post('/api/tesoreria/prestamos', ({ body, user }) => ({ id: defaultPrestamoService.createPrestamo(body || {}, user) }), { status: 201 })
+  .get('/api/tesoreria/prestamos/:id', ({ params }) => orNotFound(defaultPrestamoService.getPrestamoById(Number(params.id)), 'Prestamo no encontrado'))
+  .post('/api/tesoreria/prestamos/cuotas/:cuotaId/pagar', ({ params, body, user }) => orNotFound(defaultPrestamoService.pagarCuota(Number(params.cuotaId), body || {}, user), 'Cuota no encontrada'), { status: 200 })
+  .get('/api/tesoreria/carpetas-credito', () => defaultPrestamoService.listCarpetasCredito())
+  .get('/api/tesoreria/carpetas-credito/:id', ({ params }) => orNotFound(defaultPrestamoService.getCarpetaCreditoDetalle(Number(params.id)), 'Carpeta no encontrada'))
+  .post('/api/tesoreria/carpetas-credito/:id/checklist', ({ params, user }) => defaultPrestamoService.asegurarChecklistCarpeta(Number(params.id), user), { status: 201 })
+  .post('/api/tesoreria/carpetas-credito/:id/items', ({ params, body, user }) => defaultPrestamoService.crearItemCarpeta(Number(params.id), body || {}, user), { status: 201 })
+  .put('/api/tesoreria/carpetas-credito/items/:itemId', ({ params, body, user }) => orNotFound(defaultPrestamoService.actualizarItemCarpeta(Number(params.itemId), body || {}, user), 'Item de carpeta no encontrado'))
+  .get('/api/print/carpeta-credito/:id/pdf', ({ params, res }) => {
+    const detalle = orNotFound(defaultPrestamoService.getCarpetaCreditoDetalle(Number(params.id)), 'Carpeta no encontrada');
+    const empCfg = getEmpresaConfig();
+    return sendPdf(res, renderDocument(specCarpetaCredito(detalle, empCfg), empCfg), `CarpetaCredito_${detalle.carpeta.codigo || params.id}.pdf`);
+  })
 
   .get('/api/monedas', () => MONEDAS_AR)
   .get('/api/contabilidad/cotizaciones/vigente', ({ query }) => {

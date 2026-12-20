@@ -5,6 +5,7 @@ import { renderLiquidacionDetalleView } from './views/liquidacionDetalleView.js'
 import { renderArtView } from './views/artView.js';
 import { registerRrhhTours } from './tour.js';
 import { renderReclutamientoView } from './views/reclutamientoView.js';
+import { renderFichajePublicoView } from './views/fichajePublicView.js';
 
 export function registerRrhhFrontend(registry, addRoute) {
   registry.register({
@@ -43,4 +44,5 @@ export function registerRrhhFrontend(registry, addRoute) {
   addRoute('/rrhh/conceptos', guard(() => renderNominaView({ section: 'conceptos' })), 'rrhh.ver');
   addRoute('/rrhh/convenios', guard(() => renderNominaView({ section: 'convenios' })), 'rrhh.ver');
   addRoute('/rrhh/reclutamiento', guard(() => renderReclutamientoView()), 'rrhh.ver');
+  addRoute('/fichaje', (c) => renderFichajePublicoView(c || document.getElementById('app-view')));
 }

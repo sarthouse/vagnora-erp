@@ -415,6 +415,45 @@ export function specAusentismo(datos = {}, emp = {}) {
   };
 }
 
+/** Control horario: entradas, salidas, pausas, horas y llegada tarde por día. */
+export function specControlHorario(datos = {}, emp = {}) {
+  void emp;
+  const filas = Array.isArray(datos.filas) ? datos.filas : [];
+  const t = datos.totales || {};
+  return {
+    formato: 'A4',
+    encabezado: { tipo: 'empresa', titulo: 'CONTROL HORARIO' },
+    contraparte: null,
+    bloques: [
+      {
+        tipo: 'texto',
+        texto: `Período ${datos.desde || ''} al ${datos.hasta || ''} · Días registrados: ${numeroTxt(t.dias)} · Llegadas tarde: ${numeroTxt(t.llegadas_tarde)} (${numeroTxt(t.minutos_tardanza)} min)`,
+      },
+      {
+        tipo: 'tabla',
+        columnas: [
+          { clave: 'legajo', label: 'Legajo', ancho: 16 },
+          { clave: 'empleado_nombre', label: 'Empleado', ancho: 44 },
+          { clave: 'fecha', label: 'Fecha', ancho: 22 },
+          { clave: 'primera_entrada', label: 'Entrada', ancho: 18 },
+          { clave: 'ultima_salida', label: 'Salida', ancho: 18 },
+          { clave: 'minutos_pausa', label: 'Pausa min', ancho: 20, align: 'right' },
+          { clave: 'horas_trabajadas', label: 'Horas', ancho: 18, align: 'right' },
+          { clave: '_tarde', label: 'Tardanza', ancho: 22, align: 'right' },
+        ],
+        filas: filas.map((f) => ({
+          ...f,
+          minutos_pausa: numeroTxt(f.minutos_pausa),
+          horas_trabajadas: numeroTxt(f.horas_trabajadas),
+          _tarde: f.minutos_tarde ? `${numeroTxt(f.minutos_tarde)} min` : '-',
+        })),
+      },
+    ],
+    codigoBarras: null,
+    anulado: false,
+  };
+}
+
 function numeroTxt(v) {
   const n = Number(v || 0);
   return Number.isFinite(n) ? n : 0;
@@ -433,6 +472,20 @@ export function costoLaboralCsv(datos = {}) {
       celdaCsvRrhh(f.legajo || ''), celdaCsvRrhh(f.empleado_nombre || `${f.apellido || ''} ${f.nombre || ''}`.trim()),
       numeroTxt(f.bruto).toFixed(2), numeroTxt(f.contribuciones_patronales).toFixed(2),
       numeroTxt(f.provision_sac).toFixed(2), numeroTxt(f.provision_vacaciones).toFixed(2), numeroTxt(f.costo_laboral_total).toFixed(2),
+    ].join(','));
+  }
+  return `${lineas.join('\r\n')}\r\n`;
+}
+
+export function controlHorarioCsv(datos = {}) {
+  const filas = Array.isArray(datos.filas) ? datos.filas : [];
+  const lineas = [['legajo', 'empleado', 'fecha', 'primera_entrada', 'ultima_salida', 'minutos_pausa', 'minutos_trabajados', 'horas_trabajadas', 'minutos_tarde', 'llegada_tarde'].join(',')];
+  for (const f of filas) {
+    lineas.push([
+      celdaCsvRrhh(f.legajo || ''), celdaCsvRrhh(f.empleado_nombre || ''),
+      celdaCsvRrhh(f.fecha || ''), celdaCsvRrhh(f.primera_entrada || ''), celdaCsvRrhh(f.ultima_salida || ''),
+      numeroTxt(f.minutos_pausa), numeroTxt(f.minutos_trabajados), numeroTxt(f.horas_trabajadas).toFixed(2),
+      numeroTxt(f.minutos_tarde), f.llegada_tarde ? 'si' : 'no',
     ].join(','));
   }
   return `${lineas.join('\r\n')}\r\n`;

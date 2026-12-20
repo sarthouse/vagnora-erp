@@ -214,7 +214,7 @@ export function registerCoreManifests(registry = defaultModuleRegistry) {
       { prefixes: ['/api/tesoreria/cobros'], read: 'tesoreria.ver', write: ['tesoreria.cobrar', 'tesoreria.editar'] },
       { prefixes: ['/api/tesoreria/pagos', '/api/tesoreria/cheques', '/api/tesoreria/transferencias'], read: 'tesoreria.ver', write: ['tesoreria.pagar', 'tesoreria.editar'] },
       { prefixes: ['/api/tesoreria'], read: 'tesoreria.ver', write: 'tesoreria.editar' },
-      { prefixes: ['/api/print/cobro/', '/api/print/pago/', '/api/print/certificado-retencion/', '/api/print/cuenta-corriente/', '/api/print/margen-consolidado/', '/api/print/conciliacion/'], read: 'tesoreria.ver', write: 'tesoreria.ver' },
+      { prefixes: ['/api/print/cobro/', '/api/print/pago/', '/api/print/certificado-retencion/', '/api/print/cuenta-corriente/', '/api/print/margen-consolidado/', '/api/print/conciliacion/', '/api/print/carpeta-credito/'], read: 'tesoreria.ver', write: 'tesoreria.ver' },
     ],
   });
   registry.register({
@@ -329,7 +329,7 @@ export function registerCoreManifests(registry = defaultModuleRegistry) {
     routePrefixes: ['/api/nomina', '/api/empleados', '/api/rrhh'],
     aclRules: [
       { prefixes: ['/api/nomina/liquidaciones'], read: ['rrhh.ver', 'contabilidad.ver'], write: 'rrhh.liquidar' },
-      { prefixes: ['/api/print/liquidacion/', '/api/print/recibo/', '/api/print/costo-laboral/', '/api/print/ausentismo/'], read: ['rrhh.ver', 'contabilidad.ver'], write: 'rrhh.liquidar' },
+      { prefixes: ['/api/print/liquidacion/', '/api/print/recibo/', '/api/print/costo-laboral/', '/api/print/ausentismo/', '/api/print/control-horario/'], read: ['rrhh.ver', 'contabilidad.ver'], write: 'rrhh.liquidar' },
       { prefixes: ['/api/nomina'], read: ['rrhh.ver', 'contabilidad.ver'], write: ['rrhh.editar', 'contabilidad.editar'] },
       { prefixes: ['/api/rrhh/vacantes', '/api/rrhh/postulantes'], read: 'rrhh.ver', write: 'rrhh.editar' },
     ],

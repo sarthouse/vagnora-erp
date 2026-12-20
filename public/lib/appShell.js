@@ -133,6 +133,7 @@ export const NAV_GROUPS = [
       { href: '/tesoreria', label: 'Cuentas y Pagos', perm: 'tesoreria.ver' },
       { href: '/tesoreria/flujo-caja', label: 'Flujo de Caja', perm: 'tesoreria.ver' },
       { href: '/tesoreria/cheques', label: 'Cheques', perm: 'tesoreria.ver' },
+      { href: '/tesoreria/prestamos', label: 'Préstamos', perm: 'tesoreria.ver' },
       { href: '/tesoreria/conciliacion', label: 'Conciliación', perm: 'tesoreria.ver' },
       { href: '/reportes/margen-consolidado', label: 'Margen consolidado', perm: 'tesoreria.ver' },
     ],

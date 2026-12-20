@@ -46,6 +46,12 @@ If you are coming from another system, do not load everything by hand: *Configur
 **HR end to end:** Recruitment (vacancies and candidates by stage, one-click conversion to employee) → employee record and leave → monthly payroll → at exit: explicit termination with date and cause, telegrams/registered letters filed under "Communications", final settlement (proportional SAC, accrued vacation, dismissal-month integration, notice pay, Art. 245 severance with cap/Vizzoti when configured) and the exit checklist (ARCA deregistration, payment within 4 business days and Art. 80 certificate within 30 calendar days, both alerted in the Calendar).
 
 
+**Projects (planning and tracking):** tasks live on a drag-and-drop Kanban with subtasks, dependencies, filterable **tags** and a lightweight **checklist** inside each task. Each project admits **members with roles** (owner, contributor, observer) plus a "My projects" filter; milestones can be **sprints** with a start date and their own progress. The live **timer** on a task records minutes into `tarea_tiempos` when stopped, and workspace documents support **Markdown import/export** (.md) while HTML stays the internal format.
+
+**Credit tools (Treasury):** cheques on hand and issued (including eCheqs) due dates appear in the **Calendar** and the projected cash flow. In *Treasury → Loans* you create a taken loan (lender, principal, total interest, number of installments and first due date): the system generates the **monthly installments** automatically (the last one absorbs rounding), projects them in the calendar and cash flow as outflows, and paying the last one closes the loan. For a bank application, create a **file** in Projects → Files, generate its **credit folder checklist** (balance sheet, income statement, VAT ledger, cash flow, by-laws and certificates) and print the cover + checklist as PDF from *Treasury → Loans → Credit folders*.
+
+**Time clock (kiosk):** on the employee record you set a **PIN** (stored hashed, never shown), the **expected entry time** and the **grace minutes**. On a plant tablet or PC open `/fichaje` (full screen, no session): the worker enters badge number or CUIT/CUIL + PIN and records entry, exit or break; terminated employees cannot clock in. The **time control** report (PDF or CSV) exports from the employee record's Time clock tab: first entry, last exit, breaks, worked hours and **late arrivals** against the expected time plus grace.
+
 1. **Purchase:** purchase order → receipt (stock operation) → supplier invoice → payment in Treasury. Receiving updates stock, costs and entries by itself.
 2. **Sale:** quote or direct sale → lines (search by name, SKU or **scanning the barcode**) → confirm (automatic reservation/entry/COGS) → delivery → collection (multi-method, with withholdings and extra charges if applicable).
 3. **Printing:** receipts, delivery notes, tickets and labels come from each sheet/list buttons. PDFs open in a **new tab** (no blob, no in-app viewer, per the single print engine); **thermal printers** go through the spool with honest status (no printer configured means an explicit Error job, never a fake completion), **CP850** encoding for accents/ñ and dynamic **58/80 mm** width from the configured printer.
@@ -83,7 +89,7 @@ If you are coming from another system, do not load everything by hand: *Configur
 - Filters, search and view mode live in the **URL**: reloading or sharing the link restores exactly what was on screen.
 - **Backups:** the database is a SQLite file in `db/` — back it up by copying it with the server stopped (or from *Databases*, with the master key). Multi-company within one database ≠ multi-database: the latter is for separating full instances.
 - **After updating code:** restart the server (the backend caches modules) and hard-refresh (`Ctrl+Shift+R`).
-- **Project health:** `npm run check` runs architecture/security audits and the full test suite (254) before closing a change.
+- **Project health:** `npm run check` runs architecture/security audits and the full test suite before closing a change. This guide tracks **v0.7.1** onward (including the Projects improvements, credit tools and time clock described in §3).
 
 ## 6. Common problems
 

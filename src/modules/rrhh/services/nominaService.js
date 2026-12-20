@@ -11,8 +11,9 @@ import {
   ESTADOS_ENTRADA_TRABAJO,
   TIPOS_PLAN_CUENTA,
   NATURALEZAS_CUENTA,
-  TIPOS_AUSENCIA, ESTADOS_ANTICIPO, TIPOS_CONCEPTO_NOMINA
+  TIPOS_AUSENCIA, ESTADOS_ANTICIPO, TIPOS_CONCEPTO_NOMINA, ORIGENES_FICHAJE, TIPOS_FICHAJE
 } from '../../../core/stateMachine.js';
+import { hashPassword, verifyPassword } from '../../base/services/authService.js';
 import { domainBus } from '../../../core/eventBus.js';
 import { soloDigitosDocumento, esCuitCuilValido, formatearCuitCuil, parseMontoAr } from '../../../../public/lib/ssotConstants.js';
 import { getActiveEmpresaId } from '../../../core/empresaContext.js';
@@ -209,6 +210,33 @@ function validateCbu(raw) {
 
 // ── Parámetros Previsionales ──────────────────────────────────────────────────
 
+/** Nunca exponer el hash del PIN de kiosco en respuestas de API. */
+export function sinPinEmpleado(emp) {
+  if (!emp) return emp;
+  const { pin_hash, ...resto } = emp;
+  void pin_hash;
+  return resto;
+}
+
+function errorEstado(message, status) {
+  const err = new Error(message);
+  err.status = status;
+  return err;
+}
+
+function normalizarHoraEsperada(valor) {
+  const v = String(valor || '').trim();
+  if (!v) return '';
+  if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(v)) throw new Error('La hora de entrada esperada debe tener formato HH:MM.');
+  return v;
+}
+
+function minutosDeHora(hhmm) {
+  const m = String(hhmm || '').match(/^(\d{1,2}):(\d{2})/);
+  if (!m) return null;
+  return Number(m[1]) * 60 + Number(m[2]);
+}
+
 export class NominaService {
   /**
    * @param {object} [deps]
@@ -361,7 +389,7 @@ export class NominaService {
     .orderBy('e.id', 'ASC');
   if (soloActivos) q.where('e.activo', 1);
   if (search) q.searchWhere(['e.apellido', 'e.nombre', 'e.legajo', 'e.cuil'], search);
-  return q.all();
+  return q.all().map(sinPinEmpleado);
 }
 
   _resolverNombresCct({ convenio_id = null, categoria_id = null } = {}) {
@@ -426,6 +454,9 @@ export class NominaService {
     cbu: validateCbu(b.cbu),
     sueldo_basico: Math.max(0, parseMontoAr(b.sueldo_basico)),
     cuenta_sueldos_id: b.cuenta_sueldos_id ? Number(b.cuenta_sueldos_id) : null,
+    pin_hash: b.pin ? hashPassword(String(b.pin)) : '',
+    hora_entrada_esperada: normalizarHoraEsperada(b.hora_entrada_esperada),
+    tolerancia_minutos: b.tolerancia_minutos !== undefined ? Math.max(0, Math.round(Number(b.tolerancia_minutos) || 0)) : 10,
     observaciones: String(b.observaciones || '').trim(),
     notas: String(b.notas || '').trim(),
     activo: b.activo === undefined ? 1 : (Number(b.activo) ? 1 : 0),
@@ -512,6 +543,13 @@ export class NominaService {
       });
     }
   }
+  if (b.pin !== undefined) {
+    const pinTxt = String(b.pin || '').trim();
+    if (pinTxt && pinTxt.length < 4) throw new Error('El PIN de fichaje debe tener al menos 4 caracteres.');
+    patch.pin_hash = pinTxt ? hashPassword(pinTxt) : '';
+  }
+  if (b.hora_entrada_esperada !== undefined) patch.hora_entrada_esperada = normalizarHoraEsperada(b.hora_entrada_esperada);
+  if (b.tolerancia_minutos !== undefined) patch.tolerancia_minutos = Math.max(0, Math.round(Number(b.tolerancia_minutos) || 0));
   if (b.cuenta_sueldos_id !== undefined) patch.cuenta_sueldos_id = b.cuenta_sueldos_id ? Number(b.cuenta_sueldos_id) : null;
   if (b.activo !== undefined) patch.activo = Number(b.activo) ? 1 : 0;
   if (b.custom_fields !== undefined) patch.custom_fields = b.custom_fields;
@@ -533,7 +571,7 @@ export class NominaService {
       motivo_baja: motivo,
       baja_por_liquidacion_id: null,
     }, user);
-    return empleadoRepo.findById(ex.id);
+    return sinPinEmpleado(empleadoRepo.findById(ex.id));
   }
 
   reactivarEmpleado(id, user = null) {
@@ -545,7 +583,7 @@ export class NominaService {
       motivo_baja: '',
       baja_por_liquidacion_id: null,
     }, user);
-    return empleadoRepo.findById(ex.id);
+    return sinPinEmpleado(empleadoRepo.findById(ex.id));
   }
 
   // ── Comunicaciones de egreso (telegramas / cartas documento) ─────────────
@@ -617,7 +655,7 @@ export class NominaService {
     if (b.constancia_baja_arca !== undefined) patch.constancia_baja_arca = String(b.constancia_baja_arca || '').trim();
     if (b.art80_entregado_en !== undefined) patch.art80_entregado_en = b.art80_entregado_en ? String(b.art80_entregado_en).slice(0, 10) : '';
     empleadoRepo.update(ex.id, patch, user);
-    return empleadoRepo.findById(ex.id);
+    return sinPinEmpleado(empleadoRepo.findById(ex.id));
   }
 
   // ── Fichajes (§7b) ─────────────────────────────────────────────────────────
@@ -628,14 +666,14 @@ export class NominaService {
     if (Number(emp.activo) === 0 || String(emp.fecha_baja || '').trim()) {
       throw new Error('El empleado está dado de baja: no puede fichar.');
     }
-    const tipo = String(b.tipo || 'entrada');
-    if (!['entrada', 'salida', 'pausa_inicio', 'pausa_fin'].includes(tipo)) throw new Error(`Tipo de fichaje inválido: ${tipo}.`);
+    const tipo = String(b.tipo || TIPOS_FICHAJE.ENTRADA);
+    if (!Object.values(TIPOS_FICHAJE).includes(tipo)) throw new Error(`Tipo de fichaje inválido: ${tipo}.`);
     const fechaHora = String(b.fecha_hora || new Date().toISOString()).slice(0, 19);
     const id = fichajeRepo.create({
       empleado_id: emp.id,
       tipo,
       fecha_hora: fechaHora,
-      origen: ['portal', 'admin'].includes(b.origen) ? b.origen : 'admin',
+      origen: Object.values(ORIGENES_FICHAJE).includes(b.origen) ? b.origen : ORIGENES_FICHAJE.ADMIN,
       notas: String(b.notas || '').trim(),
       creado_en: new Date().toISOString(),
     }, user);
@@ -685,6 +723,106 @@ export class NominaService {
     return { empleado_id: emp.id, fichajes, resumen: this.calcularHorasPorDia(fichajes) };
   }
 
+  /** Busca un empleado activo por legajo o por CUIL (solo dígitos). */
+  _buscarEmpleadoPorIdentificador(identificador) {
+    const ident = String(identificador || '').trim();
+    if (!ident) return null;
+    const digitos = ident.replace(/\D/g, '');
+    return empleadoRepo.query().all().find((e) => String(e.legajo || '').trim() === ident
+      || (digitos && String(e.cuil || '').replace(/\D/g, '') === digitos)) || null;
+  }
+
+  /**
+   * Fichaje de kiosco: valida legajo/CUIL + PIN (scrypt, sin usuario ERP)
+   * y registra entrada/salida con origen kiosco reutilizando ficharEmpleado.
+   */
+  ficharConPinKiosco(b = {}) {
+    const emp = this._buscarEmpleadoPorIdentificador(b.identificador);
+    if (!emp) throw errorEstado('No se encontró un empleado con ese legajo o CUIL.', 401);
+    if (Number(emp.activo) === 0 || String(emp.fecha_baja || '').trim()) {
+      throw errorEstado('El empleado está dado de baja: no puede fichar.', 403);
+    }
+    if (!emp.pin_hash) throw errorEstado('El empleado no tiene PIN de fichaje configurado.', 401);
+    if (!verifyPassword(String(b.pin || ''), emp.pin_hash)) {
+      throw errorEstado('PIN incorrecto.', 401);
+    }
+    const tipo = String(b.tipo || TIPOS_FICHAJE.ENTRADA);
+    return this.ficharEmpleado(emp.id, {
+      tipo,
+      fecha_hora: b.fecha_hora,
+      origen: ORIGENES_FICHAJE.KIOSCO,
+      notas: String(b.notas || '').trim(),
+    }, null);
+  }
+
+  /** Reporte de control horario agrupado por empleado y día, con llegada tarde. */
+  getControlHorarioPeriodo({ periodo = '', desde = null, hasta = null, empleado_id = null } = {}) {
+    let d = desde ? String(desde).slice(0, 10) : null;
+    let h = hasta ? String(hasta).slice(0, 10) : null;
+    const per = String(periodo || '').trim();
+    if (!d && /^\d{4}-\d{2}$/.test(per)) {
+      d = `${per}-01`;
+      const ultimo = new Date(Date.UTC(Number(per.slice(0, 4)), Number(per.slice(5, 7)), 0)).getUTCDate();
+      h = `${per}-${String(ultimo).padStart(2, '0')}`;
+    }
+    const qb = fichajeRepo.query().orderBy('fecha_hora', 'ASC');
+    if (d) qb.where('fecha_hora', '>=', `${d}T00:00:00`);
+    if (h) qb.where('fecha_hora', '<=', `${h}T23:59:59`);
+    if (empleado_id) qb.where('empleado_id', Number(empleado_id));
+    const fichajes = qb.all();
+    const porEmpleado = new Map();
+    for (const f of fichajes) {
+      if (!porEmpleado.has(Number(f.empleado_id))) porEmpleado.set(Number(f.empleado_id), []);
+      porEmpleado.get(Number(f.empleado_id)).push(f);
+    }
+    const filas = [];
+    for (const [empId, lista] of porEmpleado.entries()) {
+      const emp = empleadoRepo.findById(empId);
+      if (!emp) continue;
+      const resumenPorDia = new Map(this.calcularHorasPorDia(lista).map((r) => [r.fecha, r]));
+      const entradasPorDia = new Map();
+      const salidasPorDia = new Map();
+      for (const f of lista) {
+        const dia = String(f.fecha_hora || '').slice(0, 10);
+        if (f.tipo === TIPOS_FICHAJE.ENTRADA && !entradasPorDia.has(dia)) entradasPorDia.set(dia, f.fecha_hora);
+        if (f.tipo === TIPOS_FICHAJE.SALIDA) salidasPorDia.set(dia, f.fecha_hora);
+      }
+      const limiteMin = minutosDeHora(emp.hora_entrada_esperada);
+      const tolerancia = Math.max(0, Number(emp.tolerancia_minutos ?? 10) || 0);
+      for (const [fecha, resumen] of resumenPorDia.entries()) {
+        const primeraEntrada = entradasPorDia.get(fecha) || '';
+        const minutosEntrada = minutosDeHora(String(primeraEntrada).slice(11, 16));
+        const minutosTarde = (limiteMin !== null && minutosEntrada !== null)
+          ? Math.max(0, minutosEntrada - limiteMin - tolerancia)
+          : 0;
+        filas.push({
+          empleado_id: emp.id,
+          legajo: emp.legajo || '',
+          empleado_nombre: `${emp.apellido || ''} ${emp.nombre || ''}`.trim(),
+          fecha,
+          primera_entrada: primeraEntrada ? String(primeraEntrada).slice(11, 16) : '',
+          ultima_salida: salidasPorDia.has(fecha) ? String(salidasPorDia.get(fecha)).slice(11, 16) : '',
+          minutos_pausa: resumen.minutos_pausa || 0,
+          minutos_trabajados: resumen.minutos_trabajados || 0,
+          horas_trabajadas: resumen.horas_trabajadas || 0,
+          minutos_tarde: minutosTarde,
+          llegada_tarde: minutosTarde > 0,
+        });
+      }
+    }
+    filas.sort((a, b2) => a.empleado_nombre.localeCompare(b2.empleado_nombre) || a.fecha.localeCompare(b2.fecha));
+    return {
+      desde: d || '', hasta: h || '', periodo: per,
+      filas,
+      totales: {
+        dias: filas.length,
+        minutos_tardanza: filas.reduce((s, f) => s + f.minutos_tarde, 0),
+        llegadas_tarde: filas.filter((f) => f.llegada_tarde).length,
+        horas_trabajadas: Math.round(filas.reduce((s, f) => s + Number(f.horas_trabajadas || 0), 0) * 100) / 100,
+      },
+    };
+  }
+
   deleteEmpleado(id) {
   const usado = reciboRepo.query().where('empleado_id', Number(id)).count() > 0;
   if (usado) {
@@ -708,7 +846,7 @@ export class NominaService {
   const asignaciones_licencia = this.listAsignacionesLicencia({ empleado_id: emp.id });
   const entradas_trabajo = this.listEntradasTrabajo({ empleado_id: emp.id });
   const comunicaciones = comunicacionRepo.query().where('empleado_id', emp.id).orderBy('id', 'DESC').all();
-  return { empleado: emp, licencias, recibos, contratos, asignaciones_licencia, entradas_trabajo, comunicaciones };
+  return { empleado: sinPinEmpleado(emp), licencias, recibos, contratos, asignaciones_licencia, entradas_trabajo, comunicaciones };
 }
 
   listLicencias({ empleado_id, periodo, tipo, estado } = {}) {
@@ -2602,6 +2740,8 @@ export const deleteComunicacionEmpleado = (...args) => defaultNominaService.dele
 export const completarChecklistEgreso = (...args) => defaultNominaService.completarChecklistEgreso(...args);
 export const ficharEmpleado = (...args) => defaultNominaService.ficharEmpleado(...args);
 export const listFichajesEmpleado = (...args) => defaultNominaService.listFichajesEmpleado(...args);
+export const ficharConPinKiosco = (...args) => defaultNominaService.ficharConPinKiosco(...args);
+export const getControlHorarioPeriodo = (...args) => defaultNominaService.getControlHorarioPeriodo(...args);
 export const getEmpleadoDetalle = (...args) => defaultNominaService.getEmpleadoDetalle(...args);
 export const listLicencias = (...args) => defaultNominaService.listLicencias(...args);
 export const createLicencia = (...args) => defaultNominaService.createLicencia(...args);

@@ -4,6 +4,7 @@ import { runWithEmpresa } from '../core/empresaContext.js';
 import { authSvc, authenticateApiKeyRequest, handleDbRoutes, handlePublicAuthRoutes, handlePublicPortalRoutes, handlePublicMailEntrantesRoutes, handlePublicSlackCommandRoutes, handlePublicCatalogoRoutes } from '../modules/base/index.js';
 import { handlePublicFirmaRoutes, handlePublicCalendarFeedRoutes } from '../modules/proyectos/index.js';
 import { handlePublicMetaWhatsAppWebhookRoutes, handlePublicCrmLeadsRoutes } from '../modules/crm/index.js';
+import { handlePublicKioscoRoutes } from '../modules/rrhh/index.js';
 import { json, parseBody, serializeApiBooleans } from './http.js';
 import { registerCoreManifests } from '../modules/manifests.js';
 import { getEnabledModuleIdsForCurrentDb, toggleModuleForCurrentDb } from '../modules/moduleConfigService.js';
@@ -88,6 +89,7 @@ export async function handleApi(req, res, pathname) {
   if (await handlePublicCrmLeadsRoutes(req, res, pathname)) return;
   if (await handlePublicSlackCommandRoutes(req, res, pathname)) return;
   if (await handlePublicCatalogoRoutes(req, res, pathname)) return;
+  if (await handlePublicKioscoRoutes(req, res, pathname)) return;
   if (await handlePublicCalendarFeedRoutes(req, res, pathname)) return;
   if (await handlePublicMailEntrantesRoutes(req, res, pathname)) return;
 

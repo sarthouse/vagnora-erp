@@ -4,7 +4,7 @@ import * as lsdSvc from '../services/libroSueldosDigitalService.js';
 import { getConfig } from '../../base/services/configService.js';
 import { sendPdf, sendCsv, sendTxtAttachment, createRouter, orNotFound } from '../../../routes/http.js';
 import { renderDocument } from '../../../core/print/declarative.js';
-import { specLiquidacion, specRecibos, detalleDesdeSnapshotLiquidacion, specPapelTrabajoF931, specCostoLaboral, specAusentismo, costoLaboralCsv, ausentismoCsv } from '../print/rrhhDeclarativo.js';
+import { specLiquidacion, specRecibos, detalleDesdeSnapshotLiquidacion, specPapelTrabajoF931, specCostoLaboral, specAusentismo, costoLaboralCsv, ausentismoCsv, specControlHorario, controlHorarioCsv } from '../print/rrhhDeclarativo.js';
 import { defaultFirmaElectronicaService } from '../../proyectos/services/firmaService.js';
 import { defaultReclutamientoService } from '../services/reclutamientoService.js';
 
@@ -55,6 +55,22 @@ const router = createRouter()
     return sendPdf(res, renderDocument(specAusentismo(datos, empCfg), empCfg), `Ausentismo_${datos.periodo || ''}.pdf`);
   })
   .get('/api/nomina/ausentismo/csv', ({ query, res }) => sendCsv(res, ausentismoCsv(nominaSvc.getAusentismoPeriodo(query.get('periodo') || '')), 'ausentismo.csv'))
+  .get('/api/print/control-horario/pdf', ({ query, res }) => {
+    const datos = nominaSvc.getControlHorarioPeriodo({
+      periodo: query.get('periodo') || '',
+      desde: query.get('desde') || undefined,
+      hasta: query.get('hasta') || undefined,
+      empleado_id: query.get('empleado_id') ? Number(query.get('empleado_id')) : null,
+    });
+    const empCfg = getConfig()?.empresa || {};
+    return sendPdf(res, renderDocument(specControlHorario(datos, empCfg), empCfg), 'ControlHorario.pdf');
+  })
+  .get('/api/nomina/control-horario/csv', ({ query, res }) => sendCsv(res, controlHorarioCsv(nominaSvc.getControlHorarioPeriodo({
+    periodo: query.get('periodo') || '',
+    desde: query.get('desde') || undefined,
+    hasta: query.get('hasta') || undefined,
+    empleado_id: query.get('empleado_id') ? Number(query.get('empleado_id')) : null,
+  })), 'control-horario.csv'))
   .put('/api/nomina/parametros', ({ body }) => nominaSvc.updateParametrosPrevisionales(body))
 
   .get('/api/nomina/conceptos', ({ query }) => nominaSvc.listConceptos({ soloActivos: query.get('activos') === '1' }))
