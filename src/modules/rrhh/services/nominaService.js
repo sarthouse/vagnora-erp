@@ -133,6 +133,7 @@ export const reciboRepo = new BaseRepository({ model: MODELS.liquidacion_recibos
 export const reciboLineaRepo = new BaseRepository({ model: MODELS.liquidacion_recibo_lineas });
 export const anticipoRepo = new BaseRepository({ model: MODELS.rrhh_anticipos });
 export const comunicacionRepo = new BaseRepository({ model: MODELS.empleado_comunicaciones });
+export const fichajeRepo = new BaseRepository({ model: MODELS.empleado_fichajes });
 const empresaRepo = new BaseRepository({ model: MODELS.empresa_config });
 const empresasRepo = new BaseRepository({ model: MODELS.empresas });
 const planCuentaRepo = new BaseRepository({ model: MODELS.plan_cuentas });
@@ -619,6 +620,71 @@ export class NominaService {
     return empleadoRepo.findById(ex.id);
   }
 
+  // ── Fichajes (§7b) ─────────────────────────────────────────────────────────
+
+  ficharEmpleado(empleadoId, b = {}, user = null) {
+    const emp = empleadoRepo.findById(Number(empleadoId));
+    if (!emp) return null;
+    if (Number(emp.activo) === 0 || String(emp.fecha_baja || '').trim()) {
+      throw new Error('El empleado está dado de baja: no puede fichar.');
+    }
+    const tipo = String(b.tipo || 'entrada');
+    if (!['entrada', 'salida', 'pausa_inicio', 'pausa_fin'].includes(tipo)) throw new Error(`Tipo de fichaje inválido: ${tipo}.`);
+    const fechaHora = String(b.fecha_hora || new Date().toISOString()).slice(0, 19);
+    const id = fichajeRepo.create({
+      empleado_id: emp.id,
+      tipo,
+      fecha_hora: fechaHora,
+      origen: ['portal', 'admin'].includes(b.origen) ? b.origen : 'admin',
+      notas: String(b.notas || '').trim(),
+      creado_en: new Date().toISOString(),
+    }, user);
+    return fichajeRepo.findById(id);
+  }
+
+  /** Horas trabajadas por día desde pares entrada→salida menos pausas. */
+  calcularHorasPorDia(fichajes = []) {
+    const ordenados = [...fichajes].sort((a, b2) => String(a.fecha_hora).localeCompare(String(b2.fecha_hora)));
+    const porDia = new Map();
+    let entrada = null;
+    let pausaInicio = null;
+    const tocar = (dia) => {
+      if (!porDia.has(dia)) porDia.set(dia, { fecha: dia, minutos_trabajados: 0, minutos_pausa: 0, abierto: false });
+      return porDia.get(dia);
+    };
+    for (const f of ordenados) {
+      const dia = String(f.fecha_hora || '').slice(0, 10);
+      if (!dia) continue;
+      const t = new Date(f.fecha_hora).getTime();
+      if (f.tipo === 'entrada') { entrada = t; tocar(dia).abierto = true; }
+      else if (f.tipo === 'pausa_inicio') { pausaInicio = t; }
+      else if (f.tipo === 'pausa_fin' && pausaInicio !== null) {
+        tocar(dia).minutos_pausa += Math.max(0, Math.round((t - pausaInicio) / 60000));
+        pausaInicio = null;
+      } else if (f.tipo === 'salida' && entrada !== null) {
+        const filaDia = tocar(dia);
+        filaDia.minutos_trabajados += Math.max(0, Math.round((t - entrada) / 60000)) - filaDia.minutos_pausa;
+        filaDia.abierto = false;
+        entrada = null;
+      }
+    }
+    return [...porDia.values()].map((r) => ({
+      ...r,
+      minutos_trabajados: Math.max(0, r.minutos_trabajados),
+      horas_trabajadas: Math.round((Math.max(0, r.minutos_trabajados) / 60) * 100) / 100,
+    })).sort((a, b2) => a.fecha.localeCompare(b2.fecha));
+  }
+
+  listFichajesEmpleado(empleadoId, { desde = null, hasta = null } = {}) {
+    const emp = empleadoRepo.findById(Number(empleadoId));
+    if (!emp) return null;
+    const qb = fichajeRepo.query().where('empleado_id', emp.id).orderBy('fecha_hora', 'ASC');
+    if (desde) qb.where('fecha_hora', '>=', `${String(desde).slice(0, 10)}T00:00:00`);
+    if (hasta) qb.where('fecha_hora', '<=', `${String(hasta).slice(0, 10)}T23:59:59`);
+    const fichajes = qb.all();
+    return { empleado_id: emp.id, fichajes, resumen: this.calcularHorasPorDia(fichajes) };
+  }
+
   deleteEmpleado(id) {
   const usado = reciboRepo.query().where('empleado_id', Number(id)).count() > 0;
   if (usado) {
@@ -727,6 +793,11 @@ export class NominaService {
       con_goce: b.con_goce === undefined ? (tipo === TIPOS_AUSENCIA.AUSENCIA_INJUSTIFICADA ? 0 : 1) : (Number(b.con_goce) ? 1 : 0),
       siniestro_id: this._validarSiniestroParaLicencia(b.siniestro_id, empId),
       certificado_vencimiento: String(b.certificado_vencimiento || '').trim().slice(0, 10),
+      certificado_numero: String(b.certificado_numero || '').trim(),
+      institucion_medica: String(b.institucion_medica || '').trim(),
+      fecha_alta_medica: String(b.fecha_alta_medica || '').slice(0, 10),
+      numero_siniestro_art: String(b.numero_siniestro_art || '').trim(),
+      reintegro_art: b.reintegro_art !== undefined ? (Number(b.reintegro_art) ? 1 : 0) : 0,
       paga_art: b.paga_art !== undefined ? (Number(b.paga_art) ? 1 : 0) : (TIPOS_ART.has(tipo) ? 1 : 0),
       estado,
       observaciones: String(b.observaciones || '').trim(),
@@ -754,6 +825,11 @@ export class NominaService {
     if (b.con_goce !== undefined) patch.con_goce = Number(b.con_goce) ? 1 : 0;
     if (b.siniestro_id !== undefined) patch.siniestro_id = this._validarSiniestroParaLicencia(b.siniestro_id, ex.empleado_id);
     if (b.certificado_vencimiento !== undefined) patch.certificado_vencimiento = String(b.certificado_vencimiento || '').trim().slice(0, 10);
+    if (b.certificado_numero !== undefined) patch.certificado_numero = String(b.certificado_numero || '').trim();
+    if (b.institucion_medica !== undefined) patch.institucion_medica = String(b.institucion_medica || '').trim();
+    if (b.fecha_alta_medica !== undefined) patch.fecha_alta_medica = String(b.fecha_alta_medica || '').slice(0, 10);
+    if (b.numero_siniestro_art !== undefined) patch.numero_siniestro_art = String(b.numero_siniestro_art || '').trim();
+    if (b.reintegro_art !== undefined) patch.reintegro_art = Number(b.reintegro_art) ? 1 : 0;
     if (b.paga_art !== undefined) patch.paga_art = Number(b.paga_art) ? 1 : 0;
     if (b.estado !== undefined && b.estado !== ex.estado) {
       LICENCIA_SM.assertTransition(ex.estado, b.estado);
@@ -2443,6 +2519,8 @@ export const createComunicacionEmpleado = (...args) => defaultNominaService.crea
 export const updateComunicacionEmpleado = (...args) => defaultNominaService.updateComunicacionEmpleado(...args);
 export const deleteComunicacionEmpleado = (...args) => defaultNominaService.deleteComunicacionEmpleado(...args);
 export const completarChecklistEgreso = (...args) => defaultNominaService.completarChecklistEgreso(...args);
+export const ficharEmpleado = (...args) => defaultNominaService.ficharEmpleado(...args);
+export const listFichajesEmpleado = (...args) => defaultNominaService.listFichajesEmpleado(...args);
 export const getEmpleadoDetalle = (...args) => defaultNominaService.getEmpleadoDetalle(...args);
 export const listLicencias = (...args) => defaultNominaService.listLicencias(...args);
 export const createLicencia = (...args) => defaultNominaService.createLicencia(...args);

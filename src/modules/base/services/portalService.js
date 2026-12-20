@@ -46,6 +46,7 @@ export class PortalService {
     this.adjuntoRepo = deps.adjuntoRepo || new BaseRepository({ model: MODELS.adjuntos });
     this.usuarioRepo = deps.usuarioRepo || new BaseRepository({ model: MODELS.usuarios });
     this.pedidoRepo = deps.pedidoRepo || new BaseRepository({ model: MODELS.pedidos });
+    this.ventaRepo = deps.ventaRepo || new BaseRepository({ model: MODELS.ventas });
     this.pedidoLineaRepo = deps.pedidoLineaRepo || new BaseRepository({ model: MODELS.pedido_lineas });
     this.casoRepo = deps.casoRepo || new BaseRepository({ model: MODELS.casos });
     this.anticipoRepo = deps.anticipoRepo || new BaseRepository({ model: MODELS.rrhh_anticipos });
@@ -915,6 +916,52 @@ export class PortalService {
     const { addNota, listNotas } = await import('./metaService.js');
     addNota({ tipo: 'caso', id: caso.id, contenido, user });
     return this._casoLight(caso, { listNotasFn: listNotas });
+  }
+
+  async listMisPresupuestos(user) {
+    const cid = this._contactoIdDeUsuario(user);
+    const rows = this.ventaRepo.query().where('contacto_id', cid).where('estado', 'Presupuesto').orderBy('id', 'DESC').all();
+    return rows.map((v) => ({
+      id: v.id, numero: v.numero || `#${v.id}`, fecha: v.fecha || '', estado: v.estado || '',
+      total: v.total || 0, observaciones: v.observaciones || '',
+    }));
+  }
+
+  /**
+   * §5 Fase 2: el cliente pide un presupuesto desde el portal. Siempre
+   * acotado al contacto de la sesión; nace como venta en estado Presupuesto
+   * (borrador) con los precios que resuelve createVenta (lista del cliente).
+   */
+  async solicitarPresupuestoDesdePortal(user, b = {}) {
+    const cid = this._contactoIdDeUsuario(user);
+    const items = Array.isArray(b.items) ? b.items.filter((it) => it && Number(it.producto_id) > 0 && Number(it.cantidad || 0) > 0) : [];
+    if (!items.length && !String(b.notas || b.observaciones || '').trim()) throw badRequest('Indicá al menos un ítem o describí lo que necesitás cotizar.');
+    const { createVenta } = await import('../../ventas/services/ventaService.js');
+    const id = createVenta({
+      contacto_id: cid,
+      caracter: 'interno',
+      tipo_comprobante: 'FX',
+      estado: 'Presupuesto',
+      fecha: String(b.fecha || new Date().toISOString().slice(0, 10)).slice(0, 10),
+      observaciones: String(b.notas || b.observaciones || '').trim(),
+      lineas: items.map((it) => ({
+        producto_id: Number(it.producto_id),
+        cantidad: Number(it.cantidad || 1),
+      })),
+    }, user);
+    return { id, estado: 'Presupuesto' };
+  }
+
+  async ficharSelf(user, b = {}) {
+    const emp = this._empleadoDeUsuario(user);
+    const { ficharEmpleado } = await import('../../rrhh/services/nominaService.js');
+    return ficharEmpleado(emp.id, { tipo: b.tipo || 'entrada', origen: 'portal', notas: b.notas || '' }, user);
+  }
+
+  async listMisFichajes(user, { desde = null, hasta = null } = {}) {
+    const emp = this._empleadoDeUsuario(user);
+    const { listFichajesEmpleado } = await import('../../rrhh/services/nominaService.js');
+    return listFichajesEmpleado(emp.id, { desde, hasta });
   }
 
   listMisExpedientes(user) {

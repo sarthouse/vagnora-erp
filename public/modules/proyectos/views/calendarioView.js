@@ -23,6 +23,8 @@ export async function renderCalendarioView() {
     { id: 'caso', label: 'Casos / RMA' },
     { id: 'rrhh_vencimiento', label: 'Legales RRHH' },
     { id: 'flota', label: 'Flotas' },
+    { id: 'crm', label: 'CRM' },
+    { id: 'legal', label: 'Legal' },
   ];
   const origenesActivos = new Set(ORIGENES_CAL.map((o) => o.id));
   let todosItems = [];

@@ -123,6 +123,12 @@ export async function renderCrmPipelineView() {
                     <span>Cierre Estimado</span>
                     <input type="date" name="fecha_cierre_estimada" />
                   </label>
+                  <label>Próxima acción
+                    <input type="text" name="proxima_accion" placeholder="Ej: Llamar para cerrar" />
+                  </label>
+                  <label>Fecha próxima acción
+                    <input type="date" name="fecha_proxima_accion" />
+                  </label>
                   <div class="full">
                     <span class="muted">Productos de interés</span>
                     ${crmProductoInteresHtml(productos || [], new Set())}
@@ -155,6 +161,8 @@ export async function renderCrmPipelineView() {
                         valor_estimado: parseMontoAr(fd.get('valor_estimado') || 0),
                         origen_canal: String(fd.get('origen_canal') || 'directo').trim(),
                         fecha_cierre_estimada: String(fd.get('fecha_cierre_estimada') || '').trim(),
+                        proxima_accion: String(fd.get('proxima_accion') || '').trim(),
+                        fecha_proxima_accion: String(fd.get('fecha_proxima_accion') || '').trim(),
                         notas: String(fd.get('notas') || '').trim(),
                         productos_interes_ids: prodIds,
                         producto_esperado_id: prodIds[0] || null,
@@ -433,7 +441,7 @@ export async function renderCrmPipelineView() {
                     <article class="crm-kanban-card" draggable="true" data-opp-id="${o.id}">
                       <div><a href="/crm/oportunidades/${o.id}" data-link class="link-primary crm-kanban-card-title">${esc(o.titulo)}</a></div>
                       <div class="text-sm">${o.contacto_id ? `<a href="/contactos/${o.contacto_id}" data-link>${esc(o.contacto_nombre || '')}</a>` : ''}</div>
-                      <div class="text-sm"><strong>${esc(fmtMoney(o.valor_estimado || 0))}</strong>${o.fecha_cierre_estimada ? ` · Cierre ${esc(fmtDate(o.fecha_cierre_estimada))}` : ''}</div>
+                      <div class="text-sm"><strong>${esc(fmtMoney(o.valor_estimado || 0))}</strong>${o.fecha_cierre_estimada ? ` · Cierre ${esc(fmtDate(o.fecha_cierre_estimada))}` : ''}${o.proxima_accion ? ` · ${esc(o.proxima_accion)}${o.fecha_proxima_accion ? ` (${esc(fmtDate(o.fecha_proxima_accion))})` : ''}` : ''}</div>
                       ${o.origen_canal ? `<div><span class="badge badge-muted">${esc(canalLabel(o.origen_canal))}</span></div>` : ''}
                     </article>`).join('')}
                 </div>

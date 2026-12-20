@@ -38,6 +38,8 @@ export class ProyectoEventoService {
     this.legalIntimacionRepo = deps.legalIntimacionRepo || new BaseRepository({ model: MODELS.legal_intimaciones });
     this.legalPlanRepo = deps.legalPlanRepo || new BaseRepository({ model: MODELS.legal_planes_pago });
     this.legalCuotaRepo = deps.legalCuotaRepo || new BaseRepository({ model: MODELS.legal_plan_cuotas });
+    this.licenciaRepo = deps.licenciaRepo || new BaseRepository({ model: MODELS.empleado_licencias });
+    this.oportunidadRepo = deps.oportunidadRepo || new BaseRepository({ model: MODELS.crm_oportunidades });
   }
 
   listEventos({ proyecto_id, responsable_id, tipo, desde, hasta } = {}) {
@@ -474,6 +476,62 @@ export class ProyectoEventoService {
       } catch { return []; }
     })();
 
+    const crmAcciones = (() => {
+      try {
+        return this.oportunidadRepo.query()
+          .where('fecha_proxima_accion', '!=', '')
+          .all()
+          .filter((o) => cut10(o.fecha_proxima_accion) && inRange(cut10(o.fecha_proxima_accion)))
+          .filter((o) => !['Ganado', 'Perdido'].includes(String(o.etapa || '')))
+          .map((o) => ({
+            uid: `crm-accion-${o.id}`,
+            origen: 'crm',
+            id: o.id,
+            proyecto_id: null,
+            proyecto_nombre: '',
+            titulo: `Acción CRM: ${o.proxima_accion || o.titulo || ''}`.trim(),
+            descripcion: o.titulo || '',
+            tipo: 'crm_accion',
+            estado: o.etapa || '',
+            fecha: cut10(o.fecha_proxima_accion),
+            fecha_inicio: cut10(o.fecha_proxima_accion),
+            fecha_fin: cut10(o.fecha_proxima_accion),
+            todo_el_dia: true,
+            responsable_nombre: '',
+          }));
+      } catch { return []; }
+    })();
+
+    const altasMedicas = (() => {
+      try {
+        return this.licenciaRepo.query()
+          .where('fecha_alta_medica', '!=', '')
+          .whereIn('estado', ['Pendiente', 'Aprobada'])
+          .all()
+          .filter((l) => cut10(l.fecha_alta_medica) && inRange(cut10(l.fecha_alta_medica)))
+          .map((l) => {
+            const emp = this.empleadoRepo.findById(Number(l.empleado_id));
+            const nombreEmp = emp ? `${emp.apellido || ''} ${emp.nombre || ''}`.trim() : '';
+            return {
+              uid: `rrhh-alta-medica-${l.id}`,
+              origen: 'rrhh_vencimiento',
+              id: l.empleado_id,
+              proyecto_id: null,
+              proyecto_nombre: '',
+              titulo: `Alta médica: ${nombreEmp}`.trim(),
+              descripcion: `${l.tipo || ''}${l.numero_siniestro_art ? ` · Siniestro ART ${l.numero_siniestro_art}` : ''}`.trim(),
+              tipo: 'rrhh_vencimiento',
+              estado: 'alta_medica',
+              fecha: cut10(l.fecha_alta_medica),
+              fecha_inicio: cut10(l.fecha_alta_medica),
+              fecha_fin: cut10(l.fecha_alta_medica),
+              todo_el_dia: true,
+              responsable_nombre: '',
+            };
+          });
+      } catch { return []; }
+    })();
+
     const flota = (() => {
       try {
         const vehiculos = this.vehiculoRepo.query().where('activo', 1).all();
@@ -531,7 +589,7 @@ export class ProyectoEventoService {
       } catch { return []; }
     })();
 
-    return [...eventos, ...hitos, ...tareas, ...suscripciones, ...requerimientos, ...facturasVencidas, ...afipItems, ...casos, ...legales, ...flota, ...egresos, ...legal]
+    return [...eventos, ...hitos, ...tareas, ...suscripciones, ...requerimientos, ...facturasVencidas, ...afipItems, ...casos, ...legales, ...flota, ...egresos, ...legal, ...crmAcciones, ...altasMedicas]
       .sort((a, b) => a.fecha.localeCompare(b.fecha));
   }
 

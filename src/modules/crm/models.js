@@ -63,6 +63,8 @@ export const CRM_MODELS = {
       vendedor_usuario_id: { type: 'INTEGER', references: 'usuarios(id)', onDelete: 'SET NULL' },
       comisionista_contacto_id: { type: 'INTEGER', references: 'contactos(id)', onDelete: 'SET NULL' },
       fecha_cierre_estimada: { type: 'TEXT', default: '' },
+      proxima_accion: { type: 'TEXT', default: '' },
+      fecha_proxima_accion: { type: 'TEXT', default: '' },
       notas: { type: 'TEXT', default: '' },
     },
     indexes: [

@@ -1,5 +1,5 @@
 import { api, toast } from '../../../lib/api.js';
-import { esc, fmtDate, fmtMoney, fmtNum, renderActionBtn, linkSeguimientoEnvio, estadoBadge, cargarConFallback } from '../../../lib/format.js';
+import { esc, fmtDate, fmtDateTimeAr, fmtMoney, fmtNum, renderActionBtn, linkSeguimientoEnvio, estadoBadge, cargarConFallback } from '../../../lib/format.js';
 import { mountPageView, renderDataTable, mountViewSchema, mountFormFields, mountRichEditor, showConfirmModal, showPromptModal } from '../../../lib/engine/index.js';
 import { buildContactoFormConfig } from '../../contactos/views/contactosView.js';
 import { ESTADOS_TAREA, TIPOS_AUSENCIA, sincronizarFechasLicencia } from '../../../lib/ssotConstants.js';
@@ -682,6 +682,99 @@ const docColumns = [
           });
         },
       }] : []),
+      {
+        id: 'presupuestos',
+        label: 'Presupuestos pedidos',
+        html: `
+          <div class="card mb-md">
+            <div class="card-header"><h2>Pedir presupuesto</h2></div>
+            <form id="miportal-presupuesto-form" class="form-grid">
+              <label><span>Descripción de lo que necesitás</span><textarea name="notas" rows="2" placeholder="Contanos modelo, cantidades y plazos estimados"></textarea></label>
+              <p class="muted text-sm full">Tu solicitud queda como presupuesto en borrador a tu nombre; el equipo lo completa con precios de tu lista y te lo envía para aprobar.</p>
+              <div class="full actions"><button type="submit" class="btn btn-primary">Enviar solicitud</button></div>
+            </form>
+          </div>
+          <div class="card"><div id="miportal-presupuestos-table"></div></div>
+        `,
+        onMount: async (panel) => {
+          const dibujarPresupuestos = async () => {
+            const rows = await api('/api/portal-auth/mis-presupuestos').catch(() => []);
+            renderDataTable(panel.querySelector('#miportal-presupuestos-table'), {
+              rows: rows || [],
+              selectable: false,
+              paginate: false,
+              emptyText: 'Todavía no pediste presupuestos.',
+              columns: [
+                { label: 'Número', render: (r) => esc(r.numero || `#${r.id}`) },
+                { label: 'Fecha', render: (r) => (r.fecha ? fmtDate(r.fecha) : '-') },
+                { label: 'Estado', render: (r) => estadoBadge(r.estado) },
+                { label: 'Total', align: 'right', render: (r) => fmtMoney(r.total) },
+                { label: 'Observaciones', render: (r) => esc(r.observaciones || '—') },
+              ],
+            });
+          };
+          panel.querySelector('#miportal-presupuesto-form')?.addEventListener('submit', async (e) => {
+            e.preventDefault();
+            const fd = new FormData(e.currentTarget);
+            const notas = String(fd.get('notas') || '').trim();
+            if (!notas) { toast('Describí lo que necesitás cotizar.', true); return; }
+            try {
+              await api('/api/portal-auth/mis-presupuestos', { method: 'POST', body: { notas, items: [] } });
+              toast('Solicitud enviada');
+              e.currentTarget.reset();
+              await dibujarPresupuestos();
+            } catch (err) { toast(err.message, true); }
+          });
+          await dibujarPresupuestos();
+        },
+      },
+      {
+        id: 'fichajes',
+        label: 'Mis fichajes',
+        html: `
+          <div class="card mb-md">
+            <div class="card-header"><h2>Fichar entrada / salida</h2></div>
+            <div class="card-body">
+              <div class="actions">
+                <button type="button" class="btn btn-primary btn-sm" data-fichar="entrada">Fichar entrada</button>
+                <button type="button" class="btn btn-sm" data-fichar="salida">Fichar salida</button>
+                <button type="button" class="btn btn-sm" data-fichar="pausa_inicio">Iniciar pausa</button>
+                <button type="button" class="btn btn-sm" data-fichar="pausa_fin">Fin de pausa</button>
+              </div>
+              <p class="muted text-sm mt-md" id="miportal-fichajes-resumen"></p>
+            </div>
+          </div>
+          <div class="card"><div id="miportal-fichajes-table"></div></div>
+        `,
+        onMount: async (panel) => {
+          const dibujarFichajes = async () => {
+            const data = await api('/api/portal-auth/fichajes').catch(() => null);
+            const resumen = panel.querySelector('#miportal-fichajes-resumen');
+            if (resumen && data?.resumen?.length) {
+              resumen.textContent = 'Horas por día: ' + data.resumen.map((r) => `${r.fecha}: ${r.horas_trabajadas} h`).join(' · ');
+            }
+            renderDataTable(panel.querySelector('#miportal-fichajes-table'), {
+              rows: data?.fichajes || [],
+              selectable: false,
+              paginate: false,
+              emptyText: 'Todavía no fichaste.',
+              columns: [
+                { label: 'Fecha y hora', render: (r) => (r.fecha_hora ? fmtDateTimeAr(r.fecha_hora) : '-') },
+                { label: 'Tipo', render: (r) => estadoBadge(r.tipo) },
+                { label: 'Origen', render: (r) => esc(r.origen || '—') },
+              ],
+            });
+          };
+          panel.querySelectorAll('[data-fichar]').forEach((btn) => btn.addEventListener('click', async () => {
+            try {
+              await api('/api/portal-auth/fichajes', { method: 'POST', body: { tipo: btn.dataset.fichar } });
+              toast('Fichaje registrado');
+              await dibujarFichajes();
+            } catch (err) { toast(err.message, true); }
+          }));
+          await dibujarFichajes();
+        },
+      },
       {
         id: 'expedientes',
         label: 'Expedientes',

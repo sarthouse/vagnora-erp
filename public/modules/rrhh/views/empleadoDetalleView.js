@@ -336,6 +336,20 @@ export async function renderEmpleadoDetalleView(params = {}) {
             `,
           },
           {
+            id: 'fichajes',
+            label: 'Fichajes',
+            html: `
+              <div class="card">
+                <div class="card-header">
+                  <div><h2>Fichajes y horas trabajadas</h2><span class="muted text-sm">Entradas, salidas y pausas registradas desde el portal o por RRHH.</span></div>
+                  <button type="button" class="btn btn-sm btn-primary" id="btn-emp-fichar">+ Fichar entrada</button>
+                </div>
+                <p class="muted text-sm" id="emp-fichajes-resumen"></p>
+                <div id="emp-fichajes-table"></div>
+              </div>
+            `,
+          },
+          {
             id: 'contratos',
             label: 'Contratos Laborales',
             badge: contratos.length,
@@ -395,6 +409,44 @@ export async function renderEmpleadoDetalleView(params = {}) {
           }));
         };
         dibujarComunicaciones();
+        const dibujarFichajes = async () => {
+          const data = await api(`/api/nomina/empleados/${emp.id}/fichajes`).catch(() => null);
+          const resumenEl = root.querySelector('#emp-fichajes-resumen');
+          if (resumenEl && data?.resumen?.length) {
+            resumenEl.textContent = 'Horas por día: ' + data.resumen.map((r) => `${r.fecha}: ${r.horas_trabajadas} h`).join(' · ');
+          }
+          renderDataTable(root.querySelector('#emp-fichajes-table'), {
+            rows: data?.fichajes || [],
+            emptyText: 'Sin fichajes en este período.',
+            columns: [
+              { label: 'Fecha y hora', render: (f) => (f.fecha_hora ? fmtDate(f.fecha_hora) : '-') },
+              { label: 'Tipo', render: (f) => estadoBadge(f.tipo) },
+              { label: 'Origen', render: (f) => esc(f.origen || '—') },
+              { label: 'Notas', render: (f) => esc(f.notas || '—') },
+            ],
+          });
+        };
+        dibujarFichajes();
+        root.querySelector('#btn-emp-fichar')?.addEventListener('click', async () => {
+          const vals = await showFormModal({
+            title: 'Registrar fichaje',
+            submitText: 'Fichar',
+            fields: [
+              { name: 'tipo', label: 'Tipo', type: 'select', required: true, value: 'entrada', options: [
+                { value: 'entrada', label: 'Entrada' }, { value: 'salida', label: 'Salida' },
+                { value: 'pausa_inicio', label: 'Inicio de pausa' }, { value: 'pausa_fin', label: 'Fin de pausa' },
+              ] },
+              { name: 'fecha_hora', label: 'Fecha y hora', type: 'datetime-local', value: new Date().toISOString().slice(0, 16) },
+              { name: 'notas', label: 'Notas' },
+            ],
+          });
+          if (!vals) return;
+          try {
+            await api(`/api/nomina/empleados/${emp.id}/fichajes`, { method: 'POST', body: { tipo: vals.tipo, fecha_hora: vals.fecha_hora ? `${vals.fecha_hora}:00` : undefined, notas: vals.notas || '' } });
+            toast('Fichaje registrado');
+            await dibujarFichajes();
+          } catch (err) { toast(err.message, true); }
+        });
         root.querySelector('#btn-emp-checklist')?.addEventListener('click', async () => {
           try {
             await api(`/api/nomina/empleados/${emp.id}/checklist-egreso`, {
@@ -512,6 +564,11 @@ export async function renderEmpleadoDetalleView(params = {}) {
           },
           columns: [
             { key: 'tipo', label: 'Tipo', type: 'select', options: TIPOS_LICENCIA.map(v => ({ value: v, label: v })) },
+            { key: 'certificado_numero', label: 'Certificado N.º (salud/ART)', type: 'text' },
+            { key: 'institucion_medica', label: 'Institución médica', type: 'text' },
+            { key: 'fecha_alta_medica', label: 'Alta médica', type: 'date' },
+            { key: 'numero_siniestro_art', label: 'Siniestro ART', type: 'text' },
+            { key: 'reintegro_art', label: 'Reintegro ART', type: 'checkbox' },
             { key: 'periodo', label: 'Período', type: 'text', readOnly: true },
             { key: 'fecha_desde', label: 'Desde', type: 'date', render: r => fmtDate(r.fecha_desde) },
             { key: 'fecha_hasta', label: 'Hasta', type: 'date', render: r => fmtDate(r.fecha_hasta) },

@@ -74,6 +74,11 @@ export const RRHH_MODELS = {
         default: 'Aprobada',
         enum: ['Pendiente', 'Aprobada', 'Rechazada', 'Liquidada'],
       },
+      certificado_numero: { type: 'TEXT', default: '' },
+      institucion_medica: { type: 'TEXT', default: '' },
+      fecha_alta_medica: { type: 'TEXT', default: '' },
+      numero_siniestro_art: { type: 'TEXT', default: '' },
+      reintegro_art: { type: 'INTEGER', notNull: true, default: 0, boolean: true },
       observaciones: { type: 'TEXT', default: '' },
     },
     indexes: [{ name: 'idx_emp_lic_emp_per', columns: ['empleado_id', 'periodo'] }],
@@ -481,6 +486,30 @@ export const RRHH_MODELS = {
     },
     indexes: [
       { name: 'idx_emp_comunicaciones_emp', columns: ['empresa_id', 'empleado_id', 'tipo'] },
+    ],
+  },
+
+  empleado_fichajes: {
+    table: 'empleado_fichajes',
+    audit: true,
+    defaultOrder: 'fecha_hora DESC, id DESC',
+    fields: {
+      empresa_id: { type: 'INTEGER', notNull: true, default: 1, references: 'empresas(id)', onDelete: 'RESTRICT' },
+      empleado_id: { type: 'INTEGER', notNull: true, required: true, references: 'empleados(id)', onDelete: 'CASCADE' },
+      tipo: {
+        type: 'TEXT', notNull: true, required: true,
+        enum: ['entrada', 'salida', 'pausa_inicio', 'pausa_fin'],
+      },
+      fecha_hora: { type: 'TEXT', notNull: true, required: true },
+      origen: {
+        type: 'TEXT', notNull: true, default: 'admin',
+        enum: ['portal', 'admin'],
+      },
+      notas: { type: 'TEXT', default: '' },
+      creado_en: { type: 'TEXT', default: '' },
+    },
+    indexes: [
+      { name: 'idx_fichajes_emp_fecha', columns: ['empresa_id', 'empleado_id', 'fecha_hora'] },
     ],
   },
 };

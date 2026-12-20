@@ -48,7 +48,7 @@ const SCOPED_BY_EMPRESA_MODELS = [
   'cierres_ejercicio', 'cierres_mensuales', 'cuentas', 'extracto_movimientos', 'flujo_proyecciones',
   'empleados', 'empleado_contratos', 'convenios_cct', 'cct_categorias', 'art_polizas', 'empleado_siniestros',
   'feriados', 'empleado_asignaciones_licencia', 'nomina_entradas_trabajo',
-  'liquidaciones_sueldos', 'rrhh_anticipos', 'rrhh_vacantes', 'rrhh_postulantes', 'empleado_comunicaciones', 'activos_fijos', 'operaciones_stock',
+  'liquidaciones_sueldos', 'rrhh_anticipos', 'rrhh_vacantes', 'rrhh_postulantes', 'empleado_comunicaciones', 'empleado_fichajes', 'mensajes_internos', 'activos_fijos', 'operaciones_stock',
   'movimientos_stock', 'stock_quants', 'stock_seriales', 'venta_linea_seriales', 'vinculos_producto_tienda', 'pedidos', 'ordenes_produccion',
   'presupuestos', 'recetas', 'taller_tarifas', 'canal_costos_config', 'canal_costos_producto_config', 'tareas', 'proyectos', 'proyecto_hitos', 'tarea_tiempos', 'proyecto_eventos', 'proyecto_documentos', 'proyecto_hojas', 'proyecto_tableros', 'documento_firmas', 'documento_firma_tokens', 'carpetas', 'documento_clausulas', 'documento_plantillas', 'contratos',
   'caja_sesiones', 'caja_movimientos',

@@ -286,6 +286,10 @@ export class CrmPipelineService {
       productos_interes_json: prodJson,
       usuario_id: b.usuario_id ? Number(b.usuario_id) : (user?.id || null),
       fecha_cierre_estimada: String(b.fecha_cierre_estimada || '').slice(0, 10),
+      proxima_accion: String(b.proxima_accion || '').trim(),
+      fecha_proxima_accion: String(b.fecha_proxima_accion || '').slice(0, 10),
+      vendedor_usuario_id: b.vendedor_usuario_id ? Number(b.vendedor_usuario_id) : (user?.id || null),
+      comisionista_contacto_id: b.comisionista_contacto_id ? Number(b.comisionista_contacto_id) : null,
       notas: String(b.notas || '').trim(),
     };
     this.oportunidadRepo.validate(payload);
@@ -302,6 +306,10 @@ export class CrmPipelineService {
     if (b.probabilidad !== undefined) patch.probabilidad = Math.max(0, Math.min(100, Number(b.probabilidad || 0)));
     if (b.origen_canal !== undefined) patch.origen_canal = String(b.origen_canal || 'directo').trim();
     if (b.fecha_cierre_estimada !== undefined) patch.fecha_cierre_estimada = String(b.fecha_cierre_estimada || '').slice(0, 10);
+    if (b.proxima_accion !== undefined) patch.proxima_accion = String(b.proxima_accion || '').trim();
+    if (b.fecha_proxima_accion !== undefined) patch.fecha_proxima_accion = String(b.fecha_proxima_accion || '').slice(0, 10);
+    if (b.vendedor_usuario_id !== undefined) patch.vendedor_usuario_id = b.vendedor_usuario_id ? Number(b.vendedor_usuario_id) : null;
+    if (b.comisionista_contacto_id !== undefined) patch.comisionista_contacto_id = b.comisionista_contacto_id ? Number(b.comisionista_contacto_id) : null;
     if (b.notas !== undefined) patch.notas = String(b.notas || '').trim();
     if (b.productos_interes_ids !== undefined || b.productos_interes !== undefined || b.producto_esperado_id !== undefined) {
       const { json: prodJson, primaryId } = this._normalizeProductosInteres(b);
@@ -417,6 +425,8 @@ export class CrmPipelineService {
     }
     return this.oportunidadRepo.transaction(() => {
       const presId = this.presupuestoRepo.create({
+        vendedor_usuario_id: ex.vendedor_usuario_id || null,
+        comisionista_contacto_id: ex.comisionista_contacto_id || null,
         titulo: b.titulo || ex.titulo,
         fecha: String(b.fecha || new Date().toISOString().slice(0, 10)).slice(0, 10),
         estado: ESTADOS_PRESUPUESTO.BORRADOR,

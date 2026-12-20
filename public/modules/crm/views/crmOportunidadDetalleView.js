@@ -60,6 +60,14 @@ export async function renderCrmOportunidadDetalleView(container, id) {
           <span>Cierre Estimado</span>
           <input type="date" name="fecha_cierre_estimada" value="${esc(op.fecha_cierre_estimada || '')}" />
         </label>
+        <label>
+          <span>Próxima acción</span>
+          <input type="text" name="proxima_accion" value="${esc(op.proxima_accion || '')}" placeholder="Ej: Llamar para cerrar" />
+        </label>
+        <label>
+          <span>Fecha próxima acción</span>
+          <input type="date" name="fecha_proxima_accion" value="${esc(op.fecha_proxima_accion || '')}" />
+        </label>
         <div class="full">
           ${crmProductoInteresHtml(prodVendibles, selectedProdIds)}
         </div>
@@ -223,6 +231,8 @@ export async function renderCrmOportunidadDetalleView(container, id) {
                   titulo: String(fd.get('titulo') || '').trim(),
                   valor_estimado: parseMontoAr(fd.get('valor_estimado') || 0),
                   fecha_cierre_estimada: String(fd.get('fecha_cierre_estimada') || '').trim(),
+                  proxima_accion: String(fd.get('proxima_accion') || '').trim(),
+                  fecha_proxima_accion: String(fd.get('fecha_proxima_accion') || '').trim(),
                   notas: String(fd.get('notas') || '').trim(),
                   productos_interes_ids: Array.from(selectedProdIds),
                 },
