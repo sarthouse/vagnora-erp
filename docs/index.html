@@ -45,6 +45,8 @@
   <div id="app">Cargando documentación…</div>
   <script>
     window.$docsify = {
+      basePath: location.pathname.replace(/\/(?:index|guias)\.html$/, '/'),
+      homepage: 'README.md',
       name: 'Vagnora ERP',
       logo: 'assets/logo-sidebar.svg',
       nameLink: '/',
