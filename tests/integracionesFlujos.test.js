@@ -127,6 +127,86 @@ test('MeLi: fallback de cuenta de cobro deja advertencia en la orden y en el cob
   });
 });
 
+test('MP: pago vinculado a cobro bruto de Woo/MeLi no duplica y asienta comisiones/retenciones (idempotente)', async () => {
+  await withIsolatedDb(async () => {
+    const bancoCtaId = planRepo.create({ codigo: '1.1.02.92', nombre: 'Billetera MP Test B', tipo: 'activo', naturaleza: 'deudora', imputable: 1 });
+    const bancoId = cuentaRepo.create({ nombre: 'Mercado Pago Test B', tipo: 'billetera', cuenta_contable_id: bancoCtaId });
+    const contactoId = contactoRepo.create({ nombre: 'Cliente MP B' });
+    const ventaId = ventaRepo.create({
+      fecha: '2026-11-10', numero: 'FX 0001-00000002', contacto_id: contactoId, estado: 'Confirmada', total: 12100,
+    });
+    const ctaRetId = planRepo.create({ codigo: '1.1.13', nombre: 'Percepciones IIBB SIRTAC CABA B', tipo: 'activo', naturaleza: 'deudora', imputable: 1 });
+    new BaseRepository({ model: MODELS.impuestos_config }).create({
+      nombre: 'Percepción IIBB SIRTAC CABA B', tipo: 'percepcion', aplica_a: 'ambos',
+      jurisdiccion_codigo: '901', codigo_regimen: 'SIRTAC', cuenta_contable_id: ctaRetId,
+    });
+    saveMpConfig({ nombre_cuenta: 'Cuenta Principal B', access_token: 'APP_USR-token-b', cuenta_tesoreria_id: bancoId, activo: 1 });
+
+    // Cobro automático bruto previo (como el de Woo/MeLi).
+    const cobroPrevioId = createCobro({
+      fecha: '2026-11-10', contacto_id: contactoId, venta_id: ventaId, cuenta_id: bancoId,
+      metodo: 'Transferencia', monto: 12100, estado: 'Confirmado',
+      concepto: 'Cobro Orden Mercado Libre #1947000222',
+    });
+
+    const pagoApi = {
+      id: 555000222,
+      order: { id: 1947000222 },
+      external_reference: 'FX 0001-00000002',
+      status: 'approved',
+      payment_method_id: 'visa',
+      payment_type_id: 'credit_card',
+      installments: 1,
+      date_created: '2026-11-10T10:00:00.000-03:00',
+      money_release_date: '2026-11-11T00:00:00.000-03:00',
+      total_paid_amount: 12100,
+      fee_details: [],
+      charges_details: [
+        { name: 'mercadopago_fee', type: 'fee', amounts: { original: 1000, refunded: 0 } },
+        { name: 'digital_services-null', type: 'tax', amounts: { original: 100, refunded: 0 } },
+        { name: 'tax_withholding_sirtac-caba', type: 'tax', rate: 1.65, base_amount: 12100, amounts: { original: 200, refunded: 0 } },
+      ],
+      transaction_details: { net_received_amount: 10800 },
+      additional_info: { items: [{ title: 'Producto MP', quantity: 1 }] },
+    };
+    const svc = new MercadoPagoService({
+      sleepImpl: async () => {},
+      fetchImpl: async (url) => {
+        if (String(url).includes('/v1/payments/search')) {
+          return new Response(JSON.stringify({ paging: { total: 1, limit: 50, offset: 0 }, results: [pagoApi] }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+        }
+        return new Response('{}', { status: 404 });
+      },
+    });
+
+    await svc.importarPagos({ dias: 30 });
+    const pagoRow = svc.listarPagos({}).find((p) => String(p.payment_id) === '555000222');
+    assert.ok(pagoRow);
+
+    const res = svc.crearCobroDesdePago(pagoRow.id, { venta_id: ventaId });
+    assert.equal(res.creado, false, 'no crea un segundo cobro');
+    assert.equal(Number(res.cobro_id), Number(cobroPrevioId));
+    assert.equal(cobroRepo.query().where('venta_id', ventaId).all().length, 1, 'sigue habiendo un solo cobro');
+
+    const pagoTras = new BaseRepository({ model: MODELS.mp_pagos }).findById(pagoRow.id);
+    assert.equal(Number(pagoTras.cargos_asentados), 1, `cargos asentados (error: ${pagoTras.cargos_error || 'sin error'})`);
+
+    const asientoRepo = new BaseRepository({ model: MODELS.asientos });
+    const asientos = asientoRepo.query().where('concepto', 'Cargos Mercado Pago 555000222').all();
+    assert.equal(asientos.length, 1, 'un solo asiento de ajuste');
+    const lineaRepo = new BaseRepository({ model: MODELS.asiento_lineas });
+    const lineas = lineaRepo.query().where('asiento_id', asientos[0].id).all();
+    const totalDebe = lineas.reduce((a, l) => a + Number(l.debe || 0), 0);
+    const totalHaber = lineas.reduce((a, l) => a + Number(l.haber || 0), 0);
+    assert.equal(Math.round(totalDebe * 100) / 100, 1300);
+    assert.equal(Math.round(totalHaber * 100) / 100, 1300);
+
+    // Idempotencia: una segunda pasada no duplica el asiento.
+    svc.crearCobroDesdePago(pagoRow.id, { venta_id: ventaId });
+    assert.equal(asientoRepo.query().where('concepto', 'Cargos Mercado Pago 555000222').all().length, 1);
+  });
+});
+
 test('MP: pago ya cobrado que pasa a reembolsado emite mp.pago_en_revision', async () => {
   await withIsolatedDb(async () => {
     revisionesMp.length = 0;

@@ -41,6 +41,7 @@ export const mpCompraRepo = new BaseRepository({ model: MODELS.compras });
 export const mpCuentaRepo = new BaseRepository({ model: MODELS.cuentas });
 export const mpContactoRepo = new BaseRepository({ model: MODELS.contactos });
 export const mpMeliConfigRepo = new BaseRepository({ model: MODELS.meli_config });
+export const mpAsientoRepo = new BaseRepository({ model: MODELS.asientos });
 
 const MP_API_BASE = 'https://api.mercadopago.com';
 const MASK_PREFIX = '****';
@@ -756,6 +757,7 @@ export class MercadoPagoService {
     this.mpMeliOrdenRepo = deps.mpMeliOrdenRepo || mpMeliOrdenRepo;
     this.mpWooPedidoRepo = deps.mpWooPedidoRepo || mpWooPedidoRepo;
     this.mpCobroRepo = deps.mpCobroRepo || mpCobroRepo;
+    this.mpAsientoRepo = deps.mpAsientoRepo || mpAsientoRepo;
     this.mpCobroLineaRepo = deps.mpCobroLineaRepo || mpCobroLineaRepo;
     this.mpPlanCuentaRepo = deps.mpPlanCuentaRepo || mpPlanCuentaRepo;
     this.mpImpuestoConfigRepo = deps.mpImpuestoConfigRepo || mpImpuestoConfigRepo;
@@ -1658,6 +1660,140 @@ export class MercadoPagoService {
    * referencia del pago de Mercado Pago, sin tocar montos ni crear otro
    * cobro. Idempotente: no duplica textos si ya están presentes.
    */
+  /**
+   * Asiento de ajuste de cargos cuando el pago de MP se vincula a un cobro
+   * ya existente por el bruto (automático de Woo/MeLi): debita transitoria
+   * 1.1.09 (comisiones+cuotas+envío), servicios digitales 5.2.11 y
+   * retenciones sufridas, con contrapartida en la cuenta del cobro. No
+   * altera el total imputado a la venta. Idempotente: flag en mp_pagos +
+   * concepto de asiento por payment_id; los cobros creados desde el propio
+   * pago MP ya traen los cargos en su asiento y se saltean.
+   */
+  _asentarCargosPagoYaCobrado(pago, cobro, user = null) {
+    const round2 = (v) => Number((Number(v) || 0).toFixed(2));
+    const cobroRow = cobro?.id ? cobro : (cobro ? this.mpCobroRepo.findById(Number(cobro)) : null);
+    if (!pago?.id || !cobroRow) return { asentado: false };
+    const paymentId = String(pago.payment_id || '').trim();
+    const conceptoAsiento = `Cargos Mercado Pago ${paymentId}`;
+    try {
+      if (Number(pago.cargos_asentados) === 1) return { ya: true };
+      if (String(cobroRow.concepto || '').startsWith('Cobro Mercado Pago')) {
+        this.mpPagoRepo.update(pago.id, { cargos_asentados: 1, cargos_error: '' }, user);
+        return { ya: true };
+      }
+      const asientoPrevio = this.mpAsientoRepo.query().where('concepto', conceptoAsiento).get();
+      if (asientoPrevio) {
+        this.mpPagoRepo.update(pago.id, { cargos_asentados: 1, cargos_error: '' }, user);
+        return { ya: true };
+      }
+
+      let raw = {};
+      try { raw = JSON.parse(pago.raw_json || '{}'); } catch { raw = {}; }
+      const cargos = clasificarCargosMp(raw);
+      const transitoriaMonto = round2(Number(pago.comision_mp || 0) + Number(pago.costo_cuotas || 0) + Number(pago.costo_envio || 0));
+      const digitalMonto = round2(cargos.digital_monto);
+      const retenciones = (cargos.retenciones || []).map((r) => {
+        let imp = null;
+        if (r.jurisdiccion_codigo) {
+          const candidatas = this.mpImpuestoConfigRepo.query()
+            .where('jurisdiccion_codigo', r.jurisdiccion_codigo)
+            .where('tipo', TIPOS_IMPUESTO.PERCEPCION)
+            .where('activo', 1)
+            .orderBy('id', 'ASC')
+            .all();
+          const esSufrida = (c) => ['compras', 'ambos'].includes(String(c.aplica_a || 'ambos'));
+          imp = candidatas.find((c) => r.codigo_regimen && c.codigo_regimen === r.codigo_regimen && esSufrida(c))
+            || candidatas.find((c) => r.codigo_regimen && c.codigo_regimen === r.codigo_regimen)
+            || candidatas.find(esSufrida)
+            || candidatas[0]
+            || null;
+        }
+        return { ...r, impuesto_id: imp?.id || null, plan_cuenta_id: imp?.cuenta_contable_id || null };
+      });
+      const retencionesMonto = round2(retenciones.reduce((a, r) => a + Number(r.monto || 0), 0));
+      const totalCargos = round2(transitoriaMonto + digitalMonto + retencionesMonto);
+      if (!(totalCargos > 0)) {
+        this.mpPagoRepo.update(pago.id, { cargos_asentados: 1, cargos_error: '' }, user);
+        return { asentado: false, sin_cargos: true };
+      }
+
+      const montoReembolsado = Math.max(montoReembolsadoDesdePagoMp(pago), montoReembolsadoDesdePagoMp(raw));
+      const brutoRetenido = round2(Math.max(0, Number(pago.bruto || 0) - montoReembolsado));
+      const sumaComponentes = round2(Number(pago.neto_recibido || 0) + retencionesMonto + digitalMonto + transitoriaMonto);
+      if (Math.abs(sumaComponentes - brutoRetenido) > 0.05) {
+        throw new Error(`Los cargos del pago no cierran contra el bruto retenido (bruto retenido ${brutoRetenido}, componentes ${sumaComponentes}): puede haber cargos diferidos que todavía no se debitaron.`);
+      }
+
+      const cfg = this._configRow(pago.cuenta_id || null);
+      const lineas = [];
+      if (transitoriaMonto > 0) {
+        const ctaTransitoria = this._asegurarSubcuentaTransitoriaMp(cfg);
+        lineas.push({
+          plan_cuenta_id: ctaTransitoria?.id || null,
+          cuenta_contable: ctaTransitoria ? `${ctaTransitoria.codigo} ${ctaTransitoria.nombre}` : '1.1.09 Comisiones MP a Rendir',
+          debe: transitoriaMonto, haber: 0,
+        });
+      }
+      if (digitalMonto > 0) {
+        const ctaDigital = this._asegurarCuentaContable('5.2.11', 'Servicios digitales', TIPOS_PLAN_CUENTA.EGRESO);
+        lineas.push({
+          plan_cuenta_id: ctaDigital?.id || null,
+          cuenta_contable: ctaDigital ? `${ctaDigital.codigo} ${ctaDigital.nombre}` : '5.2.11 Servicios digitales',
+          debe: digitalMonto, haber: 0,
+        });
+      }
+      for (const ret of retenciones) {
+        const monto = round2(ret.monto);
+        if (!(monto > 0)) continue;
+        const planRet = ret.plan_cuenta_id ? this.mpPlanCuentaRepo.findById(Number(ret.plan_cuenta_id)) : null;
+        lineas.push({
+          plan_cuenta_id: planRet?.id || null,
+          cuenta_contable: planRet ? `${planRet.codigo} ${planRet.nombre}` : ret.nombre,
+          debe: monto, haber: 0,
+        });
+      }
+
+      const cuentaCobro = cobroRow.cuenta_id ? this.mpCuentaRepo.findById(Number(cobroRow.cuenta_id)) : null;
+      const planCobro = cuentaCobro?.cuenta_contable_id ? this.mpPlanCuentaRepo.findById(Number(cuentaCobro.cuenta_contable_id)) : null;
+      lineas.push({
+        plan_cuenta_id: planCobro?.id || null,
+        cuenta_contable: planCobro ? `${planCobro.codigo} ${planCobro.nombre}` : (cuentaCobro?.nombre || 'Banco'),
+        debe: 0, haber: totalCargos,
+      });
+
+      const fechaAsiento = String(pago.fecha_liberacion || pago.fecha_creacion || '').slice(0, 10) || undefined;
+      const asientoId = defaultAsientoService.createAsiento({
+        fecha: fechaAsiento,
+        tipo_origen: 'mp_cargos',
+        concepto: conceptoAsiento,
+        lineas,
+      });
+      this.mpPagoRepo.update(pago.id, { cargos_asentados: 1, cargos_error: '' }, user);
+      this.logMpSync({
+        cuenta_id: pago.cuenta_id || 0,
+        direccion: 'inbound',
+        entidad: 'cobros',
+        referencia: paymentId,
+        estado: 'ok',
+        mensaje: `Asiento de cargos MP ${paymentId} sobre cobro previo #${cobroRow.id}: ${totalCargos} (transitoria/retenciones/servicios digitales).`,
+        payload: { asiento_id: asientoId, total_cargos: totalCargos },
+      });
+      return { asentado: true, asiento_id: asientoId };
+    } catch (err) {
+      const mensaje = String(err?.message || err).slice(0, 500);
+      try { this.mpPagoRepo.update(pago.id, { cargos_error: mensaje }, user); } catch { /* noop */ }
+      this.logMpSync({
+        cuenta_id: pago.cuenta_id || 0,
+        direccion: 'inbound',
+        entidad: 'cobros',
+        referencia: paymentId,
+        estado: 'warning',
+        mensaje: `No se pudo asentar los cargos del pago MP ${paymentId} sobre el cobro previo: ${mensaje}`,
+      });
+      return { asentado: false, error: mensaje };
+    }
+  }
+
   _anotarCobroPagoMp(cobroId, pago, user = null) {
     const cobro = cobroId ? this.mpCobroRepo.findById(Number(cobroId)) : null;
     if (!cobro || !pago) return;
@@ -1834,6 +1970,7 @@ export class MercadoPagoService {
         throw new Error('El pago ya tiene un cobro, pero entró en mediación, reembolso o contracargo: revisá el cobro antes de seguir.');
       }
       this._anotarCobroPagoMp(pago.cobro_id, pago, user);
+      this._asentarCargosPagoYaCobrado(pago, cobroPrevio, user);
       this._vincularWooOrdenCobro(pago, pago.cobro_id, pago.venta_id || null, user);
       this._vincularMeliOrdenCobro(pago, pago.cobro_id, pago.venta_id || null, user);
       return { cobro_id: pago.cobro_id, creado: false, pago: this.mpPagoRepo.findById(pago.id) };
@@ -1883,6 +2020,7 @@ export class MercadoPagoService {
     if (cobroPrevio && totalCobradoVenta >= Number(venta.total || 0) - 0.05 && !forzar) {
       this.mpPagoRepo.update(pago.id, { venta_id: ventaId, cobro_id: cobroPrevio.id }, user);
       this._anotarCobroPagoMp(cobroPrevio.id, pago, user);
+      this._asentarCargosPagoYaCobrado(this.mpPagoRepo.findById(pago.id) || pago, cobroPrevio, user);
       this._vincularWooOrdenCobro(pago, cobroPrevio.id, ventaId, user);
       this._vincularMeliOrdenCobro(pago, cobroPrevio.id, ventaId, user);
       return { cobro_id: cobroPrevio.id, creado: false, pago: this.mpPagoRepo.findById(pago.id) };
