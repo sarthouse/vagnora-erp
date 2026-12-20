@@ -24,7 +24,7 @@ import { renderDocument } from '../src/core/print/declarative.js';
 import { specReceta } from '../src/modules/mrp/print/produccionDeclarativo.js';
 import { BaseRepository } from '../src/core/BaseRepository.js';
 
-const TEST_DB = 'test_suite_domain';
+const TEST_DB = `test_suite_deuda_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
 
 function cleanupDb() {
   closeConnection(TEST_DB);

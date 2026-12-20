@@ -1,10 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
-import os from 'node:os';
-import path from 'node:path';
 
-import { initDb, runWithDatabase, closeConnection, getDbPath } from '../src/db.js';
+import { runWithDatabase } from '../src/db.js';
+import { withIsolatedDb } from './helpers/isolatedDb.js';
 import * as contactoSvc from '../src/modules/contactos/services/contactoService.js';
 import * as tesSvc from '../src/modules/tesoreria/services/tesoreriaService.js';
 import * as chequeSvc from '../src/modules/tesoreria/services/chequeService.js';
@@ -16,20 +14,9 @@ import * as prodSvc from '../src/modules/inventario/services/productoService.js'
 import { BaseRepository } from '../src/core/BaseRepository.js';
 import { MODELS } from '../src/db/models.js';
 
-const TEST_DB = 'test_suite_cheques';
-
-function cleanupDb() {
-  closeConnection(TEST_DB);
-  for (const ext of ['', '-shm', '-wal']) {
-    const f = `${getDbPath(TEST_DB)}${ext}`;
-    if (fs.existsSync(f)) fs.unlinkSync(f);
-  }
-}
-
 test('Cartera de Cheques (Fase 1) y validación Caja Efectivo', async (t) => {
-  cleanupDb();
-  initDb(TEST_DB);
-  t.after(() => cleanupDb());
+  await withIsolatedDb(async (dbName) => {
+    const TEST_DB = dbName;
 
   await t.test('restringe métodos de cobro/pago según el tipo de cuenta', () => {
     runWithDatabase(TEST_DB, () => {
@@ -536,5 +523,6 @@ test('Cartera de Cheques (Fase 1) y validación Caja Efectivo', async (t) => {
       assert.equal(fila.frecuencia, 'mensual');
       assert.equal(Number(fila.monto), 250000);
     });
+  });
   });
 });

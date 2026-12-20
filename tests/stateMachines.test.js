@@ -270,7 +270,7 @@ test('Rollback atómico real: si falla un listener de domainEvents durante creat
 });
 
 
-const TEST_DB_EB = `test_suite_sm_eventbus_${Date.now()}`;
+const TEST_DB_EB = `test_sm_eb_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
 
 function cleanupDbEb() {
   closeConnection(TEST_DB_EB);

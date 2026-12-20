@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import { initDb, runWithDatabase, closeConnection, getDbPath, getConnection } from '../src/db.js';
+import { getConnection } from '../src/db.js';
 import { seedBase } from '../src/db/seed.js';
 import { MODELS } from '../src/db/models.js';
 import { BaseRepository } from '../src/core/BaseRepository.js';
@@ -225,22 +225,8 @@ test('Imputaciones batch: getFacturasImputadasMap coincide con getFacturaImputad
 
 // === Reglas Comerciales (Envíos, Cupones, Recargos) ===
 
-const TEST_DB_REGLAS = 'test_suite_comercial_reglas';
-
-function cleanupDb_REGLAS() {
-  closeConnection(TEST_DB_REGLAS);
-  for (const ext of ['', '-shm', '-wal']) {
-    const f = `${getDbPath(TEST_DB_REGLAS)}${ext}`;
-    if (fs.existsSync(f)) fs.unlinkSync(f);
-  }
-}
-
-test('Envíos, Cupones y Recargos: facturan en venta_lineas sin mover stock ni salir en remito', (t) => {
-  cleanupDb_REGLAS();
-  initDb(TEST_DB_REGLAS);
-  t.after(() => cleanupDb_REGLAS());
-
-  runWithDatabase(TEST_DB_REGLAS, () => {
+test('Envíos, Cupones y Recargos: facturan en venta_lineas sin mover stock ni salir en remito', async () => {
+  await withIsolatedDb(async () => {
     const cliId = contactoSvc.createContacto({ nombre: 'Cliente Woo Test', es_cliente: true, condicion_iva: 'Consumidor Final' });
     const pltId = prodSvc.createPlantilla({ nombre: 'Zapatilla Urbana', tipo: 'almacenable', se_vende: 1, se_compra: 0 });
     const prod = productosRepo.query().where('plantilla_id', pltId).get();
@@ -290,15 +276,8 @@ test('Envíos, Cupones y Recargos: facturan en venta_lineas sin mover stock ni s
 
 // === Condiciones Comerciales ===
 
-const TEST_DB_COND = 'test_suite_condiciones_comerciales';
-
-test('Términos de pago (compra/venta), Métodos de pago, Tarifas por variante y Cuentas contables por plantilla', () => {
-  for (const ext of ['', '-shm', '-wal']) {
-    fs.rmSync(`${getDbPath(TEST_DB_COND)}${ext}`, { force: true });
-  }
-  initDb(TEST_DB_COND);
-  try {
-    runWithDatabase(TEST_DB_COND, () => {
+test('Términos de pago (compra/venta), Métodos de pago, Tarifas por variante y Cuentas contables por plantilla', async () => {
+  await withIsolatedDb(async () => {
       const uid = `${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
       const tpVentaId = createTerminoPago({ nombre: `Test Venta 45d ${uid}`, dias: 45 });
       const tpCompraId = createTerminoPago({ nombre: `Test Compra 60d ${uid}`, dias: 60 });
@@ -530,13 +509,7 @@ test('Términos de pago (compra/venta), Métodos de pago, Tarifas por variante y
       const pdfBuf = renderDocument(specRemito(opDet, {}), {});
       assert.ok(Buffer.isBuffer(pdfBuf) && pdfBuf.length > 500);
       assert.ok(pdfBuf.toString('latin1').includes('Correo Argentino'));
-    });
-  } finally {
-    closeConnection(TEST_DB_COND);
-    for (const ext of ['', '-shm', '-wal']) {
-      fs.rmSync(`${getDbPath(TEST_DB_COND)}${ext}`, { force: true });
-    }
-  }
+  });
 });
 
 test('CMV por lote: la entrega consume al costo del lote recepcionado, no al costo del producto', () => {

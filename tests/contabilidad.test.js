@@ -20,9 +20,10 @@ import * as contAvSvc from '../src/modules/contabilidad/services/contabilidadAva
 import { defaultAsientoService } from '../src/modules/contabilidad/services/asientoService.js';
 import * as configSvc from '../src/modules/base/services/configService.js';
 import { BaseRepository } from '../src/core/BaseRepository.js';
+import { withIsolatedDb } from './helpers/isolatedDb.js';
 import { MODELS } from '../src/db/models.js';
 
-const TEST_DB = 'test_suite_contabilidad';
+const TEST_DB = `test_suite_deuda_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
 
 function cleanupDb() {
   closeConnection(TEST_DB);
@@ -571,7 +572,6 @@ describe('Contabilidad, Notas de Crédito/Débito y Remito Unificado', () => {
 });
 
 // --- Contabilidad avanzada (antes contabilidadAvanzada.test.js) ---
-const TEST_DB_AV = 'test_suite_contabilidad_avanzada';
 const productosRepo = new BaseRepository({ model: MODELS.productos });
 const cuentasRepo = new BaseRepository({ model: MODELS.cuentas });
 const asientosRepo = new BaseRepository({ model: MODELS.asientos });
@@ -579,20 +579,8 @@ const asientoLineasRepo = new BaseRepository({ model: MODELS.asiento_lineas });
 const impuestosRepo = new BaseRepository({ model: MODELS.impuestos_config });
 const planCuentasRepo = new BaseRepository({ model: MODELS.plan_cuentas });
 
-function cleanupDbAv() {
-  closeConnection(TEST_DB_AV);
-  for (const ext of ['', '-shm', '-wal']) {
-    const f = `${getDbPath(TEST_DB_AV)}${ext}`;
-    if (fs.existsSync(f)) fs.unlinkSync(f);
-  }
-}
-
-test('Imputaciones N-a-N, Multimoneda (Dif. Cambio), Posición IVA, Conciliación Bancaria y Cierre de Ejercicio', (t) => {
-  cleanupDbAv();
-  initDb(TEST_DB_AV);
-  t.after(() => cleanupDbAv());
-
-  runWithDatabase(TEST_DB_AV, () => {
+test('Imputaciones N-a-N, Multimoneda (Dif. Cambio), Posición IVA, Conciliación Bancaria y Cierre de Ejercicio', async () => {
+  await withIsolatedDb(async () => {
     const cliId = contactoSvc.createContacto({
       nombre: 'Zapatería Multi SA',
       cuit: '30-71111111-1',

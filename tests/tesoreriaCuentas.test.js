@@ -1,7 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import { initDb, runWithDatabase, closeConnection, getDbPath } from '../src/db.js';
+import { runWithDatabase } from '../src/db.js';
+import { withIsolatedDb } from './helpers/isolatedDb.js';
 import { BaseRepository } from '../src/core/BaseRepository.js';
 import { MODELS } from '../src/db/models.js';
 import * as tesSvc from '../src/modules/tesoreria/services/tesoreriaService.js';
@@ -15,22 +16,8 @@ const cuentasRepo = new BaseRepository({ model: MODELS.cuentas });
 const asientosRepo = new BaseRepository({ model: MODELS.asientos });
 const asientoLineasRepo = new BaseRepository({ model: MODELS.asiento_lineas });
 
-const TEST_DB = 'test_suite_tes_cuentas';
-
-function cleanupDb() {
-  closeConnection(TEST_DB);
-  for (const ext of ['', '-shm', '-wal']) {
-    const f = `${getDbPath(TEST_DB)}${ext}`;
-    if (fs.existsSync(f)) fs.unlinkSync(f);
-  }
-}
-
-test('Tesorería Cuentas: apertura, ajuste de saldo y transferencia generan asientos con plan_cuenta_id', (t) => {
-  cleanupDb();
-  initDb(TEST_DB);
-  t.after(() => cleanupDb());
-
-  runWithDatabase(TEST_DB, () => {
+test('Tesorería Cuentas: apertura, ajuste de saldo y transferencia generan asientos con plan_cuenta_id', async () => {
+  await withIsolatedDb(async () => {
     // 1. Alta con saldo inicial -> asiento apertura_cuenta sin duplicar saldo
     const ctaId = tesSvc.createCuenta({
       nombre: 'Banco Galicia Test',
@@ -79,12 +66,8 @@ test('Tesorería Cuentas: apertura, ajuste de saldo y transferencia generan asie
   });
 });
 
-test('Dashboard Summary: calcula ventas del día, facturación fiscal, cobros, pagos y filtra por período', (t) => {
-  cleanupDb();
-  initDb(TEST_DB);
-  t.after(() => cleanupDb());
-
-  runWithDatabase(TEST_DB, () => {
+test('Dashboard Summary: calcula ventas del día, facturación fiscal, cobros, pagos y filtra por período', async () => {
+  await withIsolatedDb(async () => {
     const cliId = contactoSvc.createContacto({ nombre: 'Cliente Dash', es_cliente: 1, es_proveedor: 1, condicion_iva: 'Consumidor Final' });
     const ctaId = tesSvc.createCuenta({ nombre: 'Caja Dash', tipo: 'efectivo', saldo_inicial: 50000 });
     const hoy = new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 10);
@@ -151,12 +134,8 @@ test('Dashboard Summary: calcula ventas del día, facturación fiscal, cobros, p
   });
 });
 
-test('Tesorería Cuentas: tipos canónicos, re-derivación de plan y visor PDF (CSP frame-src)', (t) => {
-  cleanupDb();
-  initDb(TEST_DB);
-  t.after(() => cleanupDb());
-
-  runWithDatabase(TEST_DB, () => {
+test('Tesorería Cuentas: tipos canónicos, re-derivación de plan y visor PDF (CSP frame-src)', async () => {
+  await withIsolatedDb(async () => {
     // Tipo fantasma histórico ahora válido y mayúsculas normalizadas.
     const cajaId = tesSvc.createCuenta({ nombre: 'Caja Mostrador', tipo: 'caja' });
     assert.equal(cuentasRepo.findById(cajaId).tipo, 'caja');
@@ -184,12 +163,8 @@ test('Tesorería Cuentas: tipos canónicos, re-derivación de plan y visor PDF (
   });
 });
 
-test('Tesorería Cuentas: subcuenta propia al alta y plan propagado en cobros y pagos', (t) => {
-  cleanupDb();
-  initDb(TEST_DB);
-  t.after(() => cleanupDb());
-
-  runWithDatabase(TEST_DB, () => {
+test('Tesorería Cuentas: subcuenta propia al alta y plan propagado en cobros y pagos', async () => {
+  await withIsolatedDb(async () => {
     const planRepo = new BaseRepository({ model: MODELS.plan_cuentas });
     const padreBanco = planRepo.query().where('codigo', '1.1.02').get();
     const padreCaja = planRepo.query().where('codigo', '1.1.01').get();
@@ -251,12 +226,8 @@ test('Tesorería Cuentas: subcuenta propia al alta y plan propagado en cobros y 
   });
 });
 
-test('Asiento detalle: getAsientoById enriquece diario, plan y cuenta de tesorería', (t) => {
-  cleanupDb();
-  initDb(TEST_DB);
-  t.after(() => cleanupDb());
-
-  runWithDatabase(TEST_DB, () => {
+test('Asiento detalle: getAsientoById enriquece diario, plan y cuenta de tesorería', async () => {
+  await withIsolatedDb(async () => {
     const ctaId = tesSvc.createCuenta({ nombre: 'Banco Detalle Test', tipo: 'banco' });
     const cta = cuentasRepo.findById(ctaId);
     const planRepo = new BaseRepository({ model: MODELS.plan_cuentas });
@@ -283,12 +254,8 @@ test('Asiento detalle: getAsientoById enriquece diario, plan y cuenta de tesorer
   });
 });
 
-test('Tesorería snapshot: al confirmar se congela snapshot_json en cobros y pagos', (t) => {
-  cleanupDb();
-  initDb(TEST_DB);
-  t.after(() => cleanupDb());
-
-  runWithDatabase(TEST_DB, () => {
+test('Tesorería snapshot: al confirmar se congela snapshot_json en cobros y pagos', async () => {
+  await withIsolatedDb(async () => {
     const ctaId = tesSvc.createCuenta({ nombre: 'Banco Snapshot Test', tipo: 'banco' });
     const cobroId = tesSvc.createCobro({
       cuenta_id: ctaId,
@@ -322,12 +289,8 @@ test('Tesorería snapshot: al confirmar se congela snapshot_json en cobros y pag
   });
 });
 
-test('Fase 4 snapshot: la venta confirmada congela snapshot_json', (t) => {
-  cleanupDb();
-  initDb(TEST_DB);
-  t.after(() => cleanupDb());
-
-  runWithDatabase(TEST_DB, () => {
+test('Fase 4 snapshot: la venta confirmada congela snapshot_json', async () => {
+  await withIsolatedDb(async () => {
     const cliId = contactoSvc.createContacto({ nombre: 'Cliente Snapshot', cuit: '20-11111111-2', es_cliente: 1 });
     const ventaId = ventaSvc.createVenta({
       contacto_id: cliId,
@@ -347,12 +310,8 @@ test('Fase 4 snapshot: la venta confirmada congela snapshot_json', (t) => {
   });
 });
 
-test('Tesorería Cuentas: una cuenta histórica sin subcuenta recibe la suya al listar', (t) => {
-  cleanupDb();
-  initDb(TEST_DB);
-  t.after(() => cleanupDb());
-
-  runWithDatabase(TEST_DB, () => {
+test('Tesorería Cuentas: una cuenta histórica sin subcuenta recibe la suya al listar', async () => {
+  await withIsolatedDb(async () => {
     // Cuenta creada por fuera del alta normal (semilla/histórica), sin plan contable.
     const ctaId = cuentasRepo.create({
       nombre: 'Caja Histórica Sin Subcuenta',

@@ -1,7 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import { db, initDb, runWithDatabase, closeConnection, getDbPath } from '../src/db.js';
+import { db } from '../src/db.js';
+import { withIsolatedDb } from './helpers/isolatedDb.js';
 import { BaseRepository } from '../src/core/BaseRepository.js';
 import { MODELS } from '../src/db/models.js';
 import * as contactoSvc from '../src/modules/contactos/services/contactoService.js';
@@ -19,7 +20,6 @@ import {
   isFacturaAMonotributo,
 } from '../src/modules/afip/services/fiscalRules.js';
 
-const TEST_DB_FL = 'test_suite_fiscal_localization';
 const productosRepo = new BaseRepository({ model: MODELS.productos });
 const cuentasRepo = new BaseRepository({ model: MODELS.cuentas });
 const impuestosRepo = new BaseRepository({ model: MODELS.impuestos_config });
@@ -29,19 +29,8 @@ const ventasRepo = new BaseRepository({ model: MODELS.ventas });
 const diariosRepo = new BaseRepository({ model: MODELS.diarios });
 const planCuentasRepo = new BaseRepository({ model: MODELS.plan_cuentas });
 
-function cleanupDb_FL() {
-  closeConnection(TEST_DB_FL);
-  for (const ext of ['', '-shm', '-wal']) {
-    try { fs.rmSync(`${getDbPath(TEST_DB_FL)}${ext}`, { force: true, maxRetries: 5, retryDelay: 50 }); } catch { /* ignore transient Windows lock */ }
-  }
-}
-
-test('Localización Fiscal Argentina: Jurisdicciones, Padrón IIBB, Libro IVA Digital, Retenciones en Pago, SICORE/SIFERE y QR PDF', (t) => {
-  cleanupDb_FL();
-  initDb(TEST_DB_FL);
-  t.after(() => cleanupDb_FL());
-
-  runWithDatabase(TEST_DB_FL, () => {
+test('Localización Fiscal Argentina: Jurisdicciones, Padrón IIBB, Libro IVA Digital, Retenciones en Pago, SICORE/SIFERE y QR PDF', async () => {
+  await withIsolatedDb(async () => {
     // 1. Jurisdicciones (24 provincias seeded)
     const jurs = libroIvaSvc.listJurisdicciones();
     assert.equal(jurs.length, 24);
@@ -265,24 +254,11 @@ test('fiscalRules + ventaDeclarativo: leyenda RG 5003/21 en Factura A a Monotrib
 });
 
 test('diarios.es_fiscal + planCuentasTemplates: bloquea factura fiscal en diario no fiscal y aplica plantilla Monotributo', async () => {
-  const fs = await import('node:fs');
-  const { db, initDb, runWithDatabase, closeConnection } = await import('../src/db.js');
   const ventaSvc = await import('../src/modules/ventas/services/ventaService.js');
   const contactoSvc = await import('../src/modules/contactos/services/contactoService.js');
   const { applyPlanCuentasTemplate } = await import('../src/modules/contabilidad/services/planCuentasTemplates.js');
 
-  const TEST_DB_FR = 'test_suite_diario_tpl';
-  const cleanup_FR = () => {
-    closeConnection(TEST_DB_FR);
-    for (const ext of ['', '-shm', '-wal']) {
-      try { fs.rmSync(`${getDbPath(TEST_DB_FR)}${ext}`, { force: true, maxRetries: 5, retryDelay: 50 }); } catch { /* ignore transient Windows lock */ }
-    }
-  };
-  cleanup_FR();
-  initDb(TEST_DB_FR);
-
-  try {
-    runWithDatabase(TEST_DB_FR, () => {
+  await withIsolatedDb(async () => {
       const cliId = contactoSvc.createContacto({ nombre: 'Cli Fiscal Test', es_cliente: true, condicion_iva: 'Responsable Inscripto' });
       const diarioInt = diariosRepo.query().where('codigo', 'VTA-INT').get();
       assert.ok(diarioInt);
@@ -310,10 +286,7 @@ test('diarios.es_fiscal + planCuentasTemplates: bloquea factura fiscal en diario
       assert.equal(res.plantilla, 'monotributo');
       const ivaDeb = planCuentasRepo.query().where('codigo', '2.1.02').get();
       assert.equal(ivaDeb.activo, 0);
-    });
-  } finally {
-    cleanup_FR();
-  }
+  });
 });
 
 // --- Venta fiscal (antes ventaFiscalAfip.test.js) ---
