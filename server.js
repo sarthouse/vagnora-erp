@@ -10,11 +10,8 @@ import { applySecurityHeaders, getClientIp } from './src/middlewares/security.js
 import { handleApi, json } from './src/routes/api.js';
 import { UPLOADS_IMAGES_DIR } from './src/modules/base/services/uploadService.js';
 import { createLogger } from './src/core/logger.js';
-import { startWooPollingWorker } from './src/modules/woocommerce/services/wooService.js';
-import { startMeliPollingWorker } from './src/modules/mercadolibre/services/meliService.js';
 import { startDemoCleanupWorker } from './src/modules/base/services/demoSandboxService.js';
 import { startExportWorker } from './src/modules/comercial/services/exportJobService.js';
-import { startWebhookRetryWorker } from './src/modules/base/services/webhookService.js';
 import { startDispatchWorker, stopDispatchWorker } from './src/modules/base/services/dispatchWorkerService.js';
 
 const log = createLogger('SERVER');
@@ -209,10 +206,8 @@ server.listen(PORT, ENV.HOST || undefined, () => {
     logToFile: ENV.LOG_TO_FILE,
     logDir: ENV.LOG_TO_FILE ? ENV.LOG_DIR : undefined,
   });
-  startWooPollingWorker();
-  startMeliPollingWorker();
+  // exportJobService mantiene su worker propio por ahora (fuera de la unificación §4.1).
   startExportWorker();
-  startWebhookRetryWorker();
   startDispatchWorker();
   startDemoCleanupWorker();
 });

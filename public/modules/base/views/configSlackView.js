@@ -26,6 +26,17 @@ const EVENTO_LABELS = {
   'afip.error_emision': 'Error de emisión AFIP',
 };
 
+const COLA_LABELS = {
+  mail: 'Correo',
+  crm_outbox: 'Mensajes del CRM',
+  telegram_polling: 'Respuestas de Telegram',
+  meli_preguntas: 'Preguntas de Mercado Libre',
+  notificaciones_salientes: 'Avisos de Slack',
+  webhooks_reintentos: 'Reintentos de avisos automáticos',
+  woo_polling: 'Pedidos de WooCommerce',
+  meli_polling: 'Pedidos de Mercado Libre',
+};
+
 function eventoLabel(evento) {
   return EVENTO_LABELS[evento] || evento;
 }
@@ -341,7 +352,7 @@ export async function renderConfigSlackView() {
               rows: filasColas,
               emptyText: 'El worker todavía no corrió en esta sesión.',
               columns: [
-                { label: 'Cola', render: (r) => `<code>${esc(r.id)}</code>` },
+                { label: 'Cola', render: (r) => esc(COLA_LABELS[r.id] || r.id) },
                 { label: 'Última corrida', render: (r) => esc(r.ultimaCorridaAt ? fmtDateTime(r.ultimaCorridaAt) : '—') },
                 { label: 'Procesados (acum.)', align: 'right', render: (r) => String(r.acumuladoProcesados ?? 0) },
                 { label: 'Fallidos (última corrida)', align: 'right', render: (r) => String(r.fallidos ?? 0) },

@@ -7,6 +7,8 @@ import { fetchTelegramUpdates } from '../../crm/services/crmChannelAdapters.js';
 import { defaultCrmConversacionesService } from '../../crm/services/crmConversacionesService.js';
 import { decryptSecret } from '../../../core/cryptoVault.js';
 import { defaultSlackNotificacionesService } from './slackNotificacionesService.js';
+import { defaultWebhookService } from './webhookService.js';
+import { runWithEmpresa } from '../../../core/empresaContext.js';
 import { BaseRepository } from '../../../core/BaseRepository.js';
 import { MODELS } from '../../../db/models.js';
 
@@ -34,6 +36,10 @@ export class DispatchWorkerService {
     meliOrdenRepo = new BaseRepository({ model: MODELS.meli_ordenes }),
     ventaRepo = new BaseRepository({ model: MODELS.ventas }),
     fetchMeliQuestionsFn = null,
+    webhookService = defaultWebhookService,
+    wooPollingCycleFn = null,
+    meliPollingCycleFn = null,
+    empresaRepo = new BaseRepository({ model: MODELS.empresas }),
     handlers = null,
     listDatabasesFn = listDatabases,
   } = {}) {
@@ -48,6 +54,11 @@ export class DispatchWorkerService {
     this.meliOrdenRepo = meliOrdenRepo;
     this.ventaRepo = ventaRepo;
     this.fetchMeliQuestionsFn = fetchMeliQuestionsFn;
+    this.webhookService = webhookService;
+    this.wooPollingCycleFn = wooPollingCycleFn;
+    this.meliPollingCycleFn = meliPollingCycleFn;
+    this.empresaRepo = empresaRepo;
+    this._ultimaCorridaCadencia = new Map();
     this.listDatabasesFn = listDatabasesFn;
     this.timer = null;
     this.enCurso = false;
@@ -75,6 +86,18 @@ export class DispatchWorkerService {
       });
       this.registrarCola('telegram_polling', () => this._procesarTelegramPolling());
       this.registrarCola('meli_preguntas', () => this._procesarMeliPreguntas());
+      this.registrarCola('webhooks_reintentos', async () => {
+        const n = await this.webhookService.procesarPendientes(20);
+        return { procesados: Number(n) || 0, fallidos: 0 };
+      });
+      this.registrarCola('woo_polling', () => this._procesarPollingPorEmpresas('woo_polling', async () => {
+        const fn = await this._wooPollingCycleFn();
+        return fn({ force: false });
+      }));
+      this.registrarCola('meli_polling', () => this._procesarPollingPorEmpresas('meli_polling', async () => {
+        const fn = await this._meliPollingCycleFn();
+        return fn({ force: false });
+      }));
       this.registrarCola('notificaciones_salientes', async () => {
         const r = await this.slackNotificacionesService.procesarPendientes({ limit: 20 });
         return { procesados: r.procesados || 0, fallidos: r.fallidos || 0 };
@@ -192,8 +215,7 @@ export class DispatchWorkerService {
 
   async _fetchMeliQuestionsFn() {
     if (this.fetchMeliQuestionsFn) return this.fetchMeliQuestionsFn;
-    if (!this._meliModuloPromesa) this._meliModuloPromesa = import('../../mercadolibre/services/meliService.js');
-    const mod = await this._meliModuloPromesa;
+    const mod = await this._moduloMeli();
     this.fetchMeliQuestionsFn = mod.fetchMeliQuestions;
     return this.fetchMeliQuestionsFn;
   }
@@ -242,6 +264,55 @@ export class DispatchWorkerService {
       }
     }
     return { procesados, fallidos: 0 };
+  }
+
+  async _moduloMeli() {
+    if (!this._meliModuloPromesa) this._meliModuloPromesa = import('../../mercadolibre/services/meliService.js');
+    return this._meliModuloPromesa;
+  }
+
+  async _meliPollingCycleFn() {
+    if (this.meliPollingCycleFn) return this.meliPollingCycleFn;
+    const mod = await this._moduloMeli();
+    this.meliPollingCycleFn = mod.runMeliPollingCycleForCurrentDb;
+    return this.meliPollingCycleFn;
+  }
+
+  async _wooPollingCycleFn() {
+    if (this.wooPollingCycleFn) return this.wooPollingCycleFn;
+    if (!this._wooModuloPromesa) this._wooModuloPromesa = import('../../woocommerce/services/wooService.js');
+    const mod = await this._wooModuloPromesa;
+    this.wooPollingCycleFn = mod.runWooPollingCycleForCurrentDb;
+    return this.wooPollingCycleFn;
+  }
+
+  async _procesarPollingPorEmpresas(queueId, ejecutarCiclo) {
+    const ahora = Date.now();
+    const previa = this._ultimaCorridaCadencia.get(queueId) || 0;
+    if (previa && ahora - previa < 60000) {
+      return { procesados: 0, fallidos: 0 };
+    }
+    this._ultimaCorridaCadencia.set(queueId, ahora);
+
+    let empresas = [];
+    try { empresas = this.empresaRepo.query().where('activa', 1).all(); } catch { empresas = []; }
+    const targets = empresas.length > 0 ? empresas : [{ id: 1 }];
+    let procesados = 0;
+    let fallidos = 0;
+    let primerError = null;
+    for (const emp of targets) {
+      try {
+        const res = await runWithEmpresa(emp.id, ejecutarCiclo);
+        procesados += Number(res?.count || 0);
+        fallidos += Number(res?.errors || 0);
+      } catch (err) {
+        fallidos += 1;
+        if (!primerError) primerError = err;
+        log.warn(`Fallo el polling "${queueId}" en empresa`, { empresa_id: emp.id, error: String(err?.message || err).slice(0, 200) });
+      }
+    }
+    if (primerError && procesados === 0) throw primerError;
+    return { procesados, fallidos };
   }
 
   registrarCola(id, procesar) {

@@ -471,24 +471,11 @@ export class WebhookService {
     return rows.length;
   }
 
-  startWebhookRetryWorker(intervaloMs = 30000) {
-    if (this.retryWorkerTimer) return this.retryWorkerTimer;
-    const tick = async () => {
-      if (this.retryWorkerEnCurso) return;
-      this.retryWorkerEnCurso = true;
-      try {
-        for (const dbName of listDatabases()) {
-          await runWithDatabase(dbName, async () => { await this.procesarPendientes(20); });
-        }
-      } catch { /* el tick siguiente reintenta */ }
-      finally {
-        this.retryWorkerEnCurso = false;
-      }
-    };
-    this.retryWorkerTimer = setInterval(() => { tick().catch(() => {}); }, intervaloMs);
-    this.retryWorkerTimer.unref?.();
-    setImmediate(() => { tick().catch(() => {}); });
-    return this.retryWorkerTimer;
+  // Deprecado: los reintentos corren como cola `webhooks_reintentos` en
+  // dispatchWorkerService (§4.1). Se conserva el metodo como no-op por compatibilidad;
+  // la corrida manual sigue disponible via procesarPendientes(limitPerDb).
+  startWebhookRetryWorker() {
+    return null;
   }
 
   async sendTestPing(webhookId) {

@@ -1765,16 +1765,9 @@ export async function runMeliPollingAcrossDatabases({ force = false } = {}) {
 }
 
 let meliPollingTimer = null;
+// Deprecado: el polling corre como cola `meli_polling` en dispatchWorkerService (§4.1).
 export function startMeliPollingWorker() {
-  if (meliPollingTimer) return;
-  setTimeout(() => {
-    runMeliPollingAcrossDatabases({ force: true }).catch(() => {});
-  }, 7000).unref();
-  meliPollingTimer = setInterval(() => {
-    runMeliPollingAcrossDatabases({ force: false }).catch(() => {});
-  }, 60 * 1000);
-  if (meliPollingTimer.unref) meliPollingTimer.unref();
-  log.info('Worker de polling Mercado Libre iniciado (Cero Exposición)');
+  return null;
 }
 
 export function getMeliAnalytics({ desde = '', hasta = '', tienda_id = null, agrupacion = 'dia', dias = null } = {}) {

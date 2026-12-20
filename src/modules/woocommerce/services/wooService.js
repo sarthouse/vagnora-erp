@@ -1973,18 +1973,9 @@ export async function runWooPollingAcrossDatabases({ force = false } = {}) {
   }
 }
 
+// Deprecado: el polling corre como cola `woo_polling` en dispatchWorkerService (§4.1).
 export function startWooPollingWorker() {
-  if (pollingTimer) return;
-  // Catch-up inicial a los 5 segundos de iniciar el servidor
-  setTimeout(() => {
-    runWooPollingAcrossDatabases({ force: true }).catch(() => {});
-  }, 5000).unref();
-
-  pollingTimer = setInterval(() => {
-    runWooPollingAcrossDatabases({ force: false }).catch(() => {});
-  }, 60 * 1000);
-  if (pollingTimer.unref) pollingTimer.unref();
-  log.info('Worker de polling WooCommerce iniciado (Cero Exposición)');
+  return null;
 }
 
 export function listWooPedidos({ tienda_id = null, limit = null, offset = null } = {}) {
