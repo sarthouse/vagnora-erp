@@ -12,7 +12,7 @@
 | 1 | §11 Fase 4 (ausentismo y vencimientos; costo laboral y legales ya implementados en `62e560c`) | M | Fases 1 a 3 ya implementadas |
 | 2 | §8 resto de Fases 3 y 4 (captura/conversación y campañas; de la Fase 3 quedan leads, Instagram y Woo) | L | Fases 1 y 2 ya completadas; el email entrante depende de la bandeja de correo de §4 |
 | 3 | §9 (mensajería externa oficial; WhatsApp opt-in ya implementado) | L | — (worker compartido y §8 Fase 1 ya implementados) |
-| 4 | §12 (rutas de stock y parametrización profunda) | XL | Tres decisiones pendientes antes de la Fase 1; partirla y adelantar la parametrización barata |
+| 4 | §12 resto (parametrización avanzada: pasos con QC, pull por stock mínimo, push programado y tablero de flujo) | L | MVP push/pull ya implementado (`f03df669`) |
 
 | — | §4 Bandeja de entrada (recepción de correo) | L | Solo si se pide |
 | — | §2 (homologación real) | — | Depende del certificado del operador |
@@ -248,7 +248,7 @@ Separada de los correos transaccionales y de las integraciones externas (§9): a
 
 ---
 
-## 11. Reportes de nómina — [FASE 1 IMPLEMENTADA; restan Fases 2 a 4]
+## 11. Reportes de nómina — [FASES 1 A 3 IMPLEMENTADAS; resta pulir la Fase 4 (vista de alertas)]
 
 Hoy la etapa de sueldos produce por liquidación: recibo PDF legal, resumen de liquidación en PDF, TXT del Libro de Sueldos Digital por liquidación, TXT de conceptos, papel de trabajo F.931 en pantalla y calendario de ausencias. Falta todo lo que se lee por período completo, por empleado o por sector.
 
@@ -279,9 +279,11 @@ Hoy la etapa de sueldos produce por liquidación: recibo PDF legal, resumen de l
 - Con una liquidación mensual, una quincena y un SAC en el mismo período, el LSD consolidado del mes contiene los recibos de las tres y el archivo bancario suma exactamente el neto a pagar de la liquidación mensual.
 - El costo laboral por sector cuadra contra el asiento de devengamiento de sueldos del período.
 
-## 12. Rutas de flujo, reglas de stock push/pull y parametrización profunda — [PLANIFICADO, SIN IMPLEMENTAR]
+## 12. Rutas de flujo, reglas de stock push/pull y parametrización profunda — [MVP IMPLEMENTADO (`f03df669`); resta la parametrización avanzada]
 
-Hoy cada movimiento de mercadería se confirma de una vez: la operación nativa de stock tiene un solo recorrido, `Borrador → Confirmado`, y el stock se mueve al confirmar. El control de calidad solo existe como recepción conforme en producción tercerizada, y la reposición es reactiva: al faltar en una venta se genera la compra o la producción.
+**MVP implementado (`f03df669`):** rutas de stock configurables por empresa (`stock_rutas` + reglas `push`/`pull` entre ubicaciones, con tipo de operación y auto-confirmación), disparo push al confirmar una operación encadenando la siguiente en borrador o confirmada (con guarda anti-bucle por profundidad vía `origen_operacion_id`, máx. 5) y evaluación pull que genera la cadena hacia atrás para abastecer una ubicación destino. UI en *Inventario → Rutas de stock*. Queda pendiente la parametrización avanzada: pasos de operación con control de calidad de entrada y stock diferido hasta conformar, pull disparado por stock mínimo (no solo manual), push programado por horario/volumen y el tablero de flujo en Inventario.
+
+La operación nativa de stock sigue teniendo un solo recorrido, `Borrador → Confirmado`, y el stock se mueve al confirmar; el MVP de rutas agrega el encadenamiento push/pull por encima sin reemplazar ese circuito. El control de calidad por pasos y la reposición automática por stock mínimo siguen pendientes (ver el detalle de fases abajo).
 
 La propuesta generaliza ese patrón con dos capas configurables, sin reemplazar las operaciones actuales: las rutas son la plantilla de pasos de la operación nativa misma, y las reglas deciden qué dispara la entrada de mercadería. Es el ítem más grande del roadmap: la parametrización barata asociada puede adelantarse sin esperar las rutas, y las tres decisiones pendientes de abajo se resuelven antes de la Fase 1.
 
