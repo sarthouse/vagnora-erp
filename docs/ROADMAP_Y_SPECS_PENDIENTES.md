@@ -185,7 +185,7 @@ Hoy las novedades de horas se cargan a mano como `nomina_entradas_trabajo` por p
 
 ## 8. CRM — saneamiento y expansión del pipeline actual — [PENDIENTE]
 
-Estado real contrastado contra el código: el CRM existe y funciona como pipeline de oportunidades (etapas Lead→Ganado/Perdido con máquina de estados, probabilidad por etapa, motivos de pérdida, conversión a presupuesto, bitácora de interacciones y timeline en la ficha del contacto), lista de espera por reposición de stock con aviso automático al confirmar recepción/producción, outbox multicanal (nota interna, WhatsApp, Telegram, FluentCRM, Mailchimp), analítica RFM con campaña de reactivación y comisiones de venta cableadas. Lo que sigue es deuda y expansión, en orden:
+Estado real contrastado contra el código: el CRM existe y funciona como pipeline de oportunidades (etapas Lead→Ganado/Perdido con máquina de estados, probabilidad por etapa, motivos de pérdida, conversión a presupuesto, bitácora de interacciones y timeline en la ficha del contacto), lista de espera por reposición de stock con aviso automático al confirmar recepción/producción, outbox multicanal (nota interna, WhatsApp, Telegram, FluentCRM; Mailchimp retirado), analítica RFM con campaña de reactivación y comisiones de venta cableadas. Lo que sigue es deuda y expansión, en orden:
 
 ### Fase 2 — Pipeline serio
 
