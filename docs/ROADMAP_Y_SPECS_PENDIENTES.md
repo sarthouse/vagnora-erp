@@ -9,8 +9,8 @@
 
 | Orden | Ítem | Tamaño | Depende de |
 |---|---|---:|---|
-| 1 | §11 Fases 2 a 4 (costo laboral y provisiones, legales frecuentes, ausentismo y vencimientos) | M/L | Fase 1 ya implementada |
-| 2 | §5 Fases 2 y 3 (presupuesto desde el portal y seguimiento) | M | Fase 1 ya implementada; su Fase 2 comparte el método nuevo de presupuestos con §8 Fase 2 |
+| 1 | §11 Fase 4 (ausentismo y vencimientos; costo laboral y legales ya implementados en `62e560c`) | M | Fases 1 a 3 ya implementadas |
+| 2 | §5 Fase 2 (presupuesto desde el portal; el método nuevo se comparte con §8 Fase 2) | M | Fase 1 y seguimiento/casos ya implementados |
 | 3 | §7b (fichajes de empleados) | M | §7a ya implementado |
 | 4 | §14 resto (venta sin stock por producto/canal) y la parametrización barata de §12 | S/M | Descuento máximo, redondeo, offline y recargos ya implementados |
 | 5 | §8 resto de Fases 2 a 4 (próxima acción, conversión completa, campañas; de la Fase 3 quedan leads, Instagram y Woo) | L | Fases 1 y 2 (etapas/Kanban) ya completadas; el email entrante depende de la bandeja de correo de §4 |
@@ -18,16 +18,15 @@
 | 7 | §6 (licencias de salud y ART) | M/L | — |
 | 8 | §9 (mensajería externa oficial; WhatsApp opt-in ya implementado) | L | — (worker compartido y §8 Fase 1 ya implementados) |
 | 9 | §12 (rutas de stock y parametrización profunda) | XL | Tres decisiones pendientes antes de la Fase 1; partirla y adelantar la parametrización barata |
-| 10 | §16 Fase 2 (Bot de Slack) | M | §16 Fase 1 ya implementada completa, incluida la pantalla de configuración |
 
 | — | §4 Bandeja de entrada (recepción de correo) | L | Solo si se pide |
-| — | §2 (homologación real) y §3 (reclutamiento) | — | §2 depende del certificado del operador; §3 es decisión de producto |
+| — | §2 (homologación real) | — | Depende del certificado del operador |
 | — | §17 (separación frontend/backend) | — | Decisión posterior de diseño; no bloquea nada del roadmap |
 | — | §19 Fase 1 real (credenciales y contrato activo de Correo Argentino/Andreani) | M | Fase 0 y base de adaptadores ya implementadas; depende de contrato comercial |
 | — | §20 (Google Maps/Leaflet opcionales sobre el MVP de mapas y flotas) | S/M | Solo si un cliente lo requiere; la base sin costo ya está implementada |
 | — | §21 (integración Indinopy) y §22 (evaluación PostgreSQL) | — | Decisiones de arquitectura condicionales: no forkar Vagnora; Postgres solo ante escalado multi-instancia |
 
-> Completados y retirados de esta tabla: §8 Fase 1, el worker compartido (§4.1), §16 Fase 1 (incluida su pantalla de configuración), §13 completo (Fases 1 y 2), §4 completo, §14 completo y §15 completo — detalle en [COMPLETADOS.md](COMPLETADOS.md). De §16 solo queda la Fase 2 (Bot).
+> Completados y retirados de esta tabla: §8 Fase 1, el worker compartido (§4.1), §13 completo (Fases 1 y 2), §4 completo, §14 completo, §15 completo, §16 completo (Fases 1 y 2) y §3 completo — detalle en [COMPLETADOS.md](COMPLETADOS.md).
 
 > Los tamaños S/M/L/XL son estimaciones gruesas de planificación, no compromisos.
 
@@ -49,7 +48,7 @@
 
 ---
 
-## 3. Módulo Opcional de Reclutamiento (RRHH)
+## 3. Módulo Opcional de Reclutamiento (RRHH) — [COMPLETADA] (`d731fc5`)
 
 ### Alcance técnico
 - **Puestos / Búsquedas abiertas (`puestos_trabajo`):** cargo, sector/taller, cantidad de vacantes, descripción, requisitos y estado (`Abierta`, `Pausada`, `Cerrada`).
@@ -85,7 +84,7 @@ Expansiones posibles, por prioridad:
 
 ---
 
-## 5. Pedidos del cliente desde Mi portal — [FASE 1 IMPLEMENTADA; restan Fases 2 y 3]
+## 5. Pedidos del cliente desde Mi portal — [FASE 1 Y SEGUIMIENTO IMPLEMENTADOS; resta solo el pedido de presupuesto (compartido con §8 Fase 2)]
 
 El cliente autenticado (usuario vinculado a un contacto con `portal.acceder`) ya ve sus documentos en Mi portal. El paso siguiente es que pueda **originar** trabajo desde ahí: un pedido directo de producción o una solicitud de presupuesto, sin que producción tenga que cargar la curva a mano desde una llamada o un mensaje.
 
@@ -111,7 +110,7 @@ Los dos documentos ya existen y ya tienen su circuito completo del lado interno:
 - Requiere un método nuevo en el servicio de presupuestos: el alta actual (`savePresupuestoSnapshot`) trabaja sobre la curva global activa y no sirve tal cual para un alta por contacto con líneas propias. El nuevo método reutiliza la explosión de receta existente y guarda el snapshot de ítems igual que el flujo interno. Es el mismo método nuevo que pide §8 Fase 2: se implementa una sola vez en el servicio de presupuestos y ambas fases quedan secuenciadas detrás de quien lo haga primero.
 - El equipo ajusta precios y confirma el presupuesto desde su pantalla actual, lo envía por el enlace portal que ya existe, el cliente aprueba online con su decisión registrada, y la conversión a pedidos es la existente desde el presupuesto aprobado.
 
-**Fase 3 — Seguimiento y comodidades**
+**Fase 3 — Seguimiento y comodidades — implementada en su núcleo (`d731fc5`):** tracking de envío en remitos del portal (`linkSeguimientoEnvio`), alta/seguimiento de casos/RMA con comentarios visibles al cliente, recibos con estado de firma y consulta de anticipos para empleados (con aislamiento por contacto/legajo). Queda solo la Fase 2 de presupuesto (alta del método nuevo compartido con §8 Fase 2).
 
 - El cliente sigue su pedido hasta la orden de producción: estado del pedido y de sus órdenes, sin acceso a costos ni a datos internos.
 - Repetir un pedido anterior en un clic, y catálogo visible con foto y ficha por modelo si se pide.
@@ -421,7 +420,7 @@ Las tres piezas quedaron implementadas (detalle en [COMPLETADOS.md](COMPLETADOS.
 
 ---
 
-## 16. Notificaciones a canales de Slack — [FASE 1 COMPLETADA; resta la Fase 2 Bot]
+## 16. Notificaciones a canales de Slack — [COMPLETADA] (`d731fc5`)
 
 Slack como canal saliente de avisos operativos: el ERP avisa a un canal de Slack cuando ocurre un hecho relevante, sin que nadie tenga que entrar a mirar pantallas. Encaja con la arquitectura existente: los hechos ya se emiten por el bus de eventos de dominio (`venta.confirmada`, `orden.completada`, `nomina.confirmada`, `crm.oportunidad_ganada`, etc. y los listeners de `domainEvents.js` ya reaccionan creando tareas), y el despacho lo hace el worker compartido de §4.1 siguiendo el patrón del worker de `export_jobs` (una sola cola, reintentos y monitoreo). Nunca se llama a Slack dentro de la transacción del evento: el listener solo encola, el worker envía.
 
@@ -432,9 +431,7 @@ Slack como canal saliente de avisos operativos: el ERP avisa a un canal de Slack
 - Backend y worker completos: `slack_webhooks` con URL cifrada con `cryptoVault`, `slack_reglas` por evento con canal destino, `umbral_monto` anti-spam y `plantilla` editable con variables `{{...}}`, cola `notificaciones_salientes` procesada por el worker compartido con reintentos acotados, listeners en `domainEvents.js` que solo encolan, textos con el número visible del documento (y enlace a la ficha solo con URL pública) y API CRUD `/api/slack/*` más `/api/notificaciones-salientes`.
 - Pantalla de configuración incluida desde `657b074` (Configuración → Slack y notificaciones: canales cifrados, reglas con plantillas y monitor de colas/`worker-status`).
 
-**Fase 2 — Bot de Slack (si se pide)**
-
-- Token de bot (`chat.postMessage`) en vez de webhook por canal: un solo bot para todo el workspace, con hilos de respuestas, botones que abren la ficha, y mensajes directos a usuarios (una cuenta de Slack por usuario del sistema). Requiere app de Slack instalada por el cliente y permisos acotados; el webhook de la Fase 1 alcanza para avisar.
+**Fase 2 — Bot de Slack (comandos e identidad verificada) — implementada (`d731fc5`):** verificación HMAC `v0:` con anti-replay de 5 minutos sobre el endpoint público de comandos, comandos de solo lectura `/vagnora stock|caja|pendientes` con respuesta Block Kit, `signing_secret` cifrado por canal (nunca devuelto en claro) y eventos extendidos `caso.cerrado`, `mp.pago_en_revision` y `backup.error`. El token de bot (`chat.postMessage`, hilos y MD) no se implementó: alcanza el webhook saliente + comandos entrantes firmados.
 
 ### Eventos prioritarios
 
