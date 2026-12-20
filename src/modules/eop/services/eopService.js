@@ -53,6 +53,7 @@ export class EopService {
     this.diligenciaItemRepo = deps.diligenciaItemRepo || new BaseRepository({ model: MODELS.taller_diligencia_items });
     this.comunicacionRepo = deps.comunicacionRepo || new BaseRepository({ model: MODELS.comunicaciones_oficiales });
     this.contactoRepo = deps.contactoRepo || new BaseRepository({ model: MODELS.contactos });
+    this.legalDocRepo = deps.legalDocRepo || new BaseRepository({ model: MODELS.legal_documentos });
     this.selloService = deps.selloService || null;
   }
 
@@ -337,7 +338,9 @@ export class EopService {
   }
 
   listDiligenciaItems(diligenciaId) {
-    return this.diligenciaItemRepo.query().where('diligencia_id', Number(diligenciaId)).orderBy('id', 'ASC').all();
+    const titulos = new Map(this.legalDocRepo.query().select('id, titulo').all().map((d) => [Number(d.id), d.titulo]));
+    return this.diligenciaItemRepo.query().where('diligencia_id', Number(diligenciaId)).orderBy('id', 'ASC').all()
+      .map((it) => ({ ...it, legal_documento_titulo: it.legal_documento_id ? (titulos.get(Number(it.legal_documento_id)) || '') : '' }));
   }
 
   getDiligencia(contactoId, user = null) {
@@ -372,6 +375,16 @@ export class EopService {
     }
     if (b.vencimiento !== undefined) patch.vencimiento = cut10(b.vencimiento);
     if (b.documento_ref !== undefined) patch.documento_ref = String(b.documento_ref || '').trim();
+    if (b.legal_documento_id !== undefined) {
+      if (b.legal_documento_id === null || b.legal_documento_id === '') {
+        patch.legal_documento_id = null;
+      } else {
+        if (!this.legalDocRepo.findById(Number(b.legal_documento_id))) {
+          throw badRequest('El documento cifrado indicado no existe.', 404);
+        }
+        patch.legal_documento_id = Number(b.legal_documento_id);
+      }
+    }
     if (b.descripcion !== undefined) patch.descripcion = String(b.descripcion || '').trim();
     this.diligenciaItemRepo.update(item.id, patch, user);
     const dil = this.diligenciaRepo.findById(Number(item.diligencia_id));

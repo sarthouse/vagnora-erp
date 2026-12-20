@@ -2,7 +2,7 @@ import { api, toast } from '../../../lib/api.js';
 import { esc, fmtDate, fmtDateTimeAr, fmtMoney, fmtNum, renderActionBtn, linkSeguimientoEnvio, estadoBadge, cargarConFallback } from '../../../lib/format.js';
 import { mountPageView, renderDataTable, mountViewSchema, mountFormFields, mountRichEditor, showConfirmModal, showPromptModal } from '../../../lib/engine/index.js';
 import { buildContactoFormConfig } from '../../contactos/views/contactosView.js';
-import { ESTADOS_TAREA, TIPOS_AUSENCIA, sincronizarFechasLicencia } from '../../../lib/ssotConstants.js';
+import { ESTADOS_TAREA, TIPOS_AUSENCIA, sincronizarFechasLicencia, ESTADOS_COMUNICACION_OFICIAL } from '../../../lib/ssotConstants.js';
 import { navigate } from '../../../router.js';
 
 /**
@@ -728,6 +728,66 @@ const docColumns = [
           await dibujarPresupuestos();
         },
       },
+      ...(contacto.es_taller ? [{
+        id: 'taller',
+        label: 'Mi taller',
+        html: `
+          <div class="card mb-md">
+            <div class="card-header">
+              <div><h2>Mis comunicaciones oficiales</h2><span class="muted text-sm">Notas selladas de la empresa: al acusar recibo queda registrado quién y cuándo.</span></div>
+            </div>
+            <div id="miportal-com-table"></div>
+          </div>
+          <div class="card">
+            <div class="card-header">
+              <div><h2>Mi diligencia</h2><span class="muted text-sm">Documentación que la empresa espera de tu taller, con sus vencimientos.</span></div>
+            </div>
+            <div id="miportal-dil-table"></div>
+          </div>
+        `,
+        onMount: async (panel) => {
+          const dibujarTaller = async () => {
+            const [comunicaciones, diligencia] = await Promise.all([
+              api('/api/portal-auth/mis-comunicaciones').catch(() => []),
+              api('/api/portal-auth/mi-diligencia').catch(() => null),
+            ]);
+            renderDataTable(panel.querySelector('#miportal-com-table'), {
+              rows: Array.isArray(comunicaciones) ? comunicaciones : [],
+              selectable: false,
+              paginate: false,
+              emptyText: 'No tenés comunicaciones oficiales pendientes.',
+              columns: [
+                { label: 'Asunto', render: (c) => esc(c.asunto) },
+                { label: 'Enviada', render: (c) => (c.enviada_en ? fmtDateTimeAr(c.enviada_en) : '-') },
+                { label: 'Estado', render: (c) => estadoBadge(c.estado) },
+                { label: '', render: (c) => c.estado === ESTADOS_COMUNICACION_OFICIAL.ENVIADA ? `<div class="actions">${renderActionBtn({ icon: 'confirm', title: 'Acusar recibo', attrs: { 'data-miportal-acusar': c.id } })}</div>` : '' },
+              ],
+            });
+            panel.querySelectorAll('[data-miportal-acusar]').forEach((btn) => {
+              btn.addEventListener('click', async () => {
+                try {
+                  await api(`/api/portal-auth/comunicaciones/${btn.dataset.miportalAcusar}/acusar`, { method: 'POST', body: {} });
+                  toast('Acuse registrado');
+                  await dibujarTaller();
+                } catch (err) { toast(err.message, true); }
+              });
+            });
+            renderDataTable(panel.querySelector('#miportal-dil-table'), {
+              rows: diligencia?.items || [],
+              selectable: false,
+              paginate: false,
+              emptyText: 'Todavía no hay una verificación de diligencia para tu taller.',
+              columns: [
+                { label: 'Ítem', render: (it) => esc(it.descripcion || it.tipo) },
+                { label: 'Vencimiento', render: (it) => (it.vencimiento ? fmtDate(it.vencimiento) : '-') },
+                { label: 'Documento', render: (it) => esc(it.legal_documento_titulo || it.documento_ref || '-') },
+                { label: 'Estado', render: (it) => estadoBadge(it.estado) },
+              ],
+            });
+          };
+          await dibujarTaller();
+        },
+      }] : []),
       {
         id: 'fichajes',
         label: 'Mis fichajes',

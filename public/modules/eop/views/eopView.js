@@ -1,7 +1,7 @@
 import { api, toast } from '../../../lib/api.js';
 import { ESTADOS_HITO_ESCROW, ESTADOS_COMUNICACION_OFICIAL, ESTADOS_DILIGENCIA_ITEM } from '../../../lib/ssotConstants.js';
 import { cargarConFallback, esc, estadoBadge, fmtDate, fmtMoney, renderActionBtn } from '../../../lib/format.js';
-import { mountPageView, renderDataTable, showFormModal, showConfirmModal } from '../../../lib/engine/index.js';
+import { mountPageView, renderDataTable, showFormModal, showConfirmModal, createModal } from '../../../lib/engine/index.js';
 
 export async function renderEopView() {
   const root = document.getElementById('app-view');
@@ -140,7 +140,7 @@ export async function renderEopView() {
                 { label: 'Taller', render: (d) => esc(d.contacto_nombre || `Contacto #${d.contacto_id}`) },
                 { label: 'Ítems listos', render: (d) => `${(d.items || []).filter((i) => i.estado === ESTADOS_DILIGENCIA_ITEM.LISTO).length}/${(d.items || []).length}` },
                 { label: 'Estado', render: (d) => estadoBadge(d.estado_certificado || d.estado) },
-                { label: '', render: (d) => `<div class="actions">${renderActionBtn({ icon: 'check', title: 'Marcar verificación vigente', attrs: { 'data-eop-dil-revisar': d.contacto_id } })}</div>` },
+                { label: '', render: (d) => `<div class="actions">${renderActionBtn({ icon: 'eye', title: 'Revisar diligencia', attrs: { 'data-eop-dil-revisar': d.contacto_id } })}</div>` },
               ],
             });
             panel.querySelector('#btn-eop-nueva-diligencia')?.addEventListener('click', async () => {
@@ -161,8 +161,65 @@ export async function renderEopView() {
             });
             panel.querySelectorAll('[data-eop-dil-revisar]').forEach((btn) => {
               btn.addEventListener('click', async () => {
-                try { await api(`/api/eop/talleres/${btn.dataset.eopDilRevisar}/diligencia/asegurar`, { method: 'POST', body: {} }); toast('Verificación actualizada'); await draw(); }
-                catch (err) { toast(err.message, true); }
+                const contactoId = Number(btn.dataset.eopDilRevisar);
+                const detalle = await api(`/api/eop/talleres/${contactoId}/diligencia`).catch((err) => { toast(err.message, true); return null; });
+                if (!detalle) return;
+                createModal({
+                  title: `Diligencia · ${detalle.contacto_nombre || `Contacto #${contactoId}`}`,
+                  size: 'lg',
+                  bodyHtml: `<div id="eop-dil-items-table"></div>`,
+                  onMount: (modalPanel) => {
+                    const dibujarItems = (filas) => {
+                      renderDataTable(modalPanel.querySelector('#eop-dil-items-table'), {
+                        rows: filas,
+                        emptyText: 'Sin ítems.',
+                        columns: [
+                          { label: 'Ítem', render: (it) => `${esc(it.descripcion || it.tipo)}<div class="muted text-sm">${esc(it.legal_documento_titulo || it.documento_ref || 'Sin documento')}</div>` },
+                          { label: 'Vencimiento', render: (it) => fmtDate(it.vencimiento) },
+                          { label: 'Estado', render: (it) => estadoBadge(it.estado) },
+                          {
+                            label: '',
+                            render: (it) => `<div class="actions">${renderActionBtn({ icon: it.estado === ESTADOS_DILIGENCIA_ITEM.LISTO ? 'history' : 'check', title: it.estado === ESTADOS_DILIGENCIA_ITEM.LISTO ? 'Volver a pendiente' : 'Marcar listo', attrs: { 'data-eop-item-toggle': it.id, 'data-eop-item-estado': it.estado } })}${renderActionBtn({ icon: 'link', title: 'Vincular documento cifrado', attrs: { 'data-eop-item-doc': it.id } })}</div>`,
+                          },
+                        ],
+                      });
+                      modalPanel.querySelectorAll('[data-eop-item-toggle]').forEach((b) => {
+                        b.addEventListener('click', async () => {
+                          const nuevo = b.dataset.eopItemEstado === ESTADOS_DILIGENCIA_ITEM.LISTO ? ESTADOS_DILIGENCIA_ITEM.PENDIENTE : ESTADOS_DILIGENCIA_ITEM.LISTO;
+                          try {
+                            await api(`/api/eop/diligencias/items/${b.dataset.eopItemToggle}`, { method: 'PUT', body: { estado: nuevo } });
+                            const actualizado = await api(`/api/eop/talleres/${contactoId}/diligencia`);
+                            dibujarItems(actualizado?.items || []);
+                            await draw();
+                          } catch (err) { toast(err.message, true); }
+                        });
+                      });
+                      modalPanel.querySelectorAll('[data-eop-item-doc]').forEach((b) => {
+                        b.addEventListener('click', async () => {
+                          const docs = await api('/api/legal/documentos').catch(() => []);
+                          const lista = Array.isArray(docs) ? docs : (docs?.documentos || []);
+                          const vals = await showFormModal({
+                            title: 'Vincular documento cifrado',
+                            submitLabel: 'Vincular y marcar listo',
+                            fields: [
+                              { name: 'legal_documento_id', label: 'Documento *', type: 'combobox', required: true, items: lista.map((d) => ({ value: String(d.id), label: d.titulo })) },
+                              { name: 'vencimiento', label: 'Vencimiento', type: 'date' },
+                            ],
+                          });
+                          if (!vals?.legal_documento_id) return;
+                          try {
+                            await api(`/api/eop/diligencias/items/${b.dataset.eopItemDoc}`, { method: 'PUT', body: { legal_documento_id: Number(vals.legal_documento_id), estado: ESTADOS_DILIGENCIA_ITEM.LISTO, vencimiento: vals.vencimiento || '' } });
+                            const actualizado = await api(`/api/eop/talleres/${contactoId}/diligencia`);
+                            dibujarItems(actualizado?.items || []);
+                            await draw();
+                            toast('Documento vinculado');
+                          } catch (err) { toast(err.message, true); }
+                        });
+                      });
+                    };
+                    dibujarItems(detalle.items || []);
+                  },
+                });
               });
             });
           },

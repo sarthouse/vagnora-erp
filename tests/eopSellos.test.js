@@ -222,3 +222,33 @@ test('Comunicacion fehaciente: sellada, acuse del destinatario y vencimiento por
     assert.equal(comRepo.findById(com2.id).estado, 'Vencida');
   });
 });
+
+test('Diligencia: item vinculado a documento cifrado (legal_documento_id)', async () => {
+  await withIsolatedDb(async () => {
+    const admin = authSvc.setupInitialAdmin({ username: 'admin_eop6', nombre: 'Admin EOP 6', password: 'Password123!' });
+    const { tallerId } = sembrarOrden(admin);
+    toggleModuleForCurrentDb('eop', true, {}, admin.user);
+    const dil = defaultEopService.asegurarDiligencia(tallerId, admin.user);
+    const item = dil.items[0];
+
+    const legalDocRepo = new BaseRepository({ model: MODELS.legal_documentos });
+    const docId = legalDocRepo.create({
+      tipo: 'otro', titulo: 'Constancia AFIP taller', es_privado: 0,
+      archivo_nombre: 'constancia.pdf', archivo_cifrado_path: 'fake/path.enc', sha256: 'abc123', creado_en: '',
+    }, admin.user);
+
+    const actualizado = defaultEopService.actualizarItemDiligencia(item.id, {
+      legal_documento_id: docId, estado: 'Listo', vencimiento: '2027-01-01',
+    }, admin.user);
+    assert.equal(Number(actualizado.legal_documento_id), Number(docId));
+
+    const detalle = defaultEopService.getDiligencia(tallerId);
+    const itemVisto = detalle.items.find((i) => i.id === item.id);
+    assert.equal(itemVisto.legal_documento_titulo, 'Constancia AFIP taller');
+
+    assert.throws(
+      () => defaultEopService.actualizarItemDiligencia(item.id, { legal_documento_id: 999999 }, admin.user),
+      /no existe/,
+    );
+  });
+});

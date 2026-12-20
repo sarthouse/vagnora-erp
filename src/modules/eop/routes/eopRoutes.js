@@ -37,4 +37,16 @@ export const eopRouter = createRouter()
     user,
   }), { status: 201 });
 
+eopRouter
+  .get('/api/portal-auth/mis-comunicaciones', ({ user }) => (
+    user?.contacto_id ? eop.listComunicaciones({ contacto_id: user.contacto_id }) : []
+  ))
+  .post('/api/portal-auth/comunicaciones/:id/acusar', ({ params, user }) => orNotFound(
+    eop.acusarComunicacion(Number(params.id), { contactoId: user?.contacto_id || null, user }),
+    'Comunicación no encontrada',
+  ), { status: 200 })
+  .get('/api/portal-auth/mi-diligencia', ({ user }) => (
+    user?.contacto_id ? eop.getDiligencia(Number(user.contacto_id)) : null
+  ));
+
 export const handleEopRoutes = eopRouter.handler();

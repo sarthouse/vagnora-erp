@@ -60,6 +60,7 @@ export const EOP_MODELS = {
         enum: ['Pendiente', 'Listo'],
       },
       documento_ref: { type: 'TEXT', default: '' },
+      legal_documento_id: { type: 'INTEGER', references: 'legal_documentos(id)', onDelete: 'SET NULL' },
     },
     constraints: ['UNIQUE(empresa_id, diligencia_id, tipo)'],
     indexes: [{ name: 'idx_diligencia_items_diligencia', columns: ['empresa_id', 'diligencia_id'] }],
