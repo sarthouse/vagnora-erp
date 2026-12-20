@@ -9,7 +9,7 @@
 
 | Orden | Ítem | Tamaño | Depende de |
 |---|---|---:|---|
-| 1 | §11 Fase 1 (LSD consolidado, archivo bancario, F.931 exportable) | M | — |
+| 1 | §11 Fases 2 a 4 (costo laboral y provisiones, legales frecuentes, ausentismo y vencimientos) | M/L | Fase 1 ya implementada |
 | 2 | §5 Fases 2 y 3 (presupuesto desde el portal y seguimiento) | M | Fase 1 ya implementada; su Fase 2 comparte el método nuevo de presupuestos con §8 Fase 2 |
 | 3 | §13 Fase 2 (endpoint único de búsqueda en servidor) | M | Fase 1 ya implementada; solo si el fan-out se nota lento |
 | 4 | §7b (fichajes de empleados) | M | §7a ya implementado |
@@ -251,15 +251,15 @@ Separada de los correos transaccionales y de las integraciones externas (§9): a
 
 ---
 
-## 11. Reportes de nómina — [PENDIENTE]
+## 11. Reportes de nómina — [FASE 1 IMPLEMENTADA; restan Fases 2 a 4]
 
 Hoy la etapa de sueldos produce por liquidación: recibo PDF legal, resumen de liquidación en PDF, TXT del Libro de Sueldos Digital por liquidación, TXT de conceptos, papel de trabajo F.931 en pantalla y calendario de ausencias. Falta todo lo que se lee por período completo, por empleado o por sector.
 
-### Fase 1 — Cierre mensual
+### Fase 1 — Cierre mensual — implementada (`c794886`)
 
-- **LSD consolidado del período:** un solo archivo del mes con todas sus liquidaciones (mensual, quincenas y SAC), en vez de un TXT por liquidación.
-- **Archivo bancario de pago de sueldos:** lote de transferencias con CBU y monto neto de cada recibo de la liquidación.
-- **Papel de trabajo F.931 exportable:** el resumen previsional actual en pantalla, descargable en PDF o CSV para guardar junto a la declaración jurada.
+- **LSD consolidado del período:** `exportarPeriodoLsdConsolidadoTxt` + `GET /api/nomina/lsd/consolidado` — un solo TXT con cabecera `01` única y los registros `02/03/04` de todas las liquidaciones confirmadas del período.
+- **Archivo bancario de pago de sueldos:** `exportarArchivoBancario` + `GET /api/nomina/archivo-bancario` — CSV genérico (`cbu;cuil;empleado;importe_neto;referencia`) solo con CBU válido de 22 dígitos, excluidos reportados en el resumen previo (`formato=json`) y cuadre interno contra el neto total.
+- **Papel de trabajo F.931 exportable:** `consolidarPapelTrabajoF931` + `GET /api/nomina/f931/export` — CSV y PDF declarativo desde el mismo cálculo en pantalla. Acciones disponibles en el detalle de liquidación.
 
 ### Fase 2 — Costo laboral y provisiones
 
