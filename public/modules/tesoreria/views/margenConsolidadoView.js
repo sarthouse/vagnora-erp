@@ -30,7 +30,7 @@ export async function renderMargenConsolidadoView() {
       ],
       tabs: [{
         id: 'margen',
-        label: 'Margen por ' + (filtros.agrupar === 'canal' ? 'canal' : 'producto'),
+        label: 'Margen por ' + (filtros.agrupar === 'canal' ? 'canal' : filtros.agrupar === 'vendedor' ? 'vendedor' : 'producto'),
         badge: filas.length,
         html: `
           <div class="card">
@@ -39,6 +39,7 @@ export async function renderMargenConsolidadoView() {
               <select id="margen-f-agrupar" class="input">
                 <option value="producto" ${filtros.agrupar === 'producto' ? 'selected' : ''}>Producto</option>
                 <option value="canal" ${filtros.agrupar === 'canal' ? 'selected' : ''}>Canal</option>
+                <option value="vendedor" ${filtros.agrupar === 'vendedor' ? 'selected' : ''}>Vendedor</option>
               </select>
               <label for="margen-f-desde">Desde</label>
               <input type="date" id="margen-f-desde" class="input" value="${esc(filtros.desde || '')}">
@@ -75,9 +76,11 @@ export async function renderMargenConsolidadoView() {
             rows: filas,
             emptyText: 'Sin ventas confirmadas en el rango elegido.',
             columns: [
-              filtros.agrupar === 'canal'
-                ? { label: 'Canal', render: (r) => esc(r.canal || 'directo') }
-                : { label: 'Producto', render: (r) => esc(r.producto_nombre || 'Sin producto') },
+              filtros.agrupar === 'vendedor'
+                ? { label: 'Vendedor', render: (r) => esc(r.vendedor_nombre || 'Sin vendedor') }
+                : filtros.agrupar === 'canal'
+                  ? { label: 'Canal', render: (r) => esc(r.canal || 'directo') }
+                  : { label: 'Producto', render: (r) => esc(r.producto_nombre || 'Sin producto') },
               { label: 'Ingresos', align: 'right', render: (r) => fmtMoney(r.ingresos) },
               { label: 'CMV', align: 'right', render: (r) => fmtMoney(r.cmv) },
               { label: 'Cargos de canal', align: 'right', render: (r) => fmtMoney(r.cargos_canal) },

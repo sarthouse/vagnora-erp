@@ -92,6 +92,9 @@ function normalizeContactoPayload(b, fallback = {}) {
     lng: b.lng !== undefined ? coordenadaValida(b.lng, -180, 180, 'La longitud') : (fallback.lng ?? null),
     woo_id: b.woo_id !== undefined ? (b.woo_id ? Number(b.woo_id) : null) : (fallback.woo_id ?? null),
     meli_buyer_id: b.meli_buyer_id !== undefined ? (b.meli_buyer_id ? Number(b.meli_buyer_id) : null) : (fallback.meli_buyer_id ?? null),
+    vendedor_usuario_id: b.vendedor_usuario_id !== undefined ? (b.vendedor_usuario_id ? Number(b.vendedor_usuario_id) : null) : (fallback.vendedor_usuario_id ?? null),
+    comisionista_contacto_id: b.comisionista_contacto_id !== undefined ? (b.comisionista_contacto_id ? Number(b.comisionista_contacto_id) : null) : (fallback.comisionista_contacto_id ?? null),
+    contrato_comision_id: b.contrato_comision_id !== undefined ? (b.contrato_comision_id ? Number(b.contrato_comision_id) : null) : (fallback.contrato_comision_id ?? null),
     activo: b.activo !== undefined ? (b.activo ? 1 : 0) : (fallback.activo ?? 1),
   };
 }

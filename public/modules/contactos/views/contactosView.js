@@ -233,6 +233,13 @@ const CONTACTO_FIELDS = [
         .map(p => ({ value: String(p.id), label: p.nombre })),
     ],
   },
+  {
+    name: 'contrato_comision_id', label: 'Contrato de comisión', help: 'Contrato de representación/comisión del comisionista externo (opcional).', type: 'select', formGroup: 'facturacion', list: false,
+    options: (ctx) => [
+      { value: '', label: '-- Sin contrato vinculado --' },
+      ...(ctx.contratosComision || []).map(c => ({ value: String(c.id), label: c.numero || c.titulo || `Contrato #${c.id}` })),
+    ],
+  },
   { name: 'exento_retenciones_vto', label: 'Vto. Certificado No Retención', help: 'Vencimiento del certificado de exclusión de retenciones. Si está vencido, se retiene aunque sea exento.', type: 'date', formGroup: 'facturacion', list: false },
   { name: 'exento_retenciones', label: 'Exento de Retenciones', type: 'checkbox', formGroup: 'facturacion', list: false },
   { name: 'contacto_nombre', label: 'Sector / Cargo / Referente', type: 'text', placeholder: 'Ej: Administración, Ventas, Juan Pérez', formGroup: 'facturacion', searchable: true, list: false },
@@ -305,7 +312,7 @@ function contactoSearchText(c) {
   return parts.join(' ').toLowerCase();
 }
 
-export function buildContactoFormConfig({ contacto = null, terminosPago = [], metodosPago = [], listasPrecios = [], principales = [], usuarios = [] } = {}) {
+export function buildContactoFormConfig({ contacto = null, terminosPago = [], metodosPago = [], listasPrecios = [], principales = [], usuarios = [], contratosComision = [] } = {}) {
   const c = contacto || {};
   const isEdit = Boolean(c.id);
 
@@ -342,6 +349,7 @@ export function buildContactoFormConfig({ contacto = null, terminosPago = [], me
     lista_precio_id: c.lista_precio_id ? String(c.lista_precio_id) : '',
     vendedor_usuario_id: c.vendedor_usuario_id ? String(c.vendedor_usuario_id) : '',
     comisionista_contacto_id: c.comisionista_contacto_id ? String(c.comisionista_contacto_id) : '',
+    contrato_comision_id: c.contrato_comision_id ? String(c.contrato_comision_id) : '',
     iibb_numero: c.iibb_numero || '',
     regimen_iibb: c.regimen_iibb || '',
     limite_credito: Number(c.limite_credito || 0),
@@ -351,7 +359,7 @@ export function buildContactoFormConfig({ contacto = null, terminosPago = [], me
   };
 
   const fields = CONTACTO_FIELDS.map(f => contactoFormField(f, {
-    contacto: c, terminosPago, metodosPago, listasPrecios, principales, usuarios,
+    contacto: c, terminosPago, metodosPago, listasPrecios, principales, usuarios, contratosComision, contratosComision: contratosComision || [],
   }));
 
   const toPayload = (data) => {
@@ -380,6 +388,7 @@ export function buildContactoFormConfig({ contacto = null, terminosPago = [], me
       lista_precio_id: data.lista_precio_id ? Number(data.lista_precio_id) : null,
       vendedor_usuario_id: data.vendedor_usuario_id ? Number(data.vendedor_usuario_id) : null,
       comisionista_contacto_id: data.comisionista_contacto_id ? Number(data.comisionista_contacto_id) : null,
+      contrato_comision_id: data.contrato_comision_id ? Number(data.contrato_comision_id) : null,
       iibb_numero: data.iibb_numero || '',
       regimen_iibb: data.regimen_iibb || '',
       limite_credito: Math.max(0, Number(data.limite_credito) || 0),
@@ -549,13 +558,14 @@ export async function renderContactosView() {
 export async function renderContactoFormView({ id } = {}, container = null) {
   const root = container || document.getElementById('app-view');
   const isEdit = Boolean(id);
-  const [existing, allContactos, terminosPago, metodosPago, listasPrecios, usuarios, contactoCfDefs] = await Promise.all([
+  const [existing, allContactos, terminosPago, metodosPago, listasPrecios, usuarios, contratosComision, contactoCfDefs] = await Promise.all([
     isEdit ? api(`/api/contactos/${id}`) : Promise.resolve(null),
     api('/api/contactos').catch(() => []),
     api('/api/terminos-pago?solo_activos=1').catch(() => []),
     api('/api/metodos-pago?solo_activos=1').catch(() => []),
     api('/api/listas-precios?solo_activos=1').catch(() => []),
     api('/api/tareas/responsables').catch(() => []),
+    api('/api/contratos').catch(() => []),
     fetchCustomFieldDefs('contactos'),
   ]);
   const c = existing?.contacto || null;

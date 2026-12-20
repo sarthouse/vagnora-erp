@@ -665,7 +665,9 @@ export class PosService {
         validateCuentaMetodoLineas(this.cuentaRepo, pagosAValidar);
       }
 
+      const contactoVendedor = contactoId ? this.contactoRepo.findById(Number(contactoId)) : null;
       const ventaId = this.ventaSvc.createVenta({
+        vendedor_usuario_id: b.vendedor_usuario_id || contactoVendedor?.vendedor_usuario_id || sesion.usuario_id || null,
         external_source: 'pos',
         contacto_id: contactoId,
         fecha,

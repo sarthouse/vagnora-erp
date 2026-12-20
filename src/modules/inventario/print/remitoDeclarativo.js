@@ -49,6 +49,8 @@ export function specRemito(detalle = {}, emp = {}) {
 
   const seccionMovimiento = [
     doc.motivo ? { label: 'Comprobante / Motivo', valor: doc.motivo } : null,
+    doc.vendedor_nombre ? { label: 'Vendedor', valor: doc.vendedor_nombre } : null,
+    doc.comisionista_nombre ? { label: 'Comisionista', valor: doc.comisionista_nombre } : null,
     doc.origen_nombre ? { label: 'Origen', valor: doc.origen_nombre } : null,
     doc.destino_nombre ? { label: 'Destino', valor: doc.destino_nombre } : null,
     doc.estado ? { label: 'Estado', valor: doc.estado } : null,

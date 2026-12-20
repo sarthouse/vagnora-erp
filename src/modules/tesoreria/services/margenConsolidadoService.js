@@ -30,6 +30,8 @@ export class MargenConsolidadoService {
     this.productoRepo = deps.productoRepo || new BaseRepository({ model: MODELS.productos });
     this.loteRepo = deps.loteRepo || new BaseRepository({ model: MODELS.lotes });
     this.canalConfigRepo = deps.canalConfigRepo || new BaseRepository({ model: MODELS.canal_costos_config });
+    this.usuarioRepo = deps.usuarioRepo || new BaseRepository({ model: MODELS.usuarios });
+    this.contactoRepo = deps.contactoRepo || new BaseRepository({ model: MODELS.contactos });
     this.getEmpresaConfigFn = deps.getEmpresaConfigFn || getEmpresaConfig;
   }
 
@@ -42,14 +44,16 @@ export class MargenConsolidadoService {
  * restan (signo -1). Sin prorrateo de indirectos todavía.
  */
   getMargenConsolidado({ desde = null, hasta = null, agrupar = 'producto' } = {}) {
-  const porProducto = String(agrupar || 'producto') !== 'canal';
+  const modo = String(agrupar || 'producto');
+  const porProducto = modo === 'producto';
+  const porVendedor = modo === 'vendedor';
   const qb = this.ventaRepo.query('v')
-    .select('v.id', 'v.fecha', 'v.estado', 'v.clase_documento', 'v.external_source', 'v.total', 'v.neto')
+    .select('v.id', 'v.fecha', 'v.estado', 'v.clase_documento', 'v.external_source', 'v.total', 'v.neto', 'v.vendedor_usuario_id', 'v.comisionista_contacto_id', 'v.contacto_id')
     .whereIn('v.estado', [ESTADOS_VENTA.CONFIRMADA, ESTADOS_VENTA.ENTREGADA]);
   if (desde) qb.where('v.fecha', '>=', String(desde).slice(0, 10));
   if (hasta) qb.where('v.fecha', '<=', String(hasta).slice(0, 10));
   const ventas = qb.all();
-  if (!ventas.length) return { agrupar: porProducto ? 'producto' : 'canal', filas: [], totales: { ingresos: 0, cmv: 0, cargos_canal: 0, margen_neto: 0, margen_pct: 0 } };
+  if (!ventas.length) return { agrupar: modo, filas: [], totales: { ingresos: 0, cmv: 0, cargos_canal: 0, margen_neto: 0, margen_pct: 0 } };
 
   const ventaIds = ventas.map((v) => v.id);
   const ventaPorId = new Map(ventas.map((v) => [Number(v.id), v]));
@@ -58,6 +62,12 @@ export class MargenConsolidadoService {
     .whereIn('vl.venta_id', ventaIds)
     .all();
 
+  const usuarioPorId = new Map();
+  const contactoPorIdMargen = new Map();
+  if (porVendedor) {
+    for (const u of this.usuarioRepo.query().all()) usuarioPorId.set(Number(u.id), u.nombre || u.username || '');
+    for (const c of this.contactoRepo.query().all()) contactoPorIdMargen.set(Number(c.id), c.nombre || '');
+  }
   const prodIds = [...new Set(lineas.map((l) => Number(l.producto_id)).filter(Boolean))];
   const prodPorId = new Map(
     (prodIds.length ? this.productoRepo.query().whereIn('id', prodIds).all() : []).map((p) => [Number(p.id), p]),
@@ -90,7 +100,19 @@ export class MargenConsolidadoService {
           : Number(prod?.costo || 0));
 
     const canal = canalDeVenta(venta);
-    const fila = porProducto
+    const fila = porVendedor
+      ? filaDe(venta.vendedor_usuario_id ? `u:${venta.vendedor_usuario_id}` : (venta.comisionista_contacto_id ? `c:${venta.comisionista_contacto_id}` : 'sin-vendedor'), {
+          clave: venta.vendedor_usuario_id ? `u:${venta.vendedor_usuario_id}` : (venta.comisionista_contacto_id ? `c:${venta.comisionista_contacto_id}` : 'sin-vendedor'),
+          vendedor_usuario_id: venta.vendedor_usuario_id || null,
+          comisionista_contacto_id: venta.comisionista_contacto_id || null,
+          vendedor_nombre: venta.vendedor_usuario_id
+            ? (usuarioPorId.get(Number(venta.vendedor_usuario_id)) || `Usuario #${venta.vendedor_usuario_id}`)
+            : (venta.comisionista_contacto_id
+              ? (contactoPorIdMargen.get(Number(venta.comisionista_contacto_id)) || `Contacto #${venta.comisionista_contacto_id}`)
+              : 'Sin vendedor'),
+          canal,
+        })
+      : porProducto
       ? filaDe(`p:${linea.producto_id || 's'}`, {
           clave: `p:${linea.producto_id || 's'}`,
           producto_id: linea.producto_id || null,
@@ -124,7 +146,7 @@ export class MargenConsolidadoService {
     margen_neto: acc.margen_neto + f.margen_neto,
   }), { ingresos: 0, cmv: 0, cargos_canal: 0, margen_neto: 0 });
   return {
-    agrupar: porProducto ? 'producto' : 'canal',
+    agrupar: modo,
     desde: desde || null,
     hasta: hasta || null,
     filas,

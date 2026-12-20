@@ -408,6 +408,8 @@ export class OperacionStockService {
       "COALESCE(os.transportista_id, me.proveedor_id) as transportista_resuelto_id",
       "COALESCE(tr.nombre, mep.nombre, '') as transportista_nombre",
       "COALESCE(tr.cuit, mep.cuit, '') as transportista_cuit",
+      "COALESCE(uv.nombre, uv.username, '') as vendedor_nombre",
+      "COALESCE(comi.nombre, '') as comisionista_nombre",
       "CASE WHEN os.referencia_tipo = 'venta' THEN v.numero WHEN os.referencia_tipo = 'compra' THEN cpr.numero WHEN os.referencia_tipo = 'orden' THEN oc.numero ELSE NULL END as referencia_numero",
     )
     .leftJoin('ubicaciones', 'uo', 'uo.id', 'os.ubicacion_origen_id')
@@ -420,6 +422,8 @@ export class OperacionStockService {
     .leftJoin('metodos_envio', 'me', 'me.id', 'os.metodo_envio_id')
     .leftJoin('contactos', 'tr', 'tr.id', 'os.transportista_id')
     .leftJoin('contactos', 'mep', 'mep.id', 'me.proveedor_id')
+    .leftJoin('usuarios', 'uv', 'uv.id', 'v.vendedor_usuario_id')
+    .leftJoin('contactos', 'comi', 'comi.id', 'v.comisionista_contacto_id')
     .where('os.id', Number(id))
     .get();
   if (!operacion) return null;

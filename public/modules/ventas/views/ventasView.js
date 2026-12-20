@@ -200,6 +200,7 @@ export async function renderVentasView() {
             : (v.cae ? `<span class="badge badge-ok" title="CAE ${esc(v.cae)}">CAE</span>` : '<span class="badge badge-warn">Sin CAE</span>'),
         },
         { label: 'Cliente', sortKey: 'cliente_nombre', render: v => `<a href="/contactos/${v.cliente_id || v.contacto_id}" data-link class="link-primary">${esc(v.cliente_nombre)}</a>` },
+        { label: 'Vendedor', render: v => esc(v.vendedor_nombre || v.comisionista_nombre || '-') },
         { label: 'Total', sortKey: 'total', align: 'right', render: v => `<strong>${fmtMoney(v.total, 'ventas')}</strong>` },
         { label: 'Cobrado', align: 'right', render: v => fmtMoney(Number(v.cobrado || 0)) },
         {
@@ -412,7 +413,7 @@ export async function renderVentaFormView({ id } = {}) {
   const params = new URLSearchParams(window.location.search);
   const pedidoIdParam = !isEdit ? params.get('pedido_id') : null;
 
-  const [clientes, productos, empresa, puntosVenta, nextSeq, existing, impuestosConfig, ubicaciones, diarios, enviosConfig, recargosConfig, cuentas, nextCobroSeq, terminosPago, metodosPago, listasPrecios, operacionesStock, unidades, pedidoSource, tiposComprobanteDb, estadoMeli] = await Promise.all([
+  const [clientes, productos, empresa, puntosVenta, nextSeq, existing, impuestosConfig, ubicaciones, diarios, enviosConfig, recargosConfig, cuentas, nextCobroSeq, terminosPago, usuariosVendedores, metodosPago, listasPrecios, operacionesStock, unidades, pedidoSource, tiposComprobanteDb, estadoMeli] = await Promise.all([
     api('/api/contactos?es_cliente=1'),
     api('/api/productos?se_vende=1'),
     api('/api/empresa'),
@@ -427,6 +428,7 @@ export async function renderVentaFormView({ id } = {}) {
     isEdit ? api('/api/tesoreria/cuentas').catch(loadFailed([])) : Promise.resolve([]),
     isEdit ? api('/api/secuencias/siguiente?tipo=cobro').catch(() => null) : Promise.resolve(null),
     api('/api/terminos-pago?solo_activos=1').catch(loadFailed([])),
+    api('/api/usuarios').catch(loadFailed([])),
     api('/api/metodos-pago?solo_activos=1').catch(loadFailed([])),
     api('/api/listas-precios?solo_activos=1').catch(loadFailed([])),
     isEdit ? api('/api/operaciones-stock').catch(loadFailed([])) : Promise.resolve([]),
@@ -438,6 +440,7 @@ export async function renderVentaFormView({ id } = {}) {
   const opsVenta = (operacionesStock || []).filter(o => o.referencia_tipo === 'venta' && Number(o.referencia_id) === Number(id));
   const prevEstado = existing?.venta?.estado || ESTADOS_VENTA.CONFIRMADA;
   const cobroBundle = existing;
+  const clientesProveedoresOpts = (clientes || []).filter(c => Number(c.es_proveedor) === 1);
   const enviosActivos = (enviosConfig || []).filter(e => e.activo !== 0);
   const recargosActivos = (recargosConfig || []).filter(r => r.activo !== 0);
   const ubicacionesActivas = (ubicaciones || []).filter(u => (u.activa !== 0 && u.activo !== 0) && ['interna', 'dedicada', '', null, undefined].includes(u.tipo));
@@ -474,6 +477,8 @@ export async function renderVentaFormView({ id } = {}) {
     if (!v.termino_pago_id && initCliente.termino_pago_id) v.termino_pago_id = initCliente.termino_pago_id;
     if (!v.metodo_pago_id && initCliente.metodo_pago_id) v.metodo_pago_id = initCliente.metodo_pago_id;
     if (!v.lista_precio_id && initCliente.lista_precio_id) v.lista_precio_id = initCliente.lista_precio_id;
+    if (!v.vendedor_usuario_id && initCliente.vendedor_usuario_id) v.vendedor_usuario_id = initCliente.vendedor_usuario_id;
+    if (!v.comisionista_contacto_id && initCliente.comisionista_contacto_id) v.comisionista_contacto_id = initCliente.comisionista_contacto_id;
     if (!v.fecha_vencimiento && v.termino_pago_id) v.fecha_vencimiento = calcDueFromTerm(v.fecha, v.termino_pago_id, terminosPago);
   }
   const initLetra = (!isEdit && v.caracter === CARACTERES_DOCUMENTO.FISCAL && initCliente)
@@ -667,6 +672,24 @@ export async function renderVentaFormView({ id } = {}) {
                 <select name="lista_precio_id" id="vta-lp">
                   <option value="">-- Lista por defecto --</option>
                   ${(listasPrecios || []).map(l => `<option value="${l.id}" ${Number(v.lista_precio_id) === Number(l.id) ? 'selected' : ''}>${esc(l.nombre)}</option>`).join('')}
+                </select>
+              </div>
+            </div>
+            <div class="ve-doc-field">
+              <span class="ve-doc-field-label">Vendedor (usuario)</span>
+              <div class="ve-doc-field-ctrl">
+                <select name="vendedor_usuario_id" id="vta-vendedor">
+                  <option value="">-- Heredar del cliente --</option>
+                  ${(usuariosVendedores || []).map(u => `<option value="${u.id}" ${Number(v.vendedor_usuario_id) === Number(u.id) ? 'selected' : ''}>${esc(u.nombre || u.username)}</option>`).join('')}
+                </select>
+              </div>
+            </div>
+            <div class="ve-doc-field">
+              <span class="ve-doc-field-label">Comisionista externo</span>
+              <div class="ve-doc-field-ctrl">
+                <select name="comisionista_contacto_id" id="vta-comisionista">
+                  <option value="">-- Heredar del cliente --</option>
+                  ${(clientesProveedoresOpts || []).map(c => `<option value="${c.id}" ${Number(v.comisionista_contacto_id) === Number(c.id) ? 'selected' : ''}>${esc(c.nombre)}</option>`).join('')}
                 </select>
               </div>
             </div>
@@ -1045,6 +1068,8 @@ export async function renderVentaFormView({ id } = {}) {
           v.fecha_vencimiento = fd.get('fecha_vencimiento') || '';
           v.metodo_pago_id = fd.get('metodo_pago_id') ? Number(fd.get('metodo_pago_id')) : null;
           v.lista_precio_id = fd.get('lista_precio_id') ? Number(fd.get('lista_precio_id')) : null;
+          v.vendedor_usuario_id = fd.get('vendedor_usuario_id') ? Number(fd.get('vendedor_usuario_id')) : null;
+          v.comisionista_contacto_id = fd.get('comisionista_contacto_id') ? Number(fd.get('comisionista_contacto_id')) : null;
           v.fecha_entrega_est = fd.get('fecha_entrega_est');
           v.ubicacion_id = fd.get('ubicacion_id') ? Number(fd.get('ubicacion_id')) : null;
           if (fd.has('cae')) v.cae = fd.get('cae');

@@ -34,6 +34,7 @@ export const CONTACTOS_MODELS = {
       acepta_marketing: { type: 'INTEGER', notNull: true, default: 1, boolean: true },
       vendedor_usuario_id: { type: 'INTEGER', references: 'usuarios(id)', onDelete: 'SET NULL' },
       comisionista_contacto_id: { type: 'INTEGER', references: 'contactos(id)', onDelete: 'SET NULL' },
+      contrato_comision_id: { type: 'INTEGER', references: 'contratos(id)', onDelete: 'SET NULL' },
       parent_id: { type: 'INTEGER', references: 'contactos(id)', onDelete: 'SET NULL' },
       tipo_contacto: { type: 'TEXT', notNull: true, default: 'principal', enum: ['principal', 'contacto', 'entrega', 'facturacion'] },
       categoria: { type: 'TEXT', default: '' },

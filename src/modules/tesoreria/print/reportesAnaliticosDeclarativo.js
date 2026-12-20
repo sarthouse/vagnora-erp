@@ -11,7 +11,9 @@ export function specMargenConsolidado(datos = {}, emp = {}) {
   void emp;
   const filas = Array.isArray(datos.filas) ? datos.filas : [];
   const t = datos.totales || {};
-  const porCanal = String(datos.agrupar || 'producto') === 'canal';
+  const modoMargen = String(datos.agrupar || 'producto');
+  const porCanal = modoMargen === 'canal';
+  const porVendedor = modoMargen === 'vendedor';
   return {
     formato: 'A4',
     encabezado: { tipo: 'empresa', titulo: 'MARGEN CONSOLIDADO' },
@@ -20,9 +22,11 @@ export function specMargenConsolidado(datos = {}, emp = {}) {
       {
         tipo: 'tabla',
         columnas: [
-          porCanal
-            ? { clave: 'canal', label: 'Canal', ancho: 46 }
-            : { clave: 'producto_nombre', label: 'Producto', ancho: 46 },
+          porVendedor
+            ? { clave: 'vendedor_nombre', label: 'Vendedor', ancho: 46 }
+            : porCanal
+              ? { clave: 'canal', label: 'Canal', ancho: 46 }
+              : { clave: 'producto_nombre', label: 'Producto', ancho: 46 },
           { clave: 'ingresos', label: 'Ingresos', ancho: 32, align: 'right', formato: 'money' },
           { clave: 'cmv', label: 'CMV', ancho: 32, align: 'right', formato: 'money' },
           { clave: 'cargos_canal', label: 'Cargos de canal', ancho: 32, align: 'right', formato: 'money' },
@@ -101,12 +105,14 @@ function celdaCsv(valor) {
 
 export function margenConsolidadoCsv(datos = {}) {
   const filas = Array.isArray(datos.filas) ? datos.filas : [];
-  const esCanal = String(datos.agrupar || 'producto') === 'canal';
-  const encabezado = [esCanal ? 'canal' : 'producto', 'ingresos', 'cmv', 'cargos_canal', 'margen_neto', 'margen_pct'];
+  const modoCsv = String(datos.agrupar || 'producto');
+  const esCanal = modoCsv === 'canal';
+  const esVendedor = modoCsv === 'vendedor';
+  const encabezado = [esVendedor ? 'vendedor' : esCanal ? 'canal' : 'producto', 'ingresos', 'cmv', 'cargos_canal', 'margen_neto', 'margen_pct'];
   const lineas = [encabezado.join(',')];
   for (const f of filas) {
     lineas.push([
-      celdaCsv(esCanal ? f.canal : (f.nombre || f.producto_nombre || '')),
+      celdaCsv(esVendedor ? (f.vendedor_nombre || '') : esCanal ? f.canal : (f.nombre || f.producto_nombre || '')),
       numero(f.ingresos).toFixed(2), numero(f.cmv).toFixed(2), numero(f.cargos_canal).toFixed(2),
       numero(f.margen_neto).toFixed(2), numero(f.margen_pct).toFixed(2),
     ].join(','));

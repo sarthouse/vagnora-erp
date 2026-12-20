@@ -12,6 +12,7 @@ import {
 } from '../../../core/stateMachine.js';
 import { domainBus } from '../../../core/eventBus.js';
 import { MODELS } from '../../../db/models.js';
+import { getActiveEmpresaId } from '../../../core/empresaContext.js';
 import { getEmpresaConfig, resolveNumeroDocumento, resolveVentaCaiPayload } from '../../base/services/configService.js';
 import { snapshotVentaDesdeDetalle } from '../print/ventaDeclarativo.js';
 import { operacionStockRepo } from '../../inventario/services/operacionStockService.js';
@@ -51,6 +52,41 @@ const empresaRepo = new BaseRepository({ model: MODELS.empresa_config });
 const diarioRepo = new BaseRepository({ model: MODELS.diarios });
 const puntoVentaRepo = new BaseRepository({ model: MODELS.puntos_venta });
 const cobroRepo = new BaseRepository({ model: MODELS.cobros });
+const usuarioRepoVen = new BaseRepository({ model: MODELS.usuarios });
+
+function resolverVendedorVenta(b = {}, contactoId = null, condContacto = null) {
+  const explicito = b.vendedor_usuario_id;
+  const ctoBase = contactoId ? contactoRepo.findById(Number(contactoId)) : null;
+  const elegido = explicito !== undefined && explicito !== null && explicito !== ''
+    ? Number(explicito)
+    : (ctoBase?.vendedor_usuario_id ? Number(ctoBase.vendedor_usuario_id) : (condContacto?.vendedor_usuario_id ? Number(condContacto.vendedor_usuario_id) : null));
+  if (!elegido) return null;
+  const usr = usuarioRepoVen.findById(elegido);
+  if (!usr) throw new Error('El vendedor indicado no existe.');
+  const empAct = (() => { try { return getActiveEmpresaId(); } catch { return null; } })();
+  if (empAct && usr.empresa_id && Number(usr.empresa_id) !== Number(empAct)) {
+    throw new Error('El vendedor indicado pertenece a otra empresa.');
+  }
+  void contactoId;
+  return elegido;
+}
+
+function resolverComisionistaVenta(b = {}, contactoId = null, condContacto = null) {
+  const explicito = b.comisionista_contacto_id;
+  const ctoBase = contactoId ? contactoRepo.findById(Number(contactoId)) : null;
+  const elegido = explicito !== undefined && explicito !== null && explicito !== ''
+    ? Number(explicito)
+    : (ctoBase?.comisionista_contacto_id ? Number(ctoBase.comisionista_contacto_id) : (condContacto?.comisionista_contacto_id ? Number(condContacto.comisionista_contacto_id) : null));
+  if (!elegido) return null;
+  const cto = contactoRepo.findById(elegido);
+  if (!cto) throw new Error('El comisionista indicado no existe.');
+  const empAct = (() => { try { return getActiveEmpresaId(); } catch { return null; } })();
+  if (empAct && cto.empresa_id && Number(cto.empresa_id) !== Number(empAct)) {
+    throw new Error('El comisionista indicado pertenece a otra empresa.');
+  }
+  void contactoId;
+  return elegido;
+}
 
 /**
  * Presentaciones en ventas: opción apagada por empresa por defecto. Apagada,
@@ -118,7 +154,7 @@ export class VentaService {
     this.registerSubscribers = registerSubscribers;
   }
 
-  listVentas({ contacto_id, cliente_id, estado, clase, desde, hasta, pagination = null, incluir_archivadas = false } = {}) {
+  listVentas({ contacto_id, cliente_id, estado, clase, desde, hasta, pagination = null, incluir_archivadas = false, vendedor_usuario_id = null } = {}) {
     const applyFilters = (qb) => {
       const filterId = contacto_id || cliente_id;
       if (filterId) qb.where('v.contacto_id', Number(filterId));
@@ -126,11 +162,14 @@ export class VentaService {
       if (clase) qb.where('v.clase_documento', clase);
       if (desde) qb.where('v.fecha', '>=', String(desde).slice(0, 10));
       if (hasta) qb.where('v.fecha', '<=', String(hasta).slice(0, 10));
+      if (vendedor_usuario_id) qb.where('v.vendedor_usuario_id', Number(vendedor_usuario_id));
       return qb;
     };
     const baseQuery = () => applyFilters(this.ventaRepo.query('v')
-      .select('v.*', 'v.contacto_id as cliente_id', 'c.nombre as cliente_nombre', 'c.nombre as contacto_nombre')
+      .select('v.*', 'v.contacto_id as cliente_id', 'c.nombre as cliente_nombre', 'c.nombre as contacto_nombre', "COALESCE(u.nombre, u.username, '') as vendedor_nombre", "COALESCE(comi.nombre, '') as comisionista_nombre")
       .innerJoin('contactos', 'c', 'c.id', 'v.contacto_id')
+      .leftJoin('usuarios', 'u', 'u.id', 'v.vendedor_usuario_id')
+      .leftJoin('contactos', 'comi', 'comi.id', 'v.comisionista_contacto_id')
       .orderBy('v.fecha', 'DESC')
       .orderBy('v.id', 'DESC'));
 
@@ -191,8 +230,12 @@ export class VentaService {
       'c.codigo_postal as cliente_codigo_postal',
       'c.telefono as cliente_telefono',
       'c.email as cliente_email',
+      "COALESCE(u.nombre, u.username, '') as vendedor_nombre",
+      "COALESCE(comi.nombre, '') as comisionista_nombre",
     )
     .innerJoin('contactos', 'c', 'c.id', 'v.contacto_id')
+    .leftJoin('usuarios', 'u', 'u.id', 'v.vendedor_usuario_id')
+    .leftJoin('contactos', 'comi', 'comi.id', 'v.comisionista_contacto_id')
     .where('v.id', Number(id))
     .get();
   if (!venta) return null;
@@ -359,6 +402,8 @@ export class VentaService {
       : '');
 
   const condContacto = getContactoCondiciones(contactoId);
+  const vendedorResuelto = resolverVendedorVenta(b, contactoId, condContacto);
+  const comisionistaResuelto = resolverComisionistaVenta(b, contactoId, condContacto);
   const terminoPagoId = b.termino_pago_id ? Number(b.termino_pago_id) : (condContacto?.termino_pago_id || null);
   const metodoPagoId = b.metodo_pago_id ? Number(b.metodo_pago_id) : (condContacto?.metodo_pago_id || null);
   const listaPrecioId = b.lista_precio_id ? Number(b.lista_precio_id) : (condContacto?.lista_precio_id || null);
@@ -424,6 +469,8 @@ export class VentaService {
       fecha_vencimiento: fechaVencimiento,
       fecha_entrega_est: (b.fecha_entrega_est || '').trim(),
       contacto_id: contactoId,
+      vendedor_usuario_id: vendedorResuelto,
+      comisionista_contacto_id: comisionistaResuelto,
       proyecto_id: b.proyecto_id ? Number(b.proyecto_id) : null,
       termino_pago_id: terminoPagoId,
       metodo_pago_id: metodoPagoId,
@@ -649,6 +696,8 @@ export class VentaService {
       afip_fch_serv_hasta: b.afip_fch_serv_hasta !== undefined ? String(b.afip_fch_serv_hasta || '').trim() : prev.afip_fch_serv_hasta,
       afip_can_mis_mon_ext: b.afip_can_mis_mon_ext !== undefined && ['S', 'N'].includes(b.afip_can_mis_mon_ext) ? b.afip_can_mis_mon_ext : prev.afip_can_mis_mon_ext,
       observaciones: b.observaciones !== undefined ? b.observaciones.trim() : prev.observaciones,
+      ...(b.vendedor_usuario_id !== undefined ? { vendedor_usuario_id: resolverVendedorVenta({ vendedor_usuario_id: b.vendedor_usuario_id }, contactoIdFinal, null) } : {}),
+      ...(b.comisionista_contacto_id !== undefined ? { comisionista_contacto_id: resolverComisionistaVenta({ comisionista_contacto_id: b.comisionista_contacto_id }, contactoIdFinal, null) } : {}),
     }, user);
 
     if (b.lineas !== undefined) {

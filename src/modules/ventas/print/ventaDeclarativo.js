@@ -161,6 +161,8 @@ export function specVenta(detalle = {}, emp = {}, { formato } = {}) {
     [doc.cliente_direccion, doc.cliente_localidad, doc.cliente_provincia, doc.cliente_codigo_postal ? `(CP ${doc.cliente_codigo_postal})` : ''].filter(Boolean).join(', '),
     doc.cliente_telefono ? `Teléfono: ${doc.cliente_telefono}` : '',
     doc.cliente_email || '',
+    doc.vendedor_nombre ? `Vendedor: ${doc.vendedor_nombre}` : '',
+    doc.comisionista_nombre ? `Comisionista: ${doc.comisionista_nombre}` : '',
   ].filter(Boolean).join('\n');
 
   return {

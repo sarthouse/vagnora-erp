@@ -406,6 +406,7 @@ export class ComisionService {
       }
 
       // destino === 'proveedor'
+      const advertenciasProv = [];
       const porComisionista = new Map();
       for (const m of movs) {
         let ctoId = m.comisionista_contacto_id;
@@ -416,6 +417,10 @@ export class ComisionService {
         if (!ctoId) throw new Error(`La comisión #${m.id} no tiene comisionista/contacto vinculado.`);
         const k = Number(ctoId);
         if (!porComisionista.has(k)) porComisionista.set(k, []);
+        const ctoComisionista = this.contactoRepo.findById(k);
+        if (ctoComisionista && !ctoComisionista.contrato_comision_id) {
+          advertenciasProv.push(`El comisionista ${ctoComisionista.nombre || `#${k}`} no tiene contrato de comisión vinculado.`);
+        }
         porComisionista.get(k).push(m);
       }
 
@@ -440,7 +445,7 @@ export class ComisionService {
         }
         comprasCreadas.push({ contacto_id: ctoId, compra_id: compraId, total });
       }
-      return { destino: 'proveedor', liquidaciones: comprasCreadas };
+      return { destino: 'proveedor', liquidaciones: comprasCreadas, advertencias: advertenciasProv };
     });
   }
 }
