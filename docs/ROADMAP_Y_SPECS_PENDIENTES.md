@@ -18,6 +18,7 @@
 | — | §21 (integración con un sistema externo de manufactura) y §22 (evaluación PostgreSQL) | — | Decisiones de arquitectura condicionales: no forkar Vagnora; Postgres solo ante escalado multi-instancia |
 | — | §23 (confianza verificable: diligencia del taller, comunicaciones fehacientes y cupo progresivo) | M | En curso en la branch local; el módulo fiduciario sigue apagado por defecto |
 | — | §24 (FCE: seguimiento posterior a la emisión) | S/M | Solo si un cliente descuenta FCEs habitualmente; la emisión ya está implementada |
+| — | §25 (características habilitables por módulo: candidatos) | S/M | Framework ya implementado; cada candidata se construye al tocar su pantalla |
 
 > Completados y retirados de esta tabla: §8 completo (Fases 1 a 4), el worker compartido (§4.1), §13 completo (Fases 1 y 2), §4 completo, §14 completo, §15 completo, §16 completo (Fases 1 y 2), §3 completo, §5 completo, §6 completo, §7 completo (7a y 7b), §10 completo, §11 completo, §9 completo (capa de adaptadores) y §12 completo — detalle en [COMPLETADOS.md](COMPLETADOS.md). La tabla queda sin filas de código pendientes: lo que resta vive en las filas condicionales de abajo (credenciales/contratos externos y decisiones de arquitectura).
 
@@ -600,3 +601,29 @@ Lo que falta es el **ciclo de vida posterior** dentro de Vagnora, hoy gestionado
 ### Cuándo se construye
 
 Solo si un cliente descuenta FCEs de forma habitual. Hasta entonces, la emisión actual alcanza y el seguimiento sigue en AFIP/banco.
+
+---
+
+## 25. Características habilitables por módulo: próximos candidatos — [PENDIENTE]
+
+El framework ya existe y está cerrado: cada manifiesto declara `features[]`, el estado efectivo vive en `features_json` por empresa con fallback a las columnas legadas, `FeatureFlagsService` es el único lector, y los casilleros se administran en Aplicaciones y Módulos con gate `sistema.config` (`PUT /api/modules/:id/features/:key`). Ya son características `rrhh.fichajes` (encendida por defecto, con columna legada) y `ventas.catalogo_publico` (apagada por defecto, con columna legada).
+
+### Criterio para que algo sea característica
+
+Es un subsistema completo dentro de un módulo que ya está activo, que se puede apagar limpio sin romper datos ni referencias, y cuyo default reproduce el comportamiento actual de las bases existentes. Lo que es preferencia con valor (decimales, formatos, topes, políticas por canal) va como parámetro en Configuración → Parámetros técnicos. Lo que necesita credenciales se habilita al configurarse (WooCommerce, Mercado Libre, Mercado Pago, SMTP, Drive, S3, Slack). La infraestructura del servidor (conexión segura, proxy de confianza, HSTS, clave de bases, modo demo) queda en el entorno y se audita en Diagnóstico del entorno. Los permisos finos no son características: ya tienen su propio sistema.
+
+### Candidatos en orden
+
+- **`base-config.google_sheets` y `base-config.google_docs`** (apagadas): hoy son columnas booleanas propias de la configuración de Drive que gobiernan los scopes incrementales. Migrarlas al framework con el mismo fallback que fichajes y catálogo.
+- **`pos.offline`** (apagada): la cola de ventas sin conexión y su sincronización. Apagada, la interfaz no encola ventas offline ni muestra la sincronización; el alta de ventas sigue siendo la normal.
+- **`inventario.rutas_stock`** (encendida): el push/pull automático entre ubicaciones y su tablero. Apagada, los listeners dejan de evaluar reglas y la pantalla se oculta. Encendida por defecto para no cambiar el comportamiento de quien ya las usa.
+- **`rrhh.reclutamiento`** (encendida): vacantes, postulantes y conversión a empleado. Apagada, la solapa y sus rutas dejan de operar sin tocar legajos.
+- **`crm.webhook_leads`** (apagada): el endpoint público de leads. Superficie sin sesión: merece su casillero además del slug configurado.
+- **`ventas.presentaciones`** (apagada): hoy es la preferencia `usa_presentaciones_ventas` en Parámetros técnicos. Es una capacidad de operación de ventas y stock, no un valor.
+- **`afip.fce_seguimiento`** (apagada, futura): se declara recién cuando se implemente el seguimiento posterior de FCE de §24, para que nazca apagada.
+
+### Criterio de aceptación
+
+- Cada candidata nueva aparece como casillero en Aplicaciones y Módulos con su default de manifiesto, y apagarla oculta su pantalla y detiene su proceso sin errores ni datos huérfanos visibles.
+- Con la característica apagada, sus rutas responden como inactivas y ningún worker ni listener la ejecuta en segundo plano.
+- Las bases existentes conservan el comportamiento actual sin migración manual: el default del manifiesto manda hasta que alguien toque el casillero.
