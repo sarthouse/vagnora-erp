@@ -692,3 +692,82 @@ export function mountPasswordToggles(root = document) {
 export const fmtDateTime = fmtDateTimeAr;
 export { ICONS, renderActionBtn } from './icons.js';
 export { mountAvatarUploader } from './avatarUploader.js';
+
+// ── Armonización UI: badge de estado único + carga con error visible ────────
+
+const BADGE_ESTADO_MAPA = Object.freeze({
+  borrador: ['badge-muted', 'Borrador'],
+  presupuesto: ['badge-info', 'Presupuesto'],
+  solicitado: ['badge-info', 'Solicitado'],
+  abierta: ['badge-info', 'Abierta'],
+  abierto: ['badge-info', 'Abierto'],
+  generada: ['badge-warn', 'Generada'],
+  activo: ['badge-ok', 'Activo'],
+  activa: ['badge-ok', 'Activa'],
+  pendiente: ['badge-warn', 'Pendiente'],
+  encolada: ['badge-warn', 'Encolada'],
+  confirmado: ['badge-ok', 'Confirmado'],
+  confirmada: ['badge-ok', 'Confirmada'],
+  aprobada: ['badge-ok', 'Aprobada'],
+  aprobada_ac: ['badge-ok', 'Aprobada'],
+  entregada: ['badge-ok', 'Entregada'],
+  entregado: ['badge-ok', 'Entregado'],
+  enviada: ['badge-ok', 'Enviada'],
+  enviado: ['badge-ok', 'Enviado'],
+  resuelto: ['badge-ok', 'Resuelto'],
+  conciliado: ['badge-ok', 'Conciliado'],
+  'en produccion': ['badge-warn', 'En producción'],
+  'en analisis': ['badge-info', 'En análisis'],
+  'en reparacion': ['badge-warn', 'En reparación'],
+  'esperando cliente': ['badge-warn', 'Esperando cliente'],
+  'entrega parcial': ['badge-info', 'Entrega parcial'],
+  pausada: ['badge-warn', 'Pausada'],
+  fallida: ['badge-danger', 'Fallida'],
+  fallido: ['badge-danger', 'Fallido'],
+  morosa: ['badge-danger', 'Morosa'],
+  rechazada: ['badge-danger', 'Rechazada'],
+  anulada: ['badge-danger', 'Anulada'],
+  anulado: ['badge-danger', 'Anulado'],
+  cerrada: ['badge-muted', 'Cerrada'],
+  cerrado: ['badge-muted', 'Cerrado'],
+  cancelada: ['badge-muted', 'Cancelada'],
+  cancelado: ['badge-muted', 'Cancelado'],
+  ignorado: ['badge-muted', 'Ignorado'],
+  inactiva: ['badge-muted', 'Inactiva'],
+  inactivo: ['badge-muted', 'Inactivo'],
+  'conciliado_parcial': ['badge-info', 'Conciliado parcial'],
+  parcial: ['badge-info', 'Parcial'],
+});
+
+/**
+ * Badge de estado único para todas las vistas. El segundo parámetro
+ * (dominio) hoy no cambia el mapa — queda para overrides puntuales sin
+ * romper la firma cuando un módulo necesite variantes propias.
+ */
+export function estadoBadge(valor, _dominio = null) {
+  const original = String(valor ?? '').trim();
+  if (!original) return '<span class="badge badge-muted">—</span>';
+  const clave = original.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim();
+  const entrada = BADGE_ESTADO_MAPA[clave];
+  if (entrada) return `<span class="badge ${entrada[0]}">${esc(entrada[1])}</span>`;
+  if (clave.includes('parcial')) return `<span class="badge badge-info">${esc(original)}</span>`;
+  return `<span class="badge badge-muted">${esc(original)}</span>`;
+}
+
+/**
+ * Carga Promise.all tolerante: cada ítem cae a su fallback sin tumbar el
+ * resto y cuenta cuántos fallaron, para poder mostrar un aviso visible
+ * en vez de disfrazar el error como lista vacía.
+ * Uso: const { valores, fallos } = await cargarConFallback([fn1, fn2], [[], []]);
+ */
+export async function cargarConFallback(fabricas = [], fallbacks = []) {
+  let fallos = 0;
+  const valores = await Promise.all((fabricas || []).map((fn, i) => Promise.resolve()
+    .then(() => fn())
+    .catch(() => { fallos += 1; return fallbacks[i]; })));
+  return { valores, fallos };
+}
+
+export function bannerErrorCargaHTML(mensaje = 'No se pudo cargar la información. Reintentá en unos segundos.') {
+  return `<div class="card mb-md"><p class="muted">${esc(mensaje)}</p></div>`;
+}

@@ -1,12 +1,10 @@
 import { api, toast } from './api.js';
-import { esc, setupFileDropzones } from './format.js';
+import { esc, fmtDateTime as fmtDateTimeBase, setupFileDropzones } from './format.js';
 import { showConfirmModal, showPromptModal } from './engine/index.js';
 
 function fmtDateTime(val) {
   if (!val) return '—';
-  const d = new Date(String(val).includes('T') ? val : String(val).replace(' ', 'T') + 'Z');
-  if (Number.isNaN(d.getTime())) return esc(val);
-  return d.toLocaleString('es-AR', { dateStyle: 'short', timeStyle: 'short' });
+  return fmtDateTimeBase(val) || '—';
 }
 
 function fmtSize(bytes) {

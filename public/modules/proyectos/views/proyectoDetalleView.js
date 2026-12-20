@@ -1,6 +1,6 @@
 import { api, toast } from '../../../lib/api.js';
 import { ESTADOS_PROYECTO, ESTADOS_HITO, ESTADOS_TAREA, ESTADOS_DOCUMENTO_PROYECTO } from '../../../lib/ssotConstants.js';
-import { esc, fmtDate, fmtMoney, fmtNum, renderActionBtn, sanitizeRichHtml } from '../../../lib/format.js';
+import { cargarConFallback, esc, fmtDate, fmtMoney, fmtNum, renderActionBtn, sanitizeRichHtml } from '../../../lib/format.js';
 import { mountRichEditor } from '../../../lib/engine/richEditorEngine.js';
 import { openPdfFromGetEndpoint } from '../../../lib/printClient.js';
 import { navigate } from '../../../router.js';
@@ -39,17 +39,15 @@ export async function renderProyectoDetalleView(proyectoId) {
   const responsables = await api('/api/tareas/responsables').catch(() => []);
 
   const draw = async () => {
-    let fallosCarga = 0;
-    const conFallback = (promesa, fallback) => Promise.resolve(promesa).catch(() => { fallosCarga += 1; return fallback; });
-    const [pry, tareas, tiempos, calItems, docs, hojas, rent] = await Promise.all([
-      conFallback(api(`/api/proyectos/${id}`), null),
-      conFallback(api(`/api/tareas?proyecto_id=${id}`), []),
-      conFallback(api(`/api/proyecto-tiempos?proyecto_id=${id}`), []),
-      conFallback(api(`/api/proyectos/calendario?proyecto_id=${id}`), []),
-      conFallback(api(`/api/proyecto-documentos?proyecto_id=${id}`), []),
-      conFallback(api(`/api/proyecto-hojas?proyecto_id=${id}`), []),
-      conFallback(api(`/api/proyectos/${id}/rentabilidad`), { ventas: [], ordenes_compra: [], ordenes_produccion: [] }),
-    ]);
+    const { valores: [pry, tareas, tiempos, calItems, docs, hojas, rent], fallos: fallosCarga } = await cargarConFallback([
+      () => api(`/api/proyectos/${id}`),
+      () => api(`/api/tareas?proyecto_id=${id}`),
+      () => api(`/api/proyecto-tiempos?proyecto_id=${id}`),
+      () => api(`/api/proyectos/calendario?proyecto_id=${id}`),
+      () => api(`/api/proyecto-documentos?proyecto_id=${id}`),
+      () => api(`/api/proyecto-hojas?proyecto_id=${id}`),
+      () => api(`/api/proyectos/${id}/rentabilidad`),
+    ], [null, [], [], [], [], [], { ventas: [], ordenes_compra: [], ordenes_produccion: [] }]);
 
     if (!pry) {
       root.innerHTML = fallosCarga > 0

@@ -9,6 +9,7 @@ import {
   renderKpiStrip,
   createModal,
   showConfirmModal,
+  showPromptModal,
   showFormModal,
   renderComboFlowChart,
   renderFilterBar,
@@ -1765,7 +1766,7 @@ export async function renderWooView() {
         renderWooView();
       });
       root.querySelector('#woo-btn-nueva-tienda')?.addEventListener('click', async () => {
-        const nombre = window.prompt('Nombre de la nueva tienda WooCommerce:', 'Nueva tienda');
+        const nombre = await showPromptModal('Nombre de la nueva tienda WooCommerce:', { title: 'Nueva tienda', defaultValue: 'Nueva tienda', required: true });
         if (!nombre) return;
         try {
           const created = await api('/api/woo/tiendas', { method: 'POST', body: { nombre_tienda: nombre, activo: 0, es_default: 0 } });

@@ -89,3 +89,20 @@ test('lib/formatos: fechas y escape de HTML toleran vacios e invalidos', () => {
   assert.equal(esc(null), '');
   assert.equal(esc(undefined), '');
 });
+
+test('UI helpers: estadoBadge unificado y cargarConFallback distingue fallo de vacío', async () => {
+  const { estadoBadge, cargarConFallback, bannerErrorCargaHTML } = await import('../public/lib/format.js');
+  assert.ok(estadoBadge('Confirmada').includes('badge-ok'));
+  assert.ok(estadoBadge('En Producción').includes('En producción'));
+  assert.ok(estadoBadge('pendiente').includes('badge-warn'));
+  assert.ok(estadoBadge('').includes('badge-muted'));
+
+  const { valores, fallos } = await cargarConFallback([
+    async () => [1, 2],
+    async () => { throw new Error('red caída'); },
+    async () => [],
+  ], [[], [], []]);
+  assert.deepEqual(valores, [[1, 2], [], []]);
+  assert.equal(fallos, 1, 'un fallo de red se cuenta, la lista vacía legítima no');
+  assert.ok(bannerErrorCargaHTML().includes('Reintentá'));
+});

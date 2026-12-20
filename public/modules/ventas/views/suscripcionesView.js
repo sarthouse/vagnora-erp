@@ -1,5 +1,5 @@
 import { api, toast } from '../../../lib/api.js';
-import { esc, fmtDate, fmtMoney, renderActionBtn } from '../../../lib/format.js';
+import { esc, estadoBadge, fmtDate, fmtMoney, renderActionBtn } from '../../../lib/format.js';
 import {
   mountPageView,
   renderDataTable,
@@ -18,15 +18,6 @@ const FRECUENCIAS = [
 ];
 const frecuenciaLabel = (v) => FRECUENCIAS.find((f) => f.value === v)?.label || v || '—';
 const modoLabel = (v) => ({ manual: 'Cobro manual', link_mp: 'Link de Mercado Pago', debito_mp: 'Débito de Mercado Pago' }[v] || v || '—');
-const estadoBadge = (estado) => {
-  const mapa = {
-    activa: '<span class="badge badge-ok">Activa</span>',
-    pausada: '<span class="badge badge-warn">Pausada</span>',
-    morosa: '<span class="badge badge-danger">Morosa</span>',
-    cancelada: '<span class="badge badge-muted">Cancelada</span>',
-  };
-  return mapa[estado] || esc(estado || '—');
-};
 const cicloBadge = (estado) => {
   const mapa = {
     generada: '<span class="badge badge-warn">Generada</span>',

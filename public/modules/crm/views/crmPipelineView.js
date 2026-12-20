@@ -1,6 +1,6 @@
 import { api, toast } from '../../../lib/api.js';
 import { ETAPAS_OPORTUNIDAD, MOTIVOS_PERDIDA_CRM, ESTADOS_OUTBOX_CRM } from '../../../lib/ssotConstants.js';
-import { esc, fmtMoney, fmtDate, columnaModificacion } from '../../../lib/format.js';
+import { cargarConFallback, esc, fmtMoney, fmtDate, columnaModificacion } from '../../../lib/format.js';
 import { parseMontoAr } from '../../../lib/ssotConstants.js';
 import { crmProductoInteresHtml, bindCrmProductoInteresPicker } from '../components/productoInteresPicker.js';
 import { openQuickCreateContactoModal } from '../../../lib/quickCreateModals.js';
@@ -37,17 +37,15 @@ export async function renderCrmPipelineView() {
   try { vistaKanban = localStorage.getItem('crmPipelineVista') === 'kanban'; } catch { vistaKanban = false; }
 
   const draw = async () => {
-    let fallosCarga = 0;
-    const conFallback = (promesa, fallback) => Promise.resolve(promesa).catch(() => { fallosCarga += 1; return fallback; });
-    const [oportunidades, waitlist, outbox, canales, contactos, productos, etapasRes] = await Promise.all([
-      conFallback(api(`/api/crm/oportunidades${filtroEtapa ? `?etapa=${encodeURIComponent(filtroEtapa)}` : ''}`), []),
-      conFallback(api('/api/crm/lista-espera'), []),
-      conFallback(api('/api/crm/outbox?limit=80'), []),
-      conFallback(api('/api/crm/canales'), []),
-      conFallback(api('/api/contactos?es_cliente=1'), []),
-      conFallback(api('/api/productos?se_vende=1'), []),
-      conFallback(api('/api/crm/etapas'), []),
-    ]);
+    const { valores: [oportunidades, waitlist, outbox, canales, contactos, productos, etapasRes], fallos: fallosCarga } = await cargarConFallback([
+      () => api(`/api/crm/oportunidades${filtroEtapa ? `?etapa=${encodeURIComponent(filtroEtapa)}` : ''}`),
+      () => api('/api/crm/lista-espera'),
+      () => api('/api/crm/outbox?limit=80'),
+      () => api('/api/crm/canales'),
+      () => api('/api/contactos?es_cliente=1'),
+      () => api('/api/productos?se_vende=1'),
+      () => api('/api/crm/etapas'),
+    ], [[], [], [], [], [], [], []]);
 
     const etapas = (Array.isArray(etapasRes) && etapasRes.length ? etapasRes : Object.values(ETAPAS_OPORTUNIDAD).map((e, idx) => ({
       clave: e, nombre: e, orden: (idx + 1) * 10,

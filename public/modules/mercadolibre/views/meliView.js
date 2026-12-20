@@ -1,7 +1,7 @@
 import { api, toast } from '../../../lib/api.js';
 import { esc, fmtMoney, fmtNum, fmtDateAr, renderActionBtn } from '../../../lib/format.js';
 import { mountCombobox, cleanupOrphanComboMenus } from '../../../lib/autocomplete.js';
-import { mountPageView, renderKpiStrip, renderDataTable, renderSpreadsheetTable, renderComboFlowChart, createModal, showConfirmModal } from '../../../lib/engine/index.js';
+import { mountPageView, renderKpiStrip, renderDataTable, renderSpreadsheetTable, renderComboFlowChart, createModal, showConfirmModal, showPromptModal } from '../../../lib/engine/index.js';
 
 const ESTADO_MELI_LABELS = {
   paid: 'Pagada',
@@ -1127,7 +1127,7 @@ export async function renderMeliView() {
           draw();
         });
         root.querySelector('#meli-btn-nueva-cuenta')?.addEventListener('click', async () => {
-          const nombre = window.prompt('Nombre de la nueva cuenta de Mercado Libre:', 'Nueva cuenta');
+          const nombre = await showPromptModal('Nombre de la nueva cuenta de Mercado Libre:', { title: 'Nueva cuenta', defaultValue: 'Nueva cuenta', required: true });
           if (!nombre) return;
           try {
             const created = await api('/api/meli/tiendas', { method: 'POST', body: { nombre_tienda: nombre, activo: 0, es_default: 0 } });

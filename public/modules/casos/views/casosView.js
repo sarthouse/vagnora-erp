@@ -1,5 +1,5 @@
 import { api, toast } from '../../../lib/api.js';
-import { esc, fmtDate } from '../../../lib/format.js';
+import { esc, estadoBadge, fmtDate } from '../../../lib/format.js';
 import { navigate } from '../../../router.js';
 import { mountPageView, renderDataTable, showFormModal } from '../../../lib/engine/index.js';
 
@@ -14,13 +14,6 @@ const ESTADOS = ['Abierto', 'En análisis', 'En reparación', 'Esperando cliente
 const PRIORIDADES = ['baja', 'media', 'alta', 'urgente'];
 
 const tipoLabel = (v) => TIPOS.find((t) => t.value === v)?.label || v || '—';
-const estadoBadge = (estado) => {
-  const mapa = {
-    Abierto: 'badge-info', 'En análisis': 'badge-info', 'En reparación': 'badge-warn',
-    'Esperando cliente': 'badge-warn', Resuelto: 'badge-ok', Cerrado: 'badge-muted', Cancelado: 'badge-danger',
-  };
-  return `<span class="badge ${mapa[estado] || 'badge-muted'}">${esc(estado || '—')}</span>`;
-};
 const prioridadBadge = (p) => {
   const mapa = { baja: 'badge-muted', media: 'badge-info', alta: 'badge-warn', urgente: 'badge-danger' };
   return `<span class="badge ${mapa[p] || 'badge-muted'}">${esc(p || '—')}</span>`;

@@ -2,6 +2,7 @@ import { esc, exportRowsToCSV } from '../format.js';
 import { ICONS } from '../icons.js';
 import { mountMultiSelect, mountCombobox } from '../autocomplete.js';
 import { mountColumnResizers } from './tableEngine.js';
+import { showPromptModal, showConfirmModal } from './modalEngine.js';
 import { exportSheetRangeToPng, exportSheetRangeToPdf } from './sheetExport.js';
 
 const pendingSheetFocus = new Map();
@@ -2081,8 +2082,8 @@ export function mountGoogleSheet(container, opts = {}) {
       notify();
       render();
     });
-    container.querySelector('[data-gs-tab-ren]')?.addEventListener('click', () => {
-      const nuevo = window.prompt('Nombre de la solapa', solapas[activeTab]?.nombre || '');
+    container.querySelector('[data-gs-tab-ren]')?.addEventListener('click', async () => {
+      const nuevo = await showPromptModal('Nombre de la solapa:', { title: 'Renombrar solapa', defaultValue: solapas[activeTab]?.nombre || '' });
       if (nuevo === null) return;
       snapshotActual();
       solapas[activeTab].nombre = String(nuevo).trim() || solapas[activeTab].nombre;
@@ -2105,9 +2106,9 @@ export function mountGoogleSheet(container, opts = {}) {
       notify();
       render();
     });
-    container.querySelector('[data-gs-tab-del]')?.addEventListener('click', () => {
+    container.querySelector('[data-gs-tab-del]')?.addEventListener('click', async () => {
       if (solapas.length <= 1) return;
-      if (!window.confirm(`¿Eliminar la solapa "${solapas[activeTab]?.nombre}"?`)) return;
+      if (!(await showConfirmModal(`¿Eliminar la solapa "${solapas[activeTab]?.nombre}"?`))) return;
       solapas.splice(activeTab, 1);
       activeTab = Math.max(0, activeTab - 1);
       cargarSolapa(activeTab);

@@ -1,16 +1,8 @@
 import { api, toast } from '../../../lib/api.js';
-import { esc, fmtDate, fmtMoney } from '../../../lib/format.js';
+import { esc, estadoBadge, fmtDate, fmtMoney } from '../../../lib/format.js';
 import { mountPageView, renderDataTable, createModal, showConfirmModal } from '../../../lib/engine/index.js';
+import { createEntityPicker } from '../../../lib/autocomplete.js';
 
-const estadoBadge = (estado) => {
-  const mapa = {
-    pendiente: '<span class="badge badge-warn">Pendiente</span>',
-    conciliado: '<span class="badge badge-ok">Conciliado</span>',
-    conciliado_parcial: '<span class="badge badge-info">Parcial</span>',
-    ignorado: '<span class="badge badge-muted">Ignorado</span>',
-  };
-  return mapa[estado] || esc(estado || '—');
-};
 
 export async function renderConciliacionBancariaViewNueva() {
   const root = document.getElementById('app-view');
@@ -40,17 +32,21 @@ export async function renderConciliacionBancariaViewNueva() {
       bodyHtml: `
         <div class="card">
           <div class="mb-sm">
-            <label for="conc-cuenta">Cuenta bancaria</label>
-            <select id="conc-cuenta" class="input">
-              ${cuentasBancarias.map((c) => `<option value="${c.id}" ${String(c.id) === String(cuentaId) ? 'selected' : ''}>${esc(c.nombre || `Cuenta #${c.id}`)}</option>`).join('')}
-            </select>
+            <label>Cuenta bancaria</label>
+            <div id="conc-cuenta-picker"></div>
             ${cuentasBancarias.length ? '' : '<span class="muted text-sm">No hay cuentas bancarias cargadas.</span>'}
           </div>
           <div id="conc-tabla"></div>
         </div>
       `,
       onAfterMount: () => {
-        root.querySelector('#conc-cuenta')?.addEventListener('change', (e) => { cuentaId = e.target.value; draw(); });
+        createEntityPicker(root.querySelector('#conc-cuenta-picker'), {
+          tipo: 'cuenta',
+          items: cuentasBancarias.map((c) => ({ value: String(c.id), label: c.nombre || `Cuenta #${c.id}` })),
+          value: cuentaId ? String(cuentaId) : '',
+          placeholder: 'Buscar cuenta bancaria…',
+          onSelect: (item) => { if (item?.value) { cuentaId = item.value; draw(); } },
+        });
         renderDataTable(root.querySelector('#conc-tabla'), {
           rows: lineas,
           emptyText: 'Sin movimientos en el extracto para esta cuenta.',

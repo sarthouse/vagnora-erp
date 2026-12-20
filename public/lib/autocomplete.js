@@ -893,3 +893,35 @@ export function observeSelects(rootEl = document.body) {
   });
   observer.observe(rootEl, { childList: true, subtree: true });
 }
+
+/**
+ * Picker de entidad estándar (wrapper fino sobre mountCombobox): unifica
+ * el selector buscable de contactos, productos y cuentas para reemplazar
+ * de a poco los <select> largos de los formularios.
+ * opts: { tipo: 'contacto'|'producto'|'cuenta', items: [{value,label,...}],
+ *         value, name, placeholder, required, onSelect(item) }
+ */
+export function createEntityPicker(container, opts = {}) {
+  if (!container) return null;
+  const tipo = String(opts.tipo || 'contacto');
+  const placeholders = {
+    contacto: 'Buscar contacto…',
+    producto: 'Buscar producto…',
+    cuenta: 'Buscar cuenta…',
+  };
+  const rutasDetalle = {
+    contacto: (it) => (it?.value ? `/contactos/${it.value}` : null),
+    producto: (it) => (it?.plantilla_id ? `/plantillas/${it.plantilla_id}` : (it?.value ? `/plantillas/${it.value}` : null)),
+    cuenta: () => null,
+  };
+  return mountCombobox(container, {
+    items: opts.items || [],
+    value: opts.value,
+    name: opts.name,
+    placeholder: opts.placeholder || placeholders[tipo] || 'Buscar…',
+    required: opts.required,
+    allowFreeText: Boolean(opts.allowFreeText),
+    getDetailUrl: rutasDetalle[tipo] || (() => null),
+    onSelect: opts.onSelect || null,
+  });
+}
