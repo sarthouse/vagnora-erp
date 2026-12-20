@@ -11,22 +11,21 @@
 |---|---|---:|---|
 | 1 | §11 Fases 2 a 4 (costo laboral y provisiones, legales frecuentes, ausentismo y vencimientos) | M/L | Fase 1 ya implementada |
 | 2 | §5 Fases 2 y 3 (presupuesto desde el portal y seguimiento) | M | Fase 1 ya implementada; su Fase 2 comparte el método nuevo de presupuestos con §8 Fase 2 |
-| 3 | §13 Fase 2 (endpoint único de búsqueda en servidor) | M | Fase 1 ya implementada; solo si el fan-out se nota lento |
-| 4 | §7b (fichajes de empleados) | M | §7a ya implementado |
-| 5 | §14 resto (venta sin stock por producto/canal y redondeo del vuelto) y la parametrización barata de §12 | S/M | Descuento máximo por rol ya implementado |
-| 6 | §8 resto de Fases 2 a 4 (próxima acción, conversión completa, campañas; de la Fase 3 quedan leads, Instagram y Woo) | L | Fases 1 y 2 (etapas/Kanban) ya completadas; el email entrante depende de la bandeja de correo de §4 |
-| 7 | §10 (mensajería interna anclada a entidades) | M | `notas_internas` actual |
-| 8 | §4 resto (campañas a segmentos, adjuntos al vuelo, firma por usuario) y §6 (licencias de salud y ART) | M/L | Fase A de §4 y worker compartido ya implementados |
-| 9 | §9 (mensajería externa oficial; WhatsApp opt-in ya implementado) | L | — (worker compartido y §8 Fase 1 ya implementados) |
-| 10 | §12 (rutas de stock y parametrización profunda) | XL | Tres decisiones pendientes antes de la Fase 1; partirla y adelantar la parametrización barata |
-| 11 | §15 (operación: backups, restauración y monitoreo) | M | — (worker compartido ya implementado) |
-| 12 | §16 Fase 2 (Bot de Slack) | M | §16 Fase 1 ya implementada completa, incluida la pantalla de configuración |
+| 3 | §7b (fichajes de empleados) | M | §7a ya implementado |
+| 4 | §14 resto (venta sin stock por producto/canal y redondeo del vuelto) y la parametrización barata de §12 | S/M | Descuento máximo por rol ya implementado |
+| 5 | §8 resto de Fases 2 a 4 (próxima acción, conversión completa, campañas; de la Fase 3 quedan leads, Instagram y Woo) | L | Fases 1 y 2 (etapas/Kanban) ya completadas; el email entrante depende de la bandeja de correo de §4 |
+| 6 | §10 (mensajería interna anclada a entidades) | M | `notas_internas` actual |
+| 7 | §4 resto (campañas a segmentos, adjuntos al vuelo, firma por usuario) y §6 (licencias de salud y ART) | M/L | Fase A de §4 y worker compartido ya implementados |
+| 8 | §9 (mensajería externa oficial; WhatsApp opt-in ya implementado) | L | — (worker compartido y §8 Fase 1 ya implementados) |
+| 9 | §12 (rutas de stock y parametrización profunda) | XL | Tres decisiones pendientes antes de la Fase 1; partirla y adelantar la parametrización barata |
+| 10 | §15 (operación: backups, restauración y monitoreo) | M | — (worker compartido ya implementado) |
+| 11 | §16 Fase 2 (Bot de Slack) | M | §16 Fase 1 ya implementada completa, incluida la pantalla de configuración |
 
 | — | §4 Bandeja de entrada (recepción de correo) | L | Solo si se pide |
 | — | §2 (homologación real) y §3 (reclutamiento) | — | §2 depende del certificado del operador; §3 es decisión de producto |
 | — | §17 (separación frontend/backend) | — | Decisión posterior de diseño; no bloquea nada del roadmap |
 
-> Completados y retirados de esta tabla: §8 Fase 1, el worker compartido (§4.1), §16 Fase 1 (incluida su pantalla de configuración) y §13 Fase 1 — detalle en [COMPLETADOS.md](COMPLETADOS.md). De §16 solo queda la Fase 2 (Bot).
+> Completados y retirados de esta tabla: §8 Fase 1, el worker compartido (§4.1), §16 Fase 1 (incluida su pantalla de configuración) y §13 completo (Fases 1 y 2) — detalle en [COMPLETADOS.md](COMPLETADOS.md). De §16 solo queda la Fase 2 (Bot).
 
 > Los tamaños S/M/L/XL son estimaciones gruesas de planificación, no compromisos.
 
@@ -358,7 +357,7 @@ No se parametriza lo que manda la norma externa —tipos fiscales, unicidad de n
 - Un traslado con paso de tránsito muestra la mercadería fuera de ambos depósitos mientras viaja.
 - Sin rutas ni reglas configuradas, ventas, compras, POS y operaciones se comportan exactamente como hoy.
 
-## 13. Buscador global de objetos — [FASE 1 IMPLEMENTADA; resta Fase 2]
+## 13. Buscador global de objetos — [COMPLETADA]
 
 Hoy el buscador global tiene dos piezas separadas: la paleta Ctrl+K busca pantallas y productos, y el botón de escaneo de la barra resuelve códigos impresos y navega al documento. Falta la búsqueda de objetos por texto, que es lo que el usuario espera de un buscador global: tipear un cliente, un número de comprobante o el nombre de una receta y caer en la ficha.
 
@@ -369,7 +368,7 @@ Hoy el buscador global tiene dos piezas separadas: la paleta Ctrl+K busca pantal
 - El match exacto por número de comprobante, código de barras o SKU va primero, con la misma prioridad que hoy tienen los productos exactos.
 - Permisos y empresa los resuelve cada endpoint: quien no tiene permiso sobre una entidad simplemente no ve resultados de ese tipo, sin cambios de backend.
 
-### Fase 2 — Endpoint único de búsqueda
+### Fase 2 — Endpoint único de búsqueda — implementada (`b1ee94d`)
 
 - Si el fan-out por endpoints se nota lento o desordenado, unificar en un endpoint de búsqueda en el servidor con registro de proveedores por entidad, ranking propio y límite global.
 - Incluir las entidades que hoy no buscan por texto en su listado, empezando por recetas.
