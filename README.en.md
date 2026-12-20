@@ -4,7 +4,7 @@
   <p><strong>Idioma / Language:</strong> 🇪🇸 <a href="README.md">Español</a> | 🇺🇸 English</p>
 </div>
 
-> **Executive summary.** The full, up-to-date documentation is in Spanish: start with the [Spanish README](README.md), then the [getting-started guide](docs/FIRST_IMPLEMENTATION.md) and the [integrations guide](docs/INTEGRACIONES.md). This file is a short orientation only, to avoid the two versions diverging.
+> **Executive summary.** The full, up-to-date documentation is published in Spanish at **[https://sarthouse.github.io/vagnora-erp](https://sarthouse.github.io/vagnora-erp)** (landing) and its [guides](https://sarthouse.github.io/vagnora-erp/guias.html#/FIRST_IMPLEMENTATION.md). Start with the [Spanish README](README.md), then the [getting-started guide](https://sarthouse.github.io/vagnora-erp/guias.html#/FIRST_IMPLEMENTATION.md) and the [integrations guide](https://sarthouse.github.io/vagnora-erp/guias.html#/INTEGRACIONES.md). This file is a short orientation only, to avoid the two versions diverging.
 
 ## What is Vagnora ERP?
 
@@ -33,9 +33,9 @@ npm run check      # audit + security audit + tests
 ## Documentation
 
 - [Spanish README](README.md) — full overview, environment variables and document map.
-- [Getting started (EN)](docs/FIRST_IMPLEMENTATION.md) — first complete operation, step by step.
-- [Integrations guide (ES)](docs/INTEGRACIONES.md) — how to configure each channel and where to check failures.
-- Changelog and roadmap (ES): [`docs/COMPLETADOS.md`](docs/COMPLETADOS.md) · [`docs/ROADMAP_Y_SPECS_PENDIENTES.md`](docs/ROADMAP_Y_SPECS_PENDIENTES.md) · [`docs/ui-tokens.md`](docs/ui-tokens.md).
+- [Getting started (EN)](https://sarthouse.github.io/vagnora-erp/guias.html#/FIRST_IMPLEMENTATION.md) — first complete operation, step by step.
+- [Integrations guide (ES)](https://sarthouse.github.io/vagnora-erp/guias.html#/INTEGRACIONES.md) — how to configure each channel and where to check failures.
+- Changelog and roadmap (ES): [`docs/COMPLETADOS.md`](docs/COMPLETADOS.md) · [`docs/ROADMAP_Y_SPECS_PENDIENTES.md`](docs/ROADMAP_Y_SPECS_PENDIENTES.md) · [Design tokens](https://sarthouse.github.io/vagnora-erp/guias.html#/ui-tokens.md).
 
 ## License
 

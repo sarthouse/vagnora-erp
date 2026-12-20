@@ -49,7 +49,7 @@ ERP/MES para PyMEs argentinas, pensado para correr **local-first** (servidor de 
 - **Proyectos**: tablero Kanban con arrastrar y soltar, subtareas, dependencias, etiquetas, checklist liviano y timer en vivo por tarea; miembros con roles, hitos y sprints, Gantt, documentos con import/export Markdown y planillas integradas.
 - **RRHH**: legajos, reclutamiento con conversión a empleado, CCT versionados, licencias (LCT + tipos por convenio, días corridos/hábiles), liquidación, LSD y F.931, reloj de fichaje por kiosco con PIN por empleado y reporte de control horario (PDF/CSV con llegadas tarde), bajas explícitas con telegramas/cartas documento, liquidación final con indemnizaciones y checklist de egreso.
 - **Portal**: portal autenticado por contacto (`/mi-portal`) y enlaces públicos por token para consultar documentos y decidir presupuestos.
-- **Integraciones vigentes** (detalle operativo en [`docs/INTEGRACIONES.md`](docs/INTEGRACIONES.md)):
+- **Integraciones vigentes** (detalle operativo en la [guía de Integraciones](https://sarthouse.github.io/vagnora-erp/guias.html#/INTEGRACIONES.md)):
   - **WooCommerce** y **Mercado Libre**: catálogo, precios, stock y pedidos con polling saliente; en MeLi además **preguntas y respuestas en la Bandeja del CRM** (cola `meli_preguntas`).
   - **Mercado Pago**: extracto y pagos espejo (comisiones e impuestos por rubro), sin crear cobros automáticos.
   - **WhatsApp/Meta**: webhook público opt-in con verificación de firma y atribución Click-to-WhatsApp (`ctwa_clid`); **Telegram**: envío saliente + polling `getUpdates` de respuestas.
@@ -93,9 +93,11 @@ Al entrar por primera vez, el setup crea la empresa y el primer usuario administ
 
 ## Documentación
 
+**Sitio publicado: [https://sarthouse.github.io/vagnora-erp](https://sarthouse.github.io/vagnora-erp)** — landing pública del proyecto y, desde «Leer el manual»/«Documentación», las guías en Docsify con buscador, modo claro/oscuro y manual ilustrado (`https://sarthouse.github.io/vagnora-erp/guias.html#/MANUAL.md`).
+
 | Documento | Qué cubre / cuándo leerlo |
 |---|---|
-| [`docs/INTEGRACIONES.md`](docs/INTEGRACIONES.md) | **Empezar acá para configurar canales**: Telegram, WhatsApp/Meta, Mercado Libre, Slack, Woo/MP/AFIP y el worker compartido. |
+| [Integraciones](https://sarthouse.github.io/vagnora-erp/guias.html#/INTEGRACIONES.md) | **Empezar acá para configurar canales**: Telegram, WhatsApp/Meta, Mercado Libre, Slack, Woo/MP/AFIP y el worker compartido. |
 | [`docs/COMPLETADOS.md`](docs/COMPLETADOS.md) | Changelog de lo ya entregado (una línea por ítem, con commits). |
 | [`docs/ROADMAP_Y_SPECS_PENDIENTES.md`](docs/ROADMAP_Y_SPECS_PENDIENTES.md) | Trabajo pendiente y especificaciones accionables (numeración § estable). |
 | [`docs/DEVELOPMENT_RULES.md`](docs/DEVELOPMENT_RULES.md) | Fuente de verdad normativa: SSOT, ORM, ACID, POO, frontend, flujo git (`dev` → `main`). |
@@ -103,9 +105,13 @@ Al entrar por primera vez, el setup crea la empresa y el primer usuario administ
 | [`docs/FLUJOS_FUNCIONALES.md`](docs/FLUJOS_FUNCIONALES.md) | Diagramas end-to-end, máquinas de estado y catálogo de eventos de dominio. |
 | [`docs/SPECS_TECNICAS.md`](docs/SPECS_TECNICAS.md) | Modelos, endpoints y contratos de motores UI. |
 | [`docs/COMPONENTES.md`](docs/COMPONENTES.md) | Catálogo de componentes UI reutilizables. |
-| [`docs/ui-tokens.md`](docs/ui-tokens.md) | Tokens semánticos, modo oscuro y auditores visuales. |
-| [`docs/PRIMERA_IMPLEMENTACION.md`](docs/PRIMERA_IMPLEMENTACION.md) ([EN](docs/FIRST_IMPLEMENTATION.md)) | Puesta en marcha: primera venta cobrada y primera compra pagada. |
-| [`docs/PRODUCCION.md`](docs/PRODUCCION.md) | Checklist de salida a producción, operación y backup/restore. |
+| [Tokens de diseño](https://sarthouse.github.io/vagnora-erp/guias.html#/ui-tokens.md) | Tokens semánticos, modo oscuro y auditores visuales. |
+| [Primera implementación](https://sarthouse.github.io/vagnora-erp/guias.html#/PRIMERA_IMPLEMENTACION.md) · [English](https://sarthouse.github.io/vagnora-erp/guias.html#/FIRST_IMPLEMENTATION.md) | Puesta en marcha: primera venta cobrada y primera compra pagada. |
+| [Producción](https://sarthouse.github.io/vagnora-erp/guias.html#/PRODUCCION.md) | Checklist de salida a producción, operación y backup/restore. |
+| [Manual de usuario](https://sarthouse.github.io/vagnora-erp/guias.html#/MANUAL.md) | Guía ilustrada por módulo, con pasos y capturas reales. |
+| [Recorrido por módulos](https://sarthouse.github.io/vagnora-erp/guias.html#/MODULOS.md) | Capacidades por área: ventas/POS, MRP y rutas de stock, tesorería y crédito, RRHH y kiosco, proyectos y legal. |
+| [Vagnora para tu industria](https://sarthouse.github.io/vagnora-erp/guias.html#/PRESENTACIONES.md) | Propuestas por rubro: gráficas, calzado, servicios, textil y carpintería. |
+| [Resumen de versiones](https://sarthouse.github.io/vagnora-erp/guias.html#/CAMBIOS.md) | Qué trae cada release, de la 0.1 a la actual. |
 
 ## Licencia
 
