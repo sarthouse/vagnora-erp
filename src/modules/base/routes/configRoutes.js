@@ -16,6 +16,7 @@ import { defaultDispatchWorkerService } from '../services/dispatchWorkerService.
 import { defaultDriveBackupService } from '../services/driveBackupService.js';
 import { defaultCalendarFeedService } from '../../proyectos/services/calendarFeedService.js';
 import { defaultDataExchangeService } from '../services/intercambioDatosService.js';
+import { defaultS3CompatibleService } from '../services/s3CompatibleService.js';
 import { buscarGlobal } from '../services/buscadorService.js';
 
 /** Diagnóstico del entorno: solo flags no sensibles (nunca secretos ni valores de .env). */
@@ -233,6 +234,40 @@ const router = createRouter()
     }
     return { ok: orNotFound(defaultCalendarFeedService.revokeFeed(Number(params.id), user) ? true : null, 'Feed no encontrado') };
   }, { status: 200 })
+  .get('/api/config/s3', ({ user }) => {
+    if (user && !hasPermission(user, 'sistema.config')) {
+      const err = new Error('Permiso denegado (sistema.config)');
+      err.status = 403;
+      throw err;
+    }
+    return defaultS3CompatibleService.getConfig();
+  })
+  .put('/api/config/s3', ({ body, user }) => {
+    if (user && !hasPermission(user, 'sistema.config')) {
+      const err = new Error('Permiso denegado (sistema.config)');
+      err.status = 403;
+      throw err;
+    }
+    return defaultS3CompatibleService.saveConfig(body || {}, user);
+  })
+  .post('/api/config/s3/probar', async ({ body, user }) => {
+    if (user && !hasPermission(user, 'sistema.config')) {
+      const err = new Error('Permiso denegado (sistema.config)');
+      err.status = 403;
+      throw err;
+    }
+    // Prueba con la config guardada o con la del body (sin persistir).
+    if (body?.endpoint) defaultS3CompatibleService.saveConfig(body, user);
+    return defaultS3CompatibleService.probarConexion(null);
+  }, { status: 200 })
+  .get('/api/config/s3/backups', async ({ query, user }) => {
+    if (user && !hasPermission(user, 'sistema.config')) {
+      const err = new Error('Permiso denegado (sistema.config)');
+      err.status = 403;
+      throw err;
+    }
+    return defaultS3CompatibleService.listBackupsS3({ limit: query.get('limit') || 20 });
+  })
   .get('/api/config/backups', ({ query, user }) => {
     if (user && !hasPermission(user, 'sistema.config')) {
       const err = new Error('Permiso denegado (sistema.config)');

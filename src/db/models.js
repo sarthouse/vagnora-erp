@@ -58,7 +58,7 @@ const SCOPED_BY_EMPRESA_MODELS = [
   'meli_config', 'meli_publicaciones', 'meli_ordenes', 'meli_sync_logs',
   'mp_config', 'mp_movimientos', 'mp_pagos', 'mp_sync_logs', 'mp_resumenes_mensuales',
   'afip_xml_logs', 'afip_comprobantes_recibidos', 'mail_plantillas', 'mail_firmas', 'mail_envios', 'mail_event_bindings', 'export_jobs',
-  'google_drive_config', 'backup_registros', 'entidad_cambios', 'calendar_feeds', 'casos', 'mail_campanas', 'mail_entrantes',
+  'google_drive_config', 'backup_registros', 'entidad_cambios', 'calendar_feeds', 'casos', 'mail_campanas', 'mail_entrantes', 's3_config',
 ];
 
 for (const key of SCOPED_BY_EMPRESA_MODELS) {

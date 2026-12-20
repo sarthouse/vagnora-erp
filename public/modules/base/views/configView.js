@@ -536,6 +536,7 @@ export async function renderConfigView() {
               const fmtBytes = (n) => { const v = Number(n || 0); return v >= 1048576 ? `${(v / 1048576).toFixed(1)} MB` : v >= 1024 ? `${(v / 1024).toFixed(1)} KB` : `${v} B`; };
               const dibujar = async () => {
                 const cfg = await api('/api/config/google-drive').catch(() => null);
+                const cfgS3 = await api('/api/config/s3').catch(() => null);
                 const registros = await api('/api/config/backups?limit=30').catch(() => []);
                 if (!cfg) { host.innerHTML = '<p class="muted">No se pudo cargar la configuración de backups.</p>'; return; }
                 const opcionesFrec = [['manual', 'Solo manual'], ['diario', 'Diario'], ['semanal', 'Semanal']].map(([v, l]) => `<option value="${v}" ${cfg.frecuencia_backup === v ? 'selected' : ''}>${l}</option>`).join('');
@@ -555,6 +556,28 @@ export async function renderConfigView() {
                     <button type="button" class="btn btn-primary" id="bk-respaldar">Respaldar ahora</button>
                   </div>
                   <p class="muted mt-md">El permiso solicitado alcanza solo a los archivos creados por la aplicación (carpeta «Vagnora Backups» en Drive). El secreto y los tokens se guardan cifrados y nunca se muestran. Cada respaldo también queda en el servidor.</p>
+                  <h3 class="mt-md">Almacenamiento S3 compatible</h3>
+                  <p><span class="muted">Estado:</span> ${cfgS3?.configurado ? '<span class="badge badge-ok">Configurado</span>' : '<span class="badge badge-warn">Sin configurar</span>'}</p>
+                  <div class="form-grid">
+                    <label>Activo<input type="checkbox" id="s3-activo" ${Number(cfgS3?.activo) === 1 ? 'checked' : ''}></label>
+                    <label>Endpoint<input type="text" id="s3-endpoint" class="input" placeholder="https://s3.example.com o https://cuenta.r2.cloudflarestorage.com" value="${esc(cfgS3?.endpoint || '')}"></label>
+                    <label>Región<input type="text" id="s3-region" class="input" value="${esc(cfgS3?.region || 'us-east-1')}"></label>
+                    <label>Bucket<input type="text" id="s3-bucket" class="input" value="${esc(cfgS3?.bucket || '')}"></label>
+                    <label>Prefijo (carpeta)<input type="text" id="s3-prefix" class="input" value="${esc(cfgS3?.prefix || '')}"></label>
+                    <label>Estilo de URL<select id="s3-urlstyle" class="input">
+                      <option value="virtual" ${cfgS3?.url_style === 'virtual' ? 'selected' : ''}>Virtual (bucket.host)</option>
+                      <option value="path" ${cfgS3?.url_style === 'path' ? 'selected' : ''}>Path (endpoint/bucket)</option>
+                    </select></label>
+                    <label>Access Key ID<input type="text" id="s3-access" class="input" placeholder="${cfgS3?.has_access_key ? '••••••••' : ''}" autocomplete="off"></label>
+                    <label>Secret Access Key<input type="password" id="s3-secret" class="input" placeholder="${cfgS3?.has_secret_key ? '••••••••' : ''}" autocomplete="new-password"></label>
+                    <label>Retención remota (respaldos)<input type="number" id="s3-retencion" class="input" min="1" max="365" value="${esc(cfgS3?.retencion_cantidad ?? 7)}"></label>
+                    <label>Cifrar respaldo<input type="checkbox" id="s3-cifrar" ${Number(cfgS3?.cifrar_backup ?? 1) === 1 ? 'checked' : ''}></label>
+                  </div>
+                  <div class="mt-md">
+                    <button type="button" class="btn btn-secondary" id="s3-guardar">Guardar S3</button>
+                    <button type="button" class="btn btn-secondary" id="s3-probar">Probar conexión</button>
+                  </div>
+                  <p class="muted mt-md">Compatible con AWS S3, Cloudflare R2, Backblaze B2, MinIO y Garage. Las claves se guardan cifradas y nunca se muestran. Con «cifrar respaldo» activo, el ZIP viaja cifrado (AES-256-GCM).</p>
                   <div class="mt-md"><h3>Historial de respaldos</h3><div id="bk-historial"></div></div>`;
                 const leerConfig = () => ({
                   client_id: host.querySelector('#bk-client-id')?.value || '',
@@ -562,6 +585,30 @@ export async function renderConfigView() {
                   redirect_uri: host.querySelector('#bk-redirect')?.value || '',
                   frecuencia_backup: host.querySelector('#bk-frecuencia')?.value || 'manual',
                   retencion_remota: Number(host.querySelector('#bk-retencion')?.value || 14),
+                });
+                const leerConfigS3 = () => {
+                  const access = host.querySelector('#s3-access')?.value?.trim() || '';
+                  const secret = host.querySelector('#s3-secret')?.value?.trim() || '';
+                  return {
+                    activo: host.querySelector('#s3-activo')?.checked ? 1 : 0,
+                    endpoint: host.querySelector('#s3-endpoint')?.value || '',
+                    region: host.querySelector('#s3-region')?.value || 'us-east-1',
+                    bucket: host.querySelector('#s3-bucket')?.value || '',
+                    prefix: host.querySelector('#s3-prefix')?.value || '',
+                    url_style: host.querySelector('#s3-urlstyle')?.value || 'virtual',
+                    ...(access ? { access_key_id: access } : {}),
+                    ...(secret ? { secret_access_key: secret } : {}),
+                    cifrar_backup: host.querySelector('#s3-cifrar')?.checked ? 1 : 0,
+                    retencion_cantidad: Number(host.querySelector('#s3-retencion')?.value || 7),
+                  };
+                };
+                host.querySelector('#s3-guardar')?.addEventListener('click', async () => {
+                  try { await api('/api/config/s3', { method: 'PUT', body: leerConfigS3() }); toast('Configuración S3 guardada'); await dibujar(); }
+                  catch (err) { toast(err.message, true); }
+                });
+                host.querySelector('#s3-probar')?.addEventListener('click', async () => {
+                  try { await api('/api/config/s3/probar', { method: 'POST', body: leerConfigS3() }); toast('Conexión S3 correcta'); }
+                  catch (err) { toast(err.message, true); }
                 });
                 host.querySelector('#bk-guardar')?.addEventListener('click', async () => {
                   try { await api('/api/config/google-drive', { method: 'PUT', body: leerConfig() }); toast('Configuración de Drive guardada'); await dibujar(); }
@@ -595,7 +642,7 @@ export async function renderConfigView() {
                     { label: 'Fecha', render: (r) => esc(fmtDateTime(r.creado_en)) },
                     { label: 'Archivo', render: (r) => esc(r.archivo_nombre || '—') },
                     { label: 'Tamaño', align: 'right', render: (r) => esc(fmtBytes(r.tamano_bytes)) },
-                    { label: 'Destino', render: (r) => r.destino === 'google_drive' ? '<span class="badge badge-ok">Google Drive</span>' : '<span class="badge badge-muted">Local</span>' },
+                    { label: 'Destino', render: (r) => r.destino === 'google_drive' ? '<span class="badge badge-ok">Google Drive</span>' : (r.destino === 's3' ? '<span class="badge badge-info">S3</span>' : '<span class="badge badge-muted">Local</span>') },
                     { label: 'Estado', render: (r) => r.estado === 'ok' ? '<span class="badge badge-ok">Correcto</span>' : '<span class="badge badge-danger">Error</span>' },
                     { label: 'Detalle', render: (r) => esc(r.error_detalle || '—') },
                   ],

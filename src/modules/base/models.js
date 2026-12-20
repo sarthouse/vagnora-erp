@@ -595,7 +595,7 @@ export const BASE_MODELS = {
       tamano_bytes: { type: 'INTEGER', notNull: true, default: 0 },
       destino: {
         type: 'TEXT', notNull: true, default: 'local',
-        enum: ['local', 'google_drive'],
+        enum: ['local', 'google_drive', 's3'],
       },
       drive_file_id: { type: 'TEXT', default: '' },
       estado: {
@@ -699,6 +699,34 @@ export const BASE_MODELS = {
     indexes: [
       { name: 'idx_mail_entrantes_contacto', columns: ['empresa_id', 'contacto_id', 'id'] },
       { name: 'idx_mail_entrantes_caso', columns: ['empresa_id', 'caso_id', 'id'] },
+    ],
+  },
+
+  s3_config: {
+    table: 's3_config',
+    audit: true,
+    updatedAt: true,
+    fields: {
+      empresa_id: { type: 'INTEGER', notNull: true, default: 1, references: 'empresas(id)', onDelete: 'RESTRICT' },
+      activo: { type: 'INTEGER', notNull: true, default: 0, boolean: true },
+      endpoint: { type: 'TEXT', notNull: true, default: '' },
+      region: { type: 'TEXT', notNull: true, default: 'us-east-1' },
+      bucket: { type: 'TEXT', notNull: true, default: '' },
+      prefix: { type: 'TEXT', default: '' },
+      url_style: {
+        type: 'TEXT', notNull: true, default: 'virtual',
+        enum: ['path', 'virtual'],
+      },
+      access_key_id_enc: { type: 'TEXT', default: '' },
+      secret_access_key_enc: { type: 'TEXT', default: '' },
+      cifrar_backup: { type: 'INTEGER', notNull: true, default: 1, boolean: true },
+      retencion_cantidad: { type: 'INTEGER', notNull: true, default: 7 },
+      ultimo_backup_en: { type: 'TEXT', default: '' },
+      creado_en: { type: 'TEXT', default: '' },
+      actualizado_en: { type: 'TEXT', default: '' },
+    },
+    indexes: [
+      { name: 'idx_s3_config_empresa', columns: ['empresa_id', 'activo'] },
     ],
   },
 };

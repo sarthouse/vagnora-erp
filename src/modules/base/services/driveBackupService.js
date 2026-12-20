@@ -10,6 +10,7 @@ import { createLogger } from '../../../core/logger.js';
 import { writeZipBuffer } from '../../../core/xlsxEngine.js';
 import { getEmpresaConfig } from './configService.js';
 import { UPLOADS_DIR } from './metaService.js';
+import { defaultS3CompatibleService } from './s3CompatibleService.js';
 
 const log = createLogger('backups-drive');
 
@@ -39,11 +40,13 @@ export class DriveBackupService {
     registroRepo = new BaseRepository({ model: MODELS.backup_registros }),
     fetchFn = null,
     maxBackupsLocales = 7,
+    s3Service = null,
   } = {}) {
     this.configRepo = configRepo;
     this.registroRepo = registroRepo;
     this.fetchFn = fetchFn || ((...args) => globalThis.fetch(...args));
     this.maxBackupsLocales = maxBackupsLocales;
+    this.s3Service = s3Service || defaultS3CompatibleService;
   }
 
   _dirDeBackups(dbName) {
@@ -352,36 +355,58 @@ export class DriveBackupService {
    * cuenta está conectada, subida a Drive + retención remota. Un fallo de
    * Drive queda en error_detalle del registro local.
    */
-  async generarBackup({ user = null, subirADrive = true } = {}) {
+  async generarBackup({ user = null, subirADrive = true, subirAS3 = true } = {}) {
     const { registro, buffer } = this.generarBackupLocal({ user });
-    if (!buffer || registro.estado !== 'ok' || !subirADrive) return registro;
-    const cfg = this._filaConfig();
-    if (!cfg || Number(cfg.activo) !== 1 || !cfg.access_token_enc || !cfg.refresh_token_enc) return registro;
-    try {
-      const token = await this.getValidAccessToken();
-      const cfgActual = this._filaConfig();
-      const driveFileId = await this._subirADrive(cfgActual, token, registro.archivo_nombre, buffer);
-      this.registroRepo.update(registro.id, {
-        destino: 'google_drive', drive_file_id: driveFileId, error_detalle: '',
-      }, user);
-      this.configRepo.update(cfgActual.id, { ultimo_backup_en: new Date().toISOString() }, user);
-      try { await this._retencionRemota(this._filaConfig(), token); } catch { /* best effort */ }
-      return this.registroRepo.findById(registro.id);
-    } catch (err) {
-      log.warn('Falló la subida del backup a Google Drive; el backup local se conserva', {
-        registro_id: registro.id, error: String(err?.message || err).slice(0, 200),
-      });
-      this.registroRepo.update(registro.id, {
-        error_detalle: `Google Drive: ${String(err?.message || err).slice(0, 470)}`,
-      }, user);
-      return this.registroRepo.findById(registro.id);
+    if (!buffer || registro.estado !== 'ok') return registro;
+    let actual = registro;
+    const cfg = subirADrive ? this._filaConfig() : null;
+    if (cfg && Number(cfg.activo) === 1 && cfg.access_token_enc && cfg.refresh_token_enc) {
+      try {
+        const token = await this.getValidAccessToken();
+        const cfgActual = this._filaConfig();
+        const driveFileId = await this._subirADrive(cfgActual, token, registro.archivo_nombre, buffer);
+        this.registroRepo.update(registro.id, {
+          destino: 'google_drive', drive_file_id: driveFileId, error_detalle: '',
+        }, user);
+        this.configRepo.update(cfgActual.id, { ultimo_backup_en: new Date().toISOString() }, user);
+        try { await this._retencionRemota(this._filaConfig(), token); } catch { /* best effort */ }
+        actual = this.registroRepo.findById(registro.id);
+      } catch (err) {
+        log.warn('Falló la subida del backup a Google Drive; el backup local se conserva', {
+          registro_id: registro.id, error: String(err?.message || err).slice(0, 200),
+        });
+        this.registroRepo.update(registro.id, {
+          error_detalle: `Google Drive: ${String(err?.message || err).slice(0, 470)}`,
+        }, user);
+        actual = this.registroRepo.findById(registro.id);
+      }
     }
+    if (subirAS3) {
+      try {
+        actual = await this.s3Service.subirBackupParaRegistro(actual, buffer, { user });
+      } catch { /* subirBackupParaRegistro ya registra el error; nunca rompe el flujo */ }
+    }
+    return actual;
   }
 
   /** Vencimiento según frecuencia_backup + ultimo_backup_en (para la cola). */
   async procesarBackupsProgramados({ user = null } = {}) {
     const cfg = this._filaConfig();
-    if (!cfg || Number(cfg.activo) !== 1 || cfg.frecuencia_backup === 'manual') return { procesados: 0 };
+    if (!cfg || Number(cfg.activo) !== 1 || cfg.frecuencia_backup === 'manual') {
+      // Sin Drive programado: si S3 está activo, vence a diario desde su
+      // propio ultimo_backup_en (la frecuencia vive en la config de Drive).
+      try {
+        const s3cfg = this.s3Service._filaConfig?.();
+        if (s3cfg && Number(s3cfg.activo) === 1) {
+          const ultimoS3 = s3cfg.ultimo_backup_en ? new Date(s3cfg.ultimo_backup_en).getTime() : 0;
+          if (!ultimoS3 || Date.now() - ultimoS3 >= 24 * 60 * 60 * 1000) {
+            await this.generarBackup({ user, subirADrive: false });
+            return { procesados: 1 };
+          }
+        }
+      } catch { /* noop */ }
+      return { procesados: 0 };
+    }
     const ultimo = cfg.ultimo_backup_en ? new Date(cfg.ultimo_backup_en).getTime() : 0;
     const diaMs = 24 * 60 * 60 * 1000;
     const vencido = !ultimo
