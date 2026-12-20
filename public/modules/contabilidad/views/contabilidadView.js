@@ -920,7 +920,14 @@ export async function renderPlanCuentasView() {
             searchable: true,
             searchPlaceholder: 'Buscar cuenta por código o nombre...',
             emptyText: 'No hay cuentas contables.',
-            renderNode: (c) => `<strong>${esc(c.codigo || '')}</strong> · ${esc(c.nombre || '')} ${renderTipoPlanCuentaBadge(c.tipo)}${Number(c.imputable) === 0 ? ' <span class="badge badge-muted">No imputable</span>' : ''}${Number(c.activo) === 0 ? ' <span class="badge badge-danger">Inactiva</span>' : ''}`,
+            columns: [
+              { label: 'Código', className: 've-tree-col-code' },
+              { label: 'Cuenta', className: 've-tree-col-name' },
+              { label: 'Tipo', className: 've-tree-col-type' },
+              { label: 'Estado', className: 've-tree-col-state' },
+              { label: '', className: 've-tree-col-count' },
+            ],
+            renderNode: (c) => `<span class="ve-tree-col-code"><strong>${esc(c.codigo || '')}</strong></span><span class="ve-tree-col-name">${esc(c.nombre || '')}</span><span class="ve-tree-col-type">${renderTipoPlanCuentaBadge(c.tipo)}</span><span class="ve-tree-col-state">${Number(c.activo) === 0 ? '<span class="badge badge-danger">Inactiva</span>' : Number(c.imputable) === 0 ? '<span class="badge badge-muted">No imputable</span>' : '<span class="muted">Activa</span>'}</span>`,
           });
         }
       };

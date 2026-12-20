@@ -69,6 +69,7 @@ export function renderHierarchyTree(container, {
   rows = [],
   idKey = 'id',
   parentKey = 'padre_id',
+  columns = [],
   renderNode,
   emptyText = 'Sin registros.',
   searchable = false,
@@ -133,11 +134,11 @@ export function renderHierarchyTree(container, {
         ? `<button type="button" class="btn btn-sm" data-tree-add-child="${esc(id)}">${esc(addChildLabel)}</button>`
         : '';
       if (!kids.length) {
-        return `<div class="ve-tree-leaf" data-tree-id="${esc(id)}"><div>${body}</div>${addBtn}</div>`;
+        return `<div class="ve-tree-leaf" data-tree-id="${esc(id)}"><div class="ve-tree-node-body">${body}</div>${addBtn}</div>`;
       }
       return `
         <details class="ve-tree-node" open data-tree-id="${esc(id)}">
-          <summary class="ve-tree-summary">${body} <span class="badge badge-muted">${kids.length}</span> ${addBtn}</summary>
+          <summary class="ve-tree-summary"><span class="ve-tree-node-body">${body}</span> <span class="badge badge-muted">${kids.length}</span> ${addBtn}</summary>
           <div class="ve-tree-children">
             ${kids.map(k => buildNode(k, depth + 1)).join('')}
           </div>
@@ -164,8 +165,12 @@ export function renderHierarchyTree(container, {
     }
   };
 
+  const headHtml = columns.length
+    ? `<div class="ve-tree-head" role="row">${columns.map(c => `<span class="ve-tree-head-cell ${esc(c.className || '')}">${esc(c.label || '')}</span>`).join('')}</div>`
+    : '';
   container.innerHTML = `
     ${searchable ? `<div class="toolbar mb-sm"><input type="search" class="input-sm ve-tree-search" placeholder="${esc(searchPlaceholder)}" value="${esc(query)}" /></div>` : ''}
+    ${headHtml}
     <div class="ve-tree-host"></div>
   `;
   if (searchable) {
