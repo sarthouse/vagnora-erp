@@ -17,6 +17,7 @@
 | — | §20 (Google Maps/Leaflet opcionales sobre el MVP de mapas y flotas) | S/M | Solo si un cliente lo requiere; la base sin costo ya está implementada |
 | — | §21 (integración con un sistema externo de manufactura) y §22 (evaluación PostgreSQL) | — | Decisiones de arquitectura condicionales: no forkar Vagnora; Postgres solo ante escalado multi-instancia |
 | — | §23 (confianza verificable: diligencia del taller, comunicaciones fehacientes y cupo progresivo) | M | En curso en la branch local; el módulo fiduciario sigue apagado por defecto |
+| — | §24 (FCE: seguimiento posterior a la emisión) | S/M | Solo si un cliente descuenta FCEs habitualmente; la emisión ya está implementada |
 
 > Completados y retirados de esta tabla: §8 completo (Fases 1 a 4), el worker compartido (§4.1), §13 completo (Fases 1 y 2), §4 completo, §14 completo, §15 completo, §16 completo (Fases 1 y 2), §3 completo, §5 completo, §6 completo, §7 completo (7a y 7b), §10 completo, §11 completo, §9 completo (capa de adaptadores) y §12 completo — detalle en [COMPLETADOS.md](COMPLETADOS.md). La tabla queda sin filas de código pendientes: lo que resta vive en las filas condicionales de abajo (credenciales/contratos externos y decisiones de arquitectura).
 
@@ -577,3 +578,25 @@ Sobre el módulo fiduciario ya implementado (sellos Ed25519, escrow registral po
 
 - Con el módulo apagado no se crea ni se muestra nada de esto; con el módulo activo, un taller sin ART vigente se ve `Vencido` en su ficha y en el calendario antes de asignarle la próxima etapa.
 - Una comunicación fehaciente queda sellada al enviarse, el taller acusa desde su portal y, sin acuse, el timelock la marca `Vencida` sin intervención manual.
+
+---
+
+## 24. Facturas de Crédito MiPyME: seguimiento posterior a la emisión — [CONDICIONAL]
+
+La **emisión** de FCE ya está implementada y probada en mocks: tipos 201/206/211 (y NDE/NCE) viajan por el mismo WSFEv1 que el resto de la facturación, con CBU obligatorio (`afip_cbu_fce`), opción de transferencia SCA/ADC y fecha de vencimiento de pago obligatoria. No se necesita ningún webservice nuevo para emitir.
+
+Lo que falta es el **ciclo de vida posterior** dentro de Vagnora, hoy gestionado en el portal de AFIP y en el banco/factor:
+
+- **Estado de aceptación**: expresa, tácita (al vencer el plazo sin rechazo) o rechazada, visible en la cuenta corriente y en el detalle de la venta fiscal.
+- **Vencimiento de aceptación tácita en el calendario unificado**, con aviso previo al vencimiento.
+- **Transferencia/cesión**: registro de endoso o cesión a banco/factor (entidad, fecha, descuento aplicado) vinculado a la factura.
+- **Consulta de estado**: cuando aparezca el caso de uso real, evaluar el servicio de consulta de AFIP; hasta entonces, carga manual del estado con fecha.
+
+### Criterio de aceptación
+
+- Una FCE emitida muestra su estado de aceptación en Tesorería y su vencimiento de aceptación tácita aparece en el calendario.
+- Al registrar la cesión a un factor, la factura deja de figurar como cobrable por la empresa y el descuento queda como cargo en la cuenta corriente.
+
+### Cuándo se construye
+
+Solo si un cliente descuenta FCEs de forma habitual. Hasta entonces, la emisión actual alcanza y el seguimiento sigue en AFIP/banco.
