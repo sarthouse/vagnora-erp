@@ -293,6 +293,80 @@ export class ProyectoEventoService {
       } catch { return []; }
     })();
 
+    const egresos = (() => {
+      try {
+        const sumarDias = (iso, dias) => {
+          const d = new Date(`${iso}T00:00:00Z`);
+          d.setUTCDate(d.getUTCDate() + dias);
+          return d.toISOString().slice(0, 10);
+        };
+        const sumarHabiles = (iso, habiles) => {
+          const d = new Date(`${iso}T00:00:00Z`);
+          let restantes = habiles;
+          while (restantes > 0) {
+            d.setUTCDate(d.getUTCDate() + 1);
+            const dow = d.getUTCDay();
+            if (dow >= 1 && dow <= 5) restantes -= 1;
+          }
+          return d.toISOString().slice(0, 10);
+        };
+        const liquidacionRepoLocal = this.liquidacionRepo || new BaseRepository({ model: MODELS.liquidaciones_sueldos });
+        const conLiquidacionFinal = new Set(
+          liquidacionRepoLocal.query().where('tipo_liquidacion', 'Liquidación Final').where('estado', 'Confirmada').all()
+            .flatMap(l => [l.empleado_id].filter(Boolean).map(Number)),
+        );
+        // Confirmada con recibo del empleado: se resuelve por recibos si la liquidación no guarda empleado directo.
+        try {
+          const reciboRepoLocal = new BaseRepository({ model: MODELS.liquidacion_recibos });
+          for (const r of reciboRepoLocal.query().all()) {
+            const liq = liquidacionRepoLocal.findById(Number(r.liquidacion_id));
+            if (liq && liq.tipo_liquidacion === 'Liquidación Final' && liq.estado === 'Confirmada') conLiquidacionFinal.add(Number(r.empleado_id));
+          }
+        } catch { /* sin recibos legibles: se usa el conjunto por liquidación */ }
+        const items = [];
+        for (const emp of this.empleadoRepo.query().all()) {
+          const baja = cut10(emp.fecha_baja || '');
+          if (!baja) continue;
+          const nombreEmp = `${emp.apellido || ''} ${emp.nombre || ''}`.trim();
+          if (!conLiquidacionFinal.has(Number(emp.id))) {
+            const vencePago = sumarHabiles(baja, 4);
+            if (inRange(vencePago)) items.push({
+              uid: `egreso-${emp.id}-pago-liquidacion`,
+              origen: 'rrhh_vencimiento',
+              id: emp.id,
+              proyecto_id: null,
+              proyecto_nombre: '',
+              titulo: `Pagar liquidación final: ${nombreEmp}`,
+              descripcion: `Vence a los 4 días hábiles de la baja (${baja}) · Legajo ${emp.legajo || ''}`.trim(),
+              tipo: 'rrhh_vencimiento',
+              estado: 'liquidacion_final_pago',
+              fecha: vencePago, fecha_inicio: vencePago, fecha_fin: vencePago,
+              todo_el_dia: true,
+              responsable_nombre: '',
+            });
+          }
+          if (!cut10(emp.art80_entregado_en || '')) {
+            const venceArt80 = sumarDias(baja, 30);
+            if (inRange(venceArt80)) items.push({
+              uid: `egreso-${emp.id}-art80`,
+              origen: 'rrhh_vencimiento',
+              id: emp.id,
+              proyecto_id: null,
+              proyecto_nombre: '',
+              titulo: `Entregar certificado Art. 80: ${nombreEmp}`,
+              descripcion: `Dentro de los 30 días corridos de la baja (${baja}) · Legajo ${emp.legajo || ''}`.trim(),
+              tipo: 'rrhh_vencimiento',
+              estado: 'art80',
+              fecha: venceArt80, fecha_inicio: venceArt80, fecha_fin: venceArt80,
+              todo_el_dia: true,
+              responsable_nombre: '',
+            });
+          }
+        }
+        return items;
+      } catch { return []; }
+    })();
+
     const flota = (() => {
       try {
         const vehiculos = this.vehiculoRepo.query().where('activo', 1).all();
@@ -350,7 +424,7 @@ export class ProyectoEventoService {
       } catch { return []; }
     })();
 
-    return [...eventos, ...hitos, ...tareas, ...suscripciones, ...requerimientos, ...facturasVencidas, ...afipItems, ...casos, ...legales, ...flota]
+    return [...eventos, ...hitos, ...tareas, ...suscripciones, ...requerimientos, ...facturasVencidas, ...afipItems, ...casos, ...legales, ...flota, ...egresos]
       .sort((a, b) => a.fecha.localeCompare(b.fecha));
   }
 

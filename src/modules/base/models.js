@@ -44,6 +44,8 @@ const EMPRESA_BASE_FIELDS = {
   alerta_backup_horas: { type: 'INTEGER', notNull: true, default: 36 },
   alerta_mail_errores: { type: 'INTEGER', notNull: true, default: 5 },
   alerta_wal_mb: { type: 'REAL', notNull: true, default: 50 },
+  rrhh_tope_indemnizatorio: { type: 'REAL', default: null },
+  rrhh_aplicar_vizzoti: { type: 'INTEGER', notNull: true, default: 0, boolean: true },
   pos_medio_pago_defecto: { type: 'TEXT', default: 'Efectivo' },
   pos_tope_consumidor_final: { type: 'REAL', notNull: true, default: 0 },
   pos_descuento_max_pct: { type: 'REAL', notNull: true, default: -1 },

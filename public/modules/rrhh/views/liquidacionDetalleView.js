@@ -71,6 +71,17 @@ export async function renderLiquidacionDetalleView(params = {}) {
                 </select>
               </div>
             </div>
+            <div class="ve-doc-field hidden" id="liq-final-extra">
+              <label class="ve-doc-field-label">Preaviso trabajado</label>
+              <div class="ve-doc-field-ctrl"><label class="checkbox-inline"><input type="checkbox" name="preaviso_trabajado" id="liq-preaviso-trabajado" /> <span>El preaviso se trabajó (no se liquida sustitutivo ni integración)</span></label></div>
+            </div>
+            <div class="ve-doc-field hidden" id="liq-final-vac-ant">
+              <label class="ve-doc-field-label">Vacaciones no gozadas de años anteriores (días)</label>
+              <div class="ve-doc-field-ctrl"><input type="number" name="dias_vacaciones_anteriores" min="0" step="1" value="0" /></div>
+            </div>
+            <div class="ve-doc-field hidden ve-doc-field-full" id="liq-final-preview">
+              <p class="muted text-sm" id="liq-final-preview-text">Al generar, la mejor remuneración se precarga desde los últimos 6 recibos confirmados y las vacaciones gozadas desde las licencias aprobadas del año. Si la empresa configuró tope indemnizatorio (Art. 245) con regla Vizzoti, la base se ajusta al publicar la liquidación.</p>
+            </div>
             <div class="ve-doc-field">
               <label class="ve-doc-field-label">Fecha de Liquidación *</label>
               <div class="ve-doc-field-ctrl"><input type="date" name="fecha_liquidacion" value="${hoy}" required /></div>
@@ -126,6 +137,9 @@ export async function renderLiquidacionDetalleView(params = {}) {
           const esFinal = tipoLiqEl?.value === 'Liquidación Final';
           root.querySelector('#liq-final-fields')?.classList.toggle('hidden', !esFinal);
           root.querySelector('#liq-final-motivo')?.classList.toggle('hidden', !esFinal);
+          root.querySelector('#liq-final-extra')?.classList.toggle('hidden', !esFinal);
+          root.querySelector('#liq-final-vac-ant')?.classList.toggle('hidden', !esFinal);
+          root.querySelector('#liq-final-preview')?.classList.toggle('hidden', !esFinal);
         };
         tipoLiqEl?.addEventListener('change', alternarCamposFinal);
         alternarCamposFinal();
@@ -147,6 +161,8 @@ export async function renderLiquidacionDetalleView(params = {}) {
             observaciones: fd.get('observaciones'),
             fecha_egreso: fd.get('tipo_liquidacion') === 'Liquidación Final' ? fd.get('fecha_egreso') : undefined,
             motivo_egreso: fd.get('tipo_liquidacion') === 'Liquidación Final' ? fd.get('motivo_egreso') : undefined,
+            preaviso_trabajado: fd.get('tipo_liquidacion') === 'Liquidación Final' ? Boolean(fd.get('preaviso_trabajado')) : undefined,
+            dias_vacaciones_anteriores: fd.get('tipo_liquidacion') === 'Liquidación Final' ? Number(fd.get('dias_vacaciones_anteriores') || 0) : undefined,
           };
           if (fd.get('alcance') === 'seleccion') {
             const ids = fd.getAll('empleado_ids').map(Number).filter(Boolean);

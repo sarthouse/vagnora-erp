@@ -618,7 +618,8 @@ export class PortalService {
     const cid = Number(user?.contacto_id || 0);
     if (!cid) return null;
     const porContacto = this.empleadoRepo.query().where('contacto_id', cid).get();
-    if (porContacto) return porContacto;
+    if (porContacto && Number(porContacto.activo) !== 0 && !String(porContacto.fecha_baja || '').trim()) return porContacto;
+    if (porContacto) return null;
     // Legajos históricos sin contacto: se enlazan por CUIL contra la ficha.
     const contacto = this.contactoRepo.findById(cid);
     const cuitDigits = String(contacto?.cuit || '').replace(/\D/g, '');
@@ -626,6 +627,7 @@ export class PortalService {
     const porCuil = this.empleadoRepo.query().select('id', 'cuil', 'contacto_id').all()
       .find(e => String(e.cuil || '').replace(/\D/g, '') === cuitDigits);
     if (!porCuil) return null;
+    if (Number(porCuil.activo) === 0 || String(porCuil.fecha_baja || '').trim()) return null;
     this.empleadoRepo.update(porCuil.id, { contacto_id: cid }, user);
     return this.empleadoRepo.findById(porCuil.id);
   }

@@ -77,6 +77,13 @@ const router = createRouter()
   .get('/api/nomina/empleados/:id', ({ params }) => orNotFound(nominaSvc.getEmpleadoDetalle(Number(params.id)), 'Empleado no encontrado'))
   .put('/api/nomina/empleados/:id', ({ params, body, user }) => { orNotFound(nominaSvc.updateEmpleado(Number(params.id), body, user), 'Empleado no encontrado'); return { ok: true }; })
   .del('/api/nomina/empleados/:id', ({ params }) => { orNotFound(nominaSvc.deleteEmpleado(Number(params.id)), 'Empleado no encontrado'); return { ok: true }; })
+  .post('/api/nomina/empleados/:id/baja', ({ params, body, user }) => orNotFound(nominaSvc.darDeBajaEmpleado(Number(params.id), body || {}, user), 'Empleado no encontrado'), { status: 200 })
+  .post('/api/nomina/empleados/:id/reactivar', ({ params, user }) => orNotFound(nominaSvc.reactivarEmpleado(Number(params.id), user), 'Empleado no encontrado'), { status: 200 })
+  .get('/api/nomina/empleados/:id/comunicaciones', ({ params }) => orNotFound(nominaSvc.listComunicacionesEmpleado(Number(params.id)), 'Empleado no encontrado'))
+  .post('/api/nomina/empleados/:id/comunicaciones', ({ params, body, user }) => orNotFound(nominaSvc.createComunicacionEmpleado(Number(params.id), body || {}, user), 'Empleado no encontrado'), { status: 201 })
+  .put('/api/nomina/empleados/:id/comunicaciones/:comId', ({ params, body, user }) => orNotFound(nominaSvc.updateComunicacionEmpleado(Number(params.id), Number(params.comId), body || {}, user), 'Comunicación no encontrada'))
+  .del('/api/nomina/empleados/:id/comunicaciones/:comId', ({ params }) => { orNotFound(nominaSvc.deleteComunicacionEmpleado(Number(params.id), Number(params.comId)) ? true : null, 'Comunicación no encontrada'); return { ok: true }; })
+  .post('/api/nomina/empleados/:id/checklist-egreso', ({ params, body, user }) => orNotFound(nominaSvc.completarChecklistEgreso(Number(params.id), body || {}, user), 'Empleado no encontrado'), { status: 200 })
 
   .post('/api/nomina/licencias/:id/estado', ({ params, body, user }) => {
     orNotFound(nominaSvc.cambiarEstadoLicencia(Number(params.id), body.estado, user), 'Licencia no encontrada');

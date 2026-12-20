@@ -39,7 +39,8 @@ const cargarFirma = lazyLoader(() => import('../../proyectos/services/firmaServi
  */
 export function calcularLiquidacionFinal({
   sueldoBasico = 0, mejorRemuneracion = null, fechaIngreso = '', fechaEgreso = '',
-  motivoEgreso = 'renuncia', diasVacacionesGozadas = 0,
+  motivoEgreso = 'renuncia', diasVacacionesGozadas = 0, diasVacacionesAnteriores = 0,
+  preavisoTrabajado = false, topeIndemnizatorio = null, aplicarVizzoti = false,
 } = {}) {
   const r2 = (n) => Math.round(Number(n || 0) * 100) / 100;
   const parseFecha = (v) => {
@@ -72,14 +73,26 @@ export function calcularLiquidacionFinal({
   const diasTrabajadosAnio = Math.max(0, Math.round((aFecha(egreso) - aFecha(desdeAnio)) / 86400000) + 1);
   const diasVacDevengados = r2((diasTrabajadosAnio / 365) * diasVacAnuales);
   const diasVacPendientes = r2(Math.max(0, diasVacDevengados - Math.max(0, Number(diasVacacionesGozadas || 0))));
-  const vacacionesValor = r2((sueldo / 30) * diasVacPendientes);
+  const diasVacAnteriores = Math.max(0, Number(diasVacacionesAnteriores) || 0);
+  const vacacionesValor = r2((sueldo / 30) * (diasVacPendientes + diasVacAnteriores));
   const sacSobreVacaciones = r2(vacacionesValor * factorSac);
 
   const sinCausa = motivo === 'despido_sin_causa';
-  const indemnizacion = sinCausa ? r2(aniosArt245 * mejorRem) : 0;
-  const mesesPreaviso = sinCausa ? (aniosCompletos >= 5 ? 2 : 1) : 0;
+  // Base Art. 245: tope CCT opcional con piso Vizzoti del 67% de la mejor remuneración.
+  const tope = topeIndemnizatorio === null || topeIndemnizatorio === undefined || topeIndemnizatorio === '' ? null : Math.max(0, Number(topeIndemnizatorio) || 0);
+  let baseArt245 = mejorRem;
+  if (tope !== null) baseArt245 = Math.min(mejorRem, tope);
+  if (aplicarVizzoti && tope !== null) baseArt245 = Math.max(baseArt245, r2(mejorRem * 0.67));
+  const indemnizacion = sinCausa ? r2(aniosArt245 * baseArt245) : 0;
+  const mesesPreaviso = sinCausa && !preavisoTrabajado ? (aniosCompletos >= 5 ? 2 : 1) : 0;
   const preaviso = r2(mesesPreaviso * mejorRem);
   const sacSobrePreaviso = r2(preaviso * factorSac);
+
+  // Integración del mes de despido: días faltantes hasta fin de mes (solo sin causa y sin preaviso trabajado).
+  const diasEnMes = new Date(Date.UTC(egreso.anio, egreso.mes, 0)).getUTCDate();
+  const diasIntegracion = sinCausa && !preavisoTrabajado && egreso.dia < diasEnMes ? diasEnMes - egreso.dia : 0;
+  const integracionMesDespido = r2((mejorRem / 30) * diasIntegracion);
+  const sacSobreIntegracion = r2(integracionMesDespido * factorSac);
 
   return {
     motivo_egreso: motivo,
@@ -90,10 +103,17 @@ export function calcularLiquidacionFinal({
     dias_vacaciones_pendientes: diasVacPendientes,
     vacaciones_no_gozadas: vacacionesValor,
     sac_sobre_vacaciones: sacSobreVacaciones,
+    dias_vacaciones_anteriores: diasVacAnteriores,
     indemnizacion_antiguedad: indemnizacion,
+    base_art245: r2(baseArt245),
+    tope_art245_aplicado: tope !== null && baseArt245 < mejorRem,
     preaviso,
     sac_sobre_preaviso: sacSobrePreaviso,
-    total: r2(sacProporcional + vacacionesValor + sacSobreVacaciones + indemnizacion + preaviso + sacSobrePreaviso),
+    dias_integracion: diasIntegracion,
+    integracion_mes_despido: integracionMesDespido,
+    sac_sobre_integracion: sacSobreIntegracion,
+    preaviso_trabajado: Boolean(preavisoTrabajado),
+    total: r2(sacProporcional + vacacionesValor + sacSobreVacaciones + indemnizacion + preaviso + sacSobrePreaviso + integracionMesDespido + sacSobreIntegracion),
   };
 }
 
@@ -112,6 +132,7 @@ export const liquidacionRepo = new BaseRepository({ model: MODELS.liquidaciones_
 export const reciboRepo = new BaseRepository({ model: MODELS.liquidacion_recibos });
 export const reciboLineaRepo = new BaseRepository({ model: MODELS.liquidacion_recibo_lineas });
 export const anticipoRepo = new BaseRepository({ model: MODELS.rrhh_anticipos });
+export const comunicacionRepo = new BaseRepository({ model: MODELS.empleado_comunicaciones });
 const empresaRepo = new BaseRepository({ model: MODELS.empresa_config });
 const empresasRepo = new BaseRepository({ model: MODELS.empresas });
 const planCuentaRepo = new BaseRepository({ model: MODELS.plan_cuentas });
@@ -497,6 +518,107 @@ export class NominaService {
   return empleadoRepo.update(id, patch, user);
 }
 
+  darDeBajaEmpleado(id, b = {}, user = null) {
+    const ex = empleadoRepo.findById(Number(id));
+    if (!ex) return null;
+    const motivos = ['renuncia', 'despido_sin_causa', 'despido_con_causa', 'mutuo_acuerdo', 'jubilacion', 'fallecimiento'];
+    const motivo = String(b.motivo_baja || b.motivo || '').trim();
+    if (motivo && !motivos.includes(motivo)) throw new Error(`Motivo de baja inválido: ${motivo}.`);
+    const fechaBaja = String(b.fecha_baja || b.fecha_egreso || new Date().toISOString().slice(0, 10)).slice(0, 10);
+    empleadoRepo.update(ex.id, {
+      activo: 0,
+      fecha_baja: fechaBaja,
+      fecha_egreso: fechaBaja,
+      motivo_baja: motivo,
+      baja_por_liquidacion_id: null,
+    }, user);
+    return empleadoRepo.findById(ex.id);
+  }
+
+  reactivarEmpleado(id, user = null) {
+    const ex = empleadoRepo.findById(Number(id));
+    if (!ex) return null;
+    empleadoRepo.update(ex.id, {
+      activo: 1,
+      fecha_baja: '',
+      motivo_baja: '',
+      baja_por_liquidacion_id: null,
+    }, user);
+    return empleadoRepo.findById(ex.id);
+  }
+
+  // ── Comunicaciones de egreso (telegramas / cartas documento) ─────────────
+
+  listComunicacionesEmpleado(empleadoId) {
+    const emp = empleadoRepo.findById(Number(empleadoId));
+    if (!emp) return null;
+    return comunicacionRepo.query().where('empleado_id', emp.id).orderBy('id', 'DESC').all();
+  }
+
+  createComunicacionEmpleado(empleadoId, b = {}, user = null) {
+    const emp = empleadoRepo.findById(Number(empleadoId));
+    if (!emp) return null;
+    const tipos = ['telegrama_renuncia', 'cd_despido', 'cd_preaviso', 'cd_intimacion', 'apercibimiento', 'otro'];
+    const tipo = String(b.tipo || 'otro');
+    if (!tipos.includes(tipo)) throw new Error(`Tipo de comunicación inválido: ${tipo}.`);
+    const direccion = String(b.direccion || 'recibido');
+    if (!['recibido', 'enviado'].includes(direccion)) throw new Error(`Dirección inválida: ${direccion}.`);
+    const proveedor = String(b.proveedor_postal || 'correo_argentino');
+    if (!['correo_argentino', 'andreani', 'oca', 'otro'].includes(proveedor)) throw new Error(`Proveedor postal inválido: ${proveedor}.`);
+    const corte = (v) => (v ? String(v).slice(0, 10) : '');
+    const id = comunicacionRepo.create({
+      empleado_id: emp.id,
+      tipo,
+      direccion,
+      numero_pieza: String(b.numero_pieza || '').trim(),
+      proveedor_postal: proveedor,
+      fecha_envio: corte(b.fecha_envio),
+      fecha_recepcion: corte(b.fecha_recepcion),
+      fecha_efecto: corte(b.fecha_efecto),
+      resumen: String(b.resumen || '').trim(),
+      adjunto_nombre: String(b.adjunto_nombre || '').trim(),
+      adjunto_path: String(b.adjunto_path || '').trim(),
+      creado_en: new Date().toISOString(),
+    }, user);
+    return comunicacionRepo.findById(id);
+  }
+
+  updateComunicacionEmpleado(empleadoId, comunicacionId, b = {}, user = null) {
+    const ex = comunicacionRepo.findById(Number(comunicacionId));
+    if (!ex || Number(ex.empleado_id) !== Number(empleadoId)) return null;
+    const corte = (v) => (v ? String(v).slice(0, 10) : '');
+    const patch = {};
+    if (b.tipo !== undefined) patch.tipo = b.tipo;
+    if (b.direccion !== undefined) patch.direccion = b.direccion;
+    if (b.numero_pieza !== undefined) patch.numero_pieza = String(b.numero_pieza || '').trim();
+    if (b.proveedor_postal !== undefined) patch.proveedor_postal = b.proveedor_postal;
+    if (b.fecha_envio !== undefined) patch.fecha_envio = corte(b.fecha_envio);
+    if (b.fecha_recepcion !== undefined) patch.fecha_recepcion = corte(b.fecha_recepcion);
+    if (b.fecha_efecto !== undefined) patch.fecha_efecto = corte(b.fecha_efecto);
+    if (b.resumen !== undefined) patch.resumen = String(b.resumen || '').trim();
+    if (b.adjunto_nombre !== undefined) patch.adjunto_nombre = String(b.adjunto_nombre || '').trim();
+    if (b.adjunto_path !== undefined) patch.adjunto_path = String(b.adjunto_path || '').trim();
+    comunicacionRepo.update(ex.id, patch, user);
+    return comunicacionRepo.findById(ex.id);
+  }
+
+  deleteComunicacionEmpleado(empleadoId, comunicacionId) {
+    const ex = comunicacionRepo.findById(Number(comunicacionId));
+    if (!ex || Number(ex.empleado_id) !== Number(empleadoId)) return false;
+    return comunicacionRepo.delete(ex.id);
+  }
+
+  completarChecklistEgreso(empleadoId, b = {}, user = null) {
+    const ex = empleadoRepo.findById(Number(empleadoId));
+    if (!ex) return null;
+    const patch = {};
+    if (b.fecha_baja_arca !== undefined) patch.fecha_baja_arca = b.fecha_baja_arca ? String(b.fecha_baja_arca).slice(0, 10) : '';
+    if (b.constancia_baja_arca !== undefined) patch.constancia_baja_arca = String(b.constancia_baja_arca || '').trim();
+    if (b.art80_entregado_en !== undefined) patch.art80_entregado_en = b.art80_entregado_en ? String(b.art80_entregado_en).slice(0, 10) : '';
+    empleadoRepo.update(ex.id, patch, user);
+    return empleadoRepo.findById(ex.id);
+  }
+
   deleteEmpleado(id) {
   const usado = reciboRepo.query().where('empleado_id', Number(id)).count() > 0;
   if (usado) {
@@ -519,7 +641,8 @@ export class NominaService {
   const contratos = this.listContratos({ empleado_id: emp.id });
   const asignaciones_licencia = this.listAsignacionesLicencia({ empleado_id: emp.id });
   const entradas_trabajo = this.listEntradasTrabajo({ empleado_id: emp.id });
-  return { empleado: emp, licencias, recibos, contratos, asignaciones_licencia, entradas_trabajo };
+  const comunicaciones = comunicacionRepo.query().where('empleado_id', emp.id).orderBy('id', 'DESC').all();
+  return { empleado: emp, licencias, recibos, contratos, asignaciones_licencia, entradas_trabajo, comunicaciones };
 }
 
   listLicencias({ empleado_id, periodo, tipo, estado } = {}) {
@@ -1399,13 +1522,47 @@ export class NominaService {
       let lineasFinales = [];
       let diasCalcFinal = null;
       if (payload.tipo_liquidacion === 'Liquidación Final') {
+        const empCfgFinal = (() => { try { return getEmpresaConfig() || {}; } catch { return {}; } })();
+        const mejorRemAuto = (() => {
+          if (b.mejor_remuneracion) return Number(b.mejor_remuneracion);
+          try {
+            const filas = reciboRepo.query('r')
+              .select('r.total_remunerativo', 'l.periodo AS periodo')
+              .innerJoin('liquidaciones_sueldos', 'l', 'l.id', 'r.liquidacion_id')
+              .where('r.empleado_id', emp.id)
+              .where('l.estado', ESTADOS_NOMINA.CONFIRMADA)
+              .orderBy('l.periodo', 'DESC')
+              .limit(6)
+              .all();
+            const mejor = filas.reduce((mx, f) => Math.max(mx, Number(f.total_remunerativo || 0)), 0);
+            return mejor > 0 ? mejor : undefined;
+          } catch { return undefined; }
+        })();
+        const vacGozadasAuto = b.dias_vacaciones_gozadas !== undefined && b.dias_vacaciones_gozadas !== null && b.dias_vacaciones_gozadas !== ''
+          ? Number(b.dias_vacaciones_gozadas) || 0
+          : (() => {
+              try {
+                const anioEgreso = String(payload.fecha_egreso || `${periodo}-28`).slice(0, 4);
+                return licenciaRepo.query()
+                  .where('empleado_id', emp.id)
+                  .where('tipo', 'Vacaciones')
+                  .where('estado', 'Aprobada')
+                  .all()
+                  .filter(l => String(l.fecha_desde || '').slice(0, 4) === anioEgreso)
+                  .reduce((s2, l) => s2 + Number(l.dias || 0), 0);
+              } catch { return 0; }
+            })();
         const lf = calcularLiquidacionFinal({
           sueldoBasico: basicoCalculoFinal(emp, b),
-          mejorRemuneracion: b.mejor_remuneracion || undefined,
+          mejorRemuneracion: mejorRemAuto,
           fechaIngreso: emp.fecha_ingreso || '',
           fechaEgreso: payload.fecha_egreso || `${periodo}-28`,
           motivoEgreso: payload.motivo_egreso || 'renuncia',
-          diasVacacionesGozadas: b.dias_vacaciones_gozadas || 0,
+          diasVacacionesGozadas: vacGozadasAuto,
+          diasVacacionesAnteriores: Number(b.dias_vacaciones_anteriores) || 0,
+          preavisoTrabajado: b.preaviso_trabajado === true || b.preaviso_trabajado === 1 || b.preaviso_trabajado === '1',
+          topeIndemnizatorio: empCfgFinal.rrhh_tope_indemnizatorio ?? null,
+          aplicarVizzoti: Number(empCfgFinal.rrhh_aplicar_vizzoti) === 1,
         });
         diasCalcFinal = lf.dias_trabajados_mes;
         const lineaHaber = (descripcion, monto) => ({ descripcion, cantidad: 1, importe_haber: Number(monto || 0), importe_descuento: 0 });
@@ -1415,6 +1572,9 @@ export class NominaService {
         if (lf.indemnizacion_antiguedad > 0) lineasFinales.push(lineaHaber('Indemnización por antigüedad (art. 245)', lf.indemnizacion_antiguedad));
         if (lf.preaviso > 0) lineasFinales.push(lineaHaber('Preaviso', lf.preaviso));
         if (lf.sac_sobre_preaviso > 0) lineasFinales.push(lineaHaber('SAC sobre preaviso', lf.sac_sobre_preaviso));
+        if (lf.integracion_mes_despido > 0) lineasFinales.push(lineaHaber('Integración mes de despido', lf.integracion_mes_despido));
+        if (lf.sac_sobre_integracion > 0) lineasFinales.push(lineaHaber('SAC sobre integración mes de despido', lf.sac_sobre_integracion));
+        // Las vacaciones de años anteriores ya van dentro de vacaciones_no_gozadas (mismo cálculo).
       }
       const manualLineas = [...autoNovedades, ...(nov?.novedades || []), ...lineasAnticipo, ...lineasFinales];
 
@@ -1805,8 +1965,12 @@ export class NominaService {
       this.liquidacionRepo.update(id, { estado: ESTADOS_NOMINA.CONFIRMADA }, user);
       if (det.liquidacion.tipo_liquidacion === 'Liquidación Final') {
         const fechaBaja = String(det.liquidacion.fecha_egreso || det.liquidacion.fecha || '').slice(0, 10);
+        const motivoBaja = String(det.liquidacion.motivo_egreso || 'renuncia').trim() || 'renuncia';
         for (const rec of det.recibos) {
-          this.empleadoRepo.update(rec.empleado_id, { activo: 0, fecha_egreso: fechaBaja }, user);
+          this.empleadoRepo.update(rec.empleado_id, {
+            activo: 0, fecha_egreso: fechaBaja, fecha_baja: fechaBaja,
+            motivo_baja: motivoBaja, baja_por_liquidacion_id: Number(id),
+          }, user);
         }
       }
       this.congelarSnapshotLiquidacion(id);
@@ -1832,6 +1996,12 @@ export class NominaService {
       });
       this.liquidacionRepo.update(id, { estado: ESTADOS_NOMINA.ANULADA }, user);
       this._revertirAnticiposDeLiquidacion(id);
+      if (det.liquidacion.tipo_liquidacion === 'Liquidación Final') {
+        const afectados = this.empleadoRepo.query().where('baja_por_liquidacion_id', Number(id)).all();
+        for (const empBaja of afectados) {
+          this.empleadoRepo.update(empBaja.id, { activo: 1, fecha_baja: '', motivo_baja: '', baja_por_liquidacion_id: null }, user);
+        }
+      }
       return true;
     });
   }
@@ -2266,6 +2436,13 @@ export const listEmpleados = (...args) => defaultNominaService.listEmpleados(...
 export const createEmpleado = (...args) => defaultNominaService.createEmpleado(...args);
 export const updateEmpleado = (...args) => defaultNominaService.updateEmpleado(...args);
 export const deleteEmpleado = (...args) => defaultNominaService.deleteEmpleado(...args);
+export const darDeBajaEmpleado = (...args) => defaultNominaService.darDeBajaEmpleado(...args);
+export const reactivarEmpleado = (...args) => defaultNominaService.reactivarEmpleado(...args);
+export const listComunicacionesEmpleado = (...args) => defaultNominaService.listComunicacionesEmpleado(...args);
+export const createComunicacionEmpleado = (...args) => defaultNominaService.createComunicacionEmpleado(...args);
+export const updateComunicacionEmpleado = (...args) => defaultNominaService.updateComunicacionEmpleado(...args);
+export const deleteComunicacionEmpleado = (...args) => defaultNominaService.deleteComunicacionEmpleado(...args);
+export const completarChecklistEgreso = (...args) => defaultNominaService.completarChecklistEgreso(...args);
 export const getEmpleadoDetalle = (...args) => defaultNominaService.getEmpleadoDetalle(...args);
 export const listLicencias = (...args) => defaultNominaService.listLicencias(...args);
 export const createLicencia = (...args) => defaultNominaService.createLicencia(...args);

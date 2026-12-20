@@ -10,6 +10,12 @@ export const RRHH_MODELS = {
       apellido: { type: 'TEXT', default: '' },
       fecha_ingreso: { type: 'TEXT', default: '' },
       fecha_egreso: { type: 'TEXT', default: '' },
+      fecha_baja: { type: 'TEXT', default: '' },
+      motivo_baja: { type: 'TEXT', default: '' },
+      baja_por_liquidacion_id: { type: 'INTEGER', references: 'liquidaciones_sueldos(id)', onDelete: 'SET NULL' },
+      fecha_baja_arca: { type: 'TEXT', default: '' },
+      constancia_baja_arca: { type: 'TEXT', default: '' },
+      art80_entregado_en: { type: 'TEXT', default: '' },
       examen_medico_vto: { type: 'TEXT', default: '' },
       vencimiento_contrato: { type: 'TEXT', default: '' },
       modalidad_contrato_afip: { type: 'TEXT', notNull: true, default: '008' },
@@ -442,6 +448,39 @@ export const RRHH_MODELS = {
     },
     indexes: [
       { name: 'idx_rrhh_postulantes_vacante', columns: ['empresa_id', 'vacante_id', 'etapa'] },
+    ],
+  },
+
+  empleado_comunicaciones: {
+    table: 'empleado_comunicaciones',
+    audit: true,
+    defaultOrder: 'id DESC',
+    fields: {
+      empresa_id: { type: 'INTEGER', notNull: true, default: 1, references: 'empresas(id)', onDelete: 'RESTRICT' },
+      empleado_id: { type: 'INTEGER', notNull: true, required: true, references: 'empleados(id)', onDelete: 'CASCADE' },
+      tipo: {
+        type: 'TEXT', notNull: true, required: true,
+        enum: ['telegrama_renuncia', 'cd_despido', 'cd_preaviso', 'cd_intimacion', 'apercibimiento', 'otro'],
+      },
+      direccion: {
+        type: 'TEXT', notNull: true, default: 'recibido',
+        enum: ['recibido', 'enviado'],
+      },
+      numero_pieza: { type: 'TEXT', default: '' },
+      proveedor_postal: {
+        type: 'TEXT', notNull: true, default: 'correo_argentino',
+        enum: ['correo_argentino', 'andreani', 'oca', 'otro'],
+      },
+      fecha_envio: { type: 'TEXT', default: '' },
+      fecha_recepcion: { type: 'TEXT', default: '' },
+      fecha_efecto: { type: 'TEXT', default: '' },
+      resumen: { type: 'TEXT', default: '' },
+      adjunto_nombre: { type: 'TEXT', default: '' },
+      adjunto_path: { type: 'TEXT', default: '' },
+      creado_en: { type: 'TEXT', default: '' },
+    },
+    indexes: [
+      { name: 'idx_emp_comunicaciones_emp', columns: ['empresa_id', 'empleado_id', 'tipo'] },
     ],
   },
 };

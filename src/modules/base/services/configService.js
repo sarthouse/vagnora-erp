@@ -165,6 +165,8 @@ function buildEmpresaPayload(b, cur = {}) {
     alerta_backup_horas: b.alerta_backup_horas !== undefined ? Math.max(1, Math.trunc(Number(b.alerta_backup_horas) || 36)) : (cur.alerta_backup_horas ?? 36),
     alerta_mail_errores: b.alerta_mail_errores !== undefined ? Math.max(0, Math.trunc(Number(b.alerta_mail_errores) || 0)) : (cur.alerta_mail_errores ?? 5),
     alerta_wal_mb: b.alerta_wal_mb !== undefined ? Math.max(0, Number(b.alerta_wal_mb) || 0) : (cur.alerta_wal_mb ?? 50),
+    rrhh_tope_indemnizatorio: b.rrhh_tope_indemnizatorio !== undefined ? ((b.rrhh_tope_indemnizatorio === null || b.rrhh_tope_indemnizatorio === '') ? null : Math.max(0, Number(b.rrhh_tope_indemnizatorio) || 0)) : (cur.rrhh_tope_indemnizatorio ?? null),
+    rrhh_aplicar_vizzoti: b.rrhh_aplicar_vizzoti !== undefined ? (b.rrhh_aplicar_vizzoti ? 1 : 0) : (Number(cur.rrhh_aplicar_vizzoti) === 1 ? 1 : 0),
     formato_decimales_monto: b.formato_decimales_monto !== undefined ? Math.max(0, Math.min(4, Math.floor(Number(b.formato_decimales_monto) || 0))) : (cur.formato_decimales_monto ?? 2),
     formato_decimales_cantidad: b.formato_decimales_cantidad !== undefined ? Math.max(0, Math.min(4, Math.floor(Number(b.formato_decimales_cantidad) || 0))) : (cur.formato_decimales_cantidad ?? 3),
     formato_decimales_porcentaje: b.formato_decimales_porcentaje !== undefined ? Math.max(0, Math.min(2, Math.floor(Number(b.formato_decimales_porcentaje) || 0))) : (cur.formato_decimales_porcentaje ?? 1),

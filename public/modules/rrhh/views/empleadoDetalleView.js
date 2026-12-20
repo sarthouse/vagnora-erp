@@ -11,7 +11,7 @@ import {
   parseMontoAr,
   sincronizarFechasLicencia,
 } from '../../../lib/ssotConstants.js';
-import { esc, fmtMoney, fmtDate, renderActionBtn, mountAvatarUploader } from '../../../lib/format.js';
+import { esc, fmtMoney, fmtDate, renderActionBtn, mountAvatarUploader, linkSeguimientoEnvio, estadoBadge } from '../../../lib/format.js';
 import { EMPLEADO_FIELD_LABELS } from '../empleadoFields.js';
 import { openPdfFromGetEndpoint } from '../../../lib/printClient.js';
 import { navigate } from '../../../router.js';
@@ -58,7 +58,7 @@ export async function renderEmpleadoDetalleView(params = {}) {
       situacion_revista_afip: '01', condicion_afip: '01', actividad_afip: '049', obra_social_codigo: '104309',
       observaciones: '', notas: '', activo: 1, contacto_id: null, imagen_url: '', custom_fields: {},
     } : det.empleado;
-    const { licencias = [], recibos = [], contratos = [] } = esAlta ? {} : det;
+    const { licencias = [], recibos = [], contratos = [], comunicaciones = [] } = esAlta ? {} : det;
     const modoDiasEmp = (conveniosCct || []).find(c => Number(c.id) === Number(emp.convenio_cct_id))?.modo_dias_licencia || '';
     const corridosEmp = modoDiasEmp === 'corridos' ? true : (modoDiasEmp === 'habiles' ? false : undefined);
     const nombreCompleto = `${emp.apellido || ''} ${emp.nombre || ''}`.trim();
@@ -125,7 +125,7 @@ export async function renderEmpleadoDetalleView(params = {}) {
       subtitle: esAlta
         ? 'Completá los datos del legajo. Podés elegir un contacto existente para precargar nombre y CUIL; si no, su ficha persona se crea al guardar.'
         : `${emp.puesto || categoriaEmpNombre || 'Empleado'} · ${emp.sector} · CUIL: ${emp.cuil || 'Sin informar'} · Básico: ${fmtMoney(emp.sueldo_basico || 0)}`,
-      badge: esAlta ? undefined : `<span class="badge ${Number(emp.activo) !== 0 ? 'badge-ok' : 'badge-muted'}">${Number(emp.activo) !== 0 ? 'Activo' : 'Inactivo'}</span>`,
+      badge: esAlta ? undefined : `<span class="badge ${Number(emp.activo) !== 0 ? 'badge-ok' : 'badge-muted'}">${Number(emp.activo) !== 0 ? 'Activo' : 'Inactivo'}</span>${emp.fecha_baja ? ` <span class="badge badge-warn">Baja ${esc(emp.fecha_baja)}${emp.motivo_baja ? ` · ${esc(emp.motivo_baja)}` : ''}</span>` : ''}`,
       statusbar: {
         actions: esAlta ? [
           { label: 'Crear Empleado', primary: true, onClick: () => root.querySelector('#form-emp-detalle')?.requestSubmit() },
@@ -272,6 +272,8 @@ export async function renderEmpleadoDetalleView(params = {}) {
           <div id="emp-custom-fields-host" class="mt-sm"></div>
           <div class="ve-doc-sheet-actions">
             <button type="submit" class="btn btn-primary">${esAlta ? 'Crear Empleado' : 'Guardar Cambios del Legajo'}</button>
+            ${!esAlta && Number(emp.activo) !== 0 ? '<button type="button" class="btn btn-danger" id="btn-emp-baja">Dar de baja</button>' : ''}
+            ${!esAlta && Number(emp.activo) === 0 ? '<button type="button" class="btn btn-secondary" id="btn-emp-reactivar">Reactivar</button>' : ''}
           </div>
         </form>
       `,
@@ -306,6 +308,34 @@ export async function renderEmpleadoDetalleView(params = {}) {
             `,
           },
           {
+            id: 'comunicaciones',
+            label: 'Comunicaciones / Telegramas',
+            badge: comunicaciones.length,
+            html: `
+              <div class="card mb-md">
+                <div class="card-header"><div><h2>Checklist de egreso</h2><span class="muted text-sm">Baja ARCA, pago de la liquidación final y certificado Art. 80 (30 días corridos desde la baja).</span></div></div>
+                <div class="card-body">
+                  <div class="form-grid">
+                    <label><span>Fecha de baja ARCA</span><input type="date" id="chk-fecha-arca" value="${esc(emp.fecha_baja_arca || '')}" /></label>
+                    <label><span>Nro. de constancia de baja ARCA</span><input type="text" id="chk-constancia" value="${esc(emp.constancia_baja_arca || '')}" /></label>
+                    <label><span>Certificado Art. 80 entregado el</span><input type="date" id="chk-art80" value="${esc(emp.art80_entregado_en || '')}" /></label>
+                  </div>
+                  <div class="actions mt-md">
+                    <button type="button" class="btn btn-primary btn-sm" id="btn-emp-checklist">Guardar checklist</button>
+                    ${emp.fecha_baja ? `<span class="badge badge-warn">Baja ${esc(emp.fecha_baja)}${emp.motivo_baja ? ` · ${esc(emp.motivo_baja)}` : ''}</span>` : '<span class="badge badge-muted">Sin baja registrada</span>'}
+                  </div>
+                </div>
+              </div>
+              <div class="card">
+                <div class="card-header">
+                  <div><h2>Telegramas y cartas documento</h2><span class="muted text-sm">Respaldo de renuncias, despidos, preavisos e intimaciones con seguimiento postal.</span></div>
+                  <button type="button" class="btn btn-sm btn-primary" id="btn-emp-new-comunicacion">+ Nueva comunicación</button>
+                </div>
+                <div id="emp-comunicaciones-table"></div>
+              </div>
+            `,
+          },
+          {
             id: 'contratos',
             label: 'Contratos Laborales',
             badge: contratos.length,
@@ -331,6 +361,92 @@ export async function renderEmpleadoDetalleView(params = {}) {
         record: emp,
       },
       onAfterMount: () => {
+        const dibujarComunicaciones = () => {
+          renderDataTable(root.querySelector('#emp-comunicaciones-table'), {
+            rows: comunicaciones,
+            emptyText: 'Sin comunicaciones registradas.',
+            columns: [
+              { label: 'Tipo', render: (c) => esc(c.tipo || '—') },
+              { label: 'Dirección', render: (c) => estadoBadge(c.direccion) },
+              { label: 'Pieza / Tracking', render: (c) => {
+                const seg = linkSeguimientoEnvio({ codigo_seguimiento: c.numero_pieza, proveedor_envio: c.proveedor_postal });
+                return seg.url ? `<a href="${esc(seg.url)}" target="_blank" rel="noopener">${esc(c.numero_pieza)}</a>` : esc(c.numero_pieza || '—');
+              } },
+              { label: 'Envío', render: (c) => (c.fecha_envio ? fmtDate(c.fecha_envio) : '-') },
+              { label: 'Recepción', render: (c) => (c.fecha_recepcion ? fmtDate(c.fecha_recepcion) : '-') },
+              { label: 'Efecto', render: (c) => (c.fecha_efecto ? fmtDate(c.fecha_efecto) : '-') },
+              { label: 'Resumen', render: (c) => esc(c.resumen || c.adjunto_nombre || '—') },
+              {
+                label: '', align: 'right',
+                render: (c) => c.tipo === 'telegrama_renuncia' && c.direccion === 'recibido'
+                  ? `<button type="button" class="btn btn-sm" data-como-baja="${c.id}">Usar como fecha de baja</button>` : '',
+              },
+            ],
+          });
+          root.querySelectorAll('[data-como-baja]').forEach(btn => btn.addEventListener('click', async () => {
+            const c = (comunicaciones || []).find(x => String(x.id) === btn.dataset.comoBaja);
+            const fecha = c?.fecha_recepcion || c?.fecha_efecto || c?.fecha_envio || '';
+            if (!fecha) { toast('La comunicación no tiene fecha para usar como baja.', true); return; }
+            try {
+              await api(`/api/nomina/empleados/${emp.id}/baja`, { method: 'POST', body: { fecha_baja: fecha, motivo_baja: 'renuncia' } });
+              toast('Baja registrada desde el telegrama de renuncia');
+              await draw();
+            } catch (err) { toast(err.message, true); }
+          }));
+        };
+        dibujarComunicaciones();
+        root.querySelector('#btn-emp-checklist')?.addEventListener('click', async () => {
+          try {
+            await api(`/api/nomina/empleados/${emp.id}/checklist-egreso`, {
+              method: 'POST',
+              body: {
+                fecha_baja_arca: root.querySelector('#chk-fecha-arca')?.value || '',
+                constancia_baja_arca: root.querySelector('#chk-constancia')?.value || '',
+                art80_entregado_en: root.querySelector('#chk-art80')?.value || '',
+              },
+            });
+            toast('Checklist de egreso actualizado');
+            await draw();
+          } catch (err) { toast(err.message, true); }
+        });
+        root.querySelector('#btn-emp-new-comunicacion')?.addEventListener('click', async () => {
+          const vals = await showFormModal({
+            title: 'Nueva comunicación',
+            submitText: 'Guardar comunicación',
+            fields: [
+              { name: 'tipo', label: 'Tipo', type: 'select', required: true, value: 'telegrama_renuncia', options: [
+                { value: 'telegrama_renuncia', label: 'Telegrama de renuncia' },
+                { value: 'cd_despido', label: 'Carta documento de despido' },
+                { value: 'cd_preaviso', label: 'Carta documento de preaviso' },
+                { value: 'cd_intimacion', label: 'Carta documento de intimación' },
+                { value: 'apercibimiento', label: 'Apercibimiento' },
+                { value: 'otro', label: 'Otro' },
+              ] },
+              { name: 'direccion', label: 'Dirección', type: 'select', value: 'recibido', options: [
+                { value: 'recibido', label: 'Recibido' },
+                { value: 'enviado', label: 'Enviado' },
+              ] },
+              { name: 'numero_pieza', label: 'Nro. de pieza postal' },
+              { name: 'proveedor_postal', label: 'Proveedor postal', type: 'select', value: 'correo_argentino', options: [
+                { value: 'correo_argentino', label: 'Correo Argentino' },
+                { value: 'andreani', label: 'Andreani' },
+                { value: 'oca', label: 'OCA' },
+                { value: 'otro', label: 'Otro' },
+              ] },
+              { name: 'fecha_envio', label: 'Fecha de envío', type: 'date' },
+              { name: 'fecha_recepcion', label: 'Fecha de recepción', type: 'date' },
+              { name: 'fecha_efecto', label: 'Fecha de efecto', type: 'date' },
+              { name: 'resumen', label: 'Resumen', type: 'textarea', full: true },
+              { name: 'adjunto_nombre', label: 'Adjunto (nombre del archivo escaneado)', full: true },
+            ],
+          });
+          if (!vals) return;
+          try {
+            await api(`/api/nomina/empleados/${emp.id}/comunicaciones`, { method: 'POST', body: vals });
+            toast('Comunicación registrada');
+            await draw();
+          } catch (err) { toast(err.message, true); }
+        });
         renderSpreadsheetTable(root.querySelector('#emp-licencias-sheet'), {
           rows: licencias,
           emptyText: 'Sin vacaciones, ausencias ni licencias registradas.',
@@ -437,6 +553,36 @@ export async function renderEmpleadoDetalleView(params = {}) {
           ],
         });
 
+        root.querySelector('#btn-emp-baja')?.addEventListener('click', async () => {
+          const vals = await showFormModal({
+            title: 'Dar de baja al empleado',
+            submitText: 'Confirmar baja',
+            fields: [
+              { name: 'fecha_baja', label: 'Fecha de baja *', type: 'date', required: true, value: new Date().toISOString().slice(0, 10) },
+              { name: 'motivo_baja', label: 'Motivo', type: 'select', required: true, value: 'renuncia', options: [
+                { value: 'renuncia', label: 'Renuncia' },
+                { value: 'despido_sin_causa', label: 'Despido sin causa' },
+                { value: 'despido_con_causa', label: 'Despido con causa' },
+                { value: 'mutuo_acuerdo', label: 'Mutuo acuerdo' },
+                { value: 'jubilacion', label: 'Jubilación' },
+                { value: 'fallecimiento', label: 'Fallecimiento' },
+              ] },
+            ],
+          });
+          if (!vals) return;
+          try {
+            await api(`/api/nomina/empleados/${emp.id}/baja`, { method: 'POST', body: vals });
+            toast('Empleado dado de baja');
+            await draw();
+          } catch (err) { toast(err.message, true); }
+        });
+        root.querySelector('#btn-emp-reactivar')?.addEventListener('click', async () => {
+          try {
+            await api(`/api/nomina/empleados/${emp.id}/reactivar`, { method: 'POST', body: {} });
+            toast('Empleado reactivado');
+            await draw();
+          } catch (err) { toast(err.message, true); }
+        });
         root.querySelector('#btn-emp-new-contrato')?.addEventListener('click', () => {
           showFormModal({
             title: `Nuevo Contrato — ${nombreCompleto}`,
