@@ -699,7 +699,7 @@ export async function renderConfigView() {
                     <label>Frecuencia del respaldo<select id="bk-frecuencia" class="input">${opcionesFrec}</select></label>
                     <label>Retención remota (respaldos)<input type="number" id="bk-retencion" class="input" min="1" max="365" value="${esc(cfg.retencion_remota ?? 14)}"></label>
                   </div>
-                  <div class="mt-md">
+                  <div class="actions mt-md">
                     <button type="button" class="btn btn-secondary" id="bk-guardar">Guardar</button>
                     <button type="button" class="btn btn-primary" id="bk-conectar">Conectar Google Drive</button>
                     ${cfg.conectado ? '<button type="button" class="btn" id="bk-desconectar">Desconectar</button>' : ''}
@@ -723,13 +723,13 @@ export async function renderConfigView() {
                     <label>Retención remota (respaldos)<input type="number" id="s3-retencion" class="input" min="1" max="365" value="${esc(cfgS3?.retencion_cantidad ?? 7)}"></label>
                     <label>Cifrar respaldo<input type="checkbox" id="s3-cifrar" ${Number(cfgS3?.cifrar_backup ?? 1) === 1 ? 'checked' : ''}></label>
                   </div>
-                  <div class="mt-md">
+                  <div class="actions mt-md">
                     <button type="button" class="btn btn-secondary" id="s3-guardar">Guardar S3</button>
                     <button type="button" class="btn btn-secondary" id="s3-probar">Probar conexión</button>
                   </div>
                   <p class="muted mt-md">Compatible con AWS S3, Cloudflare R2, Backblaze B2, MinIO y Garage. Las claves se guardan cifradas y nunca se muestran. Con «cifrar respaldo» activo, el ZIP viaja cifrado (AES-256-GCM).</p>
-                  <div class="mt-md"><h3>Salud y umbrales</h3><div id="bk-salud"><p class="muted">Cargando…</p></div></div>
-                  <div class="mt-md"><h3>Historial de respaldos</h3><div id="bk-historial"></div></div>`;
+                  <div class="card-body mt-md"><h3>Salud y umbrales</h3><div id="bk-salud"><p class="muted">Cargando…</p></div></div>
+                  <div class="card-body mt-md"><h3>Historial de respaldos</h3><div id="bk-historial"></div></div>`;
                 const leerConfig = () => ({
                   client_id: host.querySelector('#bk-client-id')?.value || '',
                   client_secret: host.querySelector('#bk-client-secret')?.value || undefined,

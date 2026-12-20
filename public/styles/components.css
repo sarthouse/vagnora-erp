@@ -225,10 +225,26 @@
 .card > pre { margin-inline: 16px; }
 .card > .docs-code { margin-inline: 16px; }
 
-.card > form, .card > .form-grid, .card > .toolbar, .card > .actions, .card > .kpis, .card > .ve-detail-tabs, .card > .ve-toolbar-actions, .card > .bulk-bar, .card > div > .toolbar, .card > div > .form-grid, .card > div > .ve-toolbar-actions, .card > div > .bulk-bar {
+.card > form, .card > .form-grid, .card > .toolbar, .card > .actions, .card > .kpis, .card > .ve-detail-tabs, .card > .ve-toolbar-actions, .card > .bulk-bar, .card > div > .toolbar, .card > div > .form-grid, .card > div > .ve-toolbar-actions, .card > div > .bulk-bar, .card > div > .actions, .card > div > form, .card > div > .kpis {
   padding: 14px 16px;
   margin-bottom: 0;
 }
+
+/* Mismo respiro cuando el contenido vive en un div intermedio de la tarjeta
+   (solapas de configuracion con host propio): textos y titulos nunca pegados al borde. */
+.card > div > p {
+  margin: 0;
+  padding: 10px 16px 12px;
+}
+.card > div > h2, .card > div > h3, .card > div > h4 {
+  margin: 0;
+  padding: 14px 16px 6px;
+  color: var(--text-primary);
+  font-weight: var(--fw-semibold);
+}
+.card > div > h2 { font-size: var(--fs-lg); padding-top: 16px; }
+.card > div > h3, .card > div > h4 { font-size: var(--fs-md); }
+.card > div > h2 + p, .card > div > h3 + p, .card > div > h4 + p { padding-top: 0; }
 
 .ve-toolbar-actions {
   display: flex;

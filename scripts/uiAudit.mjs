@@ -5,7 +5,9 @@
  * Escanea public/ y reporta por archivo: colores hardcodeados fuera de
  * tokens.css, z-index literales, !important, border-radius en px,
  * estilos inline en JS y clases sx-* emitidas sin definir en CSS.
- * Ademas: contraste calculado de tokens en modo oscuro (valor efectivo
+ * Ademas: padding en tarjetas (selectores de respiro presentes en CSS y
+ * antipatron de wrappers mt-md con botones o titulos sin padding lateral),
+ * contraste calculado de tokens en modo oscuro (valor efectivo
  * tras resolver var() contra el bloque [data-theme="dark"]) y deteccion
  * de filtros apilados (label+control de ancho completo en bloque simple,
  * patron que rompe la fila de filtros de las listas).
@@ -233,6 +235,44 @@ function auditarFiltrosApilados() {
 const conflictoContraste = auditarContrasteOscuro();
 const filtrosApilados = auditarFiltrosApilados();
 
+
+// ---- Padding en tarjetas: ningun texto, input o boton pegado al borde ----
+// La tarjeta no tiene padding propio: el respiro lo dan reglas sobre sus
+// hijos. Esta seccion verifica que la red de seguridad CSS exista para
+// hijos directos y para contenido dentro de un div intermedio, y marca el
+// antipatron de wrappers con solo margen superior (mt-md) que contienen
+// botones o titulos directos sin padding lateral propio.
+const SELECTORES_PADDING_TARJETA = [
+  '.card > p', '.card > h2', '.card > h3',
+  '.card > form', '.card > .form-grid', '.card > .actions', '.card > .toolbar',
+  '.card > div > p', '.card > div > h2', '.card > div > h3',
+  '.card > div > form', '.card > div > .form-grid', '.card > div > .actions', '.card > div > .toolbar',
+  '.card-body',
+];
+
+function auditarPaddingTarjetas() {
+  const cssComp = cssFiles.find((f) => f.endsWith('components.css'));
+  const textoCss = cssComp ? fs.readFileSync(cssComp, 'utf8') : '';
+  const faltantesCss = SELECTORES_PADDING_TARJETA.filter((sel) => !textoCss.includes(sel));
+
+  const antipatrones = [];
+  for (const completa of jsFiles) {
+    if (!rel(completa).startsWith('public/modules/')) continue;
+    const texto = fs.readFileSync(completa, 'utf8');
+    for (const m of texto.matchAll(/<div class="mt-md">/g)) {
+      const ventana = texto.slice(m.index, m.index + 400);
+      const previo = texto.slice(Math.max(0, m.index - 300), m.index);
+      if (/card-body|empty-state/.test(previo)) continue;
+      if (/<button|<h3/.test(ventana.slice(0, 160))) {
+        antipatrones.push({ archivo: rel(completa), linea: texto.slice(0, m.index).split('\n').length });
+      }
+    }
+  }
+  return { faltantesCss, antipatrones };
+}
+
+const paddingTarjetas = auditarPaddingTarjetas();
+
 const total = (filas, campo) => filas.reduce((acc, r) => acc + (Array.isArray(r[campo]) ? r[campo].length : r[campo] || 0), 0);
 
 const MOTORES_DETECT = [
@@ -349,10 +389,14 @@ const resumen = {
     justos: conflictoContraste.justos.length,
   },
   filtrosApilados: filtrosApilados.length,
+  paddingTarjetas: {
+    faltantesCss: paddingTarjetas.faltantesCss.length,
+    antipatrones: paddingTarjetas.antipatrones.length,
+  },
 };
 
 if (soloJson) {
-  console.log(JSON.stringify({ resumen, css: reporteCss, js: reporteJs, sxHuerfanas, contrasteOscuro: conflictoContraste, filtrosApilados }, null, 2));
+  console.log(JSON.stringify({ resumen, css: reporteCss, js: reporteJs, sxHuerfanas, contrasteOscuro: conflictoContraste, filtrosApilados, paddingTarjetas }, null, 2));
   process.exit(0);
 }
 
@@ -382,6 +426,10 @@ for (const p of conflictoContraste.paresClave) console.log(`  par ${p.nombre}: $
 console.log('\nFiltros apilados (bloque simple con label+control a ancho completo):');
 if (filtrosApilados.length) for (const h of filtrosApilados) console.log(`  ${h.archivo}:${h.linea}`);
 else console.log('  0 hallazgos (patrón esperado: renderFilterBar / toolbar ve-filterbar)');
+console.log('\nPadding en tarjetas (nada pegado al borde):');
+if (paddingTarjetas.faltantesCss.length) for (const sel of paddingTarjetas.faltantesCss) console.log(`  FALTA CSS ${sel}`);
+if (paddingTarjetas.antipatrones.length) for (const a of paddingTarjetas.antipatrones) console.log(`  wrapper mt-md sin padding lateral: ${a.archivo}:${a.linea}`);
+if (!paddingTarjetas.faltantesCss.length && !paddingTarjetas.antipatrones.length) console.log('  OK red de respiro completa y sin antipatrones mt-md');
 console.log('\nCobertura var(--...) por CSS:');
 for (const r of reporteCss) {
   const cobertura = r.declaraciones ? Math.round((r.varUsages / r.declaraciones) * 100) : 0;
