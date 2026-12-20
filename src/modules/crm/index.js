@@ -3,6 +3,7 @@ export * as crmAnalyticsSvc from './services/crmAnalyticsService.js';
 export * as crmChannelAdapters from './services/crmChannelAdapters.js';
 export * as crmComunicacionesSvc from './services/crmComunicacionesService.js';
 export * as crmPipelineSvc from './services/crmPipelineService.js';
+export { handlePublicMetaWhatsAppWebhookRoutes } from './routes/metaWebhookRoutes.js';
 
 import { handleCrmRoutes } from './routes/crmRoutes.js';
 
