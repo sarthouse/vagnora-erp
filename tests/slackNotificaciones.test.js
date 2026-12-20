@@ -217,3 +217,24 @@ test('Slack plantilla: vacia usa el fallback por defecto y no reescribe lo ya en
     assert.ok(filas[1].texto.startsWith('Cambiada FA-0001-00000043'), filas[1].texto);
   });
 });
+
+test('Slack API: GET /api/sistema/worker-status expone las colas del worker', async () => {
+  await withIsolatedDb(async () => {
+    const req = { method: 'GET', url: '/api/sistema/worker-status', headers: {} };
+    let statusCode = 200;
+    let rawBody = '';
+    const res = {
+      writableEnded: false,
+      headers: {},
+      setHeader(k, v) { this.headers[k] = v; },
+      writeHead(code) { statusCode = code; },
+      end(chunk = '') { rawBody += String(chunk); this.writableEnded = true; },
+    };
+    const handled = await handleSlackRoutes(req, res, '/api/sistema/worker-status', { id: 1, es_admin: true });
+    assert.equal(handled, true);
+    assert.equal(statusCode, 200);
+    const status = JSON.parse(rawBody);
+    assert.ok(status.colas?.notificaciones_salientes, 'cola de Slack presente en el snapshot');
+    assert.ok('mail' in status.colas && 'crm_outbox' in status.colas && 'telegram_polling' in status.colas);
+  });
+});

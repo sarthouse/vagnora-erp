@@ -10,6 +10,7 @@ import { renderIntegracionesView, renderWebhookDetalleView, renderApiKeyDetalleV
 import { renderMailView } from './views/mailView.js';
 import { renderMailPlantillaDetalleView } from './views/mailPlantillaDetalleView.js';
 import { renderMailComposeView } from './views/mailComposeView.js';
+import { renderConfigSlackView } from './views/configSlackView.js';
 import { renderMiPortalView, renderMiDatosView, renderMiTareaView } from './views/miPortalView.js';
 import { renderPortalPublicView } from './views/portalPublicView.js';
 import { registerBaseTours } from './tour.js';
@@ -41,6 +42,7 @@ export function registerBaseFrontend(registry, addRoute) {
   addRoute('/configuracion/correo/plantillas/nueva', () => renderMailPlantillaDetalleView({}), 'sistema.mail');
   addRoute('/configuracion/correo/plantillas/:id', (c, { id }) => renderMailPlantillaDetalleView({ plantillaId: id }), 'sistema.mail');
   addRoute('/configuracion/correo', () => renderMailView(), 'sistema.mail');
+  addRoute('/configuracion/slack', () => renderConfigSlackView(), 'sistema.config');
   addRoute('/portal/:token', (c, { token }) => renderPortalPublicView(c || document.getElementById('app-view'), token));
   addRoute('/mi-portal', () => renderMiPortalView(), 'portal.acceder');
   addRoute('/mi-portal/datos', () => renderMiDatosView(), 'portal.acceder');

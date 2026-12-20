@@ -174,6 +174,7 @@ export const NAV_GROUPS = [
       { href: '/sistema/importacion', label: 'Importación y Exportación', menu: 'Integraciones', perm: 'sistema.config' },
       { href: '/sistema/integraciones', label: 'REST API y Webhooks', menu: 'Integraciones', perm: 'sistema.config' },
       { href: '/sistema/integraciones/docs', label: 'Documentación API', menu: 'Integraciones', perm: 'sistema.config' },
+      { href: '/configuracion/slack', label: 'Slack y notificaciones', menu: 'Integraciones', perm: 'sistema.config' },
       { href: '/bases-datos', label: 'Bases de Datos', menu: 'Administración' },
     ],
   },
