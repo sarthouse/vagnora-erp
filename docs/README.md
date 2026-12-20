@@ -28,5 +28,5 @@ API REST versionada con API Keys por empresa, paginación y webhooks firmados. E
 
 ## Presentaciones y versiones
 
-- [Presentaciones por rubro](PRESENTACIONES.md) — la propuesta para gráficas, calzado, textil, carpintería y servicios.
+- [Vagnora para tu industria](PRESENTACIONES.md) — la propuesta para gráficas, calzado, servicios y estudios.
 - [Resumen de versiones](CAMBIOS.md) — qué trae cada release.

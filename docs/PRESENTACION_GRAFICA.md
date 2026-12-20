@@ -5,43 +5,31 @@ Un sistema de gestión pensado para **fabricar**, listo para las gráficas: pres
 - Repositorio: [github.com/sarthouse/vagnora-erp](https://github.com/sarthouse/vagnora-erp)
 - Demo pública: [vng-erp-production.up.railway.app](https://vng-erp-production.up.railway.app/)
 
-## Qué es Vagnora ERP
+## El trabajo típico
+
+<div class="flow-steps">
+<div class="flow-step"><span class="flow-num">1</span><strong>Cotizar</strong><span>Presupuesto armado desde la receta del trabajo</span></div>
+<span class="flow-arrow" aria-hidden="true">›</span>
+<div class="flow-step"><span class="flow-num">2</span><strong>Pedir</strong><span>Pedido de producción con insumos calculados</span></div>
+<span class="flow-arrow" aria-hidden="true">›</span>
+<div class="flow-step"><span class="flow-num">3</span><strong>Producir</strong><span>Órdenes por etapas, también tercerizadas</span></div>
+<span class="flow-arrow" aria-hidden="true">›</span>
+<div class="flow-step"><span class="flow-num">4</span><strong>Entregar</strong><span>Remitos por operación de stock</span></div>
+<span class="flow-arrow" aria-hidden="true">›</span>
+<div class="flow-step"><span class="flow-num">5</span><strong>Cobrar</strong><span>Caja, bancos, cheques y cuenta corriente</span></div>
+<span class="flow-arrow" aria-hidden="true">›</span>
+<div class="flow-step"><span class="flow-num">6</span><strong>Declarar</strong><span>Facturación ARCA y contabilidad completa</span></div>
+</div>
 
 *El proyecto*
 
 Un sistema integral para PyMEs, en desarrollo activo y en constante mejora, con los datos en poder de la empresa. Todos los módulos comparten la misma información: lo que se carga una vez queda disponible en ventas, stock, producción, tesorería y contabilidad.
 
-<div class="flow-steps">
-</div>
+## El problema
 
-## Pensado para tu red de trabajo
+Cotizar sin la medida adentro, consumir papel «a ojo», no saber cuántos cortes le quedan a un troquel y seguir el trabajo en tres planillas distintas. El problema no es producir: es que el cálculo vive fuera del sistema.
 
-*Despliegue*
-
-El sistema nació para correr adentro de la oficina, con los datos en tu propio servidor. Cómo lo exponés es tu elección:
-
-La demo pública que enlazamos en la portada corre en modo aislado por visitante: sirve para mirar, no guarda tus datos.
-
-<div class="feature-grid">
-<div class="feature-card">
-<h3>Solo en tu oficina</h3>
-Local o red de área local: ningún dato sale de tu red. Es la forma más simple y la que más recomendamos para empezar.
-</div>
-<div class="feature-card">
-<h3>VPN privada</h3>
-WireGuard o Tailscale: acceso remoto para vos y tu equipo sin exponer nada a internet. Cero exposición pública y la misma experiencia que en la oficina.
-</div>
-<div class="feature-card">
-<h3>Dominio público</h3>
-Con dominio propio y HTTPS, para dar acceso amplio o a clientes. Es la opción más visible: requiere los cuidados habituales de cualquier sistema expuesto.
-</div>
-</div>
-
-## Módulos que una gráfica ya puede aprovechar
-
-*Lo que ya existe*
-
-Sin adaptar nada, gran parte del circuito de una imprenta ya está cubierto.
+## Qué resuelve Vagnora
 
 <div class="feature-grid">
 <div class="feature-card">
@@ -68,17 +56,6 @@ Papel, tintas e insumos con tarifa por proveedor, presentaciones de compra y mú
 <h3>Ventas y portal del cliente</h3>
 Facturación electrónica, remitos, cuenta corriente y portal donde el cliente ve sus comprobantes y aprueba presupuestos online.
 </div>
-</div>
-
-## Proyectos y tareas, el seguimiento del trabajo
-
-*Seguimiento*
-
-Cada trabajo puede vivir como proyecto, con su gente y sus vencimientos a la vista:
-
-Y con el portal del cliente, cada parte ve lo suyo: el taller sus tareas, el empleado su legajo y licencias, el cliente sus comprobantes.
-
-<div class="feature-grid">
 <div class="feature-card">
 <h3>Proyectos por cliente</h3>
 Cada trabajo con su responsable y su contacto, hitos con avance y fechas estimadas y reales.
@@ -91,32 +68,6 @@ Diseño, preprensa, impresión y troquelado como tareas encadenadas: ninguna arr
 <h3>Todo junto</h3>
 Calendario unificado, documentos, hojas de cálculo, tableros, archivos y expedientes por trabajo, en un solo lugar.
 </div>
-</div>
-
-## Facturación electrónica, con tus certificados en casa
-
-*Fiscal*
-
-La emisión se autoriza contra ARCA en el momento de facturar, pero todo el material sensible queda en tu servidor:
-
-<div class="feature-grid">
-<div class="feature-card">
-<h3>Certificados siempre locales</h3>
-El certificado y la llave privada de AFIP viven en tu servidor, nunca se suben a ningún servicio intermedio y no salen de tu red.
-</div>
-<div class="feature-card">
-<h3>Sin exposición, sin filtración</h3>
-Trabajando solo en local o por VPN, no hay superficie pública que atacar: la única salida a internet es la consulta puntual de autorización al emitir cada comprobante.
-</div>
-</div>
-
-## Lo que sumamos para tu trabajo: medidas, pliegos y troqueles
-
-*Adaptación*
-
-El sistema ya sabe producir y costear. Para acompañar al rubro gráfico suma estas tres piezas, pensadas con criterio general:
-
-<div class="feature-grid">
 <div class="feature-card">
 <h3>1 · Medidas</h3>
 Ancho y alto de cada pieza en el producto y en la línea del presupuesto y del pedido, para cotizar y producir por medida concreta.
@@ -131,9 +82,9 @@ Cada matriz registrada con sus medidas, su costo, quién la fabricó y su vida �
 </div>
 </div>
 
-## Cómo quedaría un trabajo típico
+Y con el portal del cliente, cada parte ve lo suyo: el taller sus tareas, el empleado su legajo y licencias, el cliente sus comprobantes.
 
-*Flujo completo*
+## Cómo quedaría un trabajo típico
 
 El mismo circuito de siempre, con las medidas adentro desde la cotización:
 
@@ -145,35 +96,22 @@ El mismo circuito de siempre, con las medidas adentro desde la cotización:
 | Tercerizado | Si troquela una imprenta externa, el papel sale con remito a taller y vuelve con control de recepción y merma. |
 | Entrega y cobro | Remito al cliente, factura electrónica y cuenta corriente, todo desde el mismo circuito. |
 
-## Para cualquier rubro argentino, con tu trabajo como primer caso
+## Módulos clave
 
-*Multirrubro*
+- **Despliegue en tu red**: local o LAN para empezar, VPN privada para acceso remoto sin exponer nada, o dominio propio con HTTPS. Detalle en [Producción](PRODUCCION.md).
+- **Facturación con certificados en casa**: el certificado y la llave de AFIP viven en tu servidor y no salen de tu red; la única salida a internet es la autorización al emitir cada comprobante.
+- **MRP**: recetas del trabajo, presupuestos convertibles en pedido y órdenes por etapas con taller externo.
+- **Inventario**: papel e insumos por lote y unidad, con conversión automática entre unidades.
+- **Proyectos**: cada trabajo con su gente, sus vencimientos y sus horas en un solo lugar.
+- **Patrón multirrubro**: las mismas tres piezas se llaman troquel, molde de suela, molde de prenda o plantilla según el rubro — una sola implementación reutilizable que se configura por catálogos.
 
-Las tres piezas no son exclusivas de la gráfica: son el mismo problema con otros nombres en cada rubro.
-
-<div class="feature-grid">
-<div class="feature-card">
-<h3>La misma idea, otros nombres</h3>
-- **Gráfica:** troquel, pliego, imposición.
-- **Calzado:** molde de suela, cuero, pares por cuero.
-- **Textil:** molde de prenda, mesa de corte, piezas por paño.
-- **Carpintería:** plantilla, placa de MDF, piezas por placa.
-</div>
-<div class="feature-card">
-<h3>Qué significa para vos</h3>
-Una sola implementación que se reutiliza: cada rubro se configura con sus catálogos —etapas, formatos, unidades y recursos— sobre la misma base. Lo que se aprende en una gráfica sirve después en cualquier taller que corta desde un formato fijo.
-</div>
-</div>
-
-## Para qué se necesita tu mirada
-
-*Tu experiencia*
+## Tu experiencia
 
 La construcción es técnica, pero el criterio es del rubro. Cuatro respuestas valen más que cualquier especificación:
 
 - **Formatos:** ¿qué pliegos y papeles son los habituales en tu trabajo?
-- **Cotización:** ¿cómo cotizás hoy —por pliego, por millar, por pieza?
-- **Troqueles:** ¿cómo los registrás?, ¿son propios o del cliente?, ¿llevás la cuenta de cortes?
+- **Cotización:** ¿cómo cotizás hoy, por pliego, por millar o por pieza?
+- **Troqueles:** ¿cómo los registrás, son propios o del cliente, llevás la cuenta de cortes?
 - **Desperdicio:** ¿qué merma típica manejás en el corte y cómo la imputás?
 
 Con eso, lo sumamos sobre el sistema que ya está en desarrollo, por fases y validándolo con tu uso real, paso a paso.
@@ -186,4 +124,4 @@ Cotizar con la medida adentro, consumir el papel que el cálculo indica y saber 
 
 - Repositorio: [github.com/sarthouse/vagnora-erp](https://github.com/sarthouse/vagnora-erp)
 - Demo pública: [vng-erp-production.up.railway.app](https://vng-erp-production.up.railway.app/)
-- Ver también: [Servicios y estudios](PRESENTACION_SERVICIOS.md) · [Todas las propuestas](PRESENTACIONES.md)
+- Ver también: [Calzado](PRESENTACION_CALZADO.md) · [Servicios y estudios](PRESENTACION_SERVICIOS.md) · [Todas las propuestas](PRESENTACIONES.md)

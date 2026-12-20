@@ -10,9 +10,12 @@
   - [Recorrido rápido por módulos](MODULOS.md)
 - **API Pública**
   - [Guía para integradores](API_PUBLICA.md)
-- **Presentaciones por rubro**
-  - [Todas las propuestas](PRESENTACIONES.md)
+- **Vagnora para tu industria**
+  - [Todos los rubros](PRESENTACIONES.md)
   - [Gráficas e imprentas](PRESENTACION_GRAFICA.md)
+  - [Calzado](PRESENTACION_CALZADO.md)
   - [Servicios y estudios](PRESENTACION_SERVICIOS.md)
+  - [Textil e indumentaria](PRESENTACION_TEXTIL.md)
+  - [Carpintería y muebles](PRESENTACION_CARPINTERIA.md)
 - **Registro de cambios**
   - [Resumen de versiones](CAMBIOS.md)

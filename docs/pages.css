@@ -108,7 +108,7 @@ body { background: var(--bg); color: var(--text); }
 }
 
 /* Modo oscuro según el sistema operativo (la landing ya es oscura siempre,
-   como el sitio de Indinopy; acá se respeta la preferencia del visitante). */
+   acá se respeta la preferencia del visitante). */
 @media (prefers-color-scheme: dark) {
   body { background: var(--ink); }
   .markdown-section { color: #dbe4ee; }
