@@ -663,6 +663,7 @@ export async function renderConfigView() {
               const desc = host.querySelector('#preset-rubro-desc');
               const syncDesc = () => { const pr = presets.find((x) => x.id === sel.value); desc.textContent = pr ? `${pr.descripcion} Apps recomendadas: ${(pr.apps_recomendadas || []).join(', ')}.` : ''; };
               sel?.addEventListener('change', syncDesc);
+              if (presets.some((pr) => pr.id === 'calzado')) sel.value = 'calzado';
               syncDesc();
               host.querySelector('#preset-rubro-aplicar')?.addEventListener('click', async () => {
                 if (!(await showConfirmModal('¿Aplicar este preset de rubro? Solo se agrega lo que falte.'))) return;
