@@ -5,7 +5,7 @@
   background: var(--doc-paper-bg);
   color: var(--doc-paper-text);
   border: 1px solid var(--border);
-  border-radius: 10px;
+  border-radius: var(--radius-10px);
   padding: 18px 22px;
   margin-bottom: 16px;
 }
@@ -38,7 +38,7 @@
   border: 1px solid var(--border);
   background: var(--bg-muted);
   color: var(--text-emphasis);
-  border-radius: 6px;
+  border-radius: var(--radius-6px);
   padding: 4px 10px;
   font-size: var(--fs-xs);
   font-weight: var(--fw-medium);
@@ -82,7 +82,7 @@
   width: 88px;
   height: 88px;
   flex-shrink: 0;
-  border-radius: 10px;
+  border-radius: var(--radius-10px);
   border: 1px solid var(--border);
   background: var(--bg-muted);
   display: flex;
@@ -149,7 +149,7 @@
   justify-content: center;
   opacity: 0;
   transition: opacity 0.15s ease;
-  z-index: 2;
+  z-index: var(--z-2);
 }
 .ve-avatar-box:hover .ve-avatar-clear {
   opacity: 1;
@@ -263,19 +263,19 @@
 .ve-matrix-table th.ve-matrix-sticky-col, .ve-matrix-table td.ve-matrix-sticky-col {
   position: sticky;
   left: 0;
-  z-index: 3;
+  z-index: var(--z-3);
   background: var(--surface);
   min-width: 250px;
   border-right: 2px solid var(--border);
-}.ve-matrix-table thead th.ve-matrix-sticky-col { z-index: 5; background: var(--surface-alt); }
+}.ve-matrix-table thead th.ve-matrix-sticky-col { z-index: var(--z-5); background: var(--surface-alt); }
 .ve-matrix-table th.ve-matrix-total-col, .ve-matrix-table td.ve-matrix-total-col {
   position: sticky;
   right: 0;
-  z-index: 3;
+  z-index: var(--z-3);
   background: var(--bg-muted);
   font-weight: var(--fw-bold);
   border-left: 2px solid var(--border);
-}.ve-matrix-table thead th.ve-matrix-total-col { z-index: 5; background: var(--border-light); }
+}.ve-matrix-table thead th.ve-matrix-total-col { z-index: var(--z-5); background: var(--border-light); }
 .ve-matrix-col-head {
   display: flex;
   flex-direction: column;
@@ -335,7 +335,7 @@
 .ve-matrix-caret {
   display: inline-block;
   width: 12px;
-  color: var(--accent);
+  color: var(--accent-text);
 }
 .ve-val-pos { color: var(--success); }
 .ve-val-neg { color: var(--danger); }.ve-matrix-cell-clickable { cursor: pointer; transition: background 0.12s; }
@@ -366,7 +366,7 @@
   align-items: center;
   gap: 4px;
   padding: 2px 8px;
-  border-radius: 999px;
+  border-radius: var(--radius-pill);
   background: var(--accent-bg);
   border: 1px solid var(--accent-border);
   color: var(--accent-hover);
@@ -403,7 +403,7 @@
 
 /* ── Hoja Documental Vagnora — Links, Tags & Stock Indicator ── */
 .ve-m2o-link {
-  color: var(--accent);
+  color: var(--accent-text);
   font-weight: var(--fw-semibold);
   text-decoration: none;
 }
@@ -418,7 +418,7 @@
   display: inline-flex;
   align-items: center;
   padding: 1px 8px;
-  border-radius: 999px;
+  border-radius: var(--radius-pill);
   background: var(--accent-bg);
   border: 1px solid var(--accent-border);
   color: var(--accent-hover);
@@ -478,7 +478,7 @@
   gap: 6px;
 }
 .ve-detail-tab.active {
-  color: var(--accent);
+  color: var(--accent-text);
   border-bottom-color: var(--accent);
   font-weight: var(--fw-semibold);
 }
@@ -503,7 +503,7 @@
 .ve-tab-badge {
   font-size: 0.72rem;
   padding: 1px 6px;
-  border-radius: 999px;
+  border-radius: var(--radius-pill);
   background: var(--tab-badge-bg);
 }
 .ve-detail-tab-panel { display: none; }
@@ -536,7 +536,7 @@
   display: inline-block;
   width: 11px;
   height: 11px;
-  border-radius: 3px;
+  border-radius: var(--radius-3px);
 }
 .ve-chart-legend-end { justify-content: flex-end; }
 .ve-sw-1 { background: var(--chart-1); }
@@ -571,7 +571,7 @@
   height: 24px;
   padding: 0;
   border: 1px solid transparent;
-  border-radius: 4px;
+  border-radius: var(--radius-sm);
   background: transparent;
   color: var(--text-secondary);
   cursor: pointer;
@@ -589,10 +589,10 @@
   overflow-y: auto;
   background: var(--surface);
   border: 1px solid var(--border);
-  border-radius: 8px;
+  border-radius: var(--radius-md);
   box-shadow: var(--shadow-menu);
   padding: 6px;
-  z-index: 1200;
+  z-index: var(--z-1200);
   display: flex;
   flex-direction: column;
   gap: 2px;
@@ -613,7 +613,7 @@
   align-items: center;
   gap: 8px;
   padding: 6px 8px;
-  border-radius: 6px;
+  border-radius: var(--radius-6px);
   font-size: 12.5px;
   color: var(--text-primary);
   cursor: pointer;
@@ -645,7 +645,7 @@
   height: 100%;
   cursor: col-resize;
   user-select: none;
-  z-index: 2;
+  z-index: var(--z-2);
 }
 .ve-col-resizer::after {
   content: '';
@@ -654,7 +654,7 @@
   right: 2px;
   width: 2px;
   height: 56%;
-  border-radius: 1px;
+  border-radius: var(--radius-1px);
   background: transparent;
   transition: background-color 0.12s;
 }
@@ -808,6 +808,6 @@ tr.ve-row-drop-after {
   line-height: 1;
 }
 .password-toggle-btn:hover { color: var(--text-primary); }
-.password-toggle-btn:focus-visible { outline: 2px solid var(--danger); outline-offset: 2px; border-radius: 4px; }
+.password-toggle-btn:focus-visible { outline: 2px solid var(--danger); outline-offset: 2px; border-radius: var(--radius-sm); }
 .ve-sw-danger { background: var(--danger); }
 .ve-sw-proy { opacity: 0.55; }

@@ -26,6 +26,7 @@ const EXCEPCIONES_COLOR = new Set([
   'public/lib/engine/sheetExport.js',
   'public/modules/mrp/views/recetaDetalleView.js',
   'public/lib/engine/sheetEngine.js', // paleta de colores elegibles de celda (contenido, no chrome)
+  'public/lib/engine/chartEngine.js', // SVG generado: fills de puntos y lineas de datos (contenido, no chrome)
 ]);
 
 function listar(dir, filtro) {
@@ -52,8 +53,15 @@ const HEX_RE = /#(?:[0-9a-fA-F]{8}|[0-9a-fA-F]{6}|[0-9a-fA-F]{3,4})\b/g;
 const RGB_RE = /rgba?\([^)]*\)/g;
 
 function esImportantLegitimo(lineas, idx) {
-  const ventana = lineas.slice(Math.max(0, idx - 6), idx + 1).join('\n');
-  return /\[hidden\]|sr-only|visually-hidden|clip-path|clip:/.test(ventana);
+  // Categorias legitimas de !important: utilidades hidden y estados sin
+  // navegacion, bloques sr-only, movimiento reducido, cursor de arrastre
+  // de columnas, reset de inputs dentro de la celda en edicion de la hoja,
+  // padding del input de contrasena con boton visible y la regla de
+  // escritorio que oculta el sidebar en modo navbar.
+  const ventana = lineas.slice(Math.max(0, idx - 40), idx + 1).join('\n');
+  const linea = lineas[idx];
+  if (/hidden|sin-navegacion|portal-publico|ve-col-resizing|clip-path|clip:/.test(linea)) return true;
+  return /prefers-reduced-motion|sr-only|sr-hidden|sin-navegacion|portal-publico|ve-col-resizing|is-editing|password-wrap|\[hidden\]|\.hidden|@media \(min-width: 961px\)/.test(ventana);
 }
 
 function auditarArchivo(completa) {

@@ -25,14 +25,14 @@
 }
 
 @media (max-width: 960px) {
-  #btn-toggle-sidebar { display: inline-flex !important; }
+  #btn-toggle-sidebar { display: inline-flex; }
 
   .sidebar {
     position: fixed;
     top: 0;
     left: 0;
     bottom: 0;
-    z-index: 70;
+    z-index: var(--z-70);
     transform: translateX(-100%);
     width: 250px;
     box-shadow: 8px 0 24px var(--backdrop-light);
@@ -45,7 +45,7 @@
     position: fixed;
     inset: 0;
     background: var(--backdrop-dark);
-    z-index: 65;
+    z-index: var(--z-65);
   }
 
   .pos-layout { grid-template-columns: 1fr; height: auto; min-height: 0; }
@@ -267,7 +267,7 @@
 
   .card {
     padding: 12px;
-    border-radius: 10px;
+    border-radius: var(--radius-10px);
   }
 
   .card-header,

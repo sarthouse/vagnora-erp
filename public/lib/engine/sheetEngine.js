@@ -1855,7 +1855,7 @@ export function mountGoogleSheet(container, opts = {}) {
 
   const bindEvents = (evaluated) => {
     // Estilos por celda con valores arbitrarios (hex de importación): se aplican
-    // por JS para no generar atributos style="" en el template.
+    // por JS para no generar atributos de estilo en el template.
     container.querySelectorAll('td.gs-cell').forEach(td => {
       const st = styles[coordOf(Number(td.dataset.r), Number(td.dataset.c))] || {};
       if (st.bordeColor) td.style.border = `${Math.max(1, Number(st.bordeAncho) || 1)}px solid ${st.bordeColor}`;

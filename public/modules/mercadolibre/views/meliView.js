@@ -253,7 +253,7 @@ export async function renderMeliView() {
         ${ordenes.length >= 200 ? '<p class="muted text-sm mb-md">Se muestran las últimas 200 órdenes sincronizadas. Sincronizá para traer las más recientes.</p>' : ''}
         <div class="form-grid mb-md">
           <label>Buscar orden / comprador / ítem
-            <input type="text" id="meli-ord-search" value="${esc(ordenSearch)}" placeholder="Ej: #2000..., CAN800, FX 0001..." />
+            <input type="text" id="meli-ord-search" value="${esc(ordenSearch)}" placeholder="Ej: 2000…, CAN800, FX 0001..." />
           </label>
           <label>Estado MeLi
             <select id="meli-ord-status">

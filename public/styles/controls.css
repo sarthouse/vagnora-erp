@@ -6,7 +6,7 @@ input:not([type="checkbox"]):not([type="radio"]):not([type="file"]), select, tex
   padding: 9px 12px;
   min-height: var(--control-height);
   border: 1px solid var(--border);
-  border-radius: 7px;
+  border-radius: var(--radius-7px);
   font-family: inherit;
   font-size: var(--fs-sm);
   color: var(--text-primary);
@@ -122,7 +122,7 @@ input[type="file"] {
   width: 100%;
   padding: 6px 8px;
   border: 1px dashed var(--border);
-  border-radius: 7px;
+  border-radius: var(--radius-7px);
   background: var(--color-bg);
   font-family: inherit;
   font-size: var(--fs-xs);
@@ -133,7 +133,7 @@ input[type="file"]::file-selector-button {
   margin-right: 10px;
   padding: 5px 10px;
   border: 1px solid var(--border);
-  border-radius: 5px;
+  border-radius: var(--radius-5px);
   background: var(--surface);
   color: var(--color-secondary);
   font-family: inherit;
@@ -196,7 +196,7 @@ input[type="file"]::file-selector-button {
   padding: 18px 16px;
   margin-bottom: 0;
   border: 2px dashed var(--border);
-  border-radius: 8px;
+  border-radius: var(--radius-md);
   background: var(--color-bg);
   text-align: center;
   cursor: pointer;
@@ -264,7 +264,7 @@ input[type="file"]::file-selector-button {
   justify-content: center;
   width: 22px;
   height: 22px;
-  border-radius: 4px;
+  border-radius: var(--radius-sm);
   color: var(--text-secondary);
   text-decoration: none;
   font-size: var(--fs-sm);
@@ -298,7 +298,7 @@ input[type="file"]::file-selector-button {
   transition: color 0.15s;
 }
 
-.row-field-btn:hover .row-field-chev { color: var(--accent); }
+.row-field-btn:hover .row-field-chev { color: var(--accent-text); }
 
 .row-field-editor { min-width: 130px; }
 

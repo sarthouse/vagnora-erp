@@ -15,7 +15,7 @@
   border-bottom: none;
   background: transparent;
   color: var(--text-emphasis);
-  border-radius: 8px 8px 0 0;
+  border-radius: var(--radius-md) 8px 0 0;
   padding: 10px 16px;
   margin-bottom: -1px;
   font-family: inherit;
@@ -52,7 +52,7 @@
 .perm-category-card {
   background: var(--surface);
   border: 1px solid var(--border);
-  border-radius: 8px;
+  border-radius: var(--radius-md);
   padding: 10px 12px;
 }
 
@@ -94,7 +94,7 @@
   align-items: center;
   gap: 5px;
   padding: 3px 9px;
-  border-radius: 6px;
+  border-radius: var(--radius-6px);
   background: var(--surface-alt);
   border: 1px solid var(--border);
   font-size: var(--fs-xs);
@@ -174,7 +174,7 @@
   border: 0;
   background: var(--surface-alt);
   padding: 3px 6px;
-  border-radius: 4px;
+  border-radius: var(--radius-sm);
   font-size: 0.74rem;
   text-align: left;
   white-space: nowrap;
@@ -192,7 +192,7 @@
   width: 56px;
   height: 56px;
   object-fit: cover;
-  border-radius: 6px;
+  border-radius: var(--radius-6px);
   border: 1px solid var(--border);
   background: var(--surface);
 }
@@ -204,7 +204,7 @@
   overflow-y: auto;
   background: var(--surface);
   border: 1px solid var(--border);
-  border-radius: 8px;
+  border-radius: var(--radius-md);
   box-shadow: var(--shadow-dropdown);
   padding: 4px;
   display: flex;
@@ -226,7 +226,7 @@
   text-align: left;
   padding: 7px 10px;
   border: none;
-  border-radius: 6px;
+  border-radius: var(--radius-6px);
   background: transparent;
   color: var(--text-primary);
   font-family: inherit;
@@ -242,7 +242,7 @@
 .combo-create {
   border-top: 1px solid var(--surface-alt);
   margin-top: 2px;
-  color: var(--accent);
+  color: var(--accent-text);
   font-weight: var(--fw-semibold);
 }
 
@@ -269,7 +269,7 @@
   position: fixed;
   top: 10px;
   left: 10px;
-  z-index: 200;
+  z-index: var(--z-toast);
   width: auto;
   height: auto;
   margin: 0;
@@ -277,7 +277,7 @@
   overflow: visible;
   clip: auto;
   clip-path: none;
-  border-radius: 999px;
+  border-radius: var(--radius-pill);
   background: var(--color-primary);
   color: var(--text-on-navy);
   border: 2px solid var(--color-gold);
@@ -367,7 +367,7 @@
   color: var(--text-emphasis);
   position: sticky;
   top: 0;
-  z-index: 2;
+  z-index: var(--z-2);
 }
 
 .ve-gantt-col-info {
@@ -405,7 +405,7 @@
   border: 1px solid var(--border);
   background: var(--bg-muted);
   color: var(--text-emphasis);
-  border-radius: 4px;
+  border-radius: var(--radius-sm);
   width: 20px;
   height: 20px;
   font-size: var(--fs-2xs);
@@ -465,7 +465,7 @@
   bottom: 0;
   width: 2px;
   background: var(--danger);
-  z-index: 2;
+  z-index: var(--z-2);
   pointer-events: none;
 }
 
@@ -473,7 +473,7 @@
   position: absolute;
   top: 8px;
   height: 26px;
-  border-radius: 6px;
+  border-radius: var(--radius-6px);
   display: flex;
   align-items: center;
   padding: 0 8px;
@@ -484,13 +484,13 @@
   white-space: nowrap;
   text-overflow: ellipsis;
   box-shadow: var(--shadow-card-strong);
-  z-index: 1;
+  z-index: var(--z-1);
 }
 
 .ve-gantt-bar-sub {
   top: 5px;
   height: 21px;
-  border-radius: 4px;
+  border-radius: var(--radius-sm);
   font-size: 10px;
   font-weight: var(--fw-medium);
   opacity: 0.92;
@@ -507,7 +507,7 @@
 
 .ve-gantt-bar-label {
   position: relative;
-  z-index: 1;
+  z-index: var(--z-1);
   overflow: hidden;
   text-overflow: ellipsis;
 }
@@ -541,7 +541,7 @@
   display: inline-block;
   width: 10px;
   height: 10px;
-  border-radius: 3px;
+  border-radius: var(--radius-3px);
 }
 
 .ve-gantt-today-swatch {

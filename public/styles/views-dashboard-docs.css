@@ -9,7 +9,7 @@
 }
 .crm-prod-picker {
   border: 1px solid var(--border);
-  border-radius: 10px;
+  border-radius: var(--radius-10px);
   padding: 12px;
   background: var(--bg-muted);
   display: flex;
@@ -37,7 +37,7 @@
   gap: 10px;
   padding: 10px 12px;
   border: 1px solid var(--border);
-  border-radius: 8px;
+  border-radius: var(--radius-md);
   background: var(--surface);
 }
 .crm-prod-card-main {
@@ -66,7 +66,7 @@
   width: 100%;
   padding: 9px 11px;
   border: 1px solid var(--border);
-  border-radius: 8px;
+  border-radius: var(--radius-md);
   background: var(--surface);
 }
 .crm-prod-results {
@@ -83,7 +83,7 @@
   text-align: left;
   padding: 9px 11px;
   border: 1px solid var(--border);
-  border-radius: 8px;
+  border-radius: var(--radius-md);
   background: var(--surface);
   cursor: pointer;
 }
@@ -229,7 +229,7 @@
 .dash-dot {
   width: 10px;
   height: 10px;
-  border-radius: 3px;
+  border-radius: var(--radius-3px);
   display: inline-block;
 }
 .dash-dot-ventas { background: var(--chart-1); }
@@ -254,7 +254,7 @@
 .dash-bar-progress {
   width: 100%;
   height: 10px;
-  border-radius: 999px;
+  border-radius: var(--radius-pill);
   border: 1px solid var(--border);
   background: var(--bg-muted);
   appearance: none;
@@ -263,13 +263,13 @@
 }
 .dash-bar-progress::-webkit-progress-bar {
   background: var(--bg-muted);
-  border-radius: 999px;
+  border-radius: var(--radius-pill);
 }
-.dash-bar-progress.dash-fill-ventas::-webkit-progress-value { background: var(--chart-1); border-radius: 999px; }
-.dash-bar-progress.dash-fill-cobros::-webkit-progress-value { background: var(--chart-2); border-radius: 999px; }
-.dash-bar-progress.dash-fill-pagos::-webkit-progress-value { background: var(--warn-strong); border-radius: 999px; }
-.dash-bar-progress.dash-fill-fiscal::-webkit-progress-value { background: var(--chart-5); border-radius: 999px; }
-.dash-bar-progress.dash-fill-interno::-webkit-progress-value { background: var(--text-secondary); border-radius: 999px; }
+.dash-bar-progress.dash-fill-ventas::-webkit-progress-value { background: var(--chart-1); border-radius: var(--radius-pill); }
+.dash-bar-progress.dash-fill-cobros::-webkit-progress-value { background: var(--chart-2); border-radius: var(--radius-pill); }
+.dash-bar-progress.dash-fill-pagos::-webkit-progress-value { background: var(--warn-strong); border-radius: var(--radius-pill); }
+.dash-bar-progress.dash-fill-fiscal::-webkit-progress-value { background: var(--chart-5); border-radius: var(--radius-pill); }
+.dash-bar-progress.dash-fill-interno::-webkit-progress-value { background: var(--text-secondary); border-radius: var(--radius-pill); }
 .dash-bar-progress.dash-fill-ventas::-moz-progress-bar { background: var(--chart-1); }
 .dash-bar-progress.dash-fill-cobros::-moz-progress-bar { background: var(--chart-2); }
 .dash-bar-progress.dash-fill-pagos::-moz-progress-bar { background: var(--warn-strong); }
@@ -432,7 +432,7 @@
   background: var(--surface);
   padding-top: 2px;
   padding-bottom: 8px;
-  z-index: 1;
+  z-index: var(--z-1);
 }
 .api-docs-item {
   padding: 8px;
@@ -596,7 +596,7 @@
 .api-docs-nav {
   position: sticky;
   top: 0;
-  z-index: 6;
+  z-index: var(--z-6);
   display: flex;
   gap: 8px;
   flex-wrap: wrap;
@@ -725,7 +725,7 @@
   position: absolute;
   top: 10px;
   right: 10px;
-  z-index: 1;
+  z-index: var(--z-1);
   min-height: 32px;
 }
 .api-docs-copy-mini {

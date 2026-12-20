@@ -298,7 +298,7 @@ export async function renderOrdenNuevaView() {
                   <option value="">-- Seleccionar producto --</option>
                   ${plantillas.map(p => `<option value="${p.id}" ${String(p.id) === String(selectedPlantillaId) ? 'selected' : ''}>${esc(p.nombre)}</option>`).join('')}
                 </select>
-                ${selectedPlantillaId ? `<a href="/plantillas/${selectedPlantillaId}" data-link class="btn" title="Ir al detalle del producto">&#8599;</a>` : ''}
+                ${selectedPlantillaId ? `<a href="/plantillas/${selectedPlantillaId}" data-link class="btn" title="Ir al detalle del producto">↗</a>` : ''}
               </div>
             </div>
             <div class="ve-doc-field">

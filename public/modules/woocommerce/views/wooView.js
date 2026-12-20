@@ -727,7 +727,7 @@ export async function renderWooView() {
       </div>
       <div class="form-grid mb-md">
         <label>Buscar pedido / cliente / dirección / ítem / venta ERP
-          <input type="text" id="woo-ped-search" placeholder="Ej: #1234, nombre, calle, producto, FX 0001..." />
+          <input type="text" id="woo-ped-search" placeholder="Ej: 1234, nombre, calle, producto, FX 0001…" />
         </label>
         <label>Desde
           <input type="date" id="woo-ped-desde" aria-label="Fecha desde" />

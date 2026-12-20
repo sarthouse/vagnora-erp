@@ -37,7 +37,7 @@
   background: var(--surface);
   color: var(--color-secondary);
   padding: 8px 14px;
-  border-radius: 7px;
+  border-radius: var(--radius-7px);
   font-family: inherit;
   font-size: var(--fs-sm);
   font-weight: var(--fw-semibold);
@@ -73,7 +73,7 @@
 .btn-sm {
   padding: 4px 10px;
   font-size: var(--fs-xs);
-  border-radius: 5px;
+  border-radius: var(--radius-5px);
 }
 
 .btn-danger {
@@ -182,9 +182,9 @@
 
 .ve-tooltip {
   position: fixed;
-  z-index: 120;
+  z-index: var(--z-120);
   padding: 8px 10px;
-  border-radius: 6px;
+  border-radius: var(--radius-6px);
   background: var(--color-primary);
   color: var(--text-on-navy);
   font-size: var(--fs-xs);
@@ -278,7 +278,7 @@
   padding: 8px 12px;
   min-height: 36px;
   border: 1px solid var(--border);
-  border-radius: 7px;
+  border-radius: var(--radius-7px);
   background: var(--surface);
   font-family: inherit;
   font-size: var(--fs-sm);
@@ -286,7 +286,7 @@
 }
 
 .link-primary {
-  color: var(--accent);
+  color: var(--accent-text);
   text-decoration: none;
 }
 
@@ -335,7 +335,7 @@
 .input-sm {
   padding: 7px 11px;
   border: 1px solid var(--border);
-  border-radius: 7px;
+  border-radius: var(--radius-7px);
   background: var(--surface);
   font-family: inherit;
   font-size: var(--fs-sm);
@@ -348,7 +348,7 @@
   min-height: var(--control-height);
   background: var(--surface);
   border: 1px solid var(--border);
-  border-radius: 8px;
+  border-radius: var(--radius-md);
   padding: 3px;
 }
 
@@ -363,7 +363,7 @@
   font-size: var(--fs-xs);
   font-weight: var(--fw-semibold);
   color: var(--color-muted-dark);
-  border-radius: 6px;
+  border-radius: var(--radius-6px);
   cursor: pointer;
 }
 
@@ -433,7 +433,7 @@
   color: var(--text-secondary);
   text-transform: uppercase;
   letter-spacing: 0.03em;
-  z-index: 2;
+  z-index: var(--z-2);
   border-bottom: 1px solid var(--border);
 }
 
@@ -465,7 +465,7 @@
   align-items: center;
   gap: 4px;
   padding: 2px 9px;
-  border-radius: 999px;
+  border-radius: var(--radius-pill);
   font-size: var(--fs-2xs);
   font-weight: var(--fw-semibold);
   line-height: 1.35;
@@ -574,7 +574,7 @@
 .ve-error-route code {
   background: var(--surface-alt);
   padding: 2px 8px;
-  border-radius: 4px;
+  border-radius: var(--radius-sm);
 }
 
 .ve-error-actions {
@@ -699,7 +699,7 @@ input[type="number"] {
   gap: 10px;
   background: var(--bg-app);
   border: 1px solid var(--surface-alt);
-  border-radius: 8px;
+  border-radius: var(--radius-md);
   padding: 12px;
   margin-bottom: 16px;
 }
@@ -724,7 +724,7 @@ input[type="number"] {
   display: flex;
   flex-direction: column;
   gap: 8px;
-  z-index: 60;
+  z-index: var(--z-60);
 }
 
 .toast {
@@ -732,7 +732,7 @@ input[type="number"] {
   color: var(--text-on-navy);
   border-left: 4px solid var(--color-success);
   padding: 10px 16px;
-  border-radius: 8px;
+  border-radius: var(--radius-md);
   font-size: var(--fs-sm);
   box-shadow: var(--shadow-md);
 }
@@ -757,7 +757,7 @@ input[type="number"] {
   align-items: center;
   gap: 6px;
   padding: 4px 10px;
-  border-radius: 999px;
+  border-radius: var(--radius-pill);
   font-size: var(--fs-xs);
   font-weight: var(--fw-semibold);
   background: var(--color-blue-soft);
@@ -823,7 +823,7 @@ input[type="number"] {
 
 .inline-add-val input {
   width: 130px;
-  border-radius: 999px;
+  border-radius: var(--radius-pill);
 }
 
 .checkbox-field {
