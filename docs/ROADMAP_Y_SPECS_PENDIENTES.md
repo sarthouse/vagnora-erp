@@ -12,7 +12,7 @@
 | 1 | §11 Fases 2 a 4 (costo laboral y provisiones, legales frecuentes, ausentismo y vencimientos) | M/L | Fase 1 ya implementada |
 | 2 | §5 Fases 2 y 3 (presupuesto desde el portal y seguimiento) | M | Fase 1 ya implementada; su Fase 2 comparte el método nuevo de presupuestos con §8 Fase 2 |
 | 3 | §7b (fichajes de empleados) | M | §7a ya implementado |
-| 4 | §14 resto (venta sin stock por producto/canal, redondeo del vuelto, modo offline mínimo y recargos por medio de pago) y la parametrización barata de §12 | S/M | Descuento máximo por rol ya implementado |
+| 4 | §14 resto (venta sin stock por producto/canal) y la parametrización barata de §12 | S/M | Descuento máximo, redondeo, offline y recargos ya implementados |
 | 5 | §8 resto de Fases 2 a 4 (próxima acción, conversión completa, campañas; de la Fase 3 quedan leads, Instagram y Woo) | L | Fases 1 y 2 (etapas/Kanban) ya completadas; el email entrante depende de la bandeja de correo de §4 |
 | 6 | §10 (mensajería interna anclada a entidades) | M | `notas_internas` actual |
 | 7 | §4 resto (campañas a segmentos, adjuntos al vuelo, firma por usuario) y §6 (licencias de salud y ART) | M/L | Fase A de §4 y worker compartido ya implementados |
@@ -24,7 +24,7 @@
 | — | §4 Bandeja de entrada (recepción de correo) | L | Solo si se pide |
 | — | §2 (homologación real) y §3 (reclutamiento) | — | §2 depende del certificado del operador; §3 es decisión de producto |
 | — | §17 (separación frontend/backend) | — | Decisión posterior de diseño; no bloquea nada del roadmap |
-| — | §19 Fase 0 (link de tracking del transportista) | S | Barata y sin contrato comercial; la Fase 1 a demanda depende de contrato activo |
+| — | §19 Fase 1 real (credenciales y contrato activo de Correo Argentino/Andreani) | M | Fase 0 y base de adaptadores ya implementadas; depende de contrato comercial |
 | — | §20 (Google Maps/Leaflet opcionales sobre el MVP de mapas y flotas) | S/M | Solo si un cliente lo requiere; la base sin costo ya está implementada |
 | — | §21 (integración Indinopy) y §22 (evaluación PostgreSQL) | — | Decisiones de arquitectura condicionales: no forkar Vagnora; Postgres solo ante escalado multi-instancia |
 
@@ -383,16 +383,16 @@ Hoy el buscador global tiene dos piezas separadas: la paleta Ctrl+K busca pantal
 
 ---
 
-## 14. POS — reglas de mostrador pendientes — [PENDIENTE PARCIAL: descuento máximo implementado]
+## 14. POS — reglas de mostrador pendientes — [PENDIENTE PARCIAL: resta venta sin stock por producto/canal]
 
 La mejora visual del POS ya quedó implementada (tokens de diseño, bloque Último escaneado, foco y atajos visibles, feedback de escaneo): el detalle está en [COMPLETADOS.md](COMPLETADOS.md). Estos tres puntos salieron de la parametrización profunda de §12 porque tocan la misma pantalla y conviene hacerlos junto con el uso diario del mostrador:
 
 - **Descuento máximo por rol en mostrador — implementado (`4be6b17`):** tope por grupo (`grupos.descuento_max_pos_pct`) con default de empresa (`pos_descuento_max_pct`), validación 403 en `procesarVentaPos` por ítem y global ponderado, admin/`*` sin tope, y tope visible en el mostrador.
 - **Venta sin stock por producto o canal:** hoy el bloqueo es por empresa (`pos_bloquear_sin_stock`) con permiso por operación desde la pantalla. Pasa a regla por producto y canal (mostrador, venta interna, WooCommerce, Mercado Libre), con el valor de empresa como defecto cuando no hay regla propia.
-- **Redondeo del vuelto por denominación en POS:** denominación mínima de vuelto configurable por empresa (por ejemplo, sin monedas): el vuelto se redondea y la diferencia queda registrada en la sesión de caja en vez de perderse en silencio.
+- **Redondeo del vuelto por denominación en POS — implementado (`8fdef92`):** paso configurable por empresa (`pos_redondeo_vuelto`), vuelto redondeado a la baja con la diferencia registrada en la venta (`redondeo_diferencia`).
 
-- **Modo offline mínimo:** cola local de ventas del mostrador con reintento al recuperar conexión e idempotencia por clave de operación, para cobrar con la red caída sin duplicar ventas ni stock al reconectar. La venta offline nace como ticket interno X (nunca fiscal sin CAE) y entra en la cola de emisión pendiente al sincronizar.
-- **Recargos por medio de pago:** porcentaje por método (tarjeta, billetera, transferencia) configurable por empresa, aplicado sobre el total al cobrar y registrado en la venta; se suma al tope de descuento ya implementado sin pisarlo.
+- **Modo offline mínimo — implementado (`8fdef92`):** cola local en `localStorage` scoped por base, ticket provisional «Pendiente de sincronizar», badge con cantidad, reintento FIFO al evento `online` o con «Sincronizar ahora», e idempotencia por `client_tx_id`.
+- **Recargos por medio de pago — implementado (`8fdef92`):** porcentaje (positivo o bonificación negativa) por medio de pago en `empresa_config.pos_recargos_json`, helper puro `calcularTotalesPos` compartido y línea tipo recargo/descuento en la misma transacción de venta+cobro.
 
 ### Criterio de aceptación
 
@@ -492,9 +492,9 @@ Ajustes de navegación y permisos que surgieron de la auditoría de menús/RBAC,
 
 ---
 
-## 19. Logística externa y tracking de envíos (`operaciones_stock`) — [PENDIENTE]
+## 19. Logística externa y tracking de envíos (`operaciones_stock`) — [FASE 0 Y BASE DE FASE 1 IMPLEMENTADAS; resta contrato real]
 
-Hoy el remito guarda `codigo_seguimiento`, `transportista_id` y `metodo_envio_id` como texto libre: no hay forma de seguir el envío sin salir del sistema. Dos fases:
+Fase 0 y la base de la Fase 1 (configuración cifrada y adaptadores sin credenciales reales) están implementadas (`8fdef92`); resta el contrato comercial y las credenciales reales de cada proveedor. Dos fases:
 
 **Fase 0 — Link directo al tracking (sin contrato, sin costo):**
 
