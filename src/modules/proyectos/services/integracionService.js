@@ -1,6 +1,8 @@
 import { BaseRepository } from '../../../core/BaseRepository.js';
 import { domainBus } from '../../../core/eventBus.js';
-import { ESTADOS_VENTA, ESTADOS_OC, REFERENCIAS_TIPO } from '../../../core/stateMachine.js';
+import {
+  ESTADOS_VENTA, ESTADOS_OC, REFERENCIAS_TIPO, ESTADOS_COMPRA
+} from '../../../core/stateMachine.js';
 import { MODELS } from '../../../db/models.js';
 import { ProyectoService } from './proyectoService.js';
 
@@ -170,7 +172,7 @@ export class ProyectoIntegracionService {
     );
     const costosCompras = round2(
       comprasProyecto
-        .filter((c) => !['Borrador', 'Anulada'].includes(c.estado))
+        .filter((c) => ![ESTADOS_COMPRA.BORRADOR, ESTADOS_COMPRA.ANULADA].includes(c.estado))
         .reduce((s, c) => s + Number(c.total || 0), 0),
     );
     const minutosTotales = tiempos.reduce((s, t) => s + Number(t.minutos || 0), 0);

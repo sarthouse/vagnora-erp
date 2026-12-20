@@ -1,3 +1,4 @@
+import { ESTADOS_ANTICIPO } from '../../../lib/ssotConstants.js';
 import { api, toast } from '../../../lib/api.js';
 import {
   TIPOS_AUSENCIA,
@@ -386,7 +387,7 @@ export async function mountAnticiposSection(hostEl, { empleados = [] } = {}) {
         { label: 'Estado', render: (r) => estadoBadge(r.estado) },
         {
           label: 'Acciones', align: 'right',
-          render: (r) => r.estado === 'Pendiente'
+          render: (r) => r.estado === ESTADOS_ANTICIPO.PENDIENTE
             ? `<button type="button" class="btn btn-sm" data-anticipo-cancelar="${r.id}">Cancelar</button>`
             : '—',
         },
@@ -415,7 +416,7 @@ export async function mountAnticiposSection(hostEl, { empleados = [] } = {}) {
     hostEl.querySelectorAll('[data-anticipo-cancelar]').forEach((btn) => btn.addEventListener('click', async () => {
       if (!(await showConfirmModal('¿Cancelar este anticipo?'))) return;
       try {
-        await api(`/api/nomina/anticipos/${btn.dataset.anticipoCancelar}`, { method: 'PUT', body: { estado: 'Cancelado' } });
+        await api(`/api/nomina/anticipos/${btn.dataset.anticipoCancelar}`, { method: 'PUT', body: { estado: ESTADOS_ANTICIPO.CANCELADO } });
         toast('Anticipo cancelado');
         await render();
       } catch (err) { toast(err.message, true); }

@@ -11,7 +11,7 @@ import {
   ESTADOS_ENTRADA_TRABAJO,
   TIPOS_PLAN_CUENTA,
   NATURALEZAS_CUENTA,
-  TIPOS_AUSENCIA,
+  TIPOS_AUSENCIA, ESTADOS_ANTICIPO, TIPOS_CONCEPTO_NOMINA
 } from '../../../core/stateMachine.js';
 import { domainBus } from '../../../core/eventBus.js';
 import { soloDigitosDocumento, esCuitCuilValido, formatearCuitCuil, parseMontoAr } from '../../../../public/lib/ssotConstants.js';
@@ -1347,7 +1347,7 @@ export class NominaService {
       .all();
     const porEmpleadoAus = new Map();
     for (const lic of licenciasVentana) {
-      if (lic.tipo !== 'Ausencia Injustificada') continue;
+      if (lic.tipo !== TIPOS_AUSENCIA.AUSENCIA_INJUSTIFICADA) continue;
       porEmpleadoAus.set(lic.empleado_id, (porEmpleadoAus.get(lic.empleado_id) || 0) + Number(lic.dias || 0));
     }
     try {
@@ -1434,7 +1434,7 @@ export class NominaService {
       fecha: String(b.fecha || new Date().toISOString().slice(0, 10)).slice(0, 10),
       monto: Number(monto.toFixed(2)),
       motivo: String(b.motivo || '').trim(),
-      estado: 'Pendiente',
+      estado: ESTADOS_ANTICIPO.PENDIENTE,
       liquidacion_id: null,
       creado_en: new Date().toISOString(),
     }, user);
@@ -1454,7 +1454,7 @@ export class NominaService {
     if (b.fecha !== undefined) patch.fecha = String(b.fecha).slice(0, 10);
     if (b.motivo !== undefined) patch.motivo = String(b.motivo || '').trim();
     if (b.estado !== undefined) {
-      if (!['Pendiente', 'Cancelado'].includes(b.estado)) throw new Error('Estado de anticipo inválido; Descontado se marca desde la liquidación.');
+      if (![ESTADOS_ANTICIPO.PENDIENTE, ESTADOS_ANTICIPO.CANCELADO].includes(b.estado)) throw new Error('Estado de anticipo inválido; Descontado se marca desde la liquidación.');
       patch.estado = b.estado;
     }
     this.anticipoRepo.update(ex.id, patch, user);
@@ -1469,7 +1469,7 @@ export class NominaService {
   }
 
   _anticiposPendientesDe(empleadoId) {
-    return this.anticipoRepo.query().where('empleado_id', Number(empleadoId)).where('estado', 'Pendiente').orderBy('fecha', 'ASC').orderBy('id', 'ASC').all();
+    return this.anticipoRepo.query().where('empleado_id', Number(empleadoId)).where('estado', ESTADOS_ANTICIPO.PENDIENTE).orderBy('fecha', 'ASC').orderBy('id', 'ASC').all();
   }
 
   _conceptoAnticipo() {
@@ -1477,7 +1477,7 @@ export class NominaService {
     if (!conc) {
       const id = conceptoRepo.create({
         codigo_interno: 'ANTICIPO', descripcion: 'Anticipo de sueldo',
-        tipo: 'descuento_retencion', codigo_afip_lsd: '819999',
+        tipo: TIPOS_CONCEPTO_NOMINA.DESCUENTO_RETENCION, codigo_afip_lsd: '819999',
         formula_tipo: 'manual', valor_default: 0,
         aporta_sipa: 0, aporta_inssjp: 0, aporta_os: 0, aporta_fsr: 0, aporta_lrt: 0, base_sac: 0, activo: 1,
       });
@@ -1488,7 +1488,7 @@ export class NominaService {
 
   _revertirAnticiposDeLiquidacion(liquidacionId) {
     for (const a of this.anticipoRepo.query().where('liquidacion_id', Number(liquidacionId)).where('estado', 'Descontado').all()) {
-      this.anticipoRepo.update(a.id, { estado: 'Pendiente', liquidacion_id: null });
+      this.anticipoRepo.update(a.id, { estado: ESTADOS_ANTICIPO.PENDIENTE, liquidacion_id: null });
     }
   }
 
@@ -1702,7 +1702,7 @@ export class NominaService {
                 const anioEgreso = String(payload.fecha_egreso || `${periodo}-28`).slice(0, 4);
                 return licenciaRepo.query()
                   .where('empleado_id', emp.id)
-                  .where('tipo', 'Vacaciones')
+                  .where('tipo', TIPOS_AUSENCIA.VACACIONES)
                   .where('estado', 'Aprobada')
                   .all()
                   .filter(l => String(l.fecha_desde || '').slice(0, 4) === anioEgreso)

@@ -5,6 +5,8 @@
 @import url('./styles/controls.css');
 @import url('./styles/engines.css');
 @import url('./styles/engines-doc.css');
-@import url('./styles/views.css');
+@import url('./styles/views-config-operaciones.css');
+@import url('./styles/views-pos.css');
+@import url('./styles/views-dashboard-docs.css');
 @import url('./styles/utilities.css');
 @import url('./styles/responsive.css');

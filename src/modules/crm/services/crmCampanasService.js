@@ -1,5 +1,6 @@
 import { BaseRepository } from '../../../core/BaseRepository.js';
 import { MODELS } from '../../../db/models.js';
+import { ESTADOS_CAMPANA_MAIL } from '../../../core/stateMachine.js';
 
 /**
  * CRM avanzado (§8 Fases 3-4): segmentos guardados, plantillas de envío
@@ -81,7 +82,7 @@ export class CrmCampanasService {
     if (b.segmento_id !== undefined) patch.segmento_id = b.segmento_id ? Number(b.segmento_id) : null;
     if (b.programado_en !== undefined) {
       patch.programado_en = String(b.programado_en || '').trim();
-      if (patch.programado_en && ex.estado === 'Borrador') patch.estado = 'Programada';
+      if (patch.programado_en && ex.estado === ESTADOS_CAMPANA_MAIL.BORRADOR) patch.estado = ESTADOS_CAMPANA_MAIL.PROGRAMADA;
     }
     if (b.estado !== undefined) patch.estado = b.estado;
     this.plantillaRepo.update(ex.id, patch, user);

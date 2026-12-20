@@ -1,3 +1,4 @@
+import { ENTORNOS_AFIP } from '../../../core/stateMachine.js';
 import { BaseRepository } from '../../../core/BaseRepository.js';
 import { MODELS } from '../../../db/models.js';
 import { encryptSecret, decryptSecret } from '../../../core/cryptoVault.js';
@@ -175,7 +176,7 @@ export class LogisticaProviderService {
     if (!key) return null;
     const row = this.configRepo.query().where('proveedor', key).get();
     if (!row) {
-      return { proveedor: key, activo: 0, entorno: 'homologacion', api_url: '', contrato: '', cliente_id: '', usuario: '', password: '', api_key: '' };
+      return { proveedor: key, activo: 0, entorno: ENTORNOS_AFIP.HOMOLOGACION, api_url: '', contrato: '', cliente_id: '', usuario: '', password: '', api_key: '' };
     }
     return {
       proveedor: row.proveedor,

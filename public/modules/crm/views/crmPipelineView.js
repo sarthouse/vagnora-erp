@@ -1,6 +1,6 @@
 import { api, toast } from '../../../lib/api.js';
 import { ETAPAS_OPORTUNIDAD, MOTIVOS_PERDIDA_CRM, ESTADOS_OUTBOX_CRM } from '../../../lib/ssotConstants.js';
-import { cargarConFallback, esc, fmtMoney, fmtDate, columnaModificacion } from '../../../lib/format.js';
+import { cargarConFallback, esc, fmtMoney, fmtDate, columnaModificacion, renderActionBtn } from '../../../lib/format.js';
 import { parseMontoAr } from '../../../lib/ssotConstants.js';
 import { crmProductoInteresHtml, bindCrmProductoInteresPicker } from '../components/productoInteresPicker.js';
 import { openQuickCreateContactoModal } from '../../../lib/quickCreateModals.js';
@@ -242,7 +242,7 @@ export async function renderCrmPipelineView() {
                   </div>`).join('')}
               </div>
               <div class="actions mt-md">
-                <button type="button" class="btn btn-sm" id="crm-etapas-nueva">+ Nueva etapa</button>
+                ${renderActionBtn({ icon: 'plus', title: 'Nueva etapa', className: 'btn-sm', attrs: { id: 'crm-etapas-nueva' } })}
               </div>
             `,
             footerHtml: `
@@ -433,7 +433,7 @@ export async function renderCrmPipelineView() {
             return `
               <section class="crm-kanban-col" data-etapa-clave="${esc(e.clave)}">
                 <div class="crm-kanban-col-head">
-                  <span class="crm-kanban-col-name">${tokenColor ? `<span class="crm-kanban-dot" style="background: var(--${esc(tokenColor)})"></span>` : ''}${esc(e.nombre || e.clave)}</span>
+                  <span class="crm-kanban-col-name">${tokenColor ? `<span class="crm-kanban-dot"></span>` : ''}${esc(e.nombre || e.clave)}</span>
                   <span class="crm-kanban-col-meta">${cards.length} · ${esc(fmtMoney(suma))}</span>
                 </div>
                 <div class="crm-kanban-cards">

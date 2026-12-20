@@ -1,3 +1,4 @@
+import { ESTADOS_VENTA, CLASES_DOCUMENTO } from '../../../lib/ssotConstants.js';
 import { api, toast } from '../../../lib/api.js';
 import { openPdfFromGetEndpoint } from '../../../lib/printClient.js';
 import { esc, fmtMoney, getMetodosForCuenta, cargarConFallback } from '../../../lib/format.js';
@@ -693,8 +694,8 @@ export async function renderPosView() {
               {
                 label: 'Acciones',
                 render: v => {
-                  const anulada = v.estado === 'Anulada';
-                  const esNc = v.clase_documento === 'nota_credito';
+                  const anulada = v.estado === ESTADOS_VENTA.ANULADA;
+                  const esNc = v.clase_documento === CLASES_DOCUMENTO.NOTA_CREDITO;
                   return `
                     <span class="pos-ticket-actions">
                       <button type="button" class="btn btn-sm" data-ticket-pdf="${esc(v.venta_id)}" title="Reimprimir ticket en PDF" aria-label="Reimprimir ticket en PDF">PDF</button>

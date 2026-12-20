@@ -4,7 +4,8 @@ import { MODELS } from '../../../db/models.js';
 import { getActiveEmpresaId } from '../../../core/empresaContext.js';
 import { getEmpresaConfig } from './configService.js';
 import { sanitizeRichHtml } from '../../../core/sanitize.js';
-import { ESTADOS_COBRO, ESTADOS_LIQUIDACION, ESTADOS_MAIL, ESTADOS_PAGO, ESTADOS_TAREA, ESTADOS_PEDIDO } from '../../../core/stateMachine.js';
+import { ESTADOS_COBRO, ESTADOS_LIQUIDACION, ESTADOS_MAIL, ESTADOS_PAGO, ESTADOS_TAREA, ESTADOS_PEDIDO, ESTADOS_VENTA } from '../../../core/stateMachine.js';
+import { TIPOS_OPERACION_STOCK, CARACTERES_DOCUMENTO } from '../../../core/stateMachine.js';
 import { renderDocument } from '../../../core/print/declarative.js';
 import { TIPOS_AUSENCIA } from '../../../../public/lib/ssotConstants.js';
 import { domainBus } from '../../../core/eventBus.js';
@@ -795,7 +796,7 @@ export class PortalService {
       remito_taller: 'Remito a taller',
     };
     return (ops || [])
-      .filter((o) => o.tipo !== 'ajuste')
+      .filter((o) => o.tipo !== TIPOS_OPERACION_STOCK.AJUSTE)
       .map((o) => ({ ...o, etiqueta: etiquetas[o.tipo] || o.tipo || 'Operación' }));
   }
 
@@ -920,7 +921,7 @@ export class PortalService {
 
   async listMisPresupuestos(user) {
     const cid = this._contactoIdDeUsuario(user);
-    const rows = this.ventaRepo.query().where('contacto_id', cid).where('estado', 'Presupuesto').orderBy('id', 'DESC').all();
+    const rows = this.ventaRepo.query().where('contacto_id', cid).where('estado', ESTADOS_VENTA.PRESUPUESTO).orderBy('id', 'DESC').all();
     return rows.map((v) => ({
       id: v.id, numero: v.numero || `#${v.id}`, fecha: v.fecha || '', estado: v.estado || '',
       total: v.total || 0, observaciones: v.observaciones || '',
@@ -939,9 +940,9 @@ export class PortalService {
     const { createVenta } = await import('../../ventas/services/ventaService.js');
     const id = createVenta({
       contacto_id: cid,
-      caracter: 'interno',
+      caracter: CARACTERES_DOCUMENTO.INTERNO,
       tipo_comprobante: 'FX',
-      estado: 'Presupuesto',
+      estado: ESTADOS_VENTA.PRESUPUESTO,
       fecha: String(b.fecha || new Date().toISOString().slice(0, 10)).slice(0, 10),
       observaciones: String(b.notas || b.observaciones || '').trim(),
       lineas: items.map((it) => ({
@@ -949,7 +950,7 @@ export class PortalService {
         cantidad: Number(it.cantidad || 1),
       })),
     }, user);
-    return { id, estado: 'Presupuesto' };
+    return { id, estado: ESTADOS_VENTA.PRESUPUESTO };
   }
 
   async ficharSelf(user, b = {}) {

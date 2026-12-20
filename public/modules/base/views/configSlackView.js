@@ -1,3 +1,4 @@
+import { ESTADOS_NOTIFICACION_SALIENTE } from '../../../lib/ssotConstants.js';
 import { api, toast } from '../../../lib/api.js';
 import { esc, fmtDateTime, fmtMoney, renderActionBtn } from '../../../lib/format.js';
 import { mountPageView, renderDataTable, showFormModal, showConfirmModal } from '../../../lib/engine/index.js';
@@ -73,7 +74,7 @@ export async function renderConfigSlackView() {
       api('/api/sistema/worker-status').catch(() => null),
     ]);
     const webhookPorId = new Map((webhooks || []).map((w) => [Number(w.id), w]));
-    const pendientes = (notificaciones || []).filter((n) => n.estado === 'Pendiente').length;
+    const pendientes = (notificaciones || []).filter((n) => n.estado === ESTADOS_NOTIFICACION_SALIENTE.PENDIENTE).length;
     const enError = (notificaciones || []).filter((n) => n.estado === 'Error').length;
     const colaSlack = workerStatus?.colas?.notificaciones_salientes || {};
 

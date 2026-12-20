@@ -3,6 +3,7 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import { BaseRepository } from '../../../core/BaseRepository.js';
 import { MODELS } from '../../../db/models.js';
+import { ESTADOS_CUOTA_PLAN, ESTADOS_PLAN_PAGO } from '../../../core/stateMachine.js';
 import { ENV } from '../../../config/env.js';
 import { cifrarBufferBackup, descifrarBufferBackup } from '../../../core/backupCrypto.js';
 import { hasPermission } from '../../base/services/authService.js';
@@ -459,7 +460,7 @@ export class LegalService {
           numero_cuota: n,
           fecha_vencimiento: fecha.toISOString().slice(0, 10),
           monto_total: monto,
-          estado: 'Pendiente',
+          estado: ESTADOS_CUOTA_PLAN.PENDIENTE,
           fecha_pago: '',
         }, user);
       }
@@ -497,7 +498,7 @@ export class LegalService {
       }, user);
       const cuotas = this.cuotaRepo.query().where('plan_id', Number(planId)).all();
       if (cuotas.length && cuotas.every((c) => c.estado === 'Pagada')) {
-        this.planRepo.update(Number(planId), { estado: 'Cancelado', actualizado_en: ahoraIso() }, user);
+        this.planRepo.update(Number(planId), { estado: ESTADOS_PLAN_PAGO.CANCELADO, actualizado_en: ahoraIso() }, user);
       }
       return this.getPlanPago(Number(planId));
     });

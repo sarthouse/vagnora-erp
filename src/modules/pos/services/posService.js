@@ -7,7 +7,7 @@ import {
   ESTADOS_COBRO,
   CARACTERES_DOCUMENTO,
   CLASES_DOCUMENTO,
-  CONDICIONES_IVA,
+  CONDICIONES_IVA, TIPOS_PRODUCTO
 } from '../../../core/stateMachine.js';
 import { defaultVentaService } from '../../ventas/services/ventaService.js';
 import { defaultCobrosService } from '../../tesoreria/services/cobrosService.js';
@@ -603,7 +603,7 @@ export class PosService {
         for (const l of lineas) {
           if (!l.producto_id) continue;
           const prod = prodById.get(Number(l.producto_id));
-          if (prod && prod.tipo === 'servicio') continue;
+          if (prod && prod.tipo === TIPOS_PRODUCTO.SERVICIO) continue;
           const udmBase = prod?.udm || l.udm || 'unidades';
           const cantBase = Number(convertUnitFromDb(l.cantidad, l.udm || udmBase, udmBase).toFixed(4));
           pedidoPorProducto.set(Number(l.producto_id), (pedidoPorProducto.get(Number(l.producto_id)) || 0) + cantBase);

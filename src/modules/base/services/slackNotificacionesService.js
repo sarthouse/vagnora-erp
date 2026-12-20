@@ -1,5 +1,6 @@
 import { BaseRepository } from '../../../core/BaseRepository.js';
 import { MODELS } from '../../../db/models.js';
+import { ESTADOS_NOTIFICACION_SALIENTE, ESTADOS_VENTA } from '../../../core/stateMachine.js';
 import { encryptSecret, decryptSecret } from '../../../core/cryptoVault.js';
 import { formatearMensajeSlack } from './webhookService.js';
 import { fmtMoneyAr } from '../../../core/print/printLayout.js';
@@ -306,7 +307,7 @@ export class SlackNotificacionesService {
         canal_destino: String(regla.canal_destino || webhook.canal_default || '').trim(),
         texto,
         payload_json: JSON.stringify(payloadSeguro(data)),
-        estado: 'Pendiente',
+        estado: ESTADOS_NOTIFICACION_SALIENTE.PENDIENTE,
         intentos: 0,
         max_intentos: 5,
         proximo_intento_at: '',
@@ -330,7 +331,7 @@ export class SlackNotificacionesService {
     }
     const minutos = BACKOFF_MINUTOS[Math.min(intentos - 1, BACKOFF_MINUTOS.length - 1)];
     this.notifRepo.update(row.id, {
-      estado: 'Pendiente',
+      estado: ESTADOS_NOTIFICACION_SALIENTE.PENDIENTE,
       intentos,
       ultimo_error: errorCorto,
       proximo_intento_at: new Date(Date.now() + minutos * 60000).toISOString(),
@@ -340,7 +341,7 @@ export class SlackNotificacionesService {
 
   async procesarPendientes({ limit = 20, user = null, soloId = null } = {}) {
     const ahoraIso = new Date().toISOString();
-    let rows = this.notifRepo.query().where('estado', 'Pendiente').orderBy('id', 'ASC').all();
+    let rows = this.notifRepo.query().where('estado', ESTADOS_NOTIFICACION_SALIENTE.PENDIENTE).orderBy('id', 'ASC').all();
     if (soloId) rows = rows.filter((r) => r.id === Number(soloId));
     rows = rows.filter((r) =>
       Number(r.intentos || 0) < Number(r.max_intentos || 5)
@@ -426,10 +427,10 @@ export class SlackNotificacionesService {
       const hoy = new Date().toISOString().slice(0, 10);
       const sesionesAbiertas = this.cajaSesionRepo.query().where('estado', 'Abierta').count();
       const ventasHoy = this.ventaRepo.query().where('external_source', 'pos').where('fecha', hoy).all()
-        .filter((v) => v.estado !== 'Anulada');
+        .filter((v) => v.estado !== ESTADOS_VENTA.ANULADA);
       const totalHoy = ventasHoy.reduce((s2, v) => s2 + Number(v.total || 0), 0);
       const pendientesCaE = this.ventaRepo.query().where('pendiente_factura', 1).where('external_source', 'pos').all()
-        .filter((v) => !v.facturado_por_id && v.estado !== 'Anulada').length;
+        .filter((v) => !v.facturado_por_id && v.estado !== ESTADOS_VENTA.ANULADA).length;
       return bloqueSlack(`:cash_register: *Caja de hoy:* ${ventasHoy.length} venta(s) POS por ${fmtMoneyAr(totalHoy)} · sesiones abiertas: ${sesionesAbiertas} · pendientes de CAE: ${pendientesCaE}`);
     }
     if (verbo === 'pendientes') {
@@ -453,7 +454,7 @@ export class SlackNotificacionesService {
       canal_destino: String(webhook.canal_default || '').trim(),
       texto: formatearMensajeSlack('webhook.test', {}),
       payload_json: '{}',
-      estado: 'Pendiente',
+      estado: ESTADOS_NOTIFICACION_SALIENTE.PENDIENTE,
       intentos: 0,
       max_intentos: 5,
       proximo_intento_at: '',

@@ -725,6 +725,54 @@ export const ESTADOS_CARPETA = Object.freeze({
   ARCHIVADO: 'Archivado',
 });
 
+export const ESTADOS_CASO = Object.freeze({
+  ABIERTO: 'Abierto',
+  EN_ANALISIS: 'En análisis',
+  EN_REPARACION: 'En reparación',
+  ESPERANDO_CLIENTE: 'Esperando cliente',
+  RESUELTO: 'Resuelto',
+  CERRADO: 'Cerrado',
+  CANCELADO: 'Cancelado',
+});
+
+export const ESTADOS_HOJA_RUTA = Object.freeze({
+  BORRADOR: 'Borrador',
+  CONFIRMADA: 'Confirmada',
+  COMPLETADA: 'Completada',
+  CANCELADA: 'Cancelada',
+});
+
+export const ESTADOS_CAMPANA_MAIL = Object.freeze({
+  BORRADOR: 'Borrador',
+  ENCOLADA: 'Encolada',
+  ENVIADA: 'Enviada',
+  CANCELADA: 'Cancelada',
+});
+
+export const ESTADOS_NOTIFICACION_SALIENTE = Object.freeze({
+  PENDIENTE: 'Pendiente',
+  ENVIADO: 'Enviado',
+  ERROR: 'Error',
+});
+
+export const ESTADOS_ANTICIPO = Object.freeze({
+  PENDIENTE: 'Pendiente',
+  DESCONTADO: 'Descontado',
+  CANCELADO: 'Cancelado',
+});
+
+export const ESTADOS_PLAN_PAGO = Object.freeze({
+  ACTIVO: 'Activo',
+  CANCELADO: 'Cancelado',
+  CADUCO: 'Caduco',
+});
+
+export const ESTADOS_CUOTA_PLAN = Object.freeze({
+  PENDIENTE: 'Pendiente',
+  PAGADA: 'Pagada',
+  VENCIDA: 'Vencida',
+});
+
 export const ESTADOS_CONTRATO_COMERCIAL = Object.freeze({
   BORRADOR: 'Borrador',
   EN_REVISION: 'En Revisión',

@@ -1,12 +1,13 @@
 import { BaseRepository } from '../../../core/BaseRepository.js';
-import { createStateMachine } from '../../../core/stateMachine.js';
+import { createStateMachine, ESTADOS_HOJA_RUTA } from '../../../core/stateMachine.js';
 import { MODELS } from '../../../db/models.js';
 
+const EHR = ESTADOS_HOJA_RUTA;
 export const HOJA_RUTA_SM = createStateMachine({
-  'Borrador': ['Confirmada', 'Cancelada'],
-  'Confirmada': ['Completada', 'Cancelada'],
-  'Completada': [],
-  'Cancelada': [],
+  [EHR.BORRADOR]: [EHR.CONFIRMADA, EHR.CANCELADA],
+  [EHR.CONFIRMADA]: [EHR.COMPLETADA, EHR.CANCELADA],
+  [EHR.COMPLETADA]: [],
+  [EHR.CANCELADA]: [],
 }, { label: 'Hoja de ruta' });
 
 const ESTADOS_PARADA = ['Pendiente', 'Entregada', 'Omitida'];
@@ -95,7 +96,7 @@ export class FlotasService {
   deleteVehiculo(id) {
     const ex = this.vehiculoRepo.findById(Number(id));
     if (!ex) return false;
-    const margen = this.hojaRepo.query().where('vehiculo_id', ex.id).whereIn('estado', ['Borrador', 'Confirmada']).count();
+    const margen = this.hojaRepo.query().where('vehiculo_id', ex.id).whereIn('estado', [ESTADOS_HOJA_RUTA.BORRADOR, ESTADOS_HOJA_RUTA.CONFIRMADA]).count();
     if (margen > 0) throw new Error('El vehículo tiene hojas de ruta abiertas; cancelalas o completalas primero.');
     return this.vehiculoRepo.delete(ex.id);
   }
@@ -140,7 +141,7 @@ export class FlotasService {
         fecha,
         vehiculo_id: b.vehiculo_id ? Number(b.vehiculo_id) : null,
         chofer_contacto_id: b.chofer_contacto_id ? Number(b.chofer_contacto_id) : null,
-        estado: 'Borrador',
+        estado: ESTADOS_HOJA_RUTA.BORRADOR,
         observaciones: String(b.observaciones || '').trim(),
         creado_en: ahora,
         actualizado_en: ahora,
@@ -177,7 +178,7 @@ export class FlotasService {
   agregarParadaDesdeRemito(hojaId, { operacion_stock_id, orden = null, direccion = null, observaciones = '' } = {}, user = null) {
     const hoja = this.hojaRepo.findById(Number(hojaId));
     if (!hoja) throw new Error('Hoja de ruta no encontrada.', );
-    if (hoja.estado === 'Completada' || hoja.estado === 'Cancelada') {
+    if (hoja.estado === ESTADOS_HOJA_RUTA.COMPLETADA || hoja.estado === ESTADOS_HOJA_RUTA.CANCELADA) {
       throw new Error('La hoja de ruta ya está cerrada: no acepta nuevas paradas.');
     }
     const op = this.operacionRepo.findById(Number(operacion_stock_id));

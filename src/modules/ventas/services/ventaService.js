@@ -965,8 +965,8 @@ export class VentaService {
     const prev = this.getVentaById(ventaId)?.venta;
     const { emitirFacturaAfip } = await import('../../afip/services/afipService.js');
     const result = await emitirFacturaAfip(ventaId);
-    if (prev && ['Borrador', 'Presupuesto'].includes(prev.estado)) {
-      this.updateVenta(ventaId, { estado: 'Confirmada' }, user);
+    if (prev && [ESTADOS_VENTA.BORRADOR, ESTADOS_VENTA.PRESUPUESTO].includes(prev.estado)) {
+      this.updateVenta(ventaId, { estado: ESTADOS_VENTA.CONFIRMADA }, user);
     }
     let facturaMeli = { omitido: true };
     try {

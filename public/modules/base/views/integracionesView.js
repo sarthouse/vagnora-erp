@@ -397,8 +397,8 @@ export async function renderWebhookDetalleView({ webhookId = null } = {}) {
           <div class="card-header">
             <h2>Entregas recientes</h2>
             <div class="actions">
-              <button type="button" class="btn btn-sm" id="wh-btn-test">Probar envío</button>
-              ${String(existing.tipo || 'generico') !== 'slack' ? '<button type="button" class="btn btn-sm" id="wh-btn-rotate">Rotar Secreto</button>' : ''}
+              ${renderActionBtn({ icon: 'send', title: 'Probar envío', className: 'btn-sm', attrs: { id: 'wh-btn-test' } })}
+              ${String(existing.tipo || 'generico') !== 'slack' ? renderActionBtn({ icon: 'history', title: 'Rotar Secreto', className: 'btn-sm', attrs: { id: 'wh-btn-rotate' } }) : ''}
             </div>
           </div>
           <div id="wh-deliveries-table"></div>
@@ -567,8 +567,8 @@ export async function renderApiKeyDetalleView({ apiKeyId = null } = {}) {
           <div class="card-header">
             <h2>Resumen de uso</h2>
             <div class="actions">
-              <button type="button" class="btn btn-sm" id="apikey-btn-rotar">Rotar Token</button>
-              <button type="button" class="btn btn-sm btn-danger" id="apikey-btn-eliminar">Eliminar</button>
+              ${renderActionBtn({ icon: 'history', title: 'Rotar Token', className: 'btn-sm', attrs: { id: 'apikey-btn-rotar' } })}
+              ${renderActionBtn({ icon: 'delete', title: 'Eliminar', variant: 'danger', className: 'btn-sm', attrs: { id: 'apikey-btn-eliminar' } })}
             </div>
           </div>
           <div class="form-grid">

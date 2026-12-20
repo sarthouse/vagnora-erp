@@ -1,5 +1,7 @@
 import { api, toast } from '../../../lib/api.js';
-import { ESTADOS_NOMINA } from '../../../lib/stateMachine.js';
+import {
+  ESTADOS_NOMINA, ESTADOS_LIQUIDACION
+} from '../../../lib/stateMachine.js';
 import { esc, fmtMoney, fmtDate, renderActionBtn } from '../../../lib/format.js';
 import { navigate } from '../../../router.js';
 import { openPdfFromGetEndpoint } from '../../../lib/printClient.js';
@@ -353,7 +355,7 @@ export async function renderLiquidacionDetalleView(params = {}) {
                 </div>
                 <div class="actions">
                   ${selRecibo ? `<button type="button" class="btn" id="btn-print-sel-recibo">Imprimir Recibo PDF</button>` : ''}
-                  ${selRecibo && liq.estado !== 'Anulada' ? `<button type="button" class="btn btn-secondary" id="btn-solicitar-firma-recibo">Solicitar firma</button>` : ''}
+                  ${selRecibo && liq.estado !== ESTADOS_LIQUIDACION.ANULADA ? `<button type="button" class="btn btn-secondary" id="btn-solicitar-firma-recibo">Solicitar firma</button>` : ''}
                 </div>
               </div>
               <div id="liq-lineas-sheet"></div>

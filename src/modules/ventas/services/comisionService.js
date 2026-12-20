@@ -9,7 +9,7 @@ import {
   ESTADOS_ENTRADA_TRABAJO,
   CARACTERES_DOCUMENTO,
   ESTADOS_COMPRA,
-  ESTADOS_COBRO,
+  ESTADOS_COBRO, DOMINIOS_COMERCIALES, TIPOS_COMPROBANTE_TESORERIA
 } from '../../../core/stateMachine.js';
 import { MODELS } from '../../../db/models.js';
 
@@ -173,8 +173,8 @@ export class ComisionService {
       const imps = this.imputacionRepo.query()
         .where('comprobante_id', Number(cobroId))
         .where('factura_id', Number(venta.id))
-        .where('dominio', 'ventas')
-        .where('comprobante_tipo', 'cobro')
+        .where('dominio', DOMINIOS_COMERCIALES.VENTAS)
+        .where('comprobante_tipo', TIPOS_COMPROBANTE_TESORERIA.COBRO)
         .all();
       const suma = imps.reduce((s, i) => s + Number(i.monto_imputado || 0), 0);
       if (suma > 0) return suma;

@@ -1,3 +1,4 @@
+import { ESTADOS_LIQUIDACION } from '../../../core/stateMachine.js';
 import { BaseRepository } from '../../../core/BaseRepository.js';
 import { MODELS } from '../../../db/models.js';
 import { getEmpresaConfig } from '../../base/services/configService.js';
@@ -255,7 +256,7 @@ function normalizarPeriodoInput(periodo) {
 function liquidacionesDelPeriodo(periodo, { soloConfirmadas = true } = {}) {
   const { periodoTexto } = normalizarPeriodoInput(periodo);
   const qb = liquidacionRepoLsd.query().where('periodo', periodoTexto).orderBy('id', 'ASC');
-  if (soloConfirmadas) qb.where('estado', 'Confirmada');
+  if (soloConfirmadas) qb.where('estado', ESTADOS_LIQUIDACION.CONFIRMADA);
   return qb.all();
 }
 
@@ -325,7 +326,7 @@ export function exportarArchivoBancario({ liquidacion_id = null, periodo = null 
   if (liquidacion_id) {
     const det = getLiquidacionById(Number(liquidacion_id));
     if (!det) throw error404('Liquidación no encontrada');
-    if (det.liquidacion?.estado === 'Anulada') throw error404('La liquidación está anulada.');
+    if (det.liquidacion?.estado === ESTADOS_LIQUIDACION.ANULADA) throw error404('La liquidación está anulada.');
     liquidaciones = [det.liquidacion];
   } else {
     liquidaciones = liquidacionesDelPeriodo(periodo);

@@ -4,6 +4,7 @@ import path from 'node:path';
 import { verificarSqliteEnDisco } from '../../../db/restoreCheck.js';
 import { BaseRepository } from '../../../core/BaseRepository.js';
 import { MODELS } from '../../../db/models.js';
+import { ESTADOS_VENTA } from '../../../core/stateMachine.js';
 import { ENV } from '../../../config/env.js';
 import { DB_DIR, getDbPath, getCurrentDbName } from '../../../db.js';
 import { extraerEntradasZip } from '../../../core/xlsxEngine.js';
@@ -157,7 +158,7 @@ export class BackupRestoreService {
         .where('pendiente_factura', 1)
         .where('external_source', 'pos')
         .all()
-        .filter((v) => !v.facturado_por_id && v.estado !== 'Anulada').length;
+        .filter((v) => !v.facturado_por_id && v.estado !== ESTADOS_VENTA.ANULADA).length;
     } catch { posPendientesCaE = 0; }
 
     let dbMb = 0;

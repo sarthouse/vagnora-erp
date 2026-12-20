@@ -1,3 +1,4 @@
+import { ESTADOS_CAMPANA_MAIL } from '../../../lib/ssotConstants.js';
 import { api, toast } from '../../../lib/api.js';
 import { esc, fmtDateTime, renderActionBtn, cargarConFallback } from '../../../lib/format.js';
 import {
@@ -406,10 +407,10 @@ export async function renderMailView() {
                 { key: 'errores', label: 'Errores', align: 'right', render: (c) => esc(c.errores ?? 0) },
                 {
                   key: 'acciones', label: '', align: 'right',
-                  render: (c) => c.estado === 'Borrador' ? `
+                  render: (c) => c.estado === ESTADOS_CAMPANA_MAIL.BORRADOR ? `
                     <div class="actions">
-                      <button type="button" class="btn btn-primary btn-sm" data-campana-preview="${c.id}">Vista previa</button>
-                      <button type="button" class="btn btn-sm" data-campana-enviar="${c.id}">Enviar campaña</button>
+                      ${renderActionBtn({ icon: 'view', title: 'Vista previa', className: 'btn-sm btn-primary', attrs: { 'data-campana-preview': c.id } })}
+                      ${renderActionBtn({ icon: 'send', title: 'Enviar campaña', className: 'btn-sm', attrs: { 'data-campana-enviar': c.id } })}
                     </div>` : '—',
                 },
               ],

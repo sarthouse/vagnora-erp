@@ -1,5 +1,5 @@
 import { api } from '../../../lib/api.js';
-import { esc } from '../../../lib/format.js';
+import { esc, renderActionBtn } from '../../../lib/format.js';
 import { navigate } from '../../../router.js';
 import { api as apiCall, toast } from '../../../lib/api.js';
 import { mountPageView, renderFilterBar, renderCalendarView, createModal, showPromptModal, showConfirmModal } from '../../../lib/engine/index.js';
@@ -46,8 +46,8 @@ export async function renderCalendarioView() {
               <div class="card-header">
                 <div><strong>${esc(f.nombre || 'Feed')}</strong> <span class="muted text-sm">Creado: ${esc(f.creado_en || '-')}</span></div>
                 <div class="actions">
-                  <button type="button" class="btn btn-sm" data-feed-rotar="${f.id}">Rotar enlace</button>
-                  <button type="button" class="btn btn-sm" data-feed-revocar="${f.id}">Revocar</button>
+                  ${renderActionBtn({ icon: 'history', title: 'Rotar enlace', className: 'btn-sm', attrs: { 'data-feed-rotar': f.id } })}
+                  ${renderActionBtn({ icon: 'cancel', title: 'Revocar', className: 'btn-sm', attrs: { 'data-feed-revocar': f.id } })}
                 </div>
               </div>
               <p class="muted text-sm">Estado: ${Number(f.activo) === 1 ? 'Activo' : 'Revocado'} · Último uso: ${esc(f.ultimo_uso_en || 'Sin uso todavía')}</p>

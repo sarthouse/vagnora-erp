@@ -1,3 +1,4 @@
+import { ESTADOS_HOJA_RUTA } from '../../../lib/ssotConstants.js';
 import { api, toast } from '../../../lib/api.js';
 import { esc, estadoBadge, fmtDate, linkMapa, linkSeguimientoEnvio } from '../../../lib/format.js';
 import { navigate } from '../../../router.js';
@@ -168,8 +169,8 @@ export async function renderHojaRutaDetalleView({ id }) {
     breadcrumb: { label: 'Volver a Flotas', href: '/flotas' },
     actions: [
       { label: 'Estado: ' + (hoja.estado || 'Borrador') },
-      ...(hoja.estado === 'Borrador' ? [{ label: 'Confirmar hoja', primary: true, onClick: async () => { try { await api(`/api/flotas/hojas-ruta/${id}/estado`, { method: 'POST', body: { estado: 'Confirmada' } }); toast('Hoja confirmada'); await renderHojaRutaDetalleView({ id }); } catch (err) { toast(err.message, true); } } }] : []),
-      ...(hoja.estado === 'Confirmada' ? [{ label: 'Completar hoja', onClick: async () => { try { await api(`/api/flotas/hojas-ruta/${id}/estado`, { method: 'POST', body: { estado: 'Completada' } }); toast('Hoja completada'); await renderHojaRutaDetalleView({ id }); } catch (err) { toast(err.message, true); } } }] : []),
+      ...(hoja.estado === ESTADOS_HOJA_RUTA.BORRADOR ? [{ label: 'Confirmar hoja', primary: true, onClick: async () => { try { await api(`/api/flotas/hojas-ruta/${id}/estado`, { method: 'POST', body: { estado: ESTADOS_HOJA_RUTA.CONFIRMADA } }); toast('Hoja confirmada'); await renderHojaRutaDetalleView({ id }); } catch (err) { toast(err.message, true); } } }] : []),
+      ...(hoja.estado === ESTADOS_HOJA_RUTA.CONFIRMADA ? [{ label: 'Completar hoja', onClick: async () => { try { await api(`/api/flotas/hojas-ruta/${id}/estado`, { method: 'POST', body: { estado: ESTADOS_HOJA_RUTA.COMPLETADA } }); toast('Hoja completada'); await renderHojaRutaDetalleView({ id }); } catch (err) { toast(err.message, true); } } }] : []),
     ],
     tabs: [{
       id: 'paradas',

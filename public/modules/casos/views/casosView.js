@@ -1,3 +1,4 @@
+import { ESTADOS_CASO } from '../../../lib/ssotConstants.js';
 import { api, toast } from '../../../lib/api.js';
 import { esc, estadoBadge, fmtDate } from '../../../lib/format.js';
 import { navigate } from '../../../router.js';
@@ -70,7 +71,7 @@ export async function renderCasosView() {
       kpis: [
         { label: 'Abiertos', value: String((casos || []).filter((c) => c.estado === 'Abierto').length) },
         { label: 'En reparación', value: String((casos || []).filter((c) => c.estado === 'En reparación').length) },
-        { label: 'Urgentes', value: String((casos || []).filter((c) => c.prioridad === 'urgente' && !['Resuelto', 'Cerrado', 'Cancelado'].includes(c.estado)).length) },
+        { label: 'Urgentes', value: String((casos || []).filter((c) => c.prioridad === 'urgente' && ![ESTADOS_CASO.RESUELTO, ESTADOS_CASO.CERRADO, ESTADOS_CASO.CANCELADO].includes(c.estado)).length) },
         { label: 'Total', value: String((casos || []).length) },
       ],
       tabs: [{

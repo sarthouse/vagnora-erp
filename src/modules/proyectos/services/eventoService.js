@@ -1,5 +1,7 @@
 import { BaseRepository } from '../../../core/BaseRepository.js';
-import { ESTADOS_TAREA, ESTADOS_VENTA } from '../../../core/stateMachine.js';
+import {
+  ESTADOS_TAREA, ESTADOS_VENTA, ESTADOS_PEDIDO, ESTADOS_LIQUIDACION, ESTADOS_CUOTA_PLAN, ESTADOS_AUSENCIA, ESTADOS_CASO
+} from '../../../core/stateMachine.js';
 import { MODELS } from '../../../db/models.js';
 import { getVencimientosAfip } from '../../afip/services/afipService.js';
 import { getFacturasImputadasMap } from '../../tesoreria/services/imputacionService.js';
@@ -222,7 +224,7 @@ export class ProyectoEventoService {
       }));
 
     const requerimientos = this.pedidoRepo.query()
-      .whereNotIn('estado', ['Cancelado', 'Entregado'])
+      .whereNotIn('estado', [ESTADOS_PEDIDO.CANCELADO, ESTADOS_PEDIDO.ENTREGADO])
       .where('fecha_est', '!=', '')
       .whereNotNull('fecha_est')
       .all()
@@ -321,7 +323,7 @@ export class ProyectoEventoService {
         };
         const liquidacionRepoLocal = this.liquidacionRepo || new BaseRepository({ model: MODELS.liquidaciones_sueldos });
         const conLiquidacionFinal = new Set(
-          liquidacionRepoLocal.query().where('tipo_liquidacion', 'Liquidación Final').where('estado', 'Confirmada').all()
+          liquidacionRepoLocal.query().where('tipo_liquidacion', 'Liquidación Final').where('estado', ESTADOS_LIQUIDACION.CONFIRMADA).all()
             .flatMap(l => [l.empleado_id].filter(Boolean).map(Number)),
         );
         // Confirmada con recibo del empleado: se resuelve por recibos si la liquidación no guarda empleado directo.
@@ -329,7 +331,7 @@ export class ProyectoEventoService {
           const reciboRepoLocal = new BaseRepository({ model: MODELS.liquidacion_recibos });
           for (const r of reciboRepoLocal.query().all()) {
             const liq = liquidacionRepoLocal.findById(Number(r.liquidacion_id));
-            if (liq && liq.tipo_liquidacion === 'Liquidación Final' && liq.estado === 'Confirmada') conLiquidacionFinal.add(Number(r.empleado_id));
+            if (liq && liq.tipo_liquidacion === 'Liquidación Final' && liq.estado === ESTADOS_LIQUIDACION.CONFIRMADA) conLiquidacionFinal.add(Number(r.empleado_id));
           }
         } catch { /* sin recibos legibles: se usa el conjunto por liquidación */ }
         const items = [];
@@ -445,7 +447,7 @@ export class ProyectoEventoService {
             fecha, fecha_inicio: fecha, fecha_fin: fecha, todo_el_dia: true, responsable_nombre: '',
           });
         }
-        for (const cuota of this.legalCuotaRepo.query().whereIn('estado', ['Pendiente', 'Vencida']).all()) {
+        for (const cuota of this.legalCuotaRepo.query().whereIn('estado', [ESTADOS_CUOTA_PLAN.PENDIENTE, ESTADOS_CUOTA_PLAN.VENCIDA]).all()) {
           const fecha = cut10(cuota.fecha_vencimiento || '');
           if (!fecha || !inRange(fecha)) continue;
           const plan = this.legalPlanRepo.findById(Number(cuota.plan_id));
@@ -506,7 +508,7 @@ export class ProyectoEventoService {
       try {
         return this.licenciaRepo.query()
           .where('fecha_alta_medica', '!=', '')
-          .whereIn('estado', ['Pendiente', 'Aprobada'])
+          .whereIn('estado', [ESTADOS_AUSENCIA.PENDIENTE, ESTADOS_AUSENCIA.APROBADA])
           .all()
           .filter((l) => cut10(l.fecha_alta_medica) && inRange(cut10(l.fecha_alta_medica)))
           .map((l) => {
@@ -565,7 +567,7 @@ export class ProyectoEventoService {
     const casos = (() => {
       try {
         return this.casoRepo.query()
-          .whereNotIn('estado', ['Resuelto', 'Cerrado', 'Cancelado'])
+          .whereNotIn('estado', [ESTADOS_CASO.RESUELTO, ESTADOS_CASO.CERRADO, ESTADOS_CASO.CANCELADO])
           .where('fecha_compromiso', '!=', '')
           .whereNotNull('fecha_compromiso')
           .all()

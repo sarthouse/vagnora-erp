@@ -13,6 +13,7 @@ import {
 import { getFlujoStockMatriz } from './stockProyeccionHelper.js';
 import { BaseRepository } from '../../../core/BaseRepository.js';
 import { MODELS } from '../../../db/models.js';
+import { ESTADOS_ASIENTO } from '../../../core/stateMachine.js';
 import { getEmpresaConfig } from '../../base/services/configService.js';
 import { REFERENCIAS_TIPO } from '../../../core/stateMachine.js';
 import { getActiveEmpresaId } from '../../../core/empresaContext.js';
@@ -460,7 +461,7 @@ export function getValoracionInventario() {
       .select('al.debe AS debe', 'al.haber AS haber')
       .innerJoin('asientos', 'a', 'a.id', 'al.asiento_id')
       .whereIn('al.plan_cuenta_id', planIds)
-      .where('a.estado', 'Confirmado')
+      .where('a.estado', ESTADOS_ASIENTO.CONFIRMADO)
       .all();
     saldoContable = Number(lineas.reduce((s, l) => s + Number(l.debe || 0) - Number(l.haber || 0), 0).toFixed(2));
   }

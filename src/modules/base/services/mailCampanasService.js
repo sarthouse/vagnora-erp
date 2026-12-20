@@ -1,5 +1,6 @@
 import { BaseRepository } from '../../../core/BaseRepository.js';
 import { MODELS } from '../../../db/models.js';
+import { ESTADOS_CAMPANA_MAIL, ESTADOS_VENTA } from '../../../core/stateMachine.js';
 import { defaultMailService } from './mailService.js';
 import { sanitizeRichHtml } from '../../../core/sanitize.js';
 import { createLogger } from '../../../core/logger.js';
@@ -36,7 +37,7 @@ export class MailCampanasService {
     if (conComprasDias > 0) {
       const corte = new Date(Date.now() - conComprasDias * 86400000).toISOString().slice(0, 10);
       const idsConCompra = new Set(
-        this.ventaRepo.query().select('contacto_id').where('fecha', '>=', corte).whereIn('estado', ['Confirmada', 'Entregada']).all()
+        this.ventaRepo.query().select('contacto_id').where('fecha', '>=', corte).whereIn('estado', [ESTADOS_VENTA.CONFIRMADA, ESTADOS_VENTA.ENTREGADA]).all()
           .map((v) => Number(v.contacto_id)),
       );
       contactos = contactos.filter((c) => idsConCompra.has(Number(c.id)));
@@ -77,7 +78,7 @@ export class MailCampanasService {
       asunto,
       cuerpo_html: sanitizeRichHtml(String(b.cuerpo_html || '')),
       segmento_json: JSON.stringify(b.segmento || {}),
-      estado: 'Borrador',
+      estado: ESTADOS_CAMPANA_MAIL.BORRADOR,
       total_destinatarios: 0,
       enviados: 0,
       errores: 0,
@@ -90,7 +91,7 @@ export class MailCampanasService {
   updateCampana(id, b = {}, user = null) {
     const ex = this.campanaRepo.findById(Number(id));
     if (!ex) return null;
-    if (ex.estado !== 'Borrador') throw badRequest('Solo se pueden editar campañas en Borrador.');
+    if (ex.estado !== ESTADOS_CAMPANA_MAIL.BORRADOR) throw badRequest('Solo se pueden editar campañas en Borrador.');
     const patch = {};
     if (b.nombre !== undefined) patch.nombre = String(b.nombre || '').trim();
     if (b.asunto !== undefined) patch.asunto = String(b.asunto || '').trim();
@@ -103,8 +104,8 @@ export class MailCampanasService {
   cancelarCampana(id, user = null) {
     const ex = this.campanaRepo.findById(Number(id));
     if (!ex) return null;
-    if (ex.estado === 'Enviada') throw badRequest('La campaña ya fue enviada.');
-    this.campanaRepo.update(ex.id, { estado: 'Cancelada' }, user);
+    if (ex.estado === ESTADOS_CAMPANA_MAIL.ENVIADA) throw badRequest('La campaña ya fue enviada.');
+    this.campanaRepo.update(ex.id, { estado: ESTADOS_CAMPANA_MAIL.CANCELADA }, user);
     return this.getCampana(ex.id);
   }
 
@@ -116,7 +117,7 @@ export class MailCampanasService {
   enviarCampana(id, user = null) {
     const camp = this.campanaRepo.findById(Number(id));
     if (!camp) return null;
-    if (camp.estado !== 'Borrador') throw badRequest(`La campaña ya está ${camp.estado}: solo se envían campañas en Borrador.`);
+    if (camp.estado !== ESTADOS_CAMPANA_MAIL.BORRADOR) throw badRequest(`La campaña ya está ${camp.estado}: solo se envían campañas en Borrador.`);
     const destinatarios = this._destinatarios(this._parseSegmento(camp.segmento_json));
     const firma = this.mailService._resolverFirma({ user });
     let errores = 0;

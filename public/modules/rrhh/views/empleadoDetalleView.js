@@ -321,7 +321,7 @@ export async function renderEmpleadoDetalleView(params = {}) {
                     <label><span>Certificado Art. 80 entregado el</span><input type="date" id="chk-art80" value="${esc(emp.art80_entregado_en || '')}" /></label>
                   </div>
                   <div class="actions mt-md">
-                    <button type="button" class="btn btn-primary btn-sm" id="btn-emp-checklist">Guardar checklist</button>
+                    ${renderActionBtn({ icon: 'check', title: 'Guardar checklist', className: 'btn-sm btn-primary', attrs: { id: 'btn-emp-checklist' } })}
                     ${emp.fecha_baja ? `<span class="badge badge-warn">Baja ${esc(emp.fecha_baja)}${emp.motivo_baja ? ` · ${esc(emp.motivo_baja)}` : ''}</span>` : '<span class="badge badge-muted">Sin baja registrada</span>'}
                   </div>
                 </div>

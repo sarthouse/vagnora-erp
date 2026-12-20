@@ -187,7 +187,7 @@ Estado real contrastado contra el código: el CRM existe y funciona como pipelin
 
 - **Webhook público de leads** con token revocable (mismo patrón que el portal público): un formulario externo crea contacto + oportunidad Lead con origen estructurado (`origen_canal` enum: directo, web, Meta, referido…), deduplicando por email/CUIT.
 - **WhatsApp/Telegram entrantes — implementados:** webhook público opt-in de Meta (`GET/POST /api/webhooks/meta/whatsapp`, firma HMAC sobre el raw body, sin crear contactos silenciosamente) y polling `getUpdates` de Telegram en el worker compartido; ambos registran en `crm_conversaciones`/`crm_mensajes` con espejo en la timeline y dedupe por id del proveedor (ver [COMPLETADOS.md](COMPLETADOS.md)).
-- **Mercado Libre — implementado** (`6c6b733`): las preguntas sin responder entran a la Bandeja del CRM (cola `meli_preguntas`, canal `mercadolibre`) y se responde desde ahí vía `POST /answers`. **WooCommerce — pendiente**: sus notas/pedidos como interacciones entrantes de la oportunidad/contacto, sin pisar el módulo de mensajes del canal.
+- **Mercado Libre — implementado** (`6c6b733`): las preguntas sin responder entran a la Bandeja del CRM (cola `meli_preguntas`, canal `mercadolibre`) y se responde desde ahí vía `POST /answers`. **Instagram entrante y notas/pedidos de WooCommerce como interacciones: solo si se pide / depende de integración externa** — no hay trabajo de código comprometido hasta que un cliente lo requiera con credenciales del canal.
 - Email entrante: depende de la decisión de bandeja IMAP de §4 (solo si se pide); §9 queda en la misma condición para sus entrantes de correo. Hasta entonces la carga manual de interacciones sigue siendo la vía para el correo.
 
 ### Fase 4 — Campañas y segmentación

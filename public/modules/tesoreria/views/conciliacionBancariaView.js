@@ -1,3 +1,4 @@
+import { TIPOS_CUENTA_TESORERIA } from '../../../lib/ssotConstants.js';
 import { api, toast } from '../../../lib/api.js';
 import { esc, estadoBadge, fmtDate, fmtMoney } from '../../../lib/format.js';
 import { mountPageView, renderDataTable, createModal, showConfirmModal } from '../../../lib/engine/index.js';
@@ -10,7 +11,7 @@ export async function renderConciliacionBancariaViewNueva() {
   const root = document.getElementById('app-view');
   if (!root) return;
   const cuentas = await api('/api/tesoreria/cuentas').catch(() => []);
-  const cuentasBancarias = (cuentas || []).filter((c) => ['banco', 'billetera', 'digital'].includes(c.tipo) || c.tipo === 'banco');
+  const cuentasBancarias = (cuentas || []).filter((c) => [TIPOS_CUENTA_TESORERIA.BANCO, TIPOS_CUENTA_TESORERIA.BILLETERA, TIPOS_CUENTA_TESORERIA.DIGITAL].includes(c.tipo) || c.tipo === TIPOS_CUENTA_TESORERIA.BANCO);
   let cuentaId = cuentasBancarias[0]?.id ? String(cuentasBancarias[0].id) : '';
 
   const draw = async () => {

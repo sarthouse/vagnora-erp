@@ -736,10 +736,10 @@ const docColumns = [
             <div class="card-header"><h2>Fichar entrada / salida</h2></div>
             <div class="card-body">
               <div class="actions">
-                <button type="button" class="btn btn-primary btn-sm" data-fichar="entrada">Fichar entrada</button>
-                <button type="button" class="btn btn-sm" data-fichar="salida">Fichar salida</button>
-                <button type="button" class="btn btn-sm" data-fichar="pausa_inicio">Iniciar pausa</button>
-                <button type="button" class="btn btn-sm" data-fichar="pausa_fin">Fin de pausa</button>
+                ${renderActionBtn({ icon: 'receive', title: 'Fichar entrada', className: 'btn-sm btn-primary', attrs: { 'data-fichar': 'entrada' } })}
+                ${renderActionBtn({ icon: 'send', title: 'Fichar salida', className: 'btn-sm', attrs: { 'data-fichar': 'salida' } })}
+                ${renderActionBtn({ icon: 'play', title: 'Iniciar pausa', className: 'btn-sm', attrs: { 'data-fichar': 'pausa_inicio' } })}
+                ${renderActionBtn({ icon: 'check', title: 'Fin de pausa', className: 'btn-sm', attrs: { 'data-fichar': 'pausa_fin' } })}
               </div>
               <p class="muted text-sm mt-md" id="miportal-fichajes-resumen"></p>
             </div>

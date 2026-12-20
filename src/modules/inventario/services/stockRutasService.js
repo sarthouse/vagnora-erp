@@ -1,5 +1,6 @@
 import { BaseRepository } from '../../../core/BaseRepository.js';
 import { MODELS } from '../../../db/models.js';
+import { ESTADOS_OP_STOCK } from '../../../core/stateMachine.js';
 import { createOperacionStock, confirmarOperacionStock } from './operacionStockService.js';
 
 const TIPO_OP_MAP = { recepcion: 'recepcion', interno: 'traslado', despacho: 'entrega' };
@@ -127,7 +128,7 @@ export class StockRutasService {
     const tipoOp = TIPO_OP_MAP[regla.tipo_operacion] || 'traslado';
     const creadaId = this.crearOperacionFn({
       tipo: tipoOp,
-      estado: 'Borrador',
+      estado: ESTADOS_OP_STOCK.BORRADOR,
       ubicacion_origen_id: Number(regla.ubicacion_origen_id),
       ubicacion_destino_id: Number(regla.ubicacion_destino_id),
       referencia_tipo: 'stock_ruta',
@@ -280,7 +281,7 @@ export class StockRutasService {
       })),
       operaciones_encadenadas: encadenadas.length,
       por_estado: porEstado,
-      pendientes_qc: encadenadas.filter((o) => o.estado === 'Borrador').length,
+      pendientes_qc: encadenadas.filter((o) => o.estado === ESTADOS_OP_STOCK.BORRADOR).length,
     };
   }
 }

@@ -1,5 +1,5 @@
 import { api, toast } from '../../../lib/api.js';
-import { esc, fmtMoney } from '../../../lib/format.js';
+import { esc, fmtMoney, renderActionBtn } from '../../../lib/format.js';
 import { createModal, showFormModal } from '../../../lib/engine/index.js';
 
 /**
@@ -46,7 +46,7 @@ export async function renderCatalogoPublicoView(container, slug) {
               <p class="muted text-sm">SKU ${esc(p.sku || '—')}</p>
               <p><strong>${p.precio === null || p.precio === undefined ? 'Consultar' : fmtMoney(p.precio)}</strong></p>
               <div class="actions">
-                <button type="button" class="btn btn-sm btn-primary" data-catalogo-add="${p.id}">Agregar al pedido</button>
+                ${renderActionBtn({ icon: 'plus', title: 'Agregar al pedido', className: 'btn-sm btn-primary', attrs: { 'data-catalogo-add': p.id } })}
               </div>
             </div>
           </article>`).join('')

@@ -1,23 +1,25 @@
 import { BaseRepository } from '../../../core/BaseRepository.js';
-import { createStateMachine } from '../../../core/stateMachine.js';
+import { createStateMachine, ESTADOS_CASO } from '../../../core/stateMachine.js';
+export { ESTADOS_CASO };
 import { MODELS } from '../../../db/models.js';
 import { domainBus } from '../../../core/eventBus.js';
 
-export const ESTADOS_CASO = ['Abierto', 'En análisis', 'En reparación', 'Esperando cliente', 'Resuelto', 'Cerrado', 'Cancelado'];
+const ESTADOS_CASO_LISTA = Object.values(ESTADOS_CASO);
 
+const E = ESTADOS_CASO;
 export const CASO_SM = createStateMachine({
-  'Abierto': ['En análisis', 'En reparación', 'Esperando cliente', 'Resuelto', 'Cerrado', 'Cancelado'],
-  'En análisis': ['En reparación', 'Esperando cliente', 'Resuelto', 'Cerrado', 'Cancelado', 'Abierto'],
-  'En reparación': ['Esperando cliente', 'Resuelto', 'Cerrado', 'Cancelado', 'En análisis'],
-  'Esperando cliente': ['En análisis', 'En reparación', 'Resuelto', 'Cerrado', 'Cancelado'],
-  'Resuelto': ['Cerrado', 'En análisis'],
-  'Cerrado': [],
-  'Cancelado': [],
+  [E.ABIERTO]: [E.EN_ANALISIS, E.EN_REPARACION, E.ESPERANDO_CLIENTE, E.RESUELTO, E.CERRADO, E.CANCELADO],
+  [E.EN_ANALISIS]: [E.EN_REPARACION, E.ESPERANDO_CLIENTE, E.RESUELTO, E.CERRADO, E.CANCELADO, E.ABIERTO],
+  [E.EN_REPARACION]: [E.ESPERANDO_CLIENTE, E.RESUELTO, E.CERRADO, E.CANCELADO, E.EN_ANALISIS],
+  [E.ESPERANDO_CLIENTE]: [E.EN_ANALISIS, E.EN_REPARACION, E.RESUELTO, E.CERRADO, E.CANCELADO],
+  [E.RESUELTO]: [E.CERRADO, E.EN_ANALISIS],
+  [E.CERRADO]: [],
+  [E.CANCELADO]: [],
 }, { label: 'Caso' });
 
 const TIPOS_CASO = ['soporte', 'garantia', 'rma', 'reparacion', 'mantenimiento'];
 const PRIORIDADES_CASO = ['baja', 'media', 'alta', 'urgente'];
-const TERMINALES = new Set(['Resuelto', 'Cerrado']);
+const TERMINALES = new Set([ESTADOS_CASO.RESUELTO, ESTADOS_CASO.CERRADO]);
 
 function siguienteNumero(repo) {
   const rows = repo.query().select('numero').all();
@@ -116,7 +118,7 @@ export class CasoService {
     const ex = this.casoRepo.findById(Number(id));
     if (!ex) return null;
     const destino = String(estado || '').trim();
-    if (!ESTADOS_CASO.includes(destino)) throw new Error(`Estado de caso inválido: ${estado}.`);
+    if (!ESTADOS_CASO_LISTA.includes(destino)) throw new Error(`Estado de caso inválido: ${estado}.`);
     CASO_SM.assertTransition(ex.estado, destino, { allowSame: true });
     const patch = { estado: destino };
     if (resolucion !== null && resolucion !== undefined) patch.resolucion = String(resolucion).trim();
@@ -144,7 +146,7 @@ export class CasoService {
   deleteCaso(id) {
     const ex = this.casoRepo.findById(Number(id));
     if (!ex) return false;
-    if (!['Abierto', 'Cancelado'].includes(ex.estado)) {
+    if (![ESTADOS_CASO.ABIERTO, ESTADOS_CASO.CANCELADO].includes(ex.estado)) {
       throw new Error('Solo se pueden eliminar casos Abiertos o Cancelados.');
     }
     return this.casoRepo.delete(ex.id);

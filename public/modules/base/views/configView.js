@@ -1,3 +1,4 @@
+import { ENTORNOS_AFIP } from '../../../lib/ssotConstants.js';
 import { api, toast, refreshKPIs } from '../../../lib/api.js';
 import { TIPOS_IMPUESTO, CARACTERES_DOCUMENTO } from '../../../lib/ssotConstants.js';
 import { esc, PROVINCIAS_AR, fmtDateTime } from '../../../lib/format.js';
@@ -565,7 +566,7 @@ export async function renderConfigView() {
                   <p class="muted">Credenciales por proveedor para cotizar, crear envíos y consultar tracking. Se guardan cifradas y nunca se muestran al volver a entrar. OCA y OCASA requieren contrato comercial activo.</p>
                   <div class="form-grid">
                     <label><span>Proveedor</span><select id="log-prov">${proveedores.map(([v, l]) => `<option value="${v}" ${v === proveedor ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
-                    <label><span>Entorno</span><select id="log-entorno"><option value="homologacion" ${cfg.entorno === 'homologacion' ? 'selected' : ''}>Homologación</option><option value="produccion" ${cfg.entorno === 'produccion' ? 'selected' : ''}>Producción</option></select></label>
+                    <label><span>Entorno</span><select id="log-entorno"><option value="homologacion" ${cfg.entorno === ENTORNOS_AFIP.HOMOLOGACION ? 'selected' : ''}>Homologación</option><option value="${ENTORNOS_AFIP.PRODUCCION}" ${cfg.entorno === ENTORNOS_AFIP.PRODUCCION ? 'selected' : ''}>Producción</option></select></label>
                     <label><span>URL de la API (opcional)</span><input type="text" id="log-url" value="${esc(cfg.api_url || '')}" placeholder="https://api.proveedor.com" /></label>
                     <label><span>Contrato</span><input type="text" id="log-contrato" value="${esc(cfg.contrato || '')}" /></label>
                     <label><span>Nro. de cliente</span><input type="text" id="log-cliente" value="${esc(cfg.cliente_id || '')}" /></label>
@@ -580,7 +581,7 @@ export async function renderConfigView() {
                   try {
                     await api('/api/config/logistica', { method: 'PUT', body: {
                       proveedor,
-                      entorno: host.querySelector('#log-entorno')?.value || 'homologacion',
+                      entorno: host.querySelector('#log-entorno')?.value || ENTORNOS_AFIP.HOMOLOGACION,
                       api_url: host.querySelector('#log-url')?.value || '',
                       contrato: host.querySelector('#log-contrato')?.value || '',
                       cliente_id: host.querySelector('#log-cliente')?.value || '',

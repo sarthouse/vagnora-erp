@@ -941,9 +941,9 @@ export async function renderMpView() {
           if (!pago) return;
           const cuotas = Number(pago.cuotas || 1);
           const montoRow = (label, html) => `
-            <div style="display:flex;justify-content:space-between;gap:16px;padding:6px 0;border-bottom:1px solid var(--border)">
+            <div class="mp-monto-row">
               <span class="muted">${esc(label)}</span>
-              <span style="text-align:right">${html}</span>
+              <span class="mp-monto-valor">${html}</span>
             </div>`;
           const modal = createModal({
             title: `Operación de Mercado Pago #${esc(pago.payment_id || pago.id)}`,

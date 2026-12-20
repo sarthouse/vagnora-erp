@@ -1,5 +1,6 @@
 import { BaseRepository } from '../../../core/BaseRepository.js';
 import { MODELS } from '../../../db/models.js';
+import { CARACTERES_DOCUMENTO, ESTADOS_VENTA } from '../../../core/stateMachine.js';
 
 function noEncontrado(slug) {
   const err = new Error(`Catálogo no encontrado: ${slug}`);
@@ -123,13 +124,13 @@ export class CatalogoPublicoService {
     ].filter(Boolean).join('\n');
     const id = createVenta({
       contacto_id: contacto.id,
-      caracter: 'interno',
+      caracter: CARACTERES_DOCUMENTO.INTERNO,
       tipo_comprobante: 'FX',
-      estado: 'Presupuesto',
+      estado: ESTADOS_VENTA.PRESUPUESTO,
       observaciones: notas,
       lineas,
     }, null);
-    return { id, estado: 'Presupuesto' };
+    return { id, estado: ESTADOS_VENTA.PRESUPUESTO };
   }
 }
 
