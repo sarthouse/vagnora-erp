@@ -42,6 +42,10 @@ function applyNavPermissions(sidebar) {
   sidebar.querySelectorAll('a[data-perm]').forEach(a => {
     a.style.display = window.__hasPerm(a.dataset.perm) ? '' : 'none';
   });
+  sidebar.querySelectorAll('a[data-perm-any]').forEach(a => {
+    const oks = String(a.dataset.permAny || '').split(',').map(s => s.trim()).filter(Boolean);
+    a.style.display = oks.some(pp => window.__hasPerm(pp)) ? '' : 'none';
+  });
   sidebar.querySelectorAll('.nav-group').forEach(group => {
     const anyVisible = Array.from(group.querySelectorAll('a')).some(a => a.style.display !== 'none');
     group.style.display = anyVisible ? '' : 'none';
@@ -49,6 +53,10 @@ function applyNavPermissions(sidebar) {
   // Navbar horizontal: mismas reglas de permisos para pantallas y módulos del selector
   document.querySelectorAll('#navbar-screens .tab[data-perm]').forEach(a => {
     a.style.display = window.__hasPerm(a.dataset.perm) ? '' : 'none';
+  });
+  document.querySelectorAll('#navbar-screens a[data-perm-any]').forEach(a => {
+    const oks = String(a.dataset.permAny || '').split(',').map(s2 => s2.trim()).filter(Boolean);
+    a.style.display = oks.some(pp => window.__hasPerm(pp)) ? '' : 'none';
   });
   document.querySelectorAll('#navbar-screens [data-menu-wrap]').forEach(wrap => {
     const anyVisible = [...wrap.querySelectorAll('a.tab')].some(a => a.style.display !== 'none');
@@ -59,7 +67,7 @@ function applyNavPermissions(sidebar) {
     if (!group) return;
     const anyVisible = group.items.some(it => {
       const links = Array.isArray(it.children) && it.children.length ? it.children : [it];
-      return links.some(l => !l.perm || window.__hasPerm(l.perm));
+      return links.some(l => (!l.perm && !Array.isArray(l.permAny)) || window.__hasPerm(l.perm) || (Array.isArray(l.permAny) && l.permAny.some(pp => window.__hasPerm(pp))));
     });
     btn.style.display = anyVisible ? '' : 'none';
   });

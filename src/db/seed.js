@@ -144,6 +144,7 @@ const DEFAULT_GRUPOS = [
       'ventas.ver', 'ventas.editar', 'ventas.anular',
       'comisiones.liquidar',
       'tesoreria.ver', 'tesoreria.cobrar',
+      'casos.ver', 'casos.editar', 'flotas.ver', 'flotas.editar',
     ]),
     es_admin: 0,
   },
@@ -156,7 +157,7 @@ const DEFAULT_GRUPOS = [
   {
     nombre: 'Vendedor',
     descripcion: 'Ventas de mostrador, presupuestos y cobro al cliente (no anula ni liquida comisiones)',
-    permisos_json: JSON.stringify(['ventas.ver', 'ventas.editar', 'contactos.ver', 'inventario.ver', 'tesoreria.ver', 'tesoreria.cobrar']),
+    permisos_json: JSON.stringify(['ventas.ver', 'ventas.editar', 'contactos.ver', 'inventario.ver', 'tesoreria.ver', 'tesoreria.cobrar', 'casos.ver']),
     es_admin: 0,
   },
   {
@@ -168,7 +169,7 @@ const DEFAULT_GRUPOS = [
   {
     nombre: 'Depósito',
     descripcion: 'Stock, recepciones, remitos y ajustes (sin precios de venta)',
-    permisos_json: JSON.stringify(['inventario.ver', 'inventario.editar', 'inventario.ajustar', 'produccion.ver', 'contactos.ver']),
+    permisos_json: JSON.stringify(['inventario.ver', 'inventario.editar', 'inventario.ajustar', 'produccion.ver', 'contactos.ver', 'flotas.ver']),
     es_admin: 0,
   },
   {

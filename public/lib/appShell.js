@@ -29,6 +29,7 @@ export const NAV_GROUPS = [
       { href: '/inventario', label: 'Existencias', menu: 'Stock', perm: 'inventario.ver' },
       { href: '/inventario/flujo-stock', label: 'Flujo de Stock', menu: 'Stock', perm: 'inventario.ver' },
       { href: '/operaciones-stock', label: 'Operaciones', menu: 'Stock', perm: 'inventario.ver' },
+      { href: '/flotas', label: 'Flotas', menu: 'Stock', perm: 'flotas.ver' },
       { href: '/inventario/categorias', label: 'Categorías', menu: 'Catálogo', perm: 'inventario.ver' },
       { href: '/inventario/kardex', label: 'Kardex valorizado', menu: 'Stock', perm: 'inventario.ver' },
       { href: '/inventario/trazabilidad', label: 'Trazabilidad de lotes', menu: 'Stock', perm: 'inventario.ver' },
@@ -96,7 +97,6 @@ export const NAV_GROUPS = [
     items: [
       { href: '/proyectos', label: 'Proyectos', menu: 'Gestión', perm: 'proyectos.ver' },
       { href: '/casos', label: 'Casos', menu: 'Gestión', perm: 'casos.ver' },
-      { href: '/flotas', label: 'Flotas', menu: 'Stock', perm: 'flotas.ver' },
       { href: '/proyectos/calendario', label: 'Calendario', menu: 'Gestión', perm: 'proyectos.ver' },
       { href: '/proyectos/documentos', label: 'Base de Conocimiento', menu: 'Documentos', perm: 'proyectos.ver' },
       { href: '/proyectos/hojas', label: 'Tablas y Hojas', menu: 'Datos', perm: 'proyectos.ver' },
@@ -125,6 +125,7 @@ export const NAV_GROUPS = [
       { href: '/tesoreria/flujo-caja', label: 'Flujo de Caja', perm: 'tesoreria.ver' },
       { href: '/tesoreria/cheques', label: 'Cheques', perm: 'tesoreria.ver' },
       { href: '/tesoreria/conciliacion', label: 'Conciliación', perm: 'tesoreria.ver' },
+      { href: '/reportes/margen-consolidado', label: 'Margen consolidado', perm: 'tesoreria.ver' },
     ],
   },
   {
@@ -168,17 +169,17 @@ export const NAV_GROUPS = [
     key: 'sistema',
     title: 'Configuración',
     items: [
-      { href: '/configuracion', label: 'Ajustes de Empresa', menu: 'Empresa' },
+      { href: '/configuracion', label: 'Ajustes de Empresa', menu: 'Empresa', perm: 'sistema.config' },
       { href: '/config/afip', label: 'Facturación Electrónica (ARCA)', menu: 'Empresa', perm: 'sistema.config', moduleId: 'afip' },
       { href: '/config/comprobantes', label: 'Comprobantes y Secuencias', menu: 'Empresa', perm: 'sistema.config' },
       { href: '/sistema/usuarios', label: 'Usuarios', menu: 'Administración', perm: 'sistema.usuarios' },
       { href: '/sistema/grupos', label: 'Grupos y Permisos', menu: 'Administración', perm: 'sistema.usuarios' },
       { href: '/sistema/apps', label: 'Aplicaciones y Módulos', menu: 'Administración', perm: 'sistema.config' },
-      { href: '/sistema/importacion', label: 'Importación y Exportación', menu: 'Integraciones', perm: 'sistema.config' },
+      { href: '/sistema/importacion', label: 'Importación y Exportación', menu: 'Integraciones', perm: 'sistema.config', permAny: ['sistema.importar', 'sistema.config'] },
       { href: '/sistema/integraciones', label: 'Acceso para sistemas externos', menu: 'Integraciones', perm: 'sistema.config' },
       { href: '/sistema/integraciones/docs', label: 'Documentación API', menu: 'Integraciones', perm: 'sistema.config' },
       { href: '/configuracion/slack', label: 'Slack y notificaciones', menu: 'Integraciones', perm: 'sistema.config' },
-      { href: '/bases-datos', label: 'Bases de Datos', menu: 'Administración' },
+      { href: '/bases-datos', label: 'Bases de Datos', menu: 'Administración', perm: 'sistema.config' },
     ],
   },
 ];
@@ -281,7 +282,7 @@ export function mountAppShell(targetEl = document.body) {
         </details>
       `;
     }
-    return `<a class="tab" href="${it.href}" data-link${it.perm ? ` data-perm="${it.perm}"` : ''}${it.moduleId ? ` data-module-id="${it.moduleId}"` : ''}>${it.label}</a>`;
+    return `<a class="tab" href="${it.href}" data-link${it.perm ? ` data-perm="${it.perm}"` : ''}${Array.isArray(it.permAny) ? ` data-perm-any="${it.permAny.join(',')}"` : ''}${it.moduleId ? ` data-module-id="${it.moduleId}"` : ''}>${it.label}</a>`;
   };
   const navHtml = NAV_GROUPS.map(g => `
     <details class="nav-group" data-group="${g.key}"${g.moduleId ? ` data-module-id="${g.moduleId}"` : ''}>

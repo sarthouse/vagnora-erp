@@ -60,6 +60,9 @@ const router = createRouter()
     return { id, empresa: configSvc.getEmpresaConfig(id) };
   })
   .put('/api/config/empresas/:id', ({ params, body }) => orNotFound(configSvc.updateEmpresa(Number(params.id), body), 'Empresa no encontrada'))
+  // Lectura amplia intencional: la consumen vistas no-admin (catálogo, plantillas,
+  // etapas, impuestos). getConfig devuelve la empresa sanitizada (sin clave AFIP,
+  // tokens TA ni clave SMTP) y el resto son catálogos operativos sin credenciales.
   .get('/api/config', () => configSvc.getConfig())
   .get('/api/config/presets-rubro', ({ user }) => {
     if (user && !hasPermission(user, 'sistema.config')) { const err = new Error('Permiso denegado (sistema.config)'); err.status = 403; throw err; }

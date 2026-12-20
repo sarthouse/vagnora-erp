@@ -31,7 +31,7 @@ export function registerCoreManifests(registry = defaultModuleRegistry) {
     kind: MODULE_KINDS.BASE,
     requires: [],
     tables: ['usuarios', 'grupos', 'sesiones', 'password_resets', 'empresas', 'usuario_empresas'],
-    permissions: ['sistema.config'],
+    permissions: ['sistema.config', 'sistema.usuarios'],
     routePrefixes: ['/api/auth', '/api/usuarios', '/api/grupos', '/api/permisos', '/api/databases'],
     aclRules: [
       { prefixes: ['/api/permisos', '/api/grupos', '/api/usuarios'], read: 'sistema.usuarios', write: 'sistema.usuarios' },
