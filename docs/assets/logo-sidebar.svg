@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 300 64" width="300" height="64" role="img" aria-label="Vagnora ERP">
+  <!-- Lockup horizontal para el sidebar de la documentación: fondo transparente
+       (el sidebar ya es navy), monogramo VG reutilizado del favicon y texto
+       dimensionado para leerse a ~190px de ancho. -->
+  <rect x="2" y="4" width="56" height="56" rx="12" fill="none" stroke="#F2B134" stroke-width="2.5"/>
+  <g fill="#FFFFFF" transform="translate(-3.6,-2.2) scale(1.05)">
+    <path transform="translate(8,0)" d="M19.95 25.42 L18.62 28.03 L15.43 34.27 L12.25 28.03 L10.92 25.42 L8 25.42 L9.33 28.03 L15.43 40 L21.54 28.03 L22.87 25.42 Z" />
+    <g transform="translate(-9,0)">
+      <path d="M48.71 28.03 L56 28.03 L56 25.42 L48.71 25.42 C44.69 25.42 41.42 28.69 41.42 32.71 C41.42 36.73 44.69 40 48.71 40 L56 40 L56 32 L48.71 32 L48.71 34.61 L53.4 34.61 L53.4 37.4 L48.71 37.4 C46.13 37.4 44.03 35.29 44.03 32.71 C44.03 30.13 46.13 28.03 48.71 28.03 Z" />
+      <rect x="48.71" y="32" width="7.29" height="2.61" fill="#F2B134" />
+    </g>
+  </g>
+  <text x="74" y="38" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, Arial, sans-serif" font-size="27" font-weight="700" letter-spacing="3" fill="#FFFFFF">VAGNORA</text>
+  <text x="76" y="56" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, Arial, sans-serif" font-size="11" font-weight="700" letter-spacing="4" fill="#F2B134">ERP · LOCAL-FIRST</text>
+</svg>

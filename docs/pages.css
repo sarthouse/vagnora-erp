@@ -19,15 +19,21 @@
 body { background: var(--bg); color: var(--text); }
 
 .markdown-section { max-width: 1080px; color: var(--text); }
-.markdown-section h1, .markdown-section h2, .markdown-section h3 { color: var(--ink); }
+.markdown-section h1, .markdown-section h2, .markdown-section h3 { color: var(--ink) !important; font-weight: 700 !important; }
+.markdown-section h1 { text-align: left; }
+.markdown-section .anchor span { color: var(--ink) !important; }
 .markdown-section h2 { border-bottom: 3px solid var(--gold); padding-bottom: 6px; }
 .markdown-section a { color: var(--brand); }
 .markdown-section a:hover { color: var(--brand-dark); }
 .markdown-section blockquote { border-color: var(--gold); background: var(--brand-soft); color: var(--text); }
 .markdown-section code { color: var(--brand-dark); background: var(--brand-soft); }
-.markdown-section pre { background: var(--ink); border-radius: 10px; }
-.markdown-section pre code { color: #dbe4ee; background: transparent; }
+.markdown-section h1 code, .markdown-section h2 code, .markdown-section h3 code, .markdown-section h4 code { font-size: .72em; }
+.markdown-section pre { background: var(--ink); border-radius: 10px; padding: 18px 20px; }
+.markdown-section pre code { color: #dbe4ee; background: transparent; border: 0; padding: 0; font-size: .92rem; line-height: 1.55; }
 .markdown-section pre > code { color: #dbe4ee; }
+.markdown-section pre .token.comment { color: var(--muted); font-style: italic; }
+.markdown-section pre .token.string, .markdown-section pre .token.attr-value { color: var(--gold); }
+.markdown-section pre .token.keyword, .markdown-section pre .token.selector, .markdown-section pre .token.tag { color: #7db4ea; }
 .markdown-section img { border-radius: 8px; }
 
 /* Sidebar oscura, igual que el shell de la app */
@@ -44,7 +50,7 @@ body { background: var(--bg); color: var(--text); }
 
 /* Logo en el sidebar */
 .sidebar .app-name { padding: 14px 16px 4px; }
-.sidebar .app-name img { max-width: 150px; }
+.sidebar .app-name img { max-width: 195px; }
 
 /* Hero de portada oscuro, con captura */
 .hero { display: grid; grid-template-columns: 1fr 1fr; gap: 28px; align-items: center; background: var(--ink); border-radius: 16px; padding: 36px 32px; margin-bottom: 20px; }
@@ -100,3 +106,124 @@ body { background: var(--bg); color: var(--text); }
   .feature-grid { grid-template-columns: 1fr; }
   .markdown-section { padding: 24px 16px 64px; }
 }
+
+/* Modo oscuro según el sistema operativo (la landing ya es oscura siempre,
+   como el sitio de Indinopy; acá se respeta la preferencia del visitante). */
+@media (prefers-color-scheme: dark) {
+  body { background: var(--ink); }
+  .markdown-section { color: #dbe4ee; }
+  .markdown-section h1, .markdown-section h2, .markdown-section h3 { color: #ffffff !important; font-weight: 700 !important; }
+  .markdown-section .anchor span { color: #ffffff !important; }
+  .markdown-section a { color: var(--gold); }
+  .markdown-section a:hover { color: var(--gold); }
+  .markdown-section blockquote { background: var(--ink-2, #16262f); color: #dbe4ee; }
+  .markdown-section code { color: var(--gold); background: #16262f; }
+  .markdown-section pre { background: #08131b; }
+  .markdown-section table { color: #dbe4ee; }
+  .markdown-section tr { border-color: var(--ink-border, #26394a); background: transparent; }
+  .markdown-section tr:nth-child(even) { background: #13222e !important; }
+  .markdown-section tr:nth-child(odd) { background: transparent !important; }
+  .markdown-section th, .markdown-section td { border-color: var(--ink-border, #26394a); color: #dbe4ee !important; }
+  .markdown-section th { background: #16262f; color: #ffffff; }
+  .markdown-section strong { color: #ffffff; }
+  .markdown-section code { background: #16262f; color: var(--gold); border: 1px solid var(--ink-border, #26394a); }
+  .markdown-section li::marker { color: var(--gold); }
+  .markdown-section hr { border-color: var(--ink-border, #26394a); }
+  .feature-card { background: #13222e; border-color: #26394a; color: #dbe4ee; }
+  .feature-card h3 { color: #ffffff; }
+  .feature-card p, .feature-card li { color: var(--ink-text, #c6d4de); }
+  .card-link { color: var(--gold); }
+  .flow-step { background: #16262f; border-color: #26394a; }
+  .flow-step strong { color: #ffffff; }
+  .rubro-band { background: #13222e; border-color: #26394a; }
+  .rubro-band h3 { color: #ffffff; }
+  .rubro-band p { color: var(--ink-text, #c6d4de); }
+  .rubro-links a { background: #16262f; border-color: #26394a; color: #dbe4ee; }
+  .searchbox input, .sidebar .search input { background: #16262f; }
+}
+
+html.docs-dark {
+
+body { background: var(--ink); }
+.markdown-section { color: #dbe4ee; }
+.markdown-section h1, .markdown-section h2, .markdown-section h3 { color: #ffffff !important; font-weight: 700 !important; }
+.markdown-section .anchor span { color: #ffffff !important; }
+.markdown-section a { color: var(--gold); }
+.markdown-section a:hover { color: var(--gold); }
+.markdown-section blockquote { background: var(--ink-2, #16262f); color: #dbe4ee; }
+.markdown-section code { color: var(--gold); background: #16262f; }
+.markdown-section pre { background: #08131b; }
+.markdown-section table { color: #dbe4ee; }
+.markdown-section tr { border-color: var(--ink-border, #26394a); background: transparent; }
+.markdown-section tr:nth-child(even) { background: #13222e !important; }
+.markdown-section tr:nth-child(odd) { background: transparent !important; }
+.markdown-section th, .markdown-section td { border-color: var(--ink-border, #26394a); color: #dbe4ee !important; }
+.markdown-section th { background: #16262f; color: #ffffff; }
+.markdown-section strong { color: #ffffff; }
+.markdown-section code { background: #16262f; color: var(--gold); border: 1px solid var(--ink-border, #26394a); }
+.markdown-section li::marker { color: var(--gold); }
+.markdown-section hr { border-color: var(--ink-border, #26394a); }
+.feature-card { background: #13222e; border-color: #26394a; color: #dbe4ee; }
+.feature-card h3 { color: #ffffff; }
+.feature-card p, .feature-card li { color: var(--ink-text, #c6d4de); }
+.card-link { color: var(--gold); }
+.flow-step { background: #16262f; border-color: #26394a; }
+.flow-step strong { color: #ffffff; }
+.rubro-band { background: #13222e; border-color: #26394a; }
+.rubro-band h3 { color: #ffffff; }
+.rubro-band p { color: var(--ink-text, #c6d4de); }
+.rubro-links a { background: #16262f; border-color: #26394a; color: #dbe4ee; }
+.searchbox input, .sidebar .search input { background: #16262f; }
+}
+
+/* Toggle manual: forzar modo claro aunque el SO esté en oscuro */
+html.docs-light body { background: var(--bg); }
+html.docs-light .markdown-section { color: var(--text); }
+html.docs-light .markdown-section h1,
+html.docs-light .markdown-section h2,
+html.docs-light .markdown-section h3 { color: var(--ink) !important; }
+html.docs-light .markdown-section .anchor span { color: var(--ink) !important; }
+html.docs-light .markdown-section a { color: var(--brand); }
+html.docs-light .markdown-section a:hover { color: var(--brand-dark); }
+html.docs-light .markdown-section blockquote { background: var(--brand-soft); color: var(--text); }
+html.docs-light .markdown-section code { color: var(--brand-dark); background: var(--brand-soft); border-color: var(--border); }
+html.docs-light .markdown-section pre code { color: #dbe4ee; background: transparent; border: 0; }
+html.docs-light .markdown-section table { color: var(--text); }
+html.docs-light .markdown-section tr:nth-child(even) { background: #f8f8f8 !important; }
+html.docs-light .markdown-section tr:nth-child(odd) { background: transparent !important; }
+html.docs-light .markdown-section th, html.docs-light .markdown-section td { border-color: var(--border); color: var(--text) !important; }
+html.docs-light .markdown-section th { background: var(--surface); color: var(--ink); }
+html.docs-light .markdown-section strong { color: var(--ink); }
+html.docs-light .feature-card { background: var(--surface); border-color: var(--border); color: var(--text); }
+html.docs-light .feature-card h3 { color: var(--text); }
+html.docs-light .feature-card p, html.docs-light .feature-card li { color: var(--muted); }
+html.docs-light .card-link { color: var(--brand); }
+html.docs-light .flow-step { background: var(--brand-soft); border-color: var(--border); }
+html.docs-light .flow-step strong { color: var(--text); }
+html.docs-light .rubro-band { background: var(--surface); border-color: var(--border); }
+html.docs-light .rubro-band h3 { color: var(--text); }
+html.docs-light .rubro-band p { color: var(--muted); }
+html.docs-light .rubro-links a { background: var(--bg); border-color: var(--border); color: var(--brand); }
+
+/* Botón del toggle (inyectado por guias.html) */
+.docs-theme-toggle {
+  position: fixed;
+  top: 14px;
+  right: 16px;
+  z-index: 120;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 14px;
+  border-radius: 999px;
+  border: 1px solid var(--ink-border, #26394a);
+  background: var(--ink);
+  color: var(--gold);
+  font: inherit;
+  font-size: .88rem;
+  font-weight: 700;
+  cursor: pointer;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, .35);
+}
+.docs-theme-toggle:hover { border-color: var(--gold); }
+.docs-theme-toggle:focus-visible { outline: 3px solid var(--gold); outline-offset: 2px; }

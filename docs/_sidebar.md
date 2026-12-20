@@ -11,8 +11,8 @@
 - **API Pública**
   - [Guía para integradores](API_PUBLICA.md)
 - **Presentaciones por rubro**
-  - [Todas las propuestas](presentaciones/index.html)
-  - [Gráficas e imprentas](presentaciones/grafica.html)
-  - [Servicios y estudios](presentaciones/servicios.html)
+  - [Todas las propuestas](PRESENTACIONES.md)
+  - [Gráficas e imprentas](PRESENTACION_GRAFICA.md)
+  - [Servicios y estudios](PRESENTACION_SERVICIOS.md)
 - **Registro de cambios**
   - [Resumen de versiones](CAMBIOS.md)

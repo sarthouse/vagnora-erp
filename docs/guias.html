@@ -1,0 +1,60 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="description" content="Documentación de Vagnora ERP: guías de uso, módulos y capacidades, API pública, producción y propuestas por rubro.">
+  <title>Vagnora ERP — Documentación</title>
+  <link rel="icon" type="image/svg+xml" href="assets/icons/favicon.svg">
+  <link rel="icon" type="image/png" sizes="32x32" href="assets/icons/favicon-32.png">
+  <link rel="icon" type="image/png" sizes="16x16" href="assets/icons/favicon-16.png">
+  <link rel="apple-touch-icon" sizes="180x180" href="assets/icons/apple-touch-icon.png">
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/docsify@4/lib/themes/vue.css">
+  <link rel="stylesheet" href="pages.css">
+</head>
+<body>
+  <button type="button" id="docs-theme-toggle" class="docs-theme-toggle" aria-pressed="false" aria-label="Cambiar entre modo claro y modo oscuro">Modo oscuro</button>
+  <script>
+    (function () {
+      var root = document.documentElement;
+      var btn = document.getElementById('docs-theme-toggle');
+      var stored = null;
+      try { stored = localStorage.getItem('vgn-docs-theme'); } catch (e) { /* sin storage */ }
+      function effectiveDark() {
+        if (root.classList.contains('docs-dark')) return true;
+        if (root.classList.contains('docs-light')) return false;
+        return window.matchMedia('(prefers-color-scheme: dark)').matches;
+      }
+      function sync() {
+        var dark = effectiveDark();
+        btn.setAttribute('aria-pressed', String(dark));
+        btn.textContent = dark ? 'Modo claro' : 'Modo oscuro';
+      }
+      if (stored === 'dark') root.classList.add('docs-dark');
+      else if (stored === 'light') root.classList.add('docs-light');
+      sync();
+      btn.addEventListener('click', function () {
+        var nextDark = !effectiveDark();
+        root.classList.toggle('docs-dark', nextDark);
+        root.classList.toggle('docs-light', !nextDark);
+        try { localStorage.setItem('vgn-docs-theme', nextDark ? 'dark' : 'light'); } catch (e) { /* sin storage */ }
+        sync();
+      });
+    })();
+  </script>
+  <div id="app">Cargando documentación…</div>
+  <script>
+    window.$docsify = {
+      name: 'Vagnora ERP',
+      logo: 'assets/logo-sidebar.svg',
+      nameLink: '/index.html',
+      loadSidebar: true,
+      subMaxLevel: 2,
+      auto2top: true,
+      search: 'auto',
+    };
+  </script>
+  <script src="https://cdn.jsdelivr.net/npm/docsify@4/lib/docsify.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/docsify@4/lib/plugins/search.min.js"></script>
+</body>
+</html>

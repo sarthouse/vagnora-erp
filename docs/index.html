@@ -3,25 +3,141 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <meta name="description" content="Documentación de Vagnora ERP: guías de uso, módulos y capacidades, API pública, producción y propuestas por rubro.">
-  <title>Vagnora ERP — Documentación</title>
-  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/docsify@4/lib/themes/vue.css">
-  <link rel="stylesheet" href="pages.css">
+  <meta name="description" content="Vagnora ERP: ERP local-first en Node.js + SQLite con cero dependencias runtime. Ventas, producción, stock, tesorería, sueldos y proyectos para PyMEs argentinas.">
+  <title>Vagnora ERP — ERP local-first para PyMEs</title>
+  <link rel="icon" type="image/svg+xml" href="assets/icons/favicon.svg">
+  <link rel="icon" type="image/png" sizes="32x32" href="assets/icons/favicon-32.png">
+  <link rel="icon" type="image/png" sizes="16x16" href="assets/icons/favicon-16.png">
+  <link rel="apple-touch-icon" sizes="180x180" href="assets/icons/apple-touch-icon.png">
+  <link rel="stylesheet" href="src/landing.css">
+  <script>
+    // Compatibilidad: los links viejos a la app Docsify (#/...) van a guias.html.
+    if (location.hash.startsWith('#/')) location.replace('guias.html' + location.hash);
+  </script>
 </head>
 <body>
-  <div id="app">Cargando documentación…</div>
-  <script>
-    window.$docsify = {
-      name: 'Vagnora ERP',
-      logo: 'assets/logo.svg',
-      nameLink: '/',
-      loadSidebar: true,
-      subMaxLevel: 2,
-      auto2top: true,
-      search: 'auto',
-    };
-  </script>
-  <script src="https://cdn.jsdelivr.net/npm/docsify@4/lib/docsify.min.js"></script>
-  <script src="https://cdn.jsdelivr.net/npm/docsify@4/lib/plugins/search.min.js"></script>
+  <nav class="topnav">
+    <div class="topnav-inner">
+      <a class="brand" href="index.html">
+        <img src="assets/icons/favicon.svg" alt="Vagnora ERP">
+        <span>
+          <span class="brand-title">VAGNORA <span>ERP</span></span><br>
+          <span class="brand-sub">Local-first · Node.js + SQLite</span>
+        </span>
+      </a>
+      <div class="nav-links">
+        <a href="#capacidades">Capacidades</a>
+        <a href="#rubros">Rubros</a>
+        <a href="guias.html#/MANUAL.md">Manual</a>
+        <a href="guias.html#/API_PUBLICA.md">API</a>
+        <a href="https://github.com/sarthouse/vagnora-erp" target="_blank" rel="noopener">GitHub</a>
+        <a class="nav-cta" href="https://vng-erp-production.up.railway.app" target="_blank" rel="noopener">Probar demo</a>
+      </div>
+    </div>
+  </nav>
+
+  <header class="hero">
+    <div class="wrap hero-grid">
+      <div>
+        <span class="hero-pill"><span class="hero-pill-dot"></span> SOFTWARE LIBRE · v0.7.1 · SIN DEPENDENCIAS RUNTIME</span>
+        <h1>El ERP completo de tu PyME, <span class="gold">en tu propio servidor</span></h1>
+        <p class="lead">Ventas, producción (MRP), stock valorizado por lote, tesorería, contabilidad, sueldos y proyectos en una sola aplicación Node.js + SQLite. Sin nube obligatoria ni licencias por usuario.</p>
+        <div class="cta-row">
+          <a class="btn btn-gold" href="https://vng-erp-production.up.railway.app" target="_blank" rel="noopener">Probar la demo</a>
+          <a class="btn btn-ghost" href="guias.html#/MANUAL.md">Leer el manual</a>
+        </div>
+        <div class="hero-stats">
+          <span>0 dependencias runtime</span><span>SQLite local-first</span><span>620 tests en CI</span><span>Facturación ARCA</span>
+        </div>
+      </div>
+      <img class="hero-shot" src="assets/manual/dashboard.png" alt="Panel general de Vagnora ERP">
+    </div>
+  </header>
+
+  <main class="wrap">
+    <section class="block" id="capacidades">
+      <h2>Capacidades</h2>
+      <p class="intro">Cada área enlaza a su sección del manual ilustrado, con pasos y capturas reales.</p>
+      <div class="cards">
+        <a class="card" href="guias.html#/MANUAL.md?id=ventas">
+          <h3>Ventas, POS y Catálogo público</h3>
+          <p>Facturación ARCA/AFIP, POS con caja propia, catálogo por slug y comisiones de vendedores.</p>
+          <span class="card-link">Ver en el manual</span>
+        </a>
+        <a class="card" href="guias.html#/MANUAL.md?id=productos-e-inventario">
+          <h3>Inventario, MRP y Rutas de stock</h3>
+          <p>Lotes FEFO/FIFO con CMV real, órdenes por etapas, taller externo y reglas push/pull con QC.</p>
+          <span class="card-link">Ver en el manual</span>
+        </a>
+        <a class="card" href="guias.html#/MANUAL.md?id=herramientas-crediticias">
+          <h3>Tesorería, Contabilidad y Crédito</h3>
+          <p>Partida doble, libro IVA, cheques en calendario, préstamos con cuotas y carpeta de crédito.</p>
+          <span class="card-link">Ver en el manual</span>
+        </a>
+        <a class="card" href="guias.html#/MANUAL.md?id=kiosco-de-fichaje-y-control-horario">
+          <h3>RRHH, Nómina y Kiosco</h3>
+          <p>Legajos, CCT, anticipos, kiosco de fichaje con PIN y control horario con llegadas tarde.</p>
+          <span class="card-link">Ver en el manual</span>
+        </a>
+        <a class="card" href="guias.html#/MANUAL.md?id=proyectos">
+          <h3>Proyectos y Expedientes</h3>
+          <p>Kanban, Gantt, etiquetas, checklists, miembros, sprints, timer en vivo y firma electrónica.</p>
+          <span class="card-link">Ver en el manual</span>
+        </a>
+        <a class="card" href="guias.html#/MANUAL.md?id=canales-de-venta">
+          <h3>Integraciones y API</h3>
+          <p>WooCommerce, Mercado Libre y Mercado Pago cifrados, portal de clientes y API pública.</p>
+          <span class="card-link">Ver en el manual</span>
+        </a>
+      </div>
+    </section>
+
+    <section class="block">
+      <h2>Un flujo, cero fricción</h2>
+      <p class="intro">La misma operación recorre el sistema sin recargar datos: lo que nace en Ventas termina en Contabilidad y Nómina.</p>
+      <div class="flow">
+        <div class="flow-step"><span class="flow-num">1</span><strong>Venta</strong><span>Presupuesto, POS y facturación ARCA</span></div>
+        <span class="flow-arrow" aria-hidden="true">›</span>
+        <div class="flow-step"><span class="flow-num">2</span><strong>Stock</strong><span>Lotes, series y operaciones netas</span></div>
+        <span class="flow-arrow" aria-hidden="true">›</span>
+        <div class="flow-step"><span class="flow-num">3</span><strong>Tesorería</strong><span>Cobros, pagos, cheques y flujo</span></div>
+        <span class="flow-arrow" aria-hidden="true">›</span>
+        <div class="flow-step"><span class="flow-num">4</span><strong>Contabilidad</strong><span>Partida doble automática, libro IVA</span></div>
+        <span class="flow-arrow" aria-hidden="true">›</span>
+        <div class="flow-step"><span class="flow-num">5</span><strong>Personas</strong><span>Nómina CCT, fichajes y vencimientos</span></div>
+      </div>
+    </section>
+
+    <section class="block" id="rubros">
+      <h2>Propuestas por rubro</h2>
+      <p class="intro">El mismo ERP contado desde cada industria, con sus módulos clave.</p>
+      <div class="rubro-links">
+        <a href="guias.html#/PRESENTACION_GRAFICA.md">Gráficas e imprentas</a>
+        <a href="guias.html#/PRESENTACION_SERVICIOS.md">Servicios y estudios</a>
+        <a href="guias.html#/PRESENTACIONES.md">Todas las propuestas</a>
+      </div>
+    </section>
+
+    <section class="block">
+      <h2>Para desarrolladores</h2>
+      <div class="dev-box">
+        <p>API REST versionada con API Keys por empresa, paginación, rate-limit con <code>Retry-After</code> y webhooks firmados HMAC. El contrato completo vive en el OpenAPI de cada instancia (<code>GET /api/docs/openapi.json</code>).</p>
+        <pre><code>curl -H "Authorization: Bearer TU_API_KEY" https://tu-instancia/api/v1/ventas</code></pre>
+        <p><a href="guias.html#/API_PUBLICA.md">Guía completa de la API pública</a></p>
+      </div>
+    </section>
+
+    <div class="cta-band">
+      <h2>Probalo en 2 minutos</h2>
+      <p>Demo pública con datos de ejemplo: entrá, recorré los módulos y fijate si encaja con tu operación.</p>
+      <a class="btn btn-gold" href="https://vng-erp-production.up.railway.app" target="_blank" rel="noopener">Abrir la demo</a>
+    </div>
+  </main>
+
+  <footer>
+    <div class="wrap">
+      <p>Vagnora ERP · Software libre (GPL-3.0) · <a href="https://github.com/sarthouse/vagnora-erp" target="_blank" rel="noopener">github.com/sarthouse/vagnora-erp</a> · <a href="guias.html#/CAMBIOS.md">Resumen de versiones</a></p>
+    </div>
+  </footer>
 </body>
 </html>
