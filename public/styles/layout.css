@@ -14,7 +14,7 @@ body {
   font-family: var(--font-ui);
   -webkit-font-smoothing: antialiased;
   font-feature-settings: "cv11", "ss03";
-  background-color: var(--color-bg);
+  background-color: var(--bg-app);
   color: var(--text-primary);
   font-size: var(--fs-md);
   font-weight: var(--fw-normal);
@@ -23,7 +23,7 @@ body {
 
 .topbar {
   background: var(--color-primary);
-  color: var(--surface);
+  color: var(--text-on-navy);
   border-bottom: 3px solid var(--color-gold);
   flex-shrink: 0;
   position: relative;
@@ -45,7 +45,7 @@ body {
   border-radius: 8px;
   border: 1px solid var(--border-glass-30);
   background: var(--glass-08);
-  color: var(--surface);
+  color: var(--text-on-navy);
   font-size: 18px;
   line-height: 1;
   cursor: pointer;
@@ -85,7 +85,7 @@ body {
   font-size: 17px;
   font-weight: 800;
   letter-spacing: -0.02em;
-  color: var(--surface);
+  color: var(--text-on-navy);
   white-space: nowrap;
 }
 
@@ -130,7 +130,7 @@ body {
 .kpi-value {
   font-size: var(--fs-lg);
   font-weight: var(--fw-semibold);
-  color: var(--surface);
+  color: var(--text-on-navy);
 }
 
 .kpi-value.accent { color: var(--color-gold); }
@@ -189,10 +189,10 @@ body.sin-navegacion .sidebar-backdrop { display: none !important; }
   opacity: 0.75;
 }
 
-.nav-group[open] > .nav-group-title { color: var(--surface); }
+.nav-group[open] > .nav-group-title { color: var(--text-on-navy); }
 
 .nav-group.has-active:not([open]) > .nav-group-title {
-  color: var(--surface);
+  color: var(--text-on-navy);
   background: var(--glass-10);
   border-left: 3px solid var(--color-accent);
   padding-left: 7px;
@@ -201,7 +201,7 @@ body.sin-navegacion .sidebar-backdrop { display: none !important; }
 .nav-group[open] > .nav-group-title::after { transform: rotate(90deg); }
 
 .nav-group-title:hover {
-  color: var(--surface);
+  color: var(--text-on-navy);
   background: var(--glass-06);
 }
 
@@ -243,7 +243,7 @@ body.sin-navegacion .sidebar-backdrop { display: none !important; }
 }
 
 .nav-subgroup[open] > .nav-subgroup-title {
-  color: var(--surface);
+  color: var(--text-on-navy);
 }
 
 .nav-subgroup[open] > .nav-subgroup-title::after {
@@ -251,7 +251,7 @@ body.sin-navegacion .sidebar-backdrop { display: none !important; }
 }
 
 .nav-subgroup-title:hover {
-  color: var(--surface);
+  color: var(--text-on-navy);
   background: var(--glass-06);
 }
 
@@ -281,7 +281,7 @@ body.sin-navegacion .sidebar-backdrop { display: none !important; }
 }
 
 .tab:hover {
-  color: var(--surface);
+  color: var(--text-on-navy);
   background: var(--glass-07);
 }
 
@@ -367,7 +367,7 @@ body.sin-navegacion .sidebar-backdrop { display: none !important; }
 .topbar-empresa-select {
   appearance: auto;
   background: var(--glass-14);
-  color: var(--surface);
+  color: var(--text-on-navy);
   border: 1px solid var(--glass-32);
   border-radius: 8px;
   padding: 6px 10px;
@@ -445,7 +445,6 @@ button.topbar-empresa-select {
   align-items: center;
   gap: 10px;
   min-width: 0;
-  overflow: hidden;
 }
 
 .navbar-actions {
@@ -475,7 +474,7 @@ button.topbar-empresa-select {
   border: 0;
   border-radius: 4px;
   background: transparent;
-  color: var(--surface);
+  color: var(--text-on-navy);
   font-family: inherit;
   font-size: var(--fs-sm);
   font-weight: var(--fw-semibold);
@@ -559,7 +558,7 @@ button.topbar-empresa-select {
 /* Links inline con el mismo lenguaje que los botones de dropdown
    (selector de módulo): sin caja ni borde lateral del .tab de sidebar */
 .navbar-screens .tab.navbar-screen {
-  color: var(--surface);
+  color: var(--text-on-navy);
   padding: 6px 10px;
   border: 0;
   border-radius: 4px;
@@ -571,7 +570,7 @@ button.topbar-empresa-select {
 
 .navbar-screens .tab.navbar-screen:hover {
   background: var(--glass-12);
-  color: var(--surface);
+  color: var(--text-on-navy);
 }
 
 .navbar-screens .tab.navbar-screen.active {
@@ -666,7 +665,7 @@ button.topbar-empresa-select {
   border: 0;
   border-radius: 4px;
   background: transparent;
-  color: var(--surface);
+  color: var(--text-on-navy);
   font-family: inherit;
   font-size: var(--fs-sm);
   font-weight: var(--fw-semibold);
@@ -775,7 +774,7 @@ a.navbar-dropdown-item {
 .cmd-palette-group {
   font-size: var(--fs-2xs);
   color: var(--color-secondary);
-  background: var(--color-bg);
+  background: var(--bg-app);
   padding: 2px 7px;
   border-radius: 999px;
 }
@@ -796,7 +795,7 @@ a.navbar-dropdown-item {
   flex-shrink: 0;
   padding: 12px 10px 0;
   background: var(--color-primary);
-  color: var(--surface);
+  color: var(--text-on-navy);
   border-right: 1px solid var(--border-glass-25);
   transition: width 0.2s ease, padding 0.2s ease;
 }
@@ -879,7 +878,7 @@ a.navbar-dropdown-item {
 
 .sidebar-user-name {
   font-size: 12.5px;
-  color: var(--color-bg);
+  color: var(--text-on-navy);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;

@@ -357,6 +357,9 @@ export function mountAppShell(targetEl = document.body) {
           <button type="button" id="btn-topbar-tutorials" class="navbar-icon-btn" data-tour="topbar-help" title="Tutoriales y guías" aria-label="Tutoriales y guías">
             <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M9.5 9.3a2.6 2.6 0 1 1 3.4 2.5c-.7.3-.9.7-.9 1.4"/><circle cx="12" cy="17" r="0.6" fill="currentColor"/></svg>
           </button>
+          <button type="button" id="btn-theme-toggle-nav" class="navbar-icon-btn" title="Cambiar a modo oscuro" aria-label="Cambiar entre modo claro y modo oscuro" aria-pressed="false">
+            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
+          </button>
           <div class="navbar-user-wrap" id="topbar-user-box">
             <button type="button" id="btn-user-menu" class="navbar-icon-btn" aria-haspopup="true" aria-expanded="false" title="Usuario" aria-label="Usuario">
               <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>
@@ -711,20 +714,27 @@ function initNavbar() {
     });
   });
   const themeBtn = document.getElementById('btn-theme-toggle');
+  const themeNavBtn = document.getElementById('btn-theme-toggle-nav');
   const pintarToggleTema = () => {
     const esDark = document.documentElement.dataset.theme === 'dark';
     if (themeBtn) {
       themeBtn.textContent = esDark ? 'Tema claro' : 'Tema oscuro';
       themeBtn.setAttribute('aria-pressed', String(esDark));
     }
+    if (themeNavBtn) {
+      themeNavBtn.setAttribute('aria-pressed', String(esDark));
+      themeNavBtn.title = esDark ? 'Cambiar a modo claro' : 'Cambiar a modo oscuro';
+    }
   };
   pintarToggleTema();
-  themeBtn?.addEventListener('click', () => {
+  const alternarTema = () => {
     const siguiente = document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark';
     document.documentElement.dataset.theme = siguiente;
     try { localStorage.setItem('theme', siguiente); } catch { /* storage no disponible */ }
     pintarToggleTema();
-  });
+  };
+  themeBtn?.addEventListener('click', alternarTema);
+  themeNavBtn?.addEventListener('click', alternarTema);
 
   userBtn?.addEventListener('click', (e) => {
     e.stopPropagation();
