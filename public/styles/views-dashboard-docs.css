@@ -357,7 +357,11 @@
   top: 12px;
   max-height: calc(100dvh - 150px);
   overflow-y: auto;
-  padding: 12px;
+  padding: 10px;
+}
+.api-docs-index .api-docs-group-title {
+  padding-left: 6px;
+  margin: 14px 0 6px;
 }
 .api-docs-search {
   display: flex;
@@ -377,7 +381,7 @@
 .api-docs-item {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 6px;
   width: 100%;
   text-align: left;
   background: transparent;
@@ -468,10 +472,10 @@
   z-index: var(--z-1);
 }
 .api-docs-item {
-  padding: 8px;
+  padding: 5px 6px;
 }
 .api-docs-item .badge {
-  min-width: 52px;
+  min-width: 42px;
   text-align: center;
   flex: 0 0 auto;
 }
@@ -518,6 +522,9 @@
 .api-docs-section,
 .api-docs-detail {
   padding: 14px 18px;
+}
+.api-docs-index .api-docs-section {
+  padding: 0;
 }
 .api-docs-auth h2,
 .api-docs-section h2 {
@@ -635,6 +642,8 @@
 #api-docs-permisos {
   scroll-margin-top: 28px;
 }
+.card .api-docs-section > h2 { padding: 0 0 6px; }
+.card .api-docs-section > p { padding: 0 0 8px; }
 .api-docs-section-title {
   font-size: 1.25rem;
   font-weight: var(--fw-bold);
@@ -674,10 +683,10 @@
 }
 .api-docs-item .badge,
 .api-docs-method-badge {
-  font-size: 0.75rem;
+  font-size: 0.72rem;
   font-weight: var(--fw-bold);
-  padding: 4px 10px;
-  min-width: 58px;
+  padding: 3px 7px;
+  min-width: 42px;
   text-align: center;
 }
 .api-docs-item-path {
