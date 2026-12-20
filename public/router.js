@@ -6,6 +6,7 @@ const routes = [];
 const lazyPrefixes = [];
 let activeUnmount = null;
 let navSeq = 0;
+let huboPrimeraNavegacion = false;
 
 export function registerRouteUnmount(fn) {
   activeUnmount = typeof fn === 'function' ? fn : null;
@@ -203,13 +204,14 @@ export async function resolveRoute() {
           activeUnmount = () => result.destroy();
         }
         syncDocumentTitle(container);
-        if (document.activeElement === document.body) {
+        if (document.activeElement === document.body && huboPrimeraNavegacion) {
           const destinoFoco = container.querySelector('h1') || container;
           if (destinoFoco instanceof HTMLElement) {
             if (!destinoFoco.hasAttribute('tabindex')) destinoFoco.setAttribute('tabindex', '-1');
             destinoFoco.focus({ preventScroll: true });
           }
         }
+        huboPrimeraNavegacion = true;
         enhanceAllSelects(container);
       } catch (err) {
         if (seq !== navSeq) return;

@@ -936,6 +936,9 @@ select:focus-visible,
   outline-offset: 2px;
 }
 
+/* El titulo se enfoca por programa al navegar entre pantallas: sin recuadro */
+h1[tabindex="-1"]:focus { outline: none; }
+
 
 /* Respeto a la preferencia de movimiento reducido del sistema */
 @media (prefers-reduced-motion: reduce) {
