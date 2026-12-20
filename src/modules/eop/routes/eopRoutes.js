@@ -17,6 +17,19 @@ export const eopRouter = createRouter()
     contacto_id: query.get('contacto_id') || (user?.contacto_id ? String(user.contacto_id) : undefined),
     orden_id: query.get('orden_id') || undefined,
   }))
+  .get('/api/eop/talleres-diligencia', () => eop.listDiligencias())
+  .post('/api/eop/talleres/:contactoId/diligencia/asegurar', ({ params, user }) => eop.asegurarDiligencia(Number(params.contactoId), user), { status: 201 })
+  .get('/api/eop/talleres/:contactoId/diligencia', ({ params }) => eop.getDiligencia(Number(params.contactoId)))
+  .put('/api/eop/diligencias/items/:itemId', ({ params, body, user }) => orNotFound(eop.actualizarItemDiligencia(Number(params.itemId), body || {}, user), 'Ítem de diligencia no encontrado'))
+  .get('/api/eop/comunicaciones', ({ query, user }) => eop.listComunicaciones({
+    contacto_id: query.get('contacto_id') || (user?.contacto_id ? String(user.contacto_id) : undefined),
+    estado: query.get('estado') || undefined,
+  }))
+  .post('/api/eop/comunicaciones', async ({ body, user }) => eop.crearComunicacion(body || {}, user), { status: 201 })
+  .post('/api/eop/comunicaciones/:id/acusar', ({ params, user }) => orNotFound(
+    eop.acusarComunicacion(Number(params.id), { contactoId: user?.contacto_id || null, user }),
+    'Comunicación no encontrada',
+  ), { status: 200 })
   .post('/api/eop/declaraciones', ({ body, user }) => eop.registrarDeclaracion({
     contactoId: user?.contacto_id || null,
     etapaId: Number(body?.orden_etapa_id || 0),

@@ -153,3 +153,72 @@ test('Modulo eop apagado por defecto: timelocks no procesan y escrow con silenci
     }
   });
 });
+
+test('Diligencia del taller: checklist, certificado calculado y vencimiento en calendario', async () => {
+  await withIsolatedDb(async () => {
+    const admin = authSvc.setupInitialAdmin({ username: 'admin_eop4', nombre: 'Admin EOP 4', password: 'Password123!' });
+    const { tallerId } = sembrarOrden(admin);
+    toggleModuleForCurrentDb('eop', true, {}, admin.user);
+
+    const dil = defaultEopService.asegurarDiligencia(tallerId, admin.user);
+    assert.equal(dil.items.length, 4);
+    assert.equal(dil.estado_certificado, 'Incompleto');
+
+    // Todos listos con vencimiento futuro -> Vigente.
+    for (const it of dil.items) {
+      defaultEopService.actualizarItemDiligencia(it.id, { estado: 'Listo', vencimiento: '2027-06-01', documento_ref: 'doc-demo' }, admin.user);
+    }
+    assert.equal(defaultEopService.getDiligencia(tallerId).estado_certificado, 'Vigente');
+
+    // Un ítem vencido -> Vencido.
+    const art = dil.items.find((i) => i.tipo === 'art');
+    defaultEopService.actualizarItemDiligencia(art.id, { vencimiento: '2026-01-01' }, admin.user);
+    assert.equal(defaultEopService.getDiligencia(tallerId).estado_certificado, 'Vencido');
+
+    // El vencimiento aparece en el calendario unificado.
+    const { defaultProyectoEventoService } = await import('../src/modules/proyectos/services/eventoService.js');
+    const cal = defaultProyectoEventoService.getCalendarioUnificado({ desde: '2026-01-01', hasta: '2026-01-31' });
+    assert.ok(cal.some((e) => e.origen === 'eop_diligencia'), 'diligencia en calendario');
+
+    // Idempotencia: asegurar de nuevo no duplica ítems.
+    const otraVez = defaultEopService.asegurarDiligencia(tallerId, admin.user);
+    assert.equal(otraVez.items.length, 4);
+  });
+});
+
+test('Comunicacion fehaciente: sellada, acuse del destinatario y vencimiento por timelock', async () => {
+  await withIsolatedDb(async () => {
+    const admin = authSvc.setupInitialAdmin({ username: 'admin_eop5', nombre: 'Admin EOP 5', password: 'Password123!' });
+    const { tallerId } = sembrarOrden(admin);
+    const otroContactoId = contactoSvc.createContacto({ nombre: 'Otro EOP SA', es_proveedor: true });
+    toggleModuleForCurrentDb('eop', true, {}, admin.user);
+
+    const com = await defaultEopService.crearComunicacion({
+      contacto_id: tallerId, asunto: 'Reclamo de calidad lote 12', cuerpo: 'Se rechazaron 3 pares por despegue de suela.', plazo_horas: 24,
+    }, admin.user);
+    assert.ok(com.sello_id, 'nace sellada');
+    const verif = defaultSelloService.verificarSello(com.sello_id);
+    assert.equal(verif.vigente, true);
+
+    // Un contacto ajeno no puede acusar.
+    assert.throws(
+      () => defaultEopService.acusarComunicacion(com.id, { contactoId: otroContactoId, user: { id: admin.user.id, contacto_id: otroContactoId, permisos: [] } }),
+      /no pertenece/,
+    );
+
+    const acusada = defaultEopService.acusarComunicacion(com.id, {
+      contactoId: tallerId, user: { id: admin.user.id, contacto_id: tallerId, permisos: [] },
+    });
+    assert.equal(acusada.estado, 'Acusada');
+
+    // Sin acuse y con plazo vencido -> Vencida por timelock.
+    const com2 = await defaultEopService.crearComunicacion({
+      contacto_id: tallerId, asunto: 'Pedido de documentación', cuerpo: 'Enviar constancia AFIP vigente.', plazo_horas: 1,
+    }, admin.user);
+    const comRepo = new BaseRepository({ model: MODELS.comunicaciones_oficiales });
+    comRepo.update(com2.id, { plazo_vencimiento_en: new Date(Date.now() - 3600000).toISOString() });
+    const r = defaultEopService.procesarTimelocks();
+    assert.ok(r.comunicaciones_vencidas >= 1);
+    assert.equal(comRepo.findById(com2.id).estado, 'Vencida');
+  });
+});

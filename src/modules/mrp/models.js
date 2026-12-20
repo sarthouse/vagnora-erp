@@ -299,7 +299,7 @@ export const MRP_MODELS = {
     fields: {
       entidad_tipo: {
         type: 'TEXT', notNull: true, required: true,
-        enum: ['orden_produccion', 'operacion_stock', 'orden_etapa_recepcion'],
+        enum: ['orden_produccion', 'operacion_stock', 'orden_etapa_recepcion', 'comunicacion_oficial'],
       },
       entidad_id: { type: 'INTEGER', notNull: true, required: true },
       algoritmo: { type: 'TEXT', notNull: true, default: 'ed25519-sha256-v1' },

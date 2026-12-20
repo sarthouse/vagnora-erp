@@ -813,6 +813,32 @@ export const ENTIDADES_SELLABLES = Object.freeze({
   ORDEN_PRODUCCION: 'orden_produccion',
   OPERACION_STOCK: 'operacion_stock',
   ORDEN_ETAPA_RECEPCION: 'orden_etapa_recepcion',
+  COMUNICACION_OFICIAL: 'comunicacion_oficial',
+});
+
+export const ESTADOS_DILIGENCIA = Object.freeze({
+  VIGENTE: 'Vigente',
+  VENCIDO: 'Vencido',
+  INCOMPLETO: 'Incompleto',
+});
+
+export const TIPOS_DILIGENCIA_ITEM = Object.freeze({
+  F931: 'f931',
+  ART: 'art',
+  BANCARIZACION: 'bancarizacion',
+  CONSTANCIA_AFIP: 'constancia_afip',
+  OTRO: 'otro',
+});
+
+export const ESTADOS_DILIGENCIA_ITEM = Object.freeze({
+  PENDIENTE: 'Pendiente',
+  LISTO: 'Listo',
+});
+
+export const ESTADOS_COMUNICACION_OFICIAL = Object.freeze({
+  ENVIADA: 'Enviada',
+  ACUSADA: 'Acusada',
+  VENCIDA: 'Vencida',
 });
 
 export const ESTADOS_HITO_ESCROW = Object.freeze({

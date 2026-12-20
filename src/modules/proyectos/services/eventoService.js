@@ -46,6 +46,9 @@ export class ProyectoEventoService {
     this.chequeRepo = deps.chequeRepo || new BaseRepository({ model: MODELS.cheques });
     this.prestamoRepo = deps.prestamoRepo || new BaseRepository({ model: MODELS.prestamos });
     this.prestamoCuotaRepo = deps.prestamoCuotaRepo || new BaseRepository({ model: MODELS.prestamo_cuotas });
+    this.diligenciaRepo = deps.diligenciaRepo || new BaseRepository({ model: MODELS.taller_diligencias });
+    this.diligenciaItemRepo = deps.diligenciaItemRepo || new BaseRepository({ model: MODELS.taller_diligencia_items });
+    this.contactoRepo = deps.contactoRepo || new BaseRepository({ model: MODELS.contactos });
   }
 
   listEventos({ proyecto_id, responsable_id, tipo, desde, hasta } = {}) {
@@ -644,6 +647,29 @@ export class ProyectoEventoService {
             responsable_nombre: '',
           });
         }
+        try {
+          const dilById = new Map(this.diligenciaRepo.query().all().map((d) => [Number(d.id), d]));
+          for (const it of this.diligenciaItemRepo.query().where('vencimiento', '!=', '').all()) {
+            const fecha = cut10(it.vencimiento || '');
+            if (!fecha || !inRange(fecha)) continue;
+            const dil = dilById.get(Number(it.diligencia_id));
+            const contacto = dil ? this.contactoRepo.findById(Number(dil.contacto_id)) : null;
+            items.push({
+              uid: `eop-diligencia-${it.id}-vto`,
+              origen: 'eop_diligencia',
+              id: it.id,
+              proyecto_id: null,
+              proyecto_nombre: '',
+              titulo: `Diligencia vence: ${it.tipo} · ${contacto?.nombre || ''}`.trim(),
+              descripcion: it.descripcion || '',
+              tipo: 'eop_diligencia',
+              estado: it.estado || '',
+              fecha, fecha_inicio: fecha, fecha_fin: fecha,
+              todo_el_dia: true,
+              responsable_nombre: '',
+            });
+          }
+        } catch { /* sin diligencias cargadas el calendario sigue sin esa fuente */ }
         return items;
       } catch { return []; }
     })();

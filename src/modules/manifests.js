@@ -187,7 +187,8 @@ export function registerCoreManifests(registry = defaultModuleRegistry) {
     permissions: ['eop.ver', 'eop.editar'],
     routePrefixes: ['/api/eop'],
     aclRules: [
-      { prefixes: ['/api/eop/declaraciones'], read: 'produccion.taller', write: ['produccion.taller', 'eop.editar'] },
+      { prefixes: ['/api/eop/declaraciones', '/api/eop/comunicaciones'], read: ['eop.ver', 'produccion.taller'], write: ['produccion.taller', 'eop.editar'] },
+      { prefixes: ['/api/eop/talleres-diligencia', '/api/eop/talleres', '/api/eop/diligencias'], read: 'eop.ver', write: 'eop.editar' },
       { prefixes: ['/api/eop'], read: 'eop.ver', write: 'eop.editar' },
     ],
   });

@@ -8,7 +8,16 @@ import {
   ESTADOS_HITO_ESCROW,
   ESTADOS_DECLARACION_TALLER,
   ESTADOS_PAGO,
+  ESTADOS_DILIGENCIA,
+  ESTADOS_DILIGENCIA_ITEM,
+  TIPOS_DILIGENCIA_ITEM,
+  ESTADOS_COMUNICACION_OFICIAL,
 } from '../../../core/stateMachine.js';
+import { lazyLoader } from '../../../core/lazyLoader.js';
+
+// Import perezoso: el servicio de sellos vive en MRP y MRP importa este
+// servicio para las declaraciones del taller (ciclo eop <-> mrp).
+const cargarSello = lazyLoader(() => import('../../mrp/services/selloService.js'));
 
 const round2 = (n) => Math.round((Number(n) || 0) * 100) / 100;
 const cut10 = (v) => String(v || '').slice(0, 10);
@@ -40,6 +49,11 @@ export class EopService {
     this.ordenRepo = deps.ordenRepo || new BaseRepository({ model: MODELS.ordenes_produccion });
     this.etapaRepo = deps.etapaRepo || new BaseRepository({ model: MODELS.orden_etapas });
     this.bus = deps.bus || domainBus;
+    this.diligenciaRepo = deps.diligenciaRepo || new BaseRepository({ model: MODELS.taller_diligencias });
+    this.diligenciaItemRepo = deps.diligenciaItemRepo || new BaseRepository({ model: MODELS.taller_diligencia_items });
+    this.comunicacionRepo = deps.comunicacionRepo || new BaseRepository({ model: MODELS.comunicaciones_oficiales });
+    this.contactoRepo = deps.contactoRepo || new BaseRepository({ model: MODELS.contactos });
+    this.selloService = deps.selloService || null;
   }
 
   moduloHabilitado() {
@@ -166,7 +180,7 @@ export class EopService {
    * vencimiento pasado → Vencido con mora devengada. Idempotente.
    */
   procesarTimelocks() {
-    if (!this.moduloHabilitado()) return { procesados: 0, liberados: 0, vencidos: 0, listos: 0 };
+    if (!this.moduloHabilitado()) return { procesados: 0, liberados: 0, vencidos: 0, listos: 0, comunicaciones_vencidas: 0 };
     const { silencioHoras, moraDiariaPct } = this._cfgEop();
     const ahora = new Date();
     const hoy = ahora.toISOString().slice(0, 10);
@@ -221,7 +235,23 @@ export class EopService {
         } catch { /* noop */ }
       }
     }
-    return { procesados: listos + liberados + vencidos, listos, liberados, vencidos };
+    let comunicacionesVencidas = 0;
+    try {
+      const sinAcuse = this.comunicacionRepo.query()
+        .where('estado', ESTADOS_COMUNICACION_OFICIAL.ENVIADA)
+        .all()
+        .filter((c) => c.plazo_vencimiento_en && new Date(c.plazo_vencimiento_en).getTime() < ahora.getTime());
+      for (const com of sinAcuse) {
+        this.comunicacionRepo.update(com.id, { estado: ESTADOS_COMUNICACION_OFICIAL.VENCIDA });
+        comunicacionesVencidas += 1;
+        try {
+          this.bus.emit('eop.comunicacion_vencida', {
+            comunicacionId: com.id, contacto_id: com.contacto_id, asunto: com.asunto, user: null,
+          });
+        } catch { /* noop */ }
+      }
+    } catch { /* sin comunicaciones cargadas el timelock sigue */ }
+    return { procesados: listos + liberados + vencidos + comunicacionesVencidas, listos, liberados, vencidos, comunicaciones_vencidas: comunicacionesVencidas };
   }
 
   // ── Declaraciones de avance del taller (portal) ──────────────────────────
@@ -258,6 +288,154 @@ export class EopService {
     if (!pendientes.length) return 0;
     this.declaracionRepo.update(pendientes[0].id, { estado: ESTADOS_DECLARACION_TALLER.CONFIRMADA }, user);
     return 1;
+  }
+
+  // ── Diligencia debida del taller (CDD) ───────────────────────────────────
+
+  _itemsDefaultDiligencia() {
+    return [
+      { tipo: TIPOS_DILIGENCIA_ITEM.F931, descripcion: 'F.931 / LSD al día' },
+      { tipo: TIPOS_DILIGENCIA_ITEM.ART, descripcion: 'ART y seguro de riesgos vigente' },
+      { tipo: TIPOS_DILIGENCIA_ITEM.BANCARIZACION, descripcion: 'Bancarización: CBU/CVU del taller' },
+      { tipo: TIPOS_DILIGENCIA_ITEM.CONSTANCIA_AFIP, descripcion: 'Constancia de inscripción AFIP' },
+    ];
+  }
+
+  _calcularEstadoDiligencia(items) {
+    const hoy = new Date().toISOString().slice(0, 10);
+    if (items.some((it) => cut10(it.vencimiento) && cut10(it.vencimiento) < hoy)) return ESTADOS_DILIGENCIA.VENCIDO;
+    if (items.length && items.every((it) => it.estado === ESTADOS_DILIGENCIA_ITEM.LISTO)) return ESTADOS_DILIGENCIA.VIGENTE;
+    return ESTADOS_DILIGENCIA.INCOMPLETO;
+  }
+
+  asegurarDiligencia(contactoId, user = null) {
+    const contacto = this.contactoRepo.findById(Number(contactoId));
+    if (!contacto) throw badRequest('El contacto indicado no existe.', 404);
+    let dil = this.diligenciaRepo.query().where('contacto_id', Number(contactoId)).get();
+    if (!dil) {
+      const id = this.diligenciaRepo.create({
+        contacto_id: Number(contactoId),
+        estado: ESTADOS_DILIGENCIA.INCOMPLETO,
+        observaciones: '',
+      }, user);
+      dil = this.diligenciaRepo.findById(id);
+    }
+    const existentes = new Set(this.listDiligenciaItems(dil.id).map((it) => it.tipo));
+    for (const def of this._itemsDefaultDiligencia()) {
+      if (!existentes.has(def.tipo)) {
+        this.diligenciaItemRepo.create({
+          diligencia_id: dil.id,
+          tipo: def.tipo,
+          descripcion: def.descripcion,
+          vencimiento: '',
+          estado: ESTADOS_DILIGENCIA_ITEM.PENDIENTE,
+          documento_ref: '',
+        }, user);
+      }
+    }
+    return this.getDiligencia(contactoId, user);
+  }
+
+  listDiligenciaItems(diligenciaId) {
+    return this.diligenciaItemRepo.query().where('diligencia_id', Number(diligenciaId)).orderBy('id', 'ASC').all();
+  }
+
+  getDiligencia(contactoId, user = null) {
+    const dil = this.diligenciaRepo.query().where('contacto_id', Number(contactoId)).get();
+    if (!dil) return null;
+    const items = this.listDiligenciaItems(dil.id);
+    const estado = this._calcularEstadoDiligencia(items);
+    if (estado !== dil.estado) this.diligenciaRepo.update(dil.id, { estado }, user);
+    return { ...this.diligenciaRepo.findById(dil.id), items, estado_certificado: estado };
+  }
+
+  listDiligencias() {
+    return this.diligenciaRepo.query('d')
+      .select('d.*', "COALESCE(c.nombre, '') as contacto_nombre")
+      .leftJoin('contactos', 'c', 'c.id', 'd.contacto_id')
+      .orderBy('d.id', 'DESC')
+      .all()
+      .map((d) => {
+        const items = this.listDiligenciaItems(d.id);
+        return { ...d, items, estado_certificado: this._calcularEstadoDiligencia(items) };
+      });
+  }
+
+  actualizarItemDiligencia(itemId, b = {}, user = null) {
+    const item = this.diligenciaItemRepo.findById(Number(itemId));
+    if (!item) return null;
+    const patch = {};
+    if (b.estado !== undefined) {
+      patch.estado = b.estado === ESTADOS_DILIGENCIA_ITEM.LISTO
+        ? ESTADOS_DILIGENCIA_ITEM.LISTO
+        : ESTADOS_DILIGENCIA_ITEM.PENDIENTE;
+    }
+    if (b.vencimiento !== undefined) patch.vencimiento = cut10(b.vencimiento);
+    if (b.documento_ref !== undefined) patch.documento_ref = String(b.documento_ref || '').trim();
+    if (b.descripcion !== undefined) patch.descripcion = String(b.descripcion || '').trim();
+    this.diligenciaItemRepo.update(item.id, patch, user);
+    const dil = this.diligenciaRepo.findById(Number(item.diligencia_id));
+    if (dil) this.getDiligencia(dil.contacto_id, user);
+    return this.diligenciaItemRepo.findById(item.id);
+  }
+
+  // ── Comunicaciones oficiales con acuse ───────────────────────────────────
+
+  async crearComunicacion({ contacto_id, asunto, cuerpo, plazo_horas = 48 } = {}, user = null) {
+    const contactoId = Number(contacto_id || 0);
+    if (!contactoId || !this.contactoRepo.findById(contactoId)) throw badRequest('El destinatario indicado no existe.', 404);
+    const titulo = String(asunto || '').trim();
+    if (!titulo) throw badRequest('El asunto de la comunicación es obligatorio.');
+    const texto = String(cuerpo || '').trim();
+    if (!texto) throw badRequest('El cuerpo de la comunicación es obligatorio.');
+    const ahora = new Date();
+    const plazoMs = Math.max(1, Number(plazo_horas) || 48) * 3600000;
+    const id = this.comunicacionRepo.create({
+      contacto_id: contactoId,
+      asunto: titulo.slice(0, 200),
+      cuerpo: texto.slice(0, 10000),
+      estado: ESTADOS_COMUNICACION_OFICIAL.ENVIADA,
+      enviada_en: ahora.toISOString(),
+      plazo_vencimiento_en: new Date(ahora.getTime() + plazoMs).toISOString(),
+      acuse_en: '',
+      acuse_usuario_id: null,
+      sello_id: null,
+    }, user);
+    let selloId = null;
+    try {
+      const svcSello = this.selloService || (await cargarSello()).defaultSelloService;
+      const sello = svcSello.sellarComunicacion(id, user);
+      selloId = sello?.id || null;
+      if (selloId) this.comunicacionRepo.update(id, { sello_id: selloId }, user);
+    } catch { selloId = null; }
+    return { ...this.comunicacionRepo.findById(id), sello_id: selloId };
+  }
+
+  acusarComunicacion(comunicacionId, { contactoId = null, user = null } = {}) {
+    const com = this.comunicacionRepo.findById(Number(comunicacionId));
+    if (!com) return null;
+    const permisos = Array.isArray(user?.permisos) ? user.permisos : [];
+    const privilegiado = user?.es_admin === true || permisos.includes('*') || permisos.includes('eop.editar');
+    if (!privilegiado && (!contactoId || Number(com.contacto_id) !== Number(contactoId))) {
+      throw badRequest('Esta comunicación no pertenece a tu contacto.', 403);
+    }
+    if (com.estado === ESTADOS_COMUNICACION_OFICIAL.ACUSADA) return com;
+    this.comunicacionRepo.update(com.id, {
+      estado: ESTADOS_COMUNICACION_OFICIAL.ACUSADA,
+      acuse_en: new Date().toISOString(),
+      acuse_usuario_id: user?.id ? Number(user.id) : null,
+    }, user);
+    return this.comunicacionRepo.findById(com.id);
+  }
+
+  listComunicaciones({ contacto_id, estado } = {}) {
+    const qb = this.comunicacionRepo.query('c')
+      .select('c.*', "COALESCE(ct.nombre, '') as contacto_nombre")
+      .leftJoin('contactos', 'ct', 'ct.id', 'c.contacto_id')
+      .orderBy('c.id', 'DESC');
+    if (contacto_id) qb.where('c.contacto_id', Number(contacto_id));
+    if (estado) qb.where('c.estado', estado);
+    return qb.all();
   }
 
   listDeclaraciones({ contacto_id, orden_id } = {}) {

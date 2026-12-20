@@ -37,6 +37,7 @@ export const WEBHOOK_EVENTS = Object.freeze([
   { id: 'orden.sello_creado', modulo: 'Producción', descripcion: 'Se genera el sello criptográfico (Ed25519) de una orden de producción o recepción de taller.' },
   { id: 'eop.hito_liberado', modulo: 'Producción', descripcion: 'Se libera un hito de escrow de una orden (incluye liberaciones por silencio positivo).' },
   { id: 'eop.timelock_vencido', modulo: 'Producción', descripcion: 'Un hito de escrow venció su timelock sin liberarse (mora devengada calculada).' },
+  { id: 'eop.comunicacion_vencida', modulo: 'Producción', descripcion: 'Una comunicación oficial al taller venció su plazo sin acuse de recibo.' },
   { id: 'caso.cerrado', modulo: 'Postventa', descripcion: 'Un caso de soporte, garantía, RMA o servicio técnico pasa a Resuelto o Cerrado.' },
 ]);
 

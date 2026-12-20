@@ -70,6 +70,7 @@ export class SelloService {
     this.recetaLineaRepo = deps.recetaLineaRepo || new BaseRepository({ model: MODELS.receta_lineas });
     this.operacionRepo = deps.operacionRepo || new BaseRepository({ model: MODELS.operaciones_stock });
     this.operacionLineaRepo = deps.operacionLineaRepo || new BaseRepository({ model: MODELS.operacion_stock_lineas });
+    this.comunicacionRepo = deps.comunicacionRepo || new BaseRepository({ model: MODELS.comunicaciones_oficiales });
     this.bus = deps.bus || domainBus;
   }
 
@@ -248,6 +249,35 @@ export class SelloService {
     return this._sellar(ENTIDADES_SELLABLES.ORDEN_ETAPA_RECEPCION, etapaId, payload, merkle, user);
   }
 
+  payloadComunicacion(comunicacionId) {
+    const com = this.comunicacionRepo.findById(Number(comunicacionId));
+    if (!com) throw badRequest('La comunicación indicada no existe.', 404);
+    const merkle = merkleRoot([`${com.asunto}:${com.cuerpo}`]);
+    return {
+      payload: {
+        entidad: ENTIDADES_SELLABLES.COMUNICACION_OFICIAL,
+        algoritmo: ALGORITMO_SELLO,
+        comunicacion_id: Number(com.id),
+        contacto_id: Number(com.contacto_id),
+        asunto: com.asunto,
+        cuerpo: com.cuerpo,
+        enviada_en: com.enviada_en || '',
+        merkle_root_bom: merkle,
+      },
+      merkle,
+    };
+  }
+
+  /** Sella cualquier entidad con payload ya construido (reusa firma y registro). */
+  sellarGenerico(entidadTipo, entidadId, payload, merkle = '', user = null) {
+    return this._sellar(entidadTipo, entidadId, payload, merkle, user);
+  }
+
+  sellarComunicacion(comunicacionId, user = null) {
+    const { payload, merkle } = this.payloadComunicacion(comunicacionId);
+    return this._sellar(ENTIDADES_SELLABLES.COMUNICACION_OFICIAL, comunicacionId, payload, merkle, user);
+  }
+
   sellarOperacion(operacionId, user = null) {
     const { payload, merkle } = this.payloadOperacion(operacionId);
     return this._sellar(ENTIDADES_SELLABLES.OPERACION_STOCK, operacionId, payload, merkle, user);
@@ -269,6 +299,8 @@ export class SelloService {
       payload = this.payloadOrden(sello.entidad_id).payload;
     } else if (sello.entidad_tipo === ENTIDADES_SELLABLES.ORDEN_ETAPA_RECEPCION) {
       payload = this.payloadRecepcionEtapa(sello.entidad_id).payload;
+    } else if (sello.entidad_tipo === ENTIDADES_SELLABLES.COMUNICACION_OFICIAL) {
+      payload = this.payloadComunicacion(sello.entidad_id).payload;
     } else {
       payload = this.payloadOperacion(sello.entidad_id).payload;
     }
