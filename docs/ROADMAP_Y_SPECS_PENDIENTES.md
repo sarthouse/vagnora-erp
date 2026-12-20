@@ -16,7 +16,7 @@
 | 5 | §14 resto (venta sin stock por producto/canal y redondeo del vuelto) y la parametrización barata de §12 | S/M | Descuento máximo por rol ya implementado |
 | 6 | §8 resto de Fases 2 a 4 (próxima acción, conversión completa, campañas; de la Fase 3 quedan leads, Instagram y Woo) | L | Fases 1 y 2 (etapas/Kanban) ya completadas; el email entrante depende de la bandeja de correo de §4 |
 | 7 | §10 (mensajería interna anclada a entidades) | M | `notas_internas` actual |
-| 8 | §4.2 a §4.5 (expansiones de correo) y §6 (licencias de salud y ART) | M/L | — (worker compartido ya implementado) |
+| 8 | §4 resto (campañas a segmentos, adjuntos al vuelo, firma por usuario) y §6 (licencias de salud y ART) | M/L | Fase A de §4 y worker compartido ya implementados |
 | 9 | §9 (mensajería externa oficial; WhatsApp opt-in ya implementado) | L | — (worker compartido y §8 Fase 1 ya implementados) |
 | 10 | §12 (rutas de stock y parametrización profunda) | XL | Tres decisiones pendientes antes de la Fase 1; partirla y adelantar la parametrización barata |
 | 11 | §15 (operación: backups, restauración y monitoreo) | M | — (worker compartido ya implementado) |
@@ -65,7 +65,7 @@ Expansiones posibles, por prioridad:
 
 > El worker de despacho compartido (§4.1) ya está implementado como infraestructura única (`dispatchWorkerService`): ver [COMPLETADOS.md](COMPLETADOS.md). Las colas procesadas por ese worker se agregan ahí sin construir un worker por dominio.
 
-1. **Envíos automáticos por evento:** binding plantilla↔evento de dominio (venta confirmada al cliente, etapa terminada al taller, vencimientos AFIP/de stock) con opt-in por plantilla y variables del evento; el registro de envío es el mismo y auditable.
+1. **Envíos automáticos por evento — Fase A implementada (`e156108`):** bindings `mail_event_bindings` (ninguno nace activo) para `venta.confirmada` (cliente), `crm.oportunidad_ganada` (contacto o email fijo) y `orden.etapa_terminada` (taller), con encolado auditable en `mail_envios` y despacho por el worker `mail`. Queda para fases siguientes sumar más eventos (vencimientos AFIP/de stock, avisos de RRHH) y destinatarios `responsable` según el caso.
 2. **Campañas a segmentos:** envío a una lista de contactos (clientes/proveedores/talleres por categoría/tipo) con variables por destinatario, un registro por persona, respeto a `acepta_marketing` y progreso visible; sin tracking de aperturas.
 3. **Adjuntos generados al vuelo:** PDF de venta/compra/orden adjunto sin persistirlo antes como adjunto (buffer directo al MIME), además de los archivos ya guardados en el servidor.
 4. **Firma y remitente por usuario:** firma personal del usuario logueado con prioridad sobre la predeterminada de la empresa, y remitente (`from`) elegible por envío cuando el SMTP lo permite.
