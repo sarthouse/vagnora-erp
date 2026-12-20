@@ -1,27 +1,14 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
 
-import { initDb, runWithDatabase, closeConnection, getConnection, getDbPath } from '../src/db.js';
+import { withIsolatedDb } from './helpers/isolatedDb.js';
 import { MODELS } from '../src/db/models.js';
 import { BaseRepository } from '../src/core/BaseRepository.js';
 import { runSeeds } from '../src/db/seed.js';
 
-function withIsolatedDb(fn) {
-  const dbName = `test_seed_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
-  initDb(dbName);
-  try {
-    return runWithDatabase(dbName, () => fn(getConnection(dbName)));
-  } finally {
-    closeConnection(dbName);
-    for (const ext of ['', '-shm', '-wal']) {
-      fs.rmSync(`${getDbPath(dbName)}${ext}`, { force: true });
-    }
-  }
-}
 
-test('Seed idempotente: no duplica registros, no pisa ediciones del usuario, agrega faltantes y separa datos demo', () => {
-  withIsolatedDb((conn) => {
+test('Seed idempotente: no duplica registros, no pisa ediciones del usuario, agrega faltantes y separa datos demo', async () => {
+  await withIsolatedDb(async (dbName, conn) => {
     const planRepo = new BaseRepository({ model: MODELS.plan_cuentas, db: conn });
     const impRepo = new BaseRepository({ model: MODELS.impuestos_config, db: conn });
     const seqRepo = new BaseRepository({ model: MODELS.secuencias, db: conn });
@@ -67,8 +54,8 @@ test('Seed idempotente: no duplica registros, no pisa ediciones del usuario, agr
   });
 });
 
-test('Seed: los grupos con permiso de Producción reciben el de Inventario equivalente', () => {
-  withIsolatedDb((conn) => {
+test('Seed: los grupos con permiso de Producción reciben el de Inventario equivalente', async () => {
+  await withIsolatedDb(async (dbName, conn) => {
     const gruposRepo = new BaseRepository({ model: MODELS.grupos, db: conn });
     const grupoId = gruposRepo.create({
       nombre: 'Solo Producción',
