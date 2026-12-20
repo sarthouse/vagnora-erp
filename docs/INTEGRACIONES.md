@@ -2,11 +2,11 @@
 
 > Cómo configurar cada canal/integración que hoy funciona, dónde se procesa en segundo plano y dónde mirar si algo falla. Principios comunes: las credenciales se guardan **cifradas** (`cryptoVault`, prefijo `enc:v1:`) y se muestran enmascaradas; los valores legados en claro se descifran igual y se re-cifran al próximo guardado; ningún secreto sale en logs ni en respuestas de API.
 >
-> Lo pendiente (Instagram vía Meta, estado de conexión en UI, etc.) vive en [`ROADMAP_Y_SPECS_PENDIENTES.md`](ROADMAP_Y_SPECS_PENDIENTES.md) §8/§9/§16; lo ya entregado, en [`COMPLETADOS.md`](COMPLETADOS.md).
+> Canales, correo, Slack y el worker compartido explicados en un solo lugar.
 
 ## Worker compartido y salud (`dispatchWorkerService`)
 
-Un solo loop en segundo plano (§4.1) procesa todas las colas salientes/entrantes periódicas, una corrida por base de datos, con guard anti-solape. Intervalo configurable con `DISPATCH_INTERVAL_MS` (default 60000 ms).
+Un solo loop en segundo plano procesa todas las colas salientes/entrantes periódicas, una corrida por base de datos, con guard anti-solape. Intervalo configurable con `DISPATCH_INTERVAL_MS` (default 60000 ms).
 
 | Cola | Qué procesa |
 |---|---|
@@ -14,7 +14,7 @@ Un solo loop en segundo plano (§4.1) procesa todas las colas salientes/entrante
 | `crm_outbox` | Despacho de mensajes salientes del CRM (WhatsApp, Telegram, email, nota interna). |
 | `telegram_polling` | Respuestas entrantes de Telegram (`getUpdates`, short-polling). |
 | `meli_preguntas` | Preguntas sin responder de Mercado Libre → Bandeja del CRM. |
-| `notificaciones_salientes` | Avisos a Slack (§16) con reintentos y backoff. |
+| `notificaciones_salientes` | Avisos a Slack con reintentos y backoff. |
 | `webhooks_reintentos` | Reintentos de entregas de webhooks genéricos salientes (`webhook_deliveries`). |
 | `woo_polling` | Sincronización automática de pedidos de WooCommerce (cadencia mínima 60 s + intervalo por tienda). |
 | `meli_polling` | Sincronización automática de pedidos de Mercado Libre (cadencia mínima 60 s + intervalo por cuenta). |
@@ -46,7 +46,7 @@ Un solo loop en segundo plano (§4.1) procesa todas las colas salientes/entrante
 - **Respuesta**: desde la misma Bandeja — responder llama a `POST /answers` de MeLi y registra el saliente estampando la primera respuesta (sale de «Sin responder»).
 - Polling de pedidos/publicaciones: cola `meli_polling` del worker compartido (cadencia mínima 60 s + intervalo por cuenta); timeouts de 30 s en todas las llamadas, incluido OAuth.
 
-## Slack (§16)
+## Slack
 
 - **Configuración → Slack y notificaciones** (`/configuracion/slack`, permiso `sistema.config`):
   - *Canales*: nombre, dirección del webhook de Slack (se guarda cifrada y nunca se muestra; al editar, dejar vacío o `********` conserva la actual), canal por defecto, activa/default. Botón **Probar** para un envío inmediato.

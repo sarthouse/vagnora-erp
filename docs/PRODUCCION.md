@@ -1,12 +1,12 @@
 # Producción — checklist de salida, operación y pentesting
 
-> Runbook para poner Vagnora ERP en producción real (una PyME, una instancia). Complementa la guía de primera implementación ([PRIMERA_IMPLEMENTACION.md](PRIMERA_IMPLEMENTACION.md)) y las reglas de desarrollo ([DEVELOPMENT_RULES.md](DEVELOPMENT_RULES.md), en especial la §17 de flujo git).
+> Runbook para poner Vagnora ERP en producción real (una PyME, una instancia). Complementa la guía de primera implementación ([PRIMERA_IMPLEMENTACION.md](PRIMERA_IMPLEMENTACION.md)) y las reglas de desarrollo ([DEVELOPMENT_RULES.md](DEVELOPMENT_RULES.md)).
 
 ## Arquitectura de despliegue (resumen)
 
 - **Monoinstancia** Node.js 24 sin build step ni dependencias runtime: `node server.js`. SQLite por base de datos (una por empresa-instancia o copia de trabajo), acceso siempre vía `BaseRepository`.
 - **Volúmenes persistentes obligatorios:** `db/` (archivos `.sqlite` + `afip_crts/`), `src/uploads/` (adjuntos por base e `imagenes/` compartida) y `logs/`. Sin volumen, cualquier redeploy pierde datos.
-- **No escalar a múltiples réplicas** sobre el mismo SQLite: el acceso es sincrónico al archivo. Si algún día hay hosting multi-instancia o SaaS con escrituras concurrentes reales, recién ahí se evalúa Postgres (ver §17/roadmap); hoy es costo sin beneficio.
+- **No escalar a múltiples réplicas** sobre el mismo SQLite: el acceso es sincrónico al archivo. Si algún día hay hosting multi-instancia o SaaS con escrituras concurrentes reales, recién ahí se evalúa Postgres; hoy es costo sin beneficio.
 - En Railway el despliegue va por autodetección de Node del builder, sin Dockerfile en el repo: no agregar uno, porque el servicio está configurado para ese camino y un Dockerfile cambia el builder y puede romper la validación. Sin plataforma: `npm start` con Node 24+ alcanza.
 - **Linux en servidor propio (systemd):** `./deploy/instalar-servicio.sh` genera e instala la unidad `vagnora.service` (usuario actual, puerto `PORT` o 3000, reinicio automático y arranque al iniciar el equipo), detectando un Node estable ≥22 —runtime portable del repo, fnm/nvm o sistema, nunca el shim de la shell actual—. Uso manual equivalente: `./iniciar.sh` (par del `.bat` de Windows). Logs con `journalctl -u vagnora -f`; el servicio corre desde el repo, así que `db/`, `src/uploads/` y `logs/` siguen siendo los volúmenes locales de siempre.
 - **Hostinger:** tiene dos caminos viables y uno solo recomendado para producción. (a) **Web Apps administrado** (planes Web/Cloud, preset *Other* + entry `server.js`, Node 22/24): la app arranca y se reinicia sola, pero el proceso es **on-demand** (se apaga sin tráfico y despierta con el próximo request), hay timeout de 120 s por request y **no hay workers siempre encendidos** —los pollings de Woo/MeLi y la limpieza demo de `server.js` solo corren mientras hay tráfico; lo periódico va por cron jobs externos—. Además cada deploy crea una carpeta de build nueva (`hbuilds/versions/<id>`, versiones viejas se purgan): `DB_DIR` debe apuntar **fuera** de la carpeta de build a un directorio persistente del home, y los uploads (`src/uploads/`, ruta relativa al código) hoy se perderían en cada deploy —adaptación previa obligatoria, no apta para producción tal cual—. (b) **VPS KVM de Hostinger:** control total; se usa el mismo esquema de esta guía sin cambios (systemd + reverse proxy + SQLite en disco persistente, workers siempre activos). SQLite no es problema en ninguno de los dos: el modelo de la app es monoinstancia con un solo proceso, que es exactamente lo que SQLite necesita; el riesgo es la persistencia entre deploys del hosting administrado, no el motor.
@@ -26,7 +26,7 @@
 ### 2. Datos y fiscal
 
 - [ ] Corte histórico + stock inicial cargados y validados **antes** de encender canales (ver instructivo, sección de integraciones).
-- [ ] Homologación ARCA/AFIP completada y promovida a producción con certificado real (ver instructivo §AFIP y roadmap §6). Sin esto: no emitir comprobantes fiscales reales.
+- [ ] Homologación ARCA/AFIP completada y promovida a producción con certificado real. Sin esto: no emitir comprobantes fiscales reales.
 - [ ] SMTP configurado y **probado** desde *Ajustes de Empresa → Correo saliente* (sin SMTP, el recupero y los avisos no llegan: quedan en el registro como fallidos).
 - [ ] Alta de usuarios: cada persona con su contacto vinculado, grupos/permisos revisados (principio de menor privilegio: nadie con Administrador si no lo necesita).
 - [ ] **Crédito y tesorería:** cargá los préstamos tomados vigentes en *Tesorería → Préstamos* (las cuotas se generan solas y alimentan el flujo proyectado); verificá que los cheques en cartera/emitidos aparezcan en el Calendario. Las carpetas de crédito se arman sobre expedientes existentes: checklist bancario y PDF de carátula desde la misma pantalla.
@@ -45,7 +45,7 @@
 - [ ] `GET /health` respondiendo fuera del proceso de negocio (útil para el healthcheck del contenedor/proxy; no expone datos).
 - [ ] Logs rotados/revisados (`logs/`): buscar `WARN`/`ERROR` de HTTP y de workers (canales, correo).
 - [ ] `DEMO_MODE` apagado en producción (el modo demo crea bases efímeras por sesión; es solo para la demo pública).
-- [ ] Actualizaciones: desarrollar en `dev`, integrar a `main` con tag `vX.Y.Z` (regla §17) y redeplegar; reiniciar el proceso tras el deploy para tomar cambios de backend.
+- [ ] Actualizaciones: desarrollar en `dev`, integrar a `main` con tag `vX.Y.Z` y redeplegar; reiniciar el proceso tras el deploy para tomar cambios de backend.
 - [ ] CI activa en `dev` y `main` (auditorías + tests en cada push).
 
 ## Pentesting

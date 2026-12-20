@@ -1,20 +1,115 @@
 # Registro de cambios
 
-> Resumen público de versiones. El detalle ítem por ítem (con commits) vive en el historial del repositorio.
+> Resumen público por versión. El detalle ítem por ítem (con commits) vive en [COMPLETADOS.md](COMPLETADOS.md) y en el historial git de cada tag.
+> Las versiones se reconstruyeron desde los tags `v0.1.0` a `v0.7.1` y el changelog de tandas; la sección superior reúne todo lo hecho después de v0.7.1, todavía sin release.
 
-## v0.7.1 (vigente)
+## Sin publicar — en preparación (candidata a v0.8.0)
 
-- **Proyectos**: etiquetas y checklist liviano en tareas, miembros por proyecto con roles, sprints sobre hitos, timer en vivo e import/export Markdown en documentos.
-- **Herramientas crediticias**: cheques y cuotas de préstamos en el calendario unificado y el flujo proyectado, préstamos tomados con cuotas mensuales automáticas y carpeta de crédito bancaria con PDF de carátula.
-- **Control horario**: kiosco público `/fichaje` con PIN hasheado por empleado (legajo/CUIL + PIN, sin usuario del ERP) y reporte de control horario en PDF/CSV con llegadas tarde.
-- **Guías**: primera implementación, producción e integraciones actualizadas a esta versión.
+### Limpieza y consistencia interna
 
-## v0.7.0
+- **Auditoría en cero y split de CSS**: literales de estado migrados a la SSOT (`stateMachine`/`ssotConstants`, con grupos nuevos de casos, hojas de ruta, campañas, anticipos y planes), botones a `renderActionBtn`, cero `style` inline residuales y `views.css` dividido en tres módulos con la misma cascada.
 
-- **Catálogo público** por slug con pedido de presupuesto acotado a la empresa.
-- **Rutas de stock** push/pull con guarda anti-bucle y UI en Inventario.
-- Cierre de alertas de ausentismo, CRM avanzado (leads por webhook, segmentos y conversión por campaña), proveedores transaccionales cifrados (Brevo/SendGrid/Twilio) y reglas push/pull avanzadas con QC y tablero de flujo.
+### Proyectos
 
-## Antes de v0.7.0
+- **Mejoras estilo Trello/Jira/Redmine/Notion**: etiquetas y checklist liviano en tareas (filtros y chips en Kanban), miembros por proyecto con roles y filtro «Mis proyectos», sprints sobre hitos, timer en vivo sobre `tarea_tiempos` e import/export Markdown en documentos.
 
-- POS completo, facturación ARCA/AFIP, stock por lote con CMV real, MRP con facón, contabilidad partida doble, nómina CCT con liquidación final, CRM conversacional, Slack, WhatsApp/Telegram entrantes, suscripciones con link de pago, backups locales/Drive/S3 cifrados con ensayo de restore y API pública con OpenAPI.
+### Crédito, tesorería y control horario
+
+- **Herramientas crediticias**: cheques en cartera/emitidos y cuotas de préstamos en el calendario unificado y el flujo proyectado, préstamos con cuotas mensuales automáticas y cierre al pagar la última, y carpeta de crédito sobre expedientes con checklist bancario y PDF de carátula.
+- **Kiosco de fichaje**: PIN hasheado por empleado (legajo/CUIL + PIN, sin usuario ERP), pantalla pública `/fichaje` y reporte de control horario PDF/CSV con llegadas tarde contra hora esperada y tolerancia.
+- **Seed de bancos argentinos**: catálogo `bancos` con los principales bancos del país, sembrado idempotente y selector buscable (con texto libre) al cargar cheques.
+
+### Órdenes firmadas (e-OP) — módulo opcional apagado por defecto
+
+- **Sellos Ed25519**: payload canónico, Merkle del BOM y firma de la orden al crearla y de la recepción de etapa al recepcionarla, con clave por empresa cifrada (`cryptoVault`) y verificación anti-manipulación; scoring de talleristas desde los datos reales de etapas.
+- **Módulo fiduciario**: escrow por hitos del facón (libera pago al taller en borrador), timelocks con mora y silencio positivo sobre el worker de despacho, declaraciones de avance del taller desde el portal y eventos webhook salientes firmados (`orden.sello_creado`, `eop.hito_liberado`, `eop.timelock_vencido`). Vive apagado por defecto (`defaultEnabled: false`): solo se activa para un piloto que lo requiera.
+
+### Sitio público y navegación
+
+- **GitHub Pages propio** (`3f8af0f`, `e60ad95`, y trabajo posterior sin publicar): landing oscura separada estilo Indinopy con hero y tarjetas enlazadas al manual, documentación Docsify en `guias.html` con buscador, favicon reutilizado de la app, recorrido por módulos, manual ilustrado convertido a páginas Docsify buscables (`MANUAL.md` con capturas regeneradas) y presentaciones por rubro como secciones armonizadas (Gráficas, Servicios).
+- **Modo oscuro en la documentación**: la landing es oscura siempre; Docsify suma toggle manual claro/oscuro persistente (además de respetar la preferencia del sistema), con etiquetas de títulos y bloques de código unificados en ambos modos.
+- **Navbar sin desborde**: máximo 3 dropdowns de pantalla por módulo (Tesorería en uno solo), prefijos lazy de `/fichaje` y `/catalogo` (daban 404 en frío) y teclado del kiosco rehecho como keypad 3×4 accesible para dedo.
+
+## v0.7.1 — 2026-12-20
+
+- **Alertas de ausentismo**: endpoint y sección en Nómina con faltas reiteradas en ventana configurable, altas médicas próximas/vencidas y vencimientos de examen médico/contrato.
+- **CRM avanzado**: webhook público de leads por slug con dedupe por email, segmentos guardados, plantillas de envío programables y conversión por campaña/origen en Analíticas; `campana`/`utm_*` persistidos al crear oportunidades y conversión a presupuesto preservando vendedor/comisionista.
+- **Proveedores transaccionales**: adaptadores Brevo/SendGrid/Twilio con `fetch` nativo y degradación honesta sin configurar, credenciales cifradas por empresa y solapa en Integraciones.
+- **Rutas de stock avanzadas**: QC que bloquea la auto-confirmación, reglas por producto, pull por stock mínimo con reposición, ventana horaria push y tablero de flujo.
+- **Fix de seguridad CI**: whitelist estricta en `restoreCheck` y escapado de interpolaciones en el tablero personalizado; el auditor de seguridad quedó en 0 críticos.
+
+## v0.7.0 — 2026-12-20
+
+- **Catálogo público por slug**: solo productos publicados, sin costo ni stock exacto, con pedido de presupuesto acotado a la empresa del slug; y **rutas de stock push/pull MVP** (`stock_rutas`, guarda anti-bucle por profundidad siguiendo la cadena de operaciones).
+- **POS completo**: sesión propia por cajero, cola de pendientes de CAE con reintento, escaneo de series y lotes, cobro mixto con recargos por medio de pago, redondeo de vuelto, idempotencia por `client_tx_id`, cola offline con ticket provisional y arqueo por denominaciones.
+- **Worker de despacho compartido**: una única cola extensible (correo, CRM outbox, Telegram, preguntas MeLi, notificaciones, reintentos webhook, pollings Woo/MeLi, suscripciones y backups) con guard anti-solape y estado visible.
+- **CRM conversacional y comunicaciones**: conversaciones bidireccionales con dedupe, Bandeja de consultas sin responder con métricas FRT, preguntas de Mercado Libre en la bandeja, webhook WhatsApp/Meta opt-in con firma y atribución CTWA, Telegram por polling y saneamiento general de credenciales cifradas.
+- **Slack como canal operativo**: webhooks cifrados con reglas y plantillas editables, eventos reales de caja/presupuesto/AFIP/caso/pago MP/backup y comandos entrantes firmados (stock, caja, pendientes).
+- **Integraciones endurecidas**: cifrado en reposo de WooCommerce/Mercado Libre/Mercado Pago, timeouts nativos, NC automática en cancelaciones Woo, eventos de pago MP en revisión y atribución UTM/click IDs desde `meta_data`.
+- **Suscripciones**: ciclos idempotentes que crean la venta (borrador o confirmada), precio de catálogo o fijo, link de pago de Mercado Pago con regeneración y conciliación de cobros.
+- **Backups y operación**: ZIP local con retención, Google Drive (scope `drive.file`) y S3 compatible cifrado (SigV4 + AES-256-GCM), ensayo de restore verificable, purga de logs/accesos y tarjeta de salud con umbrales.
+- **Flotas y logística**: vehículos con vencimientos al calendario, hojas de ruta con paradas desde remitos, geocodificación manual y tracking postal con adaptadores reales para Correo Argentino y Andreani.
+- **Legal**: módulo opcional de sociedades, expedientes, documentos cifrados, DFE, intimaciones y planes de pago ARCA con cuotas automáticas, todo proyectado al calendario.
+- **Casos/RMA, chatter y calendario**: módulo de casos con máquina de estados, historial de cambios por entidad (`entidad_cambios` + panel unificado), calendario unificado (suscripciones, requerimientos, facturas, AFIP, legal, flota), feed `.ics` revocable y Kanban con reversión optimista.
+- **RRHH**: reclutamiento con conversión a empleado, bajas explícitas con telegramas y checklist de egreso, liquidación final extendida (integración de mes, SAC, tope Art. 245/Vizzoti), anticipos con descuento automático, firma de recibos, costo laboral, ausentismo y vencimientos legales.
+- **Proyectos y rentabilidad**: requerimientos de producción renombrados, `estado_cliente` en portal, `venta_id`/`proyecto_id` vinculables y rentabilidad extendida; documentos con Markdown como base del workspace posterior.
+- **Motor de impresión declarativo**: PDFs por GET en pestaña nueva (sin blob ni `window.print()`, forzado por Regla 15), etiquetas por GET, reportes PDF/CSV de margen, costo laboral, ausentismo y conciliación, y helper único de descargas.
+- **Vendedores y comisiones**: vendedor/comisionista persistidos en ventas y POS, visibles en PDF de venta y remito, con herencia desde el contacto y liquidación a Nómina o Proveedor.
+- **Intercambio de datos**: parser CSV único, registro unificado de importación/exportación, Google Sheets/Docs por API y importador local de documentos.
+- **API pública endurecida**: whitelist IP respetando `TRUST_PROXY`, headers `Retry-After`/rate-limit en 429, rate-limits en portal público y webhook Meta, eventos nuevos y guía para integradores.
+- **Buscador global**: endpoint único `GET /api/buscar` con ACL por entidad consumido por la paleta Ctrl+K, y conciliación bancaria sobre el extracto existente.
+- **Kit visual y rendimiento**: modo oscuro completo con tokens semánticos y auditores `ui:audit`/`ui:screens`, cockpit del POS rediseñado, valuación por lote o promedio ponderado, trazabilidad de lotes, costos consolidados por canal con umbrales de margen, exportaciones en segundo plano y caché de catálogos en el cliente API.
+
+## v0.6.0 — 2026-12-17
+
+- **Licencias**: el alta nace siempre «Pendiente»; días y fechas quedan sincronizados (corridos por defecto o según el convenio CCT, `modo_dias_licencia`).
+
+## v0.5.0 — 2026-12-17
+
+- **Usuarios y empleados**: contacto-persona automático por email/CUIT, habilitar/deshabilitar con cierre de sesiones y generar contraseña segura desde la ficha.
+- **RRHH**: alta de empleado como pantalla detalle con precarga y licencias LCT; menú de usuario con acceso a Mi portal.
+- **Validaciones argentinas**: CUIT/CUIL con dígito verificador AFIP en servidor y montos en formato argentino al cargar e importar.
+- **Seguridad**: pantallas separadas de usuarios y grupos en el menú de usuario, con el detalle de permisos por acción ya sembrado en el roadmap de la tanda.
+
+## v0.4.0 — 2026-12-17
+
+- **Secuencias y numeración** (el bloque más grande): resolución canónica de secuencias internas, avance atómico contra el máximo real, consolidación de series por punto de venta, retiro de fallbacks con auditoría permanente de desvíos, pantallas con número sugerido en vivo y punto de venta solo donde manda AFIP.
+- **Portal de terceros**: enlaces públicos por token para clientes y proveedores, portal autenticado por contacto con permiso fino propio, auto-vinculación, tareas y archivos gestionables, y pedidos desde Mi portal en estado «Solicitado».
+- **Tesorería operativa**: cheque usable en cobro/pago con contraparte visible, cierre del bloque de tesorería (otros ingresos discriminados, mayor por cuenta, chequeras propias, cierre MP) y tipos de cuenta canónicos sin códigos sueltos.
+- **CCT y archivos**: retiro del texto libre (convenios y categorías solo por claves foráneas versionadas en PDF homologado) y modos Lista/Mosaico/Detalle reutilizables en las fichas.
+- **Inventario y producción**: números de serie por unidad con captura obligatoria y trazabilidad en ventas, paquetes por proveedor con normalización silenciosa y snapshot en líneas, portal externo de taller con aviso de terminación, capacidad prorrateada por centro de trabajo y rendimiento por etapa.
+- **Vistas declarativas**: carcasa cerrada por metadata en todas las pantallas (piloto y catálogo comercial completos), estado de vista en la URL y **grillas de líneas sin botón Agregar** como norma auditada; ajuste de stock simple y por conteo con columnas de diferencia.
+- **Correo propio**: pantalla completa de composición con borradores sobre el dominio `base-correo`.
+- **Impuestos**: cuenta propia en IVA con subcuenta automática, incluido en el precio y tributo por impuesto verificado contra parámetros WSFE de AFIP.
+- **Canales**: factura fiscal en la orden de Mercado Libre con documento del comprador, cuenta MP agregable desde Configuración, retiro de columnas escalares con el paso 3 del mapeo producto↔tienda y mapeo por tienda.
+- **Despliegue**: retiro del Dockerfile para volver a la autodetección Node de Railway y páginas de error HTML reales para archivos estáticos.
+
+## v0.3.0 — 2026-12-12
+
+- **Multiempresa blindada**: `empresa_id` forzado en create/update y secuencias scopeadas, para que ningún servicio escriba en la empresa equivocada.
+- **Marca Vagnora**: rebranding completo con OG y social preview nuevos.
+- **Frontend por metadata**: vistas por entidad con modos conmutables (piloto en Contactos), navbar horizontal con selector de módulo alfabético y logo centrado, escaneo global dedicado y **Tareas unificadas** como pantalla única.
+- **Canales en serio**: sincronización total Woo/MeLi/MP (metadatos y cobros sin duplicar), analítica segmentable con comparación contra el período anterior, mapeo producto↔tienda por vínculo y selector de cuenta en MeLi.
+- **Facturación**: conversión de venta interna a fiscal con CAE, cuentas por defecto y jurisdicciones, factura mensual de Mercado Pago y control de Monotributo.
+- **RBAC fino**: scopes por acción (anular, liquidar, ajustar stock, cerrar ejercicio), permisos en rutas que no tenían ACL y presets de grupos por rol.
+- **Impresión y códigos**: códigos de barras (EAN-13 determinístico, Code128, QR real), PDFs directos y etiquetas con plantillas, ticket y reportes contables con percepciones incorporadas.
+- **Tablas y listados**: paginación server-side en Ventas/Compras/Movimientos, exportación CSV completa, errores de carga visibles (sin confundirlos con lista vacía) y limpieza de KPIs redundantes.
+- **Suite ordenada**: fusión de tests por dominio y helper único de base aislada que comparten todos los archivos.
+
+## v0.2.0 — 2026-12-07
+
+- **Modularización en cuatro fases**: `ModuleRegistry` con grafo de dependencias, ruptura de ciclos entre servicios, extracción de RRHH/Nómina y luego Contabilidad y AFIP como apps independientes, configurador de aplicaciones en Configuración y partir `models.js` en 15 modelos por módulo, activando las reglas de arquitectura 13–15.
+- **Proyectos en diez fases**: núcleo de proyectos/hitos/tareas con subtareas, dependencias y partes de horas; calendario unificado; documentos tipo wiki con métricas; hojas de cálculo tipadas con motor de fórmulas seguro y CSV; tableros personalizados y productividad; firma electrónica con validez legal, vínculo usuario–contacto, portal público y QR en PDF; integración cross-app por bus de eventos (CRM→proyecto, facturación de horas, rentabilidad); expedientes, contratos y cláusulas; panel transversal de notas/adjuntos y tutoriales por módulo.
+- **API REST v1 y webhooks**: booleanos nativos en `/api/v1`, paginación server-side, webhooks salientes con reintentos, matriz de comprobantes AFIP y editor de bloques enriquecido transversal.
+- **PDF nativo**: creador PDF/AcroForm propio (dividir, fusionar, anotar, rellenar formularios) con visor de archivos del proyecto.
+- **Venta fiscal estricta**: solo se confirma con CAE; ticket diferido con distintivo X cuando la emisión queda pendiente.
+- **Sistema de diseño**: tokens semánticos con Inter autoalojada, densidad única compacta y colores migrados a variables primero (el modo oscuro completo llegó en v0.7.0).
+
+## v0.1.0 — 2026-12-05
+
+- **La base del ERP**: ventas/compras con líneas, inventario por movimientos con quants, producción con recetas, tesorería y contabilidad de partida doble, facturación ARCA/AFIP, POS e impresión térmica.
+- **Multi-empresa y multimoneda** desde el primer día, con aislamiento por empresa dentro de cada base y bases separadas por sesión.
+- **Integraciones semilla**: WooCommerce y Mercado Libre con mapeo producto↔publicación, Mercado Pago, y CRM con comisiones.
+- **RRHH avanzado**: legajos, licencias y liquidación con convenios CCT versionados.
+- **Seguridad y plataforma**: SMTP propio sobre sockets TLS, credenciales cifradas (AES-256-GCM), CSP estricta, re-autenticación para acciones sensibles, CI con auditorías y tests (`node --test`), y repositorio público GPL-3.0 con README bilingüe y `CITATION.cff`.
+- **Motores internos**: vistas declarativas iniciales (tablas, planillas con fórmulas, grillas editables), separación de dominio de configuración y refactors de POO/SOLID sobre los servicios.
