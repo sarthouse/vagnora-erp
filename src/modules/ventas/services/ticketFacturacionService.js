@@ -3,6 +3,8 @@ import * as afipService from '../../afip/services/afipService.js';
 import { resolveLetraFiscal } from '../../afip/services/fiscalRules.js';
 import { getEmpresaConfig } from '../../base/services/configService.js';
 import { ESTADOS_VENTA, CARACTERES_DOCUMENTO, CLASES_DOCUMENTO } from '../../../core/stateMachine.js';
+import { domainBus } from '../../../core/eventBus.js';
+import { registerDomainSubscribers } from '../../domainEvents.js';
 
 /**
  * Facturación diferida de ventas internas (tickets X de POS y ventas internas
@@ -110,6 +112,14 @@ export class TicketFacturacionService {
 
     this.ventaSvc.ventaRepo.update(fiscalId, { estado: ESTADOS_VENTA.CONFIRMADA });
     this.ventaSvc.ventaRepo.update(tk.id, { facturado_por_id: fiscalId, pendiente_factura: 0 });
+    registerDomainSubscribers();
+    domainBus.emit('venta.facturada', {
+      venta: this.ventaSvc.ventaRepo.findById?.(fiscalId) || { id: fiscalId },
+      venta_fiscal_id: fiscalId,
+      venta_origen_id: tk.id,
+      cae: cae?.cae || null,
+      user,
+    });
     let facturaMeli = { omitido: true };
     try {
       const { subirComprobanteFiscalMeliSiAuto } = await import('../../mercadolibre/services/meliService.js');

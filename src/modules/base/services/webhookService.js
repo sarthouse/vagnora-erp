@@ -1,18 +1,132 @@
 import crypto from 'node:crypto';
+import dns from 'node:dns/promises';
 import { BaseRepository } from '../../../core/BaseRepository.js';
 import { MODELS } from '../../../db/models.js';
 import { CryptoVault } from '../../../core/cryptoVault.js';
 import { getCurrentDbName, runWithDatabase } from '../../../db.js';
+import { listDatabases } from './dbManagerService.js';
+import { fmtMoneyAr } from '../../../core/print/printLayout.js';
 import { getActiveEmpresaId, runWithEmpresa } from '../../../core/empresaContext.js';
 import { WEBHOOK_EVENTS } from './apiDocsService.js';
 
 const ALLOWED_EVENTS = new Set(['*', ...WEBHOOK_EVENTS.map(e => e.id)]);
+
+export function formatearMensajeSlack(evento, data = {}) {
+  const d = data && typeof data === 'object' ? data : {};
+  const venta = d.venta || {};
+  const compra = d.compra || {};
+  const orden = d.orden || {};
+  const etapa = d.etapa || {};
+  const op = d.oportunidad || {};
+  const liq = d.liquidacion || {};
+  const unir = (...partes) => partes.filter(Boolean).join(' · ');
+  const money = (n) => fmtMoneyAr(Number(n) || 0);
+  switch (evento) {
+    case 'venta.confirmada':
+      return unir(':receipt: Venta confirmada', venta.numero || (venta.id ? `#${venta.id}` : ''), venta.total ? money(venta.total) : '', venta.cliente_nombre || venta.contacto_nombre || '');
+    case 'venta.entregada':
+      return unir(':truck: Venta entregada', venta.numero || (venta.id ? `#${venta.id}` : ''), venta.total ? money(venta.total) : '');
+    case 'venta.anulada':
+      return unir(':warning: Venta anulada', venta.numero || (d.id ? `#${d.id}` : ''));
+    case 'venta.abastecimiento_produccion': {
+      const prod = d.producto || {};
+      return unir(':factory: Abastecimiento de producción por faltante', prod.nombre || prod.sku || '', d.faltante ? `faltan ${d.faltante}` : '');
+    }
+    case 'cobro.creado':
+      return unir(':moneybag: Cobro registrado', Array.isArray(d.ventaIds) && d.ventaIds.length ? `para ${d.ventaIds.length} venta(s)` : '');
+    case 'cobro.anulado':
+      return unir(':warning: Cobro anulado', d.cobroId ? `#${d.cobroId}` : '');
+    case 'compra.confirmada':
+      return unir(':package: Compra confirmada', compra.numero || (compra.id ? `#${compra.id}` : ''), compra.total ? money(compra.total) : '', compra.proveedor_nombre || compra.contacto_nombre || '');
+    case 'compra.anulada':
+      return unir(':warning: Compra anulada', compra.numero || (d.id ? `#${d.id}` : ''));
+    case 'pago.creado':
+    case 'pago.confirmado': {
+      const pago = d.pago || {};
+      return unir(':outbox_tray: Pago confirmado', pago.numero || (d.pagoId ? `#${d.pagoId}` : ''), pago.monto ? money(pago.monto) : '', pago.metodo || '');
+    }
+    case 'caja.cerrada': {
+      const ses = d.sesion || {};
+      const dif = Number(ses.diferencia_arqueo || 0);
+      const numSes = ses.id ? `Sesión #${ses.id}` : '';
+      return Math.abs(dif) > 0.005
+        ? unir(':warning: Cierre de caja con diferencia', numSes, `diferencia ${money(dif)}`)
+        : unir(':white_check_mark: Cierre de caja sin diferencias', numSes);
+    }
+    case 'orden_compra.enviada': {
+      const oc = d.orden || {};
+      return unir(':mailbox_with_mail: Orden de compra enviada', oc.numero || (oc.id ? `#${oc.id}` : ''), oc.total ? money(oc.total) : '', oc.proveedor_nombre || oc.contacto_nombre || '');
+    }
+    case 'venta.facturada': {
+      const fiscal = d.venta || {};
+      return unir(':receipt: Factura fiscal emitida', fiscal.numero || (d.venta_fiscal_id ? `#${d.venta_fiscal_id}` : ''), d.cae ? `CAE ${d.cae}` : (fiscal.cae ? `CAE ${fiscal.cae}` : ''));
+    }
+    case 'presupuesto.decision': {
+      const aprobada = String(d.decision || '') === 'aprobado';
+      return unir(aprobada ? ':white_check_mark: Presupuesto aprobado' : ':x: Presupuesto rechazado', d.numero || (d.presupuesto_id ? `#${d.presupuesto_id}` : ''), d.total ? money(d.total) : '', d.nombre || '');
+    }
+    case 'licencia.solicitada': {
+      const lic = d.licencia || {};
+      return unir(':date: Licencia solicitada', lic.tipo || '', lic.empleado_nombre || '');
+    }
+    case 'orden.completada':
+      return unir(':white_check_mark: Orden de producción completada', orden.codigo || orden.numero || (orden.id ? `#${orden.id}` : ''));
+    case 'orden.etapa_terminada':
+      return unir(':hammer: Etapa terminada (a recepcionar)', orden.codigo || orden.numero || '', etapa.nombre || etapa.etapa_nombre || '');
+    case 'orden.etapa_completada':
+      return unir(':white_check_mark: Etapa completada', orden.codigo || orden.numero || '', etapa.nombre || etapa.etapa_nombre || '');
+    case 'crm.oportunidad_ganada': {
+      const titulo = op.titulo || op.nombre || '';
+      const valor = Number(op.valor_estimado ?? op.monto ?? 0);
+      return unir(':trophy: Oportunidad ganada', titulo, valor > 0 ? money(valor) : '');
+    }
+    case 'nomina.confirmada':
+      return unir(':busts_in_silhouette: Nómina liquidada', liq.periodo || '');
+    case 'webhook.test':
+      return String(d.mensaje || 'Prueba de conectividad desde Vagnora ERP');
+    default:
+      return `Evento ${evento}`;
+  }
+}
+
+export function renderizarPlantillaMensaje(template, evento, data = {}) {
+  const raiz = { evento, ...(data && typeof data === 'object' ? data : {}) };
+  const moneyKeys = new Set(['total', 'monto', 'valor_estimado', 'valor', 'precio_unitario']);
+  const buscar = (path) => String(path).split('.').reduce((acc, k) => (acc && typeof acc === 'object' ? acc[k] : undefined), raiz);
+  return String(template || '')
+    .replace(/\{\{\s*([\w.]+)\s*\}\}/g, (_m, path) => {
+      const v = buscar(path);
+      if (v === null || v === undefined || v === '') return '';
+      const ultimo = String(path).split('.').pop();
+      if (moneyKeys.has(ultimo) && Number.isFinite(Number(v))) return fmtMoneyAr(Number(v));
+      return String(v);
+    })
+    .replace(/\s{2,}/g, ' ')
+    .trim();
+}
 
 function parseJson(raw, fallback) {
   try {
     return JSON.parse(raw || '') ?? fallback;
   } catch {
     return fallback;
+  }
+}
+
+function esIpPrivada(ip) {
+  const h = String(ip || '').toLowerCase();
+  return isPrivateHost(h) || /^(fc|fd|fe80)/.test(h);
+}
+
+async function assertDestinoPublico(urlStr) {
+  if (process.env.NODE_ENV === 'production') {
+    const u = new URL(urlStr);
+    if (esIpPrivada(u.hostname)) throw new Error('Destino interno no permitido.');
+    const esLiteralIp = /^\d+\.\d+\.\d+\.\d+$/.test(u.hostname) || u.hostname.includes(':');
+    if (!esLiteralIp) {
+      const addrs = await dns.lookup(u.hostname, { all: true }).catch(() => []);
+      if (addrs.some(a => esIpPrivada(a.address))) throw new Error('El destino resuelve a una dirección interna no permitida.');
+    }
   }
 }
 
@@ -60,13 +174,28 @@ export class WebhookService {
   _sanitizeWebhook(row) {
     if (!row) return null;
     const plainSecret = row.secret_enc ? this.vault.decrypt(row.secret_enc) : '';
-    const { secret_enc: _omit, ...rest } = row;
+    const { secret_enc: _omit, url: urlRaw, ...rest } = row;
+    const esSlack = String(row.tipo || 'generico').toLowerCase() === 'slack';
+    const plainUrl = esSlack && urlRaw ? this.vault.decrypt(urlRaw) : (urlRaw || '');
     return {
       ...rest,
+      url: esSlack ? '' : urlRaw,
+      url_masked: esSlack ? (plainUrl ? `•••${plainUrl.slice(-4)}` : '') : undefined,
+      url_configurada: esSlack ? Boolean(plainUrl) : undefined,
+      tipo: row.tipo || 'generico',
+      canal: row.canal || '',
+      mensaje_template: row.mensaje_template || '',
       eventos: parseJson(row.eventos_json, []),
       headers: parseJson(row.headers_json, {}),
       secret_masked: plainSecret ? `whsec_••••${plainSecret.slice(-4)}` : '',
     };
+  }
+
+  _urlParaEntrega(wh) {
+    if (String(wh.tipo || 'generico').toLowerCase() === 'slack' && wh.url) {
+      return validateWebhookUrl(this.vault.decrypt(wh.url));
+    }
+    return validateWebhookUrl(wh.url);
   }
 
   _normalizeEvents(eventos) {
@@ -82,24 +211,31 @@ export class WebhookService {
     return this.webhookRepo.query().orderBy('id', 'DESC').all().map(r => this._sanitizeWebhook(r));
   }
 
-  createWebhook(data = {}) {
+  createWebhook(data = {}, user = null) {
     const nombre = String(data.nombre || '').trim();
     if (!nombre) throw new Error('El nombre del webhook es obligatorio.');
     const url = validateWebhookUrl(data.url);
     const eventos = this._normalizeEvents(data.eventos);
     const plainSecret = String(data.secret || '').trim() || `whsec_${crypto.randomBytes(24).toString('hex')}`;
     const headersObj = (data.headers && typeof data.headers === 'object' && !Array.isArray(data.headers)) ? data.headers : {};
+    const tipo = String(data.tipo || 'generico').trim().toLowerCase();
+    if (!['generico', 'slack'].includes(tipo)) throw new Error('Tipo de webhook inválido: debe ser generico o slack.');
+    const canal = String(data.canal || '').trim().slice(0, 100);
+    const mensajeTemplate = String(data.mensaje_template || '').trim().slice(0, 1000);
 
     const id = this.webhookRepo.create({
       nombre,
-      url,
+      url: tipo === 'slack' ? this.vault.encrypt(url) : url,
       secret_enc: this.vault.encrypt(plainSecret),
       eventos_json: JSON.stringify(eventos),
       headers_json: JSON.stringify(headersObj),
+      tipo,
+      canal,
+      mensaje_template: mensajeTemplate,
       activo: data.activo === false || Number(data.activo) === 0 ? 0 : 1,
       max_reintentos: Math.min(10, Math.max(1, Number(data.max_reintentos) || 5)),
       timeout_ms: Math.min(30000, Math.max(1000, Number(data.timeout_ms) || 8000)),
-    });
+    }, user);
     return {
       id,
       secret: plainSecret,
@@ -107,7 +243,7 @@ export class WebhookService {
     };
   }
 
-  updateWebhook(id, data = {}) {
+  updateWebhook(id, data = {}, user = null) {
     const existing = this.webhookRepo.findById(Number(id));
     if (!existing) return false;
     const patch = {};
@@ -116,7 +252,22 @@ export class WebhookService {
       if (!n) throw new Error('El nombre es obligatorio.');
       patch.nombre = n;
     }
-    if (data.url !== undefined) patch.url = validateWebhookUrl(data.url);
+    const tipoEfectivo = String(patch.tipo || existing.tipo || 'generico').toLowerCase();
+    if (data.url !== undefined) {
+      const urlNueva = String(data.url || '').trim();
+      if (urlNueva && !urlNueva.includes('••••')) {
+        const validada = validateWebhookUrl(urlNueva);
+        patch.url = tipoEfectivo === 'slack' ? this.vault.encrypt(validada) : validada;
+      }
+    }
+    if (patch.tipo !== undefined && patch.url === undefined) {
+      const urlActual = tipoEfectivo === 'slack' && existing.url && !this.vault.isEncrypted(existing.url)
+        ? this.vault.encrypt(existing.url)
+        : (tipoEfectivo !== 'slack' && existing.url && this.vault.isEncrypted(existing.url)
+          ? this.vault.decrypt(existing.url)
+          : existing.url);
+      if (urlActual !== existing.url) patch.url = urlActual;
+    }
     if (data.eventos !== undefined) patch.eventos_json = JSON.stringify(this._normalizeEvents(data.eventos));
     if (data.headers !== undefined && typeof data.headers === 'object' && !Array.isArray(data.headers)) {
       patch.headers_json = JSON.stringify(data.headers);
@@ -124,17 +275,24 @@ export class WebhookService {
     if (data.activo !== undefined) patch.activo = (data.activo === true || Number(data.activo) === 1) ? 1 : 0;
     if (data.max_reintentos !== undefined) patch.max_reintentos = Math.min(10, Math.max(1, Number(data.max_reintentos) || 5));
     if (data.timeout_ms !== undefined) patch.timeout_ms = Math.min(30000, Math.max(1000, Number(data.timeout_ms) || 8000));
+    if (data.tipo !== undefined) {
+      const tipo = String(data.tipo || 'generico').trim().toLowerCase();
+      if (!['generico', 'slack'].includes(tipo)) throw new Error('Tipo de webhook inválido: debe ser generico o slack.');
+      patch.tipo = tipo;
+    }
+    if (data.canal !== undefined) patch.canal = String(data.canal || '').trim().slice(0, 100);
+    if (data.mensaje_template !== undefined) patch.mensaje_template = String(data.mensaje_template || '').trim().slice(0, 1000);
     if (data.secret && !String(data.secret).includes('••••')) {
       patch.secret_enc = this.vault.encrypt(String(data.secret).trim());
     }
-    return this.webhookRepo.update(Number(id), patch);
+    return this.webhookRepo.update(Number(id), patch, user);
   }
 
-  rotateWebhookSecret(id) {
+  rotateWebhookSecret(id, user = null) {
     const existing = this.webhookRepo.findById(Number(id));
     if (!existing) return null;
     const plainSecret = `whsec_${crypto.randomBytes(24).toString('hex')}`;
-    this.webhookRepo.update(Number(id), { secret_enc: this.vault.encrypt(plainSecret) });
+    this.webhookRepo.update(Number(id), { secret_enc: this.vault.encrypt(plainSecret) }, user);
     return {
       id: Number(id),
       secret: plainSecret,
@@ -142,8 +300,8 @@ export class WebhookService {
     };
   }
 
-  deleteWebhook(id) {
-    return this.webhookRepo.delete(Number(id));
+  deleteWebhook(id, user = null) {
+    return this.webhookRepo.delete(Number(id), user);
   }
 
   listDeliveries(webhookId, { limit = 50 } = {}) {
@@ -169,12 +327,15 @@ export class WebhookService {
     const intento = Number(deliv.intentos || 0) + 1;
 
     try {
+      const destino = this._urlParaEntrega(wh);
+      await assertDestinoPublico(destino);
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), Number(wh.timeout_ms) || 8000);
       let resp;
       try {
-        resp = await this.fetchFn(wh.url, {
+        resp = await this.fetchFn(destino, {
           method: 'POST',
+          redirect: 'error',
           signal: controller.signal,
           headers: {
             ...extraHeaders,
@@ -250,13 +411,7 @@ export class WebhookService {
     const results = [];
     for (const wh of hooks) {
       const eventId = crypto.randomUUID();
-      const payload = JSON.stringify({
-        id: eventId,
-        event: evento,
-        timestamp: new Date().toISOString(),
-        empresa_id: empId,
-        data,
-      });
+      const payload = this._payloadPara(wh, evento, data, eventId, empId);
       const delivId = this.deliveryRepo.create({
         empresa_id: empId,
         webhook_id: wh.id,
@@ -281,17 +436,64 @@ export class WebhookService {
     return results;
   }
 
+  _payloadPara(wh, evento, data, eventId, empId) {
+    if (String(wh.tipo || 'generico').toLowerCase() === 'slack') {
+      const texto = String(wh.mensaje_template || '').trim()
+        ? renderizarPlantillaMensaje(wh.mensaje_template, evento, data)
+        : formatearMensajeSlack(evento, data);
+      const payloadSlack = { text: texto || formatearMensajeSlack(evento, data) };
+      const canal = String(wh.canal || '').trim();
+      if (canal) payloadSlack.channel = canal;
+      return JSON.stringify(payloadSlack);
+    }
+    return JSON.stringify({
+      id: eventId,
+      event: evento,
+      timestamp: new Date().toISOString(),
+      empresa_id: empId,
+      data,
+    });
+  }
+
+  async procesarPendientes(limitPerDb = 20) {
+    const nowIso = new Date().toISOString();
+    const rows = this.deliveryRepo.query()
+      .whereIn('estado', ['pendiente', 'reintentando'])
+      .orderBy('id', 'ASC')
+      .limit(Math.min(100, Math.max(1, Number(limitPerDb) || 20)))
+      .all()
+      .filter(d => d.estado === 'pendiente' || !d.proximo_intento_at || String(d.proximo_intento_at) <= nowIso);
+    for (const d of rows) {
+      await this.deliverById(d.id).catch(() => {});
+    }
+    return rows.length;
+  }
+
+  startWebhookRetryWorker(intervaloMs = 30000) {
+    if (this.retryWorkerTimer) return this.retryWorkerTimer;
+    const tick = async () => {
+      if (this.retryWorkerEnCurso) return;
+      this.retryWorkerEnCurso = true;
+      try {
+        for (const dbName of listDatabases()) {
+          await runWithDatabase(dbName, async () => { await this.procesarPendientes(20); });
+        }
+      } catch { /* el tick siguiente reintenta */ }
+      finally {
+        this.retryWorkerEnCurso = false;
+      }
+    };
+    this.retryWorkerTimer = setInterval(() => { tick().catch(() => {}); }, intervaloMs);
+    this.retryWorkerTimer.unref?.();
+    setImmediate(() => { tick().catch(() => {}); });
+    return this.retryWorkerTimer;
+  }
+
   async sendTestPing(webhookId) {
     const wh = this.webhookRepo.findById(Number(webhookId));
     if (!wh) throw new Error('Webhook no encontrado');
     const eventId = crypto.randomUUID();
-    const payload = JSON.stringify({
-      id: eventId,
-      event: 'webhook.test',
-      timestamp: new Date().toISOString(),
-      empresa_id: Number(wh.empresa_id || 1),
-      data: { mensaje: 'Prueba de conectividad desde Vagnora ERP', webhook_id: wh.id },
-    });
+    const payload = this._payloadPara(wh, 'webhook.test', { mensaje: 'Prueba de conectividad desde Vagnora ERP', webhook_id: wh.id }, eventId, Number(wh.empresa_id || 1));
     const delivId = this.deliveryRepo.create({
       empresa_id: Number(wh.empresa_id || 1),
       webhook_id: wh.id,
@@ -315,3 +517,5 @@ export const listWebhookDeliveries = (...args) => defaultWebhookService.listDeli
 export const dispatchWebhookEvent = (...args) => defaultWebhookService.dispatchEvent(...args);
 export const retryWebhookDelivery = (id) => defaultWebhookService.deliverById(id);
 export const testWebhook = (id) => defaultWebhookService.sendTestPing(id);
+export const procesarWebhooksPendientes = (...args) => defaultWebhookService.procesarPendientes(...args);
+export const startWebhookRetryWorker = (...args) => defaultWebhookService.startWebhookRetryWorker(...args);

@@ -18,6 +18,8 @@ import { facturarTicket } from '../../ventas/services/ticketFacturacionService.j
 import { calcularStockDisponibleProducto } from '../../inventario/services/productoService.js';
 import { getEmpresaConfig, convertUnitFromDb } from '../../base/services/configService.js';
 import { ROLES_IMPRESORA, LENGUAJES_IMPRESION, DRIVERS_IMPRESORA } from '../../../../public/lib/ssotConstants.js';
+import { domainBus } from '../../../core/eventBus.js';
+import { registerDomainSubscribers } from '../../domainEvents.js';
 
 function nowIso() {
   return new Date().toISOString();
@@ -333,6 +335,12 @@ export class PosService {
         arqueo_json: arqueo ? JSON.stringify(arqueo) : (sesion.arqueo_json || ''),
         observaciones: b.observaciones !== undefined ? String(b.observaciones || '').trim() : (sesion.observaciones || ''),
       }, user);
+
+      registerDomainSubscribers();
+      domainBus.emit('caja.cerrada', {
+        sesion: { ...sesion, saldo_esperado_efectivo: esperado, saldo_contado_efectivo: contado, diferencia_arqueo: diferencia },
+        user,
+      });
 
       return this.getResumenSesion(sesion.id);
     });

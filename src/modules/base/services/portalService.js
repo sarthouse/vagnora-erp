@@ -7,6 +7,8 @@ import { sanitizeRichHtml } from '../../../core/sanitize.js';
 import { ESTADOS_COBRO, ESTADOS_LIQUIDACION, ESTADOS_MAIL, ESTADOS_PAGO, ESTADOS_TAREA } from '../../../core/stateMachine.js';
 import { renderDocument } from '../../../core/print/declarative.js';
 import { TIPOS_AUSENCIA } from '../../../../public/lib/ssotConstants.js';
+import { domainBus } from '../../../core/eventBus.js';
+import { registerDomainSubscribers } from '../../domainEvents.js';
 function badRequest(message, status = 400) {
   const err = new Error(message);
   err.status = status;
@@ -349,6 +351,15 @@ export class PortalService {
     });
     void user_agent;
     this.presupuestoRepo.update(tk.entidad_id, { estado: decision === 'aprobado' ? 'Aprobado' : 'Rechazado' });
+    registerDomainSubscribers();
+    domainBus.emit('presupuesto.decision', {
+      decision,
+      presupuesto_id: Number(tk.entidad_id),
+      numero: resuelto.numero || '',
+      total: Number(resuelto.total || 0),
+      nombre,
+      user: null,
+    });
     return { ok: true, decision, decision_at: at, decision_hash: hash };
   }
 

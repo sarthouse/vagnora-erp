@@ -26,6 +26,8 @@ import {
   validateCuentaMetodoLineas,
 } from './cuentasService.js';
 import { snapshotDesdeDetalle } from '../print/cobroPagoDeclarativo.js';
+import { domainBus } from '../../../core/eventBus.js';
+import { registerDomainSubscribers } from '../../domainEvents.js';
 
 const pagoRetencionRepo = new BaseRepository({ model: MODELS.pago_retenciones });
 const impuestoConfigRepo = new BaseRepository({ table: 'impuestos_config' });
@@ -359,6 +361,13 @@ export class PagosService {
         retencionesCount: retenciones.length,
       });
       this.congelarSnapshotPago(pagoId);
+      registerDomainSubscribers();
+      domainBus.emit('pago.creado', {
+        pagoId,
+        pago: pagoRepo.findById(pagoId) || { id: pagoId, numero, monto, metodo: metodoCab },
+        compraId: b.compra_id ? Number(b.compra_id) : null,
+        user,
+      });
     }
     return pagoId;
   });
@@ -444,6 +453,13 @@ export class PagosService {
       retencionesCount: retenciones.length,
     });
     this.congelarSnapshotPago(id);
+    registerDomainSubscribers();
+    domainBus.emit('pago.confirmado', {
+      pagoId: Number(id),
+      pago: pagoRepo.findById(Number(id)) || ex,
+      compraId: b.compra_id || ex.compra_id || null,
+      user,
+    });
     return true;
   });
 }

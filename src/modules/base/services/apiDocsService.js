@@ -23,6 +23,13 @@ export const WEBHOOK_EVENTS = Object.freeze([
   { id: 'orden.etapa_terminada', modulo: 'Producción', descripcion: 'Un taller avisa que terminó su etapa; queda pendiente de recepción.' },
   { id: 'orden.etapa_completada', modulo: 'Producción', descripcion: 'Una etapa de producción fue completada/recepcionada.' },
   { id: 'orden.completada', modulo: 'Producción', descripcion: 'Todas las etapas de una orden de producción están completadas.' },
+  { id: 'pago.creado', modulo: 'Tesorería', descripcion: 'Se dispara al registrar un pago confirmado.' },
+  { id: 'pago.confirmado', modulo: 'Tesorería', descripcion: 'Se dispara al confirmar un pago que estaba en borrador.' },
+  { id: 'caja.cerrada', modulo: 'POS', descripcion: 'Se dispara al cerrar una sesión de caja POS, con la diferencia de arqueo.' },
+  { id: 'orden_compra.enviada', modulo: 'Compras', descripcion: 'Se dispara al enviar una orden de compra al proveedor.' },
+  { id: 'venta.facturada', modulo: 'Ventas', descripcion: 'Se dispara cuando una venta interna se factura y obtiene CAE.' },
+  { id: 'presupuesto.decision', modulo: 'Comercial', descripcion: 'El cliente aprueba o rechaza un presupuesto desde el enlace portal.' },
+  { id: 'licencia.solicitada', modulo: 'RRHH', descripcion: 'Se registra una solicitud de licencia o ausencia.' },
   { id: 'webhook.test', modulo: 'Sistema', descripcion: 'Evento sintético enviado desde el botón Probar Webhook.' },
 ]);
 
@@ -83,6 +90,59 @@ export class ApiDocsService {
       if (ep.path.includes('{id}')) {
         op.parameters = [{ name: 'id', in: 'path', required: true, schema: { type: 'integer' } }];
       } else if (m === 'get') {
+        const PARAMS_EXTRA_POR_PATH = {
+          '/api/v1/ventas': [
+            { name: 'estado', in: 'query', description: 'Filtra por estado (Confirmada, Entregada, Anulada, etc.)', schema: { type: 'string' } },
+            { name: 'desde', in: 'query', description: 'Fecha desde (AAAA-MM-DD) inclusive', schema: { type: 'string', format: 'date' } },
+            { name: 'hasta', in: 'query', description: 'Fecha hasta (AAAA-MM-DD) inclusive', schema: { type: 'string', format: 'date' } },
+            { name: 'contacto_id', in: 'query', description: 'Filtra por cliente', schema: { type: 'integer' } },
+            { name: 'clase', in: 'query', description: 'Filtra por clase de documento (factura, nota_credito, etc.)', schema: { type: 'string' } },
+          ],
+          '/api/v1/compras': [
+            { name: 'estado', in: 'query', description: 'Filtra por estado', schema: { type: 'string' } },
+            { name: 'desde', in: 'query', description: 'Fecha desde (AAAA-MM-DD) inclusive', schema: { type: 'string', format: 'date' } },
+            { name: 'hasta', in: 'query', description: 'Fecha hasta (AAAA-MM-DD) inclusive', schema: { type: 'string', format: 'date' } },
+            { name: 'contacto_id', in: 'query', description: 'Filtra por proveedor', schema: { type: 'integer' } },
+            { name: 'clase', in: 'query', description: 'Filtra por clase de documento', schema: { type: 'string' } },
+          ],
+          '/api/v1/contactos': [
+            { name: 'es_cliente', in: 'query', description: '1 solo clientes, 0 solo no clientes', schema: { type: 'boolean' } },
+            { name: 'es_proveedor', in: 'query', description: '1 solo proveedores, 0 solo no proveedores', schema: { type: 'boolean' } },
+            { name: 'es_taller', in: 'query', description: '1 solo talleres, 0 solo no talleres', schema: { type: 'boolean' } },
+          ],
+          '/api/v1/productos': [
+            { name: 'plantilla_id', in: 'query', description: 'Filtra por plantilla/modelo', schema: { type: 'integer' } },
+            { name: 'tipo', in: 'query', description: 'Filtra por tipo de producto/plantilla', schema: { type: 'string' } },
+            { name: 'se_vende', in: 'query', description: '1 solo vendibles, 0 solo no vendibles', schema: { type: 'boolean' } },
+            { name: 'se_compra', in: 'query', description: '1 solo comprables, 0 solo no comprables', schema: { type: 'boolean' } },
+            { name: 'se_fabrica', in: 'query', description: '1 solo fabricables, 0 solo no fabricables', schema: { type: 'boolean' } },
+          ],
+          '/api/v1/operaciones-stock': [
+            { name: 'tipo', in: 'query', description: 'Filtra por tipo de operación (entrega, recepción, traslado, ajuste)', schema: { type: 'string' } },
+            { name: 'estado', in: 'query', description: 'Filtra por estado (Borrador, Confirmada)', schema: { type: 'string' } },
+            { name: 'contacto_id', in: 'query', description: 'Filtra por contacto vinculado', schema: { type: 'integer' } },
+          ],
+          '/api/v1/movimientos-stock': [
+            { name: 'producto_id', in: 'query', description: 'Filtra por producto', schema: { type: 'integer' } },
+            { name: 'tipo', in: 'query', description: 'Filtra por tipo de movimiento', schema: { type: 'string' } },
+          ],
+          '/api/v1/tesoreria/asientos': [
+            { name: 'estado', in: 'query', description: 'Filtra por estado del asiento', schema: { type: 'string' } },
+            { name: 'desde', in: 'query', description: 'Fecha desde (AAAA-MM-DD) inclusive', schema: { type: 'string', format: 'date' } },
+            { name: 'hasta', in: 'query', description: 'Fecha hasta (AAAA-MM-DD) inclusive', schema: { type: 'string', format: 'date' } },
+            { name: 'diario_id', in: 'query', description: 'Filtra por diario contable', schema: { type: 'integer' } },
+          ],
+          '/api/v1/ordenes': [
+            { name: 'estado', in: 'query', description: 'Filtra por estado de la orden', schema: { type: 'string' } },
+            { name: 'desde', in: 'query', description: 'Fecha desde (AAAA-MM-DD) inclusive', schema: { type: 'string', format: 'date' } },
+            { name: 'hasta', in: 'query', description: 'Fecha hasta (AAAA-MM-DD) inclusive', schema: { type: 'string', format: 'date' } },
+          ],
+          '/api/v1/proyectos': [
+            { name: 'estado', in: 'query', description: 'Filtra por estado del proyecto', schema: { type: 'string' } },
+            { name: 'tipo', in: 'query', description: 'Filtra por tipo de proyecto', schema: { type: 'string' } },
+            { name: 'responsable_id', in: 'query', description: 'Filtra por responsable', schema: { type: 'integer' } },
+          ],
+        };
         op.parameters = [
           { name: 'page', in: 'query', schema: { type: 'integer', minimum: 1 } },
           { name: 'pageSize', in: 'query', schema: { type: 'integer', minimum: 1, maximum: 500 } },
@@ -90,6 +150,7 @@ export class ApiDocsService {
           { name: 'sortBy', in: 'query', schema: { type: 'string' } },
           { name: 'sortDir', in: 'query', schema: { type: 'string', enum: ['ASC', 'DESC'] } },
           { name: 'cf_<campo>', in: 'query', description: 'Filtro por metakey / campo personalizado (custom_fields)', schema: { type: 'string' } },
+          ...(PARAMS_EXTRA_POR_PATH[ep.path] || []),
         ];
       }
       if (m === 'post' && ep.model) {
@@ -188,14 +249,13 @@ export class ApiDocsService {
       info: {
         title: 'Vagnora ERP — REST API & Webhooks',
         version: '1.0.0',
-        description: 'API REST versionada (/api/v1/*) autenticada mediante Bearer API Key o X-API-Key con control de acceso por permisos, whitelist de IP y rate limit.',
+        description: 'API REST versionada (/api/v1/*) autenticada con Bearer token (API Key) y control de acceso por permisos, whitelist de IP y rate limit.',
       },
       servers: [{ url: baseUrl }],
-      security: [{ bearerAuth: [] }, { apiKeyAuth: [] }],
+      security: [{ bearerAuth: [] }],
       components: {
         securitySchemes: {
-          bearerAuth: { type: 'http', scheme: 'bearer', bearerFormat: 'vng_live_...' },
-          apiKeyAuth: { type: 'apiKey', in: 'header', name: 'X-API-Key' },
+          bearerAuth: { type: 'http', scheme: 'bearer', bearerFormat: 'vg_live_...' },
         },
         schemas,
       },
@@ -218,7 +278,7 @@ export class ApiDocsService {
       endpoints,
       webhookEvents: WEBHOOK_EVENTS,
       permissions: ALL_PERMISSIONS,
-      authHeaders: ['Authorization: Bearer vng_live_...', 'X-API-Key: vng_live_...'],
+      authHeaders: ['Authorization: Bearer vg_live_...'],
       webhookSignature: {
         header: 'X-Vagnora-Signature',
         format: 't=<unix_ts>,v1=<hmac_sha256_hex>',

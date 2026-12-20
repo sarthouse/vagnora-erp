@@ -524,7 +524,13 @@ export class NominaService {
       observaciones: String(b.observaciones || '').trim(),
     };
     this.licenciaRepo.validate(payload);
-    return this.licenciaRepo.create(payload, user);
+    const licenciaId = this.licenciaRepo.create(payload, user);
+    this.registerSubscribers?.();
+    this.domainBus.emit('licencia.solicitada', {
+      licencia: this.licenciaRepo.findById(licenciaId) || { id: licenciaId, ...payload },
+      user,
+    });
+    return licenciaId;
   }
 
   updateLicencia(id, b = {}, user = null) {

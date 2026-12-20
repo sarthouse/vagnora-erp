@@ -6,6 +6,8 @@ import { getNextNumeroDocumento } from '../../base/services/configService.js';
 import { defaultCompraService } from './compraService.js';
 import { validateLineasImpuestos } from '../../comercial/services/documentoComercialHelper.js';
 import { resolverPrecioCompra } from '../../comercial/services/condicionesComercialesService.js';
+import { domainBus } from '../../../core/eventBus.js';
+import { registerDomainSubscribers } from '../../domainEvents.js';
 
 export const ocRepo = new BaseRepository({ model: MODELS.ordenes_compra });
 export const ocLineaRepo = new BaseRepository({ model: MODELS.orden_compra_lineas });
@@ -463,6 +465,11 @@ export class OrdenCompraService {
     }
     this.ocRepo.update(id, { estado: ESTADOS_OC.ENVIADA }, user);
     this.congelarSnapshotOrdenCompra(id);
+    registerDomainSubscribers();
+    domainBus.emit('orden_compra.enviada', {
+      orden: this.getOrdenCompraById(id)?.orden || ex.orden,
+      user,
+    });
     return true;
   }
 
