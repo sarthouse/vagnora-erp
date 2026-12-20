@@ -10,14 +10,9 @@
 | Orden | Ítem | Tamaño | Depende de |
 |---|---|---:|---|
 | 1 | §11 Fase 4 (ausentismo y vencimientos; costo laboral y legales ya implementados en `62e560c`) | M | Fases 1 a 3 ya implementadas |
-| 2 | §5 Fase 2 (presupuesto desde el portal; el método nuevo se comparte con §8 Fase 2) | M | Fase 1 y seguimiento/casos ya implementados |
-| 3 | §7b (fichajes de empleados) | M | §7a ya implementado |
-| 4 | §14 resto (venta sin stock por producto/canal) y la parametrización barata de §12 | S/M | Descuento máximo, redondeo, offline y recargos ya implementados |
-| 5 | §8 resto de Fases 2 a 4 (próxima acción, conversión completa, campañas; de la Fase 3 quedan leads, Instagram y Woo) | L | Fases 1 y 2 (etapas/Kanban) ya completadas; el email entrante depende de la bandeja de correo de §4 |
-| 6 | §10 (mensajería interna anclada a entidades) | M | `notas_internas` actual |
-| 7 | §6 (licencias de salud y ART) | M/L | — |
-| 8 | §9 (mensajería externa oficial; WhatsApp opt-in ya implementado) | L | — (worker compartido y §8 Fase 1 ya implementados) |
-| 9 | §12 (rutas de stock y parametrización profunda) | XL | Tres decisiones pendientes antes de la Fase 1; partirla y adelantar la parametrización barata |
+| 2 | §8 resto de Fases 3 y 4 (captura/conversación y campañas; de la Fase 3 quedan leads, Instagram y Woo) | L | Fases 1 y 2 ya completadas; el email entrante depende de la bandeja de correo de §4 |
+| 3 | §9 (mensajería externa oficial; WhatsApp opt-in ya implementado) | L | — (worker compartido y §8 Fase 1 ya implementados) |
+| 4 | §12 (rutas de stock y parametrización profunda) | XL | Tres decisiones pendientes antes de la Fase 1; partirla y adelantar la parametrización barata |
 
 | — | §4 Bandeja de entrada (recepción de correo) | L | Solo si se pide |
 | — | §2 (homologación real) | — | Depende del certificado del operador |
@@ -26,7 +21,7 @@
 | — | §20 (Google Maps/Leaflet opcionales sobre el MVP de mapas y flotas) | S/M | Solo si un cliente lo requiere; la base sin costo ya está implementada |
 | — | §21 (integración Indinopy) y §22 (evaluación PostgreSQL) | — | Decisiones de arquitectura condicionales: no forkar Vagnora; Postgres solo ante escalado multi-instancia |
 
-> Completados y retirados de esta tabla: §8 Fase 1, el worker compartido (§4.1), §13 completo (Fases 1 y 2), §4 completo, §14 completo, §15 completo, §16 completo (Fases 1 y 2) y §3 completo — detalle en [COMPLETADOS.md](COMPLETADOS.md).
+> Completados y retirados de esta tabla: §8 Fases 1 y 2, el worker compartido (§4.1), §13 completo (Fases 1 y 2), §4 completo, §14 completo, §15 completo, §16 completo (Fases 1 y 2), §3 completo, §5 completo, §6 completo, §7 completo (7a y 7b) y §10 completo — detalle en [COMPLETADOS.md](COMPLETADOS.md).
 
 > Los tamaños S/M/L/XL son estimaciones gruesas de planificación, no compromisos.
 
@@ -84,7 +79,7 @@ Expansiones posibles, por prioridad:
 
 ---
 
-## 5. Pedidos del cliente desde Mi portal — [FASE 1 Y SEGUIMIENTO IMPLEMENTADOS; resta solo el pedido de presupuesto (compartido con §8 Fase 2)]
+## 5. Pedidos del cliente desde Mi portal — [COMPLETADA] (`c903f85`)
 
 El cliente autenticado (usuario vinculado a un contacto con `portal.acceder`) ya ve sus documentos en Mi portal. El paso siguiente es que pueda **originar** trabajo desde ahí: un pedido directo de producción o una solicitud de presupuesto, sin que producción tenga que cargar la curva a mano desde una llamada o un mensaje.
 
@@ -124,7 +119,7 @@ Los dos documentos ya existen y ya tienen su circuito completo del lado interno:
 
 ---
 
-## 6. Licencias de salud, paternidad y ART — [PENDIENTE]
+## 6. Licencias de salud, paternidad y ART — [COMPLETADA] (`c903f85`)
 
 Estado real contrastado contra el código: la licencia médica es un tipo genérico único (con goce por defecto, sin certificado adjunto ni diagnóstico), la maternidad ya existe como tipo y situación de revista 05, y de ART solo hay parámetros globales de liquidación (cuota fija + alícuota variable sobre la base imponible y concepto `CONTRIB_ART` manual). No hay aseguradora registrada, ni registro de siniestros, ni distinción entre enfermedad inculpable y accidente/enfermedad profesional. La exención de situaciones de revista 18/19 (ILT) y los tramos de pago empleador/ART tampoco están modelados.
 
@@ -156,7 +151,7 @@ Estado real contrastado contra el código: la licencia médica es un tipo genér
 
 ---
 
-## 7. Registros de entrada y salida: usuarios y empleados (tablas distintas) — [PENDIENTE]
+## 7. Registros de entrada y salida: usuarios y empleados (tablas distintas) — [COMPLETADA] (`c903f85`)
 
 Son dos registros diferentes, con propósitos y pantallas propias; no se mezclan en una sola tabla.
 
@@ -164,7 +159,7 @@ Son dos registros diferentes, con propósitos y pantallas propias; no se mezclan
 
 Tabla append-only `usuarios_accesos` con hooks en login/logout/cambio de empresa (fallidos incluidos, sin guardar contraseñas ni tokens), endpoints `GET /api/usuarios/:id/accesos` y `GET /api/accesos` (gate `sistema.config`), `ultimo_acceso_en` en el listado y sección «Últimos accesos» en la ficha de usuario. La exportación para auditoría y la purga por antigüedad quedan como mejoras futuras opcionales sobre esta base.
 
-### 7b. Fichajes de empleados (jornada)
+### 7b. Fichajes de empleados (jornada) — implementado (`c903f85`): tabla `empleado_fichajes` con entrada/salida/pausas desde Mi portal (solo empleado activo y sin baja) o por RRHH, cálculo de horas por día (pares entrada→salida menos pausas) y solapa en la ficha del empleado. La sugerencia automática de novedades de liquidación queda como mejora futura sobre esta base (hoy RRHH carga las novedades a mano como siempre).
 
 Hoy las novedades de horas se cargan a mano como `nomina_entradas_trabajo` por período (horas extra, feriado trabajado, ausencia injustificada); no hay registro de entrada/salida real del día.
 
@@ -180,14 +175,14 @@ Hoy las novedades de horas se cargan a mano como `nomina_entradas_trabajo` por p
 
 ---
 
-## 8. CRM — saneamiento y expansión del pipeline actual — [PENDIENTE]
+## 8. CRM — saneamiento y expansión del pipeline actual — [FASE 2 COMPLETADA (`c903f85`); restan Fases 3 y 4]
 
 Estado real contrastado contra el código: el CRM existe y funciona como pipeline de oportunidades (etapas Lead→Ganado/Perdido con máquina de estados, probabilidad por etapa, motivos de pérdida, conversión a presupuesto, bitácora de interacciones y timeline en la ficha del contacto), lista de espera por reposición de stock con aviso automático al confirmar recepción/producción, outbox multicanal (nota interna, WhatsApp, Telegram, FluentCRM; Mailchimp retirado), analítica RFM con campaña de reactivación y comisiones de venta cableadas. Lo que sigue es deuda y expansión, en orden:
 
 ### Fase 2 — Pipeline serio
 
 - **Etapas configurables por empresa — implementado** (`ab4f9d6`): tabla `crm_etapas` empresa-scoped con seed idempotente de las etapas históricas (mismas `clave`), endpoints CRUD + reordenamiento transaccional, y resolución de destino/probabilidad/tipo desde la configuración al crear y mover oportunidades.
-- **Próxima acción por oportunidad:** fecha y texto de próximo paso, responsable obligatorio al salir de Lead, y recordatorio como tarea del sistema (la del dashboard/calendario ya existente) al vencer.
+- **Próxima acción por oportunidad — implementado (`c903f85`):** `proxima_accion` + `fecha_proxima_accion` en alta/edición y en la tarjeta del pipeline, con proyección al calendario unificado (origen `crm`) mientras la oportunidad no esté ganada/perdida. El responsable obligatorio al salir de Lead y el recordatorio como tarea quedan como mejora futura.
 - **Kanban con arrastre — implementado** (`ab4f9d6`): toggle Lista/Kanban persistido en `localStorage`, columnas por etapa activa con cantidad y suma de monto, drag & drop nativo HTML5 con reversión ante error del backend y pedido de motivo al soltar en una etapa de tipo `perdida`.
 - **Conversión a presupuesto completa:** reutiliza el servicio de presupuestos con líneas desde los productos de interés, cantidades y precios de la lista del cliente (el mismo método nuevo que pide la Fase 2 de §5: se implementa una sola vez y lo consumen las dos pantallas), en vez del encabezado solo que crea hoy.
 - **Anticipación de duplicados al crear el lead:** buscador de contacto existente por nombre/email/CUIT antes de crear la oportunidad, con la misma precarga que ya usa el alta de empleado.
@@ -239,7 +234,7 @@ Piezas del modo conectado: el worker de despacho compartido de §4.1 (nada de un
 
 ---
 
-## 10. Mensajería interna entre usuarios — [PENDIENTE]
+## 10. Mensajería interna entre usuarios — [COMPLETADA] (`c903f85`)
 
 Separada de los correos transaccionales y de las integraciones externas (§9): acá el canal es entre usuarios del sistema, sin proveedores de mensajería de por medio.
 
