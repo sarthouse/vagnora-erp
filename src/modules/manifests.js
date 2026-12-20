@@ -259,6 +259,9 @@ export function registerCoreManifests(registry = defaultModuleRegistry) {
     requires: ['contactos', 'inventario', 'tesoreria'],
     models: VENTAS_MODELS,
     permissions: ['ventas.ver', 'ventas.editar', 'ventas.anular', 'comisiones.liquidar'],
+    features: [
+      { key: 'catalogo_publico', label: 'Catálogo público por slug', default: false },
+    ],
     routePrefixes: ['/api/ventas', '/api/listas-precios', '/api/comisiones'],
     aclRules: [
       { prefixes: ['/api/exportaciones'], read: ['ventas.ver', 'compras.ver', 'contabilidad.ver'], write: ['ventas.editar', 'compras.editar'] },

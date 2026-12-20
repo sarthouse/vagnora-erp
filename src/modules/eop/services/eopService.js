@@ -30,6 +30,14 @@ function badRequest(message, status = 400) {
   return err;
 }
 
+export function distanciaKm(lat1, lng1, lat2, lng2) {
+  const radianes = (g) => (Number(g) * Math.PI) / 180;
+  const dLat = radianes(lat2 - lat1);
+  const dLng = radianes(lng2 - lng1);
+  const a = Math.sin(dLat / 2) ** 2 + Math.cos(radianes(lat1)) * Math.cos(radianes(lat2)) * Math.sin(dLng / 2) ** 2;
+  return Math.round(6371 * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a)) * 10) / 10;
+}
+
 function diasEntre(desdeIso, hastaIso) {
   const a = Date.parse(`${cut10(desdeIso)}T00:00:00Z`);
   const b = Date.parse(`${cut10(hastaIso)}T00:00:00Z`);
@@ -290,16 +298,36 @@ export class EopService {
       throw badRequest('Esta etapa no pertenece a tu taller.', 403);
     }
     const cantidad = Number(b.cantidad ?? b.cantidad_producida ?? b.cantidad_presentada ?? 0);
+    const lat = b.lat !== undefined && b.lat !== '' && Number.isFinite(Number(b.lat)) ? Number(b.lat) : null;
+    const lng = b.lng !== undefined && b.lng !== '' && Number.isFinite(Number(b.lng)) ? Number(b.lng) : null;
+    let alertaDistancia = '';
+    if (lat !== null && lng !== null) {
+      const previa = this.declaracionRepo.query()
+        .where('contacto_id', Number(contactoId))
+        .whereNotNull('lat')
+        .whereNotNull('lng')
+        .orderBy('id', 'DESC')
+        .get();
+      if (previa) {
+        const km = distanciaKm(previa.lat, previa.lng, lat, lng);
+        const previaMs = new Date(String(previa.created_at || '').replace(' ', 'T')).getTime();
+        const minutos = Number.isNaN(previaMs) ? null : Math.max(0, Math.round((Date.now() - previaMs) / 60000));
+        if (km > 50 && minutos !== null && minutos <= 60) {
+          alertaDistancia = `Posible inconsistencia: ${km} km en ${Math.max(1, minutos)} min desde la declaración anterior`;
+        }
+      }
+    }
     const id = this.declaracionRepo.create({
       orden_id: Number(etapa.orden_id),
       orden_etapa_id: Number(etapa.id),
       contacto_id: Number(contactoId),
       cantidad: round2(cantidad),
-      lat: b.lat !== undefined && b.lat !== '' && Number.isFinite(Number(b.lat)) ? Number(b.lat) : null,
-      lng: b.lng !== undefined && b.lng !== '' && Number.isFinite(Number(b.lng)) ? Number(b.lng) : null,
+      lat,
+      lng,
       usuario_id: user?.id ? Number(user.id) : null,
       estado: ESTADOS_DECLARACION_TALLER.PENDIENTE,
       notas: String(b.notas || '').trim().slice(0, 500),
+      alerta_distancia: alertaDistancia,
     }, user);
     return this.declaracionRepo.findById(id);
   }
@@ -463,7 +491,14 @@ export class EopService {
       acuse_en: new Date().toISOString(),
       acuse_usuario_id: user?.id ? Number(user.id) : null,
     }, user);
-    return this.comunicacionRepo.findById(com.id);
+    const acusada = this.comunicacionRepo.findById(com.id);
+    try {
+      this.bus.emit('eop.comunicacion_acusada', {
+        comunicacionId: acusada.id, contacto_id: acusada.contacto_id, asunto: acusada.asunto,
+        autor_id: acusada.autor_id || null, acuse_usuario_id: acusada.acuse_usuario_id || null, user,
+      });
+    } catch { /* noop */ }
+    return acusada;
   }
 
   listComunicaciones({ contacto_id, estado } = {}) {

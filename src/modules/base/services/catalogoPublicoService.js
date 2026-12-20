@@ -1,6 +1,7 @@
 import { BaseRepository } from '../../../core/BaseRepository.js';
 import { MODELS } from '../../../db/models.js';
 import { CARACTERES_DOCUMENTO, ESTADOS_VENTA } from '../../../core/stateMachine.js';
+import { featureEnabledParaEmpresa } from './featureFlagsService.js';
 
 function noEncontrado(slug) {
   const err = new Error(`Catálogo no encontrado: ${slug}`);
@@ -31,7 +32,7 @@ export class CatalogoPublicoService {
       const cfg = this.empresaConfigRepo.query().where('catalogo_slug', buscado).get();
       if (cfg) empresa = this.empresasRepo.findById(cfg.id) || cfg;
     }
-    if (!empresa || Number(empresa.catalogo_publico_habilitado) !== 1) throw noEncontrado(slug);
+    if (!empresa || !featureEnabledParaEmpresa(empresa.id, 'ventas', 'catalogo_publico')) throw noEncontrado(slug);
     return empresa;
   }
 

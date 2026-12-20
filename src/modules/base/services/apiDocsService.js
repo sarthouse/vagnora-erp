@@ -38,6 +38,8 @@ export const WEBHOOK_EVENTS = Object.freeze([
   { id: 'eop.hito_liberado', modulo: 'Producción', descripcion: 'Se libera un hito de escrow de una orden (incluye liberaciones por silencio positivo).' },
   { id: 'eop.timelock_vencido', modulo: 'Producción', descripcion: 'Un hito de escrow venció su timelock sin liberarse (mora devengada calculada).' },
   { id: 'eop.comunicacion_vencida', modulo: 'Producción', descripcion: 'Una comunicación oficial al taller venció su plazo sin acuse de recibo.' },
+  { id: 'eop.comunicacion_acusada', modulo: 'Producción', descripcion: 'El destinatario acusó recibo de una comunicación oficial sellada.' },
+  { id: 'taller.sobre_cupo', modulo: 'Producción', descripcion: 'Un taller supera su cupo operativo progresivo según su scoring al crear una orden.' },
   { id: 'caso.cerrado', modulo: 'Postventa', descripcion: 'Un caso de soporte, garantía, RMA o servicio técnico pasa a Resuelto o Cerrado.' },
 ]);
 

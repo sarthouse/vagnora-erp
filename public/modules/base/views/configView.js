@@ -77,7 +77,6 @@ export async function renderConfigView() {
     print_modo_economico: Number(empresa.print_modo_economico ?? 0) === 1,
     usa_presentaciones_ventas: Number(empresa.usa_presentaciones_ventas ?? 0) === 1,
     pos_bloquear_sin_stock: Number(empresa.pos_bloquear_sin_stock ?? 1) === 1,
-    catalogo_publico_habilitado: Number(empresa.catalogo_publico_habilitado ?? 0) === 1,
     catalogo_slug: empresa.catalogo_slug || '',
     catalogo_lista_precio_id: empresa.catalogo_lista_precio_id ? String(empresa.catalogo_lista_precio_id) : '',
     venta_sin_stock_pos: (() => { try { const c = JSON.parse(empresa.venta_sin_stock_canales_json || '{}'); return c.pos === true ? '1' : c.pos === false ? '0' : ''; } catch { return ''; } })(),
@@ -126,7 +125,6 @@ export async function renderConfigView() {
         print_modo_economico: state.print_modo_economico ? 1 : 0,
         usa_presentaciones_ventas: state.usa_presentaciones_ventas ? 1 : 0,
         pos_bloquear_sin_stock: state.pos_bloquear_sin_stock ? 1 : 0,
-        catalogo_publico_habilitado: state.catalogo_publico_habilitado ? 1 : 0,
         catalogo_slug: state.catalogo_slug || '',
         catalogo_lista_precio_id: state.catalogo_lista_precio_id ? Number(state.catalogo_lista_precio_id) : null,
         venta_sin_stock_canales_json: JSON.stringify({
@@ -300,7 +298,6 @@ export async function renderConfigView() {
                         { name: 'print_modo_economico', label: 'Modo tinta económico', type: 'checkbox' },
                         { name: 'usa_presentaciones_ventas', label: 'Usar presentaciones en ventas y operaciones de stock', type: 'checkbox' },
                         { name: 'pos_bloquear_sin_stock', label: 'Bloquear ventas POS sin stock en la ubicación de la caja', type: 'checkbox' },
-                        { name: 'catalogo_publico_habilitado', label: 'Catálogo público habilitado (/slug)', type: 'checkbox' },
                         { name: 'catalogo_slug', label: 'Slug del catálogo público', type: 'text', placeholder: 'mi-tienda' },
                         { name: 'catalogo_lista_precio_id', label: 'Lista de precios del catálogo (vacía = Consultar)', type: 'select', options: [{ value: '', label: '-- Consultar --' }, ...((Array.isArray(listasPreciosCatalogo) ? listasPreciosCatalogo : (listasPreciosCatalogo?.rows || listasPreciosCatalogo?.items || [])).map(l => ({ value: String(l.id), label: l.nombre }))) ] },
                         { name: 'venta_sin_stock_pos', label: 'Venta sin stock en POS (el producto manda si está definido)', options: [{ value: '', label: 'Heredar' }, { value: '1', label: 'Permitir' }, { value: '0', label: 'Bloquear' }], type: 'select' },

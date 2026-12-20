@@ -111,6 +111,7 @@ export const EOP_MODELS = {
         enum: ['Pendiente', 'Confirmada', 'Rechazada'],
       },
       notas: { type: 'TEXT', default: '' },
+      alerta_distancia: { type: 'TEXT', notNull: true, default: '' },
     },
     indexes: [
       { name: 'idx_taller_decl_etapa', columns: ['empresa_id', 'orden_etapa_id', 'estado'] },

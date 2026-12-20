@@ -727,6 +727,21 @@ export class ProduccionService {
   });
   // Sello de integridad (Fase 0): nunca rompe la creación de la orden.
   try { this.selloService.sellarOrden(ordenIdCreada, user); } catch (err) { console.warn('[sello] OP no sellada:', err.message); }
+  // Cupo progresivo del taller (§23 Fase 2): avisa, no bloquea.
+  try {
+    const talleresDeLaOrden = [...new Set(
+      this.ordenEtapaRepo.query().where('orden_id', ordenIdCreada).all().map((e) => e.taller_id).filter(Boolean).map(Number),
+    )];
+    for (const tallerId of talleresDeLaOrden) {
+      const scoring = this.getScoringTaller(tallerId);
+      if (scoring.sobre_cupo) {
+        domainBus.emit('taller.sobre_cupo', {
+          orden_id: ordenIdCreada, contacto_id: tallerId,
+          cupo_max_etapas: scoring.cupo_max_etapas, etapas_en_curso: scoring.etapas_en_curso, user,
+        });
+      }
+    }
+  } catch { /* el aviso de cupo nunca rompe la creación */ }
   return ordenIdCreada;
 }
 
@@ -1046,6 +1061,8 @@ export class ProduccionService {
       const baseFecha = pctEnFecha ?? 100;
       score = Math.max(0, Math.min(100, Math.round((baseFecha * 0.6) + ((100 - pctRechazo) * 0.25) + ((100 - pctMerma) * 0.15))));
     }
+    const etapasEnCurso = etapas.filter((e) => e.estado !== ESTADOS_ETAPA.COMPLETADA).length;
+    const cupoMaxEtapas = !completadas.length ? 2 : score >= 80 ? 10 : score >= 60 ? 6 : score >= 40 ? 3 : 1;
     return {
       contacto_id: Number(contactoId),
       etapas_total: etapas.length,
@@ -1054,6 +1071,9 @@ export class ProduccionService {
       rechazo_qc_pct: pctRechazo,
       merma_pct: pctMerma,
       score,
+      etapas_en_curso: etapasEnCurso,
+      cupo_max_etapas: cupoMaxEtapas,
+      sobre_cupo: etapasEnCurso > cupoMaxEtapas,
     };
   }
 

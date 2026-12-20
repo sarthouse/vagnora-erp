@@ -35,6 +35,7 @@ import { defaultStockRutasService } from './inventario/services/stockRutasServic
 import { defaultProyectoIntegracionService } from './proyectos/services/integracionService.js';
 import { defaultImputacionService } from './tesoreria/services/imputacionService.js';
 import { defaultTareaService } from './proyectos/services/tareaService.js';
+import { defaultMensajesInternosService } from './base/services/mensajesInternosService.js';
 import { WEBHOOK_EVENTS } from './base/services/apiDocsService.js';
 import { dispatchWebhookEvent } from './base/services/webhookService.js';
 import { defaultSlackNotificacionesService, SLACK_EVENTS } from './base/services/slackNotificacionesService.js';
@@ -403,6 +404,29 @@ export function registerDomainSubscribers() {
     }, { id: `slack:${evId}`, priority: 950 });
   }
 
+
+  // ── Comunicaciones oficiales (§23): vencida crea tarea, acusada avisa al autor ──
+  domainBus.on('eop.comunicacion_vencida', ({ comunicacionId, asunto, contacto_id }) => {
+    if (!comunicacionId) return;
+    defaultTareaService.createTarea({
+      titulo: `Comunicación sin acuse: ${asunto || comunicacionId}`,
+      descripcion: `La comunicación oficial #${comunicacionId} venció su plazo de acuse sin respuesta del destinatario (contacto #${contacto_id || '?'}).`,
+      prioridad: 'Alta',
+      referencia_tipo: 'comunicacion_oficial',
+      referencia_id: Number(comunicacionId),
+    }, null);
+  }, { id: 'eop.comunicacion_vencida:crear_tarea', priority: 30, moduleId: 'eop' });
+
+  domainBus.on('eop.comunicacion_acusada', ({ comunicacionId, asunto, autor_id, acuse_usuario_id }) => {
+    if (!autor_id || !acuse_usuario_id || Number(autor_id) === Number(acuse_usuario_id)) return;
+    defaultMensajesInternosService.enviarMensaje({ id: Number(acuse_usuario_id) }, {
+      destinatario_usuario_id: Number(autor_id),
+      asunto: `Acuse recibido: ${asunto || comunicacionId}`,
+      cuerpo: 'El destinatario acusó recibo de la comunicación oficial.',
+      entidad_tipo: 'comunicacion_oficial',
+      entidad_id: Number(comunicacionId),
+    });
+  }, { id: 'eop.comunicacion_acusada:mensaje_interno', priority: 30, moduleId: 'eop' });
 
   // ── Webhooks salientes (outbox transaccional + envío asíncrono post-commit) ──
   for (const ev of WEBHOOK_EVENTS) {
