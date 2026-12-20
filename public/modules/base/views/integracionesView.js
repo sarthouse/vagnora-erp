@@ -806,6 +806,8 @@ export async function renderApiDocsView() {
   };
 
   let seleccionado = null;
+  let dominioFiltro = null;
+  const normalizarDominio = (s) => String(s || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim();
   const seccionesAbiertas = new Set();
   let lenguajeActivo = 'curl';
   let textoBusqueda = '';
@@ -832,11 +834,13 @@ export async function renderApiDocsView() {
           <div class="card api-docs-section" id="api-docs-eventos">
             <h2 class="api-docs-section-title">Eventos de webhook</h2>
             <p class="muted api-docs-section-desc">Se disparan ante hechos del negocio y se entregan a los webhooks suscriptos.</p>
+            <div id="api-docs-eventos-filtro"></div>
             <div id="api-docs-events"></div>
           </div>
           <div class="card api-docs-section" id="api-docs-permisos">
             <h2 class="api-docs-section-title">Permisos disponibles</h2>
             <p class="muted">Estos son los permisos que se pueden asignar a una API Key. Sin el permiso de un endpoint, la API responde 403 aunque el token sea válido.</p>
+            <div id="api-docs-permisos-filtro"></div>
             <label class="api-docs-search api-docs-perms-search"><span>Buscar permiso</span><input type="search" id="api-docs-perms-search" placeholder="Etiqueta, código o módulo..." autocomplete="off" /></label>
             <div id="api-docs-perms"></div>
           </div>
@@ -869,6 +873,10 @@ export async function renderApiDocsView() {
   const ORDEN_PASOS = { Contactos: 1, Inventario: 2, Ventas: 3, Compras: 4, Contabilidad: 5, Producción: 6, Proyectos: 7 };
 
   const drawDetail = () => {
+    dominioFiltro = seleccionado?.tag || null;
+    dibujarEventos();
+    pintarFiltrosDominio();
+    drawPerms(root.querySelector('#api-docs-perms-search')?.value || '');
     if (!seleccionado) {
       const headersTxt = 'Authorization: Bearer vg_live_TU_TOKEN';
       const hmacTxt = [
@@ -1045,8 +1053,10 @@ export async function renderApiDocsView() {
   });
 
   const eventsHost = root.querySelector('#api-docs-events');
-  if (eventsHost) {
-    const evs = docs.webhookEvents || [];
+  const dibujarEventos = () => {
+    if (!eventsHost) return;
+    const evs = (docs.webhookEvents || []).filter(ev =>
+      !dominioFiltro || normalizarDominio(ev.modulo) === normalizarDominio(dominioFiltro));
     const porModulo = new Map();
     for (const ev of evs) {
       if (!porModulo.has(ev.modulo || 'General')) porModulo.set(ev.modulo || 'General', []);
@@ -1057,12 +1067,28 @@ export async function renderApiDocsView() {
         <div class="api-docs-group-title">${esc(mod)}</div>
         ${items.map(ev => `<div class="api-docs-event-row"><div class="api-docs-event-head"><code>${esc(ev.id)}</code><button type="button" class="btn btn-sm api-docs-copy-mini" data-copy-event="${esc(ev.id)}" aria-label="Copiar nombre del evento ${esc(ev.id)}">Copiar</button></div><div class="muted api-docs-event-desc">${esc(ev.descripcion || '')}</div></div>`).join('')}
       </div>
-    `).join('')}</div>` : '<p class="muted api-docs-empty">Sin eventos.</p>';
+    `).join('')}</div>` : `<p class="muted api-docs-empty">${dominioFiltro ? `Todavía no hay eventos de webhook para el dominio ${esc(dominioFiltro)}.` : 'Sin eventos.'}</p>`;
     eventsHost.querySelectorAll('[data-copy-event]').forEach(btn => {
       btn.addEventListener('click', (ev) => copiar(btn.dataset.copyEvent, ev.currentTarget));
     });
-  }
+  };
+  const pintarFiltrosDominio = () => {
+    for (const hostId of ['#api-docs-eventos-filtro', '#api-docs-permisos-filtro']) {
+      const host = root.querySelector(hostId);
+      if (!host) continue;
+      host.innerHTML = dominioFiltro
+        ? `<p class="muted">Mostrando solo el dominio <strong>${esc(dominioFiltro)}</strong>. <button type="button" class="btn btn-sm" data-limpiar-dominio>Ver todos los dominios</button></p>`
+        : '';
+      host.querySelector('[data-limpiar-dominio]')?.addEventListener('click', () => {
+        dominioFiltro = null;
+        pintarFiltrosDominio();
+        dibujarEventos();
+        drawPerms(root.querySelector('#api-docs-perms-search')?.value || '');
+      });
+    }
+  };
 
+  let drawPerms = () => {};
   const permsHost = root.querySelector('#api-docs-perms');
   if (permsHost) {
     const DOMINIO_PERMISO = {
@@ -1095,10 +1121,11 @@ export async function renderApiDocsView() {
       if (['anular', 'cerrar', 'liquidar', 'ajustar'].includes(suf)) return ['badge-warn', suf.charAt(0).toUpperCase() + suf.slice(1)];
       return ['badge-muted', suf ? suf.charAt(0).toUpperCase() + suf.slice(1) : '-'];
     };
-    const drawPerms = (qPerms = '') => {
+    drawPerms = (qPerms = '') => {
       const q = String(qPerms || '').trim().toLowerCase();
       const gruposFiltrados = [];
       for (const [grp, items] of gruposOrdenados) {
+        if (dominioFiltro && normalizarDominio(DOMINIO_PERMISO[grp] || grp) !== normalizarDominio(dominioFiltro)) continue;
         const filtradosGrp = q
           ? items.filter(it => `${it.label} ${it.key} ${grp}`.toLowerCase().includes(q))
           : items;
