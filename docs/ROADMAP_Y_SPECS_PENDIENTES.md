@@ -535,7 +535,6 @@ Decisión vigente: **no forkear Vagnora ERP** para integrar Indinopy. La integra
 - **API Keys + webhooks HMAC:** Indinopy consume la API REST v1 con su API key (whitelist de IP, rate-limit 429 con `Retry-After`) y Vagnora le despacha eventos fabriles firmados (órdenes, etapas, remitos de taller) por los webhooks salientes existentes; los reintentos y la cola de entregas ya existen.
 - **Módulo `APP` opcional:** si algún día se requiere UI propia dentro del ERP, Indinopy entra como módulo opcional más en `moduleRegistry` (con su manifiesto, permisos y `routePrefixes`), nunca como bifurcación del código.
 
-> Especificación completa de la arquitectura dual (dos servicios, estrategia de repo sin branch eterna, módulo `eop` con sellado Merkle/Ed25519, hitos, cierre fiscal y contratos de interoperabilidad): [`utils/planes/SPEC_EOP_INDINOPY_ARQUITECTURA.md`](../utils/planes/SPEC_EOP_INDINOPY_ARQUITECTURA.md).
 
 ### Criterio de aceptación
 
