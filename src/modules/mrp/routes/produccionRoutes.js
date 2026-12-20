@@ -55,6 +55,9 @@ const router = createRouter()
 
   // --- ORDENES DE PRODUCCION Y CRONOGRAMA ---
   .get('/api/ordenes', ({ query }) => prodSvc.listOrdenes({
+    estado: query.get('estado') || undefined,
+    desde: query.get('desde') || undefined,
+    hasta: query.get('hasta') || undefined,
     pagination: parsePaginationParams(query),
     customFields: parseCustomFieldFilters(query),
   }))

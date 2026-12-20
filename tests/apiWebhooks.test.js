@@ -61,7 +61,7 @@ test('ApiKeyService: creación, anti-escalación, rotación, whitelist IP, expir
       rate_limit_rpm: 2,
       ip_whitelist: '10.0.0.5',
     }, adminUser);
-    assert.ok(created.token.startsWith('vng_live_'));
+    assert.ok(created.token.startsWith('vg_live_'));
     assert.equal(created.apiKey.key_hash, undefined);
 
     // IP bloqueada
@@ -74,20 +74,20 @@ test('ApiKeyService: creación, anti-escalación, rotación, whitelist IP, expir
 
     // IP permitida (2 req ok, 3ra rate-limited 429)
     const ok1 = svc.authenticateRequest(makeMockReq({
-      headers: { 'x-api-key': created.token },
+      headers: { authorization: `Bearer ${created.token}` },
       remoteAddress: '10.0.0.5',
     }));
     assert.equal(ok1.ok, true);
     assert.equal(ok1.user.es_api_key, true);
 
     const ok2 = svc.authenticateRequest(makeMockReq({
-      headers: { 'x-api-key': created.token },
+      headers: { authorization: `Bearer ${created.token}` },
       remoteAddress: '10.0.0.5',
     }));
     assert.equal(ok2.ok, true);
 
     const rl = svc.authenticateRequest(makeMockReq({
-      headers: { 'x-api-key': created.token },
+      headers: { authorization: `Bearer ${created.token}` },
       remoteAddress: '10.0.0.5',
     }));
     assert.equal(rl.ok, false);
@@ -264,4 +264,163 @@ test('REST API Metakeys (cf_*) + paginación contactos y CRM multi-producto se_v
     assert.deepEqual(op.productos_interes_ids, [prodVend.id]);
     assert.equal(op.productos_interes.length, 1);
   });
+});
+
+test('WebhookService tipo slack: payload {text} con canal y worker de pendientes', async () => {
+  await withIsolatedDb(async () => {
+    const calls = [];
+    const deliveryRepo = new BaseRepository({ model: MODELS.webhook_deliveries });
+    const whSvc = new WebhookService({
+      webhookRepo: new BaseRepository({ model: MODELS.webhooks }),
+      deliveryRepo,
+      fetchFn: async (url, opts) => {
+        calls.push({ url, opts });
+        return { ok: true, status: 200, text: async () => 'ok' };
+      },
+    });
+
+    const created = whSvc.createWebhook({
+      nombre: 'Slack Operaciones',
+      url: 'https://hooks.slack.com/services/T000/B000/XXXX',
+      tipo: 'slack',
+      canal: '#operaciones',
+      eventos: ['venta.confirmada'],
+      max_reintentos: 2,
+    });
+    assert.equal(created.webhook.tipo, 'slack');
+    assert.equal(created.webhook.canal, '#operaciones');
+    assert.equal(created.webhook.url, '');
+    assert.ok(created.webhook.url_masked.endsWith('XXXX'));
+    assert.equal(created.webhook.url_configurada, true);
+
+    const [deliv] = await whSvc.dispatchEvent('venta.confirmada', { venta: { numero: 'FX00000004', total: 624000 } }, { empresaId: 1, sync: true });
+    assert.equal(deliv.estado, 'enviado');
+    const bodySlack = JSON.parse(calls[0].opts.body);
+    assert.equal(bodySlack.channel, '#operaciones');
+    assert.ok(bodySlack.text.includes('FX00000004'));
+    assert.ok(bodySlack.text.includes('624.000'));
+    assert.equal(bodySlack.event, undefined);
+    assert.equal(calls[0].opts.redirect, 'error');
+
+    // El worker toma las entregas pendientes (p. ej. tras un reinicio del servidor).
+    const pendId = deliveryRepo.create({
+      empresa_id: 1,
+      webhook_id: created.id,
+      evento: 'venta.confirmada',
+      event_id: 'evt-test-slack',
+      payload_json: JSON.stringify({ text: 'Venta confirmada FX00000005' }),
+      estado: 'pendiente',
+      intentos: 0,
+    });
+    const procesadas = await whSvc.procesarPendientes(10);
+    assert.ok(procesadas >= 1);
+    assert.equal(deliveryRepo.findById(pendId).estado, 'enviado');
+  });
+});
+
+test('WebhookService tipo slack: plantilla personalizada con variables del evento', async () => {
+  await withIsolatedDb(async () => {
+    const calls = [];
+    const whSvc = new WebhookService({
+      webhookRepo: new BaseRepository({ model: MODELS.webhooks }),
+      deliveryRepo: new BaseRepository({ model: MODELS.webhook_deliveries }),
+      fetchFn: async (url, opts) => {
+        calls.push({ url, opts });
+        return { ok: true, status: 200, text: async () => 'ok' };
+      },
+    });
+
+    const created = whSvc.createWebhook({
+      nombre: 'Slack Plantilla',
+      url: 'https://hooks.slack.com/services/T000/B000/YYYY',
+      tipo: 'slack',
+      mensaje_template: 'Venta {{venta.numero}} por {{venta.total}} ({{evento}}){{noexiste}}',
+      eventos: ['venta.confirmada'],
+    });
+    assert.equal(created.webhook.mensaje_template, 'Venta {{venta.numero}} por {{venta.total}} ({{evento}}){{noexiste}}');
+
+    const [deliv] = await whSvc.dispatchEvent('venta.confirmada', { venta: { numero: 'FX00000009', total: 900000 } }, { empresaId: 1, sync: true });
+    assert.equal(deliv.estado, 'enviado');
+    const bodySlack = JSON.parse(calls[0].opts.body);
+    assert.ok(bodySlack.text.startsWith('Venta FX00000009 por'));
+    assert.ok(bodySlack.text.includes('900.000'));
+    assert.ok(bodySlack.text.includes('(venta.confirmada)'));
+    assert.ok(!bodySlack.text.includes('{{'));
+  });
+});
+
+test('Configuracion de empresa: URL publica normalizada para ejemplos de API', async () => {
+  await withIsolatedDb(async () => {
+    const { updateEmpresaConfig, getEmpresaConfig, normalizarUrlPublica } = await import('../src/modules/base/services/configService.js');
+    assert.equal(normalizarUrlPublica('https://erp.ejemplo.com/'), 'https://erp.ejemplo.com');
+    assert.equal(normalizarUrlPublica(''), '');
+    assert.throws(() => normalizarUrlPublica('ftp://erp.ejemplo.com'), /http/);
+    assert.throws(() => normalizarUrlPublica('no-es-url'), /válida/);
+
+    updateEmpresaConfig({ url_publica: 'https://erp.ejemplo.com/' });
+    assert.equal(getEmpresaConfig().url_publica, 'https://erp.ejemplo.com');
+  });
+});
+
+test('WebhookService tipo slack: textos de los eventos operativos nuevos', async () => {
+  await withIsolatedDb(async () => {
+    const calls = [];
+    const whSvc = new WebhookService({
+      webhookRepo: new BaseRepository({ model: MODELS.webhooks }),
+      deliveryRepo: new BaseRepository({ model: MODELS.webhook_deliveries }),
+      fetchFn: async (url, opts) => {
+        calls.push({ url, opts });
+        return { ok: true, status: 200, text: async () => 'ok' };
+      },
+    });
+    whSvc.createWebhook({
+      nombre: 'Slack Eventos',
+      url: 'https://hooks.slack.com/services/T000/B000/ZZZZ',
+      tipo: 'slack',
+      eventos: ['caja.cerrada', 'venta.facturada', 'presupuesto.decision', 'pago.creado', 'licencia.solicitada', 'orden_compra.enviada'],
+    });
+
+    await whSvc.dispatchEvent('caja.cerrada', { sesion: { id: 7, diferencia_arqueo: -1500 } }, { empresaId: 1, sync: true });
+    await whSvc.dispatchEvent('caja.cerrada', { sesion: { id: 8, diferencia_arqueo: 0 } }, { empresaId: 1, sync: true });
+    await whSvc.dispatchEvent('venta.facturada', { venta: { numero: 'FB 0001-00000001' }, cae: '12345678901234' }, { empresaId: 1, sync: true });
+    await whSvc.dispatchEvent('presupuesto.decision', { decision: 'aprobado', numero: '00000003', total: 250000, nombre: 'Ana Pérez' }, { empresaId: 1, sync: true });
+    await whSvc.dispatchEvent('pago.creado', { pago: { numero: 'OP00000009', monto: 80000, metodo: 'Transferencia' } }, { empresaId: 1, sync: true });
+    await whSvc.dispatchEvent('licencia.solicitada', { licencia: { tipo: 'Licencia Médica' } }, { empresaId: 1, sync: true });
+    await whSvc.dispatchEvent('orden_compra.enviada', { orden: { numero: 'OC00000002', total: 450000 } }, { empresaId: 1, sync: true });
+
+    const textos = calls.map(c => JSON.parse(c.opts.body).text);
+    assert.ok(textos[0].includes('Cierre de caja con diferencia'));
+    assert.ok(textos[0].includes('Sesión #7'));
+    assert.ok(textos[1].includes('sin diferencias'));
+    assert.ok(textos[2].includes('Factura fiscal emitida'));
+    assert.ok(textos[2].includes('FB 0001-00000001'));
+    assert.ok(textos[2].includes('CAE 12345678901234'));
+    assert.ok(textos[3].includes('Presupuesto aprobado'));
+    assert.ok(textos[3].includes('250.000'));
+    assert.ok(textos[4].includes('Pago confirmado'));
+    assert.ok(textos[4].includes('OP00000009'));
+    assert.ok(textos[5].includes('Licencia solicitada'));
+    assert.ok(textos[5].includes('Licencia Médica'));
+    assert.ok(textos[6].includes('Orden de compra enviada'));
+    assert.ok(textos[6].includes('OC00000002'));
+  });
+});
+
+test('Documentacion API: parametros de filtro por estado y fechas en listados v1', async () => {
+  const { buildOpenApiSpec } = await import('../src/modules/base/services/apiDocsService.js');
+  const spec = buildOpenApiSpec({ baseUrl: 'https://erp.ejemplo.com' });
+  const nombres = (path) => (spec.paths[path]?.get?.parameters || []).map(prm => prm.name);
+  assert.ok(nombres('/api/v1/ventas').includes('estado'));
+  assert.ok(nombres('/api/v1/ventas').includes('desde'));
+  assert.ok(nombres('/api/v1/ventas').includes('hasta'));
+  assert.ok(nombres('/api/v1/ventas').includes('contacto_id'));
+  assert.ok(nombres('/api/v1/compras').includes('estado'));
+  assert.ok(nombres('/api/v1/contactos').includes('es_cliente'));
+  assert.ok(nombres('/api/v1/productos').includes('se_vende'));
+  assert.ok(nombres('/api/v1/operaciones-stock').includes('tipo'));
+  assert.ok(nombres('/api/v1/tesoreria/asientos').includes('diario_id'));
+  assert.ok(nombres('/api/v1/ordenes').includes('estado'));
+  assert.ok(nombres('/api/v1/ordenes').includes('desde'));
+  assert.ok(nombres('/api/v1/proyectos').includes('responsable_id'));
+  assert.equal(spec.servers[0].url, 'https://erp.ejemplo.com');
 });

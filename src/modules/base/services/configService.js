@@ -50,6 +50,15 @@ export function getEmpresaConfig(empresaId = null) {
 
 export const DOMINIOS_DECIMALES = ['ventas', 'compras', 'stock', 'costos', 'tesoreria', 'rrhh', 'produccion'];
 
+export function normalizarUrlPublica(v) {
+  const raw = String(v || '').trim().replace(/\/+$/, '');
+  if (!raw) return '';
+  let u;
+  try { u = new URL(raw); } catch { throw new Error('La URL pública no es válida.'); }
+  if (!['http:', 'https:'].includes(u.protocol)) throw new Error('La URL pública debe empezar con http:// o https://');
+  return u.toString().replace(/\/+$/, '');
+}
+
 export function sanitizarDecimalesDominio(input) {
   let parsed = input;
   if (typeof parsed === 'string') {
@@ -101,6 +110,7 @@ function buildEmpresaPayload(b, cur = {}) {
     provincia: b.provincia ?? cur.provincia ?? '',
     codigo_postal: b.codigo_postal ?? cur.codigo_postal ?? '',
     pais: b.pais !== undefined ? (String(b.pais).trim() || 'Argentina') : (cur.pais || 'Argentina'),
+    url_publica: b.url_publica !== undefined ? normalizarUrlPublica(b.url_publica) : normalizarUrlPublica(cur.url_publica),
     telefono: b.telefono ?? cur.telefono ?? '',
     email: b.email ?? cur.email ?? '',
     iibb: b.iibb ?? cur.iibb ?? '',

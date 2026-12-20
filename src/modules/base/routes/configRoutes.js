@@ -250,35 +250,38 @@ const router = createRouter()
   .get('/api/webhooks', () => webhookSvc.listWebhooks())
   .post('/api/webhooks', ({ req, res, body, user }) => {
     if (requirePasswordConfirmation(req, res, user, body, { actionLabel: 'crear Webhook' })) return;
-    return webhookSvc.createWebhook(body);
+    return webhookSvc.createWebhook(body, user);
   })
   .post('/api/webhooks/:id/rotar-secret', ({ req, res, params, body, user }) => {
     if (requirePasswordConfirmation(req, res, user, body, { actionLabel: 'rotar secreto de Webhook' })) return;
-    return orNotFound(webhookSvc.rotateWebhookSecret(Number(params.id)), 'Webhook no encontrado');
+    return orNotFound(webhookSvc.rotateWebhookSecret(Number(params.id), user), 'Webhook no encontrado');
   }, { status: 200 })
   .post('/api/webhooks/:id/test', ({ params }) => webhookSvc.testWebhook(Number(params.id)), { status: 200 })
   .get('/api/webhooks/:id/deliveries', ({ params, query }) => webhookSvc.listWebhookDeliveries(Number(params.id), { limit: query.get('limit') || 50 }))
   .post('/api/webhooks/deliveries/:deliveryId/retry', ({ params }) => orNotFound(webhookSvc.retryWebhookDelivery(Number(params.deliveryId)), 'Entrega no encontrada'), { status: 200 })
-  .put('/api/webhooks/:id', ({ params, body }) => {
-    orNotFound(webhookSvc.updateWebhook(Number(params.id), body), 'Webhook no encontrado');
+  .put('/api/webhooks/:id', ({ req, res, params, body, user }) => {
+    if (requirePasswordConfirmation(req, res, user, body, { actionLabel: 'actualizar el Webhook' })) return;
+    orNotFound(webhookSvc.updateWebhook(Number(params.id), body, user), 'Webhook no encontrado');
     return { ok: true };
   })
   .del('/api/webhooks/:id', ({ req, res, params, body, user }) => {
     if (requirePasswordConfirmation(req, res, user, body, { actionLabel: 'eliminar el Webhook' })) return;
-    orNotFound(webhookSvc.deleteWebhook(Number(params.id)), 'Webhook no encontrada');
+    orNotFound(webhookSvc.deleteWebhook(Number(params.id), user), 'Webhook no encontrada');
     return { ok: true };
   })
 
   // --- DOCUMENTACIÓN API & OPENAPI ---
   .get('/api/integraciones/docs', ({ req }) => {
+    const urlPublica = String(configSvc.getEmpresaConfig()?.url_publica || '').trim().replace(/\/+$/, '');
     const proto = req.headers['x-forwarded-proto'] || 'http';
     const host = req.headers.host || 'localhost:3000';
-    return apiDocsSvc.getIntegracionesDocs({ baseUrl: `${proto}://${host}` });
+    return apiDocsSvc.getIntegracionesDocs({ baseUrl: urlPublica || `${proto}://${host}` });
   })
   .get('/api/docs/openapi.json', ({ req }) => {
+    const urlPublica = String(configSvc.getEmpresaConfig()?.url_publica || '').trim().replace(/\/+$/, '');
     const proto = req.headers['x-forwarded-proto'] || 'http';
     const host = req.headers.host || 'localhost:3000';
-    return apiDocsSvc.buildOpenApiSpec({ baseUrl: `${proto}://${host}` });
+    return apiDocsSvc.buildOpenApiSpec({ baseUrl: urlPublica || `${proto}://${host}` });
   });
 
 mountCrud(router, '/api/secuencias', {

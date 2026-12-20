@@ -659,7 +659,7 @@ export function renderDataTable(container, {
       ` : ''}
       ${selectable ? renderBulkBarHtml(bulkActions) : ''}
       <div class="table-wrap" data-tour="data-table">
-        <table class="data-table">
+        <table class="data-table${selectable ? '' : ' no-bulk'}">
           <thead>
             <tr>
               ${selectable ? '<th class="bulk-col"><input type="checkbox" class="bulk-check" data-bulk-all title="Seleccionar todos" /></th>' : ''}

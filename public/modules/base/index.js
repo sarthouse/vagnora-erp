@@ -6,7 +6,7 @@ import { renderGruposView, renderUsuariosView } from './views/usuariosPermisosVi
 import { renderUsuarioDetalleView } from './views/usuarioDetalleView.js';
 import { renderAppsConfigView } from './views/appsView.js';
 import { renderImportacionView } from './views/importacionView.js';
-import { renderIntegracionesView } from './views/integracionesView.js';
+import { renderIntegracionesView, renderWebhookDetalleView, renderApiKeyDetalleView, renderApiDocsView } from './views/integracionesView.js';
 import { renderMailView } from './views/mailView.js';
 import { renderMailPlantillaDetalleView } from './views/mailPlantillaDetalleView.js';
 import { renderMailComposeView } from './views/mailComposeView.js';
@@ -30,6 +30,11 @@ export function registerBaseFrontend(registry, addRoute) {
   addRoute('/sistema/grupos', () => renderGruposView(), 'sistema.config');
   addRoute('/sistema/apps', () => renderAppsConfigView(), 'sistema.config');
   addRoute('/sistema/importacion', () => renderImportacionView(), 'sistema.config');
+  addRoute('/sistema/integraciones/docs', () => renderApiDocsView(), 'sistema.config');
+  addRoute('/sistema/integraciones/api-keys/nuevo', () => renderApiKeyDetalleView({}), 'sistema.config');
+  addRoute('/sistema/integraciones/api-keys/:id', (c, { id }) => renderApiKeyDetalleView({ apiKeyId: id }), 'sistema.config');
+  addRoute('/sistema/integraciones/webhooks/nuevo', () => renderWebhookDetalleView({}), 'sistema.config');
+  addRoute('/sistema/integraciones/webhooks/:id', (c, { id }) => renderWebhookDetalleView({ webhookId: id }), 'sistema.config');
   addRoute('/sistema/integraciones', () => renderIntegracionesView(), 'sistema.config');
   addRoute('/configuracion/correo/nuevo', () => renderMailComposeView(), 'sistema.mail');
   addRoute('/configuracion/correo/borrador/:id', (c, { id }) => renderMailComposeView({ borradorId: id }), 'sistema.mail');

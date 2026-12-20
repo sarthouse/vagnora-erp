@@ -111,7 +111,7 @@ export class ApiKeyService {
     if (!nombre) throw new Error('El nombre de la API Key es obligatorio.');
     const usuarioId = this._resolveUsuarioId(data.usuario_id, user);
     const permisos = this._validatePermisos(data.permisos, user);
-    const token = `vng_live_${crypto.randomBytes(24).toString('hex')}`;
+    const token = `vg_live_${crypto.randomBytes(24).toString('hex')}`;
     const keyPrefix = token.slice(0, 17);
     const keyHash = sha256Hex(token);
     const rateLimit = Math.min(5000, Math.max(1, Number(data.rate_limit_rpm) || 120));
@@ -160,7 +160,7 @@ export class ApiKeyService {
     this._requireAdmin(user);
     const existing = this.apiKeyRepo.findById(Number(id));
     if (!existing) return null;
-    const token = `vng_live_${crypto.randomBytes(24).toString('hex')}`;
+    const token = `vg_live_${crypto.randomBytes(24).toString('hex')}`;
     const keyPrefix = token.slice(0, 17);
     const keyHash = sha256Hex(token);
     this.apiKeyRepo.update(Number(id), { key_prefix: keyPrefix, key_hash: keyHash });
@@ -180,8 +180,7 @@ export class ApiKeyService {
   extractTokenFromRequest(req) {
     const auth = String(req?.headers?.authorization || '').trim();
     if (/^Bearer\s+/i.test(auth)) return auth.replace(/^Bearer\s+/i, '').trim();
-    const xKey = String(req?.headers?.['x-api-key'] || '').trim();
-    return xKey || '';
+    return '';
   }
 
   _checkKeyRateLimit(keyId, rpm) {
@@ -202,7 +201,7 @@ export class ApiKeyService {
 
   authenticateRequest(req) {
     const token = this.extractTokenFromRequest(req);
-    if (!token || !token.startsWith('vng_live_')) return null;
+    if (!token || !(token.startsWith('vg_live_') || token.startsWith('vng_live_'))) return null;
 
     const hash = sha256Hex(token);
     const row = this.apiKeyRepo.query().where('key_hash', hash).get();

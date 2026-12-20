@@ -11,6 +11,7 @@ const EMPRESA_BASE_FIELDS = {
   jurisdiccion_codigo: { type: 'TEXT', default: '' },
   codigo_postal: { type: 'TEXT', default: '' },
   pais: { type: 'TEXT', default: 'Argentina' },
+  url_publica: { type: 'TEXT', default: '' },
   telefono: { type: 'TEXT', default: '' },
   email: { type: 'TEXT', default: '' },
   iibb: { type: 'TEXT', default: '' },
@@ -331,6 +332,7 @@ export const BASE_MODELS = {
   webhooks: {
     table: 'webhooks',
     scopedByEmpresa: true,
+    audit: true,
     fields: {
       empresa_id: { type: 'INTEGER', notNull: true, default: 1 },
       nombre: { type: 'TEXT', notNull: true, required: true },
@@ -338,6 +340,9 @@ export const BASE_MODELS = {
       secret_enc: { type: 'TEXT', notNull: true, default: '', trim: false },
       eventos_json: { type: 'TEXT', notNull: true, default: '[]', trim: false },
       headers_json: { type: 'TEXT', notNull: true, default: '{}', trim: false },
+      tipo: { type: 'TEXT', notNull: true, default: 'generico', enum: ['generico', 'slack'] },
+      canal: { type: 'TEXT', default: '' },
+      mensaje_template: { type: 'TEXT', default: '', trim: false },
       activo: { type: 'INTEGER', notNull: true, default: 1, boolean: true },
       max_reintentos: { type: 'INTEGER', notNull: true, default: 5 },
       timeout_ms: { type: 'INTEGER', notNull: true, default: 8000 },

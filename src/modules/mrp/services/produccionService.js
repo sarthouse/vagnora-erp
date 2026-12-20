@@ -396,14 +396,17 @@ export class ProduccionService {
     };
   }
 
-  listOrdenes({ pagination = null, customFields = null } = {}) {
-  const rows = ordenRepo.query('op')
+  listOrdenes({ estado = null, desde = null, hasta = null, pagination = null, customFields = null } = {}) {
+  const qb = ordenRepo.query('op')
     .select('op.*, pt.nombre as plantilla_nombre, r.nombre as receta_nombre, ped.pedido as pedido_numero')
     .innerJoin('producto_plantillas', 'pt', 'pt.id', 'op.plantilla_id')
     .leftJoin('recetas', 'r', 'r.id', 'op.receta_id')
     .leftJoin('pedidos', 'ped', 'ped.id', 'op.pedido_id')
-    .orderBy('op.id', 'DESC')
-    .all();
+    .orderBy('op.id', 'DESC');
+  if (estado) qb.where('op.estado', estado);
+  if (desde) qb.where('op.fecha', '>=', String(desde).slice(0, 10));
+  if (hasta) qb.where('op.fecha', '<=', String(hasta).slice(0, 10));
+  const rows = qb.all();
 
   const allLineas = ordenLineaRepo.query().select('orden_id, cantidad').all();
   const cantByOrden = new Map();
