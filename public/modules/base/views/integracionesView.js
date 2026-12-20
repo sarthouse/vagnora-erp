@@ -817,24 +817,24 @@ export async function renderApiDocsView() {
     bodyHtml: `
     ${docsError ? '<div class="card mb-md"><p class="muted">No se pudo cargar la documentación de la API. Reintentá en unos segundos.</p></div>' : ''}
     <div class="api-docs-page">
-      <nav class="api-docs-nav" aria-label="Secciones de la documentación">
-        <button type="button" class="api-docs-nav-link is-active" data-api-anchor="api-docs-endpoints">Endpoints</button>
-        <button type="button" class="api-docs-nav-link" data-api-anchor="api-docs-eventos">Webhooks</button>
-        <button type="button" class="api-docs-nav-link" data-api-anchor="api-docs-permisos">Permisos</button>
-      </nav>
       <div class="api-docs-layout" id="api-docs-endpoints">
         <div class="card api-docs-index">
+          <nav class="api-docs-side-nav" aria-label="Secciones de la documentación">
+            <button type="button" class="api-docs-side-link is-active" data-api-anchor="api-docs-endpoints">Guía y endpoints</button>
+            <button type="button" class="api-docs-side-link" data-api-anchor="api-docs-eventos">Eventos de webhook</button>
+            <button type="button" class="api-docs-side-link" data-api-anchor="api-docs-permisos">Permisos</button>
+          </nav>
           <label class="api-docs-search"><span>Buscar endpoint</span><input type="search" id="api-docs-search" placeholder="Método, ruta, módulo o palabra clave..." autocomplete="off" /></label>
           <div id="api-docs-list"></div>
         </div>
         <div class="api-docs-main-col">
           <div class="card api-docs-detail" id="api-docs-detail"></div>
-          <div class="card api-docs-section mt-md" id="api-docs-eventos">
+          <div class="card api-docs-section" id="api-docs-eventos">
             <h2 class="api-docs-section-title">Eventos de webhook</h2>
             <p class="muted api-docs-section-desc">Se disparan ante hechos del negocio y se entregan a los webhooks suscriptos.</p>
             <div id="api-docs-events"></div>
           </div>
-          <div class="card api-docs-section mt-md" id="api-docs-permisos">
+          <div class="card api-docs-section" id="api-docs-permisos">
             <h2 class="api-docs-section-title">Permisos disponibles</h2>
             <p class="muted">Estos son los permisos que se pueden asignar a una API Key. Sin el permiso de un endpoint, la API responde 403 aunque el token sea válido.</p>
             <label class="api-docs-search api-docs-perms-search"><span>Buscar permiso</span><input type="search" id="api-docs-perms-search" placeholder="Etiqueta, código o módulo..." autocomplete="off" /></label>

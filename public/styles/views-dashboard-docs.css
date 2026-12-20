@@ -315,18 +315,49 @@
 
 .api-docs-layout {
   display: grid;
-  grid-template-columns: 340px minmax(0, 1fr);
-  gap: 16px;
+  grid-template-columns: 280px minmax(0, 1fr);
+  gap: 20px;
   align-items: start;
+  max-width: 1220px;
+  margin-inline: auto;
 }
 .api-docs-main-col {
   display: flex;
   flex-direction: column;
   min-width: 0;
+  max-width: 860px;
+  width: 100%;
+}
+.api-docs-side-nav {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding-bottom: 10px;
+  margin-bottom: 10px;
+  border-bottom: 1px solid var(--border-subtle);
+}
+.api-docs-side-link {
+  text-align: left;
+  background: transparent;
+  border: 0;
+  border-left: 3px solid transparent;
+  border-radius: 0 var(--radius-md) var(--radius-md) 0;
+  padding: 6px 10px;
+  font-family: inherit;
+  font-size: var(--fs-sm);
+  font-weight: var(--fw-semibold);
+  color: var(--text-secondary);
+  cursor: pointer;
+}
+.api-docs-side-link:hover { background: var(--bg-muted); color: var(--text-primary); }
+.api-docs-side-link.is-active {
+  background: var(--accent-bg);
+  border-left-color: var(--accent);
+  color: var(--accent-text);
 }
 .api-docs-index {
   position: sticky;
-  top: 66px;
+  top: 12px;
   max-height: calc(100dvh - 150px);
   overflow-y: auto;
   padding: 12px;
@@ -488,9 +519,8 @@
 /* Documentacion API: aire interno y nombres humanos */
 .api-docs-auth,
 .api-docs-section,
-.api-docs-index,
 .api-docs-detail {
-  padding: 16px 18px;
+  padding: 14px 18px;
 }
 .api-docs-auth h2,
 .api-docs-section h2 {
@@ -522,8 +552,9 @@
   font-size: 0.85rem;
 }
 .api-docs-detail h3 {
-  margin: 18px 0 8px;
+  margin: 16px 0 6px;
 }
+.api-docs-detail > :first-child { margin-top: 0; }
 .api-docs-event-row code {
   color: var(--brand-action-hover);
 }
@@ -598,41 +629,14 @@
   color: var(--text-dim);
   font-size: 0.85rem;
 }
-.api-docs-nav {
-  position: sticky;
-  top: 0;
-  z-index: var(--z-6);
-  display: flex;
-  gap: 8px;
-  flex-wrap: wrap;
-  background: var(--bg-app);
-  padding: 10px 0;
-}
 .api-docs-section,
 .api-docs-detail {
-  scroll-margin-top: 66px;
-}
-.api-docs-nav-link {
-  border: 1px solid var(--border);
-  background: var(--surface);
-  color: var(--text-strong);
-  border-radius: var(--radius-pill);
-  padding: 6px 14px;
-  font-family: inherit;
-  font-size: 0.82rem;
-  font-weight: var(--fw-semibold);
-  cursor: pointer;
-  min-height: 34px;
-}
-.api-docs-nav-link.is-active {
-  background: var(--brand-action);
-  border-color: var(--brand-action);
-  color: var(--text-on-accent);
+  scroll-margin-top: 28px;
 }
 #api-docs-endpoints,
 #api-docs-eventos,
 #api-docs-permisos {
-  scroll-margin-top: 84px;
+  scroll-margin-top: 28px;
 }
 .api-docs-section-title {
   font-size: 1.25rem;
@@ -810,7 +814,7 @@
 }
 .api-docs-item:focus-visible,
 .api-docs-section-head:focus-visible,
-.api-docs-nav-link:focus-visible,
+.api-docs-side-link:focus-visible,
 [data-api-lang]:focus-visible {
   outline: 2px solid var(--brand-action);
   outline-offset: 2px;
