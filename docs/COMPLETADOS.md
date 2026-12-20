@@ -33,6 +33,7 @@
 - · **P4 — Atribución y fiscal desde `meta_data` de WooCommerce:** `extractWooOrderMeta` (`_wc_order_attribution_utm_*`, click IDs `fbclid`/`gclid`/`ttclid`/`msclkid`/`ctwa_clid`, claves configurables `meta_key_cuit`/`meta_key_condicion_iva` con fallback), teléfono normalizado a dígitos y enriquecimiento de la oportunidad abierta en CRM sin pisar valores previos (`4a8c109`).
 
 ### Portal
+- · **Suscripciones de ventas — Fase 1 (core + cobro manual + idempotencia):** modelos empresa-scoped `suscripciones`/`suscripciones_items`/`suscripciones_ciclos` con `UNIQUE(suscripcion_id, periodo)`, `generarCicloSuscripcion` idempotente que crea la venta vía `createVenta` (borrador o confirmada según `auto_confirmar_venta`, precio de catálogo o fijo pactado) y avanza el próximo cobro, cola `suscripciones_billing` en el worker de despacho, conciliación `cobro.creado` → ciclo `pagada`, endpoints REST en `/api/ventas/suscripciones*` y solapa «Suscripciones» en Ventas (`8b8b4fd`).
 - · **Pedidos desde Mi portal (§5 Fase 1):** `crearMiPedido` en estado `Solicitado` vía `createPedido` (contacto siempre de la sesión, plantilla fabricable y productos de esa plantilla validados), `listMisPedidos` aislado por contacto, `listMisRemitos` con etiquetas por tipo y sin ajustes, rutas `/api/portal-auth/mis-pedidos|mis-remitos` con alias `/api/portal/*` y solapa «Mis pedidos» en Mi portal (nuevo pedido + tablas) (`c2daef2`).
 
 ### UI
