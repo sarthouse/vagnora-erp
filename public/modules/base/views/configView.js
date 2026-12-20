@@ -75,6 +75,10 @@ export async function renderConfigView() {
     print_modo_economico: Number(empresa.print_modo_economico ?? 0) === 1,
     usa_presentaciones_ventas: Number(empresa.usa_presentaciones_ventas ?? 0) === 1,
     pos_bloquear_sin_stock: Number(empresa.pos_bloquear_sin_stock ?? 1) === 1,
+    venta_sin_stock_pos: (() => { try { const c = JSON.parse(empresa.venta_sin_stock_canales_json || '{}'); return c.pos === true ? '1' : c.pos === false ? '0' : ''; } catch { return ''; } })(),
+    venta_sin_stock_ventas: (() => { try { const c = JSON.parse(empresa.venta_sin_stock_canales_json || '{}'); return c.ventas === true ? '1' : c.ventas === false ? '0' : ''; } catch { return ''; } })(),
+    venta_sin_stock_woo: (() => { try { const c = JSON.parse(empresa.venta_sin_stock_canales_json || '{}'); return c.woo === true ? '1' : c.woo === false ? '0' : ''; } catch { return ''; } })(),
+    venta_sin_stock_meli: (() => { try { const c = JSON.parse(empresa.venta_sin_stock_canales_json || '{}'); return c.meli === true ? '1' : c.meli === false ? '0' : ''; } catch { return ''; } })(),
     pos_medio_pago_defecto: empresa.pos_medio_pago_defecto || 'Efectivo',
     pos_tope_consumidor_final: Number(empresa.pos_tope_consumidor_final ?? 0),
     pos_descuento_max_pct: Number(empresa.pos_descuento_max_pct ?? -1),
@@ -117,6 +121,12 @@ export async function renderConfigView() {
         print_modo_economico: state.print_modo_economico ? 1 : 0,
         usa_presentaciones_ventas: state.usa_presentaciones_ventas ? 1 : 0,
         pos_bloquear_sin_stock: state.pos_bloquear_sin_stock ? 1 : 0,
+        venta_sin_stock_canales_json: JSON.stringify({
+          pos: state.venta_sin_stock_pos === '1' ? true : state.venta_sin_stock_pos === '0' ? false : null,
+          ventas: state.venta_sin_stock_ventas === '1' ? true : state.venta_sin_stock_ventas === '0' ? false : null,
+          woo: state.venta_sin_stock_woo === '1' ? true : state.venta_sin_stock_woo === '0' ? false : null,
+          meli: state.venta_sin_stock_meli === '1' ? true : state.venta_sin_stock_meli === '0' ? false : null,
+        }),
         pos_medio_pago_defecto: state.pos_medio_pago_defecto || 'Efectivo',
         pos_tope_consumidor_final: Math.max(0, Number(state.pos_tope_consumidor_final) || 0),
         pos_descuento_max_pct: state.pos_descuento_max_pct === '' || state.pos_descuento_max_pct === null || state.pos_descuento_max_pct === undefined ? -1 : Math.max(-1, Math.min(100, Number(state.pos_descuento_max_pct))),
@@ -282,6 +292,10 @@ export async function renderConfigView() {
                         { name: 'print_modo_economico', label: 'Modo tinta económico', type: 'checkbox' },
                         { name: 'usa_presentaciones_ventas', label: 'Usar presentaciones en ventas y operaciones de stock', type: 'checkbox' },
                         { name: 'pos_bloquear_sin_stock', label: 'Bloquear ventas POS sin stock en la ubicación de la caja', type: 'checkbox' },
+                        { name: 'venta_sin_stock_pos', label: 'Venta sin stock en POS (el producto manda si está definido)', options: [{ value: '', label: 'Heredar' }, { value: '1', label: 'Permitir' }, { value: '0', label: 'Bloquear' }], type: 'select' },
+                        { name: 'venta_sin_stock_ventas', label: 'Venta sin stock en ventas internas', options: [{ value: '', label: 'Heredar' }, { value: '1', label: 'Permitir' }, { value: '0', label: 'Bloquear' }], type: 'select' },
+                        { name: 'venta_sin_stock_woo', label: 'Venta sin stock en WooCommerce', options: [{ value: '', label: 'Heredar' }, { value: '1', label: 'Permitir' }, { value: '0', label: 'Bloquear' }], type: 'select' },
+                        { name: 'venta_sin_stock_meli', label: 'Venta sin stock en Mercado Libre', options: [{ value: '', label: 'Heredar' }, { value: '1', label: 'Permitir' }, { value: '0', label: 'Bloquear' }], type: 'select' },
                         {
                           name: 'pos_medio_pago_defecto',
                           label: 'Medio de pago por defecto en POS al iniciar cada venta',
@@ -659,6 +673,7 @@ export async function renderConfigView() {
                     <button type="button" class="btn btn-secondary" id="s3-probar">Probar conexión</button>
                   </div>
                   <p class="muted mt-md">Compatible con AWS S3, Cloudflare R2, Backblaze B2, MinIO y Garage. Las claves se guardan cifradas y nunca se muestran. Con «cifrar respaldo» activo, el ZIP viaja cifrado (AES-256-GCM).</p>
+                  <div class="mt-md"><h3>Salud y umbrales</h3><div id="bk-salud"><p class="muted">Cargando…</p></div></div>
                   <div class="mt-md"><h3>Historial de respaldos</h3><div id="bk-historial"></div></div>`;
                 const leerConfig = () => ({
                   client_id: host.querySelector('#bk-client-id')?.value || '',
@@ -716,6 +731,19 @@ export async function renderConfigView() {
                     await dibujar();
                   } catch (err) { toast(err.message, true); btn.disabled = false; }
                 });
+                const saludHost = host.querySelector('#bk-salud');
+                if (saludHost) {
+                  const estadoOp = await api('/api/config/estado-operativo').catch(() => null);
+                  if (!estadoOp) {
+                    saludHost.innerHTML = '<p class="muted">No se pudo cargar la salud operativa.</p>';
+                  } else {
+                    const m = estadoOp.metricas || {};
+                    const a = estadoOp.alertas || [];
+                    saludHost.innerHTML = `
+                      <p><span class="muted">Base:</span> ${esc(m.db_mb ?? 0)} MB · <span class="muted">WAL:</span> ${esc(m.wal_mb ?? 0)} MB · <span class="muted">Último respaldo:</span> ${m.ultimo_backup_horas === null || m.ultimo_backup_horas === undefined ? 'sin registro' : `${esc(m.ultimo_backup_horas)} h`} · <span class="muted">Correos fallidos 24 h:</span> ${esc(m.mail_errores_24h ?? 0)} · <span class="muted">POS pendientes de CAE:</span> ${esc(m.pos_pendientes_cae ?? 0)}</p>
+                      ${a.length ? a.map(al => `<p><span class="badge badge-warn">${esc(al.mensaje)}</span></p>`).join('') : '<p><span class="badge badge-ok">Sin alertas por umbral</span></p>'}`;
+                  }
+                }
                 renderDataTable(host.querySelector('#bk-historial'), {
                   rows: registros || [],
                   emptyText: 'Todavía no se generó ningún respaldo.',
@@ -726,8 +754,18 @@ export async function renderConfigView() {
                     { label: 'Destino', render: (r) => r.destino === 'google_drive' ? '<span class="badge badge-ok">Google Drive</span>' : (r.destino === 's3' ? '<span class="badge badge-info">S3</span>' : '<span class="badge badge-muted">Local</span>') },
                     { label: 'Estado', render: (r) => r.estado === 'ok' ? '<span class="badge badge-ok">Correcto</span>' : '<span class="badge badge-danger">Error</span>' },
                     { label: 'Detalle', render: (r) => esc(r.error_detalle || '—') },
+                    { label: 'Verificar', align: 'right', render: (r) => r.estado === 'ok' ? `<button type="button" class="btn btn-sm" data-verificar-restore="${esc(r.id)}">Verificar restore</button>` : '' },
                   ],
                 });
+                host.querySelectorAll('[data-verificar-restore]').forEach(btn => btn.addEventListener('click', async () => {
+                  btn.disabled = true;
+                  try {
+                    const res = await api(`/api/config/backups/${btn.dataset.verificarRestore}/verificar`, { method: 'POST', body: {} });
+                    const tablas = Object.entries(res.tablas || {}).map(([k, v]) => `${k}: ${v === null ? '—' : v}`).join(' · ');
+                    toast(`Restore verificado: integridad ${res.integrity} · ${res.cifrado ? 'cifrado' : 'plano'} · ${tablas}`, !res.ok);
+                  } catch (err) { toast(err.message, true); }
+                  btn.disabled = false;
+                }));
               };
               await dibujar();
             },

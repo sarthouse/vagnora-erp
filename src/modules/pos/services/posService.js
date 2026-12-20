@@ -19,6 +19,7 @@ import { calcularStockDisponibleProducto } from '../../inventario/services/produ
 import { getEmpresaConfig, convertUnitFromDb } from '../../base/services/configService.js';
 import { ROLES_IMPRESORA, LENGUAJES_IMPRESION, DRIVERS_IMPRESORA } from '../../../../public/lib/ssotConstants.js';
 import { calcularTotalesPos, parsearRecargosPos } from '../../../../public/lib/posTotales.js';
+import { puedeVenderSinStock } from '../../inventario/services/sinStockPolicy.js';
 import { domainBus } from '../../../core/eventBus.js';
 import { registerDomainSubscribers } from '../../domainEvents.js';
 
@@ -47,6 +48,7 @@ export class PosService {
     cobroLineaRepo = new BaseRepository({ model: MODELS.cobro_lineas }),
     impresoraRepo = new BaseRepository({ model: MODELS.impresoras_config }),
     grupoRepo = new BaseRepository({ model: MODELS.grupos }),
+    plantillaRepo = new BaseRepository({ model: MODELS.producto_plantillas }),
     ventaSvc = defaultVentaService,
     cobrosSvc = defaultCobrosService,
     productoSvc = defaultProductoService,
@@ -71,6 +73,7 @@ export class PosService {
     this.cobroLineaRepo = cobroLineaRepo;
     this.impresoraRepo = impresoraRepo;
     this.grupoRepo = grupoRepo;
+    this.plantillaRepo = plantillaRepo;
     this.empresaConfigFn = empresaConfigFn;
     this.spoolSvc = spoolSvc;
     this.ventaSvc = ventaSvc;
@@ -592,7 +595,10 @@ export class PosService {
         alicuota_iva: l.alicuota_iva !== undefined ? Number(l.alicuota_iva) : 21,
       }));
 
-      if (ubicacionId && b.permitir_sin_stock !== true && this._bloquearSinStock()) {
+      const empCfgStock = (() => { try { return this.empresaConfigFn?.() || {}; } catch { return {}; } })();
+      const plantillaFlagPorId = new Map();
+      try { for (const pt of this.plantillaRepo.query().select('id', 'permitir_venta_sin_stock').all()) plantillaFlagPorId.set(Number(pt.id), pt.permitir_venta_sin_stock); } catch { /* sin mapa: hereda */ }
+      if (ubicacionId && b.permitir_sin_stock !== true) {
         const pedidoPorProducto = new Map();
         for (const l of lineas) {
           if (!l.producto_id) continue;
@@ -604,6 +610,7 @@ export class PosService {
         }
         for (const [prodId, cantPedida] of pedidoPorProducto.entries()) {
           const prod = prodById.get(prodId);
+          if (puedeVenderSinStock({ producto: { permitir_venta_sin_stock: plantillaFlagPorId.get(Number(prod?.plantilla_id)) ?? null }, canal: 'pos', empresaConfig: empCfgStock })) continue;
           const disponible = Number(calcularStockDisponibleProducto(prodId, ubicacionId) || 0);
           if (cantPedida > disponible + 0.0001) {
             throw new Error(`Sin stock suficiente de "${prod?.nombre || `#${prodId}`}": disponible ${disponible}, pedido ${Number(cantPedida.toFixed(2))}.`);

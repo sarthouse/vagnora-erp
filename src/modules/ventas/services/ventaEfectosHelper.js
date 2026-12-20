@@ -23,6 +23,8 @@ import { crearImputacion, getFacturaImputado, quitarImputacionesAutomaticas } fr
 import { resolverPrecioCompra } from '../../comercial/services/condicionesComercialesService.js';
 import { createOrdenCompra } from '../../compras/services/ordenCompraService.js';
 import { listProductos } from '../../inventario/services/productoService.js';
+import { puedeVenderSinStock, canalDesdeExternalSource } from '../../inventario/services/sinStockPolicy.js';
+import { getEmpresaConfig } from '../../base/services/configService.js';
 
 const ventaRepo = new BaseRepository({ model: MODELS.ventas });
 const productoRepo = new BaseRepository({ model: MODELS.productos });
@@ -31,7 +33,7 @@ const ubicacionRepo = new BaseRepository({ model: MODELS.ubicaciones });
 
 export function getPlantillaForProducto(productoId) {
   return productoRepo.query('p')
-    .select('pt.tipo', 'pt.cuenta_venta_id', 'pt.cuenta_compra_id')
+    .select('pt.tipo', 'pt.cuenta_venta_id', 'pt.cuenta_compra_id', 'pt.permitir_venta_sin_stock')
     .innerJoin('producto_plantillas', 'pt', 'pt.id', 'p.plantilla_id')
     .where('p.id', Number(productoId))
     .get();
@@ -64,6 +66,7 @@ export function createVentaOperacion(venta, lineas, confirmar = false, user = nu
     estado: confirmar ? ESTADOS_OP_STOCK.CONFIRMADO : ESTADOS_OP_STOCK.BORRADOR,
     motivo: `${isNC ? 'Devolución NC' : 'Entrega'} ${venta.numero || `Venta #${venta.id}`}`,
     lineas: stockLines.map(l => ({
+      permitir_sin_stock: puedeVenderSinStock({ producto: getPlantillaForProducto(l.producto_id), canal: canalDesdeExternalSource(venta.external_source), empresaConfig: (() => { try { return getEmpresaConfig(); } catch { return null; } })() }),
       producto_id: l.producto_id,
       descripcion: l.descripcion,
       cantidad: l.cantidad,

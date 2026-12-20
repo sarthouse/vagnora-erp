@@ -41,6 +41,7 @@ export const INVENTARIO_MODELS = {
       categoria_id: { type: 'INTEGER', references: 'categorias(id)', onDelete: 'SET NULL' },
       unidad_id: { type: 'INTEGER', references: 'unidades_medida(id)', onDelete: 'SET NULL' },
       requiere_lote: { type: 'INTEGER', notNull: true, default: 0, boolean: true },
+      permitir_venta_sin_stock: { type: 'INTEGER', default: null },
       requiere_serial: { type: 'INTEGER', notNull: true, default: 0, boolean: true },
       estrategia_salida: { type: 'TEXT', notNull: true, default: 'FIFO', enum: ['FEFO', 'FIFO'] },
       alicuota_iva: { type: 'REAL', notNull: true, default: 21, min: 0 },

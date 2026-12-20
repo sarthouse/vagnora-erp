@@ -281,6 +281,7 @@ export async function renderPlantillaFormView({ id } = {}) {
     requiere_lote: Boolean(pt.requiere_lote),
     requiere_serial: Boolean(pt.requiere_serial),
     estrategia_salida: pt.estrategia_salida === ESTRATEGIAS_SALIDA_STOCK.FEFO ? ESTRATEGIAS_SALIDA_STOCK.FEFO : ESTRATEGIAS_SALIDA_STOCK.FIFO,
+    permitir_venta_sin_stock: pt.permitir_venta_sin_stock === null || pt.permitir_venta_sin_stock === undefined ? '' : String(Number(pt.permitir_venta_sin_stock)),
     imagen_url: pt.imagen_url || pt.imagen_data || '',
     costo: 0,
     precio: 0,
@@ -320,6 +321,7 @@ export async function renderPlantillaFormView({ id } = {}) {
       requiere_lote: formState.requiere_lote ? 1 : 0,
       requiere_serial: formState.requiere_serial ? 1 : 0,
       estrategia_salida: formState.estrategia_salida === ESTRATEGIAS_SALIDA_STOCK.FEFO ? ESTRATEGIAS_SALIDA_STOCK.FEFO : ESTRATEGIAS_SALIDA_STOCK.FIFO,
+      permitir_venta_sin_stock: formState.permitir_venta_sin_stock === '' || formState.permitir_venta_sin_stock === null || formState.permitir_venta_sin_stock === undefined ? null : Number(formState.permitir_venta_sin_stock),
       alicuota_iva: selectedVentaIva ? Number(selectedVentaIva.alicuota_defecto) : defaultIva,
       alicuota_iva_compra: selectedCompraIva ? Number(selectedCompraIva.alicuota_defecto) : defaultIvaCompra,
       impuestos_venta_ids: impVentaIds,
@@ -483,6 +485,13 @@ export async function renderPlantillaFormView({ id } = {}) {
                       <input type="checkbox" id="pt-req-serial" ${state.requiere_serial ? 'checked' : ''} />
                       <span>${PLANTILLA_FIELD_LABELS.requiere_serial}</span>
                     </label>
+                    <label class="nowrap-m0">Venta sin stock
+                      <select id="pt-permitir-sin-stock" aria-label="Venta sin stock">
+                        <option value="" ${state.permitir_venta_sin_stock === '' ? 'selected' : ''}>Heredar</option>
+                        <option value="1" ${state.permitir_venta_sin_stock === '1' ? 'selected' : ''}>Permitir</option>
+                        <option value="0" ${state.permitir_venta_sin_stock === '0' ? 'selected' : ''}>Bloquear</option>
+                      </select>
+                    </label>
                     <label class="nowrap-m0">Salida de stock
                       <select id="pt-estrategia-salida" aria-label="Estrategia de salida de stock">
                         <option value="${ESTRATEGIAS_SALIDA_STOCK.FEFO}" ${state.estrategia_salida === ESTRATEGIAS_SALIDA_STOCK.FEFO ? 'selected' : ''}>Primero vence (FEFO)</option>
@@ -497,6 +506,7 @@ export async function renderPlantillaFormView({ id } = {}) {
                 host.querySelector('#pt-req-lote')?.addEventListener('change', (e) => { state.requiere_lote = e.target.checked; });
                 host.querySelector('#pt-req-serial')?.addEventListener('change', (e) => { state.requiere_serial = e.target.checked; });
                 host.querySelector('#pt-estrategia-salida')?.addEventListener('change', (e) => { state.estrategia_salida = e.target.value; });
+                host.querySelector('#pt-permitir-sin-stock')?.addEventListener('change', (e) => { state.permitir_venta_sin_stock = e.target.value; });
               },
             },
           ],

@@ -18,6 +18,7 @@ import { defaultCalendarFeedService } from '../../proyectos/services/calendarFee
 import { defaultDataExchangeService } from '../services/intercambioDatosService.js';
 import { defaultS3CompatibleService } from '../services/s3CompatibleService.js';
 import { defaultLogisticaProviderService } from '../../flotas/services/logisticaProviderService.js';
+import { defaultBackupRestoreService } from '../services/backupRestoreService.js';
 import { buscarGlobal } from '../services/buscadorService.js';
 import { aplicarPresetRubro, listPresetsRubro } from '../../../db/presetsRubro.js';
 
@@ -296,6 +297,22 @@ const router = createRouter()
       throw err;
     }
     return defaultS3CompatibleService.listBackupsS3({ limit: query.get('limit') || 20 });
+  })
+  .post('/api/config/backups/:id/verificar', async ({ params, user }) => {
+    if (user && !hasPermission(user, 'sistema.config')) {
+      const err = new Error('Permiso denegado (sistema.config)');
+      err.status = 403;
+      throw err;
+    }
+    return orNotFound(await defaultBackupRestoreService.verificarRestoreRegistro(Number(params.id)), 'Respaldo no encontrado');
+  }, { status: 200 })
+  .get('/api/config/estado-operativo', ({ user }) => {
+    if (user && !hasPermission(user, 'sistema.config')) {
+      const err = new Error('Permiso denegado (sistema.config)');
+      err.status = 403;
+      throw err;
+    }
+    return defaultBackupRestoreService.getEstadoOperativo();
   })
   .get('/api/config/backups', ({ query, user }) => {
     if (user && !hasPermission(user, 'sistema.config')) {

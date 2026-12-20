@@ -137,6 +137,18 @@ export class S3CompatibleService {
     return parsearListadoXml(texto);
   }
 
+  async getObject(cfg, key) {
+    const res = await this._fetchFirmado(cfg, { method: 'GET', key });
+    if (!res.ok) throw new Error(`La descarga S3 falló (${res.status})`);
+    return Buffer.from(await res.arrayBuffer());
+  }
+
+  async descargarBackup(key) {
+    const cfg = this._filaConfig();
+    if (!cfg) throw new Error('Almacenamiento S3 no configurado.');
+    return this.getObject(cfg, key);
+  }
+
   async deleteObject(cfg, key) {
     const res = await this._fetchFirmado(cfg, { method: 'DELETE', key });
     if (!res.ok) throw new Error(`El borrado S3 falló (${res.status})`);

@@ -242,7 +242,7 @@ function assertStockDisponiblePorLote({ tipo, ubicacion_origen_id, ubicacion_des
     }
     const rows = q.all();
     const disponible = rows.reduce((s, r) => s + Number(r.cantidad || 0), 0);
-    if (disponible + 0.0001 < qtyBase) {
+    if (disponible + 0.0001 < qtyBase && line.permitir_sin_stock !== true) {
       const loteTxt = reqLote ? ` (lote ${loteLabel || '#' + line.lote_id})` : '';
       throw new Error(
         `Stock insuficiente en "${ubicOrig.nombre}" para "${prod.nombre || '#' + line.producto_id}"${loteTxt}: disponible ${disponible}, requerido ${qtyBase}`

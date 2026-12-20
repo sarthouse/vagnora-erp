@@ -1,5 +1,5 @@
 import { api, toast } from '../../../lib/api.js';
-import { esc, fmtDateTime, renderActionBtn } from '../../../lib/format.js';
+import { esc, fmtDateTime, renderActionBtn, cargarConFallback } from '../../../lib/format.js';
 import {
   mountPageView,
   renderDataTable,
@@ -19,13 +19,14 @@ export async function renderMailView() {
   if (!root) return;
 
   const draw = async () => {
-    const [plantillas, firmas, envios, bindings, campanas] = await Promise.all([
-      api('/api/mail/plantillas').catch(() => []),
-      api('/api/mail/firmas').catch(() => []),
-      api('/api/mail/envios').catch(() => []),
-      api('/api/mail/bindings').catch(() => []),
-      api('/api/mail/campanas').catch(() => []),
-    ]);
+    const { valores: [plantillas, firmas, envios, bindings, campanas], fallos } = await cargarConFallback([
+      () => api('/api/mail/plantillas'),
+      () => api('/api/mail/firmas'),
+      () => api('/api/mail/envios'),
+      () => api('/api/mail/bindings'),
+      () => api('/api/mail/campanas'),
+    ], [[], [], [], [], []]);
+    if (fallos > 0) toast('No se pudo cargar toda la información de correo. Algunas solapas pueden estar vacías.', true);
     const aReintentar = envios.filter(e => Number(e.pendiente_reintento) === 1).length;
 
 
