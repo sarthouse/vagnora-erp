@@ -5,11 +5,14 @@ import { mountPageView, renderDataTable, showFormModal } from '../../../lib/engi
 export async function renderLegalView() {
   const root = document.getElementById('app-view');
   if (!root) return;
-  const { valores: [sociedades, expedientes, documentos], fallos } = await cargarConFallback([
+  const { valores: [sociedades, expedientes, documentos, dfes, intimaciones, planes], fallos } = await cargarConFallback([
     () => api('/api/legal/sociedades'),
     () => api('/api/legal/expedientes'),
     () => api('/api/legal/documentos'),
-  ], [[], [], []]);
+    () => api('/api/legal/dfe'),
+    () => api('/api/legal/intimaciones'),
+    () => api('/api/legal/planes-pago'),
+  ], [[], [], [], [], [], []]);
   if (fallos > 0) toast('No se pudo cargar toda la información legal.', true);
 
   const nuevaSociedad = async () => {
@@ -173,6 +176,179 @@ export async function renderLegalView() {
               setTimeout(() => URL.revokeObjectURL(url), 1000);
             } catch (err) { toast(err.message, true); }
           }));
+        },
+      },
+      {
+        id: 'dfe-intimaciones',
+        label: 'DFE e Intimaciones',
+        badge: (intimaciones || []).filter(i => !['Respondida', 'Cerrada'].includes(i.estado)).length,
+        html: `
+          <div class="card mb-md">
+            <div class="card-header"><div><h2>Domicilios Fiscales Electrónicos</h2></div><button type="button" class="btn btn-sm btn-primary" id="legal-new-dfe">+ Nuevo DFE</button></div>
+            <div id="legal-dfe-table"></div>
+          </div>
+          <div class="card">
+            <div class="card-header"><div><h2>Intimaciones y notificaciones</h2></div><button type="button" class="btn btn-sm btn-primary" id="legal-new-intimacion">+ Nueva intimación</button></div>
+            <div id="legal-intimaciones-table"></div>
+          </div>
+        `,
+        onMount: (panel) => {
+          renderDataTable(panel.querySelector('#legal-dfe-table'), {
+            rows: dfes || [],
+            emptyText: 'Sin domicilios fiscales electrónicos registrados.',
+            columns: [
+              { label: 'Organismo', render: (d) => esc(d.organismo || '—') },
+              { label: 'CUIT', render: (d) => esc(d.cuit || '—') },
+              { label: 'Correo vinculado', render: (d) => esc(d.correo_vinculado || '—') },
+              { label: 'Última revisión', render: (d) => (d.ultima_revision_en ? fmtDate(d.ultima_revision_en) : '-') },
+              { label: 'Cada (días)', align: 'right', render: (d) => esc(d.frecuencia_revision_dias ?? 7) },
+              { label: 'Estado', render: (d) => estadoBadge(d.estado) },
+              { label: '', align: 'right', render: (d) => `<button type="button" class="btn btn-sm" data-dfe-hoy="${d.id}">Marcar revisado hoy</button>` },
+            ],
+          });
+          renderDataTable(panel.querySelector('#legal-intimaciones-table'), {
+            rows: intimaciones || [],
+            emptyText: 'Sin intimaciones registradas.',
+            columns: [
+              { label: 'Organismo', render: (i) => esc(i.organismo || '—') },
+              { label: 'Actuación', render: (i) => esc(i.numero_actuacion || '—') },
+              { label: 'Tipo', render: (i) => esc(i.tipo || '—') },
+              { label: 'Notificado', render: (i) => (i.fecha_notificacion ? fmtDate(i.fecha_notificacion) : '-') },
+              { label: 'Vence', render: (i) => (i.fecha_vencimiento ? fmtDate(i.fecha_vencimiento) : '-') },
+              { label: 'Estado', render: (i) => estadoBadge(i.estado) },
+              { label: 'Resumen', render: (i) => esc(i.resumen || '—') },
+            ],
+          });
+          panel.querySelectorAll('[data-dfe-hoy]').forEach((btn) => btn.addEventListener('click', async () => {
+            try {
+              await api(`/api/legal/dfe/${btn.dataset.dfeHoy}/revisado-hoy`, { method: 'POST', body: {} });
+              toast('DFE marcado como revisado hoy');
+              await renderLegalView();
+            } catch (err) { toast(err.message, true); }
+          }));
+          panel.querySelector('#legal-new-dfe')?.addEventListener('click', async () => {
+            const vals = await showFormModal({
+              title: 'Nuevo domicilio fiscal electrónico',
+              submitLabel: 'Crear DFE',
+              fields: [
+                { name: 'organismo', label: 'Organismo', type: 'select', value: 'ARCA', options: ['ARCA', 'ARBA', 'AGIP', 'Municipal', 'Otro'].map((v) => ({ value: v, label: v })) },
+                { name: 'cuit', label: 'CUIT' },
+                { name: 'correo_vinculado', label: 'Correo vinculado' },
+                { name: 'sociedad_id', label: 'Sociedad', type: 'select', value: '', options: [{ value: '', label: 'Sin sociedad' }, ...(sociedades || []).map((x) => ({ value: String(x.id), label: x.denominacion }))] },
+                { name: 'frecuencia_revision_dias', label: 'Revisar cada (días)', type: 'number', value: 7, min: 1 },
+                { name: 'ultima_revision_en', label: 'Última revisión', type: 'date' },
+                { name: 'observaciones', label: 'Observaciones', type: 'textarea', full: true },
+              ],
+            });
+            if (!vals) return;
+            try {
+              await api('/api/legal/dfe', { method: 'POST', body: { ...vals, sociedad_id: vals.sociedad_id ? Number(vals.sociedad_id) : null, frecuencia_revision_dias: Number(vals.frecuencia_revision_dias) || 7 } });
+              toast('DFE creado');
+              await renderLegalView();
+            } catch (err) { toast(err.message, true); }
+          });
+          panel.querySelector('#legal-new-intimacion')?.addEventListener('click', async () => {
+            const vals = await showFormModal({
+              title: 'Nueva intimación',
+              submitLabel: 'Crear intimación',
+              fields: [
+                { name: 'organismo', label: 'Organismo', type: 'select', value: 'ARCA', options: ['ARCA', 'ARBA', 'AGIP', 'Municipal', 'Otro'].map((v) => ({ value: v, label: v })) },
+                { name: 'numero_actuacion', label: 'N.º de actuación' },
+                { name: 'tipo', label: 'Tipo', type: 'select', value: 'intimacion', options: [
+                  { value: 'intimacion', label: 'Intimación' }, { value: 'requerimiento', label: 'Requerimiento' },
+                  { value: 'notificacion_dfe', label: 'Notificación DFE' }, { value: 'embargo', label: 'Embargo' },
+                  { value: 'otro', label: 'Otro' },
+                ] },
+                { name: 'fecha_notificacion', label: 'Fecha de notificación *', type: 'date', required: true },
+                { name: 'plazo_dias_habiles', label: 'Plazo (días hábiles)', type: 'number', min: 0 },
+                { name: 'fecha_vencimiento', label: 'Fecha de vencimiento', type: 'date' },
+                { name: 'dfe_id', label: 'DFE relacionado', type: 'select', value: '', options: [{ value: '', label: 'Sin DFE' }, ...(dfes || []).map((x) => ({ value: String(x.id), label: `${x.organismo} · ${x.cuit}` }))] },
+                { name: 'resumen', label: 'Resumen', type: 'textarea', full: true },
+              ],
+            });
+            if (!vals) return;
+            try {
+              await api('/api/legal/intimaciones', { method: 'POST', body: { ...vals, dfe_id: vals.dfe_id ? Number(vals.dfe_id) : null, plazo_dias_habiles: vals.plazo_dias_habiles ? Number(vals.plazo_dias_habiles) : null } });
+              toast('Intimación registrada');
+              await renderLegalView();
+            } catch (err) { toast(err.message, true); }
+          });
+        },
+      },
+      {
+        id: 'planes-pago',
+        label: 'Planes de pago ARCA',
+        badge: (planes || []).length,
+        html: `
+          <div class="card mb-md">
+            <div class="card-header"><div><h2>Planes de pago</h2></div><button type="button" class="btn btn-sm btn-primary" id="legal-new-plan">+ Nuevo plan</button></div>
+            <div id="legal-planes-table"></div>
+          </div>
+          <div class="card"><div id="legal-cuotas-host"><p class="muted">Seleccioná un plan para ver sus cuotas.</p></div></div>
+        `,
+        onMount: (panel) => {
+          const verCuotas = async (planId) => {
+            const plan = await api(`/api/legal/planes-pago/${planId}`).catch(() => null);
+            const host = panel.querySelector('#legal-cuotas-host');
+            if (!plan) { host.innerHTML = '<p class="muted">No se pudo cargar el plan.</p>'; return; }
+            host.innerHTML = `<div class="card-header"><h2>Cuotas — ${esc(plan.numero_plan || plan.tributo || `#${plan.id}`)}</h2></div><div id="legal-cuotas-table"></div>`;
+            renderDataTable(host.querySelector('#legal-cuotas-table'), {
+              rows: plan.cuotas || [],
+              emptyText: 'Este plan no tiene cuotas.',
+              columns: [
+                { label: 'N.º', align: 'right', render: (c) => esc(c.numero_cuota) },
+                { label: 'Vence', render: (c) => (c.fecha_vencimiento ? fmtDate(c.fecha_vencimiento) : '-') },
+                { label: 'Monto', align: 'right', render: (c) => esc(c.monto_total) },
+                { label: 'Estado', render: (c) => estadoBadge(c.estado) },
+                { label: 'Pago', render: (c) => (c.fecha_pago ? fmtDate(c.fecha_pago) : '-') },
+                { label: '', align: 'right', render: (c) => c.estado === 'Pagada' ? '' : `<button type="button" class="btn btn-sm btn-primary" data-cuota-pagar="${c.id}">Marcar pagada</button>` },
+              ],
+            });
+            host.querySelectorAll('[data-cuota-pagar]').forEach((btn) => btn.addEventListener('click', async () => {
+              try {
+                await api(`/api/legal/planes-pago/${planId}/cuotas/${btn.dataset.cuotaPagar}/pagar`, { method: 'POST', body: {} });
+                toast('Cuota marcada como pagada');
+                await renderLegalView();
+              } catch (err) { toast(err.message, true); }
+            }));
+          };
+          renderDataTable(panel.querySelector('#legal-planes-table'), {
+            rows: planes || [],
+            emptyText: 'Sin planes de pago registrados.',
+            columns: [
+              { label: 'Plan', render: (p) => `<strong>${esc(p.numero_plan || `#${p.id}`)}</strong>` },
+              { label: 'Organismo', render: (p) => esc(p.organismo || '—') },
+              { label: 'Tributo', render: (p) => esc(p.tributo || '—') },
+              { label: 'Monto total', align: 'right', render: (p) => esc(p.monto_total) },
+              { label: 'Cuotas', align: 'right', render: (p) => esc(p.cantidad_cuotas) },
+              { label: 'Alias CBU', render: (p) => esc(p.cbu_alias || '—') },
+              { label: 'Estado', render: (p) => estadoBadge(p.estado) },
+              { label: '', align: 'right', render: (p) => `<button type="button" class="btn btn-sm" data-plan-ver="${p.id}">Ver cuotas</button>` },
+            ],
+          });
+          panel.querySelectorAll('[data-plan-ver]').forEach((btn) => btn.addEventListener('click', () => verCuotas(Number(btn.dataset.planVer))));
+          panel.querySelector('#legal-new-plan')?.addEventListener('click', async () => {
+            const vals = await showFormModal({
+              title: 'Nuevo plan de pago',
+              submitLabel: 'Crear plan y cuotas',
+              fields: [
+                { name: 'numero_plan', label: 'N.º de plan' },
+                { name: 'tributo', label: 'Tributo' },
+                { name: 'monto_total', label: 'Monto total *', type: 'number', min: 0, step: 'any', required: true },
+                { name: 'cantidad_cuotas', label: 'Cantidad de cuotas *', type: 'number', min: 1, step: 1, value: 1, required: true },
+                { name: 'fecha_primera_cuota', label: 'Vencimiento primera cuota *', type: 'date', required: true },
+                { name: 'cbu_alias', label: 'Alias CBU de débito' },
+                { name: 'organismo', label: 'Organismo', type: 'select', value: 'ARCA', options: ['ARCA', 'ARBA', 'AGIP', 'Municipal', 'Otro'].map((v) => ({ value: v, label: v })) },
+              ],
+            });
+            if (!vals) return;
+            try {
+              const creado = await api('/api/legal/planes-pago', { method: 'POST', body: { ...vals, monto_total: Number(vals.monto_total) || 0, cantidad_cuotas: Number(vals.cantidad_cuotas) || 1 } });
+              toast('Plan creado con sus cuotas');
+              await renderLegalView();
+              if (creado?.id) setTimeout(() => verCuotas(Number(creado.id)), 50);
+            } catch (err) { toast(err.message, true); }
+          });
         },
       },
     ],

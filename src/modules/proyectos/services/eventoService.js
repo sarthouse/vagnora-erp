@@ -34,6 +34,10 @@ export class ProyectoEventoService {
     this.legalSociedadRepo = deps.legalSociedadRepo || new BaseRepository({ model: MODELS.legal_sociedades });
     this.legalExpedienteRepo = deps.legalExpedienteRepo || new BaseRepository({ model: MODELS.legal_expedientes });
     this.legalMovimientoRepo = deps.legalMovimientoRepo || new BaseRepository({ model: MODELS.legal_movimientos });
+    this.legalDfeRepo = deps.legalDfeRepo || new BaseRepository({ model: MODELS.legal_dfe_registros });
+    this.legalIntimacionRepo = deps.legalIntimacionRepo || new BaseRepository({ model: MODELS.legal_intimaciones });
+    this.legalPlanRepo = deps.legalPlanRepo || new BaseRepository({ model: MODELS.legal_planes_pago });
+    this.legalCuotaRepo = deps.legalCuotaRepo || new BaseRepository({ model: MODELS.legal_plan_cuotas });
   }
 
   listEventos({ proyecto_id, responsable_id, tipo, desde, hasta } = {}) {
@@ -425,6 +429,45 @@ export class ProyectoEventoService {
             fecha, fecha_inicio: fecha, fecha_fin: fecha,
             todo_el_dia: true,
             responsable_nombre: exp?.abogado_responsable || '',
+          });
+        }
+        // Intimaciones no respondidas/cerradas, cuotas pendientes/vencidas y próxima revisión DFE.
+        for (const intim of this.legalIntimacionRepo.query().whereNotIn('estado', ['Respondida', 'Cerrada']).all()) {
+          const fecha = cut10(intim.fecha_vencimiento || '');
+          if (!fecha || !inRange(fecha)) continue;
+          items.push({
+            uid: `legal-intimacion-${intim.id}-vto`,
+            origen: 'legal', id: intim.id, proyecto_id: null, proyecto_nombre: '',
+            titulo: `Intimación ${intim.organismo || ''}: ${intim.resumen || intim.numero_actuacion || ''}`.trim(),
+            descripcion: intim.tipo || '', tipo: 'legal', estado: intim.estado || '',
+            fecha, fecha_inicio: fecha, fecha_fin: fecha, todo_el_dia: true, responsable_nombre: '',
+          });
+        }
+        for (const cuota of this.legalCuotaRepo.query().whereIn('estado', ['Pendiente', 'Vencida']).all()) {
+          const fecha = cut10(cuota.fecha_vencimiento || '');
+          if (!fecha || !inRange(fecha)) continue;
+          const plan = this.legalPlanRepo.findById(Number(cuota.plan_id));
+          items.push({
+            uid: `legal-cuota-${cuota.id}-vto`,
+            origen: 'legal', id: cuota.id, proyecto_id: null, proyecto_nombre: '',
+            titulo: `Cuota ${cuota.numero_cuota} plan ${plan?.numero_plan || ''} (${plan?.organismo || ''})`.trim(),
+            descripcion: plan?.tributo || '', tipo: 'legal', estado: cuota.estado || '',
+            fecha, fecha_inicio: fecha, fecha_fin: fecha, todo_el_dia: true, responsable_nombre: '',
+          });
+        }
+        for (const dfe of this.legalDfeRepo.query().where('estado', 'Activo').all()) {
+          const ultima = cut10(dfe.ultima_revision_en || '');
+          if (!ultima) continue;
+          const d = new Date(`${ultima}T00:00:00Z`);
+          d.setUTCDate(d.getUTCDate() + (Math.max(1, Number(dfe.frecuencia_revision_dias) || 7)));
+          const fecha = d.toISOString().slice(0, 10);
+          if (!inRange(fecha)) continue;
+          items.push({
+            uid: `legal-dfe-${dfe.id}-revision`,
+            origen: 'legal', id: dfe.id, proyecto_id: null, proyecto_nombre: '',
+            titulo: `Revisar DFE ${dfe.organismo || ''} (${dfe.cuit || ''})`.trim(),
+            descripcion: dfe.correo_vinculado || '', tipo: 'legal', estado: 'revision_dfe',
+            fecha, fecha_inicio: fecha, fecha_fin: fecha, todo_el_dia: true, responsable_nombre: '',
           });
         }
         return items;

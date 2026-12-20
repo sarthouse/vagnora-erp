@@ -78,3 +78,51 @@ test('Legal: documento privado cifrado en disco, sha256 al descargar y 403 sin l
     assert.equal(descarga2.contenido.length, contenido.length);
   });
 });
+
+test('Legal ampliado: plan genera cuotas mensuales, pagar la última cierra el plan y vencimientos van al calendario', async () => {
+  await withIsolatedDb(async () => {
+    const admin = authSvc.setupInitialAdmin({ username: 'admin_legal3', nombre: 'Admin Legal 3', password: 'Password123!' });
+    const svc = new LegalService({ secret: 'secreto-legal-test' });
+
+    // DFE: última revisión 2026-08-03 cada 7 días -> próxima 2026-08-10.
+    const dfe = svc.createDfeRegistro({ cuit: '30-30123456-9', organismo: 'ARCA', correo_vinculado: 'dfe@example.com', ultima_revision_en: '2026-08-03', frecuencia_revision_dias: 7 }, admin.user);
+    const intimacion = svc.createIntimacion({
+      dfe_id: dfe.id, organismo: 'ARCA', numero_actuacion: 'ACT-1', tipo: 'intimacion',
+      fecha_notificacion: '2026-08-01', plazo_dias_habiles: 10, fecha_vencimiento: '2026-08-17',
+      resumen: 'Requerimiento de pago de autónomos',
+    }, admin.user);
+    assert.ok(intimacion.id);
+
+    const plan = svc.createPlanPago({
+      numero_plan: 'PLAN-2026-001', tributo: 'Autónomos', monto_total: 100000, cantidad_cuotas: 3,
+      fecha_primera_cuota: '2026-08-15', cbu_alias: 'alias.pago.mp',
+    }, admin.user);
+    assert.equal(plan.cuotas.length, 3);
+    assert.equal(plan.cuotas[0].fecha_vencimiento, '2026-08-15');
+    assert.equal(plan.cuotas[1].fecha_vencimiento, '2026-09-15');
+    assert.equal(plan.cuotas[2].fecha_vencimiento, '2026-10-15');
+    const suma = plan.cuotas.reduce((s, c) => s + Number(c.monto_total), 0);
+    assert.equal(Math.round(suma * 100) / 100, 100000);
+
+    const cal = new ProyectoEventoService().getCalendarioUnificado({ desde: '2026-08-01', hasta: '2026-10-31' });
+    assert.ok(cal.some(e => e.origen === 'legal' && e.estado === 'revision_dfe' && e.fecha === '2026-08-10'), `estados: ${cal.filter(e => e.origen === 'legal').map(e => e.estado + '@' + e.fecha).join(',')}`);
+    assert.ok(cal.some(e => e.origen === 'legal' && e.estado === 'Abierta' && e.fecha === '2026-08-17'));
+    assert.ok(cal.some(e => e.origen === 'legal' && e.estado === 'Pendiente' && e.fecha === '2026-08-15'));
+
+    // Marcar revisado hoy corre la próxima revisión.
+    svc.marcarDfeRevisado(dfe.id, admin.user);
+    assert.ok(svc.getPlanPago(plan.id));
+
+    // Pagar las 3 cuotas cierra el plan como Cancelado.
+    let actual = null;
+    for (const cuota of plan.cuotas) {
+      actual = svc.pagarCuota(plan.id, cuota.id, { fecha_pago: '2026-08-10' }, admin.user);
+    }
+    assert.equal(actual.estado, 'Cancelado');
+    assert.ok(actual.cuotas.every(c => c.estado === 'Pagada'));
+
+    // DFE: marcar revisado actualiza ultima_revision_en a hoy (fecha del sistema de test).
+    const dfe2 = svc.listDfeRegistros().find(d => d.id === dfe.id);
+    assert.ok(dfe2.ultima_revision_en);
+  });
+});

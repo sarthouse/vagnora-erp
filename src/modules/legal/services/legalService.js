@@ -30,6 +30,10 @@ export class LegalService {
     this.documentoRepo = deps.documentoRepo || new BaseRepository({ model: MODELS.legal_documentos });
     this.movimientoRepo = deps.movimientoRepo || new BaseRepository({ model: MODELS.legal_movimientos });
     this.accesoRepo = deps.accesoRepo || new BaseRepository({ model: MODELS.legal_accesos });
+    this.dfeRepo = deps.dfeRepo || new BaseRepository({ model: MODELS.legal_dfe_registros });
+    this.intimacionRepo = deps.intimacionRepo || new BaseRepository({ model: MODELS.legal_intimaciones });
+    this.planRepo = deps.planRepo || new BaseRepository({ model: MODELS.legal_planes_pago });
+    this.cuotaRepo = deps.cuotaRepo || new BaseRepository({ model: MODELS.legal_plan_cuotas });
     this.secret = deps.secret !== undefined ? deps.secret : ENV.SECRET_TOKEN;
     this.dirPrivadoFn = deps.dirPrivadoFn || (() => path.join(DB_DIR, 'legal-privado', getCurrentDbName()));
   }
@@ -297,6 +301,206 @@ export class LegalService {
     if (!doc) return false;
     try { fs.rmSync(path.join(this.dirPrivadoFn(), doc.archivo_cifrado_path), { force: true }); } catch { /* best effort */ }
     return this.documentoRepo.delete(doc.id);
+  }
+
+  // ── DFE (Domicilio Fiscal Electrónico) ─────────────────────────────────────
+
+  listDfeRegistros({ estado = null } = {}) {
+    const qb = this.dfeRepo.query('d')
+      .select('d.*', "COALESCE(s.denominacion, '') as sociedad_nombre")
+      .leftJoin('legal_sociedades', 's', 's.id', 'd.sociedad_id')
+      .orderBy('d.id', 'DESC');
+    if (estado) qb.where('d.estado', String(estado));
+    return qb.all();
+  }
+
+  createDfeRegistro(b = {}, user = null) {
+    const ahora = ahoraIso();
+    const id = this.dfeRepo.create({
+      sociedad_id: b.sociedad_id ? Number(b.sociedad_id) : null,
+      cuit: String(b.cuit || '').trim(),
+      organismo: String(b.organismo || 'ARCA'),
+      correo_vinculado: String(b.correo_vinculado || '').trim(),
+      ultima_revision_en: b.ultima_revision_en ? String(b.ultima_revision_en).slice(0, 10) : '',
+      frecuencia_revision_dias: Math.max(1, Math.trunc(Number(b.frecuencia_revision_dias) || 7)),
+      estado: ['Activo', 'Revisar', 'Inactivo'].includes(b.estado) ? b.estado : 'Activo',
+      observaciones: String(b.observaciones || '').trim(),
+      creado_en: ahora,
+      actualizado_en: ahora,
+    }, user);
+    return this.dfeRepo.findById(id);
+  }
+
+  updateDfeRegistro(id, b = {}, user = null) {
+    const ex = this.dfeRepo.findById(Number(id));
+    if (!ex) return null;
+    const patch = { actualizado_en: ahoraIso() };
+    if (b.cuit !== undefined) patch.cuit = String(b.cuit || '').trim();
+    if (b.correo_vinculado !== undefined) patch.correo_vinculado = String(b.correo_vinculado || '').trim();
+    if (b.organismo !== undefined) patch.organismo = b.organismo;
+    if (b.sociedad_id !== undefined) patch.sociedad_id = b.sociedad_id ? Number(b.sociedad_id) : null;
+    if (b.ultima_revision_en !== undefined) patch.ultima_revision_en = b.ultima_revision_en ? String(b.ultima_revision_en).slice(0, 10) : '';
+    if (b.frecuencia_revision_dias !== undefined) patch.frecuencia_revision_dias = Math.max(1, Math.trunc(Number(b.frecuencia_revision_dias) || 7));
+    if (b.estado !== undefined) patch.estado = b.estado;
+    if (b.observaciones !== undefined) patch.observaciones = String(b.observaciones || '').trim();
+    this.dfeRepo.update(ex.id, patch, user);
+    return this.dfeRepo.findById(ex.id);
+  }
+
+  /** Botón rápido «Marcar revisado hoy»: actualiza ultima_revision_en (y vuelve a Activo). */
+  marcarDfeRevisado(id, user = null) {
+    const ex = this.dfeRepo.findById(Number(id));
+    if (!ex) return null;
+    this.dfeRepo.update(ex.id, { ultima_revision_en: new Date().toISOString().slice(0, 10), estado: 'Activo', actualizado_en: ahoraIso() }, user);
+    return this.dfeRepo.findById(ex.id);
+  }
+
+  deleteDfeRegistro(id) {
+    return this.dfeRepo.delete(Number(id));
+  }
+
+  // ── Intimaciones ───────────────────────────────────────────────────────────
+
+  listIntimaciones({ estado = null } = {}) {
+    const qb = this.intimacionRepo.query('i')
+      .select('i.*', "COALESCE(s.denominacion, '') as sociedad_nombre")
+      .leftJoin('legal_sociedades', 's', 's.id', 'i.sociedad_id')
+      .orderBy('i.fecha_notificacion', 'DESC').orderBy('i.id', 'DESC');
+    if (estado) qb.where('i.estado', String(estado));
+    return qb.all();
+  }
+
+  createIntimacion(b = {}, user = null) {
+    const fechaNotif = String(b.fecha_notificacion || '').slice(0, 10);
+    if (!fechaNotif) throw new Error('La fecha de notificación es obligatoria.');
+    const ahora = ahoraIso();
+    const id = this.intimacionRepo.create({
+      sociedad_id: b.sociedad_id ? Number(b.sociedad_id) : null,
+      dfe_id: b.dfe_id ? Number(b.dfe_id) : null,
+      organismo: String(b.organismo || 'ARCA'),
+      numero_actuacion: String(b.numero_actuacion || '').trim(),
+      tipo: ['intimacion', 'requerimiento', 'notificacion_dfe', 'embargo', 'otro'].includes(b.tipo) ? b.tipo : 'intimacion',
+      fecha_notificacion: fechaNotif,
+      plazo_dias_habiles: b.plazo_dias_habiles ? Math.max(0, Math.trunc(Number(b.plazo_dias_habiles))) : null,
+      fecha_vencimiento: b.fecha_vencimiento ? String(b.fecha_vencimiento).slice(0, 10) : '',
+      estado: ['Abierta', 'En descargo', 'Respondida', 'Cerrada'].includes(b.estado) ? b.estado : 'Abierta',
+      resumen: String(b.resumen || '').trim(),
+      documento_id: b.documento_id ? Number(b.documento_id) : null,
+      creado_en: ahora,
+      actualizado_en: ahora,
+    }, user);
+    return this.intimacionRepo.findById(id);
+  }
+
+  updateIntimacion(id, b = {}, user = null) {
+    const ex = this.intimacionRepo.findById(Number(id));
+    if (!ex) return null;
+    const patch = { actualizado_en: ahoraIso() };
+    if (b.estado !== undefined) patch.estado = b.estado;
+    if (b.fecha_vencimiento !== undefined) patch.fecha_vencimiento = b.fecha_vencimiento ? String(b.fecha_vencimiento).slice(0, 10) : '';
+    if (b.resumen !== undefined) patch.resumen = String(b.resumen || '').trim();
+    if (b.documento_id !== undefined) patch.documento_id = b.documento_id ? Number(b.documento_id) : null;
+    if (b.sociedad_id !== undefined) patch.sociedad_id = b.sociedad_id ? Number(b.sociedad_id) : null;
+    if (b.dfe_id !== undefined) patch.dfe_id = b.dfe_id ? Number(b.dfe_id) : null;
+    this.intimacionRepo.update(ex.id, patch, user);
+    return this.intimacionRepo.findById(ex.id);
+  }
+
+  deleteIntimacion(id) {
+    return this.intimacionRepo.delete(Number(id));
+  }
+
+  // ── Planes de pago ARCA ────────────────────────────────────────────────────
+
+  listPlanesPago() {
+    return this.planRepo.query('p')
+      .select('p.*', "COALESCE(s.denominacion, '') as sociedad_nombre")
+      .leftJoin('legal_sociedades', 's', 's.id', 'p.sociedad_id')
+      .orderBy('p.id', 'DESC')
+      .all();
+  }
+
+  getPlanPago(id) {
+    const plan = this.planRepo.findById(Number(id));
+    if (!plan) return null;
+    const cuotas = this.cuotaRepo.query().where('plan_id', plan.id).orderBy('numero_cuota', 'ASC').all();
+    return { ...plan, cuotas };
+  }
+
+  createPlanPago(b = {}, user = null) {
+    const cantidad = Math.max(1, Math.trunc(Number(b.cantidad_cuotas) || 1));
+    const montoTotal = Math.max(0, Number(b.monto_total) || 0);
+    const primera = String(b.fecha_primera_cuota || '').slice(0, 10);
+    if (!primera) throw new Error('La fecha de la primera cuota es obligatoria para generar el plan.');
+    const ahora = ahoraIso();
+    return this.planRepo.transaction(() => {
+      const planId = this.planRepo.create({
+        sociedad_id: b.sociedad_id ? Number(b.sociedad_id) : null,
+        organismo: String(b.organismo || 'ARCA'),
+        numero_plan: String(b.numero_plan || '').trim(),
+        tributo: String(b.tributo || '').trim(),
+        monto_total: montoTotal,
+        cantidad_cuotas: cantidad,
+        cbu_alias: String(b.cbu_alias || '').trim(),
+        estado: 'Activo',
+        observaciones: String(b.observaciones || '').trim(),
+        creado_en: ahora,
+        actualizado_en: ahora,
+      }, user);
+      const base = Math.round((montoTotal / cantidad) * 100) / 100;
+      const [anio0, mes0, dia0] = primera.split('-').map(Number);
+      for (let n = 1; n <= cantidad; n++) {
+        const fecha = new Date(Date.UTC(anio0, (mes0 - 1) + (n - 1), 1));
+        const diasMes = new Date(Date.UTC(fecha.getUTCFullYear(), fecha.getUTCMonth() + 1, 0)).getUTCDate();
+        fecha.setUTCDate(Math.min(dia0 || 1, diasMes));
+        const monto = n === cantidad ? Math.round((montoTotal - base * (cantidad - 1)) * 100) / 100 : base;
+        this.cuotaRepo.create({
+          plan_id: planId,
+          numero_cuota: n,
+          fecha_vencimiento: fecha.toISOString().slice(0, 10),
+          monto_total: monto,
+          estado: 'Pendiente',
+          fecha_pago: '',
+        }, user);
+      }
+      return this.getPlanPago(planId);
+    });
+  }
+
+  updatePlanPago(id, b = {}, user = null) {
+    const ex = this.planRepo.findById(Number(id));
+    if (!ex) return null;
+    const patch = { actualizado_en: ahoraIso() };
+    if (b.estado !== undefined) patch.estado = b.estado;
+    if (b.numero_plan !== undefined) patch.numero_plan = String(b.numero_plan || '').trim();
+    if (b.tributo !== undefined) patch.tributo = String(b.tributo || '').trim();
+    if (b.cbu_alias !== undefined) patch.cbu_alias = String(b.cbu_alias || '').trim();
+    if (b.observaciones !== undefined) patch.observaciones = String(b.observaciones || '').trim();
+    this.planRepo.update(ex.id, patch, user);
+    return this.getPlanPago(ex.id);
+  }
+
+  deletePlanPago(id) {
+    return this.planRepo.delete(Number(id));
+  }
+
+  /**
+   * Marca una cuota como Pagada; si todas quedan pagadas, el plan pasa a Cancelado.
+   */
+  pagarCuota(planId, cuotaId, b = {}, user = null) {
+    const cuota = this.cuotaRepo.findById(Number(cuotaId));
+    if (!cuota || Number(cuota.plan_id) !== Number(planId)) return null;
+    return this.cuotaRepo.transaction(() => {
+      this.cuotaRepo.update(cuota.id, {
+        estado: 'Pagada',
+        fecha_pago: String(b.fecha_pago || new Date().toISOString().slice(0, 10)).slice(0, 10),
+      }, user);
+      const cuotas = this.cuotaRepo.query().where('plan_id', Number(planId)).all();
+      if (cuotas.length && cuotas.every((c) => c.estado === 'Pagada')) {
+        this.planRepo.update(Number(planId), { estado: 'Cancelado', actualizado_en: ahoraIso() }, user);
+      }
+      return this.getPlanPago(Number(planId));
+    });
   }
 
   // ── Accesos ────────────────────────────────────────────────────────────────
