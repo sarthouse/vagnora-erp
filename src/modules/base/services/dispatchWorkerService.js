@@ -6,6 +6,7 @@ import { defaultCrmComunicacionesService } from '../../crm/services/crmComunicac
 import { fetchTelegramUpdates } from '../../crm/services/crmChannelAdapters.js';
 import { defaultCrmConversacionesService } from '../../crm/services/crmConversacionesService.js';
 import { decryptSecret } from '../../../core/cryptoVault.js';
+import { defaultSlackNotificacionesService } from './slackNotificacionesService.js';
 import { BaseRepository } from '../../../core/BaseRepository.js';
 import { MODELS } from '../../../db/models.js';
 
@@ -28,6 +29,7 @@ export class DispatchWorkerService {
     canalRepo = new BaseRepository({ model: MODELS.crm_canales_config }),
     contactoRepo = new BaseRepository({ model: MODELS.contactos }),
     telegramFetchUpdates = fetchTelegramUpdates,
+    slackNotificacionesService = defaultSlackNotificacionesService,
     handlers = null,
     listDatabasesFn = listDatabases,
   } = {}) {
@@ -37,6 +39,7 @@ export class DispatchWorkerService {
     this.canalRepo = canalRepo;
     this.contactoRepo = contactoRepo;
     this.telegramFetchUpdates = telegramFetchUpdates;
+    this.slackNotificacionesService = slackNotificacionesService;
     this.listDatabasesFn = listDatabasesFn;
     this.timer = null;
     this.enCurso = false;
@@ -63,6 +66,10 @@ export class DispatchWorkerService {
         };
       });
       this.registrarCola('telegram_polling', () => this._procesarTelegramPolling());
+      this.registrarCola('notificaciones_salientes', async () => {
+        const r = await this.slackNotificacionesService.procesarPendientes({ limit: 20 });
+        return { procesados: r.procesados || 0, fallidos: r.fallidos || 0 };
+      });
     }
   }
 

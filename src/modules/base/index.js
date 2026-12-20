@@ -12,6 +12,7 @@ export * as mailSvc from './services/mailService.js';
 export * as uploadSvc from './services/uploadService.js';
 export * as apiKeySvc from './services/apiKeyService.js';
 export * as webhookSvc from './services/webhookService.js';
+export * as slackNotificacionesSvc from './services/slackNotificacionesService.js';
 export * as apiDocsSvc from './services/apiDocsService.js';
 export { authenticateApiKeyRequest } from './services/apiKeyService.js';
 export { handleDbRoutes } from './routes/dbRoutes.js';
@@ -23,6 +24,7 @@ import { handleAdminAuthRoutes } from './routes/authRoutes.js';
 import { handleMetaRoutes } from './routes/metaRoutes.js';
 import { handleConfigRoutes } from './routes/configRoutes.js';
 import { handleMailRoutes } from './routes/mailRoutes.js';
+import { handleSlackRoutes } from './routes/slackRoutes.js';
 import { handlePortalRoutes, handlePortalAuthRoutes } from './routes/portalRoutes.js';
 
 export const routeHandlers = [
@@ -30,6 +32,7 @@ export const routeHandlers = [
   handleMetaRoutes,
   handleConfigRoutes,
   handleMailRoutes,
+  handleSlackRoutes,
   handlePortalRoutes,
   handlePortalAuthRoutes,
 ];

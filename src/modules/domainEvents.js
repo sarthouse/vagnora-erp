@@ -34,6 +34,7 @@ import { defaultImputacionService } from './tesoreria/services/imputacionService
 import { defaultTareaService } from './proyectos/services/tareaService.js';
 import { WEBHOOK_EVENTS } from './base/services/apiDocsService.js';
 import { dispatchWebhookEvent } from './base/services/webhookService.js';
+import { defaultSlackNotificacionesService, SLACK_EVENTS } from './base/services/slackNotificacionesService.js';
 
 const productoEvtRepo = new BaseRepository({ model: MODELS.productos });
 const loteEvtRepo = new BaseRepository({ model: MODELS.lotes });
@@ -368,6 +369,20 @@ export function registerDomainSubscribers() {
     }, user);
     if (result) result.venta_id = ventaId;
   }, { id: 'contrato.facturar:crear_venta', priority: 20 });
+
+  // ── Slack (§16 Fase 1): los listeners solo encolan; el worker despacha ──
+  for (const evId of SLACK_EVENTS) {
+    domainBus.on(evId, (payload) => {
+      try {
+        const safeData = payload && typeof payload === 'object'
+          ? { ...payload, user: payload.user ? { id: payload.user.id, nombre: payload.user.nombre } : undefined }
+          : {};
+        defaultSlackNotificacionesService.encolarPorEvento(getActiveEmpresaId() || 1, evId, safeData);
+      } catch {
+        // Nunca romper la transacción emisora por el encolado de Slack.
+      }
+    }, { id: `slack:${evId}`, priority: 950 });
+  }
 
   // ── Webhooks salientes (outbox transaccional + envío asíncrono post-commit) ──
   for (const ev of WEBHOOK_EVENTS) {

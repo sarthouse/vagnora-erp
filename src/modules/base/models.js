@@ -440,4 +440,63 @@ export const BASE_MODELS = {
       { name: 'idx_mail_envios_estado', columns: ['empresa_id', 'estado', 'id'] },
     ],
   },
+
+  slack_webhooks: {
+    table: 'slack_webhooks',
+    audit: true,
+    updatedAt: true,
+    defaultOrder: 'id DESC',
+    fields: {
+      empresa_id: { type: 'INTEGER', notNull: true, default: 1, references: 'empresas(id)', onDelete: 'RESTRICT' },
+      nombre: { type: 'TEXT', notNull: true, required: true },
+      webhook_url_enc: { type: 'TEXT', default: '' },
+      canal_default: { type: 'TEXT', default: '' },
+      activa: { type: 'INTEGER', notNull: true, default: 1, boolean: true },
+      es_default: { type: 'INTEGER', notNull: true, default: 0, boolean: true },
+    },
+    indexes: [{ name: 'idx_slack_webhooks_empresa', columns: ['empresa_id', 'activa'] }],
+  },
+
+  slack_reglas: {
+    table: 'slack_reglas',
+    audit: true,
+    updatedAt: true,
+    defaultOrder: 'id DESC',
+    fields: {
+      empresa_id: { type: 'INTEGER', notNull: true, default: 1, references: 'empresas(id)', onDelete: 'RESTRICT' },
+      evento: { type: 'TEXT', notNull: true, required: true },
+      webhook_id: { type: 'INTEGER', notNull: true, required: true, references: 'slack_webhooks(id)', onDelete: 'CASCADE' },
+      canal_destino: { type: 'TEXT', default: '' },
+      plantilla: { type: 'TEXT', default: '' },
+      umbral_monto: { type: 'REAL', notNull: true, default: 0 },
+      activa: { type: 'INTEGER', notNull: true, default: 1, boolean: true },
+    },
+    indexes: [{ name: 'idx_slack_reglas_evento', columns: ['empresa_id', 'evento', 'activa'] }],
+  },
+
+  notificaciones_salientes: {
+    table: 'notificaciones_salientes',
+    audit: true,
+    updatedAt: true,
+    defaultOrder: 'id DESC',
+    fields: {
+      empresa_id: { type: 'INTEGER', notNull: true, default: 1, references: 'empresas(id)', onDelete: 'RESTRICT' },
+      canal_tipo: { type: 'TEXT', notNull: true, default: 'slack' },
+      webhook_id: { type: 'INTEGER', references: 'slack_webhooks(id)', onDelete: 'SET NULL' },
+      evento: { type: 'TEXT', notNull: true, required: true },
+      canal_destino: { type: 'TEXT', default: '' },
+      texto: { type: 'TEXT', notNull: true, default: '', trim: false },
+      payload_json: { type: 'TEXT', notNull: true, default: '{}', trim: false },
+      estado: { type: 'TEXT', notNull: true, default: 'Pendiente', enum: ['Pendiente', 'Enviado', 'Error'] },
+      intentos: { type: 'INTEGER', notNull: true, default: 0 },
+      max_intentos: { type: 'INTEGER', notNull: true, default: 5 },
+      proximo_intento_at: { type: 'TEXT', default: '' },
+      ultimo_error: { type: 'TEXT', default: '' },
+      enviado_at: { type: 'TEXT', default: '' },
+    },
+    indexes: [
+      { name: 'idx_notif_sal_estado', columns: ['empresa_id', 'estado', 'id'] },
+      { name: 'idx_notif_sal_webhook', columns: ['empresa_id', 'webhook_id'] },
+    ],
+  },
 };
