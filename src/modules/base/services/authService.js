@@ -3,6 +3,7 @@ import { BaseRepository } from '../../../core/BaseRepository.js';
 import { MODELS } from '../../../db/models.js';
 import { ENV } from '../../../config/env.js';
 import { isSmtpConfigured, sendSmtpMail } from './smtpService.js';
+import { sanitizeRichHtml } from '../../../core/sanitize.js';
 import { getCurrentDbName } from '../../../db.js';
 import { PASSWORD_MIN_LENGTH, soloDigitosDocumento, esCuitCuilValido, formatearCuitCuil } from '../../../../public/lib/ssotConstants.js';
 
@@ -14,7 +15,7 @@ const empresaRepo = new BaseRepository({ model: MODELS.empresas });
 const usuarioEmpresaRepo = new BaseRepository({ model: MODELS.usuario_empresas });
 const usuarioRepo = new BaseRepository({
   table: 'usuarios',
-  columns: ['username', 'nombre', 'email', 'password_hash', 'grupo_id', 'contacto_id', 'activo'],
+  columns: ['username', 'nombre', 'email', 'password_hash', 'grupo_id', 'contacto_id', 'activo', 'firma_correo'],
 });
 const contactoRepo = new BaseRepository({ table: 'contactos' });
 const grupoRepo = new BaseRepository({
@@ -794,7 +795,7 @@ export function listUsuarios() {
   } catch { /* sin auditoría cargada: la lista sigue funcionando */ }
   return usuarioRepo.query('u')
     .select(
-      "u.id, u.username, u.nombre, u.email, u.grupo_id, u.contacto_id, u.activo, u.created_at, u.updated_at",
+      "u.id, u.username, u.nombre, u.email, u.firma_correo, u.grupo_id, u.contacto_id, u.activo, u.created_at, u.updated_at",
       "COALESCE(g.nombre, 'Sin grupo') as grupo_nombre, COALESCE(g.es_admin, 0) as es_admin",
       "COALESCE(c.nombre, '') as contacto_nombre, COALESCE(c.tipo_documento, 'DNI') as contacto_tipo_doc, COALESCE(c.cuit, '') as contacto_cuit, COALESCE(c.direccion, '') as contacto_direccion"
     )
@@ -835,6 +836,7 @@ export function createUsuario(b) {
       username: uname,
       nombre,
       email: (b.email || '').trim(),
+      firma_correo: b.firma_correo !== undefined ? sanitizeRichHtml(String(b.firma_correo || '')).slice(0, 5000) : '',
       password_hash: hashPassword(b.password),
       grupo_id: b.grupo_id ? Number(b.grupo_id) : null,
       contacto_id: contactoId,
@@ -871,6 +873,7 @@ export function updateUsuario(id, b) {
   usuarioRepo.update(id, {
     nombre: b.nombre !== undefined ? b.nombre.trim() : ex.nombre,
     email: b.email !== undefined ? b.email.trim() : ex.email,
+    firma_correo: b.firma_correo !== undefined ? sanitizeRichHtml(String(b.firma_correo || '')).slice(0, 5000) : (ex.firma_correo || ''),
     grupo_id: nextGrupoId,
     contacto_id: contactoId,
     activo: nextActivo,

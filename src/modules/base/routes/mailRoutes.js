@@ -1,4 +1,9 @@
-import { createRouter, orNotFound } from '../../../routes/http.js';
+import crypto from 'node:crypto';
+import { createRouter, orNotFound, parseBody, json } from '../../../routes/http.js';
+import { ENV } from '../../../config/env.js';
+import { BaseRepository } from '../../../core/BaseRepository.js';
+import { MODELS } from '../../../db/models.js';
+import { defaultMailCampanasService } from '../services/mailCampanasService.js';
 import { defaultMailService } from '../services/mailService.js';
 import { getMailBindingsService } from '../services/mailBindingsService.js';
 
@@ -46,3 +51,82 @@ const router = createRouter()
   .get('/api/mail/envios/:id', ({ params }) => orNotFound(svc.getEnvio(Number(params.id)), 'Envío no encontrado'));
 
 export const handleMailRoutes = router.handler();
+
+// ── Campañas de correo ───────────────────────────────────────────────────────
+const campanasSvc = defaultMailCampanasService;
+
+// Las rutas de campañas se registran sobre el mismo router vía handler compuesto:
+export const handleMailCampanasRoutes = createRouter()
+  .get('/api/mail/campanas', () => campanasSvc.listCampanas())
+  .post('/api/mail/campanas', ({ body, user }) => campanasSvc.createCampana(body || {}, user), { status: 201 })
+  .get('/api/mail/campanas/preview', ({ query }) => {
+    let segmento = {};
+    try { segmento = JSON.parse(query.get('segmento') || '{}'); } catch { segmento = {}; }
+    return campanasSvc.previewDestinatarios(segmento);
+  })
+  .put('/api/mail/campanas/:id', ({ params, body, user }) => orNotFound(campanasSvc.updateCampana(Number(params.id), body || {}, user), 'Campaña no encontrada'))
+  .post('/api/mail/campanas/:id/enviar', ({ params, user }) => orNotFound(campanasSvc.enviarCampana(Number(params.id), user), 'Campaña no encontrada'), { status: 200 })
+  .post('/api/mail/campanas/:id/cancelar', ({ params, user }) => orNotFound(campanasSvc.cancelarCampana(Number(params.id), user), 'Campaña no encontrada'), { status: 200 })
+  .handler();
+
+// ── Bandeja entrante por webhook (público, token/HMAC compartido) ───────────
+const entranteRepo = new BaseRepository({ model: MODELS.mail_entrantes });
+const contactoRepoEntrantes = new BaseRepository({ model: MODELS.contactos });
+const casoRepoEntrantes = new BaseRepository({ model: MODELS.casos });
+
+function extraerCampo(payload, ...rutas) {
+  for (const ruta of rutas) {
+    let actual = payload;
+    for (const parte of ruta.split('.')) {
+      actual = actual?.[parte];
+      if (actual === undefined || actual === null) break;
+    }
+    if (actual !== undefined && actual !== null && String(actual).trim() !== '') return actual;
+  }
+  return '';
+}
+
+export async function handlePublicMailEntrantesRoutes(req, res, pathname) {
+  if (pathname !== '/api/mail/entrantes/webhook' || req.method !== 'POST') return false;
+  const secreto = String(ENV.MAIL_WEBHOOK_SECRET || '').trim();
+  if (!secreto) {
+    json(res, 404, { error: 'Ingesta de correo entrante no habilitada' });
+    return true;
+  }
+  const recibido = String(req.headers?.['x-mail-webhook-secret'] || '');
+  const a = Buffer.from(recibido);
+  const b = Buffer.from(secreto);
+  if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) {
+    json(res, 401, { error: 'Secreto de webhook inválido' });
+    return true;
+  }
+  let payload = {};
+  try { payload = await parseBody(req); } catch { payload = {}; }
+  const fromRaw = extraerCampo(payload, 'from.address', 'from', 'From', 'sender', 'remitente', 'remitente_email');
+  const emailMatch = String(fromRaw).match(/[\w.+-]+@[\w-]+\.[\w.-]+/i);
+  const remitenteEmail = emailMatch ? emailMatch[0].toLowerCase() : '';
+  const nombreMatch = String(fromRaw).replace(/<[^>]*>/g, '').trim();
+  const asunto = String(extraerCampo(payload, 'subject', 'asunto', 'Subject') || '');
+  const cuerpoTexto = String(extraerCampo(payload, 'text', 'body.text', 'text-plain', 'cuerpo_texto', 'body') || '');
+  const cuerpoHtml = String(extraerCampo(payload, 'html', 'body.html', 'cuerpo_html') || '');
+  const contacto = remitenteEmail
+    ? contactoRepoEntrantes.query().where('email', 'like', remitenteEmail).get() || null
+    : null;
+  const numeroCaso = asunto.match(/CAS-\d+/i)?.[0] || '';
+  const caso = numeroCaso ? casoRepoEntrantes.query().where('numero', numeroCaso.toUpperCase()).get() || null : null;
+  const id = entranteRepo.create({
+    empresa_id: Number(payload.empresa_id || 1),
+    remitente_email: remitenteEmail,
+    remitente_nombre: nombreMatch,
+    asunto,
+    cuerpo_texto: cuerpoTexto.slice(0, 20000),
+    cuerpo_html: cuerpoHtml.slice(0, 50000),
+    contacto_id: contacto?.id || null,
+    caso_id: caso?.id || null,
+    proveedor: String(extraerCampo(payload, 'proveedor', 'provider') || 'webhook').slice(0, 40),
+    payload_json: JSON.stringify(payload).slice(0, 20000),
+    creado_en: new Date().toISOString(),
+  });
+  json(res, 201, { ok: true, id, contacto_id: contacto?.id || null, caso_id: caso?.id || null });
+  return true;
+}

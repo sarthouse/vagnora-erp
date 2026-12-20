@@ -127,3 +127,16 @@ tipo Slack, con payload `{ text }` y canal opcional.
   eventos, permisos y esquema de firma).
 - UI: `/sistema/integraciones/docs` — buscador de endpoints, snippets
   copiables (curl/Python/Node/PHP) y guía de autenticación.
+
+## Correo entrante por webhook (bandeja mínima)
+
+Si el servidor tiene configurado `MAIL_WEBHOOK_SECRET`, un proveedor externo
+(Resend, Mailgun, Postmark o cualquier relay propio) puede publicar las
+respuestas recibidas en:
+
+`POST /api/mail/entrantes/webhook` con header `X-Mail-Webhook-Secret: <secreto>`
+(sin él, la ruta no existe: 404). JSON esperado (tolerante a variantes de
+proveedor): `from`/`remitente` (email o «Nombre <email>»), `subject`/`asunto`,
+`text`/`body` y `html`. La ingesta vincula el contacto por email del remitente
+y, si el asunto contiene un número de caso (`CAS-000123`), también el caso.
+Queda registrado en `mail_entrantes` para su revisión interna.

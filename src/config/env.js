@@ -67,6 +67,7 @@ const ENV_TEMPLATE_FIELDS = [
   ['LOG_DIR', 'Carpeta de logs (relativa a la raíz del repo)', 'logs/'],
   ['LOG_RETENTION_DAYS', 'Días de retención de archivos de log (purga al arrancar)', '30'],
   ['BACKUP_DIR', 'Directorio de backups locales (vacío = DB_DIR/backups)', ''],
+  ['MAIL_WEBHOOK_SECRET', 'Secreto compartido para la ingesta de correo entrante por webhook (vacío = deshabilitado)', ''],
   ['INSTALLED_APPS', 'Apps habilitadas al arrancar, separadas por coma (vacío = las activas en DB)', ''],
 ];
 
@@ -115,6 +116,7 @@ export const ENV = {
   LOG_DIR: process.env.LOG_DIR ? path.resolve(ROOT_DIR, process.env.LOG_DIR) : path.join(ROOT_DIR, 'logs'),
   LOG_RETENTION_DAYS: Math.max(1, Number(process.env.LOG_RETENTION_DAYS) || 30),
   BACKUP_DIR: process.env.BACKUP_DIR ? path.resolve(ROOT_DIR, process.env.BACKUP_DIR) : '',
+  MAIL_WEBHOOK_SECRET: String(process.env.MAIL_WEBHOOK_SECRET || '').trim(),
 };
 
 /**

@@ -201,6 +201,14 @@ export async function renderEmpleadoDetalleView(params = {}) {
               <div class="ve-doc-field-ctrl"><input type="date" name="fecha_egreso" value="${esc(emp.fecha_egreso || '')}" /></div>
             </div>
             <div class="ve-doc-field">
+              <label class="ve-doc-field-label">Examen médico vence</label>
+              <div class="ve-doc-field-ctrl"><input type="date" name="examen_medico_vto" value="${esc(emp.examen_medico_vto || '')}" /></div>
+            </div>
+            <div class="ve-doc-field">
+              <label class="ve-doc-field-label">Vencimiento de contrato</label>
+              <div class="ve-doc-field-ctrl"><input type="date" name="vencimiento_contrato" value="${esc(emp.vencimiento_contrato || '')}" /></div>
+            </div>
+            <div class="ve-doc-field">
               <label class="ve-doc-field-label">${EMPLEADO_FIELD_LABELS.puesto}</label>
               <div class="ve-doc-field-ctrl"><input type="text" name="puesto" value="${esc(emp.puesto || '')}" /></div>
             </div>

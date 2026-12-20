@@ -28,6 +28,7 @@ export async function renderUsuarioDetalleView({ usuarioId = null } = {}) {
     username: usr?.username || '',
     nombre: usr?.nombre || '',
     email: usr?.email || '',
+    firma_correo: usr?.firma_correo || '',
     password: '',
     grupo_id: usr?.grupo_id ? String(usr.grupo_id) : (grupos[0]?.id ? String(grupos[0].id) : ''),
     contacto_id: usr?.contacto_id ? String(usr.contacto_id) : '',
@@ -42,6 +43,7 @@ export async function renderUsuarioDetalleView({ usuarioId = null } = {}) {
       username: String(state.username || '').trim(),
       nombre: String(state.nombre || '').trim(),
       email: String(state.email || '').trim(),
+      firma_correo: String(state.firma_correo || ''),
       grupo_id: Number(state.grupo_id),
       activo: Boolean(state.activo),
     };
@@ -95,6 +97,7 @@ export async function renderUsuarioDetalleView({ usuarioId = null } = {}) {
           { name: 'username', label: 'Usuario', type: 'text', required: true, disabled: Boolean(usr), placeholder: 'Ej: jperez', help: usr ? 'El nombre de usuario no se puede cambiar.' : undefined },
           { name: 'nombre', label: 'Nombre completo', type: 'text', required: true, placeholder: 'Juan Pérez' },
           { name: 'email', label: 'Email', type: 'email', placeholder: 'juan@empresa.com' },
+          { name: 'firma_correo', label: 'Firma personal de correo (HTML)', type: 'textarea', placeholder: 'Ej: <p>Saludos,<br><strong>Juan Pérez</strong> · Mi Empresa</p>', help: 'Se anexa a los correos que enviés con tu usuario, salvo que el envío indique una firma puntual.', full: true },
           {
             name: 'password',
             label: usr ? `Nueva contraseña (opcional, mín. ${PASSWORD_MIN_LENGTH})` : `Contraseña (mín. ${PASSWORD_MIN_LENGTH})`,

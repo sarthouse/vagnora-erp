@@ -46,6 +46,8 @@ const nominaPdfHandler = ({ res, params }) => {
 
 const router = createRouter()
   .get('/api/nomina/parametros', () => nominaSvc.getParametrosPrevisionales())
+  .get('/api/nomina/costo-laboral', ({ query }) => nominaSvc.getCostoLaboralPeriodo(query.get('periodo') || ''))
+  .get('/api/nomina/ausentismo', ({ query }) => nominaSvc.getAusentismoPeriodo(query.get('periodo') || ''))
   .put('/api/nomina/parametros', ({ body }) => nominaSvc.updateParametrosPrevisionales(body))
 
   .get('/api/nomina/conceptos', ({ query }) => nominaSvc.listConceptos({ soloActivos: query.get('activos') === '1' }))

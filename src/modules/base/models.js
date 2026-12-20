@@ -92,6 +92,8 @@ const EMPRESA_BASE_FIELDS = {
   nomina_ultimo_dep_periodo: { type: 'TEXT', default: '' },
   nomina_ultimo_dep_fecha: { type: 'TEXT', default: '' },
   nomina_ultimo_dep_banco: { type: 'TEXT', default: '' },
+  nomina_contrib_pct: { type: 'REAL', notNull: true, default: 24 },
+  nomina_prov_vac_dias: { type: 'REAL', notNull: true, default: 0 },
   smtp_enabled: { type: 'INTEGER', notNull: true, default: 0, boolean: true },
   smtp_host: { type: 'TEXT', default: '' },
   smtp_port: { type: 'INTEGER', notNull: true, default: 587 },
@@ -198,6 +200,7 @@ export const BASE_MODELS = {
       grupo_id: { type: 'INTEGER', references: 'grupos(id)', onDelete: 'SET NULL' },
       contacto_id: { type: 'INTEGER', references: 'contactos(id)', onDelete: 'SET NULL' },
       activo: { type: 'INTEGER', notNull: true, default: 1, boolean: true },
+      firma_correo: { type: 'TEXT', default: '' },
     },
   },
 
@@ -543,6 +546,7 @@ export const BASE_MODELS = {
         enum: ['contacto_entidad', 'email_fijo', 'responsable'],
       },
       email_fijo: { type: 'TEXT', default: '' },
+      adjuntar_pdf: { type: 'INTEGER', notNull: true, default: 0, boolean: true },
       creado_en: { type: 'TEXT', default: '' },
       actualizado_en: { type: 'TEXT', default: '' },
     },
@@ -644,6 +648,55 @@ export const BASE_MODELS = {
     indexes: [
       { name: 'idx_calendar_feeds_hash', columns: ['token_hash'], unique: true },
       { name: 'idx_calendar_feeds_empresa', columns: ['empresa_id', 'activo'] },
+    ],
+  },
+
+  mail_campanas: {
+    table: 'mail_campanas',
+    audit: true,
+    updatedAt: true,
+    defaultOrder: 'id DESC',
+    fields: {
+      empresa_id: { type: 'INTEGER', notNull: true, default: 1, references: 'empresas(id)', onDelete: 'RESTRICT' },
+      nombre: { type: 'TEXT', notNull: true, default: '' },
+      asunto: { type: 'TEXT', notNull: true, default: '' },
+      cuerpo_html: { type: 'TEXT', default: '' },
+      segmento_json: { type: 'TEXT', default: '{}' },
+      estado: {
+        type: 'TEXT', notNull: true, default: 'Borrador',
+        enum: ['Borrador', 'Encolada', 'Enviada', 'Cancelada'],
+      },
+      total_destinatarios: { type: 'INTEGER', notNull: true, default: 0 },
+      enviados: { type: 'INTEGER', notNull: true, default: 0 },
+      errores: { type: 'INTEGER', notNull: true, default: 0 },
+      creado_en: { type: 'TEXT', default: '' },
+      enviada_en: { type: 'TEXT', default: '' },
+    },
+    indexes: [
+      { name: 'idx_mail_campanas_emp_estado', columns: ['empresa_id', 'estado'] },
+    ],
+  },
+
+  mail_entrantes: {
+    table: 'mail_entrantes',
+    audit: true,
+    defaultOrder: 'id DESC',
+    fields: {
+      empresa_id: { type: 'INTEGER', notNull: true, default: 1, references: 'empresas(id)', onDelete: 'RESTRICT' },
+      remitente_email: { type: 'TEXT', default: '' },
+      remitente_nombre: { type: 'TEXT', default: '' },
+      asunto: { type: 'TEXT', default: '' },
+      cuerpo_texto: { type: 'TEXT', default: '' },
+      cuerpo_html: { type: 'TEXT', default: '' },
+      contacto_id: { type: 'INTEGER', references: 'contactos(id)', onDelete: 'SET NULL' },
+      caso_id: { type: 'INTEGER', references: 'casos(id)', onDelete: 'SET NULL' },
+      proveedor: { type: 'TEXT', default: '' },
+      payload_json: { type: 'TEXT', default: '' },
+      creado_en: { type: 'TEXT', default: '' },
+    },
+    indexes: [
+      { name: 'idx_mail_entrantes_contacto', columns: ['empresa_id', 'contacto_id', 'id'] },
+      { name: 'idx_mail_entrantes_caso', columns: ['empresa_id', 'caso_id', 'id'] },
     ],
   },
 };

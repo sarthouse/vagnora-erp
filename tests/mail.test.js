@@ -211,3 +211,76 @@ test('Correo: borrador guardable, editable y enviable con variables renderizadas
     assert.equal(svc.getEnvio(otro.id), null);
   }, 'mail_borrador');
 });
+
+test('Correo: firma personal del usuario se anexa al enviar (y el opt-out la excluye)', async () => {
+  await withIsolatedDb(async () => {
+    const enviados = [];
+    const svc = new MailService({
+      isConfigured: () => true,
+      sendViaSmtp: async (args) => { enviados.push(args); return { ok: true, response: '250 OK' }; },
+    });
+    const admin = authSvc.setupInitialAdmin({ username: 'admin_firma', nombre: 'Admin Firma', password: 'Password123!' });
+    authSvc.updateUsuario(admin.user.id, { firma_correo: '<p>Firma de <strong>Admin</strong></p>' });
+
+    await svc.enviarMail({
+      destinatario_email: 'destino@ejemplo.com', asunto: 'Hola', cuerpo_html: '<p>Cuerpo</p>',
+    }, { id: admin.user.id, nombre: 'Admin Firma' });
+    assert.ok(enviados[0].html.includes('Firma de <strong>Admin</strong>'), 'la firma del usuario se anexa');
+
+    await svc.enviarMail({
+      destinatario_email: 'destino@ejemplo.com', asunto: 'Hola', cuerpo_html: '<p>Cuerpo</p>', incluir_firma_usuario: false,
+    }, { id: admin.user.id, nombre: 'Admin Firma' });
+    assert.ok(!enviados[1].html.includes('Firma de <strong>Admin</strong>'), 'con opt-out no se anexa');
+  });
+});
+
+test('Correo: adjunto al vuelo desde Buffer en memoria llega al SMTP sin archivo previo', async () => {
+  await withIsolatedDb(async () => {
+    const enviados = [];
+    const svc = new MailService({
+      isConfigured: () => true,
+      sendViaSmtp: async (args) => { enviados.push(args); return { ok: true, response: '250 OK' }; },
+    });
+    authSvc.setupInitialAdmin({ username: 'admin_adj', nombre: 'Admin Adj', password: 'Password123!' });
+    const buf = Buffer.from('%PDF-1.4 contenido-falso');
+    const res = await svc.enviarMail({
+      destinatario_email: 'destino@ejemplo.com', asunto: 'Con adjunto', cuerpo_html: '<p>Adjunto</p>',
+      adjuntos: [{ buffer: buf, nombre: 'factura.pdf', mime_type: 'application/pdf' }],
+    }, { id: 1, nombre: 'Admin Adj' });
+    assert.equal(enviados[0].attachments.length, 1);
+    assert.equal(enviados[0].attachments[0].filename, 'factura.pdf');
+    assert.ok(Buffer.compare(enviados[0].attachments[0].content, buf) === 0);
+    const registro = svc.getEnvio(res.id);
+    const specs = JSON.parse(registro.adjuntos_json || '[]');
+    assert.ok(specs[0].adjunto_id > 0, 'el adjunto quedó persistido para reintentos');
+  });
+});
+
+test('Campañas: segmento de clientes encola en mail_envios respetando empresa', async () => {
+  await withIsolatedDb(async () => {
+    const svc = new MailService({
+      isConfigured: () => true,
+      sendViaSmtp: async () => { throw new Error('no debe enviar en esta prueba'); },
+    });
+    authSvc.setupInitialAdmin({ username: 'admin_camp', nombre: 'Admin Camp', password: 'Password123!' });
+    contactoSvc.createContacto({ nombre: 'Cliente Uno', email: 'uno@ejemplo.com', es_cliente: true });
+    contactoSvc.createContacto({ nombre: 'Cliente Dos', email: 'dos@ejemplo.com', es_cliente: true });
+    contactoSvc.createContacto({ nombre: 'Cliente Sin Email', es_cliente: true });
+    contactoSvc.createContacto({ nombre: 'Proveedor Uno', email: 'prov@ejemplo.com', es_proveedor: true });
+
+    const { MailCampanasService } = await import('../src/modules/base/services/mailCampanasService.js');
+    const campanas = new MailCampanasService({ mailService: svc });
+    const preview = campanas.previewDestinatarios({ es_cliente: 1 });
+    assert.equal(preview.total, 2, 'solo clientes con email');
+
+    const campana = campanas.createCampana({
+      nombre: 'Promo diciembre', asunto: 'Promo {{contacto.nombre}}', cuerpo_html: '<p>Hola {{contacto.nombre}}</p>',
+      segmento: { es_cliente: 1 },
+    });
+    const enviada = campanas.enviarCampana(campana.id);
+    assert.equal(enviada.estado, 'Encolada');
+    assert.equal(enviada.total_destinatarios, 2);
+    const encolados = svc.envios.query().where('estado', 'Fallido').all().filter((e) => e.pendiente_reintento === 1 && String(e.asunto || '').startsWith('Promo'));
+    assert.equal(encolados.length, 2);
+  });
+});

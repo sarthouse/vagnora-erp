@@ -244,6 +244,8 @@ export class NominaService {
     nomina_ultimo_dep_periodo: emp.nomina_ultimo_dep_periodo || '',
     nomina_ultimo_dep_fecha: emp.nomina_ultimo_dep_fecha || '',
     nomina_ultimo_dep_banco: emp.nomina_ultimo_dep_banco || '',
+    nomina_contrib_pct: Number(emp.nomina_contrib_pct ?? 24),
+    nomina_prov_vac_dias: Number(emp.nomina_prov_vac_dias ?? 0),
   };
 }
 
@@ -257,6 +259,8 @@ export class NominaService {
   if (b.nomina_ultimo_dep_periodo !== undefined) patch.nomina_ultimo_dep_periodo = String(b.nomina_ultimo_dep_periodo || '').trim();
   if (b.nomina_ultimo_dep_fecha !== undefined) patch.nomina_ultimo_dep_fecha = String(b.nomina_ultimo_dep_fecha || '').trim();
   if (b.nomina_ultimo_dep_banco !== undefined) patch.nomina_ultimo_dep_banco = String(b.nomina_ultimo_dep_banco || '').trim();
+  if (b.nomina_contrib_pct !== undefined) patch.nomina_contrib_pct = Math.max(0, Number(b.nomina_contrib_pct || 0));
+  if (b.nomina_prov_vac_dias !== undefined) patch.nomina_prov_vac_dias = Math.max(0, Number(b.nomina_prov_vac_dias || 0));
 
   if (Object.keys(patch).length > 0) {
     const empId = Number(getActiveEmpresaId() || 1);
@@ -381,6 +385,8 @@ export class NominaService {
     apellido: String(b.apellido || '').trim(),
     fecha_ingreso: b.fecha_ingreso || new Date().toISOString().slice(0, 10),
     fecha_egreso: b.fecha_egreso || '',
+    examen_medico_vto: String(b.examen_medico_vto || '').trim().slice(0, 10),
+    vencimiento_contrato: String(b.vencimiento_contrato || '').trim().slice(0, 10),
     modalidad_contrato_afip: normalizarCodigoAfip(b.modalidad_contrato_afip, { pad: 3, defecto: '008', nombre: 'La modalidad de contratación' }),
     situacion_revista_afip: normalizarCodigoAfip(b.situacion_revista_afip, { pad: 2, defecto: '01', nombre: 'La situación de revista' }),
     condicion_afip: String(b.condicion_afip || '01').trim(),
@@ -435,7 +441,7 @@ export class NominaService {
   if (!ex) return false;
   const patch = {};
   const strFields = [
-    'legajo', 'nombre', 'apellido', 'fecha_ingreso', 'fecha_egreso',
+    'legajo', 'nombre', 'apellido', 'fecha_ingreso', 'fecha_egreso', 'examen_medico_vto', 'vencimiento_contrato',
     'modalidad_contrato_afip', 'situacion_revista_afip', 'condicion_afip',
     'actividad_afip', 'obra_social_codigo',
     'puesto', 'sector', 'observaciones', 'notas',
@@ -1005,6 +1011,123 @@ export class NominaService {
 }
 
 // ── Liquidaciones y Recibos ───────────────────────────────────────────────────
+
+  // ── Costo laboral y ausentismo (§11 fases 2 y 4) ───────────────────────────
+
+  calcularCostoLaboralEmpleado(emp, periodo = '', params = null) {
+    const p = params || getParametrosPrevisionales();
+    const escalaCct = emp.categoria_cct_id
+      ? defaultCctService.resolverEscala({ categoria_id: emp.categoria_cct_id, periodo })
+      : null;
+    const bruto = Math.max(Number(emp.sueldo_basico || 0), Number(escalaCct?.sueldo_basico || 0));
+    const contribuciones = Number(((bruto * Number(p.nomina_contrib_pct ?? 24)) / 100).toFixed(2));
+    const provSac = Number((bruto / 12).toFixed(2));
+    let diasVacAnuales = Number(p.nomina_prov_vac_dias || 0);
+    if (!(diasVacAnuales > 0)) {
+      const finPeriodo = periodo ? new Date(`${periodo}-28T00:00:00Z`) : new Date();
+      const ingreso = emp.fecha_ingreso ? new Date(`${String(emp.fecha_ingreso).slice(0, 10)}T00:00:00Z`) : null;
+      const anios = ingreso ? Math.max(0, Math.floor((finPeriodo - ingreso) / (365.25 * 86400000))) : 0;
+      diasVacAnuales = anios >= 20 ? 35 : anios >= 10 ? 28 : anios >= 5 ? 21 : 14;
+    }
+    const provVacaciones = Number(((bruto * diasVacAnuales) / 365).toFixed(2));
+    return {
+      empleado_id: emp.id,
+      legajo: emp.legajo || '',
+      empleado_nombre: `${emp.apellido || ''} ${emp.nombre || ''}`.trim(),
+      bruto,
+      contribuciones_patronales: contribuciones,
+      provision_sac: provSac,
+      provision_vacaciones: provVacaciones,
+      dias_vacaciones_anuales: diasVacAnuales,
+      costo_laboral_total: Number((bruto + contribuciones + provSac + provVacaciones).toFixed(2)),
+    };
+  }
+
+  getCostoLaboralPeriodo(periodo = '') {
+    const per = /^\d{4}-\d{2}$/.test(String(periodo || '')) ? String(periodo) : new Date().toISOString().slice(0, 7);
+    const params = getParametrosPrevisionales();
+    const empleados = this.empleadoRepo.query().where('activo', 1).orderBy('apellido', 'ASC').orderBy('nombre', 'ASC').all();
+    const porEmpleado = empleados.map((emp) => this.calcularCostoLaboralEmpleado(emp, per, params));
+    const totales = porEmpleado.reduce((acc, r) => ({
+      bruto: acc.bruto + r.bruto,
+      contribuciones_patronales: acc.contribuciones_patronales + r.contribuciones_patronales,
+      provision_sac: acc.provision_sac + r.provision_sac,
+      provision_vacaciones: acc.provision_vacaciones + r.provision_vacaciones,
+      costo_laboral_total: acc.costo_laboral_total + r.costo_laboral_total,
+    }), { bruto: 0, contribuciones_patronales: 0, provision_sac: 0, provision_vacaciones: 0, costo_laboral_total: 0 });
+    for (const k of Object.keys(totales)) totales[k] = Number(totales[k].toFixed(2));
+    return { periodo: per, contrib_pct: Number(params.nomina_contrib_pct ?? 24), por_empleado: porEmpleado, totales };
+  }
+
+  getAusentismoPeriodo(periodo = '') {
+    const per = /^\d{4}-\d{2}$/.test(String(periodo || '')) ? String(periodo) : new Date().toISOString().slice(0, 7);
+    const [anio, mes] = per.split('-').map(Number);
+    const diasEnMes = new Date(Date.UTC(anio, mes, 0)).getUTCDate();
+    let diasHabiles = 0;
+    for (let d = 1; d <= diasEnMes; d++) {
+      const dow = new Date(Date.UTC(anio, mes - 1, d)).getUTCDay();
+      if (dow >= 1 && dow <= 5) diasHabiles++;
+    }
+    const empleados = this.empleadoRepo.query().orderBy('apellido', 'ASC').orderBy('nombre', 'ASC').all();
+    const empPorId = new Map(empleados.map((e) => [Number(e.id), e]));
+    const licencias = this.licenciaRepo.query().where('periodo', per).where('estado', ESTADOS_AUSENCIA.APROBADA).all();
+    const entradasAus = this.entradaTrabajoRepo.query()
+      .where('periodo', per)
+      .where('tipo', TIPOS_ENTRADA_TRABAJO.AUSENCIA_INJUSTIFICADA)
+      .where('estado', ESTADOS_ENTRADA_TRABAJO.CONFIRMADA)
+      .all();
+    const porEmp = new Map();
+    const fila = (empleadoId) => {
+      const k = Number(empleadoId);
+      if (!porEmp.has(k)) {
+        const emp = empPorId.get(k) || {};
+        porEmp.set(k, {
+          empleado_id: k, legajo: emp.legajo || '',
+          empleado_nombre: `${emp.apellido || ''} ${emp.nombre || ''}`.trim(),
+          dias_justificados: 0, dias_sin_goce: 0, dias_injustificados: 0, licencias_por_tipo: {},
+        });
+      }
+      return porEmp.get(k);
+    };
+    for (const lic of licencias) {
+      const f = fila(lic.empleado_id);
+      const diasLic = Number(lic.dias || 0);
+      if (Number(lic.con_goce) === 0) f.dias_sin_goce += diasLic;
+      else f.dias_justificados += diasLic;
+      const tipo = String(lic.tipo || 'licencia');
+      f.licencias_por_tipo[tipo] = (f.licencias_por_tipo[tipo] || 0) + diasLic;
+    }
+    for (const en of entradasAus) {
+      fila(en.empleado_id).dias_injustificados += Number(en.cantidad || 0);
+    }
+    const por_empleado = [...porEmp.values()].map((f) => {
+      const total = f.dias_justificados + f.dias_sin_goce + f.dias_injustificados;
+      return {
+        ...f,
+        dias_justificados: Number(f.dias_justificados.toFixed(2)),
+        dias_sin_goce: Number(f.dias_sin_goce.toFixed(2)),
+        dias_injustificados: Number(f.dias_injustificados.toFixed(2)),
+        total_dias_ausencia: Number(total.toFixed(2)),
+        pct_ausentismo: diasHabiles > 0 ? Number(((total / diasHabiles) * 100).toFixed(2)) : 0,
+      };
+    }).sort((a, b) => b.total_dias_ausencia - a.total_dias_ausencia);
+    const totales = por_empleado.reduce((acc, f) => ({
+      dias_justificados: acc.dias_justificados + f.dias_justificados,
+      dias_sin_goce: acc.dias_sin_goce + f.dias_sin_goce,
+      dias_injustificados: acc.dias_injustificados + f.dias_injustificados,
+    }), { dias_justificados: 0, dias_sin_goce: 0, dias_injustificados: 0 });
+    const totalDias = totales.dias_justificados + totales.dias_sin_goce + totales.dias_injustificados;
+    return {
+      periodo: per,
+      dias_habiles: diasHabiles,
+      por_empleado,
+      totales: {
+        ...totales,
+        total_dias_ausencia: Number(totalDias.toFixed(2)),
+        pct_ausentismo: diasHabiles > 0 ? Number(((totalDias / diasHabiles) * 100).toFixed(2)) : 0,
+      },
+    };
+  }
 
   // ── Anticipos de sueldo ────────────────────────────────────────────────────
 
@@ -2162,6 +2285,8 @@ export const createAnticipo = (...args) => defaultNominaService.createAnticipo(.
 export const updateAnticipo = (...args) => defaultNominaService.updateAnticipo(...args);
 export const deleteAnticipo = (...args) => defaultNominaService.deleteAnticipo(...args);
 export const solicitarFirmaRecibo = (...args) => defaultNominaService.solicitarFirmaRecibo(...args);
+export const getCostoLaboralPeriodo = (...args) => defaultNominaService.getCostoLaboralPeriodo(...args);
+export const getAusentismoPeriodo = (...args) => defaultNominaService.getAusentismoPeriodo(...args);
 export const estadoFirmaRecibo = (...args) => defaultNominaService.estadoFirmaRecibo(...args);
 export const anularLiquidacion = (...args) => defaultNominaService.anularLiquidacion(...args);
 export const deleteLiquidacion = (...args) => defaultNominaService.deleteLiquidacion(...args);

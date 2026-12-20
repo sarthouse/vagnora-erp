@@ -19,11 +19,12 @@ export async function renderMailView() {
   if (!root) return;
 
   const draw = async () => {
-    const [plantillas, firmas, envios, bindings] = await Promise.all([
+    const [plantillas, firmas, envios, bindings, campanas] = await Promise.all([
       api('/api/mail/plantillas').catch(() => []),
       api('/api/mail/firmas').catch(() => []),
       api('/api/mail/envios').catch(() => []),
       api('/api/mail/bindings').catch(() => []),
+      api('/api/mail/campanas').catch(() => []),
     ]);
     const aReintentar = envios.filter(e => Number(e.pendiente_reintento) === 1).length;
 
@@ -252,6 +253,9 @@ export async function renderMailView() {
               'crm.oportunidad_ganada': 'Oportunidad ganada',
               'orden.etapa_terminada': 'Etapa de producción terminada',
               'suscripcion.ciclo_generado': 'Ciclo de suscripción generado',
+              'caso.cerrado': 'Caso cerrado',
+              'afip.error_emision': 'Error de emisión AFIP',
+              'mp.pago_en_revision': 'Pago MP en revisión',
             };
             const destinoLabel = {
               contacto_entidad: 'Contacto de la entidad',
@@ -276,6 +280,7 @@ export async function renderMailView() {
                     options: Object.entries(destinoLabel).map(([value, label]) => ({ value, label })),
                   },
                   { name: 'email_fijo', label: 'Email fijo (solo si el destino es email fijo)', value: existente?.email_fijo || '', placeholder: 'alertas@tuempresa.com' },
+                  { name: 'adjuntar_pdf', label: 'Adjuntar PDF de la venta al vuelo (solo venta confirmada)', type: 'checkbox', value: existente ? Number(existente.adjuntar_pdf) === 1 : false },
                   { name: 'activo', label: 'Activo', type: 'checkbox', value: existente ? Number(existente.activo) === 1 : false },
                 ],
               });
@@ -286,6 +291,7 @@ export async function renderMailView() {
                   plantilla_id: Number(vals.plantilla_id),
                   destinatario_tipo: vals.destinatario_tipo,
                   email_fijo: vals.email_fijo || '',
+                  adjuntar_pdf: vals.adjuntar_pdf ? 1 : 0,
                   activo: vals.activo ? 1 : 0,
                 };
                 if (existente) await api(`/api/mail/bindings/${existente.id}`, { method: 'PUT', body: payload });
@@ -329,6 +335,108 @@ export async function renderMailView() {
               try {
                 await api(`/api/mail/bindings/${btn.dataset.mailBindingDel}`, { method: 'DELETE' });
                 toast('Envío automático eliminado');
+                await draw();
+              } catch (err) { toast(err.message, true); }
+            }));
+          },
+        },
+        {
+          id: 'campanas',
+          label: 'Campañas',
+          badge: (campanas || []).length,
+          html: `
+            <div class="card">
+              <div class="card-header">
+                <h2>Campañas de correo</h2>
+                <div class="actions"><button type="button" class="btn btn-primary" id="btn-mail-nueva-campana">+ Nueva campaña</button></div>
+              </div>
+              <p class="muted text-sm">Envíos a segmentos de contactos con email. Cada destinatario queda encolado en la cola de correo habitual.</p>
+              <div id="mail-campanas-table"></div>
+            </div>
+          `,
+          onMount: (panel) => {
+            const abrirAltaCampana = async () => {
+              const vals = await showFormModal({
+                title: 'Nueva campaña',
+                submitLabel: 'Crear borrador',
+                size: 'md',
+                fields: [
+                  { name: 'nombre', label: 'Nombre *', required: true },
+                  { name: 'asunto', label: 'Asunto *', required: true },
+                  { name: 'cuerpo_html', label: 'Contenido (HTML) *', type: 'textarea', rows: 8, full: true },
+                  { name: 'es_cliente', label: 'Solo clientes', type: 'checkbox', value: true },
+                  { name: 'es_proveedor', label: 'Solo proveedores', type: 'checkbox', value: false },
+                  { name: 'es_taller', label: 'Solo talleres', type: 'checkbox', value: false },
+                  { name: 'con_compras_dias', label: 'Con compras en los últimos días (0 = sin filtro)', type: 'number', min: 0, step: 1, value: 0 },
+                ],
+              });
+              if (!vals) return;
+              try {
+                await api('/api/mail/campanas', {
+                  method: 'POST',
+                  body: {
+                    nombre: vals.nombre, asunto: vals.asunto, cuerpo_html: vals.cuerpo_html,
+                    segmento: {
+                      es_cliente: vals.es_cliente ? 1 : 0,
+                      es_proveedor: vals.es_proveedor ? 1 : 0,
+                      es_taller: vals.es_taller ? 1 : 0,
+                      con_compras_dias: Number(vals.con_compras_dias || 0),
+                    },
+                  },
+                });
+                toast('Campaña creada en borrador');
+                await draw();
+              } catch (err) { toast(err.message, true); }
+            };
+            const badgeCampana = (estado) => {
+              const mapa = { Borrador: 'badge-muted', Encolada: 'badge-warn', Enviada: 'badge-ok', Cancelada: 'badge-danger' };
+              return `<span class="badge ${mapa[estado] || 'badge-muted'}">${esc(estado || '—')}</span>`;
+            };
+            renderDataTable(panel.querySelector('#mail-campanas-table'), {
+              tableKey: 'mail_campanas',
+              emptyText: 'Sin campañas todavía.',
+              rows: campanas || [],
+              columns: [
+                { key: 'nombre', label: 'Campaña', render: (c) => `<strong>${esc(c.nombre || '—')}</strong>` },
+                { key: 'asunto', label: 'Asunto', render: (c) => esc(c.asunto || '—') },
+                { key: 'estado', label: 'Estado', render: (c) => badgeCampana(c.estado) },
+                { key: 'total_destinatarios', label: 'Destinatarios', align: 'right', render: (c) => esc(c.total_destinatarios ?? 0) },
+                { key: 'enviados', label: 'Enviados', align: 'right', render: (c) => esc(c.enviados ?? 0) },
+                { key: 'errores', label: 'Errores', align: 'right', render: (c) => esc(c.errores ?? 0) },
+                {
+                  key: 'acciones', label: '', align: 'right',
+                  render: (c) => c.estado === 'Borrador' ? `
+                    <div class="actions">
+                      <button type="button" class="btn btn-primary btn-sm" data-campana-preview="${c.id}">Vista previa</button>
+                      <button type="button" class="btn btn-sm" data-campana-enviar="${c.id}">Enviar campaña</button>
+                    </div>` : '—',
+                },
+              ],
+            });
+            panel.querySelector('#btn-mail-nueva-campana')?.addEventListener('click', abrirAltaCampana);
+            panel.querySelectorAll('[data-campana-preview]').forEach((btn) => btn.addEventListener('click', async (e) => {
+              e.stopPropagation();
+              const camp = (campanas || []).find((x) => String(x.id) === btn.dataset.campanaPreview);
+              if (!camp) return;
+              try {
+                const seg = camp.segmento || {};
+                const res = await api(`/api/mail/campanas/preview?segmento=${encodeURIComponent(JSON.stringify(seg))}`);
+                toast(`Destinatarios con email: ${res.total}`);
+              } catch (err) { toast(err.message, true); }
+            }));
+            panel.querySelectorAll('[data-campana-enviar]').forEach((btn) => btn.addEventListener('click', async (e) => {
+              e.stopPropagation();
+              const camp = (campanas || []).find((x) => String(x.id) === btn.dataset.campanaEnviar);
+              if (!camp) return;
+              let total = camp.total_destinatarios || 0;
+              try {
+                const res = await api(`/api/mail/campanas/preview?segmento=${encodeURIComponent(JSON.stringify(camp.segmento || {}))}`);
+                total = res.total;
+              } catch { /* se confirma igual con el total guardado */ }
+              if (!(await showConfirmModal(`¿Enviar «${camp.nombre}» a ${total} destinatario(s)? Quedan encolados en la cola de correo.`))) return;
+              try {
+                await api(`/api/mail/campanas/${camp.id}/enviar`, { method: 'POST', body: {} });
+                toast('Campaña encolada');
                 await draw();
               } catch (err) { toast(err.message, true); }
             }));

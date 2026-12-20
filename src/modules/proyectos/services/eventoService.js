@@ -29,6 +29,7 @@ export class ProyectoEventoService {
     this.pedidoRepo = deps.pedidoRepo || new BaseRepository({ model: MODELS.pedidos });
     this.ventaRepo = deps.ventaRepo || new BaseRepository({ model: MODELS.ventas });
     this.casoRepo = deps.casoRepo || new BaseRepository({ model: MODELS.casos });
+    this.empleadoRepo = deps.empleadoRepo || new BaseRepository({ model: MODELS.empleados });
   }
 
   listEventos({ proyecto_id, responsable_id, tipo, desde, hasta } = {}) {
@@ -260,6 +261,37 @@ export class ProyectoEventoService {
         }));
     } catch { /* sin AFIP configurado el calendario sigue sin esa fuente */ }
 
+    const legales = (() => {
+      try {
+        const emps = this.empleadoRepo.query().where('activo', 1).all();
+        const items = [];
+        for (const emp of emps) {
+          const nombreEmp = `${emp.apellido || ''} ${emp.nombre || ''}`.trim();
+          for (const [campo, etiqueta] of [['examen_medico_vto', 'Examen médico'], ['vencimiento_contrato', 'Contrato']]) {
+            const fecha = cut10(emp[campo] || '');
+            if (!fecha || !inRange(fecha)) continue;
+            items.push({
+              uid: `rrhh_vencimiento-${emp.id}-${campo}`,
+              origen: 'rrhh_vencimiento',
+              id: emp.id,
+              proyecto_id: null,
+              proyecto_nombre: '',
+              titulo: `${etiqueta} vence: ${nombreEmp}`,
+              descripcion: `${etiqueta} · Legajo ${emp.legajo || ''}`.trim(),
+              tipo: 'rrhh_vencimiento',
+              estado: emp.situacion_revista_afip || '',
+              fecha,
+              fecha_inicio: fecha,
+              fecha_fin: fecha,
+              todo_el_dia: true,
+              responsable_nombre: '',
+            });
+          }
+        }
+        return items;
+      } catch { return []; }
+    })();
+
     const casos = (() => {
       try {
         return this.casoRepo.query()
@@ -287,7 +319,7 @@ export class ProyectoEventoService {
       } catch { return []; }
     })();
 
-    return [...eventos, ...hitos, ...tareas, ...suscripciones, ...requerimientos, ...facturasVencidas, ...afipItems, ...casos]
+    return [...eventos, ...hitos, ...tareas, ...suscripciones, ...requerimientos, ...facturasVencidas, ...afipItems, ...casos, ...legales]
       .sort((a, b) => a.fecha.localeCompare(b.fecha));
   }
 

@@ -779,3 +779,57 @@ test('Nómina: solicitar firma de recibo crea el enlace en documento_firmas y fi
     assert.equal(detPost.recibos[0].firma_estado, 'Firmado');
   });
 });
+
+test('Nómina §11: costo laboral del período (bruto + contribuciones + SAC + vacaciones) y ausentismo', async () => {
+  await withIsolatedDb(async () => {
+    const empId = nominaSvc.createEmpleado({
+      legajo: 'CL-01', apellido: 'Sosa', nombre: 'Clara', cuil: '27222222228',
+      fecha_ingreso: '2024-06-01', sueldo_basico: 120000, cbu: '0110599520000087654321',
+    });
+    const costo = nominaSvc.getCostoLaboralPeriodo('2026-12');
+    const fila = costo.por_empleado.find((r) => r.empleado_id === empId);
+    assert.ok(fila);
+    assert.equal(fila.bruto, 120000);
+    assert.equal(fila.contribuciones_patronales, 28800, '24% por defecto');
+    assert.equal(fila.provision_sac, 10000, 'bruto/12');
+    assert.equal(fila.dias_vacaciones_anuales, 14, 'menos de 5 años de antigüedad');
+    assert.equal(fila.provision_vacaciones, Number(((120000 * 14) / 365).toFixed(2)));
+    assert.equal(fila.costo_laboral_total, Number((120000 + 28800 + 10000 + (120000 * 14) / 365).toFixed(2)));
+    assert.equal(costo.totales.costo_laboral_total, fila.costo_laboral_total);
+
+    // Ausentismo: licencia aprobada con goce 3 días + ausencia injustificada 2 días vía entrada.
+    const licRepo = new BaseRepository({ model: MODELS.empleado_licencias });
+    licRepo.create({
+      empleado_id: empId, tipo: 'Licencia Médica', periodo: '2026-12',
+      fecha_desde: '2026-12-03', fecha_hasta: '2026-12-05', dias: 3, con_goce: 1, estado: 'Aprobada',
+    });
+    const entradaRepo = new BaseRepository({ model: MODELS.nomina_entradas_trabajo });
+    entradaRepo.create({
+      empleado_id: empId, periodo: '2026-12', fecha: '2026-12-10', tipo: 'ausencia_injustificada',
+      cantidad: 2, estado: 'Confirmada',
+    });
+    const aus = nominaSvc.getAusentismoPeriodo('2026-12');
+    assert.ok(aus.dias_habiles >= 20 && aus.dias_habiles <= 23);
+    const filaAus = aus.por_empleado.find((r) => r.empleado_id === empId);
+    assert.equal(filaAus.dias_justificados, 3);
+    assert.equal(filaAus.dias_injustificados, 2);
+    assert.equal(filaAus.total_dias_ausencia, 5);
+    assert.ok(filaAus.pct_ausentismo > 0);
+  });
+});
+
+test('Nómina §11: vencimiento legal del empleado aparece en el calendario unificado', async () => {
+  await withIsolatedDb(async () => {
+    const { ProyectoEventoService } = await import('../src/modules/proyectos/services/eventoService.js');
+    const empId = nominaSvc.createEmpleado({
+      legajo: 'LEG-01', apellido: 'Vega', nombre: 'Victor', cuil: '27222222228',
+      fecha_ingreso: '2024-01-01', sueldo_basico: 100000, cbu: '0110599520000087654321',
+      examen_medico_vto: '2026-12-18',
+    });
+    const cal = new ProyectoEventoService().getCalendarioUnificado({ desde: '2026-12-01', hasta: '2026-12-31' });
+    const item = cal.find((e) => e.origen === 'rrhh_vencimiento' && e.id === empId);
+    assert.ok(item, `origenes: ${[...new Set(cal.map((e) => e.origen))].join(',')}`);
+    assert.equal(item.fecha, '2026-12-18');
+    assert.ok(item.titulo.includes('Examen médico'));
+  });
+});

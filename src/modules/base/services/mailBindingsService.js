@@ -11,6 +11,9 @@ export const MAIL_BINDING_EVENTS = Object.freeze([
   'crm.oportunidad_ganada',
   'orden.etapa_terminada',
   'suscripcion.ciclo_generado',
+  'caso.cerrado',
+  'afip.error_emision',
+  'mp.pago_en_revision',
 ]);
 
 const DESTINATARIO_TIPOS = new Set(['contacto_entidad', 'email_fijo', 'responsable']);
@@ -75,11 +78,11 @@ export class MailBindingsService {
     if (destinatarioTipo === 'email_fijo' && !EMAIL_RE.test(emailFijo)) {
       throw badRequest('El email fijo de destino no es válido.');
     }
-    return { evento, plantillaId, destinatarioTipo, emailFijo };
+    return { evento, plantillaId, destinatarioTipo, emailFijo, adjuntarPdf: b.adjuntar_pdf !== undefined ? (b.adjuntar_pdf ? 1 : 0) : (ex?.adjuntar_pdf ?? 0) };
   }
 
   createBinding(b = {}, user = null) {
-    const { evento, plantillaId, destinatarioTipo, emailFijo } = this._validarPayload(b);
+    const { evento, plantillaId, destinatarioTipo, emailFijo, adjuntarPdf } = this._validarPayload(b);
     const duplicado = this.bindingRepo.query()
       .where('evento', evento)
       .where('plantilla_id', plantillaId)
@@ -91,6 +94,7 @@ export class MailBindingsService {
       plantilla_id: plantillaId,
       activo: b.activo ? 1 : 0,
       destinatario_tipo: destinatarioTipo,
+      adjuntar_pdf: adjuntarPdf ? 1 : 0,
       email_fijo: destinatarioTipo === 'email_fijo' ? emailFijo : '',
       creado_en: ahora,
       actualizado_en: ahora,
@@ -103,7 +107,7 @@ export class MailBindingsService {
   updateBinding(id, b = {}, user = null) {
     const ex = this.bindingRepo.findById(Number(id));
     if (!ex) return null;
-    const { evento, plantillaId, destinatarioTipo, emailFijo } = this._validarPayload(b, ex);
+    const { evento, plantillaId, destinatarioTipo, emailFijo, adjuntarPdf } = this._validarPayload(b, ex);
     if (evento !== ex.evento || plantillaId !== Number(ex.plantilla_id)) {
       const duplicado = this.bindingRepo.query()
         .where('evento', evento)
@@ -117,6 +121,7 @@ export class MailBindingsService {
       evento,
       plantilla_id: plantillaId,
       destinatario_tipo: destinatarioTipo,
+      adjuntar_pdf: adjuntarPdf ? 1 : 0,
       email_fijo: destinatarioTipo === 'email_fijo' ? emailFijo : '',
       actualizado_en: ahoraIso(),
     };
@@ -138,6 +143,7 @@ export class MailBindingsService {
     if (evento === 'crm.oportunidad_ganada') return payload?.oportunidad?.contacto_id || null;
     if (evento === 'orden.etapa_terminada') return payload?.etapa?.taller_id || null;
     if (evento === 'suscripcion.ciclo_generado') return payload?.contacto_id || null;
+    if (evento === 'caso.cerrado') return payload?.caso?.contacto_id || payload?.contacto_id || null;
     return null;
   }
 
@@ -160,6 +166,34 @@ export class MailBindingsService {
         cliente: contacto?.nombre || '',
         monto: op.valor_estimado ?? '',
         valor: op.valor_estimado ?? '',
+      };
+    }
+    if (evento === 'caso.cerrado') {
+      const caso = payload?.caso || {};
+      return {
+        numero: caso.numero || payload?.numero || '',
+        titulo: caso.titulo || '',
+        tipo: caso.tipo || payload?.tipo || '',
+        estado: caso.estado || '',
+        cliente: contacto?.nombre || '',
+      };
+    }
+    if (evento === 'afip.error_emision') {
+      return {
+        tipo_comprobante: payload?.tipo_comprobante || '',
+        numero: payload?.numero || '',
+        codigo: payload?.codigo || '',
+        mensaje: payload?.mensaje || '',
+        cliente: contacto?.nombre || '',
+      };
+    }
+    if (evento === 'mp.pago_en_revision') {
+      return {
+        payment_id: payload?.payment_id ?? '',
+        estado: payload?.estado || '',
+        monto_reembolsado: payload?.monto_reembolsado ?? '',
+        venta_id: payload?.venta_id ?? '',
+        cliente: contacto?.nombre || '',
       };
     }
     if (evento === 'suscripcion.ciclo_generado') {
@@ -258,7 +292,7 @@ export class MailBindingsService {
       user: userEvento,
       custom: this._variablesEvento(evento, payload, contacto),
     });
-    const firma = this.mailService._resolverFirma({ plantilla });
+    const firma = this.mailService._resolverFirma({ plantilla, user: userEvento });
     const rendered = this.mailService.renderMail({
       asunto: plantilla.asunto || '',
       cuerpoHtml: plantilla.cuerpo_html || '',
@@ -289,7 +323,30 @@ export class MailBindingsService {
       usuario_nombre: userEvento?.nombre || userEvento?.username || '',
       fecha_envio: '',
     }, userEvento);
+    // Adjunto al vuelo (async no bloqueante): el registro ya quedó encolado
+    // y devuelve enseguida; el PDF se genera y persiste como adjunto del
+    // envío antes de que el worker lo despache.
+    if (Number(binding.adjuntar_pdf) === 1 && evento === 'venta.confirmada' && payload?.venta?.id) {
+      this._adjuntarPdfVenta(id, binding, payload, userEvento).catch(() => {});
+    }
     return this.mailService.getEnvio ? this.mailService.getEnvio(id) : this.mailService.envios.findById(id);
+  }
+
+  async _adjuntarPdfVenta(envioId, binding, payload, userEvento) {
+    try {
+      const { defaultPortalService } = await import('./portalService.js');
+      const generado = await defaultPortalService.generarPdfDocumento('venta', Number(payload.venta.id));
+      if (!generado?.buffer?.length) return;
+      const specs = await this.mailService._normalizarAdjuntosEntrada([{
+        buffer: generado.buffer,
+        nombre: generado.filename || `venta-${payload.venta.id}.pdf`,
+        mime_type: 'application/pdf',
+      }]);
+      await this.mailService._persistirSpecsNuevos(envioId, specs, userEvento);
+      this.mailService.envios.update(envioId, { adjuntos_json: JSON.stringify(this.mailService._specsParaRegistro(specs)) }, userEvento);
+    } catch (err) {
+      log.warn('No se pudo adjuntar el PDF al correo automático', { evento: 'venta.confirmada', binding_id: binding.id, error: String(err?.message || err).slice(0, 200) });
+    }
   }
 }
 
@@ -298,7 +355,6 @@ export function getMailBindingsService() {
   if (!_defaultMailBindingsService) _defaultMailBindingsService = new MailBindingsService();
   return _defaultMailBindingsService;
 }
-export const defaultMailBindingsService = getMailBindingsService();
 
 export const procesarEventoMailBindings = (evento, payload) => getMailBindingsService().procesarEvento(evento, payload);
 

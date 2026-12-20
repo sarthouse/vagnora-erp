@@ -23,7 +23,8 @@ export * as portalSvc from './services/portalService.js';
 import { handleAdminAuthRoutes } from './routes/authRoutes.js';
 import { handleMetaRoutes } from './routes/metaRoutes.js';
 import { handleConfigRoutes } from './routes/configRoutes.js';
-import { handleMailRoutes } from './routes/mailRoutes.js';
+import { handleMailRoutes, handleMailCampanasRoutes, handlePublicMailEntrantesRoutes } from './routes/mailRoutes.js';
+export { handlePublicMailEntrantesRoutes };
 import { handleSlackRoutes } from './routes/slackRoutes.js';
 import { handlePortalRoutes, handlePortalAuthRoutes } from './routes/portalRoutes.js';
 
@@ -32,6 +33,7 @@ export const routeHandlers = [
   handleMetaRoutes,
   handleConfigRoutes,
   handleMailRoutes,
+  handleMailCampanasRoutes,
   handleSlackRoutes,
   handlePortalRoutes,
   handlePortalAuthRoutes,

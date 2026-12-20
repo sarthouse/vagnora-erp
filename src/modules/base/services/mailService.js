@@ -12,6 +12,7 @@ export const mailPlantillaRepo = new BaseRepository({ model: MODELS.mail_plantil
 export const mailFirmaRepo = new BaseRepository({ model: MODELS.mail_firmas });
 export const mailEnvioRepo = new BaseRepository({ model: MODELS.mail_envios });
 const contactoRepo = new BaseRepository({ model: MODELS.contactos });
+const usuarioRepoMail = new BaseRepository({ model: MODELS.usuarios });
 const empresaRepo = new BaseRepository({ model: MODELS.empresas });
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -78,6 +79,7 @@ export class MailService {
     this.firmas = deps.firmas || mailFirmaRepo;
     this.envios = deps.envios || mailEnvioRepo;
     this.contactos = deps.contactos || contactoRepo;
+    this.usuarios = deps.usuarios || usuarioRepoMail;
     this.empresas = deps.empresas || empresaRepo;
     this.smtp = deps.smtp || defaultSmtpService;
     this.sendViaSmtp = deps.sendViaSmtp || ((args) => this.smtp.sendMail(args));
@@ -247,9 +249,27 @@ export class MailService {
   }
 
   // ---------- render ----------
-  _resolverFirma({ firmaId = null, plantilla = null } = {}) {
+  _resolverFirma({ firmaId = null, plantilla = null, user = null, incluirFirmaUsuario = true } = {}) {
     if (firmaId) return this.firmas.findById(Number(firmaId));
     if (plantilla?.firma_id) return this.firmas.findById(Number(plantilla.firma_id));
+    if (incluirFirmaUsuario && user?.id) {
+      const usr = this.usuarios.findById(Number(user.id));
+      const firmaUsuario = String(usr?.firma_correo || '').trim();
+      if (firmaUsuario) {
+        return {
+          contenido_html: firmaUsuario,
+          contenido_texto: htmlToText(firmaUsuario),
+          es_firma_usuario: true,
+        };
+      }
+      if (user?.firma_correo) {
+        return {
+          contenido_html: String(user.firma_correo),
+          contenido_texto: htmlToText(String(user.firma_correo)),
+          es_firma_usuario: true,
+        };
+      }
+    }
     return this.getFirmaDefault();
   }
 
@@ -276,7 +296,7 @@ export class MailService {
     if (!plantilla) return null;
     const contacto = contacto_id ? this.contactos.findById(Number(contacto_id)) : null;
     const vars = this.buildVariables({ contacto, user, custom: variables });
-    const firma = this._resolverFirma({ plantilla });
+    const firma = this._resolverFirma({ plantilla, user });
     const rendered = this.renderMail({
       asunto: plantilla.asunto,
       cuerpoHtml: plantilla.cuerpo_html,
@@ -334,6 +354,22 @@ export class MailService {
           data_base64: buf.toString('base64'),
         });
         total += buf.length;
+      } else if (item.buffer || item.content) {
+        const buf = Buffer.isBuffer(item.buffer || item.content)
+          ? Buffer.from(item.buffer || item.content)
+          : Buffer.from(String(item.buffer || item.content), 'base64');
+        if (!buf.length) throw badRequest('Un archivo adjunto en memoria está vacío.');
+        if (buf.length > 10 * 1024 * 1024) throw badRequest('Cada adjunto puede pesar hasta 10 MB.');
+        specs.push({
+          adjunto_id: null,
+          nombre: String(item.nombre || item.filename || 'adjunto.pdf').replace(/[\\/:*?"<>|]/g, '_'),
+          mime_type: String(item.mime_type || item.contentType || 'application/pdf'),
+          tamano: buf.length,
+          origen: 'buffer',
+          buffer: buf,
+          data_base64: buf.toString('base64'),
+        });
+        total += buf.length;
       } else if (item.data_base64) {
         const b64 = String(item.data_base64).replace(/^data:[^;]+;base64,/, '');
         const buf = Buffer.from(b64, 'base64');
@@ -355,11 +391,18 @@ export class MailService {
   }
 
   _specsParaRegistro(specs = []) {
-    return specs.map(({ data_base64, ...rest }) => rest);
+    return specs.map(({ data_base64, buffer, ...rest }) => rest);
   }
 
   _cargarBuffersAdjuntos(specs = []) {
     return specs.map(spec => {
+      if (spec.buffer && Buffer.isBuffer(spec.buffer)) {
+        return {
+          filename: String(spec.nombre || 'adjunto'),
+          contentType: String(spec.mime_type || 'application/octet-stream'),
+          content: spec.buffer,
+        };
+      }
       if (!spec.adjunto_id) {
         throw badRequest(`Falta el archivo adjunto "${spec.nombre || 'adjunto'}".`);
       }
@@ -491,7 +534,7 @@ export class MailService {
 
   async _persistirSpecsNuevos(registroId, specs = [], user = null) {
     for (const spec of specs) {
-      if (spec.origen === 'nuevo' && !spec.adjunto_id) {
+      if ((spec.origen === 'nuevo' || spec.origen === 'buffer') && !spec.adjunto_id && spec.data_base64) {
         spec.adjunto_id = this.saveAdjuntoFn({
           tipo: 'mail_envio',
           id: registroId,
@@ -668,7 +711,7 @@ export class MailService {
     const cuerpoTextoBase = String(b.cuerpo_texto || '').trim() || plantilla?.cuerpo_texto || '';
     if (!String(cuerpoHtmlBase || '').trim() && !cuerpoTextoBase) throw badRequest('El cuerpo del correo es obligatorio.');
 
-    const firma = this._resolverFirma({ firmaId: b.firma_id || null, plantilla });
+    const firma = this._resolverFirma({ firmaId: b.firma_id || null, plantilla, user, incluirFirmaUsuario: b.incluir_firma_usuario !== false });
     const vars = this.buildVariables({ contacto, user, custom: b.variables || {} });
     const rendered = this.renderMail({
       asunto: asuntoBase,
@@ -712,7 +755,7 @@ export class MailService {
     // Los adjuntos nuevos se guardan como archivos del envío para poder reintentar.
     try {
       for (const spec of specs) {
-        if (spec.origen === 'nuevo' && !spec.adjunto_id) {
+        if ((spec.origen === 'nuevo' || spec.origen === 'buffer') && !spec.adjunto_id && spec.data_base64) {
           spec.adjunto_id = this.saveAdjuntoFn({
             tipo: 'mail_envio',
             id: registro.id,

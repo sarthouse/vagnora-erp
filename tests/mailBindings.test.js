@@ -183,3 +183,57 @@ test('Mail bindings: suscripcion.ciclo_generado encola con cliente, periodo, tot
     assert.equal(envio.estado, 'Fallido', 'encolado para el worker de correo');
   });
 });
+
+test('Mail bindings: caso.cerrado, afip.error_emision y mp.pago_en_revision encolan con sus variables', async () => {
+  await withIsolatedDb(async () => {
+    const { mailSvc, bindings } = setup();
+    const contactoId = contactoRepo.create({ nombre: 'Cliente Eventos', es_cliente: 1, email: 'eventos@ejemplo.com' });
+
+    const plantillaCaso = mailSvc.createPlantilla({
+      nombre: 'Caso cerrado', categoria: 'soporte',
+      asunto: 'Tu caso {{numero}} fue cerrado',
+      cuerpo_html: '<p>Hola {{cliente}}, el caso {{numero}} ({{titulo}}) quedó {{estado}}.</p>',
+    });
+    bindings.createBinding({
+      evento: 'caso.cerrado', plantilla_id: plantillaCaso.id, destinatario_tipo: 'contacto_entidad', activo: 1,
+    });
+    const encCaso = bindings.procesarEvento('caso.cerrado', {
+      caso: { numero: 'CAS-000001', titulo: 'Equipo no enciende', tipo: 'rma', estado: 'Resuelto', contacto_id: contactoId },
+      user: { nombre: 'Operador' },
+    });
+    assert.equal(encCaso.length, 1);
+    const envioCaso = mailSvc.getEnvio(encCaso[0].id);
+    assert.equal(envioCaso.destinatario_email, 'eventos@ejemplo.com');
+    assert.ok(envioCaso.cuerpo_html.includes('CAS-000001'));
+    assert.ok(envioCaso.cuerpo_html.includes('Resuelto'));
+
+    const plantillaAfip = mailSvc.createPlantilla({
+      nombre: 'Alerta AFIP', categoria: 'general',
+      asunto: 'Error AFIP {{tipo_comprobante}} {{numero}}',
+      cuerpo_html: '<p>{{mensaje}} (código {{codigo}})</p>',
+    });
+    bindings.createBinding({
+      evento: 'afip.error_emision', plantilla_id: plantillaAfip.id, destinatario_tipo: 'email_fijo', email_fijo: 'alertas@ejemplo.com', activo: 1,
+    });
+    const encAfip = bindings.procesarEvento('afip.error_emision', {
+      tipo_comprobante: 'FA-B', numero: '0001-00000042', codigo: '10016', mensaje: 'CUIT no inscripto',
+    });
+    assert.equal(encAfip.length, 1);
+    assert.equal(mailSvc.getEnvio(encAfip[0].id).destinatario_email, 'alertas@ejemplo.com');
+    assert.ok(mailSvc.getEnvio(encAfip[0].id).cuerpo_html.includes('CUIT no inscripto'));
+
+    const plantillaMp = mailSvc.createPlantilla({
+      nombre: 'Pago MP en revisión', categoria: 'general',
+      asunto: 'Pago MP en revisión {{payment_id}}',
+      cuerpo_html: '<p>El pago {{payment_id}} pasó a {{estado}}.</p>',
+    });
+    bindings.createBinding({
+      evento: 'mp.pago_en_revision', plantilla_id: plantillaMp.id, destinatario_tipo: 'email_fijo', email_fijo: 'ops@ejemplo.com', activo: 1,
+    });
+    const encMp = bindings.procesarEvento('mp.pago_en_revision', {
+      payment_id: 777, estado: 'contracargo', monto_reembolsado: 1500,
+    });
+    assert.equal(encMp.length, 1);
+    assert.ok(mailSvc.getEnvio(encMp[0].id).cuerpo_html.includes('777'));
+  });
+});

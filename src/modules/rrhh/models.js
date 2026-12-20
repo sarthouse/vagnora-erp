@@ -10,6 +10,8 @@ export const RRHH_MODELS = {
       apellido: { type: 'TEXT', default: '' },
       fecha_ingreso: { type: 'TEXT', default: '' },
       fecha_egreso: { type: 'TEXT', default: '' },
+      examen_medico_vto: { type: 'TEXT', default: '' },
+      vencimiento_contrato: { type: 'TEXT', default: '' },
       modalidad_contrato_afip: { type: 'TEXT', notNull: true, default: '008' },
       situacion_revista_afip: { type: 'TEXT', notNull: true, default: '01' },
       condicion_afip: { type: 'TEXT', notNull: true, default: '01' },

@@ -421,3 +421,67 @@ export async function mountAnticiposSection(hostEl, { empleados = [] } = {}) {
   };
   await render();
 }
+
+export async function mountCostoLaboralSection(hostEl) {
+  if (!hostEl) return;
+  const periodoActual = new Date().toISOString().slice(0, 7);
+  hostEl.innerHTML = `
+    <div class="card mt-md">
+      <div class="card-header">
+        <div>
+          <h2>Costo laboral y ausentismo</h2>
+          <span class="muted text-sm">Bruto + contribuciones patronales + provisiones de SAC y vacaciones; y ausentismo del período.</span>
+        </div>
+      </div>
+      <div class="mb-sm">
+        <label for="costo-lab-periodo">Período</label>
+        <input type="month" id="costo-lab-periodo" class="input" value="${periodoActual}">
+        <button type="button" class="btn btn-secondary btn-sm" id="costo-lab-aplicar">Ver</button>
+      </div>
+      <div id="costo-lab-kpis"></div>
+      <div id="costo-lab-ausentismo" class="mb-md"></div>
+      <div id="costo-lab-table"></div>
+    </div>
+  `;
+  const dibujar = async () => {
+    const periodo = hostEl.querySelector('#costo-lab-periodo')?.value || periodoActual;
+    const [costo, ausentismo] = await Promise.all([
+      api(`/api/nomina/costo-laboral?periodo=${periodo}`).catch(() => null),
+      api(`/api/nomina/ausentismo?periodo=${periodo}`).catch(() => null),
+    ]);
+    const kpisEl = hostEl.querySelector('#costo-lab-kpis');
+    if (kpisEl && costo?.totales) {
+      const t = costo.totales;
+      kpisEl.innerHTML = `
+        <div class="kv-grid mb-md">
+          <div><span class="muted">Bruto total</span><strong>${fmtMoney(t.bruto || 0)}</strong></div>
+          <div><span class="muted">Contribuciones (${esc(costo.contrib_pct ?? 24)}%)</span><strong>${fmtMoney(t.contribuciones_patronales || 0)}</strong></div>
+          <div><span class="muted">Provisión SAC</span><strong>${fmtMoney(t.provision_sac || 0)}</strong></div>
+          <div><span class="muted">Provisión vacaciones</span><strong>${fmtMoney(t.provision_vacaciones || 0)}</strong></div>
+          <div><span class="muted">Costo laboral total</span><strong>${fmtMoney(t.costo_laboral_total || 0)}</strong></div>
+          <div><span class="muted">Ausentismo</span><strong>${esc(ausentismo?.totales?.pct_ausentismo ?? 0)} %</strong> <span class="muted text-sm">(${esc(ausentismo?.dias_habiles ?? 0)} días hábiles)</span></div>
+        </div>`;
+    }
+    const ausEl = hostEl.querySelector('#costo-lab-ausentismo');
+    if (ausEl && ausentismo) {
+      const t = ausentismo.totales || {};
+      ausEl.innerHTML = `<p class="muted text-sm">Ausentismo ${esc(periodo)}: justificados ${esc(t.dias_justificados ?? 0)} días · sin goce ${esc(t.dias_sin_goce ?? 0)} · injustificados ${esc(t.dias_injustificados ?? 0)}.</p>`;
+    }
+    if (costo?.por_empleado) {
+      renderDataTable(hostEl.querySelector('#costo-lab-table'), {
+        rows: costo.por_empleado,
+        emptyText: 'Sin empleados activos para el período.',
+        columns: [
+          { label: 'Empleado', render: (r) => esc(r.empleado_nombre || '—') },
+          { label: 'Bruto', align: 'right', render: (r) => fmtMoney(r.bruto) },
+          { label: 'Contribuciones', align: 'right', render: (r) => fmtMoney(r.contribuciones_patronales) },
+          { label: 'Prov. SAC', align: 'right', render: (r) => fmtMoney(r.provision_sac) },
+          { label: 'Prov. vacaciones', align: 'right', render: (r) => fmtMoney(r.provision_vacaciones) },
+          { label: 'Costo total', align: 'right', render: (r) => `<strong>${fmtMoney(r.costo_laboral_total)}</strong>` },
+        ],
+      });
+    }
+  };
+  hostEl.querySelector('#costo-lab-aplicar')?.addEventListener('click', dibujar);
+  await dibujar();
+}
