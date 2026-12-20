@@ -2,9 +2,9 @@ import * as nominaSvc from '../services/nominaService.js';
 import * as cctSvc from '../services/cctService.js';
 import * as lsdSvc from '../services/libroSueldosDigitalService.js';
 import { getConfig } from '../../base/services/configService.js';
-import { sendPdf, createRouter, orNotFound } from '../../../routes/http.js';
+import { sendPdf, sendCsv, createRouter, orNotFound } from '../../../routes/http.js';
 import { renderDocument } from '../../../core/print/declarative.js';
-import { specLiquidacion, specRecibos, detalleDesdeSnapshotLiquidacion } from '../print/rrhhDeclarativo.js';
+import { specLiquidacion, specRecibos, detalleDesdeSnapshotLiquidacion, specPapelTrabajoF931 } from '../print/rrhhDeclarativo.js';
 import { defaultFirmaElectronicaService } from '../../proyectos/services/firmaService.js';
 
 function sendTxtAttachment(res, txt, filename) {
@@ -137,6 +137,60 @@ const router = createRouter()
   .put('/api/nomina/recibo-lineas/:id', ({ params, body, user }) => { orNotFound(nominaSvc.updateReciboLinea(Number(params.id), body, user), 'Línea no encontrada'); return { ok: true }; })
   .del('/api/nomina/recibo-lineas/:id', ({ params, user }) => { orNotFound(nominaSvc.deleteReciboLinea(Number(params.id), user), 'Línea no encontrada'); return { ok: true }; })
 
+  .get('/api/nomina/lsd/consolidado', ({ res, query }) => {
+    try {
+      const txt = lsdSvc.exportarPeriodoLsdConsolidadoTxt({ periodo: query.get('periodo') || '' });
+      sendTxtAttachment(res, txt, `ARCA_LSD_Consolidado_${(query.get('periodo') || '').replace(/[^0-9]/g, '')}.txt`);
+    } catch (e) {
+      if (!e.status) e.status = 400;
+      throw e;
+    }
+  })
+  .get('/api/nomina/archivo-bancario', ({ res, query }) => {
+    const params = {
+      liquidacion_id: query.get('liquidacion_id') ? Number(query.get('liquidacion_id')) : null,
+      periodo: query.get('periodo') || null,
+    };
+    try {
+      const resultado = lsdSvc.exportarArchivoBancario(params);
+      if (query.get('formato') === 'json') {
+        return {
+          incluidos_count: resultado.incluidos_count,
+          excluidos: resultado.excluidos,
+          suma_incluida: resultado.suma_incluida,
+          suma_excluidos: resultado.suma_excluidos,
+          suma_total_recibos: resultado.suma_total_recibos,
+          cuadra: resultado.cuadra,
+        };
+      }
+      const sufijo = params.liquidacion_id ? `L${params.liquidacion_id}` : (params.periodo || '').replace(/[^0-9-]/g, '');
+      sendCsv(res, resultado.csv, `archivo_bancario_${sufijo}.csv`);
+      return undefined;
+    } catch (e) {
+      if (!e.status) e.status = 400;
+      throw e;
+    }
+  })
+  .get('/api/nomina/f931/export', ({ res, query }) => {
+    const params = {
+      liquidacion_id: query.get('liquidacion_id') ? Number(query.get('liquidacion_id')) : null,
+      periodo: query.get('periodo') || null,
+    };
+    try {
+      const consolidado = lsdSvc.consolidarPapelTrabajoF931(params);
+      if (query.get('formato') === 'pdf') {
+        const emp = getConfig()?.empresa || {};
+        const spec = specPapelTrabajoF931(consolidado, emp);
+        sendPdf(res, renderDocument(spec, emp), `Papel_Trabajo_F931_${(consolidado.periodo || '').replace(/[^0-9-]/g, '')}.pdf`);
+        return undefined;
+      }
+      sendCsv(res, lsdSvc.exportarF931Csv(consolidado), `Papel_Trabajo_F931_${(consolidado.periodo || '').replace(/[^0-9-]/g, '')}.csv`);
+      return undefined;
+    } catch (e) {
+      if (!e.status) e.status = 400;
+      throw e;
+    }
+  })
   .get('/api/nomina/liquidaciones/:id/lsd.txt', ({ res, params }) => {
     sendTxtAttachment(res, lsdSvc.exportarLiquidacionLsdTxt(Number(params.id)), `ARCA_LSD_Liq_${params.id}.txt`);
   })

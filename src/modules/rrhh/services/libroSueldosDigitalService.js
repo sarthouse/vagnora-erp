@@ -4,6 +4,7 @@ import { getEmpresaConfig } from '../../base/services/configService.js';
 import { getLiquidacionById, listConceptos } from './nominaService.js';
 
 const empresaRepo = new BaseRepository({ model: MODELS.empresa_config });
+const liquidacionRepoLsd = new BaseRepository({ model: MODELS.liquidaciones_sueldos });
 const licenciaRepoLsd = new BaseRepository({ model: MODELS.empleado_licencias });
 
 function padLeftZero(val, len) {
@@ -238,6 +239,221 @@ export function getPapelTrabajoF931(liquidacionId) {
     total_f931_arca: totalF931Arca,
     total_sindicato: aportes.sindicato,
   };
+}
+
+function normalizarPeriodoInput(periodo) {
+  const digitos = String(periodo || '').replace(/\D+/g, '').slice(0, 6);
+  const mes = Number(digitos.slice(4, 6));
+  if (digitos.length !== 6 || !(mes >= 1 && mes <= 12)) {
+    const err = new Error('Indicá el período en formato YYYY-MM.');
+    err.status = 400;
+    throw err;
+  }
+  return { periodoAAAAMM: digitos, periodoTexto: `${digitos.slice(0, 4)}-${digitos.slice(4, 6)}` };
+}
+
+function liquidacionesDelPeriodo(periodo, { soloConfirmadas = true } = {}) {
+  const { periodoTexto } = normalizarPeriodoInput(periodo);
+  const qb = liquidacionRepoLsd.query().where('periodo', periodoTexto).orderBy('id', 'ASC');
+  if (soloConfirmadas) qb.where('estado', 'Confirmada');
+  return qb.all();
+}
+
+function error404(mensaje) {
+  const err = new Error(mensaje);
+  err.status = 404;
+  return err;
+}
+
+/**
+ * LSD consolidado del período (§11 Fase 1): unifica los registros 02/03/04
+ * de todas las liquidaciones confirmadas del período bajo una única
+ * cabecera 01, reutilizando el generador por liquidación.
+ */
+export function exportarPeriodoLsdConsolidadoTxt({ periodo } = {}) {
+  const { periodoAAAAMM, periodoTexto } = normalizarPeriodoInput(periodo);
+  const liquidaciones = liquidacionesDelPeriodo(periodoTexto);
+  if (!liquidaciones.length) {
+    throw error404(`No hay liquidaciones confirmadas en el período ${periodoTexto}.`);
+  }
+  const emp = getEmpresaConfig() || {};
+  const cuitEmpleador = padLeftZero(emp.cuit || '00000000000', 11);
+
+  const cuerpo = [];
+  let totalRecibos = 0;
+  for (const liq of liquidaciones) {
+    const det = getLiquidacionById(liq.id);
+    totalRecibos += (det?.recibos || []).length;
+    const lineas = String(exportarLiquidacionLsdTxt(liq.id)).split('\r\n');
+    for (const linea of lineas) {
+      if (linea && !linea.startsWith('01')) cuerpo.push(linea);
+    }
+  }
+
+  const cabecera = [
+    '01',
+    cuitEmpleador,
+    'SJ',
+    periodoAAAAMM,
+    'M',
+    padLeftZero(0, 5),
+    '30',
+    padLeftZero(totalRecibos, 6),
+  ].join('');
+  return [cabecera, ...cuerpo].join('\r\n');
+}
+
+function nombreEmpleadoRecibo(r) {
+  return r.nombre_completo
+    || [r.empleado_apellido || r.apellido || '', r.empleado_nombre || r.nombre || ''].filter(Boolean).join(', ')
+    || '';
+}
+
+function escaparCsv(valor) {
+  const texto = String(valor ?? '').replace(/;/g, ',').replace(/["\r\n]+/g, ' ');
+  return /[";]/.test(texto) ? `"${texto.replace(/"/g, '""')}"` : texto;
+}
+
+/**
+ * Archivo bancario genérico (§11 Fase 1): CSV por punto y coma con los
+ * recibos de neto > 0 y CBU válido de 22 dígitos. Los recibos sin CBU
+ * válido se reportan como excluidos (nunca se silencian) y la suma de
+ * incluidos + excluidos + no positivos cuadra contra el neto total.
+ */
+export function exportarArchivoBancario({ liquidacion_id = null, periodo = null } = {}) {
+  let liquidaciones;
+  if (liquidacion_id) {
+    const det = getLiquidacionById(Number(liquidacion_id));
+    if (!det) throw error404('Liquidación no encontrada');
+    if (det.liquidacion?.estado === 'Anulada') throw error404('La liquidación está anulada.');
+    liquidaciones = [det.liquidacion];
+  } else {
+    liquidaciones = liquidacionesDelPeriodo(periodo);
+    if (!liquidaciones.length) {
+      const { periodoTexto } = normalizarPeriodoInput(periodo);
+      throw error404(`No hay liquidaciones confirmadas en el período ${periodoTexto}.`);
+    }
+  }
+
+  const round2 = (v) => Number((Number(v) || 0).toFixed(2));
+  const filas = [];
+  const excluidos = [];
+  let sumaIncluida = 0;
+  let sumaExcluidos = 0;
+  let sumaNoPositivos = 0;
+  let sumaTotalRecibos = 0;
+
+  for (const liq of liquidaciones) {
+    const det = getLiquidacionById(liq.id);
+    for (const r of det?.recibos || []) {
+      const neto = round2(r.neto_a_pagar ?? r.total_neto ?? r.neto ?? 0);
+      sumaTotalRecibos = round2(sumaTotalRecibos + neto);
+      const nombre = nombreEmpleadoRecibo(r);
+      if (!(neto > 0)) {
+        sumaNoPositivos = round2(sumaNoPositivos + neto);
+        continue;
+      }
+      const cbu = String(r.cbu || '').replace(/\D+/g, '');
+      if (cbu.length !== 22) {
+        excluidos.push({
+          recibo_id: r.id,
+          empleado: nombre,
+          importe_neto: neto,
+          motivo: cbu ? 'CBU invalido (debe tener 22 digitos)' : 'Sin CBU cargado',
+        });
+        sumaExcluidos = round2(sumaExcluidos + neto);
+        continue;
+      }
+      filas.push([
+        cbu,
+        String(r.cuil || '').replace(/\D+/g, ''),
+        escaparCsv(nombre),
+        neto.toFixed(2),
+        escaparCsv(`${liq.periodo || ''}/L${liq.id}-R${r.id}`),
+      ].join(';'));
+      sumaIncluida = round2(sumaIncluida + neto);
+    }
+  }
+
+  const csv = '\uFEFF' + ['cbu;cuil;empleado;importe_neto;referencia', ...filas].join('\r\n');
+  const cuadra = Math.abs(round2(sumaIncluida + sumaExcluidos + sumaNoPositivos) - sumaTotalRecibos) < 0.01;
+  return {
+    csv,
+    incluidos_count: filas.length,
+    suma_incluida: sumaIncluida,
+    excluidos,
+    suma_excluidos: sumaExcluidos,
+    suma_total_recibos: sumaTotalRecibos,
+    cuadra,
+  };
+}
+
+/** Consolida el papel de trabajo F.931 de una liquidacion o de todo un periodo. */
+export function consolidarPapelTrabajoF931({ liquidacion_id = null, periodo = null } = {}) {
+  let liquidaciones;
+  if (liquidacion_id) {
+    liquidaciones = [getPapelTrabajoF931(Number(liquidacion_id))];
+  } else {
+    const liqs = liquidacionesDelPeriodo(periodo);
+    if (!liqs.length) {
+      const { periodoTexto } = normalizarPeriodoInput(periodo);
+      throw error404(`No hay liquidaciones confirmadas en el período ${periodoTexto}.`);
+    }
+    liquidaciones = liqs.map((liq) => getPapelTrabajoF931(liq.id));
+  }
+
+  const round2 = (v) => Number((Number(v) || 0).toFixed(2));
+  const suma = (fn) => round2(liquidaciones.reduce((a, p) => a + Number(fn(p) || 0), 0));
+  return {
+    periodo: liquidacion_id ? (liquidaciones[0]?.periodo || '') : normalizarPeriodoInput(periodo).periodoTexto,
+    liquidacion_ids: liquidaciones.map((p) => p.liquidacion_id),
+    cantidad_empleados: liquidaciones.reduce((a, p) => a + Number(p.cantidad_empleados || 0), 0),
+    total_remunerativo: suma((p) => p.total_remunerativo),
+    total_no_remunerativo: suma((p) => p.total_no_remunerativo),
+    bases_totales: Object.fromEntries(
+      Object.keys(liquidaciones[0]?.bases_totales || {}).map((k) => [k, suma((p) => p.bases_totales?.[k])]),
+    ),
+    aportes_trabajador: Object.fromEntries(
+      Object.keys(liquidaciones[0]?.aportes_trabajador || {}).map((k) => [k, suma((p) => p.aportes_trabajador?.[k])]),
+    ),
+    contribuciones_empleador: Object.fromEntries(
+      Object.keys(liquidaciones[0]?.contribuciones_empleador || {}).map((k) => [k, suma((p) => p.contribuciones_empleador?.[k])]),
+    ),
+    total_sindicato: suma((p) => p.total_sindicato),
+    total_f931_arca: suma((p) => p.total_f931_arca),
+  };
+}
+
+export function exportarF931Csv(consolidado) {
+  const filas = [
+    ['seccion', 'concepto', 'monto'],
+    ['Periodo', consolidado.periodo || '', ''],
+    ['Liquidaciones', (consolidado.liquidacion_ids || []).join(' '), ''],
+    ['Empleados', String(consolidado.cantidad_empleados || 0), ''],
+    ['Remunerativo total', '', Number(consolidado.total_remunerativo || 0).toFixed(2)],
+    ['No remunerativo total', '', Number(consolidado.total_no_remunerativo || 0).toFixed(2)],
+  ];
+  for (let i = 1; i <= 9; i++) {
+    filas.push([`Base ${i}`, `Base imponible ${i}`, Number(consolidado.bases_totales?.[`base_${i}`] || 0).toFixed(2)]);
+  }
+  const aportes = consolidado.aportes_trabajador || {};
+  filas.push(
+    ['Aportes del trabajador', 'Jubilacion SIPA', Number(aportes.jubilacion_sipa || 0).toFixed(2)],
+    ['Aportes del trabajador', 'INSSJP / PAMI', Number(aportes.inssjp_pami || 0).toFixed(2)],
+    ['Aportes del trabajador', 'Obra social', Number(aportes.obra_social || 0).toFixed(2)],
+    ['Aportes del trabajador', 'Sindicato', Number(aportes.sindicato || 0).toFixed(2)],
+    ['Aportes del trabajador', 'Otros aportes', Number(aportes.otros || 0).toFixed(2)],
+    ['Aportes del trabajador', 'Total aportes', Number(aportes.total_aportes || 0).toFixed(2)],
+  );
+  const contribuciones = consolidado.contribuciones_empleador || {};
+  filas.push(
+    ['Contribuciones empleador', 'SIPA / INSSJP / FNE', Number(contribuciones.sipa_inssjp_fne || 0).toFixed(2)],
+    ['Contribuciones empleador', 'Obra social', Number(contribuciones.obra_social || 0).toFixed(2)],
+    ['Contribuciones empleador', 'ART / LRT / SCVO', Number(contribuciones.art_lrt_scvo || 0).toFixed(2)],
+    ['Contribuciones empleador', 'Total contribuciones', Number(contribuciones.total_contribuciones || 0).toFixed(2)],
+  );
+  filas.push(['TOTAL F.931 ARCA', '', Number(consolidado.total_f931_arca || 0).toFixed(2)]);
+  return '\uFEFF' + filas.map((f) => f.map(escaparCsv).join(';')).join('\r\n');
 }
 
 export class LibroSueldosDigitalService {

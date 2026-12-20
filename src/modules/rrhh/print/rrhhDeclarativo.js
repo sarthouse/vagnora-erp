@@ -265,3 +265,76 @@ export function specRecibos(detalle = {}, emp = {}, { reciboId = null, params = 
     anulado: String(detalle.estadoActual || liq.estado || '') === 'Anulada',
   };
 }
+
+
+export function specPapelTrabajoF931(consolidado = {}, emp = {}) {
+  const filas = [
+    { concepto: 'Base imponible 1', monto: Number(consolidado.bases_totales?.base_1 || 0) },
+    { concepto: 'Base imponible 2', monto: Number(consolidado.bases_totales?.base_2 || 0) },
+    { concepto: 'Base imponible 3', monto: Number(consolidado.bases_totales?.base_3 || 0) },
+    { concepto: 'Base imponible 4', monto: Number(consolidado.bases_totales?.base_4 || 0) },
+    { concepto: 'Base imponible 5', monto: Number(consolidado.bases_totales?.base_5 || 0) },
+    { concepto: 'Base imponible 6', monto: Number(consolidado.bases_totales?.base_6 || 0) },
+    { concepto: 'Base imponible 7', monto: Number(consolidado.bases_totales?.base_7 || 0) },
+    { concepto: 'Base imponible 8', monto: Number(consolidado.bases_totales?.base_8 || 0) },
+    { concepto: 'Base imponible 9', monto: Number(consolidado.bases_totales?.base_9 || 0) },
+  ];
+  const aportes = consolidado.aportes_trabajador || {};
+  const contribuciones = consolidado.contribuciones_empleador || {};
+  return {
+    formato: 'A4',
+    encabezado: { tipo: 'empresa', titulo: 'PAPEL DE TRABAJO F.931' },
+    contraparte: null,
+    bloques: [
+      {
+        tipo: 'seccion',
+        titulo: 'Período',
+        lineas: [
+          { label: 'Período', valor: consolidado.periodo || '-' },
+          { label: 'Liquidaciones', valor: String((consolidado.liquidacion_ids || []).length) },
+          { label: 'Empleados', valor: String(consolidado.cantidad_empleados || 0) },
+          { label: 'Total remunerativo', valor: Number(consolidado.total_remunerativo || 0) },
+          { label: 'Total no remunerativo', valor: Number(consolidado.total_no_remunerativo || 0) },
+        ],
+      },
+      {
+        tipo: 'tabla',
+        titulo: 'Bases imponibles',
+        columnas: [
+          { clave: 'concepto', label: 'Concepto', ancho: 70 },
+          { clave: 'monto', label: 'Monto', ancho: 40, align: 'right', formato: 'money' },
+        ],
+        filas,
+      },
+      {
+        tipo: 'seccion',
+        titulo: 'Aportes del trabajador',
+        lineas: [
+          { label: 'Jubilación SIPA', valor: Number(aportes.jubilacion_sipa || 0) },
+          { label: 'INSSJP / PAMI', valor: Number(aportes.inssjp_pami || 0) },
+          { label: 'Obra social', valor: Number(aportes.obra_social || 0) },
+          { label: 'Sindicato', valor: Number(aportes.sindicato || 0) },
+          { label: 'Otros aportes', valor: Number(aportes.otros || 0) },
+          { label: 'Total aportes', valor: Number(aportes.total_aportes || 0) },
+        ],
+      },
+      {
+        tipo: 'seccion',
+        titulo: 'Contribuciones del empleador',
+        lineas: [
+          { label: 'SIPA / INSSJP / FNE', valor: Number(contribuciones.sipa_inssjp_fne || 0) },
+          { label: 'Obra social', valor: Number(contribuciones.obra_social || 0) },
+          { label: 'ART / LRT / SCVO', valor: Number(contribuciones.art_lrt_scvo || 0) },
+          { label: 'Total contribuciones', valor: Number(contribuciones.total_contribuciones || 0) },
+        ],
+      },
+      {
+        tipo: 'totales',
+        lineas: [],
+        total: { label: 'TOTAL F.931 ARCA:', monto: Number(consolidado.total_f931_arca || 0) },
+      },
+    ],
+    codigoBarras: null,
+    anulado: false,
+  };
+}

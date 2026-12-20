@@ -178,6 +178,22 @@ export async function renderLiquidacionDetalleView(params = {}) {
     const actions = [
       ...(liq.estado === ESTADOS_NOMINA.CONFIRMADA ? [{ label: 'Firmar recibos', onClick: () => openFirmaModal({ entidadTipo: 'liquidacion_recibo', entidadId: liq.id, titulo: `Liquidación ${liq.periodo || liq.id}` }) }] : []),
       { label: 'TXT LSD (ARCA)', onClick: () => window.open(`/api/nomina/liquidaciones/${liq.id}/lsd.txt`, '_blank') },
+      { label: 'LSD consolidado del período', onClick: () => window.open(`/api/nomina/lsd/consolidado?periodo=${encodeURIComponent(liq.periodo || '')}`, '_blank') },
+      {
+        label: 'Archivo bancario (CSV)',
+        onClick: async () => {
+          const resumen = await api(`/api/nomina/archivo-bancario?liquidacion_id=${liq.id}&formato=json`).catch(() => null);
+          if (!resumen) { toast('No se pudo preparar el archivo bancario', true); return; }
+          if (resumen.excluidos?.length) {
+            const detalle = resumen.excluidos.map((e) => `${e.empleado}: ${e.motivo}`).join(' · ');
+            const continua = await showConfirmModal(`Hay ${resumen.excluidos.length} recibo(s) sin CBU válido y quedarán fuera del archivo: ${detalle}. ¿Descargar el archivo con los demás?`);
+            if (!continua) return;
+          }
+          window.open(`/api/nomina/archivo-bancario?liquidacion_id=${liq.id}`, '_blank');
+        },
+      },
+      { label: 'Exportar F.931 (CSV)', onClick: () => window.open(`/api/nomina/f931/export?liquidacion_id=${liq.id}&formato=csv`, '_blank') },
+      { label: 'Exportar F.931 (PDF)', onClick: () => window.open(`/api/nomina/f931/export?liquidacion_id=${liq.id}&formato=pdf`, '_blank') },
       { label: 'Ver Recibos PDF', onClick: () => openPdfFromGetEndpoint(`/api/print/recibo/${liq.id}/pdf`) },
       { label: 'Descargar Recibos PDF', onClick: () => openPdfFromGetEndpoint(`/api/print/recibo/${liq.id}/pdf`) },
     ];
