@@ -48,7 +48,10 @@ function asegurarSubcuentaParaCuenta(nombre, tipo) {
   const padre = defaultAsientoService.resolvePlanCuenta(CODIGO_PADRE_POR_TIPO_CUENTA[tipo] || '1.1.02');
   if (!padre) return null;
   const existente = planCuentaRepo.query().where('padre_id', padre.id).where('nombre', nombre).get();
-  if (existente && Number(existente.activo) !== 0) return existente;
+  if (existente && Number(existente.activo) !== 0) {
+    if (Number(padre.imputable) !== 0) planCuentaRepo.update(padre.id, { imputable: 0 });
+    return existente;
+  }
   const hijos = planCuentaRepo.query().where('padre_id', padre.id).all();
   let maxN = 0;
   for (const h of hijos) {
@@ -65,6 +68,7 @@ function asegurarSubcuentaParaCuenta(nombre, tipo) {
     padre_id: padre.id,
     activo: 1,
   });
+  if (Number(padre.imputable) !== 0) planCuentaRepo.update(padre.id, { imputable: 0 });
   return planCuentaRepo.findById(id);
 }
 

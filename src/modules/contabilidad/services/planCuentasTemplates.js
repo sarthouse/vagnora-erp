@@ -109,18 +109,58 @@ export function listPlanCuentasTemplates() {
   }));
 }
 
+const NOMBRES_GRUPO_PLAN = {
+  1: 'Activo', 2: 'Pasivo', 3: 'Patrimonio', 4: 'Ingresos', 5: 'Egresos',
+  '1.1': 'Activo Corriente', '1.2': 'Activo No Corriente',
+  '2.1': 'Pasivo Corriente', '2.2': 'Pasivo No Corriente',
+  '3.1': 'Patrimonio Neto', '3.2': 'Resultados',
+  '4.1': 'Ingresos Operativos', '4.2': 'Otros Ingresos',
+  '5.1': 'Costos', '5.2': 'Gastos Operativos',
+};
+
+// Grupos totalizadores derivados de los prefijos de codigo de las hojas
+// (1.1.01 -> 1 y 1.1): imputable 0, tipo heredado del primer hijo y
+// naturaleza canonica por tipo. Los codigos hoja no cambian.
+function gruposDesdeHojas(cuentas) {
+  const grupos = new Map();
+  for (const c of cuentas) {
+    const seg = String(c.codigo).split('.');
+    for (let n = 1; n < seg.length; n++) {
+      const gc = seg.slice(0, n).join('.');
+      if (!grupos.has(gc)) {
+        const tipo = c.tipo;
+        grupos.set(gc, {
+          codigo: gc,
+          nombre: NOMBRES_GRUPO_PLAN[gc] || `Grupo ${gc}`,
+          tipo,
+          naturaleza: (tipo === TIPOS_PLAN_CUENTA.ACTIVO || tipo === TIPOS_PLAN_CUENTA.EGRESO)
+            ? NATURALEZAS_CUENTA.DEUDORA : NATURALEZAS_CUENTA.ACREEDORA,
+          imputable: 0,
+        });
+      }
+    }
+  }
+  return [...grupos.values()];
+}
+
+function codigoPadreDe(codigo) {
+  const seg = String(codigo).split('.');
+  return seg.length > 1 ? seg.slice(0, -1).join('.') : null;
+}
+
 export function applyPlanCuentasTemplate(db, templateId) {
   const tpl = PLAN_CUENTAS_TEMPLATES[templateId];
   if (!tpl) throw new Error('Plantilla de plan de cuentas no encontrada');
 
   const planCuentaRepo = new BaseRepository({ model: MODELS.plan_cuentas, db });
-  const tplCodes = new Set(tpl.cuentas.map(c => c.codigo));
+  const todas = [...gruposDesdeHojas(tpl.cuentas), ...tpl.cuentas];
+  const tplCodes = new Set(todas.map(c => c.codigo));
   let creadas = 0;
   let actualizadas = 0;
   let desactivadas = 0;
 
   return planCuentaRepo.transaction(() => {
-    for (const c of tpl.cuentas) {
+    for (const c of todas) {
       const ex = planCuentaRepo.query().select('id').where('codigo', c.codigo).get();
       if (ex) {
         planCuentaRepo.update(ex.id, {
@@ -142,6 +182,17 @@ export function applyPlanCuentasTemplate(db, templateId) {
         });
         creadas += 1;
       }
+    }
+
+    // Jerarquia por prefijo de codigo: padre_id para grupos y hojas.
+    const idPorCodigo = new Map(
+      planCuentaRepo.query().select('id', 'codigo').all().map(r => [r.codigo, r.id]),
+    );
+    for (const c of todas) {
+      const pc = codigoPadreDe(c.codigo);
+      const padreId = pc ? (idPorCodigo.get(pc) || null) : null;
+      const id = idPorCodigo.get(c.codigo);
+      if (id) planCuentaRepo.update(id, { padre_id: padreId });
     }
 
     // Desactivar cuentas que no pertenecen a la plantilla (sin borrar para no romper asientos históricos)

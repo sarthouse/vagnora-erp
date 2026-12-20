@@ -798,6 +798,111 @@ export function verificarConsolidacionSecuencias(db) {
   return desvios;
 }
 
+
+/**
+ * Normaliza cuentas totalizadoras: toda cuenta con hijas activas pasa a
+ * imputable 0 y deja de recibir asientos. Si la cuenta padre tenia lineas
+ * directas (o referencias desde configuracion), se crea o reutiliza una
+ * hoja espejo bajo ella y se le mudan las lineas y referencias. Las tablas
+ * y columnas a remapear se descubren por esquema (plan_cuenta_id,
+ * cuenta_contable_id y cta_*_id de empresa_config) con identificadores
+ * validados. Idempotente: en la segunda corrida la padre ya es 0 y no
+ * tiene lineas directas. Devuelve la cantidad de cuentas normalizadas.
+ */
+export function normalizarCuentasTotalizadoras(db) {
+  const hasTable = (name) =>
+    db.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name = ?").get(name);
+  if (!hasTable('plan_cuentas')) return 0;
+  const colsPlan = new Set(db.prepare('PRAGMA table_info(plan_cuentas)').all().map(c => c.name));
+  if (!colsPlan.has('padre_id') || !colsPlan.has('imputable')) return 0;
+
+  const identOk = (x) => /^[A-Za-z_][A-Za-z0-9_]*$/.test(x);
+  const paresRemap = [];
+  const tablas = db.prepare("SELECT name FROM sqlite_master WHERE type = 'table'").all().map(r => r.name);
+  for (const tabla of tablas) {
+    if (tabla === 'plan_cuentas' || tabla === 'sqlite_sequence' || !identOk(tabla)) continue;
+    const cols = db.prepare('PRAGMA table_info(' + tabla + ')').all().map(c => c.name);
+    for (const col of cols) {
+      if (!identOk(col)) continue;
+      if (col === 'plan_cuenta_id' || col === 'cuenta_contable_id'
+        || (tabla === 'empresa_config' && col.startsWith('cta_') && col.endsWith('_id'))) {
+        paresRemap.push({ tabla, col });
+      }
+    }
+  }
+
+  const cuentas = db.prepare('SELECT * FROM plan_cuentas').all();
+  const hijosPorPadre = new Map();
+  for (const c of cuentas) {
+    if (c.padre_id) {
+      const clave = Number(c.padre_id);
+      if (!hijosPorPadre.has(clave)) hijosPorPadre.set(clave, []);
+      hijosPorPadre.get(clave).push(c);
+    }
+  }
+
+  const hayLineas = hasTable('asiento_lineas')
+    ? db.prepare('SELECT 1 FROM asiento_lineas WHERE plan_cuenta_id = ? LIMIT 1')
+    : null;
+  const updPlan = (sql) => db.prepare(sql);
+
+  let normalizadas = 0;
+  db.exec('BEGIN');
+  try {
+    for (const padre of cuentas) {
+      const hijos = (hijosPorPadre.get(Number(padre.id)) || [])
+        .filter(h => Number(h.activo) !== 0);
+      if (!hijos.length) continue;
+
+      const conLineas = hayLineas ? Boolean(hayLineas.get(padre.id)) : false;
+      const refs = paresRemap.filter(({ tabla, col }) => {
+        try {
+          return Boolean(db.prepare('SELECT 1 FROM ' + tabla + ' WHERE ' + col + ' = ? LIMIT 1').get(padre.id));
+        } catch { return false; }
+      });
+
+      if (conLineas || refs.length) {
+        // Destino: hijo con el mismo nombre (hoja propia ya existente) o espejo nuevo.
+        let destino = hijos.find(h =>
+          String(h.nombre || '').trim().toLowerCase() === String(padre.nombre || '').trim().toLowerCase()
+          && Number(h.imputable) !== 0) || null;
+        if (!destino) {
+          let maxN = 0;
+          for (const h of hijos) {
+            const m = /\.(\d+)$/.exec(String(h.codigo || ''));
+            if (m) maxN = Math.max(maxN, Number(m[1]));
+          }
+          const codigoEspejo = `${padre.codigo}.${String(maxN + 1).padStart(2, '0')}`;
+          const colsIns = ['codigo', 'nombre', 'tipo', 'naturaleza', 'imputable', 'padre_id', 'activo'];
+          const valsIns = [codigoEspejo, padre.nombre, padre.tipo, padre.naturaleza, 1, padre.id, 1];
+          if (colsPlan.has('empresa_id')) { colsIns.push('empresa_id'); valsIns.push(padre.empresa_id ?? null); }
+          if (colsPlan.has('created_at')) { colsIns.push('created_at'); valsIns.push(new Date().toISOString()); }
+          const sqlIns = 'INSERT INTO plan_cuentas ('
+            + colsIns.join(', ') + ') VALUES (' + colsIns.map(() => '?').join(', ') + ')';
+          const info = db.prepare(sqlIns).run(...valsIns);
+          destino = db.prepare('SELECT * FROM plan_cuentas WHERE id = ?').get(info.lastInsertRowid);
+        }
+        if (destino && Number(destino.id) !== Number(padre.id)) {
+          for (const { tabla, col } of paresRemap) {
+            db.prepare('UPDATE ' + tabla + ' SET ' + col + ' = ? WHERE ' + col + ' = ?')
+              .run(destino.id, padre.id);
+          }
+        }
+      }
+
+      if (Number(padre.imputable) !== 0) {
+        updPlan('UPDATE plan_cuentas SET imputable = 0 WHERE id = ?').run(padre.id);
+      }
+      normalizadas++;
+    }
+    db.exec('COMMIT');
+  } catch (err) {
+    try { db.exec('ROLLBACK'); } catch { /* ignore */ }
+    throw err;
+  }
+  return normalizadas;
+}
+
 export function runPostSchemaMigrations(db) {
   migrateMultiEmpresaLegacy(db);
   migrateCompositeUniqueTables(db);
@@ -822,6 +927,11 @@ export function runPostSchemaMigrations(db) {
     backfillContactoTesoreriaDesdeComprobante(db);
   } catch (err) {
     console.warn(`[migraciones] backfill contacto tesorería omitido: ${err.message}`);
+  }
+  try {
+    normalizarCuentasTotalizadoras(db);
+  } catch (err) {
+    console.warn(`[migraciones] normalizacion de cuentas totalizadoras omitida: ${err.message}`);
   }
   try {
     consolidarSecuenciasCanonicas(db);

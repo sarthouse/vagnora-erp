@@ -202,6 +202,22 @@ export class AsientoService {
         ? this.planCuentas.findById(Number(l.plan_cuenta_id))
         : (l.plan_cuenta_codigo ? this.resolvePlanCuenta(l.plan_cuenta_codigo) : null);
 
+      if (plan) {
+        if (Number(plan.activo) === 0) {
+          throw new Error(`La cuenta contable ${plan.codigo} ${plan.nombre} está inactiva y no puede recibir asientos`);
+        }
+        if (Number(plan.imputable) === 0) {
+          throw new Error(`La cuenta contable ${plan.codigo} ${plan.nombre} es totalizadora y no recibe asientos directos`);
+        }
+        let tieneHijas = null;
+        try {
+          tieneHijas = this.planCuentas.query().select('id').where('padre_id', plan.id).limit(1).get();
+        } catch { tieneHijas = null; }
+        if (tieneHijas) {
+          throw new Error(`La cuenta contable ${plan.codigo} ${plan.nombre} tiene subcuentas y no recibe asientos directos`);
+        }
+      }
+
       const cuentaNombre = (l.cuenta_contable || (plan ? `${plan.codigo} ${plan.nombre}` : '')).trim();
       if (!cuentaNombre) throw new Error('Cada línea del asiento debe indicar cuenta_contable o plan_cuenta');
 
@@ -349,7 +365,7 @@ export class AsientoService {
     if (desde) q.where('a.fecha', '>=', desde);
     if (hasta) q.where('a.fecha', '<=', hasta);
 
-    return q.groupBy('al.plan_cuenta_id', 'al.cuenta_contable')
+    const filas = q.groupBy('al.plan_cuenta_id', 'al.cuenta_contable')
       .orderBy('codigo', 'ASC')
       .all()
       .map(r => {
@@ -362,6 +378,73 @@ export class AsientoService {
           saldo: round2(debe - haber),
         };
       });
+
+    // Consolidado por arbol: cada cuenta suma sus lineas directas mas las de
+    // todas sus descendientes (totalizadoras incluidas). Los campos directos
+    // (total_debe/total_haber/saldo) no cambian.
+    try {
+      const todas = this.planCuentas.query().select('id', 'padre_id').all();
+      const porId = new Map();
+      for (const f of filas) {
+        if (!f.plan_cuenta_id) continue;
+        const acc = porId.get(Number(f.plan_cuenta_id)) || { total_debe: 0, total_haber: 0 };
+        acc.total_debe = round2(acc.total_debe + f.total_debe);
+        acc.total_haber = round2(acc.total_haber + f.total_haber);
+        porId.set(Number(f.plan_cuenta_id), acc);
+      }
+      const hijosDe = new Map();
+      for (const c of todas) {
+        if (c.padre_id) {
+          if (!hijosDe.has(Number(c.padre_id))) hijosDe.set(Number(c.padre_id), []);
+          hijosDe.get(Number(c.padre_id)).push(Number(c.id));
+        }
+      }
+      const sumarSubarbol = (id, vistos = new Set()) => {
+        if (vistos.has(id)) return { debe: 0, haber: 0 };
+        vistos.add(id);
+        const filaP = porId.get(id);
+        let debe = filaP ? filaP.total_debe : 0;
+        let haber = filaP ? filaP.total_haber : 0;
+        for (const hid of (hijosDe.get(id) || [])) {
+          const sub = sumarSubarbol(hid, vistos);
+          debe = round2(debe + sub.debe);
+          haber = round2(haber + sub.haber);
+        }
+        return { debe, haber };
+      };
+      for (const f of filas) {
+        if (!f.plan_cuenta_id) { f.total_debe_arbol = f.total_debe; f.total_haber_arbol = f.total_haber; f.saldo_arbol = f.saldo; continue; }
+        const sub = sumarSubarbol(Number(f.plan_cuenta_id));
+        f.total_debe_arbol = sub.debe;
+        f.total_haber_arbol = sub.haber;
+        f.saldo_arbol = round2(sub.debe - sub.haber);
+      }
+      // Filas solo-grupo sin movimientos directos: se agregan con su consolidado
+      const idsConFila = new Set(filas.map(f => Number(f.plan_cuenta_id)));
+      for (const c of todas) {
+        if (!hijosDe.has(Number(c.id)) || idsConFila.has(Number(c.id))) continue;
+        const sub = sumarSubarbol(Number(c.id));
+        if (sub.debe === 0 && sub.haber === 0) continue;
+        const plan = this.planCuentas.findById(Number(c.id));
+        if (!plan) continue;
+        filas.push({
+          plan_cuenta_id: plan.id,
+          cuenta_contable: `${plan.codigo} ${plan.nombre}`,
+          codigo: plan.codigo || '',
+          nombre: plan.nombre || '',
+          tipo: plan.tipo || '',
+          total_debe: 0,
+          total_haber: 0,
+          saldo: 0,
+          total_debe_arbol: sub.debe,
+          total_haber_arbol: sub.haber,
+          saldo_arbol: round2(sub.debe - sub.haber),
+        });
+      }
+      filas.sort((a, b) => String(a.codigo).localeCompare(String(b.codigo)));
+    } catch { /* arbol no disponible en bases minimas: quedan los directos */ }
+
+    return filas;
   }
 
   getLibroMayor({ plan_cuenta_id, desde, hasta } = {}) {

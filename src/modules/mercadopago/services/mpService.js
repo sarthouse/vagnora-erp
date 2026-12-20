@@ -1611,7 +1611,10 @@ export class MercadoPagoService {
     if (!padre) return null;
     const nombre = String(cfg?.nombre_cuenta || '').trim() || (cfg?.id ? `Cuenta MP #${cfg.id}` : 'Cuenta MP');
     const existente = this.mpPlanCuentaRepo.query().where('padre_id', padre.id).where('nombre', nombre).get();
-    if (existente && Number(existente.activo) !== 0) return existente;
+    if (existente && Number(existente.activo) !== 0) {
+      if (Number(padre.imputable) !== 0) this.mpPlanCuentaRepo.update(padre.id, { imputable: 0 });
+      return existente;
+    }
     const hijos = this.mpPlanCuentaRepo.query().where('padre_id', padre.id).all();
     let maxN = 0;
     for (const h of hijos) {
@@ -1630,16 +1633,11 @@ export class MercadoPagoService {
     const saldoPadre = this._saldoPlanCuenta(padre.codigo);
     const totalCuentasMp = this.mpConfigRepo.query().where('activo', 1).count();
     if (subcuenta && saldoPadre > 0.05 && totalCuentasMp === 1) {
-      defaultAsientoService.createAsiento({
-        fecha: new Date().toISOString().slice(0, 10),
-        tipo_origen: 'manual',
-        concepto: `Reclasificación transitoria de comisiones Mercado Pago a ${nombre}`,
-        lineas: [
-          { plan_cuenta_id: subcuenta.id, cuenta_contable: `${subcuenta.codigo} ${subcuenta.nombre}`, debe: saldoPadre, haber: 0 },
-          { plan_cuenta_id: padre.id, cuenta_contable: `${padre.codigo} ${padre.nombre}`, debe: 0, haber: saldoPadre },
-        ],
-      });
+      // La padre queda totalizadora: su saldo historico pasa a la subcuenta
+      // moviendo las lineas directas, sin asiento nuevo contra la padre.
+      defaultAsientoService.lineas.query().where('plan_cuenta_id', padre.id).update({ plan_cuenta_id: subcuenta.id });
     }
+    if (Number(padre.imputable) !== 0) this.mpPlanCuentaRepo.update(padre.id, { imputable: 0 });
     return subcuenta;
   }
 

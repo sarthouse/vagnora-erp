@@ -497,7 +497,7 @@ test('Cartera de Cheques (Fase 1) y validación Caja Efectivo', async (t) => {
         concepto: 'Prueba cierre mensual',
         lineas: [
           { plan_cuenta_codigo: '5.1.01', cuenta_contable: '5.1.01 Compras y Costo de Mercadería', debe: 100, haber: 0, centro_costo: centro },
-          { plan_cuenta_codigo: '1.1.02', cuenta_contable: '1.1.02 Bancos Cuenta Corriente', debe: 0, haber: 100 },
+          { plan_cuenta_codigo: '1.1.03', cuenta_contable: '1.1.03 Deudores por Ventas', debe: 0, haber: 100 },
         ],
       });
       assert.throws(() => asientoNov('Taller A'), /período 2026-11 está cerrado/);
