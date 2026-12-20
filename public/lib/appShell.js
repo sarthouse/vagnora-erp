@@ -1,4 +1,5 @@
-import { esc, setDecimalesConfig } from './format.js';
+import { esc, fmtMoney, setDecimalesConfig } from './format.js';
+import { tiposPermitidos, mapearGrupoResultados, ordenarItemsPaleta } from './cmdPaletteSearch.js';
 import { openShortcutsHelpModal } from './shortcuts.js';
 import { toast, api } from './api.js';
 import { defaultFrontendRegistry } from './moduleRegistry.js';
@@ -737,8 +738,10 @@ function initCommandPalette() {
 
   let activeIdx = 0;
   let currentItems = [];
-  let productItems = [];
-  let productTimer = null;
+  let objectItems = [];
+  let objectTimer = null;
+  let buscandoObjetos = false;
+  let paletteSeq = 0;
 
   const getRoutes = () => {
     const links = Array.from(document.querySelectorAll('#main-nav a.tab[data-link]'));
@@ -776,10 +779,10 @@ function initCommandPalette() {
       ? routes.filter(r => r.label.toLowerCase().includes(q) || r.group.toLowerCase().includes(q) || r.href.toLowerCase().includes(q))
       : routes;
     // Match exacto por código/SKU (escaneo): primero y seleccionado con Enter
-    const exactProducts = productItems.filter(p => p.exact);
-    currentItems = exactProducts.length
-      ? [...exactProducts, ...routeMatches, ...productItems.filter(p => !p.exact)]
-      : [...routeMatches, ...productItems];
+    const exactObjects = objectItems.filter(p => p.exact);
+    currentItems = exactObjects.length
+      ? [...exactObjects, ...routeMatches, ...objectItems.filter(p => !p.exact)]
+      : [...routeMatches, ...objectItems];
     if (activeIdx >= currentItems.length) activeIdx = 0;
 
     if (!currentItems.length) {
@@ -789,10 +792,10 @@ function initCommandPalette() {
 
     list.innerHTML = currentItems.map((r, i) => `
       <button type="button" class="cmd-palette-item ${i === activeIdx ? 'is-active' : ''}" data-cmd-idx="${i}">
-        <span>${esc(r.label)}</span>
+        <span>${esc(r.label)}${r.subtitle ? ` <span class="muted text-sm">${esc(r.subtitle)}</span>` : ''}</span>
         <span class="cmd-palette-group">${esc(r.group)}</span>
       </button>
-    `).join('');
+    `).join('') + (buscandoObjetos && q.length >= 2 ? '<div class="muted text-sm">Buscando…</div>' : '');
 
     list.querySelectorAll('[data-cmd-idx]').forEach(btn => {
       btn.addEventListener('click', () => {
@@ -811,13 +814,17 @@ function initCommandPalette() {
     if (!window.__currentUser) return;
     backdrop.hidden = false;
     input.value = '';
-    productItems = [];
+    objectItems = [];
+    buscandoObjetos = false;
+    paletteSeq += 1;
     activeIdx = 0;
     renderList();
     setTimeout(() => input.focus(), 10);
   };
 
   const closePalette = () => {
+    buscandoObjetos = false;
+    paletteSeq += 1;
     backdrop.hidden = true;
   };
 
@@ -828,29 +835,32 @@ function initCommandPalette() {
     if (e.target === backdrop) closePalette();
   });
 
-  const fetchProductsForPalette = async (rawQuery) => {
-    const res = await api(`/api/productos?search=${encodeURIComponent(rawQuery)}&pageSize=6`).catch(() => null);
-    const items = Array.isArray(res) ? res : (res?.items || []);
-    const q = rawQuery.toLowerCase();
-    const score = (p) => (String(p.codigo_barras || '').toLowerCase() === q ? 0 : (String(p.sku || '').toLowerCase() === q ? 1 : 2));
-    items.sort((a, b) => score(a) - score(b));
-    productItems = items.slice(0, 6).map(p => ({
-      label: `${p.nombre || 'Producto'}${p.codigo_barras ? ` — ${p.codigo_barras}` : (p.sku ? ` — ${p.sku}` : '')}`,
-      href: `/plantillas/${p.plantilla_id}`,
-      group: 'Productos',
-      el: null,
-      exact: score(p) < 2,
+  const fetchObjectsForPalette = async (rawQuery) => {
+    const seq = paletteSeq;
+    const definiciones = tiposPermitidos(window.__hasPerm);
+    if (!definiciones.length) { buscandoObjetos = false; return; }
+    buscandoObjetos = true;
+    renderList();
+    const resultados = await Promise.allSettled(definiciones.map(async (def) => {
+      const res = await api(def.url(rawQuery));
+      return mapearGrupoResultados(def, res, { q: rawQuery, fmtTotal: (n) => (n === undefined || n === null || n === '' ? '' : fmtMoney(n)) });
     }));
+    if (seq !== paletteSeq) return;
+    buscandoObjetos = false;
+    objectItems = ordenarItemsPaleta(resultados.filter(r => r.status === 'fulfilled').flatMap(r => r.value));
     if (input.value.trim() === rawQuery) renderList();
   };
 
   input.addEventListener('input', () => {
     activeIdx = 0;
+    paletteSeq += 1;
     renderList();
     const rawQuery = input.value.trim();
-    clearTimeout(productTimer);
-    if (rawQuery.length < 2) { productItems = []; renderList(); return; }
-    productTimer = setTimeout(() => { fetchProductsForPalette(rawQuery); }, 180);
+    clearTimeout(objectTimer);
+    if (rawQuery.length < 2) { objectItems = []; buscandoObjetos = false; renderList(); return; }
+    buscandoObjetos = true;
+    renderList();
+    objectTimer = setTimeout(() => { fetchObjectsForPalette(rawQuery); }, 250);
   });
 
   input.addEventListener('keydown', (e) => {

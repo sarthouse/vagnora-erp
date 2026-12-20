@@ -69,7 +69,7 @@ const router = createRouter()
     periodo: query.get('periodo') || '',
   }))
 
-  .get('/api/nomina/empleados', ({ query }) => nominaSvc.listEmpleados({ soloActivos: query.get('activos') === '1' }))
+  .get('/api/nomina/empleados', ({ query }) => nominaSvc.listEmpleados({ soloActivos: query.get('activos') === '1', search: query.get('search') || '' }))
   .post('/api/nomina/empleados', ({ body, user }) => ({ id: nominaSvc.createEmpleado(body, user) }))
   .get('/api/nomina/empleados/:id', ({ params }) => orNotFound(nominaSvc.getEmpleadoDetalle(Number(params.id)), 'Empleado no encontrado'))
   .put('/api/nomina/empleados/:id', ({ params, body, user }) => { orNotFound(nominaSvc.updateEmpleado(Number(params.id), body, user), 'Empleado no encontrado'); return { ok: true }; })

@@ -248,7 +248,7 @@ export class NominaService {
 
 // ── Empleados ─────────────────────────────────────────────────────────────────
 
-  listEmpleados({ soloActivos = false } = {}) {
+  listEmpleados({ soloActivos = false, search = '' } = {}) {
   const q = empleadoRepo.query('e')
     .select('e.*', "COALESCE(pc.codigo || ' — ' || pc.nombre, '') as cuenta_nombre")
     .leftJoin('plan_cuentas', 'pc', 'pc.id', 'e.cuenta_sueldos_id')
@@ -256,6 +256,7 @@ export class NominaService {
     .orderBy('e.nombre', 'ASC')
     .orderBy('e.id', 'ASC');
   if (soloActivos) q.where('e.activo', 1);
+  if (search) q.searchWhere(['e.apellido', 'e.nombre', 'e.legajo', 'e.cuil'], search);
   return q.all();
 }
 
