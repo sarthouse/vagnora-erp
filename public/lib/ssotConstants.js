@@ -801,6 +801,35 @@ export const ESTADOS_ANTICIPO = Object.freeze({
   CANCELADO: 'Cancelado',
 });
 
+export const ALGORITMO_SELLO = 'ed25519-sha256-v1';
+
+export const ESTADOS_SELLO = Object.freeze({
+  VIGENTE: 'Vigente',
+  MODIFICADO: 'Modificado',
+  REVOCADO: 'Revocado',
+});
+
+export const ENTIDADES_SELLABLES = Object.freeze({
+  ORDEN_PRODUCCION: 'orden_produccion',
+  OPERACION_STOCK: 'operacion_stock',
+  ORDEN_ETAPA_RECEPCION: 'orden_etapa_recepcion',
+});
+
+export const ESTADOS_HITO_ESCROW = Object.freeze({
+  PENDIENTE: 'Pendiente',
+  DEPOSITADO: 'Depositado',
+  LISTO: 'Listo',
+  LIBERADO: 'Liberado',
+  VENCIDO: 'Vencido',
+  CANCELADO: 'Cancelado',
+});
+
+export const ESTADOS_DECLARACION_TALLER = Object.freeze({
+  PENDIENTE: 'Pendiente',
+  CONFIRMADA: 'Confirmada',
+  RECHAZADA: 'Rechazada',
+});
+
 export const ESTADOS_PLAN_PAGO = Object.freeze({
   ACTIVO: 'Activo',
   CANCELADO: 'Cancelado',

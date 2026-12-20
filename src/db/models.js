@@ -18,6 +18,7 @@ import { PROYECTOS_MODELS } from '../modules/proyectos/models.js';
 import { CASOS_MODELS } from '../modules/casos/models.js';
 import { FLOTAS_MODELS } from '../modules/flotas/models.js';
 import { LEGAL_MODELS } from '../modules/legal/models.js';
+import { EOP_MODELS } from '../modules/eop/models.js';
 
 export const MODELS = {
   ...BASE_MODELS,
@@ -40,6 +41,7 @@ export const MODELS = {
   ...CASOS_MODELS,
   ...FLOTAS_MODELS,
   ...LEGAL_MODELS,
+  ...EOP_MODELS,
 };
 
 const SCOPED_BY_EMPRESA_MODELS = [
@@ -51,7 +53,7 @@ const SCOPED_BY_EMPRESA_MODELS = [
   'liquidaciones_sueldos', 'rrhh_anticipos', 'rrhh_vacantes', 'rrhh_postulantes', 'empleado_comunicaciones', 'empleado_fichajes', 'mensajes_internos', 'stock_rutas', 'stock_ruta_reglas', 'activos_fijos', 'operaciones_stock',
   'movimientos_stock', 'stock_quants', 'stock_seriales', 'venta_linea_seriales', 'vinculos_producto_tienda', 'pedidos', 'ordenes_produccion',
   'presupuestos', 'recetas', 'taller_tarifas', 'canal_costos_config', 'canal_costos_producto_config', 'tareas', 'proyectos', 'proyecto_hitos', 'proyecto_miembros', 'tarea_tiempos', 'proyecto_eventos', 'proyecto_documentos', 'proyecto_hojas', 'proyecto_tableros', 'documento_firmas', 'documento_firma_tokens', 'carpetas', 'documento_clausulas', 'documento_plantillas', 'contratos',
-  'prestamos', 'prestamo_cuotas', 'carpeta_credito_items', 'bancos',
+  'prestamos', 'prestamo_cuotas', 'carpeta_credito_items', 'bancos', 'firmante_claves', 'sellos_documento', 'op_hitos_escrow', 'taller_declaraciones',
   'caja_sesiones', 'caja_movimientos',
   'impresoras_config', 'etiqueta_plantillas', 'print_jobs',
   'crm_etapas', 'crm_oportunidades', 'crm_interacciones', 'crm_lista_espera_stock', 'crm_segmentos', 'crm_plantillas_envio',

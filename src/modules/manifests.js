@@ -19,6 +19,7 @@ import { PROYECTOS_MODELS } from './proyectos/models.js';
 import { CASOS_MODELS } from './casos/models.js';
 import { FLOTAS_MODELS } from './flotas/models.js';
 import { LEGAL_MODELS } from './legal/models.js';
+import { EOP_MODELS } from './eop/models.js';
 
 export function registerCoreManifests(registry = defaultModuleRegistry) {
   if (registry.manifests.size > 0) return registry;
@@ -175,6 +176,22 @@ export function registerCoreManifests(registry = defaultModuleRegistry) {
     ],
   });
   registry.register({
+    id: 'eop',
+    name: 'Órdenes Firmadas y Fiduciario (e-OP)',
+    category: 'Operación',
+    description: 'Sellos Ed25519 de órdenes, escrow por hitos del facón con timelocks y declaraciones del taller. Apagado por defecto: se activa solo para pilotos que lo requieran.',
+    kind: MODULE_KINDS.APP,
+    defaultEnabled: false,
+    requires: ['base-auth', 'base-config', 'contactos', 'mrp', 'tesoreria'],
+    models: EOP_MODELS,
+    permissions: ['eop.ver', 'eop.editar'],
+    routePrefixes: ['/api/eop'],
+    aclRules: [
+      { prefixes: ['/api/eop/declaraciones'], read: 'produccion.taller', write: ['produccion.taller', 'eop.editar'] },
+      { prefixes: ['/api/eop'], read: 'eop.ver', write: 'eop.editar' },
+    ],
+  });
+  registry.register({
     id: 'inventario',
     name: 'Inventario, Catálogo y Stock',
     category: 'Operación',
@@ -262,7 +279,7 @@ export function registerCoreManifests(registry = defaultModuleRegistry) {
     requires: ['inventario', 'compras'],
     models: MRP_MODELS,
     permissions: ['produccion.ver', 'produccion.editar', 'produccion.taller'],
-    routePrefixes: ['/api/recetas', '/api/pedidos', '/api/presupuestos', '/api/ordenes', '/api/etapas', '/api/produccion/taller', '/api/taller-tarifas', '/api/costos-consolidados', '/api/canal-costos', '/api/centros-trabajo', '/api/produccion/capacidad', '/api/produccion/rendimiento'],
+    routePrefixes: ['/api/recetas', '/api/pedidos', '/api/presupuestos', '/api/ordenes', '/api/etapas', '/api/produccion/taller', '/api/taller-tarifas', '/api/costos-consolidados', '/api/canal-costos', '/api/centros-trabajo', '/api/produccion/capacidad', '/api/produccion/rendimiento', '/api/mrp/sellos', '/api/mrp/clave-publica', '/api/mrp/talleres', '/api/mrp/ordenes', '/api/mrp/operaciones'],
     aclRules: [
       { prefixes: ['/api/produccion/taller'], read: 'produccion.taller', write: 'produccion.taller' },
       { prefixes: ['/api/taller-tarifas'], read: 'produccion.ver', write: 'produccion.editar' },
@@ -274,6 +291,7 @@ export function registerCoreManifests(registry = defaultModuleRegistry) {
         write: 'produccion.editar',
       },
       { prefixes: ['/api/print/presupuesto/', '/api/print/orden-produccion/', '/api/print/pedido/', '/api/print/receta/'], read: 'produccion.ver', write: 'produccion.ver' },
+      { prefixes: ['/api/mrp/sellos', '/api/mrp/clave-publica', '/api/mrp/talleres', '/api/mrp/ordenes', '/api/mrp/operaciones'], read: 'produccion.ver', write: 'produccion.editar' },
     ],
   });
 

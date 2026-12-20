@@ -31,6 +31,8 @@ import { getActiveRecetaForPlantilla } from './recetaService.js';
 import { getInventarioResumen, reconciliarReservasStock } from '../../inventario/services/inventarioService.js';
 import { anularOperacionStock, deleteOperacionStock, createOperacionStock, confirmarOperacionStock } from '../../inventario/services/operacionStockService.js';
 import { domainBus } from '../../../core/eventBus.js';
+import { defaultSelloService } from './selloService.js';
+import { defaultEopService } from '../../eop/services/eopService.js';
 import { createCompra, deleteCompra } from '../../compras/services/compraService.js';
 import {
   explodeRecetaLineForOrden,
@@ -120,6 +122,7 @@ export class ProduccionService {
     compraService = null,
     operacionStockService = null,
     tallerTarifaRepo = null,
+    selloService = defaultSelloService,
   } = {}) {
     this.ordenRepo = oRepo;
     this.ordenEtapaRepo = oeRepo;
@@ -141,6 +144,7 @@ export class ProduccionService {
     this.compraService = compraService;
     this.operacionStockService = operacionStockService;
     this.tallerTarifaRepo = tallerTarifaRepo || new BaseRepository({ model: MODELS.taller_tarifas });
+    this.selloService = selloService;
   }
 
   /** Tarifa por unidad acordada con un taller para una etapa (con vigencia). 0 si no hay acuerdo. */
@@ -656,7 +660,7 @@ export class ProduccionService {
   const maxFin = Array.from(windows.values()).reduce((m, w) => (w.fin > m ? w.fin : m), '');
   const fechaObjetivo = b.fecha_objetivo || maxFin || addDaysISO(fechaInicio, 14);
 
-  return ordenRepo.transaction(() => {
+  const ordenIdCreada = ordenRepo.transaction(() => {
     const ordenId = ordenRepo.create({
       codigo,
       pedido_id: b.pedido_id ? Number(b.pedido_id) : null,
@@ -721,6 +725,9 @@ export class ProduccionService {
 
     return ordenId;
   });
+  // Sello de integridad (Fase 0): nunca rompe la creación de la orden.
+  try { this.selloService.sellarOrden(ordenIdCreada, user); } catch (err) { console.warn('[sello] OP no sellada:', err.message); }
+  return ordenIdCreada;
 }
 
   _imputarCompraTallerEtapa({ orden, etapa, tallerId, planCuentaId, costoReal, fecha, user = null }) {
@@ -1019,19 +1026,65 @@ export class ProduccionService {
   }
 
   /** Recepción interna conforme de una etapa avisada por el taller (`Terminada` → `Completada`). */
+  /**
+   * Scoring de tallerista desde las etapas reales: cumplimiento en fecha,
+   * rechazo QC y merma. Solo lectura, sin persistir.
+   */
+  getScoringTaller(contactoId) {
+    const etapas = this.ordenEtapaRepo.query().where('taller_id', Number(contactoId)).all();
+    const completadas = etapas.filter((e) => e.estado === ESTADOS_ETAPA.COMPLETADA);
+    const conFecha = completadas.filter((e) => e.fecha_recepcion && e.fecha_fin_est);
+    const aTiempo = conFecha.filter((e) => String(e.fecha_recepcion).slice(0, 10) <= String(e.fecha_fin_est).slice(0, 10));
+    const presentada = completadas.reduce((sum, e) => sum + Number(e.cantidad_presentada || e.cantidad_producida || 0), 0);
+    const rechazada = completadas.reduce((sum, e) => sum + Number(e.cantidad_rechazada || 0), 0);
+    const merma = completadas.reduce((sum, e) => sum + Number(e.cantidad_merma || 0), 0);
+    const pctEnFecha = conFecha.length ? Math.round((aTiempo.length / conFecha.length) * 1000) / 10 : null;
+    const pctRechazo = presentada > 0 ? Math.round((rechazada / presentada) * 1000) / 10 : 0;
+    const pctMerma = presentada > 0 ? Math.round((merma / presentada) * 1000) / 10 : 0;
+    let score = null;
+    if (completadas.length) {
+      const baseFecha = pctEnFecha ?? 100;
+      score = Math.max(0, Math.min(100, Math.round((baseFecha * 0.6) + ((100 - pctRechazo) * 0.25) + ((100 - pctMerma) * 0.15))));
+    }
+    return {
+      contacto_id: Number(contactoId),
+      etapas_total: etapas.length,
+      etapas_completadas: completadas.length,
+      entregas_a_tiempo_pct: pctEnFecha,
+      rechazo_qc_pct: pctRechazo,
+      merma_pct: pctMerma,
+      score,
+    };
+  }
+
+  listScoringTalleres() {
+    const talleres = this.ordenEtapaRepo.query()
+      .select('taller_id')
+      .whereNotNull('taller_id')
+      .all()
+      .map((e) => Number(e.taller_id));
+    return [...new Set(talleres)].filter(Boolean).map((id) => this.getScoringTaller(id));
+  }
+
   recepcionarEtapa(etapaId, b = {}, user = null) {
     const etapa = this.ordenEtapaRepo.findById(Number(etapaId));
     if (!etapa) return false;
     if (!etapa.taller_id) throw new Error('La etapa no tiene un taller asignado.');
     if (etapa.estado !== ESTADOS_ETAPA.TERMINADA) throw new Error('Solo se puede recepcionar una etapa avisada como Terminada por el taller.');
-    return this.updateOrdenEtapa(etapaId, {
+    const recepcionada = this.updateOrdenEtapa(etapaId, {
       estado: ESTADOS_ETAPA.COMPLETADA,
       cantidad_rechazada: b.cantidad_rechazada !== undefined ? Math.max(0, Number(b.cantidad_rechazada) || 0) : undefined,
       cantidad_producida: b.cantidad_producida !== undefined ? Math.max(0, Number(b.cantidad_producida) || 0) : undefined,
       cantidad_merma: b.cantidad_merma !== undefined ? Math.max(0, Number(b.cantidad_merma) || 0) : undefined,
       ...(b.costo_real !== undefined ? { costo_real: b.costo_real } : {}),
+      ...(b.fecha_recepcion !== undefined ? { fecha_recepcion: b.fecha_recepcion } : {}),
       ...(b.notas !== undefined ? { notas: b.notas } : {}),
     }, user);
+    if (recepcionada) {
+      try { this.selloService.sellarRecepcionEtapa(Number(etapaId), user); } catch (err) { console.warn('[sello] recepción no sellada:', err.message); }
+      try { defaultEopService.confirmarDeclaracionesEtapa(Number(etapaId), user); } catch { /* e-OP apagado */ }
+    }
+    return recepcionada;
   }
 
   /** Aviso del portal de talleres: marca su etapa como Terminada, pendiente de recepción. */
@@ -1043,13 +1096,19 @@ export class ProduccionService {
       err.status = 403;
       throw err;
     }
-    return this.updateOrdenEtapa(etapaId, {
+    const avisada = this.updateOrdenEtapa(etapaId, {
       estado: ESTADOS_ETAPA.TERMINADA,
       cantidad_presentada: b.cantidad_presentada !== undefined ? b.cantidad_presentada : (b.cantidad_producida !== undefined ? b.cantidad_producida : undefined),
       cantidad_merma: b.cantidad_merma !== undefined ? b.cantidad_merma : undefined,
       cantidad_rechazada: b.cantidad_rechazada !== undefined ? b.cantidad_rechazada : undefined,
       ...(b.notas !== undefined ? { notas: b.notas } : {}),
     }, user);
+    if (avisada) {
+      try {
+        defaultEopService.registrarDeclaracion({ contactoId, etapaId: Number(etapaId), b, user });
+      } catch { /* módulo e-OP apagado o declaración inválida: el aviso manda */ }
+    }
+    return avisada;
   }
 
   /** Etapas propias de un taller para el portal (DTO mínimo, sin datos de terceros). */

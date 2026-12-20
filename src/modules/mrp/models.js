@@ -280,6 +280,46 @@ export const MRP_MODELS = {
     indexes: [{ name: 'idx_orden_etapas_orden', columns: ['orden_id'] }],
   },
 
+  firmante_claves: {
+    table: 'firmante_claves',
+    audit: true,
+    fields: {
+      clave_publica: { type: 'TEXT', notNull: true },
+      clave_privada_enc: { type: 'TEXT', notNull: true },
+      algoritmo: { type: 'TEXT', notNull: true, default: 'ed25519-sha256-v1' },
+      activa: { type: 'INTEGER', notNull: true, default: 1, boolean: true },
+    },
+    indexes: [{ name: 'idx_firmante_claves_activa', columns: ['empresa_id', 'activa'] }],
+  },
+
+  sellos_documento: {
+    table: 'sellos_documento',
+    audit: true,
+    defaultOrder: 'id DESC',
+    fields: {
+      entidad_tipo: {
+        type: 'TEXT', notNull: true, required: true,
+        enum: ['orden_produccion', 'operacion_stock', 'orden_etapa_recepcion'],
+      },
+      entidad_id: { type: 'INTEGER', notNull: true, required: true },
+      algoritmo: { type: 'TEXT', notNull: true, default: 'ed25519-sha256-v1' },
+      payload_hash: { type: 'TEXT', notNull: true },
+      firma: { type: 'TEXT', notNull: true },
+      clave_publica: { type: 'TEXT', notNull: true },
+      merkle_root: { type: 'TEXT', default: '' },
+      estado: {
+        type: 'TEXT', notNull: true, default: 'Vigente',
+        enum: ['Vigente', 'Modificado', 'Revocado'],
+      },
+      usuario_id: { type: 'INTEGER', references: 'usuarios(id)', onDelete: 'SET NULL' },
+    },
+    constraints: ['UNIQUE(empresa_id, entidad_tipo, entidad_id, payload_hash)'],
+    indexes: [
+      { name: 'idx_sellos_entidad', columns: ['empresa_id', 'entidad_tipo', 'entidad_id'] },
+      { name: 'idx_sellos_estado', columns: ['empresa_id', 'estado'] },
+    ],
+  },
+
   taller_tarifas: {
     table: 'taller_tarifas',
     audit: true,

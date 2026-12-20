@@ -72,6 +72,17 @@ const router = createRouter()
     return { ok: true };
   }, { status: 200 })
   .get('/api/ordenes/:id', ({ params }) => orNotFound(prodSvc.getOrdenDetalle(Number(params.id)), 'Orden no encontrada'))
+  .get('/api/mrp/clave-publica', () => prodSvc.selloService.clavePublica())
+  .get('/api/mrp/sellos', ({ query }) => prodSvc.selloService.listSellos({
+    entidad_tipo: query.get('entidad_tipo') || undefined,
+    entidad_id: query.get('entidad_id') ? Number(query.get('entidad_id')) : undefined,
+  }))
+  .get('/api/mrp/sellos/:id/verificar', ({ params }) => orNotFound(prodSvc.selloService.verificarSello(Number(params.id)), 'Sello no encontrado'))
+  .post('/api/mrp/ordenes/:id/sellar', ({ params, user }) => orNotFound(prodSvc.selloService.sellarOrden(Number(params.id), user), 'Orden no encontrada'), { status: 201 })
+  .post('/api/mrp/operaciones/:id/sellar', ({ params, user }) => prodSvc.selloService.sellarOperacion(Number(params.id), user), { status: 201 })
+  .get('/api/mrp/ordenes/:id/sello', ({ params }) => prodSvc.selloService.verificarEntidad('orden_produccion', Number(params.id)))
+  .get('/api/mrp/talleres/scoring', () => prodSvc.listScoringTalleres())
+  .get('/api/mrp/talleres/:contactoId/scoring', ({ params }) => prodSvc.getScoringTaller(Number(params.contactoId)))
   .del('/api/ordenes/:id', ({ params }) => { prodSvc.deleteOrden(Number(params.id)); return { ok: true }; })
   .put('/api/orden-etapas/:id', ({ params, body, user }) => {
     orNotFound(prodSvc.updateOrdenEtapa(Number(params.id), body, user), 'Etapa de orden no encontrada');
