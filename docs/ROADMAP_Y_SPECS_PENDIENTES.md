@@ -11,22 +11,22 @@
 |---|---|---:|---|
 | 1 | §11 Fase 1 (LSD consolidado, archivo bancario, F.931 exportable) | M | — |
 | 2 | §5 Fase 1 (pedidos desde Mi portal y Mis remitos) | M | — (su Fase 2 comparte el método nuevo de presupuestos con §8 Fase 2) |
-| 3 | §13 Fase 1 (buscador global desde la paleta, sin backend nuevo) | S | — |
+| 3 | §13 Fase 2 (endpoint único de búsqueda en servidor) | M | Fase 1 ya implementada; solo si el fan-out se nota lento |
 | 4 | §7a (accesos de usuarios) | S | —; entra en cualquier hueco |
 | 5 | §14 (reglas de mostrador del POS) y la parametrización barata de §12 | S/M | — |
-| 6 | §8 Fases 2 a 4 (pipeline serio, campañas; de la Fase 3 quedan leads, Instagram y MeLi/Woo) | L | Fase 1 propia ya completada; el email entrante depende de la bandeja de correo de §4 |
+| 6 | §8 resto de Fases 2 a 4 (próxima acción, conversión completa, campañas; de la Fase 3 quedan leads, Instagram y Woo) | L | Fases 1 y 2 (etapas/Kanban) ya completadas; el email entrante depende de la bandeja de correo de §4 |
 | 7 | §10 (mensajería interna anclada a entidades) | M | `notas_internas` actual |
 | 8 | §4.2 a §4.5 (expansiones de correo) y §6 (licencias de salud y ART) | M/L | — (worker compartido ya implementado) |
 | 9 | §9 (mensajería externa oficial; WhatsApp opt-in ya implementado) | L | — (worker compartido y §8 Fase 1 ya implementados) |
 | 10 | §12 (rutas de stock y parametrización profunda) | XL | Tres decisiones pendientes antes de la Fase 1; partirla y adelantar la parametrización barata |
 | 11 | §15 (operación: backups, restauración y monitoreo) | M | — (worker compartido ya implementado) |
-| 12 | §16 Fase 2 (Bot de Slack) y pantalla de configuración de Slack (opcional) | M | Fase 1 de §16 ya implementada (backend y worker) |
+| 12 | §16 Fase 2 (Bot de Slack) | M | §16 Fase 1 ya implementada completa, incluida la pantalla de configuración |
 
 | — | §4 Bandeja de entrada (recepción de correo) | L | Solo si se pide |
 | — | §2 (homologación real) y §3 (reclutamiento) | — | §2 depende del certificado del operador; §3 es decisión de producto |
 | — | §17 (separación frontend/backend) | — | Decisión posterior de diseño; no bloquea nada del roadmap |
 
-> Completados y retirados de esta tabla: §8 Fase 1, el worker compartido (§4.1) y §16 Fase 1 — detalle en [COMPLETADOS.md](COMPLETADOS.md). De §16 solo queda opcional la pantalla de configuración de Slack y la Fase 2 (Bot).
+> Completados y retirados de esta tabla: §8 Fase 1, el worker compartido (§4.1), §16 Fase 1 (incluida su pantalla de configuración) y §13 Fase 1 — detalle en [COMPLETADOS.md](COMPLETADOS.md). De §16 solo queda la Fase 2 (Bot).
 
 > Los tamaños S/M/L/XL son estimaciones gruesas de planificación, no compromisos.
 
@@ -189,9 +189,9 @@ Estado real contrastado contra el código: el CRM existe y funciona como pipelin
 
 ### Fase 2 — Pipeline serio
 
-- **Etapas configurables por empresa** (tabla `crm_etapas`: nombre, orden, color, probabilidad y marca de ganada/perdida) en vez del enum fijo en el modelo y el mapa de probabilidades en el servicio; la máquina de estados se genera desde esa configuración.
+- **Etapas configurables por empresa — implementado** (`ab4f9d6`): tabla `crm_etapas` empresa-scoped con seed idempotente de las etapas históricas (mismas `clave`), endpoints CRUD + reordenamiento transaccional, y resolución de destino/probabilidad/tipo desde la configuración al crear y mover oportunidades.
 - **Próxima acción por oportunidad:** fecha y texto de próximo paso, responsable obligatorio al salir de Lead, y recordatorio como tarea del sistema (la del dashboard/calendario ya existente) al vencer.
-- **Kanban con arrastre** en la pantalla de pipeline (hoy es tabla por solapas): las tarjetas se mueven entre columnas respetando la máquina de estados y pidiendo motivo solo al pasar a Perdida.
+- **Kanban con arrastre — implementado** (`ab4f9d6`): toggle Lista/Kanban persistido en `localStorage`, columnas por etapa activa con cantidad y suma de monto, drag & drop nativo HTML5 con reversión ante error del backend y pedido de motivo al soltar en una etapa de tipo `perdida`.
 - **Conversión a presupuesto completa:** reutiliza el servicio de presupuestos con líneas desde los productos de interés, cantidades y precios de la lista del cliente (el mismo método nuevo que pide la Fase 2 de §5: se implementa una sola vez y lo consumen las dos pantallas), en vez del encabezado solo que crea hoy.
 - **Anticipación de duplicados al crear el lead:** buscador de contacto existente por nombre/email/CUIT antes de crear la oportunidad, con la misma precarga que ya usa el alta de empleado.
 
@@ -199,7 +199,7 @@ Estado real contrastado contra el código: el CRM existe y funciona como pipelin
 
 - **Webhook público de leads** con token revocable (mismo patrón que el portal público): un formulario externo crea contacto + oportunidad Lead con origen estructurado (`origen_canal` enum: directo, web, Meta, referido…), deduplicando por email/CUIT.
 - **WhatsApp/Telegram entrantes — implementados:** webhook público opt-in de Meta (`GET/POST /api/webhooks/meta/whatsapp`, firma HMAC sobre el raw body, sin crear contactos silenciosamente) y polling `getUpdates` de Telegram en el worker compartido; ambos registran en `crm_conversaciones`/`crm_mensajes` con espejo en la timeline y dedupe por id del proveedor (ver [COMPLETADOS.md](COMPLETADOS.md)).
-- **Preguntas de Mercado Libre/WooCommerce** como interacciones entrantes de la oportunidad/contacto, sin pisar el módulo de mensajes de cada canal.
+- **Mercado Libre — implementado** (`6c6b733`): las preguntas sin responder entran a la Bandeja del CRM (cola `meli_preguntas`, canal `mercadolibre`) y se responde desde ahí vía `POST /answers`. **WooCommerce — pendiente**: sus notas/pedidos como interacciones entrantes de la oportunidad/contacto, sin pisar el módulo de mensajes del canal.
 - Email entrante: depende de la decisión de bandeja IMAP de §4 (solo si se pide); §9 queda en la misma condición para sus entrantes de correo. Hasta entonces la carga manual de interacciones sigue siendo la vía para el correo.
 
 ### Fase 4 — Campañas y segmentación
@@ -363,11 +363,11 @@ No se parametriza lo que manda la norma externa —tipos fiscales, unicidad de n
 - Un traslado con paso de tránsito muestra la mercadería fuera de ambos depósitos mientras viaja.
 - Sin rutas ni reglas configuradas, ventas, compras, POS y operaciones se comportan exactamente como hoy.
 
-## 13. Buscador global de objetos — [PLANIFICADO, SIN IMPLEMENTAR]
+## 13. Buscador global de objetos — [FASE 1 IMPLEMENTADA; resta Fase 2]
 
 Hoy el buscador global tiene dos piezas separadas: la paleta Ctrl+K busca pantallas y productos, y el botón de escaneo de la barra resuelve códigos impresos y navega al documento. Falta la búsqueda de objetos por texto, que es lo que el usuario espera de un buscador global: tipear un cliente, un número de comprobante o el nombre de una receta y caer en la ficha.
 
-### Fase 1 — Búsqueda de objetos desde la paleta, sin endpoint nuevo
+### Fase 1 — Búsqueda de objetos desde la paleta, sin endpoint nuevo — implementada (`8c525a2`)
 
 - La paleta suma fuentes sobre los listados que ya aceptan búsqueda: contactos por nombre, razón social y CUIT; ventas y compras por número y cliente; productos, que ya está; proyectos y empleados con sus campos de búsqueda actuales.
 - Cada fuente aporta hasta 3 o 4 resultados agrupados por tipo, con debounce como el que ya usa productos y mínimo de caracteres.
@@ -418,7 +418,7 @@ Cuando suman workers y webhooks, la operación diaria necesita tres piezas que h
 
 ---
 
-## 16. Notificaciones a canales de Slack — [FASE 1 COMPLETADA; queda la pantalla UI opcional y la Fase 2 Bot]
+## 16. Notificaciones a canales de Slack — [FASE 1 COMPLETADA; resta la Fase 2 Bot]
 
 Slack como canal saliente de avisos operativos: el ERP avisa a un canal de Slack cuando ocurre un hecho relevante, sin que nadie tenga que entrar a mirar pantallas. Encaja con la arquitectura existente: los hechos ya se emiten por el bus de eventos de dominio (`venta.confirmada`, `orden.completada`, `nomina.confirmada`, `crm.oportunidad_ganada`, etc. y los listeners de `domainEvents.js` ya reaccionan creando tareas), y el despacho lo hace el worker compartido de §4.1 siguiendo el patrón del worker de `export_jobs` (una sola cola, reintentos y monitoreo). Nunca se llama a Slack dentro de la transacción del evento: el listener solo encola, el worker envía.
 
@@ -427,7 +427,7 @@ Slack como canal saliente de avisos operativos: el ERP avisa a un canal de Slack
 **Fase 1 — Webhooks entrantes de Slack (saliente puro) — implementada, ver [COMPLETADOS.md](COMPLETADOS.md)**
 
 - Backend y worker completos: `slack_webhooks` con URL cifrada con `cryptoVault`, `slack_reglas` por evento con canal destino, `umbral_monto` anti-spam y `plantilla` editable con variables `{{...}}`, cola `notificaciones_salientes` procesada por el worker compartido con reintentos acotados, listeners en `domainEvents.js` que solo encolan, textos con el número visible del documento (y enlace a la ficha solo con URL pública) y API CRUD `/api/slack/*` más `/api/notificaciones-salientes`.
-- Pendiente opcional: la pantalla de configuración de Slack (la API ya existe).
+- Pantalla de configuración incluida desde `657b074` (Configuración → Slack y notificaciones: canales cifrados, reglas con plantillas y monitor de colas/`worker-status`).
 
 **Fase 2 — Bot de Slack (si se pide)**
 
