@@ -108,12 +108,14 @@ export async function renderGruposSection(container) {
           nombre: grupo?.nombre || '',
           descripcion: grupo?.descripcion || '',
           es_admin: Boolean(grupo?.es_admin),
+          descuento_max_pos_pct: grupo?.descuento_max_pos_pct ?? '',
           permisos: gSelPerms.has('*') ? permisos.map(p => p.key) : [...gSelPerms],
         },
         fields: [
           { name: 'nombre', label: 'Nombre del Grupo', type: 'text', required: true, placeholder: 'Ej: Ventas' },
           { name: 'descripcion', label: 'Descripción', type: 'text', placeholder: 'Acceso a ventas y cobros' },
           { name: 'es_admin', label: 'Administrador total (acceso completo)', type: 'checkbox' },
+          { name: 'descuento_max_pos_pct', label: 'Descuento máximo en POS % (vacío = sin tope propio; usa el de la empresa)', type: 'number', min: 0, max: 100 },
           {
             name: 'permisos',
             label: 'Permisos asignados',
@@ -131,6 +133,7 @@ export async function renderGruposSection(container) {
             descripcion: data.descripcion,
             es_admin,
             permisos: es_admin ? ['*'] : (Array.isArray(data.permisos) ? data.permisos : []),
+            descuento_max_pos_pct: data.descuento_max_pos_pct === '' || data.descuento_max_pos_pct === null || data.descuento_max_pos_pct === undefined ? null : Number(data.descuento_max_pos_pct),
           };
           try {
             if (grupo) {

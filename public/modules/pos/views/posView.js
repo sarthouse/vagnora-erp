@@ -1220,10 +1220,12 @@ export async function renderPosView() {
                   const alic = Number(i.alicuota_iva ?? 21);
                   return s2 + (alic > 0 ? netoLinea * alic / (100 + alic) : 0);
                 }, 0));
+                const topeDesc = ctx?.pos_config?.descuento_max_pos_pct;
                 return `
                   <div class="pos-desglose">
                     <div><span>Subtotal</span><span>${fmtMoney(bruto)}</span></div>
                     ${descMonto > 0.005 ? `<div><span>Descuento</span><span>− ${fmtMoney(descMonto)}</span></div>` : ''}
+                    ${topeDesc !== null && topeDesc !== undefined ? `<div><span>Descuento máx. de tu rol</span><span>${esc(topeDesc)}%</span></div>` : ''}
                     ${ivaInfo > 0.005 ? `<div><span>IVA incluido (informativo)</span><span>${fmtMoney(ivaInfo)}</span></div>` : ''}
                   </div>`;
               })()}

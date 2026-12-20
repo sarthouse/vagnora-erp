@@ -686,6 +686,14 @@ export function listGrupos() {
   }));
 }
 
+function _descuentoMaxPosDesdeGrupo(b, actual) {
+  if (b.descuento_max_pos_pct === undefined) return actual ?? null;
+  if (b.descuento_max_pos_pct === null || String(b.descuento_max_pos_pct).trim() === '') return null;
+  const n = Number(b.descuento_max_pos_pct);
+  if (!Number.isFinite(n) || n < 0) return null;
+  return Math.min(100, n);
+}
+
 export function createGrupo(b) {
   const nombre = (b.nombre || '').trim();
   if (!nombre) throw new Error('El nombre del grupo es obligatorio');
@@ -696,6 +704,7 @@ export function createGrupo(b) {
     descripcion: (b.descripcion || '').trim(),
     permisos_json: JSON.stringify(esAdmin ? ['*'] : permisos),
     es_admin: esAdmin,
+    descuento_max_pos_pct: _descuentoMaxPosDesdeGrupo(b, null),
   });
 }
 
@@ -712,6 +721,7 @@ export function updateGrupo(id, b) {
     descripcion: b.descripcion !== undefined ? b.descripcion.trim() : ex.descripcion,
     permisos_json: JSON.stringify(esAdmin ? ['*'] : permisos),
     es_admin: esAdmin,
+    descuento_max_pos_pct: _descuentoMaxPosDesdeGrupo(b, ex.descuento_max_pos_pct),
   });
   return true;
 }

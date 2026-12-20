@@ -40,6 +40,7 @@ const EMPRESA_BASE_FIELDS = {
   pos_bloquear_sin_stock: { type: 'INTEGER', notNull: true, default: 1, boolean: true },
   pos_medio_pago_defecto: { type: 'TEXT', default: 'Efectivo' },
   pos_tope_consumidor_final: { type: 'REAL', notNull: true, default: 0 },
+  pos_descuento_max_pct: { type: 'REAL', notNull: true, default: -1 },
   formato_decimales_monto: { type: 'INTEGER', notNull: true, default: 2, min: 0 },
   formato_decimales_cantidad: { type: 'INTEGER', notNull: true, default: 3, min: 0 },
   formato_decimales_porcentaje: { type: 'INTEGER', notNull: true, default: 1, min: 0 },
@@ -182,6 +183,7 @@ export const BASE_MODELS = {
       descripcion: { type: 'TEXT', default: '' },
       permisos_json: { type: 'TEXT', notNull: true, default: '[]', trim: false },
       es_admin: { type: 'INTEGER', notNull: true, default: 0, boolean: true },
+      descuento_max_pos_pct: { type: 'REAL' },
     },
   },
 

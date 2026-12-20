@@ -45,6 +45,7 @@ export class PosService {
     cobroRepo = new BaseRepository({ model: MODELS.cobros }),
     cobroLineaRepo = new BaseRepository({ model: MODELS.cobro_lineas }),
     impresoraRepo = new BaseRepository({ model: MODELS.impresoras_config }),
+    grupoRepo = new BaseRepository({ model: MODELS.grupos }),
     ventaSvc = defaultVentaService,
     cobrosSvc = defaultCobrosService,
     productoSvc = defaultProductoService,
@@ -67,6 +68,7 @@ export class PosService {
     this.cobroRepo = cobroRepo;
     this.cobroLineaRepo = cobroLineaRepo;
     this.impresoraRepo = impresoraRepo;
+    this.grupoRepo = grupoRepo;
     this.empresaConfigFn = empresaConfigFn;
     this.spoolSvc = spoolSvc;
     this.ventaSvc = ventaSvc;
@@ -97,6 +99,47 @@ export class PosService {
     const mod = await import('../../etiquetas/services/printSpoolService.js');
     this.spoolSvc = mod.defaultPrintSpoolService;
     return this.spoolSvc;
+  }
+
+  _topeDescuentoPos(user = null) {
+    if (!user) return null;
+    const permisos = Array.isArray(user.permisos) ? user.permisos : [];
+    if (user.es_admin || permisos.includes('*')) return null;
+    try {
+      if (user.grupo_id) {
+        const grupo = this.grupoRepo.findById(Number(user.grupo_id));
+        const delGrupo = grupo?.descuento_max_pos_pct;
+        if (delGrupo !== null && delGrupo !== undefined && Number(delGrupo) >= 0) {
+          return Math.min(100, Number(delGrupo));
+        }
+      }
+    } catch { /* sin grupo legible se cae al default de empresa */ }
+    try {
+      const emp = this.empresaConfigFn?.() || {};
+      const def = Number(emp.pos_descuento_max_pct);
+      return Number.isFinite(def) && def >= 0 ? Math.min(100, def) : null;
+    } catch { return null; }
+  }
+
+  _validarTopeDescuentoPos(lineas, user = null) {
+    const tope = this._topeDescuentoPos(user);
+    if (tope === null) return;
+    let bruto = 0;
+    let conDto = 0;
+    let maxItem = 0;
+    for (const l of lineas || []) {
+      const dto = Math.max(0, Math.min(100, Number(l.descuento_pct || 0)));
+      maxItem = Math.max(maxItem, dto);
+      const subtotal = Number(l.cantidad || 0) * Number(l.precio_unitario || 0);
+      bruto += subtotal;
+      conDto += subtotal * (1 - dto / 100);
+    }
+    const efectivo = bruto > 0 ? ((bruto - conDto) / bruto) * 100 : 0;
+    if (maxItem > tope + 0.001 || efectivo > tope + 0.001) {
+      const err = new Error(`El descuento (máximo ${Number(Math.max(maxItem, efectivo).toFixed(2))}%) supera el máximo permitido para tu rol (${tope}%).`);
+      err.status = 403;
+      throw err;
+    }
   }
 
   _bloquearSinStock() {
@@ -207,6 +250,7 @@ export class PosService {
             return def && metodosPago.some(m => m.nombre === def) ? def : 'Efectivo';
           } catch { return 'Efectivo'; }
         })(),
+        descuento_max_pos_pct: this._topeDescuentoPos(user),
         tope_consumidor_final: (() => {
           try { return Math.max(0, Number(this.empresaConfigFn?.()?.pos_tope_consumidor_final) || 0); }
           catch { return 0; }
@@ -492,6 +536,8 @@ export class PosService {
       const requiereFactura = caracterSolicitado === CARACTERES_DOCUMENTO.FISCAL;
       const caracter = CARACTERES_DOCUMENTO.INTERNO;
       const tipoComprobante = requiereFactura ? 'FX' : (b.tipo_comprobante || 'FX');
+
+      this._validarTopeDescuentoPos(lineas, user);
 
       // El medio de pago debe ser valido para el tipo de la cuenta destino.
       // Se valida antes de crear la venta para no dejar el documento sin cobro.

@@ -129,6 +129,7 @@ function buildEmpresaPayload(b, cur = {}) {
     pos_bloquear_sin_stock: b.pos_bloquear_sin_stock !== undefined ? (b.pos_bloquear_sin_stock ? 1 : 0) : (cur.pos_bloquear_sin_stock ?? 1),
     pos_medio_pago_defecto: b.pos_medio_pago_defecto !== undefined ? (String(b.pos_medio_pago_defecto || '').trim() || 'Efectivo') : (cur.pos_medio_pago_defecto || 'Efectivo'),
     pos_tope_consumidor_final: b.pos_tope_consumidor_final !== undefined ? Math.max(0, Number(b.pos_tope_consumidor_final) || 0) : Math.max(0, Number(cur.pos_tope_consumidor_final) || 0),
+    pos_descuento_max_pct: b.pos_descuento_max_pct !== undefined ? Math.max(-1, Math.min(100, Number(b.pos_descuento_max_pct ?? -1))) : (cur.pos_descuento_max_pct ?? -1),
     formato_decimales_monto: b.formato_decimales_monto !== undefined ? Math.max(0, Math.min(4, Math.floor(Number(b.formato_decimales_monto) || 0))) : (cur.formato_decimales_monto ?? 2),
     formato_decimales_cantidad: b.formato_decimales_cantidad !== undefined ? Math.max(0, Math.min(4, Math.floor(Number(b.formato_decimales_cantidad) || 0))) : (cur.formato_decimales_cantidad ?? 3),
     formato_decimales_porcentaje: b.formato_decimales_porcentaje !== undefined ? Math.max(0, Math.min(2, Math.floor(Number(b.formato_decimales_porcentaje) || 0))) : (cur.formato_decimales_porcentaje ?? 1),
