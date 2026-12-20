@@ -345,6 +345,9 @@ export function registerCoreManifests(registry = defaultModuleRegistry) {
     requires: ['contactos'],
     models: RRHH_MODELS,
     permissions: ['rrhh.ver', 'rrhh.editar', 'rrhh.liquidar'],
+    features: [
+      { key: 'fichajes', label: 'Registro de fichajes (kiosco, portal y carga manual)', default: true },
+    ],
     routePrefixes: ['/api/nomina', '/api/empleados', '/api/rrhh'],
     aclRules: [
       { prefixes: ['/api/nomina/liquidaciones'], read: ['rrhh.ver', 'contabilidad.ver'], write: 'rrhh.liquidar' },

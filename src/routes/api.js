@@ -8,6 +8,7 @@ import { handlePublicKioscoRoutes } from '../modules/rrhh/index.js';
 import { json, parseBody, serializeApiBooleans } from './http.js';
 import { registerCoreManifests } from '../modules/manifests.js';
 import { getEnabledModuleIdsForCurrentDb, toggleModuleForCurrentDb } from '../modules/moduleConfigService.js';
+import { listFeatureStates, setFeatureEnabled } from '../modules/base/services/featureFlagsService.js';
 import { dispatchModuleRoutes } from '../modules/routeRegistry.js';
 
 const moduleRegistry = registerCoreManifests();
@@ -43,7 +44,27 @@ function checkAclPolicy(pathname, isWrite, user) {
 
 async function handleModuleConfigRoutes(req, res, pathname, user) {
   if (pathname === '/api/modules' && req.method === 'GET') {
-    json(res, 200, { modules: moduleRegistry.listManifests(getEnabledModuleIdsForCurrentDb(moduleRegistry)) });
+    const estados = new Map(listFeatureStates({ registry: moduleRegistry }).map((f) => [`${f.module_id}.${f.key}`, f.enabled]));
+    const modules = moduleRegistry.listManifests(getEnabledModuleIdsForCurrentDb(moduleRegistry))
+      .map((m) => ({
+        ...m,
+        features: (m.features || []).map((f) => ({ ...f, enabled: estados.get(`${m.id}.${f.key}`) ?? f.default !== false })),
+      }));
+    json(res, 200, { modules });
+    return true;
+  }
+  const featureMatch = pathname.match(/^\/api\/modules\/([a-z0-9-]+)\/features\/([a-z0-9_]+)$/);
+  if (featureMatch && req.method === 'PUT') {
+    if (!authSvc.hasPermission(user, 'sistema.config')) {
+      json(res, 403, { error: 'Permiso denegado (sistema.config)' });
+      return true;
+    }
+    try {
+      const b = await parseBody(req);
+      json(res, 200, { ok: true, feature: setFeatureEnabled(featureMatch[1], featureMatch[2], Boolean(b.enabled), user) });
+    } catch (e) {
+      json(res, 400, { error: e.message });
+    }
     return true;
   }
   const modToggleMatch = pathname.match(/^\/api\/modules\/([a-z0-9-]+)\/toggle$/);

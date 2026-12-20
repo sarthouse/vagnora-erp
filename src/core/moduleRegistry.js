@@ -32,6 +32,9 @@ export class ModuleRegistry {
       category: manifest.category || 'General',
       kind,
       defaultEnabled: manifest.defaultEnabled !== false,
+      features: Array.isArray(manifest.features)
+        ? manifest.features.map((f) => ({ key: String(f.key), label: String(f.label || f.key), default: f.default !== false }))
+        : [],
       requires: Array.isArray(manifest.requires) ? [...manifest.requires] : [],
       tables: Array.isArray(manifest.tables) ? [...manifest.tables] : Object.keys(manifest.models || {}),
       models: manifest.models || {},
@@ -259,6 +262,7 @@ export class ModuleRegistry {
       enabled: enabled.has(m.id),
       routePrefixes: m.routePrefixes,
       permissions: m.permissions,
+      features: m.features || [],
     }));
   }
 }

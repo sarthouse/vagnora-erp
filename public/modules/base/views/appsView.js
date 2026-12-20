@@ -174,10 +174,23 @@ export async function renderAppsConfigView() {
                     <div class="full"><strong>Permisos RBAC:</strong> ${(mod.permissions || []).map(x => `<code>${esc(x)}</code>`).join(', ') || '-'}</div>
                     <div class="full"><strong>Tablas SQLite (${(mod.tables || []).length}):</strong> ${(mod.tables || []).map(x => `<code>${esc(x)}</code>`).join(', ') || '-'}</div>
                   </div>
+                  ${(mod.features || []).length ? `<div class="full"><strong>Características:</strong><div class="muted text-sm mb-sm">Se guardan por empresa; el módulo debe estar activo para aplicarlas.</div>${(mod.features || []).map(f => `<label class="block mb-sm"><input type="checkbox" data-feature-toggle="${esc(mod.id)}:${esc(f.key)}" ${f.enabled ? 'checked' : ''} ${mod.enabled ? '' : 'disabled'}> ${esc(f.label)}</label>`).join('')}</div>` : ''}
                 `,
                 footerHtml: '<button type="button" class="btn btn-secondary" data-modal-close>Cerrar</button>',
                 onMount: (el) => {
                   el.querySelectorAll('[data-modal-close]').forEach(b => b.addEventListener('click', () => modal.close()));
+                  el.querySelectorAll('[data-feature-toggle]').forEach((input) => {
+                    input.addEventListener('change', async () => {
+                      const [moduleId, key] = input.dataset.featureToggle.split(':');
+                      try {
+                        await api(`/api/modules/${encodeURIComponent(moduleId)}/features/${encodeURIComponent(key)}`, { method: 'PUT', body: JSON.stringify({ enabled: input.checked }) });
+                        toast(input.checked ? 'Característica activada' : 'Característica desactivada');
+                      } catch (err) {
+                        input.checked = !input.checked;
+                        toast(err.message, true);
+                      }
+                    });
+                  });
                 },
               });
             });

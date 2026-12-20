@@ -199,3 +199,27 @@ test('Flag fichajes_habilitados: apaga kiosco, portal y carga manual; estado pub
     assert.equal(ok2.tipo, 'salida');
   });
 });
+
+test('Features por modulo: rrhh.fichajes namespaced manda sobre la columna legada', async () => {
+  await withIsolatedDb(async () => {
+    const admin = authSvc.setupInitialAdmin({ username: 'admin_featmod', nombre: 'Admin Features', password: 'Password123!' });
+    const { featureEnabled, setFeatureEnabled, listFeatureStates } = await import('../src/modules/base/services/featureFlagsService.js');
+    const { registerCoreManifests } = await import('../src/modules/manifests.js');
+    registerCoreManifests();
+
+    // Default del manifiesto (true) sin clave namespaced ni columna tocada.
+    assert.equal(featureEnabled('rrhh', 'fichajes'), true);
+    assert.ok(listFeatureStates().some((f) => f.module_id === 'rrhh' && f.key === 'fichajes' && f.enabled === true));
+
+    setFeatureEnabled('rrhh', 'fichajes', false, admin.user);
+    assert.equal(featureEnabled('rrhh', 'fichajes'), false);
+    assert.equal(nominaSvc.estadoFichajes().habilitado, false);
+
+    setFeatureEnabled('rrhh', 'fichajes', true, admin.user);
+    assert.equal(featureEnabled('rrhh', 'fichajes'), true);
+    assert.equal(nominaSvc.estadoFichajes().habilitado, true);
+
+    assert.throws(() => setFeatureEnabled('rrhh', 'inexistente', true, admin.user), /no existe/);
+    assert.throws(() => setFeatureEnabled('modulo-fantasma', 'x', true, admin.user), /no encontrado/);
+  });
+});

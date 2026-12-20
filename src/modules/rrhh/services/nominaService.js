@@ -23,6 +23,7 @@ import { getEmpresaConfig, getNextNumeroDocumento } from '../../base/services/co
 import { registerDomainSubscribers } from '../../domainEvents.js';
 import { defaultCctService, convenioCctRepo } from './cctService.js';
 import { lazyLoader } from '../../../core/lazyLoader.js';
+import { featureEnabled } from '../../base/services/featureFlagsService.js';
 
 // Import perezoso: firmaService es de Proyectos y Proyectos ya depende de
 // RRHH (CCT); el estático cerraba un ciclo proyectos <-> rrhh.
@@ -661,9 +662,7 @@ export class NominaService {
   // ── Fichajes (§7b) ─────────────────────────────────────────────────────────
 
   estadoFichajes() {
-    let habilitado = true;
-    try { habilitado = Number(getEmpresaConfig()?.fichajes_habilitados ?? 1) === 1; } catch { habilitado = true; }
-    return { habilitado };
+    return { habilitado: featureEnabled('rrhh', 'fichajes') };
   }
 
   ficharEmpleado(empleadoId, b = {}, user = null) {
