@@ -27,7 +27,7 @@
 
 ### Sitio público y navegación
 
-- **GitHub Pages propio** (`3f8af0f`, `e60ad95`, y trabajo posterior sin publicar): landing oscura separada con hero y tarjetas enlazadas al manual, documentación Docsify en `guias.html` con buscador, favicon reutilizado de la app, recorrido por módulos, manual ilustrado convertido a páginas Docsify buscables (`MANUAL.md` con capturas regeneradas) y presentaciones por rubro como secciones armonizadas (Gráficas, Servicios).
+- **GitHub Pages propio** (`3f8af0f`, `e60ad95`, y trabajo posterior sin publicar): landing oscura integrada como portada Docsify con hero y tarjetas enlazadas al manual, documentación con buscador, favicon reutilizado de la app, recorrido por módulos, manual ilustrado convertido a páginas Docsify buscables (`MANUAL.md` con capturas regeneradas) y presentaciones por rubro como secciones armonizadas (Gráficas, Servicios).
 - **Modo oscuro en la documentación**: la landing es oscura siempre; Docsify suma toggle manual claro/oscuro persistente (además de respetar la preferencia del sistema), con etiquetas de títulos y bloques de código unificados en ambos modos.
 - **Navbar sin desborde**: máximo 3 dropdowns de pantalla por módulo (Tesorería en uno solo), prefijos lazy de `/fichaje` y `/catalogo` (daban 404 en frío) y teclado del kiosco rehecho como keypad 3×4 accesible para dedo.
 
