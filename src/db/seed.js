@@ -40,6 +40,27 @@ const DEFAULT_ETAPAS = [
   { nombre: 'Terminación', orden: 5, dias_estimados: 2 },
 ];
 
+const DEFAULT_BANCOS = [
+  { codigo: 'nacion', nombre: 'Banco de la Nación Argentina' },
+  { codigo: 'provincia', nombre: 'Banco de la Provincia de Buenos Aires' },
+  { codigo: 'ciudad', nombre: 'Banco de la Ciudad de Buenos Aires' },
+  { codigo: 'cordoba', nombre: 'Banco de Córdoba' },
+  { codigo: 'santa-fe', nombre: 'Banco de Santa Fe' },
+  { codigo: 'galicia', nombre: 'Banco Galicia' },
+  { codigo: 'bbva', nombre: 'BBVA Argentina' },
+  { codigo: 'santander', nombre: 'Santander Argentina' },
+  { codigo: 'macro', nombre: 'Banco Macro' },
+  { codigo: 'credicoop', nombre: 'Banco Credicoop' },
+  { codigo: 'supervielle', nombre: 'Banco Supervielle' },
+  { codigo: 'patagonia', nombre: 'Banco Patagonia' },
+  { codigo: 'hsbc', nombre: 'HSBC Argentina' },
+  { codigo: 'icbc', nombre: 'ICBC Argentina' },
+  { codigo: 'itau', nombre: 'Itaú Argentina' },
+  { codigo: 'comafi', nombre: 'Banco Comafi' },
+  { codigo: 'bice', nombre: 'BICE' },
+  { codigo: 'pampa', nombre: 'Banco de La Pampa' },
+];
+
 const DEFAULT_CUENTAS = [
   { nombre: 'Caja Efectivo', tipo: 'efectivo', moneda: 'ARS', saldo_inicial: 0, saldo_actual: 0 },
   { nombre: 'Banco Principal', tipo: 'banco', moneda: 'ARS', saldo_inicial: 0, saldo_actual: 0 },
@@ -282,6 +303,7 @@ export function seedBase(db) {
     const hasUnidades = umdRepo.query().where('nombre', 'unidades').first();
     if (dupUnidad && hasUnidades) umdRepo.delete(dupUnidad.id);
     seedMissingByKey(repoFor(MODELS.categorias), 'nombre', DEFAULT_CATEGORIES);
+    seedMissingByKey(repoFor(MODELS.bancos), 'codigo', DEFAULT_BANCOS);
     seedIfEmpty(repoFor(MODELS.etapas_config), DEFAULT_ETAPAS);
 
     if (txRepo.query().where('id', 1).count() === 0) {

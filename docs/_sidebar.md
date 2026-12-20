@@ -5,8 +5,7 @@
   - [First implementation (EN)](FIRST_IMPLEMENTATION.md)
   - [Producción y despliegue](PRODUCCION.md)
   - [Integraciones](INTEGRACIONES.md)
-  - [Manual de usuario](manual/index.html ':ignore')
-  - [Manual en PDF](manual/manual.pdf ':ignore')
+  - [Manual de usuario](MANUAL.md)
 - **Módulos y capacidades**
   - [Recorrido rápido por módulos](MODULOS.md)
 - **API Pública**

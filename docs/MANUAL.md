@@ -1,0 +1,230 @@
+# Manual de usuario
+
+Guía práctica por módulo, con pasos numerados y capturas reales de la pantalla (datos ficticios de demo). Para la puesta en marcha completa, ver [Primera implementación](PRIMERA_IMPLEMENTACION.md).
+
+## Cómo entrar
+
+El acceso es con usuario y contraseña. Si tu empresa trabaja con más de una base de datos, el selector de empresa de la barra superior permite cambiar entre ellas sin salir de tu sesión.
+
+- Escribí tu usuario y contraseña en la pantalla de acceso.
+- Si es tu primer ingreso, podés crear la cuenta desde la solapa Registrarse: el sistema reutiliza o crea tu ficha de contacto automáticamente.
+- ¿Olvidaste la contraseña? El enlace «Olvidé mi contraseña» envía un recupero válido por 30 minutos.
+- Una vez adentro, el selector de la izquierda muestra tu módulo actual, y el desplegable de módulos permite saltar entre pantallas. La barra lateral completa está en pantallas anchas.
+
+> Sin sesión iniciada no se muestra ninguna navegación: ni módulos, ni buscador, ni escaneo, ni tutoriales. Es a propósito.
+
+## Panel general
+
+El resumen del día a día: ventas, cobros, pagos, caja disponible y alertas de stock, con el período ajustable arriba a la derecha.
+
+![Panel general con indicadores del período, evolución de ventas y cobros, y alertas operativas.](assets/manual/dashboard.png)
+
+- Usá los botones de período —hoy, últimos 7 días, este mes, este año o histórico— o el rango desde/hasta.
+- Los accesos directos de arriba a la derecha crean venta, compra u orden sin pasar por los listados.
+
+## Ventas
+
+Registro de comprobantes de venta, presupuestos y notas de crédito o débito, con su cobranza asociada.
+
+![Listado de ventas con totales confirmados, cobrado y saldo pendiente por comprobante.](assets/manual/ventas.png)
+
+- **Nueva venta** abre el documento: elegí cliente, tipo de comprobante y cargá las líneas. El precio sale de la lista del cliente cuando corresponde.
+- Guardá en borrador para revisar, o confirmá para que impacte en stock y en la cuenta corriente.
+- Desde la ficha se cobra el saldo, se imprime el PDF y se anula o se emite la nota de crédito asociada.
+- El buscador filtra por número, cliente y observaciones; el filtro de estado y el rango de fechas viven en la misma barra.
+
+## Punto de venta (POS)
+
+La pantalla operativa de mostrador: sesión de caja abierta, escaneo o búsqueda de productos, cliente y cobro multipago en una sola vista, pensada para teclado y lector de códigos.
+
+![POS con sesión de caja abierta: búsqueda por código, cliente, comprobante y medio de pago.](assets/manual/pos.png)
+
+- Abrí la sesión desde **Sesiones** eligiendo la caja y el fondo inicial; queda una sola sesión abierta por cuenta.
+- Escaneá o buscá productos —tecla F2—: se agregan al ticket con su stock al momento.
+- Elegí cliente y comprobante con F6 y F7, el medio de pago con F8 y la cuenta destino. El vuelto se calcula solo.
+- **Cobrar y Confirmar** con F9 registra la venta, baja el stock y, si lo activás, pide el CAE de AFIP en el momento.
+- Ingresos y retiros de efectivo con F4; al cerrar la caja con F12 queda el arqueo de la sesión.
+
+## Compras
+
+Facturas de proveedor y órdenes de compra. La orden precede a la factura: se emite, el proveedor entrega y la factura se registra contra esa orden.
+
+![Listado de compras con su saldo pendiente de pago.](assets/manual/compras.png)
+
+- Creá la orden de compra con proveedor, líneas y fecha de entrega estimada. Las cantidades se normalizan solas al mínimo y múltiplo de la tarifa del proveedor.
+- Al recibir la factura del proveedor, registrala contra la orden: las líneas traen el snapshot de presentación si era compra por caja o pack.
+- Al confirmar con recepción inmediata, el stock ingresa en unidades base y el último costo queda por unidad, nunca por paquete.
+- El pago se registra desde la ficha de la compra o desde Tesorería.
+
+## Productos e inventario
+
+El catálogo vive en plantillas —productos con variantes— y el stock se controla por ubicación y lote.
+
+![Catálogo de productos agrupado por plantilla, con costo, precio y stock.](assets/manual/productos.png)
+
+- Cada plantilla define tipo, unidad, costo, precio, proveedor habitual y si se fabrica, se compra y se vende.
+- Las variantes son los productos concretos —talle, color o medida— y llevan su propio SKU, código de barras, costo y precio.
+- El botón **Ajustar stock** abre el asistente de ajuste: por diferencia que ingresa o egresa, o por cantidad contada, que calcula la diferencia contra el stock en sistema de la ubicación.
+
+## Operaciones de stock
+
+Recepciones, entregas, traslados, remitos a taller y ajustes conviven acá. Toda operación nace en borrador y confirma recién cuando se confirma el documento.
+
+![Listado de operaciones con su tipo, estado y documento de origen.](assets/manual/operaciones.png)
+
+- Creá la operación con tipo, ubicaciones y líneas. En borrador podés agregar ítems desde la propia ficha con **+ Agregar ítem**.
+- Al confirmar se puede procesar una cantidad parcial: el saldo queda en un borrador nuevo por el resto.
+- La solapa **Envío** guarda tipo de envío, transportista, detalle, código de seguimiento e **Incoterm**.
+- Anular una operación confirmada revierte sus movimientos y las series asociadas.
+
+## Flujos de stock y de caja
+
+Dos tableros de proyección: qué va a entrar y salir de los depósitos, y qué va a entrar y salir de la caja en las próximas semanas.
+
+![Flujo de stock por producto: stock actual, entradas y salidas proyectadas, y saldo futuro.](assets/manual/flujo-stock.png)
+
+- El flujo de stock cruza existencias, reservas de producción, recepciones en borrador y órdenes de compra en curso para anticipar quiebres.
+- Desde ahí se disparan las compras de reposición contra la tarifa del proveedor, con mínimo y múltiplo ya normalizados.
+
+## Producción
+
+Recetas con insumos por coeficiente y etapas encadenadas, pedidos que explotan insumos, y órdenes de producción con consumo real por lote.
+
+![Órdenes de producción con su estado y avance por etapas.](assets/manual/ordenes.png)
+
+- Definí la receta una vez: insumos, coeficientes y etapas con su taller y costo por unidad.
+- El pedido genera la orden y su cronograma de etapas, con la tarifa del taller congelada al iniciar.
+- El facón sale con remito de insumos al taller, se consume lo enviado y se recepciona con control de cantidad presentada, rechazada y merma.
+- El taller ve solo lo suyo en **Mi taller** o por el enlace externo, sin usuario.
+- El cronograma de abastecimiento cruza faltantes, plazos de entrega y stock mínimo para sugerir compras.
+
+## Proyectos
+
+Planificación del trabajo por proyecto: tablero Kanban, cronograma Gantt, documentos y registro de horas, todo en la misma ficha.
+
+![Listado de proyectos con avance, tareas atrasadas y horas reales contra estimadas.](assets/manual/proyectos.png)
+
+- Las tareas se ven en lista, **Kanban** (arrastrar y soltar entre estados) o **Gantt**, con subtareas, dependencias, **etiquetas** filtrables y un **checklist liviano** dentro de cada tarea.
+- El proyecto admite **miembros con rol** (responsable, colaborador u observador) y el filtro «Mis proyectos» muestra solo los propios.
+- Los **hitos** pueden ser también **sprints** con fecha de inicio y avance propio.
+- El **timer en vivo** de una tarea registra los minutos al detenerlo; las horas facturables se convierten en venta con tarifa manual o de convenio.
+- Los documentos aceptan **importar y exportar Markdown** (.md), y los contratos y recibos se firman electrónicamente.
+
+## Tesorería
+
+Cuentas, cobros, pagos, cheques, conciliación bancaria y proyección de flujo de caja. Cada cuenta muestra su subcuenta del plan contable, que es su código visible en listados y selectores.
+
+![Cuentas de tesorería con saldo actual conciliado por partida doble.](assets/manual/tesoreria.png)
+
+- Creá cobros y pagos eligiendo cuenta, método y, para cheques, los datos del cheque: sin número y vencimiento no se imputa contra el banco.
+- Las transferencias entre cuentas propias se registran como movimientos internos y quedan conciliadas.
+- En Conciliación, el sistema sugiere contrapartidas por monto, fecha y texto, con opción de conciliación parcial.
+- La cartera muestra saldos por contacto con antigüedad y promesas de pago.
+
+## Herramientas crediticias
+
+Cheques, préstamos y carpeta bancaria dentro de Tesorería, con vencimientos visibles en el Calendario unificado y en el flujo de caja proyectado.
+
+![Préstamos tomados con sus cuotas y carpetas de crédito sobre expedientes.](assets/manual/prestamos.png)
+
+- Los cheques **en cartera** y **emitidos** (incluidos eCheqs) vencen en el Calendario y alimentan el flujo proyectado.
+- Al crear un **préstamo** (acreedor, capital, interés, cantidad de cuotas y primera cuota) el sistema genera las **cuotas mensuales** automáticamente: la última absorbe el redondeo.
+- Cada cuota se marca pagada desde la ficha del préstamo; las pendientes aparecen en el Calendario y como egresos del flujo. Al pagar la última, el préstamo queda cancelado.
+- La **carpeta de crédito** se arma sobre un expediente: checklist bancario (balance, estado de resultados, libro IVA, flujo de caja, estatuto y constancias) e impresión de la carátula en PDF.
+
+## Contabilidad
+
+Partida doble completa: los documentos operativos generan sus asientos solos y los movimientos manuales se cargan contra el plan de cuentas.
+
+![Libro Diario: asientos automáticos de ventas, compras, caja y banco, y asientos manuales del diario general.](assets/manual/contabilidad.png)
+
+- Cada venta, compra, cobro y pago confirmado genera su asiento con las cuentas que correspondan; nada se duplica en planillas.
+- El Mayor por cuenta muestra el corrido completo, y el Balance de sumas y saldos resume el período con centros de costo.
+- Las cuentas de tesorería imputan contra su subcuenta propia: el código del plan es el código visible en listados y selectores.
+- Los cierres mensuales y de ejercicio bloquean la carga en períodos ya cerrados.
+
+## Nómina
+
+Legajos, liquidaciones y licencias con el convenio CCT como fuente única de escalas y categorías.
+
+![Padrón de empleados: legajo automático, CUIL, sector, CBU y cuenta de sueldos.](assets/manual/empleados.png)
+
+- El alta de empleado crea solo su contacto persona y lo vincula al legajo: el empleado es también un contacto del padrón único.
+- Cada legajo guarda convenio y categoría CCT; el básico se valida contra la escala vigente a la fecha de ingreso.
+- La liquidación reúne conceptos remunerativos y no remunerativos, descuentos y contribuciones, y al confirmarse genera el recibo en PDF y el asiento.
+
+## Kiosco de fichaje y control horario
+
+Reloj de planta sin sesión: en una tablet o PC se abre la pantalla de fichaje y cada operario registra su entrada o salida con legajo o CUIL + PIN personal.
+
+![Pantalla pública de fichaje: identificador, PIN, tipo de movimiento y teclado numérico.](assets/manual/fichaje.png)
+
+- En la **ficha del empleado** se cargan el **PIN** (se guarda hasheado, nunca visible), la **hora de entrada esperada** y la **tolerancia** en minutos.
+- En `/fichaje` el operario ingresa legajo o CUIL + PIN y elige entrada, salida o pausa. El empleado dado de baja no puede fichar.
+- El **reporte de control horario** (PDF o CSV, desde la solapa Fichajes del legajo) muestra primera entrada, última salida, pausas, horas trabajadas y **llegadas tarde** contra la hora esperada más la tolerancia.
+
+## Contactos
+
+Clientes, proveedores y talleres en un solo padrón. Un mismo contacto puede cumplir más de un rol; las marcas se cargan en su ficha.
+
+![Padrón de contactos con rol, documento y saldos.](assets/manual/contactos.png)
+
+- La ficha reúne identificación, domicilio, facturación, datos bancarios y roles.
+- Desde la ficha se comparten los enlaces del portal: documento puntual, portal completo del contacto y, para talleres, el enlace de trabajo.
+- La cuenta corriente del contacto se imprime en PDF desde su ficha.
+
+## Correo
+
+Plantillas con variables, firmas, envío SMTP a contactos o emails sueltos, adjuntos del servidor o nuevos, y registro completo de envíos con reintentos.
+
+![Pantalla de correo con plantillas, firmas y registro de envíos.](assets/manual/correo.png)
+
+- Creá plantillas con variables como `{{contacto.nombre}}` y una firma predeterminada por empresa.
+- El botón **+ Nuevo correo** abre la composición en pantalla completa: se puede guardar como borrador y enviar más tarde desde la solapa Borradores.
+- Si un envío falla, queda registrado con sus adjuntos y se reintenta con retroceso programado, manual o desde la propia pantalla.
+- Los documentos se adjuntan generados al vuelo, sin guardarlos antes como archivo.
+
+## Mi portal
+
+El espacio del contacto autenticado: solo se accede con el permiso portal.acceder y todo se acota al contacto vinculado a tu usuario.
+
+![Mi portal con documentos, datos propios, cuenta corriente, archivos, proyectos y tareas.](assets/manual/mi-portal.png)
+
+- **Mis documentos**: ventas, compras, trabajos, cobros, pagos y operaciones del contacto, cada uno con su PDF. Las URLs usan el número visible del comprobante, no el id interno.
+- **Editar mis datos**: la misma ficha de contactos, con los datos bancarios en su sección. Lo fiscal —CUIT y condición IVA— no se toca desde acá.
+- **Cuenta corriente**: el estado de cuenta como cliente y como proveedor, con descarga en PDF.
+- **Mis archivos**: los adjuntos de tu ficha, tus carpetas y expedientes y tus proyectos, con subida, renombre y borrado.
+- **Mis proyectos y Mis tareas**: lo asignado a tu contacto, y las tareas se gestionan en pantalla propia.
+- Si además sos empleado, aparecen tu **legajo** con convenio y categoría CCT, tus **liquidaciones** con el recibo en PDF y la solicitud de **licencias** —vacaciones, ausencias justificadas, médicas o permisos— que nace pendiente de aprobación de RRHH.
+
+> Sin cuenta, un cliente igual puede ver un documento o todo su portal con el enlace por token que se comparte desde la ficha del documento o del contacto. No expone ninguna navegación interna.
+
+## Canales de venta
+
+WooCommerce, Mercado Libre y Mercado Pago se operan desde el módulo Canales Online, con analítica, pedidos, publicaciones y configuración por canal.
+
+![WooCommerce: analítica de facturación, pedidos, productos vinculados, cupones y envíos.](assets/manual/woocommerce.png)
+
+- Configurá cada canal en su solapa Configuración: URL de la tienda o cuenta, credenciales y mapeos de precio, stock y cobros. Las claves quedan guardadas en la base, nunca en archivos sueltos.
+- Publicá y vinculá productos: cada publicación de la tienda se vincula a un producto del ERP por tienda, así el mismo producto puede tener publicaciones distintas en cada canal y tienda.
+- Los pedidos pagos entran solos con su cliente, y se convierten en venta y cobro. El stock se publica con debounce y el backorder respeta la configuración del producto.
+- En Mercado Pago, cada pago se concilia contra su venta o su orden de WooCommerce y las comisiones quedan clasificadas por rubro contable.
+
+## Catálogo público y rutas de stock
+
+Dos piezas cortas: la tienda pública por enlace y los movimientos automáticos entre depósitos.
+
+![Catálogo público por slug: productos publicados, sin costo ni stock exacto, con pedido de presupuesto.](assets/manual/catalogo.png)
+
+- El **catálogo público** se comparte como `/catalogo/<tu-tienda>`: muestra solo los productos marcados como publicados, nunca el costo ni el stock exacto, y el pedido crea un presupuesto en tu empresa.
+- Las **rutas de stock push/pull** (en Inventario) mueven mercadería entre ubicaciones según reglas: aceptación automática o manual, control de calidad (QC) que nunca auto-confirma, reposición por stock mínimo y ventana horaria, siempre con guarda anti-bucle.
+
+## Configuración
+
+Datos de la empresa, facturación electrónica, comprobantes y secuencias, correo saliente y aplicaciones activas.
+
+![Configuración de empresa con sus solapas de datos fiscales, correo y numeración.](assets/manual/configuracion.png)
+
+- Los certificados de ARCA y la llave privada viven en el servidor: trabajando en local o por VPN no hay exposición pública de ese material.
+- La numeración interna sale de la tabla de secuencias, re-sincronizada contra ARCA al emitir cada comprobante fiscal.
+- El correo saliente se configura acá: servidor SMTP, remitente y prueba de envío.

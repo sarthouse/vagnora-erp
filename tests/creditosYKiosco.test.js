@@ -15,6 +15,20 @@ import { BaseRepository } from '../src/core/BaseRepository.js';
 import { MODELS } from '../src/db/models.js';
 import { ESTADOS_PRESTAMO, ESTADOS_CUOTA_PRESTAMO, ORIGENES_FICHAJE } from '../src/core/stateMachine.js';
 
+test('Seed de bancos principales de Argentina en el catalogo', async () => {
+  await withIsolatedDb(async () => {
+    authSvc.setupInitialAdmin({ username: 'admin_bancos', nombre: 'Admin Bancos', password: 'Password123!' });
+    const bancos = defaultPrestamoService.listBancos();
+    assert.ok(bancos.length >= 15, `se esperaban al menos 15 bancos sembrados, hay ${bancos.length}`);
+    const nombres = bancos.map((b) => b.nombre);
+    for (const esperado of ['Banco de la Nación Argentina', 'Banco Galicia', 'BBVA Argentina', 'Banco Macro', 'Banco Credicoop']) {
+      assert.ok(nombres.includes(esperado), `falta ${esperado}`);
+    }
+    assert.ok(bancos.every((b) => b.codigo && b.nombre), 'todos con codigo y nombre');
+    assert.equal(new Set(bancos.map((b) => b.codigo)).size, bancos.length, 'codigos unicos');
+  });
+});
+
 test('Cheques en cartera y emitidos aparecen en el calendario unificado', async () => {
   await withIsolatedDb(async () => {
     authSvc.setupInitialAdmin({ username: 'admin_cred1', nombre: 'Admin Credito', password: 'Password123!' });

@@ -285,6 +285,7 @@ const router = createRouter()
   }))
 
   // --- PRESTAMOS Y CARPETA DE CREDITO ---
+  .get('/api/tesoreria/bancos', () => defaultPrestamoService.listBancos())
   .get('/api/tesoreria/prestamos', ({ query }) => defaultPrestamoService.listPrestamos({
     estado: query.get('estado') || undefined,
   }))

@@ -33,7 +33,10 @@ export async function renderChequesView() {
     const sumMonto = (arr) => arr.reduce((s, c) => s + Number(c.monto || 0), 0);
 
     const openNuevoChequeModal = async () => {
-      const contactos = await api('/api/contactos').catch((err) => { toast(err.message, true); return []; });
+      const [contactos, bancosCatalogo] = await Promise.all([
+        api('/api/contactos').catch((err) => { toast(err.message, true); return []; }),
+        api('/api/tesoreria/bancos').catch(() => []),
+      ]);
       showFormModal({
         title: 'Cargar Cheque de Tercero en Cartera',
         submitText: 'Guardar Cheque',
@@ -55,7 +58,11 @@ export async function renderChequesView() {
         },
         fields: [
           { name: 'numero', label: 'N° Cheque', type: 'text', required: true, placeholder: 'Ej: 12345678' },
-          { name: 'banco', label: 'Banco Emisor', type: 'text', placeholder: 'Ej: Banco Galicia' },
+          {
+            name: 'banco', label: 'Banco Emisor', type: 'combobox', allowFreeText: true,
+            placeholder: 'Buscar banco...',
+            items: (Array.isArray(bancosCatalogo) ? bancosCatalogo : []).map((b) => ({ value: b.nombre, label: b.nombre })),
+          },
           { name: 'sucursal', label: 'Sucursal', type: 'text', placeholder: 'Ej: Sucursal 12' },
           { name: 'monto', label: 'Monto ($)', type: 'number', step: '0.01', min: '0.01', required: true, placeholder: '0.00' },
           {

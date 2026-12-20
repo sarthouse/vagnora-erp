@@ -838,3 +838,76 @@
 
 .mp-monto-row { display: flex; justify-content: space-between; gap: var(--space-4); padding: var(--space-1) 0; border-bottom: 1px solid var(--border); }
 .mp-monto-valor { text-align: right; }
+
+/* Kiosco de fichaje: columna angosta centrada, targets grandes para dedo.
+   El teclado numérico replica un teléfono (3x4), no una columna de filas. */
+.fichaje-shell {
+  max-width: 430px;
+  margin: 24px auto;
+  padding: 0 12px;
+}
+
+.fichaje-form {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  margin-top: 16px;
+}
+
+.fichaje-campo {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-weight: var(--fw-semibold);
+}
+
+.fichaje-campo input,
+.fichaje-campo select {
+  min-height: 52px;
+  font-size: var(--fs-lg);
+  padding: 10px 14px;
+}
+
+.fichaje-campo input:focus-visible,
+.fichaje-campo select:focus-visible,
+.fichaje-key:focus-visible {
+  outline: 3px solid var(--color-gold);
+  outline-offset: 2px;
+}
+
+#fichaje-pin {
+  text-align: center;
+  justify-content: center;
+  letter-spacing: .35em;
+  font-size: var(--fs-xl);
+  font-weight: var(--fw-bold);
+}
+
+.fichaje-numpad {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 10px;
+}
+
+.fichaje-key {
+  min-height: 62px;
+  text-align: center;
+  font-size: var(--fs-xl);
+  font-weight: var(--fw-bold);
+  border-radius: var(--radius-lg);
+}
+
+.fichaje-numpad .fichaje-key { justify-content: center; }
+
+.fichaje-key-aux {
+  font-size: var(--fs-sm);
+}
+
+.fichaje-form .actions { margin-top: 2px; }
+
+.fichaje-submit-wrap .btn {
+  width: 100%;
+  min-height: 56px;
+  font-size: var(--fs-lg);
+  font-weight: var(--fw-bold);
+}

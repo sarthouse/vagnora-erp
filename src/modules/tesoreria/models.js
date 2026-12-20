@@ -300,6 +300,21 @@ export const TESORERIA_MODELS = {
     ],
   },
 
+  bancos: {
+    table: 'bancos',
+    timestamps: false,
+    defaultOrder: 'nombre ASC',
+    fields: {
+      codigo: { type: 'TEXT', notNull: true, required: true, label: 'Código' },
+      nombre: { type: 'TEXT', notNull: true, required: true, label: 'Banco' },
+      activo: { type: 'INTEGER', notNull: true, default: 1, boolean: true },
+    },
+    constraints: ['UNIQUE(empresa_id, codigo)'],
+    indexes: [
+      { name: 'idx_bancos_nombre', columns: ['empresa_id', 'nombre'] },
+    ],
+  },
+
   cotizaciones_moneda: {
     table: 'cotizaciones_moneda',
     fields: {

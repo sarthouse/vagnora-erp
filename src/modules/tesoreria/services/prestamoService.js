@@ -48,6 +48,12 @@ export class PrestamoService {
     this.cuotaRepo = deps.cuotaRepo || new BaseRepository({ model: MODELS.prestamo_cuotas });
     this.itemRepo = deps.itemRepo || new BaseRepository({ model: MODELS.carpeta_credito_items });
     this.carpetaRepo = deps.carpetaRepo || new BaseRepository({ model: MODELS.carpetas });
+    this.bancoRepo = deps.bancoRepo || new BaseRepository({ model: MODELS.bancos });
+  }
+
+  /** Catálogo de bancos sembrado (principales de Argentina), para selects. */
+  listBancos() {
+    return this.bancoRepo.query().where('activo', 1).orderBy('nombre', 'ASC').all();
   }
 
   listPrestamos({ estado } = {}) {
