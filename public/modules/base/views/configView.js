@@ -1,7 +1,7 @@
 import { ENTORNOS_AFIP } from '../../../lib/ssotConstants.js';
 import { api, toast, refreshKPIs } from '../../../lib/api.js';
 import { TIPOS_IMPUESTO, CARACTERES_DOCUMENTO } from '../../../lib/ssotConstants.js';
-import { esc, PROVINCIAS_AR, fmtDateTime } from '../../../lib/format.js';
+import { esc, PROVINCIAS_AR, fmtDateTime, renderActionBtn } from '../../../lib/format.js';
 import { mountFileDropzone } from '../../../lib/avatarUploader.js';
 import { mountViewSchema, renderDataTable, renderSpreadsheetTable, showConfirmModal, showFormModal } from '../../../lib/engine/index.js';
 import { mountImpresorasTab, mountEtiquetasTab, mountSpoolTab } from './impresionConfigTabs.js';
@@ -271,7 +271,7 @@ export async function renderConfigView() {
                       ],
                     },
                     {
-                      title: 'Preferencias de Impresión PDF y LCT',
+                      title: 'Preferencias de Impresión PDF',
                       fields: [
                         {
                           name: 'print_formato',
@@ -296,53 +296,7 @@ export async function renderConfigView() {
                         },
                         { name: 'print_mostrar_logo', label: 'Mostrar logo en PDF', type: 'checkbox' },
                         { name: 'print_modo_economico', label: 'Modo tinta económico', type: 'checkbox' },
-                        { name: 'usa_presentaciones_ventas', label: 'Usar presentaciones en ventas y operaciones de stock', type: 'checkbox' },
-                        { name: 'pos_bloquear_sin_stock', label: 'Bloquear ventas POS sin stock en la ubicación de la caja', type: 'checkbox' },
-                        { name: 'catalogo_slug', label: 'Slug del catálogo público', type: 'text', placeholder: 'mi-tienda' },
-                        { name: 'catalogo_lista_precio_id', label: 'Lista de precios del catálogo (vacía = Consultar)', type: 'select', options: [{ value: '', label: '-- Consultar --' }, ...((Array.isArray(listasPreciosCatalogo) ? listasPreciosCatalogo : (listasPreciosCatalogo?.rows || listasPreciosCatalogo?.items || [])).map(l => ({ value: String(l.id), label: l.nombre }))) ] },
-                        { name: 'venta_sin_stock_pos', label: 'Venta sin stock en POS (el producto manda si está definido)', options: [{ value: '', label: 'Heredar' }, { value: '1', label: 'Permitir' }, { value: '0', label: 'Bloquear' }], type: 'select' },
-                        { name: 'venta_sin_stock_ventas', label: 'Venta sin stock en ventas internas', options: [{ value: '', label: 'Heredar' }, { value: '1', label: 'Permitir' }, { value: '0', label: 'Bloquear' }], type: 'select' },
-                        { name: 'venta_sin_stock_woo', label: 'Venta sin stock en WooCommerce', options: [{ value: '', label: 'Heredar' }, { value: '1', label: 'Permitir' }, { value: '0', label: 'Bloquear' }], type: 'select' },
-                        { name: 'venta_sin_stock_meli', label: 'Venta sin stock en Mercado Libre', options: [{ value: '', label: 'Heredar' }, { value: '1', label: 'Permitir' }, { value: '0', label: 'Bloquear' }], type: 'select' },
-                        {
-                          name: 'pos_medio_pago_defecto',
-                          label: 'Medio de pago por defecto en POS al iniciar cada venta',
-                          type: 'select',
-                          options: [
-                            { value: 'Efectivo', label: 'Efectivo' },
-                            { value: 'Transferencia', label: 'Transferencia' },
-                            { value: 'Tarjeta de Débito', label: 'Tarjeta de Débito' },
-                            { value: 'Tarjeta de Crédito', label: 'Tarjeta de Crédito' },
-                            { value: 'MercadoPago', label: 'MercadoPago' },
-                          ],
-                        },
-                        { name: 'pos_tope_consumidor_final', label: 'Tope para identificar al comprador en POS con Consumidor Final (0 = sin aviso)', type: 'number', min: 0, step: 'any' },
-                        { name: 'pos_descuento_max_pct', label: 'Descuento máximo en POS por defecto de empresa % (-1 = sin tope; el del grupo tiene prioridad)', type: 'number', min: -1, max: 100, step: 'any' },
-                        { name: 'formato_decimales_monto', label: 'Decimales en montos', type: 'number', min: 0, max: 4, step: 1 },
-                        { name: 'formato_decimales_cantidad', label: 'Decimales en cantidades', type: 'number', min: 0, max: 4, step: 1 },
-                        { name: 'formato_decimales_porcentaje', label: 'Decimales en porcentajes', type: 'number', min: 0, max: 2, step: 1 },
-                        ...DOMINIOS_DECIMALES_UI.flatMap(dom => dom.campos.map(campo => ({
-                          name: `dec_${dom.k}_${campo}`,
-                          label: `${dom.label} · decimales en ${campo === 'monto' ? 'montos' : campo === 'cantidad' ? 'cantidades' : 'porcentajes'} (vacío = global)`,
-                          type: 'number',
-                          min: 0,
-                          max: campo === 'porcentaje' ? 2 : 4,
-                          step: 1,
-                        }))),
-                        {
-                          name: 'metodo_valuacion_inventario',
-                          label: 'Método de valuación de inventario',
-                          type: 'select',
-                          searchable: false,
-                          options: [
-                            { value: 'lote', label: 'Por lote: costo de cada lote' },
-                            { value: 'promedio', label: 'Promedio ponderado móvil por producto' },
-                          ],
-                        },
                         { name: 'print_pie_comprobante', label: 'Pie fijo en comprobantes', type: 'text', full: true },
-                        { name: 'lct_ultimo_deposito_periodo', label: 'Últ. Depósito LCT (Período)', type: 'month' },
-                        { name: 'lct_ultimo_deposito_fecha', label: 'Últ. Depósito LCT (Fecha)', type: 'date' },
-                        { name: 'lct_ultimo_deposito_banco', label: 'Últ. Depósito LCT (Banco)', type: 'text' },
                         {
                           name: 'logo_data',
                           label: 'Logo de Empresa',
@@ -370,6 +324,85 @@ export async function renderConfigView() {
                             });
                           },
                         },
+                      ],
+                    },
+                  ],
+                },
+              });
+            },
+          },
+          {
+            id: 'parametros',
+            label: 'Parámetros técnicos',
+            onMount: (panelEl) => {
+              mountViewSchema(panelEl, {
+                state,
+                sheet: {
+                  groups: [
+                    {
+                      title: 'Punto de venta y venta sin stock',
+                      fields: [
+                        { name: 'usa_presentaciones_ventas', label: 'Usar presentaciones en ventas y operaciones de stock', type: 'checkbox' },
+                        { name: 'pos_bloquear_sin_stock', label: 'Bloquear ventas POS sin stock en la ubicación de la caja', type: 'checkbox' },
+                        { name: 'venta_sin_stock_pos', label: 'Venta sin stock en POS (el producto manda si está definido)', options: [{ value: '', label: 'Heredar' }, { value: '1', label: 'Permitir' }, { value: '0', label: 'Bloquear' }], type: 'select' },
+                        { name: 'venta_sin_stock_ventas', label: 'Venta sin stock en ventas internas', options: [{ value: '', label: 'Heredar' }, { value: '1', label: 'Permitir' }, { value: '0', label: 'Bloquear' }], type: 'select' },
+                        { name: 'venta_sin_stock_woo', label: 'Venta sin stock en WooCommerce', options: [{ value: '', label: 'Heredar' }, { value: '1', label: 'Permitir' }, { value: '0', label: 'Bloquear' }], type: 'select' },
+                        { name: 'venta_sin_stock_meli', label: 'Venta sin stock en Mercado Libre', options: [{ value: '', label: 'Heredar' }, { value: '1', label: 'Permitir' }, { value: '0', label: 'Bloquear' }], type: 'select' },
+                        {
+                          name: 'pos_medio_pago_defecto',
+                          label: 'Medio de pago por defecto en POS al iniciar cada venta',
+                          type: 'select',
+                          options: [
+                            { value: 'Efectivo', label: 'Efectivo' },
+                            { value: 'Transferencia', label: 'Transferencia' },
+                            { value: 'Tarjeta de Débito', label: 'Tarjeta de Débito' },
+                            { value: 'Tarjeta de Crédito', label: 'Tarjeta de Crédito' },
+                            { value: 'MercadoPago', label: 'MercadoPago' },
+                          ],
+                        },
+                        { name: 'pos_tope_consumidor_final', label: 'Tope para identificar al comprador en POS con Consumidor Final (0 = sin aviso)', type: 'number', min: 0, step: 'any' },
+                        { name: 'pos_descuento_max_pct', label: 'Descuento máximo en POS por defecto de empresa % (-1 = sin tope; el del grupo tiene prioridad)', type: 'number', min: -1, max: 100, step: 'any' },
+                      ],
+                    },
+                    {
+                      title: 'Catálogo público',
+                      fields: [
+                        { name: 'catalogo_slug', label: 'Slug del catálogo público', type: 'text', placeholder: 'mi-tienda' },
+                        { name: 'catalogo_lista_precio_id', label: 'Lista de precios del catálogo (vacía = Consultar)', type: 'select', options: [{ value: '', label: '-- Consultar --' }, ...((Array.isArray(listasPreciosCatalogo) ? listasPreciosCatalogo : (listasPreciosCatalogo?.rows || listasPreciosCatalogo?.items || [])).map(l => ({ value: String(l.id), label: l.nombre }))) ] },
+                      ],
+                    },
+                    {
+                      title: 'Formatos numéricos',
+                      fields: [
+                        { name: 'formato_decimales_monto', label: 'Decimales en montos', type: 'number', min: 0, max: 4, step: 1 },
+                        { name: 'formato_decimales_cantidad', label: 'Decimales en cantidades', type: 'number', min: 0, max: 4, step: 1 },
+                        { name: 'formato_decimales_porcentaje', label: 'Decimales en porcentajes', type: 'number', min: 0, max: 2, step: 1 },
+                        ...DOMINIOS_DECIMALES_UI.flatMap(dom => dom.campos.map(campo => ({
+                          name: `dec_${dom.k}_${campo}`,
+                          label: `${dom.label} · decimales en ${campo === 'monto' ? 'montos' : campo === 'cantidad' ? 'cantidades' : 'porcentajes'} (vacío = global)`,
+                          type: 'number',
+                          min: 0,
+                          max: campo === 'porcentaje' ? 2 : 4,
+                          step: 1,
+                        }))),
+                      ],
+                    },
+                    {
+                      title: 'Inventario y comprobantes',
+                      fields: [
+                        {
+                          name: 'metodo_valuacion_inventario',
+                          label: 'Método de valuación de inventario',
+                          type: 'select',
+                          searchable: false,
+                          options: [
+                            { value: 'lote', label: 'Por lote: costo de cada lote' },
+                            { value: 'promedio', label: 'Promedio ponderado móvil por producto' },
+                          ],
+                        },
+                        { name: 'lct_ultimo_deposito_periodo', label: 'Últ. Depósito LCT (Período)', type: 'month' },
+                        { name: 'lct_ultimo_deposito_fecha', label: 'Últ. Depósito LCT (Fecha)', type: 'date' },
+                        { name: 'lct_ultimo_deposito_banco', label: 'Últ. Depósito LCT (Banco)', type: 'text' },
                       ],
                     },
                     {
@@ -442,9 +475,14 @@ export async function renderConfigView() {
                               hostEl.innerHTML = '<p class="muted">No se pudo leer el diagnóstico del entorno.</p>';
                               return;
                             }
-                            hostEl.innerHTML = '<div id="cfg-diagnostico"></div><p class="muted">Las variables de infraestructura (conexión segura, proxy y clave de bases) se editan en el archivo de entorno del servidor (.env) y requieren reiniciar el servidor. Acá solo se muestra su estado, nunca sus valores.</p>';
+                            hostEl.innerHTML = `<div class="actions mb-sm">${renderActionBtn({ icon: 'duplicate', title: 'Copiar diagnóstico', attrs: { id: 'cfg-diag-copy' } })}</div><div id="cfg-diagnostico"></div><p class="muted">Las variables de infraestructura (conexión segura, proxy y clave de bases) se editan en el archivo de entorno del servidor (.env) y requieren reiniciar el servidor. Acá solo se muestra su estado, nunca sus valores.</p>`;
                             renderDataTable(hostEl.querySelector('#cfg-diagnostico'), {
                               rows: filasDiagnostico,
+                              selectable: false,
+                              sortable: false,
+                              resizable: false,
+                              paginate: false,
+                              reorderColumns: false,
                               emptyText: 'Sin datos de diagnóstico.',
                               columns: [
                                 { label: 'Parámetro', render: (r) => esc(r.parametro) },
@@ -455,6 +493,15 @@ export async function renderConfigView() {
                                     : (r.ok === 0 ? `<span class="badge badge-warn">${esc(r.estado)}</span>` : esc(r.estado)),
                                 },
                               ],
+                            });
+                            hostEl.querySelector('#cfg-diag-copy')?.addEventListener('click', async () => {
+                              const texto = ['Diagnóstico del entorno', ...filasDiagnostico.map((r) => `${r.parametro}: ${r.estado}`)].join('\n');
+                              try {
+                                await navigator.clipboard.writeText(texto);
+                                toast('Diagnóstico copiado');
+                              } catch {
+                                toast('No se pudo copiar automáticamente', true);
+                              }
                             });
                           },
                         },
