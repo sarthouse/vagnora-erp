@@ -1,6 +1,8 @@
 import { api, toast } from '../../../lib/api.js';
 import { esc, fmtMoney, fmtNum } from '../../../lib/format.js';
 import { mountPageView, renderDataTable } from '../../../lib/engine/index.js';
+import { openPdfFromGetEndpoint } from '../../../lib/printClient.js';
+import { descargarDesdeApi } from '../../../lib/download.js';
 
 const fmtPct = (n) => `${fmtNum(Number(n || 0), 1)} %`;
 
@@ -43,10 +45,26 @@ export async function renderMargenConsolidadoView() {
               <label for="margen-f-hasta">Hasta</label>
               <input type="date" id="margen-f-hasta" class="input" value="${esc(filtros.hasta || '')}">
               <button type="button" class="btn btn-secondary btn-sm" id="margen-aplicar">Aplicar</button>
+              <button type="button" class="btn btn-sm" id="margen-pdf">Imprimir PDF</button>
+              <button type="button" class="btn btn-sm" id="margen-csv">Exportar CSV</button>
             </div>
             <div id="margen-table"></div>
           </div>`,
         onMount: (panel) => {
+          panel.querySelector('#margen-pdf')?.addEventListener('click', () => {
+            const qs2 = new URLSearchParams({ agrupar: filtros.agrupar });
+            if (filtros.desde) qs2.set('desde', filtros.desde);
+            if (filtros.hasta) qs2.set('hasta', filtros.hasta);
+            openPdfFromGetEndpoint(`/api/print/margen-consolidado/pdf?${qs2.toString()}`);
+          });
+          panel.querySelector('#margen-csv')?.addEventListener('click', async () => {
+            try {
+              const qs2 = new URLSearchParams({ agrupar: filtros.agrupar });
+              if (filtros.desde) qs2.set('desde', filtros.desde);
+              if (filtros.hasta) qs2.set('hasta', filtros.hasta);
+              await descargarDesdeApi(`/api/reportes/margen-consolidado/csv?${qs2.toString()}`, 'margen-consolidado.csv');
+            } catch (err) { toast(err.message, true); }
+          });
           panel.querySelector('#margen-aplicar')?.addEventListener('click', () => {
             filtros.agrupar = panel.querySelector('#margen-f-agrupar')?.value || 'producto';
             filtros.desde = panel.querySelector('#margen-f-desde')?.value || '';

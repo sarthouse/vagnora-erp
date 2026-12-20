@@ -1,4 +1,5 @@
-import { api, apiBlob, toast } from '../../../lib/api.js';
+import { api, toast } from '../../../lib/api.js';
+import { openPdfFromGetEndpoint } from '../../../lib/printClient.js';
 import {
   DRIVERS_IMPRESORA,
   ROLES_IMPRESORA,
@@ -292,34 +293,8 @@ export async function mountEtiquetasTab(panelEl) {
         {
           label: 'Vista Previa PDF',
           className: 'btn btn-sm',
-          onClick: async (r) => {
-            try {
-              const blob = await apiBlob('/api/etiquetas/generar', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({
-                  plantilla_id: r.id,
-                  lenguaje: LENGUAJES_IMPRESION.PDF,
-                  items: [
-                    {
-                      modelo: 'PRODUCTO EJEMPLO',
-                      nombre: 'Producto Ejemplo',
-                      sku: 'SKU-DEMO-01',
-                      codigo_barras: '7790000000018',
-                      precio: 12500,
-                      lote: 'L-2026-01',
-                      entrega: 'OC-101',
-                      copias: 2,
-                    },
-                  ],
-                }),
-              });
-              const url = URL.createObjectURL(blob);
-              window.open(url, '_blank', 'noopener');
-              setTimeout(() => URL.revokeObjectURL(url), 60_000);
-            } catch (err) {
-              toast(err.message, true);
-            }
+          onClick: (r) => {
+            openPdfFromGetEndpoint(`/api/print/etiquetas/plantilla/${r.id}/preview`);
           },
         },
         {

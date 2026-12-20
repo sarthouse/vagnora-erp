@@ -2,6 +2,8 @@ import { api, toast } from '../../../lib/api.js';
 import { esc, estadoBadge, fmtDate, fmtMoney } from '../../../lib/format.js';
 import { mountPageView, renderDataTable, createModal, showConfirmModal } from '../../../lib/engine/index.js';
 import { createEntityPicker } from '../../../lib/autocomplete.js';
+import { openPdfFromGetEndpoint } from '../../../lib/printClient.js';
+import { descargarDesdeApi } from '../../../lib/download.js';
 
 
 export async function renderConciliacionBancariaViewNueva() {
@@ -28,7 +30,11 @@ export async function renderConciliacionBancariaViewNueva() {
         { label: 'Ignorados', value: String(resumen.ignorados ?? 0) },
         { label: 'Monto pendiente', value: fmtMoney(resumen.monto_pendiente || 0) },
       ],
-      actions: [{ label: 'Importar extracto CSV', primary: true, onClick: abrirImportacion }],
+      actions: [
+        { label: 'Imprimir PDF', onClick: () => { if (!cuentaId) { toast('Seleccioná una cuenta bancaria primero', true); return; } openPdfFromGetEndpoint(`/api/print/conciliacion/${cuentaId}/pdf`); } },
+        { label: 'Exportar CSV', onClick: async () => { if (!cuentaId) { toast('Seleccioná una cuenta bancaria primero', true); return; } try { await descargarDesdeApi(`/api/reportes/conciliacion/${cuentaId}/csv`, `conciliacion-${cuentaId}.csv`); } catch (err) { toast(err.message, true); } } },
+        { label: 'Importar extracto CSV', primary: true, onClick: abrirImportacion },
+      ],
       bodyHtml: `
         <div class="card">
           <div class="mb-sm">

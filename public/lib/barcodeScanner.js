@@ -1,4 +1,5 @@
-import { api, apiBlob, toast } from './api.js';
+import { api, toast } from './api.js';
+import { openPdfFromGetEndpoint } from './printClient.js';
 import { LENGUAJES_IMPRESION, ESTADOS_PRINT_JOB } from './ssotConstants.js';
 
 /**
@@ -112,9 +113,19 @@ export async function printEtiquetasRapido({
   };
 
   if (lenguaje === LENGUAJES_IMPRESION.PDF) {
-    const blob = await apiBlob('/api/etiquetas/generar', { method: 'POST', body: payload });
-    const url = URL.createObjectURL(blob);
-    window.open(url, '_blank');
+    if (Array.isArray(items) && items.length && !(ids || []).length) {
+      const resPdf = await api('/api/spool/imprimir-etiquetas', { method: 'POST', body: payload });
+      if (resPdf?.job?.estado === ESTADOS_PRINT_JOB.ERROR) toast(`Error de impresión: ${resPdf.job.error_msg}`, true);
+      return { mode: 'pdf', res: resPdf };
+    }
+    const qs = new URLSearchParams({
+      entidad: String(entidad || 'producto'),
+      ids: (ids || []).join(','),
+      copias: String(copias || 1),
+      ...(copias_segun_stock ? { copias_segun_stock: '1' } : {}),
+      ...(plantilla_id ? { plantilla_id: String(plantilla_id) } : {}),
+    });
+    openPdfFromGetEndpoint(`/api/print/etiquetas/pdf?${qs.toString()}`);
     return { mode: 'pdf' };
   }
 

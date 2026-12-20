@@ -1,4 +1,6 @@
-import { createRouter, orNotFound } from '../../../routes/http.js';
+import { createRouter, orNotFound, sendPdf } from '../../../routes/http.js';
+import { renderHojaRutaPdf } from '../print/flotasDeclarativo.js';
+import { getEmpresaConfig } from '../../base/services/configService.js';
 import { defaultFlotasService } from '../services/flotasService.js';
 import { defaultLogisticaProviderService } from '../services/logisticaProviderService.js';
 import { hasPermission } from '../../base/services/authService.js';
@@ -6,6 +8,11 @@ import { hasPermission } from '../../base/services/authService.js';
 const svc = defaultFlotasService;
 
 const router = createRouter()
+  .get('/api/print/hoja-ruta/:id/pdf', ({ params, res }) => {
+    const hoja = orNotFound(svc.getHoja(Number(params.id)), 'Hoja de ruta no encontrada');
+    const empCfg = (() => { try { return getEmpresaConfig() || {}; } catch { return {}; } })();
+    return sendPdf(res, renderHojaRutaPdf(hoja, empCfg), `HojaRuta_${hoja.numero || params.id}.pdf`);
+  })
   // Vehículos
   .get('/api/flotas/vehiculos', ({ query }) => svc.listVehiculos({ soloActivos: query.get('activos') === '1' }))
   .post('/api/flotas/vehiculos', ({ body, user }) => ({ id: svc.createVehiculo(body || {}, user).id }), { status: 201 })

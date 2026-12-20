@@ -7,6 +7,8 @@ import {
 } from '../../../lib/ssotConstants.js';
 import { esc, fmtDate, fmtMoney } from '../../../lib/format.js';
 import { renderDataTable, showConfirmModal, showFormModal } from '../../../lib/engine/index.js';
+import { openPdfFromGetEndpoint } from '../../../lib/printClient.js';
+import { descargarDesdeApi } from '../../../lib/download.js';
 
 const TIPO_ENTRADA_LABELS = {
   [TIPOS_ENTRADA_TRABAJO.HORAS_NORMALES]: 'Horas Normales',
@@ -437,6 +439,10 @@ export async function mountCostoLaboralSection(hostEl) {
         <label for="costo-lab-periodo">Período</label>
         <input type="month" id="costo-lab-periodo" class="input" value="${periodoActual}">
         <button type="button" class="btn btn-secondary btn-sm" id="costo-lab-aplicar">Ver</button>
+        <button type="button" class="btn btn-sm" id="costo-lab-pdf">Imprimir PDF</button>
+        <button type="button" class="btn btn-sm" id="costo-lab-csv">Exportar CSV</button>
+        <button type="button" class="btn btn-sm" id="ausentismo-pdf">Ausentismo PDF</button>
+        <button type="button" class="btn btn-sm" id="ausentismo-csv">Ausentismo CSV</button>
       </div>
       <div id="costo-lab-kpis"></div>
       <div id="costo-lab-ausentismo" class="mb-md"></div>
@@ -483,5 +489,10 @@ export async function mountCostoLaboralSection(hostEl) {
     }
   };
   hostEl.querySelector('#costo-lab-aplicar')?.addEventListener('click', dibujar);
+  const periodoActualDe = () => hostEl.querySelector('#costo-lab-periodo')?.value || periodoActual;
+  hostEl.querySelector('#costo-lab-pdf')?.addEventListener('click', () => openPdfFromGetEndpoint(`/api/print/costo-laboral/pdf?periodo=${encodeURIComponent(periodoActualDe())}`));
+  hostEl.querySelector('#ausentismo-pdf')?.addEventListener('click', () => openPdfFromGetEndpoint(`/api/print/ausentismo/pdf?periodo=${encodeURIComponent(periodoActualDe())}`));
+  hostEl.querySelector('#costo-lab-csv')?.addEventListener('click', async () => { try { await descargarDesdeApi(`/api/nomina/costo-laboral/csv?periodo=${encodeURIComponent(periodoActualDe())}`, 'costo-laboral.csv'); } catch (err) { toast(err.message, true); } });
+  hostEl.querySelector('#ausentismo-csv')?.addEventListener('click', async () => { try { await descargarDesdeApi(`/api/nomina/ausentismo/csv?periodo=${encodeURIComponent(periodoActualDe())}`, 'ausentismo.csv'); } catch (err) { toast(err.message, true); } });
   await dibujar();
 }

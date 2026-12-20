@@ -7,7 +7,8 @@ import { db } from '../../../db.js';
 import { listPlanCuentasTemplates, applyPlanCuentasTemplate } from '../../contabilidad/services/planCuentasTemplates.js';
 import { requirePasswordConfirmation } from '../../../middlewares/security.js';
 import { getEmpresaConfig } from '../../base/services/configService.js';
-import { handlePdfPrint, createRouter, orNotFound, parsePaginationParams, sendPdf } from '../../../routes/http.js';
+import { handlePdfPrint, createRouter, orNotFound, parsePaginationParams, sendPdf, sendCsv } from '../../../routes/http.js';
+import { specMargenConsolidado, specConciliacionBancaria, margenConsolidadoCsv, conciliacionCsv } from '../print/reportesAnaliticosDeclarativo.js';
 import { renderDocument } from '../../../core/print/declarative.js';
 import { specCobro, specPago, detalleDesdeSnapshot } from '../print/cobroPagoDeclarativo.js';
 import { specBalance, specLibroMayor, specEstadoResultados } from '../../contabilidad/print/reportesDeclarativo.js';
@@ -69,6 +70,32 @@ const router = createRouter()
     hasta: query.get('hasta') || undefined,
     agrupar: query.get('agrupar') || 'producto',
   }))
+  .get('/api/print/margen-consolidado/pdf', ({ query, res }) => {
+    const datos = getMargenConsolidado({
+      desde: query.get('desde') || undefined,
+      hasta: query.get('hasta') || undefined,
+      agrupar: query.get('agrupar') || 'producto',
+    });
+    const empCfg = getEmpresaConfig();
+    return sendPdf(res, renderDocument(specMargenConsolidado(datos, empCfg), empCfg), 'MargenConsolidado.pdf');
+  })
+  .get('/api/reportes/margen-consolidado/csv', ({ query, res }) => {
+    const datos = getMargenConsolidado({
+      desde: query.get('desde') || undefined,
+      hasta: query.get('hasta') || undefined,
+      agrupar: query.get('agrupar') || 'producto',
+    });
+    return sendCsv(res, margenConsolidadoCsv(datos), 'margen-consolidado.csv');
+  })
+  .get('/api/print/conciliacion/:cuentaId/pdf', ({ params, res }) => {
+    const datos = defaultConciliacionBancariaService.listConciliacion(Number(params.cuentaId));
+    const empCfg = getEmpresaConfig();
+    return sendPdf(res, renderDocument(specConciliacionBancaria(datos, empCfg), empCfg), `Conciliacion_${params.cuentaId}.pdf`);
+  })
+  .get('/api/reportes/conciliacion/:cuentaId/csv', ({ params, res }) => {
+    const datos = defaultConciliacionBancariaService.listConciliacion(Number(params.cuentaId));
+    return sendCsv(res, conciliacionCsv(datos), `conciliacion-${params.cuentaId}.csv`);
+  })
   .get('/api/print/cuenta-corriente/:contactoId/pdf', async ({ params, res }) => {
     const cuentaCorriente = orNotFound(await tesSvc.getCuentaCorriente(Number(params.contactoId)), 'Contacto no encontrado');
     const empCfg = getEmpresaConfig();

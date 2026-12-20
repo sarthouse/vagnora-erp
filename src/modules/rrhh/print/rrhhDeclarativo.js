@@ -338,3 +338,115 @@ export function specPapelTrabajoF931(consolidado = {}, emp = {}) {
     anulado: false,
   };
 }
+
+/** Costo laboral del período como spec declarativo. */
+export function specCostoLaboral(datos = {}, emp = {}) {
+  void emp;
+  const filas = Array.isArray(datos.por_empleado) ? datos.por_empleado : [];
+  const t = datos.totales || {};
+  return {
+    formato: 'A4',
+    encabezado: { tipo: 'empresa', titulo: 'COSTO LABORAL' },
+    contraparte: null,
+    bloques: [
+      { tipo: 'texto', texto: `Período ${datos.periodo || ''} · Contribuciones patronales ${numeroTxt(datos.contrib_pct ?? 24)}%` },
+      {
+        tipo: 'tabla',
+        columnas: [
+          { clave: 'legajo', label: 'Legajo', ancho: 18 },
+          { clave: 'empleado_nombre', label: 'Empleado', ancho: 52 },
+          { clave: 'bruto', label: 'Bruto', ancho: 26, align: 'right', formato: 'money' },
+          { clave: 'contribuciones_patronales', label: 'Contribuciones', ancho: 28, align: 'right', formato: 'money' },
+          { clave: 'provision_sac', label: 'Prov. SAC', ancho: 24, align: 'right', formato: 'money' },
+          { clave: 'provision_vacaciones', label: 'Prov. vacaciones', ancho: 28, align: 'right', formato: 'money' },
+          { clave: 'costo_laboral_total', label: 'Costo total', ancho: 28, align: 'right', formato: 'money', total: true },
+        ],
+        filas: filas.map((f) => ({
+          ...f,
+          empleado_nombre: f.empleado_nombre || `${f.apellido || ''} ${f.nombre || ''}`.trim(),
+        })),
+      },
+      {
+        tipo: 'totales',
+        lineas: [
+          { label: 'Bruto:', monto: numeroTxt(t.bruto) },
+          { label: 'Contribuciones:', monto: numeroTxt(t.contribuciones_patronales) },
+          { label: 'Provisión SAC:', monto: numeroTxt(t.provision_sac) },
+          { label: 'Provisión vacaciones:', monto: numeroTxt(t.provision_vacaciones) },
+        ],
+        total: { label: 'COSTO LABORAL TOTAL:', monto: numeroTxt(t.costo_laboral_total) },
+      },
+    ],
+    codigoBarras: null,
+    anulado: false,
+  };
+}
+
+/** Ausentismo del período como spec declarativo. */
+export function specAusentismo(datos = {}, emp = {}) {
+  void emp;
+  const filas = Array.isArray(datos.por_empleado) ? datos.por_empleado : [];
+  const t = datos.totales || {};
+  return {
+    formato: 'A4',
+    encabezado: { tipo: 'empresa', titulo: 'AUSENTISMO' },
+    contraparte: null,
+    bloques: [
+      { tipo: 'texto', texto: `Período ${datos.periodo || ''} · Días hábiles: ${numeroTxt(datos.dias_habiles ?? 0)} · Ausentismo ${numeroTxt(t.pct_ausentismo)}%` },
+      {
+        tipo: 'tabla',
+        columnas: [
+          { clave: 'legajo', label: 'Legajo', ancho: 18 },
+          { clave: 'empleado_nombre', label: 'Empleado', ancho: 62 },
+          { clave: 'dias_justificados', label: 'Justificados', ancho: 28, align: 'right' },
+          { clave: 'dias_sin_goce', label: 'Sin goce', ancho: 28, align: 'right' },
+          { clave: 'dias_injustificados', label: 'Injustificados', ancho: 28, align: 'right' },
+          { clave: 'total_dias', label: 'Total días', ancho: 28, align: 'right', total: true },
+        ],
+        filas: filas.map((f) => ({
+          ...f,
+          empleado_nombre: f.empleado_nombre || `${f.apellido || ''} ${f.nombre || ''}`.trim(),
+          total_dias: numeroTxt(f.total_dias ?? (Number(f.dias_justificados || 0) + Number(f.dias_sin_goce || 0) + Number(f.dias_injustificados || 0))),
+        })),
+      },
+    ],
+    codigoBarras: null,
+    anulado: false,
+  };
+}
+
+function numeroTxt(v) {
+  const n = Number(v || 0);
+  return Number.isFinite(n) ? n : 0;
+}
+
+function celdaCsvRrhh(valor) {
+  const s = String(valor ?? '');
+  return /[",\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+}
+
+export function costoLaboralCsv(datos = {}) {
+  const filas = Array.isArray(datos.por_empleado) ? datos.por_empleado : [];
+  const lineas = [['legajo', 'empleado', 'bruto', 'contribuciones_patronales', 'provision_sac', 'provision_vacaciones', 'costo_laboral_total'].join(',')];
+  for (const f of filas) {
+    lineas.push([
+      celdaCsvRrhh(f.legajo || ''), celdaCsvRrhh(f.empleado_nombre || `${f.apellido || ''} ${f.nombre || ''}`.trim()),
+      numeroTxt(f.bruto).toFixed(2), numeroTxt(f.contribuciones_patronales).toFixed(2),
+      numeroTxt(f.provision_sac).toFixed(2), numeroTxt(f.provision_vacaciones).toFixed(2), numeroTxt(f.costo_laboral_total).toFixed(2),
+    ].join(','));
+  }
+  return `${lineas.join('\r\n')}\r\n`;
+}
+
+export function ausentismoCsv(datos = {}) {
+  const filas = Array.isArray(datos.por_empleado) ? datos.por_empleado : [];
+  const lineas = [['legajo', 'empleado', 'dias_justificados', 'dias_sin_goce', 'dias_injustificados', 'total_dias'].join(',')];
+  for (const f of filas) {
+    lineas.push([
+      celdaCsvRrhh(f.legajo || ''), celdaCsvRrhh(f.empleado_nombre || `${f.apellido || ''} ${f.nombre || ''}`.trim()),
+      numeroTxt(f.dias_justificados), numeroTxt(f.dias_sin_goce), numeroTxt(f.dias_injustificados),
+      numeroTxt(f.total_dias ?? (Number(f.dias_justificados || 0) + Number(f.dias_sin_goce || 0) + Number(f.dias_injustificados || 0))),
+    ].join(','));
+  }
+  return `${lineas.join('\r\n')}\r\n`;
+}

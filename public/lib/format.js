@@ -1,5 +1,6 @@
 import { JURISDICCIONES_AR, PROVINCIAS_AR, getJurisdiccionByProvincia } from './jurisdicciones.js';
 import { toast } from './api.js';
+import { descargarBlob } from './download.js';
 import { parseMontoAr } from './ssotConstants.js';
 
 export { JURISDICCIONES_AR, PROVINCIAS_AR, getJurisdiccionByProvincia };
@@ -499,12 +500,7 @@ export function setupFileDropzones(container) {
 
 export function downloadCSV(csv, filename) {
   const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = filename;
-  a.click();
-  URL.revokeObjectURL(url);
+  descargarBlob(blob, filename);
 }
 
 export function exportRowsToCSV(headers, rows, filename) {

@@ -2,21 +2,11 @@ import * as nominaSvc from '../services/nominaService.js';
 import * as cctSvc from '../services/cctService.js';
 import * as lsdSvc from '../services/libroSueldosDigitalService.js';
 import { getConfig } from '../../base/services/configService.js';
-import { sendPdf, sendCsv, createRouter, orNotFound } from '../../../routes/http.js';
+import { sendPdf, sendCsv, sendTxtAttachment, createRouter, orNotFound } from '../../../routes/http.js';
 import { renderDocument } from '../../../core/print/declarative.js';
-import { specLiquidacion, specRecibos, detalleDesdeSnapshotLiquidacion, specPapelTrabajoF931 } from '../print/rrhhDeclarativo.js';
+import { specLiquidacion, specRecibos, detalleDesdeSnapshotLiquidacion, specPapelTrabajoF931, specCostoLaboral, specAusentismo, costoLaboralCsv, ausentismoCsv } from '../print/rrhhDeclarativo.js';
 import { defaultFirmaElectronicaService } from '../../proyectos/services/firmaService.js';
 import { defaultReclutamientoService } from '../services/reclutamientoService.js';
-
-function sendTxtAttachment(res, txt, filename) {
-  const buf = Buffer.from(txt, 'utf8');
-  res.writeHead(200, {
-    'Content-Type': 'text/plain; charset=utf-8',
-    'Content-Disposition': `attachment; filename="${filename}"`,
-    'Content-Length': buf.length,
-  });
-  res.end(buf);
-}
 
 function detalleLiquidacionParaPdf(id) {
   let det = orNotFound(nominaSvc.getLiquidacionById(id), 'Liquidación no encontrada');
@@ -49,6 +39,18 @@ const router = createRouter()
   .get('/api/nomina/parametros', () => nominaSvc.getParametrosPrevisionales())
   .get('/api/nomina/costo-laboral', ({ query }) => nominaSvc.getCostoLaboralPeriodo(query.get('periodo') || ''))
   .get('/api/nomina/ausentismo', ({ query }) => nominaSvc.getAusentismoPeriodo(query.get('periodo') || ''))
+  .get('/api/print/costo-laboral/pdf', ({ query, res }) => {
+    const datos = nominaSvc.getCostoLaboralPeriodo(query.get('periodo') || '');
+    const empCfg = getConfig()?.empresa || {};
+    return sendPdf(res, renderDocument(specCostoLaboral(datos, empCfg), empCfg), `CostoLaboral_${datos.periodo || ''}.pdf`);
+  })
+  .get('/api/nomina/costo-laboral/csv', ({ query, res }) => sendCsv(res, costoLaboralCsv(nominaSvc.getCostoLaboralPeriodo(query.get('periodo') || '')), 'costo-laboral.csv'))
+  .get('/api/print/ausentismo/pdf', ({ query, res }) => {
+    const datos = nominaSvc.getAusentismoPeriodo(query.get('periodo') || '');
+    const empCfg = getConfig()?.empresa || {};
+    return sendPdf(res, renderDocument(specAusentismo(datos, empCfg), empCfg), `Ausentismo_${datos.periodo || ''}.pdf`);
+  })
+  .get('/api/nomina/ausentismo/csv', ({ query, res }) => sendCsv(res, ausentismoCsv(nominaSvc.getAusentismoPeriodo(query.get('periodo') || '')), 'ausentismo.csv'))
   .put('/api/nomina/parametros', ({ body }) => nominaSvc.updateParametrosPrevisionales(body))
 
   .get('/api/nomina/conceptos', ({ query }) => nominaSvc.listConceptos({ soloActivos: query.get('activos') === '1' }))

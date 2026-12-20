@@ -139,6 +139,17 @@ export function sendXlsx(res, buffer, filename = 'datos.xlsx') {
   res.end(buffer);
 }
 
+export function sendTxtAttachment(res, txt, filename = 'datos.txt') {
+  const buf = Buffer.from(String(txt ?? ''), 'utf8');
+  const safeName = String(filename || 'datos.txt').replace(/[^a-zA-Z0-9_.-]+/g, '_');
+  res.writeHead(200, {
+    'Content-Type': 'text/plain; charset=utf-8',
+    'Content-Disposition': `attachment; filename="${safeName}"`,
+    'Content-Length': buf.length,
+  });
+  res.end(buf);
+}
+
 export function sendCsv(res, csvText, filename = 'datos.csv') {
   const safeName = String(filename || 'datos.csv').replace(/[^a-zA-Z0-9_.-]+/g, '_');
   res.writeHead(200, {

@@ -452,6 +452,17 @@ async function main() {
     }
   }
 
+  // 15. Impresión: prohibido window.print() en public/ (todo PDF va por el motor declarativo).
+  for (const file of publicJsFiles) {
+    const r = rel(file);
+    const raw = fileContents.get(file) || '';
+    raw.split('\n').forEach((linea, i) => {
+      if (/window\.print\s*\(/.test(linea) && !linea.includes('audit-allow-print')) {
+        errors.push(`[Regla 15 - Print] window.print() prohibido en ${r}:${i + 1} (usar openPdfFromGetEndpoint; opt-out explícito: comentario audit-allow-print)`);
+      }
+    });
+  }
+
   // 12. POO & SSOT en generadores PDF (src/services/print/*PdfService.js)
   let pdfOopCount = 0;
   for (const file of srcPrintFiles) {

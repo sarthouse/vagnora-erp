@@ -2,6 +2,7 @@ import { api, toast } from '../../../lib/api.js';
 import { esc, estadoBadge, fmtDate, linkMapa, linkSeguimientoEnvio } from '../../../lib/format.js';
 import { navigate } from '../../../router.js';
 import { mountPageView, renderDataTable, showFormModal, showConfirmModal } from '../../../lib/engine/index.js';
+import { openPdfFromGetEndpoint } from '../../../lib/printClient.js';
 
 const estadoHojaBadge = (estado) => estadoBadge(estado);
 const estadoParadaBadge = (estado) => {
@@ -191,11 +192,14 @@ export async function renderHojaRutaDetalleView({ id }) {
           <div class="card-header"><div><h2>Paradas del recorrido</h2></div></div>
           <div id="hr-paradas-table"></div>
           <div class="card-body">
-            <button type="button" class="btn btn-secondary" id="hr-imprimir" onclick="window.print()">Imprimir hoja de ruta</button>
+            <button type="button" class="btn btn-secondary" id="hr-imprimir">Imprimir hoja de ruta</button>
           </div>
         </div>
       `,
       onMount: (panel) => {
+        panel.querySelector('#hr-imprimir')?.addEventListener('click', () => {
+          openPdfFromGetEndpoint(`/api/print/hoja-ruta/${id}/pdf`);
+        });
         panel.querySelector('#hr-agregar-parada')?.addEventListener('click', async () => {
           const operacionId = panel.querySelector('#hr-remito')?.value;
           if (!operacionId) { toast('Seleccioná un remito', true); return; }
