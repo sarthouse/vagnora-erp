@@ -7,14 +7,20 @@
 
 ### Base y despacho
 - · **§4.1 Worker de despacho compartido (`dispatchWorkerService`):** cola única extensible (`mail` con tope de 5 intentos, `crm_outbox`, `telegram_polling`, `notificaciones_salientes`) con `runWithDatabase`, guard anti-solape y `getStatus()` en memoria (`3fb8ce7`).
+- · **P1 — Unificación de workers en `dispatchWorkerService`:** colas `webhooks_reintentos`, `woo_polling` y `meli_polling` (8 colas totales bajo un único timer en `server.js`, guard de cadencia de 60 s para los pollings y visibilidad en `GET /api/sistema/worker-status` / Configuración → Slack; `exportJobService` sigue con worker propio) (`0ec0ff0`).
+- · **P0 — Cifrado en reposo y timeout MP:** credenciales de WooCommerce, Mercado Libre y Mercado Pago cifradas con `cryptoVault` (retrocompatible con legados en claro y re-cifrado en el refresh OAuth de MeLi) + `MP_FETCH_TIMEOUT_MS` (30 s) en el wrapper de Mercado Pago (`5097ac4`).
 
 ### CRM
 - · **§8 Fase 1 — Saneamiento CRM:** credenciales cifradas con `cryptoVault` y máscara al leer, canal email unificado con `base-correo`, Mailchimp retirado como suscripción silenciosa, WhatsApp sin configurar en estado `Uncertain` con link `wa.me`, y lista de espera marcada solo al aceptar (`19d7169`).
 - · **CRM — Conversaciones, Bandeja sin responder y FRT:** tablas aditivas `crm_conversaciones` y `crm_mensajes` con dedupe, atribución `utm_*`/`ctwa_clid` y `primera_respuesta_at` en oportunidades, timeouts `AbortSignal.timeout(10000)` en adapters y fix de canales `llamada`/`reunion` (`7b202eb`); polling `getUpdates` de Telegram en el worker (`1e958d0`); Bandeja `/crm/bandeja` y métricas/gráfico de primera respuesta (FRT) en Analíticas (`c8dcfdd`).
+- · **Preguntas de Mercado Libre en CRM:** enum `mercadolibre` en conversaciones/mensajes/interacciones, cola `meli_preguntas` en `dispatchWorkerService` (sin crear contactos silenciosamente), respuesta desde `/crm/bandeja` vía `POST /answers` y `AbortSignal.timeout(30000)` en `meliFetch`/OAuth (`6c6b733`).
 - · **WhatsApp/Meta webhook público opt-in (§8 Fase 3 / §9b.2):** `GET/POST /api/webhooks/meta/whatsapp` con `hub.challenge`, verificación `X-Hub-Signature-256` sobre raw body con `api_secret_enc`, sin creación silenciosa de contactos y atribución Click-to-WhatsApp (`referral`/`ctwa_clid`) sin pisar valores previos (`0c24bef`).
 
 ### Integraciones
 - · **§16 Fase 1 — Notificaciones a Slack (backend y worker):** `slack_webhooks` cifrados con `cryptoVault`, `slack_reglas` con `umbral_monto` y `plantilla` editable con variables `{{...}}`, cola `notificaciones_salientes` en `dispatchWorkerService`, listeners en `domainEvents.js` y API CRUD `/api/slack/*` (`b722946`).
+- · **Pantalla de Configuración de Slack + monitor de worker:** `configSlackView.js` (canales cifrados, reglas con plantilla editable y estado de los envíos automáticos) + `GET /api/sistema/worker-status` (`657b074`).
+- · **Copy orientado al operador + P2 eventos Slack:** limpieza de jerga técnica visible en `appShell.js`, `integracionesView.js`, `crmPipelineView.js`, `crmAnalyticsView.js`, `configSlackView.js` y `mpView.js` (sin tocar la Documentación API); en `SLACK_EVENTS` se reemplazó `pos.cierre_diferencia` (nunca emitido) por los eventos reales `caja.cerrada`, `presupuesto.decision` y `afip.error_emision` (este último emitido desde los paths de error de `afipService`, sin datos sensibles) (`6701e93`).
+- · **P4 — Atribución y fiscal desde `meta_data` de WooCommerce:** `extractWooOrderMeta` (`_wc_order_attribution_utm_*`, click IDs `fbclid`/`gclid`/`ttclid`/`msclkid`/`ctwa_clid`, claves configurables `meta_key_cuit`/`meta_key_condicion_iva` con fallback), teléfono normalizado a dígitos y enriquecimiento de la oportunidad abierta en CRM sin pisar valores previos (`4a8c109`).
 
 ### UI
 - · **UI — Modo dark, tokens semánticos y auditores:** migración completa de CSS a tokens (0 hex y 0 `rgb/rgba` fuera de `tokens.css`), `docs/ui-tokens.md`, `npm run ui:audit` y `npm run ui:screens` (`1a5e57f`).

@@ -15,10 +15,13 @@ Un solo loop en segundo plano (§4.1) procesa todas las colas salientes/entrante
 | `telegram_polling` | Respuestas entrantes de Telegram (`getUpdates`, short-polling). |
 | `meli_preguntas` | Preguntas sin responder de Mercado Libre → Bandeja del CRM. |
 | `notificaciones_salientes` | Avisos a Slack (§16) con reintentos y backoff. |
+| `webhooks_reintentos` | Reintentos de entregas de webhooks genéricos salientes (`webhook_deliveries`). |
+| `woo_polling` | Sincronización automática de pedidos de WooCommerce (cadencia mínima 60 s + intervalo por tienda). |
+| `meli_polling` | Sincronización automática de pedidos de Mercado Libre (cadencia mínima 60 s + intervalo por cuenta). |
 
 **Dónde ver el estado:** `GET /api/sistema/worker-status` (permiso `sistema.config`) devuelve el snapshot en memoria (última corrida, duración, procesados/fallidos acumulados y último error por cola). En pantalla: **Configuración → Slack y notificaciones → solapa «Cola y salud»**.
 
-Los pollings propios de WooCommerce/Mercado Libre y el reintento de webhooks genéricos todavía corren con timers separados (ver su historial en la pantalla de cada integración; convergencia planificada en el roadmap §15).
+`server.js` corre un **único timer de despacho** para las 8 colas (los starters viejos de Woo/MeLi/webhooks quedaron como no-op deprecados). Woo/MeLi además respetan su cadencia interna por tienda (`polling_intervalo_min`): el guard de 60 s del worker evita sobre-consultar si el tick de despacho se configura más frecuente. El worker de exportaciones (`exportJobService`) todavía corre aparte, fuera de esta unificación.
 
 ## Telegram (CRM)
 
@@ -39,7 +42,7 @@ Los pollings propios de WooCommerce/Mercado Libre y el reintento de webhooks gen
 - **Conexión**: Configuración → Mercado Libre (OAuth de la cuenta: App ID/Client Secret/redirect; el `seller_id` se completa solo). Credenciales cifradas en reposo.
 - **Entrantes**: la cola `meli_preguntas` trae las preguntas `UNANSWERED` cada corrida y las registra en la Bandeja (`/crm/bandeja`, canal Mercado Libre) cuando el comprador existe: por conversación previa, por `contactos.meli_buyer_id` (se asigna al importar pedidos) o por un pedido importado ya vinculado a un contacto. Desconocidos se omiten con aviso en log.
 - **Respuesta**: desde la misma Bandeja — responder llama a `POST /answers` de MeLi y registra el saliente estampando la primera respuesta (sale de «Sin responder»).
-- Polling de pedidos/publicaciones: timer propio de la integración (ver su pantalla); timeouts de 30 s en todas las llamadas.
+- Polling de pedidos/publicaciones: cola `meli_polling` del worker compartido (cadencia mínima 60 s + intervalo por cuenta); timeouts de 30 s en todas las llamadas, incluido OAuth.
 
 ## Slack (§16)
 
@@ -47,11 +50,11 @@ Los pollings propios de WooCommerce/Mercado Libre y el reintento de webhooks gen
   - *Canales*: nombre, dirección del webhook de Slack (se guarda cifrada y nunca se muestra; al editar, dejar vacío o `********` conserva la actual), canal por defecto, activa/default. Botón **Probar** para un envío inmediato.
   - *Reglas*: evento → canal destino, umbral de monto opcional (anti-spam) y `plantilla` editable con variables `{{numero}}`, `{{cliente}}`, `{{total}}`, `{{titulo}}`, `{{valor}}`, `{{etapa}}`, `{{codigo}}`, `{{periodo}}`/`{{total_neto}}` (nómina: solo totales), `{{diferencia}}`/`{{esperado}}`/`{{contado}}` (caja), `{{decision}}` (presupuesto), `{{tipo_comprobante}}`/`{{mensaje}}` (AFIP). Vacía = texto por defecto del sistema; las variables desconocidas quedan vacías. Los mensajes ya encolados no se modifican al editar una regla.
   - *Cola y salud*: estado del worker compartido y tabla de `notificaciones_salientes` (estado, intentos, último error) filtrable por estado.
-- **Eventos suscriptos**: venta confirmada, oportunidad ganada, orden y etapas completadas/terminadas, nómina liquidada, cierre de caja (con diferencia destacada), decisión de presupuesto y error de emisión AFIP. El listener solo encola (nunca llama a Slack dentro de la transacción); el worker envía con timeout de 10 s y backoff (5 min → 30 min → 2 h → 6 h → 12 h).
+- **Eventos suscriptos**: venta confirmada, oportunidad ganada, orden y etapas completadas/terminadas, nómina liquidada, cierre de caja (con diferencia destacada), decisión de presupuesto y error de emisión AFIP. (Reemplazaron al inexistente `pos.cierre_diferencia`: el evento real de caja es `caja.cerrada`.) El listener solo encola (nunca llama a Slack dentro de la transacción); el worker envía con timeout de 10 s y backoff (5 min → 30 min → 2 h → 6 h → 12 h).
 
 ## WooCommerce · Mercado Pago · AFIP · Correo
 
-- **WooCommerce / Mercado Pago**: credenciales cifradas al guardar y enmascaradas al leer (mismo patrón que arriba); timeouts de 30 s. Woo sincroniza con polling saliente propio; MP se sincroniza manualmente desde su pantalla (extracto/pagos espejo) y admite `url_notificacion` para callbacks.
+- **WooCommerce / Mercado Pago**: credenciales cifradas con `cryptoVault` al guardar (retrocompatible con legados en claro, que se re-cifran al próximo guardado) y enmascaradas al leer; timeouts de 30 s en ambos (MP: `MP_FETCH_TIMEOUT_MS` en su `fetchImpl` por defecto, respetando un `signal` del caller). Woo sincroniza con la cola `woo_polling` del worker compartido y, al importar pedidos, extrae de `meta_data` la atribución (`_wc_order_attribution_utm_*`, click IDs `fbclid`/`gclid`/`ttclid`/`msclkid`/`ctwa_clid`) y los datos fiscales (CUIT y condición IVA vía `meta_key_cuit`/`meta_key_condicion_iva` configurables, con fallback a claves comunes) hacia el contacto —teléfono normalizado a dígitos— y hacia la oportunidad abierta del CRM, sin pisar valores ya cargados. MP se sincroniza manualmente desde su pantalla (extracto/pagos espejo) y admite `url_notificacion` para callbacks.
 - **AFIP/ARCA**: emisor/receptor validados antes de pedir el CAE; clave privada cifrada en reposo; los errores de emisión se registran en el log XML y además emiten `afip.error_emision` para poder avisar por Slack.
 - **Correo (base-correo)**: SMTP con credencial cifrada, plantillas con variables, firmas, registro `Enviado`/`Fallido` con reintentos automáticos por el worker (`mail`) y pantalla en Configuración → Correo.
 
