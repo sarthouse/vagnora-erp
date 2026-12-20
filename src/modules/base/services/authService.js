@@ -9,6 +9,7 @@ import { PASSWORD_MIN_LENGTH, soloDigitosDocumento, esCuitCuilValido, formatearC
 export { PASSWORD_MIN_LENGTH };
 
 const sesionRepo = new BaseRepository({ model: MODELS.sesiones });
+const usuariosAccesosRepo = new BaseRepository({ model: MODELS.usuarios_accesos });
 const empresaRepo = new BaseRepository({ model: MODELS.empresas });
 const usuarioEmpresaRepo = new BaseRepository({ model: MODELS.usuario_empresas });
 const usuarioRepo = new BaseRepository({
@@ -290,21 +291,96 @@ export function switchEmpresa(req, empresaId) {
     }
   }
   sesionRepo.query().where('token', token).update({ empresa_id: empId });
+  {
+    const { ip, user_agent } = _ipUserAgentDeReq(req);
+    registrarAccesoUsuario({ usuario_id: user.id, empresa_id: empId, email_intento: user.email || user.username || '', evento: 'cambio_empresa', ip, user_agent });
+  }
   return { ok: true, user: getSessionUser(req) };
 }
 
-export function login({ username, password }) {
+function _ipUserAgentDeReq(req) {
+  if (!req) return { ip: '', user_agent: '' };
+  const forwarded = String(req.headers?.['x-forwarded-for'] || '').split(',')[0].trim();
+  const ip = forwarded || String(req.socket?.remoteAddress || req.connection?.remoteAddress || '').trim();
+  return { ip: ip.slice(0, 60), user_agent: String(req.headers?.['user-agent'] || '').slice(0, 300) };
+}
+
+/**
+ * Auditoría de accesos (§7a): append-only, nunca guarda contraseñas ni
+ * tokens. Si el registro falla, se ignora en silencio (try/catch interno):
+ * un problema de auditoría jamás bloquea el login/logout.
+ */
+export function registrarAccesoUsuario({ usuario_id = null, empresa_id = null, email_intento = '', evento, ip = '', user_agent = '', motivo_fallo = '' } = {}) {
+  try {
+    if (!evento) return null;
+    return usuariosAccesosRepo.create({
+      empresa_id: empresa_id ? Number(empresa_id) : null,
+      usuario_id: usuario_id ? Number(usuario_id) : null,
+      email_intento: String(email_intento || '').trim().slice(0, 120),
+      evento: String(evento),
+      ip: String(ip || '').slice(0, 60),
+      user_agent: String(user_agent || '').slice(0, 300),
+      motivo_fallo: String(motivo_fallo || '').slice(0, 120),
+      creado_en: new Date().toISOString(),
+    });
+  } catch {
+    return null;
+  }
+}
+
+export function listarAccesosUsuarios({ usuario_id = null, empresa_id = null, evento = null, page = 1, pageSize = 25 } = {}) {
+  const qb = usuariosAccesosRepo.query();
+  if (usuario_id) qb.where('usuario_id', Number(usuario_id));
+  if (empresa_id) qb.where('empresa_id', Number(empresa_id));
+  if (evento) qb.where('evento', String(evento));
+  const filas = qb.orderBy('id', 'DESC').all();
+  const pageNum = Math.max(1, Math.trunc(Number(page) || 1));
+  const size = Math.min(200, Math.max(1, Math.trunc(Number(pageSize) || 25)));
+  return {
+    items: filas.slice((pageNum - 1) * size, pageNum * size),
+    total: filas.length,
+    page: pageNum,
+    page_size: size,
+  };
+}
+
+export function ultimoAccesoEn(usuarioId) {
+  try {
+    const fila = usuariosAccesosRepo.query()
+      .where('usuario_id', Number(usuarioId))
+      .where('evento', 'login_ok')
+      .orderBy('id', 'DESC')
+      .get();
+    return fila?.creado_en || '';
+  } catch {
+    return '';
+  }
+}
+
+export function login({ username, password }, req = null) {
   const uname = String(username || '').trim().toLowerCase();
-  if (!uname || !password) throw new Error('Usuario y contraseña obligatorios');
+  const { ip, user_agent } = _ipUserAgentDeReq(req);
+  if (!uname || !password) {
+    registrarAccesoUsuario({ email_intento: uname, evento: 'login_fallido', ip, user_agent, motivo_fallo: 'credenciales_faltantes' });
+    throw new Error('Usuario y contraseña obligatorios');
+  }
   const row = usuarioRepo.query('u')
     .select('u.*, g.nombre as grupo_nombre, g.permisos_json, g.es_admin')
     .leftJoin('grupos', 'g', 'g.id', 'u.grupo_id')
     .all()
     .find(u => String(u.username || '').toLowerCase() === uname);
   if (!row || !verifyPassword(password, row.password_hash)) {
+    registrarAccesoUsuario({
+      usuario_id: row?.id || null,
+      email_intento: uname,
+      evento: 'login_fallido',
+      ip, user_agent,
+      motivo_fallo: row ? 'password_invalida' : 'usuario_inexistente',
+    });
     throw new Error('Usuario o contraseña inválidos');
   }
   if (!row.activo) {
+    registrarAccesoUsuario({ usuario_id: row.id, email_intento: uname, evento: 'login_fallido', ip, user_agent, motivo_fallo: 'cuenta_inactiva' });
     throw new Error('Tu cuenta está pendiente de habilitación por un administrador');
   }
 
@@ -318,6 +394,7 @@ export function login({ username, password }) {
     empresa_cuit: emp?.cuit || '',
   });
   user.empresas = listUserEmpresas(user.id, user.es_admin);
+  registrarAccesoUsuario({ usuario_id: row.id, empresa_id: empresaId, email_intento: uname, evento: 'login_ok', ip, user_agent });
   return { token: signedToken, user };
 }
 
@@ -425,6 +502,19 @@ export function register({ username, nombre, email, password }) {
 }
 
 export function logout(req) {
+  try {
+    const actual = getSessionUser(req);
+    if (actual) {
+      const { ip, user_agent } = _ipUserAgentDeReq(req);
+      registrarAccesoUsuario({
+        usuario_id: actual.id,
+        empresa_id: actual.empresa_id || null,
+        email_intento: actual.email || actual.username || '',
+        evento: 'logout',
+        ip, user_agent,
+      });
+    }
+  } catch { /* la auditoría nunca bloquea el cierre de sesión */ }
   const cookies = parseCookies(req);
   if (cookies.calc_sid) {
     const token = unsignValue(cookies.calc_sid) || cookies.calc_sid;
@@ -668,6 +758,14 @@ export function deleteGrupo(id) {
 }
 
 export function listUsuarios() {
+  const ultimoPorUsuario = new Map();
+  try {
+    for (const fila of usuariosAccesosRepo.query().where('evento', 'login_ok').orderBy('id', 'DESC').all()) {
+      if (fila.usuario_id && !ultimoPorUsuario.has(Number(fila.usuario_id))) {
+        ultimoPorUsuario.set(Number(fila.usuario_id), fila.creado_en || '');
+      }
+    }
+  } catch { /* sin auditoría cargada: la lista sigue funcionando */ }
   return usuarioRepo.query('u')
     .select(
       "u.id, u.username, u.nombre, u.email, u.grupo_id, u.contacto_id, u.activo, u.created_at, u.updated_at",
@@ -677,7 +775,8 @@ export function listUsuarios() {
     .leftJoin('grupos', 'g', 'g.id', 'u.grupo_id')
     .leftJoin('contactos', 'c', 'c.id', 'u.contacto_id')
     .orderBy('u.id', 'ASC')
-    .all();
+    .all()
+    .map((u) => ({ ...u, ultimo_acceso_en: ultimoPorUsuario.get(Number(u.id)) || '' }));
 }
 
 function resolveOrCreateUsuarioContacto(b, nombre, email, fallbackId = null) {

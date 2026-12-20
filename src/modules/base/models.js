@@ -199,6 +199,30 @@ export const BASE_MODELS = {
     },
   },
 
+  usuarios_accesos: {
+    table: 'usuarios_accesos',
+    defaultOrder: 'id DESC',
+    fields: {
+      empresa_id: { type: 'INTEGER', references: 'empresas(id)', onDelete: 'SET NULL' },
+      usuario_id: { type: 'INTEGER', references: 'usuarios(id)', onDelete: 'SET NULL' },
+      email_intento: { type: 'TEXT', default: '' },
+      evento: {
+        type: 'TEXT',
+        notNull: true,
+        required: true,
+        enum: ['login_ok', 'login_fallido', 'logout', 'cambio_empresa'],
+      },
+      ip: { type: 'TEXT', default: '' },
+      user_agent: { type: 'TEXT', default: '' },
+      motivo_fallo: { type: 'TEXT', default: '' },
+      creado_en: { type: 'TEXT', default: '' },
+    },
+    indexes: [
+      { name: 'idx_usuarios_accesos_usuario', columns: ['usuario_id', 'id'] },
+      { name: 'idx_usuarios_accesos_evento', columns: ['evento', 'id'] },
+    ],
+  },
+
   sesiones: {
     table: 'sesiones',
     primaryKey: false,

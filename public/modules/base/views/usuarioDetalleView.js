@@ -1,5 +1,5 @@
 import { api, toast } from '../../../lib/api.js';
-import { esc } from '../../../lib/format.js';
+import { esc, fmtDateTime } from '../../../lib/format.js';
 import { mountViewSchema } from '../../../lib/engine/index.js';
 import { navigate } from '../../../router.js';
 import { PASSWORD_MIN_LENGTH } from '../../../lib/ssotConstants.js';
@@ -170,6 +170,31 @@ export async function renderUsuarioDetalleView({ usuarioId = null } = {}) {
           { name: 'cuit', label: 'N° Documento / CUIT', type: 'text', placeholder: 'Ej: 30123456' },
           { name: 'direccion', label: 'Dirección', type: 'text', placeholder: 'Av. Siempre Viva 123' },
           { name: 'activo', label: 'Usuario activo', type: 'checkbox' },
+          ...(usr ? [{
+            name: 'ultimos_accesos',
+            label: `Últimos accesos${usr.ultimo_acceso_en ? ` · último ${fmtDateTime(usr.ultimo_acceso_en)}` : ''}`,
+            type: 'custom',
+            render: (host) => {
+              host.innerHTML = '<span class="muted text-sm">Cargando accesos…</span>';
+              api(`/api/usuarios/${usr.id}/accesos?pageSize=10`)
+                .then((res) => {
+                  const items = Array.isArray(res) ? res : (res?.items || []);
+                  if (!items.length) {
+                    host.innerHTML = '<span class="muted text-sm">Todavía no hay accesos registrados.</span>';
+                    return;
+                  }
+                  const eventoLabel = { login_ok: 'Ingreso', login_fallido: 'Ingreso fallido', logout: 'Salida', cambio_empresa: 'Cambio de empresa' };
+                  host.innerHTML = `<div class="stack">${items.map((a) => `
+                    <div class="flex gap-sm flex-wrap">
+                      <span>${esc(eventoLabel[a.evento] || a.evento)}</span>
+                      <span class="muted text-sm">${esc(fmtDateTime(a.creado_en))}</span>
+                      ${a.ip ? `<span class="muted text-sm">${esc(a.ip)}</span>` : ''}
+                      ${a.motivo_fallo ? `<span class="text-danger text-sm">${esc(a.motivo_fallo)}</span>` : ''}
+                    </div>`).join('')}</div>`;
+                })
+                .catch(() => { host.innerHTML = '<span class="muted text-sm">No se pudieron cargar los accesos.</span>'; });
+            },
+          }] : []),
         ],
       }],
     },

@@ -21,7 +21,7 @@ const publicRouter = createRouter()
     const rl = checkRateLimit(req, 'login', { max: 15, windowMs: 10 * 60 * 1000 });
     if (!rl.allowed) { json(res, 429, { error: `Demasiados intentos. Probá en ${rl.retryAfterSec}s.` }); return; }
     try {
-      const { token, user } = authSvc.login(body);
+      const { token, user } = authSvc.login(body, req);
       setSessionCookie(res, token);
       return { user };
     } catch (e) {
@@ -93,6 +93,25 @@ const adminRouter = createRouter()
     return { ok: true };
   })
   .get('/api/usuarios', () => authSvc.listUsuarios())
+  .get('/api/usuarios/:id/accesos', ({ params, query }) => authSvc.listarAccesosUsuarios({
+    usuario_id: Number(params.id),
+    page: query.get('page') ? Number(query.get('page')) : 1,
+    pageSize: query.get('pageSize') ? Number(query.get('pageSize')) : 25,
+  }))
+  .get('/api/accesos', ({ query, user }) => {
+    if (!authSvc.hasPermission(user, 'sistema.config')) {
+      const err = new Error('Permiso denegado (sistema.config)');
+      err.status = 403;
+      throw err;
+    }
+    return authSvc.listarAccesosUsuarios({
+      usuario_id: query.get('usuario_id') ? Number(query.get('usuario_id')) : null,
+      empresa_id: query.get('empresa_id') ? Number(query.get('empresa_id')) : null,
+      evento: query.get('evento') || null,
+      page: query.get('page') ? Number(query.get('page')) : 1,
+      pageSize: query.get('pageSize') ? Number(query.get('pageSize')) : 25,
+    });
+  })
   .post('/api/usuarios', ({ body }) => throwUniqueAsConflict(() => ({ id: authSvc.createUsuario(body) })))
   .post('/api/usuarios/generar-password', () => ({ password: authSvc.generarPasswordSegura() }), { status: 200 })
   .put('/api/usuarios/:id', ({ params, body }) => {
