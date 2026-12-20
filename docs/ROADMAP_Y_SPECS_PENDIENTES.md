@@ -15,11 +15,10 @@
 | 4 | §14 resto (venta sin stock por producto/canal) y la parametrización barata de §12 | S/M | Descuento máximo, redondeo, offline y recargos ya implementados |
 | 5 | §8 resto de Fases 2 a 4 (próxima acción, conversión completa, campañas; de la Fase 3 quedan leads, Instagram y Woo) | L | Fases 1 y 2 (etapas/Kanban) ya completadas; el email entrante depende de la bandeja de correo de §4 |
 | 6 | §10 (mensajería interna anclada a entidades) | M | `notas_internas` actual |
-| 7 | §4 resto (campañas a segmentos, adjuntos al vuelo, firma por usuario) y §6 (licencias de salud y ART) | M/L | Fase A de §4 y worker compartido ya implementados |
+| 7 | §6 (licencias de salud y ART) | M/L | — |
 | 8 | §9 (mensajería externa oficial; WhatsApp opt-in ya implementado) | L | — (worker compartido y §8 Fase 1 ya implementados) |
 | 9 | §12 (rutas de stock y parametrización profunda) | XL | Tres decisiones pendientes antes de la Fase 1; partirla y adelantar la parametrización barata |
-| 10 | §15 (operación: backups, restauración y monitoreo) | M | — (worker compartido ya implementado) |
-| 11 | §16 Fase 2 (Bot de Slack) | M | §16 Fase 1 ya implementada completa, incluida la pantalla de configuración |
+| 10 | §16 Fase 2 (Bot de Slack) | M | §16 Fase 1 ya implementada completa, incluida la pantalla de configuración |
 
 | — | §4 Bandeja de entrada (recepción de correo) | L | Solo si se pide |
 | — | §2 (homologación real) y §3 (reclutamiento) | — | §2 depende del certificado del operador; §3 es decisión de producto |
@@ -28,7 +27,7 @@
 | — | §20 (Google Maps/Leaflet opcionales sobre el MVP de mapas y flotas) | S/M | Solo si un cliente lo requiere; la base sin costo ya está implementada |
 | — | §21 (integración Indinopy) y §22 (evaluación PostgreSQL) | — | Decisiones de arquitectura condicionales: no forkar Vagnora; Postgres solo ante escalado multi-instancia |
 
-> Completados y retirados de esta tabla: §8 Fase 1, el worker compartido (§4.1), §16 Fase 1 (incluida su pantalla de configuración) y §13 completo (Fases 1 y 2) — detalle en [COMPLETADOS.md](COMPLETADOS.md). De §16 solo queda la Fase 2 (Bot).
+> Completados y retirados de esta tabla: §8 Fase 1, el worker compartido (§4.1), §16 Fase 1 (incluida su pantalla de configuración), §13 completo (Fases 1 y 2), §4 completo, §14 completo y §15 completo — detalle en [COMPLETADOS.md](COMPLETADOS.md). De §16 solo queda la Fase 2 (Bot).
 
 > Los tamaños S/M/L/XL son estimaciones gruesas de planificación, no compromisos.
 
@@ -59,7 +58,9 @@
 
 ---
 
-## 4. Correo — expansión del dominio (`base-correo`)
+## 4. Correo — expansión del dominio (`base-correo`) — [COMPLETADA] (`310d0f8`)
+
+**Cierre (`310d0f8`):** verificado contra el código que bindings ampliados, firma por usuario, adjuntos al vuelo, campañas y webhook entrante están conectados; corrección menor de errores visibles en `mailView.js`. La bandeja IMAP completa (Fase B/C de la expansión 5) queda como decisión condicionada «solo si se pide», fuera de este cierre.
 
 El correo ya existe como dominio propio de la capa base (**no** como app desactivable: de él dependen el recupero de contraseña, los adjuntos persistidos y los avisos internos; la conexión SMTP sigue en `base-config`). Estado actual: plantillas con variables, firmas (predeterminada por empresa), envío a contactos o email suelto, adjuntos desde Archivos o nuevos, registro `Enviado`/`Fallido` con reintento manual programado (1 h → 6 h → 24 h) y pantalla en *Configuración → Correo* (permiso `sistema.mail`).
 
@@ -383,12 +384,12 @@ Hoy el buscador global tiene dos piezas separadas: la paleta Ctrl+K busca pantal
 
 ---
 
-## 14. POS — reglas de mostrador pendientes — [PENDIENTE PARCIAL: resta venta sin stock por producto/canal]
+## 14. POS — reglas de mostrador pendientes — [COMPLETADA] (`310d0f8`)
 
 La mejora visual del POS ya quedó implementada (tokens de diseño, bloque Último escaneado, foco y atajos visibles, feedback de escaneo): el detalle está en [COMPLETADOS.md](COMPLETADOS.md). Estos tres puntos salieron de la parametrización profunda de §12 porque tocan la misma pantalla y conviene hacerlos junto con el uso diario del mostrador:
 
 - **Descuento máximo por rol en mostrador — implementado (`4be6b17`):** tope por grupo (`grupos.descuento_max_pos_pct`) con default de empresa (`pos_descuento_max_pct`), validación 403 en `procesarVentaPos` por ítem y global ponderado, admin/`*` sin tope, y tope visible en el mostrador.
-- **Venta sin stock por producto o canal:** hoy el bloqueo es por empresa (`pos_bloquear_sin_stock`) con permiso por operación desde la pantalla. Pasa a regla por producto y canal (mostrador, venta interna, WooCommerce, Mercado Libre), con el valor de empresa como defecto cuando no hay regla propia.
+- **Venta sin stock por producto o canal — implementado (`310d0f8`):** precedencia producto (`permitir_venta_sin_stock` en la plantilla) > canal (`venta_sin_stock_canales_json`: pos/ventas/woo/meli) > empresa (`pos_bloquear_sin_stock`), aplicada en POS y al confirmar ventas.
 - **Redondeo del vuelto por denominación en POS — implementado (`8fdef92`):** paso configurable por empresa (`pos_redondeo_vuelto`), vuelto redondeado a la baja con la diferencia registrada en la venta (`redondeo_diferencia`).
 
 - **Modo offline mínimo — implementado (`8fdef92`):** cola local en `localStorage` scoped por base, ticket provisional «Pendiente de sincronizar», badge con cantidad, reintento FIFO al evento `online` o con «Sincronizar ahora», e idempotencia por `client_tx_id`.
@@ -404,13 +405,13 @@ La mejora visual del POS ya quedó implementada (tokens de diseño, bloque Últi
 
 ---
 
-## 15. Operación: backups, restauración y monitoreo — [PENDIENTE]
+## 15. Operación: backups, restauración y monitoreo — [COMPLETADA] (`310d0f8`)
 
-Cuando suman workers y webhooks, la operación diaria necesita tres piezas que hoy no están especificadas en ninguna sección:
+Las tres piezas quedaron implementadas (detalle en [COMPLETADOS.md](COMPLETADOS.md)):
 
 - **Backups programados:** copia de la base de cada empresa y del directorio de uploads con retención configurable, guardada fuera del directorio de la aplicación y verificable sin abrir la base a mano.
-- **Restauración probada:** procedimiento de restauración documentado y ensayado (restaurar en una base efímera y verificar login y un documento con su PDF), listo antes de que haga falta de verdad.
-- **Monitoreo de workers y colas:** salud del worker de despacho compartido (§4.1), del worker de exportaciones y de cada cola pendiente (correo, outbox del CRM, jobs) visible en Configuración, con aviso cuando una cola supera el umbral configurado en vez de enterarse por un cliente que no recibió nada.
+- **Restauración probada — implementada (`310d0f8`):** ensayo `POST /api/config/backups/:id/verificar` que extrae el `.sqlite` a un temporal aislado (local o S3 cifrado), corre `integrity_check` y conteos clave, y borra el temporal siempre.
+- **Monitoreo por umbrales — implementado (`310d0f8`):** `GET /api/config/estado-operativo` con alertas configurables (antigüedad de backup, errores de correo 24 h, POS pendientes de CAE, tamaño del WAL) y tarjeta «Salud y umbrales» en Configuración → Backups.
 - **Salud de integraciones:** último éxito y último error por canal y cuenta, para distinguir «no hay nada nuevo» de «hace días que no sincroniza».
 
 ### Criterio de aceptación
