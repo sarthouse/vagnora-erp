@@ -2,7 +2,7 @@ import { api, toast } from '../../../lib/api.js';
 import { openPdfFromGetEndpoint } from '../../../lib/printClient.js';
 import { ESTADOS_ASIENTO, NATURALEZAS_CUENTA, CARACTERES_DOCUMENTO, TIPOS_PLAN_CUENTA } from '../../../lib/ssotConstants.js';
 import { esc, fmtMoney, renderActionBtn } from '../../../lib/format.js';
-import { mountDetailView, mountFormFields, mountViewSchema, renderDataTable, renderKpiStrip, renderFilterBar, renderSpreadsheetTable, mountPageView } from '../../../lib/engine/index.js';
+import { mountDetailView, mountFormFields, mountViewSchema, renderDataTable, renderHierarchyTree, renderKpiStrip, renderFilterBar, renderSpreadsheetTable, mountPageView } from '../../../lib/engine/index.js';
 import { DEFAULT_CTA_SECTIONS } from '../../../lib/cuentasDefaults.js';
 import { showConfirmModal } from '../../../lib/engine/index.js';
 import { navigate } from '../../../router.js';
@@ -752,8 +752,13 @@ export async function renderPlanCuentasView() {
             <h2>Plan de Cuentas</h2>
             <span class="muted text-sm">Click en una celda para editar · Completá Código y Nombre en la fila inferior para agregar una cuenta.</span>
           </div>
+          <div>
+            <button type="button" class="btn btn-sm btn-primary" id="pc-modo-lista">Lista</button>
+            <button type="button" class="btn btn-sm btn-secondary" id="pc-modo-arbol">Árbol</button>
+          </div>
         </div>
         <div id="pc-table"></div>
+        <div id="pc-arbol" hidden></div>
       </div>
 
       <div class="card">
@@ -896,6 +901,32 @@ export async function renderPlanCuentasView() {
         }
       },
     });
+
+    {
+      const activarModoPlan = (modo) => {
+        const esArbol = modo === 'arbol';
+        root.querySelector('#pc-table')?.toggleAttribute('hidden', esArbol);
+        const hostArbol = root.querySelector('#pc-arbol');
+        hostArbol?.toggleAttribute('hidden', !esArbol);
+        root.querySelector('#pc-modo-lista')?.classList.toggle('btn-primary', !esArbol);
+        root.querySelector('#pc-modo-lista')?.classList.toggle('btn-secondary', esArbol);
+        root.querySelector('#pc-modo-arbol')?.classList.toggle('btn-primary', esArbol);
+        root.querySelector('#pc-modo-arbol')?.classList.toggle('btn-secondary', !esArbol);
+        if (esArbol && hostArbol) {
+          renderHierarchyTree(hostArbol, {
+            rows: planCuentas || [],
+            idKey: 'id',
+            parentKey: 'padre_id',
+            searchable: true,
+            searchPlaceholder: 'Buscar cuenta por código o nombre...',
+            emptyText: 'No hay cuentas contables.',
+            renderNode: (c) => `<strong>${esc(c.codigo || '')}</strong> · ${esc(c.nombre || '')} ${renderTipoPlanCuentaBadge(c.tipo)}${Number(c.imputable) === 0 ? ' <span class="badge badge-muted">No imputable</span>' : ''}${Number(c.activo) === 0 ? ' <span class="badge badge-danger">Inactiva</span>' : ''}`,
+          });
+        }
+      };
+      root.querySelector('#pc-modo-lista')?.addEventListener('click', () => activarModoPlan('lista'));
+      root.querySelector('#pc-modo-arbol')?.addEventListener('click', () => activarModoPlan('arbol'));
+    }
 
     {
       const cuentasImputables = (planCuentas || []).filter(c => Number(c.activo) !== 0 && Number(c.imputable) !== 0);

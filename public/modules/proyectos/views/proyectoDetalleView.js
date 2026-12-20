@@ -453,6 +453,7 @@ export async function renderProyectoDetalleView(proyectoId) {
                 } catch (err) {
                   toast(err.message, true);
                   await draw();
+                  return false;
                 }
               },
               onQuickAdd: (colKey) => openTareaModal(null, colKey),

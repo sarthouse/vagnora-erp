@@ -346,3 +346,78 @@ export async function mountEntradasTrabajoSection(hostEl, { empleados = [] } = {
 
   await render();
 }
+
+export async function mountAnticiposSection(hostEl, { empleados = [] } = {}) {
+  if (!hostEl) return;
+  const activos = (empleados || []).filter((e) => Number(e.activo) !== 0);
+  const estadoBadge = (estado) => {
+    const mapa = {
+      Pendiente: '<span class="badge badge-warn">Pendiente</span>',
+      Descontado: '<span class="badge badge-ok">Descontado</span>',
+      Cancelado: '<span class="badge badge-muted">Cancelado</span>',
+    };
+    return mapa[estado] || esc(estado || '—');
+  };
+
+  const render = async () => {
+    const anticipos = await api('/api/nomina/anticipos').catch(() => []);
+    hostEl.innerHTML = `
+      <div class="card mt-md">
+        <div class="card-header">
+          <div>
+            <h2>Anticipos de Sueldo</h2>
+            <span class="muted text-sm">Se descuentan automáticamente en la próxima liquidación del empleado.</span>
+          </div>
+          <button type="button" class="btn btn-sm btn-primary" id="btn-new-anticipo">+ Nuevo Anticipo</button>
+        </div>
+        <div id="nomina-anticipos-table"></div>
+      </div>
+    `;
+    renderDataTable(hostEl.querySelector('#nomina-anticipos-table'), {
+      rows: anticipos || [],
+      emptyText: 'Sin anticipos registrados.',
+      columns: [
+        { label: 'Empleado', render: (r) => esc(r.empleado_nombre_completo || '—') },
+        { label: 'Fecha', render: (r) => esc(fmtDate(r.fecha)) },
+        { label: 'Monto', align: 'right', render: (r) => fmtMoney(r.monto) },
+        { label: 'Motivo', render: (r) => esc(r.motivo || '—') },
+        { label: 'Estado', render: (r) => estadoBadge(r.estado) },
+        {
+          label: 'Acciones', align: 'right',
+          render: (r) => r.estado === 'Pendiente'
+            ? `<button type="button" class="btn btn-sm" data-anticipo-cancelar="${r.id}">Cancelar</button>`
+            : '—',
+        },
+      ],
+    });
+    hostEl.querySelector('#btn-new-anticipo')?.addEventListener('click', async () => {
+      if (!activos.length) { toast('No hay empleados activos', true); return; }
+      const hoy = new Date().toISOString().slice(0, 10);
+      const vals = await showFormModal({
+        title: 'Nuevo anticipo de sueldo',
+        submitLabel: 'Registrar anticipo',
+        fields: [
+          { name: 'empleado_id', label: 'Empleado *', type: 'select', required: true, value: String(activos[0].id), options: activos.map((e) => ({ value: String(e.id), label: `${e.apellido || ''} ${e.nombre || ''}`.trim() })) },
+          { name: 'fecha', label: 'Fecha *', type: 'date', required: true, value: hoy },
+          { name: 'monto', label: 'Monto *', type: 'number', required: true, min: 0.01, step: 0.01 },
+          { name: 'motivo', label: 'Motivo', type: 'text' },
+        ],
+      });
+      if (!vals) return;
+      try {
+        await api('/api/nomina/anticipos', { method: 'POST', body: { empleado_id: Number(vals.empleado_id), fecha: vals.fecha, monto: Number(vals.monto), motivo: vals.motivo || '' } });
+        toast('Anticipo registrado');
+        await render();
+      } catch (err) { toast(err.message, true); }
+    });
+    hostEl.querySelectorAll('[data-anticipo-cancelar]').forEach((btn) => btn.addEventListener('click', async () => {
+      if (!(await showConfirmModal('¿Cancelar este anticipo?'))) return;
+      try {
+        await api(`/api/nomina/anticipos/${btn.dataset.anticipoCancelar}`, { method: 'PUT', body: { estado: 'Cancelado' } });
+        toast('Anticipo cancelado');
+        await render();
+      } catch (err) { toast(err.message, true); }
+    }));
+  };
+  await render();
+}

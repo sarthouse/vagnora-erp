@@ -279,6 +279,7 @@ export async function renderTareasView() {
           renderBody();
         } catch (err) {
           toast(err.message, true);
+          return false;
         }
       },
     });

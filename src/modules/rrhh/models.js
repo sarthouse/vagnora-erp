@@ -221,6 +221,8 @@ export const RRHH_MODELS = {
       fecha: { type: 'TEXT', default: '' },
       fecha_liquidacion: { type: 'TEXT', notNull: true, required: true, label: 'Fecha de Liquidación' },
       fecha_pago: { type: 'TEXT', default: '' },
+      fecha_egreso: { type: 'TEXT', default: '' },
+      motivo_egreso: { type: 'TEXT', default: '' },
       banco_deposito_aportes: { type: 'TEXT', default: '' },
       estado: {
         type: 'TEXT',
@@ -288,6 +290,29 @@ export const RRHH_MODELS = {
       importe_contribucion: { type: 'REAL', notNull: true, default: 0 },
     },
     indexes: [{ name: 'idx_liq_rec_lin_rec', columns: ['recibo_id'] }],
+  },
+
+  rrhh_anticipos: {
+    table: 'rrhh_anticipos',
+    audit: true,
+    defaultOrder: 'id DESC',
+    fields: {
+      empresa_id: { type: 'INTEGER', notNull: true, default: 1, references: 'empresas(id)', onDelete: 'RESTRICT' },
+      empleado_id: { type: 'INTEGER', notNull: true, required: true, references: 'empleados(id)', onDelete: 'CASCADE' },
+      fecha: { type: 'TEXT', notNull: true, required: true },
+      monto: { type: 'REAL', notNull: true, default: 0 },
+      motivo: { type: 'TEXT', default: '' },
+      estado: {
+        type: 'TEXT', notNull: true, default: 'Pendiente',
+        enum: ['Pendiente', 'Descontado', 'Cancelado'],
+      },
+      liquidacion_id: { type: 'INTEGER', references: 'liquidaciones_sueldos(id)', onDelete: 'SET NULL' },
+      creado_en: { type: 'TEXT', default: '' },
+    },
+    indexes: [
+      { name: 'idx_anticipos_emp_estado', columns: ['empresa_id', 'empleado_id', 'estado'] },
+      { name: 'idx_anticipos_liquidacion', columns: ['liquidacion_id'] },
+    ],
   },
 
   art_polizas: {

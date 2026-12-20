@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import crypto from 'node:crypto';
 
 import { withIsolatedDb } from './helpers/isolatedDb.js';
 import { MODELS } from '../src/db/models.js';
@@ -11,6 +12,8 @@ import { getCurrentDbName } from '../src/db.js';
 import { purgarLogsAntiguos } from '../src/core/logger.js';
 import { listZipEntries } from '../src/core/xlsxEngine.js';
 import { DriveBackupService } from '../src/modules/base/services/driveBackupService.js';
+import { CalendarFeedService, handlePublicCalendarFeedRoutes } from '../src/modules/proyectos/services/calendarFeedService.js';
+import { ProyectoEventoService } from '../src/modules/proyectos/services/eventoService.js';
 
 const configRepo = new BaseRepository({ model: MODELS.google_drive_config });
 const jsonRes = (data, status = 200) => ({
@@ -122,5 +125,52 @@ test('Drive Fase 1: OAuth cifrado, refresh, backup ZIP local + subida multipart 
     const registros = svc.listRegistros({ limit: 10 });
     assert.ok(registros.length >= 3);
     assert.ok(registros.every((r) => r.archivo_nombre.endsWith('.zip')));
+  });
+});
+
+test('Feed .ics: token solo hasheado, 200 text/calendar con CRLF y UID, rotación y revocación', async () => {
+  await withIsolatedDb(async () => {
+    const svc = new CalendarFeedService({ eventoService: new ProyectoEventoService() });
+    const creado = svc.createFeed({ nombre: 'Mi agenda' }, {});
+    assert.ok(creado.token.length >= 32);
+    const fila = new BaseRepository({ model: MODELS.calendar_feeds }).findById(creado.feed.id);
+    assert.notEqual(fila.token_hash, creado.token, 'el token en claro nunca se persiste');
+    assert.equal(fila.token_hash, crypto.createHash('sha256').update(creado.token).digest('hex'));
+
+    const invocar = async (token) => {
+      const headers = {};
+      let status = 0; let body = '';
+      const res = {
+        writableEnded: false,
+        setHeader(k, v) { headers[k] = v; },
+        writeHead(code) { status = code; },
+        end(chunk = '') { body += String(chunk); this.writableEnded = true; },
+      };
+      const req = {
+        method: 'GET', url: `/api/calendario/feed/${token}.ics`, headers: {},
+        socket: { remoteAddress: '203.0.113.44' },
+      };
+      const handled = await handlePublicCalendarFeedRoutes(req, res, `/api/calendario/feed/${token}.ics`);
+      return { handled, status, headers, body };
+    };
+
+    const ok1 = await invocar(creado.token);
+    assert.equal(ok1.handled, true);
+    assert.equal(ok1.status, 200);
+    assert.match(ok1.headers['Content-Type'], /text\/calendar/);
+    assert.ok(ok1.body.includes('BEGIN:VCALENDAR'));
+    assert.ok(ok1.body.includes('\r\n'), 'líneas CRLF');
+    assert.ok(ok1.body.includes('END:VCALENDAR'));
+
+    const invalido = await invocar('token-que-no-existe');
+    assert.equal(invalido.status, 404);
+
+    const rotado = svc.rotateFeed(creado.feed.id, { id: 1 });
+    assert.notEqual(rotado.token, creado.token);
+    assert.equal((await invocar(creado.token)).status, 404, 'el token anterior deja de servir');
+    assert.equal((await invocar(rotado.token)).status, 200);
+
+    svc.revokeFeed(creado.feed.id, { id: 1 });
+    assert.equal((await invocar(rotado.token)).status, 404, 'revocado no descarga');
   });
 });

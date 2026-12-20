@@ -42,7 +42,7 @@ const SCOPED_BY_EMPRESA_MODELS = [
   'cierres_ejercicio', 'cierres_mensuales', 'cuentas', 'extracto_movimientos', 'flujo_proyecciones',
   'empleados', 'empleado_contratos', 'convenios_cct', 'cct_categorias', 'art_polizas', 'empleado_siniestros',
   'feriados', 'empleado_asignaciones_licencia', 'nomina_entradas_trabajo',
-  'liquidaciones_sueldos', 'activos_fijos', 'operaciones_stock',
+  'liquidaciones_sueldos', 'rrhh_anticipos', 'activos_fijos', 'operaciones_stock',
   'movimientos_stock', 'stock_quants', 'stock_seriales', 'venta_linea_seriales', 'vinculos_producto_tienda', 'pedidos', 'ordenes_produccion',
   'presupuestos', 'recetas', 'taller_tarifas', 'canal_costos_config', 'canal_costos_producto_config', 'tareas', 'proyectos', 'proyecto_hitos', 'tarea_tiempos', 'proyecto_eventos', 'proyecto_documentos', 'proyecto_hojas', 'proyecto_tableros', 'documento_firmas', 'documento_firma_tokens', 'carpetas', 'documento_clausulas', 'documento_plantillas', 'contratos',
   'caja_sesiones', 'caja_movimientos',
@@ -56,7 +56,7 @@ const SCOPED_BY_EMPRESA_MODELS = [
   'meli_config', 'meli_publicaciones', 'meli_ordenes', 'meli_sync_logs',
   'mp_config', 'mp_movimientos', 'mp_pagos', 'mp_sync_logs', 'mp_resumenes_mensuales',
   'afip_xml_logs', 'afip_comprobantes_recibidos', 'mail_plantillas', 'mail_firmas', 'mail_envios', 'mail_event_bindings', 'export_jobs',
-  'google_drive_config', 'backup_registros', 'entidad_cambios',
+  'google_drive_config', 'backup_registros', 'entidad_cambios', 'calendar_feeds',
 ];
 
 for (const key of SCOPED_BY_EMPRESA_MODELS) {

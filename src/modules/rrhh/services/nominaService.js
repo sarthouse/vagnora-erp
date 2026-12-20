@@ -21,6 +21,81 @@ import { defaultAsientoService } from '../../contabilidad/services/asientoServic
 import { getEmpresaConfig, getNextNumeroDocumento } from '../../base/services/configService.js';
 import { registerDomainSubscribers } from '../../domainEvents.js';
 import { defaultCctService, convenioCctRepo } from './cctService.js';
+import { lazyLoader } from '../../../core/lazyLoader.js';
+
+// Import perezoso: firmaService es de Proyectos y Proyectos ya depende de
+// RRHH (CCT); el estático cerraba un ciclo proyectos <-> rrhh.
+const cargarFirma = lazyLoader(() => import('../../proyectos/services/firmaService.js'));
+
+/**
+ * Cálculo puro de Liquidación Final (helper testeable sin DB).
+ * Criterio: SAC proporcional = mejor remuneración del semestre × días
+ * trabajados del semestre / 182,5. Vacaciones: días devengados en el año
+ * según antigüedad (14/21/28/35 días) menos gozadas, valorizadas a
+ * sueldo/30, más SAC proporcional sobre ese monto. Solo despido sin
+ * causa: indemnización art. 245 (1 mes por año, fracción > 3 meses
+ * cuenta como año) y preaviso (1 mes, 2 meses desde 5 años), cada uno
+ * con su SAC proporcional. Renuncia/despido con causa: sin indemnización.
+ */
+export function calcularLiquidacionFinal({
+  sueldoBasico = 0, mejorRemuneracion = null, fechaIngreso = '', fechaEgreso = '',
+  motivoEgreso = 'renuncia', diasVacacionesGozadas = 0,
+} = {}) {
+  const r2 = (n) => Math.round(Number(n || 0) * 100) / 100;
+  const parseFecha = (v) => {
+    const m = String(v || '').match(/^(\d{4})-(\d{2})-(\d{2})/);
+    return m ? { anio: Number(m[1]), mes: Number(m[2]), dia: Number(m[3]) } : null;
+  };
+  const aFecha = (f) => new Date(Date.UTC(f.anio, f.mes - 1, f.dia));
+  const sueldo = Math.max(0, Number(sueldoBasico || 0));
+  const mejorRem = Math.max(0, Number(mejorRemuneracion ?? sueldo) || 0);
+  const ingreso = parseFecha(fechaIngreso);
+  const egreso = parseFecha(fechaEgreso) || parseFecha(new Date().toISOString().slice(0, 10));
+  if (!egreso) throw new Error('La fecha de egreso es obligatoria para la liquidación final.');
+  const motivo = ['renuncia', 'despido_sin_causa', 'despido_con_causa'].includes(motivoEgreso) ? motivoEgreso : 'renuncia';
+
+  const diasTrabajadosMes = Math.min(30, egreso.dia);
+  const inicioSemestre = { anio: egreso.anio, mes: egreso.mes <= 6 ? 1 : 7, dia: 1 };
+  const desdeSemestre = ingreso && aFecha(ingreso) > aFecha(inicioSemestre) ? ingreso : inicioSemestre;
+  const diasSemestre = Math.max(0, Math.round((aFecha(egreso) - aFecha(desdeSemestre)) / 86400000) + 1);
+  const factorSac = diasSemestre / 182.5;
+  const sacProporcional = r2(mejorRem * factorSac);
+
+  const aniosDecimal = ingreso
+    ? Math.max(0, (aFecha(egreso) - aFecha(ingreso)) / (365.25 * 86400000))
+    : 0;
+  const aniosCompletos = Math.floor(aniosDecimal);
+  const aniosArt245 = aniosCompletos + ((aniosDecimal - aniosCompletos) > 0.25 ? 1 : 0);
+  const diasVacAnuales = aniosCompletos >= 20 ? 35 : aniosCompletos >= 10 ? 28 : aniosCompletos >= 5 ? 21 : 14;
+  const inicioAnio = { anio: egreso.anio, mes: 1, dia: 1 };
+  const desdeAnio = ingreso && aFecha(ingreso) > aFecha(inicioAnio) ? ingreso : inicioAnio;
+  const diasTrabajadosAnio = Math.max(0, Math.round((aFecha(egreso) - aFecha(desdeAnio)) / 86400000) + 1);
+  const diasVacDevengados = r2((diasTrabajadosAnio / 365) * diasVacAnuales);
+  const diasVacPendientes = r2(Math.max(0, diasVacDevengados - Math.max(0, Number(diasVacacionesGozadas || 0))));
+  const vacacionesValor = r2((sueldo / 30) * diasVacPendientes);
+  const sacSobreVacaciones = r2(vacacionesValor * factorSac);
+
+  const sinCausa = motivo === 'despido_sin_causa';
+  const indemnizacion = sinCausa ? r2(aniosArt245 * mejorRem) : 0;
+  const mesesPreaviso = sinCausa ? (aniosCompletos >= 5 ? 2 : 1) : 0;
+  const preaviso = r2(mesesPreaviso * mejorRem);
+  const sacSobrePreaviso = r2(preaviso * factorSac);
+
+  return {
+    motivo_egreso: motivo,
+    dias_trabajados_mes: diasTrabajadosMes,
+    dias_trabajados_semestre: diasSemestre,
+    sac_proporcional: sacProporcional,
+    dias_vacaciones_devengados: diasVacDevengados,
+    dias_vacaciones_pendientes: diasVacPendientes,
+    vacaciones_no_gozadas: vacacionesValor,
+    sac_sobre_vacaciones: sacSobreVacaciones,
+    indemnizacion_antiguedad: indemnizacion,
+    preaviso,
+    sac_sobre_preaviso: sacSobrePreaviso,
+    total: r2(sacProporcional + vacacionesValor + sacSobreVacaciones + indemnizacion + preaviso + sacSobrePreaviso),
+  };
+}
 
 export const empleadoRepo = new BaseRepository({ model: MODELS.empleados });
 export const licenciaRepo = new BaseRepository({ model: MODELS.empleado_licencias });
@@ -36,6 +111,7 @@ export const conceptoRepo = new BaseRepository({ model: MODELS.nomina_conceptos 
 export const liquidacionRepo = new BaseRepository({ model: MODELS.liquidaciones_sueldos });
 export const reciboRepo = new BaseRepository({ model: MODELS.liquidacion_recibos });
 export const reciboLineaRepo = new BaseRepository({ model: MODELS.liquidacion_recibo_lineas });
+export const anticipoRepo = new BaseRepository({ model: MODELS.rrhh_anticipos });
 const empresaRepo = new BaseRepository({ model: MODELS.empresa_config });
 const empresasRepo = new BaseRepository({ model: MODELS.empresas });
 const planCuentaRepo = new BaseRepository({ model: MODELS.plan_cuentas });
@@ -128,6 +204,7 @@ export class NominaService {
     liquidacionRepo: liqRepo = liquidacionRepo,
     reciboRepo: rRepo = reciboRepo,
     reciboLineaRepo: rlRepo = reciboLineaRepo,
+    anticipoRepo: aRepo2 = anticipoRepo,
     empresaRepo: empRepo = empresaRepo,
     empresasRepo: empsRepo = empresasRepo,
     planCuentaRepo: pcRepo = planCuentaRepo,
@@ -147,6 +224,7 @@ export class NominaService {
     this.liquidacionRepo = liqRepo;
     this.reciboRepo = rRepo;
     this.reciboLineaRepo = rlRepo;
+    this.anticipoRepo = aRepo2;
     this.empresaRepo = empRepo;
     this.empresasRepo = empsRepo;
     this.planCuentaRepo = pcRepo;
@@ -928,6 +1006,124 @@ export class NominaService {
 
 // ── Liquidaciones y Recibos ───────────────────────────────────────────────────
 
+  // ── Anticipos de sueldo ────────────────────────────────────────────────────
+
+  listAnticipos({ empleado_id = null, estado = null } = {}) {
+    const qb = this.anticipoRepo.query('a')
+      .select('a.*', 'e.legajo', 'e.nombre as empleado_nombre', 'e.apellido as empleado_apellido')
+      .innerJoin('empleados', 'e', 'e.id', 'a.empleado_id')
+      .orderBy('a.fecha', 'DESC').orderBy('a.id', 'DESC');
+    if (empleado_id) qb.where('a.empleado_id', Number(empleado_id));
+    if (estado) qb.where('a.estado', String(estado));
+    return qb.all().map((r) => ({
+      ...r,
+      empleado_nombre_completo: `${r.empleado_apellido || ''} ${r.empleado_nombre || ''}`.trim(),
+    }));
+  }
+
+  createAnticipo(b = {}, user = null) {
+    const empleadoId = Number(b.empleado_id || 0);
+    if (!empleadoId || !this.empleadoRepo.findById(empleadoId)) throw new Error('El anticipo debe estar vinculado a un empleado válido.');
+    const monto = Number(b.monto || 0);
+    if (!(monto > 0)) throw new Error('El monto del anticipo debe ser mayor a cero.');
+    const id = this.anticipoRepo.create({
+      empleado_id: empleadoId,
+      fecha: String(b.fecha || new Date().toISOString().slice(0, 10)).slice(0, 10),
+      monto: Number(monto.toFixed(2)),
+      motivo: String(b.motivo || '').trim(),
+      estado: 'Pendiente',
+      liquidacion_id: null,
+      creado_en: new Date().toISOString(),
+    }, user);
+    return this.anticipoRepo.findById(id);
+  }
+
+  updateAnticipo(id, b = {}, user = null) {
+    const ex = this.anticipoRepo.findById(Number(id));
+    if (!ex) return null;
+    if (ex.estado === 'Descontado') throw new Error('Un anticipo ya descontado no se puede editar; anulá o reabrí su liquidación.');
+    const patch = {};
+    if (b.monto !== undefined) {
+      const monto = Number(b.monto || 0);
+      if (!(monto > 0)) throw new Error('El monto del anticipo debe ser mayor a cero.');
+      patch.monto = Number(monto.toFixed(2));
+    }
+    if (b.fecha !== undefined) patch.fecha = String(b.fecha).slice(0, 10);
+    if (b.motivo !== undefined) patch.motivo = String(b.motivo || '').trim();
+    if (b.estado !== undefined) {
+      if (!['Pendiente', 'Cancelado'].includes(b.estado)) throw new Error('Estado de anticipo inválido; Descontado se marca desde la liquidación.');
+      patch.estado = b.estado;
+    }
+    this.anticipoRepo.update(ex.id, patch, user);
+    return this.anticipoRepo.findById(ex.id);
+  }
+
+  deleteAnticipo(id) {
+    const ex = this.anticipoRepo.findById(Number(id));
+    if (!ex) return false;
+    if (ex.estado === 'Descontado') throw new Error('Un anticipo ya descontado no se puede eliminar; anulá o reabrí su liquidación.');
+    return this.anticipoRepo.delete(ex.id);
+  }
+
+  _anticiposPendientesDe(empleadoId) {
+    return this.anticipoRepo.query().where('empleado_id', Number(empleadoId)).where('estado', 'Pendiente').orderBy('fecha', 'ASC').orderBy('id', 'ASC').all();
+  }
+
+  _conceptoAnticipo() {
+    let conc = conceptoRepo.query().where('codigo_interno', 'ANTICIPO').get();
+    if (!conc) {
+      const id = conceptoRepo.create({
+        codigo_interno: 'ANTICIPO', descripcion: 'Anticipo de sueldo',
+        tipo: 'descuento_retencion', codigo_afip_lsd: '819999',
+        formula_tipo: 'manual', valor_default: 0,
+        aporta_sipa: 0, aporta_inssjp: 0, aporta_os: 0, aporta_fsr: 0, aporta_lrt: 0, base_sac: 0, activo: 1,
+      });
+      conc = conceptoRepo.findById(id);
+    }
+    return conc;
+  }
+
+  _revertirAnticiposDeLiquidacion(liquidacionId) {
+    for (const a of this.anticipoRepo.query().where('liquidacion_id', Number(liquidacionId)).where('estado', 'Descontado').all()) {
+      this.anticipoRepo.update(a.id, { estado: 'Pendiente', liquidacion_id: null });
+    }
+  }
+
+  // ── Firma de recibos ───────────────────────────────────────────────────────
+
+  async solicitarFirmaRecibo(reciboId, user = null) {
+    const rec = this.reciboRepo.findById(Number(reciboId));
+    if (!rec) throw new Error('Recibo no encontrado.');
+    const emp = this.empleadoRepo.findById(Number(rec.empleado_id));
+    const nombreCompleto = emp ? `${emp.apellido || ''} ${emp.nombre || ''}`.trim() : '';
+    const { defaultFirmaElectronicaService } = await cargarFirma();
+    return defaultFirmaElectronicaService.crearEnlaceExterno({
+      entidad_tipo: 'liquidacion_recibo',
+      entidad_id: rec.liquidacion_id,
+      contacto_id: emp?.contacto_id || null,
+      firmante_nombre: nombreCompleto,
+      firmante_dni: String(emp?.cuil || '').trim(),
+      firmante_email: String(emp?.email || '').trim(),
+    }, user);
+  }
+
+  estadoFirmaRecibo(reciboId) {
+    // Sin importar firmaService (ciclo de módulos): alcanza la existencia
+    // de una firma válida; la integridad se valida al timbrar el PDF.
+    try {
+      const rec = this.reciboRepo.findById(Number(reciboId));
+      if (!rec) return 'Pendiente';
+      const firmaRepoLocal = new BaseRepository({ model: MODELS.documento_firmas });
+      const existe = firmaRepoLocal.query()
+        .where('entidad_tipo', 'liquidacion_recibo')
+        .where('entidad_id', Number(rec.liquidacion_id))
+        .count() > 0;
+      return existe ? 'Firmado' : 'Pendiente';
+    } catch {
+      return 'Pendiente';
+    }
+  }
+
   listLiquidaciones() {
   return liquidacionRepo.query()
     .orderBy('periodo', 'DESC')
@@ -986,11 +1182,13 @@ export class NominaService {
     r.categoria_laboral = nombresCctRecibo.categoria_laboral;
     r.lineas = lineasByRecibo.get(r.id) || [];
     r.nombre_completo = [r.empleado_apellido, r.empleado_nombre].filter(Boolean).join(', ') || r.empleado_nombre;
+    r.firma_estado = this.estadoFirmaRecibo(r.id);
   }
   return { liquidacion, recibos };
 }
 
   createLiquidacion(b = {}, user = null) {
+    const basicoCalculoFinal = (emp, bb) => Number(bb?.sueldo_basico || emp.sueldo_basico || 0);
   const periodo = String(b.periodo || new Date().toISOString().slice(0, 7)).trim();
   if (!/^\d{4}-\d{2}$/.test(periodo)) {
     throw new Error('El período debe tener formato YYYY-MM.');
@@ -1011,6 +1209,8 @@ export class NominaService {
       fecha_liquidacion: fechaLiq,
       fecha_pago: b.fecha_pago || fechaLiq,
       banco_deposito_aportes: String(b.banco_deposito_aportes || params.nomina_ultimo_dep_banco || '').trim(),
+      fecha_egreso: b.tipo_liquidacion === 'Liquidación Final' ? String(b.fecha_egreso || '').slice(0, 10) : '',
+      motivo_egreso: b.tipo_liquidacion === 'Liquidación Final' ? String(b.motivo_egreso || 'renuncia').trim() : '',
       estado: ESTADOS_NOMINA.BORRADOR,
       observaciones: String(b.observaciones || '').trim(),
     };
@@ -1065,7 +1265,35 @@ export class NominaService {
       const defaultDias = Math.max(0, 30 - diasSinGoceLic - diasAusEntradas - diasArtLic);
 
       const autoNovedades = this._buildNovedadesDesdeEntradas(emp, empEntradas, conceptosByCode);
-      const manualLineas = [...autoNovedades, ...(nov?.novedades || [])];
+      const anticiposPendientes = this._anticiposPendientesDe(emp.id);
+      const lineasAnticipo = anticiposPendientes.length
+        ? anticiposPendientes.map((a) => ({
+            concepto_id: this._conceptoAnticipo()?.id || null,
+            descripcion: `Anticipo de sueldo (${String(a.fecha || '').slice(0, 10)})`,
+            cantidad: 1, importe_haber: 0, importe_descuento: Number(a.monto || 0),
+          }))
+        : [];
+      let lineasFinales = [];
+      let diasCalcFinal = null;
+      if (payload.tipo_liquidacion === 'Liquidación Final') {
+        const lf = calcularLiquidacionFinal({
+          sueldoBasico: basicoCalculoFinal(emp, b),
+          mejorRemuneracion: b.mejor_remuneracion || undefined,
+          fechaIngreso: emp.fecha_ingreso || '',
+          fechaEgreso: payload.fecha_egreso || `${periodo}-28`,
+          motivoEgreso: payload.motivo_egreso || 'renuncia',
+          diasVacacionesGozadas: b.dias_vacaciones_gozadas || 0,
+        });
+        diasCalcFinal = lf.dias_trabajados_mes;
+        const lineaHaber = (descripcion, monto) => ({ descripcion, cantidad: 1, importe_haber: Number(monto || 0), importe_descuento: 0 });
+        if (lf.sac_proporcional > 0) lineasFinales.push(lineaHaber('SAC proporcional', lf.sac_proporcional));
+        if (lf.vacaciones_no_gozadas > 0) lineasFinales.push(lineaHaber('Vacaciones no gozadas proporcionales', lf.vacaciones_no_gozadas));
+        if (lf.sac_sobre_vacaciones > 0) lineasFinales.push(lineaHaber('SAC sobre vacaciones', lf.sac_sobre_vacaciones));
+        if (lf.indemnizacion_antiguedad > 0) lineasFinales.push(lineaHaber('Indemnización por antigüedad (art. 245)', lf.indemnizacion_antiguedad));
+        if (lf.preaviso > 0) lineasFinales.push(lineaHaber('Preaviso', lf.preaviso));
+        if (lf.sac_sobre_preaviso > 0) lineasFinales.push(lineaHaber('SAC sobre preaviso', lf.sac_sobre_preaviso));
+      }
+      const manualLineas = [...autoNovedades, ...(nov?.novedades || []), ...lineasAnticipo, ...lineasFinales];
 
       const escalaCct = emp.categoria_cct_id
         ? defaultCctService.resolverEscala({ categoria_id: emp.categoria_cct_id, periodo })
@@ -1076,7 +1304,7 @@ export class NominaService {
         : emp;
       const calc = this._buildLineasCalculadas({
         emp: empCalc,
-        diasTrabajados: nov?.dias_trabajados ?? defaultDias,
+        diasTrabajados: nov?.dias_trabajados ?? diasCalcFinal ?? defaultDias,
         conceptosByCode,
         manualLineas,
         params,
@@ -1105,6 +1333,9 @@ export class NominaService {
         forma_pago: nov?.forma_pago || (emp.cbu ? 'Transferencia CBU' : 'Efectivo'),
       });
 
+      for (const a of anticiposPendientes) {
+        this.anticipoRepo.update(a.id, { estado: 'Descontado', liquidacion_id: liqId }, user);
+      }
       for (const l of calc.lineas) {
         reciboLineaRepo.create({
           recibo_id: recId,
@@ -1449,6 +1680,12 @@ export class NominaService {
     return this.liquidacionRepo.transaction(() => {
       this.registerSubscribers();
       this.liquidacionRepo.update(id, { estado: ESTADOS_NOMINA.CONFIRMADA }, user);
+      if (det.liquidacion.tipo_liquidacion === 'Liquidación Final') {
+        const fechaBaja = String(det.liquidacion.fecha_egreso || det.liquidacion.fecha || '').slice(0, 10);
+        for (const rec of det.recibos) {
+          this.empleadoRepo.update(rec.empleado_id, { activo: 0, fecha_egreso: fechaBaja }, user);
+        }
+      }
       this.congelarSnapshotLiquidacion(id);
       this.domainBus.emit('nomina.confirmada', {
         liquidacion: { ...det.liquidacion, estado: ESTADOS_NOMINA.CONFIRMADA },
@@ -1471,6 +1708,7 @@ export class NominaService {
         user,
       });
       this.liquidacionRepo.update(id, { estado: ESTADOS_NOMINA.ANULADA }, user);
+      this._revertirAnticiposDeLiquidacion(id);
       return true;
     });
   }
@@ -1481,7 +1719,10 @@ export class NominaService {
     if (liq.estado !== ESTADOS_NOMINA.BORRADOR) {
       throw new Error('No se puede eliminar físicamente una liquidación Confirmada o Anulada; utilizá Anular.');
     }
-    return this.liquidacionRepo.delete(id);
+    return this.liquidacionRepo.transaction(() => {
+      this._revertirAnticiposDeLiquidacion(id);
+      return this.liquidacionRepo.delete(id);
+    });
   }
 
   // ── Contratos Laborales ─────────────────────────────────────────────────────
@@ -1916,6 +2157,12 @@ export const updateReciboLinea = (...args) => defaultNominaService.updateReciboL
 export const deleteReciboLinea = (...args) => defaultNominaService.deleteReciboLinea(...args);
 export const generarAsientoNomina = (...args) => defaultNominaService.generarAsientoNomina(...args);
 export const confirmarLiquidacion = (...args) => defaultNominaService.confirmarLiquidacion(...args);
+export const listAnticipos = (...args) => defaultNominaService.listAnticipos(...args);
+export const createAnticipo = (...args) => defaultNominaService.createAnticipo(...args);
+export const updateAnticipo = (...args) => defaultNominaService.updateAnticipo(...args);
+export const deleteAnticipo = (...args) => defaultNominaService.deleteAnticipo(...args);
+export const solicitarFirmaRecibo = (...args) => defaultNominaService.solicitarFirmaRecibo(...args);
+export const estadoFirmaRecibo = (...args) => defaultNominaService.estadoFirmaRecibo(...args);
 export const anularLiquidacion = (...args) => defaultNominaService.anularLiquidacion(...args);
 export const deleteLiquidacion = (...args) => defaultNominaService.deleteLiquidacion(...args);
 export const cambiarEstadoLicencia = (...args) => defaultNominaService.cambiarEstadoLicencia(...args);

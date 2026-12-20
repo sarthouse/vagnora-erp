@@ -14,6 +14,7 @@ import { ENV } from '../../../config/env.js';
 import { hasPermission } from '../services/authService.js';
 import { defaultDispatchWorkerService } from '../services/dispatchWorkerService.js';
 import { defaultDriveBackupService } from '../services/driveBackupService.js';
+import { defaultCalendarFeedService } from '../../proyectos/services/calendarFeedService.js';
 
 /** Diagnóstico del entorno: solo flags no sensibles (nunca secretos ni valores de .env). */
 function diagnosticoEntorno(req) {
@@ -196,6 +197,38 @@ const router = createRouter()
       throw err;
     }
     return await defaultDriveBackupService.generarBackup({ user });
+  }, { status: 200 })
+  .get('/api/config/calendario-feeds', ({ user }) => {
+    if (user && !hasPermission(user, 'sistema.config')) {
+      const err = new Error('Permiso denegado (sistema.config)');
+      err.status = 403;
+      throw err;
+    }
+    return defaultCalendarFeedService.listFeeds();
+  })
+  .post('/api/config/calendario-feeds', ({ body, user }) => {
+    if (user && !hasPermission(user, 'sistema.config')) {
+      const err = new Error('Permiso denegado (sistema.config)');
+      err.status = 403;
+      throw err;
+    }
+    return defaultCalendarFeedService.createFeed(body || {}, user);
+  }, { status: 201 })
+  .post('/api/config/calendario-feeds/:id/rotar', ({ params, user }) => {
+    if (user && !hasPermission(user, 'sistema.config')) {
+      const err = new Error('Permiso denegado (sistema.config)');
+      err.status = 403;
+      throw err;
+    }
+    return orNotFound(defaultCalendarFeedService.rotateFeed(Number(params.id), user), 'Feed no encontrado');
+  }, { status: 200 })
+  .post('/api/config/calendario-feeds/:id/revocar', ({ params, user }) => {
+    if (user && !hasPermission(user, 'sistema.config')) {
+      const err = new Error('Permiso denegado (sistema.config)');
+      err.status = 403;
+      throw err;
+    }
+    return { ok: orNotFound(defaultCalendarFeedService.revokeFeed(Number(params.id), user) ? true : null, 'Feed no encontrado') };
   }, { status: 200 })
   .get('/api/config/backups', ({ query, user }) => {
     if (user && !hasPermission(user, 'sistema.config')) {

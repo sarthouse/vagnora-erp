@@ -11,6 +11,7 @@ export * as integracionSvc from './services/integracionService.js';
 export * as contratoSvc from './services/contratoService.js';
 export * as archivoSvc from './services/archivoService.js';
 export { handlePublicFirmaRoutes } from './routes/firmaRoutes.js';
+export { handlePublicCalendarFeedRoutes } from './services/calendarFeedService.js';
 
 import { handleTareaRoutes, handleProyectoRoutes } from './routes/proyectoRoutes.js';
 import { handleFirmaRoutes } from './routes/firmaRoutes.js';

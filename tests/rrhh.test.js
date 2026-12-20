@@ -27,6 +27,7 @@ import * as produccionSvc from '../src/modules/mrp/services/produccionService.js
 import * as pedidoSvc from '../src/modules/mrp/services/pedidoService.js';
 import * as wooSvc from '../src/modules/woocommerce/services/wooService.js';
 import { withIsolatedDb } from './helpers/isolatedDb.js';
+import { defaultFirmaElectronicaService } from '../src/modules/proyectos/services/firmaService.js';
 
 const productoRepo = new BaseRepository({ model: MODELS.productos });
 const ubicacionRepo = new BaseRepository({ model: MODELS.ubicaciones });
@@ -667,5 +668,114 @@ test('ART: póliza única activa, siniestro vinculado, días pagos por ART fuera
     const reg04 = lineas.find(l => l.startsWith('04'));
     assert.equal(reg02.slice(115, 117), '20');
     assert.equal(reg04.slice(21, 23), '20');
+  });
+});
+
+test('Nómina: anticipo pendiente se descuenta en la liquidación y revierte al anular', async () => {
+  await withIsolatedDb(() => {
+    const empId = nominaSvc.createEmpleado({
+      legajo: 'ANT-01', apellido: 'Perez', nombre: 'Juan', cuil: '20222222223',
+      fecha_ingreso: '2024-01-01', sueldo_basico: 300000, cbu: '0110599520000087654321',
+    });
+    const anticipo = nominaSvc.createAnticipo({ empleado_id: empId, fecha: '2026-12-10', monto: 50000, motivo: 'Gastos' });
+    assert.equal(anticipo.estado, 'Pendiente');
+
+    const liqId = nominaSvc.createLiquidacion({
+      periodo: '2026-12', tipo_liquidacion: 'Mensual', fecha_liquidacion: '2026-12-31', fecha_pago: '2027-01-05',
+      empleado_ids: [empId],
+    });
+    const det = nominaSvc.getLiquidacionById(liqId);
+    assert.equal(det.recibos.length, 1);
+    const lineaAnticipo = det.recibos[0].lineas.find((l) => String(l.descripcion || '').includes('Anticipo'));
+    assert.ok(lineaAnticipo, 'la línea de anticipo entra al recibo');
+    assert.equal(Number(lineaAnticipo.importe_descuento), 50000);
+
+    const anticipoPost = nominaSvc.listAnticipos({ empleado_id: empId })[0];
+    assert.equal(anticipoPost.estado, 'Descontado');
+    assert.equal(Number(anticipoPost.liquidacion_id), Number(liqId));
+
+    nominaSvc.confirmarLiquidacion(liqId);
+    nominaSvc.anularLiquidacion(liqId);
+    const anticipoRevertido = nominaSvc.listAnticipos({ empleado_id: empId })[0];
+    assert.equal(anticipoRevertido.estado, 'Pendiente');
+    assert.ok(!anticipoRevertido.liquidacion_id);
+  });
+});
+
+test('Nómina: liquidación final — SAC proporcional, vacaciones e indemnización art. 245 solo sin causa, y baja al confirmar', async () => {
+  await withIsolatedDb(() => {
+    const sueldo = 182500;
+    const calcSinCausa = nominaSvc.calcularLiquidacionFinal({
+      sueldoBasico: sueldo, mejorRemuneracion: sueldo,
+      fechaIngreso: '2020-01-01', fechaEgreso: '2026-06-15', motivoEgreso: 'despido_sin_causa',
+    });
+    // Semestre: 1 ene–15 jun = 166 días; SAC = 182500 × 166/182.5
+    assert.equal(calcSinCausa.dias_trabajados_semestre, 166);
+    assert.equal(calcSinCausa.sac_proporcional, 166000);
+    // Antigüedad 6 años y fracción > 3 meses => 7 años art. 245; preaviso 2 meses (>=5 años)
+    assert.equal(calcSinCausa.indemnizacion_antiguedad, 7 * sueldo);
+    assert.equal(calcSinCausa.preaviso, 2 * sueldo);
+    assert.ok(calcSinCausa.vacaciones_no_gozadas > 0);
+    assert.ok(calcSinCausa.sac_sobre_vacaciones > 0);
+    assert.ok(calcSinCausa.sac_sobre_preaviso > 0);
+    assert.equal(calcSinCausa.dias_trabajados_mes, 15);
+
+    const calcRenuncia = nominaSvc.calcularLiquidacionFinal({
+      sueldoBasico: sueldo, mejorRemuneracion: sueldo,
+      fechaIngreso: '2020-01-01', fechaEgreso: '2026-06-15', motivoEgreso: 'renuncia',
+    });
+    assert.equal(calcRenuncia.indemnizacion_antiguedad, 0, 'renuncia: sin indemnización');
+    assert.equal(calcRenuncia.preaviso, 0, 'renuncia: sin preaviso');
+    assert.equal(calcRenuncia.sac_proporcional, 166000, 'los proporcionales sí se pagan');
+
+    // Integración: confirmar la liquidación final da de baja al empleado.
+    const empId = nominaSvc.createEmpleado({
+      legajo: 'FIN-01', apellido: 'Diaz', nombre: 'Maria', cuil: '27222222228',
+      fecha_ingreso: '2020-01-01', sueldo_basico: sueldo, cbu: '0110599520000087654321',
+    });
+    const liqId = nominaSvc.createLiquidacion({
+      periodo: '2026-06', tipo_liquidacion: 'Liquidación Final',
+      fecha_liquidacion: '2026-06-30', fecha_pago: '2026-07-05',
+      fecha_egreso: '2026-06-15', motivo_egreso: 'renuncia', empleado_ids: [empId],
+    });
+    const det = nominaSvc.getLiquidacionById(liqId);
+    assert.ok(det.recibos[0].lineas.some((l) => String(l.descripcion || '').includes('SAC proporcional')));
+    nominaSvc.confirmarLiquidacion(liqId);
+    const empPost = nominaSvc.getEmpleadoDetalle(empId).empleado;
+    assert.equal(Number(empPost.activo), 0, 'la baja quedó registrada al confirmar');
+    assert.equal(String(empPost.fecha_egreso).slice(0, 10), '2026-06-15');
+  });
+});
+
+test('Nómina: solicitar firma de recibo crea el enlace en documento_firmas y firmar lo deja Firmado', async () => {
+  await withIsolatedDb(async () => {
+    const empId = nominaSvc.createEmpleado({
+      legajo: 'FIR-01', apellido: 'Lopez', nombre: 'Ana', cuil: '27222222228',
+      fecha_ingreso: '2024-01-01', sueldo_basico: 200000, cbu: '0110599520000087654321',
+    });
+    const liqId = nominaSvc.createLiquidacion({
+      periodo: '2026-12', tipo_liquidacion: 'Mensual', fecha_liquidacion: '2026-12-31', fecha_pago: '2027-01-05',
+      empleado_ids: [empId],
+    });
+    const det = nominaSvc.getLiquidacionById(liqId);
+    const recibo = det.recibos[0];
+    assert.equal(recibo.firma_estado, 'Pendiente');
+
+    const solicitud = await nominaSvc.solicitarFirmaRecibo(recibo.id);
+    assert.ok(solicitud.token && solicitud.url.includes('/firmar/'));
+    const tokenRepo = new BaseRepository({ model: MODELS.documento_firma_tokens });
+    const tk = tokenRepo.query().where('token', solicitud.token).get();
+    assert.ok(tk, 'el enlace quedó persistido');
+    assert.equal(tk.entidad_tipo, 'liquidacion_recibo');
+    assert.equal(Number(tk.entidad_id), Number(liqId));
+
+    assert.equal(nominaSvc.estadoFirmaRecibo(recibo.id), 'Pendiente', 'todavía sin firmar');
+
+    defaultFirmaElectronicaService.firmarConToken(solicitud.token, {
+      firmante_nombre: 'Lopez Ana', firmante_dni: '27222222228',
+    });
+    assert.equal(nominaSvc.estadoFirmaRecibo(recibo.id), 'Firmado');
+    const detPost = nominaSvc.getLiquidacionById(liqId);
+    assert.equal(detPost.recibos[0].firma_estado, 'Firmado');
   });
 });

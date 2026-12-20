@@ -57,6 +57,20 @@ export async function renderLiquidacionDetalleView(params = {}) {
                 </select>
               </div>
             </div>
+            <div class="ve-doc-field hidden" id="liq-final-fields">
+              <label class="ve-doc-field-label">Fecha de Egreso (liquidación final)</label>
+              <div class="ve-doc-field-ctrl"><input type="date" name="fecha_egreso" value="${hoy}" /></div>
+            </div>
+            <div class="ve-doc-field hidden" id="liq-final-motivo">
+              <label class="ve-doc-field-label">Motivo de Egreso</label>
+              <div class="ve-doc-field-ctrl">
+                <select name="motivo_egreso">
+                  <option value="renuncia">Renuncia</option>
+                  <option value="despido_sin_causa">Despido sin causa</option>
+                  <option value="despido_con_causa">Despido con causa</option>
+                </select>
+              </div>
+            </div>
             <div class="ve-doc-field">
               <label class="ve-doc-field-label">Fecha de Liquidación *</label>
               <div class="ve-doc-field-ctrl"><input type="date" name="fecha_liquidacion" value="${hoy}" required /></div>
@@ -107,6 +121,14 @@ export async function renderLiquidacionDetalleView(params = {}) {
         </form>
       `,
       onAfterMount: () => {
+        const tipoLiqEl = root.querySelector('[name="tipo_liquidacion"]');
+        const alternarCamposFinal = () => {
+          const esFinal = tipoLiqEl?.value === 'Liquidación Final';
+          root.querySelector('#liq-final-fields')?.classList.toggle('hidden', !esFinal);
+          root.querySelector('#liq-final-motivo')?.classList.toggle('hidden', !esFinal);
+        };
+        tipoLiqEl?.addEventListener('change', alternarCamposFinal);
+        alternarCamposFinal();
         const alcanceEl = root.querySelector('#new-liq-alcance');
         const empBoxEl = root.querySelector('#new-liq-emp-box');
         alcanceEl?.addEventListener('change', () => {
@@ -123,6 +145,8 @@ export async function renderLiquidacionDetalleView(params = {}) {
             fecha_pago: fd.get('fecha_pago'),
             banco_deposito_aportes: fd.get('banco_deposito_aportes'),
             observaciones: fd.get('observaciones'),
+            fecha_egreso: fd.get('tipo_liquidacion') === 'Liquidación Final' ? fd.get('fecha_egreso') : undefined,
+            motivo_egreso: fd.get('tipo_liquidacion') === 'Liquidación Final' ? fd.get('motivo_egreso') : undefined,
           };
           if (fd.get('alcance') === 'seleccion') {
             const ids = fd.getAll('empleado_ids').map(Number).filter(Boolean);
@@ -313,6 +337,7 @@ export async function renderLiquidacionDetalleView(params = {}) {
                 </div>
                 <div class="actions">
                   ${selRecibo ? `<button type="button" class="btn" id="btn-print-sel-recibo">Imprimir Recibo PDF</button>` : ''}
+                  ${selRecibo && liq.estado !== 'Anulada' ? `<button type="button" class="btn btn-secondary" id="btn-solicitar-firma-recibo">Solicitar firma</button>` : ''}
                 </div>
               </div>
               <div id="liq-lineas-sheet"></div>
@@ -362,6 +387,12 @@ export async function renderLiquidacionDetalleView(params = {}) {
             { key: 'total_descuentos', label: 'Retenc.', align: 'right', readOnly: true, render: r => fmtMoney(r.total_descuentos) },
             { key: 'neto_a_pagar', label: 'Neto', align: 'right', readOnly: true, render: r => `<strong>${fmtMoney(r.neto_a_pagar)}</strong>` },
             {
+              key: 'firma_estado',
+              label: 'Firma',
+              readOnly: true,
+              render: r => r.firma_estado === 'Firmado' ? '<span class="badge badge-ok">Firmado</span>' : '<span class="badge badge-warn">Pendiente</span>',
+            },
+            {
               key: 'forma_pago',
               label: 'Forma Pago',
               type: 'select',
@@ -404,6 +435,14 @@ export async function renderLiquidacionDetalleView(params = {}) {
             selectedReciboId = Number(btn.dataset.selRecibo);
             await draw();
           });
+        });
+
+        root.querySelector('#btn-solicitar-firma-recibo')?.addEventListener('click', async () => {
+          if (!selRecibo) return;
+          try {
+            const res = await api(`/api/nomina/recibos/${selRecibo.id}/solicitar-firma`, { method: 'POST', body: {} });
+            toast(res?.url ? `Enlace de firma generado: ${res.url}` : 'Enlace de firma generado');
+          } catch (err) { toast(err.message, true); }
         });
 
         root.querySelector('#btn-print-sel-recibo')?.addEventListener('click', () => {

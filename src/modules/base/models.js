@@ -627,4 +627,23 @@ export const BASE_MODELS = {
       { name: 'idx_entidad_cambios_entidad', columns: ['empresa_id', 'tipo_entidad', 'entidad_id', 'id'] },
     ],
   },
+
+  calendar_feeds: {
+    table: 'calendar_feeds',
+    audit: true,
+    defaultOrder: 'id DESC',
+    fields: {
+      empresa_id: { type: 'INTEGER', notNull: true, default: 1, references: 'empresas(id)', onDelete: 'RESTRICT' },
+      usuario_id: { type: 'INTEGER', references: 'usuarios(id)', onDelete: 'SET NULL' },
+      nombre: { type: 'TEXT', notNull: true, default: '' },
+      token_hash: { type: 'TEXT', notNull: true, required: true, trim: false },
+      activo: { type: 'INTEGER', notNull: true, default: 1, boolean: true },
+      creado_en: { type: 'TEXT', default: '' },
+      ultimo_uso_en: { type: 'TEXT', default: '' },
+    },
+    indexes: [
+      { name: 'idx_calendar_feeds_hash', columns: ['token_hash'], unique: true },
+      { name: 'idx_calendar_feeds_empresa', columns: ['empresa_id', 'activo'] },
+    ],
+  },
 };

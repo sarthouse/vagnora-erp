@@ -1,7 +1,8 @@
 import { api } from '../../../lib/api.js';
 import { esc } from '../../../lib/format.js';
 import { navigate } from '../../../router.js';
-import { mountPageView, renderFilterBar, renderCalendarView } from '../../../lib/engine/index.js';
+import { api as apiCall, toast } from '../../../lib/api.js';
+import { mountPageView, renderFilterBar, renderCalendarView, createModal, showPromptModal, showConfirmModal } from '../../../lib/engine/index.js';
 import { openEventoModal } from '../components/eventoModal.js';
 
 export async function renderCalendarioView() {
@@ -23,6 +24,67 @@ export async function renderCalendarioView() {
   const origenesActivos = new Set(ORIGENES_CAL.map((o) => o.id));
   let todosItems = [];
 
+  const abrirGestorFeeds = async () => {
+    const feeds = await apiCall('/api/config/calendario-feeds').catch((err) => { toast(err.message, true); return null; });
+    if (!feeds) return;
+    const urlAbsoluta = (ruta) => `${window.location.origin}${ruta}`;
+    createModal({
+      title: 'Sincronizar calendario (.ics)',
+      size: 'md',
+      bodyHtml: `
+        <p class="muted">Suscribí esta agenda en Google Calendar, Outlook o Apple Calendar con la URL del feed. El enlace lleva un token propio: si se filtra, rotalo o revocalo.</p>
+        <div class="mb-md"><button type="button" class="btn btn-primary btn-sm" id="feed-crear">+ Nuevo enlace de sincronización</button></div>
+        <div id="feed-url-uno" class="mb-md"></div>
+        <div id="feed-lista">
+          ${(feeds || []).length ? (feeds || []).map((f) => `
+            <div class="card mb-sm">
+              <div class="card-header">
+                <div><strong>${esc(f.nombre || 'Feed')}</strong> <span class="muted text-sm">Creado: ${esc(f.creado_en || '-')}</span></div>
+                <div class="actions">
+                  <button type="button" class="btn btn-sm" data-feed-rotar="${f.id}">Rotar enlace</button>
+                  <button type="button" class="btn btn-sm" data-feed-revocar="${f.id}">Revocar</button>
+                </div>
+              </div>
+              <p class="muted text-sm">Estado: ${Number(f.activo) === 1 ? 'Activo' : 'Revocado'} · Último uso: ${esc(f.ultimo_uso_en || 'Sin uso todavía')}</p>
+            </div>`).join('') : '<p class="muted">Todavía no hay enlaces de sincronización.</p>'}
+        </div>
+      `,
+      onMount: (el) => {
+        const mostrarUrl = (url) => {
+          const host = el.querySelector('#enlace-uno');
+          if (!host) return;
+          host.innerHTML = `<label class="ve-doc-field-label">URL de suscripción (se muestra una sola vez)</label><input type="text" readonly class="input" id="feed-url-input" value="${esc(url)}"><button type="button" class="btn btn-secondary btn-sm mt-sm" id="feed-copiar-url">Copiar URL</button>`;
+          host.querySelector('#enlace-input')?.select();
+          host.querySelector('#enlace-copiar')?.addEventListener('click', async () => {
+            try { await navigator.clipboard.writeText(url); toast('URL copiada'); }
+            catch { host.querySelector('#enlace-input')?.select(); toast('Seleccioná la URL para copiarla manualmente'); }
+          });
+        };
+        el.querySelector('#enlace-crear')?.addEventListener('click', async () => {
+          const nombre = await showPromptModal('Nombre del enlace de sincronización:', { title: 'Nuevo enlace de calendario', defaultValue: 'Mi calendario', required: true });
+          if (!nombre) return;
+          try {
+            const res = await apiCall('/api/config/calendario-feeds', { method: 'POST', body: { nombre: String(nombre).trim() } });
+            mostrarUrl(urlAbsoluta(res.url));
+            toast('Enlace de sincronización creado');
+          } catch (err) { toast(err.message, true); }
+        });
+        el.querySelectorAll('[data-feed-rotar]').forEach((btn) => btn.addEventListener('click', async () => {
+          try {
+            const res = await apiCall(`/api/config/calendario-feeds/${btn.dataset.feedRotar}/rotar`, { method: 'POST', body: {} });
+            mostrarUrl(urlAbsoluta(res.url));
+            toast('Enlace rotado: el anterior dejó de funcionar');
+          } catch (err) { toast(err.message, true); }
+        }));
+        el.querySelectorAll('[data-feed-revocar]').forEach((btn) => btn.addEventListener('click', async () => {
+          if (!(await showConfirmModal('¿Revocar este enlace de sincronización? Los calendarios suscriptos dejarán de recibir novedades.'))) return;
+          try { await apiCall(`/api/config/calendario-feeds/${btn.dataset.feedRevocar}/revocar`, { method: 'POST', body: {} }); toast('Enlace revocado'); }
+          catch (err) { toast(err.message, true); }
+        }));
+      },
+    });
+  };
+
   const draw = async () => {
     const qs = new URLSearchParams();
     if (filters.proyecto_id) qs.set('proyecto_id', filters.proyecto_id);
@@ -37,6 +99,7 @@ export async function renderCalendarioView() {
       subtitle: 'Vista unificada de reuniones, entregas, hitos y vencimientos de tareas.',
       actions: [
         { label: 'Proyectos', href: '/proyectos' },
+        { label: 'Sincronizar calendario', onClick: () => abrirGestorFeeds() },
         {
           label: '+ Nuevo Evento',
           primary: true,

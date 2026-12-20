@@ -395,7 +395,7 @@ export async function renderTableroPersonalizadoView() {
                     try {
                       await api(`/api/tareas/${itemId}`, { method: 'PUT', body: JSON.stringify({ estado: newEstado }) });
                       await draw();
-                    } catch (err) { toast(err.message, true); }
+                    } catch (err) { toast(err.message, true); return false; }
                   },
                 });
               } else if (w.tipo === 'calendario') {

@@ -1,4 +1,5 @@
 import { esc } from '../format.js';
+import { toast } from '../api.js';
 
 /**
  * Vista Lista Agrupada (Tree agrupado con colapsables y subtotales).
@@ -246,13 +247,38 @@ export function renderKanbanBoard(container, {
         col.classList.add('drag-over');
       });
       col.addEventListener('dragleave', () => col.classList.remove('drag-over'));
-      col.addEventListener('drop', (e) => {
+      col.addEventListener('drop', async (e) => {
         e.preventDefault();
         col.classList.remove('drag-over');
         const targetCol = col.dataset.kanbanCol;
         if (!draggedId || targetCol === draggedFrom) return;
         const row = rows.find(r => String(r[idKey]) === String(draggedId));
-        onMove(draggedId, targetCol, row);
+        const card = container.querySelector(`.ve-kanban-card[data-kanban-id="${CSS.escape(String(draggedId))}"]`);
+        const origenCol = container.querySelector(`.ve-kanban-col[data-kanban-col="${CSS.escape(String(draggedFrom))}"]`);
+        const destinoCards = col.querySelector('.ve-kanban-cards');
+        // Optimista: la tarjeta se mueve ya; si onMove rechaza o devuelve
+        // false, vuelve a su columna original sin que cada módulo
+        // reinvente el rollback. Los consumidores que ya redibujan ante
+        // error no se ven afectados (su redibujo reemplaza el tablero).
+        if (card && destinoCards) {
+          destinoCards.appendChild(card);
+          card.dataset.kanbanFrom = String(targetCol);
+        }
+        const revertir = () => {
+          const colOrigen = container.querySelector(`.ve-kanban-col[data-kanban-col="${CSS.escape(String(draggedFrom))}"]`);
+          const hostOrigen = colOrigen?.querySelector('.ve-kanban-cards');
+          if (card && hostOrigen) {
+            card.dataset.kanbanFrom = String(draggedFrom);
+            hostOrigen.appendChild(card);
+          }
+        };
+        try {
+          const resultado = await onMove(draggedId, targetCol, row);
+          if (resultado === false) revertir();
+        } catch (err) {
+          revertir();
+          toast(err?.message || 'No se pudo mover la tarjeta', true);
+        }
       });
     });
   }

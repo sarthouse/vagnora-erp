@@ -2,7 +2,7 @@ import { api, toast } from '../../../lib/api.js';
 import { ESTADOS_NOMINA, ESTADOS_TAREA, ESTADOS_AUSENCIA, TIPOS_CONCEPTO_NOMINA, TIPOS_AUSENCIA, parseMontoAr, sincronizarFechasLicencia } from '../../../lib/ssotConstants.js';
 import { esc, fmtMoney, fmtDate, renderActionBtn } from '../../../lib/format.js';
 import { EMPLEADO_FIELD_LABELS } from '../empleadoFields.js';
-import { mountAusenciasExtraSection, mountEntradasTrabajoSection } from './nominaExtraTabs.js';
+import { mountAusenciasExtraSection, mountAnticiposSection, mountEntradasTrabajoSection } from './nominaExtraTabs.js';
 import {
   fetchCustomFieldDefs,
   withCustomFieldColumns,
@@ -665,6 +665,7 @@ export async function renderNominaView({ section, defaultTab = 'liquidaciones' }
           <div id="nomina-liq-table"></div>
         </div>
         <div id="nomina-entradas-extra"></div>
+        <div id="nomina-anticipos-extra"></div>
       `,
       onAfterMount: () => {
         renderDataTable(root.querySelector('#nomina-liq-table'), {
@@ -731,6 +732,7 @@ export async function renderNominaView({ section, defaultTab = 'liquidaciones' }
           });
         });
         mountEntradasTrabajoSection(root.querySelector('#nomina-entradas-extra'), { empleados });
+        mountAnticiposSection(root.querySelector('#nomina-anticipos-extra'), { empleados });
       },
     });
   };
