@@ -90,6 +90,16 @@
   --color-purple-soft: #EDE9FE;
   --color-purple-border: #DDD6FE;
 
+  /* Avatares de iniciales por persona (fondo con texto blanco en ambos temas) */
+  --avatar-0: #2D6CDF;
+  --avatar-1: #6D3FC0;
+  --avatar-2: #0B6B6B;
+  --avatar-3: #B34A08;
+  --avatar-4: #9E2A4E;
+  --avatar-5: #2F6B2F;
+  --avatar-6: #7A5C10;
+  --avatar-7: #2F4A6B;
+
   /* ---- Semánticos (usar estos en componentes nuevos) ---- */
   --text: var(--text-primary);
 

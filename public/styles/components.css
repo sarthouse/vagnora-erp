@@ -489,6 +489,18 @@
   vertical-align: middle;
 }
 
+/* Avatar de iniciales: color deterministico segun la persona */
+.avatar {
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 32px; height: 32px; border-radius: var(--radius-pill);
+  font-size: var(--fs-xs); font-weight: var(--fw-bold); color: var(--text-on-accent);
+  flex: 0 0 auto; user-select: none;
+}
+.avatar-h0 { background: var(--avatar-0); } .avatar-h1 { background: var(--avatar-1); }
+.avatar-h2 { background: var(--avatar-2); } .avatar-h3 { background: var(--avatar-3); }
+.avatar-h4 { background: var(--avatar-4); } .avatar-h5 { background: var(--avatar-5); }
+.avatar-h6 { background: var(--avatar-6); } .avatar-h7 { background: var(--avatar-7); }
+
 .badge-confirmado, .badge-info, .badge-primary {
   background: var(--color-blue-soft);
   color: var(--accent-hover);

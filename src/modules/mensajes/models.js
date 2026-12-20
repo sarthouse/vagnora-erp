@@ -9,6 +9,7 @@ export const MENSAJES_MODELS = {
       destinatario_usuario_id: { type: 'INTEGER', notNull: true, required: true, references: 'usuarios(id)', onDelete: 'CASCADE' },
       asunto: { type: 'TEXT', default: '' },
       cuerpo: { type: 'TEXT', notNull: true, required: true },
+      canal_id: { type: 'INTEGER', references: 'mensajes_canales(id)', onDelete: 'CASCADE' },
       entidad_tipo: { type: 'TEXT', default: '' },
       entidad_id: { type: 'INTEGER' },
       leido_en: { type: 'TEXT', default: '' },
@@ -17,6 +18,38 @@ export const MENSAJES_MODELS = {
     indexes: [
       { name: 'idx_mensajes_dest_leido', columns: ['empresa_id', 'destinatario_usuario_id', 'leido_en'] },
       { name: 'idx_mensajes_remitente', columns: ['empresa_id', 'remitente_usuario_id'] },
+      { name: 'idx_mensajes_canal', columns: ['empresa_id', 'canal_id'] },
+    ],
+  },
+
+  mensajes_canales: {
+    table: 'mensajes_canales',
+    audit: true,
+    defaultOrder: 'nombre ASC',
+    fields: {
+      empresa_id: { type: 'INTEGER', notNull: true, default: 1, references: 'empresas(id)', onDelete: 'RESTRICT' },
+      nombre: { type: 'TEXT', notNull: true, required: true },
+      descripcion: { type: 'TEXT', default: '' },
+      creado_por: { type: 'INTEGER', references: 'usuarios(id)', onDelete: 'SET NULL' },
+      activo: { type: 'INTEGER', notNull: true, default: 1, boolean: true },
+    },
+    indexes: [
+      { name: 'idx_mensajes_canales_empresa', columns: ['empresa_id', 'activo'] },
+    ],
+  },
+
+  mensajes_canal_miembros: {
+    table: 'mensajes_canal_miembros',
+    audit: true,
+    fields: {
+      empresa_id: { type: 'INTEGER', notNull: true, default: 1, references: 'empresas(id)', onDelete: 'RESTRICT' },
+      canal_id: { type: 'INTEGER', notNull: true, required: true, references: 'mensajes_canales(id)', onDelete: 'CASCADE' },
+      usuario_id: { type: 'INTEGER', notNull: true, required: true, references: 'usuarios(id)', onDelete: 'CASCADE' },
+      leido_hasta_id: { type: 'INTEGER', notNull: true, default: 0 },
+    },
+    indexes: [
+      { name: 'idx_mensajes_canal_miembros_unique', columns: ['empresa_id', 'canal_id', 'usuario_id'], unique: true },
+      { name: 'idx_mensajes_canal_miembros_usuario', columns: ['empresa_id', 'usuario_id'] },
     ],
   },
 };

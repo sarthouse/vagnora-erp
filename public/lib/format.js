@@ -740,6 +740,25 @@ const BADGE_ESTADO_MAPA = Object.freeze({
  * (dominio) hoy no cambia el mapa — queda para overrides puntuales sin
  * romper la firma cuando un módulo necesite variantes propias.
  */
+/**
+ * Avatar de iniciales para personas usuarias. El color se deriva del
+ * identificador de forma determinista, sin foto cargada. Acepta el
+ * usuario completo o un nombre suelto.
+ */
+export function avatarHtml(usuarioOTexto, { clase = '' } = {}) {
+  const texto = typeof usuarioOTexto === 'string'
+    ? usuarioOTexto
+    : String(usuarioOTexto?.nombre || usuarioOTexto?.username || '');
+  const partes = texto.trim().split(/\s+/).filter(Boolean);
+  const iniciales = ((partes[0]?.[0] || '') + (partes[1]?.[0] || '')).toUpperCase() || '?';
+  const semilla = typeof usuarioOTexto === 'object' && usuarioOTexto !== null && usuarioOTexto.id != null
+    ? String(usuarioOTexto.id)
+    : texto;
+  let hash = 0;
+  for (let i = 0; i < semilla.length; i++) hash = (hash * 31 + semilla.charCodeAt(i)) >>> 0;
+  return `<span class="avatar avatar-h${hash % 8} ${esc(clase)}" aria-hidden="true">${esc(iniciales)}</span>`;
+}
+
 export function estadoBadge(valor, _dominio = null) {
   const original = String(valor ?? '').trim();
   if (!original) return '<span class="badge badge-muted">—</span>';
