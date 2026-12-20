@@ -827,18 +827,20 @@ export async function renderApiDocsView() {
           <label class="api-docs-search"><span>Buscar endpoint</span><input type="search" id="api-docs-search" placeholder="Método, ruta, módulo o palabra clave..." autocomplete="off" /></label>
           <div id="api-docs-list"></div>
         </div>
-        <div class="card api-docs-detail" id="api-docs-detail"></div>
-      </div>
-      <div class="card api-docs-section mt-md" id="api-docs-eventos">
-        <h2 class="api-docs-section-title">Eventos de webhook</h2>
-        <p class="muted api-docs-section-desc">Se disparan ante hechos del negocio y se entregan a los webhooks suscriptos.</p>
-        <div id="api-docs-events"></div>
-      </div>
-      <div class="card api-docs-section mt-md" id="api-docs-permisos">
-        <h2 class="api-docs-section-title">Permisos disponibles</h2>
-        <p class="muted">Estos son los permisos que se pueden asignar a una API Key. Sin el permiso de un endpoint, la API responde 403 aunque el token sea válido.</p>
-        <label class="api-docs-search api-docs-perms-search"><span>Buscar permiso</span><input type="search" id="api-docs-perms-search" placeholder="Etiqueta, código o módulo..." autocomplete="off" /></label>
-        <div id="api-docs-perms"></div>
+        <div class="api-docs-main-col">
+          <div class="card api-docs-detail" id="api-docs-detail"></div>
+          <div class="card api-docs-section mt-md" id="api-docs-eventos">
+            <h2 class="api-docs-section-title">Eventos de webhook</h2>
+            <p class="muted api-docs-section-desc">Se disparan ante hechos del negocio y se entregan a los webhooks suscriptos.</p>
+            <div id="api-docs-events"></div>
+          </div>
+          <div class="card api-docs-section mt-md" id="api-docs-permisos">
+            <h2 class="api-docs-section-title">Permisos disponibles</h2>
+            <p class="muted">Estos son los permisos que se pueden asignar a una API Key. Sin el permiso de un endpoint, la API responde 403 aunque el token sea válido.</p>
+            <label class="api-docs-search api-docs-perms-search"><span>Buscar permiso</span><input type="search" id="api-docs-perms-search" placeholder="Etiqueta, código o módulo..." autocomplete="off" /></label>
+            <div id="api-docs-perms"></div>
+          </div>
+        </div>
       </div>
     </div>
     `,
