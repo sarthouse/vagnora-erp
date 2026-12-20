@@ -525,4 +525,29 @@ export const BASE_MODELS = {
       { name: 'idx_notif_sal_webhook', columns: ['empresa_id', 'webhook_id'] },
     ],
   },
+  mail_event_bindings: {
+    table: 'mail_event_bindings',
+    audit: true,
+    updatedAt: true,
+    defaultOrder: 'id DESC',
+    fields: {
+      empresa_id: { type: 'INTEGER', notNull: true, default: 1, references: 'empresas(id)', onDelete: 'RESTRICT' },
+      evento: { type: 'TEXT', notNull: true, required: true },
+      plantilla_id: { type: 'INTEGER', notNull: true, required: true, references: 'mail_plantillas(id)', onDelete: 'CASCADE' },
+      activo: { type: 'INTEGER', notNull: true, default: 0, boolean: true },
+      destinatario_tipo: {
+        type: 'TEXT',
+        notNull: true,
+        default: 'contacto_entidad',
+        enum: ['contacto_entidad', 'email_fijo', 'responsable'],
+      },
+      email_fijo: { type: 'TEXT', default: '' },
+      creado_en: { type: 'TEXT', default: '' },
+      actualizado_en: { type: 'TEXT', default: '' },
+    },
+    indexes: [
+      { name: 'idx_mail_bindings_evento', columns: ['empresa_id', 'evento', 'activo'] },
+      { name: 'idx_mail_bindings_unico', columns: ['empresa_id', 'evento', 'plantilla_id'], unique: true },
+    ],
+  },
 };

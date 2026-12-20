@@ -1,7 +1,9 @@
 import { createRouter, orNotFound } from '../../../routes/http.js';
 import { defaultMailService } from '../services/mailService.js';
+import { getMailBindingsService } from '../services/mailBindingsService.js';
 
 const svc = defaultMailService;
+const bindingsSvc = getMailBindingsService();
 
 const router = createRouter()
   // Plantillas
@@ -14,6 +16,12 @@ const router = createRouter()
     svc.previewPlantilla(Number(params.id), { contacto_id: body?.contacto_id || null, variables: body?.variables || {}, user }),
     'Plantilla no encontrada',
   ), { status: 200 })
+
+  // Envíos automáticos por evento (bindings plantilla↔evento)
+  .get('/api/mail/bindings', ({ query }) => bindingsSvc.listBindings({ evento: query.get('evento') || null, soloActivos: query.get('activos') === '1' }))
+  .post('/api/mail/bindings', ({ body, user }) => bindingsSvc.createBinding(body || {}, user), { status: 201 })
+  .put('/api/mail/bindings/:id', ({ params, body, user }) => { orNotFound(bindingsSvc.updateBinding(Number(params.id), body || {}, user), 'Envío automático no encontrado'); return { ok: true }; })
+  .del('/api/mail/bindings/:id', ({ params, user }) => { orNotFound(bindingsSvc.bindingRepo.findById(Number(params.id)), 'Envío automático no encontrado'); return { deleted: bindingsSvc.deleteBinding(Number(params.id), user) }; })
 
   // Firmas
   .get('/api/mail/firmas', ({ query }) => svc.listFirmas({ soloActivas: query.get('activas') === '1' }))

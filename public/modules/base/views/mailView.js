@@ -6,6 +6,7 @@ import {
   renderFilterBar,
   createModal,
   showConfirmModal,
+  showFormModal,
   mountRichEditor,
 } from '../../../lib/engine/index.js';
 import { MAIL_VARIABLES, openMailComposeModal } from '../components/mailCompose.js';
@@ -18,10 +19,11 @@ export async function renderMailView() {
   if (!root) return;
 
   const draw = async () => {
-    const [plantillas, firmas, envios] = await Promise.all([
+    const [plantillas, firmas, envios, bindings] = await Promise.all([
       api('/api/mail/plantillas').catch(() => []),
       api('/api/mail/firmas').catch(() => []),
       api('/api/mail/envios').catch(() => []),
+      api('/api/mail/bindings').catch(() => []),
     ]);
     const aReintentar = envios.filter(e => Number(e.pendiente_reintento) === 1).length;
 
@@ -224,6 +226,108 @@ export async function renderMailView() {
               try {
                 await api(`/api/mail/firmas/${btn.dataset.mailFirmaDel}`, { method: 'DELETE' });
                 toast('Firma eliminada');
+                await draw();
+              } catch (err) { toast(err.message, true); }
+            }));
+          },
+        },
+        {
+          id: 'automaticos',
+          label: 'Envíos automáticos',
+          badge: (bindings || []).filter((b) => Number(b.activo) === 1).length,
+          html: `
+            <div class="card">
+              <div class="card-header">
+                <h2>Envíos automáticos por evento</h2>
+                <div class="actions"><button type="button" class="btn btn-primary" id="btn-mail-nuevo-binding">+ Nuevo envío automático</button></div>
+              </div>
+              <p class="muted text-sm">Cuando ocurre uno de estos hechos, se envía la plantilla elegida a la persona correspondiente. Ningún envío nace activo: hay que activarlo explícitamente. Variables del evento en la ayuda de cada plantilla.</p>
+              <div id="mail-bindings-table"></div>
+            </div>
+          `,
+          onMount: (panel) => {
+            const plantillaPorId = new Map((plantillas || []).map((pl) => [Number(pl.id), pl]));
+            const eventoLabel = {
+              'venta.confirmada': 'Venta confirmada',
+              'crm.oportunidad_ganada': 'Oportunidad ganada',
+              'orden.etapa_terminada': 'Etapa de producción terminada',
+            };
+            const destinoLabel = {
+              contacto_entidad: 'Contacto de la entidad',
+              email_fijo: 'Email fijo',
+              responsable: 'Responsable del evento',
+            };
+            const abrirEditorBinding = async (existente = null) => {
+              const vals = await showFormModal({
+                title: existente ? 'Editar envío automático' : 'Nuevo envío automático',
+                submitLabel: 'Guardar',
+                fields: [
+                  {
+                    name: 'evento', label: 'Evento', type: 'select', required: true, value: existente?.evento || 'venta.confirmada',
+                    options: Object.entries(eventoLabel).map(([value, label]) => ({ value, label })),
+                  },
+                  {
+                    name: 'plantilla_id', label: 'Plantilla', type: 'select', required: true, value: existente?.plantilla_id ? String(existente.plantilla_id) : '',
+                    options: (plantillas || []).map((pl) => ({ value: String(pl.id), label: pl.nombre })),
+                  },
+                  {
+                    name: 'destinatario_tipo', label: 'Enviar a', type: 'select', value: existente?.destinatario_tipo || 'contacto_entidad',
+                    options: Object.entries(destinoLabel).map(([value, label]) => ({ value, label })),
+                  },
+                  { name: 'email_fijo', label: 'Email fijo (solo si el destino es email fijo)', value: existente?.email_fijo || '', placeholder: 'alertas@tuempresa.com' },
+                  { name: 'activo', label: 'Activo', type: 'checkbox', value: existente ? Number(existente.activo) === 1 : false },
+                ],
+              });
+              if (!vals) return;
+              try {
+                const payload = {
+                  evento: vals.evento,
+                  plantilla_id: Number(vals.plantilla_id),
+                  destinatario_tipo: vals.destinatario_tipo,
+                  email_fijo: vals.email_fijo || '',
+                  activo: vals.activo ? 1 : 0,
+                };
+                if (existente) await api(`/api/mail/bindings/${existente.id}`, { method: 'PUT', body: payload });
+                else await api('/api/mail/bindings', { method: 'POST', body: payload });
+                toast('Envío automático guardado');
+                await draw();
+              } catch (err) { toast(err.message, true); }
+            };
+
+            renderDataTable(panel.querySelector('#mail-bindings-table'), {
+              tableKey: 'mail_event_bindings',
+              emptyText: 'Sin envíos automáticos configurados.',
+              rows: bindings || [],
+              columns: [
+                { key: 'evento', label: 'Evento', render: (b) => esc(eventoLabel[b.evento] || b.evento) },
+                { key: 'plantilla', label: 'Plantilla', render: (b) => esc(plantillaPorId.get(Number(b.plantilla_id))?.nombre || `#${b.plantilla_id}`) },
+                { key: 'destinatario', label: 'Enviar a', render: (b) => esc(destinoLabel[b.destinatario_tipo] || b.destinatario_tipo) + (b.email_fijo ? ` (${esc(b.email_fijo)})` : '') },
+                { key: 'activo', label: 'Estado', render: (b) => Number(b.activo) === 1 ? '<span class="badge badge-ok">Activo</span>' : '<span class="badge badge-muted">Inactivo</span>' },
+                {
+                  key: 'acciones',
+                  label: '',
+                  align: 'right',
+                  render: (b) => `
+                    <div class="actions">
+                      ${renderActionBtn({ icon: 'edit', title: 'Editar envío automático', attrs: { 'data-mail-binding-edit': b.id } })}
+                      ${renderActionBtn({ icon: 'delete', title: 'Eliminar envío automático', variant: 'danger', attrs: { 'data-mail-binding-del': b.id } })}
+                    </div>
+                  `,
+                },
+              ],
+            });
+            panel.querySelector('#btn-mail-nuevo-binding')?.addEventListener('click', () => abrirEditorBinding());
+            panel.querySelectorAll('[data-mail-binding-edit]').forEach((btn) => btn.addEventListener('click', (e) => {
+              e.stopPropagation();
+              const b = (bindings || []).find((x) => String(x.id) === btn.dataset.mailBindingEdit);
+              if (b) abrirEditorBinding(b);
+            }));
+            panel.querySelectorAll('[data-mail-binding-del]').forEach((btn) => btn.addEventListener('click', async (e) => {
+              e.stopPropagation();
+              if (!(await showConfirmModal('¿Eliminar este envío automático?'))) return;
+              try {
+                await api(`/api/mail/bindings/${btn.dataset.mailBindingDel}`, { method: 'DELETE' });
+                toast('Envío automático eliminado');
                 await draw();
               } catch (err) { toast(err.message, true); }
             }));

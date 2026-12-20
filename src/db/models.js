@@ -54,7 +54,7 @@ const SCOPED_BY_EMPRESA_MODELS = [
   'woo_descuentos', 'woo_metodos_envio', 'woo_metodos_pago', 'woo_sync_logs',
   'meli_config', 'meli_publicaciones', 'meli_ordenes', 'meli_sync_logs',
   'mp_config', 'mp_movimientos', 'mp_pagos', 'mp_sync_logs', 'mp_resumenes_mensuales',
-  'afip_xml_logs', 'afip_comprobantes_recibidos', 'mail_plantillas', 'mail_firmas', 'mail_envios', 'export_jobs',
+  'afip_xml_logs', 'afip_comprobantes_recibidos', 'mail_plantillas', 'mail_firmas', 'mail_envios', 'mail_event_bindings', 'export_jobs',
 ];
 
 for (const key of SCOPED_BY_EMPRESA_MODELS) {

@@ -35,6 +35,7 @@ import { defaultTareaService } from './proyectos/services/tareaService.js';
 import { WEBHOOK_EVENTS } from './base/services/apiDocsService.js';
 import { dispatchWebhookEvent } from './base/services/webhookService.js';
 import { defaultSlackNotificacionesService, SLACK_EVENTS } from './base/services/slackNotificacionesService.js';
+import { getMailBindingsService, MAIL_BINDING_EVENTS } from './base/services/mailBindingsService.js';
 
 const productoEvtRepo = new BaseRepository({ model: MODELS.productos });
 const loteEvtRepo = new BaseRepository({ model: MODELS.lotes });
@@ -382,6 +383,18 @@ export function registerDomainSubscribers() {
         // Nunca romper la transacción emisora por el encolado de Slack.
       }
     }, { id: `slack:${evId}`, priority: 950 });
+  }
+
+  // ── Correo por evento (§4 Fase A): solo encola en mail_envios; el worker
+  // compartido despacha. Nunca rompe la transacción del evento original.
+  for (const evId of MAIL_BINDING_EVENTS) {
+    domainBus.on(evId, (payload) => {
+      try {
+        getMailBindingsService().procesarEvento(evId, payload && typeof payload === 'object' ? payload : {});
+      } catch {
+        // El correo automático jamás revierte el hecho de negocio.
+      }
+    }, { id: `mail-binding:${evId}`, priority: 948 });
   }
 
   // ── Webhooks salientes (outbox transaccional + envío asíncrono post-commit) ──
