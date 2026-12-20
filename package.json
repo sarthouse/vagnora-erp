@@ -13,6 +13,8 @@
     "test": "node --test tests/*.test.js",
     "demo": "node scripts/demoSetup.mjs",
     "audit": "node scripts/auditRules.mjs",
+    "ui:audit": "node scripts/uiAudit.mjs",
+    "ui:screens": "node scripts/uiAudit.mjs --screens",
     "audit:security": "node scripts/securityAudit.mjs",
     "check": "node scripts/auditRules.mjs && node scripts/securityAudit.mjs && node --test tests/*.test.js",
     "audit:code": "node scripts/codeAudit.mjs"

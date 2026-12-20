@@ -56,7 +56,7 @@ export async function renderPedidoDetalleView({ id }) {
   const vinculadosHtml = ordenes.length > 0 ? `
     <div class="card mb-md">
       <div class="card-header"><h3>Documentos Vinculados</h3></div>
-      <div class="actions sx-3a4c1e">
+      <div class="actions">
         ${ordenes.map(o => `<a href="/ordenes/${o.id}" data-link class="btn">Orden: ${esc(o.codigo)} (${esc(o.estado)})</a>`).join('')}
       </div>
     </div>

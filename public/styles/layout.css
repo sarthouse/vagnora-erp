@@ -15,7 +15,7 @@ body {
   -webkit-font-smoothing: antialiased;
   font-feature-settings: "cv11", "ss03";
   background-color: var(--color-bg);
-  color: var(--color-text);
+  color: var(--text-primary);
   font-size: var(--fs-md);
   font-weight: var(--fw-normal);
   line-height: 1.5;
@@ -23,7 +23,7 @@ body {
 
 .topbar {
   background: var(--color-primary);
-  color: var(--color-surface);
+  color: var(--surface);
   border-bottom: 3px solid var(--color-gold);
   flex-shrink: 0;
   position: relative;
@@ -45,7 +45,7 @@ body {
   border-radius: 8px;
   border: 1px solid var(--border-glass-30);
   background: var(--glass-08);
-  color: var(--color-surface);
+  color: var(--surface);
   font-size: 18px;
   line-height: 1;
   cursor: pointer;
@@ -85,7 +85,7 @@ body {
   font-size: 17px;
   font-weight: 800;
   letter-spacing: -0.02em;
-  color: var(--color-surface);
+  color: var(--surface);
   white-space: nowrap;
 }
 
@@ -101,7 +101,7 @@ body {
 .subtitle {
   margin: 0;
   font-size: var(--fs-xs);
-  color: var(--color-border);
+  color: var(--border);
 }
 
 .kpis {
@@ -122,7 +122,7 @@ body {
 
 .kpi-label {
   font-size: 10px;
-  color: var(--color-border);
+  color: var(--border);
   text-transform: uppercase;
   letter-spacing: 0.5px;
 }
@@ -130,7 +130,7 @@ body {
 .kpi-value {
   font-size: var(--fs-lg);
   font-weight: var(--fw-semibold);
-  color: var(--color-surface);
+  color: var(--surface);
 }
 
 .kpi-value.accent { color: var(--color-gold); }
@@ -171,7 +171,7 @@ body.sin-navegacion .sidebar-backdrop { display: none !important; }
   font-weight: var(--fw-bold);
   text-transform: uppercase;
   letter-spacing: 0.7px;
-  color: var(--color-border);
+  color: var(--border);
   padding: 9px 12px;
   border-radius: 7px;
   cursor: pointer;
@@ -189,10 +189,10 @@ body.sin-navegacion .sidebar-backdrop { display: none !important; }
   opacity: 0.75;
 }
 
-.nav-group[open] > .nav-group-title { color: var(--color-surface); }
+.nav-group[open] > .nav-group-title { color: var(--surface); }
 
 .nav-group.has-active:not([open]) > .nav-group-title {
-  color: var(--color-surface);
+  color: var(--surface);
   background: var(--glass-10);
   border-left: 3px solid var(--color-accent);
   padding-left: 7px;
@@ -201,7 +201,7 @@ body.sin-navegacion .sidebar-backdrop { display: none !important; }
 .nav-group[open] > .nav-group-title::after { transform: rotate(90deg); }
 
 .nav-group-title:hover {
-  color: var(--color-surface);
+  color: var(--surface);
   background: var(--glass-06);
 }
 
@@ -228,7 +228,7 @@ body.sin-navegacion .sidebar-backdrop { display: none !important; }
   border-radius: 7px;
   font-size: var(--fs-sm);
   font-weight: var(--fw-medium);
-  color: var(--color-border);
+  color: var(--border);
   user-select: none;
   transition: color 0.15s, background 0.15s;
 }
@@ -243,7 +243,7 @@ body.sin-navegacion .sidebar-backdrop { display: none !important; }
 }
 
 .nav-subgroup[open] > .nav-subgroup-title {
-  color: var(--color-surface);
+  color: var(--surface);
 }
 
 .nav-subgroup[open] > .nav-subgroup-title::after {
@@ -251,7 +251,7 @@ body.sin-navegacion .sidebar-backdrop { display: none !important; }
 }
 
 .nav-subgroup-title:hover {
-  color: var(--color-surface);
+  color: var(--surface);
   background: var(--glass-06);
 }
 
@@ -273,7 +273,7 @@ body.sin-navegacion .sidebar-backdrop { display: none !important; }
   font-family: inherit;
   font-size: var(--fs-sm);
   font-weight: var(--fw-medium);
-  color: var(--color-border);
+  color: var(--border);
   cursor: pointer;
   white-space: nowrap;
   text-decoration: none;
@@ -281,7 +281,7 @@ body.sin-navegacion .sidebar-backdrop { display: none !important; }
 }
 
 .tab:hover {
-  color: var(--color-surface);
+  color: var(--surface);
   background: var(--glass-07);
 }
 
@@ -343,9 +343,9 @@ body.sin-navegacion .sidebar-backdrop { display: none !important; }
   border-radius: 999px;
   font-size: var(--fs-xs);
   font-weight: var(--fw-semibold);
-  background: var(--color-surface-alt);
+  background: var(--surface-alt);
   color: var(--color-secondary);
-  border: 1px solid var(--color-border);
+  border: 1px solid var(--border);
   text-decoration: none;
 }
 
@@ -366,9 +366,9 @@ body.sin-navegacion .sidebar-backdrop { display: none !important; }
 
 .topbar-empresa-select {
   appearance: auto;
-  background: rgba(255, 255, 255, 0.14);
-  color: var(--color-surface);
-  border: 1px solid rgba(255, 255, 255, 0.32);
+  background: var(--glass-14);
+  color: var(--surface);
+  border: 1px solid var(--glass-32);
   border-radius: 8px;
   padding: 6px 10px;
   font-size: 12.5px;
@@ -422,7 +422,7 @@ button.topbar-empresa-select {
 
 .topbar-empresa-item .check {
   visibility: hidden;
-  color: var(--color-blue);
+  color: var(--accent);
   font-weight: var(--fw-bold);
 }
 
@@ -474,7 +474,7 @@ button.topbar-empresa-select {
   border: 0;
   border-radius: 4px;
   background: transparent;
-  color: var(--color-surface);
+  color: var(--surface);
   font-family: inherit;
   font-size: var(--fs-sm);
   font-weight: var(--fw-semibold);
@@ -488,7 +488,7 @@ button.topbar-empresa-select {
   opacity: 0.8;
 }
 
-.navbar-module-btn:hover { background: rgba(255, 255, 255, 0.12); }
+.navbar-module-btn:hover { background: var(--glass-12); }
 
 .navbar-dropdown {
   position: absolute;
@@ -499,11 +499,11 @@ button.topbar-empresa-select {
   flex-direction: column;
   min-width: 220px;
   padding: 6px;
-  background: var(--color-surface);
-  color: var(--color-text);
+  background: var(--surface);
+  color: var(--text-primary);
   border: 1px solid var(--color-border-light);
   border-radius: 6px;
-  box-shadow: 0 12px 32px rgba(15, 31, 42, 0.28);
+  box-shadow: var(--shadow-xl);
 }
 
 .navbar-dropdown[hidden] { display: none; }
@@ -518,7 +518,7 @@ button.topbar-empresa-select {
   border: 0;
   border-radius: 4px;
   background: none;
-  color: var(--color-text);
+  color: var(--text-primary);
   font-family: inherit;
   font-size: var(--fs-sm);
   text-align: left;
@@ -526,11 +526,11 @@ button.topbar-empresa-select {
   text-decoration: none;
 }
 
-.navbar-dropdown-item:hover { background: var(--color-surface-alt); }
+.navbar-dropdown-item:hover { background: var(--surface-alt); }
 
 .navbar-dropdown-item.active {
-  background: var(--color-blue-bg);
-  color: var(--color-blue-dark);
+  background: var(--accent-bg);
+  color: var(--accent-hover);
   font-weight: var(--fw-semibold);
 }
 
@@ -558,7 +558,7 @@ button.topbar-empresa-select {
 /* Links inline con el mismo lenguaje que los botones de dropdown
    (selector de módulo): sin caja ni borde lateral del .tab de sidebar */
 .navbar-screens .tab.navbar-screen {
-  color: var(--color-surface);
+  color: var(--surface);
   padding: 6px 10px;
   border: 0;
   border-radius: 4px;
@@ -569,8 +569,8 @@ button.topbar-empresa-select {
 }
 
 .navbar-screens .tab.navbar-screen:hover {
-  background: rgba(255, 255, 255, 0.12);
-  color: var(--color-surface);
+  background: var(--glass-12);
+  color: var(--surface);
 }
 
 .navbar-screens .tab.navbar-screen.active {
@@ -581,7 +581,7 @@ button.topbar-empresa-select {
 }
 
 .navbar-screen-sep {
-  color: rgba(255, 255, 255, 0.45);
+  color: var(--glass-45);
   font-size: var(--fs-2xs);
   font-weight: var(--fw-semibold);
   text-transform: uppercase;
@@ -610,12 +610,12 @@ button.topbar-empresa-select {
   border: 1px solid transparent;
   border-radius: 4px;
   background: transparent;
-  color: rgba(255, 255, 255, 0.88);
+  color: var(--glass-88);
   cursor: pointer;
   flex: 0 0 auto;
 }
 
-.navbar-icon-btn:hover { background: rgba(255, 255, 255, 0.14); }
+.navbar-icon-btn:hover { background: var(--glass-14); }
 
 .navbar-user-wrap { position: relative; flex: 0 0 auto; }
 
@@ -623,7 +623,7 @@ button.topbar-empresa-select {
 
 .navbar-icon-btn.active {
   color: var(--color-gold);
-  background: rgba(255, 255, 255, 0.14);
+  background: var(--glass-14);
 }
 
 .navbar-scan-panel {
@@ -649,10 +649,10 @@ button.topbar-empresa-select {
   margin: 0;
   min-height: 16px;
   font-size: var(--fs-sm);
-  color: var(--color-success-text);
+  color: var(--success-text);
 }
 
-.navbar-scan-result.is-error { color: var(--color-danger); }
+.navbar-scan-result.is-error { color: var(--danger); }
 
 .navbar-screen-menu-wrap { position: relative; flex: 0 0 auto; }
 
@@ -665,7 +665,7 @@ button.topbar-empresa-select {
   border: 0;
   border-radius: 4px;
   background: transparent;
-  color: var(--color-surface);
+  color: var(--surface);
   font-family: inherit;
   font-size: var(--fs-sm);
   font-weight: var(--fw-semibold);
@@ -673,7 +673,7 @@ button.topbar-empresa-select {
   white-space: nowrap;
 }
 
-.navbar-screen-btn:hover { background: rgba(255, 255, 255, 0.12); }
+.navbar-screen-btn:hover { background: var(--glass-12); }
 
 .navbar-screen-btn.active { color: var(--color-gold); }
 
@@ -687,32 +687,32 @@ button.topbar-empresa-select {
 
 a.navbar-dropdown-item {
   display: block;
-  color: var(--color-text);
+  color: var(--text-primary);
   text-decoration: none;
 }
 
 /* Los links llevan .tab (para el resaltado del router): sin esta especificidad
    el hover/activo del sidebar oscuro (texto claro) gana sobre el panel claro */
-.navbar-screens a.navbar-dropdown-item { color: var(--color-text); }
+.navbar-screens a.navbar-dropdown-item { color: var(--text-primary); }
 
-.navbar-screens a.navbar-dropdown-item:hover { color: var(--color-blue-dark); }
+.navbar-screens a.navbar-dropdown-item:hover { color: var(--accent-hover); }
 
 .navbar-screens a.navbar-dropdown-item.active {
-  background: var(--color-blue-bg);
-  color: var(--color-blue-dark);
+  background: var(--accent-bg);
+  color: var(--accent-hover);
   font-weight: var(--fw-semibold);
 }
 
-.navbar-screens a.navbar-dropdown-item.active:hover { background: var(--color-blue-bg); }
+.navbar-screens a.navbar-dropdown-item.active:hover { background: var(--accent-bg); }
 
 /* ═══ PALETA DE COMANDOS (CTRL+K) ═══ */
 
 .cmd-palette-backdrop {
   position: fixed;
   inset: 0;
-  background: rgba(15, 23, 42, 0.45);
+  background: var(--overlay);
   backdrop-filter: blur(2px);
-  z-index: 2000;
+  z-index: var(--z-palette);
   display: flex;
   align-items: flex-start;
   justify-content: center;
@@ -723,10 +723,10 @@ a.navbar-dropdown-item {
 
 .cmd-palette {
   width: min(540px, 92vw);
-  background: var(--color-surface);
-  border: 1px solid var(--color-border);
+  background: var(--surface);
+  border: 1px solid var(--border);
   border-radius: 12px;
-  box-shadow: 0 20px 50px rgba(15, 23, 42, 0.25);
+  box-shadow: var(--shadow-palette);
   overflow: hidden;
 }
 
@@ -735,7 +735,7 @@ a.navbar-dropdown-item {
   align-items: center;
   gap: 10px;
   padding: 12px 14px;
-  border-bottom: 1px solid var(--color-border);
+  border-bottom: 1px solid var(--border);
 }
 
 .cmd-palette-input {
@@ -769,7 +769,7 @@ a.navbar-dropdown-item {
   font-size: 13.5px;
 }
 
-.cmd-palette-item:hover, .cmd-palette-item.is-active { background: var(--color-surface-alt); }
+.cmd-palette-item:hover, .cmd-palette-item.is-active { background: var(--surface-alt); }
 
 .cmd-palette-group {
   font-size: var(--fs-2xs);
@@ -795,7 +795,7 @@ a.navbar-dropdown-item {
   flex-shrink: 0;
   padding: 12px 10px 0;
   background: var(--color-primary);
-  color: var(--color-surface);
+  color: var(--surface);
   border-right: 1px solid var(--border-glass-25);
   transition: width 0.2s ease, padding 0.2s ease;
 }
@@ -811,7 +811,7 @@ a.navbar-dropdown-item {
   display: flex;
   flex-direction: column;
   gap: 8px;
-  background: rgba(15, 23, 42, 0.35);
+  background: var(--overlay-soft);
 }
 
 .sidebar-nav .sidebar-search-btn { margin: 4px 0 6px; }
@@ -831,7 +831,7 @@ a.navbar-dropdown-item {
   gap: 8px;
   padding: 7px 10px;
   border-radius: 8px;
-  border: 1px solid rgba(255, 255, 255, 0.14);
+  border: 1px solid var(--glass-14);
   background: var(--glass-06);
   color: var(--color-border-light);
   font-size: 12.5px;
@@ -841,7 +841,7 @@ a.navbar-dropdown-item {
 
 .sidebar-search-btn:hover {
   border-color: var(--color-accent);
-  background: rgba(255, 255, 255, 0.12);
+  background: var(--glass-12);
 }
 
 .sidebar-search-btn kbd {
@@ -850,9 +850,9 @@ a.navbar-dropdown-item {
   font-size: 10.5px;
   padding: 1px 5px;
   border-radius: 4px;
-  background: rgba(15, 23, 42, 0.6);
+  background: var(--overlay-stronger);
   border: 1px solid var(--glass-16);
-  color: var(--color-border);
+  color: var(--border);
 }
 
 .sidebar-user-box {
@@ -873,7 +873,7 @@ a.navbar-dropdown-item {
   font-size: 10px;
   text-transform: uppercase;
   letter-spacing: 0.04em;
-  color: var(--color-muted);
+  color: var(--text-secondary);
 }
 
 .sidebar-user-name {
@@ -888,7 +888,7 @@ a.navbar-dropdown-item {
 
 * {
   scrollbar-width: thin;
-  scrollbar-color: rgba(15, 31, 42, 0.25) transparent;
+  scrollbar-color: var(--scrollbar-thumb) transparent;
 }
 
 *::-webkit-scrollbar {
@@ -899,15 +899,15 @@ a.navbar-dropdown-item {
 *::-webkit-scrollbar-track { background: transparent; }
 
 *::-webkit-scrollbar-thumb {
-  background-color: rgba(15, 31, 42, 0.22);
+  background-color: var(--scrollbar-thumb-soft);
   border-radius: 999px;
   border: 2px solid transparent;
   background-clip: content-box;
 }
 
-*::-webkit-scrollbar-thumb:hover { background-color: rgba(43, 108, 176, 0.55); }
+*::-webkit-scrollbar-thumb:hover { background-color: var(--scrollbar-thumb-hover); }
 
-*::-webkit-scrollbar-thumb:active { background-color: var(--color-blue); }
+*::-webkit-scrollbar-thumb:active { background-color: var(--accent); }
 
 *::-webkit-scrollbar-corner { background: transparent; }
 
@@ -932,7 +932,7 @@ a:focus-visible,
 button:focus-visible,
 select:focus-visible,
 [role="tab"]:focus-visible {
-  outline: 2px solid var(--color-blue);
+  outline: 2px solid var(--accent);
   outline-offset: 2px;
 }
 

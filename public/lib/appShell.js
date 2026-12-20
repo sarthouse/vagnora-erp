@@ -348,6 +348,7 @@ export function mountAppShell(targetEl = document.body) {
                 <span id="topbar-user-base" class="muted text-xs"></span>
               </div>
               <a href="/mi-portal" id="navbar-mi-portal-item" data-link class="navbar-dropdown-item" role="menuitem" hidden>Mi portal</a>
+              <button type="button" id="btn-theme-toggle" class="navbar-dropdown-item" role="menuitem" aria-pressed="false">Tema oscuro</button>
               <a href="/configuracion" data-link class="navbar-dropdown-item" role="menuitem">Configuración de empresa</a>
               <button type="button" id="btn-logout" class="navbar-dropdown-item" role="menuitem">Salir</button>
             </div>
@@ -687,6 +688,22 @@ function initNavbar() {
       renderScreens();
     });
   });
+  const themeBtn = document.getElementById('btn-theme-toggle');
+  const pintarToggleTema = () => {
+    const esDark = document.documentElement.dataset.theme === 'dark';
+    if (themeBtn) {
+      themeBtn.textContent = esDark ? 'Tema claro' : 'Tema oscuro';
+      themeBtn.setAttribute('aria-pressed', String(esDark));
+    }
+  };
+  pintarToggleTema();
+  themeBtn?.addEventListener('click', () => {
+    const siguiente = document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark';
+    document.documentElement.dataset.theme = siguiente;
+    try { localStorage.setItem('theme', siguiente); } catch { /* storage no disponible */ }
+    pintarToggleTema();
+  });
+
   userBtn?.addEventListener('click', (e) => {
     e.stopPropagation();
     setModuleOpen(false);

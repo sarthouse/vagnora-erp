@@ -5,12 +5,12 @@
 input:not([type="checkbox"]):not([type="radio"]):not([type="file"]), select, textarea {
   padding: 9px 12px;
   min-height: var(--control-height);
-  border: 1px solid var(--color-border);
+  border: 1px solid var(--border);
   border-radius: 7px;
   font-family: inherit;
   font-size: var(--fs-sm);
-  color: var(--color-text);
-  background: var(--color-surface);
+  color: var(--text-primary);
+  background: var(--surface);
   transition: border-color 0.15s, box-shadow 0.15s;
 }
 
@@ -25,18 +25,18 @@ input:not([type="checkbox"]):not([type="radio"]):not([type="file"]):hover:not(:d
 
 input:not([type="checkbox"]):not([type="radio"]):not([type="file"]):focus, select:focus, textarea:focus {
   outline: none;
-  border-color: var(--color-blue);
-  box-shadow: 0 0 0 3px rgba(34, 113, 177, 0.12);
+  border-color: var(--accent);
+  box-shadow: var(--input-focus-ring);
 }
 
 input:not([type="checkbox"]):not([type="radio"]):not([type="file"]):disabled, select:disabled, textarea:disabled {
-  background: var(--color-surface-alt);
-  color: var(--color-muted);
+  background: var(--input-disabled-bg);
+  color: var(--text-secondary);
   cursor: not-allowed;
 }
 
 input::placeholder, textarea::placeholder {
-  color: var(--color-muted);
+  color: var(--input-placeholder);
   opacity: 0.75;
 }
 
@@ -69,19 +69,19 @@ input[type="radio"] {
   height: 16px;
   flex: 0 0 auto;
   margin: 0;
-  border: 1.5px solid var(--color-border);
+  border: 1.5px solid var(--border);
   border-radius: 50%;
-  background-color: var(--color-surface);
+  background-color: var(--surface);
   cursor: pointer;
   vertical-align: middle;
   transition: border-color 0.12s ease, box-shadow 0.12s ease;
 }
 
-input[type="radio"]:hover:not(:disabled) { border-color: var(--color-blue); }
+input[type="radio"]:hover:not(:disabled) { border-color: var(--accent); }
 
 input[type="radio"]:checked {
-  border-color: var(--color-blue);
-  background-image: radial-gradient(circle, var(--color-blue) 0, var(--color-blue) 4px, transparent 5px);
+  border-color: var(--accent);
+  background-image: radial-gradient(circle, var(--accent) 0, var(--accent) 4px, transparent 5px);
   background-size: 10px;
   background-position: center;
   background-repeat: no-repeat;
@@ -121,7 +121,7 @@ textarea {
 input[type="file"] {
   width: 100%;
   padding: 6px 8px;
-  border: 1px dashed var(--color-border);
+  border: 1px dashed var(--border);
   border-radius: 7px;
   background: var(--color-bg);
   font-family: inherit;
@@ -132,9 +132,9 @@ input[type="file"] {
 input[type="file"]::file-selector-button {
   margin-right: 10px;
   padding: 5px 10px;
-  border: 1px solid var(--color-border);
+  border: 1px solid var(--border);
   border-radius: 5px;
-  background: var(--color-surface);
+  background: var(--surface);
   color: var(--color-secondary);
   font-family: inherit;
   font-size: var(--fs-xs);
@@ -145,24 +145,24 @@ input[type="file"]::file-selector-button {
 /* Units of Measure Pills */
 
 .badge-pill.uom {
-  background: var(--color-surface);
+  background: var(--surface);
   color: var(--color-secondary);
-  border: 1px solid var(--color-border);
+  border: 1px solid var(--border);
   transition: border-color 0.15s, box-shadow 0.15s;
 }
 
 .badge-pill.uom:hover {
-  border-color: var(--color-blue);
+  border-color: var(--accent);
 }
 
 .badge-pill.uom.base {
-  background: var(--color-blue);
-  color: var(--color-surface);
-  border-color: var(--color-blue);
+  background: var(--accent);
+  color: var(--surface);
+  border-color: var(--accent);
 }
 
 .badge-pill.uom.base .attr-badge-remove:hover {
-  background: rgba(255, 255, 255, 0.22);
+  background: var(--on-accent-fill);
 }
 
 .uom-edit-btn {
@@ -195,7 +195,7 @@ input[type="file"]::file-selector-button {
   gap: 4px;
   padding: 18px 16px;
   margin-bottom: 0;
-  border: 2px dashed var(--color-border);
+  border: 2px dashed var(--border);
   border-radius: 8px;
   background: var(--color-bg);
   text-align: center;
@@ -204,15 +204,15 @@ input[type="file"]::file-selector-button {
 }
 
 .file-dropzone:hover, .file-dropzone:focus-visible {
-  border-color: var(--color-blue);
+  border-color: var(--accent);
   background: var(--color-bg-subtle);
   outline: none;
 }
 
 .file-dropzone.dragover {
-  border-color: var(--color-blue);
-  background: var(--color-blue-bg);
-  box-shadow: 0 0 0 3px rgba(34, 113, 177, 0.15);
+  border-color: var(--accent);
+  background: var(--accent-bg);
+  box-shadow: var(--input-focus-ring-soft);
 }
 
 .file-dropzone input[type="file"] { display: none; }
@@ -225,7 +225,7 @@ input[type="file"]::file-selector-button {
 
 .file-dropzone-hint {
   font-size: var(--fs-2xs);
-  color: var(--color-muted);
+  color: var(--text-secondary);
 }
 
 /* Searchable Combobox */
@@ -265,7 +265,7 @@ input[type="file"]::file-selector-button {
   width: 22px;
   height: 22px;
   border-radius: 4px;
-  color: var(--color-muted);
+  color: var(--text-secondary);
   text-decoration: none;
   font-size: var(--fs-sm);
   line-height: 1;
@@ -273,7 +273,7 @@ input[type="file"]::file-selector-button {
 }
 
 .combo-detail-btn:hover {
-  background: var(--color-surface-alt);
+  background: var(--surface-alt);
   color: var(--color-primary);
 }
 
@@ -292,13 +292,13 @@ input[type="file"]::file-selector-button {
 }
 
 .row-field-chev {
-  color: var(--color-muted);
+  color: var(--text-secondary);
   font-size: var(--fs-2xs);
   line-height: 1;
   transition: color 0.15s;
 }
 
-.row-field-btn:hover .row-field-chev { color: var(--color-blue); }
+.row-field-btn:hover .row-field-chev { color: var(--accent); }
 
 .row-field-editor { min-width: 130px; }
 
@@ -334,8 +334,8 @@ input[type="file"]::file-selector-button {
 }
 
 .money-wrap > input.money-input:focus {
-  color: var(--color-text);
-  -webkit-text-fill-color: var(--color-text);
+  color: var(--text-primary);
+  -webkit-text-fill-color: var(--text-primary);
   caret-color: auto;
 }
 
@@ -354,7 +354,7 @@ input[type="file"]::file-selector-button {
   pointer-events: none;
   font-size: inherit;
   font-variant-numeric: tabular-nums;
-  color: var(--color-text);
+  color: var(--text-primary);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -367,7 +367,7 @@ input[type="file"]::file-selector-button {
 
 .money-wrap.pv-num-input > .money-display { justify-content: flex-end; }
 
-.money-wrap > .money-display.is-empty { color: var(--color-muted); }
+.money-wrap > .money-display.is-empty { color: var(--text-secondary); }
 
 .money-wrap > input.money-input:focus + .money-display { display: none; }
 

@@ -103,14 +103,14 @@ export function renderComboFlowChart(container, {
         <div class="ve-chart-head">
           <div>
             ${esc(title)}
-            ${subtitle ? `<div class="muted sx-6b9c17">${esc(subtitle)}</div>` : ''}
+            ${subtitle ? `<div class="muted">${esc(subtitle)}</div>` : ''}
           </div>
           <div class="ve-chart-legend">
-            <span><i class="ve-chart-swatch sx-d92dad"></i> ${esc(legendEntradas)}</span>
-            <span><i class="ve-chart-swatch sx-aa7ca4"></i> ${esc(legendSalidas)}</span>
-            ${showSaldoLine ? `<span><i class="ve-chart-swatch sx-00f4c1"></i> ${esc(legendSaldo)}</span>` : ''}
-            ${showSaldoLine && showProjectionLegend ? `<span><i class="ve-chart-swatch sx-15ed7a"></i> ${esc(legendProyectado)}</span>` : ''}
-            ${minY !== null ? `<span><i class="ve-chart-swatch sx-cc9199"></i> ${esc(minLabel)} (${formatValue(minRef)}${unitLabel ? ' ' + esc(unitLabel) : ''})</span>` : ''}
+            <span><i class="ve-chart-swatch ve-sw-2"></i> ${esc(legendEntradas)}</span>
+            <span><i class="ve-chart-swatch ve-sw-danger"></i> ${esc(legendSalidas)}</span>
+            ${showSaldoLine ? `<span><i class="ve-chart-swatch ve-sw-1"></i> ${esc(legendSaldo)}</span>` : ''}
+            ${showSaldoLine && showProjectionLegend ? `<span><i class="ve-chart-swatch ve-sw-1 ve-sw-proy"></i> ${esc(legendProyectado)}</span>` : ''}
+            ${minY !== null ? `<span><i class="ve-chart-swatch ve-sw-warn"></i> ${esc(minLabel)} (${formatValue(minRef)}${unitLabel ? ' ' + esc(unitLabel) : ''})</span>` : ''}
           </div>
         </div>
       ` : ''}
@@ -272,7 +272,7 @@ export function renderGroupedBarsChart(container, {
         ${(title || subtitle) ? `
         <div>
           ${title ? `${esc(title)}` : ''}
-          ${subtitle ? `<div class="muted sx-6b9c17">${esc(subtitle)}</div>` : ''}
+          ${subtitle ? `<div class="muted">${esc(subtitle)}</div>` : ''}
         </div>` : '<div></div>'}
         <div class="ve-chart-legend">${legendHtml}</div>
       </div>`;

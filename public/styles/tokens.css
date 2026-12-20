@@ -12,6 +12,7 @@
 }
 
 :root {
+  color-scheme: light;
   /* ---- Tipografía ---- */
   --font-ui: "Inter", system-ui, -apple-system, "Segoe UI", sans-serif;
   --font-data: "Inter", system-ui, -apple-system, "Segoe UI", sans-serif;
@@ -90,8 +91,7 @@
   --color-purple-border: #DDD6FE;
 
   /* ---- Semánticos (usar estos en componentes nuevos) ---- */
-  --text: var(--color-text);
-  --surface: var(--color-surface);
+  --text: var(--text-primary);
 
   /* ---- Series de gráficos ---- */
   --chart-1: #1D5FA8;
@@ -111,14 +111,14 @@
   --radius-panel: 8px;
   --shadow-panel: 0 1px 3px rgba(15, 31, 42, 0.08), 0 8px 24px rgba(15, 31, 42, 0.06);
   --bg-app: #F1F5F9;
-  --brand: #0F1F2A;
+  --brand: var(--surface-inverse);
   --brand-action: #1D5FA8;
   --brand-action-hover: #174A84;
-  --ok: #15803D;
-  --warn: #B45309;
+  --ok: var(--success);
+  --warn: var(--warn-text);
   --danger: #C93B3B;
   --text-strong: #0F172A;
-  --text-secondary: #64748B;
+  --text-secondary: var(--color-muted);
   --radius-pill: 999px;
   --shadow: 0 1px 3px rgba(15, 31, 42, 0.08), 0 1px 2px rgba(15, 31, 42, 0.04);
   --shadow-color-md: rgba(15, 31, 42, 0.2);
@@ -130,8 +130,12 @@
   --z-sticky: 10;
   --z-topbar: 30;
   --z-drawer: 50;
-  --z-modal: 100;
+  --z-modal: 9999;
   --z-toast: 200;
+  --z-palette: 2000;
+  --z-tour: 9990;
+  --z-dropdown: 10050;
+  --z-popover: var(--z-dropdown);
 
   /* ---- Densidad única (compacta) ---- */
   --control-height: 30px;
@@ -141,6 +145,11 @@
 
   /* ---- Glass (sobre fondo navy) ---- */
   --glass-06: rgba(255, 255, 255, 0.06);
+  --glass-12: rgba(255, 255, 255, 0.12);
+  --glass-14: rgba(255, 255, 255, 0.14);
+  --glass-32: rgba(255, 255, 255, 0.32);
+  --glass-45: rgba(255, 255, 255, 0.45);
+  --glass-88: rgba(255, 255, 255, 0.88);
   --glass-07: rgba(255, 255, 255, 0.07);
   --glass-08: rgba(255, 255, 255, 0.08);
   --glass-10: rgba(255, 255, 255, 0.1);
@@ -149,11 +158,269 @@
   --border-glass-25: rgba(201, 211, 224, 0.25);
   --border-glass-30: rgba(201, 211, 224, 0.3);
 
-  /* ---- Alias de compatibilidad (retirar al final de la migración) ---- */
+  /* ---- Semánticos de tema (claro por defecto; un futuro [data-theme="dark"] los redefine sin tocar componentes) ---- */
+  --surface: var(--color-surface);
+  --surface-alt: var(--color-surface-alt);
+  --surface-raised: var(--color-surface);
+  --surface-inverse: var(--color-primary);
+  --text-primary: var(--color-text);
+  --text-tertiary: #94A3B8;
+  --text-disabled: #94A3B8;
+  --text-on-accent: #FFFFFF;
+  --text-inverse: #FFFFFF;
   --border: var(--color-border);
-  --muted: var(--color-muted);
-  --accent: var(--color-blue);
-  --surface-2: var(--color-surface-alt);
+  --border-strong: #94A3B8;
+  --border-subtle: var(--color-border-subtle);
+  --accent: var(--brand-action);
+  --accent-hover: var(--brand-action-hover);
+  --accent-active: var(--brand-action-hover);
+  --accent-bg: var(--color-blue-bg);
+  --accent-text: var(--color-blue-dark);
+  --success: #15803D;
+  --success-bg: var(--color-success-bg);
+  --success-text: var(--color-success-text);
+  --success-border: var(--color-success-border);
+  --warn-bg: var(--color-warn-bg);
+  --warn-text: var(--color-warn-text);
+  --warn-border: var(--color-warn-border);
+  --danger-bg: var(--color-danger-bg);
+  --danger-text: var(--color-danger-dark);
+  --danger-border: var(--color-danger-border);
+  --info: var(--color-info);
+  --info-bg: var(--color-info-bg);
+  --info-text: var(--color-info-text);
+  --info-border: var(--color-info-border);
+  --input-bg: var(--color-surface);
+  --input-border: var(--color-border);
+  --input-placeholder: var(--color-muted);
+  --input-disabled-bg: var(--color-surface-alt);
+  --input-focus-ring: 0 0 0 3px rgba(34, 113, 177, 0.12);
+  --table-header-bg: var(--color-surface-alt);
+  --table-row-hover: var(--color-bg);
+  --table-row-selected: var(--color-blue-bg);
+  --table-group-bg: var(--color-surface-alt);
+  --table-border: var(--color-border-light);
+  --sheet-header-bg: var(--color-surface-alt);
+  --sheet-cell-border: var(--color-border-light);
+  --sheet-selection-bg: var(--color-blue-bg);
+  --sheet-selection-ring: var(--brand-action);
+  --sheet-frozen-bg: var(--color-bg-subtle);
+  --editor-toolbar-bg: var(--color-surface);
+  --editor-toolbar-border: var(--color-border-subtle);
+  --editor-area-bg: var(--color-surface);
+  --text-dim: #475569;
+  --text-emphasis: #2D3748;
+  --bg-muted: var(--color-bg);
+  --bg-subtle: var(--color-bg-subtle);
+  --border-light: var(--color-border-light);
+  --accent-border: var(--color-blue-soft);
+  --warn-strong: #D97706;
+  --amber-solid: #F59E0B;
+  --amber-solid-hover: #FBBF24;
+  --amber-ink: #1F2937;
+  --amber-ink-bg: rgba(31, 41, 55, 0.14);
+  --amber-ink-border: rgba(31, 41, 55, 0.35);
+  --alert-text: #92400E;
+  --hover-soft: rgba(15, 31, 42, 0.04);
+  --shadow-dropdown: 0 10px 26px rgba(15, 31, 42, 0.16);
+  --shadow-float: 0 4px 12px rgba(15, 31, 42, 0.25);
+  --shadow-card-strong: 0 1px 2px rgba(15, 23, 42, 0.12);
+  --shadow-search: 0 6px 8px -6px rgba(15, 31, 42, 0.25);
+  --shadow-palette: 0 20px 50px rgba(15, 23, 42, 0.25);
+  --input-focus-ring-soft: 0 0 0 3px rgba(34, 113, 177, 0.15);
+  --overlay-soft: rgba(15, 23, 42, 0.35);
+  --overlay-stronger: rgba(15, 23, 42, 0.6);
+  --tint-03: rgba(15, 23, 42, 0.03);
+  --black-02: rgba(0, 0, 0, 0.02);
+  --hover-strong: rgba(15, 23, 42, 0.12);
+  --gantt-weekend-bg: rgba(148, 163, 184, 0.08);
+  --on-accent-fill: rgba(255, 255, 255, 0.22);
+  --kbd-on-accent-bg: rgba(255, 255, 255, 0.18);
+  --kbd-on-accent-border: rgba(255, 255, 255, 0.4);
+  --overlay: rgba(15, 23, 42, 0.45);
+  --shadow-sm: var(--shadow);
+  --shadow-md: 0 4px 12px var(--shadow-color-md);
+  --shadow-lg: 0 8px 24px rgba(15, 31, 42, 0.35);
+  --shadow-xl: 0 12px 32px rgba(15, 31, 42, 0.28);
+  --scrollbar-thumb: rgba(15, 31, 42, 0.25);
+  --scrollbar-thumb-soft: rgba(15, 31, 42, 0.22);
+  --scrollbar-thumb-hover: rgba(43, 108, 176, 0.55);
+
+  /* ---- Chrome de motores (Fase 3): estados translucidos sobre superficies ---- */
+  --accent-bg-soft: rgba(30, 64, 175, 0.08);
+  --accent-border-soft: rgba(30, 64, 175, 0.25);
+  --accent-row-selected: rgba(30, 64, 175, 0.06);
+  --accent-hover-soft: rgba(30, 64, 175, 0.04);
+  --success-soft-bg: rgba(22, 163, 74, 0.08);
+  --success-soft-border: rgba(22, 163, 74, 0.35);
+  --matrix-current-bg: rgba(219, 234, 254, 0.25);
+  --sheet-range-bg: rgba(59, 130, 246, 0.1);
+  --sheet-hover-bg: rgba(34, 113, 177, 0.05);
+  --sheet-focus-bg: rgba(34, 113, 177, 0.06);
+  --sheet-selection-strong: rgba(34, 113, 177, 0.16);
+  --sheet-new-row-bg: rgba(34, 113, 177, 0.025);
+  --dirty-bg: rgba(16, 185, 129, 0.07);
+  --error-soft-bg: rgba(239, 68, 68, 0.1);
+  --tab-badge-bg: rgba(100, 116, 139, 0.15);
+  --overlay-strong: rgba(15, 23, 42, 0.55);
+  --overlay-dim: rgba(15, 23, 42, 0.52);
+  --overlay-avatar: rgba(15, 31, 42, 0.65);
+  --overlay-avatar-strong: rgba(15, 31, 42, 0.78);
+  --shadow-card: 0 1px 2px rgba(0, 0, 0, 0.04);
+  --shadow-popover: 0 18px 40px rgba(0, 0, 0, 0.22);
+  --shadow-menu: 0 8px 24px rgba(15, 23, 42, 0.14);
+  --code-text: #E6EDF5;
+
+  /* ---- Contenido del usuario (NO es tema: no se remapea en dark) ---- */
+  --swatch-bg-yellow: #FEF9C3;
+  --swatch-bg-green: #DCFCE7;
+  --swatch-bg-blue: #DBEAFE;
+  --swatch-bg-red: #FEE2E2;
+  --swatch-bg-purple: #F3E8FF;
+  --swatch-bg-gray: #F1F5F9;
+  --swatch-bg-orange: #FFEDD5;
+  --swatch-bg-pink: #FCE7F3;
+  --swatch-bg-cyan: #CFFAFE;
+  --swatch-bg-lime: #ECFCCB;
+  --swatch-bg-brown: #FEF3C7;
+  --swatch-fg-blue: #1D4ED8;
+  --swatch-fg-green: #15803D;
+  --swatch-fg-red: #B91C1C;
+  --swatch-fg-amber: #B45309;
+  --swatch-fg-orange: #EA580C;
+  --swatch-fg-pink: #DB2777;
+  --swatch-fg-cyan: #0891B2;
+  --swatch-fg-purple: #9333EA;
+  --swatch-fg-gray: #64748B;
+  --swatch-border-gray: #9AA3AD;
+  --swatch-border-grisoscuro: #334155;
+  --swatch-border-azul: #2563EB;
+  --swatch-border-rojo: #DC2626;
+  --swatch-border-verde: #16A34A;
+  --swatch-border-negro: #111827;
+
+  /* ---- Documento imprimible (light-only por diseno: replica el papel) ---- */
+  --doc-paper-bg: #FFFFFF;
+  --doc-paper-text: #1A202C;
+
+  /* ---- Alias de compatibilidad (retirar al final de la migración) ---- */
+  --muted: var(--text-secondary);
+  --surface-2: var(--surface-alt);
   --bg-soft: var(--color-bg);
 }
 
+/* ---- Tema oscuro: solo remapea la capa semantica (el shell navy se mantiene) ---- */
+[data-theme="dark"] {
+  color-scheme: dark;
+  --bg-app: #0B1220;
+  --surface: #111827;
+  --surface-alt: #1F2937;
+  --surface-raised: #1E293B;
+  --surface-inverse: #E8EEF5;
+  --brand: var(--color-primary);
+  --text-primary: #F1F5F9;
+  --text-secondary: #CBD5E1;
+  --text-tertiary: #94A3B8;
+  --text-disabled: #64748B;
+  --text-on-accent: #FFFFFF;
+  --text-inverse: #0F172A;
+  --border: #334155;
+  --border-strong: #64748B;
+  --border-subtle: #1E293B;
+  --accent: #3B82F6;
+  --accent-hover: #60A5FA;
+  --accent-active: #2563EB;
+  --accent-bg: #1E3A5F;
+  --accent-text: #93C5FD;
+  --success: #4ADE80;
+  --success-bg: #14532D;
+  --success-text: #86EFAC;
+  --success-border: #166534;
+  --warn: #FBBF24;
+  --warn-bg: #451A03;
+  --warn-text: #FCD34D;
+  --warn-border: #92400E;
+  --danger: #F87171;
+  --danger-bg: #450A0A;
+  --danger-text: #FCA5A5;
+  --danger-border: #991B1B;
+  --info: #60A5FA;
+  --info-bg: #172554;
+  --info-text: #93C5FD;
+  --info-border: #1D4ED8;
+  --input-bg: #0F172A;
+  --input-border: #334155;
+  --input-placeholder: #94A3B8;
+  --input-disabled-bg: #1F2937;
+  --input-focus-ring: 0 0 0 3px rgba(59, 130, 246, 0.35);
+  --table-header-bg: #1F2937;
+  --table-row-hover: rgba(148, 163, 184, 0.08);
+  --table-row-selected: #1E3A5F;
+  --table-group-bg: #1F2937;
+  --table-border: #334155;
+  --sheet-header-bg: #1F2937;
+  --sheet-cell-border: #334155;
+  --sheet-selection-bg: #1E3A5F;
+  --sheet-selection-ring: #60A5FA;
+  --sheet-frozen-bg: #0F172A;
+  --editor-toolbar-bg: #111827;
+  --editor-toolbar-border: #334155;
+  --editor-area-bg: #111827;
+  --overlay: rgba(2, 6, 23, 0.7);
+  --shadow-panel: 0 1px 3px rgba(0, 0, 0, 0.5), 0 8px 24px rgba(0, 0, 0, 0.4);
+  --shadow-sm: 0 1px 3px rgba(0, 0, 0, 0.5);
+  --shadow-md: 0 4px 12px rgba(0, 0, 0, 0.55);
+  --shadow-lg: 0 8px 24px rgba(0, 0, 0, 0.6);
+  --shadow-xl: 0 12px 32px rgba(0, 0, 0, 0.65);
+  --focus-ring: 0 0 0 3px rgba(96, 165, 250, 0.45);
+  --scrollbar-thumb: rgba(148, 163, 184, 0.35);
+  --scrollbar-thumb-hover: rgba(148, 163, 184, 0.55);
+  --chart-1: #60A5FA;
+  --chart-2: #4ADE80;
+  --chart-3: #FBBF24;
+  --chart-4: #F87171;
+  --chart-5: #2DD4BF;
+  --chart-6: #A78BFA;
+  --chart-7: #94A3B8;
+  --chart-8: #FB923C;
+  --accent-bg-soft: rgba(59, 130, 246, 0.16);
+  --accent-border-soft: rgba(59, 130, 246, 0.35);
+  --accent-row-selected: rgba(59, 130, 246, 0.14);
+  --accent-hover-soft: rgba(59, 130, 246, 0.1);
+  --success-soft-bg: rgba(74, 222, 128, 0.1);
+  --success-soft-border: rgba(74, 222, 128, 0.35);
+  --matrix-current-bg: rgba(59, 130, 246, 0.18);
+  --sheet-range-bg: rgba(59, 130, 246, 0.18);
+  --sheet-hover-bg: rgba(59, 130, 246, 0.08);
+  --sheet-focus-bg: rgba(59, 130, 246, 0.1);
+  --sheet-selection-strong: rgba(59, 130, 246, 0.22);
+  --sheet-new-row-bg: rgba(59, 130, 246, 0.05);
+  --dirty-bg: rgba(52, 211, 153, 0.1);
+  --error-soft-bg: rgba(248, 113, 113, 0.12);
+  --tab-badge-bg: rgba(148, 163, 184, 0.18);
+  --overlay-strong: rgba(2, 6, 23, 0.8);
+  --overlay-dim: rgba(2, 6, 23, 0.75);
+  --shadow-card: 0 1px 2px rgba(0, 0, 0, 0.4);
+  --shadow-popover: 0 18px 40px rgba(0, 0, 0, 0.55);
+  --shadow-menu: 0 8px 24px rgba(0, 0, 0, 0.5);
+  --text-dim: #94A3B8;
+  --text-emphasis: #E2E8F0;
+  --bg-muted: #16233A;
+  --bg-subtle: #0F172A;
+  --border-light: #263449;
+  --accent-border: #1E3A5F;
+  --warn-strong: #F59E0B;
+  --alert-text: #FCD34D;
+  --hover-soft: rgba(148, 163, 184, 0.08);
+  --shadow-dropdown: 0 10px 26px rgba(0, 0, 0, 0.55);
+  --shadow-float: 0 4px 12px rgba(0, 0, 0, 0.5);
+  --shadow-card-strong: 0 1px 2px rgba(0, 0, 0, 0.5);
+  --shadow-search: 0 6px 8px -6px rgba(0, 0, 0, 0.5);
+  --shadow-palette: 0 20px 50px rgba(0, 0, 0, 0.55);
+  --input-focus-ring-soft: 0 0 0 3px rgba(59, 130, 246, 0.25);
+  --overlay-soft: rgba(2, 6, 23, 0.55);
+  --overlay-stronger: rgba(2, 6, 23, 0.75);
+  --tint-03: rgba(148, 163, 184, 0.05);
+  --hover-strong: rgba(148, 163, 184, 0.14);
+  --gantt-weekend-bg: rgba(148, 163, 184, 0.12);
+}
