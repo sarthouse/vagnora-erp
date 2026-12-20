@@ -1,0 +1,202 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<title>Vagnora ERP — Adaptación para gráficas e imprentas</title>
+<style>
+  @page { size: 13.333in 7.5in; margin: 0; }
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body { font-family: "DejaVu Sans", Arial, sans-serif; color: #16222b; }
+  .slide {
+    width: 13.333in; height: 7.5in; page-break-after: always;
+    padding: 0.55in 0.7in 0.5in 0.7in; position: relative; overflow: hidden;
+    background: #f4f6f8;
+  }
+  .slide:last-child { page-break-after: auto; }
+  .dark { background: #0b161f; color: #eef3f6; }
+  .brand { font-size: 15px; letter-spacing: 4px; font-weight: bold; color: #8fa6b5; text-transform: uppercase; }
+  .brand b { color: #d9a441; }
+  h1 { font-size: 54px; line-height: 1.08; margin-top: 0.55in; font-weight: bold; }
+  h1 .gold { color: #d9a441; }
+  .cover-sub { font-size: 24px; color: #b9c9d4; margin-top: 0.3in; max-width: 9in; line-height: 1.45; }
+  .cover-rule { width: 1.1in; height: 5px; background: #d9a441; margin-top: 0.45in; }
+  .cover-foot { position: absolute; bottom: 0.5in; left: 0.7in; font-size: 14px; color: #7e97a7; }
+  h2 { font-size: 34px; margin-bottom: 0.12in; color: #0b161f; }
+  h2 .gold { color: #b07f1f; }
+  .lead { font-size: 19px; color: #45565f; line-height: 1.5; max-width: 10.2in; margin-bottom: 0.32in; }
+  .kicker { font-size: 12px; font-weight: bold; letter-spacing: 3px; color: #b07f1f; text-transform: uppercase; margin-bottom: 0.08in; }
+  .head-rule { width: 0.85in; height: 4px; background: #d9a441; margin: 0.14in 0 0.22in 0; }
+  .footer { position: absolute; bottom: 0.30in; left: 0.7in; right: 0.7in; display: flex; justify-content: space-between; align-items: center; font-size: 12px; color: #8a9ba6; border-top: 1px solid #d8dee3; padding-top: 0.13in; }
+  .foot-brand { display: flex; align-items: center; gap: 9px; font-weight: bold; letter-spacing: 1.5px; color: #33454f; }
+  .foot-mark { width: 11px; height: 11px; background: #d9a441; display: inline-block; }
+  .foot-num { background: #0b161f; color: #e8eff3; padding: 4px 12px; border-radius: 999px; font-weight: bold; }
+  .grid3 { display: flex; gap: 0.22in; }
+  .grid2 { display: flex; gap: 0.22in; }
+  .card { background: #ffffff; border: 1px solid #dde4e9; border-top: 5px solid #d9a441; border-radius: 10px; padding: 0.28in; flex: 1; }
+  .card h3 { font-size: 20px; margin-bottom: 0.12in; color: #0b161f; }
+  .card p, .card li { font-size: 15.5px; line-height: 1.5; color: #3d4e59; }
+  .card ul { margin-left: 0.22in; }
+  .steps { display: flex; gap: 0.16in; margin-top: 0.15in; }
+  .step { flex: 1; background: #0b161f; color: #e8eff3; border-radius: 10px; padding: 0.24in 0.18in; text-align: center; }
+  .step .n { font-size: 30px; color: #d9a441; font-weight: bold; }
+  .step .t { font-size: 17px; font-weight: bold; margin-top: 0.08in; }
+  .step .d { font-size: 13px; color: #a9bfcd; margin-top: 0.06in; line-height: 1.4; }
+  .arrow { align-self: center; font-size: 26px; color: #b07f1f; font-weight: bold; }
+  .biglist { font-size: 19px; line-height: 1.75; color: #2c3e49; margin-left: 0.3in; }
+  .biglist b { color: #0b161f; }
+  .quote { font-size: 24px; line-height: 1.5; color: #0b161f; max-width: 10in; }
+  .quote .gold { color: #b07f1f; font-weight: bold; }
+  table { width: 100%; border-collapse: collapse; font-size: 16px; margin-top: 0.1in; }
+  th { background: #0b161f; color: #e8eff3; text-align: left; padding: 0.14in 0.18in; }
+  td { background: #ffffff; border-bottom: 1px solid #dde4e9; padding: 0.13in 0.18in; color: #33454f; }
+  td:first-child { font-weight: bold; color: #0b161f; }
+</style>
+</head>
+<body>
+
+<section class="slide dark">
+  <div class="brand">VAGNORA <b>ERP</b></div>
+  <h1>Un sistema de gestión<br>pensado para <span class="gold">fabricar</span>,<br>listo para las gráficas</h1>
+  <p class="cover-sub">Presupuestos, pedidos, producción por etapas, inventario de papel, facturación y portal del cliente: un solo sistema, sin planillas paralelas.</p>
+  <p style="margin-top:0.35in; font-size:16px; color:#d9a441;">Repositorio: <a href="https://github.com/sarthouse/vng-erp" style="color:#eef3f6; text-decoration:underline;">github.com/sarthouse/vng-erp</a></p>
+  <p style="margin-top:0.12in; font-size:16px; color:#d9a441;">Demo pública: <a href="https://vng-erp-production.up.railway.app/" style="color:#eef3f6; text-decoration:underline;">vng-erp-production.up.railway.app</a></p>
+  <div class="cover-rule"></div>
+  <div class="cover-foot">Presentación para gráficas e imprentas · Troqueles, medidas e imposición</div>
+</section>
+
+<section class="slide">
+  <p class="kicker">El proyecto</p><h2>Qué es <span class="gold">Vagnora ERP</span></h2><div class="head-rule"></div>
+  <p class="lead">Un sistema integral para PyMEs, en desarrollo activo y en constante mejora, con los datos en poder de la empresa. Todos los módulos comparten la misma información: lo que se carga una vez queda disponible en ventas, stock, producción, tesorería y contabilidad.</p>
+  <div class="steps">
+    <div class="step"><div class="n">1</div><div class="t">Cotizar</div><div class="d">Presupuesto armado desde la receta del trabajo</div></div>
+    <div class="arrow">›</div>
+    <div class="step"><div class="n">2</div><div class="t">Pedir</div><div class="d">Pedido de producción con insumos calculados</div></div>
+    <div class="arrow">›</div>
+    <div class="step"><div class="n">3</div><div class="t">Producir</div><div class="d">Órdenes por etapas, también tercerizadas</div></div>
+    <div class="arrow">›</div>
+    <div class="step"><div class="n">4</div><div class="t">Entregar</div><div class="d">Remitos por operación de stock</div></div>
+    <div class="arrow">›</div>
+    <div class="step"><div class="n">5</div><div class="t">Cobrar</div><div class="d">Caja, bancos, cheques y cuenta corriente</div></div>
+    <div class="arrow">›</div>
+    <div class="step"><div class="n">6</div><div class="t">Declarar</div><div class="d">Facturación ARCA y contabilidad completa</div></div>
+  </div>
+  <div class="footer"><span class="foot-brand"><span class="foot-mark"></span>VAGNORA ERP</span><span class="foot-mid">Adaptación para gráficas e imprentas</span><span class="foot-num">2 / 11</span></div>
+</section>
+
+<section class="slide">
+  <p class="kicker">Despliegue</p><h2>Pensado para tu <span class="gold">red de trabajo</span></h2><div class="head-rule"></div>
+  <p class="lead">El sistema nació para correr adentro de la oficina, con los datos en tu propio servidor. Cómo lo exponés es tu elección:</p>
+  <div class="grid3">
+    <div class="card"><h3>Solo en tu oficina</h3><p>Local o red de área local: ningún dato sale de tu red. Es la forma más simple y la que más recomendamos para empezar.</p></div>
+    <div class="card"><h3>VPN privada</h3><p>WireGuard o Tailscale: acceso remoto para vos y tu equipo sin exponer nada a internet. Cero exposición pública y la misma experiencia que en la oficina.</p></div>
+    <div class="card"><h3>Dominio público</h3><p>Con dominio propio y HTTPS, para dar acceso amplio o a clientes. Es la opción más visible: requiere los cuidados habituales de cualquier sistema expuesto.</p></div>
+  </div>
+  <p class="lead" style="margin-top:0.28in;">La demo pública que enlazamos en la portada corre en modo aislado por visitante: sirve para mirar, no guarda tus datos.</p>
+  <div class="footer"><span class="foot-brand"><span class="foot-mark"></span>VAGNORA ERP</span><span class="foot-mid">Adaptación para gráficas e imprentas</span><span class="foot-num">3 / 11</span></div>
+</section>
+
+<section class="slide">
+  <p class="kicker">Lo que ya existe</p><h2>Módulos que una gráfica ya puede aprovechar</h2><div class="head-rule"></div>
+  <p class="lead">Sin adaptar nada, gran parte del circuito de una imprenta ya está cubierto.</p>
+  <div class="grid3">
+    <div class="card"><h3>Presupuestos y pedidos</h3><p>La cotización se arma desde la receta del trabajo, con insumos explotados. El pedido aprobado pasa a producción sin volver a cargar nada.</p></div>
+    <div class="card"><h3>Producción por etapas</h3><p>Impresión, troquelado y terminación como etapas con cantidades, mermas, costos y recepción con control.</p></div>
+    <div class="card"><h3>Trabajo tercerizado</h3><p>Si troquela un taller externo, sale con remito, se consume por lote y se recepciona con control de cantidades.</p></div>
+  </div>
+  <div class="grid3" style="margin-top:0.22in;">
+    <div class="card"><h3>Inventario de papel</h3><p>Ingreso por lote con su unidad —pliegos, resmas, bobinas o kilos— y conversión automática entre unidades.</p></div>
+    <div class="card"><h3>Compras</h3><p>Papel, tintas e insumos con tarifa por proveedor, presentaciones de compra y múltiplos.</p></div>
+    <div class="card"><h3>Ventas y portal del cliente</h3><p>Facturación electrónica, remitos, cuenta corriente y portal donde el cliente ve sus comprobantes y aprueba presupuestos online.</p></div>
+  </div>
+  <div class="footer"><span class="foot-brand"><span class="foot-mark"></span>VAGNORA ERP</span><span class="foot-mid">Adaptación para gráficas e imprentas</span><span class="foot-num">4 / 11</span></div>
+</section>
+
+<section class="slide">
+  <p class="kicker">Seguimiento</p><h2>Proyectos y tareas, <span class="gold">el seguimiento del trabajo</span></h2><div class="head-rule"></div>
+  <p class="lead">Cada trabajo puede vivir como proyecto, con su gente y sus vencimientos a la vista:</p>
+  <div class="grid3">
+    <div class="card"><h3>Proyectos por cliente</h3><p>Cada trabajo con su responsable y su contacto, hitos con avance y fechas estimadas y reales.</p></div>
+    <div class="card"><h3>Tareas con dependencias</h3><p>Diseño, preprensa, impresión y troquelado como tareas encadenadas: ninguna arranca hasta que la anterior termina, con horas registradas.</p></div>
+    <div class="card"><h3>Todo junto</h3><p>Calendario unificado, documentos, hojas de cálculo, tableros, archivos y expedientes por trabajo, en un solo lugar.</p></div>
+  </div>
+  <p class="lead" style="margin-top:0.28in;">Y con el portal del cliente, cada parte ve lo suyo: el taller sus tareas, el empleado su legajo y licencias, el cliente sus comprobantes.</p>
+  <div class="footer"><span class="foot-brand"><span class="foot-mark"></span>VAGNORA ERP</span><span class="foot-mid">Adaptación para gráficas e imprentas</span><span class="foot-num">5 / 11</span></div>
+</section>
+
+<section class="slide">
+  <p class="kicker">Fiscal</p><h2>Facturación electrónica, <span class="gold">con tus certificados en casa</span></h2><div class="head-rule"></div>
+  <p class="lead">La emisión se autoriza contra ARCA en el momento de facturar, pero todo el material sensible queda en tu servidor:</p>
+  <div class="grid2">
+    <div class="card"><h3>Certificados siempre locales</h3><p>El certificado y la llave privada de AFIP viven en tu servidor, nunca se suben a ningún servicio intermedio y no salen de tu red.</p></div>
+    <div class="card"><h3>Sin exposición, sin filtración</h3><p>Trabajando solo en local o por VPN, no hay superficie pública que atacar: la única salida a internet es la consulta puntual de autorización al emitir cada comprobante.</p></div>
+  </div>
+  <div class="footer"><span class="foot-brand"><span class="foot-mark"></span>VAGNORA ERP</span><span class="foot-mid">Adaptación para gráficas e imprentas</span><span class="foot-num">6 / 11</span></div>
+</section>
+
+<section class="slide">
+  <p class="kicker">Adaptación</p><h2>Lo que sumamos para tu trabajo: <span class="gold">medidas, pliegos y troqueles</span></h2><div class="head-rule"></div>
+  <p class="lead">El sistema ya sabe producir y costear. Para acompañar al rubro gráfico suma estas tres piezas, pensadas con criterio general:</p>
+  <div class="grid3">
+    <div class="card"><h3>1 · Medidas</h3><p>Ancho y alto de cada pieza en el producto y en la línea del presupuesto y del pedido, para cotizar y producir por medida concreta.</p></div>
+    <div class="card"><h3>2 · Imposición</h3><p>El pliego de trabajo como formato de referencia: cuántas piezas entran, cuánto papel se consume y cuánto desperdicio queda. El cálculo que hoy se hace a mano o en una planilla.</p></div>
+    <div class="card"><h3>3 · Troqueles</h3><p>Cada matriz registrada con sus medidas, su costo, quién la fabricó y su vida útil en cortes, asignada a la etapa de troquelado de la orden.</p></div>
+  </div>
+  <div class="footer"><span class="foot-brand"><span class="foot-mark"></span>VAGNORA ERP</span><span class="foot-mid">Adaptación para gráficas e imprentas</span><span class="foot-num">7 / 11</span></div>
+</section>
+
+<section class="slide">
+  <p class="kicker">Flujo completo</p><h2>Cómo quedaría un trabajo típico</h2><div class="head-rule"></div>
+  <p class="lead">El mismo circuito de siempre, con las medidas adentro desde la cotización:</p>
+  <table>
+    <tr><th style="width:22%">Momento</th><th>Qué pasa en el sistema</th></tr>
+    <tr><td>Cotización</td><td>El presupuesto se carga con la medida de la pieza: muestra piezas por pliego, pliegos a consumir y desperdicio, con el precio de la lista del cliente.</td></tr>
+    <tr><td>Pedido</td><td>Al aprobarse, nace el pedido de producción con la curva de cantidades ya cargada.</td></tr>
+    <tr><td>Producción</td><td>La orden sigue sus etapas; la de troquelado lleva el troquel asignado y consume el papel que dice la imposición, no el que se cargó a ojo.</td></tr>
+    <tr><td>Tercerizado</td><td>Si troquela una imprenta externa, el papel sale con remito a taller y vuelve con control de recepción y merma.</td></tr>
+    <tr><td>Entrega y cobro</td><td>Remito al cliente, factura electrónica y cuenta corriente, todo desde el mismo circuito.</td></tr>
+  </table>
+  <div class="footer"><span class="foot-brand"><span class="foot-mark"></span>VAGNORA ERP</span><span class="foot-mid">Adaptación para gráficas e imprentas</span><span class="foot-num">8 / 11</span></div>
+</section>
+
+<section class="slide">
+  <p class="kicker">Multirrubro</p><h2>Para cualquier rubro argentino, <span class="gold">con tu trabajo como primer caso</span></h2><div class="head-rule"></div>
+  <p class="lead">Las tres piezas no son exclusivas de la gráfica: son el mismo problema con otros nombres en cada rubro.</p>
+  <div class="grid2">
+    <div class="card"><h3>La misma idea, otros nombres</h3>
+      <ul>
+        <li><b>Gráfica:</b> troquel, pliego, imposición.</li>
+        <li><b>Calzado:</b> molde de suela, cuero, pares por cuero.</li>
+        <li><b>Textil:</b> molde de prenda, mesa de corte, piezas por paño.</li>
+        <li><b>Carpintería:</b> plantilla, placa de MDF, piezas por placa.</li>
+      </ul>
+    </div>
+    <div class="card"><h3>Qué significa para vos</h3>
+      <p>Una sola implementación que se reutiliza: cada rubro se configura con sus catálogos —etapas, formatos, unidades y recursos— sobre la misma base. Lo que se aprende en una gráfica sirve después en cualquier taller que corta desde un formato fijo.</p>
+    </div>
+  </div>
+  <div class="footer"><span class="foot-brand"><span class="foot-mark"></span>VAGNORA ERP</span><span class="foot-mid">Adaptación para gráficas e imprentas</span><span class="foot-num">9 / 11</span></div>
+</section>
+
+<section class="slide">
+  <p class="kicker">Tu experiencia</p><h2>Para qué se necesita tu mirada</h2><div class="head-rule"></div>
+  <p class="lead">La construcción es técnica, pero el criterio es del rubro. Cuatro respuestas valen más que cualquier especificación:</p>
+  <ul class="biglist">
+    <li><b>Formatos:</b> ¿qué pliegos y papeles son los habituales en tu trabajo?</li>
+    <li><b>Cotización:</b> ¿cómo cotizás hoy —por pliego, por millar, por pieza?</li>
+    <li><b>Troqueles:</b> ¿cómo los registrás?, ¿son propios o del cliente?, ¿llevás la cuenta de cortes?</li>
+    <li><b>Desperdicio:</b> ¿qué merma típica manejás en el corte y cómo la imputás?</li>
+  </ul>
+  <p class="lead" style="margin-top:0.3in;">Con eso, lo sumamos sobre el sistema que ya está en desarrollo, por fases y validándolo con tu uso real, paso a paso.</p>
+  <div class="footer"><span class="foot-brand"><span class="foot-mark"></span>VAGNORA ERP</span><span class="foot-mid">Adaptación para gráficas e imprentas</span><span class="foot-num">10 / 11</span></div>
+</section>
+
+<section class="slide dark">
+  <div class="brand">VAGNORA <b>ERP</b></div>
+  <p class="quote" style="margin-top:1.1in; color:#eef3f6;">Un sistema argentino para fabricar mejor,<br>que crece rubro por rubro —<br>y que ahora <span class="gold">aprende a hablar de medidas, pliegos y troqueles</span>.</p>
+  <div class="cover-rule" style="margin-top:0.5in;"></div>
+  <p class="cover-sub" style="font-size:19px;">Cotizar con la medida adentro, consumir el papel que el cálculo indica y saber cuánto le queda de vida útil a cada troquel, en un sistema hecho para el trabajo argentino.</p>
+  <div class="cover-foot">Vagnora ERP · Sistema en desarrollo · <a href="https://github.com/sarthouse/vng-erp" style="color:#bcd">github.com/sarthouse/vng-erp</a> · <a href="https://vng-erp-production.up.railway.app/" style="color:#bcd">vng-erp-production.up.railway.app</a></div>
+</section>
+
+</body>
+</html>
