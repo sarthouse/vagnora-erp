@@ -2367,3 +2367,16 @@
 .crm-conv-preview { max-width: 340px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .crm-espera-vencida { color: var(--danger-text); font-weight: 600; }
 .crm-frt-stats { padding: 0 0 10px; font-size: 0.9rem; }
+
+.crm-kanban { display: flex; gap: 12px; overflow-x: auto; padding-bottom: 8px; align-items: flex-start; }
+.crm-kanban-col { min-width: 250px; flex: 0 0 250px; border: 1px solid var(--border-subtle); border-radius: var(--radius-panel); background: var(--surface-alt); padding: 10px; }
+.crm-kanban-col.is-over { outline: 2px solid var(--brand-action); outline-offset: -2px; }
+.crm-kanban-col-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; margin-bottom: 8px; }
+.crm-kanban-col-name { font-weight: 600; color: var(--text-primary); }
+.crm-kanban-col-meta { color: var(--text-secondary); font-size: 0.85rem; white-space: nowrap; }
+.crm-kanban-dot { display: inline-block; width: 10px; height: 10px; border-radius: var(--radius-pill); margin-right: 6px; background: var(--chart-1); vertical-align: baseline; }
+.crm-kanban-cards { display: flex; flex-direction: column; gap: 8px; min-height: 40px; }
+.crm-kanban-card { background: var(--surface); border: 1px solid var(--border-subtle); border-radius: var(--radius-panel); padding: 8px 10px; cursor: grab; }
+.crm-kanban-card:active { cursor: grabbing; }
+.crm-kanban-card-title { font-weight: 600; color: var(--text-primary); }
+.crm-kanban-etapas-row { display: grid; grid-template-columns: 1.4fr 0.7fr 0.7fr 1fr auto; gap: 8px; align-items: end; margin-bottom: 8px; }

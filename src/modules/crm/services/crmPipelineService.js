@@ -20,6 +20,33 @@ export const OPORTUNIDAD_SM = createStateMachine({
   [ETAPAS_OPORTUNIDAD.PERDIDO]: [ETAPAS_OPORTUNIDAD.CALIFICADO, ETAPAS_OPORTUNIDAD.SEGUIMIENTO],
 }, { label: 'Oportunidad CRM' });
 
+export const ETAPAS_SEMILLA_CRM = [
+  { clave: 'Lead', nombre: 'Lead', orden: 10, probabilidad_default: 20, tipo: 'abierta' },
+  { clave: 'Calificado', nombre: 'Calificado', orden: 20, probabilidad_default: 40, tipo: 'abierta' },
+  { clave: 'Presupuesto', nombre: 'Presupuesto', orden: 30, probabilidad_default: 65, tipo: 'abierta' },
+  { clave: 'Seguimiento', nombre: 'Seguimiento', orden: 40, probabilidad_default: 80, tipo: 'abierta' },
+  { clave: 'Ganado', nombre: 'Ganado', orden: 50, probabilidad_default: 100, tipo: 'ganada' },
+  { clave: 'Perdido', nombre: 'Perdido', orden: 60, probabilidad_default: 0, tipo: 'perdida' },
+];
+
+const TIPOS_ETAPA_CRM = new Set(['abierta', 'ganada', 'perdida']);
+const CLAVES_LEGACY_CRM = new Set(Object.values(ETAPAS_OPORTUNIDAD));
+
+function slugClaveEtapa(valor) {
+  return String(valor || '')
+    .normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '').slice(0, 60);
+}
+
+function validarColorTokenEtapa(valor) {
+  const t = String(valor || '').trim();
+  if (!t) return '';
+  if (t.includes('#') || t.includes('(') || !/^-{0,2}[a-zA-Z0-9][a-zA-Z0-9_-]*$/.test(t)) {
+    throw new Error(`Color de etapa inválido: "${t}". Indicá solo el nombre del token semántico (ej. chart-1), sin # ni valores CSS.`);
+  }
+  return t;
+}
+
 const PROBABILIDAD_POR_ETAPA = {
   [ETAPAS_OPORTUNIDAD.LEAD]: 20,
   [ETAPAS_OPORTUNIDAD.CALIFICADO]: 40,
@@ -40,6 +67,7 @@ export class CrmPipelineService {
     pedidoRepo = new BaseRepository({ model: MODELS.pedidos }),
     ventaRepo = new BaseRepository({ model: MODELS.ventas }),
     comunicacionesService = defaultCrmComunicacionesService,
+    etapaRepo = new BaseRepository({ model: MODELS.crm_etapas }),
   } = {}) {
     this.oportunidadRepo = oportunidadRepo;
     this.interaccionRepo = interaccionRepo;
@@ -50,6 +78,7 @@ export class CrmPipelineService {
     this.pedidoRepo = pedidoRepo;
     this.ventaRepo = ventaRepo;
     this.comunicacionesService = comunicacionesService;
+    this.etapaRepo = etapaRepo;
   }
 
   _normalizeProductosInteres(b = {}) {
@@ -87,6 +116,110 @@ export class CrmPipelineService {
       return p ? { id: p.id, nombre: p.nombre, sku: p.sku || '' } : null;
     }).filter(Boolean);
     return { ...row, productos_interes_ids: ids, productos_interes: productosInteres };
+  }
+
+  asegurarEtapasBase(user = null) {
+    const existentes = this.etapaRepo.query().all();
+    const claves = new Set(existentes.map((e) => String(e.clave)));
+    for (const semilla of ETAPAS_SEMILLA_CRM) {
+      if (!claves.has(semilla.clave)) {
+        this.etapaRepo.create({ ...semilla, color_token: '', activa: 1 }, user);
+      }
+    }
+    return this.etapaRepo.query().orderBy('orden', 'ASC').orderBy('id', 'ASC').all();
+  }
+
+  listEtapas({ incluir_inactivas = false } = {}) {
+    const todas = this.asegurarEtapasBase();
+    return incluir_inactivas ? todas : todas.filter((e) => Number(e.activa) === 1);
+  }
+
+  _buscarEtapa(clave) {
+    const buscada = String(clave || '').trim();
+    if (!buscada) return null;
+    return this.listEtapas({ incluir_inactivas: true }).find((e) => e.clave === buscada) || null;
+  }
+
+  _resolverEtapaActiva(clave) {
+    const def = this._buscarEtapa(clave);
+    if (!def) throw new Error(`La etapa "${clave}" no existe en la configuración del CRM.`);
+    if (Number(def.activa) !== 1) throw new Error(`La etapa "${def.nombre}" está inactiva y no puede usarse.`);
+    return def;
+  }
+
+  _primeraEtapaAbierta() {
+    const activas = this.listEtapas();
+    return activas.find((e) => e.tipo === 'abierta') || activas[0] || null;
+  }
+
+  createEtapa(b = {}, user = null) {
+    this.asegurarEtapasBase(user);
+    const nombre = String(b.nombre || '').trim();
+    if (!nombre) throw new Error('El nombre de la etapa es obligatorio.');
+    const tipo = String(b.tipo || 'abierta').trim();
+    if (!TIPOS_ETAPA_CRM.has(tipo)) throw new Error(`Tipo de etapa inválido: "${tipo}". Valores válidos: abierta, ganada, perdida.`);
+    const clave = slugClaveEtapa(b.clave || nombre);
+    if (!clave) throw new Error('La clave de la etapa no es válida.');
+    if (this._buscarEtapa(clave)) throw new Error(`Ya existe una etapa con la clave "${clave}".`);
+    const maxOrden = this.etapaRepo.query().orderBy('orden', 'DESC').get()?.orden ?? 0;
+    const payload = {
+      clave,
+      nombre,
+      orden: b.orden !== undefined ? Math.trunc(Number(b.orden) || 0) : Number(maxOrden) + 10,
+      probabilidad_default: Math.max(0, Math.min(100, Math.trunc(Number(b.probabilidad_default ?? 20) || 0))),
+      tipo,
+      color_token: validarColorTokenEtapa(b.color_token),
+      activa: b.activa === undefined ? 1 : (b.activa ? 1 : 0),
+    };
+    this.etapaRepo.validate(payload);
+    const id = this.etapaRepo.create(payload, user);
+    return this.etapaRepo.findById(id);
+  }
+
+  updateEtapa(id, b = {}, user = null) {
+    const ex = this.etapaRepo.findById(Number(id));
+    if (!ex) return null;
+    const patch = {};
+    if (b.nombre !== undefined) patch.nombre = String(b.nombre || '').trim() || ex.nombre;
+    if (b.orden !== undefined) patch.orden = Math.trunc(Number(b.orden) || 0);
+    if (b.probabilidad_default !== undefined) patch.probabilidad_default = Math.max(0, Math.min(100, Math.trunc(Number(b.probabilidad_default) || 0)));
+    if (b.color_token !== undefined) patch.color_token = validarColorTokenEtapa(b.color_token);
+    if (b.tipo !== undefined) {
+      const tipo = String(b.tipo || '').trim();
+      if (!TIPOS_ETAPA_CRM.has(tipo)) throw new Error(`Tipo de etapa inválido: "${tipo}".`);
+      patch.tipo = tipo;
+    }
+    if (b.activa !== undefined) patch.activa = b.activa ? 1 : 0;
+
+    const resultanteActiva = patch.activa !== undefined ? patch.activa : Number(ex.activa);
+    const resultanteTipo = patch.tipo !== undefined ? patch.tipo : ex.tipo;
+    if (resultanteActiva === 1 && resultanteTipo === 'abierta' && Number(ex.activa) === 1 && ex.tipo === 'abierta') {
+      // sigue siendo abierta activa: sin cambios de proteccion
+    } else if (Number(ex.activa) === 1 && ex.tipo === 'abierta' && !(resultanteActiva === 1 && resultanteTipo === 'abierta')) {
+      const otrasAbiertas = this.listEtapas().filter((e) => e.id !== ex.id && e.tipo === 'abierta');
+      if (otrasAbiertas.length === 0) {
+        throw new Error('Debe existir al menos una etapa abierta activa: no se puede desactivar ni reclasificar la última.');
+      }
+    }
+
+    this.etapaRepo.validate(patch, { partial: true });
+    this.etapaRepo.update(Number(id), patch, user);
+    return this.etapaRepo.findById(Number(id));
+  }
+
+  reordenarEtapas(items = [], user = null) {
+    if (!Array.isArray(items) || !items.length) throw new Error('Debe indicar al menos una etapa para reordenar.');
+    return this.etapaRepo.transaction(() => {
+      const actualizadas = [];
+      for (const item of items) {
+        const id = Number(item?.id || 0);
+        const existente = id ? this.etapaRepo.findById(id) : null;
+        if (!existente) throw new Error(`La etapa #${item?.id || ''} no existe.`);
+        this.etapaRepo.update(id, { orden: Math.trunc(Number(item.orden) || 0) }, user);
+        actualizadas.push({ id, orden: Math.trunc(Number(item.orden) || 0) });
+      }
+      return actualizadas;
+    });
   }
 
   listOportunidades({ etapa = null, contacto_id = null, motivo_perdida = null } = {}) {
@@ -137,13 +270,16 @@ export class CrmPipelineService {
       throw new Error('Debe seleccionar un contacto válido.');
     }
     const { json: prodJson, primaryId } = this._normalizeProductosInteres(b);
-    const etapa = b.etapa || ETAPAS_OPORTUNIDAD.LEAD;
+    const defEtapaInicial = b.etapa
+      ? this._resolverEtapaActiva(String(b.etapa).trim())
+      : (this._primeraEtapaAbierta() || this._resolverEtapaActiva(ETAPAS_OPORTUNIDAD.LEAD));
+    const etapa = defEtapaInicial.clave;
     const payload = {
       contacto_id: contactoId,
       titulo: String(b.titulo || '').trim(),
       etapa,
       valor_estimado: Math.max(0, Number(b.valor_estimado || 0)),
-      probabilidad: b.probabilidad !== undefined ? Math.max(0, Math.min(100, Number(b.probabilidad))) : (PROBABILIDAD_POR_ETAPA[etapa] ?? 20),
+      probabilidad: b.probabilidad !== undefined ? Math.max(0, Math.min(100, Number(b.probabilidad))) : (defEtapaInicial.probabilidad_default ?? PROBABILIDAD_POR_ETAPA[etapa] ?? 20),
       origen_canal: String(b.origen_canal || 'directo').trim(),
       motivo_perdida: b.motivo_perdida || '',
       producto_esperado_id: primaryId,
@@ -179,7 +315,8 @@ export class CrmPipelineService {
   deleteOportunidad(id) {
     const ex = this.oportunidadRepo.findById(Number(id));
     if (!ex) return false;
-    if (ex.venta_id || ex.etapa === ETAPAS_OPORTUNIDAD.GANADO) {
+    const defEtapaActual = this._buscarEtapa(ex.etapa);
+    if (ex.venta_id || ex.etapa === ETAPAS_OPORTUNIDAD.GANADO || defEtapaActual?.tipo === 'ganada') {
       throw new Error('No se puede borrar una oportunidad ganada o ya convertida en venta.');
     }
     return this.oportunidadRepo.transaction(() => {
@@ -216,12 +353,24 @@ export class CrmPipelineService {
       throw err;
     }
     const nuevaEtapa = String(b.etapa || '').trim();
-    OPORTUNIDAD_SM.assertTransition(ex.etapa, nuevaEtapa, { allowSame: true });
+    const defDestino = this._resolverEtapaActiva(nuevaEtapa);
+    const defOrigen = this._buscarEtapa(ex.etapa);
+    const tipoOrigen = defOrigen?.tipo || (ex.etapa === ETAPAS_OPORTUNIDAD.GANADO ? 'ganada' : ex.etapa === ETAPAS_OPORTUNIDAD.PERDIDO ? 'perdida' : 'abierta');
 
-    const motivoPerdida = nuevaEtapa === ETAPAS_OPORTUNIDAD.PERDIDO
+    if (nuevaEtapa !== ex.etapa) {
+      if (tipoOrigen === 'ganada') {
+        throw new Error('Transición inválida: una oportunidad ganada no puede cambiar de etapa.');
+      }
+      if (CLAVES_LEGACY_CRM.has(ex.etapa) && CLAVES_LEGACY_CRM.has(nuevaEtapa)) {
+        OPORTUNIDAD_SM.assertTransition(ex.etapa, nuevaEtapa, { allowSame: true });
+      }
+    }
+
+    const esPerdida = defDestino.tipo === 'perdida';
+    const motivoPerdida = esPerdida
       ? String(b.motivo_perdida || ex.motivo_perdida || '').trim()
       : '';
-    if (nuevaEtapa === ETAPAS_OPORTUNIDAD.PERDIDO && !motivoPerdida) {
+    if (esPerdida && !motivoPerdida) {
       throw new Error('Debe indicar el motivo de pérdida para cerrar la oportunidad como Perdida.');
     }
 
@@ -234,17 +383,17 @@ export class CrmPipelineService {
         etapa: nuevaEtapa,
         motivo_perdida: motivoPerdida,
         producto_esperado_id: productoEsperadoId,
-        probabilidad: PROBABILIDAD_POR_ETAPA[nuevaEtapa] ?? ex.probabilidad,
+        probabilidad: defDestino.probabilidad_default ?? PROBABILIDAD_POR_ETAPA[nuevaEtapa] ?? ex.probabilidad,
       };
       if (b.notas !== undefined) patch.notas = String(b.notas || '').trim();
 
       this.oportunidadRepo.validate(patch, { partial: true });
       this.oportunidadRepo.update(ex.id, patch, user);
-      if (nuevaEtapa === ETAPAS_OPORTUNIDAD.GANADO && ex.etapa !== ETAPAS_OPORTUNIDAD.GANADO) {
+      if (defDestino.tipo === 'ganada' && tipoOrigen !== 'ganada') {
         domainBus.emit('crm.oportunidad_ganada', { oportunidad: { ...ex, ...patch, id: ex.id }, user });
       }
 
-      if (nuevaEtapa === ETAPAS_OPORTUNIDAD.PERDIDO && motivoPerdida === MOTIVOS_PERDIDA_CRM.STOCK_TALLE && productoEsperadoId) {
+      if (esPerdida && motivoPerdida === MOTIVOS_PERDIDA_CRM.STOCK_TALLE && productoEsperadoId) {
         this._registrarListaEsperaSiCorresponde({
           contacto_id: ex.contacto_id,
           producto_id: productoEsperadoId,
@@ -282,10 +431,11 @@ export class CrmPipelineService {
         ? ETAPAS_OPORTUNIDAD.PRESUPUESTO
         : ex.etapa;
 
+      const defNextEtapa = this._buscarEtapa(nextEtapa);
       this.oportunidadRepo.update(ex.id, {
         presupuesto_id: presId,
         etapa: nextEtapa,
-        probabilidad: PROBABILIDAD_POR_ETAPA[nextEtapa] ?? ex.probabilidad,
+        probabilidad: defNextEtapa?.probabilidad_default ?? PROBABILIDAD_POR_ETAPA[nextEtapa] ?? ex.probabilidad,
       }, user);
 
       return {

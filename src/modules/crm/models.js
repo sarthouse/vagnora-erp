@@ -1,4 +1,30 @@
 export const CRM_MODELS = {
+  crm_etapas: {
+    table: 'crm_etapas',
+    defaultOrder: 'orden ASC, id ASC',
+    audit: true,
+    updatedAt: true,
+    fields: {
+      empresa_id: { type: 'INTEGER', notNull: true, default: 1, references: 'empresas(id)', onDelete: 'RESTRICT' },
+      clave: { type: 'TEXT', notNull: true, required: true },
+      nombre: { type: 'TEXT', notNull: true, required: true },
+      orden: { type: 'INTEGER', notNull: true, default: 0 },
+      probabilidad_default: { type: 'INTEGER', notNull: true, default: 20, min: 0 },
+      tipo: {
+        type: 'TEXT',
+        notNull: true,
+        default: 'abierta',
+        enum: ['abierta', 'ganada', 'perdida'],
+      },
+      color_token: { type: 'TEXT', default: '' },
+      activa: { type: 'INTEGER', notNull: true, default: 1, boolean: true },
+    },
+    indexes: [
+      { name: 'idx_crm_etapas_emp_clave', columns: ['empresa_id', 'clave'], unique: true },
+      { name: 'idx_crm_etapas_emp_orden', columns: ['empresa_id', 'orden'] },
+    ],
+  },
+
   crm_oportunidades: {
     table: 'crm_oportunidades',
     defaultOrder: 'id DESC',
@@ -11,7 +37,6 @@ export const CRM_MODELS = {
         type: 'TEXT',
         notNull: true,
         default: 'Lead',
-        enum: ['Lead', 'Calificado', 'Presupuesto', 'Seguimiento', 'Ganado', 'Perdido'],
       },
       valor_estimado: { type: 'REAL', notNull: true, default: 0, min: 0 },
       probabilidad: { type: 'INTEGER', notNull: true, default: 20, min: 0 },

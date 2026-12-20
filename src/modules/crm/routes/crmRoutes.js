@@ -15,6 +15,11 @@ const numOrNull = (v) => (v ? Number(v) : null);
 
 const router = createRouter();
 
+router.get('/api/crm/etapas', ({ query }) => pipe.listEtapas({ incluir_inactivas: query.get('incluir_inactivas') === '1' }));
+router.post('/api/crm/etapas', ({ body, user }) => pipe.createEtapa(body || {}, user), { status: 201 });
+router.post('/api/crm/etapas/reordenar', ({ body, user }) => pipe.reordenarEtapas(body?.etapas || body?.items || [], user), { status: 200 });
+router.put('/api/crm/etapas/:id', ({ params, body, user }) => orNotFound(pipe.updateEtapa(Number(params.id), body || {}, user), 'Etapa no encontrada'));
+
 router.get('/api/crm/oportunidades', ({ query }) => pipe.listOportunidades({
   etapa: query.get('etapa') || null,
   contacto_id: numOrNull(query.get('contacto_id')),
