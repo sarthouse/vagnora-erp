@@ -5,7 +5,7 @@ import { withIsolatedDb } from './helpers/isolatedDb.js';
 import { BaseRepository } from '../src/core/BaseRepository.js';
 import { MODELS } from '../src/db/models.js';
 import { getCurrentDbName } from '../src/db.js';
-import { SlackNotificacionesService, renderPlantilla } from '../src/modules/base/services/slackNotificacionesService.js';
+import { SlackNotificacionesService, renderPlantilla, SLACK_EVENTS } from '../src/modules/base/services/slackNotificacionesService.js';
 import { DispatchWorkerService } from '../src/modules/base/services/dispatchWorkerService.js';
 import { handleSlackRoutes } from '../src/modules/base/routes/slackRoutes.js';
 
@@ -236,5 +236,67 @@ test('Slack API: GET /api/sistema/worker-status expone las colas del worker', as
     const status = JSON.parse(rawBody);
     assert.ok(status.colas?.notificaciones_salientes, 'cola de Slack presente en el snapshot');
     assert.ok('mail' in status.colas && 'crm_outbox' in status.colas && 'telegram_polling' in status.colas);
+  });
+});
+
+test('Slack eventos: pos.cierre_diferencia ya no existe y estan caja.cerrada, presupuesto.decision y afip.error_emision', () => {
+  assert.ok(!SLACK_EVENTS.includes('pos.cierre_diferencia'));
+  assert.ok(SLACK_EVENTS.includes('caja.cerrada'));
+  assert.ok(SLACK_EVENTS.includes('presupuesto.decision'));
+  assert.ok(SLACK_EVENTS.includes('afip.error_emision'));
+});
+
+test('Slack: caja.cerrada encola y destaca la diferencia cuando corresponde', async () => {
+  await withIsolatedDb(async () => {
+    const { svc, wh } = setup({ umbral: 0 });
+    svc.saveRegla({ evento: 'caja.cerrada', webhook_id: wh.id, activa: 1 });
+
+    const conDif = svc.encolarPorEvento(1, 'caja.cerrada', {
+      sesion: { id: 7, diferencia_arqueo: -1500, saldo_esperado_efectivo: 100000, saldo_contado_efectivo: 98500 },
+    });
+    assert.equal(conDif.encoladas, 1);
+    let notif = notifRepo.query().orderBy('id', 'DESC').get();
+    assert.ok(notif.texto.includes('Cierre de caja con diferencia'), notif.texto);
+    assert.ok(notif.texto.includes('1.500'), notif.texto);
+
+    svc.encolarPorEvento(1, 'caja.cerrada', { sesion: { id: 8, diferencia_arqueo: 0 } });
+    notif = notifRepo.query().orderBy('id', 'DESC').get();
+    assert.ok(notif.texto.includes('sin diferencias'), notif.texto);
+  });
+});
+
+test('Slack: presupuesto.decision encola con numero visible, decision y total', async () => {
+  await withIsolatedDb(async () => {
+    const { svc, wh } = setup({ umbral: 0 });
+    svc.saveRegla({ evento: 'presupuesto.decision', webhook_id: wh.id, activa: 1 });
+
+    const r = svc.encolarPorEvento(1, 'presupuesto.decision', {
+      decision: 'aprobado', numero: 'PR-0001-00000009', total: 250000, nombre: 'Cliente X',
+    });
+    assert.equal(r.encoladas, 1);
+    const notif = notifRepo.query().get();
+    assert.ok(notif.texto.includes('Presupuesto aprobado'), notif.texto);
+    assert.ok(notif.texto.includes('PR-0001-00000009'), notif.texto);
+    assert.ok(notif.texto.includes('250.000'), notif.texto);
+    assert.ok(notif.texto.includes('Cliente X'), notif.texto);
+  });
+});
+
+test('Slack: afip.error_emision encola con numero y mensaje, sin datos sensibles', async () => {
+  await withIsolatedDb(async () => {
+    const { svc, wh } = setup({ umbral: 0 });
+    svc.saveRegla({ evento: 'afip.error_emision', webhook_id: wh.id, activa: 1 });
+
+    const r = svc.encolarPorEvento(1, 'afip.error_emision', {
+      empresa_id: 1, tipo_comprobante: 'FA-A', numero: 'FA 0001-00000003',
+      codigo: '10007', mensaje: '[10007] Error simulado de emisión',
+    });
+    assert.equal(r.encoladas, 1);
+    const notif = notifRepo.query().get();
+    assert.ok(notif.texto.includes('Error de emisión AFIP'), notif.texto);
+    assert.ok(notif.texto.includes('FA 0001-00000003'), notif.texto);
+    assert.ok(notif.texto.includes('Error simulado'), notif.texto);
+    const todo = `${notif.texto} ${notif.payload_json}`;
+    assert.ok(!todo.includes('BEGIN') && !todo.includes('PRIVATE KEY') && !todo.toLowerCase().includes('certificado'), 'sin claves ni certificados');
   });
 });

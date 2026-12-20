@@ -9,9 +9,26 @@ const SLACK_EVENTS = [
   'orden.etapa_terminada',
   'orden.etapa_completada',
   'nomina.confirmada',
-  'pos.cierre_diferencia',
+  'caja.cerrada',
+  'presupuesto.decision',
   'afip.error_emision',
 ];
+
+const EVENTO_LABELS = {
+  'venta.confirmada': 'Venta confirmada',
+  'crm.oportunidad_ganada': 'Oportunidad ganada',
+  'orden.completada': 'Orden de producción completada',
+  'orden.etapa_terminada': 'Etapa terminada (a recepcionar)',
+  'orden.etapa_completada': 'Etapa completada',
+  'nomina.confirmada': 'Nómina liquidada',
+  'caja.cerrada': 'Cierre de caja',
+  'presupuesto.decision': 'Decisión de presupuesto',
+  'afip.error_emision': 'Error de emisión AFIP',
+};
+
+function eventoLabel(evento) {
+  return EVENTO_LABELS[evento] || evento;
+}
 
 const VARS_POR_EVENTO = {
   'venta.confirmada': '{{numero}} {{cliente}} {{total}}',
@@ -20,8 +37,9 @@ const VARS_POR_EVENTO = {
   'orden.etapa_terminada': '{{numero}} {{etapa}}',
   'orden.etapa_completada': '{{numero}} {{etapa}}',
   'nomina.confirmada': '{{periodo}} {{total_neto}} (solo totales, nunca detalle por empleado)',
-  'pos.cierre_diferencia': '{{mensaje}} {{total}}',
-  'afip.error_emision': '{{mensaje}}',
+  'caja.cerrada': '{{diferencia}} {{esperado}} {{contado}} (la diferencia se destaca en el texto por defecto)',
+  'presupuesto.decision': '{{numero}} {{cliente}} {{decision}} {{total}}',
+  'afip.error_emision': '{{numero}} {{tipo_comprobante}} {{mensaje}}',
 };
 
 function truncar(texto, largo = 80) {
@@ -50,14 +68,14 @@ export async function renderConfigSlackView() {
 
     const abrirWebhookModal = async (existente = null) => {
       const vals = await showFormModal({
-        title: existente ? `Editar webhook · ${existente.nombre}` : 'Nuevo webhook de Slack',
+        title: existente ? `Editar canal · ${existente.nombre}` : 'Nuevo canal de Slack',
         submitLabel: 'Guardar',
         fields: [
           { name: 'nombre', label: 'Nombre', required: true, value: existente?.nombre || '', placeholder: 'Ej: Ventas' },
           {
-            name: 'webhook_url', label: 'URL del webhook', value: existente ? '********' : '',
+            name: 'webhook_url', label: 'Dirección del canal de Slack', value: existente ? '********' : '',
             placeholder: 'https://hooks.slack.com/services/…',
-            help: existente ? 'Dejá el campo vacío o ******** para conservar el secreto actual. La URL nunca se muestra.' : 'Se guarda cifrada y nunca se muestra.',
+            help: existente ? 'Dejá el campo vacío o ******** para conservar el secreto actual. La dirección nunca se muestra.' : 'Se guarda cifrada y nunca se muestra.',
             helpVisible: true,
           },
           { name: 'canal_default', label: 'Canal por defecto', value: existente?.canal_default || '', placeholder: '#ventas' },
@@ -76,7 +94,7 @@ export async function renderConfigSlackView() {
         };
         if (existente) await api(`/api/slack/webhooks/${existente.id}`, { method: 'PUT', body: payload });
         else await api('/api/slack/webhooks', { method: 'POST', body: payload });
-        toast('Webhook guardado');
+        toast('Canal guardado');
         await draw();
       } catch (err) {
         toast(err.message, true);
@@ -93,14 +111,14 @@ export async function renderConfigSlackView() {
           {
             name: 'evento', label: 'Evento', type: 'select', required: true,
             value: existente?.evento || 'venta.confirmada',
-            options: eventoOptions.map((e) => ({ value: e, label: e })),
+            options: eventoOptions.map((e) => ({ value: e, label: eventoLabel(e) })),
           },
           {
-            name: 'webhook_id', label: 'Webhook destino', type: 'select', required: true,
+            name: 'webhook_id', label: 'Canal destino', type: 'select', required: true,
             value: existente?.webhook_id ? String(existente.webhook_id) : '',
             options: (webhooks || []).map((w) => ({ value: String(w.id), label: w.nombre })),
           },
-          { name: 'canal_destino', label: 'Canal destino (opcional)', value: existente?.canal_destino || '', placeholder: 'Vacío: usa el canal por defecto del webhook' },
+          { name: 'canal_destino', label: 'Canal destino (opcional)', value: existente?.canal_destino || '', placeholder: 'Vacío: usa el canal por defecto' },
           { name: 'umbral_monto', label: 'Umbral de monto mínimo (opcional)', type: 'number', min: 0, step: 0.01, value: existente?.umbral_monto ?? '' },
           {
             name: 'plantilla', label: 'Plantilla de mensaje (opcional)', type: 'textarea', rows: 3, full: true,
@@ -120,7 +138,7 @@ export async function renderConfigSlackView() {
           leyenda.id = 'slack-plantilla-leyenda';
           const actualizar = () => {
             const ev = selectEvento.value || '';
-            leyenda.textContent = `Variables para ${ev}: ${VARS_POR_EVENTO[ev] || '{{numero}} {{total}}'}. Las desconocidas quedan vacías.`;
+            leyenda.textContent = `Variables para ${eventoLabel(ev)}: ${VARS_POR_EVENTO[ev] || '{{numero}} {{total}}'}. Las desconocidas quedan vacías.`;
           };
           wrap.appendChild(leyenda);
           actualizar();
@@ -158,11 +176,11 @@ export async function renderConfigSlackView() {
     };
 
     const eliminarWebhook = async (w) => {
-      const ok = await showConfirmModal(`¿Eliminar el webhook "${w.nombre}"? Las reglas asociadas también se eliminan.`, { title: 'Eliminar webhook', confirmText: 'Eliminar' });
+      const ok = await showConfirmModal(`¿Eliminar el canal "${w.nombre}"? Las reglas asociadas también se eliminan.`, { title: 'Eliminar canal', confirmText: 'Eliminar' });
       if (!ok) return;
       try {
         await api(`/api/slack/webhooks/${w.id}`, { method: 'DELETE' });
-        toast('Webhook eliminado');
+        toast('Canal eliminado');
         await draw();
       } catch (err) {
         toast(err.message, true);
@@ -183,9 +201,9 @@ export async function renderConfigSlackView() {
 
     mountPageView(root, {
       title: 'Slack y notificaciones',
-      subtitle: 'Webhooks salientes cifrados, reglas por evento con plantillas editables y salud del worker compartido.',
+      subtitle: 'Avisos a Slack cuando pasa algo en el negocio: canales, reglas y estado de los envíos',
       actions: [
-        { label: 'Nuevo webhook', primary: true, onClick: () => abrirWebhookModal() },
+        { label: 'Nuevo canal', primary: true, onClick: () => abrirWebhookModal() },
         { label: 'Nueva regla', onClick: () => abrirReglaModal() },
       ],
       kpis: [
@@ -197,13 +215,13 @@ export async function renderConfigSlackView() {
       tabs: [
         {
           id: 'webhooks',
-          label: 'Webhooks',
+          label: 'Canales',
           badge: (webhooks || []).length,
           html: '<div class="card"><div id="slack-webhooks-table"></div></div>',
           onMount: (panel) => {
             renderDataTable(panel.querySelector('#slack-webhooks-table'), {
               rows: webhooks || [],
-              emptyText: 'Todavía no hay webhooks de Slack configurados. Creá el primero con «Nuevo webhook».',
+              emptyText: 'Todavía no hay canales de Slack configurados. Creá el primero con «Nuevo canal».',
               columns: [
                 { label: 'Nombre', render: (r) => esc(r.nombre) },
                 { label: 'Canal por defecto', render: (r) => esc(r.canal_default || '—') },
@@ -254,8 +272,8 @@ export async function renderConfigSlackView() {
               rows: reglas || [],
               emptyText: 'Sin reglas todavía. Creá la primera con «Nueva regla».',
               columns: [
-                { label: 'Evento', render: (r) => `<code>${esc(r.evento)}</code>` },
-                { label: 'Webhook destino', render: (r) => esc(webhookPorId.get(Number(r.webhook_id))?.nombre || '—') },
+                { label: 'Evento', render: (r) => esc(eventoLabel(r.evento)) },
+                { label: 'Canal destino', render: (r) => esc(webhookPorId.get(Number(r.webhook_id))?.nombre || '—') },
                 { label: 'Canal destino', render: (r) => esc(r.canal_destino || '(por defecto)') },
                 {
                   label: 'Umbral de monto', align: 'right',
@@ -298,7 +316,7 @@ export async function renderConfigSlackView() {
           badge: pendientes + enError,
           html: `
             <div class="card mb-md">
-              <div class="card-header"><h2>Salud del worker compartido</h2></div>
+              <div class="card-header"><h2>Estado de los envíos automáticos</h2></div>
               <div id="slack-worker-table"></div>
             </div>
             <div class="card">

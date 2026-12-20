@@ -6,6 +6,20 @@ import { crmProductoInteresHtml, bindCrmProductoInteresPicker } from '../compone
 import { openQuickCreateContactoModal } from '../../../lib/quickCreateModals.js';
 import { mountPageView, renderDataTable, createModal, showFormModal, showConfirmModal } from '../../../lib/engine/index.js';
 
+const CANAL_LABELS_CRM = {
+  whatsapp: 'WhatsApp',
+  telegram: 'Telegram',
+  email: 'Email',
+  email_fluentcrm: 'Email (FluentCRM)',
+  email_mailchimp: 'Email (Mailchimp)',
+  mercadolibre: 'Mercado Libre',
+  nota_interna: 'Nota interna',
+};
+
+function canalLabel(canal) {
+  return CANAL_LABELS_CRM[canal] || canal;
+}
+
 function etapaBadge(etapa) {
   if (etapa === ETAPAS_OPORTUNIDAD.GANADO) return '<span class="badge badge-ok">Ganado</span>';
   if (etapa === ETAPAS_OPORTUNIDAD.PERDIDO) return '<span class="badge badge-danger">Perdido</span>';
@@ -152,7 +166,7 @@ export async function renderCrmPipelineView() {
             <div class="flex gap-sm flex-wrap">
               <button type="button" class="btn btn-sm ${activeSubTab === 'pipeline' ? 'btn-primary' : ''}" data-crm-tab="pipeline">Oportunidades (${oportunidades.length})</button>
               <button type="button" class="btn btn-sm ${activeSubTab === 'waitlist' ? 'btn-primary' : ''}" data-crm-tab="waitlist">Lista de Espera Stock (${waitlist.length})</button>
-              <button type="button" class="btn btn-sm ${activeSubTab === 'outbox' ? 'btn-primary' : ''}" data-crm-tab="outbox">Outbox (${outbox.length})</button>
+              <button type="button" class="btn btn-sm ${activeSubTab === 'outbox' ? 'btn-primary' : ''}" data-crm-tab="outbox">Mensajes enviados (${outbox.length})</button>
               <button type="button" class="btn btn-sm ${activeSubTab === 'canales' ? 'btn-primary' : ''}" data-crm-tab="canales">Canales</button>
             </div>
             ${activeSubTab === 'pipeline' ? `
@@ -195,7 +209,7 @@ export async function renderCrmPipelineView() {
             columns: [
               { label: '#', render: (r) => `<code>#${r.id}</code>` },
               { label: 'Contacto', render: (r) => r.contacto_id ? `<a href="/contactos/${r.contacto_id}" data-link class="link-primary">${esc(r.contacto_nombre || '')}</a>` : '<span class="muted">Sistema</span>' },
-              { label: 'Canal', render: (r) => `<code>${esc(r.canal)}</code>` },
+              { label: 'Canal', render: (r) => esc(canalLabel(r.canal)) },
               { label: 'Evento / Asunto', render: (r) => `${esc(r.evento)}<div class="muted text-sm">${esc(r.asunto || r.mensaje)}</div>` },
               {
                 label: 'Estado',
@@ -235,9 +249,9 @@ export async function renderCrmPipelineView() {
             columns: [
               { label: 'Canal', render: (r) => `<code>${esc(r.canal)}</code>` },
               { label: 'Estado', render: (r) => Number(r.activo) ? '<span class="badge badge-ok">Activo</span>' : '<span class="badge badge-muted">Inactivo</span>' },
-              { label: 'Endpoint URL', render: (r) => r.endpoint_url ? `<code>${esc(r.endpoint_url)}</code>` : '<span class="muted">-</span>' },
-              { label: 'Sender / ID', render: (r) => r.sender_id ? `<code>${esc(r.sender_id)}</code>` : '<span class="muted">-</span>' },
-              { label: 'API Key', render: (r) => r.has_api_key ? '<code>********</code>' : '<span class="muted">Sin configurar</span>' },
+              { label: 'Dirección de envío', render: (r) => r.endpoint_url ? `<code>${esc(r.endpoint_url)}</code>` : '<span class="muted">-</span>' },
+              { label: 'Identificador del remitente', render: (r) => r.sender_id ? `<code>${esc(r.sender_id)}</code>` : '<span class="muted">-</span>' },
+              { label: 'Clave de acceso', render: (r) => r.has_api_key ? '<code>********</code>' : '<span class="muted">Sin configurar</span>' },
             ],
             actions: [
               {
@@ -245,14 +259,14 @@ export async function renderCrmPipelineView() {
                 className: 'btn btn-sm btn-primary',
                 onClick: async (r) => {
                   const vals = await showFormModal({
-                    title: `Configurar Canal: ${r.canal}`,
+                    title: `Configurar canal: ${canalLabel(r.canal)}`,
                     submitLabel: 'Guardar',
                     fields: [
-                      { name: 'activo', label: 'Canal Activo', type: 'checkbox', value: Number(r.activo) === 1 },
-                      { name: 'endpoint_url', label: 'Endpoint URL / Webhook', value: r.endpoint_url || '' },
-                      { name: 'sender_id', label: 'Sender / Phone ID / Chat ID / List ID', value: r.sender_id || '' },
-                      { name: 'api_key_enc', label: 'API Key / Token (dejar ******** para conservar)', value: r.api_key_enc || '' },
-                      { name: 'api_secret_enc', label: 'API Secret (dejar ******** para conservar)', value: r.api_secret_enc || '' },
+                      { name: 'activo', label: 'Canal activo', type: 'checkbox', value: Number(r.activo) === 1 },
+                      { name: 'endpoint_url', label: 'Dirección de envío', value: r.endpoint_url || '' },
+                      { name: 'sender_id', label: 'Identificador (según el canal: teléfono, chat…)', value: r.sender_id || '' },
+                      { name: 'api_key_enc', label: 'Clave de acceso (dejar ******** para conservar)', value: r.api_key_enc || '' },
+                      { name: 'api_secret_enc', label: 'Clave secreta (dejar ******** para conservar)', value: r.api_secret_enc || '' },
                     ],
                   });
                   if (!vals) return;

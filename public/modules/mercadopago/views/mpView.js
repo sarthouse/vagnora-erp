@@ -357,7 +357,7 @@ export async function renderMpView() {
         <div class="card-header">
           <div>
             <h2>Conexión y configuración</h2>
-            <span class="muted text-sm">Configurá el token de acceso de tu aplicación de Mercado Pago. Se muestra siempre enmascarado.</span>
+            <span class="muted text-sm">Pegá el token de tu aplicación de Mercado Pago. Siempre se muestra oculto.</span>
           </div>
           <div class="actions">
             <label>Cuenta

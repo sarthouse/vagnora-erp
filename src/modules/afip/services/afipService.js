@@ -14,6 +14,7 @@ import {
 import { validateComprobanteFiscal, getMonedaAfipCode } from './fiscalRules.js';
 import { ESTADOS_VENTA } from '../../../core/stateMachine.js';
 import { esCuitCuilValido } from '../../../../public/lib/ssotConstants.js';
+import { domainBus } from '../../../core/eventBus.js';
 
 const empresaRepo = new BaseRepository({ model: MODELS.empresa_config });
 const empresasRepo = new BaseRepository({ model: MODELS.empresas });
@@ -675,7 +676,33 @@ function fromAfipDate(yyyymmdd) {
   return s;
 }
 
+function avisarErrorEmisionAfip(ventaId, err) {
+  try {
+    const venta = ventaId ? ventaRepo.findById(Number(ventaId)) : null;
+    const mensaje = String(err?.message || err || 'Error de emisión').slice(0, 300);
+    const codigoMatch = mensaje.match(/\[(\d+)\]/);
+    domainBus.emit('afip.error_emision', {
+      empresa_id: resolveAfipEmpresaId() || venta?.empresa_id || 1,
+      tipo_comprobante: venta?.tipo_comprobante || '',
+      numero: venta?.numero || '',
+      codigo: codigoMatch ? codigoMatch[1] : '',
+      mensaje,
+    });
+  } catch {
+    // El aviso nunca tapa el error original de emisión.
+  }
+}
+
 export async function emitirFacturaAfip(ventaId) {
+  try {
+    return await emitirFacturaAfipInterno(ventaId);
+  } catch (err) {
+    avisarErrorEmisionAfip(ventaId, err);
+    throw err;
+  }
+}
+
+async function emitirFacturaAfipInterno(ventaId) {
   assertAfipEntornoConfigurado();
   const venta = ventaRepo.findById(ventaId);
   if (!venta) throw new Error('Venta no encontrada');

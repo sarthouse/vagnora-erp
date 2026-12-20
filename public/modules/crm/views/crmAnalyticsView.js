@@ -37,7 +37,7 @@ export async function renderCrmAnalyticsView() {
           primary: true,
           onClick: async () => {
             const vals = await showFormModal({
-              title: 'Encolar Campaña en Outbox CRM',
+              title: 'Preparar campaña de reactivación',
               submitLabel: 'Encolar Mensajes',
               fields: [
                 {

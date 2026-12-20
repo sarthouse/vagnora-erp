@@ -12,7 +12,8 @@ export const SLACK_EVENTS = [
   'orden.etapa_terminada',
   'orden.etapa_completada',
   'nomina.confirmada',
-  'pos.cierre_diferencia',
+  'caja.cerrada',
+  'presupuesto.decision',
   'afip.error_emision',
 ];
 const BACKOFF_MINUTOS = [5, 30, 120, 360, 720];
@@ -56,10 +57,11 @@ function construirVars(evento, data = {}, monto = null) {
   const etapa = d.etapa || {};
   const op = d.oportunidad || {};
   const liq = d.liquidacion || {};
+  const sesion = d.sesion || {};
   const money = (n) => (n === null || n === undefined || n === '' ? '' : fmtMoneyAr(Number(n) || 0));
   const vars = {
     evento,
-    numero: venta.numero || compra.numero || orden.codigo || orden.numero || '',
+    numero: venta.numero || compra.numero || orden.codigo || orden.numero || d.numero || '',
     codigo: orden.codigo || orden.numero || '',
     cliente: venta.cliente_nombre || venta.contacto_nombre || compra.proveedor_nombre || compra.contacto_nombre || op.contacto_nombre || d.nombre || '',
     proveedor: compra.proveedor_nombre || compra.contacto_nombre || '',
@@ -70,6 +72,11 @@ function construirVars(evento, data = {}, monto = null) {
     etapa: etapa.nombre || etapa.etapa_nombre || '',
     periodo: liq.periodo || '',
     mensaje: d.mensaje || d.error || d.ultimo_error || '',
+    diferencia: money(sesion.diferencia_arqueo ?? null),
+    esperado: money(sesion.saldo_esperado_efectivo ?? null),
+    contado: money(sesion.saldo_contado_efectivo ?? null),
+    decision: d.decision || '',
+    tipo_comprobante: d.tipo_comprobante || '',
   };
   // Nómina: solo totales, nunca detalle por empleado.
   if (evento === 'nomina.confirmada') {
@@ -84,6 +91,7 @@ function construirVars(evento, data = {}, monto = null) {
 
 function rutaFicha(evento, data = {}) {
   if (evento === 'venta.confirmada' && data.venta?.id) return `/ventas/${data.venta.id}`;
+  if (evento === 'presupuesto.decision' && data.presupuesto_id) return `/ventas/${data.presupuesto_id}`;
   if (evento === 'crm.oportunidad_ganada' && data.oportunidad?.id) return `/crm/oportunidades/${data.oportunidad.id}`;
   if ((evento === 'orden.completada' || evento === 'orden.etapa_terminada' || evento === 'orden.etapa_completada') && data.orden?.id) return `/ordenes/${data.orden.id}`;
   return '';

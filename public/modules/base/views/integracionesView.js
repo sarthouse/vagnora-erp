@@ -48,13 +48,13 @@ export async function renderIntegracionesView() {
   if (!root) return;
 
   mountPageView(root, {
-    title: 'REST API y Webhooks',
+    title: 'Acceso de sistemas externos',
     subtitle: 'Credenciales de acceso programático, permisos granulares, suscripciones a eventos y documentación OpenAPI.',
     bodyHtml: `
     <div class="mb-md"><a href="/sistema/integraciones/docs" data-link class="btn btn-sm">Abrir documentación API</a></div>
     <div class="ve-detail-tabs mb-md" id="integ-tabs">
-      <button type="button" class="ve-detail-tab ${activeTab === 'keys' ? 'active' : ''}" data-tab="keys">API Keys y Permisos</button>
-      <button type="button" class="ve-detail-tab ${activeTab === 'webhooks' ? 'active' : ''}" data-tab="webhooks">Webhooks Salientes</button>
+      <button type="button" class="ve-detail-tab ${activeTab === 'keys' ? 'active' : ''}" data-tab="keys">Claves de acceso</button>
+      <button type="button" class="ve-detail-tab ${activeTab === 'webhooks' ? 'active' : ''}" data-tab="webhooks">Avisos automáticos</button>
     </div>
     <div id="integ-tab-body"></div>
   `,
@@ -110,8 +110,8 @@ async function renderApiKeysTab(container, allPerms) {
     <div class="card">
       <div class="card-header">
         <div>
-          <h2>API Keys activas</h2>
-          <p class="muted">Cada token hereda los permisos seleccionados y opera aislado en la empresa actual.</p>
+          <h2>Claves de acceso activas</h2>
+          <p class="muted">Cada clave actúa solo con los permisos elegidos y solo en la empresa actual.</p>
         </div>
         <a href="/sistema/integraciones/api-keys/nuevo" data-link class="btn btn-primary">+ Nueva API Key</a>
       </div>
@@ -183,8 +183,8 @@ async function renderWebhooksTab(container, allEvents) {
     <div class="card">
       <div class="card-header">
         <div>
-          <h2>Webhooks Salientes</h2>
-          <p class="muted">Notificaciones HTTP POST ante eventos de negocio. Tipo Slack: incoming webhook de un canal, sin firma.</p>
+          <h2>Avisos automáticos</h2>
+          <p class="muted">Avisos automáticos a otros sistemas cuando pasa algo en el negocio. Para Slack: la dirección de tu canal, sin firma.</p>
         </div>
         <a href="/sistema/integraciones/webhooks/nuevo" data-link class="btn btn-primary">+ Nuevo Webhook</a>
       </div>
@@ -332,7 +332,7 @@ export async function renderWebhookDetalleView({ webhookId = null } = {}) {
         </label>
         <label class="full">
           <span>URL Destino (HTTPS o localhost en dev) *</span>
-          <input type="url" name="url" ${isEdit ? '' : 'required'} value="${esc(existing?.url || '')}" placeholder="${isEdit && String(existing?.tipo || '') === 'slack' ? 'Pegá una URL nueva solo para reemplazar la actual' : 'https://api.tudominio.com/webhooks/vanguard o la URL del webhook de Slack'}" />
+          <input type="url" name="url" ${isEdit ? '' : 'required'} value="${esc(existing?.url || '')}" placeholder="${isEdit && String(existing?.tipo || '') === 'slack' ? 'Pegá una dirección nueva solo para reemplazar la actual' : 'Pegá la dirección que te dio el otro sistema (por ejemplo, la de tu canal de Slack)'}" />
           ${isEdit && String(existing?.tipo || '') === 'slack' && existing?.url_configurada ? '<small class="muted">Ya hay una URL configurada y guardada cifrada. Dejar el campo vacío la conserva.</small>' : ''}
         </label>
         <label>
@@ -361,7 +361,7 @@ export async function renderWebhookDetalleView({ webhookId = null } = {}) {
         </label>
         <label class="checkbox-row">
           <input type="checkbox" name="activo" ${Number(existing?.activo ?? 1) === 1 ? 'checked' : ''} />
-          <span>Webhook activo</span>
+          <span>Activo</span>
         </label>
         <div class="full">
           <span class="muted">Eventos suscriptos *</span>
@@ -385,7 +385,7 @@ export async function renderWebhookDetalleView({ webhookId = null } = {}) {
         </div>
         <div class="full actions">
           <button type="button" class="btn" id="wh-btn-volver">Volver</button>
-          <button type="submit" class="btn btn-primary">${isEdit ? 'Guardar cambios' : 'Crear Webhook'}</button>
+          <button type="submit" class="btn btn-primary">${isEdit ? 'Guardar cambios' : 'Crear aviso'}</button>
         </div>
       </form>
       ${isEdit ? `
@@ -393,7 +393,7 @@ export async function renderWebhookDetalleView({ webhookId = null } = {}) {
           <div class="card-header">
             <h2>Entregas recientes</h2>
             <div class="actions">
-              <button type="button" class="btn btn-sm" id="wh-btn-test">Probar Webhook</button>
+              <button type="button" class="btn btn-sm" id="wh-btn-test">Probar envío</button>
               ${String(existing.tipo || 'generico') !== 'slack' ? '<button type="button" class="btn btn-sm" id="wh-btn-rotate">Rotar Secreto</button>' : ''}
             </div>
           </div>

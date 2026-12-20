@@ -82,6 +82,8 @@ export function formatearMensajeSlack(evento, data = {}) {
     }
     case 'nomina.confirmada':
       return unir(':busts_in_silhouette: Nómina liquidada', liq.periodo || '');
+    case 'afip.error_emision':
+      return unir(':warning: Error de emisión AFIP', [d.tipo_comprobante, d.numero].filter(Boolean).join(' '), d.mensaje ? String(d.mensaje).slice(0, 160) : '');
     case 'webhook.test':
       return String(d.mensaje || 'Prueba de conectividad desde Vagnora ERP');
     default:
