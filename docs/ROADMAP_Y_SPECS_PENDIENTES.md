@@ -10,10 +10,10 @@
 | Orden | Ítem | Tamaño | Depende de |
 |---|---|---:|---|
 | 1 | §11 Fase 1 (LSD consolidado, archivo bancario, F.931 exportable) | M | — |
-| 2 | §5 Fase 1 (pedidos desde Mi portal y Mis remitos) | M | — (su Fase 2 comparte el método nuevo de presupuestos con §8 Fase 2) |
+| 2 | §5 Fases 2 y 3 (presupuesto desde el portal y seguimiento) | M | Fase 1 ya implementada; su Fase 2 comparte el método nuevo de presupuestos con §8 Fase 2 |
 | 3 | §13 Fase 2 (endpoint único de búsqueda en servidor) | M | Fase 1 ya implementada; solo si el fan-out se nota lento |
-| 4 | §7a (accesos de usuarios) | S | —; entra en cualquier hueco |
-| 5 | §14 (reglas de mostrador del POS) y la parametrización barata de §12 | S/M | — |
+| 4 | §7b (fichajes de empleados) | M | §7a ya implementado |
+| 5 | §14 resto (venta sin stock por producto/canal y redondeo del vuelto) y la parametrización barata de §12 | S/M | Descuento máximo por rol ya implementado |
 | 6 | §8 resto de Fases 2 a 4 (próxima acción, conversión completa, campañas; de la Fase 3 quedan leads, Instagram y Woo) | L | Fases 1 y 2 (etapas/Kanban) ya completadas; el email entrante depende de la bandeja de correo de §4 |
 | 7 | §10 (mensajería interna anclada a entidades) | M | `notas_internas` actual |
 | 8 | §4.2 a §4.5 (expansiones de correo) y §6 (licencias de salud y ART) | M/L | — (worker compartido ya implementado) |
@@ -82,7 +82,7 @@ Expansiones posibles, por prioridad:
 
 ---
 
-## 5. Pedidos del cliente desde Mi portal — [PLANIFICADO, SIN IMPLEMENTAR]
+## 5. Pedidos del cliente desde Mi portal — [FASE 1 IMPLEMENTADA; restan Fases 2 y 3]
 
 El cliente autenticado (usuario vinculado a un contacto con `portal.acceder`) ya ve sus documentos en Mi portal. El paso siguiente es que pueda **originar** trabajo desde ahí: un pedido directo de producción o una solicitud de presupuesto, sin que producción tenga que cargar la curva a mano desde una llamada o un mensaje.
 
@@ -95,7 +95,7 @@ Los dos documentos ya existen y ya tienen su circuito completo del lado interno:
 
 ### Alcance por fases
 
-**Fase 1 — Pedido directo de producción**
+**Fase 1 — Pedido directo de producción — implementada (`c2daef2`):** `crearMiPedido`/`listMisPedidos`/`listMisRemitos` en el servicio de portal (rutas `/api/portal-auth/mis-pedidos|mis-remitos`, con alias `/api/portal/*`), solapa «Mis pedidos» en Mi portal con alta por modelo/variantes y tablas propias; el contacto sale siempre de la sesión y el pedido nace `Solicitado` vía `createPedido`.
 
 - Pantalla propia en Mi portal (`/mi-portal/pedidos/nuevo`): elegir modelo entre las plantillas fabricables activas, cargar cantidad por variante —la curva de talles, igual que adentro— y opcionalmente fecha deseada y observaciones.
 - Endpoint autenticado acotado al contacto de sesión (`POST /api/portal-auth/mis-pedidos`): valida que la plantilla sea fabricable, que cada variante pertenezca a esa plantilla y que las cantidades sean positivas. Crea el pedido con el servicio existente (`createPedido`, que ya genera el snapshot de insumos) en estado **Solicitado** (decisión cerrada): el SSOT ya lo contempla como `ESTADOS_PEDIDO.SOLICITADO` con transiciones a Confirmado (aceptación del equipo interno) y a Cancelado (rechazo), para distinguirlo de los pedidos cargados adentro, que nacen en Borrador.
@@ -158,14 +158,9 @@ Estado real contrastado contra el código: la licencia médica es un tipo genér
 
 Son dos registros diferentes, con propósitos y pantallas propias; no se mezclan en una sola tabla.
 
-### 7a. Accesos de usuarios del sistema
+### 7a. Accesos de usuarios del sistema — implementado (`85123bb`)
 
-Hoy la sesión es efímera: la fila vive en `sesiones` mientras dura el login y se borra al salir, al desactivar la cuenta o al cambiar la contraseña; no queda historial de quién entró, cuándo ni desde dónde.
-
-- **Tabla nueva `accesos_usuarios`** (append-only, sin borrado por operación normal): `usuario_id`, `empresa_id`, base activa, evento (`login`, `logout`, `login_fallido`, `cambio_empresa`), fecha y hora, IP y user-agent resumido, resultado. Nunca token ni contraseña.
-- Los intentos fallidos de login se registran igual que los correctos (el rate-limit actual no deja rastro consultable).
-- Pantalla en Usuarios: último acceso y actividad reciente por usuario; exportación para auditoría de seguridad.
-- Política de retención: purga por antigüedad configurable, nunca durante la sesión vigente.
+Tabla append-only `usuarios_accesos` con hooks en login/logout/cambio de empresa (fallidos incluidos, sin guardar contraseñas ni tokens), endpoints `GET /api/usuarios/:id/accesos` y `GET /api/accesos` (gate `sistema.config`), `ultimo_acceso_en` en el listado y sección «Últimos accesos» en la ficha de usuario. La exportación para auditoría y la purga por antigüedad quedan como mejoras futuras opcionales sobre esta base.
 
 ### 7b. Fichajes de empleados (jornada)
 
@@ -386,11 +381,11 @@ Hoy el buscador global tiene dos piezas separadas: la paleta Ctrl+K busca pantal
 
 ---
 
-## 14. POS — reglas de mostrador pendientes — [PENDIENTE]
+## 14. POS — reglas de mostrador pendientes — [PENDIENTE PARCIAL: descuento máximo implementado]
 
 La mejora visual del POS ya quedó implementada (tokens de diseño, bloque Último escaneado, foco y atajos visibles, feedback de escaneo): el detalle está en [COMPLETADOS.md](COMPLETADOS.md). Estos tres puntos salieron de la parametrización profunda de §12 porque tocan la misma pantalla y conviene hacerlos junto con el uso diario del mostrador:
 
-- **Descuento máximo por rol en mostrador:** tope de descuento por línea (y sobre el total) según rol o permiso fino; superarlo exige un permiso superior y el descuento aplicado queda registrado en la venta. Hoy el descuento por línea del POS es libre.
+- **Descuento máximo por rol en mostrador — implementado (`4be6b17`):** tope por grupo (`grupos.descuento_max_pos_pct`) con default de empresa (`pos_descuento_max_pct`), validación 403 en `procesarVentaPos` por ítem y global ponderado, admin/`*` sin tope, y tope visible en el mostrador.
 - **Venta sin stock por producto o canal:** hoy el bloqueo es por empresa (`pos_bloquear_sin_stock`) con permiso por operación desde la pantalla. Pasa a regla por producto y canal (mostrador, venta interna, WooCommerce, Mercado Libre), con el valor de empresa como defecto cuando no hay regla propia.
 - **Redondeo del vuelto por denominación en POS:** denominación mínima de vuelto configurable por empresa (por ejemplo, sin monedas): el vuelto se redondea y la diferencia queda registrada en la sesión de caja en vez de perderse en silencio.
 
