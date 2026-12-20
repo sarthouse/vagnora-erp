@@ -1,5 +1,7 @@
 import { api, apiBlob, toast } from '../../../lib/api.js';
 import { esc, renderActionBtn } from '../../../lib/format.js';
+import { mdToHtml, htmlToMd } from '../../../lib/markdownLite.js';
+import { descargarBlob } from '../../../lib/download.js';
 import { openPdfFromGetEndpoint } from '../../../lib/printClient.js';
 import { mountDetailView, mountRichEditor, mountGoogleSheet, renderDataTable, showConfirmModal } from '../../../lib/engine/index.js';
 import { evaluateGrid, indexToColLetters, SUPPORTED_FUNCTIONS, FUNCTION_CATALOG } from '../lib/formulaEngine.js';
@@ -337,7 +339,7 @@ export async function renderWorkspaceDetalleView(container, tipo, idParam) {
             <div class="form-grid">${buildPropsHtml()}</div>
             ${buildCustomPropsHtml()}
             ${ctrTemplatesBarHtml}
-            ${cfg.htmlField ? `<div class="card-body">${tipo === 'tarea' ? '<span class="field-title">Descripción</span>' : ''}<div id="ws-block-editor-host"></div></div>` : ''}
+            ${cfg.htmlField ? `<div class="card-body">${tipo === 'tarea' ? '<span class="field-title">Descripción</span>' : ''}${tipo === 'documento' ? `<div class="actions mb-md">${renderActionBtn({ icon: 'receive', title: 'Exportar .md', className: 'btn-sm', attrs: { id: 'ws-md-exportar' } })}${renderActionBtn({ icon: 'send', title: 'Importar .md', className: 'btn-sm', attrs: { id: 'ws-md-importar' } })}<input type="file" id="ws-md-file" accept=".md,text/markdown" class="hidden" /></div>` : ''}<div id="ws-block-editor-host"></div></div>` : ''}
             ${tipo === 'hoja' ? `<div class="card-body"><div id="ws-sheet-host"></div></div>` : ''}
             <div class="card-body">
               <div class="actions">
@@ -414,6 +416,22 @@ export async function renderWorkspaceDetalleView(container, tipo, idParam) {
             });
           }
 
+          panel.querySelector('#ws-md-exportar')?.addEventListener('click', () => {
+            if (!editor) return;
+            const md = htmlToMd(editor.getHtml() || '');
+            descargarBlob(new Blob([md], { type: 'text/markdown;charset=utf-8;' }), `${String(item?.titulo || 'documento').replace(/[^a-zA-Z0-9_.-]+/g, '_')}.md`);
+          });
+          panel.querySelector('#ws-md-importar')?.addEventListener('click', () => {
+            panel.querySelector('#ws-md-file')?.click();
+          });
+          panel.querySelector('#ws-md-file')?.addEventListener('change', async (e) => {
+            const archivo = e.target.files?.[0];
+            if (!archivo || !editor) return;
+            const texto = await archivo.text();
+            editor.setHtml(mdToHtml(texto));
+            toast('Markdown importado al editor');
+            e.target.value = '';
+          });
           panel.querySelector('#ws-btn-apply-pl')?.addEventListener('click', async () => {
             const pid = Number(panel.querySelector('#ws-sel-plantilla')?.value || 0);
             if (!pid) return toast('Seleccioná una plantilla primero', true);

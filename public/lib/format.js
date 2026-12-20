@@ -837,3 +837,19 @@ export function linkSeguimientoEnvio({ codigo_seguimiento = '', transportista = 
   if (!hallado) return { proveedor: nombreCrudo || null, url: null, codigo };
   return { proveedor: hallado.proveedor, url: hallado.armarUrl(codigo), codigo };
 }
+
+/** Etiquetas de tarea: parsea etiquetas_json a chips compactos (tokens). */
+export function etiquetasTareaChips(json) {
+  let lista = [];
+  try { const parsed = JSON.parse(json || '[]'); if (Array.isArray(parsed)) lista = parsed; } catch { lista = []; }
+  return lista.slice(0, 4).map((e) => `<span class="badge badge-muted">${esc(String(e))}</span>`).join(' ');
+}
+
+/** Progreso de checklist de tarea: hechos/total para mostrar en tarjetas. */
+export function progresoChecklist(json) {
+  let lista = [];
+  try { const parsed = JSON.parse(json || '[]'); if (Array.isArray(parsed)) lista = parsed; } catch { lista = []; }
+  const total = lista.length;
+  const hechos = lista.filter((it) => it?.hecho).length;
+  return { hechos, total, texto: total ? `${hechos}/${total}` : '' };
+}

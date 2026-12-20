@@ -21,6 +21,14 @@ const asNum = (v) => (v ? Number(v) : null);
 const tareas = defaultTareaService;
 const tareaRouter = createRouter();
 tareaRouter.get('/api/tareas/responsables', () => tareas.listResponsables());
+tareaRouter.post('/api/tareas/:id/timer/iniciar', async ({ params, body, user }) => {
+  const { defaultTiempoService } = await import('../services/tiempoService.js');
+  return defaultTiempoService.iniciarTimer(Number(params.id), body || {}, user);
+}, { status: 201 });
+tareaRouter.post('/api/tareas/:id/timer/detener', async ({ params, body, user }) => {
+  const { defaultTiempoService } = await import('../services/tiempoService.js');
+  return defaultTiempoService.detenerTimer(Number(params.id), body || {}, user);
+}, { status: 200 });
 mountCrud(tareaRouter, '/api/tareas', {
   list: (q, user) => tareas.listTareas({
     estado: q.get('estado') || '',
@@ -30,6 +38,7 @@ mountCrud(tareaRouter, '/api/tareas', {
     referencia_tipo: q.get('referencia_tipo') || '',
     referencia_id: q.get('referencia_id') || '',
     proyecto_id: q.get('proyecto_id') || '',
+    etiqueta: q.get('etiqueta') || '',
     hito_id: q.get('hito_id') || '',
     parent_tarea_id: q.get('parent_tarea_id') || '',
     mi_dia: q.get('mi_dia') === '1',
@@ -67,13 +76,17 @@ pryRouter.put('/api/proyectos/hitos/:id', ({ params, body, user }) => { orNotFou
 pryRouter.del('/api/proyectos/hitos/:id', ({ params }) => { orNotFound(proyectos.deleteHito(Number(params.id)), 'Hito no encontrado'); return { ok: true }; });
 pryRouter.get('/api/proyectos/:id/hitos', ({ params }) => proyectos.listHitos(Number(params.id)));
 pryRouter.post('/api/proyectos/:id/hitos', ({ params, body, user }) => ({ id: proyectos.createHito(Number(params.id), body, user) }));
+pryRouter.get('/api/proyectos/:id/miembros', ({ params }) => proyectos.listMiembros(Number(params.id)));
+pryRouter.post('/api/proyectos/:id/miembros', ({ params, body, user }) => ({ id: proyectos.agregarMiembro(Number(params.id), body || {}, user).id }), { status: 201 });
+pryRouter.del('/api/proyectos/miembros/:id', ({ params }) => { orNotFound(proyectos.removeMiembro(Number(params.id)) ? true : null, 'Miembro no encontrado'); return { ok: true }; });
 
 // Rentabilidad y facturación de horas
 pryRouter.get('/api/proyectos/:id/rentabilidad', ({ params }) => integracion.getRentabilidadYVinculos(Number(params.id)));
 pryRouter.post('/api/proyectos/:id/facturar-horas', ({ params, body, user }) => integracion.facturarHorasPendientes(Number(params.id), body, user));
 
 mountCrud(pryRouter, '/api/proyectos', {
-  list: (q) => proyectos.listProyectos({
+  list: (q, user) => proyectos.listProyectos({
+    mis_proyectos_usuario_id: q.get('mis') === '1' ? (user?.id || null) : null,
     estado: q.get('estado') || '',
     tipo: q.get('tipo') || '',
     responsable_id: asNum(q.get('responsable_id')),

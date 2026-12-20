@@ -1,6 +1,6 @@
 import { api, toast } from '../../../lib/api.js';
 import { ESTADOS_TAREA } from '../../../lib/stateMachine.js';
-import { esc, fmtNum, badgeForEstado, renderActionBtn } from '../../../lib/format.js';
+import { esc, fmtNum, badgeForEstado, renderActionBtn, etiquetasTareaChips, progresoChecklist } from '../../../lib/format.js';
 import { mountRowFieldSelect } from '../../../lib/autocomplete.js';
 import { mountRichEditor } from '../../../lib/engine/richEditorEngine.js';
 import {
@@ -97,6 +97,8 @@ export async function renderTareasView() {
     const isEdit = Boolean(tarea?.id);
     const hoy = new Date().toISOString().slice(0, 10);
     let descEditor = null;
+    const etiquetasValor = (() => { try { return (JSON.parse(tarea?.etiquetas_json || '[]') || []).join(', '); } catch { return ''; } })();
+    const checklistValor = (() => { try { return (JSON.parse(tarea?.checklist_json || '[]') || []).map((it) => it.hecho ? `[x] ${it.texto}` : `- ${it.texto}`).join('\n'); } catch { return ''; } })();
 
     createModal({
       title: isEdit ? 'Editar Tarea' : 'Nueva Tarea',
@@ -134,6 +136,14 @@ export async function renderTareasView() {
             <span>Fecha Vencimiento</span>
             <input type="date" name="fecha_vencimiento" value="${esc(tarea?.fecha_vencimiento || defaultDue)}" />
           </label>
+          <label>
+            <span>Etiquetas (separadas por coma)</span>
+            <input type="text" name="etiquetas" value="${esc(etiquetasValor)}" placeholder="urgente, cliente-x" />
+          </label>
+          <label>
+            <span>Checklist (una por línea, [x] hecho)</span>
+            <textarea name="checklist" rows="3" placeholder="[x] Primera cosa&#10;- Segunda cosa">${esc(checklistValor)}</textarea>
+          </label>
           <div class="full">
             <span class="field-title">Descripción</span>
             <div id="tarea-desc-editor"></div>
@@ -142,7 +152,7 @@ export async function renderTareasView() {
       `,
       footerHtml: `
         <div class="sx-dc0d28">
-          <div>${isEdit ? '<button type="button" id="btn-tarea-del" class="btn btn-danger">Eliminar</button>' : ''}</div>
+          <div>${isEdit ? '<button type="button" id="btn-tarea-del" class="btn btn-danger">Eliminar</button> <button type="button" class="btn" id="btn-tarea-timer-iniciar">Iniciar cronómetro</button> <button type="button" class="btn" id="btn-tarea-timer-detener">Detener y guardar</button>' : ''}</div>
           <div class="actions">
             <button type="button" class="btn" data-ve-cancel>Cancelar</button>
             <button type="submit" form="form-tarea-modal" class="btn btn-primary">${isEdit ? 'Guardar Cambios' : 'Crear Tarea'}</button>
@@ -157,6 +167,18 @@ export async function renderTareasView() {
         el.querySelector('[data-ve-cancel]')?.addEventListener('click', cleanup);
         el.querySelector('input[name="titulo"]')?.focus();
 
+        el.querySelector('#btn-tarea-timer-iniciar')?.addEventListener('click', async () => {
+          try { await api(`/api/tareas/${tarea.id}/timer/iniciar`, { method: 'POST', body: {} }); toast('Cronómetro iniciado'); }
+          catch (err) { toast(err.message, true); }
+        });
+        el.querySelector('#btn-tarea-timer-detener')?.addEventListener('click', async () => {
+          try {
+            const parte = await api(`/api/tareas/${tarea.id}/timer/detener`, { method: 'POST', body: { facturable: true } });
+            toast(`Cronómetro detenido: ${parte.minutos} minutos registrados`);
+            await fetchTareas();
+            renderBody();
+          } catch (err) { toast(err.message, true); }
+        });
         el.querySelector('#btn-tarea-del')?.addEventListener('click', async () => {
           if (!(await showConfirmModal(`¿Eliminar la tarea "${tarea.titulo}"?`))) return;
           await api(`/api/tareas/${tarea.id}`, { method: 'DELETE' });
@@ -177,6 +199,8 @@ export async function renderTareasView() {
             fecha_inicio: fd.get('fecha_inicio') || '',
             fecha_vencimiento: fd.get('fecha_vencimiento') || '',
             descripcion: descEditor ? descEditor.getHtml() : '',
+            etiquetas: String(fd.get('etiquetas') || '').split(',').map((e) => e.trim()).filter(Boolean),
+            checklist: String(fd.get('checklist') || '').split('\n').map((l) => l.trim()).filter(Boolean).map((l) => ({ texto: l.replace(/^\[[xX]\]\s*/, '').replace(/^-\s*/, ''), hecho: /^\[[xX]\]/.test(l) })),
           };
           try {
             if (isEdit) {
@@ -269,6 +293,8 @@ export async function renderTareasView() {
           ${t.fecha_vencimiento ? `<span class="${isOverdue(t) ? 'is-overdue-text' : 'muted'} sx-3bc422">${esc(t.fecha_vencimiento)}</span>` : ''}
         </div>
         <div class="sx-43ec83 link-primary">${esc(t.titulo)}</div>
+        ${etiquetasTareaChips(t.etiquetas_json)}
+        ${progresoChecklist(t.checklist_json).total ? `<div class="muted text-sm">Checklist ${progresoChecklist(t.checklist_json).texto}</div>` : ''}
         <div class="muted sx-80442b"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true" class="sx-9d078c"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>${esc(t.responsable_nombre || 'Sin asignar')}</div>
       `,
       onMove: async (id, nextEstado, row) => {

@@ -51,6 +51,11 @@ export const PROYECTOS_MODELS = {
       proyecto_id: { type: 'INTEGER', notNull: true, required: true, references: 'proyectos(id)', onDelete: 'CASCADE' },
       nombre: { type: 'TEXT', notNull: true, required: true, label: 'Nombre' },
       descripcion: { type: 'TEXT', default: '' },
+      tipo: {
+        type: 'TEXT', notNull: true, default: 'hito',
+        enum: ['hito', 'sprint'],
+      },
+      fecha_inicio: { type: 'TEXT', default: '' },
       fecha_objetivo: { type: 'TEXT', default: '' },
       estado: { type: 'TEXT', notNull: true, default: 'Pendiente', enum: ['Pendiente', 'Completado'] },
       orden: { type: 'INTEGER', notNull: true, default: 0 },
@@ -92,6 +97,8 @@ export const PROYECTOS_MODELS = {
       parent_tarea_id: { type: 'INTEGER', references: 'tareas(id)', onDelete: 'SET NULL' },
       bloqueada_por_id: { type: 'INTEGER', references: 'tareas(id)', onDelete: 'SET NULL' },
       horas_estimadas: { type: 'REAL', notNull: true, default: 0 },
+      etiquetas_json: { type: 'TEXT', notNull: true, default: '[]', trim: false },
+      checklist_json: { type: 'TEXT', notNull: true, default: '[]', trim: false },
       horas_reales: { type: 'REAL', notNull: true, default: 0 },
     },
     indexes: [
@@ -114,6 +121,9 @@ export const PROYECTOS_MODELS = {
       facturable: { type: 'INTEGER', notNull: true, default: 0 },
       descripcion: { type: 'TEXT', default: '' },
       venta_id: { type: 'INTEGER', references: 'ventas(id)', onDelete: 'SET NULL' },
+      en_curso: { type: 'INTEGER', notNull: true, default: 0, boolean: true },
+      inicio_en: { type: 'TEXT', default: '' },
+      fin_en: { type: 'TEXT', default: '' },
     },
     indexes: [
       { name: 'idx_tiempos_tarea', columns: ['tarea_id'] },
@@ -361,6 +371,26 @@ export const PROYECTOS_MODELS = {
     indexes: [
       { name: 'idx_contratos_estado', columns: ['empresa_id', 'estado', 'fecha_fin'] },
       { name: 'idx_contratos_carpeta', columns: ['carpeta_id'] },
+    ],
+  },
+
+  proyecto_miembros: {
+    table: 'proyecto_miembros',
+    audit: true,
+    defaultOrder: 'id ASC',
+    fields: {
+      empresa_id: { type: 'INTEGER', notNull: true, default: 1, references: 'empresas(id)', onDelete: 'RESTRICT' },
+      proyecto_id: { type: 'INTEGER', notNull: true, required: true, references: 'proyectos(id)', onDelete: 'CASCADE' },
+      usuario_id: { type: 'INTEGER', notNull: true, required: true, references: 'usuarios(id)', onDelete: 'CASCADE' },
+      rol: {
+        type: 'TEXT', notNull: true, default: 'colaborador',
+        enum: ['responsable', 'colaborador', 'observador'],
+      },
+      creado_en: { type: 'TEXT', default: '' },
+    },
+    constraints: ['UNIQUE(empresa_id, proyecto_id, usuario_id)'],
+    indexes: [
+      { name: 'idx_proyecto_miembros_usuario', columns: ['empresa_id', 'usuario_id'] },
     ],
   },
 };

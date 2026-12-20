@@ -1,6 +1,6 @@
 import { api, toast } from '../../../lib/api.js';
 import { ESTADOS_PROYECTO, ESTADOS_HITO, ESTADOS_TAREA, ESTADOS_DOCUMENTO_PROYECTO } from '../../../lib/ssotConstants.js';
-import { cargarConFallback, esc, fmtDate, fmtMoney, fmtNum, renderActionBtn, sanitizeRichHtml } from '../../../lib/format.js';
+import { cargarConFallback, esc, estadoBadge, fmtDate, fmtMoney, fmtNum, renderActionBtn, sanitizeRichHtml, etiquetasTareaChips, progresoChecklist } from '../../../lib/format.js';
 import { mountRichEditor } from '../../../lib/engine/richEditorEngine.js';
 import { openPdfFromGetEndpoint } from '../../../lib/printClient.js';
 import { navigate } from '../../../router.js';
@@ -71,6 +71,17 @@ export async function renderProyectoDetalleView(proyectoId) {
               <input type="text" name="nombre" required value="${esc(hito?.nombre || '')}" placeholder="Ej: Entrega Fase 1" />
             </label>
             <label>
+              <span>Tipo</span>
+              <select name="tipo">
+                <option value="hito" ${(hito?.tipo || 'hito') === 'hito' ? 'selected' : ''}>Hito</option>
+                <option value="sprint" ${hito?.tipo === 'sprint' ? 'selected' : ''}>Sprint</option>
+              </select>
+            </label>
+            <label>
+              <span>Fecha Inicio</span>
+              <input type="date" name="fecha_inicio" value="${esc(hito?.fecha_inicio || '')}" />
+            </label>
+            <label>
               <span>Fecha Objetivo</span>
               <input type="date" name="fecha_objetivo" value="${esc(hito?.fecha_objetivo || '')}" />
             </label>
@@ -98,6 +109,8 @@ export async function renderProyectoDetalleView(proyectoId) {
             const fd = new FormData(e.target);
             const payload = {
               nombre: fd.get('nombre'),
+            tipo: fd.get('tipo') || 'hito',
+            fecha_inicio: fd.get('fecha_inicio') || '',
               fecha_objetivo: fd.get('fecha_objetivo') || '',
               orden: Number(fd.get('orden') || 0),
               descripcion: fd.get('descripcion') || '',
@@ -117,6 +130,8 @@ export async function renderProyectoDetalleView(proyectoId) {
     };
 
     const openTareaModal = (tarea = null, defaultEstado = ESTADOS_TAREA.PENDIENTE) => {
+      const etiquetasValor = (() => { try { return (JSON.parse(tarea?.etiquetas_json || '[]') || []).join(', '); } catch { return ''; } })();
+      const checklistValor = (() => { try { return (JSON.parse(tarea?.checklist_json || '[]') || []).map((it) => it.hecho ? `[x] ${it.texto}` : `- ${it.texto}`).join('\n'); } catch { return ''; } })();
       const isEdit = Boolean(tarea?.id);
       const hoy = new Date().toISOString().slice(0, 10);
       const otrasTareas = tareas.filter(t => !isEdit || t.id !== tarea.id);
@@ -183,6 +198,14 @@ export async function renderProyectoDetalleView(proyectoId) {
               <span>Horas Estimadas</span>
               <input type="number" step="0.5" min="0" name="horas_estimadas" value="${esc(tarea?.horas_estimadas ?? 0)}" />
             </label>
+            <label>
+              <span>Etiquetas (separadas por coma)</span>
+              <input type="text" name="etiquetas" value="${esc(etiquetasValor)}" placeholder="urgente, cliente-x" />
+            </label>
+            <label>
+              <span>Checklist (una por línea, [x] hecho)</span>
+              <textarea name="checklist" rows="3" placeholder="[x] Primera cosa&#10;- Segunda cosa">${esc(checklistValor)}</textarea>
+            </label>
             <div class="full">
               <span class="field-title">Descripción</span>
               <div id="pry-tarea-desc"></div>
@@ -191,7 +214,7 @@ export async function renderProyectoDetalleView(proyectoId) {
         `,
         footerHtml: `
           <div class="sx-dc0d28">
-            <div>${isEdit ? '<button type="button" id="btn-pry-tarea-del" class="btn btn-danger">Eliminar</button>' : ''}</div>
+            <div>${isEdit ? '<button type="button" id="btn-pry-tarea-del" class="btn btn-danger">Eliminar</button> <button type="button" class="btn" id="btn-pry-timer-iniciar">Iniciar cronómetro</button> <button type="button" class="btn" id="btn-pry-timer-detener">Detener y guardar</button>' : ''}</div>
             <div class="actions">
               <button type="button" class="btn" data-ve-cancel>Cancelar</button>
               <button type="submit" form="form-pry-tarea" class="btn btn-primary">${isEdit ? 'Guardar' : 'Crear Tarea'}</button>
@@ -203,6 +226,17 @@ export async function renderProyectoDetalleView(proyectoId) {
           el.querySelector('[data-ve-cancel]')?.addEventListener('click', cleanup);
           el.querySelector('input[name="titulo"]')?.focus();
 
+          el.querySelector('#btn-pry-timer-iniciar')?.addEventListener('click', async () => {
+            try { await api(`/api/tareas/${tarea.id}/timer/iniciar`, { method: 'POST', body: {} }); toast('Cronómetro iniciado'); }
+            catch (err) { toast(err.message, true); }
+          });
+          el.querySelector('#btn-pry-timer-detener')?.addEventListener('click', async () => {
+            try {
+              const parte = await api(`/api/tareas/${tarea.id}/timer/detener`, { method: 'POST', body: { facturable: true } });
+              toast(`Cronómetro detenido: ${parte.minutos} minutos registrados`);
+              await draw();
+            } catch (err) { toast(err.message, true); }
+          });
           el.querySelector('#btn-pry-tarea-del')?.addEventListener('click', async () => {
             if (!(await showConfirmModal(`¿Eliminar "${tarea.titulo}"?`))) return;
             await api(`/api/tareas/${tarea.id}`, { method: 'DELETE' });
@@ -226,6 +260,8 @@ export async function renderProyectoDetalleView(proyectoId) {
               fecha_inicio: fd.get('fecha_inicio') || '',
               fecha_vencimiento: fd.get('fecha_vencimiento') || '',
               horas_estimadas: Number(fd.get('horas_estimadas') || 0),
+              etiquetas: String(fd.get('etiquetas') || '').split(',').map((e) => e.trim()).filter(Boolean),
+              checklist: String(fd.get('checklist') || '').split('\n').map((l) => l.trim()).filter(Boolean).map((l) => ({ texto: l.replace(/^\[[xX]\]\s*/, '').replace(/^-\s*/, ''), hecho: /^\[[xX]\]/.test(l) })),
               descripcion: descEditor ? descEditor.getHtml() : '',
             };
             try {
@@ -363,9 +399,16 @@ export async function renderProyectoDetalleView(proyectoId) {
               </div>
               ${pry.descripcion ? `<div class="card-body"><div class="muted">${sanitizeRichHtml(pry.descripcion)}</div></div>` : ''}
             </div>
+            <div class="card mb-md">
+              <div class="card-header">
+                <div><h2>Miembros del proyecto</h2><span class="muted text-sm">Equipo con roles: responsable, colaborador u observador.</span></div>
+                <button type="button" class="btn btn-sm btn-primary" id="btn-pry-nuevo-miembro">+ Agregar miembro</button>
+              </div>
+              <div id="pry-miembros-table"></div>
+            </div>
             <div class="card">
               <div class="card-header">
-                <h2>Hitos</h2>
+                <h2>Hitos y sprints</h2>
                 <button type="button" class="btn btn-sm btn-primary" id="btn-nuevo-hito">+ Nuevo Hito</button>
               </div>
               <div id="pry-hitos-table"></div>
@@ -373,12 +416,40 @@ export async function renderProyectoDetalleView(proyectoId) {
           `,
           onMount: (panel) => {
             panel.querySelector('#btn-nuevo-hito')?.addEventListener('click', () => openHitoModal());
+            const dibujarMiembros = async () => {
+              const miembros = await api(`/api/proyectos/${id}/miembros`).catch(() => []);
+              renderDataTable(panel.querySelector('#pry-miembros-table'), {
+                rows: miembros || [],
+                emptyText: 'Sin miembros cargados además del responsable.',
+                columns: [
+                  { label: 'Usuario', render: (m) => esc(m.usuario_nombre || `Usuario #${m.usuario_id}`) },
+                  { label: 'Rol', render: (m) => estadoBadge(m.rol) },
+                ],
+              });
+            };
+            dibujarMiembros();
+            panel.querySelector('#btn-pry-nuevo-miembro')?.addEventListener('click', async () => {
+              const vals = await showFormModal({
+                title: 'Agregar miembro al proyecto',
+                submitLabel: 'Agregar',
+                fields: [
+                  { name: 'usuario_id', label: 'Usuario *', type: 'select', required: true, value: '', options: [{ value: '', label: 'Elegí un usuario…' }, ...(responsables || []).map((u) => ({ value: String(u.id), label: u.nombre || u.username }))] },
+                  { name: 'rol', label: 'Rol', type: 'select', value: 'colaborador', options: [{ value: 'responsable', label: 'Responsable' }, { value: 'colaborador', label: 'Colaborador' }, { value: 'observador', label: 'Observador' }] },
+                ],
+              });
+              if (!vals) return;
+              try {
+                await api(`/api/proyectos/${id}/miembros`, { method: 'POST', body: { usuario_id: Number(vals.usuario_id), rol: vals.rol } });
+                toast('Miembro agregado');
+                await dibujarMiembros();
+              } catch (err) { toast(err.message, true); }
+            });
             renderDataTable(panel.querySelector('#pry-hitos-table'), {
               tableKey: `pry_hitos_${id}`,
               emptyText: 'Sin hitos cargados todavía.',
               rows: hitos,
               columns: [
-                { key: 'nombre', label: 'Hito', render: (h) => `<strong>${esc(h.nombre)}</strong>` },
+                { key: 'nombre', label: 'Hito', render: (h) => `<strong>${esc(h.nombre)}</strong>${h.tipo === 'sprint' ? ' <span class="badge badge-info">Sprint</span>' : ''}` },
                 { key: 'fecha_objetivo', label: 'Fecha Objetivo', render: (h) => (h.fecha_objetivo ? fmtDate(h.fecha_objetivo) : '-') },
                 { key: 'avance_pct', label: 'Avance', align: 'right', render: (h) => `${h.tareas_completadas}/${h.tareas_total} (${h.avance_pct}%)` },
                 {
@@ -448,6 +519,8 @@ export async function renderProyectoDetalleView(proyectoId) {
                   ${t.horas_estimadas || t.horas_reales ? `<span>${fmtNum(t.horas_reales || 0, 1)}/${fmtNum(t.horas_estimadas || 0, 1)}h</span>` : ''}
                 </div>
                 ${t.hito_nombre ? `<div class="muted">${esc(t.hito_nombre)}</div>` : ''}
+                ${etiquetasTareaChips(t.etiquetas_json)}
+                ${progresoChecklist(t.checklist_json).total ? `<div class="muted text-sm">Checklist ${progresoChecklist(t.checklist_json).texto}</div>` : ''}
               `,
               onCardClick: (t) => openTareaModal(t),
               onMove: async (itemId, newEstado) => {

@@ -36,6 +36,7 @@ export class ProyectoService {
     this.hitoRepo = deps.hitoRepo || new BaseRepository({ model: MODELS.proyecto_hitos });
     this.tareaRepo = deps.tareaRepo || new BaseRepository({ model: MODELS.tareas });
     this.tiempoRepo = deps.tiempoRepo || new BaseRepository({ model: MODELS.tarea_tiempos });
+    this.miembroRepo = deps.miembroRepo || new BaseRepository({ model: MODELS.proyecto_miembros });
     this.cctService = deps.cctService || defaultCctService;
   }
 
@@ -134,7 +135,7 @@ export class ProyectoService {
     };
   }
 
-  listProyectos({ estado, tipo, responsable_id, q, pagination = null, customFields = null } = {}) {
+  listProyectos({ estado, tipo, responsable_id, q, pagination = null, customFields = null, mis_proyectos_usuario_id = null } = {}) {
     const qb = this.proyectoRepo.query('p')
       .select(
         'p.*',
@@ -153,6 +154,11 @@ export class ProyectoService {
     if (tipo) qb.where('p.tipo', tipo);
     if (responsable_id) qb.where('p.responsable_id', Number(responsable_id));
     let rows = qb.all();
+    if (mis_proyectos_usuario_id) {
+      const uid = Number(mis_proyectos_usuario_id);
+      const propios = new Set(this.miembroRepo.query().where('usuario_id', uid).all().map((m) => Number(m.proyecto_id)));
+      rows = rows.filter((r) => Number(r.responsable_id) === uid || propios.has(Number(r.id)));
+    }
     if (q && String(q).trim()) {
       const term = String(q).trim().toLowerCase();
       rows = rows.filter((r) => `${r.codigo} ${r.nombre} ${r.contacto_nombre} ${r.convenio_cct_nombre} ${r.categoria_cct_nombre}`.toLowerCase().includes(term));
@@ -297,6 +303,8 @@ export class ProyectoService {
         proyecto_id: Number(proyectoId),
         nombre,
         descripcion: String(b.descripcion || ''),
+        tipo: ['hito', 'sprint'].includes(b.tipo) ? b.tipo : 'hito',
+        fecha_inicio: cut10(b.fecha_inicio),
         fecha_objetivo: cut10(b.fecha_objetivo),
         estado: ESTADOS_HITO.PENDIENTE,
         orden: Number(b.orden) || this.hitoRepo.query().where('proyecto_id', Number(proyectoId)).count() + 1,
@@ -313,11 +321,44 @@ export class ProyectoService {
     this.hitoRepo.update(ex.id, {
       nombre: b.nombre !== undefined ? (String(b.nombre).trim() || ex.nombre) : ex.nombre,
       descripcion: b.descripcion !== undefined ? String(b.descripcion || '') : ex.descripcion,
+      tipo: b.tipo !== undefined && ['hito', 'sprint'].includes(b.tipo) ? b.tipo : ex.tipo,
+      fecha_inicio: b.fecha_inicio !== undefined ? cut10(b.fecha_inicio) : ex.fecha_inicio,
       fecha_objetivo: b.fecha_objetivo !== undefined ? cut10(b.fecha_objetivo) : ex.fecha_objetivo,
       estado,
       orden: b.orden !== undefined ? (Number(b.orden) || 0) : ex.orden,
     }, user);
     return true;
+  }
+
+  // ── Miembros del proyecto (equipo con roles) ──────────────────────────────
+
+  listMiembros(proyectoId) {
+    return this.miembroRepo.query('m')
+      .select('m.*', "COALESCE(u.nombre, u.username, '') as usuario_nombre")
+      .leftJoin('usuarios', 'u', 'u.id', 'm.usuario_id')
+      .where('m.proyecto_id', Number(proyectoId))
+      .orderBy('m.id', 'ASC')
+      .all();
+  }
+
+  agregarMiembro(proyectoId, b = {}, user = null) {
+    if (!this.proyectoRepo.findById(Number(proyectoId))) throw badRequest('El proyecto indicado no existe.', 404);
+    const usuarioId = Number(b.usuario_id || 0);
+    if (!usuarioId) throw badRequest('Debe seleccionar un usuario.');
+    const rol = ['responsable', 'colaborador', 'observador'].includes(b.rol) ? b.rol : 'colaborador';
+    const existente = this.miembroRepo.query().where('proyecto_id', Number(proyectoId)).where('usuario_id', usuarioId).get();
+    if (existente) {
+      this.miembroRepo.update(existente.id, { rol }, user);
+      return this.miembroRepo.findById(existente.id);
+    }
+    const id = this.miembroRepo.create({
+      proyecto_id: Number(proyectoId), usuario_id: usuarioId, rol, creado_en: new Date().toISOString(),
+    }, user);
+    return this.miembroRepo.findById(id);
+  }
+
+  removeMiembro(id) {
+    return this.miembroRepo.delete(Number(id));
   }
 
   deleteHito(id) {

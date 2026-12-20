@@ -57,6 +57,53 @@ export class TiempoService {
     });
   }
 
+  /** Inicia el cronómetro de una tarea (una sola corrida en curso por usuario). */
+  iniciarTimer(tareaId, { usuario_id = null, descripcion = '' } = {}, user = null) {
+    const tarea = this.tareaService.tareaRepo.findById(Number(tareaId));
+    if (!tarea) throw badRequest('La tarea indicada no existe.', 404);
+    const uid = usuario_id ? Number(usuario_id) : (user?.id || null);
+    const yaEnCurso = this.tiempoRepo.query().where('tarea_id', tarea.id).where('en_curso', 1)
+      .all().find((t) => !uid || Number(t.usuario_id || 0) === Number(uid));
+    if (yaEnCurso) return yaEnCurso;
+    const ahora = new Date();
+    const id = this.tiempoRepo.create({
+      tarea_id: tarea.id,
+      proyecto_id: tarea.proyecto_id || null,
+      usuario_id: uid,
+      fecha: ahora.toISOString().slice(0, 10),
+      minutos: 0,
+      facturable: 0,
+      descripcion: String(descripcion || '').trim(),
+      en_curso: 1,
+      inicio_en: ahora.toISOString(),
+      fin_en: '',
+    }, user);
+    return this.tiempoRepo.findById(id);
+  }
+
+  /** Detiene el cronómetro y cierra el parte con los minutos transcurridos. */
+  detenerTimer(tareaId, { usuario_id = null, facturable = false } = {}, user = null) {
+    const tarea = this.tareaService.tareaRepo.findById(Number(tareaId));
+    if (!tarea) throw badRequest('La tarea indicada no existe.', 404);
+    const uid = usuario_id ? Number(usuario_id) : (user?.id || null);
+    const enCurso = this.tiempoRepo.query().where('tarea_id', tarea.id).where('en_curso', 1)
+      .all().find((t) => !uid || Number(t.usuario_id || 0) === Number(uid));
+    if (!enCurso) throw badRequest('No hay un cronómetro en curso para esta tarea.');
+    const fin = new Date();
+    const inicioMs = new Date(enCurso.inicio_en || enCurso.created_at || fin.toISOString()).getTime();
+    const minutos = Math.max(1, Math.round((fin.getTime() - inicioMs) / 60000));
+    return this.tiempoRepo.transaction(() => {
+      this.tiempoRepo.update(enCurso.id, {
+        minutos,
+        en_curso: 0,
+        fin_en: fin.toISOString(),
+        facturable: facturable ? 1 : 0,
+      }, user);
+      this.tareaService.recalcHorasReales(tarea.id);
+      return this.tiempoRepo.findById(enCurso.id);
+    });
+  }
+
   deleteTiempo(id) {
     return this.tiempoRepo.transaction(() => {
       const ex = this.tiempoRepo.findById(Number(id));

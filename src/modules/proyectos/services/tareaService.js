@@ -40,6 +40,36 @@ const TAREA_SELECT = [
  * Tareas (contextuales y de proyecto): subtareas, dependencias, horas y filtros de productividad.
  * Servicio stateless: solo guarda repositorios inyectados.
  */
+export function normalizarEtiquetas(valor) {
+  let lista = [];
+  if (Array.isArray(valor)) lista = valor;
+  else if (typeof valor === 'string') {
+    try { const parsed = JSON.parse(valor); if (Array.isArray(parsed)) lista = parsed; } catch { lista = valor.split(','); }
+  }
+  const limpias = lista.map((e) => String(e || '').trim().slice(0, 24)).filter(Boolean);
+  return [...new Set(limpias)].slice(0, 8);
+}
+
+export function parseEtiquetas(json) {
+  return normalizarEtiquetas(json);
+}
+
+export function normalizarChecklist(valor) {
+  let lista = [];
+  if (Array.isArray(valor)) lista = valor;
+  else if (typeof valor === 'string') {
+    try { const parsed = JSON.parse(valor); if (Array.isArray(parsed)) lista = parsed; } catch { lista = []; }
+  }
+  return lista.slice(0, 30).map((it) => ({
+    texto: String(it?.texto || '').trim().slice(0, 140),
+    hecho: Boolean(it?.hecho),
+  })).filter((it) => it.texto);
+}
+
+export function parseChecklist(json) {
+  return normalizarChecklist(json);
+}
+
 export class TareaService {
   constructor(deps = {}) {
     this.tareaRepo = deps.tareaRepo || new BaseRepository({ model: MODELS.tareas });
@@ -66,7 +96,7 @@ export class TareaService {
    */
   listTareas({
     estado, responsable_id, vencimiento, q, referencia_tipo, referencia_id,
-    proyecto_id, hito_id, parent_tarea_id, mi_dia, usuario_id,
+    proyecto_id, hito_id, parent_tarea_id, mi_dia, usuario_id, etiqueta,
   } = {}) {
     const qb = this._baseQuery().orderBy('t.orden', 'ASC').orderBy('t.id', 'DESC');
 
@@ -95,6 +125,10 @@ export class TareaService {
     else if (vencimiento === 'semana') rows = rows.filter((r) => r.fecha_vencimiento && r.fecha_vencimiento >= hoy && r.fecha_vencimiento <= finSemana);
     else if (vencimiento === 'sin_fecha') rows = rows.filter((r) => !r.fecha_vencimiento);
 
+    if (etiqueta && String(etiqueta).trim()) {
+      const buscada = String(etiqueta).trim().toLowerCase();
+      rows = rows.filter((r) => parseEtiquetas(r.etiquetas_json).some((e) => e.toLowerCase() === buscada));
+    }
     if (q && String(q).trim()) {
       const term = String(q).trim().toLowerCase();
       rows = rows.filter((r) => String(r.titulo || '').toLowerCase().includes(term)
@@ -181,6 +215,8 @@ export class TareaService {
       parent_tarea_id: toId(b.parent_tarea_id),
       bloqueada_por_id: toId(b.bloqueada_por_id),
       horas_estimadas: toHours(b.horas_estimadas),
+      etiquetas_json: JSON.stringify(normalizarEtiquetas(b.etiquetas)),
+      checklist_json: JSON.stringify(normalizarChecklist(b.checklist)),
     };
     this.tareaRepo.validate(payload);
     this._checkProyecto(payload.proyecto_id);
@@ -219,6 +255,8 @@ export class TareaService {
       parent_tarea_id: pick('parent_tarea_id', toId(b.parent_tarea_id)),
       bloqueada_por_id: pick('bloqueada_por_id', toId(b.bloqueada_por_id)),
       horas_estimadas: pick('horas_estimadas', toHours(b.horas_estimadas)),
+      etiquetas_json: b.etiquetas !== undefined ? JSON.stringify(normalizarEtiquetas(b.etiquetas)) : (ex.etiquetas_json || '[]'),
+      checklist_json: b.checklist !== undefined ? JSON.stringify(normalizarChecklist(b.checklist)) : (ex.checklist_json || '[]'),
     };
     this.tareaRepo.validate(payload, { partial: true });
     this._checkProyecto(payload.proyecto_id);
