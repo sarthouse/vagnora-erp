@@ -3,6 +3,22 @@
 > Una línea por ítem: qué se entregó y dónde verificarlo (código/tests/commits). El detalle de diseño original queda en el historial git del roadmap.
 > **Convención:** al cerrar un ítem del roadmap se agrega su línea acá y el ítem deja de existir en el roadmap (sin punteros). Las referencias §N de este changelog usan la numeración vigente al momento del cierre (renumerado el 2026-12-12).
 
+## 2026-12-20 — Despacho compartido, CRM conversacional, Slack y WhatsApp entrante
+
+### Base y despacho
+- · **§4.1 Worker de despacho compartido (`dispatchWorkerService`):** cola única extensible (`mail` con tope de 5 intentos, `crm_outbox`, `telegram_polling`, `notificaciones_salientes`) con `runWithDatabase`, guard anti-solape y `getStatus()` en memoria (`3fb8ce7`).
+
+### CRM
+- · **§8 Fase 1 — Saneamiento CRM:** credenciales cifradas con `cryptoVault` y máscara al leer, canal email unificado con `base-correo`, Mailchimp retirado como suscripción silenciosa, WhatsApp sin configurar en estado `Uncertain` con link `wa.me`, y lista de espera marcada solo al aceptar (`19d7169`).
+- · **CRM — Conversaciones, Bandeja sin responder y FRT:** tablas aditivas `crm_conversaciones` y `crm_mensajes` con dedupe, atribución `utm_*`/`ctwa_clid` y `primera_respuesta_at` en oportunidades, timeouts `AbortSignal.timeout(10000)` en adapters y fix de canales `llamada`/`reunion` (`7b202eb`); polling `getUpdates` de Telegram en el worker (`1e958d0`); Bandeja `/crm/bandeja` y métricas/gráfico de primera respuesta (FRT) en Analíticas (`c8dcfdd`).
+- · **WhatsApp/Meta webhook público opt-in (§8 Fase 3 / §9b.2):** `GET/POST /api/webhooks/meta/whatsapp` con `hub.challenge`, verificación `X-Hub-Signature-256` sobre raw body con `api_secret_enc`, sin creación silenciosa de contactos y atribución Click-to-WhatsApp (`referral`/`ctwa_clid`) sin pisar valores previos (`0c24bef`).
+
+### Integraciones
+- · **§16 Fase 1 — Notificaciones a Slack (backend y worker):** `slack_webhooks` cifrados con `cryptoVault`, `slack_reglas` con `umbral_monto` y `plantilla` editable con variables `{{...}}`, cola `notificaciones_salientes` en `dispatchWorkerService`, listeners en `domainEvents.js` y API CRUD `/api/slack/*` (`b722946`).
+
+### UI
+- · **UI — Modo dark, tokens semánticos y auditores:** migración completa de CSS a tokens (0 hex y 0 `rgb/rgba` fuera de `tokens.css`), `docs/ui-tokens.md`, `npm run ui:audit` y `npm run ui:screens` (`1a5e57f`).
+
 ## 2026-12-18 — POS: aspecto visual y uso con teclado
 
 ### POS

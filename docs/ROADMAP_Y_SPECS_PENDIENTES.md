@@ -9,23 +9,24 @@
 
 | Orden | Ítem | Tamaño | Depende de |
 |---|---|---:|---|
-| 1 | §8 Fase 1 (saneamiento CRM: credenciales cifradas, WhatsApp sin configurar no figura aceptado) | S | — |
-| 2 | Worker de despacho compartido (§4.1: correo, outbox de §8/§9 y webhooks) | M | Patrón del worker de `export_jobs` |
-| 3 | §11 Fase 1 (LSD consolidado, archivo bancario, F.931 exportable) | M | — |
-| 4 | §5 Fase 1 (pedidos desde Mi portal y Mis remitos) | M | — (su Fase 2 comparte el método nuevo de presupuestos con §8 Fase 2) |
-| 5 | §13 Fase 1 (buscador global desde la paleta, sin backend nuevo) | S | — |
-| 6 | §7a (accesos de usuarios) | S | —; entra en cualquier hueco |
-| 7 | §14 (reglas de mostrador del POS) y la parametrización barata de §12 | S/M | — |
-| 8 | §8 Fases 2 a 4 (pipeline serio, captura y conversación, campañas) | L | Fase 1 propia; el email entrante depende de §4.6 |
-| 9 | §10 (mensajería interna anclada a entidades) | M | `notas_internas` actual |
-| 10 | §4.2 a §4.5 (expansiones de correo) y §6 (licencias de salud y ART) | M/L | Worker compartido para los avisos de §6 |
-| 11 | §9 (mensajería externa oficial) | L | §8 Fase 1 y worker compartido |
-| 12 | §12 (rutas de stock y parametrización profunda) | XL | Tres decisiones pendientes antes de la Fase 1; partirla y adelantar la parametrización barata |
-| 13 | §15 (operación: backups, restauración y monitoreo) | M | Worker compartido para el monitoreo |
-| 14 | §16 (notificaciones a Slack) | M | Worker compartido (§4.1) |
-| — | §4.6 (bandeja de entrada) | L | Solo si se pide |
+| 1 | §11 Fase 1 (LSD consolidado, archivo bancario, F.931 exportable) | M | — |
+| 2 | §5 Fase 1 (pedidos desde Mi portal y Mis remitos) | M | — (su Fase 2 comparte el método nuevo de presupuestos con §8 Fase 2) |
+| 3 | §13 Fase 1 (buscador global desde la paleta, sin backend nuevo) | S | — |
+| 4 | §7a (accesos de usuarios) | S | —; entra en cualquier hueco |
+| 5 | §14 (reglas de mostrador del POS) y la parametrización barata de §12 | S/M | — |
+| 6 | §8 Fases 2 a 4 (pipeline serio, campañas; de la Fase 3 quedan leads, Instagram y MeLi/Woo) | L | Fase 1 propia ya completada; el email entrante depende de la bandeja de correo de §4 |
+| 7 | §10 (mensajería interna anclada a entidades) | M | `notas_internas` actual |
+| 8 | §4.2 a §4.5 (expansiones de correo) y §6 (licencias de salud y ART) | M/L | — (worker compartido ya implementado) |
+| 9 | §9 (mensajería externa oficial; WhatsApp opt-in ya implementado) | L | — (worker compartido y §8 Fase 1 ya implementados) |
+| 10 | §12 (rutas de stock y parametrización profunda) | XL | Tres decisiones pendientes antes de la Fase 1; partirla y adelantar la parametrización barata |
+| 11 | §15 (operación: backups, restauración y monitoreo) | M | — (worker compartido ya implementado) |
+| 12 | §16 Fase 2 (Bot de Slack) y pantalla de configuración de Slack (opcional) | M | Fase 1 de §16 ya implementada (backend y worker) |
+
+| — | §4 Bandeja de entrada (recepción de correo) | L | Solo si se pide |
 | — | §2 (homologación real) y §3 (reclutamiento) | — | §2 depende del certificado del operador; §3 es decisión de producto |
 | — | §17 (separación frontend/backend) | — | Decisión posterior de diseño; no bloquea nada del roadmap |
+
+> Completados y retirados de esta tabla: §8 Fase 1, el worker compartido (§4.1) y §16 Fase 1 — detalle en [COMPLETADOS.md](COMPLETADOS.md). De §16 solo queda opcional la pantalla de configuración de Slack y la Fase 2 (Bot).
 
 > Los tamaños S/M/L/XL son estimaciones gruesas de planificación, no compromisos.
 
@@ -62,12 +63,13 @@ El correo ya existe como dominio propio de la capa base (**no** como app desacti
 
 Expansiones posibles, por prioridad:
 
-1. **Worker de despacho compartido (infraestructura única):** un solo worker interno, definido acá y reutilizado por todo el sistema, que procese al arrancar y periódicamente las colas salientes pendientes —`mail_envios` vencidos con tope de intentos antes del fallido definitivo y aviso, el outbox del CRM (§8) y las entregas de mensajería externa (§9)— con `runWithDatabase` por base, como el worker de `export_jobs`. Una sola implementación y un solo monitoreo (§15); no se construye un worker por dominio. Hoy el reintento de correo y el despacho del outbox del CRM son manuales desde la pantalla.
-2. **Envíos automáticos por evento:** binding plantilla↔evento de dominio (venta confirmada al cliente, etapa terminada al taller, vencimientos AFIP/de stock) con opt-in por plantilla y variables del evento; el registro de envío es el mismo y auditable.
-3. **Campañas a segmentos:** envío a una lista de contactos (clientes/proveedores/talleres por categoría/tipo) con variables por destinatario, un registro por persona, respeto a `acepta_marketing` y progreso visible; sin tracking de aperturas.
-4. **Adjuntos generados al vuelo:** PDF de venta/compra/orden adjunto sin persistirlo antes como adjunto (buffer directo al MIME), además de los archivos ya guardados en el servidor.
-5. **Firma y remitente por usuario:** firma personal del usuario logueado con prioridad sobre la predeterminada de la empresa, y remitente (`from`) elegible por envío cuando el SMTP lo permite.
-6. **Bandeja de entrada (recepción de correo) — solo si se pide, por fases:** hoy el dominio solo envía (SMTP propio sobre sockets TLS, credenciales cifradas con `cryptoVault`, HTML saliente sin sanitizar porque lo firma el usuario). Recibir suma protocolo, parseo MIME, carpetas y superficie de ataque nueva; se ataca en tres fases:
+> El worker de despacho compartido (§4.1) ya está implementado como infraestructura única (`dispatchWorkerService`): ver [COMPLETADOS.md](COMPLETADOS.md). Las colas procesadas por ese worker se agregan ahí sin construir un worker por dominio.
+
+1. **Envíos automáticos por evento:** binding plantilla↔evento de dominio (venta confirmada al cliente, etapa terminada al taller, vencimientos AFIP/de stock) con opt-in por plantilla y variables del evento; el registro de envío es el mismo y auditable.
+2. **Campañas a segmentos:** envío a una lista de contactos (clientes/proveedores/talleres por categoría/tipo) con variables por destinatario, un registro por persona, respeto a `acepta_marketing` y progreso visible; sin tracking de aperturas.
+3. **Adjuntos generados al vuelo:** PDF de venta/compra/orden adjunto sin persistirlo antes como adjunto (buffer directo al MIME), además de los archivos ya guardados en el servidor.
+4. **Firma y remitente por usuario:** firma personal del usuario logueado con prioridad sobre la predeterminada de la empresa, y remitente (`from`) elegible por envío cuando el SMTP lo permite.
+5. **Bandeja de entrada (recepción de correo) — solo si se pide, por fases:** hoy el dominio solo envía (SMTP propio sobre sockets TLS, credenciales cifradas con `cryptoVault`, HTML saliente sin sanitizar porque lo firma el usuario). Recibir suma protocolo, parseo MIME, carpetas y superficie de ataque nueva; se ataca en tres fases:
    - **Principio rector — bandeja integrada acotada, no un cliente de correo completo:** el ERP no reemplaza Outlook/Gmail como cliente diario de cada usuario (eso exige búsqueda global, reglas, múltiples cuentas por persona, notificaciones push y mantenimiento permanente, sin aportar al negocio). Lo que se construye es una bandeja mínima y contextual sobre el buzón que el cliente ya tiene, vía IMAP: listar/buscar/leer/responder lo sincronizado y, sobre todo, ver el correo en su contexto (timeline del contacto, oportunidad y legajo). El buzón del proveedor sigue siendo el dueño de carpetas, spam y cuota; el ERP es espejo de lectura con acciones acotadas.
    - **Fase A — Importación manual y webhook de proveedor:** parser `.eml` para adjuntar un correo puntual a un contacto/oportunidad, y webhook de inbound-parse (Brevo/SendGrid) con firma HMAC verificada y endpoint público opt-in. Cero credenciales de buzón guardadas en esta fase.
    - **Fase B — Sincronización IMAP de solo lectura:** cliente IMAP propio sin dependencias —mismo criterio que el SMTP actual— contra el buzón que el cliente ya tiene (Google/Microsoft/hosting), para que el filtrado antispam lo siga haciendo el proveedor. Seguridad: TLS obligatorio sin downgrade (`rejectUnauthorized`), credencial cifrada con `cryptoVault`, HTML entrante siempre por `sanitizeRichHtml`, adjuntos con tope de tamaño y tipos permitidos guardados como archivos del sistema (nunca ejecutados), deduplicación por `Message-ID` + UID por carpeta, y ventana de sincronización acotada (últimos N días) para no traer el buzón entero.
@@ -185,13 +187,6 @@ Hoy las novedades de horas se cargan a mano como `nomina_entradas_trabajo` por p
 
 Estado real contrastado contra el código: el CRM existe y funciona como pipeline de oportunidades (etapas Lead→Ganado/Perdido con máquina de estados, probabilidad por etapa, motivos de pérdida, conversión a presupuesto, bitácora de interacciones y timeline en la ficha del contacto), lista de espera por reposición de stock con aviso automático al confirmar recepción/producción, outbox multicanal (nota interna, WhatsApp, Telegram, FluentCRM, Mailchimp), analítica RFM con campaña de reactivación y comisiones de venta cableadas. Lo que sigue es deuda y expansión, en orden:
 
-### Fase 1 — Saneamiento (sin funcionalidad nueva visible)
-
-- **Credenciales de canales cifradas de verdad:** `api_key_enc`/`api_secret_enc` hoy se guardan y viajan en claro pese al nombre; pasan a `cryptoVault` como el resto de las integraciones, con enmascarado al leer.
-- **Unificar el correo con `base-correo`:** el canal de email del CRM no pasa por plantillas, firmas, registro ni reintentos del dominio de correo; el adapter de email delega en ese servicio y el outbox del CRM queda para WhatsApp/Telegram/nota interna. Se retira el adapter de Mailchimp como «suscripción» silenciosa (no envía campañas) o se lo deja solo como alta de contacto con opt-in explícito.
-- **WhatsApp sin configurar no es éxito:** hoy sin token/phone-id devuelve un link `wa.me` y el outbox lo da por aceptado; pasa a estado incierto con el link como acción visible para el operador, nunca como envío confirmado. Es el mismo saneamiento que formaliza §9b.1: se hace una sola vez acá.
-- **Lista de espera:** `notificado` se marca solo cuando el aviso queda aceptado por el canal; si el envío falla, la fila sigue pendiente y se reintenta (hoy se marca antes de enviar).
-
 ### Fase 2 — Pipeline serio
 
 - **Etapas configurables por empresa** (tabla `crm_etapas`: nombre, orden, color, probabilidad y marca de ganada/perdida) en vez del enum fijo en el modelo y el mapa de probabilidades en el servicio; la máquina de estados se genera desde esa configuración.
@@ -203,19 +198,18 @@ Estado real contrastado contra el código: el CRM existe y funciona como pipelin
 ### Fase 3 — Captura y conversación
 
 - **Webhook público de leads** con token revocable (mismo patrón que el portal público): un formulario externo crea contacto + oportunidad Lead con origen estructurado (`origen_canal` enum: directo, web, Meta, referido…), deduplicando por email/CUIT.
-- **WhatsApp entrante:** webhook de Meta que registra las respuestas como interacciones entrantes en la timeline del contacto/oportunidad; la salida usa la misma conversación.
+- **WhatsApp/Telegram entrantes — implementados:** webhook público opt-in de Meta (`GET/POST /api/webhooks/meta/whatsapp`, firma HMAC sobre el raw body, sin crear contactos silenciosamente) y polling `getUpdates` de Telegram en el worker compartido; ambos registran en `crm_conversaciones`/`crm_mensajes` con espejo en la timeline y dedupe por id del proveedor (ver [COMPLETADOS.md](COMPLETADOS.md)).
 - **Preguntas de Mercado Libre/WooCommerce** como interacciones entrantes de la oportunidad/contacto, sin pisar el módulo de mensajes de cada canal.
-- Email entrante: depende de la decisión de bandeja IMAP de §4.6 (solo si se pide); §9 queda en la misma condición para sus entrantes de correo. Hasta entonces la carga manual de interacciones sigue siendo la vía.
+- Email entrante: depende de la decisión de bandeja IMAP de §4 (solo si se pide); §9 queda en la misma condición para sus entrantes de correo. Hasta entonces la carga manual de interacciones sigue siendo la vía para el correo.
 
 ### Fase 4 — Campañas y segmentación
 
 - **Segmentos guardados** sobre Contactos (rol, categoría, RFM, saldo, última compra) reutilizables por campañas, en vez de la única campaña de reactivación actual.
 - **Plantillas CRM** sobre las de `base-correo` (variables del contacto y de la oportunidad), con envío programado y opt-out unificado (`acepta_marketing` ya existe en contactos).
-- **Atribución:** la oportunidad creada desde una campaña guarda campaña y canal estructurados, para medir conversión por campaña en Analíticas en vez del texto libre de origen actual.
+- **Atribución:** los campos estructurados ya se guardan al recibir (columnas `utm_*`, `ctwa_clid` y `campana` en la oportunidad, con el referral de Meta en el payload); queda medir la conversión por campaña en Analíticas en vez del texto libre de origen.
 
 ### Criterio de aceptación
 
-- Las credenciales de canal se leen enmascaradas y en la base quedan cifradas; un WhatsApp sin configurar nunca figura aceptado.
 - Cambiar las etapas desde la configuración se refleja en el Kanban y en la probabilidad ponderada del pipeline sin redeploy.
 - Un lead que entra por el webhook aparece en el pipeline con su contacto deduplicado antes de que nadie lo cargue a mano.
 
@@ -223,7 +217,7 @@ Estado real contrastado contra el código: el CRM existe y funciona como pipelin
 
 ## 9. Correos transaccionales e integraciones de mensajería externa — [PENDIENTE]
 
-Complementa a §8 (CRM) y a §4 (Correo), y queda separado de la mensajería interna entre usuarios (§10). Hoy la mensajería saliente del CRM se despacha a mano desde la pantalla (el worker compartido de §4.1 la va a procesar), WhatsApp sin configurar resuelve a un link `wa.me`, y no existe mensajería entrante de ningún canal: los entrantes de correo dependen de §4.6 y los de WhatsApp/Instagram, de §9b.2.
+Complementa a §8 (CRM) y a §4 (Correo), y queda separado de la mensajería interna entre usuarios (§10). La mensajería saliente del CRM ya la procesa el worker compartido (§4.1), WhatsApp sin configurar resuelve a un link `wa.me` en estado incierto, y los entrantes de WhatsApp por webhook opt-in ya están implementados; quedan Instagram (vía Meta) y los entrantes de correo, que dependen de la bandeja de §4.
 
 ### 9a. Proveedores transaccionales: Brevo, SendGrid, Twilio
 
@@ -235,11 +229,11 @@ Complementa a §8 (CRM) y a §4 (Correo), y queda separado de la mensajería int
 
 El servidor corre en la red del cliente (local, LAN o VPN): no tiene por qué quedar expuesto. Las opciones reales, en orden:
 
-1. **Sin exposición (saliente puro):** links `wa.me` y envío por la API oficial con token del cliente, sin webhook entrante. La respuesta del cliente se carga a mano como interacción. Es lo que hay hoy, formalizado: el outbox deja de dar por confirmado lo que solo fue abrir un link (saneamiento que se implementa una sola vez en §8 Fase 1).
-2. **API oficial de Meta con webhook opt-in:** la única vía soportada con entrantes. Requiere que el cliente exponga **solo** el endpoint de webhook por HTTPS (dominio propio o túnel con URL pública, explícitamente activado en configuración), verificación `X-Hub-Signature`, plantillas aprobadas por Meta y la ventana de 24 h para texto libre. El resto del sistema sigue local. **Instagram (vía Meta)** entra por la misma vía oficial: webhook de mensajes de Instagram con la misma conversación por contacto, sin integración separada.
+1. **Sin exposición (saliente puro):** links `wa.me` y envío por la API oficial con token del cliente, sin webhook entrante. La respuesta del cliente se carga a mano como interacción. Es lo que hay hoy, formalizado: el outbox no da por confirmado lo que solo fue abrir un link (saneamiento ya implementado en §8 Fase 1).
+2. **API oficial de Meta con webhook opt-in — WhatsApp implementado, Instagram pendiente:** la única vía soportada con entrantes. Requiere que el cliente exponga **solo** el endpoint de webhook por HTTPS (dominio propio o túnel con URL pública, explícitamente activado en configuración), verificación `X-Hub-Signature`, plantillas aprobadas por Meta y la ventana de 24 h para texto libre. El resto del sistema sigue local. Para WhatsApp ya está hecho: `GET/POST /api/webhooks/meta/whatsapp` verifica la firma sobre el raw body con el App Secret descifrado, registra los entrantes sin crear contactos silenciosamente y guarda la atribución Click-to-WhatsApp (`referral`/`ctwa_clid`) sin pisar valores previos; queda **Instagram (vía Meta)** por la misma vía oficial (webhook de mensajes con la misma conversación por contacto, sin integración separada) y el estado de conexión/alertas en UI.
 3. **Descartadas por decisión:** cualquier automatización que viole los términos de servicio del proveedor (puentes no oficiales sobre WhatsApp Web, scraping, alta automática de cuentas, etc.) queda fuera de consideración, aunque sea técnicamente viable o local-first. Solo se implementan vías soportadas por cada plataforma.
 
-Piezas necesarias en cualquier modo conectado: el worker de despacho compartido de §4.1 (nada de un worker propio por canal), identidad por teléfono normalizado E.164 contra Contactos, tablas `crm_conversaciones`/`crm_mensajes` entrantes y salientes con media en `src/uploads/`, estado de conexión visible y alertas de sesión caída, y reintentos con la misma disciplina del outbox actual.
+Piezas del modo conectado: el worker de despacho compartido de §4.1 (nada de un worker propio por canal), identidad por teléfono normalizado E.164 contra Contactos y las tablas `crm_conversaciones`/`crm_mensajes` ya existen e incluyen media referenciada; queda el estado de conexión visible y alertas de sesión caída en la UI, y reintentos con la misma disciplina del outbox actual.
 
 ### Criterio de aceptación
 
@@ -424,18 +418,16 @@ Cuando suman workers y webhooks, la operación diaria necesita tres piezas que h
 
 ---
 
-## 16. Notificaciones a canales de Slack — [PENDIENTE]
+## 16. Notificaciones a canales de Slack — [FASE 1 COMPLETADA; queda la pantalla UI opcional y la Fase 2 Bot]
 
 Slack como canal saliente de avisos operativos: el ERP avisa a un canal de Slack cuando ocurre un hecho relevante, sin que nadie tenga que entrar a mirar pantallas. Encaja con la arquitectura existente: los hechos ya se emiten por el bus de eventos de dominio (`venta.confirmada`, `orden.completada`, `nomina.confirmada`, `crm.oportunidad_ganada`, etc. y los listeners de `domainEvents.js` ya reaccionan creando tareas), y el despacho lo hace el worker compartido de §4.1 siguiendo el patrón del worker de `export_jobs` (una sola cola, reintentos y monitoreo). Nunca se llama a Slack dentro de la transacción del evento: el listener solo encola, el worker envía.
 
 ### Alcance por fases
 
-**Fase 1 — Webhooks entrantes de Slack (saliente puro)**
+**Fase 1 — Webhooks entrantes de Slack (saliente puro) — implementada, ver [COMPLETADOS.md](COMPLETADOS.md)**
 
-- Configuración por empresa (mismo patrón que las cuentas de Woo/MeLi/MP): nombre, URL de webhook **cifrada con `cryptoVault`** (el webhook es un secreto: nunca en texto plano ni en logs), canal destino por defecto y activa/default.
-- Tabla de salida `notificaciones_salientes`: evento, canal destino, texto armado, estado (Pendiente/Enviado/Error), intentos, último error y marcas de tiempo. El worker compartido la procesa con reintentos acotados y deja rastro auditable, igual que `mail_envios`.
-- Reglas por evento en la configuración: evento → canal de Slack destino, activo, y umbral opcional (monto mínimo) para no spamear el canal. Cada empresa puede apuntar eventos distintos a canales distintos (#ventas, #produccion, #tesoreria…).
-- Textos de mensaje por evento en el código, cortos y con el número visible del documento (nunca el id interno); el enlace a la ficha acompaña solo cuando hay URL pública configurada.
+- Backend y worker completos: `slack_webhooks` con URL cifrada con `cryptoVault`, `slack_reglas` por evento con canal destino, `umbral_monto` anti-spam y `plantilla` editable con variables `{{...}}`, cola `notificaciones_salientes` procesada por el worker compartido con reintentos acotados, listeners en `domainEvents.js` que solo encolan, textos con el número visible del documento (y enlace a la ficha solo con URL pública) y API CRUD `/api/slack/*` más `/api/notificaciones-salientes`.
+- Pendiente opcional: la pantalla de configuración de Slack (la API ya existe).
 
 **Fase 2 — Bot de Slack (si se pide)**
 
