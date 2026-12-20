@@ -150,6 +150,8 @@ export function getWooConfig({ unmask = false, tienda_id = null } = {}) {
     diario_venta_id: null,
     termino_pago_id: null,
     meta_key_dni: 'billing_dni',
+    meta_key_cuit: '',
+    meta_key_condicion_iva: '',
     auto_confirmar_venta: 1,
     auto_registrar_cobro: 1,
     estados_venta: 'processing,completed',
@@ -198,6 +200,8 @@ export function saveWooConfig(b = {}, user = null) {
     diario_venta_id: b.diario_venta_id !== undefined ? (b.diario_venta_id ? Number(b.diario_venta_id) : null) : (existing?.diario_venta_id || null),
     termino_pago_id: b.termino_pago_id !== undefined ? (b.termino_pago_id ? Number(b.termino_pago_id) : null) : (existing?.termino_pago_id || null),
     meta_key_dni: b.meta_key_dni !== undefined ? (String(b.meta_key_dni || '').trim() || 'billing_dni') : (existing?.meta_key_dni || 'billing_dni'),
+    meta_key_cuit: b.meta_key_cuit !== undefined ? String(b.meta_key_cuit || '').trim() : (existing?.meta_key_cuit || ''),
+    meta_key_condicion_iva: b.meta_key_condicion_iva !== undefined ? String(b.meta_key_condicion_iva || '').trim() : (existing?.meta_key_condicion_iva || ''),
     auto_confirmar_venta: b.auto_confirmar_venta !== undefined ? (Number(b.auto_confirmar_venta) ? 1 : 0) : (existing?.auto_confirmar_venta ?? 1),
     auto_registrar_cobro: b.auto_registrar_cobro !== undefined ? (Number(b.auto_registrar_cobro) ? 1 : 0) : (existing?.auto_registrar_cobro ?? 1),
     estados_venta: b.estados_venta !== undefined ? parseWooEstadosVenta(b.estados_venta).join(',') : parseWooEstadosVenta(existing?.estados_venta).join(','),
@@ -332,6 +336,114 @@ export async function testWooConnection(tienda_id = null) {
   }
 }
 
+const oportunidadWooRepo = new BaseRepository({ model: MODELS.crm_oportunidades });
+
+const META_UTM_KEYS = {
+  utm_source: ['_wc_order_attribution_utm_source', 'utm_source'],
+  utm_medium: ['_wc_order_attribution_utm_medium', 'utm_medium'],
+  utm_campaign: ['_wc_order_attribution_utm_campaign', 'utm_campaign'],
+  utm_content: ['_wc_order_attribution_utm_content', 'utm_content'],
+  utm_term: ['_wc_order_attribution_utm_term', 'utm_term'],
+};
+export const META_CLICK_ID_KEYS = ['fbclid', 'gclid', 'ttclid', 'msclkid', 'ctwa_clid'];
+const META_CUIT_FALLBACKS = ['billing_cuit', '_billing_cuit', 'cuit', 'cuit_cuil'];
+const META_COND_IVA_FALLBACKS = ['billing_condicion_iva', '_billing_condicion_iva', 'condicion_iva', 'iva_condition'];
+const META_VALORES_VACIOS = new Set(['', '(none)', '(direct)', 'null', 'none', 'undefined', '-']);
+
+function limpiarValorMeta(valor) {
+  const t = String(valor ?? '').trim();
+  return META_VALORES_VACIOS.has(t.toLowerCase()) ? '' : t;
+}
+
+export function mapearCondicionIvaMeta(valor) {
+  const norm = String(valor || '')
+    .normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase().replace(/[_-]+/g, ' ').replace(/\s+/g, ' ').trim();
+  if (!norm) return '';
+  if (['responsable inscripto', 'ri', 'responsable'].includes(norm)) return 'Responsable Inscripto';
+  if (['monotributista', 'monotributo'].includes(norm)) return 'Monotributista';
+  if (norm === 'exento') return 'Exento';
+  if (['consumidor final', 'cf'].includes(norm)) return 'Consumidor Final';
+  if (['no categorizado', 'nc'].includes(norm)) return 'No Categorizado';
+  return '';
+}
+
+/**
+ * Extractor puro de atribución y datos fiscales desde `meta_data` de un
+ * pedido de WooCommerce. No reemplaza a extractDniFromMeta ni a mpMeta.js:
+ * solo promueve a campos las claves que hoy quedaban crudas en el JSON.
+ */
+export function extractWooOrderMeta(metaData, config = {}) {
+  const mapa = new Map();
+  if (Array.isArray(metaData)) {
+    for (const entry of metaData) {
+      const key = String(entry?.key || '').trim().toLowerCase();
+      if (key && !mapa.has(key)) mapa.set(key, entry.value);
+    }
+  }
+  const buscar = (claves) => {
+    for (const clave of claves) {
+      const valor = limpiarValorMeta(mapa.get(String(clave || '').trim().toLowerCase()));
+      if (valor) return valor;
+    }
+    return '';
+  };
+
+  const atribucion = {};
+  for (const [campo, claves] of Object.entries(META_UTM_KEYS)) {
+    atribucion[campo] = buscar(claves);
+  }
+  atribucion.source_type = buscar(['_wc_order_attribution_source_type']);
+  const click_ids = {};
+  for (const clave of META_CLICK_ID_KEYS) {
+    const valor = buscar([clave]);
+    if (valor) click_ids[clave] = valor;
+  }
+  atribucion.click_ids = click_ids;
+  atribucion.click_id = META_CLICK_ID_KEYS.map((k) => click_ids[k]).find(Boolean) || '';
+  atribucion.ctwa_clid = click_ids.ctwa_clid || '';
+
+  const cuitCrudo = buscar([
+    ...(config?.meta_key_cuit ? [config.meta_key_cuit] : []),
+    ...META_CUIT_FALLBACKS,
+  ]);
+  const condCruda = buscar([
+    ...(config?.meta_key_condicion_iva ? [config.meta_key_condicion_iva] : []),
+    ...META_COND_IVA_FALLBACKS,
+  ]);
+  const fiscal = {
+    cuit: cuitCrudo.replace(/\D+/g, ''),
+    condicion_iva_raw: condCruda,
+    condicion_iva: mapearCondicionIvaMeta(condCruda),
+  };
+
+  return { atribucion, fiscal };
+}
+
+export function aplicarAtribucionWooAContacto(contactoId, atribucion) {
+  if (!contactoId || !atribucion) return null;
+  const tieneValores = ['utm_source', 'utm_medium', 'utm_campaign', 'utm_content', 'utm_term', 'ctwa_clid']
+    .some((c) => String(atribucion[c] || '').trim());
+  if (!tieneValores) return null;
+  const abierta = oportunidadWooRepo.query()
+    .where('contacto_id', Number(contactoId))
+    .orderBy('id', 'DESC')
+    .all()
+    .find((o) => o.etapa !== 'Ganado' && o.etapa !== 'Perdido');
+  if (!abierta) return null;
+  const actual = oportunidadWooRepo.findById(abierta.id);
+  if (!actual) return null;
+  const patch = {};
+  for (const campo of ['utm_source', 'utm_medium', 'utm_campaign', 'utm_content', 'utm_term']) {
+    if (!String(actual[campo] || '').trim() && atribucion[campo]) patch[campo] = atribucion[campo];
+  }
+  if (!String(actual.campana || '').trim() && atribucion.utm_campaign) patch.campana = atribucion.utm_campaign;
+  if (!String(actual.ctwa_clid || '').trim() && atribucion.ctwa_clid) patch.ctwa_clid = atribucion.ctwa_clid;
+  if (!Object.keys(patch).length) return actual;
+  oportunidadWooRepo.update(actual.id, patch);
+  return oportunidadWooRepo.findById(actual.id);
+}
+
 export function extractDniFromMeta(metaData, metaKey = 'billing_dni') {
   if (!Array.isArray(metaData)) return '';
   const targetKey = String(metaKey || 'billing_dni').trim();
@@ -355,6 +467,8 @@ export function resolveOrUpsertContactoFromWoo(wooObj, cfg = null, user = null) 
   const wooCustomerId = Number(wooObj?.customer_id !== undefined ? wooObj.customer_id : wooObj?.id) || 0;
   const email = String(wooObj?.email || billing.email || '').trim();
   const dni = extractDniFromMeta(wooObj?.meta_data, conf.meta_key_dni || 'billing_dni');
+  const metaExtraida = extractWooOrderMeta(wooObj?.meta_data, conf);
+  const fiscalCuit = metaExtraida.fiscal.cuit || '';
   const fullName = [billing.first_name || wooObj?.first_name || '', billing.last_name || wooObj?.last_name || '']
     .map(s => String(s || '').trim())
     .filter(Boolean)
@@ -367,15 +481,16 @@ export function resolveOrUpsertContactoFromWoo(wooObj, cfg = null, user = null) 
   const localidad = String(billing.city || '').trim();
   const codigoPostal = String(billing.postcode || '').trim();
   const pais = billing.country === 'AR' || !billing.country ? 'Argentina' : String(billing.country);
-  const telefono = String(billing.phone || '').trim();
+  const telefono = normalizeDigits(billing.phone || '');
 
   let contacto = null;
   if (wooCustomerId > 0) {
     contacto = contactoRepo.query().where('woo_id', wooCustomerId).get();
   }
-  if (!contacto && dni) {
+  const docBusqueda = dni || fiscalCuit;
+  if (!contacto && docBusqueda) {
     const candidatos = contactoRepo.query().where('cuit', '!=', '').all();
-    contacto = candidatos.find(c => normalizeDigits(c.cuit) === dni) || null;
+    contacto = candidatos.find(c => normalizeDigits(c.cuit) === docBusqueda) || null;
   }
   if (!contacto && email) {
     const emailLower = email.toLowerCase();
@@ -384,13 +499,14 @@ export function resolveOrUpsertContactoFromWoo(wooObj, cfg = null, user = null) 
   }
 
   if (!contacto) {
-    const tipoDoc = dni.length === 11 ? 'CUIT' : dni.length >= 7 ? 'DNI' : 'Otro';
+    const docFinal = fiscalCuit || dni;
+    const tipoDoc = docFinal.length === 11 ? 'CUIT' : docFinal.length >= 7 ? 'DNI' : 'Otro';
     const newId = createContacto({
       nombre: fullName,
       razon_social: billing.company || fullName,
       tipo_documento: tipoDoc,
-      cuit: dni,
-      condicion_iva: 'Consumidor Final',
+      cuit: docFinal,
+      condicion_iva: metaExtraida.fiscal.condicion_iva || 'Consumidor Final',
       direccion,
       direccion_fiscal: direccion,
       localidad,
@@ -420,9 +536,15 @@ export function resolveOrUpsertContactoFromWoo(wooObj, cfg = null, user = null) 
     if (localidad && !contacto.localidad) patch.localidad = localidad;
     if (codigoPostal && !contacto.codigo_postal) patch.codigo_postal = codigoPostal;
     if (telefono && !contacto.telefono) patch.telefono = telefono;
-    if (dni && !contacto.cuit) {
-      patch.cuit = dni;
-      patch.tipo_documento = dni.length === 11 ? 'CUIT' : dni.length >= 7 ? 'DNI' : contacto.tipo_documento;
+    const docParaCompletar = fiscalCuit || dni;
+    if (docParaCompletar && !contacto.cuit) {
+      patch.cuit = docParaCompletar;
+      patch.tipo_documento = docParaCompletar.length === 11 ? 'CUIT' : docParaCompletar.length >= 7 ? 'DNI' : contacto.tipo_documento;
+    }
+    const condIvaMeta = metaExtraida.fiscal.condicion_iva || '';
+    if (condIvaMeta && condIvaMeta !== contacto.condicion_iva
+      && (!String(contacto.condicion_iva || '').trim() || contacto.condicion_iva === 'Consumidor Final')) {
+      patch.condicion_iva = condIvaMeta;
     }
     if (email && !contacto.email) patch.email = email;
     if (!contacto.categoria) patch.categoria = 'WooCommerce';
@@ -431,6 +553,10 @@ export function resolveOrUpsertContactoFromWoo(wooObj, cfg = null, user = null) 
       updateContacto(contacto.id, patch);
       contacto = contactoRepo.findById(contacto.id);
     }
+  }
+
+  if (contacto) {
+    try { aplicarAtribucionWooAContacto(contacto.id, metaExtraida.atribucion); } catch { /* la atribución nunca rompe la importación */ }
   }
 
   const shippingAddr = [shipping.address_1, shipping.address_2].filter(Boolean).join(' ').trim();
@@ -457,7 +583,7 @@ export function resolveOrUpsertContactoFromWoo(wooObj, cfg = null, user = null) 
         jurisdiccion_codigo: shipJur?.codigo || '',
         codigo_postal: String(shipping.postcode || '').trim(),
         pais: shipping.country === 'AR' || !shipping.country ? 'Argentina' : String(shipping.country),
-        telefono: String(shipping.phone || telefono || '').trim(),
+        telefono: normalizeDigits(shipping.phone || telefono || ''),
         email,
         es_cliente: 1,
         activo: 1,

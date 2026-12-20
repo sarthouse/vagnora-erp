@@ -19,6 +19,8 @@ export const WOO_MODELS = {
       diario_venta_id: { type: 'INTEGER', references: 'diarios(id)', onDelete: 'SET NULL' },
       termino_pago_id: { type: 'INTEGER', references: 'terminos_pago(id)', onDelete: 'SET NULL' },
       meta_key_dni: { type: 'TEXT', notNull: true, default: 'billing_dni' },
+      meta_key_cuit: { type: 'TEXT', default: '' },
+      meta_key_condicion_iva: { type: 'TEXT', default: '' },
       auto_confirmar_venta: { type: 'INTEGER', notNull: true, default: 1, boolean: true },
       auto_registrar_cobro: { type: 'INTEGER', notNull: true, default: 1, boolean: true },
       estados_venta: { type: 'TEXT', notNull: true, default: 'processing,completed', trim: false },
