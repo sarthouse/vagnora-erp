@@ -62,11 +62,7 @@
   border-radius: 6px;
   background: var(--surface);
 }
-.ve-tree-node > .ve-tree-summary { cursor: pointer; }
-.ve-tree-node-body { display: flex; align-items: center; gap: 10px; flex: 1 1 auto; min-width: 0; }
-/* Encabezado de columnas del arbol: mismas celdas flex que el cuerpo del nodo */
-.ve-tree-head { display:flex; align-items:center; gap:10px; padding:6px 12px; margin-bottom:6px; background:var(--table-header-bg); border:1px solid var(--border); border-radius:6px; color:var(--text-secondary); font-size:var(--fs-xs); font-weight:var(--fw-semibold); text-transform:uppercase; letter-spacing:0.03em; }
-.ve-tree-col-code { flex:0 0 130px; } .ve-tree-col-name { flex:1 1 auto; min-width:0; } .ve-tree-col-type { flex:0 0 120px; } .ve-tree-col-state { flex:0 0 190px; } .ve-tree-col-count { flex:0 0 30px; text-align:right; }
+.ve-tree-node > .ve-tree-summary { cursor: pointer; } .ve-tree-node-body { display: flex; align-items: center; gap: 10px; flex: 1 1 auto; min-width: 0; } /* columnas del arbol: mismas celdas flex en encabezado y nodos */ .ve-tree-head { display:flex; align-items:center; gap:10px; padding:6px 12px; margin-bottom:6px; background:var(--table-header-bg); border:1px solid var(--border); border-radius:6px; color:var(--text-secondary); font-size:var(--fs-xs); font-weight:var(--fw-semibold); text-transform:uppercase; letter-spacing:0.03em; } .ve-tree-col-code { flex:0 0 130px; } .ve-tree-col-name { flex:1 1 auto; min-width:0; } .ve-tree-col-type { flex:0 0 120px; } .ve-tree-col-state { flex:0 0 190px; } .ve-tree-col-count { flex:0 0 30px; text-align:right; }
 .ve-tree-children {
   margin-left: 22px;
   padding-left: 12px;
