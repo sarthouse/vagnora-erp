@@ -2,7 +2,7 @@
 
 ERP completo para pymes industriales y comerciales: ventas, compras, stock valorizado por lote, producción (MRP) y talleres, tesorería y contabilidad, sueldos, canales (WooCommerce, Mercado Libre, Mercado Pago), portal de clientes y API pública — todo en una sola aplicación Node.js sin dependencias externas, sobre SQLite.
 
-**Demo pública:** [vng-erp-production.up.railway.app](https://vng-erp-production.up.railway.app/) · **Repositorio:** [github.com/sarthouse/vng-erp](https://github.com/sarthouse/vng-erp)
+**Demo pública:** [vng-erp-production.up.railway.app](https://vng-erp-production.up.railway.app/) · **Repositorio:** [github.com/sarthouse/vagnora-erp](https://github.com/sarthouse/vagnora-erp)
 
 ## Qué resuelve
 
