@@ -6,7 +6,7 @@ import { agregarSeriePorPeriodo, normalizarAgrupacion, rangoUltimosDias } from '
 import { getCurrentDbName, runWithDatabase } from '../../../db.js';
 import { getActiveEmpresaId, runWithEmpresa } from '../../../core/empresaContext.js';
 import { listDatabases } from '../../base/services/dbManagerService.js';
-import { createVenta } from '../../ventas/services/ventaService.js';
+import { createVenta, generarNotaCreditoDesdeVenta } from '../../ventas/services/ventaService.js';
 import { createCobro } from '../../tesoreria/services/cobrosService.js';
 import { resolverPrecioLista } from '../../comercial/services/condicionesComercialesService.js';
 import { createContacto, updateContacto } from '../../contactos/services/contactoService.js';
@@ -20,6 +20,12 @@ import {
   TIPOS_PRODUCTO,
   TIPOS_CONTACTO,
   TIPOS_CUENTA_TESORERIA,
+  CARACTERES_DOCUMENTO,
+  CLASES_DOCUMENTO,
+  MOTIVOS_AJUSTE,
+  REFERENCIAS_TIPO,
+  TIPOS_OPERACION_STOCK,
+  ESTADOS_OP_STOCK,
 } from '../../../core/stateMachine.js';
 
 const log = createLogger('WOO');
@@ -81,6 +87,8 @@ const listaPrecioItemRepo = new BaseRepository({ model: MODELS.lista_precio_item
 const cuentaTesoreriaRepo = new BaseRepository({ model: MODELS.cuentas });
 const metodoPagoRepo = new BaseRepository({ model: MODELS.metodos_pago });
 const empresaRepo = new BaseRepository({ model: MODELS.empresas });
+const ventaRepoWoo = new BaseRepository({ model: MODELS.ventas });
+const operacionStockRepoWoo = new BaseRepository({ model: MODELS.operaciones_stock });
 
 const pollingLocks = new Map();
 const lastPolledAt = new Map();
@@ -934,6 +942,74 @@ function syncWooDescuentosMirror(pedidoId, ventaId, order, user = null) {
   }
 }
 
+function crearNotaCreditoAutomaticaReembolsoWoo({ existente = null, order = null, conf = null, user = null } = {}) {
+  try {
+    const base = existente?.venta_id ? ventaRepoWoo.findById(Number(existente.venta_id)) : null;
+    if (!base) return { omitido: true };
+    if (![ESTADOS_VENTA.CONFIRMADA, ESTADOS_VENTA.ENTREGADA].includes(base.estado)) return { omitido: true };
+    if (base.clase_documento && base.clase_documento !== CLASES_DOCUMENTO.FACTURA) return { omitido: true };
+
+    let origen = base;
+    if (base.caracter === CARACTERES_DOCUMENTO.INTERNO && base.facturado_por_id) {
+      const fiscal = ventaRepoWoo.findById(Number(base.facturado_por_id));
+      if (fiscal
+        && fiscal.caracter === CARACTERES_DOCUMENTO.FISCAL
+        && (!fiscal.clase_documento || fiscal.clase_documento === CLASES_DOCUMENTO.FACTURA)
+        && [ESTADOS_VENTA.CONFIRMADA, ESTADOS_VENTA.ENTREGADA].includes(fiscal.estado)) {
+        origen = fiscal;
+      }
+    }
+
+    const ncPrevia = ventaRepoWoo.query()
+      .where('comprobante_origen_id', Number(origen.id))
+      .where('clase_documento', CLASES_DOCUMENTO.NOTA_CREDITO)
+      .whereNotIn('estado', [ESTADOS_VENTA.ANULADA])
+      .orderBy('id', 'DESC')
+      .get();
+    if (ncPrevia) return { ya_creada: true, nota_credito_id: ncPrevia.id };
+
+    const entregaConfirmada = base.estado === ESTADOS_VENTA.ENTREGADA
+      || operacionStockRepoWoo.query()
+        .where('referencia_tipo', REFERENCIAS_TIPO.VENTA)
+        .where('referencia_id', Number(base.id))
+        .where('tipo', TIPOS_OPERACION_STOCK.ENTREGA)
+        .where('estado', ESTADOS_OP_STOCK.CONFIRMADO)
+        .count() > 0;
+    const esFiscal = origen.caracter === CARACTERES_DOCUMENTO.FISCAL;
+    const etiquetaEstado = String(order?.status || '').toLowerCase() === 'refunded' ? 'reembolso' : 'cancelación';
+    const notaCreditoId = generarNotaCreditoDesdeVenta(Number(origen.id), {
+      fecha: String(order?.date_modified || order?.date_created || '').slice(0, 10) || undefined,
+      estado: esFiscal ? ESTADOS_VENTA.BORRADOR : ESTADOS_VENTA.CONFIRMADA,
+      motivo_ajuste: entregaConfirmada ? MOTIVOS_AJUSTE.DEVOLUCION_MERCADERIA : MOTIVOS_AJUSTE.ERROR_FACTURACION,
+      revierte_stock: entregaConfirmada,
+      observaciones: `NC automática por ${etiquetaEstado} del pedido WooCommerce #${order?.number || order?.id || ''} sobre ${origen.numero || `#${origen.id}`}`,
+    }, user);
+
+    logWooSync({
+      direccion: 'inbound',
+      entidad: 'nota_credito_automatica',
+      referencia: String(order?.id || ''),
+      estado: 'ok',
+      mensaje: esFiscal
+        ? `Nota de crédito automática creada en Borrador por ${etiquetaEstado} del pedido: #${notaCreditoId}. Falta obtener el CAE.`
+        : `Nota de crédito automática creada por ${etiquetaEstado} del pedido: #${notaCreditoId}`,
+      payload: { nota_credito_id: notaCreditoId, venta_origen_id: Number(origen.id), revierte_stock: entregaConfirmada ? 1 : 0 },
+      tienda_id: conf?.id || existente?.tienda_id || 0,
+    });
+    return { nota_credito_id: notaCreditoId, es_fiscal: esFiscal };
+  } catch (err) {
+    logWooSync({
+      direccion: 'inbound',
+      entidad: 'nota_credito_automatica',
+      referencia: String(order?.id || ''),
+      estado: 'warning',
+      mensaje: `No se pudo crear la nota de crédito automática por ${String(order?.status || '')}: ${err.message}`,
+      tienda_id: conf?.id || existente?.tienda_id || 0,
+    });
+    return { omitido: true, error: err.message };
+  }
+}
+
 export function procesarPedidoWoo(order, cfg = null, user = null, opts = {}) {
   const conf = cfg || getWooConfig({ unmask: true });
   if (!order || !order.id) throw new Error('Pedido WooCommerce inválido');
@@ -998,6 +1074,22 @@ export function procesarPedidoWoo(order, cfg = null, user = null, opts = {}) {
         sync_estado: isMock ? 'mock' : (isHistorico ? 'historico' : 'pendiente'),
         sync_error: '',
       }, user);
+    }
+
+    // Reembolso/cancelación en WooCommerce sobre un pedido ya procesado:
+    // generar la NC automática (idempotente) antes de cortar por venta_id.
+    const statusNuevoWoo = String(order.status || '').toLowerCase();
+    if (existing?.venta_id && (statusNuevoWoo === 'refunded' || statusNuevoWoo === 'cancelled')) {
+      const ncAuto = crearNotaCreditoAutomaticaReembolsoWoo({ existente: existing, order, conf, user });
+      const avisoNc = ncAuto.nota_credito_id
+        ? `Pedido ${statusNuevoWoo === 'refunded' ? 'reembolsado' : 'cancelado'} en WooCommerce: se creó la nota de crédito #${ncAuto.nota_credito_id}.`
+        : ncAuto.ya_creada
+          ? `Pedido ${statusNuevoWoo === 'refunded' ? 'reembolsado' : 'cancelado'} en WooCommerce: ya existía una nota de crédito automática.`
+          : `Pedido ${statusNuevoWoo === 'refunded' ? 'reembolsado' : 'cancelado'} en WooCommerce: no se pudo crear la nota de crédito automática${ncAuto.error ? ` (${ncAuto.error})` : ''}.`;
+      wooPedidoRepo.update(pedidoId, {
+        sync_error: `${avisoNc}${existing.cobro_id ? ' Revisá el cobro asociado: no se anuló automáticamente.' : ''}`,
+      }, user);
+      return { created: false, pedido_id: pedidoId, venta_id: existing.venta_id, cobro_id: existing.cobro_id || null, nota_credito_id: ncAuto.nota_credito_id || null };
     }
 
     // Idempotencia estricta: si ya tiene venta_id, no duplicar venta ni cobro
@@ -1194,6 +1286,7 @@ export function procesarPedidoWoo(order, cfg = null, user = null, opts = {}) {
 
     // Registrar cobro automático si el pedido está pago/confirmado y hay mapeo de cuenta
     let cobroId = null;
+    let avisoFallbackCuentaWoo = '';
     const isPaid = Boolean(order.date_paid) || ['processing', 'completed'].includes(String(order.status || '').toLowerCase());
     if (conf.auto_registrar_cobro && isPaid && Number(order.total || 0) > 0) {
       const gwMap = order.payment_method
@@ -1201,6 +1294,7 @@ export function procesarPedidoWoo(order, cfg = null, user = null, opts = {}) {
         : null;
       let cuentaId = gwMap?.cuenta_id || null;
       let cuentaRow = cuentaId ? cuentaTesoreriaRepo.findById(cuentaId) : null;
+      const usoFallbackCuenta = !cuentaRow;
       if (!cuentaRow) {
         cuentaRow = cuentaTesoreriaRepo.query().where('tipo', TIPOS_CUENTA_TESORERIA.BANCO).get()
           || cuentaTesoreriaRepo.query().where('tipo', TIPOS_CUENTA_TESORERIA.BILLETERA).get()
@@ -1216,6 +1310,10 @@ export function procesarPedidoWoo(order, cfg = null, user = null, opts = {}) {
           else if (tipoCta === 'cheque') metodoNombre = 'Cheque';
           else metodoNombre = 'Transferencia';
         }
+        const avisoFallback = usoFallbackCuenta
+          ? `Cuenta usada por defecto (${cuentaRow.nombre || cuentaId}): falta configurar el mapeo gateway→cuenta en WooCommerce.`
+          : '';
+        avisoFallbackCuentaWoo = avisoFallback;
         cobroId = createCobro({
           fecha,
           contacto_id: contacto.id,
@@ -1226,7 +1324,7 @@ export function procesarPedidoWoo(order, cfg = null, user = null, opts = {}) {
           monto: Number(order.total),
           moneda: String(order.currency || 'ARS').toUpperCase(),
           concepto: `Cobro Pedido WooCommerce #${order.number || order.id}`,
-          observaciones: mpPaymentIds.length ? `Pago Mercado Pago ${mpPaymentIds.join(', ')}` : '',
+          observaciones: [mpPaymentIds.length ? `Pago Mercado Pago ${mpPaymentIds.join(', ')}` : '', avisoFallback].filter(Boolean).join(' · '),
           referencia: mpPaymentIds[0] || '',
           estado: ESTADOS_COBRO.CONFIRMADO,
         }, user);
@@ -1239,7 +1337,7 @@ export function procesarPedidoWoo(order, cfg = null, user = null, opts = {}) {
       cobro_id: cobroId,
       has_backorder: hasBackorder,
       sync_estado: 'procesado',
-      sync_error: '',
+      sync_error: avisoFallbackCuentaWoo,
     }, user);
 
     return { created: true, pedido_id: pedidoId, venta_id: ventaId, cobro_id: cobroId };

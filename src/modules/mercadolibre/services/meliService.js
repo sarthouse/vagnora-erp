@@ -945,10 +945,12 @@ export function procesarOrdenMeli(order, { billingInfo = null, shipment = null, 
     // Reconciliar: si ya existe venta, actualizar estado/cobro cuando pasa a paid.
     if (existing?.venta_id) {
       let cobroId = existing.cobro_id || null;
+      let avisoFallbackCuentaMeli = '';
       const isPaidNow = status === 'paid';
       const hasUnlinked = /requiere vincular producto/i.test(String(existing.venta_observaciones || ''));
       if (isPaidNow && !cobroId && Number(conf.auto_crear_cobros) && !hasUnlinked && Number(order.total_amount || 0) > 0) {
         let cuentaId = conf.cuenta_cobro_id || null;
+        const usoFallbackCuenta = !cuentaId;
         if (!cuentaId) {
           cuentaId = cuentaTesoreriaRepo.query().where('tipo', TIPOS_CUENTA_TESORERIA.BANCO).get()?.id
             || cuentaTesoreriaRepo.query().where('tipo', TIPOS_CUENTA_TESORERIA.BILLETERA).get()?.id
@@ -966,6 +968,9 @@ export function procesarOrdenMeli(order, { billingInfo = null, shipment = null, 
             else metodoNombre = 'Transferencia';
           }
           const fecha = String(order.date_created || '').slice(0, 10) || new Date().toISOString().slice(0, 10);
+          if (usoFallbackCuenta) {
+            avisoFallbackCuentaMeli = `Cuenta usada por defecto (${cuentaRow.nombre || cuentaId}): falta configurar la cuenta de cobro en Mercado Libre.`;
+          }
           cobroId = createCobro({
             fecha,
             contacto_id: existing.contacto_id || contactoRepo.query().where('meli_buyer_id', Number(order.buyer?.id || 0)).get()?.id || undefined,
@@ -973,6 +978,7 @@ export function procesarOrdenMeli(order, { billingInfo = null, shipment = null, 
             cuenta_id: cuentaId,
             metodo_pago_id: conf.metodo_pago_id || undefined,
             metodo: metodoNombre,
+            observaciones: avisoFallbackCuentaMeli,
             monto: Number(order.total_amount),
             moneda: String(order.currency_id || 'ARS').toUpperCase(),
             concepto: `Cobro Orden Mercado Libre #${order.id}`,
@@ -1035,7 +1041,7 @@ export function procesarOrdenMeli(order, { billingInfo = null, shipment = null, 
           log.warn('No se pudo completar el documento del contacto desde billing_info', { error: err.message });
         }
       }
-      meliOrdenRepo.update(ordenMirrorId, { sync_estado: 'sincronizado', sync_error: '', has_backorder: sinStockNow ? 1 : 0, cobro_id: cobroId || existing.cobro_id || null }, user);
+      meliOrdenRepo.update(ordenMirrorId, { sync_estado: 'sincronizado', sync_error: avisoFallbackCuentaMeli, has_backorder: sinStockNow ? 1 : 0, cobro_id: cobroId || existing.cobro_id || null }, user);
       return { created: false, orden_id: ordenMirrorId, venta_id: existing.venta_id, cobro_id: cobroId || existing.cobro_id || null, reconciled: true };
     }
 
@@ -1135,8 +1141,10 @@ export function procesarOrdenMeli(order, { billingInfo = null, shipment = null, 
     }, user);
 
     let cobroId = null;
+    let avisoFallbackCuentaMeli = '';
     if (isPaid && Number(conf.auto_crear_cobros) && !hasUnlinkedProduct && Number(order.total_amount || 0) > 0) {
       let cuentaId = conf.cuenta_cobro_id || null;
+      const usoFallbackCuenta = !cuentaId;
       if (!cuentaId) {
         cuentaId = cuentaTesoreriaRepo.query().where('tipo', TIPOS_CUENTA_TESORERIA.BANCO).get()?.id
           || cuentaTesoreriaRepo.query().where('tipo', TIPOS_CUENTA_TESORERIA.BILLETERA).get()?.id
@@ -1153,6 +1161,9 @@ export function procesarOrdenMeli(order, { billingInfo = null, shipment = null, 
           else if (tipoCta === 'cheque') metodoNombre = 'Cheque';
           else metodoNombre = 'Transferencia';
         }
+        if (usoFallbackCuenta) {
+          avisoFallbackCuentaMeli = `Cuenta usada por defecto (${cuentaRow.nombre || cuentaId}): falta configurar la cuenta de cobro en Mercado Libre.`;
+        }
         cobroId = createCobro({
           fecha,
           contacto_id: contacto.id,
@@ -1160,6 +1171,7 @@ export function procesarOrdenMeli(order, { billingInfo = null, shipment = null, 
           cuenta_id: cuentaId,
           metodo_pago_id: conf.metodo_pago_id || undefined,
           metodo: metodoNombre,
+          observaciones: avisoFallbackCuentaMeli,
           monto: Number(order.total_amount),
           moneda: String(order.currency_id || 'ARS').toUpperCase(),
           concepto: `Cobro Orden Mercado Libre #${order.id}`,
@@ -1173,7 +1185,7 @@ export function procesarOrdenMeli(order, { billingInfo = null, shipment = null, 
       cobro_id: cobroId,
       has_backorder: sinStock ? 1 : 0,
       sync_estado: 'sincronizado',
-      sync_error: '',
+      sync_error: avisoFallbackCuentaMeli,
     }, user);
 
     return { created: true, orden_id: ordenMirrorId, venta_id: ventaId, cobro_id: cobroId };

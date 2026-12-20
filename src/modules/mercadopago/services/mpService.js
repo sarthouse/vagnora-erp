@@ -15,6 +15,8 @@ import { defaultAsientoService } from '../../contabilidad/services/asientoServic
 import { JURISDICCIONES_AR } from '../../../../public/lib/jurisdicciones.js';
 import { readXlsxRowsFromBuffer } from './mpXlsxReader.js';
 import { createLogger } from '../../../core/logger.js';
+import { domainBus } from '../../../core/eventBus.js';
+import { getActiveEmpresaId } from '../../../core/empresaContext.js';
 import { agregarSeriePorPeriodo, normalizarAgrupacion, rangoUltimosDias } from '../../../core/analyticsSeries.js';
 
 const log = createLogger('mercadopago');
@@ -1241,7 +1243,7 @@ export class MercadoPagoService {
     if (!body.dryRun) {
       for (const fila of filas) {
         const previo = this.mpPagoRepo.query()
-          .select('id', 'estado', 'cobro_id')
+          .select('id', 'estado', 'cobro_id', 'venta_id')
           .where('cuenta_id', cuentaId)
           .where('payment_id', fila.payment_id)
           .get();
@@ -1268,6 +1270,16 @@ export class MercadoPagoService {
           estado: 'warning',
           mensaje: `El pago MP ${fila.payment_id} pasó a ${fila.estado} y ya tiene un cobro creado: revisá el cobro.`,
         });
+        try {
+          domainBus.emit('mp.pago_en_revision', {
+            empresa_id: getActiveEmpresaId() || 1,
+            payment_id: fila.payment_id,
+            estado: fila.estado,
+            cobro_id: previo.cobro_id || null,
+            venta_id: previo.venta_id || null,
+            monto_reembolsado: montoReembolsadoDesdePagoMp(fila),
+          });
+        } catch { /* el aviso nunca rompe la sincronización */ }
       }
     }
     if (!resultado.dryRun) {
