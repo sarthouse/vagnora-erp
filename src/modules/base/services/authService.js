@@ -6,6 +6,7 @@ import { isSmtpConfigured, sendSmtpMail } from './smtpService.js';
 import { sanitizeRichHtml } from '../../../core/sanitize.js';
 import { getCurrentDbName } from '../../../db.js';
 import { PASSWORD_MIN_LENGTH, soloDigitosDocumento, esCuitCuilValido, formatearCuitCuil } from '../../../../public/lib/ssotConstants.js';
+import { featureEnabled } from './featureFlagsService.js';
 
 export { PASSWORD_MIN_LENGTH };
 
@@ -18,6 +19,7 @@ const usuarioRepo = new BaseRepository({
   columns: ['username', 'nombre', 'email', 'password_hash', 'grupo_id', 'contacto_id', 'activo', 'firma_correo'],
 });
 const contactoRepo = new BaseRepository({ table: 'contactos' });
+const empleadoRepoSesion = new BaseRepository({ model: MODELS.empleados });
 const grupoRepo = new BaseRepository({
   table: 'grupos',
   columns: ['nombre', 'descripcion', 'permisos_json', 'es_admin'],
@@ -272,6 +274,12 @@ export function getSessionUser(req) {
   const user = mapUserRow(row);
   if (!user) return null;
   user.empresas = listUserEmpresas(user.id, user.es_admin);
+  try {
+    const emp = empleadoRepoSesion.query().select('id', 'activo', 'fecha_baja').where('usuario_id', user.id).get()
+      || (user.contacto_id ? empleadoRepoSesion.query().select('id', 'activo', 'fecha_baja').where('contacto_id', user.contacto_id).get() : null);
+    user.empleado_id = emp && Number(emp.activo) !== 0 && !String(emp.fecha_baja || '').trim() ? Number(emp.id) : null;
+  } catch { user.empleado_id = null; }
+  try { user.fichajes_habilitados = featureEnabled('rrhh', 'fichajes'); } catch { user.fichajes_habilitados = true; }
   return user;
 }
 

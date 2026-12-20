@@ -123,7 +123,7 @@ function setAuthenticatedUI(user) {
           });
         });
       }
-      api('/api/portal-auth/fichajes').then(() => { btnFichar.hidden = false; }).catch(() => { btnFichar.hidden = true; });
+      btnFichar.hidden = !(user.empleado_id && user.fichajes_habilitados !== false);
     }
     loadComprobantesCatalog(api);
     const savedCollapsed = sessionStorage.getItem('vng_sidebar_collapsed') === '1';
