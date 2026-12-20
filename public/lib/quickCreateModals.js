@@ -70,7 +70,7 @@ export function openQuickCreateContactoModal({
       `,
       footerHtml: `
         <button type="submit" form="form-quick-contacto" class="btn btn-primary">Crear Contacto</button>
-        <button type="button" class="btn secondary" data-close-modal>Cancelar</button>
+        <button type="button" class="btn-secondary" data-close-modal>Cancelar</button>
       `,
       onClose: () => finish(null),
       onMount: (modal, close) => {
@@ -139,7 +139,7 @@ export function openQuickCreateProyectoModal({ initialName = '' } = {}) {
       `,
       footerHtml: `
         <button type="submit" form="form-quick-proyecto" class="btn btn-primary">Crear Proyecto</button>
-        <button type="button" class="btn secondary" data-close-modal>Cancelar</button>
+        <button type="button" class="btn-secondary" data-close-modal>Cancelar</button>
       `,
       onClose: () => finish(null),
       onMount: (modal, close) => {

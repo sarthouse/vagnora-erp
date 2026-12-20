@@ -198,7 +198,7 @@ async function renderWebhooksTab(container, allEvents) {
       title: `Entregas — ${wh.nombre}`,
       size: 'xl',
       bodyHtml: `<div id="wh-deliveries-table"></div>`,
-      footerHtml: `<button type="button" class="btn secondary" data-close-modal>Cerrar</button>`,
+      footerHtml: `<button type="button" class="btn-secondary" data-close-modal>Cerrar</button>`,
       onMount: (modal) => {
         const tableEl = modal.querySelector('#wh-deliveries-table');
         renderDataTable(tableEl, {

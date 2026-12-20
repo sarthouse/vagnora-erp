@@ -28,6 +28,7 @@ export class ProyectoEventoService {
     this.suscripcionRepo = deps.suscripcionRepo || new BaseRepository({ model: MODELS.suscripciones });
     this.pedidoRepo = deps.pedidoRepo || new BaseRepository({ model: MODELS.pedidos });
     this.ventaRepo = deps.ventaRepo || new BaseRepository({ model: MODELS.ventas });
+    this.casoRepo = deps.casoRepo || new BaseRepository({ model: MODELS.casos });
   }
 
   listEventos({ proyecto_id, responsable_id, tipo, desde, hasta } = {}) {
@@ -259,7 +260,34 @@ export class ProyectoEventoService {
         }));
     } catch { /* sin AFIP configurado el calendario sigue sin esa fuente */ }
 
-    return [...eventos, ...hitos, ...tareas, ...suscripciones, ...requerimientos, ...facturasVencidas, ...afipItems]
+    const casos = (() => {
+      try {
+        return this.casoRepo.query()
+          .whereNotIn('estado', ['Resuelto', 'Cerrado', 'Cancelado'])
+          .where('fecha_compromiso', '!=', '')
+          .whereNotNull('fecha_compromiso')
+          .all()
+          .filter((c) => inRange(c.fecha_compromiso))
+          .map((c) => ({
+            uid: `caso-${c.id}`,
+            origen: 'caso',
+            id: c.id,
+            proyecto_id: null,
+            proyecto_nombre: '',
+            titulo: `Caso ${c.numero || ''}: ${c.titulo || ''}`.trim(),
+            descripcion: c.descripcion || '',
+            tipo: 'caso',
+            estado: c.estado,
+            fecha: cut10(c.fecha_compromiso),
+            fecha_inicio: cut10(c.fecha_compromiso),
+            fecha_fin: cut10(c.fecha_compromiso),
+            todo_el_dia: true,
+            responsable_nombre: '',
+          }));
+      } catch { return []; }
+    })();
+
+    return [...eventos, ...hitos, ...tareas, ...suscripciones, ...requerimientos, ...facturasVencidas, ...afipItems, ...casos]
       .sort((a, b) => a.fecha.localeCompare(b.fecha));
   }
 

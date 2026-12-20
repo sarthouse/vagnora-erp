@@ -350,6 +350,12 @@
 .ve-gantt-header, .ve-gantt-row {
   display: grid;
   grid-template-columns: 270px minmax(500px, 1fr);
+}
+
+@media (max-width: 767px) {
+  .ve-gantt-header, .ve-gantt-row {
+    grid-template-columns: 170px minmax(420px, 1fr);
+  }
   align-items: stretch;
   border-bottom: 1px solid var(--border);
 }

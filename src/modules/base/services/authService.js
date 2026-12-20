@@ -68,6 +68,8 @@ export const ALL_PERMISSIONS = [
   { key: 'ventas.editar', label: 'Ventas · Facturar, POS, CRM y canales' },
   { key: 'ventas.anular', label: 'Ventas · Anular ventas y emitir notas de crédito' },
   { key: 'comisiones.liquidar', label: 'Comisiones · Liquidar comisiones de vendedores' },
+  { key: 'casos.ver', label: 'Casos · Ver casos, RMA y servicio técnico' },
+  { key: 'casos.editar', label: 'Casos · Crear y editar casos' },
   { key: 'tesoreria.ver', label: 'Tesorería · Ver' },
   { key: 'tesoreria.editar', label: 'Tesorería · Cuentas, proyecciones y movimientos generales' },
   { key: 'tesoreria.cobrar', label: 'Tesorería · Cobrar (crear, confirmar y anular cobros)' },

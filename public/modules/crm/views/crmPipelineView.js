@@ -37,14 +37,16 @@ export async function renderCrmPipelineView() {
   try { vistaKanban = localStorage.getItem('crmPipelineVista') === 'kanban'; } catch { vistaKanban = false; }
 
   const draw = async () => {
+    let fallosCarga = 0;
+    const conFallback = (promesa, fallback) => Promise.resolve(promesa).catch(() => { fallosCarga += 1; return fallback; });
     const [oportunidades, waitlist, outbox, canales, contactos, productos, etapasRes] = await Promise.all([
-      api(`/api/crm/oportunidades${filtroEtapa ? `?etapa=${encodeURIComponent(filtroEtapa)}` : ''}`).catch(() => []),
-      api('/api/crm/lista-espera').catch(() => []),
-      api('/api/crm/outbox?limit=80').catch(() => []),
-      api('/api/crm/canales').catch(() => []),
-      api('/api/contactos?es_cliente=1').catch(() => []),
-      api('/api/productos?se_vende=1').catch(() => []),
-      api('/api/crm/etapas').catch(() => []),
+      conFallback(api(`/api/crm/oportunidades${filtroEtapa ? `?etapa=${encodeURIComponent(filtroEtapa)}` : ''}`), []),
+      conFallback(api('/api/crm/lista-espera'), []),
+      conFallback(api('/api/crm/outbox?limit=80'), []),
+      conFallback(api('/api/crm/canales'), []),
+      conFallback(api('/api/contactos?es_cliente=1'), []),
+      conFallback(api('/api/productos?se_vende=1'), []),
+      conFallback(api('/api/crm/etapas'), []),
     ]);
 
     const etapas = (Array.isArray(etapasRes) && etapasRes.length ? etapasRes : Object.values(ETAPAS_OPORTUNIDAD).map((e, idx) => ({
@@ -66,6 +68,7 @@ export async function renderCrmPipelineView() {
     mountPageView(root, {
       title: 'Pipeline CRM y Oportunidades',
       subtitle: 'Embudo comercial, motivos de pérdida y lista de espera automática por reposición de stock.',
+      bodyHtml: fallosCarga > 0 ? '<div class="card mb-md"><p class="muted">No se pudo cargar parte de la información del pipeline. Reintentá en unos segundos.</p></div>' : '',
       kpis: [
         { label: 'Oportunidades Abiertas', value: String(abiertas.length) },
         { label: 'Valor en Pipeline', value: fmtMoney(valorPipeline), tone: 'accent' },
@@ -134,7 +137,7 @@ export async function renderCrmPipelineView() {
               `,
               footerHtml: `
                 <button type="submit" form="form-new-op" class="btn btn-primary">Crear Oportunidad</button>
-                <button type="button" class="btn secondary" data-close-modal>Cancelar</button>
+                <button type="button" class="btn-secondary" data-close-modal>Cancelar</button>
               `,
               onMount: (modal, close) => {
                 const seleccionadosNueva = new Set();

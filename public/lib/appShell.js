@@ -95,6 +95,7 @@ export const NAV_GROUPS = [
     title: 'Proyectos y Documentos',
     items: [
       { href: '/proyectos', label: 'Proyectos', menu: 'Gestión', perm: 'proyectos.ver' },
+      { href: '/casos', label: 'Casos', menu: 'Gestión', perm: 'casos.ver' },
       { href: '/proyectos/calendario', label: 'Calendario', menu: 'Gestión', perm: 'proyectos.ver' },
       { href: '/proyectos/documentos', label: 'Base de Conocimiento', menu: 'Documentos', perm: 'proyectos.ver' },
       { href: '/proyectos/hojas', label: 'Tablas y Hojas', menu: 'Datos', perm: 'proyectos.ver' },

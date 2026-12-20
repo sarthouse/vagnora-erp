@@ -729,7 +729,7 @@ export async function renderVentaFormView({ id } = {}) {
           <div id="vta-totals-host"></div>
         </div>
 
-        ${(existing?.seriales?.length) ? `<div class="card mb-md"><div class="card-header"><h2>Series entregadas</h2></div><div class="card-body">${existing.seriales.map(sr => `<div><code>${esc(sr.codigo)}</code> <span class="muted text-sm">Línea #${esc(sr.venta_linea_id || '-')} · ${esc(sr.serial_estado || '')}</span></div>`).join('')}</div></div>` : ''}
+        ${(existing?.seriales?.length) ? `<div class="card mb-md"><div class="card-header"><h2>Series entregadas</h2></div><div class="card-body">${existing.seriales.map(sr => `<div><code>${esc(sr.codigo)}</code> <span class="muted text-sm">Línea #${esc(sr.venta_linea_id || '-')} · ${esc(sr.serial_estado || '')}${sr.garantia_hasta ? ` · Garantía hasta ${esc(sr.garantia_hasta)}` : ''}</span></div>`).join('')}</div></div>` : ''}
 
         <div id="vta-global-imp-card" class="card mb-md"></div>
       </form>

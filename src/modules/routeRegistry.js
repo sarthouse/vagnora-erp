@@ -13,6 +13,7 @@ import * as posMod from './pos/index.js';
 import * as etiquetasMod from './etiquetas/index.js';
 import * as crmMod from './crm/index.js';
 import * as proyectosMod from './proyectos/index.js';
+import * as casosMod from './casos/index.js';
 import * as mercadopagoMod from './mercadopago/index.js';
 
 const MODULE_ROUTE_HANDLERS = [
@@ -31,6 +32,7 @@ const MODULE_ROUTE_HANDLERS = [
   ...etiquetasMod.routeHandlers,
   ...crmMod.routeHandlers,
   ...proyectosMod.routeHandlers,
+  ...casosMod.routeHandlers,
   ...mercadopagoMod.routeHandlers,
 ];
 

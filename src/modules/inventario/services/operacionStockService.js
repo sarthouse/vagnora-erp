@@ -94,6 +94,7 @@ function sanitizeLineas(lineas, { tipo = '', defaultDireccion = 'ingreso' } = {}
       costo_unitario: Math.max(0, Number(l.costo_unitario) || 0),
       seriales: parseCodigosSeriales(l),
       seriales_json: JSON.stringify(parseCodigosSeriales(l)),
+      garantia_hasta: String(l.garantia_hasta || '').trim().slice(0, 10),
       venta_linea_id: l.venta_linea_id ? Number(l.venta_linea_id) : null,
       ...snap,
     };
@@ -849,6 +850,7 @@ export class OperacionStockService {
             direccion: dirVal,
             seriales: codigosConfirmar,
             seriales_json: JSON.stringify(codigosConfirmar),
+            garantia_hasta: String(match?.garantia_hasta || orig.garantia_hasta || '').trim().slice(0, 10),
           });
         }
       } else {

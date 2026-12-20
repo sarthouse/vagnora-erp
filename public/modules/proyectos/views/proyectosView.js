@@ -336,7 +336,7 @@ export async function renderNuevoProyectoView() {
         ${buildProyectoFormHtml({ responsables, contactos, conveniosCct, formId: 'form-nuevo-proyecto' })}
         <div class="card-body">
           <div class="actions">
-            <a href="/proyectos" data-link class="btn secondary">Cancelar</a>
+            <a href="/proyectos" data-link class="btn-secondary">Cancelar</a>
             <button type="submit" form="form-nuevo-proyecto" class="btn btn-primary">Crear Proyecto</button>
           </div>
         </div>

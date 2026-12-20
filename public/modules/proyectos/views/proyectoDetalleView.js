@@ -39,18 +39,22 @@ export async function renderProyectoDetalleView(proyectoId) {
   const responsables = await api('/api/tareas/responsables').catch(() => []);
 
   const draw = async () => {
+    let fallosCarga = 0;
+    const conFallback = (promesa, fallback) => Promise.resolve(promesa).catch(() => { fallosCarga += 1; return fallback; });
     const [pry, tareas, tiempos, calItems, docs, hojas, rent] = await Promise.all([
-      api(`/api/proyectos/${id}`).catch(() => null),
-      api(`/api/tareas?proyecto_id=${id}`).catch(() => []),
-      api(`/api/proyecto-tiempos?proyecto_id=${id}`).catch(() => []),
-      api(`/api/proyectos/calendario?proyecto_id=${id}`).catch(() => []),
-      api(`/api/proyecto-documentos?proyecto_id=${id}`).catch(() => []),
-      api(`/api/proyecto-hojas?proyecto_id=${id}`).catch(() => []),
-      api(`/api/proyectos/${id}/rentabilidad`).catch(() => ({ ventas: [], ordenes_compra: [], ordenes_produccion: [] })),
+      conFallback(api(`/api/proyectos/${id}`), null),
+      conFallback(api(`/api/tareas?proyecto_id=${id}`), []),
+      conFallback(api(`/api/proyecto-tiempos?proyecto_id=${id}`), []),
+      conFallback(api(`/api/proyectos/calendario?proyecto_id=${id}`), []),
+      conFallback(api(`/api/proyecto-documentos?proyecto_id=${id}`), []),
+      conFallback(api(`/api/proyecto-hojas?proyecto_id=${id}`), []),
+      conFallback(api(`/api/proyectos/${id}/rentabilidad`), { ventas: [], ordenes_compra: [], ordenes_produccion: [] }),
     ]);
 
     if (!pry) {
-      root.innerHTML = '<div class="card"><h2>Proyecto no encontrado</h2><a class="btn" href="/proyectos" data-link>Volver al listado</a></div>';
+      root.innerHTML = fallosCarga > 0
+        ? '<div class="card"><h2>No se pudo cargar el proyecto</h2><p class="muted">Reintentá en unos segundos.</p><a class="btn" href="/proyectos" data-link>Volver al listado</a></div>'
+        : '<div class="card"><h2>Proyecto no encontrado</h2><a class="btn" href="/proyectos" data-link>Volver al listado</a></div>';
       return;
     }
 
@@ -347,6 +351,7 @@ export async function renderProyectoDetalleView(proyectoId) {
           label: 'Resumen y Hitos',
           badge: hitos.length,
           html: `
+            ${fallosCarga > 0 ? '<div class="card mb-md"><p class="muted">No se pudo cargar parte de la información de este proyecto. Reintentá en unos segundos.</p></div>' : ''}
             <div class="card">
               <div class="card-header"><h2>Datos del Proyecto</h2></div>
               <div class="kv-grid">

@@ -3,6 +3,7 @@ import { renderFlujoCajaView } from './views/flujoCajaView.js';
 import { renderChequesView } from './views/chequesView.js';
 import { renderTesoreriaCuentasView } from './views/tesoreriaCuentasView.js';
 import { renderConciliacionBancariaView } from '../contabilidad/views/contabilidadAvanzadaView.js';
+import { renderMargenConsolidadoView } from './views/margenConsolidadoView.js';
 import { registerTesoreriaTours } from './tour.js';
 
 export function registerTesoreriaFrontend(registry, addRoute) {
@@ -18,4 +19,5 @@ export function registerTesoreriaFrontend(registry, addRoute) {
   addRoute('/tesoreria/cobros', () => renderCobrosView(), 'tesoreria.ver');
   addRoute('/tesoreria/cobros/nuevo', () => renderCobroFormView(), 'tesoreria.editar');
   addRoute('/tesoreria/conciliacion', () => renderConciliacionBancariaView(), 'tesoreria.ver');
+  addRoute('/reportes/margen-consolidado', () => renderMargenConsolidadoView(), 'tesoreria.ver');
 }

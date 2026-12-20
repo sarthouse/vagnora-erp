@@ -12,6 +12,7 @@ import { renderDocument } from '../../../core/print/declarative.js';
 import { specCobro, specPago, detalleDesdeSnapshot } from '../print/cobroPagoDeclarativo.js';
 import { specBalance, specLibroMayor, specEstadoResultados } from '../../contabilidad/print/reportesDeclarativo.js';
 import { specCuentaCorriente } from '../print/cuentaCorrienteDeclarativo.js';
+import { getMargenConsolidado } from '../services/margenConsolidadoService.js';
 
 function rangoDesdeQuery(query) {
   const periodo = query.get('periodo') || '';
@@ -42,6 +43,11 @@ const router = createRouter()
     const empCfg = getEmpresaConfig();
     return sendPdf(res, renderDocument(specLibroMayor({ ...detalle, filtros: { desde, hasta } }, empCfg), empCfg), `LibroMayor_${detalle.cuenta?.codigo || params.cuentaId}.pdf`);
   })
+  .get('/api/reportes/margen-consolidado', ({ query }) => getMargenConsolidado({
+    desde: query.get('desde') || undefined,
+    hasta: query.get('hasta') || undefined,
+    agrupar: query.get('agrupar') || 'producto',
+  }))
   .get('/api/print/cuenta-corriente/:contactoId/pdf', async ({ params, res }) => {
     const cuentaCorriente = orNotFound(await tesSvc.getCuentaCorriente(Number(params.contactoId)), 'Contacto no encontrado');
     const empCfg = getEmpresaConfig();

@@ -217,7 +217,7 @@ export function renderKanbanBoard(container, {
             <div class="ve-kanban-cards">
               ${items.length
                 ? items.map(r => `
-                  <div class="ve-kanban-card" ${onMove ? 'draggable="true"' : ''} data-kanban-id="${esc(r[idKey])}" data-kanban-from="${esc(colId)}">
+                  <div class="ve-kanban-card" ${onMove ? 'draggable="true" tabindex="0" role="button"' : ''} data-kanban-id="${esc(r[idKey])}" data-kanban-from="${esc(colId)}">
                     ${renderCard ? renderCard(r) : `${esc(r.nombre || r.codigo || r[idKey])}`}
                   </div>
                 `).join('')
@@ -250,11 +250,16 @@ export function renderKanbanBoard(container, {
       col.addEventListener('drop', async (e) => {
         e.preventDefault();
         col.classList.remove('drag-over');
-        const targetCol = col.dataset.kanbanCol;
-        if (!draggedId || targetCol === draggedFrom) return;
-        const row = rows.find(r => String(r[idKey]) === String(draggedId));
-        const card = container.querySelector(`.ve-kanban-card[data-kanban-id="${CSS.escape(String(draggedId))}"]`);
-        const origenCol = container.querySelector(`.ve-kanban-col[data-kanban-col="${CSS.escape(String(draggedFrom))}"]`);
+        moverTarjeta(draggedId, draggedFrom, col.dataset.kanbanCol);
+      });
+    });
+    const colsOrdenadas = Array.from(container.querySelectorAll('.ve-kanban-col')).map((c) => c.dataset.kanbanCol);
+    async function moverTarjeta(cardId, desdeCol, targetCol) {
+        if (!cardId || !targetCol || targetCol === desdeCol) return;
+        const col = container.querySelector(`.ve-kanban-col[data-kanban-col="${CSS.escape(String(targetCol))}"]`);
+        if (!col) return;
+        const row = rows.find(r => String(r[idKey]) === String(cardId));
+        const card = container.querySelector(`.ve-kanban-card[data-kanban-id="${CSS.escape(String(cardId))}"]`);
         const destinoCards = col.querySelector('.ve-kanban-cards');
         // Optimista: la tarjeta se mueve ya; si onMove rechaza o devuelve
         // false, vuelve a su columna original sin que cada módulo
@@ -265,20 +270,30 @@ export function renderKanbanBoard(container, {
           card.dataset.kanbanFrom = String(targetCol);
         }
         const revertir = () => {
-          const colOrigen = container.querySelector(`.ve-kanban-col[data-kanban-col="${CSS.escape(String(draggedFrom))}"]`);
+          const colOrigen = container.querySelector(`.ve-kanban-col[data-kanban-col="${CSS.escape(String(desdeCol))}"]`);
           const hostOrigen = colOrigen?.querySelector('.ve-kanban-cards');
           if (card && hostOrigen) {
-            card.dataset.kanbanFrom = String(draggedFrom);
+            card.dataset.kanbanFrom = String(desdeCol);
             hostOrigen.appendChild(card);
           }
         };
         try {
-          const resultado = await onMove(draggedId, targetCol, row);
+          const resultado = await onMove(cardId, targetCol, row);
           if (resultado === false) revertir();
         } catch (err) {
           revertir();
           toast(err?.message || 'No se pudo mover la tarjeta', true);
         }
+    }
+    container.querySelectorAll('.ve-kanban-card[tabindex="0"]').forEach(card => {
+      card.addEventListener('keydown', (e) => {
+        if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
+        e.preventDefault();
+        const desdeCol = card.dataset.kanbanFrom;
+        const idx = colsOrdenadas.indexOf(desdeCol);
+        const destino = colsOrdenadas[idx + (e.key === 'ArrowRight' ? 1 : -1)];
+        if (!destino) return;
+        moverTarjeta(card.dataset.kanbanId, desdeCol, destino);
       });
     });
   }

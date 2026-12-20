@@ -53,7 +53,7 @@ const MODULES = [
   {
     id: 'tesoreria',
     label: 'Tesorería',
-    prefixes: ['/tesoreria'],
+    prefixes: ['/tesoreria', '/reportes'],
     load: () => import('./tesoreria/index.js'),
     register: 'registerTesoreriaFrontend',
   },
@@ -91,6 +91,13 @@ const MODULES = [
     prefixes: ['/crm'],
     load: () => import('./crm/index.js'),
     register: 'registerCrmFrontend',
+  },
+  {
+    id: 'casos',
+    label: 'Casos',
+    prefixes: ['/casos'],
+    load: () => import('./casos/index.js'),
+    register: 'registerCasosFrontend',
   },
   {
     id: 'proyectos',

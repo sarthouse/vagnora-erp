@@ -274,9 +274,9 @@ export async function startTour(tourId, { stepIndex = 0 } = {}) {
       ${step.body ? `<div class="vng-tour-block"><strong>Cómo hacerlo</strong><p>${esc(step.body)}</p></div>` : ''}
       ${step.tip ? `<div class="vng-tour-tip"><strong>A tener en cuenta</strong><p>${esc(step.tip)}</p></div>` : ''}
       <div class="vng-tour-footer">
-        <button type="button" class="btn secondary btn-sm" data-tour-act="skip">Salir</button>
+        <button type="button" class="btn-secondary btn-sm" data-tour-act="skip">Salir</button>
         <div class="vng-tour-nav-btns">
-          ${!isFirst ? '<button type="button" class="btn secondary btn-sm" data-tour-act="prev">← Anterior</button>' : ''}
+          ${!isFirst ? '<button type="button" class="btn-secondary btn-sm" data-tour-act="prev">← Anterior</button>' : ''}
           <button type="button" class="btn btn-primary btn-sm" data-tour-act="next">${isLast ? 'Finalizar ✓' : 'Siguiente →'}</button>
         </div>
       </div>
@@ -354,12 +354,12 @@ export function openTourCenter() {
         <p class="muted">Elegí un recorrido guiado. Cada paso explica para qué sirve cada pantalla, cómo cargarlo y qué tener en cuenta para no equivocarte.</p>
         <div class="vng-tour-search-row">
           <input type="search" id="vng-tour-search" class="input" placeholder="Buscar tema (ej: diarios, recetas, facturas, cheques, importar, woocommerce...)" />
-          <button type="button" class="btn secondary btn-sm" id="vng-tour-reset">Reiniciar avance</button>
+          <button type="button" class="btn-secondary btn-sm" id="vng-tour-reset">Reiniciar avance</button>
         </div>
         <div id="vng-tour-catalog" class="vng-tour-catalog"></div>
       </div>
     `,
-    footerHtml: '<button type="button" class="btn secondary" data-modal-close>Cerrar</button>',
+    footerHtml: '<button type="button" class="btn-secondary" data-modal-close>Cerrar</button>',
     onMount: (el, close) => {
       const catalogEl = el.querySelector('#vng-tour-catalog');
       const searchEl = el.querySelector('#vng-tour-search');
@@ -455,8 +455,8 @@ export function maybePromptWelcomeTour() {
       </div>
     `,
     footerHtml: `
-      <button type="button" class="btn secondary btn-sm" id="vng-welcome-never">No volver a mostrar</button>
-      <button type="button" class="btn secondary" data-modal-close>Más tarde</button>
+      <button type="button" class="btn-secondary btn-sm" id="vng-welcome-never">No volver a mostrar</button>
+      <button type="button" class="btn-secondary" data-modal-close>Más tarde</button>
       <button type="button" class="btn btn-primary" id="vng-welcome-start">Comenzar recorrido</button>
     `,
     onMount: (el, close) => {

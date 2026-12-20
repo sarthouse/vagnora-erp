@@ -1,0 +1,144 @@
+import { BaseRepository } from '../../../core/BaseRepository.js';
+import { MODELS } from '../../../db/models.js';
+import { ESTADOS_VENTA, CLASES_DOCUMENTO } from '../../../core/stateMachine.js';
+import { getEmpresaConfig } from '../../base/services/configService.js';
+
+const r2 = (n) => Number(Number(n || 0).toFixed(2));
+
+function canalDeVenta(venta) {
+  const src = String(venta?.external_source || '').trim().toLowerCase();
+  if (src.includes('mercadolibre') || src.includes('meli')) return 'mercadolibre';
+  if (src.includes('woocommerce') || src.includes('woo')) return 'web';
+  if (src.includes('mercadopago') || src === 'mp') return 'mercadopago';
+  return 'directo';
+}
+
+function pctCanal(canal, configsPorCanal) {
+  const cfg = configsPorCanal.get(canal);
+  if (!cfg) return 0;
+  return Math.max(0,
+    Number(cfg.comision_pct || 0)
+    + Number(cfg.financiacion_pct || 0)
+    + Number(cfg.adquisicion_pct || 0)
+    + Number(cfg.gestion_pct || 0));
+}
+
+export class MargenConsolidadoService {
+  constructor(deps = {}) {
+    this.ventaRepo = deps.ventaRepo || new BaseRepository({ model: MODELS.ventas });
+    this.ventaLineaRepo = deps.ventaLineaRepo || new BaseRepository({ model: MODELS.venta_lineas });
+    this.productoRepo = deps.productoRepo || new BaseRepository({ model: MODELS.productos });
+    this.loteRepo = deps.loteRepo || new BaseRepository({ model: MODELS.lotes });
+    this.canalConfigRepo = deps.canalConfigRepo || new BaseRepository({ model: MODELS.canal_costos_config });
+    this.getEmpresaConfigFn = deps.getEmpresaConfigFn || getEmpresaConfig;
+  }
+
+
+/**
+ * Margen consolidado (MVP): ingresos netos de ventas confirmadas menos CMV
+ * (costo del lote consumido, o costo/promedio del producto según método de
+ * valuación de la empresa) menos cargos de canal estimados desde la
+ * configuración de costos por canal (`canal_costos_config`). Las NC
+ * restan (signo -1). Sin prorrateo de indirectos todavía.
+ */
+  getMargenConsolidado({ desde = null, hasta = null, agrupar = 'producto' } = {}) {
+  const porProducto = String(agrupar || 'producto') !== 'canal';
+  const qb = this.ventaRepo.query('v')
+    .select('v.id', 'v.fecha', 'v.estado', 'v.clase_documento', 'v.external_source', 'v.total', 'v.neto')
+    .whereIn('v.estado', [ESTADOS_VENTA.CONFIRMADA, ESTADOS_VENTA.ENTREGADA]);
+  if (desde) qb.where('v.fecha', '>=', String(desde).slice(0, 10));
+  if (hasta) qb.where('v.fecha', '<=', String(hasta).slice(0, 10));
+  const ventas = qb.all();
+  if (!ventas.length) return { agrupar: porProducto ? 'producto' : 'canal', filas: [], totales: { ingresos: 0, cmv: 0, cargos_canal: 0, margen_neto: 0, margen_pct: 0 } };
+
+  const ventaIds = ventas.map((v) => v.id);
+  const ventaPorId = new Map(ventas.map((v) => [Number(v.id), v]));
+  const lineas = this.ventaLineaRepo.query('vl')
+    .select('vl.venta_id', 'vl.producto_id', 'vl.cantidad', 'vl.subtotal', 'vl.lote_id')
+    .whereIn('vl.venta_id', ventaIds)
+    .all();
+
+  const prodIds = [...new Set(lineas.map((l) => Number(l.producto_id)).filter(Boolean))];
+  const prodPorId = new Map(
+    (prodIds.length ? this.productoRepo.query().whereIn('id', prodIds).all() : []).map((p) => [Number(p.id), p]),
+  );
+  const loteIds = [...new Set(lineas.map((l) => Number(l.lote_id)).filter(Boolean))];
+  const lotePorId = new Map(
+    (loteIds.length ? this.loteRepo.query().whereIn('id', loteIds).all() : []).map((l) => [Number(l.id), l]),
+  );
+  const configsPorCanal = new Map(
+    this.canalConfigRepo.query().where('activo', 1).all().map((c) => [String(c.canal), c]),
+  );
+  const metodoPromedio = this.getEmpresaConfigFn()?.metodo_valuacion_inventario === 'promedio';
+
+  const grupos = new Map();
+  const filaDe = (clave, base) => {
+    if (!grupos.has(clave)) grupos.set(clave, { ...base, ingresos: 0, cmv: 0, cargos_canal: 0 });
+    return grupos.get(clave);
+  };
+
+  for (const linea of lineas) {
+    const venta = ventaPorId.get(Number(linea.venta_id));
+    if (!venta) continue;
+    const signo = venta.clase_documento === CLASES_DOCUMENTO.NOTA_CREDITO ? -1 : 1;
+    const prod = linea.producto_id ? prodPorId.get(Number(linea.producto_id)) : null;
+    const lote = linea.lote_id ? lotePorId.get(Number(linea.lote_id)) : null;
+    const costoUnit = lote?.costo_unitario !== undefined && Number(lote.costo_unitario) > 0
+      ? Number(lote.costo_unitario)
+      : (metodoPromedio
+          ? (Number(prod?.costo_promedio) > 0 ? Number(prod.costo_promedio) : Number(prod?.costo || 0))
+          : Number(prod?.costo || 0));
+
+    const canal = canalDeVenta(venta);
+    const fila = porProducto
+      ? filaDe(`p:${linea.producto_id || 's'}`, {
+          clave: `p:${linea.producto_id || 's'}`,
+          producto_id: linea.producto_id || null,
+          producto_nombre: prod?.nombre || 'Sin producto',
+          canal,
+        })
+      : filaDe(`c:${canal}`, { clave: `c:${canal}`, canal });
+
+    const ingreso = signo * Number(linea.subtotal || 0);
+    fila.ingresos += ingreso;
+    fila.cmv += signo * Number(linea.cantidad || 0) * costoUnit;
+    fila.cargos_canal += ingreso * (pctCanal(canal, configsPorCanal) / 100);
+  }
+
+  const filas = [...grupos.values()].map((f) => {
+    const margenNeto = r2(f.ingresos - f.cmv - f.cargos_canal);
+    return {
+      ...f,
+      ingresos: r2(f.ingresos),
+      cmv: r2(f.cmv),
+      cargos_canal: r2(f.cargos_canal),
+      margen_neto: margenNeto,
+      margen_pct: f.ingresos !== 0 ? r2((margenNeto / f.ingresos) * 100) : 0,
+    };
+  }).sort((a, b) => b.margen_neto - a.margen_neto);
+
+  const totales = filas.reduce((acc, f) => ({
+    ingresos: acc.ingresos + f.ingresos,
+    cmv: acc.cmv + f.cmv,
+    cargos_canal: acc.cargos_canal + f.cargos_canal,
+    margen_neto: acc.margen_neto + f.margen_neto,
+  }), { ingresos: 0, cmv: 0, cargos_canal: 0, margen_neto: 0 });
+  return {
+    agrupar: porProducto ? 'producto' : 'canal',
+    desde: desde || null,
+    hasta: hasta || null,
+    filas,
+    totales: {
+      ingresos: r2(totales.ingresos),
+      cmv: r2(totales.cmv),
+      cargos_canal: r2(totales.cargos_canal),
+      margen_neto: r2(totales.margen_neto),
+      margen_pct: totales.ingresos !== 0 ? r2((totales.margen_neto / totales.ingresos) * 100) : 0,
+    },
+  };
+}
+
+}
+
+export const defaultMargenConsolidadoService = new MargenConsolidadoService();
+export const getMargenConsolidado = (...args) => defaultMargenConsolidadoService.getMargenConsolidado(...args);

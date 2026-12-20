@@ -20,6 +20,7 @@ export async function renderCalendarioView() {
     { id: 'requerimiento', label: 'Requerimientos' },
     { id: 'afip', label: 'Vencimientos AFIP' },
     { id: 'factura_vencimiento', label: 'Vencimientos de facturas' },
+    { id: 'caso', label: 'Casos / RMA' },
   ];
   const origenesActivos = new Set(ORIGENES_CAL.map((o) => o.id));
   let todosItems = [];

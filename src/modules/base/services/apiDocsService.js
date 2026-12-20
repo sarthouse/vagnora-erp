@@ -34,6 +34,7 @@ export const WEBHOOK_EVENTS = Object.freeze([
   { id: 'suscripcion.ciclo_generado', modulo: 'Ventas', descripcion: 'Se genera un ciclo de una suscripción de ventas: se crea su venta (y el link de Mercado Pago si el modo de cobro es link_mp).' },
   { id: 'afip.error_emision', modulo: 'Fiscal', descripcion: 'Falla la emisión de un comprobante fiscal en AFIP (no se obtuvo el CAE).' },
   { id: 'mp.pago_en_revision', modulo: 'Mercado Pago', descripcion: 'Un pago de Mercado Pago ya cobrado pasa a revisión, mediación, contracargo o reembolso.' },
+  { id: 'caso.cerrado', modulo: 'Postventa', descripcion: 'Un caso de soporte, garantía, RMA o servicio técnico pasa a Resuelto o Cerrado.' },
 ]);
 
 const API_ENDPOINTS_CATALOG = [

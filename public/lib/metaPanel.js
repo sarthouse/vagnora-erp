@@ -85,7 +85,7 @@ export async function renderMetaPanel(container, { entidadTipo, entidadId, titul
         <div class="sx-16cf6c">
           <div class="sx-132437">
             <span><strong>${esc(n.autor_nombre || 'Sistema')}</strong> · ${fmtDateTime(n.created_at)}</span>
-            <button type="button" class="btn danger btn-sm sx-50ad51" data-del-nota="${n.id}">×</button>
+            <button type="button" class="btn-danger btn-sm sx-50ad51" data-del-nota="${n.id}">×</button>
           </div>
           <div class="sx-cc9088">${esc(n.contenido)}</div>
         </div>`;
@@ -96,7 +96,7 @@ export async function renderMetaPanel(container, { entidadTipo, entidadId, titul
         <div class="sx-16cf6c">
           <div class="sx-132437">
             <a href="/api/adjuntos/${a.id}/download" target="_blank" rel="noopener" class="sx-819219">${esc(a.nombre_original)}</a>
-            <button type="button" class="btn danger btn-sm sx-50ad51" data-del-adj="${a.id}">×</button>
+            <button type="button" class="btn-danger btn-sm sx-50ad51" data-del-adj="${a.id}">×</button>
           </div>
           <div class="sx-8f12e5">${fmtSize(a.tamano)} · ${esc(a.autor_nombre || 'Sistema')} · ${fmtDateTime(a.created_at)}</div>
         </div>`;

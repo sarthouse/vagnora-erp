@@ -213,9 +213,11 @@ export class VentaService {
     .all();
 
   const impuestos = ventaImpuestoRepo.findWhere({ venta_id: Number(id) }, { orderBy: 'id ASC' });
-  const seriales = new BaseRepository({ model: MODELS.venta_linea_seriales }).query()
-    .where('venta_id', Number(id))
-    .orderBy('id', 'ASC')
+  const seriales = new BaseRepository({ model: MODELS.venta_linea_seriales }).query('vls')
+    .select('vls.*', 'ss.garantia_hasta as garantia_hasta')
+    .leftJoin('stock_seriales', 'ss', 'ss.id', 'vls.serial_id')
+    .where('vls.venta_id', Number(id))
+    .orderBy('vls.id', 'ASC')
     .all();
   const cobrado = getFacturaImputado('ventas', id);
   return {

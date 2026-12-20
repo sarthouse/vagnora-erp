@@ -16,6 +16,7 @@ import { WOO_MODELS } from './woocommerce/models.js';
 import { MELI_MODELS } from './mercadolibre/models.js';
 import { MP_MODELS } from './mercadopago/models.js';
 import { PROYECTOS_MODELS } from './proyectos/models.js';
+import { CASOS_MODELS } from './casos/models.js';
 
 export function registerCoreManifests(registry = defaultModuleRegistry) {
   if (registry.manifests.size > 0) return registry;
@@ -128,6 +129,20 @@ export function registerCoreManifests(registry = defaultModuleRegistry) {
     ],
   });
   registry.register({
+    id: 'casos',
+    name: 'Casos, RMA y Servicio Técnico',
+    category: 'Operación',
+    description: 'Casos de soporte, garantía, RMA, reparación y mantenimiento con seguimiento por estados.',
+    kind: MODULE_KINDS.APP,
+    requires: ['base-auth', 'base-config', 'contactos', 'ventas'],
+    models: CASOS_MODELS,
+    permissions: ['casos.ver', 'casos.editar'],
+    routePrefixes: ['/api/casos'],
+    aclRules: [
+      { prefixes: ['/api/casos'], read: 'casos.ver', write: 'casos.editar' },
+    ],
+  });
+  registry.register({
     id: 'inventario',
     name: 'Inventario, Catálogo y Stock',
     category: 'Operación',
@@ -161,8 +176,9 @@ export function registerCoreManifests(registry = defaultModuleRegistry) {
     requires: ['contactos'],
     models: TESORERIA_MODELS,
     permissions: ['tesoreria.ver', 'tesoreria.editar', 'tesoreria.cobrar', 'tesoreria.pagar'],
-    routePrefixes: ['/api/tesoreria', '/api/cobros', '/api/pagos', '/api/cheques', '/api/imputaciones'],
+    routePrefixes: ['/api/tesoreria', '/api/cobros', '/api/pagos', '/api/cheques', '/api/imputaciones', '/api/reportes'],
     aclRules: [
+      { prefixes: ['/api/reportes'], read: 'tesoreria.ver', write: 'tesoreria.editar' },
       { prefixes: ['/api/tesoreria/cobros'], read: 'tesoreria.ver', write: ['tesoreria.cobrar', 'tesoreria.editar'] },
       { prefixes: ['/api/tesoreria/pagos', '/api/tesoreria/cheques', '/api/tesoreria/transferencias'], read: 'tesoreria.ver', write: ['tesoreria.pagar', 'tesoreria.editar'] },
       { prefixes: ['/api/tesoreria'], read: 'tesoreria.ver', write: 'tesoreria.editar' },

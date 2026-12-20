@@ -1236,6 +1236,7 @@ export async function renderOperacionStockDetalleView({ id }) {
             cantidad: Number(l.a_procesar) || 0,
             lote: String(l.lote_edit || '').trim() || undefined,
             seriales: String(l.seriales_edit || '').trim() || undefined,
+            garantia_hasta: String(l.garantia_edit || '').trim() || undefined,
             ...(op.tipo === TIPOS_OPERACION_STOCK.AJUSTE ? { direccion: l.direccion || 'ingreso' } : {}),
           }));
           const res = await api(`/api/operaciones-stock/${id}/confirmar`, {
@@ -1330,6 +1331,7 @@ export async function renderOperacionStockDetalleView({ id }) {
               { key: 'sku', label: 'SKU', type: 'readonly', nowrap: true, render: (l) => `<span class="muted">${esc(l.sku || '-')}</span>` },
               { key: 'lote_edit', label: 'Lote', type: 'text', render: (l) => l.lote_edit ? `<code>${esc(l.lote_edit)}</code>` : '<span class="muted">-</span>' },
               { key: 'seriales_edit', label: 'Series', type: 'text', placeholder: 'Series separadas por coma', render: (l) => l.seriales_edit ? esc(l.seriales_edit) : '<span class="muted">-</span>' },
+              { key: 'garantia_edit', label: 'Garantía hasta', type: 'date', render: (l) => l.garantia_edit ? esc(l.garantia_edit) : '<span class="muted">-</span>' },
               ...(op.tipo === TIPOS_OPERACION_STOCK.AJUSTE ? [{
                 key: 'direccion',
                 label: 'Dirección',

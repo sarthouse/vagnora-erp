@@ -282,6 +282,7 @@ export const INVENTARIO_MODELS = {
       },
       ubicacion_id: { type: 'INTEGER', references: 'ubicaciones(id)', onDelete: 'SET NULL' },
       costo_unitario: { type: 'REAL', notNull: true, default: 0, min: 0 },
+      garantia_hasta: { type: 'TEXT', default: '' },
       fecha_alta: { type: 'TEXT', notNull: true, default: "(date('now'))" },
       operacion_ingreso_id: { type: 'INTEGER', references: 'operaciones_stock(id)', onDelete: 'SET NULL' },
     },

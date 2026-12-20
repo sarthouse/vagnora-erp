@@ -172,6 +172,7 @@ export class SerialService {
             estado: 'en_stock',
             ubicacion_id: ubicacionIngreso ? Number(ubicacionIngreso) : null,
             costo_unitario: Math.max(0, Number(linea.costo_unitario || 0)),
+            garantia_hasta: String(linea.garantia_hasta || '').trim().slice(0, 10),
             operacion_ingreso_id: op.id ? Number(op.id) : null,
           });
         }

@@ -44,6 +44,8 @@ export const COMPRAS_MODELS = {
       iva_monto: { type: 'REAL', notNull: true, default: 0 },
       otros_impuestos_monto: { type: 'REAL', notNull: true, default: 0 },
       total: { type: 'REAL', notNull: true, default: 0 },
+      flete_costo: { type: 'REAL', notNull: true, default: 0, min: 0 },
+      arancel_costo: { type: 'REAL', notNull: true, default: 0, min: 0 },
       moneda: { type: 'TEXT', notNull: true, default: 'ARS' },
       tipo_cambio: { type: 'REAL', notNull: true, default: 1 },
       cupon_codigo: { type: 'TEXT', default: '' },

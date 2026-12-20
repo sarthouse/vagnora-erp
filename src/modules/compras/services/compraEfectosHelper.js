@@ -44,7 +44,17 @@ export function costoBaseDeLineaCompra(l) {
   return factor > 0 ? Number((precioPorUnidadLinea / factor).toFixed(4)) : precioPorUnidadLinea;
 }
 
+export function factorCostoCompra(compra, lineas = []) {
+  const extra = Math.max(0, Number(compra?.flete_costo || 0)) + Math.max(0, Number(compra?.arancel_costo || 0));
+  if (!(extra > 0)) return 1;
+  const netoPropio = Number(compra?.neto || 0);
+  const netoLineas = (lineas || []).reduce((s, l) => s + Number(l.cantidad || 0) * Number(l.precio_unitario || 0), 0);
+  const base = netoPropio > 0 ? netoPropio : netoLineas;
+  return base > 0 ? 1 + extra / base : 1;
+}
+
 export function createCompraOperacion(compra, lineas, recibirInmediato = false, user = null) {
+  const factorCosto = factorCostoCompra(compra, lineas);
   const stockLines = (lineas || []).filter(l => {
     if (!l.producto_id || l.cantidad <= 0) return false;
     const row = getPlantillaForProducto(l.producto_id);
@@ -88,7 +98,7 @@ export function createCompraOperacion(compra, lineas, recibirInmediato = false, 
         cantidad_paquetes: l.cantidad_paquetes || 0,
         precio_paquete: l.precio_paquete || 0,
         // Costo por unidad base (UDM del producto) para valuación de lote/CMV.
-        costo_unitario: costoBaseDeLineaCompra(l),
+        costo_unitario: Number((costoBaseDeLineaCompra(l) * factorCosto).toFixed(4)),
       };
     }),
   }, user);
@@ -117,10 +127,12 @@ export function anularEfectosCompra({ id, asientoId = null, user = null }) {
 }
 
 export function syncUltimoCostoProductos(lineas, { compraId = null, numero = '', user = null } = {}) {
+  const compraFlete = compraId ? compraRepo.findById(Number(compraId)) : null;
+  const factorCosto = compraFlete ? factorCostoCompra(compraFlete, lineas) : 1;
   for (const l of lineas || []) {
     const pid = Number(l.producto_id || 0);
     // Último costo por unidad base: nunca el precio por paquete.
-    const costo = pid > 0 ? costoBaseDeLineaCompra(l) : Number(l.precio_unitario || 0);
+    const costo = pid > 0 ? Number((costoBaseDeLineaCompra(l) * factorCosto).toFixed(4)) : Number(l.precio_unitario || 0);
     if (pid > 0 && costo > 0) {
       const prev = productoRepo.findById(pid);
       if (prev) {

@@ -6,7 +6,7 @@ import { getActiveEmpresaId } from './empresaContext.js';
 
 // Entidades principales con historial de cambios para el Chatter (metaPanel).
 // Whitelist explícita: logs, tokens, sesiones y cachés nunca se registran.
-const ENTIDADES_CON_HISTORIAL = new Set(['ventas', 'compras', 'pedidos', 'proyectos', 'tareas', 'suscripciones']);
+const ENTIDADES_CON_HISTORIAL = new Set(['ventas', 'compras', 'pedidos', 'proyectos', 'tareas', 'suscripciones', 'casos']);
 const CAMPOS_TECNICOS_CAMBIOS = new Set([
   'id', 'empresa_id', 'created_at', 'updated_at', 'actualizado_en', 'creado_en',
   'autor_id', 'autor_nombre', 'actualizado_por_id', 'actualizado_por_nombre', 'snapshot_json',
