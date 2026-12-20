@@ -15,6 +15,7 @@ import { lazyLoader } from '../../../core/lazyLoader.js';
 const cargarMeli = lazyLoader(() => import('../../mercadolibre/services/meliService.js'));
 const cargarWoo = lazyLoader(() => import('../../woocommerce/services/wooService.js'));
 const cargarSuscripciones = lazyLoader(() => import('../../ventas/services/suscripcionService.js'));
+const cargarBackupsDrive = lazyLoader(() => import('./driveBackupService.js'));
 import { MODELS } from '../../../db/models.js';
 
 const log = createLogger('despacho');
@@ -109,6 +110,20 @@ export class DispatchWorkerService {
         const fn = await this._suscripcionesProcesarFn();
         const r = await fn();
         return { count: r.procesadas || 0, errors: r.fallidas || 0 };
+      }));
+      this.registrarCola('backups', () => this._procesarPollingPorEmpresas('backups', async () => {
+        const mod = await cargarBackupsDrive();
+        const r = await mod.defaultDriveBackupService.procesarBackupsProgramados();
+        // Mantenimiento (§15): purga de logs y de accesos viejos, best-effort.
+        try {
+          const { purgarLogsAntiguos } = await import('../../../core/logger.js');
+          purgarLogsAntiguos();
+        } catch { /* noop */ }
+        try {
+          const authMod = await import('./authService.js');
+          authMod.purgarAccesosAntiguos();
+        } catch { /* noop */ }
+        return { count: r.procesados || 0, errors: 0 };
       }));
       this.registrarCola('notificaciones_salientes', async () => {
         const r = await this.slackNotificacionesService.procesarPendientes({ limit: 20 });

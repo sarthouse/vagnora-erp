@@ -352,6 +352,12 @@ export function listarAccesosUsuarios({ usuario_id = null, empresa_id = null, ev
   };
 }
 
+export function purgarAccesosAntiguos(dias = 180) {
+  const retencion = Math.max(1, Math.trunc(Number(dias) || 180));
+  const corte = new Date(Date.now() - retencion * 24 * 60 * 60 * 1000).toISOString();
+  return usuariosAccesosRepo.query().where('creado_en', '<', corte).delete();
+}
+
 export function ultimoAccesoEn(usuarioId) {
   try {
     const fila = usuariosAccesosRepo.query()

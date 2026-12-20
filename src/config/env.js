@@ -65,6 +65,8 @@ const ENV_TEMPLATE_FIELDS = [
   ['LOG_CONSOLE', 'Salida de logs a consola', 'true'],
   ['LOG_TO_FILE', 'Persistencia de logs en archivos', 'true'],
   ['LOG_DIR', 'Carpeta de logs (relativa a la raíz del repo)', 'logs/'],
+  ['LOG_RETENTION_DAYS', 'Días de retención de archivos de log (purga al arrancar)', '30'],
+  ['BACKUP_DIR', 'Directorio de backups locales (vacío = DB_DIR/backups)', ''],
   ['INSTALLED_APPS', 'Apps habilitadas al arrancar, separadas por coma (vacío = las activas en DB)', ''],
 ];
 
@@ -111,6 +113,8 @@ export const ENV = {
   LOG_CONSOLE: String(process.env.LOG_CONSOLE || 'true').toLowerCase() !== 'false',
   LOG_TO_FILE: String(process.env.LOG_TO_FILE || 'true').toLowerCase() !== 'false',
   LOG_DIR: process.env.LOG_DIR ? path.resolve(ROOT_DIR, process.env.LOG_DIR) : path.join(ROOT_DIR, 'logs'),
+  LOG_RETENTION_DAYS: Math.max(1, Number(process.env.LOG_RETENTION_DAYS) || 30),
+  BACKUP_DIR: process.env.BACKUP_DIR ? path.resolve(ROOT_DIR, process.env.BACKUP_DIR) : '',
 };
 
 /**

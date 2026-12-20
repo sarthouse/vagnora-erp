@@ -1,6 +1,6 @@
 import { api, toast, refreshKPIs } from '../../../lib/api.js';
 import { TIPOS_IMPUESTO, CARACTERES_DOCUMENTO } from '../../../lib/ssotConstants.js';
-import { esc, PROVINCIAS_AR } from '../../../lib/format.js';
+import { esc, PROVINCIAS_AR, fmtDateTime } from '../../../lib/format.js';
 import { mountFileDropzone } from '../../../lib/avatarUploader.js';
 import { mountViewSchema, renderDataTable, renderSpreadsheetTable, showConfirmModal, showFormModal } from '../../../lib/engine/index.js';
 import { mountImpresorasTab, mountEtiquetasTab, mountSpoolTab } from './impresionConfigTabs.js';
@@ -526,6 +526,83 @@ export async function renderConfigView() {
             id: 'spool',
             label: 'Monitor Spool',
             onMount: (panelEl) => mountSpoolTab(panelEl),
+          },
+          {
+            id: 'backups_drive',
+            label: 'Backups y Drive',
+            onMount: async (panelEl) => {
+              panelEl.innerHTML = '<div class="card"><div class="card-header"><div><h2>Backups locales y Google Drive</h2></div></div><div id="bk-drive-body"><p class="muted">Cargando…</p></div></div>';
+              const host = panelEl.querySelector('#bk-drive-body');
+              const fmtBytes = (n) => { const v = Number(n || 0); return v >= 1048576 ? `${(v / 1048576).toFixed(1)} MB` : v >= 1024 ? `${(v / 1024).toFixed(1)} KB` : `${v} B`; };
+              const dibujar = async () => {
+                const cfg = await api('/api/config/google-drive').catch(() => null);
+                const registros = await api('/api/config/backups?limit=30').catch(() => []);
+                if (!cfg) { host.innerHTML = '<p class="muted">No se pudo cargar la configuración de backups.</p>'; return; }
+                const opcionesFrec = [['manual', 'Solo manual'], ['diario', 'Diario'], ['semanal', 'Semanal']].map(([v, l]) => `<option value="${v}" ${cfg.frecuencia_backup === v ? 'selected' : ''}>${l}</option>`).join('');
+                host.innerHTML = `
+                  <p><span class="muted">Estado:</span> ${cfg.conectado ? '<span class="badge badge-ok">Conectado a Google Drive</span>' : '<span class="badge badge-warn">Sin conectar</span>'}</p>
+                  <div class="form-grid">
+                    <label>Client ID de Google<input type="text" id="bk-client-id" class="input" value="${esc(cfg.client_id || '')}"></label>
+                    <label>Client Secret<input type="password" id="bk-client-secret" class="input" placeholder="${cfg.has_client_secret ? '••••••••' : ''}" autocomplete="new-password"></label>
+                    <label>URI de redirección (opcional)<input type="text" id="bk-redirect" class="input" value="${esc(cfg.redirect_uri || '')}"></label>
+                    <label>Frecuencia del respaldo<select id="bk-frecuencia" class="input">${opcionesFrec}</select></label>
+                    <label>Retención remota (respaldos)<input type="number" id="bk-retencion" class="input" min="1" max="365" value="${esc(cfg.retencion_remota ?? 14)}"></label>
+                  </div>
+                  <div class="mt-md">
+                    <button type="button" class="btn btn-secondary" id="bk-guardar">Guardar</button>
+                    <button type="button" class="btn btn-primary" id="bk-conectar">Conectar Google Drive</button>
+                    ${cfg.conectado ? '<button type="button" class="btn" id="bk-desconectar">Desconectar</button>' : ''}
+                    <button type="button" class="btn btn-primary" id="bk-respaldar">Respaldar ahora</button>
+                  </div>
+                  <p class="muted mt-md">El permiso solicitado alcanza solo a los archivos creados por la aplicación (carpeta «Vagnora Backups» en Drive). El secreto y los tokens se guardan cifrados y nunca se muestran. Cada respaldo también queda en el servidor.</p>
+                  <div class="mt-md"><h3>Historial de respaldos</h3><div id="bk-historial"></div></div>`;
+                const leerConfig = () => ({
+                  client_id: host.querySelector('#bk-client-id')?.value || '',
+                  client_secret: host.querySelector('#bk-client-secret')?.value || undefined,
+                  redirect_uri: host.querySelector('#bk-redirect')?.value || '',
+                  frecuencia_backup: host.querySelector('#bk-frecuencia')?.value || 'manual',
+                  retencion_remota: Number(host.querySelector('#bk-retencion')?.value || 14),
+                });
+                host.querySelector('#bk-guardar')?.addEventListener('click', async () => {
+                  try { await api('/api/config/google-drive', { method: 'PUT', body: leerConfig() }); toast('Configuración de Drive guardada'); await dibujar(); }
+                  catch (err) { toast(err.message, true); }
+                });
+                host.querySelector('#bk-conectar')?.addEventListener('click', async () => {
+                  try {
+                    await api('/api/config/google-drive', { method: 'PUT', body: leerConfig() });
+                    const res = await api('/api/config/google-drive/oauth/url');
+                    if (res?.url) window.open(res.url, '_blank');
+                  } catch (err) { toast(err.message, true); }
+                });
+                host.querySelector('#bk-desconectar')?.addEventListener('click', async () => {
+                  if (!(await showConfirmModal('¿Desconectar la cuenta de Google Drive? Se borran los tokens guardados; los respaldos ya subidos quedan en Drive.', { title: 'Desconectar Drive', confirmText: 'Desconectar' }))) return;
+                  try { await api('/api/config/google-drive/disconnect', { method: 'POST', body: {} }); toast('Cuenta de Google Drive desconectada'); await dibujar(); }
+                  catch (err) { toast(err.message, true); }
+                });
+                host.querySelector('#bk-respaldar')?.addEventListener('click', async (ev) => {
+                  const btn = ev.currentTarget;
+                  btn.disabled = true;
+                  try {
+                    const reg = await api('/api/config/backups/generar', { method: 'POST', body: {} });
+                    toast(reg?.estado === 'ok' ? 'Respaldo generado' : 'El respaldo falló; revisá el historial', reg?.estado !== 'ok');
+                    await dibujar();
+                  } catch (err) { toast(err.message, true); btn.disabled = false; }
+                });
+                renderDataTable(host.querySelector('#bk-historial'), {
+                  rows: registros || [],
+                  emptyText: 'Todavía no se generó ningún respaldo.',
+                  columns: [
+                    { label: 'Fecha', render: (r) => esc(fmtDateTime(r.creado_en)) },
+                    { label: 'Archivo', render: (r) => esc(r.archivo_nombre || '—') },
+                    { label: 'Tamaño', align: 'right', render: (r) => esc(fmtBytes(r.tamano_bytes)) },
+                    { label: 'Destino', render: (r) => r.destino === 'google_drive' ? '<span class="badge badge-ok">Google Drive</span>' : '<span class="badge badge-muted">Local</span>' },
+                    { label: 'Estado', render: (r) => r.estado === 'ok' ? '<span class="badge badge-ok">Correcto</span>' : '<span class="badge badge-danger">Error</span>' },
+                    { label: 'Detalle', render: (r) => esc(r.error_detalle || '—') },
+                  ],
+                });
+              };
+              await dibujar();
+            },
           },
         ],
       },

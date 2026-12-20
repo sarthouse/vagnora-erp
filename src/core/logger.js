@@ -144,3 +144,27 @@ export function createLogger(context = 'APP', overrides = {}) {
 }
 
 export const logger = createLogger('APP');
+
+/**
+ * Borra los archivos app-AAAA-MM-DD.log / error-AAAA-MM-DD.log más viejos
+ * que la retención configurada. Segura de llamar al arrancar o desde la
+ * cola de mantenimiento; nunca lanza (devuelve cuántos borró).
+ */
+export function purgarLogsAntiguos({ dias = null, logDir = null } = {}) {
+  try {
+    const dir = logDir || ENV.LOG_DIR;
+    const retencion = Math.max(1, Number(dias ?? ENV.LOG_RETENTION_DAYS) || 30);
+    if (!dir || !fs.existsSync(dir)) return 0;
+    const corte = new Date(Date.now() - retencion * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
+    let borrados = 0;
+    for (const nombre of fs.readdirSync(dir)) {
+      const m = nombre.match(/^(app|error)-(\d{4}-\d{2}-\d{2})\.log$/);
+      if (!m || m[2] >= corte) continue;
+      fs.rmSync(path.join(dir, nombre), { force: true });
+      borrados += 1;
+    }
+    return borrados;
+  } catch {
+    return 0;
+  }
+}

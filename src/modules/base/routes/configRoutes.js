@@ -13,6 +13,7 @@ import { requirePasswordConfirmation } from '../../../middlewares/security.js';
 import { ENV } from '../../../config/env.js';
 import { hasPermission } from '../services/authService.js';
 import { defaultDispatchWorkerService } from '../services/dispatchWorkerService.js';
+import { defaultDriveBackupService } from '../services/driveBackupService.js';
 
 /** Diagnóstico del entorno: solo flags no sensibles (nunca secretos ni valores de .env). */
 function diagnosticoEntorno(req) {
@@ -142,6 +143,68 @@ const router = createRouter()
 
   .get('/api/empresa', () => configSvc.getEmpresaConfig())
   .put('/api/empresa', ({ body }) => configSvc.updateEmpresaConfig(body))
+
+  // --- BACKUPS LOCALES + GOOGLE DRIVE (gate sistema.config) ---
+  .get('/api/config/google-drive', ({ user }) => {
+    if (user && !hasPermission(user, 'sistema.config')) {
+      const err = new Error('Permiso denegado (sistema.config)');
+      err.status = 403;
+      throw err;
+    }
+    return defaultDriveBackupService.getConfig();
+  })
+  .put('/api/config/google-drive', ({ body, user }) => {
+    if (user && !hasPermission(user, 'sistema.config')) {
+      const err = new Error('Permiso denegado (sistema.config)');
+      err.status = 403;
+      throw err;
+    }
+    return defaultDriveBackupService.saveConfig(body || {}, user);
+  })
+  .get('/api/config/google-drive/oauth/url', ({ user }) => {
+    if (user && !hasPermission(user, 'sistema.config')) {
+      const err = new Error('Permiso denegado (sistema.config)');
+      err.status = 403;
+      throw err;
+    }
+    return { url: defaultDriveBackupService.getOAuthUrl() };
+  })
+  .get('/api/config/google-drive/oauth/callback', async ({ query, res, user }) => {
+    const code = query.get('code');
+    if (!code) {
+      const err = new Error('Falta el parámetro code de Google');
+      err.status = 400;
+      throw err;
+    }
+    await defaultDriveBackupService.exchangeCode(code, user);
+    res.writeHead(302, { Location: '/configuracion' });
+    res.end();
+    return undefined;
+  })
+  .post('/api/config/google-drive/disconnect', ({ user }) => {
+    if (user && !hasPermission(user, 'sistema.config')) {
+      const err = new Error('Permiso denegado (sistema.config)');
+      err.status = 403;
+      throw err;
+    }
+    return defaultDriveBackupService.disconnect(user);
+  })
+  .post('/api/config/backups/generar', async ({ user }) => {
+    if (user && !hasPermission(user, 'sistema.config')) {
+      const err = new Error('Permiso denegado (sistema.config)');
+      err.status = 403;
+      throw err;
+    }
+    return await defaultDriveBackupService.generarBackup({ user });
+  }, { status: 200 })
+  .get('/api/config/backups', ({ query, user }) => {
+    if (user && !hasPermission(user, 'sistema.config')) {
+      const err = new Error('Permiso denegado (sistema.config)');
+      err.status = 403;
+      throw err;
+    }
+    return defaultDriveBackupService.listRegistros({ limit: query.get('limit') || 50 });
+  })
 
   // --- IMPORTACION CSV / JSON / XLSX ---
   .post('/api/importar/contactos', ({ body }) => importSvc.importContactos(importSvc.resolverFilasImportacion(body), {}, { dryRun: Boolean(body.dryRun) }), { status: 200, maxBytes: 12e6 })

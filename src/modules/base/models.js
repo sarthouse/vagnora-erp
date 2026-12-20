@@ -551,4 +551,57 @@ export const BASE_MODELS = {
       { name: 'idx_mail_bindings_unico', columns: ['empresa_id', 'evento', 'plantilla_id'], unique: true },
     ],
   },
+
+  google_drive_config: {
+    table: 'google_drive_config',
+    audit: true,
+    updatedAt: true,
+    fields: {
+      empresa_id: { type: 'INTEGER', notNull: true, default: 1, references: 'empresas(id)', onDelete: 'RESTRICT' },
+      client_id: { type: 'TEXT', default: '' },
+      client_secret_enc: { type: 'TEXT', default: '' },
+      redirect_uri: { type: 'TEXT', default: '' },
+      access_token_enc: { type: 'TEXT', default: '' },
+      refresh_token_enc: { type: 'TEXT', default: '' },
+      token_expires_at: { type: 'TEXT', default: '' },
+      folder_id: { type: 'TEXT', default: '' },
+      activo: { type: 'INTEGER', notNull: true, default: 0, boolean: true },
+      frecuencia_backup: {
+        type: 'TEXT', notNull: true, default: 'manual',
+        enum: ['manual', 'diario', 'semanal'],
+      },
+      retencion_remota: { type: 'INTEGER', notNull: true, default: 14 },
+      ultimo_backup_en: { type: 'TEXT', default: '' },
+    },
+    indexes: [
+      { name: 'idx_gdrive_config_empresa', columns: ['empresa_id', 'activo'] },
+    ],
+  },
+
+  backup_registros: {
+    table: 'backup_registros',
+    audit: true,
+    defaultOrder: 'id DESC',
+    fields: {
+      empresa_id: { type: 'INTEGER', notNull: true, default: 1, references: 'empresas(id)', onDelete: 'RESTRICT' },
+      base_nombre: { type: 'TEXT', notNull: true, default: '' },
+      archivo_nombre: { type: 'TEXT', notNull: true, default: '' },
+      tamano_bytes: { type: 'INTEGER', notNull: true, default: 0 },
+      destino: {
+        type: 'TEXT', notNull: true, default: 'local',
+        enum: ['local', 'google_drive'],
+      },
+      drive_file_id: { type: 'TEXT', default: '' },
+      estado: {
+        type: 'TEXT', notNull: true, default: 'ok',
+        enum: ['ok', 'error'],
+      },
+      error_detalle: { type: 'TEXT', default: '' },
+      creado_en: { type: 'TEXT', default: '' },
+    },
+    indexes: [
+      { name: 'idx_backup_reg_emp_creado', columns: ['empresa_id', 'creado_en'] },
+      { name: 'idx_backup_reg_base_creado', columns: ['base_nombre', 'creado_en'] },
+    ],
+  },
 };
