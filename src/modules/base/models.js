@@ -576,6 +576,8 @@ export const BASE_MODELS = {
       },
       retencion_remota: { type: 'INTEGER', notNull: true, default: 14 },
       ultimo_backup_en: { type: 'TEXT', default: '' },
+      sheets_enabled: { type: 'INTEGER', notNull: true, default: 0, boolean: true },
+      docs_enabled: { type: 'INTEGER', notNull: true, default: 0, boolean: true },
     },
     indexes: [
       { name: 'idx_gdrive_config_empresa', columns: ['empresa_id', 'activo'] },

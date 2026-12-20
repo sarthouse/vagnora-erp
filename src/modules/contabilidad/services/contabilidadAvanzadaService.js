@@ -1,3 +1,4 @@
+import { parseCsvExtracto } from '../../../core/csvParser.js';
 import { BaseRepository } from '../../../core/BaseRepository.js';
 import { MODELS } from '../../../db/models.js';
 import {
@@ -210,49 +211,8 @@ export function importarExtractoMovimientos({ cuenta_id, movimientos = [], perio
 }
 
 export function importarExtractoCsv({ cuenta_id, contenido } = {}) {
-  const ctaId = Number(cuenta_id);
-  if (!ctaId) throw new Error('Seleccioná una cuenta bancaria');
-  const lines = String(contenido || '').split(/\r?\n/).map(l => l.trim()).filter(Boolean);
-  const movimientos = [];
-
-  for (const line of lines) {
-    const cols = line.split(/[;\t,]/).map(c => c.trim());
-    if (cols.length < 3) continue;
-    const rawFecha = cols[0];
-    let fecha = '';
-    const dmy = rawFecha.match(/^(\d{2})\/(\d{2})\/(\d{4})$/);
-    if (dmy) fecha = `${dmy[3]}-${dmy[2]}-${dmy[1]}`;
-    else if (/^\d{4}-\d{2}-\d{2}$/.test(rawFecha)) fecha = rawFecha;
-    else continue;
-
-    const descripcion = cols[1] || 'Movimiento bancario';
-    let referencia = '';
-    let monto = 0;
-    if (cols.length >= 4 && !Number.isNaN(Number(cols[2].replace(',', '.'))) && !Number.isNaN(Number(cols[3].replace(',', '.')))) {
-      // formato: fecha;descripcion;debito;credito
-      const deb = Number(cols[2].replace(',', '.')) || 0;
-      const cred = Number(cols[3].replace(',', '.')) || 0;
-      monto = Number((cred - deb).toFixed(2));
-    } else {
-      referencia = cols.length >= 4 ? cols[2] : '';
-      const rawMonto = cols[cols.length - 1].replace(/\./g, '').replace(',', '.');
-      monto = Number(rawMonto);
-      if (!Number.isFinite(monto)) {
-        monto = Number(cols[cols.length - 1].replace(',', '.'));
-      }
-    }
-    if (!Number.isFinite(monto) || monto === 0) continue;
-
-    movimientos.push({
-      fecha,
-      descripcion,
-      referencia,
-      monto: Number(monto.toFixed(2)),
-      saldo_parcial: 0,
-      periodo: fecha.slice(0, 7),
-    });
-  }
-  return importarExtractoMovimientos({ cuenta_id: ctaId, movimientos });
+  const movimientos = parseCsvExtracto(contenido);
+  return importarExtractoMovimientos({ cuenta_id, movimientos });
 }
 
 export function listMovimientosSistemaCuenta(cuenta_id) {

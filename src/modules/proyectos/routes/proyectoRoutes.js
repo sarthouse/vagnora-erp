@@ -5,6 +5,9 @@ import { defaultTiempoService } from '../services/tiempoService.js';
 import { defaultProyectoEventoService } from '../services/eventoService.js';
 import { defaultProyectoDocumentoService } from '../services/documentoService.js';
 import { defaultProyectoHojaService } from '../services/hojaService.js';
+import { defaultGoogleSheetsService } from '../services/googleSheetsService.js';
+import { defaultGoogleDocsService } from '../services/googleDocsService.js';
+import { extraerTextoDocumento } from '../../../core/extraerDocumento.js';
 import { defaultProyectoTableroService } from '../services/tableroService.js';
 import { defaultProyectoIntegracionService } from '../services/integracionService.js';
 import { defaultFirmaElectronicaService } from '../services/firmaService.js';
@@ -113,6 +116,19 @@ const docPdfHandler = ({ params, res }) => {
 };
 pryRouter.get('/api/print/documento/:id/pdf', docPdfHandler);
 pryRouter.post('/api/proyecto-documentos/:id/publicar', ({ params, user }) => { orNotFound(docs.publicarDocumento(Number(params.id), user), 'Documento no encontrado'); return { ok: true }; }, { status: 200 });
+pryRouter.post('/api/proyecto-documentos/:id/exportar-google-docs', async ({ params, user }) => orNotFound(docs.getDocumento(Number(params.id)), 'Documento no encontrado') && await defaultGoogleDocsService.exportarDocumentoProyecto(Number(params.id), user), { status: 200 });
+pryRouter.post('/api/proyecto-documentos/importar-google-docs', async ({ body, user }) => defaultGoogleDocsService.importarDocumentoProyecto(String(body?.google_doc_id || ''), { proyecto_id: body?.proyecto_id || null, titulo: body?.titulo || null }, user), { status: 201 });
+pryRouter.post('/api/proyecto-documentos/importar-archivo', ({ body, user }) => {
+  const b64 = String(body?.data_base64 || '').replace(/^data:[^;]+;base64,/, '');
+  if (!b64) throw new Error('No se recibió el archivo a importar.');
+  const extraido = extraerTextoDocumento({ buffer: Buffer.from(b64, 'base64'), nombreArchivo: String(body?.nombre_archivo || '') });
+  return docs.createDocumento({
+    proyecto_id: body?.proyecto_id || null,
+    titulo: body?.titulo || extraido.titulo,
+    tipo: 'articulo',
+    contenido_html: extraido.contenido_html,
+  }, user);
+}, { status: 201, maxBytes: 25e6 });
 mountCrud(pryRouter, '/api/proyecto-documentos', {
   list: (q) => docs.listDocumentos({ proyecto_id: q.get('proyecto_id') || '', tipo: q.get('tipo') || '', estado: q.get('estado') || '', q: q.get('q') || '' }),
   get: (id) => docs.getDocumento(id),
@@ -128,6 +144,8 @@ pryRouter.post('/api/proyecto-hojas/parse-xlsx', ({ body }) => {
   if (!b64) throw new Error('No se recibió el archivo Excel.');
   return hojas.parseXlsxSolapas({ buffer: Buffer.from(b64, 'base64') });
 }, { status: 200, maxBytes: 25e6 });
+pryRouter.post('/api/proyecto-hojas/:id/exportar-google-sheets', async ({ params }) => defaultGoogleSheetsService.exportarHojaProyecto(Number(params.id)), { status: 200 });
+pryRouter.post('/api/proyecto-hojas/importar-google-sheets', async ({ body, user }) => defaultGoogleSheetsService.importarHojaProyecto(String(body?.spreadsheet_id || ''), { proyecto_id: body?.proyecto_id || null, nombre: body?.nombre || null }, user), { status: 201 });
 pryRouter.post('/api/proyecto-hojas/importar-xlsx', ({ body, user }) => {
   const b64 = String(body?.data_base64 || '').replace(/^data:[^;]+;base64,/, '');
   if (!b64) throw new Error('No se recibió el archivo Excel.');

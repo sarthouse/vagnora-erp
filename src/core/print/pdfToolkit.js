@@ -1,3 +1,4 @@
+import { parseCsvRows } from '../csvParser.js';
 import zlib from 'node:zlib';
 import { PdfDocument, wrapTextMm } from './pdfBuilder.js';
 
@@ -417,34 +418,9 @@ export function convertImagesToPdf(images = [], { title = '' } = {}) {
   return doc.toBuffer();
 }
 
-function parseCsvRows(csvText) {
-  const rows = [];
-  for (const line of String(csvText || '').split(/\r?\n/)) {
-    if (!line.trim()) continue;
-    const cells = [];
-    let cur = '';
-    let inQ = false;
-    for (let i = 0; i < line.length; i++) {
-      const ch = line[i];
-      if (ch === '"') {
-        if (inQ && line[i + 1] === '"') { cur += '"'; i++; }
-        else inQ = !inQ;
-      } else if ((ch === ',' || ch === ';') && !inQ) {
-        cells.push(cur.trim());
-        cur = '';
-      } else {
-        cur += ch;
-      }
-    }
-    cells.push(cur.trim());
-    rows.push(cells);
-  }
-  return rows;
-}
-
 /** Convierte texto CSV en una tabla paginada en PDF A4. */
 export function convertCsvToPdf(csvText, { title = 'Tabla CSV' } = {}) {
-  const rows = parseCsvRows(csvText);
+  const rows = parseCsvRows(csvText).map((r) => r.map((c) => String(c ?? '').trim()));
   if (!rows.length) throw pdfError('El archivo CSV está vacío.');
   const doc = new PdfDocument();
   const M = 12;

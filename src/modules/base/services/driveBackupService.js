@@ -14,6 +14,8 @@ import { UPLOADS_DIR } from './metaService.js';
 const log = createLogger('backups-drive');
 
 export const GOOGLE_DRIVE_SCOPE = 'https://www.googleapis.com/auth/drive.file';
+export const GOOGLE_SHEETS_SCOPE = 'https://www.googleapis.com/auth/spreadsheets';
+export const GOOGLE_DOCS_SCOPE = 'https://www.googleapis.com/auth/documents';
 const TOKEN_URL = 'https://oauth2.googleapis.com/token';
 const DRIVE_FILES_URL = 'https://www.googleapis.com/drive/v3/files';
 const CARPETA_BACKUPS = 'Vagnora Backups';
@@ -102,6 +104,8 @@ export class DriveBackupService {
       patch.retencion_remota = Math.min(365, Math.max(1, Math.trunc(Number(b.retencion_remota) || 14)));
     }
     if (b.activo !== undefined) patch.activo = b.activo ? 1 : 0;
+    if (b.sheets_enabled !== undefined) patch.sheets_enabled = b.sheets_enabled ? 1 : 0;
+    if (b.docs_enabled !== undefined) patch.docs_enabled = b.docs_enabled ? 1 : 0;
     if (actual) this.configRepo.update(actual.id, patch, user);
     else this.configRepo.create({ activo: 0, frecuencia_backup: 'manual', retencion_remota: 14, ...patch }, user);
     return this.getConfig();
@@ -116,15 +120,22 @@ export class DriveBackupService {
     return this.getConfig();
   }
 
-  getOAuthUrl() {
+  getOAuthUrl({ scopesExtra = [] } = {}) {
     const cfg = this._filaConfig();
     if (!cfg?.client_id) throw new Error('Configurá el Client ID de Google Drive antes de conectar la cuenta.');
     if (!cfg.client_secret_enc) throw new Error('Configurá el Client Secret de Google Drive antes de conectar la cuenta.');
+    const scopes = [GOOGLE_DRIVE_SCOPE];
+    // Scopes incrementales: Sheets/Docs solo si la feature está habilitada
+    // en la config o se piden explícitamente en esta conexión.
+    const pedidos = new Set((scopesExtra || []).map(String));
+    if (pedidos.has('sheets') || Number(cfg.sheets_enabled) === 1) scopes.push(GOOGLE_SHEETS_SCOPE);
+    if (pedidos.has('docs') || Number(cfg.docs_enabled) === 1) scopes.push(GOOGLE_DOCS_SCOPE);
     const params = new URLSearchParams({
       client_id: cfg.client_id,
       redirect_uri: this._redirectUri(cfg),
       response_type: 'code',
-      scope: GOOGLE_DRIVE_SCOPE,
+      scope: scopes.join(' '),
+      include_granted_scopes: 'true',
       access_type: 'offline',
       prompt: 'consent',
     });
@@ -391,5 +402,6 @@ export class DriveBackupService {
 
 export const defaultDriveBackupService = new DriveBackupService();
 export const getGoogleDriveConfig = (...args) => defaultDriveBackupService.getConfig(...args);
+export const getValidAccessToken = (...args) => defaultDriveBackupService.getValidAccessToken(...args);
 export const saveGoogleDriveConfig = (...args) => defaultDriveBackupService.saveConfig(...args);
 export const generarBackup = (...args) => defaultDriveBackupService.generarBackup(...args);

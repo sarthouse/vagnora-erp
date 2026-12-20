@@ -15,6 +15,7 @@ import { hasPermission } from '../services/authService.js';
 import { defaultDispatchWorkerService } from '../services/dispatchWorkerService.js';
 import { defaultDriveBackupService } from '../services/driveBackupService.js';
 import { defaultCalendarFeedService } from '../../proyectos/services/calendarFeedService.js';
+import { defaultDataExchangeService } from '../services/intercambioDatosService.js';
 import { buscarGlobal } from '../services/buscadorService.js';
 
 /** Diagnóstico del entorno: solo flags no sensibles (nunca secretos ni valores de .env). */
@@ -164,13 +165,13 @@ const router = createRouter()
     }
     return defaultDriveBackupService.saveConfig(body || {}, user);
   })
-  .get('/api/config/google-drive/oauth/url', ({ user }) => {
+  .get('/api/config/google-drive/oauth/url', ({ query, user }) => {
     if (user && !hasPermission(user, 'sistema.config')) {
       const err = new Error('Permiso denegado (sistema.config)');
       err.status = 403;
       throw err;
     }
-    return { url: defaultDriveBackupService.getOAuthUrl() };
+    return { url: defaultDriveBackupService.getOAuthUrl({ scopesExtra: query.get('feature') ? [query.get('feature')] : [] }) };
   })
   .get('/api/config/google-drive/oauth/callback', async ({ query, res, user }) => {
     const code = query.get('code');
@@ -256,6 +257,10 @@ const router = createRouter()
     res.end(buf);
   })
 
+  .get('/api/intercambio/entidades', () => defaultDataExchangeService.listEntidades())
+  .get('/api/intercambio/:entidad/plantilla', ({ params }) => defaultDataExchangeService.getTemplate(params.entidad))
+  .get('/api/intercambio/:entidad/exportar', ({ params }) => defaultDataExchangeService.exportar(params.entidad))
+  .post('/api/intercambio/:entidad/importar', ({ params, body }) => defaultDataExchangeService.importar(params.entidad, body || {}, { dryRun: Boolean(body?.dryRun) }), { status: 200 })
   .get('/api/json/entidades', () => jsonExSvc.listExchangeEntities())
   .get('/api/json/plantilla/:entity', ({ params }) => jsonExSvc.getTemplateJson(params.entity))
   .get('/api/json/exportar/:entity', ({ params, query, res }) => {

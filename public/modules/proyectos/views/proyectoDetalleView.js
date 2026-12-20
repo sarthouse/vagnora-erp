@@ -12,6 +12,7 @@ import {
   renderCalendarView,
   createModal,
   showConfirmModal,
+  showPromptModal,
 } from '../../../lib/engine/index.js';
 import { openEventoModal } from '../components/eventoModal.js';
 import { mountArchivosTab } from '../components/archivosTab.js';
@@ -569,6 +570,11 @@ export async function renderProyectoDetalleView(proyectoId) {
               <div class="card-header">
                 <h2>Artículos, Minutas e Informes</h2>
                 <button type="button" class="btn btn-sm btn-primary" id="btn-pry-nuevo-doc">+ Nuevo Documento</button>
+                <label class="btn btn-sm btn-secondary">
+                  Importar archivo (.docx/.pptx/.md/.txt/.html)
+                  <input type="file" id="pry-doc-archivo-input" class="hidden" accept=".docx,.pptx,.csv,.txt,.md,.html" />
+                </label>
+                <button type="button" class="btn btn-sm btn-secondary" id="btn-pry-importar-gdoc">Importar de Google Docs</button>
               </div>
               <div id="pry-docs-table"></div>
             </div>
@@ -595,6 +601,7 @@ export async function renderProyectoDetalleView(proyectoId) {
                     <div class="actions">
                       ${renderActionBtn({ icon: 'edit', title: 'Editar', attrs: { 'data-pdoc-edit': d.id } })}
                       ${renderActionBtn({ icon: 'pdf', title: 'PDF', attrs: { 'data-pdoc-pdf': d.id } })}
+                      ${renderActionBtn({ icon: 'send', title: 'Exportar a Google Docs', attrs: { 'data-pdoc-gdocs': d.id } })}
                     </div>
                   `,
                 },
@@ -606,6 +613,38 @@ export async function renderProyectoDetalleView(proyectoId) {
                 navigate(`/proyectos/documentos/${btn.dataset.pdocEdit}`);
               });
             });
+            panel.querySelector('#pry-doc-archivo-input')?.addEventListener('change', async (e) => {
+              const file = e.target.files?.[0];
+              if (!file) return;
+              try {
+                const buf = new Uint8Array(await file.arrayBuffer());
+                let bin = '';
+                buf.forEach((b) => { bin += String.fromCharCode(b); });
+                const res = await api('/api/proyecto-documentos/importar-archivo', {
+                  method: 'POST',
+                  body: { proyecto_id: id, nombre_archivo: file.name, data_base64: btoa(bin) },
+                });
+                toast(`Documento importado: ${res.titulo || file.name}`);
+                await draw();
+              } catch (err) { toast(err.message, true); }
+              e.target.value = '';
+            });
+            panel.querySelector('#btn-pry-importar-gdoc')?.addEventListener('click', async () => {
+              const gdocId = await showPromptModal('ID del documento de Google Docs:', { title: 'Importar de Google Docs', required: true });
+              if (!gdocId) return;
+              try {
+                const res = await api('/api/proyecto-documentos/importar-google-docs', { method: 'POST', body: { google_doc_id: String(gdocId).trim(), proyecto_id: id } });
+                toast(`Documento importado: ${res.documento?.titulo || ''}`);
+                await draw();
+              } catch (err) { toast(err.message, true); }
+            });
+            panel.querySelectorAll('[data-pdoc-gdocs]').forEach(btn => btn.addEventListener('click', async (e) => {
+              e.stopPropagation();
+              try {
+                const res = await api(`/api/proyecto-documentos/${btn.dataset.pdocGdocs}/exportar-google-docs`, { method: 'POST', body: {} });
+                toast(`Exportado a Google Docs: ${res.url || ''}`);
+              } catch (err) { toast(err.message, true); }
+            }));
             panel.querySelectorAll('[data-pdoc-pdf]').forEach(btn => {
               btn.addEventListener('click', (e) => {
                 e.stopPropagation();
@@ -653,6 +692,7 @@ export async function renderProyectoDetalleView(proyectoId) {
               <div class="card-header">
                 <h2>Tablas y Hojas de Cálculo</h2>
                 <button type="button" class="btn btn-sm btn-primary" id="btn-pry-nueva-hoja">+ Nueva Hoja</button>
+                <button type="button" class="btn btn-sm btn-secondary" id="btn-pry-importar-sheet">Importar de Google Sheets</button>
               </div>
               <div id="pry-hojas-table"></div>
             </div>
@@ -674,10 +714,30 @@ export async function renderProyectoDetalleView(proyectoId) {
                   key: 'acciones',
                   label: '',
                   align: 'right',
-                  render: (h) => renderActionBtn({ icon: 'edit', title: 'Abrir hoja', attrs: { 'data-phoja-edit': h.id } }),
+                  render: (h) => `
+                    <div class="actions">
+                      ${renderActionBtn({ icon: 'edit', title: 'Abrir hoja', attrs: { 'data-phoja-edit': h.id } })}
+                      ${renderActionBtn({ icon: 'send', title: 'Exportar a Google Sheets', attrs: { 'data-phoja-sheets': h.id } })}
+                    </div>`,
                 },
               ],
             });
+            panel.querySelector('#btn-pry-importar-sheet')?.addEventListener('click', async () => {
+              const sheetId = await showPromptModal('ID de la planilla de Google Sheets:', { title: 'Importar de Google Sheets', required: true });
+              if (!sheetId) return;
+              try {
+                const res = await api('/api/proyecto-hojas/importar-google-sheets', { method: 'POST', body: { spreadsheet_id: String(sheetId).trim(), proyecto_id: id } });
+                toast(`Hoja importada: ${res.hoja?.nombre || ''}`);
+                await draw();
+              } catch (err) { toast(err.message, true); }
+            });
+            panel.querySelectorAll('[data-phoja-sheets]').forEach(btn => btn.addEventListener('click', async (e) => {
+              e.stopPropagation();
+              try {
+                const res = await api(`/api/proyecto-hojas/${btn.dataset.phojaSheets}/exportar-google-sheets`, { method: 'POST', body: {} });
+                toast(`Exportada a Google Sheets: ${res.url || ''}`);
+              } catch (err) { toast(err.message, true); }
+            }));
             panel.querySelectorAll('[data-phoja-edit]').forEach(btn => {
               btn.addEventListener('click', (e) => {
                 e.stopPropagation();
