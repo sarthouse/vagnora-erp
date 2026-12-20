@@ -93,6 +93,13 @@ const MODULES = [
     register: 'registerCrmFrontend',
   },
   {
+    id: 'flotas',
+    label: 'Flotas',
+    prefixes: ['/flotas'],
+    load: () => import('./flotas/index.js'),
+    register: 'registerFlotasFrontend',
+  },
+  {
     id: 'casos',
     label: 'Casos',
     prefixes: ['/casos'],

@@ -553,6 +553,9 @@ export class OperacionStockService {
     ? Number(b.transportista_id)
     : (metodoEnvio?.proveedor_id ? Number(metodoEnvio.proveedor_id) : null);
   const envioTexto = (b.envio || '').trim() || (metodoEnvio?.nombre || '');
+  const vehiculoId = b.vehiculo_id ? Number(b.vehiculo_id) : null;
+  const vehiculoFila = vehiculoId ? new BaseRepository({ table: 'flotas_vehiculos' }).findById(vehiculoId) : null;
+  const patenteFinal = (b.patente || '').trim() || (vehiculoFila?.patente || '');
 
   return operacionStockRepo.transaction(() => {
     const id = operacionStockRepo.create({
@@ -572,7 +575,9 @@ export class OperacionStockService {
       transportista_id: transportistaId,
       envio: envioTexto,
       codigo_seguimiento: (b.codigo_seguimiento || '').trim(),
-      patente: (b.patente || '').trim(),
+      patente: patenteFinal,
+      vehiculo_id: vehiculoId,
+      hoja_ruta_id: b.hoja_ruta_id ? Number(b.hoja_ruta_id) : null,
       bultos: Math.max(0, Number(b.bultos || 0)),
     }, user);
 

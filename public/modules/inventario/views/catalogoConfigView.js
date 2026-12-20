@@ -481,7 +481,7 @@ export async function renderUbicacionesView() {
     rows: ubicaciones,
     emptyText: 'Sin ubicaciones cargadas.',
     compact: true,
-    defaultNewRow: () => ({ codigo: '', nombre: '', tipo: 'interna', parent_id: null, parent_nombre: '', activa: 1 }),
+    defaultNewRow: () => ({ codigo: '', nombre: '', tipo: 'interna', parent_id: null, parent_nombre: '', activa: 1, lat: null, lng: null }),
     onCreateRow: async ({ row }) => {
       if (!String(row.nombre || '').trim()) return false;
       try {
@@ -491,7 +491,7 @@ export async function renderUbicacionesView() {
         const parent_id = row.parent_id ? Number(row.parent_id) : null;
         const res = await api('/api/ubicaciones', {
           method: 'POST',
-          body: JSON.stringify({ nombre, codigo, tipo, parent_id }),
+          body: JSON.stringify({ nombre, codigo, tipo, parent_id, lat: row.lat === '' || row.lat == null ? null : Number(row.lat), lng: row.lng === '' || row.lng == null ? null : Number(row.lng) }),
         });
         if (res?.id) row.id = res.id;
         row.codigo = codigo || nombre.toUpperCase().replace(/[^A-Z0-9]+/g, '-').slice(0, 20);
@@ -552,6 +552,24 @@ export async function renderUbicacionesView() {
         render: (u) => `<span class="muted">${esc(u.parent_nombre || '—')}</span>`,
       },
       {
+        key: 'lat',
+        label: 'Latitud',
+        type: 'number',
+        align: 'right',
+        editable: (u) => !(u.es_sistema || u.es_default),
+        parse: (v) => (v === '' || v == null ? null : Number(v)),
+        render: (u) => u.lat != null ? esc(u.lat) : '<span class="muted">-</span>',
+      },
+      {
+        key: 'lng',
+        label: 'Longitud',
+        type: 'number',
+        align: 'right',
+        editable: (u) => !(u.es_sistema || u.es_default),
+        parse: (v) => (v === '' || v == null ? null : Number(v)),
+        render: (u) => u.lng != null ? esc(u.lng) : '<span class="muted">-</span>',
+      },
+      {
         key: 'activa',
         label: 'Activa',
         type: 'checkbox',
@@ -582,6 +600,8 @@ export async function renderUbicacionesView() {
             nombre: key === 'nombre' ? value : row.nombre,
             tipo: key === 'tipo' ? value : row.tipo,
             parent_id: key === 'parent_id' ? value : (row.parent_id || null),
+            lat: key === 'lat' ? (value === '' || value == null ? null : Number(value)) : (row.lat ?? null),
+            lng: key === 'lng' ? (value === '' || value == null ? null : Number(value)) : (row.lng ?? null),
             activa: key === 'activa' ? Boolean(Number(value)) : Boolean(row.activa),
           }),
         });

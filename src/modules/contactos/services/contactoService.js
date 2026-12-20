@@ -5,6 +5,7 @@ import { MODELS } from '../../../db/models.js';
 import { applyListOptions } from '../../../routes/http.js';
 import { getJurisdiccionByProvincia } from '../../../../public/lib/jurisdicciones.js';
 import { soloDigitosDocumento, esCuitCuilValido, formatearCuitCuil } from '../../../../public/lib/ssotConstants.js';
+import { armarDireccionParaGeocodificar } from '../../../core/geocodingService.js';
 import { canonicalizeCondicionIva, normalizeRegimenIibb } from '../../afip/services/fiscalRules.js';
 
 class ContactoRepository extends BaseRepository {
@@ -32,6 +33,15 @@ function normalizarDocumentoContacto(tipoDoc, raw) {
     return d;
   }
   return texto;
+}
+
+function coordenadaValida(valor, min, max, etiqueta) {
+  if (valor === undefined || valor === null || String(valor).trim() === '') return null;
+  const n = Number(valor);
+  if (!Number.isFinite(n) || n < min || n > max) {
+    throw new Error(`${etiqueta} fuera de rango (debe estar entre ${min} y ${max}).`);
+  }
+  return Number(n.toFixed(6));
 }
 
 function normalizeContactoPayload(b, fallback = {}) {
@@ -78,6 +88,8 @@ function normalizeContactoPayload(b, fallback = {}) {
     exento_retenciones: b.exento_retenciones !== undefined ? (b.exento_retenciones ? 1 : 0) : (fallback.exento_retenciones ?? 0),
     exento_retenciones_vto: b.exento_retenciones_vto !== undefined ? (b.exento_retenciones_vto || '').trim() : (fallback.exento_retenciones_vto || ''),
     observaciones: b.observaciones !== undefined ? (b.observaciones || '').trim() : (fallback.observaciones || ''),
+    lat: b.lat !== undefined ? coordenadaValida(b.lat, -90, 90, 'La latitud') : (fallback.lat ?? null),
+    lng: b.lng !== undefined ? coordenadaValida(b.lng, -180, 180, 'La longitud') : (fallback.lng ?? null),
     woo_id: b.woo_id !== undefined ? (b.woo_id ? Number(b.woo_id) : null) : (fallback.woo_id ?? null),
     meli_buyer_id: b.meli_buyer_id !== undefined ? (b.meli_buyer_id ? Number(b.meli_buyer_id) : null) : (fallback.meli_buyer_id ?? null),
     activo: b.activo !== undefined ? (b.activo ? 1 : 0) : (fallback.activo ?? 1),
@@ -102,6 +114,16 @@ function sumByContacto(rows, field, predicate = () => true, signFn = () => 1) {
  * - DIP / LSP: depende de repositorios inyectables (BaseRepository o mocks en memoria).
  */
 export class ContactoService {
+  async geocodificarContacto(id) {
+    const ex = this.contactoRepo.findById(Number(id));
+    if (!ex) return null;
+    const texto = armarDireccionParaGeocodificar(ex);
+    if (!texto) throw new Error('El contacto no tiene dirección cargada para geocodificar.');
+    const geocodeFn = this._geocodeFn || (await import('../../../core/geocodingService.js')).geocodificarDireccion;
+    const { lat, lng, display_name } = await geocodeFn(texto);
+    this.contactoRepo.update(ex.id, { lat, lng });
+    return { id: ex.id, lat, lng, display_name };
+  }
   constructor({
     contactoRepo: cRepo = contactoRepo,
     compraRepo = new BaseRepository({ model: MODELS.compras }),
@@ -111,7 +133,9 @@ export class ContactoService {
     remitoRepo = new BaseRepository({ model: MODELS.operaciones_stock }),
     empleadoRepo = new BaseRepository({ model: MODELS.empleados }),
     categoriaContactoRepo: catRepo = categoriaContactoRepo,
+    geocodeFn = null,
   } = {}) {
+    this._geocodeFn = geocodeFn;
     this.categoriaContactoRepo = catRepo;
     this.contactoRepo = cRepo;
     this.compraRepo = compraRepo;
@@ -343,6 +367,7 @@ export const defaultContactoService = new ContactoService();
 export const listContactos = (filters) => defaultContactoService.listContactos(filters);
 export const getContactoById = (id) => defaultContactoService.getContactoById(id);
 export const createContacto = (b) => defaultContactoService.createContacto(b);
+export const geocodificarContacto = (id) => defaultContactoService.geocodificarContacto(id);
 export const updateContacto = (id, b) => defaultContactoService.updateContacto(id, b);
 export const deleteContacto = (id) => defaultContactoService.deleteContacto(id);
 export const listCategoriasContactos = () => defaultContactoService.listCategoriasContactos();

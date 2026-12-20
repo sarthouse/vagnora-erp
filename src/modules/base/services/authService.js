@@ -71,6 +71,8 @@ export const ALL_PERMISSIONS = [
   { key: 'comisiones.liquidar', label: 'Comisiones · Liquidar comisiones de vendedores' },
   { key: 'casos.ver', label: 'Casos · Ver casos, RMA y servicio técnico' },
   { key: 'casos.editar', label: 'Casos · Crear y editar casos' },
+  { key: 'flotas.ver', label: 'Flotas · Ver vehículos y hojas de ruta' },
+  { key: 'flotas.editar', label: 'Flotas · Crear y editar vehículos y hojas de ruta' },
   { key: 'tesoreria.ver', label: 'Tesorería · Ver' },
   { key: 'tesoreria.editar', label: 'Tesorería · Cuentas, proyecciones y movimientos generales' },
   { key: 'tesoreria.cobrar', label: 'Tesorería · Cobrar (crear, confirmar y anular cobros)' },

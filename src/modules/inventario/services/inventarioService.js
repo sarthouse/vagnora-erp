@@ -131,6 +131,8 @@ export class InventarioBaseService {
       es_default: 0,
       es_sistema: 0,
       activa: 1,
+      lat: coordenadaUbicacion(b.lat, -90, 90, 'La latitud'),
+      lng: coordenadaUbicacion(b.lng, -180, 180, 'La longitud'),
     });
   }
 
@@ -144,6 +146,8 @@ export class InventarioBaseService {
       throw new Error('Una ubicación no puede ser padre de sí misma');
     }
     return this.ubicacionRepo.update(id, {
+      lat: b.lat !== undefined ? coordenadaUbicacion(b.lat, -90, 90, 'La latitud') : (ex.lat ?? null),
+      lng: b.lng !== undefined ? coordenadaUbicacion(b.lng, -180, 180, 'La longitud') : (ex.lng ?? null),
       nombre: b.nombre !== undefined ? (b.nombre.trim() || ex.nombre) : ex.nombre,
       tipo: nextTipo,
       parent_id: nextParent,
@@ -174,6 +178,15 @@ export class InventarioBaseService {
 }
 
 const defaultInventarioBase = new InventarioBaseService();
+
+function coordenadaUbicacion(valor, min, max, etiqueta) {
+  if (valor === undefined || valor === null || String(valor).trim() === '') return null;
+  const n = Number(valor);
+  if (!Number.isFinite(n) || n < min || n > max) {
+    throw new Error(`${etiqueta} fuera de rango (debe estar entre ${min} y ${max}).`);
+  }
+  return Number(n.toFixed(6));
+}
 
 export function createUbicacion(b) {
   return defaultInventarioBase.createUbicacion(b);

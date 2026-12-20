@@ -30,6 +30,7 @@ export class ProyectoEventoService {
     this.ventaRepo = deps.ventaRepo || new BaseRepository({ model: MODELS.ventas });
     this.casoRepo = deps.casoRepo || new BaseRepository({ model: MODELS.casos });
     this.empleadoRepo = deps.empleadoRepo || new BaseRepository({ model: MODELS.empleados });
+    this.vehiculoRepo = deps.vehiculoRepo || new BaseRepository({ model: MODELS.flotas_vehiculos });
   }
 
   listEventos({ proyecto_id, responsable_id, tipo, desde, hasta } = {}) {
@@ -292,6 +293,36 @@ export class ProyectoEventoService {
       } catch { return []; }
     })();
 
+    const flota = (() => {
+      try {
+        const vehiculos = this.vehiculoRepo.query().where('activo', 1).all();
+        const items = [];
+        for (const v of vehiculos) {
+          for (const [campo, etiqueta] of [['vencimiento_vtv', 'VTV'], ['vencimiento_seguro', 'Seguro'], ['vencimiento_ruta', 'Ruta']]) {
+            const fecha = cut10(v[campo] || '');
+            if (!fecha || !inRange(fecha)) continue;
+            items.push({
+              uid: `flota-${v.id}-${campo}`,
+              origen: 'flota',
+              id: v.id,
+              proyecto_id: null,
+              proyecto_nombre: '',
+              titulo: `${etiqueta} vence: ${v.patente || ''}`.trim(),
+              descripcion: v.descripcion || '',
+              tipo: 'flota',
+              estado: campo,
+              fecha,
+              fecha_inicio: fecha,
+              fecha_fin: fecha,
+              todo_el_dia: true,
+              responsable_nombre: v.transportista_nombre || '',
+            });
+          }
+        }
+        return items;
+      } catch { return []; }
+    })();
+
     const casos = (() => {
       try {
         return this.casoRepo.query()
@@ -319,7 +350,7 @@ export class ProyectoEventoService {
       } catch { return []; }
     })();
 
-    return [...eventos, ...hitos, ...tareas, ...suscripciones, ...requerimientos, ...facturasVencidas, ...afipItems, ...casos, ...legales]
+    return [...eventos, ...hitos, ...tareas, ...suscripciones, ...requerimientos, ...facturasVencidas, ...afipItems, ...casos, ...legales, ...flota]
       .sort((a, b) => a.fecha.localeCompare(b.fecha));
   }
 

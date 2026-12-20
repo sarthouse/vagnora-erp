@@ -4,6 +4,9 @@ import { createRouter, mountCrud, orNotFound, parsePaginationParams, parseCustom
 
 const router = createRouter();
 
+router.post('/api/contactos/:id/geocodificar', async ({ params }) =>
+  orNotFound(await contactoSvc.geocodificarContacto(Number(params.id)), 'Contacto no encontrado'), { status: 200 });
+
 router.get('/api/contactos/:id/condiciones', ({ params }) =>
   orNotFound(getContactoCondiciones(Number(params.id)), 'Contacto no encontrado'));
 

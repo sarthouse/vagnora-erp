@@ -1,6 +1,6 @@
 import { api, toast } from '../../../lib/api.js';
 import { CANALES_COMUNICACION } from '../../../lib/ssotConstants.js';
-import { esc, fmtMoney, fmtDate, formatDocumento, renderActionBtn, columnaModificacion } from '../../../lib/format.js';
+import { esc, fmtMoney, fmtDate, formatDocumento, linkMapa, renderActionBtn, columnaModificacion } from '../../../lib/format.js';
 import { navigate } from '../../../router.js';
 import { renderDataTable, mountViewSchema, mountFormFields, mountEntityView, showConfirmModal, showFormModal } from '../../../lib/engine/index.js';
 import { buildCuentaCorrienteMovimientos } from '../../tesoreria/print/cuentaCorrientePrint.js';
@@ -80,6 +80,10 @@ const CONTACTO_FIELDS = [
             <input type="text" id="con-dom-loc" value="${esc(st.localidad)}" placeholder="Localidad" />
           </div>
           <div class="form-row-2">
+            <input type="number" step="any" id="con-dom-lat" value="${esc(st.lat ?? '')}" placeholder="Latitud" />
+            <input type="number" step="any" id="con-dom-lng" value="${esc(st.lng ?? '')}" placeholder="Longitud" />
+          </div>
+          <div class="form-row-2">
             <select id="con-dom-prov">
               <option value="">-- Provincia --</option>
               ${JURISDICCIONES_AR.map(j => `<option value="${esc(j.nombre)}" ${j.nombre === st.provincia ? 'selected' : ''}>${esc(j.nombre)}</option>`).join('')}
@@ -88,6 +92,29 @@ const CONTACTO_FIELDS = [
           </div>
         </div>
       `;
+      const linksMapa = linkMapa({ lat: st.lat, lng: st.lng, direccion: st.direccion, localidad: st.localidad, provincia: st.provincia });
+      const filaLinks = document.createElement('div');
+      filaLinks.className = 'form-row-2';
+      filaLinks.innerHTML = `
+        ${linksMapa.googleMapsUrl ? `<a class="btn btn-secondary btn-sm" href="${esc(linksMapa.googleMapsUrl)}" target="_blank" rel="noopener">Google Maps</a>` : ''}
+        ${linksMapa.wazeUrl ? `<a class="btn btn-secondary btn-sm" href="${esc(linksMapa.wazeUrl)}" target="_blank" rel="noopener">Waze</a>` : ''}
+        <button type="button" class="btn btn-secondary btn-sm" id="con-geocodificar">Geocodificar</button>`;
+      host.querySelector('.stack-xs')?.appendChild(filaLinks);
+      filaLinks.querySelector('#con-geocodificar')?.addEventListener('click', async () => {
+        if (!st.id) { toast('Guardá el contacto primero y después geocodificá su dirección.', true); return; }
+        try {
+          const res = await api(`/api/contactos/${st.id}/geocodificar`, { method: 'POST', body: {} });
+          st.lat = res.lat;
+          st.lng = res.lng;
+          const latEl = host.querySelector('#con-dom-lat');
+          const lngEl = host.querySelector('#con-dom-lng');
+          if (latEl) latEl.value = res.lat ?? '';
+          if (lngEl) lngEl.value = res.lng ?? '';
+          toast(`Coordenadas cargadas: ${res.lat}, ${res.lng}`);
+        } catch (err) { toast(err.message, true); }
+      });
+      host.querySelector('#con-dom-lat')?.addEventListener('input', e => { st.lat = e.target.value; });
+      host.querySelector('#con-dom-lng')?.addEventListener('input', e => { st.lng = e.target.value; });
       host.querySelector('#con-dom-dir')?.addEventListener('input', e => { st.direccion = e.target.value; });
       host.querySelector('#con-dom-loc')?.addEventListener('input', e => { st.localidad = e.target.value; });
       host.querySelector('#con-dom-cp')?.addEventListener('input', e => { st.codigo_postal = e.target.value; });
@@ -299,7 +326,10 @@ export function buildContactoFormConfig({ contacto = null, terminosPago = [], me
     condicion_iva: c.condicion_iva || 'Consumidor Final',
     telefono: c.telefono || '',
     email: c.email || '',
+    id: c.id || null,
     direccion: c.direccion || c.direccion_fiscal || '',
+    lat: c.lat ?? '',
+    lng: c.lng ?? '',
     localidad: c.localidad || '',
     provincia: c.provincia || '',
     codigo_postal: c.codigo_postal || '',
@@ -339,6 +369,8 @@ export function buildContactoFormConfig({ contacto = null, terminosPago = [], me
       localidad: data.localidad,
       provincia: data.provincia,
       codigo_postal: data.codigo_postal || '',
+      lat: data.lat === '' || data.lat == null ? null : Number(data.lat),
+      lng: data.lng === '' || data.lng == null ? null : Number(data.lng),
       banco: data.banco,
       cbu_cvu: data.cbu_cvu,
       alias: data.alias,

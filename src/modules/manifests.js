@@ -17,6 +17,7 @@ import { MELI_MODELS } from './mercadolibre/models.js';
 import { MP_MODELS } from './mercadopago/models.js';
 import { PROYECTOS_MODELS } from './proyectos/models.js';
 import { CASOS_MODELS } from './casos/models.js';
+import { FLOTAS_MODELS } from './flotas/models.js';
 
 export function registerCoreManifests(registry = defaultModuleRegistry) {
   if (registry.manifests.size > 0) return registry;
@@ -140,6 +141,20 @@ export function registerCoreManifests(registry = defaultModuleRegistry) {
     routePrefixes: ['/api/casos'],
     aclRules: [
       { prefixes: ['/api/casos'], read: 'casos.ver', write: 'casos.editar' },
+    ],
+  });
+  registry.register({
+    id: 'flotas',
+    name: 'Flotas y Hojas de Ruta',
+    category: 'Operación',
+    description: 'Vehículos con vencimientos, hojas de ruta con paradas vinculadas a remitos.',
+    kind: MODULE_KINDS.APP,
+    requires: ['base-auth', 'base-config', 'contactos', 'inventario'],
+    models: FLOTAS_MODELS,
+    permissions: ['flotas.ver', 'flotas.editar'],
+    routePrefixes: ['/api/flotas'],
+    aclRules: [
+      { prefixes: ['/api/flotas'], read: 'flotas.ver', write: 'flotas.editar' },
     ],
   });
   registry.register({

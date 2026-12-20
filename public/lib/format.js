@@ -771,3 +771,27 @@ export async function cargarConFallback(fabricas = [], fallbacks = []) {
 export function bannerErrorCargaHTML(mensaje = 'No se pudo cargar la información. Reintentá en unos segundos.') {
   return `<div class="card mb-md"><p class="muted">${esc(mensaje)}</p></div>`;
 }
+
+/**
+ * Links directos de mapas para una dirección/coordenada (sin API key):
+ * con lat/lng válidos abre el punto exacto; sin coordenadas, Google Maps
+ * busca por el texto de la dirección.
+ */
+export function linkMapa({ lat = null, lng = null, direccion = '', localidad = '', provincia = '' } = {}) {
+  const latN = Number(lat);
+  const lngN = Number(lng);
+  const conCoords = Number.isFinite(latN) && Number.isFinite(lngN) && latN >= -90 && latN <= 90 && lngN >= -180 && lngN <= 180 && String(lat ?? '') !== '' && String(lng ?? '') !== '';
+  if (conCoords) {
+    const punto = `${latN},${lngN}`;
+    return {
+      googleMapsUrl: `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(punto)}`,
+      wazeUrl: `https://waze.com/ul?ll=${encodeURIComponent(punto)}&navigate=yes`,
+    };
+  }
+  const texto = [direccion, localidad, provincia].map((p) => String(p || '').trim()).filter(Boolean).join(', ');
+  if (!texto) return { googleMapsUrl: null, wazeUrl: null };
+  return {
+    googleMapsUrl: `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(texto)}`,
+    wazeUrl: `https://waze.com/ul?q=${encodeURIComponent(texto)}&navigate=yes`,
+  };
+}

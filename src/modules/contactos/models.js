@@ -17,6 +17,8 @@ export const CONTACTOS_MODELS = {
       provincia: { type: 'TEXT', default: '' },
       jurisdiccion_codigo: { type: 'TEXT', default: '' },
       codigo_postal: { type: 'TEXT', default: '' },
+      lat: { type: 'REAL', default: null },
+      lng: { type: 'REAL', default: null },
       pais: { type: 'TEXT', default: 'Argentina' },
       contacto_nombre: { type: 'TEXT', default: '' },
       telefono: { type: 'TEXT', default: '' },
