@@ -10,6 +10,19 @@ import { esc, renderActionBtn } from '../../../lib/format.js';
  */
 export async function renderFichajePublicoView(container) {
   const root = container || document.getElementById('app-view') || document.body;
+  const estado = await api('/api/public/fichajes/estado').catch(() => ({ habilitado: true }));
+  if (estado?.habilitado === false) {
+    root.innerHTML = `
+      <div class="fichaje-shell">
+        <div class="card">
+          <div class="card-body">
+            <h1 class="text-center">Reloj de fichaje</h1>
+            <p class="muted text-center">El registro de fichajes está desactivado en la configuración de la empresa.</p>
+          </div>
+        </div>
+      </div>`;
+    return;
+  }
   const filasTeclado = [
     ['1', '2', '3'],
     ['4', '5', '6'],

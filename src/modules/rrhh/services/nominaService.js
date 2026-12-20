@@ -660,9 +660,18 @@ export class NominaService {
 
   // ── Fichajes (§7b) ─────────────────────────────────────────────────────────
 
+  estadoFichajes() {
+    let habilitado = true;
+    try { habilitado = Number(getEmpresaConfig()?.fichajes_habilitados ?? 1) === 1; } catch { habilitado = true; }
+    return { habilitado };
+  }
+
   ficharEmpleado(empleadoId, b = {}, user = null) {
     const emp = empleadoRepo.findById(Number(empleadoId));
     if (!emp) return null;
+    if (!this.estadoFichajes().habilitado) {
+      throw new Error('El registro de fichajes está desactivado en la configuración de la empresa.');
+    }
     if (Number(emp.activo) === 0 || String(emp.fecha_baja || '').trim()) {
       throw new Error('El empleado está dado de baja: no puede fichar.');
     }
@@ -2741,6 +2750,7 @@ export const completarChecklistEgreso = (...args) => defaultNominaService.comple
 export const ficharEmpleado = (...args) => defaultNominaService.ficharEmpleado(...args);
 export const listFichajesEmpleado = (...args) => defaultNominaService.listFichajesEmpleado(...args);
 export const ficharConPinKiosco = (...args) => defaultNominaService.ficharConPinKiosco(...args);
+export const estadoFichajes = (...args) => defaultNominaService.estadoFichajes(...args);
 export const getControlHorarioPeriodo = (...args) => defaultNominaService.getControlHorarioPeriodo(...args);
 export const getEmpleadoDetalle = (...args) => defaultNominaService.getEmpleadoDetalle(...args);
 export const listLicencias = (...args) => defaultNominaService.listLicencias(...args);

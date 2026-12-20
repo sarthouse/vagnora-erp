@@ -1,6 +1,6 @@
 import { createRouter, json } from '../../../routes/http.js';
 import { checkRateLimit } from '../../../middlewares/security.js';
-import { ficharConPinKiosco } from '../services/nominaService.js';
+import { ficharConPinKiosco, estadoFichajes } from '../services/nominaService.js';
 
 function limitar(req, res, scope, max, windowMs) {
   const rl = checkRateLimit(req, scope, { max, windowMs });
@@ -11,6 +11,7 @@ function limitar(req, res, scope, max, windowMs) {
 }
 
 export const kioscoPublicoRouter = createRouter()
+  .get('/api/public/fichajes/estado', () => estadoFichajes())
   .post('/api/public/fichajes', ({ body, req, res }) => {
     if (limitar(req, res, 'kiosco-fichajes', 30, 60 * 1000)) return undefined;
     return ficharConPinKiosco(body || {});

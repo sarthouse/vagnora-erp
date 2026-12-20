@@ -807,6 +807,10 @@ const docColumns = [
           <div class="card"><div id="miportal-fichajes-table"></div></div>
         `,
         onMount: async (panel) => {
+          if (resumen.fichajes_habilitados === false) {
+            panel.innerHTML = `<div class="card"><div class="card-body"><p class="muted">El registro de fichajes está desactivado en la configuración de la empresa.</p></div></div>`;
+            return;
+          }
           const dibujarFichajes = async () => {
             const data = await api('/api/portal-auth/fichajes').catch(() => null);
             const resumen = panel.querySelector('#miportal-fichajes-resumen');

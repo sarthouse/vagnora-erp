@@ -4,7 +4,7 @@ import { mountAppShell, renderTopbarEmpresaSelector, NAV_GROUPS } from './lib/ap
 import { observeMoneyInputs, mountPasswordToggles } from './lib/format.js';
 import { initFieldTooltips } from './lib/tooltip.js';
 import { initShortcuts } from './lib/shortcuts.js';
-import { observeTableBulkSelection, openTourCenter, maybePromptWelcomeTour } from './lib/engine/index.js';
+import { observeTableBulkSelection, openTourCenter, maybePromptWelcomeTour, createModal } from './lib/engine/index.js';
 import { loadComprobantesCatalog } from './lib/comprobantesAr.js';
 import { defaultFrontendRegistry } from './lib/moduleRegistry.js';
 import { registerFrontendModules } from './modules/index.js';
@@ -94,6 +94,37 @@ function setAuthenticatedUI(user) {
   const userGroup = document.getElementById('topbar-user-group');
   const sidebar = document.getElementById('main-nav');
   if (user) {
+    // Atajo de fichaje en navbar: solo para usuarios con legajo de empleado.
+    const btnFichar = document.getElementById('btn-navbar-fichar');
+    if (btnFichar) {
+      if (!btnFichar.dataset.bound) {
+        btnFichar.dataset.bound = '1';
+        btnFichar.addEventListener('click', () => {
+          createModal({
+            title: 'Fichar entrada / salida',
+            bodyHtml: `
+              <div class="actions">
+                <button type="button" class="btn btn-primary" data-navbar-fichar-tipo="entrada">Entrada</button>
+                <button type="button" class="btn" data-navbar-fichar-tipo="salida">Salida</button>
+                <button type="button" class="btn" data-navbar-fichar-tipo="pausa_inicio">Iniciar pausa</button>
+                <button type="button" class="btn" data-navbar-fichar-tipo="pausa_fin">Fin de pausa</button>
+              </div>`,
+            onMount: (panel, cleanup) => {
+              panel.querySelectorAll('[data-navbar-fichar-tipo]').forEach((b) => {
+                b.addEventListener('click', async () => {
+                  try {
+                    await api('/api/portal-auth/fichajes', { method: 'POST', body: { tipo: b.dataset.navbarFicharTipo } });
+                    toast('Fichaje registrado');
+                    cleanup();
+                  } catch (err) { toast(err.message, true); }
+                });
+              });
+            },
+          });
+        });
+      }
+      api('/api/portal-auth/fichajes').then(() => { btnFichar.hidden = false; }).catch(() => { btnFichar.hidden = true; });
+    }
     loadComprobantesCatalog(api);
     const savedCollapsed = sessionStorage.getItem('vng_sidebar_collapsed') === '1';
     if (shell) shell.classList.toggle('sidebar-collapsed', savedCollapsed);

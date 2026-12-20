@@ -169,3 +169,33 @@ test('Control horario: detecta llegada tarde y exporta PDF y CSV validos', async
     assert.ok(texto.startsWith('%PDF'), 'PDF de control horario valido');
   });
 });
+
+test('Flag fichajes_habilitados: apaga kiosco, portal y carga manual; estado publico lo refleja', async () => {
+  await withIsolatedDb(async () => {
+    const admin = authSvc.setupInitialAdmin({ username: 'admin_flagfich', nombre: 'Admin Flag Fichajes', password: 'Password123!' });
+    const empId = nominaSvc.createEmpleado({
+      nombre: 'Nora', apellido: 'Turno', cuil: '27-30123456-8', legajo: 'LEG-F1',
+      fecha_ingreso: '2026-01-05', pin: '1234',
+    }, admin.user);
+    assert.equal(nominaSvc.estadoFichajes().habilitado, true);
+    const ok = nominaSvc.ficharConPinKiosco({ identificador: 'LEG-F1', pin: '1234', tipo: 'entrada', fecha_hora: '2026-02-02T09:00:00' });
+    assert.equal(ok.origen, 'kiosco');
+
+    const { updateEmpresaConfig } = await import('../src/modules/base/services/configService.js');
+    updateEmpresaConfig({ fichajes_habilitados: false });
+    assert.equal(nominaSvc.estadoFichajes().habilitado, false);
+    assert.throws(
+      () => nominaSvc.ficharConPinKiosco({ identificador: 'LEG-F1', pin: '1234', tipo: 'salida' }),
+      /desactivado/,
+    );
+    assert.throws(
+      () => nominaSvc.ficharEmpleado(empId, { tipo: 'salida' }, admin.user),
+      /desactivado/,
+    );
+
+    updateEmpresaConfig({ fichajes_habilitados: true });
+    assert.equal(nominaSvc.estadoFichajes().habilitado, true);
+    const ok2 = nominaSvc.ficharConPinKiosco({ identificador: 'LEG-F1', pin: '1234', tipo: 'salida', fecha_hora: '2026-02-02T18:00:00' });
+    assert.equal(ok2.tipo, 'salida');
+  });
+});

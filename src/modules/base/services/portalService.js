@@ -554,6 +554,7 @@ export class PortalService {
     if (!contacto) return { vinculado: false };
     const resumen = {
       vinculado: true,
+      fichajes_habilitados: Number(getEmpresaConfig()?.fichajes_habilitados ?? 1) === 1,
       contacto: {
         ...contacto,
         es_cliente: Number(contacto.es_cliente) === 1,

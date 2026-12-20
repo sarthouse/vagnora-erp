@@ -348,6 +348,9 @@ export function mountAppShell(targetEl = document.body) {
               <p id="scan-mode-result" class="navbar-scan-result" aria-live="polite"></p>
             </div>
           </div>
+          <button type="button" id="btn-navbar-fichar" class="navbar-icon-btn" title="Fichar entrada o salida" aria-label="Fichar entrada o salida" hidden>
+            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>
+          </button>
           <button type="button" id="btn-cmd-palette" class="navbar-icon-btn" data-tour="topbar-search" title="Buscar pantalla (Ctrl+K)" aria-label="Buscar pantalla (Ctrl+K)">
             <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5L21 21"/></svg>
           </button>
