@@ -16,7 +16,7 @@
   color: var(--text-secondary);
   cursor: pointer;
 }
-.ve-switch-btn + .ve-switch-btn { border-left: 1px solid var(--border); }.ve-switch-btn.active { background: var(--color-primary); color: var(--surface); }
+.ve-switch-btn + .ve-switch-btn { border-left: 1px solid var(--border); }.ve-switch-btn.active { background: var(--color-primary); color: var(--text-on-navy); }
 .ve-grouped-list {
   display: flex;
   flex-direction: column;
@@ -378,19 +378,19 @@ input[type="checkbox"]:disabled {
 .ve-step.active {
   border-color: var(--accent);
   background: var(--accent);
-  color: var(--surface);
+  color: var(--text-on-navy);
   font-weight: var(--fw-semibold);
 }
 .ve-step.active-success {
   border-color: var(--success-text);
   background: var(--success);
-  color: var(--surface);
+  color: var(--text-on-navy);
   font-weight: var(--fw-semibold);
 }
 .ve-step.active-danger {
   border-color: var(--danger);
   background: var(--danger);
-  color: var(--surface);
+  color: var(--text-on-navy);
   font-weight: var(--fw-semibold);
 }
 .ve-detail-kpis {

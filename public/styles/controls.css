@@ -157,7 +157,7 @@ input[type="file"]::file-selector-button {
 
 .badge-pill.uom.base {
   background: var(--accent);
-  color: var(--surface);
+  color: var(--text-on-navy);
   border-color: var(--accent);
 }
 

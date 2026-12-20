@@ -279,7 +279,7 @@
   clip-path: none;
   border-radius: 999px;
   background: var(--color-primary);
-  color: var(--surface);
+  color: var(--text-on-navy);
   border: 2px solid var(--color-gold);
   font-size: var(--fs-sm);
   font-weight: var(--fw-semibold);
@@ -479,7 +479,7 @@
   padding: 0 8px;
   font-size: var(--fs-2xs);
   font-weight: var(--fw-semibold);
-  color: var(--surface);
+  color: var(--text-on-navy);
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;

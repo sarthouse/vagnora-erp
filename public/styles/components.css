@@ -57,7 +57,7 @@
 .btn-primary {
   background: var(--accent);
   border-color: var(--accent);
-  color: var(--surface);
+  color: var(--text-on-navy);
 }
 
 .btn-primary:hover {
@@ -96,7 +96,7 @@
 .btn-icon-primary {
   background: var(--accent);
   border-color: var(--accent);
-  color: var(--surface);
+  color: var(--text-on-navy);
 }
 .btn-icon-primary:hover {
   background: var(--accent-hover);
@@ -116,7 +116,7 @@
 .btn-icon-danger:hover {
   background: var(--danger);
   border-color: var(--danger);
-  color: var(--surface);
+  color: var(--text-on-navy);
 }
 .btn-icon-ghost {
   background: transparent;
@@ -148,7 +148,7 @@
   font-size: var(--fs-md);
   color: var(--color-primary);
   border-bottom: 1px solid var(--surface-alt);
-  background: var(--color-bg);
+  background: var(--bg-app);
 }
 
 .card-header h2 {
@@ -186,7 +186,7 @@
   padding: 8px 10px;
   border-radius: 6px;
   background: var(--color-primary);
-  color: var(--surface);
+  color: var(--text-on-navy);
   font-size: var(--fs-xs);
   line-height: 1.45;
   box-shadow: var(--shadow-lg);
@@ -369,7 +369,7 @@
 
 .pill.active {
   background: var(--accent);
-  color: var(--surface);
+  color: var(--text-on-navy);
 }
 
 .checkbox-inline {
@@ -697,7 +697,7 @@ input[type="number"] {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
   gap: 10px;
-  background: var(--color-bg);
+  background: var(--bg-app);
   border: 1px solid var(--surface-alt);
   border-radius: 8px;
   padding: 12px;
@@ -729,7 +729,7 @@ input[type="number"] {
 
 .toast {
   background: var(--color-primary);
-  color: var(--surface);
+  color: var(--text-on-navy);
   border-left: 4px solid var(--color-success);
   padding: 10px 16px;
   border-radius: 8px;
