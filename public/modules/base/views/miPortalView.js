@@ -173,6 +173,130 @@ const docColumns = [
         },
       },
       {
+        id: 'pedidos',
+        label: 'Mis pedidos',
+        html: `
+          <div class="card mb-md">
+            <div class="card-header"><h2>Nuevo pedido</h2></div>
+            <form id="miportal-nuevo-pedido" class="form-grid">
+              <label>
+                <span>Modelo</span>
+                <select name="plantilla_id" id="miportal-pedido-plantilla" required>
+                  <option value="">Elegí un modelo…</option>
+                </select>
+              </label>
+              <label>
+                <span>Fecha deseada</span>
+                <input type="date" name="fecha_est" />
+              </label>
+              <div class="full" id="miportal-pedido-variantes"><span class="muted text-sm">Elegí un modelo para cargar las cantidades por variante.</span></div>
+              <label class="full">
+                <span>Observaciones</span>
+                <textarea name="observaciones" rows="2" placeholder="Opcional"></textarea>
+              </label>
+              <div class="full actions">
+                <button type="submit" class="btn btn-primary">Enviar pedido</button>
+              </div>
+            </form>
+          </div>
+          <div class="card mb-md">
+            <div class="card-header"><h2>Mis pedidos</h2></div>
+            <div id="miportal-pedidos-table"></div>
+          </div>
+          <div class="card mb-md">
+            <div class="card-header"><h2>Mis remitos</h2></div>
+            <div id="miportal-remitos-table"></div>
+          </div>
+        `,
+        onMount: async (panel) => {
+          const pedidos = await api('/api/portal-auth/mis-pedidos').catch(() => []);
+          renderDataTable(panel.querySelector('#miportal-pedidos-table'), {
+            rows: pedidos || [],
+            selectable: false,
+            paginate: false,
+            emptyText: 'Todavía no hiciste pedidos.',
+            columns: [
+              { label: 'Número', render: (r) => esc(r.numero || `#${r.id}`) },
+              { label: 'Modelo', render: (r) => esc(r.plantilla_nombre || '—') },
+              { label: 'Fecha', render: (r) => (r.fecha ? fmtDate(r.fecha) : '-') },
+              { label: 'Fecha deseada', render: (r) => (r.fecha_est ? fmtDate(r.fecha_est) : '-') },
+              { label: 'Estado', render: (r) => esc(r.estado || '-') },
+              { label: 'Ítems', align: 'right', render: (r) => `${esc(r.items_count ?? 0)} · ${esc(fmtNum(r.cantidad_total || 0))}` },
+            ],
+          });
+          const remitos = await api('/api/portal-auth/mis-remitos').catch(() => []);
+          renderDataTable(panel.querySelector('#miportal-remitos-table'), {
+            rows: remitos || [],
+            selectable: false,
+            paginate: false,
+            emptyText: 'Todavía no hay remitos para mostrar.',
+            columns: [
+              { label: 'Número', render: (r) => esc(r.numero || `#${r.id}`) },
+              { label: 'Tipo', render: (r) => esc(r.etiqueta || r.tipo || '') },
+              { label: 'Fecha', render: (r) => (r.fecha ? fmtDate(r.fecha) : '-') },
+              { label: 'Origen → Destino', render: (r) => `${esc(r.origen_nombre || '-')} → ${esc(r.destino_nombre || '-')}` },
+              { label: 'Estado', render: (r) => esc(r.estado || '') },
+              {
+                label: 'PDF', align: 'right',
+                render: (r) => r.pdf_url ? `<div class="actions">${renderActionBtn({ icon: 'pdf', title: 'Descargar PDF', href: r.pdf_url })}</div>` : '',
+              },
+            ],
+          });
+
+          const selectPlantilla = panel.querySelector('#miportal-pedido-plantilla');
+          const hostVariantes = panel.querySelector('#miportal-pedido-variantes');
+          const plantillas = await api('/api/plantillas?se_fabrica=1&pageSize=100').catch(() => []);
+          const listaPlantillas = Array.isArray(plantillas) ? plantillas : (plantillas?.items || []);
+          for (const pl of listaPlantillas) {
+            const opt = document.createElement('option');
+            opt.value = String(pl.id);
+            opt.textContent = pl.nombre || pl.codigo || `Modelo #${pl.id}`;
+            selectPlantilla.appendChild(opt);
+          }
+          selectPlantilla.addEventListener('change', async () => {
+            const plantillaId = selectPlantilla.value;
+            if (!plantillaId) {
+              hostVariantes.innerHTML = '<span class="muted text-sm">Elegí un modelo para cargar las cantidades por variante.</span>';
+              return;
+            }
+            const productosRes = await api(`/api/productos?plantilla_id=${encodeURIComponent(plantillaId)}&pageSize=100`).catch(() => []);
+            const variantes = Array.isArray(productosRes) ? productosRes : (productosRes?.items || []);
+            hostVariantes.innerHTML = variantes.length
+              ? variantes.map((prod) => `
+                  <label>
+                    <span>${esc(prod.nombre || prod.sku || `Producto #${prod.id}`)}</span>
+                    <input type="number" min="0" step="1" name="cant_${prod.id}" placeholder="0" />
+                  </label>`).join('')
+              : '<span class="muted text-sm">Este modelo no tiene variantes cargadas.</span>';
+          });
+          panel.querySelector('#miportal-nuevo-pedido')?.addEventListener('submit', async (ev) => {
+            ev.preventDefault();
+            const fd = new FormData(ev.currentTarget);
+            const lineas = [];
+            for (const [name, value] of fd.entries()) {
+              if (!name.startsWith('cant_')) continue;
+              const cantidad = Number(value || 0);
+              if (cantidad > 0) lineas.push({ producto_id: Number(name.replace('cant_', '')), cantidad });
+            }
+            try {
+              await api('/api/portal-auth/mis-pedidos', {
+                method: 'POST',
+                body: {
+                  plantilla_id: Number(fd.get('plantilla_id') || 0),
+                  fecha_est: String(fd.get('fecha_est') || '').trim() || undefined,
+                  observaciones: String(fd.get('observaciones') || '').trim(),
+                  lineas,
+                },
+              });
+              toast('Pedido enviado. Lo va a revisar el equipo.');
+              await renderMiPortalView();
+            } catch (err) {
+              toast(err.message || 'No se pudo enviar el pedido', true);
+            }
+          });
+        },
+      },
+      {
         id: 'cuenta-corriente',
         label: 'Cuenta corriente',
         html: `

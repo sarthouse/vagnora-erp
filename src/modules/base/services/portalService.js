@@ -4,7 +4,7 @@ import { MODELS } from '../../../db/models.js';
 import { getActiveEmpresaId } from '../../../core/empresaContext.js';
 import { getEmpresaConfig } from './configService.js';
 import { sanitizeRichHtml } from '../../../core/sanitize.js';
-import { ESTADOS_COBRO, ESTADOS_LIQUIDACION, ESTADOS_MAIL, ESTADOS_PAGO, ESTADOS_TAREA } from '../../../core/stateMachine.js';
+import { ESTADOS_COBRO, ESTADOS_LIQUIDACION, ESTADOS_MAIL, ESTADOS_PAGO, ESTADOS_TAREA, ESTADOS_PEDIDO } from '../../../core/stateMachine.js';
 import { renderDocument } from '../../../core/print/declarative.js';
 import { TIPOS_AUSENCIA } from '../../../../public/lib/ssotConstants.js';
 import { domainBus } from '../../../core/eventBus.js';
@@ -45,6 +45,10 @@ export class PortalService {
     this.reciboRepo = deps.reciboRepo || new BaseRepository({ model: MODELS.liquidacion_recibos });
     this.adjuntoRepo = deps.adjuntoRepo || new BaseRepository({ model: MODELS.adjuntos });
     this.usuarioRepo = deps.usuarioRepo || new BaseRepository({ model: MODELS.usuarios });
+    this.pedidoRepo = deps.pedidoRepo || new BaseRepository({ model: MODELS.pedidos });
+    this.pedidoLineaRepo = deps.pedidoLineaRepo || new BaseRepository({ model: MODELS.pedido_lineas });
+    this.plantillaRepo = deps.plantillaRepo || new BaseRepository({ model: MODELS.producto_plantillas });
+    this.productoRepo = deps.productoRepo || new BaseRepository({ model: MODELS.productos });
   }
 
   defEntidad(tipo) {
@@ -680,6 +684,86 @@ export class PortalService {
       destino_nombre: o.destino_nombre || '',
       pdf_url: `/api/portal-auth/pdf/operacion_stock/${encodeURIComponent(o.numero || o.id)}`,
     }));
+  }
+
+  _pedidoLight(pedido) {
+    if (!pedido) return null;
+    const lineas = this.pedidoLineaRepo.query().where('pedido_id', pedido.id).all();
+    const plantilla = pedido.plantilla_id ? this.plantillaRepo.findById(Number(pedido.plantilla_id)) : null;
+    return {
+      id: pedido.id,
+      numero: pedido.pedido,
+      fecha: pedido.fecha || '',
+      fecha_est: pedido.fecha_est || '',
+      estado: pedido.estado || '',
+      plantilla_id: pedido.plantilla_id || null,
+      plantilla_nombre: plantilla?.nombre || '',
+      observaciones: pedido.observaciones || '',
+      items_count: lineas.length,
+      cantidad_total: lineas.reduce((a, l) => a + Number(l.cantidad || 0), 0),
+      lineas: lineas.map((l) => {
+        const prod = l.producto_id ? this.productoRepo.findById(Number(l.producto_id)) : null;
+        return { producto_id: l.producto_id, nombre: prod?.nombre || '', sku: prod?.sku || '', cantidad: Number(l.cantidad || 0) };
+      }),
+    };
+  }
+
+  listMisPedidos(user) {
+    const cid = this._contactoIdDeUsuario(user);
+    return this.pedidoRepo.query()
+      .where('contacto_id', cid)
+      .orderBy('id', 'DESC')
+      .all()
+      .map((p) => this._pedidoLight(p));
+  }
+
+  async crearMiPedido(user, b = {}) {
+    const cid = this._contactoIdDeUsuario(user);
+    const plantillaId = Number(b.plantilla_id || 0);
+    if (!plantillaId) throw badRequest('Elegí un modelo para tu pedido.');
+    const plantilla = this.plantillaRepo.findById(plantillaId);
+    if (!plantilla || Number(plantilla.se_fabrica) !== 1) {
+      throw badRequest('El modelo elegido no está habilitado para fabricar pedidos.');
+    }
+    const lineasCrudas = Array.isArray(b.lineas) ? b.lineas : [];
+    const lineas = [];
+    for (const l of lineasCrudas) {
+      const productoId = Number(l?.producto_id || 0);
+      const cantidad = Number(l?.cantidad || 0);
+      if (!productoId) continue;
+      if (!(cantidad > 0)) throw badRequest('Las cantidades del pedido deben ser mayores a cero.');
+      const prod = this.productoRepo.findById(productoId);
+      if (!prod || Number(prod.plantilla_id) !== plantillaId) {
+        throw badRequest(`El producto #${productoId} no pertenece al modelo elegido.`);
+      }
+      lineas.push({ producto_id: productoId, cantidad });
+    }
+    if (!lineas.length) throw badRequest('Cargá al menos una cantidad mayor a cero.');
+
+    const { defaultPedidoService } = await import('../../mrp/services/pedidoService.js');
+    const creado = defaultPedidoService.createPedido({
+      fecha_est: b.fecha_est || undefined,
+      estado: ESTADOS_PEDIDO.SOLICITADO,
+      contacto_id: cid,
+      plantilla_id: plantillaId,
+      observaciones: String(b.observaciones || '').trim().slice(0, 500),
+      lineas,
+    });
+    return this._pedidoLight(this.pedidoRepo.findById(creado.id));
+  }
+
+  async listMisRemitos(user) {
+    const ops = await this.listMisOperacionesStock(user);
+    const etiquetas = {
+      entrega: 'Entrega',
+      recepcion: 'Recepción',
+      recepcion_compra: 'Recepción de compra',
+      traslado: 'Traslado',
+      remito_taller: 'Remito a taller',
+    };
+    return (ops || [])
+      .filter((o) => o.tipo !== 'ajuste')
+      .map((o) => ({ ...o, etiqueta: etiquetas[o.tipo] || o.tipo || 'Operación' }));
   }
 
   async getMiLegajo(user) {
