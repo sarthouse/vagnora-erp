@@ -178,6 +178,14 @@ export const NAV_GROUPS = [
     ],
   },
   {
+    key: 'mensajes',
+    moduleId: 'mensajes-internos',
+    title: 'Mensajes internos',
+    items: [
+      { href: '/mensajes', label: 'Bandeja de entrada', moduleId: 'mensajes-internos' },
+    ],
+  },
+  {
     key: 'sistema',
     title: 'Configuración',
     items: [
@@ -191,7 +199,6 @@ export const NAV_GROUPS = [
       { href: '/sistema/integraciones', label: 'Acceso para sistemas externos', menu: 'Integraciones', perm: 'sistema.config' },
       { href: '/sistema/integraciones/docs', label: 'Documentación API', menu: 'Integraciones', perm: 'sistema.config' },
       { href: '/configuracion/slack', label: 'Slack y notificaciones', menu: 'Integraciones', perm: 'sistema.config' },
-      { href: '/mensajes', label: 'Mensajes internos', menu: 'Administración' },
       { href: '/bases-datos', label: 'Bases de Datos', menu: 'Administración', perm: 'sistema.config' },
     ],
   },

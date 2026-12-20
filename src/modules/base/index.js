@@ -28,7 +28,6 @@ export { handlePublicMailEntrantesRoutes };
 import { handleSlackRoutes, handlePublicSlackCommandRoutes } from './routes/slackRoutes.js';
 export { handlePublicSlackCommandRoutes };
 import { handlePortalRoutes, handlePortalAuthRoutes } from './routes/portalRoutes.js';
-import { handleMensajesRoutes } from './routes/mensajesRoutes.js';
 import { handlePublicCatalogoRoutes } from './routes/catalogoPublicoRoutes.js';
 export { handlePublicCatalogoRoutes };
 
@@ -41,5 +40,4 @@ export const routeHandlers = [
   handleSlackRoutes,
   handlePortalRoutes,
   handlePortalAuthRoutes,
-  handleMensajesRoutes,
 ];

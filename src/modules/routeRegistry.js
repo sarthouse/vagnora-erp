@@ -18,6 +18,7 @@ import * as flotasMod from './flotas/index.js';
 import * as legalMod from './legal/index.js';
 import * as mercadopagoMod from './mercadopago/index.js';
 import * as eopMod from './eop/index.js';
+import * as mensajesMod from './mensajes/index.js';
 
 const MODULE_ROUTE_HANDLERS = [
   ...baseMod.routeHandlers,
@@ -40,6 +41,7 @@ const MODULE_ROUTE_HANDLERS = [
   ...legalMod.routeHandlers,
   ...mercadopagoMod.routeHandlers,
   ...eopMod.routeHandlers,
+  ...mensajesMod.routeHandlers,
 ];
 
 export async function dispatchModuleRoutes(req, res, pathname, user) {

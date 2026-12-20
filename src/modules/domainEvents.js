@@ -35,7 +35,7 @@ import { defaultStockRutasService } from './inventario/services/stockRutasServic
 import { defaultProyectoIntegracionService } from './proyectos/services/integracionService.js';
 import { defaultImputacionService } from './tesoreria/services/imputacionService.js';
 import { defaultTareaService } from './proyectos/services/tareaService.js';
-import { defaultMensajesInternosService } from './base/services/mensajesInternosService.js';
+import { defaultMensajesInternosService } from './mensajes/services/mensajesInternosService.js';
 import { WEBHOOK_EVENTS } from './base/services/apiDocsService.js';
 import { dispatchWebhookEvent } from './base/services/webhookService.js';
 import { defaultSlackNotificacionesService, SLACK_EVENTS } from './base/services/slackNotificacionesService.js';

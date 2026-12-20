@@ -20,6 +20,7 @@ import { CASOS_MODELS } from './casos/models.js';
 import { FLOTAS_MODELS } from './flotas/models.js';
 import { LEGAL_MODELS } from './legal/models.js';
 import { EOP_MODELS } from './eop/models.js';
+import { MENSAJES_MODELS } from './mensajes/models.js';
 
 export function registerCoreManifests(registry = defaultModuleRegistry) {
   if (registry.manifests.size > 0) return registry;
@@ -143,6 +144,20 @@ export function registerCoreManifests(registry = defaultModuleRegistry) {
     routePrefixes: ['/api/casos'],
     aclRules: [
       { prefixes: ['/api/casos'], read: 'casos.ver', write: 'casos.editar' },
+    ],
+  });
+  registry.register({
+    id: 'mensajes-internos',
+    name: 'Mensajes internos',
+    category: 'Colaboración',
+    description: 'Mensajería entre usuarios de la empresa: bandeja de entrada, enviados y avisos anclados a cuenta.',
+    kind: MODULE_KINDS.APP,
+    requires: ['base-auth', 'base-config'],
+    models: MENSAJES_MODELS,
+    permissions: [],
+    routePrefixes: ['/api/mensajes'],
+    aclRules: [
+      { prefixes: ['/api/mensajes'] },
     ],
   });
   registry.register({

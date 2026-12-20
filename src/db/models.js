@@ -19,6 +19,7 @@ import { CASOS_MODELS } from '../modules/casos/models.js';
 import { FLOTAS_MODELS } from '../modules/flotas/models.js';
 import { LEGAL_MODELS } from '../modules/legal/models.js';
 import { EOP_MODELS } from '../modules/eop/models.js';
+import { MENSAJES_MODELS } from '../modules/mensajes/models.js';
 
 export const MODELS = {
   ...BASE_MODELS,
@@ -42,6 +43,7 @@ export const MODELS = {
   ...FLOTAS_MODELS,
   ...LEGAL_MODELS,
   ...EOP_MODELS,
+  ...MENSAJES_MODELS,
 };
 
 const SCOPED_BY_EMPRESA_MODELS = [

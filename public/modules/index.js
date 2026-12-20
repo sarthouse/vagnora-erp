@@ -121,6 +121,13 @@ const MODULES = [
     register: 'registerCasosFrontend',
   },
   {
+    id: 'mensajes-internos',
+    label: 'Mensajes internos',
+    prefixes: ['/mensajes'],
+    load: () => import('./mensajes/index.js'),
+    register: 'registerMensajesFrontend',
+  },
+  {
     id: 'proyectos',
     label: 'Proyectos',
     prefixes: ['/proyectos', '/mi-dia', '/tareas', '/firmar'],

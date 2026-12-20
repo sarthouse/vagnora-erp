@@ -8,7 +8,7 @@ import * as prodSvc from '../src/modules/inventario/services/productoService.js'
 import * as ventaSvc from '../src/modules/ventas/services/ventaService.js';
 import * as nominaSvc from '../src/modules/rrhh/services/nominaService.js';
 import { defaultPortalService } from '../src/modules/base/services/portalService.js';
-import { defaultMensajesInternosService } from '../src/modules/base/services/mensajesInternosService.js';
+import { defaultMensajesInternosService } from '../src/modules/mensajes/services/mensajesInternosService.js';
 import { defaultCrmPipelineService } from '../src/modules/crm/services/crmPipelineService.js';
 import { ProyectoEventoService } from '../src/modules/proyectos/services/eventoService.js';
 import { BaseRepository } from '../src/core/BaseRepository.js';
