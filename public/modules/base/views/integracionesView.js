@@ -1065,6 +1065,14 @@ export async function renderApiDocsView() {
 
   const permsHost = root.querySelector('#api-docs-perms');
   if (permsHost) {
+    const DOMINIO_PERMISO = {
+      ventas: 'Ventas', compras: 'Compras', inventario: 'Inventario', produccion: 'Producción',
+      tesoreria: 'Tesorería', contabilidad: 'Contabilidad', fiscal: 'Fiscal',
+      rrhh: 'RRHH y Nómina', proyectos: 'Proyectos', casos: 'Casos y servicio técnico',
+      flotas: 'Flotas', legal: 'Legal', contactos: 'Contactos', comisiones: 'Comisiones',
+      canales: 'Canales online', portal: 'Portal', sistema: 'Sistema',
+    };
+    const ORDEN_DOMINIO = Object.keys(DOMINIO_PERMISO);
     const porGrupo = new Map();
     for (const perm of docs.permissions || []) {
       const key = typeof perm === 'string' ? perm : perm.key;
@@ -1073,6 +1081,13 @@ export async function renderApiDocsView() {
       if (!porGrupo.has(grp)) porGrupo.set(grp, []);
       porGrupo.get(grp).push({ key, label });
     }
+    const gruposOrdenados = [...porGrupo.entries()].sort(([a], [b]) => {
+      const ia = ORDEN_DOMINIO.indexOf(a); const ib = ORDEN_DOMINIO.indexOf(b);
+      if (ia !== -1 && ib !== -1) return ia - ib;
+      if (ia !== -1) return -1;
+      if (ib !== -1) return 1;
+      return a.localeCompare(b);
+    });
     const nivelDe = (key) => {
       const suf = String(key).split('.').pop() || '';
       if (suf === 'ver') return ['badge-muted', 'Ver'];
@@ -1083,14 +1098,14 @@ export async function renderApiDocsView() {
     const drawPerms = (qPerms = '') => {
       const q = String(qPerms || '').trim().toLowerCase();
       const gruposFiltrados = [];
-      for (const [grp, items] of porGrupo.entries()) {
+      for (const [grp, items] of gruposOrdenados) {
         const filtradosGrp = q
           ? items.filter(it => `${it.label} ${it.key} ${grp}`.toLowerCase().includes(q))
           : items;
         if (filtradosGrp.length) gruposFiltrados.push([grp, filtradosGrp]);
       }
       permsHost.innerHTML = gruposFiltrados.length ? gruposFiltrados.map(([grp, items]) => `
-        <div class="api-docs-group-title">${esc(grp)}</div>
+        <div class="api-docs-group-title">${esc(DOMINIO_PERMISO[grp] || grp)}</div>
         <div data-perms-group="${esc(grp)}"></div>
       `).join('') : '<p class="muted api-docs-empty">Sin coincidencias para ese criterio.</p>';
       for (const [grp, items] of gruposFiltrados) {
