@@ -12,7 +12,7 @@
 | 1 | §11 Fases 2 a 4 (costo laboral y provisiones, legales frecuentes, ausentismo y vencimientos) | M/L | Fase 1 ya implementada |
 | 2 | §5 Fases 2 y 3 (presupuesto desde el portal y seguimiento) | M | Fase 1 ya implementada; su Fase 2 comparte el método nuevo de presupuestos con §8 Fase 2 |
 | 3 | §7b (fichajes de empleados) | M | §7a ya implementado |
-| 4 | §14 resto (venta sin stock por producto/canal y redondeo del vuelto) y la parametrización barata de §12 | S/M | Descuento máximo por rol ya implementado |
+| 4 | §14 resto (venta sin stock por producto/canal, redondeo del vuelto, modo offline mínimo y recargos por medio de pago) y la parametrización barata de §12 | S/M | Descuento máximo por rol ya implementado |
 | 5 | §8 resto de Fases 2 a 4 (próxima acción, conversión completa, campañas; de la Fase 3 quedan leads, Instagram y Woo) | L | Fases 1 y 2 (etapas/Kanban) ya completadas; el email entrante depende de la bandeja de correo de §4 |
 | 6 | §10 (mensajería interna anclada a entidades) | M | `notas_internas` actual |
 | 7 | §4 resto (campañas a segmentos, adjuntos al vuelo, firma por usuario) y §6 (licencias de salud y ART) | M/L | Fase A de §4 y worker compartido ya implementados |
@@ -24,6 +24,9 @@
 | — | §4 Bandeja de entrada (recepción de correo) | L | Solo si se pide |
 | — | §2 (homologación real) y §3 (reclutamiento) | — | §2 depende del certificado del operador; §3 es decisión de producto |
 | — | §17 (separación frontend/backend) | — | Decisión posterior de diseño; no bloquea nada del roadmap |
+| — | §19 Fase 0 (link de tracking del transportista) | S | Barata y sin contrato comercial; la Fase 1 a demanda depende de contrato activo |
+| — | §20 (Google Maps/Leaflet opcionales sobre el MVP de mapas y flotas) | S/M | Solo si un cliente lo requiere; la base sin costo ya está implementada |
+| — | §21 (integración Indinopy) y §22 (evaluación PostgreSQL) | — | Decisiones de arquitectura condicionales: no forkar Vagnora; Postgres solo ante escalado multi-instancia |
 
 > Completados y retirados de esta tabla: §8 Fase 1, el worker compartido (§4.1), §16 Fase 1 (incluida su pantalla de configuración) y §13 completo (Fases 1 y 2) — detalle en [COMPLETADOS.md](COMPLETADOS.md). De §16 solo queda la Fase 2 (Bot).
 
@@ -388,9 +391,14 @@ La mejora visual del POS ya quedó implementada (tokens de diseño, bloque Últi
 - **Venta sin stock por producto o canal:** hoy el bloqueo es por empresa (`pos_bloquear_sin_stock`) con permiso por operación desde la pantalla. Pasa a regla por producto y canal (mostrador, venta interna, WooCommerce, Mercado Libre), con el valor de empresa como defecto cuando no hay regla propia.
 - **Redondeo del vuelto por denominación en POS:** denominación mínima de vuelto configurable por empresa (por ejemplo, sin monedas): el vuelto se redondea y la diferencia queda registrada en la sesión de caja en vez de perderse en silencio.
 
+- **Modo offline mínimo:** cola local de ventas del mostrador con reintento al recuperar conexión e idempotencia por clave de operación, para cobrar con la red caída sin duplicar ventas ni stock al reconectar. La venta offline nace como ticket interno X (nunca fiscal sin CAE) y entra en la cola de emisión pendiente al sincronizar.
+- **Recargos por medio de pago:** porcentaje por método (tarjeta, billetera, transferencia) configurable por empresa, aplicado sobre el total al cobrar y registrado en la venta; se suma al tope de descuento ya implementado sin pisarlo.
+
 ### Criterio de aceptación
 
 - Un cajero sin el permiso de descuento máximo no puede pasar el tope en una línea del POS; quien sí lo tiene, deja el descuento registrado en la venta.
+- Con la red caída, una venta cobrada offline aparece una sola vez al reconectar (sin duplicar stock ni cobro) y queda visible en la cola de emisión pendiente hasta facturarse.
+- Un recargo por tarjeta del X % eleva el total cobrado en ese porcentaje, con el detalle visible en la venta y en el arqueo de la sesión.
 - Un producto bloqueado para mostrador no se vende en POS ni con el permiso por operación, pero sí por el canal que su regla permite.
 - Con el redondeo activo, el vuelto ofrecido es múltiplo de la denominación configurada y el monto redondeado suma en el arqueo de la sesión.
 
@@ -462,4 +470,85 @@ Implicancias colaterales al separar: la selección de empresa debería resolvers
 - Cualquier opción que se elija mantiene la revocación inmediata de sesiones y el modelo de permisos actual; cambiar el tipo de autenticación sin ese requisito no se justifica.
 
 
+---
 
+## 18. Menú y RBAC — ajustes de auditoría (menú sin huérfanos y grupos completos) — [IMPLEMENTADO SIN COMMITEAR]
+
+Ajustes de navegación y permisos que surgieron de la auditoría de menús/RBAC; quedaron implementados en `dev` pero pendientes de commit al momento de esta actualización (la entrada se conserva para que no se pierdan):
+
+- **Flotas al grupo Inventario:** el ítem «Flotas» pasó del grupo Proyectos al grupo Inventario en `public/lib/appShell.js` (corresponde a su menú «Stock»).
+- **Margen consolidado visible:** ítem nuevo «Margen consolidado» (`/reportes/margen-consolidado`, `tesoreria.ver`) en el grupo Tesorería; la ruta existía pero no tenía acceso por menú.
+- **Permiso explícito en Configuración:** «Ajustes de Empresa» (`/configuracion`) y «Bases de Datos» (`/bases-datos`) con `perm: 'sistema.config'` (antes visibles para cualquier usuario logueado).
+- **Importación alineada con la API:** «Importación y Exportación» visible con `sistema.importar` **o** `sistema.config` (atributo `data-perm-any` en el shell), como ya permitía la ACL de `/api/importar` y `/api/json/`.
+- **Casos y Flotas en grupos no-admin (`src/db/seed.js`):** Operaciones suma `casos.ver/editar` y `flotas.ver/editar`; Depósito suma `flotas.ver`; Vendedor suma `casos.ver`. Por el criterio idempotente de `seedMissingByKey`, aplica a bases nuevas sin tocar grupos de instalaciones existentes.
+- **`GET /api/config` sin gate estricto (decisión verificada):** la consumen vistas no-admin (catálogo, plantillas, etapas, impuestos), así que no lleva `sistema.config`; a cambio se confirmó que `getEmpresaConfig` devuelve la fila sanitizada (`sanitizeEmpresaRow`: sin clave privada AFIP, sin tokens TA y sin clave SMTP, solo booleanos de presencia) y el resto son catálogos operativos sin credenciales.
+- **Catálogo alineado:** `sistema.usuarios` sumado a `permissions` de `base-auth` en `src/modules/manifests.js`.
+
+### Criterio de aceptación
+
+- Un usuario del grupo Operaciones ve Flotas en Inventario y puede abrir Casos; uno de Consulta no ve «Ajustes de Empresa» ni «Bases de Datos» en el menú.
+- Un usuario solo con `sistema.importar` ve «Importación y Exportación» y la API le responde; sin ninguno de los dos permisos, no la ve.
+- `GET /api/config` con usuario no-admin responde los catálogos sin ninguna clave secreta en la respuesta.
+
+---
+
+## 19. Logística externa y tracking de envíos (`operaciones_stock`) — [PENDIENTE]
+
+Hoy el remito guarda `codigo_seguimiento`, `transportista_id` y `metodo_envio_id` como texto libre: no hay forma de seguir el envío sin salir del sistema. Dos fases:
+
+**Fase 0 — Link directo al tracking (sin contrato, sin costo):**
+
+- Helper `linkSeguimientoEnvio(operacion)` en `public/lib/format.js` (junto a `linkMapa`): arma la URL pública de seguimiento del transportista a partir de `metodo_envio_id`/`codigo_seguimiento` (Correo Argentino, Andreani, OCA, OCASA y transporte propio), con fallback a búsqueda por código cuando el transportista no tiene URL conocida.
+- Visible en la ficha de la operación de stock y en la hoja de ruta, sin registrar nada nuevo.
+
+**Fase 1 — API de logística (a demanda, con contrato comercial activo):**
+
+- Tabla `logistica_config` empresa-scoped espejo de Drive/S3: credenciales cifradas con `cryptoVault` (`enc:v1:`), nunca en texto plano ni en logs.
+- Adaptadores REST con `fetch` nativo y timeouts para **Correo Argentino (MiCorreo/Paq.ar)** y **Andreani API v2** (etiqueta, seguimiento y eventos de estado sobre la operación).
+- **OCA e-Pak** y **OCASA** solo si hay un cliente con contrato activo que lo requiera: son integraciones contractuales, no genéricas.
+
+### Criterio de aceptación
+
+- Con la Fase 0, cualquier remito con código de seguimiento muestra el link al tracking de su transportista en un clic.
+- Con la Fase 1, generar la etiqueta y consultar el estado de un envío a Andreani o Correo Argentino se hace desde la operación, con credenciales cifradas y errores legibles que no rompen el remito.
+
+---
+
+## 20. Mapas y Flotas — evolución futura sobre el MVP — [PENDIENTE CONDICIONAL]
+
+El MVP ya está implementado (geocodificación manual Nominatim, links directos a Google Maps/Waze vía `linkMapa`, módulo Flotas con vencimientos al calendario y hojas de ruta con paradas). Esto es evolución opcional, solo si un cliente lo requiere:
+
+- **API Key opcional de Google Maps:** autocomplete de direcciones exacto y datos de tráfico en la hoja de ruta, detrás de una clave configurable por empresa; la base sin costo (Nominatim/OSM + links directos) se mantiene como defecto.
+- **Mapa embebido opcional (Leaflet/OSM):** mini-mapa en la ficha de Contacto (con sus `lat`/`lng`) y en el detalle de la Hoja de ruta (paradas numeradas), sin dependencia runtime nueva más allá de Leaflet servido con el frontend si se decide incluirlo.
+
+### Criterio de aceptación
+
+- Sin clave de Google configurada, el sistema sigue geocodificando con Nominatim y navegando con links directos, igual que hoy.
+- Con el mapa embebido activo, la ficha de un contacto geocodificado y una hoja de ruta confirmada muestran el punto y las paradas sobre el mapa.
+
+---
+
+## 21. Integración con Indinopy (https://github.com/sarthouse/indinopy) — [DECISIÓN DE ARQUITECTURA]
+
+Decisión vigente: **no forkear Vagnora ERP** para integrar Indinopy. La integración es desacoplada, reutilizando la superficie pública ya endurecida:
+
+- **API Keys + webhooks HMAC:** Indinopy consume la API REST v1 con su API key (whitelist de IP, rate-limit 429 con `Retry-After`) y Vagnora le despacha eventos fabriles firmados (órdenes, etapas, remitos de taller) por los webhooks salientes existentes; los reintentos y la cola de entregas ya existen.
+- **Módulo `APP` opcional:** si algún día se requiere UI propia dentro del ERP, Indinopy entra como módulo opcional más en `moduleRegistry` (con su manifiesto, permisos y `routePrefixes`), nunca como bifurcación del código.
+
+### Criterio de aceptación
+
+- Un evento de orden/etapa de Vagnora llega firmado a Indinopy y es verificable por HMAC; sin clave válida, la API responde 401/429 según corresponda.
+- Apagar el módulo (o no instalar la integración) no afecta en nada la operación del ERP.
+
+---
+
+## 22. Escalabilidad / Base de datos (condicional) — [DECISIÓN POSTERIOR]
+
+Decisión vigente: **SQLite WAL sigue siendo el estándar local-first** (single-tenant, monolito modular, cero dependencias runtime). La migración a PostgreSQL se evalúa **solo** si aparece un requisito concreto de escalado horizontal multi-instancia o de alta concurrencia de escritura por tenant; en ese caso pesan a favor el RLS nativo por empresa, `JSONB` y `NUMERIC` precisos.
+
+Mientras tanto, se va aislando la sintaxis específica de SQLite en `src/db/` de forma incremental (los servicios hablan con repositorios, no con SQL dialecto), para que esa evaluación —si llega— sea un cambio de capa de persistencia y no una reescritura.
+
+### Criterio para revisitar
+
+- Hay un cliente real que necesita varias instancias concurrentes sobre la misma base o escritura concurrente sostenida por tenant.
+- Sin ese requisito, no se justifica migrar: SQLite WAL cubre la operación local-first actual.
