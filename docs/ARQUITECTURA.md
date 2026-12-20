@@ -119,7 +119,7 @@ El frontend es una Single Page Application en **Vanilla ESM** sin bundler ni fra
 - **Lector de Barras y Tareas Contextuales (`public/lib/barcodeScanner.js`, `public/modules/base/components/contextTasksTab.js`)**: captura unificada HID/input con generación EAN-13 e impresión rápida, y pestaña automática de tareas vinculadas (`referencia_tipo`/`referencia_id`) en `mountDetailView`.
 - **CRM Omnicanal, Comunicaciones, Analíticas y Comisiones (`src/modules/crm/services/`, `src/modules/ventas/services/comisionService.js`)**:
   - `CrmPipelineService` (`OPORTUNIDAD_SM`), motivos de pérdida y lista de espera automática por reposición de stock.
-  - `CrmComunicacionesService` + `crmChannelAdapters.js` (outbox idempotente con `FluentCRM`, `WhatsApp`, `Telegram` y supresión por opt-out; Mailchimp retirado — ver [`INTEGRACIONES.md`](INTEGRACIONES.md)).
+  - Integraciones y canales (Telegram, WhatsApp/Meta, Mercado Libre, WooCommerce, Mercado Pago, Slack, AFIP y correo): credenciales cifradas con `cryptoVault`, despacho por el worker compartido `dispatchWorkerService` y configuración operativa en [`INTEGRACIONES.md`](INTEGRACIONES.md).
   - `CrmAnalyticsService` (embudo, Pareto de pérdidas, ventas por canal, RFM y campañas de reactivación).
   - `ComisionService` (`COMISION_SM`), vínculo unificado `Contacto ↔ Usuario ↔ Empleado`, cálculo por producto/categoría y liquidación dual a Nómina o Proveedores.
 - **Cobertura de Arquitectura:** 63 servicios POO+DI (`0` pendientes procedurales en `scripts/auditRules.mjs`), 18 módulos DAG (0 ciclos) y suite `node --test` (ver `npm test`).

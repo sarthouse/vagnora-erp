@@ -249,6 +249,29 @@ Motor declarativo basado en esquema (`ViewSchema`) sobre `detailEngine.js` y `ta
 
 ---
 
+
+## Catálogo de eventos de dominio (`domainBus`)
+
+Eventos emitidos por los servicios de negocio y suscriptos en `src/modules/domainEvents.js` (los listeners corren síncronos dentro de la transacción del emisor; los efectos post-commit usan `setImmediate` + `runWithDatabase`). Los flujos que los originan se describen en [`FLUJOS_FUNCIONALES.md`](FLUJOS_FUNCIONALES.md).
+
+| Evento | Emisor | Listener ID (Prioridad) | Efecto síncrono dentro del `SAVEPOINT` |
+|---|---|---|---|
+| `venta.confirmada` | `VentaService` | `venta.confirmada:stock_y_abastecimiento` (20) | Crea `entrega` (o `recepcion` en NC) y dispara OC retail si falta stock |
+| `venta.confirmada` | `VentaService` | `venta.confirmada:asiento` (10) | Genera y guarda asiento contable de venta |
+| `venta.entregada` | `VentaService` | `venta.entregada:stock` (20) | Crea operación confirmada o confirma entregas pendientes |
+| `venta.entregada` | `VentaService` | `venta.entregada:asiento` (10) | Genera asiento de venta si no existía |
+| `venta.anulada` | `VentaService` | `venta.anulada:reversion` (10) | Revierte asiento, anula operaciones confirmadas y elimina borradores |
+| `compra.confirmada` | `CompraService` | `compra.confirmada:historial_costo` (30) | Actualiza último costo y `producto_historial_precios` |
+| `compra.confirmada` | `CompraService` | `compra.confirmada:stock` (20) | Crea `recepcion` (o `entrega` en NC) |
+| `compra.confirmada` | `CompraService` | `compra.confirmada:asiento` (10) | Genera asiento contable de compra |
+| `compra.anulada` | `CompraService` | `compra.anulada:reversion` (10) | Revierte asiento y operaciones de stock de compra |
+| `entrega_venta.confirmada` | `OperacionStockService` / `ventaEfectosHelper` | `entrega_venta.confirmada:cmv` (10) | Calcula costo y genera asiento automático de CMV |
+| `entrega_venta.anulada` | `OperacionStockService` | `entrega_venta.anulada:reversion_cmv` (10) | Revierte asiento de CMV si existía |
+| `nomina.confirmada` | `NominaService` | `nomina.confirmada:asiento` (10) | Genera asiento contable de liquidación de sueldos |
+| `nomina.anulada` | `NominaService` | `nomina.anulada:reversion` (10) | Revierte asiento de nómina |
+| `operacion_stock.confirmada` | `OperacionStockService` | `operacion_stock.confirmada:crm_waitlist` (30) | Notifica lista de espera de stock (`crm_lista_espera_stock` → `crm_interacciones` + `crm_outbox`) |
+| `operacion_stock.confirmada` | `OperacionStockService` | `operacion_stock.confirmada:woo_stock_sync` (90) | Post-commit (`setImmediate` + `runWithDatabase`): sincroniza stock saliente a WooCommerce y Mercado Libre |
+
 ## Rutas y APIs de POS, Etiquetas y Spool
 
 | Módulo | Ruta / Endpoints | Descripción |

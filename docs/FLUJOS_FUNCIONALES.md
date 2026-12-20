@@ -238,25 +238,9 @@ stateDiagram-v2
 | **CRM (`OPORTUNIDAD_SM`)** | Alta en `crm_lista_espera_stock` si pierde por `Stock / Talle` | Encola aviso en `crm_outbox` al ingresar stock | Motivo de pérdida obligatorio; `Ganado` bloquea retrocesos |
 | **Comisiones (`COMISION_SM`)** | Crea `nomina_entradas_trabajo` o `compras` al liquidar | Reversión negativa ante `nota_credito` | Idempotente por venta/plan/cobro; `Liquidada` inmutable |
 
-### Catálogo de Eventos (`src/modules/domainEvents.js`)
+### Catálogo de eventos
 
-| Evento | Emisor | Listener ID (Prioridad) | Efecto síncrono dentro del `SAVEPOINT` |
-|---|---|---|---|
-| `venta.confirmada` | `VentaService` | `venta.confirmada:stock_y_abastecimiento` (20) | Crea `entrega` (o `recepcion` en NC) y dispara OC retail si falta stock |
-| `venta.confirmada` | `VentaService` | `venta.confirmada:asiento` (10) | Genera y guarda asiento contable de venta |
-| `venta.entregada` | `VentaService` | `venta.entregada:stock` (20) | Crea operación confirmada o confirma entregas pendientes |
-| `venta.entregada` | `VentaService` | `venta.entregada:asiento` (10) | Genera asiento de venta si no existía |
-| `venta.anulada` | `VentaService` | `venta.anulada:reversion` (10) | Revierte asiento, anula operaciones confirmadas y elimina borradores |
-| `compra.confirmada` | `CompraService` | `compra.confirmada:historial_costo` (30) | Actualiza último costo y `producto_historial_precios` |
-| `compra.confirmada` | `CompraService` | `compra.confirmada:stock` (20) | Crea `recepcion` (o `entrega` en NC) |
-| `compra.confirmada` | `CompraService` | `compra.confirmada:asiento` (10) | Genera asiento contable de compra |
-| `compra.anulada` | `CompraService` | `compra.anulada:reversion` (10) | Revierte asiento y operaciones de stock de compra |
-| `entrega_venta.confirmada` | `OperacionStockService` / `ventaEfectosHelper` | `entrega_venta.confirmada:cmv` (10) | Calcula costo y genera asiento automático de CMV |
-| `entrega_venta.anulada` | `OperacionStockService` | `entrega_venta.anulada:reversion_cmv` (10) | Revierte asiento de CMV si existía |
-| `nomina.confirmada` | `NominaService` | `nomina.confirmada:asiento` (10) | Genera asiento contable de liquidación de sueldos |
-| `nomina.anulada` | `NominaService` | `nomina.anulada:reversion` (10) | Revierte asiento de nómina |
-| `operacion_stock.confirmada` | `OperacionStockService` | `operacion_stock.confirmada:crm_waitlist` (30) | Notifica lista de espera de stock (`crm_lista_espera_stock` → `crm_interacciones` + `crm_outbox`) |
-| `operacion_stock.confirmada` | `OperacionStockService` | `operacion_stock.confirmada:woo_stock_sync` (90) | Post-commit (`setImmediate` + `runWithDatabase`): sincroniza stock saliente a WooCommerce y Mercado Libre |
+El catálogo completo de eventos de dominio (emisor, listener y efecto síncrono dentro del `SAVEPOINT`) es referencia única en [`SPECS_TECNICAS.md`](SPECS_TECNICAS.md#catálogo-de-eventos-de-dominio-domainbus). Acá queda solo la matriz de impacto operativo de la sección anterior.
 
 ## 6. Mercado Pago (extracto y pagos espejo)
 
