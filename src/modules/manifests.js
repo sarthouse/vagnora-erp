@@ -148,7 +148,7 @@ export function registerCoreManifests(registry = defaultModuleRegistry) {
   });
   registry.register({
     id: 'mensajes-internos',
-    name: 'Mensajes internos',
+    name: 'Conversaciones',
     category: 'Colaboración',
     description: 'Mensajería entre usuarios de la empresa: bandeja de entrada, enviados y avisos anclados a cuenta.',
     kind: MODULE_KINDS.APP,

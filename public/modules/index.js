@@ -122,7 +122,7 @@ const MODULES = [
   },
   {
     id: 'mensajes-internos',
-    label: 'Mensajes internos',
+    label: 'Conversaciones',
     prefixes: ['/mensajes'],
     load: () => import('./mensajes/index.js'),
     register: 'registerMensajesFrontend',

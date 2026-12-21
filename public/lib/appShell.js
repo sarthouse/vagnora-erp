@@ -180,7 +180,7 @@ export const NAV_GROUPS = [
   {
     key: 'mensajes',
     moduleId: 'mensajes-internos',
-    title: 'Mensajes internos',
+    title: 'Conversaciones',
     items: [
       { href: '/mensajes', label: 'Bandeja de entrada', moduleId: 'mensajes-internos' },
     ],

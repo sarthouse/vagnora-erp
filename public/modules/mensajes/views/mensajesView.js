@@ -203,7 +203,7 @@ export async function renderMensajesView() {
   };
 
   mountPageView(root, {
-    title: 'Mensajes internos',
+    title: 'Conversaciones',
     subtitle: 'Conversaciones y canales con las personas de tu empresa.',
     actions: [{ label: '+ Nuevo mensaje', primary: true, onClick: nuevoDirecto }],
     bodyHtml: `
@@ -217,7 +217,7 @@ export async function renderMensajesView() {
           <nav id="msg-usuarios"></nav>
         </aside>
         <section class="msg-main" aria-label="Conversación">
-          <header class="msg-hilo-head" id="msg-hilo-head"><span class="msg-hilo-head-nombre">Mensajes internos</span></header>
+          <header class="msg-hilo-head" id="msg-hilo-head"><span class="msg-hilo-head-nombre">Conversaciones</span></header>
           <div class="msg-hilo" id="msg-hilo"><div class="msg-vacio">Cargando…</div></div>
           <div class="msg-composer">
             <textarea id="msg-input" rows="2" placeholder="Escribí un mensaje para este canal o conversación…"></textarea>
@@ -234,7 +234,7 @@ export async function renderMensajesView() {
   });
 
   const { valores: [datos], fallos } = await cargarConFallback([() => api('/api/mensajes/conversaciones')], [{ canales: [], directos: [], usuarios: [] }]);
-  if (fallos > 0) toast('No se pudo cargar toda la mensajería interna.', true);
+  if (fallos > 0) toast('No se pudieron cargar las conversaciones.', true);
   conversaciones = datos || { canales: [], directos: [], usuarios: [] };
   pintarSidebar();
 
