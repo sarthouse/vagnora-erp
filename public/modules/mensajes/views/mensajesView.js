@@ -102,13 +102,17 @@ export async function renderMensajesView() {
           </button>`).join('')
       : '<p class="muted">Sin canales. Creá el primero con el botón +.</p>';
 
-    dmsEl.innerHTML = conversaciones.directos.length
-      ? conversaciones.directos.map((d) => `
+    const botPinned = conversaciones.bot && !conversaciones.directos.some((d) => d.usuario_id === conversaciones.bot.id)
+      ? [{ usuario_id: conversaciones.bot.id, nombre: conversaciones.bot.nombre, username: conversaciones.bot.username, estado_presencia: conversaciones.bot.estado_presencia, estado_texto: conversaciones.bot.estado_texto, ultima_conexion_en: conversaciones.bot.ultima_conexion_en, no_leidos: 0, ultimo_mensaje: null, esBot: true }]
+      : [];
+    const listaDms = [...botPinned, ...conversaciones.directos];
+    dmsEl.innerHTML = listaDms.length
+      ? listaDms.map((d) => `
           <button type="button" class="msg-item ${seleccion?.tipo === 'dm' && seleccion.id === d.usuario_id ? 'is-active' : ''}" data-msg-dm="${d.usuario_id}">
             ${conPresencia({ id: d.usuario_id, nombre: d.nombre, estado_presencia: d.estado_presencia, estado_texto: d.estado_texto, ultima_conexion_en: d.ultima_conexion_en })}
             <span class="msg-item-texts">
               <span class="msg-item-name">${esc(d.nombre)}${d.no_leidos ? `<span class="msg-unread">${d.no_leidos}</span>` : ''}</span>
-              <span class="msg-item-preview">${esc(d.ultimo_mensaje?.cuerpo || '')}</span>
+              <span class="msg-item-preview">${esc(d.esBot ? 'Escribile «ayuda» para empezar' : (d.ultimo_mensaje?.cuerpo || ''))}</span>
             </span>
           </button>`).join('')
       : '<p class="muted">Todavía no hay conversaciones directas.</p>';
@@ -496,14 +500,15 @@ export async function renderMensajesView() {
     hayMas = Boolean(hilo.hay_mas);
     if (head) {
       const u = conversaciones.usuarios.find((x) => x.id === hilo.otro.id)
-        || conversaciones.directos.find((x) => x.usuario_id === hilo.otro.id);
+        || conversaciones.directos.find((x) => x.usuario_id === hilo.otro.id)
+        || (conversaciones.bot?.id === hilo.otro.id ? conversaciones.bot : null);
       head.innerHTML = `
         ${conPresencia({ id: hilo.otro.id, nombre: hilo.otro.nombre, estado_presencia: u?.estado_presencia, estado_texto: u?.estado_texto, ultima_conexion_en: u?.ultima_conexion_en })}
         <span><span class="msg-hilo-head-nombre">${esc(hilo.otro.nombre)}</span><div class="msg-escribiendo" id="msg-escribiendo"></div></span>
         <span class="msg-head-acciones">
           ${renderActionBtn({ icon: 'info', title: 'Información de la conversación', attrs: { id: 'msg-info-toggle' } })}
-          ${renderActionBtn({ icon: 'phone', title: 'Llamada de voz', attrs: { id: 'msg-llamar-voz' } })}
-          ${renderActionBtn({ icon: 'video', title: 'Videollamada', attrs: { id: 'msg-llamar-video' } })}
+          ${hilo.otro.id === conversaciones.bot?.id ? '' : `${renderActionBtn({ icon: 'phone', title: 'Llamada de voz', attrs: { id: 'msg-llamar-voz' } })}
+          ${renderActionBtn({ icon: 'video', title: 'Videollamada', attrs: { id: 'msg-llamar-video' } })}`}
         </span>`;
       head.querySelector('#msg-llamar-voz')?.addEventListener('click', () => iniciarLlamada(hilo.otro.id, false));
       head.querySelector('#msg-llamar-video')?.addEventListener('click', () => iniciarLlamada(hilo.otro.id, true));

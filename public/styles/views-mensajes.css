@@ -167,7 +167,7 @@
   color: var(--text-secondary);
   padding: 24px 16px;
 }
-.msg-grupo { display: flex; gap: 10px; margin-top: 16px; }
+.msg-grupo { display: flex; gap: 10px; margin-top: 16px; align-items: flex-start; }
 .msg-grupo:first-child { margin-top: 0; }
 .msg-grupo-cuerpo { min-width: 0; flex: 1; padding-top: 2px; }
 .msg-grupo-head { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; }
@@ -183,7 +183,7 @@
   align-items: flex-end;
 }
 .msg-composer textarea { flex: 1; resize: vertical; min-height: 42px; }
-.msg-avatar-wrap { position: relative; flex: 0 0 auto; display: inline-flex; }
+.msg-avatar-wrap { position: relative; flex: 0 0 auto; display: inline-flex; align-self: flex-start; }
 .msg-presencia {
   position: absolute; right: -1px; bottom: -1px;
   width: 11px; height: 11px; border-radius: var(--radius-pill);
