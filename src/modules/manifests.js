@@ -49,6 +49,10 @@ export function registerCoreManifests(registry = defaultModuleRegistry) {
     requires: ['base-auth'],
     tables: ['empresa_config', 'secuencias', 'custom_field_defs', 'notas_internas', 'adjuntos', 'api_keys', 'webhooks', 'webhook_deliveries', 'portal_enlaces'],
     permissions: ['sistema.config', 'sistema.importar', 'portal.acceder'],
+    features: [
+      { key: 'google_sheets', label: 'Exportación a Google Sheets', default: false },
+      { key: 'google_docs', label: 'Exportación a Google Docs', default: false },
+    ],
     routePrefixes: ['/api/config', '/api/custom-fields', '/api/uploads', '/api/notas', '/api/adjuntos', '/api/api-keys', '/api/webhooks', '/api/integraciones', '/api/docs', '/api/portal', '/api/buscar'],
     aclRules: [
       {
@@ -216,6 +220,9 @@ export function registerCoreManifests(registry = defaultModuleRegistry) {
     requires: ['base-config'],
     models: INVENTARIO_MODELS,
     permissions: ['inventario.ver', 'inventario.editar', 'inventario.ajustar'],
+    features: [
+      { key: 'rutas_stock', label: 'Rutas automáticas de stock (push/pull)', default: true },
+    ],
     routePrefixes: ['/api/productos', '/api/plantillas', '/api/ubicaciones', '/api/inventario', '/api/operaciones-stock', '/api/stock-quants', '/api/stock-rutas'],
     aclRules: [
       { prefixes: ['/api/movimientos-stock'], read: 'inventario.ver', write: 'inventario.ajustar' },
@@ -276,6 +283,7 @@ export function registerCoreManifests(registry = defaultModuleRegistry) {
     permissions: ['ventas.ver', 'ventas.editar', 'ventas.anular', 'comisiones.liquidar'],
     features: [
       { key: 'catalogo_publico', label: 'Catálogo público por slug', default: false },
+      { key: 'presentaciones', label: 'Presentaciones en ventas y operaciones', default: false },
     ],
     routePrefixes: ['/api/ventas', '/api/listas-precios', '/api/comisiones'],
     aclRules: [
@@ -365,6 +373,7 @@ export function registerCoreManifests(registry = defaultModuleRegistry) {
     permissions: ['rrhh.ver', 'rrhh.editar', 'rrhh.liquidar'],
     features: [
       { key: 'fichajes', label: 'Registro de fichajes (kiosco, portal y carga manual)', default: true },
+      { key: 'reclutamiento', label: 'Reclutamiento (vacantes y postulantes)', default: true },
     ],
     routePrefixes: ['/api/nomina', '/api/empleados', '/api/rrhh'],
     aclRules: [
@@ -383,6 +392,9 @@ export function registerCoreManifests(registry = defaultModuleRegistry) {
     requires: ['ventas', 'inventario', 'tesoreria', 'etiquetas-spool'],
     models: POS_MODELS,
     permissions: ['ventas.ver', 'ventas.editar'],
+    features: [
+      { key: 'offline', label: 'Ventas sin conexión (cola offline)', default: false },
+    ],
     routePrefixes: ['/api/pos'],
     aclRules: [
       { prefixes: ['/api/pos'], read: 'ventas.ver', write: 'ventas.editar' },
@@ -397,6 +409,9 @@ export function registerCoreManifests(registry = defaultModuleRegistry) {
     requires: ['contactos', 'ventas', 'inventario'],
     models: CRM_MODELS,
     permissions: ['ventas.ver', 'ventas.editar'],
+    features: [
+      { key: 'webhook_leads', label: 'Webhook público de leads por slug', default: true },
+    ],
     routePrefixes: ['/api/crm'],
     aclRules: [
       { prefixes: ['/api/crm/comisiones/liquidar'], read: 'ventas.ver', write: 'comisiones.liquidar' },

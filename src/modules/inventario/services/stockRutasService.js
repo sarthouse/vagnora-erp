@@ -2,6 +2,7 @@ import { BaseRepository } from '../../../core/BaseRepository.js';
 import { MODELS } from '../../../db/models.js';
 import { ESTADOS_OP_STOCK } from '../../../core/stateMachine.js';
 import { createOperacionStock, confirmarOperacionStock } from './operacionStockService.js';
+import { featureEnabled } from '../../base/services/featureFlagsService.js';
 
 const TIPO_OP_MAP = { recepcion: 'recepcion', interno: 'traslado', despacho: 'entrega' };
 export const STOCK_RUTAS_MAX_PROFUNDIDAD = 5;
@@ -172,6 +173,7 @@ export class StockRutasService {
    * por profundidad (origen_operacion_id) con máximo 5.
    */
   evaluarReglasPush(operacionConfirmada, lineas = [], user = null) {
+    if (!featureEnabled('inventario', 'rutas_stock')) return { generadas: [], motivo: 'funcion_deshabilitada' };
     const op = operacionConfirmada?.operacion || operacionConfirmada;
     if (!op?.id || !op.ubicacion_destino_id) return { generadas: [] };
     const profundidad = this._profundidadDe(op.origen_operacion_id);
@@ -198,6 +200,7 @@ export class StockRutasService {
    * desde su origen, y recursivamente se abastece ese origen).
    */
   evaluarReglasPull({ productoId, ubicacionDestinoId, cantidad = 1, user = null, profundidad = 0, origenOperacionId = null } = {}) {
+    if (!featureEnabled('inventario', 'rutas_stock')) return { generadas: [], motivo: 'funcion_deshabilitada' };
     if (profundidad > STOCK_RUTAS_MAX_PROFUNDIDAD) return { generadas: [], motivo: 'profundidad_maxima' };
     const reglas = this._reglasActivasDe('pull')
       .filter((r) => Number(r.ubicacion_destino_id) === Number(ubicacionDestinoId));
@@ -239,6 +242,7 @@ export class StockRutasService {
    * por cantidad_reposicion (o el faltante hasta el mínimo).
    */
   evaluarPullPorStockMinimo(b = {}, userArg = null) {
+    if (!featureEnabled('inventario', 'rutas_stock')) return { generadas: [], evaluadas: [], motivo: 'funcion_deshabilitada' };
     const user = userArg || b?.user || null;
     const generadas = [];
     const evaluadas = [];

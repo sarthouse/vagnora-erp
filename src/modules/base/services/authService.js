@@ -6,7 +6,7 @@ import { isSmtpConfigured, sendSmtpMail } from './smtpService.js';
 import { sanitizeRichHtml } from '../../../core/sanitize.js';
 import { getCurrentDbName } from '../../../db.js';
 import { PASSWORD_MIN_LENGTH, soloDigitosDocumento, esCuitCuilValido, formatearCuitCuil } from '../../../../public/lib/ssotConstants.js';
-import { featureEnabled } from './featureFlagsService.js';
+import { featureEnabled, listFeatureStates } from './featureFlagsService.js';
 
 export { PASSWORD_MIN_LENGTH };
 
@@ -280,6 +280,9 @@ export function getSessionUser(req) {
     user.empleado_id = emp && Number(emp.activo) !== 0 && !String(emp.fecha_baja || '').trim() ? Number(emp.id) : null;
   } catch { user.empleado_id = null; }
   try { user.fichajes_habilitados = featureEnabled('rrhh', 'fichajes'); } catch { user.fichajes_habilitados = true; }
+  try {
+    user.features = Object.fromEntries(listFeatureStates().map((f) => [`${f.module_id}.${f.key}`, f.enabled]));
+  } catch { user.features = {}; }
   return user;
 }
 

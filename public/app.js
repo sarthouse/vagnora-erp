@@ -37,6 +37,12 @@ window.__hasPerm = (perm) => {
   return Array.isArray(aliases) && aliases.some(a => perms.includes(a));
 };
 
+window.__featureEnabled = (clave) => {
+  const feats = window.__currentUser?.features;
+  if (!feats || typeof feats !== 'object') return true;
+  return feats[clave] !== false;
+};
+
 function applyNavPermissions(sidebar) {
   if (!sidebar) return;
   sidebar.querySelectorAll('a[data-perm]').forEach(a => {
@@ -58,6 +64,9 @@ function applyNavPermissions(sidebar) {
     const oks = String(a.dataset.permAny || '').split(',').map(s2 => s2.trim()).filter(Boolean);
     a.style.display = oks.some(pp => window.__hasPerm(pp)) ? '' : 'none';
   });
+  document.querySelectorAll('#navbar-screens [data-feature]').forEach(a => {
+    a.style.display = window.__featureEnabled(a.dataset.feature) ? '' : 'none';
+  });
   document.querySelectorAll('#navbar-screens [data-menu-wrap]').forEach(wrap => {
     const anyVisible = [...wrap.querySelectorAll('a.tab')].some(a => a.style.display !== 'none');
     wrap.style.display = anyVisible ? '' : 'none';
@@ -70,6 +79,7 @@ function applyNavPermissions(sidebar) {
       return links.some(l => (!l.perm && !Array.isArray(l.permAny)) || window.__hasPerm(l.perm) || (Array.isArray(l.permAny) && l.permAny.some(pp => window.__hasPerm(pp))));
     });
     btn.style.display = anyVisible ? '' : 'none';
+    if (anyVisible) delete btn.dataset.permOculto; else btn.dataset.permOculto = '1';
   });
 }
 
@@ -168,9 +178,10 @@ function setAuthenticatedUI(user) {
           defaultFrontendRegistry.setEnabledApps(enabledApps);
           document.querySelectorAll('#app-shell-root [data-module-id]').forEach(el => {
             const modId = el.dataset.moduleId;
-            if (defaultFrontendRegistry.modules.has(modId)) {
-              el.style.display = defaultFrontendRegistry.isEnabled(modId) ? '' : 'none';
-            }
+            if (!defaultFrontendRegistry.modules.has(modId)) return;
+            const sinPermiso = el.dataset.permOculto === '1' || (el.dataset.perm && !window.__hasPerm(el.dataset.perm))
+              || (el.dataset.permAny && !String(el.dataset.permAny).split(',').map(s2 => s2.trim()).filter(Boolean).some(pp => window.__hasPerm(pp)));
+            el.style.display = defaultFrontendRegistry.isEnabled(modId) && !sinPermiso ? '' : 'none';
           });
           sidebar.querySelectorAll('details.nav-group').forEach(grp => {
             if (grp.style.display === 'none') return;

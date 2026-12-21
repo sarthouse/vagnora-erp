@@ -1,4 +1,4 @@
-import { esc, fmtMoney, fmtDateAr, setDecimalesConfig } from './format.js';
+import { esc, fmtMoney, fmtDateAr, setDecimalesConfig, sonarAvisoNotificacion } from './format.js';
 import { tiposPermitidos, mapearGrupoResultados, mapearResultadosBuscador, ordenarItemsPaleta } from './cmdPaletteSearch.js';
 import { openShortcutsHelpModal } from './shortcuts.js';
 import { toast, api } from './api.js';
@@ -34,7 +34,7 @@ export const NAV_GROUPS = [
       { href: '/inventario/categorias', label: 'Categorías', menu: 'Catálogo', perm: 'inventario.ver' },
       { href: '/inventario/kardex', label: 'Kardex valorizado', menu: 'Stock', perm: 'inventario.ver' },
       { href: '/inventario/trazabilidad', label: 'Trazabilidad de lotes', menu: 'Stock', perm: 'inventario.ver' },
-      { href: '/inventario/rutas', label: 'Rutas de stock', menu: 'Stock', perm: 'inventario.ver' },
+      { href: '/inventario/rutas', label: 'Rutas de stock', menu: 'Stock', perm: 'inventario.ver', feature: 'inventario.rutas_stock' },
       { href: '/inventario/costos', label: 'Costos consolidados', menu: 'Stock', perm: 'inventario.ver' },
       { href: '/inventario/variantes', label: 'Variantes', menu: 'Catálogo', perm: 'inventario.ver' },
       { href: '/inventario/unidades', label: 'Unidades', menu: 'Catálogo', perm: 'inventario.ver' },
@@ -166,7 +166,7 @@ export const NAV_GROUPS = [
       { href: '/rrhh/art', label: 'ART y Siniestros', menu: 'Liquidación y Sueldos', perm: 'rrhh.ver' },
       { href: '/rrhh/empleados', label: 'Empleados', menu: 'Personal', perm: 'rrhh.ver' },
       { href: '/rrhh/convenios', label: 'Convenios CCT', menu: 'Personal', perm: 'rrhh.ver' },
-      { href: '/rrhh/reclutamiento', label: 'Reclutamiento', menu: 'Personal', perm: 'rrhh.ver' },
+      { href: '/rrhh/reclutamiento', label: 'Reclutamiento', menu: 'Personal', perm: 'rrhh.ver', feature: 'rrhh.reclutamiento' },
     ],
   },
   {
@@ -209,6 +209,7 @@ const SEARCH_ICON_SVG = `<svg width="14" height="14" viewBox="0 0 24 24" fill="n
 const BELL_ICON_SVG = `<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>`;
 
 let empresaSelectorOnSwitched = null;
+let totalNotifsPrevio = null;
 let timerNotificaciones = null;
 let recargarPanelNotif = null;
 
@@ -223,6 +224,8 @@ export async function refrescarContadorNotificaciones() {
   try {
     const res = await api('/api/mensajes/bandeja');
     const total = Number(res?.no_leidas ?? 0);
+    if (totalNotifsPrevio !== null && total > totalNotifsPrevio && window.__notifSonido === true) sonarAvisoNotificacion();
+    totalNotifsPrevio = total;
     badge.hidden = !(total > 0);
     badge.textContent = total > 99 ? '99+' : String(total);
     if (btn) btn.setAttribute('aria-label', total ? `Notificaciones de Conversaciones: ${total} sin leer` : 'Notificaciones de Conversaciones');
@@ -248,6 +251,8 @@ export async function refreshTopbarEmpresaSelector() {
   const user = res?.user;
   if (!user) return;
   window.__currentUser = user;
+  totalNotifsPrevio = null;
+  void api('/api/mensajes/preferencias').then((prefs) => { window.__notifSonido = Boolean(prefs?.notif_escritorio); }).catch(() => null);
   renderTopbarEmpresaSelector(user, empresaSelectorOnSwitched);
   iniciarPollingNotificaciones();
   void refrescarContadorNotificaciones();
@@ -493,6 +498,7 @@ function initNotifPanel() {
   let filtro = 'todas';
 
   const hrefDe = (n) => {
+    if (n.tipo === 'tarea' && n.entidad_id) return `/tareas/${Number(n.entidad_id)}`;
     const msg = n.mensaje;
     if (n.canal_id) return `/mensajes/canal/${Number(n.canal_id)}`;
     if (msg?.entidad_tipo) {
@@ -516,8 +522,8 @@ function initNotifPanel() {
     });
     lista.innerHTML = filtradas.length ? filtradas.map((n) => {
       const msg = n.mensaje;
-      const titulo = n.canal_nombre ? `#${n.canal_nombre}` : (msg?.remitente_nombre || 'Mensaje');
-      const texto = String(msg?.cuerpo || msg?.asunto || 'Adjunto').replace(/\*\*/g, '');
+      const titulo = n.tipo === 'tarea' ? (n.titulo || 'Tarea') : (n.canal_nombre ? `#${n.canal_nombre}` : (msg?.remitente_nombre || 'Mensaje'));
+      const texto = String((n.tipo === 'tarea' ? n.cuerpo : null) || msg?.cuerpo || msg?.asunto || 'Adjunto').replace(/\*\*/g, '');
       return `<div class="topbar-notif-item${n.leida_en ? ' leida' : ''}">
         <button type="button" class="topbar-notif-main" data-notif-ir="${n.id}">
           <span class="topbar-notif-titulo">${esc(titulo)}${n.leida_en ? '' : ' <span class="topbar-notif-nuevo">Nuevo</span>'}</span>
@@ -767,7 +773,7 @@ function initNavbar() {
   try { stored = localStorage.getItem('ve_navbar_module'); } catch { /* storage no disponible */ }
   let activeKey = groupByKey.has(stored) ? stored : NAV_GROUPS[0].key;
 
-  const screenLink = (it, cls = 'navbar-screen') => `<a class="tab ${cls}" href="${esc(it.href)}" data-link${it.perm ? ` data-perm="${esc(it.perm)}"` : ''}${it.moduleId ? ` data-module-id="${esc(it.moduleId)}"` : ''}>${esc(it.label)}</a>`;
+  const screenLink = (it, cls = 'navbar-screen') => `<a class="tab ${cls}" href="${esc(it.href)}" data-link${it.perm ? ` data-perm="${esc(it.perm)}"` : ''}${it.permAny ? ` data-perm-any="${esc(it.permAny.join(','))}"` : ''}${it.feature ? ` data-feature="${esc(it.feature)}"` : ''}${it.moduleId ? ` data-module-id="${esc(it.moduleId)}"` : ''}>${esc(it.label)}</a>`;
 
   const closeScreenMenus = () => {
     screensEl.querySelectorAll('.navbar-screen-menu').forEach(m => { m.hidden = true; });

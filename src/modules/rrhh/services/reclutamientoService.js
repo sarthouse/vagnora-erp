@@ -1,6 +1,7 @@
 import { BaseRepository } from '../../../core/BaseRepository.js';
 import { MODELS } from '../../../db/models.js';
 import { createEmpleado } from './nominaService.js';
+import { featureEnabled } from '../../base/services/featureFlagsService.js';
 
 const ESTADOS_VACANTE = ['Borrador', 'Abierta', 'En pausa', 'Cerrada'];
 const ETAPAS_POSTULANTE = ['Postulado', 'Entrevista', 'Propuesta', 'Contratado', 'Descartado'];
@@ -26,7 +27,16 @@ export class ReclutamientoService {
 
   // ── Vacantes ───────────────────────────────────────────────────────────────
 
+  _exigirHabilitado() {
+    if (!featureEnabled('rrhh', 'reclutamiento')) {
+      const err = new Error('El reclutamiento está desactivado en Aplicaciones y Módulos.');
+      err.status = 403;
+      throw err;
+    }
+  }
+
   listVacantes({ estado = null } = {}) {
+    this._exigirHabilitado();
     const qb = this.vacanteRepo.query('v')
       .select('v.*', "(SELECT COUNT(*) FROM rrhh_postulantes p WHERE p.vacante_id = v.id) AS postulantes_count")
       .orderBy('v.id', 'DESC');
@@ -35,6 +45,7 @@ export class ReclutamientoService {
   }
 
   getVacante(id) {
+    this._exigirHabilitado();
     const vacante = this.vacanteRepo.findById(Number(id));
     if (!vacante) return null;
     const postulantes = this.postulanteRepo.query()
@@ -45,6 +56,7 @@ export class ReclutamientoService {
   }
 
   createVacante(b = {}, user = null) {
+    this._exigirHabilitado();
     const titulo = String(b.titulo || '').trim();
     if (!titulo) throw new Error('El título de la vacante es obligatorio.');
     const estado = String(b.estado || 'Borrador');
@@ -63,6 +75,7 @@ export class ReclutamientoService {
   }
 
   updateVacante(id, b = {}, user = null) {
+    this._exigirHabilitado();
     const ex = this.vacanteRepo.findById(Number(id));
     if (!ex) return null;
     const patch = { actualizado_en: ahoraIso() };
@@ -79,6 +92,7 @@ export class ReclutamientoService {
   }
 
   deleteVacante(id) {
+    this._exigirHabilitado();
     const ex = this.vacanteRepo.findById(Number(id));
     if (!ex) return false;
     return this.vacanteRepo.delete(ex.id);
@@ -87,6 +101,7 @@ export class ReclutamientoService {
   // ── Postulantes ────────────────────────────────────────────────────────────
 
   listPostulantes({ vacante_id = null, etapa = null } = {}) {
+    this._exigirHabilitado();
     const qb = this.postulanteRepo.query('p')
       .select('p.*', "COALESCE(v.titulo, '') as vacante_titulo")
       .leftJoin('rrhh_vacantes', 'v', 'v.id', 'p.vacante_id')
@@ -97,10 +112,12 @@ export class ReclutamientoService {
   }
 
   getPostulante(id) {
+    this._exigirHabilitado();
     return this.postulanteRepo.findById(Number(id));
   }
 
   createPostulante(b = {}, user = null) {
+    this._exigirHabilitado();
     const vacanteId = Number(b.vacante_id);
     if (!vacanteId || !this.vacanteRepo.findById(vacanteId)) throw new Error('La vacante indicada no existe.');
     const nombre = String(b.nombre || '').trim();
@@ -122,6 +139,7 @@ export class ReclutamientoService {
   }
 
   updatePostulante(id, b = {}, user = null) {
+    this._exigirHabilitado();
     const ex = this.postulanteRepo.findById(Number(id));
     if (!ex) return null;
     const patch = { actualizado_en: ahoraIso() };
@@ -140,10 +158,12 @@ export class ReclutamientoService {
   }
 
   cambiarEtapa(id, etapa, user = null) {
+    this._exigirHabilitado();
     return this.updatePostulante(id, { etapa }, user);
   }
 
   deletePostulante(id) {
+    this._exigirHabilitado();
     return this.postulanteRepo.delete(Number(id));
   }
 
@@ -153,6 +173,7 @@ export class ReclutamientoService {
    * La segunda conversión devuelve el empleado ya creado sin duplicar.
    */
   convertirAEmpleado(id, b = {}, user = null) {
+    this._exigirHabilitado();
     const postulante = this.postulanteRepo.findById(Number(id));
     if (!postulante) return null;
     if (postulante.empleado_id) {

@@ -130,6 +130,11 @@ export async function handlePublicCrmLeadsRoutes(req, res, pathname) {
     const rawBody = await parseBinaryBody(req);
     const body = JSON.parse(rawBody.toString('utf8') || '{}');
     const empresa = resolverEmpresaCatalogo(m[1]);
+    const { featureEnabledParaEmpresa } = await import('../../../base/services/featureFlagsService.js');
+    if (!featureEnabledParaEmpresa(Number(empresa.id) || 1, 'crm', 'webhook_leads')) {
+      json(res, 404, { error: 'No encontrado.' });
+      return true;
+    }
     const resultado = await runWithEmpresa(Number(empresa.id) || 1, async () => campanasSvc.crearLeadDesdeWebhook(body || {}, null));
     json(res, 201, resultado);
   } catch (err) {

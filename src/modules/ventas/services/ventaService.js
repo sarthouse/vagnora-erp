@@ -14,6 +14,7 @@ import { domainBus } from '../../../core/eventBus.js';
 import { MODELS } from '../../../db/models.js';
 import { getActiveEmpresaId } from '../../../core/empresaContext.js';
 import { getEmpresaConfig, resolveNumeroDocumento, resolveVentaCaiPayload } from '../../base/services/configService.js';
+import { featureEnabled } from '../../base/services/featureFlagsService.js';
 import { snapshotVentaDesdeDetalle } from '../print/ventaDeclarativo.js';
 import { operacionStockRepo } from '../../inventario/services/operacionStockService.js';
 import { defaultAsientoService } from '../../contabilidad/services/asientoService.js';
@@ -95,7 +96,7 @@ function resolverComisionistaVenta(b = {}, contactoId = null, condContacto = nul
  */
 function aplicarPresentacionesVenta(lineas) {
   if (!Array.isArray(lineas)) return lineas;
-  const usa = Number(getEmpresaConfig()?.usa_presentaciones_ventas ?? 0) === 1;
+  const usa = featureEnabled('ventas', 'presentaciones');
   const vacio = { presentacion_id: null, presentacion_denominacion: '', cantidad_paquete: 1, cantidad_paquetes: 0, precio_paquete: 0 };
   return lineas.map(l => {
     if (!l?.presentacion_id && !l?.presentacion_denominacion) return l;

@@ -10,6 +10,7 @@ import { createLogger } from '../../../core/logger.js';
 import { domainBus } from '../../../core/eventBus.js';
 import { writeZipBuffer } from '../../../core/xlsxEngine.js';
 import { getEmpresaConfig } from './configService.js';
+import { featureEnabled } from './featureFlagsService.js';
 import { UPLOADS_DIR } from './metaService.js';
 import { defaultS3CompatibleService } from './s3CompatibleService.js';
 
@@ -132,8 +133,8 @@ export class DriveBackupService {
     // Scopes incrementales: Sheets/Docs solo si la feature está habilitada
     // en la config o se piden explícitamente en esta conexión.
     const pedidos = new Set((scopesExtra || []).map(String));
-    if (pedidos.has('sheets') || Number(cfg.sheets_enabled) === 1) scopes.push(GOOGLE_SHEETS_SCOPE);
-    if (pedidos.has('docs') || Number(cfg.docs_enabled) === 1) scopes.push(GOOGLE_DOCS_SCOPE);
+    if (pedidos.has('sheets') || featureEnabled('base-config', 'google_sheets') || Number(cfg.sheets_enabled) === 1) scopes.push(GOOGLE_SHEETS_SCOPE);
+    if (pedidos.has('docs') || featureEnabled('base-config', 'google_docs') || Number(cfg.docs_enabled) === 1) scopes.push(GOOGLE_DOCS_SCOPE);
     const params = new URLSearchParams({
       client_id: cfg.client_id,
       redirect_uri: this._redirectUri(cfg),

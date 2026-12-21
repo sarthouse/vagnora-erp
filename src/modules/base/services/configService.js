@@ -4,6 +4,7 @@ import { encryptSecret } from '../../../core/cryptoVault.js';
 import { MODELS } from '../../../db/models.js';
 import { ESTADOS_VENTA, CARACTERES_DOCUMENTO, TIPOS_DIARIO, TIPOS_IMPUESTO, DOMINIOS_COMERCIALES } from '../../../core/stateMachine.js';
 import { soloDigitosDocumento, esCuitCuilValido, formatearCuitCuil } from '../../../../public/lib/ssotConstants.js';
+import { featureEnabledParaEmpresa } from './featureFlagsService.js';
 
 export const secuenciaRepo = new BaseRepository({ model: MODELS.secuencias });
 export const tipoComprobanteRepo = new BaseRepository({ model: MODELS.tipos_comprobante });
@@ -45,7 +46,9 @@ export function getEmpresaConfig(empresaId = null) {
       dias_entrega_defecto: 7,
     };
   }
-  return sanitizeEmpresaRow(row);
+  const salida = sanitizeEmpresaRow(row);
+  try { salida.usa_presentaciones_ventas = featureEnabledParaEmpresa(empId, 'ventas', 'presentaciones') ? 1 : 0; } catch { /* sin features: queda la columna */ }
+  return salida;
 }
 
 export const DOMINIOS_DECIMALES = ['ventas', 'compras', 'stock', 'costos', 'tesoreria', 'rrhh', 'produccion'];

@@ -43,6 +43,7 @@ export class FeatureFlagsService {
   _columnaLegada(moduleId, key) {
     if (moduleId === 'rrhh' && key === 'fichajes') return 'fichajes_habilitados';
     if (moduleId === 'ventas' && key === 'catalogo_publico') return 'catalogo_publico_habilitado';
+    if (moduleId === 'ventas' && key === 'presentaciones') return 'usa_presentaciones_ventas';
     return null;
   }
 
