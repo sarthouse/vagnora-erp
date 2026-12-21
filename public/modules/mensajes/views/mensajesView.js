@@ -958,6 +958,7 @@ export async function renderMensajesView() {
           <div class="msg-emojis" id="msg-emojis" aria-label="Emojis">
             ${EMOJIS.map((e) => `<button type="button" class="msg-emoji-btn" data-emoji="${e}" aria-label="Insertar ${e}">${e}</button>`).join('')}
           </div>
+          <div class="msg-comandos" id="msg-comandos" hidden></div>
           <div class="msg-composer">
             <span class="msg-composer-btns">
               ${renderActionBtn({ icon: 'attach', title: 'Adjuntar archivo', attrs: { id: 'msg-adjuntar' } })}
@@ -1013,7 +1014,12 @@ export async function renderMensajesView() {
   root.querySelector('#msg-enviar')?.addEventListener('click', enviar);
   const inp = inputEl();
   inp?.addEventListener('keydown', (e) => {
-    if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); enviar(); }
+    if (e.key === 'Enter' && !e.shiftKey) {
+      e.preventDefault();
+      const caja = root.querySelector('#msg-comandos');
+      if (caja && !caja.hidden && comandosVisibles.length) elegirComando(comandosVisibles[0].cmd);
+      else enviar();
+    }
   });
 
   const pintarSugerenciasMencion = () => {
@@ -1047,6 +1053,51 @@ export async function renderMensajesView() {
       });
     });
   };
+  const COMANDOS = [
+    { cmd: '/ayuda', desc: 'Muestra los comandos disponibles' },
+    { cmd: '/canal', desc: 'Crea un canal nuevo con ese nombre' },
+    { cmd: '/buscar', desc: 'Filtra el hilo actual por ese texto' },
+    { cmd: '/ir', desc: 'Salta a un canal o a una conversación' },
+  ];
+  let comandosVisibles = [];
+  const pintarComandos = () => {
+    const caja = root.querySelector('#msg-comandos');
+    const el = inputEl();
+    if (!caja || !el) return;
+    const hastaCursor = el.value.slice(0, el.selectionStart ?? el.value.length);
+    const match = hastaCursor.match(/^\/[a-z]*$/i);
+    if (!match) { caja.hidden = true; caja.innerHTML = ''; comandosVisibles = []; return; }
+    const q = match[0].toLowerCase();
+    comandosVisibles = COMANDOS.filter((c) => c.cmd.startsWith(q));
+    if (!comandosVisibles.length) { caja.hidden = true; caja.innerHTML = ''; return; }
+    caja.hidden = false;
+    caja.innerHTML = comandosVisibles.map((c) => `
+      <button type="button" class="msg-comando-item" data-comando="${c.cmd}">
+        <span class="msg-comando-nombre">${esc(c.cmd)}</span><span class="msg-comando-desc">${esc(c.desc)}</span>
+      </button>`).join('');
+    caja.querySelectorAll('[data-comando]').forEach((btn) => {
+      btn.addEventListener('mousedown', (e) => {
+        e.preventDefault();
+        elegirComando(btn.dataset.comando);
+      });
+    });
+  };
+  const elegirComando = (cmd) => {
+    const el = inputEl();
+    const caja = root.querySelector('#msg-comandos');
+    if (caja) { caja.hidden = true; caja.innerHTML = ''; }
+    comandosVisibles = [];
+    if (!el) return;
+    if (cmd === '/ayuda') {
+      el.value = '';
+      mostrarAyudaComandos();
+      return;
+    }
+    el.value = `${cmd} `;
+    el.focus();
+    el.selectionStart = el.selectionEnd = el.value.length;
+  };
+  inp?.addEventListener('input', pintarComandos);
   inp?.addEventListener('input', pintarSugerenciasMencion);
   inp?.addEventListener('input', () => {
     if (!seleccion) return;

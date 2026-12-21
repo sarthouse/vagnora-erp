@@ -1,4 +1,6 @@
 /* Mensajeria interna: lateral de canales y conversaciones + hilo principal */
+/* La pantalla ocupa todo el alto util: el contenedor no scrollea en esta vista */
+#app-view:has(.msg-layout) { overflow: hidden; }
 .msg-layout {
   display: grid;
   grid-template-columns: 300px minmax(0, 1fr);
@@ -6,8 +8,8 @@
   border-radius: var(--radius);
   overflow: hidden;
   background: var(--surface);
-  height: calc(100dvh - 190px);
-  min-height: 480px;
+  height: calc(100dvh - 235px);
+  min-height: 420px;
 }
 .msg-layout.has-info { grid-template-columns: 300px minmax(0, 1fr) 280px; }
 .msg-info {
@@ -321,6 +323,22 @@
 .msg-buscar-filtros label { display: flex; flex-direction: column; gap: 4px; font-size: var(--fs-xs); color: var(--text-secondary); }
 .msg-resultado { padding: 10px; border-bottom: 1px solid var(--border-subtle); cursor: pointer; border-radius: var(--radius-md); background: transparent; border-top: 0; border-left: 0; border-right: 0; width: 100%; text-align: left; font: inherit; color: inherit; display: block; }
 .msg-resultado:hover { background: var(--table-row-hover); }
+.msg-comandos {
+  display: flex; flex-direction: column; gap: 2px;
+  padding: 8px 18px;
+  border-top: 1px solid var(--border-subtle);
+  background: var(--surface);
+}
+.msg-comandos[hidden] { display: none; }
+.msg-comando-item {
+  display: flex; gap: 10px; align-items: baseline;
+  background: transparent; border: 0; border-radius: var(--radius-md);
+  padding: 7px 10px; cursor: pointer; font: inherit; color: var(--text-primary);
+  text-align: left; width: 100%;
+}
+.msg-comando-item:hover { background: var(--table-row-hover); }
+.msg-comando-nombre { font-family: var(--font-mono); font-weight: var(--fw-semibold); }
+.msg-comando-desc { color: var(--text-secondary); font-size: var(--fs-xs); }
 @media (max-width: 860px) {
   .msg-layout, .msg-layout.has-info { grid-template-columns: 1fr; height: auto; }
   .msg-side { max-height: 260px; border-right: 0; border-bottom: 1px solid var(--border); }
