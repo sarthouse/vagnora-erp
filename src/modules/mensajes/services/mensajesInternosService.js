@@ -30,6 +30,7 @@ export class MensajesInternosService {
     this.reaccionRepo = deps.reaccionRepo || new BaseRepository({ model: MODELS.mensajes_reacciones });
     this.fijadoRepo = deps.fijadoRepo || new BaseRepository({ model: MODELS.mensajes_fijados });
     this.notificacionRepo = deps.notificacionRepo || new BaseRepository({ model: MODELS.mensajes_notificaciones });
+    this.cambioRepo = deps.cambioRepo || new BaseRepository({ model: MODELS.entidad_cambios });
     this.getEmpresaIdFn = deps.getEmpresaIdFn || null;
   }
 
@@ -576,7 +577,7 @@ export class MensajesInternosService {
     if (msg.entidad_tipo) {
       this._registrarCambioDirecto({
         empresaId: this._empresaActiva(user), tipoEntidad: msg.entidad_tipo, entidadId: msg.entidad_id,
-        accion: 'mensaje_editado', campo: 'cuerpo', valorAnterior: msg.cuerpo, valorNuevo: cuerpo, usuarioId: uid,
+        accion: 'mensaje_editado', campo: 'mensaje', valorAnterior: msg.cuerpo, valorNuevo: cuerpo, usuarioId: uid,
       });
     }
     this._publicarEvento({
@@ -642,7 +643,7 @@ export class MensajesInternosService {
     this._tocarConexion(user);
     this._registrarCambioDirecto({
       empresaId: this._empresaActiva(user), tipoEntidad: String(tipo), entidadId: Number(entidadId),
-      accion: 'mensaje', campo: 'cuerpo', valorAnterior: '', valorNuevo: cuerpo, usuarioId: uid,
+      accion: 'mensaje', campo: 'mensaje', valorAnterior: '', valorNuevo: cuerpo, usuarioId: uid,
     });
     this._publicarEvento({
       tipo: 'mensaje', empresa_id: this._empresaActiva(user), canal_id: null,
@@ -943,16 +944,21 @@ export class MensajesInternosService {
     }));
   }
 
-  _registrarCambioDirecto({ empresaId, tipoEntidad, entidadId, accion, campo = 'cuerpo', valorAnterior = '', valorNuevo = '', usuarioId }) {
+  _registrarCambioDirecto({ empresaId, tipoEntidad, entidadId, accion, campo = 'mensaje', valorAnterior = '', valorNuevo = '', usuarioId }) {
     try {
       const truncar = (v) => { const t = String(v ?? ''); return t.length > 200 ? `${t.slice(0, 200)}…` : t; };
-      this.mensajeRepo.db.prepare(
-        `INSERT INTO entidad_cambios (empresa_id, tipo_entidad, entidad_id, accion, campo, valor_anterior, valor_nuevo, usuario_id, creado_en)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-      ).run(
-        Number(empresaId) || 1, String(tipoEntidad), Number(entidadId), accion, campo,
-        truncar(valorAnterior), truncar(valorNuevo), usuarioId ? Number(usuarioId) : null, new Date().toISOString(),
-      );
+      const accionMapa = { mensaje: 'creacion', mensaje_editado: 'actualizacion', mensaje_eliminado: 'estado' };
+      this.cambioRepo.create({
+        empresa_id: Number(empresaId) || 1,
+        tipo_entidad: String(tipoEntidad),
+        entidad_id: Number(entidadId),
+        accion: accionMapa[accion] || 'actualizacion',
+        campo,
+        valor_anterior: truncar(valorAnterior),
+        valor_nuevo: truncar(valorNuevo),
+        usuario_id: usuarioId ? Number(usuarioId) : null,
+        creado_en: new Date().toISOString(),
+      });
     } catch { /* el historial nunca debe romper la operación principal */ }
   }
 
@@ -1059,7 +1065,7 @@ export class MensajesInternosService {
     if (msg.entidad_tipo) {
       this._registrarCambioDirecto({
         empresaId: this._empresaActiva(user), tipoEntidad: msg.entidad_tipo, entidadId: msg.entidad_id,
-        accion: 'mensaje_eliminado', campo: 'cuerpo', valorAnterior: msg.cuerpo, valorNuevo: '', usuarioId: uid,
+        accion: 'mensaje_eliminado', campo: 'mensaje', valorAnterior: msg.cuerpo, valorNuevo: '', usuarioId: uid,
       });
     }
     this._publicarEvento({
