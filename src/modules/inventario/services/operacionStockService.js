@@ -14,6 +14,7 @@ import { registrarMovimientoStock, resolveOrCreateLote, reconciliarReservasStock
 import { stockQuantRepo } from './stockQuantHelper.js';
 import { defaultSerialService, parseCodigosSeriales } from './serialService.js';
 import { convertUnitFromDb, resolveNumeroDocumento, resolverCaiVigente, getEmpresaConfig } from '../../base/services/configService.js';
+import { featureEnabled } from '../../base/services/featureFlagsService.js';
 import { resolverPresentacionParaProducto, normalizarCantidadCompra } from '../../comercial/services/condicionesComercialesService.js';
 
 export const OP_STOCK_SM = createStateMachine({
@@ -69,7 +70,7 @@ function sanitizeLineas(lineas, { tipo = '', defaultDireccion = 'ingreso' } = {}
   if (!Array.isArray(lineas)) return [];
   const isAjuste = tipo === TIPOS_OPERACION_STOCK.AJUSTE;
   // Presentaciones en operaciones: solo con la opción de empresa encendida.
-  const usaPresentaciones = Number(getEmpresaConfig()?.usa_presentaciones_ventas ?? 0) === 1;
+  const usaPresentaciones = featureEnabled('ventas', 'presentaciones');
   const snapVacio = { presentacion_id: null, presentacion_denominacion: '', cantidad_paquete: 1, cantidad_paquetes: 0, precio_paquete: 0 };
   const sanitizadas = lineas.map(l => {
     let cantidad = Number(l.cantidad) || 0;
@@ -546,10 +547,28 @@ export class OperacionStockService {
   }
 
   const fecha = b.fecha || new Date().toISOString().slice(0, 10);
+  let referenciaExterna = String(b.referencia_externa || '').trim();
+  if (!referenciaExterna && tipo === TIPOS_OPERACION_STOCK.RECEPCION
+    && String(b.referencia_tipo || '').trim() === REFERENCIAS_TIPO.COMPRA && b.referencia_id) {
+    const compraRef = new BaseRepository({ model: MODELS.compras }).findById(Number(b.referencia_id));
+    referenciaExterna = String(compraRef?.numero_remito_proveedor || '').trim();
+  }
   // El remito con PV numerado (fiscal R) usa su propia serie por PV; el resto
   // de los movimientos comparte la serie única de operaciones de stock.
   const esRemitoFiscal = ['entrega', 'remito_taller'].includes(tipo) && Number(b.punto_venta || 0) > 0;
   const numero = resolveNumeroDocumento(esRemitoFiscal ? 'remito_fiscal' : 'operacion_stock', b.numero, b.punto_venta);
+  if (esRemitoFiscal) {
+    const mNum = String(numero || '').match(/(\d{4,5})-(\d{6,8})/);
+    const caiVigente = resolverCaiVigente({
+      puntoVentaNumero: Number(b.punto_venta),
+      tipoComprobanteCode: 'REM-R',
+      fecha,
+      numeroComprobante: mNum ? parseInt(mNum[2], 10) : null,
+    });
+    if (!caiVigente?.cai) {
+      throw new Error('El remito con punto de venta requiere un CAI vigente para ese punto de venta. Cargá el CAI en Comprobantes o sacá el punto de venta para emitirlo interno.');
+    }
+  }
 
   const metodoEnvioId = b.metodo_envio_id ? Number(b.metodo_envio_id) : null;
   const metodoEnvio = metodoEnvioId ? metodoEnvioRepo.findById(metodoEnvioId) : null;
@@ -571,6 +590,7 @@ export class OperacionStockService {
       contacto_id: b.contacto_id ? Number(b.contacto_id) : null,
       referencia_tipo: (b.referencia_tipo || '').trim(),
       referencia_id: b.referencia_id ? Number(b.referencia_id) : null,
+      referencia_externa: referenciaExterna,
       orden_etapa_id: b.orden_etapa_id ? Number(b.orden_etapa_id) : null,
       estado,
       motivo: (b.motivo || '').trim(),
@@ -671,6 +691,7 @@ export class OperacionStockService {
     if (b.patente !== undefined) patch.patente = String(b.patente || '').trim();
     if (b.bultos !== undefined) patch.bultos = Math.max(0, Number(b.bultos || 0));
     if (b.observaciones !== undefined) patch.observaciones = String(b.observaciones || '').trim();
+    if (b.referencia_externa !== undefined) patch.referencia_externa = String(b.referencia_externa || '').trim();
     if (Object.keys(patch).length > 0) {
       this.operacionStockRepo.update(id, patch, user);
     }

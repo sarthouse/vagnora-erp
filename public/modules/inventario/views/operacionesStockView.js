@@ -379,6 +379,7 @@ export async function renderOperacionStockFormView({ mode = 'operacion' } = {}) 
     contacto_id: '',
     numero: mode === 'remito' ? (nextRemitoSeq?.numero || '') : '',
     motivo: '',
+    referencia_externa: '',
     observaciones: '',
     metodo_envio_id: '',
     transportista_id: '',
@@ -454,6 +455,13 @@ export async function renderOperacionStockFormView({ mode = 'operacion' } = {}) 
               </div>
             ` : ''}
 
+            ${t === 'recepcion' ? `
+              <div class="ve-doc-field">
+                <label class="ve-doc-field-label">Remito del proveedor</label>
+                <div class="ve-doc-field-ctrl"><input type="text" id="op-ref-ext" name="referencia_externa" value="${esc(formState.referencia_externa)}" placeholder="Opcional" /></div>
+              </div>
+            ` : ''}
+
             ${t === 'ajuste' ? `
               <div class="ve-doc-field">
                 <label class="ve-doc-field-label">Ubicación *</label>
@@ -468,10 +476,10 @@ export async function renderOperacionStockFormView({ mode = 'operacion' } = {}) 
               </div>
             ` : ''}
 
-            ${t === 'traslado' ? `
+            ${['entrega', 'remito_taller'].includes(t) ? `
               <div class="ve-doc-field">
                 <label class="ve-doc-field-label">Punto de Venta</label>
-                <div class="ve-doc-field-ctrl"><select name="punto_venta" id="op-rem-pv">${renderPuntoVentaOptions(puntosVenta, nextRemitoSeq?.punto_venta)}</select></div>
+                <div class="ve-doc-field-ctrl"><select name="punto_venta" id="op-rem-pv"><option value="" selected>Sin punto de venta (interno)</option>${renderPuntoVentaOptions(puntosVenta, '')}</select></div>
               </div>
               <div class="ve-doc-field">
                 <label class="ve-doc-field-label">Número<span class="field-help-icon" data-help="Número sugerido. El definitivo se asigna recién al guardar." tabindex="0" role="note" aria-label="Ayuda">?</span></label>
@@ -557,6 +565,7 @@ export async function renderOperacionStockFormView({ mode = 'operacion' } = {}) 
     const syncFormMeta = () => {
       formState.fecha = root.querySelector('#op-fecha')?.value || formState.fecha;
       formState.motivo = root.querySelector('#op-motivo')?.value || '';
+      formState.referencia_externa = root.querySelector('#op-ref-ext')?.value || formState.referencia_externa || '';
       formState.observaciones = root.querySelector('#op-obs')?.value || '';
       formState.metodo_envio_id = root.querySelector('#op-metodo-envio')?.value || '';
       formState.transportista_id = root.querySelector('#op-transportista')?.value || '';
@@ -650,8 +659,8 @@ export async function renderOperacionStockFormView({ mode = 'operacion' } = {}) 
       });
     }
 
-    if (t === 'traslado') {
-      bindPuntoVentaSeq(root.querySelector('#op-rem-pv'), root.querySelector('#op-numero'), 'operacion_stock', api);
+    if (['entrega', 'remito_taller'].includes(t)) {
+      bindPuntoVentaSeq(root.querySelector('#op-rem-pv'), root.querySelector('#op-numero'), () => (root.querySelector('#op-rem-pv')?.value ? 'remito_fiscal' : 'operacion_stock'), api);
     }
     bindNumeroPadding(root.querySelector('#op-numero'), () => ({
       pvDefault: root.querySelector('#op-rem-pv')?.value || 1,
@@ -1037,6 +1046,7 @@ export async function renderOperacionStockFormView({ mode = 'operacion' } = {}) 
         fecha: formState.fecha,
         estado,
         motivo: formState.motivo,
+        referencia_externa: (formState.referencia_externa || '').trim(),
         observaciones: formState.observaciones,
         metodo_envio_id: formState.metodo_envio_id ? Number(formState.metodo_envio_id) : null,
         transportista_id: formState.transportista_id ? Number(formState.transportista_id) : null,

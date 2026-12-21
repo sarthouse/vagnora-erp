@@ -74,6 +74,7 @@ export function createCompraOperacion(compra, lineas, recibirInmediato = false, 
     contacto_id: compra.contacto_id,
     referencia_tipo: REFERENCIAS_TIPO.COMPRA,
     referencia_id: compra.id,
+    referencia_externa: String(compra.numero_remito_proveedor || '').trim(),
     estado: recibirInmediato ? ESTADOS_OP_STOCK.CONFIRMADO : ESTADOS_OP_STOCK.BORRADOR,
     motivo: `${isNC ? 'Devolución NC' : 'Recepción'} ${compra.numero || `Compra #${compra.id}`}`,
     lineas: stockLines.map(l => {

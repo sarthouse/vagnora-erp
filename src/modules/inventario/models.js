@@ -228,6 +228,7 @@ export const INVENTARIO_MODELS = {
       contacto_id: { type: 'INTEGER', references: 'contactos(id)', onDelete: 'RESTRICT' },
       referencia_tipo: { type: 'TEXT', default: '' },
       referencia_id: { type: 'INTEGER' },
+      referencia_externa: { type: 'TEXT', default: '' },
       orden_etapa_id: { type: 'INTEGER' },
       cmv_asiento_id: { type: 'INTEGER', references: 'asientos(id)', onDelete: 'SET NULL' },
       estado: { type: 'TEXT', notNull: true, default: 'Borrador' },
