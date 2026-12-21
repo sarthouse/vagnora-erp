@@ -637,7 +637,7 @@ export async function renderConfigView() {
                   </div>
                   <div class="actions">
                     <button type="button" class="btn btn-primary" id="log-guardar">Guardar proveedor logístico</button>
-                    <button type="button" class="btn btn-sm" id="log-cancelar">Cancelar</button>
+                    <button type="button" class="btn" id="log-cancelar">Cancelar</button>
                   </div>`;
                 formHost.querySelector('#log-prov')?.addEventListener('change', (e) => dibujarFormulario(e.target.value, { alta: true }));
                 formHost.querySelector('#log-cancelar')?.addEventListener('click', () => { formHost.innerHTML = ''; });
