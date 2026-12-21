@@ -1,8 +1,8 @@
 import { api, toast } from '../../../lib/api.js';
 import { esc, fmtDateTimeAr, avatarHtml, renderActionBtn, cargarConFallback } from '../../../lib/format.js';
 import { mdToHtml } from '../../../lib/markdownLite.js';
-import { mountPageView, showFormModal, createModal } from '../../../lib/engine/index.js';
-import { registerRouteUnmount } from '../../../router.js';
+import { mountPageView, showFormModal, showConfirmModal, createModal } from '../../../lib/engine/index.js';
+import { registerRouteUnmount, navigate } from '../../../router.js';
 
 const EMOJIS = ['😀', '😂', '😍', '👍', '👎', '🙏', '👏', '🔥', '✅', '❌', '⚠️', '🚀', '🎉', '💪', '👌', '🙂', '😎', '🤔', '👋', '❤️', '💯', '📌', '📎', '🙌'];
 
@@ -28,6 +28,9 @@ export async function renderMensajesView() {
   let fuenteEventos = null;
   let sseVivo = false;
   let llamada = null; // { pc, streamLocal, remotoId, video, cerrarModal, entranteOferta }
+  let fijadosActuales = [];
+  let ultimoEnvioEscribiendo = 0;
+  let temporizadorEscribiendo = null;
   const previewCache = new Map();
 
   const hiloEl = () => root.querySelector('#msg-hilo');
@@ -224,15 +227,22 @@ export async function renderMensajesView() {
         ? `<div class="msg-cita"><strong>${esc(original?.remitente_nombre || 'Mensaje')}</strong> ${esc((original?.cuerpo || 'Mensaje original').slice(0, 100))}</div>`
         : '';
       const url = urlDeMensaje(m);
+      if (m.borrado) return `<div class="msg-linea" data-msg-id="${m.id}"><div class="msg-rich"><span class="muted"><em>Mensaje eliminado</em></span></div></div>`;
       return `<div class="msg-linea" data-msg-id="${m.id}">
         ${cita}
         <div class="msg-rich">${m.asunto ? `<span class="msg-asunto">${esc(m.asunto)}</span><br>` : ''}${resaltarMenciones(m.cuerpo ? mdToHtml(m.cuerpo) : '')}${adjuntoHtml(m)}</div>
         ${url ? `<div class="msg-link-preview" data-link-url="${esc(url)}"></div>` : ''}
+        ${(m.reacciones || []).length ? `<div class="msg-reacciones">${m.reacciones.map((r) => `<button type="button" class="msg-reaccion-chip ${r.mia ? 'mia' : ''}" data-reaccion="${m.id}:${esc(r.emoji)}" aria-label="Reacción ${esc(r.emoji)}">${esc(r.emoji)} ${r.total}</button>`).join('')}</div>` : ''}
+        <div class="msg-picker-emojis" data-picker="${m.id}" hidden>
+          ${EMOJIS.slice(0, 12).map((e) => `<button type="button" class="msg-emoji-btn" data-reaccion-emoji="${m.id}:${e}" aria-label="Reaccionar con ${e}">${e}</button>`).join('')}
+        </div>
         <div class="msg-linea-acciones">
           <button type="button" class="btn btn-sm" data-responder="${m.id}">Responder</button>
           <button type="button" class="btn btn-sm" data-recordar="${m.id}">Recordar</button>
-          ${Number(m.remitente_usuario_id) === miId ? `<button type="button" class="btn btn-sm" data-editar="${m.id}">Editar</button>` : ''}
-          ${m.editado_en ? '<span class="muted text-sm">(editado)</span>' : ''}
+          <button type="button" class="btn btn-sm" data-fijar="${m.id}">${fijadosActuales.some((f) => Number(f.id) === Number(m.id)) ? 'Desfijar' : 'Fijar'}</button>
+          <button type="button" class="btn btn-sm" data-reaccionar="${m.id}">Reaccionar</button>
+          ${Number(m.remitente_usuario_id) === miId ? `<button type="button" class="btn btn-sm" data-editar="${m.id}">Editar</button><button type="button" class="btn btn-sm" data-eliminar="${m.id}">Eliminar</button>` : ''}
+          ${m.editado_en ? `<button type="button" class="btn btn-sm" data-historial="${m.id}">Historial</button><span class="muted text-sm">(editado)</span>` : ''}
         </div>
       </div>`;
     };
@@ -254,6 +264,8 @@ export async function renderMensajesView() {
   };
 
   const refrescarSidebar = async () => {
+    const band = await api('/api/mensajes/bandeja?solo_no_leidas=1').catch(() => null);
+    if (band) actualizarContadorBandeja(band.no_leidas || 0);
     const datos = await api('/api/mensajes/conversaciones').catch(() => null);
     if (datos) {
       conversaciones = datos;
@@ -294,6 +306,137 @@ export async function renderMensajesView() {
     pintarHilo(mensajesActuales, { conservarScroll: true });
   };
 
+
+  const mostrarVista = (vista) => {
+    root.querySelector('#msg-vista-hilo')?.toggleAttribute('hidden', vista !== 'hilo');
+    root.querySelector('#msg-vista-bandeja')?.toggleAttribute('hidden', vista !== 'bandeja');
+    root.querySelector('#msg-vista-buscar')?.toggleAttribute('hidden', vista !== 'buscar');
+    root.querySelector('#msg-ir-bandeja')?.classList.toggle('is-active', vista === 'bandeja');
+    if (vista === 'hilo') root.querySelector('#msg-ir-bandeja')?.classList.remove('is-active');
+  };
+
+  const scrollToMensaje = (mensajeId) => {
+    const hilo = hiloEl();
+    const el = hilo?.querySelector(`[data-msg-id="${mensajeId}"]`);
+    if (!el) return false;
+    el.scrollIntoView({ block: 'center' });
+    el.classList.add('msg-resaltado');
+    setTimeout(() => el.classList.remove('msg-resaltado'), 2200);
+    return true;
+  };
+
+  const pintarFijados = () => {
+    const bar = root.querySelector('#msg-fijados');
+    if (!bar) return;
+    if (!fijadosActuales.length) { bar.hidden = true; bar.innerHTML = ''; return; }
+    bar.hidden = false;
+    bar.innerHTML = `<strong>Fijados:</strong>` + fijadosActuales.map((f) => `
+      <button type="button" class="msg-fijado-item" data-scroll-msg="${f.id}">
+        <strong>${esc(f.remitente_nombre || 'Usuario')}</strong><span>${esc(String(f.cuerpo || f.asunto || 'Adjunto').slice(0, 80))}</span>
+      </button>`).join('');
+    bar.querySelectorAll('[data-scroll-msg]').forEach((btn) => {
+      btn.addEventListener('click', () => scrollToMensaje(btn.dataset.scrollMsg));
+    });
+  };
+
+  const cargarFijados = async () => {
+    if (!seleccion) { fijadosActuales = []; pintarFijados(); return; }
+    const qs = seleccion.tipo === 'canal' ? `canal_id=${seleccion.id}` : `usuario_id=${seleccion.id}`;
+    const datos = await api(`/api/mensajes/fijados?${qs}`).catch(() => null);
+    fijadosActuales = datos?.fijados || [];
+    pintarFijados();
+  };
+
+  const abrirContextoDeNotificacion = async (n) => {
+    const msg = n.mensaje;
+    if (n.canal_id) { await abrirCanal(Number(n.canal_id)); }
+    else if (msg?.entidad_tipo) {
+      const rutasEntidad = { venta: '/ventas/', compra: '/compras/', caso: '/casos/', proyecto: '/proyectos/', contacto: '/contactos/' };
+      const base = rutasEntidad[msg.entidad_tipo];
+      if (base) { navigate(`${base}${msg.entidad_id}`); return; }
+      await abrirDM(Number(msg.remitente_usuario_id));
+    } else if (msg) {
+      const otroId = Number(msg.remitente_usuario_id) === Number(yo.id) ? Number(msg.destinatario_usuario_id) : Number(msg.remitente_usuario_id);
+      await abrirDM(otroId);
+    }
+    if (msg?.id) scrollToMensaje(msg.id);
+  };
+
+  const cargarBandeja = async () => {
+    const datos = await api('/api/mensajes/bandeja').catch(() => null);
+    const host = root.querySelector('#msg-bandeja-lista');
+    if (!host) return;
+    const items = datos?.notificaciones || [];
+    actualizarContadorBandeja(datos?.no_leidas || 0);
+    host.innerHTML = items.length ? items.map((n) => {
+      const msg = n.mensaje;
+      const tituloCtx = n.canal_nombre ? `#${n.canal_nombre}` : (msg?.remitente_nombre || 'Mensaje');
+      return `
+        <button type="button" class="msg-bandeja-item" data-bandeja-notif="${n.id}" data-bandeja-canal="${n.canal_id || ''}" data-bandeja-msg="${msg?.id || ''}">
+          ${avatarHtml({ id: msg?.remitente_usuario_id || n.usuario_id, nombre: msg?.remitente_nombre || tituloCtx })}
+          <span class="msg-item-texts">
+            <span class="msg-item-name">${esc(tituloCtx)}${n.leida_en ? '' : ' <span class="msg-unread">Nuevo</span>'}</span>
+            <span class="msg-item-preview">${esc(msg?.cuerpo || msg?.asunto || 'Adjunto')} · ${esc(haceCuanto(n.creado_en))}</span>
+          </span>
+        </button>`;
+    }).join('') : '<p class="muted">Tu bandeja está al día. Nada sin leer.</p>';
+    host.querySelectorAll('[data-bandeja-notif]').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        const notif = items.find((x) => Number(x.id) === Number(btn.dataset.bandejaNotif));
+        await api(`/api/mensajes/bandeja/${btn.dataset.bandejaNotif}/leida`, { method: 'POST', body: {} }).catch(() => null);
+        if (notif) await abrirContextoDeNotificacion(notif);
+        await cargarBandeja();
+      });
+    });
+  };
+
+  const actualizarContadorBandeja = (cantidad) => {
+    const badge = root.querySelector('#msg-bandeja-count');
+    if (!badge) return;
+    badge.hidden = !cantidad;
+    badge.textContent = cantidad > 99 ? '99+' : String(cantidad || 0);
+  };
+
+  const cargarBuscar = async () => {
+    const q = root.querySelector('#msg-buscar-q')?.value.trim() || '';
+    const host = root.querySelector('#msg-buscar-resultados');
+    if (!host) return;
+    if (q.length < 2) { host.innerHTML = '<p class="muted">Escribí al menos 2 caracteres para buscar en todos tus mensajes.</p>'; return; }
+    const params = new URLSearchParams({ q });
+    const desde = root.querySelector('#msg-buscar-desde')?.value;
+    const hasta = root.querySelector('#msg-buscar-hasta')?.value;
+    const usuarioId = root.querySelector('#msg-buscar-usuario')?.value;
+    if (desde) params.set('desde', desde);
+    if (hasta) params.set('hasta', hasta);
+    if (usuarioId) params.set('usuario_id', usuarioId);
+    const datos = await api(`/api/mensajes/buscar?${params.toString()}`).catch((err) => { toast(err.message, true); return null; });
+    if (!datos) return;
+    host.innerHTML = datos.resultados.length ? `
+      <p class="muted">${datos.total} coincidencia${datos.total === 1 ? '' : 's'}</p>
+      ${datos.resultados.map((m) => `
+        <button type="button" class="msg-resultado" data-buscar-ctx='${esc(JSON.stringify(m.contexto))}' data-buscar-msg="${m.id}">
+          <strong>${esc(m.remitente_nombre || 'Usuario')}</strong> <span class="muted text-sm">en ${esc(m.contexto?.nombre || '')} · ${esc(fmtDateTimeAr(m.creado_en))}</span>
+          <div>${esc(String(m.cuerpo || m.asunto || 'Adjunto').slice(0, 160))}</div>
+        </button>`).join('')}` : '<p class="muted">Sin coincidencias para ese criterio.</p>';
+    host.querySelectorAll('[data-buscar-ctx]').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        let ctx = null;
+        try { ctx = JSON.parse(btn.dataset.buscarCtx); } catch { ctx = null; }
+        if (ctx?.tipo === 'canal') await abrirCanal(ctx.id);
+        else if (ctx?.tipo === 'dm') await abrirDM(ctx.id);
+        else if (ctx?.tipo === 'entidad') {
+          const rutasEntidad = { venta: '/ventas/', compra: '/compras/', caso: '/casos/', proyecto: '/proyectos/', contacto: '/contactos/' };
+          const base = rutasEntidad[ctx.entidad_tipo];
+          if (base) navigate(`${base}${ctx.entidad_id}`);
+          return;
+        }
+        if (!scrollToMensaje(btn.dataset.buscarMsg)) {
+          toast('El mensaje quedó fuera de la ventana cargada. Usá «Cargar mensajes anteriores» en el hilo.', true);
+        }
+      });
+    });
+  };
+
   const abrirCanal = async (canalId) => {
     seleccion = { tipo: 'canal', id: canalId };
     filtroBusqueda = '';
@@ -308,7 +451,7 @@ export async function renderMensajesView() {
     if (head) {
       head.innerHTML = `
         <span class="msg-canal-icon" aria-hidden="true">#</span>
-        <span><span class="msg-hilo-head-nombre">${esc(hilo.canal.nombre)}</span>${hilo.canal.descripcion ? `<div class="msg-hilo-head-desc">${esc(hilo.canal.descripcion)}</div>` : ''}</span>
+        <span><span class="msg-hilo-head-nombre">${esc(hilo.canal.nombre)}</span>${hilo.canal.descripcion ? `<div class="msg-hilo-head-desc">${esc(hilo.canal.descripcion)}</div>` : ''}<span class="msg-escribiendo" id="msg-escribiendo"></span></span>
         <span class="msg-head-acciones">
           ${renderActionBtn({ icon: 'video', title: 'Sala virtual del canal', attrs: { id: 'msg-sala-virtual' } })}
           <button type="button" class="btn btn-sm" id="msg-miembros">Miembros</button>
@@ -318,6 +461,8 @@ export async function renderMensajesView() {
       });
       head.querySelector('#msg-miembros')?.addEventListener('click', () => abrirMiembros(hilo.canal.id));
     }
+    mostrarVista('hilo');
+    await cargarFijados();
     pintarHilo(mensajesActuales);
     inputEl()?.focus();
     await refrescarSidebar();
@@ -339,7 +484,7 @@ export async function renderMensajesView() {
         || conversaciones.directos.find((x) => x.usuario_id === hilo.otro.id);
       head.innerHTML = `
         ${conPresencia({ id: hilo.otro.id, nombre: hilo.otro.nombre, estado_presencia: u?.estado_presencia, estado_texto: u?.estado_texto, ultima_conexion_en: u?.ultima_conexion_en })}
-        <span class="msg-hilo-head-nombre">${esc(hilo.otro.nombre)}</span>
+        <span><span class="msg-hilo-head-nombre">${esc(hilo.otro.nombre)}</span><div class="msg-escribiendo" id="msg-escribiendo"></div></span>
         <span class="msg-head-acciones">
           ${renderActionBtn({ icon: 'phone', title: 'Llamada de voz', attrs: { id: 'msg-llamar-voz' } })}
           ${renderActionBtn({ icon: 'video', title: 'Videollamada', attrs: { id: 'msg-llamar-video' } })}
@@ -347,6 +492,8 @@ export async function renderMensajesView() {
       head.querySelector('#msg-llamar-voz')?.addEventListener('click', () => iniciarLlamada(hilo.otro.id, false));
       head.querySelector('#msg-llamar-video')?.addEventListener('click', () => iniciarLlamada(hilo.otro.id, true));
     }
+    mostrarVista('hilo');
+    await cargarFijados();
     pintarHilo(mensajesActuales);
     inputEl()?.focus();
     await refrescarSidebar();
@@ -703,6 +850,13 @@ export async function renderMensajesView() {
     bodyHtml: `
       <div class="msg-layout">
         <aside class="msg-side" aria-label="Canales y conversaciones">
+          <button type="button" class="msg-item" id="msg-ir-bandeja">
+            <span class="msg-canal-icon" aria-hidden="true">@</span>
+            <span class="msg-item-texts"><span class="msg-item-name">Bandeja de entradas<span class="msg-unread" id="msg-bandeja-count" hidden>0</span></span><span class="msg-item-preview">Menciones, directos y recordatorios</span></span>
+          </button>
+          <div class="msg-buscar-box">
+            <input type="search" id="msg-buscar-input" placeholder="Buscar mensajes en todo…" aria-label="Buscar mensajes">
+          </div>
           <div class="msg-side-head"><span>Canales</span>${renderActionBtn({ icon: 'plus', title: 'Nuevo canal', attrs: { id: 'msg-nuevo-canal' } })}</div>
           <nav id="msg-canales"></nav>
           <div class="msg-side-head"><span>Conversaciones</span></div>
@@ -722,7 +876,9 @@ export async function renderMensajesView() {
           </div>
         </aside>
         <section class="msg-main" aria-label="Conversación">
+          <div class="msg-vista-hilo" id="msg-vista-hilo">
           <header class="msg-hilo-head" id="msg-hilo-head"><span class="msg-hilo-head-nombre">Conversaciones</span></header>
+          <div class="msg-fijados" id="msg-fijados" hidden></div>
           <div class="msg-hilo" id="msg-hilo"><div class="msg-vacio">Cargando…</div></div>
           <div class="msg-adjunto-chip" id="msg-respuesta-chip"></div>
           <div class="msg-adjunto-chip" id="msg-adjunto-chip"></div>
@@ -738,6 +894,24 @@ export async function renderMensajesView() {
             <input type="file" id="msg-archivo" accept="image/png,image/jpeg,image/webp,application/pdf,.txt,.zip" hidden>
             <textarea id="msg-input" rows="2" placeholder="Escribí un mensaje… /ayuda muestra los comandos"></textarea>
             <button type="button" class="btn btn-primary" id="msg-enviar">Enviar</button>
+          </div>
+          </div>
+          <div class="msg-vista-panel" id="msg-vista-bandeja" hidden>
+            <h3>Bandeja de entradas</h3>
+            <p class="muted">Menciones, mensajes directos, llamadas y recordatorios sin leer.</p>
+            <p><button type="button" class="btn btn-sm" id="msg-bandeja-todas">Marcar todas como leídas</button></p>
+            <div id="msg-bandeja-lista"></div>
+          </div>
+          <div class="msg-vista-panel" id="msg-vista-buscar" hidden>
+            <h3>Buscar mensajes</h3>
+            <form id="msg-buscar-form" class="msg-buscar-filtros">
+              <label>Texto<input type="search" id="msg-buscar-q" placeholder="Palabra o frase…"></label>
+              <label>Desde<input type="date" id="msg-buscar-desde"></label>
+              <label>Hasta<input type="date" id="msg-buscar-hasta"></label>
+              <label>De<select id="msg-buscar-usuario"><option value="">Cualquier persona</option></select></label>
+              <button type="submit" class="btn btn-primary btn-sm">Buscar</button>
+            </form>
+            <div id="msg-buscar-resultados"></div>
           </div>
         </section>
       </div>`,
@@ -782,6 +956,16 @@ export async function renderMensajesView() {
     });
   };
   inp?.addEventListener('input', pintarSugerenciasMencion);
+  inp?.addEventListener('input', () => {
+    if (!seleccion) return;
+    const ahora = Date.now();
+    if (ahora - ultimoEnvioEscribiendo < 3000) return;
+    ultimoEnvioEscribiendo = ahora;
+    api('/api/mensajes/escribiendo', {
+      method: 'POST',
+      body: seleccion.tipo === 'canal' ? { canal_id: seleccion.id } : { destinatario_usuario_id: seleccion.id },
+    }).catch(() => null);
+  });
   inp?.addEventListener('blur', () => {
     setTimeout(() => { const caja = root.querySelector('#msg-menciones'); if (caja) caja.hidden = true; }, 180);
   });
@@ -805,10 +989,77 @@ export async function renderMensajesView() {
     adjuntarArchivo(e.target.files?.[0]);
     e.target.value = '';
   });
+  root.querySelector('#msg-ir-bandeja')?.addEventListener('click', async () => {
+    mostrarVista('bandeja');
+    await cargarBandeja();
+  });
+  root.querySelector('#msg-bandeja-todas')?.addEventListener('click', async () => {
+    await api('/api/mensajes/bandeja/leidas', { method: 'POST', body: {} }).catch(() => null);
+    await cargarBandeja();
+    await refrescarSidebar();
+  });
+  root.querySelector('#msg-buscar-form')?.addEventListener('submit', (e) => {
+    e.preventDefault();
+    mostrarVista('buscar');
+    cargarBuscar();
+  });
   root.querySelector('#msg-mi-estado')?.addEventListener('change', guardarEstado);
   root.querySelector('#msg-mi-estado-texto')?.addEventListener('change', guardarEstado);
 
   hiloEl()?.addEventListener('click', async (e) => {
+    const btnFijar = e.target.closest('[data-fijar]');
+    const btnReaccionar = e.target.closest('[data-reaccionar]');
+    const btnReaccionEmoji = e.target.closest('[data-reaccion-emoji]');
+    const btnReaccionChip = e.target.closest('[data-reaccion]');
+    const btnHistorial = e.target.closest('[data-historial]');
+    const btnEliminar = e.target.closest('[data-eliminar]');
+    if (btnReaccionEmoji || btnReaccionChip) {
+      const ref = btnReaccionEmoji?.dataset.reaccionEmoji || btnReaccionChip?.dataset.reaccion || '';
+      const [mid, emoji] = ref.split(':');
+      if (mid && emoji) {
+        await api(`/api/mensajes/${mid}/reacciones`, { method: 'POST', body: { emoji } }).catch((err) => toast(err.message, true));
+        await cargarHiloActual();
+      }
+      return;
+    }
+    if (btnReaccionar) {
+      const linea = btnReaccionar.closest('.msg-linea');
+      linea?.querySelector(`[data-picker="${btnReaccionar.dataset.reaccionar}"]`)?.classList.toggle('is-open');
+      return;
+    }
+    if (btnFijar) {
+      const mid = btnFijar.dataset.fijar;
+      const yaFijado = fijadosActuales.some((f) => Number(f.id) === Number(mid));
+      try {
+        if (yaFijado) await api(`/api/mensajes/${mid}/desfijar`, { method: 'POST', body: {} });
+        else await api(`/api/mensajes/${mid}/fijar`, { method: 'POST', body: {} });
+        await cargarFijados();
+        pintarHilo(mensajesActuales, { conservarScroll: true });
+      } catch (err) { toast(err.message, true); }
+      return;
+    }
+    if (btnHistorial) {
+      const datos = await api(`/api/mensajes/${btnHistorial.dataset.historial}/historial`).catch((err) => { toast(err.message, true); return null; });
+      if (!datos) return;
+      const versiones = datos.versiones || [];
+      showFormModal({
+        title: 'Historial de ediciones',
+        submitLabel: 'Cerrar',
+        fields: versiones.length
+          ? versiones.map((v, i) => ({ name: `v${i}`, label: fmtDateTimeAr(v.editado_en), value: v.cuerpo_anterior || '(vacío)', readonly: true, type: 'textarea', rows: 3, full: true }))
+          : [{ name: 'sin', label: 'Versiones', value: 'Este mensaje no registra ediciones anteriores.', readonly: true }],
+      }).catch(() => null);
+      return;
+    }
+    if (btnEliminar) {
+      if (!(await showConfirmModal('¿Eliminar este mensaje? Queda registrado en el historial del registro.').catch(() => false))) return;
+      try {
+        await api(`/api/mensajes/${btnEliminar.dataset.eliminar}`, { method: 'DELETE' });
+        await cargarHiloActual();
+        await refrescarSidebar();
+      } catch (err) { toast(err.message, true); }
+      return;
+    }
     const btnResponder = e.target.closest('[data-responder]');
     const btnRecordar = e.target.closest('[data-recordar]');
     const btnEditar = e.target.closest('[data-editar]');
@@ -889,6 +1140,23 @@ export async function renderMensajesView() {
         await manejarSenalLlamada(datos.senal, datos.remitente_usuario_id);
         return;
       }
+      if (datos.tipo === 'escribiendo') {
+        const esMiContexto = seleccion && (
+          (seleccion.tipo === 'canal' && Number(datos.canal_id) === Number(seleccion.id))
+          || (seleccion.tipo === 'dm' && Number(datos.remitente_usuario_id) === Number(seleccion.id))
+        );
+        if (esMiContexto) {
+          const nombre = conversaciones.usuarios.find((u) => u.id === datos.remitente_usuario_id)?.nombre
+            || conversaciones.directos.find((d) => d.usuario_id === datos.remitente_usuario_id)?.nombre || 'Alguien';
+          const span = root.querySelector('#msg-escribiendo');
+          if (span) {
+            span.textContent = `${nombre} está escribiendo…`;
+            clearTimeout(temporizadorEscribiendo);
+            temporizadorEscribiendo = setTimeout(() => { span.textContent = ''; }, 4000);
+          }
+        }
+        return;
+      }
       if (datos.tipo === 'mensaje' || datos.tipo === 'mensaje_editado') {
         const esMiHilo = seleccion && (
           (seleccion.tipo === 'canal' && Number(datos.canal_id) === Number(seleccion.id))
@@ -905,6 +1173,12 @@ export async function renderMensajesView() {
   if (fallos > 0) toast('No se pudieron cargar las conversaciones.', true);
   conversaciones = datos || { canales: [], directos: [], usuarios: [] };
   pintarSidebar();
+  const selRemitente = root.querySelector('#msg-buscar-usuario');
+  if (selRemitente) {
+    selRemitente.innerHTML = `<option value="">Cualquier persona</option>` + (conversaciones.usuarios || [])
+      .map((u) => `<option value="${u.id}">${esc(u.nombre)}</option>`).join('');
+  }
+  await cargarBandeja();
   try {
     const miPresencia = await api('/api/mensajes/presencia', { method: 'POST', body: {} });
     const selEstado = root.querySelector('#msg-mi-estado');
