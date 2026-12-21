@@ -1,5 +1,5 @@
-import { api, toast } from '../../../lib/api.js';
-import { esc, fmtDateTimeAr, avatarHtml, renderActionBtn, cargarConFallback } from '../../../lib/format.js';
+import { api, apiBlob, toast } from '../../../lib/api.js';
+import { esc, fmtDateTimeAr, fmtHoraAr, avatarHtml, renderActionBtn, cargarConFallback, ICONS } from '../../../lib/format.js';
 import { mdToHtml } from '../../../lib/markdownLite.js';
 import { mountPageView, showFormModal, showConfirmModal, createModal } from '../../../lib/engine/index.js';
 import { registerRouteUnmount, navigate } from '../../../router.js';
@@ -24,6 +24,10 @@ export async function renderMensajesView() {
   let filtroBusqueda = '';
   let adjuntoPendiente = null; // { url, nombre }
   let respuestaObjetivo = null; // { id, autor, extracto }
+  let modoSeleccion = false;
+  const mensajesSeleccionados = new Set();
+  let resultadosBusquedaHilo = null;
+  let timerBusquedaHilo = null;
   let temporizador = null;
   let fuenteEventos = null;
   let sseVivo = false;
@@ -31,7 +35,7 @@ export async function renderMensajesView() {
   let fijadosActuales = [];
   let ultimoEnvioEscribiendo = 0;
   let temporizadorEscribiendo = null;
-  let prefsLocal = { notificar_email: true, notificar_menciones: true, enter_envia: false, preview_enlaces: true };
+  let prefsLocal = { notificar_email: true, notificar_menciones: true, enter_envia: true, preview_enlaces: true, auto_leido: true, notif_escritorio: false, mostrar_hora: true };
   const previewCache = new Map();
 
   const hiloEl = () => root.querySelector('#msg-hilo');
@@ -40,26 +44,37 @@ export async function renderMensajesView() {
   const enviarBtnEl = () => root.querySelector('#msg-enviar');
 
   const haceCuanto = (iso) => {
-    if (!iso) return 'sin conexión registrada';
+    if (!iso) return 'Sin conexión registrada';
     const dif = Date.now() - new Date(iso).getTime();
-    if (!Number.isFinite(dif) || dif < 45000) return 'ahora';
+    if (!Number.isFinite(dif) || dif < 45000) return 'Ahora';
     const min = Math.floor(dif / 60000);
-    if (min < 60) return `hace ${min} min`;
+    if (min < 60) return `Hace ${min} min`;
     const hs = Math.floor(min / 60);
-    if (hs < 24) return `hace ${hs} h`;
+    if (hs < 24) return `Hace ${hs} h`;
     const dias = Math.floor(hs / 24);
-    if (dias < 7) return `hace ${dias} d`;
+    if (dias < 7) return `Hace ${dias} d`;
     return fmtDateTimeAr(iso);
   };
 
   const enLinea = (u) => u?.ultima_conexion_en && (Date.now() - new Date(u.ultima_conexion_en).getTime() < 45000);
 
+  const capitalizar = (t) => (t ? `${t.charAt(0).toUpperCase()}${t.slice(1)}` : t);
+  const estadoVisual = (u) => {
+    if (!u?.ultima_conexion_en && u?.username !== 'vagnora.bot') return { clave: 'no-disponible', etiqueta: 'No disponible' };
+    const clave = u?.estado_presencia || 'disponible';
+    return { clave, etiqueta: capitalizar(clave) };
+  };
+  const subtituloEstado = (u) => u?.estado_texto || (u?.ultima_conexion_en ? haceCuanto(u.ultima_conexion_en) : 'No disponible');
   const conPresencia = (usuario) => {
-    const estado = usuario.estado_presencia || 'disponible';
-    const titulo = enLinea(usuario)
-      ? `${estado}${usuario.estado_texto ? ` · ${usuario.estado_texto}` : ''}`
-      : `Última conexión: ${haceCuanto(usuario.ultima_conexion_en)}`;
-    return `<span class="msg-avatar-wrap">${avatarHtml(usuario)}<span class="msg-presencia msg-presencia-${esc(estado)}" title="${esc(titulo)}" aria-hidden="true"></span></span>`;
+    const { clave, etiqueta } = estadoVisual(usuario);
+    const titulo = usuario.username === 'vagnora.bot'
+      ? `${etiqueta}${usuario.estado_texto ? ` · ${usuario.estado_texto}` : ''}`
+      : !usuario.ultima_conexion_en
+        ? `No disponible · ${haceCuanto(usuario.ultima_conexion_en)}`
+        : enLinea(usuario)
+        ? `${etiqueta}${usuario.estado_texto ? ` · ${usuario.estado_texto}` : ''}`
+        : `Última conexión: ${haceCuanto(usuario.ultima_conexion_en)}`;
+    return `<span class="msg-avatar-wrap">${avatarHtml(usuario)}<span class="msg-presencia msg-presencia-${esc(clave)}" title="${esc(titulo)}" aria-hidden="true"></span></span>`;
   };
 
   const nombresParaMenciones = () => {
@@ -86,6 +101,7 @@ export async function renderMensajesView() {
     if (hilo) hilo.innerHTML = `<div class="msg-vacio">${esc(texto)}</div>`;
   };
 
+  const sufijoTotal = (n) => (n ? (Number(n) === 1 ? ' · 1 mensaje' : ` · ${n} mensajes`) : '');
   const pintarSidebar = () => {
     const canalesEl = root.querySelector('#msg-canales');
     const dmsEl = root.querySelector('#msg-dms');
@@ -99,7 +115,7 @@ export async function renderMensajesView() {
             <span class="msg-canal-icon" aria-hidden="true">#</span>
             <span class="msg-item-texts">
               <span class="msg-item-name">${esc(c.nombre)}${c.no_leidos ? `<span class="msg-unread">${c.no_leidos}</span>` : ''}</span>
-              <span class="msg-item-preview">${esc(c.ultimo_mensaje ? `${c.ultimo_mensaje.remitente_nombre}: ${sinFormato(c.ultimo_mensaje.cuerpo)}` : 'Sin mensajes todavía')}</span>
+              <span class="msg-item-preview">${esc(c.ultimo_mensaje ? `${c.ultimo_mensaje.remitente_nombre}: ${sinFormato(c.ultimo_mensaje.cuerpo)}` : 'Sin mensajes todavía')}${sufijoTotal(c.total_mensajes)}</span>
             </span>
           </button>`).join('')
       : '<p class="muted">Sin canales. Creá el primero con el botón +.</p>';
@@ -107,14 +123,17 @@ export async function renderMensajesView() {
     const botPinned = conversaciones.bot && !conversaciones.directos.some((d) => d.usuario_id === conversaciones.bot.id)
       ? [{ usuario_id: conversaciones.bot.id, nombre: conversaciones.bot.nombre, username: conversaciones.bot.username, estado_presencia: conversaciones.bot.estado_presencia, estado_texto: conversaciones.bot.estado_texto, ultima_conexion_en: conversaciones.bot.ultima_conexion_en, no_leidos: 0, ultimo_mensaje: null, esBot: true }]
       : [];
-    const listaDms = [...botPinned, ...conversaciones.directos];
+    const yoPinned = conversaciones.yo
+      ? [{ usuario_id: conversaciones.yo.id, nombre: conversaciones.yo.nombre, username: conversaciones.yo.username, estado_presencia: conversaciones.yo.estado_presencia, estado_texto: conversaciones.yo.estado_texto, ultima_conexion_en: conversaciones.yo.ultima_conexion_en, no_leidos: 0, ultimo_mensaje: null, esYo: true, total_mensajes: conversaciones.yo.total_mensajes || 0 }]
+      : [];
+    const listaDms = [...yoPinned, ...botPinned, ...conversaciones.directos.filter((d) => Number(d.usuario_id) !== Number(conversaciones.yo?.id || 0))];
     dmsEl.innerHTML = listaDms.length
       ? listaDms.map((d) => `
           <button type="button" class="msg-item ${seleccion?.tipo === 'dm' && seleccion.id === d.usuario_id ? 'is-active' : ''}" data-msg-dm="${d.usuario_id}">
-            ${conPresencia({ id: d.usuario_id, nombre: d.nombre, estado_presencia: d.estado_presencia, estado_texto: d.estado_texto, ultima_conexion_en: d.ultima_conexion_en })}
+            ${conPresencia({ id: d.usuario_id, nombre: d.nombre, username: d.username, estado_presencia: d.estado_presencia, estado_texto: d.estado_texto, ultima_conexion_en: d.ultima_conexion_en })}
             <span class="msg-item-texts">
-              <span class="msg-item-name">${esc(d.nombre)}${d.no_leidos ? `<span class="msg-unread">${d.no_leidos}</span>` : ''}</span>
-              <span class="msg-item-preview">${esc(d.esBot ? 'Escribile «ayuda» para empezar' : sinFormato(d.ultimo_mensaje?.cuerpo || ''))}</span>
+              <span class="msg-item-name">${esc(d.esYo ? 'Notas para mí' : d.nombre)}${d.no_leidos ? `<span class="msg-unread">${d.no_leidos}</span>` : ''}</span>
+              <span class="msg-item-preview">${esc(d.esYo ? (d.ultimo_mensaje ? sinFormato(d.ultimo_mensaje.cuerpo || '') : 'Tu espacio para notas y recordatorios') : d.esBot ? 'Escribile «ayuda» para empezar' : sinFormato(d.ultimo_mensaje?.cuerpo || ''))}${sufijoTotal(d.total_mensajes)}</span>
             </span>
           </button>`).join('')
       : '<p class="muted">Todavía no hay conversaciones directas.</p>';
@@ -125,7 +144,7 @@ export async function renderMensajesView() {
             ${conPresencia(u)}
             <span class="msg-item-texts">
               <span class="msg-item-name">${esc(u.nombre)}</span>
-              <span class="msg-item-preview">${esc(u.estado_texto || haceCuanto(u.ultima_conexion_en))}</span>
+              <span class="msg-item-preview">${esc(subtituloEstado(u))}</span>
             </span>
           </button>`).join('')
       : '<p class="muted">No hay otros usuarios en la empresa.</p>';
@@ -168,29 +187,77 @@ export async function renderMensajesView() {
     return match ? match[0].replace(/[.,;:!?)]+$/, '') : null;
   };
 
+  const imagenPreviewSrc = (u) => (u ? `/api/mensajes/preview-imagen?url=${encodeURIComponent(u)}` : '');
+  const previewCargandoHtml = () => '<div class="msg-preview-loading" aria-hidden="true"><span class="msg-shimmer msg-shimmer-img"></span><span class="msg-shimmer msg-shimmer-line"></span><span class="msg-shimmer msg-shimmer-line corto"></span></div>';
+
+  const tarjetaPreviewHtml = (preview) => `
+    <a class="msg-link-card" href="${esc(preview.url)}" target="_blank" rel="noopener noreferrer">
+      ${preview.imagen ? `<img class="msg-link-img" src="${esc(imagenPreviewSrc(preview.imagen))}" alt="" loading="lazy">` : ''}
+      <span class="msg-link-texts">
+        <strong>${esc(preview.titulo || preview.dominio)}</strong>
+        ${preview.descripcion ? `<small>${esc(preview.descripcion)}</small>` : ''}
+        <small class="muted">${esc(preview.dominio)}</small>
+      </span>
+    </a>`;
+
+  const enlazarUrls = (html) => String(html || '').split(/(<[^>]+>)/g).map((seg) => {
+    if (!seg || seg.startsWith('<')) return seg;
+    return seg.replace(/https?:\/\/[^\s<]+/g, (m) => {
+      const limpio = m.replace(/[.,;:!?)]+$/, '');
+      const sufijo = m.slice(limpio.length);
+      const urlReal = limpio.replace(/&amp;/g, '&');
+      return `<a class="msg-link-inline" href="${esc(urlReal)}" target="_blank" rel="noopener noreferrer">${esc(urlReal)}</a>${esc(sufijo.replace(/&amp;/g, '&'))}`;
+    });
+  }).join('');
+
   const resolverPreviews = () => {
     if (!prefsLocal.preview_enlaces) return;
     const hilo = hiloEl();
     if (!hilo) return;
-    hilo.querySelectorAll('[data-link-url]').forEach(async (host) => {
-      const url = host.dataset.linkUrl;
-      if (!url) return;
-      let preview = previewCache.get(url) || null;
-      if (!preview) {
-        preview = await api(`/api/mensajes/preview-link?url=${encodeURIComponent(url)}`).catch(() => null);
-        if (preview) previewCache.set(url, preview);
+    const hosts = [...hilo.querySelectorAll('[data-link-url]')].filter((h) => h.dataset.linkUrl && !h.dataset.previewEstado);
+    if (!hosts.length) return;
+    const cola = [];
+    let activos = 0;
+    const procesarCola = () => {
+      while (activos < 3 && cola.length) {
+        const host = cola.shift();
+        const url = host.dataset.linkUrl;
+        if (!url || !host.isConnected) continue;
+        activos++;
+        (async () => {
+          let preview = previewCache.get(url) || null;
+          if (!preview) {
+            host.innerHTML = previewCargandoHtml();
+            preview = await api(`/api/mensajes/preview-link?url=${encodeURIComponent(url)}`).catch(() => null);
+            if (preview) previewCache.set(url, preview);
+          }
+          if (!preview || !host.isConnected) { host.remove(); return; }
+          host.innerHTML = tarjetaPreviewHtml(preview);
+          const img = host.querySelector('.msg-link-img');
+          if (img) img.addEventListener('error', () => img.remove());
+        })().finally(() => { activos--; procesarCola(); });
       }
-      if (!preview || !host.isConnected) { host.remove(); return; }
-      host.innerHTML = `
-        <a class="msg-link-card" href="${esc(preview.url)}" target="_blank" rel="noopener noreferrer">
-          ${preview.imagen ? `<img class="msg-link-img" src="${esc(preview.imagen)}" alt="">` : ''}
-          <span class="msg-link-texts">
-            <strong>${esc(preview.titulo || preview.dominio)}</strong>
-            ${preview.descripcion ? `<small>${esc(preview.descripcion)}</small>` : ''}
-            <small class="muted">${esc(preview.dominio)}</small>
-          </span>
-        </a>`;
-    });
+    };
+    const encolar = (host) => {
+      if (host.dataset.previewEstado) return;
+      host.dataset.previewEstado = 'en-cola';
+      cola.push(host);
+      if (window.requestIdleCallback) window.requestIdleCallback(() => procesarCola(), { timeout: 1500 });
+      else setTimeout(procesarCola, 0);
+    };
+    if ('IntersectionObserver' in window) {
+      const observador = new IntersectionObserver((entradas) => {
+        for (const entrada of entradas) {
+          if (entrada.isIntersecting) { observador.unobserve(entrada.target); encolar(entrada.target); }
+        }
+      }, { root: hilo, rootMargin: '240px' });
+      hosts.forEach((h) => {
+        if (previewCache.get(h.dataset.linkUrl)) encolar(h);
+        else observador.observe(h);
+      });
+    } else {
+      hosts.forEach(encolar);
+    }
   };
 
   const adjuntoSrc = (url) => {
@@ -198,23 +265,152 @@ export async function renderMensajesView() {
     return `/api/mensajes/adjuntos/${url.split('/').pop()}`;
   };
 
+  const reproductorAudioHtml = (src, etiqueta = 'Audio') => `
+    <span class="msg-player" data-audio-player>
+      <button type="button" class="msg-player-btn" data-audio-toggle aria-label="Reproducir ${esc(etiqueta)}" title="Reproducir">${ICONS.play}</button>
+      <input type="range" class="msg-player-range" min="0" max="1000" value="0" aria-label="Progreso del audio" disabled>
+      <span class="msg-player-tiempo" data-audio-tiempo>0:00</span>
+      <audio preload="metadata" src="${esc(src)}"></audio>
+    </span>`;
+
+  const montarReproductoresAudio = (scope = root) => {
+    scope.querySelectorAll('[data-audio-player]').forEach((caja) => {
+      if (caja.dataset.montado) return;
+      caja.dataset.montado = '1';
+      const audio = caja.querySelector('audio');
+      const boton = caja.querySelector('[data-audio-toggle]');
+      const rango = caja.querySelector('.msg-player-range');
+      const tiempo = caja.querySelector('[data-audio-tiempo]');
+      if (!audio || !boton) return;
+      const fmtSeg = (s) => {
+        if (!Number.isFinite(s) || s < 0) return '0:00';
+        const t = Math.floor(s);
+        return `${Math.floor(t / 60)}:${String(t % 60).padStart(2, '0')}`;
+      };
+      const pintarIcono = () => {
+        const sonando = !audio.paused && !audio.ended;
+        boton.innerHTML = sonando ? ICONS.pause : ICONS.play;
+        boton.title = sonando ? 'Pausar' : 'Reproducir';
+        boton.setAttribute('aria-label', sonando ? 'Pausar audio' : 'Reproducir audio');
+      };
+      const pintarTiempo = () => {
+        if (tiempo) tiempo.textContent = audio.duration ? `${fmtSeg(audio.currentTime)} / ${fmtSeg(audio.duration)}` : fmtSeg(audio.currentTime);
+        if (rango && audio.duration) rango.value = String(Math.round((audio.currentTime / audio.duration) * 1000));
+      };
+      audio.addEventListener('loadedmetadata', () => { if (rango) rango.disabled = false; pintarTiempo(); });
+      audio.addEventListener('timeupdate', pintarTiempo);
+      audio.addEventListener('play', pintarIcono);
+      audio.addEventListener('pause', pintarIcono);
+      audio.addEventListener('ended', () => { pintarIcono(); pintarTiempo(); });
+      boton.addEventListener('click', () => {
+        if (audio.paused) void audio.play().catch(() => null);
+        else audio.pause();
+      });
+      rango?.addEventListener('input', () => {
+        if (audio.duration) audio.currentTime = (Number(rango.value) / 1000) * audio.duration;
+        pintarTiempo();
+      });
+      pintarIcono();
+      pintarTiempo();
+    });
+  };
+
   const adjuntoHtml = (m) => {
     if (!m.adjunto_url) return '';
+    const nombreAdj = String(m.adjunto_nombre || '');
+    const esAudioGrabado = /^audio-/i.test(nombreAdj);
+    const esAudio = /\.(ogg|mp3|wav|m4a)$/i.test(m.adjunto_url) || (esAudioGrabado && /\.webm$/i.test(m.adjunto_url));
+    if (esAudio) {
+      return `<span>${reproductorAudioHtml(adjuntoSrc(m.adjunto_url), m.adjunto_nombre || 'Audio')}</span><span class="msg-adjunto-nombre">${esc(m.adjunto_nombre || 'Audio')}</span>`;
+    }
+    const esVideo = /\.(mp4|webm|mov)$/i.test(m.adjunto_url) || /\.(mp4|mov)$/i.test(nombreAdj);
+    if (esVideo) {
+      return `<span><button type="button" class="msg-adjunto-abrir msg-video-thumb" data-abrir-media="${m.id}" title="Ver video" aria-label="Ver video ${esc(m.adjunto_nombre || 'adjunto')}"><video preload="metadata" muted playsinline src="${esc(adjuntoSrc(m.adjunto_url))}"></video><span class="msg-video-play" aria-hidden="true">${ICONS.play}</span></button></span><span class="msg-adjunto-nombre">${esc(m.adjunto_nombre || 'Video')}</span>`;
+    }
     const esImagen = m.adjunto_url.startsWith('/uploads/imagenes/') || /\.(png|jpe?g|webp|gif)$/i.test(m.adjunto_url);
     if (esImagen) {
-      return `<span><img class="msg-adjunto-img" src="${esc(adjuntoSrc(m.adjunto_url))}" alt="${esc(m.adjunto_nombre || 'Adjunto')}"></span><span class="msg-adjunto-nombre">${esc(m.adjunto_nombre || 'Adjunto')}</span>`;
+      return `<span><button type="button" class="msg-adjunto-abrir" data-abrir-media="${m.id}" title="Ver imagen" aria-label="Ver imagen ${esc(m.adjunto_nombre || 'Adjunto')}"><img class="msg-adjunto-img" src="${esc(adjuntoSrc(m.adjunto_url))}" alt="${esc(m.adjunto_nombre || 'Adjunto')}"></button></span><span class="msg-adjunto-nombre">${esc(m.adjunto_nombre || 'Adjunto')}</span>`;
     }
     return `<span><a class="msg-adjunto-archivo" href="${esc(adjuntoSrc(m.adjunto_url))}" target="_blank" rel="noopener">${esc(m.adjunto_nombre || 'Adjunto')}</a></span>`;
+  };
+
+  let galeriaInfoActual = [];
+  let visorMedia = { lista: [], indice: 0 };
+  const cerrarVisor = () => {
+    const visor = root.querySelector('#msg-visor') || document.querySelector('#msg-visor');
+    if (!visor) return;
+    visor.querySelector('video')?.pause();
+    visor.remove();
+  };
+  const pintarVisor = () => {
+    const visor = document.querySelector('#msg-visor');
+    if (!visor) return;
+    const item = visorMedia.lista[visorMedia.indice];
+    if (!item) { cerrarVisor(); return; }
+    const esVideoItem = /\.(mp4|webm|mov)$/i.test(item.url || '');
+    visor.innerHTML = `
+      <button type="button" class="msg-visor-cerrar" data-visor-cerrar title="Cerrar" aria-label="Cerrar visor">${ICONS.close}</button>
+      ${visorMedia.lista.length > 1 ? `<button type="button" class="msg-visor-flecha izq" data-visor-ant title="Anterior" aria-label="Media anterior">‹</button><button type="button" class="msg-visor-flecha der" data-visor-sig title="Siguiente" aria-label="Media siguiente">›</button>` : ''}
+      <figure class="msg-visor-fig">
+        ${esVideoItem
+          ? `<video controls autoplay playsinline src="${esc(adjuntoSrc(item.url))}"></video>`
+          : `<img src="${esc(adjuntoSrc(item.url))}" alt="${esc(item.nombre || 'Imagen')}">`}
+        <figcaption><strong>${esc(item.nombre || 'Adjunto')}</strong><small>${esc(item.autor || '')} · ${esc(fmtDateTimeAr(item.creado_en || ''))} · ${visorMedia.indice + 1}/${visorMedia.lista.length}</small></figcaption>
+      </figure>
+      <span class="msg-visor-acciones">
+        <a class="btn btn-sm" href="${esc(adjuntoSrc(item.url))}" download="${esc(item.nombre || '')}" target="_blank" rel="noopener">Descargar</a>
+        ${esVideoItem ? '' : `<button type="button" class="btn btn-sm btn-primary" data-visor-guardar-sticker>Guardar como sticker</button>`}
+      </span>`;
+    visor.querySelector('[data-visor-cerrar]')?.addEventListener('click', cerrarVisor);
+    visor.querySelector('[data-visor-ant]')?.addEventListener('click', () => { visorMedia.indice = (visorMedia.indice - 1 + visorMedia.lista.length) % visorMedia.lista.length; pintarVisor(); });
+    visor.querySelector('[data-visor-sig]')?.addEventListener('click', () => { visorMedia.indice = (visorMedia.indice + 1) % visorMedia.lista.length; pintarVisor(); });
+    visor.querySelector('[data-visor-guardar-sticker]')?.addEventListener('click', async () => {
+      try {
+        const blobOrig = await apiBlob(adjuntoSrc(item.url)).catch(() => null);
+        const subido = blobOrig ? await subirImagenComprimida(blobOrig, item.nombre || 'Sticker.png').catch(() => null) : null;
+        await api('/api/mensajes/stickers', { method: 'POST', body: { url: subido?.url || item.url, nombre: item.nombre || 'Sticker' } });
+        toast('Sticker guardado');
+        await cargarStickers();
+      } catch (err) { toast(err.message, true); }
+    });
+  };
+  const abrirVisor = (lista, indice) => {
+    if (!lista?.length) return;
+    visorMedia = { lista, indice: Math.max(0, Math.min(indice || 0, lista.length - 1)) };
+    let visor = document.querySelector('#msg-visor');
+    if (!visor) {
+      visor = document.createElement('div');
+      visor.id = 'msg-visor';
+      visor.className = 'msg-visor';
+      visor.addEventListener('click', (e) => { if (e.target === visor) cerrarVisor(); });
+      document.body.appendChild(visor);
+    }
+    pintarVisor();
+  };
+  const mediaDelHilo = () => mensajesActuales
+    .filter((m) => m.adjunto_url && !m.borrado)
+    .filter((m) => /\.(png|jpe?g|webp|gif|mp4|webm|mov)$/i.test(m.adjunto_url))
+    .map((m) => ({ id: m.id, url: m.adjunto_url, nombre: m.adjunto_nombre || 'Adjunto', autor: m.remitente_nombre || '', creado_en: m.creado_en || '' }));
+  const abrirVisorDesdeMensaje = (m) => {
+    const lista = mediaDelHilo();
+    const idx = lista.findIndex((x) => Number(x.id) === Number(m.id));
+    if (idx >= 0) abrirVisor(lista, idx);
   };
 
   const pintarHilo = (mensajes, { conservarScroll = false } = {}) => {
     const hilo = hiloEl();
     if (!hilo) return;
-    mensajesActuales = mensajes;
-    const porId = new Map(mensajes.map((m) => [Number(m.id), m]));
-    const visibes = filtroBusqueda
-      ? mensajes.filter((m) => `${m.asunto || ''} ${m.cuerpo || ''}`.toLowerCase().includes(filtroBusqueda.toLowerCase()))
-      : mensajes;
+    hilo.classList.toggle('msg-seleccionando', modoSeleccion);
+    hilo.classList.toggle('sin-horas', prefsLocal.mostrar_hora === false);
+    hilo.dataset.fondo = fondoChatActual();
+    if (!resultadosBusquedaHilo) mensajesActuales = mensajes;
+    const fuente = resultadosBusquedaHilo || mensajes;
+    const porId = new Map(fuente.map((m) => [Number(m.id), m]));
+    const visibes = resultadosBusquedaHilo
+      ? fuente
+      : filtroBusqueda
+        ? mensajes.filter((m) => `${m.asunto || ''} ${m.cuerpo || ''}`.toLowerCase().includes(filtroBusqueda.toLowerCase()))
+        : mensajes;
     if (!visibes.length) {
       if (!filtroBusqueda && seleccion?.tipo === 'dm' && Number(seleccion.id) === Number(conversaciones.bot?.id || 0) && !mensajes.length) {
         hilo.innerHTML = `<div class="msg-vacio">
@@ -225,10 +421,13 @@ export async function renderMensajesView() {
             <button type="button" class="btn btn-sm" data-bot-cmd="caja">caja abierta</button>
             <button type="button" class="btn btn-sm" data-bot-cmd="tareas">mis tareas</button>
             <button type="button" class="btn btn-sm" data-bot-cmd="en linea">quién está en línea</button>
+            <button type="button" class="btn btn-sm" data-bot-cmd="resumen">resumen del día</button>
+            <button type="button" class="btn btn-sm" data-bot-cmd="vencimientos">vencimientos</button>
+            <button type="button" class="btn btn-sm" data-bot-cmd="stock bajo">stock bajo</button>
             <button type="button" class="btn btn-sm" data-bot-cmd="hora">hora</button>
             <button type="button" class="btn btn-sm" data-bot-cmd="ayuda">ayuda</button>
           </p>
-          <p class="muted text-sm">Lo que no entiendo te lo digo. Esto es un bot de reglas, no una IA: responde sobre stock, caja, ventas, tareas y presencia de esta empresa.</p>
+          <p class="muted text-sm">Lo que no entiendo te lo digo. Esto es un bot de reglas, no una IA: responde sobre stock, caja, ventas, compras, vencimientos, casos, tareas y presencia de esta empresa.</p>
         </div>`;
         hilo.querySelectorAll('[data-bot-cmd]').forEach((btn) => {
           btn.addEventListener('click', async () => {
@@ -242,9 +441,11 @@ export async function renderMensajesView() {
         });
         return;
       }
-      hilo.innerHTML = filtroBusqueda
-        ? `<div class="msg-vacio">Ningún mensaje coincide con «${esc(filtroBusqueda)}». Escribí /buscar sin texto para limpiar.</div>`
-        : '<div class="msg-vacio">Todavía no hay mensajes acá. Escribí el primero abajo.</div>';
+      hilo.innerHTML = resultadosBusquedaHilo
+        ? '<div class="msg-vacio">Ningún mensaje coincide con ese criterio en esta conversación.</div>'
+        : filtroBusqueda
+          ? `<div class="msg-vacio">Ningún mensaje coincide con «${esc(filtroBusqueda)}». Escribí /buscar sin texto para limpiar.</div>`
+          : '<div class="msg-vacio">Todavía no hay mensajes acá. Escribí el primero abajo.</div>';
       return;
     }
     const altoPrevio = hilo.scrollHeight;
@@ -263,46 +464,75 @@ export async function renderMensajesView() {
     const lineaHtml = (m) => {
       const original = m.responde_a_id ? porId.get(Number(m.responde_a_id)) : null;
       const cita = m.responde_a_id
-        ? `<div class="msg-cita"><strong>${esc(original?.remitente_nombre || 'Mensaje')}</strong> ${esc((original?.cuerpo || 'Mensaje original').slice(0, 100))}</div>`
+        ? `<div class="msg-cita" data-ir-a="${m.responde_a_id}" title="Ir al mensaje citado" role="button" tabindex="0"><strong>${esc(original?.remitente_nombre || 'Mensaje')}</strong> ${enlazarUrls(esc((original?.cuerpo || 'Mensaje original').slice(0, 100)))}</div>`
         : '';
       const url = urlDeMensaje(m);
-      if (m.borrado) return `<div class="msg-linea" data-msg-id="${m.id}"><div class="msg-rich"><span class="muted"><em>Mensaje eliminado</em></span></div></div>`;
-      return `<div class="msg-linea" data-msg-id="${m.id}">
+      const esSticker = m.asunto === 'Sticker' && /\.(png|jpe?g|webp|gif)$/i.test(m.adjunto_url || '');
+      const esMio = Number(m.remitente_usuario_id) === Number(yo.id || 0);
+      const vistoTxt = !m.borrado && esMio
+        ? (m.canal_id
+          ? (Number(m.vistos_cantidad || 0) > 0 ? ` · ${Number(m.vistos_cantidad)} visto${Number(m.vistos_cantidad) === 1 ? '' : 's'}` : '')
+          : (m.visto ? ' · Visto' : ''))
+        : '';
+      const horaLinea = `<div class="msg-hora">${esc(fmtHoraAr(m.creado_en))}${m.editado_en ? ' · editado' : ''}${esc(vistoTxt)}</div>`;
+      if (m.borrado) return `<div class="msg-linea-wrap"><div class="msg-linea" data-msg-id="${m.id}"><div class="msg-rich"><span class="muted"><em>Mensaje eliminado</em></span></div></div>${horaLinea}</div>`;
+      return `<div class="msg-linea-wrap"><div class="msg-linea${mensajesSeleccionados.has(Number(m.id)) ? ' is-selected' : ''}${esSticker ? ' msg-linea-sticker' : ''}" data-msg-id="${m.id}"><span class="msg-select-check" aria-hidden="true">✓</span>
         ${cita}
-        <div class="msg-rich">${m.asunto ? `<span class="msg-asunto">${esc(m.asunto)}</span><br>` : ''}${resaltarMenciones(m.cuerpo ? mdToHtml(m.cuerpo) : '')}${adjuntoHtml(m)}</div>
+        <div class="msg-rich">${esSticker ? `<button type="button" class="msg-adjunto-abrir" data-abrir-media="${m.id}" title="Ver sticker" aria-label="Ver sticker"><img class="msg-sticker-img" src="${esc(adjuntoSrc(m.adjunto_url))}" alt="Sticker"></button>` : `${m.asunto ? `<span class="msg-asunto">${esc(m.asunto)}</span><br>` : ''}${resaltarMenciones(enlazarUrls(m.cuerpo ? mdToHtml(m.cuerpo) : ''))}${adjuntoHtml(m)}`}</div>
+        ${m.encuesta ? `<div class="msg-poll"><div class="msg-poll-titulo">Encuesta</div>${m.encuesta.opciones.map((op, idx) => `<button type="button" class="msg-poll-opcion${Number(m.encuesta.mi_voto) === idx ? ' mia' : ''}" data-votar-encuesta="${m.encuesta.id}:${idx}"><span>${esc(op.texto)}</span><small>${op.votos} · ${op.pct}%</small></button>`).join('')}<div class="msg-poll-total">${m.encuesta.total} voto${Number(m.encuesta.total) === 1 ? '' : 's'}</div></div>` : ''}
         ${url ? `<div class="msg-link-preview" data-link-url="${esc(url)}"></div>` : ''}
         ${(m.reacciones || []).length ? `<div class="msg-reacciones">${m.reacciones.map((r) => `<button type="button" class="msg-reaccion-chip ${r.mia ? 'mia' : ''}" data-reaccion="${m.id}:${esc(r.emoji)}" aria-label="Reacción ${esc(r.emoji)}">${esc(r.emoji)} ${r.total}</button>`).join('')}</div>` : ''}
         <div class="msg-picker-emojis" data-picker="${m.id}" hidden>
           ${EMOJIS.slice(0, 12).map((e) => `<button type="button" class="msg-emoji-btn" data-reaccion-emoji="${m.id}:${e}" aria-label="Reaccionar con ${e}">${e}</button>`).join('')}
         </div>
-        <div class="msg-linea-acciones">
-          ${m.editado_en ? '<span class="muted text-sm">(editado)</span>' : ''}
-          <span class="msg-linea-menu-wrap">
+        <button type="button" class="msg-reaccion-btn" data-reaccionar-rapido="${m.id}" title="Reaccionar" aria-label="Reaccionar">${ICONS.emoji}<span class="msg-reaccion-plus" aria-hidden="true">+</span></button>
+        <span class="msg-linea-menu-wrap msg-menu-esquina">
             ${renderActionBtn({ icon: 'more', title: 'Más acciones', attrs: { 'data-menu-msg': m.id } })}
             <span class="msg-menu" data-menu-panel="${m.id}" hidden>
               <button type="button" data-responder="${m.id}">Responder</button>
               <button type="button" data-reaccionar="${m.id}">Reaccionar</button>
               <button type="button" data-fijar="${m.id}">${fijadosActuales.some((f) => Number(f.id) === Number(m.id)) ? 'Desfijar' : 'Fijar'}</button>
               <button type="button" data-recordar="${m.id}">Recordar</button>
-              ${Number(m.remitente_usuario_id) === miId ? `<button type="button" data-editar="${m.id}">Editar</button><button type="button" class="peligro" data-eliminar="${m.id}">Eliminar</button>` : ''}
+              <button type="button" data-reenviar="${m.id}">Reenviar</button>
+              <button type="button" data-copiar="${m.id}">Copiar</button>
+              <button type="button" data-seleccionar-msg="${m.id}">Seleccionar</button>
+              ${Number(m.remitente_usuario_id) === miId && (Date.now() - new Date(m.creado_en || 0).getTime()) <= 3600000 ? `<button type="button" data-editar="${m.id}">Editar</button>` : ''}
+              ${/\.(png|jpe?g|webp|gif)$/i.test(m.adjunto_url || '') ? `<button type="button" data-guardar-sticker="${m.id}">Guardar como sticker</button>` : ''}
+              ${Number(m.remitente_usuario_id) === miId ? `<button type="button" class="peligro" data-eliminar="${m.id}">Eliminar</button>` : ''}
               ${m.editado_en ? `<button type="button" data-historial="${m.id}">Historial de ediciones</button>` : ''}
             </span>
-          </span>
-        </div>
-      </div>`;
+            <span class="msg-recordatorio-popover" data-recordatorio-pop="${m.id}" hidden>
+              <span class="msg-rec-pop-titulo">Recordarme este mensaje</span>
+              <input type="text" class="input" data-rec-texto maxlength="200" aria-label="Texto del recordatorio">
+              <span class="msg-rec-pop-chips">
+                <button type="button" data-rec-min="60">En 1 hora</button>
+                <button type="button" data-rec-min="1440">Mañana</button>
+                <button type="button" data-rec-min="4320">En 3 días</button>
+                <button type="button" data-rec-min="10080">En una semana</button>
+              </span>
+              <label class="msg-rec-pop-label">En minutos
+                <input type="number" class="input" data-rec-minutos value="60" min="1" aria-label="En minutos">
+              </label>
+              <span class="msg-rec-pop-acciones">
+                <button type="button" class="btn btn-sm" data-rec-cancelar>Cancelar</button>
+                <button type="button" class="btn btn-sm btn-primary" data-rec-guardar>Recordar</button>
+              </span>
+            </span>
+        </span>
+      </div>${horaLinea}</div>`;
     };
     hilo.innerHTML = botonAnterior + grupos.map((g) => `
       <div class="msg-grupo ${Number(g.remitente_usuario_id) === Number(yo.id) ? 'msg-grupo-propio' : ''}">
-        ${avatarHtml({ id: g.remitente_usuario_id, nombre: g.remitente_nombre })}
+        ${avatarHtml({ id: g.remitente_usuario_id, nombre: g.remitente_nombre, username: Number(g.remitente_usuario_id) === Number(conversaciones.bot?.id || 0) ? 'vagnora.bot' : undefined })}
         <div class="msg-grupo-cuerpo">
           <div class="msg-grupo-head">
-            <span class="msg-grupo-nombre">${esc(g.remitente_nombre || 'Usuario')}</span>
-            <span class="msg-grupo-hora">${esc(fmtDateTimeAr(g.lineas[g.lineas.length - 1].creado_en))}</span>
+            <span class="msg-grupo-nombre">${esc(seleccion?.tipo === 'dm' && Number(seleccion.id) === Number(yo.id || 0) ? 'Notas para mí' : (g.remitente_nombre || 'Usuario'))}</span>
           </div>
           ${g.lineas.map(lineaHtml).join('')}
         </div>
       </div>`).join('');
     hilo.querySelector('[data-msg-anteriores]')?.addEventListener('click', cargarAnteriores);
+    montarReproductoresAudio(hilo);
     resolverPreviews();
     if (conservarScroll) hilo.scrollTop = hilo.scrollHeight - altoPrevio + arribaPrevio;
     else if (cercaPrevio) hilo.scrollTop = hilo.scrollHeight;
@@ -357,7 +587,11 @@ export async function renderMensajesView() {
     root.querySelector('#msg-vista-bandeja')?.toggleAttribute('hidden', vista !== 'bandeja');
     root.querySelector('#msg-vista-buscar')?.toggleAttribute('hidden', vista !== 'buscar');
     root.querySelector('#msg-vista-preferencias')?.toggleAttribute('hidden', vista !== 'preferencias');
+    root.querySelector('#msg-vista-papelera')?.toggleAttribute('hidden', vista !== 'papelera');
+    root.querySelector('#msg-vista-programados')?.toggleAttribute('hidden', vista !== 'programados');
     root.querySelector('#msg-ir-bandeja')?.classList.toggle('is-active', vista === 'bandeja');
+    root.querySelector('#msg-ir-papelera')?.classList.toggle('is-active', vista === 'papelera');
+    root.querySelector('#msg-ir-programados')?.classList.toggle('is-active', vista === 'programados');
     if (vista === 'hilo') root.querySelector('#msg-ir-bandeja')?.classList.remove('is-active');
   };
 
@@ -444,17 +678,24 @@ export async function renderMensajesView() {
   };
 
   const cargarBuscar = async () => {
-    const q = root.querySelector('#msg-buscar-q')?.value.trim() || '';
+    const qCrudo = root.querySelector('#msg-buscar-q')?.value.trim() || '';
     const host = root.querySelector('#msg-buscar-resultados');
     if (!host) return;
-    if (q.length < 2) { host.innerHTML = '<p class="muted">Escribí al menos 2 caracteres para buscar en todos tus mensajes.</p>'; return; }
-    const params = new URLSearchParams({ q });
-    const desde = root.querySelector('#msg-buscar-desde')?.value;
-    const hasta = root.querySelector('#msg-buscar-hasta')?.value;
+    const filtrosGlobales = parsearBusquedaHilo(qCrudo);
+    if (!filtrosGlobales.q && !filtrosGlobales.desde && !filtrosGlobales.hasta && !filtrosGlobales.de && !filtrosGlobales.tipo_mensaje) {
+      host.innerHTML = '<p class="muted">Escribí al menos 2 caracteres o un filtro como desde:, hasta:, de: o tipo: para buscar en todos tus mensajes.</p>';
+      return;
+    }
+    if (filtrosGlobales.q.length === 1) { host.innerHTML = '<p class="muted">Escribí al menos 2 caracteres para buscar en todos tus mensajes.</p>'; return; }
+    const params = new URLSearchParams({ q: filtrosGlobales.q });
+    const desde = filtrosGlobales.desde || root.querySelector('#msg-buscar-desde')?.value;
+    const hasta = filtrosGlobales.hasta || root.querySelector('#msg-buscar-hasta')?.value;
     const usuarioId = root.querySelector('#msg-buscar-usuario')?.value;
     if (desde) params.set('desde', desde);
     if (hasta) params.set('hasta', hasta);
     if (usuarioId) params.set('usuario_id', usuarioId);
+    if (filtrosGlobales.de) params.set('de', filtrosGlobales.de);
+    if (filtrosGlobales.tipo_mensaje) params.set('tipo_mensaje', filtrosGlobales.tipo_mensaje);
     const datos = await api(`/api/mensajes/buscar?${params.toString()}`).catch((err) => { toast(err.message, true); return null; });
     if (!datos) return;
     host.innerHTML = datos.resultados.length ? `
@@ -485,9 +726,15 @@ export async function renderMensajesView() {
 
   const abrirCanal = async (canalId) => {
     seleccion = { tipo: 'canal', id: canalId };
+    try { window.history.replaceState({}, '', `/mensajes/canal/${canalId}`); } catch { /* ruta opcional */ }
     filtroBusqueda = '';
     respuestaObjetivo = null;
+    modoSeleccion = false;
+    mensajesSeleccionados.clear();
+    resultadosBusquedaHilo = null;
     pintarRespuestaChip();
+    limpiarPreviewLinkComposer();
+    actualizarBarraSeleccion();
     pintarSidebar();
     const head = headEl();
     const hilo = await api(`/api/mensajes/canales/${canalId}/mensajes`).catch((err) => { toast(err.message, true); return null; });
@@ -499,10 +746,18 @@ export async function renderMensajesView() {
         <span class="msg-canal-icon" aria-hidden="true">#</span>
         <span><span class="msg-hilo-head-nombre">${esc(hilo.canal.nombre)}</span>${hilo.canal.descripcion ? `<div class="msg-hilo-head-desc">${esc(hilo.canal.descripcion)}</div>` : ''}<span class="msg-escribiendo" id="msg-escribiendo"></span></span>
         <span class="msg-head-acciones">
+          ${prefsLocal.auto_leido === false ? renderActionBtn({ icon: 'confirm', title: 'Marcar como leído', attrs: { id: 'msg-marcar-leido' } }) : ''}
+          ${renderActionBtn({ icon: 'search', title: 'Buscar en este canal', attrs: { id: 'msg-buscar-hilo-btn' } })}
           ${renderActionBtn({ icon: 'info', title: 'Información del canal', attrs: { id: 'msg-info-toggle' } })}
           ${renderActionBtn({ icon: 'video', title: 'Sala virtual del canal', attrs: { id: 'msg-sala-virtual' } })}
           <button type="button" class="btn btn-sm" id="msg-miembros">Miembros</button>
         </span>`;
+      head.querySelector('#msg-marcar-leido')?.addEventListener('click', async () => {
+        await api('/api/mensajes/marcar-leido', { method: 'POST', body: { tipo: 'canal', id: canalId } }).catch((err) => toast(err.message, true));
+        head.querySelector('#msg-marcar-leido')?.remove();
+        toast('Marcado como leído');
+        await refrescarSidebar();
+      });
       head.querySelector('#msg-sala-virtual')?.addEventListener('click', () => {
         window.open(`https://meet.jit.si/Vagnora-${hilo.canal.id}-${encodeURIComponent(hilo.canal.nombre)}`, '_blank', 'noopener');
       });
@@ -511,15 +766,26 @@ export async function renderMensajesView() {
     mostrarVista('hilo');
     await cargarFijados();
     pintarHilo(mensajesActuales);
+    if (!root.querySelector('#msg-info')?.hidden) await pintarInfo();
     inputEl()?.focus();
     await refrescarSidebar();
   };
 
   const abrirDM = async (usuarioId) => {
     seleccion = { tipo: 'dm', id: usuarioId };
+    try {
+      const destinoDm = [conversaciones.yo, conversaciones.bot, ...(conversaciones.usuarios || []), ...(conversaciones.directos || []).map((d) => ({ id: d.usuario_id, username: d.username }))]
+        .find((x) => x && Number(x.id) === Number(usuarioId));
+      const slugDm = destinoDm?.username || String(usuarioId);
+      window.history.replaceState({}, '', `/mensajes/${encodeURIComponent(slugDm)}`);
+    } catch { /* ruta opcional */ }
     filtroBusqueda = '';
     respuestaObjetivo = null;
+    modoSeleccion = false;
+    mensajesSeleccionados.clear();
+    resultadosBusquedaHilo = null;
     pintarRespuestaChip();
+    actualizarBarraSeleccion();
     pintarSidebar();
     const head = headEl();
     const hilo = await api(`/api/mensajes/hilos/${usuarioId}`).catch((err) => { toast(err.message, true); return null; });
@@ -527,25 +793,63 @@ export async function renderMensajesView() {
     mensajesActuales = hilo.mensajes;
     hayMas = Boolean(hilo.hay_mas);
     if (head) {
+      const esYo = Number(hilo.otro.id) === Number(yo.id || 0);
       const u = conversaciones.usuarios.find((x) => x.id === hilo.otro.id)
         || conversaciones.directos.find((x) => x.usuario_id === hilo.otro.id)
-        || (conversaciones.bot?.id === hilo.otro.id ? conversaciones.bot : null);
+        || (conversaciones.bot?.id === hilo.otro.id ? conversaciones.bot : null)
+        || (esYo ? conversaciones.yo : null);
       head.innerHTML = `
-        ${conPresencia({ id: hilo.otro.id, nombre: hilo.otro.nombre, estado_presencia: u?.estado_presencia, estado_texto: u?.estado_texto, ultima_conexion_en: u?.ultima_conexion_en })}
-        <span><span class="msg-hilo-head-nombre">${esc(hilo.otro.nombre)}</span><div class="msg-escribiendo" id="msg-escribiendo"></div></span>
+        ${conPresencia({ id: hilo.otro.id, nombre: hilo.otro.nombre, username: u?.username, estado_presencia: u?.estado_presencia, estado_texto: u?.estado_texto, ultima_conexion_en: u?.ultima_conexion_en })}
+        <span><span class="msg-hilo-head-nombre">${esc(esYo ? 'Notas para mí' : hilo.otro.nombre)}</span><div class="msg-escribiendo" id="msg-escribiendo"></div></span>
         <span class="msg-head-acciones">
+          ${prefsLocal.auto_leido === false ? renderActionBtn({ icon: 'confirm', title: 'Marcar como leído', attrs: { id: 'msg-marcar-leido' } }) : ''}
+          ${renderActionBtn({ icon: 'search', title: 'Buscar en esta conversación', attrs: { id: 'msg-buscar-hilo-btn' } })}
           ${renderActionBtn({ icon: 'info', title: 'Información de la conversación', attrs: { id: 'msg-info-toggle' } })}
-          ${hilo.otro.id === conversaciones.bot?.id ? '' : `${renderActionBtn({ icon: 'phone', title: 'Llamada de voz', attrs: { id: 'msg-llamar-voz' } })}
+          ${(hilo.otro.id === conversaciones.bot?.id || esYo) ? '' : `${renderActionBtn({ icon: 'phone', title: 'Llamada de voz', attrs: { id: 'msg-llamar-voz' } })}
           ${renderActionBtn({ icon: 'video', title: 'Videollamada', attrs: { id: 'msg-llamar-video' } })}`}
         </span>`;
+      head.querySelector('#msg-marcar-leido')?.addEventListener('click', async () => {
+        await api('/api/mensajes/marcar-leido', { method: 'POST', body: { tipo: 'dm', id: hilo.otro.id } }).catch((err) => toast(err.message, true));
+        head.querySelector('#msg-marcar-leido')?.remove();
+        toast('Marcado como leído');
+        await refrescarSidebar();
+      });
       head.querySelector('#msg-llamar-voz')?.addEventListener('click', () => iniciarLlamada(hilo.otro.id, false));
       head.querySelector('#msg-llamar-video')?.addEventListener('click', () => iniciarLlamada(hilo.otro.id, true));
     }
     mostrarVista('hilo');
     await cargarFijados();
     pintarHilo(mensajesActuales);
+    if (!root.querySelector('#msg-info')?.hidden) await pintarInfo();
     inputEl()?.focus();
     await refrescarSidebar();
+  };
+
+  const mostrarMiInfo = () => {
+    const datos = conversaciones.yo || {};
+    const nombre = yo.nombre || datos.nombre || 'Usuario';
+    const username = yo.username || datos.username || '';
+    const filaInfo = (clave, valor) => (valor ? `<div class="msg-info-fila"><span class="msg-info-clave">${esc(clave)}</span><span>${esc(valor)}</span></div>` : '');
+    createModal({
+      title: 'Mi información',
+      size: 'sm',
+      bodyHtml: `<div class="msg-info-mi">
+        <div class="msg-info-titulo">${avatarHtml({ id: yo.id || datos.id, nombre, username }, { clase: 'avatar-lg' })}<span>${esc(nombre)}</span></div>
+        ${filaInfo('Usuario', username ? `@${username}` : '')}
+        ${filaInfo('Correo', yo.email || datos.email || 'Sin correo')}
+        ${filaInfo('Empresa', yo.empresa_nombre || '')}
+        ${filaInfo('CUIT', yo.empresa_cuit || '')}
+        ${filaInfo('Grupo', yo.grupo_nombre || '')}
+        ${filaInfo('Rol', yo.es_admin ? 'Administrador' : 'Usuario')}
+        ${filaInfo('Estado', `${estadoVisual(datos).etiqueta}${datos.estado_texto ? ` · ${datos.estado_texto}` : ''}`)}
+        ${filaInfo('Última conexión', haceCuanto(datos.ultima_conexion_en))}
+      </div>`,
+      footerHtml: `<button type="button" class="btn" data-mi-cerrar>Cerrar</button><button type="button" class="btn btn-primary" data-mi-prefs>Preferencias</button>`,
+      onMount: (el, cleanup) => {
+        el.querySelector('[data-mi-cerrar]')?.addEventListener('click', cleanup);
+        el.querySelector('[data-mi-prefs]')?.addEventListener('click', () => { cleanup(); mostrarVista('preferencias'); });
+      },
+    });
   };
 
   const pintarInfo = async () => {
@@ -559,29 +863,448 @@ export async function renderMensajesView() {
       panel.innerHTML = `
         <div class="msg-info-titulo"><span class="msg-canal-icon" aria-hidden="true">#</span><span>${esc(datos.canal.nombre)}</span></div>
         ${datos.canal.descripcion ? `<div class="msg-info-fila"><span class="msg-info-clave">Descripción</span><span>${esc(datos.canal.descripcion)}</span></div>` : ''}
+        <div class="msg-info-fila"><span class="msg-info-clave">Enlace directo</span><span>/mensajes/canal/${esc(seleccion.id)} <button type="button" class="btn btn-sm" data-copiar-enlace="/mensajes/canal/${esc(seleccion.id)}">Copiar</button></span></div>
         <div class="msg-info-fila"><span class="msg-info-clave">Creado por</span><span>${esc(creador?.nombre || 'Sistema')}</span></div>
+        <div class="msg-info-fila"><span class="msg-info-clave">Adjuntos</span><span data-info-adjuntos><span class="muted text-sm">Cargando…</span></span></div>
         <div class="msg-info-fila"><span class="msg-info-clave">Integrantes (${datos.miembros.length})</span>
-          ${datos.miembros.map((m) => `<span class="msg-miembro-row">${conPresencia(m)}<span><strong>${esc(m.nombre)}</strong><div class="muted text-sm">${esc(m.estado_texto || haceCuanto(m.ultima_conexion_en))}</div></span></span>`).join('')}
+          ${datos.miembros.map((m) => `<span class="msg-miembro-row">${conPresencia(m)}<span><strong>${esc(m.nombre)}</strong><div class="muted text-sm">${esc(subtituloEstado(m))}</div></span></span>`).join('')}
+        </div>
+        <div class="msg-info-fila"><span class="msg-info-clave">Canal</span>
+          <span class="msg-info-acciones">
+            ${Number(datos.canal.creado_por) === Number(yo.id || 0) ? '<button type="button" class="btn btn-sm" data-canal-editar>Editar</button><button type="button" class="btn btn-sm" data-canal-transferir>Transferir</button>' : ''}
+            <button type="button" class="btn btn-sm btn-danger" data-canal-salir>Salir del canal</button>
+          </span>
         </div>`;
+      panel.querySelector('[data-canal-editar]')?.addEventListener('click', async () => {
+        const vals = await showFormModal({
+          title: 'Editar canal',
+          submitLabel: 'Guardar',
+          fields: [
+            { name: 'nombre', label: 'Nombre *', value: datos.canal.nombre, required: true },
+            { name: 'descripcion', label: 'Descripción', value: datos.canal.descripcion || '' },
+          ],
+        }).catch(() => null);
+        if (!vals?.nombre?.trim()) return;
+        try {
+          await api(`/api/mensajes/canales/${seleccion.id}`, { method: 'PUT', body: { nombre: vals.nombre.trim(), descripcion: vals.descripcion || '' } });
+          toast('Canal actualizado');
+          await abrirCanal(seleccion.id);
+          if (!panel.hidden) await pintarInfo();
+        } catch (err) { toast(err.message, true); }
+      });
+      panel.querySelector('[data-canal-transferir]')?.addEventListener('click', async () => {
+        const otros = datos.miembros.filter((m) => Number(m.usuario_id) !== Number(yo.id || 0));
+        if (!otros.length) { toast('No hay otros integrantes para transferir el canal.', true); return; }
+        const vals = await showFormModal({
+          title: 'Transferir propiedad',
+          submitLabel: 'Transferir',
+          fields: [{ name: 'usuario_id', label: 'Nuevo responsable', type: 'select', required: true, options: otros.map((m) => ({ value: String(m.usuario_id), label: m.nombre })) }],
+        }).catch(() => null);
+        if (!vals?.usuario_id) return;
+        try {
+          await api(`/api/mensajes/canales/${seleccion.id}/transferir`, { method: 'POST', body: { usuario_id: Number(vals.usuario_id) } });
+          toast('Propiedad transferida');
+          await pintarInfo();
+        } catch (err) { toast(err.message, true); }
+      });
+      panel.querySelector('[data-canal-salir]')?.addEventListener('click', async () => {
+        if (!(await showConfirmModal('¿Salir de este canal? Vas a dejar de recibir sus mensajes.').catch(() => false))) return;
+        try {
+          await api(`/api/mensajes/canales/${seleccion.id}/salir`, { method: 'POST', body: {} });
+          toast('Saliste del canal');
+          panel.hidden = true;
+          layout.classList.remove('has-info');
+          await refrescarSidebar();
+          if (conversaciones.canales.length) await abrirCanal(conversaciones.canales[0].id);
+          else abrirDM(conversaciones.yo?.id || conversaciones.bot?.id);
+        } catch (err) { toast(err.message, true); }
+      });
     } else {
+      const esInfoBot = Number(seleccion.id) === Number(conversaciones.bot?.id || 0);
+      const esInfoYo = Number(seleccion.id) === Number(yo.id || 0);
       const u = conversaciones.usuarios.find((x) => x.id === seleccion.id)
-        || conversaciones.directos.find((x) => x.usuario_id === seleccion.id);
-      const nombre = u?.nombre || root.querySelector('#msg-hilo-head .msg-hilo-head-nombre')?.textContent || 'Usuario';
+        || conversaciones.directos.find((x) => x.usuario_id === seleccion.id)
+        || (esInfoBot ? conversaciones.bot : null)
+        || (esInfoYo ? conversaciones.yo : null);
+      const nombre = esInfoBot ? 'Vagnora Bot' : esInfoYo ? 'Notas para mí' : (u?.nombre || root.querySelector('#msg-hilo-head .msg-hilo-head-nombre')?.textContent || 'Usuario');
       panel.innerHTML = `
-        <div class="msg-info-titulo">${avatarHtml({ id: seleccion.id, nombre }, { clase: 'avatar-lg' })}<span>${esc(nombre)}</span></div>
+        <div class="msg-info-titulo">${avatarHtml({ id: seleccion.id, nombre, username: u?.username || (esInfoBot ? 'vagnora.bot' : undefined) }, { clase: 'avatar-lg' })}<span>${esc(nombre)}</span></div>
         ${u?.username ? `<div class="msg-info-fila"><span class="msg-info-clave">Usuario</span><span>@${esc(u.username)}</span></div>` : ''}
         ${u?.email ? `<div class="msg-info-fila"><span class="msg-info-clave">Email</span><span>${esc(u.email)}</span></div>` : ''}
-        <div class="msg-info-fila"><span class="msg-info-clave">Estado</span><span>${esc(u?.estado_texto || u?.estado_presencia || 'disponible')}</span></div>
+        <div class="msg-info-fila"><span class="msg-info-clave">Estado</span><span>${esc(u?.estado_texto || estadoVisual(u).etiqueta)}${u?.estado_texto ? ` · ${esc(estadoVisual(u).etiqueta)}` : ''}</span></div>
         <div class="msg-info-fila"><span class="msg-info-clave">Última conexión</span><span>${esc(haceCuanto(u?.ultima_conexion_en))}</span></div>
-        <div class="msg-info-fila"><span class="msg-info-clave">Llamar</span>
+        <div class="msg-info-fila"><span class="msg-info-clave">Enlace directo</span><span>/mensajes/${esc(u?.username || seleccion.id)} <button type="button" class="btn btn-sm" data-copiar-enlace="/mensajes/${esc(u?.username || seleccion.id)}">Copiar</button></span></div>
+        <div class="msg-info-fila"><span class="msg-info-clave">Adjuntos</span><span data-info-adjuntos><span class="muted text-sm">Cargando…</span></span></div>
+        ${(esInfoBot || esInfoYo) ? '' : `<div class="msg-info-fila"><span class="msg-info-clave">Llamar</span>
           <span class="msg-composer-btns">
             ${renderActionBtn({ icon: 'phone', title: 'Llamada de voz', attrs: { id: 'msg-info-voz' } })}
             ${renderActionBtn({ icon: 'video', title: 'Videollamada', attrs: { id: 'msg-info-video' } })}
           </span>
-        </div>`;
+        </div>`}`;
       panel.querySelector('#msg-info-voz')?.addEventListener('click', () => iniciarLlamada(seleccion.id, false));
       panel.querySelector('#msg-info-video')?.addEventListener('click', () => iniciarLlamada(seleccion.id, true));
     }
+    panel.querySelector('[data-copiar-enlace]')?.addEventListener('click', async (e) => {
+      const rutaCopia = e.currentTarget.dataset.copiarEnlace;
+      try {
+        await navigator.clipboard.writeText(`${window.location.origin}${rutaCopia}`);
+        toast('Enlace copiado');
+      } catch { toast(rutaCopia, true); }
+    });
+    const contAdjuntos = panel.querySelector('[data-info-adjuntos]');
+    if (contAdjuntos && seleccion) void cargarAdjuntosInfo(seleccion.tipo, seleccion.id, contAdjuntos);
+  };
+
+  let contextoAudioAviso = null;
+  const sonarAviso = () => {
+    try {
+      contextoAudioAviso ||= new (window.AudioContext || window.webkitAudioContext)();
+      void contextoAudioAviso.resume?.();
+      const osc = contextoAudioAviso.createOscillator();
+      const gan = contextoAudioAviso.createGain();
+      osc.frequency.value = 880;
+      gan.gain.setValueAtTime(0.07, contextoAudioAviso.currentTime);
+      gan.gain.exponentialRampToValueAtTime(0.001, contextoAudioAviso.currentTime + 0.18);
+      osc.connect(gan).connect(contextoAudioAviso.destination);
+      osc.start();
+      osc.stop(contextoAudioAviso.currentTime + 0.2);
+    } catch { /* el sonido es un extra */ }
+  };
+  const avisarNuevoMensaje = (datos) => {
+    if (!prefsLocal.notif_escritorio) return;
+    if (Number(datos.remitente_usuario_id || 0) === Number(yo.id || 0)) return;
+    const esMiContexto = seleccion && (
+      (seleccion.tipo === 'canal' && Number(datos.canal_id || 0) === Number(seleccion.id))
+      || (seleccion.tipo === 'dm' && !datos.canal_id && Number(datos.remitente_usuario_id) === Number(seleccion.id))
+    );
+    if (esMiContexto && document.visibilityState === 'visible') return;
+    if ('Notification' in window && Notification.permission === 'granted') {
+      try { new Notification('Nuevo mensaje en Conversaciones', { body: 'Tenés un mensaje nuevo. Abrí Conversaciones para verlo.' }); } catch { /* sin permiso */ }
+    }
+    sonarAviso();
+  };
+
+  const cargarAdjuntosInfo = async (tipo, id, cont) => {
+    const datos = await api(`/api/mensajes/adjuntos-hilo?tipo=${encodeURIComponent(tipo)}&id=${encodeURIComponent(id)}`).catch(() => null);
+    if (!cont?.isConnected) return;
+    if (!datos?.adjuntos?.length) { cont.innerHTML = '<span class="muted text-sm">Sin adjuntos todavía.</span>'; return; }
+    const esImagenAdj = (a) => /\.(png|jpe?g|webp|gif)$/i.test(a.adjunto_url || '');
+    const esAudioAdj = (a) => /\.(webm|ogg|mp3|wav|m4a)$/i.test(a.adjunto_url || '');
+    galeriaInfoActual = datos.adjuntos.filter((a) => esImagenAdj(a) || /\.(mp4|webm|mov)$/i.test(a.adjunto_url || '')).map((a) => ({ url: a.adjunto_url, nombre: a.adjunto_nombre || 'Adjunto', autor: a.remitente_nombre || '', creado_en: a.creado_en || '' }));
+    const imagenes = datos.adjuntos.filter(esImagenAdj);
+    const resto = datos.adjuntos.filter((a) => !esImagenAdj(a));
+    cont.innerHTML = `
+      ${imagenes.length ? `<span class="msg-galeria">${imagenes.map((a, gi) => `<button type="button" class="msg-adjunto-abrir" data-galeria-idx="${gi}" title="${esc(a.adjunto_nombre)}" aria-label="Ver ${esc(a.adjunto_nombre)}"><img loading="lazy" src="${esc(adjuntoSrc(a.adjunto_url))}" alt="${esc(a.adjunto_nombre)}"></button>`).join('')}</span>` : ''}
+      ${resto.map((a) => esAudioAdj(a)
+        ? reproductorAudioHtml(adjuntoSrc(a.adjunto_url), a.adjunto_nombre)
+        : `<span class="msg-adjunto-doc">${ICONS.attach}<span class="msg-adjunto-doc-txto"><a href="${esc(adjuntoSrc(a.adjunto_url))}" target="_blank" rel="noopener">${esc(a.adjunto_nombre)}</a><small>${esc(fmtDateTimeAr(a.creado_en))} · ${esc(a.remitente_nombre || '')}</small></span></span>`).join('')}`;
+    montarReproductoresAudio(cont);
+    cont.querySelectorAll('[data-galeria-idx]').forEach((btn) => {
+      btn.addEventListener('click', () => abrirVisor(galeriaInfoActual, Number(btn.dataset.galeriaIdx)));
+    });
+  };
+
+  const cargarPapelera = async () => {
+    const lista = root.querySelector('#msg-papelera-lista');
+    if (!lista) return;
+    const datos = await api('/api/mensajes/papelera').catch(() => null);
+    const contador = root.querySelector('#msg-papelera-count');
+    if (contador) { contador.hidden = !datos?.total; contador.textContent = datos?.total || 0; }
+    if (!datos?.papelera?.length) { lista.innerHTML = '<p class="muted">No tenés mensajes eliminados.</p>'; return; }
+    lista.innerHTML = datos.papelera.map((p) => `
+      <div class="msg-bandeja-item msg-papelera-item">
+        <span class="msg-item-texts">
+          <span class="msg-item-name">${esc(p.contexto?.nombre || 'Conversación')}</span>
+          <span class="msg-item-preview">${esc((p.cuerpo || p.adjunto_nombre || 'Adjunto').slice(0, 140))} · eliminado el ${esc(fmtDateTimeAr(p.borrado_en))}</span>
+        </span>
+        <button type="button" class="btn btn-sm" data-papelera-ir='${esc(JSON.stringify(p.contexto || {}))}'>Ir</button>
+        <button type="button" class="btn btn-sm btn-primary" data-restaurar="${p.id}">Restaurar</button>
+      </div>`).join('');
+    lista.querySelectorAll('[data-restaurar]').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        await api(`/api/mensajes/${btn.dataset.restaurar}/restaurar`, { method: 'POST', body: {} }).catch((err) => toast(err.message, true));
+        toast('Mensaje restaurado');
+        await cargarPapelera();
+        await cargarHiloActual().catch(() => null);
+      });
+    });
+    lista.querySelectorAll('[data-papelera-ir]').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        let ctx = null;
+        try { ctx = JSON.parse(btn.dataset.papeleraIr); } catch { ctx = null; }
+        if (ctx?.tipo === 'canal') await abrirCanal(ctx.id);
+        else if (ctx?.tipo === 'dm') await abrirDM(ctx.id);
+        else if (ctx?.tipo === 'entidad') {
+          const rutasPap = { venta: '/ventas/', compra: '/compras/', caso: '/casos/', proyecto: '/proyectos/', contacto: '/contactos/' };
+          const base = rutasPap[ctx.entidad_tipo];
+          if (base) navigate(`${base}${ctx.entidad_id}`);
+        }
+      });
+    });
+  };
+
+  const clavePlantillas = () => `vagnora_plantillas_${yo.id || 'anon'}`;
+  const leerPlantillas = () => {
+    try {
+      const listas = JSON.parse(localStorage.getItem(clavePlantillas()) || '[]');
+      return Array.isArray(listas) ? listas.filter((p) => p && p.texto) : [];
+    } catch { return []; }
+  };
+  const pintarPlantillas = () => {
+    const lista = root.querySelector('#msg-plantillas-lista');
+    if (!lista) return;
+    const plantillas = leerPlantillas();
+    lista.innerHTML = plantillas.length
+      ? plantillas.map((p, i) => `<span class="msg-plantilla-row"><button type="button" class="msg-plantilla-txto" data-plantilla-idx="${i}"><strong>${esc(p.titulo)}</strong><small>${esc(String(p.texto).slice(0, 80))}</small></button><button type="button" class="btn btn-sm" data-plantilla-borrar="${i}" title="Borrar plantilla" aria-label="Borrar plantilla">×</button></span>`).join('')
+      : '<p class="muted text-sm">Todavía no hay respuestas rápidas.</p>';
+    lista.querySelectorAll('[data-plantilla-idx]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const pl = leerPlantillas()[Number(btn.dataset.plantillaIdx)];
+        const el = inputEl();
+        if (!el || !pl) return;
+        el.value = el.value.trim() ? `${el.value.replace(/\s+$/, '')}\n${pl.texto}` : pl.texto;
+        el.focus();
+        el.dispatchEvent(new Event('input', { bubbles: true }));
+      });
+    });
+    lista.querySelectorAll('[data-plantilla-borrar]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const actuales = leerPlantillas();
+        actuales.splice(Number(btn.dataset.plantillaBorrar), 1);
+        try { localStorage.setItem(clavePlantillas(), JSON.stringify(actuales)); } catch { /* sin almacenamiento */ }
+        pintarPlantillas();
+      });
+    });
+  };
+
+  const valorInputFecha = (d) => {
+    const pad = (n) => String(n).padStart(2, '0');
+    return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+  };
+  const pintarListaProgramados = (contenedor, filas) => {
+    if (!contenedor) return;
+    contenedor.innerHTML = filas.length
+      ? `${contenedor.id === 'msg-programados-lista' ? '<div class="msg-composer-pop-titulo">Programados</div>' : ''}${filas.map((p) => `<span class="msg-plantilla-row"><span class="msg-plantilla-txto"><strong>${esc(p.contexto?.nombre || '')}</strong><small>${esc(fmtDateTimeAr(p.programado_en))} · ${esc((p.cuerpo || p.adjunto_nombre || 'Adjunto').slice(0, 50))}</small></span><button type="button" class="btn btn-sm" data-programado-cancelar="${p.id}" title="Cancelar programación" aria-label="Cancelar programación">×</button></span>`).join('')}`
+      : '<p class="muted text-sm">No tenés mensajes programados.</p>';
+    contenedor.querySelectorAll('[data-programado-cancelar]').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        await api(`/api/mensajes/programados/${btn.dataset.programadoCancelar}`, { method: 'DELETE' }).catch((err) => toast(err.message, true));
+        toast('Programación cancelada');
+        await cargarProgramados();
+      });
+    });
+  };
+  const cargarProgramados = async () => {
+    const datos = await api('/api/mensajes/programados').catch(() => null);
+    const filas = datos?.programados || [];
+    const contador = root.querySelector('#msg-programados-count');
+    if (contador) { contador.hidden = !filas.length; contador.textContent = filas.length; }
+    pintarListaProgramados(root.querySelector('#msg-programados-lista'), filas);
+    pintarListaProgramados(root.querySelector('#msg-programados-lista-tab'), filas);
+  };
+  const programarDesdeComposer = async () => {
+    const inp = inputEl();
+    const cuerpo = (inp?.value || '').trim();
+    if (!cuerpo && !adjuntoPendiente) { toast('Escribí un texto o adjuntá un archivo para programar.', true); return; }
+    if (!seleccion) { toast('Abrí una conversación para programar el mensaje.', true); return; }
+    const cuandoTxt = root.querySelector('#msg-programar-cuando')?.value || '';
+    const cuando = new Date(cuandoTxt);
+    if (Number.isNaN(cuando.getTime()) || cuando.getTime() <= Date.now()) { toast('Elegí una fecha y hora futuras.', true); return; }
+    const payload = {
+      cuerpo,
+      adjunto_url: adjuntoPendiente?.url || '',
+      adjunto_nombre: adjuntoPendiente?.nombre || '',
+      programado_en: cuando.toISOString(),
+    };
+    if (seleccion.tipo === 'canal') payload.canal_id = seleccion.id;
+    else payload.destinatario_usuario_id = seleccion.id;
+    try {
+      await api('/api/mensajes/programados', { method: 'POST', body: payload });
+    } catch (err) { toast(err.message, true); return; }
+    if (inp) inp.value = '';
+    limpiarAdjunto();
+    respuestaObjetivo = null;
+    pintarRespuestaChip();
+    const pop = root.querySelector('#msg-opciones-pop');
+    if (pop) pop.hidden = true;
+    toast(`Mensaje programado para el ${fmtDateTimeAr(cuando.toISOString())}`);
+    await cargarProgramados();
+  };
+
+  const normalizarFechaBusqueda = (valor) => {
+    const texto = String(valor || '').trim();
+    if (/^\d{4}-\d{2}-\d{2}$/.test(texto)) return texto;
+    const match = texto.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/);
+    if (match) return `${match[3]}-${String(match[2]).padStart(2, '0')}-${String(match[1]).padStart(2, '0')}`;
+    return texto;
+  };
+  const parsearBusquedaHilo = (textoCrudo) => {
+    const filtros = { q: '', desde: '', hasta: '', de: '', tipo_mensaje: '' };
+    const restos = [];
+    for (const tok of String(textoCrudo || '').split(/\s+/)) {
+      if (!tok) continue;
+      const match = tok.match(/^(desde|hasta|de|tipo):(.+)$/i);
+      if (!match) { restos.push(tok); continue; }
+      const clave = match[1].toLowerCase();
+      const valor = match[2].trim();
+      if (clave === 'desde') filtros.desde = normalizarFechaBusqueda(valor);
+      else if (clave === 'hasta') filtros.hasta = normalizarFechaBusqueda(valor);
+      else if (clave === 'de') filtros.de = valor;
+      else if (clave === 'tipo') filtros.tipo_mensaje = valor;
+    }
+    filtros.q = restos.join(' ');
+    return filtros;
+  };
+  const ejecutarBusquedaHilo = async () => {
+    const inp = root.querySelector('#msg-buscar-hilo-input');
+    const contador = root.querySelector('#msg-buscar-hilo-count');
+    if (!inp || !seleccion) return;
+    const textoCrudo = inp.value.trim();
+    const filtros = parsearBusquedaHilo(textoCrudo);
+    if (!textoCrudo || (!filtros.q && !filtros.desde && !filtros.hasta && !filtros.de && !filtros.tipo_mensaje)) {
+      resultadosBusquedaHilo = null;
+      if (contador) contador.textContent = '';
+      pintarHilo(mensajesActuales);
+      return;
+    }
+    const params = new URLSearchParams({ tipo: seleccion.tipo, id: String(seleccion.id) });
+    for (const [clave, valor] of Object.entries(filtros)) if (valor) params.set(clave, valor);
+    const datos = await api(`/api/mensajes/buscar-hilo?${params.toString()}`).catch((err) => { toast(err.message, true); return null; });
+    if (!datos || !root.querySelector('#msg-buscar-hilo-input')) return;
+    resultadosBusquedaHilo = datos.resultados;
+    pintarHilo(mensajesActuales);
+    const hilo = hiloEl();
+    if (hilo) hilo.scrollTop = 0;
+    if (contador) contador.textContent = datos.total === 1 ? '1 coincidencia' : `${datos.total} coincidencias`;
+  };
+  const limpiarBusquedaHilo = () => {
+    const inp = root.querySelector('#msg-buscar-hilo-input');
+    if (inp) inp.value = '';
+    resultadosBusquedaHilo = null;
+    const contador = root.querySelector('#msg-buscar-hilo-count');
+    if (contador) contador.textContent = '';
+    pintarHilo(mensajesActuales);
+  };
+
+  const FONDOS_CHAT = ['ninguno', 'trama', 'rayas', 'cuadros'];
+  const fondoChatActual = () => {
+    try {
+      const guardado = localStorage.getItem(`vagnora_fondo_chat_${yo.id || 'anon'}`);
+      return FONDOS_CHAT.includes(guardado) ? guardado : 'trama';
+    } catch { return 'trama'; }
+  };
+  const aplicarFondoChat = (nombre) => {
+    const fondo = nombre && FONDOS_CHAT.includes(nombre) ? nombre : fondoChatActual();
+    const hilo = hiloEl();
+    if (hilo) hilo.dataset.fondo = fondo;
+    root.querySelectorAll('[data-fondo]').forEach((b) => b.classList.toggle('activa', b.dataset.fondo === fondo));
+  };
+
+  const comprimirImagen = async (blob) => {
+    try {
+      if (!('createImageBitmap' in window)) return blob;
+      const bmp = await createImageBitmap(blob);
+      const escala = Math.min(1, 512 / Math.max(bmp.width, bmp.height));
+      if (escala >= 1 && blob.type === 'image/png' && blob.size <= 200 * 1024) { bmp.close?.(); return blob; }
+      const ancho = Math.max(1, Math.round(bmp.width * escala));
+      const alto = Math.max(1, Math.round(bmp.height * escala));
+      const canvas = document.createElement('canvas');
+      canvas.width = ancho;
+      canvas.height = alto;
+      canvas.getContext('2d').drawImage(bmp, 0, 0, ancho, alto);
+      bmp.close?.();
+      const salida = await new Promise((res) => canvas.toBlob(res, 'image/png'));
+      return salida?.size ? salida : blob;
+    } catch { return blob; }
+  };
+  const subirImagenComprimida = async (blob, nombre) => {
+    const comprimida = await comprimirImagen(blob);
+    const file = comprimida instanceof File ? comprimida : new File([comprimida], String(nombre || 'sticker').replace(/\.[^.]+$/, '.png'), { type: 'image/png' });
+    const dataUrl = await new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(reader.result);
+      reader.onerror = reject;
+      reader.readAsDataURL(file);
+    });
+    return api('/api/uploads/imagen', { method: 'POST', body: { dataUrl } });
+  };
+
+  let misStickers = [];
+  const enviarSticker = async (sticker) => {
+    if (!seleccion) { toast('Abrí una conversación para enviar el sticker.', true); return; }
+    const payload = { cuerpo: '', adjunto_url: sticker.url, adjunto_nombre: sticker.nombre || 'Sticker', asunto: 'Sticker' };
+    try {
+      if (seleccion.tipo === 'canal') await api(`/api/mensajes/canales/${seleccion.id}/mensajes`, { method: 'POST', body: payload });
+      else await api('/api/mensajes', { method: 'POST', body: { ...payload, destinatario_usuario_id: seleccion.id } });
+    } catch (err) { toast(err.message, true); return; }
+    root.querySelector('#msg-emojis')?.classList.remove('is-open');
+    await cargarHiloActual();
+  };
+  const pintarStickers = () => {
+    const cont = root.querySelector('#msg-stickers-lista');
+    if (!cont) return;
+    cont.innerHTML = misStickers.length
+      ? misStickers.map((s) => `<span class="msg-sticker-item"><button type="button" class="msg-sticker-usar" data-sticker-usar="${s.id}" title="${esc(s.nombre)}" aria-label="Enviar sticker ${esc(s.nombre)}"><img loading="lazy" src="${esc(adjuntoSrc(s.url))}" alt="${esc(s.nombre)}"></button><button type="button" class="msg-sticker-borrar" data-sticker-borrar="${s.id}" title="Borrar sticker" aria-label="Borrar sticker">×</button></span>`).join('')
+      : '<p class="muted text-sm">Todavía no guardaste stickers.</p>';
+    cont.querySelectorAll('[data-sticker-usar]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const st = misStickers.find((x) => Number(x.id) === Number(btn.dataset.stickerUsar));
+        if (st) void enviarSticker(st);
+      });
+    });
+    cont.querySelectorAll('[data-sticker-borrar]').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        await api(`/api/mensajes/stickers/${btn.dataset.stickerBorrar}`, { method: 'DELETE' }).catch((err) => toast(err.message, true));
+        await cargarStickers();
+      });
+    });
+  };
+  const cargarStickers = async () => {
+    const datos = await api('/api/mensajes/stickers').catch(() => null);
+    misStickers = datos?.stickers || [];
+    pintarStickers();
+  };
+
+  let topicosCatalogo = [];
+  let suscripcionesTopicos = [];
+  const pintarTopicos = () => {
+    const lista = root.querySelector('#msg-topicos-lista');
+    if (!lista) return;
+    const opcionesCanal = (sel) => `<option value="" ${!sel ? 'selected' : ''}>Para mí (directo)</option>${(conversaciones.canales || []).map((c) => `<option value="${c.id}" ${Number(sel) === Number(c.id) ? 'selected' : ''}>#${esc(c.nombre)}</option>`).join('')}`;
+    lista.innerHTML = topicosCatalogo.length
+      ? topicosCatalogo.map((t) => {
+        const subs = suscripcionesTopicos.filter((s) => s.topico === t.id);
+        return `<div class="msg-topico-row">
+          <span class="msg-topico-txto"><strong>${esc(t.descripcion)}</strong><small>${esc(t.id)} · ${esc(t.modulo)}</small></span>
+          <select data-topico-destino="${esc(t.id)}" aria-label="Destino de ${esc(t.id)}">${opcionesCanal(subs[0]?.canal_id || '')}</select>
+          <button type="button" class="btn btn-sm ${subs.length ? '' : 'btn-primary'}" data-topico-toggle="${esc(t.id)}">${subs.length ? 'Quitar' : 'Suscribir'}</button>
+          ${subs.length > 1 ? `<small class="muted">+${subs.length - 1} destino(s) más</small>` : ''}
+        </div>`;
+      }).join('')
+      : '<p class="muted text-sm">Sin tópicos disponibles.</p>';
+    lista.querySelectorAll('[data-topico-toggle]').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        const topico = btn.dataset.topicoToggle;
+        const sel = [...lista.querySelectorAll('[data-topico-destino]')].find((x) => x.dataset.topicoDestino === topico);
+        const canalId = sel?.value ? Number(sel.value) : null;
+        const existente = suscripcionesTopicos.find((s) => s.topico === topico && (s.canal_id || null) === canalId);
+        try {
+          if (existente) await api(`/api/mensajes/topicos/${existente.id}`, { method: 'DELETE' });
+          else await api('/api/mensajes/topicos', { method: 'POST', body: { topico, canal_id: canalId } });
+        } catch (err) { toast(err.message, true); return; }
+        toast(existente ? 'Suscripción quitada' : 'Suscripción guardada');
+        await cargarTopicos();
+      });
+    });
+  };
+  const cargarTopicos = async () => {
+    const filaAdmin = root.querySelector('#msg-topicos-admin');
+    if (filaAdmin && typeof window.__hasPerm === 'function' && (window.__hasPerm('sistema.config') || window.__hasPerm('sistema.mail'))) filaAdmin.hidden = false;
+    const datos = await api('/api/mensajes/topicos').catch(() => null);
+    if (!datos) return;
+    topicosCatalogo = datos.topicos || [];
+    suscripcionesTopicos = datos.suscripciones || [];
+    pintarTopicos();
   };
 
   const alternarInfo = async () => {
@@ -606,7 +1329,7 @@ export async function renderMensajesView() {
           ${datos.miembros.map((m) => `
             <div class="msg-miembro-row">
               ${conPresencia(m)}
-              <span><strong>${esc(m.nombre)}</strong>${m.es_creador ? ' <span class="muted text-sm">(creador)</span>' : ''}<div class="muted text-sm">${esc(m.estado_texto || haceCuanto(m.ultima_conexion_en))}</div></span>
+              <span><strong>${esc(m.nombre)}</strong>${m.es_creador ? ' <span class="muted text-sm">(creador)</span>' : ''}<div class="muted text-sm">${esc(subtituloEstado(m))}</div></span>
               <button type="button" class="btn btn-sm msg-miembro-quitar" data-quitar-miembro="${m.usuario_id}">Quitar</button>
             </div>`).join('')}
         </div>
@@ -773,10 +1496,65 @@ export async function renderMensajesView() {
   const pintarAdjunto = () => {
     const chip = root.querySelector('#msg-adjunto-chip');
     if (!chip) return;
-    chip.innerHTML = adjuntoPendiente
-      ? `<span>Adjunto: <strong>${esc(adjuntoPendiente.nombre)}</strong></span>${renderActionBtn({ icon: 'close', title: 'Quitar adjunto', attrs: { id: 'msg-quitar-adjunto' } })}`
-      : '';
+    if (!adjuntoPendiente) { chip.innerHTML = ''; return; }
+    const esAudioAdj = adjuntoPendiente.tipo === 'audio';
+    const esImagenAdj = adjuntoPendiente.tipo === 'imagen';
+    const iconoAdj = /\.pdf$/i.test(adjuntoPendiente.nombre || '') ? ICONS.pdf : ICONS.attach;
+    const previewAdj = esAudioAdj
+      ? reproductorAudioHtml(adjuntoPendiente.previewUrl || adjuntoSrc(adjuntoPendiente.url), 'la grabación')
+      : adjuntoPendiente.tipo === 'video'
+        ? `<video class="msg-adjunto-thumb-video" controls preload="metadata" src="${esc(adjuntoPendiente.previewUrl || adjuntoSrc(adjuntoPendiente.url))}"></video>`
+      : esImagenAdj
+        ? `<img class="msg-adjunto-thumb" src="${esc(adjuntoPendiente.previewUrl || adjuntoSrc(adjuntoPendiente.url))}" alt="Vista previa de ${esc(adjuntoPendiente.nombre)}">`
+        : `<span class="msg-adjunto-doc">${iconoAdj}<span class="msg-adjunto-doc-txto"><strong>${esc(adjuntoPendiente.nombre)}</strong>${adjuntoPendiente.peso ? `<small>${esc(adjuntoPendiente.peso)}</small>` : ''}</span></span>`;
+    const etiquetaAdj = esAudioAdj
+      ? `<span>Audio: <strong>${esc(adjuntoPendiente.nombre)}</strong></span>`
+      : adjuntoPendiente.peso && esImagenAdj
+        ? `<span><strong>${esc(adjuntoPendiente.nombre)}</strong> · ${esc(adjuntoPendiente.peso)}</span>`
+        : '';
+    chip.innerHTML = `${previewAdj}${etiquetaAdj}${renderActionBtn({ icon: 'close', title: 'Quitar adjunto', attrs: { id: 'msg-quitar-adjunto' } })}`;
     chip.querySelector('#msg-quitar-adjunto')?.addEventListener('click', limpiarAdjunto);
+    montarReproductoresAudio(chip);
+  };
+
+  let timerPreviewLink = null;
+  let urlPreviewLinkIgnorada = '';
+  const limpiarPreviewLinkComposer = () => {
+    const caja = root.querySelector('#msg-link-preview-chip');
+    if (caja) { caja.innerHTML = ''; caja.hidden = true; }
+  };
+  const actualizarPreviewLinkComposer = () => {
+    const caja = root.querySelector('#msg-link-preview-chip');
+    const el = inputEl();
+    if (!caja || !el) return;
+    if (!prefsLocal.preview_enlaces) { limpiarPreviewLinkComposer(); return; }
+    const url = urlDeMensaje({ cuerpo: el.value });
+    if (!url || url === urlPreviewLinkIgnorada) { limpiarPreviewLinkComposer(); return; }
+    clearTimeout(timerPreviewLink);
+    timerPreviewLink = setTimeout(() => {
+      const cargarPreviewComposer = async () => {
+      if (urlDeMensaje({ cuerpo: inputEl()?.value || '' }) !== url) return;
+      let preview = previewCache.get(url) || null;
+      if (!preview) {
+        caja.hidden = false;
+        caja.innerHTML = previewCargandoHtml();
+        preview = await api(`/api/mensajes/preview-link?url=${encodeURIComponent(url)}`).catch(() => null);
+        if (preview) previewCache.set(url, preview);
+      }
+      if (!preview) { limpiarPreviewLinkComposer(); return; }
+      if (urlDeMensaje({ cuerpo: inputEl()?.value || '' }) !== url || url === urlPreviewLinkIgnorada) return;
+      caja.hidden = false;
+      caja.innerHTML = `${tarjetaPreviewHtml(preview)}${renderActionBtn({ icon: 'close', title: 'Quitar vista previa del enlace', attrs: { id: 'msg-quitar-preview-link' } })}`;
+      const imgComposer = caja.querySelector('.msg-link-img');
+      if (imgComposer) imgComposer.addEventListener('error', () => imgComposer.remove());
+      caja.querySelector('#msg-quitar-preview-link')?.addEventListener('click', () => {
+        urlPreviewLinkIgnorada = url;
+        limpiarPreviewLinkComposer();
+      });
+      };
+      if (window.requestIdleCallback && !previewCache.get(url)) window.requestIdleCallback(() => { void cargarPreviewComposer(); }, { timeout: 1500 });
+      else void cargarPreviewComposer();
+    }, 600);
   };
 
   const pintarRespuestaChip = () => {
@@ -791,23 +1569,52 @@ export async function renderMensajesView() {
     });
   };
 
-  const adjuntarArchivo = async (file) => {
+  const leerArchivoDataUrl = (file) => new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(reader.result);
+    reader.onerror = reject;
+    reader.readAsDataURL(file);
+  });
+  const enviarArchivoDirecto = async (file) => {
+    try {
+      const dataUrl = await leerArchivoDataUrl(file).catch(() => null);
+      if (!dataUrl) { toast(`No se pudo leer ${file.name}.`, true); return; }
+      let res;
+      let urlAdj;
+      if (String(file.type || '').startsWith('image/')) {
+        res = await api('/api/uploads/imagen', { method: 'POST', body: { dataUrl } });
+        urlAdj = res.url;
+      } else {
+        res = await api('/api/mensajes/adjuntos', { method: 'POST', body: { dataUrl, nombre: file.name } });
+        urlAdj = res.url;
+      }
+      const payload = { cuerpo: '', adjunto_url: urlAdj, adjunto_nombre: res.nombre || file.name };
+      if (seleccion?.tipo === 'canal') await api(`/api/mensajes/canales/${seleccion.id}/mensajes`, { method: 'POST', body: payload });
+      else if (seleccion) await api('/api/mensajes', { method: 'POST', body: { ...payload, destinatario_usuario_id: seleccion.id } });
+      await cargarHiloActual();
+    } catch (err) { toast(err.message, true); }
+  };
+
+  const adjuntarArchivo = async (file, opts = {}) => {
     if (!file) return;
-    const dataUrl = await new Promise((resolve, reject) => {
-      const reader = new FileReader();
-      reader.onload = () => resolve(reader.result);
-      reader.onerror = reject;
-      reader.readAsDataURL(file);
-    }).catch(() => null);
+    const dataUrl = await leerArchivoDataUrl(file).catch(() => null);
     if (!dataUrl) { toast('No se pudo leer el archivo.', true); return; }
     try {
       let res;
+      const esVideoFile = String(file.type || '').startsWith('video/') || /\.(mp4|mov)$/i.test(file.name || '');
+      const esAudio = !esVideoFile && (Boolean(opts.esAudio) || String(file.type || '').startsWith('audio/')
+        || /\.(webm|ogg|mp3|wav|m4a)$/i.test(file.name || ''));
+      const pesoTxt = !Number.isFinite(file.size) ? '' : file.size < 1024
+        ? `${file.size} B`
+        : file.size < 1024 * 1024
+          ? `${Math.round(file.size / 1024)} KB`
+          : `${(file.size / (1024 * 1024)).toFixed(1).replace('.', ',')} MB`;
       if (String(file.type || '').startsWith('image/')) {
         res = await api('/api/uploads/imagen', { method: 'POST', body: { dataUrl } });
-        adjuntoPendiente = { url: res.url, nombre: file.name };
+        adjuntoPendiente = { url: res.url, nombre: file.name, tipo: 'imagen', previewUrl: URL.createObjectURL(file), peso: pesoTxt };
       } else {
         res = await api('/api/mensajes/adjuntos', { method: 'POST', body: { dataUrl, nombre: file.name } });
-        adjuntoPendiente = { url: res.url, nombre: res.nombre || file.name };
+        adjuntoPendiente = { url: res.url, nombre: res.nombre || file.name, tipo: esAudio ? 'audio' : esVideoFile ? 'video' : 'archivo', previewUrl: opts.previewUrl || (esAudio || esVideoFile ? URL.createObjectURL(file) : ''), peso: pesoTxt };
       }
       pintarAdjunto();
     } catch (err) {
@@ -815,17 +1622,71 @@ export async function renderMensajesView() {
     }
   };
 
+  let grabacionVoz = null;
+  const limpiarGrabacionVoz = () => {
+    if (grabacionVoz?.timer) clearInterval(grabacionVoz.timer);
+    grabacionVoz?.stream?.getTracks?.().forEach((tr) => tr.stop());
+    grabacionVoz = null;
+    const barra = root.querySelector('#msg-grabando');
+    if (barra) barra.hidden = true;
+  };
+  const cancelarGrabacionVoz = () => {
+    const g = grabacionVoz;
+    limpiarGrabacionVoz();
+    try { g?.recorder?.stop(); } catch { /* ya detenido */ }
+  };
+  const finalizarGrabacionVoz = async () => {
+    const g = grabacionVoz;
+    if (!g) return;
+    const blob = await new Promise((resolve) => {
+      g.recorder.onstop = () => resolve(new Blob(g.chunks, { type: g.recorder.mimeType || 'audio/webm' }));
+      try { g.recorder.stop(); } catch { resolve(new Blob(g.chunks, { type: 'audio/webm' })); }
+    });
+    limpiarGrabacionVoz();
+    if (!blob.size) { toast('La grabación quedó vacía. Probá de nuevo.', true); return; }
+    const ext = blob.type.includes('ogg') ? 'ogg' : (blob.type.includes('mp4') ? 'm4a' : 'webm');
+    const file = new File([blob], `audio-${Date.now()}.${ext}`, { type: blob.type || 'audio/webm' });
+    await adjuntarArchivo(file, { esAudio: true, previewUrl: URL.createObjectURL(blob) });
+  };
+  const alternarGrabacionVoz = async () => {
+    if (grabacionVoz) { await finalizarGrabacionVoz(); return; }
+    if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === 'undefined') {
+      toast('Este navegador no puede grabar audio acá. Se necesita un contexto seguro (HTTPS o localhost) y un navegador moderno.', true);
+      return;
+    }
+    let stream;
+    try {
+      stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+    } catch (err) {
+      let msg = 'No se pudo acceder al micrófono.';
+      if (err?.name === 'NotAllowedError') msg = 'Permiso de micrófono denegado. Permítelo desde el candado de la barra de direcciones y probá de nuevo.';
+      else if (err?.name === 'NotFoundError' || err?.name === 'OverconstrainedError') msg = 'No se encontró un micrófono en este equipo.';
+      else if (err?.name === 'NotReadableError') msg = 'El micrófono está en uso por otra aplicación.';
+      toast(msg, true);
+      return;
+    }
+    const mime = ['audio/webm;codecs=opus', 'audio/webm', 'audio/ogg', 'audio/mp4'].find((m) => MediaRecorder.isTypeSupported(m));
+    const recorder = new MediaRecorder(stream, mime ? { mimeType: mime } : undefined);
+    const chunks = [];
+    recorder.ondataavailable = (e) => { if (e.data?.size) chunks.push(e.data); };
+    const barra = root.querySelector('#msg-grabando');
+    const tiempo = root.querySelector('#msg-grabando-tiempo');
+    const desde = Date.now();
+    const pintarTiempo = () => {
+      const seg = Math.floor((Date.now() - desde) / 1000);
+      if (tiempo) tiempo.textContent = `Grabando… ${Math.floor(seg / 60)}:${String(seg % 60).padStart(2, '0')}`;
+      if (seg >= 300) void finalizarGrabacionVoz();
+    };
+    grabacionVoz = { recorder, chunks, stream, timer: setInterval(pintarTiempo, 500) };
+    recorder.start();
+    if (barra) barra.hidden = false;
+    pintarTiempo();
+    root.querySelector('#msg-grabar-detener')?.focus();
+  };
+
   const mostrarAyudaComandos = () => {
-    showFormModal({
-      title: 'Comandos del compositor',
-      submitLabel: 'Cerrar',
-      fields: [
-        { name: 'canal', label: '/canal nombre', value: 'Crea un canal nuevo con ese nombre', readonly: true },
-        { name: 'buscar', label: '/buscar texto', value: 'Filtra el hilo actual por ese texto. /buscar sin texto limpia el filtro', readonly: true },
-        { name: 'ir', label: '/ir canal-o-usuario', value: 'Salta al canal o a la conversación con esa persona', readonly: true },
-        { name: 'ayuda', label: '/ayuda', value: 'Muestra esta lista', readonly: true },
-      ],
-    }).catch(() => null);
+    const pop = root.querySelector('#msg-ayuda-pop');
+    if (pop) pop.hidden = !pop.hidden;
   };
 
   const procesarComando = (texto) => {
@@ -858,6 +1719,137 @@ export async function renderMensajesView() {
     return true;
   };
 
+  const actualizarBarraSeleccion = () => {
+    const bar = root.querySelector('#msg-seleccion-bar');
+    if (bar) bar.hidden = !modoSeleccion;
+    const contador = root.querySelector('#msg-sel-count');
+    if (contador) contador.textContent = mensajesSeleccionados.size === 1 ? '1 seleccionado' : `${mensajesSeleccionados.size} seleccionados`;
+    for (const idBtn of ['msg-sel-reenviar', 'msg-sel-copiar', 'msg-sel-eliminar']) {
+      const b = root.querySelector(`#${idBtn}`);
+      if (b) b.disabled = !mensajesSeleccionados.size;
+    }
+    hiloEl()?.classList.toggle('msg-seleccionando', modoSeleccion);
+  };
+  const salirSeleccion = () => {
+    modoSeleccion = false;
+    mensajesSeleccionados.clear();
+    pintarHilo(mensajesActuales, { conservarScroll: true });
+    actualizarBarraSeleccion();
+  };
+  const alternarSeleccionMensaje = (id) => {
+    const mid = Number(id);
+    if (mensajesSeleccionados.has(mid)) mensajesSeleccionados.delete(mid);
+    else mensajesSeleccionados.add(mid);
+    const linea = hiloEl()?.querySelector(`[data-msg-id="${mid}"]`);
+    linea?.classList.toggle('is-selected', mensajesSeleccionados.has(mid));
+    actualizarBarraSeleccion();
+  };
+  const activarSeleccion = (id) => {
+    modoSeleccion = true;
+    mensajesSeleccionados.clear();
+    if (id) mensajesSeleccionados.add(Number(id));
+    pintarHilo(mensajesActuales, { conservarScroll: true });
+    actualizarBarraSeleccion();
+  };
+  const copiarMensajes = async (ids) => {
+    const textos = mensajesActuales
+      .filter((m) => ids.map(Number).includes(Number(m.id)))
+      .sort((a, b) => Number(a.id) - Number(b.id))
+      .map((m) => String(m.cuerpo || m.asunto || m.adjunto_nombre || '').trim())
+      .filter(Boolean);
+    const texto = textos.join('\n');
+    if (!texto) { toast('No hay texto para copiar.', true); return; }
+    try {
+      await navigator.clipboard.writeText(texto);
+      toast(textos.length > 1 ? `${textos.length} mensajes copiados` : 'Mensaje copiado');
+    } catch {
+      const ta = document.createElement('textarea');
+      ta.value = texto;
+      document.body.appendChild(ta);
+      ta.select();
+      try { document.execCommand('copy'); toast('Mensaje copiado'); } catch { toast('No se pudo copiar.', true); }
+      ta.remove();
+    }
+  };
+  const eliminarMensajes = async (ids) => {
+    if (!ids.length) return;
+    const confirmado = await showConfirmModal(ids.length === 1 ? '¿Eliminar el mensaje seleccionado?' : `¿Eliminar los ${ids.length} mensajes seleccionados?`).catch(() => false);
+    if (!confirmado) return;
+    let ok = 0;
+    for (const id of ids) {
+      try { await api(`/api/mensajes/${id}`, { method: 'DELETE' }); ok++; } catch { /* sigue con el resto */ }
+    }
+    salirSeleccion();
+    await cargarHiloActual();
+    await refrescarSidebar();
+    if (ok) toast(ok === 1 ? 'Mensaje eliminado' : `${ok} mensajes eliminados`);
+  };
+  const reenviarMensajes = async (ids, destino) => {
+    const originales = mensajesActuales
+      .filter((m) => ids.map(Number).includes(Number(m.id)))
+      .sort((a, b) => Number(a.id) - Number(b.id));
+    let ok = 0;
+    for (const original of originales) {
+      const payload = {
+        cuerpo: original.cuerpo || '',
+        adjunto_url: original.adjunto_url || '',
+        adjunto_nombre: original.adjunto_nombre || '',
+        asunto: 'Reenviado',
+      };
+      try {
+        if (destino.tipo === 'canal') await api(`/api/mensajes/canales/${destino.id}/mensajes`, { method: 'POST', body: payload });
+        else await api('/api/mensajes', { method: 'POST', body: { ...payload, destinatario_usuario_id: destino.id } });
+        ok++;
+      } catch { /* sigue con el resto */ }
+    }
+    if (ok) toast(ok === 1 ? 'Mensaje reenviado' : `${ok} mensajes reenviados`);
+    else toast('No se pudo reenviar.', true);
+    await refrescarSidebar();
+    return ok;
+  };
+  const abrirReenvio = (ids) => {
+    const destinos = [];
+    if (conversaciones.yo) destinos.push({ tipo: 'dm', id: conversaciones.yo.id, nombre: 'Notas para mí', subtitulo: 'Tu espacio personal', esYo: true });
+    for (const u of conversaciones.usuarios || []) destinos.push({ tipo: 'dm', id: u.id, nombre: u.nombre, subtitulo: subtituloEstado(u), username: u.username });
+    for (const c of conversaciones.canales || []) destinos.push({ tipo: 'canal', id: c.id, nombre: c.nombre, subtitulo: 'Canal' });
+    const disponibles = destinos.filter((d) => !(seleccion?.tipo === d.tipo && Number(seleccion.id) === Number(d.id)));
+    createModal({
+      title: ids.length > 1 ? `Reenviar ${ids.length} mensajes` : 'Reenviar mensaje',
+      size: 'md',
+      bodyHtml: `
+        <div class="msg-forward">
+          <input type="search" class="input" id="msg-forward-buscar" placeholder="Buscar contacto o canal…" aria-label="Buscar contacto o canal">
+          <div class="msg-forward-lista" id="msg-forward-lista"></div>
+        </div>`,
+      onMount: (el, cleanup) => {
+        const lista = el.querySelector('#msg-forward-lista');
+        const pintarDestinos = (filtro = '') => {
+          const q = filtro.toLowerCase();
+          const visibles = disponibles.filter((d) => !q || d.nombre.toLowerCase().includes(q));
+          lista.innerHTML = visibles.length
+            ? visibles.map((d) => `
+              <button type="button" class="msg-forward-item" data-forward-destino="${d.tipo}:${d.id}">
+                ${d.tipo === 'canal' ? '<span class="msg-canal-icon" aria-hidden="true">#</span>' : avatarHtml({ id: d.id, nombre: d.nombre, username: d.username })}
+                <span class="msg-item-texts"><span class="msg-item-name">${esc(d.nombre)}</span><span class="msg-item-preview">${esc(d.subtitulo || '')}</span></span>
+              </button>`).join('')
+            : '<p class="muted">No hay destinos que coincidan.</p>';
+          lista.querySelectorAll('[data-forward-destino]').forEach((btn) => {
+            btn.addEventListener('click', async () => {
+              const [tipo, idTxt] = btn.dataset.forwardDestino.split(':');
+              cleanup();
+              await reenviarMensajes(ids, { tipo, id: Number(idTxt) });
+              if (modoSeleccion) salirSeleccion();
+            });
+          });
+        };
+        pintarDestinos();
+        const buscador = el.querySelector('#msg-forward-buscar');
+        buscador?.addEventListener('input', () => pintarDestinos(buscador.value));
+        buscador?.focus();
+      },
+    });
+  };
+
   const enviar = async () => {
     const inp = inputEl();
     const cuerpo = (inp?.value || '').trim();
@@ -883,6 +1875,8 @@ export async function renderMensajesView() {
         await api('/api/mensajes', { method: 'POST', body: { ...payload, destinatario_usuario_id: seleccion.id } });
       }
       inp.value = '';
+      limpiarPreviewLinkComposer();
+      autogrowComposer();
       limpiarAdjunto();
       respuestaObjetivo = null;
       pintarRespuestaChip();
@@ -931,7 +1925,7 @@ export async function renderMensajesView() {
 
   const guardarEstado = async () => {
     const estado = root.querySelector('#msg-mi-estado')?.value || 'disponible';
-    const texto = root.querySelector('#msg-mi-estado-texto')?.value || '';
+    const texto = '';
     await api('/api/mensajes/presencia', { method: 'POST', body: { estado, texto } }).catch(() => null);
     await refrescarSidebar();
   };
@@ -947,6 +1941,14 @@ export async function renderMensajesView() {
             <span class="msg-canal-icon" aria-hidden="true">@</span>
             <span class="msg-item-texts"><span class="msg-item-name">Bandeja de entradas<span class="msg-unread" id="msg-bandeja-count" hidden>0</span></span><span class="msg-item-preview">Menciones, directos y recordatorios</span></span>
           </button>
+          <button type="button" class="msg-item" id="msg-ir-papelera">
+            <span class="msg-canal-icon" aria-hidden="true">${ICONS.delete}</span>
+            <span class="msg-item-texts"><span class="msg-item-name">Papelera<span class="msg-unread" id="msg-papelera-count" hidden>0</span></span><span class="msg-item-preview">Tus mensajes eliminados</span></span>
+          </button>
+          <button type="button" class="msg-item" id="msg-ir-programados">
+            <span class="msg-canal-icon" aria-hidden="true">${ICONS.clock}</span>
+            <span class="msg-item-texts"><span class="msg-item-name">Programados<span class="msg-unread" id="msg-programados-count" hidden>0</span></span><span class="msg-item-preview">Mensajes para enviar después</span></span>
+          </button>
           <div class="msg-buscar-box">
             <input type="search" id="msg-buscar-input" placeholder="Buscar mensajes en todo…" aria-label="Buscar mensajes">
           </div>
@@ -960,34 +1962,95 @@ export async function renderMensajesView() {
           <div class="msg-side-head"><span>Usuarios</span></div>
           <nav id="msg-usuarios"></nav>
           <div class="msg-estado">
-            ${avatarHtml(yo)}
-            <select id="msg-mi-estado" aria-label="Mi estado">
+            <button type="button" class="msg-mi-avatar-btn" id="msg-mi-info-btn" title="Mi información" aria-label="Ver mi información">${avatarHtml(yo)}</button>
+            <select id="msg-mi-estado" data-no-search="1" aria-label="Mi estado">
               <option value="disponible">Disponible</option>
               <option value="ocupado">Ocupado</option>
               <option value="ausente">Ausente</option>
             </select>
-            <input type="text" id="msg-mi-estado-texto" placeholder="Estado personal" maxlength="60">
           </div>
         </aside>
         <section class="msg-main" aria-label="Conversación">
           <div class="msg-vista-hilo" id="msg-vista-hilo">
           <header class="msg-hilo-head" id="msg-hilo-head"><span class="msg-hilo-head-nombre">Conversaciones</span></header>
+          <div class="msg-buscar-hilo" id="msg-buscar-hilo" hidden>
+            <input type="search" class="input" id="msg-buscar-hilo-input" placeholder="Buscar acá… desde:2026-01-01 hasta:2026-01-31 de:usuario tipo:imagen" aria-label="Buscar en esta conversación">
+            <span class="muted text-sm" id="msg-buscar-hilo-count"></span>
+            ${renderActionBtn({ icon: 'close', title: 'Limpiar búsqueda', attrs: { id: 'msg-buscar-hilo-limpiar' } })}
+          </div>
+          <div class="msg-seleccion-bar" id="msg-seleccion-bar" hidden>
+            ${renderActionBtn({ icon: 'close', title: 'Cancelar selección', attrs: { id: 'msg-sel-cancelar' } })}
+            <span id="msg-sel-count">0 seleccionados</span>
+            <span class="msg-sel-acciones">
+              <button type="button" class="btn btn-sm" id="msg-sel-reenviar" disabled>Reenviar</button>
+              <button type="button" class="btn btn-sm" id="msg-sel-copiar" disabled>Copiar</button>
+              <button type="button" class="btn btn-sm btn-danger" id="msg-sel-eliminar" disabled>Eliminar</button>
+            </span>
+          </div>
           <div class="msg-fijados" id="msg-fijados" hidden></div>
           <div class="msg-hilo" id="msg-hilo"><div class="msg-vacio">Cargando…</div></div>
+          <div class="msg-soltar-zona" id="msg-soltar-zona" hidden><span id="msg-soltar-texto">Soltá para adjuntar</span></div>
           <div class="msg-adjunto-chip" id="msg-respuesta-chip"></div>
           <div class="msg-adjunto-chip" id="msg-adjunto-chip"></div>
+          <div class="msg-composer-preview" id="msg-link-preview-chip" hidden></div>
           <div class="msg-menciones" id="msg-menciones" hidden></div>
           <div class="msg-emojis" id="msg-emojis" aria-label="Emojis">
             ${EMOJIS.map((e) => `<button type="button" class="msg-emoji-btn" data-emoji="${e}" aria-label="Insertar ${e}">${e}</button>`).join('')}
+            <div class="msg-stickers-seccion">
+              <span class="msg-composer-pop-titulo">Mis stickers</span>
+              <div class="msg-stickers-lista" id="msg-stickers-lista"><p class="muted text-sm">Todavía no guardaste stickers.</p></div>
+              <button type="button" class="btn btn-sm" id="msg-sticker-crear">Crear sticker desde una imagen</button>
+              <input type="file" id="msg-sticker-archivo" accept="image/png,image/jpeg,image/webp,image/gif" hidden>
+            </div>
           </div>
+          <div class="msg-grabando" id="msg-grabando" hidden><span class="msg-grabando-dot" aria-hidden="true"></span><span id="msg-grabando-tiempo">Grabando… 0:00</span><span class="msg-grabando-acciones"><button type="button" class="btn btn-sm" id="msg-grabar-cancelar">Cancelar</button><button type="button" class="btn btn-sm btn-primary" id="msg-grabar-detener">Detener y escuchar</button></span></div>
           <div class="msg-comandos" id="msg-comandos" hidden></div>
           <div class="msg-composer">
+            <div class="msg-ayuda-pop msg-composer-pop msg-opciones-pop" id="msg-opciones-pop" hidden>
+              <div class="msg-opciones-acciones">
+                <button type="button" class="msg-opcion-row" id="msg-grabar">${ICONS.mic}<span>Grabar nota de voz</span></button>
+                <button type="button" class="msg-opcion-row" id="msg-adjuntar">${ICONS.attach}<span>Adjuntar archivo</span></button>
+                <button type="button" class="msg-opcion-row" id="msg-emojis-btn">${ICONS.emoji}<span>Emojis</span></button>
+              </div>
+              <div class="msg-composer-pop-titulo">Respuestas rápidas</div>
+              <div id="msg-plantillas-lista"></div>
+              <input type="text" class="input" id="msg-plantilla-titulo" placeholder="Título (opcional)" aria-label="Título de la respuesta rápida" maxlength="60">
+              <textarea id="msg-plantilla-texto" rows="2" placeholder="Texto de la respuesta…" aria-label="Texto de la respuesta rápida"></textarea>
+              <button type="button" class="btn btn-sm btn-primary" id="msg-plantilla-guardar">Guardar plantilla</button>
+              <div class="msg-composer-pop-titulo">Programar mensaje</div>
+              <div class="msg-rec-pop-chips">
+                <button type="button" data-prog-min="60">En 1 hora</button>
+                <button type="button" data-prog-manana>Mañana 9:00</button>
+                <button type="button" data-prog-min="4320">En 3 días</button>
+              </div>
+              <input type="datetime-local" class="input" id="msg-programar-cuando" aria-label="Fecha y hora del envío">
+              <button type="button" class="btn btn-sm btn-primary" id="msg-programar-ok">Programar</button>
+              <div id="msg-programados-lista"></div>
+              <div class="msg-composer-pop-titulo">Encuesta del canal</div>
+              <input type="text" class="input" id="msg-encuesta-pregunta" placeholder="Pregunta…" maxlength="200" aria-label="Pregunta de la encuesta">
+              <input type="text" class="input" data-encuesta-opcion placeholder="Opción 1" maxlength="80" aria-label="Opción 1">
+              <input type="text" class="input" data-encuesta-opcion placeholder="Opción 2" maxlength="80" aria-label="Opción 2">
+              <input type="text" class="input" data-encuesta-opcion placeholder="Opción 3 (opcional)" maxlength="80" aria-label="Opción 3">
+              <button type="button" class="btn btn-sm btn-primary" id="msg-encuesta-crear">Crear encuesta</button>
+              <div class="msg-composer-pop-titulo">Fondo del chat</div>
+              <div class="msg-fondos">
+                <button type="button" data-fondo="ninguno"><span class="msg-fondo-muestra fondo-ninguno"></span>Ninguno</button>
+                <button type="button" data-fondo="trama"><span class="msg-fondo-muestra fondo-trama"></span>Trama</button>
+                <button type="button" data-fondo="rayas"><span class="msg-fondo-muestra fondo-rayas"></span>Rayas</button>
+                <button type="button" data-fondo="cuadros"><span class="msg-fondo-muestra fondo-cuadros"></span>Cuadros</button>
+              </div>
+            </div>
+            <div class="msg-ayuda-pop" id="msg-ayuda-pop" hidden>
+              <button type="button" data-ayuda-cmd="/canal "><strong>/canal</strong><span>Crear un canal nuevo</span></button>
+              <button type="button" data-ayuda-cmd="/buscar "><strong>/buscar</strong><span>Filtrar este hilo por un texto</span></button>
+              <button type="button" data-ayuda-cmd="/ir "><strong>/ir</strong><span>Ir a un canal o conversación</span></button>
+              <button type="button" data-ayuda-cmd="/ayuda"><strong>/ayuda</strong><span>Mostrar estos comandos</span></button>
+            </div>
             <span class="msg-composer-btns">
-              ${renderActionBtn({ icon: 'attach', title: 'Adjuntar archivo', attrs: { id: 'msg-adjuntar' } })}
-              ${renderActionBtn({ icon: 'emoji', title: 'Emojis', attrs: { id: 'msg-emojis-btn' } })}
+              <button type="button" class="btn btn-icon msg-opciones-btn" id="msg-opciones-btn" title="Opciones del mensaje" aria-label="Opciones del mensaje">${ICONS.plus}</button>
             </span>
-            <input type="file" id="msg-archivo" accept="image/png,image/jpeg,image/webp,application/pdf,.txt,.zip" hidden>
-            <textarea id="msg-input" rows="2" placeholder="Escribí un mensaje… /ayuda muestra los comandos"></textarea>
+            <input type="file" id="msg-archivo" accept="image/png,image/jpeg,image/webp,application/pdf,.txt,.zip,audio/*,video/*,.webm,.ogg,.mp3,.wav,.m4a,.mp4,.mov" hidden>
+            <textarea id="msg-input" rows="2" title="Enter envía el mensaje · Ctrl+Enter o Shift+Enter para una línea nueva" placeholder="Escribí un mensaje… /ayuda muestra los comandos"></textarea>
             <button type="button" class="btn btn-primary" id="msg-enviar">Enviar</button>
           </div>
           </div>
@@ -996,6 +2059,16 @@ export async function renderMensajesView() {
             <p class="muted">Menciones, mensajes directos, llamadas y recordatorios sin leer.</p>
             <p><button type="button" class="btn btn-sm" id="msg-bandeja-todas">Marcar todas como leídas</button></p>
             <div id="msg-bandeja-lista"></div>
+          </div>
+          <div class="msg-vista-panel" id="msg-vista-papelera" hidden>
+            <h3>Papelera</h3>
+            <p class="muted">Tus mensajes eliminados. Podés restaurarlos o ir a la conversación donde estaban.</p>
+            <div id="msg-papelera-lista"><p class="muted">Cargando…</p></div>
+          </div>
+          <div class="msg-vista-panel" id="msg-vista-programados" hidden>
+            <h3>Programados</h3>
+            <p class="muted">Tus mensajes con envío programado. Se envían solos a la hora elegida; cancelá cualquiera antes de ese momento.</p>
+            <div id="msg-programados-lista-tab"><p class="muted">Cargando…</p></div>
           </div>
           <div class="msg-vista-panel" id="msg-vista-preferencias" hidden>
             <h3>Preferencias</h3>
@@ -1007,6 +2080,19 @@ export async function renderMensajesView() {
               <p class="muted text-sm">Las menciones a tu usuario y los @todos en canales generan un aviso en la Bandeja de entradas. Los directos y recordatorios siempre avisan.</p>
               <label class="checkbox-field"><input type="checkbox" id="msg-pref-preview"><span>Vista previa de enlaces</span></label>
               <p class="muted text-sm">Al pegar un enlace a una página, el hilo muestra su título, resumen e imagen. Desactivalo si preferís solo el texto.</p>
+              <label class="checkbox-field"><input type="checkbox" id="msg-pref-enter"><span>Enter envía el mensaje</span></label>
+              <p class="muted text-sm">Activado: Enter envía y Ctrl+Enter hace una línea nueva. Desactivado: Enter hace una línea nueva y Ctrl+Enter envía.</p>
+              <label class="checkbox-field"><input type="checkbox" id="msg-pref-auto"><span>Marcar como leído al abrir la conversación</span></label>
+              <p class="muted text-sm">Desactivalo para leer sin que el remitente vea tu visto; podés marcar leído con el botón del encabezado cuando quieras.</p>
+              <label class="checkbox-field"><input type="checkbox" id="msg-pref-escritorio"><span>Avisos de escritorio y sonido</span></label>
+              <p class="muted text-sm">Suena y muestra una notificación del navegador cuando llega un mensaje y no estás viendo esa conversación.</p>
+              <label class="checkbox-field"><input type="checkbox" id="msg-pref-hora"><span>Mostrar hora y vistos en cada mensaje</span></label>
+              <div class="msg-topicos-seccion">
+                <h4>Tópicos del sistema</h4>
+                <p class="muted text-sm">Suscribite a eventos del sistema y el bot te avisa por mensaje directo o en el canal que elijas.</p>
+                <div id="msg-topicos-lista"><p class="muted text-sm">Cargando tópicos…</p></div>
+                <p class="muted text-sm" id="msg-topicos-admin" hidden>Configuración avanzada: <a href="/configuracion/slack" data-link>Slack</a> · <a href="/sistema/integraciones" data-link>Webhooks y API</a> · <a href="/configuracion/correo" data-link>Correo y plantillas</a></p>
+              </div>
               <p><button type="button" class="btn btn-primary" id="msg-pref-guardar">Guardar preferencias</button></p>
             </form>
           </div>
@@ -1031,17 +2117,187 @@ export async function renderMensajesView() {
     if (!e.target.closest('.msg-linea-menu-wrap')) {
       root.querySelectorAll('.msg-menu').forEach((m) => { m.hidden = true; });
     }
+    if (!e.target.closest('[data-picker]') && !e.target.closest('[data-reaccionar-rapido]') && !e.target.closest('[data-reaccionar]')) {
+      root.querySelectorAll('.msg-picker-emojis.is-open').forEach((p) => { p.classList.remove('is-open'); p.hidden = true; });
+    }
+    if (!e.target.closest('[data-recordatorio-pop]') && !e.target.closest('[data-recordar]')) {
+      root.querySelectorAll('[data-recordatorio-pop]').forEach((p) => { p.hidden = true; });
+    }
+    if (!e.target.closest('#msg-ayuda-pop') && !e.target.closest('#msg-comandos')) {
+      const popAyuda = root.querySelector('#msg-ayuda-pop');
+      if (popAyuda) popAyuda.hidden = true;
+    }
+    if (!e.target.closest('#msg-opciones-pop') && !e.target.closest('#msg-opciones-btn')) {
+      const popOp = root.querySelector('#msg-opciones-pop');
+      if (popOp) popOp.hidden = true;
+    }
+  });
+  root.addEventListener('keydown', (e) => {
+    const visorAbierto = document.querySelector('#msg-visor');
+    if (visorAbierto && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) {
+      e.preventDefault();
+      visorMedia.indice = (visorMedia.indice + (e.key === 'ArrowRight' ? 1 : -1) + visorMedia.lista.length) % visorMedia.lista.length;
+      pintarVisor();
+      return;
+    }
+    if (e.key !== 'Escape') return;
+    if (visorAbierto) cerrarVisor();
+    root.querySelectorAll('.msg-menu').forEach((m) => { m.hidden = true; });
+    root.querySelectorAll('.msg-picker-emojis.is-open').forEach((p) => { p.classList.remove('is-open'); p.hidden = true; });
+    root.querySelectorAll('[data-recordatorio-pop]').forEach((p) => { p.hidden = true; });
+    root.querySelectorAll('#msg-opciones-pop, #msg-ayuda-pop').forEach((p) => { p.hidden = true; });
   });
   root.querySelector('#msg-nuevo-canal')?.addEventListener('click', () => nuevoCanal(''));
   root.querySelector('#msg-enviar')?.addEventListener('click', enviar);
+  root.querySelector('#msg-mi-info-btn')?.addEventListener('click', mostrarMiInfo);
+  root.querySelectorAll('[data-ayuda-cmd]').forEach((btnAyuda) => {
+    btnAyuda.addEventListener('click', () => {
+      const popAyuda = root.querySelector('#msg-ayuda-pop');
+      if (popAyuda) popAyuda.hidden = true;
+      const cmd = btnAyuda.dataset.ayudaCmd;
+      if (!cmd || cmd === '/ayuda') return;
+      const el = inputEl();
+      if (!el) return;
+      el.value = cmd;
+      el.focus();
+      el.selectionStart = el.selectionEnd = el.value.length;
+    });
+  });
+  root.querySelector('#msg-ir-programados')?.addEventListener('click', async () => {
+    mostrarVista('programados');
+    await cargarProgramados();
+  });
+  root.querySelector('#msg-ir-papelera')?.addEventListener('click', async () => {
+    mostrarVista('papelera');
+    await cargarPapelera();
+  });
+  root.querySelector('#msg-opciones-btn')?.addEventListener('click', async () => {
+    const pop = root.querySelector('#msg-opciones-pop');
+    if (!pop) return;
+    pop.hidden = !pop.hidden;
+    if (!pop.hidden) {
+      pintarPlantillas();
+      aplicarFondoChat();
+      const cuandoEl = root.querySelector('#msg-programar-cuando');
+      if (cuandoEl && !cuandoEl.value) cuandoEl.value = valorInputFecha(new Date(Date.now() + 3600000));
+      await cargarProgramados();
+    }
+  });
+  root.querySelectorAll('[data-fondo]').forEach((btnFondo) => {
+    btnFondo.addEventListener('click', () => {
+      try { localStorage.setItem(`vagnora_fondo_chat_${yo.id || 'anon'}`, btnFondo.dataset.fondo); } catch { /* sin almacenamiento */ }
+      aplicarFondoChat(btnFondo.dataset.fondo);
+    });
+  });
+  root.querySelector('#msg-plantilla-guardar')?.addEventListener('click', () => {
+    const texto = root.querySelector('#msg-plantilla-texto')?.value.trim() || '';
+    if (!texto) { toast('Escribí el texto de la respuesta rápida.', true); return; }
+    const tituloTxt = root.querySelector('#msg-plantilla-titulo')?.value.trim() || texto.split(/\s+/).slice(0, 4).join(' ');
+    const actuales = leerPlantillas();
+    actuales.push({ titulo: tituloTxt.slice(0, 60), texto: texto.slice(0, 500) });
+    try { localStorage.setItem(clavePlantillas(), JSON.stringify(actuales)); } catch { toast('No se pudo guardar en este navegador.', true); return; }
+    const inTit = root.querySelector('#msg-plantilla-titulo');
+    const inTxt = root.querySelector('#msg-plantilla-texto');
+    if (inTit) inTit.value = '';
+    if (inTxt) inTxt.value = '';
+    pintarPlantillas();
+    toast('Respuesta rápida guardada');
+  });
+  root.querySelectorAll('[data-prog-min]').forEach((chip) => {
+    chip.addEventListener('click', () => {
+      const el = root.querySelector('#msg-programar-cuando');
+      if (el) el.value = valorInputFecha(new Date(Date.now() + Number(chip.dataset.progMin) * 60000));
+    });
+  });
+  root.querySelector('[data-prog-manana]')?.addEventListener('click', () => {
+    const el = root.querySelector('#msg-programar-cuando');
+    if (!el) return;
+    const manana = new Date();
+    manana.setDate(manana.getDate() + 1);
+    manana.setHours(9, 0, 0, 0);
+    el.value = valorInputFecha(manana);
+  });
+  root.querySelector('#msg-programar-ok')?.addEventListener('click', programarDesdeComposer);
+  root.querySelector('#msg-encuesta-crear')?.addEventListener('click', async () => {
+    if (seleccion?.tipo !== 'canal') { toast('Las encuestas están disponibles dentro de los canales.', true); return; }
+    const pregunta = root.querySelector('#msg-encuesta-pregunta')?.value.trim() || '';
+    const opciones = [...root.querySelectorAll('[data-encuesta-opcion]')].map((i) => i.value.trim()).filter(Boolean);
+    try {
+      await api(`/api/mensajes/canales/${seleccion.id}/encuesta`, { method: 'POST', body: { pregunta, opciones } });
+    } catch (err) { toast(err.message, true); return; }
+    const pop = root.querySelector('#msg-opciones-pop');
+    if (pop) pop.hidden = true;
+    const preg = root.querySelector('#msg-encuesta-pregunta');
+    if (preg) preg.value = '';
+    root.querySelectorAll('[data-encuesta-opcion]').forEach((i) => { i.value = ''; });
+    toast('Encuesta creada');
+    await cargarHiloActual();
+  });
+  root.querySelector('#msg-sticker-crear')?.addEventListener('click', () => root.querySelector('#msg-sticker-archivo')?.click());
+  root.querySelector('#msg-sticker-archivo')?.addEventListener('change', async (e) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    if (!seleccion) { toast('Abrí una conversación para crear el sticker.', true); return; }
+    try {
+      const res = await subirImagenComprimida(file, file.name);
+      await api('/api/mensajes/stickers', { method: 'POST', body: { url: res.url, nombre: file.name } });
+      await cargarStickers();
+      await enviarSticker({ url: res.url, nombre: file.name });
+      toast('Sticker creado');
+    } catch (err) { toast(err.message, true); }
+  });
+  root.querySelector('#msg-sel-cancelar')?.addEventListener('click', salirSeleccion);
+  const alternarBarraBusqueda = () => {
+    const barra = root.querySelector('#msg-buscar-hilo');
+    if (!barra) return;
+    barra.hidden = !barra.hidden;
+    if (!barra.hidden) root.querySelector('#msg-buscar-hilo-input')?.focus();
+    else limpiarBusquedaHilo();
+  };
+  root.addEventListener('click', (e) => {
+    if (e.target.closest('#msg-buscar-hilo-btn')) alternarBarraBusqueda();
+  });
+  root.querySelector('#msg-buscar-hilo-input')?.addEventListener('input', () => {
+    clearTimeout(timerBusquedaHilo);
+    timerBusquedaHilo = setTimeout(() => { void ejecutarBusquedaHilo(); }, 450);
+  });
+  root.querySelector('#msg-buscar-hilo-limpiar')?.addEventListener('click', limpiarBusquedaHilo);
+  root.querySelector('#msg-sel-copiar')?.addEventListener('click', () => copiarMensajes([...mensajesSeleccionados]));
+  root.querySelector('#msg-sel-reenviar')?.addEventListener('click', () => { if (mensajesSeleccionados.size) abrirReenvio([...mensajesSeleccionados]); });
+  root.querySelector('#msg-sel-eliminar')?.addEventListener('click', () => eliminarMensajes([...mensajesSeleccionados]));
   const inp = inputEl();
   inp?.addEventListener('keydown', (e) => {
-    if (e.key === 'Enter' && !e.shiftKey) {
+    if (e.key === 'ArrowUp' && !inp.value) {
+      const limiteEdicion = Date.now() - 3600000;
+      const ultimoMio = [...mensajesActuales].reverse().find((m) => Number(m.remitente_usuario_id) === Number(yo.id || 0) && !m.borrado && String(m.cuerpo || '').trim() && new Date(m.creado_en || 0).getTime() >= limiteEdicion);
+      if (ultimoMio) {
+        e.preventDefault();
+        const lineaUltimo = hiloEl()?.querySelector(`[data-msg-id="${ultimoMio.id}"]`);
+        const btnEditarUltimo = lineaUltimo?.querySelector('[data-editar]');
+        if (btnEditarUltimo) btnEditarUltimo.click();
+        else scrollToMensaje(ultimoMio.id);
+      }
+      return;
+    }
+    if (e.key !== 'Enter' || e.shiftKey) return;
+    const enterEnvia = prefsLocal.enter_envia !== false;
+    const conCtrl = e.ctrlKey || e.altKey || e.metaKey;
+    const enviarAhora = () => {
       e.preventDefault();
       const caja = root.querySelector('#msg-comandos');
-      if (caja && !caja.hidden && comandosVisibles.length) elegirComando(comandosVisibles[0].cmd);
+      if (caja && !caja.hidden && comandosVisibles.length) elegirComando(comandosVisibles[0]);
       else enviar();
+    };
+    if (conCtrl && enterEnvia) {
+      e.preventDefault();
+      const desde = inp.selectionStart ?? inp.value.length;
+      const hasta = inp.selectionEnd ?? desde;
+      inp.setRangeText('\n', desde, hasta, 'end');
+      inp.dispatchEvent(new Event('input', { bubbles: true }));
+      return;
     }
+    if (conCtrl || enterEnvia) enviarAhora();
   });
 
   const pintarSugerenciasMencion = () => {
@@ -1090,36 +2346,62 @@ export async function renderMensajesView() {
     const match = hastaCursor.match(/^\/[a-z]*$/i);
     if (!match) { caja.hidden = true; caja.innerHTML = ''; comandosVisibles = []; return; }
     const q = match[0].toLowerCase();
-    comandosVisibles = COMANDOS.filter((c) => c.cmd.startsWith(q));
+    const deComandos = COMANDOS.filter((c) => c.cmd.startsWith(q));
+    const dePlantillas = leerPlantillas()
+      .map((p, idx) => ({
+        cmd: `/${String(p.titulo || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '') || 'respuesta'}`,
+        desc: String(p.texto).slice(0, 70),
+        plantillaIdx: idx,
+      }))
+      .filter((c) => c.cmd.startsWith(q));
+    comandosVisibles = [...deComandos, ...dePlantillas];
     if (!comandosVisibles.length) { caja.hidden = true; caja.innerHTML = ''; return; }
     caja.hidden = false;
-    caja.innerHTML = comandosVisibles.map((c) => `
-      <button type="button" class="msg-comando-item" data-comando="${c.cmd}">
+    caja.innerHTML = comandosVisibles.map((c, idx) => `
+      <button type="button" class="msg-comando-item" data-comando-idx="${idx}">
         <span class="msg-comando-nombre">${esc(c.cmd)}</span><span class="msg-comando-desc">${esc(c.desc)}</span>
       </button>`).join('');
-    caja.querySelectorAll('[data-comando]').forEach((btn) => {
+    caja.querySelectorAll('[data-comando-idx]').forEach((btn) => {
       btn.addEventListener('mousedown', (e) => {
         e.preventDefault();
-        elegirComando(btn.dataset.comando);
+        elegirComando(comandosVisibles[Number(btn.dataset.comandoIdx)]);
       });
     });
   };
-  const elegirComando = (cmd) => {
+  const elegirComando = (item) => {
     const el = inputEl();
     const caja = root.querySelector('#msg-comandos');
     if (caja) { caja.hidden = true; caja.innerHTML = ''; }
     comandosVisibles = [];
-    if (!el) return;
-    if (cmd === '/ayuda') {
+    if (!el || !item) return;
+    if (item.plantillaIdx !== undefined) {
+      const pl = leerPlantillas()[item.plantillaIdx];
+      if (pl) {
+        el.value = pl.texto;
+        el.focus();
+        el.selectionStart = el.selectionEnd = el.value.length;
+        el.dispatchEvent(new Event('input', { bubbles: true }));
+      }
+      return;
+    }
+    if (item.cmd === '/ayuda') {
       el.value = '';
       mostrarAyudaComandos();
       return;
     }
-    el.value = `${cmd} `;
+    el.value = `${item.cmd} `;
     el.focus();
     el.selectionStart = el.selectionEnd = el.value.length;
   };
   inp?.addEventListener('input', pintarComandos);
+  const autogrowComposer = () => {
+    const el = inputEl();
+    if (!el) return;
+    el.style.height = 'auto';
+    el.style.height = `${Math.min(el.scrollHeight, 160)}px`;
+  };
+  inp?.addEventListener('input', autogrowComposer);
+  inp?.addEventListener('input', actualizarPreviewLinkComposer);
   inp?.addEventListener('input', pintarSugerenciasMencion);
   inp?.addEventListener('input', () => {
     if (!seleccion) return;
@@ -1137,6 +2419,9 @@ export async function renderMensajesView() {
 
   root.querySelector('#msg-emojis-btn')?.addEventListener('click', () => {
     root.querySelector('#msg-emojis')?.classList.toggle('is-open');
+    const popOp = root.querySelector('#msg-opciones-pop');
+    if (popOp) popOp.hidden = true;
+    inputEl()?.focus();
   });
   root.querySelectorAll('[data-emoji]').forEach((btn) => {
     btn.addEventListener('click', () => {
@@ -1149,7 +2434,57 @@ export async function renderMensajesView() {
       pintarSugerenciasMencion();
     });
   });
+  root.querySelector('#msg-grabar')?.addEventListener('click', alternarGrabacionVoz);
+  root.querySelector('#msg-grabar-cancelar')?.addEventListener('click', cancelarGrabacionVoz);
+  root.querySelector('#msg-grabar-detener')?.addEventListener('click', finalizarGrabacionVoz);
   root.querySelector('#msg-adjuntar')?.addEventListener('click', () => root.querySelector('#msg-archivo')?.click());
+  let dragsActivos = 0;
+  const zonaSoltar = root.querySelector('#msg-soltar-zona');
+  const textoSoltarSegunTipos = (tipos) => {
+    if (tipos.some((t) => t.startsWith('video/'))) return 'Soltá para adjuntar el video';
+    if (tipos.some((t) => t.startsWith('audio/'))) return 'Soltá para adjuntar el audio';
+    if (tipos.some((t) => t.startsWith('image/'))) return 'Soltá para adjuntar la imagen';
+    return 'Soltá para adjuntar el archivo';
+  };
+  root.addEventListener('dragenter', (e) => {
+    if (!e.dataTransfer?.types?.includes('Files')) return;
+    e.preventDefault();
+    dragsActivos++;
+    if (zonaSoltar) {
+      zonaSoltar.hidden = false;
+      const txt = root.querySelector('#msg-soltar-texto');
+      if (txt) txt.textContent = textoSoltarSegunTipos([...e.dataTransfer.items].map((i) => i.type));
+    }
+  });
+  root.addEventListener('dragover', (e) => {
+    if (!e.dataTransfer?.types?.includes('Files')) return;
+    e.preventDefault();
+    e.dataTransfer.dropEffect = 'copy';
+  });
+  root.addEventListener('dragleave', (e) => {
+    if (!e.dataTransfer?.types?.includes('Files')) return;
+    dragsActivos = Math.max(0, dragsActivos - 1);
+    if (!dragsActivos && zonaSoltar) zonaSoltar.hidden = true;
+  });
+  root.addEventListener('drop', async (e) => {
+    if (!e.dataTransfer?.files?.length) return;
+    e.preventDefault();
+    dragsActivos = 0;
+    if (zonaSoltar) zonaSoltar.hidden = true;
+    if (!seleccion) { toast('Abrí una conversación para adjuntar archivos.', true); return; }
+    const archivos = [...e.dataTransfer.files];
+    await adjuntarArchivo(archivos[0]);
+    for (const resto of archivos.slice(1)) {
+      // eslint-disable-next-line no-await-in-loop
+      await enviarArchivoDirecto(resto);
+    }
+  });
+  window.addEventListener('dragover', (e) => {
+    if (e.dataTransfer?.types?.includes('Files')) e.preventDefault();
+  });
+  window.addEventListener('drop', (e) => {
+    if (e.dataTransfer?.types?.includes('Files')) e.preventDefault();
+  });
   root.querySelector('#msg-archivo')?.addEventListener('change', (e) => {
     adjuntarArchivo(e.target.files?.[0]);
     e.target.value = '';
@@ -1169,15 +2504,22 @@ export async function renderMensajesView() {
     cargarBuscar();
   });
   root.querySelector('#msg-mi-estado')?.addEventListener('change', guardarEstado);
-  root.querySelector('#msg-mi-estado-texto')?.addEventListener('change', guardarEstado);
   root.querySelector('#msg-pref-guardar')?.addEventListener('click', async () => {
     const payload = {
       notificar_email: root.querySelector('#msg-pref-email')?.checked || false,
       notificar_menciones: root.querySelector('#msg-pref-menciones')?.checked || false,
       preview_enlaces: root.querySelector('#msg-pref-preview')?.checked || false,
+      enter_envia: root.querySelector('#msg-pref-enter')?.checked || false,
+      auto_leido: root.querySelector('#msg-pref-auto')?.checked || false,
+      notif_escritorio: root.querySelector('#msg-pref-escritorio')?.checked || false,
+      mostrar_hora: root.querySelector('#msg-pref-hora')?.checked || false,
     };
     try {
       prefsLocal = await api('/api/mensajes/preferencias', { method: 'PUT', body: payload });
+      if (payload.notif_escritorio && 'Notification' in window && Notification.permission === 'default') {
+        void Notification.requestPermission().catch(() => null);
+      }
+      hiloEl()?.classList.toggle('sin-horas', prefsLocal.mostrar_hora === false);
       toast('Preferencias guardadas');
       if (!prefsLocal.preview_enlaces) {
         hiloEl()?.querySelectorAll('.msg-link-preview').forEach((host) => { host.innerHTML = ''; });
@@ -1186,6 +2528,19 @@ export async function renderMensajesView() {
   });
 
   hiloEl()?.addEventListener('click', async (e) => {
+    if (modoSeleccion) {
+      const lineaSel = e.target.closest('.msg-linea');
+      if (lineaSel && !e.target.closest('a,button,input,textarea,select,audio,video')) {
+        alternarSeleccionMensaje(lineaSel.dataset.msgId);
+      }
+      return;
+    }
+    const btnAbrirMedia = e.target.closest('[data-abrir-media]');
+    if (btnAbrirMedia) {
+      const msgMedia = mensajesActuales.find((m) => Number(m.id) === Number(btnAbrirMedia.dataset.abrirMedia));
+      if (msgMedia) abrirVisorDesdeMensaje(msgMedia);
+      return;
+    }
     const btnMenu = e.target.closest('[data-menu-msg]');
     if (btnMenu) {
       const panelMenu = hiloEl()?.querySelector(`[data-menu-panel="${btnMenu.dataset.menuMsg}"]`);
@@ -1196,7 +2551,25 @@ export async function renderMensajesView() {
     }
     const btnFijar = e.target.closest('[data-fijar]');
     const btnReaccionar = e.target.closest('[data-reaccionar]');
+    const btnReaccionRapida = e.target.closest('[data-reaccionar-rapido]');
+    const btnRecChip = e.target.closest('[data-rec-min]');
+    const btnRecGuardar = e.target.closest('[data-rec-guardar]');
+    const btnRecCancelar = e.target.closest('[data-rec-cancelar]');
     const btnReaccionEmoji = e.target.closest('[data-reaccion-emoji]');
+    const btnVotarEncuesta = e.target.closest('[data-votar-encuesta]');
+    const btnCita = e.target.closest('[data-ir-a]');
+    if (btnCita) {
+      if (!scrollToMensaje(Number(btnCita.dataset.irA))) {
+        toast('El mensaje citado quedó fuera de la ventana cargada. Usá «Cargar mensajes anteriores» para llegar hasta él.', true);
+      }
+      return;
+    }
+    if (btnVotarEncuesta) {
+      const [idEncuesta, idxTxt] = btnVotarEncuesta.dataset.votarEncuesta.split(':');
+      await api(`/api/mensajes/encuestas/${idEncuesta}/votar`, { method: 'POST', body: { opcion_idx: Number(idxTxt) } }).catch((err) => toast(err.message, true));
+      await cargarHiloActual();
+      return;
+    }
     const btnReaccionChip = e.target.closest('[data-reaccion]');
     const btnHistorial = e.target.closest('[data-historial]');
     const btnEliminar = e.target.closest('[data-eliminar]');
@@ -1209,9 +2582,49 @@ export async function renderMensajesView() {
       }
       return;
     }
-    if (btnReaccionar) {
-      const linea = btnReaccionar.closest('.msg-linea');
-      linea?.querySelector(`[data-picker="${btnReaccionar.dataset.reaccionar}"]`)?.classList.toggle('is-open');
+    if (btnRecChip) {
+      const popRec = btnRecChip.closest('[data-recordatorio-pop]');
+      const minEl = popRec?.querySelector('[data-rec-minutos]');
+      if (minEl) { minEl.value = btnRecChip.dataset.recMin; minEl.focus(); }
+      return;
+    }
+    if (btnRecCancelar) {
+      const popRec = btnRecCancelar.closest('[data-recordatorio-pop]');
+      if (popRec) popRec.hidden = true;
+      return;
+    }
+    if (btnRecGuardar) {
+      const popRec = btnRecGuardar.closest('[data-recordatorio-pop]');
+      const midRec = Number(popRec?.dataset.recordatorioPop || 0);
+      const textoRec = popRec?.querySelector('[data-rec-texto]')?.value.trim() || '';
+      const minutosRec = Number(popRec?.querySelector('[data-rec-minutos]')?.value || 60);
+      if (!textoRec) { toast('Escribí el texto del recordatorio.', true); return; }
+      try {
+        await api('/api/mensajes/recordatorios', { method: 'POST', body: { texto: textoRec, en_minutos: minutosRec, mensaje_id: midRec } });
+        toast('Recordatorio creado');
+        if (popRec) popRec.hidden = true;
+        await cargarRecordatorios();
+      } catch (err) { toast(err.message, true); }
+      return;
+    }
+    if (btnReaccionar || btnReaccionRapida) {
+      const botonOrigen = btnReaccionar || btnReaccionRapida;
+      const midReaccion = btnReaccionar?.dataset.reaccionar || btnReaccionRapida?.dataset.reaccionarRapido;
+      const linea = botonOrigen.closest('.msg-linea');
+      const picker = linea?.querySelector(`[data-picker="${midReaccion}"]`);
+      if (picker) {
+        hiloEl()?.querySelectorAll('.msg-picker-emojis.is-open').forEach((p) => {
+          if (p !== picker) { p.classList.remove('is-open'); p.hidden = true; }
+        });
+        picker.classList.toggle('is-open');
+        picker.hidden = !picker.classList.contains('is-open');
+        if (!picker.hidden) {
+          const hiloRect = hiloEl()?.getBoundingClientRect();
+          const lineaRect = linea?.getBoundingClientRect();
+          picker.classList.toggle('hacia-arriba', Boolean(hiloRect && lineaRect && lineaRect.bottom + 64 > hiloRect.bottom));
+        }
+      }
+      hiloEl()?.querySelectorAll('.msg-menu').forEach((m) => { m.hidden = true; });
       return;
     }
     if (btnFijar) {
@@ -1247,6 +2660,39 @@ export async function renderMensajesView() {
       } catch (err) { toast(err.message, true); }
       return;
     }
+    const btnReenviarMenu = e.target.closest('[data-reenviar]');
+    const btnCopiarMenu = e.target.closest('[data-copiar]');
+    const btnSeleccionarMenu = e.target.closest('[data-seleccionar-msg]');
+    if (btnReenviarMenu) {
+      hiloEl()?.querySelectorAll('.msg-menu').forEach((m) => { m.hidden = true; });
+      abrirReenvio([Number(btnReenviarMenu.dataset.reenviar)]);
+      return;
+    }
+    if (btnCopiarMenu) {
+      hiloEl()?.querySelectorAll('.msg-menu').forEach((m) => { m.hidden = true; });
+      await copiarMensajes([Number(btnCopiarMenu.dataset.copiar)]);
+      return;
+    }
+    if (btnSeleccionarMenu) {
+      hiloEl()?.querySelectorAll('.msg-menu').forEach((m) => { m.hidden = true; });
+      activarSeleccion(Number(btnSeleccionarMenu.dataset.seleccionarMsg));
+      return;
+    }
+    const btnGuardarSticker = e.target.closest('[data-guardar-sticker]');
+    if (btnGuardarSticker) {
+      const msgGuardar = mensajesActuales.find((m) => Number(m.id) === Number(btnGuardarSticker.dataset.guardarSticker));
+      hiloEl()?.querySelectorAll('.msg-menu').forEach((m) => { m.hidden = true; });
+      if (msgGuardar) {
+        try {
+          const blobOrig = await apiBlob(adjuntoSrc(msgGuardar.adjunto_url)).catch(() => null);
+          const subido = blobOrig ? await subirImagenComprimida(blobOrig, msgGuardar.adjunto_nombre || 'Sticker.png').catch(() => null) : null;
+          await api('/api/mensajes/stickers', { method: 'POST', body: { url: subido?.url || msgGuardar.adjunto_url, nombre: msgGuardar.adjunto_nombre || 'Sticker' } });
+          toast('Sticker guardado');
+        } catch (err) { toast(err.message, true); }
+        await cargarStickers();
+      }
+      return;
+    }
     const btnResponder = e.target.closest('[data-responder]');
     const btnRecordar = e.target.closest('[data-recordar]');
     const btnEditar = e.target.closest('[data-editar]');
@@ -1265,22 +2711,22 @@ export async function renderMensajesView() {
       return;
     }
     if (btnRecordar) {
-      const original = mensajesActuales.find((m) => Number(m.id) === Number(btnRecordar.dataset.recordar));
+      const midRec = btnRecordar.dataset.recordar;
+      const original = mensajesActuales.find((m) => Number(m.id) === Number(midRec));
       if (!original) return;
-      const vals = await showFormModal({
-        title: 'Recordarme este mensaje',
-        submitLabel: 'Crear recordatorio',
-        fields: [
-          { name: 'texto', label: 'Texto del recordatorio *', required: true, value: String(original.cuerpo || '').slice(0, 200) },
-          { name: 'en_minutos', label: 'En minutos', type: 'number', value: 60, min: 1 },
-        ],
-      }).catch(() => null);
-      if (!vals?.texto?.trim()) return;
-      try {
-        await api('/api/mensajes/recordatorios', { method: 'POST', body: { texto: vals.texto.trim(), en_minutos: Number(vals.en_minutos || 60), mensaje_id: original.id } });
-        toast('Recordatorio creado');
-        await cargarRecordatorios();
-      } catch (err) { toast(err.message, true); }
+      hiloEl()?.querySelectorAll('.msg-menu').forEach((m) => { m.hidden = true; });
+      hiloEl()?.querySelectorAll('[data-recordatorio-pop]').forEach((p) => { p.hidden = true; });
+      const wrapRec = btnRecordar.closest('.msg-linea-menu-wrap');
+      const popRec = wrapRec?.querySelector(`[data-recordatorio-pop="${midRec}"]`);
+      if (!popRec) return;
+      const textoEl = popRec.querySelector('[data-rec-texto]');
+      if (textoEl && !textoEl.value) textoEl.value = String(original.cuerpo || original.asunto || 'Adjunto').slice(0, 200);
+      popRec.hidden = false;
+      const hiloRect = hiloEl()?.getBoundingClientRect();
+      const wrapRect = wrapRec.getBoundingClientRect();
+      popRec.classList.toggle('hacia-arriba', Boolean(hiloRect && wrapRect.bottom + 260 > hiloRect.bottom));
+      textoEl?.focus();
+      textoEl?.select();
       return;
     }
     if (btnEditar) {
@@ -1345,6 +2791,7 @@ export async function renderMensajesView() {
         return;
       }
       if (datos.tipo === 'mensaje' || datos.tipo === 'mensaje_editado') {
+        if (datos.tipo === 'mensaje') avisarNuevoMensaje(datos);
         const esMiHilo = seleccion && (
           (seleccion.tipo === 'canal' && Number(datos.canal_id) === Number(seleccion.id))
           || (seleccion.tipo === 'dm' && !datos.canal_id && Number(datos.remitente_usuario_id) === Number(seleccion.id))
@@ -1366,6 +2813,10 @@ export async function renderMensajesView() {
       .map((u) => `<option value="${u.id}">${esc(u.nombre)}</option>`).join('');
   }
   await cargarBandeja();
+  await cargarPapelera();
+  await cargarProgramados();
+  await cargarStickers();
+  await cargarTopicos();
   try {
     const miPresencia = await api('/api/mensajes/presencia', { method: 'POST', body: {} });
     const selEstado = root.querySelector('#msg-mi-estado');
@@ -1381,11 +2832,46 @@ export async function renderMensajesView() {
     marcar('#msg-pref-email', prefsLocal.notificar_email);
     marcar('#msg-pref-menciones', prefsLocal.notificar_menciones);
     marcar('#msg-pref-preview', prefsLocal.preview_enlaces);
+    marcar('#msg-pref-enter', prefsLocal.enter_envia !== false);
+    marcar('#msg-pref-auto', prefsLocal.auto_leido !== false);
+    marcar('#msg-pref-escritorio', prefsLocal.notif_escritorio === true);
+    marcar('#msg-pref-hora', prefsLocal.mostrar_hora !== false);
+    hiloEl()?.classList.toggle('sin-horas', prefsLocal.mostrar_hora === false);
   } catch { /* preferencias opcionales */ }
 
-  if (conversaciones.canales.length) await abrirCanal(conversaciones.canales[0].id);
-  else if (conversaciones.directos.length) await abrirDM(conversaciones.directos[0].usuario_id);
-  else pintarVacio('Elegí un usuario de la izquierda para empezar una conversación, o creá un canal nuevo.');
+  const abrirDesdeRuta = async () => {
+    const segmentos = (window.location.pathname || '').split('/').filter(Boolean);
+    if (segmentos[0] !== 'mensajes' || segmentos.length < 2) return false;
+    const esCanalExplicito = segmentos[1] === 'canal';
+    const esUsuarioExplicito = segmentos[1] === 'usuario';
+    const valor = decodeURIComponent(esCanalExplicito || esUsuarioExplicito ? (segmentos[2] || '') : segmentos[1]);
+    if (!valor) return false;
+    if (!esCanalExplicito && valor.toLowerCase() === 'me' && conversaciones.yo) { await abrirDM(conversaciones.yo.id); return true; }
+    if (!esCanalExplicito && valor.toLowerCase() === 'bot' && conversaciones.bot) { await abrirDM(conversaciones.bot.id); return true; }
+    if (esCanalExplicito || (!esUsuarioExplicito && /^\d+$/.test(valor) && conversaciones.canales.some((c) => Number(c.id) === Number(valor)))) {
+      const canalRuta = conversaciones.canales.find((c) => Number(c.id) === Number(valor));
+      if (canalRuta) { await abrirCanal(canalRuta.id); return true; }
+    }
+    if (!esCanalExplicito) {
+      const candidatos = [
+        conversaciones.yo,
+        conversaciones.bot,
+        ...(conversaciones.usuarios || []),
+        ...(conversaciones.directos || []).map((d) => ({ id: d.usuario_id, username: d.username })),
+      ].filter(Boolean);
+      const usuarioRuta = candidatos.find((x) => String(x.username || '').toLowerCase() === valor.toLowerCase())
+        || candidatos.find((x) => String(x.id) === valor);
+      if (usuarioRuta) { await abrirDM(usuarioRuta.id); return true; }
+    }
+    toast(`No se encontró la conversación «${valor}».`, true);
+    return false;
+  };
+  const abiertaPorRuta = await abrirDesdeRuta().catch(() => false);
+  if (!abiertaPorRuta) {
+    if (conversaciones.canales.length) await abrirCanal(conversaciones.canales[0].id);
+    else if (conversaciones.directos.length) await abrirDM(conversaciones.directos[0].usuario_id);
+    else pintarVacio('Elegí un usuario de la izquierda para empezar una conversación, o creá un canal nuevo.');
+  }
   if (new URLSearchParams(window.location.search).get('vista') === 'preferencias') mostrarVista('preferencias');
 
   let ciclosPolling = 0;
@@ -1402,6 +2888,7 @@ export async function renderMensajesView() {
     if (cercaDelFondo) await cargarHiloActual();
   }, 12000);
   registerRouteUnmount(() => {
+    cancelarGrabacionVoz();
     if (temporizador) clearInterval(temporizador);
     try { fuenteEventos?.close(); } catch { /* ya cerrada */ }
     if (llamada) cerrarLlamada(false);

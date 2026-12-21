@@ -233,6 +233,13 @@ export function fmtDateTimeAr(val) {
   return d.toLocaleString('es-AR');
 }
 
+export function fmtHoraAr(val) {
+  if (!val) return '';
+  const d = val instanceof Date ? val : new Date(val);
+  if (Number.isNaN(d.getTime())) return String(val);
+  return d.toLocaleTimeString('es-AR', { hour: '2-digit', minute: '2-digit' });
+}
+
 export function fmtMonthYearAr(val) {
   if (!val) return '';
   const d = val instanceof Date ? val : new Date(val);
@@ -746,6 +753,9 @@ const BADGE_ESTADO_MAPA = Object.freeze({
  * usuario completo o un nombre suelto.
  */
 export function avatarHtml(usuarioOTexto, { clase = '' } = {}) {
+  if (typeof usuarioOTexto === 'object' && usuarioOTexto !== null && usuarioOTexto.username === 'vagnora.bot') {
+    return `<span class="avatar avatar-bot ${esc(clase)}" aria-hidden="true"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 8V4.5"/><circle cx="12" cy="3.2" r="1.3" fill="currentColor" stroke="none"/><rect x="4" y="8" width="16" height="11" rx="4"/><path d="M3 12.5v3M21 12.5v3"/><circle cx="9" cy="13" r="1.15" fill="currentColor" stroke="none"/><circle cx="15" cy="13" r="1.15" fill="currentColor" stroke="none"/><path d="M9.3 16.4q2.7 1.9 5.4 0"/></svg></span>`;
+  }
   const texto = typeof usuarioOTexto === 'string'
     ? usuarioOTexto
     : String(usuarioOTexto?.nombre || usuarioOTexto?.username || '');
