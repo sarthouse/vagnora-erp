@@ -1367,7 +1367,7 @@ export class MensajesInternosService {
       this.enviarSistema({
         empresaId: this._empresaActiva(user),
         destinatarioId: Number(user.id),
-        asunto: 'Vagnora Bot',
+        asunto: '',
         cuerpo: respuesta,
         tipoNotificacion: 'dm',
       });

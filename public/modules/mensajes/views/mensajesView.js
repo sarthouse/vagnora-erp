@@ -79,6 +79,8 @@ export async function renderMensajesView() {
     return html.replace(new RegExp(`@(${nombres.join('|')})\\b`, 'gi'), '<span class="msg-mencion">@$1</span>');
   };
 
+  const sinFormato = (t) => String(t || '').replace(/\*\*/g, '').replace(/`([^`]+)`/g, '$1');
+
   const pintarVacio = (texto) => {
     const hilo = hiloEl();
     if (hilo) hilo.innerHTML = `<div class="msg-vacio">${esc(texto)}</div>`;
@@ -97,7 +99,7 @@ export async function renderMensajesView() {
             <span class="msg-canal-icon" aria-hidden="true">#</span>
             <span class="msg-item-texts">
               <span class="msg-item-name">${esc(c.nombre)}${c.no_leidos ? `<span class="msg-unread">${c.no_leidos}</span>` : ''}</span>
-              <span class="msg-item-preview">${esc(c.ultimo_mensaje ? `${c.ultimo_mensaje.remitente_nombre}: ${c.ultimo_mensaje.cuerpo}` : 'Sin mensajes todavía')}</span>
+              <span class="msg-item-preview">${esc(c.ultimo_mensaje ? `${c.ultimo_mensaje.remitente_nombre}: ${sinFormato(c.ultimo_mensaje.cuerpo)}` : 'Sin mensajes todavía')}</span>
             </span>
           </button>`).join('')
       : '<p class="muted">Sin canales. Creá el primero con el botón +.</p>';
@@ -112,7 +114,7 @@ export async function renderMensajesView() {
             ${conPresencia({ id: d.usuario_id, nombre: d.nombre, estado_presencia: d.estado_presencia, estado_texto: d.estado_texto, ultima_conexion_en: d.ultima_conexion_en })}
             <span class="msg-item-texts">
               <span class="msg-item-name">${esc(d.nombre)}${d.no_leidos ? `<span class="msg-unread">${d.no_leidos}</span>` : ''}</span>
-              <span class="msg-item-preview">${esc(d.esBot ? 'Escribile «ayuda» para empezar' : (d.ultimo_mensaje?.cuerpo || ''))}</span>
+              <span class="msg-item-preview">${esc(d.esBot ? 'Escribile «ayuda» para empezar' : sinFormato(d.ultimo_mensaje?.cuerpo || ''))}</span>
             </span>
           </button>`).join('')
       : '<p class="muted">Todavía no hay conversaciones directas.</p>';
@@ -214,6 +216,32 @@ export async function renderMensajesView() {
       ? mensajes.filter((m) => `${m.asunto || ''} ${m.cuerpo || ''}`.toLowerCase().includes(filtroBusqueda.toLowerCase()))
       : mensajes;
     if (!visibes.length) {
+      if (!filtroBusqueda && seleccion?.tipo === 'dm' && Number(seleccion.id) === Number(conversaciones.bot?.id || 0) && !mensajes.length) {
+        hilo.innerHTML = `<div class="msg-vacio">
+          <p><strong>Soy Vagnora Bot.</strong> Preguntame por mensaje directo:</p>
+          <p class="msg-bot-chips">
+            <button type="button" class="btn btn-sm" data-bot-cmd="stock ">stock …</button>
+            <button type="button" class="btn btn-sm" data-bot-cmd="ventas">ventas de hoy</button>
+            <button type="button" class="btn btn-sm" data-bot-cmd="caja">caja abierta</button>
+            <button type="button" class="btn btn-sm" data-bot-cmd="tareas">mis tareas</button>
+            <button type="button" class="btn btn-sm" data-bot-cmd="en linea">quién está en línea</button>
+            <button type="button" class="btn btn-sm" data-bot-cmd="hora">hora</button>
+            <button type="button" class="btn btn-sm" data-bot-cmd="ayuda">ayuda</button>
+          </p>
+          <p class="muted text-sm">Lo que no entiendo te lo digo. Esto es un bot de reglas, no una IA: responde sobre stock, caja, ventas, tareas y presencia de esta empresa.</p>
+        </div>`;
+        hilo.querySelectorAll('[data-bot-cmd]').forEach((btn) => {
+          btn.addEventListener('click', async () => {
+            const el = inputEl();
+            if (!el) return;
+            const texto = btn.dataset.botCmd;
+            if (texto.endsWith(' ')) { el.value = texto; el.focus(); return; }
+            el.value = texto;
+            await enviar();
+          });
+        });
+        return;
+      }
       hilo.innerHTML = filtroBusqueda
         ? `<div class="msg-vacio">Ningún mensaje coincide con «${esc(filtroBusqueda)}». Escribí /buscar sin texto para limpiar.</div>`
         : '<div class="msg-vacio">Todavía no hay mensajes acá. Escribí el primero abajo.</div>';
@@ -834,7 +862,8 @@ export async function renderMensajesView() {
     const inp = inputEl();
     const cuerpo = (inp?.value || '').trim();
     if (!seleccion) return;
-    if (cuerpo.startsWith('/')) {
+    const esChatBot = seleccion.tipo === 'dm' && Number(seleccion.id) === Number(conversaciones.bot?.id || 0);
+    if (cuerpo.startsWith('/') && !esChatBot) {
       if (procesarComando(cuerpo)) { inp.value = ''; return; }
     }
     if (!cuerpo && !adjuntoPendiente) return;
@@ -927,12 +956,14 @@ export async function renderMensajesView() {
     bodyHtml: `
       <div class="msg-layout">
         <aside class="msg-side" aria-label="Canales y conversaciones">
+          <div class="msg-side-fija">
           <button type="button" class="msg-item" id="msg-ir-bandeja">
             <span class="msg-canal-icon" aria-hidden="true">@</span>
             <span class="msg-item-texts"><span class="msg-item-name">Bandeja de entradas<span class="msg-unread" id="msg-bandeja-count" hidden>0</span></span><span class="msg-item-preview">Menciones, directos y recordatorios</span></span>
           </button>
           <div class="msg-buscar-box">
             <input type="search" id="msg-buscar-input" placeholder="Buscar mensajes en todo…" aria-label="Buscar mensajes">
+          </div>
           </div>
           <div class="msg-side-head"><span>Canales</span>${renderActionBtn({ icon: 'plus', title: 'Nuevo canal', attrs: { id: 'msg-nuevo-canal' } })}</div>
           <nav id="msg-canales"></nav>
