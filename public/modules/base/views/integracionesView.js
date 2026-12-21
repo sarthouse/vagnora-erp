@@ -807,6 +807,14 @@ export async function renderApiDocsView() {
 
   let seleccionado = null;
   let dominioFiltro = null;
+  let vistaDocs = 'api-docs-endpoints';
+  const pintarVistaDocs = (vistaId) => {
+    vistaDocs = vistaId;
+    root.querySelector('#api-docs-detail')?.toggleAttribute('hidden', vistaId !== 'api-docs-endpoints');
+    root.querySelector('#api-docs-eventos')?.toggleAttribute('hidden', vistaId !== 'api-docs-eventos');
+    root.querySelector('#api-docs-permisos')?.toggleAttribute('hidden', vistaId !== 'api-docs-permisos');
+    root.querySelectorAll('[data-api-anchor]').forEach(b => b.classList.toggle('is-active', b.dataset.apiAnchor === vistaId));
+  };
   const normalizarDominio = (s) => String(s || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim();
   const seccionesAbiertas = new Set();
   let lenguajeActivo = 'curl';
@@ -831,13 +839,13 @@ export async function renderApiDocsView() {
         </div>
         <div class="api-docs-main-col">
           <div class="card api-docs-detail" id="api-docs-detail"></div>
-          <div class="card api-docs-section" id="api-docs-eventos">
+          <div class="card api-docs-section" id="api-docs-eventos" hidden>
             <h2 class="api-docs-section-title">Eventos de webhook</h2>
             <p class="muted api-docs-section-desc">Se disparan ante hechos del negocio y se entregan a los webhooks suscriptos.</p>
             <div id="api-docs-eventos-filtro"></div>
             <div id="api-docs-events"></div>
           </div>
-          <div class="card api-docs-section" id="api-docs-permisos">
+          <div class="card api-docs-section" id="api-docs-permisos" hidden>
             <h2 class="api-docs-section-title">Permisos disponibles</h2>
             <p class="muted">Estos son los permisos que se pueden asignar a una API Key. Sin el permiso de un endpoint, la API responde 403 aunque el token sea válido.</p>
             <div id="api-docs-permisos-filtro"></div>
@@ -873,6 +881,7 @@ export async function renderApiDocsView() {
   const ORDEN_PASOS = { Contactos: 1, Inventario: 2, Ventas: 3, Compras: 4, Contabilidad: 5, Producción: 6, Proyectos: 7, Tesorería: 8, Casos: 9, RRHH: 10, CRM: 11, Flotas: 12 };
 
   const drawDetail = () => {
+    if (typeof pintarVistaDocs === 'function' && vistaDocs !== 'api-docs-endpoints') pintarVistaDocs('api-docs-endpoints');
     dominioFiltro = seleccionado?.tag || null;
     dibujarEventos();
     pintarFiltrosDominio();
@@ -886,7 +895,7 @@ export async function renderApiDocsView() {
         </div>
         <p>Para llamar a la API enviá tu API Key en cada request, sin iniciar sesión.</p>
         <h3>Cómo conseguir el token por primera vez</h3>
-        <p>Con un usuario administrador: Integraciones → REST API y Webhooks → API Keys → Nueva API Key. Elegí nombre y usuario asociado, y confirmá con tu contraseña. El token (<code>vg_live_...</code>) se muestra una sola vez: copialo y guardalo en tu integración, porque en el servidor solo queda su hash y no se puede recuperar. Si lo perdés, rotá el token desde la ficha de la clave (el anterior deja de funcionar al instante).</p>
+        <p>Con un usuario administrador: Integraciones → Claves de acceso → Nueva API Key. Elegí nombre y usuario asociado, y confirmá con tu contraseña. El token (<code>vg_live_...</code>) se muestra una sola vez: copialo y guardalo en tu integración, porque en el servidor solo queda su hash y no se puede recuperar. Si lo perdés, rotá el token desde la ficha de la clave (el anterior deja de funcionar al instante).</p>
         <h3>Duración del token</h3>
         <p>Sin fecha de expiración cargada, el token no vence: sigue activo hasta que lo desactives, lo elimines o lo rotes. Podés cargar una expiración al crear o editar la clave; al llegar esa fecha, la API responde 401 por clave expirada.</p>
         <h3>Headers de autenticación</h3>
@@ -1144,21 +1153,10 @@ export async function renderApiDocsView() {
 
   root.querySelectorAll('[data-api-anchor]').forEach(btn => {
     btn.addEventListener('click', () => {
-      const target = document.getElementById(btn.dataset.apiAnchor);
-      target?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      pintarVistaDocs(btn.dataset.apiAnchor);
+      root.querySelector('#app-view')?.scrollTo({ top: 0 });
     });
   });
-  const navLinks = root.querySelectorAll('[data-api-anchor]');
-  const pintarNavActiva = (id) => navLinks.forEach(b => b.classList.toggle('is-active', b.dataset.apiAnchor === id));
-  if ('IntersectionObserver' in window) {
-    const obs = new IntersectionObserver((entries) => {
-      for (const en of entries) if (en.isIntersecting) pintarNavActiva(en.target.id);
-    }, { rootMargin: '-30% 0px -55% 0px' });
-    ['api-docs-endpoints', 'api-docs-eventos', 'api-docs-permisos'].forEach(id => {
-      const el = document.getElementById(id);
-      if (el) obs.observe(el);
-    });
-  }
 
   drawList();
   drawDetail();
