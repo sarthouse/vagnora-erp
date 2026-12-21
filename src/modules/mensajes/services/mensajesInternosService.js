@@ -233,6 +233,11 @@ export class MensajesInternosService {
       tipo: 'mensaje', empresa_id: this._empresaActiva(user), canal_id: null,
       remitente_usuario_id: uid, destinatario_usuario_id: destinatarioId, mensaje_id: id,
     });
+    const destinoFila = this.usuarioRepo.findById(destinatarioId);
+    if (destinoFila?.username === 'vagnora.bot' && cuerpo) {
+      const textoUsuario = cuerpo;
+      setImmediate(() => this._responderComoBot(user, textoUsuario));
+    }
     this._crearNotificaciones({
       empresaId: this._empresaActiva(user), mensajeId: id, canalId: null,
       destinatarios: new Map([[destinatarioId, 'dm']]),
@@ -326,10 +331,12 @@ export class MensajesInternosService {
       };
     }).sort((a, b) => String(b.ultimo_mensaje?.creado_en || '').localeCompare(String(a.ultimo_mensaje?.creado_en || '')));
 
+    let botFila = null;
+    try { botFila = this._asegurarUsuarioBot(); } catch { botFila = null; }
     const usuarios = this.usuarioRepo.query()
       .select('id', 'nombre', 'username', 'email', 'estado_presencia', 'estado_texto', 'ultima_conexion_en')
       .all()
-      .filter(u => Number(u.id) !== uid && Number(u.activo) !== 0)
+      .filter(u => Number(u.id) !== uid && Number(u.activo) !== 0 && u.username !== 'vagnora.bot')
       .map(u => ({
         id: u.id,
         nombre: this._nombreUsuario(u),
@@ -341,7 +348,15 @@ export class MensajesInternosService {
       }))
       .sort((a, b) => a.nombre.localeCompare(b.nombre));
 
-    return { canales, directos, usuarios };
+    return {
+      canales, directos, usuarios,
+      bot: botFila ? {
+        id: botFila.id, nombre: this._nombreUsuario(botFila), username: botFila.username,
+        estado_presencia: botFila.estado_presencia || 'ocupado',
+        estado_texto: botFila.estado_texto || 'Automatizaciones',
+        ultima_conexion_en: botFila.ultima_conexion_en || '',
+      } : null,
+    };
   }
 
   listarHiloDM(user, otroId, { antesId = 0, limite = 100 } = {}) {
@@ -708,7 +723,7 @@ export class MensajesInternosService {
     return this.usuarioRepo.findById(id);
   }
 
-  enviarSistema({ empresaId = 1, destinatarioId = null, canalId = null, asunto = '', cuerpo = '' } = {}) {
+  enviarSistema({ empresaId = 1, destinatarioId = null, canalId = null, asunto = '', cuerpo = '', tipoNotificacion = 'recordatorio' } = {}) {
     const bot = this._asegurarUsuarioBot();
     if (!String(cuerpo || '').trim() && !asunto) return null;
     const id = this.mensajeRepo.create({
@@ -730,7 +745,7 @@ export class MensajesInternosService {
     if (destinatarioId) {
       this._crearNotificaciones({
         empresaId: Number(empresaId) || 1, mensajeId: id, canalId: canalId ? Number(canalId) : null,
-        destinatarios: new Map([[Number(destinatarioId), 'recordatorio']]),
+        destinatarios: new Map([[Number(destinatarioId), tipoNotificacion]]),
         cuerpoParaEmail: cuerpo, remitenteNombre: 'Vagnora Bot', asuntoEmail: 'Recordatorio de Conversaciones',
       });
     }
@@ -1342,6 +1357,125 @@ export class MensajesInternosService {
     if (!path.resolve(ruta).startsWith(path.resolve(dir) + path.sep)) return null;
     if (!fs.existsSync(ruta) || !fs.statSync(ruta).isFile()) return null;
     return { ruta, nombre: mensaje.adjunto_nombre || nombre };
+  }
+
+
+  _responderComoBot(user, texto) {
+    try {
+      const respuesta = this.procesarComandoBot(user, texto);
+      if (!respuesta) return;
+      this.enviarSistema({
+        empresaId: this._empresaActiva(user),
+        destinatarioId: Number(user.id),
+        asunto: 'Vagnora Bot',
+        cuerpo: respuesta,
+        tipoNotificacion: 'dm',
+      });
+    } catch { /* el bot nunca debe tumbar el envio del usuario */ }
+  }
+
+  procesarComandoBot(user, textoCrudo) {
+    const uid = this._validarParticipante(user);
+    const empresaId = this._empresaActiva(user);
+    const texto = String(textoCrudo || '').trim();
+    const norm = (v) => String(v || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+    const t = norm(texto).replace(/^\//, '').trim();
+    const fmtN = (n) => {
+      const v = Number(n || 0);
+      return Number.isInteger(v) ? String(v) : v.toFixed(2).replace('.', ',');
+    };
+    const fmtM = (n) => `$ ${Number(n || 0).toLocaleString('es-AR', { maximumFractionDigits: 2 })}`;
+
+    if (!t || ['hola', 'ayuda', 'menu', 'que podes hacer', 'que sabes hacer'].includes(t) || t.startsWith('que podes')) {
+      return [
+        'Hola. Soy el **Vagnora Bot**. Puedo responderte esto por mensaje directo:',
+        '- **stock** <nombre o código>: existencias de productos',
+        '- **ventas**: ventas confirmadas de hoy',
+        '- **caja**: sesiones de POS abiertas y su total vendido',
+        '- **tareas**: tus tareas pendientes',
+        '- **en linea**: quiénes están conectados ahora',
+        '- **hora**: fecha y hora actual del servidor',
+        'Escribime cualquiera de esas palabras.',
+      ].join('\n');
+    }
+
+    if (t === 'hora' || t === 'fecha') {
+      const ahora = new Date();
+      return `Son las ${String(ahora.getHours()).padStart(2, '0')}:${String(ahora.getMinutes()).padStart(2, '0')} del ${ahora.toISOString().slice(0, 10)}.`;
+    }
+
+    if (t.startsWith('stock')) {
+      const termino = texto.replace(/^stock\s*/i, '').trim();
+      if (!termino) return 'Escribí **stock** seguido del nombre o código, por ejemplo: `stock zapato`.';
+      const q = norm(termino);
+      const productos = new BaseRepository({ model: MODELS.productos }).query()
+        .where('empresa_id', empresaId)
+        .limit(500)
+        .all()
+        .filter((p) => norm(`${p.nombre} ${p.sku} ${p.codigo_barras}`).includes(q))
+        .slice(0, 5);
+      if (!productos.length) return `No encontré productos que coincidan con «${termino}».`;
+      const quantRepo = new BaseRepository({ model: MODELS.stock_quants });
+      const lineas = productos.map((p) => {
+        const filas = quantRepo.query().where('producto_id', p.id).all();
+        const disp = filas.reduce((acc, x) => acc + Number(x.cantidad || 0) - Number(x.cantidad_reservada || 0), 0);
+        return `- **${p.nombre}**${p.sku ? ` (${p.sku})` : ''}: ${fmtN(disp)} disponibles`;
+      });
+      return [`Stock para «${termino}»:`, ...lineas].join('\n');
+    }
+
+    if (t.includes('caja') || t.includes('arqueo') || t.includes('sesion')) {
+      const repo = new BaseRepository({ model: MODELS.caja_sesiones });
+      const abiertas = repo.query()
+        .where('empresa_id', empresaId)
+        .where('estado', 'Abierta')
+        .orderBy('fecha_apertura', 'DESC')
+        .limit(10)
+        .all();
+      if (!abiertas.length) return 'No hay sesiones de caja abiertas ahora.';
+      const lineas = abiertas.map((s) => {
+        const quien = s.usuario_id ? this._nombreUsuario(this.usuarioRepo.findById(Number(s.usuario_id))) : 'Sin usuario';
+        return `- ${quien}: vendido **${fmtM(s.total_ventas)}** desde ${String(s.fecha_apertura || '').slice(0, 16).replace('T', ' ')}`;
+      });
+      return ['Sesiones de caja abiertas:', ...lineas].join('\n');
+    }
+
+    if (t.includes('venta')) {
+      const hoy = new Date().toISOString().slice(0, 10);
+      const repo = new BaseRepository({ model: MODELS.ventas });
+      const filas = repo.query()
+        .where('empresa_id', empresaId)
+        .where('fecha', hoy)
+        .all()
+        .filter((v) => ['Confirmada', 'Entregada'].includes(String(v.estado || '')));
+      const total = filas.reduce((acc, v) => acc + Number(v.total || 0), 0);
+      return `Hoy van **${filas.length}** ventas confirmadas por **${fmtM(total)}**.`;
+    }
+
+    if (t.includes('tarea') || t.includes('pendiente')) {
+      const repo = new BaseRepository({ model: MODELS.tareas });
+      const filas = repo.query()
+        .where('empresa_id', empresaId)
+        .where('responsable_id', uid)
+        .all()
+        .filter((x) => !['Completada', 'Cancelada'].includes(String(x.estado || '')))
+        .sort((a, b) => String(a.fecha_vencimiento || '9999').localeCompare(String(b.fecha_vencimiento || '9999')))
+        .slice(0, 10);
+      if (!filas.length) return 'No tenés tareas pendientes asignadas.';
+      const lineas = filas.map((x) => `- ${x.titulo}${x.fecha_vencimiento ? ` (vence ${String(x.fecha_vencimiento).slice(0, 10)})` : ''}`);
+      return [`Tenés **${filas.length}** tareas pendientes:`, ...lineas].join('\n');
+    }
+
+    if (t.includes('en linea') || t.includes('conectados') || t.includes('quien esta')) {
+      const ahora = Date.now();
+      const enLinea = this.usuarioRepo.query().select('id', 'nombre', 'username', 'estado_presencia', 'ultima_conexion_en').all()
+        .filter((u) => Number(u.activo) !== 0 && u.ultima_conexion_en && (ahora - new Date(u.ultima_conexion_en).getTime() < 45000));
+      if (!enLinea.length) return 'No hay nadie conectado ahora además de vos.';
+      const lineas = enLinea.map((u) => `- ${this._nombreUsuario(u)} (${u.estado_presencia || 'disponible'})`);
+      return ['Están en línea ahora:', ...lineas].join('\n');
+    }
+
+    return 'No entendí el comando. Escribí **ayuda** para ver lo que puedo hacer.';
   }
 
   _conNombres(msg) {
