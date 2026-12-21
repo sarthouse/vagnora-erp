@@ -9,7 +9,7 @@
   overflow: hidden;
   background: var(--surface);
   height: calc(100dvh - 235px);
-  min-height: 420px;
+  min-height: 320px;
 }
 .msg-layout.has-info { grid-template-columns: 300px minmax(0, 1fr) 280px; }
 .msg-info {
@@ -28,10 +28,6 @@
 .msg-grupo-propio { flex-direction: row-reverse; }
 .msg-grupo-propio .msg-grupo-cuerpo {
   background: var(--accent-bg);
-  border-radius: var(--radius-md);
-  padding: 8px 12px;
-  flex: 0 1 auto;
-  max-width: 78%;
 }
 .msg-grupo-propio .msg-linea-acciones { justify-content: flex-end; }
 .msg-linea-menu-wrap { position: relative; display: inline-flex; }
@@ -167,13 +163,21 @@
   color: var(--text-secondary);
   padding: 24px 16px;
 }
+.msg-bot-chips { display: flex; gap: 8px; flex-wrap: wrap; justify-content: center; margin: 12px 0; }
 .msg-grupo { display: flex; gap: 10px; margin-top: 16px; align-items: flex-start; }
 .msg-grupo:first-child { margin-top: 0; }
-.msg-grupo-cuerpo { min-width: 0; flex: 1; padding-top: 2px; }
+.msg-grupo-cuerpo {
+  min-width: 0; flex: 0 1 auto; max-width: 78%;
+  align-self: flex-start;
+  background: var(--surface-alt);
+  border-radius: var(--radius-md);
+  padding: 8px 12px;
+}
 .msg-grupo-head { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; }
 .msg-grupo-nombre { font-weight: var(--fw-bold); font-size: var(--fs-sm); }
 .msg-grupo-hora { color: var(--text-secondary); font-size: var(--fs-2xs); }
-.msg-linea { font-size: var(--fs-sm); line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; }
+.msg-linea { font-size: var(--fs-sm); line-height: 1.5; overflow-wrap: anywhere; }
+.msg-rich { white-space: pre-wrap; }
 .msg-asunto { font-weight: var(--fw-semibold); }
 .msg-composer {
   border-top: 1px solid var(--border);
@@ -192,7 +196,17 @@
 .msg-presencia-disponible { background: var(--success); }
 .msg-presencia-ocupado { background: var(--danger); }
 .msg-presencia-ausente { background: var(--text-tertiary); }
+.msg-side-fija {
+  position: sticky;
+  top: -6px;
+  background: var(--surface);
+  z-index: var(--z-1);
+  padding-bottom: 6px;
+}
 .msg-estado {
+  position: sticky;
+  bottom: -4px;
+  background: var(--surface);
   margin-top: auto;
   border-top: 1px solid var(--border);
   padding: 10px 8px 4px;
