@@ -88,7 +88,7 @@ const router = createRouter()
   .post('/api/nomina/convenios/:id/categorias', ({ params, body, user }) => ({ id: cctSvc.createCategoria({ ...(body || {}), convenio_id: Number(params.id) }, user)?.id }))
   .put('/api/nomina/categorias/:id', ({ params, body, user }) => { orNotFound(cctSvc.updateCategoria(Number(params.id), body, user), 'Categoría no encontrada'); return { ok: true }; })
   .del('/api/nomina/categorias/:id', ({ params }) => { orNotFound(cctSvc.deleteCategoria(Number(params.id)), 'Categoría no encontrada'); return { ok: true }; })
-  .get('/api/nomina/cct/escala', ({ query }) => cctSvc.resolverEscala({
+  .get('/api/nomina/cct/escala', ({ query }) => cctSvc.resolverEscalaCct({
     categoria_id: query.get('categoria_id') ? Number(query.get('categoria_id')) : null,
     convenio_id: query.get('convenio_id') ? Number(query.get('convenio_id')) : null,
     periodo: query.get('periodo') || '',

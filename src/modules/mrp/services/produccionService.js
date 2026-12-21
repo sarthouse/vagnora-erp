@@ -1564,3 +1564,16 @@ export const getCapacidadTrabajo = (...args) => defaultProduccionService.getCapa
 export const getRendimientoTrabajo = (...args) => defaultProduccionService.getRendimientoTrabajo(...args);
 
 export const congelarSnapshotOrden = (...args) => defaultProduccionService.congelarSnapshotOrden(...args);
+export const listScoringTalleres = (...args) => defaultProduccionService.listScoringTalleres(...args);
+export const getScoringTaller = (...args) => defaultProduccionService.getScoringTaller(...args);
+export const prepararEnvioEtapa = (...args) => defaultProduccionService.prepararEnvioEtapa(...args);
+export const confirmarEnvioEtapa = (...args) => defaultProduccionService.confirmarEnvioEtapa(...args);
+export const recepcionarEtapa = (...args) => defaultProduccionService.recepcionarEtapa(...args);
+export const devolverRemanenteEtapa = (...args) => defaultProduccionService.devolverRemanenteEtapa(...args);
+export const listEtapasPorTaller = (...args) => defaultProduccionService.listEtapasPorTaller(...args);
+export const avisarEtapaTaller = (...args) => defaultProduccionService.avisarEtapaTaller(...args);
+export const listTarifasTaller = (...args) => defaultProduccionService.listTarifasTaller(...args);
+export const createTarifaTaller = (...args) => defaultProduccionService.createTarifaTaller(...args);
+export const updateTarifaTaller = (...args) => defaultProduccionService.updateTarifaTaller(...args);
+export const deleteTarifaTaller = (...args) => defaultProduccionService.deleteTarifaTaller(...args);
+export const selloService = defaultProduccionService.selloService;
