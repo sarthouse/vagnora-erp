@@ -1031,6 +1031,7 @@ export class MensajesInternosService {
           canal_id: canalId ? Number(canalId) : null,
           tipo: String(tipo || 'mencion'),
           leida_en: '',
+          creado_en: new Date().toISOString(),
         });
         creadas.push(id);
         const usuario = this.usuarioRepo.findById(Number(destId));
@@ -1399,7 +1400,7 @@ export class MensajesInternosService {
       ].join('\n');
     }
 
-    if (t === 'hora' || t === 'fecha') {
+    if (t.startsWith('hora') || t.startsWith('fecha')) {
       const ahora = new Date();
       return `Son las ${String(ahora.getHours()).padStart(2, '0')}:${String(ahora.getMinutes()).padStart(2, '0')} del ${ahora.toISOString().slice(0, 10)}.`;
     }
