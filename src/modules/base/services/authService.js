@@ -810,6 +810,7 @@ export function listUsuarios() {
     }
   } catch { /* sin auditoría cargada: la lista sigue funcionando */ }
   return usuarioRepo.query('u')
+    .where('u.username', '<>', 'vagnora.bot')
     .select(
       "u.id, u.username, u.nombre, u.email, u.firma_correo, u.grupo_id, u.contacto_id, u.activo, u.created_at, u.updated_at",
       "COALESCE(g.nombre, 'Sin grupo') as grupo_nombre, COALESCE(g.es_admin, 0) as es_admin",
