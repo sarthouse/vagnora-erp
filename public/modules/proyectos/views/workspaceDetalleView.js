@@ -246,6 +246,23 @@ export async function renderWorkspaceDetalleView(container, tipo, idParam) {
     actions.push({ label: 'Descargar PDF', variant: 'secondary', onClick: () => openPdfFromGetEndpoint(`/api/print/documento/${idParam}/pdf`) });
   }
   if (!isNew && tipo === 'tarea') {
+    const seguidoresTarea = Array.isArray(item?.seguidores) ? item.seguidores : [];
+    const yoIdTarea = Number(window.__currentUser?.id || 0);
+    const sigoTarea = seguidoresTarea.some((seg) => Number(seg.usuario_id) === yoIdTarea);
+    actions.push({
+      label: sigoTarea ? `Siguiendo (${seguidoresTarea.length})` : `Seguir tarea${seguidoresTarea.length ? ` (${seguidoresTarea.length})` : ''}`,
+      variant: 'secondary',
+      onClick: async () => {
+        try {
+          if (sigoTarea) await api(`/api/tareas/${idParam}/seguir`, { method: 'DELETE' });
+          else await api(`/api/tareas/${idParam}/seguir`, { method: 'POST', body: {} });
+          toast(sigoTarea ? 'Dejaste de seguir la tarea' : 'Ahora seguís esta tarea');
+          await renderWorkspaceDetalleView(root, tipo, idParam);
+        } catch (err) {
+          toast(err.message || 'No se pudo actualizar el seguimiento', true);
+        }
+      },
+    });
     actions.push({
       label: 'Eliminar tarea',
       variant: 'danger',

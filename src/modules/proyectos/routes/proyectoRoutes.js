@@ -25,6 +25,8 @@ tareaRouter.post('/api/tareas/:id/timer/iniciar', async ({ params, body, user })
   const { defaultTiempoService } = await import('../services/tiempoService.js');
   return defaultTiempoService.iniciarTimer(Number(params.id), body || {}, user);
 }, { status: 201 });
+tareaRouter.post('/api/tareas/:id/seguir', ({ params, user }) => tareas.seguirTarea(Number(params.id), user?.id));
+tareaRouter.del('/api/tareas/:id/seguir', ({ params, user }) => tareas.dejarDeSeguirTarea(Number(params.id), user?.id));
 tareaRouter.post('/api/tareas/:id/timer/detener', async ({ params, body, user }) => {
   const { defaultTiempoService } = await import('../services/tiempoService.js');
   return defaultTiempoService.detenerTimer(Number(params.id), body || {}, user);

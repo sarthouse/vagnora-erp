@@ -1,6 +1,7 @@
 import { BaseRepository } from '../../../core/BaseRepository.js';
 import { ESTADOS_TAREA } from '../../../core/stateMachine.js';
 import { MODELS } from '../../../db/models.js';
+import { domainBus } from '../../../core/eventBus.js';
 
 const ESTADOS_VALIDOS = new Set(Object.values({
   PENDIENTE: ESTADOS_TAREA.PENDIENTE,
@@ -73,6 +74,7 @@ export function parseChecklist(json) {
 export class TareaService {
   constructor(deps = {}) {
     this.tareaRepo = deps.tareaRepo || new BaseRepository({ model: MODELS.tareas });
+    this.seguidorRepo = deps.seguidorRepo || new BaseRepository({ model: MODELS.tarea_seguidores });
     this.usuarioRepo = deps.usuarioRepo || new BaseRepository({ table: 'usuarios' });
   }
 
@@ -140,7 +142,57 @@ export class TareaService {
   }
 
   getTareaById(id) {
-    return this._baseQuery().where('t.id', Number(id)).get();
+    const row = this._baseQuery().where('t.id', Number(id)).get();
+    if (row) row.seguidores = this.listarSeguidores(row.id);
+    return row;
+  }
+
+  listarSeguidores(tareaId) {
+    return this.seguidorRepo.query().where('tarea_id', Number(tareaId)).all()
+      .map((seg) => {
+        const u = this.usuarioRepo.findById(Number(seg.usuario_id));
+        return { usuario_id: Number(seg.usuario_id), nombre: u?.nombre || u?.username || 'Usuario' };
+      });
+  }
+
+  _asegurarSeguidor(tareaId, usuarioId) {
+    const uidSeg = Number(usuarioId || 0);
+    if (!uidSeg) return;
+    const ya = this.seguidorRepo.query().where('tarea_id', Number(tareaId)).where('usuario_id', uidSeg).get();
+    if (!ya) {
+      try { this.seguidorRepo.create({ tarea_id: Number(tareaId), usuario_id: uidSeg, creado_en: new Date().toISOString() }); }
+      catch { /* duplicado concurrente: ya sigue la tarea */ }
+    }
+  }
+
+  seguirTarea(tareaId, usuarioId) {
+    if (!this.tareaRepo.findById(Number(tareaId))) throw badRequest('La tarea no existe.');
+    this._asegurarSeguidor(tareaId, usuarioId);
+    return { sigo: true, seguidores: this.listarSeguidores(tareaId) };
+  }
+
+  dejarDeSeguirTarea(tareaId, usuarioId) {
+    if (!this.tareaRepo.findById(Number(tareaId))) throw badRequest('La tarea no existe.');
+    const fila = this.seguidorRepo.query().where('tarea_id', Number(tareaId)).where('usuario_id', Number(usuarioId)).get();
+    if (fila) this.seguidorRepo.delete(fila.id);
+    return { sigo: false, seguidores: this.listarSeguidores(tareaId) };
+  }
+
+  _destinatariosTarea(tarea) {
+    const ids = new Set();
+    if (tarea?.responsable_id) ids.add(Number(tarea.responsable_id));
+    for (const seg of this.listarSeguidores(tarea.id)) ids.add(Number(seg.usuario_id));
+    return [...ids];
+  }
+
+  _emitirTarea(tipoEvento, tarea, user, destinatarios) {
+    try {
+      domainBus.emit(tipoEvento, {
+        tareaId: Number(tarea.id), titulo: tarea.titulo || '', proyectoId: tarea.proyecto_id || null,
+        responsableId: tarea.responsable_id || null, actorId: user?.id || null, actorNombre: user?.nombre || user?.username || '',
+        destinatarios: destinatarios || this._destinatariosTarea(tarea),
+      });
+    } catch { /* la notificacion nunca debe romper la operacion */ }
   }
 
   /** Subtareas directas de una tarea. */
@@ -220,7 +272,7 @@ export class TareaService {
     };
     this.tareaRepo.validate(payload);
     this._checkProyecto(payload.proyecto_id);
-    return this.tareaRepo.transaction(() => {
+    const creadoId = this.tareaRepo.transaction(() => {
       if (payload.parent_tarea_id) {
         const parent = this.tareaRepo.findById(payload.parent_tarea_id);
         if (parent && !payload.proyecto_id) payload.proyecto_id = parent.proyecto_id;
@@ -229,6 +281,13 @@ export class TareaService {
       if (estado !== ESTADOS_TAREA.PENDIENTE) this._assertEstadoPermitido({ estado: ESTADOS_TAREA.PENDIENTE, bloqueada_por_id: payload.bloqueada_por_id }, estado);
       return this.tareaRepo.create(payload, user);
     });
+    if (creadoId) {
+      this._asegurarSeguidor(creadoId, payload.responsable_id);
+      if (payload.responsable_id && Number(payload.responsable_id) !== Number(user?.id || 0)) {
+        this._emitirTarea('tarea.asignada', { id: creadoId, titulo: payload.titulo, responsable_id: payload.responsable_id, proyecto_id: payload.proyecto_id }, user, [payload.responsable_id]);
+      }
+    }
+    return creadoId;
   }
 
   updateTarea(id, b, user = null) {
@@ -260,12 +319,23 @@ export class TareaService {
     };
     this.tareaRepo.validate(payload, { partial: true });
     this._checkProyecto(payload.proyecto_id);
-    return this.tareaRepo.transaction(() => {
+    const actualizado = this.tareaRepo.transaction(() => {
       this._validateLinks(payload, ex.id);
       this._assertEstadoPermitido({ ...ex, bloqueada_por_id: payload.bloqueada_por_id }, nextEstado);
       this.tareaRepo.update(ex.id, payload, user);
       return true;
     });
+    if (actualizado) {
+      const tareaAhora = { ...ex, ...payload };
+      if (payload.responsable_id && Number(payload.responsable_id) !== Number(ex.responsable_id || 0)) {
+        this._asegurarSeguidor(ex.id, payload.responsable_id);
+        if (Number(payload.responsable_id) !== Number(user?.id || 0)) this._emitirTarea('tarea.asignada', tareaAhora, user, [payload.responsable_id]);
+      }
+      if (nextEstado === ESTADOS_TAREA.COMPLETADA && ex.estado !== ESTADOS_TAREA.COMPLETADA) {
+        this._emitirTarea('tarea.completada', tareaAhora, user);
+      }
+    }
+    return actualizado;
   }
 
   deleteTarea(id) {
@@ -295,3 +365,6 @@ export const getTareaById = (...a) => defaultTareaService.getTareaById(...a);
 export const createTarea = (...a) => defaultTareaService.createTarea(...a);
 export const updateTarea = (...a) => defaultTareaService.updateTarea(...a);
 export const deleteTarea = (...a) => defaultTareaService.deleteTarea(...a);
+export const seguirTarea = (...a) => defaultTareaService.seguirTarea(...a);
+export const dejarDeSeguirTarea = (...a) => defaultTareaService.dejarDeSeguirTarea(...a);
+export const listarSeguidoresTarea = (...a) => defaultTareaService.listarSeguidores(...a);

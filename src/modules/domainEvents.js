@@ -446,6 +446,26 @@ export function registerDomainSubscribers() {
     } catch { /* el aviso nunca tumba el guardado */ }
   }, { id: 'integraciones:bot_avisos', priority: 35 });
 
+  // ── Tareas: asignacion y cierre avisan al responsable y a los seguidores ──
+  for (const tipoEventoTarea of ['tarea.asignada', 'tarea.completada']) {
+    domainBus.on(tipoEventoTarea, (payload) => {
+      try {
+        const empId = getActiveEmpresaId() || 1;
+        const quien = payload?.actorNombre || '';
+        const que = tipoEventoTarea === 'tarea.completada' ? 'completó' : 'asignó';
+        defaultConversacionesService.notificarTarea({
+          empresaId: empId,
+          tareaId: payload?.tareaId,
+          tituloTarea: payload?.titulo || '',
+          destinatarios: payload?.destinatarios || [],
+          actorId: payload?.actorId,
+          actorNombre: quien,
+          texto: `${quien || 'Alguien'} ${que} la tarea «${payload?.titulo || 'sin título'}»`,
+        });
+      } catch { /* el aviso nunca tumba la operacion */ }
+    }, { id: `tareas:${tipoEventoTarea}`, priority: 45 });
+  }
+
   // ── Tópicos del sistema: el bot avisa a quienes se suscribieron (DM o canal) ──
   for (const ev of WEBHOOK_EVENTS) {
     if (ev.id === 'webhook.test') continue;

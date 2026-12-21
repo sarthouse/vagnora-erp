@@ -393,4 +393,20 @@ export const PROYECTOS_MODELS = {
       { name: 'idx_proyecto_miembros_usuario', columns: ['empresa_id', 'usuario_id'] },
     ],
   },
+
+  tarea_seguidores: {
+    table: 'tarea_seguidores',
+    audit: true,
+    defaultOrder: 'id ASC',
+    fields: {
+      empresa_id: { type: 'INTEGER', notNull: true, default: 1, references: 'empresas(id)', onDelete: 'RESTRICT' },
+      tarea_id: { type: 'INTEGER', notNull: true, required: true, references: 'tareas(id)', onDelete: 'CASCADE' },
+      usuario_id: { type: 'INTEGER', notNull: true, required: true, references: 'usuarios(id)', onDelete: 'CASCADE' },
+      creado_en: { type: 'TEXT', default: '' },
+    },
+    constraints: ['UNIQUE(empresa_id, tarea_id, usuario_id)'],
+    indexes: [
+      { name: 'idx_tarea_seguidores_usuario', columns: ['empresa_id', 'usuario_id'] },
+    ],
+  },
 };
