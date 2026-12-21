@@ -170,33 +170,15 @@ const DEFAULT_GRUPOS = [
     es_admin: 0,
   },
   {
-    nombre: 'Consulta',
-    descripcion: 'Solo lectura operativa (sin contabilidad, RRHH ni proyectos)',
-    permisos_json: JSON.stringify(['produccion.ver', 'inventario.ver', 'contactos.ver', 'compras.ver', 'ventas.ver', 'tesoreria.ver']),
-    es_admin: 0,
-  },
-  {
     nombre: 'Vendedor',
     descripcion: 'Ventas de mostrador, presupuestos y cobro al cliente (no anula ni liquida comisiones)',
     permisos_json: JSON.stringify(['ventas.ver', 'ventas.editar', 'contactos.ver', 'inventario.ver', 'tesoreria.ver', 'tesoreria.cobrar', 'casos.ver']),
     es_admin: 0,
   },
   {
-    nombre: 'Compras',
-    descripcion: 'Órdenes y facturas de proveedores (no anula compras)',
-    permisos_json: JSON.stringify(['compras.ver', 'compras.editar', 'contactos.ver', 'contactos.editar', 'inventario.ver', 'tesoreria.ver']),
-    es_admin: 0,
-  },
-  {
     nombre: 'Depósito',
     descripcion: 'Stock, recepciones, remitos y ajustes (sin precios de venta)',
     permisos_json: JSON.stringify(['inventario.ver', 'inventario.editar', 'inventario.ajustar', 'produccion.ver', 'contactos.ver', 'flotas.ver']),
-    es_admin: 0,
-  },
-  {
-    nombre: 'Producción',
-    descripcion: 'Órdenes de producción y pedidos a medida',
-    permisos_json: JSON.stringify(['produccion.ver', 'produccion.editar', 'inventario.ver', 'compras.ver', 'contactos.ver']),
     es_admin: 0,
   },
   {
@@ -221,12 +203,6 @@ const DEFAULT_GRUPOS = [
     nombre: 'Proyectos',
     descripcion: 'Proyectos, tareas, horas e informes',
     permisos_json: JSON.stringify(['proyectos.ver', 'proyectos.editar', 'proyectos.informes', 'contactos.ver']),
-    es_admin: 0,
-  },
-  {
-    nombre: 'Canales',
-    descripcion: 'WooCommerce, Mercado Libre y Mercado Pago (operación y configuración de canales)',
-    permisos_json: JSON.stringify(['ventas.ver', 'ventas.editar', 'inventario.ver', 'contactos.ver', 'canales.config']),
     es_admin: 0,
   },
   {
