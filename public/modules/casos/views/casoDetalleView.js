@@ -1,7 +1,6 @@
 import { api, toast } from '../../../lib/api.js';
 import { esc, fmtDate, fmtDateTime } from '../../../lib/format.js';
-import { mountPageView } from '../../../lib/engine/index.js';
-import { renderMetaPanel } from '../../../lib/metaPanel.js';
+import { mountDetailView } from '../../../lib/engine/detailEngine.js';
 
 const ESTADOS = ['Abierto', 'En análisis', 'En reparación', 'Esperando cliente', 'Resuelto', 'Cerrado', 'Cancelado'];
 const TIPOS = { soporte: 'Soporte', garantia: 'Garantía', rma: 'RMA / Devolución', reparacion: 'Reparación', mantenimiento: 'Mantenimiento' };
@@ -22,9 +21,10 @@ export async function renderCasoDetalleView({ id }) {
     } catch (err) { toast(err.message, true); }
   };
 
-  mountPageView(root, {
+  mountDetailView(root, {
     title: `Caso ${caso.numero || `#${caso.id}`}${caso.titulo ? ` — ${caso.titulo}` : ''}`,
-    subtitle: `${TIPOS[caso.tipo] || caso.tipo || ''} · Prioridad ${caso.prioridad || 'media'}${caso.contacto_nombre ? ` · ${caso.contacto_nombre}` : ''}`,
+    subtitle: `${esc(TIPOS[caso.tipo] || caso.tipo || '')} · Prioridad ${esc(caso.prioridad || 'media')}${caso.contacto_nombre ? ` · ${esc(caso.contacto_nombre)}` : ''}`,
+    meta: { entidadTipo: 'caso', entidadId: caso.id, titulo: `Actividad del caso ${caso.numero || ''}` },
     breadcrumb: { label: 'Volver a Casos', href: '/casos' },
     actions: [
       { label: 'Estado: ' + (caso.estado || 'Abierto'), primary: false },
@@ -62,16 +62,6 @@ export async function renderCasoDetalleView({ id }) {
             if (destino && destino !== caso.estado) cambiarEstado(destino);
           });
         },
-      },
-      {
-        id: 'actividad',
-        label: 'Actividad',
-        html: '<div id="caso-actividad-host"></div>',
-        onMount: (panel) => renderMetaPanel(panel.querySelector('#caso-actividad-host'), {
-          entidadTipo: 'caso',
-          entidadId: caso.id,
-          titulo: `Actividad del caso ${caso.numero || ''}`,
-        }),
       },
     ],
   });

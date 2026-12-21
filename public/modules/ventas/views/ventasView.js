@@ -10,7 +10,6 @@ import { calcDocumentTotals, parseImpuestosIds, calcLineNet } from '../../comerc
 import { renderKpiStrip, renderFilterBar, renderDataTable, mountViewSchema, showConfirmModal, showFormModal, showPromptModal, mountPageView } from '../../../lib/engine/index.js';
 import { COMPROBANTES_AR, resolveComprobanteMeta, resolveLetraFiscalClient } from '../../../lib/comprobantesAr.js';
 import { ESTADOS_VENTA } from '../../../lib/stateMachine.js';
-import { renderContextTasksPanel } from '../../base/components/contextTasksTab.js';
 
 const DRAFT_VENTA_STATES = [ESTADOS_VENTA.BORRADOR, ESTADOS_VENTA.PRESUPUESTO];
 import {
@@ -772,11 +771,6 @@ export async function renderVentaFormView({ id } = {}) {
         `,
       },
       {
-        id: 'tareas',
-        label: 'Tareas',
-        html: '<div id="vta-tareas-host"></div>',
-      },
-      {
         id: 'auditoria',
         label: 'Auditoría',
         badge: v.cae ? 'CAE' : undefined,
@@ -1184,11 +1178,6 @@ export async function renderVentaFormView({ id } = {}) {
             }
           });
 
-          renderContextTasksPanel(root.querySelector('#vta-tareas-host'), {
-            entidadTipo: 'venta',
-            entidadId: id,
-            titulo: v.numero || `Venta #${id}`,
-          }).catch(() => {});
         }
 
         const refreshNumeroFromSeq = async () => {

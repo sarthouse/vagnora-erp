@@ -1,6 +1,7 @@
 import { api, toast } from './api.js';
-import { esc, fmtDateTime as fmtDateTimeBase, setupFileDropzones } from './format.js';
-import { showConfirmModal, showPromptModal } from './engine/index.js';
+import { esc, fmtDateTime as fmtDateTimeBase, fmtDate as fmtDateBase, setupFileDropzones } from './format.js';
+import { ESTADOS_TAREA } from './ssotConstants.js';
+import { showConfirmModal, showPromptModal, showFormModal } from './engine/index.js';
 
 function fmtDateTime(val) {
   if (!val) return '—';
@@ -50,7 +51,7 @@ const FILTROS_META = [
   { id: 'cambio', label: 'Cambios' },
 ];
 
-export async function renderMetaPanel(container, { entidadTipo, entidadId, titulo, record = null, onClose = null, onCrearTarea = null, filtroInicial = 'todo' } = {}) {
+export async function renderMetaPanel(container, { entidadTipo, entidadId, titulo, record = null, onClose = null, onCrearTarea = null, filtroInicial = 'todo', compacto = false, tareasVinculadas = null } = {}) {
   if (!container) return;
   container.innerHTML = `<div class="card"><div class="empty-state">Cargando actividad…</div></div>`;
 
@@ -62,12 +63,19 @@ export async function renderMetaPanel(container, { entidadTipo, entidadId, titul
     return;
   }
 
+  let tareas = [];
+  if (tareasVinculadas) {
+    const qsT = new URLSearchParams({ referencia_tipo: String(tareasVinculadas.entidadTipo), referencia_id: String(tareasVinculadas.entidadId) });
+    const respT = await api(`/api/tareas?${qsT.toString()}`).catch(() => []);
+    tareas = Array.isArray(respT) ? respT : (respT?.items || respT?.rows || []);
+  }
+
   const notas = bundle.notas || [];
   const adjuntos = bundle.adjuntos || [];
   const mensajes = bundle.mensajes || [];
   const cambios = bundle.cambios || [];
   const filtroActivo = FILTROS_META.some((f) => f.id === filtroInicial) ? filtroInicial : 'todo';
-  const puedeCrearTarea = Boolean(onCrearTarea) || entidadTipo === 'proyecto';
+  const puedeCrearTarea = !tareasVinculadas && (Boolean(onCrearTarea) || entidadTipo === 'proyecto');
 
   const items = [
     ...notas.map((n) => ({ kind: 'nota', fecha: n.created_at || '', ref: n })),
@@ -77,6 +85,7 @@ export async function renderMetaPanel(container, { entidadTipo, entidadId, titul
   ].sort((a, b) => String(b.fecha).localeCompare(String(a.fecha)));
 
   const visibles = filtroActivo === 'todo' ? items : items.filter((it) => it.kind === filtroActivo);
+  if (container.isConnected) container.dispatchEvent(new CustomEvent('ve-meta-count', { detail: { total: items.length }, bubbles: true }));
   const vacioPorFiltro = {
     todo: 'Sin actividad registrada.',
     nota: 'Sin notas internas.',
@@ -131,7 +140,7 @@ export async function renderMetaPanel(container, { entidadTipo, entidadId, titul
   };
 
   container.innerHTML = `
-    <div class="card sx-60acac">
+    <div class="card sx-60acac${compacto ? ' meta-panel-compacto' : ''}">
       <div class="card-header sx-f390bf">
         <div>
           <h3 class="m-0">${esc(titulo || `${entidadTipo} #${entidadId}`)}</h3>
@@ -153,25 +162,32 @@ export async function renderMetaPanel(container, { entidadTipo, entidadId, titul
         </div>
       ` : ''}
 
-      <div class="mb-sm mt-md">
-        ${FILTROS_META.map((f) => `<button type="button" class="btn btn-sm ${filtroActivo === f.id ? 'btn-primary' : 'btn-secondary'}" data-meta-filtro="${f.id}" aria-pressed="${filtroActivo === f.id}">${esc(f.label)}</button>`).join(' ')}
+      ${tareasVinculadas ? `
+      <div class="meta-tareas">
+        <div class="meta-tareas-head">
+          <h4>Tareas vinculadas</h4>
+          <button type="button" class="btn btn-sm btn-primary" id="meta-tarea-nueva">+ Nueva tarea</button>
+        </div>
+        ${tareas.length ? tareas.map((t) => `
+          <div class="meta-tarea-item">
+            <span class="meta-tarea-textos">
+              <span class="meta-tarea-titulo">${esc(t.titulo)}</span>
+              <span class="meta-tarea-meta">${esc(t.responsable_nombre || 'Sin responsable')} · ${esc(t.prioridad || 'Media')}${t.fecha_vencimiento ? ` · vence ${esc(fmtDateBase(t.fecha_vencimiento))}` : ''}</span>
+            </span>
+            <span class="badge ${t.estado === ESTADOS_TAREA.COMPLETADA ? 'badge-ok' : 'badge-parcial'}">${esc(t.estado)}</span>
+            ${t.estado !== ESTADOS_TAREA.COMPLETADA && t.estado !== ESTADOS_TAREA.CANCELADA ? `<button type="button" class="btn btn-sm" data-meta-tarea-completar="${t.id}">Completar</button>` : ''}
+          </div>`).join('') : '<p class="muted">Sin tareas vinculadas.</p>'}
       </div>
-
-      <div class="sx-aef58a">
-        <div>
-          <h4 class="sx-4c7b29">Nueva nota interna</h4>
-          <form id="meta-nota-form" class="sx-da64e6">
-            <input type="text" id="meta-nota-input" placeholder="Escribir nota interna..." required class="sx-da5cd6" />
-            <button type="submit" class="btn btn-primary">Agregar</button>
-          </form>
+      ` : ''}
+      <div class="meta-composer">
+        <div class="meta-composer-destino" role="group" aria-label="Destino del mensaje">
+          <button type="button" class="meta-destino-btn activa" data-meta-destino="nota" aria-pressed="true" title="Queda en la ficha, sin abrir conversación">Nota interna</button>
+          <button type="button" class="meta-destino-btn" data-meta-destino="mensaje" aria-pressed="false" title="Se publica en la conversación del registro">Mensaje al equipo</button>
         </div>
-        <div>
-          <h4 class="sx-4c7b29">Mensaje al equipo</h4>
-          <form id="meta-mensaje-form" class="sx-da64e6">
-            <input type="text" id="meta-mensaje-input" placeholder="Escribir en la conversación del registro..." required class="sx-da5cd6" />
-            <button type="submit" class="btn btn-primary">Enviar</button>
-          </form>
-        </div>
+        <form id="meta-composer-form" class="sx-da64e6">
+          <input type="text" id="meta-composer-input" placeholder="Escribir nota interna..." required class="sx-da5cd6" />
+          <button type="submit" class="btn btn-primary" id="meta-composer-btn">Agregar</button>
+        </form>
         <div>
           <h4 class="sx-4c7b29">Subir archivo</h4>
           <div class="sx-a7409f">
@@ -180,7 +196,12 @@ export async function renderMetaPanel(container, { entidadTipo, entidadId, titul
         </div>
       </div>
 
-      <h4 class="sx-4c7b29 mt-md">Actividad (${visibles.length})</h4>
+      <div class="meta-actividad-head">
+        <h4 class="sx-4c7b29">Actividad (${visibles.length})</h4>
+        <select id="meta-filtro-select" class="input meta-filtro-select" aria-label="Filtrar actividad" title="Filtrar la actividad por tipo">
+          ${FILTROS_META.map((f) => `<option value="${esc(f.id)}" ${filtroActivo === f.id ? 'selected' : ''}>${f.id === 'todo' ? 'Ver todo' : esc(f.label)}</option>`).join('')}
+        </select>
+      </div>
       ${visibles.length === 0 ? `<div class="empty-state sx-6069bb">${esc(vacioPorFiltro[filtroActivo])}</div>` : `
         <div class="sx-40c28f">
           ${visibles.map(itemHtml).join('')}
@@ -191,15 +212,55 @@ export async function renderMetaPanel(container, { entidadTipo, entidadId, titul
   `;
 
   setupFileDropzones(container);
-  const recargar = () => renderMetaPanel(container, { entidadTipo, entidadId, titulo, record, onClose, onCrearTarea, filtroInicial: filtroActivo });
+  const recargar = () => renderMetaPanel(container, { entidadTipo, entidadId, titulo, record, onClose, onCrearTarea, filtroInicial: filtroActivo, compacto, tareasVinculadas });
 
   container.querySelector('#btn-close-meta')?.addEventListener('click', () => {
     container.innerHTML = '';
     if (onClose) onClose();
   });
 
-  container.querySelectorAll('[data-meta-filtro]').forEach((btn) => {
-    btn.addEventListener('click', () => renderMetaPanel(container, { entidadTipo, entidadId, titulo, record, onClose, onCrearTarea, filtroInicial: btn.dataset.metaFiltro }));
+  container.querySelector('#meta-filtro-select')?.addEventListener('change', (e) => {
+    void renderMetaPanel(container, { entidadTipo, entidadId, titulo, record, onClose, onCrearTarea, filtroInicial: e.target.value, compacto, tareasVinculadas });
+  });
+
+  container.querySelector('#meta-tarea-nueva')?.addEventListener('click', async () => {
+    const vals = await showFormModal({
+      title: 'Nueva tarea',
+      submitLabel: 'Crear tarea',
+      fields: [
+        { name: 'titulo', label: 'Título *', required: true, placeholder: 'Ej. Llamar al cliente / Revisar entrega' },
+        { name: 'prioridad', label: 'Prioridad', type: 'select', value: 'Media', options: ['Baja', 'Media', 'Alta', 'Urgente'].map((x) => ({ value: x, label: x })) },
+        { name: 'fecha_vencimiento', label: 'Vencimiento', type: 'date' },
+        { name: 'descripcion', label: 'Descripción', type: 'textarea', rows: 3, full: true },
+      ],
+    });
+    if (!vals) return;
+    try {
+      await api('/api/tareas', {
+        method: 'POST',
+        body: JSON.stringify({
+          ...vals,
+          referencia_tipo: String(tareasVinculadas.entidadTipo),
+          referencia_id: Number(tareasVinculadas.entidadId),
+        }),
+      });
+      toast('Tarea creada');
+      await recargar();
+    } catch (err) {
+      toast(err.message, true);
+    }
+  });
+
+  container.querySelectorAll('[data-meta-tarea-completar]').forEach((btnT) => {
+    btnT.addEventListener('click', async () => {
+      try {
+        await api(`/api/tareas/${btnT.dataset.metaTareaCompletar}`, { method: 'PUT', body: JSON.stringify({ estado: ESTADOS_TAREA.COMPLETADA }) });
+        toast('Tarea completada');
+        await recargar();
+      } catch (err) {
+        toast(err.message, true);
+      }
+    });
   });
 
   container.querySelector('#meta-btn-tarea')?.addEventListener('click', async () => {
@@ -220,32 +281,41 @@ export async function renderMetaPanel(container, { entidadTipo, entidadId, titul
     }
   });
 
-  container.querySelector('#meta-nota-form')?.addEventListener('submit', async (e) => {
-    e.preventDefault();
-    const contenido = container.querySelector('#meta-nota-input').value.trim();
-    if (!contenido) return;
-    try {
-      await api(`/api/notas/${encodeURIComponent(entidadTipo)}/${encodeURIComponent(entidadId)}`, {
-        method: 'POST',
-        body: JSON.stringify({ contenido }),
+  let destinoComposer = 'nota';
+  container.querySelectorAll('[data-meta-destino]').forEach((btnD) => {
+    btnD.addEventListener('click', () => {
+      destinoComposer = btnD.dataset.metaDestino;
+      container.querySelectorAll('[data-meta-destino]').forEach((b) => {
+        const activa = b === btnD;
+        b.classList.toggle('activa', activa);
+        b.setAttribute('aria-pressed', String(activa));
       });
-      toast('Nota agregada');
-      await recargar();
-    } catch (err) {
-      toast(err.message, true);
-    }
+      const inp = container.querySelector('#meta-composer-input');
+      const btnEnviar = container.querySelector('#meta-composer-btn');
+      if (inp) inp.placeholder = destinoComposer === 'nota' ? 'Escribir nota interna...' : 'Escribir en la conversación del registro...';
+      if (btnEnviar) btnEnviar.textContent = destinoComposer === 'nota' ? 'Agregar' : 'Enviar';
+      inp?.focus();
+    });
   });
 
-  container.querySelector('#meta-mensaje-form')?.addEventListener('submit', async (e) => {
+  container.querySelector('#meta-composer-form')?.addEventListener('submit', async (e) => {
     e.preventDefault();
-    const cuerpo = container.querySelector('#meta-mensaje-input').value.trim();
-    if (!cuerpo) return;
+    const texto = container.querySelector('#meta-composer-input').value.trim();
+    if (!texto) return;
     try {
-      await api(`/api/mensajes/entidad/${encodeURIComponent(entidadTipo)}/${encodeURIComponent(entidadId)}`, {
-        method: 'POST',
-        body: JSON.stringify({ cuerpo }),
-      });
-      toast('Mensaje enviado');
+      if (destinoComposer === 'nota') {
+        await api(`/api/notas/${encodeURIComponent(entidadTipo)}/${encodeURIComponent(entidadId)}`, {
+          method: 'POST',
+          body: JSON.stringify({ contenido: texto }),
+        });
+        toast('Nota agregada');
+      } else {
+        await api(`/api/mensajes/entidad/${encodeURIComponent(entidadTipo)}/${encodeURIComponent(entidadId)}`, {
+          method: 'POST',
+          body: JSON.stringify({ cuerpo: texto }),
+        });
+        toast('Mensaje enviado');
+      }
       await recargar();
     } catch (err) {
       toast(err.message, true);

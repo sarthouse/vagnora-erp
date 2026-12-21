@@ -452,12 +452,63 @@
   gap: 16px;
   min-width: 0;
 }
+.ve-detail-ficha {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  padding: 16px 20px;
+}
 .ve-detail-sidebar {
   display: flex;
   flex-direction: column;
   gap: 14px;
   min-width: 0;
 }
+.ve-detail-top-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.ve-meta-count { display: inline-block; min-width: 20px; padding: 0 6px; margin-left: 4px; border-radius: var(--radius-pill); background: var(--accent); color: var(--text-on-accent); font-size: var(--fs-2xs); font-weight: var(--fw-bold); line-height: 1.5; text-align: center; }
+.ve-meta-count[hidden] { display: none; }
+.ve-detail-sidebar-close { display: none; align-self: flex-end; }
+@media (min-width: 1024px) {
+  .ve-detail-ficha { align-self: stretch; }
+  .ve-detail-sidebar { align-self: stretch; height: auto; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-md); padding: 16px 20px; }
+  .ve-detail-shell.ve-meta-cerrado .ve-detail-sidebar { display: none; }
+  .ve-detail-shell.ve-meta-cerrado .ve-detail-grid.has-sidebar { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 1023.98px) {
+  .ve-detail-ficha { padding: 12px; }
+  .ve-detail-sidebar-close { display: inline-flex; }
+  .ve-detail-shell.ve-meta-cerrado .ve-detail-sidebar { display: none; }
+  .ve-detail-sidebar { position: fixed; top: 0; right: 0; height: 100dvh; width: min(360px, 94vw); z-index: var(--z-drawer); background: var(--surface); box-shadow: var(--shadow-xl); padding: 14px; overflow-y: auto; }
+}
+.meta-panel-compacto { border: 0; background: transparent; box-shadow: none; border-radius: 0; height: 100%; }
+.ve-detail-sidebar .meta-panel-compacto { border-left: 0; }
+.meta-panel-compacto .card-header { flex-wrap: wrap; padding-top: 2px; }
+.meta-panel-compacto .card-body { padding-left: 0; padding-right: 4px; display: flex; flex-direction: column; gap: 16px; }
+.meta-panel-compacto .card-body > .mb-sm, .meta-panel-compacto .card-body > .mt-md { margin: 0; }
+.meta-panel-compacto .sx-d5deb5 { grid-template-columns: 1fr; margin-bottom: 0; }
+.meta-panel-compacto .sx-aef58a { grid-template-columns: 1fr; gap: 10px; }
+.meta-panel-compacto .sx-aef58a > div { min-width: 0; }
+.meta-panel-compacto .sx-da64e6 { min-width: 0; margin-bottom: 0; }
+.meta-panel-compacto .sx-da64e6 input { min-width: 0; }
+.meta-panel-compacto .file-dropzone { min-width: 0; }
+.meta-panel-compacto .file-dropzone-label, .meta-panel-compacto .file-dropzone-hint { overflow-wrap: anywhere; }
+.meta-panel-compacto .sx-40c28f { gap: 10px; }
+.meta-tareas { margin-bottom: 0; }
+.meta-tareas-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px; }
+.meta-tareas-head h4 { margin: 0; font-size: var(--fs-sm); }
+.meta-tarea-item { display: flex; align-items: flex-start; gap: 8px; padding: 8px 10px; margin-bottom: 6px; border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--surface); }
+.meta-tarea-textos { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.meta-tarea-titulo { font-size: var(--fs-sm); font-weight: var(--fw-semibold); color: var(--text-primary); overflow-wrap: anywhere; }
+.meta-tarea-meta { font-size: var(--fs-xs); color: var(--text-secondary); }
+.meta-panel-compacto .sx-40c28f { max-height: none; overflow: visible; }
+.meta-panel-compacto .sx-d5deb5 { grid-template-columns: 1fr; }
+.meta-composer-destino { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 8px; }
+.meta-destino-btn { border: 1px solid var(--border); background: var(--surface); color: var(--text-secondary); border-radius: var(--radius-pill); padding: 3px 12px; cursor: pointer; font: inherit; font-size: var(--fs-xs); font-weight: var(--fw-bold); }
+.meta-destino-btn.activa { background: var(--accent-bg); border-color: var(--accent-border); color: var(--text-primary); }
+.meta-composer input[type="text"] { min-width: 0; }
+.meta-actividad-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.meta-actividad-head h4 { margin: 0; white-space: nowrap; }
+.meta-filtro-select { width: auto; max-width: 46%; font-size: var(--fs-xs); padding: 3px 8px; }
 .ve-detail-tabs {
   display: flex;
   gap: 4px;

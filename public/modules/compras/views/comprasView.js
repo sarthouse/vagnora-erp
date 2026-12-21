@@ -23,7 +23,6 @@ import {
 } from '../../comercial/comprobanteFormHelper.js';
 import { navigate } from '../../../router.js';
 import { COMPROBANTES_AR, resolveLetraFiscalClient } from '../../../lib/comprobantesAr.js';
-import { renderContextTasksPanel } from '../../base/components/contextTasksTab.js';
 
 const loadFailed = (fallback) => (err) => {
   toast(`No se pudo cargar parte de la información: ${err?.message || err}`, true);
@@ -630,11 +629,6 @@ export async function renderCompraFormView({ id } = {}) {
         `,
       },
       {
-        id: 'tareas',
-        label: 'Tareas',
-        html: '<div id="cmp-tareas-host"></div>',
-      },
-      {
         id: 'auditoria',
         label: 'Auditoría',
         badge: c.afip_constatado ? 'OK' : (c.cae ? 'CAE' : undefined),
@@ -836,11 +830,6 @@ export async function renderCompraFormView({ id } = {}) {
             onDone: () => renderCompraFormView({ id }),
           });
 
-          renderContextTasksPanel(root.querySelector('#cmp-tareas-host'), {
-            entidadTipo: 'compra',
-            entidadId: id,
-            titulo: c.numero || `Compra #${id}`,
-          }).catch(() => {});
         }
 
         if (editable) {

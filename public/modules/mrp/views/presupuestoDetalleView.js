@@ -88,6 +88,7 @@ export async function renderPresupuestoDetalleView(container, params) {
         entidadId: p.id,
         titulo: `Presupuesto #${p.id}`,
         record: p,
+        compacto: true,
       });
     },
     onAfterMount: (rootEl) => {

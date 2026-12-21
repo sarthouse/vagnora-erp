@@ -23,6 +23,7 @@ export function mountDetailView(container, {
   defaultTab = null,
   sidebarHtml = '',
   sidebarPosition = 'right',
+  metaLateral = true,
   onMountSidebar = null,
   meta = null,
   onAfterMount = null,
@@ -30,7 +31,10 @@ export function mountDetailView(container, {
   if (!container) return;
 
   const resolvedTabs = [...(tabs || [])];
-  if (meta && resolvedTabs.length > 0 && (meta.entidadTipo || meta.tipo) && (meta.entidadId || meta.id) && !resolvedTabs.some(t => t.id === 'tareas_ctx' || t.id === 'tareas' || t.label === 'Tareas')) {
+  const tipoMeta = meta?.entidadTipo || meta?.tipo || '';
+  const idMeta = meta?.entidadId || meta?.id || 0;
+  const usarLateralMeta = Boolean(metaLateral && tipoMeta && idMeta);
+  if (!usarLateralMeta && meta && resolvedTabs.length > 0 && (meta.entidadTipo || meta.tipo) && (meta.entidadId || meta.id) && !resolvedTabs.some(t => t.id === 'tareas_ctx' || t.id === 'tareas' || t.label === 'Tareas')) {
     resolvedTabs.push({
       id: 'tareas_ctx',
       label: 'Tareas',
@@ -49,7 +53,7 @@ export function mountDetailView(container, {
     });
   }
 
-  if (meta && resolvedTabs.length > 0 && !resolvedTabs.some(t => t.id === 'auditoria')) {
+  if (!usarLateralMeta && meta && resolvedTabs.length > 0 && !resolvedTabs.some(t => t.id === 'auditoria')) {
     resolvedTabs.push({
       id: 'auditoria',
       label: 'Auditoría y Notas',
@@ -153,10 +157,15 @@ export function mountDetailView(container, {
     </div>
   ` : '';
 
-  const hasSidebarContent = Boolean(String(sidebarHtml || '').trim());
+  const lateralMetaHtml = usarLateralMeta ? '<div id="ve-meta-host"></div>' : '';
+  const sidebarFinalHtml = [String(sidebarHtml || '').trim(), lateralMetaHtml].filter(Boolean).join('');
+  const hasSidebarContent = Boolean(sidebarFinalHtml.trim());
+  const mostrarToggleLateral = hasSidebarContent && sidebarPosition !== 'bottom';
 
   container.innerHTML = `
     <div class="ve-detail-shell">
+      <div class="ve-detail-grid ${hasSidebarContent && sidebarPosition !== 'bottom' ? 'has-sidebar' : ''}">
+        <div class="ve-detail-main ve-detail-ficha">
       <div class="ve-detail-topbar">
         <div class="ve-detail-titleblock">
           ${breadcrumb ? `<div class="ve-detail-breadcrumb"><a href="${esc(breadcrumb.href)}" data-link>← ${esc(breadcrumb.label)}</a></div>` : ''}
@@ -165,7 +174,7 @@ export function mountDetailView(container, {
             ${subtitle ? `<p class="muted ve-detail-subtitle">${subtitle}</p>` : ''}
           </div>
         </div>
-        ${smartButtons.length ? `<div class="ve-smart-buttons">${smartButtons.map(renderSmartBtn).join('')}</div>` : ''}
+        ${(mostrarToggleLateral || smartButtons.length) ? `<div class="ve-detail-top-actions">${mostrarToggleLateral ? `<button type="button" class="btn btn-sm btn-secondary" id="ve-meta-toggle" aria-expanded="true" aria-controls="ve-detail-sidebar">Actividad y tareas <span class="ve-meta-count" id="ve-meta-count" hidden>0</span></button>` : ''}${smartButtons.length ? `<div class="ve-smart-buttons">${smartButtons.map(renderSmartBtn).join('')}</div>` : ''}</div>` : ''}
       </div>
 
       ${(actions.length || stepperHtml) ? `
@@ -176,13 +185,10 @@ export function mountDetailView(container, {
       ` : ''}
 
       ${kpiHtml}
-
-      <div class="ve-detail-grid ${hasSidebarContent && sidebarPosition !== 'bottom' ? 'has-sidebar' : ''}">
-        <div class="ve-detail-main">
           ${mainHtml}
           ${tabsHtml}
         </div>
-        ${hasSidebarContent ? `<aside class="ve-detail-sidebar ${sidebarPosition === 'bottom' ? 'mt-4' : ''}">${sidebarHtml}</aside>` : ''}
+        ${hasSidebarContent ? `<aside class="ve-detail-sidebar ${sidebarPosition === 'bottom' ? 'mt-4' : ''}" id="ve-detail-sidebar" aria-label="Actividad y tareas del registro">${mostrarToggleLateral ? '<button type="button" class="btn btn-sm btn-secondary ve-detail-sidebar-close" data-ve-meta-cerrar>Cerrar panel</button>' : ''}${sidebarFinalHtml}</aside>` : ''}
       </div>
     </div>
   `;
@@ -244,6 +250,59 @@ export function mountDetailView(container, {
 
   if (hasSidebarContent && onMountSidebar) {
     onMountSidebar(container.querySelector('.ve-detail-sidebar'));
+  }
+
+  if (usarLateralMeta) {
+    const sidebarEl = container.querySelector('.ve-detail-sidebar');
+    const hostMeta = sidebarEl?.querySelector('#ve-meta-host');
+    if (hostMeta) {
+      if (typeof meta.render === 'function') {
+        meta.render(hostMeta);
+      } else {
+        import('../metaPanel.js').then(({ renderMetaPanel }) => {
+          renderMetaPanel(hostMeta, {
+            entidadTipo: tipoMeta,
+            entidadId: idMeta,
+            titulo: meta.titulo || title,
+            record: meta.record || null,
+            compacto: true,
+            tareasVinculadas: { entidadTipo: tipoMeta, entidadId: idMeta, titulo: meta.titulo || title },
+          });
+        }).catch(() => {});
+      }
+    }
+  }
+
+  if (mostrarToggleLateral) {
+    const shellEl = container.querySelector('.ve-detail-shell');
+    const toggleBtn = container.querySelector('#ve-meta-toggle');
+    const countBadge = container.querySelector('#ve-meta-count');
+    const guardarLateral = (cerrado) => { try { localStorage.setItem('vagnora_meta_lateral', cerrado ? 'cerrado' : 'abierto'); } catch { /* almacenamiento no disponible */ } };
+    const aplicarLateral = (cerrado) => {
+      shellEl?.classList.toggle('ve-meta-cerrado', cerrado);
+      toggleBtn?.setAttribute('aria-expanded', String(!cerrado));
+    };
+    let cerradoInicial = false;
+    try {
+      const guardado = localStorage.getItem('vagnora_meta_lateral');
+      cerradoInicial = guardado === 'cerrado' || (guardado !== 'abierto' && window.innerWidth < 1024);
+    } catch { cerradoInicial = window.innerWidth < 1024; }
+    aplicarLateral(cerradoInicial);
+    toggleBtn?.addEventListener('click', () => {
+      const cerrado = !shellEl?.classList.contains('ve-meta-cerrado');
+      aplicarLateral(cerrado);
+      guardarLateral(cerrado);
+    });
+    container.querySelector('[data-ve-meta-cerrar]')?.addEventListener('click', () => {
+      aplicarLateral(true);
+      guardarLateral(true);
+    });
+    container.addEventListener('ve-meta-count', (e) => {
+      if (!countBadge) return;
+      const total = Number(e.detail?.total || 0);
+      countBadge.hidden = !(total > 0);
+      countBadge.textContent = total > 99 ? '99+' : String(total);
+    });
   }
 
   onAfterMount?.(container);
