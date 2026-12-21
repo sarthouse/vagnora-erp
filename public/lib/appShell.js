@@ -183,6 +183,7 @@ export const NAV_GROUPS = [
     title: 'Conversaciones',
     items: [
       { href: '/mensajes', label: 'Bandeja de entrada', moduleId: 'mensajes-internos' },
+      { href: '/mensajes?vista=preferencias', label: 'Preferencias', moduleId: 'mensajes-internos' },
     ],
   },
   {

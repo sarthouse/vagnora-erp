@@ -31,6 +31,7 @@ export async function renderMensajesView() {
   let fijadosActuales = [];
   let ultimoEnvioEscribiendo = 0;
   let temporizadorEscribiendo = null;
+  let prefsLocal = { notificar_email: true, notificar_menciones: true, enter_envia: false, preview_enlaces: true };
   const previewCache = new Map();
 
   const hiloEl = () => root.querySelector('#msg-hilo');
@@ -162,6 +163,7 @@ export async function renderMensajesView() {
   };
 
   const resolverPreviews = () => {
+    if (!prefsLocal.preview_enlaces) return;
     const hilo = hiloEl();
     if (!hilo) return;
     hilo.querySelectorAll('[data-link-url]').forEach(async (host) => {
@@ -322,6 +324,7 @@ export async function renderMensajesView() {
     root.querySelector('#msg-vista-hilo')?.toggleAttribute('hidden', vista !== 'hilo');
     root.querySelector('#msg-vista-bandeja')?.toggleAttribute('hidden', vista !== 'bandeja');
     root.querySelector('#msg-vista-buscar')?.toggleAttribute('hidden', vista !== 'buscar');
+    root.querySelector('#msg-vista-preferencias')?.toggleAttribute('hidden', vista !== 'preferencias');
     root.querySelector('#msg-ir-bandeja')?.classList.toggle('is-active', vista === 'bandeja');
     if (vista === 'hilo') root.querySelector('#msg-ir-bandeja')?.classList.remove('is-active');
   };
@@ -971,6 +974,21 @@ export async function renderMensajesView() {
             <p><button type="button" class="btn btn-sm" id="msg-bandeja-todas">Marcar todas como leídas</button></p>
             <div id="msg-bandeja-lista"></div>
           </div>
+          <div class="msg-vista-panel" id="msg-vista-preferencias" hidden>
+            <h3>Preferencias</h3>
+            <p class="muted">Tu configuración personal de Conversaciones. Se guarda en tu usuario y aplica en todos tus dispositivos.</p>
+            <form id="msg-prefs-form">
+              <label class="checkbox-field"><input type="checkbox" id="msg-pref-email"><span>Avisarme por correo</span></label>
+              <p class="muted text-sm">Recibís un correo cuando te llega un mensaje directo, una mención o un recordatorio, si tenés email cargado en tu usuario.</p>
+              <label class="checkbox-field"><input type="checkbox" id="msg-pref-menciones"><span>Notificarme menciones en canales</span></label>
+              <p class="muted text-sm">Las menciones a tu usuario y los @todos en canales generan un aviso en la Bandeja de entradas. Los directos y recordatorios siempre avisan.</p>
+              <label class="checkbox-field"><input type="checkbox" id="msg-pref-enter"><span>Enter envía el mensaje</span></label>
+              <p class="muted text-sm">Con esto activado, Enter envía y Shift+Enter hace salto de línea. Sin esto, el envío es con el botón o con Ctrl+Enter.</p>
+              <label class="checkbox-field"><input type="checkbox" id="msg-pref-preview"><span>Vista previa de enlaces</span></label>
+              <p class="muted text-sm">Al pegar un enlace a una página, el hilo muestra su título, resumen e imagen. Desactivalo si preferís solo el texto.</p>
+              <p><button type="button" class="btn btn-primary" id="msg-pref-guardar">Guardar preferencias</button></p>
+            </form>
+          </div>
           <div class="msg-vista-panel" id="msg-vista-buscar" hidden>
             <h3>Buscar mensajes</h3>
             <form id="msg-buscar-form" class="msg-buscar-filtros">
@@ -997,7 +1015,7 @@ export async function renderMensajesView() {
   root.querySelector('#msg-enviar')?.addEventListener('click', enviar);
   const inp = inputEl();
   inp?.addEventListener('keydown', (e) => {
-    if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); enviar(); }
+    if (e.key === 'Enter' && (prefsLocal.enter_envia ? !e.shiftKey : (e.ctrlKey || e.metaKey))) { e.preventDefault(); enviar(); }
   });
 
   const pintarSugerenciasMencion = () => {
@@ -1081,6 +1099,21 @@ export async function renderMensajesView() {
   });
   root.querySelector('#msg-mi-estado')?.addEventListener('change', guardarEstado);
   root.querySelector('#msg-mi-estado-texto')?.addEventListener('change', guardarEstado);
+  root.querySelector('#msg-pref-guardar')?.addEventListener('click', async () => {
+    const payload = {
+      notificar_email: root.querySelector('#msg-pref-email')?.checked || false,
+      notificar_menciones: root.querySelector('#msg-pref-menciones')?.checked || false,
+      enter_envia: root.querySelector('#msg-pref-enter')?.checked || false,
+      preview_enlaces: root.querySelector('#msg-pref-preview')?.checked || false,
+    };
+    try {
+      prefsLocal = await api('/api/mensajes/preferencias', { method: 'PUT', body: payload });
+      toast('Preferencias guardadas');
+      if (!prefsLocal.preview_enlaces) {
+        hiloEl()?.querySelectorAll('.msg-link-preview').forEach((host) => { host.innerHTML = ''; });
+      }
+    } catch (err) { toast(err.message, true); }
+  });
 
   hiloEl()?.addEventListener('click', async (e) => {
     const btnMenu = e.target.closest('[data-menu-msg]');
@@ -1272,9 +1305,19 @@ export async function renderMensajesView() {
   } catch { /* presencia propia opcional */ }
   await cargarRecordatorios();
 
+  try {
+    prefsLocal = await api('/api/mensajes/preferencias');
+    const marcar = (sel, valor) => { const el = root.querySelector(sel); if (el) el.checked = Boolean(valor); };
+    marcar('#msg-pref-email', prefsLocal.notificar_email);
+    marcar('#msg-pref-menciones', prefsLocal.notificar_menciones);
+    marcar('#msg-pref-enter', prefsLocal.enter_envia);
+    marcar('#msg-pref-preview', prefsLocal.preview_enlaces);
+  } catch { /* preferencias opcionales */ }
+
   if (conversaciones.canales.length) await abrirCanal(conversaciones.canales[0].id);
   else if (conversaciones.directos.length) await abrirDM(conversaciones.directos[0].usuario_id);
   else pintarVacio('Elegí un usuario de la izquierda para empezar una conversación, o creá un canal nuevo.');
+  if (new URLSearchParams(window.location.search).get('vista') === 'preferencias') mostrarVista('preferencias');
 
   let ciclosPolling = 0;
   temporizador = setInterval(async () => {
