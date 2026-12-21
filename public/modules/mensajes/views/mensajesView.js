@@ -190,7 +190,7 @@ export async function renderMensajesView() {
   const imagenPreviewSrc = (u) => (u ? `/api/mensajes/preview-imagen?url=${encodeURIComponent(u)}` : '');
   const previewCargandoHtml = () => '<div class="msg-preview-loading" aria-hidden="true"><span class="msg-shimmer msg-shimmer-img"></span><span class="msg-shimmer msg-shimmer-line"></span><span class="msg-shimmer msg-shimmer-line corto"></span></div>';
 
-  const tarjetaPreviewHtml = (preview) => `
+  const renderTarjetaPreviewHtml = (preview) => `
     <a class="msg-link-card" href="${esc(preview.url)}" target="_blank" rel="noopener noreferrer">
       ${preview.imagen ? `<img class="msg-link-img" src="${esc(imagenPreviewSrc(preview.imagen))}" alt="" loading="lazy">` : ''}
       <span class="msg-link-texts">
@@ -232,7 +232,7 @@ export async function renderMensajesView() {
             if (preview) previewCache.set(url, preview);
           }
           if (!preview || !host.isConnected) { host.remove(); return; }
-          host.innerHTML = tarjetaPreviewHtml(preview);
+          host.innerHTML = renderTarjetaPreviewHtml(preview);
           const img = host.querySelector('.msg-link-img');
           if (img) img.addEventListener('error', () => img.remove());
         })().finally(() => { activos--; procesarCola(); });
@@ -1512,7 +1512,7 @@ export async function renderMensajesView() {
       : adjuntoPendiente.peso && esImagenAdj
         ? `<span><strong>${esc(adjuntoPendiente.nombre)}</strong> · ${esc(adjuntoPendiente.peso)}</span>`
         : '';
-    chip.innerHTML = `${previewAdj}${etiquetaAdj}${renderActionBtn({ icon: 'close', title: 'Quitar adjunto', attrs: { id: 'msg-quitar-adjunto' } })}`;
+    chip.innerHTML = [previewAdj, etiquetaAdj, renderActionBtn({ icon: 'close', title: 'Quitar adjunto', attrs: { id: 'msg-quitar-adjunto' } })].join('');
     chip.querySelector('#msg-quitar-adjunto')?.addEventListener('click', limpiarAdjunto);
     montarReproductoresAudio(chip);
   };
@@ -1544,7 +1544,7 @@ export async function renderMensajesView() {
       if (!preview) { limpiarPreviewLinkComposer(); return; }
       if (urlDeMensaje({ cuerpo: inputEl()?.value || '' }) !== url || url === urlPreviewLinkIgnorada) return;
       caja.hidden = false;
-      caja.innerHTML = `${tarjetaPreviewHtml(preview)}${renderActionBtn({ icon: 'close', title: 'Quitar vista previa del enlace', attrs: { id: 'msg-quitar-preview-link' } })}`;
+      caja.innerHTML = `${renderTarjetaPreviewHtml(preview)}${renderActionBtn({ icon: 'close', title: 'Quitar vista previa del enlace', attrs: { id: 'msg-quitar-preview-link' } })}`;
       const imgComposer = caja.querySelector('.msg-link-img');
       if (imgComposer) imgComposer.addEventListener('error', () => imgComposer.remove());
       caja.querySelector('#msg-quitar-preview-link')?.addEventListener('click', () => {
