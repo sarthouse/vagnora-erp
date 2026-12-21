@@ -37,6 +37,8 @@ const EMPRESA_BASE_FIELDS = {
   print_modo_economico: { type: 'INTEGER', notNull: true, default: 0 },
   print_pie_comprobante: { type: 'TEXT', default: '' },
   usa_presentaciones_ventas: { type: 'INTEGER', notNull: true, default: 0, boolean: true },
+  vapid_publica: { type: 'TEXT', default: '' },
+  vapid_privada_enc: { type: 'TEXT', default: '' },
   eop_silencio_horas: { type: 'INTEGER', notNull: true, default: 48 },
   fichajes_habilitados: { type: 'INTEGER', notNull: true, default: 1, boolean: true },
   features_json: { type: 'TEXT', notNull: true, default: '{}', trim: false },

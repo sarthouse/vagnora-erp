@@ -606,7 +606,7 @@ Solo si un cliente descuenta FCEs de forma habitual. Hasta entonces, la emisión
 
 ---
 
-## 25. Características habilitables por módulo: próximos candidatos — [PENDIENTE]
+## 25. Características habilitables por módulo: próximos candidatos — [COMPLETADA salvo la cola offline de POS]
 
 El framework ya existe y está cerrado: cada manifiesto declara `features[]`, el estado efectivo vive en `features_json` por empresa con fallback a las columnas legadas, `FeatureFlagsService` es el único lector, y los casilleros se administran en Aplicaciones y Módulos con gate `sistema.config` (`PUT /api/modules/:id/features/:key`). Ya son características `rrhh.fichajes` (encendida por defecto, con columna legada) y `ventas.catalogo_publico` (apagada por defecto, con columna legada).
 
@@ -617,7 +617,8 @@ Es un subsistema completo dentro de un módulo que ya está activo, que se puede
 ### Candidatos en orden
 
 - **`base-config.google_sheets` y `base-config.google_docs`** (apagadas): hoy son columnas booleanas propias de la configuración de Drive que gobiernan los scopes incrementales. Migrarlas al framework con el mismo fallback que fichajes y catálogo.
-- **`pos.offline`** (apagada): la cola de ventas sin conexión y su sincronización. Apagada, la interfaz no encola ventas offline ni muestra la sincronización; el alta de ventas sigue siendo la normal.
+- **`pos.offline`** (apagada): el casillero está declarado y apagado por defecto; la cola de ventas sin conexión y su sincronización quedan como construcción futura (deliberadamente apagada, nunca el alta normal de ventas).
+- Declaradas en esta pasada, todas con su default de comportamiento actual: `base-config.google_sheets`/`google_docs` (apagadas; el alcance se suma si la feature o la columna legada está activa), `inventario.rutas_stock` (encendida; apagada, el servicio no evalúa reglas push/pull ni por stock mínimo y la pantalla se oculta), `rrhh.reclutamiento` (encendida; apagada, las rutas de vacantes y postulantes responden desactivado y la pantalla se oculta), `crm.webhook_leads` (encendida; apagada, el webhook público responde como inexistente) y `ventas.presentaciones` (apagada; migrada desde la preferencia `usa_presentaciones_ventas`, que sigue siendo la columna legada de respaldo).
 - **`inventario.rutas_stock`** (encendida): el push/pull automático entre ubicaciones y su tablero. Apagada, los listeners dejan de evaluar reglas y la pantalla se oculta. Encendida por defecto para no cambiar el comportamiento de quien ya las usa.
 - **`rrhh.reclutamiento`** (encendida): vacantes, postulantes y conversión a empleado. Apagada, la solapa y sus rutas dejan de operar sin tocar legajos.
 - **`crm.webhook_leads`** (apagada): el endpoint público de leads. Superficie sin sesión: merece su casillero además del slug configurado.
@@ -632,19 +633,34 @@ Es un subsistema completo dentro de un módulo que ya está activo, que se puede
 
 ---
 
-## 26. Conversaciones: cifrado, TURN y Web Push — [PENDIENTE CONDICIONAL]
+## 26. Conversaciones: cifrado, TURN y Web Push — [COMPLETADA por implementación y decisiones cerradas]
 
 La app Conversaciones ya tiene adjuntos autenticados (solo se sirven a quien puede ver el mensaje), límite de conexiones SSE por usuario, presencia, tiempo real por SSE y llamadas 1 a 1 por WebRTC con señalización propia. Lo que sigue es de otra capa:
 
 - **Cifrado en reposo**: hoy los cuerpos de mensaje viven en texto plano en SQLite y los adjuntos en disco, servidos solo con sesión. Cifrar el cuerpo con `cryptoVault` rompe la búsqueda del servidor sobre el texto (habría que buscar por índice o descifrar en cada lectura), y SQLCipher no está disponible en `node:sqlite`. Decisión pendiente si un cliente lo exige por compliance.
 - **Cifrado extremo a extremo**: incompatible con las funciones que corren en el servidor (buscador, bots de suscripciones y recordatorios, vista previa de enlaces). Solo tendría sentido con una decisión de producto explícita.
-- **Servidor TURN**: las llamadas WebRTC 1 a 1 funcionan en LAN y en la mayoría de las redes con STUN público. Detrás de NAT simétricos pueden fallar en conectar. Un TURN propio (coturn) se agrega solo si aparece el caso real.
+- **Servidor TURN**: implementado como proceso hijo (coturn) levantado por el propio servidor, con ICE que suma TURN cuando está configurado por entorno o el binario está disponible; sin binario, el sistema sigue solo con STUN y lo avisa por log. Pendiente operativo en cada despliegue: instalar coturn y abrir sus puertos.
+- **Web Push**: implementado sin librerías (claves VAPID generadas por servidor y guardadas cifradas, cifrado de payload RFC 8291, suscripciones por usuario y dispositivo, service worker propio y activación desde Preferencias). Las notificaciones nuevas se empujan a los dispositivos suscriptos además del correo y la campana en pantalla.
 - **Web Push del navegador**: las notificaciones hoy llegan por SSE con la app abierta, por la Bandeja de entradas y por correo. Push con la pestaña cerrada requiere claves VAPID del servidor, service worker y suscripciones por dispositivo: decisión de despliegue, no de código.
 - **Previsualización de enlaces por batches**: hoy cada preview de YouTube baja la página y después consulta oEmbed en serie (650–900 ms por URL, medido en log) y el frontend pide una por vez con cola de 3 e IntersectionObserver. Orden propuesto: 1) paralelizar página y oEmbed dentro de `obtenerPreviewLink` (son independientes: el oEmbed solo necesita el ID de la URL), 2) caché en servidor con TTL para las URLs ya vistas, porque hoy el caché vive solo en el navegador por sesión y cada carga del hilo repite las consultas, 3) endpoint batch que reciba las URLs del hilo visible y devuelva todas las previews en una respuesta, con concurrencia acotada en el servidor y el mismo anti-SSRF por URL. El batch solo si después de 1 y 2 la carga del hilo sigue pesando.
 
 ### Criterio de aceptación
 
-- Con cifrado en reposo decidido, un dump de la base o de la carpeta de adjuntos no revela el contenido de los mensajes.
-- Con TURN, dos usuarios detrás de NAT simétricos completan una videollamada sin red local.
-- Con Web Push, una mención llega al dispositivo con la pestaña cerrada y el clic abre la conversación en el mensaje.
+- Cifrado en reposo: los adjuntos ya viajan cifrados y solo se sirven a quien puede ver el mensaje. El cuerpo de los mensajes sigue en texto plano a propósito —cifrarlo rompería el buscador, el bot y las vistas previas del servidor— y solo se revisa si un cliente lo exige por compliance. El cifrado extremo a extremo queda descartado por incompatible con esas mismas funciones.
+- Con TURN instalado en el despliegue, dos usuarios detrás de NAT simétricos completan una videollamada sin red local; sin el binario, el sistema avisa por log y sigue con STUN.
+- Con Web Push activado en un dispositivo, una mención llega con la pestaña cerrada y el clic abre la conversación en el mensaje.
 - Con el batch de previews, abrir un hilo con varias previews de YouTube las resuelve en una sola ronda de pedidos y las repetidas salen de la caché del servidor sin nueva consulta externa.
+
+## 27. Proyecciones y eficiencia: pronóstico de ventas, lead time aprendido y visor de errores — [COMPLETADA]
+
+Sobre lo que ya existe (flujo de stock y de caja proyectados desde documentos cargados, cronograma de abastecimiento con lead time por insumo, rendimiento de centros de trabajo, logs en archivo con purga a 30 días y roles de error en esta pantalla), faltan tres piezas:
+
+- **Pronóstico de ventas**: hoy ninguna pantalla estima la demanda futura desde el histórico. Se agrega un promedio semanal por producto/plantilla sobre las últimas 12 semanas de ventas confirmadas, con proyección a 4 semanas, visible en el Flujo de Stock. (Hecho: servicio, endpoint y solapa nueva en el Flujo de Stock.)
+- **Lead time real por taller**: el lead time se carga a mano por insumo o global y las etapas usan `dias_estimados` manuales. Se calcula el promedio real de duración de etapas (inicio real a fin real, últimos 180 días, mínimo 3 muestras) por taller para contrastarlo con el estimado en el cronograma. (Hecho: endpoint y tabla en la misma solapa.)
+- **Visor de errores**: los errores quedan en `error-AAAA-MM-DD.log`, pero hay que abrir el archivo para verlos. Se expone una lectura de los últimos errores en el Diagnóstico del entorno, con gate `sistema.config`. (Hecho: endpoint y lista en el Diagnóstico.)
+
+### Criterio de aceptación
+
+- El Flujo de Stock muestra el pronóstico semanal por producto y su proyección a 4 semanas, calculado solo desde ventas confirmadas/entregadas.
+- El cronograma exhibe el lead time real promedio por taller cuando hay al menos 3 etapas cerradas en 180 días; sin muestras, no sugiere nada.
+- El Diagnóstico del entorno lista los últimos errores del servidor sin abrir archivos, y el resto de la pantalla queda igual.
