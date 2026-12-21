@@ -12,6 +12,8 @@ import { esc } from './format.js';
  * @param {(item: any) => void} [opts.onSelect]
  * @param {(query: string) => Promise<{value:string|number, label:string, sublabel?:string, raw?:any}|null>} [opts.onCreate]
  */
+let comboSeq = 0;
+
 function normText(s) {
   return String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
 }
@@ -209,15 +211,32 @@ export function mountCombobox(container, opts) {
   const initialItem = currentItem();
   const initialLabel = initialItem?.label ?? (opts.allowFreeText && selectedValue ? selectedValue : '');
   const initialDetailUrl = (resolveDetailUrl && initialItem) ? resolveDetailUrl(initialItem) : null;
+  const menuId = `combo-menu-${++comboSeq}`;
   container.innerHTML = `
     ${opts.name ? `<input type="hidden" name="${esc(opts.name)}" value="${esc(selectedValue)}" ${opts.required ? 'required' : ''} />` : ''}
-    <input type="text" class="combo-input" role="combobox" autocomplete="off" data-bwignore="true" data-lpignore="true" data-1p-ignore="true" data-form-type="other" placeholder="${esc(opts.placeholder || 'Buscar...')}" value="${esc(initialLabel)}" />
+    <input type="text" class="combo-input" role="combobox" aria-haspopup="listbox" aria-expanded="false" aria-controls="${menuId}" aria-autocomplete="list" autocomplete="off" data-bwignore="true" data-lpignore="true" data-1p-ignore="true" data-form-type="other" placeholder="${esc(opts.placeholder || 'Buscar...')}" value="${esc(initialLabel)}" />
+    <button type="button" class="combo-clear hidden" aria-label="Limpiar selección" title="Limpiar selección">&times;</button>
+    <span class="combo-chev" aria-hidden="true">▾</span>
     ${resolveDetailUrl ? `<a href="${esc(initialDetailUrl || '#')}" data-link class="combo-detail-btn${initialDetailUrl ? '' : ' hidden'}" title="Ir al detalle" tabindex="-1">&#8599;</a>` : ''}
   `;
 
   const hiddenEl = opts.name ? container.querySelector('input[type="hidden"]') : null;
   const inputEl = container.querySelector('.combo-input');
   const detailBtn = resolveDetailUrl ? container.querySelector('.combo-detail-btn') : null;
+  const clearBtn = container.querySelector('.combo-clear');
+  const chevEl = container.querySelector('.combo-chev');
+
+  const syncAffordances = () => {
+    const tieneDetalle = Boolean(detailBtn && !detailBtn.classList.contains('hidden'));
+    const tieneValor = Boolean(selectedValue);
+    if (clearBtn) {
+      clearBtn.classList.toggle('hidden', !tieneValor);
+      clearBtn.style.right = tieneDetalle ? '34px' : '28px';
+    }
+    if (chevEl) chevEl.style.display = tieneDetalle ? 'none' : '';
+    inputEl.style.paddingRight = `${(tieneDetalle ? 32 : 28) + (tieneValor ? 22 : 0)}px`;
+  };
+  syncAffordances();
 
   const syncDetailBtn = (item) => {
     if (!detailBtn || !resolveDetailUrl) return;
@@ -225,12 +244,11 @@ export function mountCombobox(container, opts) {
     if (url) {
       detailBtn.href = url;
       detailBtn.classList.remove('hidden');
-      inputEl.style.paddingRight = '30px';
     } else {
       detailBtn.href = '#';
       detailBtn.classList.add('hidden');
-      inputEl.style.paddingRight = '';
     }
+    syncAffordances();
   };
   detailBtn?.addEventListener('mousedown', (e) => e.stopPropagation());
 
@@ -239,6 +257,8 @@ export function mountCombobox(container, opts) {
 
   const menuEl = document.createElement('div');
   menuEl.className = 'combo-menu hidden';
+  menuEl.id = menuId;
+  menuEl.setAttribute('role', 'listbox');
   if (ownerId) menuEl.dataset.owner = ownerId;
   menuEl.__comboInput = inputEl;
   document.body.appendChild(menuEl);
@@ -255,6 +275,9 @@ export function mountCombobox(container, opts) {
     isOpen = false;
     menuEl.classList.add('hidden');
     activeIdx = -1;
+    inputEl.setAttribute('aria-expanded', 'false');
+    inputEl.removeAttribute('aria-activedescendant');
+    container.classList.remove('is-open');
     opts.onClose?.();
   };
 
@@ -263,6 +286,7 @@ export function mountCombobox(container, opts) {
     if (hiddenEl) hiddenEl.value = selectedValue;
     inputEl.value = item ? item.label : '';
     syncDetailBtn(item || null);
+    syncAffordances();
     close();
     opts.onSelect?.(item || null);
   };
@@ -301,7 +325,7 @@ export function mountCombobox(container, opts) {
         return `<button type="button" class="combo-option combo-create${cls}" data-idx="${idx}">+ Crear "${esc(entry.query)}"</button>`;
       }
       return `
-        <button type="button" class="combo-option${cls}" data-idx="${idx}">
+        <button type="button" class="combo-option${cls}" data-idx="${idx}" id="${menuId}-opt-${idx}" role="option" aria-selected="${idx === activeIdx}">
           <span>${esc(entry.item.label)}</span>
           ${entry.item.sublabel ? `<small class="muted">${esc(entry.item.sublabel)}</small>` : ''}
         </button>
@@ -319,7 +343,12 @@ export function mountCombobox(container, opts) {
 
   const syncActiveOption = () => {
     const optsEls = menuEl.querySelectorAll('.combo-option[data-idx]');
-    optsEls.forEach((btn, idx) => btn.classList.toggle('active', idx === activeIdx));
+    optsEls.forEach((btn, idx) => {
+      btn.classList.toggle('active', idx === activeIdx);
+      btn.setAttribute('aria-selected', String(idx === activeIdx));
+    });
+    if (optsEls[activeIdx]) inputEl.setAttribute('aria-activedescendant', optsEls[activeIdx].id);
+    else inputEl.removeAttribute('aria-activedescendant');
     optsEls[activeIdx]?.scrollIntoView({ block: 'nearest' });
   };
 
@@ -355,11 +384,23 @@ export function mountCombobox(container, opts) {
     activeIdx = 0;
     renderMenu(showAll);
     menuEl.classList.remove('hidden');
+    inputEl.setAttribute('aria-expanded', 'true');
+    container.classList.add('is-open');
+    syncActiveOption();
     positionMenu();
   };
 
+  clearBtn?.addEventListener('click', () => {
+    selectedValue = '';
+    if (hiddenEl) hiddenEl.value = '';
+    inputEl.value = '';
+    syncDetailBtn(null);
+    syncAffordances();
+    opts.onSelect?.(null);
+    inputEl.focus();
+  });
+
   inputEl.addEventListener('focus', () => {
-    inputEl.select();
     const cur = currentItem();
     open(!inputEl.value || (cur && inputEl.value.trim() === cur.label));
   });
@@ -455,14 +496,24 @@ export function mountCombobox(container, opts) {
   window.addEventListener('scroll', onReposition, true);
   window.addEventListener('resize', onReposition);
 
+  let destruido = false;
+  const destroy = () => {
+    if (destruido) return;
+    destruido = true;
+    vigilante.disconnect();
+    menuEl.remove();
+    window.removeEventListener('scroll', onReposition, true);
+    window.removeEventListener('resize', onReposition);
+  };
+  const vigilante = new MutationObserver(() => {
+    if (!document.body.contains(container)) destroy();
+  });
+  vigilante.observe(document.body, { childList: true, subtree: true });
+
   return {
     selectItem,
     close,
-    destroy: () => {
-      menuEl.remove();
-      window.removeEventListener('scroll', onReposition, true);
-      window.removeEventListener('resize', onReposition);
-    },
+    destroy,
     getValue: () => selectedValue,
     getItem: () => currentItem(),
     setItems: (nextItems) => {
