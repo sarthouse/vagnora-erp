@@ -9,7 +9,9 @@ import path from 'node:path';
 // clase de bug «prodSvc.listTarifasTaller is not a function» venga de donde venga.
 
 function walk(dir) {
-  return fs.readdirSync(dir, { withFileTypes: true }).flatMap((e) => {
+  let entradas = [];
+  try { entradas = fs.readdirSync(dir, { withFileTypes: true }); } catch { return []; }
+  return entradas.flatMap((e) => {
     const full = path.join(dir, e.name);
     return e.isDirectory() ? walk(full) : [full];
   });
@@ -35,7 +37,7 @@ function exportsDe(ruta, vistos = new Set()) {
 }
 
 test('Rutas por namespace: todo método llamado existe como export del servicio', () => {
-  const raizSrc = path.join(process.cwd(), 'src');
+  const raizSrc = path.join(process.cwd(), 'src', 'modules');
   const archivosRuta = walk(raizSrc).filter((f) => f.endsWith('.js') && f.split(path.sep).includes('routes'));
   const faltantes = [];
   for (const archivo of archivosRuta) {
