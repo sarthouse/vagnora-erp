@@ -26,6 +26,10 @@ export class MensajesInternosService {
     this.miembroRepo = deps.miembroRepo || new BaseRepository({ model: MODELS.mensajes_canal_miembros });
     this.usuarioRepo = deps.usuarioRepo || new BaseRepository({ model: MODELS.usuarios });
     this.recordatorioRepo = deps.recordatorioRepo || new BaseRepository({ model: MODELS.mensajes_recordatorios });
+    this.edicionRepo = deps.edicionRepo || new BaseRepository({ model: MODELS.mensajes_ediciones });
+    this.reaccionRepo = deps.reaccionRepo || new BaseRepository({ model: MODELS.mensajes_reacciones });
+    this.fijadoRepo = deps.fijadoRepo || new BaseRepository({ model: MODELS.mensajes_fijados });
+    this.notificacionRepo = deps.notificacionRepo || new BaseRepository({ model: MODELS.mensajes_notificaciones });
     this.getEmpresaIdFn = deps.getEmpresaIdFn || null;
   }
 
@@ -141,7 +145,7 @@ export class MensajesInternosService {
       .limit(200);
     if (bandeja === 'enviados') qb.where('m.remitente_usuario_id', uid);
     else qb.where('m.destinatario_usuario_id', uid);
-    return qb.all().filter(msg => !msg.canal_id && !msg.entidad_tipo);
+    return qb.all().filter(msg => !msg.canal_id && !msg.entidad_tipo).map(msg => this._ocultarBorrado(msg));
   }
 
   contarNoLeidos(user) {
@@ -189,6 +193,12 @@ export class MensajesInternosService {
     this._publicarEvento({
       tipo: 'mensaje', empresa_id: this._empresaActiva(user), canal_id: null,
       remitente_usuario_id: uid, destinatario_usuario_id: destinatarioId, mensaje_id: id,
+    });
+    this._crearNotificaciones({
+      empresaId: this._empresaActiva(user), mensajeId: id, canalId: null,
+      destinatarios: new Map([[destinatarioId, 'dm']]),
+      cuerpoParaEmail: cuerpo || adjunto.adjunto_nombre || 'Un adjunto',
+      remitenteNombre: this._nombreUsuario(user),
     });
     const creado = this.mensajeRepo.findById(id);
     return this._conNombres(creado);
@@ -255,6 +265,7 @@ export class MensajesInternosService {
     for (const msg of todos) {
       const otroId = Number(msg.remitente_usuario_id) === uid
         ? Number(msg.destinatario_usuario_id) : Number(msg.remitente_usuario_id);
+      if (otroId === uid) continue;
       if (!directosPorUsuario.has(otroId)) {
         directosPorUsuario.set(otroId, { ultimo: msg, no_leidos: 0 });
       }
@@ -321,9 +332,10 @@ export class MensajesInternosService {
       }
     }
     this._tocarConexion(user);
+    this._marcarNotificacionesLeidasDe(user, { deUsuarioId: otro.id, tipoIn: ['dm', 'mencion', 'llamada'] });
     return {
       otro: { id: otro.id, nombre: this._nombreUsuario(otro) },
-      mensajes,
+      mensajes: this._conReacciones(mensajes.map((m) => this._ocultarBorrado(m)), uid),
       hay_mas: hayMas,
     };
   }
@@ -385,7 +397,7 @@ export class MensajesInternosService {
     }
     return {
       canal: { id: canal.id, nombre: canal.nombre, descripcion: canal.descripcion || '' },
-      mensajes,
+      mensajes: this._conReacciones(mensajes.map((m) => this._ocultarBorrado(m)), uid),
       hay_mas: hayMas,
     };
   }
@@ -420,6 +432,7 @@ export class MensajesInternosService {
       creado_en: ahora,
     }, user);
     this.miembroRepo.update(miembro.id, { leido_hasta_id: id }, user);
+    this._notificarMencionesCanal({ empresaId: this._empresaActiva(user), mensajeId: id, canalId: canal.id, autorId: uid, cuerpo, user });
     this._tocarConexion(user);
     this._publicarEvento({
       tipo: 'mensaje', empresa_id: this._empresaActiva(user), canal_id: canal.id,
@@ -509,6 +522,15 @@ export class MensajesInternosService {
     }
     const destino = this.usuarioRepo.findById(destinoId);
     if (!destino || Number(destino.activo) === 0) throw new Error('El destinatario indicado no existe.');
+    if (String(b.tipo) === 'oferta') {
+      this._crearNotificaciones({
+        empresaId: this._empresaActiva(user), mensajeId: null, canalId: null,
+        destinatarios: new Map([[destinoId, 'llamada']]),
+        cuerpoParaEmail: 'Te están llamando en Conversaciones.',
+        remitenteNombre: this._nombreUsuario(user),
+        asuntoEmail: 'Llamada entrante en Conversaciones',
+      });
+    }
     this._publicarEvento({
       tipo: 'llamada',
       empresa_id: this._empresaActiva(user),
@@ -539,10 +561,24 @@ export class MensajesInternosService {
   editarMensaje(user, id, b = {}) {
     const uid = this._validarParticipante(user);
     const msg = this.mensajeRepo.findById(Number(id));
-    if (!msg || Number(msg.remitente_usuario_id) !== uid) return null;
+    if (!msg || msg.borrado_en || Number(msg.remitente_usuario_id) !== uid) return null;
     const cuerpo = String(b.cuerpo || '').trim();
     if (!cuerpo && !msg.adjunto_url) throw new Error('El cuerpo del mensaje es obligatorio.');
-    this.mensajeRepo.update(msg.id, { cuerpo, editado_en: new Date().toISOString() }, user);
+    const ahora = new Date().toISOString();
+    this.edicionRepo.create({
+      empresa_id: this._empresaActiva(user),
+      mensaje_id: msg.id,
+      cuerpo_anterior: msg.cuerpo || '',
+      editado_por: uid,
+      editado_en: ahora,
+    }, user);
+    this.mensajeRepo.update(msg.id, { cuerpo, editado_en: ahora }, user);
+    if (msg.entidad_tipo) {
+      this._registrarCambioDirecto({
+        empresaId: this._empresaActiva(user), tipoEntidad: msg.entidad_tipo, entidadId: msg.entidad_id,
+        accion: 'mensaje_editado', campo: 'cuerpo', valorAnterior: msg.cuerpo, valorNuevo: cuerpo, usuarioId: uid,
+      });
+    }
     this._publicarEvento({
       tipo: 'mensaje_editado', empresa_id: this._empresaActiva(user),
       canal_id: msg.canal_id ? Number(msg.canal_id) : null,
@@ -570,7 +606,7 @@ export class MensajesInternosService {
     const tomados = qb.limit(limiteSeguro + 1).all();
     return {
       entidad: { tipo: String(tipo), id: Number(entidadId) },
-      mensajes: tomados.slice(0, limiteSeguro).reverse(),
+      mensajes: this._conReacciones(tomados.slice(0, limiteSeguro).reverse().map((m) => this._ocultarBorrado(m)), uid),
       hay_mas: tomados.length > limiteSeguro,
     };
   }
@@ -604,6 +640,10 @@ export class MensajesInternosService {
       creado_en: new Date().toISOString(),
     }, user);
     this._tocarConexion(user);
+    this._registrarCambioDirecto({
+      empresaId: this._empresaActiva(user), tipoEntidad: String(tipo), entidadId: Number(entidadId),
+      accion: 'mensaje', campo: 'cuerpo', valorAnterior: '', valorNuevo: cuerpo, usuarioId: uid,
+    });
     this._publicarEvento({
       tipo: 'mensaje', empresa_id: this._empresaActiva(user), canal_id: null,
       remitente_usuario_id: uid, destinatario_usuario_id: uid, mensaje_id: id,
@@ -646,6 +686,13 @@ export class MensajesInternosService {
       destinatario_usuario_id: destinatarioId ? Number(destinatarioId) : null,
       mensaje_id: id,
     });
+    if (destinatarioId) {
+      this._crearNotificaciones({
+        empresaId: Number(empresaId) || 1, mensajeId: id, canalId: canalId ? Number(canalId) : null,
+        destinatarios: new Map([[Number(destinatarioId), 'recordatorio']]),
+        cuerpoParaEmail: cuerpo, remitenteNombre: 'Vagnora Bot', asuntoEmail: 'Recordatorio de Conversaciones',
+      });
+    }
     return this.mensajeRepo.findById(id);
   }
 
@@ -871,8 +918,378 @@ export class MensajesInternosService {
     throw err;
   }
 
+
+  _ocultarBorrado(msg) {
+    if (!msg || !msg.borrado_en) return msg;
+    return { ...msg, cuerpo: '', adjunto_url: '', adjunto_nombre: '', borrado: true };
+  }
+
+  _conReacciones(mensajes, uid) {
+    if (!mensajes.length) return mensajes;
+    const ids = mensajes.map((m) => Number(m.id));
+    const filas = this.reaccionRepo.query().whereIn('mensaje_id', ids).all();
+    const porMensaje = new Map();
+    for (const f of filas) {
+      if (!porMensaje.has(Number(f.mensaje_id))) porMensaje.set(Number(f.mensaje_id), new Map());
+      const porEmoji = porMensaje.get(Number(f.mensaje_id));
+      const entrada = porEmoji.get(f.emoji) || { emoji: f.emoji, total: 0, mia: false };
+      entrada.total++;
+      if (Number(f.usuario_id) === Number(uid)) entrada.mia = true;
+      porEmoji.set(f.emoji, entrada);
+    }
+    return mensajes.map((m) => ({
+      ...m,
+      reacciones: [...(porMensaje.get(Number(m.id))?.values() || [])].sort((a, b) => b.total - a.total),
+    }));
+  }
+
+  _registrarCambioDirecto({ empresaId, tipoEntidad, entidadId, accion, campo = 'cuerpo', valorAnterior = '', valorNuevo = '', usuarioId }) {
+    try {
+      const truncar = (v) => { const t = String(v ?? ''); return t.length > 200 ? `${t.slice(0, 200)}…` : t; };
+      this.mensajeRepo.db.prepare(
+        `INSERT INTO entidad_cambios (empresa_id, tipo_entidad, entidad_id, accion, campo, valor_anterior, valor_nuevo, usuario_id, creado_en)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      ).run(
+        Number(empresaId) || 1, String(tipoEntidad), Number(entidadId), accion, campo,
+        truncar(valorAnterior), truncar(valorNuevo), usuarioId ? Number(usuarioId) : null, new Date().toISOString(),
+      );
+    } catch { /* el historial nunca debe romper la operación principal */ }
+  }
+
+  _crearNotificaciones({ empresaId, mensajeId = null, canalId = null, destinatarios, cuerpoParaEmail = '', remitenteNombre = '', asuntoEmail = 'Nuevo mensaje en Conversaciones' }) {
+    const creadas = [];
+    for (const [destId, tipo] of destinatarios.entries()) {
+      if (!destId) continue;
+      try {
+        const id = this.notificacionRepo.create({
+          empresa_id: Number(empresaId) || 1,
+          usuario_id: Number(destId),
+          mensaje_id: mensajeId ? Number(mensajeId) : null,
+          canal_id: canalId ? Number(canalId) : null,
+          tipo: String(tipo || 'mencion'),
+          leida_en: '',
+        });
+        creadas.push(id);
+        const usuario = this.usuarioRepo.findById(Number(destId));
+        if (usuario?.email) {
+          this._enviarEmailNotificacion({
+            email: usuario.email,
+            nombre: this._nombreUsuario(usuario),
+            asunto: asuntoEmail,
+            texto: `Hola ${this._nombreUsuario(usuario)}:\n\n${remitenteNombre ? `${remitenteNombre} escribió: ` : ''}${String(cuerpoParaEmail || '').slice(0, 500)}\n\nAbrí Conversaciones para responder.`,
+          });
+        }
+      } catch { /* la notificacion nunca debe romper el envio */ }
+    }
+    return creadas;
+  }
+
+  _enviarEmailNotificacion({ email, nombre = '', asunto, texto }) {
+    (async () => {
+      try {
+        const mod = await import('../../base/services/mailService.js');
+        await mod.defaultMailService.enviarMail({
+          destinatario_email: email,
+          destinatario_nombre: nombre,
+          asunto,
+          cuerpo_texto: texto,
+        });
+      } catch { /* sin SMTP configurado la notificacion por correo no sale */ }
+    })();
+  }
+
+  _notificarMencionesCanal({ empresaId, mensajeId, canalId, autorId, cuerpo, user }) {
+    try {
+      const tokens = new Set([...String(cuerpo || '').matchAll(/@([\w.-]+)/gi)].map((m) => m[1].toLowerCase()));
+      if (!tokens.size) return;
+      const destinatarios = new Map();
+      const miembros = this.miembroRepo.query().where('canal_id', Number(canalId)).all();
+      if (tokens.has('todos')) {
+        for (const m of miembros) {
+          if (Number(m.usuario_id) !== Number(autorId)) destinatarios.set(Number(m.usuario_id), 'todos');
+        }
+      }
+      if (tokens.size) {
+        const usuarios = this.usuarioRepo.query().select('id', 'username').all();
+        for (const u of usuarios) {
+          if (u.username && tokens.has(String(u.username).toLowerCase()) && Number(u.id) !== Number(autorId)) {
+            destinatarios.set(Number(u.id), 'mencion');
+          }
+        }
+      }
+      if (destinatarios.size) {
+        this._crearNotificaciones({
+          empresaId, mensajeId, canalId, destinatarios,
+          cuerpoParaEmail: cuerpo,
+          remitenteNombre: this._nombreUsuario(user),
+          asuntoEmail: 'Te mencionaron en un canal',
+        });
+      }
+    } catch { /* la notificacion nunca debe romper el envio */ }
+  }
+
+  _marcarNotificacionesLeidasDe(user, { deUsuarioId = null, tipoIn = null } = {}) {
+    try {
+      const uid = Number(user.id);
+      const filas = this.notificacionRepo.query().where('usuario_id', uid).where('leida_en', '').all()
+        .filter(n => {
+          if (tipoIn && !tipoIn.includes(n.tipo)) return false;
+          if (deUsuarioId && n.mensaje_id) {
+            const msg = this.mensajeRepo.findById(Number(n.mensaje_id));
+            return msg && Number(msg.remitente_usuario_id) === Number(deUsuarioId);
+          }
+          return true;
+        });
+      const ahora = new Date().toISOString();
+      for (const n of filas) this.notificacionRepo.update(n.id, { leida_en: ahora }, user);
+    } catch { /* best effort */ }
+  }
+
+  eliminarMensaje(user, id) {
+    const uid = this._validarParticipante(user);
+    const msg = this.mensajeRepo.findById(Number(id));
+    if (!msg || msg.borrado_en) return null;
+    let puede = Number(msg.remitente_usuario_id) === uid;
+    if (!puede && msg.canal_id) {
+      const canal = this.canalRepo.findById(Number(msg.canal_id));
+      puede = Boolean(canal && Number(canal.creado_por) === uid);
+    }
+    if (!puede) return null;
+    this.mensajeRepo.update(msg.id, { borrado_en: new Date().toISOString() }, user);
+    if (msg.entidad_tipo) {
+      this._registrarCambioDirecto({
+        empresaId: this._empresaActiva(user), tipoEntidad: msg.entidad_tipo, entidadId: msg.entidad_id,
+        accion: 'mensaje_eliminado', campo: 'cuerpo', valorAnterior: msg.cuerpo, valorNuevo: '', usuarioId: uid,
+      });
+    }
+    this._publicarEvento({
+      tipo: 'mensaje_editado', empresa_id: this._empresaActiva(user),
+      canal_id: msg.canal_id ? Number(msg.canal_id) : null,
+      remitente_usuario_id: uid, destinatario_usuario_id: Number(msg.destinatario_usuario_id), mensaje_id: msg.id,
+    });
+    return { ok: true };
+  }
+
+  historialEdiciones(user, id) {
+    this._validarParticipante(user);
+    const msg = this.mensajeRepo.findById(Number(id));
+    if (!msg || !this._puedeVer(msg, user)) return null;
+    const versiones = this.edicionRepo.query()
+      .where('mensaje_id', Number(id))
+      .orderBy('id', 'DESC')
+      .all()
+      .map((e) => ({
+        cuerpo_anterior: e.cuerpo_anterior,
+        editado_en: e.editado_en,
+        editado_por_nombre: this._nombreUsuario(this.usuarioRepo.findById(Number(e.editado_por))),
+      }));
+    return { versiones };
+  }
+
+  alternarReaccion(user, mensajeId, emoji) {
+    const uid = this._validarParticipante(user);
+    const msg = this.mensajeRepo.findById(Number(mensajeId));
+    if (!msg || !this._puedeVer(msg, user)) return null;
+    const limpio = String(emoji || '').trim();
+    if (!limpio || [...limpio].length > 8) throw new Error('La reacción indicada no es válida.');
+    const existente = this.reaccionRepo.query()
+      .where('mensaje_id', Number(msg.id))
+      .where('usuario_id', uid)
+      .where('emoji', limpio)
+      .get();
+    if (existente) this.reaccionRepo.delete(existente.id);
+    else {
+      this.reaccionRepo.create({
+        empresa_id: this._empresaActiva(user),
+        mensaje_id: msg.id,
+        usuario_id: uid,
+        emoji: limpio,
+      }, user);
+    }
+    return { ok: true, reacciones: this._conReacciones([msg], uid)[0].reacciones };
+  }
+
+  _contextoDe(user, msg) {
+    if (msg.canal_id) {
+      const canal = this.canalRepo.findById(Number(msg.canal_id));
+      return { tipo: 'canal', id: Number(msg.canal_id), nombre: canal?.nombre || 'Canal' };
+    }
+    if (msg.entidad_tipo) {
+      return { tipo: 'entidad', entidad_tipo: msg.entidad_tipo, entidad_id: Number(msg.entidad_id), nombre: `${msg.entidad_tipo} #${msg.entidad_id}` };
+    }
+    const otroId = Number(msg.remitente_usuario_id) === Number(user.id)
+      ? Number(msg.destinatario_usuario_id) : Number(msg.remitente_usuario_id);
+    const otro = this.usuarioRepo.findById(otroId);
+    return { tipo: 'dm', id: otroId, nombre: this._nombreUsuario(otro) };
+  }
+
+  fijarMensaje(user, mensajeId) {
+    const uid = this._validarParticipante(user);
+    const msg = this.mensajeRepo.findById(Number(mensajeId));
+    if (!msg || msg.borrado_en || !this._puedeVer(msg, user)) return null;
+    const ctx = this._contextoDe(user, msg);
+    const existente = this.fijadoRepo.query().where('mensaje_id', Number(msg.id)).get();
+    if (existente) return { ok: true, ya_fijado: true };
+    this.fijadoRepo.create({
+      empresa_id: this._empresaActiva(user),
+      mensaje_id: msg.id,
+      canal_id: ctx.tipo === 'canal' ? ctx.id : null,
+      contraparte_id: ctx.tipo === 'dm' ? ctx.id : null,
+      entidad_tipo: ctx.tipo === 'entidad' ? ctx.entidad_tipo : '',
+      entidad_id: ctx.tipo === 'entidad' ? ctx.entidad_id : null,
+      fijado_por: uid,
+      fijado_en: new Date().toISOString(),
+    }, user);
+    return { ok: true, ya_fijado: false };
+  }
+
+  desfijarMensaje(user, mensajeId) {
+    const uid = this._validarParticipante(user);
+    const fijado = this.fijadoRepo.query().where('mensaje_id', Number(mensajeId)).get();
+    if (!fijado) return { ok: true };
+    const msg = this.mensajeRepo.findById(Number(mensajeId));
+    const esCreadorCanal = Boolean(msg?.canal_id && this.canalRepo.findById(Number(msg.canal_id))?.creado_por === uid);
+    if (Number(fijado.fijado_por) !== uid && Number(msg?.remitente_usuario_id) !== uid && !esCreadorCanal) {
+      const err = new Error('Solo quien fijó el mensaje, su autor o el creador del canal puede desfijarlo.');
+      err.status = 403;
+      throw err;
+    }
+    this.fijadoRepo.delete(fijado.id);
+    return { ok: true };
+  }
+
+  listarFijados(user, { canalId = 0, usuarioId = 0, entidadTipo = '', entidadId = 0 } = {}) {
+    const uid = this._validarParticipante(user);
+    let filas;
+    if (canalId) {
+      if (!this._miembroDe(uid, canalId)) return null;
+      filas = this.fijadoRepo.query().where('canal_id', Number(canalId)).orderBy('fijado_en', 'ASC').all();
+    } else if (usuarioId) {
+      const par = [uid, Number(usuarioId)].sort((a, b) => a - b);
+      filas = this.fijadoRepo.query().where('contraparte_id', par[0]).all()
+        .filter((f) => Number(f.contraparte_id) === par[0]);
+      const conMensajes = [];
+      for (const f of filas) {
+        const msg = this.mensajeRepo.findById(Number(f.mensaje_id));
+        if (!msg) continue;
+        const parMsg = [Number(msg.remitente_usuario_id), Number(msg.destinatario_usuario_id)].sort((a, b) => a - b);
+        if (parMsg.join('-') === par.join('-')) conMensajes.push(f);
+      }
+      filas = conMensajes;
+    } else if (entidadTipo && entidadId) {
+      filas = this.fijadoRepo.query()
+        .where('entidad_tipo', String(entidadTipo))
+        .where('entidad_id', Number(entidadId))
+        .orderBy('fijado_en', 'ASC')
+        .all();
+    } else {
+      return { fijados: [] };
+    }
+    const mensajes = filas.map((f) => {
+      const msg = this.mensajeRepo.findById(Number(f.mensaje_id));
+      if (!msg) return null;
+      return {
+        ...this._conNombres(msg),
+        fijado_en: f.fijado_en,
+        fijado_por_nombre: this._nombreUsuario(this.usuarioRepo.findById(Number(f.fijado_por))),
+      };
+    }).filter(Boolean);
+    return { fijados: this._conReacciones(mensajes.map((m) => this._ocultarBorrado(m)), uid) };
+  }
+
+  registrarEscribiendo(user, b = {}) {
+    const uid = this._validarParticipante(user);
+    this._publicarEvento({
+      tipo: 'escribiendo',
+      empresa_id: this._empresaActiva(user),
+      canal_id: b.canal_id ? Number(b.canal_id) : null,
+      remitente_usuario_id: uid,
+      destinatario_usuario_id: b.destinatario_usuario_id ? Number(b.destinatario_usuario_id) : null,
+    });
+    return { ok: true };
+  }
+
+  buscarMensajes(user, { q = '', canalId = 0, usuarioId = 0, desde = '', hasta = '', limite = 50 } = {}) {
+    const uid = this._validarParticipante(user);
+    const texto = String(q || '').trim().toLowerCase();
+    if (texto.length < 2) throw new Error('Escribí al menos 2 caracteres para buscar.');
+    const empresaId = this._empresaActiva(user);
+    const misCanales = new Set(this.miembroRepo.query().where('usuario_id', uid).all().map((m) => Number(m.canal_id)));
+    const filas = this.mensajeRepo.query('m')
+      .select('m.*', "COALESCE(ru.nombre, ru.username, '') as remitente_nombre")
+      .leftJoin('usuarios', 'ru', 'ru.id', 'm.remitente_usuario_id')
+      .where('m.empresa_id', empresaId)
+      .orderBy('m.id', 'DESC')
+      .limit(1000)
+      .all()
+      .filter((m) => !m.borrado_en && String(m.cuerpo || '').toLowerCase().includes(texto))
+      .filter((m) => {
+        if (canalId && Number(m.canal_id) !== Number(canalId)) return false;
+        if (usuarioId && Number(m.remitente_usuario_id) !== Number(usuarioId)) return false;
+        if (desde && String(m.creado_en || '') < String(desde)) return false;
+        if (hasta && String(m.creado_en || '') > `${hasta}T23:59:59.999Z`) return false;
+        if (m.canal_id) return misCanales.has(Number(m.canal_id));
+        if (m.entidad_tipo) return true;
+        return Number(m.remitente_usuario_id) === uid || Number(m.destinatario_usuario_id) === uid;
+      });
+    const limiteSeguro = Math.min(100, Math.max(1, Number(limite) || 50));
+    const resultados = filas.slice(0, limiteSeguro).map((m) => ({
+      ...m,
+      contexto: this._contextoDe(user, m),
+    }));
+    return { resultados, total: filas.length };
+  }
+
+  listarNotificaciones(user, { soloNoLeidas = false } = {}) {
+    const uid = this._validarParticipante(user);
+    const filas = this.notificacionRepo.query()
+      .where('usuario_id', uid)
+      .orderBy('id', 'DESC')
+      .limit(100)
+      .all()
+      .filter((n) => !soloNoLeidas || !n.leida_en);
+    const notificaciones = filas.map((n) => {
+      const msg = n.mensaje_id ? this.mensajeRepo.findById(Number(n.mensaje_id)) : null;
+      const canal = n.canal_id ? this.canalRepo.findById(Number(n.canal_id)) : null;
+      return {
+        ...n,
+        mensaje: msg ? this._ocultarBorrado(this._conNombres(msg)) : null,
+        canal_nombre: canal?.nombre || '',
+      };
+    });
+    return { notificaciones, no_leidas: notificaciones.filter((n) => !n.leida_en).length };
+  }
+
+  marcarNotificacionLeida(user, id) {
+    const uid = this._validarParticipante(user);
+    const n = this.notificacionRepo.query().where('usuario_id', uid).where('id', Number(id)).get();
+    if (!n) return null;
+    if (!n.leida_en) this.notificacionRepo.update(n.id, { leida_en: new Date().toISOString() }, user);
+    return { ok: true };
+  }
+
+  marcarTodasLeidas(user) {
+    const uid = this._validarParticipante(user);
+    const ahora = new Date().toISOString();
+    for (const n of this.notificacionRepo.query().where('usuario_id', uid).where('leida_en', '').all()) {
+      this.notificacionRepo.update(n.id, { leida_en: ahora }, user);
+    }
+    return { ok: true };
+  }
+
   _conNombres(msg) {
     if (!msg) return null;
+    if (msg.borrado_en) {
+      return {
+        ...msg,
+        cuerpo: '',
+        adjunto_url: '',
+        adjunto_nombre: '',
+        borrado: true,
+        remitente_nombre: this._nombreUsuario(this.usuarioRepo.findById(Number(msg.remitente_usuario_id))),
+        destinatario_nombre: '',
+      };
+    }
     const nombreDe = (uid) => {
       const u = this.usuarioRepo.findById(Number(uid));
       return u?.nombre || u?.username || '';
