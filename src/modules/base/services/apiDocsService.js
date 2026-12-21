@@ -31,6 +31,7 @@ export const WEBHOOK_EVENTS = Object.freeze([
   { id: 'presupuesto.decision', modulo: 'Comercial', descripcion: 'El cliente aprueba o rechaza un presupuesto desde el enlace portal.' },
   { id: 'licencia.solicitada', modulo: 'RRHH', descripcion: 'Se registra una solicitud de licencia o ausencia.' },
   { id: 'webhook.test', modulo: 'Sistema', descripcion: 'Evento sintético enviado desde el botón Probar Webhook.' },
+  { id: 'integracion.configurada', modulo: 'Sistema', descripcion: 'Se guardó o actualizó la configuración de una integración externa; el bot lo avisa en el canal Avisos.' },
   { id: 'backup.error', modulo: 'Sistema', descripcion: 'Falla la generación de un respaldo en cualquier destino configurado.' },
   { id: 'suscripcion.ciclo_generado', modulo: 'Ventas', descripcion: 'Se genera un ciclo de una suscripción de ventas: se crea su venta (y el link de Mercado Pago si el modo de cobro es link_mp).' },
   { id: 'afip.error_emision', modulo: 'Fiscal', descripcion: 'Falla la emisión de un comprobante fiscal en AFIP (no se obtuvo el CAE).' },

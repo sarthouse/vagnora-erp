@@ -2,6 +2,7 @@ import { createRouter, orNotFound } from '../../../routes/http.js';
 import { defaultSlackNotificacionesService } from '../services/slackNotificacionesService.js';
 import { hasPermission } from '../services/authService.js';
 import { defaultDispatchWorkerService } from '../services/dispatchWorkerService.js';
+import { domainBus } from '../../../core/eventBus.js';
 
 const svc = defaultSlackNotificacionesService;
 
@@ -15,9 +16,9 @@ function exigirConfig(user) {
 
 const router = createRouter()
   .get('/api/slack/webhooks', ({ user }) => { exigirConfig(user); return svc.listWebhooks(); })
-  .post('/api/slack/webhooks', ({ body, user }) => { exigirConfig(user); return svc.saveWebhook(body || {}, user); }, { status: 201 })
+  .post('/api/slack/webhooks', ({ body, user }) => { exigirConfig(user); const r = svc.saveWebhook(body || {}, user); try { domainBus.emit('integracion.configurada', { integracion: 'un aviso de Slack', user: user ? { id: user.id, nombre: user.nombre } : undefined }); } catch { /* secundario */ } return r; }, { status: 201 })
   .get('/api/slack/webhooks/:id', ({ params, user }) => { exigirConfig(user); return orNotFound(svc.getWebhook(Number(params.id)), 'Webhook no encontrado'); })
-  .put('/api/slack/webhooks/:id', ({ params, body, user }) => { exigirConfig(user); return orNotFound(svc.saveWebhook({ ...(body || {}), id: Number(params.id) }, user), 'Webhook no encontrado'); })
+  .put('/api/slack/webhooks/:id', ({ params, body, user }) => { exigirConfig(user); const r = orNotFound(svc.saveWebhook({ ...(body || {}), id: Number(params.id) }, user), 'Webhook no encontrado'); try { domainBus.emit('integracion.configurada', { integracion: 'un aviso de Slack', user: user ? { id: user.id, nombre: user.nombre } : undefined }); } catch { /* secundario */ } return r; })
   .del('/api/slack/webhooks/:id', ({ params, user }) => { exigirConfig(user); return { deleted: svc.deleteWebhook(Number(params.id), user) }; })
   .post('/api/slack/webhooks/:id/probar', ({ params, user }) => { exigirConfig(user); return orNotFound(svc.probarWebhook(Number(params.id), user), 'Webhook no encontrado'); }, { status: 200 })
   .get('/api/slack/reglas', ({ query, user }) => { exigirConfig(user); return svc.listReglas({ evento: query.get('evento') || null }); })

@@ -436,6 +436,16 @@ export function registerDomainSubscribers() {
     } catch { /* el bot nunca tumba el ciclo ya generado */ }
   }, { id: 'suscripciones:bot_conversaciones', priority: 40 });
 
+  // ── Integraciones: el bot avisa a todos en el canal Avisos ──
+  domainBus.on('integracion.configurada', (payload) => {
+    try {
+      const empId = getActiveEmpresaId() || 1;
+      const que = payload?.integracion || 'una integración';
+      const quien = payload?.user?.nombre || '';
+      defaultConversacionesService.avisarATodos(`Se configuró ${que}${quien ? ` (${quien})` : ''}.`, empId);
+    } catch { /* el aviso nunca tumba el guardado */ }
+  }, { id: 'integraciones:bot_avisos', priority: 35 });
+
   // ── Tópicos del sistema: el bot avisa a quienes se suscribieron (DM o canal) ──
   for (const ev of WEBHOOK_EVENTS) {
     if (ev.id === 'webhook.test') continue;

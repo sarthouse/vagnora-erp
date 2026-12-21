@@ -6,6 +6,7 @@ import { defaultCrmAnalyticsService } from '../services/crmAnalyticsService.js';
 import { defaultCrmConversacionesService } from '../services/crmConversacionesService.js';
 import { defaultComisionService } from '../../ventas/services/comisionService.js';
 import { defaultCrmCampanasService } from '../services/crmCampanasService.js';
+import { domainBus } from '../../../core/eventBus.js';
 const campanasSvc = defaultCrmCampanasService;
 
 const pipe = defaultCrmPipelineService;
@@ -49,7 +50,9 @@ router.get('/api/crm/contactos/:id/timeline', ({ params }) => pipe.getContactoTi
 router.get('/api/crm/canales', () => comm.listCanalesConfig());
 router.put('/api/crm/canales', ({ req, res, body, user }) => {
   if (requirePasswordConfirmation(req, res, user, body, { actionLabel: 'guardar credenciales de canales CRM' })) return;
-  return comm.saveCanalConfig(body, user);
+  const resultado = comm.saveCanalConfig(body, user);
+  try { domainBus.emit('integracion.configurada', { integracion: `el canal ${body?.canal || 'CRM'}`, user: user ? { id: user.id, nombre: user.nombre } : undefined }); } catch { /* el aviso es secundario */ }
+  return resultado;
 });
 
 router.get('/api/crm/outbox', ({ query }) => comm.listOutbox({
