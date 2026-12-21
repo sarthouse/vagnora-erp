@@ -51,13 +51,13 @@ const resolvedSecret = ensurePersistentSecret();
 export const ENV_TEMPLATE_FIELDS = [
   ['PORT', 'Puerto donde escucha la app (detrás de reverse proxy puede quedar interno)', '3000'],
   ['HOST', 'Interfaz de escucha: vacío = todas; 127.0.0.1 detrás de un proxy en la misma máquina', ''],
-  ['ALLOWED_HOSTS', 'Hosts permitidos separados por coma (o * solo en desarrollo)', 'localhost,127.0.0.1'],
+  ['ALLOWED_HOSTS', 'Hosts públicos permitidos separados por coma (o * solo en desarrollo); los locales, LAN y *.ts.net se aceptan siempre', 'localhost,127.0.0.1'],
   ['DB_MASTER_KEY', 'Clave maestra para administrar las bases de datos (gestión de instancias)', ''],
   ['DEFAULT_DB', 'Base SQLite por defecto (DB_DIR/<nombre>.sqlite)', 'database'],
   ['DB_DIR', 'Directorio de bases SQLite y XML de AFIP (relativo a la raíz del repo)', './db'],
   ['NODE_ENV', 'production en despliegue real (baja el ruido de log)', 'production'],
-  ['COOKIE_SECURE', 'true detrás de HTTPS (reverse proxy); false en LAN/Tailscale por HTTP', 'false'],
-  ['TRUST_PROXY', 'true solo si hay un reverse proxy de confianza delante (Nginx/Caddy/Cloudflare Tunnel) que fija X-Forwarded-For; false = se ignora ese encabezado', 'false'],
+  ['COOKIE_SECURE', 'true = cookie Secure siempre; false = Secure solo cuando el request llega por HTTPS (directo o detrás de proxy con TRUST_PROXY), sin Secure en HTTP plano', 'false'],
+  ['TRUST_PROXY', 'true solo si hay un reverse proxy de confianza delante (Nginx/Caddy/Cloudflare Tunnel/tailscale serve) que fija X-Forwarded-For y X-Forwarded-Proto; habilita la cookie Secure automática por HTTPS', 'false'],
   ['DEMO_MODE', 'Modo demo aislado por visitante (clona db/demo.sqlite)', 'false'],
   ['DEMO_TTL_HOURS', 'Vigencia de cada demo aislada, en horas', '2'],
   ['DEMO_MAX_INSTANCES', 'Máximo de demos aisladas simultáneas', '50'],
@@ -166,13 +166,19 @@ export function isLocalOrPrivateHost(rawHost) {
 }
 
 const externalHosts = ENV.ALLOWED_HOSTS.filter(h => !isLocalOrPrivateHost(h));
-if (externalHosts.length && !ENV.COOKIE_SECURE) {
+// Con TRUST_PROXY el proxy termina TLS y la cookie sale Secure sola en los
+// requests HTTPS: la advertencia queda para el caso sin proxy confiable.
+if (externalHosts.length && !ENV.COOKIE_SECURE && !ENV.TRUST_PROXY) {
   console.warn(`[ENV][ADVERTENCIA] ALLOWED_HOSTS incluye hosts externos (${externalHosts.join(', ')}) sin COOKIE_SECURE=true. Usá HTTPS + reverse proxy y activá COOKIE_SECURE=true.`);
 }
 
 export function isAllowedHost(hostHeader) {
   if (ENV.ALLOWED_HOSTS.includes('*')) return true;
   if (!hostHeader) return false;
+  // Locales, LAN y Tailscale (*.ts.net, 100.64.0.0/10) se aceptan siempre:
+  // son nombres que solo resuelven adentro de la red/tailnet propia. Los
+  // hosts públicos siguen necesitando estar listados en ALLOWED_HOSTS.
+  if (isLocalOrPrivateHost(hostHeader)) return true;
   const hostOnly = String(hostHeader).split(':')[0].trim().toLowerCase();
   return ENV.ALLOWED_HOSTS.includes(hostOnly) || ENV.ALLOWED_HOSTS.includes(String(hostHeader).trim().toLowerCase());
 }

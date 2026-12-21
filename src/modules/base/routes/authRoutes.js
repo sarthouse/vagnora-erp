@@ -22,7 +22,7 @@ const publicRouter = createRouter()
     if (!rl.allowed) { json(res, 429, { error: `Demasiados intentos. Probá en ${rl.retryAfterSec}s.` }); return; }
     try {
       const { token, user } = authSvc.login(body, req);
-      setSessionCookie(res, token);
+      setSessionCookie(res, token, req);
       return { user };
     } catch (e) {
       json(res, 401, { error: e.message });
@@ -47,7 +47,7 @@ const publicRouter = createRouter()
   })
   .post('/api/auth/logout', ({ req, res }) => {
     authSvc.logout(req);
-    res.setHeader('Set-Cookie', `calc_sid=; ${cookieFlags(0)}`);
+    res.setHeader('Set-Cookie', `calc_sid=; ${cookieFlags(0, req)}`);
     return { ok: true };
   }, { status: 200 })
   .get('/api/auth/me', ({ req, res }) => {
@@ -70,9 +70,9 @@ const publicRouter = createRouter()
   })
   .post('/api/auth/switch-empresa', ({ req, body }) => authSvc.switchEmpresa(req, body.empresa_id), { status: 200 })
   .get('/api/auth/status', () => ({ needs_db: false, needs_setup: authSvc.needsInitialSetup(), demo_mode: ENV.DEMO_MODE }))
-  .post('/api/auth/setup', ({ res, body }) => {
+  .post('/api/auth/setup', ({ req, res, body }) => {
     const { token, user } = authSvc.setupInitialAdmin(body);
-    setSessionCookie(res, token);
+    setSessionCookie(res, token, req);
     return { user };
   })
   .post('/api/auth/forgot-password', async ({ req, res, body }) => {

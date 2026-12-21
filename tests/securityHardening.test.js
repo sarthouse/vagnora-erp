@@ -8,6 +8,7 @@ import { BaseRepository } from '../src/core/BaseRepository.js';
 import { ENV } from '../src/config/env.js';
 import * as authSvc from '../src/modules/base/services/authService.js';
 import { getClientIp, applySecurityHeaders } from '../src/middlewares/security.js';
+import { cookieFlags, debeUsarCookieSecure } from '../src/routes/http.js';
 import { handleConfigRoutes } from '../src/modules/base/routes/configRoutes.js';
 
 const sesionRepo = new BaseRepository({ model: MODELS.sesiones });
@@ -76,6 +77,34 @@ test('Seguridad: HSTS solo se emite con COOKIE_SECURE=true', () => {
     assert.equal(res.headers['Strict-Transport-Security'], 'max-age=31536000; includeSubDomains');
   } finally {
     ENV.COOKIE_SECURE = previo;
+  }
+});
+
+test('Cookie Secure automática: HTTPS directo o por proxy de confianza, nunca por header falsificado', () => {
+  const previoSecure = ENV.COOKIE_SECURE;
+  const previoProxy = ENV.TRUST_PROXY;
+  try {
+    ENV.COOKIE_SECURE = false;
+    const reqSrv = (hdrs, encrypted = false) => ({ headers: hdrs, socket: { encrypted } });
+    // Sin proxy de confianza, X-Forwarded-Proto falsificado se ignora
+    ENV.TRUST_PROXY = false;
+    assert.equal(debeUsarCookieSecure(reqSrv({ 'x-forwarded-proto': 'https' })), false);
+    assert.ok(!cookieFlags(60, reqSrv({ 'x-forwarded-proto': 'https' })).includes('; Secure'));
+    // TLS directo (socket encrypted): Secure siempre
+    assert.equal(debeUsarCookieSecure(reqSrv({}, true)), true);
+    assert.ok(cookieFlags(60, reqSrv({}, true)).includes('; Secure'));
+    // Detrás de proxy de confianza (tailscale serve / nginx): manda el proto reenviado
+    ENV.TRUST_PROXY = true;
+    assert.equal(debeUsarCookieSecure(reqSrv({ 'x-forwarded-proto': 'https' })), true);
+    assert.equal(debeUsarCookieSecure(reqSrv({ 'x-forwarded-proto': 'http' })), false);
+    assert.equal(debeUsarCookieSecure(reqSrv({ 'x-forwarded-proto': 'https, http' })), true);
+    // COOKIE_SECURE forzado manda incluso en HTTP
+    ENV.COOKIE_SECURE = true;
+    ENV.TRUST_PROXY = false;
+    assert.equal(debeUsarCookieSecure(reqSrv({})), true);
+  } finally {
+    ENV.COOKIE_SECURE = previoSecure;
+    ENV.TRUST_PROXY = previoProxy;
   }
 });
 

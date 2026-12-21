@@ -1,15 +1,15 @@
 import { verifyUserPassword } from '../modules/base/services/authService.js';
-import { json } from '../routes/http.js';
+import { json, debeUsarCookieSecure } from '../routes/http.js';
 import { ENV } from '../config/env.js';
 
 const buckets = new Map();
 
-export function applySecurityHeaders(res) {
+export function applySecurityHeaders(res, req = null) {
   res.setHeader('X-Content-Type-Options', 'nosniff');
   res.setHeader('X-Frame-Options', 'SAMEORIGIN');
   res.setHeader('Referrer-Policy', 'same-origin');
   res.setHeader('Permissions-Policy', 'camera=(self), microphone=(self), geolocation=()');
-  if (ENV.COOKIE_SECURE) {
+  if (debeUsarCookieSecure(req)) {
     res.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
   }
   res.setHeader(

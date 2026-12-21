@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { isLocalOrPrivateHost } from '../src/config/env.js';
+import { isLocalOrPrivateHost, isAllowedHost, ENV } from '../src/config/env.js';
 
 test('isLocalOrPrivateHost reconoce loopback, LAN y Tailscale', () => {
   const locales = [
@@ -25,6 +25,21 @@ test('isLocalOrPrivateHost marca como externos los hosts públicos y *', () => {
   for (const host of externos) {
     assert.equal(isLocalOrPrivateHost(host), false, host);
   }
+});
+
+test('isAllowedHost acepta siempre locales/LAN/Tailscale y exige lista para públicos', () => {
+  const previo = ENV.ALLOWED_HOSTS;
+  try {
+    ENV.ALLOWED_HOSTS = ['localhost', '127.0.0.1'];
+    assert.equal(isAllowedHost('equipo.tailnet-abc123.ts.net'), true);
+    assert.equal(isAllowedHost('equipo.tailnet-abc123.ts.net:443'), true);
+    assert.equal(isAllowedHost('100.84.15.119:3000'), true);
+    assert.equal(isAllowedHost('192.168.1.50'), true);
+    assert.equal(isAllowedHost('erp.example.com'), false);
+    ENV.ALLOWED_HOSTS = ['erp.example.com'];
+    assert.equal(isAllowedHost('erp.example.com'), true);
+    assert.equal(isAllowedHost('erp.example.com:443'), true);
+  } finally { ENV.ALLOWED_HOSTS = previo; }
 });
 
 test('advertencia de COOKIE_SECURE: solo con hosts externos y sin Secure', () => {

@@ -82,7 +82,7 @@ function enviarPaginaError(res, status, titulo, mensaje, ruta) {
 
 const server = http.createServer(async (req, res) => {
   try {
-    applySecurityHeaders(res);
+    applySecurityHeaders(res, req);
     if (!isAllowedHost(req.headers.host)) {
       res.writeHead(400, { 'Content-Type': 'text/plain; charset=utf-8' });
       return res.end('Host no permitido');
@@ -105,7 +105,7 @@ const server = http.createServer(async (req, res) => {
       const paramDbOk = Boolean(paramDb && resolveRequestDatabase(paramDb) === paramDb);
       const selectedDb = paramDbOk ? paramDb : resolveRequestDatabase(cookieDb);
       if (paramDbOk) {
-        res.setHeader('Set-Cookie', `calc_db=${encodeURIComponent(signValue(paramDb))}; ${cookieFlags(2592000)}`);
+        res.setHeader('Set-Cookie', `calc_db=${encodeURIComponent(signValue(paramDb))}; ${cookieFlags(2592000, req)}`);
       }
       const ip = getClientIp(req);
       res.on('finish', () => {

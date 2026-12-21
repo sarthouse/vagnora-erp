@@ -30,7 +30,7 @@ router
     if (!rl.allowed) { json(res, 429, { error: `Demasiados intentos. Probá en ${rl.retryAfterSec}s.` }); return; }
     if (!dbMgrSvc.verifyMasterKey(body.master_key)) { json(res, 403, { error: 'Clave maestra incorrecta' }); return; }
     const signedMgr = authSvc.signValue(String(Date.now() + 3600 * 1000));
-    res.setHeader('Set-Cookie', `calc_db_mgr=${encodeURIComponent(signedMgr)}; ${cookieFlags(3600)}`);
+    res.setHeader('Set-Cookie', `calc_db_mgr=${encodeURIComponent(signedMgr)}; ${cookieFlags(3600, req)}`);
     return { ok: true, current: getCurrentDbName(), databases: dbMgrSvc.listDatabases() };
   }, { status: 200 })
   .get('/api/databases', ({ req, res }) => {
@@ -47,8 +47,8 @@ router
     if (!fs.existsSync(getDbPath(target))) { json(res, 404, { error: `La base "${target}" no existe` }); return; }
     const signedDb = authSvc.signValue(target);
     res.setHeader('Set-Cookie', [
-      `calc_db=${encodeURIComponent(signedDb)}; ${cookieFlags(2592000)}`,
-      `calc_sid=; ${cookieFlags(0)}`,
+      `calc_db=${encodeURIComponent(signedDb)}; ${cookieFlags(2592000, req)}`,
+      `calc_sid=; ${cookieFlags(0, req)}`,
     ]);
     return { ok: true, current: target };
   }, { status: 200 })
@@ -79,8 +79,8 @@ router
     const existingDb = cookies.calc_db ? authSvc.unsignValue(cookies.calc_db) : '';
     const result = defaultDemoSandboxService.startDemoSession({ existingDb, reset: Boolean(body?.reset) });
     const signedDb = authSvc.signValue(result.dbName);
-    const setCookies = [`calc_db=${encodeURIComponent(signedDb)}; ${cookieFlags(result.ttlHours * 3600)}`];
-    if (!result.reused || body?.reset) setCookies.push(`calc_sid=; ${cookieFlags(0)}`);
+    const setCookies = [`calc_db=${encodeURIComponent(signedDb)}; ${cookieFlags(result.ttlHours * 3600, req)}`];
+    if (!result.reused || body?.reset) setCookies.push(`calc_sid=; ${cookieFlags(0, req)}`);
     res.setHeader('Set-Cookie', setCookies);
     return { ok: true, db: result.dbName, reused: result.reused, ttl_hours: result.ttlHours };
   }, { status: 200 });

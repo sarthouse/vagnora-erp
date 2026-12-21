@@ -25,23 +25,21 @@ import { aplicarPresetRubro, listPresetsRubro } from '../../../db/presetsRubro.j
 
 /** Diagnóstico del entorno: solo flags no sensibles (nunca secretos ni valores de .env). */
 function diagnosticoEntorno(req) {
-  const protoDetectado = ENV.TRUST_PROXY
-    ? String(req.headers?.['x-forwarded-proto'] || 'http').split(',')[0].trim() || 'http'
-    : (req.socket?.encrypted ? 'https' : 'http');
+  const protoDetectado = esRequestHttps(req) ? 'https' : 'http';
   const hostDetectado = String(req.headers?.host || '').trim();
   const urlPublica = String(configSvc.getEmpresaConfig()?.url_publica || '').trim();
   return {
     node_env: ENV.NODE_ENV || null,
-    cookie_secure: ENV.COOKIE_SECURE,
+    cookie_secure: debeUsarCookieSecure(req),
     trust_proxy: ENV.TRUST_PROXY,
-    hsts_activo: ENV.COOKIE_SECURE,
+    hsts_activo: debeUsarCookieSecure(req),
     db_master_key_configurada: Boolean(ENV.DB_MASTER_KEY),
     url_publica_configurada: urlPublica || null,
     url_detectada: hostDetectado ? `${protoDetectado}://${hostDetectado}` : null,
     dispatch_worker_activo: process.env.DISPATCH_WORKER !== 'off' && Boolean(defaultDispatchWorkerService.timer),
   };
 }
-import { json, parseBody, parseBinaryBody, createRouter, orNotFound, mountCrud } from '../../../routes/http.js';
+import { json, parseBody, parseBinaryBody, createRouter, orNotFound, mountCrud, debeUsarCookieSecure, esRequestHttps } from '../../../routes/http.js';
 
 function withUniqueConflict(fn, msg) {
   try { return fn(); }

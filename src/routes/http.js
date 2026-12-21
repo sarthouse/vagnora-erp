@@ -103,12 +103,23 @@ export function parseBinaryBody(req, maxBytes = 2 * 1024 * 1024) {
   });
 }
 
-export function cookieFlags(maxAge) {
-  return `HttpOnly; Path=/; SameSite=Lax; Max-Age=${maxAge}${ENV.COOKIE_SECURE ? '; Secure' : ''}`;
+export function esRequestHttps(req) {
+  if (req?.socket?.encrypted) return true;
+  if (!ENV.TRUST_PROXY) return false;
+  const proto = String(req.headers?.['x-forwarded-proto'] || '').split(',')[0].trim().toLowerCase();
+  return proto === 'https';
 }
 
-export function setSessionCookie(res, token) {
-  res.setHeader('Set-Cookie', `calc_sid=${encodeURIComponent(token)}; ${cookieFlags(2592000)}`);
+export function debeUsarCookieSecure(req) {
+  return Boolean(ENV.COOKIE_SECURE || esRequestHttps(req));
+}
+
+export function cookieFlags(maxAge, req = null) {
+  return `HttpOnly; Path=/; SameSite=Lax; Max-Age=${maxAge}${debeUsarCookieSecure(req) ? '; Secure' : ''}`;
+}
+
+export function setSessionCookie(res, token, req = null) {
+  res.setHeader('Set-Cookie', `calc_sid=${encodeURIComponent(token)}; ${cookieFlags(2592000, req)}`);
 }
 
 export async function handlePdfPrint(req, res, generatorFn, getFilename, getEmpresaFn = null) {
