@@ -34,7 +34,7 @@ export class UploadService {
     this.maxBytes = maxBytes;
   }
 
-  saveUploadedImage({ buffer = null, mimeType = '', dataUrl = '' } = {}) {
+  saveUploadedImage({ buffer = null, mimeType = '', dataUrl = '', maxBytes = null } = {}) {
     let finalMime = String(mimeType || '').split(';')[0].trim().toLowerCase();
     let finalBuf = buffer;
 
@@ -60,8 +60,9 @@ export class UploadService {
       err.status = 400;
       throw err;
     }
-    if (finalBuf.length > this.maxBytes) {
-      const err = new Error('La imagen supera el tamaño máximo permitido de 2 MB.');
+    const limiteImagen = maxBytes && Number(maxBytes) > 0 ? Number(maxBytes) : this.maxBytes;
+    if (finalBuf.length > limiteImagen) {
+      const err = new Error(`La imagen supera el tamaño máximo permitido de ${Math.round(limiteImagen / (1024 * 1024))} MB.`);
       err.status = 400;
       throw err;
     }

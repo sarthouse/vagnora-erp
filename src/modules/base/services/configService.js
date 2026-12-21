@@ -92,6 +92,13 @@ export function sanitizarRecargosPos(input) {
   return JSON.stringify(salida);
 }
 
+export function getAdjuntoMaxBytes(empresaId = null) {
+  const cfg = getEmpresaConfig(empresaId);
+  const mb = Math.floor(Number(cfg?.adjunto_max_mb ?? 10));
+  const valido = Number.isFinite(mb) && mb >= 1 && mb <= 100 ? mb : 10;
+  return valido * 1024 * 1024;
+}
+
 export function sanitizarDecimalesDominio(input) {
   let parsed = input;
   if (typeof parsed === 'string') {
@@ -179,6 +186,10 @@ function buildEmpresaPayload(b, cur = {}) {
     formato_decimales_cantidad: b.formato_decimales_cantidad !== undefined ? Math.max(0, Math.min(4, Math.floor(Number(b.formato_decimales_cantidad) || 0))) : (cur.formato_decimales_cantidad ?? 3),
     formato_decimales_porcentaje: b.formato_decimales_porcentaje !== undefined ? Math.max(0, Math.min(2, Math.floor(Number(b.formato_decimales_porcentaje) || 0))) : (cur.formato_decimales_porcentaje ?? 1),
     formato_decimales_dominio_json: b.formato_decimales_dominio_json !== undefined ? sanitizarDecimalesDominio(b.formato_decimales_dominio_json) : (cur.formato_decimales_dominio_json ?? '{}'),
+    formato_fecha: ['dd/mm/aaaa', 'dd/mm/aa'].includes(b.formato_fecha) ? b.formato_fecha : (['dd/mm/aaaa', 'dd/mm/aa'].includes(cur.formato_fecha) ? cur.formato_fecha : 'dd/mm/aaaa'),
+    hora_24: b.hora_24 !== undefined ? ((b.hora_24 === true || Number(b.hora_24) === 1) ? 1 : 0) : (Number(cur.hora_24 ?? 1) !== 0 ? 1 : 0),
+    zona_horaria: (() => { const cand = b.zona_horaria !== undefined ? String(b.zona_horaria || '') : String(cur.zona_horaria || ''); try { new Intl.DateTimeFormat('es-AR', { timeZone: cand }); return cand || 'America/Argentina/Buenos_Aires'; } catch { return String(cur.zona_horaria || '') && (() => { try { new Intl.DateTimeFormat('es-AR', { timeZone: String(cur.zona_horaria) }); return String(cur.zona_horaria); } catch { return 'America/Argentina/Buenos_Aires'; } })(); } })(),
+    adjunto_max_mb: b.adjunto_max_mb !== undefined ? Math.max(1, Math.min(100, Math.floor(Number(b.adjunto_max_mb) || 10))) : (cur.adjunto_max_mb ?? 10),
     metodo_valuacion_inventario: ['lote', 'promedio'].includes(b.metodo_valuacion_inventario) ? b.metodo_valuacion_inventario : (cur.metodo_valuacion_inventario || 'lote'),
     lct_ultimo_deposito_fecha: b.lct_ultimo_deposito_fecha !== undefined ? String(b.lct_ultimo_deposito_fecha || '') : (cur.lct_ultimo_deposito_fecha ?? ''),
     lct_ultimo_deposito_banco: b.lct_ultimo_deposito_banco !== undefined ? String(b.lct_ultimo_deposito_banco || '') : (cur.lct_ultimo_deposito_banco ?? ''),

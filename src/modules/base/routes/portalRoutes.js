@@ -108,7 +108,7 @@ export const portalAuthRouter = createRouter()
   .post('/api/portal/fichajes', ({ body, user }) => defaultPortalService.ficharSelf(user, body || {}), { status: 201 })
   .get('/api/portal/fichajes', ({ query, user }) => defaultPortalService.listMisFichajes(user, { desde: query.get('desde') || undefined, hasta: query.get('hasta') || undefined }))
   .put('/api/portal-auth/mis-tareas/:id', ({ params, body, user }) => defaultPortalService.actualizarMiTarea(user, Number(params.id), body || {}))
-  .post('/api/portal-auth/mis-archivos', ({ body, user }) => defaultPortalService.subirMiArchivo(user, body || {}), { status: 201 })
+  .post('/api/portal-auth/mis-archivos', ({ body, user }) => defaultPortalService.subirMiArchivo(user, body || {}), { status: 201, maxBytes: 150e6 })
   .put('/api/portal-auth/mis-archivos/:id', ({ params, body, user }) => defaultPortalService.renombrarMiArchivo(user, Number(params.id), body || {}))
   .del('/api/portal-auth/mis-archivos/:id', ({ params, user }) => { defaultPortalService.eliminarMiArchivo(user, Number(params.id)); return { ok: true }; });
 

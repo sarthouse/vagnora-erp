@@ -41,14 +41,18 @@ export function json(res, status, data) {
 export function parseBody(req, maxBytes = 2e6) {
   return new Promise((resolve, reject) => {
     let body = '';
+    let excede = false;
     req.on('data', chunk => {
+      if (excede) return;
       body += chunk;
-      if (body.length > maxBytes) {
-        req.destroy();
-        reject(new Error('Payload too large'));
-      }
+      if (body.length > maxBytes) excede = true;
     });
     req.on('end', () => {
+      if (excede) {
+        const err = new Error('La solicitud supera el tamaño máximo permitido.');
+        err.status = 413;
+        return reject(err);
+      }
       const done = (valor) => { req._parsedBody = valor; resolve(valor); };
       if (!body) return done({});
       const contentType = String(req.headers?.['content-type'] || '');
@@ -77,18 +81,24 @@ export function parseBinaryBody(req, maxBytes = 2 * 1024 * 1024) {
   return new Promise((resolve, reject) => {
     const chunks = [];
     let total = 0;
+    let excede = false;
     req.on('data', chunk => {
       total += chunk.length;
       if (total > maxBytes) {
-        req.destroy();
-        const err = new Error('La imagen supera el tamaño máximo permitido de 2 MB.');
-        err.status = 413;
-        reject(err);
+        excede = true;
+        chunks.length = 0;
         return;
       }
-      chunks.push(chunk);
+      if (!excede) chunks.push(chunk);
     });
-    req.on('end', () => resolve(Buffer.concat(chunks)));
+    req.on('end', () => {
+      if (excede) {
+        const err = new Error('El archivo supera el tamaño máximo permitido.');
+        err.status = 413;
+        return reject(err);
+      }
+      return resolve(Buffer.concat(chunks));
+    });
     req.on('error', reject);
   });
 }

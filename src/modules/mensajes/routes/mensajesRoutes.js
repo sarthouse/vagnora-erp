@@ -37,8 +37,13 @@ const router = createRouter()
   .post('/api/mensajes/presencia', ({ body, user }) => svc.registrarPresencia(user, body || {}))
   .get('/api/mensajes/preferencias', ({ user }) => svc.obtenerPreferencias(user))
   .put('/api/mensajes/preferencias', ({ body, user }) => svc.guardarPreferencias(user, body || {}))
+  .get('/api/mensajes/llamadas/ice', ({ user }) => { svc._validarParticipante(user); return svc.getIceServers(); })
   .post('/api/mensajes/llamadas/senal', ({ body, user }) => svc.senalarLlamada(user, body || {}))
-  .post('/api/mensajes/adjuntos', ({ body, user }) => { svc._validarParticipante(user); return svc.guardarAdjuntoArchivo(body || {}); }, { status: 201 })
+  .post('/api/mensajes/llamadas/grupo/unirse', ({ body, user }) => orNotFound(svc.unirseLlamadaGrupo(user, Number(body?.canal_id || 0), body || {}), 'Canal no encontrado'))
+  .post('/api/mensajes/llamadas/grupo/salir', ({ body, user }) => orNotFound(svc.salirLlamadaGrupo(user, Number(body?.canal_id || 0)), 'Canal no encontrado'))
+  .post('/api/mensajes/llamadas/registro', ({ body, user }) => svc.registrarLlamada(user, body || {}), { status: 201 })
+  .get('/api/mensajes/llamadas/registro', ({ query, user }) => orNotFound(svc.listarLlamadasContexto(user, { tipo: query.get('tipo') || '', id: Number(query.get('id') || 0) }), 'Conversación no encontrada'))
+  .post('/api/mensajes/adjuntos', ({ body, user }) => { svc._validarParticipante(user); return svc.guardarAdjuntoArchivo({ ...(body || {}), empresaId: svc._empresaActiva(user) }); }, { status: 201, maxBytes: 150e6 })
   .get('/api/mensajes/preview-link', ({ query, req, res, user }) => {
     svc._validarParticipante(user);
     const limite = checkRateLimit(req, 'mensajes-preview-link', { max: 60, windowMs: 60000 });
@@ -65,7 +70,9 @@ const router = createRouter()
   .post('/api/mensajes/recordatorios/:id/hecho', ({ params, user }) => orNotFound(svc.completarRecordatorio(user, Number(params.id)), 'Recordatorio no encontrado'))
   .get('/api/mensajes/bandeja', ({ query, user }) => svc.listarNotificaciones(user, { soloNoLeidas: query.get('solo_no_leidas') === '1' }))
   .post('/api/mensajes/bandeja/leidas', ({ user }) => svc.marcarTodasLeidas(user))
+  .post('/api/mensajes/bandeja/vaciar-leidas', ({ user }) => svc.vaciarLeidas(user))
   .post('/api/mensajes/bandeja/:id/leida', ({ params, user }) => orNotFound(svc.marcarNotificacionLeida(user, Number(params.id)), 'Notificación no encontrada'))
+  .del('/api/mensajes/bandeja/:id', ({ params, user }) => orNotFound(svc.descartarNotificacion(user, Number(params.id)), 'Notificación no encontrada'))
   .get('/api/mensajes/buscar', ({ query, user }) => svc.buscarMensajes(user, { q: query.get('q') || '', canalId: Number(query.get('canal_id') || 0), usuarioId: Number(query.get('usuario_id') || 0), desde: query.get('desde') || '', hasta: query.get('hasta') || '', limite: Number(query.get('limite') || 50), de: query.get('de') || '', tipo_mensaje: query.get('tipo_mensaje') || '' }))
   .get('/api/mensajes/buscar-hilo', ({ query, user }) => orNotFound(svc.buscarEnConversacion(user, { tipo: query.get('tipo') || '', id: Number(query.get('id') || 0), q: query.get('q') || '', desde: query.get('desde') || '', hasta: query.get('hasta') || '', de: query.get('de') || '', tipo_mensaje: query.get('tipo_mensaje') || '' }), 'Conversación no encontrada'))
   .get('/api/mensajes/fijados', ({ query, user }) => orNotFound(svc.listarFijados(user, { canalId: Number(query.get('canal_id') || 0), usuarioId: Number(query.get('usuario_id') || 0), entidadTipo: query.get('entidad_tipo') || '', entidadId: Number(query.get('entidad_id') || 0) }), 'Contexto no encontrado'))
@@ -81,7 +88,7 @@ const router = createRouter()
     if (!adjunto) return null;
     const ext = adjunto.ruta.split('.').pop().toLowerCase();
     const tipos = { png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', webp: 'image/webp', gif: 'image/gif', pdf: 'application/pdf', txt: 'text/plain; charset=utf-8', zip: 'application/zip', webm: 'audio/webm', ogg: 'audio/ogg', mp3: 'audio/mpeg', wav: 'audio/wav', m4a: 'audio/mp4', mp4: 'video/mp4', mov: 'video/quicktime' };
-    const buf = fs.readFileSync(adjunto.ruta);
+    const buf = svc.leerAdjuntoContenido(adjunto);
     const rango = /^bytes=(\d*)-(\d*)$/.exec(String(req.headers.range || ''));
     if (rango && (rango[1] || rango[2])) {
       let desde = rango[1] ? Number(rango[1]) : 0;

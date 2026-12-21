@@ -7,6 +7,8 @@ import { fileURLToPath } from 'node:url';
 import { BaseRepository } from '../../../core/BaseRepository.js';
 import { MODELS } from '../../../db/models.js';
 import { WEBHOOK_EVENTS } from '../../base/services/apiDocsService.js';
+import { encryptBuffer, decryptBuffer, isEncryptedBuffer } from '../../../core/cryptoVault.js';
+import { getAdjuntoMaxBytes } from '../../base/services/configService.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const UPLOADS_MENSAJES_DIR = path.join(__dirname, '..', '..', '..', 'uploads', 'mensajes');
@@ -37,6 +39,8 @@ export class ConversacionesService {
     this.votoRepo = deps.votoRepo || new BaseRepository({ model: MODELS.mensajes_encuesta_votos });
     this.stickerRepo = deps.stickerRepo || new BaseRepository({ model: MODELS.mensajes_stickers });
     this.topicoRepo = deps.topicoRepo || new BaseRepository({ model: MODELS.mensajes_topicos });
+    this.llamadaRepo = deps.llamadaRepo || new BaseRepository({ model: MODELS.mensajes_llamadas });
+    this._salasGrupo = new Map();
     this.cambioRepo = deps.cambioRepo || new BaseRepository({ model: MODELS.entidad_cambios });
     this.getEmpresaIdFn = deps.getEmpresaIdFn || null;
   }
@@ -140,7 +144,10 @@ export class ConversacionesService {
     const patch = {};
     if (b.notificar_email !== undefined) patch.pref_notif_email = b.notificar_email ? 1 : 0;
     if (b.notificar_menciones !== undefined) patch.pref_notif_menciones = b.notificar_menciones ? 1 : 0;
-    if (b.enter_envia !== undefined) patch.pref_enter_envia = b.enter_envia ? 1 : 0;
+    if (b.enter_envia !== undefined) {
+      patch.pref_enter_envia = b.enter_envia ? 1 : 0;
+      patch.pref_enter_configurada = 1;
+    }
     if (b.preview_enlaces !== undefined) patch.pref_preview_enlaces = b.preview_enlaces ? 1 : 0;
     if (b.auto_leido !== undefined) patch.pref_auto_leido = b.auto_leido ? 1 : 0;
     if (b.notif_escritorio !== undefined) patch.pref_notif_escritorio = b.notif_escritorio ? 1 : 0;
@@ -916,15 +923,149 @@ export class ConversacionesService {
     return { ok: true, ya_no_era_miembro: false };
   }
 
+  registrarLlamada(user, b = {}) {
+    const uid = this._validarParticipante(user);
+    const empresaId = this._empresaActiva(user);
+    const tipo = String(b.tipo || 'directa');
+    const estadosValidos = ['completada', 'rechazada', 'sin_respuesta', 'iniciada', 'fallida'];
+    const estado = estadosValidos.includes(String(b.estado || '')) ? String(b.estado) : 'completada';
+    const canalId = b.canal_id ? Number(b.canal_id) : null;
+    const otroId = b.otro_usuario_id ? Number(b.otro_usuario_id) : null;
+    if (tipo === 'sala') {
+      const canal = canalId ? this.canalRepo.findById(canalId) : null;
+      if (!canal || !this._miembroDe(uid, canal.id)) throw new Error('Solo podés registrar reuniones de canales donde sos miembro.');
+    } else {
+      if (!otroId || otroId === uid) throw new Error('La llamada directa necesita la otra persona.');
+      const otro = this.usuarioRepo.findById(otroId);
+      if (!otro || (otro.empresa_id && Number(otro.empresa_id) !== empresaId)) throw new Error('El destinatario indicado no existe.');
+    }
+    const inicio = b.inicio_en ? new Date(b.inicio_en) : new Date();
+    const fin = b.fin_en ? new Date(b.fin_en) : (estado === 'iniciada' ? null : new Date());
+    const duracionSeg = fin && !Number.isNaN(inicio.getTime()) && !Number.isNaN(fin.getTime())
+      ? Math.max(0, Math.round((fin.getTime() - inicio.getTime()) / 1000))
+      : 0;
+    const id = this.llamadaRepo.create({
+      empresa_id: empresaId,
+      tipo,
+      canal_id: tipo === 'sala' ? canalId : null,
+      otro_usuario_id: tipo === 'sala' ? null : otroId,
+      iniciada_por: uid,
+      video: b.video ? 1 : 0,
+      estado,
+      inicio_en: Number.isNaN(inicio.getTime()) ? new Date().toISOString() : inicio.toISOString(),
+      fin_en: fin && !Number.isNaN(fin.getTime()) ? fin.toISOString() : '',
+      duracion_seg: duracionSeg,
+    }, user);
+    return { id, duracion_seg: duracionSeg };
+  }
+
+  listarLlamadasContexto(user, { tipo = '', id = 0 } = {}) {
+    const uid = this._validarParticipante(user);
+    const empresaId = this._empresaActiva(user);
+    let filas;
+    if (tipo === 'canal') {
+      const canal = this.canalRepo.findById(Number(id));
+      if (!canal || !this._miembroDe(uid, canal.id)) return null;
+      filas = this.llamadaRepo.query().where('empresa_id', empresaId).where('canal_id', Number(canal.id)).orderBy('inicio_en', 'DESC').limit(20).all();
+    } else {
+      const otroId = Number(id);
+      if (!otroId) return null;
+      filas = this.llamadaRepo.query().where('empresa_id', empresaId).where('tipo', 'directa').orderBy('inicio_en', 'DESC').limit(300).all()
+        .filter((l) => (Number(l.iniciada_por) === uid && Number(l.otro_usuario_id) === otroId)
+          || (Number(l.iniciada_por) === otroId && Number(l.otro_usuario_id) === uid));
+      filas = filas.slice(0, 20);
+    }
+    return {
+      llamadas: filas.map((l) => ({
+        id: l.id,
+        tipo: l.tipo,
+        video: Boolean(l.video),
+        estado: l.estado,
+        inicio_en: l.inicio_en,
+        fin_en: l.fin_en,
+        duracion_seg: Number(l.duracion_seg || 0),
+        iniciada_por_nombre: this._nombreUsuario(this.usuarioRepo.findById(Number(l.iniciada_por))),
+      })),
+    };
+  }
+
+  _salaGrupo(canalId, crear = false) {
+    const clave = Number(canalId);
+    if (!this._salasGrupo.has(clave) && crear) this._salasGrupo.set(clave, new Map());
+    return this._salasGrupo.get(clave) || null;
+  }
+
+  unirseLlamadaGrupo(user, canalId, b = {}) {
+    const uid = this._validarParticipante(user);
+    const canal = this.canalRepo.findById(Number(canalId));
+    if (!canal || !this._miembroDe(uid, canal.id)) throw new Error('Solo los miembros del canal pueden unirse a la llamada.');
+    const sala = this._salaGrupo(canal.id, true);
+    const participantes = [...sala.entries()]
+      .filter(([otroId]) => Number(otroId) !== uid)
+      .map(([otroId, p]) => ({ usuario_id: otroId, nombre: p.nombre, video: Boolean(p.video) }));
+    sala.set(uid, { nombre: this._nombreUsuario(user), video: Boolean(b.video), unido_en: new Date().toISOString() });
+    this._publicarEvento({
+      tipo: 'llamada',
+      empresa_id: this._empresaActiva(user),
+      canal_id: Number(canal.id),
+      remitente_usuario_id: uid,
+      destinatario_usuario_id: null,
+      senal: { tipo: 'grupo-unirse', video: Boolean(b.video), data: null },
+    });
+    return { participantes };
+  }
+
+  salirLlamadaGrupo(user, canalId) {
+    const uid = this._validarParticipante(user);
+    const canal = this.canalRepo.findById(Number(canalId));
+    if (!canal) return null;
+    const sala = this._salaGrupo(canal.id);
+    const estaba = Boolean(sala?.delete(uid));
+    if (sala && !sala.size) this._salasGrupo.delete(Number(canal.id));
+    if (estaba) {
+      this._publicarEvento({
+        tipo: 'llamada',
+        empresa_id: this._empresaActiva(user),
+        canal_id: Number(canal.id),
+        remitente_usuario_id: uid,
+        destinatario_usuario_id: null,
+        senal: { tipo: 'grupo-salio', video: false, data: null },
+      });
+    }
+    return { ok: true, estaba };
+  }
+
+  getIceServers() {
+    const servidores = [{ urls: 'stun:stun.l.google.com:19302' }];
+    let urlsTurn = String(process.env.TURN_URLS || '').split(',').map((s) => s.trim()).filter(Boolean);
+    if (!urlsTurn.length && String(process.env.TURN_ENABLED || '').trim().toLowerCase() !== 'off' && String(process.env.TURN_EXTERNAL_IP || '').trim()) {
+      urlsTurn = [`turn:${String(process.env.TURN_EXTERNAL_IP).trim()}:${Number(process.env.TURN_PORT || 3478) || 3478}`];
+    }
+    if (urlsTurn.length) {
+      const turn = { urls: urlsTurn.length === 1 ? urlsTurn[0] : urlsTurn };
+      if (process.env.TURN_USERNAME) turn.username = process.env.TURN_USERNAME;
+      if (process.env.TURN_CREDENTIAL) turn.credential = process.env.TURN_CREDENTIAL;
+      servidores.push(turn);
+    }
+    return { iceServers: servidores };
+  }
+
   senalarLlamada(user, b = {}) {
     const uid = this._validarParticipante(user);
     const destinoId = Number(b.destinatario_usuario_id || 0);
-    const tipos = ['oferta', 'respuesta', 'ice', 'colgar'];
+    const canalId = b.canal_id ? Number(b.canal_id) : null;
+    const tipos = ['oferta', 'respuesta', 'ice', 'colgar', 'grupo-oferta', 'grupo-respuesta', 'grupo-ice'];
     if (!destinoId || destinoId === uid || !tipos.includes(String(b.tipo || ''))) {
       throw new Error('Señalización de llamada inválida.');
     }
     const destino = this.usuarioRepo.findById(destinoId);
     if (!destino || Number(destino.activo) === 0) throw new Error('El destinatario indicado no existe.');
+    if (canalId) {
+      const canal = this.canalRepo.findById(canalId);
+      if (!canal || !this._miembroDe(uid, canal.id) || !this._miembroDe(destinoId, canal.id)) {
+        throw new Error('La señalización grupal requiere miembros del canal.');
+      }
+    }
     if (String(b.tipo) === 'oferta') {
       this._crearNotificaciones({
         empresaId: this._empresaActiva(user), mensajeId: null, canalId: null,
@@ -937,7 +1078,7 @@ export class ConversacionesService {
     this._publicarEvento({
       tipo: 'llamada',
       empresa_id: this._empresaActiva(user),
-      canal_id: null,
+      canal_id: canalId,
       remitente_usuario_id: uid,
       destinatario_usuario_id: destinoId,
       senal: { tipo: String(b.tipo), video: Boolean(b.video), data: b.data ?? null },
@@ -1215,7 +1356,12 @@ export class ConversacionesService {
     return { procesados };
   }
 
-  guardarAdjuntoArchivo({ dataUrl = '', nombre = '' } = {}) {
+  leerAdjuntoContenido(adjunto) {
+    const crudo = fs.readFileSync(adjunto.ruta);
+    return isEncryptedBuffer(crudo) ? decryptBuffer(crudo) : crudo;
+  }
+
+  guardarAdjuntoArchivo({ dataUrl = '', nombre = '', empresaId = null } = {}) {
     const match = String(dataUrl || '').match(/^data:([^;]+);base64,([A-Za-z0-9+/=\s]+)$/);
     if (!match) {
       const err = new Error('Formato de adjunto inválido.');
@@ -1239,8 +1385,9 @@ export class ConversacionesService {
       throw err;
     }
     const buf = Buffer.from(match[2].replace(/\s+/g, ''), 'base64');
-    if (!buf.length || buf.length > 10 * 1024 * 1024) {
-      const err = new Error('El archivo está vacío o supera los 10 MB.');
+    const maxBytesAdjunto = getAdjuntoMaxBytes(empresaId);
+    if (!buf.length || buf.length > maxBytesAdjunto) {
+      const err = new Error(`El archivo está vacío o supera el máximo de ${Math.round(maxBytesAdjunto / (1024 * 1024))} MB.`);
       err.status = 400;
       throw err;
     }
@@ -1266,7 +1413,7 @@ export class ConversacionesService {
     }
     fs.mkdirSync(UPLOADS_MENSAJES_DIR, { recursive: true });
     const stored = `${Date.now()}-${crypto.randomBytes(8).toString('hex')}.${ext}`;
-    fs.writeFileSync(path.join(UPLOADS_MENSAJES_DIR, stored), buf);
+    fs.writeFileSync(path.join(UPLOADS_MENSAJES_DIR, stored), encryptBuffer(buf));
     const nombreLimpio = path.basename(String(nombre || stored)).slice(0, 120);
     return { url: `/uploads/mensajes/${stored}`, nombre: nombreLimpio };
   }
@@ -1838,7 +1985,8 @@ export class ConversacionesService {
         canal_nombre: canal?.nombre || '',
       };
     });
-    return { notificaciones, no_leidas: notificaciones.filter((n) => !n.leida_en).length };
+    const noLeidasTotal = this.notificacionRepo.query().where('usuario_id', uid).where('leida_en', '').count();
+    return { notificaciones, no_leidas: noLeidasTotal };
   }
 
   marcarNotificacionLeida(user, id) {
@@ -1847,6 +1995,22 @@ export class ConversacionesService {
     if (!n) return null;
     if (!n.leida_en) this.notificacionRepo.update(n.id, { leida_en: new Date().toISOString() }, user);
     return { ok: true };
+  }
+
+  descartarNotificacion(user, id) {
+    const uid = this._validarParticipante(user);
+    const n = this.notificacionRepo.query().where('usuario_id', uid).where('id', Number(id)).get();
+    if (!n) return null;
+    this.notificacionRepo.delete(n.id);
+    return { ok: true };
+  }
+
+  vaciarLeidas(user) {
+    const uid = this._validarParticipante(user);
+    const filas = this.notificacionRepo.query().where('usuario_id', uid).all()
+      .filter((n) => n.leida_en);
+    for (const n of filas) this.notificacionRepo.delete(n.id);
+    return { ok: true, eliminadas: filas.length };
   }
 
   marcarTodasLeidas(user) {
@@ -1930,7 +2094,7 @@ export class ConversacionesService {
     const uid = this._validarParticipante(user);
     const empresaId = this._empresaActiva(user);
     const suscripciones = this.topicoRepo.query().where('empresa_id', empresaId).where('usuario_id', uid).all()
-      .map((s) => ({ id: s.id, topico: s.topico, canal_id: s.canal_id ? Number(s.canal_id) : null }));
+      .map((s) => ({ id: s.id, topico: s.topico, canal_id: s.canal_id ? Number(s.canal_id) : null, destino_usuario_id: s.destino_usuario_id ? Number(s.destino_usuario_id) : null }));
     return { topicos: this._catalogoTopicos(), suscripciones };
   }
 
@@ -1940,21 +2104,30 @@ export class ConversacionesService {
     const topico = String(b.topico || '').trim();
     if (!this._catalogoTopicos().some((t) => t.id === topico)) throw new Error('El tópico indicado no existe.');
     const canalId = b.canal_id ? Number(b.canal_id) : null;
+    let destinoUsuarioId = b.destino_usuario_id ? Number(b.destino_usuario_id) : null;
+    if (destinoUsuarioId === uid) destinoUsuarioId = null;
     if (canalId) {
       const canal = this.canalRepo.findById(canalId);
       if (!canal || !this._miembroDe(uid, canal.id)) throw new Error('Solo podés suscribir tópicos a canales donde sos miembro.');
+    } else if (destinoUsuarioId) {
+      const destino = this.usuarioRepo.findById(destinoUsuarioId);
+      if (!destino || destino.username === 'vagnora.bot' || (destino.empresa_id && Number(destino.empresa_id) !== empresaId)) {
+        throw new Error('La persona elegida no existe o no puede recibir tópicos.');
+      }
     }
     const existente = this.topicoRepo.query().where('empresa_id', empresaId).where('usuario_id', uid).where('topico', topico).all()
-      .find((s) => (s.canal_id ? Number(s.canal_id) : null) === canalId);
+      .find((s) => (s.canal_id ? Number(s.canal_id) : null) === canalId
+        && (s.destino_usuario_id ? Number(s.destino_usuario_id) : null) === destinoUsuarioId);
     if (existente) return { id: existente.id, ya_suscripto: true };
     const id = this.topicoRepo.create({
       empresa_id: empresaId,
       usuario_id: uid,
       topico,
       canal_id: canalId,
+      destino_usuario_id: destinoUsuarioId,
       creado_en: new Date().toISOString(),
     }, user);
-    return { id, topico, canal_id: canalId };
+    return { id, topico, canal_id: canalId, destino_usuario_id: destinoUsuarioId };
   }
 
   desuscribirTopico(user, id) {
@@ -1987,13 +2160,14 @@ export class ConversacionesService {
       const vistos = new Set();
       let procesados = 0;
       for (const sub of subs) {
-        const claveDestino = sub.canal_id ? `canal:${sub.canal_id}` : `dm:${sub.usuario_id}`;
+        const destinatarioReal = sub.destino_usuario_id ? Number(sub.destino_usuario_id) : Number(sub.usuario_id);
+        const claveDestino = sub.canal_id ? `canal:${sub.canal_id}` : `dm:${destinatarioReal}`;
         if (vistos.has(claveDestino)) continue;
         vistos.add(claveDestino);
         try {
           this.enviarSistema({
             empresaId: Number(empresaId) || 1,
-            destinatarioId: sub.canal_id ? null : Number(sub.usuario_id),
+            destinatarioId: sub.canal_id ? null : destinatarioReal,
             canalId: sub.canal_id ? Number(sub.canal_id) : null,
             asunto: info ? `${info.modulo}: ${topico}` : String(topico),
             cuerpo,
@@ -2005,6 +2179,7 @@ export class ConversacionesService {
       return { procesados };
     } catch { return { procesados: 0 }; }
   }
+
 
   procesarComandoBot(user, textoCrudo) {
     const uid = this._validarParticipante(user);
@@ -2176,7 +2351,7 @@ export class ConversacionesService {
       return `Hoy van **${filas.length}** ventas confirmadas por **${fmtM(total)}**.`;
     }
 
-    if (t.includes('tarea') || t.includes('pendiente')) {
+    if (t === 'tareas' || t.includes('pendiente')) {
       const repo = new BaseRepository({ model: MODELS.tareas });
       const filas = repo.query()
         .where('empresa_id', empresaId)

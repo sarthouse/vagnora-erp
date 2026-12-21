@@ -35,7 +35,7 @@ router.post('/api/adjuntos/:tipo/:id', ({ params, body, user }) => {
       user,
     }),
   };
-}, { maxBytes: 15e6 });
+}, { maxBytes: 150e6 });
 router.get('/api/adjuntos/:id/download', ({ params, res }) => {
   const adj = metaSvc.getAdjunto(Number(params.id));
   if (!adj || !fs.existsSync(adj.fullPath)) orNotFound(null, 'Archivo no encontrado');

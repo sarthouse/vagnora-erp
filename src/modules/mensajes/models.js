@@ -208,11 +208,33 @@ export const MENSAJES_MODELS = {
       usuario_id: { type: 'INTEGER', notNull: true, required: true, references: 'usuarios(id)', onDelete: 'CASCADE' },
       topico: { type: 'TEXT', notNull: true, required: true },
       canal_id: { type: 'INTEGER', references: 'mensajes_canales(id)', onDelete: 'CASCADE' },
+      destino_usuario_id: { type: 'INTEGER', references: 'usuarios(id)', onDelete: 'CASCADE' },
       creado_en: { type: 'TEXT', default: '' },
     },
     indexes: [
       { name: 'idx_mensajes_topicos_usuario', columns: ['empresa_id', 'usuario_id'] },
       { name: 'idx_mensajes_topicos_topico', columns: ['empresa_id', 'topico'] },
+    ],
+  },
+
+  mensajes_llamadas: {
+    table: 'mensajes_llamadas',
+    audit: true,
+    fields: {
+      empresa_id: { type: 'INTEGER', notNull: true, default: 1, references: 'empresas(id)', onDelete: 'RESTRICT' },
+      tipo: { type: 'TEXT', notNull: true, default: 'directa' },
+      canal_id: { type: 'INTEGER', references: 'mensajes_canales(id)', onDelete: 'CASCADE' },
+      otro_usuario_id: { type: 'INTEGER', references: 'usuarios(id)', onDelete: 'SET NULL' },
+      iniciada_por: { type: 'INTEGER', notNull: true, required: true, references: 'usuarios(id)', onDelete: 'CASCADE' },
+      video: { type: 'INTEGER', notNull: true, default: 0, boolean: true },
+      estado: { type: 'TEXT', notNull: true, default: 'completada' },
+      inicio_en: { type: 'TEXT', default: '' },
+      fin_en: { type: 'TEXT', default: '' },
+      duracion_seg: { type: 'INTEGER', notNull: true, default: 0 },
+    },
+    indexes: [
+      { name: 'idx_mensajes_llamadas_iniciador', columns: ['empresa_id', 'iniciada_por', 'inicio_en'] },
+      { name: 'idx_mensajes_llamadas_canal', columns: ['empresa_id', 'canal_id', 'inicio_en'] },
     ],
   },
 

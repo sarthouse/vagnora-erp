@@ -175,6 +175,12 @@ export function runSchemaDataMigrations(db) {
   normalizeCuentasTipo(db);
   refreshOutdatedViews(db);
   normalizeLegacyGroupPermissions(db);
+  try {
+    // El default historico de pref_enter_envia era 0 (Enter no enviaba); el
+    // comportamiento por defecto pasa a Enter envia. La marca configurada
+    // distingue al que ya eligio: solo se toca a quien nunca la configuro.
+    db.exec('UPDATE usuarios SET pref_enter_envia = 1, pref_enter_configurada = 1 WHERE pref_enter_configurada = 0');
+  } catch { /* la columna puede no existir todavia en bases minimas de test */ }
   reconcileStockQuantsSchemaAndReserves(db);
 }
 

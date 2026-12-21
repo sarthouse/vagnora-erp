@@ -5,6 +5,7 @@ import { fileURLToPath } from 'node:url';
 import { getCurrentDbName } from '../../../db.js';
 import { BaseRepository } from '../../../core/BaseRepository.js';
 import { MODELS } from '../../../db/models.js';
+import { getAdjuntoMaxBytes } from './configService.js';
 
 const notaRepo = new BaseRepository({ model: MODELS.notas_internas });
 const adjuntoRepo = new BaseRepository({ model: MODELS.adjuntos });
@@ -76,7 +77,8 @@ export function saveAdjunto({ tipo, id, nombre, mime_type, data_base64, user }) 
   const b64 = String(data_base64 || '').replace(/^data:[^;]+;base64,/, '');
   if (!b64) throw new Error('El archivo está vacío');
   const buf = Buffer.from(b64, 'base64');
-  if (buf.length > 10 * 1024 * 1024) throw new Error('El archivo supera el límite de 10 MB');
+  const maxBytesAdjunto = getAdjuntoMaxBytes(user?.empresa_id || null);
+  if (buf.length > maxBytesAdjunto) throw new Error(`El archivo supera el máximo de ${Math.round(maxBytesAdjunto / (1024 * 1024))} MB`);
 
   const storedName = `${Date.now()}-${crypto.randomBytes(6).toString('hex')}-${safeOriginal}`;
   fs.writeFileSync(path.join(getDbUploadsDir(), storedName), buf);

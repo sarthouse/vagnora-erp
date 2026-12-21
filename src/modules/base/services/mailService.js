@@ -5,6 +5,7 @@ import { sanitizeRichHtml } from '../../../core/sanitize.js';
 import { getActiveEmpresaId } from '../../../core/empresaContext.js';
 import { ESTADOS_MAIL } from '../../../core/stateMachine.js';
 import { defaultSmtpService } from './smtpService.js';
+import { getAdjuntoMaxBytes } from './configService.js';
 import { getAdjunto as getAdjuntoDefault, saveAdjunto as saveAdjuntoDefault } from './metaService.js';
 import { defaultPortalService } from './portalService.js';
 
@@ -321,6 +322,7 @@ export class MailService {
   }
 
   async _normalizarAdjuntosEntrada(adjuntos = []) {
+    const maxBytesAdjunto = getAdjuntoMaxBytes();
     const specs = [];
     let total = 0;
     for (const item of Array.isArray(adjuntos) ? adjuntos : []) {
@@ -344,7 +346,7 @@ export class MailService {
         const generado = await defaultPortalService.generarPdfDocumento(item.generado.tipo, item.generado.id);
         const buf = generado.buffer;
         if (!buf?.length) throw badRequest('El documento generado está vacío.');
-        if (buf.length > 10 * 1024 * 1024) throw badRequest('Cada adjunto puede pesar hasta 10 MB.');
+        if (buf.length > maxBytesAdjunto) throw badRequest(`Cada adjunto puede pesar hasta ${Math.round(maxBytesAdjunto / (1024 * 1024))} MB.`);
         specs.push({
           adjunto_id: null,
           nombre: String(item.nombre || generado.filename || 'documento.pdf').replace(/[\/:*?"<>|]/g, '_'),
@@ -359,7 +361,7 @@ export class MailService {
           ? Buffer.from(item.buffer || item.content)
           : Buffer.from(String(item.buffer || item.content), 'base64');
         if (!buf.length) throw badRequest('Un archivo adjunto en memoria está vacío.');
-        if (buf.length > 10 * 1024 * 1024) throw badRequest('Cada adjunto puede pesar hasta 10 MB.');
+        if (buf.length > maxBytesAdjunto) throw badRequest(`Cada adjunto puede pesar hasta ${Math.round(maxBytesAdjunto / (1024 * 1024))} MB.`);
         specs.push({
           adjunto_id: null,
           nombre: String(item.nombre || item.filename || 'adjunto.pdf').replace(/[\\/:*?"<>|]/g, '_'),
@@ -374,7 +376,7 @@ export class MailService {
         const b64 = String(item.data_base64).replace(/^data:[^;]+;base64,/, '');
         const buf = Buffer.from(b64, 'base64');
         if (!buf.length) throw badRequest('Un archivo adjunto está vacío.');
-        if (buf.length > 10 * 1024 * 1024) throw badRequest('Cada adjunto puede pesar hasta 10 MB.');
+        if (buf.length > maxBytesAdjunto) throw badRequest(`Cada adjunto puede pesar hasta ${Math.round(maxBytesAdjunto / (1024 * 1024))} MB.`);
         specs.push({
           adjunto_id: null,
           nombre: String(item.nombre || item.filename || 'adjunto').replace(/[\\/:*?"<>|]/g, '_'),

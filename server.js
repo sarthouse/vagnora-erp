@@ -14,6 +14,7 @@ import { createLogger } from './src/core/logger.js';
 import { startDemoCleanupWorker } from './src/modules/base/services/demoSandboxService.js';
 import { startExportWorker } from './src/modules/comercial/services/exportJobService.js';
 import { startDispatchWorker, stopDispatchWorker } from './src/modules/base/services/dispatchWorkerService.js';
+import { startTurnServer, stopTurnServer } from './src/modules/mensajes/services/turnServerService.js';
 import { registerMailBindings } from './src/modules/base/services/mailBindingsService.js';
 import { purgarLogsAntiguos } from './src/core/logger.js';
 
@@ -220,11 +221,13 @@ server.listen(PORT, ENV.HOST || undefined, () => {
   // exportJobService mantiene su worker propio por ahora (fuera de la unificación §4.1).
   startExportWorker();
   startDispatchWorker();
+  startTurnServer();
   startDemoCleanupWorker();
 });
 
 function shutdown(signal) {
   log.info(`[${signal}] Cerrando servidor y conexiones SQLite...`);
+  stopTurnServer();
   stopDispatchWorker();
   server.close(() => {
     closeAllConnections();

@@ -48,7 +48,7 @@ function ensurePersistentSecret() {
 
 const resolvedSecret = ensurePersistentSecret();
 
-const ENV_TEMPLATE_FIELDS = [
+export const ENV_TEMPLATE_FIELDS = [
   ['PORT', 'Puerto donde escucha la app (detrás de reverse proxy puede quedar interno)', '3000'],
   ['HOST', 'Interfaz de escucha: vacío = todas; 127.0.0.1 detrás de un proxy en la misma máquina', ''],
   ['ALLOWED_HOSTS', 'Hosts permitidos separados por coma (o * solo en desarrollo)', 'localhost,127.0.0.1'],
@@ -69,6 +69,18 @@ const ENV_TEMPLATE_FIELDS = [
   ['BACKUP_DIR', 'Directorio de backups locales (vacío = DB_DIR/backups)', ''],
   ['MAIL_WEBHOOK_SECRET', 'Secreto compartido para la ingesta de correo entrante por webhook (vacío = deshabilitado)', ''],
   ['INSTALLED_APPS', 'Apps habilitadas al arrancar, separadas por coma (vacío = las activas en DB)', ''],
+  ['SECRET_TOKEN', 'Secreto persistente de la app: cifra credenciales en reposo y firma sesiones/cookies. Si está vacío, el servidor genera uno y lo guarda en .env con permisos 0600. Nunca lo compartas entre entornos.', ''],
+  ['DISPATCH_INTERVAL_MS', 'Intervalo del worker de despacho compartido, en milisegundos (vacío = 60000)', ''],
+  ['DISPATCH_WORKER', 'off apaga el worker de despacho compartido (vacío = activo)', ''],
+  ['TURN_URLS', 'Servidores TURN para llamadas de Conversaciones, separados por coma (ej. turn:turn.tuempresa.com:3478?transport=udp). Vacío = solo STUN público.', ''],
+  ['TURN_USERNAME', 'Usuario del servidor TURN propio (opcional)', ''],
+  ['TURN_CREDENTIAL', 'Credencial del servidor TURN propio (opcional)', ''],
+  ['TURN_ENABLED', 'off apaga el servidor TURN propio que el servidor levanta al arrancar (vacio = activo si el binario coturn esta instalado)', ''],
+  ['TURN_BINARY', 'Ruta al ejecutable turnserver de coturn (vacio = buscarlo en el PATH)', ''],
+  ['TURN_PORT', 'Puerto de escucha del servidor TURN propio', '3478'],
+  ['TURN_EXTERNAL_IP', 'IP publica que el TURN anuncia en sus candidatas relay (necesaria detras de NAT)', ''],
+  ['TURN_MIN_PORT', 'Primer puerto del rango de relay del TURN propio', '49152'],
+  ['TURN_MAX_PORT', 'Ultimo puerto del rango de relay del TURN propio', '65535'],
 ];
 
 function asegurarBloqueEnvComentado() {

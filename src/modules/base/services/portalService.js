@@ -2,7 +2,7 @@ import crypto from 'node:crypto';
 import { BaseRepository } from '../../../core/BaseRepository.js';
 import { MODELS } from '../../../db/models.js';
 import { getActiveEmpresaId } from '../../../core/empresaContext.js';
-import { getEmpresaConfig } from './configService.js';
+import { getEmpresaConfig, getAdjuntoMaxBytes } from './configService.js';
 import { sanitizeRichHtml } from '../../../core/sanitize.js';
 import { ESTADOS_COBRO, ESTADOS_LIQUIDACION, ESTADOS_MAIL, ESTADOS_PAGO, ESTADOS_TAREA, ESTADOS_PEDIDO, ESTADOS_VENTA } from '../../../core/stateMachine.js';
 import { TIPOS_OPERACION_STOCK, CARACTERES_DOCUMENTO } from '../../../core/stateMachine.js';
@@ -1244,8 +1244,9 @@ export class PortalService {
     if (!nombre) throw badRequest('Indicá el nombre del archivo.');
     if (!dataBase64) throw badRequest('Falta el contenido del archivo.');
     const b64 = dataBase64.replace(/^data:[^;]+;base64,/, '');
-    if (Math.floor((b64.length * 3) / 4) > 10 * 1024 * 1024) {
-      throw badRequest('Cada archivo puede pesar hasta 10 MB.');
+    const maxBytesAdjunto = getAdjuntoMaxBytes(user?.empresa_id || null);
+    if (Math.floor((b64.length * 3) / 4) > maxBytesAdjunto) {
+      throw badRequest(`Cada archivo puede pesar hasta ${Math.round(maxBytesAdjunto / (1024 * 1024))} MB.`);
     }
     const { saveAdjunto, getAdjunto } = await import('./metaService.js');
     const id = saveAdjunto({
