@@ -428,12 +428,16 @@ export function mountAppShell(targetEl = document.body) {
             </button>
             <div id="navbar-user-menu" class="navbar-dropdown navbar-dropdown-right" role="menu" hidden>
               <div class="navbar-user-info">
-                <strong id="topbar-user-name"></strong>
-                <span id="topbar-user-group" class="muted text-xs"></span>
-                <span id="topbar-user-email" class="muted text-xs"></span>
-                <span id="topbar-user-empresa" class="muted text-xs"></span>
-                <span id="topbar-user-base" class="muted text-xs"></span>
+                <span id="topbar-user-avatar" aria-hidden="true"></span>
+                <span class="navbar-user-texts">
+                  <strong id="topbar-user-name"></strong>
+                  <span id="topbar-user-group" class="muted text-xs"></span>
+                  <span id="topbar-user-email" class="muted text-xs"></span>
+                  <span id="topbar-user-empresa" class="muted text-xs"></span>
+                  <span id="topbar-user-base" class="muted text-xs"></span>
+                </span>
               </div>
+              <a href="#" id="navbar-mi-usuario-item" data-link class="navbar-dropdown-item" role="menuitem" hidden>Mi usuario</a>
               <a href="/mi-portal" id="navbar-mi-portal-item" data-link class="navbar-dropdown-item" role="menuitem" hidden>Mi portal</a>
               <button type="button" id="btn-theme-toggle" class="navbar-dropdown-item" role="menuitem" aria-pressed="false">Tema oscuro</button>
               <a href="/configuracion" data-link class="navbar-dropdown-item" role="menuitem">Configuración de empresa</a>

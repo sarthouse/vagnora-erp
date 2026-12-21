@@ -1,7 +1,7 @@
 import { addRoute, initRouter, navigate } from './router.js';
 import { api, refreshKPIs, setOnUnauthorized, toast } from './lib/api.js';
 import { mountAppShell, renderTopbarEmpresaSelector, NAV_GROUPS, iniciarPollingNotificaciones } from './lib/appShell.js';
-import { observeMoneyInputs, mountPasswordToggles, setDecimalesConfig } from './lib/format.js';
+import { observeMoneyInputs, mountPasswordToggles, setDecimalesConfig, avatarHtml } from './lib/format.js';
 import { initFieldTooltips } from './lib/tooltip.js';
 import { initShortcuts } from './lib/shortcuts.js';
 import { observeTableBulkSelection, openTourCenter, maybePromptWelcomeTour, createModal } from './lib/engine/index.js';
@@ -134,6 +134,14 @@ function setAuthenticatedUI(user) {
     kpiCards.forEach(el => { el.style.display = ''; });
     if (userBox) userBox.style.display = 'flex';
     if (userName) userName.textContent = user.nombre || user.username;
+    const userAvatar = document.getElementById('topbar-user-avatar');
+    if (userAvatar) userAvatar.innerHTML = avatarHtml(user);
+    const miUsuarioItem = document.getElementById('navbar-mi-usuario-item');
+    if (miUsuarioItem) {
+      const puedeVerFicha = user.es_admin || (user.permisos || []).includes('*') || (user.permisos || []).includes('sistema.config');
+      miUsuarioItem.hidden = !puedeVerFicha;
+      if (puedeVerFicha && user.id) miUsuarioItem.href = `/sistema/usuarios/${user.id}`;
+    }
     const miPortalItem = document.getElementById('navbar-mi-portal-item');
     if (miPortalItem) {
       const permsUser = user.permisos || [];
