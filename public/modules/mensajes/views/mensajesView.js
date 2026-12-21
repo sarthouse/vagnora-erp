@@ -928,19 +928,6 @@ export async function renderMensajesView() {
     }
   };
 
-  const nuevoDirecto = async () => {
-    const vals = await showFormModal({
-      title: 'Nuevo mensaje directo',
-      submitLabel: 'Abrir conversación',
-      fields: [
-        {
-          name: 'destinatario_usuario_id', label: 'Destinatario *', type: 'select', required: true, value: '',
-          options: [{ value: '', label: 'Elegí un usuario…' }, ...(conversaciones.usuarios || []).map((u) => ({ value: String(u.id), label: u.nombre }))],
-        },
-      ],
-    });
-    if (vals?.destinatario_usuario_id) await abrirDM(Number(vals.destinatario_usuario_id));
-  };
 
   const guardarEstado = async () => {
     const estado = root.querySelector('#msg-mi-estado')?.value || 'disponible';
@@ -952,7 +939,6 @@ export async function renderMensajesView() {
   mountPageView(root, {
     title: 'Conversaciones',
     subtitle: 'Conversaciones y canales con las personas de tu empresa.',
-    actions: [{ label: '+ Nuevo mensaje', primary: true, onClick: nuevoDirecto }],
     bodyHtml: `
       <div class="msg-layout">
         <aside class="msg-side" aria-label="Canales y conversaciones">
