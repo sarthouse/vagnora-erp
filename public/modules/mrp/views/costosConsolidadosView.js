@@ -6,7 +6,6 @@ import {
   mountPageView,
   renderDataTable,
   renderFilterBar,
-  renderComboFlowChart,
   renderGroupedBarsChart,
   showFormModal,
 } from '../../../lib/engine/index.js';
@@ -140,8 +139,7 @@ export async function renderCostosConsolidadosView() {
             <span class="muted text-sm">El margen se calcula sobre el precio cobrado, ya descontado.</span>
           </div>
           <div id="costos-resumen-visual" class="mb-md">
-            <div id="costos-chart-composicion"></div>
-            <div id="costos-chart-margenes" class="mt-md"></div>
+            <div id="costos-chart-margenes"></div>
           </div>
           <div id="costos-table-host"></div>
           <div class="card-body">
@@ -307,42 +305,6 @@ export async function renderCostosConsolidadosView() {
           ],
         });
 
-        const porPlantillaProm = new Map();
-        for (const f of filas) {
-          const k = f.plantilla_nombre || '';
-          if (!porPlantillaProm.has(k)) porPlantillaProm.set(k, []);
-          porPlantillaProm.get(k).push(f);
-        }
-        const promDe = (grupo, key) => grupo.length ? grupo.reduce((acc, r) => acc + Number(r[key] || 0), 0) / grupo.length : 0;
-        const plantillasProm = [...porPlantillaProm.entries()]
-          .map(([nombre, grupo]) => ({
-            nombre: nombre || 'Sin plantilla',
-            precio: promDe(grupo, 'precio'),
-            margen: promDe(grupo, 'margen'),
-            margen_pct: promDe(grupo, 'margen_pct'),
-          }))
-          .sort((a, b) => b.precio - a.precio)
-          .slice(0, 8);
-        renderComboFlowChart(root.querySelector('#costos-chart-composicion'), {
-          series: plantillasProm.map((x) => ({
-            key: x.nombre,
-            label: x.nombre.length > 16 ? `${x.nombre.slice(0, 15)}…` : x.nombre,
-            kind: 'real',
-            entradas: Number(x.precio || 0),
-            salidas: Number(x.precio || 0) - Number(x.margen || 0),
-            saldo: Number(x.margen || 0),
-            minimo: 0,
-          })),
-          formatValue: (v) => fmtMoney(v),
-          title: 'Composición del precio por plantilla (promedio)',
-          subtitle: 'Barras: precio vs costo y deducciones · Línea: margen $',
-          showMinLine: false,
-          showProjectionLegend: false,
-          legendEntradas: 'Precio c/IVA',
-          legendSalidas: 'Costo y deducciones',
-          legendSaldo: 'Margen $',
-          emptyText: 'Sin productos con precio para graficar.',
-        });
         const porMargen = [...filas].sort((a, b) => Number(a.margen_pct || 0) - Number(b.margen_pct || 0));
         const extremos = [...porMargen.slice(0, 5), ...porMargen.slice(-5).reverse()]
           .filter((f, i, arr) => arr.findIndex((x) => x.nombre === f.nombre) === i);
