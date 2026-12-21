@@ -28,6 +28,11 @@ function fileToBase64(file) {
 }
 
 function textoCambio(c) {
+  if (c.campo === 'mensaje') {
+    if (c.accion === 'creacion') return `Escribió: ${c.valor_nuevo || ''}`;
+    if (c.accion === 'estado') return 'Eliminó un mensaje';
+    return `Editó un mensaje: ${c.valor_nuevo || ''}`;
+  }
   if (c.accion === 'creacion') return 'Creó el registro';
   const campo = c.campo || 'campo';
   const anterior = c.valor_anterior || '—';
