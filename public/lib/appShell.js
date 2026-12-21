@@ -1,4 +1,4 @@
-import { esc, fmtMoney, setDecimalesConfig } from './format.js';
+import { esc, fmtMoney, fmtDateAr, setDecimalesConfig } from './format.js';
 import { tiposPermitidos, mapearGrupoResultados, mapearResultadosBuscador, ordenarItemsPaleta } from './cmdPaletteSearch.js';
 import { openShortcutsHelpModal } from './shortcuts.js';
 import { toast, api } from './api.js';
@@ -183,7 +183,7 @@ export const NAV_GROUPS = [
     title: 'Conversaciones',
     items: [
       { href: '/mensajes', label: 'Bandeja de entrada', moduleId: 'mensajes-internos' },
-      { href: '/mensajes?vista=preferencias', label: 'Preferencias', moduleId: 'mensajes-internos' },
+      { href: '/mensajes/preferencias', label: 'Preferencias', moduleId: 'mensajes-internos' },
     ],
   },
   {
@@ -206,8 +206,41 @@ export const NAV_GROUPS = [
 ];
 
 const SEARCH_ICON_SVG = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="8"></circle><line x1="21" y1="21" x2="16.65" y2="16.65"></line></svg>`;
+const BELL_ICON_SVG = `<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>`;
 
 let empresaSelectorOnSwitched = null;
+let timerNotificaciones = null;
+let recargarPanelNotif = null;
+
+export async function refrescarContadorNotificaciones() {
+  const badge = document.getElementById('topbar-notif-badge');
+  const btn = document.getElementById('btn-topbar-notif');
+  if (!badge) return;
+  if (!window.__currentUser) {
+    badge.hidden = true;
+    return;
+  }
+  try {
+    const res = await api('/api/mensajes/bandeja');
+    const total = Number(res?.no_leidas ?? 0);
+    badge.hidden = !(total > 0);
+    badge.textContent = total > 99 ? '99+' : String(total);
+    if (btn) btn.setAttribute('aria-label', total ? `Notificaciones de Conversaciones: ${total} sin leer` : 'Notificaciones de Conversaciones');
+    const panelAbierto = document.getElementById('topbar-notif-panel');
+    if (panelAbierto && !panelAbierto.hidden && recargarPanelNotif) void recargarPanelNotif();
+  } catch {
+    badge.hidden = true;
+  }
+}
+
+export function iniciarPollingNotificaciones() {
+  void refrescarContadorNotificaciones();
+  if (timerNotificaciones) return;
+  timerNotificaciones = setInterval(() => { void refrescarContadorNotificaciones(); }, 30000);
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible') void refrescarContadorNotificaciones();
+  });
+}
 
 export async function refreshTopbarEmpresaSelector() {
   const res = await api('/api/auth/me');
@@ -216,6 +249,8 @@ export async function refreshTopbarEmpresaSelector() {
   if (!user) return;
   window.__currentUser = user;
   renderTopbarEmpresaSelector(user, empresaSelectorOnSwitched);
+  iniciarPollingNotificaciones();
+  void refrescarContadorNotificaciones();
 }
 
 export function renderTopbarEmpresaSelector(user, onSwitched = null) {
@@ -359,6 +394,25 @@ export function mountAppShell(targetEl = document.body) {
           <button type="button" id="btn-navbar-fichar" class="navbar-icon-btn" title="Fichar entrada o salida" aria-label="Fichar entrada o salida" hidden>
             <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>
           </button>
+          <div class="topbar-notif-wrap">
+            <button type="button" class="navbar-icon-btn topbar-notif-btn" id="btn-topbar-notif" aria-haspopup="true" aria-expanded="false" title="Notificaciones" aria-label="Notificaciones de Conversaciones">
+              ${BELL_ICON_SVG}
+              <span class="topbar-notif-badge" id="topbar-notif-badge" hidden>0</span>
+            </button>
+            <div id="topbar-notif-panel" class="navbar-dropdown navbar-dropdown-right topbar-notif-panel" role="dialog" aria-label="Notificaciones" hidden>
+              <div class="topbar-notif-head">
+                <strong>Notificaciones</strong>
+                <button type="button" class="btn btn-sm" id="topbar-notif-marcar">Marcar todas como leídas</button>
+              </div>
+              <div class="topbar-notif-filtros" role="group" aria-label="Filtrar notificaciones">
+                <button type="button" class="topbar-notif-filtro activa" data-notif-filtro="todas">Todas</button>
+                <button type="button" class="topbar-notif-filtro" data-notif-filtro="no-leidas">No leídas</button>
+                <button type="button" class="topbar-notif-filtro" data-notif-filtro="leidas">Leídas</button>
+              </div>
+              <div id="topbar-notif-lista" class="topbar-notif-lista"><p class="muted text-xs">Cargando…</p></div>
+              <a href="/mensajes/bandeja" data-link class="topbar-notif-ver">Ver bandeja completa</a>
+            </div>
+          </div>
           <button type="button" id="btn-cmd-palette" class="navbar-icon-btn" data-tour="topbar-search" title="Buscar pantalla (Ctrl+K)" aria-label="Buscar pantalla (Ctrl+K)">
             <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5L21 21"/></svg>
           </button>
@@ -423,6 +477,123 @@ export function mountAppShell(targetEl = document.body) {
   initCommandPalette();
   initNavbar();
   initScanMode();
+  initNotifPanel();
+}
+
+function initNotifPanel() {
+  const btn = document.getElementById('btn-topbar-notif');
+  const panel = document.getElementById('topbar-notif-panel');
+  const lista = document.getElementById('topbar-notif-lista');
+  if (!btn || !panel || !lista) return;
+  let items = [];
+  let filtro = 'todas';
+
+  const hrefDe = (n) => {
+    const msg = n.mensaje;
+    if (n.canal_id) return `/mensajes/canal/${Number(n.canal_id)}`;
+    if (msg?.entidad_tipo) {
+      const rutas = { venta: '/ventas/', compra: '/compras/', caso: '/casos/', proyecto: '/proyectos/', contacto: '/contactos/' };
+      const base = rutas[msg.entidad_tipo];
+      if (base) return `${base}${msg.entidad_id}`;
+    }
+    if (msg) {
+      const yoId = Number(window.__currentUser?.id || 0);
+      const otroId = Number(msg.remitente_usuario_id) === yoId ? Number(msg.destinatario_usuario_id) : Number(msg.remitente_usuario_id);
+      if (otroId) return `/mensajes/${otroId}`;
+    }
+    return '/mensajes/bandeja';
+  };
+
+  const pintar = () => {
+    const filtradas = items.filter((n) => {
+      if (filtro === 'no-leidas') return !n.leida_en;
+      if (filtro === 'leidas') return Boolean(n.leida_en);
+      return true;
+    });
+    lista.innerHTML = filtradas.length ? filtradas.map((n) => {
+      const msg = n.mensaje;
+      const titulo = n.canal_nombre ? `#${n.canal_nombre}` : (msg?.remitente_nombre || 'Mensaje');
+      const texto = String(msg?.cuerpo || msg?.asunto || 'Adjunto').replace(/\*\*/g, '');
+      return `<div class="topbar-notif-item${n.leida_en ? ' leida' : ''}">
+        <button type="button" class="topbar-notif-main" data-notif-ir="${n.id}">
+          <span class="topbar-notif-titulo">${esc(titulo)}${n.leida_en ? '' : ' <span class="topbar-notif-nuevo">Nuevo</span>'}</span>
+          <span class="topbar-notif-texto">${esc(texto)}</span>
+          <span class="topbar-notif-fecha">${esc(fmtDateAr(n.creado_en))}</span>
+        </button>
+        <button type="button" class="topbar-notif-descartar" data-notif-descartar="${n.id}" title="Descartar notificación" aria-label="Descartar notificación">×</button>
+      </div>`;
+    }).join('') : `<p class="muted text-xs">${items.length ? 'Ninguna notificación en este filtro.' : 'No tenés notificaciones.'}</p>`;
+    lista.querySelectorAll('[data-notif-ir]').forEach((b) => {
+      b.addEventListener('click', async () => {
+        const n = items.find((x) => Number(x.id) === Number(b.dataset.notifIr));
+        if (!n) return;
+        await api(`/api/mensajes/bandeja/${n.id}/leida`, { method: 'POST', body: {} }).catch(() => null);
+        if (!n.leida_en) n.leida_en = new Date().toISOString();
+        setOpen(false);
+        void refrescarContadorNotificaciones();
+        navigate(hrefDe(n));
+      });
+    });
+    lista.querySelectorAll('[data-notif-descartar]').forEach((b) => {
+      b.addEventListener('click', async (e) => {
+        e.stopPropagation();
+        const id = Number(b.dataset.notifDescartar);
+        try {
+          await api(`/api/mensajes/bandeja/${id}`, { method: 'DELETE' });
+          items = items.filter((x) => Number(x.id) !== id);
+          pintar();
+          void refrescarContadorNotificaciones();
+        } catch (err) {
+          toast(err.message || 'No se pudo descartar la notificación', true);
+        }
+      });
+    });
+  };
+
+  const cargar = async () => {
+    const datos = await api('/api/mensajes/bandeja').catch(() => null);
+    if (!datos) return;
+    items = datos.notificaciones || [];
+    pintar();
+  };
+  recargarPanelNotif = cargar;
+
+  const setOpen = (open) => {
+    panel.hidden = !open;
+    btn.setAttribute('aria-expanded', String(open));
+    btn.classList.toggle('active', open);
+    if (open) void cargar();
+  };
+  window.__closeNotifPanel = () => setOpen(false);
+
+  btn.addEventListener('click', (e) => {
+    e.stopPropagation();
+    const abrir = panel.hidden;
+    window.__closeNavbarMenus?.();
+    window.__closeScanPanel?.();
+    setOpen(abrir);
+  });
+  panel.querySelectorAll('[data-notif-filtro]').forEach((b) => {
+    b.addEventListener('click', () => {
+      filtro = b.dataset.notifFiltro;
+      panel.querySelectorAll('[data-notif-filtro]').forEach((x) => x.classList.toggle('activa', x === b));
+      pintar();
+    });
+  });
+  document.getElementById('topbar-notif-marcar')?.addEventListener('click', async () => {
+    await api('/api/mensajes/bandeja/leidas', { method: 'POST', body: {} }).catch(() => null);
+    const ahora = new Date().toISOString();
+    items = items.map((n) => (n.leida_en ? n : { ...n, leida_en: ahora }));
+    pintar();
+    void refrescarContadorNotificaciones();
+  });
+  panel.querySelector('.topbar-notif-ver')?.addEventListener('click', () => setOpen(false));
+  document.addEventListener('click', (e) => {
+    if (!panel.hidden && !e.target.closest('.topbar-notif-wrap')) setOpen(false);
+  });
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && !panel.hidden) setOpen(false);
+  });
 }
 
 function initScanMode() {
@@ -439,6 +610,7 @@ function initScanMode() {
     btn.classList.toggle('active', open);
     window.__closeScanPanel = () => setOpen(false);
     if (open) {
+      window.__closeNotifPanel?.();
       input.value = '';
       if (result) result.textContent = '';
       setTimeout(() => input.focus(), 10);
@@ -655,6 +827,7 @@ function initNavbar() {
         e.stopPropagation();
         setModuleOpen(false);
         setUserOpen(false);
+        window.__closeNotifPanel?.();
         window.__closeScanPanel?.();
         const panel = btn.parentElement.querySelector('.navbar-screen-menu');
         const willOpen = panel.hidden;
@@ -703,12 +876,13 @@ function initNavbar() {
   };
 
   // Exclusión mutua entre dropdowns de la navbar (módulos, pantallas, usuario, escaneo).
-  window.__closeNavbarMenus = () => { setModuleOpen(false); setUserOpen(false); closeScreenMenus(); };
+  window.__closeNavbarMenus = () => { setModuleOpen(false); setUserOpen(false); closeScreenMenus(); window.__closeNotifPanel?.(); };
 
   btn.addEventListener('click', (e) => {
     e.stopPropagation();
     setUserOpen(false);
     closeScreenMenus();
+    window.__closeNotifPanel?.();
     window.__closeScanPanel?.();
     setModuleOpen(menu.hidden);
   });
@@ -735,6 +909,7 @@ function initNavbar() {
     }
   };
   pintarToggleTema();
+  iniciarPollingNotificaciones();
   const alternarTema = () => {
     const siguiente = document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark';
     document.documentElement.dataset.theme = siguiente;
@@ -748,6 +923,7 @@ function initNavbar() {
     e.stopPropagation();
     setModuleOpen(false);
     closeScreenMenus();
+    window.__closeNotifPanel?.();
     window.__closeScanPanel?.();
     setUserOpen(userMenu.hidden);
   });

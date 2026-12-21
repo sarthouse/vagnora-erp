@@ -1,7 +1,7 @@
 import { addRoute, initRouter, navigate } from './router.js';
 import { api, refreshKPIs, setOnUnauthorized, toast } from './lib/api.js';
-import { mountAppShell, renderTopbarEmpresaSelector, NAV_GROUPS } from './lib/appShell.js';
-import { observeMoneyInputs, mountPasswordToggles } from './lib/format.js';
+import { mountAppShell, renderTopbarEmpresaSelector, NAV_GROUPS, iniciarPollingNotificaciones } from './lib/appShell.js';
+import { observeMoneyInputs, mountPasswordToggles, setDecimalesConfig } from './lib/format.js';
 import { initFieldTooltips } from './lib/tooltip.js';
 import { initShortcuts } from './lib/shortcuts.js';
 import { observeTableBulkSelection, openTourCenter, maybePromptWelcomeTour, createModal } from './lib/engine/index.js';
@@ -79,6 +79,7 @@ initFieldTooltips(document.body);
 
 function setAuthenticatedUI(user) {
   window.__currentUser = user || null;
+  if (user) iniciarPollingNotificaciones();
   // Rutas públicas (portal de terceros y firma): sin barra ni menú interno,
   // estés logueado o no. El visitante solo ve el documento compartido.
   document.body.classList.toggle('portal-publico', /^\/(portal|firmar|catalogo|fichaje)(\/|$)/.test(window.location.pathname || ''));
@@ -281,6 +282,7 @@ document.getElementById('btn-logout')?.addEventListener('click', async () => {
   });
   try {
     const res = await api('/api/auth/me');
+    if (res?.formatos) setDecimalesConfig(res.formatos);
     setAuthenticatedUI(res.user);
   } catch {
     setAuthenticatedUI(null);

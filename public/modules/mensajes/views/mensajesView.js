@@ -1,10 +1,20 @@
 import { api, apiBlob, toast } from '../../../lib/api.js';
-import { esc, fmtDateTimeAr, fmtHoraAr, avatarHtml, renderActionBtn, cargarConFallback, ICONS } from '../../../lib/format.js';
+import { esc, fmtDateAr, fmtDateTimeAr, fmtHoraAr, fmtDiaSemanaAr, avatarHtml, renderActionBtn, cargarConFallback, ICONS, getAdjuntoMaxMb, wallDesdeFecha, partesEnZona, wallEnZonaADate } from '../../../lib/format.js';
 import { mdToHtml } from '../../../lib/markdownLite.js';
+import { mountDateTimePicker } from '../../../lib/datetimePicker.js';
 import { mountPageView, showFormModal, showConfirmModal, createModal } from '../../../lib/engine/index.js';
 import { registerRouteUnmount, navigate } from '../../../router.js';
 
-const EMOJIS = ['😀', '😂', '😍', '👍', '👎', '🙏', '👏', '🔥', '✅', '❌', '⚠️', '🚀', '🎉', '💪', '👌', '🙂', '😎', '🤔', '👋', '❤️', '💯', '📌', '📎', '🙌'];
+const EMOJIS_CATEGORIAS = [
+  { nombre: 'Frecuentes', emojis: ['😀', '😂', '😍', '👍', '👎', '🙏', '👏', '🔥', '✅', '❌', '⚠️', '🚀', '🎉', '💪', '👌', '🙂', '😎', '🤔', '👋', '❤️', '💯', '📌', '📎', '🙌'] },
+  { nombre: 'Caras', emojis: ['😀', '😁', '😂', '🤣', '😄', '😅', '😆', '😉', '😊', '😍', '😘', '😋', '😎', '🤩', '🥳', '🙂', '🙃', '😉', '😌', '😴', '🤤', '😪', '😴', '🤒', '🤕', '🤢', '🤮', '🤧', '🥵', '🥶', '😱', '😨', '😰', '😥', '😢', '😭', '😱', '😖', '😣', '😞', '😓', '😩', '😫', '🥺', '😡', '😠', '🤯', '😳', '🥴', '😵', '🤪', '😜', '😝', '🤑', '🤗', '🤭', '🤫', '🤔', '🤨', '😐', '😑', '😶', '🙄', '😏', '😣', '😥', '😮', '🤐', '😯', '😲', '😳'] },
+  { nombre: 'Gestos', emojis: ['👋', '🤚', '🖐️', '✋', '🖖', '👌', '🤏', '✌️', '🤞', '🫰', '🤟', '🤘', '🤙', '👈', '👉', '👆', '👇', '☝️', '👍', '👎', '✊', '👊', '🫶', '👏', '🙌', '👐', '🤲', '🤝', '🙏', '💪', '🦾', '🦿', '🦵', '🦶', '👂', '🦻', '👃', '🧠', '🫀', '🫁', '🦷', '🦴', '👀', '👁️', '👅', '👄', '💋'] },
+  { nombre: 'Animales y naturaleza', emojis: ['🐶', '🐱', '🐭', '🐹', '🐰', '🦊', '🐻', '🐼', '🐨', '🐯', '🦁', '🐮', '🐷', '🐸', '🐵', '🐔', '🐧', '🐦', '🐤', '🦉', '🦄', '🐝', '🦋', '🐞', '🐢', '🐙', '🦑', '🦐', '🐠', '🐟', '🐬', '🐳', '🌸', '💐', '🌹', '🥀', '🌺', '🌻', '🌼', '🌷', '🌱', '🌲', '🌳', '🌴', '🌵', '🌊', '🔥', '☀️', '🌙', '⭐', '🌟', '💫', '⚡', '☄️'] },
+  { nombre: 'Comida', emojis: ['🍎', '🍐', '🍊', '🍋', '🍌', '🍉', '🍇', '🍓', '🍒', '🍑', '🥭', '🍍', '🥥', '🥝', '🍅', '🥑', '🌽', '🥕', '🧄', '🧅', '🥔', '🍞', '🥐', '🥖', '🧀', '🍳', '🥓', '🥩', '🍔', '🍟', '🍕', '🌮', '🍿', '🍩', '🍪', '🎂', '🍫', '🍬', '🍭', '☕', '🍵', '🍺', '🍷', '🥤'] },
+  { nombre: 'Transporte y lugares', emojis: ['🚗', '🚕', '🚙', '🚌', '🚎', '🏎️', '🚓', '🚑', '🚒', '🚐', '🚚', '🚛', '🚜', '🛴', '🚲', '🛵', '🏍️', '🚨', '🚔', '🚍', '🚘', '🚖', '✈️', '🚀', '🚁', '⛵', '🚢', '⚓', '🚂', '🚆', '🚇', '🚊', '🚝', '🚄', '🚅', '🏠', '🏢', '🏥', '🏦', '🏨', '🏫', '🏭', '🏰'] },
+  { nombre: 'Objetos', emojis: ['🏠', '⌚', '📱', '💻', '⌨️', '🖥️', '📷', '📺', '🎥', '📻', '☎️', '⏰', '🔋', '💾', '💿', '🧲', '💎', '⚖️', '🔭', '🔬', '🩹', '🩺', '💊', '💉', '🌡️', '🚿', '🛁', '🛋️', '🚪', '🪑', '🛏️', '💡', '🔨', '🛠️', '⚙️', '🧰', '🔧', '🔩', '📌', '📎', '✂️', '📏', '📐', '🔍', '🔎', '🔒', '🔓', '🔑', '🗝️'] },
+  { nombre: 'Símbolos', emojis: ['❤️', '🧡', '💛', '💚', '💙', '💜', '🖤', '🤍', '💔', '💯', '💢', '💥', '💫', '💦', '💨', '💬', '💭', '✨', '⚡', '🔥', '⭐', '🌟', '✅', '❌', '❓', '❔', '❗', '⁉️', '‼️', '➕', '➖', '➗', '✖️', '♾️', '™️', 'ℹ️', '↗️', '↘️', '↙️', '↖️', '↩️', '↪️', '⬆️', '⬇️', '↔️', '↕️', '♻️', '⚛️', '🈶', '🈚', '🈸', '🈺', '🈷️', '✴️', '🆚', '💮', '🉑', '☮️', '🕉️', '☸️'] },
+];
 
 /**
  * Conversaciones: lateral con canales y conversaciones directas, hilo
@@ -25,13 +35,15 @@ export async function renderMensajesView() {
   let adjuntoPendiente = null; // { url, nombre }
   let respuestaObjetivo = null; // { id, autor, extracto }
   let modoSeleccion = false;
+  let observadorTema = null;
   const mensajesSeleccionados = new Set();
   let resultadosBusquedaHilo = null;
   let timerBusquedaHilo = null;
   let temporizador = null;
   let fuenteEventos = null;
   let sseVivo = false;
-  let llamada = null; // { pc, streamLocal, remotoId, video, cerrarModal, entranteOferta }
+  let llamada = null; // { modo, pcs, streamLocal, remotoId, canalId, video, origen, inicioPedidoEn }
+  const ofertasGrupoPendientes = new Map();
   let fijadosActuales = [];
   let ultimoEnvioEscribiendo = 0;
   let temporizadorEscribiendo = null;
@@ -41,7 +53,19 @@ export async function renderMensajesView() {
   const hiloEl = () => root.querySelector('#msg-hilo');
   const headEl = () => root.querySelector('#msg-hilo-head');
   const inputEl = () => root.querySelector('#msg-input');
-  const enviarBtnEl = () => root.querySelector('#msg-enviar');
+  const enviarBtnEl = () => root.querySelector('#msg-enviar-icono');
+  const actualizarComposerDerecha = () => {
+    const hayTexto = Boolean((inputEl()?.value || '').trim());
+    const hayAdjunto = Boolean(adjuntoPendiente);
+    const adjuntoEsAudio = adjuntoPendiente?.tipo === 'audio';
+    const btnEnviar = root.querySelector('#msg-enviar-icono');
+    const btnMic = root.querySelector('#msg-grabar');
+    const btnProgramar = root.querySelector('#msg-programar-btn');
+    const mostrarEnviar = hayTexto || hayAdjunto;
+    if (btnEnviar) btnEnviar.hidden = !mostrarEnviar;
+    if (btnMic) btnMic.hidden = mostrarEnviar || Boolean(grabacionVoz);
+    if (btnProgramar) btnProgramar.hidden = !((hayTexto || (hayAdjunto && !adjuntoEsAudio)) && !grabacionVoz);
+  };
 
   const haceCuanto = (iso) => {
     if (!iso) return 'Sin conexión registrada';
@@ -79,6 +103,8 @@ export async function renderMensajesView() {
 
   const nombresParaMenciones = () => {
     const nombres = new Set(['todos']);
+    if (yo.username) nombres.add(yo.username);
+    if (conversaciones.yo?.username) nombres.add(conversaciones.yo.username);
     for (const u of [...(conversaciones.usuarios || []), ...(conversaciones.directos || [])]) {
       if (u.username) nombres.add(u.username);
     }
@@ -91,7 +117,11 @@ export async function renderMensajesView() {
       .filter(Boolean)
       .sort((a, b) => b.length - a.length);
     if (!nombres.length) return html;
-    return html.replace(new RegExp(`@(${nombres.join('|')})\\b`, 'gi'), '<span class="msg-mencion">@$1</span>');
+    const miUsuario = String(yo.username || '').toLowerCase();
+    return html.replace(new RegExp(`@(${nombres.join('|')})\\b`, 'gi'), (completa, nombre) => {
+      const destinada = nombre.toLowerCase() === 'todos' || (miUsuario && nombre.toLowerCase() === miUsuario);
+      return `<span class="msg-mencion${destinada ? ' destinada' : ''}">@${nombre}</span>`;
+    });
   };
 
   const sinFormato = (t) => String(t || '').replace(/\*\*/g, '').replace(/`([^`]+)`/g, '$1');
@@ -118,7 +148,7 @@ export async function renderMensajesView() {
               <span class="msg-item-preview">${esc(c.ultimo_mensaje ? `${c.ultimo_mensaje.remitente_nombre}: ${sinFormato(c.ultimo_mensaje.cuerpo)}` : 'Sin mensajes todavía')}${sufijoTotal(c.total_mensajes)}</span>
             </span>
           </button>`).join('')
-      : '<p class="muted">Sin canales. Creá el primero con el botón +.</p>';
+      : '<p class="muted msg-side-vacio">Sin canales. Creá el primero con el botón +.</p>';
 
     const botPinned = conversaciones.bot && !conversaciones.directos.some((d) => d.usuario_id === conversaciones.bot.id)
       ? [{ usuario_id: conversaciones.bot.id, nombre: conversaciones.bot.nombre, username: conversaciones.bot.username, estado_presencia: conversaciones.bot.estado_presencia, estado_texto: conversaciones.bot.estado_texto, ultima_conexion_en: conversaciones.bot.ultima_conexion_en, no_leidos: 0, ultimo_mensaje: null, esBot: true }]
@@ -136,7 +166,7 @@ export async function renderMensajesView() {
               <span class="msg-item-preview">${esc(d.esYo ? (d.ultimo_mensaje ? sinFormato(d.ultimo_mensaje.cuerpo || '') : 'Tu espacio para notas y recordatorios') : d.esBot ? 'Escribile «ayuda» para empezar' : sinFormato(d.ultimo_mensaje?.cuerpo || ''))}${sufijoTotal(d.total_mensajes)}</span>
             </span>
           </button>`).join('')
-      : '<p class="muted">Todavía no hay conversaciones directas.</p>';
+      : '<p class="muted msg-side-vacio">Todavía no hay conversaciones directas.</p>';
 
     usuariosEl.innerHTML = conversaciones.usuarios.length
       ? conversaciones.usuarios.map((u) => `
@@ -147,7 +177,7 @@ export async function renderMensajesView() {
               <span class="msg-item-preview">${esc(subtituloEstado(u))}</span>
             </span>
           </button>`).join('')
-      : '<p class="muted">No hay otros usuarios en la empresa.</p>';
+      : '<p class="muted msg-side-vacio">No hay otros usuarios en la empresa.</p>';
 
     if (recEl) {
       recEl.innerHTML = recordatorios.length
@@ -159,7 +189,7 @@ export async function renderMensajesView() {
               </span>
               <button type="button" class="btn btn-sm" data-recordatorio-hecho="${r.id}">Hecho</button>
             </div>`).join('')
-        : '<p class="muted">Sin recordatorios pendientes.</p>';
+        : '<p class="muted msg-side-vacio">Sin recordatorios pendientes.</p>';
       recEl.querySelectorAll('[data-recordatorio-hecho]').forEach((btn) => {
         btn.addEventListener('click', async () => {
           await api(`/api/mensajes/recordatorios/${btn.dataset.recordatorioHecho}/hecho`, { method: 'POST', body: {} }).catch(() => null);
@@ -315,6 +345,19 @@ export async function renderMensajesView() {
     });
   };
 
+  const iconoAdjunto = (m) => {
+    const nombre = String(m?.adjunto_nombre || m?.adjunto_url || '').toLowerCase();
+    const url = String(m?.adjunto_url || '').toLowerCase();
+    if (/\.pdf$/.test(nombre)) return { html: ICONS.pdf, clase: 'adj-ico-pdf' };
+    if (/\.(png|jpe?g|webp|gif)$/.test(nombre) || url.startsWith('/uploads/imagenes/')) return { html: ICONS.image, clase: 'adj-ico-imagen' };
+    if (/^audio-/.test(nombre) || /\.(ogg|mp3|wav|m4a)$/.test(nombre)) return { html: ICONS.mic, clase: 'adj-ico-audio' };
+    if (/\.(mp4|mov)$/.test(nombre)) return { html: ICONS.video, clase: 'adj-ico-video' };
+    if (/\.webm$/.test(nombre) && !/^audio-/.test(nombre)) return { html: ICONS.video, clase: 'adj-ico-video' };
+    if (/\.(zip|rar|7z)$/.test(nombre)) return { html: ICONS.archive, clase: 'adj-ico-zip' };
+    if (/\.txt$/.test(nombre)) return { html: ICONS.fileText, clase: 'adj-ico-texto' };
+    return { html: ICONS.attach, clase: 'adj-ico-otro' };
+  };
+
   const adjuntoHtml = (m) => {
     if (!m.adjunto_url) return '';
     const nombreAdj = String(m.adjunto_nombre || '');
@@ -331,7 +374,8 @@ export async function renderMensajesView() {
     if (esImagen) {
       return `<span><button type="button" class="msg-adjunto-abrir" data-abrir-media="${m.id}" title="Ver imagen" aria-label="Ver imagen ${esc(m.adjunto_nombre || 'Adjunto')}"><img class="msg-adjunto-img" src="${esc(adjuntoSrc(m.adjunto_url))}" alt="${esc(m.adjunto_nombre || 'Adjunto')}"></button></span><span class="msg-adjunto-nombre">${esc(m.adjunto_nombre || 'Adjunto')}</span>`;
     }
-    return `<span><a class="msg-adjunto-archivo" href="${esc(adjuntoSrc(m.adjunto_url))}" target="_blank" rel="noopener">${esc(m.adjunto_nombre || 'Adjunto')}</a></span>`;
+    const icoAdj = iconoAdjunto(m);
+    return `<span><span class="adj-ico ${icoAdj.clase}" aria-hidden="true">${icoAdj.html}</span><a class="msg-adjunto-archivo" href="${esc(adjuntoSrc(m.adjunto_url))}" target="_blank" rel="noopener">${esc(m.adjunto_nombre || 'Adjunto')}</a></span>`;
   };
 
   let galeriaInfoActual = [];
@@ -402,7 +446,7 @@ export async function renderMensajesView() {
     if (!hilo) return;
     hilo.classList.toggle('msg-seleccionando', modoSeleccion);
     hilo.classList.toggle('sin-horas', prefsLocal.mostrar_hora === false);
-    hilo.dataset.fondo = fondoChatActual();
+    aplicarFondoChat();
     if (!resultadosBusquedaHilo) mensajesActuales = mensajes;
     const fuente = resultadosBusquedaHilo || mensajes;
     const porId = new Map(fuente.map((m) => [Number(m.id), m]));
@@ -451,11 +495,34 @@ export async function renderMensajesView() {
     const altoPrevio = hilo.scrollHeight;
     const arribaPrevio = hilo.scrollTop;
     const cercaPrevio = hilo.scrollHeight - hilo.scrollTop - hilo.clientHeight < 40;
-    const grupos = [];
+    const etiquetaDia = (iso) => {
+      const d = new Date(iso);
+      if (Number.isNaN(d.getTime())) return '';
+      const inicioDia = (f) => { const x = new Date(f); x.setHours(0, 0, 0, 0); return x.getTime(); };
+      const diffDias = Math.round((inicioDia(new Date()) - inicioDia(d)) / 86400000);
+      if (diffDias === 0) return 'Hoy';
+      if (diffDias === 1) return 'Ayer';
+      if (diffDias >= 2 && diffDias <= 6) return `El ${fmtDiaSemanaAr(d)}`;
+      return fmtDateAr(iso);
+    };
+    const bloques = [];
+    let ultimoGrupo = null;
+    let diaPrevio = null;
     for (const m of visibes) {
-      const ultimo = grupos[grupos.length - 1];
-      if (ultimo && ultimo.remitente_usuario_id === m.remitente_usuario_id) ultimo.lineas.push(m);
-      else grupos.push({ remitente_usuario_id: m.remitente_usuario_id, remitente_nombre: m.remitente_nombre, lineas: [m] });
+      const fechaMsg = new Date(m.creado_en || '');
+      const dia = Number.isNaN(fechaMsg.getTime())
+        ? ''
+        : `${fechaMsg.getFullYear()}-${String(fechaMsg.getMonth() + 1).padStart(2, '0')}-${String(fechaMsg.getDate()).padStart(2, '0')}`;
+      if (dia && dia !== diaPrevio) {
+        bloques.push({ separador: etiquetaDia(m.creado_en) });
+        ultimoGrupo = null;
+        diaPrevio = dia;
+      }
+      if (ultimoGrupo && ultimoGrupo.remitente_usuario_id === m.remitente_usuario_id) ultimoGrupo.lineas.push(m);
+      else {
+        ultimoGrupo = { remitente_usuario_id: m.remitente_usuario_id, remitente_nombre: m.remitente_nombre, lineas: [m] };
+        bloques.push(ultimoGrupo);
+      }
     }
     const miId = Number(yo.id || 0);
     const botonAnterior = hayMas && !filtroBusqueda
@@ -474,16 +541,21 @@ export async function renderMensajesView() {
           ? (Number(m.vistos_cantidad || 0) > 0 ? ` · ${Number(m.vistos_cantidad)} visto${Number(m.vistos_cantidad) === 1 ? '' : 's'}` : '')
           : (m.visto ? ' · Visto' : ''))
         : '';
-      const horaLinea = `<div class="msg-hora">${esc(fmtHoraAr(m.creado_en))}${m.editado_en ? ' · editado' : ''}${esc(vistoTxt)}</div>`;
+      const horaLinea = `<div class="msg-hora">${esc(fmtHoraAr(m.creado_en))}${m.editado_en ? ` · editado: ${esc(fmtHoraAr(m.editado_en))}` : ''}${esc(vistoTxt)}</div>`;
       if (m.borrado) return `<div class="msg-linea-wrap"><div class="msg-linea" data-msg-id="${m.id}"><div class="msg-rich"><span class="muted"><em>Mensaje eliminado</em></span></div></div>${horaLinea}</div>`;
-      return `<div class="msg-linea-wrap"><div class="msg-linea${mensajesSeleccionados.has(Number(m.id)) ? ' is-selected' : ''}${esSticker ? ' msg-linea-sticker' : ''}" data-msg-id="${m.id}"><span class="msg-select-check" aria-hidden="true">✓</span>
+      const meMenciona = (() => {
+        const cuerpoMsg = String(m.cuerpo || '');
+        if (/@todos\b/i.test(cuerpoMsg)) return true;
+        return Boolean(yo.username) && new RegExp(`@${String(yo.username).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`, 'i').test(cuerpoMsg);
+      })();
+      return `<div class="msg-linea-wrap"><div class="msg-linea${mensajesSeleccionados.has(Number(m.id)) ? ' is-selected' : ''}${esSticker ? ' msg-linea-sticker' : ''}${meMenciona ? ' msg-mencionado' : ''}" data-msg-id="${m.id}"><span class="msg-select-check" aria-hidden="true">✓</span>
         ${cita}
         <div class="msg-rich">${esSticker ? `<button type="button" class="msg-adjunto-abrir" data-abrir-media="${m.id}" title="Ver sticker" aria-label="Ver sticker"><img class="msg-sticker-img" src="${esc(adjuntoSrc(m.adjunto_url))}" alt="Sticker"></button>` : `${m.asunto ? `<span class="msg-asunto">${esc(m.asunto)}</span><br>` : ''}${resaltarMenciones(enlazarUrls(m.cuerpo ? mdToHtml(m.cuerpo) : ''))}${adjuntoHtml(m)}`}</div>
         ${m.encuesta ? `<div class="msg-poll"><div class="msg-poll-titulo">Encuesta</div>${m.encuesta.opciones.map((op, idx) => `<button type="button" class="msg-poll-opcion${Number(m.encuesta.mi_voto) === idx ? ' mia' : ''}" data-votar-encuesta="${m.encuesta.id}:${idx}"><span>${esc(op.texto)}</span><small>${op.votos} · ${op.pct}%</small></button>`).join('')}<div class="msg-poll-total">${m.encuesta.total} voto${Number(m.encuesta.total) === 1 ? '' : 's'}</div></div>` : ''}
         ${url ? `<div class="msg-link-preview" data-link-url="${esc(url)}"></div>` : ''}
         ${(m.reacciones || []).length ? `<div class="msg-reacciones">${m.reacciones.map((r) => `<button type="button" class="msg-reaccion-chip ${r.mia ? 'mia' : ''}" data-reaccion="${m.id}:${esc(r.emoji)}" aria-label="Reacción ${esc(r.emoji)}">${esc(r.emoji)} ${r.total}</button>`).join('')}</div>` : ''}
         <div class="msg-picker-emojis" data-picker="${m.id}" hidden>
-          ${EMOJIS.slice(0, 12).map((e) => `<button type="button" class="msg-emoji-btn" data-reaccion-emoji="${m.id}:${e}" aria-label="Reaccionar con ${e}">${e}</button>`).join('')}
+          ${EMOJIS_CATEGORIAS[0].emojis.slice(0, 12).map((e) => `<button type="button" class="msg-emoji-btn" data-reaccion-emoji="${m.id}:${e}" aria-label="Reaccionar con ${e}">${e}</button>`).join('')}
         </div>
         <button type="button" class="msg-reaccion-btn" data-reaccionar-rapido="${m.id}" title="Reaccionar" aria-label="Reaccionar">${ICONS.emoji}<span class="msg-reaccion-plus" aria-hidden="true">+</span></button>
         <span class="msg-linea-menu-wrap msg-menu-esquina">
@@ -521,7 +593,7 @@ export async function renderMensajesView() {
         </span>
       </div>${horaLinea}</div>`;
     };
-    hilo.innerHTML = botonAnterior + grupos.map((g) => `
+    hilo.innerHTML = botonAnterior + bloques.map((g) => (g.separador ? `<div class="msg-dia-separador"><span>${esc(g.separador)}</span></div>` : `
       <div class="msg-grupo ${Number(g.remitente_usuario_id) === Number(yo.id) ? 'msg-grupo-propio' : ''}">
         ${avatarHtml({ id: g.remitente_usuario_id, nombre: g.remitente_nombre, username: Number(g.remitente_usuario_id) === Number(conversaciones.bot?.id || 0) ? 'vagnora.bot' : undefined })}
         <div class="msg-grupo-cuerpo">
@@ -530,8 +602,8 @@ export async function renderMensajesView() {
           </div>
           ${g.lineas.map(lineaHtml).join('')}
         </div>
-      </div>`).join('');
-    hilo.querySelector('[data-msg-anteriores]')?.addEventListener('click', cargarAnteriores);
+      </div>`)).join('');
+        hilo.querySelector('[data-msg-anteriores]')?.addEventListener('click', cargarAnteriores);
     montarReproductoresAudio(hilo);
     resolverPreviews();
     if (conservarScroll) hilo.scrollTop = hilo.scrollHeight - altoPrevio + arribaPrevio;
@@ -583,6 +655,9 @@ export async function renderMensajesView() {
 
 
   const mostrarVista = (vista) => {
+    if (vista !== 'hilo') {
+      try { window.history.replaceState({}, '', `/mensajes/${vista}`); } catch { /* ruta opcional */ }
+    }
     root.querySelector('#msg-vista-hilo')?.toggleAttribute('hidden', vista !== 'hilo');
     root.querySelector('#msg-vista-bandeja')?.toggleAttribute('hidden', vista !== 'bandeja');
     root.querySelector('#msg-vista-buscar')?.toggleAttribute('hidden', vista !== 'buscar');
@@ -642,32 +717,46 @@ export async function renderMensajesView() {
     if (msg?.id) scrollToMensaje(msg.id);
   };
 
-  const cargarBandeja = async () => {
-    const datos = await api('/api/mensajes/bandeja').catch(() => null);
+  let bandejaItems = [];
+  let filtroBandeja = 'todas';
+  const pintarBandeja = () => {
     const host = root.querySelector('#msg-bandeja-lista');
     if (!host) return;
-    const items = datos?.notificaciones || [];
-    actualizarContadorBandeja(datos?.no_leidas || 0);
-    host.innerHTML = items.length ? items.map((n) => {
+    const filtradas = bandejaItems.filter((n) => {
+      if (filtroBandeja === 'menciones') return n.tipo === 'mencion' || n.tipo === 'todos';
+      if (filtroBandeja === 'llamadas') return n.tipo === 'llamada';
+      if (filtroBandeja === 'recordatorios') return n.tipo === 'recordatorio';
+      if (filtroBandeja === 'directos') return n.tipo === 'dm';
+      return true;
+    });
+    host.innerHTML = filtradas.length ? filtradas.map((n) => {
       const msg = n.mensaje;
       const tituloCtx = n.canal_nombre ? `#${n.canal_nombre}` : (msg?.remitente_nombre || 'Mensaje');
+      const esMencion = n.tipo === 'mencion' || n.tipo === 'todos';
       return `
-        <button type="button" class="msg-bandeja-item" data-bandeja-notif="${n.id}" data-bandeja-canal="${n.canal_id || ''}" data-bandeja-msg="${msg?.id || ''}">
-          ${avatarHtml({ id: msg?.remitente_usuario_id || n.usuario_id, nombre: msg?.remitente_nombre || tituloCtx })}
+        <button type="button" class="msg-bandeja-item${esMencion ? ' es-mencion' : ''}" data-bandeja-notif="${n.id}" data-bandeja-canal="${n.canal_id || ''}" data-bandeja-msg="${msg?.id || ''}">
+          ${avatarHtml({ id: msg?.remitente_usuario_id || n.usuario_id, nombre: msg?.remitente_nombre || tituloCtx, username: Number(msg?.remitente_usuario_id) === Number(conversaciones.bot?.id || 0) ? 'vagnora.bot' : undefined })}
           <span class="msg-item-texts">
             <span class="msg-item-name">${esc(tituloCtx)}${n.leida_en ? '' : ' <span class="msg-unread">Nuevo</span>'}</span>
             <span class="msg-item-preview">${esc(sinFormato(msg?.cuerpo || msg?.asunto || 'Adjunto'))} · ${esc(haceCuanto(n.creado_en))}</span>
           </span>
         </button>`;
-    }).join('') : '<p class="muted">Tu bandeja está al día. Nada sin leer.</p>';
+    }).join('') : `<p class="muted">${bandejaItems.length ? 'Ninguna notificación coincide con este filtro.' : 'Tu bandeja está al día. Nada sin leer.'}</p>`;
     host.querySelectorAll('[data-bandeja-notif]').forEach((btn) => {
       btn.addEventListener('click', async () => {
-        const notif = items.find((x) => Number(x.id) === Number(btn.dataset.bandejaNotif));
+        const notif = bandejaItems.find((x) => Number(x.id) === Number(btn.dataset.bandejaNotif));
         await api(`/api/mensajes/bandeja/${btn.dataset.bandejaNotif}/leida`, { method: 'POST', body: {} }).catch(() => null);
         if (notif) await abrirContextoDeNotificacion(notif);
         await cargarBandeja();
       });
     });
+  };
+  const cargarBandeja = async () => {
+    const datos = await api('/api/mensajes/bandeja').catch(() => null);
+    if (!datos) return;
+    bandejaItems = datos.notificaciones || [];
+    actualizarContadorBandeja(datos.no_leidas || 0);
+    pintarBandeja();
   };
 
   const actualizarContadorBandeja = (cantidad) => {
@@ -749,7 +838,8 @@ export async function renderMensajesView() {
           ${prefsLocal.auto_leido === false ? renderActionBtn({ icon: 'confirm', title: 'Marcar como leído', attrs: { id: 'msg-marcar-leido' } }) : ''}
           ${renderActionBtn({ icon: 'search', title: 'Buscar en este canal', attrs: { id: 'msg-buscar-hilo-btn' } })}
           ${renderActionBtn({ icon: 'info', title: 'Información del canal', attrs: { id: 'msg-info-toggle' } })}
-          ${renderActionBtn({ icon: 'video', title: 'Sala virtual del canal', attrs: { id: 'msg-sala-virtual' } })}
+          ${renderActionBtn({ icon: 'phone', title: 'Llamada de voz del canal', attrs: { id: 'msg-llamada-grupo-voz' } })}
+          ${renderActionBtn({ icon: 'video', title: 'Videollamada del canal', attrs: { id: 'msg-llamada-grupo-video' } })}
           <button type="button" class="btn btn-sm" id="msg-miembros">Miembros</button>
         </span>`;
       head.querySelector('#msg-marcar-leido')?.addEventListener('click', async () => {
@@ -758,9 +848,8 @@ export async function renderMensajesView() {
         toast('Marcado como leído');
         await refrescarSidebar();
       });
-      head.querySelector('#msg-sala-virtual')?.addEventListener('click', () => {
-        window.open(`https://meet.jit.si/Vagnora-${hilo.canal.id}-${encodeURIComponent(hilo.canal.nombre)}`, '_blank', 'noopener');
-      });
+      head.querySelector('#msg-llamada-grupo-voz')?.addEventListener('click', () => { void iniciarLlamadaGrupo(hilo.canal.id, false); });
+      head.querySelector('#msg-llamada-grupo-video')?.addEventListener('click', () => { void iniciarLlamadaGrupo(hilo.canal.id, true); });
       head.querySelector('#msg-miembros')?.addEventListener('click', () => abrirMiembros(hilo.canal.id));
     }
     mostrarVista('hilo');
@@ -866,6 +955,7 @@ export async function renderMensajesView() {
         <div class="msg-info-fila"><span class="msg-info-clave">Enlace directo</span><span>/mensajes/canal/${esc(seleccion.id)} <button type="button" class="btn btn-sm" data-copiar-enlace="/mensajes/canal/${esc(seleccion.id)}">Copiar</button></span></div>
         <div class="msg-info-fila"><span class="msg-info-clave">Creado por</span><span>${esc(creador?.nombre || 'Sistema')}</span></div>
         <div class="msg-info-fila"><span class="msg-info-clave">Adjuntos</span><span data-info-adjuntos><span class="muted text-sm">Cargando…</span></span></div>
+        <div class="msg-info-fila"><span class="msg-info-clave">Reuniones y llamadas</span><span data-info-llamadas><span class="muted text-sm">Cargando…</span></span></div>
         <div class="msg-info-fila"><span class="msg-info-clave">Integrantes (${datos.miembros.length})</span>
           ${datos.miembros.map((m) => `<span class="msg-miembro-row">${conPresencia(m)}<span><strong>${esc(m.nombre)}</strong><div class="muted text-sm">${esc(subtituloEstado(m))}</div></span></span>`).join('')}
         </div>
@@ -935,6 +1025,7 @@ export async function renderMensajesView() {
         <div class="msg-info-fila"><span class="msg-info-clave">Última conexión</span><span>${esc(haceCuanto(u?.ultima_conexion_en))}</span></div>
         <div class="msg-info-fila"><span class="msg-info-clave">Enlace directo</span><span>/mensajes/${esc(u?.username || seleccion.id)} <button type="button" class="btn btn-sm" data-copiar-enlace="/mensajes/${esc(u?.username || seleccion.id)}">Copiar</button></span></div>
         <div class="msg-info-fila"><span class="msg-info-clave">Adjuntos</span><span data-info-adjuntos><span class="muted text-sm">Cargando…</span></span></div>
+        <div class="msg-info-fila"><span class="msg-info-clave">Llamadas</span><span data-info-llamadas><span class="muted text-sm">Cargando…</span></span></div>
         ${(esInfoBot || esInfoYo) ? '' : `<div class="msg-info-fila"><span class="msg-info-clave">Llamar</span>
           <span class="msg-composer-btns">
             ${renderActionBtn({ icon: 'phone', title: 'Llamada de voz', attrs: { id: 'msg-info-voz' } })}
@@ -953,6 +1044,8 @@ export async function renderMensajesView() {
     });
     const contAdjuntos = panel.querySelector('[data-info-adjuntos]');
     if (contAdjuntos && seleccion) void cargarAdjuntosInfo(seleccion.tipo, seleccion.id, contAdjuntos);
+    const contLlamadas = panel.querySelector('[data-info-llamadas]');
+    if (contLlamadas && seleccion) void cargarLlamadasInfo(seleccion.tipo, seleccion.id, contLlamadas);
   };
 
   let contextoAudioAviso = null;
@@ -1077,15 +1170,14 @@ export async function renderMensajesView() {
     });
   };
 
-  const valorInputFecha = (d) => {
-    const pad = (n) => String(n).padStart(2, '0');
-    return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
-  };
   const pintarListaProgramados = (contenedor, filas) => {
     if (!contenedor) return;
+    const esTab = contenedor.id === 'msg-programados-lista-tab';
     contenedor.innerHTML = filas.length
-      ? `${contenedor.id === 'msg-programados-lista' ? '<div class="msg-composer-pop-titulo">Programados</div>' : ''}${filas.map((p) => `<span class="msg-plantilla-row"><span class="msg-plantilla-txto"><strong>${esc(p.contexto?.nombre || '')}</strong><small>${esc(fmtDateTimeAr(p.programado_en))} · ${esc((p.cuerpo || p.adjunto_nombre || 'Adjunto').slice(0, 50))}</small></span><button type="button" class="btn btn-sm" data-programado-cancelar="${p.id}" title="Cancelar programación" aria-label="Cancelar programación">×</button></span>`).join('')}`
-      : '<p class="muted text-sm">No tenés mensajes programados.</p>';
+      ? `${contenedor.id === 'msg-programados-lista' ? '<div class="msg-composer-pop-titulo">Programados</div>' : ''}${filas.map((p) => esTab
+        ? `<div class="msg-bandeja-item msg-programado-item"><span class="msg-item-texts"><span class="msg-item-name">${esc(p.contexto?.nombre || '')}</span><span class="msg-item-preview">${esc((p.cuerpo || p.adjunto_nombre || 'Adjunto').slice(0, 140))} · programado para el ${esc(fmtDateTimeAr(p.programado_en))}</span></span><button type="button" class="btn btn-sm" data-programado-cancelar="${p.id}" title="Cancelar programación" aria-label="Cancelar programación">×</button></div>`
+        : `<span class="msg-plantilla-row"><span class="msg-plantilla-txto"><strong>${esc(p.contexto?.nombre || '')}</strong><small>${esc(fmtDateTimeAr(p.programado_en))} · ${esc((p.cuerpo || p.adjunto_nombre || 'Adjunto').slice(0, 50))}</small></span><button type="button" class="btn btn-sm" data-programado-cancelar="${p.id}" title="Cancelar programación" aria-label="Cancelar programación">×</button></span>`).join('')}`
+      : '<p class="muted">No tenés mensajes programados.</p>';
     contenedor.querySelectorAll('[data-programado-cancelar]').forEach((btn) => {
       btn.addEventListener('click', async () => {
         await api(`/api/mensajes/programados/${btn.dataset.programadoCancelar}`, { method: 'DELETE' }).catch((err) => toast(err.message, true));
@@ -1108,8 +1200,8 @@ export async function renderMensajesView() {
     if (!cuerpo && !adjuntoPendiente) { toast('Escribí un texto o adjuntá un archivo para programar.', true); return; }
     if (!seleccion) { toast('Abrí una conversación para programar el mensaje.', true); return; }
     const cuandoTxt = root.querySelector('#msg-programar-cuando')?.value || '';
-    const cuando = new Date(cuandoTxt);
-    if (Number.isNaN(cuando.getTime()) || cuando.getTime() <= Date.now()) { toast('Elegí una fecha y hora futuras.', true); return; }
+    const cuando = wallEnZonaADate(cuandoTxt);
+    if (!cuando || cuando.getTime() <= Date.now()) { toast('Elegí una fecha y hora futuras.', true); return; }
     const payload = {
       cuerpo,
       adjunto_url: adjuntoPendiente?.url || '',
@@ -1125,7 +1217,7 @@ export async function renderMensajesView() {
     limpiarAdjunto();
     respuestaObjetivo = null;
     pintarRespuestaChip();
-    const pop = root.querySelector('#msg-opciones-pop');
+    const pop = root.querySelector('#msg-programar-pop');
     if (pop) pop.hidden = true;
     toast(`Mensaje programado para el ${fmtDateTimeAr(cuando.toISOString())}`);
     await cargarProgramados();
@@ -1186,7 +1278,7 @@ export async function renderMensajesView() {
     pintarHilo(mensajesActuales);
   };
 
-  const FONDOS_CHAT = ['ninguno', 'trama', 'rayas', 'cuadros'];
+  const FONDOS_CHAT = ['ninguno', 'trama', 'rayas', 'cuadros', 'lunares', 'olas', 'rombos', 'color', 'imagen'];
   const fondoChatActual = () => {
     try {
       const guardado = localStorage.getItem(`vagnora_fondo_chat_${yo.id || 'anon'}`);
@@ -1196,7 +1288,31 @@ export async function renderMensajesView() {
   const aplicarFondoChat = (nombre) => {
     const fondo = nombre && FONDOS_CHAT.includes(nombre) ? nombre : fondoChatActual();
     const hilo = hiloEl();
-    if (hilo) hilo.dataset.fondo = fondo;
+    if (hilo) {
+      hilo.dataset.fondo = fondo;
+      let colorGuardado = '';
+      let imagenGuardada = '';
+      try {
+        colorGuardado = localStorage.getItem(`vagnora_fondo_color_${yo.id || 'anon'}`) || '';
+        imagenGuardada = localStorage.getItem(`vagnora_fondo_imagen_${yo.id || 'anon'}`) || '';
+      } catch { /* sin almacenamiento */ }
+      let colorEfectivo = colorGuardado || 'claro-01';
+      if (!colorEfectivo.startsWith('#')) {
+        const matchPaleta = colorEfectivo.match(/^(claro|oscuro)-(\d+)$/);
+        if (matchPaleta) {
+          const familiaTema = document.documentElement?.dataset?.theme === 'dark' ? 'oscuro' : 'claro';
+          colorEfectivo = `${familiaTema}-${matchPaleta[2]}`;
+        }
+      }
+      if (colorEfectivo.startsWith('#')) {
+        hilo.style.setProperty('--fondo-color', colorEfectivo);
+      } else {
+        const muestra = root.querySelector(`[data-fondo-color-id="${colorEfectivo}"]`);
+        if (muestra) hilo.style.setProperty('--fondo-color', getComputedStyle(muestra).backgroundColor);
+      }
+      if (imagenGuardada) hilo.style.setProperty('--fondo-imagen', `url("${imagenGuardada}")`);
+      root.querySelectorAll('[data-fondo-color-id]').forEach((b) => b.classList.toggle('activa', b.dataset.fondoColorId === colorEfectivo));
+    }
     root.querySelectorAll('[data-fondo]').forEach((b) => b.classList.toggle('activa', b.dataset.fondo === fondo));
   };
 
@@ -1267,44 +1383,116 @@ export async function renderMensajesView() {
 
   let topicosCatalogo = [];
   let suscripcionesTopicos = [];
-  const pintarTopicos = () => {
+  const opcionesDestinoTopico = (sub) => {
+    const valorActual = sub?.canal_id ? `canal:${sub.canal_id}` : sub?.destino_usuario_id ? `usuario:${sub.destino_usuario_id}` : 'dm:0';
+    const opt = (valor, etiqueta) => `<option value="${valor}" ${valor === valorActual ? 'selected' : ''}>${esc(etiqueta)}</option>`;
+    return opt('dm:0', 'Para mí (directo)')
+      + (conversaciones.canales || []).map((c) => opt(`canal:${c.id}`, `#${c.nombre}`)).join('')
+      + (conversaciones.usuarios || []).map((u) => opt(`usuario:${u.id}`, u.nombre)).join('');
+  };
+  const pintarTablaTopicos = () => {
     const lista = root.querySelector('#msg-topicos-lista');
     if (!lista) return;
-    const opcionesCanal = (sel) => `<option value="" ${!sel ? 'selected' : ''}>Para mí (directo)</option>${(conversaciones.canales || []).map((c) => `<option value="${c.id}" ${Number(sel) === Number(c.id) ? 'selected' : ''}>#${esc(c.nombre)}</option>`).join('')}`;
-    lista.innerHTML = topicosCatalogo.length
-      ? topicosCatalogo.map((t) => {
-        const subs = suscripcionesTopicos.filter((s) => s.topico === t.id);
-        return `<div class="msg-topico-row">
-          <span class="msg-topico-txto"><strong>${esc(t.descripcion)}</strong><small>${esc(t.id)} · ${esc(t.modulo)}</small></span>
-          <select data-topico-destino="${esc(t.id)}" aria-label="Destino de ${esc(t.id)}">${opcionesCanal(subs[0]?.canal_id || '')}</select>
-          <button type="button" class="btn btn-sm ${subs.length ? '' : 'btn-primary'}" data-topico-toggle="${esc(t.id)}">${subs.length ? 'Quitar' : 'Suscribir'}</button>
-          ${subs.length > 1 ? `<small class="muted">+${subs.length - 1} destino(s) más</small>` : ''}
-        </div>`;
-      }).join('')
-      : '<p class="muted text-sm">Sin tópicos disponibles.</p>';
-    lista.querySelectorAll('[data-topico-toggle]').forEach((btn) => {
+    if (!suscripcionesTopicos.length) {
+      lista.innerHTML = '<p class="muted text-sm">No estás suscripto a ningún tópico todavía.</p>';
+      return;
+    }
+    const nombreCanal = (id) => (conversaciones.canales || []).find((c) => Number(c.id) === Number(id))?.nombre || `Canal #${id}`;
+    lista.innerHTML = `
+      <div class="msg-topicos-tabla">
+        <div class="msg-topicos-fila head"><span>Tópico</span><span>Destino</span><span></span></div>
+        ${suscripcionesTopicos.map((s) => {
+          const info = topicosCatalogo.find((t) => t.id === s.topico);
+          const nombreDestinoUsuario = s.destino_usuario_id
+            ? (conversaciones.usuarios || []).find((u) => Number(u.id) === Number(s.destino_usuario_id))?.nombre || `Usuario #${s.destino_usuario_id}`
+            : '';
+          return `<div class="msg-topicos-fila">
+            <span class="msg-topico-txto"><strong>${esc(info?.descripcion || s.topico)}</strong><small>${esc(s.topico)} · ${esc(info?.modulo || '')}</small></span>
+            <span>${s.canal_id ? `#${esc(nombreCanal(s.canal_id))}` : nombreDestinoUsuario ? esc(nombreDestinoUsuario) : 'Para mí (directo)'}</span>
+            <button type="button" class="btn btn-sm" data-topico-quitar="${s.id}" title="Quitar suscripción" aria-label="Quitar suscripción a ${esc(s.topico)}">Quitar</button>
+          </div>`;
+        }).join('')}
+      </div>`;
+    lista.querySelectorAll('[data-topico-quitar]').forEach((btn) => {
       btn.addEventListener('click', async () => {
-        const topico = btn.dataset.topicoToggle;
-        const sel = [...lista.querySelectorAll('[data-topico-destino]')].find((x) => x.dataset.topicoDestino === topico);
-        const canalId = sel?.value ? Number(sel.value) : null;
-        const existente = suscripcionesTopicos.find((s) => s.topico === topico && (s.canal_id || null) === canalId);
-        try {
-          if (existente) await api(`/api/mensajes/topicos/${existente.id}`, { method: 'DELETE' });
-          else await api('/api/mensajes/topicos', { method: 'POST', body: { topico, canal_id: canalId } });
-        } catch (err) { toast(err.message, true); return; }
-        toast(existente ? 'Suscripción quitada' : 'Suscripción guardada');
+        await api(`/api/mensajes/topicos/${btn.dataset.topicoQuitar}`, { method: 'DELETE' }).catch((err) => toast(err.message, true));
+        toast('Suscripción quitada');
         await cargarTopicos();
       });
     });
   };
+  const abrirBuscarTopicos = () => {
+    createModal({
+      title: 'Buscar tópicos',
+      size: 'md',
+      bodyHtml: `
+        <div class="msg-topicos-modal">
+          <input type="search" class="input" id="msg-topicos-buscar" placeholder="Buscar por nombre, evento o módulo…" aria-label="Buscar tópico">
+          <div class="msg-topicos-resultados" id="msg-topicos-resultados"></div>
+        </div>`,
+      onMount: (el) => {
+        const cont = el.querySelector('#msg-topicos-resultados');
+        const inputBuscar = el.querySelector('#msg-topicos-buscar');
+        const pintarResultados = (filtro = '') => {
+          const q = filtro.trim().toLowerCase();
+          const visibles = topicosCatalogo.filter((t) => !q || `${t.descripcion} ${t.id} ${t.modulo}`.toLowerCase().includes(q));
+          cont.innerHTML = visibles.length
+            ? visibles.map((t) => {
+              const subs = suscripcionesTopicos.filter((s) => s.topico === t.id);
+              return `<div class="msg-topico-row">
+                <span class="msg-topico-txto"><strong>${esc(t.descripcion)}</strong><small>${esc(t.id)} · ${esc(t.modulo)}</small></span>
+                <select data-topico-destino="${esc(t.id)}" aria-label="Destino de ${esc(t.id)}">${opcionesDestinoTopico(subs[0])}</select>
+                <button type="button" class="btn btn-sm btn-primary" data-topico-suscribir="${esc(t.id)}">Suscribir</button>
+                ${subs.length ? `<small class="muted">Ya suscrito</small>` : ''}
+              </div>`;
+            }).join('')
+            : '<p class="muted text-sm">Sin coincidencias para ese criterio.</p>';
+          cont.querySelectorAll('[data-topico-suscribir]').forEach((btn) => {
+            btn.addEventListener('click', async () => {
+              const topico = btn.dataset.topicoSuscribir;
+              const sel = [...cont.querySelectorAll('[data-topico-destino]')].find((x) => x.dataset.topicoDestino === topico);
+              const [tipoDestino, idDestino] = String(sel?.value || 'dm:0').split(':');
+              const canalId = tipoDestino === 'canal' ? Number(idDestino) : null;
+              const destinoUsuarioId = tipoDestino === 'usuario' ? Number(idDestino) : null;
+              const existente = suscripcionesTopicos.find((s) => s.topico === topico && (s.canal_id || null) === canalId && (s.destino_usuario_id || null) === destinoUsuarioId);
+              if (existente) { toast('Ya estás suscripto a este tópico con ese destino.'); return; }
+              try {
+                await api('/api/mensajes/topicos', { method: 'POST', body: { topico, canal_id: canalId, destino_usuario_id: destinoUsuarioId } });
+              } catch (err) { toast(err.message, true); return; }
+              toast('Suscripción guardada');
+              await cargarTopicos();
+              pintarResultados(inputBuscar?.value || '');
+            });
+          });
+        };
+        pintarResultados();
+        inputBuscar?.addEventListener('input', () => pintarResultados(inputBuscar.value));
+        inputBuscar?.focus();
+      },
+    });
+  };
   const cargarTopicos = async () => {
-    const filaAdmin = root.querySelector('#msg-topicos-admin');
-    if (filaAdmin && typeof window.__hasPerm === 'function' && (window.__hasPerm('sistema.config') || window.__hasPerm('sistema.mail'))) filaAdmin.hidden = false;
     const datos = await api('/api/mensajes/topicos').catch(() => null);
     if (!datos) return;
     topicosCatalogo = datos.topicos || [];
     suscripcionesTopicos = datos.suscripciones || [];
-    pintarTopicos();
+    pintarTablaTopicos();
+  };
+
+  const cargarLlamadasInfo = async (tipo, id, cont) => {
+    const datos = await api(`/api/mensajes/llamadas/registro?tipo=${encodeURIComponent(tipo)}&id=${encodeURIComponent(id)}`).catch(() => null);
+    if (!cont?.isConnected) return;
+    const filas = datos?.llamadas || [];
+    if (!filas.length) { cont.innerHTML = '<span class="muted text-sm">Sin llamadas registradas.</span>'; return; }
+    const etiquetaEstado = (l) => {
+      if (l.estado === 'completada') return 'Completada';
+      if (l.estado === 'rechazada') return 'Rechazada';
+      if (l.estado === 'sin_respuesta') return 'Sin respuesta';
+      if (l.estado === 'iniciada') return 'Iniciada';
+      return 'Fallida';
+    };
+    const fmtDur = (seg) => `${String(Math.floor(Number(seg || 0) / 60)).padStart(2, '0')}:${String(Number(seg || 0) % 60).padStart(2, '0')}`;
+    cont.innerHTML = filas.map((l) => `<span class="msg-llamada-reg">${esc(fmtDateAr(l.inicio_en))} · ${l.tipo === 'sala' ? 'Reunión' : (l.video ? 'Videollamada' : 'Llamada de voz')}${Number(l.duracion_seg) > 0 ? ` · ${fmtDur(l.duracion_seg)}` : ''} · ${esc(etiquetaEstado(l))}${l.tipo === 'sala' ? ` · ${esc(l.iniciada_por_nombre || '')}` : ''}</span>`).join('');
   };
 
   const alternarInfo = async () => {
@@ -1369,51 +1557,26 @@ export async function renderMensajesView() {
     });
   };
 
-  const senalar = (destinatarioId, tipo, video, data) => api('/api/mensajes/llamadas/senal', {
+  const senalar = (destinatarioId, tipo, video, data, canalId = null) => api('/api/mensajes/llamadas/senal', {
     method: 'POST',
-    body: { destinatario_usuario_id: destinatarioId, tipo, video, data },
+    body: { destinatario_usuario_id: destinatarioId, tipo, video, data, canal_id: canalId },
   }).catch(() => null);
 
-  const cerrarLlamada = (avisar = true) => {
-    if (!llamada) return;
-    const actual = llamada;
-    llamada = null;
-    if (avisar && actual.remotoId) senalar(actual.remotoId, 'colgar', actual.video, null);
-    try { actual.pc?.close(); } catch { /* ya cerrada */ }
-    actual.streamLocal?.getTracks().forEach((t) => t.stop());
-    actual.cerrarModal?.();
+  const registrarLlamadaEnServidor = (payload) => {
+    void api('/api/mensajes/llamadas/registro', { method: 'POST', body: payload }).catch(() => null);
   };
 
-  const montarUiLlamada = ({ titulo, entrante = false, video = true, conRemoto = false }) => new Promise((resolve) => {
-    let resolverDecision = () => {};
-    const decision = new Promise((res) => { resolverDecision = res; });
-    createModal({
-      title: titulo,
-      size: 'lg',
-      bodyHtml: `
-        <div class="msg-llamada-videos">
-          <div><div class="muted text-sm">Vos</div><video id="msg-llamada-local" autoplay muted playsinline></video></div>
-          <div><div class="muted text-sm">${esc(titulo)}</div><video id="msg-llamada-remoto" autoplay playsinline></video></div>
-        </div>${video ? '' : '<p class="muted text-sm">Llamada de voz</p>'}`,
-      footerHtml: entrante
-        ? `<button type="button" class="btn" id="msg-llamada-rechazar">Rechazar</button><button type="button" class="btn btn-primary" id="msg-llamada-aceptar">Aceptar</button>`
-        : `<button type="button" class="btn btn-danger" id="msg-llamada-colgar">Colgar</button>`,
-      onMount: (el, cleanup) => {
-        resolve({ el, cleanup, decision });
-        el.querySelector('#msg-llamada-colgar')?.addEventListener('click', () => resolverDecision('colgar'));
-        el.querySelector('#msg-llamada-aceptar')?.addEventListener('click', () => resolverDecision(true));
-        el.querySelector('#msg-llamada-rechazar')?.addEventListener('click', () => resolverDecision(false));
-      },
-      onCancel: () => resolverDecision(entrante ? false : 'colgar'),
-    });
-    void conRemoto;
-    void video;
-  });
+  const nombreDeUsuarioLlamada = (uid) => {
+    if (Number(uid) === Number(yo.id || 0)) return 'Vos';
+    if (llamada?.nombres?.has(Number(uid))) return llamada.nombres.get(Number(uid));
+    const u = [...(conversaciones.usuarios || []), ...(conversaciones.directos || []).map((d) => ({ id: d.usuario_id, nombre: d.nombre }))]
+      .find((x) => Number(x.id) === Number(uid));
+    return u?.nombre || 'Usuario';
+  };
 
-  const conectarAudioVideo = async ({ remotoId, video, ofertaEntrante = null, entranteNombre = '' }) => {
-    let stream;
+  const obtenerStreamLocal = async (video) => {
     try {
-      stream = await navigator.mediaDevices.getUserMedia({ audio: true, video: Boolean(video) });
+      return await navigator.mediaDevices.getUserMedia({ audio: true, video: Boolean(video) });
     } catch (err) {
       let msg = 'No se pudo acceder al micrófono o la cámara.';
       if (!navigator.mediaDevices?.getUserMedia) {
@@ -1428,21 +1591,309 @@ export async function renderMensajesView() {
       toast(msg, true);
       return null;
     }
-    const pc = new RTCPeerConnection({ iceServers: [{ urls: 'stun:stun.l.google.com:19302' }] });
-    const ui = await montarUiLlamada({
-      titulo: entranteNombre || 'Llamada',
-      entrante: Boolean(ofertaEntrante),
-      video,
+  };
+
+  const tileDeUsuario = (clave) => document.querySelector(`[data-tile-user="${clave}"]`);
+  const agregarTile = (clave, nombre, stream, esLocal = false) => {
+    const cont = document.querySelector('#msg-llamada-tiles');
+    if (!cont) return null;
+    let tile = tileDeUsuario(clave);
+    if (!tile) {
+      tile = document.createElement('div');
+      tile.className = 'msg-llamada-tile';
+      tile.dataset.tileUser = clave;
+      tile.innerHTML = `<video autoplay playsinline ${esLocal ? 'muted' : ''}></video><span class="msg-llamada-tile-nombre">${esc(nombre)}</span>`;
+      cont.appendChild(tile);
+    }
+    const v = tile.querySelector('video');
+    if (stream && v && v.srcObject !== stream) v.srcObject = stream;
+    const nom = tile.querySelector('.msg-llamada-tile-nombre');
+    if (nom) nom.textContent = nombre;
+    return tile;
+  };
+  const quitarTile = (clave) => tileDeUsuario(clave)?.remove();
+
+  const iniciarTimerLlamada = () => {
+    if (!llamada || llamada.timerInterval) return;
+    llamada.inicioEn = llamada.inicioEn || Date.now();
+    const timerEl = document.querySelector('#msg-llamada-timer');
+    const pintar = () => {
+      if (!timerEl || !llamada) return;
+      const seg = Math.max(0, Math.floor((Date.now() - llamada.inicioEn) / 1000));
+      timerEl.textContent = `${String(Math.floor(seg / 60)).padStart(2, '0')}:${String(seg % 60).padStart(2, '0')}`;
+    };
+    if (timerEl) timerEl.hidden = false;
+    pintar();
+    llamada.timerInterval = setInterval(pintar, 1000);
+  };
+
+  const alternarMicrofonoLlamada = () => {
+    const track = llamada?.streamLocal?.getAudioTracks()[0];
+    if (!track || !llamada) return;
+    track.enabled = !track.enabled;
+    llamada.micOff = !track.enabled;
+    renderizarControlesLlamada();
+  };
+  const trackVideoLocal = () => llamada?.streamLocal?.getVideoTracks()[0] || null;
+  const reemplazarTrackVideoEnPares = async (trackNuevo) => {
+    for (const pc of llamada.pcs.values()) {
+      const sender = pc.getSenders().find((snd) => snd.track?.kind === 'video');
+      if (sender) await sender.replaceTrack(trackNuevo).catch(() => null);
+      else if (trackNuevo) pc.addTrack(trackNuevo, llamada.streamLocal);
+    }
+  };
+  const alternarCamaraLlamada = async () => {
+    if (!llamada) return;
+    let track = trackVideoLocal();
+    if (!track) {
+      const extra = await obtenerStreamLocal(true);
+      if (!extra) return;
+      track = extra.getVideoTracks()[0];
+      if (!track) return;
+      llamada.streamLocal.addTrack(track);
+      await reemplazarTrackVideoEnPares(track);
+      llamada.camOff = false;
+      agregarTile('local', 'Vos', llamada.streamLocal, true);
+      renderizarControlesLlamada();
+      return;
+    }
+    track.enabled = !track.enabled;
+    llamada.camOff = !track.enabled;
+    renderizarControlesLlamada();
+  };
+  const detenerPantalla = async () => {
+    if (!llamada?.pantallaStream) return;
+    llamada.pantallaStream.getTracks().forEach((t) => t.stop());
+    llamada.pantallaStream = null;
+    await reemplazarTrackVideoEnPares(trackVideoLocal());
+    agregarTile('local', 'Vos', llamada.streamLocal, true);
+    renderizarControlesLlamada();
+  };
+  const alternarPantallaLlamada = async () => {
+    if (!llamada) return;
+    if (llamada.pantallaStream) { await detenerPantalla(); return; }
+    const disp = await navigator.mediaDevices.getDisplayMedia({ video: true }).catch(() => null);
+    if (!disp) return;
+    llamada.pantallaStream = disp;
+    const track = disp.getVideoTracks()[0];
+    if (track) track.onended = () => { void detenerPantalla(); };
+    await reemplazarTrackVideoEnPares(track || null);
+    agregarTile('local', 'Vos (pantalla)', disp, true);
+    renderizarControlesLlamada();
+  };
+
+  const renderizarControlesLlamada = () => {
+    const cont = document.querySelector('#msg-llamada-controles');
+    if (!cont || !llamada) return;
+    cont.innerHTML = `
+      <button type="button" class="msg-llamada-btn ${llamada.micOff ? 'apagado' : ''}" data-llamada-mic title="Micrófono" aria-label="Silenciar o activar el micrófono" aria-pressed="${!llamada.micOff}">${ICONS.mic}</button>
+      <button type="button" class="msg-llamada-btn ${llamada.camOff ? 'apagado' : ''}" data-llamada-cam title="Cámara" aria-label="Apagar o prender la cámara" aria-pressed="${!llamada.camOff}">${ICONS.video}</button>
+      <button type="button" class="msg-llamada-btn ${llamada.pantallaStream ? 'apagado' : ''}" data-llamada-pantalla title="Compartir pantalla" aria-label="Compartir pantalla" aria-pressed="${Boolean(llamada.pantallaStream)}">${ICONS.screen}</button>
+      <button type="button" class="btn btn-danger" data-llamada-colgar>Colgar</button>`;
+    cont.querySelector('[data-llamada-mic]')?.addEventListener('click', alternarMicrofonoLlamada);
+    cont.querySelector('[data-llamada-cam]')?.addEventListener('click', () => { void alternarCamaraLlamada(); });
+    cont.querySelector('[data-llamada-pantalla]')?.addEventListener('click', () => { void alternarPantallaLlamada(); });
+    cont.querySelector('[data-llamada-colgar]')?.addEventListener('click', () => cerrarLlamada(true));
+  };
+
+  const cerrarLlamada = (avisar = true) => {
+    if (!llamada) return;
+    const actual = llamada;
+    llamada = null;
+    if (actual.timerInterval) clearInterval(actual.timerInterval);
+    try { actual.pantallaStream?.getTracks().forEach((t) => t.stop()); } catch { /* ya detenido */ }
+    if (actual.modo === 'grupo') {
+      void api('/api/mensajes/llamadas/grupo/salir', { method: 'POST', body: { canal_id: actual.canalId } }).catch(() => null);
+      if (actual.conectado) {
+        registrarLlamadaEnServidor({
+          tipo: 'sala', canal_id: actual.canalId, video: Boolean(actual.video), estado: 'completada',
+          inicio_en: new Date(actual.inicioEn || actual.inicioPedidoEn).toISOString(), fin_en: new Date().toISOString(),
+        });
+      }
+    } else if (actual.origen === 'saliente' && actual.remotoId) {
+      registrarLlamadaEnServidor({
+        tipo: 'directa',
+        otro_usuario_id: actual.remotoId,
+        video: Boolean(actual.video),
+        estado: actual.conectado ? 'completada' : 'sin_respuesta',
+        inicio_en: new Date(actual.inicioPedidoEn || Date.now()).toISOString(),
+        fin_en: new Date().toISOString(),
+      });
+    }
+    if (avisar && actual.modo === 'dm' && actual.remotoId) senalar(actual.remotoId, 'colgar', actual.video, null);
+    for (const pc of actual.pcs?.values() || []) {
+      try { pc.close(); } catch { /* ya cerrada */ }
+    }
+    actual.streamLocal?.getTracks().forEach((t) => t.stop());
+    document.querySelector('#msg-llamada-panel')?.remove();
+  };
+  window.addEventListener('pagehide', () => {
+    if (llamada?.modo === 'grupo') {
+      try {
+        navigator.sendBeacon('/api/mensajes/llamadas/grupo/salir', new Blob([JSON.stringify({ canal_id: llamada.canalId })], { type: 'application/json' }));
+      } catch { /* la sala expira igual */ }
+    }
+  });
+
+  const montarPanelLlamada = ({ titulo, entrante = false }) => new Promise((resolve) => {
+    let resolverDecision = () => {};
+    const decision = new Promise((res) => { resolverDecision = res; });
+    document.querySelector('#msg-llamada-panel')?.remove();
+    const panel = document.createElement('div');
+    panel.id = 'msg-llamada-panel';
+    panel.className = 'msg-llamada-panel';
+    panel.innerHTML = `
+      <div class="msg-llamada-head">
+        <span class="msg-llamada-titulo">${esc(titulo)}</span>
+        <span class="msg-llamada-timer" id="msg-llamada-timer" hidden>00:00</span>
+        <span class="msg-llamada-headacciones">
+          <button type="button" class="btn btn-sm" data-llamada-minimizar title="Minimizar" aria-label="Minimizar llamada">Minimizar</button>
+        </span>
+      </div>
+      <div class="msg-llamada-cuerpo">
+        <div class="msg-llamada-tiles" id="msg-llamada-tiles"></div>
+        ${entrante ? '<p class="muted text-sm msg-llamada-entrante-txto">Llamada entrante…</p>' : ''}
+      </div>
+      <div class="msg-llamada-controles" id="msg-llamada-controles">
+        ${entrante ? '<button type="button" class="btn" data-llamada-rechazar>Rechazar</button><button type="button" class="btn btn-primary" data-llamada-aceptar>Aceptar</button>' : ''}
+      </div>`;
+    document.body.appendChild(panel);
+    const cleanup = () => panel.remove();
+    panel.querySelector('[data-llamada-minimizar]')?.addEventListener('click', () => {
+      panel.classList.toggle('minimizada');
+      const b = panel.querySelector('[data-llamada-minimizar]');
+      if (b) b.textContent = panel.classList.contains('minimizada') ? 'Expandir' : 'Minimizar';
     });
-    const videoLocal = ui.el.querySelector('#msg-llamada-local');
-    const videoRemoto = ui.el.querySelector('#msg-llamada-remoto');
-    if (videoLocal) videoLocal.srcObject = stream;
-    stream.getTracks().forEach((t) => pc.addTrack(t, stream));
-    pc.ontrack = (ev) => { if (videoRemoto) videoRemoto.srcObject = ev.streams[0]; };
-    pc.onicecandidate = (ev) => { if (ev.candidate) senalar(remotoId, 'ice', video, ev.candidate.toJSON()); };
-    llamada = { pc, streamLocal: stream, remotoId, video, cerrarModal: ui.cleanup, entranteOferta: ofertaEntrante };
-    ui.el.querySelector('#msg-llamada-colgar')?.addEventListener('click', () => cerrarLlamada(true));
+    panel.querySelector('[data-llamada-aceptar]')?.addEventListener('click', () => resolverDecision(true));
+    panel.querySelector('[data-llamada-rechazar]')?.addEventListener('click', () => resolverDecision(false));
+    resolve({ el: panel, cleanup, decision });
+  });
+
+  let iceServersCache = null;
+  const obtenerIceServers = () => {
+    if (!iceServersCache) {
+      iceServersCache = api('/api/mensajes/llamadas/ice')
+        .then((r) => (r?.iceServers?.length ? r.iceServers : [{ urls: 'stun:stun.l.google.com:19302' }]))
+        .catch(() => [{ urls: 'stun:stun.l.google.com:19302' }]);
+    }
+    return iceServersCache;
+  };
+
+  const crearPar = async (uidRemoto, { esOferta = false, video = false } = {}) => {
+    const existente = llamada.pcs.get(Number(uidRemoto));
+    if (existente) {
+      if (esOferta && existente.signalingState === 'stable') {
+        const ofertaReuso = await existente.createOffer();
+        await existente.setLocalDescription(ofertaReuso);
+        const esGrupoReuso = llamada.modo === 'grupo';
+        await senalar(uidRemoto, esGrupoReuso ? 'grupo-oferta' : 'oferta', video, (existente.localDescription?.toJSON ? existente.localDescription.toJSON() : existente.localDescription), esGrupoReuso ? llamada.canalId : null);
+      }
+      return existente;
+    }
+    const pc = new RTCPeerConnection({ iceServers: await obtenerIceServers() });
+    llamada.pcs.set(Number(uidRemoto), pc);
+    pc.ontrack = (ev) => agregarTile(String(uidRemoto), nombreDeUsuarioLlamada(uidRemoto), ev.streams[0]);
+    pc.onicecandidate = (ev) => {
+      if (!ev.candidate) return;
+      const esGrupo = llamada.modo === 'grupo';
+      senalar(uidRemoto, esGrupo ? 'grupo-ice' : 'ice', video, ev.candidate.toJSON(), esGrupo ? llamada.canalId : null);
+    };
+    pc.onconnectionstatechange = () => {
+      if (pc.connectionState === 'connected' && !llamada.conectado) {
+        llamada.conectado = true;
+        iniciarTimerLlamada();
+      }
+    };
+    if (llamada.streamLocal) {
+      for (const track of llamada.streamLocal.getTracks()) {
+        if (!pc.getSenders().some((s) => s.track === track)) pc.addTrack(track, llamada.streamLocal);
+      }
+    }
+    if (esOferta) {
+      const oferta = await pc.createOffer();
+      await pc.setLocalDescription(oferta);
+      const esGrupo = llamada.modo === 'grupo';
+      await senalar(uidRemoto, esGrupo ? 'grupo-oferta' : 'oferta', video, (pc.localDescription?.toJSON ? pc.localDescription.toJSON() : pc.localDescription), esGrupo ? llamada.canalId : null);
+    }
+    return pc;
+  };
+
+  const responderOferta = async (uidRemoto, ofertaSDP, video) => {
+    let pc = llamada.pcs.get(Number(uidRemoto));
+    if (!pc) pc = await crearPar(uidRemoto, { video });
+    if (pc.signalingState === 'have-local-offer' && Number(yo.id || 0) < Number(uidRemoto)) {
+      try { await pc.setLocalDescription({ type: 'rollback' }); } catch { /* ya sin oferta local */ }
+    }
+    await pc.setRemoteDescription(new RTCSessionDescription(ofertaSDP));
+    const respuesta = await pc.createAnswer();
+    await pc.setLocalDescription(respuesta);
+    const esGrupo = llamada.modo === 'grupo';
+    await senalar(uidRemoto, esGrupo ? 'grupo-respuesta' : 'respuesta', video, (pc.localDescription?.toJSON ? pc.localDescription.toJSON() : pc.localDescription), esGrupo ? llamada.canalId : null);
+  };
+
+  const conectarAudioVideo = async ({ remotoId, video, ofertaEntrante = null, entranteNombre = '' }) => {
+    const inicioPedidoEn = Date.now();
+    const stream = await obtenerStreamLocal(video);
+    if (!stream) return null;
+    const ui = await montarPanelLlamada({ titulo: entranteNombre || 'Llamada', entrante: Boolean(ofertaEntrante) });
+    llamada = {
+      modo: 'dm', pcs: new Map(), streamLocal: stream, remotoId: Number(remotoId), canalId: null,
+      video: Boolean(video), origen: ofertaEntrante ? 'entrante' : 'saliente', inicioPedidoEn,
+      conectado: false, inicioEn: null, timerInterval: null, pantallaStream: null, micOff: false, camOff: false,
+      nombres: new Map(),
+    };
+    agregarTile('local', 'Vos', stream, true);
+    renderizarControlesLlamada();
+    const pc = await crearPar(remotoId, { video: Boolean(video) });
     return { pc, ui };
+  };
+
+  const iniciarLlamadaGrupo = async (canalId, video) => {
+    if (llamada) { toast('Ya hay una llamada en curso.', true); return; }
+    const stream = await obtenerStreamLocal(video);
+    if (!stream) return;
+    let datosUnion;
+    try {
+      datosUnion = await api('/api/mensajes/llamadas/grupo/unirse', { method: 'POST', body: { canal_id: canalId, video: Boolean(video) } });
+    } catch (err) {
+      stream.getTracks().forEach((t) => t.stop());
+      toast(err.message, true);
+      return;
+    }
+    const canalInfo = conversaciones.canales.find((c) => Number(c.id) === Number(canalId));
+    llamada = {
+      modo: 'grupo', canalId: Number(canalId), pcs: new Map(), streamLocal: stream, remotoId: null,
+      video: Boolean(video), origen: 'saliente', inicioPedidoEn: Date.now(),
+      conectado: false, inicioEn: null, timerInterval: null, pantallaStream: null, micOff: false, camOff: false,
+      nombres: new Map(),
+    };
+    registrarLlamadaEnServidor({ tipo: 'sala', canal_id: canalId, video: Boolean(video), estado: 'iniciada', inicio_en: new Date().toISOString(), fin_en: null });
+    await montarPanelLlamada({ titulo: canalInfo?.nombre ? `Llamada en #${canalInfo.nombre}` : 'Llamada grupal' });
+    agregarTile('local', 'Vos', stream, true);
+    renderizarControlesLlamada();
+    for (const part of datosUnion.participantes || []) {
+      llamada.nombres.set(Number(part.usuario_id), part.nombre);
+      // eslint-disable-next-line no-await-in-loop
+      await crearPar(part.usuario_id, { esOferta: true, video: Boolean(video) });
+    }
+    for (const [uidPendiente, pend] of [...ofertasGrupoPendientes.entries()]) {
+      if (Number(pend.canalId) !== Number(canalId)) continue;
+      ofertasGrupoPendientes.delete(uidPendiente);
+      // eslint-disable-next-line no-await-in-loop
+      await responderOferta(uidPendiente, pend.sdp, pend.video);
+    }
+    toast(video ? 'Llamada grupal con cámara…' : 'Llamada grupal…');
+  };
+
+  const mostrarInvitacionGrupo = async (canalId, remitenteId, video) => {
+    if (llamada || document.querySelector('#msg-llamada-panel')) return;
+    const canalInfo = conversaciones.canales.find((c) => Number(c.id) === Number(canalId));
+    const { el, decision } = await montarPanelLlamada({ titulo: `Llamada en #${canalInfo?.nombre || 'canal'}`, entrante: true });
+    const btnAceptar = el.querySelector('[data-llamada-aceptar]');
+    if (btnAceptar) btnAceptar.textContent = 'Unirme';
+    const acepta = await decision;
+    if (acepta === true) await iniciarLlamadaGrupo(canalId, video);
+    else document.querySelector('#msg-llamada-panel')?.remove();
   };
 
   const iniciarLlamada = async (destinatarioId, video) => {
@@ -1452,36 +1903,76 @@ export async function renderMensajesView() {
     const { pc } = conectado;
     const oferta = await pc.createOffer();
     await pc.setLocalDescription(oferta);
-    await senalar(destinatarioId, 'oferta', video, pc.localDescription.toJSON());
+    await senalar(destinatarioId, 'oferta', video, (pc.localDescription?.toJSON ? pc.localDescription.toJSON() : pc.localDescription));
     toast(video ? 'Llamando con cámara…' : 'Llamando…');
   };
 
-  const manejarSenalLlamada = async (senal, remitenteId) => {
-    if (!senal) return;
+  const manejarSenalLlamada = async (senal, remitenteId, datosEvento = {}) => {
+    if (!senal || Number(remitenteId) === Number(yo.id || 0)) return;
+    const canalIdEv = datosEvento.canal_id ? Number(datosEvento.canal_id) : null;
+    if (senal.tipo === 'grupo-unirse') {
+      if (llamada?.modo === 'grupo' && Number(llamada.canalId) === canalIdEv && Number(remitenteId) !== Number(yo.id || 0)) {
+        await crearPar(remitenteId, { esOferta: true, video: Boolean(senal.video) });
+      } else if (!llamada) {
+        void mostrarInvitacionGrupo(canalIdEv, remitenteId, Boolean(senal.video));
+      }
+      return;
+    }
+    if (senal.tipo === 'grupo-salio') {
+      if (llamada?.modo === 'grupo' && Number(llamada.canalId) === canalIdEv) {
+        const pc = llamada.pcs.get(Number(remitenteId));
+        try { pc?.close(); } catch { /* ya cerrada */ }
+        llamada.pcs.delete(Number(remitenteId));
+        quitarTile(String(remitenteId));
+      }
+      return;
+    }
+    if (['grupo-oferta', 'grupo-respuesta', 'grupo-ice'].includes(senal.tipo)) {
+      if (!llamada && senal.tipo === 'grupo-oferta') {
+        ofertasGrupoPendientes.set(Number(remitenteId), { sdp: senal.data, video: Boolean(senal.video), canalId: canalIdEv });
+        return;
+      }
+      if (llamada?.modo !== 'grupo' || Number(llamada.canalId) !== canalIdEv) return;
+      if (senal.tipo === 'grupo-oferta') await responderOferta(remitenteId, senal.data, Boolean(senal.video));
+      else if (senal.tipo === 'grupo-respuesta') {
+        const pc = llamada.pcs.get(Number(remitenteId));
+        await pc?.setRemoteDescription(new RTCSessionDescription(senal.data)).catch(() => null);
+      } else {
+        const pc = llamada.pcs.get(Number(remitenteId));
+        await pc?.addIceCandidate(new RTCIceCandidate(senal.data)).catch(() => null);
+      }
+      return;
+    }
     if (senal.tipo === 'oferta') {
       if (llamada) { senalar(remitenteId, 'colgar', senal.video, null); return; }
       const nombre = conversaciones.usuarios.find((u) => u.id === remitenteId)?.nombre
-        || conversaciones.directos.find((d) => d.usuario_id === remitenteId)?.nombre || 'Usuario';
+        || conversaciones.directos.find((d) => Number(d.usuario_id) === Number(remitenteId))?.nombre || 'Usuario';
       const conectado = await conectarAudioVideo({ remotoId: remitenteId, video: senal.video, ofertaEntrante: senal.data, entranteNombre: nombre });
       if (!conectado) return;
-      const { pc, ui } = conectado;
+      const { ui } = conectado;
       const acepta = await ui.decision;
       if (acepta !== true) {
         await senalar(remitenteId, 'colgar', senal.video, null);
+        registrarLlamadaEnServidor({
+          tipo: 'directa',
+          otro_usuario_id: remitenteId,
+          video: Boolean(senal.video),
+          estado: 'rechazada',
+          inicio_en: new Date(llamada?.inicioPedidoEn || Date.now()).toISOString(),
+          fin_en: new Date().toISOString(),
+        });
         cerrarLlamada(false);
         return;
       }
-      await pc.setRemoteDescription(new RTCSessionDescription(senal.data));
-      const respuesta = await pc.createAnswer();
-      await pc.setLocalDescription(respuesta);
-      await senalar(remitenteId, 'respuesta', senal.video, pc.localDescription.toJSON());
+      await responderOferta(remitenteId, senal.data, Boolean(senal.video));
       return;
     }
-    if (!llamada || Number(llamada.remotoId) !== Number(remitenteId)) return;
+    if (!llamada || llamada.modo !== 'dm' || Number(llamada.remotoId) !== Number(remitenteId)) return;
+    const pcDm = llamada.pcs.get(Number(remitenteId));
     if (senal.tipo === 'respuesta') {
-      await llamada.pc.setRemoteDescription(new RTCSessionDescription(senal.data)).catch(() => null);
+      await pcDm?.setRemoteDescription(new RTCSessionDescription(senal.data)).catch(() => null);
     } else if (senal.tipo === 'ice') {
-      await llamada.pc.addIceCandidate(new RTCIceCandidate(senal.data)).catch(() => null);
+      await pcDm?.addIceCandidate(new RTCIceCandidate(senal.data)).catch(() => null);
     } else if (senal.tipo === 'colgar') {
       cerrarLlamada(false);
     }
@@ -1491,6 +1982,7 @@ export async function renderMensajesView() {
     adjuntoPendiente = null;
     const chip = root.querySelector('#msg-adjunto-chip');
     if (chip) chip.innerHTML = '';
+    actualizarComposerDerecha();
   };
 
   const pintarAdjunto = () => {
@@ -1499,14 +1991,15 @@ export async function renderMensajesView() {
     if (!adjuntoPendiente) { chip.innerHTML = ''; return; }
     const esAudioAdj = adjuntoPendiente.tipo === 'audio';
     const esImagenAdj = adjuntoPendiente.tipo === 'imagen';
-    const iconoAdj = /\.pdf$/i.test(adjuntoPendiente.nombre || '') ? ICONS.pdf : ICONS.attach;
+    const iconoAdjInfo = iconoAdjunto({ adjunto_nombre: adjuntoPendiente.nombre || '', adjunto_url: adjuntoPendiente.url || '' });
+    const iconoAdj = iconoAdjInfo.html;
     const previewAdj = esAudioAdj
       ? reproductorAudioHtml(adjuntoPendiente.previewUrl || adjuntoSrc(adjuntoPendiente.url), 'la grabación')
       : adjuntoPendiente.tipo === 'video'
         ? `<video class="msg-adjunto-thumb-video" controls preload="metadata" src="${esc(adjuntoPendiente.previewUrl || adjuntoSrc(adjuntoPendiente.url))}"></video>`
       : esImagenAdj
         ? `<img class="msg-adjunto-thumb" src="${esc(adjuntoPendiente.previewUrl || adjuntoSrc(adjuntoPendiente.url))}" alt="Vista previa de ${esc(adjuntoPendiente.nombre)}">`
-        : `<span class="msg-adjunto-doc">${iconoAdj}<span class="msg-adjunto-doc-txto"><strong>${esc(adjuntoPendiente.nombre)}</strong>${adjuntoPendiente.peso ? `<small>${esc(adjuntoPendiente.peso)}</small>` : ''}</span></span>`;
+        : `<span class="msg-adjunto-doc"><span class="adj-ico ${iconoAdjInfo.clase}" aria-hidden="true">${iconoAdj}</span><span class="msg-adjunto-doc-txto"><strong>${esc(adjuntoPendiente.nombre)}</strong>${adjuntoPendiente.peso ? `<small>${esc(adjuntoPendiente.peso)}</small>` : ''}</span></span>`;
     const etiquetaAdj = esAudioAdj
       ? `<span>Audio: <strong>${esc(adjuntoPendiente.nombre)}</strong></span>`
       : adjuntoPendiente.peso && esImagenAdj
@@ -1515,6 +2008,7 @@ export async function renderMensajesView() {
     chip.innerHTML = [previewAdj, etiquetaAdj, renderActionBtn({ icon: 'close', title: 'Quitar adjunto', attrs: { id: 'msg-quitar-adjunto' } })].join('');
     chip.querySelector('#msg-quitar-adjunto')?.addEventListener('click', limpiarAdjunto);
     montarReproductoresAudio(chip);
+    actualizarComposerDerecha();
   };
 
   let timerPreviewLink = null;
@@ -1597,6 +2091,10 @@ export async function renderMensajesView() {
 
   const adjuntarArchivo = async (file, opts = {}) => {
     if (!file) return;
+    if (file.size > getAdjuntoMaxMb() * 1024 * 1024) {
+      toast(`El archivo supera el máximo de ${getAdjuntoMaxMb()} MB.`, true);
+      return;
+    }
     const dataUrl = await leerArchivoDataUrl(file).catch(() => null);
     if (!dataUrl) { toast('No se pudo leer el archivo.', true); return; }
     try {
@@ -1627,6 +2125,7 @@ export async function renderMensajesView() {
     if (grabacionVoz?.timer) clearInterval(grabacionVoz.timer);
     grabacionVoz?.stream?.getTracks?.().forEach((tr) => tr.stop());
     grabacionVoz = null;
+    actualizarComposerDerecha();
     const barra = root.querySelector('#msg-grabando');
     if (barra) barra.hidden = true;
   };
@@ -1679,6 +2178,7 @@ export async function renderMensajesView() {
     };
     grabacionVoz = { recorder, chunks, stream, timer: setInterval(pintarTiempo, 500) };
     recorder.start();
+    actualizarComposerDerecha();
     if (barra) barra.hidden = false;
     pintarTiempo();
     root.querySelector('#msg-grabar-detener')?.focus();
@@ -1689,10 +2189,28 @@ export async function renderMensajesView() {
     if (pop) pop.hidden = !pop.hidden;
   };
 
+  const crearTareaDesdeComposer = async (arg) => {
+    const matchResp = String(arg || '').match(/@([\w.-]+)/);
+    let responsableId = Number(yo.id || 0);
+    let titulo = String(arg || '').trim();
+    if (matchResp) {
+      const cand = [...(conversaciones.usuarios || []), ...(conversaciones.directos || []).map((d) => ({ id: d.usuario_id, username: d.username, nombre: d.nombre }))]
+        .find((u) => String(u.username || '').toLowerCase() === matchResp[1].toLowerCase());
+      if (!cand) { toast(`No encontré a la persona @${matchResp[1]}.`, true); return; }
+      responsableId = cand.id;
+      titulo = titulo.replace(matchResp[0], '').replace(/\s+/g, ' ').trim();
+    }
+    if (!titulo) { toast('Escribí el título de la tarea después del comando.', true); return; }
+    try {
+      await api('/api/tareas', { method: 'POST', body: { titulo: titulo.slice(0, 200), responsable_id: responsableId } });
+      toast('Tarea creada');
+    } catch (err) { toast(err.message, true); }
+  };
   const procesarComando = (texto) => {
     const [primero, ...resto] = texto.split(/\s+/);
     const arg = resto.join(' ').trim();
     if (primero === '/ayuda') { mostrarAyudaComandos(); return true; }
+    if (primero === '/tarea') { void crearTareaDesdeComposer(arg); return true; }
     if (primero === '/buscar') {
       filtroBusqueda = arg;
       pintarHilo(mensajesActuales);
@@ -1994,51 +2512,51 @@ export async function renderMensajesView() {
           <div class="msg-adjunto-chip" id="msg-adjunto-chip"></div>
           <div class="msg-composer-preview" id="msg-link-preview-chip" hidden></div>
           <div class="msg-menciones" id="msg-menciones" hidden></div>
-          <div class="msg-emojis" id="msg-emojis" aria-label="Emojis">
-            ${EMOJIS.map((e) => `<button type="button" class="msg-emoji-btn" data-emoji="${e}" aria-label="Insertar ${e}">${e}</button>`).join('')}
-            <div class="msg-stickers-seccion">
+          <div class="msg-emojis" id="msg-emojis" aria-label="Emojis y stickers">
+            <div class="msg-emojis-tabs" role="tablist" aria-label="Emojis y stickers">
+              <button type="button" class="msg-emojis-tab activa" data-tab-emojis="emojis" role="tab" aria-selected="true">Emojis</button>
+              <button type="button" class="msg-emojis-tab" data-tab-emojis="stickers" role="tab" aria-selected="false">Stickers</button>
+            </div>
+            <div class="msg-emojis-tabpanel" id="msg-tab-emojis">
+              ${EMOJIS_CATEGORIAS.map((cat) => `<div class="msg-emojis-cat"><span class="msg-emojis-cat-titulo">${esc(cat.nombre)}</span><span class="msg-emojis-grid">${[...new Set(cat.emojis)].map((e) => `<button type="button" class="msg-emoji-btn" data-emoji="${e}" aria-label="Insertar ${e}">${e}</button>`).join('')}</span></div>`).join('')}
+            </div>
+            <div class="msg-emojis-tabpanel" id="msg-tab-stickers" hidden>
+              <div class="msg-stickers-seccion">
               <span class="msg-composer-pop-titulo">Mis stickers</span>
               <div class="msg-stickers-lista" id="msg-stickers-lista"><p class="muted text-sm">Todavía no guardaste stickers.</p></div>
               <button type="button" class="btn btn-sm" id="msg-sticker-crear">Crear sticker desde una imagen</button>
               <input type="file" id="msg-sticker-archivo" accept="image/png,image/jpeg,image/webp,image/gif" hidden>
+              </div>
             </div>
           </div>
           <div class="msg-grabando" id="msg-grabando" hidden><span class="msg-grabando-dot" aria-hidden="true"></span><span id="msg-grabando-tiempo">Grabando… 0:00</span><span class="msg-grabando-acciones"><button type="button" class="btn btn-sm" id="msg-grabar-cancelar">Cancelar</button><button type="button" class="btn btn-sm btn-primary" id="msg-grabar-detener">Detener y escuchar</button></span></div>
           <div class="msg-comandos" id="msg-comandos" hidden></div>
           <div class="msg-composer">
-            <div class="msg-ayuda-pop msg-composer-pop msg-opciones-pop" id="msg-opciones-pop" hidden>
-              <div class="msg-opciones-acciones">
-                <button type="button" class="msg-opcion-row" id="msg-grabar">${ICONS.mic}<span>Grabar nota de voz</span></button>
-                <button type="button" class="msg-opcion-row" id="msg-adjuntar">${ICONS.attach}<span>Adjuntar archivo</span></button>
-                <button type="button" class="msg-opcion-row" id="msg-emojis-btn">${ICONS.emoji}<span>Emojis</span></button>
-              </div>
+            <div class="msg-ayuda-pop msg-composer-pop" id="msg-plantillas-pop" hidden>
               <div class="msg-composer-pop-titulo">Respuestas rápidas</div>
               <div id="msg-plantillas-lista"></div>
               <input type="text" class="input" id="msg-plantilla-titulo" placeholder="Título (opcional)" aria-label="Título de la respuesta rápida" maxlength="60">
               <textarea id="msg-plantilla-texto" rows="2" placeholder="Texto de la respuesta…" aria-label="Texto de la respuesta rápida"></textarea>
               <button type="button" class="btn btn-sm btn-primary" id="msg-plantilla-guardar">Guardar plantilla</button>
+            </div>
+            <div class="msg-ayuda-pop msg-composer-pop" id="msg-programar-pop" hidden>
               <div class="msg-composer-pop-titulo">Programar mensaje</div>
               <div class="msg-rec-pop-chips">
                 <button type="button" data-prog-min="60">En 1 hora</button>
                 <button type="button" data-prog-manana>Mañana 9:00</button>
                 <button type="button" data-prog-min="4320">En 3 días</button>
               </div>
-              <input type="datetime-local" class="input" id="msg-programar-cuando" aria-label="Fecha y hora del envío">
+              <div id="msg-programar-cuando-host"></div>
               <button type="button" class="btn btn-sm btn-primary" id="msg-programar-ok">Programar</button>
               <div id="msg-programados-lista"></div>
+            </div>
+            <div class="msg-ayuda-pop msg-composer-pop" id="msg-encuesta-pop" hidden>
               <div class="msg-composer-pop-titulo">Encuesta del canal</div>
               <input type="text" class="input" id="msg-encuesta-pregunta" placeholder="Pregunta…" maxlength="200" aria-label="Pregunta de la encuesta">
               <input type="text" class="input" data-encuesta-opcion placeholder="Opción 1" maxlength="80" aria-label="Opción 1">
               <input type="text" class="input" data-encuesta-opcion placeholder="Opción 2" maxlength="80" aria-label="Opción 2">
               <input type="text" class="input" data-encuesta-opcion placeholder="Opción 3 (opcional)" maxlength="80" aria-label="Opción 3">
               <button type="button" class="btn btn-sm btn-primary" id="msg-encuesta-crear">Crear encuesta</button>
-              <div class="msg-composer-pop-titulo">Fondo del chat</div>
-              <div class="msg-fondos">
-                <button type="button" data-fondo="ninguno"><span class="msg-fondo-muestra fondo-ninguno"></span>Ninguno</button>
-                <button type="button" data-fondo="trama"><span class="msg-fondo-muestra fondo-trama"></span>Trama</button>
-                <button type="button" data-fondo="rayas"><span class="msg-fondo-muestra fondo-rayas"></span>Rayas</button>
-                <button type="button" data-fondo="cuadros"><span class="msg-fondo-muestra fondo-cuadros"></span>Cuadros</button>
-              </div>
             </div>
             <div class="msg-ayuda-pop" id="msg-ayuda-pop" hidden>
               <button type="button" data-ayuda-cmd="/canal "><strong>/canal</strong><span>Crear un canal nuevo</span></button>
@@ -2047,27 +2565,39 @@ export async function renderMensajesView() {
               <button type="button" data-ayuda-cmd="/ayuda"><strong>/ayuda</strong><span>Mostrar estos comandos</span></button>
             </div>
             <span class="msg-composer-btns">
-              <button type="button" class="btn btn-icon msg-opciones-btn" id="msg-opciones-btn" title="Opciones del mensaje" aria-label="Opciones del mensaje">${ICONS.plus}</button>
+              ${renderActionBtn({ icon: 'emoji', title: 'Emojis', attrs: { id: 'msg-emojis-btn' } })}
+              ${renderActionBtn({ icon: 'attach', title: 'Adjuntar archivo', attrs: { id: 'msg-adjuntar' } })}
+              ${renderActionBtn({ icon: 'zap', title: 'Respuestas rápidas', attrs: { id: 'msg-plantillas-btn' } })}
+              ${renderActionBtn({ icon: 'poll', title: 'Crear encuesta en el canal', attrs: { id: 'msg-encuesta-btn' } })}
             </span>
             <input type="file" id="msg-archivo" accept="image/png,image/jpeg,image/webp,application/pdf,.txt,.zip,audio/*,video/*,.webm,.ogg,.mp3,.wav,.m4a,.mp4,.mov" hidden>
-            <textarea id="msg-input" rows="2" title="Enter envía el mensaje · Ctrl+Enter o Shift+Enter para una línea nueva" placeholder="Escribí un mensaje… /ayuda muestra los comandos"></textarea>
-            <button type="button" class="btn btn-primary" id="msg-enviar">Enviar</button>
+            <textarea id="msg-input" rows="1" title="Enter envía el mensaje · Ctrl+Enter o Shift+Enter para una línea nueva" placeholder="Escribí un mensaje… /ayuda muestra los comandos"></textarea>
+            ${renderActionBtn({ icon: 'clock', title: 'Programar mensaje', attrs: { id: 'msg-programar-btn' } })}
+            <button type="button" class="btn btn-primary msg-enviar-icono" id="msg-enviar-icono" title="Enviar mensaje" aria-label="Enviar mensaje" hidden>${ICONS.send}</button>
+            ${renderActionBtn({ icon: 'mic', title: 'Grabar mensaje de voz', attrs: { id: 'msg-grabar' } })}
           </div>
           </div>
           <div class="msg-vista-panel" id="msg-vista-bandeja" hidden>
             <h3>Bandeja de entradas</h3>
-            <p class="muted">Menciones, mensajes directos, llamadas y recordatorios sin leer.</p>
-            <p><button type="button" class="btn btn-sm" id="msg-bandeja-todas">Marcar todas como leídas</button></p>
+            <p class="msg-vista-desc">Menciones, mensajes directos, llamadas y recordatorios sin leer.</p>
+            <p class="msg-vista-acciones"><button type="button" class="btn btn-sm" id="msg-bandeja-todas">Marcar todas como leídas</button> <button type="button" class="btn btn-sm btn-danger" id="msg-bandeja-vaciar">Vaciar leídas</button></p>
+            <div class="msg-bandeja-filtros" role="group" aria-label="Filtrar bandeja">
+              <button type="button" class="msg-bandeja-filtro activa" data-bandeja-filtro="todas">Todas</button>
+              <button type="button" class="msg-bandeja-filtro" data-bandeja-filtro="menciones">Menciones</button>
+              <button type="button" class="msg-bandeja-filtro" data-bandeja-filtro="llamadas">Llamadas</button>
+              <button type="button" class="msg-bandeja-filtro" data-bandeja-filtro="recordatorios">Recordatorios</button>
+              <button type="button" class="btn btn-sm msg-bandeja-filtro" data-bandeja-filtro="directos">Directos</button>
+            </div>
             <div id="msg-bandeja-lista"></div>
           </div>
           <div class="msg-vista-panel" id="msg-vista-papelera" hidden>
             <h3>Papelera</h3>
-            <p class="muted">Tus mensajes eliminados. Podés restaurarlos o ir a la conversación donde estaban.</p>
+            <p class="msg-vista-desc">Tus mensajes eliminados. Podés restaurarlos o ir a la conversación donde estaban.</p>
             <div id="msg-papelera-lista"><p class="muted">Cargando…</p></div>
           </div>
           <div class="msg-vista-panel" id="msg-vista-programados" hidden>
             <h3>Programados</h3>
-            <p class="muted">Tus mensajes con envío programado. Se envían solos a la hora elegida; cancelá cualquiera antes de ese momento.</p>
+            <p class="msg-vista-desc">Tus mensajes con envío programado. Se envían solos a la hora elegida; cancelá cualquiera antes de ese momento.</p>
             <div id="msg-programados-lista-tab"><p class="muted">Cargando…</p></div>
           </div>
           <div class="msg-vista-panel" id="msg-vista-preferencias" hidden>
@@ -2087,11 +2617,40 @@ export async function renderMensajesView() {
               <label class="checkbox-field"><input type="checkbox" id="msg-pref-escritorio"><span>Avisos de escritorio y sonido</span></label>
               <p class="muted text-sm">Suena y muestra una notificación del navegador cuando llega un mensaje y no estás viendo esa conversación.</p>
               <label class="checkbox-field"><input type="checkbox" id="msg-pref-hora"><span>Mostrar hora y vistos en cada mensaje</span></label>
+              <div class="msg-fondo-seccion">
+                <h4>Fondo del chat</h4>
+                <p class="muted text-sm">Un motivo, un color propio o una imagen subida. La trama viene por defecto y se recuerda en este equipo. Subir una imagen la aplica al instante, sin pasar por el botón Imagen.</p>
+                <div class="msg-fondos">
+                  <button type="button" data-fondo="ninguno"><span class="msg-fondo-muestra fondo-ninguno"></span>Ninguno</button>
+                  <button type="button" data-fondo="trama"><span class="msg-fondo-muestra fondo-trama"></span>Trama</button>
+                  <button type="button" data-fondo="rayas"><span class="msg-fondo-muestra fondo-rayas"></span>Rayas</button>
+                  <button type="button" data-fondo="cuadros"><span class="msg-fondo-muestra fondo-cuadros"></span>Cuadros</button>
+                <button type="button" data-fondo="lunares"><span class="msg-fondo-muestra fondo-lunares"></span>Lunares</button>
+                <button type="button" data-fondo="olas"><span class="msg-fondo-muestra fondo-olas"></span>Olas</button>
+                <button type="button" data-fondo="rombos"><span class="msg-fondo-muestra fondo-rombos"></span>Rombos</button>
+                  <button type="button" data-fondo="color"><span class="msg-fondo-muestra fondo-color-muestra"></span>Color</button>
+                  <button type="button" data-fondo="imagen"><span class="msg-fondo-muestra fondo-imagen-muestra"></span>Imagen</button>
+                </div>
+                <div class="msg-fondo-paleta paleta-claro">
+                  <span class="msg-fondo-paleta-titulo">Para modo claro</span>
+                  <div class="msg-fondo-muestras">
+                    ${Array.from({ length: 16 }, (_, i) => `claro-${String(i + 1).padStart(2, '0')}`).map((idColor) => `<button type="button" class="msg-fondo-muestra fondo-${idColor}" data-fondo-color-id="${idColor}" title="Color ${idColor}" aria-label="Color de fondo ${idColor}"></button>`).join('')}
+                  </div>
+                </div>
+                <div class="msg-fondo-paleta paleta-oscuro">
+                  <span class="msg-fondo-paleta-titulo">Para modo oscuro</span>
+                  <div class="msg-fondo-muestras">
+                    ${Array.from({ length: 16 }, (_, i) => `oscuro-${String(i + 1).padStart(2, '0')}`).map((idColor) => `<button type="button" class="msg-fondo-muestra fondo-${idColor}" data-fondo-color-id="${idColor}" title="Color ${idColor}" aria-label="Color de fondo ${idColor}"></button>`).join('')}
+                  </div>
+                </div>
+                <button type="button" class="btn btn-sm" id="msg-fondo-subir">Subir imagen de fondo</button>
+                <input type="file" id="msg-fondo-archivo" accept="image/png,image/jpeg,image/webp,image/gif" hidden>
+              </div>
               <div class="msg-topicos-seccion">
                 <h4>Tópicos del sistema</h4>
-                <p class="muted text-sm">Suscribite a eventos del sistema y el bot te avisa por mensaje directo o en el canal que elijas.</p>
-                <div id="msg-topicos-lista"><p class="muted text-sm">Cargando tópicos…</p></div>
-                <p class="muted text-sm" id="msg-topicos-admin" hidden>Configuración avanzada: <a href="/configuracion/slack" data-link>Slack</a> · <a href="/sistema/integraciones" data-link>Webhooks y API</a> · <a href="/configuracion/correo" data-link>Correo y plantillas</a></p>
+                <p class="muted text-sm">Estos son los eventos del sistema que seguís: el bot te avisa por mensaje directo o en el canal elegido. Buscá un tópico nuevo para sumarlo.</p>
+                <button type="button" class="btn btn-sm btn-primary" id="msg-topicos-nuevo">Buscar tópicos para suscribirme</button>
+                <div id="msg-topicos-lista"><p class="muted text-sm">Cargando suscripciones…</p></div>
               </div>
               <p><button type="button" class="btn btn-primary" id="msg-pref-guardar">Guardar preferencias</button></p>
             </form>
@@ -2127,9 +2686,17 @@ export async function renderMensajesView() {
       const popAyuda = root.querySelector('#msg-ayuda-pop');
       if (popAyuda) popAyuda.hidden = true;
     }
-    if (!e.target.closest('#msg-opciones-pop') && !e.target.closest('#msg-opciones-btn')) {
-      const popOp = root.querySelector('#msg-opciones-pop');
-      if (popOp) popOp.hidden = true;
+    if (!e.target.closest('#msg-plantillas-pop') && !e.target.closest('#msg-plantillas-btn')) {
+      const popPl = root.querySelector('#msg-plantillas-pop');
+      if (popPl) popPl.hidden = true;
+    }
+    if (!e.target.closest('#msg-programar-pop') && !e.target.closest('#msg-programar-btn')) {
+      const popPr = root.querySelector('#msg-programar-pop');
+      if (popPr) popPr.hidden = true;
+    }
+    if (!e.target.closest('#msg-encuesta-pop') && !e.target.closest('#msg-encuesta-btn')) {
+      const popEn = root.querySelector('#msg-encuesta-pop');
+      if (popEn) popEn.hidden = true;
     }
   });
   root.addEventListener('keydown', (e) => {
@@ -2145,11 +2712,12 @@ export async function renderMensajesView() {
     root.querySelectorAll('.msg-menu').forEach((m) => { m.hidden = true; });
     root.querySelectorAll('.msg-picker-emojis.is-open').forEach((p) => { p.classList.remove('is-open'); p.hidden = true; });
     root.querySelectorAll('[data-recordatorio-pop]').forEach((p) => { p.hidden = true; });
-    root.querySelectorAll('#msg-opciones-pop, #msg-ayuda-pop').forEach((p) => { p.hidden = true; });
+    root.querySelectorAll('#msg-plantillas-pop, #msg-programar-pop, #msg-encuesta-pop, #msg-ayuda-pop').forEach((p) => { p.hidden = true; });
   });
   root.querySelector('#msg-nuevo-canal')?.addEventListener('click', () => nuevoCanal(''));
-  root.querySelector('#msg-enviar')?.addEventListener('click', enviar);
+  root.querySelector('#msg-enviar-icono')?.addEventListener('click', enviar);
   root.querySelector('#msg-mi-info-btn')?.addEventListener('click', mostrarMiInfo);
+  root.querySelector('#msg-topicos-nuevo')?.addEventListener('click', abrirBuscarTopicos);
   root.querySelectorAll('[data-ayuda-cmd]').forEach((btnAyuda) => {
     btnAyuda.addEventListener('click', () => {
       const popAyuda = root.querySelector('#msg-ayuda-pop');
@@ -2171,23 +2739,64 @@ export async function renderMensajesView() {
     mostrarVista('papelera');
     await cargarPapelera();
   });
-  root.querySelector('#msg-opciones-btn')?.addEventListener('click', async () => {
-    const pop = root.querySelector('#msg-opciones-pop');
+  root.querySelector('#msg-plantillas-btn')?.addEventListener('click', () => {
+    const pop = root.querySelector('#msg-plantillas-pop');
+    if (pop) { pop.hidden = !pop.hidden; pintarPlantillas(); }
+  });
+  const pickerCuando = mountDateTimePicker(root.querySelector('#msg-programar-cuando-host'), { id: 'msg-programar-cuando', name: 'msg-programar-cuando' });
+  root.querySelector('#msg-programar-btn')?.addEventListener('click', async () => {
+    const pop = root.querySelector('#msg-programar-pop');
     if (!pop) return;
     pop.hidden = !pop.hidden;
     if (!pop.hidden) {
-      pintarPlantillas();
-      aplicarFondoChat();
-      const cuandoEl = root.querySelector('#msg-programar-cuando');
-      if (cuandoEl && !cuandoEl.value) cuandoEl.value = valorInputFecha(new Date(Date.now() + 3600000));
+      if (pickerCuando && !pickerCuando.getValue()) pickerCuando.setValue(wallDesdeFecha(new Date(Date.now() + 3600000)));
       await cargarProgramados();
     }
   });
+  root.querySelector('#msg-encuesta-btn')?.addEventListener('click', () => {
+    if (seleccion?.tipo !== 'canal') { toast('Las encuestas están disponibles dentro de los canales.', true); return; }
+    const pop = root.querySelector('#msg-encuesta-pop');
+    if (pop) pop.hidden = !pop.hidden;
+  });
   root.querySelectorAll('[data-fondo]').forEach((btnFondo) => {
     btnFondo.addEventListener('click', () => {
+      if (btnFondo.dataset.fondo === 'imagen') {
+        let hayImagenSubida = '';
+        try { hayImagenSubida = localStorage.getItem(`vagnora_fondo_imagen_${yo.id || 'anon'}`) || ''; } catch { /* sin almacenamiento */ }
+        if (!hayImagenSubida) {
+          toast('Subí una imagen con el botón de abajo para usar ese fondo.', true);
+          return;
+        }
+      }
       try { localStorage.setItem(`vagnora_fondo_chat_${yo.id || 'anon'}`, btnFondo.dataset.fondo); } catch { /* sin almacenamiento */ }
       aplicarFondoChat(btnFondo.dataset.fondo);
     });
+  });
+  root.querySelectorAll('[data-fondo-color-id]').forEach((btnColor) => {
+    btnColor.addEventListener('click', () => {
+      try {
+        localStorage.setItem(`vagnora_fondo_color_${yo.id || 'anon'}`, btnColor.dataset.fondoColorId);
+        localStorage.setItem(`vagnora_fondo_chat_${yo.id || 'anon'}`, 'color');
+      } catch { /* sin almacenamiento */ }
+      aplicarFondoChat('color');
+    });
+  });
+  root.querySelector('#msg-fondo-subir')?.addEventListener('click', () => root.querySelector('#msg-fondo-archivo')?.click());
+  observadorTema = new MutationObserver(() => aplicarFondoChat());
+  observadorTema.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
+  root.querySelector('#msg-fondo-archivo')?.addEventListener('change', async (e) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    const dataUrl = await leerArchivoDataUrl(file).catch(() => null);
+    if (!dataUrl) { toast('No se pudo leer la imagen.', true); return; }
+    try {
+      const res = await api('/api/uploads/imagen', { method: 'POST', body: { dataUrl } });
+      localStorage.setItem(`vagnora_fondo_imagen_${yo.id || 'anon'}`, res.url);
+      localStorage.setItem(`vagnora_fondo_chat_${yo.id || 'anon'}`, 'imagen');
+      aplicarFondoChat('imagen');
+      toast('Fondo actualizado');
+    } catch (err) { toast(err.message, true); }
   });
   root.querySelector('#msg-plantilla-guardar')?.addEventListener('click', () => {
     const texto = root.querySelector('#msg-plantilla-texto')?.value.trim() || '';
@@ -2205,17 +2814,15 @@ export async function renderMensajesView() {
   });
   root.querySelectorAll('[data-prog-min]').forEach((chip) => {
     chip.addEventListener('click', () => {
-      const el = root.querySelector('#msg-programar-cuando');
-      if (el) el.value = valorInputFecha(new Date(Date.now() + Number(chip.dataset.progMin) * 60000));
+      pickerCuando?.setValue(wallDesdeFecha(new Date(Date.now() + Number(chip.dataset.progMin) * 60000)));
     });
   });
   root.querySelector('[data-prog-manana]')?.addEventListener('click', () => {
-    const el = root.querySelector('#msg-programar-cuando');
-    if (!el) return;
-    const manana = new Date();
-    manana.setDate(manana.getDate() + 1);
-    manana.setHours(9, 0, 0, 0);
-    el.value = valorInputFecha(manana);
+    if (!pickerCuando) return;
+    const hoyP = partesEnZona(new Date());
+    const mananaUtc = new Date(Date.UTC(hoyP.anio, hoyP.mes - 1, hoyP.dia) + 86400000);
+    const pad = (n) => String(n).padStart(2, '0');
+    pickerCuando.setValue(`${mananaUtc.getUTCFullYear()}-${pad(mananaUtc.getUTCMonth() + 1)}-${pad(mananaUtc.getUTCDate())}T09:00`);
   });
   root.querySelector('#msg-programar-ok')?.addEventListener('click', programarDesdeComposer);
   root.querySelector('#msg-encuesta-crear')?.addEventListener('click', async () => {
@@ -2225,7 +2832,7 @@ export async function renderMensajesView() {
     try {
       await api(`/api/mensajes/canales/${seleccion.id}/encuesta`, { method: 'POST', body: { pregunta, opciones } });
     } catch (err) { toast(err.message, true); return; }
-    const pop = root.querySelector('#msg-opciones-pop');
+    const pop = root.querySelector('#msg-encuesta-pop');
     if (pop) pop.hidden = true;
     const preg = root.querySelector('#msg-encuesta-pregunta');
     if (preg) preg.value = '';
@@ -2336,6 +2943,7 @@ export async function renderMensajesView() {
     { cmd: '/canal', desc: 'Crea un canal nuevo con ese nombre' },
     { cmd: '/buscar', desc: 'Filtra el hilo actual por ese texto' },
     { cmd: '/ir', desc: 'Salta a un canal o a una conversación' },
+    { cmd: '/tarea', desc: 'Crea una tarea: /tarea título @persona' },
   ];
   let comandosVisibles = [];
   const pintarComandos = () => {
@@ -2401,6 +3009,8 @@ export async function renderMensajesView() {
     el.style.height = `${Math.min(el.scrollHeight, 160)}px`;
   };
   inp?.addEventListener('input', autogrowComposer);
+  inp?.addEventListener('input', actualizarComposerDerecha);
+  actualizarComposerDerecha();
   inp?.addEventListener('input', actualizarPreviewLinkComposer);
   inp?.addEventListener('input', pintarSugerenciasMencion);
   inp?.addEventListener('input', () => {
@@ -2419,9 +3029,19 @@ export async function renderMensajesView() {
 
   root.querySelector('#msg-emojis-btn')?.addEventListener('click', () => {
     root.querySelector('#msg-emojis')?.classList.toggle('is-open');
-    const popOp = root.querySelector('#msg-opciones-pop');
-    if (popOp) popOp.hidden = true;
     inputEl()?.focus();
+  });
+  root.querySelectorAll('[data-tab-emojis]').forEach((btnTab) => {
+    btnTab.addEventListener('click', () => {
+      const cual = btnTab.dataset.tabEmojis;
+      root.querySelectorAll('[data-tab-emojis]').forEach((b) => {
+        const activa = b === btnTab;
+        b.classList.toggle('activa', activa);
+        b.setAttribute('aria-selected', String(activa));
+      });
+      root.querySelector('#msg-tab-emojis')?.toggleAttribute('hidden', cual !== 'emojis');
+      root.querySelector('#msg-tab-stickers')?.toggleAttribute('hidden', cual !== 'stickers');
+    });
   });
   root.querySelectorAll('[data-emoji]').forEach((btn) => {
     btn.addEventListener('click', () => {
@@ -2492,6 +3112,21 @@ export async function renderMensajesView() {
   root.querySelector('#msg-ir-bandeja')?.addEventListener('click', async () => {
     mostrarVista('bandeja');
     await cargarBandeja();
+  });
+  root.querySelector('#msg-bandeja-vaciar')?.addEventListener('click', async () => {
+    if (!(await showConfirmModal('¿Vaciar las notificaciones ya leídas de la Bandeja? Las no leídas quedan. Esta acción no se puede deshacer.').catch(() => false))) return;
+    const res = await api('/api/mensajes/bandeja/vaciar-leidas', { method: 'POST', body: {} }).catch((err) => { toast(err.message, true); return null; });
+    if (!res) return;
+    toast(res.eliminadas ? `${res.eliminadas} notificación(es) eliminada(s)` : 'No había notificaciones leídas para vaciar');
+    await cargarBandeja();
+    await refrescarSidebar();
+  });
+  root.querySelectorAll('[data-bandeja-filtro]').forEach((btnFiltro) => {
+    btnFiltro.addEventListener('click', () => {
+      filtroBandeja = btnFiltro.dataset.bandejaFiltro;
+      root.querySelectorAll('[data-bandeja-filtro]').forEach((b) => b.classList.toggle('activa', b === btnFiltro));
+      pintarBandeja();
+    });
   });
   root.querySelector('#msg-bandeja-todas')?.addEventListener('click', async () => {
     await api('/api/mensajes/bandeja/leidas', { method: 'POST', body: {} }).catch(() => null);
@@ -2770,7 +3405,7 @@ export async function renderMensajesView() {
       try { datos = JSON.parse(ev.data); } catch { return; }
       if (!datos || datos.tipo === 'conectado') { if (datos?.tipo === 'conectado') sseVivo = true; return; }
       if (datos.tipo === 'llamada') {
-        await manejarSenalLlamada(datos.senal, datos.remitente_usuario_id);
+        await manejarSenalLlamada(datos.senal, datos.remitente_usuario_id, datos);
         return;
       }
       if (datos.tipo === 'escribiendo') {
@@ -2846,6 +3481,10 @@ export async function renderMensajesView() {
     const esUsuarioExplicito = segmentos[1] === 'usuario';
     const valor = decodeURIComponent(esCanalExplicito || esUsuarioExplicito ? (segmentos[2] || '') : segmentos[1]);
     if (!valor) return false;
+    if (!esCanalExplicito && !esUsuarioExplicito && ['preferencias', 'bandeja', 'papelera', 'programados'].includes(valor.toLowerCase())) {
+      mostrarVista(valor.toLowerCase());
+      return true;
+    }
     if (!esCanalExplicito && valor.toLowerCase() === 'me' && conversaciones.yo) { await abrirDM(conversaciones.yo.id); return true; }
     if (!esCanalExplicito && valor.toLowerCase() === 'bot' && conversaciones.bot) { await abrirDM(conversaciones.bot.id); return true; }
     if (esCanalExplicito || (!esUsuarioExplicito && /^\d+$/.test(valor) && conversaciones.canales.some((c) => Number(c.id) === Number(valor)))) {
@@ -2866,13 +3505,15 @@ export async function renderMensajesView() {
     toast(`No se encontró la conversación «${valor}».`, true);
     return false;
   };
-  const abiertaPorRuta = await abrirDesdeRuta().catch(() => false);
+  const vistaInicial = new URLSearchParams(window.location.search).get('vista');
+  const vistaDeEntrada = ['preferencias', 'bandeja', 'papelera', 'programados'].includes(vistaInicial) ? vistaInicial : null;
+  const abiertaPorRuta = vistaDeEntrada ? true : await abrirDesdeRuta().catch(() => false);
   if (!abiertaPorRuta) {
     if (conversaciones.canales.length) await abrirCanal(conversaciones.canales[0].id);
     else if (conversaciones.directos.length) await abrirDM(conversaciones.directos[0].usuario_id);
     else pintarVacio('Elegí un usuario de la izquierda para empezar una conversación, o creá un canal nuevo.');
   }
-  if (new URLSearchParams(window.location.search).get('vista') === 'preferencias') mostrarVista('preferencias');
+  if (vistaDeEntrada) mostrarVista(vistaDeEntrada);
 
   let ciclosPolling = 0;
   temporizador = setInterval(async () => {
@@ -2888,6 +3529,7 @@ export async function renderMensajesView() {
     if (cercaDelFondo) await cargarHiloActual();
   }, 12000);
   registerRouteUnmount(() => {
+    observadorTema?.disconnect();
     cancelarGrabacionVoz();
     if (temporizador) clearInterval(temporizador);
     try { fuenteEventos?.close(); } catch { /* ya cerrada */ }
