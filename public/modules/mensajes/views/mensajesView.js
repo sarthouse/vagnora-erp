@@ -422,7 +422,7 @@ export async function renderMensajesView() {
           ${avatarHtml({ id: msg?.remitente_usuario_id || n.usuario_id, nombre: msg?.remitente_nombre || tituloCtx })}
           <span class="msg-item-texts">
             <span class="msg-item-name">${esc(tituloCtx)}${n.leida_en ? '' : ' <span class="msg-unread">Nuevo</span>'}</span>
-            <span class="msg-item-preview">${esc(msg?.cuerpo || msg?.asunto || 'Adjunto')} · ${esc(haceCuanto(n.creado_en))}</span>
+            <span class="msg-item-preview">${esc(sinFormato(msg?.cuerpo || msg?.asunto || 'Adjunto'))} · ${esc(haceCuanto(n.creado_en))}</span>
           </span>
         </button>`;
     }).join('') : '<p class="muted">Tu bandeja está al día. Nada sin leer.</p>';
