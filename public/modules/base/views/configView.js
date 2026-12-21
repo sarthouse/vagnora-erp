@@ -87,6 +87,10 @@ export async function renderConfigView() {
     pos_tope_consumidor_final: Number(empresa.pos_tope_consumidor_final ?? 0),
     pos_descuento_max_pct: Number(empresa.pos_descuento_max_pct ?? -1),
     formato_decimales_monto: Number(empresa.formato_decimales_monto ?? 2),
+    formato_fecha: empresa.formato_fecha === 'dd/mm/aa' ? 'dd/mm/aa' : 'dd/mm/aaaa',
+    hora_24: Number(empresa.hora_24 ?? 1) !== 0 ? 1 : 0,
+    zona_horaria: empresa.zona_horaria || 'America/Argentina/Buenos_Aires',
+    adjunto_max_mb: Number(empresa.adjunto_max_mb ?? 10) || 10,
     formato_decimales_cantidad: Number(empresa.formato_decimales_cantidad ?? 3),
     formato_decimales_porcentaje: Number(empresa.formato_decimales_porcentaje ?? 1),
     ...decPorDominioInit,
@@ -374,6 +378,10 @@ export async function renderConfigView() {
                     {
                       title: 'Formatos numéricos',
                       fields: [
+                        { name: 'formato_fecha', label: 'Formato de fecha', type: 'select', options: [{ value: 'dd/mm/aaaa', label: 'dd/mm/aaaa (20/12/2026)' }, { value: 'dd/mm/aa', label: 'dd/mm/aa (20/12/26)' }], help: 'Cómo se muestran las fechas en todo el sistema: pantallas, listados e información de cada registro. Con dd/mm/aa, el año va con dos dígitos.' },
+                        { name: 'adjunto_max_mb', label: 'Tamaño máximo de adjuntos (MB)', type: 'number', min: 1, max: 100, step: 1, help: 'Tope en MB para archivos adjuntos en todo el sistema: Conversaciones, registros, Mis archivos y editores. Entre 1 y 100 MB.' },
+                        { name: 'hora_24', label: 'Formato de hora', type: 'select', options: [{ value: '1', label: '24 horas' }, { value: '0', label: '12 horas, con a. m. y p. m.' }], help: 'Cómo se muestran las horas en los selectores de fecha y hora de todo el sistema. Por defecto, 24 horas.' },
+                        { name: 'zona_horaria', label: 'Zona horaria', type: 'select', options: [{ value: 'America/Argentina/Buenos_Aires', label: 'Buenos Aires' }, { value: 'America/Argentina/Cordoba', label: 'Córdoba' }, { value: 'America/Santiago', label: 'Santiago de Chile' }, { value: 'America/Montevideo', label: 'Montevideo' }, { value: 'America/Asuncion', label: 'Asunción' }, { value: 'America/Lima', label: 'Lima' }, { value: 'America/Bogota', label: 'Bogotá' }, { value: 'America/Mexico_City', label: 'Ciudad de México' }, { value: 'America/New_York', label: 'Nueva York' }, { value: 'Europe/Madrid', label: 'Madrid' }, { value: 'UTC', label: 'UTC' }], help: 'Zona horaria con la que se interpretan y muestran las fechas y horas elegidas en los selectores. Por defecto, Buenos Aires.' },
                         { name: 'formato_decimales_monto', label: 'Decimales en montos', type: 'number', min: 0, max: 4, step: 1, help: 'Cantidad de decimales para mostrar montos en todo el sistema. Con 2, un monto se ve como $ 1.234,56.' },
                         { name: 'formato_decimales_cantidad', label: 'Decimales en cantidades', type: 'number', min: 0, max: 4, step: 1, help: 'Cantidad de decimales para mostrar cantidades en todo el sistema, como kilos, metros o unidades.' },
                         { name: 'formato_decimales_porcentaje', label: 'Decimales en porcentajes', type: 'number', min: 0, max: 2, step: 1, help: 'Cantidad de decimales para mostrar porcentajes en todo el sistema. El máximo es 2.' },

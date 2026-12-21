@@ -1,5 +1,6 @@
 import { esc } from '../format.js';
 import { mountCombobox, mountMultiSelect } from '../autocomplete.js';
+import { mountDateTimePicker } from '../datetimePicker.js';
 
 /**
  * Motor declarativo de campos de formulario
@@ -34,6 +35,15 @@ export function mountFormFields(container, fields, state, { onChange } = {}) {
         <label ${cls} data-field-wrap="${esc(f.name)}" ${hideAttr}>
           <span>${esc(f.label)}${f.required ? ' *' : ''}${helpIcon}</span>
           <div class="ve-multiselect-wrap" data-field="${esc(f.name)}"></div>
+          ${helpHtml}
+        </label>
+      `;
+    }
+    if (f.type === 'datetime-local' || f.type === 'datetime') {
+      return `
+        <label ${cls} data-field-wrap="${esc(f.name)}" ${hideAttr}>
+          <span>${esc(f.label)}${f.required ? ' *' : ''}${helpIcon}</span>
+          <div class="dtp-host" data-field="${esc(f.name)}"></div>
           ${helpHtml}
         </label>
       `;
@@ -102,7 +112,18 @@ export function mountFormFields(container, fields, state, { onChange } = {}) {
   };
 
   for (const f of fields) {
-    if (f.type === 'combobox') {
+    if (f.type === 'datetime-local' || f.type === 'datetime') {
+      const el = container.querySelector(`.dtp-host[data-field="${f.name}"]`);
+      mountDateTimePicker(el, {
+        name: f.name,
+        dataField: f.name,
+        value: String(state[f.name] ?? ''),
+        required: !!f.required,
+        disabled: !!f.disabled,
+        readonly: !!f.readonly,
+        onChange: (wall) => { state[f.name] = wall; notifyChange(f.name, wall); },
+      });
+    } else if (f.type === 'combobox') {
       const el = container.querySelector(`.ve-combo[data-field="${f.name}"]`);
       mountCombobox(el, {
         name: f.name,

@@ -6,6 +6,64 @@ import { parseMontoAr } from './ssotConstants.js';
 export { JURISDICCIONES_AR, PROVINCIAS_AR, getJurisdiccionByProvincia };
 
 const DECIMALES = { monto: 2, cantidad: 3, porcentaje: 1 };
+let FORMATO_FECHA = 'dd/mm/aaaa';
+let ADJUNTO_MAX_MB = 10;
+export function getAdjuntoMaxMb() { return ADJUNTO_MAX_MB; }
+export function getAdjuntoMaxBytes() { return ADJUNTO_MAX_MB * 1024 * 1024; }
+export function getFormatoFecha() { return FORMATO_FECHA; }
+export function setFormatoFecha(valor) {
+  FORMATO_FECHA = valor === 'dd/mm/aa' ? 'dd/mm/aa' : 'dd/mm/aaaa';
+}
+function anioSegunFormato(anio) {
+  return FORMATO_FECHA === 'dd/mm/aa' ? String(anio).slice(-2) : String(anio);
+}
+let HORA_24 = true;
+let ZONA_HORARIA = 'America/Argentina/Buenos_Aires';
+export function getHora24() { return HORA_24; }
+export function getZonaHoraria() { return ZONA_HORARIA; }
+export function setZonaHoraria(valor) {
+  const z = String(valor || '');
+  try { new Intl.DateTimeFormat('es-AR', { timeZone: z }); ZONA_HORARIA = z; } catch { ZONA_HORARIA = 'America/Argentina/Buenos_Aires'; }
+}
+const pad2 = (n) => String(n).padStart(2, '0');
+export function partesEnZona(fecha = new Date()) {
+  const partes = new Intl.DateTimeFormat('en-CA', { timeZone: ZONA_HORARIA, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23' }).formatToParts(fecha);
+  const m = Object.fromEntries(partes.map((x) => [x.type, x.value]));
+  return { anio: Number(m.year), mes: Number(m.month), dia: Number(m.day), hora: Number(m.hour) % 24, minuto: Number(m.minute), segundo: Number(m.second) };
+}
+export function wallDesdeFecha(fecha = new Date()) {
+  const p = partesEnZona(fecha);
+  return `${p.anio}-${pad2(p.mes)}-${pad2(p.dia)}T${pad2(p.hora)}:${pad2(p.minuto)}`;
+}
+export function ahoraWallEnZona() { return wallDesdeFecha(new Date()); }
+export function parseWall(wall) {
+  const m = String(wall || '').match(/^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})/);
+  if (!m) return null;
+  return { anio: Number(m[1]), mes: Number(m[2]), dia: Number(m[3]), hora: Number(m[4]), minuto: Number(m[5]) };
+}
+export function armWall(p) {
+  if (!p) return '';
+  return `${p.anio}-${pad2(p.mes)}-${pad2(p.dia)}T${pad2(p.hora)}:${pad2(p.minuto)}`;
+}
+export function wallEnZonaADate(wall) {
+  const p = parseWall(wall);
+  if (!p) return null;
+  const utcGuess = Date.UTC(p.anio, p.mes - 1, p.dia, p.hora, p.minuto);
+  const z = partesEnZona(new Date(utcGuess));
+  const diff = Date.UTC(z.anio, z.mes - 1, z.dia, z.hora, z.minuto, z.segundo) - utcGuess;
+  const instante = new Date(utcGuess - diff);
+  const z2 = partesEnZona(instante);
+  const diff2 = Date.UTC(z2.anio, z2.mes - 1, z2.dia, z2.hora, z2.minuto, z2.segundo) - Date.UTC(p.anio, p.mes - 1, p.dia, p.hora, p.minuto);
+  return diff2 === 0 ? instante : new Date(utcGuess - diff - diff2);
+}
+export function textoPicker(wall) {
+  const p = parseWall(wall);
+  if (!p) return '';
+  const fecha = `${pad2(p.dia)}/${pad2(p.mes)}/${anioSegunFormato(p.anio)}`;
+  if (HORA_24) return `${fecha}, ${pad2(p.hora)}:${pad2(p.minuto)}`;
+  const h12 = p.hora % 12 || 12;
+  return `${fecha}, ${pad2(h12)}:${pad2(p.minuto)} ${p.hora < 12 ? 'a. m.' : 'p. m.'}`;
+}
 const DECIMALES_DOMINIO = {};
 
 export function resolverDecimales(dominio = null) {
@@ -18,6 +76,13 @@ export function resolverDecimales(dominio = null) {
 }
 
 export function setDecimalesConfig(cfg = {}) {
+  if (cfg.formato_fecha) setFormatoFecha(cfg.formato_fecha);
+  if (cfg.hora_24 !== undefined) HORA_24 = cfg.hora_24 === true || Number(cfg.hora_24) !== 0;
+  if (cfg.zona_horaria) setZonaHoraria(cfg.zona_horaria);
+  if (cfg.adjunto_max_mb !== undefined) {
+    const mbAdj = Math.floor(Number(cfg.adjunto_max_mb));
+    if (Number.isFinite(mbAdj) && mbAdj >= 1 && mbAdj <= 100) ADJUNTO_MAX_MB = mbAdj;
+  }
   const clamp = (v, def, max) => {
     const n = Math.floor(Number(v));
     return Number.isFinite(n) && n >= 0 ? Math.min(max, n) : def;
@@ -217,20 +282,34 @@ export function columnaModificacion({ label = 'Última modificación' } = {}) {
 }
 
 export function fmtDateAr(val) {
+  if (val instanceof Date) {
+    if (Number.isNaN(val.getTime())) return String(val);
+    const pad = (n) => String(n).padStart(2, '0');
+    return `${pad(val.getDate())}/${pad(val.getMonth() + 1)}/${anioSegunFormato(val.getFullYear())}`;
+  }
   const s = String(val || '').trim();
   if (!s) return '';
   const m = s.match(/^(\d{4})-(\d{2})-(\d{2})/);
-  if (m) return `${m[3]}/${m[2]}/${m[1]}`;
+  if (m) return `${m[3]}/${m[2]}/${anioSegunFormato(m[1])}`;
   return s;
 }
 
 export const fmtDate = fmtDateAr;
 
+export function fmtDiaSemanaAr(val) {
+  if (!val) return '';
+  const d = val instanceof Date ? val : new Date(val);
+  if (Number.isNaN(d.getTime())) return '';
+  const dia = d.toLocaleDateString('es-AR', { weekday: 'long' });
+  return dia.charAt(0).toUpperCase() + dia.slice(1);
+}
+
 export function fmtDateTimeAr(val) {
   if (!val) return '';
   const d = val instanceof Date ? val : new Date(val);
   if (Number.isNaN(d.getTime())) return String(val);
-  return d.toLocaleString('es-AR');
+  const pad = (n) => String(n).padStart(2, '0');
+  return `${fmtDateAr(d)}, ${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
 }
 
 export function fmtHoraAr(val) {

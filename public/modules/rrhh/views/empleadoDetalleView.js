@@ -11,7 +11,7 @@ import {
   parseMontoAr,
   sincronizarFechasLicencia,
 } from '../../../lib/ssotConstants.js';
-import { esc, fmtMoney, fmtDate, renderActionBtn, mountAvatarUploader, linkSeguimientoEnvio, estadoBadge } from '../../../lib/format.js';
+import { esc, fmtMoney, fmtDate, renderActionBtn, mountAvatarUploader, linkSeguimientoEnvio, estadoBadge, ahoraWallEnZona } from '../../../lib/format.js';
 import { EMPLEADO_FIELD_LABELS } from '../empleadoFields.js';
 import { openPdfFromGetEndpoint } from '../../../lib/printClient.js';
 import { descargarDesdeApi } from '../../../lib/download.js';
@@ -459,7 +459,7 @@ export async function renderEmpleadoDetalleView(params = {}) {
                 { value: 'entrada', label: 'Entrada' }, { value: 'salida', label: 'Salida' },
                 { value: 'pausa_inicio', label: 'Inicio de pausa' }, { value: 'pausa_fin', label: 'Fin de pausa' },
               ] },
-              { name: 'fecha_hora', label: 'Fecha y hora', type: 'datetime-local', value: new Date().toISOString().slice(0, 16) },
+              { name: 'fecha_hora', label: 'Fecha y hora', type: 'datetime-local', value: ahoraWallEnZona() },
               { name: 'notas', label: 'Notas' },
             ],
           });

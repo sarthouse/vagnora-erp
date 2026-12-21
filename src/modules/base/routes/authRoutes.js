@@ -61,6 +61,10 @@ const publicRouter = createRouter()
         decimales_cantidad: Number(cfgEmp.formato_decimales_cantidad ?? 3),
         decimales_porcentaje: Number(cfgEmp.formato_decimales_porcentaje ?? 1),
         dominios: (() => { try { return JSON.parse(cfgEmp.formato_decimales_dominio_json || '{}'); } catch { return {}; } })(),
+        formato_fecha: ['dd/mm/aaaa', 'dd/mm/aa'].includes(cfgEmp.formato_fecha) ? cfgEmp.formato_fecha : 'dd/mm/aaaa',
+        hora_24: Number(cfgEmp.hora_24 ?? 1) !== 0,
+        zona_horaria: (() => { const z = String(cfgEmp.zona_horaria || ''); try { new Intl.DateTimeFormat('es-AR', { timeZone: z }); return z || 'America/Argentina/Buenos_Aires'; } catch { return 'America/Argentina/Buenos_Aires'; } })(),
+        adjunto_max_mb: Number(cfgEmp.adjunto_max_mb ?? 10) || 10,
       },
     };
   })
