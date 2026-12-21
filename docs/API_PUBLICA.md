@@ -116,7 +116,7 @@ es configurable entre 1 s y 30 s (default 8 s). No se siguen redirects.
 `licencia.solicitada`, `contrato.facturar`, `proyecto.facturar_horas`,
 `orden.etapa_terminada`, `orden.etapa_completada`, `orden.completada`,
 `presupuesto.decision`, `suscripcion.ciclo_generado`, `afip.error_emision`,
-`mp.pago_en_revision`, `caso.cerrado`, `orden.sello_creado`, `taller.sobre_cupo`, `eop.hito_liberado`, `eop.timelock_vencido`, `eop.comunicacion_vencida`, `eop.comunicacion_acusada`, `backup.error` y `webhook.test` (ping de prueba). También existe el
+`mp.pago_en_revision`, `caso.cerrado`, `orden.sello_creado`, `taller.sobre_cupo`, `eop.hito_liberado`, `eop.timelock_vencido`, `eop.comunicacion_vencida`, `eop.comunicacion_acusada`, `backup.error`, `integracion.configurada` (se guardó la configuración de una integración externa) y `webhook.test` (ping de prueba). También existe el
 tipo Slack, con payload `{ text }` y canal opcional.
 
 ## Conversaciones
