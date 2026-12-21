@@ -88,7 +88,7 @@ function asegurarBloqueEnvComentado() {
   if (isTestRun) return;
   try {
     const contenido = fs.existsSync(ENV_PATH) ? fs.readFileSync(ENV_PATH, 'utf8') : '';
-    const faltantes = ENV_TEMPLATE_FIELDS.filter(([key]) => !new RegExp(`^${key}=`, 'm').test(contenido));
+    const faltantes = ENV_TEMPLATE_FIELDS.filter(([key]) => !new RegExp(`^#?${key}=`, 'm').test(contenido));
     if (!faltantes.length) return;
     const bloque = ['',
       '# --- Configuración del servidor (descomentá lo que necesites; el resto usa estos defaults) ---',
