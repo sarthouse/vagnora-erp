@@ -79,6 +79,13 @@ export class MensajesInternosService {
 
   suscribirEventos(user, req, res) {
     const uid = this._validarParticipante(user);
+    let activasDelUsuario = 0;
+    for (const sub of suscriptoresTiempoReal) if (Number(sub.usuarioId) === uid) activasDelUsuario++;
+    if (activasDelUsuario >= 5) {
+      const err = new Error('Ya hay demasiadas conexiones de mensajes abiertas para este usuario.');
+      err.status = 429;
+      throw err;
+    }
     const empresaId = this._empresaActiva(user);
     res.writeHead(200, {
       'Content-Type': 'text/event-stream',
@@ -279,6 +286,7 @@ export class MensajesInternosService {
         usuario_id: otroId,
         nombre: this._nombreUsuario(otro),
         username: otro?.username || '',
+        email: otro?.email || '',
         estado_presencia: otro?.estado_presencia || 'disponible',
         estado_texto: otro?.estado_texto || '',
         ultima_conexion_en: otro?.ultima_conexion_en || '',
@@ -288,13 +296,14 @@ export class MensajesInternosService {
     }).sort((a, b) => String(b.ultimo_mensaje?.creado_en || '').localeCompare(String(a.ultimo_mensaje?.creado_en || '')));
 
     const usuarios = this.usuarioRepo.query()
-      .select('id', 'nombre', 'username', 'estado_presencia', 'estado_texto', 'ultima_conexion_en')
+      .select('id', 'nombre', 'username', 'email', 'estado_presencia', 'estado_texto', 'ultima_conexion_en')
       .all()
       .filter(u => Number(u.id) !== uid && Number(u.activo) !== 0)
       .map(u => ({
         id: u.id,
         nombre: this._nombreUsuario(u),
         username: u.username || '',
+        email: u.email || '',
         estado_presencia: u.estado_presencia || 'disponible',
         estado_texto: u.estado_texto || '',
         ultima_conexion_en: u.ultima_conexion_en || '',
@@ -1281,6 +1290,25 @@ export class MensajesInternosService {
       this.notificacionRepo.update(n.id, { leida_en: ahora }, user);
     }
     return { ok: true };
+  }
+
+  obtenerAdjunto(user, nombreArchivo) {
+    const uid = this._validarParticipante(user);
+    const nombre = path.basename(String(nombreArchivo || ''));
+    if (!nombre || nombre !== String(nombreArchivo || '')) return null;
+    const mensaje = this.mensajeRepo.query()
+      .where('adjunto_url', 'LIKE', `%/${nombre}`)
+      .limit(1)
+      .get();
+    if (!mensaje || !this._puedeVer(mensaje, user)) return null;
+    const esImagenes = String(mensaje.adjunto_url || '').startsWith('/uploads/imagenes/');
+    const dir = esImagenes
+      ? path.join(__dirname, '..', '..', '..', 'uploads', 'imagenes')
+      : UPLOADS_MENSAJES_DIR;
+    const ruta = path.join(dir, nombre);
+    if (!path.resolve(ruta).startsWith(path.resolve(dir) + path.sep)) return null;
+    if (!fs.existsSync(ruta) || !fs.statSync(ruta).isFile()) return null;
+    return { ruta, nombre: mensaje.adjunto_nombre || nombre };
   }
 
   _conNombres(msg) {

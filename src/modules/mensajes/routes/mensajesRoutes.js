@@ -1,3 +1,4 @@
+import fs from 'node:fs';
 import { createRouter, orNotFound } from '../../../routes/http.js';
 import { defaultMensajesInternosService } from '../services/mensajesInternosService.js';
 
@@ -36,6 +37,18 @@ const router = createRouter()
   .del('/api/mensajes/:id', ({ params, user }) => orNotFound(svc.eliminarMensaje(user, Number(params.id)), 'Mensaje no encontrado'))
   .post('/api/mensajes/escribiendo', ({ body, user }) => svc.registrarEscribiendo(user, body || {}))
   .get('/api/mensajes/eventos', ({ req, res, user }) => { svc.suscribirEventos(user, req, res); })
+  .get('/api/mensajes/adjuntos/:nombre', ({ params, res, user }) => {
+    const adjunto = svc.obtenerAdjunto(user, params.nombre);
+    if (!adjunto) return null;
+    const ext = adjunto.ruta.split('.').pop().toLowerCase();
+    const tipos = { png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', webp: 'image/webp', gif: 'image/gif', pdf: 'application/pdf', txt: 'text/plain; charset=utf-8', zip: 'application/zip' };
+    res.writeHead(200, {
+      'Content-Type': tipos[ext] || 'application/octet-stream',
+      'Content-Disposition': `inline; filename="${adjunto.nombre.replace(/"/g, '')}"`,
+      'Cache-Control': 'private, no-store',
+    });
+    res.end(fs.readFileSync(adjunto.ruta));
+  })
   .post('/api/mensajes', ({ body, user }) => ({ id: svc.enviarMensaje(user, body || {}).id }), { status: 201 })
   .post('/api/mensajes/:id/leer', ({ params, user }) => orNotFound(svc.leerMensaje(user, Number(params.id)), 'Mensaje no encontrado'), { status: 200 });
 
