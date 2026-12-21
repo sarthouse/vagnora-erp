@@ -113,6 +113,37 @@ export class MensajesInternosService {
     } catch { /* la presencia nunca bloquea la mensajeria */ }
   }
 
+  obtenerPreferencias(user) {
+    const uid = this._validarParticipante(user);
+    const u = this.usuarioRepo.findById(uid);
+    return {
+      notificar_email: Number(u?.pref_notif_email ?? 1) !== 0,
+      notificar_menciones: Number(u?.pref_notif_menciones ?? 1) !== 0,
+      enter_envia: Number(u?.pref_enter_envia ?? 0) !== 0,
+      preview_enlaces: Number(u?.pref_preview_enlaces ?? 1) !== 0,
+    };
+  }
+
+  guardarPreferencias(user, b = {}) {
+    const uid = this._validarParticipante(user);
+    const actuales = this.obtenerPreferencias(user);
+    const patch = {};
+    if (b.notificar_email !== undefined) patch.pref_notif_email = b.notificar_email ? 1 : 0;
+    if (b.notificar_menciones !== undefined) patch.pref_notif_menciones = b.notificar_menciones ? 1 : 0;
+    if (b.enter_envia !== undefined) patch.pref_enter_envia = b.enter_envia ? 1 : 0;
+    if (b.preview_enlaces !== undefined) patch.pref_preview_enlaces = b.preview_enlaces ? 1 : 0;
+    if (Object.keys(patch).length) this.usuarioRepo.update(uid, patch, user);
+    return { ...actuales, ...b };
+  }
+
+  _preferenciasDe(usuarioId) {
+    const u = this.usuarioRepo.findById(Number(usuarioId));
+    return {
+      notificar_email: Number(u?.pref_notif_email ?? 1) !== 0,
+      notificar_menciones: Number(u?.pref_notif_menciones ?? 1) !== 0,
+    };
+  }
+
   registrarPresencia(user, b = {}) {
     const uid = this._validarParticipante(user);
     const datos = { ultima_conexion_en: new Date().toISOString() };
@@ -976,6 +1007,8 @@ export class MensajesInternosService {
     for (const [destId, tipo] of destinatarios.entries()) {
       if (!destId) continue;
       try {
+        const prefs = this._preferenciasDe(destId);
+        if ((tipo === 'mencion' || tipo === 'todos') && !prefs.notificar_menciones) continue;
         const id = this.notificacionRepo.create({
           empresa_id: Number(empresaId) || 1,
           usuario_id: Number(destId),
@@ -986,7 +1019,7 @@ export class MensajesInternosService {
         });
         creadas.push(id);
         const usuario = this.usuarioRepo.findById(Number(destId));
-        if (usuario?.email) {
+        if (usuario?.email && prefs.notificar_email) {
           this._enviarEmailNotificacion({
             email: usuario.email,
             nombre: this._nombreUsuario(usuario),

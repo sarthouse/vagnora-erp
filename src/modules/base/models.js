@@ -226,6 +226,10 @@ export const BASE_MODELS = {
       estado_presencia: { type: 'TEXT', default: 'disponible' },
       estado_texto: { type: 'TEXT', default: '' },
       ultima_conexion_en: { type: 'TEXT', default: '' },
+      pref_notif_email: { type: 'INTEGER', notNull: true, default: 1, boolean: true },
+      pref_notif_menciones: { type: 'INTEGER', notNull: true, default: 1, boolean: true },
+      pref_enter_envia: { type: 'INTEGER', notNull: true, default: 0, boolean: true },
+      pref_preview_enlaces: { type: 'INTEGER', notNull: true, default: 1, boolean: true },
     },
   },
 
