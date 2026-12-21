@@ -982,8 +982,6 @@ export async function renderMensajesView() {
               <p class="muted text-sm">Recibís un correo cuando te llega un mensaje directo, una mención o un recordatorio, si tenés email cargado en tu usuario.</p>
               <label class="checkbox-field"><input type="checkbox" id="msg-pref-menciones"><span>Notificarme menciones en canales</span></label>
               <p class="muted text-sm">Las menciones a tu usuario y los @todos en canales generan un aviso en la Bandeja de entradas. Los directos y recordatorios siempre avisan.</p>
-              <label class="checkbox-field"><input type="checkbox" id="msg-pref-enter"><span>Enter envía el mensaje</span></label>
-              <p class="muted text-sm">Con esto activado, Enter envía y Shift+Enter hace salto de línea. Sin esto, el envío es con el botón o con Ctrl+Enter.</p>
               <label class="checkbox-field"><input type="checkbox" id="msg-pref-preview"><span>Vista previa de enlaces</span></label>
               <p class="muted text-sm">Al pegar un enlace a una página, el hilo muestra su título, resumen e imagen. Desactivalo si preferís solo el texto.</p>
               <p><button type="button" class="btn btn-primary" id="msg-pref-guardar">Guardar preferencias</button></p>
@@ -1015,7 +1013,7 @@ export async function renderMensajesView() {
   root.querySelector('#msg-enviar')?.addEventListener('click', enviar);
   const inp = inputEl();
   inp?.addEventListener('keydown', (e) => {
-    if (e.key === 'Enter' && (prefsLocal.enter_envia ? !e.shiftKey : (e.ctrlKey || e.metaKey))) { e.preventDefault(); enviar(); }
+    if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); enviar(); }
   });
 
   const pintarSugerenciasMencion = () => {
@@ -1103,7 +1101,6 @@ export async function renderMensajesView() {
     const payload = {
       notificar_email: root.querySelector('#msg-pref-email')?.checked || false,
       notificar_menciones: root.querySelector('#msg-pref-menciones')?.checked || false,
-      enter_envia: root.querySelector('#msg-pref-enter')?.checked || false,
       preview_enlaces: root.querySelector('#msg-pref-preview')?.checked || false,
     };
     try {
@@ -1310,7 +1307,6 @@ export async function renderMensajesView() {
     const marcar = (sel, valor) => { const el = root.querySelector(sel); if (el) el.checked = Boolean(valor); };
     marcar('#msg-pref-email', prefsLocal.notificar_email);
     marcar('#msg-pref-menciones', prefsLocal.notificar_menciones);
-    marcar('#msg-pref-enter', prefsLocal.enter_envia);
     marcar('#msg-pref-preview', prefsLocal.preview_enlaces);
   } catch { /* preferencias opcionales */ }
 
