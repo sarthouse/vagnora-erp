@@ -1,7 +1,7 @@
 import { api, apiBlob, toast } from '../../../lib/api.js';
 import { esc, exportRowsToCSV } from '../../../lib/format.js';
 import { mountFileDropzone } from '../../../lib/avatarUploader.js';
-import { mountViewSchema, showConfirmModal } from '../../../lib/engine/index.js';
+import { mountViewSchema, showConfirmModal, renderDataTable } from '../../../lib/engine/index.js';
 
 let activeImportTab = 'csv';
 
@@ -114,6 +114,84 @@ export async function renderImportacionView() {
   let jsonPayload = null;
   let jsonEntity = 'cuentas_contables';
   let jsonMode = 'upsert';
+  let defaultsCsv = {};
+  let defaultsJson = {};
+
+  const normalizarResultado = (res) => ({
+    total: res?.total ?? 0,
+    creados: Number(res?.creados ?? res?.created ?? 0),
+    actualizados: Number(res?.actualizados ?? res?.updated ?? 0),
+    omitidos: Number(res?.omitidos ?? res?.skipped ?? 0),
+    errores: Array.isArray(res?.errores) ? res.errores : (Array.isArray(res?.errors) ? res.errors : []),
+  });
+
+  const erroresHtml = (errores) => errores.length
+    ? `<ul class="mt-sm mb-0">${errores.map((e) => `<li class="text-xs"><strong>Fila ${esc(e.fila ?? '-')}</strong> · ${esc(e.campo || 'registro')}: ${esc(e.motivo || e.message || JSON.stringify(e))}</li>`).join('')}</ul>`
+    : '';
+
+  const renderResultadoImportacion = (box, res, { dryRun = false } = {}) => {
+    if (!box) return;
+    box.classList.remove('hidden');
+    box.innerHTML = `
+      <div class="card-body">
+        <h3>${dryRun ? 'Resultado de la simulación' : 'Resultado de la importación'}</h3>
+        <p class="mb-0">Total: <strong>${res.total}</strong> · Creados: <strong>${res.creados}</strong> · Actualizados: <strong>${res.actualizados}</strong> · Omitidos: <strong>${res.omitidos}</strong> · Errores: <strong>${res.errores.length}</strong></p>
+        ${erroresHtml(res.errores)}
+      </div>`;
+  };
+
+  const renderPreviewPanel = (box, preview, { prefix, defaults, onReprevisualizar }) => {
+    if (!box) return;
+    box.classList.remove('hidden');
+    const cols = preview.columnas?.esperadas?.length ? preview.columnas.esperadas : (preview.columnas?.detectadas || []);
+    const aplicadas = Object.entries(defaults || {});
+    box.innerHTML = `
+      <div class="card-body">
+        <h3>Previsualización</h3>
+        <p>Total: <strong>${preview.total}</strong> · Crearían: <strong>${preview.creados}</strong> · Actualizarían: <strong>${preview.actualizados}</strong> · Omitidos: <strong>${preview.omitidos}</strong> · Con error: <strong>${preview.errores.length}</strong> <span class="text-muted text-xs">(corrida en seco: no guardó nada)</span></p>
+        <p class="text-xs mb-0"><strong>Columnas detectadas:</strong> ${esc((preview.columnas?.detectadas || []).join(', ') || 'ninguna')}</p>
+        ${preview.columnas?.obligatoriasFaltantes?.length ? `<p class="text-xs text-danger mb-0 mt-xs"><strong>Faltan columnas obligatorias:</strong> ${esc(preview.columnas.obligatoriasFaltantes.join(', '))}. Esas filas van a fallar en la simulación.</p>` : ''}
+        ${preview.columnas?.faltantes?.length ? `<p class="text-xs text-muted mb-0 mt-xs">No vienen de la plantilla: ${esc(preview.columnas.faltantes.join(', '))}</p>` : ''}
+        ${preview.columnas?.desconocidas?.length ? `<p class="text-xs text-muted mb-0 mt-xs">Columnas no reconocidas (se ignoran al importar): ${esc(preview.columnas.desconocidas.join(', '))}</p>` : ''}
+        <div class="mt-md">
+          <strong class="text-sm">Valores por defecto</strong>
+          <p class="text-xs text-muted mb-sm">Se aplican a las celdas vacías o faltantes al previsualizar e importar.</p>
+          <div class="flex gap-sm flex-wrap">
+            <select id="${prefix}-default-col" aria-label="Columna para el valor por defecto">${cols.map((c) => `<option value="${esc(c)}">${esc(c)}</option>`).join('')}</select>
+            <input type="text" id="${prefix}-default-val" placeholder="Valor por defecto" aria-label="Valor por defecto">
+            <button type="button" class="btn btn-sm" id="${prefix}-default-add">Agregar valor por defecto</button>
+          </div>
+          ${aplicadas.length ? `<div class="flex gap-sm flex-wrap mt-sm">${aplicadas.map(([c, v]) => `<span class="badge badge-muted">${esc(c)} = ${esc(v)} <button type="button" class="btn btn-sm" data-default-quitar="${esc(c)}" title="Quitar valor por defecto" aria-label="Quitar valor por defecto de ${esc(c)}">×</button></span>`).join('')}</div>` : ''}
+        </div>
+        <div id="${prefix}-preview-tabla" class="mt-md"></div>
+        ${preview.errores.length ? `<h4 class="mt-md">Errores de la simulación</h4>${erroresHtml(preview.errores)}` : ''}
+      </div>`;
+    const colsVisibles = (preview.columnas?.detectadas || []).slice(0, 8);
+    renderDataTable(box.querySelector(`#${prefix}-preview-tabla`), {
+      rows: (preview.muestra || []).map((m) => ({ ...m.valores, __fila: m.fila, __errores: m.errores || [] })),
+      selectable: false,
+      paginate: false,
+      emptyText: 'Sin filas para mostrar.',
+      columns: [
+        { key: '__fila', label: 'Fila' },
+        ...colsVisibles.map((c) => ({ key: c, label: c, render: (r) => esc(String(r[c] ?? '')) })),
+        { key: '__resultado', label: 'Resultado', render: (r) => r.__errores.length ? `<span class="text-danger">${esc(r.__errores.map((e) => e.motivo || e.message || '').join('; '))}</span>` : '<span class="text-muted">OK</span>' },
+      ],
+    });
+    box.querySelector(`#${prefix}-default-add`)?.addEventListener('click', async () => {
+      const col = box.querySelector(`#${prefix}-default-col`)?.value || '';
+      const val = box.querySelector(`#${prefix}-default-val`)?.value.trim() || '';
+      if (!col || !val) { toast('Elegí una columna y un valor por defecto.', true); return; }
+      defaults[col] = val;
+      await onReprevisualizar();
+    });
+    box.querySelectorAll('[data-default-quitar]').forEach((b) => {
+      b.addEventListener('click', async () => {
+        delete defaults[b.dataset.defaultQuitar];
+        await onReprevisualizar();
+      });
+    });
+  };
 
   const jsonEntities = await api('/api/json/entidades').catch(() => [
     { key: 'categorias', label: 'Categorías', description: 'Rubros de productos e insumos' },
@@ -171,7 +249,7 @@ export async function renderImportacionView() {
                     <div class="ve-doc-field-ctrl">
                       <div id="imp-csv-dropzone"></div>
                       <div class="mt-sm flex gap-sm">
-                        <button type="button" class="btn btn-sm" id="btn-csv-dryrun" disabled>Simular (Dry-Run)</button>
+                        <button type="button" class="btn btn-sm" id="btn-csv-dryrun" disabled>Previsualizar y simular</button>
                         <button type="button" class="btn btn-primary btn-sm" id="btn-csv-run" disabled>Importar Definitivo</button>
                       </div>
                     </div>
@@ -191,6 +269,8 @@ export async function renderImportacionView() {
             if (entitySel) entitySel.value = csvEntity;
             entitySel?.addEventListener('change', (e) => {
               csvEntity = e.target.value;
+              defaultsCsv = {};
+              resBox?.classList.add('hidden');
               const info = CSV_TEMPLATES[csvEntity];
               if (hintEl && info) hintEl.textContent = info.hint;
             });
@@ -240,31 +320,42 @@ export async function renderImportacionView() {
               },
             });
 
+            const cuerpoCsv = (extra = {}) => (xlsxBase64Archivo
+              ? { archivo_base64: xlsxBase64Archivo, defaults: defaultsCsv, ...extra }
+              : { rows: csvRows, defaults: defaultsCsv, ...extra });
+
+            const previewCsv = async () => {
+              if (!csvRows.length && !xlsxBase64Archivo) return;
+              try {
+                const preview = await api(`/api/intercambio/${csvEntity}/previsualizar`, {
+                  method: 'POST',
+                  body: JSON.stringify(cuerpoCsv()),
+                });
+                renderPreviewPanel(resBox, preview, { prefix: 'csv', defaults: defaultsCsv, onReprevisualizar: previewCsv });
+                if (preview.errores.length) toast(`Simulación con ${preview.errores.length} error(es)`, true);
+              } catch (err) { toast(err.message, true); }
+            };
+
             const execCsv = async (dryRun) => {
               if (!csvRows.length && !xlsxBase64Archivo) return;
               const detalle = xlsxBase64Archivo ? 'el archivo XLSX' : `${csvRows.length} filas`;
               if (!dryRun && !(await showConfirmModal(`¿Confirmar importación de ${detalle} en ${csvEntity}?`))) return;
               try {
-                const res = await api(`/api/importar/${csvEntity}`, {
+                const res = await api(`/api/intercambio/${csvEntity}/importar`, {
                   method: 'POST',
-                  body: JSON.stringify(xlsxBase64Archivo ? { archivo_base64: xlsxBase64Archivo, dryRun } : { rows: csvRows, dryRun }),
+                  body: JSON.stringify(cuerpoCsv({ dryRun })),
                 });
-                const nuevos = res?.created ?? 0;
-                const act = res?.updated ?? 0;
-                const errs = Array.isArray(res?.errors) ? res.errors.length : 0;
+                const norm = normalizarResultado(res);
                 if (dryRun) {
-                  toast(errs > 0 ? `Simulación con ${errs} error(es)` : `Simulación OK (${nuevos} nuevos, ${act} actualizados)`, errs > 0);
+                  toast(norm.errores.length > 0 ? `Simulación con ${norm.errores.length} error(es)` : `Simulación OK (${norm.creados} nuevos, ${norm.actualizados} actualizados)`, norm.errores.length > 0);
                 } else {
-                  toast(`Importación completada (${nuevos} nuevos, ${act} actualizados)`);
+                  toast(`Importación completada (${norm.creados} nuevos, ${norm.actualizados} actualizados)`);
                 }
-                if (resBox) {
-                  resBox.classList.remove('hidden');
-                  resBox.innerHTML = `<div class="card-body"><pre class="text-xs">${esc(JSON.stringify(res, null, 2))}</pre></div>`;
-                }
+                renderResultadoImportacion(resBox, norm, { dryRun });
               } catch (err) { toast(err.message, true); }
             };
 
-            dryBtn?.addEventListener('click', () => execCsv(true));
+            dryBtn?.addEventListener('click', () => previewCsv());
             runBtn?.addEventListener('click', () => execCsv(false));
           },
         },
@@ -309,7 +400,7 @@ export async function renderImportacionView() {
                     <div class="ve-doc-field-ctrl">
                       <div id="imp-json-dropzone"></div>
                       <div class="mt-sm flex gap-sm">
-                        <button type="button" class="btn btn-sm" id="btn-json-dryrun" disabled>Simular (Dry-Run)</button>
+                        <button type="button" class="btn btn-sm" id="btn-json-dryrun" disabled>Previsualizar y simular</button>
                         <button type="button" class="btn btn-primary btn-sm" id="btn-json-import" disabled>Importar JSON</button>
                       </div>
                     </div>
@@ -364,6 +455,8 @@ export async function renderImportacionView() {
 
             entitySel?.addEventListener('change', (e) => {
               jsonEntity = e.target.value;
+              defaultsJson = {};
+              resBox?.classList.add('hidden');
               loadJsonGuide();
             });
             modeSel?.addEventListener('change', (e) => {
@@ -436,31 +529,43 @@ export async function renderImportacionView() {
               },
             });
 
+            const cuerpoJson = (extra = {}) => {
+              if (jsonPayload?.archivo_base64) return { archivo_base64: jsonPayload.archivo_base64, defaults: defaultsJson, mode: jsonMode, fuente: 'json', ...extra };
+              const items = Array.isArray(jsonPayload) ? jsonPayload : (jsonPayload?.items || []);
+              return { items, defaults: defaultsJson, mode: jsonMode, fuente: 'json', ...extra };
+            };
+
+            const previewJson = async () => {
+              if (!jsonPayload) return;
+              try {
+                const preview = await api(`/api/intercambio/${jsonEntity}/previsualizar`, {
+                  method: 'POST',
+                  body: JSON.stringify(cuerpoJson()),
+                });
+                renderPreviewPanel(resBox, preview, { prefix: 'json', defaults: defaultsJson, onReprevisualizar: previewJson });
+                if (preview.errores.length) toast(`Simulación con ${preview.errores.length} error(es)`, true);
+              } catch (err) { toast(err.message, true); }
+            };
+
             const execJson = async (dryRun) => {
               if (!jsonPayload) return;
               if (!dryRun && !(await showConfirmModal(`¿Importar JSON en ${jsonEntity}?`))) return;
               try {
-                const res = await api(`/api/json/importar/${jsonEntity}?mode=${encodeURIComponent(jsonMode)}&dryRun=${dryRun ? '1' : '0'}`, {
+                const res = await api(`/api/intercambio/${jsonEntity}/importar`, {
                   method: 'POST',
-                  body: JSON.stringify(jsonPayload),
+                  body: JSON.stringify(cuerpoJson({ dryRun })),
                 });
-                const nuevos = res?.created ?? 0;
-                const act = res?.updated ?? 0;
-                const omit = res?.skipped ?? 0;
-                const errs = Array.isArray(res?.errors) ? res.errors.length : 0;
+                const norm = normalizarResultado(res);
                 if (dryRun) {
-                  toast(errs > 0 ? `Simulación con ${errs} error(es)` : `Simulación OK (${nuevos} nuevos, ${act} actualizados, ${omit} omitidos)`, errs > 0);
+                  toast(norm.errores.length > 0 ? `Simulación con ${norm.errores.length} error(es)` : `Simulación OK (${norm.creados} nuevos, ${norm.actualizados} actualizados, ${norm.omitidos} omitidos)`, norm.errores.length > 0);
                 } else {
-                  toast(`Importación JSON completada (${nuevos} nuevos, ${act} actualizados, ${omit} omitidos)`);
+                  toast(`Importación JSON completada (${norm.creados} nuevos, ${norm.actualizados} actualizados, ${norm.omitidos} omitidos)`);
                 }
-                if (resBox) {
-                  resBox.classList.remove('hidden');
-                  resBox.innerHTML = `<div class="card-body"><pre class="text-xs">${esc(JSON.stringify(res, null, 2))}</pre></div>`;
-                }
+                renderResultadoImportacion(resBox, norm, { dryRun });
               } catch (err) { toast(err.message, true); }
             };
 
-            dryBtn?.addEventListener('click', () => execJson(true));
+            dryBtn?.addEventListener('click', () => previewJson());
             impBtn?.addEventListener('click', () => execJson(false));
           },
         },

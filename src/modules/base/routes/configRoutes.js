@@ -367,6 +367,7 @@ const router = createRouter()
   .get('/api/intercambio/:entidad/plantilla', ({ params }) => defaultDataExchangeService.getTemplate(params.entidad))
   .get('/api/intercambio/:entidad/exportar', ({ params }) => defaultDataExchangeService.exportar(params.entidad))
   .post('/api/intercambio/:entidad/importar', ({ params, body }) => defaultDataExchangeService.importar(params.entidad, body || {}, { dryRun: Boolean(body?.dryRun) }), { status: 200 })
+  .post('/api/intercambio/:entidad/previsualizar', ({ params, body }) => defaultDataExchangeService.previsualizar(params.entidad, body || {}), { status: 200 })
   .get('/api/json/entidades', () => jsonExSvc.listExchangeEntities())
   .get('/api/json/plantilla/:entity', ({ params }) => jsonExSvc.getTemplateJson(params.entity))
   .get('/api/json/exportar/:entity', ({ params, query, res }) => {
@@ -556,13 +557,14 @@ const dispatch = router.handler();
 export async function handleConfigRoutes(req, res, pathname, user = null) {
   if (pathname === '/api/uploads/imagen' && req.method === 'POST') {
     try {
+      const maxBytesImagen = configSvc.getAdjuntoMaxBytes(user?.empresa_id || null);
       const contentType = String(req.headers['content-type'] || '').split(';')[0].trim().toLowerCase();
       if (contentType.startsWith('image/')) {
-        const buffer = await parseBinaryBody(req, 2 * 1024 * 1024);
-        json(res, 201, saveUploadedImage({ buffer, mimeType: contentType }));
+        const buffer = await parseBinaryBody(req, maxBytesImagen);
+        json(res, 201, saveUploadedImage({ buffer, mimeType: contentType, maxBytes: maxBytesImagen }));
       } else {
-        const b = await parseBody(req, 3 * 1024 * 1024);
-        json(res, 201, saveUploadedImage({ dataUrl: b?.dataUrl || '' }));
+        const b = await parseBody(req, maxBytesImagen * 2 + 2 * 1024 * 1024);
+        json(res, 201, saveUploadedImage({ dataUrl: b?.dataUrl || '', maxBytes: maxBytesImagen }));
       }
     } catch (e) {
       json(res, e.status || 400, { error: e.message || 'Error al subir imagen' });
