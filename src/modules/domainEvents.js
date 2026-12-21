@@ -35,7 +35,7 @@ import { defaultStockRutasService } from './inventario/services/stockRutasServic
 import { defaultProyectoIntegracionService } from './proyectos/services/integracionService.js';
 import { defaultImputacionService } from './tesoreria/services/imputacionService.js';
 import { defaultTareaService } from './proyectos/services/tareaService.js';
-import { defaultMensajesInternosService } from './mensajes/services/mensajesInternosService.js';
+import { defaultConversacionesService } from './mensajes/services/conversacionesService.js';
 import { WEBHOOK_EVENTS } from './base/services/apiDocsService.js';
 import { dispatchWebhookEvent } from './base/services/webhookService.js';
 import { defaultSlackNotificacionesService, SLACK_EVENTS } from './base/services/slackNotificacionesService.js';
@@ -419,7 +419,7 @@ export function registerDomainSubscribers() {
 
   domainBus.on('eop.comunicacion_acusada', ({ comunicacionId, asunto, autor_id, acuse_usuario_id }) => {
     if (!autor_id || !acuse_usuario_id || Number(autor_id) === Number(acuse_usuario_id)) return;
-    defaultMensajesInternosService.enviarMensaje({ id: Number(acuse_usuario_id) }, {
+    defaultConversacionesService.enviarMensaje({ id: Number(acuse_usuario_id) }, {
       destinatario_usuario_id: Number(autor_id),
       asunto: `Acuse recibido: ${asunto || comunicacionId}`,
       cuerpo: 'El destinatario acusó recibo de la comunicación oficial.',
@@ -432,9 +432,20 @@ export function registerDomainSubscribers() {
   domainBus.on('suscripcion.ciclo_generado', (payload) => {
     try {
       const empId = getActiveEmpresaId() || 1;
-      defaultMensajesInternosService.notificarCicloSuscripcion(payload || {}, empId);
+      defaultConversacionesService.notificarCicloSuscripcion(payload || {}, empId);
     } catch { /* el bot nunca tumba el ciclo ya generado */ }
   }, { id: 'suscripciones:bot_conversaciones', priority: 40 });
+
+  // ── Tópicos del sistema: el bot avisa a quienes se suscribieron (DM o canal) ──
+  for (const ev of WEBHOOK_EVENTS) {
+    if (ev.id === 'webhook.test') continue;
+    domainBus.on(ev.id, (payload) => {
+      try {
+        const empId = getActiveEmpresaId() || 1;
+        defaultConversacionesService.notificarTopico(ev.id, payload || {}, empId);
+      } catch { /* la suscripcion nunca tumba la operacion emisora */ }
+    }, { id: `topicos:${ev.id}`, priority: 60 });
+  }
 
   // ── Webhooks salientes (outbox transaccional + envío asíncrono post-commit) ──
   for (const ev of WEBHOOK_EVENTS) {

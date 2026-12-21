@@ -8,7 +8,7 @@ import * as prodSvc from '../src/modules/inventario/services/productoService.js'
 import * as ventaSvc from '../src/modules/ventas/services/ventaService.js';
 import * as nominaSvc from '../src/modules/rrhh/services/nominaService.js';
 import { defaultPortalService } from '../src/modules/base/services/portalService.js';
-import { defaultMensajesInternosService } from '../src/modules/mensajes/services/mensajesInternosService.js';
+import { defaultConversacionesService } from '../src/modules/mensajes/services/conversacionesService.js';
 import { defaultCrmPipelineService } from '../src/modules/crm/services/crmPipelineService.js';
 import { ProyectoEventoService } from '../src/modules/proyectos/services/eventoService.js';
 import { BaseRepository } from '../src/core/BaseRepository.js';
@@ -130,19 +130,19 @@ test('§10: mensajería interna con aislamiento (tercero no lee mensajes ajenos)
     const user2 = { id: usuario2Id, username: 'destinatario2', permisos: [] };
     const user3 = { id: usuario3Id, username: 'tercero3', permisos: [] };
 
-    const enviado = defaultMensajesInternosService.enviarMensaje(userAdmin, {
+    const enviado = defaultConversacionesService.enviarMensaje(userAdmin, {
       destinatario_usuario_id: usuario2Id, asunto: 'Reunión', cuerpo: 'Nos vemos a las 10.',
     });
     assert.ok(enviado.id);
-    assert.equal(defaultMensajesInternosService.listMensajes(user2, { bandeja: 'recibidos' }).length, 1);
-    assert.equal(defaultMensajesInternosService.contarNoLeidos(user2).no_leidos, 1);
-    assert.equal(defaultMensajesInternosService.listMensajes(user3, { bandeja: 'recibidos' }).length, 0);
-    assert.equal(defaultMensajesInternosService.leerMensaje(user3, enviado.id), null, 'un tercero no puede leerlo');
+    assert.equal(defaultConversacionesService.listMensajes(user2, { bandeja: 'recibidos' }).length, 1);
+    assert.equal(defaultConversacionesService.contarNoLeidos(user2).no_leidos, 1);
+    assert.equal(defaultConversacionesService.listMensajes(user3, { bandeja: 'recibidos' }).length, 0);
+    assert.equal(defaultConversacionesService.leerMensaje(user3, enviado.id), null, 'un tercero no puede leerlo');
 
-    const leido = defaultMensajesInternosService.leerMensaje(user2, enviado.id);
+    const leido = defaultConversacionesService.leerMensaje(user2, enviado.id);
     assert.ok(leido.leido_en);
-    assert.equal(defaultMensajesInternosService.contarNoLeidos(user2).no_leidos, 0);
-    assert.equal(defaultMensajesInternosService.listMensajes(userAdmin, { bandeja: 'enviados' }).length, 1);
+    assert.equal(defaultConversacionesService.contarNoLeidos(user2).no_leidos, 0);
+    assert.equal(defaultConversacionesService.listMensajes(userAdmin, { bandeja: 'enviados' }).length, 1);
     void ventaSvc;
   });
 });

@@ -132,9 +132,14 @@ export class DispatchWorkerService {
         return { procesados: r.procesados || 0, fallidos: 0 };
       }));
       this.registrarCola('mensajes_recordatorios', () => this._procesarPollingPorEmpresas('mensajes_recordatorios', async () => {
-        const mod = await import('../../mensajes/services/mensajesInternosService.js');
-        const r = mod.defaultMensajesInternosService.procesarRecordatoriosVencidos();
+        const mod = await import('../../mensajes/services/conversacionesService.js');
+        const r = mod.defaultConversacionesService.procesarRecordatoriosVencidos();
         return { procesados: r.procesados || 0, fallidos: 0 };
+      }));
+      this.registrarCola('mensajes_programados', () => this._procesarPollingPorEmpresas('mensajes_programados', async () => {
+        const mod = await import('../../mensajes/services/conversacionesService.js');
+        const r = mod.defaultConversacionesService.procesarProgramados();
+        return { procesados: r.procesados || 0, fallidos: r.fallidos || 0 };
       }));
       this.registrarCola('notificaciones_salientes', async () => {
         const r = await this.slackNotificacionesService.procesarPendientes({ limit: 20 });

@@ -9,7 +9,7 @@ import { cookieFlags } from './src/routes/http.js';
 import { applySecurityHeaders, getClientIp } from './src/middlewares/security.js';
 import { handleApi, json } from './src/routes/api.js';
 import { UPLOADS_IMAGES_DIR } from './src/modules/base/services/uploadService.js';
-import { UPLOADS_MENSAJES_DIR } from './src/modules/mensajes/services/mensajesInternosService.js';
+import { UPLOADS_MENSAJES_DIR } from './src/modules/mensajes/services/conversacionesService.js';
 import { createLogger } from './src/core/logger.js';
 import { startDemoCleanupWorker } from './src/modules/base/services/demoSandboxService.js';
 import { startExportWorker } from './src/modules/comercial/services/exportJobService.js';
@@ -153,7 +153,8 @@ const server = http.createServer(async (req, res) => {
 
     if (!fs.existsSync(filePath) || fs.statSync(filePath).isDirectory()) {
       const extRuta = path.extname(pathname).toLowerCase();
-      if (extRuta) {
+      const esRutaConversacion = pathname.startsWith('/mensajes/');
+      if (extRuta && !esRutaConversacion) {
         if (extRuta === '.html') {
           return enviarPaginaError(res, 404, 'Página no encontrada', 'La página solicitada no existe.', pathname);
         }

@@ -76,6 +76,21 @@ export const MENSAJES_MODELS = {
     ],
   },
 
+  mensajes_vistos: {
+    table: 'mensajes_vistos',
+    audit: true,
+    fields: {
+      empresa_id: { type: 'INTEGER', notNull: true, default: 1, references: 'empresas(id)', onDelete: 'RESTRICT' },
+      mensaje_id: { type: 'INTEGER', notNull: true, required: true, references: 'mensajes_internos(id)', onDelete: 'CASCADE' },
+      usuario_id: { type: 'INTEGER', notNull: true, required: true, references: 'usuarios(id)', onDelete: 'CASCADE' },
+      visto_en: { type: 'TEXT', default: '' },
+    },
+    indexes: [
+      { name: 'idx_mensajes_vistos_unique', columns: ['empresa_id', 'mensaje_id', 'usuario_id'], unique: true },
+      { name: 'idx_mensajes_vistos_usuario', columns: ['empresa_id', 'usuario_id'] },
+    ],
+  },
+
   mensajes_fijados: {
     table: 'mensajes_fijados',
     audit: true,
@@ -109,6 +124,95 @@ export const MENSAJES_MODELS = {
     },
     indexes: [
       { name: 'idx_mensajes_notif_usuario', columns: ['empresa_id', 'usuario_id', 'leida_en'] },
+    ],
+  },
+
+  mensajes_programados: {
+    table: 'mensajes_programados',
+    audit: true,
+    fields: {
+      empresa_id: { type: 'INTEGER', notNull: true, default: 1, references: 'empresas(id)', onDelete: 'RESTRICT' },
+      usuario_id: { type: 'INTEGER', notNull: true, required: true, references: 'usuarios(id)', onDelete: 'CASCADE' },
+      destinatario_usuario_id: { type: 'INTEGER', references: 'usuarios(id)', onDelete: 'CASCADE' },
+      canal_id: { type: 'INTEGER', references: 'mensajes_canales(id)', onDelete: 'CASCADE' },
+      entidad_tipo: { type: 'TEXT', default: '' },
+      entidad_id: { type: 'INTEGER' },
+      cuerpo: { type: 'TEXT', default: '' },
+      adjunto_url: { type: 'TEXT', default: '' },
+      adjunto_nombre: { type: 'TEXT', default: '' },
+      asunto: { type: 'TEXT', default: '' },
+      programado_en: { type: 'TEXT', notNull: true, required: true },
+      enviado_en: { type: 'TEXT', default: '' },
+      mensaje_id: { type: 'INTEGER', references: 'mensajes_internos(id)', onDelete: 'SET NULL' },
+      error_detalle: { type: 'TEXT', default: '' },
+    },
+    indexes: [
+      { name: 'idx_mensajes_programados_vencen', columns: ['empresa_id', 'enviado_en', 'programado_en'] },
+      { name: 'idx_mensajes_programados_usuario', columns: ['empresa_id', 'usuario_id', 'enviado_en'] },
+    ],
+  },
+
+  mensajes_encuestas: {
+    table: 'mensajes_encuestas',
+    audit: true,
+    fields: {
+      empresa_id: { type: 'INTEGER', notNull: true, default: 1, references: 'empresas(id)', onDelete: 'RESTRICT' },
+      canal_id: { type: 'INTEGER', notNull: true, required: true, references: 'mensajes_canales(id)', onDelete: 'CASCADE' },
+      mensaje_id: { type: 'INTEGER', notNull: true, required: true, references: 'mensajes_internos(id)', onDelete: 'CASCADE' },
+      pregunta: { type: 'TEXT', notNull: true, required: true },
+      opciones_json: { type: 'TEXT', default: '[]' },
+      creado_por: { type: 'INTEGER', references: 'usuarios(id)', onDelete: 'SET NULL' },
+      creado_en: { type: 'TEXT', default: '' },
+    },
+    indexes: [
+      { name: 'idx_mensajes_encuestas_mensaje', columns: ['empresa_id', 'mensaje_id'], unique: true },
+      { name: 'idx_mensajes_encuestas_canal', columns: ['empresa_id', 'canal_id'] },
+    ],
+  },
+
+  mensajes_encuesta_votos: {
+    table: 'mensajes_encuesta_votos',
+    audit: true,
+    fields: {
+      empresa_id: { type: 'INTEGER', notNull: true, default: 1, references: 'empresas(id)', onDelete: 'RESTRICT' },
+      encuesta_id: { type: 'INTEGER', notNull: true, required: true, references: 'mensajes_encuestas(id)', onDelete: 'CASCADE' },
+      usuario_id: { type: 'INTEGER', notNull: true, required: true, references: 'usuarios(id)', onDelete: 'CASCADE' },
+      opcion_idx: { type: 'INTEGER', notNull: true, required: true },
+    },
+    indexes: [
+      { name: 'idx_mensajes_encuesta_votos_unique', columns: ['empresa_id', 'encuesta_id', 'usuario_id'], unique: true },
+      { name: 'idx_mensajes_encuesta_votos_encuesta', columns: ['empresa_id', 'encuesta_id'] },
+    ],
+  },
+
+  mensajes_stickers: {
+    table: 'mensajes_stickers',
+    audit: true,
+    fields: {
+      empresa_id: { type: 'INTEGER', notNull: true, default: 1, references: 'empresas(id)', onDelete: 'RESTRICT' },
+      usuario_id: { type: 'INTEGER', notNull: true, required: true, references: 'usuarios(id)', onDelete: 'CASCADE' },
+      url: { type: 'TEXT', notNull: true, required: true },
+      nombre: { type: 'TEXT', default: '' },
+      creado_en: { type: 'TEXT', default: '' },
+    },
+    indexes: [
+      { name: 'idx_mensajes_stickers_usuario', columns: ['empresa_id', 'usuario_id'] },
+    ],
+  },
+
+  mensajes_topicos: {
+    table: 'mensajes_topicos',
+    audit: true,
+    fields: {
+      empresa_id: { type: 'INTEGER', notNull: true, default: 1, references: 'empresas(id)', onDelete: 'RESTRICT' },
+      usuario_id: { type: 'INTEGER', notNull: true, required: true, references: 'usuarios(id)', onDelete: 'CASCADE' },
+      topico: { type: 'TEXT', notNull: true, required: true },
+      canal_id: { type: 'INTEGER', references: 'mensajes_canales(id)', onDelete: 'CASCADE' },
+      creado_en: { type: 'TEXT', default: '' },
+    },
+    indexes: [
+      { name: 'idx_mensajes_topicos_usuario', columns: ['empresa_id', 'usuario_id'] },
+      { name: 'idx_mensajes_topicos_topico', columns: ['empresa_id', 'topico'] },
     ],
   },
 
