@@ -40,6 +40,7 @@ function textoCambio(c) {
 const FILTROS_META = [
   { id: 'todo', label: 'Todo' },
   { id: 'nota', label: 'Notas' },
+  { id: 'mensaje', label: 'Conversación' },
   { id: 'adjunto', label: 'Adjuntos' },
   { id: 'cambio', label: 'Cambios' },
 ];
@@ -58,6 +59,7 @@ export async function renderMetaPanel(container, { entidadTipo, entidadId, titul
 
   const notas = bundle.notas || [];
   const adjuntos = bundle.adjuntos || [];
+  const mensajes = bundle.mensajes || [];
   const cambios = bundle.cambios || [];
   const filtroActivo = FILTROS_META.some((f) => f.id === filtroInicial) ? filtroInicial : 'todo';
   const puedeCrearTarea = Boolean(onCrearTarea) || entidadTipo === 'proyecto';
@@ -65,6 +67,7 @@ export async function renderMetaPanel(container, { entidadTipo, entidadId, titul
   const items = [
     ...notas.map((n) => ({ kind: 'nota', fecha: n.created_at || '', ref: n })),
     ...adjuntos.map((a) => ({ kind: 'adjunto', fecha: a.created_at || '', ref: a })),
+    ...mensajes.map((m) => ({ kind: 'mensaje', fecha: m.creado_en || '', ref: m })),
     ...cambios.map((c) => ({ kind: 'cambio', fecha: c.creado_en || '', ref: c })),
   ].sort((a, b) => String(b.fecha).localeCompare(String(a.fecha)));
 
@@ -72,11 +75,23 @@ export async function renderMetaPanel(container, { entidadTipo, entidadId, titul
   const vacioPorFiltro = {
     todo: 'Sin actividad registrada.',
     nota: 'Sin notas internas.',
+    mensaje: 'Sin mensajes en este registro.',
     adjunto: 'Sin archivos adjuntos.',
     cambio: 'Sin cambios registrados.',
   };
 
   const itemHtml = (it) => {
+    if (it.kind === 'mensaje') {
+      const m = it.ref;
+      return `
+        <div class="sx-16cf6c">
+          <div class="sx-132437">
+            <span><strong>${esc(m.remitente_nombre || m.autor_nombre || 'Usuario')}</strong> · ${fmtDateTime(m.creado_en)}</span>
+            <span class="badge badge-info">Conversación</span>
+          </div>
+          <div class="sx-cc9088">${esc(m.cuerpo)}${m.asunto ? '' : ''}${m.adjunto_url ? `<div><a href="${esc(m.adjunto_url)}" target="_blank" rel="noopener">${esc(m.adjunto_nombre || 'Adjunto')}</a></div>` : ''}</div>
+        </div>`;
+    }
     if (it.kind === 'nota') {
       const n = it.ref;
       return `
@@ -146,6 +161,13 @@ export async function renderMetaPanel(container, { entidadTipo, entidadId, titul
           </form>
         </div>
         <div>
+          <h4 class="sx-4c7b29">Mensaje al equipo</h4>
+          <form id="meta-mensaje-form" class="sx-da64e6">
+            <input type="text" id="meta-mensaje-input" placeholder="Escribir en la conversación del registro..." required class="sx-da5cd6" />
+            <button type="submit" class="btn btn-primary">Enviar</button>
+          </form>
+        </div>
+        <div>
           <h4 class="sx-4c7b29">Subir archivo</h4>
           <div class="sx-a7409f">
             <input type="file" id="meta-file-input" multiple />
@@ -203,6 +225,22 @@ export async function renderMetaPanel(container, { entidadTipo, entidadId, titul
         body: JSON.stringify({ contenido }),
       });
       toast('Nota agregada');
+      await recargar();
+    } catch (err) {
+      toast(err.message, true);
+    }
+  });
+
+  container.querySelector('#meta-mensaje-form')?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const cuerpo = container.querySelector('#meta-mensaje-input').value.trim();
+    if (!cuerpo) return;
+    try {
+      await api(`/api/mensajes/entidad/${encodeURIComponent(entidadTipo)}/${encodeURIComponent(entidadId)}`, {
+        method: 'POST',
+        body: JSON.stringify({ cuerpo }),
+      });
+      toast('Mensaje enviado');
       await recargar();
     } catch (err) {
       toast(err.message, true);

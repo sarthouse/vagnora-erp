@@ -1,5 +1,6 @@
 import { api, toast } from '../../../lib/api.js';
 import { esc, fmtDateTimeAr, avatarHtml, renderActionBtn, cargarConFallback } from '../../../lib/format.js';
+import { mdToHtml } from '../../../lib/markdownLite.js';
 import { mountPageView, showFormModal, createModal } from '../../../lib/engine/index.js';
 import { registerRouteUnmount } from '../../../router.js';
 
@@ -7,9 +8,8 @@ const EMOJIS = ['😀', '😂', '😍', '👍', '👎', '🙏', '👏', '🔥', 
 
 /**
  * Conversaciones: lateral con canales y conversaciones directas, hilo
- * principal al estilo chat. Transporte en tiempo real por SSE con
- * respaldo de polling. Llamadas de voz y video 1 a 1 por WebRTC con
- * senalizacion sobre el mismo canal de eventos.
+ * principal al estilo chat. Tiempo real por SSE con respaldo de polling.
+ * Llamadas de voz y video 1 a 1 por WebRTC senalizadas por el mismo canal.
  */
 export async function renderMensajesView() {
   const root = document.getElementById('app-view');
@@ -17,15 +17,18 @@ export async function renderMensajesView() {
 
   const yo = window.__currentUser || {};
   let conversaciones = { canales: [], directos: [], usuarios: [] };
+  let recordatorios = [];
   let seleccion = null; // { tipo: 'canal' | 'dm', id }
   let mensajesActuales = [];
   let hayMas = false;
   let filtroBusqueda = '';
   let adjuntoPendiente = null; // { url, nombre }
+  let respuestaObjetivo = null; // { id, autor, extracto }
   let temporizador = null;
   let fuenteEventos = null;
   let sseVivo = false;
   let llamada = null; // { pc, streamLocal, remotoId, video, cerrarModal, entranteOferta }
+  const previewCache = new Map();
 
   const hiloEl = () => root.querySelector('#msg-hilo');
   const headEl = () => root.querySelector('#msg-hilo-head');
@@ -55,6 +58,23 @@ export async function renderMensajesView() {
     return `<span class="msg-avatar-wrap">${avatarHtml(usuario)}<span class="msg-presencia msg-presencia-${esc(estado)}" title="${esc(titulo)}" aria-hidden="true"></span></span>`;
   };
 
+  const nombresParaMenciones = () => {
+    const nombres = new Set(['todos']);
+    for (const u of [...(conversaciones.usuarios || []), ...(conversaciones.directos || [])]) {
+      if (u.username) nombres.add(u.username);
+    }
+    return nombres;
+  };
+
+  const resaltarMenciones = (html) => {
+    const nombres = [...nombresParaMenciones()]
+      .map((n) => String(n).replace(/[.*+?^${}()|[\]\\]/g, '\\$&'))
+      .filter(Boolean)
+      .sort((a, b) => b.length - a.length);
+    if (!nombres.length) return html;
+    return html.replace(new RegExp(`@(${nombres.join('|')})\\b`, 'gi'), '<span class="msg-mencion">@$1</span>');
+  };
+
   const pintarVacio = (texto) => {
     const hilo = hiloEl();
     if (hilo) hilo.innerHTML = `<div class="msg-vacio">${esc(texto)}</div>`;
@@ -64,6 +84,7 @@ export async function renderMensajesView() {
     const canalesEl = root.querySelector('#msg-canales');
     const dmsEl = root.querySelector('#msg-dms');
     const usuariosEl = root.querySelector('#msg-usuarios');
+    const recEl = root.querySelector('#msg-recordatorios');
     if (!canalesEl || !dmsEl || !usuariosEl) return;
 
     canalesEl.innerHTML = conversaciones.canales.length
@@ -99,6 +120,25 @@ export async function renderMensajesView() {
           </button>`).join('')
       : '<p class="muted">No hay otros usuarios en la empresa.</p>';
 
+    if (recEl) {
+      recEl.innerHTML = recordatorios.length
+        ? recordatorios.map((r) => `
+            <div class="msg-recordatorio">
+              <span class="msg-item-texts">
+                <span class="msg-item-name">${esc(r.texto)}</span>
+                <span class="msg-item-preview">Vence ${esc(fmtDateTimeAr(r.vence_en))}</span>
+              </span>
+              <button type="button" class="btn btn-sm" data-recordatorio-hecho="${r.id}">Hecho</button>
+            </div>`).join('')
+        : '<p class="muted">Sin recordatorios pendientes.</p>';
+      recEl.querySelectorAll('[data-recordatorio-hecho]').forEach((btn) => {
+        btn.addEventListener('click', async () => {
+          await api(`/api/mensajes/recordatorios/${btn.dataset.recordatorioHecho}/hecho`, { method: 'POST', body: {} }).catch(() => null);
+          await cargarRecordatorios();
+        });
+      });
+    }
+
     canalesEl.querySelectorAll('[data-msg-canal]').forEach((btn) => {
       btn.addEventListener('click', () => abrirCanal(Number(btn.dataset.msgCanal)));
     });
@@ -107,9 +147,55 @@ export async function renderMensajesView() {
     });
   };
 
+  const cargarRecordatorios = async () => {
+    const datos = await api('/api/mensajes/recordatorios').catch(() => null);
+    if (datos) recordatorios = datos.recordatorios || [];
+    pintarSidebar();
+  };
+
+  const urlDeMensaje = (m) => {
+    const match = String(m.cuerpo || '').match(/https?:\/\/[^\s<]+/);
+    return match ? match[0].replace(/[.,;:!?)]+$/, '') : null;
+  };
+
+  const resolverPreviews = () => {
+    const hilo = hiloEl();
+    if (!hilo) return;
+    hilo.querySelectorAll('[data-link-url]').forEach(async (host) => {
+      const url = host.dataset.linkUrl;
+      if (!url) return;
+      let preview = previewCache.get(url) || null;
+      if (!preview) {
+        preview = await api(`/api/mensajes/preview-link?url=${encodeURIComponent(url)}`).catch(() => null);
+        if (preview) previewCache.set(url, preview);
+      }
+      if (!preview || !host.isConnected) { host.remove(); return; }
+      host.innerHTML = `
+        <a class="msg-link-card" href="${esc(preview.url)}" target="_blank" rel="noopener noreferrer">
+          ${preview.imagen ? `<img class="msg-link-img" src="${esc(preview.imagen)}" alt="">` : ''}
+          <span class="msg-link-texts">
+            <strong>${esc(preview.titulo || preview.dominio)}</strong>
+            ${preview.descripcion ? `<small>${esc(preview.descripcion)}</small>` : ''}
+            <small class="muted">${esc(preview.dominio)}</small>
+          </span>
+        </a>`;
+    });
+  };
+
+  const adjuntoHtml = (m) => {
+    if (!m.adjunto_url) return '';
+    const esImagen = m.adjunto_url.startsWith('/uploads/imagenes/') || /\.(png|jpe?g|webp|gif)$/i.test(m.adjunto_url);
+    if (esImagen) {
+      return `<span><img class="msg-adjunto-img" src="${esc(m.adjunto_url)}" alt="${esc(m.adjunto_nombre || 'Adjunto')}"></span><span class="msg-adjunto-nombre">${esc(m.adjunto_nombre || 'Adjunto')}</span>`;
+    }
+    return `<span><a class="msg-adjunto-archivo" href="${esc(m.adjunto_url)}" target="_blank" rel="noopener">${esc(m.adjunto_nombre || 'Adjunto')}</a></span>`;
+  };
+
   const pintarHilo = (mensajes, { conservarScroll = false } = {}) => {
     const hilo = hiloEl();
     if (!hilo) return;
+    mensajesActuales = mensajes;
+    const porId = new Map(mensajes.map((m) => [Number(m.id), m]));
     const visibes = filtroBusqueda
       ? mensajes.filter((m) => `${m.asunto || ''} ${m.cuerpo || ''}`.toLowerCase().includes(filtroBusqueda.toLowerCase()))
       : mensajes;
@@ -128,9 +214,28 @@ export async function renderMensajesView() {
       if (ultimo && ultimo.remitente_usuario_id === m.remitente_usuario_id) ultimo.lineas.push(m);
       else grupos.push({ remitente_usuario_id: m.remitente_usuario_id, remitente_nombre: m.remitente_nombre, lineas: [m] });
     }
+    const miId = Number(yo.id || 0);
     const botonAnterior = hayMas && !filtroBusqueda
       ? '<div class="msg-cargar-ant"><button type="button" class="btn btn-sm" data-msg-anteriores>Cargar mensajes anteriores</button></div>'
       : '';
+    const lineaHtml = (m) => {
+      const original = m.responde_a_id ? porId.get(Number(m.responde_a_id)) : null;
+      const cita = m.responde_a_id
+        ? `<div class="msg-cita"><strong>${esc(original?.remitente_nombre || 'Mensaje')}</strong> ${esc((original?.cuerpo || 'Mensaje original').slice(0, 100))}</div>`
+        : '';
+      const url = urlDeMensaje(m);
+      return `<div class="msg-linea" data-msg-id="${m.id}">
+        ${cita}
+        <div class="msg-rich">${m.asunto ? `<span class="msg-asunto">${esc(m.asunto)}</span><br>` : ''}${resaltarMenciones(m.cuerpo ? mdToHtml(m.cuerpo) : '')}${adjuntoHtml(m)}</div>
+        ${url ? `<div class="msg-link-preview" data-link-url="${esc(url)}"></div>` : ''}
+        <div class="msg-linea-acciones">
+          <button type="button" class="btn btn-sm" data-responder="${m.id}">Responder</button>
+          <button type="button" class="btn btn-sm" data-recordar="${m.id}">Recordar</button>
+          ${Number(m.remitente_usuario_id) === miId ? `<button type="button" class="btn btn-sm" data-editar="${m.id}">Editar</button>` : ''}
+          ${m.editado_en ? '<span class="muted text-sm">(editado)</span>' : ''}
+        </div>
+      </div>`;
+    };
     hilo.innerHTML = botonAnterior + grupos.map((g) => `
       <div class="msg-grupo">
         ${avatarHtml({ id: g.remitente_usuario_id, nombre: g.remitente_nombre })}
@@ -139,10 +244,11 @@ export async function renderMensajesView() {
             <span class="msg-grupo-nombre">${esc(g.remitente_nombre || 'Usuario')}</span>
             <span class="msg-grupo-hora">${esc(fmtDateTimeAr(g.lineas[g.lineas.length - 1].creado_en))}</span>
           </div>
-          ${g.lineas.map((m) => `<div class="msg-linea">${m.asunto ? `<span class="msg-asunto">${esc(m.asunto)}</span><br>` : ''}${esc(m.cuerpo)}${m.adjunto_url ? `<span><img class="msg-adjunto-img" src="${esc(m.adjunto_url)}" alt="${esc(m.adjunto_nombre || 'Adjunto')}"></span><span class="msg-adjunto-nombre">${esc(m.adjunto_nombre || 'Adjunto')}</span>` : ''}</div>`).join('')}
+          ${g.lineas.map(lineaHtml).join('')}
         </div>
       </div>`).join('');
     hilo.querySelector('[data-msg-anteriores]')?.addEventListener('click', cargarAnteriores);
+    resolverPreviews();
     if (conservarScroll) hilo.scrollTop = hilo.scrollHeight - altoPrevio + arribaPrevio;
     else if (cercaPrevio) hilo.scrollTop = hilo.scrollHeight;
   };
@@ -153,6 +259,7 @@ export async function renderMensajesView() {
       conversaciones = datos;
       pintarSidebar();
     }
+    await cargarRecordatorios();
     return datos;
   };
 
@@ -190,6 +297,8 @@ export async function renderMensajesView() {
   const abrirCanal = async (canalId) => {
     seleccion = { tipo: 'canal', id: canalId };
     filtroBusqueda = '';
+    respuestaObjetivo = null;
+    pintarRespuestaChip();
     pintarSidebar();
     const head = headEl();
     const hilo = await api(`/api/mensajes/canales/${canalId}/mensajes`).catch((err) => { toast(err.message, true); return null; });
@@ -217,6 +326,8 @@ export async function renderMensajesView() {
   const abrirDM = async (usuarioId) => {
     seleccion = { tipo: 'dm', id: usuarioId };
     filtroBusqueda = '';
+    respuestaObjetivo = null;
+    pintarRespuestaChip();
     pintarSidebar();
     const head = headEl();
     const hilo = await api(`/api/mensajes/hilos/${usuarioId}`).catch((err) => { toast(err.message, true); return null; });
@@ -245,7 +356,6 @@ export async function renderMensajesView() {
     const datos = await api(`/api/mensajes/canales/${canalId}/miembros`).catch((err) => { toast(err.message, true); return null; });
     if (!datos) return;
     const yaMiembros = new Set(datos.miembros.map((m) => m.usuario_id));
-    const misIds = new Set((conversaciones.usuarios || []).filter((u) => !yaMiembros.has(u.id)).map((u) => String(u.id)));
     createModal({
       title: `Miembros de #${datos.canal.nombre}`,
       size: 'md',
@@ -262,7 +372,7 @@ export async function renderMensajesView() {
           <label><span>Agregar usuario</span>
             <select id="msg-agregar-miembro">
               <option value="">Elegí un usuario…</option>
-              ${(conversaciones.usuarios || []).filter((u) => misIds.has(String(u.id))).map((u) => `<option value="${u.id}">${esc(u.nombre)}</option>`).join('')}
+              ${(conversaciones.usuarios || []).filter((u) => !yaMiembros.has(u.id)).map((u) => `<option value="${u.id}">${esc(u.nombre)}</option>`).join('')}
             </select>
           </label>
         </div>`,
@@ -319,7 +429,7 @@ export async function renderMensajesView() {
         <div class="msg-llamada-videos">
           <div><div class="muted text-sm">Vos</div><video id="msg-llamada-local" autoplay muted playsinline></video></div>
           <div><div class="muted text-sm">${esc(titulo)}</div><video id="msg-llamada-remoto" autoplay playsinline></video></div>
-        </div>`,
+        </div>${video ? '' : '<p class="muted text-sm">Llamada de voz</p>'}`,
       footerHtml: entrante
         ? `<button type="button" class="btn" id="msg-llamada-rechazar">Rechazar</button><button type="button" class="btn btn-primary" id="msg-llamada-aceptar">Aceptar</button>`
         : `<button type="button" class="btn btn-danger" id="msg-llamada-colgar">Colgar</button>`,
@@ -417,12 +527,20 @@ export async function renderMensajesView() {
     chip.querySelector('#msg-quitar-adjunto')?.addEventListener('click', limpiarAdjunto);
   };
 
+  const pintarRespuestaChip = () => {
+    const chip = root.querySelector('#msg-respuesta-chip');
+    if (!chip) return;
+    chip.innerHTML = respuestaObjetivo
+      ? `<span>Respondiendo a <strong>${esc(respuestaObjetivo.autor)}</strong>: ${esc(respuestaObjetivo.extracto)}</span>${renderActionBtn({ icon: 'close', title: 'Cancelar respuesta', attrs: { id: 'msg-quitar-respuesta' } })}`
+      : '';
+    chip.querySelector('#msg-quitar-respuesta')?.addEventListener('click', () => {
+      respuestaObjetivo = null;
+      pintarRespuestaChip();
+    });
+  };
+
   const adjuntarArchivo = async (file) => {
     if (!file) return;
-    if (!String(file.type || '').startsWith('image/')) {
-      toast('Por ahora solo se pueden adjuntar imágenes (PNG, JPEG o WebP).', true);
-      return;
-    }
     const dataUrl = await new Promise((resolve, reject) => {
       const reader = new FileReader();
       reader.onload = () => resolve(reader.result);
@@ -431,8 +549,14 @@ export async function renderMensajesView() {
     }).catch(() => null);
     if (!dataUrl) { toast('No se pudo leer el archivo.', true); return; }
     try {
-      const res = await api('/api/uploads/imagen', { method: 'POST', body: { dataUrl } });
-      adjuntoPendiente = { url: res.url, nombre: file.name };
+      let res;
+      if (String(file.type || '').startsWith('image/')) {
+        res = await api('/api/uploads/imagen', { method: 'POST', body: { dataUrl } });
+        adjuntoPendiente = { url: res.url, nombre: file.name };
+      } else {
+        res = await api('/api/mensajes/adjuntos', { method: 'POST', body: { dataUrl, nombre: file.name } });
+        adjuntoPendiente = { url: res.url, nombre: res.nombre || file.name };
+      }
       pintarAdjunto();
     } catch (err) {
       toast(err.message, true);
@@ -494,13 +618,21 @@ export async function renderMensajesView() {
     if (btn) btn.disabled = true;
     try {
       const adjunto = adjuntoPendiente || {};
+      const payload = {
+        cuerpo,
+        adjunto_url: adjunto.url || '',
+        adjunto_nombre: adjunto.nombre || '',
+        responde_a_id: respuestaObjetivo?.id || null,
+      };
       if (seleccion.tipo === 'canal') {
-        await api(`/api/mensajes/canales/${seleccion.id}/mensajes`, { method: 'POST', body: { cuerpo, adjunto_url: adjunto.url || '', adjunto_nombre: adjunto.nombre || '' } });
+        await api(`/api/mensajes/canales/${seleccion.id}/mensajes`, { method: 'POST', body: payload });
       } else {
-        await api('/api/mensajes', { method: 'POST', body: { destinatario_usuario_id: seleccion.id, cuerpo, adjunto_url: adjunto.url || '', adjunto_nombre: adjunto.nombre || '' } });
+        await api('/api/mensajes', { method: 'POST', body: { ...payload, destinatario_usuario_id: seleccion.id } });
       }
       inp.value = '';
       limpiarAdjunto();
+      respuestaObjetivo = null;
+      pintarRespuestaChip();
       if (seleccion.tipo === 'canal') await abrirCanal(seleccion.id);
       else await abrirDM(seleccion.id);
     } catch (err) {
@@ -575,6 +707,8 @@ export async function renderMensajesView() {
           <nav id="msg-canales"></nav>
           <div class="msg-side-head"><span>Conversaciones</span></div>
           <nav id="msg-dms"></nav>
+          <div class="msg-side-head"><span>Recordatorios</span></div>
+          <nav id="msg-recordatorios"></nav>
           <div class="msg-side-head"><span>Usuarios</span></div>
           <nav id="msg-usuarios"></nav>
           <div class="msg-estado">
@@ -590,16 +724,18 @@ export async function renderMensajesView() {
         <section class="msg-main" aria-label="Conversación">
           <header class="msg-hilo-head" id="msg-hilo-head"><span class="msg-hilo-head-nombre">Conversaciones</span></header>
           <div class="msg-hilo" id="msg-hilo"><div class="msg-vacio">Cargando…</div></div>
+          <div class="msg-adjunto-chip" id="msg-respuesta-chip"></div>
           <div class="msg-adjunto-chip" id="msg-adjunto-chip"></div>
+          <div class="msg-menciones" id="msg-menciones" hidden></div>
           <div class="msg-emojis" id="msg-emojis" aria-label="Emojis">
             ${EMOJIS.map((e) => `<button type="button" class="msg-emoji-btn" data-emoji="${e}" aria-label="Insertar ${e}">${e}</button>`).join('')}
           </div>
           <div class="msg-composer">
             <span class="msg-composer-btns">
-              ${renderActionBtn({ icon: 'attach', title: 'Adjuntar imagen', attrs: { id: 'msg-adjuntar' } })}
+              ${renderActionBtn({ icon: 'attach', title: 'Adjuntar archivo', attrs: { id: 'msg-adjuntar' } })}
               ${renderActionBtn({ icon: 'emoji', title: 'Emojis', attrs: { id: 'msg-emojis-btn' } })}
             </span>
-            <input type="file" id="msg-archivo" accept="image/png,image/jpeg,image/webp" hidden>
+            <input type="file" id="msg-archivo" accept="image/png,image/jpeg,image/webp,application/pdf,.txt,.zip" hidden>
             <textarea id="msg-input" rows="2" placeholder="Escribí un mensaje… /ayuda muestra los comandos"></textarea>
             <button type="button" class="btn btn-primary" id="msg-enviar">Enviar</button>
           </div>
@@ -609,20 +745,59 @@ export async function renderMensajesView() {
 
   root.querySelector('#msg-nuevo-canal')?.addEventListener('click', () => nuevoCanal(''));
   root.querySelector('#msg-enviar')?.addEventListener('click', enviar);
-  root.querySelector('#msg-input')?.addEventListener('keydown', (e) => {
+  const inp = inputEl();
+  inp?.addEventListener('keydown', (e) => {
     if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); enviar(); }
   });
+
+  const pintarSugerenciasMencion = () => {
+    const caja = root.querySelector('#msg-menciones');
+    if (!caja || !inp) return;
+    const hastaCursor = inp.value.slice(0, inp.selectionStart ?? inp.value.length);
+    const match = hastaCursor.match(/@([\w.-]*)$/);
+    if (!match) { caja.hidden = true; caja.innerHTML = ''; return; }
+    const q = match[1].toLowerCase();
+    const candidatos = [];
+    if (seleccion?.tipo === 'canal') candidatos.push({ username: 'todos', nombre: 'todos' });
+    for (const u of [...(conversaciones.usuarios || []), ...(conversaciones.directos || []).map((d) => ({ id: d.usuario_id, nombre: d.nombre, username: d.username }))]) {
+      if (u.username && (!q || u.username.toLowerCase().includes(q) || String(u.nombre || '').toLowerCase().includes(q))) {
+        if (!candidatos.some((c) => c.username === u.username)) candidatos.push(u);
+      }
+    }
+    if (!candidatos.length) { caja.hidden = true; caja.innerHTML = ''; return; }
+    caja.hidden = false;
+    caja.innerHTML = candidatos.slice(0, 6).map((u) => `
+      <button type="button" class="msg-mencion-item" data-mencion-user="${esc(u.username)}">${avatarHtml(u)}<span>@${esc(u.username)}</span><span class="muted">${esc(u.nombre || '')}</span></button>`).join('');
+    caja.querySelectorAll('[data-mencion-user]').forEach((btn) => {
+      btn.addEventListener('mousedown', (e) => {
+        e.preventDefault();
+        const textoPrevio = inp.value.slice(0, inp.selectionStart ?? inp.value.length);
+        const base = textoPrevio.replace(/@[\w.-]*$/, `@${btn.dataset.mencionUser} `);
+        const resto = inp.value.slice(inp.selectionStart ?? inp.value.length);
+        inp.value = base + resto;
+        inp.focus();
+        inp.selectionStart = inp.selectionEnd = base.length;
+        caja.hidden = true;
+      });
+    });
+  };
+  inp?.addEventListener('input', pintarSugerenciasMencion);
+  inp?.addEventListener('blur', () => {
+    setTimeout(() => { const caja = root.querySelector('#msg-menciones'); if (caja) caja.hidden = true; }, 180);
+  });
+
   root.querySelector('#msg-emojis-btn')?.addEventListener('click', () => {
     root.querySelector('#msg-emojis')?.classList.toggle('is-open');
   });
   root.querySelectorAll('[data-emoji]').forEach((btn) => {
     btn.addEventListener('click', () => {
-      const inp = inputEl();
-      if (!inp) return;
-      const inicio = inp.selectionStart ?? inp.value.length;
-      inp.value = `${inp.value.slice(0, inicio)}${btn.dataset.emoji}${inp.value.slice(inicio)}`;
-      inp.focus();
-      inp.selectionStart = inp.selectionEnd = inicio + btn.dataset.emoji.length;
+      const el = inputEl();
+      if (!el) return;
+      const inicio = el.selectionStart ?? el.value.length;
+      el.value = `${el.value.slice(0, inicio)}${btn.dataset.emoji}${el.value.slice(inicio)}`;
+      el.focus();
+      el.selectionStart = el.selectionEnd = inicio + btn.dataset.emoji.length;
+      pintarSugerenciasMencion();
     });
   });
   root.querySelector('#msg-adjuntar')?.addEventListener('click', () => root.querySelector('#msg-archivo')?.click());
@@ -632,6 +807,76 @@ export async function renderMensajesView() {
   });
   root.querySelector('#msg-mi-estado')?.addEventListener('change', guardarEstado);
   root.querySelector('#msg-mi-estado-texto')?.addEventListener('change', guardarEstado);
+
+  hiloEl()?.addEventListener('click', async (e) => {
+    const btnResponder = e.target.closest('[data-responder]');
+    const btnRecordar = e.target.closest('[data-recordar]');
+    const btnEditar = e.target.closest('[data-editar]');
+    const btnGuardarEdicion = e.target.closest('[data-editar-guardar]');
+    const btnCancelarEdicion = e.target.closest('[data-editar-cancelar]');
+    if (btnResponder) {
+      const original = mensajesActuales.find((m) => Number(m.id) === Number(btnResponder.dataset.responder));
+      if (!original) return;
+      respuestaObjetivo = {
+        id: original.id,
+        autor: original.remitente_nombre || 'Usuario',
+        extracto: String(original.cuerpo || original.asunto || 'Adjunto').slice(0, 80),
+      };
+      pintarRespuestaChip();
+      inputEl()?.focus();
+      return;
+    }
+    if (btnRecordar) {
+      const original = mensajesActuales.find((m) => Number(m.id) === Number(btnRecordar.dataset.recordar));
+      if (!original) return;
+      const vals = await showFormModal({
+        title: 'Recordarme este mensaje',
+        submitLabel: 'Crear recordatorio',
+        fields: [
+          { name: 'texto', label: 'Texto del recordatorio *', required: true, value: String(original.cuerpo || '').slice(0, 200) },
+          { name: 'en_minutos', label: 'En minutos', type: 'number', value: 60, min: 1 },
+        ],
+      }).catch(() => null);
+      if (!vals?.texto?.trim()) return;
+      try {
+        await api('/api/mensajes/recordatorios', { method: 'POST', body: { texto: vals.texto.trim(), en_minutos: Number(vals.en_minutos || 60), mensaje_id: original.id } });
+        toast('Recordatorio creado');
+        await cargarRecordatorios();
+      } catch (err) { toast(err.message, true); }
+      return;
+    }
+    if (btnEditar) {
+      const linea = btnEditar.closest('.msg-linea');
+      if (!linea) return;
+      const original = mensajesActuales.find((m) => Number(m.id) === Number(btnEditar.dataset.editar));
+      if (!original) return;
+      const caja = document.createElement('div');
+      caja.className = 'msg-editar-caja';
+      caja.innerHTML = `
+        <textarea rows="2">${esc(original.cuerpo || '')}</textarea>
+        <span class="msg-composer-btns">
+          <button type="button" class="btn btn-sm" data-editar-cancelar>Cancelar</button>
+          <button type="button" class="btn btn-sm btn-primary" data-editar-guardar="${original.id}">Guardar</button>
+        </span>`;
+      const cuerpoEl = linea.querySelector('.msg-rich');
+      if (cuerpoEl) cuerpoEl.replaceWith(caja);
+      caja.querySelector('textarea')?.focus();
+      return;
+    }
+    if (btnCancelarEdicion) {
+      await cargarHiloActual();
+      return;
+    }
+    if (btnGuardarEdicion) {
+      const caja = btnGuardarEdicion.closest('.msg-editar-caja');
+      const cuerpo = caja?.querySelector('textarea')?.value.trim();
+      if (!cuerpo) { toast('El mensaje no puede quedar vacío.', true); return; }
+      try {
+        await api(`/api/mensajes/${btnGuardarEdicion.dataset.editarGuardar}`, { method: 'PUT', body: { cuerpo } });
+        await cargarHiloActual();
+      } catch (err) { toast(err.message, true); }
+    }
+  });
 
   // Tiempo real por SSE con respaldo de polling
   try {
@@ -644,10 +889,10 @@ export async function renderMensajesView() {
         await manejarSenalLlamada(datos.senal, datos.remitente_usuario_id);
         return;
       }
-      if (datos.tipo === 'mensaje') {
+      if (datos.tipo === 'mensaje' || datos.tipo === 'mensaje_editado') {
         const esMiHilo = seleccion && (
           (seleccion.tipo === 'canal' && Number(datos.canal_id) === Number(seleccion.id))
-          || (seleccion.tipo === 'dm' && Number(datos.remitente_usuario_id) === Number(seleccion.id))
+          || (seleccion.tipo === 'dm' && !datos.canal_id && Number(datos.remitente_usuario_id) === Number(seleccion.id))
         );
         await refrescarSidebar();
         if (esMiHilo) await cargarHiloActual();
@@ -667,6 +912,7 @@ export async function renderMensajesView() {
     if (selEstado && miPresencia?.estado) selEstado.value = miPresencia.estado;
     if (inpEstado && miPresencia?.estado_texto) inpEstado.value = miPresencia.estado_texto;
   } catch { /* presencia propia opcional */ }
+  await cargarRecordatorios();
 
   if (conversaciones.canales.length) await abrirCanal(conversaciones.canales[0].id);
   else if (conversaciones.directos.length) await abrirDM(conversaciones.directos[0].usuario_id);
