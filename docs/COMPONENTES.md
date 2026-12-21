@@ -35,7 +35,9 @@
 | :--- | :--- | :--- |
 | Página | `mountPageView` (layoutEngine) | Cabecera, acciones, KPIs y solapas estándar; prohibido armar `<div class="page-header">` a mano |
 | Vista por entidad | `mountEntityView` (viewEngine) | Definición por metadata: datasource, filtros, KPIs y modos (solo vistas alternativas; alta/edición = ruta de detalle) — estándar §16 |
-| Ficha de documento | `mountDetailView` + `mountViewSchema` | Header siempre visible, stepper de estados, botones inteligentes, solapas (Cobros/Tareas/Auditoría vía `meta`); sin KPIs |
+| Ficha de documento | `mountDetailView` + `mountViewSchema` | Dos contenedores de igual alto: ficha —header siempre visible, stepper de estados, botones inteligentes, solapas propias— y lateral Actividad y tareas (ver fila siguiente); sin KPIs |
+| Panel lateral de actividad | Lateral de `mountDetailView` + `renderMetaPanel` (`public/lib/metaPanel.js`) | Se monta solo cuando la ficha declara `meta` (salvo `metaLateral: false`): auditoría siempre visible, tareas vinculadas integradas, compositor único Nota interna/Mensaje al equipo y línea de tiempo filtrable por tipo junto al título. Toggle «Actividad y tareas» con contador (`ve-meta-count`) y estado persistido; cajón superpuesto en móvil. Modo `compacto` para el lateral |
+| Selector de fecha y hora | `mountDateTimePicker` (`public/lib/datetimePicker.js`) | Reemplaza al nativo `datetime-local`: grilla mensual, hora/minuto y período, estilos por tokens en ambos temas, volteo según espacio. El valor vive en un input oculto como hora pared en la zona configurada; respeta `hora_24` y `zona_horaria` de Parámetros técnicos vía `format.js`. Lo usan Conversaciones (programar) y `mountFormFields` |
 | Tarjeta | `.card` + `.card-header` + `.card-body` | Hijos directos `h2/h3/p/pre` tienen respiro lateral global; no pegar texto a los bordes |
 | Solapas | `.ve-detail-tabs` / `.ve-detail-tab` | Activa en azul de acción (nunca rojo: `--color-accent` es danger) |
 | Selector de modo | `renderViewSwitcher` (layoutEngine) | Lista/Kanban/Gantt/Calendario/Árbol/Mosaicos; preferencia persistida con `persistedViewMode`/`savePersistedViewMode` |

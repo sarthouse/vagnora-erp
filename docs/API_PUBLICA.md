@@ -126,8 +126,14 @@ Todo opera **como el usuario autenticado**: los directos solo se ven entre parti
 y los canales exigen membresía; no hay lectura global de conversaciones ajenas.
 
 - **Listados**: `GET /api/mensajes/conversaciones` (canales y directos con `total_mensajes`,
-  `no_leidos`, presencia, `yo` y `bot`), `GET /api/mensajes/bandeja`,
+  `no_leidos`, presencia, `yo` y `bot`), `GET /api/mensajes/bandeja` (notificaciones del
+  usuario; `no_leidas` cuenta el total sin leer y `?solo_no_leidas=1` filtra),
   `GET /api/mensajes/no-leidos/count`.
+- **Bandeja**: `POST /api/mensajes/bandeja/:id/leida` marca una leída,
+  `POST /api/mensajes/bandeja/leidas` marca todas, `POST /api/mensajes/bandeja/vaciar-leidas`
+  borra solo las leídas y `DELETE /api/mensajes/bandeja/:id` descarta una notificación.
+  Cada ítem trae `mensaje` (con remitente), `canal_nombre`, `tipo` (`dm`, `mencion`,
+  `todos`, `llamada`, `recordatorio`, entre otros) y `leida_en`.
 - **Hilos**: `GET /api/mensajes/hilos/:usuarioId` y `GET /api/mensajes/canales/:id/mensajes`
   (abrir el hilo marca vistos salvo que la preferencia `auto_leido` esté apagada),
   `GET /api/mensajes/hilos/:usuarioId?antes_id=` para paginar hacia atrás,
@@ -161,6 +167,29 @@ y los canales exigen membresía; no hay lectura global de conversaciones ajenas.
   `notif_escritorio`, `mostrar_hora`) y `POST /api/mensajes/presencia` `{ estado, texto }`.
 - **Tiempo real**: `GET /api/mensajes/eventos` (SSE, autenticado; tope de 5 conexiones por usuario)
   y `POST /api/mensajes/escribiendo` como señal efímera de tipeo.
+
+## Importación y exportación masiva
+
+Contrato unificado por entidad (`contactos`, `productos`, `recetas`, `categorias`,
+`variantes`, `cuentas_contables`; con `fuente: "json"` también el resto del registro
+JSON). Acepta `rows` ya parseadas o `archivo_base64` de un XLSX, y el campo opcional
+`defaults` —objeto columna→valor que rellena celdas vacías o faltantes antes de
+validar e importar—:
+
+- `GET /api/intercambio/entidades` — entidades soportadas.
+- `GET /api/intercambio/:entidad/plantilla` — plantilla de ejemplo.
+- `GET /api/intercambio/:entidad/exportar` — respaldo completo de la entidad.
+- `POST /api/intercambio/:entidad/previsualizar` `{ rows | archivo_base64, defaults?, mode?, fuente? }`:
+  corre la importación en **seco** (transacción con rollback) y responde sin guardar nada:
+  `total`, `creados`/`actualizados`/`omitidos` de la simulación, `errores[]` por fila
+  (`{ fila, campo, motivo }`), `columnas` (`esperadas`, `detectadas`, `faltantes`,
+  `desconocidas`, `obligatoriasFaltantes`), `defaultsAplicados` (conteo por columna) y
+  `muestra` (primeras 50 filas ya con defaults, con sus errores por fila).
+- `POST /api/intercambio/:entidad/importar` `{ rows | archivo_base64, defaults?, mode?, fuente?, dryRun? }`:
+  importa en forma atómica (si una fila falla en modo real, no entra nada) y responde
+  `{ entidad, dryRun, total, importados, creados, actualizados, omitidos, errores }`.
+  Con `dryRun: true` devuelve el mismo conteo sin persistir. `mode`: `upsert` (default)
+  o `skip_existing`. Límite de filas por lote según el proveedor (5000 en CSV/XLSX).
 
 ## Referencia viva
 

@@ -194,7 +194,7 @@ Regla única: todo documento persistido se imprime con `GET /api/print/{recurso}
 | `actions`, `steps`, `currentStep` | `Array<{ label, primary?, href?, className?, onClick? }>`, `Array`, `string` | Barra de estado (`.ve-detail-statusbar`) con acciones y stepper |
 | `smartButtons`, `kpis` | `Array<{ label, count, icon?, href?, onClick? }>`, `[]` | En fichas documentales usar `kpis: []` (regla §7) |
 | `mainHtml`, `tabs`, `defaultTab` | `string`, `Array<{ id, label, html?, render? }>`, `string \| null` | Cuerpo `.ve-doc-sheet` y pestañas con memoria por ruta |
-| `meta` | `{ entidadTipo, entidadId, titulo, record?, render? } \| null` | Inyecta automáticamente la pestaña final **"Auditoría y Notas"** (`id: 'auditoria'`) cuando existen pestañas |
+| `meta` | `{ entidadTipo, entidadId, titulo, record?, render? } \| null` | Monta el lateral derecho «Actividad y tareas» (auditoría siempre visible, tareas vinculadas integradas, compositor único Nota/Mensaje, línea de tiempo filtrable) en su propio contenedor junto a la ficha; con `metaLateral: false` vuelve a inyectar las pestañas automáticas Tareas/Auditoría y Notas |
 | `sidebarHtml`, `sidebarPosition`, `onMountSidebar`, `onAfterMount` | `string`, `'right' \| 'bottom'`, `fn`, `fn` | Panel lateral/inferior (ej. `renderMetaPanel`) |
 
 ### `mountViewSchema(container, schema)` (`viewEngine.js`)
@@ -207,7 +207,7 @@ Motor declarativo basado en esquema (`ViewSchema`) sobre `detailEngine.js` y `ta
 | `statusbar`, `kpis`, `smartButtons` | `{ actions, steps, currentStep }`, `Array`, `Array` | Barra de estado con acciones y stepper |
 | `state` | `Object` | Estado reactivo compartido con los campos de `sheet.groups` |
 | `sheet.groups`, `sheet.tabs` | `Array<{ title, columns?, fields: ViewFieldSchema[] }>`, `Array` | Grupos de 2 columnas (`.ve-doc-fields-grid`) y pestañas estilo notebook |
-| `meta` | `{ entidadTipo, entidadId, titulo, record?, render? }` | Inyecta automáticamente la pestaña final **"Auditoría y Notas"** |
+| `meta` | `{ entidadTipo, entidadId, titulo, record?, render? }` | Monta el lateral «Actividad y tareas» de `mountDetailView` (ver arriba) |
 | Widgets en `ViewFieldSchema` | `many2one` \| `tags` \| `stock-indicator` | `many2one` (link en lectura / `mountCombobox` con `detailRoute` en edición), `tags` (`.ve-pill-tag` / `mountMultiSelect`), `stock-indicator` (indicador semáforo en `sheetEngine.js`) |
 | `avatarField`, `hero`, `statusbar.actions[].visible` | `string`, `{ render }`, `fn(state, record)` | Encabezado protagonista con avatar `88x88px` y visibilidad condicional de acciones |
 | `totalsSlot`, `sheet.footerHtml`, `sheet.renderFooter` | `string`, `string`, `fn(host, state)` | Bloque de líneas, totales fiscales o trazabilidad acoplado al pie de la hoja |

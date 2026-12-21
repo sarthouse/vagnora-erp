@@ -21,6 +21,7 @@ El resumen del día a día: ventas, cobros, pagos, caja disponible y alertas de 
 
 - Usá los botones de período —hoy, últimos 7 días, este mes, este año o histórico— o el rango desde/hasta.
 - Los accesos directos de arriba a la derecha crean venta, compra u orden sin pasar por los listados.
+- **Panel lateral en las fichas**: al abrir un registro, el lateral derecho muestra su actividad —auditoría siempre visible, tareas vinculadas, notas, conversación del registro y adjuntos— sin cambiar de solapa. El botón «Actividad y tareas» del encabezado lo despliega o lo cierra, y recuerda tu elección; en pantallas chicas se abre como cajón superpuesto. El compositor del panel es único: elegís destino —Nota interna o Mensaje al equipo— y escribís ahí.
 
 ## Ventas
 
@@ -228,19 +229,29 @@ Mensajería interna del equipo: mensajes directos, canales, notas para mí y un 
 - **Rutas directas**: `/mensajes/<usuario>` abre el directo con esa persona, `/mensajes/me` abre tus notas, `/mensajes/bot` abre el bot, `/mensajes/canal/<id>` un canal y `/mensajes/<id>` el canal con ese número. Al moverte, la dirección se actualiza sola para compartirla.
 - **Notas para mí**: tu espacio fijo arriba de las conversaciones, sin notificaciones hacia vos mismo, ideal para escribirte cosas y recordatorios.
 - **Canales**: crear con integrantes, conversación grupal y sala virtual enlazada. Desde la información del canal se edita nombre y descripción, se transfiere la propiedad y se sale del canal; solo el creador puede quitar a otros integrantes.
-- **Al escribir**: Enter envía y Ctrl+Enter hace línea nueva —invertible en Preferencias—; ↑ con la caja vacía edita tu último mensaje. El botón **＋** unifica las opciones: grabar nota de voz, adjuntar archivos e imágenes, emojis, respuestas rápidas, programar el envío, encuesta del canal y fondo del chat.
-- **Respuestas rápidas y comandos**: las respuestas rápidas se guardan por usuario y aparecen también en el menú de comandos al tipear `/`, junto a `/canal`, `/buscar`, `/ir` y `/ayuda` —este último abre un menú rápido, sin modal—.
+- **Al escribir**: Enter envía y Ctrl+Enter hace línea nueva por defecto para todos —invertible en Preferencias—; ↑ con la caja vacía edita tu último mensaje. Los botones hacen una sola cosa cada uno: emojis, adjuntar, respuestas rápidas, encuesta y programar; el micrófono ocupa el lugar de Enviar sin texto y el avión de papel solo aparece cuando hay contenido.
+- **Respuestas rápidas y comandos**: las respuestas rápidas se guardan por usuario y aparecen también en el menú de comandos al tipear `/`, junto a `/canal`, `/buscar`, `/ir`, `/tarea` y `/ayuda` —este último abre un menú rápido, sin modal—. Con `/tarea <título> @<usuario>` creás una tarea asignada a esa persona desde cualquier conversación; sin `@` queda para vos. El bot no crea tareas, solo las lista.
 - **Vagnora Bot**: por directo responde `stock <término>`, `ventas`, `caja`, `compras`, `resumen`, `vencimientos`, `stock bajo`, `casos`, `tareas`, `en linea`, `hora` y `ayuda`. Además avisa las cuotas de suscripciones en el canal del sistema y te manda los recordatorios vencidos.
 - **En cada mensaje**: responder citado —tocar la cita salta al mensaje original—, reaccionar con el botón de emoji al pasar el mouse, fijar, recordarme en un menú rápido con atajos de tiempo, copiar, reenviar a contactos o canales eligiendo destino, y selección múltiple para copiar, reenviar o eliminar en bloque. Editar solo dentro de la hora de enviado, con historial; lo eliminado va a la Papelera y se puede restaurar.
-- **Vistos y conteos**: cada mensaje muestra su hora y, en los tuyos, si fue visto; el lateral indica el total de mensajes de cada conversación. La Papelera guarda tus eliminados con botón de restaurar.
+- **Vistos y conteos**: el hilo agrupa por día con separadores —Hoy, Ayer, el día de semana reciente o la fecha—; cada mensaje muestra su hora con sombra para leerse sobre cualquier fondo y, en los tuyos, si fue visto y a qué hora se editó cuando aplica. El lateral indica el total de mensajes de cada conversación. La Papelera guarda tus eliminados con botón de restaurar.
 - **Buscador por conversación**: la lupa del encabezado busca dentro del hilo con sintaxis `desde:`, `hasta:`, `de:` y `tipo:` —texto, imagen, audio, documento o enlace— combinables con texto libre. El buscador global acepta la misma sintaxis.
-- **Solapas**: Bandeja de entradas —directos, menciones, recordatorios y llamadas sin leer, con clic que navega al contexto—, Papelera, Programados —con cancelación— y Preferencias.
+- **Campana de la barra superior**: abre un menú flotante de notificaciones sin salir de la pantalla donde estás, con filtros Todas, No leídas y Leídas, botón × para descartar cada aviso, «Marcar todas como leídas» y acceso a la bandeja completa. El contador cuenta notificaciones sin leer. Al tocar una, se marca leída y navega a su conversación.
+- **Solapas**: Bandeja de entradas —con filtros Todas, Menciones, Llamadas, Recordatorios y Directos; si te mencionan a vos o a `@todos`, el mensaje queda destacado y la mención resaltada; el clic navega al contexto—, Papelera, Programados —con cancelación— y Preferencias. Las tres pantallas comparten el mismo estilo de títulos, descripciones y filas.
 - **Preferencias**: avisos por correo y por menciones, vista previa de enlaces, Enter envía, marcado como leído automático al abrir —apagado deja el botón «Marcar como leído» en el encabezado—, avisos de escritorio y sonido, mostrar hora y vistos, fondo del chat —Trama por defecto, Rayas, Cuadros o Ninguno— y **Tópicos del sistema**: suscripción a eventos —venta confirmada, cierre de caja, error de respaldo, error de emisión fiscal, pago en revisión, caso cerrado y más— con destino a tu directo del bot o a un canal elegido.
 - **Multimedia**: las vistas previas de enlaces se cargan en segundo plano y muestran imagen grande, título, descripción y dominio, también al escribir. Tocá cualquier imagen o video para abrir el visor a pantalla completa, con navegación entre los medios de la conversación, descarga y guardado como sticker. La información de la conversación incluye la galería de adjuntos.
 - **Stickers**: cada usuario guarda los suyos —no se comparten— comprimidos a 512 px. Se crean desde una imagen, se guardan desde cualquier imagen recibida y se envían desde el panel de emojis.
 - **Presencia y mi información**: tu estado —Disponible, Ocupado, Ausente— se elige en la barra inferior y quien nunca se conectó figura «No disponible». Tocando tu avatar ves tu ficha: usuario, correo, empresa, grupo, rol y última conexión.
-- **Llamadas**: voz y video 1 a 1 desde el encabezado, y sala virtual grupal por canal.
+- **Llamadas y reuniones**: voz y video 1 a 1 desde el encabezado, en un panel flotante sobre el chat con temporizador —podés seguir conversando mientras—, controles de micrófono, cámara y compartir pantalla, y registro de cada llamada en la información de la conversación. En los canales, los botones de voz y video inician una **reunión grupal nativa** entre los miembros conectados —los demás reciben la invitación en el momento—; todo es WebRTC dentro del propio sistema, sin servicios externos. El servidor TURN propio se configura por variables de entorno (`TURN_URLS`, `TURN_USERNAME`, `TURN_CREDENTIAL`; ver `.env.example`).
 - Los mensajes y adjuntos quedan guardados en el servidor de tu empresa: no hay cifrado de punta a punta, el acceso directo nunca pide permisos de ubicación, cámara o micrófono solo se solicitan al grabar o llamar.
+
+## Importación y exportación
+
+Desde **Integraciones → Importación y Exportación** cargás catálogos completos —contactos, productos, recetas, categorías, variantes y plan de cuentas— en CSV, XLSX o JSON, y descargás plantillas y respaldos de la estructura elegida.
+
+- **Previsualizar y simular**: antes de importar, el botón corre una simulación sin guardar nada y muestra en la misma pantalla el resumen —cuántas filas crearían, actualizarían u omitirían y cuántas dan error—, las columnas detectadas, las que faltan de la plantilla, las obligatorias ausentes y las no reconocidas, que se ignoran.
+- **Errores por fila**: la tabla de muestra marca en cada fila el motivo del error, y debajo queda la lista completa para corregir el archivo y volver a previsualizar.
+- **Valores por defecto**: elegís una columna y un valor —por ejemplo, `condicion_iva = Consumidor Final`— y se aplica a las celdas vacías o faltantes al previsualizar y al importar. Se pueden cargar varios y quitarlos con la ×.
+- **Importar**: recién ahí se guarda todo, en forma atómica: si una fila falla, no entra nada. El resultado se muestra como resumen legible con los errores, no como texto técnico.
 
 ## Configuración
 
@@ -251,3 +262,6 @@ Datos de la empresa, facturación electrónica, comprobantes y secuencias, corre
 - Los certificados de ARCA y la llave privada viven en el servidor: trabajando en local o por VPN no hay exposición pública de ese material.
 - La numeración interna sale de la tabla de secuencias, re-sincronizada contra ARCA al emitir cada comprobante fiscal.
 - El correo saliente se configura acá: servidor SMTP, remitente y prueba de envío.
+- En Parámetros técnicos → Formatos numéricos elegís el formato de fecha de todo el sistema —`dd/mm/aaaa` o `dd/mm/aa`— junto a los decimales de montos, cantidades y porcentajes.
+- En el mismo grupo se define el **formato de hora** —24 horas por defecto, o 12 horas con a. m. y p. m.— y la **zona horaria** —Buenos Aires por defecto—. Los selectores de fecha y hora de todo el sistema muestran y guardan la hora en esa zona, con el formato elegido.
+- En el mismo grupo se define el **tamaño máximo de adjuntos** en MB (1 a 100, por defecto 10): aplica en Conversaciones, en los adjuntos de cada registro, en Mis archivos, en el correo saliente y en las imágenes de los editores.

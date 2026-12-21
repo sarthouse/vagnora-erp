@@ -40,3 +40,5 @@
 - Sociedades, expedientes judiciales y documentos privados cifrados con acceso por permiso; casos de soporte/RMA con portal de clientes por contacto.
 - Portal autenticado y enlaces públicos por token; API REST versionada con OpenAPI vivo (`GET /api/docs/openapi.json`), API Keys por empresa y webhooks firmados HMAC.
 - Canales WooCommerce, Mercado Libre y Mercado Pago con credenciales cifradas; correo transaccional por eventos con plantillas y campañas; avisos a Slack; y proveedores transaccionales como Brevo, SendGrid y Twilio, que se desactivan solos cuando no están configurados.
+- **Conversaciones** como app propia: directos, canales, notas para mí, bot, llamadas y reuniones nativas WebRTC, stickers, mensajes programados y tópicos del sistema.
+- **Importación masiva con previsualización**: CSV, XLSX y JSON con validación de columnas, corrida en seco sin guardar nada, valores por defecto para celdas vacías y errores por fila en la misma pantalla, antes de importar en forma atómica.
