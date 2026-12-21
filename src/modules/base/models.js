@@ -223,6 +223,9 @@ export const BASE_MODELS = {
       contacto_id: { type: 'INTEGER', references: 'contactos(id)', onDelete: 'SET NULL' },
       activo: { type: 'INTEGER', notNull: true, default: 1, boolean: true },
       firma_correo: { type: 'TEXT', default: '' },
+      estado_presencia: { type: 'TEXT', default: 'disponible' },
+      estado_texto: { type: 'TEXT', default: '' },
+      ultima_conexion_en: { type: 'TEXT', default: '' },
     },
   },
 

@@ -98,6 +98,7 @@
   min-height: 58px;
 }
 .msg-hilo-head-nombre { font-weight: var(--fw-bold); font-size: var(--fs-md); }
+.msg-head-acciones { margin-left: auto; display: flex; gap: 6px; align-items: center; }
 .msg-hilo-head-desc { color: var(--text-secondary); font-size: var(--fs-xs); }
 .msg-hilo {
   flex: 1;
@@ -128,6 +129,51 @@
   align-items: flex-end;
 }
 .msg-composer textarea { flex: 1; resize: vertical; min-height: 42px; }
+.msg-avatar-wrap { position: relative; flex: 0 0 auto; display: inline-flex; }
+.msg-presencia {
+  position: absolute; right: -1px; bottom: -1px;
+  width: 11px; height: 11px; border-radius: var(--radius-pill);
+  border: 2px solid var(--surface);
+}
+.msg-presencia-disponible { background: var(--success); }
+.msg-presencia-ocupado { background: var(--danger); }
+.msg-presencia-ausente { background: var(--text-tertiary); }
+.msg-estado {
+  margin-top: auto;
+  border-top: 1px solid var(--border);
+  padding: 10px 8px 4px;
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+.msg-estado select { width: 118px; flex: 0 0 auto; }
+.msg-estado input { flex: 1; min-width: 0; }
+.msg-cargar-ant { display: flex; justify-content: center; padding-bottom: 10px; }
+.msg-adjunto-img { max-width: 320px; max-height: 220px; border-radius: var(--radius); margin-top: 6px; display: block; }
+.msg-adjunto-nombre { font-size: var(--fs-xs); color: var(--text-secondary); }
+.msg-emojis {
+  display: none;
+  gap: 4px;
+  flex-wrap: wrap;
+  padding: 8px 18px;
+  border-top: 1px solid var(--border-subtle);
+}
+.msg-emojis.is-open { display: flex; }
+.msg-emoji-btn {
+  background: transparent; border: 0; cursor: pointer;
+  font-size: 20px; line-height: 1.3; padding: 4px 6px;
+  border-radius: var(--radius-md);
+}
+.msg-emoji-btn:hover { background: var(--table-row-hover); }
+.msg-adjunto-chip {
+  display: flex; align-items: center; gap: 8px;
+  padding: 8px 18px 0; color: var(--text-secondary); font-size: var(--fs-xs);
+}
+.msg-composer-btns { display: flex; gap: 6px; align-items: flex-end; }
+.msg-llamada-videos { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.msg-llamada-videos video { width: 100%; border-radius: var(--radius); background: var(--brand); }
+.msg-miembro-row { display: flex; align-items: center; gap: 10px; padding: 6px 0; }
+.msg-miembro-row .msg-miembro-quitar { margin-left: auto; }
 @media (max-width: 860px) {
   .msg-layout { grid-template-columns: 1fr; max-height: none; }
   .msg-side { max-height: 260px; border-right: 0; border-bottom: 1px solid var(--border); }

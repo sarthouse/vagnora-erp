@@ -10,6 +10,8 @@ export const MENSAJES_MODELS = {
       asunto: { type: 'TEXT', default: '' },
       cuerpo: { type: 'TEXT', notNull: true, required: true },
       canal_id: { type: 'INTEGER', references: 'mensajes_canales(id)', onDelete: 'CASCADE' },
+      adjunto_url: { type: 'TEXT', default: '' },
+      adjunto_nombre: { type: 'TEXT', default: '' },
       entidad_tipo: { type: 'TEXT', default: '' },
       entidad_id: { type: 'INTEGER' },
       leido_en: { type: 'TEXT', default: '' },
