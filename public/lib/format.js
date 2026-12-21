@@ -384,7 +384,8 @@ export function bindPuntoVentaSeq(pvSelectEl, numInputEl, tipo, apiFn, codeOrGet
     try {
       const codeVal = typeof codeOrGetter === 'function' ? codeOrGetter() : codeOrGetter;
       const codeQs = codeVal ? `&code=${encodeURIComponent(codeVal)}` : '';
-      const res = await apiFn(`/api/secuencias/siguiente?tipo=${encodeURIComponent(tipo)}&pv=${encodeURIComponent(pvSelectEl.value)}${codeQs}`);
+      const tipoVal = typeof tipo === 'function' ? tipo() : tipo;
+      const res = await apiFn(`/api/secuencias/siguiente?tipo=${encodeURIComponent(tipoVal)}&pv=${encodeURIComponent(pvSelectEl.value)}${codeQs}`);
       if (res) {
         if (res.prefijo !== undefined) numInputEl.dataset.seqPrefijo = res.prefijo || '';
         if (res.sufijo !== undefined) numInputEl.dataset.seqSufijo = res.sufijo || '';
@@ -960,4 +961,30 @@ export function progresoChecklist(json) {
   const total = lista.length;
   const hechos = lista.filter((it) => it?.hecho).length;
   return { hechos, total, texto: total ? `${hechos}/${total}` : '' };
+}
+
+let ctxAvisoGlobal = null;
+/** Beep corto de aviso (misma onda que el de mensajes): extra, nunca bloquea. */
+export function sonarAvisoNotificacion() {
+  try {
+    ctxAvisoGlobal ||= new (window.AudioContext || window.webkitAudioContext)();
+    void ctxAvisoGlobal.resume?.();
+    const osc = ctxAvisoGlobal.createOscillator();
+    const gan = ctxAvisoGlobal.createGain();
+    const t0 = ctxAvisoGlobal.currentTime;
+    osc.frequency.value = 880;
+    gan.gain.setValueAtTime(0.3, t0);
+    gan.gain.exponentialRampToValueAtTime(0.001, t0 + 0.16);
+    osc.connect(gan).connect(ctxAvisoGlobal.destination);
+    osc.start(t0);
+    osc.stop(t0 + 0.18);
+    const osc2 = ctxAvisoGlobal.createOscillator();
+    const gan2 = ctxAvisoGlobal.createGain();
+    osc2.frequency.value = 1174;
+    gan2.gain.setValueAtTime(0.24, t0 + 0.09);
+    gan2.gain.exponentialRampToValueAtTime(0.001, t0 + 0.31);
+    osc2.connect(gan2).connect(ctxAvisoGlobal.destination);
+    osc2.start(t0 + 0.09);
+    osc2.stop(t0 + 0.33);
+  } catch { /* el sonido es un extra */ }
 }

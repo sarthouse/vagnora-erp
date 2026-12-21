@@ -30,6 +30,8 @@ export const WEBHOOK_EVENTS = Object.freeze([
   { id: 'venta.facturada', modulo: 'Ventas', descripcion: 'Se dispara cuando una venta interna se factura y obtiene CAE.' },
   { id: 'presupuesto.decision', modulo: 'Comercial', descripcion: 'El cliente aprueba o rechaza un presupuesto desde el enlace portal.' },
   { id: 'licencia.solicitada', modulo: 'RRHH', descripcion: 'Se registra una solicitud de licencia o ausencia.' },
+  { id: 'tarea.asignada', modulo: 'Proyectos', descripcion: 'Se asignó una tarea a un responsable.' },
+  { id: 'tarea.completada', modulo: 'Proyectos', descripcion: 'Una tarea pasó a Completada.' },
   { id: 'webhook.test', modulo: 'Sistema', descripcion: 'Evento sintético enviado desde el botón Probar Webhook.' },
   { id: 'integracion.configurada', modulo: 'Sistema', descripcion: 'Se guardó o actualizó la configuración de una integración externa; el bot lo avisa en el canal Avisos.' },
   { id: 'backup.error', modulo: 'Sistema', descripcion: 'Falla la generación de un respaldo en cualquier destino configurado.' },

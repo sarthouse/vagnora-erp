@@ -485,7 +485,7 @@ export async function renderConfigView() {
                               hostEl.innerHTML = '<p class="muted">No se pudo leer el diagnóstico del entorno.</p>';
                               return;
                             }
-                            hostEl.innerHTML = `<div class="actions mb-sm">${renderActionBtn({ icon: 'duplicate', title: 'Copiar diagnóstico', attrs: { id: 'cfg-diag-copy' } })}</div><div id="cfg-diagnostico"></div><p class="muted">Las variables de infraestructura (conexión segura, proxy y clave de bases) se editan en el archivo de entorno del servidor (.env) y requieren reiniciar el servidor. Acá solo se muestra su estado, nunca sus valores.</p>`;
+                            hostEl.innerHTML = `<div class="actions mb-sm">${renderActionBtn({ icon: 'duplicate', title: 'Copiar diagnóstico', attrs: { id: 'cfg-diag-copy' } })}</div><div id="cfg-diagnostico"></div><div id="cfg-errores-recientes" class="mt-md"></div><p class="muted">Las variables de infraestructura (conexión segura, proxy y clave de bases) se editan en el archivo de entorno del servidor (.env) y requieren reiniciar el servidor. Acá solo se muestra su estado, nunca sus valores.</p>`;
                             renderDataTable(hostEl.querySelector('#cfg-diagnostico'), {
                               rows: filasDiagnostico,
                               selectable: false,
@@ -504,6 +504,15 @@ export async function renderConfigView() {
                                 },
                               ],
                             });
+                            void (async () => {
+                              const hostErr = hostEl.querySelector('#cfg-errores-recientes');
+                              if (!hostErr) return;
+                              const datosErr = await api('/api/config/errores-recientes').catch(() => null);
+                              const listaErr = datosErr?.errores || [];
+                              hostErr.innerHTML = listaErr.length
+                                ? `<p><strong>Errores recientes del servidor</strong></p>` + listaErr.map((e) => `<p class="muted text-xs">${esc(e.linea)}</p>`).join('')
+                                : '<p class="muted text-xs">Sin errores recientes registrados.</p>';
+                            })();
                             hostEl.querySelector('#cfg-diag-copy')?.addEventListener('click', async () => {
                               const texto = ['Diagnóstico del entorno', ...filasDiagnostico.map((r) => `${r.parametro}: ${r.estado}`)].join('\n');
                               try {

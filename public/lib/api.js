@@ -263,10 +263,17 @@ export function toast(msg, isError = false) {
 
 export async function refreshKPIs() {
   try {
+    const tienePermiso = (perm) => typeof window.__hasPerm !== 'function' || window.__hasPerm(perm);
+    const promPendientes = (tienePermiso('produccion.ver') || tienePermiso('inventario.ver'))
+      ? api('/api/pendientes').catch(() => null)
+      : Promise.resolve(null);
+    const promCotiz = tienePermiso('contabilidad.ver')
+      ? api('/api/fiscal/cotizaciones').catch(() => [])
+      : Promise.resolve([]);
     const [dash, pend, cotiz] = await Promise.all([
       api('/api/dashboard'),
-      api('/api/pendientes'),
-      api('/api/fiscal/cotizaciones').catch(() => []),
+      promPendientes,
+      promCotiz,
     ]);
     const elOrd = document.getElementById('kpi-ordenes');
     const elSaldo = document.getElementById('kpi-saldo');

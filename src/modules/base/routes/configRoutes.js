@@ -1,3 +1,5 @@
+import fs from 'node:fs';
+import path from 'node:path';
 import * as configSvc from '../services/configService.js';
 import * as customFieldSvc from '../services/customFieldService.js';
 import * as importSvc from '../../exchange/services/importService.js';
@@ -81,6 +83,35 @@ const router = createRouter()
       throw err;
     }
     return diagnosticoEntorno(req);
+  })
+  .get('/api/config/errores-recientes', ({ user }) => {
+    if (user && !hasPermission(user, 'sistema.config')) {
+      const err = new Error('Permiso denegado (sistema.config)');
+      err.status = 403;
+      throw err;
+    }
+    const dirLogs = ENV.LOG_DIR;
+    let archivos = [];
+    try {
+      archivos = fs.readdirSync(dirLogs).filter((f) => /^error-\d{4}-\d{2}-\d{2}\.log$/.test(f)).sort().slice(-2);
+    } catch { archivos = []; }
+    const errores = [];
+    for (const archivo of archivos) {
+      try {
+        const ruta = path.join(dirLogs, archivo);
+        const stat = fs.statSync(ruta);
+        const inicio = Math.max(0, stat.size - 256 * 1024);
+        const buf = Buffer.alloc(stat.size - inicio);
+        const fd = fs.openSync(ruta, 'r');
+        fs.readSync(fd, buf, 0, buf.length, inicio);
+        fs.closeSync(fd);
+        for (const linea of buf.toString('utf8').split('\n')) {
+          const texto = linea.trim();
+          if (texto) errores.push({ archivo, linea: texto.slice(0, 500) });
+        }
+      } catch { /* un archivo ilegible no bloquea el resto */ }
+    }
+    return { errores: errores.slice(-50).reverse() };
   })
 
   // --- CATEGORIAS, UNIDADES, VARIANTES, ETAPAS ---
