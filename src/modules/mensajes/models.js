@@ -120,10 +120,49 @@ export const MENSAJES_MODELS = {
       mensaje_id: { type: 'INTEGER', references: 'mensajes_internos(id)', onDelete: 'SET NULL' },
       canal_id: { type: 'INTEGER', references: 'mensajes_canales(id)', onDelete: 'CASCADE' },
       tipo: { type: 'TEXT', notNull: true, default: 'mencion' },
+      entidad_tipo: { type: 'TEXT', default: '' },
+      entidad_id: { type: 'INTEGER' },
+      titulo: { type: 'TEXT', default: '' },
+      cuerpo: { type: 'TEXT', default: '' },
       leida_en: { type: 'TEXT', default: '' },
     },
     indexes: [
       { name: 'idx_mensajes_notif_usuario', columns: ['empresa_id', 'usuario_id', 'leida_en'] },
+    ],
+  },
+
+  mensajes_archivadas: {
+    table: 'mensajes_archivadas',
+    audit: true,
+    defaultOrder: 'id DESC',
+    fields: {
+      empresa_id: { type: 'INTEGER', notNull: true, default: 1, references: 'empresas(id)', onDelete: 'RESTRICT' },
+      usuario_id: { type: 'INTEGER', notNull: true, required: true, references: 'usuarios(id)', onDelete: 'CASCADE' },
+      contraparte_id: { type: 'INTEGER', references: 'usuarios(id)', onDelete: 'CASCADE' },
+      canal_id: { type: 'INTEGER', references: 'mensajes_canales(id)', onDelete: 'CASCADE' },
+      archivado_en: { type: 'TEXT', notNull: true, default: '' },
+    },
+    indexes: [
+      { name: 'idx_mensajes_archivadas_usuario', columns: ['empresa_id', 'usuario_id'] },
+    ],
+  },
+
+  push_suscriptores: {
+    table: 'push_suscriptores',
+    audit: true,
+    defaultOrder: 'id DESC',
+    fields: {
+      empresa_id: { type: 'INTEGER', notNull: true, default: 1, references: 'empresas(id)', onDelete: 'RESTRICT' },
+      usuario_id: { type: 'INTEGER', notNull: true, required: true, references: 'usuarios(id)', onDelete: 'CASCADE' },
+      endpoint: { type: 'TEXT', notNull: true, required: true },
+      p256dh: { type: 'TEXT', notNull: true, default: '' },
+      auth: { type: 'TEXT', notNull: true, default: '' },
+      activo: { type: 'INTEGER', notNull: true, default: 1, boolean: true },
+      creado_en: { type: 'TEXT', default: '' },
+    },
+    constraints: ['UNIQUE(empresa_id, usuario_id, endpoint)'],
+    indexes: [
+      { name: 'idx_push_suscriptores_usuario', columns: ['empresa_id', 'usuario_id', 'activo'] },
     ],
   },
 

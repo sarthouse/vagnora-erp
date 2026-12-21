@@ -9,6 +9,7 @@ import { MODELS } from '../../../db/models.js';
 import { WEBHOOK_EVENTS } from '../../base/services/apiDocsService.js';
 import { encryptBuffer, decryptBuffer, isEncryptedBuffer } from '../../../core/cryptoVault.js';
 import { getAdjuntoMaxBytes } from '../../base/services/configService.js';
+import { defaultPushService } from './pushService.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const UPLOADS_MENSAJES_DIR = path.join(__dirname, '..', '..', '..', 'uploads', 'mensajes');
@@ -289,26 +290,85 @@ export class ConversacionesService {
     return fila || null;
   }
 
+  _repoArchivadas() {
+    return new BaseRepository({ model: MODELS.mensajes_archivadas });
+  }
+
+  archivarConversacion(user, b = {}) {
+    const uid = this._validarParticipante(user);
+    const empresaId = this._empresaActiva(user);
+    const tipo = String(b.tipo || '').toLowerCase();
+    const idDest = Number(b.id || 0);
+    if (!idDest || !['dm', 'canal'].includes(tipo)) throw new Error('La conversacion indicada no es valida.');
+    let contraparteId = null;
+    let canalId = null;
+    if (tipo === 'canal') {
+      const canal = this.canalRepo.findById(idDest);
+      if (!canal || !this._miembroDe(uid, canal.id)) throw new Error('El canal indicado no existe.');
+      canalId = canal.id;
+    } else {
+      if (idDest === uid) throw new Error('La conversacion indicada no es valida.');
+      const otro = this.usuarioRepo.findById(idDest);
+      if (!otro || Number(otro.activo) === 0) throw new Error('La conversacion indicada no existe.');
+      contraparteId = otro.id;
+    }
+    const repo = this._repoArchivadas();
+    const previa = repo.query().where('usuario_id', uid)
+      .where(tipo === 'canal' ? 'canal_id' : 'contraparte_id', idDest).get();
+    const ahora = new Date().toISOString();
+    if (previa) repo.update(previa.id, { archivado_en: ahora });
+    else repo.create({ empresa_id: empresaId, usuario_id: uid, contraparte_id: contraparteId, canal_id: canalId, archivado_en: ahora }, user);
+    return { ok: true };
+  }
+
+  desarchivarConversacion(user, b = {}) {
+    const uid = this._validarParticipante(user);
+    const tipo = String(b.tipo || '').toLowerCase();
+    const idDest = Number(b.id || 0);
+    if (!idDest || !['dm', 'canal'].includes(tipo)) return { ok: true };
+    const repo = this._repoArchivadas();
+    const fila = repo.query().where('usuario_id', uid)
+      .where(tipo === 'canal' ? 'canal_id' : 'contraparte_id', idDest).get();
+    if (fila) repo.delete(fila.id);
+    return { ok: true };
+  }
+
   listarConversaciones(user) {
     const uid = this._validarParticipante(user);
     this._tocarConexion(user);
     const empresaId = this._empresaActiva(user);
     try { this.asegurarCanalesPrincipales(empresaId); } catch { /* los canales se reaseguran en la próxima apertura */ }
 
+    const archivadasFilas = this._repoArchivadas().query().where('usuario_id', uid).all();
+    const archPorCanal = new Map(archivadasFilas.filter((a) => a.canal_id).map((a) => [Number(a.canal_id), String(a.archivado_en || '')]));
+    const archPorDm = new Map(archivadasFilas.filter((a) => a.contraparte_id).map((a) => [Number(a.contraparte_id), String(a.archivado_en || '')]));
+    const archivadas = [];
+
     const canales = [];
     for (const m of this.miembroRepo.query().where('usuario_id', uid).all()) {
       const canal = this.canalRepo.findById(Number(m.canal_id));
       if (!canal || Number(canal.activo) === 0) continue;
       const ultimo = this._ultimoDeCanal(canal.id);
+      const archCanalEn = archPorCanal.get(Number(canal.id));
+      if (archCanalEn && (!ultimo || String(ultimo.creado_en || '') <= archCanalEn)) {
+        archivadas.push({
+          tipo: 'canal', id: canal.id, nombre: canal.nombre,
+          ultimo_mensaje: ultimo ? { cuerpo: ultimo.cuerpo, creado_en: ultimo.creado_en, remitente_nombre: ultimo.remitente_nombre } : null,
+        });
+        continue;
+      }
       const noLeidos = this.mensajeRepo.query()
         .where('canal_id', Number(canal.id))
         .where('id', '>', Number(m.leido_hasta_id || 0))
         .where('remitente_usuario_id', '<>', uid)
         .count();
+      const salaDeCanal = this._salaGrupo(canal.id);
       canales.push({
         id: canal.id,
         nombre: canal.nombre,
         descripcion: canal.descripcion || '',
+        llamada_participantes: salaDeCanal ? salaDeCanal.size : 0,
+        llamada_video: salaDeCanal ? [...salaDeCanal.values()].some((p) => p.video) : false,
         no_leidos: noLeidos,
         total_mensajes: this.mensajeRepo.query().where('canal_id', Number(canal.id)).where('borrado_en', '').count(),
         ultimo_mensaje: ultimo ? { cuerpo: ultimo.cuerpo, creado_en: ultimo.creado_en, remitente_nombre: ultimo.remitente_nombre } : null,
@@ -339,7 +399,8 @@ export class ConversacionesService {
       const entrada = directosPorUsuario.get(otroId);
       if (Number(msg.destinatario_usuario_id) === uid && !msg.leido_en) entrada.no_leidos++;
     }
-    const directos = [...directosPorUsuario.entries()].map(([otroId, entrada]) => {
+    const directos = [];
+    for (const d of [...directosPorUsuario.entries()].map(([otroId, entrada]) => {
       const otro = this.usuarioRepo.findById(otroId);
       return {
         usuario_id: otroId,
@@ -353,7 +414,14 @@ export class ConversacionesService {
         total_mensajes: entrada.total,
         ultimo_mensaje: entrada.ultimo ? { cuerpo: entrada.ultimo.cuerpo, creado_en: entrada.ultimo.creado_en } : null,
       };
-    }).sort((a, b) => String(b.ultimo_mensaje?.creado_en || '').localeCompare(String(a.ultimo_mensaje?.creado_en || '')));
+    })) {
+      const archDmEn = archPorDm.get(Number(d.usuario_id));
+      if (archDmEn && (!d.ultimo_mensaje || String(d.ultimo_mensaje.creado_en || '') <= archDmEn)) {
+        archivadas.push({ tipo: 'dm', id: d.usuario_id, nombre: d.nombre, ultimo_mensaje: d.ultimo_mensaje });
+      } else {
+        directos.push(d);
+      }
+    }
 
     let botFila = null;
     try { botFila = this._asegurarUsuarioBot(); } catch { botFila = null; }
@@ -374,7 +442,7 @@ export class ConversacionesService {
 
     const yoFila = this.usuarioRepo.findById(uid);
     return {
-      canales, directos, usuarios,
+      canales, directos, usuarios, archivadas,
       yo: yoFila ? {
         total_mensajes: this.mensajeRepo.query().where('destinatario_usuario_id', uid).where('remitente_usuario_id', uid).where('borrado_en', '').count(),
         id: yoFila.id, nombre: this._nombreUsuario(yoFila), username: yoFila.username || '',
@@ -1208,7 +1276,33 @@ export class ConversacionesService {
       remitente_usuario_id: uid, destinatario_usuario_id: uid, mensaje_id: id,
       entidad_tipo: String(tipo), entidad_id: Number(entidadId),
     });
+    if (String(tipo) === 'tareas') {
+      try {
+        const tareaConv = new BaseRepository({ model: MODELS.tareas }).findById(Number(entidadId));
+        const segIds = new BaseRepository({ model: MODELS.tarea_seguidores }).query().where('tarea_id', Number(entidadId)).all().map((x) => Number(x.usuario_id));
+        this.notificarTarea({
+          empresaId: this._empresaActiva(user), tareaId: Number(entidadId), tituloTarea: tareaConv?.titulo || '',
+          destinatarios: [tareaConv?.responsable_id, ...segIds], actorId: uid, actorNombre: this._nombreUsuario(user),
+          texto: `${this._nombreUsuario(user)} comentó en la tarea: ${cuerpo || adjunto.adjunto_nombre || 'un adjunto'}`,
+        });
+      } catch { /* la notificacion nunca debe romper el comentario */ }
+    }
     return this._conNombres(this.mensajeRepo.findById(id));
+  }
+
+  notificarTarea({ empresaId = 1, tareaId = null, tituloTarea = '', destinatarios = [], actorId = null, actorNombre = '', texto = '' } = {}) {
+    const dest = new Map();
+    for (const d of destinatarios || []) {
+      const idDest = Number(d);
+      if (idDest && idDest !== Number(actorId || 0)) dest.set(idDest, 'tarea');
+    }
+    if (!dest.size || !tareaId) return [];
+    const cuerpoNotif = String(texto || `Tarea «${tituloTarea}»`).slice(0, 300);
+    return this._crearNotificaciones({
+      empresaId: Number(empresaId) || 1, mensajeId: null, canalId: null, destinatarios: dest,
+      cuerpoParaEmail: cuerpoNotif, remitenteNombre: actorNombre || '', asuntoEmail: 'Tarea actualizada',
+      entidadTipo: 'tareas', entidadId: Number(tareaId), titulo: tituloTarea ? `Tarea: ${tituloTarea}` : 'Tarea', cuerpo: cuerpoNotif,
+    });
   }
 
   _asegurarUsuarioBot() {
@@ -1686,7 +1780,7 @@ export class ConversacionesService {
     } catch { /* el historial nunca debe romper la operación principal */ }
   }
 
-  _crearNotificaciones({ empresaId, mensajeId = null, canalId = null, destinatarios, cuerpoParaEmail = '', remitenteNombre = '', asuntoEmail = 'Nuevo mensaje en Conversaciones' }) {
+  _crearNotificaciones({ empresaId, mensajeId = null, canalId = null, destinatarios, cuerpoParaEmail = '', remitenteNombre = '', asuntoEmail = 'Nuevo mensaje en Conversaciones', entidadTipo = '', entidadId = null, titulo = '', cuerpo = '' }) {
     const creadas = [];
     for (const [destId, tipo] of destinatarios.entries()) {
       if (!destId) continue;
@@ -1699,6 +1793,10 @@ export class ConversacionesService {
           mensaje_id: mensajeId ? Number(mensajeId) : null,
           canal_id: canalId ? Number(canalId) : null,
           tipo: String(tipo || 'mencion'),
+          entidad_tipo: String(entidadTipo || ''),
+          entidad_id: entidadId ? Number(entidadId) : null,
+          titulo: String(titulo || ''),
+          cuerpo: String(cuerpo || ''),
           leida_en: '',
           creado_en: new Date().toISOString(),
         });
@@ -1713,6 +1811,17 @@ export class ConversacionesService {
           });
         }
       } catch { /* la notificacion nunca debe romper el envio */ }
+    }
+    if (creadas.length) {
+      const idsPush = [...destinatarios.keys()].map(Number).filter(Boolean);
+      if (idsPush.length) {
+        void defaultPushService.enviarAUsuarios(idsPush, {
+          title: titulo || 'Conversaciones',
+          body: String(cuerpo || cuerpoParaEmail || 'Tenés una notificación nueva').slice(0, 180),
+          url: canalId ? `/mensajes/canal/${Number(canalId)}` : '/mensajes/bandeja',
+          tag: 'vagnora-notificacion',
+        }).catch(() => null);
+      }
     }
     return creadas;
   }
@@ -2157,6 +2266,74 @@ export class ConversacionesService {
     } catch { /* el bot nunca debe tumbar el envio del usuario */ }
   }
 
+  _svgComparativoBot({ titulo, subtitulo, columnas }) {
+    const escXml = (v) => String(v ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+    const fmtDinero = (v) => '$ ' + Number(v || 0).toLocaleString('es-AR', { minimumFractionDigits: 0, maximumFractionDigits: 2 });
+    const fmtPct = (v) => Number(v || 0).toLocaleString('es-AR', { minimumFractionDigits: 1, maximumFractionDigits: 1 }) + '%';
+    const anchoCol = 172;
+    const W = 196 + columnas.length * anchoCol + 16;
+    const conceptos = [
+      { label: 'Precio normal', valor: (c) => fmtDinero(c.precio_lista), fuerte: true },
+      { label: 'Descuento', valor: (c) => (c.precio_lista - c.precio) > 0 ? fmtDinero(c.precio_lista - c.precio) : '-' },
+      { label: 'Precio cobrado', valor: (c) => fmtDinero(c.precio), fuerte: true },
+      { label: 'IIBB', valor: (c) => fmtDinero(c.iibb) },
+      { label: 'Comisión', valor: (c) => fmtDinero(c.comision) },
+      { label: 'Financiación', valor: (c) => fmtDinero(c.financiacion) },
+      { label: 'Adquisición', valor: (c) => fmtDinero(c.adquisicion) },
+      { label: 'Envío', valor: (c) => fmtDinero(c.envio) },
+      { label: 'Gestión', valor: (c) => fmtDinero(c.gestion) },
+      { label: 'Costo del producto', valor: (c) => fmtDinero(c.costo_civa) },
+      { label: 'MARGEN', valor: (c) => fmtDinero(c.margen), margen: true },
+      { label: 'Margen %', valor: (c) => fmtPct(c.margen_pct), margen: true },
+    ];
+    const altoFila = 30;
+    const H = 92 + conceptos.length * altoFila + 14;
+    let out = `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}">`;
+    out += `<rect width="${W}" height="${H}" fill="#ffffff"/>`;
+    out += `<text x="16" y="30" font-family="Arial, sans-serif" font-size="20" font-weight="700" fill="#0f172a">${escXml(titulo)}</text>`;
+    out += `<text x="16" y="52" font-family="Arial, sans-serif" font-size="12" fill="#64748b">${escXml(subtitulo)}</text>`;
+    let header = `<rect x="8" y="62" width="${W - 16}" height="26" fill="#f1f5f9"/>`;
+    header += `<text x="16" y="80" font-family="Arial, sans-serif" font-size="12" font-weight="700" fill="#334155">Concepto</text>`;
+    columnas.forEach((c, i) => {
+      header += `<text x="${196 + i * anchoCol + anchoCol - 12}" y="80" text-anchor="end" font-family="Arial, sans-serif" font-size="12" font-weight="700" fill="#334155">${escXml(String(c.nombre).slice(0, 24))}</text>`;
+    });
+    out += header;
+    conceptos.forEach((concepto, ri) => {
+      const y = 88 + ri * altoFila;
+      if (ri % 2 === 0) out += `<rect x="8" y="${y}" width="${W - 16}" height="${altoFila}" fill="#f8fafc"/>`;
+      out += `<text x="16" y="${y + 20}" font-family="Arial, sans-serif" font-size="13" ${concepto.fuerte || concepto.margen ? 'font-weight="700"' : ''} fill="#1e293b">${escXml(concepto.label)}</text>`;
+      columnas.forEach((c, i) => {
+        let fill = '#1e293b';
+        let fondo = '';
+        if (concepto.margen) {
+          fill = c.margen_pct >= 20 ? '#166534' : c.margen_pct >= 10 ? '#854d0e' : '#991b1b';
+          fondo = `<rect x="${196 + i * anchoCol}" y="${y}" width="${anchoCol}" height="${altoFila}" fill="${c.margen_pct >= 20 ? '#dcfce7' : c.margen_pct >= 10 ? '#fef9c3' : '#fee2e2'}"/>`;
+        }
+        out += fondo + `<text x="${196 + i * anchoCol + anchoCol - 12}" y="${y + 20}" text-anchor="end" font-family="Arial, sans-serif" font-size="13" ${concepto.fuerte || concepto.margen ? 'font-weight="700"' : ''} fill="${fill}">${escXml(concepto.valor(c))}</text>`;
+      });
+    });
+    out += `</svg>`;
+    return out;
+  }
+
+  _svgListaBot({ titulo, filas }) {
+    const escXml = (v) => String(v ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+    const W = 720;
+    const altoFila = 28;
+    const H = 64 + Math.max(1, filas.length) * altoFila + 16;
+    let out = `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}">`;
+    out += `<rect width="${W}" height="${H}" fill="#ffffff"/>`;
+    out += `<text x="16" y="30" font-family="Arial, sans-serif" font-size="19" font-weight="700" fill="#0f172a">${escXml(titulo)}</text>`;
+    out += `<line x1="16" y1="42" x2="${W - 16}" y2="42" stroke="#e2e8f0" stroke-width="1"/>`;
+    filas.forEach((fila, i) => {
+      const y = 64 + i * altoFila;
+      if (i % 2 === 0) out += `<rect x="8" y="${y - 18}" width="${W - 16}" height="${altoFila}" fill="#f1f5f9"/>`;
+      out += `<text x="16" y="${y + 2}" font-family="Arial, sans-serif" font-size="13" fill="#1e293b">${escXml(String(fila).slice(0, 96))}</text>`;
+    });
+    out += `</svg>`;
+    return out;
+  }
+
   _svgBarrasBot({ titulo, series }) {
     const escXml = (v) => String(v ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
     const W = 720; const H = 400; const margenIzq = 70; const margenDer = 16; const margenSup = 54; const margenInf = 44;
@@ -2337,6 +2514,12 @@ export class ConversacionesService {
     const repoDe = (model) => new BaseRepository({ model });
     const isoDia = (d) => d.toISOString().slice(0, 10);
     const deMiEmpresa = (f) => !f?.empresa_id || Number(f.empresa_id) === empresaId;
+    const ubicVirtuales = new Set(repoDe(MODELS.ubicaciones).query().select('id', 'codigo', 'tipo').all()
+      .filter((u) => u.tipo === 'virtual' || String(u.codigo || '').startsWith('VIRT-'))
+      .map((u) => Number(u.id)));
+    const dispDeProducto = (pid) => repoDe(MODELS.stock_quants).query().where('producto_id', pid).all()
+      .filter((q) => !ubicVirtuales.has(Number(q.ubicacion_id)))
+      .reduce((acc, x) => acc + Number(x.cantidad || 0) - Number(x.cantidad_reservada || 0), 0);
     const nombresContacto = () => {
       const mapa = new Map();
       for (const c of repoDe(MODELS.contactos).query().select('id', 'nombre', 'empresa_id').limit(2000).all()) {
@@ -2361,26 +2544,15 @@ export class ConversacionesService {
 
     if (!t || ['hola', 'ayuda', 'menu', 'que podes hacer', 'que sabes hacer'].includes(t) || t.startsWith('que podes')) {
       return [
-        'Hola. Soy el **Vagnora Bot**. Puedo responderte esto por mensaje directo:',
-        '- **stock** <nombre o código>: existencias de productos',
-        '- **ventas**: ventas confirmadas de hoy',
-        '- **caja**: sesiones de POS abiertas y su total vendido',
-        '- **tareas**: tus tareas pendientes',
-        '- **en linea**: quiénes están conectados ahora',
-        '- **hora**: fecha y hora actual del servidor',
-        '- **resumen**: ventas y compras de hoy, caja abierta, casos y tus tareas',
-        '- **vencimientos**: próximas ventas por cobrar con su fecha',
-        '- **stock bajo**: productos en o bajo su stock mínimo',
-        '- **compras**: compras confirmadas de hoy',
-        '- **agenda**: tu calendario unificado de los próximos 14 días',
-        '- **orden** <código, nombre o ID>: órdenes de producción',
-        '- **venta** <número, cliente o ID> y **compra** <número, proveedor o ID>: buscá un comprobante',
-        '- **grafico flujo|costos|cronograma|calendario**: te mando el gráfico como imagen adjunta',
-        '- En un canal: **@vagnora.bot** y el comando, y respondo ahí mismo',
-        '- **contacto** <nombre, CUIT, email o ID>: datos de un contacto',
-        '- **adjunto** <texto>: adjuntos de tus conversaciones que coincidan con ese texto',
-        '- **casos**: casos de soporte abiertos ahora',
-        'Escribime cualquiera de esas palabras.',
+        'Hola. Soy el **Vagnora Bot**. Escribime cualquiera de estas palabras:',
+        '**Stock e inventario:** `stock <nombre o código>` · `stock bajo` · `resumen stock` (imagen)',
+        '**Ventas, compras y caja:** `ventas` · `compras` · `caja` · `costos` · `vencimientos` · `venta <número, cliente o ID>` · `compra <número, proveedor o ID>`',
+        '**Producción y agenda:** `orden <código, nombre o ID>` · `cronograma` · `agenda` · `calendario`',
+        '**Personas:** `contacto <nombre, CUIT, email o ID>` · `en linea`',
+        '**Mi trabajo:** `tareas` · `casos`',
+        '**Gráficos como imagen:** `grafico flujo|costos` · `grafico cronograma|calendario` (listados)',
+        '**General:** `resumen` · `hora` · `adjunto <texto>`',
+        'En un canal: **@vagnora.bot** y el comando, y respondo ahí mismo.',
       ].join('\n');
     }
 
@@ -2389,7 +2561,7 @@ export class ConversacionesService {
       return `Son las ${String(ahora.getHours()).padStart(2, '0')}:${String(ahora.getMinutes()).padStart(2, '0')} del ${ahora.toISOString().slice(0, 10)}.`;
     }
 
-    if (t.includes('resumen') || t === 'dia' || t.includes('como va')) {
+    if ((t.includes('resumen') && !t.includes('stock')) || t === 'dia' || t.includes('como va')) {
       const hoy = new Date().toISOString().slice(0, 10);
       const ventasHoy = new BaseRepository({ model: MODELS.ventas }).query()
         .where('empresa_id', empresaId)
@@ -2442,11 +2614,7 @@ export class ConversacionesService {
         .all()
         .filter((p) => Number(p.stock_minimo || 0) > 0);
       const bajos = productos
-        .map((p) => {
-          const qs = quantRepo.query().where('producto_id', p.id).all();
-          const disp = qs.reduce((acc, x) => acc + Number(x.cantidad || 0) - Number(x.cantidad_reservada || 0), 0);
-          return { p, disp };
-        })
+        .map((p) => ({ p, disp: dispDeProducto(p.id) }))
         .filter((x) => x.disp <= Number(x.p.stock_minimo || 0))
         .slice(0, 10);
       if (!bajos.length) return 'Ningún producto está en o bajo su stock mínimo.';
@@ -2486,8 +2654,30 @@ export class ConversacionesService {
       };
     }
 
-    if (t.startsWith('grafico') || t.startsWith('imagen')) {
-      const tipo = norm(texto.replace(/^\/?(?:grafico|imagen)\s*/i, '').trim()).split(/\s+/)[0] || '';
+    const comparativoCostosBot = async () => {
+      const modCostos = await import('../../mrp/services/costoConsolidadoService.js');
+      const res = modCostos.defaultCostoConsolidadoService.calcularConsolidado({ canal: 'web', cuotas: 6 });
+      const porPlantilla = new Map();
+      for (const f of (res.filas || [])) {
+        const k = f.plantilla_nombre || f.nombre || 'Sin modelo';
+        if (!porPlantilla.has(k)) porPlantilla.set(k, []);
+        porPlantilla.get(k).push(f);
+      }
+      const prom = (grupo, key) => grupo.length ? grupo.reduce((s2, r) => s2 + Number(r[key] || 0), 0) / grupo.length : 0;
+      const columnas = [...porPlantilla.entries()].map(([nombre, grupo]) => ({
+        nombre,
+        precio_lista: prom(grupo, 'precio_lista'), precio: prom(grupo, 'precio'),
+        iibb: prom(grupo, 'iibb'), comision: prom(grupo, 'comision'), financiacion: prom(grupo, 'financiacion'),
+        adquisicion: prom(grupo, 'adquisicion'), envio: prom(grupo, 'envio'), gestion: prom(grupo, 'gestion'),
+        costo_civa: prom(grupo, 'costo_civa'), margen: prom(grupo, 'margen'), margen_pct: prom(grupo, 'margen_pct'),
+      })).sort((a, b) => b.precio - a.precio);
+      return { res, columnas };
+    };
+
+    if (t.startsWith('grafico') || t.startsWith('imagen') || t === 'stock actual' || t === 'resumen stock' || t === 'imagen stock') {
+      const tipo = (t === 'stock actual' || t === 'resumen stock' || t === 'imagen stock')
+        ? 'stock'
+        : norm(texto.replace(/^\/?(?:grafico|imagen)\s*/i, '').trim()).split(/\s+/)[0] || '';
       const hoyDate = new Date();
       const desdeDe = (dias) => { const d = new Date(hoyDate); d.setDate(d.getDate() - dias); return isoDia(d); };
       const dias14 = Array.from({ length: 14 }, (_, i) => { const d = new Date(hoyDate); d.setDate(d.getDate() - (13 - i)); return isoDia(d); });
@@ -2507,55 +2697,81 @@ export class ConversacionesService {
         return { cuerpo: 'Acá va el gráfico de flujo de caja de los últimos 14 días.', adjunto: armarAdjunto('grafico-flujo.svg', svg) };
       }
       if (tipo === 'costos' || tipo === 'margen') {
-        const semanas = Array.from({ length: 4 }, (_, i) => {
-          const fin = new Date(hoyDate); fin.setDate(fin.getDate() - i * 7);
-          const ini = new Date(fin); ini.setDate(ini.getDate() - 6);
-          return { ini: isoDia(ini), fin: isoDia(fin), etiqueta: etiquetaDia(isoDia(fin)) };
-        }).reverse();
-        const ventasPorDia = totalesPorDia(repoDe(MODELS.ventas), semanas[0].ini, ['Confirmada', 'Entregada']);
-        const comprasPorDia = totalesPorDia(repoDe(MODELS.compras), semanas[0].ini, ['Confirmado']);
-        const sumaRango = (mapa, r) => dias14.concat().length && [...mapa.entries()].filter(([d]) => d >= r.ini && d <= r.fin).reduce((a, [, v]) => a + v, 0);
-        const svg = this._svgBarrasBot({
-          titulo: 'Costos — ventas, compras y margen por semana',
-          series: [
-            { nombre: 'Ventas', color: '#2563eb', datos: semanas.map((r) => ({ etiqueta: r.etiqueta, valor: sumaRango(ventasPorDia, r) })) },
-            { nombre: 'Compras', color: '#16a34a', datos: semanas.map((r) => ({ etiqueta: r.etiqueta, valor: sumaRango(comprasPorDia, r) })) },
-            { nombre: 'Margen', color: '#d97706', datos: semanas.map((r) => ({ etiqueta: r.etiqueta, valor: Math.max(0, sumaRango(ventasPorDia, r) - sumaRango(comprasPorDia, r)) })) },
-          ],
+        const { res: resCostos, columnas: colsCostos } = await comparativoCostosBot();
+        if (!colsCostos.length) return 'No hay productos con precio para armar el comparativo de costos.';
+        const svg = this._svgComparativoBot({
+          titulo: 'Web / Mercado Pago · 6 cuota(s) — Comparativo de costos',
+          subtitulo: `Verde desde ${Number(resCostos.config?.margen_verde_min_pct ?? 20)}% · Amarillo desde ${Number(resCostos.config?.margen_amarillo_min_pct ?? 10)}%`,
+          columnas: colsCostos.slice(0, 4),
         });
-        return { cuerpo: 'Acá va el gráfico de costos: ventas, compras y margen por semana (últimas 4 semanas).', adjunto: armarAdjunto('grafico-costos.svg', svg) };
+        return { cuerpo: `Acá va el comparativo de costos por modelo (promedios, canal Web · 6 cuotas): **${colsCostos.length}** modelos, margen promedio **${Number(resCostos.resumen?.margen_promedio_pct || 0).toLocaleString('es-AR', { maximumFractionDigits: 1 })}%**.`, adjunto: armarAdjunto('comparativo-costos.svg', svg) };
       }
       if (tipo === 'cronograma' || tipo === 'ordenes') {
+        const plantillasCron = new Map(repoDe(MODELS.producto_plantillas).query().select('id', 'nombre').limit(2000).all().filter(deMiEmpresa).map((x) => [Number(x.id), x.nombre || '']));
         const activas = repoDe(MODELS.ordenes_produccion).query().where('empresa_id', empresaId).all()
-          .filter((o) => !['Completada', 'Entregada', 'Cancelada', 'Anulada'].includes(String(o.estado || '')));
-        const conteo = new Map();
-        for (const o of activas) conteo.set(String(o.estado || 'Sin estado'), (conteo.get(String(o.estado || 'Sin estado')) || 0) + 1);
-        const paleta = ['#2563eb', '#16a34a', '#d97706', '#7c3aed', '#db2777'];
-        const entradas = [...conteo.entries()];
-        if (!entradas.length) return 'No hay órdenes de producción activas para graficar.';
-        const svg = this._svgBarrasBot({
-          titulo: 'Cronograma — órdenes activas por estado',
-          series: entradas.map(([estado, cantidad], i) => ({ nombre: estado, color: paleta[i % paleta.length], datos: [{ etiqueta: estado.slice(0, 12), valor: cantidad }] })),
-        });
-        return { cuerpo: `Acá va el cronograma: **${activas.length}** órdenes activas por estado.`, adjunto: armarAdjunto('grafico-cronograma.svg', svg) };
+          .filter((o) => !['Completada', 'Entregada', 'Cancelada', 'Anulada'].includes(String(o.estado || '')))
+          .sort((a, b) => String(a.fecha_objetivo || '9999').localeCompare(String(b.fecha_objetivo || '9999')));
+        if (!activas.length) return 'No hay órdenes de producción activas para listar.';
+        const filasCron = activas.slice(0, 14).map((o) => `${o.codigo || `#${o.id}`} · ${plantillasCron.get(Number(o.plantilla_id)) || 'Producto'} · ${o.estado || 'Sin estado'}${o.cantidad ? ` · ${o.cantidad} uds` : ''}${o.fecha_objetivo ? ` · objetivo ${String(o.fecha_objetivo).slice(0, 10)}` : ''}`);
+        const svg = this._svgListaBot({ titulo: 'Cronograma — órdenes activas', filas: filasCron });
+        return { cuerpo: `Acá va el cronograma: **${activas.length}** órdenes activas ordenadas por fecha objetivo.`, adjunto: armarAdjunto('cronograma.svg', svg) };
       }
       if (tipo === 'calendario' || tipo === 'agenda') {
         const mod = await import('../../proyectos/services/eventoService.js');
         const desde = isoDia(hoyDate);
         const hastaDate = new Date(hoyDate); hastaDate.setDate(hastaDate.getDate() + 13);
-        const eventos = mod.defaultProyectoEventoService.getCalendarioUnificado({ desde, hasta: isoDia(hastaDate) }) || [];
-        const porDia = new Map(dias14.map((d) => [d, 0]));
-        for (const e of eventos) { const d = String(e.fecha || '').slice(0, 10); if (porDia.has(d)) porDia.set(d, porDia.get(d) + 1); }
-        const svg = this._svgBarrasBot({
-          titulo: 'Calendario — eventos por día (14 días)',
-          series: [{ nombre: 'Eventos', color: '#2563eb', datos: dias14.map((d) => ({ etiqueta: etiquetaDia(d), valor: porDia.get(d) || 0 })) }],
-        });
-        return { cuerpo: 'Acá va el calendario: eventos por día de los próximos 14 días.', adjunto: armarAdjunto('grafico-calendario.svg', svg) };
+        const eventos = (mod.defaultProyectoEventoService.getCalendarioUnificado({ desde, hasta: isoDia(hastaDate) }) || [])
+          .sort((a, b) => String(a.fecha).localeCompare(String(b.fecha))).slice(0, 14);
+        if (!eventos.length) return 'No tenés eventos en el calendario en los próximos 14 días.';
+        const filasCal = eventos.map((e) => `${String(e.fecha || '').slice(0, 10)} — ${e.titulo || 'Evento'}${e.proyecto_nombre ? ` (${e.proyecto_nombre})` : ''}${e.responsable_nombre ? ` · ${e.responsable_nombre}` : ''}`);
+        const svg = this._svgListaBot({ titulo: 'Calendario — próximos 14 días', filas: filasCal });
+        return { cuerpo: `Acá va el calendario: **${eventos.length}** eventos de los próximos 14 días.`, adjunto: armarAdjunto('calendario.svg', svg) };
       }
-      return 'Puedo graficarte: **grafico flujo**, **grafico costos**, **grafico cronograma** o **grafico calendario**.';
+      if (tipo === 'stock' || tipo === 'existencias' || tipo === 'inventario') {
+        const quantRepo = new BaseRepository({ model: MODELS.stock_quants });
+        const productos = new BaseRepository({ model: MODELS.productos }).query()
+          .limit(500)
+          .all()
+          .filter(deMiEmpresa);
+        const conDisp = productos
+          .map((p) => ({ p, disp: dispDeProducto(p.id) }))
+          .filter((x) => x.disp > 0)
+          .sort((a, b) => b.disp - a.disp);
+        if (!conDisp.length) return 'No hay productos con existencias disponibles para graficar.';
+        const top = conDisp.slice(0, 12);
+        const bajosMinimo = productos.filter((p) => Number(p.stock_minimo || 0) > 0).length;
+        const svg = this._svgBarrasBot({
+          titulo: 'Stock actual — unidades disponibles por producto',
+          series: [{ nombre: 'Disponible', color: '#2563eb', datos: top.map((x) => ({ etiqueta: String(x.p.nombre || x.p.codigo || '').slice(0, 14), valor: x.disp })) }],
+        });
+        const unidades = conDisp.reduce((acc, x) => acc + x.disp, 0);
+        return {
+          cuerpo: `Acá va el resumen de stock actual: **${conDisp.length}** productos con existencias (${fmtN(unidades)} unidades disponibles) y **${bajosMinimo}** con stock mínimo definido. Te muestro los 12 con más unidades.`,
+          adjunto: armarAdjunto('grafico-stock.svg', svg),
+        };
+      }
+      return 'Puedo graficarte: **grafico flujo**, **grafico costos**, **grafico cronograma**, **grafico calendario** o **grafico stock**.';
     }
 
-    if (t === 'agenda' || t === 'cronograma' || t.startsWith('agenda ') || t.includes('que tengo hoy') || t.includes('que tengo manana')) {
+    if (t === 'cronograma') {
+      const plantillasCronTxt = new Map(repoDe(MODELS.producto_plantillas).query().select('id', 'nombre').limit(2000).all().filter(deMiEmpresa).map((x) => [Number(x.id), x.nombre || '']));
+      const activasTxt = repoDe(MODELS.ordenes_produccion).query().where('empresa_id', empresaId).all()
+        .filter((o) => !['Completada', 'Entregada', 'Cancelada', 'Anulada'].includes(String(o.estado || '')))
+        .sort((a, b) => String(a.fecha_objetivo || '9999').localeCompare(String(b.fecha_objetivo || '9999')));
+      if (!activasTxt.length) return 'No hay órdenes de producción activas.';
+      const lineasCronTxt = activasTxt.slice(0, 12).map((o) => `- **${o.codigo || `#${o.id}`}** ${plantillasCronTxt.get(Number(o.plantilla_id)) || 'Producto'} (${o.estado || 'sin estado'})${o.cantidad ? ` · ${o.cantidad} uds` : ''}${o.fecha_objetivo ? ` · objetivo ${String(o.fecha_objetivo).slice(0, 10)}` : ''}`);
+      if (activasTxt.length > 12) lineasCronTxt.push(`- …y ${activasTxt.length - 12} más. Escribí **grafico cronograma** para verlas todas en imagen.`);
+      return [`Cronograma de producción: **${activasTxt.length}** órdenes activas.`, ...lineasCronTxt].join('\n');
+    }
+
+    if (t === 'costos' || t === 'margen') {
+      const { columnas: colsCostosTxt } = await comparativoCostosBot();
+      if (!colsCostosTxt.length) return 'No hay productos con precio para armar el comparativo de costos.';
+      const lineasCostosTxt = colsCostosTxt.map((c) => `- **${c.nombre}**: precio ${fmtM(c.precio)} · costo ${fmtM(c.costo_civa)} · margen **${fmtM(c.margen)} (${Number(c.margen_pct).toLocaleString('es-AR', { maximumFractionDigits: 1 })}%)**`);
+      return ['Comparativo de costos por modelo (promedios, Web · 6 cuotas):', ...lineasCostosTxt, 'Escribí **grafico costos** para verlo como imagen.'].join('\n');
+    }
+
+    if (t === 'agenda' || t === 'calendario' || t.startsWith('agenda ') || t.includes('que tengo hoy') || t.includes('que tengo manana')) {
       const mod = await import('../../proyectos/services/eventoService.js');
       const hoyDate = new Date();
       const desde = isoDia(hoyDate);
@@ -2564,7 +2780,7 @@ export class ConversacionesService {
         .sort((a, b) => String(a.fecha).localeCompare(String(b.fecha))).slice(0, 15);
       if (!eventos.length) return 'No tenés nada en el calendario en los próximos 14 días.';
       const lineas = eventos.map((e) => `- ${String(e.fecha || '').slice(0, 10)}: **${e.titulo}**${e.proyecto_nombre ? ` (${e.proyecto_nombre})` : ''}${e.responsable_nombre ? ` · ${e.responsable_nombre}` : ''}`);
-      return ['Tu agenda de los próximos 14 días:', ...lineas].join('\n');
+      return [t === 'calendario' ? 'Tu calendario de los próximos 14 días:' : 'Tu agenda de los próximos 14 días:', ...lineas].join('\n');
     }
 
     if (t.startsWith('orden')) {

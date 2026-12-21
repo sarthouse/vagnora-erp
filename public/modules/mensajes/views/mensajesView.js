@@ -43,6 +43,21 @@ export async function renderMensajesView() {
   let fuenteEventos = null;
   let sseVivo = false;
   let llamada = null; // { modo, pcs, streamLocal, remotoId, canalId, video, origen, inicioPedidoEn }
+  const streamsRemotosLlamada = new Map();
+  const colaIceLlamada = new Map();
+  const encolarIce = (uid, cand) => {
+    const clave = Number(uid);
+    if (!colaIceLlamada.has(clave)) colaIceLlamada.set(clave, []);
+    colaIceLlamada.get(clave).push(cand);
+  };
+  const aplicarIcePendientes = async (pc, uid) => {
+    const clave = Number(uid);
+    const pendientes = colaIceLlamada.get(clave) || [];
+    colaIceLlamada.delete(clave);
+    for (const cand of pendientes) {
+      try { await pc.addIceCandidate(new RTCIceCandidate(cand)); } catch { /* candidato viejo o duplicado */ }
+    }
+  };
   const ofertasGrupoPendientes = new Map();
   let fijadosActuales = [];
   let ultimoEnvioEscribiendo = 0;
@@ -144,13 +159,14 @@ export async function renderMensajesView() {
           <button type="button" class="msg-item ${seleccion?.tipo === 'canal' && seleccion.id === c.id ? 'is-active' : ''}" data-msg-canal="${c.id}">
             <span class="msg-canal-icon" aria-hidden="true">#</span>
             <span class="msg-item-texts">
-              <span class="msg-item-name">${esc(c.nombre)}${c.no_leidos ? `<span class="msg-unread">${c.no_leidos}</span>` : ''}</span>
+              <span class="msg-item-name">${esc(c.nombre)}${c.llamada_participantes > 0 ? `<span class="msg-llamada-badge" title="${c.llamada_participantes} en llamada ahora">${ICONS.video}<span>${c.llamada_participantes}</span></span>` : ''}${c.no_leidos ? `<span class="msg-unread">${c.no_leidos}</span>` : ''}</span>
               <span class="msg-item-preview">${esc(c.ultimo_mensaje ? `${c.ultimo_mensaje.remitente_nombre}: ${sinFormato(c.ultimo_mensaje.cuerpo)}` : 'Sin mensajes todavía')}${sufijoTotal(c.total_mensajes)}</span>
             </span>
           </button>`).join('')
       : '<p class="muted msg-side-vacio">Sin canales. Creá el primero con el botón +.</p>';
 
-    const botPinned = conversaciones.bot && !conversaciones.directos.some((d) => d.usuario_id === conversaciones.bot.id)
+    const botArchivado = (conversaciones.archivadas || []).some((a) => a.tipo === 'dm' && Number(a.id) === Number(conversaciones.bot?.id || 0));
+    const botPinned = conversaciones.bot && !botArchivado && !conversaciones.directos.some((d) => d.usuario_id === conversaciones.bot.id)
       ? [{ usuario_id: conversaciones.bot.id, nombre: conversaciones.bot.nombre, username: conversaciones.bot.username, estado_presencia: conversaciones.bot.estado_presencia, estado_texto: conversaciones.bot.estado_texto, ultima_conexion_en: conversaciones.bot.ultima_conexion_en, no_leidos: 0, ultimo_mensaje: null, esBot: true }]
       : [];
     const yoPinned = conversaciones.yo
@@ -198,11 +214,31 @@ export async function renderMensajesView() {
       });
     }
 
+    const archEl = root.querySelector('#msg-archivadas');
+    const archHeadEl = root.querySelector('#msg-archivadas-head');
+    const archivadasList = conversaciones.archivadas || [];
+    if (archEl) {
+      archEl.hidden = !archivadasList.length;
+      if (archHeadEl) archHeadEl.hidden = !archivadasList.length;
+      archEl.innerHTML = archivadasList.map((a) => (a.tipo === 'canal'
+        ? `<button type="button" class="msg-item is-archivada" data-msg-canal="${a.id}" data-archivada="1"><span class="msg-canal-icon" aria-hidden="true">#</span><span class="msg-item-texts"><span class="msg-item-name">${esc(a.nombre)}</span><span class="msg-item-preview">${esc(a.ultimo_mensaje ? sinFormato(a.ultimo_mensaje.cuerpo || '') : 'Sin mensajes todavía')}</span></span></button>`
+        : `<button type="button" class="msg-item is-archivada" data-msg-dm="${a.id}" data-archivada="1">${avatarHtml({ id: a.id, nombre: a.nombre })}<span class="msg-item-texts"><span class="msg-item-name">${esc(a.nombre)}</span><span class="msg-item-preview">${esc(a.ultimo_mensaje ? sinFormato(a.ultimo_mensaje.cuerpo || '') : '')}</span></span></button>`)).join('');
+      archEl.querySelectorAll('[data-msg-canal]').forEach((btn) => {
+        btn.addEventListener('click', async () => {
+          await api(`/api/mensajes/archivadas/canal/${btn.dataset.msgCanal}`, { method: 'DELETE' }).catch(() => null);
+          void abrirCanal(Number(btn.dataset.msgCanal));
+        });
+      });
+    }
+
     canalesEl.querySelectorAll('[data-msg-canal]').forEach((btn) => {
       btn.addEventListener('click', () => abrirCanal(Number(btn.dataset.msgCanal)));
     });
     root.querySelectorAll('[data-msg-dm]').forEach((btn) => {
-      btn.addEventListener('click', () => abrirDM(Number(btn.dataset.msgDm)));
+      btn.addEventListener('click', async () => {
+        if (btn.dataset.archivada) await api(`/api/mensajes/archivadas/dm/${btn.dataset.msgDm}`, { method: 'DELETE' }).catch(() => null);
+        void abrirDM(Number(btn.dataset.msgDm));
+      });
     });
   };
 
@@ -782,6 +818,7 @@ export async function renderMensajesView() {
   };
 
   const abrirContextoDeNotificacion = async (n) => {
+    if (n.tipo === 'tarea' && n.entidad_id) { navigate(`/tareas/${Number(n.entidad_id)}`); return; }
     const msg = n.mensaje;
     if (n.canal_id) { await abrirCanal(Number(n.canal_id)); }
     else if (msg?.entidad_tipo) {
@@ -806,18 +843,19 @@ export async function renderMensajesView() {
       if (filtroBandeja === 'llamadas') return n.tipo === 'llamada';
       if (filtroBandeja === 'recordatorios') return n.tipo === 'recordatorio';
       if (filtroBandeja === 'directos') return n.tipo === 'dm';
+      if (filtroBandeja === 'tareas') return n.tipo === 'tarea';
       return true;
     });
     host.innerHTML = filtradas.length ? filtradas.map((n) => {
       const msg = n.mensaje;
-      const tituloCtx = n.canal_nombre ? `#${n.canal_nombre}` : (msg?.remitente_nombre || 'Mensaje');
+      const tituloCtx = n.tipo === 'tarea' ? (n.titulo || 'Tarea') : (n.canal_nombre ? `#${n.canal_nombre}` : (msg?.remitente_nombre || 'Mensaje'));
       const esMencion = n.tipo === 'mencion' || n.tipo === 'todos';
       return `
         <button type="button" class="msg-bandeja-item${esMencion ? ' es-mencion' : ''}" data-bandeja-notif="${n.id}" data-bandeja-canal="${n.canal_id || ''}" data-bandeja-msg="${msg?.id || ''}">
           ${avatarHtml({ id: msg?.remitente_usuario_id || n.usuario_id, nombre: msg?.remitente_nombre || tituloCtx, username: Number(msg?.remitente_usuario_id) === Number(conversaciones.bot?.id || 0) ? 'vagnora.bot' : undefined })}
           <span class="msg-item-texts">
             <span class="msg-item-name">${esc(tituloCtx)}${n.leida_en ? '' : ' <span class="msg-unread">Nuevo</span>'}</span>
-            <span class="msg-item-preview">${esc(sinFormato(msg?.cuerpo || msg?.asunto || 'Adjunto'))} · ${esc(haceCuanto(n.creado_en))}</span>
+            <span class="msg-item-preview">${esc(sinFormato((n.tipo === 'tarea' ? n.cuerpo : null) || msg?.cuerpo || msg?.asunto || 'Adjunto'))} · ${esc(haceCuanto(n.creado_en))}</span>
           </span>
         </button>`;
     }).join('') : `<p class="muted">${bandejaItems.length ? 'Ninguna notificación coincide con este filtro.' : 'Tu bandeja está al día. Nada sin leer.'}</p>`;
@@ -909,15 +947,16 @@ export async function renderMensajesView() {
     mensajesActuales = hilo.mensajes;
     hayMas = Boolean(hilo.hay_mas);
     if (head) {
+      const enLlamadaCanal = conversaciones.canales.find((x) => Number(x.id) === Number(canalId))?.llamada_participantes || 0;
       head.innerHTML = `
         <span class="msg-canal-icon" aria-hidden="true">#</span>
-        <span><span class="msg-hilo-head-nombre">${esc(hilo.canal.nombre)}</span>${hilo.canal.descripcion ? `<div class="msg-hilo-head-desc">${esc(hilo.canal.descripcion)}</div>` : ''}<span class="msg-escribiendo" id="msg-escribiendo"></span></span>
+        <span><span class="msg-hilo-head-nombre">${esc(hilo.canal.nombre)}</span>${hilo.canal.descripcion ? `<div class="msg-hilo-head-desc">${esc(hilo.canal.descripcion)}</div>` : ''}<span class="msg-llamada-chip" id="msg-llamada-chip-canal" ${enLlamadaCanal > 0 ? '' : 'hidden'}>${ICONS.video}<span>${enLlamadaCanal} en llamada</span></span><span class="msg-escribiendo" id="msg-escribiendo"></span></span>
         <span class="msg-head-acciones">
           ${prefsLocal.auto_leido === false ? renderActionBtn({ icon: 'confirm', title: 'Marcar como leído', attrs: { id: 'msg-marcar-leido' } }) : ''}
           ${renderActionBtn({ icon: 'search', title: 'Buscar en este canal', attrs: { id: 'msg-buscar-hilo-btn' } })}
           ${renderActionBtn({ icon: 'info', title: 'Información del canal', attrs: { id: 'msg-info-toggle' } })}
-          ${renderActionBtn({ icon: 'phone', title: 'Llamada de voz del canal', attrs: { id: 'msg-llamada-grupo-voz' } })}
-          ${renderActionBtn({ icon: 'video', title: 'Videollamada del canal', attrs: { id: 'msg-llamada-grupo-video' } })}
+          ${renderActionBtn({ icon: 'phone', title: enLlamadaCanal > 0 ? `Sumarte a la llamada de voz (${enLlamadaCanal} en llamada)` : 'Llamada de voz del canal', attrs: { id: 'msg-llamada-grupo-voz' } })}
+          ${renderActionBtn({ icon: 'video', title: enLlamadaCanal > 0 ? `Sumarte a la videollamada (${enLlamadaCanal} en llamada)` : 'Videollamada del canal', attrs: { id: 'msg-llamada-grupo-video' } })}
           <button type="button" class="btn btn-sm" id="msg-miembros">Miembros</button>
         </span>`;
       head.querySelector('#msg-marcar-leido')?.addEventListener('click', async () => {
@@ -931,6 +970,7 @@ export async function renderMensajesView() {
       head.querySelector('#msg-miembros')?.addEventListener('click', () => abrirMiembros(hilo.canal.id));
     }
     mostrarVista('hilo');
+    ubicarPanelLlamada();
     await cargarFijados();
     pintarHilo(mensajesActuales);
     if (!root.querySelector('#msg-info')?.hidden) await pintarInfo();
@@ -985,6 +1025,7 @@ export async function renderMensajesView() {
       head.querySelector('#msg-llamar-video')?.addEventListener('click', () => iniciarLlamada(hilo.otro.id, true));
     }
     mostrarVista('hilo');
+    ubicarPanelLlamada();
     await cargarFijados();
     pintarHilo(mensajesActuales);
     if (!root.querySelector('#msg-info')?.hidden) await pintarInfo();
@@ -1128,19 +1169,48 @@ export async function renderMensajesView() {
 
   let contextoAudioAviso = null;
   const sonarAviso = () => {
+    sonarNota(880, 0, 0.16, 0.3);
+    sonarNota(1174, 0.09, 0.22, 0.24);
+  };
+  const sonarNota = (freq, offset = 0, dur = 0.16, vol = 0.08) => {
     try {
       contextoAudioAviso ||= new (window.AudioContext || window.webkitAudioContext)();
       void contextoAudioAviso.resume?.();
+      const t0 = contextoAudioAviso.currentTime + offset;
       const osc = contextoAudioAviso.createOscillator();
       const gan = contextoAudioAviso.createGain();
-      osc.frequency.value = 880;
-      gan.gain.setValueAtTime(0.07, contextoAudioAviso.currentTime);
-      gan.gain.exponentialRampToValueAtTime(0.001, contextoAudioAviso.currentTime + 0.18);
+      osc.frequency.value = freq;
+      gan.gain.setValueAtTime(vol, t0);
+      gan.gain.exponentialRampToValueAtTime(0.001, t0 + dur);
       osc.connect(gan).connect(contextoAudioAviso.destination);
-      osc.start();
-      osc.stop(contextoAudioAviso.currentTime + 0.2);
+      osc.start(t0);
+      osc.stop(t0 + dur + 0.03);
     } catch { /* el sonido es un extra */ }
   };
+  const sonarSecuencia = (notas) => notas.forEach(([f, o, d, v]) => sonarNota(f, o, d, v));
+  let timerTonoLlamada = null;
+  const detenerTonoLlamada = () => {
+    if (timerTonoLlamada) { clearInterval(timerTonoLlamada); timerTonoLlamada = null; }
+  };
+  const iniciarTonoLlamada = (suave = false) => {
+    detenerTonoLlamada();
+    const vol = suave ? 0.035 : 0.07;
+    const tocar = () => {
+      sonarNota(440, 0, 0.18, vol); sonarNota(480, 0, 0.18, vol);
+      sonarNota(440, 0.24, 0.18, vol); sonarNota(480, 0.24, 0.18, vol);
+    };
+    tocar();
+    timerTonoLlamada = setInterval(tocar, suave ? 2600 : 2100);
+  };
+  const sonarAceptar = () => sonarSecuencia([[659, 0, 0.12], [988, 0.1, 0.2]]);
+  const sonarRechazar = () => sonarSecuencia([[523, 0, 0.14], [349, 0.13, 0.24]]);
+  const sonarCortar = () => sonarSecuencia([[440, 0, 0.1], [262, 0.09, 0.18]]);
+  const sonarMensajeEnviado = () => {
+    if (!prefsLocal.notif_escritorio) return;
+    sonarNota(1175, 0, 0.07, 0.09);
+    sonarNota(880, 0.05, 0.09, 0.08);
+  };
+
   const avisarNuevoMensaje = (datos) => {
     if (!prefsLocal.notif_escritorio) return;
     if (Number(datos.remitente_usuario_id || 0) === Number(yo.id || 0)) return;
@@ -1662,26 +1732,51 @@ export async function renderMensajesView() {
   };
 
   const obtenerStreamLocal = async (video) => {
-    try {
-      return await navigator.mediaDevices.getUserMedia({ audio: true, video: Boolean(video) });
-    } catch (err) {
-      let msg = 'No se pudo acceder al micrófono o la cámara.';
-      if (!navigator.mediaDevices?.getUserMedia) {
-        msg = 'Este navegador no soporta llamadas acá. Se necesita un contexto seguro (HTTPS o localhost) y un navegador moderno.';
-      } else if (err?.name === 'NotAllowedError') {
-        msg = 'Permiso de micrófono o cámara denegado. Permitilo desde el candado de la barra de direcciones y probá de nuevo.';
-      } else if (err?.name === 'NotFoundError' || err?.name === 'OverconstrainedError') {
-        msg = 'No se encontró un micrófono o cámara disponible en este equipo.';
-      } else if (err?.name === 'NotReadableError') {
-        msg = 'El micrófono o la cámara están en uso por otra aplicación.';
-      }
-      toast(msg, true);
+    if (!navigator.mediaDevices?.getUserMedia) {
+      toast('Este navegador no soporta llamadas acá. Se necesita un contexto seguro (HTTPS o localhost) y un navegador moderno.', true);
       return null;
     }
+    const intentar = async (constraints) => {
+      try { return await navigator.mediaDevices.getUserMedia(constraints); } catch { return null; }
+    };
+    let stream = await intentar({ audio: true, video: Boolean(video) });
+    if (!stream && video) stream = await intentar({ audio: true, video: false });
+    if (!stream && video) stream = await intentar({ audio: false, video: true });
+    if (!stream) {
+      toast('No se pudo usar el micrófono ni la cámara. Entrás a la llamada en modo solo escucha: revisá los permisos desde el candado de la barra de direcciones.');
+      return new MediaStream();
+    }
+    if (!stream.getAudioTracks().length) {
+      toast('No se pudo usar el micrófono. Entrás a la llamada solo con cámara, sin audio.');
+    }
+    return stream;
   };
 
   const tileDeUsuario = (clave) => document.querySelector(`[data-tile-user="${clave}"]`);
+  const ubicarPanelLlamada = () => {
+    const panel = document.querySelector('#msg-llamada-panel');
+    const vistaHilo = root.querySelector('#msg-vista-hilo');
+    if (!panel || !vistaHilo) return;
+    const enContexto = Boolean(llamada) && !vistaHilo.hidden && (
+      (llamada.modo === 'grupo' && seleccion?.tipo === 'canal' && Number(seleccion.id) === Number(llamada.canalId))
+      || (llamada.modo === 'dm' && seleccion?.tipo === 'dm' && Number(seleccion.id) === Number(llamada.remotoId))
+    );
+    if (enContexto) {
+      let host = root.querySelector('#msg-llamada-stage-host');
+      if (!host) {
+        host = document.createElement('div');
+        host.id = 'msg-llamada-stage-host';
+        vistaHilo.insertBefore(host, root.querySelector('#msg-hilo') || vistaHilo.firstChild);
+      }
+      host.appendChild(panel);
+      panel.classList.add('en-canal');
+    } else {
+      document.body.appendChild(panel);
+      panel.classList.remove('en-canal');
+    }
+  };
   const agregarTile = (clave, nombre, stream, esLocal = false) => {
+    const esPantalla = /\(pantalla\)/i.test(String(nombre || ''));
     const cont = document.querySelector('#msg-llamada-tiles');
     if (!cont) return null;
     let tile = tileDeUsuario(clave);
@@ -1693,7 +1788,11 @@ export async function renderMensajesView() {
       cont.appendChild(tile);
     }
     const v = tile.querySelector('video');
-    if (stream && v && v.srcObject !== stream) v.srcObject = stream;
+    if (stream && v && v.srcObject !== stream) {
+      v.srcObject = stream;
+      if (!esLocal) { v.muted = false; v.play?.().catch(() => null); }
+    }
+    tile.classList.toggle('tile-pantalla', esPantalla);
     const nom = tile.querySelector('.msg-llamada-tile-nombre');
     if (nom) nom.textContent = nombre;
     return tile;
@@ -1723,10 +1822,23 @@ export async function renderMensajesView() {
   };
   const trackVideoLocal = () => llamada?.streamLocal?.getVideoTracks()[0] || null;
   const reemplazarTrackVideoEnPares = async (trackNuevo) => {
-    for (const pc of llamada.pcs.values()) {
+    if (!llamada) return;
+    for (const [uidPar, pc] of [...llamada.pcs.entries()]) {
+      if (!llamada) return;
       const sender = pc.getSenders().find((snd) => snd.track?.kind === 'video');
-      if (sender) await sender.replaceTrack(trackNuevo).catch(() => null);
-      else if (trackNuevo) pc.addTrack(trackNuevo, llamada.streamLocal);
+      if (sender) {
+        await sender.replaceTrack(trackNuevo).catch(() => null);
+      } else if (trackNuevo) {
+        pc.addTrack(trackNuevo, llamada.streamLocal);
+        if (pc.signalingState === 'stable') {
+          try {
+            const oferta = await pc.createOffer();
+            await pc.setLocalDescription(oferta);
+            const esGrupoPar = llamada.modo === 'grupo';
+            await senalar(uidPar, esGrupoPar ? 'grupo-oferta' : 'oferta', Boolean(llamada.video), (pc.localDescription?.toJSON ? pc.localDescription.toJSON() : pc.localDescription), esGrupoPar ? llamada.canalId : null);
+          } catch { /* la renegociacion es secundaria */ }
+        }
+      }
     }
   };
   const alternarCamaraLlamada = async () => {
@@ -1734,11 +1846,12 @@ export async function renderMensajesView() {
     let track = trackVideoLocal();
     if (!track) {
       const extra = await obtenerStreamLocal(true);
-      if (!extra) return;
+      if (!extra || !llamada) { extra?.getTracks().forEach((t) => t.stop()); return; }
       track = extra.getVideoTracks()[0];
-      if (!track) return;
+      if (!track) { extra.getTracks().forEach((t) => t.stop()); return; }
       llamada.streamLocal.addTrack(track);
       await reemplazarTrackVideoEnPares(track);
+      if (!llamada) return;
       llamada.camOff = false;
       agregarTile('local', 'Vos', llamada.streamLocal, true);
       renderizarControlesLlamada();
@@ -1753,6 +1866,7 @@ export async function renderMensajesView() {
     llamada.pantallaStream.getTracks().forEach((t) => t.stop());
     llamada.pantallaStream = null;
     await reemplazarTrackVideoEnPares(trackVideoLocal());
+    if (!llamada) return;
     agregarTile('local', 'Vos', llamada.streamLocal, true);
     renderizarControlesLlamada();
   };
@@ -1761,6 +1875,7 @@ export async function renderMensajesView() {
     if (llamada.pantallaStream) { await detenerPantalla(); return; }
     const disp = await navigator.mediaDevices.getDisplayMedia({ video: true }).catch(() => null);
     if (!disp) return;
+    if (!llamada) { disp.getTracks().forEach((t) => t.stop()); return; }
     llamada.pantallaStream = disp;
     const track = disp.getVideoTracks()[0];
     if (track) track.onended = () => { void detenerPantalla(); };
@@ -1780,13 +1895,14 @@ export async function renderMensajesView() {
     cont.querySelector('[data-llamada-mic]')?.addEventListener('click', alternarMicrofonoLlamada);
     cont.querySelector('[data-llamada-cam]')?.addEventListener('click', () => { void alternarCamaraLlamada(); });
     cont.querySelector('[data-llamada-pantalla]')?.addEventListener('click', () => { void alternarPantallaLlamada(); });
-    cont.querySelector('[data-llamada-colgar]')?.addEventListener('click', () => cerrarLlamada(true));
+    cont.querySelector('[data-llamada-colgar]')?.addEventListener('click', () => { sonarCortar(); cerrarLlamada(true); });
   };
 
   const cerrarLlamada = (avisar = true) => {
     if (!llamada) return;
     const actual = llamada;
     llamada = null;
+    detenerTonoLlamada();
     if (actual.timerInterval) clearInterval(actual.timerInterval);
     try { actual.pantallaStream?.getTracks().forEach((t) => t.stop()); } catch { /* ya detenido */ }
     if (actual.modo === 'grupo') {
@@ -1812,6 +1928,8 @@ export async function renderMensajesView() {
       try { pc.close(); } catch { /* ya cerrada */ }
     }
     actual.streamLocal?.getTracks().forEach((t) => t.stop());
+    streamsRemotosLlamada.clear();
+    colaIceLlamada.clear();
     document.querySelector('#msg-llamada-panel')?.remove();
   };
   window.addEventListener('pagehide', () => {
@@ -1851,8 +1969,8 @@ export async function renderMensajesView() {
       const b = panel.querySelector('[data-llamada-minimizar]');
       if (b) b.textContent = panel.classList.contains('minimizada') ? 'Expandir' : 'Minimizar';
     });
-    panel.querySelector('[data-llamada-aceptar]')?.addEventListener('click', () => resolverDecision(true));
-    panel.querySelector('[data-llamada-rechazar]')?.addEventListener('click', () => resolverDecision(false));
+    panel.querySelector('[data-llamada-aceptar]')?.addEventListener('click', () => { sonarAceptar(); resolverDecision(true); });
+    panel.querySelector('[data-llamada-rechazar]')?.addEventListener('click', () => { sonarRechazar(); resolverDecision(false); });
     resolve({ el: panel, cleanup, decision });
   });
 
@@ -1879,7 +1997,16 @@ export async function renderMensajesView() {
     }
     const pc = new RTCPeerConnection({ iceServers: await obtenerIceServers() });
     llamada.pcs.set(Number(uidRemoto), pc);
-    pc.ontrack = (ev) => agregarTile(String(uidRemoto), nombreDeUsuarioLlamada(uidRemoto), ev.streams[0]);
+    pc.ontrack = (ev) => {
+      let streamRemoto = streamsRemotosLlamada.get(Number(uidRemoto));
+      if (!streamRemoto) {
+        streamRemoto = ev.streams?.[0] || new MediaStream();
+        streamsRemotosLlamada.set(Number(uidRemoto), streamRemoto);
+      }
+      if (ev.track && !streamRemoto.getTracks().includes(ev.track)) streamRemoto.addTrack(ev.track);
+      const tileRemoto = agregarTile(String(uidRemoto), nombreDeUsuarioLlamada(uidRemoto), streamRemoto);
+      if (tileRemoto && ev.track?.kind === 'video' && /screen|window|tab|entire|pantalla/i.test(String(ev.track.label || ''))) tileRemoto.classList.add('tile-pantalla');
+    };
     pc.onicecandidate = (ev) => {
       if (!ev.candidate) return;
       const esGrupo = llamada.modo === 'grupo';
@@ -1888,6 +2015,7 @@ export async function renderMensajesView() {
     pc.onconnectionstatechange = () => {
       if (pc.connectionState === 'connected' && !llamada.conectado) {
         llamada.conectado = true;
+        detenerTonoLlamada();
         iniciarTimerLlamada();
       }
     };
@@ -1896,6 +2024,8 @@ export async function renderMensajesView() {
         if (!pc.getSenders().some((s) => s.track === track)) pc.addTrack(track, llamada.streamLocal);
       }
     }
+    if (!pc.getSenders().some((s) => s.track?.kind === 'audio')) pc.addTransceiver('audio', { direction: 'recvonly' });
+    if (llamada.video && !pc.getSenders().some((s) => s.track?.kind === 'video')) pc.addTransceiver('video', { direction: 'recvonly' });
     if (esOferta) {
       const oferta = await pc.createOffer();
       await pc.setLocalDescription(oferta);
@@ -1911,9 +2041,12 @@ export async function renderMensajesView() {
     if (pc.signalingState === 'have-local-offer' && Number(yo.id || 0) < Number(uidRemoto)) {
       try { await pc.setLocalDescription({ type: 'rollback' }); } catch { /* ya sin oferta local */ }
     }
-    await pc.setRemoteDescription(new RTCSessionDescription(ofertaSDP));
+    try {
+      await pc.setRemoteDescription(new RTCSessionDescription(ofertaSDP));
+    } catch { return; }
     const respuesta = await pc.createAnswer();
     await pc.setLocalDescription(respuesta);
+    await aplicarIcePendientes(pc, uidRemoto);
     const esGrupo = llamada.modo === 'grupo';
     await senalar(uidRemoto, esGrupo ? 'grupo-respuesta' : 'respuesta', video, (pc.localDescription?.toJSON ? pc.localDescription.toJSON() : pc.localDescription), esGrupo ? llamada.canalId : null);
   };
@@ -1930,7 +2063,8 @@ export async function renderMensajesView() {
       nombres: new Map(),
     };
     agregarTile('local', 'Vos', stream, true);
-    renderizarControlesLlamada();
+    ubicarPanelLlamada();
+    if (!ofertaEntrante) renderizarControlesLlamada();
     const pc = await crearPar(remotoId, { video: Boolean(video) });
     return { pc, ui };
   };
@@ -1956,12 +2090,14 @@ export async function renderMensajesView() {
     };
     registrarLlamadaEnServidor({ tipo: 'sala', canal_id: canalId, video: Boolean(video), estado: 'iniciada', inicio_en: new Date().toISOString(), fin_en: null });
     await montarPanelLlamada({ titulo: canalInfo?.nombre ? `Llamada en #${canalInfo.nombre}` : 'Llamada grupal' });
+    ubicarPanelLlamada();
     agregarTile('local', 'Vos', stream, true);
     renderizarControlesLlamada();
     for (const part of datosUnion.participantes || []) {
       llamada.nombres.set(Number(part.usuario_id), part.nombre);
+      // Sin oferta desde este lado: los que ya estan ofrecen al recibir grupo-unirse (evita colision).
       // eslint-disable-next-line no-await-in-loop
-      await crearPar(part.usuario_id, { esOferta: true, video: Boolean(video) });
+      await crearPar(part.usuario_id, { video: Boolean(video) });
     }
     for (const [uidPendiente, pend] of [...ofertasGrupoPendientes.entries()]) {
       if (Number(pend.canalId) !== Number(canalId)) continue;
@@ -1978,7 +2114,9 @@ export async function renderMensajesView() {
     const { el, decision } = await montarPanelLlamada({ titulo: `Llamada en #${canalInfo?.nombre || 'canal'}`, entrante: true });
     const btnAceptar = el.querySelector('[data-llamada-aceptar]');
     if (btnAceptar) btnAceptar.textContent = 'Unirme';
+    iniciarTonoLlamada(false);
     const acepta = await decision;
+    detenerTonoLlamada();
     if (acepta === true) await iniciarLlamadaGrupo(canalId, video);
     else document.querySelector('#msg-llamada-panel')?.remove();
   };
@@ -1991,6 +2129,7 @@ export async function renderMensajesView() {
     const oferta = await pc.createOffer();
     await pc.setLocalDescription(oferta);
     await senalar(destinatarioId, 'oferta', video, (pc.localDescription?.toJSON ? pc.localDescription.toJSON() : pc.localDescription));
+    iniciarTonoLlamada(true);
     toast(video ? 'Llamando con cámara…' : 'Llamando…');
   };
 
@@ -2024,9 +2163,11 @@ export async function renderMensajesView() {
       else if (senal.tipo === 'grupo-respuesta') {
         const pc = llamada.pcs.get(Number(remitenteId));
         await pc?.setRemoteDescription(new RTCSessionDescription(senal.data)).catch(() => null);
+        if (pc) await aplicarIcePendientes(pc, remitenteId);
       } else {
         const pc = llamada.pcs.get(Number(remitenteId));
-        await pc?.addIceCandidate(new RTCIceCandidate(senal.data)).catch(() => null);
+        if (pc && pc.remoteDescription) await pc.addIceCandidate(new RTCIceCandidate(senal.data)).catch(() => null);
+        else encolarIce(remitenteId, senal.data);
       }
       return;
     }
@@ -2037,7 +2178,9 @@ export async function renderMensajesView() {
       const conectado = await conectarAudioVideo({ remotoId: remitenteId, video: senal.video, ofertaEntrante: senal.data, entranteNombre: nombre });
       if (!conectado) return;
       const { ui } = conectado;
+      iniciarTonoLlamada(false);
       const acepta = await ui.decision;
+      detenerTonoLlamada();
       if (acepta !== true) {
         await senalar(remitenteId, 'colgar', senal.video, null);
         registrarLlamadaEnServidor({
@@ -2051,6 +2194,8 @@ export async function renderMensajesView() {
         cerrarLlamada(false);
         return;
       }
+      document.querySelector('.msg-llamada-entrante-txto')?.remove();
+      renderizarControlesLlamada();
       await responderOferta(remitenteId, senal.data, Boolean(senal.video));
       return;
     }
@@ -2058,9 +2203,12 @@ export async function renderMensajesView() {
     const pcDm = llamada.pcs.get(Number(remitenteId));
     if (senal.tipo === 'respuesta') {
       await pcDm?.setRemoteDescription(new RTCSessionDescription(senal.data)).catch(() => null);
+      if (pcDm) await aplicarIcePendientes(pcDm, remitenteId);
     } else if (senal.tipo === 'ice') {
-      await pcDm?.addIceCandidate(new RTCIceCandidate(senal.data)).catch(() => null);
+      if (pcDm && pcDm.remoteDescription) await pcDm.addIceCandidate(new RTCIceCandidate(senal.data)).catch(() => null);
+      else encolarIce(remitenteId, senal.data);
     } else if (senal.tipo === 'colgar') {
+      sonarCortar();
       cerrarLlamada(false);
     }
   };
@@ -2475,6 +2623,7 @@ export async function renderMensajesView() {
         await api('/api/mensajes', { method: 'POST', body: { ...payload, destinatario_usuario_id: seleccion.id } });
       }
       inp.value = '';
+      sonarMensajeEnviado();
         autogrowComposer();
       limpiarAdjunto();
       respuestaObjetivo = null;
@@ -2560,6 +2709,8 @@ export async function renderMensajesView() {
           <nav id="msg-canales"></nav>
           <div class="msg-side-head"><span>Conversaciones</span></div>
           <nav id="msg-dms"></nav>
+          <div class="msg-side-head" id="msg-archivadas-head" hidden><span>Archivadas</span></div>
+          <nav id="msg-archivadas" hidden></nav>
           <div class="msg-side-head"><span>Recordatorios</span></div>
           <nav id="msg-recordatorios"></nav>
           <div class="msg-side-head"><span>Usuarios</span></div>
@@ -2676,6 +2827,7 @@ export async function renderMensajesView() {
               <button type="button" class="msg-bandeja-filtro" data-bandeja-filtro="llamadas">Llamadas</button>
               <button type="button" class="msg-bandeja-filtro" data-bandeja-filtro="recordatorios">Recordatorios</button>
               <button type="button" class="btn btn-sm msg-bandeja-filtro" data-bandeja-filtro="directos">Directos</button>
+              <button type="button" class="btn btn-sm msg-bandeja-filtro" data-bandeja-filtro="tareas">Tareas</button>
             </div>
             <div id="msg-bandeja-lista"></div>
           </div>
@@ -2704,6 +2856,8 @@ export async function renderMensajesView() {
               <label class="checkbox-field"><input type="checkbox" id="msg-pref-auto"><span>Marcar como leído al abrir la conversación</span></label>
               <p class="muted text-sm">Desactivalo para leer sin que el remitente vea tu visto; podés marcar leído con el botón del encabezado cuando quieras.</p>
               <label class="checkbox-field"><input type="checkbox" id="msg-pref-escritorio"><span>Avisos de escritorio y sonido</span></label>
+              <p><button type="button" class="btn btn-sm" id="msg-push-activar">Activar avisos en este dispositivo</button></p>
+              <p class="muted text-sm">Con los avisos activados te llegan notificaciones aunque la pestaña esté cerrada, en este navegador y equipo.</p>
               <p class="muted text-sm">Suena y muestra una notificación del navegador cuando llega un mensaje y no estás viendo esa conversación.</p>
               <label class="checkbox-field"><input type="checkbox" id="msg-pref-hora"><span>Mostrar hora y vistos en cada mensaje</span></label>
               <div class="msg-fondo-seccion">
@@ -2821,8 +2975,12 @@ export async function renderMensajesView() {
       menuCtxSidebar.hidden = true;
       root.appendChild(menuCtxSidebar);
     }
+    const yaArchivada = Boolean(item.closest('#msg-archivadas'));
     accionesCtxSidebar = [
       { label: 'Abrir', fn: () => { if (esCanal) void abrirCanal(idCtx); else void abrirDM(idCtx); } },
+      yaArchivada
+        ? { label: 'Desarchivar', fn: async () => { await api(`/api/mensajes/archivadas/${esCanal ? 'canal' : 'dm'}/${idCtx}`, { method: 'DELETE' }).catch((err) => toast(err.message, true)); await refrescarSidebar(); } }
+        : { label: 'Archivar conversación', fn: async () => { await api('/api/mensajes/archivadas', { method: 'POST', body: { tipo: esCanal ? 'canal' : 'dm', id: idCtx } }).catch((err) => toast(err.message, true)); await refrescarSidebar(); } },
       {
         label: 'Marcar como leído',
         fn: async () => {
@@ -3428,6 +3586,27 @@ export async function renderMensajesView() {
     cargarBuscar();
   });
   root.querySelector('#msg-mi-estado')?.addEventListener('change', guardarEstado);
+  root.querySelector('#msg-push-activar')?.addEventListener('click', async () => {
+    try {
+      if (!('serviceWorker' in navigator) || !('PushManager' in window)) {
+        toast('Este navegador no soporta avisos con la pestaña cerrada.', true);
+        return;
+      }
+      const permiso = await Notification.requestPermission();
+      if (permiso !== 'granted') {
+        toast('Permiso de notificaciones denegado. Habilitalo desde el candado de la barra de direcciones.', true);
+        return;
+      }
+      const registro = await navigator.serviceWorker.register('/sw.js');
+      const { publica } = await api('/api/mensajes/push/vapid-public');
+      const claveApp = Uint8Array.from(atob(publica.replace(/-/g, '+').replace(/_/g, '/')));
+      const sub = await registro.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: claveApp.buffer });
+      await api('/api/mensajes/push/suscribir', { method: 'POST', body: { endpoint: sub.endpoint, keys: { p256dh: sub.toJSON().keys?.p256dh || '', auth: sub.toJSON().keys?.auth || '' } } });
+      toast('Avisos activados en este dispositivo');
+    } catch (err) {
+      toast(err.message || 'No se pudieron activar los avisos en este dispositivo.', true);
+    }
+  });
   root.querySelector('#msg-pref-guardar')?.addEventListener('click', async () => {
     const payload = {
       notificar_email: root.querySelector('#msg-pref-email')?.checked || false,
@@ -3440,6 +3619,7 @@ export async function renderMensajesView() {
     };
     try {
       prefsLocal = await api('/api/mensajes/preferencias', { method: 'PUT', body: payload });
+      window.__notifSonido = Boolean(prefsLocal.notif_escritorio);
       if (payload.notif_escritorio && 'Notification' in window && Notification.permission === 'default') {
         void Notification.requestPermission().catch(() => null);
       }
@@ -3694,6 +3874,7 @@ export async function renderMensajesView() {
       try { datos = JSON.parse(ev.data); } catch { return; }
       if (!datos || datos.tipo === 'conectado') { if (datos?.tipo === 'conectado') sseVivo = true; return; }
       if (datos.tipo === 'llamada') {
+        if (datos.senal?.tipo === 'grupo-unirse' || datos.senal?.tipo === 'grupo-salio') void refrescarSidebar();
         await manejarSenalLlamada(datos.senal, datos.remitente_usuario_id, datos);
         return;
       }
@@ -3752,6 +3933,7 @@ export async function renderMensajesView() {
 
   try {
     prefsLocal = await api('/api/mensajes/preferencias');
+    window.__notifSonido = Boolean(prefsLocal.notif_escritorio);
     const marcar = (sel, valor) => { const el = root.querySelector(sel); if (el) el.checked = Boolean(valor); };
     marcar('#msg-pref-email', prefsLocal.notificar_email);
     marcar('#msg-pref-menciones', prefsLocal.notificar_menciones);
@@ -3812,6 +3994,19 @@ export async function renderMensajesView() {
       await api('/api/mensajes/presencia', { method: 'POST', body: {} }).catch(() => null);
     }
     await refrescarSidebar();
+    if (seleccion?.tipo === 'canal') {
+      const chip = root.querySelector('#msg-llamada-chip-canal');
+      const cant = conversaciones.canales.find((x) => Number(x.id) === Number(seleccion.id))?.llamada_participantes || 0;
+      if (chip) {
+        chip.hidden = cant === 0;
+        const txt = chip.querySelector('span:last-child');
+        if (txt) txt.textContent = `${cant} en llamada`;
+      }
+      const btnVoz = root.querySelector('#msg-llamada-grupo-voz');
+      const btnVideo = root.querySelector('#msg-llamada-grupo-video');
+      if (btnVoz) btnVoz.title = cant > 0 ? `Sumarte a la llamada de voz (${cant} en llamada)` : 'Llamada de voz del canal';
+      if (btnVideo) btnVideo.title = cant > 0 ? `Sumarte a la videollamada (${cant} en llamada)` : 'Videollamada del canal';
+    }
     if (sseVivo || !seleccion) return;
     if (root.querySelector('.msg-menu-contexto:not([hidden])')) return;
     const hilo = hiloEl();

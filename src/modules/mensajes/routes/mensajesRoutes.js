@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import { createRouter, orNotFound, json } from '../../../routes/http.js';
 import { checkRateLimit } from '../../../middlewares/security.js';
 import { defaultConversacionesService } from '../services/conversacionesService.js';
+import { defaultPushService } from '../services/pushService.js';
 
 const svc = defaultConversacionesService;
 
@@ -9,6 +10,8 @@ const router = createRouter()
   .get('/api/mensajes', ({ query, user }) => svc.listMensajes(user, { bandeja: query.get('bandeja') || 'recibidos' }))
   .get('/api/mensajes/no-leidos/count', ({ user }) => svc.contarNoLeidos(user))
   .get('/api/mensajes/conversaciones', ({ user }) => svc.listarConversaciones(user))
+  .post('/api/mensajes/archivadas', ({ body, user }) => svc.archivarConversacion(user, body || {}), { status: 201 })
+  .del('/api/mensajes/archivadas/:tipo/:id', ({ params, user }) => svc.desarchivarConversacion(user, { tipo: params.tipo, id: Number(params.id) }))
   .get('/api/mensajes/hilos/:usuarioId', ({ params, query, user }) => orNotFound(svc.listarHiloDM(user, Number(params.usuarioId), { antesId: Number(query.get('antes_id') || 0), limite: Number(query.get('limite') || 100) }), 'Conversación no encontrada'))
   .post('/api/mensajes/canales', ({ body, user }) => svc.crearCanal(user, body || {}), { status: 201 })
   .put('/api/mensajes/canales/:id', ({ params, body, user }) => orNotFound(svc.editarCanal(user, Number(params.id), body || {}), 'Canal no encontrado'))
@@ -36,6 +39,9 @@ const router = createRouter()
   .del('/api/mensajes/canales/:id/miembros/:usuarioId', ({ params, user }) => orNotFound(svc.quitarMiembroCanal(user, Number(params.id), Number(params.usuarioId)), 'Canal no encontrado'))
   .post('/api/mensajes/presencia', ({ body, user }) => svc.registrarPresencia(user, body || {}))
   .get('/api/mensajes/preferencias', ({ user }) => svc.obtenerPreferencias(user))
+  .get('/api/mensajes/push/vapid-public', ({ user }) => { svc._validarParticipante(user); return defaultPushService.vapidPublica(); })
+  .post('/api/mensajes/push/suscribir', ({ body, user }) => defaultPushService.suscribir(user, body || {}), { status: 201 })
+  .post('/api/mensajes/push/desuscribir', ({ body, user }) => defaultPushService.desuscribir(user, body?.endpoint || ''))
   .put('/api/mensajes/preferencias', ({ body, user }) => svc.guardarPreferencias(user, body || {}))
   .get('/api/mensajes/llamadas/ice', ({ user }) => { svc._validarParticipante(user); return svc.getIceServers(); })
   .post('/api/mensajes/llamadas/senal', ({ body, user }) => svc.senalarLlamada(user, body || {}))
