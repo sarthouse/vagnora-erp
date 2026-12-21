@@ -131,6 +131,11 @@ export class DispatchWorkerService {
         const r = eopMod.defaultEopService.procesarTimelocks();
         return { procesados: r.procesados || 0, fallidos: 0 };
       }));
+      this.registrarCola('mensajes_recordatorios', () => this._procesarPollingPorEmpresas('mensajes_recordatorios', async () => {
+        const mod = await import('../../mensajes/services/mensajesInternosService.js');
+        const r = mod.defaultMensajesInternosService.procesarRecordatoriosVencidos();
+        return { procesados: r.procesados || 0, fallidos: 0 };
+      }));
       this.registrarCola('notificaciones_salientes', async () => {
         const r = await this.slackNotificacionesService.procesarPendientes({ limit: 20 });
         return { procesados: r.procesados || 0, fallidos: r.fallidos || 0 };

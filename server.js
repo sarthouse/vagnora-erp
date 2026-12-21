@@ -9,6 +9,7 @@ import { cookieFlags } from './src/routes/http.js';
 import { applySecurityHeaders, getClientIp } from './src/middlewares/security.js';
 import { handleApi, json } from './src/routes/api.js';
 import { UPLOADS_IMAGES_DIR } from './src/modules/base/services/uploadService.js';
+import { UPLOADS_MENSAJES_DIR } from './src/modules/mensajes/services/mensajesInternosService.js';
 import { createLogger } from './src/core/logger.js';
 import { startDemoCleanupWorker } from './src/modules/base/services/demoSandboxService.js';
 import { startExportWorker } from './src/modules/comercial/services/exportJobService.js';
@@ -116,14 +117,16 @@ const server = http.createServer(async (req, res) => {
       return await runWithDatabase(selectedDb, () => handleApi(req, res, pathname));
     }
 
-    if (pathname.startsWith('/uploads/imagenes/') && (req.method === 'GET' || req.method === 'HEAD')) {
-      const rel = pathname.slice('/uploads/imagenes/'.length);
+    if ((pathname.startsWith('/uploads/imagenes/') || pathname.startsWith('/uploads/mensajes/')) && (req.method === 'GET' || req.method === 'HEAD')) {
+      const esMensajes = pathname.startsWith('/uploads/mensajes/');
+      const uploadsDir = esMensajes ? UPLOADS_MENSAJES_DIR : UPLOADS_IMAGES_DIR;
+      const rel = pathname.slice(esMensajes ? '/uploads/mensajes/'.length : '/uploads/imagenes/'.length);
       if (!rel || rel.includes('..') || rel.includes('/') || rel.includes('\\')) {
         res.writeHead(403);
         return res.end('Forbidden');
       }
-      const imgPath = path.join(UPLOADS_IMAGES_DIR, rel);
-      const resolvedDir = path.resolve(UPLOADS_IMAGES_DIR) + path.sep;
+      const imgPath = path.join(uploadsDir, rel);
+      const resolvedDir = path.resolve(uploadsDir) + path.sep;
       if (!path.resolve(imgPath).startsWith(resolvedDir)) {
         res.writeHead(403);
         return res.end('Forbidden');
@@ -136,6 +139,7 @@ const server = http.createServer(async (req, res) => {
       res.writeHead(200, {
         'Content-Type': MIME_TYPES[imgExt] || 'application/octet-stream',
         'Cache-Control': 'public, max-age=86400',
+        ...(esMensajes ? { 'Content-Disposition': `attachment; filename="${path.basename(imgPath)}"` } : {}),
       });
       if (req.method === 'HEAD') return res.end();
       return fs.createReadStream(imgPath).pipe(res);

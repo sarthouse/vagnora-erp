@@ -1,5 +1,15 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import crypto from 'node:crypto';
+import dns from 'node:dns';
+import net from 'node:net';
+import { fileURLToPath } from 'node:url';
 import { BaseRepository } from '../../../core/BaseRepository.js';
 import { MODELS } from '../../../db/models.js';
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const UPLOADS_MENSAJES_DIR = path.join(__dirname, '..', '..', '..', 'uploads', 'mensajes');
+export { UPLOADS_MENSAJES_DIR };
 
 /**
  * Mensajería interna entre usuarios (§10): bandeja por destinatario,
@@ -15,6 +25,7 @@ export class MensajesInternosService {
     this.canalRepo = deps.canalRepo || new BaseRepository({ model: MODELS.mensajes_canales });
     this.miembroRepo = deps.miembroRepo || new BaseRepository({ model: MODELS.mensajes_canal_miembros });
     this.usuarioRepo = deps.usuarioRepo || new BaseRepository({ model: MODELS.usuarios });
+    this.recordatorioRepo = deps.recordatorioRepo || new BaseRepository({ model: MODELS.mensajes_recordatorios });
     this.getEmpresaIdFn = deps.getEmpresaIdFn || null;
   }
 
@@ -109,7 +120,7 @@ export class MensajesInternosService {
     const url = String(b.adjunto_url || '').trim();
     const nombre = String(b.adjunto_nombre || '').trim().slice(0, 120);
     if (!url) return { adjunto_url: '', adjunto_nombre: '' };
-    if (!url.startsWith('/uploads/imagenes/')) {
+    if (!url.startsWith('/uploads/imagenes/') && !url.startsWith('/uploads/mensajes/')) {
       throw new Error('El adjunto indicado no es válido.');
     }
     return { adjunto_url: url, adjunto_nombre: nombre };
@@ -130,7 +141,7 @@ export class MensajesInternosService {
       .limit(200);
     if (bandeja === 'enviados') qb.where('m.remitente_usuario_id', uid);
     else qb.where('m.destinatario_usuario_id', uid);
-    return qb.all().filter(msg => !msg.canal_id);
+    return qb.all().filter(msg => !msg.canal_id && !msg.entidad_tipo);
   }
 
   contarNoLeidos(user) {
@@ -160,9 +171,11 @@ export class MensajesInternosService {
     const cuerpo = String(b.cuerpo || '').trim();
     const adjunto = this._adjuntoValido(b);
     if (!cuerpo && !adjunto.adjunto_url) throw new Error('El cuerpo del mensaje es obligatorio.');
+    const respondeAId = this._validarRespuesta(b.responde_a_id, { canalId: null, par: [uid, destinatarioId] });
     const id = this.mensajeRepo.create({
       remitente_usuario_id: uid,
       destinatario_usuario_id: destinatarioId,
+      responde_a_id: respondeAId,
       asunto: String(b.asunto || '').trim(),
       cuerpo,
       adjunto_url: adjunto.adjunto_url,
@@ -253,6 +266,7 @@ export class MensajesInternosService {
       return {
         usuario_id: otroId,
         nombre: this._nombreUsuario(otro),
+        username: otro?.username || '',
         estado_presencia: otro?.estado_presencia || 'disponible',
         estado_texto: otro?.estado_texto || '',
         ultima_conexion_en: otro?.ultima_conexion_en || '',
@@ -268,6 +282,7 @@ export class MensajesInternosService {
       .map(u => ({
         id: u.id,
         nombre: this._nombreUsuario(u),
+        username: u.username || '',
         estado_presencia: u.estado_presencia || 'disponible',
         estado_texto: u.estado_texto || '',
         ultima_conexion_en: u.ultima_conexion_en || '',
@@ -388,11 +403,13 @@ export class MensajesInternosService {
     const cuerpo = String(b.cuerpo || '').trim();
     const adjunto = this._adjuntoValido(b);
     if (!cuerpo && !adjunto.adjunto_url) throw new Error('El cuerpo del mensaje es obligatorio.');
+    const respondeAId = this._validarRespuesta(b.responde_a_id, { canalId: canal.id, par: null });
     const ahora = new Date().toISOString();
     const id = this.mensajeRepo.create({
       remitente_usuario_id: uid,
       destinatario_usuario_id: uid,
       canal_id: canal.id,
+      responde_a_id: respondeAId,
       asunto: '',
       cuerpo,
       adjunto_url: adjunto.adjunto_url,
@@ -501,6 +518,357 @@ export class MensajesInternosService {
       senal: { tipo: String(b.tipo), video: Boolean(b.video), data: b.data ?? null },
     });
     return { ok: true };
+  }
+
+
+  _validarRespuesta(respondeAId, { canalId = null, par = null } = {}) {
+    const id = Number(respondeAId || 0);
+    if (!id) return null;
+    const original = this.mensajeRepo.findById(id);
+    if (!original) throw new Error('El mensaje al que respondés no existe.');
+    if (canalId) {
+      if (Number(original.canal_id || 0) !== Number(canalId)) throw new Error('La respuesta debe pertenecer a este canal.');
+    } else if (par) {
+      const mismoPar = [Number(original.remitente_usuario_id), Number(original.destinatario_usuario_id)]
+        .sort().join('-') === [...par].map(Number).sort().join('-');
+      if (original.canal_id || !mismoPar) throw new Error('La respuesta debe pertenecer a esta conversación.');
+    }
+    return id;
+  }
+
+  editarMensaje(user, id, b = {}) {
+    const uid = this._validarParticipante(user);
+    const msg = this.mensajeRepo.findById(Number(id));
+    if (!msg || Number(msg.remitente_usuario_id) !== uid) return null;
+    const cuerpo = String(b.cuerpo || '').trim();
+    if (!cuerpo && !msg.adjunto_url) throw new Error('El cuerpo del mensaje es obligatorio.');
+    this.mensajeRepo.update(msg.id, { cuerpo, editado_en: new Date().toISOString() }, user);
+    this._publicarEvento({
+      tipo: 'mensaje_editado', empresa_id: this._empresaActiva(user),
+      canal_id: msg.canal_id ? Number(msg.canal_id) : null,
+      remitente_usuario_id: uid, destinatario_usuario_id: Number(msg.destinatario_usuario_id), mensaje_id: msg.id,
+    });
+    return this._conNombres(this.mensajeRepo.findById(msg.id));
+  }
+
+  _hiloEntidadQuery(empresaId, tipo, entidadId) {
+    return this.mensajeRepo.query('m')
+      .select('m.*', "COALESCE(ru.nombre, ru.username, '') as remitente_nombre")
+      .leftJoin('usuarios', 'ru', 'ru.id', 'm.remitente_usuario_id')
+      .where('m.empresa_id', Number(empresaId))
+      .where('m.entidad_tipo', String(tipo))
+      .where('m.entidad_id', Number(entidadId))
+      .orderBy('m.id', 'DESC');
+  }
+
+  listarMensajesEntidad(user, tipo, entidadId, { antesId = 0, limite = 100 } = {}) {
+    this._validarParticipante(user);
+    if (!tipo || !Number(entidadId)) return null;
+    const limiteSeguro = Math.min(200, Math.max(1, Number(limite) || 100));
+    const qb = this._hiloEntidadQuery(this._empresaActiva(user), tipo, entidadId);
+    if (antesId) qb.where('m.id', '<', Number(antesId));
+    const tomados = qb.limit(limiteSeguro + 1).all();
+    return {
+      entidad: { tipo: String(tipo), id: Number(entidadId) },
+      mensajes: tomados.slice(0, limiteSeguro).reverse(),
+      hay_mas: tomados.length > limiteSeguro,
+    };
+  }
+
+  enviarMensajeEntidad(user, tipo, entidadId, b = {}) {
+    const uid = this._validarParticipante(user);
+    if (!tipo || !Number(entidadId)) throw new Error('El registro indicado no es válido.');
+    const cuerpo = String(b.cuerpo || '').trim();
+    const adjunto = this._adjuntoValido(b);
+    if (!cuerpo && !adjunto.adjunto_url) throw new Error('El cuerpo del mensaje es obligatorio.');
+    let respondeAId = null;
+    if (b.responde_a_id) {
+      const original = this.mensajeRepo.findById(Number(b.responde_a_id));
+      if (!original || String(original.entidad_tipo || '') !== String(tipo) || Number(original.entidad_id) !== Number(entidadId)) {
+        throw new Error('La respuesta debe pertenecer a este registro.');
+      }
+      respondeAId = original.id;
+    }
+    const id = this.mensajeRepo.create({
+      remitente_usuario_id: uid,
+      destinatario_usuario_id: uid,
+      canal_id: null,
+      responde_a_id: respondeAId,
+      asunto: '',
+      cuerpo,
+      adjunto_url: adjunto.adjunto_url,
+      adjunto_nombre: adjunto.adjunto_nombre,
+      entidad_tipo: String(tipo),
+      entidad_id: Number(entidadId),
+      leido_en: new Date().toISOString(),
+      creado_en: new Date().toISOString(),
+    }, user);
+    this._tocarConexion(user);
+    this._publicarEvento({
+      tipo: 'mensaje', empresa_id: this._empresaActiva(user), canal_id: null,
+      remitente_usuario_id: uid, destinatario_usuario_id: uid, mensaje_id: id,
+      entidad_tipo: String(tipo), entidad_id: Number(entidadId),
+    });
+    return this._conNombres(this.mensajeRepo.findById(id));
+  }
+
+  _asegurarUsuarioBot() {
+    const existente = this.usuarioRepo.query().where('username', 'vagnora.bot').get();
+    if (existente) return existente;
+    const id = this.usuarioRepo.create({
+      username: 'vagnora.bot',
+      nombre: 'Vagnora Bot',
+      email: '',
+      password_hash: 'sin-acceso',
+      activo: 1,
+      estado_presencia: 'ocupado',
+      estado_texto: 'Automatizaciones',
+    });
+    return this.usuarioRepo.findById(id);
+  }
+
+  enviarSistema({ empresaId = 1, destinatarioId = null, canalId = null, asunto = '', cuerpo = '' } = {}) {
+    const bot = this._asegurarUsuarioBot();
+    if (!String(cuerpo || '').trim() && !asunto) return null;
+    const id = this.mensajeRepo.create({
+      remitente_usuario_id: bot.id,
+      destinatario_usuario_id: destinatarioId ? Number(destinatarioId) : bot.id,
+      canal_id: canalId ? Number(canalId) : null,
+      asunto: String(asunto || '').slice(0, 120),
+      cuerpo: String(cuerpo || '').trim(),
+      leido_en: '',
+      creado_en: new Date().toISOString(),
+    });
+    this._publicarEvento({
+      tipo: 'mensaje', empresa_id: Number(empresaId) || 1,
+      canal_id: canalId ? Number(canalId) : null,
+      remitente_usuario_id: bot.id,
+      destinatario_usuario_id: destinatarioId ? Number(destinatarioId) : null,
+      mensaje_id: id,
+    });
+    return this.mensajeRepo.findById(id);
+  }
+
+  _asegurarCanalSistema(empresaId, nombre = 'sistema') {
+    const bot = this._asegurarUsuarioBot();
+    let canal = this.canalRepo.query().where('empresa_id', Number(empresaId)).where('nombre', nombre).get();
+    if (!canal) {
+      const canalId = this.canalRepo.create({
+        empresa_id: Number(empresaId), nombre, descripcion: 'Avisos automáticos del sistema', creado_por: bot.id, activo: 1,
+      });
+      const todos = this.usuarioRepo.query().select('id').all();
+      for (const u of todos) {
+        this.miembroRepo.create({
+          empresa_id: Number(empresaId), canal_id: canalId, usuario_id: Number(u.id), leido_hasta_id: 0,
+        });
+      }
+      canal = this.canalRepo.findById(canalId);
+    }
+    return canal;
+  }
+
+  notificarCicloSuscripcion(payload = {}, empresaId = 1) {
+    try {
+      const canal = this._asegurarCanalSistema(empresaId, 'suscripciones');
+      const partes = [
+        `Nueva cuota de suscripción generada (periodo ${payload.periodo || 'sin periodo'})`,
+        payload.descripcion ? `Detalle: ${payload.descripcion}` : '',
+        payload.total != null ? `Total: ${payload.total}` : '',
+        payload.link_pago ? `Link de pago: ${payload.link_pago}` : '',
+      ].filter(Boolean);
+      return this.enviarSistema({ empresaId, canalId: canal.id, asunto: 'Suscripciones', cuerpo: partes.join('\n') });
+    } catch { return null; }
+  }
+
+  crearRecordatorio(user, b = {}) {
+    const uid = this._validarParticipante(user);
+    const empresaId = this._empresaActiva(user);
+    const texto = String(b.texto || '').trim();
+    if (!texto) throw new Error('El texto del recordatorio es obligatorio.');
+    let vence = String(b.vence_en || '').trim();
+    if (!vence && b.en_minutos) {
+      vence = new Date(Date.now() + Math.max(1, Number(b.en_minutos)) * 60000).toISOString();
+    }
+    if (!vence || Number.isNaN(new Date(vence).getTime())) throw new Error('Indicá cuándo querés que te lo recuerde.');
+    const mensajeId = b.mensaje_id ? Number(b.mensaje_id) : null;
+    if (mensajeId) {
+      const msg = this.mensajeRepo.findById(mensajeId);
+      if (!msg) throw new Error('El mensaje indicado no existe.');
+    }
+    const id = this.recordatorioRepo.create({
+      empresa_id: empresaId,
+      usuario_id: uid,
+      mensaje_id: mensajeId,
+      texto: texto.slice(0, 500),
+      vence_en: new Date(vence).toISOString(),
+      hecho: 0,
+      hecho_en: '',
+    }, user);
+    return this.recordatorioRepo.findById(id);
+  }
+
+  listarRecordatorios(user) {
+    const uid = this._validarParticipante(user);
+    return this.recordatorioRepo.query()
+      .where('usuario_id', uid)
+      .where('hecho', 0)
+      .orderBy('vence_en', 'ASC')
+      .limit(50)
+      .all();
+  }
+
+  completarRecordatorio(user, id) {
+    const uid = this._validarParticipante(user);
+    const rec = this.recordatorioRepo.query().where('usuario_id', uid).where('id', Number(id)).get();
+    if (!rec) return null;
+    this.recordatorioRepo.update(rec.id, { hecho: 1, hecho_en: new Date().toISOString() }, user);
+    return { ok: true };
+  }
+
+  procesarRecordatoriosVencidos() {
+    const ahora = new Date().toISOString();
+    const vencidos = this.recordatorioRepo.query()
+      .where('hecho', 0)
+      .where('vence_en', '<=', ahora)
+      .orderBy('vence_en', 'ASC')
+      .limit(100)
+      .all();
+    let procesados = 0;
+    for (const rec of vencidos) {
+      let cita = '';
+      if (rec.mensaje_id) {
+        const original = this.mensajeRepo.findById(Number(rec.mensaje_id));
+        if (original) {
+          const autor = this._nombreUsuario(this.usuarioRepo.findById(Number(original.remitente_usuario_id)));
+          cita = `\nSobre el mensaje de ${autor}: ${(original.cuerpo || original.adjunto_nombre || '').slice(0, 200)}`;
+        }
+      }
+      this.enviarSistema({
+        empresaId: rec.empresa_id,
+        destinatarioId: rec.usuario_id,
+        asunto: 'Recordatorio',
+        cuerpo: `${rec.texto}${cita}`,
+      });
+      this.recordatorioRepo.update(rec.id, { hecho: 1, hecho_en: ahora });
+      procesados++;
+    }
+    return { procesados };
+  }
+
+  guardarAdjuntoArchivo({ dataUrl = '', nombre = '' } = {}) {
+    const match = String(dataUrl || '').match(/^data:([^;]+);base64,([A-Za-z0-9+/=\s]+)$/);
+    if (!match) {
+      const err = new Error('Formato de adjunto inválido.');
+      err.status = 400;
+      throw err;
+    }
+    const mime = match[1].toLowerCase();
+    const extPorMime = {
+      'image/png': 'png', 'image/jpeg': 'jpg', 'image/webp': 'webp', 'image/gif': 'gif',
+      'application/pdf': 'pdf', 'text/plain': 'txt', 'application/zip': 'zip',
+      'application/x-zip-compressed': 'zip',
+    };
+    const ext = extPorMime[mime];
+    if (!ext) {
+      const err = new Error('Tipo de archivo no permitido. Solo se aceptan imágenes, PDF, texto y ZIP.');
+      err.status = 400;
+      throw err;
+    }
+    const buf = Buffer.from(match[2].replace(/\s+/g, ''), 'base64');
+    if (!buf.length || buf.length > 10 * 1024 * 1024) {
+      const err = new Error('El archivo está vacío o supera los 10 MB.');
+      err.status = 400;
+      throw err;
+    }
+    if (ext === 'pdf' && buf.subarray(0, 5).toString('ascii') !== '%PDF-') {
+      const err = new Error('El contenido del archivo no corresponde a un PDF válido.');
+      err.status = 400;
+      throw err;
+    }
+    if (ext === 'zip' && !(buf[0] === 0x50 && buf[1] === 0x4B)) {
+      const err = new Error('El contenido del archivo no corresponde a un ZIP válido.');
+      err.status = 400;
+      throw err;
+    }
+    fs.mkdirSync(UPLOADS_MENSAJES_DIR, { recursive: true });
+    const stored = `${Date.now()}-${crypto.randomBytes(8).toString('hex')}.${ext}`;
+    fs.writeFileSync(path.join(UPLOADS_MENSAJES_DIR, stored), buf);
+    const nombreLimpio = path.basename(String(nombre || stored)).slice(0, 120);
+    return { url: `/uploads/mensajes/${stored}`, nombre: nombreLimpio };
+  }
+
+  async obtenerPreviewLink(urlCruda) {
+    const esIpPrivada = (ip) => {
+      if (net.isIPv4(ip)) {
+        const [a, b] = ip.split('.').map(Number);
+        return a === 10 || a === 127 || a === 0
+          || (a === 172 && b >= 16 && b <= 31)
+          || (a === 192 && b === 168)
+          || (a === 169 && b === 254)
+          || (a === 100 && b >= 64 && b <= 127);
+      }
+      const baja = ip.toLowerCase();
+      return baja === '::1' || baja.startsWith('fe80:') || baja.startsWith('fc') || baja.startsWith('fd');
+    };
+    let actual = String(urlCruda || '').trim();
+    for (let salto = 0; salto <= 3; salto++) {
+      let u;
+      try { u = new URL(actual); } catch {
+        const err = new Error('La dirección indicada no es válida.');
+        err.status = 400;
+        throw err;
+      }
+      if (!['http:', 'https:'].includes(u.protocol) || (u.port && !['80', '443', u.port].includes(u.port))) {
+        const err = new Error('Solo se aceptan direcciones web públicas por http o https.');
+        err.status = 400;
+        throw err;
+      }
+      const host = u.hostname.toLowerCase();
+      if (host === 'localhost' || host.endsWith('.local') || host.endsWith('.internal')) {
+        const err = new Error('No se pueden previsualizar direcciones locales.');
+        err.status = 400;
+        throw err;
+      }
+      let direcciones = [];
+      if (net.isIP(host)) direcciones = [{ address: host }];
+      else direcciones = await dns.promises.lookup(host, { all: true }).catch(() => []);
+      if (!direcciones.length || direcciones.some((d) => esIpPrivada(d.address))) {
+        const err = new Error('No se puede previsualizar esa dirección.');
+        err.status = 400;
+        throw err;
+      }
+      const resp = await fetch(u.toString(), {
+        redirect: 'manual',
+        signal: AbortSignal.timeout(5000),
+        headers: { 'User-Agent': 'VagnoraLinkPreview/1.0' },
+      }).catch(() => null);
+      if (!resp) {
+        const err = new Error('No se pudo abrir el enlace.');
+        err.status = 502;
+        throw err;
+      }
+      if (resp.status >= 300 && resp.status < 400 && resp.headers.get('location') && salto < 3) {
+        actual = new URL(resp.headers.get('location'), u).toString();
+        continue;
+      }
+      const tipo = String(resp.headers.get('content-type') || '');
+      if (!tipo.includes('text/html')) {
+        return { url: u.toString(), titulo: u.hostname, descripcion: '', imagen: '', dominio: u.hostname };
+      }
+      const texto = (await resp.text().catch(() => '')).slice(0, 512 * 1024);
+      const buscar = (re) => { const m = texto.match(re); return m ? m[1].trim().replace(/\s+/g, ' ').slice(0, 300) : ''; };
+      const decodificar = (s) => s.replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;/g, "'");
+      const titulo = decodificar(buscar(/<meta[^>]+property=["']og:title["'][^>]+content=["']([^"']+)["']/i)
+        || buscar(/<title[^>]*>([^<]+)<\/title>/i));
+      const descripcion = decodificar(buscar(/<meta[^>]+property=["']og:description["'][^>]+content=["']([^"']+)["']/i)
+        || buscar(/<meta[^>]+name=["']description["'][^>]+content=["']([^"']+)["']/i));
+      let imagen = decodificar(buscar(/<meta[^>]+property=["']og:image["'][^>]+content=["']([^"']+)["']/i));
+      if (imagen) { try { imagen = new URL(imagen, u).toString(); } catch { imagen = ''; } }
+      return { url: u.toString(), titulo: titulo || u.hostname, descripcion, imagen, dominio: u.hostname };
+    }
+    const err = new Error('El enlace redirige demasiadas veces.');
+    err.status = 400;
+    throw err;
   }
 
   _conNombres(msg) {

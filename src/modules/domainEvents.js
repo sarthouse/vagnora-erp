@@ -428,6 +428,14 @@ export function registerDomainSubscribers() {
     });
   }, { id: 'eop.comunicacion_acusada:mensaje_interno', priority: 30, moduleId: 'eop' });
 
+  // ── Conversaciones: el bot avisa cada cuota de suscripción generada ──
+  domainBus.on('suscripcion.ciclo_generado', (payload) => {
+    try {
+      const empId = getActiveEmpresaId() || 1;
+      defaultMensajesInternosService.notificarCicloSuscripcion(payload || {}, empId);
+    } catch { /* el bot nunca tumba el ciclo ya generado */ }
+  }, { id: 'suscripciones:bot_conversaciones', priority: 40 });
+
   // ── Webhooks salientes (outbox transaccional + envío asíncrono post-commit) ──
   for (const ev of WEBHOOK_EVENTS) {
     if (ev.id === 'webhook.test') continue;

@@ -10,6 +10,7 @@ const notaRepo = new BaseRepository({ model: MODELS.notas_internas });
 const adjuntoRepo = new BaseRepository({ model: MODELS.adjuntos });
 const cambioRepo = new BaseRepository({ model: MODELS.entidad_cambios });
 const usuarioRepoMeta = new BaseRepository({ model: MODELS.usuarios });
+const mensajeEntidadRepo = new BaseRepository({ model: MODELS.mensajes_internos });
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 export const UPLOADS_DIR = path.join(__dirname, '..', '..', '..', 'uploads');
@@ -177,11 +178,24 @@ export class MetaService {
     return this.adjuntoRepo.findWhere({ entidad_tipo: tipo, entidad_id: Number(id) }, { orderBy: 'id DESC' });
   }
 
+  listMensajesEntidad(tipo, id) {
+    assertTipo(tipo);
+    return mensajeEntidadRepo.query('m')
+      .select('m.*', "COALESCE(u.nombre, u.username, '') as autor_nombre")
+      .leftJoin('usuarios', 'u', 'u.id', 'm.remitente_usuario_id')
+      .where('m.entidad_tipo', tipo)
+      .where('m.entidad_id', Number(id))
+      .orderBy('m.id', 'DESC')
+      .limit(200)
+      .all();
+  }
+
   getMetaBundle(tipo, id) {
     return {
       notas: this.listNotas(tipo, id),
       adjuntos: this.listAdjuntos(tipo, id),
       cambios: this.listCambios(tipo, id),
+      mensajes: this.listMensajesEntidad(tipo, id),
     };
   }
 }
