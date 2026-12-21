@@ -20,10 +20,12 @@ Un solo loop en segundo plano procesa todas las colas salientes/entrantes perió
 | `meli_polling` | Sincronización automática de pedidos de Mercado Libre (cadencia mínima 60 s + intervalo por cuenta). |
 | `suscripciones_billing` | Generación de ciclos de suscripciones vencidos (venta Borrador/Confirmada + link MP). |
 | `backups` | Respaldo programado (local + Drive/S3) según la frecuencia configurada; también purga logs vencidos. |
+| `mensajes_recordatorios` | Recordatorios vencidos de Conversaciones: el bot los manda por directo (cola del módulo de mensajes). |
+| `mensajes_programados` | Envío de mensajes programados de Conversaciones a la hora elegida (directo, canal o registro). |
 
 **Dónde ver el estado:** `GET /api/sistema/worker-status` (permiso `sistema.config`) devuelve el snapshot en memoria (última corrida, duración, procesados/fallidos acumulados y último error por cola). En pantalla: **Configuración → Slack y notificaciones → solapa «Cola y salud»**.
 
-`server.js` corre un **único timer de despacho** para las 10 colas (los starters viejos de Woo/MeLi/webhooks quedaron como no-op deprecados). Woo/MeLi además respetan su cadencia interna por tienda (`polling_intervalo_min`): el guard de 60 s del worker evita sobre-consultar si el tick de despacho se configura más frecuente. El worker de exportaciones (`exportJobService`) todavía corre aparte, fuera de esta unificación.
+`server.js` corre un **único timer de despacho** para todas las colas (los starters viejos de Woo/MeLi/webhooks quedaron como no-op deprecados). Woo/MeLi además respetan su cadencia interna por tienda (`polling_intervalo_min`): el guard de 60 s del worker evita sobre-consultar si el tick de despacho se configura más frecuente. El worker de exportaciones (`exportJobService`) todavía corre aparte, fuera de esta unificación.
 
 ## Telegram (CRM)
 
@@ -54,6 +56,14 @@ Un solo loop en segundo plano procesa todas las colas salientes/entrantes perió
   - *Cola y salud*: estado del worker compartido y tabla de `notificaciones_salientes` (estado, intentos, último error) filtrable por estado.
 - **Eventos suscriptos**: venta confirmada, oportunidad ganada, orden y etapas completadas/terminadas, nómina liquidada, cierre de caja (con diferencia destacada), decisión de presupuesto, error de emisión AFIP, **caso cerrado**, **pago de Mercado Pago en revisión** y **error de respaldo** (`backup.error`). (Reemplazaron al inexistente `pos.cierre_diferencia`: el evento real de caja es `caja.cerrada`.) El listener solo encola (nunca llama a Slack dentro de la transacción); el worker envía con timeout de 10 s y backoff (5 min → 30 min → 2 h → 6 h → 12 h).
 - **Comandos entrantes (Fase 2)**: el comando slash `/vagnora` se recibe en `POST /api/slack/comandos` con **verificación HMAC** (`x-slack-signature` + `x-slack-request-timestamp`, HMAC-SHA256 sobre `v0:timestamp:body` con anti-replay de 5 minutos) contra el `signing_secret` del canal —cifrado con `cryptoVault` y nunca devuelto en claro; se carga en el alta/edición del canal—. Comandos de solo lectura con respuesta Block Kit efímera: `stock <término>`, `caja` (resumen POS del día y pendientes de CAE) y `pendientes` (casos abiertos, pedidos sin entregar y salud de backups).
+
+## Conversaciones — tópicos del sistema
+
+- **Qué es**: cada usuario puede suscribirse a eventos del sistema (el mismo catálogo de los webhooks salientes: venta confirmada, cierre de caja, error de respaldo o de emisión fiscal, pago en revisión, caso cerrado, etc.) y recibir el aviso **del bot** por mensaje directo o en un canal que elija.
+- **Dónde se configura**: Conversaciones → **Preferencias → Tópicos del sistema**. Las suscripciones viven en `mensajes_topicos` (usuario, tópico, canal opcional = directo) y solo se puede apuntar a canales donde se es miembro; si dos usuarios apuntan al mismo canal, el aviso se publica una sola vez.
+- **Entrega**: un listener por evento en el bus de dominio (`topicos:<evento>`, prioridad 60) formatea un resumen —módulo, evento y hasta 6 campos del payload— y lo manda con `enviarSistema` (nunca rompe la operación que emitió el evento). Sin suscriptores, el tópico no genera nada.
+- **Relación con Slack y webhooks**: Slack y los webhooks genéricos **no se movieron** a Conversaciones. Sus credenciales son de workspace/empresa y su configuración exige `sistema.config` (Integraciones → Avisos automáticos y Configuración → Slack); Conversaciones es la superficie de chat de cada usuario. Los tópicos son la vía «hacia adentro» (directo/canal del equipo) y Slack/webhooks la «hacia afuera» (canales externos y sistemas). Desde Preferencias, quienes administran tienen el enlace directo a ambas configuraciones y a Correo y plantillas.
+- **Plantillas**: las de **correo** viven en Correo (variables `{{...}}`, bindings evento→plantilla). Las del **chat** son las respuestas rápidas de Conversaciones, por usuario y guardadas en el navegador; también aparecen como comandos al tipear `/`.
 
 ## WooCommerce · Mercado Pago · AFIP · Correo
 

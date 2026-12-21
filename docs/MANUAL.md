@@ -219,6 +219,29 @@ Dos piezas cortas: la tienda pública por enlace y los movimientos automáticos 
 - El **catálogo público** se comparte como `/catalogo/<tu-tienda>`: muestra solo los productos marcados como publicados, nunca el costo ni el stock exacto, y el pedido crea un presupuesto en tu empresa.
 - Las **rutas de stock push/pull** (en Inventario) mueven mercadería entre ubicaciones según reglas: aceptación automática o manual, control de calidad (QC) que nunca auto-confirma, reposición por stock mínimo y ventana horaria, siempre con guarda anti-bucle.
 
+## Conversaciones
+
+Mensajería interna del equipo: mensajes directos, canales, notas para mí y un bot de consultas rápidas. Cada persona ve solo lo que le toca: directos entre los dos participantes y canales donde es miembro.
+
+![Conversaciones con canales, directos, bot y notas para mí.](assets/manual/conversaciones.png)
+
+- **Rutas directas**: `/mensajes/<usuario>` abre el directo con esa persona, `/mensajes/me` abre tus notas, `/mensajes/bot` abre el bot, `/mensajes/canal/<id>` un canal y `/mensajes/<id>` el canal con ese número. Al moverte, la dirección se actualiza sola para compartirla.
+- **Notas para mí**: tu espacio fijo arriba de las conversaciones, sin notificaciones hacia vos mismo, ideal para escribirte cosas y recordatorios.
+- **Canales**: crear con integrantes, conversación grupal y sala virtual enlazada. Desde la información del canal se edita nombre y descripción, se transfiere la propiedad y se sale del canal; solo el creador puede quitar a otros integrantes.
+- **Al escribir**: Enter envía y Ctrl+Enter hace línea nueva —invertible en Preferencias—; ↑ con la caja vacía edita tu último mensaje. El botón **＋** unifica las opciones: grabar nota de voz, adjuntar archivos e imágenes, emojis, respuestas rápidas, programar el envío, encuesta del canal y fondo del chat.
+- **Respuestas rápidas y comandos**: las respuestas rápidas se guardan por usuario y aparecen también en el menú de comandos al tipear `/`, junto a `/canal`, `/buscar`, `/ir` y `/ayuda` —este último abre un menú rápido, sin modal—.
+- **Vagnora Bot**: por directo responde `stock <término>`, `ventas`, `caja`, `compras`, `resumen`, `vencimientos`, `stock bajo`, `casos`, `tareas`, `en linea`, `hora` y `ayuda`. Además avisa las cuotas de suscripciones en el canal del sistema y te manda los recordatorios vencidos.
+- **En cada mensaje**: responder citado —tocar la cita salta al mensaje original—, reaccionar con el botón de emoji al pasar el mouse, fijar, recordarme en un menú rápido con atajos de tiempo, copiar, reenviar a contactos o canales eligiendo destino, y selección múltiple para copiar, reenviar o eliminar en bloque. Editar solo dentro de la hora de enviado, con historial; lo eliminado va a la Papelera y se puede restaurar.
+- **Vistos y conteos**: cada mensaje muestra su hora y, en los tuyos, si fue visto; el lateral indica el total de mensajes de cada conversación. La Papelera guarda tus eliminados con botón de restaurar.
+- **Buscador por conversación**: la lupa del encabezado busca dentro del hilo con sintaxis `desde:`, `hasta:`, `de:` y `tipo:` —texto, imagen, audio, documento o enlace— combinables con texto libre. El buscador global acepta la misma sintaxis.
+- **Solapas**: Bandeja de entradas —directos, menciones, recordatorios y llamadas sin leer, con clic que navega al contexto—, Papelera, Programados —con cancelación— y Preferencias.
+- **Preferencias**: avisos por correo y por menciones, vista previa de enlaces, Enter envía, marcado como leído automático al abrir —apagado deja el botón «Marcar como leído» en el encabezado—, avisos de escritorio y sonido, mostrar hora y vistos, fondo del chat —Trama por defecto, Rayas, Cuadros o Ninguno— y **Tópicos del sistema**: suscripción a eventos —venta confirmada, cierre de caja, error de respaldo, error de emisión fiscal, pago en revisión, caso cerrado y más— con destino a tu directo del bot o a un canal elegido.
+- **Multimedia**: las vistas previas de enlaces se cargan en segundo plano y muestran imagen grande, título, descripción y dominio, también al escribir. Tocá cualquier imagen o video para abrir el visor a pantalla completa, con navegación entre los medios de la conversación, descarga y guardado como sticker. La información de la conversación incluye la galería de adjuntos.
+- **Stickers**: cada usuario guarda los suyos —no se comparten— comprimidos a 512 px. Se crean desde una imagen, se guardan desde cualquier imagen recibida y se envían desde el panel de emojis.
+- **Presencia y mi información**: tu estado —Disponible, Ocupado, Ausente— se elige en la barra inferior y quien nunca se conectó figura «No disponible». Tocando tu avatar ves tu ficha: usuario, correo, empresa, grupo, rol y última conexión.
+- **Llamadas**: voz y video 1 a 1 desde el encabezado, y sala virtual grupal por canal.
+- Los mensajes y adjuntos quedan guardados en el servidor de tu empresa: no hay cifrado de punta a punta, el acceso directo nunca pide permisos de ubicación, cámara o micrófono solo se solicitan al grabar o llamar.
+
 ## Configuración
 
 Datos de la empresa, facturación electrónica, comprobantes y secuencias, correo saliente y aplicaciones activas.

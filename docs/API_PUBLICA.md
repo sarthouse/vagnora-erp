@@ -119,6 +119,49 @@ es configurable entre 1 s y 30 s (default 8 s). No se siguen redirects.
 `mp.pago_en_revision`, `caso.cerrado`, `orden.sello_creado`, `taller.sobre_cupo`, `eop.hito_liberado`, `eop.timelock_vencido`, `eop.comunicacion_vencida`, `eop.comunicacion_acusada`, `backup.error` y `webhook.test` (ping de prueba). También existe el
 tipo Slack, con payload `{ text }` y canal opcional.
 
+## Conversaciones
+
+Mensajería interna (`/api/mensajes/*`, también disponible por el alias `/api/v1/*`).
+Todo opera **como el usuario autenticado**: los directos solo se ven entre participantes
+y los canales exigen membresía; no hay lectura global de conversaciones ajenas.
+
+- **Listados**: `GET /api/mensajes/conversaciones` (canales y directos con `total_mensajes`,
+  `no_leidos`, presencia, `yo` y `bot`), `GET /api/mensajes/bandeja`,
+  `GET /api/mensajes/no-leidos/count`.
+- **Hilos**: `GET /api/mensajes/hilos/:usuarioId` y `GET /api/mensajes/canales/:id/mensajes`
+  (abrir el hilo marca vistos salvo que la preferencia `auto_leido` esté apagada),
+  `GET /api/mensajes/hilos/:usuarioId?antes_id=` para paginar hacia atrás,
+  `POST /api/mensajes/marcar-leido` `{ "tipo": "dm"|"canal", "id": <id> }` para el marcado manual.
+- **Enviar**: `POST /api/mensajes` `{ destinatario_usuario_id, cuerpo, adjunto_url, adjunto_nombre, asunto, responde_a_id }`
+  (destinatario propio = «Notas para mí») y `POST /api/mensajes/canales/:id/mensajes`.
+  Editar solo dentro de la hora: `PUT /api/mensajes/:id`; borrar (a la Papelera): `DELETE /api/mensajes/:id`;
+  restaurar: `POST /api/mensajes/:id/restaurar`. Reenviar es enviar un mensaje nuevo con el mismo
+  `cuerpo`/`adjunto_*` y `asunto: "Reenviado"`. Fijar: `POST /:id/fijar|desfijar`; reacciones: `POST /:id/reacciones` `{ emoji }`.
+- **Canales**: `POST /api/mensajes/canales`, `POST|DELETE /api/mensajes/canales/:id/miembros[/:usuarioId]`,
+  `PUT /api/mensajes/canales/:id` (solo el creador), `POST /canales/:id/salir`, `POST /canales/:id/transferir`.
+- **Adjuntos**: `POST /api/mensajes/adjuntos` con `{ dataUrl, nombre }` (imágenes van por
+  `POST /api/uploads/imagen`); se sirven por `GET /api/mensajes/adjuntos/:nombre` solo a quien
+  puede ver el mensaje. `GET /api/mensajes/adjuntos-hilo?tipo=dm|canal&id=` lista los adjuntos de una conversación.
+- **Programados**: `POST /api/mensajes/programados` `{ destinatario_usuario_id | canal_id, cuerpo, adjunto_url, adjunto_nombre, programado_en }`,
+  `GET /api/mensajes/programados` (los propios pendientes) y `DELETE /api/mensajes/programados/:id` para cancelar.
+  La entrega la procesa la cola `mensajes_programados` del worker compartido.
+- **Encuestas en canales**: `POST /api/mensajes/canales/:id/encuesta` `{ pregunta, opciones[2..6] }` y
+  `POST /api/mensajes/encuestas/:id/votar` `{ opcion_idx }` (repetir el voto lo retira). El mensaje de la
+  encuesta trae el objeto `encuesta` con votos y porcentajes por opción.
+- **Tópicos del sistema**: `GET /api/mensajes/topicos` devuelve el catálogo de eventos suscribibles
+  (el mismo de los webhooks salientes) y tus suscripciones; `POST /api/mensajes/topicos` `{ topico, canal_id }`
+  (`canal_id` ausente = aviso por directo del bot) y `DELETE /api/mensajes/topicos/:id`.
+- **Stickers** (privados por usuario): `GET|POST /api/mensajes/stickers`, `DELETE /api/mensajes/stickers/:id`.
+  Un sticker se envía como mensaje común con la imagen adjunta y `asunto: "Sticker"`.
+- **Buscador**: `GET /api/mensajes/buscar?q=&canal_id=&usuario_id=&de=&tipo_mensaje=&desde=&hasta=`
+  (global, acotado a lo visible) y `GET /api/mensajes/buscar-hilo?tipo=dm|canal&id=&q=&desde=&hasta=&de=&tipo_mensaje=`
+  dentro de una conversación. `tipo_mensaje`: `texto|imagen|audio|documento|enlace`.
+- **Preferencias y presencia**: `GET|PUT /api/mensajes/preferencias`
+  (`notificar_email`, `notificar_menciones`, `preview_enlaces`, `enter_envia`, `auto_leido`,
+  `notif_escritorio`, `mostrar_hora`) y `POST /api/mensajes/presencia` `{ estado, texto }`.
+- **Tiempo real**: `GET /api/mensajes/eventos` (SSE, autenticado; tope de 5 conexiones por usuario)
+  y `POST /api/mensajes/escribiendo` como señal efímera de tipeo.
+
 ## Referencia viva
 
 - OpenAPI 3: `GET /api/docs/openapi.json` (con sesión o API Key con permiso

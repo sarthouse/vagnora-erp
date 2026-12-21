@@ -3,6 +3,17 @@
 > Una línea por ítem: qué se entregó y dónde verificarlo (código/tests/commits). El detalle de diseño original queda en el historial git del roadmap.
 > **Convención:** al cerrar un ítem del roadmap se agrega su línea acá y el ítem deja de existir en el roadmap (sin punteros). Las referencias §N de este changelog usan la numeración vigente al momento del cierre (renumerado el 2026-12-12).
 
+## 2026-12-21 — Conversaciones completa (sobre la base anterior)
+
+- · **Chat interno como app propia (§Conversaciones):** módulo `mensajes-internos` renombrado «Conversaciones», canales con membresía y presencia, mensajes directos y «Notas para mí» (`/mensajes/me`), SSE en tiempo real con respaldo por polling, buscador global y por conversación con sintaxis `desde:`/`hasta:`/`de:`/`tipo:`, y rutas directas `/mensajes/:usuario`, `/mensajes/bot` y `/mensajes/canal/:id`.
+- · **Bot conversacional:** comandos por DM (`stock`, `ventas`, `caja`, `compras`, `resumen`, `vencimientos`, `stock bajo`, `casos`, `tareas`, `en linea`, `hora`, `ayuda`), avatar robot propio, aviso de cuotas de suscripciones en canal de sistema y recordatorios vencidos por mensaje directo del bot.
+- · **Multimedia:** notas de voz grabables con vista previa y reproductor propio, adjuntos de imagen/documento/audio/video con guarda de pertenencia, tarjeta Open Graph vertical resuelta en segundo plano (IntersectionObserver + cola ociosa) servida por proxy con guarda anti-SSRF, visor de imágenes/videos con navegación por flechas y descarga, y galería de adjuntos en la información de la conversación.
+- · **Stickers por usuario:** colección privada comprimida a 512 px al crear o guardar (canvas del navegador), envío como mensaje con `asunto: "Sticker"` sin burbuja, guardado desde cualquier imagen —incluidos stickers recibidos— y borrado desde el panel de emojis.
+- · **Mensajes avanzados:** respuestas citadas clickeables con salto al original, reacciones con botón emoji+ al pasar el mouse, fijados, recordatorios desde menú rápido anclado, edición hasta 1 hora con historial y ↑ para editar el último propio, borrado lógico con Papelera y restauración, selección múltiple y reenvío/copia/eliminación en bloque.
+- · **Organización:** mensajes programados con cola `mensajes_programados` del worker y solapa propia, encuestas votables en canales, respuestas rápidas enlazadas con los comandos `/`, etiquetas de vistos por tabla `mensajes_vistos` con conteo de mensajes por conversación en el lateral, y gestión completa de canales (editar, transferir propiedad, salir con cesión al integrante más antiguo o cierre).
+- · **Preferencias y tópicos:** Enter envía configurable, marcado automático de leídos con botón manual, avisos de escritorio y sonido, mostrar hora/vistos, fondo del chat con motivos persistido por usuario, y suscripciones a tópicos del sistema (catálogo `WEBHOOK_EVENTS`) con avisos del bot por directo o canal desde `mensajes_topicos`.
+- · **Renombre `conversacionesService`** (antes `mensajesInternosService`) y endurecimientos: invitación de canales y directos acotados a la empresa activa, rate-limit en endpoints de vista previa y fallback SPA para rutas `/mensajes/*` con punto.
+
 ## 2026-12-20 — Despacho compartido, CRM conversacional, Slack y WhatsApp entrante
 
 ### Base y despacho

@@ -9,6 +9,14 @@
 
 - **Auditoría en cero y split de CSS**: literales de estado migrados a la SSOT (`stateMachine`/`ssotConstants`, con grupos nuevos de casos, hojas de ruta, campañas, anticipos y planes), botones a `renderActionBtn`, cero `style` inline residuales y `views.css` dividido en tres módulos con la misma cascada.
 
+### Conversaciones
+
+- **Chat interno completo**: directos, canales con miembros, «Notas para mí», presencia con estados capitalizados y «No disponible» para quien nunca se conectó, ficha «Mi información», bandeja de entradas navegable, fijados, reacciones, recordatorios desde menú rápido, edición hasta una hora con historial, cita clickeable que salta al mensaje citado y ↑ para editar el último propio.
+- **Bot de consultas**: responde por directo `stock`, `ventas`, `caja`, `compras`, `resumen`, `vencimientos`, `stock bajo`, `casos`, `tareas`, `en linea`, `hora` y `ayuda`; avisa cuotas de suscripciones y manda los recordatorios vencidos.
+- **Multimedia**: notas de voz grabables con vista previa, adjuntos de imagen, documento, audio y video, tarjeta de enlace estilo Open Graph —imagen grande, título, descripción y dominio— resuelta en segundo plano también al escribir, visor de imágenes y videos con navegación entre medios, galería de adjuntos en la información y stickers por usuario comprimidos a 512 px, guardables desde cualquier imagen recibida.
+- **Organización**: selección múltiple para copiar, reenviar y eliminar en bloque; papelera con restauración; mensajes programados con solapa propia; respuestas rápidas enlazadas con los comandos `/`; encuestas votables en canales; buscador por conversación con sintaxis `desde:`/`hasta:`/`de:`/`tipo:`; rutas directas `/mensajes/<usuario>`, `/mensajes/me`, `/mensajes/bot` y `/mensajes/canal/<id>`.
+- **Preferencias y tópicos**: Enter envía configurable, marcado automático de leídos, avisos de escritorio y sonido, mostrar hora y vistos, fondo del chat con motivos —Trama por defecto, Rayas, Cuadros o Ninguno— y suscripción a tópicos del sistema con avisos del bot por directo o en el canal elegido. Slack, webhooks y plantillas de correo siguen configurándose en Integraciones/Correo (credenciales de administrador), enlazados desde Preferencias.
+
 ### Proyectos
 
 - **Mejoras estilo Trello/Jira/Redmine/Notion**: etiquetas y checklist liviano en tareas (filtros y chips en Kanban), miembros por proyecto con roles y filtro «Mis proyectos», sprints sobre hitos, timer en vivo sobre `tarea_tiempos` e import/export Markdown en documentos.
