@@ -607,19 +607,25 @@ export async function renderConfigView() {
             onMount: async (panelEl) => {
               panelEl.innerHTML = '<div class="card"><div class="card-header"><div><h2>Proveedores logísticos</h2></div></div><div id="logistica-body"><p class="muted">Cargando…</p></div></div>';
               const host = panelEl.querySelector('#logistica-body');
-              const proveedores = [
+              const PROVEEDORES = [
                 ['correo_argentino', 'Correo Argentino (MiCorreo/Paq.ar)'],
                 ['andreani', 'Andreani'],
                 ['oca', 'OCA'],
                 ['ocasa', 'OCASA'],
               ];
-              const dibujar = async (proveedor) => {
+              const nombreDe = (k) => PROVEEDORES.find(([v]) => v === k)?.[1] || k;
+              let configuradosSet = new Set();
+
+              const dibujarFormulario = async (proveedor, { alta = false } = {}) => {
+                const formHost = host.querySelector('#log-form-host');
+                if (!formHost) return;
                 const cfg = await api(`/api/config/logistica?proveedor=${encodeURIComponent(proveedor)}`).catch(() => null);
-                if (!cfg) { host.innerHTML = '<p class="muted">No se pudo cargar la configuración logística.</p>'; return; }
-                host.innerHTML = `
-                  <p class="muted">Credenciales por proveedor para cotizar, crear envíos y consultar tracking. Se guardan cifradas y nunca se muestran al volver a entrar. OCA y OCASA requieren contrato comercial activo.</p>
+                if (!cfg) { formHost.innerHTML = '<p class="muted">No se pudo cargar la configuración logística.</p>'; return; }
+                formHost.innerHTML = `
                   <div class="form-grid">
-                    <label><span>Proveedor</span><select id="log-prov">${proveedores.map(([v, l]) => `<option value="${v}" ${v === proveedor ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
+                    ${alta
+                      ? `<label><span>Proveedor</span><select id="log-prov">${PROVEEDORES.filter(([v]) => v === proveedor || !configuradosSet.has(v)).map(([v, l]) => `<option value="${v}" ${v === proveedor ? 'selected' : ''}>${l}</option>`).join('')}</select></label>`
+                      : `<label><span>Proveedor</span><input type="text" value="${esc(nombreDe(proveedor))}" readonly /></label>`}
                     <label><span>Entorno</span><select id="log-entorno"><option value="homologacion" ${cfg.entorno === ENTORNOS_AFIP.HOMOLOGACION ? 'selected' : ''}>Homologación</option><option value="${ENTORNOS_AFIP.PRODUCCION}" ${cfg.entorno === ENTORNOS_AFIP.PRODUCCION ? 'selected' : ''}>Producción</option></select></label>
                     <label><span>URL de la API (opcional)</span><input type="text" id="log-url" value="${esc(cfg.api_url || '')}" placeholder="https://api.proveedor.com" /></label>
                     <label><span>Contrato</span><input type="text" id="log-contrato" value="${esc(cfg.contrato || '')}" /></label>
@@ -629,27 +635,77 @@ export async function renderConfigView() {
                     <label><span>API Key</span><input type="password" id="log-apikey" value="" placeholder="${cfg.api_key ? 'Guardada (dejar vacío para no cambiar)' : ''}" autocomplete="new-password" /></label>
                     <label><span>Activo</span><input type="checkbox" id="log-activo" ${cfg.activo ? 'checked' : ''} /></label>
                   </div>
-                  <div class="actions"><button type="button" class="btn btn-primary" id="log-guardar">Guardar logística</button></div>`;
-                host.querySelector('#log-prov')?.addEventListener('change', (e) => dibujar(e.target.value));
-                host.querySelector('#log-guardar')?.addEventListener('click', async () => {
+                  <div class="actions">
+                    <button type="button" class="btn btn-primary" id="log-guardar">Guardar proveedor logístico</button>
+                    <button type="button" class="btn btn-sm" id="log-cancelar">Cancelar</button>
+                  </div>`;
+                formHost.querySelector('#log-prov')?.addEventListener('change', (e) => dibujarFormulario(e.target.value, { alta: true }));
+                formHost.querySelector('#log-cancelar')?.addEventListener('click', () => { formHost.innerHTML = ''; });
+                formHost.querySelector('#log-guardar')?.addEventListener('click', async () => {
+                  const provActual = formHost.querySelector('#log-prov')?.value || proveedor;
                   try {
                     await api('/api/config/logistica', { method: 'PUT', body: {
-                      proveedor,
-                      entorno: host.querySelector('#log-entorno')?.value || ENTORNOS_AFIP.HOMOLOGACION,
-                      api_url: host.querySelector('#log-url')?.value || '',
-                      contrato: host.querySelector('#log-contrato')?.value || '',
-                      cliente_id: host.querySelector('#log-cliente')?.value || '',
-                      usuario: host.querySelector('#log-usuario')?.value || '',
-                      password: host.querySelector('#log-clave')?.value || '',
-                      api_key: host.querySelector('#log-apikey')?.value || '',
-                      activo: host.querySelector('#log-activo')?.checked ? 1 : 0,
+                      proveedor: provActual,
+                      entorno: formHost.querySelector('#log-entorno')?.value || ENTORNOS_AFIP.HOMOLOGACION,
+                      api_url: formHost.querySelector('#log-url')?.value || '',
+                      contrato: formHost.querySelector('#log-contrato')?.value || '',
+                      cliente_id: formHost.querySelector('#log-cliente')?.value || '',
+                      usuario: formHost.querySelector('#log-usuario')?.value || '',
+                      password: formHost.querySelector('#log-clave')?.value || '',
+                      api_key: formHost.querySelector('#log-apikey')?.value || '',
+                      activo: formHost.querySelector('#log-activo')?.checked ? 1 : 0,
                     } });
-                    toast('Configuración logística guardada');
-                    await dibujar(proveedor);
+                    toast('Proveedor logístico guardado');
+                    await dibujarLista();
                   } catch (err) { toast(err.message, true); }
                 });
               };
-              await dibujar('correo_argentino');
+
+              const dibujarLista = async () => {
+                const lista = await api('/api/config/logistica/lista').catch(() => null);
+                if (!lista) { host.innerHTML = '<p class="muted">No se pudo cargar la configuración logística.</p>'; return; }
+                configuradosSet = new Set(lista.map((c) => c.proveedor));
+                const libres = PROVEEDORES.filter(([v]) => !configuradosSet.has(v));
+                host.innerHTML = `
+                  <p class="muted">Credenciales por proveedor para cotizar, crear envíos y consultar tracking. Se guardan cifradas y nunca se muestran al volver a entrar. OCA y OCASA requieren contrato comercial activo.</p>
+                  <div id="log-lista"></div>
+                  <div class="actions">
+                    <button type="button" class="btn btn-primary" id="log-agregar" ${libres.length ? '' : 'disabled'}>+ Agregar proveedor</button>
+                    ${libres.length ? '' : '<span class="muted text-xs">Ya están los cuatro proveedores dados de alta.</span>'}
+                  </div>
+                  <div id="log-form-host" class="mt-md"></div>`;
+                renderDataTable(host.querySelector('#log-lista'), {
+                  rows: lista,
+                  selectable: false,
+                  paginate: false,
+                  emptyText: 'Todavía no hay proveedores logísticos configurados.',
+                  columns: [
+                    { key: 'proveedor', label: 'Proveedor', render: (r) => esc(nombreDe(r.proveedor)) },
+                    { key: 'entorno', label: 'Entorno', render: (r) => r.entorno === ENTORNOS_AFIP.PRODUCCION ? 'Producción' : 'Homologación' },
+                    { key: 'contrato', label: 'Contrato' },
+                    { key: 'cliente_id', label: 'Nro. de cliente' },
+                    { key: 'credenciales', label: 'Credenciales', render: (r) => [r.tiene_usuario && 'Usuario', r.tiene_password && 'Clave', r.tiene_api_key && 'API Key'].filter(Boolean).join(', ') || '—' },
+                    { key: 'activo', label: 'Estado', render: (r) => r.activo ? '<span class="badge badge-ok">Activo</span>' : '<span class="badge badge-muted">Inactivo</span>' },
+                  ],
+                  actions: [
+                    { label: 'Editar', className: 'btn btn-sm', onClick: (r) => dibujarFormulario(r.proveedor) },
+                    {
+                      label: 'Quitar', className: 'btn btn-sm btn-danger',
+                      onClick: async (r) => {
+                        if (!(await showConfirmModal(`¿Quitar la configuración de ${nombreDe(r.proveedor)}? Se borran sus credenciales guardadas.`))) return;
+                        try {
+                          await api(`/api/config/logistica?proveedor=${encodeURIComponent(r.proveedor)}`, { method: 'DELETE' });
+                          toast('Proveedor logístico quitado');
+                          await dibujarLista();
+                        } catch (err) { toast(err.message, true); }
+                      },
+                    },
+                  ],
+                });
+                host.querySelector('#log-agregar')?.addEventListener('click', () => dibujarFormulario(libres[0][0], { alta: true }));
+              };
+
+              await dibujarLista();
             },
           },
           {

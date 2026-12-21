@@ -273,6 +273,22 @@ const router = createRouter()
     }
     return defaultProveedoresTransaccionalesService.verificarEstado();
   }, { status: 200 })
+  .get('/api/config/logistica/lista', ({ user }) => {
+    if (user && !hasPermission(user, 'sistema.config')) {
+      const err = new Error('Permiso denegado (sistema.config)');
+      err.status = 403;
+      throw err;
+    }
+    return defaultLogisticaProviderService.listConfigs();
+  })
+  .del('/api/config/logistica', ({ query, user }) => {
+    if (user && !hasPermission(user, 'sistema.config')) {
+      const err = new Error('Permiso denegado (sistema.config)');
+      err.status = 403;
+      throw err;
+    }
+    return orNotFound(defaultLogisticaProviderService.deleteConfig(query.get('proveedor') || ''), 'Configuración logística no encontrada');
+  })
   .get('/api/config/logistica', ({ query, user }) => {
     if (user && !hasPermission(user, 'sistema.config')) {
       const err = new Error('Permiso denegado (sistema.config)');

@@ -186,3 +186,23 @@ test('§14: procesarVentaPos idempotente por client_tx_id y recargo persistido s
     assert.equal(stockTrasSegunda, stockTrasPrimera, 'sin doble baja de stock');
   });
 });
+
+test('Logística: listConfigs devuelve varios proveedores y deleteConfig quita uno', async () => {
+  await withIsolatedDb(() => {
+    const svc = new LogisticaProviderService({});
+    svc.saveConfig('correo_argentino', { entorno: 'produccion', contrato: 'CTO-1', cliente_id: 'CLI-1', usuario: 'u1', password: 'p1', activo: 1 });
+    svc.saveConfig('andreani', { entorno: 'homologacion', contrato: 'CTO-2', api_key: 'key-andreani', activo: 0 });
+    const lista = svc.listConfigs();
+    assert.equal(lista.length, 2);
+    const correo = lista.find((c) => c.proveedor === 'correo_argentino');
+    assert.equal(correo.activo, 1);
+    assert.equal(correo.tiene_usuario, true);
+    assert.equal(correo.tiene_password, true);
+    assert.equal(correo.tiene_api_key, false);
+    const andreani = lista.find((c) => c.proveedor === 'andreani');
+    assert.equal(andreani.tiene_api_key, true);
+    assert.ok(svc.deleteConfig('andreani'));
+    assert.equal(svc.listConfigs().length, 1);
+    assert.equal(svc.deleteConfig('andreani'), null);
+  }, 'loglista');
+});

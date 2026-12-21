@@ -218,6 +218,30 @@ export class LogisticaProviderService {
     return this.getConfig(key);
   }
 
+  /** Todas las configuraciones guardadas (lectura enmascarada, para la lista de la pantalla). */
+  listConfigs() {
+    return this.configRepo.query().orderBy('proveedor', 'ASC').all().map((row) => ({
+      proveedor: row.proveedor,
+      activo: Number(row.activo) === 1 ? 1 : 0,
+      entorno: row.entorno || 'homologacion',
+      api_url: row.api_url || '',
+      contrato: row.contrato || '',
+      cliente_id: row.cliente_id || '',
+      tiene_usuario: Boolean(row.usuario_enc),
+      tiene_password: Boolean(row.password_enc),
+      tiene_api_key: Boolean(row.api_key_enc),
+    }));
+  }
+
+  deleteConfig(proveedor) {
+    const key = normalizarProveedorLogistica(proveedor);
+    if (!key) return null;
+    const row = this.configRepo.query().where('proveedor', key).get();
+    if (!row) return null;
+    this.configRepo.delete(row.id);
+    return { ok: true };
+  }
+
   /** Config activa y descrifrada para llamar al proveedor (uso interno). */
   getConfigParaProveedor(proveedor) {
     const key = normalizarProveedorLogistica(proveedor);
