@@ -6,6 +6,7 @@ import {
   mountPageView,
   renderMatrixTable,
   renderComboFlowChart,
+  renderDataTable,
 } from '../../../lib/engine/index.js';
 
 const loadFailed = (fallback) => (err) => {
@@ -124,6 +125,27 @@ export async function renderFlujoStockView() {
       </div>
     `;
 
+    const pronosticoTabHtml = `
+      <div class="card">
+        <div class="card-header">
+          <div>
+            <h2>Pronóstico de ventas</h2>
+            <span class="muted text-sm">Promedio semanal de las últimas 12 semanas según ventas confirmadas, y proyección de cantidad para las próximas 4 semanas.</span>
+          </div>
+        </div>
+        <div id="fs-pronostico-host"></div>
+      </div>
+      <div class="card mt-md">
+        <div class="card-header">
+          <div>
+            <h2>Lead times reales por taller</h2>
+            <span class="muted text-sm">Promedio de duración real de etapas cerradas en los últimos 180 días (mínimo 3 muestras por taller).</span>
+          </div>
+        </div>
+        <div id="fs-leadtimes-host"></div>
+      </div>
+    `;
+
     mountPageView(root, {
       breadcrumb: { label: 'Existencias', href: '/inventario' },
       title: 'Flujo de Stock',
@@ -149,6 +171,7 @@ export async function renderFlujoStockView() {
         { id: 'conceptos', label: 'Matriz de Flujo', html: matrizConceptoHtml },
         { id: 'productos', label: 'Saldos por Producto', badge: res.quiebres_proyectados || 0, html: matrizProductosHtml },
         { id: 'grafico', label: 'Curva de Stock', html: graficoTabHtml },
+        { id: 'pronostico', label: 'Pronóstico de ventas', html: pronosticoTabHtml },
       ],
       defaultTab: 'conceptos',
       onAfterMount: (container) => {
@@ -236,6 +259,38 @@ export async function renderFlujoStockView() {
           soloQuiebres = e.target.checked;
           loadAndRender();
         });
+
+        void (async () => {
+          const hostPron = container.querySelector('#fs-pronostico-host');
+          if (hostPron) {
+            const datosPron = await api('/api/inventario/proyeccion-ventas?semanas=12&proyectar=4').catch(() => null);
+            renderDataTable(hostPron, {
+              tableKey: 'fs-pronostico',
+              rows: datosPron?.filas || [],
+              emptyText: 'Sin ventas confirmadas en las últimas 12 semanas.',
+              columns: [
+                { label: 'Producto / modelo', render: (r) => esc(r.nombre) },
+                { label: 'Prom. semanal', align: 'right', render: (r) => fmtNum(r.promedio_semanal) },
+                { label: 'Última semana', align: 'right', render: (r) => fmtNum(r.ultima_semana) },
+                { label: 'Proyección 4 sem.', align: 'right', render: (r) => fmtNum(r.proyectar_cantidad) },
+              ],
+            });
+          }
+          const hostLead = container.querySelector('#fs-leadtimes-host');
+          if (hostLead) {
+            const leads = await api('/api/produccion/lead-times-reales?dias=180').catch(() => []);
+            renderDataTable(hostLead, {
+              tableKey: 'fs-leadtimes',
+              rows: Array.isArray(leads) ? leads : [],
+              emptyText: 'Sin talleres con 3 o más etapas cerradas en 180 días.',
+              columns: [
+                { label: 'Taller', render: (r) => esc(r.nombre) },
+                { label: 'Promedio real (días)', align: 'right', render: (r) => fmtNum(r.promedio_dias) },
+                { label: 'Muestras', align: 'right', render: (r) => fmtNum(r.muestras) },
+              ],
+            });
+          }
+        })();
       },
     });
   };

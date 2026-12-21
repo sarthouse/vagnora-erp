@@ -127,6 +127,9 @@ const router = createRouter()
     hasta: query.get('hasta') || '',
     empleado_id: query.get('empleado_id') ? Number(query.get('empleado_id')) : null,
   }))
+  .get('/api/produccion/lead-times-reales', ({ query }) => prodSvc.getLeadTimesRealesTaller({
+    dias: query.get('dias') ? Number(query.get('dias')) : 180,
+  }))
 
   // --- COSTOS CONSOLIDADOS POR CANAL ---
   .get('/api/canal-costos', () => defaultCostoConsolidadoService.listConfig())

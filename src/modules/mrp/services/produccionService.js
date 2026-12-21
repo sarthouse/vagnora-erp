@@ -400,6 +400,28 @@ export class ProduccionService {
     };
   }
 
+  getLeadTimesRealesTaller({ dias = 180 } = {}) {
+    const ventanaDias = Math.max(1, Number(dias) || 180);
+    const desdeIso = new Date(Date.now() - ventanaDias * 86400000).toISOString().slice(0, 10);
+    const filas = ordenEtapaRepo.query().where('fecha_fin_real', '>=', desdeIso).all()
+      .filter((e) => e.taller_id && e.fecha_inicio_real && e.fecha_fin_real);
+    const porTaller = new Map();
+    for (const e of filas) {
+      const dur = (new Date(e.fecha_fin_real).getTime() - new Date(e.fecha_inicio_real).getTime()) / 86400000;
+      if (!(dur >= 0)) continue;
+      const clave = Number(e.taller_id);
+      if (!porTaller.has(clave)) porTaller.set(clave, { taller_id: clave, suma: 0, muestras: 0 });
+      const acc = porTaller.get(clave);
+      acc.suma += dur;
+      acc.muestras += 1;
+    }
+    const contactos = new Map(new BaseRepository({ model: MODELS.contactos }).query().select('id', 'nombre').all().map((c) => [Number(c.id), c.nombre || '']));
+    return [...porTaller.values()]
+      .filter((x) => x.muestras >= 3)
+      .map((x) => ({ taller_id: x.taller_id, nombre: contactos.get(x.taller_id) || 'Taller', promedio_dias: Number((x.suma / x.muestras).toFixed(1)), muestras: x.muestras }))
+      .sort((a, b) => b.promedio_dias - a.promedio_dias);
+  }
+
   listOrdenes({ estado = null, desde = null, hasta = null, pagination = null, customFields = null } = {}) {
   const qb = ordenRepo.query('op')
     .select('op.*, pt.nombre as plantilla_nombre, r.nombre as receta_nombre, ped.pedido as pedido_numero')
@@ -1562,6 +1584,7 @@ export const updateCentroTrabajo = (...args) => defaultProduccionService.updateC
 export const deleteCentroTrabajo = (...args) => defaultProduccionService.deleteCentroTrabajo(...args);
 export const getCapacidadTrabajo = (...args) => defaultProduccionService.getCapacidadTrabajo(...args);
 export const getRendimientoTrabajo = (...args) => defaultProduccionService.getRendimientoTrabajo(...args);
+export const getLeadTimesRealesTaller = (...args) => defaultProduccionService.getLeadTimesRealesTaller(...args);
 
 export const congelarSnapshotOrden = (...args) => defaultProduccionService.congelarSnapshotOrden(...args);
 export const listScoringTalleres = (...args) => defaultProduccionService.listScoringTalleres(...args);

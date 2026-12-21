@@ -76,6 +76,10 @@ const router = createRouter()
     categoria: query.get('categoria') || null,
     rol: query.get('rol') || null,
   }))
+  .get('/api/inventario/proyeccion-ventas', ({ query }) => invSvc.getProyeccionVentas({
+    semanas: query.get('semanas') || 12,
+    proyectar: query.get('proyectar') || 4,
+  }))
   .get('/api/inventario', () => invSvc.getInventarioResumen())
 
   .get('/api/stock-rutas/tablero-flujo', () => defaultStockRutasService.getTableroFlujo())

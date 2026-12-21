@@ -7,6 +7,7 @@ import {
   ESTADOS_ORDEN,
 } from '../../../core/stateMachine.js';
 import { convertUnitFromDb } from '../../base/services/configService.js';
+import { MODELS } from '../../../db/models.js';
 import { defaultModuleRegistry } from '../../../core/moduleRegistry.js';
 import {
   movimientoStockRepo,
@@ -572,5 +573,70 @@ export function getFlujoStockMatriz({
     })),
     product_rows: productRows,
     chart_series: chartSeries,
+  };
+}
+
+/** Pronóstico de ventas: promedio semanal por plantilla sobre las últimas N semanas de ventas confirmadas. */
+export function getProyeccionVentas({ semanas = 12, proyectar = 4 } = {}) {
+  const semanasNum = Math.max(1, Math.min(52, Number(semanas) || 12));
+  const proyNum = Math.max(1, Math.min(12, Number(proyectar) || 4));
+  const hoy = new Date();
+  const desdeDate = new Date(Date.UTC(hoy.getUTCFullYear(), hoy.getUTCMonth(), hoy.getUTCDate() - semanasNum * 7));
+  const desdeIso = desdeDate.toISOString().slice(0, 10);
+  const lunesDe = (isoFecha) => {
+    const d = new Date(`${String(isoFecha || '').slice(0, 10)}T00:00:00Z`);
+    if (Number.isNaN(d.getTime())) return desdeIso;
+    const corr = (d.getUTCDay() + 6) % 7;
+    d.setUTCDate(d.getUTCDate() - corr);
+    return d.toISOString().slice(0, 10);
+  };
+  const lunesUltima = lunesDe(hoy.toISOString().slice(0, 10));
+
+  const ventaRepo = new BaseRepository({ model: MODELS.ventas });
+  const lineaRepo = new BaseRepository({ model: MODELS.venta_lineas });
+  const ventas = ventaRepo.query().where('fecha', '>=', desdeIso).all()
+    .filter((v) => ['Confirmada', 'Entregada'].includes(String(v.estado || '')));
+  const fechaPorVenta = new Map(ventas.map((v) => [Number(v.id), String(v.fecha || '').slice(0, 10)]));
+  if (!fechaPorVenta.size) return { semanas: semanasNum, proyectar: proyNum, desde: desdeIso, filas: [], total_promedio_semanal: 0 };
+
+  const nombrePlantilla = new Map(new BaseRepository({ model: MODELS.producto_plantillas }).query().select('id', 'nombre').all().map((x) => [Number(x.id), x.nombre || '']));
+  const nombreProducto = new Map(new BaseRepository({ model: MODELS.productos }).query().select('id', 'nombre', 'plantilla_id').all().map((x) => [Number(x.id), x]));
+
+  const porClave = new Map();
+  for (const l of lineaRepo.query().where('tipo_linea', 'producto').all()) {
+    const fechaVenta = fechaPorVenta.get(Number(l.venta_id));
+    if (!fechaVenta) continue;
+    const cantidad = Number(l.cantidad || 0);
+    if (!(cantidad > 0)) continue;
+    const clave = l.plantilla_id ? `plt:${Number(l.plantilla_id)}` : `prod:${Number(l.producto_id || 0)}`;
+    if (!porClave.has(clave)) {
+      const prod = nombreProducto.get(Number(l.producto_id || 0));
+      porClave.set(clave, {
+        clave,
+        plantilla_id: l.plantilla_id ? Number(l.plantilla_id) : (prod?.plantilla_id ? Number(prod.plantilla_id) : null),
+        nombre: (l.plantilla_id ? nombrePlantilla.get(Number(l.plantilla_id)) : null) || prod?.nombre || l.descripcion || 'Producto',
+        total: 0, ultima_semana: 0,
+      });
+    }
+    const fila = porClave.get(clave);
+    fila.total += cantidad;
+    if (lunesDe(fechaVenta) === lunesUltima) fila.ultima_semana += cantidad;
+  }
+
+  const filas = [...porClave.values()]
+    .map((f) => ({
+      ...f,
+      cantidad_total: Number(f.total.toFixed(2)),
+      promedio_semanal: Number((f.total / semanasNum).toFixed(2)),
+      proyectar_cantidad: Number(((f.total / semanasNum) * proyNum).toFixed(2)),
+      ultima_semana: Number(f.ultima_semana.toFixed(2)),
+    }))
+    .sort((a, b) => b.promedio_semanal - a.promedio_semanal);
+  return {
+    semanas: semanasNum,
+    proyectar: proyNum,
+    desde: desdeIso,
+    filas,
+    total_promedio_semanal: Number(filas.reduce((acc, f) => acc + f.promedio_semanal, 0).toFixed(2)),
   };
 }
