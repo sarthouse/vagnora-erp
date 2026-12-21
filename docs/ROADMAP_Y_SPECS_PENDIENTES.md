@@ -19,6 +19,7 @@
 | — | §23 (confianza verificable: diligencia del taller, comunicaciones fehacientes y cupo progresivo) | M | En curso en la branch local; el módulo fiduciario sigue apagado por defecto |
 | — | §24 (FCE: seguimiento posterior a la emisión) | S/M | Solo si un cliente descuenta FCEs habitualmente; la emisión ya está implementada |
 | — | §25 (características habilitables por módulo: candidatos) | S/M | Framework ya implementado; cada candidata se construye al tocar su pantalla |
+| — | §26 (Conversaciones: cifrado, TURN y Web Push) | — | Condicional: cifrado solo si un cliente lo exige; TURN solo ante NAT simétrico real; Web Push es decisión de despliegue |
 
 > Completados y retirados de esta tabla: §8 completo (Fases 1 a 4), el worker compartido (§4.1), §13 completo (Fases 1 y 2), §4 completo, §14 completo, §15 completo, §16 completo (Fases 1 y 2), §3 completo, §5 completo, §6 completo, §7 completo (7a y 7b), §10 completo, §11 completo, §9 completo (capa de adaptadores) y §12 completo — detalle en [COMPLETADOS.md](COMPLETADOS.md). La tabla queda sin filas de código pendientes: lo que resta vive en las filas condicionales de abajo (credenciales/contratos externos y decisiones de arquitectura).
 
@@ -627,3 +628,20 @@ Es un subsistema completo dentro de un módulo que ya está activo, que se puede
 - Cada candidata nueva aparece como casillero en Aplicaciones y Módulos con su default de manifiesto, y apagarla oculta su pantalla y detiene su proceso sin errores ni datos huérfanos visibles.
 - Con la característica apagada, sus rutas responden como inactivas y ningún worker ni listener la ejecuta en segundo plano.
 - Las bases existentes conservan el comportamiento actual sin migración manual: el default del manifiesto manda hasta que alguien toque el casillero.
+
+---
+
+## 26. Conversaciones: cifrado, TURN y Web Push — [PENDIENTE CONDICIONAL]
+
+La app Conversaciones ya tiene adjuntos autenticados (solo se sirven a quien puede ver el mensaje), límite de conexiones SSE por usuario, presencia, tiempo real por SSE y llamadas 1 a 1 por WebRTC con señalización propia. Lo que sigue es de otra capa:
+
+- **Cifrado en reposo**: hoy los cuerpos de mensaje viven en texto plano en SQLite y los adjuntos en disco, servidos solo con sesión. Cifrar el cuerpo con `cryptoVault` rompe la búsqueda del servidor sobre el texto (habría que buscar por índice o descifrar en cada lectura), y SQLCipher no está disponible en `node:sqlite`. Decisión pendiente si un cliente lo exige por compliance.
+- **Cifrado extremo a extremo**: incompatible con las funciones que corren en el servidor (buscador, bots de suscripciones y recordatorios, vista previa de enlaces). Solo tendría sentido con una decisión de producto explícita.
+- **Servidor TURN**: las llamadas WebRTC 1 a 1 funcionan en LAN y en la mayoría de las redes con STUN público. Detrás de NAT simétricos pueden fallar en conectar. Un TURN propio (coturn) se agrega solo si aparece el caso real.
+- **Web Push del navegador**: las notificaciones hoy llegan por SSE con la app abierta, por la Bandeja de entradas y por correo. Push con la pestaña cerrada requiere claves VAPID del servidor, service worker y suscripciones por dispositivo: decisión de despliegue, no de código.
+
+### Criterio de aceptación
+
+- Con cifrado en reposo decidido, un dump de la base o de la carpeta de adjuntos no revela el contenido de los mensajes.
+- Con TURN, dos usuarios detrás de NAT simétricos completan una videollamada sin red local.
+- Con Web Push, una mención llega al dispositivo con la pestaña cerrada y el clic abre la conversación en el mensaje.
