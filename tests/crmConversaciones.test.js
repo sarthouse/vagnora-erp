@@ -141,3 +141,68 @@ test('Interacciones: llamada y reunion son canales validos de la bitacora', asyn
     assert.equal(reunion.canal, 'reunion');
   });
 });
+
+import * as authSvc from '../src/modules/base/services/authService.js';
+import { ConversacionesService } from '../src/modules/mensajes/services/conversacionesService.js';
+
+test('Bot interno: grafico flujo adjunta SVG, agenda responde texto y orden sin término instruye', async () => {
+  await withIsolatedDb(async () => {
+    const admin = authSvc.setupInitialAdmin({ username: 'botadmin', nombre: 'Bot Admin', password: 'Password123!' });
+    const svc = new ConversacionesService();
+    const user = { ...admin.user, empresa_id: admin.user.empresa_id || 1 };
+    const grafico = await svc.procesarComandoBot(user, 'grafico flujo');
+    assert.ok(grafico && typeof grafico === 'object');
+    assert.match(grafico.adjunto.dataUrl, /^data:image\/svg\+xml;base64,/);
+    assert.equal(grafico.adjunto.nombre, 'grafico-flujo.svg');
+    const agenda = await svc.procesarComandoBot(user, 'agenda');
+    assert.equal(typeof agenda, 'string');
+    assert.ok(agenda.length > 0);
+    const orden = await svc.procesarComandoBot(user, 'orden');
+    assert.match(orden, /Escribí \*\*orden\*\*/);
+    const sinTermino = await svc.procesarComandoBot(user, 'venta OP-INEXISTENTE-XYZ');
+    assert.match(sinTermino, /No encontré ventas/);
+    assert.match(await svc.procesarComandoBot(user, 'contacto'), /Escribí \*\*contacto\*\*/);
+    assert.match(await svc.procesarComandoBot(user, 'adjunto'), /Escribí \*\*adjunto\*\*/);
+    assert.match(await svc.procesarComandoBot(user, 'adjunto zzz-inexistente-xyz'), /No encontré adjuntos/);
+  }, 'botcmd');
+});
+
+test('Canales principales: principal y avisos siempre existen y el alta de usuario avisa en Avisos', async () => {
+  await withIsolatedDb(async () => {
+    const admin = authSvc.setupInitialAdmin({ username: 'avisoadmin', nombre: 'Aviso Admin', password: 'Password123!' });
+    const user = { ...admin.user, empresa_id: admin.user.empresa_id || 1 };
+    const svc = new ConversacionesService();
+    const canales1 = svc.asegurarCanalesPrincipales(1);
+    assert.ok(canales1.principal?.id && canales1.avisos?.id);
+    assert.equal(canales1.principal.nombre, 'principal');
+    assert.equal(canales1.avisos.nombre, 'avisos');
+    const canales2 = svc.asegurarCanalesPrincipales(1);
+    assert.equal(canales2.principal.id, canales1.principal.id);
+    assert.equal(canales2.avisos.id, canales1.avisos.id);
+    const usuarioRepo2 = new BaseRepository({ model: MODELS.usuarios });
+    const nuevoId = usuarioRepo2.create({ username: 'recienllegado', nombre: 'Recién Llegado', password_hash: 'x', activo: 1, empresa_id: 1 });
+    svc.asegurarCanalesPrincipales(1);
+    const mensajeRepo2 = new BaseRepository({ model: MODELS.mensajes_internos });
+    const avisos = mensajeRepo2.query().where('canal_id', canales1.avisos.id).all();
+    assert.ok(avisos.some((m) => String(m.cuerpo || '').includes('Recién Llegado')), 'el alta se avisa en Avisos');
+    const miembro = new BaseRepository({ model: MODELS.mensajes_canal_miembros }).query().where('canal_id', canales1.principal.id).where('usuario_id', nuevoId).get();
+    assert.ok(miembro, 'el usuario nuevo quedó en el canal principal');
+  }, 'avisos1');
+});
+
+test('Bot en canal: mencionarlo al principio ejecuta el comando y responde en el canal', async () => {
+  await withIsolatedDb(async () => {
+    const admin = authSvc.setupInitialAdmin({ username: 'canaladmin', nombre: 'Canal Admin', password: 'Password123!' });
+    const user = { ...admin.user, empresa_id: admin.user.empresa_id || 1 };
+    const svc = new ConversacionesService();
+    svc._asegurarUsuarioBot();
+    const canal = svc.crearCanal(user, { nombre: 'Canal Bot' });
+    svc.enviarCanal(user, canal.id, { cuerpo: '@vagnora.bot tareas' });
+    await new Promise((r) => setTimeout(r, 150));
+    const repo = new BaseRepository({ model: MODELS.mensajes_internos });
+    const bot = svc._asegurarUsuarioBot();
+    const respuestas = repo.query().where('canal_id', canal.id).where('remitente_usuario_id', bot.id).all();
+    assert.ok(respuestas.length >= 1, 'el bot respondio en el canal');
+    assert.match(respuestas[0].cuerpo, /tareas/i);
+  }, 'botcanal');
+});

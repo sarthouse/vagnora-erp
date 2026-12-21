@@ -87,7 +87,7 @@ const router = createRouter()
     const adjunto = svc.obtenerAdjunto(user, params.nombre);
     if (!adjunto) return null;
     const ext = adjunto.ruta.split('.').pop().toLowerCase();
-    const tipos = { png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', webp: 'image/webp', gif: 'image/gif', pdf: 'application/pdf', txt: 'text/plain; charset=utf-8', zip: 'application/zip', webm: 'audio/webm', ogg: 'audio/ogg', mp3: 'audio/mpeg', wav: 'audio/wav', m4a: 'audio/mp4', mp4: 'video/mp4', mov: 'video/quicktime' };
+    const tipos = { png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', webp: 'image/webp', gif: 'image/gif', svg: 'image/svg+xml', pdf: 'application/pdf', txt: 'text/plain; charset=utf-8', zip: 'application/zip', webm: 'audio/webm', ogg: 'audio/ogg', mp3: 'audio/mpeg', wav: 'audio/wav', m4a: 'audio/mp4', mp4: 'video/mp4', mov: 'video/quicktime' };
     const buf = svc.leerAdjuntoContenido(adjunto);
     const rango = /^bytes=(\d*)-(\d*)$/.exec(String(req.headers.range || ''));
     if (rango && (rango[1] || rango[2])) {

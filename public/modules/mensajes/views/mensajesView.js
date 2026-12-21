@@ -102,7 +102,7 @@ export async function renderMensajesView() {
   };
 
   const nombresParaMenciones = () => {
-    const nombres = new Set(['todos']);
+    const nombres = new Set(['todos', 'vagnora.bot']);
     if (yo.username) nombres.add(yo.username);
     if (conversaciones.yo?.username) nombres.add(conversaciones.yo.username);
     for (const u of [...(conversaciones.usuarios || []), ...(conversaciones.directos || [])]) {
@@ -220,7 +220,14 @@ export async function renderMensajesView() {
   const imagenPreviewSrc = (u) => (u ? `/api/mensajes/preview-imagen?url=${encodeURIComponent(u)}` : '');
   const previewCargandoHtml = () => '<div class="msg-preview-loading" aria-hidden="true"><span class="msg-shimmer msg-shimmer-img"></span><span class="msg-shimmer msg-shimmer-line"></span><span class="msg-shimmer msg-shimmer-line corto"></span></div>';
 
-  const renderTarjetaPreviewHtml = (preview) => `
+  const youtubeIdDe = (u) => {
+    const m = String(u || '').match(/(?:youtube\.com\/(?:watch\?v=|shorts\/|embed\/|live\/)|youtu\.be\/)([A-Za-z0-9_-]{11})/i);
+    return m ? m[1] : null;
+  };
+  const renderTarjetaPreviewHtml = (preview) => {
+    const ytId = youtubeIdDe(preview.url);
+    if (ytId && preview.embedPermitido !== false) return `<span class="msg-yt-embed" data-yt-embed="${esc(ytId)}"><button type="button" class="msg-yt-facade" data-yt-facade="${esc(ytId)}" title="Reproducir video" aria-label="Reproducir video de YouTube"><img src="/api/mensajes/preview-imagen?url=${encodeURIComponent(`https://i.ytimg.com/vi/${ytId}/mqdefault.jpg`)}" alt="" loading="lazy"><span class="msg-yt-facade-play">${ICONS.play}</span><span class="msg-yt-facade-txt">Ver video</span></button></span>`;
+    return `
     <a class="msg-link-card" href="${esc(preview.url)}" target="_blank" rel="noopener noreferrer">
       ${preview.imagen ? `<img class="msg-link-img" src="${esc(imagenPreviewSrc(preview.imagen))}" alt="" loading="lazy">` : ''}
       <span class="msg-link-texts">
@@ -229,6 +236,13 @@ export async function renderMensajesView() {
         <small class="muted">${esc(preview.dominio)}</small>
       </span>
     </a>`;
+  };
+
+  const renderTarjetaMiniHtml = (preview) => `
+    <span class="msg-link-mini">
+      ${preview.imagen ? `<img class="msg-link-mini-img" src="${esc(imagenPreviewSrc(preview.imagen))}" alt="" loading="lazy">` : ''}
+      <span class="msg-link-mini-txto"><strong>${esc(preview.titulo || preview.dominio || preview.url)}</strong>${preview.descripcion ? `<small class="msg-link-mini-desc">${esc(preview.descripcion)}</small>` : ''}<small>${esc(preview.dominio || preview.url)}</small></span>
+    </span>`;
 
   const enlazarUrls = (html) => String(html || '').split(/(<[^>]+>)/g).map((seg) => {
     if (!seg || seg.startsWith('<')) return seg;
@@ -239,6 +253,69 @@ export async function renderMensajesView() {
       return `<a class="msg-link-inline" href="${esc(urlReal)}" target="_blank" rel="noopener noreferrer">${esc(urlReal)}</a>${esc(sufijo.replace(/&amp;/g, '&'))}`;
     });
   }).join('');
+
+  let ytApiPromiseHilo = null;
+  const playersYtHilo = new Map();
+  const cargarYtApiHilo = () => {
+    if (ytApiPromiseHilo) return ytApiPromiseHilo;
+    if (window.YT?.Player) { ytApiPromiseHilo = Promise.resolve(window.YT); return ytApiPromiseHilo; }
+    ytApiPromiseHilo = new Promise((resolve) => {
+      let listo = false;
+      const terminar = (yt) => { if (!listo) { listo = true; resolve(yt || null); } };
+      const previo = window.onYouTubeIframeAPIReady;
+      window.onYouTubeIframeAPIReady = () => { try { previo?.(); } catch { /* noop */ } terminar(window.YT); };
+      const sc = document.createElement('script');
+      sc.src = 'https://www.youtube.com/iframe_api';
+      sc.onerror = () => terminar(null);
+      document.head.appendChild(sc);
+      setTimeout(() => terminar(window.YT || null), 9000);
+    });
+    return ytApiPromiseHilo;
+  };
+  const destruirEmbedsYt = () => {
+    for (const p of playersYtHilo.values()) { try { p?.destroy?.(); } catch { /* ya destruido */ } }
+    playersYtHilo.clear();
+  };
+  const crearReproductorYt = async (c) => {
+    if (!c || c.dataset.ytInit || !c.isConnected) return;
+    c.dataset.ytInit = '1';
+    c.innerHTML = '<span class="msg-yt-embed-ph">Cargando video…</span>';
+    const YT = await cargarYtApiHilo().catch(() => null);
+    if (!YT?.Player) {
+      if (!c.isConnected) return;
+      c.innerHTML = `<iframe src="https://www.youtube-nocookie.com/embed/${esc(c.dataset.ytEmbed)}?rel=0&controls=1&playsinline=1&origin=${esc(window.location.origin)}" title="Video de YouTube" loading="lazy" referrerpolicy="strict-origin-when-cross-origin" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture" allowfullscreen></iframe>`;
+      return;
+    }
+    {
+      if (!c.isConnected) return;
+      const holder = document.createElement('div');
+      c.replaceChildren(holder);
+      try {
+        let listo = false;
+        const mostrarFallbackYt = () => {
+          playersYtHilo.delete(c);
+          if (!c.isConnected) return;
+          c.innerHTML = `<a class="msg-yt-fallback" href="https://www.youtube.com/watch?v=${encodeURIComponent(c.dataset.ytEmbed)}" target="_blank" rel="noopener noreferrer"><img src="/api/mensajes/preview-imagen?url=${encodeURIComponent(`https://i.ytimg.com/vi/${c.dataset.ytEmbed}/mqdefault.jpg`)}" alt="" loading="lazy"><span>Ver en YouTube</span></a>`;
+        };
+        const player = new YT.Player(holder, {
+          width: '100%', height: '100%', videoId: c.dataset.ytEmbed, host: 'https://www.youtube-nocookie.com', playerVars: { rel: 0, modestbranding: 1, controls: 1, playsinline: 1 },
+          events: {
+            onReady: () => { listo = true; },
+            onError: mostrarFallbackYt,
+          },
+        });
+        setTimeout(() => { if (!listo) mostrarFallbackYt(); }, 6000);
+        try { player.getIframe?.()?.setAttribute('referrerpolicy', 'strict-origin-when-cross-origin'); } catch { /* sin iframe listo */ }
+        playersYtHilo.set(c, player);
+      } catch { /* el contenedor ya no esta */ }
+    }
+  };
+  const inicializarEmbedsYt = () => {
+    document.querySelectorAll('[data-yt-facade]:not([data-yt-click])').forEach((btn) => {
+      btn.dataset.ytClick = '1';
+      btn.addEventListener('click', () => void crearReproductorYt(btn.closest('[data-yt-embed]')));
+    });
+  };
 
   const resolverPreviews = () => {
     if (!prefsLocal.preview_enlaces) return;
@@ -263,6 +340,7 @@ export async function renderMensajesView() {
           }
           if (!preview || !host.isConnected) { host.remove(); return; }
           host.innerHTML = renderTarjetaPreviewHtml(preview);
+          void inicializarEmbedsYt();
           const img = host.querySelector('.msg-link-img');
           if (img) img.addEventListener('error', () => img.remove());
         })().finally(() => { activos--; procesarCola(); });
@@ -349,7 +427,7 @@ export async function renderMensajesView() {
     const nombre = String(m?.adjunto_nombre || m?.adjunto_url || '').toLowerCase();
     const url = String(m?.adjunto_url || '').toLowerCase();
     if (/\.pdf$/.test(nombre)) return { html: ICONS.pdf, clase: 'adj-ico-pdf' };
-    if (/\.(png|jpe?g|webp|gif)$/.test(nombre) || url.startsWith('/uploads/imagenes/')) return { html: ICONS.image, clase: 'adj-ico-imagen' };
+    if (/\.(png|jpe?g|webp|gif|svg)$/.test(nombre) || url.startsWith('/uploads/imagenes/')) return { html: ICONS.image, clase: 'adj-ico-imagen' };
     if (/^audio-/.test(nombre) || /\.(ogg|mp3|wav|m4a)$/.test(nombre)) return { html: ICONS.mic, clase: 'adj-ico-audio' };
     if (/\.(mp4|mov)$/.test(nombre)) return { html: ICONS.video, clase: 'adj-ico-video' };
     if (/\.webm$/.test(nombre) && !/^audio-/.test(nombre)) return { html: ICONS.video, clase: 'adj-ico-video' };
@@ -370,7 +448,7 @@ export async function renderMensajesView() {
     if (esVideo) {
       return `<span><button type="button" class="msg-adjunto-abrir msg-video-thumb" data-abrir-media="${m.id}" title="Ver video" aria-label="Ver video ${esc(m.adjunto_nombre || 'adjunto')}"><video preload="metadata" muted playsinline src="${esc(adjuntoSrc(m.adjunto_url))}"></video><span class="msg-video-play" aria-hidden="true">${ICONS.play}</span></button></span><span class="msg-adjunto-nombre">${esc(m.adjunto_nombre || 'Video')}</span>`;
     }
-    const esImagen = m.adjunto_url.startsWith('/uploads/imagenes/') || /\.(png|jpe?g|webp|gif)$/i.test(m.adjunto_url);
+    const esImagen = m.adjunto_url.startsWith('/uploads/imagenes/') || /\.(png|jpe?g|webp|gif|svg)$/i.test(m.adjunto_url);
     if (esImagen) {
       return `<span><button type="button" class="msg-adjunto-abrir" data-abrir-media="${m.id}" title="Ver imagen" aria-label="Ver imagen ${esc(m.adjunto_nombre || 'Adjunto')}"><img class="msg-adjunto-img" src="${esc(adjuntoSrc(m.adjunto_url))}" alt="${esc(m.adjunto_nombre || 'Adjunto')}"></button></span><span class="msg-adjunto-nombre">${esc(m.adjunto_nombre || 'Adjunto')}</span>`;
     }
@@ -433,7 +511,7 @@ export async function renderMensajesView() {
   };
   const mediaDelHilo = () => mensajesActuales
     .filter((m) => m.adjunto_url && !m.borrado)
-    .filter((m) => /\.(png|jpe?g|webp|gif|mp4|webm|mov)$/i.test(m.adjunto_url))
+    .filter((m) => /\.(png|jpe?g|webp|gif|svg|mp4|webm|mov)$/i.test(m.adjunto_url))
     .map((m) => ({ id: m.id, url: m.adjunto_url, nombre: m.adjunto_nombre || 'Adjunto', autor: m.remitente_nombre || '', creado_en: m.creado_en || '' }));
   const abrirVisorDesdeMensaje = (m) => {
     const lista = mediaDelHilo();
@@ -442,6 +520,7 @@ export async function renderMensajesView() {
   };
 
   const pintarHilo = (mensajes, { conservarScroll = false } = {}) => {
+    destruirEmbedsYt();
     const hilo = hiloEl();
     if (!hilo) return;
     hilo.classList.toggle('msg-seleccionando', modoSeleccion);
@@ -550,9 +629,9 @@ export async function renderMensajesView() {
       })();
       return `<div class="msg-linea-wrap"><div class="msg-linea${mensajesSeleccionados.has(Number(m.id)) ? ' is-selected' : ''}${esSticker ? ' msg-linea-sticker' : ''}${meMenciona ? ' msg-mencionado' : ''}" data-msg-id="${m.id}"><span class="msg-select-check" aria-hidden="true">✓</span>
         ${cita}
+        ${url ? `<div class="msg-link-preview" data-link-url="${esc(url)}"></div>` : ''}
         <div class="msg-rich">${esSticker ? `<button type="button" class="msg-adjunto-abrir" data-abrir-media="${m.id}" title="Ver sticker" aria-label="Ver sticker"><img class="msg-sticker-img" src="${esc(adjuntoSrc(m.adjunto_url))}" alt="Sticker"></button>` : `${m.asunto ? `<span class="msg-asunto">${esc(m.asunto)}</span><br>` : ''}${resaltarMenciones(enlazarUrls(m.cuerpo ? mdToHtml(m.cuerpo) : ''))}${adjuntoHtml(m)}`}</div>
         ${m.encuesta ? `<div class="msg-poll"><div class="msg-poll-titulo">Encuesta</div>${m.encuesta.opciones.map((op, idx) => `<button type="button" class="msg-poll-opcion${Number(m.encuesta.mi_voto) === idx ? ' mia' : ''}" data-votar-encuesta="${m.encuesta.id}:${idx}"><span>${esc(op.texto)}</span><small>${op.votos} · ${op.pct}%</small></button>`).join('')}<div class="msg-poll-total">${m.encuesta.total} voto${Number(m.encuesta.total) === 1 ? '' : 's'}</div></div>` : ''}
-        ${url ? `<div class="msg-link-preview" data-link-url="${esc(url)}"></div>` : ''}
         ${(m.reacciones || []).length ? `<div class="msg-reacciones">${m.reacciones.map((r) => `<button type="button" class="msg-reaccion-chip ${r.mia ? 'mia' : ''}" data-reaccion="${m.id}:${esc(r.emoji)}" aria-label="Reacción ${esc(r.emoji)}">${esc(r.emoji)} ${r.total}</button>`).join('')}</div>` : ''}
         <div class="msg-picker-emojis" data-picker="${m.id}" hidden>
           ${EMOJIS_CATEGORIAS[0].emojis.slice(0, 12).map((e) => `<button type="button" class="msg-emoji-btn" data-reaccion-emoji="${m.id}:${e}" aria-label="Reaccionar con ${e}">${e}</button>`).join('')}
@@ -822,7 +901,6 @@ export async function renderMensajesView() {
     mensajesSeleccionados.clear();
     resultadosBusquedaHilo = null;
     pintarRespuestaChip();
-    limpiarPreviewLinkComposer();
     actualizarBarraSeleccion();
     pintarSidebar();
     const head = headEl();
@@ -1081,7 +1159,7 @@ export async function renderMensajesView() {
     const datos = await api(`/api/mensajes/adjuntos-hilo?tipo=${encodeURIComponent(tipo)}&id=${encodeURIComponent(id)}`).catch(() => null);
     if (!cont?.isConnected) return;
     if (!datos?.adjuntos?.length) { cont.innerHTML = '<span class="muted text-sm">Sin adjuntos todavía.</span>'; return; }
-    const esImagenAdj = (a) => /\.(png|jpe?g|webp|gif)$/i.test(a.adjunto_url || '');
+    const esImagenAdj = (a) => /\.(png|jpe?g|webp|gif|svg)$/i.test(a.adjunto_url || '');
     const esAudioAdj = (a) => /\.(webm|ogg|mp3|wav|m4a)$/i.test(a.adjunto_url || '');
     galeriaInfoActual = datos.adjuntos.filter((a) => esImagenAdj(a) || /\.(mp4|webm|mov)$/i.test(a.adjunto_url || '')).map((a) => ({ url: a.adjunto_url, nombre: a.adjunto_nombre || 'Adjunto', autor: a.remitente_nombre || '', creado_en: a.creado_en || '' }));
     const imagenes = datos.adjuntos.filter(esImagenAdj);
@@ -1289,7 +1367,9 @@ export async function renderMensajesView() {
     const fondo = nombre && FONDOS_CHAT.includes(nombre) ? nombre : fondoChatActual();
     const hilo = hiloEl();
     if (hilo) {
+      const hayColorGuardado = (() => { try { return !!localStorage.getItem(`vagnora_fondo_color_${yo.id || 'anon'}`); } catch { return false; } })();
       hilo.dataset.fondo = fondo;
+      hilo.dataset.fondoColor = hayColorGuardado ? '1' : '0';
       let colorGuardado = '';
       let imagenGuardada = '';
       try {
@@ -1311,6 +1391,13 @@ export async function renderMensajesView() {
         if (muestra) hilo.style.setProperty('--fondo-color', getComputedStyle(muestra).backgroundColor);
       }
       if (imagenGuardada) hilo.style.setProperty('--fondo-imagen', `url("${imagenGuardada}")`);
+      let opacidadGuardada = 50;
+      try {
+        const crudaRaw = localStorage.getItem(`vagnora_fondo_opacidad_${yo.id || 'anon'}`);
+        const cruda = crudaRaw === null ? NaN : Number(crudaRaw);
+        if (Number.isFinite(cruda)) opacidadGuardada = Math.min(90, Math.max(0, cruda));
+      } catch { /* sin almacenamiento */ }
+      hilo.style.setProperty('--fondo-opacidad', String(opacidadGuardada / 100));
       root.querySelectorAll('[data-fondo-color-id]').forEach((b) => b.classList.toggle('activa', b.dataset.fondoColorId === colorEfectivo));
     }
     root.querySelectorAll('[data-fondo]').forEach((b) => b.classList.toggle('activa', b.dataset.fondo === fondo));
@@ -1980,34 +2067,32 @@ export async function renderMensajesView() {
 
   const limpiarAdjunto = () => {
     adjuntoPendiente = null;
+    limpiarPreviewLinkComposer();
     const chip = root.querySelector('#msg-adjunto-chip');
-    if (chip) chip.innerHTML = '';
+    if (chip) { chip.innerHTML = ''; chip.hidden = true; }
     actualizarComposerDerecha();
   };
 
   const pintarAdjunto = () => {
     const chip = root.querySelector('#msg-adjunto-chip');
     if (!chip) return;
+    chip.hidden = !adjuntoPendiente;
     if (!adjuntoPendiente) { chip.innerHTML = ''; return; }
     const esAudioAdj = adjuntoPendiente.tipo === 'audio';
     const esImagenAdj = adjuntoPendiente.tipo === 'imagen';
     const iconoAdjInfo = iconoAdjunto({ adjunto_nombre: adjuntoPendiente.nombre || '', adjunto_url: adjuntoPendiente.url || '' });
     const iconoAdj = iconoAdjInfo.html;
-    const previewAdj = esAudioAdj
-      ? reproductorAudioHtml(adjuntoPendiente.previewUrl || adjuntoSrc(adjuntoPendiente.url), 'la grabación')
+    const previewAdj = esImagenAdj
+      ? `<img class="msg-adjunto-mini-img" src="${esc(adjuntoPendiente.previewUrl || adjuntoSrc(adjuntoPendiente.url))}" alt="Vista previa de ${esc(adjuntoPendiente.nombre)}">`
       : adjuntoPendiente.tipo === 'video'
-        ? `<video class="msg-adjunto-thumb-video" controls preload="metadata" src="${esc(adjuntoPendiente.previewUrl || adjuntoSrc(adjuntoPendiente.url))}"></video>`
-      : esImagenAdj
-        ? `<img class="msg-adjunto-thumb" src="${esc(adjuntoPendiente.previewUrl || adjuntoSrc(adjuntoPendiente.url))}" alt="Vista previa de ${esc(adjuntoPendiente.nombre)}">`
-        : `<span class="msg-adjunto-doc"><span class="adj-ico ${iconoAdjInfo.clase}" aria-hidden="true">${iconoAdj}</span><span class="msg-adjunto-doc-txto"><strong>${esc(adjuntoPendiente.nombre)}</strong>${adjuntoPendiente.peso ? `<small>${esc(adjuntoPendiente.peso)}</small>` : ''}</span></span>`;
-    const etiquetaAdj = esAudioAdj
-      ? `<span>Audio: <strong>${esc(adjuntoPendiente.nombre)}</strong></span>`
-      : adjuntoPendiente.peso && esImagenAdj
-        ? `<span><strong>${esc(adjuntoPendiente.nombre)}</strong> · ${esc(adjuntoPendiente.peso)}</span>`
-        : '';
-    chip.innerHTML = [previewAdj, etiquetaAdj, renderActionBtn({ icon: 'close', title: 'Quitar adjunto', attrs: { id: 'msg-quitar-adjunto' } })].join('');
+        ? `<video class="msg-adjunto-mini-video" controls preload="metadata" src="${esc(adjuntoPendiente.previewUrl || adjuntoSrc(adjuntoPendiente.url))}"></video>`
+        : esAudioAdj
+          ? `<audio class="msg-adjunto-mini-audio" controls preload="metadata" src="${esc(adjuntoPendiente.previewUrl || adjuntoSrc(adjuntoPendiente.url))}"></audio>`
+          : `<span class="adj-ico ${iconoAdjInfo.clase} msg-adjunto-mini-ico" aria-hidden="true">${iconoAdj}</span>`;
+    const rotuloAdj = `${previewAdj}<span class="msg-adjunto-doc-txto"><strong>${esc(adjuntoPendiente.nombre)}</strong>${adjuntoPendiente.peso ? `<small>${esc(adjuntoPendiente.peso)}</small>` : ''}</span>`;
+    const etiquetaAdj = '';
+    chip.innerHTML = [rotuloAdj, etiquetaAdj, renderActionBtn({ icon: 'close', title: 'Quitar adjunto', attrs: { id: 'msg-quitar-adjunto' } })].join('');
     chip.querySelector('#msg-quitar-adjunto')?.addEventListener('click', limpiarAdjunto);
-    montarReproductoresAudio(chip);
     actualizarComposerDerecha();
   };
 
@@ -2026,36 +2111,33 @@ export async function renderMensajesView() {
     if (!url || url === urlPreviewLinkIgnorada) { limpiarPreviewLinkComposer(); return; }
     clearTimeout(timerPreviewLink);
     timerPreviewLink = setTimeout(() => {
-      const cargarPreviewComposer = async () => {
-      if (urlDeMensaje({ cuerpo: inputEl()?.value || '' }) !== url) return;
-      let preview = previewCache.get(url) || null;
-      if (!preview) {
+      void (async () => {
+        if (urlDeMensaje({ cuerpo: inputEl()?.value || '' }) !== url) return;
+        let preview = previewCache.get(url) || null;
+        if (!preview) {
+          preview = await api(`/api/mensajes/preview-link?url=${encodeURIComponent(url)}`).catch(() => null);
+          if (preview) previewCache.set(url, preview);
+        }
+        if (!preview) { limpiarPreviewLinkComposer(); return; }
+        if (urlDeMensaje({ cuerpo: inputEl()?.value || '' }) !== url || url === urlPreviewLinkIgnorada) return;
         caja.hidden = false;
-        caja.innerHTML = previewCargandoHtml();
-        preview = await api(`/api/mensajes/preview-link?url=${encodeURIComponent(url)}`).catch(() => null);
-        if (preview) previewCache.set(url, preview);
-      }
-      if (!preview) { limpiarPreviewLinkComposer(); return; }
-      if (urlDeMensaje({ cuerpo: inputEl()?.value || '' }) !== url || url === urlPreviewLinkIgnorada) return;
-      caja.hidden = false;
-      caja.innerHTML = `${renderTarjetaPreviewHtml(preview)}${renderActionBtn({ icon: 'close', title: 'Quitar vista previa del enlace', attrs: { id: 'msg-quitar-preview-link' } })}`;
-      const imgComposer = caja.querySelector('.msg-link-img');
-      if (imgComposer) imgComposer.addEventListener('error', () => imgComposer.remove());
-      caja.querySelector('#msg-quitar-preview-link')?.addEventListener('click', () => {
-        urlPreviewLinkIgnorada = url;
-        limpiarPreviewLinkComposer();
-      });
-      };
-      if (window.requestIdleCallback && !previewCache.get(url)) window.requestIdleCallback(() => { void cargarPreviewComposer(); }, { timeout: 1500 });
-      else void cargarPreviewComposer();
+        caja.innerHTML = `${renderTarjetaMiniHtml(preview)}${renderActionBtn({ icon: 'close', title: 'Quitar vista previa del enlace', className: 'msg-link-mini-cerrar', attrs: { id: 'msg-quitar-preview-link' } })}`;
+        const imgMini = caja.querySelector('.msg-link-mini-img');
+        if (imgMini) imgMini.addEventListener('error', () => imgMini.remove());
+        caja.querySelector('#msg-quitar-preview-link')?.addEventListener('click', () => {
+          urlPreviewLinkIgnorada = url;
+          limpiarPreviewLinkComposer();
+        });
+      })();
     }, 600);
   };
 
   const pintarRespuestaChip = () => {
     const chip = root.querySelector('#msg-respuesta-chip');
     if (!chip) return;
+    chip.hidden = !respuestaObjetivo;
     chip.innerHTML = respuestaObjetivo
-      ? `<span>Respondiendo a <strong>${esc(respuestaObjetivo.autor)}</strong>: ${esc(respuestaObjetivo.extracto)}</span>${renderActionBtn({ icon: 'close', title: 'Cancelar respuesta', attrs: { id: 'msg-quitar-respuesta' } })}`
+      ? `<span class="msg-preview-bar-txto"><strong>Respondiendo a ${esc(respuestaObjetivo.autor)}</strong><small>${esc(respuestaObjetivo.extracto)}</small></span>${renderActionBtn({ icon: 'close', title: 'Cancelar respuesta', attrs: { id: 'msg-quitar-respuesta' } })}`
       : '';
     chip.querySelector('#msg-quitar-respuesta')?.addEventListener('click', () => {
       respuestaObjetivo = null;
@@ -2393,8 +2475,7 @@ export async function renderMensajesView() {
         await api('/api/mensajes', { method: 'POST', body: { ...payload, destinatario_usuario_id: seleccion.id } });
       }
       inp.value = '';
-      limpiarPreviewLinkComposer();
-      autogrowComposer();
+        autogrowComposer();
       limpiarAdjunto();
       respuestaObjetivo = null;
       pintarRespuestaChip();
@@ -2453,8 +2534,11 @@ export async function renderMensajesView() {
     subtitle: 'Conversaciones y canales con las personas de tu empresa.',
     bodyHtml: `
       <div class="msg-layout">
+        <div class="msg-resize-handle msg-resize-izq" data-resize="side" role="separator" aria-orientation="vertical" aria-label="Ajustar ancho del panel lateral" title="Arrastrá para ajustar · doble clic restablece"></div>
+        <div class="msg-resize-handle msg-resize-der" data-resize="info" role="separator" aria-orientation="vertical" aria-label="Ajustar ancho del panel de información" title="Arrastrá para ajustar · doble clic restablece"></div>
         <aside class="msg-side" aria-label="Canales y conversaciones">
           <div class="msg-side-fija">
+          <div class="msg-side-toggle-row"><button type="button" class="btn btn-sm" id="msg-side-toggle" aria-expanded="true" title="Contraer panel lateral" aria-label="Contraer panel lateral">‹</button></div>
           <button type="button" class="msg-item" id="msg-ir-bandeja">
             <span class="msg-canal-icon" aria-hidden="true">@</span>
             <span class="msg-item-texts"><span class="msg-item-name">Bandeja de entradas<span class="msg-unread" id="msg-bandeja-count" hidden>0</span></span><span class="msg-item-preview">Menciones, directos y recordatorios</span></span>
@@ -2471,6 +2555,7 @@ export async function renderMensajesView() {
             <input type="search" id="msg-buscar-input" placeholder="Buscar mensajes en todo…" aria-label="Buscar mensajes">
           </div>
           </div>
+          <div class="msg-side-scroll">
           <div class="msg-side-head"><span>Canales</span>${renderActionBtn({ icon: 'plus', title: 'Nuevo canal', attrs: { id: 'msg-nuevo-canal' } })}</div>
           <nav id="msg-canales"></nav>
           <div class="msg-side-head"><span>Conversaciones</span></div>
@@ -2479,6 +2564,7 @@ export async function renderMensajesView() {
           <nav id="msg-recordatorios"></nav>
           <div class="msg-side-head"><span>Usuarios</span></div>
           <nav id="msg-usuarios"></nav>
+          </div>
           <div class="msg-estado">
             <button type="button" class="msg-mi-avatar-btn" id="msg-mi-info-btn" title="Mi información" aria-label="Ver mi información">${avatarHtml(yo)}</button>
             <select id="msg-mi-estado" data-no-search="1" aria-label="Mi estado">
@@ -2508,9 +2594,7 @@ export async function renderMensajesView() {
           <div class="msg-fijados" id="msg-fijados" hidden></div>
           <div class="msg-hilo" id="msg-hilo"><div class="msg-vacio">Cargando…</div></div>
           <div class="msg-soltar-zona" id="msg-soltar-zona" hidden><span id="msg-soltar-texto">Soltá para adjuntar</span></div>
-          <div class="msg-adjunto-chip" id="msg-respuesta-chip"></div>
-          <div class="msg-adjunto-chip" id="msg-adjunto-chip"></div>
-          <div class="msg-composer-preview" id="msg-link-preview-chip" hidden></div>
+          ${renderActionBtn({ icon: 'arrowDown', title: 'Bajar al final', className: 'msg-bajar-btn', attrs: { id: 'msg-bajar-btn', hidden: true } })}
           <div class="msg-menciones" id="msg-menciones" hidden></div>
           <div class="msg-emojis" id="msg-emojis" aria-label="Emojis y stickers">
             <div class="msg-emojis-tabs" role="tablist" aria-label="Emojis y stickers">
@@ -2531,6 +2615,10 @@ export async function renderMensajesView() {
           </div>
           <div class="msg-grabando" id="msg-grabando" hidden><span class="msg-grabando-dot" aria-hidden="true"></span><span id="msg-grabando-tiempo">Grabando… 0:00</span><span class="msg-grabando-acciones"><button type="button" class="btn btn-sm" id="msg-grabar-cancelar">Cancelar</button><button type="button" class="btn btn-sm btn-primary" id="msg-grabar-detener">Detener y escuchar</button></span></div>
           <div class="msg-comandos" id="msg-comandos" hidden></div>
+          <div class="msg-composer-box">
+            <div class="msg-preview-bar" id="msg-respuesta-chip" hidden></div>
+            <div class="msg-preview-bar" id="msg-adjunto-chip" hidden></div>
+            <div class="msg-composer-preview-mini" id="msg-link-preview-chip" hidden></div>
           <div class="msg-composer">
             <div class="msg-ayuda-pop msg-composer-pop" id="msg-plantillas-pop" hidden>
               <div class="msg-composer-pop-titulo">Respuestas rápidas</div>
@@ -2577,6 +2665,7 @@ export async function renderMensajesView() {
             ${renderActionBtn({ icon: 'mic', title: 'Grabar mensaje de voz', attrs: { id: 'msg-grabar' } })}
           </div>
           </div>
+          </div>
           <div class="msg-vista-panel" id="msg-vista-bandeja" hidden>
             <h3>Bandeja de entradas</h3>
             <p class="msg-vista-desc">Menciones, mensajes directos, llamadas y recordatorios sin leer.</p>
@@ -2619,7 +2708,7 @@ export async function renderMensajesView() {
               <label class="checkbox-field"><input type="checkbox" id="msg-pref-hora"><span>Mostrar hora y vistos en cada mensaje</span></label>
               <div class="msg-fondo-seccion">
                 <h4>Fondo del chat</h4>
-                <p class="muted text-sm">Un motivo, un color propio o una imagen subida. La trama viene por defecto y se recuerda en este equipo. Subir una imagen la aplica al instante, sin pasar por el botón Imagen.</p>
+                <p class="muted text-sm">Un patrón, un color o una imagen subida. El color de la paleta se combina con el patrón elegido y también sirve solo con el fondo Color. La trama viene por defecto y se recuerda en este equipo. Subir una imagen la aplica al instante, sin pasar por el botón Imagen.</p>
                 <div class="msg-fondos">
                   <button type="button" data-fondo="ninguno"><span class="msg-fondo-muestra fondo-ninguno"></span>Ninguno</button>
                   <button type="button" data-fondo="trama"><span class="msg-fondo-muestra fondo-trama"></span>Trama</button>
@@ -2645,6 +2734,12 @@ export async function renderMensajesView() {
                 </div>
                 <button type="button" class="btn btn-sm" id="msg-fondo-subir">Subir imagen de fondo</button>
                 <input type="file" id="msg-fondo-archivo" accept="image/png,image/jpeg,image/webp,image/gif" hidden>
+                <div class="msg-fondo-opacidad">
+                  <label for="msg-fondo-opacidad">Oscurecer la imagen de fondo</label>
+                  <input type="range" id="msg-fondo-opacidad" min="0" max="90" step="5" value="50" aria-label="Oscurecimiento de la imagen de fondo">
+                  <output id="msg-fondo-opacidad-valor" for="msg-fondo-opacidad">50%</output>
+                </div>
+                <p class="muted text-xs">Aplica solo con el fondo Imagen. Por defecto oscurece al 50% para que se lean los nombres; subilo si tu imagen es clara.</p>
               </div>
               <div class="msg-topicos-seccion">
                 <h4>Tópicos del sistema</h4>
@@ -2671,10 +2766,97 @@ export async function renderMensajesView() {
       </div>`,
   });
 
+  let menuCtxSidebar = null;
+  let accionesCtxSidebar = [];
+  const cerrarMenusCtx = () => {
+    hiloEl()?.querySelectorAll('.msg-menu').forEach((m) => { m.hidden = true; m.classList.remove('msg-menu-contexto'); m.style.left = ''; m.style.top = ''; });
+    if (menuCtxSidebar) menuCtxSidebar.hidden = true;
+  };
+  window.addEventListener('keydown', (e) => {
+    if (e.key !== 'Escape') return;
+    cerrarMenusCtx();
+    if (modoSeleccion) salirSeleccion();
+    else window.getSelection?.()?.removeAllRanges();
+  });
+  window.addEventListener('resize', () => cerrarMenusCtx());
+  root.addEventListener('contextmenu', (e) => {
+    if (e.target.closest('input, textarea, select, [contenteditable]')) return;
+    let linea = e.target.closest('.msg-linea-wrap');
+    if (!linea) {
+      const grupo = e.target.closest('.msg-grupo');
+      const ambito = grupo || hiloEl();
+      if (ambito) {
+        let mejor = null;
+        let mejorDist = Infinity;
+        for (const w of ambito.querySelectorAll('.msg-linea-wrap')) {
+          const r = w.getBoundingClientRect();
+          const dist = e.clientY < r.top ? r.top - e.clientY : e.clientY > r.bottom ? e.clientY - r.bottom : 0;
+          if (dist < mejorDist) { mejorDist = dist; mejor = w; }
+        }
+        if (mejor && mejorDist <= (grupo ? Infinity : 28)) linea = mejor;
+      }
+    }
+    const item = e.target.closest('[data-msg-canal], [data-msg-dm]');
+    if (!linea && !item) return;
+    if (linea) {
+      const menu = linea.querySelector('.msg-menu');
+      if (!menu) return;
+      e.preventDefault();
+      cerrarMenusCtx();
+      menu.classList.add('msg-menu-contexto');
+      menu.style.left = `${Math.max(8, Math.min(e.clientX, window.innerWidth - 210))}px`;
+      menu.style.top = `${Math.max(8, Math.min(e.clientY, window.innerHeight - 340))}px`;
+      menu.hidden = false;
+      return;
+    }
+    e.preventDefault();
+    const esCanal = item.hasAttribute('data-msg-canal');
+    const idCtx = Number(esCanal ? item.dataset.msgCanal : item.dataset.msgDm);
+    const usuarioCtx = esCanal ? null : ([...(conversaciones.usuarios || []), ...(conversaciones.directos || [])].find((u) => Number(u.id ?? u.usuario_id) === idCtx));
+    const enlaceCtx = esCanal ? `/mensajes/canal/${idCtx}` : `/mensajes/${encodeURIComponent(usuarioCtx?.username || idCtx)}`;
+    if (!menuCtxSidebar) {
+      menuCtxSidebar = document.createElement('div');
+      menuCtxSidebar.id = 'msg-ctx-sidebar';
+      menuCtxSidebar.className = 'msg-menu msg-menu-contexto';
+      menuCtxSidebar.hidden = true;
+      root.appendChild(menuCtxSidebar);
+    }
+    accionesCtxSidebar = [
+      { label: 'Abrir', fn: () => { if (esCanal) void abrirCanal(idCtx); else void abrirDM(idCtx); } },
+      {
+        label: 'Marcar como leído',
+        fn: async () => {
+          await api('/api/mensajes/marcar-leido', { method: 'POST', body: { tipo: esCanal ? 'canal' : 'dm', id: idCtx } }).catch((err) => toast(err.message, true));
+          await refrescarSidebar();
+        },
+      },
+      {
+        label: 'Copiar enlace directo',
+        fn: async () => {
+          try { await navigator.clipboard.writeText(`${window.location.origin}${enlaceCtx}`); toast('Enlace copiado'); }
+          catch { toast('No se pudo copiar el enlace.', true); }
+        },
+      },
+    ];
+    menuCtxSidebar.innerHTML = accionesCtxSidebar.map((a, i) => `<button type="button" data-ctx-accion="${i}">${esc(a.label)}</button>`).join('');
+    menuCtxSidebar.querySelectorAll('[data-ctx-accion]').forEach((b) => {
+      b.addEventListener('click', async () => {
+        const accion = accionesCtxSidebar[Number(b.dataset.ctxAccion)];
+        if (menuCtxSidebar) menuCtxSidebar.hidden = true;
+        await accion?.fn?.();
+      });
+    });
+    menuCtxSidebar.style.left = `${Math.max(8, Math.min(e.clientX, window.innerWidth - 230))}px`;
+    menuCtxSidebar.style.top = `${Math.max(8, Math.min(e.clientY, window.innerHeight - 180))}px`;
+    menuCtxSidebar.hidden = false;
+  });
+
   root.addEventListener('click', (e) => {
     if (e.target.closest('#msg-info-toggle')) alternarInfo();
     if (!e.target.closest('.msg-linea-menu-wrap')) {
-      root.querySelectorAll('.msg-menu').forEach((m) => { m.hidden = true; });
+      root.querySelectorAll('.msg-menu').forEach((m) => { m.hidden = true; m.classList.remove('msg-menu-contexto'); m.style.left = ''; m.style.top = ''; });
+      const ctxSide = root.querySelector('#msg-ctx-sidebar');
+      if (ctxSide && !e.target.closest('#msg-ctx-sidebar')) ctxSide.hidden = true;
     }
     if (!e.target.closest('[data-picker]') && !e.target.closest('[data-reaccionar-rapido]') && !e.target.closest('[data-reaccionar]')) {
       root.querySelectorAll('.msg-picker-emojis.is-open').forEach((p) => { p.classList.remove('is-open'); p.hidden = true; });
@@ -2776,14 +2958,96 @@ export async function renderMensajesView() {
     btnColor.addEventListener('click', () => {
       try {
         localStorage.setItem(`vagnora_fondo_color_${yo.id || 'anon'}`, btnColor.dataset.fondoColorId);
-        localStorage.setItem(`vagnora_fondo_chat_${yo.id || 'anon'}`, 'color');
       } catch { /* sin almacenamiento */ }
-      aplicarFondoChat('color');
+      const fondoNow = fondoChatActual();
+      aplicarFondoChat(fondoNow);
+      if (fondoNow !== 'color' && !['trama', 'rayas', 'cuadros', 'lunares', 'olas', 'rombos'].includes(fondoNow)) {
+        toast('Color guardado. Se aplica con un patrón o con el fondo Color.');
+      }
     });
   });
   root.querySelector('#msg-fondo-subir')?.addEventListener('click', () => root.querySelector('#msg-fondo-archivo')?.click());
+  {
+    const rangoOpacidad = root.querySelector('#msg-fondo-opacidad');
+    const salidaOpacidad = root.querySelector('#msg-fondo-opacidad-valor');
+    if (rangoOpacidad) {
+      let inicial = 50;
+      try {
+        const crudaRaw = localStorage.getItem(`vagnora_fondo_opacidad_${yo.id || 'anon'}`);
+        const cruda = crudaRaw === null ? NaN : Number(crudaRaw);
+        if (Number.isFinite(cruda)) inicial = Math.min(90, Math.max(0, cruda));
+      } catch { /* sin almacenamiento */ }
+      rangoOpacidad.value = String(inicial);
+      if (salidaOpacidad) salidaOpacidad.textContent = `${inicial}%`;
+      rangoOpacidad.addEventListener('input', () => {
+        const valor = Math.min(90, Math.max(0, Number(rangoOpacidad.value) || 0));
+        if (salidaOpacidad) salidaOpacidad.textContent = `${valor}%`;
+        try { localStorage.setItem(`vagnora_fondo_opacidad_${yo.id || 'anon'}`, String(valor)); } catch { /* sin almacenamiento */ }
+        hiloEl()?.style.setProperty('--fondo-opacidad', String(valor / 100));
+      });
+    }
+  }
   observadorTema = new MutationObserver(() => aplicarFondoChat());
   observadorTema.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
+
+  {
+    const layoutMsg = root.querySelector('.msg-layout');
+    const clampAncho = (v, min, max, def) => { const n = Number(v); return Number.isFinite(n) && n > 0 ? Math.min(max, Math.max(min, Math.round(n))) : def; };
+    const leerAncho = (clave, def, min, max) => {
+      try { const cruda = localStorage.getItem(clave); return cruda === null ? def : clampAncho(Number(cruda), min, max, def); } catch { return def; }
+    };
+    const K_SIDE = `vagnora_msg_sidew_${yo.id || 'anon'}`;
+    const K_INFO = `vagnora_msg_infow_${yo.id || 'anon'}`;
+    const K_CONTRAIDA = `vagnora_msg_side_contraida_${yo.id || 'anon'}`;
+    const aplicarAnchosMsg = () => {
+      if (!layoutMsg) return;
+      layoutMsg.style.setProperty('--msg-side-w', `${leerAncho(K_SIDE, 300, 200, 420)}px`);
+      layoutMsg.style.setProperty('--msg-info-w', `${leerAncho(K_INFO, 280, 240, 520)}px`);
+      let contraida = false;
+      try { contraida = localStorage.getItem(K_CONTRAIDA) === '1'; } catch { /* sin almacenamiento */ }
+      layoutMsg.classList.toggle('side-contraida', contraida);
+      const btnT = root.querySelector('#msg-side-toggle');
+      if (btnT) {
+        btnT.textContent = contraida ? '›' : '‹';
+        btnT.title = contraida ? 'Desplegar panel lateral' : 'Contraer panel lateral';
+        btnT.setAttribute('aria-expanded', String(!contraida));
+      }
+    };
+    aplicarAnchosMsg();
+    root.querySelector('#msg-side-toggle')?.addEventListener('click', () => {
+      if (!layoutMsg) return;
+      const contraida = !layoutMsg.classList.contains('side-contraida');
+      layoutMsg.classList.toggle('side-contraida', contraida);
+      try { localStorage.setItem(K_CONTRAIDA, contraida ? '1' : '0'); } catch { /* sin almacenamiento */ }
+      const btnT = root.querySelector('#msg-side-toggle');
+      if (btnT) { btnT.textContent = contraida ? '›' : '‹'; btnT.title = contraida ? 'Desplegar panel lateral' : 'Contraer panel lateral'; btnT.setAttribute('aria-expanded', String(!contraida)); }
+    });
+    const registrarArrastre = (handle, { clave, varName, def, min, max, invertir = false }) => {
+      if (!handle) return;
+      handle.addEventListener('pointerdown', (e) => {
+        e.preventDefault();
+        const inicioX = e.clientX;
+        const previo = leerAncho(clave, def, min, max);
+        let actual = previo;
+        const mover = (ev) => {
+          actual = Math.min(max, Math.max(min, Math.round(previo + (ev.clientX - inicioX) * (invertir ? -1 : 1))));
+          layoutMsg.style.setProperty(varName, `${actual}px`);
+        };
+        const soltar = () => {
+          window.removeEventListener('pointermove', mover);
+          try { localStorage.setItem(clave, String(actual)); } catch { /* sin almacenamiento */ }
+        };
+        window.addEventListener('pointermove', mover);
+        window.addEventListener('pointerup', soltar, { once: true });
+      });
+      handle.addEventListener('dblclick', () => {
+        try { localStorage.removeItem(clave); } catch { /* sin almacenamiento */ }
+        aplicarAnchosMsg();
+      });
+    };
+    registrarArrastre(root.querySelector('[data-resize="side"]'), { clave: K_SIDE, varName: '--msg-side-w', def: 300, min: 200, max: 420 });
+    registrarArrastre(root.querySelector('[data-resize="info"]'), { clave: K_INFO, varName: '--msg-info-w', def: 280, min: 240, max: 520, invertir: true });
+  }
   root.querySelector('#msg-fondo-archivo')?.addEventListener('change', async (e) => {
     const file = e.target.files?.[0];
     e.target.value = '';
@@ -3002,6 +3266,7 @@ export async function renderMensajesView() {
     el.selectionStart = el.selectionEnd = el.value.length;
   };
   inp?.addEventListener('input', pintarComandos);
+  inp?.addEventListener('input', actualizarPreviewLinkComposer);
   const autogrowComposer = () => {
     const el = inputEl();
     if (!el) return;
@@ -3011,7 +3276,6 @@ export async function renderMensajesView() {
   inp?.addEventListener('input', autogrowComposer);
   inp?.addEventListener('input', actualizarComposerDerecha);
   actualizarComposerDerecha();
-  inp?.addEventListener('input', actualizarPreviewLinkComposer);
   inp?.addEventListener('input', pintarSugerenciasMencion);
   inp?.addEventListener('input', () => {
     if (!seleccion) return;
@@ -3060,6 +3324,20 @@ export async function renderMensajesView() {
   root.querySelector('#msg-adjuntar')?.addEventListener('click', () => root.querySelector('#msg-archivo')?.click());
   let dragsActivos = 0;
   const zonaSoltar = root.querySelector('#msg-soltar-zona');
+  const btnBajar = root.querySelector('#msg-bajar-btn');
+  const actualizarBtnBajar = () => {
+    const h = hiloEl();
+    if (!h || !btnBajar) return;
+    btnBajar.hidden = !(h.scrollHeight - h.scrollTop - h.clientHeight > 160);
+  };
+  hiloEl()?.addEventListener('scroll', actualizarBtnBajar, { passive: true });
+  btnBajar?.addEventListener('click', () => {
+    const h = hiloEl();
+    if (!h) return;
+    h.scrollTo({ top: h.scrollHeight, behavior: 'smooth' });
+    setTimeout(() => { h.scrollTop = h.scrollHeight; }, 900);
+  });
+  actualizarBtnBajar();
   const textoSoltarSegunTipos = (tipos) => {
     if (tipos.some((t) => t.startsWith('video/'))) return 'Soltá para adjuntar el video';
     if (tipos.some((t) => t.startsWith('audio/'))) return 'Soltá para adjuntar el audio';
@@ -3085,6 +3363,17 @@ export async function renderMensajesView() {
     if (!e.dataTransfer?.types?.includes('Files')) return;
     dragsActivos = Math.max(0, dragsActivos - 1);
     if (!dragsActivos && zonaSoltar) zonaSoltar.hidden = true;
+  });
+  root.addEventListener('paste', async (e) => {
+    const archivos = [...(e.clipboardData?.files || [])];
+    if (!archivos.length) return;
+    e.preventDefault();
+    if (!seleccion) { toast('Abrí una conversación para adjuntar archivos.', true); return; }
+    await adjuntarArchivo(archivos[0]);
+    for (const resto of archivos.slice(1)) {
+      // eslint-disable-next-line no-await-in-loop
+      await enviarArchivoDirecto(resto);
+    }
   });
   root.addEventListener('drop', async (e) => {
     if (!e.dataTransfer?.files?.length) return;
@@ -3180,7 +3469,7 @@ export async function renderMensajesView() {
     if (btnMenu) {
       const panelMenu = hiloEl()?.querySelector(`[data-menu-panel="${btnMenu.dataset.menuMsg}"]`);
       const estabaOculto = panelMenu?.hidden;
-      hiloEl()?.querySelectorAll('.msg-menu').forEach((m) => { m.hidden = true; });
+      hiloEl()?.querySelectorAll('.msg-menu').forEach((m) => { m.hidden = true; m.classList.remove('msg-menu-contexto'); m.style.left = ''; m.style.top = ''; });
       if (panelMenu) panelMenu.hidden = !estabaOculto;
       return;
     }
@@ -3524,6 +3813,7 @@ export async function renderMensajesView() {
     }
     await refrescarSidebar();
     if (sseVivo || !seleccion) return;
+    if (root.querySelector('.msg-menu-contexto:not([hidden])')) return;
     const hilo = hiloEl();
     const cercaDelFondo = hilo ? (hilo.scrollHeight - hilo.scrollTop - hilo.clientHeight < 40) : true;
     if (cercaDelFondo) await cargarHiloActual();
