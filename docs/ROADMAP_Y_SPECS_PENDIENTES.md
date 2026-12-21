@@ -639,9 +639,11 @@ La app Conversaciones ya tiene adjuntos autenticados (solo se sirven a quien pue
 - **Cifrado extremo a extremo**: incompatible con las funciones que corren en el servidor (buscador, bots de suscripciones y recordatorios, vista previa de enlaces). Solo tendría sentido con una decisión de producto explícita.
 - **Servidor TURN**: las llamadas WebRTC 1 a 1 funcionan en LAN y en la mayoría de las redes con STUN público. Detrás de NAT simétricos pueden fallar en conectar. Un TURN propio (coturn) se agrega solo si aparece el caso real.
 - **Web Push del navegador**: las notificaciones hoy llegan por SSE con la app abierta, por la Bandeja de entradas y por correo. Push con la pestaña cerrada requiere claves VAPID del servidor, service worker y suscripciones por dispositivo: decisión de despliegue, no de código.
+- **Previsualización de enlaces por batches**: hoy cada preview de YouTube baja la página y después consulta oEmbed en serie (650–900 ms por URL, medido en log) y el frontend pide una por vez con cola de 3 e IntersectionObserver. Orden propuesto: 1) paralelizar página y oEmbed dentro de `obtenerPreviewLink` (son independientes: el oEmbed solo necesita el ID de la URL), 2) caché en servidor con TTL para las URLs ya vistas, porque hoy el caché vive solo en el navegador por sesión y cada carga del hilo repite las consultas, 3) endpoint batch que reciba las URLs del hilo visible y devuelva todas las previews en una respuesta, con concurrencia acotada en el servidor y el mismo anti-SSRF por URL. El batch solo si después de 1 y 2 la carga del hilo sigue pesando.
 
 ### Criterio de aceptación
 
 - Con cifrado en reposo decidido, un dump de la base o de la carpeta de adjuntos no revela el contenido de los mensajes.
 - Con TURN, dos usuarios detrás de NAT simétricos completan una videollamada sin red local.
 - Con Web Push, una mención llega al dispositivo con la pestaña cerrada y el clic abre la conversación en el mensaje.
+- Con el batch de previews, abrir un hilo con varias previews de YouTube las resuelve en una sola ronda de pedidos y las repetidas salen de la caché del servidor sin nueva consulta externa.
