@@ -1,4 +1,5 @@
-import { createRouter } from '../../../routes/http.js';
+import { createRouter, json, parseBinaryBody } from '../../../routes/http.js';
+import { runWithEmpresa } from '../../../core/empresaContext.js';
 import { requirePasswordConfirmation } from '../../../middlewares/security.js';
 import {
   getMpConfig,
@@ -31,6 +32,8 @@ import {
   eliminarLinkPagoMp,
   getMpResumen,
   listMpSyncLogs,
+  defaultMercadoPagoService,
+  validarFirmaWebhookMp,
 } from '../services/mpService.js';
 
 const router = createRouter();
@@ -115,3 +118,45 @@ router.get('/api/mercadopago/flujo-liberaciones', ({ query }) => getMpFlujoLiber
 router.post('/api/mercadopago/conciliacion/agrupada', ({ body, user }) => conciliarLiquidacionesAgrupadasMp(body || {}, user), { status: 200 });
 
 export const handleMpRoutes = router.handler();
+
+/**
+ * Webhook público de notificaciones de Mercado Pago: sin sesión, montado
+ * antes del gate (ver api.js). Valida la firma HMAC x-signature contra el
+ * secreto de firma de alguna cuenta activa y procesa el pago puntual.
+ */
+export async function handlePublicMpNotificacionesRoutes(req, res, pathname) {
+  if (!/^\/api\/mercadopago\/notificaciones$/.test(String(pathname || '')) || req.method !== 'POST') return false;
+  const url = new URL(req.url || '/', 'http://localhost');
+  let body = {};
+  try {
+    const raw = await parseBinaryBody(req).catch(() => Buffer.alloc(0));
+    body = JSON.parse(raw.toString('utf8') || '{}');
+  } catch { body = {}; }
+  const tipo = String(body?.type || url.searchParams.get('type') || 'payment');
+  const paymentId = String(body?.data?.id || body?.id || url.searchParams.get('data.id') || url.searchParams.get('id') || '');
+  if (!paymentId || !['payment', 'payments'].includes(tipo)) {
+    json(res, 200, { ok: true, ignored: true });
+    return true;
+  }
+  const sigHeader = String(req.headers['x-signature'] || '');
+  const ts = (sigHeader.match(/ts=([^,]+)/) || [])[1] || '';
+  const v1 = (sigHeader.match(/v1=([^,]+)/) || [])[1] || '';
+  const requestId = String(req.headers['x-request-id'] || '');
+  const cuentas = defaultMercadoPagoService.cuentasConFirma();
+  if (!cuentas.length) {
+    json(res, 401, { error: 'Webhook no configurado' });
+    return true;
+  }
+  const cuenta = cuentas.find((c) => validarFirmaWebhookMp(c.secreto, paymentId, requestId, ts, v1));
+  if (!cuenta) {
+    json(res, 401, { error: 'Firma inválida' });
+    return true;
+  }
+  try {
+    const resultado = await runWithEmpresa(Number(cuenta.empresa_id || 1), async () => defaultMercadoPagoService.procesarNotificacionPago(paymentId, cuenta.id));
+    json(res, 200, { ok: true, ...resultado });
+  } catch (err) {
+    json(res, err.status || 502, { error: err.message });
+  }
+  return true;
+}

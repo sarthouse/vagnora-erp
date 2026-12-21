@@ -14,6 +14,7 @@ export const MP_MODELS = {
       metodo_pago_id: { type: 'INTEGER', references: 'metodos_pago(id)', onDelete: 'SET NULL' },
       auto_crear_cobros: { type: 'INTEGER', notNull: true, default: 0, boolean: true },
       url_notificacion: { type: 'TEXT', default: '' },
+      firma_secreta_enc: { type: 'TEXT', default: '' },
       fecha_corte_historico: { type: 'TEXT', default: '' },
       ultimo_sync_at: { type: 'TEXT', default: '' },
       ultimo_sync_pagos_at: { type: 'TEXT', default: '' },

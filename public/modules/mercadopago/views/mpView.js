@@ -392,9 +392,10 @@ export async function renderMpView() {
           <div><button type="button" class="btn btn-sm" id="mp-btn-nueva-billetera">+ Nueva billetera</button></div>
           <label>Método de pago para cobros
             <select name="metodo_pago_id">
-              <option value="">Mercado Pago</option>
+              <option value="">-- Automático --</option>
               ${(metodosPago || []).map(m => `<option value="${m.id}" ${Number(config.metodo_pago_id) === Number(m.id) ? 'selected' : ''}>${esc(m.nombre)}</option>`).join('')}
             </select>
+            <span class="muted text-sm">Automático usa el método MercadoPago al crear cobros desde pagos importados.</span>
           </label>
           <label>Fecha de corte histórico
             <input type="date" name="fecha_corte_historico" value="${esc(String(config.fecha_corte_historico || '').slice(0, 10))}" />
@@ -403,6 +404,10 @@ export async function renderMpView() {
           <label>URL de notificación de pagos online
             <input type="url" name="url_notificacion" value="${esc(config.url_notificacion || '')}" placeholder="https://tu-dominio.com/api/mercadopago/notificaciones" />
             <span class="muted text-sm">Dirección pública que recibe el aviso cuando un cliente paga con el link de cobro. Dejala vacía si no usás cobro online.</span>
+          </label>
+          <label>Secreto de firma del webhook
+            <input type="password" name="firma_secreta" value="${esc(config.firma_secreta || '')}" placeholder="Secreto de firma de tu aplicación en Mercado Pago" autocomplete="off" />
+            <span class="muted text-sm">Valida que los avisos vengan realmente de Mercado Pago. Cargalo si usás la URL de notificación.</span>
           </label>
           <div class="full"><h3 class="config-section-title">Automatizaciones</h3></div>
           <label class="checkbox-label"><input type="checkbox" name="activo" ${Number(config.activo) ? 'checked' : ''} /> Integración activa</label>
@@ -1552,6 +1557,7 @@ export async function renderMpView() {
                   metodo_pago_id: fd.get('metodo_pago_id') ? Number(fd.get('metodo_pago_id')) : null,
                   fecha_corte_historico: fd.get('fecha_corte_historico') || '',
                   url_notificacion: fd.get('url_notificacion') || '',
+                  firma_secreta: fd.get('firma_secreta') || '',
                   activo: form.querySelector('[name="activo"]').checked ? 1 : 0,
                   auto_crear_cobros: form.querySelector('[name="auto_crear_cobros"]').checked ? 1 : 0,
                 }),

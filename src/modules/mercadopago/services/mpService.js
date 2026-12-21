@@ -1,3 +1,4 @@
+import crypto from 'node:crypto';
 import { BaseRepository } from '../../../core/BaseRepository.js';
 import { encryptSecret, decryptSecret } from '../../../core/cryptoVault.js';
 import { MODELS } from '../../../db/models.js';
@@ -805,6 +806,8 @@ export class MercadoPagoService {
       ...row,
       access_token: row.access_token ? maskSecret(decryptSecret(row.access_token || '')) : '',
       has_access_token: Boolean(row.access_token),
+      firma_secreta: row.firma_secreta_enc ? maskSecret(decryptSecret(row.firma_secreta_enc || '')) : '',
+      has_firma_secreta: Boolean(row.firma_secreta_enc),
       advertencia_doble_cobro: Boolean(Number(row.auto_crear_cobros || 0) === 1 && Number(row.activo ?? 1) !== 0 && this._meliAutoCobroActivo()),
     };
   }
@@ -896,6 +899,11 @@ export class MercadoPagoService {
     } else if (cur.id && cur.access_token) {
       patch.access_token = cifrarAccessTokenMp(cur.access_token);
     }
+    if (body.firma_secreta !== undefined && !isMaskedValue(body.firma_secreta)) {
+      patch.firma_secreta_enc = encryptSecret(String(body.firma_secreta || ''));
+    } else if (cur.id && cur.firma_secreta_enc) {
+      patch.firma_secreta_enc = cur.firma_secreta_enc;
+    }
     let savedId = cur.id || null;
     if (cur.id) {
       this.mpConfigRepo.validate(patch, { partial: true });
@@ -928,6 +936,72 @@ export class MercadoPagoService {
     } catch (err) {
       log.warn('No se pudo guardar mp_sync_logs', { error: err.message });
     }
+  }
+
+  cuentasConFirma() {
+    return this.mpConfigRepo.query().where('activo', 1).all()
+      .map((row) => ({
+        id: row.id,
+        empresa_id: row.empresa_id || 1,
+        secreto: row.firma_secreta_enc ? decryptSecret(String(row.firma_secreta_enc)) : '',
+      }))
+      .filter((c) => c.secreto);
+  }
+
+  async procesarNotificacionPago(paymentId, cuentaId) {
+    const token = this._resolverToken(null, cuentaId || null);
+    const cfg = this._configRow(cuentaId || null);
+    const pagoCrudo = await this._fetchJson(`/v1/payments/${encodeURIComponent(String(paymentId))}`, { token });
+    if (!pagoCrudo?.id) {
+      const err = new Error('El pago notificado no existe en Mercado Pago.');
+      err.status = 404;
+      throw err;
+    }
+    const fila = {
+      ...normalizarPagoMp(pagoCrudo, { es_historico: this._esHistorico(normalizarFecha(pagoCrudo?.date_created || ''), cuentaId || null), cuentaUsuarioId: cfg?.usuario_mp_id || null }),
+      cuenta_id: cuentaId || cfg?.id || 0,
+    };
+    const previo = fila.payment_id && !cuentaId
+      ? this.mpPagoRepo.query().where('payment_id', fila.payment_id).get()
+      : this.mpPagoRepo.query().where('cuenta_id', cuentaId || 0).where('payment_id', fila.payment_id).get();
+    const resultado = this._persistirPagos([fila], { user: null });
+    const pagoRow = this.mpPagoRepo.query().where('payment_id', fila.payment_id).get();
+    if (previo?.cobro_id && esEstadoMpEnRevision(fila.estado) && String(previo.estado || '') !== String(fila.estado || '')) {
+      this.logMpSync({
+        cuenta_id: cuentaId || cfg?.id || 0,
+        entidad: 'cobros',
+        referencia: fila.payment_id,
+        estado: 'warning',
+        mensaje: `El pago MP ${fila.payment_id} pasó a ${fila.estado} y ya tiene un cobro creado: revisá el cobro.`,
+      });
+      try {
+        domainBus.emit('mp.pago_en_revision', {
+          empresa_id: getActiveEmpresaId() || 1,
+          payment_id: fila.payment_id,
+          estado: fila.estado,
+          cobro_id: previo.cobro_id || null,
+          venta_id: previo.venta_id || null,
+          monto_reembolsado: montoReembolsadoDesdePagoMp(fila),
+        });
+      } catch { /* el aviso nunca rompe la recepción */ }
+    }
+    if (cfg?.auto_crear_cobros && pagoRow && !pagoRow.cobro_id && fila.estado === ESTADOS_PAGO_MP.APROBADO) {
+      try {
+        const exactas = this._sugerenciasInternal(pagoRow)
+          .filter((s) => s.motivo === 'referencia_exacta' || s.motivo === 'orden_meli' || s.motivo === 'orden_woo' || s.motivo === 'pago_mp_woo');
+        if (exactas.length === 1) this.crearCobroDesdePago(pagoRow.id, { venta_id: exactas[0].venta_id }, null);
+      } catch (err) {
+        this.logMpSync({
+          cuenta_id: cuentaId || cfg?.id || 0,
+          entidad: 'cobros',
+          referencia: fila.payment_id,
+          estado: 'warning',
+          mensaje: `No se pudo crear el cobro automático: ${err.message}`,
+        });
+      }
+    }
+    this._tocarConfig({ ultimo_sync_pagos_at: nowIso() }, null, cuentaId || null);
+    return { payment_id: fila.payment_id, estado: fila.estado, ...resultado };
   }
 
   _resolverToken(tokenBulto, cuentaId = null) {
@@ -2973,6 +3047,17 @@ export async function importarExtractoMp(body, user) {
 
 export function importarExtractoMpCsv(body, user) {
   return defaultMercadoPagoService.importarExtractoCsv(body, user);
+}
+
+export function validarFirmaWebhookMp(secreto, paymentId, requestId, ts, firmaV1) {
+  const sec = String(secreto || '');
+  const v1 = String(firmaV1 || '').trim().toLowerCase();
+  if (!sec || !paymentId || !ts || !v1) return false;
+  const manifiesto = `id:${paymentId};request-id:${requestId || ''};ts:${ts};`;
+  const esperado = crypto.createHmac('sha256', sec).update(manifiesto).digest('hex');
+  const bufA = Buffer.from(esperado, 'utf8');
+  const bufB = Buffer.from(v1, 'utf8');
+  return bufA.length === bufB.length && crypto.timingSafeEqual(bufA, bufB);
 }
 
 export async function importarPagosMp(body, user) {
