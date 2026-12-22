@@ -1,5 +1,6 @@
-import { createRouter } from '../../../routes/http.js';
-import { requirePasswordConfirmation } from '../../../middlewares/security.js';
+import { createRouter, json, parseBinaryBody } from '../../../routes/http.js';
+import { runWithEmpresa } from '../../../core/empresaContext.js';
+import { requirePasswordConfirmation, checkRateLimit } from '../../../middlewares/security.js';
 import {
   getMeliConfig,
   saveMeliConfig,
@@ -27,6 +28,9 @@ import {
   subirComprobanteFiscalDesdeOrden,
   borrarComprobanteFiscalDesdeOrden,
   estadoFacturaFiscalMeli,
+  validarFirmaWebhookMeli,
+  tiendasMeliConSecretoWebhook,
+  procesarNotificacionOrdenMeli,
 } from '../services/meliService.js';
 
 const router = createRouter();
@@ -91,3 +95,57 @@ router.post('/api/meli/sync/stock', ({ body, user }) => syncStockPreciosMeli(bod
 router.post('/api/meli/sync/precios', ({ body, user }) => syncStockPreciosMeli(body.producto_ids || null, { syncStock: false, syncPrice: true }, user), { status: 200 });
 
 export const handleMeliRoutes = router.handler();
+
+/**
+ * Webhook público de notificaciones de Mercado Libre: sin sesión, montado
+ * antes del gate (ver api.js). Valida la firma HMAC x-signature contra la
+ * clave secreta de alguna tienda activa y procesa el recurso avisado
+ * (orden puntual o cola de preguntas). El polling sigue como respaldo.
+ */
+export async function handlePublicMeliNotificacionesRoutes(req, res, pathname) {
+  if (!/^\/api\/mercadolibre\/notificaciones$/.test(String(pathname || '')) || req.method !== 'POST') return false;
+  const rl = checkRateLimit(req, 'meli-webhook', { max: 120, windowMs: 60000 });
+  if (!rl.allowed) {
+    res.setHeader('Retry-After', String(rl.retryAfterSec));
+    json(res, 429, { error: `Demasiadas solicitudes. Probá en ${rl.retryAfterSec}s.` });
+    return true;
+  }
+  let body = {};
+  try {
+    const raw = await parseBinaryBody(req).catch(() => Buffer.alloc(0));
+    body = JSON.parse(raw.toString('utf8') || '{}');
+  } catch { body = {}; }
+  const recurso = String(body?.resource || '');
+  const mOrden = /orders\/(\d+)/.exec(recurso);
+  const mPregunta = /questions\/(\d+)/.exec(recurso);
+  const resourceId = mOrden?.[1] || mPregunta?.[1] || '';
+  if (!resourceId) {
+    json(res, 200, { ok: true, ignored: true });
+    return true;
+  }
+  const sigHeader = String(req.headers['x-signature'] || '');
+  const ts = (sigHeader.match(/ts=([^,]+)/) || [])[1] || '';
+  const v1 = (sigHeader.match(/v1=([^,]+)/) || [])[1] || '';
+  const requestId = String(req.headers['x-request-id'] || '');
+  const cuentas = tiendasMeliConSecretoWebhook();
+  if (!cuentas.length) {
+    json(res, 401, { error: 'Webhook no configurado' });
+    return true;
+  }
+  const cuenta = cuentas.find((c) => validarFirmaWebhookMeli(c.secreto, resourceId, requestId, ts, v1));
+  if (!cuenta) {
+    json(res, 401, { error: 'Firma inválida' });
+    return true;
+  }
+  try {
+    const resultado = await runWithEmpresa(Number(cuenta.empresa_id || 1), async () => {
+      if (mOrden) return procesarNotificacionOrdenMeli(resourceId, cuenta.id);
+      const { defaultDispatchWorkerService } = await import('../../base/services/dispatchWorkerService.js');
+      return defaultDispatchWorkerService._procesarMeliPreguntas();
+    });
+    json(res, 200, { ok: true, ...(resultado || {}) });
+  } catch (err) {
+    json(res, err.status || 502, { error: err.message });
+  }
+  return true;
+}

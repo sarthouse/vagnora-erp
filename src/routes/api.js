@@ -6,6 +6,8 @@ import { handlePublicFirmaRoutes, handlePublicCalendarFeedRoutes } from '../modu
 import { handlePublicMetaWhatsAppWebhookRoutes, handlePublicCrmLeadsRoutes } from '../modules/crm/index.js';
 import { handlePublicKioscoRoutes } from '../modules/rrhh/index.js';
 import { handlePublicMpNotificacionesRoutes } from '../modules/mercadopago/index.js';
+import { handlePublicMeliNotificacionesRoutes } from '../modules/mercadolibre/index.js';
+import { handlePublicWooNotificacionesRoutes } from '../modules/woocommerce/index.js';
 import { json, parseBody, serializeApiBooleans } from './http.js';
 import { registerCoreManifests } from '../modules/manifests.js';
 import { getEnabledModuleIdsForCurrentDb, toggleModuleForCurrentDb } from '../modules/moduleConfigService.js';
@@ -110,6 +112,8 @@ export async function handleApi(req, res, pathname) {
   if (await handlePublicMetaWhatsAppWebhookRoutes(req, res, pathname)) return;
   if (await handlePublicCrmLeadsRoutes(req, res, pathname)) return;
   if (await handlePublicMpNotificacionesRoutes(req, res, pathname)) return;
+  if (await handlePublicMeliNotificacionesRoutes(req, res, pathname)) return;
+  if (await handlePublicWooNotificacionesRoutes(req, res, pathname)) return;
   if (await handlePublicSlackCommandRoutes(req, res, pathname)) return;
   if (await handlePublicCatalogoRoutes(req, res, pathname)) return;
   if (await handlePublicKioscoRoutes(req, res, pathname)) return;

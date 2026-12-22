@@ -1,3 +1,4 @@
+import crypto from 'node:crypto';
 import { BaseRepository } from '../../../core/BaseRepository.js';
 import { encryptSecret, decryptSecret } from '../../../core/cryptoVault.js';
 import { MODELS } from '../../../db/models.js';
@@ -1453,6 +1454,37 @@ export function estadoFacturaFiscalMeli(ventaId) {
     subida_at: String(orden.factura_meli_subida_at || ''),
     ya_subido: Boolean(orden.factura_meli_documento_id) && Number(orden.factura_meli_venta_id) === Number(ventaId),
   };
+}
+
+export function validarFirmaWebhookMeli(secreto, resourceId, requestId, ts, firmaV1) {
+  const sec = String(secreto || '');
+  const v1 = String(firmaV1 || '').trim().toLowerCase();
+  if (!sec || !resourceId || !ts || !v1) return false;
+  const manifiesto = `id:${resourceId};request-id:${requestId || ''};ts:${ts};`;
+  const esperado = crypto.createHmac('sha256', sec).update(manifiesto).digest('hex');
+  const bufA = Buffer.from(esperado, 'utf8');
+  const bufB = Buffer.from(v1, 'utf8');
+  return bufA.length === bufB.length && crypto.timingSafeEqual(bufA, bufB);
+}
+
+export function tiendasMeliConSecretoWebhook() {
+  return meliConfigRepo.query().where('activo', 1).all()
+    .map((row) => ({ id: row.id, empresa_id: row.empresa_id || 1, seller_id: row.seller_id || null, secreto: row.client_secret ? decryptSecret(String(row.client_secret)) : '' }))
+    .filter((c) => c.secreto);
+}
+
+export async function procesarNotificacionOrdenMeli(orderId, tienda_id = null, user = null) {
+  const cfg = getMeliConfig({ unmask: true, tienda_id });
+  if (!cfg?.id) throw new Error('Tienda Mercado Libre no encontrada');
+  const ord = await meliFetch(`/orders/${encodeURIComponent(String(orderId))}`, { cfg });
+  const ordCompleta = await obtenerOrdenCompletaMeli(ord, cfg);
+  const billingInfo = await obtenerBillingInfoMeli(ordCompleta, cfg);
+  let shipment = null;
+  if (ordCompleta.shipping?.id) {
+    try { shipment = await meliFetch(`/shipments/${ordCompleta.shipping.id}`, { cfg }); } catch { /* shipment opcional */ }
+  }
+  const res = procesarOrdenMeli(ordCompleta, { billingInfo, shipment, cfg }, user);
+  return { order_id: String(orderId), created: Boolean(res?.created) };
 }
 
 export async function importarOrdenesMeli({ date_from = '', offset = 0, limit = 50, tienda_id = null } = {}, user = null) {
