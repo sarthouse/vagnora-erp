@@ -46,7 +46,7 @@ function compareSortValues(a, b, dir = 1) {
   return String(a.val).localeCompare(String(b.val), 'es', { numeric: true }) * dir;
 }
 
-function bindBulkBarAndCheckboxes(rootEl, { rows, idList, bulkActions = [], exportColumns = null, exportFilename = 'seleccion.csv', serverSide = false, totalRows: totalRowsAll = null, onExportAllRows = null, groupRowIds = null }) {
+function bindBulkBarAndCheckboxes(rootEl, { rows, idList, bulkActions = [], exportColumns = null, exportFilename = 'seleccion.csv', serverSide = false, totalRows: totalRowsAll = null, onExportAllRows = null, groupRowIds = null, preselectedIds = [], onSelectionChange = null }) {
   const bar = rootEl.querySelector('[data-bulk-bar]');
   const countEl = rootEl.querySelector('[data-bulk-count]');
   const clearBtn = rootEl.querySelector('[data-bulk-clear]');
@@ -55,7 +55,7 @@ function bindBulkBarAndCheckboxes(rootEl, { rows, idList, bulkActions = [], expo
   const groupCbs = Array.from(rootEl.querySelectorAll('[data-bulk-group]'));
   if (!bar || (!rowCbs.length && !groupCbs.length)) return;
 
-  const selected = new Set();
+  const selected = new Set((preselectedIds || []).map(String));
   let lastClickedIdx = -1;
 
   const sync = () => {
@@ -78,7 +78,9 @@ function bindBulkBarAndCheckboxes(rootEl, { rows, idList, bulkActions = [], expo
       cb.checked = isSel;
       cb.closest('tr')?.classList.toggle('row-selected', isSel);
     });
+    onSelectionChange?.([...selected]);
   };
+  sync();
 
   allCb?.addEventListener('change', () => {
     if (allCb.checked) idList.forEach(rid => selected.add(String(rid)));
@@ -418,6 +420,8 @@ export function renderDataTable(container, {
   reorderColumns = true,
   onColumnReorder = null,
   onRowReorder = null,
+  preselectedIds = [],
+  onSelectionChange = null,
 } = {}) {
   if (!container) return;
   if (!rows.length) {
@@ -739,6 +743,8 @@ export function renderDataTable(container, {
         totalRowsAll: totalRows,
         onExportAllRows,
         groupRowIds,
+        preselectedIds,
+        onSelectionChange,
       });
     }
 

@@ -648,16 +648,33 @@ export class ProductoService {
     if (!ids.length) throw new Error('Seleccioná al menos un producto para la edición masiva.');
     const porcentaje = b.porcentaje !== undefined && b.porcentaje !== '' ? Number(b.porcentaje) : null;
     const precioFijo = b.precio !== undefined && b.precio !== '' ? Number(b.precio) : null;
-    if (porcentaje === null && precioFijo === null) throw new Error('Indicá un precio nuevo o un porcentaje de ajuste.');
+    const costoFijo = b.costo !== undefined && b.costo !== '' ? Number(b.costo) : null;
+    if (porcentaje === null && precioFijo === null && costoFijo === null) throw new Error('Indicá un ajuste: porcentaje, precio nuevo o costo nuevo.');
     if (precioFijo !== null && !(precioFijo >= 0)) throw new Error('El precio nuevo no puede ser negativo.');
+    if (costoFijo !== null && !(costoFijo >= 0)) throw new Error('El costo nuevo no puede ser negativo.');
     if (porcentaje !== null && !(porcentaje > -100)) throw new Error('El porcentaje de ajuste no puede bajar de -100%.');
     const round2 = (n) => Number(Number(n || 0).toFixed(2));
+    // El porcentaje rige para precio y costo; un valor fijo en un campo manda solo
+    // sobre ese campo. `campo` acota el alcance: 'precio' no toca el costo, 'costo' no toca el precio.
+    const campoSel = ['precio', 'costo'].includes(String(b.campo || '')) ? String(b.campo) : 'ambos';
     const filas = ids.map((id) => {
       const p = this.productoRepo.findById(id);
       if (!p) return null;
-      const actual = Number(p.precio || 0);
-      const nuevo = precioFijo !== null ? round2(precioFijo) : round2(actual * (1 + porcentaje / 100));
-      return { producto_id: id, nombre: p.nombre || '', sku: p.sku || '', precio_actual: actual, precio_nuevo: Math.max(0, nuevo) };
+      const precioActual = Number(p.precio || 0);
+      const costoActual = Number(p.costo || 0) > 0 ? Number(p.costo) : Number(p.costo_promedio || 0);
+      const precioNuevo = campoSel === 'costo' ? precioActual
+        : precioFijo !== null ? round2(precioFijo) : round2(precioActual * (1 + (porcentaje || 0) / 100));
+      const costoNuevo = campoSel === 'precio' ? costoActual
+        : costoFijo !== null ? round2(costoFijo) : round2(costoActual * (1 + (porcentaje || 0) / 100));
+      return {
+        producto_id: id,
+        nombre: p.nombre || '',
+        sku: p.sku || '',
+        precio_actual: precioActual,
+        precio_nuevo: Math.max(0, precioNuevo),
+        costo_actual: costoActual,
+        costo_nuevo: Math.max(0, costoNuevo),
+      };
     }).filter(Boolean);
     return {
       filas,
@@ -667,10 +684,39 @@ export class ProductoService {
   }
 
   aplicarEdicionMasivaPrecios(b = {}, user = null) {
-    const previo = this.previewEdicionMasivaPrecios(b);
+    // Con filas explícitas (preview editado a mano) se aplican tal cual,
+    // validando que cada producto exista y los valores sean sanos.
+    let previo;
+    if (Array.isArray(b.filas) && b.filas.length) {
+      const round2 = (n) => Number(Number(n || 0).toFixed(2));
+      const filas = b.filas.map((f) => {
+        const p = this.productoRepo.findById(Number(f.producto_id));
+        if (!p) return null;
+        const precioNuevo = f.precio_nuevo !== undefined && f.precio_nuevo !== '' ? round2(f.precio_nuevo) : Number(p.precio || 0);
+        const costoNuevo = f.costo_nuevo !== undefined && f.costo_nuevo !== '' ? round2(f.costo_nuevo) : (Number(p.costo || 0) > 0 ? Number(p.costo) : Number(p.costo_promedio || 0));
+        if (!(precioNuevo >= 0) || !(costoNuevo >= 0)) throw new Error('Los valores nuevos no pueden ser negativos.');
+        return {
+          producto_id: Number(p.id),
+          nombre: p.nombre || '',
+          sku: p.sku || '',
+          precio_actual: Number(p.precio || 0),
+          precio_nuevo: precioNuevo,
+          costo_actual: Number(p.costo || 0) > 0 ? Number(p.costo) : Number(p.costo_promedio || 0),
+          costo_nuevo: costoNuevo,
+        };
+      }).filter(Boolean);
+      if (!filas.length) throw new Error('Seleccioná al menos un producto para la edición masiva.');
+      previo = {
+        filas,
+        total_actual: round2(filas.reduce((acc, f) => acc + f.precio_actual, 0)),
+        total_nuevo: round2(filas.reduce((acc, f) => acc + f.precio_nuevo, 0)),
+      };
+    } else {
+      previo = this.previewEdicionMasivaPrecios(b);
+    }
     return conCorrelationId(nuevoCorrelationId(), () => this.productoRepo.transaction(() => {
       for (const fila of previo.filas) {
-        this.updateProducto(fila.producto_id, { precio: fila.precio_nuevo }, { origen: 'edicion_masiva', user });
+        this.updateProducto(fila.producto_id, { precio: fila.precio_nuevo, costo: fila.costo_nuevo }, { origen: 'edicion_masiva', user });
       }
       return { ...previo, aplicados: previo.filas.length };
     }));
