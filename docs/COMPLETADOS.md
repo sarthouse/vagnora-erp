@@ -3,6 +3,14 @@
 > Una línea por ítem: qué se entregó y dónde verificarlo (código/tests/commits). El detalle de diseño original queda en el historial git del roadmap.
 > **Convención:** al cerrar un ítem del roadmap se agrega su línea acá y el ítem deja de existir en el roadmap (sin punteros). Las referencias §N de este changelog usan la numeración vigente al momento del cierre (renumerado el 2026-12-12 y el 2026-12-22 al retirar los ítems cerrados).
 
+## 2026-12-22 — Conceptos restantes del sistema externo (§11)
+
+- · **Reconciliación de disponibilidad:** `compararDisponibilidadPublicada` y `POST /api/woo/reconciliar-stock` contra el stock real publicado en WooCommerce, con corrección opcional y registro en el historial de sincronización.
+- · **Flujo de producción analítico y mensual por fábrica:** WIP por etapa con antigüedad, etapas bloqueadas (dependencia sin completar o vencidas) y lead time por proveedor en mediana/P80 contra el global, más producción mensual cerrada por taller (aceptada, rechazos, merma y mano de obra imputada), visibles en el Cronograma junto al scorecard.
+- · **Contador de preventa completo:** asignaciones físico/preventa por venta importada de WooCommerce contra el tope de preventa no utilizado; lo publicado descuenta lo vigente y anular la venta libera el cupo.
+- · **Correlación de auditoría:** `correlation_id` en `entidad_cambios` con contexto por operación (`conCorrelationId`), aplicado al cambio guiado de casos y a la edición masiva de precios para agrupar sus filas bajo un mismo id.
+- · **Editor masivo final:** solo precios (stock por operaciones y atributos por estructura de plantilla, según lo decidido en la §11); la demo por interceptación quedó descartada.
+
 ## 2026-12-22 — Pronóstico, garantías y absorción de conceptos externos (§8, §9 y §10)
 
 - · **§8 Pronóstico segmentado y des-censurado:** `getProyeccionVentas` con filtro por canal (`external_source`), foto diaria de disponibilidad (`stock_disponibilidad_diaria`, captura al arrancar y al consultar) y velocidad des-censurada con modo/confianza y detección de spike promocional (la última semana se excluye si concentra el 40% o más de la ventana); cantidad sugerida por variante (`ceil(velocidad × (objetivo + lead time)) − (disponible + en camino)`, con redondeo a múltiplo de lote) y botón de orden borrador desde la solapa de pronóstico del Flujo de Stock; lead time real por taller desglosado por etapa.
