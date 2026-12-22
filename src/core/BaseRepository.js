@@ -1,8 +1,22 @@
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { db as defaultDb } from '../db.js';
 import { getWritableColumns, validateAgainstModel } from './schemaBuilder.js';
 import { QueryBuilder } from './QueryBuilder.js';
 import { parseCustomFields, validateAndMergeCustomFieldsForDb } from './customFields.js';
 import { getActiveEmpresaId } from './empresaContext.js';
+
+// Correlación de auditoría: agrupa los cambios de una operación compuesta
+// (ej. el cambio guiado de un caso) bajo un mismo id en entidad_cambios.
+const correlationAls = new AsyncLocalStorage();
+export function conCorrelationId(correlationId, fn) {
+  return correlationAls.run(String(correlationId || ''), fn);
+}
+export function correlationIdActual() {
+  return correlationAls.getStore() || '';
+}
+export function nuevoCorrelationId() {
+  return globalThis.crypto?.randomUUID ? globalThis.crypto.randomUUID() : `corr-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+}
 
 // Entidades principales con historial de cambios para el Chatter (metaPanel).
 // Whitelist explícita: logs, tokens, sesiones y cachés nunca se registran.
@@ -223,8 +237,8 @@ export class BaseRepository {
     try {
       if (!ENTIDADES_CON_HISTORIAL.has(this.table)) return;
       this.db.prepare(
-        `INSERT INTO entidad_cambios (empresa_id, tipo_entidad, entidad_id, accion, campo, valor_anterior, valor_nuevo, usuario_id, creado_en)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        `INSERT INTO entidad_cambios (empresa_id, tipo_entidad, entidad_id, accion, campo, valor_anterior, valor_nuevo, usuario_id, creado_en, correlation_id)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       ).run(
         this._resolveEmpresaId() || 1,
         this.table,
@@ -235,6 +249,7 @@ export class BaseRepository {
         this._fmtValorCambio(valorNuevo),
         actor?.id || null,
         new Date().toISOString(),
+        correlationIdActual(),
       );
     } catch { /* el historial nunca debe romper la operación principal */ }
   }

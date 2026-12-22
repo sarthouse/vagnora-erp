@@ -668,9 +668,11 @@ export const BASE_MODELS = {
       valor_nuevo: { type: 'TEXT', default: '' },
       usuario_id: { type: 'INTEGER', references: 'usuarios(id)', onDelete: 'SET NULL' },
       creado_en: { type: 'TEXT', default: '' },
+      correlation_id: { type: 'TEXT', default: '' },
     },
     indexes: [
       { name: 'idx_entidad_cambios_entidad', columns: ['empresa_id', 'tipo_entidad', 'entidad_id', 'id'] },
+      { name: 'idx_entidad_cambios_correlation', columns: ['correlation_id'] },
     ],
   },
 

@@ -1,4 +1,4 @@
-import { BaseRepository } from '../../../core/BaseRepository.js';
+import { BaseRepository, conCorrelationId, nuevoCorrelationId } from '../../../core/BaseRepository.js';
 import { createStateMachine, ESTADOS_CASO } from '../../../core/stateMachine.js';
 export { ESTADOS_CASO };
 import { MODELS } from '../../../db/models.js';
@@ -183,6 +183,10 @@ export class CasoService {
    * `qc_hold` el caso no se cierra hasta resolver el destino final.
    */
   async generarCambioCaso(casoId, b = {}, user = null) {
+    return conCorrelationId(nuevoCorrelationId(), () => this._generarCambioCasoInterno(casoId, b, user));
+  }
+
+  async _generarCambioCasoInterno(casoId, b = {}, user = null) {
     const ex = this.casoRepo.findById(Number(casoId));
     if (!ex) return null;
     if (!['garantia', 'rma'].includes(String(ex.tipo || ''))) {
