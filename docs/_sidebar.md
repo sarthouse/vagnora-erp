@@ -2,7 +2,6 @@
   - [Portada](README.md)
 - **Guías de uso**
   - [Primera implementación](PRIMERA_IMPLEMENTACION.md)
-  - [First implementation (EN)](FIRST_IMPLEMENTATION.md)
   - [Producción y despliegue](PRODUCCION.md)
   - [Integraciones](INTEGRACIONES.md)
   - [Manual de usuario](MANUAL.md)

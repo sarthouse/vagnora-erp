@@ -1,7 +1,5 @@
 # Primera implementación — Guía de puesta en marcha
 
-> English version: [FIRST_IMPLEMENTATION.md](FIRST_IMPLEMENTATION.md)
->
 > Esta guía lleva una instalación recién clonada hasta la primera operación completa (venta cobrada y compra pagada), con el orden sugerido y los atajos útiles del día a día. Las reglas normativas de desarrollo viven en [`DEVELOPMENT_RULES.md`](DEVELOPMENT_RULES.md); el detalle funcional, en [`FLUJOS_FUNCIONALES.md`](FLUJOS_FUNCIONALES.md).
 
 ## 1. Requisitos e instalación
@@ -13,9 +11,11 @@
 npm start              # http://localhost:3000
 ```
 
-- Al primer arranque se genera el `.env` solo: trae el `SECRET_TOKEN` activo (ya generado) y el resto de las variables **comentadas con su descripción**. Descomentá y completá lo que necesites —en especial `DB_MASTER_KEY` (valor largo y aleatorio)—. Opcional: `PORT`, `ALLOWED_HOSTS`, `COOKIE_SECURE=true` detrás de HTTPS, `DEMO_MODE=true` para el modo demo aislado por visitante.
-- **Primer arranque:** como no hay usuarios, la pantalla de acceso muestra el **asistente de configuración**: creás el usuario administrador (usuario, nombre, email, clave). Esa cuenta queda como administradora total.
-- **Modo demo:** `npm run demo` levanta una base de ejemplo (`admin` / `admin123`) para explorar sin cargar datos reales.
+- Al primer arranque se genera el `.env` solo: trae el `SECRET_TOKEN` activo (ya generado) y el resto de las variables **comentadas con su descripción**. Descomentá y completá lo que necesites —en especial `DB_MASTER_KEY` (valor largo y aleatorio)—. Opcional: `PORT`, `ALLOWED_HOSTS`, `COOKIE_SECURE=true` detrás de HTTPS.
+- **Primer arranque:** como no hay usuarios, la pantalla de acceso muestra el **asistente de configuración**: creás el usuario administrador (usuario, nombre, email, clave). Esa cuenta queda como administradora total. Al ser administradora, al segundo ingreso el sistema le exige activar la **verificación en dos pasos** (código temporal de una app authenticator, desde el menú de usuario → Seguridad); en `NODE_ENV=production` el registro público de cuentas está cerrado salvo que se habilite `ALLOW_REGISTRATION=true`.
+- **Modo demo — dos variantes, no confundir:**
+  - `npm run demo`: levanta una **base de ejemplo local** (`admin` / `admin123`) para explorar el sistema sin datos reales. Es tu instancia, con tus cambios demo.
+  - `DEMO_MODE=true` en el `.env`: habilita el botón **Probar Demo Aislada** de la pantalla de acceso, pensado para la demo pública: cada visitante recibe una base efímera propia clonada de la demo (`DEMO_TTL_HOURS` de vigencia y `DEMO_MAX_INSTANCES` de cupo, con limpieza automática). Nunca se usa en producción: si `DEMO_MODE` está encendido, cualquiera puede crear sesiones demo.
 
 ## 2. Orden sugerido de carga inicial
 
@@ -89,7 +89,7 @@ Si venís de otro sistema, no cargues todo a mano: en *Configuración → Import
 - Los filtros, la búsqueda y el modo de vista quedan en la **URL**: recargar o compartir el enlace restaura exactamente lo que se veía.
 - **Backups:** la base es un archivo SQLite en `db/` — respaldalo copiándolo con el servidor detenido (o desde *Bases de Datos*, con clave maestra). Multi-empresa dentro de una base ≠ multi-base: lo segundo es para separar instancias completas.
 - **Tras actualizar código:** reiniciá el servidor (el backend cachea módulos) y hacé hard refresh (`Ctrl+Shift+R`).
-- **Salud del proyecto:** `npm run check` corre auditorías de arquitectura/seguridad y la suite completa de tests antes de cerrar un cambio. La versión vigente de esta guía corresponde a **v0.7.1** en adelante, incluidas las mejoras de Proyectos, las herramientas crediticias y el reloj de fichaje.
+- **Salud del proyecto:** `npm run check` corre auditorías de arquitectura/seguridad y la suite completa de tests antes de cerrar un cambio. La versión vigente de esta guía corresponde a **v0.8.5** en adelante, incluidas las mejoras de Proyectos, las herramientas crediticias, el reloj de fichaje, la verificación en dos pasos y el fichaje automático opcional al iniciar sesión.
 
 ## 6. Problemas frecuentes
 
