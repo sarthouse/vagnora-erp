@@ -15,6 +15,7 @@
 | — | §4 (separación frontend/backend) | — | Decisión posterior de diseño; no bloquea nada del roadmap |
 | — | §5 (integración con un sistema externo de manufactura) y §6 (evaluación PostgreSQL) | — | Decisiones de arquitectura condicionales: no forkar Vagnora; Postgres solo ante escalado multi-instancia |
 | — | §7 (confianza verificable: diligencia del taller, comunicaciones fehacientes y cupo progresivo) | M | Fases 1/2/2b hechas; Fase 3 solo con contraparte real; el módulo fiduciario sigue apagado por defecto |
+| — | §8 (vistas CRUD a schema declarativo: Casos, Etapas, Condiciones comerciales, Activos fijos, ART y Categorías de contacto) | S/M | Migraciones de bajo riesgo, una por pantalla; el resto híbrido no se toca |
 
 > Completados y retirados de esta tabla en renumeraciones sucesivas (detalle en [COMPLETADOS.md](COMPLETADOS.md), con la numeración vigente al cierre de cada ítem). La tabla queda sin filas de código pendientes: lo que resta vive en las filas condicionales de arriba (credenciales/contratos externos y decisiones de arquitectura).
 
@@ -201,6 +202,19 @@ Sobre el módulo fiduciario ya implementado (sellos Ed25519, escrow registral po
 
 ---
 
----
+## 8. Vistas CRUD a schema declarativo — [PENDIENTE S/M]
 
----
+De 97 vistas, 92 ya pasan por un motor del engine y las 5 restantes son las exentas documentadas (POS, login, catálogo público, firmar y fichaje). Pero solo ~30 son declarativas fuertes (`mountEntityView`/`mountViewSchema`/`mountDetailView`); el resto usa `mountPageView` como carcasa con el cuerpo armado imperativamente. La mayoría de esas híbridas está justificada (Conversaciones, consolas de canal, Cronograma, Flujo de Stock, CRM Pipeline, Costos consolidados, Tablero personalizado: la visualización es el producto) y **no se migran**: sería churn con riesgo de regresión sin beneficio.
+
+Sí son candidatas las pantallas que son CRUD de lista puros con filtros propios, donde el schema de entidad ya resuelve búsqueda, filtros, KPIs, paginación y selección masiva:
+
+- **Casos** (`casosView.js`): hoy lista a mano con filtros tipo/estado/prioridad y KPIs; es el espejo exacto de Contactos. La primera a migrar.
+- **Etapas** (`etapasView.js`), **Condiciones comerciales y reglas comerciales** (`condicionesComercialesView.js`, `comercialReglasView.js`), **Activos fijos** (`activosFijosView.js`), **ART** (`artView.js`) y **Categorías de contacto** (`categoriasContactosView.js`): listas CRUD con alta/edición por modal y borrado con guarda, cubiertas por `mountEntityView` + `mountFormFields`.
+
+Cada migración conserva rutas, endpoints, permisos y textos visibles; cambia solo quién arma la pantalla. Se hace una por tanda con verificación en navegador y suite en verde, sin tocar las vistas híbridas justificadas.
+
+### Criterio de aceptación
+
+- Cada pantalla migrada monta con `mountEntityView` (o `mountViewSchema` donde aplique) sin `bodyHtml` imperativo propio para la lista.
+- Filtros, KPIs, búsqueda, selección masiva y acciones por fila quedan equivalentes a la versión anterior, verificados en navegador.
+- `auditRules` sigue en cero y la suite completa pasa.

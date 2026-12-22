@@ -3,6 +3,20 @@
 > Resumen público por versión. El detalle ítem por ítem (con commits) vive en [COMPLETADOS.md](COMPLETADOS.md) y en el historial git de cada tag.
 > Las versiones se reconstruyeron desde los tags `v0.1.0` a `v0.7.1` y el changelog de tandas; la sección v0.8.0 reúne todo lo hecho después de v0.7.1.
 
+## v0.8.1 — 2026-12-22
+
+### Inventario y catálogo
+
+- **Menús de Inventario rebalanceados**: Catálogo (Productos, Edición masiva, Configuración de catálogo con tira interna entre Categorías/Variantes/Unidades/Ubicaciones), Stock (Existencias, Operaciones, Flotas) y un tercer desplegable Reportes (Cuadro de stock, Flujo de Stock, Kardex, Trazabilidad, Rutas y Costos consolidados).
+- **Ubicaciones unificadas**: la tabla y el árbol viven en una sola tarjeta con selector Lista Editable/Árbol Jerárquico persistido, igual que Categorías y el Plan contable.
+- **Editor masivo rehecho**: filtros por búsqueda/categoría/ítem, selección persistente entre filtros con el motor de tablas (Shift+clic por rango), selector de campo (precio/costo/ambos) y de modo (porcentaje/importe fijo) con validaciones y formato monetario, costo editable en preview con grilla planilla y SKU antes que el nombre.
+- **Árbol de contactos**: la lista de Contactos suma el modo Árbol sobre el motor de listas del engine (`list.tree`), con nodos enlazados a la ficha y alta de subcontacto desde el propio árbol.
+
+### Sistema
+
+- **Motor de tablas**: selección masiva con `preselectedIds`/`onSelectionChange` reutilizable (Shift+clic nativo) y regla de auditoría contra selecciones artesanales en vistas.
+- **Imágenes**: la copia como imagen quedó unificada en la librería compartida (Recetas la reutiliza en vez de su copia local) y el Pronóstico de ventas suma su botón de copia.
+
 ## v0.8.0 — 2026-12-22
 
 ### Producción, compras e inventario
