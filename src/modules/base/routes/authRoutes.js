@@ -28,7 +28,17 @@ const publicRouter = createRouter()
       json(res, 401, { error: e.message });
     }
   }, { status: 200 })
-  .post('/api/auth/register', ({ body }) => {
+  .post('/api/auth/register', ({ req, res, body }) => {
+    const rl = checkRateLimit(req, 'register', { max: 10, windowMs: 10 * 60 * 1000 });
+    if (!rl.allowed) { json(res, 429, { error: `Demasiados intentos. Probá en ${rl.retryAfterSec}s.` }); return; }
+    // Registro público cerrado por defecto: solo demo, primera instalación
+    // o habilitación explícita del operador (los usuarios normales los crea
+    // un administrador desde el panel).
+    const permitido = ENV.DEMO_MODE || ENV.ALLOW_REGISTRATION || authSvc.needsInitialSetup();
+    if (!permitido) {
+      json(res, 403, { error: 'El registro público está deshabilitado. Pedile a un administrador que cree tu usuario.' });
+      return;
+    }
     try {
       const { user } = authSvc.register(body);
       return {
