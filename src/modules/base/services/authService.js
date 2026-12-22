@@ -1158,6 +1158,9 @@ export function updateUsuario(id, b) {
   const pwHash = quiereCambiarPassword ? hashPassword(b.password) : ex.password_hash;
   const passwordChanged = pwHash !== ex.password_hash;
   const contactoId = resolveOrCreateUsuarioContacto(b, b.nombre !== undefined ? b.nombre.trim() : ex.nombre, b.email !== undefined ? b.email.trim() : ex.email, ex.contacto_id);
+  if (b.email !== undefined && String(b.email || '').trim() && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(b.email).trim())) {
+    throw new Error('El email cargado no es válido.');
+  }
   usuarioRepo.update(id, {
     nombre: b.nombre !== undefined ? b.nombre.trim() : ex.nombre,
     email: b.email !== undefined ? b.email.trim() : ex.email,
@@ -1167,6 +1170,18 @@ export function updateUsuario(id, b) {
     activo: nextActivo,
     password_hash: pwHash,
   });
+  // La persona es una sola: lo que se corrige en la ficha de usuario
+  // (nombre, email, documento y domicilio) se refleja en el contacto vinculado.
+  if (contactoId) {
+    const patchContacto = {};
+    if (b.nombre !== undefined) patchContacto.nombre = String(b.nombre || '').trim();
+    if (b.email !== undefined) patchContacto.email = String(b.email || '').trim();
+    if (b.tipo_documento !== undefined) patchContacto.tipo_documento = String(b.tipo_documento || '').trim() || 'DNI';
+    const documentoValor = b.cuit !== undefined ? b.cuit : b.documento;
+    if (documentoValor !== undefined) patchContacto.cuit = String(documentoValor || '').trim();
+    if (b.direccion !== undefined) patchContacto.direccion = String(b.direccion || '').trim();
+    if (Object.keys(patchContacto).length) contactoRepo.update(Number(contactoId), patchContacto);
+  }
   // Al cambiar la contraseña (o desactivar la cuenta) se cierran las sesiones
   // abiertas y se avisa al usuario por correo, igual que en el recupero.
   if (passwordChanged || nextActivo === 0) {

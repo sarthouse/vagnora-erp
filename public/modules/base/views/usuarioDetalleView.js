@@ -48,11 +48,10 @@ export async function renderUsuarioDetalleView({ usuarioId = null } = {}) {
       activo: Boolean(state.activo),
     };
     if (state.contacto_id) payload.contacto_id = Number(state.contacto_id);
-    else {
-      payload.tipo_documento = state.tipo_documento;
-      payload.cuit = state.cuit;
-      payload.direccion = state.direccion;
-    }
+    // Documento y domicilio viajan siempre: el backend los refleja en el contacto vinculado.
+    payload.tipo_documento = state.tipo_documento;
+    payload.cuit = state.cuit;
+    payload.direccion = state.direccion;
     if (String(state.password || '')) payload.password = String(state.password);
     if (!payload.username || !payload.nombre) { toast('Usuario y nombre son obligatorios', true); return; }
     if (!usr && !payload.password) { toast('La contraseña es obligatoria para crear el usuario', true); return; }
@@ -134,8 +133,8 @@ export async function renderUsuarioDetalleView({ usuarioId = null } = {}) {
       groups: [{
         fields: [
           { name: 'username', label: 'Usuario', type: 'text', required: true, disabled: Boolean(usr), placeholder: 'Ej: jperez', help: usr ? 'El nombre de usuario no se puede cambiar.' : undefined },
-          { name: 'nombre', label: 'Nombre completo', type: 'text', required: true, placeholder: 'Juan Pérez' },
-          { name: 'email', label: 'Email', type: 'email', placeholder: 'juan@empresa.com' },
+          { name: 'nombre', label: 'Nombre completo', type: 'text', required: true, placeholder: 'Juan Pérez', help: 'Se refleja en el contacto vinculado (la misma persona que edita sus datos en Mis datos del portal).' },
+          { name: 'email', label: 'Email', type: 'email', placeholder: 'juan@empresa.com', help: 'Se refleja en el contacto vinculado y es la dirección de recupero de la contraseña.' },
           { name: 'firma_correo', label: 'Firma personal de correo (HTML)', type: 'textarea', placeholder: 'Ej: <p>Saludos,<br><strong>Juan Pérez</strong> · Mi Empresa</p>', help: 'Se anexa a los correos que enviés con tu usuario, salvo que el envío indique una firma puntual.', full: true },
           {
             name: 'password',
@@ -209,8 +208,8 @@ export async function renderUsuarioDetalleView({ usuarioId = null } = {}) {
             type: 'select',
             options: ['DNI', 'CUIL', 'CUIT', 'Pasaporte', 'Otro'].map(v => ({ value: v, label: v })),
           },
-          { name: 'cuit', label: 'N° Documento / CUIT', type: 'text', placeholder: 'Ej: 30123456' },
-          { name: 'direccion', label: 'Dirección', type: 'text', placeholder: 'Av. Siempre Viva 123' },
+          { name: 'cuit', label: 'N° Documento / CUIT', type: 'text', placeholder: 'Ej: 30123456', help: 'Se refleja en el contacto vinculado.' },
+          { name: 'direccion', label: 'Dirección', type: 'text', placeholder: 'Av. Siempre Viva 123', help: 'Se refleja en el contacto vinculado.' },
           { name: 'activo', label: 'Usuario activo', type: 'checkbox' },
         ],
       }],

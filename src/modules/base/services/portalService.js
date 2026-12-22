@@ -614,6 +614,16 @@ export class PortalService {
       throw badRequest('El email cargado no es válido.');
     }
     if (Object.keys(patch).length) this.contactoRepo.update(contactoId, patch, user);
+    // Espejo hacia la cuenta: nombre y email de la persona son los mismos en
+    // el usuario de acceso (recupero y nombre visible), para que no diverjan.
+    const parcheUsuario = {};
+    if (patch.nombre !== undefined) parcheUsuario.nombre = patch.nombre;
+    if (patch.email !== undefined) parcheUsuario.email = patch.email;
+    if (Object.keys(parcheUsuario).length) {
+      for (const u of this.usuarioRepo.query().where('contacto_id', Number(contactoId)).all()) {
+        this.usuarioRepo.update(Number(u.id), parcheUsuario, user);
+      }
+    }
     return this.contactoRepo.findById(contactoId);
   }
 
