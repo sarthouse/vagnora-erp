@@ -2,9 +2,10 @@ import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
+import { ENV } from '../../../config/env.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-export const UPLOADS_IMAGES_DIR = path.join(__dirname, '..', '..', '..', 'uploads', 'imagenes');
+export const UPLOADS_IMAGES_DIR = ENV.UPLOADS_DIR ? path.join(ENV.UPLOADS_DIR, 'imagenes') : path.join(__dirname, '..', '..', '..', 'uploads', 'imagenes');
 
 const MAX_IMAGE_BYTES = 2 * 1024 * 1024;
 

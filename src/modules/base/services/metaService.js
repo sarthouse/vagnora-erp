@@ -6,6 +6,7 @@ import { getCurrentDbName } from '../../../db.js';
 import { BaseRepository } from '../../../core/BaseRepository.js';
 import { MODELS } from '../../../db/models.js';
 import { getAdjuntoMaxBytes } from './configService.js';
+import { ENV } from '../../../config/env.js';
 
 const notaRepo = new BaseRepository({ model: MODELS.notas_internas });
 const adjuntoRepo = new BaseRepository({ model: MODELS.adjuntos });
@@ -14,7 +15,7 @@ const usuarioRepoMeta = new BaseRepository({ model: MODELS.usuarios });
 const mensajeEntidadRepo = new BaseRepository({ model: MODELS.mensajes_internos });
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-export const UPLOADS_DIR = path.join(__dirname, '..', '..', '..', 'uploads');
+export const UPLOADS_DIR = ENV.UPLOADS_DIR || path.join(__dirname, '..', '..', '..', 'uploads');
 fs.mkdirSync(UPLOADS_DIR, { recursive: true });
 
 function getDbUploadsDir() {

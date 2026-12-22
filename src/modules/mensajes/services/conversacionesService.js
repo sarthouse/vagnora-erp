@@ -9,10 +9,11 @@ import { MODELS } from '../../../db/models.js';
 import { WEBHOOK_EVENTS } from '../../base/services/apiDocsService.js';
 import { encryptBuffer, decryptBuffer, isEncryptedBuffer } from '../../../core/cryptoVault.js';
 import { getAdjuntoMaxBytes } from '../../base/services/configService.js';
+import { ENV } from '../../../config/env.js';
 import { defaultPushService } from './pushService.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const UPLOADS_MENSAJES_DIR = path.join(__dirname, '..', '..', '..', 'uploads', 'mensajes');
+const UPLOADS_MENSAJES_DIR = ENV.UPLOADS_DIR ? path.join(ENV.UPLOADS_DIR, 'mensajes') : path.join(__dirname, '..', '..', '..', 'uploads', 'mensajes');
 export { UPLOADS_MENSAJES_DIR };
 
 /**
@@ -2227,7 +2228,7 @@ export class ConversacionesService {
     if (!mensaje || !this._puedeVer(mensaje, user)) return null;
     const esImagenes = String(mensaje.adjunto_url || '').startsWith('/uploads/imagenes/');
     const dir = esImagenes
-      ? path.join(__dirname, '..', '..', '..', 'uploads', 'imagenes')
+      ? (ENV.UPLOADS_DIR ? path.join(ENV.UPLOADS_DIR, 'imagenes') : path.join(__dirname, '..', '..', '..', 'uploads', 'imagenes'))
       : UPLOADS_MENSAJES_DIR;
     const ruta = path.join(dir, nombre);
     if (!path.resolve(ruta).startsWith(path.resolve(dir) + path.sep)) return null;
