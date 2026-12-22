@@ -743,6 +743,7 @@ export function getProyeccionVentas({ semanas = 12, proyectar = 4, canal = 'todo
     let diasVendibles = 0;
     let diasFoto = 0;
     let desensurada = false;
+    let spikePromocional = false;
     const variantesOut = [];
     for (const [pid, vdet] of fila.variantes.entries()) {
       const datos = datosProducto(pid);
@@ -753,13 +754,23 @@ export function getProyeccionVentas({ semanas = 12, proyectar = 4, canal = 'todo
       const leadDias = Math.max(0, Number(resumen?.lead_time_dias || 0));
       diasVendibles = Math.max(diasVendibles, foto?.diasVendibles || 0);
       diasFoto = Math.max(diasFoto, foto?.diasFoto || 0);
+      // Spike promocional: la última semana concentra al menos el 40% de la
+      // ventana; se la excluye de la velocidad para no proyectar el pico.
+      const esSpike = datos.qtyTotal > 0
+        && (datos.qtyTotal - datos.ultimaSemana) >= 10
+        && datos.ultimaSemana >= datos.qtyTotal * 0.4;
       let velProd;
       if (foto && foto.diasFoto >= 14 && foto.diasVendibles >= 7) {
-        velProd = datos.qtyFoto / foto.diasVendibles;
+        velProd = esSpike
+          ? Math.max(0, datos.qtyFoto - datos.ultimaSemana) / Math.max(1, foto.diasVendibles - 7)
+          : datos.qtyFoto / foto.diasVendibles;
         desensurada = true;
       } else {
-        velProd = datos.qtyTotal / diasCalendario;
+        velProd = esSpike
+          ? Math.max(0, datos.qtyTotal - datos.ultimaSemana) / Math.max(1, diasCalendario - 7)
+          : datos.qtyTotal / diasCalendario;
       }
+      if (esSpike) spikePromocional = true;
       velocidad += velProd;
       const sugeridoBruto = velProd > 0
         ? Math.max(0, Math.ceil(velProd * (objetivoDias + leadDias)) - Math.ceil(disponible + enCamino))
@@ -776,12 +787,14 @@ export function getProyeccionVentas({ semanas = 12, proyectar = 4, canal = 'todo
         sugerido,
         dias_vendibles: foto?.diasVendibles || 0,
         dias_foto: foto?.diasFoto || 0,
+        spike_promocional: esSpike,
       });
     }
     fila.velocidadDiaria = velocidad;
     fila.diasVendibles = diasVendibles;
     fila.diasFoto = diasFoto;
     fila.modo = desensurada ? 'des-censurada' : 'promedio';
+    fila.spikePromocional = spikePromocional;
     fila.confianza = diasFoto >= 30 ? 'Alta' : (diasFoto >= 14 ? 'Media' : 'Baja');
     fila.variantes = variantesOut.sort((a, b) => b.sugerido - a.sugerido);
     fila.sugerido_total = variantesOut.reduce((acc, v) => acc + v.sugerido, 0);
@@ -800,6 +813,7 @@ export function getProyeccionVentas({ semanas = 12, proyectar = 4, canal = 'todo
       ultima_semana: Number(f.ultima_semana.toFixed(2)),
       velocidad_diaria: Number(f.velocidadDiaria.toFixed(4)),
       modo_velocidad: f.modo,
+      spike_promocional: Boolean(f.spikePromocional),
       confianza: f.confianza,
       dias_vendibles: f.diasVendibles,
       dias_foto: f.diasFoto,

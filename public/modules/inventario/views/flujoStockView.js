@@ -304,7 +304,7 @@ export async function renderFlujoStockView() {
               { label: 'Disponible', align: 'right', render: (r) => fmtNum(r.disponible_total || 0) },
               { label: 'En camino', align: 'right', render: (r) => fmtNum(r.en_camino_total || 0) },
               { label: 'Sugerido a producir', align: 'right', render: (r) => Number(r.sugerido_total || 0) > 0 ? `<strong>${fmtNum(r.sugerido_total)}</strong>` : '' },
-              { label: 'Velocidad', render: (r) => `<span class="badge ${r.modo_velocidad === 'des-censurada' ? 'badge-info' : 'badge-muted'}" title="Días vendibles ${esc(r.dias_vendibles || 0)} de ${esc(r.dias_foto || 0)} días con foto">${esc(r.modo_velocidad === 'des-censurada' ? 'Des-censurada' : 'Promedio')} · ${esc(r.confianza || 'Baja')}</span>` },
+              { label: 'Velocidad', render: (r) => `<span class="badge ${r.modo_velocidad === 'des-censurada' ? 'badge-info' : 'badge-muted'}" title="Días vendibles ${esc(r.dias_vendibles || 0)} de ${esc(r.dias_foto || 0)} días con foto">${esc(r.modo_velocidad === 'des-censurada' ? 'Des-censurada' : 'Promedio')} · ${esc(r.confianza || 'Baja')}</span>${r.spike_promocional ? ' <span class="badge badge-warn" title="La última semana concentra gran parte de la ventana: la velocidad la excluye">Spike promo</span>' : ''}` },
               {
                 label: 'Acción', align: 'right',
                 render: (r, filaIdx) => Number(r.sugerido_total || 0) > 0 && r.plantilla_id
