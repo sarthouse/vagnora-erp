@@ -336,6 +336,10 @@ export async function renderOrdenNuevaView() {
               <label class="ve-doc-field-label">Fecha Objetivo</label>
               <div class="ve-doc-field-ctrl"><input type="date" name="fecha_objetivo" /></div>
             </div>
+            <div class="ve-doc-field">
+              <label class="ve-doc-field-label">Nombre del lote</label>
+              <div class="ve-doc-field-ctrl"><input type="text" name="lote_personalizado" placeholder="Si queda vacío se asigna el código de la orden" /></div>
+            </div>
             <div class="ve-doc-field ve-doc-field-full">
               <label class="ve-doc-field-label">Notas</label>
               <div class="ve-doc-field-ctrl"><input type="text" name="notas" placeholder="Observaciones de producción..." /></div>
@@ -415,6 +419,7 @@ export async function renderOrdenNuevaView() {
         fecha_objetivo: fd.get('fecha_objetivo') || null,
         estado: fd.get('estado') || 'Borrador',
         notas: fd.get('notas') || '',
+        lote_personalizado: (fd.get('lote_personalizado') || '').trim(),
         lineas,
         custom_fields: getOrdenCustomFields(),
       };

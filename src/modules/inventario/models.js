@@ -170,6 +170,7 @@ export const INVENTARIO_MODELS = {
       producto_id: { type: 'INTEGER', notNull: true, references: 'productos(id)', onDelete: 'CASCADE' },
       fecha_alta: { type: 'TEXT', notNull: true, default: "(date('now'))" },
       fecha_vencimiento: { type: 'TEXT', default: '' },
+      orden_id: { type: 'INTEGER', references: 'ordenes_produccion(id)', onDelete: 'SET NULL' },
       costo_unitario: { type: 'REAL', notNull: true, default: 0, min: 0 },
       notas: { type: 'TEXT', default: '' },
     },

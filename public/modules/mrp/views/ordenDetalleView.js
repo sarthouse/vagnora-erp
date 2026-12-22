@@ -84,7 +84,7 @@ export async function renderOrdenDetalleView({ id }) {
     entity: 'ordenes_produccion',
     breadcrumb: { label: 'Volver a Órdenes', href: '/ordenes' },
     title: `${orden.codigo} — ${orden.plantilla_nombre}`,
-    subtitle: `Receta: ${esc(orden.receta_nombre || 'Activa')} · Inicio: ${esc(orden.fecha_inicio)} · Objetivo: ${esc(orden.fecha_objetivo || '-')}${selloOrden ? ` · Sello ${selloOrden.vigente ? 'vigente' : 'modificado tras sellar'} (${esc(String(selloOrden.payload_hash || '').slice(0, 8))})` : ''}`,
+    subtitle: `Receta: ${esc(orden.receta_nombre || 'Activa')} · Inicio: ${esc(orden.fecha_inicio)} · Objetivo: ${esc(orden.fecha_objetivo || '-')}${orden.lote_personalizado ? ` · Lote ${esc(orden.lote_personalizado)}` : ''}${selloOrden ? ` · Sello ${selloOrden.vigente ? 'vigente' : 'modificado tras sellar'} (${esc(String(selloOrden.payload_hash || '').slice(0, 8))})` : ''}`,
     badge: {
       text: orden.estado,
       className: orden.estado === ESTADOS_ORDEN.COMPLETADA ? 'badge-ok' : orden.estado === ESTADOS_ORDEN.EN_PROCESO ? 'badge-warn' : orden.estado === ESTADOS_ORDEN.CANCELADA ? 'badge-cancelado' : 'badge-confirmado',
@@ -121,7 +121,7 @@ export async function renderOrdenDetalleView({ id }) {
             bodyHtml: `
               <div class="form-grid">
                 <label><span>Fecha *</span><input type="date" id="mod-ing-fecha" value="${hoy}" /></label>
-                <label><span>Lote</span><input type="text" id="mod-ing-lote" value="${esc(orden.codigo)}" /></label>
+                <label><span>Lote</span><input type="text" id="mod-ing-lote" value="${esc(orden.lote_personalizado || orden.codigo)}" /></label>
                 <label class="full"><span>Observación</span><input type="text" id="mod-ing-nota" placeholder="Ej: 1ra tanda recibida de taller..." /></label>
               </div>
               <div id="mod-ing-table" class="sx-5371db"></div>

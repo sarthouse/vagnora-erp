@@ -1,4 +1,5 @@
 import { BaseRepository } from '../../../core/BaseRepository.js';
+import { MODELS } from '../../../db/models.js';
 import { ESTADOS_OP_STOCK, TIPOS_OPERACION_STOCK, REFERENCIAS_TIPO } from '../../../core/stateMachine.js';
 import { createOperacionStock } from '../../inventario/services/operacionStockService.js';
 import { distribuirCantidadEnLineas } from './produccionStockHelper.js';
@@ -64,9 +65,17 @@ export function getRemanenteIngresoOrden(ordenId, { ordenLineas = null, etapas =
 /**
  * Crea y confirma la operación de recepción de producto terminado (VIRT-PROD -> PROD-TERM).
  */
+const loteRepoLink = new BaseRepository({ model: MODELS.lotes });
+
+/** Nombre de lote de la orden: el personalizado o, si está vacío, su código. */
+export function nombreLoteOrden(orden) {
+  return String(orden?.lote_personalizado || '').trim() || String(orden?.codigo || '').trim();
+}
+
 export function createIngresoTerminadoOperacion(orden, items, { fecha, destUbi = null, lote = '', motivo = '', user = null } = {}) {
   const validItems = (items || []).filter(it => Number(it.cantidad) > 0);
   if (validItems.length === 0) return null;
+  const loteFinal = String(lote || '').trim() || nombreLoteOrden(orden);
   const origId = ubicacionRepo.query().select('id').where('codigo', 'VIRT-PROD').get()?.id
     || ubicacionRepo.query().select('id').where('codigo', 'VIRT-PROV').get()?.id
     || null;
@@ -75,7 +84,7 @@ export function createIngresoTerminadoOperacion(orden, items, { fecha, destUbi =
     : (ubicacionRepo.query().select('id').where('codigo', 'PROD-TERM').get()?.id
       || ubicacionRepo.query().select('id').where('codigo', 'DEP-CENTRAL').get()?.id
       || null);
-  return createOperacionStock({
+  const opId = createOperacionStock({
     fecha: fecha || new Date().toISOString().slice(0, 10),
     tipo: TIPOS_OPERACION_STOCK.RECEPCION,
     ubicacion_origen_id: origId,
@@ -94,10 +103,18 @@ export function createIngresoTerminadoOperacion(orden, items, { fecha, destUbi =
         producto_id: it.producto_id,
         cantidad: Number(it.cantidad),
         udm: pInfo?.udm || 'unidades',
-        lote: lote || orden.codigo || '',
+        lote: loteFinal,
       };
     }),
   }, user);
+  // Vínculo explícito lote → orden (la trazabilidad no depende del texto del código).
+  try {
+    for (const it of validItems) {
+      const loteRow = loteRepoLink.query().where('producto_id', Number(it.producto_id)).where('codigo', loteFinal).get();
+      if (loteRow && !loteRow.orden_id) loteRepoLink.update(loteRow.id, { orden_id: orden.id }, user);
+    }
+  } catch { /* el vínculo es informativo: nunca tumba el ingreso ya aplicado */ }
+  return opId;
 }
 
 /**
@@ -108,7 +125,7 @@ export function ingresarRemanenteAlCompletarOrden({ orden, etapas, fecha, user =
   if (remItems.length === 0) return null;
   return createIngresoTerminadoOperacion(orden, remItems, {
     fecha,
-    lote: orden.codigo,
+    lote: nombreLoteOrden(orden),
     motivo: `Ingreso Prod. Terminado ${orden.codigo}`,
     user,
   });

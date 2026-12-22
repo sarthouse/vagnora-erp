@@ -57,7 +57,7 @@ class OrdenRepository extends BaseRepository {
       table: 'ordenes_produccion',
       defaultOrder: 'id DESC',
       audit: true,
-      columns: ['codigo', 'pedido_id', 'plantilla_id', 'receta_id', 'estado', 'fecha_inicio', 'fecha_objetivo', 'notas', 'archivado'],
+      columns: ['codigo', 'pedido_id', 'plantilla_id', 'receta_id', 'estado', 'fecha_inicio', 'fecha_objetivo', 'notas', 'lote_personalizado', 'archivado'],
     });
   }
 }
@@ -925,6 +925,7 @@ export class ProduccionService {
       fecha_inicio: fechaInicio,
       fecha_objetivo: fechaObjetivo,
       notas: (b.notas || '').trim(),
+      lote_personalizado: String(b.lote_personalizado || '').trim(),
       ...(b.custom_fields !== undefined ? { custom_fields: b.custom_fields } : {}),
     }, user);
 
@@ -1503,7 +1504,7 @@ export class ProduccionService {
     : (ubicacionRepo.query().select('id').where('codigo', 'PROD-TERM').get()?.id
       || ubicacionRepo.query().select('id').where('codigo', 'DEP-CENTRAL').get()?.id
       || null);
-  const lote = (b.lote || orden.codigo || '').trim();
+  const lote = (b.lote || orden.lote_personalizado || orden.codigo || '').trim();
   const reqMap = new Map((Array.isArray(b.lineas) ? b.lineas : []).map(l => [Number(l.producto_id), Number(l.cantidad) || 0]));
   // Tope: nadie puede ingresar mas que el remanente neto (planificado -
   // mermas - ya ingresado), aunque la UI ya limita el campo.
