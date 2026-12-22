@@ -97,6 +97,13 @@ export function specRemito(detalle = {}, emp = {}) {
   if (doc.cai && emp.afip_entorno === 'homologacion') {
     bloques.push({ tipo: 'texto', texto: '[ENTORNO DE HOMOLOGACIÓN / PRUEBAS - AFIP] Sin validez tributaria.' });
   }
+  if (doc.id) {
+    bloques.push({
+      tipo: 'notaFiscal',
+      qrUrl: `VG-OP|${doc.id}|${doc.numero || ''}`,
+      leyenda: 'Escaneá para abrir esta operación en el sistema.',
+    });
+  }
   if (Array.isArray(detalle.firmas) && detalle.firmas.length) {
     bloques.push({ tipo: 'firmasElectronicas', firmas: detalle.firmas });
   } else {
