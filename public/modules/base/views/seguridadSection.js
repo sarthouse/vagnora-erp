@@ -1,6 +1,6 @@
 import { api, toast } from '../../../lib/api.js';
 import { esc, fmtDateTime, renderActionBtn } from '../../../lib/format.js';
-import { showConfirmModal, showFormModal, renderDataTable } from '../../../lib/engine/index.js';
+import { showConfirmModal, createModal, renderDataTable } from '../../../lib/engine/index.js';
 
 const PERM_CATEGORY_LABELS = {
   produccion: 'Producción',
@@ -95,60 +95,101 @@ export async function renderGruposSection(container) {
   }
 
   function draw() {
-    const permByKey = new Map(permisos.map(p => [p.key, splitPermission(p)]));
-
     const openGrupoModal = (grupo = null) => {
       const gSelPerms = new Set(grupo?.permisos || []);
 
-      showFormModal({
+      createModal({
         title: grupo ? `Editar Grupo — ${grupo.nombre}` : 'Nuevo Grupo de Permisos',
-        submitText: grupo ? 'Guardar Grupo' : 'Crear Grupo',
         size: 'lg',
-        initialState: {
-          nombre: grupo?.nombre || '',
-          descripcion: grupo?.descripcion || '',
-          es_admin: Boolean(grupo?.es_admin),
-          descuento_max_pos_pct: grupo?.descuento_max_pos_pct ?? '',
-          permisos: gSelPerms.has('*') ? permisos.map(p => p.key) : [...gSelPerms],
-        },
-        fields: [
-          { name: 'nombre', label: 'Nombre del Grupo', type: 'text', required: true, placeholder: 'Ej: Ventas' },
-          { name: 'descripcion', label: 'Descripción', type: 'text', placeholder: 'Acceso a ventas y cobros' },
-          { name: 'es_admin', label: 'Administrador total (acceso completo)', type: 'checkbox' },
-          { name: 'descuento_max_pos_pct', label: 'Descuento máximo en POS % (vacío = sin tope propio; usa el de la empresa)', type: 'number', min: 0, max: 100 },
-          {
-            name: 'permisos',
-            label: 'Permisos asignados',
-            type: 'multiselect',
-            items: permisos.map(p => {
-              const meta = permByKey.get(p.key);
-              return { value: p.key, label: `${meta?.category || 'General'} · ${meta?.action || p.key}` };
-            }),
-          },
-        ],
-        onSubmit: async (data) => {
-          const es_admin = Boolean(data.es_admin);
-          const payload = {
-            nombre: data.nombre,
-            descripcion: data.descripcion,
-            es_admin,
-            permisos: es_admin ? ['*'] : (Array.isArray(data.permisos) ? data.permisos : []),
-            descuento_max_pos_pct: data.descuento_max_pos_pct === '' || data.descuento_max_pos_pct === null || data.descuento_max_pos_pct === undefined ? null : Number(data.descuento_max_pos_pct),
+        bodyHtml: `
+          <div class="form-grid">
+            <label><span>Nombre del Grupo *</span><input type="text" id="grupo-nombre" value="${esc(grupo?.nombre || '')}" placeholder="Ej: Ventas" /></label>
+            <label><span>Descripción</span><input type="text" id="grupo-descripcion" value="${esc(grupo?.descripcion || '')}" placeholder="Acceso a ventas y cobros" /></label>
+            <label class="checkbox-inline"><input type="checkbox" id="grupo-es-admin" ${grupo?.es_admin ? 'checked' : ''} /> Administrador total (acceso completo)</label>
+            <label><span>Descuento máximo en POS % (vacío = sin tope propio; usa el de la empresa)</span><input type="number" id="grupo-descuento" min="0" max="100" value="${esc(grupo?.descuento_max_pos_pct ?? '')}" /></label>
+            <label class="full"><span>Permisos asignados</span></label>
+            <div id="grupo-perms-host" class="full"></div>
+          </div>
+        `,
+        footerHtml: `<button type="button" class="btn-secondary" data-close-modal>Cancelar</button><button type="button" class="btn btn-primary" id="grupo-guardar">${grupo ? 'Guardar Grupo' : 'Crear Grupo'}</button>`,
+        onMount: (panel, cleanup) => {
+          const host = panel.querySelector('#grupo-perms-host');
+          const st = {
+            permisos: gSelPerms.has('*') ? permisos.map(p => p.key) : [...gSelPerms],
+            get es_admin() { return Boolean(panel.querySelector('#grupo-es-admin')?.checked); },
           };
-          try {
-            if (grupo) {
-              await api(`/api/grupos/${grupo.id}`, { method: 'PUT', body: JSON.stringify(payload) });
-              toast('Grupo actualizado');
-            } else {
-              await api('/api/grupos', { method: 'POST', body: JSON.stringify(payload) });
-              toast('Grupo creado');
+              const sel = new Set(Array.isArray(st.permisos) ? st.permisos : []);
+              const gruposPerms = groupPermissions(permisos);
+              const dibujar = () => {
+                const busqueda = (host.querySelector('.perm-buscar')?.value || '').toLowerCase();
+                host.innerHTML = `
+                  <label><span>Buscar permiso</span><input type="search" class="perm-buscar input" placeholder="Escribí un módulo o una acción…" value="${esc(busqueda)}" /></label>
+                  <p class="muted text-sm">${sel.size} de ${permisos.length} permisos seleccionados${st.es_admin ? ' · Administrador total: se asignan todos' : ''}</p>
+                  ${gruposPerms.map((g) => {
+                    const visibles = g.items.filter((i) => !busqueda || `${g.category} ${i.action} ${i.key}`.toLowerCase().includes(busqueda));
+                    if (!visibles.length) return '';
+                    const cant = g.items.filter((i) => sel.has(i.key)).length;
+                    return `
+                      <div class="perm-grupo">
+                        <div class="perm-grupo-head">
+                          <strong>${esc(g.category)}</strong>
+                          <span class="muted text-sm">${cant}/${g.items.length}</span>
+                          <label class="checkbox-inline"><input type="checkbox" data-perm-cat="${esc(g.catKey)}" ${cant === g.items.length ? 'checked' : ''} /> Todo</label>
+                        </div>
+                        <div class="form-grid">
+                          ${visibles.map((i) => `<label class="checkbox-inline"><input type="checkbox" data-perm="${esc(i.key)}" ${sel.has(i.key) ? 'checked' : ''} /> ${esc(i.action)}</label>`).join('')}
+                        </div>
+                      </div>`;
+                  }).join('') || '<p class="muted text-sm">Sin permisos para esa búsqueda.</p>'}
+                `;
+                const inpBuscar = host.querySelector('.perm-buscar');
+                inpBuscar?.addEventListener('input', () => dibujar());
+                host.querySelectorAll('[data-perm]').forEach((chk) => {
+                  chk.addEventListener('change', () => {
+                    if (chk.checked) sel.add(chk.dataset.perm); else sel.delete(chk.dataset.perm);
+                    st.permisos = [...sel];
+                    dibujar();
+                  });
+                });
+                host.querySelectorAll('[data-perm-cat]').forEach((chk) => {
+                  chk.addEventListener('change', () => {
+                    const grupoCat = gruposPerms.find((g) => g.catKey === chk.dataset.permCat);
+                    for (const i of grupoCat?.items || []) {
+                      if (chk.checked) sel.add(i.key); else sel.delete(i.key);
+                    }
+                    st.permisos = [...sel];
+                    dibujar();
+                  });
+                });
+                if (document.activeElement === inpBuscar) inpBuscar.focus();
+              };
+              dibujar();
+          panel.querySelector('#grupo-guardar')?.addEventListener('click', async () => {
+            const nombre = String(panel.querySelector('#grupo-nombre')?.value || '').trim();
+            if (!nombre) { toast('El nombre del grupo es obligatorio.', true); return; }
+            const descuentoRaw = panel.querySelector('#grupo-descuento')?.value ?? '';
+            const es_admin = Boolean(panel.querySelector('#grupo-es-admin')?.checked);
+            const payload = {
+              nombre,
+              descripcion: String(panel.querySelector('#grupo-descripcion')?.value || '').trim(),
+              es_admin,
+              permisos: es_admin ? ['*'] : [...sel],
+              descuento_max_pos_pct: descuentoRaw === '' || descuentoRaw === null || descuentoRaw === undefined ? null : Number(descuentoRaw),
+            };
+            try {
+              if (grupo) {
+                await api(`/api/grupos/${grupo.id}`, { method: 'PUT', body: JSON.stringify(payload) });
+                toast('Grupo actualizado');
+              } else {
+                await api('/api/grupos', { method: 'POST', body: JSON.stringify(payload) });
+                toast('Grupo creado');
+              }
+              cleanup();
+              await loadAndDraw();
+            } catch (err) {
+              toast(err.message, true);
             }
-            await loadAndDraw();
-            return true;
-          } catch (err) {
-            toast(err.message, true);
-            throw err;
-          }
+          });
         },
       });
     };

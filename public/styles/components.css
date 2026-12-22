@@ -975,6 +975,10 @@ input[type="number"] {
 .dtp-hora-row input, .dtp-hora-row select { width: 100%; }
 .dtp-pie { display: flex; justify-content: space-between; gap: 8px; }
 
+/* Permisos por grupo en el modal de grupos: secciones por módulo */
+.perm-grupo { border-top: 1px solid var(--border); padding: 10px 0 4px 0; margin-top: 6px; }
+.perm-grupo-head { display: flex; align-items: center; gap: 10px; margin-bottom: 6px; }
+
 /* Verificación en dos pasos: QR con marco claro y lista de dispositivos */
 .totp-qr-wrap { display: inline-block; background: #fff; border-radius: 10px; padding: 10px; line-height: 0; }
 .totp-device-row { border-top: 1px solid var(--border); padding-top: 8px; }
