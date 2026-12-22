@@ -2632,11 +2632,11 @@ export class ConversacionesService {
         .filter((x) => !['Completada', 'Cancelada'].includes(String(x.estado || '')));
       return [
         '**Resumen de hoy**',
-        `- Ventas: **${ventasHoy.length}** por ${fmtM(ventasHoy.reduce((a, v) => a + Number(v.total || 0), 0))}`,
-        `- Compras: **${comprasHoy.length}** por ${fmtM(comprasHoy.reduce((a, c) => a + Number(c.total || 0), 0))}`,
-        `- Cajas abiertas: **${cajas.length}** (vendido ${fmtM(cajas.reduce((a, c) => a + Number(c.total_ventas || 0), 0))})`,
-        `- Casos abiertos: **${casosAbiertos.length}**`,
-        `- Tus tareas pendientes: **${misTareas.length}**`,
+        `Ventas: **${ventasHoy.length}** por ${fmtM(ventasHoy.reduce((a, v) => a + Number(v.total || 0), 0))}`,
+        `Compras: **${comprasHoy.length}** por ${fmtM(comprasHoy.reduce((a, c) => a + Number(c.total || 0), 0))}`,
+        `Cajas abiertas: **${cajas.length}** (vendido ${fmtM(cajas.reduce((a, c) => a + Number(c.total_ventas || 0), 0))})`,
+        `Casos abiertos: **${casosAbiertos.length}**`,
+        `Tus tareas pendientes: **${misTareas.length}**`,
       ].join('\n');
     }
 
@@ -2649,7 +2649,7 @@ export class ConversacionesService {
         .sort((a, b) => String(a.fecha_vencimiento).localeCompare(String(b.fecha_vencimiento)))
         .slice(0, 10);
       if (!filas.length) return 'No tenés ventas por cobrar con vencimiento próximo.';
-      const lineas = filas.map((v) => `- Vence ${String(v.fecha_vencimiento).slice(0, 10)}: **${fmtM(v.total)}** (${v.estado})`);
+      const lineas = filas.map((v) => `Vence ${String(v.fecha_vencimiento).slice(0, 10)}: **${fmtM(v.total)}** (${v.estado})`);
       return ['Próximos vencimientos por cobrar:', ...lineas].join('\n');
     }
 
@@ -2665,7 +2665,7 @@ export class ConversacionesService {
         .filter((x) => x.disp <= Number(x.p.stock_minimo || 0))
         .slice(0, 10);
       if (!bajos.length) return 'Ningún producto está en o bajo su stock mínimo.';
-      const lineas = bajos.map((x) => `- **${x.p.nombre}**: ${fmtN(x.disp)} disponibles (mínimo ${fmtN(x.p.stock_minimo)})`);
+      const lineas = bajos.map((x) => `**${x.p.nombre}**: ${fmtN(x.disp)} disponibles (mínimo ${fmtN(x.p.stock_minimo)})`);
       return ['Productos en o bajo mínimo:', ...lineas].join('\n');
     }
 
@@ -2681,7 +2681,7 @@ export class ConversacionesService {
           .filter((c) => deMiEmpresa(c) && norm(`${c.nombre || ''} ${c.razon_social || ''} ${c.cuit || ''} ${c.email || ''} ${c.telefono || ''}`).includes(q)).slice(0, 5);
       }
       if (!filas.length) return `No encontré contactos que coincidan con «${termino}».`;
-      const lineas = filas.map((c) => `- **${c.nombre}**${c.cuit ? ` · CUIT ${c.cuit}` : ''}${c.telefono ? ` · ${c.telefono}` : ''}${c.email ? ` · ${c.email}` : ''} · ID ${c.id}`);
+      const lineas = filas.map((c) => `**${c.nombre}**${c.cuit ? ` · CUIT ${c.cuit}` : ''}${c.telefono ? ` · ${c.telefono}` : ''}${c.email ? ` · ${c.email}` : ''} · ID ${c.id}`);
       return [`Contactos para «${termino}»:`, ...lineas].join('\n');
     }
 
@@ -2816,15 +2816,15 @@ export class ConversacionesService {
         .filter((o) => !['Completada', 'Entregada', 'Cancelada', 'Anulada'].includes(String(o.estado || '')))
         .sort((a, b) => String(a.fecha_objetivo || '9999').localeCompare(String(b.fecha_objetivo || '9999')));
       if (!activasTxt.length) return 'No hay órdenes de producción activas.';
-      const lineasCronTxt = activasTxt.slice(0, 12).map((o) => `- **${o.codigo || `#${o.id}`}** ${plantillasCronTxt.get(Number(o.plantilla_id)) || 'Producto'} (${o.estado || 'sin estado'})${o.cantidad ? ` · ${o.cantidad} uds` : ''}${o.fecha_objetivo ? ` · objetivo ${String(o.fecha_objetivo).slice(0, 10)}` : ''}`);
-      if (activasTxt.length > 12) lineasCronTxt.push(`- …y ${activasTxt.length - 12} más. Escribí **grafico cronograma** para verlas todas en imagen.`);
+      const lineasCronTxt = activasTxt.slice(0, 12).map((o) => `**${o.codigo || `#${o.id}`}** ${plantillasCronTxt.get(Number(o.plantilla_id)) || 'Producto'} (${o.estado || 'sin estado'})${o.cantidad ? ` · ${o.cantidad} uds` : ''}${o.fecha_objetivo ? ` · objetivo ${String(o.fecha_objetivo).slice(0, 10)}` : ''}`);
+      if (activasTxt.length > 12) lineasCronTxt.push(`…y ${activasTxt.length - 12} más. Escribí **grafico cronograma** para verlas todas en imagen.`);
       return [`Cronograma de producción: **${activasTxt.length}** órdenes activas.`, ...lineasCronTxt].join('\n');
     }
 
     if (t === 'costos' || t === 'margen') {
       const { columnas: colsCostosTxt } = await comparativoCostosBot();
       if (!colsCostosTxt.length) return 'No hay productos con precio para armar el comparativo de costos.';
-      const lineasCostosTxt = colsCostosTxt.map((c) => `- **${c.nombre}**: precio ${fmtM(c.precio)} · costo ${fmtM(c.costo_civa)} · margen **${fmtM(c.margen)} (${Number(c.margen_pct).toLocaleString('es-AR', { maximumFractionDigits: 1 })}%)**`);
+      const lineasCostosTxt = colsCostosTxt.map((c) => `**${c.nombre}**: precio ${fmtM(c.precio)} · costo ${fmtM(c.costo_civa)} · margen **${fmtM(c.margen)} (${Number(c.margen_pct).toLocaleString('es-AR', { maximumFractionDigits: 1 })}%)**`);
       return ['Comparativo de costos por modelo (promedios, Web · 6 cuotas):', ...lineasCostosTxt, 'Escribí **grafico costos** para verlo como imagen.'].join('\n');
     }
 
@@ -2836,7 +2836,7 @@ export class ConversacionesService {
       const eventos = (mod.defaultProyectoEventoService.getCalendarioUnificado({ desde, hasta: isoDia(hastaDate) }) || [])
         .sort((a, b) => String(a.fecha).localeCompare(String(b.fecha))).slice(0, 15);
       if (!eventos.length) return 'No tenés nada en el calendario en los próximos 14 días.';
-      const lineas = eventos.map((e) => `- ${String(e.fecha || '').slice(0, 10)}: **${e.titulo}**${e.proyecto_nombre ? ` (${e.proyecto_nombre})` : ''}${e.responsable_nombre ? ` · ${e.responsable_nombre}` : ''}`);
+      const lineas = eventos.map((e) => `${String(e.fecha || '').slice(0, 10)}: **${e.titulo}**${e.proyecto_nombre ? ` (${e.proyecto_nombre})` : ''}${e.responsable_nombre ? ` · ${e.responsable_nombre}` : ''}`);
       return [t === 'calendario' ? 'Tu calendario de los próximos 14 días:' : 'Tu agenda de los próximos 14 días:', ...lineas].join('\n');
     }
 
@@ -2857,7 +2857,7 @@ export class ConversacionesService {
           .filter((o) => deMiEmpresa(o) && norm(nombreCombo(o)).includes(q)).slice(0, 5);
       }
       if (!filas.length) return `No encontré órdenes que coincidan con «${termino}».`;
-      const lineas = filas.map((o) => `- **${o.codigo || `#${o.id}`}** ${plantillas.get(Number(o.plantilla_id)) || ''} (${o.estado || 'sin estado'})${o.fecha_objetivo ? ` · objetivo ${String(o.fecha_objetivo).slice(0, 10)}` : ''} · ID ${o.id}`);
+      const lineas = filas.map((o) => `**${o.codigo || `#${o.id}`}** ${plantillas.get(Number(o.plantilla_id)) || ''} (${o.estado || 'sin estado'})${o.fecha_objetivo ? ` · objetivo ${String(o.fecha_objetivo).slice(0, 10)}` : ''} · ID ${o.id}`);
       return [`Órdenes para «${termino}»:`, ...lineas].join('\n');
     }
 
@@ -2874,7 +2874,7 @@ export class ConversacionesService {
             .filter((c) => deMiEmpresa(c) && norm(`${c.numero || ''} ${nombres.get(Number(c.contacto_id)) || ''}`).includes(q)).slice(0, 5);
         }
         if (!filas.length) return `No encontré compras que coincidan con «${termino}».`;
-        const lineas = filas.map((c) => `- **${c.numero || `#${c.id}`}** ${nombres.get(Number(c.contacto_id)) || ''} (${c.estado || 'sin estado'}) · ${fmtM(c.total)} · ${String(c.fecha || '').slice(0, 10)} · ID ${c.id}`);
+        const lineas = filas.map((c) => `**${c.numero || `#${c.id}`}** ${nombres.get(Number(c.contacto_id)) || ''} (${c.estado || 'sin estado'}) · ${fmtM(c.total)} · ${String(c.fecha || '').slice(0, 10)} · ID ${c.id}`);
         return [`Compras para «${termino}»:`, ...lineas].join('\n');
       }
     }
@@ -2897,7 +2897,7 @@ export class ConversacionesService {
         .filter((c) => !['Resuelto', 'Cerrado', 'Cancelado'].includes(String(c.estado || '')))
         .slice(0, 5);
       if (!filas.length) return 'No hay casos abiertos ahora.';
-      const lineas = filas.map((c) => `- **${c.numero}** ${c.titulo} (${c.estado}, prioridad ${c.prioridad || 'media'})`);
+      const lineas = filas.map((c) => `**${c.numero}** ${c.titulo} (${c.estado}, prioridad ${c.prioridad || 'media'})`);
       return [`Hay casos abiertos. Primeros ${filas.length}:`, ...lineas].join('\n');
     }
 
@@ -2916,7 +2916,7 @@ export class ConversacionesService {
       const lineas = productos.map((p) => {
         const filas = quantRepo.query().where('producto_id', p.id).all();
         const disp = filas.reduce((acc, x) => acc + Number(x.cantidad || 0) - Number(x.cantidad_reservada || 0), 0);
-        return `- **${p.nombre}**${p.sku ? ` (${p.sku})` : ''}: ${fmtN(disp)} disponibles`;
+        return `**${p.nombre}**${p.sku ? ` (${p.sku})` : ''}: ${fmtN(disp)} disponibles`;
       });
       return [`Stock para «${termino}»:`, ...lineas].join('\n');
     }
@@ -2932,7 +2932,7 @@ export class ConversacionesService {
       if (!abiertas.length) return 'No hay sesiones de caja abiertas ahora.';
       const lineas = abiertas.map((s) => {
         const quien = s.usuario_id ? this._nombreUsuario(this.usuarioRepo.findById(Number(s.usuario_id))) : 'Sin usuario';
-        return `- ${quien}: vendido **${fmtM(s.total_ventas)}** desde ${String(s.fecha_apertura || '').slice(0, 16).replace('T', ' ')}`;
+        return `${quien}: vendido **${fmtM(s.total_ventas)}** desde ${String(s.fecha_apertura || '').slice(0, 16).replace('T', ' ')}`;
       });
       return ['Sesiones de caja abiertas:', ...lineas].join('\n');
     }
@@ -2950,7 +2950,7 @@ export class ConversacionesService {
             .filter((v) => deMiEmpresa(v) && norm(`${v.numero || ''} ${nombres.get(Number(v.contacto_id)) || ''}`).includes(q)).slice(0, 5);
         }
         if (!filas.length) return `No encontré ventas que coincidan con «${terminoVenta}».`;
-        const lineas = filas.map((v) => `- **${v.numero || `#${v.id}`}** ${nombres.get(Number(v.contacto_id)) || ''} (${v.estado || 'sin estado'}) · ${fmtM(v.total)} · ${String(v.fecha || '').slice(0, 10)} · ID ${v.id}`);
+        const lineas = filas.map((v) => `**${v.numero || `#${v.id}`}** ${nombres.get(Number(v.contacto_id)) || ''} (${v.estado || 'sin estado'}) · ${fmtM(v.total)} · ${String(v.fecha || '').slice(0, 10)} · ID ${v.id}`);
         return [`Ventas para «${terminoVenta}»:`, ...lineas].join('\n');
       }
       const hoy = new Date().toISOString().slice(0, 10);
@@ -2974,7 +2974,7 @@ export class ConversacionesService {
         .sort((a, b) => String(a.fecha_vencimiento || '9999').localeCompare(String(b.fecha_vencimiento || '9999')))
         .slice(0, 10);
       if (!filas.length) return 'No tenés tareas pendientes asignadas.';
-      const lineas = filas.map((x) => `- ${x.titulo}${x.fecha_vencimiento ? ` (vence ${String(x.fecha_vencimiento).slice(0, 10)})` : ''}`);
+      const lineas = filas.map((x) => `${x.titulo}${x.fecha_vencimiento ? ` (vence ${String(x.fecha_vencimiento).slice(0, 10)})` : ''}`);
       return [`Tenés **${filas.length}** tareas pendientes:`, ...lineas].join('\n');
     }
 
@@ -2983,7 +2983,7 @@ export class ConversacionesService {
       const enLinea = this.usuarioRepo.query().select('id', 'nombre', 'username', 'estado_presencia', 'ultima_conexion_en').all()
         .filter((u) => Number(u.activo) !== 0 && u.ultima_conexion_en && (ahora - new Date(u.ultima_conexion_en).getTime() < 45000));
       if (!enLinea.length) return 'No hay nadie conectado ahora además de vos.';
-      const lineas = enLinea.map((u) => `- ${this._nombreUsuario(u)} (${u.estado_presencia || 'disponible'})`);
+      const lineas = enLinea.map((u) => `${this._nombreUsuario(u)} (${u.estado_presencia || 'disponible'})`);
       return ['Están en línea ahora:', ...lineas].join('\n');
     }
 
