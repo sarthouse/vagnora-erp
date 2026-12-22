@@ -46,6 +46,7 @@ import {
 import { snapshotOrdenDesdeDetalle } from '../print/produccionDeclarativo.js';
 import {
   getIngresadoPorOrdenMap,
+  getRemanenteIngresoOrden,
   ingresarRemanenteAlCompletarOrden,
   ingresarParcialOrden,
 } from './produccionCierreHelper.js';
@@ -410,15 +411,29 @@ export class ProduccionService {
       const dur = (new Date(e.fecha_fin_real).getTime() - new Date(e.fecha_inicio_real).getTime()) / 86400000;
       if (!(dur >= 0)) continue;
       const clave = Number(e.taller_id);
-      if (!porTaller.has(clave)) porTaller.set(clave, { taller_id: clave, suma: 0, muestras: 0 });
+      if (!porTaller.has(clave)) porTaller.set(clave, { taller_id: clave, suma: 0, muestras: 0, porEtapa: new Map() });
       const acc = porTaller.get(clave);
       acc.suma += dur;
       acc.muestras += 1;
+      const nombreEtapa = String(e.nombre || 'Sin nombre').trim() || 'Sin nombre';
+      if (!acc.porEtapa.has(nombreEtapa)) acc.porEtapa.set(nombreEtapa, { suma: 0, muestras: 0 });
+      const accEtapa = acc.porEtapa.get(nombreEtapa);
+      accEtapa.suma += dur;
+      accEtapa.muestras += 1;
     }
     const contactos = new Map(new BaseRepository({ model: MODELS.contactos }).query().select('id', 'nombre').all().map((c) => [Number(c.id), c.nombre || '']));
     return [...porTaller.values()]
       .filter((x) => x.muestras >= 3)
-      .map((x) => ({ taller_id: x.taller_id, nombre: contactos.get(x.taller_id) || 'Taller', promedio_dias: Number((x.suma / x.muestras).toFixed(1)), muestras: x.muestras }))
+      .map((x) => ({
+        taller_id: x.taller_id,
+        nombre: contactos.get(x.taller_id) || 'Taller',
+        promedio_dias: Number((x.suma / x.muestras).toFixed(1)),
+        muestras: x.muestras,
+        etapas: [...x.porEtapa.entries()]
+          .filter(([, v]) => v.muestras >= 3)
+          .map(([etapa, v]) => ({ etapa, promedio_dias: Number((v.suma / v.muestras).toFixed(1)), muestras: v.muestras }))
+          .sort((a, b) => b.promedio_dias - a.promedio_dias),
+      }))
       .sort((a, b) => b.promedio_dias - a.promedio_dias);
   }
 
@@ -845,6 +860,9 @@ export class ProduccionService {
         nextProducida = Math.max(0, objetivoEtapa - nextMerma);
       }
     }
+    const nextAceptada = b.cantidad_aceptada !== undefined
+      ? Math.max(0, Number(b.cantidad_aceptada) || 0)
+      : (newEstado === ESTADOS_ETAPA.COMPLETADA ? nextProducida : (Number(etapa.cantidad_aceptada) || 0));
     const tarifaEtapa = Number(etapa.tarifa_unidad || 0);
     const nextCostoReal = b.costo_real !== undefined
       ? Math.max(0, Number(b.costo_real) || 0)
@@ -901,6 +919,7 @@ export class ProduccionService {
       fecha_fin_real: fechaFinReal,
       costo_real: nextCostoReal,
       cantidad_producida: nextProducida,
+      cantidad_aceptada: nextAceptada,
       cantidad_presentada: nextPresentada,
       cantidad_rechazada: nextRechazada,
       cantidad_merma: nextMerma,
@@ -1113,6 +1132,36 @@ export class ProduccionService {
     if (!etapa) return false;
     if (!etapa.taller_id) throw new Error('La etapa no tiene un taller asignado.');
     if (etapa.estado !== ESTADOS_ETAPA.TERMINADA) throw new Error('Solo se puede recepcionar una etapa avisada como Terminada por el taller.');
+    if (b.parcial === true) {
+      // Recepción parcial: las cantidades son el delta de esta entrega y se
+      // suman a lo ya recepcionado. La etapa sigue Terminada (el taller
+      // puede seguir presentando) y todavia no consume insumos ni genera
+      // la compra de mano de obra: eso ocurre en la recepcion final.
+      const dAceptada = Math.max(0, Number(b.cantidad_producida || 0));
+      const dRechazada = Math.max(0, Number(b.cantidad_rechazada || 0));
+      const dMerma = Math.max(0, Number(b.cantidad_merma || 0));
+      const nuevaAceptada = Number(etapa.cantidad_aceptada || 0) + dAceptada;
+      const nuevaRechazada = Number(etapa.cantidad_rechazada || 0) + dRechazada;
+      const nuevaMerma = Number(etapa.cantidad_merma || 0) + dMerma;
+      const objetivoEtapa = Number(etapa.cantidad_objetivo) || Number(ordenLineaRepo.query().where('orden_id', etapa.orden_id).sum('cantidad') || 0);
+      if (objetivoEtapa > 0 && nuevaAceptada > objetivoEtapa + 0.0001) {
+        throw new Error(`La cantidad aceptada acumulada (${nuevaAceptada}) supera el objetivo de la etapa (${objetivoEtapa}).`);
+      }
+      const sumaAcumulada = nuevaAceptada + nuevaRechazada + nuevaMerma;
+      const presentadaPrevia = Number(etapa.cantidad_presentada || 0);
+      if (presentadaPrevia > 0 && sumaAcumulada > presentadaPrevia + 0.0001) {
+        throw new Error(`La cantidad recepcionada acumulada (${sumaAcumulada}) supera lo presentado por el taller (${presentadaPrevia}).`);
+      }
+      return this.updateOrdenEtapa(etapaId, {
+        estado: ESTADOS_ETAPA.TERMINADA,
+        cantidad_presentada: Math.max(presentadaPrevia, sumaAcumulada),
+        cantidad_producida: nuevaAceptada,
+        cantidad_aceptada: nuevaAceptada,
+        cantidad_rechazada: nuevaRechazada,
+        cantidad_merma: nuevaMerma,
+        ...(b.notas !== undefined ? { notas: b.notas } : {}),
+      }, user);
+    }
     const recepcionada = this.updateOrdenEtapa(etapaId, {
       estado: ESTADOS_ETAPA.COMPLETADA,
       cantidad_rechazada: b.cantidad_rechazada !== undefined ? Math.max(0, Number(b.cantidad_rechazada) || 0) : undefined,
@@ -1222,6 +1271,16 @@ export class ProduccionService {
       || null);
   const lote = (b.lote || orden.codigo || '').trim();
   const reqMap = new Map((Array.isArray(b.lineas) ? b.lineas : []).map(l => [Number(l.producto_id), Number(l.cantidad) || 0]));
+  // Tope: nadie puede ingresar mas que el remanente neto (planificado -
+  // mermas - ya ingresado), aunque la UI ya limita el campo.
+  const remanenteMap = new Map(getRemanenteIngresoOrden(orden.id, { ordenLineas: lineas }).map(it => [Number(it.producto_id), Number(it.cantidad || 0)]));
+  for (const [productoId, cant] of reqMap) {
+    if (cant <= 0) continue;
+    const remanente = remanenteMap.get(productoId) || 0;
+    if (cant > remanente + 0.0001) {
+      throw new Error(`La cantidad a ingresar supera el pendiente de ${remanente} para ese producto en esta orden.`);
+    }
+  }
 
   return ordenRepo.transaction(() => {
     const res = ingresarParcialOrden({ orden, lineas, reqMap, fecha, destUbi, lote, nota: b.nota, user });

@@ -580,6 +580,7 @@ export async function renderOrdenDetalleView({ id }) {
                 <label><span>Cantidad rechazada</span><input type="number" name="cantidad_rechazada" min="0" step="1" value="${esc(etapaRow.cantidad_rechazada || 0)}" /></label>
                 <label><span>Merma</span><input type="number" name="cantidad_merma" min="0" step="1" value="${esc(etapaRow.cantidad_merma || 0)}" /></label>
                 <label class="full"><span>Observaciones</span><textarea name="notas" rows="2">${esc(etapaRow.notas || '')}</textarea></label>
+                <label class="full"><input type="checkbox" name="parcial" /> Recepción parcial: la etapa sigue abierta y las cantidades de esta entrega se suman a lo ya recepcionado</label>
               </form>
             `,
             footerHtml: `
@@ -594,16 +595,18 @@ export async function renderOrdenDetalleView({ id }) {
                 ev.preventDefault();
                 const fd = new FormData(ev.target);
                 try {
+                  const esParcial = fd.get('parcial') === 'on';
                   await api(`/api/orden-etapas/${eid}/recepcionar`, {
                     method: 'POST',
                     body: JSON.stringify({
+                      parcial: esParcial,
                       cantidad_producida: Number(fd.get('cantidad_producida') || 0),
                       cantidad_rechazada: Number(fd.get('cantidad_rechazada') || 0),
                       cantidad_merma: Number(fd.get('cantidad_merma') || 0),
                       notas: String(fd.get('notas') || ''),
                     }),
                   });
-                  toast('Etapa recepcionada y completada');
+                  toast(esParcial ? 'Recepción parcial registrada' : 'Etapa recepcionada y completada');
                   cleanup();
                   await renderOrdenDetalleView({ id });
                 } catch (err) {

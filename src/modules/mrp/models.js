@@ -269,6 +269,7 @@ export const MRP_MODELS = {
       tarifa_unidad: { type: 'REAL', notNull: true, default: 0 },
       cantidad_objetivo: { type: 'REAL', notNull: true, default: 0 },
       cantidad_producida: { type: 'REAL', notNull: true, default: 0 },
+      cantidad_aceptada: { type: 'REAL', notNull: true, default: 0 },
       cantidad_presentada: { type: 'REAL', notNull: true, default: 0 },
       cantidad_rechazada: { type: 'REAL', notNull: true, default: 0 },
       cantidad_merma: { type: 'REAL', notNull: true, default: 0 },
