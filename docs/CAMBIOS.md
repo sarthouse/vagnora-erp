@@ -3,6 +3,12 @@
 > Resumen público por versión. El detalle ítem por ítem (con commits) vive en [COMPLETADOS.md](COMPLETADOS.md) y en el historial git de cada tag.
 > Las versiones se reconstruyeron desde los tags `v0.1.0` a `v0.7.1` y el changelog de tandas; la sección v0.8.0 reúne todo lo hecho después de v0.7.1.
 
+## v0.8.6 — 2026-12-22
+
+### Seguridad
+
+- **Recordar usuario y dispositivo confiable**: el login puede recordar el usuario en ese navegador, y el paso 2FA ofrece «Confiar este dispositivo por 30 días» para no repetir el código en el mismo equipo. Los dispositivos confiables se listan en Mi cuenta → Seguridad con su último uso y se pueden revocar; se revocan solos al cambiar la contraseña, resetear el 2FA o desactivar la cuenta. Todo queda en la auditoría de accesos.
+
 ## v0.8.5 — 2026-12-22
 
 ### Seguridad y usuarios
