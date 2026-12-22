@@ -1,6 +1,6 @@
 import { api, toast } from '../../../lib/api.js';
 import { esc, fmtDateTime } from '../../../lib/format.js';
-import { mountViewSchema, showConfirmModal } from '../../../lib/engine/index.js';
+import { mountViewSchema, showConfirmModal, renderDataTable } from '../../../lib/engine/index.js';
 import { navigate } from '../../../router.js';
 import { PASSWORD_MIN_LENGTH } from '../../../lib/ssotConstants.js';
 
@@ -91,6 +91,29 @@ export async function renderUsuarioDetalleView({ usuarioId = null } = {}) {
       if (res?.sent_via === 'smtp') toast(`Enviamos el enlace de recuperación a ${usr.email || 'su correo'}`);
       else toast('No se pudo enviar el recupero: el correo del servidor no está configurado o falló. Cargá una contraseña nueva desde la ficha.', true);
     } catch (err) { toast(err.message, true); }
+  };
+
+  const eventoAccesoLabel = { login_ok: 'Ingreso', login_fallido: 'Ingreso fallido', logout: 'Salida', cambio_empresa: 'Cambio de empresa', login_totp_pendiente: 'Segundo paso pendiente', login_totp_ok: 'Código 2FA correcto', login_totp_fallido: 'Código 2FA inválido', login_totp_bloqueado: 'Segundo paso bloqueado', login_recuperacion_ok: 'Ingreso con código de recuperación', totp_alta_iniciada: 'Alta 2FA iniciada', totp_alta_fallida: 'Alta 2FA fallida', totp_activado: '2FA activado', totp_desactivado: '2FA desactivado', totp_desactivacion_fallida: 'Desactivación 2FA fallida', totp_codigos_regenerados: 'Códigos de recuperación regenerados', totp_codigos_regeneracion_fallida: 'Regeneración de códigos fallida', totp_reset_admin: '2FA reseteado por administrador' };
+  const renderAccesos = (host) => {
+    if (!host || !usr?.id) return;
+    host.innerHTML = '<span class="muted text-sm">Cargando accesos…</span>';
+    api(`/api/usuarios/${usr.id}/accesos?pageSize=50`)
+      .then((res) => {
+        const items = Array.isArray(res) ? res : (res?.items || []);
+        renderDataTable(host, {
+          rows: items,
+          emptyText: 'Todavía no hay accesos registrados.',
+          columns: [
+            { label: 'Evento', render: (a) => esc(eventoAccesoLabel[a.evento] || a.evento) },
+            { label: 'Fecha', render: (a) => esc(fmtDateTime(a.creado_en)) },
+            { label: 'IP', render: (a) => a.ip ? esc(a.ip) : '<span class="muted">—</span>' },
+            { label: 'Detalle', render: (a) => a.motivo_fallo ? `<span class="text-danger text-sm">${esc(a.motivo_fallo)}</span>` : '<span class="muted">—</span>' },
+          ],
+        });
+        const titulo = host.closest('.card')?.querySelector('h2');
+        if (titulo && usr.ultimo_acceso_en) titulo.innerHTML = `Accesos <span class="muted text-sm">· último ${esc(fmtDateTime(usr.ultimo_acceso_en))}</span>`;
+      })
+      .catch(() => { host.innerHTML = '<span class="muted text-sm">No se pudieron cargar los accesos.</span>'; });
   };
 
   mountViewSchema(root, {
@@ -189,33 +212,19 @@ export async function renderUsuarioDetalleView({ usuarioId = null } = {}) {
           { name: 'cuit', label: 'N° Documento / CUIT', type: 'text', placeholder: 'Ej: 30123456' },
           { name: 'direccion', label: 'Dirección', type: 'text', placeholder: 'Av. Siempre Viva 123' },
           { name: 'activo', label: 'Usuario activo', type: 'checkbox' },
-          ...(usr ? [{
-            name: 'ultimos_accesos',
-            label: `Últimos accesos${usr.ultimo_acceso_en ? ` · último ${fmtDateTime(usr.ultimo_acceso_en)}` : ''}`,
-            type: 'custom',
-            render: (host) => {
-              host.innerHTML = '<span class="muted text-sm">Cargando accesos…</span>';
-              api(`/api/usuarios/${usr.id}/accesos?pageSize=10`)
-                .then((res) => {
-                  const items = Array.isArray(res) ? res : (res?.items || []);
-                  if (!items.length) {
-                    host.innerHTML = '<span class="muted text-sm">Todavía no hay accesos registrados.</span>';
-                    return;
-                  }
-                  const eventoLabel = { login_ok: 'Ingreso', login_fallido: 'Ingreso fallido', logout: 'Salida', cambio_empresa: 'Cambio de empresa', login_totp_pendiente: 'Segundo paso pendiente', login_totp_ok: 'Código 2FA correcto', login_totp_fallido: 'Código 2FA inválido', login_totp_bloqueado: 'Segundo paso bloqueado', login_recuperacion_ok: 'Ingreso con código de recuperación', totp_alta_iniciada: 'Alta 2FA iniciada', totp_alta_fallida: 'Alta 2FA fallida', totp_activado: '2FA activado', totp_desactivado: '2FA desactivado', totp_desactivacion_fallida: 'Desactivación 2FA fallida', totp_codigos_regenerados: 'Códigos de recuperación regenerados', totp_codigos_regeneracion_fallida: 'Regeneración de códigos fallida', totp_reset_admin: '2FA reseteado por administrador' };
-                  host.innerHTML = `<div class="stack">${items.map((a) => `
-                    <div class="flex gap-sm flex-wrap">
-                      <span>${esc(eventoLabel[a.evento] || a.evento)}</span>
-                      <span class="muted text-sm">${esc(fmtDateTime(a.creado_en))}</span>
-                      ${a.ip ? `<span class="muted text-sm">${esc(a.ip)}</span>` : ''}
-                      ${a.motivo_fallo ? `<span class="text-danger text-sm">${esc(a.motivo_fallo)}</span>` : ''}
-                    </div>`).join('')}</div>`;
-                })
-                .catch(() => { host.innerHTML = '<span class="muted text-sm">No se pudieron cargar los accesos.</span>'; });
-            },
-          }] : []),
         ],
       }],
+      tabs: usr ? [{
+        id: 'accesos',
+        label: 'Accesos',
+        html: `
+          <div class="card">
+            <div class="card-header"><div><h2>Accesos</h2></div></div>
+            <div id="usr-accesos-host"></div>
+          </div>
+        `,
+        onMount: (panel) => renderAccesos(panel.querySelector('#usr-accesos-host')),
+      }] : [],
     },
   });
 }
