@@ -9,6 +9,17 @@ const loadFailed = (fallback) => (err) => {
 };
 
 
+
+const CATALOGO_SUBNAV = [
+  { id: 'categorias', label: 'Categorías', href: '/inventario/categorias' },
+  { id: 'variantes', label: 'Variantes', href: '/inventario/variantes' },
+  { id: 'unidades', label: 'Unidades', href: '/inventario/unidades' },
+  { id: 'ubicaciones', label: 'Ubicaciones', href: '/inventario/ubicaciones' },
+];
+const subnavCatalogo = (activo) => `<div class="actions mb-md">${CATALOGO_SUBNAV.map((c) => c.id === activo
+  ? `<span class="btn btn-primary btn-sm">${esc(c.label)}</span>`
+  : `<a class="btn btn-secondary btn-sm" href="${esc(c.href)}" data-link>${esc(c.label)}</a>`).join('')}</div>`;
+
 let catViewMode = persistedViewMode('ve_view_mode:categorias', [
   { id: 'lista' }, { id: 'arbol' },
 ], 'lista');
@@ -25,6 +36,7 @@ export async function renderCategoriasView() {
       { html: '<div id="cat-view-switch"></div>' },
     ],
     bodyHtml: `
+    ${subnavCatalogo('categorias')}
     <div class="card">
       <div class="card-header">
         <h2>Categorías</h2>
@@ -190,6 +202,7 @@ export async function renderVariantesView() {
       { label: 'Generar Talles 35–45', id: 'btn-seed-talles' },
     ],
     bodyHtml: `
+    ${subnavCatalogo('variantes')}
     <div class="card">
       <div class="card-header">
         <h2>Atributos y Valores</h2>
@@ -363,6 +376,7 @@ export async function renderUnidadesView() {
       { label: '+ Nueva Unidad', id: 'btn-add-unit-top', primary: true },
     ],
     bodyHtml: `
+    ${subnavCatalogo('unidades')}
     <div class="card">
       <div class="card-header">
         <h2>Categorías y Unidades</h2>
@@ -452,30 +466,48 @@ export async function renderUbicacionesView() {
   }
   const internasUbic = ubicaciones.filter(u => u.tipo === 'interna' && u.activa);
 
+  let ubicViewMode = persistedViewMode('ve_view_mode:ubicaciones', [
+    { id: 'lista' }, { id: 'arbol' },
+  ], 'lista');
+
   mountPageView(root, {
     title: 'Ubicaciones',
     subtitle: 'Ubicaciones internas, dedicadas y virtuales.',
+    actions: [
+      { html: '<div id="ubic-view-switch"></div>' },
+    ],
     bodyHtml: `
+    ${subnavCatalogo('ubicaciones')}
     <div class="card">
       <div class="card-header">
         <h2>Ubicaciones</h2>
       </div>
       <div class="card-body">
         <div id="ubic-sheet-host"></div>
-      </div>
-    </div>
-
-    <div class="card">
-      <div class="card-header">
-        <h2>Árbol de Ubicaciones</h2>
-        <span class="muted">Jerarquía por ubicación padre</span>
-      </div>
-      <div class="card-body">
         <div id="ubic-tree-host"></div>
       </div>
     </div>
   `,
   });
+
+  const aplicarModoUbic = () => {
+    const esArbol = ubicViewMode === 'arbol';
+    root.querySelector('#ubic-sheet-host')?.toggleAttribute('hidden', esArbol);
+    root.querySelector('#ubic-tree-host')?.toggleAttribute('hidden', !esArbol);
+  };
+  renderViewSwitcher(root.querySelector('#ubic-view-switch'), {
+    active: ubicViewMode,
+    modes: [
+      { id: 'lista', label: 'Lista Editable' },
+      { id: 'arbol', label: 'Árbol Jerárquico' },
+    ],
+    onChange: (mode) => {
+      ubicViewMode = mode;
+      savePersistedViewMode('ve_view_mode:ubicaciones', mode);
+      aplicarModoUbic();
+    },
+  });
+  aplicarModoUbic();
 
   renderSpreadsheetTable(root.querySelector('#ubic-sheet-host'), {
     rows: ubicaciones,
