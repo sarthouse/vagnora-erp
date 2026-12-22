@@ -1,6 +1,7 @@
 import { api, toast } from '../../../lib/api.js';
 import { TIPOS_PLAN_CUENTA, TIPOS_FLUJO_CAJA, FRECUENCIAS_FLUJO } from '../../../lib/ssotConstants.js';
-import { esc, fmtMoney, renderActionBtn } from '../../../lib/format.js';
+import { esc, fmtDate, fmtMoney, renderActionBtn } from '../../../lib/format.js';
+import { copiarTablaComoImagen } from '../../../lib/copyTableImage.js';
 import {
   mountPageView,
   renderMatrixTable,
@@ -25,13 +26,15 @@ export async function renderFlujoCajaView() {
     });
     if (filtroCuenta) qs.set('cuenta_id', filtroCuenta);
 
-    const [matriz, op, proyecciones, planCuentas, liberacionesMp] = await Promise.all([
+    const [matriz, op, proyecciones, planCuentas, liberacionesMp, cronograma] = await Promise.all([
       api(`/api/tesoreria/flujo-matriz?${qs.toString()}`),
       api('/api/tesoreria/flujo-operativo').catch(() => ({})),
       api('/api/tesoreria/proyecciones').catch(() => []),
       api('/api/tesoreria/plan-cuentas').catch(() => []),
       api('/api/mercadopago/flujo-liberaciones?dias=45').catch(() => ({ liberaciones: [] })),
+      api('/api/tesoreria/flujo-proyectado?dias=90').catch(() => ({ eventos: [] })),
     ]);
+    const eventosCronograma = cronograma?.eventos || [];
 
     const cuentasResultado = planCuentas.filter(pc => pc.activo !== 0 && pc.imputable !== 0 && (pc.tipo === TIPOS_PLAN_CUENTA.EGRESO || pc.tipo === TIPOS_PLAN_CUENTA.INGRESO));
     const rowIngTotal = matriz.rows.find(r => r.id === 'ingresos_total');
@@ -171,6 +174,31 @@ export async function renderFlujoCajaView() {
       </div>
     `;
 
+    const cronogramaTabHtml = `
+      <div class="card">
+        <div class="card-header">
+          <div>
+            <h2>Cronograma de caja</h2>
+            <span class="muted text-sm">Movimientos proyectados por fecha con saldo acumulado. El saldo en rojo marca el momento en que la caja entra en negativo.</span>
+          </div>
+          <button type="button" class="btn btn-secondary" id="fc-crono-copiar">Copiar como imagen</button>
+        </div>
+        <div class="card-body">
+          <div class="form-grid">
+            <label><span>Estado</span>
+              <select id="fc-crono-estado">
+                <option value="todos">Todos los estados</option>
+                <option value="Comprometido">Comprometidos</option>
+                <option value="Estimado">Estimados</option>
+                <option value="vencidos">Solo vencidos</option>
+              </select>
+            </label>
+          </div>
+        </div>
+        <div id="fc-crono-table"></div>
+      </div>
+    `;
+
     const recurrentesTabHtml = `
       <div class="card">
         <div class="card-header">
@@ -261,6 +289,71 @@ export async function renderFlujoCajaView() {
             panelEl.querySelector('#fc-proy-count')?.addEventListener('change', (e) => {
               proyPeriodos = Number(e.target.value) || 6;
               loadAndRender();
+            });
+          },
+        },
+        {
+          id: 'cronograma',
+          label: 'Cronograma de caja',
+          badge: eventosCronograma.length,
+          html: cronogramaTabHtml,
+          onMount: (panelEl) => {
+            const origenLabel = (o) => ({
+              venta: 'Venta por cobrar', compra: 'Compra por pagar', mercadopago: 'Liberación Mercado Pago',
+              cheque_tercero: 'Cheque de tercero', cheque_propio: 'Cheque propio',
+              prestamo_cuota: 'Cuota de préstamo', recurrente: 'Recurrente / estimado',
+            }[o] || o || '—');
+            const dibujarCronograma = () => {
+              const filtro = panelEl.querySelector('#fc-crono-estado')?.value || 'todos';
+              const filas = eventosCronograma.filter((ev) => {
+                if (filtro === 'vencidos') return ev.vencido;
+                if (filtro === 'todos') return true;
+                return String(ev.estado_flujo || '') === filtro;
+              });
+              renderDataTable(panelEl.querySelector('#fc-crono-table'), {
+                rows: filas,
+                emptyText: 'Sin movimientos proyectados para este filtro.',
+                exportFilename: 'cronograma-caja.csv',
+                columns: [
+                  { label: 'Fecha', render: (r) => `${esc(fmtDate(r.fecha))}${r.vencido ? ' <span class="badge badge-danger">Vencido</span>' : ''}` },
+                  { label: 'Contacto', render: (r) => esc(r.contraparte || '—') },
+                  { label: 'Concepto', render: (r) => esc(r.concepto || '—') },
+                  { label: 'Detalle', render: (r) => `<span class="badge badge-muted">${esc(origenLabel(r.origen))}</span> <span class="muted text-sm">${esc(r.estado_flujo || '')}</span>` },
+                  { label: 'Ingreso', align: 'right', render: (r) => Number(r.monto || 0) > 0 ? fmtMoney(r.monto) : '<span class="muted">—</span>' },
+                  { label: 'Egreso', align: 'right', render: (r) => Number(r.monto || 0) < 0 ? fmtMoney(Math.abs(r.monto)) : '<span class="muted">—</span>' },
+                  { label: 'Saldo', align: 'right', render: (r) => Number(r.saldo_acumulado || 0) < 0 ? `<strong class="text-danger">${fmtMoney(r.saldo_acumulado || 0)}</strong>` : `<strong>${fmtMoney(r.saldo_acumulado || 0)}</strong>` },
+                ],
+              });
+              return filas;
+            };
+            let filasActuales = dibujarCronograma();
+            panelEl.querySelector('#fc-crono-estado')?.addEventListener('change', () => { filasActuales = dibujarCronograma(); });
+            panelEl.querySelector('#fc-crono-copiar')?.addEventListener('click', async () => {
+              if (!filasActuales.length) { toast('No hay filas del cronograma para copiar.'); return; }
+              try {
+                const res = await copiarTablaComoImagen({
+                  titulo: 'Cronograma de caja',
+                  subtitulo: `${cronograma?.desde || ''} a ${cronograma?.hasta || ''} · saldo inicial ${fmtMoney(cronograma?.caja_actual || 0)}`,
+                  columnas: [
+                    { key: 'fechaTxt', label: 'Fecha', ancho: 110 },
+                    { key: 'contraparte', label: 'Contacto', ancho: 200 },
+                    { key: 'concepto', label: 'Concepto', ancho: 320 },
+                    { key: 'ingreso', label: 'Ingreso', ancho: 130, align: 'right', money: true },
+                    { key: 'egreso', label: 'Egreso', ancho: 130, align: 'right', money: true },
+                    { key: 'saldo_acumulado', label: 'Saldo', ancho: 150, align: 'right', money: true },
+                  ],
+                  filas: filasActuales.slice(0, 200).map((r) => ({
+                    fechaTxt: fmtDate(r.fecha),
+                    contraparte: r.contraparte || '—',
+                    concepto: r.concepto || '—',
+                    ingreso: Number(r.monto || 0) > 0 ? Number(r.monto) : 0,
+                    egreso: Number(r.monto || 0) < 0 ? Math.abs(Number(r.monto)) : 0,
+                    saldo_acumulado: Number(r.saldo_acumulado || 0),
+                  })),
+                  nombreArchivo: 'cronograma-caja.png',
+                });
+                toast(res === 'copiada' ? 'Imagen copiada al portapapeles' : 'Imagen descargada');
+              } catch (err) { toast(err.message || 'No se pudo copiar la imagen', true); }
             });
           },
         },
