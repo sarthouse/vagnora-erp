@@ -3,6 +3,19 @@
 > Una línea por ítem: qué se entregó y dónde verificarlo (código/tests/commits). El detalle de diseño original queda en el historial git del roadmap.
 > **Convención:** al cerrar un ítem del roadmap se agrega su línea acá y el ítem deja de existir en el roadmap (sin punteros). Las referencias §N de este changelog usan la numeración vigente al momento del cierre (renumerado el 2026-12-12 y el 2026-12-22 al retirar los ítems cerrados).
 
+## 2026-12-22 — Seguridad 2FA, presencia verdadera y fichaje automático (0.8.4)
+
+- · **Verificación en dos pasos TOTP:** `TotpService` sin dependencias (HMAC-SHA1 + base32, vector RFC 6238), secreto cifrado con `cryptoVault`, alta autoservicio con QR del codificador propio, login en dos pasos con challenge efímero (5 min, 5 intentos) y rate-limit propio, 10 códigos de recuperación hasheados de un solo uso, baja/regeneración con contraseña + código y reset por administrador. Obligatoria para administradores (gate de API + modal forzado no cerrable), optativa para el resto; demo exenta. Auditoría de accesos con eventos `login_totp_*`, `totp_*` y etiquetas en la ficha.
+- · **Presencia verdadera en Conversaciones:** el campo `en_linea` se deriva de las conexiones SSE vivas (`suscriptoresTiempoReal`) en listados, agenda, miembros e info; el servidor emite eventos `presencia` al conectar la primera sesión y al caer la última, y el frente repinta sidebar y encabezado en el acto. El comando `en linea` del bot usa la misma fuente; `ultima_conexion_en` queda como dato informativo.
+- · **Fichaje automático al iniciar sesión (opt-in):** `ficharEntradaAutoLogin` registra la entrada con origen `login` solo si no hay jornada abierta (sin duplicar entre orígenes), nunca bloquea el login. Se activa por empresa (`fichaje_auto_login`) desde Parámetros técnicos → Recursos humanos; salida y pausas siguen manuales.
+
+## 2026-12-22 — QR, matriz de costos y navegación (0.8.3–0.8.5)
+
+- · **QR en etiquetas y remitos:** elementos `qrcode` en los presets de ubicación y quant/bulto, presets nuevos de par de calzado (40×20, un canal), doble canal 50×30 en 2 columnas y envío ecommerce 100×150/100×100 alimentados desde la operación de entrega (tracking, transportista, bultos, canal, orden externa, teléfono y CP). El remito suma bloque QR con token interno de la operación (`VG-OP|id|número`). Resto en roadmap §10 (portal/firma, escaneo por cámara).
+- · **Costos consolidados:** fuera el gráfico de extremos por variante; modo Tabla/Matriz persistido con matriz modelo × talle (margen % y $ con semáforo de umbrales, promedio por modelo y copia como imagen por matriz). El consolidado expone la `combinacion` de la variante (`producto_variantes` con fallback al JSON).
+- · **Navegación:** breadcrumb eliminado de pantallas independientes de primer nivel (Flujo de Stock, Flujo de Caja y Cheques); el breadcrumb queda solo en fichas y formularios dependientes.
+- · **Usuarios:** columna «Último acceso» en la lista y solapa «Accesos» con tabla de auditoría en la ficha (antes campo del formulario); códigos de recuperación del 2FA en un único textarea de solo lectura.
+
 ## 2026-12-22 — Conceptos restantes del sistema externo (§11)
 
 - · **Reconciliación de disponibilidad:** `compararDisponibilidadPublicada` y `POST /api/woo/reconciliar-stock` contra el stock real publicado en WooCommerce, con corrección opcional y registro en el historial de sincronización.
