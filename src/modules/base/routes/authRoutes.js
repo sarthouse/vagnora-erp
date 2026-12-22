@@ -53,8 +53,13 @@ const publicRouter = createRouter()
     const rl = checkRateLimit(req, 'login-totp', { max: 10, windowMs: 10 * 60 * 1000 });
     if (!rl.allowed) { json(res, 429, { error: `Demasiados intentos. Probá en ${rl.retryAfterSec}s.` }); return; }
     try {
-      const { token, user } = authSvc.verificarTotpLogin(body, req);
+      const { token, user, deviceToken } = authSvc.verificarTotpLogin(body, req);
       setSessionCookie(res, token, req);
+      if (deviceToken) {
+        const previa = res.getHeader?.('Set-Cookie');
+        const cookieDispositivo = `calc_td=${encodeURIComponent(deviceToken)}; ${cookieFlags(2592000, req)}`;
+        res.setHeader('Set-Cookie', previa ? [previa, cookieDispositivo] : cookieDispositivo);
+      }
       const fichajeAuto = await ficharAutoLoginSiAplica(user);
       return { user, ...(fichajeAuto ? { fichajeAutoRegistrado: true } : {}) };
     } catch (e) {
@@ -80,6 +85,17 @@ const publicRouter = createRouter()
     const user = sesionTotpRequerida(req, res);
     if (!user) return;
     return authSvc.regenerarCodigosTotp(user, body, req);
+  }, { status: 200 })
+  .get('/api/auth/totp/devices', ({ req, res }) => {
+    const user = sesionTotpRequerida(req, res);
+    if (!user) return;
+    return authSvc.listarDispositivosConfiables(user, req);
+  }, { status: 200 })
+  .del('/api/auth/totp/devices/:id', ({ req, res, params }) => {
+    const user = sesionTotpRequerida(req, res);
+    if (!user) return;
+    orNotFound(authSvc.revocarDispositivoConfiable(user, Number(params.id), req), 'Dispositivo no encontrado');
+    return { ok: true };
   }, { status: 200 })
   .post('/api/auth/register', ({ req, res, body }) => {
     const rl = checkRateLimit(req, 'register', { max: 10, windowMs: 10 * 60 * 1000 });

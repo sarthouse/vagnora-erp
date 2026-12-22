@@ -262,6 +262,7 @@ export async function renderAuthView(container, onAuthSuccess) {
                   <span>Código *</span>
                   <input type="text" id="auth-totp-code" required inputmode="numeric" autocomplete="one-time-code" placeholder="000000" />
                 </label>
+                <label class="checkbox-inline totp-trust-label"><input type="checkbox" id="auth-totp-trust" /> Confiar este dispositivo por 30 días (no pedir el código en este navegador)</label>
                 <button type="submit" class="btn btn-primary sx-f585b4">Entrar</button>
                 <button type="button" class="btn btn-secondary sx-f585b4" id="btn-totp-back">Volver al Login</button>
               </form>
@@ -281,7 +282,7 @@ export async function renderAuthView(container, onAuthSuccess) {
         try {
           const res = await api('/api/auth/login/totp', {
             method: 'POST',
-            body: JSON.stringify({ challengeId: totpChallengeId, code: container.querySelector('#auth-totp-code').value.trim() }),
+            body: JSON.stringify({ challengeId: totpChallengeId, code: container.querySelector('#auth-totp-code').value.trim(), trustDevice: Boolean(container.querySelector('#auth-totp-trust')?.checked) }),
           });
           toast(`Bienvenido, ${esc(res.user?.nombre || '')}`);
           if (res.fichajeAutoRegistrado) toast('Entrada fichada automáticamente');
@@ -334,6 +335,7 @@ export async function renderAuthView(container, onAuthSuccess) {
                 <input type="password" id="auth-password" required ${mode === 'register' ? `minlength="${PASSWORD_MIN_LENGTH}" aria-describedby="auth-password-hint"` : ''} autocomplete="${mode === 'login' ? 'current-password' : 'new-password'}" placeholder="••••••••" />
               </label>
               ${mode === 'register' ? passwordHintHtml('auth-password-hint') : ''}
+              ${mode === 'login' ? `<label class="checkbox-inline"><input type="checkbox" id="auth-remember" /> Recordar mi usuario</label>` : ''}
               <button type="submit" class="btn btn-primary sx-f585b4">
                 ${mode === 'login' ? 'Entrar' : 'Crear Cuenta'}
               </button>
@@ -364,6 +366,15 @@ export async function renderAuthView(container, onAuthSuccess) {
     `;
 
     bindDbMgr();
+    try {
+      const guardado = localStorage.getItem('vng_remember_username');
+      if (guardado) {
+        const inpUser = container.querySelector('#auth-username');
+        if (inpUser) inpUser.value = guardado;
+        const cbRemember = container.querySelector('#auth-remember');
+        if (cbRemember) cbRemember.checked = localStorage.getItem('vng_remember_user') === '1';
+      }
+    } catch { /* sin almacenamiento: el login sigue igual */ }
     container.querySelector('#auth-tab-login').addEventListener('click', () => {
       mode = 'login';
       draw();
@@ -403,6 +414,17 @@ export async function renderAuthView(container, onAuthSuccess) {
       if (mode === 'register' && password.length < PASSWORD_MIN_LENGTH) {
         toast(`La contraseña debe tener al menos ${PASSWORD_MIN_LENGTH} caracteres`, true);
         return;
+      }
+      if (mode === 'login') {
+        try {
+          if (container.querySelector('#auth-remember')?.checked) {
+            localStorage.setItem('vng_remember_user', '1');
+            localStorage.setItem('vng_remember_username', username);
+          } else {
+            localStorage.removeItem('vng_remember_user');
+            localStorage.removeItem('vng_remember_username');
+          }
+        } catch { /* sin almacenamiento: no-persistente */ }
       }
       try {
         let res;

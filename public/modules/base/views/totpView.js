@@ -1,5 +1,5 @@
 import { api, toast } from '../../../lib/api.js';
-import { esc } from '../../../lib/format.js';
+import { esc, fmtDateTime } from '../../../lib/format.js';
 import { mountPageView } from '../../../lib/engine/index.js';
 
 function dibujarQr(canvas, matrix) {
@@ -44,7 +44,7 @@ export function mountTotpEnrollment(container, { forzado = false, onDone = null 
       <div class="actions full"><button type="button" class="btn btn-primary" id="totp-enroll-start">Generar código QR</button></div>
       <div id="totp-enroll-paso2" hidden>
         <p>Escaneá el QR con tu authenticator, o cargá el código manual:</p>
-        <p><canvas id="totp-enroll-qr" aria-label="Código QR para configurar el authenticator"></canvas></p>
+        <p><span class="totp-qr-wrap"><canvas id="totp-enroll-qr" aria-label="Código QR para configurar el authenticator"></canvas></span></p>
         <p><code id="totp-enroll-secret"></code></p>
         <label class="full"><span>Código de 6 dígitos *</span><input type="text" id="totp-enroll-code" inputmode="numeric" autocomplete="one-time-code" maxlength="6" placeholder="000000" /></label>
         <div class="actions"><button type="button" class="btn btn-primary" id="totp-enroll-confirm">Confirmar activación</button></div>
@@ -103,8 +103,37 @@ function mountTotpAdmin(container) {
         <button type="button" class="btn btn-danger" id="totp-admin-disable">Desactivar verificación en dos pasos</button>
       </div>
       <div id="totp-admin-done" class="full" hidden></div>
+      <div id="totp-devices-host" class="full"><span class="muted text-sm">Cargando dispositivos confiables…</span></div>
     </div>
   `;
+  const cargarDispositivos = async () => {
+    const host = container.querySelector('#totp-devices-host');
+    if (!host) return;
+    try {
+      const dispositivos = await api('/api/auth/totp/devices');
+      const lista = Array.isArray(dispositivos) ? dispositivos : [];
+      host.innerHTML = lista.length ? `
+        <h3>Dispositivos confiables</h3>
+        <p class="muted text-sm">En estos navegadores no se pide el código al iniciar sesión. Revocá los que no reconozcas.</p>
+        ${lista.map((d) => `
+          <div class="flex gap-sm flex-wrap totp-device-row">
+            <span>${esc(d.actual ? 'Este dispositivo' : (d.nombre || 'Dispositivo'))}</span>
+            <span class="muted text-sm">último uso ${esc(fmtDateTime(d.ultimo_uso_en))}</span>
+            <button type="button" class="btn btn-sm btn-danger" data-device-revoke="${esc(d.id)}">Revocar</button>
+          </div>`).join('')}
+      ` : '<p class="muted text-sm">Todavía no confiaste ningún dispositivo.</p>';
+      host.querySelectorAll('[data-device-revoke]').forEach((btn) => {
+        btn.addEventListener('click', async () => {
+          try {
+            await api(`/api/auth/totp/devices/${btn.dataset.deviceRevoke}`, { method: 'DELETE' });
+            toast('Dispositivo revocado');
+            mountTotpAdmin(container);
+          } catch (err) { toast(err.message, true); }
+        });
+      });
+    } catch { host.innerHTML = '<p class="muted text-sm">No se pudieron cargar los dispositivos confiables.</p>'; }
+  };
+  void cargarDispositivos();
   const leer = () => ({
     password: container.querySelector('#totp-admin-password')?.value || '',
     code: container.querySelector('#totp-admin-code')?.value.trim() || '',

@@ -16,6 +16,7 @@ export { generateTotpCode, verifyTotp } from './totpService.js';
 export { PASSWORD_MIN_LENGTH };
 
 const sesionRepo = new BaseRepository({ model: MODELS.sesiones });
+const dispositivoRepo = new BaseRepository({ model: MODELS.dispositivos_confiables });
 const usuariosAccesosRepo = new BaseRepository({ model: MODELS.usuarios_accesos });
 const empresaRepo = new BaseRepository({ model: MODELS.empresas });
 const usuarioEmpresaRepo = new BaseRepository({ model: MODELS.usuario_empresas });
@@ -432,6 +433,10 @@ export function login({ username, password }, req = null) {
   // Segundo factor: con 2FA activo la contraseña no alcanza para crear la
   // sesión; se emite un challenge efímero y el código completa el login.
   if (Number(row.totp_activo || 0) === 1) {
+    if (_dispositivoConfiableVigente(row.id, req)) {
+      registrarAccesoUsuario({ usuario_id: row.id, email_intento: uname, evento: 'login_totp_omitido_dispositivo', ip, user_agent });
+      return _payloadSesion(row, { ip, user_agent });
+    }
     const challengeId = _crearChallengeTotp(row, { ip, user_agent });
     registrarAccesoUsuario({ usuario_id: row.id, email_intento: uname, evento: 'login_totp_pendiente', ip, user_agent });
     return { needsTotp: true, challengeId };
@@ -470,6 +475,73 @@ function _crearChallengeTotp(row, { ip = '', user_agent = '' } = {}) {
   return id;
 }
 
+const DISPOSITIVO_TTL_MS = 30 * 24 * 60 * 60 * 1000;
+
+function _hashDispositivo(token) {
+  return crypto.createHash('sha256').update(String(token || '')).digest('hex');
+}
+
+function _revocarDispositivosDe(userId) {
+  try { dispositivoRepo.query().where('usuario_id', Number(userId)).delete(); } catch { /* sin tabla todavia */ }
+}
+
+function _emitirDispositivoConfiable(userId, req = null) {
+  const { ip, user_agent } = _ipUserAgentDeReq(req);
+  const raw = crypto.randomBytes(32).toString('hex');
+  const ahora = new Date();
+  dispositivoRepo.create({
+    usuario_id: Number(userId),
+    token_hash: _hashDispositivo(raw),
+    nombre: String(user_agent || '').slice(0, 120),
+    ip: String(ip || '').slice(0, 60),
+    ultimo_uso_en: ahora.toISOString(),
+    expira_en: new Date(ahora.getTime() + DISPOSITIVO_TTL_MS).toISOString(),
+    creado_en: ahora.toISOString(),
+  });
+  return raw;
+}
+
+function _dispositivoConfiableVigente(userId, req = null) {
+  if (!req) return false;
+  try {
+    const raw = parseCookies(req).calc_td;
+    if (!raw) return false;
+    const row = dispositivoRepo.query().where('token_hash', _hashDispositivo(raw)).get();
+    if (!row || Number(row.usuario_id) !== Number(userId)) return false;
+    if (!row.expira_en || String(row.expira_en) <= new Date().toISOString()) {
+      dispositivoRepo.query().where('id', Number(row.id)).delete();
+      return false;
+    }
+    const { ip } = _ipUserAgentDeReq(req);
+    dispositivoRepo.update(Number(row.id), { ultimo_uso_en: new Date().toISOString(), ip: String(ip || row.ip || '').slice(0, 60) });
+    return true;
+  } catch { return false; }
+}
+
+export function listarDispositivosConfiables(user, req = null) {
+  if (!user?.id) return [];
+  const actual = req ? _hashDispositivo(parseCookies(req).calc_td || '') : '';
+  return dispositivoRepo.query().where('usuario_id', Number(user.id)).orderBy('creado_en', 'DESC').all()
+    .map((d) => ({
+      id: d.id,
+      nombre: d.nombre || 'Dispositivo',
+      ip: d.ip || '',
+      ultimo_uso_en: d.ultimo_uso_en || '',
+      creado_en: d.creado_en || '',
+      expira_en: d.expira_en || '',
+      actual: Boolean(actual && d.token_hash === actual),
+    }));
+}
+
+export function revocarDispositivoConfiable(user, id, req = null) {
+  const { ip, user_agent } = _ipUserAgentDeReq(req);
+  const row = dispositivoRepo.query().where('id', Number(id)).where('usuario_id', Number(user?.id || 0)).get();
+  if (!row) return false;
+  dispositivoRepo.query().where('id', Number(row.id)).delete();
+  registrarAccesoUsuario({ usuario_id: Number(user.id), email_intento: String(user.username || ''), evento: 'dispositivo_revocado', ip, user_agent });
+  return true;
+}
+
 function _secretoTotpDe(row) {
   if (!row?.totp_secret_enc) return '';
   try { return decryptSecret(String(row.totp_secret_enc)); } catch { return ''; }
@@ -493,7 +565,7 @@ function _validarCodigoTotpORecuperacion(row, code) {
   return null;
 }
 
-export function verificarTotpLogin({ challengeId, code } = {}, req = null) {
+export function verificarTotpLogin({ challengeId, code, trustDevice = false } = {}, req = null) {
   const { ip, user_agent } = _ipUserAgentDeReq(req);
   const ch = totpChallenges.get(String(challengeId || ''));
   const fallar = (mensaje, motivo) => {
@@ -527,7 +599,11 @@ export function verificarTotpLogin({ challengeId, code } = {}, req = null) {
   if (!via) fallar('Código inválido. Revisá el código del authenticator o de recuperación.', 'codigo_invalido');
   totpChallenges.delete(String(challengeId || ''));
   registrarAccesoUsuario({ usuario_id: row.id, email_intento: ch.email, evento: via === 'recuperacion' ? 'login_recuperacion_ok' : 'login_totp_ok', ip, user_agent });
-  return _payloadSesion(row, { ip, user_agent });
+  const payload = _payloadSesion(row, { ip, user_agent });
+  if (trustDevice) {
+    try { payload.deviceToken = _emitirDispositivoConfiable(row.id, req); } catch { /* el login ya quedó creado */ }
+  }
+  return payload;
 }
 
 function _filaUsuarioCompleta(uid) {
@@ -591,6 +667,7 @@ export function desactivarTotp(user, { password, code } = {}, req = null) {
     throw new Error('Código inválido. Revisá el código del authenticator o de recuperación.');
   }
   usuarioRepo.update(Number(row.id), { totp_secret_enc: '', totp_activo: 0, totp_confirmado_en: '', totp_recovery_hashes: '[]' }, user);
+  _revocarDispositivosDe(row.id);
   registrarAccesoUsuario({ usuario_id: row.id, email_intento: row.username || '', evento: 'totp_desactivado', ip, user_agent });
   return { ok: true };
 }
@@ -619,6 +696,7 @@ export function resetearTotpPorAdmin(adminUser, targetId, req = null) {
   const row = _filaUsuarioCompleta(targetId);
   if (!row) return false;
   usuarioRepo.update(Number(row.id), { totp_secret_enc: '', totp_activo: 0, totp_confirmado_en: '', totp_recovery_hashes: '[]' }, adminUser);
+  _revocarDispositivosDe(row.id);
   registrarAccesoUsuario({ usuario_id: row.id, email_intento: `${row.username || ''} (reset por ${adminUser.username || adminUser.id})`, evento: 'totp_reset_admin', ip, user_agent });
   return true;
 }
@@ -890,6 +968,7 @@ export function resetPasswordWithToken({ token, password }) {
     usuarioRepo.update(row.usuario_id, { password_hash: hashPassword(password) });
     passwordResetRepo.update(row.id, { usado: 1 });
     sesionRepo.query().where('usuario_id', row.usuario_id).delete();
+    _revocarDispositivosDe(row.usuario_id);
   });
   return { ok: true };
 }
@@ -1092,6 +1171,7 @@ export function updateUsuario(id, b) {
   // abiertas y se avisa al usuario por correo, igual que en el recupero.
   if (passwordChanged || nextActivo === 0) {
     sesionRepo.query().where('usuario_id', Number(id)).delete();
+    _revocarDispositivosDe(id);
   }
   if (passwordChanged) {
     const emailFinal = b.email !== undefined ? String(b.email || '').trim() : ex.email;

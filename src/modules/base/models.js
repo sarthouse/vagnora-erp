@@ -252,6 +252,24 @@ export const BASE_MODELS = {
     },
   },
 
+  // Dispositivos confiables (recordar este equipo): el cookie lleva el token
+  // crudo y acá vive solo su hash, igual que las sesiones.
+  dispositivos_confiables: {
+    table: 'dispositivos_confiables',
+    audit: true,
+    defaultOrder: 'id DESC',
+    fields: {
+      usuario_id: { type: 'INTEGER', notNull: true, references: 'usuarios(id)', onDelete: 'CASCADE' },
+      token_hash: { type: 'TEXT', notNull: true, unique: true },
+      nombre: { type: 'TEXT', default: '' },
+      ip: { type: 'TEXT', default: '' },
+      ultimo_uso_en: { type: 'TEXT', default: '' },
+      expira_en: { type: 'TEXT', notNull: true },
+      creado_en: { type: 'TEXT', default: '' },
+    },
+    indexes: [{ name: 'idx_dispositivos_usuario', columns: ['usuario_id'] }],
+  },
+
   usuarios_accesos: {
     table: 'usuarios_accesos',
     defaultOrder: 'id DESC',
