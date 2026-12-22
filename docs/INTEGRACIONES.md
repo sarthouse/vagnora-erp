@@ -41,6 +41,35 @@ Un solo loop en segundo plano procesa todas las colas salientes/entrantes perió
   3. Meta verifica con `hub.mode=subscribe` + `hub.verify_token` + `hub.challenge`; cada POST se valida con `X-Hub-Signature-256` (HMAC-SHA256 sobre el raw body, comparación en tiempo constante). Sin firma válida → 401/403 y cero mensajes escritos; webhook deshabilitado → 403.
 - Los entrantes se deduplican por `wamid` y se espejan en la timeline del contacto; si traen `referral` (Click-to-WhatsApp), la atribución (`ctwa_clid`, `utm_source=meta_ctwa`, `campana`) completa la oportunidad abierta sin pisar valores ya cargados. Sin contacto coincidente (conversación previa o teléfono) no se inventa ninguno: responde 200 para que Meta no reintente.
 
+### WhatsApp (Meta) — guía paso a paso
+
+Lo que hoy funciona: **recibir** (webhook firmado hacia la Bandeja) y **enviar texto libre** por Cloud API. Las plantillas aprobadas, los recibos de entrega/lectura y la media como adjunto están en el roadmap (§12): la preparación de esta guía deja todo listo para cuando se enciendan.
+
+1. **Crear la app en Meta Developers** (developers.facebook.com): crear una app de tipo «Empresa» y agregarle el producto **WhatsApp**.
+2. **Número emisor**: en el producto WhatsApp se genera un número de prueba para empezar, o se registra el número real de la empresa (carga de la línea o portabilidad). Guardar el **Phone Number ID** (no el número completo) y el **WhatsApp Business Account ID**.
+3. **Token permanente (recomendado)**: crear un **usuario del sistema** en Configuración del negocio → Usuarios del sistema, asignarle acceso total a la app y al número de WhatsApp, y generar su token con los permisos `whatsapp_business_messaging` y `whatsapp_business_management`. Los tokens de usuario común vencen (~60 días); el del usuario del sistema no. Ese token va en el canal WhatsApp del CRM como «Clave de acceso cifrada» y el Phone Number ID como «Identificador del remitente».
+4. **Webhook entrante**: en la app, sección WhatsApp → Configuración, cargar la URL pública `https://<tu-dominio>/api/webhooks/meta/whatsapp` (con `?db=<base>` si operás varias bases), un token de verificación a elección y el App Secret. Suscribir el campo `messages`. En el ERP, el canal WhatsApp necesita además `config_json` con `{"webhook_habilitado": true, "webhook_verify_token": "<el mismo token>"}` y el App Secret en `api_secret_enc` (hoy se carga por API: `PUT /api/crm/canales`).
+5. **Nombre visible y plantillas**: verificar el nombre de pantalla de la línea (lo aprueba Meta) y crear las plantillas antes de necesitarlas: **utilidad** (aviso de envío, pago, turno) y **marketing** (promos). Cada plantilla lleva variables `{{1}}`, `{{2}}`… y su aprobación puede llevar horas. La aprobación se hace en Meta Business → Administrador de WhatsApp → Plantillas.
+6. **Ventana de 24 h**: Meta solo acepta texto libre dentro de las 24 h posteriores al último mensaje del cliente. Fuera de esa ventana hay que usar una plantilla aprobada: es la pieza que suma la §12 del roadmap.
+7. **Click-to-WhatsApp (ads)**: los anuncios que envían a WhatsApp traen `referral` con `ctwa_clid`; el sistema lo guarda en la conversación y completa la atribución de la oportunidad. Nombrar las campañas con la misma convención que se usa en `utm_campaign` para poder cruzarlas después con la inversión (§12).
+
+## Meta Ads — guía de preparación (analítica de campañas)
+
+> Hoy el CRM ya mide la conversión interna por campaña (`utm_*`/`ctwa_clid` → leads, ganados y monto). La capa de inversión (gasto, impresiones, clics) es la §12 del roadmap: requiere APIs de publicidad de Meta y TikTok, de solo lectura, sincronizadas cada hora. Esta guía deja todo el trámite externo hecho para cuando se encienda.
+
+1. **Negocio verificado**: en Meta Business Settings, verificar la empresa (documentación impositiva/legal); sin verificar, la API de ads queda bloqueada.
+2. **App con permiso `ads_read`**: en la app de Meta Developers, pedir el permiso estándar `ads_read` y pasar la **revisión de la app** (Meta pide captura de pantalla del uso y política de privacidad pública). Los tiempos los pone Meta.
+3. **Usuario del sistema**: crear en el negocio un usuario del sistema con acceso a la cuenta publicitaria (`act_…`) y generar su token permanente con `ads_read`. Nunca usar el token personal de un empleado (vence y ata el acceso a una persona).
+4. **Carga futura en el ERP**: el token se guarda cifrado en Integraciones → Campañas (cuando se encienda la §12); la sincronización trae gasto, impresiones y clics por campaña y día, y el reporte cruza esa inversión contra los leads y ventas del CRM (CPL y ROAS con verdad interna).
+5. **Rotación**: si el token se filtra o se revoca, se genera uno nuevo en Meta y se reemplaza en el ERP; el anterior deja de servir al instante.
+
+## TikTok Ads — guía de preparación (analítica de campañas)
+
+1. **Business Center verificado** y cuenta publicitaria (`advertiser_id`) dada de alta, con método de pago activo.
+2. **App de desarrollador**: en TikTok for Business, crear una app, pasar la revisión y pedir los scopes de reportes de marketing. TikTok trabaja en modo sandbox hasta la aprobación.
+3. **Token de acceso**: la API entrega un access token corto con su refresh token; la sincronización futura lo rota automáticamente y lo guarda cifrado (nunca en la base en texto plano).
+4. **Carga futura en el ERP**: igual que Meta — cuenta publicitaria, sync horaria de gasto/impresiones/clics/conversiones por campaña y cruce contra el CRM. Nombrar las campañas con la misma convención `utm_campaign` para que el cruce sea directo.
+
 ## Mercado Libre — preguntas y respuestas
 
 - **Conexión**: Configuración → Mercado Libre (OAuth de la cuenta: App ID/Client Secret/redirect; el `seller_id` se completa solo). Credenciales cifradas en reposo.
