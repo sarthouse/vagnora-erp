@@ -525,6 +525,43 @@ export async function renderContactosView() {
           tarjetaRol('emp', 'Empleados', rows.filter(c => c.es_empleado).length),
         ];
       },
+      tree: {
+        parentKey: 'parent_id',
+        addChildLabel: '+ Subcontacto',
+        emptyText: 'Sin contactos para mostrar como árbol.',
+        getSearchText: (c) => `${c.nombre || ''} ${c.razon_social || ''} ${c.cuit || ''}`,
+        onAddChild: async (parent) => {
+          const nombre = await showPromptModal(`Nuevo subcontacto dentro de "${parent.nombre}"`, {
+            placeholder: 'Nombre de la persona o sede',
+            label: 'Nombre',
+          }).catch(() => null);
+          if (!nombre || !String(nombre).trim()) return;
+          try {
+            const creado = await api('/api/contactos', {
+              method: 'POST',
+              body: JSON.stringify({
+                nombre: String(nombre).trim(),
+                parent_id: Number(parent.id),
+                es_cliente: parent.es_cliente ? 1 : 0,
+                es_proveedor: parent.es_proveedor ? 1 : 0,
+                es_taller: parent.es_taller ? 1 : 0,
+              }),
+            });
+            toast('Subcontacto creado');
+            if (creado?.id) navigate(`/contactos/${creado.id}`);
+          } catch (err) { toast(err.message, true); }
+        },
+        renderNode: (c) => {
+          const roles = [
+            c.es_cliente ? '<span class="badge badge-ok">Cliente</span>' : '',
+            c.es_proveedor ? '<span class="badge badge-muted">Proveedor</span>' : '',
+            c.es_taller ? '<span class="badge badge-info">Taller</span>' : '',
+            c.es_empleado ? '<span class="badge badge-muted">Empleado</span>' : '',
+          ].filter(Boolean).join(' ');
+          return `<span class="ve-tree-col-name"><a href="/contactos/${esc(c.id)}" data-link class="link-primary"><strong>${esc(c.nombre || '')}</strong></a></span>`
+            + `<span class="muted">${esc(c.cuit ? `${c.tipo_documento || 'CUIT'} ${c.cuit}` : '')}</span> ${roles}`;
+        },
+      },
       table: () => ({
         tableKey: 'contactos_v2',
         emptyText: 'No hay contactos para mostrar.',

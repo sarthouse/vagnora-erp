@@ -5,6 +5,7 @@ import { mountCombobox, mountMultiSelect } from '../autocomplete.js';
 import { mountDetailView } from './detailEngine.js';
 import { mountPageView, renderFilterBar, renderKpiStrip, renderViewSwitcher } from './layoutEngine.js';
 import { renderDataTable } from './tableEngine.js';
+import { renderHierarchyTree } from './viewsEngine.js';
 
 /**
  * @typedef {Object} ViewFieldSchema
@@ -386,7 +387,9 @@ export function buildEntityUrlSearch(state, stateKeys = []) {
  */
 export async function mountEntityView(container, def = {}) {
   if (!container) return null;
-  const modes = (def.modes && def.modes.length ? def.modes : [{ id: 'list', label: 'Lista' }]);
+  const modes = (def.modes && def.modes.length ? def.modes : (def.list?.tree
+    ? [{ id: 'list', label: 'Lista' }, { id: 'tree', label: 'Árbol' }]
+    : [{ id: 'list', label: 'Lista' }]));
   const stateKeys = [...new Set(['mode', 'recordId', ...(def.stateKeys || [])])];
   const defaults = { mode: def.initialMode || modes[0].id, search: '', ...(def.initialState || {}) };
   const fromUrl = typeof window !== 'undefined'
@@ -419,7 +422,7 @@ export async function mountEntityView(container, def = {}) {
   const renderShell = () => {
     const host = container.querySelector('#ve-entity-header');
     if (!host) return;
-    if (state.mode === 'list') {
+    if (state.mode === 'list' || state.mode === 'tree') {
       const actionsHtml = (def.actions || []).map((a, idx) => a.href
         ? `<a href="${esc(a.href)}" data-link class="${a.primary ? 'btn btn-primary' : 'btn'}">${esc(a.label)}</a>`
         : `<button type="button" class="btn ${a.primary ? 'btn-primary' : ''}" data-entity-action="${idx}">${esc(a.label)}</button>`).join('');
@@ -496,7 +499,23 @@ export async function mountEntityView(container, def = {}) {
     const tableOpts = typeof listDef.table === 'function'
       ? listDef.table({ rows: filtered, allRows, state })
       : (listDef.table || {});
-    renderDataTable(host.querySelector('#ve-entity-table'), { ...tableOpts, rows: filtered });
+    if (state.mode === 'tree' && listDef.tree) {
+      const treeOpts = listDef.tree;
+      renderHierarchyTree(host.querySelector('#ve-entity-table'), {
+        rows: filtered,
+        idKey: treeOpts.idKey || 'id',
+        parentKey: treeOpts.parentKey || 'padre_id',
+        emptyText: treeOpts.emptyText || 'Sin registros para mostrar como árbol.',
+        searchable: false,
+        columns: treeOpts.columns || [],
+        renderNode: treeOpts.renderNode,
+        getSearchText: treeOpts.getSearchText,
+        onAddChild: treeOpts.onAddChild,
+        addChildLabel: treeOpts.addChildLabel || '+ Hijo',
+      });
+    } else {
+      renderDataTable(host.querySelector('#ve-entity-table'), { ...tableOpts, rows: filtered });
+    }
     listDef.onMount?.(host, filtered, { reload: () => drawList(), state, setMode });
   };
 
@@ -514,7 +533,7 @@ export async function mountEntityView(container, def = {}) {
     renderShell();
     const kpiHost = container.querySelector('#ve-entity-kpis');
     if (kpiHost && state.mode !== 'list') kpiHost.innerHTML = '';
-    if (state.mode === 'list') await drawList();
+    if (state.mode === 'list' || (state.mode === 'tree' && def.list?.tree)) await drawList();
     else if (state.mode === 'form') await drawForm();
     else await def.renderMode?.(container.querySelector('#ve-entity-mode-host'), { state, setMode, reload: () => drawList() });
   }
