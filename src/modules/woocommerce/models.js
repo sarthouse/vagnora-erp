@@ -85,6 +85,21 @@ export const WOO_MODELS = {
     ],
   },
 
+  woo_preventa_asignaciones: {
+    table: 'woo_preventa_asignaciones',
+    timestamps: false,
+    fields: {
+      venta_id: { type: 'INTEGER', notNull: true, references: 'ventas(id)', onDelete: 'CASCADE' },
+      producto_id: { type: 'INTEGER', notNull: true, references: 'productos(id)', onDelete: 'CASCADE' },
+      qty_fisica: { type: 'REAL', notNull: true, default: 0 },
+      qty_preventa: { type: 'REAL', notNull: true, default: 0 },
+    },
+    indexes: [
+      { name: 'idx_preventa_prod', columns: ['producto_id'] },
+      { name: 'idx_preventa_venta', columns: ['venta_id'] },
+    ],
+  },
+
   woo_pedidos: {
     table: 'woo_pedidos',
     defaultOrder: 'date_created DESC, id DESC',

@@ -1,4 +1,4 @@
-import { BaseRepository } from '../../../core/BaseRepository.js';
+import { BaseRepository, conCorrelationId, nuevoCorrelationId } from '../../../core/BaseRepository.js';
 import { getActiveEmpresaId } from '../../../core/empresaContext.js';
 import { MODELS } from '../../../db/models.js';
 import { applyListOptions } from '../../../routes/http.js';
@@ -668,12 +668,12 @@ export class ProductoService {
 
   aplicarEdicionMasivaPrecios(b = {}, user = null) {
     const previo = this.previewEdicionMasivaPrecios(b);
-    return this.productoRepo.transaction(() => {
+    return conCorrelationId(nuevoCorrelationId(), () => this.productoRepo.transaction(() => {
       for (const fila of previo.filas) {
         this.updateProducto(fila.producto_id, { precio: fila.precio_nuevo }, { origen: 'edicion_masiva', user });
       }
       return { ...previo, aplicados: previo.filas.length };
-    });
+    }));
   }
 
   resolverVinculoPorProducto({ canal, tienda_id = 0, producto_id } = {}) {

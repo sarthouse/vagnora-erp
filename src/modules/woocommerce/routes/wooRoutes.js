@@ -15,6 +15,7 @@ import {
   importarMetodosPago,
   exportarProductoAWoo,
   syncStockWoo,
+  reconciliarStockWoo,
   syncPreciosWoo,
   runWooPollingCycleForCurrentDb,
   sincronizarTodoWoo,
@@ -71,6 +72,7 @@ const router = createRouter()
   .post('/api/woo/sync/clientes', ({ body, user }) => importarClientes(body || {}, user), { status: 200 })
   .post('/api/woo/sync/productos', ({ body, user }) => importarProductos(body || {}, user), { status: 200 })
   .post('/api/woo/sync/stock', ({ body, user }) => syncStockWoo(body?.producto_ids || null, user, body?.tienda_id || null), { status: 200 })
+  .post('/api/woo/reconciliar-stock', ({ body, user }) => reconciliarStockWoo({ corregir: Boolean(body?.corregir), tienda_id: body?.tienda_id || null }, user), { status: 200 })
   .post('/api/woo/sync/precios', ({ body, user }) => syncPreciosWoo(body?.producto_ids || null, user, body?.tienda_id || null), { status: 200 })
   .post('/api/woo/sync/cupones', ({ body, user }) => importarCupones(body || {}, user), { status: 200 })
   .post('/api/woo/sync/metodos-envio', ({ user }) => importarMetodosEnvio(user), { status: 200 })

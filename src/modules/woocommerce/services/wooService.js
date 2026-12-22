@@ -1278,8 +1278,17 @@ export function procesarPedidoWoo(order, cfg = null, user = null, opts = {}) {
     // - 'yes': se confirma con backorder normal (flag + abastecimiento).
     let bloqueaPorBackorderNo = false;
     let avisarBackorder = false;
+    // Reparto físico/preventa por producto: primero el stock real, despues
+    // el tope de preventa libre (tope menos lo ya asignado vigente).
+    const repartoPreventa = new Map();
     for (const [prodId, need] of stockNeed) {
-      if (calcularStockDisponibleProducto(prodId, conf.ubicacion_stock_id) < need.cantidad) {
+      const dispReal = Math.max(0, calcularStockDisponibleProducto(prodId, conf.ubicacion_stock_id));
+      const prodRow = productoRepo.findById(Number(prodId));
+      const topeLibre = Math.max(0, Math.round(Number(prodRow?.tope_preventa || 0)) - preventaVigenteProducto(prodId));
+      const qtyFisica = Math.min(need.cantidad, dispReal);
+      const qtyPreventa = Math.min(Math.max(0, need.cantidad - qtyFisica), topeLibre);
+      repartoPreventa.set(prodId, { qtyFisica, qtyPreventa });
+      if (need.cantidad > dispReal + topeLibre) {
         hasBackorder = 1;
         if (need.backorders === 'no') bloqueaPorBackorderNo = true;
         else if (need.backorders === 'notify') avisarBackorder = true;
@@ -1307,6 +1316,21 @@ export function procesarPedidoWoo(order, cfg = null, user = null, opts = {}) {
     }, user);
 
     syncWooDescuentosMirror(pedidoId, ventaId, order, user);
+
+    // Contador de preventa: la porción vendida por encima del stock físico
+    // queda asignada a esta venta hasta que se anule o se reciba mercadería.
+    for (const [prodId, reparto] of repartoPreventa.entries()) {
+      if (reparto.qtyPreventa > 0) {
+        try {
+          preventaAsignacionRepo.create({
+            venta_id: ventaId,
+            producto_id: Number(prodId),
+            qty_fisica: reparto.qtyFisica,
+            qty_preventa: reparto.qtyPreventa,
+          }, user);
+        } catch { /* el contador nunca debe tumbar la importación ya creada */ }
+      }
+    }
 
     // Registrar cobro automático si el pedido está pago/confirmado y hay mapeo de cuenta
     let cobroId = null;
@@ -1476,11 +1500,105 @@ export function calcularPreciosProducto(productoId, cfg = null) {
 }
 
 
+const preventaAsignacionRepo = new BaseRepository({ model: MODELS.woo_preventa_asignaciones });
+const ventaRepoPreventa = new BaseRepository({ model: MODELS.ventas });
+
+/** Preventa ya asignada y vigente (ventas Woo no anuladas) por producto. */
+export function preventaVigenteProducto(productoId) {
+  try {
+    const filas = preventaAsignacionRepo.query('pa')
+      .select('pa.qty_preventa, v.estado as venta_estado')
+      .innerJoin('ventas', 'v', 'v.id', 'pa.venta_id')
+      .where('pa.producto_id', Number(productoId))
+      .all();
+    return filas.filter((f) => String(f.venta_estado || '') !== ESTADOS_VENTA.ANULADA)
+      .reduce((acc, f) => acc + Math.max(0, Number(f.qty_preventa || 0)), 0);
+  } catch {
+    return 0;
+  }
+}
+
 export function calcularStockPublicableWoo(productoId, ubicacionId) {
   const base = calcularStockDisponibleProducto(productoId, ubicacionId);
   const prod = productoRepo.findById(Number(productoId));
   const tope = Math.max(0, Math.round(Number(prod?.tope_preventa || 0)));
-  return base + tope;
+  const vigente = preventaVigenteProducto(productoId);
+  return base + Math.max(0, tope - vigente);
+}
+
+/** Comparación pura de reconciliación: esperado (ERP) vs. publicado (Woo). */
+export function compararDisponibilidadPublicada(filas = []) {
+  const diferencias = [];
+  for (const f of filas || []) {
+    const esperado = Number(f.esperado || 0);
+    const publicado = Number(f.publicado ?? 0);
+    if (Math.abs(esperado - publicado) > 0.001) {
+      diferencias.push({
+        producto_id: Number(f.producto_id || 0),
+        nombre: String(f.nombre || ''),
+        esperado,
+        publicado,
+        diferencia: Number((publicado - esperado).toFixed(2)),
+      });
+    }
+  }
+  return diferencias;
+}
+
+/**
+ * Reconciliación de disponibilidad: compara lo que WooCommerce tiene
+ * publicado hoy contra lo que el ERP calcularía ahora (disponible + tope
+ * de preventa libre). Con `corregir`, publica el valor esperado.
+ */
+export async function reconciliarStockWoo({ corregir = false, tienda_id = null } = {}, user = null) {
+  const cfg = getWooConfig({ unmask: true, tienda_id });
+  const qb = wooProductoRepo.query().where('producto_id', 'IS NOT', null);
+  if (cfg?.id) {
+    if (Number(cfg.es_default)) qb.whereIn('tienda_id', [cfg.id, 0]);
+    else qb.where('tienda_id', cfg.id);
+  }
+  const mirrors = qb.all();
+  const filas = [];
+  for (const m of mirrors) {
+    const ep = m.woo_parent_id > 0
+      ? `/products/${m.woo_parent_id}/variations/${m.woo_id}`
+      : `/products/${m.woo_id}`;
+    const real = await wooFetch(ep, { cfg });
+    const prod = productoRepo.findById(m.producto_id);
+    filas.push({
+      producto_id: Number(m.producto_id),
+      nombre: prod?.nombre || m.name || '',
+      esperado: calcularStockPublicableWoo(m.producto_id, cfg.ubicacion_stock_id),
+      publicado: Number(real?.stock_quantity ?? 0),
+      mirror_id: m.id,
+      endpoint: ep,
+      backorders: ['no', 'notify', 'yes'].includes(prod?.woo_backorders) ? prod.woo_backorders : 'no',
+    });
+  }
+  const diferencias = compararDisponibilidadPublicada(filas);
+  let corregidos = 0;
+  if (corregir && diferencias.length) {
+    for (const dif of diferencias) {
+      const fila = filas.find((f) => f.producto_id === dif.producto_id);
+      if (!fila) continue;
+      await wooFetch(fila.endpoint, {
+        cfg,
+        method: 'PUT',
+        body: { manage_stock: true, stock_quantity: dif.esperado, backorders: fila.backorders },
+      });
+      wooProductoRepo.update(fila.mirror_id, { stock_quantity: dif.esperado, last_sync_at: nowIso() }, user);
+      corregidos += 1;
+    }
+  }
+  logWooSync({
+    direccion: 'outbound',
+    entidad: 'stock',
+    referencia: 'reconciliacion',
+    estado: diferencias.length ? 'diferencia' : 'ok',
+    mensaje: `Reconciliación de stock: ${filas.length} revisados, ${diferencias.length} diferencias${corregidos ? `, ${corregidos} corregidas` : ''}`,
+    tienda_id: cfg?.id || 0,
+  });
+  return { revisados: filas.length, diferencias, corregidos };
 }
 
 export async function syncStockWoo(productoIds = null, user = null, tienda_id = null) {
