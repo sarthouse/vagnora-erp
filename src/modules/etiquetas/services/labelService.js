@@ -11,7 +11,7 @@ export const CAMPOS_ETIQUETA_POR_ENTIDAD = Object.freeze({
   operacion_stock: ['producto_id', 'modelo', 'nombre', 'sku', 'codigo_barras', 'precio', 'precio_fmt', 'lote', 'entrega', 'copias'],
   ubicacion: ['ubicacion_id', 'codigo', 'nombre', 'modelo', 'tipo', 'sku', 'codigo_barras', 'copias'],
   activo_fijo: ['activo_id', 'codigo', 'nombre', 'modelo', 'sku', 'codigo_barras', 'copias'],
-  venta: ['venta_id', 'comprobante', 'cliente', 'domicilio', 'sku', 'codigo_barras', 'copias'],
+  venta: ['venta_id', 'comprobante', 'cliente', 'domicilio', 'sku', 'codigo_barras', 'copias', 'canal', 'orden_externa', 'telefono', 'cp', 'tracking', 'transportista', 'bultos_total', 'envio_metodo'],
 });
 
 const TIPOS_ELEMENTO_ETIQUETA = ['text', 'barcode', 'qrcode'];
@@ -100,9 +100,11 @@ export const PRESET_LABEL_TEMPLATES = Object.freeze([
     columnas: 1,
     dpi: 203,
     elementos: [
-      { type: 'text', field: 'nombre', x: 8, y: 14, size: 26, align: 'left' },
-      { type: 'text', field: 'codigo', x: 8, y: 52, size: 32, align: 'left' },
-      { type: 'barcode', field: 'codigo_barras', x: 8, y: 108, h: 56, narrow: 2, align: 'center' },
+      { type: 'text', field: 'nombre', x: 8, y: 12, size: 24, align: 'left' },
+      { type: 'text', field: 'codigo', x: 8, y: 48, size: 30, align: 'left' },
+      { type: 'qrcode', field: 'codigo', x: 315, y: 10, size: 5, align: 'left' },
+      { type: 'barcode', field: 'codigo_barras', x: 8, y: 150, h: 52, narrow: 2, align: 'center' },
+      { type: 'text', field: 'codigo_barras', x: 0, y: 212, size: 16, align: 'center' },
     ],
   },
   {
@@ -120,7 +122,9 @@ export const PRESET_LABEL_TEMPLATES = Object.freeze([
       { type: 'text', field: 'ubicacion', prefix: 'UBIC: ', x: 8, y: 44, size: 20, align: 'left' },
       { type: 'text', field: 'lote', prefix: 'LOTE: ', x: 8, y: 76, size: 20, align: 'left' },
       { type: 'text', field: 'cantidad', prefix: 'CANT: ', x: 8, y: 108, size: 22, align: 'left' },
-      { type: 'barcode', field: 'codigo_barras', x: 8, y: 146, h: 44, narrow: 2, align: 'center' },
+      { type: 'qrcode', field: 'codigo_barras', x: 340, y: 10, size: 5, align: 'left' },
+      { type: 'barcode', field: 'codigo_barras', x: 8, y: 152, h: 44, narrow: 2, align: 'center' },
+      { type: 'text', field: 'codigo_barras', x: 0, y: 204, size: 16, align: 'center' },
     ],
   },
   {
@@ -138,6 +142,87 @@ export const PRESET_LABEL_TEMPLATES = Object.freeze([
       { type: 'text', field: 'cliente', x: 16, y: 60, size: 24, align: 'left' },
       { type: 'text', field: 'domicilio', x: 16, y: 98, size: 20, align: 'left' },
       { type: 'barcode', field: 'codigo_barras', x: 16, y: 150, h: 64, narrow: 2, align: 'center' },
+    ],
+  },
+  {
+    key: 'par_calzado',
+    nombre: 'Par de Calzado (un canal 40x20mm)',
+    entidad: 'producto',
+    ancho_mm: 40,
+    alto_mm: 20,
+    gap_col_mm: 0,
+    gap_fila_mm: 2,
+    columnas: 1,
+    dpi: 203,
+    elementos: [
+      { type: 'text', field: 'nombre', x: 8, y: 6, size: 20, align: 'left' },
+      { type: 'text', field: 'sku', prefix: 'SKU: ', x: 8, y: 36, size: 17, align: 'left' },
+      { type: 'qrcode', field: 'sku', x: 208, y: 24, size: 3, align: 'left' },
+      { type: 'barcode', field: 'codigo_barras', x: 8, y: 92, h: 40, narrow: 1, align: 'left' },
+    ],
+  },
+  {
+    key: 'doble_canal_50x30',
+    nombre: 'Producto Doble Canal (50x30mm, 2 columnas)',
+    entidad: 'producto',
+    ancho_mm: 50,
+    alto_mm: 30,
+    gap_col_mm: 3,
+    gap_fila_mm: 3,
+    columnas: 2,
+    dpi: 203,
+    elementos: [
+      { type: 'text', field: 'modelo', x: 0, y: 8, size: 22, align: 'center' },
+      { type: 'text', field: 'sku', prefix: 'SKU: ', x: 0, y: 42, size: 18, align: 'center' },
+      { type: 'qrcode', field: 'sku', x: 288, y: 30, size: 3, align: 'left' },
+      { type: 'barcode', field: 'codigo_barras', x: 0, y: 98, h: 54, narrow: 2, align: 'center' },
+      { type: 'text', field: 'codigo_barras', x: 0, y: 164, size: 16, align: 'center' },
+    ],
+  },
+  {
+    key: 'envio_ecommerce_100x150',
+    nombre: 'Envío Ecommerce (100x150mm, despacho)',
+    entidad: 'venta',
+    ancho_mm: 100,
+    alto_mm: 150,
+    gap_col_mm: 0,
+    gap_fila_mm: 3,
+    columnas: 1,
+    dpi: 203,
+    elementos: [
+      { type: 'text', field: 'canal', prefix: 'Canal: ', x: 16, y: 16, size: 24, align: 'left' },
+      { type: 'text', field: 'orden_externa', prefix: 'Orden: ', x: 16, y: 52, size: 22, align: 'left' },
+      { type: 'qrcode', field: 'tracking', x: 600, y: 14, size: 5, align: 'left' },
+      { type: 'text', field: 'comprobante', prefix: 'Comprobante: ', x: 16, y: 88, size: 20, align: 'left' },
+      { type: 'text', field: 'cliente', x: 16, y: 128, size: 30, align: 'left' },
+      { type: 'text', field: 'domicilio', x: 16, y: 176, size: 22, align: 'left' },
+      { type: 'text', field: 'cp', prefix: 'CP: ', x: 16, y: 212, size: 20, align: 'left' },
+      { type: 'text', field: 'telefono', x: 16, y: 212, size: 20, align: 'right' },
+      { type: 'text', field: 'transportista', prefix: 'Transporte: ', x: 16, y: 248, size: 20, align: 'left' },
+      { type: 'text', field: 'envio_metodo', prefix: 'Servicio: ', x: 16, y: 280, size: 18, align: 'left' },
+      { type: 'text', field: 'tracking', prefix: 'Tracking: ', x: 16, y: 320, size: 26, align: 'left' },
+      { type: 'barcode', field: 'tracking', x: 0, y: 362, h: 84, narrow: 3, align: 'center' },
+      { type: 'text', field: 'bultos_total', prefix: 'Bultos: ', x: 16, y: 462, size: 20, align: 'left' },
+    ],
+  },
+  {
+    key: 'envio_ecommerce_100x100',
+    nombre: 'Envío Ecommerce Compacto (100x100mm)',
+    entidad: 'venta',
+    ancho_mm: 100,
+    alto_mm: 100,
+    gap_col_mm: 0,
+    gap_fila_mm: 3,
+    columnas: 1,
+    dpi: 203,
+    elementos: [
+      { type: 'text', field: 'cliente', x: 16, y: 14, size: 26, align: 'left' },
+      { type: 'text', field: 'domicilio', x: 16, y: 54, size: 20, align: 'left' },
+      { type: 'text', field: 'canal', prefix: 'Canal: ', x: 16, y: 88, size: 18, align: 'left' },
+      { type: 'text', field: 'tracking', prefix: 'Tracking: ', x: 16, y: 118, size: 22, align: 'left' },
+      { type: 'qrcode', field: 'tracking', x: 610, y: 110, size: 5, align: 'left' },
+      { type: 'barcode', field: 'tracking', x: 0, y: 156, h: 76, narrow: 3, align: 'center' },
+      { type: 'text', field: 'bultos_total', prefix: 'Bultos: ', x: 16, y: 248, size: 18, align: 'left' },
     ],
   },
   {
@@ -422,17 +507,56 @@ export class LabelService {
       const ctos = ctoIds.length ? this.contactoRepo.query().whereIn('id', ctoIds).all() : [];
       const ctoById = new Map(ctos.map((c) => [Number(c.id), c]));
 
+      // Despacho ecommerce: la operación de entrega vinculada a la venta
+      // aporta tracking, transportista, bultos y servicio de envío.
+      const opPorVenta = new Map();
+      try {
+        const opsEntrega = this.operacionStockRepo.query()
+          .where('referencia_tipo', 'venta')
+          .whereIn('referencia_id', cleanIds)
+          .where('tipo', 'entrega')
+          .orderBy('fecha', 'DESC')
+          .orderBy('id', 'DESC')
+          .all();
+        for (const op of opsEntrega) {
+          const vid = Number(op.referencia_id);
+          if (!opPorVenta.has(vid)) opPorVenta.set(vid, op);
+        }
+        const transpIds = [...new Set([...opPorVenta.values()].map((o) => Number(o.transportista_id)).filter(Boolean))];
+        if (transpIds.length) {
+          for (const c of this.contactoRepo.query().whereIn('id', transpIds).all()) ctoById.set(Number(c.id), c);
+        }
+      } catch { /* sin operaciones enlazadas: el resto de campos va vacío */ }
+
+      const canalDe = (v) => {
+        const src = String(v.external_source || '').trim().toLowerCase();
+        if (src === 'mercadolibre') return 'Mercado Libre';
+        if (src === 'woocommerce') return 'WooCommerce';
+        if (src === 'pos') return 'POS';
+        if (src === 'mercadopago') return 'Mercado Pago';
+        return src ? v.external_source : 'Interna';
+      };
+
       return ventas.map((v) => {
         const c = ctoById.get(Number(v.contacto_id)) || {};
         const comp = v.numero || `VTA-${v.id}`;
+        const opEntrega = opPorVenta.get(Number(v.id)) || {};
         return {
           venta_id: v.id,
           comprobante: comp,
           cliente: c.nombre || v.contacto_nombre || 'Consumidor Final',
           domicilio: [c.direccion, c.localidad, c.provincia].filter(Boolean).join(', '),
           sku: comp,
-          codigo_barras: comp,
+          codigo_barras: opEntrega.codigo_seguimiento || comp,
           copias: defaultCopies,
+          canal: canalDe(v),
+          orden_externa: String(v.meli_order_id || v.woo_id || v.external_id || ''),
+          telefono: String(c.telefono || ''),
+          cp: String(c.codigo_postal || ''),
+          tracking: String(opEntrega.codigo_seguimiento || ''),
+          transportista: opEntrega.transportista_id ? (ctoById.get(Number(opEntrega.transportista_id))?.nombre || '') : '',
+          bultos_total: Number(opEntrega.bultos || 0) > 0 ? String(Number(opEntrega.bultos)) : '',
+          envio_metodo: String(opEntrega.envio || ''),
         };
       });
     }
