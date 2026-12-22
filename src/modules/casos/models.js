@@ -29,6 +29,7 @@ export const CASOS_MODELS = {
       descripcion: { type: 'TEXT', default: '' },
       fecha_compromiso: { type: 'TEXT', default: '' },
       resolucion: { type: 'TEXT', default: '' },
+      motivo_garantia: { type: 'TEXT', default: '' },
       devolucion_disposicion: { type: 'TEXT', default: '' },
       nc_id: { type: 'INTEGER', references: 'ventas(id)', onDelete: 'SET NULL' },
       venta_reemplazo_id: { type: 'INTEGER', references: 'ventas(id)', onDelete: 'SET NULL' },

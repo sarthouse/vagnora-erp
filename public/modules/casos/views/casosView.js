@@ -36,6 +36,7 @@ export async function renderCasosView() {
         { name: 'prioridad', label: 'Prioridad', type: 'select', required: true, value: 'media', options: PRIORIDADES.map((p) => ({ value: p, label: p })) },
         { name: 'titulo', label: 'Título *', type: 'text', required: true, placeholder: 'Ej: Falla de encendido en equipo X' },
         { name: 'contacto_id', label: 'Cliente / Contacto', type: 'select', value: '', options: [{ value: '', label: 'Sin contacto' }, ...clientes.map((c) => ({ value: String(c.id), label: c.nombre || `Contacto #${c.id}` }))] },
+        { name: 'motivo_garantia', label: 'Motivo de garantía (solo tipo Garantía)', type: 'select', options: [{ value: '', label: 'Sin motivo' }, { value: 'descosido', label: 'Descosido' }, { value: 'rotura_suela', label: 'Rotura de suela' }, { value: 'rotura_cuero', label: 'Rotura de cuero' }, { value: 'despegado_suela', label: 'Despegado de suela' }, { value: 'otros', label: 'Otros' }] },
         { name: 'fecha_compromiso', label: 'Fecha compromiso', type: 'date' },
         { name: 'descripcion', label: 'Descripción', type: 'textarea', full: true },
       ],
@@ -48,6 +49,7 @@ export async function renderCasosView() {
           tipo: vals.tipo, prioridad: vals.prioridad, titulo: vals.titulo,
           contacto_id: vals.contacto_id ? Number(vals.contacto_id) : null,
           fecha_compromiso: vals.fecha_compromiso || null,
+          motivo_garantia: vals.tipo === 'garantia' ? (vals.motivo_garantia || '') : '',
           descripcion: vals.descripcion || '',
         },
       });

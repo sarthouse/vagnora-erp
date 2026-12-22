@@ -18,6 +18,7 @@ export const CASO_SM = createStateMachine({
 }, { label: 'Caso' });
 
 const TIPOS_CASO = ['soporte', 'garantia', 'rma', 'reparacion', 'mantenimiento'];
+export const MOTIVOS_GARANTIA = ['descosido', 'rotura_suela', 'rotura_cuero', 'despegado_suela', 'otros'];
 const PRIORIDADES_CASO = ['baja', 'media', 'alta', 'urgente'];
 const TERMINALES = new Set([ESTADOS_CASO.RESUELTO, ESTADOS_CASO.CERRADO]);
 
@@ -84,6 +85,15 @@ export class CasoService {
     if (!PRIORIDADES_CASO.includes(prioridad)) throw new Error(`Prioridad inválida: ${prioridad}.`);
     const titulo = String(b.titulo || '').trim();
     if (!titulo) throw new Error('El título del caso es obligatorio.');
+    const motivoGarantia = String(b.motivo_garantia || '').trim();
+    if (tipo === 'garantia') {
+      if (motivoGarantia && !MOTIVOS_GARANTIA.includes(motivoGarantia)) {
+        throw new Error(`Motivo de garantía inválido: ${motivoGarantia}.`);
+      }
+      if (motivoGarantia === 'otros' && !String(b.descripcion || '').trim()) {
+        throw new Error('Cuando el motivo de garantía es Otros, describí la falla en la descripción.');
+      }
+    }
     const ahora = new Date().toISOString();
     return this.casoRepo.transaction(() => {
       const id = this.casoRepo.create({
@@ -101,6 +111,7 @@ export class CasoService {
         descripcion: String(b.descripcion || '').trim(),
         fecha_compromiso: b.fecha_compromiso ? String(b.fecha_compromiso).slice(0, 10) : '',
         resolucion: '',
+        motivo_garantia: tipo === 'garantia' ? motivoGarantia : '',
         creado_en: ahora,
         cerrado_en: '',
       }, user);
@@ -124,6 +135,11 @@ export class CasoService {
     }
     if (b.fecha_compromiso !== undefined) patch.fecha_compromiso = b.fecha_compromiso ? String(b.fecha_compromiso).slice(0, 10) : '';
     if (b.resolucion !== undefined) patch.resolucion = String(b.resolucion || '').trim();
+    if (b.motivo_garantia !== undefined) {
+      const motivoG = String(b.motivo_garantia || '').trim();
+      if (motivoG && !MOTIVOS_GARANTIA.includes(motivoG)) throw new Error(`Motivo de garantía inválido: ${motivoG}.`);
+      patch.motivo_garantia = motivoG;
+    }
     if (b.responsable_id !== undefined) patch.responsable_id = b.responsable_id ? Number(b.responsable_id) : null;
     if (b.contacto_id !== undefined) patch.contacto_id = b.contacto_id ? Number(b.contacto_id) : null;
     if (b.venta_id !== undefined) patch.venta_id = b.venta_id ? Number(b.venta_id) : null;
