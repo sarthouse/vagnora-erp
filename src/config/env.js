@@ -69,6 +69,9 @@ export const ENV_TEMPLATE_FIELDS = [
   ['LOG_RETENTION_DAYS', 'Días de retención de archivos de log (purga al arrancar)', '30'],
   ['BACKUP_DIR', 'Directorio de backups locales (vacío = DB_DIR/backups)', ''],
   ['MAIL_WEBHOOK_SECRET', 'Secreto compartido para la ingesta de correo entrante por webhook (vacío = deshabilitado)', ''],
+  ['HOSTINGER_API_TOKEN', 'Token personal de la API de Hostinger (vacío = no se purga la caché del hosting al arrancar)', ''],
+  ['HOSTINGER_USERNAME', 'Usuario de la cuenta de hosting de Hostinger, ej. u123456789 (solo si HOSTINGER_API_TOKEN está cargado)', ''],
+  ['HOSTINGER_DOMAIN', 'Dominio del sitio en Hostinger a purgar al arrancar tras cada deploy (solo si HOSTINGER_API_TOKEN está cargado)', ''],
   ['INSTALLED_APPS', 'Apps habilitadas al arrancar, separadas por coma (vacío = las activas en DB)', ''],
   ['SECRET_TOKEN', 'Secreto persistente de la app: cifra credenciales en reposo y firma sesiones/cookies. Si está vacío, el servidor genera uno y lo guarda en .env con permisos 0600. Nunca lo compartas entre entornos.', ''],
   ['DISPATCH_INTERVAL_MS', 'Intervalo del worker de despacho compartido, en milisegundos (vacío = 60000)', ''],
@@ -131,6 +134,9 @@ export const ENV = {
   LOG_RETENTION_DAYS: Math.max(1, Number(process.env.LOG_RETENTION_DAYS) || 30),
   BACKUP_DIR: process.env.BACKUP_DIR ? path.resolve(ROOT_DIR, process.env.BACKUP_DIR) : '',
   MAIL_WEBHOOK_SECRET: String(process.env.MAIL_WEBHOOK_SECRET || '').trim(),
+  HOSTINGER_API_TOKEN: String(process.env.HOSTINGER_API_TOKEN || '').trim(),
+  HOSTINGER_USERNAME: String(process.env.HOSTINGER_USERNAME || '').trim(),
+  HOSTINGER_DOMAIN: String(process.env.HOSTINGER_DOMAIN || '').trim(),
 };
 
 /**

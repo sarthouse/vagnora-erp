@@ -15,6 +15,7 @@ import { startDemoCleanupWorker } from './src/modules/base/services/demoSandboxS
 import { startExportWorker } from './src/modules/comercial/services/exportJobService.js';
 import { startDispatchWorker, stopDispatchWorker } from './src/modules/base/services/dispatchWorkerService.js';
 import { startTurnServer, stopTurnServer } from './src/modules/mensajes/services/turnServerService.js';
+import { iniciarPurgaCacheHostinger } from './src/modules/base/services/hostingerCacheService.js';
 import { registerMailBindings } from './src/modules/base/services/mailBindingsService.js';
 import { purgarLogsAntiguos } from './src/core/logger.js';
 
@@ -232,6 +233,9 @@ server.listen(PORT, ENV.HOST || undefined, () => {
   startExportWorker();
   startDispatchWorker();
   startTurnServer();
+  // Cada deploy reinicia el proceso: purgar la caché del hosting acá
+  // garantiza que el CDN sirva la versión nueva sin pasos manuales.
+  iniciarPurgaCacheHostinger();
   startDemoCleanupWorker();
 });
 

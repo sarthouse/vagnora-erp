@@ -1,0 +1,42 @@
+name: Purgar caché de Hostinger
+
+# Tras cada push a main, Hostinger redesplega desde GitHub. Su CDN reescribe
+# el Cache-Control de JS/CSS a 7 dias, asi que sin purga los navegadores
+# pueden ejecutar modulos viejos tras el deploy. El servidor ademas purga
+# al arrancar (HOSTINGER_* en el entorno); este workflow es el refuerzo
+# para la ventana entre el push y el reinicio del proceso.
+# Requiere el secreto HOSTINGER_API_TOKEN (token personal de la API de
+# Hostinger, creado en developers.hostinger.com). Usuario y dominio se
+# pueden sobrescribir con las variables HOSTINGER_USERNAME/HOSTINGER_DOMAIN.
+
+on:
+  push:
+    branches: [ main ]
+
+jobs:
+  purge:
+    runs-on: ubuntu-latest
+    env:
+      HOSTINGER_API_TOKEN: ${{ secrets.HOSTINGER_API_TOKEN }}
+      HOSTINGER_USERNAME: ${{ vars.HOSTINGER_USERNAME || 'u837312226' }}
+      HOSTINGER_DOMAIN: ${{ vars.HOSTINGER_DOMAIN || 'summery-olivedrab-lark-46.hostingersite.com' }}
+    steps:
+      - name: Purgar la caché del sitio (con reintentos mientras termina el deploy)
+        run: |
+          if [ -z "$HOSTINGER_API_TOKEN" ]; then
+            echo "::warning::Falta el secreto HOSTINGER_API_TOKEN; se omite la purga (la purga al arrancar del servidor sigue activa si el token esta en el entorno del despliegue)."
+            exit 0
+          fi
+          URL="https://developers.hostinger.com/api/hosting/v1/accounts/${HOSTINGER_USERNAME}/websites/${HOSTINGER_DOMAIN}/cache/clear"
+          for intento in 1 2 3; do
+            code=$(curl -s -o /dev/null -w "%{http_code}" -X DELETE \
+              -H "Authorization: Bearer ${HOSTINGER_API_TOKEN}" "$URL" || echo "000")
+            echo "Intento ${intento}: HTTP ${code}"
+            if [ "$code" = "200" ]; then
+              echo "Caché de Hostinger purgada para ${HOSTINGER_DOMAIN}."
+              exit 0
+            fi
+            if [ "$intento" -lt 3 ]; then sleep 90; fi
+          done
+          echo "::warning::La purga de caché no tuvo éxito tras 3 intentos; vaciar manualmente desde hPanel (Performance > CDN > Flush cache)."
+          exit 0
