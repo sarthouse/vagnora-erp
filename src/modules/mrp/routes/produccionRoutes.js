@@ -133,6 +133,12 @@ const router = createRouter()
   .get('/api/produccion/scorecard-talleres', ({ query }) => prodSvc.getScorecardTalleres({
     dias: query.get('dias') ? Number(query.get('dias')) : 180,
   }))
+  .get('/api/produccion/flujo-analitico', ({ query }) => prodSvc.getFlujoProduccionAnalitico({
+    dias: query.get('dias') ? Number(query.get('dias')) : 180,
+  }))
+  .get('/api/produccion/mensual-talleres', ({ query }) => prodSvc.getProduccionMensualTalleres({
+    meses: query.get('meses') ? Number(query.get('meses')) : 6,
+  }))
 
   // --- COSTOS CONSOLIDADOS POR CANAL ---
   .get('/api/canal-costos', () => defaultCostoConsolidadoService.listConfig())
