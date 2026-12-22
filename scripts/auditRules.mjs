@@ -313,6 +313,12 @@ async function main() {
     });
 
     if (isView) {
+      // Reutilización: nada de checkboxes de selección artesanales junto a
+      // renderDataTable con selectable:false (el motor ya trae selección
+      // masiva con Shift+clic, preselectedIds y onSelectionChange).
+      if (/renderDataTable\s*\(/.test(raw) && /selectable:\s*false/.test(raw) && /<input[^>]*type="checkbox"[^>]*data-[a-z-]*check/.test(raw)) {
+        errors.push(`[Regla 8 - Tablas] ${r} reinventa la selección de filas con checkboxes propios junto a un renderDataTable selectable:false (usar selectable del motor con preselectedIds/onSelectionChange)`);
+      }
       const actionBlocks = raw.match(/<div\s+class="actions[^"]*">[\s\S]*?<\/div>/g) || [];
       for (const blk of actionBlocks) {
         if (/class="[^"]*\bbtn-sm\b[^"]*"/.test(blk) && !/renderActionBtn\s*\(/.test(blk) && !/<svg\b/.test(blk)) {
@@ -322,6 +328,54 @@ async function main() {
       }
     }
   }
+
+  // 8a. Ratchet declarativo: una vista es "débil" si solo usa mountPageView
+  // (carcasa) con el cuerpo armado a mano. Las justificadas están en lista
+  // blanca cerrada (§8 del roadmap: migrarlas de a una y sacarlas de acá);
+  // cualquier vista nueva débil (o una migrada que vuelva) es error.
+  const VISTAS_HIBRIDAS_JUSTIFICADAS = new Set((
+    'afip/views/impuestosView.js afip/views/librosFiscalesView.js base/views/appsView.js base/views/configSlackView.js ' +
+    'base/views/databasesView.js base/views/integracionesView.js base/views/mailComposeView.js base/views/mailPlantillaDetalleView.js ' +
+    'base/views/mailView.js casos/views/casosView.js compras/views/ordenesCompraView.js contabilidad/views/activosFijosView.js ' +
+    'contabilidad/views/contabilidadAvanzadaView.js contactos/views/categoriasContactosView.js crm/views/crmAnalyticsView.js ' +
+    'crm/views/crmBandejaView.js crm/views/crmComisionesView.js crm/views/crmPipelineView.js dashboard/views/dashboardView.js ' +
+    'eop/views/eopView.js flotas/views/flotasView.js inventario/views/catalogoConfigView.js inventario/views/cuadroStockView.js ' +
+    'inventario/views/edicionMasivaView.js inventario/views/flujoStockView.js inventario/views/inventarioView.js inventario/views/kardexView.js ' +
+    'inventario/views/plantillasView.js inventario/views/rutasStockView.js inventario/views/trazabilidadView.js legal/views/legalView.js ' +
+    'mensajes/views/mensajesView.js mercadolibre/views/meliView.js mercadopago/views/mpView.js mrp/views/costosConsolidadosView.js ' +
+    'mrp/views/cronogramaView.js mrp/views/etapasView.js mrp/views/pendientesView.js mrp/views/tallerPortalView.js proyectos/views/archivosView.js ' +
+    'proyectos/views/calendarioView.js proyectos/views/contratosView.js proyectos/views/documentosView.js proyectos/views/expedientesView.js ' +
+    'proyectos/views/hojasView.js proyectos/views/proyectosView.js proyectos/views/tableroPersonalizadoView.js proyectos/views/tareasView.js ' +
+    'rrhh/views/artView.js rrhh/views/nominaView.js rrhh/views/reclutamientoView.js tesoreria/views/chequesView.js ' +
+    'tesoreria/views/conciliacionBancariaView.js tesoreria/views/flujoCajaView.js tesoreria/views/margenConsolidadoView.js ' +
+    'tesoreria/views/prestamosView.js tesoreria/views/tesoreriaCuentasView.js ventas/views/comercialReglasView.js ' +
+    'ventas/views/condicionesComercialesView.js ventas/views/suscripcionesView.js woocommerce/views/wooView.js'
+  ).split(' '));
+  const VISTAS_EXENTAS_RATCHET = new Set([
+    'public/modules/pos/views/posView.js',
+    'public/modules/base/views/authView.js',
+    'public/modules/proyectos/views/firmarPublicView.js',
+    'public/modules/base/views/catalogoPublicoView.js',
+    'public/modules/base/views/portalPublicView.js',
+    'public/modules/rrhh/views/fichajePublicView.js',
+  ]);
+  let vistasDeclarativasFuertes = 0;
+  let vistasHibridas = 0;
+  for (const file of publicViewFiles) {
+    const r = rel(file);
+    if (!/View\.js$/.test(r) || VISTAS_EXENTAS_RATCHET.has(r)) continue;
+    const raw = fileContents.get(file) || '';
+    const esFuerte = /mount(ViewSchema|DetailView|EntityView)\s*\(/.test(raw);
+    if (esFuerte) { vistasDeclarativasFuertes += 1; continue; }
+    if (/mountPageView\s*\(/.test(raw)) {
+      vistasHibridas += 1;
+      const clave = r.replace('public/modules/', '');
+      if (!VISTAS_HIBRIDAS_JUSTIFICADAS.has(clave)) {
+        errors.push(`[Regla 8 - Declarativa] ${r} solo usa mountPageView (cuerpo imperativo): montar con mountViewSchema/mountEntityView/mountDetailView o justificar en la lista blanca de auditRules (§8 roadmap)`);
+      }
+    }
+  }
+  infos.push(`[Regla 8 - Declarativa] Vistas fuertes (schema/entidad/detalle): ${vistasDeclarativasFuertes} | híbridas justificadas: ${vistasHibridas}`);
 
   // 8b. CSS: tamaño de módulos <= 950 líneas, .ve-doc-fields-grid responsive y estilo subrayado
   const selectorSources = new Map();
@@ -490,6 +544,53 @@ async function main() {
     }
   }
   infos.push(`[Regla 3 - POO Print] Generadores PDF sobre BasePrintDocument: ${pdfOopCount}`);
+
+  // 13. Documentación consistente con la implementación: links que existen,
+  // versión declarada en CAMBIOS.md y variables de entorno documentadas.
+  {
+    const vistosLinks = new Set();
+    for (const file of docFiles) {
+      const r = rel(file);
+      const raw = fileContents.get(file) || '';
+      for (const m of raw.matchAll(/\[[^\]]*\]\(([^)]+)\)/g)) {
+        const link = String(m[1] || '').split('#')[0].trim();
+        if (!link || /^(https?:|mailto:|\/)/.test(link)) continue;
+        const clave = `${r}->${link}`;
+        if (vistosLinks.has(clave)) continue;
+        vistosLinks.add(clave);
+        const existe = await fs.stat(path.join(path.dirname(file), link)).then(() => true).catch(() => false);
+        if (!existe) {
+          errors.push(`[Regla 13 - Documentación] Link roto en ${r}: ${link}`);
+        }
+      }
+    }
+    try {
+      const pkg = JSON.parse(await fs.readFile(path.join(ROOT, 'package.json'), 'utf8'));
+      const cambios = fileContents.get(docFiles.find((f) => rel(f) === 'docs/CAMBIOS.md')) || '';
+      if (pkg.version && !cambios.includes(`## v${pkg.version} `) && !cambios.includes(`## v${pkg.version}—`)) {
+        errors.push(`[Regla 13 - Documentación] CAMBIOS.md no tiene sección para la versión v${pkg.version} de package.json`);
+      }
+    } catch { /* sin package.json legible: nada que auditar */ }
+    try {
+      const envSrc = fileContents.get(srcAllFiles.find((f) => rel(f) === 'src/config/env.js')) || '';
+      const bloqueTemplate = envSrc.match(/ENV_TEMPLATE_FIELDS\s*=\s*\[([\s\S]*?)\];/)?.[1] || '';
+      const clavesTemplate = [...bloqueTemplate.matchAll(/\['([A-Z_]+)'/g)].map((m) => m[1]);
+      const envExample = await fs.readFile(path.join(ROOT, '.env.example'), 'utf8');
+      const faltantesEnv = clavesTemplate.filter((c) => !new RegExp(`^#?${c}=`, 'm').test(envExample));
+      if (faltantesEnv.length) {
+        errors.push(`[Regla 13 - Documentación] .env.example sin las claves del template: ${faltantesEnv.join(', ')}`);
+      }
+    } catch { /* sin .env.example: nada que auditar */ }
+    try {
+      const roadmap = fileContents.get(docFiles.find((f) => rel(f) === 'docs/ROADMAP_Y_SPECS_PENDIENTES.md')) || '';
+      const numeros = [...roadmap.matchAll(/^## (\d+)\./gm)].map((m) => m[1]);
+      const duplicados = numeros.filter((n, i) => numeros.indexOf(n) !== i);
+      if (duplicados.length) {
+        errors.push(`[Regla 13 - Documentación] Secciones duplicadas en el roadmap: §${[...new Set(duplicados)].join(', §')}`);
+      }
+    } catch { /* sin roadmap legible: nada que auditar */ }
+    infos.push(`[Regla 13 - Documentación] Links, versión, entorno y roadmap consistentes`);
+  }
 
   // ── Regla 10: Desacoplamiento de Integraciones Externas ─────────────────────
   for (const file of fileContents.keys()) {
