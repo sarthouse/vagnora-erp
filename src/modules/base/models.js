@@ -198,6 +198,8 @@ export const BASE_MODELS = {
       padding: { type: 'INTEGER', notNull: true, default: 8, min: 1 },
       siguiente_numero: { type: 'INTEGER', notNull: true, default: 1, min: 1 },
       usa_punto_venta: { type: 'INTEGER', notNull: true, default: 1, boolean: true },
+      formato_anio: { type: 'INTEGER', notNull: true, default: 0, boolean: true },
+      anio_vigente: { type: 'INTEGER', notNull: true, default: 0, min: 0 },
       punto_venta_id: { type: 'INTEGER', references: 'puntos_venta(id)', onDelete: 'CASCADE' },
       tipo_comprobante_code: { type: 'TEXT', default: '' },
       activo: { type: 'INTEGER', notNull: true, default: 1, boolean: true },

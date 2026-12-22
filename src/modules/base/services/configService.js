@@ -644,6 +644,8 @@ export function createSecuencia(b) {
     padding: b.padding ?? 8,
     siguiente_numero: b.siguiente_numero ?? 1,
     usa_punto_venta: b.usa_punto_venta ?? true,
+    formato_anio: b.formato_anio ?? false,
+    anio_vigente: b.anio_vigente ?? 0,
     activo: b.activo ?? true,
   });
   return secuenciaRepo.create(valid);
@@ -910,7 +912,18 @@ export function getNextNumeroDocumento(tipo, puntoVentaNum, { advance = false, c
   const usaPv = Boolean(seq.usa_punto_venta);
   const pvNum = usaPv ? (pv?.numero || parseInt(puntoVentaNum, 10) || 1) : null;
 
-  const piso = Math.max(1, Number(seq.siguiente_numero || 1));
+  // Formato año-número (solo secuencias sin punto de venta): el correlativo
+  // se reinicia cada año y el número sale como PREFIJO-AAAA-0001. Con PV el
+  // formato fiscal no se toca nunca.
+  const usarAnio = !usaPv && Boolean(seq.formato_anio);
+  const anioActual = new Date().getFullYear();
+  let piso = Math.max(1, Number(seq.siguiente_numero || 1));
+  if (usarAnio && Number(seq.anio_vigente || 0) !== anioActual) {
+    piso = 1;
+    if (advance) {
+      scopedSeqRepo.update(seq.id, { anio_vigente: anioActual, siguiente_numero: 1 });
+    }
+  }
   let nextNumber = piso;
   if (advance) {
     const asignado = avanzarSecuenciaAtomico(scopedSeqRepo, seq.id, piso);
@@ -922,8 +935,12 @@ export function getNextNumeroDocumento(tipo, puntoVentaNum, { advance = false, c
   }
   const compPad = String(nextNumber).padStart(padding, '0');
   const pvPart = usaPv ? ` ${String(pvNum).padStart(4, '0')}-` : '';
+  const prefijoLimpio = prefijo.trim();
+  const anioPart = usarAnio
+    ? `${prefijoLimpio && !prefijoLimpio.endsWith('-') && !prefijoLimpio.endsWith(' ') ? '-' : ''}${anioActual}-`
+    : '';
   return {
-    numero: `${prefijo.trim()}${pvPart}${compPad}${sufijo}`,
+    numero: `${prefijoLimpio}${pvPart}${anioPart}${compPad}${sufijo}`,
     punto_venta: pvNum,
     punto_venta_id: pv?.id || null,
     empresa_id: empId,

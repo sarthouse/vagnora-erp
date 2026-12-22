@@ -177,12 +177,13 @@ export async function renderTiposComprobanteView() {
                   { key: 'padding', label: 'Relleno', type: 'number', width: '80px', align: 'right', min: 1, max: 12, editable: true },
                   { key: 'siguiente_numero', label: 'Próx. Nº', type: 'number', width: '100px', align: 'right', min: 1, editable: true },
                   { key: 'usa_punto_venta', label: 'Usa PV', type: 'checkbox', width: '80px', align: 'center', editable: true },
+                  { key: 'formato_anio', label: 'Formato año', type: 'checkbox', width: '95px', align: 'center', editable: true, help: 'Solo sin PV: el correlativo se reinicia cada año (PREFIJO-AAAA-0001)' },
                   { key: 'activo', label: 'Activa', type: 'checkbox', width: '75px', align: 'center', editable: true },
                 ],
                 onCellChange: async ({ row, key, value }) => {
                   try {
                     const payload = {
-                      [key]: (key === 'usa_punto_venta' || key === 'activo')
+                      [key]: (key === 'usa_punto_venta' || key === 'formato_anio' || key === 'activo')
                         ? Boolean(value)
                         : (key === 'padding' || key === 'siguiente_numero' ? Number(value) : value),
                     };
