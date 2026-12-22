@@ -1,5 +1,5 @@
 import { api, toast } from '../../../lib/api.js';
-import { esc, renderActionBtn } from '../../../lib/format.js';
+import { esc, fmtDateTime, renderActionBtn } from '../../../lib/format.js';
 import { showConfirmModal, showFormModal, renderDataTable } from '../../../lib/engine/index.js';
 
 const PERM_CATEGORY_LABELS = {
@@ -252,6 +252,7 @@ export async function renderUsuariosSection(container) {
         { label: 'Email', render: u => `<span class="muted">${esc(u.email || '—')}</span>` },
         { label: 'Grupo', render: u => `<span class="badge badge-confirmado">${esc(u.grupo_nombre || '—')}</span>` },
         { label: 'Estado', render: u => u.activo ? '<span class="badge badge-ok">Activo</span>' : '<span class="badge badge-muted">Inactivo</span>' },
+        { label: 'Último acceso', render: u => u.ultimo_acceso_en ? esc(fmtDateTime(u.ultimo_acceso_en)) : '<span class="muted">Sin ingresos</span>' },
         {
           label: 'Acciones',
           render: u => `<div class="actions">${renderActionBtn({ icon: 'edit', title: 'Editar usuario', href: `/sistema/usuarios/${u.id}` })}${renderActionBtn({ icon: 'power', title: u.activo ? 'Deshabilitar usuario' : 'Habilitar usuario', variant: u.activo ? 'danger' : 'success', attrs: { 'data-toggle-activo': u.id } })}${u.activo && u.email ? renderActionBtn({ icon: 'send', title: 'Enviar recupero de contraseña', attrs: { 'data-recupero-usr': u.id } }) : ''}</div>`,
