@@ -105,7 +105,7 @@ export async function renderDashboardView() {
         { label: '+ Nueva Orden', href: '/ordenes/nueva', primary: true },
       ],
       bodyHtml: `
-      ${buildAppsHtml()}
+      <div id="dash-apps-host">${buildAppsHtml()}</div>
       <div class="card dash-filter-card">
         <div class="dash-filter-bar">
           <div class="dash-presets" id="dash-period-presets">
@@ -194,6 +194,11 @@ export async function renderDashboardView() {
       </div>
     `,
     });
+
+    window.addEventListener('vagnora:modules-ready', () => {
+      const hostApps = root.querySelector('#dash-apps-host');
+      if (hostApps) hostApps.innerHTML = buildAppsHtml();
+    }, { once: true });
 
     root.querySelectorAll('#dash-period-presets [data-periodo]').forEach((btn) => {
       btn.addEventListener('click', () => {

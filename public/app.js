@@ -183,6 +183,7 @@ function setAuthenticatedUI(user) {
               || (el.dataset.permAny && !String(el.dataset.permAny).split(',').map(s2 => s2.trim()).filter(Boolean).some(pp => window.__hasPerm(pp)));
             el.style.display = defaultFrontendRegistry.isEnabled(modId) && !sinPermiso ? '' : 'none';
           });
+          window.dispatchEvent(new CustomEvent('vagnora:modules-ready'));
           sidebar.querySelectorAll('details.nav-group').forEach(grp => {
             if (grp.style.display === 'none') return;
             const visibleTabs = Array.from(grp.querySelectorAll('a.tab')).some(a => a.style.display !== 'none');

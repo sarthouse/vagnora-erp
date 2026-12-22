@@ -191,7 +191,17 @@ const server = http.createServer(async (req, res) => {
       res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
       return res.end(html.replace('</head>', `${ogTags}\n</head>`));
     }
-    res.writeHead(200, { 'Content-Type': MIME_TYPES[ext] || 'application/octet-stream' });
+    const statArchivo = fs.statSync(filePath);
+    const etag = `W/"${statArchivo.size}-${Math.trunc(statArchivo.mtimeMs)}"`;
+    if (req.headers['if-none-match'] === etag) {
+      res.writeHead(304, { ETag: etag, 'Cache-Control': 'no-cache' });
+      return res.end();
+    }
+    res.writeHead(200, {
+      'Content-Type': MIME_TYPES[ext] || 'application/octet-stream',
+      'Cache-Control': 'no-cache',
+      ETag: etag,
+    });
     fs.createReadStream(filePath).pipe(res);
   } catch (err) {
     log.error('Error no manejado en request HTTP', err, { method: req.method, url: req.url, ip: getClientIp(req) });
