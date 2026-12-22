@@ -166,7 +166,7 @@ export async function renderConfigView() {
         await refreshTopbarEmpresaSelector();
         toast('Configuración de empresa guardada');
       } catch {
-        toast('Configuración de empresa guardada. Recargá la página para ver el cambio en el selector.', true);
+        toast('Configuración de empresa guardada. Recargá la página para ver el cambio en el selector.');
       }
     } catch (err) { toast(err.message, true); }
   };

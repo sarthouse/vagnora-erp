@@ -773,6 +773,20 @@ input[type="number"] {
   border-left-color: var(--danger);
 }
 
+.toast.warn {
+  background: var(--warn-bg);
+  color: var(--warn-text);
+  border-color: var(--warn-border);
+  border-left-color: var(--warn-strong);
+}
+
+.toast.info {
+  background: var(--info-bg);
+  color: var(--info-text);
+  border-color: var(--info-border);
+  border-left-color: var(--info);
+}
+
 /* Attribute & Value Pills */
 
 .attr-badges {

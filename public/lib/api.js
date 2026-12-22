@@ -251,14 +251,55 @@ export function apiBlob(url, options = {}) {
   return api(url, { ...options, responseType: 'blob' });
 }
 
-export function toast(msg, isError = false) {
+/**
+ * Traduce los errores crudos más comunes que llegan en inglés (motor de
+ * base de datos, red, carga de módulos, portapapeles) a un mensaje claro
+ * en español, para que ningún toast muestre texto técnico en otro idioma.
+ */
+export function normalizarMensajeToast(msg) {
+  const texto = String(msg?.message ?? msg ?? '').trim().replace(/^Error:\s*/i, '');
+  if (!texto) return 'Ocurrió un problema. Intentá nuevamente.';
+  const reglas = [
+    [/unique constraint failed/i, 'Ya existe un registro con esos datos. Revisá los valores e intentá nuevamente.'],
+    [/foreign key constraint failed/i, 'Falta un dato relacionado para guardar este registro. Verificá las asociaciones e intentá nuevamente.'],
+    [/database is locked|database table is locked|sqlite_busy/i, 'La base de datos está ocupada en este momento. Intentá nuevamente en unos segundos.'],
+    [/chunkloaderror|loading chunk|failed to (load|fetch) dynamically imported module|importing a module script failed/i, 'No se pudo cargar una parte de la pantalla. Recargá la página con Ctrl+Shift+R e intentá nuevamente.'],
+    [/failed to fetch|networkerror|load failed|fetch failed|econnrefused|enotfound/i, 'Sin conexión con el servidor. Verificá que el servidor esté activo e intentá nuevamente.'],
+    [/unexpected token|invalid json|not valid json/i, 'La respuesta del servidor no se pudo interpretar. Intentá nuevamente.'],
+    [/invalid (api )?token|invalid api key|unauthorized/i, 'Sin autorización. Revisá las credenciales e intentá nuevamente.'],
+    [/clipboard|notallowederror/i, 'El navegador no permitió copiar al portapapeles. Copiá el texto manualmente.'],
+    [/aborterror|the operation was aborted|signal is aborted/i, 'La operación fue cancelada.'],
+    [/enoent|no such file/i, 'No se encontró el archivo indicado.'],
+    [/timed?\s?out|etimedout/i, 'La operación tardó demasiado. Intentá nuevamente.'],
+    [/^failed to\b/i, 'No se pudo completar la operación. Intentá nuevamente.'],
+  ];
+  for (const [patron, reemplazo] of reglas) {
+    if (patron.test(texto)) return reemplazo;
+  }
+  return texto;
+}
+
+/**
+ * Aviso flotante. El segundo argumento acepta el tipo ('ok', 'warn',
+ * 'info', 'error') o el booleano histórico: true es error, false es éxito.
+ * Sin segundo argumento el aviso es de éxito.
+ */
+export function toast(msg, tipo = 'ok') {
   const container = document.getElementById('toast-container');
   if (!container) return;
+  const clase = (tipo === true || tipo === 'error' || tipo === 'danger')
+    ? ' error'
+    : (tipo === 'warn' || tipo === 'warning')
+      ? ' warn'
+      : (tipo === 'info')
+        ? ' info'
+        : '';
   const el = document.createElement('div');
-  el.className = `toast ${isError ? 'error' : ''}`;
-  el.textContent = msg;
+  el.className = `toast${clase}`;
+  el.setAttribute('role', clase === ' error' ? 'alert' : 'status');
+  el.textContent = normalizarMensajeToast(msg);
   container.appendChild(el);
-  setTimeout(() => el.remove(), 3200);
+  setTimeout(() => el.remove(), clase === ' error' ? 4500 : 3200);
 }
 
 export async function refreshKPIs() {

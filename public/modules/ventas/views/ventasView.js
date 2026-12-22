@@ -967,7 +967,7 @@ export async function renderVentaFormView({ id } = {}) {
       ...(() => {
         const emitVentaPdf = async () => {
           if (!isEdit) {
-            toast('Guardá la venta para imprimir el comprobante.', true);
+            toast('Guardá la venta para imprimir el comprobante.', 'warn');
             return;
           }
           await openPdfFromGetEndpoint(`/api/print/venta/${id}/pdf`);

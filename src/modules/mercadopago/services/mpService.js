@@ -1051,7 +1051,7 @@ export class MercadoPagoService {
     const data = await res.json().catch(() => ({}));
     if (!res.ok) {
       const detalle = data?.message || data?.error || '';
-      throw new Error(detalle ? `${detalle} (HTTP ${res.status})` : `Mercado Pago respondió ${res.status} en ${path}`);
+      throw new Error(detalle ? `Mercado Pago respondió un error (HTTP ${res.status}): ${detalle}` : `Mercado Pago respondió ${res.status} en ${path}`);
     }
     return data;
   }

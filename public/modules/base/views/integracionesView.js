@@ -227,7 +227,7 @@ async function renderWebhooksTab(container, allEvents) {
           b.addEventListener('click', async () => {
             try {
               const out = await api(`/api/webhooks/deliveries/${b.dataset.retry}/retry`, { method: 'POST', body: {} });
-              toast(`Reintento: ${out.estado} (HTTP ${out.http_status || '-'})`);
+              toast(`Reintento del envío: ${out.estado} · HTTP ${out.http_status || '-'}`, out.estado !== 'enviado');
               openDeliveriesModal(wh);
             } catch (err) {
               toast(err.message || 'Error al reintentar', true);
@@ -276,7 +276,7 @@ async function renderWebhooksTab(container, allEvents) {
       else if (act === 'test') {
         try {
           const res = await api(`/api/webhooks/${id}/test`, { method: 'POST', body: {} });
-          toast(`Ping ${res.estado} (HTTP ${res.http_status || '-'})`, res.estado !== 'enviado');
+          toast(`Prueba del webhook: ${res.estado} · HTTP ${res.http_status || '-'}`, res.estado !== 'enviado');
         } catch (err) {
           toast(err.message || 'Error al probar webhook', true);
         }
@@ -444,7 +444,7 @@ export async function renderWebhookDetalleView({ webhookId = null } = {}) {
       b.addEventListener('click', async () => {
         try {
           const out = await api(`/api/webhooks/deliveries/${b.dataset.whRetry}/retry`, { method: 'POST', body: {} });
-          toast(`Reintento: ${out.estado} (HTTP ${out.http_status || '-'})`, out.estado !== 'enviado');
+          toast(`Reintento del envío: ${out.estado} · HTTP ${out.http_status || '-'}`, out.estado !== 'enviado');
           await drawDeliveries();
         } catch (err) {
           toast(err.message || 'Error al reintentar', true);
@@ -457,7 +457,7 @@ export async function renderWebhookDetalleView({ webhookId = null } = {}) {
   root.querySelector('#wh-btn-test')?.addEventListener('click', async () => {
     try {
       const res = await api(`/api/webhooks/${existing.id}/test`, { method: 'POST', body: {} });
-      toast(`Ping ${res.estado} (HTTP ${res.http_status || '-'})`, res.estado !== 'enviado');
+      toast(`Prueba del webhook: ${res.estado} · HTTP ${res.http_status || '-'}`, res.estado !== 'enviado');
       await drawDeliveries();
     } catch (err) {
       toast(err.message || 'Error al probar webhook', true);
