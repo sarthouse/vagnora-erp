@@ -52,8 +52,7 @@ export class LogisticaProviderService {
     const op = this.operacionRepo.findById(Number(operacionId));
     if (!op) return null;
     const codigo = String(op.codigo_seguimiento || '').trim();
-    const metodo = op.metodo_envio_id ? this.metodoEnvioRepo.findById(Number(op.metodo_envio_id)) : null;
-    const proveedorKey = normalizarProveedorLogistica(metodo?.nombre || op.envio || '');
+    const proveedorKey = this._proveedorDeOperacion(op);
     if (!codigo) {
       return { operacion_id: op.id, codigo: null, proveedor: proveedorKey, estado: 'Sin código de seguimiento', detalle: 'La operación no tiene código de seguimiento cargado.' };
     }
@@ -66,6 +65,46 @@ export class LogisticaProviderService {
     }
     const resultado = await this.consultarTracking(config, codigo, opts);
     return { operacion_id: op.id, ...resultado };
+  }
+
+  _proveedorDeOperacion(op) {
+    const metodo = op?.metodo_envio_id ? this.metodoEnvioRepo.findById(Number(op.metodo_envio_id)) : null;
+    return normalizarProveedorLogistica(metodo?.nombre || op?.envio || '');
+  }
+
+  /**
+   * Crea el envío (etiqueta) de una operación de stock con el proveedor de
+   * su método de envío. Sin credenciales activas devuelve un error legible
+   * sin tocar la operación. Si el proveedor devuelve un código de
+   * seguimiento nuevo, queda guardado en la operación.
+   */
+  async crearEnvioOperacion(operacionId, datos = {}, opts = {}) {
+    const op = this.operacionRepo.findById(Number(operacionId));
+    if (!op) return null;
+    const proveedorKey = this._proveedorDeOperacion(op);
+    if (!proveedorKey) throw new Error('El método de envío no coincide con un proveedor logístico conocido. Cargá el transportista en la operación.');
+    const config = this.getConfigParaProveedor(proveedorKey);
+    if (!config) throw new Error('No hay credenciales activas para este proveedor en Configuración → Logística.');
+    const payload = {
+      referencia: op.numero || String(op.id),
+      bultos: Number(op.bultos || 0) || 1,
+      ...(op.codigo_seguimiento ? { codigo_seguimiento: op.codigo_seguimiento } : {}),
+      ...datos,
+    };
+    const data = await this.crearEnvio(config, payload, opts);
+    const codigoNuevo = String(
+      data?.codigo_seguimiento || data?.codigo || data?.tracking || data?.nro_envio || data?.numero_envio || ''
+    ).trim();
+    if (codigoNuevo && codigoNuevo !== String(op.codigo_seguimiento || '').trim()) {
+      this.operacionRepo.update(op.id, { codigo_seguimiento: codigoNuevo });
+    }
+    return {
+      operacion_id: op.id,
+      proveedor: proveedorKey,
+      codigo_seguimiento: codigoNuevo || String(op.codigo_seguimiento || ''),
+      etiqueta_url: data?.etiqueta_url || data?.url_etiqueta || data?.etiqueta || null,
+      raw: data,
+    };
   }
 
   _fetcher(extra = {}) {

@@ -1204,7 +1204,10 @@ export async function renderOperacionStockDetalleView({ id }) {
         <div class="actions mt-md">
           <button type="button" id="btn-opd-save-envio" class="btn btn-primary">Guardar envío</button>
           ${(() => { const seg = linkSeguimientoEnvio({ codigo_seguimiento: op.codigo_seguimiento, transportista: op.transportista_nombre || '', proveedor_envio: op.metodo_envio_nombre || op.envio || '' }); return seg.url ? `<a class="btn" href="${esc(seg.url)}" target="_blank" rel="noopener">Seguir envío</a><button type="button" class="btn" id="btn-opd-copy-seg">Copiar código</button>` : (seg.codigo ? `<button type="button" class="btn" id="btn-opd-copy-seg">Copiar código</button>` : ''); })()}
+          <button type="button" class="btn" id="btn-opd-consultar-tracking">Consultar estado</button>
+          <button type="button" class="btn" id="btn-opd-generar-etiqueta">Generar etiqueta</button>
         </div>
+        <div id="opd-tracking-result" class="muted text-sm mt-sm" role="status"></div>
       </div>
     </div>
   `;
@@ -1478,6 +1481,27 @@ export async function renderOperacionStockDetalleView({ id }) {
         if (!cod) return;
         try { await navigator.clipboard.writeText(cod); toast('Código de seguimiento copiado'); }
         catch { toast(cod); }
+      });
+      const mostrarTracking = (texto) => {
+        const host = container.querySelector('#opd-tracking-result');
+        if (host) host.textContent = texto;
+      };
+      container.querySelector('#btn-opd-consultar-tracking')?.addEventListener('click', async () => {
+        try {
+          mostrarTracking('Consultando el estado del envío…');
+          const r = await api(`/api/operaciones/${id}/tracking/consultar`, { method: 'POST' });
+          mostrarTracking([r.estado, r.detalle].filter(Boolean).join(' · ') || 'Sin novedades del proveedor.');
+        } catch (err) { mostrarTracking(''); toast(err.message, true); }
+      });
+      container.querySelector('#btn-opd-generar-etiqueta')?.addEventListener('click', async () => {
+        try {
+          const r = await api(`/api/operaciones/${id}/etiqueta`, { method: 'POST', body: {} });
+          mostrarTracking(r.codigo_seguimiento ? `Etiqueta creada. Código de seguimiento: ${r.codigo_seguimiento}` : 'Etiqueta creada con el proveedor.');
+          if (r.etiqueta_url) window.open(r.etiqueta_url, '_blank', 'noopener');
+          if (r.codigo_seguimiento && r.codigo_seguimiento !== String(op.codigo_seguimiento || '')) {
+            await renderOperacionStockDetalleView({ id });
+          }
+        } catch (err) { mostrarTracking(''); toast(err.message, true); }
       });
       container.querySelector('#btn-opd-save-envio')?.addEventListener('click', async () => {
         try {

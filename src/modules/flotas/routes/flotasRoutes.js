@@ -40,4 +40,13 @@ router.post('/api/operaciones/:id/tracking/consultar', async ({ params, user }) 
   return orNotFound(await defaultLogisticaProviderService.consultarTrackingOperacion(Number(params.id)), 'Operación no encontrada');
 }, { status: 200 });
 
+router.post('/api/operaciones/:id/etiqueta', async ({ params, body, user }) => {
+  if (user && !hasPermission(user, 'flotas.editar') && !hasPermission(user, 'sistema.config')) {
+    const err = new Error('Permiso denegado (flotas.editar)');
+    err.status = 403;
+    throw err;
+  }
+  return orNotFound(await defaultLogisticaProviderService.crearEnvioOperacion(Number(params.id), body || {}), 'Operación no encontrada');
+}, { status: 200 });
+
 export const handleFlotasRoutes = router.handler();
