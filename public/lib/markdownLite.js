@@ -22,6 +22,7 @@ function inlineMd(texto) {
   html = html.replace(/`([^`]+)`/g, '<code>$1</code>');
   html = html.replace(/\[([^\]]+)\]\(([^)\s]+)\)/g, (m, label, url) => `<a href="${escaparHtml(urlSegura(url))}">${label}</a>`);
   html = html.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
+  html = html.replace(/~~([^~\n]+)~~/g, '<s>$1</s>');
   html = html.replace(/(^|[^*])\*([^*\n]+)\*/g, '$1<em>$2</em>');
   html = html.replace(/(^|[^\w])_([^_\n]+)_(?!\w)/g, '$1<em>$2</em>');
   return html;
@@ -89,6 +90,7 @@ function inlineHtml(html) {
   texto = texto.replace(/<b[^>]*>([\s\S]*?)<\/b>/gi, '**$1**');
   texto = texto.replace(/<em[^>]*>([\s\S]*?)<\/em>/gi, '*$1*');
   texto = texto.replace(/<i[^>]*>([\s\S]*?)<\/i>/gi, '*$1*');
+  texto = texto.replace(/<(?:s|strike|del)[^>]*>([\s\S]*?)<\/(?:s|strike|del)>/gi, '~~$1~~');
   texto = texto.replace(/<a[^>]*href="([^"]*)"[^>]*>([\s\S]*?)<\/a>/gi, '[$2]($1)');
   texto = texto.replace(/<[^>]+>/g, '');
   return decodificarEntidades(texto).trim();

@@ -82,6 +82,72 @@ export async function renderMensajesView() {
     if (btnProgramar) btnProgramar.hidden = !((hayTexto || (hayAdjunto && !adjuntoEsAudio)) && !grabacionVoz);
   };
 
+  // Formato acotado del compositor y de la edición: envuelve la selección
+  // con sintaxis Markdown (el cuerpo sigue guardándose como texto plano).
+  const botonesFormatoHtml = () => [
+    ['negrita', 'Negrita'], ['cursiva', 'Cursiva'], ['tachado', 'Tachado'],
+    ['codigo', 'Código'], ['cita', 'Cita'], ['lista', 'Lista'], ['enlace', 'Enlace'],
+  ].map(([tipo, label]) => `<button type="button" class="btn btn-sm msg-formato-btn" data-formato="${tipo}" title="${label} en el texto seleccionado" aria-label="${label}">${label}</button>`).join('');
+
+  const aplicarFormatoTexto = (el, tipo) => {
+    if (!el) return;
+    el.focus();
+    const valor = el.value || '';
+    const inicio = el.selectionStart ?? valor.length;
+    const fin = el.selectionEnd ?? inicio;
+    const seleccionado = valor.slice(inicio, fin);
+    const reemplazar = (desde, hasta, texto, selDesde, selHasta) => {
+      el.setRangeText(texto, desde, hasta, 'end');
+      el.focus();
+      el.selectionStart = desde + selDesde;
+      el.selectionEnd = desde + selHasta;
+      el.dispatchEvent(new Event('input', { bubbles: true }));
+    };
+    const inline = { negrita: ['**', 'texto'], cursiva: ['*', 'texto'], tachado: ['~~', 'texto'] }[tipo];
+    if (inline) {
+      const [marcas, placeholder] = inline;
+      if (seleccionado.length > marcas.length * 2 && seleccionado.startsWith(marcas) && seleccionado.endsWith(marcas)) {
+        const interno = seleccionado.slice(marcas.length, -marcas.length);
+        reemplazar(inicio, fin, interno, 0, interno.length);
+      } else {
+        const interno = seleccionado || placeholder;
+        reemplazar(inicio, fin, `${marcas}${interno}${marcas}`, marcas.length, marcas.length + interno.length);
+      }
+      return;
+    }
+    if (tipo === 'codigo') {
+      const conSaltos = seleccionado.includes('\n');
+      const marcas = conSaltos ? '```\n' : '`';
+      const cierre = conSaltos ? '\n```' : '`';
+      const interno = seleccionado || 'codigo';
+      reemplazar(inicio, fin, `${marcas}${interno}${cierre}`, marcas.length, marcas.length + interno.length);
+      return;
+    }
+    if (tipo === 'cita' || tipo === 'lista') {
+      const prefijo = tipo === 'cita' ? '> ' : '- ';
+      const desdeLinea = valor.lastIndexOf('\n', inicio - 1) + 1;
+      const hastaLinea = valor.indexOf('\n', fin);
+      const hasta = hastaLinea === -1 ? valor.length : hastaLinea;
+      const lineas = valor.slice(desdeLinea, hasta).split('\n');
+      const yaPrefijadas = lineas.some((l) => l.trim()) && lineas.every((l) => !l.trim() || l.startsWith(prefijo));
+      const transformadas = yaPrefijadas
+        ? lineas.map((l) => l.startsWith(prefijo) ? l.slice(prefijo.length) : l)
+        : lineas.map((l) => `${prefijo}${l}`);
+      const texto = transformadas.join('\n');
+      reemplazar(desdeLinea, hasta, texto, 0, texto.length);
+      return;
+    }
+    if (tipo === 'enlace') {
+      const limpio = seleccionado.trim().replace(/\s*\n\s*/g, ' ');
+      const esUrl = /^https?:\/\/\S+$/.test(limpio);
+      const label = (esUrl ? limpio : limpio.replaceAll(']', '') || 'texto del enlace');
+      const url = esUrl ? limpio : 'https://';
+      const texto = `[${label}](${url})`;
+      const urlDesde = label.length + 3;
+      reemplazar(inicio, fin, texto, urlDesde, urlDesde + url.length);
+    }
+  };
+
   const haceCuanto = (iso) => {
     if (!iso) return 'Sin conexión registrada';
     const dif = Date.now() - new Date(iso).getTime();
@@ -2770,6 +2836,7 @@ export async function renderMensajesView() {
             <div class="msg-preview-bar" id="msg-respuesta-chip" hidden></div>
             <div class="msg-preview-bar" id="msg-adjunto-chip" hidden></div>
             <div class="msg-composer-preview-mini" id="msg-link-preview-chip" hidden></div>
+            <div class="msg-formato-bar" id="msg-formato-bar" role="toolbar" aria-label="Formato de texto" hidden>${botonesFormatoHtml()}</div>
           <div class="msg-composer">
             <div class="msg-ayuda-pop msg-composer-pop" id="msg-plantillas-pop" hidden>
               <div class="msg-composer-pop-titulo">Respuestas rápidas</div>
@@ -2804,6 +2871,7 @@ export async function renderMensajesView() {
               <button type="button" data-ayuda-cmd="/ayuda"><strong>/ayuda</strong><span>Mostrar estos comandos</span></button>
             </div>
             <span class="msg-composer-btns">
+              <button type="button" class="btn btn-icon msg-formato-toggle" id="msg-formato-btn" title="Formato de texto" aria-label="Formato de texto" aria-expanded="false">Aa</button>
               ${renderActionBtn({ icon: 'emoji', title: 'Emojis', attrs: { id: 'msg-emojis-btn' } })}
               ${renderActionBtn({ icon: 'attach', title: 'Adjuntar archivo', attrs: { id: 'msg-adjuntar' } })}
               ${renderActionBtn({ icon: 'zap', title: 'Respuestas rápidas', attrs: { id: 'msg-plantillas-btn' } })}
@@ -3053,6 +3121,9 @@ export async function renderMensajesView() {
     root.querySelectorAll('.msg-picker-emojis.is-open').forEach((p) => { p.classList.remove('is-open'); p.hidden = true; });
     root.querySelectorAll('[data-recordatorio-pop]').forEach((p) => { p.hidden = true; });
     root.querySelectorAll('#msg-plantillas-pop, #msg-programar-pop, #msg-encuesta-pop, #msg-ayuda-pop').forEach((p) => { p.hidden = true; });
+    const barFormato = root.querySelector('#msg-formato-bar');
+    if (barFormato) barFormato.hidden = true;
+    root.querySelector('#msg-formato-btn')?.setAttribute('aria-expanded', 'false');
   });
   root.querySelector('#msg-nuevo-canal')?.addEventListener('click', () => nuevoCanal(''));
   root.querySelector('#msg-enviar-icono')?.addEventListener('click', enviar);
@@ -3328,6 +3399,23 @@ export async function renderMensajesView() {
     }
     if (conCtrl || enterEnvia) enviarAhora();
   });
+
+  // Barra de formato: se despliega con «Aa» y no pierde la selección al tocar un botón
+  {
+    const barFormato = root.querySelector('#msg-formato-bar');
+    const btnFormato = root.querySelector('#msg-formato-btn');
+    btnFormato?.addEventListener('mousedown', (e) => { e.preventDefault(); });
+    btnFormato?.addEventListener('click', () => {
+      if (!barFormato) return;
+      barFormato.hidden = !barFormato.hidden;
+      btnFormato.setAttribute('aria-expanded', String(!barFormato.hidden));
+      inputEl()?.focus();
+    });
+    barFormato?.querySelectorAll('[data-formato]').forEach((btn) => {
+      btn.addEventListener('mousedown', (e) => { e.preventDefault(); });
+      btn.addEventListener('click', () => aplicarFormatoTexto(inputEl(), btn.dataset.formato));
+    });
+  }
 
   const pintarSugerenciasMencion = () => {
     const caja = root.querySelector('#msg-menciones');
@@ -3841,11 +3929,16 @@ export async function renderMensajesView() {
       const caja = document.createElement('div');
       caja.className = 'msg-editar-caja';
       caja.innerHTML = `
+        <div class="msg-formato-bar">${botonesFormatoHtml()}</div>
         <textarea rows="2">${esc(original.cuerpo || '')}</textarea>
         <span class="msg-composer-btns">
           <button type="button" class="btn btn-sm" data-editar-cancelar>Cancelar</button>
           <button type="button" class="btn btn-sm btn-primary" data-editar-guardar="${original.id}">Guardar</button>
         </span>`;
+      caja.querySelectorAll('[data-formato]').forEach((btn) => {
+        btn.addEventListener('mousedown', (e) => { e.preventDefault(); });
+        btn.addEventListener('click', () => aplicarFormatoTexto(caja.querySelector('textarea'), btn.dataset.formato));
+      });
       const cuerpoEl = linea.querySelector('.msg-rich');
       if (cuerpoEl) cuerpoEl.replaceWith(caja);
       caja.querySelector('textarea')?.focus();

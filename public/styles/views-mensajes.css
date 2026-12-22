@@ -514,6 +514,11 @@ html:not([data-theme="dark"]) .msg-fondo-paleta.paleta-oscuro { display: none; }
 }
 .msg-soltar-zona[hidden] { display: none; }
 .msg-composer-btns { display: flex; gap: 6px; align-items: stretch; }
+.msg-formato-bar { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
+.msg-formato-bar[hidden] { display: none; }
+.msg-formato-btn { min-height: 32px; }
+.msg-formato-toggle { font-weight: var(--fw-bold); }
+.msg-editar-caja .msg-formato-bar { margin-bottom: 2px; }
 .msg-ayuda-pop {
   position: absolute; left: 18px; bottom: calc(100% + 6px); z-index: var(--z-dropdown);
   width: 300px; max-width: calc(100% - 36px);
