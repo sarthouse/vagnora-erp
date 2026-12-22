@@ -91,6 +91,7 @@ export async function renderConfigView() {
     hora_24: Number(empresa.hora_24 ?? 1) !== 0 ? 1 : 0,
     zona_horaria: empresa.zona_horaria || 'America/Argentina/Buenos_Aires',
     adjunto_max_mb: Number(empresa.adjunto_max_mb ?? 10) || 10,
+    fichaje_auto_login: Number(empresa.fichaje_auto_login ?? 0) === 1,
     formato_decimales_cantidad: Number(empresa.formato_decimales_cantidad ?? 3),
     formato_decimales_porcentaje: Number(empresa.formato_decimales_porcentaje ?? 1),
     ...decPorDominioInit,
@@ -404,6 +405,12 @@ export async function renderConfigView() {
                           max: campo === 'porcentaje' ? 2 : 4,
                           step: 1,
                         }))),
+                      ],
+                    },
+                    {
+                      title: 'Recursos humanos',
+                      fields: [
+                        { name: 'fichaje_auto_login', label: 'Fichar entrada automáticamente al iniciar sesión', type: 'checkbox', help: 'Al iniciar sesión, si el usuario tiene legajo de empleado activo, se registra la entrada si todavía no hay una jornada abierta. Si ya fichó por kiosco o botón, no duplica. La salida y las pausas siempre se marcan a mano.' },
                       ],
                     },
                     {

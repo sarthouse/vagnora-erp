@@ -763,6 +763,33 @@ export class NominaService {
     }, null);
   }
 
+  /**
+   * Entrada automática al iniciar sesión (opt-in por empresa): ficha solo si
+   * no hay una jornada abierta (entrada sin salida posterior, de cualquier
+   * origen). Nunca bloquea el login: ante cualquier problema devuelve null.
+   */
+  ficharEntradaAutoLogin(empleadoId, user = null) {
+    try {
+      if (!this.estadoFichajes().habilitado) return null;
+      const emp = empleadoRepo.findById(Number(empleadoId));
+      if (!emp || Number(emp.activo) === 0 || String(emp.fecha_baja || '').trim()) return null;
+      const fichajes = fichajeRepo.query().where('empleado_id', emp.id).orderBy('fecha_hora', 'ASC').all();
+      let abierta = false;
+      for (const f of fichajes) {
+        if (f.tipo === TIPOS_FICHAJE.ENTRADA) abierta = true;
+        else if (f.tipo === TIPOS_FICHAJE.SALIDA) abierta = false;
+      }
+      if (abierta) return null;
+      return this.ficharEmpleado(emp.id, {
+        tipo: TIPOS_FICHAJE.ENTRADA,
+        origen: ORIGENES_FICHAJE.LOGIN,
+        notas: 'Automática al iniciar sesión',
+      }, user);
+    } catch {
+      return null;
+    }
+  }
+
   /** Reporte de control horario agrupado por empleado y día, con llegada tarde. */
   getControlHorarioPeriodo({ periodo = '', desde = null, hasta = null, empleado_id = null } = {}) {
     let d = desde ? String(desde).slice(0, 10) : null;
@@ -2747,6 +2774,7 @@ export const updateComunicacionEmpleado = (...args) => defaultNominaService.upda
 export const deleteComunicacionEmpleado = (...args) => defaultNominaService.deleteComunicacionEmpleado(...args);
 export const completarChecklistEgreso = (...args) => defaultNominaService.completarChecklistEgreso(...args);
 export const ficharEmpleado = (...args) => defaultNominaService.ficharEmpleado(...args);
+export const ficharEntradaAutoLogin = (...args) => defaultNominaService.ficharEntradaAutoLogin(...args);
 export const listFichajesEmpleado = (...args) => defaultNominaService.listFichajesEmpleado(...args);
 export const ficharConPinKiosco = (...args) => defaultNominaService.ficharConPinKiosco(...args);
 export const estadoFichajes = (...args) => defaultNominaService.estadoFichajes(...args);

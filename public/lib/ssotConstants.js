@@ -154,6 +154,7 @@ export const ORIGENES_FICHAJE = Object.freeze({
   PORTAL: 'portal',
   ADMIN: 'admin',
   KIOSCO: 'kiosco',
+  LOGIN: 'login',
 });
 
 export const TIPOS_FICHAJE = Object.freeze({

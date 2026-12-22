@@ -182,6 +182,7 @@ function buildEmpresaPayload(b, cur = {}) {
     alerta_wal_mb: b.alerta_wal_mb !== undefined ? Math.max(0, Number(b.alerta_wal_mb) || 0) : (cur.alerta_wal_mb ?? 50),
     rrhh_tope_indemnizatorio: b.rrhh_tope_indemnizatorio !== undefined ? ((b.rrhh_tope_indemnizatorio === null || b.rrhh_tope_indemnizatorio === '') ? null : Math.max(0, Number(b.rrhh_tope_indemnizatorio) || 0)) : (cur.rrhh_tope_indemnizatorio ?? null),
     rrhh_aplicar_vizzoti: b.rrhh_aplicar_vizzoti !== undefined ? (b.rrhh_aplicar_vizzoti ? 1 : 0) : (Number(cur.rrhh_aplicar_vizzoti) === 1 ? 1 : 0),
+    fichaje_auto_login: b.fichaje_auto_login !== undefined ? (b.fichaje_auto_login ? 1 : 0) : (Number(cur.fichaje_auto_login) === 1 ? 1 : 0),
     catalogo_publico_habilitado: b.catalogo_publico_habilitado !== undefined ? (b.catalogo_publico_habilitado ? 1 : 0) : (Number(cur.catalogo_publico_habilitado) === 1 ? 1 : 0),
     catalogo_slug: b.catalogo_slug !== undefined ? slugCatalogo(b.catalogo_slug) : (cur.catalogo_slug || ''),
     catalogo_lista_precio_id: b.catalogo_lista_precio_id !== undefined ? (b.catalogo_lista_precio_id ? Number(b.catalogo_lista_precio_id) : null) : (cur.catalogo_lista_precio_id ?? null),
