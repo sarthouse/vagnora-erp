@@ -32,6 +32,7 @@ export class ProyectoEventoService {
     this.suscripcionRepo = deps.suscripcionRepo || new BaseRepository({ model: MODELS.suscripciones });
     this.pedidoRepo = deps.pedidoRepo || new BaseRepository({ model: MODELS.pedidos });
     this.ventaRepo = deps.ventaRepo || new BaseRepository({ model: MODELS.ventas });
+    this.serialRepo = deps.serialRepo || new BaseRepository({ model: MODELS.stock_seriales });
     this.casoRepo = deps.casoRepo || new BaseRepository({ model: MODELS.casos });
     this.empleadoRepo = deps.empleadoRepo || new BaseRepository({ model: MODELS.empleados });
     this.vehiculoRepo = deps.vehiculoRepo || new BaseRepository({ model: MODELS.flotas_vehiculos });
@@ -256,6 +257,7 @@ export class ProyectoEventoService {
 
     const facturasVencidas = this._facturasPorVencer(inRange);
     const fceTacitas = this._fceAceptacionTacita(inRange);
+    const garantiasVenc = this._garantiasPorVencer(inRange);
 
     let afipItems = [];
     try {
@@ -676,7 +678,7 @@ export class ProyectoEventoService {
       } catch { return []; }
     })();
 
-    return [...eventos, ...hitos, ...tareas, ...suscripciones, ...requerimientos, ...facturasVencidas, ...fceTacitas, ...afipItems, ...casos, ...legales, ...flota, ...egresos, ...legal, ...crmAcciones, ...altasMedicas, ...tesoreria]
+    return [...eventos, ...hitos, ...tareas, ...suscripciones, ...requerimientos, ...facturasVencidas, ...fceTacitas, ...garantiasVenc, ...afipItems, ...casos, ...legales, ...flota, ...egresos, ...legal, ...crmAcciones, ...altasMedicas, ...tesoreria]
       .sort((a, b) => a.fecha.localeCompare(b.fecha));
   }
 
@@ -705,6 +707,37 @@ export class ProyectoEventoService {
         fecha: cut10(v.fce_vence_aceptacion_tacita),
         fecha_inicio: cut10(v.fce_vence_aceptacion_tacita),
         fecha_fin: cut10(v.fce_vence_aceptacion_tacita),
+        todo_el_dia: true,
+        responsable_nombre: '',
+      }));
+    } catch {
+      return [];
+    }
+  }
+
+  _garantiasPorVencer(inRange) {
+    try {
+      const filas = this.serialRepo.query('ss')
+        .select('ss.id, ss.codigo, ss.garantia_hasta, ss.producto_id, p.nombre as producto_nombre')
+        .innerJoin('productos', 'p', 'p.id', 'ss.producto_id')
+        .where('ss.estado', 'vendido')
+        .where('ss.garantia_hasta', '!=', '')
+        .whereNotNull('ss.garantia_hasta')
+        .all()
+        .filter((s) => inRange(s.garantia_hasta));
+      return filas.map((s) => ({
+        uid: `garantia_vencimiento-${s.id}`,
+        origen: 'garantia_vencimiento',
+        id: s.id,
+        proyecto_id: null,
+        proyecto_nombre: '',
+        titulo: `Vence garantía ${s.codigo || `#${s.id}`} · ${s.producto_nombre || ''}`.trim(),
+        descripcion: '',
+        tipo: 'garantia_vencimiento',
+        estado: '',
+        fecha: cut10(s.garantia_hasta),
+        fecha_inicio: cut10(s.garantia_hasta),
+        fecha_fin: cut10(s.garantia_hasta),
         todo_el_dia: true,
         responsable_nombre: '',
       }));

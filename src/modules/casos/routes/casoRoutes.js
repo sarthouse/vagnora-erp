@@ -15,6 +15,8 @@ const router = createRouter()
     defaultCasoService.cambiarEstado(Number(params.id), body?.estado || '', { resolucion: body?.resolucion ?? null }, user),
     'Caso no encontrado',
   ), { status: 200 })
+  .post('/api/casos/:id/generar-cambio', async ({ params, body, user }) => orNotFound(await defaultCasoService.generarCambioCaso(Number(params.id), body || {}, user), 'Caso no encontrado'), { status: 200 })
+  .post('/api/casos/:id/resolver-qc', ({ params, body, user }) => orNotFound(defaultCasoService.resolverQcHoldCaso(Number(params.id), body || {}, user), 'Caso no encontrado'), { status: 200 })
   .del('/api/casos/:id', ({ params }) => { orNotFound(defaultCasoService.deleteCaso(Number(params.id)) ? true : null, 'Caso no encontrado'); return { ok: true }; });
 
 export const handleCasoRoutes = router.handler();

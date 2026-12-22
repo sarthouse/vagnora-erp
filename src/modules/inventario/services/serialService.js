@@ -39,7 +39,7 @@ export function parseCodigosSeriales(linea = {}) {
 
 function infoProductoSerial(productoId) {
   return productoRepo.query('p')
-    .select('p.id, p.nombre, pt.udm, pt.requiere_serial')
+    .select('p.id, p.nombre, pt.udm, pt.requiere_serial, pt.garantia_meses')
     .innerJoin('v_plantillas', 'pt', 'pt.id', 'p.plantilla_id')
     .where('p.id', Number(productoId))
     .get() || null;
@@ -165,6 +165,15 @@ export class SerialService {
           if (existente) {
             throw new Error(`La serie ${codigo} del producto "${prod.nombre}" ya existe (estado ${existente.estado}). Cada serie ingresa una sola vez.`);
           }
+          // Sin fecha manual, el plazo de la plantilla completa la garantía sola.
+          let garantiaHasta = String(linea.garantia_hasta || '').trim().slice(0, 10);
+          if (!garantiaHasta && Number(prod?.garantia_meses || 0) > 0) {
+            const base = new Date(`${String(op.fecha || new Date().toISOString()).slice(0, 10)}T00:00:00Z`);
+            if (!Number.isNaN(base.getTime())) {
+              base.setUTCMonth(base.getUTCMonth() + Number(prod.garantia_meses));
+              garantiaHasta = base.toISOString().slice(0, 10);
+            }
+          }
           this.serialRepo.create({
             producto_id: Number(linea.producto_id),
             lote_id: linea.lote_id ? Number(linea.lote_id) : null,
@@ -172,7 +181,7 @@ export class SerialService {
             estado: 'en_stock',
             ubicacion_id: ubicacionIngreso ? Number(ubicacionIngreso) : null,
             costo_unitario: Math.max(0, Number(linea.costo_unitario || 0)),
-            garantia_hasta: String(linea.garantia_hasta || '').trim().slice(0, 10),
+            garantia_hasta: garantiaHasta,
             operacion_ingreso_id: op.id ? Number(op.id) : null,
           });
         }

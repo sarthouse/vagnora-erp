@@ -34,7 +34,24 @@ function siguienteNumero(repo) {
 export class CasoService {
   constructor(deps = {}) {
     this.casoRepo = deps.casoRepo || new BaseRepository({ model: MODELS.casos });
+    this.serialRepo = deps.serialRepo || new BaseRepository({ model: MODELS.stock_seriales });
+    this.ventaService = deps.ventaService || null;
     this.bus = deps.bus || domainBus;
+  }
+
+  /** Enriquece el caso con la garantía de su serie vinculada (si hay). */
+  _conGarantia(caso) {
+    if (!caso) return caso;
+    if (!caso.serial_id) return { ...caso, garantia_hasta: '', garantia_vencida: false };
+    const serial = this.serialRepo.findById(Number(caso.serial_id));
+    const hasta = String(serial?.garantia_hasta || '').slice(0, 10);
+    return {
+      ...caso,
+      garantia_hasta: hasta,
+      garantia_vencida: Boolean(hasta && hasta < new Date().toISOString().slice(0, 10)),
+      serial_codigo: serial?.codigo || '',
+      serial_estado: serial?.estado || '',
+    };
   }
 
   listCasos({ tipo = null, estado = null, prioridad = null, contacto_id = null } = {}) {
@@ -53,11 +70,11 @@ export class CasoService {
     if (estado) qb.where('c.estado', String(estado));
     if (prioridad) qb.where('c.prioridad', String(prioridad));
     if (contacto_id) qb.where('c.contacto_id', Number(contacto_id));
-    return qb.all();
+    return qb.all().map((c) => this._conGarantia(c));
   }
 
   getCaso(id) {
-    return this.casoRepo.findById(Number(id));
+    return this._conGarantia(this.casoRepo.findById(Number(id)));
   }
 
   createCaso(b = {}, user = null) {
@@ -87,7 +104,7 @@ export class CasoService {
         creado_en: ahora,
         cerrado_en: '',
       }, user);
-      return this.casoRepo.findById(id);
+      return this._conGarantia(this.casoRepo.findById(id));
     });
   }
 
@@ -141,6 +158,121 @@ export class CasoService {
       } catch { /* un listener nunca rompe el cierre ya persistido */ }
     }
     return actualizado;
+  }
+
+  /**
+   * Cambio guiado desde el caso: nota de crédito por lo que vuelve (la serie
+   * regresa a stock como devuelta por el circuito normal de NC) y venta de
+   * reemplazo por lo que sale, ambos vinculados al caso. Con destino
+   * `qc_hold` el caso no se cierra hasta resolver el destino final.
+   */
+  async generarCambioCaso(casoId, b = {}, user = null) {
+    const ex = this.casoRepo.findById(Number(casoId));
+    if (!ex) return null;
+    if (!['garantia', 'rma'].includes(String(ex.tipo || ''))) {
+      throw new Error('El cambio guiado aplica a casos de garantía o RMA/devolución.');
+    }
+    if (TERMINALES.has(ex.estado) || ex.estado === ESTADOS_CASO.CANCELADO) {
+      throw new Error('Un caso cerrado o cancelado no puede generar un cambio.');
+    }
+    if (Number(ex.nc_id || 0) > 0) {
+      throw new Error('Este caso ya generó su cambio (tiene nota de crédito asociada).');
+    }
+    if (!ex.venta_id) {
+      throw new Error('El caso no tiene venta origen vinculada: cargala antes de generar el cambio.');
+    }
+    const disposicion = String(b.disposicion || (ex.tipo === 'garantia' ? 'qc_hold' : 'restock')).trim();
+    const permitidas = ex.tipo === 'garantia'
+      ? ['qc_hold', 'factory_rework', 'outlet', 'discard']
+      : ['restock', 'qc_hold', 'outlet', 'discard'];
+    if (!permitidas.includes(disposicion)) {
+      throw new Error(`Destino de la unidad devuelta inválido para ${ex.tipo === 'garantia' ? 'una garantía' : 'una devolución'}: ${disposicion || '(vacío)'}.`);
+    }
+    let serial = null;
+    if (ex.serial_id) {
+      serial = this.serialRepo.findById(Number(ex.serial_id));
+      if (serial && serial.estado !== 'vendido') {
+        throw new Error(`La serie del caso ya no está vendida (estado: ${serial.estado}): no puede devolverse dos veces.`);
+      }
+    }
+    const ventaSvc = this.ventaService || (await import('../../ventas/services/ventaService.js')).defaultVentaService;
+    const origDet = ventaSvc.getVentaById(Number(ex.venta_id));
+    const orig = origDet?.venta;
+    if (!orig) throw new Error('La venta origen del caso no existe.');
+    const devueltoProductoId = Number(ex.producto_id || serial?.producto_id || 0);
+    if (!devueltoProductoId) throw new Error('El caso no identifica el producto devuelto (cargá producto o serie).');
+    const cantidad = Math.max(1, Number(b.cantidad || 1));
+    const lineaOrigen = (origDet.lineas || []).find((l) => Number(l.producto_id) === devueltoProductoId);
+    if (lineaOrigen && cantidad > Number(lineaOrigen.cantidad || 0) + 0.0001) {
+      throw new Error(`La cantidad a devolver (${cantidad}) supera la vendida (${lineaOrigen.cantidad}) para ese producto.`);
+    }
+
+    const idDe = (res) => (typeof res === 'number' ? res : Number(res?.id ?? res?.venta_id ?? 0));
+    const resultado = await this.casoRepo.transaction(async () => {
+      const ncRes = ventaSvc.generarNotaCreditoDesdeVenta(Number(ex.venta_id), {
+        lineas: [{ producto_id: devueltoProductoId, cantidad }],
+        // Motivo del sistema: sin este valor la NC no revierte stock.
+        motivo_ajuste: 'devolucion_mercaderia',
+        observaciones: `Cambio por caso ${ex.numero} · Devolución: ${disposicion}`,
+      }, user);
+      const ncId = idDe(ncRes);
+      if (!(ncId > 0)) throw new Error('No se pudo generar la nota de crédito del cambio.');
+
+      let reemplazoVentaId = null;
+      const reemplazoProductoId = Number(b.producto_reemplazo_id || 0);
+      if (reemplazoProductoId > 0) {
+        const ventaNueva = ventaSvc.createVenta({
+          contacto_id: orig.contacto_id,
+          caracter: orig.caracter || 'interno',
+          tipo_comprobante: b.tipo_comprobante || orig.tipo_comprobante,
+          estado: 'Confirmada',
+          fecha: new Date().toISOString().slice(0, 10),
+          moneda: orig.moneda || 'ARS',
+          observaciones: `Reemplazo por caso ${ex.numero}`,
+          lineas: [{
+            producto_id: reemplazoProductoId,
+            cantidad,
+            precio_unitario: b.precio_reemplazo !== undefined ? Number(b.precio_reemplazo) : Number(lineaOrigen?.precio_unitario || 0),
+            alicuota_iva: lineaOrigen?.alicuota_iva ?? 21,
+            udm: lineaOrigen?.udm || 'unidades',
+            seriales: Array.isArray(b.seriales_reemplazo) ? b.seriales_reemplazo : [],
+          }],
+        }, user);
+        reemplazoVentaId = idDe(ventaNueva) || null;
+      }
+      const resolucion = `Cambio generado: nota de crédito #${ncId}${reemplazoVentaId ? ` y venta de reemplazo #${reemplazoVentaId}` : ''} · Devolución: ${disposicion}`;
+      this.casoRepo.update(ex.id, {
+        nc_id: ncId,
+        venta_reemplazo_id: reemplazoVentaId,
+        devolucion_disposicion: disposicion,
+        resolucion,
+      }, user);
+      return { ncId, reemplazoVentaId, resolucion };
+    });
+    if (disposicion !== 'qc_hold') {
+      this.cambiarEstado(ex.id, ESTADOS_CASO.RESUELTO, { resolucion: resultado.resolucion }, user);
+    } else {
+      this.cambiarEstado(ex.id, ESTADOS_CASO.EN_ANALISIS, { resolucion: resultado.resolucion }, user);
+    }
+    return { ...this.getCaso(ex.id), nc_id: resultado.ncId, venta_reemplazo_id: resultado.reemplazoVentaId };
+  }
+
+  /** Cierra una devolución retenida en QC con su destino final. */
+  resolverQcHoldCaso(casoId, b = {}, user = null) {
+    const ex = this.casoRepo.findById(Number(casoId));
+    if (!ex) return null;
+    if (String(ex.devolucion_disposicion || '') !== 'qc_hold') {
+      throw new Error('Este caso no tiene una devolución retenida en control de calidad.');
+    }
+    const destino = String(b.destino || '').trim();
+    if (!['restock', 'outlet', 'factory_rework', 'discard'].includes(destino)) {
+      throw new Error(`Destino final inválido: ${destino || '(vacío)'}.`);
+    }
+    const nota = String(b.nota || '').trim();
+    this.casoRepo.update(ex.id, { devolucion_disposicion: destino }, user);
+    return this.cambiarEstado(ex.id, ESTADOS_CASO.RESUELTO, {
+      resolucion: `${ex.resolucion || ''} · QC resuelto: ${destino}${nota ? ` · ${nota}` : ''}`.trim(),
+    }, user);
   }
 
   deleteCaso(id) {
