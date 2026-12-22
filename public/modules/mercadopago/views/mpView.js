@@ -746,7 +746,7 @@ export async function renderMpView() {
                 render: r => fmtDeduccion(r.costo_envio),
               },
               {
-                label: 'Neto recibido',
+                label: 'Neto',
                 align: 'right',
                 render: r => `<strong>${fmtMoney(r.neto_recibido || 0)}</strong>${Number(r.es_historico) ? ' <span class="badge badge-muted">Histórico</span>' : ''}`,
               },
@@ -973,7 +973,7 @@ export async function renderMpView() {
                 ${montoRow('Impuestos', `${fmtDeduccion(pago.impuestos)}${desgloseImpuestosPago(pago)}`)}
                 ${montoRow('Envío', fmtDeduccion(pago.costo_envio))}
                 ${Number(pago.monto_reembolsado || 0) > 0 ? montoRow('Monto reembolsado', fmtMoney(pago.monto_reembolsado)) : ''}
-                ${montoRow('Neto recibido', `<strong>${fmtMoney(pago.neto_recibido || 0)}</strong>`)}
+                ${montoRow('Neto', `<strong>${fmtMoney(pago.neto_recibido || 0)}</strong>`)}
               </div>
               <h3 class="config-section-title">Vinculación</h3>
               <div class="form-grid">
