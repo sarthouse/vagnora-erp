@@ -1085,6 +1085,33 @@ export class MercadoPagoService {
   }
 
   async _descargarSettlementCsv(token, inicio, fin) {
+    // Mercado Pago rechaza rangos de extracto mayores a 30 días: se parte
+    // en ventanas y se unen los CSV (encabezado solo en la primera parte).
+    const MAX_DIAS_SETTLEMENT = 30;
+    const partes = [];
+    let cursor = new Date(inicio);
+    if (fin.getTime() - cursor.getTime() <= (MAX_DIAS_SETTLEMENT + 1) * 86400000) {
+      return this._descargarSettlementCsvRango(token, cursor, fin);
+    }
+    while (cursor < fin) {
+      let hasta = new Date(Math.min(fin.getTime(), cursor.getTime() + MAX_DIAS_SETTLEMENT * 86400000));
+      if (fin.getTime() - hasta.getTime() < 86400000) hasta = new Date(fin);
+      partes.push(await this._descargarSettlementCsvRango(token, cursor, hasta));
+      cursor = hasta;
+    }
+    if (partes.length <= 1) return partes[0] || { csvText: '', fileName: '' };
+    const lineas = [];
+    partes.forEach((parte, idx) => {
+      const lineasParte = String(parte.csvText || '').replace(/^\uFEFF/, '').split(/\r?\n/);
+      const desde = idx === 0 ? 0 : 1;
+      for (let i = desde; i < lineasParte.length; i++) {
+        if (lineasParte[i] !== '' || i < lineasParte.length - 1) lineas.push(lineasParte[i]);
+      }
+    });
+    return { csvText: lineas.join('\n'), fileName: partes[partes.length - 1].fileName };
+  }
+
+  async _descargarSettlementCsvRango(token, inicio, fin) {
     const marcaSolicitud = Date.now();
     const resSolicitud = await this.fetchImpl(`${MP_API_BASE}/v1/account/settlement_report`, {
       method: 'POST',
@@ -1094,8 +1121,8 @@ export class MercadoPagoService {
         Accept: 'application/json',
       },
       body: JSON.stringify({
-        begin_date: fmtZ(inicio),
-        end_date: fmtZ(fin),
+        begin_date: inicio.toISOString(),
+        end_date: fin.toISOString(),
       }),
     });
     if (![200, 201, 202].includes(resSolicitud.status)) {

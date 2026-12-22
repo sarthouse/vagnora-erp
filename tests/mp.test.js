@@ -1517,3 +1517,37 @@ test('Mercado Pago: tax_withholding por jurisdicción y servicios digitales se m
     assert.equal(retBa.codigo_regimen, 'IIBB');
   });
 });
+
+test('settlement: rangos mayores a 30 dias se piden en ventanas y se unen los CSV', async () => {
+  let posts = 0;
+  const rangos = [];
+  const fetchImpl = async (url, opts = {}) => {
+    const u = String(url);
+    if (u.includes('/v1/account/settlement_report') && opts.method === 'POST') {
+      posts += 1;
+      rangos.push(JSON.parse(opts.body));
+      return new Response('{}', { status: 202 });
+    }
+    if (u.includes('/v1/account/settlement_report/list')) {
+      return new Response(JSON.stringify([
+        { file_name: `extracto_${posts}.csv`, date_created: new Date().toISOString() },
+      ]), { status: 200, headers: { 'Content-Type': 'application/json' } });
+    }
+    if (u.includes('/v1/account/settlement_report/')) {
+      const n = /extracto_(\d+)\.csv/.exec(u)?.[1] || posts;
+      return new Response(`SOURCE_ID,MONTO\nS${n},100\n`, { status: 200, headers: { 'Content-Type': 'text/csv' } });
+    }
+    return new Response('{}', { status: 404 });
+  };
+  const svc = new MercadoPagoService({ fetchImpl, sleepImpl: async () => {} });
+  const inicio = new Date('2026-09-22T00:00:00.000Z');
+  const fin = new Date('2026-12-21T12:00:00.000Z');
+  const res = await svc._descargarSettlementCsv('tok', inicio, fin);
+  assert.equal(posts, 3);
+  assert.ok(res.csvText.includes('S1,100') && res.csvText.includes('S3,100'));
+  assert.equal(res.csvText.split('SOURCE_ID').length - 1, 1);
+  for (const rango of rangos) {
+    const dias = (new Date(rango.end_date) - new Date(rango.begin_date)) / 86400000;
+    assert.ok(dias <= 31, `ventana de ${dias} dias`);
+  }
+});
