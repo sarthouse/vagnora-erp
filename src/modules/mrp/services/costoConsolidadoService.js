@@ -194,8 +194,22 @@ export class CostoConsolidadoService {
       }
     }
 
+    // Combinación por variante (para la matriz por talle): fuente indexable
+    // producto_variantes, con el JSON del producto como respaldo.
+    const comboPorProducto = new Map();
+    try {
+      for (const r of new BaseRepository({ table: 'producto_variantes' }).query('pv')
+        .select('pv.producto_id, v.atributo, v.valor')
+        .innerJoin('variantes', 'v', 'v.id', 'pv.variante_id')
+        .all()) {
+        const pid = Number(r.producto_id);
+        if (!comboPorProducto.has(pid)) comboPorProducto.set(pid, {});
+        comboPorProducto.get(pid)[String(r.atributo)] = String(r.valor);
+      }
+    } catch { /* sin join de variantes: se usa el JSON de cada producto */ }
+
     const qProductos = this.productoRepo.query('p')
-      .select('p.id', 'p.nombre', 'p.sku', 'p.costo', 'p.costo_promedio', 'p.precio', 'p.plantilla_id', 'pt.nombre as plantilla_nombre', 'pt.alicuota_iva')
+      .select('p.id', 'p.nombre', 'p.sku', 'p.costo', 'p.costo_promedio', 'p.precio', 'p.plantilla_id', 'p.combinacion_json', 'pt.nombre as plantilla_nombre', 'pt.alicuota_iva')
       .innerJoin('producto_plantillas', 'pt', 'pt.id', 'p.plantilla_id')
       .where('pt.se_vende', 1)
       .where('p.activo', 1);
@@ -229,6 +243,11 @@ export class CostoConsolidadoService {
         sku: p.sku || '',
         plantilla_id: Number(p.plantilla_id),
         plantilla_nombre: p.plantilla_nombre || '',
+        combinacion: (() => {
+          const desdeTabla = comboPorProducto.get(Number(p.id));
+          if (desdeTabla && Object.keys(desdeTabla).length) return desdeTabla;
+          try { return typeof p.combinacion_json === 'string' ? JSON.parse(p.combinacion_json || '{}') : (p.combinacion_json || {}); } catch { return {}; }
+        })(),
         descuento_pct: descuentoPct,
         precio_lista: round2(precioLista),
         costo_neto: round2(costoNeto),

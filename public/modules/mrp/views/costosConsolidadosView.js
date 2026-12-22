@@ -6,7 +6,9 @@ import {
   mountPageView,
   renderDataTable,
   renderFilterBar,
-  renderGroupedBarsChart,
+  renderViewSwitcher,
+  persistedViewMode,
+  savePersistedViewMode,
   showFormModal,
 } from '../../../lib/engine/index.js';
 
@@ -138,10 +140,9 @@ export async function renderCostosConsolidadosView() {
             <label><span>Descuento sobre precio (%)</span><input type="number" id="costos-descuento" class="input-sm" data-no-money min="0" max="99" step="0.01" placeholder="0" value="${esc(filters.descuento_pct || '')}" aria-label="Descuento sobre el precio en porcentaje" /></label>
             <span class="muted text-sm">El margen se calcula sobre el precio cobrado, ya descontado.</span>
           </div>
-          <div id="costos-resumen-visual" class="mb-md">
-            <div id="costos-chart-margenes"></div>
-          </div>
+          <div class="ve-toolbar-actions mb-md"><div id="costos-view-switch"></div></div>
           <div id="costos-table-host"></div>
+          <div id="costos-matriz-host" hidden></div>
           <div class="card-body">
             <p class="muted text-sm">
               Fórmula: precio final − IIBB (${fmtNum(cfg.iibb_pct || 0, 2)}%) − comisión y financiación sobre el precio con IVA sobre las deducciones (${fmtNum(cfg.iva_deducciones_pct ?? 21, 0)}%)
@@ -305,16 +306,151 @@ export async function renderCostosConsolidadosView() {
           ],
         });
 
-        const porMargen = [...filas].sort((a, b) => Number(a.margen_pct || 0) - Number(b.margen_pct || 0));
-        const extremos = [...porMargen.slice(0, 5), ...porMargen.slice(-5).reverse()]
-          .filter((f, i, arr) => arr.findIndex((x) => x.nombre === f.nombre) === i);
-        renderGroupedBarsChart(root.querySelector('#costos-chart-margenes'), {
-          bare: true,
-          formatValue: (v) => `${fmtNum(v, 1)}%`,
-          series: [{ key: 'margen_pct', label: 'Margen %', color: 'var(--chart-1)' }],
-          groups: extremos.map((f) => ({ label: (f.nombre || '').length > 18 ? `${String(f.nombre).slice(0, 17)}…` : (f.nombre || ''), values: [Number(f.margen_pct || 0)] })),
-          emptyText: 'Sin productos con precio para graficar.',
+        // Matriz comparativa modelo × talle: mismos ejes que el cuadro de stock,
+        // celda = margen % de la variante (con su margen $ debajo).
+        const dibujarMatrizCostos = () => {
+          const host = root.querySelector('#costos-matriz-host');
+          if (!host) return;
+          const ORDEN_TALLE = ['XXS', 'XS', 'S', 'M', 'L', 'XL', 'XXL', 'XXXL', 'UNICO', 'ÚNICO'];
+          const ordenarTalles = (valores) => {
+            const lista = [...valores];
+            const todosNumericos = lista.every((v) => /^\d+(?:[.,]\d+)?$/.test(String(v).trim()));
+            if (todosNumericos) return lista.sort((a, b) => Number(String(a).replace(',', '.')) - Number(String(b).replace(',', '.')));
+            const peso = (v) => (ORDEN_TALLE.indexOf(String(v).trim().toUpperCase()) >= 0 ? ORDEN_TALLE.indexOf(String(v).trim().toUpperCase()) : 50);
+            return lista.sort((a, b) => peso(a) - peso(b) || String(a).localeCompare(String(b), 'es', { numeric: true }));
+          };
+          const porPlantilla = new Map();
+          for (const f of filas) {
+            const clave = `${f.plantilla_id}|${f.plantilla_nombre || f.nombre || ''}`;
+            if (!porPlantilla.has(clave)) porPlantilla.set(clave, []);
+            porPlantilla.get(clave).push(f);
+          }
+          const matricesPorClave = new Map();
+          for (const variantes of porPlantilla.values()) {
+            const clavesAttr = [...new Set(variantes.flatMap((v) => Object.keys(v.combinacion || {})))];
+            const attrTalle = clavesAttr.find((k) => /talle|size|medida/i.test(k)) || (clavesAttr.length === 1 ? clavesAttr[0] : null);
+            const tallesItem = ordenarTalles(new Set(variantes.map((v) => attrTalle ? String(v.combinacion[attrTalle] ?? 'Único') : 'Único')));
+            const claveMatriz = `${attrTalle || 'sin-eje'}|${tallesItem.join('·')}`;
+            if (!matricesPorClave.has(claveMatriz)) {
+              matricesPorClave.set(claveMatriz, { eje: attrTalle || 'Único', talles: tallesItem, filas: new Map() });
+            }
+            const matriz = matricesPorClave.get(claveMatriz);
+            for (const t of tallesItem) if (!matriz.talles.includes(t)) matriz.talles.push(t);
+            matriz.talles = ordenarTalles(new Set(matriz.talles));
+            for (const v of variantes) {
+              const resto = Object.entries(v.combinacion || {})
+                .filter(([k]) => k !== attrTalle)
+                .sort(([a], [b]) => a.localeCompare(b, 'es'))
+                .map(([, val]) => String(val))
+                .filter(Boolean)
+                .join(' · ');
+              const etiqueta = resto ? `${v.plantilla_nombre || v.nombre} (${resto})` : (v.plantilla_nombre || v.nombre);
+              const claveFila = `${v.plantilla_id}|${resto}`;
+              if (!matriz.filas.has(claveFila)) matriz.filas.set(claveFila, { etiqueta, celdas: {} });
+              const talle = attrTalle ? String(v.combinacion[attrTalle] ?? 'Único') : 'Único';
+              matriz.filas.get(claveFila).celdas[talle] = v;
+            }
+          }
+          const matrices = [...matricesPorClave.values()]
+            .map((m) => ({ ...m, filas: [...m.filas.values()].sort((a, b) => a.etiqueta.localeCompare(b.etiqueta, 'es')) }))
+            .sort((a, b) => a.eje.localeCompare(b.eje, 'es'));
+          if (!matrices.length) {
+            host.innerHTML = '<div class="card"><div class="card-body"><p class="muted">Sin productos con precio para este canal.</p></div></div>';
+            return;
+          }
+          host.innerHTML = matrices.map((matriz, idx) => `
+            <div class="card mb-md">
+              <div class="card-header">
+                <div>
+                  <h2>Comparativo por talle <span class="muted text-sm">(${esc(matriz.eje === 'Único' ? 'Talle único' : `Talles ${esc(matriz.talles[0] || '')}–${esc(matriz.talles[matriz.talles.length - 1] || '')}`)})</span></h2>
+                  <span class="muted text-sm">Margen % y $ por variante. Verde desde ${fmtNum(cfg.margen_verde_min_pct ?? 20, 1)}% · amarillo desde ${fmtNum(cfg.margen_amarillo_min_pct ?? 10, 1)}%.</span>
+                </div>
+                <button type="button" class="btn btn-secondary btn-sm" data-costos-matriz-img="${idx}">Copiar como imagen</button>
+              </div>
+              <div id="costos-matriz-${idx}"></div>
+            </div>
+          `).join('');
+          matrices.forEach((matriz, idx) => {
+            const filasMatriz = matriz.filas.map((fila) => {
+              const celdasArr = matriz.talles.map((t) => fila.celdas[t]).filter(Boolean);
+              const promPct = celdasArr.length ? celdasArr.reduce((s, c) => s + Number(c.margen_pct || 0), 0) / celdasArr.length : 0;
+              const promMoney = celdasArr.length ? celdasArr.reduce((s, c) => s + Number(c.margen || 0), 0) / celdasArr.length : 0;
+              const out = { etiqueta: fila.etiqueta, promPct, promMoney };
+              matriz.talles.forEach((t, i) => { out[`t_${i}`] = fila.celdas[t] || null; });
+              return out;
+            });
+            renderDataTable(host.querySelector(`#costos-matriz-${idx}`), {
+              rows: filasMatriz,
+              emptyText: 'Sin variantes para esta escala.',
+              selectable: false,
+              columns: [
+                { label: 'Modelo', render: (r) => esc(r.etiqueta) },
+                ...matriz.talles.map((talle, i) => ({
+                  label: String(talle),
+                  align: 'center',
+                  render: (r) => {
+                    const celda = r[`t_${i}`];
+                    if (!celda) return '<span class="muted">—</span>';
+                    return `<div>${badgeMargenPct(celda.margen_pct, cfg)}<div class="muted text-sm">${fmtMoney(celda.margen)}</div></div>`;
+                  },
+                })),
+                { label: 'Promedio', align: 'center', render: (r) => `<div>${badgeMargenPct(r.promPct, cfg)}<div class="muted text-sm">${fmtMoney(r.promMoney)}</div></div>` },
+              ],
+            });
+          });
+          host.querySelectorAll('[data-costos-matriz-img]').forEach((btn) => {
+            btn.addEventListener('click', async () => {
+              const matriz = matrices[Number(btn.dataset.costosMatrizImg)];
+              if (!matriz) return;
+              try {
+                const columnas = [
+                  { key: 'producto', label: 'Modelo', ancho: 260 },
+                  ...matriz.talles.map((t, i) => ({ key: `t_${i}`, label: String(t), ancho: 92, align: 'right' })),
+                  { key: 'promedio', label: 'Promedio', ancho: 100, align: 'right' },
+                ];
+                const filasImg = matriz.filas.map((fila) => {
+                  const celdasArr = matriz.talles.map((t) => fila.celdas[t]).filter(Boolean);
+                  const promPct = celdasArr.length ? celdasArr.reduce((s, c) => s + Number(c.margen_pct || 0), 0) / celdasArr.length : 0;
+                  const out = { producto: fila.etiqueta, promedio: celdasArr.length ? `${fmtNum(promPct, 1)} %` : '—' };
+                  matriz.talles.forEach((t, i) => { const c = fila.celdas[t]; out[`t_${i}`] = c ? `${fmtNum(c.margen_pct, 1)} %` : '—'; });
+                  return out;
+                });
+                const res = await copiarTablaComoImagen({
+                  titulo: `${CANALES.find(c => c.value === filters.canal)?.label || filters.canal} · ${filters.cuotas} cuota(s)${Number(filters.descuento_pct) > 0 ? ` · Desc. ${filters.descuento_pct}%` : ''} — Margen por talle`,
+                  subtitulo: `Verde desde ${fmtNum(cfg.margen_verde_min_pct ?? 20, 1)}% · amarillo desde ${fmtNum(cfg.margen_amarillo_min_pct ?? 10, 1)}%`,
+                  columnas,
+                  filas: filasImg,
+                  nombreArchivo: 'costos-matriz-talle.png',
+                });
+                toast(res === 'copiada' ? 'Imagen copiada al portapapeles' : 'Imagen descargada');
+              } catch (err) { toast(err.message || 'No se pudo copiar la imagen', true); }
+            });
+          });
+        };
+
+        let modoCostos = persistedViewMode('ve_view_mode:costos', [
+          { id: 'tabla' }, { id: 'matriz' },
+        ], 'tabla');
+        const aplicarModoCostos = () => {
+          const esMatriz = modoCostos === 'matriz';
+          root.querySelector('#costos-table-host')?.toggleAttribute('hidden', esMatriz);
+          root.querySelector('#costos-matriz-host')?.toggleAttribute('hidden', !esMatriz);
+          if (esMatriz) dibujarMatrizCostos();
+        };
+        renderViewSwitcher(root.querySelector('#costos-view-switch'), {
+          active: modoCostos,
+          modes: [
+            { id: 'tabla', label: 'Tabla' },
+            { id: 'matriz', label: 'Matriz por talles' },
+          ],
+          onChange: (modeId) => {
+            modoCostos = modeId;
+            savePersistedViewMode('ve_view_mode:costos', modeId);
+            aplicarModoCostos();
+          },
         });
+        aplicarModoCostos();
+
       },
     });
   };
