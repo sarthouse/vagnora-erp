@@ -1475,6 +1475,14 @@ export function calcularPreciosProducto(productoId, cfg = null) {
   };
 }
 
+
+export function calcularStockPublicableWoo(productoId, ubicacionId) {
+  const base = calcularStockDisponibleProducto(productoId, ubicacionId);
+  const prod = productoRepo.findById(Number(productoId));
+  const tope = Math.max(0, Math.round(Number(prod?.tope_preventa || 0)));
+  return base + tope;
+}
+
 export async function syncStockWoo(productoIds = null, user = null, tienda_id = null) {
   const cfg = getWooConfig({ unmask: true, tienda_id });
   const qb = wooProductoRepo.query().where('producto_id', 'IS NOT', null);
@@ -1489,7 +1497,7 @@ export async function syncStockWoo(productoIds = null, user = null, tienda_id = 
 
   let synced = 0;
   for (const m of mirrors) {
-    const qty = calcularStockDisponibleProducto(m.producto_id, cfg.ubicacion_stock_id);
+    const qty = calcularStockPublicableWoo(m.producto_id, cfg.ubicacion_stock_id);
     const prod = productoRepo.findById(m.producto_id);
     const backorders = ['no', 'notify', 'yes'].includes(prod?.woo_backorders) ? prod.woo_backorders : 'no';
     const ep = m.woo_parent_id > 0
@@ -1569,7 +1577,7 @@ export async function exportarProductoAWoo(plantillaId, user = null) {
   if (vars.length === 1 && !yaVinculado) {
     const v = vars[0];
     const prices = calcularPreciosProducto(v.id, cfg);
-    const stockQty = calcularStockDisponibleProducto(v.id, cfg.ubicacion_stock_id);
+    const stockQty = calcularStockPublicableWoo(v.id, cfg.ubicacion_stock_id);
     const created = await wooFetch('/products', {
       cfg,
       method: 'POST',
@@ -1638,7 +1646,7 @@ export async function exportarProductoAWoo(plantillaId, user = null) {
     const varWooIds = [];
     for (const v of vars) {
       const prices = calcularPreciosProducto(v.id, cfg);
-      const stockQty = calcularStockDisponibleProducto(v.id, cfg.ubicacion_stock_id);
+      const stockQty = calcularStockPublicableWoo(v.id, cfg.ubicacion_stock_id);
       let comb = {};
       try { comb = JSON.parse(v.combinacion_json || '{}'); } catch { comb = {}; }
       const vAttrs = Object.entries(comb).map(([name, option]) => ({ name, option: String(option) }));

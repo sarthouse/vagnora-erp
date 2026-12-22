@@ -3,6 +3,7 @@ import { renderPlantillaFormView } from './views/plantillaFormView.js';
 import { renderInventarioView } from './views/inventarioView.js';
 import { renderFlujoStockView } from './views/flujoStockView.js';
 import { renderCuadroStockView } from './views/cuadroStockView.js';
+import { renderEdicionMasivaView } from './views/edicionMasivaView.js';
 import { renderOperacionesStockView, renderOperacionStockFormView, renderOperacionStockDetalleView } from './views/operacionesStockView.js';
 import {
   renderCategoriasView,
@@ -26,6 +27,7 @@ export function registerInventarioFrontend(registry, addRoute, { navigate } = {}
   addRoute('/inventario', () => renderInventarioView(), 'inventario.ver');
   addRoute('/inventario/flujo-stock', () => renderFlujoStockView(), 'inventario.ver');
   addRoute('/inventario/cuadro-stock', () => renderCuadroStockView(), 'inventario.ver');
+  addRoute('/inventario/edicion-masiva', () => renderEdicionMasivaView(), 'inventario.editar');
   addRoute('/traslados', () => navigate('/operaciones-stock?tipo=traslado'), 'inventario.ver');
   addRoute('/operaciones-stock', () => renderOperacionesStockView(), 'inventario.ver');
   addRoute('/remitos', () => navigate('/operaciones-stock?tipo=remito_taller'), 'inventario.ver');

@@ -809,6 +809,16 @@ export async function renderPlantillaFormView({ id } = {}) {
               ],
               render: (v) => v.woo_backorders === 'notify' ? 'Avisar reserva' : (v.woo_backorders === 'yes' ? 'Permitir' : 'No permitir'),
             },
+            {
+              key: 'tope_preventa',
+              label: 'Tope preventa Woo',
+              type: 'number',
+              align: 'right',
+              step: 1,
+              min: 0,
+              help: 'Cantidad máxima por encima del stock físico que se publica en WooCommerce como comprable. 0 = solo stock real.',
+              render: (v) => Number(v.tope_preventa || 0) > 0 ? fmtNum(v.tope_preventa) : '<span class="muted">-</span>',
+            },
           ], prodCfDefs, () => true),
           onCellChange: async ({ row, key, value }) => {
             if (!row?.id) return;
@@ -823,6 +833,7 @@ export async function renderPlantillaFormView({ id } = {}) {
                     minimo_compra: Number(row.minimo_compra) || 0,
                     stock_minimo: Number(row.stock_minimo) || 0,
                     woo_backorders: row.woo_backorders || 'no',
+                    tope_preventa: Math.max(0, Math.round(Number(row.tope_preventa) || 0)),
                   };
               await api(`/api/productos/${row.id}`, {
                 method: 'PUT',

@@ -6,12 +6,13 @@ export async function renderCronogramaView() {
   const root = document.getElementById('app-view');
   const hoy = new Date().toISOString().slice(0, 10);
   const hasta = new Date(Date.now() + 30 * 86400000).toISOString().slice(0, 10);
-  const [data, centros, capacidad, rendimiento, talleresCap] = await Promise.all([
+  const [data, centros, capacidad, rendimiento, talleresCap, scorecard] = await Promise.all([
     api('/api/cronograma-compras'),
     api('/api/centros-trabajo').catch(() => []),
     api(`/api/produccion/capacidad?desde=${hoy}&hasta=${hasta}`).catch(() => ({ dias: [] })),
     api('/api/produccion/rendimiento').catch(() => ({ items: [] })),
     api('/api/contactos?es_taller=1').catch(() => []),
+    api('/api/produccion/scorecard-talleres?dias=180').catch(() => ({ talleres: [], pareto_garantias: [] })),
   ]);
 
   const urgBadge = (u) => {
@@ -61,6 +62,19 @@ export async function renderCronogramaView() {
       <div class="card-body">
         <h2 class="mb-sm">Carga diaria contra capacidad</h2>
         <div id="mrp-capacidad-table"></div>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-header">
+        <div>
+          <h2>Fábricas: cumplimiento y calidad</h2>
+          <span class="muted text-sm">Entregas a tiempo y completas sobre etapas cerradas en 180 días, rendimiento de primera pasada y fallas más frecuentes.</span>
+        </div>
+      </div>
+      <div id="mrp-scorecard-table"></div>
+      <div class="card-body">
+        <p class="muted text-sm" id="mrp-scorecard-pareto"></p>
       </div>
     </div>
 
@@ -212,6 +226,28 @@ export async function renderCronogramaView() {
       { label: 'Rendimiento', align: 'right', render: r => r.rendimiento_pct === null || r.rendimiento_pct === undefined ? '<span class="muted">-</span>' : `<strong>${fmtNum(r.rendimiento_pct)}%</strong>` },
     ],
   });
+
+  const pctCell = (v) => (v === null || v === undefined ? '<span class="muted">Sin datos</span>' : `${fmtNum(v)}%`);
+  renderDataTable(root.querySelector('#mrp-scorecard-table'), {
+    rows: scorecard?.talleres || [],
+    emptyText: 'Todavía no hay etapas completadas de talleres en los últimos 180 días.',
+    columns: [
+      { label: 'Fábrica', render: r => esc(r.nombre) },
+      { label: 'Etapas', align: 'right', render: r => fmtNum(r.completadas) },
+      { label: 'A tiempo', align: 'right', render: r => pctCell(r.on_time_pct) },
+      { label: 'Completa', align: 'right', render: r => pctCell(r.in_full_pct) },
+      { label: 'Primera pasada', align: 'right', render: r => pctCell(r.fpy_pct) },
+      { label: 'Promedio (días)', align: 'right', render: r => r.promedio_dias === null || r.promedio_dias === undefined ? '<span class="muted">Sin datos</span>' : fmtNum(r.promedio_dias) },
+      { label: 'Desvíos frecuentes', render: r => (r.pareto_desvios || []).length ? (r.pareto_desvios.map((d) => `${esc(d.motivo)} (${fmtNum(d.cantidad)})`).join(' · ')) : '<span class="muted">Sin desvíos</span>' },
+    ],
+  });
+  const paretoHost = root.querySelector('#mrp-scorecard-pareto');
+  if (paretoHost) {
+    const pareto = (scorecard?.pareto_garantias || []).filter((x) => x.motivo && x.motivo !== 'sin_motivo');
+    paretoHost.textContent = pareto.length
+      ? `Motivos de garantía más frecuentes: ${pareto.map((x) => `${x.motivo} (${fmtNum(x.cantidad)})`).join(' · ')}`
+      : 'Sin casos de garantía con motivo cargado.';
+  }
 
   renderDataTable(root.querySelector('#mrp-min-table'), {
     rows: data.alertas_stock_minimo || [],

@@ -281,6 +281,17 @@ export const MRP_MODELS = {
     indexes: [{ name: 'idx_orden_etapas_orden', columns: ['orden_id'] }],
   },
 
+  etapa_desvios: {
+    table: 'etapa_desvios',
+    timestamps: false,
+    fields: {
+      orden_etapa_id: { type: 'INTEGER', notNull: true, references: 'orden_etapas(id)', onDelete: 'CASCADE' },
+      motivo: { type: 'TEXT', notNull: true, default: 'otros' },
+      cantidad: { type: 'REAL', notNull: true, default: 0, min: 0 },
+    },
+    indexes: [{ name: 'idx_etapa_desvios_etapa', columns: ['orden_etapa_id'] }],
+  },
+
   firmante_claves: {
     table: 'firmante_claves',
     audit: true,

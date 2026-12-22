@@ -81,6 +81,9 @@ const compraRepo = new BaseRepository({ table: 'compras' });
 const empresaConfigRepo = new BaseRepository({ table: 'empresa_config' });
 const operacionStockRepo = new BaseRepository({ table: 'operaciones_stock' });
 const operacionStockLineaRepo = new BaseRepository({ table: 'operacion_stock_lineas' });
+const etapaDesvioRepo = new BaseRepository({ model: MODELS.etapa_desvios });
+export const MOTIVOS_DESVIO = ['costura', 'material', 'talle', 'terminacion', 'otros'];
+const casoRepoScorecard = new BaseRepository({ model: MODELS.casos });
 
 function addDaysISO(isoDate, days) {
   if (!isoDate) return null;
@@ -435,6 +438,95 @@ export class ProduccionService {
           .sort((a, b) => b.promedio_dias - a.promedio_dias),
       }))
       .sort((a, b) => b.promedio_dias - a.promedio_dias);
+  }
+
+  /**
+   * Scorecard de fábricas: OTIF desglosado (On-Time contra fecha_fin_est e
+   * In-Full contra cantidad_objetivo), First-Pass Yield (aceptada sobre
+   * presentada) y Pareto de desvíos y motivos de garantía. Sin muestras se
+   * devuelve la fila con nulls, nunca ceros que parezcan desempeño.
+   */
+  getScorecardTalleres({ dias = 180 } = {}) {
+    const ventanaDias = Math.max(1, Number(dias) || 180);
+    const desdeIso = new Date(Date.now() - ventanaDias * 86400000).toISOString().slice(0, 10);
+    const etapas = ordenEtapaRepo.query().where('fecha_fin_real', '>=', desdeIso).all()
+      .filter((e) => e.taller_id && e.estado === ESTADOS_ETAPA.COMPLETADA);
+    const contactos = new Map(new BaseRepository({ model: MODELS.contactos }).query().select('id', 'nombre').all().map((c) => [Number(c.id), c.nombre || '']));
+    const pct = (num, den) => (den > 0 ? Number(((num / den) * 100).toFixed(1)) : null);
+    const porTaller = new Map();
+    for (const e of etapas) {
+      const clave = Number(e.taller_id);
+      if (!porTaller.has(clave)) {
+        porTaller.set(clave, {
+          taller_id: clave, nombre: contactos.get(clave) || 'Taller', completadas: 0,
+          conFechaEst: 0, aTiempo: 0, conObjetivo: 0, inFull: 0,
+          sumaAceptada: 0, sumaPresentada: 0, sumaProducida: 0, sumaDuracion: 0, muestrasDuracion: 0,
+        });
+      }
+      const acc = porTaller.get(clave);
+      acc.completadas += 1;
+      const finEst = String(e.fecha_fin_est || '').slice(0, 10);
+      const finReal = String(e.fecha_fin_real || '').slice(0, 10);
+      if (finEst && finReal) {
+        acc.conFechaEst += 1;
+        if (finReal <= finEst) acc.aTiempo += 1;
+      }
+      const objetivo = Number(e.cantidad_objetivo || 0);
+      const aceptada = Number(e.cantidad_aceptada || e.cantidad_producida || 0);
+      if (objetivo > 0) {
+        acc.conObjetivo += 1;
+        if (aceptada >= objetivo - 0.0001) acc.inFull += 1;
+      }
+      acc.sumaAceptada += aceptada;
+      acc.sumaPresentada += Number(e.cantidad_presentada || 0);
+      acc.sumaProducida += Number(e.cantidad_producida || 0);
+      if (e.fecha_inicio_real && e.fecha_fin_real) {
+        const dur = (new Date(e.fecha_fin_real).getTime() - new Date(e.fecha_inicio_real).getTime()) / 86400000;
+        if (dur >= 0) { acc.sumaDuracion += dur; acc.muestrasDuracion += 1; }
+      }
+    }
+    // Pareto de desvíos por taller y motivo.
+    const desviosPorTaller = new Map();
+    try {
+      const filasDesvio = etapaDesvioRepo.query('ed')
+        .select('ed.motivo, ed.cantidad, oe.taller_id')
+        .innerJoin('orden_etapas', 'oe', 'oe.id', 'ed.orden_etapa_id')
+        .all();
+      for (const f of filasDesvio) {
+        const clave = Number(f.taller_id || 0);
+        if (!clave) continue;
+        if (!desviosPorTaller.has(clave)) desviosPorTaller.set(clave, new Map());
+        const mapa = desviosPorTaller.get(clave);
+        mapa.set(f.motivo, (mapa.get(f.motivo) || 0) + Number(f.cantidad || 0));
+      }
+    } catch { /* sin desvíos cargados: el pareto queda vacío */ }
+    const talleres = [...porTaller.values()].map((a) => ({
+      taller_id: a.taller_id,
+      nombre: a.nombre,
+      completadas: a.completadas,
+      on_time_pct: a.conFechaEst ? pct(a.aTiempo, a.conFechaEst) : null,
+      in_full_pct: a.conObjetivo ? pct(a.inFull, a.conObjetivo) : null,
+      fpy_pct: pct(a.sumaAceptada, a.sumaPresentada),
+      promedio_dias: a.muestrasDuracion ? Number((a.sumaDuracion / a.muestrasDuracion).toFixed(1)) : null,
+      pareto_desvios: [...(desviosPorTaller.get(a.taller_id) || new Map()).entries()]
+        .map(([motivo, cantidad]) => ({ motivo, cantidad: Number(Number(cantidad).toFixed(2)) }))
+        .sort((x, y) => y.cantidad - x.cantidad),
+    })).sort((a, b) => a.nombre.localeCompare(b.nombre, 'es'));
+    // Pareto global de motivos de garantía.
+    const paretoGarantias = new Map();
+    try {
+      for (const c of casoRepoScorecard.query().select('motivo_garantia').where('tipo', 'garantia').all()) {
+        const motivo = String(c.motivo_garantia || '').trim() || 'sin_motivo';
+        paretoGarantias.set(motivo, (paretoGarantias.get(motivo) || 0) + 1);
+      }
+    } catch { /* sin casos de garantía */ }
+    return {
+      dias: ventanaDias,
+      talleres,
+      pareto_garantias: [...paretoGarantias.entries()]
+        .map(([motivo, cantidad]) => ({ motivo, cantidad }))
+        .sort((a, b) => b.cantidad - a.cantidad),
+    };
   }
 
   listOrdenes({ estado = null, desde = null, hasta = null, pagination = null, customFields = null } = {}) {
@@ -1127,6 +1219,19 @@ export class ProduccionService {
     return [...new Set(talleres)].filter(Boolean).map((id) => this.getScoringTaller(id));
   }
 
+  _registrarDesviosEtapa(etapaId, b = {}, deltaRechazada = 0, user = null) {
+    const filas = Array.isArray(b.desvios) && b.desvios.length
+      ? b.desvios
+      : (b.motivo_desvio && Number(deltaRechazada) > 0 ? [{ motivo: b.motivo_desvio, cantidad: deltaRechazada }] : []);
+    for (const fila of filas) {
+      const motivo = String(fila.motivo || 'otros').trim();
+      const cantidad = Math.max(0, Number(fila.cantidad || 0));
+      if (!MOTIVOS_DESVIO.includes(motivo)) throw new Error(`Motivo de desvío inválido: ${motivo}.`);
+      if (!(cantidad > 0)) continue;
+      etapaDesvioRepo.create({ orden_etapa_id: Number(etapaId), motivo, cantidad }, user);
+    }
+  }
+
   recepcionarEtapa(etapaId, b = {}, user = null) {
     const etapa = this.ordenEtapaRepo.findById(Number(etapaId));
     if (!etapa) return false;
@@ -1152,6 +1257,7 @@ export class ProduccionService {
       if (presentadaPrevia > 0 && sumaAcumulada > presentadaPrevia + 0.0001) {
         throw new Error(`La cantidad recepcionada acumulada (${sumaAcumulada}) supera lo presentado por el taller (${presentadaPrevia}).`);
       }
+      this._registrarDesviosEtapa(etapaId, b, dRechazada, user);
       return this.updateOrdenEtapa(etapaId, {
         estado: ESTADOS_ETAPA.TERMINADA,
         cantidad_presentada: Math.max(presentadaPrevia, sumaAcumulada),
@@ -1172,6 +1278,8 @@ export class ProduccionService {
       ...(b.notas !== undefined ? { notas: b.notas } : {}),
     }, user);
     if (recepcionada) {
+      const deltaRechazoFinal = Math.max(0, (b.cantidad_rechazada !== undefined ? Math.max(0, Number(b.cantidad_rechazada) || 0) : Number(etapa.cantidad_rechazada || 0)) - Number(etapa.cantidad_rechazada || 0));
+      this._registrarDesviosEtapa(etapaId, b, deltaRechazoFinal, user);
       try { this.selloService.sellarRecepcionEtapa(Number(etapaId), user); } catch (err) { console.warn('[sello] recepción no sellada:', err.message); }
       try { defaultEopService.confirmarDeclaracionesEtapa(Number(etapaId), user); } catch { /* e-OP apagado */ }
     }
@@ -1644,6 +1752,7 @@ export const deleteCentroTrabajo = (...args) => defaultProduccionService.deleteC
 export const getCapacidadTrabajo = (...args) => defaultProduccionService.getCapacidadTrabajo(...args);
 export const getRendimientoTrabajo = (...args) => defaultProduccionService.getRendimientoTrabajo(...args);
 export const getLeadTimesRealesTaller = (...args) => defaultProduccionService.getLeadTimesRealesTaller(...args);
+export const getScorecardTalleres = (...args) => defaultProduccionService.getScorecardTalleres(...args);
 
 export const congelarSnapshotOrden = (...args) => defaultProduccionService.congelarSnapshotOrden(...args);
 export const listScoringTalleres = (...args) => defaultProduccionService.listScoringTalleres(...args);

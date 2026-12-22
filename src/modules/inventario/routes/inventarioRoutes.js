@@ -159,6 +159,8 @@ const router = createRouter()
   }))
   .post('/api/plantillas', ({ body }) => withConflict(() => ({ id: prodCatSvc.createPlantilla(body) }), 'Ya existe una plantilla con ese nombre.'))
 
+  .post('/api/productos/edicion-masiva/preview', ({ body }) => prodCatSvc.previewEdicionMasivaPrecios(body || {}))
+  .post('/api/productos/edicion-masiva/aplicar', ({ body, user }) => prodCatSvc.aplicarEdicionMasivaPrecios(body || {}, user))
   .get('/api/productos/:id/historial-precios', ({ params }) => prodCatSvc.listHistorialPrecios({ producto_id: Number(params.id) }))
   .put('/api/productos/:id', ({ params, body, user }) => {
     orNotFound(prodCatSvc.updateProducto(Number(params.id), body, { origen: 'manual', user }), 'Producto no encontrado');

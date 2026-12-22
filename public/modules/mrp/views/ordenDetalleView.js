@@ -579,6 +579,7 @@ export async function renderOrdenDetalleView({ id }) {
                 <label><span>Cantidad aceptada</span><input type="number" name="cantidad_producida" min="0" step="1" value="${esc(producidaSugerida)}" /></label>
                 <label><span>Cantidad rechazada</span><input type="number" name="cantidad_rechazada" min="0" step="1" value="${esc(etapaRow.cantidad_rechazada || 0)}" /></label>
                 <label><span>Merma</span><input type="number" name="cantidad_merma" min="0" step="1" value="${esc(etapaRow.cantidad_merma || 0)}" /></label>
+                <label><span>Motivo del rechazo</span><select name="motivo_desvio"><option value="">Sin clasificar</option><option value="costura">Costura</option><option value="material">Material</option><option value="talle">Talle</option><option value="terminacion">Terminación</option><option value="otros">Otros</option></select></label>
                 <label class="full"><span>Observaciones</span><textarea name="notas" rows="2">${esc(etapaRow.notas || '')}</textarea></label>
                 <label class="full"><input type="checkbox" name="parcial" /> Recepción parcial: la etapa sigue abierta y las cantidades de esta entrega se suman a lo ya recepcionado</label>
               </form>
@@ -603,6 +604,7 @@ export async function renderOrdenDetalleView({ id }) {
                       cantidad_producida: Number(fd.get('cantidad_producida') || 0),
                       cantidad_rechazada: Number(fd.get('cantidad_rechazada') || 0),
                       cantidad_merma: Number(fd.get('cantidad_merma') || 0),
+                      motivo_desvio: String(fd.get('motivo_desvio') || ''),
                       notas: String(fd.get('notas') || ''),
                     }),
                   });

@@ -45,6 +45,7 @@ export const NAV_GROUPS = [
       { href: '/inventario/costos', label: 'Costos consolidados', menu: 'Stock', perm: 'inventario.ver' },
       { href: '/flotas', label: 'Flotas', menu: 'Stock', perm: 'flotas.ver' },
       { href: '/inventario/categorias', label: 'Categorías', menu: 'Catálogo', perm: 'inventario.ver' },
+      { href: '/inventario/edicion-masiva', label: 'Edición masiva', menu: 'Catálogo', perm: 'inventario.editar' },
       { href: '/inventario/variantes', label: 'Variantes', menu: 'Catálogo', perm: 'inventario.ver' },
       { href: '/inventario/unidades', label: 'Unidades', menu: 'Catálogo', perm: 'inventario.ver' },
       { href: '/inventario/ubicaciones', label: 'Ubicaciones', menu: 'Catálogo', perm: 'inventario.ver' },

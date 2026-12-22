@@ -130,6 +130,9 @@ const router = createRouter()
   .get('/api/produccion/lead-times-reales', ({ query }) => prodSvc.getLeadTimesRealesTaller({
     dias: query.get('dias') ? Number(query.get('dias')) : 180,
   }))
+  .get('/api/produccion/scorecard-talleres', ({ query }) => prodSvc.getScorecardTalleres({
+    dias: query.get('dias') ? Number(query.get('dias')) : 180,
+  }))
 
   // --- COSTOS CONSOLIDADOS POR CANAL ---
   .get('/api/canal-costos', () => defaultCostoConsolidadoService.listConfig())

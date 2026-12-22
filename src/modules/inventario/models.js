@@ -86,6 +86,7 @@ export const INVENTARIO_MODELS = {
       stock: { type: 'REAL', notNull: true, default: 0 },
       stock_minimo: { type: 'REAL', notNull: true, default: 0, min: 0 },
       woo_backorders: { type: 'TEXT', notNull: true, default: 'no', enum: ['no', 'notify', 'yes'] },
+      tope_preventa: { type: 'INTEGER', notNull: true, default: 0, min: 0 },
       custom_fields_json: { type: 'TEXT', notNull: true, default: '{}', trim: false },
       activo: { type: 'INTEGER', notNull: true, default: 1, boolean: true },
     },

@@ -606,6 +606,7 @@ export class ProductoService {
       woo_backorders: b.woo_backorders !== undefined && ['no', 'notify', 'yes'].includes(b.woo_backorders)
         ? b.woo_backorders
         : (existing.woo_backorders || 'no'),
+      tope_preventa: b.tope_preventa !== undefined ? Math.max(0, Math.round(Number(b.tope_preventa) || 0)) : (existing.tope_preventa || 0),
       ...(b.custom_fields !== undefined ? { custom_fields: b.custom_fields } : {}),
     });
     this.registrarHistorialCostoPrecio({
@@ -640,6 +641,39 @@ export class ProductoService {
       },
       user,
     );
+  }
+
+  previewEdicionMasivaPrecios(b = {}) {
+    const ids = [...new Set((Array.isArray(b.producto_ids) ? b.producto_ids : []).map(Number).filter((x) => x > 0))];
+    if (!ids.length) throw new Error('Seleccioná al menos un producto para la edición masiva.');
+    const porcentaje = b.porcentaje !== undefined && b.porcentaje !== '' ? Number(b.porcentaje) : null;
+    const precioFijo = b.precio !== undefined && b.precio !== '' ? Number(b.precio) : null;
+    if (porcentaje === null && precioFijo === null) throw new Error('Indicá un precio nuevo o un porcentaje de ajuste.');
+    if (precioFijo !== null && !(precioFijo >= 0)) throw new Error('El precio nuevo no puede ser negativo.');
+    if (porcentaje !== null && !(porcentaje > -100)) throw new Error('El porcentaje de ajuste no puede bajar de -100%.');
+    const round2 = (n) => Number(Number(n || 0).toFixed(2));
+    const filas = ids.map((id) => {
+      const p = this.productoRepo.findById(id);
+      if (!p) return null;
+      const actual = Number(p.precio || 0);
+      const nuevo = precioFijo !== null ? round2(precioFijo) : round2(actual * (1 + porcentaje / 100));
+      return { producto_id: id, nombre: p.nombre || '', sku: p.sku || '', precio_actual: actual, precio_nuevo: Math.max(0, nuevo) };
+    }).filter(Boolean);
+    return {
+      filas,
+      total_actual: round2(filas.reduce((acc, f) => acc + f.precio_actual, 0)),
+      total_nuevo: round2(filas.reduce((acc, f) => acc + f.precio_nuevo, 0)),
+    };
+  }
+
+  aplicarEdicionMasivaPrecios(b = {}, user = null) {
+    const previo = this.previewEdicionMasivaPrecios(b);
+    return this.productoRepo.transaction(() => {
+      for (const fila of previo.filas) {
+        this.updateProducto(fila.producto_id, { precio: fila.precio_nuevo }, { origen: 'edicion_masiva', user });
+      }
+      return { ...previo, aplicados: previo.filas.length };
+    });
   }
 
   resolverVinculoPorProducto({ canal, tienda_id = 0, producto_id } = {}) {
@@ -677,6 +711,8 @@ export const listProductos = (...args) => defaultProductoService.listProductos(.
 export const registrarHistorialCostoPrecio = (...args) => defaultProductoService.registrarHistorialCostoPrecio(...args);
 export const listHistorialPrecios = (...args) => defaultProductoService.listHistorialPrecios(...args);
 export const updateProducto = (...args) => defaultProductoService.updateProducto(...args);
+export const previewEdicionMasivaPrecios = (...args) => defaultProductoService.previewEdicionMasivaPrecios(...args);
+export const aplicarEdicionMasivaPrecios = (...args) => defaultProductoService.aplicarEdicionMasivaPrecios(...args);
 export const upsertVinculoProductoTienda = (...args) => defaultProductoService.upsertVinculoProductoTienda(...args);
 export const resolverVinculoPorProducto = (...args) => defaultProductoService.resolverVinculoPorProducto(...args);
 export const resolverVinculoPorItem = (...args) => defaultProductoService.resolverVinculoPorItem(...args);
