@@ -210,6 +210,7 @@ WooCommerce, Mercado Libre y Mercado Pago se operan desde el módulo Canales Onl
 - Publicá y vinculá productos: cada publicación de la tienda se vincula a un producto del ERP por tienda, así el mismo producto puede tener publicaciones distintas en cada canal y tienda.
 - Los pedidos pagos entran solos con su cliente, y se convierten en venta y cobro. El stock se publica con debounce y el backorder respeta la configuración del producto.
 - En Mercado Pago, cada pago se concilia contra su venta o su orden de WooCommerce y las comisiones quedan clasificadas por rubro contable.
+- Con una dirección pública (HTTPS), los tres canales pueden avisar en el acto: Mercado Pago notifica cada pago del link de cobro, Mercado Libre anticipa pedidos y preguntas, y WooCommerce avisa cada pedido creado o actualizado. Los avisos llegan firmados y se validan antes de procesarse; la sincronización periódica sigue corriendo como respaldo por si un aviso se pierde.
 
 ## Catálogo público y rutas de stock
 

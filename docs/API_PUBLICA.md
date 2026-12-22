@@ -212,3 +212,19 @@ proveedor): `from`/`remitente` (email o «Nombre <email>»), `subject`/`asunto`,
 `text`/`body` y `html`. La ingesta vincula el contacto por email del remitente
 y, si el asunto contiene un número de caso (`CAS-000123`), también el caso.
 Queda registrado en `mail_entrantes` para su revisión interna.
+
+## Webhooks entrantes de canales de venta
+
+Los tres canales aceptan avisos en tiempo real en endpoints públicos (sin sesión), siempre con firma validada y rate-limit por IP. El polling periódico sigue activo como respaldo: el webhook acelera la sincronización de un recurso puntual, no lo reemplaza.
+
+### Mercado Pago — pagos online
+
+`POST /api/mercadopago/notificaciones`. Mercado Pago envía el aviso de cada pago del link de cobro; el sistema valida la firma `x-signature` (HMAC-SHA256, manifiesto `id:<pago>;request-id:<…>;ts:<…>;`) contra el **secreto de firma** cargado en la configuración de la cuenta, busca el pago en la API y lo importa/concilia al instante (con cobro automático si está activado). Sin secreto cargado en ninguna cuenta, la ruta responde 401. Cargá esta URL en tu aplicación de Mercado Pago Developers y como «URL de notificación de pagos online» en Vagnora.
+
+### Mercado Libre — pedidos y preguntas
+
+`POST /api/mercadolibre/notificaciones`. Mercado Libre envía `{ topic, resource, user_id, application_id }`; el sistema valida la firma `x-signature` (mismo manifiesto HMAC) contra la **clave secreta** de la tienda y procesa el recurso avisado: una orden puntual (`orders`) se sincroniza completa al momento; una pregunta (`questions`) dispara el relevamiento de preguntas sin responder hacia la Bandeja del CRM. Cargá la URL en la sección Webhooks de tu aplicación en Mercado Libre Developers, tópicos `orders` y `questions`.
+
+### WooCommerce — pedidos
+
+`POST /api/woocommerce/notificaciones`. WooCommerce firma cada envío con HMAC-SHA256 en base64 del cuerpo crudo (header `X-WP-Webhook-Signature`) usando el secreto que definís al crear el webhook en *WooCommerce → Ajustes → Avanzado → Webhooks*. Cargá el mismo secreto en el campo «Secreto del webhook» de la tienda en Vagnora. Con los tópicos `order.created` y `order.updated`, el pedido avisado se procesa al instante con la misma lógica de conversión a venta y cobro del polling.
