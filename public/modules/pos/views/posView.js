@@ -54,6 +54,8 @@ export async function renderPosView() {
     descEditIdx: -1,
   };
 
+  const offlineHabilitado = () => typeof window.__featureEnabled !== 'function' || window.__featureEnabled('pos.offline');
+
   const offlineDbName = () => {
     try { return new URLSearchParams(window.location.search).get('db') || 'default'; } catch { return 'default'; }
   };
@@ -63,6 +65,7 @@ export async function renderPosView() {
   };
 
   const sincronizarOfflineAhora = async () => {
+    if (!offlineHabilitado()) { toast('Las ventas sin conexión están desactivadas en Aplicaciones y Módulos.', 'info'); return; }
     refrescarColaOffline();
     if (!state.colaOffline.length) { toast('No hay ventas offline pendientes.', 'info'); return; }
     const { enviadas, marcadas } = await sincronizarColaOffline({
@@ -403,7 +406,7 @@ export async function renderPosView() {
     try {
       await openPdfFromGetEndpoint(`/api/print/venta/${ventaId}/pdf?formato=ticket80`);
     } catch (err) {
-      if (esErrorEncolableOffline(err)) {
+      if (offlineHabilitado() && esErrorEncolableOffline(err)) {
         const payloadEncolado = {
           client_tx_id: state.clientTxId || (state.clientTxId = (typeof crypto !== 'undefined' && crypto.randomUUID ? crypto.randomUUID() : `pos-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`)),
           monto_recibido: state.montoRecibido !== '' && state.montoRecibido !== null && state.montoRecibido !== undefined ? Number(state.montoRecibido) : undefined,
@@ -1248,7 +1251,7 @@ export async function renderPosView() {
         </div>
         <div class="actions">
           ${(state.pendientesFactura || []).length ? `<span class="badge badge-warn" title="Tickets vendidos sin factura fiscal emitida">${(state.pendientesFactura || []).length} pendiente(s) de facturar</span>` : ''}
-          ${(state.colaOffline || []).length ? `<span class="badge badge-warn" title="Ventas guardadas sin conexión, pendientes de sincronizar">${(state.colaOffline || []).length} offline pendiente(s)</span><button type="button" class="btn btn-secondary" id="pos-btn-sync-offline">Sincronizar ahora</button>` : ''}
+          ${offlineHabilitado() && (state.colaOffline || []).length ? `<span class="badge badge-warn" title="Ventas guardadas sin conexión, pendientes de sincronizar">${(state.colaOffline || []).length} offline pendiente(s)</span><button type="button" class="btn btn-secondary" id="pos-btn-sync-offline">Sincronizar ahora</button>` : ''}
           ${state.ultimaVenta ? `<button type="button" class="btn" id="pos-btn-print-last" data-shortcut="f10">Imprimir Último Ticket (F10)</button>` : ''}
           <button type="button" class="btn" id="pos-btn-tickets">Tickets de la sesión</button>
           ${impresorasTicket.length ? `<button type="button" class="btn" id="pos-btn-cajon">Abrir cajón</button>` : ''}
