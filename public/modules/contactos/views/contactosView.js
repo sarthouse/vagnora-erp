@@ -9,6 +9,7 @@ import { fetchCustomFieldDefs, withCustomFieldColumns, renderCustomFieldsSection
 import { JURISDICCIONES_AR } from '../../../lib/jurisdicciones.js';
 import { openMailComposeModal } from '../../base/components/mailCompose.js';
 import { compartirEnlacePortal } from '../../../lib/portalLink.js';
+import { montarMapaEmbebido } from '../../../lib/mapaEmbebido.js';
 
 // Metadata única de campos de Contacto: de acá derivan columnas de lista,
 // campos de ficha (principal + facturación), filtros y búsqueda.
@@ -100,6 +101,17 @@ const CONTACTO_FIELDS = [
         ${linksMapa.wazeUrl ? `<a class="btn btn-secondary btn-sm" href="${esc(linksMapa.wazeUrl)}" target="_blank" rel="noopener">Waze</a>` : ''}
         <button type="button" class="btn btn-secondary btn-sm" id="con-geocodificar">Geocodificar</button>`;
       host.querySelector('.stack-xs')?.appendChild(filaLinks);
+      const mapaHost = document.createElement('div');
+      mapaHost.className = 'mt-sm';
+      host.querySelector('.stack-xs')?.appendChild(mapaHost);
+      const mostrarMapaContacto = () => {
+        if (Number.isFinite(Number(st.lat)) && st.lat !== '' && Number.isFinite(Number(st.lng)) && st.lng !== '') {
+          montarMapaEmbebido(mapaHost, [{ lat: st.lat, lng: st.lng, titulo: st.nombre || st.razon_social || '' }]).catch(() => null);
+        } else {
+          mapaHost.innerHTML = '';
+        }
+      };
+      mostrarMapaContacto();
       filaLinks.querySelector('#con-geocodificar')?.addEventListener('click', async () => {
         if (!st.id) { toast('Guardá el contacto primero y después geocodificá su dirección.', true); return; }
         try {
@@ -110,6 +122,7 @@ const CONTACTO_FIELDS = [
           const lngEl = host.querySelector('#con-dom-lng');
           if (latEl) latEl.value = res.lat ?? '';
           if (lngEl) lngEl.value = res.lng ?? '';
+          mostrarMapaContacto();
           toast(`Coordenadas cargadas: ${res.lat}, ${res.lng}`);
         } catch (err) { toast(err.message, true); }
       });

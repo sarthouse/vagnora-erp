@@ -11,3 +11,8 @@
 @import url('./styles/views-mensajes.css');
 @import url('./styles/utilities.css');
 @import url('./styles/responsive.css');
+
+/* Mapa embebido (Leaflet/OSM): ficha de contacto y hoja de ruta */
+.mapa-embebido { height: 280px; width: 100%; border-radius: var(--radius-6px); z-index: 0; }
+.mapa-parada-icono { background: transparent; border: none; }
+.mapa-parada-icono span { display: flex; align-items: center; justify-content: center; width: 26px; height: 26px; border-radius: 50%; background: var(--accent); color: #fff; font-size: 12px; font-weight: 700; border: 2px solid #fff; box-shadow: 0 1px 4px rgba(0,0,0,.35); }

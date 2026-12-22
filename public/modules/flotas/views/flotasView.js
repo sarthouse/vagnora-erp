@@ -4,6 +4,7 @@ import { esc, estadoBadge, fmtDate, linkMapa, linkSeguimientoEnvio } from '../..
 import { navigate } from '../../../router.js';
 import { mountPageView, renderDataTable, showFormModal, showConfirmModal } from '../../../lib/engine/index.js';
 import { openPdfFromGetEndpoint } from '../../../lib/printClient.js';
+import { montarMapaEmbebido } from '../../../lib/mapaEmbebido.js';
 
 const estadoHojaBadge = (estado) => estadoBadge(estado);
 const estadoParadaBadge = (estado) => {
@@ -191,6 +192,7 @@ export async function renderHojaRutaDetalleView({ id }) {
         </div>
         <div class="card">
           <div class="card-header"><div><h2>Paradas del recorrido</h2></div></div>
+          <div id="hr-mapa" class="card-body"></div>
           <div id="hr-paradas-table"></div>
           <div class="card-body">
             <button type="button" class="btn btn-secondary" id="hr-imprimir">Imprimir hoja de ruta</button>
@@ -210,6 +212,11 @@ export async function renderHojaRutaDetalleView({ id }) {
             await renderHojaRutaDetalleView({ id });
           } catch (err) { toast(err.message, true); }
         });
+        const puntosMapa = [...(hoja.paradas || [])]
+          .sort((a, b) => Number(a.orden || 0) - Number(b.orden || 0))
+          .filter((p) => Number.isFinite(Number(p.lat)) && Number.isFinite(Number(p.lng)))
+          .map((p) => ({ lat: p.lat, lng: p.lng, titulo: [p.contacto_nombre, p.direccion].filter(Boolean).join(' · ') }));
+        montarMapaEmbebido(panel.querySelector('#hr-mapa'), puntosMapa).catch(() => null);
         renderDataTable(panel.querySelector('#hr-paradas-table'), {
           rows: hoja.paradas || [],
           emptyText: 'La hoja todavía no tiene paradas.',
