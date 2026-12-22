@@ -235,6 +235,14 @@ export function mountDetailView(container, {
       btn.addEventListener('click', () => {
         const id = btn.dataset.tabId;
         if (routeKey) lastActiveTabByRoute.set(routeKey, id);
+        // La solapa elegida queda en la URL (?tab=) para recargar y compartir:
+        // replaceState conserva el resto de parametros (ej. ?db=) sin recargar
+        // la vista ni sumar entradas al historial.
+        try {
+          const url = new URL(window.location.href);
+          url.searchParams.set('tab', id);
+          window.history.replaceState({}, '', url);
+        } catch { /* sin ventana: la solapa ya cambio en pantalla */ }
         tabBtns.forEach(b => b.classList.toggle('active', b.dataset.tabId === id));
         tabPanels.forEach(p => p.classList.toggle('active', p.dataset.tabPanel === id));
         const tabObj = resolvedTabs.find(t => t.id === id);

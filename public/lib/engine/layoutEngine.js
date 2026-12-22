@@ -322,6 +322,14 @@ export function mountPageView(container, {
       btn.addEventListener('click', () => {
         const id = btn.dataset.pageTab;
         if (routeKey) lastPageTabByRoute.set(routeKey, id);
+        // La solapa elegida queda en la URL (?tab=) para recargar y compartir:
+        // replaceState conserva el resto de parametros (ej. ?db=) sin recargar
+        // la vista ni sumar entradas al historial.
+        try {
+          const url = new URL(window.location.href);
+          url.searchParams.set('tab', id);
+          window.history.replaceState({}, '', url);
+        } catch { /* sin ventana: la solapa ya cambio en pantalla */ }
         tabBtns.forEach(b => {
           const esActiva = b.dataset.pageTab === id;
           b.classList.toggle('active', esActiva);
