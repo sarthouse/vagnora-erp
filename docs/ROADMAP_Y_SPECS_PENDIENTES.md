@@ -15,9 +15,6 @@
 | — | §4 (separación frontend/backend) | — | Decisión posterior de diseño; no bloquea nada del roadmap |
 | — | §5 (integración con un sistema externo de manufactura) y §6 (evaluación PostgreSQL) | — | Decisiones de arquitectura condicionales: no forkar Vagnora; Postgres solo ante escalado multi-instancia |
 | — | §7 (confianza verificable: diligencia del taller, comunicaciones fehacientes y cupo progresivo) | M | Fases 1/2/2b hechas; Fase 3 solo con contraparte real; el módulo fiduciario sigue apagado por defecto |
-| — | §8 (pronóstico segmentado por canal, des-censurado, con sugerencia y orden borrador) | S | En curso: canal + velocidad des-censurada; lead time por etapa resta |
-| — | §9 (garantías con plazo por producto y cambio guiado desde el caso) | S/M | La base existe (series con `garantia_hasta`, Casos, NC desde venta); solo faltan plazo, alertas y la acción de cambio |
-| — | §10 (absorción de conceptos del sistema externo de manufactura: demanda des-censurada, scorecard de fábricas, preventa acotada) | M | Solo conceptos y patrones sobre el ERP propio (§5); nunca fork ni código compartido |
 
 > Completados y retirados de esta tabla en renumeraciones sucesivas (detalle en [COMPLETADOS.md](COMPLETADOS.md), con la numeración vigente al cierre de cada ítem). La tabla queda sin filas de código pendientes: lo que resta vive en las filas condicionales de arriba (credenciales/contratos externos y decisiones de arquitectura).
 
@@ -205,56 +202,3 @@ Sobre el módulo fiduciario ya implementado (sellos Ed25519, escrow registral po
 ---
 
 ---
-## 8. Pronóstico de ventas segmentado por canal, velocidad des-censurada y sugerencia de producción — [EN CURSO]
-
-El pronóstico actual (`getProyeccionVentas` en `stockProyeccionHelper.js`, solapa del Flujo de Stock) promedia las ventas Confirmada/Entregada de los últimos 12 semanas **sin distinguir canal**: la demanda de WooCommerce queda mezclada con la interna, Mercado Libre y POS, y no sirve para planificar producción según el canal online. Las ventas ya son identificables: `external_source` vale `'woocommerce'`, `'mercadolibre'` o `'pos'` en las importaciones de cada canal y queda vacío en la venta interna/manual (con respaldo en `woo_id`/`meli_order_id`).
-
-### Alcance
-
-- **Filtro por canal en el pronóstico**: parámetro de canal en `GET /api/inventario/proyeccion-ventas` (`todos` por defecto, y `woocommerce`, `mercadolibre`, `pos`, `interna`) y selector en la solapa Pronóstico del Flujo de Stock. Sin filtro, el comportamiento actual no cambia; con filtro, el promedio semanal y la proyección a 4 semanas salen solo de ese canal, por modelo/plantilla. El total «todos» debe seguir siendo la suma de los canales (ventas históricas sin `external_source` cuentan como internas).
-- **Velocidad des-censurada**: foto diaria de disponibilidad por producto (`stock_disponibilidad_diaria`, captura al arrancar y al consultar el pronóstico, incluye catch-up del día corriente). Con 14+ días de foto y 7+ vendibles, la velocidad es cantidad vendida en el período fotografiado dividida los días vendibles (no calendario), con nivel de confianza declarado; sin foto suficiente, cae al promedio calendario actual y lo declara en la fila. Spike de promoción: si la última semana concentra la mayor parte de la ventana con precio distinto, se avisa y no se proyecta el pico como tendencia plena.
-- **Cantidad sugerida y orden borrador**: por fila, sugerido = velocidad diaria × (días objetivo + lead time) − (disponible + en camino: recepciones de OC pendientes + producción en curso pendiente), redondeado al múltiplo de lote configurable (base 1 por defecto; nunca inventa producción con velocidad cero). Desde la sugerencia se crea la orden de producción en Borrador con esa cantidad para la variante, para revisión humana antes de planificarla.
-- **Lead time real por taller y etapa**: `getLeadTimesRealesTaller` hoy promedia todas las etapas del taller juntas; extender la misma estadística (promedio inicio→fin reales, últimos 180 días, mínimo 3 muestras) segmentada por etapa (`orden_etapas.nombre` o `etapa_id`), para que un taller rápido en una operación y lento en otra no quede enmascarado por el promedio.
-
-### Criterio de aceptación
-
-- Elegir WooCommerce en el pronóstico muestra únicamente la demanda de ventas con `external_source = 'woocommerce'` en la ventana; la suma de los canales reproduce exactamente el pronóstico total de hoy para los mismos datos.
-- El lead time segmentado muestra el promedio por taller y etapa cuando hay 3 o más muestras, y el taller sin segmentación suficiente sigue apareciendo con su promedio actual.
-- Tests: ventas de cada canal (incluida una interna sin origen) con promedios esperados por canal y totales consistentes.
-## 9. Cambios y garantías: plazo por producto, alertas y cambio guiado desde el caso — [PENDIENTE S/M]
-
-Estado actual: el módulo **Casos** ya es el sistema de tickets (tipos `garantia`/`rma`/`reparacion`/`mantenimiento`/`soporte`, estados, prioridad, responsable, fecha compromiso al calendario, línea de tiempo, alta del cliente desde Mi portal y evento `caso.cerrado` para correos). Cada serie guarda `garantia_hasta`, cargable al recepcionar y visible en la ficha de la venta. Lo que falta es la gestión:
-
-- **Plazo de garantía por producto**: campo de plazo (meses) en la plantilla/producto; al recepcionar una serie sin `garantia_hasta` cargada a mano, se completa sola con fecha de ingreso + plazo. La carga manual sigue mandando si está presente.
-- **Alertas y validación**: al crear un caso de tipo `garantia` o `rma` con serie vinculada, avisar si la garantía está vencida a la fecha (aviso, no bloqueo: el caso puede abrirse igual) y mostrar el vencimiento en la ficha del caso y en el detalle de la venta. Vencimientos próximos de garantía de series vendidas visibles en el calendario unificado o en la ficha del contacto.
-- **Matriz destino × resolución con retención QC** (patrón del sistema externo): tres tipos de caso con validación estricta de coherencia — cambio de talle (devuelto a `restock` o `qc_hold` + reemplazo de otra variante), devolución con reintegro (destino `restock`/`qc_hold`/`outlet`/`descarte` + reintegro sin reemplazo) y garantía (nunca directo a stock vendible: `qc_hold`, `retrabajo de fábrica`, `outlet` o `descarte`; resolución reemplazo igual/otro, reparación con retorno o reintegro). Si lo devuelto queda en `qc_hold`, el caso no se cierra hasta resolver el destino final (`resolveQcHold`), que recién ahí mueve stock si va a `restock`. Motivo de garantía cerrado (descosido, rotura de suela, rotura de cuero, despegado, otros con texto obligatorio), código correlativo por tipo, clave de idempotencia y nota en la venta origen con before/after auditado de cada movimiento de stock. La anulación compensa el stock en forma inversa.
-- **Cambio guiado desde el caso**: acción «Generar cambio» en un caso de garantía/RMA que arme la operación completa — nota de crédito desde la venta origen por el valor del producto que vuelve (la serie ingresa como `devuelto`), venta nueva por el producto de reemplazo y diferencia de precio a cobrar o a favor — dejando el caso vinculado a ambos comprobantes y su resolución pre-cargada. Sin esta acción, el cambio se sigue haciendo a mano con NC + venta nueva.
-
-### Criterio de aceptación
-
-- Una serie recepcionada de un producto con plazo de 12 meses queda con `garantia_hasta` = ingreso + 12 meses sin carga manual; una fecha cargada a mano no se pisa.
-- Abrir un caso de garantía sobre una serie vencida muestra el aviso de vencimiento y registra la fecha de vencimiento en la ficha del caso.
-- Desde un caso de garantía se genera el cambio completo (NC + venta de reemplazo vinculadas entre sí y al caso) y la serie devuelta vuelve a stock como `devuelto`, una sola vez por serie.
-## 10. Absorción de conceptos del sistema externo de manufactura — [PENDIENTE M]
-
-En el marco de la §5 (no forkear el ERP ni seguirlo como sistema paralelo; absorber conceptos y construir servicio delgado solo si aparece contraparte real), el sistema externo de manufactura que corre sobre WooCommerce resuelve con más profundidad cinco temas que acá están flojos. Se absorben los conceptos sobre las tablas y servicios propios, nunca su código.
-
-### Conceptos a absorber (en orden)
-
-1. **Demanda des-censurada en el pronóstico** (extiende la §8): la velocidad de venta se corrige por los días sin stock — si un producto estuvo en quiebre parte de la ventana, su velocidad real es ventas dividido los días vendibles, no los días calendario. Requiere una foto diaria de disponibilidad por producto (captura al arrancar o al primer acceso del día, con catch-up) de la que salen días vendibles, días en quiebre y nivel de confianza; detección de spikes de promoción para no proyectar un pico como tendencia. La proyección segmentada por canal de la §8 consume esta velocidad corregida.
-2. **Scorecard de fábricas por taller**: OTIF desglosado en On-Time % (contra la fecha objetivo inmutable de la etapa: `fecha_fin_est` al crear la orden) e In-Full % (cantidad aceptada sobre objetivo), precisión de curva de talles, First-Pass Yield (aceptada sin rechazo ni retrabajo sobre presentada) y Pareto de fallas de garantía / desvíos atribuido a fábrica y modelo. Extiende el lead time promedio actual (`getLeadTimesRealesTaller`) y convive con el scoring del módulo fiduciario (§7) sin duplicarlo: el scorecard es lectura analítica, el scoring sigue gobernando el cupo.
-3. **Tipos de desvío en la recepción de etapa**: clasificar cada unidad rechazada/mermada con un motivo (costura, material, talle, terminación, otros) en la recepción de etapa —incluida la parcial de `cantidad_aceptada`— para alimentar el Pareto del punto anterior y el análisis de fallas de garantía de la §9. La etapa sigue teniendo cantidades totales (aceptada/rechazada/merma); el desvío es el detalle de composición.
-4. **Tope de preventa por variante publicado a WooCommerce**: un tope manual por producto/variante (cantidad máxima vendible por encima del stock físico) que la sincronización de WooCommerce suma al disponible publicado, respetando la política de venta sin stock del producto. Sin tope cargado, se publica el disponible real como hoy. La venta que supera físico + tope se sigue rechazando como hoy (no hay sobreventa silenciosa).
-5. **Edición masiva con vista previa**: sobre el patrón de previsualización de importaciones, un editor masivo de precios y stock por variante con diff antes/después y advertencias, sin persistir hasta confirmar; la aplicación queda auditada por usuario (mismo registro de auditoría de las demás acciones).
-
-### Qué no se absorbe
-
-- Su arquitectura sobre WordPress/WooCommerce ni su código (conviven por la API pública y los webhooks firmados de la §5, si algún día hay contraparte real).
-- El patrón de recepción en dos fases con reintento contra WooCommerce: en este ERP la recepción y el stock viven en el mismo proceso transaccional.
-- El modo demo por interceptación de lecturas: la demo actual clona la base y no se toca.
-
-### Criterio de aceptación
-
-- Un producto en quiebre la mitad de la ventana de 12 semanas proyecta con la velocidad de sus días vendibles (mayor que el promedio calendario), con el nivel de confianza visible en la solapa de pronóstico; sin foto de disponibilidad suficiente, cae al promedio actual y lo declara.
-- El scorecard por taller muestra OTIF desglosado, In-Full, FPY y los desvíos/garantías más frecuentes con su conteo, saliendo solo de datos cargados (sin muestras, se muestra «sin datos» y no ceros).
-- Con tope de preventa cargado, el stock publicado en WooCommerce es físico disponible + tope, y sin tope sigue siendo el disponible real de hoy.
