@@ -119,7 +119,7 @@ Decisión vigente: **no forkear Vagnora ERP** para integrar un sistema externo d
 
 ---
 
-## 6. Escalabilidad / Base de datos (condicional) — [DECISIÓN POSTERIOR]
+## 6. Escalabilidad / Base de datos: SQLite hoy, PostgreSQL si aparece el disparador — [DECISIÓN POSTERIOR + PLAN DE MIGRACIÓN]
 
 
 
@@ -129,10 +129,37 @@ Mientras tanto, se va aislando la sintaxis específica de SQLite en `src/db/` de
 
 ### Criterio para revisitar
 
-- Hay un cliente real que necesita varias instancias concurrentes sobre la misma base o escritura concurrente sostenida por tenant.
-- Sin ese requisito, no se justifica migrar: SQLite WAL cubre la operación local-first actual.
+- Hay un cliente real que necesita varias instancias concurrentes sobre la misma base, multi-tenancy compartido en una sola base, escritura concurrente sostenida por tenant, volumen que SQLite no absorbe, o exigencia de un cliente. Sin uno de esos motivos, no se justifica migrar: SQLite WAL por instancia cubre la operación local-first actual.
 
----
+### Plan de migración a PostgreSQL (solo si se cumple el disparador)
+
+### Estado actual y acoplamiento (medido)
+
+- `node:sqlite` síncrono en `src/db/connection.js` (pool por nombre de base, WAL, `busy_timeout`); `BaseRepository` expone API síncrona (`get/all/first/create/update/upsert/transaction/paginate`) consumida en ~1.000 puntos de `src/modules/`.
+- DDL generado por `src/core/schemaBuilder.js` (tipos SQLite, `AUTOINCREMENT`, índices, vistas) + `syncModelColumns` al arrancar; migraciones de datos en `src/db/migrations.js` con SQL dialectal (`INSERT OR IGNORE`, `strftime`, `PRAGMA`).
+- Gestión de instancias por archivos: `listDatabases`/`duplicateDatabase`/`deleteDatabase` en `dbManagerService.js` copian/borran `<nombre>.sqlite`; el backup descarga el archivo tras `wal_checkpoint`.
+- El modelo ya es empresa-scoped (`empresa_id` en las tablas `SCOPED_BY_EMPRESA_MODELS`), lo que habilita tanto DB-por-cliente como base compartida con RLS.
+
+### Fases
+
+0. **Inventario y decisión de tenancy** (spike, días): relevamiento exhaustivo de SQL dialectal (funciones de fecha, `INSERT OR ...`, `PRAGMA`, vistas, columnas generadas) y decisión DB-por-cliente (recomendada: replica 1:1 el modelo actual por archivo, aislamiento total, migración cliente por cliente) vs. base compartida con RLS por `empresa_id` (solo si se apunta a SaaS).
+1. **Capa de acceso asíncrona** (la fase gruesa, 3–5 semanas): pool `pg` por tenant con el ALS actual (`runWithDatabase`) llevando el cliente/tx; `BaseRepository` asíncrono (`await` en ~1.000 call sites, transacción = cliente dedicado con BEGIN/COMMIT); `schemaBuilder` emite DDL Postgres (tipos mapeados: `INTEGER`→`bigint GENERATED ALWAYS AS IDENTITY` en PK, `REAL` se mantiene en fase 1, `TEXT` JSON queda texto en fase 1); migraciones portadas una por una conservando idempotencia.
+2. **Migración de datos** (1 semana): script SQLite→Postgres leyendo filas con `node:sqlite` y cargando con `COPY`/inserts por lote en orden de dependencias FK, con validación por tabla (conteos, sumas de control en ventas/cobros/asientos, secuencias `(empresa_id, tipo, pv)`), corrida en seco sobre una copia antes del corte.
+3. **Equivalencia funcional**: la suite completa corriendo contra Postgres (driver seleccionado por entorno, p. ej. `DB_DRIVER=pg` con una instancia de test efímera); particular atención a reportes pesados (margen, flujo de stock/caja), backups (`pg_dump`/`pg_restore` reemplaza al endpoint de archivo), duplicar/borrar instancias (`CREATE DATABASE` + restore / `DROP DATABASE`) y `EXPLAIN` de las consultas calientes.
+4. **Corte y rollback** (por cliente, corte seco): freeze de escritura, migración final, verificación de saldos, deploy con flag PG; rollback = volver el flag a SQLite con el backup previo al corte (sin doble escritura: el período de convivencia es solo de lectura de verificación).
+5. **Fase 2 opcional** (post-migración): dinero a `numeric(19,2)`, JSONB donde aplique, RLS si se eligió base compartida, pooler (PgBouncer/Supabase pooler) y PITR.
+
+### Criterio de aceptación
+
+- La suite completa pasa contra Postgres y contra SQLite sin diferencias de resultado (mismos conteos y saldos en los tests de negocio).
+- Un cliente real corre una semana completa en Postgres con backups `pg_dump` restaurados y probados en una instancia limpia.
+- El rollback queda ensayado: volver a SQLite desde el backup pre-corte sin perder datos posteriores al corte verificados.
+
+### Riesgos
+
+- Regresiones silenciosas por dialecto (fechas, `INSERT OR IGNORE` → `ON CONFLICT`, redondeos de `REAL`).
+- Transacciones largas y anidadas en servicios que hoy asumen sincronicidad (workers, confirmaciones de stock, asientos).
+- Superficie de instancias múltiple: sesiones, SSE y workers en memoria suponen una sola instancia; Postgres no resuelve eso solo — requiere además revisar el estado en memoria (salas de llamada, locks de polling) antes de cualquier despliegue multi-instancia.
 
 ---
 
@@ -175,37 +202,3 @@ Sobre el módulo fiduciario ya implementado (sellos Ed25519, escrow registral po
 ---
 
 ---
-
-## 8. Migración SQLite → PostgreSQL — [PLANIFICADA, no iniciada]
-
-
-
-Disparador: multi-instancia escribiendo, multi-tenancy compartido en una sola base, volumen/concurrencia que SQLite no absorbe, o exigencia de un cliente. Sin uno de esos motivos, SQLite por instancia sigue siendo la elección (ver §6).
-
-### Estado actual y acoplamiento (medido)
-
-- `node:sqlite` síncrono en `src/db/connection.js` (pool por nombre de base, WAL, `busy_timeout`); `BaseRepository` expone API síncrona (`get/all/first/create/update/upsert/transaction/paginate`) consumida en ~1.000 puntos de `src/modules/`.
-- DDL generado por `src/core/schemaBuilder.js` (tipos SQLite, `AUTOINCREMENT`, índices, vistas) + `syncModelColumns` al arrancar; migraciones de datos en `src/db/migrations.js` con SQL dialectal (`INSERT OR IGNORE`, `strftime`, `PRAGMA`).
-- Gestión de instancias por archivos: `listDatabases`/`duplicateDatabase`/`deleteDatabase` en `dbManagerService.js` copian/borran `<nombre>.sqlite`; el backup descarga el archivo tras `wal_checkpoint`.
-- El modelo ya es empresa-scoped (`empresa_id` en las tablas `SCOPED_BY_EMPRESA_MODELS`), lo que habilita tanto DB-por-cliente como base compartida con RLS.
-
-### Fases
-
-0. **Inventario y decisión de tenancy** (spike, días): relevamiento exhaustivo de SQL dialectal (funciones de fecha, `INSERT OR ...`, `PRAGMA`, vistas, columnas generadas) y decisión DB-por-cliente (recomendada: replica 1:1 el modelo actual por archivo, aislamiento total, migración cliente por cliente) vs. base compartida con RLS por `empresa_id` (solo si se apunta a SaaS).
-1. **Capa de acceso asíncrona** (la fase gruesa, 3–5 semanas): pool `pg` por tenant con el ALS actual (`runWithDatabase`) llevando el cliente/tx; `BaseRepository` asíncrono (`await` en ~1.000 call sites, transacción = cliente dedicado con BEGIN/COMMIT); `schemaBuilder` emite DDL Postgres (tipos mapeados: `INTEGER`→`bigint GENERATED ALWAYS AS IDENTITY` en PK, `REAL` se mantiene en fase 1, `TEXT` JSON queda texto en fase 1); migraciones portadas una por una conservando idempotencia.
-2. **Migración de datos** (1 semana): script SQLite→Postgres leyendo filas con `node:sqlite` y cargando con `COPY`/inserts por lote en orden de dependencias FK, con validación por tabla (conteos, sumas de control en ventas/cobros/asientos, secuencias `(empresa_id, tipo, pv)`), corrida en seco sobre una copia antes del corte.
-3. **Equivalencia funcional**: la suite completa corriendo contra Postgres (driver seleccionado por entorno, p. ej. `DB_DRIVER=pg` con una instancia de test efímera); particular atención a reportes pesados (margen, flujo de stock/caja), backups (`pg_dump`/`pg_restore` reemplaza al endpoint de archivo), duplicar/borrar instancias (`CREATE DATABASE` + restore / `DROP DATABASE`) y `EXPLAIN` de las consultas calientes.
-4. **Corte y rollback** (por cliente, corte seco): freeze de escritura, migración final, verificación de saldos, deploy con flag PG; rollback = volver el flag a SQLite con el backup previo al corte (sin doble escritura: el período de convivencia es solo de lectura de verificación).
-5. **Fase 2 opcional** (post-migración): dinero a `numeric(19,2)`, JSONB donde aplique, RLS si se eligió base compartida, pooler (PgBouncer/Supabase pooler) y PITR.
-
-### Criterio de aceptación
-
-- La suite completa pasa contra Postgres y contra SQLite sin diferencias de resultado (mismos conteos y saldos en los tests de negocio).
-- Un cliente real corre una semana completa en Postgres con backups `pg_dump` restaurados y probados en una instancia limpia.
-- El rollback queda ensayado: volver a SQLite desde el backup pre-corte sin perder datos posteriores al corte verificados.
-
-### Riesgos
-
-- Regresiones silenciosas por dialecto (fechas, `INSERT OR IGNORE` → `ON CONFLICT`, redondeos de `REAL`).
-- Transacciones largas y anidadas en servicios que hoy asumen sincronicidad (workers, confirmaciones de stock, asientos).
-- Superficie de instancias múltiple: sesiones, SSE y workers en memoria suponen una sola instancia; Postgres no resuelve eso solo — requiere además revisar el estado en memoria (salas de llamada, locks de polling) antes de cualquier despliegue multi-instancia.
