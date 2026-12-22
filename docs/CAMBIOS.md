@@ -1,9 +1,19 @@
 # Registro de cambios
 
 > Resumen público por versión. El detalle ítem por ítem (con commits) vive en [COMPLETADOS.md](COMPLETADOS.md) y en el historial git de cada tag.
-> Las versiones se reconstruyeron desde los tags `v0.1.0` a `v0.7.1` y el changelog de tandas; la sección superior reúne todo lo hecho después de v0.7.1, todavía sin release.
+> Las versiones se reconstruyeron desde los tags `v0.1.0` a `v0.7.1` y el changelog de tandas; la sección v0.8.0 reúne todo lo hecho después de v0.7.1.
 
-## Sin publicar — en preparación (candidata a v0.8.0)
+## v0.8.0 — 2026-12-22
+
+### Producción, compras e inventario
+
+- **Recepciones parciales en los dos flujos**: la orden de compra se sincroniza con las recepciones de stock (cantidad recibida por línea con tope y estado Recibida Parcial, reversible al anular); la recepción de etapa de taller admite parciales acumulativas con `cantidad_aceptada` (la etapa sigue abierta hasta la final) y el ingreso parcial de producto terminado valida el remanente neto en el backend.
+- **Cuadro simple de mando de stock**: pantalla nueva con un cuadro por categoría (ítem, variantes y totales), exportable a imagen por categoría y como función del bot (`cuadro stock`).
+- **Pronóstico segmentado y des-censurado**: filtro por canal (WooCommerce, Mercado Libre, POS, interna), foto diaria de disponibilidad con velocidad corregida por días vendibles, detección de spike promocional, cantidad sugerida a producir (objetivo + lead time menos disponible y en camino, con múltiplo de lote) y orden borrador creada desde la sugerencia. Lead time real por taller desglosado por etapa.
+- **Garantías y cambios**: plazo de garantía por producto que completa la fecha de la serie al recepcionar, motivos cerrados validados, vencimientos en el calendario y cambio guiado desde el caso (NC por devolución + venta de reemplazo vinculadas, matriz destino × resolución con retención QC resolvedora de destino final).
+- **Analítica de fábricas**: scorecard por taller (a tiempo, completa, primera pasada, Pareto de desvíos por motivo y de motivos de garantía), desvíos clasificados por motivo en la recepción de etapa, tope de preventa por variante sumado al stock publicado en WooCommerce y editor masivo de precios con vista previa sin persistir.
+- **Tabs ancladas en la URL**: las solapas de los engines escriben `?tab=` al cambiar (sobrevive recarga y se puede compartir), preservando el resto de la URL.
+- **Despliegue Hostinger**: purga de caché al arrancar el servidor y workflow de GitHub Actions tras el push a `main`, más `robots.txt` sin rastreo de `/api/`.
 
 ### Limpieza y consistencia interna
 
