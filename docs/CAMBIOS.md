@@ -3,6 +3,20 @@
 > Resumen público por versión. El detalle ítem por ítem (con commits) vive en [COMPLETADOS.md](COMPLETADOS.md) y en el historial git de cada tag.
 > Las versiones se reconstruyeron desde los tags `v0.1.0` a `v0.7.1` y el changelog de tandas; la sección v0.8.0 reúne todo lo hecho después de v0.7.1.
 
+## v0.8.4 — 2026-12-22
+
+### Seguridad
+
+- **Verificación en dos pasos (TOTP)**: alta autoservicio desde Mi cuenta → Seguridad con QR y código manual (secreto cifrado), login en dos pasos con challenge de 5 minutos, 10 códigos de recuperación de un solo uso, baja y regeneración con contraseña + código, y reset por administrador desde la ficha de usuario. Obligatoria para administradores (la API queda gateada y el frente fuerza el alta), optativa para el resto. Todo evento queda en la auditoría de accesos.
+
+### Recursos humanos
+
+- **Fichaje automático al iniciar sesión (opcional, apagado por defecto)**: con el casillero de Parámetros técnicos activado, el login registra la entrada del empleado solo si no hay una jornada abierta (origen `login`, sin duplicar si ya fichó por kiosco o botón). Salida y pausas siguen siendo manuales.
+
+### Conversaciones
+
+- **Presencia verdadera**: el indicador «en línea» sale de las conexiones SSE vivas del servidor (no del timestamp de última conexión, que queda como dato informativo), con aviso en vivo cuando un usuario entra o sale y el comando `en linea` del bot sobre la misma fuente.
+
 ## v0.8.3 — 2026-12-22
 
 ### Costos consolidados
