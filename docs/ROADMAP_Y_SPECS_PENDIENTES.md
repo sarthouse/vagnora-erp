@@ -15,6 +15,7 @@
 | — | §4 (separación frontend/backend) | — | Decisión posterior de diseño; no bloquea nada del roadmap |
 | — | §5 (integración con un sistema externo de manufactura) y §6 (evaluación PostgreSQL) | — | Decisiones de arquitectura condicionales: no forkar Vagnora; Postgres solo ante escalado multi-instancia |
 | — | §7 (confianza verificable: diligencia del taller, comunicaciones fehacientes y cupo progresivo) | M | Fases 1/2/2b hechas; Fase 3 solo con contraparte real; el módulo fiduciario sigue apagado por defecto |
+| — | §11 (conceptos restantes del sistema externo: reconciliación, flujo analítico, preventa completa, editor masivo completo) | M | Absorción de conceptos según §5; correlación de auditoría transversal |
 
 > Completados y retirados de esta tabla en renumeraciones sucesivas (detalle en [COMPLETADOS.md](COMPLETADOS.md), con la numeración vigente al cierre de cada ítem). La tabla queda sin filas de código pendientes: lo que resta vive en las filas condicionales de arriba (credenciales/contratos externos y decisiones de arquitectura).
 
@@ -202,3 +203,28 @@ Sobre el módulo fiduciario ya implementado (sellos Ed25519, escrow registral po
 ---
 
 ---
+
+---
+
+## 11. Conceptos restantes del sistema externo de manufactura — [PENDIENTE M]
+
+Segunda vuelta sobre la §10 (ya cerrada): los conceptos que quedaron sin absorber del sistema externo de manufactura, en orden de valor. Todo se construye sobre las tablas y servicios propios (§5: nada de código ni arquitectura de WordPress).
+
+### Alcance
+
+- **Reconciliación de disponibilidad**: comparar a diario lo que el cálculo interno dice que debería haber publicado en WooCommerce contra lo efectivamente publicado (`woo_productos.stock_quantity` / espejo), y reportar diferencias por producto con su causa probable (venta externa no importada aún, movimiento manual en WooCommerce, tope de preventa). Reusa la foto diaria de la §8 y el historial de sincronización existente; corre en el worker de despacho con registro en el log de sincronización.
+- **Flujo de producción analítico**: sobre el scorecard de la §10, mediana y P80 de lead time por proveedor contra su plazo cargado, WIP por etapa (cantidad y antigüedad en cada estado) y semáforo de etapas bloqueadas (tiempo transcurrido sobre lo estimado). Solo lectura: alimenta el Cronograma, no bloquea nada.
+- **Producción mensual por fábrica**: consolidado mensual por taller (unidades aceptadas, desvíos, compras de mano de obra imputadas) para comparar contra la facturación del taller. Sale de `orden_etapas` + `etapa_desvios` + compras internas del facón ya existentes.
+- **Tope de preventa completo**: evolución del tope simple de la §10 a un contador con registro de reservas: la venta de WooCommerce reparte entre porción física, porción preventa (hasta el tope) y exceso rechazado, y cada importación descuenta del contador según la porción que consumió. Atómico dentro de la transacción de importación.
+- **Editor masivo completo**: extender el editor de precios de la §10 a stock objetivo y atributos por variante, manteniendo preview sin persistir (diff completo con advertencias) y aplicación auditada.
+- **Correlación en la auditoría**: columna `correlation_id` en `entidad_cambios` para agrupar los pasos de una operación compuesta (el cambio guiado de la §9 es el primer caso: NC, venta de reemplazo y cierre del caso bajo un mismo id). Transversal: lo propagan el repositorio y los servicios que emitan operaciones multi-entidad.
+
+### Descartado explícitamente
+
+- **Demo por interceptación de lecturas**: la demo actual clona la base y no se toca (§10).
+
+### Criterio de aceptación
+
+- Una diferencia manual entre lo publicado en WooCommerce y el disponible interno (más tope) aparece en el registro de reconciliación en la corrida siguiente, con producto, esperado y publicado.
+- El flujo analítico muestra por proveedor mediana/P80 contra su plazo y las etapas bloqueadas con su antigüedad, sin bloquear ninguna transición.
+- El contador de preventa nunca deja vender por encima de físico + tope, y el excedente rechazado queda registrado en la importación.
