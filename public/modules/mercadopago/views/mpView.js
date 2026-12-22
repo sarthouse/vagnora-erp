@@ -371,7 +371,7 @@ export async function renderMpView() {
             <button type="button" class="btn btn-secondary" id="mp-btn-test">Probar conexión</button>
           </div>
         </div>
-        <form id="mp-config-form" class="form-grid" data-tour="mp-config">
+        <form id="mp-config-form" class="form-grid config-form" data-tour="mp-config">
           <input type="hidden" name="cuenta_id" value="${esc(String(config.id || cuentaActivaId || ''))}" />
           <div class="full"><h3 class="config-section-title">Conexión</h3></div>
           <label>Nombre de la cuenta
@@ -388,8 +388,8 @@ export async function renderMpView() {
               <option value="">-- Sin vincular --</option>
               ${[...(cuentas || []).filter(c => c.tipo === TIPOS_CUENTA_TESORERIA.BILLETERA), ...(cuentas || []).filter(c => Number(c.id) === Number(config.cuenta_tesoreria_id) && c.tipo !== TIPOS_CUENTA_TESORERIA.BILLETERA)].map(c => `<option value="${c.id}" ${Number(config.cuenta_tesoreria_id) === Number(c.id) ? 'selected' : ''}>${esc(c.nombre)} · ${esc(c.tipo || '')}${(c.plan_cuenta_codigo || c.plan_cuenta_codigo_efectivo) ? ` · ${esc(c.plan_cuenta_codigo || c.plan_cuenta_codigo_efectivo)}` : ''}</option>`).join('')}
             </select>
+            <span><button type="button" class="btn btn-sm" id="mp-btn-nueva-billetera">+ Nueva billetera</button></span>
           </label>
-          <div><button type="button" class="btn btn-sm" id="mp-btn-nueva-billetera">+ Nueva billetera</button></div>
           <label>Método de pago para cobros
             <select name="metodo_pago_id">
               <option value="">-- Automático --</option>

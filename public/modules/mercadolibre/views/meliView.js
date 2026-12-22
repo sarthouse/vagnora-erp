@@ -359,7 +359,7 @@ export async function renderMeliView() {
           </label>
           <button type="button" class="btn btn-secondary" id="meli-btn-nueva-cuenta">Agregar cuenta</button>
         </div>
-        <form id="meli-config-form" class="form-grid">
+        <form id="meli-config-form" class="form-grid config-form">
           <input type="hidden" name="tienda_id" value="${esc(String(config.id || selectedTiendaId || ''))}" />
           <div class="full"><h3 class="config-section-title">Conexión</h3></div>
           <label>Nombre de la cuenta

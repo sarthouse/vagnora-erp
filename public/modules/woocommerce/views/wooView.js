@@ -887,7 +887,7 @@ export async function renderWooView() {
           <button type="button" class="btn btn-secondary" id="woo-btn-test">Probar conexión</button>
         </div>
       </div>
-      <form id="woo-config-form" class="form-grid">
+      <form id="woo-config-form" class="form-grid config-form">
         <input type="hidden" name="tienda_id" value="${esc(String(config.id || selectedTiendaId || ''))}" />
         <div class="full"><h3 class="config-section-title">Conexión</h3></div>
         <label>Nombre de la tienda
@@ -904,7 +904,7 @@ export async function renderWooView() {
           <input type="password" name="consumer_secret" value="${esc(config.consumer_secret || '')}" placeholder="cs_..." autocomplete="off" />
         </label>
         <label>Secreto del webhook
-          <input type="password" name="webhook_secreto" value="${esc(config.webhook_secreto || '')}" placeholder="El mismo secreto que cargás en WooCommerce al crear el webhook" autocomplete="off" />
+          <input type="password" name="webhook_secreto" value="${esc(config.webhook_secreto || '')}" placeholder="Secreto cargado en WooCommerce" autocomplete="off" />
           <span class="muted text-sm">Valida los avisos de pedidos en tiempo real (URL: /api/woocommerce/notificaciones).</span>
         </label>
         <div class="full"><h3 class="config-section-title">Importación automática</h3></div>

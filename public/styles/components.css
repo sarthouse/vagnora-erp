@@ -624,6 +624,13 @@
 
 .form-grid .full { grid-column: 1 / -1; }
 
+/* Formularios de configuracion de integraciones: filas internas fijas
+   (etiqueta de dos lineas, control, ayuda) para que los controles de una
+   misma fila queden siempre alineados, y casilleros en linea con su texto. */
+.form-grid.config-form > label { display: grid; grid-template-rows: 2.9em auto auto; align-content: start; }
+.form-grid.config-form > label.checkbox-inline,
+.form-grid.config-form > label.checkbox-label { display: flex; flex-direction: row; align-items: center; align-self: end; padding-bottom: 6px; }
+
 .form-field, .form-grid > label {
   display: flex;
   flex-direction: column;
