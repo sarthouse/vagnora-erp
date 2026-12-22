@@ -88,6 +88,30 @@ document.body.classList.add('sin-navegacion');
 mountAppShell(document.getElementById('app-shell-root') || document.body);
 initFieldTooltips(document.body);
 
+function abrirModalTotpForzado() {
+  if (totpForzadoAbierto) return;
+  totpForzadoAbierto = true;
+  createModal({
+    title: 'Verificación en dos pasos requerida',
+    bodyHtml: '<div id="totp-forzado-host"></div>',
+    closable: false,
+    onMount: (panel, cleanup) => {
+      mountTotpEnrollment(panel.querySelector('#totp-forzado-host'), {
+        forzado: true,
+        onDone: () => {
+          totpForzadoAbierto = false;
+          if (window.__currentUser) window.__currentUser.totp_requerido = false;
+          cleanup();
+        },
+      });
+    },
+  });
+}
+
+// Respaldo: si alguna ruta llega al gate de 2FA sin pasar por el login
+// (sesión restaurada, versiones mezcladas por caché), el alta se abre igual.
+window.addEventListener('vagnora:totp-requerido', () => abrirModalTotpForzado());
+
 function setAuthenticatedUI(user) {
   window.__currentUser = user || null;
   if (user) iniciarPollingNotificaciones();
@@ -107,24 +131,7 @@ function setAuthenticatedUI(user) {
   const sidebar = document.getElementById('main-nav');
   if (user) {
     // 2FA obligatorio para administradores: modal no cerrable hasta activar.
-    if (user.totp_requerido && !totpForzadoAbierto) {
-      totpForzadoAbierto = true;
-      createModal({
-        title: 'Verificación en dos pasos requerida',
-        bodyHtml: '<div id="totp-forzado-host"></div>',
-        closable: false,
-        onMount: (panel, cleanup) => {
-          mountTotpEnrollment(panel.querySelector('#totp-forzado-host'), {
-            forzado: true,
-            onDone: () => {
-              totpForzadoAbierto = false;
-              if (window.__currentUser) window.__currentUser.totp_requerido = false;
-              cleanup();
-            },
-          });
-        },
-      });
-    }
+    if (user.totp_requerido) abrirModalTotpForzado();
     // Atajo de fichaje en navbar: solo para usuarios con legajo de empleado.
     const btnFichar = document.getElementById('btn-navbar-fichar');
     if (btnFichar) {

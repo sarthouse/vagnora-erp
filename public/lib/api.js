@@ -234,6 +234,12 @@ export async function api(url, options = {}) {
     if (cacheKey) { cacheGet.delete(cacheKey); rechazarCache?.(err); }
     err.status = res.status;
     err.requiresPasswordConfirm = Boolean(data?.requires_password_confirm);
+    err.totpRequerido = Boolean(data?.totp_requerido);
+    if (err.totpRequerido && typeof window !== 'undefined') {
+      // Gate de 2FA: el shell abre el alta obligatoria aunque esta respuesta
+      // haya llegado por un camino que no pasó por setAuthenticatedUI.
+      window.dispatchEvent(new CustomEvent('vagnora:totp-requerido'));
+    }
     throw err;
   }
   if (responseType === 'blob') return res.blob();
