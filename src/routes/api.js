@@ -142,6 +142,15 @@ export async function handleApi(req, res, pathname) {
     return json(res, 403, { error: 'Endpoint administrativo no accesible mediante API Key' });
   }
 
+  // 2FA obligatorio para administradores sin activar: la sesión alcanza
+  // solo para activar el authenticator (y salir); el resto queda bloqueado.
+  if (user.totp_requerido && !user.es_api_key) {
+    const permitidosTotp = ['/api/auth/me', '/api/auth/logout', '/api/modules'];
+    if (!permitidosTotp.includes(apiPath) && !apiPath.startsWith('/api/auth/totp/')) {
+      return json(res, 403, { error: 'Activá la verificación en dos pasos para continuar.', totp_requerido: true });
+    }
+  }
+
   return runWithEmpresa(user.empresa_id || 1, async () => {
     const deniedPerm = checkAclPolicy(apiPath, req.method !== 'GET', user);
     if (deniedPerm) {

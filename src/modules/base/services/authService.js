@@ -7,6 +7,11 @@ import { sanitizeRichHtml } from '../../../core/sanitize.js';
 import { getCurrentDbName } from '../../../db.js';
 import { PASSWORD_MIN_LENGTH, soloDigitosDocumento, esCuitCuilValido, formatearCuitCuil } from '../../../../public/lib/ssotConstants.js';
 import { featureEnabled, listFeatureStates } from './featureFlagsService.js';
+import { encryptSecret, decryptSecret } from '../../../core/cryptoVault.js';
+import { generateTotpSecret, verifyTotp, generateRecoveryCodes, hashRecoveryCode, normalizeRecoveryCode } from './totpService.js';
+import { encodeQrMatrix } from '../../../core/print/qrEncoder.js';
+
+export { generateTotpCode, verifyTotp } from './totpService.js';
 
 export { PASSWORD_MIN_LENGTH };
 
@@ -16,7 +21,7 @@ const empresaRepo = new BaseRepository({ model: MODELS.empresas });
 const usuarioEmpresaRepo = new BaseRepository({ model: MODELS.usuario_empresas });
 const usuarioRepo = new BaseRepository({
   table: 'usuarios',
-  columns: ['username', 'nombre', 'email', 'password_hash', 'grupo_id', 'contacto_id', 'activo', 'firma_correo'],
+  columns: ['username', 'nombre', 'email', 'password_hash', 'grupo_id', 'contacto_id', 'activo', 'firma_correo', 'totp_secret_enc', 'totp_activo', 'totp_confirmado_en', 'totp_recovery_hashes'],
 });
 const contactoRepo = new BaseRepository({ table: 'contactos' });
 const empleadoRepoSesion = new BaseRepository({ model: MODELS.empleados });
@@ -158,6 +163,14 @@ function resolveDefaultEmpresaId(userId) {
   return Number(firstEmp?.id || 1);
 }
 
+function _empleadoIdDeUsuario(row) {
+  try {
+    const emp = empleadoRepoSesion.query().select('id', 'activo', 'fecha_baja').where('usuario_id', Number(row?.id || 0)).get()
+      || (row?.contacto_id ? empleadoRepoSesion.query().select('id', 'activo', 'fecha_baja').where('contacto_id', Number(row.contacto_id)).get() : null);
+    return emp && Number(emp.activo) !== 0 && !String(emp.fecha_baja || '').trim() ? Number(emp.id) : null;
+  } catch { return null; }
+}
+
 function mapUserRow(row) {
   if (!row) return null;
   const permisos = parsePermisos(row.permisos_json);
@@ -176,6 +189,9 @@ function mapUserRow(row) {
     empresa_id: empresaId,
     empresa_nombre: row.empresa_nombre_fantasia || row.empresa_razon_social || 'Empresa Principal',
     empresa_cuit: row.empresa_cuit || '',
+    // 2FA: nunca viajan el secreto ni los hashes; solo el estado.
+    totp_activo: Number(row.totp_activo || 0) === 1,
+    totp_requerido: Boolean(row.es_admin) && Number(row.totp_activo || 0) !== 1 && !ENV.DEMO_MODE,
   };
 }
 
@@ -274,11 +290,7 @@ export function getSessionUser(req) {
   const user = mapUserRow(row);
   if (!user) return null;
   user.empresas = listUserEmpresas(user.id, user.es_admin);
-  try {
-    const emp = empleadoRepoSesion.query().select('id', 'activo', 'fecha_baja').where('usuario_id', user.id).get()
-      || (user.contacto_id ? empleadoRepoSesion.query().select('id', 'activo', 'fecha_baja').where('contacto_id', user.contacto_id).get() : null);
-    user.empleado_id = emp && Number(emp.activo) !== 0 && !String(emp.fecha_baja || '').trim() ? Number(emp.id) : null;
-  } catch { user.empleado_id = null; }
+  user.empleado_id = _empleadoIdDeUsuario(row);
   try { user.fichajes_habilitados = featureEnabled('rrhh', 'fichajes'); } catch { user.fichajes_habilitados = true; }
   try {
     user.features = Object.fromEntries(listFeatureStates().map((f) => [`${f.module_id}.${f.key}`, f.enabled]));
@@ -417,6 +429,18 @@ export function login({ username, password }, req = null) {
     throw new Error('Tu cuenta está pendiente de habilitación por un administrador');
   }
 
+  // Segundo factor: con 2FA activo la contraseña no alcanza para crear la
+  // sesión; se emite un challenge efímero y el código completa el login.
+  if (Number(row.totp_activo || 0) === 1) {
+    const challengeId = _crearChallengeTotp(row, { ip, user_agent });
+    registrarAccesoUsuario({ usuario_id: row.id, email_intento: uname, evento: 'login_totp_pendiente', ip, user_agent });
+    return { needsTotp: true, challengeId };
+  }
+  return _payloadSesion(row, { ip, user_agent });
+}
+
+/** Arma { token, user } creando la sesión. Único camino tras el 2FA. */
+function _payloadSesion(row, { ip = '', user_agent = '' } = {}) {
   const { signedToken, empresaId } = createSession(row.id);
   const emp = empresaRepo.findById(empresaId);
   const user = mapUserRow({
@@ -427,8 +451,176 @@ export function login({ username, password }, req = null) {
     empresa_cuit: emp?.cuit || '',
   });
   user.empresas = listUserEmpresas(user.id, user.es_admin);
-  registrarAccesoUsuario({ usuario_id: row.id, empresa_id: empresaId, email_intento: uname, evento: 'login_ok', ip, user_agent });
+  user.empleado_id = _empleadoIdDeUsuario(row);
+  registrarAccesoUsuario({ usuario_id: row.id, empresa_id: empresaId, email_intento: String(row.username || ''), evento: 'login_ok', ip, user_agent });
   return { token: signedToken, user };
+}
+
+// Challenges del segundo paso: en memoria (instancia única), 5 minutos,
+// máximo de intentos propio además del rate-limit HTTP del endpoint.
+const totpChallenges = new Map();
+const TOTP_CHALLENGE_TTL_MS = 5 * 60 * 1000;
+const TOTP_CHALLENGE_MAX_INTENTOS = 5;
+
+function _crearChallengeTotp(row, { ip = '', user_agent = '' } = {}) {
+  const ahora = Date.now();
+  for (const [id, ch] of totpChallenges) if (ch.exp <= ahora) totpChallenges.delete(id);
+  const id = crypto.randomBytes(24).toString('hex');
+  totpChallenges.set(id, { usuarioId: Number(row.id), email: String(row.username || ''), ip, user_agent, exp: ahora + TOTP_CHALLENGE_TTL_MS, intentos: TOTP_CHALLENGE_MAX_INTENTOS });
+  return id;
+}
+
+function _secretoTotpDe(row) {
+  if (!row?.totp_secret_enc) return '';
+  try { return decryptSecret(String(row.totp_secret_enc)); } catch { return ''; }
+}
+
+function _validarCodigoTotpORecuperacion(row, code) {
+  const secreto = _secretoTotpDe(row);
+  if (secreto && verifyTotp(secreto, code) >= 0) return 'totp';
+  const normalizado = normalizeRecoveryCode(code);
+  if (normalizado.length >= 8) {
+    let hashes = [];
+    try { hashes = JSON.parse(row.totp_recovery_hashes || '[]'); } catch { hashes = []; }
+    const hash = hashRecoveryCode(normalizado);
+    const idx = hashes.indexOf(hash);
+    if (idx >= 0) {
+      hashes.splice(idx, 1);
+      usuarioRepo.update(Number(row.id), { totp_recovery_hashes: JSON.stringify(hashes) });
+      return 'recuperacion';
+    }
+  }
+  return null;
+}
+
+export function verificarTotpLogin({ challengeId, code } = {}, req = null) {
+  const { ip, user_agent } = _ipUserAgentDeReq(req);
+  const ch = totpChallenges.get(String(challengeId || ''));
+  const fallar = (mensaje, motivo) => {
+    if (ch) {
+      ch.intentos -= 1;
+      registrarAccesoUsuario({ usuario_id: ch.usuarioId, email_intento: ch.email, evento: 'login_totp_fallido', ip, user_agent, motivo_fallo: motivo });
+      if (ch.intentos <= 0) {
+        totpChallenges.delete(String(challengeId || ''));
+        registrarAccesoUsuario({ usuario_id: ch.usuarioId, email_intento: ch.email, evento: 'login_totp_bloqueado', ip, user_agent, motivo_fallo: 'demasiados_intentos' });
+      }
+    }
+    const err = new Error(ch && ch.intentos > 0 ? `${mensaje} Te quedan ${ch.intentos} intentos.` : mensaje);
+    err.status = 401;
+    err.intentosRestantes = ch ? Math.max(0, ch.intentos) : 0;
+    throw err;
+  };
+  if (!ch || ch.exp <= Date.now()) {
+    if (ch) totpChallenges.delete(String(challengeId || ''));
+    fallar('El código venció. Volvé a iniciar sesión.', 'challenge_vencido');
+  }
+  const row = usuarioRepo.query('u')
+    .select('u.*, g.nombre as grupo_nombre, g.permisos_json, g.es_admin')
+    .leftJoin('grupos', 'g', 'g.id', 'u.grupo_id')
+    .where('u.id', ch.usuarioId)
+    .get();
+  if (!row || !row.activo || Number(row.totp_activo || 0) !== 1) {
+    totpChallenges.delete(String(challengeId || ''));
+    fallar('El código venció. Volvé a iniciar sesión.', 'usuario_no_disponible');
+  }
+  const via = _validarCodigoTotpORecuperacion(row, code);
+  if (!via) fallar('Código inválido. Revisá el código del authenticator o de recuperación.', 'codigo_invalido');
+  totpChallenges.delete(String(challengeId || ''));
+  registrarAccesoUsuario({ usuario_id: row.id, email_intento: ch.email, evento: via === 'recuperacion' ? 'login_recuperacion_ok' : 'login_totp_ok', ip, user_agent });
+  return _payloadSesion(row, { ip, user_agent });
+}
+
+function _filaUsuarioCompleta(uid) {
+  return usuarioRepo.query('u')
+    .select('u.*, g.nombre as grupo_nombre, g.permisos_json, g.es_admin')
+    .leftJoin('grupos', 'g', 'g.id', 'u.grupo_id')
+    .where('u.id', Number(uid))
+    .get();
+}
+
+function _exigirPassword(userId, password) {
+  const row = _filaUsuarioCompleta(userId);
+  if (!row || !verifyPassword(String(password || ''), row.password_hash)) {
+    const err = new Error('Contraseña inválida.');
+    err.status = 401;
+    throw err;
+  }
+  return row;
+}
+
+export function iniciarAltaTotp(user, { password } = {}, req = null) {
+  const { ip, user_agent } = _ipUserAgentDeReq(req);
+  const row = _exigirPassword(user?.id, password);
+  if (Number(row.totp_activo || 0) === 1) throw new Error('La verificación en dos pasos ya está activa. Desactivala primero si querés reconfigurarla.');
+  const secret = generateTotpSecret();
+  usuarioRepo.update(Number(row.id), { totp_secret_enc: encryptSecret(secret), totp_activo: 0, totp_confirmado_en: '', totp_recovery_hashes: '[]' }, user);
+  registrarAccesoUsuario({ usuario_id: row.id, email_intento: row.username || '', evento: 'totp_alta_iniciada', ip, user_agent });
+  const otpauth = `otpauth://totp/${encodeURIComponent(`Vagnora:${row.username}`)}?secret=${secret}&issuer=Vagnora&digits=6&period=30`;
+  let qrMatrix = null;
+  try {
+    const matrix = encodeQrMatrix(otpauth);
+    if (matrix) qrMatrix = matrix.map((fila) => Array.from(fila));
+  } catch { qrMatrix = null; }
+  return { secret, secretFormateado: secret.replace(/(.{4})/g, '$1 ').trim(), otpauth, qrMatrix };
+}
+
+export function confirmarAltaTotp(user, { code } = {}, req = null) {
+  const { ip, user_agent } = _ipUserAgentDeReq(req);
+  const row = _filaUsuarioCompleta(user?.id);
+  if (!row) throw new Error('Usuario no encontrado.');
+  const secreto = _secretoTotpDe(row);
+  if (!secreto || Number(row.totp_activo || 0) === 1) throw new Error('No hay un alta en curso. Iniciá la activación primero.');
+  if (verifyTotp(secreto, code) < 0) {
+    registrarAccesoUsuario({ usuario_id: row.id, email_intento: row.username || '', evento: 'totp_alta_fallida', ip, user_agent, motivo_fallo: 'codigo_invalido' });
+    throw new Error('Código inválido. Revisá el código que muestra el authenticator.');
+  }
+  const recoveryCodes = generateRecoveryCodes(10);
+  const hashes = recoveryCodes.map((c) => hashRecoveryCode(c));
+  usuarioRepo.update(Number(row.id), { totp_activo: 1, totp_confirmado_en: new Date().toISOString(), totp_recovery_hashes: JSON.stringify(hashes) }, user);
+  registrarAccesoUsuario({ usuario_id: row.id, email_intento: row.username || '', evento: 'totp_activado', ip, user_agent });
+  const actualizada = _filaUsuarioCompleta(row.id);
+  return { recoveryCodes, user: mapUserRow({ ...actualizada, session_empresa_id: user?.empresa_id || actualizada.empresa_id }) };
+}
+
+export function desactivarTotp(user, { password, code } = {}, req = null) {
+  const { ip, user_agent } = _ipUserAgentDeReq(req);
+  const row = _exigirPassword(user?.id, password);
+  if (Number(row.totp_activo || 0) !== 1) throw new Error('La verificación en dos pasos no está activa.');
+  if (!_validarCodigoTotpORecuperacion(row, code)) {
+    registrarAccesoUsuario({ usuario_id: row.id, email_intento: row.username || '', evento: 'totp_desactivacion_fallida', ip, user_agent, motivo_fallo: 'codigo_invalido' });
+    throw new Error('Código inválido. Revisá el código del authenticator o de recuperación.');
+  }
+  usuarioRepo.update(Number(row.id), { totp_secret_enc: '', totp_activo: 0, totp_confirmado_en: '', totp_recovery_hashes: '[]' }, user);
+  registrarAccesoUsuario({ usuario_id: row.id, email_intento: row.username || '', evento: 'totp_desactivado', ip, user_agent });
+  return { ok: true };
+}
+
+export function regenerarCodigosTotp(user, { password, code } = {}, req = null) {
+  const { ip, user_agent } = _ipUserAgentDeReq(req);
+  const row = _exigirPassword(user?.id, password);
+  if (Number(row.totp_activo || 0) !== 1) throw new Error('La verificación en dos pasos no está activa.');
+  if (!_validarCodigoTotpORecuperacion(row, code)) {
+    registrarAccesoUsuario({ usuario_id: row.id, email_intento: row.username || '', evento: 'totp_codigos_regeneracion_fallida', ip, user_agent, motivo_fallo: 'codigo_invalido' });
+    throw new Error('Código inválido. Revisá el código del authenticator o de recuperación.');
+  }
+  const recoveryCodes = generateRecoveryCodes(10);
+  usuarioRepo.update(Number(row.id), { totp_recovery_hashes: JSON.stringify(recoveryCodes.map((c) => hashRecoveryCode(c))) }, user);
+  registrarAccesoUsuario({ usuario_id: row.id, email_intento: row.username || '', evento: 'totp_codigos_regenerados', ip, user_agent });
+  return { recoveryCodes };
+}
+
+export function resetearTotpPorAdmin(adminUser, targetId, req = null) {
+  const { ip, user_agent } = _ipUserAgentDeReq(req);
+  if (!adminUser?.es_admin) {
+    const err = new Error('Solo un administrador puede resetear la verificación en dos pasos.');
+    err.status = 403;
+    throw err;
+  }
+  const row = _filaUsuarioCompleta(targetId);
+  if (!row) return false;
+  usuarioRepo.update(Number(row.id), { totp_secret_enc: '', totp_activo: 0, totp_confirmado_en: '', totp_recovery_hashes: '[]' }, adminUser);
+  registrarAccesoUsuario({ usuario_id: row.id, email_intento: `${row.username || ''} (reset por ${adminUser.username || adminUser.id})`, evento: 'totp_reset_admin', ip, user_agent });
+  return true;
 }
 
 export function generarPasswordSegura(longitud = 16) {
@@ -812,7 +1004,7 @@ export function listUsuarios() {
   return usuarioRepo.query('u')
     .where('u.username', '<>', 'vagnora.bot')
     .select(
-      "u.id, u.username, u.nombre, u.email, u.firma_correo, u.grupo_id, u.contacto_id, u.activo, u.created_at, u.updated_at",
+      "u.id, u.username, u.nombre, u.email, u.firma_correo, u.grupo_id, u.contacto_id, u.activo, u.totp_activo, u.created_at, u.updated_at",
       "COALESCE(g.nombre, 'Sin grupo') as grupo_nombre, COALESCE(g.es_admin, 0) as es_admin",
       "COALESCE(c.nombre, '') as contacto_nombre, COALESCE(c.tipo_documento, 'DNI') as contacto_tipo_doc, COALESCE(c.cuit, '') as contacto_cuit, COALESCE(c.direccion, '') as contacto_direccion"
     )
@@ -820,7 +1012,7 @@ export function listUsuarios() {
     .leftJoin('contactos', 'c', 'c.id', 'u.contacto_id')
     .orderBy('u.id', 'ASC')
     .all()
-    .map((u) => ({ ...u, ultimo_acceso_en: ultimoPorUsuario.get(Number(u.id)) || '' }));
+    .map((u) => ({ ...u, totp_activo: Number(u.totp_activo || 0) === 1, ultimo_acceso_en: ultimoPorUsuario.get(Number(u.id)) || '' }));
 }
 
 function resolveOrCreateUsuarioContacto(b, nombre, email, fallbackId = null) {

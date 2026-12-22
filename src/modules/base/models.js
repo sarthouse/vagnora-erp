@@ -73,6 +73,7 @@ const EMPRESA_BASE_FIELDS = {
   hora_24: { type: 'INTEGER', notNull: true, default: 1, boolean: true },
   zona_horaria: { type: 'TEXT', notNull: true, default: 'America/Argentina/Buenos_Aires' },
   adjunto_max_mb: { type: 'INTEGER', notNull: true, default: 10, min: 1 },
+  fichaje_auto_login: { type: 'INTEGER', notNull: true, default: 0, boolean: true },
   metodo_valuacion_inventario: { type: 'TEXT', notNull: true, default: 'lote', enum: ['lote', 'promedio'] },
   lct_ultimo_deposito_fecha: { type: 'TEXT', default: '' },
   lct_ultimo_deposito_banco: { type: 'TEXT', default: '' },
@@ -242,6 +243,12 @@ export const BASE_MODELS = {
       pref_notif_escritorio: { type: 'INTEGER', notNull: true, default: 0, boolean: true },
       pref_mostrar_hora: { type: 'INTEGER', notNull: true, default: 1, boolean: true },
       pref_preview_enlaces: { type: 'INTEGER', notNull: true, default: 1, boolean: true },
+      // Verificación en dos pasos (TOTP): secreto cifrado con cryptoVault,
+      // nunca en texto plano; hashes SHA-256 de códigos de recuperación.
+      totp_secret_enc: { type: 'TEXT', default: '' },
+      totp_activo: { type: 'INTEGER', notNull: true, default: 0, boolean: true },
+      totp_confirmado_en: { type: 'TEXT', default: '' },
+      totp_recovery_hashes: { type: 'TEXT', default: '[]' },
     },
   },
 

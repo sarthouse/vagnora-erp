@@ -1,6 +1,6 @@
 import { api, toast } from '../../../lib/api.js';
 import { esc, fmtDateTime } from '../../../lib/format.js';
-import { mountViewSchema } from '../../../lib/engine/index.js';
+import { mountViewSchema, showConfirmModal } from '../../../lib/engine/index.js';
 import { navigate } from '../../../router.js';
 import { PASSWORD_MIN_LENGTH } from '../../../lib/ssotConstants.js';
 
@@ -69,6 +69,21 @@ export async function renderUsuarioDetalleView({ usuarioId = null } = {}) {
     } catch (err) { toast(err.message, true); }
   };
 
+  const resetearTotp = async () => {
+    if (!usr?.id) return;
+    const ok = await showConfirmModal({
+      title: 'Resetear verificación en dos pasos',
+      message: `Se va a desactivar el 2FA de ${usr.username}. La próxima vez que ingrese va a tener que configurarlo de nuevo. ¿Continuar?`,
+      confirmText: 'Resetear 2FA',
+    });
+    if (!ok) return;
+    try {
+      await api(`/api/usuarios/${usr.id}/totp-reset`, { method: 'POST', body: JSON.stringify({}) });
+      toast('Verificación en dos pasos reseteada');
+      renderUsuarioDetalleView({ usuarioId: usr.id });
+    } catch (err) { toast(err.message, true); }
+  };
+
   const enviarRecupero = async () => {
     if (!usr?.id) return;
     try {
@@ -86,6 +101,7 @@ export async function renderUsuarioDetalleView({ usuarioId = null } = {}) {
     statusbar: {
       actions: [
         { label: 'Volver a Usuarios', href: '/sistema/usuarios' },
+        ...(usr?.totp_activo ? [{ label: 'Resetear 2FA', onClick: resetearTotp }] : []),
         ...(usr ? [{ label: 'Enviar recupero de contraseña', onClick: enviarRecupero }] : []),
         { label: usr ? 'Guardar Usuario' : 'Crear Usuario', primary: true, onClick: guardar },
       ],
@@ -186,7 +202,7 @@ export async function renderUsuarioDetalleView({ usuarioId = null } = {}) {
                     host.innerHTML = '<span class="muted text-sm">Todavía no hay accesos registrados.</span>';
                     return;
                   }
-                  const eventoLabel = { login_ok: 'Ingreso', login_fallido: 'Ingreso fallido', logout: 'Salida', cambio_empresa: 'Cambio de empresa' };
+                  const eventoLabel = { login_ok: 'Ingreso', login_fallido: 'Ingreso fallido', logout: 'Salida', cambio_empresa: 'Cambio de empresa', login_totp_pendiente: 'Segundo paso pendiente', login_totp_ok: 'Código 2FA correcto', login_totp_fallido: 'Código 2FA inválido', login_totp_bloqueado: 'Segundo paso bloqueado', login_recuperacion_ok: 'Ingreso con código de recuperación', totp_alta_iniciada: 'Alta 2FA iniciada', totp_alta_fallida: 'Alta 2FA fallida', totp_activado: '2FA activado', totp_desactivado: '2FA desactivado', totp_desactivacion_fallida: 'Desactivación 2FA fallida', totp_codigos_regenerados: 'Códigos de recuperación regenerados', totp_codigos_regeneracion_fallida: 'Regeneración de códigos fallida', totp_reset_admin: '2FA reseteado por administrador' };
                   host.innerHTML = `<div class="stack">${items.map((a) => `
                     <div class="flex gap-sm flex-wrap">
                       <span>${esc(eventoLabel[a.evento] || a.evento)}</span>

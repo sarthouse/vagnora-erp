@@ -1,0 +1,157 @@
+import { api, toast } from '../../../lib/api.js';
+import { esc } from '../../../lib/format.js';
+import { mountPageView } from '../../../lib/engine/index.js';
+
+function dibujarQr(canvas, matrix) {
+  if (!canvas || !matrix?.length) return;
+  const quiet = 2;
+  const n = matrix.length;
+  const scale = 6;
+  const size = (n + quiet * 2) * scale;
+  canvas.width = size;
+  canvas.height = size;
+  canvas.style.width = '192px';
+  canvas.style.height = '192px';
+  const ctx = canvas.getContext('2d');
+  ctx.fillStyle = '#ffffff';
+  ctx.fillRect(0, 0, size, size);
+  ctx.fillStyle = '#111111';
+  for (let r = 0; r < n; r++) {
+    for (let c = 0; c < n; c++) {
+      if (matrix[r][c]) ctx.fillRect((c + quiet) * scale, (r + quiet) * scale, scale, scale);
+    }
+  }
+}
+
+function mostrarCodigosRecuperacion(container, codigos) {
+  container.innerHTML = `
+    <h3>Guardá estos códigos de recuperación</h3>
+    <p class="muted">Sirven una sola vez cada uno, por si perdés el authenticator. No se vuelven a mostrar: guardalos en un lugar seguro fuera del sistema.</p>
+    <div class="form-grid">
+      ${codigos.map((c) => `<label><span>Código</span><input type="text" readonly value="${esc(c)}" /></label>`).join('')}
+    </div>
+  `;
+}
+
+/**
+ * Alta de la verificación en dos pasos (paso a paso).
+ * `forzado`: el alta es obligatoria (administradores sin activar).
+ */
+export function mountTotpEnrollment(container, { forzado = false, onDone = null } = {}) {
+  if (!container) return;
+  container.innerHTML = `
+    <div class="form-grid">
+      <p class="muted full">La verificación en dos pasos suma un código temporal de tu app authenticator (Google Authenticator, Microsoft Authenticator, Authy o similar) además de tu contraseña.${forzado ? ' Como administrador tenés que activarla para continuar.' : ''}</p>
+      <label class="full"><span>Contraseña actual *</span><input type="password" id="totp-enroll-password" autocomplete="current-password" placeholder="••••••••" /></label>
+      <div class="actions full"><button type="button" class="btn btn-primary" id="totp-enroll-start">Generar código QR</button></div>
+      <div id="totp-enroll-paso2" hidden>
+        <p>Escaneá el QR con tu authenticator, o cargá el código manual:</p>
+        <p><canvas id="totp-enroll-qr" aria-label="Código QR para configurar el authenticator"></canvas></p>
+        <p><code id="totp-enroll-secret"></code></p>
+        <label class="full"><span>Código de 6 dígitos *</span><input type="text" id="totp-enroll-code" inputmode="numeric" autocomplete="one-time-code" maxlength="6" placeholder="000000" /></label>
+        <div class="actions"><button type="button" class="btn btn-primary" id="totp-enroll-confirm">Confirmar activación</button></div>
+      </div>
+      <div id="totp-enroll-done" class="full" hidden></div>
+    </div>
+  `;
+
+  container.querySelector('#totp-enroll-start')?.addEventListener('click', async () => {
+    const password = container.querySelector('#totp-enroll-password')?.value || '';
+    if (!password) { toast('Ingresá tu contraseña actual.', true); return; }
+    try {
+      const res = await api('/api/auth/totp/enroll/start', { method: 'POST', body: { password } });
+      const paso2 = container.querySelector('#totp-enroll-paso2');
+      paso2.hidden = false;
+      dibujarQr(container.querySelector('#totp-enroll-qr'), res.qrMatrix);
+      const sec = container.querySelector('#totp-enroll-secret');
+      if (sec) sec.textContent = res.secretFormateado || res.secret || '';
+      container.querySelector('#totp-enroll-code')?.focus();
+    } catch (err) { toast(err.message, true); }
+  });
+
+  container.querySelector('#totp-enroll-confirm')?.addEventListener('click', async () => {
+    const code = container.querySelector('#totp-enroll-code')?.value.trim() || '';
+    if (!code) { toast('Ingresá el código de 6 dígitos.', true); return; }
+    try {
+      const res = await api('/api/auth/totp/enroll/confirm', { method: 'POST', body: { code } });
+      if (res.user && window.__currentUser) {
+        window.__currentUser.totp_activo = true;
+        window.__currentUser.totp_requerido = false;
+      }
+      const paso2 = container.querySelector('#totp-enroll-paso2');
+      paso2.hidden = true;
+      const done = container.querySelector('#totp-enroll-done');
+      done.hidden = false;
+      mostrarCodigosRecuperacion(done, res.recoveryCodes || []);
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'btn btn-primary';
+      btn.textContent = 'Ya los guardé';
+      btn.addEventListener('click', () => { if (typeof onDone === 'function') onDone(); });
+      done.appendChild(btn);
+      toast('Verificación en dos pasos activada');
+    } catch (err) { toast(err.message, true); }
+  });
+}
+
+function mountTotpAdmin(container) {
+  container.innerHTML = `
+    <div class="form-grid">
+      <p class="muted full">Para desactivar o regenerar los códigos de recuperación hace falta tu contraseña y un código válido (del authenticator o uno de recuperación).</p>
+      <label class="full"><span>Contraseña actual *</span><input type="password" id="totp-admin-password" autocomplete="current-password" placeholder="••••••••" /></label>
+      <label class="full"><span>Código *</span><input type="text" id="totp-admin-code" autocomplete="one-time-code" placeholder="Código de 6 dígitos o de recuperación" /></label>
+      <div class="actions full">
+        <button type="button" class="btn" id="totp-admin-regenerate">Regenerar códigos de recuperación</button>
+        <button type="button" class="btn btn-danger" id="totp-admin-disable">Desactivar verificación en dos pasos</button>
+      </div>
+      <div id="totp-admin-done" class="full" hidden></div>
+    </div>
+  `;
+  const leer = () => ({
+    password: container.querySelector('#totp-admin-password')?.value || '',
+    code: container.querySelector('#totp-admin-code')?.value.trim() || '',
+  });
+  container.querySelector('#totp-admin-disable')?.addEventListener('click', async () => {
+    const { password, code } = leer();
+    if (!password || !code) { toast('Completá contraseña y código.', true); return; }
+    try {
+      await api('/api/auth/totp/disable', { method: 'POST', body: { password, code } });
+      if (window.__currentUser) window.__currentUser.totp_activo = false;
+      toast('Verificación en dos pasos desactivada');
+      renderSeguridadView();
+    } catch (err) { toast(err.message, true); }
+  });
+  container.querySelector('#totp-admin-regenerate')?.addEventListener('click', async () => {
+    const { password, code } = leer();
+    if (!password || !code) { toast('Completá contraseña y código.', true); return; }
+    try {
+      const res = await api('/api/auth/totp/recovery/regenerate', { method: 'POST', body: { password, code } });
+      const done = container.querySelector('#totp-admin-done');
+      done.hidden = false;
+      mostrarCodigosRecuperacion(done, res.recoveryCodes || []);
+      toast('Códigos de recuperación regenerados');
+    } catch (err) { toast(err.message, true); }
+  });
+}
+
+export async function renderSeguridadView() {
+  const root = document.getElementById('app-view');
+  if (!root) return;
+  const yo = window.__currentUser || {};
+  const activo = Boolean(yo.totp_activo);
+  mountPageView(root, {
+    title: 'Seguridad',
+    subtitle: 'Verificación en dos pasos con app authenticator.',
+    bodyHtml: `
+      <div class="card">
+        <div class="card-header"><div><h2>Verificación en dos pasos ${activo ? '<span class="badge badge-ok">Activa</span>' : '<span class="badge badge-muted">Inactiva</span>'}</h2><span class="muted text-sm">${activo ? 'Al iniciar sesión, además de tu contraseña se pide el código temporal de tu authenticator.' : 'Sumá un código temporal de tu authenticator como segundo factor al iniciar sesión.'}</span></div></div>
+        <div class="card-body" id="totp-host"></div>
+      </div>
+    `,
+    onAfterMount: () => {
+      const host = root.querySelector('#totp-host');
+      if (activo) mountTotpAdmin(host);
+      else mountTotpEnrollment(host, { onDone: () => renderSeguridadView() });
+    },
+  });
+}

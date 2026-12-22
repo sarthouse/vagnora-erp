@@ -4,7 +4,7 @@ const MODULES = [
   {
     id: 'base',
     label: 'Base',
-    prefixes: ['/sistema', '/configuracion', '/config/comprobantes', '/bases-datos', '/databases', '/portal', '/mi-portal', '/catalogo'],
+    prefixes: ['/sistema', '/configuracion', '/config/comprobantes', '/bases-datos', '/databases', '/portal', '/mi-portal', '/mi-cuenta', '/catalogo'],
     load: () => import('./base/index.js'),
     register: 'registerBaseFrontend',
   },

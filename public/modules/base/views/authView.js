@@ -14,6 +14,7 @@ export async function renderAuthView(container, onAuthSuccess) {
   let registerPendingMsg = '';
   let currentDb = 'database';
   let demoMode = false;
+  let totpChallengeId = '';
 
   const urlParams = new URLSearchParams(window.location.search);
   try {
@@ -246,6 +247,51 @@ export async function renderAuthView(container, onAuthSuccess) {
       return;
     }
 
+    if (mode === 'totp') {
+      container.innerHTML = `
+        <div class="auth-card">
+          <div class="card">
+            <div class="card-body">
+              <div class="sx-c3f2e8">
+                <div class="mb-sm"><img src="/favicon.svg" alt="VG" width="52" height="52" class="sx-8a9ab5" /></div>
+                <h2 class="m-0">Verificación en dos pasos</h2>
+                <p class="muted sx-0f9ed7">Ingresá el código de 6 dígitos de tu app authenticator, o uno de tus códigos de recuperación.</p>
+              </div>
+              <form id="auth-totp-form" class="form-grid grid-1col">
+                <label class="full">
+                  <span>Código *</span>
+                  <input type="text" id="auth-totp-code" required inputmode="numeric" autocomplete="one-time-code" placeholder="000000" />
+                </label>
+                <button type="submit" class="btn btn-primary sx-f585b4">Entrar</button>
+                <button type="button" class="btn btn-secondary sx-f585b4" id="btn-totp-back">Volver al Login</button>
+              </form>
+              ${dbFooterHtml()}
+            </div>
+          </div>
+        </div>
+      `;
+      bindDbMgr();
+      container.querySelector('#btn-totp-back')?.addEventListener('click', () => {
+        totpChallengeId = '';
+        mode = 'login';
+        draw();
+      });
+      container.querySelector('#auth-totp-form')?.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        try {
+          const res = await api('/api/auth/login/totp', {
+            method: 'POST',
+            body: JSON.stringify({ challengeId: totpChallengeId, code: container.querySelector('#auth-totp-code').value.trim() }),
+          });
+          toast(`Bienvenido, ${esc(res.user?.nombre || '')}`);
+          if (res.fichajeAutoRegistrado) toast('Entrada fichada automáticamente');
+          onAuthSuccess(res.user);
+        } catch (err) { toast(err.message, true); }
+      });
+      container.querySelector('#auth-totp-code')?.focus();
+      return;
+    }
+
     container.innerHTML = `
       <div class="auth-card">
         <div class="card">
@@ -365,7 +411,14 @@ export async function renderAuthView(container, onAuthSuccess) {
             method: 'POST',
             body: JSON.stringify({ username, password }),
           });
+          if (res.needsTotp) {
+            totpChallengeId = res.challengeId || '';
+            mode = 'totp';
+            draw();
+            return;
+          }
           toast(`Bienvenido, ${esc(res.user?.nombre || username)}`);
+          if (res.fichajeAutoRegistrado) toast('Entrada fichada automáticamente');
           onAuthSuccess(res.user);
         } else {
           const nombre = container.querySelector('#auth-nombre').value.trim();

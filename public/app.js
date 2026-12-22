@@ -8,11 +8,12 @@ import { observeTableBulkSelection, openTourCenter, maybePromptWelcomeTour, crea
 import { loadComprobantesCatalog } from './lib/comprobantesAr.js';
 import { defaultFrontendRegistry } from './lib/moduleRegistry.js';
 import { registerFrontendModules } from './modules/index.js';
-import { renderAuthView } from './modules/base/index.js';
+import { renderAuthView, mountTotpEnrollment } from './modules/base/index.js';
 
 registerFrontendModules(defaultFrontendRegistry, addRoute, { navigate });
 
 let routerInitialized = false;
+let totpForzadoAbierto = false;
 window.__currentUser = null;
 const LEGACY_PERM_ALIASES = {
   'contactos.ver': ['comercial.ver'],
@@ -105,6 +106,25 @@ function setAuthenticatedUI(user) {
   const userGroup = document.getElementById('topbar-user-group');
   const sidebar = document.getElementById('main-nav');
   if (user) {
+    // 2FA obligatorio para administradores: modal no cerrable hasta activar.
+    if (user.totp_requerido && !totpForzadoAbierto) {
+      totpForzadoAbierto = true;
+      createModal({
+        title: 'Verificación en dos pasos requerida',
+        bodyHtml: '<div id="totp-forzado-host"></div>',
+        closable: false,
+        onMount: (panel, cleanup) => {
+          mountTotpEnrollment(panel.querySelector('#totp-forzado-host'), {
+            forzado: true,
+            onDone: () => {
+              totpForzadoAbierto = false;
+              if (window.__currentUser) window.__currentUser.totp_requerido = false;
+              cleanup();
+            },
+          });
+        },
+      });
+    }
     // Atajo de fichaje en navbar: solo para usuarios con legajo de empleado.
     const btnFichar = document.getElementById('btn-navbar-fichar');
     if (btnFichar) {

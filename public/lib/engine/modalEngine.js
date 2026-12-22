@@ -5,7 +5,7 @@ import { mountFormFields } from './formEngine.js';
  * Motor unificado de modales (createModal, showAlertModal, showConfirmModal, showPromptModal, showFormModal).
  * Soporta tamaños: 'sm' (440px), 'md' (620px), 'lg' (820px).
  */
-export function createModal({ title, bodyHtml, footerHtml = '', size = 'sm', onMount, onCancel }) {
+export function createModal({ title, bodyHtml, footerHtml = '', size = 'sm', onMount, onCancel, closable = true }) {
   const elementoPrevio = document.activeElement instanceof HTMLElement ? document.activeElement : null;
   const backdrop = document.createElement('div');
   backdrop.className = 've-modal-backdrop';
@@ -14,7 +14,7 @@ export function createModal({ title, bodyHtml, footerHtml = '', size = 'sm', onM
     <div class="ve-modal ${sizeClass}" role="dialog" aria-modal="true">
       <div class="ve-modal-header">
         <h3>${esc(title)}</h3>
-        <button type="button" class="ve-modal-close" aria-label="Cerrar">×</button>
+        <button type="button" class="ve-modal-close" aria-label="Cerrar" ${closable ? '' : 'hidden'}>×</button>
       </div>
       <div class="ve-modal-body">${bodyHtml}</div>
       ${footerHtml ? `<div class="ve-modal-footer">${footerHtml}</div>` : ''}
@@ -33,6 +33,7 @@ export function createModal({ title, bodyHtml, footerHtml = '', size = 'sm', onM
 
   const onKeyDown = (e) => {
     if (e.key === 'Escape') {
+      if (!closable) return;
       e.preventDefault();
       cleanup();
       onCancel?.();
@@ -56,7 +57,7 @@ export function createModal({ title, bodyHtml, footerHtml = '', size = 'sm', onM
   document.addEventListener('keydown', onKeyDown);
 
   backdrop.addEventListener('click', (e) => {
-    if (e.target === backdrop) {
+    if (e.target === backdrop && closable) {
       cleanup();
       onCancel?.();
     }

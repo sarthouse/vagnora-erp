@@ -190,6 +190,9 @@ test('Re-autenticación por contraseña: exige contraseña actual en operaciones
     });
     const loginRes = authSvc.login({ username: 'admin', password: 'MiClaveSegura99' });
     const cookieHeader = `calc_sid=${encodeURIComponent(loginRes.token)}`;
+    // El admin sin 2FA queda gateado: se activa antes de las operaciones críticas.
+    const altaTotp = authSvc.iniciarAltaTotp(loginRes.user, { password: 'MiClaveSegura99' });
+    authSvc.confirmarAltaTotp(loginRes.user, { code: authSvc.generateTotpCode(altaTotp.secret) });
 
     // 1. Sin contraseña de confirmación -> 403 con requires_password_confirm=true
     const resMissing = createMockRes();

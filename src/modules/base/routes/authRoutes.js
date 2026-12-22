@@ -16,17 +16,70 @@ function throwUniqueAsConflict(fn) {
   }
 }
 
+// Fichaje automático al iniciar sesión (opt-in por empresa): nunca bloquea
+// ni rompe el login; sin jornada abierta, registra la entrada una sola vez.
+async function ficharAutoLoginSiAplica(user) {
+  try {
+    if (!user?.empleado_id) return false;
+    const cfg = getEmpresaConfig(user.empresa_id || null) || {};
+    if (Number(cfg.fichaje_auto_login) !== 1) return false;
+    const mod = await import('../../rrhh/services/nominaService.js');
+    const creada = mod.ficharEntradaAutoLogin?.(user.empleado_id, user);
+    return Boolean(creada?.id);
+  } catch { return false; }
+}
+
+function sesionTotpRequerida(req, res) {
+  const user = authSvc.getSessionUser(req);
+  if (!user) { json(res, 401, { error: 'Sesión expirada o no autenticado' }); return null; }
+  return user;
+}
+
 const publicRouter = createRouter()
-  .post('/api/auth/login', ({ req, res, body }) => {
+  .post('/api/auth/login', async ({ req, res, body }) => {
     const rl = checkRateLimit(req, 'login', { max: 15, windowMs: 10 * 60 * 1000 });
     if (!rl.allowed) { json(res, 429, { error: `Demasiados intentos. Probá en ${rl.retryAfterSec}s.` }); return; }
     try {
-      const { token, user } = authSvc.login(body, req);
-      setSessionCookie(res, token, req);
-      return { user };
+      const out = authSvc.login(body, req);
+      if (out.needsTotp) return { needsTotp: true, challengeId: out.challengeId };
+      setSessionCookie(res, out.token, req);
+      const fichajeAuto = await ficharAutoLoginSiAplica(out.user);
+      return { user: out.user, ...(fichajeAuto ? { fichajeAutoRegistrado: true } : {}) };
     } catch (e) {
       json(res, 401, { error: e.message });
     }
+  }, { status: 200 })
+  .post('/api/auth/login/totp', async ({ req, res, body }) => {
+    const rl = checkRateLimit(req, 'login-totp', { max: 10, windowMs: 10 * 60 * 1000 });
+    if (!rl.allowed) { json(res, 429, { error: `Demasiados intentos. Probá en ${rl.retryAfterSec}s.` }); return; }
+    try {
+      const { token, user } = authSvc.verificarTotpLogin(body, req);
+      setSessionCookie(res, token, req);
+      const fichajeAuto = await ficharAutoLoginSiAplica(user);
+      return { user, ...(fichajeAuto ? { fichajeAutoRegistrado: true } : {}) };
+    } catch (e) {
+      json(res, e.status || 401, { error: e.message, intentosRestantes: e.intentosRestantes ?? 0 });
+    }
+  }, { status: 200 })
+  .post('/api/auth/totp/enroll/start', ({ req, res, body }) => {
+    const user = sesionTotpRequerida(req, res);
+    if (!user) return;
+    return authSvc.iniciarAltaTotp(user, body, req);
+  }, { status: 200 })
+  .post('/api/auth/totp/enroll/confirm', ({ req, res, body }) => {
+    const user = sesionTotpRequerida(req, res);
+    if (!user) return;
+    return authSvc.confirmarAltaTotp(user, body, req);
+  }, { status: 200 })
+  .post('/api/auth/totp/disable', ({ req, res, body }) => {
+    const user = sesionTotpRequerida(req, res);
+    if (!user) return;
+    return authSvc.desactivarTotp(user, body, req);
+  }, { status: 200 })
+  .post('/api/auth/totp/recovery/regenerate', ({ req, res, body }) => {
+    const user = sesionTotpRequerida(req, res);
+    if (!user) return;
+    return authSvc.regenerarCodigosTotp(user, body, req);
   }, { status: 200 })
   .post('/api/auth/register', ({ req, res, body }) => {
     const rl = checkRateLimit(req, 'register', { max: 10, windowMs: 10 * 60 * 1000 });
@@ -136,6 +189,10 @@ const adminRouter = createRouter()
     orNotFound(authSvc.setUsuarioActivo(Number(params.id), body?.activo !== false && body?.activo !== 0, user), 'Usuario no encontrado');
     return { ok: true };
   })
+  .post('/api/usuarios/:id/totp-reset', ({ req, params, user }) => {
+    orNotFound(authSvc.resetearTotpPorAdmin(user, Number(params.id), req), 'Usuario no encontrado');
+    return { ok: true };
+  }, { status: 200 })
   .post('/api/usuarios/:id/enviar-recupero', async ({ req, res, params }) => {
     const rl = checkRateLimit(req, 'admin-reset', { max: 10, windowMs: 10 * 60 * 1000 });
     if (!rl.allowed) { json(res, 429, { error: `Demasiados intentos. Probá en ${rl.retryAfterSec}s.` }); return; }

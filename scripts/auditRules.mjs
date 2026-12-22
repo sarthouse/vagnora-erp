@@ -347,7 +347,7 @@ async function main() {
     'proyectos/views/calendarioView.js proyectos/views/contratosView.js proyectos/views/documentosView.js proyectos/views/expedientesView.js ' +
     'proyectos/views/hojasView.js proyectos/views/proyectosView.js proyectos/views/tableroPersonalizadoView.js proyectos/views/tareasView.js ' +
     'rrhh/views/artView.js rrhh/views/nominaView.js rrhh/views/reclutamientoView.js tesoreria/views/chequesView.js ' +
-    'tesoreria/views/conciliacionBancariaView.js tesoreria/views/flujoCajaView.js tesoreria/views/margenConsolidadoView.js ' +
+    'base/views/totpView.js tesoreria/views/conciliacionBancariaView.js tesoreria/views/flujoCajaView.js tesoreria/views/margenConsolidadoView.js ' +
     'tesoreria/views/prestamosView.js tesoreria/views/tesoreriaCuentasView.js ventas/views/comercialReglasView.js ' +
     'ventas/views/condicionesComercialesView.js ventas/views/suscripcionesView.js woocommerce/views/wooView.js'
   ).split(' '));

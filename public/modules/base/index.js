@@ -14,9 +14,10 @@ import { renderMailComposeView } from './views/mailComposeView.js';
 import { renderConfigSlackView } from './views/configSlackView.js';
 import { renderMiPortalView, renderMiDatosView, renderMiTareaView } from './views/miPortalView.js';
 import { renderPortalPublicView } from './views/portalPublicView.js';
+import { renderSeguridadView, mountTotpEnrollment } from './views/totpView.js';
 import { registerBaseTours } from './tour.js';
 
-export { renderAuthView };
+export { renderAuthView, mountTotpEnrollment };
 
 export function registerBaseFrontend(registry, addRoute) {
   registry.register({ id: 'base-auth', label: 'Base Auth', kind: 'base' });
@@ -25,6 +26,7 @@ export function registerBaseFrontend(registry, addRoute) {
   registerBaseTours();
 
   addRoute('/configuracion', () => renderConfigView());
+  addRoute('/mi-cuenta/seguridad', () => renderSeguridadView());
   addRoute('/config/comprobantes', () => renderTiposComprobanteView(), 'sistema.config');
   addRoute('/sistema/usuarios/nuevo', () => renderUsuarioDetalleView(), 'sistema.config');
   addRoute('/sistema/usuarios/:id', (c, { id }) => renderUsuarioDetalleView({ usuarioId: id }), 'sistema.config');

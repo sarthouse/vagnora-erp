@@ -72,6 +72,16 @@ function extractCookieHeader(res, name = 'calc_sid') {
   return String(match).split(';')[0];
 }
 
+// El admin sin 2FA queda gateado por la API: estos flujos lo activan primero.
+async function activarTotpAdmin(cookie, password) {
+  const start = await callApi({ method: 'POST', path: '/api/auth/totp/enroll/start', headers: { cookie }, body: { password } });
+  assert.equal(start.statusCode, 200);
+  const code = authSvc.generateTotpCode(start.jsonBody.secret);
+  const conf = await callApi({ method: 'POST', path: '/api/auth/totp/enroll/confirm', headers: { cookie }, body: { code } });
+  assert.equal(conf.statusCode, 200);
+  assert.ok(Array.isArray(conf.jsonBody?.recoveryCodes) && conf.jsonBody.recoveryCodes.length === 10);
+}
+
 test('API rechaza con 401 Unauthorized endpoints protegidos sin cookie de sesión válida', async () => {
   await withIsolatedDb(async () => {
     authSvc.setupInitialAdmin({ username: 'admin', nombre: 'Admin', password: 'Password123!' });
@@ -101,6 +111,8 @@ test('Flujo completo de login, cookie firmada calc_sid, acceso autorizado y logo
 
     const cookie = extractCookieHeader(loginRes, 'calc_sid');
     assert.ok(cookie.startsWith('calc_sid=') && cookie.length > 20);
+    assert.equal(loginRes.jsonBody?.user?.totp_requerido, true);
+    await activarTotpAdmin(cookie, 'Password123!');
 
     const ventasRes = await callApi({
       method: 'GET',
@@ -232,6 +244,7 @@ test('Validación de entrada: JSON malformado devuelve 400 y ruta inexistente de
       body: { username: 'admin_val', password: 'Password123!' },
     });
     const cookie = extractCookieHeader(loginRes, 'calc_sid');
+    await activarTotpAdmin(cookie, 'Password123!');
 
     const badJsonRes = await callApi({
       method: 'POST',

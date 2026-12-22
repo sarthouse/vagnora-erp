@@ -451,6 +451,7 @@ export function mountAppShell(targetEl = document.body) {
               </div>
               <a href="#" id="navbar-mi-usuario-item" data-link class="navbar-dropdown-item" role="menuitem" hidden>Mi usuario</a>
               <a href="/mi-portal" id="navbar-mi-portal-item" data-link class="navbar-dropdown-item" role="menuitem" hidden>Mi portal</a>
+              <a href="/mi-cuenta/seguridad" data-link class="navbar-dropdown-item" role="menuitem">Seguridad</a>
               <button type="button" id="btn-theme-toggle" class="navbar-dropdown-item" role="menuitem" aria-pressed="false">Tema oscuro</button>
               <a href="/configuracion" data-link class="navbar-dropdown-item" role="menuitem">Configuración de empresa</a>
               <button type="button" id="btn-logout" class="navbar-dropdown-item" role="menuitem">Salir</button>
