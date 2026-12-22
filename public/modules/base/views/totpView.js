@@ -27,9 +27,7 @@ function mostrarCodigosRecuperacion(container, codigos) {
   container.innerHTML = `
     <h3>Guardá estos códigos de recuperación</h3>
     <p class="muted">Sirven una sola vez cada uno, por si perdés el authenticator. No se vuelven a mostrar: guardalos en un lugar seguro fuera del sistema.</p>
-    <div class="form-grid">
-      ${codigos.map((c) => `<label><span>Código</span><input type="text" readonly value="${esc(c)}" /></label>`).join('')}
-    </div>
+    <label class="full"><span>Códigos de recuperación</span><textarea rows="10" readonly>${esc(codigos.join('\n'))}</textarea></label>
   `;
 }
 
