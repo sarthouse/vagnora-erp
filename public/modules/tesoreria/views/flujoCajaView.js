@@ -220,7 +220,6 @@ export async function renderFlujoCajaView() {
     `;
 
     mountPageView(root, {
-      breadcrumb: { label: 'Tesorería', href: '/tesoreria' },
       title: 'Flujo de Caja',
       subtitle: 'Evolución continua de saldos, cobros, pagos comprometidos, cheques en cartera y gastos recurrentes.',
       actions: [

@@ -408,7 +408,6 @@ export async function renderChequesView() {
     };
 
     mountPageView(root, {
-      breadcrumb: { label: 'Tesorería', href: '/tesoreria' },
       title: 'Cheques',
       subtitle: 'Seguimiento de valores en cartera, depósitos, endosos, cheques propios y vencimientos.',
       actions: [

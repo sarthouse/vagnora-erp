@@ -176,7 +176,6 @@ export async function renderFlujoStockView() {
     `;
 
     mountPageView(root, {
-      breadcrumb: { label: 'Existencias', href: '/inventario' },
       title: 'Flujo de Stock',
       subtitle: 'Evolución histórica y proyección futura por recepciones, consumos de producción y entregas.',
       actions: [
