@@ -68,3 +68,24 @@ test('webhook MP: procesar una notificación persiste el pago puntual', async ()
     assert.equal(cuentas[0].secreto, 'secreto-webhook-mp');
   }, 'mp-webhook');
 });
+
+test('cuenta MP: guardar la configuración crea y vincula la billetera si no hay una', async () => {
+  await withIsolatedDb(async () => {
+    const svc = new MercadoPagoService({ fetchImpl: async () => { throw new Error('sin red en test'); } });
+    const user = { id: 1, nombre: 'Admin' };
+    svc.saveMpConfig({ nombre_cuenta: 'Cuenta Auto', access_token: 'tok-auto', activo: 1, crear_cuenta: true }, user);
+    const cfg = svc.getMpConfig({ cuenta_id: null });
+    // getMpConfig devuelve la default; buscar por nombre en el repo
+    const fila = new BaseRepository({ model: MODELS.mp_config }).query().where('nombre_cuenta', 'Cuenta Auto').get();
+    assert.ok(fila?.cuenta_tesoreria_id, 'la cuenta MP quedó vinculada sola');
+    const ctaTes = new BaseRepository({ model: MODELS.cuentas }).findById(fila.cuenta_tesoreria_id);
+    assert.equal(ctaTes.tipo, 'billetera');
+    assert.equal(ctaTes.nombre, 'Cuenta Auto');
+
+    // Segundo guardado: no duplica la billetera
+    svc.saveMpConfig({ cuenta_id: fila.id, nombre_cuenta: 'Cuenta Auto' }, user);
+    const billeteras = new BaseRepository({ model: MODELS.cuentas }).query().where('nombre', 'Cuenta Auto').all();
+    assert.equal(billeteras.length, 1);
+    assert.ok(cfg);
+  }, 'mp-webhook');
+});

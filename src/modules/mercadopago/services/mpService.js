@@ -5,6 +5,7 @@ import { MODELS } from '../../../db/models.js';
 import { MP_SYNC_SM, RUBROS_MP, SENTIDOS_MP, ESTADOS_MP_SYNC, ESTADOS_VENTA, ESTADOS_COMPRA, ESTADOS_COBRO, ESTADOS_PAGO, ESTADOS_ASIENTO, ESTADOS_CONCILIACION, CARACTERES_DOCUMENTO, CLASES_DOCUMENTO, ESTADOS_PAGO_MP, TIPOS_PLAN_CUENTA, NATURALEZAS_CUENTA, TIPOS_IMPUESTO, TIPOS_CUENTA_TESORERIA } from '../../../core/stateMachine.js';
 import { importarExtractoMovimientos } from '../../contabilidad/services/contabilidadAvanzadaService.js';
 import { createCobro, createPago, resolverPlanContableParaCuenta, resolverDiarioParaCuenta } from '../../tesoreria/services/tesoreriaService.js';
+import { createCuenta as createCuentaTesoreria } from '../../tesoreria/services/cuentasService.js';
 import { getFacturaImputado } from '../../tesoreria/services/imputacionService.js';
 import { createCompra, getCompraById } from '../../compras/services/compraService.js';
 import { createContacto } from '../../contactos/services/contactoService.js';
@@ -865,9 +866,18 @@ export class MercadoPagoService {
     const nombrePorDefecto = crearCuenta
       ? `Cuenta ${this.mpConfigRepo.query().count() + 1}`
       : 'Cuenta Principal';
-    const cuentaTesoreriaNueva = body.cuenta_tesoreria_id !== undefined
+    let cuentaTesoreriaNueva = body.cuenta_tesoreria_id !== undefined
       ? (body.cuenta_tesoreria_id ? Number(body.cuenta_tesoreria_id) : null)
       : (cur.cuenta_tesoreria_id ?? null);
+    if (!cuentaTesoreriaNueva && body.cuenta_tesoreria_id === undefined) {
+      const nombreBilletera = body.nombre_cuenta !== undefined
+        ? (String(body.nombre_cuenta || '').trim() || nombrePorDefecto)
+        : (cur.nombre_cuenta || nombrePorDefecto);
+      const billeteraExistente = this.mpCuentaRepo.query()
+        .where('tipo', TIPOS_CUENTA_TESORERIA.BILLETERA).where('nombre', nombreBilletera).get();
+      cuentaTesoreriaNueva = billeteraExistente?.id
+        || createCuentaTesoreria({ nombre: nombreBilletera, tipo: TIPOS_CUENTA_TESORERIA.BILLETERA });
+    }
     if (cuentaTesoreriaNueva) {
       const ctaTes = this.mpCuentaRepo.findById(cuentaTesoreriaNueva);
       if (!ctaTes) throw new Error('La cuenta de tesorería indicada no existe en esta empresa.');
