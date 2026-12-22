@@ -13,9 +13,14 @@
 | — | §3 Bandeja de entrada (recepción de correo) | L | Solo si se pide |
 | — | §2 (homologación real) | — | Depende del certificado del operador |
 | — | §4 (separación frontend/backend) | — | Decisión posterior de diseño; no bloquea nada del roadmap |
-| — | §5 (integración con un sistema externo de manufactura) y §6 (evaluación PostgreSQL) | — | Decisiones de arquitectura condicionales: no forkar Vagnora; Postgres solo ante escalado multi-instancia |
+| — | §5 (integración con un sistema externo de manufactura) | — | Decisión de arquitectura condicional: no forkar Vagnora |
+| — | §6 (migración a PostgreSQL: fachada síncrona sobre worker, base por cliente, co-ubicación obligatoria) | L | Bases asentadas; arranca con el spike de la fachada y la medición de latencia |
 | — | §7 (confianza verificable: diligencia del taller, comunicaciones fehacientes y cupo progresivo) | M | Fases 1/2/2b hechas; Fase 3 solo con contraparte real; el módulo fiduciario sigue apagado por defecto |
 | — | §8 (vistas CRUD a schema declarativo: Casos, Etapas, Condiciones comerciales, Activos fijos, ART y Categorías de contacto) | S/M | Migraciones de bajo riesgo, una por pantalla; el resto híbrido no se toca |
+| — | §9 (gastos de vehículos y empleados: dimensión en el gasto, bitácora con odómetro y rendiciones) | M | Independiente; reutiliza pagos, compras, anticipos y el agrupado por centro de costo existentes |
+| — | §10 (QR: presets con QR en etiquetas, QR en remitos y documentos operativos, QR en enlaces a terceros y escaneo por cámara) | S/M | El motor de etiquetas y el generador QR propios ya existen; es contenido y lectura, no infraestructura nueva |
+| — | §11 (SMS: cablear el adaptador Twilio existente con cola, registro y bindings transaccionales; MMS descartado en favor de WhatsApp + link al portal) | S | Adaptador y configuración ya existen; falta solo el cableado por eventos |
+| — | §12 (WhatsApp nativo completo y analítica de campañas Meta/TikTok: plantillas, recibos y media; sync de inversión con CPL/ROAS cruzado contra el CRM) | L | WhatsApp entra/sale hoy (webhook + texto); la pauta requiere aprobación de app en Meta y TikTok antes que código |
 
 > Completados y retirados de esta tabla en renumeraciones sucesivas (detalle en [COMPLETADOS.md](COMPLETADOS.md), con la numeración vigente al cierre de cada ítem). La tabla queda sin filas de código pendientes: lo que resta vive en las filas condicionales de arriba (credenciales/contratos externos y decisiones de arquitectura).
 
@@ -120,46 +125,65 @@ Decisión vigente: **no forkear Vagnora ERP** para integrar un sistema externo d
 
 ---
 
-## 6. Escalabilidad / Base de datos: SQLite hoy, PostgreSQL si aparece el disparador — [DECISIÓN POSTERIOR + PLAN DE MIGRACIÓN]
+## 6. Base de datos: migración a PostgreSQL — bases de planificación — [PLANIFICACIÓN]
 
+**Decisión:** se planifica migrar el motor de base de datos a **PostgreSQL aun sin multi-instancia**. Los motivos son propios de una operación single-tenant/clientes por instancia: concurrencia de escritura real sin `database is locked` (SQLite WAL permite lectores concurrentes pero un solo escritor), analítica pesada (reportes e históricos) con planificador serio, operación madura (PITR, `pg_dump` probado, replicación lógica el día que haga falta) y plataforma futura (multi-tenancy o escala horizontal dejan de ser una reescritura). Esta decisión reemplaza al criterio anterior de «migrar solo ante disparador»; el detalle operativo vive en el plan interno de migración.
 
+El costo dominante no es el driver: la capa de datos actual es **síncrona en todas partes** y el driver `pg` es asíncrono. Por eso la estrategia elegida **no** es propagar `await` por todo el sistema, sino una **fachada síncrona sobre un worker dueño de la conexión** (mailbox con `Atomics.wait`): `BaseRepository` conserva su API síncrona, los servicios, listeners, workers y generadores de PDF no cambian, y el costo se concentra en la capa de conexión. Único quiebre a la regla de cero dependencias runtime: entra el driver `pg`, aceptado explícitamente para esta migración.
 
-Decisión vigente: **SQLite WAL sigue siendo el estándar local-first** (single-tenant, monolito modular, cero dependencias runtime). La migración a PostgreSQL se evalúa **solo** si aparece un requisito concreto de escalado horizontal multi-instancia o de alta concurrencia de escritura por tenant; en ese caso pesan a favor el RLS nativo por empresa, `JSONB` y `NUMERIC` precisos.
+### Condiciones previas (no negociables)
 
-Mientras tanto, se va aislando la sintaxis específica de SQLite en `src/db/` de forma incremental (los servicios hablan con repositorios, no con SQL dialecto), para que esa evaluación —si llega— sea un cambio de capa de persistencia y no una reescritura.
+- **PostgreSQL convive en la misma máquina/datacenter que la app.** Una consulta hoy tarda microsegundos en proceso; contra un servidor remoto agrega 1–30 ms por roundtrip y degrada cada pantalla. En el hosting compartido actual esto implica VPS con ambos procesos, o un Postgres administrado en la misma región; nunca un Postgres «en la nube lejana» contra la app compartida.
+- **Una base por cliente** (instancia) en el primer corte: replica 1:1 el modelo actual por archivo (`CREATE DATABASE` / `DROP DATABASE` reemplazan copiar/borrar el `.sqlite`), aislamiento total y migración cliente por cliente. La base compartida con RLS por `empresa_id` queda para una fase posterior si aparece SaaS multi-tenant real.
+- **La suite corre contra ambos motores** antes de cualquier corte: ningún cliente pasa a Postgres sin equivalencia verificada.
 
-### Criterio para revisitar
+### Criterios a cambiar y puertas de calidad
 
-- Hay un cliente real que necesita varias instancias concurrentes sobre la misma base, multi-tenancy compartido en una sola base, escritura concurrente sostenida por tenant, volumen que SQLite no absorbe, o exigencia de un cliente. Sin uno de esos motivos, no se justifica migrar: SQLite WAL por instancia cubre la operación local-first actual.
+Reglas actuales que esta migración cambia explícitamente:
 
-### Plan de migración a PostgreSQL (solo si se cumple el disparador)
+- **Cero dependencias runtime** → excepción acotada: entra el driver `pg`, pineado a versión exacta, solo para esta migración.
+- **Hosting compartido** → VPS o Postgres administrado en la misma región que la app; la co-ubicación es condición previa medida, no preferencia.
+- **Backup por copia de archivo** → `pg_dump`/`pg_restore` con restauración probada en instancia limpia y RPO/RTO medibles.
+- **Instancias por archivo** → una base por cliente con `CREATE DATABASE`/`DROP DATABASE`, con la misma confirmación destructiva de hoy.
+- **Tests con archivo efímero** → instancia Postgres efímera en CI; la suite completa corre contra ambos motores sin diferencias.
+
+Puertas técnicas que se fijan antes de codear la capa de conexión:
+
+- **Latencia:** benchmark de Fase 0 con puerta numérica — ninguna consulta caliente degrada más de ~30% contra SQLite con Postgres co-ubicado; sin ese número, la fase siguiente no arranca.
+- **Roundtrips:** auditoría de N+1 calientes y presupuesto de consultas por pantalla (cada roundtrip local y cada cruce al worker suman; los loops existentes se batchifican antes de migrar la consulta).
+- **Equivalencia monetaria exacta:** sumas de control por tabla (ventas, cobros, asientos, secuencias por empresa/tipo/punto de venta) con diferencia cero; `REAL` y fechas como texto ISO se conservan en fase 1 para no mezclar dos cambios.
+- **Driver y entorno:** versión exacta en el manifiesto, credenciales solo por entorno (`DATABASE_URL`) y nunca en respuestas ni logs.
+
+### Plan de migración a PostgreSQL
 
 ### Estado actual y acoplamiento (medido)
 
-- `node:sqlite` síncrono en `src/db/connection.js` (pool por nombre de base, WAL, `busy_timeout`); `BaseRepository` expone API síncrona (`get/all/first/create/update/upsert/transaction/paginate`) consumida en ~1.000 puntos de `src/modules/`.
+- `node:sqlite` síncrono en `src/db/connection.js` (pool por nombre de base, WAL, `busy_timeout`); `BaseRepository` expone API síncrona (`get/all/first/create/update/upsert/transaction/paginate`) consumida en **112 archivos** de `src/` (~3.000 sitios de consulta) y **~170 transacciones** síncronas. Esa sincronicidad es el dato central del plan: la fachada sobre worker existe para no tocarla.
 - DDL generado por `src/core/schemaBuilder.js` (tipos SQLite, `AUTOINCREMENT`, índices, vistas) + `syncModelColumns` al arrancar; migraciones de datos en `src/db/migrations.js` con SQL dialectal (`INSERT OR IGNORE`, `strftime`, `PRAGMA`).
 - Gestión de instancias por archivos: `listDatabases`/`duplicateDatabase`/`deleteDatabase` en `dbManagerService.js` copian/borran `<nombre>.sqlite`; el backup descarga el archivo tras `wal_checkpoint`.
 - El modelo ya es empresa-scoped (`empresa_id` en las tablas `SCOPED_BY_EMPRESA_MODELS`), lo que habilita tanto DB-por-cliente como base compartida con RLS.
 
 ### Fases
 
-0. **Inventario y decisión de tenancy** (spike, días): relevamiento exhaustivo de SQL dialectal (funciones de fecha, `INSERT OR ...`, `PRAGMA`, vistas, columnas generadas) y decisión DB-por-cliente (recomendada: replica 1:1 el modelo actual por archivo, aislamiento total, migración cliente por cliente) vs. base compartida con RLS por `empresa_id` (solo si se apunta a SaaS).
-1. **Capa de acceso asíncrona** (la fase gruesa, 3–5 semanas): pool `pg` por tenant con el ALS actual (`runWithDatabase`) llevando el cliente/tx; `BaseRepository` asíncrono (`await` en ~1.000 call sites, transacción = cliente dedicado con BEGIN/COMMIT); `schemaBuilder` emite DDL Postgres (tipos mapeados: `INTEGER`→`bigint GENERATED ALWAYS AS IDENTITY` en PK, `REAL` se mantiene en fase 1, `TEXT` JSON queda texto en fase 1); migraciones portadas una por una conservando idempotencia.
+0. **Spike de la fachada síncrona** (días): prototipo del worker dueño de la conexión con mailbox (`Atomics.wait`) y transakcji con afinidad de sesión (el worker serializa: una transacción abierta retiene al worker hasta su COMMIT/ROLLBACK, sin llamadas reentrantes desde adentro); medición contra SQLite en las consultas calientes (listados, Kardex, reportes) y decisión de driver (`pg` nativo vs. PGlite embebido si el hosting no admite servidor dedicado). Inventario exhaustivo de SQL dialectal (`INSERT OR ...`, `strftime`, `PRAGMA`, vistas, redondeos de `REAL`).
+1. **Capa de conexión** (la fase gruesa): `src/db/` gana un segundo driver seleccionable por entorno (`DB_DRIVER=pg`) detrás de la **misma API síncrona** de `BaseRepository` —sin tocar los ~3.000 call sites—; `schemaBuilder` emite DDL Postgres (tipos mapeados: `INTEGER`→`bigint GENERATED ALWAYS AS IDENTITY` en PK, `REAL` se mantiene en fase 1, `TEXT` JSON queda texto en fase 1); migraciones portadas una por una conservando idempotencia; el ALS actual (`runWithDatabase`) sigue llevando base/empresa, ahora resueltos por el worker.
 2. **Migración de datos** (1 semana): script SQLite→Postgres leyendo filas con `node:sqlite` y cargando con `COPY`/inserts por lote en orden de dependencias FK, con validación por tabla (conteos, sumas de control en ventas/cobros/asientos, secuencias `(empresa_id, tipo, pv)`), corrida en seco sobre una copia antes del corte.
-3. **Equivalencia funcional**: la suite completa corriendo contra Postgres (driver seleccionado por entorno, p. ej. `DB_DRIVER=pg` con una instancia de test efímera); particular atención a reportes pesados (margen, flujo de stock/caja), backups (`pg_dump`/`pg_restore` reemplaza al endpoint de archivo), duplicar/borrar instancias (`CREATE DATABASE` + restore / `DROP DATABASE`) y `EXPLAIN` de las consultas calientes.
+3. **Equivalencia funcional**: la suite completa corriendo contra Postgres (instancia de test efímera por entorno `DB_DRIVER=pg`); particular atención a reportes pesados (margen, flujo de stock/caja), backups (`pg_dump`/`pg_restore` reemplaza al endpoint de archivo), duplicar/borrar instancias (`CREATE DATABASE` + restore / `DROP DATABASE`) y `EXPLAIN` de las consultas calientes.
 4. **Corte y rollback** (por cliente, corte seco): freeze de escritura, migración final, verificación de saldos, deploy con flag PG; rollback = volver el flag a SQLite con el backup previo al corte (sin doble escritura: el período de convivencia es solo de lectura de verificación).
-5. **Fase 2 opcional** (post-migración): dinero a `numeric(19,2)`, JSONB donde aplique, RLS si se eligió base compartida, pooler (PgBouncer/Supabase pooler) y PITR.
+5. **Fase 2 opcional** (post-migración): dinero a `numeric(19,2)`, JSONB donde aplique, RLS si se apunta a base compartida, pooler (PgBouncer) y PITR.
 
 ### Criterio de aceptación
 
-- La suite completa pasa contra Postgres y contra SQLite sin diferencias de resultado (mismos conteos y saldos en los tests de negocio).
+- La suite completa pasa contra Postgres y contra SQLite sin diferencias de resultado (mismos conteos y saldos en los tests de negocio), sin haber cambiado la API síncrona de `BaseRepository` ni los call sites.
+- Las consultas calientes en Postgres co-ubicado no degradan frente a SQLite (medición de la fase 0 repetida sobre el cliente migrado).
 - Un cliente real corre una semana completa en Postgres con backups `pg_dump` restaurados y probados en una instancia limpia.
 - El rollback queda ensayado: volver a SQLite desde el backup pre-corte sin perder datos posteriores al corte verificados.
 
 ### Riesgos
 
 - Regresiones silenciosas por dialecto (fechas, `INSERT OR IGNORE` → `ON CONFLICT`, redondeos de `REAL`).
-- Transacciones largas y anidadas en servicios que hoy asumen sincronicidad (workers, confirmaciones de stock, asientos).
+- Transacciones largas y anidadas en servicios que hoy asumen sincronicidad (workers, confirmaciones de stock, asientos): con la fachada, una transacción retiene al único worker; transacciones anidadas exigen savepoints o detección explícita, nunca reentrada.
+- Latencia si Postgres no convive con la app (ver condiciones previas): es el riesgo operativo principal del plan y se mide en la fase 0 antes de comprometer el resto.
 - Superficie de instancias múltiple: sesiones, SSE y workers en memoria suponen una sola instancia; Postgres no resuelve eso solo — requiere además revisar el estado en memoria (salas de llamada, locks de polling) antes de cualquier despliegue multi-instancia.
 
 ---
@@ -218,3 +242,81 @@ Cada migración conserva rutas, endpoints, permisos y textos visibles; cambia so
 - Cada pantalla migrada monta con `mountEntityView` (o `mountViewSchema` donde aplique) sin `bodyHtml` imperativo propio para la lista.
 - Filtros, KPIs, búsqueda, selección masiva y acciones por fila quedan equivalentes a la versión anterior, verificados en navegador.
 - `auditRules` sigue en cero y la suite completa pasa.
+
+---
+
+## 9. Gastos de vehículos y empleados — [PENDIENTE M]
+
+Hoy no hay carga específica de gastos por vehículo ni por empleado: Flotas registra vehículos (patente, transportista y vencimientos de VTV, seguro y ruta) y hojas de ruta, pero sin combustible, kilómetros ni mantenimiento; un gasto de vehículo se carga como compra al proveedor o pago de Tesorería con `categoria_gasto` en texto libre, identificado solo por el concepto y, si se completa, por el `centro_costo` del asiento. En RRHH existen anticipos de sueldo (con descuento en la liquidación), pero no hay rendición de viáticos ni reintegros: salen como pago genérico o anticipo, sin comprobante rendido ni aprobación. El agrupado contable por centro de costo ya existe y es la base de los reportes.
+
+Alcance:
+
+- **Dimensión en el gasto existente** (sin tabla nueva): `vehiculo_id` y `empleado_id` opcionales en pagos de Tesorería y en compras de gasto. El `centro_costo` del asiento se deriva solo («Vehículo PAT-XXX» / «Empleado LEG-001») para que Contabilidad reporte por centro sin tocarla.
+- **Bitácora de vehículo**: cargas de combustible con odómetro y litros (fecha, vehículo, odómetro, litros, monto, proveedor). Con dos lecturas de odómetro salen el costo por kilómetro y el consumo (km/litro); el monto sigue saliendo por la compra/pago vinculado.
+- **Rendición de empleado**: tabla `rrhh_rendiciones` (empleado, fecha, concepto, monto, comprobante adjunto reutilizando Mis archivos, estado Pendiente/Aprobada/Rechazada). Al aprobar, crea el pago de Tesorería y, si corresponde, se compensa contra anticipos en la liquidación.
+- **Reportes**: costo por vehículo (combustible + peajes + mantenimiento), costo por km y gasto de personal por empleado/categoría en Tesorería y Contabilidad reutilizando el centro de costo existente.
+
+### Criterio de aceptación
+
+- Los campos nuevos son opcionales: todo gasto histórico y todo flujo actual (pago, compra, liquidación) sigue funcionando sin cambios.
+- El costo por km se calcula entre dos lecturas de odómetro y cuadra contra las compras/pagos de combustible del período.
+- Una rendición aprobada genera un único pago (idempotente ante re-aprobación) y las rechazadas no generan movimiento.
+- Los reportes por vehículo y por empleado cuadran contra Tesorería y contra el libro por centro de costo.
+
+---
+
+## 10. QR: dónde falta y qué se suma — [PENDIENTE S/M]
+
+Hoy el QR existe en cuatro lugares: la factura fiscal con CAE (payload oficial), el sello de firma documental en PDFs firmados, el alta de 2FA (`otpauth://`) y el motor de etiquetas (que lo soporta como tipo de elemento, aunque **ningún preset lo usaba**: el de ubicación se llamaba «QR + Código» y traía solo código de barras).
+
+Alcance:
+
+- **Etiquetas**: QR en los presets de ubicación (código de la ubicación para resolverla al escanear) y quant/bulto trazable; presets nuevos de par de calzado (40×20, un canal) y doble canal 50×30 en 2 columnas; envío ecommerce 100×150 y 100×100 para despacho (canal, orden externa, destinatario completo, transportista, tracking, bultos) alimentados desde la operación de entrega y la venta.
+- **Documentos operativos impresos**: QR en remitos (entrega, a taller, recepción) y órdenes con la ficha correspondiente, para escanear el papel en depósito/taller sin tipear el número; recibos de cobro/pago y órdenes de compra/producción en la misma línea.
+- **Enlaces a terceros**: QR en los modales de compartir de portal público y firma, para que el cliente escanee en vez de tipear la URL larga.
+- **Lectura**: escaneo QR por cámara en la app (hoy el escaneo global es solo lector HID de teclado; la cámara solo se usa para llamadas) y credencial QR/NFC del empleado para el kiosco de fichaje, junto al plan de identificación NFC/RFID.
+
+### Criterio de aceptación
+
+- Los presets con QR imprimen legibles en los tres exportadores (ZPL, TSPL y PDF) y el valor escaneado resuelve la entidad correcta (ubicación, quant, producto).
+- Todo documento operativo nuevo con QR abre su ficha al escanearse con el escaneo global.
+- Sin regresión: los presets y documentos existentes conservan tamaño, campos y cantidades por copia.
+
+---
+
+## 11. SMS transaccional (y MMS descartado) — [PENDIENTE S]
+
+El envío de SMS está construido a medias: existe el adaptador Twilio (`proveedoresTransaccionalesService.js`, con credenciales cifradas y degradación legible sin configurar) y su pantalla en Integraciones → Proveedores transaccionales, pero **nada llama hoy al adaptador**. MMS se descarta para Argentina: el soporte de los carriers locales vía Twilio es muy limitado, la media exige URL pública (los adjuntos del sistema van autenticados) y cuesta más que el SMS; el reemplazo natural ya existe — WhatsApp (webhook de Meta y links `wa.me`) para foto/documento y el SMS con link al portal público para ver remitos o facturas.
+
+Alcance:
+
+- **Método de envío y normalización**: `enviarSms()` sobre el adaptador existente, con normalización del teléfono del contacto a formato internacional E.164 (hoy es texto libre).
+- **Cola y registro**: cola `sms_salientes` en el worker compartido con reintentos (solo ante error de red o 5xx; 401/403 cortan y se reportan) y tabla de registro por envío (proveedor, id externo, estado), mismo patrón que las notificaciones salientes de Slack.
+- **Bindings transaccionales acotados**: venta confirmada/aviso de envío con tracking, vencimientos (cheques y obligaciones) y pago en revisión de Mercado Pago. Mensajes cortos de un segmento (≤160 caracteres), sin marketing.
+- **MMS**: no se implementa; el adjunto rico va por WhatsApp o por link al portal en el cuerpo del SMS.
+
+### Criterio de aceptación
+
+- Sin proveedor configurado, todo degrada con el mensaje legible existente y ningún flujo se bloquea.
+- Cada envío queda registrado con estado y hora; un evento nunca genera dos SMS ante reintentos del worker.
+- Los bindings son opt-in por evento y el costo queda acotado a avisos transaccionales cortos.
+
+---
+
+## 12. WhatsApp nativo completo y analítica de campañas Meta/TikTok — [PENDIENTE L]
+
+WhatsApp hoy entra y sale: webhook público firmado con deduplicación y atribución Click-to-WhatsApp (`ctwa_clid`, UTM) hacia la Bandeja, y envío por Cloud API como texto libre (con fallback `wa.me` y estado `Uncertain` sin configurar). Falta el paquete nativo completo: **plantillas aprobadas** de utilidad/marketing con variables y botones (Meta solo acepta texto libre dentro de la ventana de 24 h desde el último mensaje del cliente), **recibos de estado** del webhook (`delivered`/`read`/`failed`, hoy ignorados) reflejados en el outbox, **media entrante** descargada y guardada como adjunto (hoy llega como texto `[Imagen]`/`[Audio]`) y **media saliente**. La guía de configuración paso a paso está en [INTEGRACIONES.md](INTEGRACIONES.md#whatsapp--meta-guía-paso-a-paso).
+
+En campañas, el CRM ya captura el extremo final (`utm_*` + `ctwa_clid` por oportunidad y conversión por campaña con leads, ganados, monto y tasa), pero no hay capa de inversión: sin gasto no hay CPL ni ROAS reales. El alcance:
+
+- **Datos**: tablas `campañas_publi` (plataforma Meta/TikTok, cuenta, id externo, nombre, objetivo, estado) y métricas diarias por campaña (impresiones, clics, gasto en su moneda, CTR, CPC, conversiones), credenciales cifradas y sincronización horaria por el worker compartido (las APIs devuelven el día cerrado; nada de tiempo real).
+- **Conectores**: Meta Marketing API (insights por campaña y día, token de system user con renovación automática) y TikTok Marketing API (reporte integrado, access/refresh token rotado). Ambos de solo lectura.
+- **Cruce**: `utm_campaign` + `ctwa_clid` unen los leads del CRM con la campaña pagadora; el reporte cruza gasto (plataforma) contra ganados y monto ganado (verdad interna: ventas del CRM) para CPL, costo por oportunidad ganada y ROAS por campaña y día, en solapa propia de Analíticas.
+- **Requisitos externos**: app de Meta aprobada con `ads_read` y negocio verificado, y app de TikTok aprobada con cuenta publicitaria. Los tiempos los pone la revisión de cada plataforma, no el código; la preparación comercial puede empezar ya (ver guías en INTEGRACIONES.md).
+
+### Criterio de aceptación
+
+- Una plantilla aprobada se envía desde el CRM con variables y el envío queda registrado con su recibo de entrega/lectura cuando Meta lo informa.
+- La media entrante se ve y se descarga desde la conversación, sin perder el texto ni la atribución del referral.
+- La solapa de campañas muestra por campaña y día el gasto de la plataforma junto a leads, ganados y monto del CRM, con CPL y ROAS que cuadran contra ambas fuentes.
+- Sin credenciales (o vencidas), la pantalla degrada con el error legible y la última foto sincronizada, nunca con ceros silenciosos.
