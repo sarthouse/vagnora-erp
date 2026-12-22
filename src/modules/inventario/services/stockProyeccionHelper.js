@@ -679,7 +679,7 @@ export function getProyeccionVentas({ semanas = 12, proyectar = 4, canal = 'todo
       const pedidas = new Map(ordenLineaRepo.query().select('producto_id, cantidad').where('orden_id', o.id).all().map((l) => [Number(l.producto_id), Number(l.cantidad || 0)]));
       const moveRepoLocal = new BaseRepository({ table: 'operaciones_stock' });
       const lineaOpRepo = new BaseRepository({ table: 'operacion_stock_lineas' });
-      const opIds = moveRepoLocal.query().select('id').where('referencia_tipo', 'orden').where('referencia_id', o.id).where('tipo', 'recepcion').where('estado', 'Confirmado').all().map((x) => Number(x.id));
+      const opIds = moveRepoLocal.query().select('id').where('referencia_tipo', REFERENCIAS_TIPO.ORDEN).where('referencia_id', o.id).where('tipo', TIPOS_OPERACION_STOCK.RECEPCION).where('estado', ESTADOS_OP_STOCK.CONFIRMADO).all().map((x) => Number(x.id));
       const ingresada = new Map();
       if (opIds.length) {
         for (const l of lineaOpRepo.query().whereIn('operacion_id', opIds).all()) {
