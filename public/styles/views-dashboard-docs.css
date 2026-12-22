@@ -935,3 +935,12 @@
   font-size: var(--fs-lg);
   font-weight: var(--fw-bold);
 }
+.dash-apps-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; }
+.dash-app-card { display: flex; flex-direction: column; align-items: center; text-align: center; gap: 2px; padding: 14px; border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--surface); color: var(--text-primary); text-decoration: none; }
+.dash-app-card:hover { border-color: var(--accent); }
+.dash-app-icon { display: inline-flex; align-items: center; justify-content: center; width: 40px; height: 40px; border-radius: var(--radius-md); background: var(--accent-bg); color: var(--accent-text); margin-bottom: 6px; }
+.dash-app-icon svg { width: 20px; height: 20px; }
+.dash-app-nombre { font-weight: var(--fw-bold); font-size: var(--fs-sm); }
+.dash-app-nombre { text-align: center; }
+.navbar-module-icon { display: inline-flex; align-items: center; margin-right: 8px; vertical-align: middle; }
+.navbar-module-icon svg { width: 14px; height: 14px; }

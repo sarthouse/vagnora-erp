@@ -1,6 +1,9 @@
 import { api } from '../../../lib/api.js';
 import { esc, fmtMoney, fmtNum, fmtDate, badgeForEstado } from '../../../lib/format.js';
 import { renderKpiStrip, renderDataTable, renderGroupedBarsChart, mountPageView } from '../../../lib/engine/index.js';
+import { NAV_GROUPS, ICONO_POR_GRUPO_NAV } from '../../../lib/appShell.js';
+import { defaultFrontendRegistry } from '../../../lib/moduleRegistry.js';
+import { ICONS } from '../../../lib/icons.js';
 
 const PERIODO_LABELS = {
   hoy: 'Hoy',
@@ -10,6 +13,34 @@ const PERIODO_LABELS = {
   todo: 'Histórico',
   custom: 'Período',
 };
+
+function buildAppsHtml() {
+  const tienePermiso = (perm) => typeof window.__hasPerm !== 'function' || !perm || window.__hasPerm(perm);
+  const tieneFeature = (clave) => typeof window.__featureEnabled !== 'function' || !clave || window.__featureEnabled(clave);
+  const moduloHabilitado = (modId) => !modId || !defaultFrontendRegistry.modules.has(modId) || defaultFrontendRegistry.isEnabled(modId);
+  const itemVisible = (it) => {
+    const links = Array.isArray(it.children) && it.children.length ? it.children : [it];
+    return links.some((l) => (!l.perm || tienePermiso(l.perm))
+      && (!Array.isArray(l.permAny) || l.permAny.some((pp) => tienePermiso(pp)))
+      && tieneFeature(l.feature)
+      && moduloHabilitado(l.moduleId));
+  };
+  const tarjetas = [...NAV_GROUPS]
+    .sort((a, b) => a.title.localeCompare(b.title, 'es'))
+    .map((g) => {
+      if (g.moduleId && defaultFrontendRegistry.modules.has(g.moduleId) && !defaultFrontendRegistry.isEnabled(g.moduleId)) return null;
+      const visibles = g.items.filter(itemVisible);
+      if (!visibles.length) return null;
+      const primero = visibles[0];
+      const href = Array.isArray(primero.children) && primero.children.length ? primero.children[0].href : primero.href;
+      const icono = ICONS[ICONO_POR_GRUPO_NAV[g.key] || 'columns'] || '';
+      return `<a class="dash-app-card" href="${esc(href)}" data-link title="${esc(g.title)}"><span class="dash-app-icon">${icono}</span><span class="dash-app-nombre">${esc(g.title)}</span></a>`;
+    })
+    .filter(Boolean)
+    .join('');
+  if (!tarjetas) return '';
+  return `<div class="card mb-md"><div class="card-header"><div><h2>Aplicaciones</h2><span class="muted text-sm">Entrá directo a cada módulo.</span></div></div><div class="card-body"><div class="dash-apps-grid">${tarjetas}</div></div></div>`;
+}
 
 function renderFlowBars(hostEl, kp, d) {
   if (!hostEl) return;
@@ -74,6 +105,7 @@ export async function renderDashboardView() {
         { label: '+ Nueva Orden', href: '/ordenes/nueva', primary: true },
       ],
       bodyHtml: `
+      ${buildAppsHtml()}
       <div class="card dash-filter-card">
         <div class="dash-filter-bar">
           <div class="dash-presets" id="dash-period-presets">

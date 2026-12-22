@@ -4,7 +4,15 @@ import { openShortcutsHelpModal } from './shortcuts.js';
 import { toast, api } from './api.js';
 import { defaultFrontendRegistry } from './moduleRegistry.js';
 import { navigate } from '../router.js';
+import { ICONS } from './icons.js';
 import { watchHidBarcodeScanner } from './barcodeScanner.js';
+
+export const ICONO_POR_GRUPO_NAV = {
+  produccion: 'zap', inventario: 'archive', ventas: 'pay', compras: 'receive',
+  contactos: 'info', pos: 'screen', crm: 'poll', proyectos: 'columns',
+  legal: 'fileText', canales: 'forward', tesoreria: 'collect', contabilidad: 'table',
+  rrhh: 'history', correo: 'send', mensajes: 'emoji', sistema: 'search',
+};
 
 export const NAV_GROUPS = [
   {
@@ -367,7 +375,7 @@ export function mountAppShell(targetEl = document.body) {
           <div id="navbar-module-menu" class="navbar-dropdown" role="menu" hidden>
             ${[...NAV_GROUPS].sort((a, b) => a.title.localeCompare(b.title, 'es')).map(g => {
               const hrefModulo = g.items.flatMap(it => (Array.isArray(it.children) && it.children.length ? it.children : [it]))[0]?.href || '/';
-              return `<a href="${esc(hrefModulo)}" data-link class="navbar-dropdown-item" role="menuitem" data-navbar-module="${esc(g.key)}"${g.moduleId ? ` data-module-id="${esc(g.moduleId)}"` : ''}>${esc(g.title)}</a>`;
+              return `<a href="${esc(hrefModulo)}" data-link class="navbar-dropdown-item" role="menuitem" data-navbar-module="${esc(g.key)}"${g.moduleId ? ` data-module-id="${esc(g.moduleId)}"` : ''}><span class="navbar-module-icon">${ICONS[ICONO_POR_GRUPO_NAV[g.key] || 'columns'] || ''}</span>${esc(g.title)}</a>`;
             }).join('')}
           </div>
         </div>
@@ -781,6 +789,12 @@ function initNavbar() {
   };
 
   const renderScreens = () => {
+    if (activeKey === '__panel') {
+      if (labelEl) labelEl.textContent = 'Panel general';
+      screensEl.innerHTML = '<a class="tab navbar-screen active" href="/" data-link>Panel general</a>';
+      menu.querySelectorAll('[data-navbar-module]').forEach((b) => b.classList.toggle('active', false));
+      return;
+    }
     const group = groupByKey.get(activeKey) || NAV_GROUPS[0];
     if (labelEl) labelEl.textContent = group.title;
     const pathname = window.location.pathname || '/';
@@ -859,6 +873,11 @@ function initNavbar() {
   };
 
   const syncForRoute = (pathname) => {
+    if (pathname === '/' || pathname === '/dashboard') {
+      activeKey = '__panel';
+      renderScreens();
+      return;
+    }
     let best = null;
     let bestLen = -1;
     for (const group of NAV_GROUPS) {
