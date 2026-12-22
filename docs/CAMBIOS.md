@@ -3,6 +3,13 @@
 > Resumen público por versión. El detalle ítem por ítem (con commits) vive en [COMPLETADOS.md](COMPLETADOS.md) y en el historial git de cada tag.
 > Las versiones se reconstruyeron desde los tags `v0.1.0` a `v0.7.1` y el changelog de tandas; la sección v0.8.0 reúne todo lo hecho después de v0.7.1.
 
+## v0.8.5 — 2026-12-22
+
+### Seguridad y usuarios
+
+- **Códigos de recuperación en un solo campo**: al activar o regenerar el 2FA, los códigos se muestran en un textarea de solo lectura (uno por línea) para copiarlos de una vez.
+- **Solapa Accesos en la ficha de usuario**: el historial de ingresos y eventos de seguridad salió del formulario y vive en una solapa propia con tabla (evento, fecha, IP y detalle).
+
 ## v0.8.4 — 2026-12-22
 
 ### Seguridad
