@@ -1,6 +1,6 @@
 {
   "name": "vagnora-erp",
-  "version": "0.8.1",
+  "version": "0.8.2",
   "description": "Vagnora ERP (vagnora-erp) — ERP con MRP, MES, inventario, compras, ventas, tesorería y ARCA/AFIP",
   "license": "GPL-3.0",
   "repository": {

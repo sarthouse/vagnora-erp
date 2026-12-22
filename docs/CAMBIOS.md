@@ -3,6 +3,12 @@
 > Resumen público por versión. El detalle ítem por ítem (con commits) vive en [COMPLETADOS.md](COMPLETADOS.md) y en el historial git de cada tag.
 > Las versiones se reconstruyeron desde los tags `v0.1.0` a `v0.7.1` y el changelog de tandas; la sección v0.8.0 reúne todo lo hecho después de v0.7.1.
 
+## v0.8.2 — 2026-12-22
+
+### Conversaciones
+
+- **Barra de formato en el compositor**: botón «Aa» que despliega Negrita, Cursiva, Tachado, Código, Cita, Lista y Enlace sobre el texto seleccionado (con toggle al volver a aplicar), reutilizada al editar mensajes. El cuerpo sigue guardándose como texto Markdown; `markdownLite` suma el tachado `~~texto~~`.
+
 ## v0.8.1 — 2026-12-22
 
 ### Inventario y catálogo
