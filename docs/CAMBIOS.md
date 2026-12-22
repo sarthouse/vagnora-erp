@@ -3,6 +3,12 @@
 > Resumen público por versión. El detalle ítem por ítem (con commits) vive en [COMPLETADOS.md](COMPLETADOS.md) y en el historial git de cada tag.
 > Las versiones se reconstruyeron desde los tags `v0.1.0` a `v0.7.1` y el changelog de tandas; la sección v0.8.0 reúne todo lo hecho después de v0.7.1.
 
+## v0.8.7 — 2026-12-22
+
+### Usuarios y contactos
+
+- **Sincronización entre la cuenta y la persona**: lo que se corrige en la ficha de usuario (nombre, email, tipo y número de documento y domicilio) se refleja en el contacto vinculado, y lo que la persona cambia en Mis datos del portal (nombre y email) se espeja en su cuenta de acceso. Antes ambas copias podían divergir en silencio.
+
 ## v0.8.6 — 2026-12-22
 
 ### Seguridad
