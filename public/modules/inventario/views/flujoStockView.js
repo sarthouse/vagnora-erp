@@ -1,6 +1,7 @@
 import { api, toast } from '../../../lib/api.js';
 import { esc, fmtNum } from '../../../lib/format.js';
 import { navigate } from '../../../router.js';
+import { copiarTablaComoImagen } from '../../../lib/copyTableImage.js';
 import {
 
 
@@ -26,6 +27,7 @@ export async function renderFlujoStockView() {
   let filtroRol = '';
   let soloQuiebres = false;
   let pronCanal = 'todos';
+  let pronFilas = [];
   let pronObjetivo = 45;
   let pronLote = 1;
   try {
@@ -141,6 +143,7 @@ export async function renderFlujoStockView() {
             <h2>Pronóstico de ventas</h2>
             <span class="muted text-sm">Promedio semanal de las últimas 12 semanas según ventas confirmadas, y proyección de cantidad para las próximas 4 semanas. La velocidad se corrige por los días sin stock cuando hay foto diaria suficiente.</span>
           </div>
+          <button type="button" class="btn btn-secondary" id="fs-pron-copiar">Copiar como imagen</button>
         </div>
         <div class="card-body">
           <div class="form-grid">
@@ -292,6 +295,7 @@ export async function renderFlujoStockView() {
           const qsPron = new URLSearchParams({ semanas: '12', proyectar: '4', canal: pronCanal, objetivo_dias: String(pronObjetivo), lote_base: String(pronLote) });
           const datosPron = await api(`/api/inventario/proyeccion-ventas?${qsPron.toString()}`).catch(() => null);
           const filasPron = datosPron?.filas || [];
+          pronFilas = filasPron;
           renderDataTable(hostPron, {
             tableKey: 'fs-pronostico',
             rows: filasPron,
@@ -339,6 +343,26 @@ export async function renderFlujoStockView() {
             });
           });
         };
+        container.querySelector('#fs-pron-copiar')?.addEventListener('click', async () => {
+          if (!pronFilas.length) { toast('No hay filas de pronóstico para copiar.'); return; }
+          try {
+            const res = await copiarTablaComoImagen({
+              titulo: 'Pronóstico de ventas',
+              subtitulo: `Últimas 12 semanas · canal ${pronCanal === 'todos' ? 'todos' : pronCanal} · objetivo ${pronObjetivo} días`,
+              columnas: [
+                { key: 'nombre', label: 'Producto / modelo', ancho: 300 },
+                { key: 'promedio_semanal', label: 'Prom. semanal', ancho: 120, align: 'right', num: true },
+                { key: 'proyectar_cantidad', label: 'Proyección 4 sem.', ancho: 140, align: 'right', num: true },
+                { key: 'disponible_total', label: 'Disponible', ancho: 110, align: 'right', num: true },
+                { key: 'en_camino_total', label: 'En camino', ancho: 110, align: 'right', num: true },
+                { key: 'sugerido_total', label: 'Sugerido', ancho: 110, align: 'right', num: true },
+              ],
+              filas: pronFilas,
+              nombreArchivo: 'pronostico-ventas.png',
+            });
+            toast(res === 'copiada' ? 'Imagen copiada al portapapeles' : 'Imagen descargada');
+          } catch (err) { toast(err.message || 'No se pudo copiar la imagen', true); }
+        });
         container.querySelector('#fs-canal-sel')?.addEventListener('change', (e) => {
           pronCanal = e.target.value;
           try { localStorage.setItem('fs_pron_canal', pronCanal); } catch { /* sin persistencia */ }

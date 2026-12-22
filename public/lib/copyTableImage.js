@@ -40,7 +40,7 @@ export function copiarTablaComoImagen({ titulo = 'Tabla', subtitulo = '', column
         }
         ctx.font = esHeader ? '600 12px system-ui, sans-serif' : '13px system-ui, sans-serif';
         ctx.fillStyle = esHeader ? '#374151' : '#111827';
-        const txt = esHeader ? col.label : (col.money ? fmtMoney(items[col.key]) : (col.pct ? `${fmtNum(items[col.key], 1)}%` : (col.num ? fmtNum(items[col.key]) : String(items[col.key] ?? ''))));
+        const txt = esHeader ? col.label : (col.texto ? String(col.texto(items)) : (col.money ? fmtMoney(items[col.key]) : (col.pct ? `${fmtNum(items[col.key], 1)}%` : (col.num ? fmtNum(items[col.key]) : String(items[col.key] ?? '')))));
         const txtCorto = txt.length > 34 ? txt.slice(0, 33) + '…' : txt;
         if (col.align === 'right') {
           ctx.textAlign = 'right';
@@ -79,9 +79,9 @@ export function copiarTablaComoImagen({ titulo = 'Tabla', subtitulo = '', column
       x = pad;
       for (const col of columnas) {
         const esMargen = !!col.margen;
-        ctx.fillStyle = esMargen ? tono.texto : '#111827';
-        ctx.font = esMargen ? '600 13px system-ui, sans-serif' : '13px system-ui, sans-serif';
-        const txt = col.money ? fmtMoney(f[col.key]) : (col.pct ? `${fmtNum(f[col.key], 1)}%` : (col.num ? fmtNum(f[col.key]) : (col.key === 'nombre' ? `${f.nombre}${f.sku ? ` (${f.sku})` : ''}` : String(f[col.key] ?? ''))));
+        ctx.fillStyle = esMargen ? tono.texto : (col.color || '#111827');
+        ctx.font = (esMargen || col.negrita) ? '600 13px system-ui, sans-serif' : '13px system-ui, sans-serif';
+        const txt = col.texto ? String(col.texto(f)) : (col.money ? fmtMoney(f[col.key]) : (col.pct ? `${fmtNum(f[col.key], 1)}%` : (col.num ? fmtNum(f[col.key]) : (col.key === 'nombre' ? `${f.nombre}${f.sku ? ` (${f.sku})` : ''}` : String(f[col.key] ?? '')))));
         const txtCorto = txt.length > 36 ? txt.slice(0, 35) + '…' : txt;
         if (col.align === 'right') {
           ctx.textAlign = 'right';

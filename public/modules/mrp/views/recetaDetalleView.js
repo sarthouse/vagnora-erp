@@ -1,4 +1,5 @@
 import { api, toast } from '../../../lib/api.js';
+import { copiarTablaComoImagen } from '../../../lib/copyTableImage.js';
 import { TIPOS_PLAN_CUENTA } from '../../../lib/ssotConstants.js';
 import { navigate } from '../../../router.js';
 import { esc, fmtMoney, fmtNum, compressImageToDataUrl } from '../../../lib/format.js';
@@ -33,137 +34,19 @@ export async function renderRecetaDetalleView({ id }) {
     ...cuentasEgreso.map(c => `<option value="${c.id}" ${Number(selectedId) === Number(c.id) ? 'selected' : ''}>${esc(c.codigo)} · ${esc(c.nombre)}</option>`),
   ].join('');
 
-  const copiarTablaComoImagen = ({ titulo, subtitulo = '', columnas, filas, nombreArchivo = 'receta.png' }) => new Promise((resolve, reject) => {
-    const escala = 2;
-    const pad = 16;
-    const altoFila = 26;
-    const altoTitulo = subtitulo ? 52 : 34;
-    const anchoTotal = columnas.reduce((s2, c) => s2 + c.ancho, 0) + pad * 2;
-    const canvas = document.createElement('canvas');
-    canvas.width = anchoTotal * escala;
-    canvas.height = (altoTitulo + altoFila * (filas.length + 1) + pad * 2) * escala;
-    const ctx = canvas.getContext('2d');
-    ctx.scale(escala, escala);
-    ctx.fillStyle = '#ffffff';
-    ctx.fillRect(0, 0, anchoTotal, canvas.height / escala);
-    ctx.fillStyle = '#111827';
-    ctx.font = '600 15px system-ui, sans-serif';
-    ctx.textBaseline = 'middle';
-    ctx.fillText(titulo, pad, pad + 17);
-    if (subtitulo) {
-      ctx.font = '400 12px system-ui, sans-serif';
-      ctx.fillStyle = '#6b7280';
-      ctx.fillText(subtitulo, pad, pad + 40);
-    }
-    let y = pad + altoTitulo;
-    const dibujarFila = (items, esHeader) => {
-      let x = pad;
-      for (const col of columnas) {
-        if (esHeader) { ctx.fillStyle = '#f3f4f6'; ctx.fillRect(x, y, col.ancho, altoFila); }
-        ctx.font = esHeader ? '600 12px system-ui, sans-serif' : (col.negrita ? '600 13px system-ui, sans-serif' : '13px system-ui, sans-serif');
-        ctx.fillStyle = col.color || (esHeader ? '#374151' : '#111827');
-        const txt = esHeader ? col.label : col.texto(items);
-        const txtCorto = txt.length > 44 ? txt.slice(0, 43) + '…' : txt;
-        if (col.align === 'right') { ctx.textAlign = 'right'; ctx.fillText(txtCorto, x + col.ancho - 8, y + altoFila / 2 + 1); }
-        else { ctx.textAlign = 'left'; ctx.fillText(txtCorto, x + 8, y + altoFila / 2 + 1); }
-        x += col.ancho;
-      }
-      ctx.textAlign = 'left';
-      y += altoFila;
-    };
-    dibujarFila(null, true);
-    let zebra = false;
-    for (const f of filas) {
-      if (zebra) { ctx.fillStyle = '#f9fafb'; ctx.fillRect(pad, y, anchoTotal - pad * 2, altoFila); }
-      dibujarFila(f, false);
-      zebra = !zebra;
-    }
-    canvas.toBlob(async (blob) => {
-      if (!blob) return reject(new Error('No se pudo generar la imagen.'));
-      try {
-        if (navigator.clipboard?.write && typeof ClipboardItem !== 'undefined') {
-          await navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })]);
-          return resolve('copiada');
-        }
-        throw new Error('clipboard no disponible');
-      } catch {
-        const url = URL.createObjectURL(blob);
-        const a = document.createElement('a');
-        a.href = url;
-        a.download = nombreArchivo;
-        a.click();
-        setTimeout(() => URL.revokeObjectURL(url), 4000);
-        return resolve('descargada');
-      }
-    }, 'image/png');
-  });
 
-  const copiarEtapasComoImagen = () => new Promise((resolve, reject) => {
-    const columnas = [
+  const copiarEtapasComoImagen = () => copiarTablaComoImagen({
+    titulo: `Receta ${receta.nombre || id} — Etapas de producción`,
+    columnas: [
       { label: 'Orden', ancho: 55, align: 'left', texto: e => String(e.orden ?? '') },
       { label: 'Etapa', ancho: 130, align: 'left', texto: e => String(e.nombre || '') },
       { label: 'Descripción', ancho: 240, align: 'left', texto: e => String(e.descripcion || '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim() },
       { label: 'Días est.', ancho: 80, align: 'right', texto: e => `${Number(e.dias_estimados || 0)} días` },
       { label: 'Costo / u.', ancho: 110, align: 'right', texto: e => fmtMoney(e.costo_unidad || 0) },
       { label: 'Taller', ancho: 140, align: 'left', texto: e => e.taller_nombre || (talleres || []).find(t => Number(t.id) === Number(e.taller_id))?.nombre || '-' },
-    ];
-    const escala = 2;
-    const pad = 16;
-    const altoFila = 26;
-    const altoTitulo = 34;
-    const anchoTotal = columnas.reduce((s, c) => s + c.ancho, 0) + pad * 2;
-    const canvas = document.createElement('canvas');
-    canvas.width = anchoTotal * escala;
-    canvas.height = (altoTitulo + altoFila * (etapas.length + 1) + pad * 2) * escala;
-    const ctx = canvas.getContext('2d');
-    ctx.scale(escala, escala);
-    ctx.fillStyle = '#ffffff';
-    ctx.fillRect(0, 0, anchoTotal, canvas.height / escala);
-    ctx.fillStyle = '#111827';
-    ctx.font = '600 15px system-ui, sans-serif';
-    ctx.textBaseline = 'middle';
-    ctx.fillText(`Receta ${receta.nombre || id} — Etapas de producción`, pad, pad + altoTitulo / 2);
-    let y = pad + altoTitulo;
-    const dibujar = (items, esHeader) => {
-      let x = pad;
-      for (const col of columnas) {
-        if (esHeader) { ctx.fillStyle = '#f3f4f6'; ctx.fillRect(x, y, col.ancho, altoFila); }
-        ctx.font = esHeader ? '600 12px system-ui, sans-serif' : '13px system-ui, sans-serif';
-        ctx.fillStyle = esHeader ? '#374151' : '#111827';
-        const txt = esHeader ? col.label : col.texto(items);
-        const txtCorto = txt.length > 42 ? txt.slice(0, 41) + '…' : txt;
-        if (col.align === 'right') { ctx.textAlign = 'right'; ctx.fillText(txtCorto, x + col.ancho - 8, y + altoFila / 2 + 1); }
-        else { ctx.textAlign = 'left'; ctx.fillText(txtCorto, x + 8, y + altoFila / 2 + 1); }
-        x += col.ancho;
-      }
-      ctx.textAlign = 'left';
-      y += altoFila;
-    };
-    dibujar(null, true);
-    let zebra = false;
-    for (const e of etapas) {
-      if (zebra) { ctx.fillStyle = '#f9fafb'; ctx.fillRect(pad, y, anchoTotal - pad * 2, altoFila); }
-      dibujar(e, false);
-      zebra = !zebra;
-    }
-    canvas.toBlob(async (blob) => {
-      if (!blob) return reject(new Error('No se pudo generar la imagen.'));
-      try {
-        if (navigator.clipboard?.write && typeof ClipboardItem !== 'undefined') {
-          await navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })]);
-          return resolve('copiada');
-        }
-        throw new Error('clipboard no disponible');
-      } catch {
-        const url = URL.createObjectURL(blob);
-        const a = document.createElement('a');
-        a.href = url;
-        a.download = `etapas-receta-${id}.png`;
-        a.click();
-        setTimeout(() => URL.revokeObjectURL(url), 4000);
-        return resolve('descargada');
-      }
-    }, 'image/png');
+    ],
+    filas: etapas,
+    nombreArchivo: `etapas-receta-${id}.png`,
   });
 
   const targetVariantesMap = new Map();
