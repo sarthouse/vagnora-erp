@@ -161,21 +161,34 @@ export async function renderMensajesView() {
     return fmtDateTimeAr(iso);
   };
 
-  const enLinea = (u) => u?.ultima_conexion_en && (Date.now() - new Date(u.ultima_conexion_en).getTime() < 45000);
+  // En línea verdadero: conexión SSE viva que reporta el servidor
+  // (`en_linea`); el timestamp queda solo como respaldo para datos viejos.
+  const enLinea = (u) => {
+    if (typeof u?.en_linea === 'boolean') return u.username === 'vagnora.bot' ? true : u.en_linea;
+    return Boolean(u?.ultima_conexion_en && (Date.now() - new Date(u.ultima_conexion_en).getTime() < 45000));
+  };
 
   const capitalizar = (t) => (t ? `${t.charAt(0).toUpperCase()}${t.slice(1)}` : t);
   const estadoVisual = (u) => {
-    if (!u?.ultima_conexion_en && u?.username !== 'vagnora.bot') return { clave: 'no-disponible', etiqueta: 'No disponible' };
+    if (u?.username === 'vagnora.bot') {
+      const claveBot = u?.estado_presencia || 'disponible';
+      return { clave: claveBot, etiqueta: capitalizar(claveBot) };
+    }
+    if (!enLinea(u)) return { clave: 'no-disponible', etiqueta: 'No disponible' };
     const clave = u?.estado_presencia || 'disponible';
     return { clave, etiqueta: capitalizar(clave) };
   };
-  const subtituloEstado = (u) => u?.estado_texto || (u?.ultima_conexion_en ? haceCuanto(u.ultima_conexion_en) : 'No disponible');
+  const subtituloEstado = (u) => {
+    if (u?.estado_texto) return u.estado_texto;
+    if (enLinea(u)) return 'En línea';
+    return u?.ultima_conexion_en ? haceCuanto(u.ultima_conexion_en) : 'No disponible';
+  };
   const conPresencia = (usuario) => {
     const { clave, etiqueta } = estadoVisual(usuario);
     const titulo = usuario.username === 'vagnora.bot'
       ? `${etiqueta}${usuario.estado_texto ? ` · ${usuario.estado_texto}` : ''}`
-      : !usuario.ultima_conexion_en
-        ? `No disponible · ${haceCuanto(usuario.ultima_conexion_en)}`
+      : !enLinea(usuario) && !usuario.ultima_conexion_en
+        ? 'No disponible'
         : enLinea(usuario)
         ? `${etiqueta}${usuario.estado_texto ? ` · ${usuario.estado_texto}` : ''}`
         : `Última conexión: ${haceCuanto(usuario.ultima_conexion_en)}`;
@@ -1072,7 +1085,7 @@ export async function renderMensajesView() {
         || (conversaciones.bot?.id === hilo.otro.id ? conversaciones.bot : null)
         || (esYo ? conversaciones.yo : null);
       head.innerHTML = `
-        ${conPresencia({ id: hilo.otro.id, nombre: hilo.otro.nombre, username: u?.username, estado_presencia: u?.estado_presencia, estado_texto: u?.estado_texto, ultima_conexion_en: u?.ultima_conexion_en })}
+        ${conPresencia({ id: hilo.otro.id, nombre: hilo.otro.nombre, username: u?.username, estado_presencia: u?.estado_presencia, estado_texto: u?.estado_texto, ultima_conexion_en: u?.ultima_conexion_en, en_linea: u?.en_linea ?? hilo.otro.en_linea })}
         <span><span class="msg-hilo-head-nombre">${esc(esYo ? 'Notas para mí' : hilo.otro.nombre)}</span><div class="msg-escribiendo" id="msg-escribiendo"></div></span>
         <span class="msg-head-acciones">
           ${prefsLocal.auto_leido === false ? renderActionBtn({ icon: 'confirm', title: 'Marcar como leído', attrs: { id: 'msg-marcar-leido' } }) : ''}
@@ -3984,6 +3997,24 @@ export async function renderMensajesView() {
             span.textContent = `${nombre} está escribiendo…`;
             clearTimeout(temporizadorEscribiendo);
             temporizadorEscribiendo = setTimeout(() => { span.textContent = ''; }, 4000);
+          }
+        }
+        return;
+      }
+      if (datos.tipo === 'presencia') {
+        const uidPres = Number(datos.usuario_id || 0);
+        const enLineaPres = Boolean(datos.en_linea);
+        for (const u of conversaciones.usuarios || []) if (Number(u.id) === uidPres) u.en_linea = enLineaPres;
+        for (const d of conversaciones.directos || []) if (Number(d.usuario_id) === uidPres) d.en_linea = enLineaPres;
+        if (conversaciones.yo && Number(conversaciones.yo.id) === uidPres) conversaciones.yo.en_linea = enLineaPres;
+        pintarSidebar();
+        if (seleccion?.tipo === 'dm' && Number(seleccion.id) === uidPres) {
+          const wrap = headEl()?.querySelector('.msg-avatar-wrap');
+          const u = (conversaciones.usuarios || []).find((x) => Number(x.id) === uidPres)
+            || (conversaciones.directos || []).find((x) => Number(x.usuario_id) === uidPres)
+            || (conversaciones.yo && Number(conversaciones.yo.id) === uidPres ? conversaciones.yo : null);
+          if (wrap && u) {
+            wrap.outerHTML = conPresencia({ id: uidPres, nombre: u.nombre, username: u.username, estado_presencia: u.estado_presencia, estado_texto: u.estado_texto, ultima_conexion_en: u.ultima_conexion_en, en_linea: enLineaPres });
           }
         }
         return;

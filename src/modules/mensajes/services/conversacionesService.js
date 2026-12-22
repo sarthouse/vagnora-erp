@@ -108,16 +108,41 @@ export class ConversacionesService {
     res.write(`data: ${JSON.stringify({ tipo: 'conectado', empresa_id: empresaId })}\n\n`);
     const sub = { usuarioId: uid, empresaId, res };
     suscriptoresTiempoReal.add(sub);
+    // Presencia verdadera: en línea = conexión SSE viva ahora (no un
+    // timestamp). Se avisa a la empresa cuando es la primera conexión del
+    // usuario y cuando se corta la última.
+    if (activasDelUsuario === 0) {
+      this._publicarEvento({ tipo: 'presencia', empresa_id: empresaId, usuario_id: uid, en_linea: true });
+    }
     const latido = setInterval(() => {
       try { res.write(': ping\n\n'); } catch { /* cierre en curso */ }
     }, 25000);
     const limpiar = () => {
       clearInterval(latido);
       suscriptoresTiempoReal.delete(sub);
+      let quedan = 0;
+      for (const s of suscriptoresTiempoReal) if (Number(s.usuarioId) === uid) quedan++;
+      if (quedan === 0) {
+        this._publicarEvento({ tipo: 'presencia', empresa_id: empresaId, usuario_id: uid, en_linea: false });
+      }
     };
     req.on('close', limpiar);
     res.on('close', limpiar);
     return { ok: true };
+  }
+
+  /** En línea verdadero: el usuario tiene al menos una conexión SSE viva. */
+  _estaEnLinea(usuarioId) {
+    const uid = Number(usuarioId || 0);
+    if (!uid) return false;
+    for (const sub of suscriptoresTiempoReal) if (Number(sub.usuarioId) === uid) return true;
+    return false;
+  }
+
+  _idsEnLinea() {
+    const ids = new Set();
+    for (const sub of suscriptoresTiempoReal) ids.add(Number(sub.usuarioId));
+    return ids;
   }
 
   _tocarConexion(user) {
@@ -411,6 +436,7 @@ export class ConversacionesService {
         estado_presencia: otro?.estado_presencia || 'disponible',
         estado_texto: otro?.estado_texto || '',
         ultima_conexion_en: otro?.ultima_conexion_en || '',
+        en_linea: this._estaEnLinea(otroId),
         no_leidos: entrada.no_leidos,
         total_mensajes: entrada.total,
         ultimo_mensaje: entrada.ultimo ? { cuerpo: entrada.ultimo.cuerpo, creado_en: entrada.ultimo.creado_en } : null,
@@ -438,6 +464,7 @@ export class ConversacionesService {
         estado_presencia: u.estado_presencia || 'disponible',
         estado_texto: u.estado_texto || '',
         ultima_conexion_en: u.ultima_conexion_en || '',
+        en_linea: this._estaEnLinea(u.id),
       }))
       .sort((a, b) => a.nombre.localeCompare(b.nombre));
 
@@ -451,6 +478,7 @@ export class ConversacionesService {
         estado_presencia: yoFila.estado_presencia || 'disponible',
         estado_texto: yoFila.estado_texto || '',
         ultima_conexion_en: yoFila.ultima_conexion_en || '',
+        en_linea: this._estaEnLinea(yoFila.id),
       } : null,
       bot: botFila ? {
         total_mensajes: this.mensajeRepo.query().where('remitente_usuario_id', Number(botFila.id)).where('borrado_en', '').count()
@@ -459,6 +487,7 @@ export class ConversacionesService {
         estado_presencia: botFila.estado_presencia || 'disponible',
         estado_texto: botFila.estado_texto || 'Automatizaciones',
         ultima_conexion_en: botFila.ultima_conexion_en || '',
+        en_linea: false,
       } : null,
     };
   }
@@ -498,7 +527,7 @@ export class ConversacionesService {
     }
     this._tocarConexion(user);
     return {
-      otro: { id: otro.id, nombre: this._nombreUsuario(otro) },
+      otro: { id: otro.id, nombre: this._nombreUsuario(otro), en_linea: this._estaEnLinea(otro.id) },
       mensajes: this._conVistos(this._conReacciones(mensajes.map((m) => this._ocultarBorrado(m)), uid), uid),
       hay_mas: hayMas,
     };
@@ -946,6 +975,7 @@ export class ConversacionesService {
           estado_presencia: u?.estado_presencia || 'disponible',
           estado_texto: u?.estado_texto || '',
           ultima_conexion_en: u?.ultima_conexion_en || '',
+          en_linea: this._estaEnLinea(m.usuario_id),
           es_creador: Number(m.usuario_id) === Number(canal.creado_por),
         };
       })
@@ -2979,9 +3009,9 @@ export class ConversacionesService {
     }
 
     if (t.includes('en linea') || t.includes('conectados') || t.includes('quien esta')) {
-      const ahora = Date.now();
+      const idsEnLinea = this._idsEnLinea();
       const enLinea = this.usuarioRepo.query().select('id', 'nombre', 'username', 'estado_presencia', 'ultima_conexion_en').all()
-        .filter((u) => Number(u.activo) !== 0 && u.ultima_conexion_en && (ahora - new Date(u.ultima_conexion_en).getTime() < 45000));
+        .filter((u) => Number(u.activo) !== 0 && idsEnLinea.has(Number(u.id)));
       if (!enLinea.length) return 'No hay nadie conectado ahora además de vos.';
       const lineas = enLinea.map((u) => `${this._nombreUsuario(u)} (${u.estado_presencia || 'disponible'})`);
       return ['Están en línea ahora:', ...lineas].join('\n');
