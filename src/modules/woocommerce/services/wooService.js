@@ -1,3 +1,4 @@
+import crypto from 'node:crypto';
 import { BaseRepository } from '../../../core/BaseRepository.js';
 import { encryptSecret, decryptSecret } from '../../../core/cryptoVault.js';
 import { MODELS } from '../../../db/models.js';
@@ -171,12 +172,15 @@ export function getWooConfig({ unmask = false, tienda_id = null } = {}) {
       ...base,
       consumer_key: decryptSecret(base.consumer_key || ''),
       consumer_secret: decryptSecret(base.consumer_secret || ''),
+      webhook_secreto: base.webhook_secreto_enc ? decryptSecret(base.webhook_secreto_enc) : '',
     };
   }
   return {
     ...base,
     consumer_key: maskSecret(decryptSecret(base.consumer_key || '')),
     consumer_secret: maskSecret(decryptSecret(base.consumer_secret || '')),
+    webhook_secreto: base.webhook_secreto_enc ? maskSecret(decryptSecret(base.webhook_secreto_enc)) : '',
+    has_webhook_secreto: Boolean(base.webhook_secreto_enc),
   };
 }
 
@@ -192,11 +196,15 @@ export function saveWooConfig(b = {}, user = null) {
   const nextConsumerSecret = b.consumer_secret !== undefined
     ? (isMaskedValue(b.consumer_secret) ? (existing?.consumer_secret || '') : String(b.consumer_secret || '').trim())
     : (existing?.consumer_secret || '');
+  const nextWebhookSecret = b.webhook_secreto !== undefined
+    ? (isMaskedValue(b.webhook_secreto) ? (existing?.webhook_secreto_enc ? decryptSecret(existing.webhook_secreto_enc) : '') : String(b.webhook_secreto || '').trim())
+    : (existing?.webhook_secreto_enc ? decryptSecret(existing.webhook_secreto_enc) : '');
 
   const payload = {
     store_url: b.store_url !== undefined ? normalizeUrl(b.store_url) : (existing?.store_url || ''),
     consumer_key: cifrarCredencialWoo(nextConsumerKey),
     consumer_secret: cifrarCredencialWoo(nextConsumerSecret),
+    webhook_secreto_enc: nextWebhookSecret ? cifrarCredencialWoo(nextWebhookSecret) : '',
     activo: b.activo !== undefined ? (Number(b.activo) ? 1 : 0) : (existing?.activo ?? 0),
     polling_activo: b.polling_activo !== undefined ? (Number(b.polling_activo) ? 1 : 0) : (existing?.polling_activo ?? 0),
     polling_intervalo_min: b.polling_intervalo_min !== undefined ? Math.max(1, Number(b.polling_intervalo_min) || 3) : (existing?.polling_intervalo_min ?? 3),
@@ -243,6 +251,22 @@ export function saveWooConfig(b = {}, user = null) {
     }
   }
   return getWooConfig({ unmask: false, tienda_id: savedId });
+}
+
+export function validarFirmaWebhookWoo(secreto, rawBody, firmaB64) {
+  const sec = String(secreto || '');
+  const firma = String(firmaB64 || '').trim();
+  if (!sec || !firma) return false;
+  const esperado = crypto.createHmac('sha256', sec).update(Buffer.from(rawBody || '')).digest('base64');
+  const bufA = Buffer.from(esperado, 'utf8');
+  const bufB = Buffer.from(firma, 'utf8');
+  return bufA.length === bufB.length && crypto.timingSafeEqual(bufA, bufB);
+}
+
+export function tiendasWooConSecretoWebhook() {
+  return wooConfigRepo.query().where('activo', 1).all()
+    .map((row) => ({ id: row.id, empresa_id: row.empresa_id || 1, secreto: row.webhook_secreto_enc ? decryptSecret(String(row.webhook_secreto_enc)) : '' }))
+    .filter((c) => c.secreto);
 }
 
 export function listWooTiendas() {

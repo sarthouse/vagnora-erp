@@ -1,5 +1,6 @@
-import { json, createRouter, orNotFound } from '../../../routes/http.js';
-import { requirePasswordConfirmation } from '../../../middlewares/security.js';
+import { json, createRouter, orNotFound, parseBinaryBody } from '../../../routes/http.js';
+import { runWithEmpresa } from '../../../core/empresaContext.js';
+import { requirePasswordConfirmation, checkRateLimit } from '../../../middlewares/security.js';
 import {
   getWooConfig,
   saveWooConfig,
@@ -42,6 +43,9 @@ import {
   getWooProductoDetalle,
   vincularProductoWoo,
   desvincularProductoWoo,
+  procesarPedidoWoo,
+  tiendasWooConSecretoWebhook,
+  validarFirmaWebhookWoo,
 } from '../services/wooService.js';
 
 const router = createRouter()
@@ -120,5 +124,54 @@ export async function handleWooRoutes(req, res, pathname, user) {
   if (!pathname.startsWith('/api/woo')) return false;
   if (await dispatch(req, res, pathname, user)) return true;
   json(res, 404, { error: 'Endpoint WooCommerce no encontrado' });
+  return true;
+}
+
+/**
+ * Webhook público de WooCommerce: sin sesión, montado antes del gate (ver
+ * api.js). Valida la firma HMAC-SHA256 (base64) del cuerpo crudo contra el
+ * secreto del webhook de alguna tienda activa y procesa el pedido avisado.
+ * El polling sigue como respaldo (Woo no garantiza la entrega).
+ */
+export async function handlePublicWooNotificacionesRoutes(req, res, pathname) {
+  if (!/^\/api\/woocommerce\/notificaciones$/.test(String(pathname || '')) || req.method !== 'POST') return false;
+  const rl = checkRateLimit(req, 'woo-webhook', { max: 120, windowMs: 60000 });
+  if (!rl.allowed) {
+    res.setHeader('Retry-After', String(rl.retryAfterSec));
+    json(res, 429, { error: `Demasiadas solicitudes. Probá en ${rl.retryAfterSec}s.` });
+    return true;
+  }
+  const raw = await parseBinaryBody(req).catch(() => Buffer.alloc(0));
+  const topic = String(req.headers['x-wc-webhook-topic'] || '');
+  const firma = String(req.headers['x-wp-webhook-signature'] || '');
+  const tiendas = tiendasWooConSecretoWebhook();
+  if (!tiendas.length) {
+    json(res, 401, { error: 'Webhook no configurado' });
+    return true;
+  }
+  const tienda = tiendas.find((t) => validarFirmaWebhookWoo(t.secreto, raw, firma));
+  if (!tienda) {
+    json(res, 401, { error: 'Firma inválida' });
+    return true;
+  }
+  if (!topic.startsWith('order.') || topic === 'order.deleted') {
+    json(res, 200, { ok: true, ignored: true });
+    return true;
+  }
+  let pedido = null;
+  try { pedido = JSON.parse(raw.toString('utf8') || 'null'); } catch { pedido = null; }
+  if (!pedido?.id) {
+    json(res, 400, { error: 'El aviso no trae un pedido válido.' });
+    return true;
+  }
+  try {
+    const resultado = await runWithEmpresa(Number(tienda.empresa_id || 1), async () => {
+      const cfg = getWooConfig({ unmask: true, tienda_id: tienda.id });
+      return procesarPedidoWoo(pedido, cfg, null, {});
+    });
+    json(res, 200, { ok: true, ...(resultado && typeof resultado === 'object' ? resultado : {}) });
+  } catch (err) {
+    json(res, err.status || 502, { error: err.message });
+  }
   return true;
 }

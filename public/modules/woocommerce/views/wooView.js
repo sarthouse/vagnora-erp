@@ -903,6 +903,10 @@ export async function renderWooView() {
         <label>Clave secreta
           <input type="password" name="consumer_secret" value="${esc(config.consumer_secret || '')}" placeholder="cs_..." autocomplete="off" />
         </label>
+        <label>Secreto del webhook
+          <input type="password" name="webhook_secreto" value="${esc(config.webhook_secreto || '')}" placeholder="El mismo secreto que cargás en WooCommerce al crear el webhook" autocomplete="off" />
+          <span class="muted text-sm">Valida los avisos de pedidos en tiempo real (URL: /api/woocommerce/notificaciones).</span>
+        </label>
         <div class="full"><h3 class="config-section-title">Importación automática</h3></div>
         <label>Frecuencia de consulta en minutos
           <input type="number" min="1" name="polling_intervalo_min" value="${esc(String(config.polling_intervalo_min || 3))}" />
@@ -1788,6 +1792,7 @@ export async function renderWooView() {
             store_url: fd.get('store_url'),
             consumer_key: fd.get('consumer_key'),
             consumer_secret: fd.get('consumer_secret'),
+            webhook_secreto: fd.get('webhook_secreto') || '',
             meta_key_dni: fd.get('meta_key_dni'),
             polling_intervalo_min: Number(fd.get('polling_intervalo_min') || 3),
             fecha_corte_historico: fd.get('fecha_corte_historico') || '',

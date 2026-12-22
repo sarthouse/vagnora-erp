@@ -8,6 +8,7 @@ export const WOO_MODELS = {
       store_url: { type: 'TEXT', default: '' },
       consumer_key: { type: 'TEXT', default: '' },
       consumer_secret: { type: 'TEXT', default: '' },
+      webhook_secreto_enc: { type: 'TEXT', default: '' },
       activo: { type: 'INTEGER', notNull: true, default: 0, boolean: true },
       polling_activo: { type: 'INTEGER', notNull: true, default: 0, boolean: true },
       polling_intervalo_min: { type: 'INTEGER', notNull: true, default: 3, min: 1 },
