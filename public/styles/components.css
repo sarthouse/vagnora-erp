@@ -794,6 +794,14 @@ input[type="number"] {
   border-left-color: var(--info);
 }
 
+/* Matriz de stock por talles: semáforo por celda (ok / bajo / agotado) */
+.stock-cell { text-align: center; border-radius: var(--radius-6px); padding: 4px 2px; min-width: 44px; }
+.stock-cell-ok { background: var(--success-bg); color: var(--success-text); }
+.stock-cell-low { background: var(--warn-bg); color: var(--warn-text); }
+.stock-cell-out { background: var(--danger-bg); color: var(--danger-text); }
+.stock-cell-tr { display: block; font-size: 10px; opacity: 0.8; }
+.stock-matrix-total { font-weight: var(--fw-semibold); text-align: right; }
+
 /* Attribute & Value Pills */
 
 .attr-badges {

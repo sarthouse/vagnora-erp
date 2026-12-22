@@ -16,6 +16,7 @@ const cargarMeli = lazyLoader(() => import('../../mercadolibre/services/meliServ
 const cargarWoo = lazyLoader(() => import('../../woocommerce/services/wooService.js'));
 const cargarSuscripciones = lazyLoader(() => import('../../ventas/services/suscripcionService.js'));
 const cargarBackupsDrive = lazyLoader(() => import('./driveBackupService.js'));
+const cargarStockProyeccion = lazyLoader(() => import('../../inventario/services/stockProyeccionHelper.js'));
 import { MODELS } from '../../../db/models.js';
 
 const log = createLogger('despacho');
@@ -111,6 +112,13 @@ export class DispatchWorkerService {
         const r = await fn();
         return { count: r.procesadas || 0, errors: r.fallidas || 0 };
       }));
+      this.registrarCola('stock_snapshot', async () => {
+        // Foto diaria de disponibilidad para la velocidad des-censurada:
+        // idempotente por día (sin foto hoy captura; con foto sale al toque).
+        const mod = await cargarStockProyeccion();
+        const n = mod.capturarFotoDisponibilidadHoy();
+        return { procesados: Number(n) || 0, fallidos: 0 };
+      });
       this.registrarCola('backups', () => this._procesarPollingPorEmpresas('backups', async () => {
         const mod = await cargarBackupsDrive();
         const r = await mod.defaultDriveBackupService.procesarBackupsProgramados();

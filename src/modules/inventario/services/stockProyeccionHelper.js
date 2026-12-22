@@ -846,6 +846,55 @@ export function getCuadroStock() {
   const filas = getInventarioResumen()
     .filter((p) => Number(p.stock_fisico || 0) !== 0 || Number(p.stock_disponible || 0) !== 0 || Number(p.stock_reservado || 0) !== 0);
   const round2 = (n) => Number(Number(n || 0).toFixed(2));
+  const topePorProducto = new Map();
+  try {
+    for (const r of new BaseRepository({ table: 'productos' }).query().select('id, tope_preventa').all()) {
+      topePorProducto.set(Number(r.id), Math.max(0, Math.round(Number(r.tope_preventa || 0))));
+    }
+  } catch { /* sin columna de tope todavia: todo en cero */ }
+  const enCaminoPorProducto = new Map();
+  try {
+    const ocVivas = new Set(new BaseRepository({ model: MODELS.ordenes_compra }).query().select('id, estado').all()
+      .filter((o) => ['Enviada', 'Recibida Parcial', 'Facturada'].includes(String(o.estado || '')))
+      .map((o) => Number(o.id)));
+    if (ocVivas.size) {
+      for (const l of new BaseRepository({ model: MODELS.orden_compra_lineas }).query().whereIn('orden_compra_id', [...ocVivas]).all()) {
+        const pend = Math.max(0, Number(l.cantidad || 0) - Number(l.cantidad_recibida || 0));
+        if (pend > 0) enCaminoPorProducto.set(Number(l.producto_id), (enCaminoPorProducto.get(Number(l.producto_id)) || 0) + pend);
+      }
+    }
+    for (const o of ordenRepo.query().select('id, estado').whereIn('estado', [ESTADOS_ORDEN.PLANIFICADA, ESTADOS_ORDEN.EN_PROCESO]).all()) {
+      const pedidas = new Map(ordenLineaRepo.query().select('producto_id, cantidad').where('orden_id', o.id).all().map((l) => [Number(l.producto_id), Number(l.cantidad || 0)]));
+      const moveRepoLocal = new BaseRepository({ table: 'operaciones_stock' });
+      const lineaOpRepo = new BaseRepository({ table: 'operacion_stock_lineas' });
+      const opIds = moveRepoLocal.query().select('id').where('referencia_tipo', 'orden').where('referencia_id', o.id).where('tipo', 'recepcion').where('estado', 'Confirmado').all().map((x) => Number(x.id));
+      const ingresada = new Map();
+      if (opIds.length) {
+        for (const l of lineaOpRepo.query().whereIn('operacion_id', opIds).all()) {
+          ingresada.set(Number(l.producto_id), (ingresada.get(Number(l.producto_id)) || 0) + Number(l.cantidad || 0));
+        }
+      }
+      for (const [pid, cant] of pedidas) {
+        const pend = Math.max(0, cant - (ingresada.get(pid) || 0));
+        if (pend > 0) enCaminoPorProducto.set(pid, (enCaminoPorProducto.get(pid) || 0) + pend);
+      }
+    }
+  } catch { /* en camino es informativo */ }
+
+  // Combinación por variante desde la tabla de variantes (fuente indexable);
+  // el JSON del producto queda como respaldo si la fila no está sincronizada.
+  const comboPorProducto = new Map();
+  try {
+    for (const r of new BaseRepository({ table: 'producto_variantes' }).query('pv')
+      .select('pv.producto_id, v.atributo, v.valor')
+      .innerJoin('variantes', 'v', 'v.id', 'pv.variante_id')
+      .all()) {
+      const pid = Number(r.producto_id);
+      if (!comboPorProducto.has(pid)) comboPorProducto.set(pid, {});
+      comboPorProducto.get(pid)[String(r.atributo)] = String(r.valor);
+    }
+  } catch { /* sin join de variantes: se usa el JSON de cada producto */ }
+
   const porCategoria = new Map();
   for (const p of filas) {
     const categoria = String(p.categoria || '').trim() || 'Sin categoría';
@@ -861,6 +910,10 @@ export function getCuadroStock() {
       });
     }
     const item = items.get(itemKey);
+    let combinacion = comboPorProducto.get(Number(p.id)) || {};
+    if (!Object.keys(combinacion).length) {
+      try { combinacion = typeof p.combinacion_json === 'string' ? JSON.parse(p.combinacion_json || '{}') : (p.combinacion_json || {}); } catch { combinacion = {}; }
+    }
     item.variantes.push({
       producto_id: Number(p.id),
       nombre: String(p.nombre || ''),
@@ -868,6 +921,10 @@ export function getCuadroStock() {
       disponible: round2(p.stock_disponible),
       fisico: round2(p.stock_fisico),
       reservado: round2(p.stock_reservado),
+      stock_minimo: round2(p.stock_minimo),
+      tope_preventa: topePorProducto.get(Number(p.id)) || 0,
+      en_camino: round2(enCaminoPorProducto.get(Number(p.id)) || 0),
+      combinacion,
     });
     item.total = round2(item.total + Number(p.stock_disponible || 0));
   }
@@ -888,8 +945,70 @@ export function getCuadroStock() {
       if (b.categoria === 'Sin categoría') return -1;
       return a.categoria.localeCompare(b.categoria, 'es');
     });
+  // Matrices por escala de talles: filas = modelo (+ resto de atributos),
+  // columnas = valores del eje de talle, celdas = disponible (+ en camino / tope).
+  const ORDEN_TALLE = ['XXS', 'XS', 'S', 'M', 'L', 'XL', 'XXL', 'XXXL', 'UNICO', 'ÚNICO'];
+  const ordenarTalles = (valores) => {
+    const lista = [...valores];
+    const todosNumericos = lista.every((v) => /^\d+(?:[.,]\d+)?$/.test(String(v).trim()));
+    if (todosNumericos) return lista.sort((a, b) => Number(String(a).replace(',', '.')) - Number(String(b).replace(',', '.')));
+    const peso = (v) => {
+      const i = ORDEN_TALLE.indexOf(String(v).trim().toUpperCase());
+      return i >= 0 ? i : 50;
+    };
+    return lista.sort((a, b) => peso(a) - peso(b) || String(a).localeCompare(String(b), 'es', { numeric: true }));
+  };
+  const matricesPorClave = new Map();
+  for (const cat of categorias) {
+    for (const item of cat.items) {
+      const clavesAttr = [...new Set(item.variantes.flatMap((v) => Object.keys(v.combinacion || {})))];
+      const attrTalle = clavesAttr.find((k) => /talle|size|medida/i.test(k)) || (clavesAttr.length === 1 ? clavesAttr[0] : null);
+      const tallesItem = ordenarTalles(new Set(item.variantes.map((v) => attrTalle ? String(v.combinacion[attrTalle] ?? 'Único') : 'Único')));
+      const firmaEscala = tallesItem.join('·');
+      const claveMatriz = `${cat.categoria}|${attrTalle || 'sin-eje'}|${firmaEscala}`;
+      if (!matricesPorClave.has(claveMatriz)) {
+        matricesPorClave.set(claveMatriz, {
+          categoria: cat.categoria,
+          eje: attrTalle || 'Único',
+          talles: tallesItem,
+          filas: new Map(),
+          total_fisico: 0,
+        });
+      }
+      const matriz = matricesPorClave.get(claveMatriz);
+      for (const t of tallesItem) if (!matriz.talles.includes(t)) matriz.talles.push(t);
+      matriz.talles = ordenarTalles(new Set(matriz.talles));
+      for (const v of item.variantes) {
+        const resto = Object.entries(v.combinacion || {})
+          .filter(([k]) => k !== attrTalle)
+          .sort(([a], [b]) => a.localeCompare(b, 'es'))
+          .map(([, val]) => String(val))
+          .filter(Boolean)
+          .join(' · ');
+        const etiquetaFila = resto ? `${item.item} (${resto})` : item.item;
+        const claveFila = `${item.plantilla_id}|${resto}`;
+        if (!matriz.filas.has(claveFila)) matriz.filas.set(claveFila, { etiqueta: etiquetaFila, celdas: {}, total: 0 });
+        const fila = matriz.filas.get(claveFila);
+        const talle = attrTalle ? String(v.combinacion[attrTalle] ?? 'Único') : 'Único';
+        fila.celdas[talle] = {
+          producto_id: v.producto_id,
+          disponible: v.disponible,
+          en_camino: v.en_camino,
+          tope_preventa: v.tope_preventa,
+          stock_minimo: v.stock_minimo,
+        };
+        fila.total = round2(fila.total + v.disponible);
+        matriz.total_fisico = round2(matriz.total_fisico + v.disponible);
+      }
+    }
+  }
+  const matrices = [...matricesPorClave.values()]
+    .map((m) => ({ ...m, filas: [...m.filas.values()].sort((a, b) => a.etiqueta.localeCompare(b.etiqueta, 'es')) }))
+    .sort((a, b) => a.categoria.localeCompare(b.categoria, 'es') || a.eje.localeCompare(b.eje, 'es'));
+
   return {
     categorias,
+    matrices,
     total_general: round2(categorias.reduce((acc, c) => acc + c.total, 0)),
     items_total: categorias.reduce((acc, c) => acc + c.items.length, 0),
     variantes_total: categorias.reduce((acc, c) => acc + c.variantes_total, 0),

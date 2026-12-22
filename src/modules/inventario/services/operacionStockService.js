@@ -42,6 +42,55 @@ const VALID_TIPOS = new Set([
   TIPOS_OPERACION_STOCK.AJUSTE,
 ]);
 
+const preventaAsignacionRepo = new BaseRepository({ model: MODELS.woo_preventa_asignaciones });
+
+/**
+ * Libera preventa asignada cuando la mercadería recepcionada cumple lo
+ * vendido por encima del stock físico: la porción preventa de las ventas
+ * WooCommerce más antiguas pasa a física (FIFO por fecha de venta), así el
+ * tope publicable no descuenta dos veces lo ya recibido. Al anular la
+ * recepción se revierte el movimiento.
+ */
+function liberarPreventaPorRecepcion(op, lineas, user = null, reversar = false) {
+  if (!op || op.tipo !== TIPOS_OPERACION_STOCK.RECEPCION) return;
+  const porProducto = new Map();
+  for (const l of lineas || []) {
+    const pid = Number(l.producto_id || 0);
+    if (pid) porProducto.set(pid, (porProducto.get(pid) || 0) + Math.max(0, Number(l.cantidad || 0)));
+  }
+  for (const [pid, cantidadRecibida] of porProducto.entries()) {
+    let restante = cantidadRecibida;
+    const asignaciones = preventaAsignacionRepo.query('pa')
+      .select('pa.*, v.estado as venta_estado, v.fecha as venta_fecha')
+      .innerJoin('ventas', 'v', 'v.id', 'pa.venta_id')
+      .where('pa.producto_id', pid)
+      .where('v.estado', '!=', 'Anulada')
+      .orderBy('v.fecha', reversar ? 'DESC' : 'ASC')
+      .orderBy('pa.id', reversar ? 'DESC' : 'ASC')
+      .all();
+    for (const asig of asignaciones) {
+      if (restante <= 0.0001) break;
+      if (!reversar) {
+        const mover = Math.min(restante, Math.max(0, Number(asig.qty_preventa || 0)));
+        if (!(mover > 0)) continue;
+        preventaAsignacionRepo.update(asig.id, {
+          qty_preventa: Number((Number(asig.qty_preventa || 0) - mover).toFixed(4)),
+          qty_fisica: Number((Number(asig.qty_fisica || 0) + mover).toFixed(4)),
+        }, user);
+        restante -= mover;
+      } else {
+        const mover = Math.min(restante, Math.max(0, Number(asig.qty_fisica || 0)));
+        if (!(mover > 0)) continue;
+        preventaAsignacionRepo.update(asig.id, {
+          qty_fisica: Number((Number(asig.qty_fisica || 0) - mover).toFixed(4)),
+          qty_preventa: Number((Number(asig.qty_preventa || 0) + mover).toFixed(4)),
+        }, user);
+        restante -= mover;
+      }
+    }
+  }
+}
+
 const compraRepoOc = new BaseRepository({ model: MODELS.compras });
 const ordenCompraRepoOc = new BaseRepository({ model: MODELS.ordenes_compra });
 const ordenCompraLineaRepoOc = new BaseRepository({ model: MODELS.orden_compra_lineas });
@@ -719,6 +768,7 @@ export class OperacionStockService {
         referencia_tipo: (b.referencia_tipo || '').trim(),
         referencia_id: b.referencia_id ? Number(b.referencia_id) : null,
       }, lineas, user, 1);
+      liberarPreventaPorRecepcion({ tipo }, lineas, user, false);
       if (tipo === TIPOS_OPERACION_STOCK.ENTREGA && (b.referencia_tipo || '').trim() === REFERENCIAS_TIPO.VENTA && b.referencia_id) {
         domainBus.emit('entrega_venta.confirmada', {
           operacion: {
@@ -993,6 +1043,7 @@ export class OperacionStockService {
     operacionStockRepo.update(id, { estado: ESTADOS_OP_STOCK.CONFIRMADO }, user);
     applyOperacionMovements(ex.operacion, confirmedLines, false, user);
     sincronizarRecepcionOc(ex.operacion, confirmedLines, user, 1);
+    liberarPreventaPorRecepcion(ex.operacion, confirmedLines, user, false);
 
     if (ex.operacion.tipo === TIPOS_OPERACION_STOCK.ENTREGA && ex.operacion.referencia_tipo === REFERENCIAS_TIPO.VENTA && ex.operacion.referencia_id) {
       domainBus.emit('entrega_venta.confirmada', {
@@ -1054,6 +1105,7 @@ export class OperacionStockService {
       });
       applyOperacionMovements(ex.operacion, ex.lineas, true, user);
       sincronizarRecepcionOc(ex.operacion, ex.lineas, user, -1);
+      liberarPreventaPorRecepcion(ex.operacion, ex.lineas, user, true);
       if (ex.operacion.cmv_asiento_id || (ex.operacion.tipo === TIPOS_OPERACION_STOCK.ENTREGA && ex.operacion.referencia_tipo === REFERENCIAS_TIPO.VENTA)) {
         this.domainBus.emit('entrega_venta.anulada', { operacion: ex.operacion, user });
       }
