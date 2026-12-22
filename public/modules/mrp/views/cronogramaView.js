@@ -6,13 +6,15 @@ export async function renderCronogramaView() {
   const root = document.getElementById('app-view');
   const hoy = new Date().toISOString().slice(0, 10);
   const hasta = new Date(Date.now() + 30 * 86400000).toISOString().slice(0, 10);
-  const [data, centros, capacidad, rendimiento, talleresCap, scorecard] = await Promise.all([
+  const [data, centros, capacidad, rendimiento, talleresCap, scorecard, flujoAnalitico, prodMensual] = await Promise.all([
     api('/api/cronograma-compras'),
     api('/api/centros-trabajo').catch(() => []),
     api(`/api/produccion/capacidad?desde=${hoy}&hasta=${hasta}`).catch(() => ({ dias: [] })),
     api('/api/produccion/rendimiento').catch(() => ({ items: [] })),
     api('/api/contactos?es_taller=1').catch(() => []),
     api('/api/produccion/scorecard-talleres?dias=180').catch(() => ({ talleres: [], pareto_garantias: [] })),
+    api('/api/produccion/flujo-analitico?dias=180').catch(() => ({ wip: [], bloqueadas: [], lead_por_proveedor: [] })),
+    api('/api/produccion/mensual-talleres?meses=6').catch(() => []),
   ]);
 
   const urgBadge = (u) => {
@@ -76,6 +78,33 @@ export async function renderCronogramaView() {
       <div class="card-body">
         <p class="muted text-sm" id="mrp-scorecard-pareto"></p>
       </div>
+    </div>
+
+    <div class="card">
+      <div class="card-header">
+        <div>
+          <h2>Flujo de producción y capacidad por proveedor</h2>
+          <span class="muted text-sm">Trabajo en curso por etapa, etapas bloqueadas y lead time mediano/P80 por fábrica.</span>
+        </div>
+      </div>
+      <div class="card-body">
+        <h3 class="mb-sm">Etapas bloqueadas</h3>
+        <div id="mrp-flujo-bloqueadas"></div>
+        <h3 class="mb-sm mt-md">Trabajo en curso por etapa</h3>
+        <div id="mrp-flujo-wip"></div>
+        <h3 class="mb-sm mt-md">Lead time por proveedor</h3>
+        <div id="mrp-flujo-lead"></div>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-header">
+        <div>
+          <h2>Producción mensual por fábrica</h2>
+          <span class="muted text-sm">Últimos 6 meses: unidades aceptadas, rechazos, merma y mano de obra imputada.</span>
+        </div>
+      </div>
+      <div id="mrp-prod-mensual"></div>
     </div>
 
     <div class="card">
@@ -239,6 +268,57 @@ export async function renderCronogramaView() {
       { label: 'Primera pasada', align: 'right', render: r => pctCell(r.fpy_pct) },
       { label: 'Promedio (días)', align: 'right', render: r => r.promedio_dias === null || r.promedio_dias === undefined ? '<span class="muted">Sin datos</span>' : fmtNum(r.promedio_dias) },
       { label: 'Desvíos frecuentes', render: r => (r.pareto_desvios || []).length ? (r.pareto_desvios.map((d) => `${esc(d.motivo)} (${fmtNum(d.cantidad)})`).join(' · ')) : '<span class="muted">Sin desvíos</span>' },
+    ],
+  });
+  renderDataTable(root.querySelector('#mrp-flujo-bloqueadas'), {
+    rows: flujoAnalitico?.bloqueadas || [],
+    emptyText: 'Sin etapas bloqueadas ni vencidas.',
+    selectable: false,
+    columns: [
+      { label: 'Orden', render: r => esc(r.orden_codigo || '—') },
+      { label: 'Etapa', render: r => esc(r.etapa || '—') },
+      { label: 'Fábrica', render: r => esc(r.taller_nombre || '—') },
+      { label: 'Motivo', render: r => esc(r.motivo || '—') },
+      { label: 'Antigüedad (días)', align: 'right', render: r => r.antiguedad_dias === null || r.antiguedad_dias === undefined ? '<span class="muted">-</span>' : fmtNum(r.antiguedad_dias) },
+    ],
+  });
+  renderDataTable(root.querySelector('#mrp-flujo-wip'), {
+    rows: flujoAnalitico?.wip || [],
+    emptyText: 'Sin trabajo en curso.',
+    selectable: false,
+    columns: [
+      { label: 'Etapa', render: r => esc(r.etapa || '—') },
+      { label: 'Etapas activas', align: 'right', render: r => fmtNum(r.cantidad) },
+      { label: 'Objetivo total', align: 'right', render: r => fmtNum(r.objetivo_total || 0) },
+      { label: 'Antigüedad promedio (días)', align: 'right', render: r => r.antiguedad_promedio_dias === null || r.antiguedad_promedio_dias === undefined ? '<span class="muted">-</span>' : fmtNum(r.antiguedad_promedio_dias) },
+      { label: 'Máxima (días)', align: 'right', render: r => r.antiguedad_max_dias === null || r.antiguedad_max_dias === undefined ? '<span class="muted">-</span>' : fmtNum(r.antiguedad_max_dias) },
+    ],
+  });
+  renderDataTable(root.querySelector('#mrp-flujo-lead'), {
+    rows: flujoAnalitico?.lead_por_proveedor || [],
+    emptyText: 'Sin proveedores con 3 o más etapas cerradas en 180 días.',
+    selectable: false,
+    columns: [
+      { label: 'Proveedor', render: r => esc(r.nombre || '—') },
+      { label: 'Mediana (días)', align: 'right', render: r => r.mediana_dias === null || r.mediana_dias === undefined ? '<span class="muted">-</span>' : fmtNum(r.mediana_dias) },
+      { label: 'P80 (días)', align: 'right', render: r => r.p80_dias === null || r.p80_dias === undefined ? '<span class="muted">-</span>' : fmtNum(r.p80_dias) },
+      { label: 'Promedio (días)', align: 'right', render: r => r.promedio_dias === null || r.promedio_dias === undefined ? '<span class="muted">-</span>' : fmtNum(r.promedio_dias) },
+      { label: 'Delta mediana vs. global', align: 'right', render: r => r.delta_mediana_vs_global === null || r.delta_mediana_vs_global === undefined ? '<span class="muted">-</span>' : `${r.delta_mediana_vs_global > 0 ? '+' : ''}${fmtNum(r.delta_mediana_vs_global)} d` },
+      { label: 'Muestras', align: 'right', render: r => fmtNum(r.muestras) },
+    ],
+  });
+  renderDataTable(root.querySelector('#mrp-prod-mensual'), {
+    rows: Array.isArray(prodMensual) ? prodMensual : [],
+    emptyText: 'Sin producción cerrada en los últimos 6 meses.',
+    selectable: false,
+    columns: [
+      { label: 'Mes', render: r => esc(r.mes || '—') },
+      { label: 'Fábrica', render: r => esc(r.nombre || '—') },
+      { label: 'Etapas', align: 'right', render: r => fmtNum(r.etapas) },
+      { label: 'Aceptada', align: 'right', render: r => fmtNum(r.aceptada || 0) },
+      { label: 'Rechazada', align: 'right', render: r => fmtNum(r.rechazada || 0) },
+      { label: 'Merma', align: 'right', render: r => fmtNum(r.merma || 0) },
+      { label: 'Mano de obra', align: 'right', render: r => fmtNum(r.mano_obra || 0) },
     ],
   });
   const paretoHost = root.querySelector('#mrp-scorecard-pareto');

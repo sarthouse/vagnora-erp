@@ -529,6 +529,132 @@ export class ProduccionService {
     };
   }
 
+  /**
+   * Flujo de producción analítico: WIP por etapa con antigüedad, etapas
+   * bloqueadas (dependencia sin completar o vencidas contra fecha_fin_est)
+   * y lead time por proveedor en mediana/P80 contra el promedio global.
+   */
+  getFlujoProduccionAnalitico({ dias = 180 } = {}) {
+    const hoy = new Date();
+    const hoyIso = hoy.toISOString().slice(0, 10);
+    const diasDesde = (iso) => {
+      if (!iso) return null;
+      const d = diffDaysISO(String(iso).slice(0, 10), hoyIso);
+      return d === null ? null : Math.max(0, d);
+    };
+    const activas = ordenEtapaRepo.query('oe')
+      .select('oe.*, op.codigo as orden_codigo, pred.nombre as pred_nombre, pred.estado as pred_estado, COALESCE(c.nombre, \'\') as taller_nombre')
+      .innerJoin('ordenes_produccion', 'op', 'op.id', 'oe.orden_id')
+      .leftJoin('orden_etapas', 'pred', 'pred.id', 'oe.depende_de_orden_etapa_id')
+      .leftJoin('contactos', 'c', 'c.id', 'oe.taller_id')
+      .whereIn('oe.estado', [ESTADOS_ETAPA.PENDIENTE, ESTADOS_ETAPA.EN_PROCESO, ESTADOS_ETAPA.TERMINADA])
+      .all();
+    const wipPorEtapa = new Map();
+    const bloqueadas = [];
+    for (const e of activas) {
+      const nombre = String(e.nombre || 'Sin nombre');
+      if (!wipPorEtapa.has(nombre)) wipPorEtapa.set(nombre, { etapa: nombre, cantidad: 0, objetivo_total: 0, antiguedades: [] });
+      const acc = wipPorEtapa.get(nombre);
+      acc.cantidad += 1;
+      acc.objetivo_total += Number(e.cantidad_objetivo || 0);
+      const antiguedad = diasDesde(e.fecha_inicio_real || e.fecha_inicio_est || e.fecha_fin_est);
+      if (antiguedad !== null) acc.antiguedades.push(antiguedad);
+      const depBloquea = e.depende_de_orden_etapa_id && e.pred_estado && e.pred_estado !== ESTADOS_ETAPA.COMPLETADA;
+      const vencida = e.estado === ESTADOS_ETAPA.EN_PROCESO && String(e.fecha_fin_est || '').slice(0, 10) && String(e.fecha_fin_est).slice(0, 10) < hoyIso;
+      if (depBloquea || vencida) {
+        bloqueadas.push({
+          etapa_id: e.id, orden_codigo: e.orden_codigo || '', etapa: nombre,
+          taller_nombre: e.taller_nombre || '', estado: e.estado,
+          motivo: depBloquea ? `Espera a ${e.pred_nombre || 'la etapa previa'}` : 'Vencida contra su fecha estimada',
+          antiguedad_dias: antiguedad,
+        });
+      }
+    }
+    const wip = [...wipPorEtapa.values()].map((a) => ({
+      etapa: a.etapa,
+      cantidad: a.cantidad,
+      objetivo_total: Number(a.objetivo_total.toFixed(2)),
+      antiguedad_promedio_dias: a.antiguedades.length ? Number((a.antiguedades.reduce((s, x) => s + x, 0) / a.antiguedades.length).toFixed(1)) : null,
+      antiguedad_max_dias: a.antiguedades.length ? Math.max(...a.antiguedades) : null,
+    })).sort((a, b) => b.cantidad - a.cantidad);
+    // Lead times por proveedor: mediana y P80 sobre el promedio global.
+    const ventanaDias = Math.max(1, Number(dias) || 180);
+    const desdeIso = new Date(Date.now() - ventanaDias * 86400000).toISOString().slice(0, 10);
+    const cerradas = ordenEtapaRepo.query().where('fecha_fin_real', '>=', desdeIso).all()
+      .filter((e) => e.taller_id && e.fecha_inicio_real && e.fecha_fin_real && e.estado === ESTADOS_ETAPA.COMPLETADA);
+    const duraciones = (filas) => filas.map((e) => (new Date(e.fecha_fin_real).getTime() - new Date(e.fecha_inicio_real).getTime()) / 86400000).filter((d) => d >= 0).sort((x, y) => x - y);
+    const estadistica = (arr) => {
+      if (!arr.length) return { mediana_dias: null, p80_dias: null, promedio_dias: null, muestras: 0 };
+      const mediana = arr.length % 2 ? arr[Math.floor(arr.length / 2)] : (arr[arr.length / 2 - 1] + arr[arr.length / 2]) / 2;
+      const p80 = arr[Math.min(arr.length - 1, Math.floor(arr.length * 0.8))];
+      return {
+        mediana_dias: Number(Number(mediana).toFixed(1)),
+        p80_dias: Number(Number(p80).toFixed(1)),
+        promedio_dias: Number((arr.reduce((s, x) => s + x, 0) / arr.length).toFixed(1)),
+        muestras: arr.length,
+      };
+    };
+    const global = estadistica(duraciones(cerradas));
+    const contactos = new Map(new BaseRepository({ model: MODELS.contactos }).query().select('id', 'nombre').all().map((c) => [Number(c.id), c.nombre || '']));
+    const porProveedor = new Map();
+    for (const e of cerradas) {
+      if (!porProveedor.has(Number(e.taller_id))) porProveedor.set(Number(e.taller_id), []);
+      porProveedor.get(Number(e.taller_id)).push(e);
+    }
+    const proveedores = [...porProveedor.entries()].map(([tallerId, filas]) => {
+      const stats = estadistica(duraciones(filas));
+      return {
+        taller_id: tallerId,
+        nombre: contactos.get(tallerId) || 'Taller',
+        ...stats,
+        delta_mediana_vs_global: stats.mediana_dias !== null && global.mediana_dias !== null
+          ? Number((stats.mediana_dias - global.mediana_dias).toFixed(1)) : null,
+      };
+    }).filter((x) => x.muestras >= 3).sort((a, b) => String(a.nombre).localeCompare(String(b.nombre), 'es'));
+    return { wip, bloqueadas, lead_por_proveedor: proveedores, lead_global: global };
+  }
+
+  /** Producción mensual cerrada por fábrica: aceptada, desvíos y mano de obra imputada. */
+  getProduccionMensualTalleres({ meses = 6 } = {}) {
+    const cantMeses = Math.max(1, Math.min(24, Number(meses) || 6));
+    const hoy = new Date();
+    const desde = new Date(Date.UTC(hoy.getUTCFullYear(), hoy.getUTCMonth() - (cantMeses - 1), 1));
+    const desdeIso = desde.toISOString().slice(0, 10);
+    const etapas = ordenEtapaRepo.query().where('fecha_fin_real', '>=', desdeIso).all()
+      .filter((e) => e.taller_id && e.estado === ESTADOS_ETAPA.COMPLETADA);
+    const contactos = new Map(new BaseRepository({ model: MODELS.contactos }).query().select('id', 'nombre').all().map((c) => [Number(c.id), c.nombre || '']));
+    const compraCache = new Map();
+    const montoCompra = (id) => {
+      if (!id) return 0;
+      if (!compraCache.has(Number(id))) {
+        const c = compraRepo.query().select('total').where('id', Number(id)).get();
+        compraCache.set(Number(id), Number(c?.total || 0));
+      }
+      return compraCache.get(Number(id));
+    };
+    const porMes = new Map();
+    for (const e of etapas) {
+      const mes = String(e.fecha_fin_real).slice(0, 7);
+      const clave = `${Number(e.taller_id)}|${mes}`;
+      if (!porMes.has(clave)) {
+        porMes.set(clave, {
+          taller_id: Number(e.taller_id), nombre: contactos.get(Number(e.taller_id)) || 'Taller', mes,
+          etapas: 0, aceptada: 0, rechazada: 0, merma: 0, mano_obra: 0,
+        });
+      }
+      const acc = porMes.get(clave);
+      acc.etapas += 1;
+      acc.aceptada += Number(e.cantidad_aceptada || e.cantidad_producida || 0);
+      acc.rechazada += Number(e.cantidad_rechazada || 0);
+      acc.merma += Number(e.cantidad_merma || 0);
+      acc.mano_obra += montoCompra(e.compra_id);
+    }
+    const round2 = (n) => Number(Number(n || 0).toFixed(2));
+    return [...porMes.values()]
+      .map((a) => ({ ...a, aceptada: round2(a.aceptada), rechazada: round2(a.rechazada), merma: round2(a.merma), mano_obra: round2(a.mano_obra) }))
+      .sort((a, b) => a.mes.localeCompare(b.mes) || a.nombre.localeCompare(b.nombre, 'es'));
+  }
+
   listOrdenes({ estado = null, desde = null, hasta = null, pagination = null, customFields = null } = {}) {
   const qb = ordenRepo.query('op')
     .select('op.*, pt.nombre as plantilla_nombre, r.nombre as receta_nombre, ped.pedido as pedido_numero')
@@ -1753,6 +1879,8 @@ export const getCapacidadTrabajo = (...args) => defaultProduccionService.getCapa
 export const getRendimientoTrabajo = (...args) => defaultProduccionService.getRendimientoTrabajo(...args);
 export const getLeadTimesRealesTaller = (...args) => defaultProduccionService.getLeadTimesRealesTaller(...args);
 export const getScorecardTalleres = (...args) => defaultProduccionService.getScorecardTalleres(...args);
+export const getFlujoProduccionAnalitico = (...args) => defaultProduccionService.getFlujoProduccionAnalitico(...args);
+export const getProduccionMensualTalleres = (...args) => defaultProduccionService.getProduccionMensualTalleres(...args);
 
 export const congelarSnapshotOrden = (...args) => defaultProduccionService.congelarSnapshotOrden(...args);
 export const listScoringTalleres = (...args) => defaultProduccionService.listScoringTalleres(...args);
