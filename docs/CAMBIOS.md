@@ -3,6 +3,17 @@
 > Resumen público por versión. El detalle ítem por ítem (con commits) vive en [COMPLETADOS.md](COMPLETADOS.md) y en el historial git de cada tag.
 > Las versiones se reconstruyeron desde los tags `v0.1.0` a `v0.7.1` y el changelog de tandas; la sección v0.8.0 reúne todo lo hecho después de v0.7.1.
 
+## v0.8.3 — 2026-12-22
+
+### Costos consolidados
+
+- **Matriz comparativa por talle y modelo**: modo alternativo a la tabla conmutables y persistido, con el margen % (y $) por variante, semáforo por umbrales del canal, promedio por modelo y copia como imagen por matriz. El consolidado expone la combinación de cada variante para ubicarla por talle.
+- **Fuera el gráfico de extremos**: la pantalla queda con filtros, KPIs y tabla; el gráfico de 5 peores/5 mejores márgenes por variante duplicaba talles y no aportaba lectura gerencial.
+
+### Navegación
+
+- **Sin breadcrumb en pantallas independientes**: Flujo de Stock, Flujo de Caja y Cheques ya no muestran el enlace al módulo padre sobre el título, porque son ítems propios de su menú. El breadcrumb queda solo en fichas y formularios dependientes.
+
 ## v0.8.2 — 2026-12-22
 
 ### Conversaciones
