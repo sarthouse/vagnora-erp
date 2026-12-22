@@ -79,7 +79,11 @@ const router = createRouter()
   .get('/api/inventario/proyeccion-ventas', ({ query }) => invSvc.getProyeccionVentas({
     semanas: query.get('semanas') || 12,
     proyectar: query.get('proyectar') || 4,
+    canal: query.get('canal') || 'todos',
+    objetivo_dias: query.get('objetivo_dias') || 45,
+    lote_base: query.get('lote_base') || 1,
   }))
+  .get('/api/inventario/cuadro-stock', () => invSvc.getCuadroStock())
   .get('/api/inventario', () => invSvc.getInventarioResumen())
 
   .get('/api/stock-rutas/tablero-flujo', () => defaultStockRutasService.getTableroFlujo())

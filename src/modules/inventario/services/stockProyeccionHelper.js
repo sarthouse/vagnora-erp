@@ -577,12 +577,51 @@ export function getFlujoStockMatriz({
 }
 
 /** Pronóstico de ventas: promedio semanal por plantilla sobre las últimas N semanas de ventas confirmadas. */
-export function getProyeccionVentas({ semanas = 12, proyectar = 4 } = {}) {
+const snapshotRepo = new BaseRepository({ model: MODELS.stock_disponibilidad_diaria });
+
+/**
+ * Foto de disponibilidad del día por producto (upsert). Se llama al arrancar
+ * el servidor y al consultar el pronóstico: sin scheduler, el primer acceso
+ * del día deja la foto y los días sin acceso simplemente no tienen foto
+ * (la velocidad des-censurada exige mínimos y si no, cae al promedio).
+ */
+export function capturarFotoDisponibilidadHoy() {
+  try {
+    const hoy = new Date().toISOString().slice(0, 10);
+    const ya = snapshotRepo.query().select('producto_id').where('fecha', hoy).limit(1).get();
+    if (ya) return 0;
+    const resumen = getInventarioResumen();
+    snapshotRepo.transaction(() => {
+      for (const prod of resumen) {
+        snapshotRepo.upsert({ producto_id: Number(prod.id), fecha: hoy }, { disponible: Number(prod.stock_disponible || 0) });
+      }
+    });
+    return resumen.length;
+  } catch {
+    return 0;
+  }
+}
+
+function canalDeVenta(v) {
+  const src = String(v?.external_source || '').trim().toLowerCase();
+  if (src === 'woocommerce' || Number(v?.woo_id || 0) > 0) return 'woocommerce';
+  if (src === 'mercadolibre' || Number(v?.meli_order_id || 0) > 0) return 'mercadolibre';
+  if (src === 'pos') return 'pos';
+  return 'interna';
+}
+
+export function getProyeccionVentas({ semanas = 12, proyectar = 4, canal = 'todos', objetivo_dias = 45, lote_base = 1 } = {}) {
   const semanasNum = Math.max(1, Math.min(52, Number(semanas) || 12));
   const proyNum = Math.max(1, Math.min(12, Number(proyectar) || 4));
+  const objetivoDias = Math.max(1, Math.min(365, Number(objetivo_dias) || 45));
+  const loteBase = Math.max(1, Math.min(1000, Math.round(Number(lote_base) || 1)));
+  const canalSel = ['todos', 'woocommerce', 'mercadolibre', 'pos', 'interna'].includes(String(canal || 'todos'))
+    ? String(canal || 'todos') : 'todos';
+  capturarFotoDisponibilidadHoy();
   const hoy = new Date();
   const desdeDate = new Date(Date.UTC(hoy.getUTCFullYear(), hoy.getUTCMonth(), hoy.getUTCDate() - semanasNum * 7));
   const desdeIso = desdeDate.toISOString().slice(0, 10);
+  const hoyIso = hoy.toISOString().slice(0, 10);
   const lunesDe = (isoFecha) => {
     const d = new Date(`${String(isoFecha || '').slice(0, 10)}T00:00:00Z`);
     if (Number.isNaN(d.getTime())) return desdeIso;
@@ -590,53 +629,255 @@ export function getProyeccionVentas({ semanas = 12, proyectar = 4 } = {}) {
     d.setUTCDate(d.getUTCDate() - corr);
     return d.toISOString().slice(0, 10);
   };
-  const lunesUltima = lunesDe(hoy.toISOString().slice(0, 10));
+  const lunesUltima = lunesDe(hoyIso);
 
   const ventaRepo = new BaseRepository({ model: MODELS.ventas });
   const lineaRepo = new BaseRepository({ model: MODELS.venta_lineas });
   const ventas = ventaRepo.query().where('fecha', '>=', desdeIso).all()
-    .filter((v) => ['Confirmada', 'Entregada'].includes(String(v.estado || '')));
-  const fechaPorVenta = new Map(ventas.map((v) => [Number(v.id), String(v.fecha || '').slice(0, 10)]));
-  if (!fechaPorVenta.size) return { semanas: semanasNum, proyectar: proyNum, desde: desdeIso, filas: [], total_promedio_semanal: 0 };
+    .filter((v) => ['Confirmada', 'Entregada'].includes(String(v.estado || '')))
+    .filter((v) => canalSel === 'todos' || canalDeVenta(v) === canalSel);
+  const ventaPorId = new Map(ventas.map((v) => [Number(v.id), v]));
+  if (!ventaPorId.size) {
+    return { semanas: semanasNum, proyectar: proyNum, desde: desdeIso, canal: canalSel, filas: [], total_promedio_semanal: 0 };
+  }
 
   const nombrePlantilla = new Map(new BaseRepository({ model: MODELS.producto_plantillas }).query().select('id', 'nombre').all().map((x) => [Number(x.id), x.nombre || '']));
   const nombreProducto = new Map(new BaseRepository({ model: MODELS.productos }).query().select('id', 'nombre', 'plantilla_id').all().map((x) => [Number(x.id), x]));
+  const resumenPorProducto = new Map(getInventarioResumen().map((x) => [Number(x.id), x]));
+
+  // Fotos de disponibilidad en ventana, por producto: días con foto, vendibles y primer fecha.
+  const fotosPorProducto = new Map();
+  try {
+    for (const f of snapshotRepo.query().select('producto_id, fecha, disponible').where('fecha', '>=', desdeIso).all()) {
+      const pid = Number(f.producto_id);
+      if (!fotosPorProducto.has(pid)) fotosPorProducto.set(pid, { diasFoto: 0, diasVendibles: 0, desde: String(f.fecha).slice(0, 10) });
+      const acc = fotosPorProducto.get(pid);
+      acc.diasFoto += 1;
+      if (Number(f.disponible || 0) > 0.0001) acc.diasVendibles += 1;
+      if (String(f.fecha).slice(0, 10) < acc.desde) acc.desde = String(f.fecha).slice(0, 10);
+    }
+  } catch { /* sin tabla de fotos todavia: todo cae al promedio calendario */ }
+
+  // En camino por producto: OCs no canceladas con pendiente + produccion en curso pendiente.
+  const enCaminoPorProducto = new Map();
+  const sumarEnCamino = (pid, cant) => {
+    if (cant > 0) enCaminoPorProducto.set(Number(pid), (enCaminoPorProducto.get(Number(pid)) || 0) + cant);
+  };
+  try {
+    const ocLineaRepo = new BaseRepository({ model: MODELS.orden_compra_lineas });
+    const ocRepoLocal = new BaseRepository({ model: MODELS.ordenes_compra });
+    const ocVivas = new Set(ocRepoLocal.query().select('id, estado').all()
+      .filter((o) => ['Enviada', 'Recibida Parcial', 'Facturada'].includes(String(o.estado || '')))
+      .map((o) => Number(o.id)));
+    if (ocVivas.size) {
+      for (const l of ocLineaRepo.query().whereIn('orden_compra_id', [...ocVivas]).all()) {
+        sumarEnCamino(l.producto_id, Math.max(0, Number(l.cantidad || 0) - Number(l.cantidad_recibida || 0)));
+      }
+    }
+    const ordenesActivas = ordenRepo.query().select('id, estado').whereIn('estado', [ESTADOS_ORDEN.PLANIFICADA, ESTADOS_ORDEN.EN_PROCESO]).all();
+    for (const o of ordenesActivas) {
+      const pedidas = new Map(ordenLineaRepo.query().select('producto_id, cantidad').where('orden_id', o.id).all().map((l) => [Number(l.producto_id), Number(l.cantidad || 0)]));
+      const moveRepoLocal = new BaseRepository({ table: 'operaciones_stock' });
+      const lineaOpRepo = new BaseRepository({ table: 'operacion_stock_lineas' });
+      const opIds = moveRepoLocal.query().select('id').where('referencia_tipo', 'orden').where('referencia_id', o.id).where('tipo', 'recepcion').where('estado', 'Confirmado').all().map((x) => Number(x.id));
+      const ingresada = new Map();
+      if (opIds.length) {
+        for (const l of lineaOpRepo.query().whereIn('operacion_id', opIds).all()) {
+          ingresada.set(Number(l.producto_id), (ingresada.get(Number(l.producto_id)) || 0) + Number(l.cantidad || 0));
+        }
+      }
+      for (const [pid, cant] of pedidas) sumarEnCamino(pid, Math.max(0, cant - (ingresada.get(pid) || 0)));
+    }
+  } catch { /* en camino es informativo: si falla, el sugerido usa solo disponible */ }
+
+  const velocidadPorProducto = new Map();
+  const datosProducto = (pid) => {
+    if (!velocidadPorProducto.has(pid)) {
+      velocidadPorProducto.set(pid, { qtyTotal: 0, qtyFoto: 0, ultimaSemana: 0 });
+    }
+    return velocidadPorProducto.get(pid);
+  };
 
   const porClave = new Map();
   for (const l of lineaRepo.query().where('tipo_linea', 'producto').all()) {
-    const fechaVenta = fechaPorVenta.get(Number(l.venta_id));
-    if (!fechaVenta) continue;
+    const venta = ventaPorId.get(Number(l.venta_id));
+    if (!venta) continue;
     const cantidad = Number(l.cantidad || 0);
     if (!(cantidad > 0)) continue;
-    const clave = l.plantilla_id ? `plt:${Number(l.plantilla_id)}` : `prod:${Number(l.producto_id || 0)}`;
+    const fechaVenta = String(venta.fecha || '').slice(0, 10);
+    const pid = Number(l.producto_id || 0);
+    const datos = datosProducto(pid);
+    datos.qtyTotal += cantidad;
+    const foto = fotosPorProducto.get(pid);
+    if (foto && fechaVenta >= foto.desde) datos.qtyFoto += cantidad;
+    if (lunesDe(fechaVenta) === lunesUltima) datos.ultimaSemana += cantidad;
+
+    const clave = l.plantilla_id ? `plt:${Number(l.plantilla_id)}` : `prod:${pid}`;
     if (!porClave.has(clave)) {
-      const prod = nombreProducto.get(Number(l.producto_id || 0));
+      const prod = nombreProducto.get(pid);
       porClave.set(clave, {
         clave,
         plantilla_id: l.plantilla_id ? Number(l.plantilla_id) : (prod?.plantilla_id ? Number(prod.plantilla_id) : null),
         nombre: (l.plantilla_id ? nombrePlantilla.get(Number(l.plantilla_id)) : null) || prod?.nombre || l.descripcion || 'Producto',
-        total: 0, ultima_semana: 0,
+        total: 0,
+        ultima_semana: 0,
+        velocidadDiaria: 0,
+        diasVendibles: 0,
+        diasFoto: 0,
+        modo: 'promedio',
+        variantes: new Map(),
       });
     }
     const fila = porClave.get(clave);
     fila.total += cantidad;
     if (lunesDe(fechaVenta) === lunesUltima) fila.ultima_semana += cantidad;
+    if (!fila.variantes.has(pid)) {
+      fila.variantes.set(pid, { producto_id: pid, nombre: nombreProducto.get(pid)?.nombre || l.descripcion || `Producto #${pid}`, qtyTotal: 0 });
+    }
+    fila.variantes.get(pid).qtyTotal += cantidad;
+  }
+
+  const diasCalendario = semanasNum * 7;
+  for (const fila of porClave.values()) {
+    let velocidad = 0;
+    let diasVendibles = 0;
+    let diasFoto = 0;
+    let desensurada = false;
+    const variantesOut = [];
+    for (const [pid, vdet] of fila.variantes.entries()) {
+      const datos = datosProducto(pid);
+      const foto = fotosPorProducto.get(pid);
+      const resumen = resumenPorProducto.get(pid);
+      const disponible = Number(resumen?.stock_disponible || 0);
+      const enCamino = enCaminoPorProducto.get(pid) || 0;
+      const leadDias = Math.max(0, Number(resumen?.lead_time_dias || 0));
+      diasVendibles = Math.max(diasVendibles, foto?.diasVendibles || 0);
+      diasFoto = Math.max(diasFoto, foto?.diasFoto || 0);
+      let velProd;
+      if (foto && foto.diasFoto >= 14 && foto.diasVendibles >= 7) {
+        velProd = datos.qtyFoto / foto.diasVendibles;
+        desensurada = true;
+      } else {
+        velProd = datos.qtyTotal / diasCalendario;
+      }
+      velocidad += velProd;
+      const sugeridoBruto = velProd > 0
+        ? Math.max(0, Math.ceil(velProd * (objetivoDias + leadDias)) - Math.ceil(disponible + enCamino))
+        : 0;
+      const sugerido = sugeridoBruto > 0 ? Math.ceil(sugeridoBruto / loteBase) * loteBase : 0;
+      variantesOut.push({
+        producto_id: pid,
+        nombre: vdet.nombre,
+        cantidad_total: Number(datos.qtyTotal.toFixed(2)),
+        velocidad_diaria: Number(velProd.toFixed(4)),
+        disponible: Number(disponible.toFixed(2)),
+        en_camino: Number(enCamino.toFixed(2)),
+        lead_time_dias: leadDias,
+        sugerido,
+        dias_vendibles: foto?.diasVendibles || 0,
+        dias_foto: foto?.diasFoto || 0,
+      });
+    }
+    fila.velocidadDiaria = velocidad;
+    fila.diasVendibles = diasVendibles;
+    fila.diasFoto = diasFoto;
+    fila.modo = desensurada ? 'des-censurada' : 'promedio';
+    fila.confianza = diasFoto >= 30 ? 'Alta' : (diasFoto >= 14 ? 'Media' : 'Baja');
+    fila.variantes = variantesOut.sort((a, b) => b.sugerido - a.sugerido);
+    fila.sugerido_total = variantesOut.reduce((acc, v) => acc + v.sugerido, 0);
+    fila.en_camino_total = variantesOut.reduce((acc, v) => acc + v.en_camino, 0);
+    fila.disponible_total = variantesOut.reduce((acc, v) => acc + v.disponible, 0);
   }
 
   const filas = [...porClave.values()]
     .map((f) => ({
-      ...f,
+      clave: f.clave,
+      plantilla_id: f.plantilla_id,
+      nombre: f.nombre,
       cantidad_total: Number(f.total.toFixed(2)),
-      promedio_semanal: Number((f.total / semanasNum).toFixed(2)),
-      proyectar_cantidad: Number(((f.total / semanasNum) * proyNum).toFixed(2)),
+      promedio_semanal: Number((f.velocidadDiaria * 7).toFixed(2)),
+      proyectar_cantidad: Number((f.velocidadDiaria * 7 * proyNum).toFixed(2)),
       ultima_semana: Number(f.ultima_semana.toFixed(2)),
+      velocidad_diaria: Number(f.velocidadDiaria.toFixed(4)),
+      modo_velocidad: f.modo,
+      confianza: f.confianza,
+      dias_vendibles: f.diasVendibles,
+      dias_foto: f.diasFoto,
+      disponible_total: Number(f.disponible_total.toFixed(2)),
+      en_camino_total: Number(f.en_camino_total.toFixed(2)),
+      sugerido_total: f.sugerido_total,
+      variantes: f.variantes,
     }))
     .sort((a, b) => b.promedio_semanal - a.promedio_semanal);
   return {
     semanas: semanasNum,
     proyectar: proyNum,
     desde: desdeIso,
+    canal: canalSel,
+    objetivo_dias: objetivoDias,
+    lote_base: loteBase,
     filas,
     total_promedio_semanal: Number(filas.reduce((acc, f) => acc + f.promedio_semanal, 0).toFixed(2)),
+  };
+}
+
+/**
+ * Cuadro simple de mando de stock: por categoría, cada ítem (plantilla/
+ * modelo) con sus variantes y el total disponible del ítem. Incluye solo
+ * variantes con algún movimiento en existencias (físico, disponible o
+ * reservado distinto de cero), para que el cuadro sea el resumen usable
+ * en pantalla, en imagen y por el bot de Conversaciones.
+ */
+export function getCuadroStock() {
+  const filas = getInventarioResumen()
+    .filter((p) => Number(p.stock_fisico || 0) !== 0 || Number(p.stock_disponible || 0) !== 0 || Number(p.stock_reservado || 0) !== 0);
+  const round2 = (n) => Number(Number(n || 0).toFixed(2));
+  const porCategoria = new Map();
+  for (const p of filas) {
+    const categoria = String(p.categoria || '').trim() || 'Sin categoría';
+    if (!porCategoria.has(categoria)) porCategoria.set(categoria, new Map());
+    const items = porCategoria.get(categoria);
+    const itemKey = Number(p.plantilla_id || 0) || `prod:${p.id}`;
+    if (!items.has(itemKey)) {
+      items.set(itemKey, {
+        plantilla_id: p.plantilla_id ? Number(p.plantilla_id) : null,
+        item: String(p.plantilla_nombre || p.nombre || `Producto #${p.id}`),
+        variantes: [],
+        total: 0,
+      });
+    }
+    const item = items.get(itemKey);
+    item.variantes.push({
+      producto_id: Number(p.id),
+      nombre: String(p.nombre || ''),
+      sku: String(p.sku || ''),
+      disponible: round2(p.stock_disponible),
+      fisico: round2(p.stock_fisico),
+      reservado: round2(p.stock_reservado),
+    });
+    item.total = round2(item.total + Number(p.stock_disponible || 0));
+  }
+  const categorias = [...porCategoria.entries()]
+    .map(([categoria, itemsMap]) => {
+      const items = [...itemsMap.values()]
+        .map((it) => ({ ...it, variantes: it.variantes.sort((a, b) => a.nombre.localeCompare(b.nombre, 'es')) }))
+        .sort((a, b) => a.item.localeCompare(b.item, 'es'));
+      return {
+        categoria,
+        items,
+        total: round2(items.reduce((acc, it) => acc + it.total, 0)),
+        variantes_total: items.reduce((acc, it) => acc + it.variantes.length, 0),
+      };
+    })
+    .sort((a, b) => {
+      if (a.categoria === 'Sin categoría') return 1;
+      if (b.categoria === 'Sin categoría') return -1;
+      return a.categoria.localeCompare(b.categoria, 'es');
+    });
+  return {
+    categorias,
+    total_general: round2(categorias.reduce((acc, c) => acc + c.total, 0)),
+    items_total: categorias.reduce((acc, c) => acc + c.items.length, 0),
+    variantes_total: categorias.reduce((acc, c) => acc + c.variantes_total, 0),
   };
 }

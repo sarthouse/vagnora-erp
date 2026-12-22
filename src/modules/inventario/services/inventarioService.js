@@ -10,7 +10,7 @@ import {
   reconciliarReservasStock,
   getInventarioResumen,
 } from './stockQuantHelper.js';
-import { getFlujoStockMatriz, getProyeccionVentas } from './stockProyeccionHelper.js';
+import { getFlujoStockMatriz, getProyeccionVentas, getCuadroStock } from './stockProyeccionHelper.js';
 import { BaseRepository } from '../../../core/BaseRepository.js';
 import { MODELS } from '../../../db/models.js';
 import { ESTADOS_ASIENTO } from '../../../core/stateMachine.js';
@@ -45,6 +45,7 @@ export {
   getInventarioResumen,
   getFlujoStockMatriz,
   getProyeccionVentas,
+  getCuadroStock,
 };
 
 const SYSTEM_UBIC_CODES = new Set([

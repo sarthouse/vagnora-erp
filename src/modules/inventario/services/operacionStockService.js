@@ -7,6 +7,7 @@ import {
   TIPOS_MOVIMIENTO_STOCK,
   REFERENCIAS_TIPO,
   ESTRATEGIAS_SALIDA_STOCK,
+  ESTADOS_OC,
 } from '../../../core/stateMachine.js';
 import { domainBus } from '../../../core/eventBus.js';
 import { MODELS } from '../../../db/models.js';
@@ -40,6 +41,66 @@ const VALID_TIPOS = new Set([
   TIPOS_OPERACION_STOCK.REMITO_TALLER,
   TIPOS_OPERACION_STOCK.AJUSTE,
 ]);
+
+const compraRepoOc = new BaseRepository({ model: MODELS.compras });
+const ordenCompraRepoOc = new BaseRepository({ model: MODELS.ordenes_compra });
+const ordenCompraLineaRepoOc = new BaseRepository({ model: MODELS.orden_compra_lineas });
+
+/**
+ * Recepción parcial de la orden de compra vinculada: al confirmar una
+ * recepción contra una compra que vino de una OC, suma lo recibido a cada
+ * línea (con tope en la cantidad ordenada) y pasa la OC a
+ * «Recibida Parcial»; al anular la operación, revierte. En una OC ya
+ * facturada solo se sigue la cantidad recibida, sin cambiar su estado.
+ */
+function sincronizarRecepcionOc(op, _lineasRecibidas, user = null) {
+  if (!op || op.tipo !== TIPOS_OPERACION_STOCK.RECEPCION) return;
+  if (op.referencia_tipo !== REFERENCIAS_TIPO.COMPRA || !op.referencia_id) return;
+  const compra = compraRepoOc.findById(Number(op.referencia_id));
+  if (!compra?.orden_compra_id) return;
+  const oc = ordenCompraRepoOc.findById(Number(compra.orden_compra_id));
+  if (!oc || ![ESTADOS_OC.ENVIADA, ESTADOS_OC.RECIBIDA_PARCIAL, ESTADOS_OC.FACTURADA].includes(oc.estado)) return;
+  const ocLineas = ordenCompraLineaRepoOc.query().where('orden_compra_id', oc.id).orderBy('id', 'ASC').all();
+  if (!ocLineas.length) return;
+  // Recalculo desde las operaciones confirmadas: asi el tope por linea y la
+  // anulacion de una recepcion quedan siempre consistentes entre si.
+  const comprasOc = compraRepoOc.query().select('id').where('orden_compra_id', oc.id).all();
+  const opIds = comprasOc.length
+    ? operacionStockRepo.query().select('id')
+      .where('tipo', TIPOS_OPERACION_STOCK.RECEPCION)
+      .where('referencia_tipo', REFERENCIAS_TIPO.COMPRA)
+      .where('estado', ESTADOS_OP_STOCK.CONFIRMADO)
+      .whereIn('referencia_id', comprasOc.map((c) => c.id))
+      .all().map((o) => o.id)
+    : [];
+  const recibidoPorClave = new Map();
+  if (opIds.length) {
+    for (const l of lineaRepo.query().whereIn('operacion_id', opIds).all()) {
+      const clave = `${Number(l.producto_id || 0)}|${Number(l.presentacion_id || 0)}`;
+      recibidoPorClave.set(clave, (recibidoPorClave.get(clave) || 0) + Math.max(0, Number(l.cantidad || 0)));
+    }
+  }
+  let totalRecibido = 0;
+  for (const ol of ocLineas) {
+    const clave = `${Number(ol.producto_id || 0)}|${Number(ol.presentacion_id || 0)}`;
+    let cant = recibidoPorClave.get(clave) || 0;
+    if (!cant && !ol.presentacion_id) {
+      cant = [...recibidoPorClave.entries()]
+        .filter(([k]) => k.startsWith(`${Number(ol.producto_id || 0)}|`))
+        .reduce((s, [, v]) => s + v, 0);
+    }
+    const nuevo = Math.min(Number(ol.cantidad || 0), cant);
+    if (Number(nuevo.toFixed(4)) !== Number(Number(ol.cantidad_recibida || 0).toFixed(4))) {
+      ordenCompraLineaRepoOc.update(ol.id, { cantidad_recibida: Number(nuevo.toFixed(4)) });
+    }
+    totalRecibido += nuevo;
+  }
+  // La OC facturada conserva su estado: solo se sigue la cantidad recibida.
+  if ([ESTADOS_OC.ENVIADA, ESTADOS_OC.RECIBIDA_PARCIAL].includes(oc.estado)) {
+    const nuevoEstado = totalRecibido > 0 ? ESTADOS_OC.RECIBIDA_PARCIAL : ESTADOS_OC.ENVIADA;
+    if (nuevoEstado !== oc.estado) ordenCompraRepoOc.update(oc.id, { estado: nuevoEstado }, user);
+  }
+}
 
 function getUbicacionIdByCodigo(codigo) {
   return ubicacionRepo.query().select('id').where('codigo', codigo).get()?.id || null;
@@ -653,6 +714,11 @@ export class OperacionStockService {
         ubicacion_destino_id: destId,
         motivo: (b.motivo || '').trim(),
       }, lineas, false, user);
+      sincronizarRecepcionOc({
+        tipo,
+        referencia_tipo: (b.referencia_tipo || '').trim(),
+        referencia_id: b.referencia_id ? Number(b.referencia_id) : null,
+      }, lineas, user, 1);
       if (tipo === TIPOS_OPERACION_STOCK.ENTREGA && (b.referencia_tipo || '').trim() === REFERENCIAS_TIPO.VENTA && b.referencia_id) {
         domainBus.emit('entrega_venta.confirmada', {
           operacion: {
@@ -926,6 +992,7 @@ export class OperacionStockService {
 
     operacionStockRepo.update(id, { estado: ESTADOS_OP_STOCK.CONFIRMADO }, user);
     applyOperacionMovements(ex.operacion, confirmedLines, false, user);
+    sincronizarRecepcionOc(ex.operacion, confirmedLines, user, 1);
 
     if (ex.operacion.tipo === TIPOS_OPERACION_STOCK.ENTREGA && ex.operacion.referencia_tipo === REFERENCIAS_TIPO.VENTA && ex.operacion.referencia_id) {
       domainBus.emit('entrega_venta.confirmada', {
@@ -986,6 +1053,7 @@ export class OperacionStockService {
           : ex.operacion.ubicacion_origen_id,
       });
       applyOperacionMovements(ex.operacion, ex.lineas, true, user);
+      sincronizarRecepcionOc(ex.operacion, ex.lineas, user, -1);
       if (ex.operacion.cmv_asiento_id || (ex.operacion.tipo === TIPOS_OPERACION_STOCK.ENTREGA && ex.operacion.referencia_tipo === REFERENCIAS_TIPO.VENTA)) {
         this.domainBus.emit('entrega_venta.anulada', { operacion: ex.operacion, user });
       }

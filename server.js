@@ -16,6 +16,7 @@ import { startExportWorker } from './src/modules/comercial/services/exportJobSer
 import { startDispatchWorker, stopDispatchWorker } from './src/modules/base/services/dispatchWorkerService.js';
 import { startTurnServer, stopTurnServer } from './src/modules/mensajes/services/turnServerService.js';
 import { iniciarPurgaCacheHostinger } from './src/modules/base/services/hostingerCacheService.js';
+import { capturarFotoDisponibilidadHoy } from './src/modules/inventario/services/stockProyeccionHelper.js';
 import { registerMailBindings } from './src/modules/base/services/mailBindingsService.js';
 import { purgarLogsAntiguos } from './src/core/logger.js';
 
@@ -236,6 +237,8 @@ server.listen(PORT, ENV.HOST || undefined, () => {
   // Cada deploy reinicia el proceso: purgar la caché del hosting acá
   // garantiza que el CDN sirva la versión nueva sin pasos manuales.
   iniciarPurgaCacheHostinger();
+  // Foto diaria de disponibilidad para la velocidad des-censurada del pronóstico.
+  try { capturarFotoDisponibilidadHoy(); } catch { /* sin foto hoy: el pronóstico cae al promedio */ }
   startDemoCleanupWorker();
 });
 

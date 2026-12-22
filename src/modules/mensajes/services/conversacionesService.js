@@ -2335,6 +2335,52 @@ export class ConversacionesService {
     return out;
   }
 
+  _svgCuadroBot({ categorias }) {
+    const escXml = (v) => String(v ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+    const fmt = (n) => Number(n || 0).toLocaleString('es-AR', { maximumFractionDigits: 2 });
+    const W = 720;
+    const filas = [];
+    for (const cat of categorias || []) {
+      filas.push({ tipo: 'categoria', texto: cat.categoria, total: cat.total });
+      for (const item of cat.items || []) {
+        item.variantes.forEach((v, i) => {
+          filas.push({ tipo: 'variante', item: i === 0 ? item.item : '', variante: `${v.nombre}${v.sku ? ` (${v.sku})` : ''}`, total: v.disponible });
+        });
+        filas.push({ tipo: 'totalItem', item: `${item.item} — Total`, variante: '', total: item.total });
+      }
+    }
+    const visibles = filas.slice(0, 44);
+    const resto = filas.length - visibles.length;
+    const altoFila = 24;
+    const H = 64 + visibles.length * altoFila + (resto > 0 ? altoFila : 0) + 16;
+    let out = `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}">`;
+    out += `<rect width="${W}" height="${H}" fill="#ffffff"/>`;
+    out += `<text x="16" y="30" font-family="Arial, sans-serif" font-size="19" font-weight="700" fill="#0f172a">Cuadro de stock</text>`;
+    out += `<text x="${W - 16}" y="30" text-anchor="end" font-family="Arial, sans-serif" font-size="12" fill="#64748b">Unidades disponibles</text>`;
+    out += `<line x1="16" y1="42" x2="${W - 16}" y2="42" stroke="#e2e8f0" stroke-width="1"/>`;
+    visibles.forEach((f, i) => {
+      const y = 64 + i * altoFila;
+      if (f.tipo === 'categoria') {
+        out += `<rect x="8" y="${y - 18}" width="${W - 16}" height="${altoFila}" fill="#e2e8f0"/>`;
+        out += `<text x="16" y="${y + 2}" font-family="Arial, sans-serif" font-size="13" font-weight="700" fill="#0f172a">${escXml(String(f.texto).slice(0, 60))}</text>`;
+        out += `<text x="${W - 16}" y="${y + 2}" text-anchor="end" font-family="Arial, sans-serif" font-size="13" font-weight="700" fill="#0f172a">${escXml(fmt(f.total))}</text>`;
+      } else if (f.tipo === 'totalItem') {
+        out += `<text x="16" y="${y + 2}" font-family="Arial, sans-serif" font-size="13" font-weight="700" fill="#1e293b">${escXml(String(f.item).slice(0, 70))}</text>`;
+        out += `<text x="${W - 16}" y="${y + 2}" text-anchor="end" font-family="Arial, sans-serif" font-size="13" font-weight="700" fill="#1e293b">${escXml(fmt(f.total))}</text>`;
+      } else {
+        out += `<text x="16" y="${y + 2}" font-family="Arial, sans-serif" font-size="13" fill="#334155">${escXml(String(f.item).slice(0, 34))}</text>`;
+        out += `<text x="300" y="${y + 2}" font-family="Arial, sans-serif" font-size="13" fill="#334155">${escXml(String(f.variante).slice(0, 52))}</text>`;
+        out += `<text x="${W - 16}" y="${y + 2}" text-anchor="end" font-family="Arial, sans-serif" font-size="13" fill="#334155">${escXml(fmt(f.total))}</text>`;
+      }
+    });
+    if (resto > 0) {
+      const y = 64 + visibles.length * altoFila;
+      out += `<text x="16" y="${y + 2}" font-family="Arial, sans-serif" font-size="13" fill="#64748b">…y ${resto} filas más. Mirá el cuadro completo en Inventario → Cuadro de stock.</text>`;
+    }
+    out += `</svg>`;
+    return out;
+  }
+
   _svgBarrasBot({ titulo, series }) {
     const escXml = (v) => String(v ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
     const W = 720; const H = 400; const margenIzq = 70; const margenDer = 16; const margenSup = 54; const margenInf = 44;
@@ -2546,7 +2592,7 @@ export class ConversacionesService {
     if (!t || ['hola', 'ayuda', 'menu', 'que podes hacer', 'que sabes hacer'].includes(t) || t.startsWith('que podes')) {
       return [
         'Hola. Soy el **Vagnora Bot**. Escribime cualquiera de estas palabras:',
-        '**Stock e inventario:** `stock <nombre o código>` · `stock bajo` · `resumen stock` (imagen)',
+        '**Stock e inventario:** `stock <nombre o código>` · `stock bajo` · `resumen stock` (imagen) · `cuadro stock` (imagen por categoría)',
         '**Ventas, compras y caja:** `ventas` · `compras` · `caja` · `costos` · `vencimientos` · `venta <número, cliente o ID>` · `compra <número, proveedor o ID>`',
         '**Producción y agenda:** `orden <código, nombre o ID>` · `cronograma` · `agenda` · `calendario`',
         '**Personas:** `contacto <nombre, CUIT, email o ID>` · `en linea`',
@@ -2675,7 +2721,7 @@ export class ConversacionesService {
       return { res, columnas };
     };
 
-    if (t.startsWith('grafico') || t.startsWith('imagen') || t === 'stock actual' || t === 'resumen stock' || t === 'imagen stock') {
+    if (t.startsWith('grafico') || t.startsWith('imagen') || t === 'stock actual' || t === 'resumen stock' || t === 'imagen stock' || t === 'cuadro stock') {
       const tipo = (t === 'stock actual' || t === 'resumen stock' || t === 'imagen stock')
         ? 'stock'
         : norm(texto.replace(/^\/?(?:grafico|imagen)\s*/i, '').trim()).split(/\s+/)[0] || '';
@@ -2728,6 +2774,16 @@ export class ConversacionesService {
         const svg = this._svgListaBot({ titulo: 'Calendario — próximos 14 días', filas: filasCal });
         return { cuerpo: `Acá va el calendario: **${eventos.length}** eventos de los próximos 14 días.`, adjunto: armarAdjunto('calendario.svg', svg) };
       }
+      if (tipo === 'cuadro') {
+        const { getCuadroStock } = await import('../../inventario/services/stockProyeccionHelper.js');
+        const cuadro = getCuadroStock();
+        if (!cuadro.categorias.length) return 'No hay productos con existencias para armar el cuadro de stock.';
+        const svg = this._svgCuadroBot({ categorias: cuadro.categorias });
+        return {
+          cuerpo: `Acá va el cuadro de stock por categoría: **${cuadro.items_total}** ítems, **${cuadro.variantes_total}** variantes y **${fmtN(cuadro.total_general)}** unidades disponibles.`,
+          adjunto: armarAdjunto('cuadro-stock.svg', svg),
+        };
+      }
       if (tipo === 'stock' || tipo === 'existencias' || tipo === 'inventario') {
         const quantRepo = new BaseRepository({ model: MODELS.stock_quants });
         const productos = new BaseRepository({ model: MODELS.productos }).query()
@@ -2751,7 +2807,7 @@ export class ConversacionesService {
           adjunto: armarAdjunto('grafico-stock.svg', svg),
         };
       }
-      return 'Puedo graficarte: **grafico flujo**, **grafico costos**, **grafico cronograma**, **grafico calendario** o **grafico stock**.';
+      return 'Puedo graficarte: **grafico flujo**, **grafico costos**, **grafico cronograma**, **grafico calendario**, **grafico stock** o **grafico cuadro**.';
     }
 
     if (t === 'cronograma') {

@@ -51,6 +51,7 @@ export const INVENTARIO_MODELS = {
       impuestos_compra_json: { type: 'TEXT', notNull: true, default: '[]', trim: false },
       proveedor_id: { type: 'INTEGER', references: 'contactos(id)', onDelete: 'SET NULL' },
       lead_time_dias: { type: 'INTEGER', notNull: true, default: 0, min: 0 },
+      garantia_meses: { type: 'INTEGER', notNull: true, default: 0, min: 0 },
       se_fabrica: { type: 'INTEGER', notNull: true, default: 0, boolean: true },
       se_compra: { type: 'INTEGER', notNull: true, default: 1, boolean: true },
       se_vende: { type: 'INTEGER', notNull: true, default: 1, boolean: true },
@@ -189,6 +190,20 @@ export const INVENTARIO_MODELS = {
     indexes: [
       { name: 'idx_quants_prod_ubic', columns: ['producto_id', 'ubicacion_id', 'lote'] },
       { name: 'idx_quants_empresa_ubic_prod', columns: ['empresa_id', 'ubicacion_id', 'producto_id'] },
+    ],
+  },
+
+  stock_disponibilidad_diaria: {
+    table: 'stock_disponibilidad_diaria',
+    timestamps: false,
+    fields: {
+      producto_id: { type: 'INTEGER', notNull: true, references: 'productos(id)', onDelete: 'CASCADE' },
+      fecha: { type: 'TEXT', notNull: true, default: '' },
+      disponible: { type: 'REAL', notNull: true, default: 0 },
+    },
+    constraints: ['UNIQUE(empresa_id, producto_id, fecha)'],
+    indexes: [
+      { name: 'idx_disp_diaria_prod_fecha', columns: ['producto_id', 'fecha'] },
     ],
   },
 

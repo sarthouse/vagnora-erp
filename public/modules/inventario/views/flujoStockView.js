@@ -1,5 +1,6 @@
 import { api, toast } from '../../../lib/api.js';
 import { esc, fmtNum } from '../../../lib/format.js';
+import { navigate } from '../../../router.js';
 import {
 
 
@@ -24,6 +25,14 @@ export async function renderFlujoStockView() {
   let filtroCategoria = '';
   let filtroRol = '';
   let soloQuiebres = false;
+  let pronCanal = 'todos';
+  let pronObjetivo = 45;
+  let pronLote = 1;
+  try {
+    pronCanal = localStorage.getItem('fs_pron_canal') || 'todos';
+    pronObjetivo = Number(localStorage.getItem('fs_pron_objetivo')) || 45;
+    pronLote = Number(localStorage.getItem('fs_pron_lote')) || 1;
+  } catch { /* sin persistencia local: quedan los valores por defecto */ }
 
   const inventario = await api('/api/inventario').catch(loadFailed([]));
   const categorias = Array.from(new Set(inventario.map(i => i.categoria).filter(Boolean))).sort();
@@ -130,7 +139,22 @@ export async function renderFlujoStockView() {
         <div class="card-header">
           <div>
             <h2>Pronóstico de ventas</h2>
-            <span class="muted text-sm">Promedio semanal de las últimas 12 semanas según ventas confirmadas, y proyección de cantidad para las próximas 4 semanas.</span>
+            <span class="muted text-sm">Promedio semanal de las últimas 12 semanas según ventas confirmadas, y proyección de cantidad para las próximas 4 semanas. La velocidad se corrige por los días sin stock cuando hay foto diaria suficiente.</span>
+          </div>
+        </div>
+        <div class="card-body">
+          <div class="form-grid">
+            <label><span>Canal</span>
+              <select id="fs-canal-sel">
+                <option value="todos" ${pronCanal === 'todos' ? 'selected' : ''}>Todos los canales</option>
+                <option value="woocommerce" ${pronCanal === 'woocommerce' ? 'selected' : ''}>WooCommerce</option>
+                <option value="mercadolibre" ${pronCanal === 'mercadolibre' ? 'selected' : ''}>Mercado Libre</option>
+                <option value="pos" ${pronCanal === 'pos' ? 'selected' : ''}>Punto de venta</option>
+                <option value="interna" ${pronCanal === 'interna' ? 'selected' : ''}>Venta interna</option>
+              </select>
+            </label>
+            <label><span>Días objetivo de cobertura</span><input type="number" id="fs-objetivo-inp" min="1" max="365" step="1" value="${esc(pronObjetivo)}" /></label>
+            <label><span>Múltiplo de lote</span><input type="number" id="fs-lote-inp" min="1" max="1000" step="1" value="${esc(pronLote)}" /></label>
           </div>
         </div>
         <div id="fs-pronostico-host"></div>
@@ -143,6 +167,8 @@ export async function renderFlujoStockView() {
           </div>
         </div>
         <div id="fs-leadtimes-host"></div>
+        <div class="card-header"><div><h3>Lead times por taller y etapa</h3></div></div>
+        <div id="fs-leadtimes-etapa-host"></div>
       </div>
     `;
 
@@ -260,22 +286,77 @@ export async function renderFlujoStockView() {
           loadAndRender();
         });
 
+        const recargarPronostico = async () => {
+          const hostPron = container.querySelector('#fs-pronostico-host');
+          if (!hostPron) return;
+          const qsPron = new URLSearchParams({ semanas: '12', proyectar: '4', canal: pronCanal, objetivo_dias: String(pronObjetivo), lote_base: String(pronLote) });
+          const datosPron = await api(`/api/inventario/proyeccion-ventas?${qsPron.toString()}`).catch(() => null);
+          const filasPron = datosPron?.filas || [];
+          renderDataTable(hostPron, {
+            tableKey: 'fs-pronostico',
+            rows: filasPron,
+            emptyText: 'Sin ventas confirmadas en las últimas 12 semanas para este canal.',
+            columns: [
+              { label: 'Producto / modelo', render: (r) => esc(r.nombre) },
+              { label: 'Prom. semanal', align: 'right', render: (r) => fmtNum(r.promedio_semanal) },
+              { label: 'Última semana', align: 'right', render: (r) => fmtNum(r.ultima_semana) },
+              { label: 'Proyección 4 sem.', align: 'right', render: (r) => fmtNum(r.proyectar_cantidad) },
+              { label: 'Disponible', align: 'right', render: (r) => fmtNum(r.disponible_total || 0) },
+              { label: 'En camino', align: 'right', render: (r) => fmtNum(r.en_camino_total || 0) },
+              { label: 'Sugerido a producir', align: 'right', render: (r) => Number(r.sugerido_total || 0) > 0 ? `<strong>${fmtNum(r.sugerido_total)}</strong>` : '' },
+              { label: 'Velocidad', render: (r) => `<span class="badge ${r.modo_velocidad === 'des-censurada' ? 'badge-info' : 'badge-muted'}" title="Días vendibles ${esc(r.dias_vendibles || 0)} de ${esc(r.dias_foto || 0)} días con foto">${esc(r.modo_velocidad === 'des-censurada' ? 'Des-censurada' : 'Promedio')} · ${esc(r.confianza || 'Baja')}</span>` },
+              {
+                label: 'Acción', align: 'right',
+                render: (r, filaIdx) => Number(r.sugerido_total || 0) > 0 && r.plantilla_id
+                  ? `<button type="button" class="btn btn-sm btn-primary" data-fs-orden-borrador="${esc(filaIdx)}">Orden borrador</button>` : '',
+              },
+            ],
+          });
+          hostPron.querySelectorAll('[data-fs-orden-borrador]').forEach((btn) => {
+            btn.addEventListener('click', async () => {
+              const fila = filasPron[Number(btn.dataset.fsOrdenBorrador)];
+              if (!fila?.plantilla_id) return;
+              btn.disabled = true;
+              try {
+                const lineasOrden = (fila.variantes || []).filter((v) => Number(v.sugerido || 0) > 0)
+                  .map((v) => ({ producto_id: v.producto_id, cantidad: Number(v.sugerido) }));
+                if (!lineasOrden.length) { toast('No hay cantidad sugerida para este producto.'); return; }
+                const creada = await api('/api/ordenes', {
+                  method: 'POST',
+                  body: {
+                    plantilla_id: fila.plantilla_id,
+                    fecha_inicio: new Date().toISOString().slice(0, 10),
+                    lineas: lineasOrden,
+                    notas: `Sugerencia del pronóstico de ventas (${fila.nombre})`,
+                  },
+                });
+                toast('Orden de producción creada en borrador');
+                if (creada?.id) navigate(`/ordenes/${creada.id}`);
+              } catch (err) {
+                toast(err.message, true);
+                btn.disabled = false;
+              }
+            });
+          });
+        };
+        container.querySelector('#fs-canal-sel')?.addEventListener('change', (e) => {
+          pronCanal = e.target.value;
+          try { localStorage.setItem('fs_pron_canal', pronCanal); } catch { /* sin persistencia */ }
+          recargarPronostico();
+        });
+        container.querySelector('#fs-objetivo-inp')?.addEventListener('change', (e) => {
+          pronObjetivo = Math.max(1, Math.min(365, Number(e.target.value) || 45));
+          try { localStorage.setItem('fs_pron_objetivo', String(pronObjetivo)); } catch { /* sin persistencia */ }
+          recargarPronostico();
+        });
+        container.querySelector('#fs-lote-inp')?.addEventListener('change', (e) => {
+          pronLote = Math.max(1, Math.min(1000, Math.round(Number(e.target.value) || 1)));
+          try { localStorage.setItem('fs_pron_lote', String(pronLote)); } catch { /* sin persistencia */ }
+          recargarPronostico();
+        });
         void (async () => {
           const hostPron = container.querySelector('#fs-pronostico-host');
-          if (hostPron) {
-            const datosPron = await api('/api/inventario/proyeccion-ventas?semanas=12&proyectar=4').catch(() => null);
-            renderDataTable(hostPron, {
-              tableKey: 'fs-pronostico',
-              rows: datosPron?.filas || [],
-              emptyText: 'Sin ventas confirmadas en las últimas 12 semanas.',
-              columns: [
-                { label: 'Producto / modelo', render: (r) => esc(r.nombre) },
-                { label: 'Prom. semanal', align: 'right', render: (r) => fmtNum(r.promedio_semanal) },
-                { label: 'Última semana', align: 'right', render: (r) => fmtNum(r.ultima_semana) },
-                { label: 'Proyección 4 sem.', align: 'right', render: (r) => fmtNum(r.proyectar_cantidad) },
-              ],
-            });
-          }
+          if (hostPron) await recargarPronostico();
           const hostLead = container.querySelector('#fs-leadtimes-host');
           if (hostLead) {
             const leads = await api('/api/produccion/lead-times-reales?dias=180').catch(() => []);
@@ -289,6 +370,26 @@ export async function renderFlujoStockView() {
                 { label: 'Muestras', align: 'right', render: (r) => fmtNum(r.muestras) },
               ],
             });
+            const hostLeadEtapa = container.querySelector('#fs-leadtimes-etapa-host');
+            if (hostLeadEtapa) {
+              const filasEtapa = (Array.isArray(leads) ? leads : []).flatMap((t) => (t.etapas || []).map((e) => ({
+                taller: t.nombre,
+                etapa: e.etapa,
+                promedio_dias: e.promedio_dias,
+                muestras: e.muestras,
+              })));
+              renderDataTable(hostLeadEtapa, {
+                tableKey: 'fs-leadtimes-etapa',
+                rows: filasEtapa,
+                emptyText: 'Sin etapas con 3 o más cierres en 180 días.',
+                columns: [
+                  { label: 'Taller', render: (r) => esc(r.taller) },
+                  { label: 'Etapa', render: (r) => esc(r.etapa) },
+                  { label: 'Promedio real (días)', align: 'right', render: (r) => fmtNum(r.promedio_dias) },
+                  { label: 'Muestras', align: 'right', render: (r) => fmtNum(r.muestras) },
+                ],
+              });
+            }
           }
         })();
       },
