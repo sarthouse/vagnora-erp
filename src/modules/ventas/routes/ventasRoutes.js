@@ -4,6 +4,7 @@ import * as condSvc from '../../comercial/services/condicionesComercialesService
 import * as afipSvc from '../../afip/services/afipService.js';
 import { getMonotributoControl } from '../../afip/services/libroIvaService.js';
 import * as ticketSvc from '../services/ticketFacturacionService.js';
+import * as fceSvc from '../services/fceService.js';
 import * as cfgSvc from '../../base/services/configService.js';
 import { envioRepo, cuponRepo, recargoRepo, validarCupon } from '../services/comercialReglasService.js';
 import { handlePdfPrint, createRouter, orNotFound, mountCrud, parsePaginationParams, sendPdf } from '../../../routes/http.js';
@@ -123,6 +124,8 @@ const router = createRouter()
   .get('/api/ventas/monotributo-control', ({ query }) => getMonotributoControl({ anio: query.get('anio') || '' }))
   .get('/api/ventas/pendientes-factura', () => ticketSvc.listTicketsPendientesFactura())
   .post('/api/ventas/:id/cae', async ({ params, user }) => ventaSvc.emitirCaeVenta(Number(params.id), user), { status: 200 })
+  .post('/api/ventas/:id/fce-estado', ({ params, body, user }) => orNotFound(fceSvc.actualizarEstadoFce(Number(params.id), body || {}, user), 'Venta no encontrada'), { status: 200 })
+  .post('/api/ventas/:id/fce-cesion', ({ params, body, user }) => orNotFound(fceSvc.registrarCesionFce(Number(params.id), body || {}, user), 'Venta no encontrada'), { status: 200 })
   .post('/api/ventas/:id/facturar-ticket', ({ params, user }) => ticketSvc.facturarTicket(Number(params.id), user), { status: 200 })
   .post('/api/ventas/:id/facturar', ({ params, user }) => ticketSvc.facturarVentaInterna(Number(params.id), user), { status: 200 })
   .post('/api/ventas/:id/archivar', ({ params, body, user }) => {

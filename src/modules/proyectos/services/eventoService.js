@@ -6,6 +6,7 @@ import {
 import { MODELS } from '../../../db/models.js';
 import { getVencimientosAfip } from '../../afip/services/afipService.js';
 import { getFacturasImputadasMap } from '../../tesoreria/services/imputacionService.js';
+import { featureEnabled } from '../../base/services/featureFlagsService.js';
 
 const TIPOS_EVENTO = new Set(['reunion', 'entrega', 'recordatorio']);
 const cut16 = (v) => String(v || '').trim().slice(0, 16);
@@ -254,6 +255,7 @@ export class ProyectoEventoService {
       }));
 
     const facturasVencidas = this._facturasPorVencer(inRange);
+    const fceTacitas = this._fceAceptacionTacita(inRange);
 
     let afipItems = [];
     try {
@@ -674,8 +676,41 @@ export class ProyectoEventoService {
       } catch { return []; }
     })();
 
-    return [...eventos, ...hitos, ...tareas, ...suscripciones, ...requerimientos, ...facturasVencidas, ...afipItems, ...casos, ...legales, ...flota, ...egresos, ...legal, ...crmAcciones, ...altasMedicas, ...tesoreria]
+    return [...eventos, ...hitos, ...tareas, ...suscripciones, ...requerimientos, ...facturasVencidas, ...fceTacitas, ...afipItems, ...casos, ...legales, ...flota, ...egresos, ...legal, ...crmAcciones, ...altasMedicas, ...tesoreria]
       .sort((a, b) => a.fecha.localeCompare(b.fecha));
+  }
+
+  _fceAceptacionTacita(inRange) {
+    try {
+      if (!featureEnabled('afip', 'fce_seguimiento')) return [];
+      const ventas = this.ventaRepo.query()
+        .whereIn('estado', [ESTADOS_VENTA.CONFIRMADA, ESTADOS_VENTA.ENTREGADA])
+        .whereIn('tipo_comprobante', ['FCE-A', 'FCE-B', 'FCE-C'])
+        .all()
+        .filter((v) => {
+          const estado = String(v.fce_estado || '').trim();
+          return (!estado || estado === 'Pendiente') && cut10(v.fce_vence_aceptacion_tacita);
+        })
+        .filter((v) => inRange(v.fce_vence_aceptacion_tacita));
+      return ventas.map((v) => ({
+        uid: `fce_aceptacion_tacita-${v.id}`,
+        origen: 'fce_aceptacion_tacita',
+        id: v.id,
+        proyecto_id: v.proyecto_id || null,
+        proyecto_nombre: '',
+        titulo: `Vence aceptación tácita FCE ${v.numero || `#${v.id}`}`,
+        descripcion: 'Si el receptor no rechaza antes de esta fecha, la factura se entiende aceptada tácitamente.',
+        tipo: 'fce_aceptacion_tacita',
+        estado: v.fce_estado || 'Pendiente',
+        fecha: cut10(v.fce_vence_aceptacion_tacita),
+        fecha_inicio: cut10(v.fce_vence_aceptacion_tacita),
+        fecha_fin: cut10(v.fce_vence_aceptacion_tacita),
+        todo_el_dia: true,
+        responsable_nombre: '',
+      }));
+    } catch {
+      return [];
+    }
   }
 
   _facturasPorVencer(inRange) {

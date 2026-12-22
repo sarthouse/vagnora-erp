@@ -354,6 +354,9 @@ export function registerCoreManifests(registry = defaultModuleRegistry) {
     requires: ['ventas', 'compras', 'contabilidad'],
     models: AFIP_MODELS,
     permissions: ['contabilidad.ver', 'contabilidad.editar', 'fiscal.config'],
+    features: [
+      { key: 'fce_seguimiento', label: 'Seguimiento posterior de Facturas de Crédito (aceptación y cesión)', default: false },
+    ],
     routePrefixes: ['/api/fiscal', '/api/afip'],
     aclRules: [
       { prefixes: ['/api/afip'], write: 'fiscal.config' },

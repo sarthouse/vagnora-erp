@@ -786,6 +786,7 @@ export async function renderVentaFormView({ id } = {}) {
           </div>
           ${renderComprobanteTrazabilidadCard({ doc: v, ops: opsVenta, pendingStates: DRAFT_VENTA_STATES })}
           ${(v.caracter === CARACTERES_DOCUMENTO.FISCAL || v.cae) ? '<div id="vta-arca-tab"></div>' : ''}
+          ${/^FCE-[ABC]$/i.test(String(v.tipo_comprobante || '')) ? '<div id="vta-fce-host"></div>' : ''}
         `,
       },
     ] : [];
@@ -1043,6 +1044,82 @@ export async function renderVentaFormView({ id } = {}) {
         });
         syncTotals();
         mountComprobanteArcaTab(root.querySelector('#vta-arca-tab'), { entidadTipo: 'venta', entidadId: id, doc: v });
+
+        const mountFceSeguimiento = async (registro) => {
+          const host = root.querySelector('#vta-fce-host');
+          if (!host) return;
+          if (typeof window.__featureEnabled === 'function' && !window.__featureEnabled('afip.fce_seguimiento')) { host.innerHTML = ''; return; }
+          const hoy = new Date().toISOString().slice(0, 10);
+          const vence = String(registro.fce_vence_aceptacion_tacita || '').slice(0, 10) || String(registro.fecha_vencimiento || '').slice(0, 10);
+          const estadoCrudo = String(registro.fce_estado || '').trim() || 'Pendiente';
+          const estadoEfectivo = estadoCrudo === 'Pendiente' && vence && vence < hoy ? 'AceptadaTacita' : estadoCrudo;
+          const estadoTexto = { Pendiente: 'Pendiente de aceptación', Aceptada: 'Aceptada', AceptadaTacita: 'Aceptada tácita', Rechazada: 'Rechazada', Cedida: 'Cedida' }[estadoEfectivo] || estadoEfectivo;
+          const cedida = estadoCrudo === 'Cedida';
+          const cuentas = await api('/api/tesoreria/cuentas').catch(() => []);
+          const cuentaOpts = (cuentas || []).filter((c) => c.activa !== 0).map((c) => `<option value="${esc(c.id)}">${esc(c.nombre)}</option>`).join('');
+          host.innerHTML = `
+            <div class="card mb-md">
+              <div class="card-header"><h3>Seguimiento de Factura de Crédito</h3><span class="badge ${estadoEfectivo === 'Rechazada' ? 'badge-warn' : 'badge-ok'}">${esc(estadoTexto)}</span></div>
+              <div class="card-body">
+                <div class="form-grid">
+                  <div class="field"><span class="field-title">Estado de aceptación</span><div>${esc(estadoTexto)}${registro.fce_estado_fecha ? ` · ${esc(String(registro.fce_estado_fecha).slice(0, 10))}` : ''}</div></div>
+                  <div class="field"><span class="field-title">Aceptación tácita vence</span><div>${esc(vence || '—')}</div></div>
+                  ${cedida ? `<div class="field"><span class="field-title">Cedida a</span><div>${esc(registro.fce_cesion_entidad || '—')} · ${esc(String(registro.fce_cesion_fecha || '').slice(0, 10))} · Descuento ${esc(fmtMoney(registro.fce_cesion_descuento || 0))}</div></div>` : ''}
+                </div>
+                ${cedida ? '' : `
+                <div class="form-grid mt-md">
+                  <div class="field"><label for="vta-fce-estado">Estado</label>
+                    <select id="vta-fce-estado">
+                      <option value="Pendiente" ${estadoCrudo === 'Pendiente' ? 'selected' : ''}>Pendiente de aceptación</option>
+                      <option value="Aceptada" ${estadoCrudo === 'Aceptada' ? 'selected' : ''}>Aceptada</option>
+                      <option value="Rechazada" ${estadoCrudo === 'Rechazada' ? 'selected' : ''}>Rechazada</option>
+                    </select></div>
+                  <div class="field"><label for="vta-fce-fecha">Fecha del estado</label><input type="date" id="vta-fce-fecha" value="${esc(hoy)}"></div>
+                  <div class="field"><span class="field-title">&nbsp;</span><div><button type="button" class="btn btn-primary" id="vta-fce-guardar-estado">Guardar estado</button></div></div>
+                </div>
+                <h3 class="mt-md mb-sm">Cesión a banco o factor</h3>
+                <div class="form-grid">
+                  <div class="field"><label for="vta-fce-entidad">Banco o factor</label><input type="text" id="vta-fce-entidad" placeholder="Nombre de la entidad"></div>
+                  <div class="field"><label for="vta-fce-fecha-cesion">Fecha de cesión</label><input type="date" id="vta-fce-fecha-cesion" value="${esc(hoy)}"></div>
+                  <div class="field"><label for="vta-fce-descuento">Descuento aplicado</label><input type="number" step="0.01" min="0" id="vta-fce-descuento" value="0"></div>
+                  <div class="field"><label for="vta-fce-cuenta">Cuenta de acreditación</label><select id="vta-fce-cuenta">${cuentaOpts}</select></div>
+                  <div class="field"><label for="vta-fce-metodo">Método</label><select id="vta-fce-metodo"></select></div>
+                  <div class="field"><span class="field-title">&nbsp;</span><div><button type="button" class="btn btn-primary" id="vta-fce-cesionar">Registrar cesión</button></div></div>
+                </div>`}
+              </div>
+            </div>`;
+          const refrescarMetodos = () => {
+            const selCuenta = host.querySelector('#vta-fce-cuenta');
+            const selMetodo = host.querySelector('#vta-fce-metodo');
+            if (!selCuenta || !selMetodo) return;
+            const cta = (cuentas || []).find((c) => Number(c.id) === Number(selCuenta.value));
+            const metodos = getMetodosForCuenta(cta);
+            selMetodo.innerHTML = metodos.map((m) => `<option value="${esc(m)}">${esc(m)}</option>`).join('');
+          };
+          refrescarMetodos();
+          host.querySelector('#vta-fce-cuenta')?.addEventListener('change', refrescarMetodos);
+          host.querySelector('#vta-fce-guardar-estado')?.addEventListener('click', async () => {
+            try {
+              const resp = await api(`/api/ventas/${id}/fce-estado`, { method: 'POST', body: { estado: host.querySelector('#vta-fce-estado')?.value, fecha: host.querySelector('#vta-fce-fecha')?.value } });
+              toast('Estado de la FCE actualizado');
+              await mountFceSeguimiento({ ...registro, fce_estado: resp.fce_estado_registrado || resp.fce_estado, fce_estado_fecha: resp.fce_estado_fecha, fce_vence_aceptacion_tacita: resp.fce_vence_aceptacion_tacita });
+            } catch (err) { toast(err.message, true); }
+          });
+          host.querySelector('#vta-fce-cesionar')?.addEventListener('click', async () => {
+            try {
+              const resp = await api(`/api/ventas/${id}/fce-cesion`, { method: 'POST', body: {
+                entidad: host.querySelector('#vta-fce-entidad')?.value || '',
+                fecha: host.querySelector('#vta-fce-fecha-cesion')?.value || '',
+                descuento: Number(host.querySelector('#vta-fce-descuento')?.value || 0),
+                cuenta_tesoreria_id: host.querySelector('#vta-fce-cuenta')?.value || '',
+                metodo: host.querySelector('#vta-fce-metodo')?.value || 'Transferencia',
+              } });
+              toast('Cesión registrada');
+              await mountFceSeguimiento({ ...registro, fce_estado: 'Cedida', fce_estado_fecha: resp.fce_cesion_fecha, fce_cesion_entidad: resp.fce_cesion_entidad, fce_cesion_fecha: resp.fce_cesion_fecha, fce_cesion_descuento: resp.fce_cesion_descuento });
+            } catch (err) { toast(err.message, true); }
+          });
+        };
+        mountFceSeguimiento(v).catch(() => null);
 
         const capture = () => {
           const fd = new FormData(root.querySelector('#form-venta'));

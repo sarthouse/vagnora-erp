@@ -969,6 +969,10 @@ export class VentaService {
     if (prev && [ESTADOS_VENTA.BORRADOR, ESTADOS_VENTA.PRESUPUESTO].includes(prev.estado)) {
       this.updateVenta(ventaId, { estado: ESTADOS_VENTA.CONFIRMADA }, user);
     }
+    try {
+      const { asegurarSeguimientoFce } = await import('./fceService.js');
+      asegurarSeguimientoFce(this.getVentaById(ventaId)?.venta || prev, user);
+    } catch { /* el seguimiento FCE nunca traba una emisión ya autorizada */ }
     let facturaMeli = { omitido: true };
     try {
       const { subirComprobanteFiscalMeliSiAuto } = await import('../../mercadolibre/services/meliService.js');
