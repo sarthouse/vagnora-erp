@@ -2,8 +2,9 @@ import { api, toast } from '../../../lib/api.js';
 import { esc, fmtDate, fmtDateTime } from '../../../lib/format.js';
 import { mountDetailView } from '../../../lib/engine/detailEngine.js';
 import { showFormModal } from '../../../lib/engine/index.js';
+import { ESTADOS_CASO } from '../../../lib/ssotConstants.js';
 
-const ESTADOS = ['Abierto', 'En análisis', 'En reparación', 'Esperando cliente', 'Resuelto', 'Cerrado', 'Cancelado'];
+const ESTADOS = Object.values(ESTADOS_CASO);
 const TIPOS = { soporte: 'Soporte', garantia: 'Garantía', rma: 'RMA / Devolución', reparacion: 'Reparación', mantenimiento: 'Mantenimiento' };
 
 export async function renderCasoDetalleView({ id }) {
@@ -17,7 +18,7 @@ export async function renderCasoDetalleView({ id }) {
   const cambiarEstado = async (estado) => {
     try {
       await api(`/api/casos/${id}/estado`, { method: 'POST', body: { estado } });
-      toast(`Caso ${estado === 'Cerrado' || estado === 'Resuelto' ? 'cerrado' : 'actualizado'}`);
+      toast(`Caso ${estado === ESTADOS_CASO.CERRADO || estado === ESTADOS_CASO.RESUELTO ? 'cerrado' : 'actualizado'}`);
       await renderCasoDetalleView({ id });
     } catch (err) { toast(err.message, true); }
   };
@@ -28,7 +29,7 @@ export async function renderCasoDetalleView({ id }) {
     meta: { entidadTipo: 'caso', entidadId: caso.id, titulo: `Actividad del caso ${caso.numero || ''}` },
     breadcrumb: { label: 'Volver a Casos', href: '/casos' },
     actions: [
-      { label: 'Estado: ' + (caso.estado || 'Abierto'), primary: false },
+      { label: 'Estado: ' + (caso.estado || ESTADOS_CASO.ABIERTO), primary: false },
     ],
     tabs: [
       {
@@ -52,8 +53,8 @@ export async function renderCasoDetalleView({ id }) {
             ${caso.descripcion ? `<div class="card-body"><p>${esc(caso.descripcion)}</p></div>` : ''}
             ${caso.resolucion ? `<div class="card-body"><p><span class="muted">Resolución:</span> ${esc(caso.resolucion)}</p></div>` : ''}
             <div class="card-body">
-              ${['garantia', 'rma'].includes(caso.tipo) && caso.venta_id && !caso.nc_id && !['Cerrado', 'Cancelado'].includes(caso.estado) ? `<button type="button" class="btn btn-primary btn-sm" id="caso-generar-cambio">Generar cambio</button>` : ''}
-              ${caso.devolucion_disposicion === 'qc_hold' && !['Resuelto', 'Cerrado', 'Cancelado'].includes(caso.estado) ? `
+              ${['garantia', 'rma'].includes(caso.tipo) && caso.venta_id && !caso.nc_id && ![ESTADOS_CASO.CERRADO, ESTADOS_CASO.CANCELADO].includes(caso.estado) ? `<button type="button" class="btn btn-primary btn-sm" id="caso-generar-cambio">Generar cambio</button>` : ''}
+              ${caso.devolucion_disposicion === 'qc_hold' && ![ESTADOS_CASO.RESUELTO, ESTADOS_CASO.CERRADO, ESTADOS_CASO.CANCELADO].includes(caso.estado) ? `
                 <div class="mt-md">
                   <label class="ve-doc-field-label" for="caso-qc-destino">Destino final tras control de calidad</label>
                   <select id="caso-qc-destino" class="input">

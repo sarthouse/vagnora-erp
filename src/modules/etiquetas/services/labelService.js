@@ -1,6 +1,6 @@
 import { BaseRepository } from '../../../core/BaseRepository.js';
 import { MODELS } from '../../../db/models.js';
-import { LENGUAJES_IMPRESION } from '../../../core/stateMachine.js';
+import { LENGUAJES_IMPRESION, REFERENCIAS_TIPO, TIPOS_OPERACION_STOCK } from '../../../core/stateMachine.js';
 import { createLabelExporter } from '../print/labelExporters.js';
 
 /** Campos que cada elemento de plantilla puede referenciar, por entidad. */
@@ -512,9 +512,9 @@ export class LabelService {
       const opPorVenta = new Map();
       try {
         const opsEntrega = this.operacionStockRepo.query()
-          .where('referencia_tipo', 'venta')
+          .where('referencia_tipo', REFERENCIAS_TIPO.VENTA)
           .whereIn('referencia_id', cleanIds)
-          .where('tipo', 'entrega')
+          .where('tipo', TIPOS_OPERACION_STOCK.ENTREGA)
           .orderBy('fecha', 'DESC')
           .orderBy('id', 'DESC')
           .all();

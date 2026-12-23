@@ -9,6 +9,13 @@ const B32_ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
 const RECOVERY_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 
 export class TotpService {
+  /**
+   * @param {object} [deps]
+   */
+  constructor({ cryptoImpl = crypto } = {}) {
+    this.crypto = cryptoImpl;
+  }
+
   base32Encode(buffer) {
     const bytes = Buffer.from(buffer || []);
     let out = '';

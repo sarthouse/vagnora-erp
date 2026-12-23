@@ -17,8 +17,8 @@ const CATALOGO_SUBNAV = [
   { id: 'ubicaciones', label: 'Ubicaciones', href: '/inventario/ubicaciones' },
 ];
 const subnavCatalogo = (activo) => `<div class="actions mb-md">${CATALOGO_SUBNAV.map((c) => c.id === activo
-  ? `<span class="btn btn-primary btn-sm">${esc(c.label)}</span>`
-  : `<a class="btn btn-secondary btn-sm" href="${esc(c.href)}" data-link>${esc(c.label)}</a>`).join('')}</div>`;
+  ? `<span class="btn btn-primary">${esc(c.label)}</span>`
+  : `<a class="btn btn-secondary" href="${esc(c.href)}" data-link>${esc(c.label)}</a>`).join('')}</div>`;
 
 let catViewMode = persistedViewMode('ve_view_mode:categorias', [
   { id: 'lista' }, { id: 'arbol' },

@@ -5,6 +5,8 @@ import {
   ESTADOS_OP_STOCK,
   ESTADOS_COMPRA,
   ESTADOS_ORDEN,
+  ESTADOS_VENTA,
+  ESTADOS_OC,
 } from '../../../core/stateMachine.js';
 import { convertUnitFromDb } from '../../base/services/configService.js';
 import { MODELS } from '../../../db/models.js';
@@ -634,7 +636,7 @@ export function getProyeccionVentas({ semanas = 12, proyectar = 4, canal = 'todo
   const ventaRepo = new BaseRepository({ model: MODELS.ventas });
   const lineaRepo = new BaseRepository({ model: MODELS.venta_lineas });
   const ventas = ventaRepo.query().where('fecha', '>=', desdeIso).all()
-    .filter((v) => ['Confirmada', 'Entregada'].includes(String(v.estado || '')))
+    .filter((v) => [ESTADOS_VENTA.CONFIRMADA, ESTADOS_VENTA.ENTREGADA].includes(String(v.estado || '')))
     .filter((v) => canalSel === 'todos' || canalDeVenta(v) === canalSel);
   const ventaPorId = new Map(ventas.map((v) => [Number(v.id), v]));
   if (!ventaPorId.size) {
@@ -667,7 +669,7 @@ export function getProyeccionVentas({ semanas = 12, proyectar = 4, canal = 'todo
     const ocLineaRepo = new BaseRepository({ model: MODELS.orden_compra_lineas });
     const ocRepoLocal = new BaseRepository({ model: MODELS.ordenes_compra });
     const ocVivas = new Set(ocRepoLocal.query().select('id, estado').all()
-      .filter((o) => ['Enviada', 'Recibida Parcial', 'Facturada'].includes(String(o.estado || '')))
+      .filter((o) => [ESTADOS_OC.ENVIADA, ESTADOS_OC.RECIBIDA_PARCIAL, ESTADOS_OC.FACTURADA].includes(String(o.estado || '')))
       .map((o) => Number(o.id)));
     if (ocVivas.size) {
       for (const l of ocLineaRepo.query().whereIn('orden_compra_id', [...ocVivas]).all()) {
@@ -855,7 +857,7 @@ export function getCuadroStock() {
   const enCaminoPorProducto = new Map();
   try {
     const ocVivas = new Set(new BaseRepository({ model: MODELS.ordenes_compra }).query().select('id, estado').all()
-      .filter((o) => ['Enviada', 'Recibida Parcial', 'Facturada'].includes(String(o.estado || '')))
+      .filter((o) => [ESTADOS_OC.ENVIADA, ESTADOS_OC.RECIBIDA_PARCIAL, ESTADOS_OC.FACTURADA].includes(String(o.estado || '')))
       .map((o) => Number(o.id)));
     if (ocVivas.size) {
       for (const l of new BaseRepository({ model: MODELS.orden_compra_lineas }).query().whereIn('orden_compra_id', [...ocVivas]).all()) {
@@ -867,7 +869,7 @@ export function getCuadroStock() {
       const pedidas = new Map(ordenLineaRepo.query().select('producto_id, cantidad').where('orden_id', o.id).all().map((l) => [Number(l.producto_id), Number(l.cantidad || 0)]));
       const moveRepoLocal = new BaseRepository({ table: 'operaciones_stock' });
       const lineaOpRepo = new BaseRepository({ table: 'operacion_stock_lineas' });
-      const opIds = moveRepoLocal.query().select('id').where('referencia_tipo', 'orden').where('referencia_id', o.id).where('tipo', 'recepcion').where('estado', 'Confirmado').all().map((x) => Number(x.id));
+      const opIds = moveRepoLocal.query().select('id').where('referencia_tipo', REFERENCIAS_TIPO.ORDEN).where('referencia_id', o.id).where('tipo', TIPOS_OPERACION_STOCK.RECEPCION).where('estado', ESTADOS_OP_STOCK.CONFIRMADO).all().map((x) => Number(x.id));
       const ingresada = new Map();
       if (opIds.length) {
         for (const l of lineaOpRepo.query().whereIn('operacion_id', opIds).all()) {

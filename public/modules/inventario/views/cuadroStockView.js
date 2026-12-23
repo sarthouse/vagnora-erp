@@ -109,7 +109,7 @@ export async function renderCuadroStockView() {
           <div class="actions mb-md">
             <label><input type="checkbox" data-cuadro-camino ${mostrarCamino ? 'checked' : ''} /> Mostrar en camino</label>
             <label><input type="checkbox" data-cuadro-preventa ${mostrarPreventa ? 'checked' : ''} /> Mostrar tope de preventa</label>
-            <button type="button" class="btn btn-secondary btn-sm" data-cuadro-matriz-img="${idx}">Copiar como imagen</button>
+            <button type="button" class="btn btn-secondary" data-cuadro-matriz-img="${idx}">Copiar como imagen</button>
           </div>
           <div id="cuadro-matriz-${idx}"></div>
           <p class="muted text-sm mt-sm">Verde: con stock · Amarillo: en o bajo el mínimo · Rojo: agotado</p>

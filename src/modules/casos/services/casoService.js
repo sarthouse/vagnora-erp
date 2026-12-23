@@ -1,5 +1,5 @@
 import { BaseRepository, conCorrelationId, nuevoCorrelationId } from '../../../core/BaseRepository.js';
-import { createStateMachine, ESTADOS_CASO } from '../../../core/stateMachine.js';
+import { createStateMachine, ESTADOS_CASO, ESTADOS_VENTA } from '../../../core/stateMachine.js';
 export { ESTADOS_CASO };
 import { MODELS } from '../../../db/models.js';
 import { domainBus } from '../../../core/eventBus.js';
@@ -99,7 +99,7 @@ export class CasoService {
       const id = this.casoRepo.create({
         numero: siguienteNumero(this.casoRepo),
         tipo,
-        estado: 'Abierto',
+        estado: ESTADOS_CASO.ABIERTO,
         prioridad,
         contacto_id: b.contacto_id ? Number(b.contacto_id) : null,
         venta_id: b.venta_id ? Number(b.venta_id) : null,
@@ -245,7 +245,7 @@ export class CasoService {
           contacto_id: orig.contacto_id,
           caracter: orig.caracter || 'interno',
           tipo_comprobante: b.tipo_comprobante || orig.tipo_comprobante,
-          estado: 'Confirmada',
+          estado: ESTADOS_VENTA.CONFIRMADA,
           fecha: new Date().toISOString().slice(0, 10),
           moneda: orig.moneda || 'ARS',
           observaciones: `Reemplazo por caso ${ex.numero}`,

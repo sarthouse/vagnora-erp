@@ -48,7 +48,7 @@ export async function renderEdicionMasivaView() {
   const formatearMonto = (inp) => {
     const n = parseMonto(inp.value);
     if (Number.isFinite(n) && n >= 0 && String(inp.value).trim() !== '') {
-      inp.value = n.toLocaleString('es-AR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+      inp.value = fmtNum(n, 2);
     }
   };
 
