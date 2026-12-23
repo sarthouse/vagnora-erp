@@ -167,7 +167,8 @@ export async function renderContratosView() {
         title: isEdit ? `${ctr.numero} · ${ctr.titulo}` : 'Nuevo Contrato Comercial',
         size: 'xl',
         bodyHtml: `
-          <form id="form-contrato-modal" class="form-grid">
+          <div class="ve-detail-grid ${isEdit ? 'has-sidebar' : ''}">
+            <form id="form-contrato-modal" class="form-grid ve-detail-main">
             <label class="full">
               <span>Título *</span>
               <input type="text" name="titulo" required value="${esc(ctr?.titulo || '')}" />
@@ -235,8 +236,9 @@ export async function renderContratosView() {
               </div>
               <div id="ctr-editor"></div>
             </div>
-          </form>
-          ${isEdit ? '<div id="ctr-meta-panel"></div>' : ''}
+            </form>
+            ${isEdit ? '<aside class="ve-detail-sidebar" id="ctr-meta-panel"></aside>' : ''}
+          </div>
         `,
         footerHtml: `
           <div class="sx-dc0d28">
@@ -280,6 +282,7 @@ export async function renderContratosView() {
               entidadId: ctr.id,
               titulo: `${ctr.numero} · ${ctr.titulo}`,
               record: ctr,
+              compacto: true,
             });
           }
           el.querySelector('#btn-ctr-pdf')?.addEventListener('click', () => {

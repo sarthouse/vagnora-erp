@@ -83,31 +83,35 @@ export async function renderTesoreriaView() {
     `;
 
     const cobrosTabHtml = `
-      <div class="card">
-        <div class="card-header">
-          <div>
-            <h2>Cobros</h2>
-            <span class="muted text-sm">Recibos de cobro a clientes e ingresos de tesorería.</span>
+      <div class="ve-detail-grid" id="tes-cobro-grid">
+        <div class="card ve-detail-main">
+          <div class="card-header">
+            <div>
+              <h2>Cobros</h2>
+              <span class="muted text-sm">Recibos de cobro a clientes e ingresos de tesorería.</span>
+            </div>
+            <a href="/tesoreria/cobros/nuevo" data-link class="btn btn-sm btn-primary">+ Nuevo Cobro</a>
           </div>
-          <a href="/tesoreria/cobros/nuevo" data-link class="btn btn-sm btn-primary">+ Nuevo Cobro</a>
+          <div id="tes-cobros-table"></div>
         </div>
-        <div id="tes-cobros-table"></div>
+        <aside class="ve-detail-sidebar" id="tes-cobro-meta" hidden></aside>
       </div>
-      <div id="tes-cobro-meta"></div>
     `;
 
     const pagosTabHtml = `
-      <div class="card">
-        <div class="card-header">
-          <div>
-            <h2>Pagos</h2>
-            <span class="muted text-sm">Órdenes de pago a proveedores, talleres y gastos operativos.</span>
+      <div class="ve-detail-grid" id="tes-pago-grid">
+        <div class="card ve-detail-main">
+          <div class="card-header">
+            <div>
+              <h2>Pagos</h2>
+              <span class="muted text-sm">Órdenes de pago a proveedores, talleres y gastos operativos.</span>
+            </div>
+            <a href="/tesoreria/pagos/nuevo" data-link class="btn btn-sm btn-primary">+ Nuevo Pago</a>
           </div>
-          <a href="/tesoreria/pagos/nuevo" data-link class="btn btn-sm btn-primary">+ Nuevo Pago</a>
+          <div id="tes-pagos-table"></div>
         </div>
-        <div id="tes-pagos-table"></div>
+        <aside class="ve-detail-sidebar" id="tes-pago-meta" hidden></aside>
       </div>
-      <div id="tes-pago-meta"></div>
     `;
 
     mountPageView(root, {
@@ -210,15 +214,21 @@ export async function renderTesoreriaView() {
 
             panelEl.querySelectorAll('[data-meta-cobro]').forEach(btn => btn.addEventListener('click', () => {
               const c = cobros.find(x => String(x.id) === String(btn.dataset.metaCobro));
+              const grid = panelEl.querySelector('#tes-cobro-grid');
               const metaEl = panelEl.querySelector('#tes-cobro-meta');
+              grid?.classList.add('has-sidebar');
+              if (metaEl) metaEl.hidden = false;
               renderMetaPanel(metaEl, {
                 entidadTipo: 'cobro',
                 entidadId: btn.dataset.metaCobro,
                 titulo: `Cobro ${c?.numero || '#' + btn.dataset.metaCobro}`,
                 record: c || null,
-                onClose: () => {},
+                compacto: true,
+                onClose: () => {
+                  grid?.classList.remove('has-sidebar');
+                  if (metaEl) metaEl.hidden = true;
+                },
               });
-              metaEl?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
             }));
 
             panelEl.querySelectorAll('[data-conf-cobro]').forEach(btn => btn.addEventListener('click', async () => {
@@ -294,15 +304,21 @@ export async function renderTesoreriaView() {
 
             panelEl.querySelectorAll('[data-meta-pago]').forEach(btn => btn.addEventListener('click', () => {
               const p = pagos.find(x => String(x.id) === String(btn.dataset.metaPago));
+              const grid = panelEl.querySelector('#tes-pago-grid');
               const metaEl = panelEl.querySelector('#tes-pago-meta');
+              grid?.classList.add('has-sidebar');
+              if (metaEl) metaEl.hidden = false;
               renderMetaPanel(metaEl, {
                 entidadTipo: 'pago',
                 entidadId: btn.dataset.metaPago,
                 titulo: `Pago ${p?.numero || '#' + btn.dataset.metaPago}`,
                 record: p || null,
-                onClose: () => {},
+                compacto: true,
+                onClose: () => {
+                  grid?.classList.remove('has-sidebar');
+                  if (metaEl) metaEl.hidden = true;
+                },
               });
-              metaEl?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
             }));
 
             panelEl.querySelectorAll('[data-conf-pago]').forEach(btn => btn.addEventListener('click', async () => {
@@ -717,11 +733,13 @@ export async function renderPagosView() {
       { label: '+ Nuevo Pago', href: '/tesoreria/pagos/nuevo', primary: true },
     ],
     bodyHtml: `
-      <div class="card">
-        <div class="card-header"><h2>Historial de Pagos</h2></div>
-        <div id="pagos-table-wrap"></div>
+      <div class="ve-detail-grid" id="pago-meta-grid">
+        <div class="card ve-detail-main">
+          <div class="card-header"><h2>Historial de Pagos</h2></div>
+          <div id="pagos-table-wrap"></div>
+        </div>
+        <aside class="ve-detail-sidebar" id="pago-meta-panel" hidden></aside>
       </div>
-      <div id="pago-meta-panel"></div>
     `,
     onAfterMount: () => {
       renderDataTable(root.querySelector('#pagos-table-wrap'), {
@@ -781,15 +799,21 @@ export async function renderPagosView() {
 
       root.querySelectorAll('[data-meta-pago]').forEach(btn => btn.addEventListener('click', () => {
         const p = pagos.find(x => String(x.id) === String(btn.dataset.metaPago));
+        const grid = root.querySelector('#pago-meta-grid');
         const panel = root.querySelector('#pago-meta-panel');
+        grid?.classList.add('has-sidebar');
+        if (panel) panel.hidden = false;
         renderMetaPanel(panel, {
           entidadTipo: 'pago',
           entidadId: btn.dataset.metaPago,
           titulo: `Pago ${p?.numero || '#' + btn.dataset.metaPago}`,
           record: p || null,
-          onClose: () => {},
+          compacto: true,
+          onClose: () => {
+            grid?.classList.remove('has-sidebar');
+            if (panel) panel.hidden = true;
+          },
         });
-        panel?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
       }));
 
       root.querySelectorAll('[data-conf-pago]').forEach(btn => btn.addEventListener('click', async () => {
@@ -1012,11 +1036,13 @@ export async function renderCobrosView() {
       { label: '+ Nuevo Cobro', href: '/tesoreria/cobros/nuevo', primary: true },
     ],
     bodyHtml: `
-      <div class="card">
-        <div class="card-header"><h2>Historial de Cobros</h2></div>
-        <div id="cobros-table-wrap"></div>
+      <div class="ve-detail-grid" id="cobro-meta-grid">
+        <div class="card ve-detail-main">
+          <div class="card-header"><h2>Historial de Cobros</h2></div>
+          <div id="cobros-table-wrap"></div>
+        </div>
+        <aside class="ve-detail-sidebar" id="cobro-meta-panel" hidden></aside>
       </div>
-      <div id="cobro-meta-panel"></div>
     `,
     onAfterMount: () => {
       renderDataTable(root.querySelector('#cobros-table-wrap'), {
@@ -1076,15 +1102,21 @@ export async function renderCobrosView() {
 
       root.querySelectorAll('[data-meta-cobro]').forEach(btn => btn.addEventListener('click', () => {
         const c = cobros.find(x => String(x.id) === String(btn.dataset.metaCobro));
+        const grid = root.querySelector('#cobro-meta-grid');
         const panel = root.querySelector('#cobro-meta-panel');
+        grid?.classList.add('has-sidebar');
+        if (panel) panel.hidden = false;
         renderMetaPanel(panel, {
           entidadTipo: 'cobro',
           entidadId: btn.dataset.metaCobro,
           titulo: `Cobro ${c?.numero || '#' + btn.dataset.metaCobro}`,
           record: c || null,
-          onClose: () => {},
+          compacto: true,
+          onClose: () => {
+            grid?.classList.remove('has-sidebar');
+            if (panel) panel.hidden = true;
+          },
         });
-        panel?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
       }));
 
       root.querySelectorAll('[data-conf-cobro]').forEach(btn => btn.addEventListener('click', async () => {

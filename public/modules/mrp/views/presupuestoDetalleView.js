@@ -1,6 +1,5 @@
 import { api, toast } from '../../../lib/api.js';
 import { exportRowsToCSV, esc, fmtMoney, fmtNum } from '../../../lib/format.js';
-import { renderMetaPanel } from '../../../lib/metaPanel.js';
 import { openPdfFromGetEndpoint } from '../../../lib/printClient.js';
 import { compartirEnlacePortal } from '../../../lib/portalLink.js';
 import { mountDetailView } from '../../../lib/engine/detailEngine.js';
@@ -81,15 +80,11 @@ export async function renderPresupuestoDetalleView(container, params) {
     ],
     kpis: [],
     mainHtml,
-    sidebarHtml: '<div id="presupuesto-meta-panel"></div>',
-    onMountSidebar: (sidebarEl) => {
-      renderMetaPanel(sidebarEl.querySelector('#presupuesto-meta-panel'), {
-        entidadTipo: 'presupuesto',
-        entidadId: p.id,
-        titulo: `Presupuesto #${p.id}`,
-        record: p,
-        compacto: true,
-      });
+    meta: {
+      entidadTipo: 'presupuesto',
+      entidadId: p.id,
+      titulo: `Presupuesto #${p.id}`,
+      record: p,
     },
     onAfterMount: (rootEl) => {
       renderDataTable(rootEl.querySelector('#presupuesto-insumos-table'), {

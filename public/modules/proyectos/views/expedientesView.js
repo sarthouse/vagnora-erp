@@ -139,19 +139,23 @@ export async function renderExpedientesView() {
       if (!data) return;
       createModal({
         title: `${item.codigo ? `${item.codigo} · ` : ''}${item.nombre}`,
-        size: 'lg',
+        size: 'xl',
         bodyHtml: `
-          <div class="kv-grid">
-            <div><span class="muted">Subcarpetas</span><strong>${data.subcarpetas.length}</strong></div>
-            <div><span class="muted">Contratos</span><strong>${data.contratos.length}</strong></div>
-            <div><span class="muted">Documentos</span><strong>${data.documentos.length}</strong></div>
-            <div><span class="muted">Hojas</span><strong>${data.hojas.length}</strong></div>
-            <div><span class="muted">Archivos</span><strong>${data.adjuntos.length}</strong></div>
-            <div><span class="muted">Tareas</span><strong>${data.tareas.length}</strong></div>
+          <div class="ve-detail-grid has-sidebar">
+            <div class="ve-detail-main">
+              <div class="kv-grid">
+                <div><span class="muted">Subcarpetas</span><strong>${data.subcarpetas.length}</strong></div>
+                <div><span class="muted">Contratos</span><strong>${data.contratos.length}</strong></div>
+                <div><span class="muted">Documentos</span><strong>${data.documentos.length}</strong></div>
+                <div><span class="muted">Hojas</span><strong>${data.hojas.length}</strong></div>
+                <div><span class="muted">Archivos</span><strong>${data.adjuntos.length}</strong></div>
+                <div><span class="muted">Tareas</span><strong>${data.tareas.length}</strong></div>
+              </div>
+              ${data.contratos.length ? `<div class="card"><div class="card-header"><strong>Contratos</strong></div><ul>${data.contratos.map(c => `<li>${esc(c.numero)} · ${esc(c.titulo)} (${esc(c.estado)})</li>`).join('')}</ul></div>` : ''}
+              ${data.documentos.length ? `<div class="card"><div class="card-header"><strong>Documentos del Proyecto</strong></div><ul>${data.documentos.map(d => `<li>${esc(d.titulo)} (${esc(d.estado)})</li>`).join('')}</ul></div>` : ''}
+            </div>
+            <aside class="ve-detail-sidebar" id="exp-meta-panel"></aside>
           </div>
-          ${data.contratos.length ? `<div class="card"><div class="card-header"><strong>Contratos</strong></div><ul>${data.contratos.map(c => `<li>${esc(c.numero)} · ${esc(c.titulo)} (${esc(c.estado)})</li>`).join('')}</ul></div>` : ''}
-          ${data.documentos.length ? `<div class="card"><div class="card-header"><strong>Documentos del Proyecto</strong></div><ul>${data.documentos.map(d => `<li>${esc(d.titulo)} (${esc(d.estado)})</li>`).join('')}</ul></div>` : ''}
-          <div id="exp-meta-panel"></div>
         `,
         footerHtml: '<div class="actions"><button type="button" class="btn" data-ve-cancel>Cerrar</button></div>',
         onMount: (el, cleanup) => {
@@ -161,6 +165,7 @@ export async function renderExpedientesView() {
             entidadId: item.id,
             titulo: item.nombre,
             record: item,
+            compacto: true,
           });
         },
       });

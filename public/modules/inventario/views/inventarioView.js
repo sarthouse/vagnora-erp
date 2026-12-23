@@ -213,17 +213,19 @@ export async function renderInventarioView() {
         <div id="inv-quants-table"></div>
       </div>
 
-      <div class="card">
-        <div class="card-header">
-          <h2>Movimientos de Stock</h2>
-          <select id="mov-comp-filter" class="input-sm">
-            <option value="">Todos los productos</option>
-            ${inventario.map(i => `<option value="${i.id}" ${String(movCompFilter) === String(i.id) ? 'selected' : ''}>${esc(i.nombre)}</option>`).join('')}
-          </select>
+      <div class="ve-detail-grid" id="inv-mov-grid">
+        <div class="card ve-detail-main">
+          <div class="card-header">
+            <h2>Movimientos de Stock</h2>
+            <select id="mov-comp-filter" class="input-sm">
+              <option value="">Todos los productos</option>
+              ${inventario.map(i => `<option value="${i.id}" ${String(movCompFilter) === String(i.id) ? 'selected' : ''}>${esc(i.nombre)}</option>`).join('')}
+            </select>
+          </div>
+          <div id="inv-movs-table"></div>
         </div>
-        <div id="inv-movs-table"></div>
+        <aside class="ve-detail-sidebar" id="inv-meta-panel" hidden></aside>
       </div>
-      <div id="inv-meta-panel"></div>
     `,
     });
 
@@ -528,15 +530,21 @@ export async function renderInventarioView() {
 
     root.querySelectorAll('[data-meta-mov]').forEach(btn => btn.addEventListener('click', () => {
       const m = movimientos.find(x => String(x.id) === String(btn.dataset.metaMov));
+      const grid = root.querySelector('#inv-mov-grid');
       const panel = root.querySelector('#inv-meta-panel');
+      grid?.classList.add('has-sidebar');
+      if (panel) panel.hidden = false;
       renderMetaPanel(panel, {
         entidadTipo: 'movimiento',
         entidadId: btn.dataset.metaMov,
         titulo: `Movimiento #${btn.dataset.metaMov} — ${m?.componente_nombre || ''}`,
         record: m || null,
-        onClose: () => {},
+        compacto: true,
+        onClose: () => {
+          grid?.classList.remove('has-sidebar');
+          if (panel) panel.hidden = true;
+        },
       });
-      panel?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
     }));
 
     root.querySelector('#inv-only-alerts').addEventListener('change', (e) => {
