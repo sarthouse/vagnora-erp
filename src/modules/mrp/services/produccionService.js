@@ -4,10 +4,12 @@ import {
   ESTADOS_ORDEN,
   ESTADOS_ETAPA,
   ESTADOS_OP_STOCK,
+  ESTADOS_PEDIDO,
   REFERENCIAS_TIPO,
   TIPOS_OPERACION_STOCK,
   CARACTERES_DOCUMENTO,
 } from '../../../core/stateMachine.js';
+import { PEDIDO_SM } from './pedidoService.js';
 import { MODELS } from '../../../db/models.js';
 import { applyListOptions } from '../../../routes/http.js';
 
@@ -977,6 +979,12 @@ export class ProduccionService {
       const det = getOrdenDetalle(ordenId);
       planificarDocumentosOrden({ ordenId, codigo, fechaInicio, insumos: det?.insumos, user });
     }
+    if (b.pedido_id) {
+      const ped = pedidoRepo.findById(Number(b.pedido_id));
+      if (ped && PEDIDO_SM.canTransition(ped.estado, ESTADOS_PEDIDO.EN_PRODUCCION)) {
+        pedidoRepo.update(ped.id, { estado: ESTADOS_PEDIDO.EN_PRODUCCION }, user);
+      }
+    }
     reconciliarReservasStock();
 
     return ordenId;
@@ -1577,7 +1585,7 @@ export class ProduccionService {
       .where('estado', ESTADOS_OP_STOCK.CONFIRMADO)
       .count();
     if (comprasConf > 0) {
-      throw new Error('La orden tiene compras confirmadas de talleres asociadas; anulalas antes de cancelar la orden');
+      throw new Error('La orden tiene compras confirmadas asociadas; anulalas antes de cancelar la orden');
     }
     return this.ordenRepo.transaction(() => {
     const ops = operacionStockRepo.query()

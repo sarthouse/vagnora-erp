@@ -15,6 +15,7 @@ const stockQuantRepo = new BaseRepository({ table: 'stock_quants' });
 const operacionStockRepo = new BaseRepository({ table: 'operaciones_stock' });
 const opLineaRepo = new BaseRepository({ table: 'operacion_stock_lineas' });
 const contactoRepo = new BaseRepository({ table: 'contactos' });
+const prodProvRepo = new BaseRepository({ table: 'producto_proveedores' });
 
 /** Código de la ubicación propia de cada taller externo (una por contacto taller). */
 export function codigoUbicacionTaller(tallerId) {
@@ -153,7 +154,7 @@ export function planificarDocumentosOrden({ ordenId, codigo, fechaInicio, insumo
 
     if (!prodCache.has(Number(ins.producto_id))) {
       prodCache.set(Number(ins.producto_id), vProductoRepo.query('p')
-        .select('p.id, p.costo, p.precio, p.minimo_compra, p.stock, pt.proveedor_id, pt.alicuota_iva')
+        .select('p.id, p.plantilla_id, p.costo, p.precio, p.minimo_compra, p.stock, pt.proveedor_id, pt.alicuota_iva')
         .innerJoin('producto_plantillas', 'pt', 'pt.id', 'p.plantilla_id')
         .where('p.id', ins.producto_id)
         .get() || null);
@@ -186,21 +187,43 @@ export function planificarDocumentosOrden({ ordenId, codigo, fechaInicio, insumo
       });
     }
 
-    if (faltante > 0 && prod.proveedor_id) {
+    if (faltante > 0) {
+      let provId = prod.proveedor_id ? Number(prod.proveedor_id) : 0;
+      if (!provId) {
+        const pp = prodProvRepo.query()
+          .select('contacto_id')
+          .where('producto_id', prod.id)
+          .where('activo', 1)
+          .orderBy('prioridad', 'ASC')
+          .orderBy('id', 'ASC')
+          .limit(1)
+          .get()
+          || prodProvRepo.query()
+            .select('contacto_id')
+            .whereNull('producto_id')
+            .where('plantilla_id', prod.plantilla_id || 0)
+            .where('activo', 1)
+            .orderBy('prioridad', 'ASC')
+            .orderBy('id', 'ASC')
+            .limit(1)
+            .get();
+        if (pp?.contacto_id) provId = Number(pp.contacto_id);
+      }
+      if (!provId) continue;
       const minimo = Number(prod.minimo_compra || 0);
       const qtyBase = minimo > 0 ? Math.max(faltante, minimo) : faltante;
       const resuelto = resolverPrecioCompra({
-        contacto_id: prod.proveedor_id,
+        contacto_id: provId,
         producto_id: ins.producto_id,
         cantidad: qtyBase,
         precio_base: Number(prod.costo || prod.precio || 0),
         auto_presentacion: true,
       });
       const qtyComprar = (resuelto.tarifa_id || resuelto.presentacion) ? resuelto.cantidad_normalizada : qtyBase;
-      if (!comprasPorProveedor.has(prod.proveedor_id)) {
-        comprasPorProveedor.set(prod.proveedor_id, []);
+      if (!comprasPorProveedor.has(provId)) {
+        comprasPorProveedor.set(provId, []);
       }
-      comprasPorProveedor.get(prod.proveedor_id).push({
+      comprasPorProveedor.get(provId).push({
         producto_id: ins.producto_id,
         descripcion: ins.producto_nombre,
         cantidad: qtyComprar,

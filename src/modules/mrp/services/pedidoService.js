@@ -358,6 +358,8 @@ export class PedidoService {
     PEDIDO_SM.assertTransition(existing.estado, nextEstado, { allowSame: true });
   }
   return pedidoRepo.transaction(() => {
+    const nextPlantillaId = b.plantilla_id !== undefined ? (b.plantilla_id ? Number(b.plantilla_id) : null) : existing.plantilla_id;
+    const nextRecetaId = b.receta_id !== undefined ? (b.receta_id ? Number(b.receta_id) : null) : (existing.receta_id || null);
     pedidoRepo.update(id, {
       pedido: b.pedido !== undefined ? Number(b.pedido) : existing.pedido,
       fecha: b.fecha !== undefined ? b.fecha : existing.fecha,
@@ -365,18 +367,24 @@ export class PedidoService {
       estado: nextEstado,
       contacto_id: b.contacto_id !== undefined ? (b.contacto_id ? Number(b.contacto_id) : null) : existing.contacto_id,
       venta_id: b.venta_id !== undefined ? (b.venta_id ? Number(b.venta_id) : null) : (existing.venta_id || null),
-      plantilla_id: b.plantilla_id !== undefined ? (b.plantilla_id ? Number(b.plantilla_id) : null) : existing.plantilla_id,
+      plantilla_id: nextPlantillaId,
+      receta_id: nextRecetaId,
       compl: b.compl !== undefined ? b.compl : existing.compl,
       r_num: b.r_num !== undefined ? (b.r_num ? Number(b.r_num) : null) : existing.r_num,
       observaciones: b.observaciones ?? existing.observaciones,
       armado: b.armado ?? existing.armado,
     });
+    let lineasParaSnapshot = null;
     if (Array.isArray(b.lineas)) {
-      const lineas = sanitizeLineas(b.lineas);
+      lineasParaSnapshot = sanitizeLineas(b.lineas);
       pedidoLineaRepo.query().where('pedido_id', id).delete();
-      for (const l of lineas) {
+      for (const l of lineasParaSnapshot) {
         pedidoLineaRepo.create({ pedido_id: id, producto_id: l.producto_id, cantidad: l.cantidad });
       }
+    }
+    if (Array.isArray(b.lineas) || b.plantilla_id !== undefined || b.receta_id !== undefined) {
+      const lineasActuales = lineasParaSnapshot || pedidoLineaRepo.query().select('producto_id, cantidad').where('pedido_id', id).all();
+      this.snapshotInsumosForPedido(id, nextPlantillaId, lineasActuales, nextRecetaId);
     }
     return true;
   });

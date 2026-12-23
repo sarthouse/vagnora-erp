@@ -38,7 +38,6 @@ export async function renderPedidoDetalleView({ id }) {
     <div class="card">
       <div class="card-header">
         <h2>Entregas del requerimiento</h2>
-        <a href="/entregas/nueva?lote=${pedido.pedido}" data-link class="btn">+ Nueva Entrega</a>
       </div>
       <div id="pedido-entregas-table"></div>
     </div>
@@ -88,7 +87,6 @@ export async function renderPedidoDetalleView({ id }) {
           }
         },
       }] : []),
-      ...(!isBorrador && pedido.estado !== ESTADOS_PEDIDO.CANCELADO ? [{ label: '+ Registrar Entrega', href: `/entregas/nueva?lote=${pedido.pedido}` }] : []),
       ...(pedido.estado !== ESTADOS_PEDIDO.CANCELADO ? [{ label: '+ Crear Venta', href: `/ventas/nueva?pedido_id=${pedido.id}` }] : []),
       { label: 'Imprimir requerimiento', onClick: async () => { await openPdfFromGetEndpoint(`/api/print/pedido/${pedido.id}/pdf`); } },
       { label: 'Editar requerimiento', href: `/pedidos/${pedido.id}/editar` },
@@ -141,7 +139,7 @@ export async function renderPedidoDetalleView({ id }) {
     },
     smartButtons: [
       ...(ordenes.length > 0 ? [{ label: 'Órdenes', count: ordenes.length, href: ordenes.length === 1 ? `/ordenes/${ordenes[0].id}` : '/ordenes' }] : []),
-      { label: 'Entregas', count: entregas.length, href: '/entregas' },
+      { label: 'Entregas', count: entregas.length, href: '/operaciones-stock' },
       { label: 'Insumos', count: snapshot.length },
     ],
     kpis: [],
@@ -292,7 +290,7 @@ export async function renderPedidoDetalleView({ id }) {
           if (key !== 'comprado') return;
           try {
             await api(`/api/pedido-insumos/${row.id}`, {
-              method: 'PATCH',
+              method: 'PUT',
               body: JSON.stringify({ comprado: Boolean(Number(value)) }),
             });
             toast(Number(value) ? 'Marcado como comprado' : 'Desmarcado');
@@ -313,7 +311,6 @@ export async function renderPedidoDetalleView({ id }) {
           { label: 'Fecha', render: e => esc(e.fecha || '-') },
           { label: 'Total', align: 'right', render: e => `<strong>${esc(e.total)}</strong>` },
           { label: 'Observaciones', render: e => `<span class="muted">${esc(e.observaciones || '-')}</span>` },
-          { label: 'Acciones', render: e => `<a href="/entregas/${e.id}/editar" data-link class="btn">Editar</a>` },
         ],
       });
 

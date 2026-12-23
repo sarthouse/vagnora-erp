@@ -11,6 +11,7 @@ import * as compraSvc from '../src/modules/compras/services/compraService.js';
 import * as ocSvc from '../src/modules/compras/services/ordenCompraService.js';
 import * as recetaSvc from '../src/modules/mrp/services/recetaService.js';
 import * as opSvc from '../src/modules/mrp/services/produccionService.js';
+import * as pedSvc from '../src/modules/mrp/services/pedidoService.js';
 import * as opStockSvc from '../src/modules/inventario/services/operacionStockService.js';
 
 const productoRepo = new BaseRepository({ model: MODELS.productos });
@@ -209,5 +210,92 @@ test('Fase 6 snapshot: operación confirmada y liquidación confirmada congelan 
     assert.equal(snapOp.doc.codigo_seguimiento, 'TRK-1');
     assert.equal(snapOp.lineas[0].lote, 'LOTE-OP-1');
     assert.equal(snapOp.lineas[0].codigo, prod.sku || '');
+  });
+});
+
+test('Requerimiento: updatePedido recalcula snapshot de insumos, createOrden pasa pedido a En Producción y OP usa fallback producto_proveedores', () => {
+  const prodProvRepo = new BaseRepository({ model: MODELS.producto_proveedores });
+
+  withIsolatedDb(() => {
+    const provId = contactoSvc.createContacto({ nombre: 'Proveedor Tarifa MRP', es_proveedor: 1 });
+    const insPltId = prodSvc.createPlantilla({
+      nombre: 'Hilo Encerado',
+      codigo: 'HILO-ENC',
+      proveedor_id: null,
+      se_fabrica: false,
+      se_compra: true,
+      se_vende: false,
+      costo: 300,
+      udm: 'unidades',
+    });
+    const insProd = productoRepo.query().where('plantilla_id', insPltId).get();
+    prodProvRepo.create({
+      plantilla_id: insPltId,
+      producto_id: insProd.id,
+      contacto_id: provId,
+      precio: 320,
+      cantidad_minima: 1,
+      multiplo_compra: 1,
+      prioridad: 1,
+      activo: 1,
+    });
+
+    const ptPltId = prodSvc.createPlantilla({
+      nombre: 'Zapato Requerimiento',
+      codigo: 'ZAP-REQ',
+      se_fabrica: true,
+      se_compra: false,
+      se_vende: true,
+      precio: 20000,
+      udm: 'pares',
+    });
+    const ptProd = productoRepo.query().where('plantilla_id', ptPltId).get();
+
+    const recId = recetaSvc.createReceta({
+      plantilla_id: ptPltId,
+      nombre: 'Receta Zapato Req',
+      activa: true,
+    });
+    recetaSvc.addRecetaLinea(recId, {
+      producto_id: insProd.id,
+      coeficiente: 2,
+      udm_receta: 'unidades',
+    });
+
+    const { id: pedId } = pedSvc.createPedido({
+      plantilla_id: ptPltId,
+      receta_id: recId,
+      estado: 'Borrador',
+      lineas: [{ producto_id: ptProd.id, cantidad: 3 }],
+    });
+
+    let det = pedSvc.getPedidoDetalle(pedId);
+    assert.equal(det.snapshot.length, 1);
+    assert.equal(det.snapshot[0].cantidad_requerida, 6);
+
+    pedSvc.updatePedido(pedId, {
+      estado: 'Confirmado',
+      lineas: [{ producto_id: ptProd.id, cantidad: 5 }],
+    });
+    det = pedSvc.getPedidoDetalle(pedId);
+    assert.equal(det.pedido.estado, 'Confirmado');
+    assert.equal(det.snapshot[0].cantidad_requerida, 10, 'updatePedido debe recalcular snapshot');
+
+    const ordenId = opSvc.createOrden({
+      plantilla_id: ptPltId,
+      pedido_id: pedId,
+      receta_id: recId,
+      fecha_inicio: '2026-12-20',
+    });
+
+    det = pedSvc.getPedidoDetalle(pedId);
+    assert.equal(det.pedido.estado, 'En Producción', 'createOrden debe pasar el pedido a En Producción');
+
+    const ocs = ocSvc.listOrdenesCompra({ proveedor_id: provId });
+    assert.equal(ocs.length, 1, 'debe generar OC usando fallback producto_proveedores');
+    assert.equal(ocs[0].origen_tipo, 'orden');
+    assert.equal(ocs[0].origen_id, ordenId);
+    const ocDet = ocSvc.getOrdenCompraById(ocs[0].id);
+    assert.equal(ocDet.lineas[0].cantidad, 10);
   });
 });
