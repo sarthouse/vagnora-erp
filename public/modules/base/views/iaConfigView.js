@@ -63,7 +63,7 @@ export async function renderIaConfigView() {
           },
           {
             name: 'api_key',
-            label: cfg.tiene_api_key ? 'Clave de API (dejar vacío para conservar la actual)' : 'Clave de API de Gemini',
+            label: cfg.tiene_api_key ? 'Clave de API (dejar vacío para conservar la actual)' : 'Clave de API',
             type: 'custom',
             help: 'La del proveedor elegido (Google AI Studio, OpenAI o Anthropic). Queda cifrada en la base de la empresa.',
             render: (host, st) => {
