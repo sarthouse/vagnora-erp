@@ -436,17 +436,19 @@ export async function mountCostoLaboralSection(hostEl) {
           <span class="muted text-sm">Bruto + contribuciones patronales + provisiones de SAC y vacaciones; y ausentismo del período.</span>
         </div>
       </div>
-      <div class="mb-sm">
-        <label for="costo-lab-periodo">Período</label>
-        <input type="month" id="costo-lab-periodo" class="input" value="${periodoActual}">
-        <button type="button" class="btn btn-secondary btn-sm" id="costo-lab-aplicar">Ver</button>
-        <button type="button" class="btn btn-sm" id="costo-lab-pdf">Imprimir PDF</button>
-        <button type="button" class="btn btn-sm" id="costo-lab-csv">Exportar CSV</button>
-        <button type="button" class="btn btn-sm" id="ausentismo-pdf">Ausentismo PDF</button>
-        <button type="button" class="btn btn-sm" id="ausentismo-csv">Ausentismo CSV</button>
+      <div class="card-body">
+        <div class="flex-row-md mb-md">
+          <label for="costo-lab-periodo" class="text-sm muted">Período</label>
+          <input type="month" id="costo-lab-periodo" class="input w-auto" value="${periodoActual}">
+          <button type="button" class="btn btn-secondary btn-sm" id="costo-lab-aplicar">Ver</button>
+          <button type="button" class="btn btn-sm" id="costo-lab-pdf">Imprimir PDF</button>
+          <button type="button" class="btn btn-sm" id="costo-lab-csv">Exportar CSV</button>
+          <button type="button" class="btn btn-sm" id="ausentismo-pdf">Ausentismo PDF</button>
+          <button type="button" class="btn btn-sm" id="ausentismo-csv">Ausentismo CSV</button>
+        </div>
+        <div id="costo-lab-kpis"></div>
+        <div id="costo-lab-ausentismo" class="mb-0"></div>
       </div>
-      <div id="costo-lab-kpis"></div>
-      <div id="costo-lab-ausentismo" class="mb-md"></div>
       <div id="costo-lab-table"></div>
     </div>
   `;

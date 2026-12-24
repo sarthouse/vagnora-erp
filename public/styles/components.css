@@ -159,6 +159,7 @@
 }
 
 .card-body { padding: 16px; }
+.card-body .kv-grid { padding: 0; }
 
 /* Ayuda de campo: ícono con tooltip propio ([data-help], ver lib/tooltip.js) */
 .field-help-icon {
