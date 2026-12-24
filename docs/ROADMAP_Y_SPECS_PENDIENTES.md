@@ -375,3 +375,21 @@ Con `IaService` (Gemini, OpenAI y Claude cifrado por empresa, rate-limit y featu
 
 - Ningún flujo de IA ejecuta escrituras fiscales, contables o de stock sin confirmación explícita del usuario; toda sugerencia nace como borrador o texto editable.
 - Cada frente respeta el aislamiento por empresa, el feature flag de su módulo y el rate-limit por usuario, degradando con mensaje claro cuando la IA está apagada o sin clave.
+
+---
+
+## 16. Optimización de carga, listados e integraciones — [PENDIENTE M]
+
+Ya se recortaron `raw_json`, `meta_data_json` y `snapshot_json` de los listados que no los consumen en pantalla (`listWooPedidos`, `listWooProductos`, `listWooClientes`, `listWooCupones`, `listMeliPublicaciones`, `listarMovimientos`, `listVentas`, `listCompras`, `listOrdenesCompra`, `listOrdenes`) y se pasó el vínculo inline de productos WooCommerce a actualización en el lugar sin recargar la vista. Quedan pendientes las siguientes mejoras detectadas en el HAR de `/woo` y en la auditoría de módulos:
+
+- **Recorte de blobs en `listMeliOrdenes` y `listarPagos` (MP)**: exponer endpoint de detalle por ID (o proyección mínima para `desgloseImpuestosPago`) para quitar `raw_json` y `billing_info_json` de ambos listados sin romper `meliView.js` ni `mpView.js`. Corregir también `listMeliPublicaciones` para que aplique el filtro `tienda_id` que recibe el wrapper.
+- **Carga lazy por pestaña en integraciones (`/woo`, `/mercadolibre`, `/mercadopago`)**: hoy `/woo` dispara 18 llamadas API en paralelo al entrar aunque se vea una sola solapa, y vuelve a dispararlas tras sincronizar. Cargar cada pestaña bajo demanda y evitar recargar catálogos maestros (`ubicaciones`, `diarios`, `terminos-pago`, `metodos-pago`, `cuentas`) al terminar un sync.
+- **Paginación real en servidor para `/api/woo/pedidos` y `/api/woo/productos`**: conectar el `limit`/`offset` ya soportado en el backend con búsqueda y paginación en `wooView.js` para no traer todo el histórico en una sola petición.
+- **`import()` dinámico por ruta en módulos del frontend**: hoy en `/woo` se descargan vistas no usadas (`configView.js`, `contactosView.js`, `integracionesView.js`) por imports estáticos en `public/modules/*/index.js`. Pasar las vistas pesadas a `import()` por ruta reduce el JS inicial.
+- **Cache-busting por prefijo `/v/<buildId>/` en `server.js`**: dado que el proxy/CDN de Hostinger aplica `Cache-Control: public, max-age=604800` a `.js` y `.css`, servir el árbol con prefijo versionado por deploy evita módulos viejos en caché del navegador y permite aprovechar esos 7 días de caché de forma segura.
+
+### Criterio de aceptación
+
+- Ningún listado de integración ni documento ERP devuelve `raw_json`, `billing_info_json` ni `snapshot_json`; esos campos se sirven únicamente en los endpoints de detalle o impresión PDF.
+- Abrir `/woo`, `/mercadolibre` o `/mercadopago` solicita únicamente los datos de la pestaña activa y no descarga vistas de otros módulos.
+- Tras un deploy con caché CDN activa, el navegador carga automáticamente el árbol JS/CSS nuevo sin requerir *Disable cache* ni `Ctrl + Shift + R`.
