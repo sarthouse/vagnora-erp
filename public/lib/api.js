@@ -148,7 +148,11 @@ function clonarCache(valor) {
 
 function claveCacheGet(url) {
   const pathname = String(url || '').split('?')[0];
-  return CACHEABLE_GET.has(pathname) ? String(url) : null;
+  if (!CACHEABLE_GET.has(pathname)) return null;
+  // La clave incluye la empresa activa: una respuesta cacheada bajo otra
+  // empresa nunca se sirve tras un cambio de contexto.
+  const empId = (typeof window !== 'undefined' ? window.__currentUser?.empresa_id : null) ?? '';
+  return `${empId}:${url}`;
 }
 
 export async function api(url, options = {}) {

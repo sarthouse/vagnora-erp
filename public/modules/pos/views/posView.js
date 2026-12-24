@@ -57,7 +57,12 @@ export async function renderPosView() {
   const offlineHabilitado = () => typeof window.__featureEnabled !== 'function' || window.__featureEnabled('pos.offline');
 
   const offlineDbName = () => {
-    try { return new URLSearchParams(window.location.search).get('db') || 'default'; } catch { return 'default'; }
+    // La clave incluye la empresa: una venta encolada bajo una empresa nunca
+    // se sincroniza bajo otra por más que cambie la empresa activa.
+    try {
+      const dbName = new URLSearchParams(window.location.search).get('db') || window.__currentDbName || 'default';
+      return `${dbName}:e${window.__currentUser?.empresa_id || 's-emp'}`;
+    } catch { return 'default:s-emp'; }
   };
 
   const refrescarColaOffline = () => {
