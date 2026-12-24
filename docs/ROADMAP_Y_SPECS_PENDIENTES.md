@@ -358,3 +358,20 @@ Ya entró la base: el requerimiento tiene taller por defecto (precedencia receta
 - Cada empresa lista y opera solo con sus ubicaciones; el fallback de entrega resuelve `PROD-TERM`/`DEP-CENTRAL` de la empresa activa.
 - El stock histórico conserva su empresa (vive en los quants) y no requiere migración de movimientos.
 - Una empresa nueva nace con su árbol de ubicaciones sembrado, sin pasos manuales.
+
+---
+
+## 15. Expansión de IA sobre el motor multi-proveedor — [PENDIENTE M]
+
+Con `IaService` (Gemini, OpenAI y Claude cifrado por empresa, rate-limit y feature flag) ya operativo como V1 en Conversaciones, los siguientes frentes reutilizan esa misma base manteniendo siempre la regla de **asistente de consulta o borrador** (nunca confirma asientos, CAE ni movimientos de stock de forma autónoma):
+
+- **Bot de Conversaciones v2 (consultas de solo lectura)**: exponer herramientas acotadas de solo lectura sobre los servicios del ERP (stock por SKU, ventas del período, saldo de caja, estado de OPs/requerimientos y vencimientos) para responder en lenguaje natural sin memorizar comandos.
+- **CRM y Preguntas de Mercado Libre / WhatsApp**: botón *«Sugerir respuesta»* que pre-llena el borrador leyendo los últimos mensajes y el stock/precio real del producto consultado (con envío manual del operador), y botón *«Resumir hilo»* para guardar una nota interna en CRM o Casos/RMA.
+- **Carga de Compras desde PDF/foto de factura (Visión multimodo)**: extraer CUIT, tipo/punto de venta/número, fecha, líneas, IVA y percepciones para pre-llenar un borrador de Compra que el usuario revisa y confirma.
+- **Catálogo y Canales (WooCommerce / Mercado Libre)**: botón *«Redactar descripción»* en la ficha de plantilla usando sus atributos reales (categoría, variantes, UDM).
+- **Conciliación bancaria / MP y analítica MRP**: sugerir `plan_cuenta_id` o categoría de gasto en movimientos sin regla previa, y generar resúmenes bajo demanda en Costos Consolidados y Scorecard de Talleres.
+
+### Criterio de aceptación
+
+- Ningún flujo de IA ejecuta escrituras fiscales, contables o de stock sin confirmación explícita del usuario; toda sugerencia nace como borrador o texto editable.
+- Cada frente respeta el aislamiento por empresa, el feature flag de su módulo y el rate-limit por usuario, degradando con mensaje claro cuando la IA está apagada o sin clave.
