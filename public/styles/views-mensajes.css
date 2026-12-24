@@ -250,6 +250,14 @@
 .msg-composer .btn-icon { width: 42px; height: 42px; min-height: 42px; }
 .msg-enviar-icono { width: 42px; align-self: stretch; display: inline-flex; align-items: center; justify-content: center; }
 .msg-enviar-icono[hidden] { display: none; }
+@media (max-width: 640px) {
+  .msg-composer { flex-wrap: wrap; padding: 10px 12px 12px; }
+  .msg-composer .msg-composer-btns { order: 1; }
+  .msg-composer #msg-programar-btn { order: 2; }
+  .msg-composer textarea { flex: 1 1 0; min-width: 0; order: 3; }
+  .msg-composer #msg-enviar-icono { order: 4; }
+  .msg-composer #msg-grabar { order: 5; }
+}
 .msg-fondo-seccion { margin-top: 18px; display: flex; flex-direction: column; gap: 8px; align-items: flex-start; }
 .msg-fondo-seccion h4 { margin: 0; font-size: var(--fs-md); }
 .msg-fondo-paleta { display: flex; flex-direction: column; gap: 6px; }
