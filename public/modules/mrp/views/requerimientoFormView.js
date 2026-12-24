@@ -122,7 +122,7 @@ export async function renderRequerimientoFormView({ id } = {}) {
             </span>
             ${!isEdit ? `
             <div class="actions mb-sm">
-              <button type="button" class="btn btn-sm" id="req-repetir-lote">Repetir último lote</button>
+              <button type="button" class="btn" id="req-repetir-lote">Repetir último lote</button>
             </div>` : ''}
             <div id="requerimiento-var-sheet"></div>
           </div>
