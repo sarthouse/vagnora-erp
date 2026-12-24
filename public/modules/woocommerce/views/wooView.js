@@ -1411,8 +1411,48 @@ export async function renderWooView() {
           ],
         });
 
-        // Vínculo inline: combo buscable en la celda; al elegir guarda al instante.
+        // Vínculo inline: combo buscable en la celda; al elegir guarda al instante
+        // y actualiza la fila en el lugar sin recargar toda la vista ni perder el scroll.
         cleanupOrphanComboMenus();
+        const actualizarPillsWoo = () => {
+          const setPill = (key, label) => {
+            const btn = root.querySelector(`[data-woo-prod-pill="${key}"]`);
+            if (btn) btn.textContent = label;
+          };
+          setPill('all', `Todos (${productos.length})`);
+          setPill('unlinked', `Sin vincular (${productos.filter(r => !r.producto_id).length})`);
+          setPill('linked', `Vinculados (${productos.filter(r => Boolean(r.producto_id)).length})`);
+          setPill('sku_diff', `SKU distinto (${productos.filter(r => r.producto_id && r.sku && r.local_sku && String(r.sku).trim() !== String(r.local_sku).trim()).length})`);
+          setPill('simple', `Simples (${productos.filter(r => r.tipo === 'simple').length})`);
+          setPill('variable', `Variables (${productos.filter(r => r.tipo === 'variable').length})`);
+        };
+        const actualizarFilaVinculo = (row, cellEl) => {
+          const tr = cellEl?.closest('tr');
+          cellEl?.classList.toggle('vinc-pendiente', !row.producto_id);
+          if (tr) {
+            const skuTd = tr.querySelector('td code')?.closest('td');
+            if (skuTd) {
+              const diff = row.producto_id && row.sku && row.local_sku && String(row.sku).trim() !== String(row.local_sku).trim();
+              skuTd.innerHTML = `<code>${esc(row.sku || '-')}</code>${diff ? ` <span class="badge badge-parcial" title="ERP: ${esc(row.local_sku)}">Código distinto</span>` : ''}`;
+            }
+            const actDiv = tr.querySelector('td:last-child .actions');
+            if (actDiv) {
+              actDiv.innerHTML = !row.producto_id
+                ? `${renderActionBtn({ icon: 'view', title: 'Ver detalle', className: 'woo-btn-ver-prod', attrs: { 'data-id': row.id } })}${renderActionBtn({ icon: 'plus', title: 'Importar producto al ERP', className: 'woo-btn-imp-prod', attrs: { 'data-id': row.id } })}`
+                : `${renderActionBtn({ icon: 'view', title: 'Ver detalle', className: 'woo-btn-ver-prod', attrs: { 'data-id': row.id } })}${renderActionBtn({ icon: 'sync', title: 'Sincronizar stock y precio', className: 'woo-btn-sync-prod', attrs: { 'data-prod-id': row.producto_id } })}${renderActionBtn({ icon: 'cancel', title: 'Desvincular producto', variant: 'danger', className: 'woo-btn-unlink-prod', attrs: { 'data-id': row.id } })}`;
+            }
+          }
+          actualizarPillsWoo();
+        };
+        const enfocarSiguientePendiente = (cellActual) => {
+          const celdas = Array.from(root.querySelectorAll('#woo-productos-sheet [data-woo-vinc-row]'));
+          const idx = celdas.indexOf(cellActual);
+          const siguiente = celdas.slice(idx + 1).find(c => c.classList.contains('vinc-pendiente'))
+            || celdas.slice(0, Math.max(0, idx)).find(c => c.classList.contains('vinc-pendiente'));
+          const input = siguiente?.querySelector('input');
+          if (input) input.focus({ preventScroll: false });
+        };
+
         const productoItemsInline = (localProductos || []).map(p => ({
           value: String(p.id),
           label: `${p.sku ? `${p.sku} · ` : ''}${p.nombre || `Producto #${p.id}`}`,
@@ -1432,8 +1472,14 @@ export async function renderWooView() {
               if (!productoId || productoId === Number(row.producto_id || 0)) return;
               try {
                 await api(`/api/woo/productos/${row.id}/vincular`, { method: 'PUT', body: { producto_id: productoId } });
+                const prodLocal = (localProductos || []).find(p => Number(p.id) === productoId);
+                row.producto_id = productoId;
+                row.local_nombre = prodLocal?.nombre || '';
+                row.local_sku = prodLocal?.sku || '';
+                row.local_precio = prodLocal?.precio ?? row.local_precio;
+                actualizarFilaVinculo(row, cell);
                 toast('Producto vinculado con ERP', 'success');
-                await renderWooView();
+                enfocarSiguientePendiente(cell);
               } catch (err) {
                 toast(err.message || 'Error vinculando producto', 'error');
                 renderWooProductos();
@@ -1482,10 +1528,35 @@ export async function renderWooView() {
         }
         const unlinkBtn = ev.target.closest('.woo-btn-unlink-prod');
         if (unlinkBtn) {
+          const rowId = Number(unlinkBtn.dataset.id);
           try {
-            await api(`/api/woo/productos/${Number(unlinkBtn.dataset.id)}/vincular`, { method: 'DELETE' });
+            await api(`/api/woo/productos/${rowId}/vincular`, { method: 'DELETE' });
+            const row = productos.find(r => Number(r.id) === rowId);
+            if (row) {
+              row.producto_id = null;
+              row.local_nombre = '';
+              row.local_sku = '';
+              const tr = unlinkBtn.closest('tr');
+              const cell = tr?.querySelector('[data-woo-vinc-row]');
+              cell?.classList.add('vinc-pendiente');
+              const inp = cell?.querySelector('input');
+              if (inp) inp.value = '';
+              const skuTd = tr?.querySelector('td code')?.closest('td');
+              if (skuTd) skuTd.innerHTML = `<code>${esc(row.sku || '-')}</code>`;
+              const actDiv = tr?.querySelector('td:last-child .actions');
+              if (actDiv) {
+                actDiv.innerHTML = `${renderActionBtn({ icon: 'view', title: 'Ver detalle', className: 'woo-btn-ver-prod', attrs: { 'data-id': row.id } })}${renderActionBtn({ icon: 'plus', title: 'Importar producto al ERP', className: 'woo-btn-imp-prod', attrs: { 'data-id': row.id } })}`;
+              }
+              const setPill = (key, label) => {
+                const btn = root.querySelector(`[data-woo-prod-pill="${key}"]`);
+                if (btn) btn.textContent = label;
+              };
+              setPill('all', `Todos (${productos.length})`);
+              setPill('unlinked', `Sin vincular (${productos.filter(r => !r.producto_id).length})`);
+              setPill('linked', `Vinculados (${productos.filter(r => Boolean(r.producto_id)).length})`);
+              setPill('sku_diff', `SKU distinto (${productos.filter(r => r.producto_id && r.sku && r.local_sku && String(r.sku).trim() !== String(r.local_sku).trim()).length})`);
+            }
             toast('Producto desvinculado', 'success');
-            await renderWooView();
           } catch (err) {
             toast(err.message || 'Error desvinculando producto', 'error');
           }
