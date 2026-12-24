@@ -155,20 +155,25 @@ export async function renderAfipConfigView() {
                   activo: 1,
                 }),
                 onCreateRow: async (row) => {
-                  const res = await api('/api/puntos-venta', {
-                    method: 'POST',
-                    body: JSON.stringify({
-                      numero: Number(row.numero),
-                      nombre: row.nombre,
-                      ubicacion_id: row.ubicacion_id ? Number(row.ubicacion_id) : null,
-                      es_electronica: Boolean(row.es_electronica),
-                      es_default: Boolean(row.es_default),
-                      activo: row.activo !== undefined ? Boolean(row.activo) : true,
-                    }),
-                  });
-                  row.id = res?.id;
-                  toast('Punto de venta creado');
-                  await renderAfipConfigView();
+                  try {
+                    const res = await api('/api/puntos-venta', {
+                      method: 'POST',
+                      body: JSON.stringify({
+                        numero: Number(row.numero),
+                        nombre: row.nombre,
+                        ubicacion_id: row.ubicacion_id ? Number(row.ubicacion_id) : null,
+                        es_electronica: Boolean(row.es_electronica),
+                        es_default: Boolean(row.es_default),
+                        activo: row.activo !== undefined ? Boolean(row.activo) : true,
+                      }),
+                    });
+                    row.id = res?.id;
+                    toast('Punto de venta creado');
+                    await renderAfipConfigView();
+                  } catch (err) {
+                    toast(err.message, true);
+                    await renderAfipConfigView();
+                  }
                 },
                 onDeleteRow: async (row) => {
                   const target = row?.row || row;
@@ -232,21 +237,26 @@ export async function renderAfipConfigView() {
                   activo: 1,
                 }),
                 onCreateRow: async (row) => {
-                  const res = await api('/api/config/puntos-venta/cais', {
-                    method: 'POST',
-                    body: JSON.stringify({
-                      punto_venta_id: Number(row.punto_venta_id),
-                      tipo_comprobante_code: row.tipo_comprobante_code || 'REM-R',
-                      cai: String(row.cai || '').trim(),
-                      fecha_vencimiento: row.fecha_vencimiento,
-                      numero_desde: Number(row.numero_desde || 1),
-                      numero_hasta: Number(row.numero_hasta || 99999999),
-                      activo: row.activo !== undefined ? Boolean(row.activo) : true,
-                    }),
-                  });
-                  row.id = res?.id;
-                  toast('CAI registrado');
-                  await renderAfipConfigView();
+                  try {
+                    const res = await api('/api/config/puntos-venta/cais', {
+                      method: 'POST',
+                      body: JSON.stringify({
+                        punto_venta_id: Number(row.punto_venta_id),
+                        tipo_comprobante_code: row.tipo_comprobante_code || 'REM-R',
+                        cai: String(row.cai || '').trim(),
+                        fecha_vencimiento: row.fecha_vencimiento,
+                        numero_desde: Number(row.numero_desde || 1),
+                        numero_hasta: Number(row.numero_hasta || 99999999),
+                        activo: row.activo !== undefined ? Boolean(row.activo) : true,
+                      }),
+                    });
+                    row.id = res?.id;
+                    toast('CAI registrado');
+                    await renderAfipConfigView();
+                  } catch (err) {
+                    toast(err.message, true);
+                    await renderAfipConfigView();
+                  }
                 },
                 onDeleteRow: async (row) => {
                   const target = row?.row || row;
