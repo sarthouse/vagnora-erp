@@ -1,4 +1,6 @@
 import fs from 'node:fs';
+import http from 'node:http';
+import https from 'node:https';
 import path from 'node:path';
 import { DB_DIR } from '../../../db.js';
 import { BaseRepository } from '../../../core/BaseRepository.js';
@@ -202,6 +204,18 @@ function extractAllBlocks(xml, tagName) {
   return out;
 }
 
+// El servidor de producción de ARCA negocia DH de 1024 bits y OpenSSL 3 lo
+// rechaza («dh key too small»); homologación ya usa 2048. Solo el transporte
+// SOAP de AFIP baja el nivel de seguridad TLS para poder conectar en ambos.
+const afipTlsAgent = new https.Agent({ minDHSize: 1024, ciphers: 'DEFAULT@SECLEVEL=1', keepAlive: true, maxSockets: 4 });
+
+// Solo para tests: permite sustituir el transporte HTTPS por un fetch falso
+// con la misma firma (url, opts) => { status, text() }.
+let soapFetchForTests = null;
+export function setSoapFetchForTests(fn) {
+  soapFetchForTests = typeof fn === 'function' ? fn : null;
+}
+
 async function soapPost(url, soapAction, envelopeXml) {
   const headers = {
     'Content-Type': 'text/xml; charset=utf-8',
@@ -209,26 +223,42 @@ async function soapPost(url, soapAction, envelopeXml) {
   if (soapAction !== undefined && soapAction !== null) {
     headers.SOAPAction = `"${soapAction}"`;
   }
-  let res;
+  let parsed;
   try {
-    res = await fetch(url, {
-      method: 'POST',
-      headers,
-      body: envelopeXml,
-      signal: AbortSignal.timeout(25000),
-    });
-  } catch (err) {
-    throw new Error(`Error de red comunicándose con AFIP (${url}): ${err.message}`);
+    parsed = new URL(url);
+  } catch {
+    throw new Error(`URL de AFIP inválida: ${url}`);
   }
-  const text = await res.text();
-  const fault = extractTag(text, 'faultstring');
+  const esHttps = parsed.protocol === 'https:';
+  const text = soapFetchForTests
+    ? await soapFetchForTests(url, { method: 'POST', headers, body: envelopeXml })
+        .then(async (r) => ({ status: r.status ?? 200, body: await r.text() }))
+    : await new Promise((resolve, reject) => {
+        const req = (esHttps ? https : http).request({
+          method: 'POST',
+          hostname: parsed.hostname,
+          port: parsed.port || (esHttps ? 443 : 80),
+          path: `${parsed.pathname}${parsed.search}`,
+          headers,
+          agent: esHttps ? afipTlsAgent : undefined,
+          timeout: 25000,
+        }, (res) => {
+          const chunks = [];
+          res.on('data', (c) => chunks.push(c));
+          res.on('end', () => resolve({ status: res.statusCode || 0, body: Buffer.concat(chunks).toString('utf8') }));
+        });
+        req.on('timeout', () => req.destroy(new Error('timeout de 25 s')));
+        req.on('error', (err) => reject(new Error(`Error de red comunicándose con AFIP (${url}): ${err.message}`)));
+        req.end(envelopeXml);
+      });
+  const fault = extractTag(text.body, 'faultstring');
   if (fault) {
     throw new Error(`AFIP SOAP Fault: ${unescXml(fault)}`);
   }
-  if (!res.ok) {
-    throw new Error(`AFIP HTTP ${res.status}: ${text.slice(0, 300)}`);
+  if (text.status < 200 || text.status >= 300) {
+    throw new Error(`AFIP HTTP ${text.status}: ${text.body.slice(0, 300)}`);
   }
-  return text;
+  return text.body;
 }
 
 // ── Lectura / Escritura de configuración AFIP ──────────────────────────────

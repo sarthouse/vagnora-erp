@@ -137,7 +137,9 @@ test('WSAA getAuthToken parsea token/sign, persiste en caché y reutiliza sin re
     const expFuture = new Date(Date.now() + 6 * 60 * 60 * 1000).toISOString();
     let wsaaCalls = 0;
     const origFetch = globalThis.fetch;
-    globalThis.fetch = async (url, opts) => {
+    afipSvc.setSoapFetchForTests(stubFetchAfip);
+    globalThis.fetch = stubFetchAfip;
+    async function stubFetchAfip(url, opts) {
       wsaaCalls++;
       assert.ok(String(url).includes('wsaahomo.afip.gov.ar'));
       assert.ok(String(opts.body).includes('<wsaa:loginCms>'));
@@ -159,6 +161,7 @@ test('WSAA getAuthToken parsea token/sign, persiste en caché y reutiliza sin re
       assert.equal(wsaaCalls, 1);
     } finally {
       globalThis.fetch = origFetch;
+      afipSvc.setSoapFetchForTests(null);
     }
   });
 });
@@ -216,7 +219,9 @@ test('WSFEv1 emitirFacturaAfip aprueba CAE, maneja rechazo Resultado=R y constat
 
     let rejectNext = false;
     const origFetch = globalThis.fetch;
-    globalThis.fetch = async (url, opts) => {
+    afipSvc.setSoapFetchForTests(stubFetchAfip);
+    globalThis.fetch = stubFetchAfip;
+    async function stubFetchAfip(url, opts) {
       const body = String(opts?.body || '');
       if (body.includes('FECompUltimoAutorizado')) {
         return makeSoapResponse('<soap:Envelope><soap:Body><FECompUltimoAutorizadoResponse><FECompUltimoAutorizadoResult><CbteNro>41</CbteNro></FECompUltimoAutorizadoResult></FECompUltimoAutorizadoResponse></soap:Body></soap:Envelope>');
@@ -266,6 +271,7 @@ test('WSFEv1 emitirFacturaAfip aprueba CAE, maneja rechazo Resultado=R y constat
       assert.equal(constRes.constatado, true);
     } finally {
       globalThis.fetch = origFetch;
+      afipSvc.setSoapFetchForTests(null);
     }
   });
 });
@@ -369,7 +375,9 @@ test('WSFEv1 Producción: Tributos, CanMisMonExt (USD), Concepto Servicios, FCE 
     const capturedBodies = [];
     let lastAuthNro = 10;
     const origFetch = globalThis.fetch;
-    globalThis.fetch = async (url, opts) => {
+    afipSvc.setSoapFetchForTests(stubFetchAfip);
+    globalThis.fetch = stubFetchAfip;
+    async function stubFetchAfip(url, opts) {
       const bodyStr = String(opts?.body || '');
       if (url.includes('LoginCms')) {
         return {
@@ -428,6 +436,7 @@ test('WSFEv1 Producción: Tributos, CanMisMonExt (USD), Concepto Servicios, FCE 
       assert.equal(Math.abs(c2.cbte_nro - c1.cbte_nro), 1);
     } finally {
       globalThis.fetch = origFetch;
+      afipSvc.setSoapFetchForTests(null);
     }
   });
 });
@@ -534,7 +543,9 @@ test('WSFEv1 Matriz Comprobantes: FA-B/C, NC-A/B/C y ND-A/B/C con CbtesAsoc y pe
     const captured = [];
     let seq = 100;
     const origFetch = globalThis.fetch;
-    globalThis.fetch = async (url, opts) => {
+    afipSvc.setSoapFetchForTests(stubFetchAfip);
+    globalThis.fetch = stubFetchAfip;
+    async function stubFetchAfip(url, opts) {
       const bodyStr = String(opts?.body || '');
       if (url.includes('LoginCms')) {
         return {
@@ -604,6 +615,7 @@ test('WSFEv1 Matriz Comprobantes: FA-B/C, NC-A/B/C y ND-A/B/C con CbtesAsoc y pe
       }
     } finally {
       globalThis.fetch = origFetch;
+      afipSvc.setSoapFetchForTests(null);
     }
   });
 });
