@@ -21,6 +21,7 @@
 | — | §10 (QR: presets con QR en etiquetas, QR en remitos y documentos operativos, QR en enlaces a terceros y escaneo por cámara) | S/M | El motor de etiquetas y el generador QR propios ya existen; es contenido y lectura, no infraestructura nueva |
 | — | §11 (SMS: cablear el adaptador Twilio existente con cola, registro y bindings transaccionales; MMS descartado en favor de WhatsApp + link al portal) | S | Adaptador y configuración ya existen; falta solo el cableado por eventos |
 | — | §12 (WhatsApp nativo completo y analítica de campañas Meta/TikTok: plantillas, recibos y media; sync de inversión con CPL/ROAS cruzado contra el CRM) | L | WhatsApp entra/sale hoy (webhook + texto); la pauta requiere aprobación de app en Meta y TikTok antes que código |
+| — | §13 (circuito requerimiento→orden→etapas: lanzamiento con pasos previos, órdenes parciales contra pendiente, snapshot al lanzar y aviso al taller) | M | La asignación de taller y la guardia anti-duplicado ya entraron; queda el resto del circuito |
 
 > Completados y retirados de esta tabla en renumeraciones sucesivas (detalle en [COMPLETADOS.md](COMPLETADOS.md), con la numeración vigente al cierre de cada ítem). La tabla queda sin filas de código pendientes: lo que resta vive en las filas condicionales de arriba (credenciales/contratos externos y decisiones de arquitectura).
 
@@ -320,3 +321,21 @@ En campañas, el CRM ya captura el extremo final (`utm_*` + `ctwa_clid` por opor
 - La media entrante se ve y se descarga desde la conversación, sin perder el texto ni la atribución del referral.
 - La solapa de campañas muestra por campaña y día el gasto de la plataforma junto a leads, ganados y monto del CRM, con CPL y ROAS que cuadran contra ambas fuentes.
 - Sin credenciales (o vencidas), la pantalla degrada con el error legible y la última foto sincronizada, nunca con ceros silenciosos.
+
+---
+
+## 13. Circuito requerimiento → orden → etapas: arreglos restantes — [PENDIENTE M]
+
+Ya entró la base: el requerimiento tiene taller por defecto (precedencia receta → requerimiento → configuración de etapa al crear la orden), la API valida que el contacto sea taller, hay guardia que impide lanzar una segunda orden sobre el mismo requerimiento, la reasignación de taller recalcula la tarifa snapshot y se bloquea con saldo enviado o compra ya imputada, y la ficha de la orden tiene asignación masiva a etapas sin taller. Queda planificado:
+
+- **Lanzamiento con paso previo**: «Lanzar Orden de Producción» hoy crea la orden en un clic sin elegir taller, lote ni fecha objetivo. Pasar a un modal previo con esos datos (taller por defecto del requerimiento preseleccionado, fecha de inicio/objetivo editables), reutilizando el alta de orden.
+- **Órdenes parciales contra cantidad pendiente**: la guardia actual bloquea cualquier segunda orden; el flujo completo calcula el pendiente (líneas del requerimiento menos órdenes activas ya lanzadas) y permite lanzar parciales hasta agotar la cantidad, con el estado del requerimiento derivado (En Producción → Entrega Parcial → Entregado) sin edición manual.
+- **Snapshot de insumos al lanzar**: si la receta cambia después de creado el requerimiento, su snapshot queda viejo hasta editar el pedido. Al lanzar la orden se debe recalcular contra la receta vigente (o avisar la diferencia) y dejar constancia en la orden.
+- **Aviso al taller al asignar o reasignar**: generar el enlace de portal de la etapa automáticamente y notificar (correo/tópico) cuando una etapa recibe taller por primera vez o cambia, en línea con las comunicaciones fehacientes de la §7.
+- **Flujo presupuesto → curva → requerimientos**: `createPedidosFromCurva` no propaga taller por defecto ni fecha estimada por grupo; alinearlo con el alta manual de requerimiento.
+
+### Criterio de aceptación
+
+- Lanzar una orden parcial dos veces no supera la cantidad del requerimiento, y el estado del requerimiento refleja lo lanzado sin intervención manual.
+- La orden lanzada consume insumos de la receta vigente al momento del lanzamiento, con la diferencia visible si el snapshot del requerimiento venía viejo.
+- Asignar un taller a una etapa sin taller deja el enlace de portal del taller disponible sin pasos manuales extra.
