@@ -99,6 +99,9 @@ const CONFIRM_BEFORE_SEND = [
   { method: 'PUT', path: '/api/mercadopago/config', label: 'guardar credenciales de Mercado Pago' },
   { method: 'POST', path: '/api/mercadopago/cuentas', label: 'crear una cuenta de Mercado Pago' },
   { method: 'PUT', path: '/api/crm/canales', label: 'guardar credenciales de canales CRM' },
+  { method: 'POST', path: '/api/afip/generar-keys', label: 'generar claves criptográficas AFIP' },
+  { method: 'POST', path: '/api/afip/subir-crt', label: 'cargar certificado AFIP' },
+  { method: 'PUT', path: '/api/afip/entorno', label: 'cambiar entorno AFIP' },
 ];
 
 function confirmLabelFor(url, method) {
