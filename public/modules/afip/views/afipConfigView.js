@@ -213,6 +213,9 @@ export async function renderAfipConfigView() {
                     };
                     await api(`/api/puntos-venta/${row.id}`, { method: 'PUT', body: JSON.stringify(payload) });
                     toast('Punto de venta actualizado');
+                    // Al marcar un Default, el servidor desmarca los demás:
+                    // se repinta la grilla para que no queden dos «Sí» visibles.
+                    if (key === 'es_default') await renderAfipConfigView();
                   } catch (err) {
                     toast(err.message, true);
                     await renderAfipConfigView();
