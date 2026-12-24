@@ -154,7 +154,7 @@ export async function renderAfipConfigView() {
                   es_default: 0,
                   activo: 1,
                 }),
-                onCreateRow: async (row) => {
+                onCreateRow: async ({ row }) => {
                   try {
                     const res = await api('/api/puntos-venta', {
                       method: 'POST',
@@ -236,7 +236,7 @@ export async function renderAfipConfigView() {
                   numero_hasta: 99999999,
                   activo: 1,
                 }),
-                onCreateRow: async (row) => {
+                onCreateRow: async ({ row }) => {
                   try {
                     const res = await api('/api/config/puntos-venta/cais', {
                       method: 'POST',
