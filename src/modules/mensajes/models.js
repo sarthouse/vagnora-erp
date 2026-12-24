@@ -307,4 +307,16 @@ export const MENSAJES_MODELS = {
       { name: 'idx_mensajes_canal_miembros_usuario', columns: ['empresa_id', 'usuario_id'] },
     ],
   },
+
+  ia_config: {
+    table: 'ia_config',
+    fields: {
+      empresa_id: { type: 'INTEGER', notNull: true, default: 1, references: 'empresas(id)', onDelete: 'RESTRICT' },
+      proveedor: { type: 'TEXT', notNull: true, default: 'gemini' },
+      modelo: { type: 'TEXT', notNull: true, default: 'gemini-2.5-flash' },
+      api_key_enc: { type: 'TEXT', default: '' },
+      activo: { type: 'INTEGER', notNull: true, default: 0, boolean: true },
+    },
+    constraints: ['UNIQUE(empresa_id)'],
+  },
 };

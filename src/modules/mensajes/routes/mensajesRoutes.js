@@ -1,8 +1,9 @@
 import fs from 'node:fs';
 import { createRouter, orNotFound, json } from '../../../routes/http.js';
-import { checkRateLimit } from '../../../middlewares/security.js';
+import { checkRateLimit, requirePasswordConfirmation } from '../../../middlewares/security.js';
 import { defaultConversacionesService } from '../services/conversacionesService.js';
 import { defaultPushService } from '../services/pushService.js';
+import { defaultIaService } from '../services/iaService.js';
 
 const svc = defaultConversacionesService;
 
@@ -43,6 +44,11 @@ const router = createRouter()
   .post('/api/mensajes/push/suscribir', ({ body, user }) => defaultPushService.suscribir(user, body || {}), { status: 201 })
   .post('/api/mensajes/push/desuscribir', ({ body, user }) => defaultPushService.desuscribir(user, body?.endpoint || ''))
   .put('/api/mensajes/preferencias', ({ body, user }) => svc.guardarPreferencias(user, body || {}))
+  .get('/api/mensajes/ia/config', ({ user }) => defaultIaService.obtenerConfig(user))
+  .put('/api/mensajes/ia/config', ({ req, res, body, user }) => {
+    if (requirePasswordConfirmation(req, res, user, body, { actionLabel: 'guardar la configuración de IA del bot' })) return;
+    return defaultIaService.guardarConfig(user, body || {});
+  })
   .get('/api/mensajes/llamadas/ice', ({ user }) => { svc._validarParticipante(user); return svc.getIceServers(); })
   .post('/api/mensajes/llamadas/senal', ({ body, user }) => svc.senalarLlamada(user, body || {}))
   .post('/api/mensajes/llamadas/grupo/unirse', ({ body, user }) => orNotFound(svc.unirseLlamadaGrupo(user, Number(body?.canal_id || 0), body || {}), 'Canal no encontrado'))

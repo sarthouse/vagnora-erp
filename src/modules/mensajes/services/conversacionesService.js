@@ -11,6 +11,7 @@ import { encryptBuffer, decryptBuffer, isEncryptedBuffer } from '../../../core/c
 import { getAdjuntoMaxBytes } from '../../base/services/configService.js';
 import { ENV } from '../../../config/env.js';
 import { defaultPushService } from './pushService.js';
+import { defaultIaService } from './iaService.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const UPLOADS_MENSAJES_DIR = ENV.UPLOADS_DIR ? path.join(ENV.UPLOADS_DIR, 'mensajes') : path.join(__dirname, '..', '..', '..', 'uploads', 'mensajes');
@@ -44,6 +45,7 @@ export class ConversacionesService {
     this.llamadaRepo = deps.llamadaRepo || new BaseRepository({ model: MODELS.mensajes_llamadas });
     this._salasGrupo = new Map();
     this.cambioRepo = deps.cambioRepo || new BaseRepository({ model: MODELS.entidad_cambios });
+    this.iaService = deps.iaService || defaultIaService;
     this.getEmpresaIdFn = deps.getEmpresaIdFn || null;
   }
 
@@ -2629,6 +2631,7 @@ export class ConversacionesService {
         '**Mi trabajo:** `tareas` · `casos`',
         '**Gráficos como imagen:** `grafico flujo|costos` · `grafico cronograma|calendario` (listados)',
         '**General:** `resumen` · `hora` · `adjunto <texto>`',
+        '**IA (si está activada):** `ia <pregunta>` responde preguntas generales con el proveedor configurado',
         'En un canal: **@vagnora.bot** y el comando, y respondo ahí mismo.',
       ].join('\n');
     }
@@ -3015,6 +3018,16 @@ export class ConversacionesService {
       if (!enLinea.length) return 'No hay nadie conectado ahora además de vos.';
       const lineas = enLinea.map((u) => `${this._nombreUsuario(u)} (${u.estado_presencia || 'disponible'})`);
       return ['Están en línea ahora:', ...lineas].join('\n');
+    }
+
+    if (t === 'ia' || t.startsWith('ia ')) {
+      const pregunta = argTrasPrefijo('ia');
+      if (!pregunta) return 'Escribí tu pregunta después de ia: `ia <pregunta>`.';
+      try {
+        return await this.iaService.preguntar(user, pregunta);
+      } catch (err) {
+        return `No pude responder eso ahora: ${err.message}`;
+      }
     }
 
     return 'No entendí el comando. Escribí **ayuda** para ver lo que puedo hacer.';

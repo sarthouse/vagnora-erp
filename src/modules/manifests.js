@@ -159,6 +159,9 @@ export function registerCoreManifests(registry = defaultModuleRegistry) {
     requires: ['base-auth', 'base-config'],
     models: MENSAJES_MODELS,
     permissions: [],
+    features: [
+      { key: 'ia', label: 'IA del bot (Gemini, OpenAI o Claude): responde con ia <pregunta>', default: false },
+    ],
     routePrefixes: ['/api/mensajes'],
     aclRules: [
       { prefixes: ['/api/mensajes'] },
