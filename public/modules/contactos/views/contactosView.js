@@ -451,10 +451,13 @@ export async function renderContactosView() {
           if (st.rol === 'taller' && !c.es_taller) return false;
           if (st.rol === 'cli' && !c.es_cliente) return false;
           if (st.rol === 'emp' && !c.es_empleado) return false;
-          if (st.origen === 'woo' && !c.woo_id) return false;
-          if (st.origen === 'meli' && !c.meli_buyer_id) return false;
-          if (st.origen === 'directo' && (c.woo_id || c.meli_buyer_id)) return false;
-          if (st.origen === 'canal' && !c.woo_id && !c.meli_buyer_id) return false;
+          const catNorm = String(c.categoria || '').trim().toLowerCase();
+          const esWoo = Boolean(c.woo_id) || catNorm === 'woocommerce';
+          const esMeli = Boolean(c.meli_buyer_id) || catNorm === 'mercado libre' || catNorm === 'mercadolibre';
+          if (st.origen === 'woo' && !esWoo) return false;
+          if (st.origen === 'meli' && !esMeli) return false;
+          if (st.origen === 'directo' && (esWoo || esMeli)) return false;
+          if (st.origen === 'canal' && !esWoo && !esMeli) return false;
           if (st.categoria && String(c.categoria || '').trim() !== st.categoria) return false;
           if (st.saldo === 'con_saldo' && Number(c.saldo_proveedor || 0) <= 0 && Number(c.saldo_cliente || 0) <= 0) return false;
           if (q && !contactoSearchText(c).includes(q)) return false;
