@@ -1,5 +1,5 @@
 import { addRoute, initRouter, navigate } from './router.js';
-import { api, refreshKPIs, setOnUnauthorized, toast } from './lib/api.js';
+import { api, clearApiCache, refreshKPIs, setOnUnauthorized, toast } from './lib/api.js';
 import { mountAppShell, renderTopbarEmpresaSelector, NAV_GROUPS, iniciarPollingNotificaciones } from './lib/appShell.js';
 import { observeMoneyInputs, mountPasswordToggles, setDecimalesConfig, avatarHtml } from './lib/format.js';
 import { initFieldTooltips } from './lib/tooltip.js';
@@ -225,7 +225,17 @@ function setAuthenticatedUI(user) {
     }
     refreshKPIs();
     loadComprobantesCatalog(api, { force: true });
-    renderTopbarEmpresaSelector(user, (nextUser) => {
+    renderTopbarEmpresaSelector(user, async (nextUser) => {
+      // El caché de GETs se clavea por URL: sin limpiarlo, la vista remontada
+      // recibiría las respuestas de la empresa anterior por hasta 60 s.
+      clearApiCache();
+      // Los formatos (decimales, fecha/hora, zona horaria, adjuntos) son de
+      // la empresa activa: se recargan antes de remontar para que la primera
+      // pintura ya use los de la empresa nueva.
+      try {
+        const me = await api('/api/auth/me');
+        if (me?.formatos) setDecimalesConfig(me.formatos);
+      } catch { /* sin formatos frescos sigue el cambio de empresa */ }
       setAuthenticatedUI(nextUser);
       window.dispatchEvent(new PopStateEvent('popstate'));
     });
