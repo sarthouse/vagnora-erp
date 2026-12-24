@@ -111,7 +111,67 @@ Lo que hoy funciona: **recibir** (webhook firmado hacia la Bandeja) y **enviar t
 ## WooCommerce · Mercado Pago · AFIP · Correo
 
 - **WooCommerce / Mercado Pago**: credenciales cifradas con `cryptoVault` al guardar (retrocompatible con legados en claro, que se re-cifran al próximo guardado) y enmascaradas al leer; timeouts de 30 s en ambos (MP: `MP_FETCH_TIMEOUT_MS` en su `fetchImpl` por defecto, respetando un `signal` del caller). Woo sincroniza con la cola `woo_polling` del worker compartido y, al importar pedidos, extrae de `meta_data` la atribución (`_wc_order_attribution_utm_*`, click IDs `fbclid`/`gclid`/`ttclid`/`msclkid`/`ctwa_clid`) y los datos fiscales (CUIT y condición IVA vía `meta_key_cuit`/`meta_key_condicion_iva` configurables, con fallback a claves comunes) hacia el contacto —teléfono normalizado a dígitos— y hacia la oportunidad abierta del CRM, sin pisar valores ya cargados. MP se sincroniza manualmente desde su pantalla (extracto/pagos espejo) y admite `url_notificacion` para callbacks: el receptor público (`POST /api/mercadopago/notificaciones`, firma HMAC validada con el secreto de firma de la cuenta) importa y concilia el pago avisado al instante. WooCommerce suma su receptor (`POST /api/woocommerce/notificaciones`, firma `X-WP-Webhook-Signature` validada contra el secreto del webhook cargado por tienda) para procesar pedidos avisados al momento; en los tres canales el polling sigue como respaldo.
-- **AFIP/ARCA**: emisor/receptor validados antes de pedir el CAE; clave privada cifrada en reposo; los errores de emisión se registran en el log XML y además emiten `afip.error_emision` para poder avisar por Slack.
+- **AFIP/ARCA**: emisor/receptor validados antes de pedir el CAE; clave privada cifrada en reposo; los errores de emisión se registran en el log XML y además emiten `afip.error_emision` para poder avisar por Slack. El detalle del certificado digital está en la subsección siguiente.
+
+### AFIP/ARCA: certificado digital paso a paso
+
+La facturación electrónica por web service (WSFEv1) necesita un certificado X.509 emitido por ARCA para cada CUIT y cada entorno: **homologación y producción son trámites separados**, y el certificado de un ambiente no sirve en el otro. Lo recomendable es validar primero en homologación y repetir el mismo trámite en producción.
+
+**Los tres archivos (no confundirlos)**
+
+- **`.key` (clave privada)**: la genera Vagnora al crear el CSR y queda guardada cifrada en la base de la empresa (con espejo en el directorio de datos, carpeta `afip_crts/`, permisos 0600). **Nunca se muestra ni se descarga**: es el secreto que firma los pedidos a ARCA. Si se regenera el CSR, la clave anterior deja de servir y hay que repetir el trámite completo.
+- **`.csr` (solicitud)**: es el pedido que se le lleva a ARCA («firmame esto»). Sale de Vagnora con el botón **Descargar CSR** y se sube al portal de ARCA. Formato PEM `BEGIN CERTIFICATE REQUEST`.
+- **`.crt` (certificado)**: es lo que ARCA devuelve firmado. Se descarga del portal y se sube a Vagnora con **Guardar Certificado**. Es público: la pantalla muestra su titular, emisor, número de serie y vencimiento, y se puede volver a descargar con **Descargar Certificado**. Los `.pem` son el mismo texto con otra extensión.
+
+**Requisitos previos**
+
+- Empresa activa con **CUIT de 11 dígitos** y razón social cargados (el trámite se repite por cada empresa/CUIT).
+- **Clave Fiscal nivel 3 o superior** del titular.
+- Saber la **condición ante el IVA** (Responsable Inscripto, Monotributista o Exento): define el sistema con el que se crea el punto de venta (ver abajo).
+
+**En Vagnora (generar la solicitud)**
+
+1. Entrá a *Facturación Electrónica → Certificados X.509 / WSFEv1* con la empresa correcta activa en el selector superior.
+2. Elegí el **Entorno ARCA**: Homologación para probar, Producción para facturar de verdad.
+3. Dejá el **Common Name (CSR)** en `vagnora` y tocá **Generar Clave y CSR** (pide confirmar la contraseña actual; si ya había una clave, pregunta antes de reemplazarla).
+4. Tocá **Descargar CSR** y guardá el archivo `.csr`.
+
+**En el portal de ARCA — producción**
+
+1. Con Clave Fiscal, abrí el **Administrador de Relaciones de Clave Fiscal**.
+2. **Adherir Servicio** → `ARCA › Servicios Interactivos › Administración de Certificados Digitales` → Confirmar. (Solo la primera vez.)
+3. Entrá a **Administración de Certificados Digitales** → creá un alias (ej. `vagnora`) → *Agregar certificado / Crear certificado con archivo de solicitud* → subí el `.csr` (formato PKCS#10 si lo pregunta) → Crear.
+4. Descargá el `.crt` firmado desde el ícono de descarga de la fila del certificado.
+5. Volvé al **Administrador de Relaciones** → **Nueva Relación**: en *Servicio* tocá Buscar y elegí `ARCA → WebServices → Facturación Electrónica`; en *Representante* tocá Buscar y elegí tu alias como **Computador Fiscal**; Confirmar. Verificalo con **Consultar**: la relación tiene que aparecer vigente. Este paso autoriza al certificado a usar el servicio; sin él, las facturas fallan aunque el certificado esté cargado.
+6. Servicios opcionales, siempre con el mismo procedimiento (una Nueva Relación por servicio, mismo alias): **Consulta de Constancia de Inscripción** (completa datos del cliente desde el CUIT en el padrón) y **Constatación de Comprobantes** (el botón «Verificar en ARCA» de los comprobantes recibidos). WSAA no lleva relación: es la autenticación que usa el mismo certificado, y las Facturas de Crédito se emiten por el servicio de Facturación Electrónica.
+
+**En el portal de ARCA — homologación**
+
+El ambiente de pruebas usa otro portal: adherí el servicio **WSASS - Autogestión de Certificados Homologación** desde el Administrador de Relaciones (en el entorno de homologación), creá ahí un certificado nuevo con nombre simbólico pegando el CSR generado en Vagnora, y autorizá el servicio `wsfe` (en *Crear autorización a servicio*: alias, CUIT representado y servicio). Los comprobantes de homologación no tienen validez fiscal.
+
+**Punto de venta de web service (en ARCA)**
+
+1. En el inicio de ARCA buscá *Administración de puntos de venta y domicilios* (si no aparece, adherilo como servicio igual que el de certificados).
+2. Elegí tu empresa → *A/B/M de puntos de venta / emisión* → Agregar.
+3. Sistema según la condición: Responsable Inscripto → **RECE para aplicativo y web services**; Monotributista → **Factura Electrónica - Monotributo - Web Services**; Exento → sistema propio de exentos. Nombre de fantasía, domicilio y actividad, Aceptar.
+4. Anotá el número de punto de venta asignado. **No reutilices** uno que ya uses en Comprobantes en Línea: la numeración se pisa y ARCA rechaza los comprobantes.
+
+**De vuelta en Vagnora (cerrar la configuración)**
+
+1. Subí el `.crt` descargado de ARCA y tocá **Guardar Certificado** (pide la contraseña actual). La pantalla muestra el titular, emisor, serie y vencimiento del certificado cargado; si está «Sin Certificado», el `.crt` no quedó guardado.
+2. Verificá que el **Entorno ARCA** coincida con el del certificado (producción con certificado de producción, homologación con el de WSASS): cambiar de entorno no borra la clave ni el certificado, solo invalida los tokens de sesión guardados.
+3. Cargá el número de punto de venta en la solapa **Puntos de Venta** (marcá el predeterminado) y tocá **Probar WSFEv1**.
+4. Emití una primera factura y verificá que vuelva con CAE y numeración en ese punto de venta.
+
+**Errores típicos**
+
+- **«Computador no autorizado»**: falta la Nueva Relación de Facturación Electrónica, o el alias autorizado no es el del certificado cargado; repasá el paso 5 y esperá unos minutos (ARCA tarda en propagar).
+- **Certificado cargado pero la pantalla dice «Sin Certificado»**: el estado local no depende de ARCA; si el `.crt` subido no quedó, la solapa muestra «Pendiente» y falta «clave privada» o «certificado (.crt)» en *Falta configurar*. Para ver el estado crudo sin llamada externa, `GET /api/afip/config` devuelve `tiene_key`, `tiene_csr`, `tiene_crt` y `cert_info`.
+- **Subiste el archivo equivocado**: el que va a ARCA es el `.csr`; el que vuelve a Vagnora es el `.crt`. Si subís el `.csr`, la pantalla lo rechaza por formato.
+- **Mezclar ambientes**: certificado de homologación contra producción (o al revés) falla la autenticación; cada entorno lleva el suyo.
+- **Punto de venta inexistente o con otro sistema**: el comprobante se rechaza; tiene que ser de web service y del sistema de tu condición.
+- **Certificado vencido**: vence a los 2 años; la pantalla avisa cuando faltan menos de 30 días y el vencimiento se ve en la solapa. Renovar es repetir el trámite (nuevo CSR si se regenera la clave).
+- **Generar dos veces el CSR**: no rompe nada, pero el `.crt` válido es el que corresponde al **último** CSR generado; el anterior queda sin efecto.
 - **Correo (base-correo)**: SMTP con credencial cifrada, plantillas con variables, firmas, registro `Enviado`/`Fallido` con reintentos automáticos por el worker (`mail`) y pantalla en Configuración → Correo.
 
 ## Importación y exportación masiva
