@@ -694,6 +694,27 @@ async function main() {
     errors.push(`[Regla 15 - Propiedad de Modelos] src/db/models.js tiene ${modelsAggLines} líneas (máx 120); definir tablas en src/modules/<dominio>/models.js`);
   }
 
+  // Regla 17: el cambio de empresa no debe dejar datos de la empresa anterior.
+  // El callback de switch en public/app.js tiene que limpiar el caché de GETs
+  // (claveado por URL) y recargar los formatos de la empresa activa antes de
+  // remontar la vista; el selector debe seguir pasando por switch-empresa.
+  const erroresAntes17 = errors.length;
+  const switchBlock = (appRaw.match(/renderTopbarEmpresaSelector\(user,[\s\S]*?\n    \}\);/)?.[0] || '')
+    .split('\n').map((l) => stripComments(l)).join('\n');
+  if (!/clearApiCache\(\)/.test(switchBlock)) {
+    errors.push('[Regla 17 - Cambio de Empresa] El callback de cambio de empresa en public/app.js debe llamar a clearApiCache() antes de remontar (los GET cacheados son de la empresa anterior)');
+  }
+  if (!/setDecimalesConfig/.test(switchBlock) || !/\/api\/auth\/me/.test(switchBlock)) {
+    errors.push('[Regla 17 - Cambio de Empresa] El callback de cambio de empresa en public/app.js debe recargar los formatos (/api/auth/me + setDecimalesConfig) de la empresa activa antes de remontar');
+  }
+  const appShellRaw = fileContents.get(path.join(ROOT, 'public/lib/appShell.js')) || '';
+  if (!/\/api\/auth\/switch-empresa/.test(appShellRaw)) {
+    errors.push('[Regla 17 - Cambio de Empresa] public/lib/appShell.js debe cambiar de empresa vía /api/auth/switch-empresa');
+  }
+  if (switchBlock && errors.length === erroresAntes17) {
+    infos.push('[Regla 17 - Cambio de Empresa] Switch limpia caché y recarga formatos de la empresa activa');
+  }
+
   console.log(`=== Auditoría de Reglas (vagnora-erp) [${Date.now() - t0} ms] ===`);
   for (const info of infos) console.log(`INFO: ${info}`);
   for (const warn of warnings) console.log(`WARN: ${warn}`);
