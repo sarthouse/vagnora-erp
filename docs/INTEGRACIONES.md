@@ -159,7 +159,7 @@ El ambiente de pruebas usa otro portal: adherí el servicio **WSASS - Autogesti�
 **De vuelta en Vagnora (cerrar la configuración)**
 
 1. Subí el `.crt` descargado de ARCA y tocá **Guardar Certificado** (pide la contraseña actual). La pantalla muestra el titular, emisor, serie y vencimiento del certificado cargado; si está «Sin Certificado», el `.crt` no quedó guardado.
-2. Verificá que el **Entorno ARCA** coincida con el del certificado (producción con certificado de producción, homologación con el de WSASS): cambiar de entorno no borra la clave ni el certificado, solo invalida los tokens de sesión guardados.
+2. Verificá que el **Entorno ARCA** coincida con el del certificado (producción con certificado de producción, homologación con el de WSASS): cada entorno conserva su propio juego de clave/CSR/certificado en la base de la empresa, así que generar el de homologación no pisa el de producción; cambiar de entorno solo invalida los tokens de sesión guardados.
 3. Cargá el número de punto de venta en la solapa **Puntos de Venta** (marcá el predeterminado) y tocá **Probar WSFEv1**.
 4. Emití una primera factura y verificá que vuelva con CAE y numeración en ese punto de venta.
 
