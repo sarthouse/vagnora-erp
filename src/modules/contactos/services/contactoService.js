@@ -158,10 +158,11 @@ export class ContactoService {
   }
 
   listContactos({ es_proveedor, es_cliente, es_taller, es_empleado, search, include_subcontactos = false, pagination = null, customFields = null } = {}) {
-    let rows = this.contactoRepo.findAll();
-    if (!include_subcontactos || include_subcontactos === '0' || include_subcontactos === false) {
-      rows = rows.filter(c => !c.parent_id);
-    }
+    const allContactos = this.contactoRepo.findAll();
+    const byId = new Map(allContactos.map(c => [Number(c.id), c.nombre]));
+    let rows = (!include_subcontactos || include_subcontactos === '0' || include_subcontactos === false)
+      ? allContactos.filter(c => !c.parent_id)
+      : allContactos;
 
     if (Number(es_proveedor) === 1 || es_proveedor === true) {
       rows = rows.filter(c => Number(c.es_proveedor) === 1 || Number(c.es_taller) === 1);
@@ -174,7 +175,10 @@ export class ContactoService {
     }
     const empleadosPorContacto = new Map();
     try {
-      for (const e of this.empleadoRepo.findAll()) {
+      const emps = typeof this.empleadoRepo.query === 'function'
+        ? this.empleadoRepo.query().select('contacto_id').all()
+        : this.empleadoRepo.findAll();
+      for (const e of emps) {
         if (e.contacto_id) empleadosPorContacto.set(Number(e.contacto_id), e);
       }
     } catch { /* sin legajos cargados */ }
@@ -192,17 +196,24 @@ export class ContactoService {
     }
 
     const docSign = (r) => (r.clase_documento === CLASES_DOCUMENTO.NOTA_CREDITO ? -1 : 1);
-    const comprasMap = sumByContacto(this.compraRepo.findWhere({ estado: ESTADOS_COMPRA.CONFIRMADO }), 'total', () => true, docSign);
-    const pagosMap = sumByContacto(this.pagoRepo.findWhere({ estado: ESTADOS_PAGO.CONFIRMADO }), 'monto');
-    const ventasMap = sumByContacto(
-      this.ventaRepo.findAll(),
-      'total',
-      v => v.estado === ESTADOS_VENTA.CONFIRMADA || v.estado === ESTADOS_VENTA.ENTREGADA,
-      docSign
-    );
-    const cobrosMap = sumByContacto(this.cobroRepo.findWhere({ estado: ESTADOS_COBRO.CONFIRMADO }), 'monto');
+    const comprasRows = typeof this.compraRepo.query === 'function'
+      ? this.compraRepo.query().select('contacto_id, total, clase_documento').where('estado', ESTADOS_COMPRA.CONFIRMADO).all()
+      : this.compraRepo.findWhere({ estado: ESTADOS_COMPRA.CONFIRMADO });
+    const pagosRows = typeof this.pagoRepo.query === 'function'
+      ? this.pagoRepo.query().select('contacto_id, monto').where('estado', ESTADOS_PAGO.CONFIRMADO).all()
+      : this.pagoRepo.findWhere({ estado: ESTADOS_PAGO.CONFIRMADO });
+    const ventasRows = typeof this.ventaRepo.query === 'function'
+      ? this.ventaRepo.query().select('contacto_id, total, clase_documento, estado').whereIn('estado', [ESTADOS_VENTA.CONFIRMADA, ESTADOS_VENTA.ENTREGADA]).all()
+      : this.ventaRepo.findAll().filter(v => v.estado === ESTADOS_VENTA.CONFIRMADA || v.estado === ESTADOS_VENTA.ENTREGADA);
+    const cobrosRows = typeof this.cobroRepo.query === 'function'
+      ? this.cobroRepo.query().select('contacto_id, monto').where('estado', ESTADOS_COBRO.CONFIRMADO).all()
+      : this.cobroRepo.findWhere({ estado: ESTADOS_COBRO.CONFIRMADO });
 
-    const byId = new Map(this.contactoRepo.findAll().map(c => [Number(c.id), c.nombre]));
+    const comprasMap = sumByContacto(comprasRows, 'total', () => true, docSign);
+    const pagosMap = sumByContacto(pagosRows, 'monto');
+    const ventasMap = sumByContacto(ventasRows, 'total', () => true, docSign);
+    const cobrosMap = sumByContacto(cobrosRows, 'monto');
+
     const mapped = rows.map(c => {
       const id = Number(c.id);
       const total_compras = comprasMap.get(id) || 0;
