@@ -4,6 +4,7 @@ import { renderKpiStrip, renderDataTable, renderGroupedBarsChart, mountPageView 
 import { NAV_GROUPS, ICONO_POR_GRUPO_NAV } from '../../../lib/appShell.js';
 import { defaultFrontendRegistry } from '../../../lib/moduleRegistry.js';
 import { ICONS } from '../../../lib/icons.js';
+import { APP_ICONS } from '../../../lib/appIcons.js';
 
 const PERIODO_LABELS = {
   hoy: 'Hoy',
@@ -33,7 +34,7 @@ function buildAppsHtml() {
       if (!visibles.length) return null;
       const primero = visibles[0];
       const href = Array.isArray(primero.children) && primero.children.length ? primero.children[0].href : primero.href;
-      const icono = ICONS[ICONO_POR_GRUPO_NAV[g.key] || 'columns'] || '';
+      const icono = APP_ICONS[g.key] || ICONS[ICONO_POR_GRUPO_NAV[g.key] || 'columns'] || '';
       return `<a class="dash-app-card" href="${esc(href)}" data-link title="${esc(g.title)}"><span class="dash-app-icon">${icono}</span><span class="dash-app-nombre">${esc(g.title)}</span></a>`;
     })
     .filter(Boolean)

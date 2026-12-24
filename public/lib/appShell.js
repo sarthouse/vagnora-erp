@@ -5,6 +5,7 @@ import { toast, api } from './api.js';
 import { defaultFrontendRegistry } from './moduleRegistry.js';
 import { navigate } from '../router.js';
 import { ICONS } from './icons.js';
+import { APP_ICONS } from './appIcons.js';
 import { watchHidBarcodeScanner } from './barcodeScanner.js';
 
 export const ICONO_POR_GRUPO_NAV = {
@@ -375,7 +376,7 @@ export function mountAppShell(targetEl = document.body) {
           <div id="navbar-module-menu" class="navbar-dropdown" role="menu" hidden>
             ${[...NAV_GROUPS].sort((a, b) => a.title.localeCompare(b.title, 'es')).map(g => {
               const hrefModulo = g.items.flatMap(it => (Array.isArray(it.children) && it.children.length ? it.children : [it]))[0]?.href || '/';
-              return `<a href="${esc(hrefModulo)}" data-link class="navbar-dropdown-item" role="menuitem" data-navbar-module="${esc(g.key)}"${g.moduleId ? ` data-module-id="${esc(g.moduleId)}"` : ''}><span class="navbar-module-icon">${ICONS[ICONO_POR_GRUPO_NAV[g.key] || 'columns'] || ''}</span>${esc(g.title)}</a>`;
+              return `<a href="${esc(hrefModulo)}" data-link class="navbar-dropdown-item" role="menuitem" data-navbar-module="${esc(g.key)}"${g.moduleId ? ` data-module-id="${esc(g.moduleId)}"` : ''}><span class="navbar-module-icon">${APP_ICONS[g.key] || ICONS[ICONO_POR_GRUPO_NAV[g.key] || 'columns'] || ''}</span>${esc(g.title)}</a>`;
             }).join('')}
           </div>
         </div>
