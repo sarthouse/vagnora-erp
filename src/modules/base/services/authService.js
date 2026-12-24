@@ -998,7 +998,20 @@ function _descuentoMaxPosDesdeGrupo(b, actual) {
   return Math.min(100, n);
 }
 
-export function createGrupo(b) {
+// Solo un superadmin puede otorgar privilegios de administrador: asignar el
+// grupo Administrador a un usuario o crear/promover un grupo es_admin.
+// Sin actor (llamadas internas confiables/setup) no se aplica la guarda.
+function assertActorPuedeOtorgarAdmin(actor, esAdminGrupo) {
+  if (!actor || actor.es_admin) return;
+  if (esAdminGrupo) {
+    const err = new Error('Solo un administrador puede otorgar privilegios de administrador.');
+    err.status = 403;
+    throw err;
+  }
+}
+
+export function createGrupo(b, actor = null) {
+  assertActorPuedeOtorgarAdmin(actor, Boolean(b.es_admin));
   const nombre = (b.nombre || '').trim();
   if (!nombre) throw new Error('El nombre del grupo es obligatorio');
   const permisos = Array.isArray(b.permisos) ? b.permisos : [];
@@ -1012,10 +1025,11 @@ export function createGrupo(b) {
   });
 }
 
-export function updateGrupo(id, b) {
+export function updateGrupo(id, b, actor = null) {
   const ex = grupoRepo.findById(id);
   if (!ex) return false;
   const esAdmin = b.es_admin !== undefined ? (b.es_admin ? 1 : 0) : ex.es_admin;
+  assertActorPuedeOtorgarAdmin(actor, Boolean(esAdmin) || Boolean(ex.es_admin));
   if (ex.es_admin && !esAdmin && grupoRepo.query().where('es_admin', 1).count() <= 1) {
     throw new Error('No se puede quitar privilegios al único grupo Administrador.');
   }
@@ -1151,7 +1165,11 @@ function sincronizarEmpresasDeUsuario(userId, empresaIds) {
   });
 }
 
-export function createUsuario(b) {
+export function createUsuario(b, actor = null) {
+  if (b.grupo_id) {
+    const g = grupoRepo.query().select('es_admin').where('id', Number(b.grupo_id)).get();
+    assertActorPuedeOtorgarAdmin(actor, Boolean(g?.es_admin));
+  }
   const uname = String(b.username || '').trim().toLowerCase();
   const nombre = String(b.nombre || '').trim();
   if (!uname || !nombre || !b.password) throw new Error('Usuario, nombre y contraseña obligatorios');
@@ -1173,7 +1191,7 @@ export function createUsuario(b) {
   });
 }
 
-export function updateUsuario(id, b) {
+export function updateUsuario(id, b, actor = null) {
   const ex = usuarioRepo.query('u')
     .select('u.*, COALESCE(g.es_admin, 0) as es_admin')
     .leftJoin('grupos', 'g', 'g.id', 'u.grupo_id')
@@ -1183,6 +1201,7 @@ export function updateUsuario(id, b) {
   const nextGrupoId = b.grupo_id !== undefined ? (b.grupo_id ? Number(b.grupo_id) : null) : ex.grupo_id;
   const nextActivo = b.activo !== undefined ? (b.activo ? 1 : 0) : ex.activo;
   const nextIsAdmin = nextGrupoId ? Boolean(grupoRepo.query().select('es_admin').where('id', nextGrupoId).get()?.es_admin) : false;
+  assertActorPuedeOtorgarAdmin(actor, nextIsAdmin);
   if (ex.es_admin && ex.activo && (!nextActivo || !nextIsAdmin)) {
     const activeAdmins = usuarioRepo.query('u')
       .innerJoin('grupos', 'g', 'g.id', 'u.grupo_id')
@@ -1292,7 +1311,8 @@ export class AuthService {
     return this.grupoRepo.findAll({ orderBy: 'id ASC' });
   }
 
-  createGrupo(b) {
+  createGrupo(b, actor = null) {
+    assertActorPuedeOtorgarAdmin(actor, Boolean(b?.es_admin));
     const nombre = String(b?.nombre || '').trim();
     if (!nombre) throw new Error('Nombre de grupo obligatorio');
     return this.grupoRepo.create({

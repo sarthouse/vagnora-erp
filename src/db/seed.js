@@ -155,6 +155,28 @@ const DEFAULT_GRUPOS = [
     es_admin: 1,
   },
   {
+    nombre: 'Administración',
+    descripcion: 'Operación completa del negocio sin gestión de usuarios ni privilegios de administrador',
+    permisos_json: JSON.stringify([
+      'produccion.ver', 'produccion.editar', 'produccion.taller',
+      'inventario.ver', 'inventario.editar', 'inventario.ajustar',
+      'contactos.ver', 'contactos.editar',
+      'compras.ver', 'compras.editar', 'compras.anular',
+      'ventas.ver', 'ventas.editar', 'ventas.anular',
+      'comisiones.liquidar',
+      'casos.ver', 'casos.editar',
+      'flotas.ver', 'flotas.editar',
+      'legal.ver', 'legal.editar', 'legal.privado',
+      'tesoreria.ver', 'tesoreria.editar', 'tesoreria.cobrar', 'tesoreria.pagar',
+      'contabilidad.ver', 'contabilidad.editar', 'contabilidad.cerrar',
+      'rrhh.ver', 'rrhh.editar', 'rrhh.liquidar',
+      'proyectos.ver', 'proyectos.editar', 'proyectos.informes',
+      'sistema.config', 'sistema.importar', 'sistema.mail',
+      'canales.config', 'fiscal.config',
+    ]),
+    es_admin: 0,
+  },
+  {
     nombre: 'Operaciones',
     descripcion: 'Producción, inventario, compras, ventas y contactos',
     permisos_json: JSON.stringify([

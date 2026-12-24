@@ -166,9 +166,9 @@ const publicRouter = createRouter()
 const adminRouter = createRouter()
   .get('/api/permisos', () => authSvc.ALL_PERMISSIONS)
   .get('/api/grupos', () => authSvc.listGrupos())
-  .post('/api/grupos', ({ body }) => throwUniqueAsConflict(() => ({ id: authSvc.createGrupo(body) })))
-  .put('/api/grupos/:id', ({ params, body }) => {
-    orNotFound(authSvc.updateGrupo(Number(params.id), body), 'Grupo no encontrado');
+  .post('/api/grupos', ({ body, user }) => throwUniqueAsConflict(() => ({ id: authSvc.createGrupo(body, user) })))
+  .put('/api/grupos/:id', ({ params, body, user }) => {
+    orNotFound(authSvc.updateGrupo(Number(params.id), body, user), 'Grupo no encontrado');
     return { ok: true };
   })
   .del('/api/grupos/:id', ({ params }) => {
@@ -195,10 +195,10 @@ const adminRouter = createRouter()
       pageSize: query.get('pageSize') ? Number(query.get('pageSize')) : 25,
     });
   })
-  .post('/api/usuarios', ({ body }) => throwUniqueAsConflict(() => ({ id: authSvc.createUsuario(body) })))
+  .post('/api/usuarios', ({ body, user }) => throwUniqueAsConflict(() => ({ id: authSvc.createUsuario(body, user) })))
   .post('/api/usuarios/generar-password', () => ({ password: authSvc.generarPasswordSegura() }), { status: 200 })
-  .put('/api/usuarios/:id', ({ params, body }) => {
-    orNotFound(authSvc.updateUsuario(Number(params.id), body), 'Usuario no encontrado');
+  .put('/api/usuarios/:id', ({ params, body, user }) => {
+    orNotFound(authSvc.updateUsuario(Number(params.id), body, user), 'Usuario no encontrado');
     return { ok: true };
   })
   .put('/api/usuarios/:id/activo', ({ params, body, user }) => {
