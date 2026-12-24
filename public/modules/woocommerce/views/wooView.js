@@ -1620,7 +1620,7 @@ export async function renderWooView() {
             label: 'Producto / Servicio ERP',
             width: 260,
             render: r => {
-              const p = (productosLocales || []).find(x => Number(x.id) === Number(r.producto_servicio_id));
+              const p = (localProductos || []).find(x => Number(x.id) === Number(r.producto_servicio_id));
               return esc(p ? (p.nombre || p.sku || `#${p.id}`) : (r.producto_servicio_id ? `#${r.producto_servicio_id}` : '—'));
             },
             exportValue: r => r.producto_servicio_id || '',
