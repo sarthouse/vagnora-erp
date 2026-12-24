@@ -1649,7 +1649,7 @@ export async function renderWooView() {
             label: 'Método Pago ERP',
             width: 200,
             render: r => {
-              const m = (metodosPagoERP || []).find(x => Number(x.id) === Number(r.metodo_pago_id));
+              const m = (localMetodosPago || []).find(x => Number(x.id) === Number(r.metodo_pago_id));
               return esc(m ? m.nombre : (r.metodo_pago_id ? `#${r.metodo_pago_id}` : '—'));
             },
             exportValue: r => r.metodo_pago_id || '',
@@ -1660,7 +1660,7 @@ export async function renderWooView() {
             width: 240,
             render: r => {
               const c = (cuentas || []).find(x => Number(x.id) === Number(r.cuenta_id));
-              return esc(c ? `${c.codigo} · ${c.nombre}` : (r.cuenta_id ? `#${r.cuenta_id}` : '—'));
+              return esc(c ? (c.codigo ? `${c.codigo} · ${c.nombre}` : c.nombre) : (r.cuenta_id ? `#${r.cuenta_id}` : '—'));
             },
             exportValue: r => r.cuenta_id || '',
           },
