@@ -409,6 +409,30 @@ async function main() {
   if (!/@media\s*\(max-width:\s*1100px\)[\s\S]*?\.ve-doc-fields-grid/.test(respCss)) {
     errors.push('[Regla 8 - CSS Responsive] Falta colapso @media (max-width: 1100px) para .ve-doc-fields-grid en responsive.css');
   }
+  // 8b-tokens: tokens legacy en [data-theme="dark"] deben ser alias var(--...) y no repetir hexadecimales
+  const tokensCss = fileContents.get(path.join(ROOT, 'public/styles/tokens.css')) || '';
+  const darkBlockMatch = tokensCss.match(/\[data-theme="dark"\]\s*\{([\s\S]*?)\n\}/);
+  if (darkBlockMatch) {
+    const legacySection = darkBlockMatch[1].split('Paleta legacy remapeada')[1] || '';
+    const legacyHexHits = [];
+    for (const line of legacySection.split('\n')) {
+      const m = line.match(/^\s*(--(?:color-(?:text|secondary|muted|muted-dark|surface|surface-alt|border|border-light|border-subtle|blue|blue-dark|blue-bg|danger|danger-bg|danger-border|danger-dark|success|success-dark|success-text|success-bg|success-border|warn-dark|warn-text|warn-bg|warn-border|info-text|info-border)|text-strong|brand-action|brand-action-hover|doc-paper-bg|doc-paper-text))\s*:\s*#[0-9a-fA-F]{3,8}\b/);
+      if (m) legacyHexHits.push(m[1]);
+    }
+    if (legacyHexHits.length) {
+      warnings.push(`[Regla 8 - CSS Tokens] ${legacyHexHits.length} token(s) legacy con #hex hardcoded en [data-theme="dark"]: ${legacyHexHits.join(', ')} (usar alias var(--...))`);
+    }
+  }
+  // 8b-card-body: detectar .card con .card-header seguido de controles/texto suelto sin .card-body
+  const rxCardHeaderBlock = /<div\s+class="card(?:\s+[^"]*)?">\s*<div\s+class="card-header(?:\s+[^"]*)?">[\s\S]*?<\/div>\s*<\/div>\s*<div\s+class="(?!card-body\b|table-wrap\b|data-table\b|kv-grid\b)[^"]*"[^>]*>\s*(?:<label\b|<input\b|<select\b|<textarea\b|<button\b|<p\b)/g;
+  for (const file of publicViewFiles) {
+    const r = rel(file);
+    const raw = fileContents.get(file) || '';
+    if (rxCardHeaderBlock.test(raw)) {
+      warnings.push(`[Regla 8 - Card Padding] ${r} tiene controles/texto directo en .card después de .card-header sin .card-body`);
+    }
+    rxCardHeaderBlock.lastIndex = 0;
+  }
   infos.push(`[Regla 8 - CSS] Módulos CSS: ${cssFiles.length} | Total líneas: ${cssTotalLines}`);
 
   // 8c. Consistencia Visual y FormData seguro en public/views/**
