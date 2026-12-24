@@ -120,6 +120,10 @@ export async function renderRequerimientoFormView({ id } = {}) {
             <span class="sx-999b07">
               Cantidades por Variante
             </span>
+            ${!isEdit ? `
+            <div class="actions mb-sm">
+              <button type="button" class="btn btn-sm" id="req-repetir-lote">Repetir último lote</button>
+            </div>` : ''}
             <div id="requerimiento-var-sheet"></div>
           </div>
 
@@ -157,7 +161,8 @@ export async function renderRequerimientoFormView({ id } = {}) {
       cantidad: existingQtyMap.get(v.id) || 0,
     }));
     const varSheetHost = root.querySelector('#requerimiento-var-sheet');
-    if (varSheetHost) {
+    const mountVarGrid = () => {
+      if (!varSheetHost) return;
       renderSpreadsheetTable(varSheetHost, {
         rows: requerimientoVarRows,
         emptyText: 'Este producto no tiene variantes activas.',
@@ -173,12 +178,44 @@ export async function renderRequerimientoFormView({ id } = {}) {
             min: 0,
             step: 1,
             align: 'right',
+            editable: true,
             parse: (val) => Math.max(0, Number(val) || 0),
+            render: (row, rIdx) => `
+              <span>${esc(row.cantidad ?? 0)}</span>
+              <button type="button" class="btn btn-sm" data-req-step="-1" data-req-idx="${rIdx}" title="Restar uno" aria-label="Restar uno en ${esc(row.variante)}">−</button>
+              <button type="button" class="btn btn-sm" data-req-step="1" data-req-idx="${rIdx}" title="Sumar uno" aria-label="Sumar uno en ${esc(row.variante)}">+</button>`,
           },
         ],
         onCellChange: () => {},
       });
+    };
+    if (varSheetHost) {
+      varSheetHost.addEventListener('click', (e) => {
+        const btn = e.target.closest?.('[data-req-step]');
+        if (!btn) return;
+        e.preventDefault();
+        e.stopPropagation();
+        const row = requerimientoVarRows[Number(btn.dataset.reqIdx)];
+        if (!row) return;
+        row.cantidad = Math.max(0, (Number(row.cantidad) || 0) + Number(btn.dataset.reqStep));
+        mountVarGrid();
+      }, true);
+      mountVarGrid();
     }
+
+    root.querySelector('#req-repetir-lote')?.addEventListener('click', async () => {
+      try {
+        const lista = await api('/api/requerimientos');
+        const previo = (Array.isArray(lista) ? lista : [])
+          .find(r => String(r.plantilla_id) === String(selectedPlantillaId) && String(r.id) !== String(id || ''));
+        if (!previo) { toast('No hay un lote anterior de este producto para repetir', true); return; }
+        const det = await api(`/api/requerimientos/${previo.id}`);
+        const cantPorProducto = new Map((det.lineas || []).map(l => [Number(l.producto_id), Number(l.cantidad || 0)]));
+        requerimientoVarRows.forEach(r => { r.cantidad = cantPorProducto.get(Number(r.producto_id)) || 0; });
+        mountVarGrid();
+        toast(`Último lote copiado (#${previo.requerimiento || previo.id})`);
+      } catch (err) { toast(err.message, true); }
+    });
 
     root.querySelector('#requerimiento-plantilla-select')?.addEventListener('change', (e) => {
       selectedPlantillaId = e.target.value;
