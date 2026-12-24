@@ -165,7 +165,7 @@ export class OrdenCompraService {
 
   if (proveedor_id) q.where('oc.proveedor_id', Number(proveedor_id));
   if (estado) q.where('oc.estado', estado);
-  return q.all();
+  return q.all().map(({ snapshot_json, ...rest }) => rest);
 }
 
   getOrdenCompraById(id) {

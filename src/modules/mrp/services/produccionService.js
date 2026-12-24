@@ -688,7 +688,7 @@ export class ProduccionService {
     etapasByOrden.get(e.orden_id).push(e);
   }
 
-  const mapped = rows.map(op => {
+  const mapped = rows.map(({ snapshot_json, ...op }) => {
     const etapas = etapasByOrden.get(op.id) || [];
     const completadas = etapas.filter(e => e.estado === ESTADOS_ETAPA.COMPLETADA).length;
     return {

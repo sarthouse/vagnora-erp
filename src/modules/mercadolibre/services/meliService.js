@@ -2128,7 +2128,8 @@ export class MeliService {
       .leftJoin('producto_plantillas', 'pt', 'pt.id', 'mp.plantilla_id')
       .leftJoin('productos', 'p', 'p.id', 'mp.producto_id')
       .orderBy('mp.id', 'DESC')
-      .all();
+      .all()
+      .map(({ raw_json, ...rest }) => rest);
   }
 
   listMeliSyncLogs({ tienda_id = null } = {}) {

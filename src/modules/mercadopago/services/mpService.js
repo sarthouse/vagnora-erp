@@ -3012,7 +3012,8 @@ export class MercadoPagoService {
     if (hasta) q.where('mm.fecha', '<=', String(hasta).slice(0, 19).replace('T', ' ').replace(/^\d{4}-\d{2}-\d{2}$/, `${String(hasta).slice(0, 10)} 23:59:59`));
     if (search) q.where('mm.detalle', 'LIKE', `%${String(search)}%`);
     const tope = Math.min(1000, Math.max(1, Number(limit || 500)));
-    return q.orderBy('mm.fecha', 'DESC').orderBy('mm.id', 'DESC').limit(tope).all();
+    return q.orderBy('mm.fecha', 'DESC').orderBy('mm.id', 'DESC').limit(tope).all()
+      .map(({ raw_json, ...rest }) => rest);
   }
 
   listarPagos({ estado = null, search = '', limit = 500, cuenta_id = null } = {}) {

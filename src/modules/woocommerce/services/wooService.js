@@ -2241,7 +2241,7 @@ export function listWooPedidos({ tienda_id = null, limit = null, offset = null }
     const off = Number(offset);
     if (Number.isFinite(off) && off > 0) q.offset(Math.trunc(off));
   }
-  return q.all();
+  return q.all().map(({ raw_json, meta_data_json, ...rest }) => rest);
 }
 
 export function listWooProductos({ tienda_id = null } = {}) {
@@ -2249,7 +2249,7 @@ export function listWooProductos({ tienda_id = null } = {}) {
     .select('wp.*', 'p.nombre as local_nombre', 'p.sku as local_sku', 'p.precio as local_precio')
     .leftJoin('productos', 'p', 'p.id', 'wp.producto_id');
   if (tienda_id) q.where('wp.tienda_id', Number(tienda_id));
-  return q.orderBy('wp.id', 'DESC').all();
+  return q.orderBy('wp.id', 'DESC').all().map(({ raw_json, ...rest }) => rest);
 }
 
 export function listWooClientes({ tienda_id = null } = {}) {
@@ -2257,13 +2257,13 @@ export function listWooClientes({ tienda_id = null } = {}) {
     .select('wc.*', 'c.nombre as contacto_nombre', 'c.cuit as contacto_cuit')
     .leftJoin('contactos', 'c', 'c.id', 'wc.contacto_id');
   if (tienda_id) q.where('wc.tienda_id', Number(tienda_id));
-  return q.orderBy('wc.id', 'DESC').all();
+  return q.orderBy('wc.id', 'DESC').all().map(({ raw_json, ...rest }) => rest);
 }
 
 export function listWooCupones({ tienda_id = null } = {}) {
   const q = wooCuponRepo.query();
   if (tienda_id) q.where('tienda_id', Number(tienda_id));
-  return q.orderBy('id', 'DESC').all();
+  return q.orderBy('id', 'DESC').all().map(({ raw_json, ...rest }) => rest);
 }
 
 export function listWooDescuentos({ tienda_id = null } = {}) {

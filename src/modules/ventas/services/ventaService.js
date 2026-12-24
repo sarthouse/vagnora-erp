@@ -178,7 +178,7 @@ export class VentaService {
     // una SUM por fila en listados y KPIs).
     const conCobrado = (rows = []) => {
       const imputados = getFacturasImputadasMap('ventas', rows.map((v) => v.id));
-      return rows.map((v) => ({ ...v, cobrado: imputados.get(Number(v.id)) || 0 }));
+      return rows.map(({ snapshot_json, ...v }) => ({ ...v, cobrado: imputados.get(Number(v.id)) || 0 }));
     };
 
     if (pagination) {

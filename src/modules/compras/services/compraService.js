@@ -115,7 +115,7 @@ export class CompraService {
     // Batch: una sola consulta de imputados para todo el conjunto.
     const conPagado = (rows = []) => {
       const imputados = getFacturasImputadasMap('compras', rows.map((c) => c.id));
-      return rows.map((c) => {
+      return rows.map(({ snapshot_json, ...c }) => {
         const pagado = imputados.get(Number(c.id)) || 0;
         return {
           ...c,
