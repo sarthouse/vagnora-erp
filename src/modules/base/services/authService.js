@@ -1165,11 +1165,27 @@ function sincronizarEmpresasDeUsuario(userId, empresaIds) {
   });
 }
 
+// Solo un superadmin asigna empresas: un no-admin con sistema.usuarios no
+// puede vincular usuarios (incluido a sí mismo) a empresas que no tenía.
+// Sin cambios en el conjunto de vínculos, la edición sigue permitida.
+function assertActorPuedeAsignarEmpresas(actor, actuales, nuevas) {
+  if (!actor || actor.es_admin || nuevas === undefined) return;
+  const setA = new Set((actuales || []).map(Number));
+  const setN = new Set((Array.isArray(nuevas) ? nuevas : []).map(Number).filter((v) => Number.isInteger(v) && v > 0));
+  const cambia = setA.size !== setN.size || [...setN].some((v) => !setA.has(v));
+  if (cambia) {
+    const err = new Error('Solo un administrador puede asignar empresas a los usuarios.');
+    err.status = 403;
+    throw err;
+  }
+}
+
 export function createUsuario(b, actor = null) {
   if (b.grupo_id) {
     const g = grupoRepo.query().select('es_admin').where('id', Number(b.grupo_id)).get();
     assertActorPuedeOtorgarAdmin(actor, Boolean(g?.es_admin));
   }
+  assertActorPuedeAsignarEmpresas(actor, [], b.empresa_ids);
   const uname = String(b.username || '').trim().toLowerCase();
   const nombre = String(b.nombre || '').trim();
   if (!uname || !nombre || !b.password) throw new Error('Usuario, nombre y contraseña obligatorios');
@@ -1202,6 +1218,10 @@ export function updateUsuario(id, b, actor = null) {
   const nextActivo = b.activo !== undefined ? (b.activo ? 1 : 0) : ex.activo;
   const nextIsAdmin = nextGrupoId ? Boolean(grupoRepo.query().select('es_admin').where('id', nextGrupoId).get()?.es_admin) : false;
   assertActorPuedeOtorgarAdmin(actor, nextIsAdmin);
+  if (b.empresa_ids !== undefined) {
+    const actuales = usuarioEmpresaRepo.query().where('usuario_id', Number(id)).all().map((l) => Number(l.empresa_id));
+    assertActorPuedeAsignarEmpresas(actor, actuales, b.empresa_ids);
+  }
   if (ex.es_admin && ex.activo && (!nextActivo || !nextIsAdmin)) {
     const activeAdmins = usuarioRepo.query('u')
       .innerJoin('grupos', 'g', 'g.id', 'u.grupo_id')
