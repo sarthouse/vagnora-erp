@@ -145,13 +145,13 @@ const OID_ATTR_SIGNING_TIME = '1.2.840.113549.1.9.5';
  * @param {{ cuit: string, razonSocial: string, cn?: string }} opts
  * @returns {{ privateKeyPem: string, csrPem: string }}
  */
-export function generateKeyAndCsr({ cuit, razonSocial, cn = 'vanguard' }) {
+export function generateKeyAndCsr({ cuit, razonSocial, cn = 'vagnora' }) {
   const cuitDigits = String(cuit || '').replace(/\D/g, '');
   if (cuitDigits.length !== 11) {
     throw new Error('El CUIT de la empresa debe tener 11 dígitos para generar el CSR de AFIP');
   }
   const org = String(razonSocial || '').trim() || `CUIT ${cuitDigits}`;
-  const commonName = String(cn || 'vanguard').trim();
+  const commonName = String(cn || 'vagnora').trim();
 
   const { publicKey, privateKey } = crypto.generateKeyPairSync('rsa', {
     modulusLength: 2048,

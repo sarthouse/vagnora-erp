@@ -437,7 +437,7 @@ const router = createRouter()
   .get('/api/afip/config', () => afipSvc.getAfipStatus())
   .post('/api/afip/generar-keys', ({ req, res, body, user }) => {
     if (requirePasswordConfirmation(req, res, user, body, { actionLabel: 'generar claves criptográficas AFIP' })) return;
-    return afipSvc.generarAfipKeys({ cn: body.cn || 'vanguard' });
+    return afipSvc.generarAfipKeys({ cn: body.cn || 'vagnora' });
   }, { status: 200 })
   .get('/api/afip/csr/download', ({ res }) => {
     const csr = afipSvc.getAfipCsr();
@@ -446,6 +446,14 @@ const router = createRouter()
       'Content-Disposition': 'attachment; filename="afip_solicitud.csr"',
     });
     res.end(csr);
+  })
+  .get('/api/afip/crt/download', ({ res }) => {
+    const crt = afipSvc.getAfipCrt();
+    res.writeHead(200, {
+      'Content-Type': 'application/x-x509-ca-cert',
+      'Content-Disposition': 'attachment; filename="afip_certificado.crt"',
+    });
+    res.end(crt);
   })
   .post('/api/afip/subir-crt', ({ req, res, body, user }) => {
     if (requirePasswordConfirmation(req, res, user, body, { actionLabel: 'cargar certificado AFIP' })) return;
@@ -461,7 +469,8 @@ const router = createRouter()
   })
   .post('/api/afip/test-wsfe', async () => {
     try {
-      await afipSvc.checkEstadoAfip();
+      const r = await afipSvc.checkEstadoAfip();
+      if (r?.wsfe_error) { const e = new Error(r.wsfe_error); e.status = 502; throw e; }
       return { mensaje: 'Conexión WSAA/WSFEv1 exitosa' };
     } catch (e) { e.status = 502; throw e; }
   }, { status: 200 })

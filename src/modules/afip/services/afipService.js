@@ -393,7 +393,7 @@ export function setAfipEntorno(entorno) {
   return getAfipStatus();
 }
 
-export function generarAfipKeys({ cn = 'vanguard' } = {}) {
+export function generarAfipKeys({ cn = 'vagnora' } = {}) {
   const row = getEmpresaAfipRow();
   const entorno = row?.afip_entorno === 'produccion' ? 'produccion' : 'homologacion';
   const empTag = `emp${resolveAfipEmpresaId()}_${entorno}`;
@@ -431,6 +431,14 @@ export function getAfipCsr() {
     throw new Error('Todavía no se generó el CSR. Generá la clave y CSR primero.');
   }
   return row.afip_csr;
+}
+
+export function getAfipCrt() {
+  const row = getEmpresaAfipRow();
+  if (!row.afip_crt) {
+    throw new Error('Todavía no cargaste el certificado (.crt).');
+  }
+  return row.afip_crt;
 }
 
 export function guardarAfipCertificado(crtPem) {
@@ -553,15 +561,21 @@ export async function checkEstadoAfip() {
     '</soap:Envelope>',
   ].join('\n');
 
-  const respXml = await soapPost(url, 'http://ar.gov.afip.dif.FEV1/FEDummy', envelope);
-  return {
-    ...status,
-    wsfe: {
-      appServer: extractTag(respXml, 'AppServer'),
-      dbServer: extractTag(respXml, 'DbServer'),
-      authServer: extractTag(respXml, 'AuthServer'),
-    },
-  };
+  try {
+    const respXml = await soapPost(url, 'http://ar.gov.afip.dif.FEV1/FEDummy', envelope);
+    return {
+      ...status,
+      wsfe: {
+        appServer: extractTag(respXml, 'AppServer'),
+        dbServer: extractTag(respXml, 'DbServer'),
+        authServer: extractTag(respXml, 'AuthServer'),
+      },
+    };
+  } catch (e) {
+    // El estado local (clave/certificado) no depende de que ARCA responda:
+    // si el dummy falla, se devuelve la configuración igual, con el error.
+    return { ...status, wsfe: null, wsfe_error: e.message };
+  }
 }
 
 export async function getUltimoComprobanteAfip(ptoVta, cbteTipo) {

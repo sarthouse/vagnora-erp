@@ -49,7 +49,7 @@ export async function renderAfipConfigView() {
     config_issues: afip?.config_issues || [],
     cert_vencido: Boolean(afip?.cert_vencido),
     cert_vence_en_dias: afip?.cert_vence_en_dias ?? null,
-    cn: 'vanguard',
+    cn: 'vagnora',
     tiene_crt: afip?.tiene_crt ? 'Cargado' : 'Pendiente',
     tiene_key: afip?.tiene_key ? 'Generada (RSA 2048)' : 'No generada',
   };
@@ -74,7 +74,7 @@ export async function renderAfipConfigView() {
             onClick: async () => {
               if (afip?.tiene_key && !(await showConfirmModal('Ya existe una clave privada guardada. ¿Generar una nueva clave y CSR?'))) return;
               try {
-                await api('/api/afip/generar-keys', { method: 'POST', body: JSON.stringify({ cn: state.cn || 'vanguard' }) });
+                await api('/api/afip/generar-keys', { method: 'POST', body: JSON.stringify({ cn: state.cn || 'vagnora' }) });
                 toast('Clave RSA 2048 y CSR generados correctamente');
                 await renderAfipConfigView();
               } catch (err) { toast(err.message, true); }
@@ -83,6 +83,10 @@ export async function renderAfipConfigView() {
           ...(afip?.tiene_csr ? [{
             label: 'Descargar CSR',
             onClick: () => { window.location.href = '/api/afip/csr/download'; },
+          }] : []),
+          ...(afip?.tiene_crt ? [{
+            label: 'Descargar Certificado',
+            onClick: () => { window.location.href = '/api/afip/crt/download'; },
           }] : []),
           {
             label: 'Probar WSFEv1',
@@ -345,6 +349,23 @@ export async function renderAfipConfigView() {
                       <span class="ve-doc-field-label">Certificado X.509</span>
                       <div class="ve-doc-field-ctrl"><input type="text" value="${esc(state.tiene_crt)}" readonly /></div>
                     </div>
+                    ${afip?.cert_info ? `
+                    <div class="ve-doc-field">
+                      <span class="ve-doc-field-label">Titular del certificado</span>
+                      <div class="ve-doc-field-ctrl"><input type="text" value="${esc(afip.cert_info.subject || '-')}" readonly /></div>
+                    </div>
+                    <div class="ve-doc-field">
+                      <span class="ve-doc-field-label">Emisor</span>
+                      <div class="ve-doc-field-ctrl"><input type="text" value="${esc(afip.cert_info.issuer || '-')}" readonly /></div>
+                    </div>
+                    <div class="ve-doc-field">
+                      <span class="ve-doc-field-label">N.º de serie</span>
+                      <div class="ve-doc-field-ctrl"><input type="text" value="${esc(afip.cert_info.serialNumber || '-')}" readonly /></div>
+                    </div>
+                    <div class="ve-doc-field">
+                      <span class="ve-doc-field-label">Vigente hasta</span>
+                      <div class="ve-doc-field-ctrl"><input type="text" value="${esc(afip.cert_info.validTo || '-')}" readonly /></div>
+                    </div>` : ''}
                     <div class="ve-doc-field ve-doc-field-full">
                       <span class="ve-doc-field-label">Subir Certificado (.crt / .pem)</span>
                       <div class="ve-doc-field-ctrl">

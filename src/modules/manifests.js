@@ -361,6 +361,7 @@ export function registerCoreManifests(registry = defaultModuleRegistry) {
     aclRules: [
       { prefixes: ['/api/afip'], write: 'fiscal.config' },
       { exact: ['/api/afip/csr/download'], read: 'fiscal.config', write: 'fiscal.config' },
+      { exact: ['/api/afip/crt/download'], read: 'fiscal.config', write: 'fiscal.config' },
       { exact: ['/api/fiscal/jurisdicciones', '/api/fiscal/sugerir-percepciones'], read: ['ventas.ver', 'compras.ver', 'contabilidad.ver'], write: ['ventas.ver', 'compras.ver', 'contabilidad.ver'], denyCode: 'contabilidad.ver' },
       { prefixes: ['/api/fiscal'], read: 'contabilidad.ver', write: 'contabilidad.editar' },
     ],
