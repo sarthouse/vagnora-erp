@@ -410,7 +410,7 @@ export async function renderVentaFormView({ id } = {}) {
   const root = document.getElementById('app-view');
   const isEdit = Boolean(id);
   const params = new URLSearchParams(window.location.search);
-  const pedidoIdParam = !isEdit ? params.get('pedido_id') : null;
+  const pedidoIdParam = !isEdit ? (params.get('requerimiento_id') || params.get('pedido_id')) : null;
 
   const [clientes, productos, empresa, puntosVenta, nextSeq, existing, impuestosConfig, ubicaciones, diarios, enviosConfig, recargosConfig, cuentas, nextCobroSeq, terminosPago, usuariosVendedores, metodosPago, listasPrecios, operacionesStock, unidades, pedidoSource, tiposComprobanteDb, estadoMeli] = await Promise.all([
     api('/api/contactos?es_cliente=1'),
@@ -432,7 +432,7 @@ export async function renderVentaFormView({ id } = {}) {
     api('/api/listas-precios?solo_activos=1').catch(loadFailed([])),
     isEdit ? api('/api/operaciones-stock').catch(loadFailed([])) : Promise.resolve([]),
     api('/api/unidades').catch(loadFailed([])),
-    pedidoIdParam ? api(`/api/pedidos/${pedidoIdParam}`).catch(() => null) : Promise.resolve(null),
+    pedidoIdParam ? api(`/api/requerimientos/${pedidoIdParam}`).catch(() => null) : Promise.resolve(null),
     api('/api/config/tipos-comprobante?activo=1&ambito=ventas').catch(loadFailed([])),
     isEdit ? api(`/api/meli/factura-fiscal/estado?venta_id=${id}`).catch(() => null) : Promise.resolve(null),
   ]);
@@ -469,7 +469,7 @@ export async function renderVentaFormView({ id } = {}) {
     cae: '',
     cae_vto: '',
     alicuota_iva: defaultIva,
-    observaciones: pedidoSource?.pedido ? `Pedido #${pedidoSource.pedido.pedido}` : '',
+    observaciones: pedidoSource?.pedido ? `Requerimiento #${pedidoSource.pedido.pedido}` : '',
   };
   const initCliente = clientes.find(c => String(c.id) === String(v.cliente_id));
   if (!isEdit && initCliente) {

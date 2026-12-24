@@ -262,7 +262,7 @@ export async function renderOrdenNuevaView() {
   const [plantillas, recetas, pedidos, productos, ordenCfDefs] = await Promise.all([
     api('/api/plantillas?se_fabrica=1'),
     api('/api/recetas'),
-    api('/api/pedidos'),
+    api('/api/requerimientos'),
     api('/api/productos'),
     fetchCustomFieldDefs('ordenes_produccion'),
   ]);

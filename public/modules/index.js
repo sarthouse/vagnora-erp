@@ -32,7 +32,7 @@ const MODULES = [
   {
     id: 'mrp',
     label: 'MRP',
-    prefixes: ['/mrp', '/pedidos', '/ordenes', '/produccion', '/pendientes', '/recetas', '/cronograma'],
+    prefixes: ['/mrp', '/requerimientos', '/ordenes', '/produccion', '/pendientes', '/recetas', '/cronograma'],
     load: () => import('./mrp/index.js'),
     register: 'registerMrpFrontend',
   },

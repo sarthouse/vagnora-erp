@@ -1,8 +1,8 @@
 import { createModuleGuard } from '../../lib/moduleRegistry.js';
 import { renderPresupuestoDetalleView } from './views/presupuestoDetalleView.js';
-import { renderPedidosView } from './views/pedidosView.js';
-import { renderPedidoFormView } from './views/pedidoFormView.js';
-import { renderPedidoDetalleView } from './views/pedidoDetalleView.js';
+import { renderRequerimientosView } from './views/requerimientosView.js';
+import { renderRequerimientoFormView } from './views/requerimientoFormView.js';
+import { renderRequerimientoDetalleView } from './views/requerimientoDetalleView.js';
 import { renderRecetasView, renderRecetaNuevaView } from './views/recetasView.js';
 import { renderRecetaDetalleView } from './views/recetaDetalleView.js';
 import { renderOrdenesView, renderOrdenNuevaView } from './views/ordenesView.js';
@@ -24,10 +24,10 @@ export function registerMrpFrontend(registry, addRoute) {
   addRoute('/recetas/:id', guard((_c, params) => renderRecetaDetalleView(params)), 'produccion.ver');
   addRoute('/produccion/etapas', guard(() => renderEtapasView()), 'produccion.ver');
   addRoute('/cronograma', guard(() => renderCronogramaView()), 'compras.ver');
-  addRoute('/pedidos', guard(() => renderPedidosView()), 'produccion.ver');
-  addRoute('/pedidos/nuevo', guard(() => renderPedidoFormView()), 'produccion.editar');
-  addRoute('/pedidos/:id', guard((_c, params) => renderPedidoDetalleView(params)), 'produccion.ver');
-  addRoute('/pedidos/:id/editar', guard((_c, params) => renderPedidoFormView(params)), 'produccion.editar');
+  addRoute('/requerimientos', guard(() => renderRequerimientosView()), 'produccion.ver');
+  addRoute('/requerimientos/nuevo', guard(() => renderRequerimientoFormView()), 'produccion.editar');
+  addRoute('/requerimientos/:id', guard((_c, params) => renderRequerimientoDetalleView(params)), 'produccion.ver');
+  addRoute('/requerimientos/:id/editar', guard((_c, params) => renderRequerimientoFormView(params)), 'produccion.editar');
   addRoute('/ordenes', guard(() => renderOrdenesView()), 'produccion.ver');
   addRoute('/ordenes/nueva', guard(() => renderOrdenNuevaView()), 'produccion.editar');
   addRoute('/ordenes/:id', guard((_c, params) => renderOrdenDetalleView(params)), 'produccion.ver');

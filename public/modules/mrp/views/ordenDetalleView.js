@@ -3,7 +3,7 @@ import { ESTADOS_ORDEN, ESTADOS_ETAPA, TIPOS_PLAN_CUENTA } from '../../../lib/ss
 import { esc, fmtNum, fmtMoney, badgeForTipo, renderActionBtn } from '../../../lib/format.js';
 import { openPdfFromGetEndpoint } from '../../../lib/printClient.js';
 import { compartirEnlacePortal } from '../../../lib/portalLink.js';
-import { mountViewSchema, createModal, renderGanttChart, showConfirmModal, renderSpreadsheetTable, renderDataTable } from '../../../lib/engine/index.js';
+import { mountViewSchema, createModal, renderGanttChart, showConfirmModal, showFormModal, renderSpreadsheetTable, renderDataTable } from '../../../lib/engine/index.js';
 import { fetchCustomFieldDefs } from '../../../lib/customFieldsHelper.js';
 
 export async function renderOrdenDetalleView({ id }) {
@@ -42,7 +42,10 @@ export async function renderOrdenDetalleView({ id }) {
 
   const etapasHtml = `
     <div class="card">
-      <div class="card-header"><h2>Etapas de Producción</h2></div>
+      <div class="card-header">
+        <h2>Etapas de Producción</h2>
+        <button type="button" class="btn btn-sm" id="orden-asignar-taller-btn">Asignar taller a etapas sin taller</button>
+      </div>
       <div id="orden-etapas-sheet"></div>
     </div>
     <div class="card sx-553a64">
@@ -227,7 +230,7 @@ export async function renderOrdenDetalleView({ id }) {
             </div>
             <div class="ve-doc-field">
               <span class="ve-doc-field-label">Pedido Vinculado</span>
-              <div class="ve-doc-field-ctrl">${orden.pedido_id ? `<a href="/pedidos/${orden.pedido_id}" data-link class="link-primary">Pedido #${orden.pedido_id}</a>` : '<span class="muted">Sin pedido vinculado</span>'}</div>
+              <div class="ve-doc-field-ctrl">${orden.pedido_id ? `<a href="/requerimientos/${orden.pedido_id}" data-link class="link-primary">Requerimiento #${orden.pedido_numero || orden.pedido_id}</a>` : '<span class="muted">Sin requerimiento vinculado</span>'}</div>
             </div>
             ${orden.notas ? `
             <div class="ve-doc-field ve-doc-field-full">
@@ -517,6 +520,33 @@ export async function renderOrdenDetalleView({ id }) {
             throw err;
           }
         },
+      });
+
+      container.querySelector('#orden-asignar-taller-btn')?.addEventListener('click', async () => {
+        const sinTaller = etapas.filter((e) => !e.taller_id && e.estado !== ESTADOS_ETAPA.COMPLETADA);
+        if (!sinTaller.length) { toast('Todas las etapas ya tienen taller asignado.'); return; }
+        const elegido = await showFormModal({
+          title: 'Asignar taller a etapas sin taller',
+          submitText: 'Asignar',
+          fields: [
+            { name: 'taller_id', label: `Taller para ${sinTaller.length} etapa(s) sin taller`, type: 'select', required: true, options: (talleres || []).map((t) => ({ value: String(t.id), label: t.nombre })) },
+          ],
+          onSubmit: async (data) => {
+            const tallerId = Number(data.taller_id);
+            if (!tallerId) throw new Error('Elegí un taller.');
+            let ok = 0;
+            for (const e of sinTaller) {
+              try {
+                await api(`/api/orden-etapas/${e.id}`, { method: 'PUT', body: JSON.stringify({ ...buildEtapaPayload(e), taller_id: tallerId }) });
+                ok += 1;
+              } catch (err) { toast(err.message, true); }
+            }
+            toast(`Taller asignado a ${ok} etapa(s)`);
+            await renderOrdenDetalleView({ id });
+            return true;
+          },
+        });
+        void elegido;
       });
 
       container.querySelectorAll('.btn-estado-etapa').forEach(btn => {

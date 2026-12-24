@@ -42,7 +42,7 @@ export function registerMrpTours() {
     steps: [
       {
         id: 'mrp-pedidos',
-        route: '/pedidos',
+        route: '/requerimientos',
         target: '[data-tour="btn-primary-action"]',
         title: 'Requerimientos de producción y curvas de talles',
         whatIsIt: 'Registra requerimientos de producción (por ejemplo, 50 pares repartidos por talle) antes o junto con la fabricación.',
