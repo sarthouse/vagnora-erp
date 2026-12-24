@@ -267,33 +267,46 @@ function resolveAfipEmpresaId() {
   return Number(getActiveEmpresaId() || 1);
 }
 
+function sufijoEntorno(entorno) {
+  return entorno === 'produccion' ? '_prod' : '_homo';
+}
+
 function getEmpresaAfipRow() {
   const empId = resolveAfipEmpresaId();
   const cols = [
     'id', 'razon_social', 'cuit', 'condicion_iva',
-    'afip_entorno', 'afip_private_key', 'afip_csr', 'afip_crt', 'afip_ta_wsfe', 'afip_ta_padron', 'afip_ta_wscdc',
+    'afip_entorno', 'afip_private_key', 'afip_csr', 'afip_crt',
+    'afip_private_key_homo', 'afip_private_key_prod', 'afip_csr_homo', 'afip_csr_prod', 'afip_crt_homo', 'afip_crt_prod',
+    'afip_ta_wsfe', 'afip_ta_padron', 'afip_ta_wscdc',
     'afip_cbu_fce', 'afip_fce_opcion',
   ];
   const row = empresasRepo.query().select(...cols).where('id', empId).get();
+  let base;
   if (empId !== 1) {
-    if (row?.afip_private_key) row.afip_private_key = decryptSecret(row.afip_private_key);
-    return row || {};
+    base = row || {};
+  } else {
+    const legacy = empresaRepo.query().select(...cols).where('id', 1).get();
+    if (!row) {
+      base = legacy || {};
+    } else if (!legacy) {
+      base = row;
+    } else {
+      base = { ...row };
+      for (const k of cols) {
+        if (!base[k] && legacy[k]) base[k] = legacy[k];
+      }
+    }
   }
-  const legacy = empresaRepo.query().select(...cols).where('id', 1).get();
-  if (!row) {
-    if (legacy?.afip_private_key) legacy.afip_private_key = decryptSecret(legacy.afip_private_key);
-    return legacy || {};
+  for (const f of ['afip_private_key', 'afip_private_key_homo', 'afip_private_key_prod']) {
+    if (base[f]) base[f] = decryptSecret(base[f]);
   }
-  if (!legacy) {
-    if (row.afip_private_key) row.afip_private_key = decryptSecret(row.afip_private_key);
-    return row;
-  }
-  const merged = { ...row };
-  for (const k of cols) {
-    if (!merged[k] && legacy[k]) merged[k] = legacy[k];
-  }
-  if (merged.afip_private_key) merged.afip_private_key = decryptSecret(merged.afip_private_key);
-  return merged;
+  // Juego activo: el del entorno vigente; si todavía no hay uno separado,
+  // se usan las columnas legadas (compatibilidad con datos existentes).
+  const suf = sufijoEntorno(getEntorno(base));
+  base.afip_private_key = base[`afip_private_key${suf}`] || base.afip_private_key || '';
+  base.afip_csr = base[`afip_csr${suf}`] || base.afip_csr || '';
+  base.afip_crt = base[`afip_crt${suf}`] || base.afip_crt || '';
+  return base;
 }
 
 function updateEmpresaAfip(fields) {
@@ -432,9 +445,10 @@ export function generarAfipKeys({ cn = 'vagnora' } = {}) {
     razonSocial: row.razon_social,
     cn,
   });
+  const suf = sufijoEntorno(entorno);
   updateEmpresaAfip({
-    afip_private_key: encryptSecret(privateKeyPem),
-    afip_csr: csrPem,
+    [`afip_private_key${suf}`]: encryptSecret(privateKeyPem),
+    [`afip_csr${suf}`]: csrPem,
     afip_ta_wsfe: '',
     afip_ta_padron: '',
     afip_ta_wscdc: '',
@@ -485,7 +499,7 @@ export function guardarAfipCertificado(crtPem) {
   const entorno = row?.afip_entorno === 'produccion' ? 'produccion' : 'homologacion';
   const empTag = `emp${resolveAfipEmpresaId()}_${entorno}`;
   updateEmpresaAfip({
-    afip_crt: clean,
+    [`afip_crt${sufijoEntorno(entorno)}`]: clean,
     afip_ta_wsfe: '',
     afip_ta_padron: '',
     afip_ta_wscdc: '',
@@ -678,7 +692,9 @@ export async function consultarParametroWsfe(nombre) {
     throw new Error(`AFIP Error (${errs[0].code}): ${errs[0].msg}`);
   }
   const items = [];
-  const rxPar = /<ar:Id>([^<]+)<\/ar:Id>\s*<ar:Desc>([^<]*)<\/ar:Desc>/g;
+  // La respuesta real de WSFE puede venir sin prefijo de namespace
+  // (<Id>/<Desc>) o con él (<ar:Id>/<ar:Desc>); se aceptan ambos.
+  const rxPar = /<(?:ar:)?Id>([^<]+)<\/(?:ar:)?Id>\s*<(?:ar:)?Desc>([^<]*)<\/(?:ar:)?Desc>/g;
   let m;
   while ((m = rxPar.exec(respXml)) !== null) {
     const idNum = Number(String(m[1]).trim());

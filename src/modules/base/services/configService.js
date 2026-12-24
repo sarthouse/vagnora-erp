@@ -26,10 +26,10 @@ const puntoVentaRepo = new BaseRepository({ model: MODELS.puntos_venta });
 
 function sanitizeEmpresaRow(row) {
   if (!row) return null;
-  const { afip_private_key, afip_ta_wsfe, afip_ta_padron, afip_ta_wscdc, smtp_pass, ...safe } = row;
+  const { afip_private_key, afip_private_key_homo, afip_private_key_prod, afip_ta_wsfe, afip_ta_padron, afip_ta_wscdc, smtp_pass, ...safe } = row;
   return {
     ...safe,
-    afip_has_key: Boolean(afip_private_key),
+    afip_has_key: Boolean(afip_private_key || afip_private_key_homo || afip_private_key_prod),
     smtp_has_pass: Boolean(smtp_pass),
   };
 }
