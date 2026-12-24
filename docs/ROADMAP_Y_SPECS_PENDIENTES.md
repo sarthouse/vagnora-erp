@@ -22,6 +22,7 @@
 | — | §11 (SMS: cablear el adaptador Twilio existente con cola, registro y bindings transaccionales; MMS descartado en favor de WhatsApp + link al portal) | S | Adaptador y configuración ya existen; falta solo el cableado por eventos |
 | — | §12 (WhatsApp nativo completo y analítica de campañas Meta/TikTok: plantillas, recibos y media; sync de inversión con CPL/ROAS cruzado contra el CRM) | L | WhatsApp entra/sale hoy (webhook + texto); la pauta requiere aprobación de app en Meta y TikTok antes que código |
 | — | §13 (circuito requerimiento→orden→etapas: lanzamiento con pasos previos, órdenes parciales contra pendiente, snapshot al lanzar y aviso al taller) | M | La asignación de taller y la guardia anti-duplicado ya entraron; queda el resto del circuito |
+| — | §14 (ubicaciones por empresa: segmentar el catálogo de depósitos hoy compartido) | M | Condicional: hoy el catálogo es compartido y el stock ya se segrega por empresa en quants y movimientos |
 
 > Completados y retirados de esta tabla en renumeraciones sucesivas (detalle en [COMPLETADOS.md](COMPLETADOS.md), con la numeración vigente al cierre de cada ítem). La tabla queda sin filas de código pendientes: lo que resta vive en las filas condicionales de arriba (credenciales/contratos externos y decisiones de arquitectura).
 
@@ -339,3 +340,21 @@ Ya entró la base: el requerimiento tiene taller por defecto (precedencia receta
 - Lanzar una orden parcial dos veces no supera la cantidad del requerimiento, y el estado del requerimiento refleja lo lanzado sin intervención manual.
 - La orden lanzada consume insumos de la receta vigente al momento del lanzamiento, con la diferencia visible si el snapshot del requerimiento venía viejo.
 - Asignar un taller a una etapa sin taller deja el enlace de portal del taller disponible sin pasos manuales extra.
+
+---
+
+## 14. Ubicaciones por empresa: segmentar el catálogo de depósitos — [PENDIENTE M · condicional]
+
+**Estado actual:** `ubicaciones` es catálogo compartido (`sharedByEmpresa`, `empresa_id` nullable, `UNIQUE(empresa_id, codigo)`), igual que productos y plan de cuentas. El stock ya queda segregado por empresa en `stock_quants` y `movimientos_stock` (cada empresa consume y exhibe solo sus quants), y los fallbacks por código (`DEP-CENTRAL`, `PROD-TERM`) resuelven sobre ese catálogo único. El `ubicacion_id` del punto de venta se guarda pero ningún flujo lo consume hoy (Ventas usa la ubicación de la venta y el POS la de la sesión de caja).
+
+**Por qué no ahora:** ambas empresas operan del mismo depósito físico y no hay contaminación contable — la segregación ya existe donde importa (el stock). Segmentar obligaría a sembrar el árbol de ubicaciones por cada empresa nueva y a garantizar los fallbacks por código en cada una, sin beneficio actual.
+
+**Disparador para activarlo:** depósitos físicamente separados por sociedad, usuarios de una empresa que no deben ver las ubicaciones de la otra, o una exigencia de custodia separada.
+
+**Trabajo cuando se active:** pasar `ubicaciones` a empresa-scoped (`empresa_id` notNull) con migración que asigna las compartidas a la primera empresa y siembra copia del árbol en cada alta de empresa (`createEmpresa`), incluidos `DEP-CENTRAL`/`PROD-TERM`/`VIRT-*`; el árbol (`parent_id`) queda dentro de la empresa; los fallbacks por código resuelven por empresa sin cambios de firma en los consumidores.
+
+### Criterio de aceptación
+
+- Cada empresa lista y opera solo con sus ubicaciones; el fallback de entrega resuelve `PROD-TERM`/`DEP-CENTRAL` de la empresa activa.
+- El stock histórico conserva su empresa (vive en los quants) y no requiere migración de movimientos.
+- Una empresa nueva nace con su árbol de ubicaciones sembrado, sin pasos manuales.

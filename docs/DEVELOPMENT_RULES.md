@@ -179,6 +179,8 @@
 - **Regla 14 — Cero Ciclos Bidireccionales entre Módulos**: Prohibidas las dependencias circulares entre `src/modules/<mod>/services/` (`A ↔ B`); las integraciones cruzadas se resuelven mediante capas compartidas, providers en `defaultModuleRegistry` o eventos síncronos en `domainBus`.
 - **Regla 15 — Propiedad de Modelos (`src/modules/<dominio>/models.js`)**: Las tablas SQLite se definen en el módulo dueño (`src/modules/<dominio>/models.js`); `src/db/models.js` actúa únicamente como agregador retrocompatible (`<= 120` líneas).
 - **Regla 16 — Registro Único (`No Manual Central Wiring`)**: `src/routes/api.js` no debe importar `*Routes.js` ni `*PdfService.js` manualmente (despachar vía `routeRegistry.js`) y `public/app.js` no debe importar `*View.js` de dominio (registrar vía `public/modules/index.js`).
+- **Regla 17 — Cambio de Empresa sin Datos Residuales**: el callback de cambio de empresa (`public/app.js`) debe limpiar el caché de GETs y recargar los formatos de la empresa activa (`/api/auth/me` + `setDecimalesConfig`) antes de remontar la vista; el selector debe pasar por `/api/auth/switch-empresa`.
+- **Regla 18 — Handlers de Grilla Desestructurados**: `onCreateRow`/`onCellChange` reciben un objeto (`{ row, key, value, … }`); toda vista debe desestructurarlo (`async ({ row }) =>`), nunca un parámetro simple.
 
 ## 14. Optimización Declarativa, Documentación Viva y Tutoriales Continuos
 - **Patrones declarativos y pipelines sobre `if/else` extensos**:

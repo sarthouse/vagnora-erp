@@ -6,7 +6,7 @@
   <h3>Vagnora ERP: sistema open source con MRP, MES, contabilidad y facturación ARCA para PyMEs argentinas</h3>
 
   <p>
-    <img src="https://img.shields.io/badge/Estado-En%20desarrollo%20(v0.7.1)-orange?style=flat-square" alt="En desarrollo" />
+    <img src="https://img.shields.io/badge/Estado-En%20desarrollo%20(v0.8.8)-orange?style=flat-square" alt="En desarrollo" />
     <img src="https://img.shields.io/badge/Licencia-GPL--3.0-blue?style=flat-square" alt="GPL-3.0" />
     <img src="https://img.shields.io/badge/Node.js-22.5%2B%20%7C%2024-339933?style=flat-square&logo=node.js&logoColor=white" alt="Node.js" />
     <img src="https://img.shields.io/badge/SQLite-Nativo%20(node%3Asqlite)-003B57?style=flat-square&logo=sqlite&logoColor=white" alt="SQLite Nativo" />
@@ -15,7 +15,7 @@
   </p>
 
   <blockquote>
-    <strong>Nota:</strong> El proyecto se encuentra en <strong>desarrollo activo (v0.7.1)</strong>. Las funcionalidades y esquemas pueden evolucionar antes de alcanzar la versión <code>1.0</code>.
+    <strong>Nota:</strong> El proyecto se encuentra en <strong>desarrollo activo (v0.8.8)</strong>. Las funcionalidades y esquemas pueden evolucionar antes de alcanzar la versión <code>1.0</code>.
   </blockquote>
 </div>
 

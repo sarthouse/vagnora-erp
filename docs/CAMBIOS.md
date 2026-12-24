@@ -3,6 +3,29 @@
 > Resumen público por versión. El detalle ítem por ítem (con commits) vive en [COMPLETADOS.md](COMPLETADOS.md) y en el historial git de cada tag.
 > Las versiones se reconstruyeron desde los tags `v0.1.0` a `v0.7.1` y el changelog de tandas; la sección v0.8.0 reúne todo lo hecho después de v0.7.1.
 
+## v0.8.8 — 2026-12-24
+
+### Requerimientos y producción
+
+- **Pedidos ahora se llaman requerimientos**: la pantalla, la API y el PDF usan el nombre nuevo (los datos existentes se migran solos al arrancar). El requerimiento puede llevar un **taller por defecto** que se hereda a las etapas al lanzar la orden, con protección contra lanzar una segunda orden sobre el mismo requerimiento.
+- **Carga de talles más rápida**: botones −/+ en cada cantidad y acción «Repetir último lote» para copiar las cantidades del pedido anterior del mismo producto.
+
+### Facturación electrónica (ARCA)
+
+- **Producción conecta de verdad**: el servidor de ARCA en producción usaba un cifrado que los sistemas actuales rechazaban; la conexión quedó corregida y verificada en ambos ambientes.
+- **Un certificado por ambiente y por empresa**: homologación y producción conservan cada uno su clave, solicitud y certificado sin pisarse; el ya cargado sigue funcionando sin trámites nuevos.
+- **Certificado visible**: la pantalla muestra titular, emisor, serie y vencimiento, y permite descargar el certificado cargado. La clave privada nunca se muestra ni se descarga.
+
+### Usuarios y empresas
+
+- **Empresas habilitadas por usuario**: desde la ficha de cada usuario se eligen las empresas entre las que puede cambiar; solo un administrador puede hacer esa asignación.
+- **Un solo superadmin**: nadie que no sea superadmin puede otorgar el grupo Administrador ni crear grupos con privilegios de administrador. El grupo común «Administración» trae todos los permisos operativos sin gestión de usuarios.
+- **Cambiar de empresa ya no deja datos de la anterior**: la pantalla se repinta con la información correcta al instante, con los formatos de fecha, hora y montos de la empresa nueva.
+
+### Conversaciones
+
+- **Compositor en el celular**: en pantallas chicas los botones quedan arriba y el cuadro de texto abajo, separado y a todo el ancho, con enviar y micrófono a su derecha.
+
 ## v0.8.7 — 2026-12-22
 
 ### Usuarios y contactos
