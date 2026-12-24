@@ -19,10 +19,15 @@ const CONTACTO_FIELDS = [
   {
     name: 'nombre', label: 'Nombre', help: 'Nombre principal del contacto: así aparece en listados y documentos.', type: 'text', required: true, formGroup: 'oculto', searchable: true,
     list: {
-      render: c => `
+      render: c => {
+        const nom = String(c.nombre || '').trim();
+        const rs = String(c.razon_social || '').trim();
+        const mostrarRs = rs && rs.toLowerCase() !== nom.toLowerCase();
+        return `
         <a href="/contactos/${c.id}" data-link class="link-primary"><strong>${esc(c.nombre)}</strong></a>
-        ${c.razon_social ? `<div class="muted text-2xs">${esc(c.razon_social)}</div>` : ''}
-      `,
+        ${mostrarRs ? `<div class="muted text-2xs">${esc(c.razon_social)}</div>` : ''}
+      `;
+      },
     },
   },
   { name: 'es_cliente', label: 'Es Cliente', type: 'checkbox', formGroup: 'oculto', list: false },
