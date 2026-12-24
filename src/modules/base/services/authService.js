@@ -1080,6 +1080,14 @@ export function listUsuarios() {
       }
     }
   } catch { /* sin auditoría cargada: la lista sigue funcionando */ }
+  const empresasPorUsuario = new Map();
+  try {
+    for (const link of usuarioEmpresaRepo.query().orderBy('id', 'ASC').all()) {
+      const arr = empresasPorUsuario.get(Number(link.usuario_id)) || [];
+      arr.push(Number(link.empresa_id));
+      empresasPorUsuario.set(Number(link.usuario_id), arr);
+    }
+  } catch { /* sin vínculos cargados: la lista sigue funcionando */ }
   return usuarioRepo.query('u')
     .where('u.username', '<>', 'vagnora.bot')
     .select(
@@ -1091,7 +1099,12 @@ export function listUsuarios() {
     .leftJoin('contactos', 'c', 'c.id', 'u.contacto_id')
     .orderBy('u.id', 'ASC')
     .all()
-    .map((u) => ({ ...u, totp_activo: Number(u.totp_activo || 0) === 1, ultimo_acceso_en: ultimoPorUsuario.get(Number(u.id)) || '' }));
+    .map((u) => ({
+      ...u,
+      totp_activo: Number(u.totp_activo || 0) === 1,
+      ultimo_acceso_en: ultimoPorUsuario.get(Number(u.id)) || '',
+      empresa_ids: empresasPorUsuario.get(Number(u.id)) || [],
+    }));
 }
 
 function resolveOrCreateUsuarioContacto(b, nombre, email, fallbackId = null) {
@@ -1113,6 +1126,31 @@ function resolveOrCreateUsuarioContacto(b, nombre, email, fallbackId = null) {
   });
 }
 
+// Reemplaza los vínculos usuario-empresa (solo usuarios no administradores:
+// los administradores ven todas las empresas sin vínculo). La empresa por
+// defecto se conserva si sigue seleccionada; si no, la primera de la lista.
+function sincronizarEmpresasDeUsuario(userId, empresaIds) {
+  if (!Array.isArray(empresaIds)) return;
+  const ids = [...new Set(empresaIds.map((v) => Number(v)).filter((v) => Number.isInteger(v) && v > 0))];
+  for (const empId of ids) {
+    const emp = empresaRepo.findById(empId);
+    if (!emp || Number(emp.activa) !== 1) throw new Error(`La empresa ${empId} no existe o está inactiva.`);
+  }
+  const previos = usuarioEmpresaRepo.query().where('usuario_id', Number(userId)).all();
+  const defaultPrevio = previos.find((l) => Number(l.es_default) === 1)?.empresa_id;
+  const defaultId = ids.includes(Number(defaultPrevio)) ? Number(defaultPrevio) : (ids[0] ?? null);
+  usuarioEmpresaRepo.transaction(() => {
+    usuarioEmpresaRepo.query().where('usuario_id', Number(userId)).delete();
+    for (const empId of ids) {
+      usuarioEmpresaRepo.create({
+        usuario_id: Number(userId),
+        empresa_id: empId,
+        es_default: empId === defaultId ? 1 : 0,
+      });
+    }
+  });
+}
+
 export function createUsuario(b) {
   const uname = String(b.username || '').trim().toLowerCase();
   const nombre = String(b.nombre || '').trim();
@@ -1120,7 +1158,7 @@ export function createUsuario(b) {
   assertPasswordPolicy(b.password);
   return usuarioRepo.transaction(() => {
     const contactoId = resolveOrCreateUsuarioContacto(b, nombre, b.email, null);
-    return usuarioRepo.create({
+    const nuevoId = usuarioRepo.create({
       username: uname,
       nombre,
       email: (b.email || '').trim(),
@@ -1130,6 +1168,8 @@ export function createUsuario(b) {
       contacto_id: contactoId,
       activo: b.activo === false ? 0 : 1,
     });
+    if (b.empresa_ids !== undefined) sincronizarEmpresasDeUsuario(nuevoId, b.empresa_ids);
+    return nuevoId;
   });
 }
 
@@ -1170,6 +1210,7 @@ export function updateUsuario(id, b) {
     activo: nextActivo,
     password_hash: pwHash,
   });
+  if (b.empresa_ids !== undefined) sincronizarEmpresasDeUsuario(Number(id), b.empresa_ids);
   // La persona es una sola: lo que se corrige en la ficha de usuario
   // (nombre, email, documento y domicilio) se refleja en el contacto vinculado.
   if (contactoId) {

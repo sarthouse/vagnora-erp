@@ -12,10 +12,11 @@ export async function renderUsuarioDetalleView({ usuarioId = null } = {}) {
   const root = document.getElementById('app-view');
   if (!root) return;
 
-  const [grupos, contactos, usuarios] = await Promise.all([
+  const [grupos, contactos, usuarios, empresas] = await Promise.all([
     api('/api/grupos').catch(() => []),
     api('/api/contactos?limit=500').catch(() => []),
     usuarioId ? api('/api/usuarios').catch(() => []) : Promise.resolve([]),
+    api('/api/config/empresas').catch(() => []),
   ]);
 
   const usr = usuarioId ? (usuarios || []).find(u => String(u.id) === String(usuarioId)) : null;
@@ -36,7 +37,9 @@ export async function renderUsuarioDetalleView({ usuarioId = null } = {}) {
     cuit: usr?.contacto_cuit || '',
     direccion: usr?.contacto_direccion || '',
     activo: usr ? Boolean(usr.activo) : true,
+    empresa_ids: Array.isArray(usr?.empresa_ids) ? usr.empresa_ids.map(String) : [],
   };
+  const empresasActivas = (Array.isArray(empresas) ? empresas : []).filter(e => Number(e.activa ?? 1) === 1);
 
   const guardar = async () => {
     const payload = {
@@ -46,6 +49,7 @@ export async function renderUsuarioDetalleView({ usuarioId = null } = {}) {
       firma_correo: String(state.firma_correo || ''),
       grupo_id: Number(state.grupo_id),
       activo: Boolean(state.activo),
+      empresa_ids: (Array.isArray(state.empresa_ids) ? state.empresa_ids : []).map(Number),
     };
     if (state.contacto_id) payload.contacto_id = Number(state.contacto_id);
     // Documento y domicilio viajan siempre: el backend los refleja en el contacto vinculado.
@@ -195,6 +199,18 @@ export async function renderUsuarioDetalleView({ usuarioId = null } = {}) {
             type: 'select',
             required: true,
             options: (grupos || []).map(g => ({ value: String(g.id), label: g.nombre })),
+          },
+          {
+            name: 'empresa_ids',
+            label: 'Empresas habilitadas',
+            widget: 'tags',
+            placeholder: 'Seleccionar empresas…',
+            help: usr?.es_admin
+              ? 'Los administradores ven todas las empresas activas; esta selección aplica a usuarios no administradores.'
+              : empresasActivas.length > 1
+                ? 'Empresas entre las que puede cambiar este usuario desde el selector superior. Sin selección, solo ve la primera activa.'
+                : undefined,
+            options: empresasActivas.map(e => ({ value: String(e.id), label: `${e.nombre_fantasia || e.razon_social}${e.cuit ? ` (${e.cuit})` : ''}` })),
           },
           {
             name: 'contacto_id',
