@@ -1,7 +1,7 @@
 import * as authSvc from '../services/authService.js';
 import { getEmpresaConfig } from '../services/configService.js';
 import { ENV } from '../../../config/env.js';
-import { checkRateLimit } from '../../../middlewares/security.js';
+import { checkRateLimit, requirePasswordConfirmation } from '../../../middlewares/security.js';
 import { json, cookieFlags, setSessionCookie, createRouter, orNotFound } from '../../../routes/http.js';
 
 function throwUniqueAsConflict(fn) {
@@ -208,6 +208,10 @@ const adminRouter = createRouter()
   .post('/api/usuarios/:id/totp-reset', ({ req, params, user }) => {
     orNotFound(authSvc.resetearTotpPorAdmin(user, Number(params.id), req), 'Usuario no encontrado');
     return { ok: true };
+  }, { status: 200 })
+  .post('/api/usuarios/:id/totp-secret/ver', ({ req, res, params, body, user }) => {
+    if (requirePasswordConfirmation(req, res, user, body, { actionLabel: 'ver el secreto de verificación en dos pasos de otro usuario' })) return;
+    return orNotFound(authSvc.verSecretoTotpPorAdmin(user, Number(params.id), req), 'Usuario no encontrado');
   }, { status: 200 })
   .post('/api/usuarios/:id/enviar-recupero', async ({ req, res, params }) => {
     const rl = checkRateLimit(req, 'admin-reset', { max: 10, windowMs: 10 * 60 * 1000 });

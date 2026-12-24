@@ -1,6 +1,6 @@
 import { api, toast } from '../../../lib/api.js';
 import { esc, fmtDateTime } from '../../../lib/format.js';
-import { mountViewSchema, showConfirmModal, renderDataTable } from '../../../lib/engine/index.js';
+import { mountViewSchema, showConfirmModal, renderDataTable, createModal } from '../../../lib/engine/index.js';
 import { navigate } from '../../../router.js';
 import { PASSWORD_MIN_LENGTH } from '../../../lib/ssotConstants.js';
 
@@ -72,6 +72,34 @@ export async function renderUsuarioDetalleView({ usuarioId = null } = {}) {
     } catch (err) { toast(err.message, true); }
   };
 
+  const verSecretoTotp = async () => {
+    if (!usr?.id) return;
+    try {
+      const res = await api(`/api/usuarios/${usr.id}/totp-secret/ver`, { method: 'POST', body: JSON.stringify({}) });
+      createModal({
+        title: `Secreto 2FA de ${usr.username}`,
+        bodyHtml: `
+          <p class="muted">Este secreto genera los códigos de verificación de ${esc(usr.username)}. La vista quedó registrada en su auditoría de accesos. Los códigos de recuperación no se pueden mostrar: están guardados hasheados.</p>
+          <div class="form-grid">
+            <label class="full"><span>Secreto (código manual)</span><textarea rows="2" readonly id="usr-totp-secret">${esc(res.secretFormateado || res.secret || '')}</textarea></label>
+            <label class="full"><span>URI del authenticator</span><textarea rows="2" readonly id="usr-totp-uri">${esc(res.otpauth || '')}</textarea></label>
+          </div>`,
+        footerHtml: `
+          <button type="button" class="btn btn-sm" data-copy-secret>Copiar secreto</button>
+          <button type="button" class="btn btn-sm" data-copy-uri>Copiar URI</button>
+          <button type="button" class="btn btn-sm btn-primary" data-close-modal>Cerrar</button>`,
+        onMount: (el) => {
+          const copiar = async (texto, okMsg) => {
+            try { await navigator.clipboard.writeText(texto); toast(okMsg); }
+            catch { toast('Copialo con Ctrl+C desde el cuadro de texto.', true); }
+          };
+          el.querySelector('[data-copy-secret]')?.addEventListener('click', () => copiar(res.secretFormateado || res.secret || '', 'Secreto copiado'));
+          el.querySelector('[data-copy-uri]')?.addEventListener('click', () => copiar(res.otpauth || '', 'URI copiada'));
+        },
+      });
+    } catch (err) { toast(err.message, true); }
+  };
+
   const resetearTotp = async () => {
     if (!usr?.id) return;
     const ok = await showConfirmModal({
@@ -96,7 +124,7 @@ export async function renderUsuarioDetalleView({ usuarioId = null } = {}) {
     } catch (err) { toast(err.message, true); }
   };
 
-  const eventoAccesoLabel = { login_ok: 'Ingreso', login_fallido: 'Ingreso fallido', logout: 'Salida', cambio_empresa: 'Cambio de empresa', login_totp_pendiente: 'Segundo paso pendiente', login_totp_ok: 'Código 2FA correcto', login_totp_fallido: 'Código 2FA inválido', login_totp_bloqueado: 'Segundo paso bloqueado', login_recuperacion_ok: 'Ingreso con código de recuperación', totp_alta_iniciada: 'Alta 2FA iniciada', totp_alta_fallida: 'Alta 2FA fallida', totp_activado: '2FA activado', totp_desactivado: '2FA desactivado', totp_desactivacion_fallida: 'Desactivación 2FA fallida', totp_codigos_regenerados: 'Códigos de recuperación regenerados', totp_codigos_regeneracion_fallida: 'Regeneración de códigos fallida', totp_reset_admin: '2FA reseteado por administrador', login_totp_omitido_dispositivo: 'Ingreso sin código (dispositivo confiable)', dispositivo_revocado: 'Dispositivo confiable revocado' };
+  const eventoAccesoLabel = { login_ok: 'Ingreso', login_fallido: 'Ingreso fallido', logout: 'Salida', cambio_empresa: 'Cambio de empresa', login_totp_pendiente: 'Segundo paso pendiente', login_totp_ok: 'Código 2FA correcto', login_totp_fallido: 'Código 2FA inválido', login_totp_bloqueado: 'Segundo paso bloqueado', login_recuperacion_ok: 'Ingreso con código de recuperación', totp_alta_iniciada: 'Alta 2FA iniciada', totp_alta_fallida: 'Alta 2FA fallida', totp_activado: '2FA activado', totp_desactivado: '2FA desactivado', totp_desactivacion_fallida: 'Desactivación 2FA fallida', totp_codigos_regenerados: 'Códigos de recuperación regenerados', totp_codigos_regeneracion_fallida: 'Regeneración de códigos fallida', totp_reset_admin: '2FA reseteado por administrador', totp_secret_visto_admin: 'Secreto 2FA visto por administrador', login_totp_omitido_dispositivo: 'Ingreso sin código (dispositivo confiable)', dispositivo_revocado: 'Dispositivo confiable revocado' };
   const renderAccesos = (host) => {
     if (!host || !usr?.id) return;
     host.innerHTML = '<span class="muted text-sm">Cargando accesos…</span>';
@@ -127,7 +155,7 @@ export async function renderUsuarioDetalleView({ usuarioId = null } = {}) {
     statusbar: {
       actions: [
         { label: 'Volver a Usuarios', href: '/sistema/usuarios' },
-        ...(usr?.totp_activo ? [{ label: 'Resetear 2FA', onClick: resetearTotp }] : []),
+        ...(usr?.totp_activo ? [{ label: 'Ver secreto 2FA', onClick: verSecretoTotp }, { label: 'Resetear 2FA', onClick: resetearTotp }] : []),
         ...(usr ? [{ label: 'Enviar recupero de contraseña', onClick: enviarRecupero }] : []),
         { label: usr ? 'Guardar Usuario' : 'Crear Usuario', primary: true, onClick: guardar },
       ],

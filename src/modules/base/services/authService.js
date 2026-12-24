@@ -701,6 +701,38 @@ export function resetearTotpPorAdmin(adminUser, targetId, req = null) {
   return true;
 }
 
+// Vista del secreto TOTP por un superadmin (asistencia): devuelve el secreto
+// descifrado para copiarlo al authenticator del usuario. Cada vista queda
+// auditada en la ficha del usuario afectado. Los códigos de recuperación
+// están hasheados y no son mostrables por diseño.
+export function verSecretoTotpPorAdmin(adminUser, targetId, req = null) {
+  const { ip, user_agent } = _ipUserAgentDeReq(req);
+  if (!adminUser?.es_admin) {
+    const err = new Error('Solo un administrador puede ver el secreto de verificación en dos pasos de otro usuario.');
+    err.status = 403;
+    throw err;
+  }
+  const row = _filaUsuarioCompleta(targetId);
+  if (!row) return false;
+  const secreto = _secretoTotpDe(row);
+  if (!secreto) throw new Error('El usuario no tiene una verificación en dos pasos cargada.');
+  registrarAccesoUsuario({
+    usuario_id: row.id,
+    email_intento: `${row.username || ''} (secreto visto por ${adminUser.username || adminUser.id})`,
+    evento: 'totp_secret_visto_admin',
+    ip,
+    user_agent,
+  });
+  const otpauth = `otpauth://totp/${encodeURIComponent(`Vagnora:${row.username}`)}?secret=${secreto}&issuer=Vagnora&digits=6&period=30`;
+  return {
+    username: row.username,
+    totp_activo: Number(row.totp_activo || 0) === 1,
+    secret: secreto,
+    secretFormateado: secreto.replace(/(.{4})/g, '$1 ').trim(),
+    otpauth,
+  };
+}
+
 export function generarPasswordSegura(longitud = 16) {
   const clases = [
     'abcdefghjkmnpqrstuvwxyz',
