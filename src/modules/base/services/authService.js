@@ -413,8 +413,13 @@ export function login({ username, password }, req = null) {
   const row = usuarioRepo.query('u')
     .select('u.*, g.nombre as grupo_nombre, g.permisos_json, g.es_admin')
     .leftJoin('grupos', 'g', 'g.id', 'u.grupo_id')
-    .all()
-    .find(u => String(u.username || '').toLowerCase() === uname);
+    .where('u.username', uname)
+    .get()
+    || usuarioRepo.query('u')
+      .select('u.*, g.nombre as grupo_nombre, g.permisos_json, g.es_admin')
+      .leftJoin('grupos', 'g', 'g.id', 'u.grupo_id')
+      .all()
+      .find(u => String(u.username || '').toLowerCase() === uname);
   if (!row || !verifyPassword(password, row.password_hash)) {
     registrarAccesoUsuario({
       usuario_id: row?.id || null,
@@ -808,9 +813,19 @@ function findOrCreateContactoPersona({ nombre = '', email = '', cuit = '', tipo_
 export function register({ username, nombre, email, password }) {
   const uname = String(username || '').trim().toLowerCase();
   const fullName = String(nombre || '').trim();
+  const emailNorm = String(email || '').trim();
   if (!uname || uname.length < 3) throw new Error('El usuario debe tener al menos 3 caracteres');
   if (!fullName) throw new Error('El nombre es obligatorio');
+  if (emailNorm && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(emailNorm)) {
+    throw new Error('El email cargado no es válido.');
+  }
   assertPasswordPolicy(password);
+  const existente = usuarioRepo.query().select('id').where('username', uname).get();
+  if (existente) {
+    const err = new Error('Ese nombre de usuario ya existe.');
+    err.status = 409;
+    throw err;
+  }
 
   const defaultGrp = grupoRepo.query().select('id').where('nombre', 'Cliente (Portal)').get()
     || grupoRepo.query().select('id').where('es_admin', 0).orderBy('id', 'ASC').limit(1).get();
@@ -867,9 +882,19 @@ export function setupInitialAdmin({ username, nombre, email = '', password }) {
   }
   const uname = String(username || '').trim().toLowerCase();
   const fullName = String(nombre || '').trim();
+  const emailNorm = String(email || '').trim();
   if (!uname || uname.length < 3) throw new Error('El usuario debe tener al menos 3 caracteres');
   if (!fullName) throw new Error('El nombre es obligatorio');
+  if (emailNorm && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(emailNorm)) {
+    throw new Error('El email cargado no es válido.');
+  }
   assertPasswordPolicy(password);
+  const existente = usuarioRepo.query().select('id').where('username', uname).get();
+  if (existente) {
+    const err = new Error('Ese nombre de usuario ya existe.');
+    err.status = 409;
+    throw err;
+  }
 
   const adminGrp = grupoRepo.query().select('id').where('es_admin', 1).orderBy('id', 'ASC').limit(1).get();
   const uid = usuarioRepo.transaction(() => {

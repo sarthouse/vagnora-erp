@@ -17,16 +17,20 @@ export async function renderAuthView(container, onAuthSuccess) {
   let totpChallengeId = '';
 
   const urlParams = new URLSearchParams(window.location.search);
-  try {
-    const dbInfo = await api('/api/databases/current');
-    if (dbInfo?.current) currentDb = dbInfo.current;
-  } catch { /* ignore */ }
   if (window.location.pathname === '/reset-password' && urlParams.get('token')) {
     mode = 'reset';
     resetToken = urlParams.get('token');
-  } else {
     try {
-      const st = await api('/api/auth/status');
+      const dbInfo = await api('/api/databases/current');
+      if (dbInfo?.current) currentDb = dbInfo.current;
+    } catch { /* ignore */ }
+  } else {
+    const [dbInfo, st] = await Promise.all([
+      api('/api/databases/current').catch(() => null),
+      api('/api/auth/status').catch(() => null),
+    ]);
+    if (dbInfo?.current) currentDb = dbInfo.current;
+    if (st) {
       demoMode = Boolean(st?.demo_mode);
       if (st?.needs_db) {
         if (window.location.pathname !== '/database') {
@@ -35,11 +39,15 @@ export async function renderAuthView(container, onAuthSuccess) {
         await renderDatabasesView(container, { requireSelection: true });
         return;
       }
-      if (st?.needs_setup) mode = 'setup';
-      if (window.location.pathname !== '/login') {
+      if (st?.needs_setup) {
+        mode = 'setup';
+      } else if (window.location.pathname === '/register') {
+        mode = 'register';
+      }
+      if (window.location.pathname !== '/login' && !(mode === 'register' && window.location.pathname === '/register')) {
         window.history.replaceState({}, '', '/login');
       }
-    } catch { /* ignore */ }
+    }
   }
 
   function dbFooterHtml() {
