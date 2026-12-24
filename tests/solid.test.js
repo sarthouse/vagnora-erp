@@ -14,7 +14,7 @@ import { PagosService } from '../src/modules/tesoreria/services/pagosService.js'
 import { ImputacionService } from '../src/modules/tesoreria/services/imputacionService.js';
 import { ActivoFijoService } from '../src/modules/contabilidad/services/activoFijoService.js';
 import { ProduccionService } from '../src/modules/mrp/services/produccionService.js';
-import { PedidoService } from '../src/modules/mrp/services/pedidoService.js';
+import { RequerimientoService as PedidoService } from '../src/modules/mrp/services/requerimientoService.js';
 import { PresupuestoService } from '../src/modules/mrp/services/presupuestoService.js';
 import { NominaService } from '../src/modules/rrhh/services/nominaService.js';
 import { AsientoService } from '../src/modules/contabilidad/services/asientoService.js';
@@ -522,9 +522,9 @@ test('SOLID (DIP): Producción (Produccion, Pedido, Presupuesto) y Nómina valid
   // PedidoService
   const deletedPedidos = [];
   const pedidoSvc = new PedidoService({
-    pedidoRepo: { delete: (id) => { deletedPedidos.push(id); return true; } },
+    requerimientoRepo: { delete: (id) => { deletedPedidos.push(id); return true; } },
   });
-  assert.equal(pedidoSvc.deletePedido(12), true);
+  assert.equal(pedidoSvc.deleteRequerimiento(12), true);
   assert.deepEqual(deletedPedidos, [12]);
 
   // PresupuestoService

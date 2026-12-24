@@ -1,27 +1,27 @@
 import { BaseRepository } from '../../../core/BaseRepository.js';
-import { createStateMachine, ESTADOS_PEDIDO, ESTADOS_ORDEN, TIPOS_PRODUCTO } from '../../../core/stateMachine.js';
+import { createStateMachine, ESTADOS_REQUERIMIENTO, ESTADOS_ORDEN, TIPOS_PRODUCTO } from '../../../core/stateMachine.js';
 
-export const PEDIDO_SM = createStateMachine({
-  [ESTADOS_PEDIDO.SOLICITADO]: [ESTADOS_PEDIDO.CONFIRMADO, ESTADOS_PEDIDO.CANCELADO],
-  [ESTADOS_PEDIDO.BORRADOR]: [ESTADOS_PEDIDO.CONFIRMADO, ESTADOS_PEDIDO.CANCELADO],
-  [ESTADOS_PEDIDO.CONFIRMADO]: [ESTADOS_PEDIDO.EN_PRODUCCION, ESTADOS_PEDIDO.ENTREGA_PARCIAL, ESTADOS_PEDIDO.ENTREGADO, ESTADOS_PEDIDO.CANCELADO],
-  [ESTADOS_PEDIDO.EN_PRODUCCION]: [ESTADOS_PEDIDO.ENTREGA_PARCIAL, ESTADOS_PEDIDO.ENTREGADO, ESTADOS_PEDIDO.CANCELADO],
-  [ESTADOS_PEDIDO.ENTREGA_PARCIAL]: [ESTADOS_PEDIDO.CONFIRMADO, ESTADOS_PEDIDO.EN_PRODUCCION, ESTADOS_PEDIDO.ENTREGADO, ESTADOS_PEDIDO.CANCELADO],
-  [ESTADOS_PEDIDO.ENTREGADO]: [],
-  [ESTADOS_PEDIDO.CANCELADO]: [],
-}, { label: 'Pedido de Producción' });
+export const REQUERIMIENTO_SM = createStateMachine({
+  [ESTADOS_REQUERIMIENTO.SOLICITADO]: [ESTADOS_REQUERIMIENTO.CONFIRMADO, ESTADOS_REQUERIMIENTO.CANCELADO],
+  [ESTADOS_REQUERIMIENTO.BORRADOR]: [ESTADOS_REQUERIMIENTO.CONFIRMADO, ESTADOS_REQUERIMIENTO.CANCELADO],
+  [ESTADOS_REQUERIMIENTO.CONFIRMADO]: [ESTADOS_REQUERIMIENTO.EN_PRODUCCION, ESTADOS_REQUERIMIENTO.ENTREGA_PARCIAL, ESTADOS_REQUERIMIENTO.ENTREGADO, ESTADOS_REQUERIMIENTO.CANCELADO],
+  [ESTADOS_REQUERIMIENTO.EN_PRODUCCION]: [ESTADOS_REQUERIMIENTO.ENTREGA_PARCIAL, ESTADOS_REQUERIMIENTO.ENTREGADO, ESTADOS_REQUERIMIENTO.CANCELADO],
+  [ESTADOS_REQUERIMIENTO.ENTREGA_PARCIAL]: [ESTADOS_REQUERIMIENTO.CONFIRMADO, ESTADOS_REQUERIMIENTO.EN_PRODUCCION, ESTADOS_REQUERIMIENTO.ENTREGADO, ESTADOS_REQUERIMIENTO.CANCELADO],
+  [ESTADOS_REQUERIMIENTO.ENTREGADO]: [],
+  [ESTADOS_REQUERIMIENTO.CANCELADO]: [],
+}, { label: 'Requerimiento de Producción' });
 import { convertUnitFromDb } from '../../base/services/configService.js';
 import { listProductosFabricablesConCurva } from './curvaService.js';
 import { resolverPrecioCompra } from '../../comercial/services/condicionesComercialesService.js';
 import { resolveVariantForPlantilla } from './presupuestoService.js';
 import { applicableQtyForLine, getActiveRecetaForPlantilla } from './recetaService.js';
 
-class PedidoRepository extends BaseRepository {
+class RequerimientoRepository extends BaseRepository {
   constructor() {
     super({
-      table: 'pedidos',
-      defaultOrder: 'pedido DESC',
-      columns: ['pedido', 'fecha', 'fecha_est', 'estado', 'contacto_id', 'venta_id', 'plantilla_id', 'receta_id', 'compl', 'r_num', 'observaciones', 'armado', 'archivado'],
+      table: 'requerimientos',
+      defaultOrder: 'requerimiento DESC',
+      columns: ['requerimiento', 'fecha', 'fecha_est', 'estado', 'contacto_id', 'venta_id', 'plantilla_id', 'receta_id', 'taller_id', 'compl', 'r_num', 'observaciones', 'armado', 'archivado'],
     });
   }
 }
@@ -31,26 +31,26 @@ class EntregaRepository extends BaseRepository {
     super({
       table: 'entregas',
       defaultOrder: 'nro_entrega DESC, id DESC',
-      columns: ['nro_entrega', 'fecha', 'lote', 'pedido_id', 'observaciones'],
+      columns: ['nro_entrega', 'fecha', 'lote', 'requerimiento_id', 'observaciones'],
     });
   }
 }
 
-export const pedidoRepo = new PedidoRepository();
+export const requerimientoRepo = new RequerimientoRepository();
 export const entregaRepo = new EntregaRepository();
 
 const ordenRepo = new BaseRepository({ table: 'ordenes_produccion' });
-const pedidoInsumoRepo = new BaseRepository({
-  table: 'pedido_insumos',
+const requerimientoInsumoRepo = new BaseRepository({
+  table: 'requerimiento_insumos',
   columns: [
-    'pedido_id', 'producto_id', 'nombre', 'tipo', 'categoria', 'proveedor_nombre',
+    'requerimiento_id', 'producto_id', 'nombre', 'tipo', 'categoria', 'proveedor_nombre',
     'udm', 'precio_unitario', 'minimo_compra', 'coeficiente',
     'cantidad_requerida', 'cantidad_a_comprar', 'subtotal', 'comprado',
   ],
 });
-const pedidoLineaRepo = new BaseRepository({
-  table: 'pedido_lineas',
-  columns: ['pedido_id', 'producto_id', 'cantidad'],
+const requerimientoLineaRepo = new BaseRepository({
+  table: 'requerimiento_lineas',
+  columns: ['requerimiento_id', 'producto_id', 'cantidad'],
 });
 const entregaLineaRepo = new BaseRepository({
   table: 'entrega_lineas',
@@ -59,6 +59,17 @@ const entregaLineaRepo = new BaseRepository({
 const plantillaRepo = new BaseRepository({ table: 'producto_plantillas' });
 const productoRepo = new BaseRepository({ table: 'productos' });
 const ventaVinculoRepo = new BaseRepository({ table: 'ventas' });
+const contactoRepo = new BaseRepository({ table: 'contactos' });
+
+/** Valida el taller por defecto del requerimiento: contacto con rol taller. */
+function _tallerIdValido(raw) {
+  if (raw === undefined) return undefined;
+  if (raw === null || raw === '') return null;
+  const id = Number(raw);
+  const c = contactoRepo.findById(id);
+  if (!c || Number(c.es_taller) !== 1) throw new Error('El contacto indicado no es un taller.');
+  return id;
+}
 const recetaLineaRepo = new BaseRepository({ table: 'receta_lineas' });
 
 function addDaysISO(isoDate, days) {
@@ -87,34 +98,34 @@ function sanitizeLineas(lineas) {
     .filter(l => l.producto_id > 0 && l.cantidad > 0);
 }
 
-export class PedidoService {
+export class RequerimientoService {
   /**
    * @param {object} [deps]
    */
   constructor({
-    pedidoRepo: pRepo = pedidoRepo,
+    requerimientoRepo: pRepo = requerimientoRepo,
     entregaRepo: eRepo = entregaRepo,
     ordenRepo: oRepo = ordenRepo,
-    pedidoInsumoRepo: piRepo = pedidoInsumoRepo,
-    pedidoLineaRepo: plRepo = pedidoLineaRepo,
+    requerimientoInsumoRepo: piRepo = requerimientoInsumoRepo,
+    requerimientoLineaRepo: plRepo = requerimientoLineaRepo,
     entregaLineaRepo: elRepo = entregaLineaRepo,
     plantillaRepo: plaRepo = plantillaRepo,
     productoRepo: prRepo = productoRepo,
     recetaLineaRepo: rlRepo = recetaLineaRepo,
   } = {}) {
-    this.pedidoRepo = pRepo;
+    this.requerimientoRepo = pRepo;
     this.entregaRepo = eRepo;
     this.ordenRepo = oRepo;
-    this.pedidoInsumoRepo = piRepo;
-    this.pedidoLineaRepo = plRepo;
+    this.requerimientoInsumoRepo = piRepo;
+    this.requerimientoLineaRepo = plRepo;
     this.entregaLineaRepo = elRepo;
     this.plantillaRepo = plaRepo;
     this.productoRepo = prRepo;
     this.recetaLineaRepo = rlRepo;
   }
 
-  snapshotInsumosForPedido(pedidoId, plantillaId, lineas, explicitRecetaId = null) {
-  pedidoInsumoRepo.query().where('pedido_id', pedidoId).delete();
+  snapshotInsumosForRequerimiento(requerimientoId, plantillaId, lineas, explicitRecetaId = null) {
+  requerimientoInsumoRepo.query().where('requerimiento_id', requerimientoId).delete();
   const plantillaRow = plantillaId
     ? plantillaRepo.findById(Number(plantillaId))
     : null;
@@ -179,7 +190,7 @@ export class PedidoService {
     }
   }
 
-  const totalParesPedido = lineas.reduce((s, l) => s + l.cantidad, 0) || 1;
+  const totalParesRequerimiento = lineas.reduce((s, l) => s + l.cantidad, 0) || 1;
 
 
 
@@ -193,8 +204,8 @@ export class PedidoService {
     const cantComprar = resuelto && (resuelto.tarifa_id || resuelto.presentacion) ? resuelto.cantidad_normalizada : cantBase;
     const precioInsumo = resuelto && resuelto.origen !== 'costo_catalogo' ? resuelto.precio_unitario : item.precio;
     const subtotal = Number((cantComprar * precioInsumo).toFixed(2));
-    pedidoInsumoRepo.create({
-      pedido_id: pedidoId,
+    requerimientoInsumoRepo.create({
+      requerimiento_id: requerimientoId,
       producto_id: item.producto_id,
       nombre: item.nombre,
       tipo: item.tipo,
@@ -203,7 +214,7 @@ export class PedidoService {
       udm: item.udm,
       precio_unitario: precioInsumo,
       minimo_compra: min,
-      coeficiente: Number((cantReq / totalParesPedido).toFixed(6)),
+      coeficiente: Number((cantReq / totalParesRequerimiento).toFixed(6)),
       cantidad_requerida: cantReq,
       cantidad_a_comprar: Number(cantComprar.toFixed(4)),
       subtotal,
@@ -212,17 +223,17 @@ export class PedidoService {
   }
 }
 
-  listPedidos() {
-  const rows = pedidoRepo.query('ped')
+  listRequerimientos() {
+  const rows = requerimientoRepo.query('ped')
     .select("ped.*, COALESCE(pt.nombre, '') as plantilla_nombre, COALESCE(c.nombre, '') as contacto_nombre")
     .leftJoin('producto_plantillas', 'pt', 'pt.id', 'ped.plantilla_id')
     .leftJoin('contactos', 'c', 'c.id', 'ped.contacto_id')
-    .orderBy('ped.pedido', 'DESC')
+    .orderBy('ped.requerimiento', 'DESC')
     .all();
-  const allLineas = pedidoLineaRepo.query().select('pedido_id, cantidad').all();
+  const allLineas = requerimientoLineaRepo.query().select('requerimiento_id, cantidad').all();
   const cantByPed = new Map();
   for (const pl of allLineas) {
-    cantByPed.set(pl.pedido_id, (cantByPed.get(pl.pedido_id) || 0) + Number(pl.cantidad || 0));
+    cantByPed.set(pl.requerimiento_id, (cantByPed.get(pl.requerimiento_id) || 0) + Number(pl.cantidad || 0));
   }
   return rows.map(p => ({
     ...p,
@@ -231,34 +242,34 @@ export class PedidoService {
   }));
 }
 
-  getPedidoDetalle(id) {
-  const pedido = pedidoRepo.query('ped')
+  getRequerimientoDetalle(id) {
+  const requerimiento = requerimientoRepo.query('ped')
     .select("ped.*, COALESCE(pt.nombre, '') as plantilla_nombre, COALESCE(c.nombre, '') as contacto_nombre")
     .leftJoin('producto_plantillas', 'pt', 'pt.id', 'ped.plantilla_id')
     .leftJoin('contactos', 'c', 'c.id', 'ped.contacto_id')
     .where('ped.id', id)
     .get();
-  if (!pedido) return null;
-  const ventaVinculada = pedido.venta_id ? ventaVinculoRepo.findById(Number(pedido.venta_id)) : null;
-  pedido.venta_numero = ventaVinculada?.numero || '';
+  if (!requerimiento) return null;
+  const ventaVinculada = requerimiento.venta_id ? ventaVinculoRepo.findById(Number(requerimiento.venta_id)) : null;
+  requerimiento.venta_numero = ventaVinculada?.numero || '';
 
-  const lineas = pedidoLineaRepo.query('pl')
+  const lineas = requerimientoLineaRepo.query('pl')
     .select('pl.*, p.nombre as producto_nombre, p.sku, pt.udm')
     .innerJoin('productos', 'p', 'p.id', 'pl.producto_id')
     .innerJoin('v_plantillas', 'pt', 'pt.id', 'p.plantilla_id')
-    .where('pl.pedido_id', id)
+    .where('pl.requerimiento_id', id)
     .orderBy('pl.id', 'ASC')
     .all();
-  pedido.cantidad = lineas.reduce((s, l) => s + Number(l.cantidad || 0), 0);
-  pedido.dias = diffDaysISO(pedido.fecha, pedido.compl);
+  requerimiento.cantidad = lineas.reduce((s, l) => s + Number(l.cantidad || 0), 0);
+  requerimiento.dias = diffDaysISO(requerimiento.fecha, requerimiento.compl);
 
-  const snapshot = pedidoInsumoRepo.query()
-    .where('pedido_id', id)
+  const snapshot = requerimientoInsumoRepo.query()
+    .where('requerimiento_id', id)
     .orderBy('categoria', 'ASC')
     .orderBy('nombre', 'ASC')
     .all();
   const rawEntregas = entregaRepo.query('e')
-    .where('e.lote', pedido.pedido)
+    .where('e.lote', requerimiento.requerimiento)
     .orderBy('e.nro_entrega', 'DESC')
     .all();
   const entIds = rawEntregas.map(e => e.id);
@@ -273,34 +284,35 @@ export class PedidoService {
   const pendiente = computePendientes().find(x => x.id === Number(id)) || null;
   const ordenes = ordenRepo.query()
     .select('id, codigo, estado, fecha_inicio, fecha_objetivo')
-    .where('pedido_id', Number(id))
+    .where('requerimiento_id', Number(id))
     .orderBy('id', 'DESC')
     .all();
 
-  return { pedido, lineas, snapshot, entregas, pendiente, ordenes };
+  return { requerimiento, pedido: requerimiento, lineas, snapshot, entregas, pendiente, ordenes };
 }
 
-  createPedido(b) {
+  createRequerimiento(b) {
   if (b.venta_id && !ventaVinculoRepo.findById(Number(b.venta_id))) {
     throw new Error('La venta vinculada al requerimiento no existe.');
   }
-  const maxRow = pedidoRepo.query().select('pedido').orderBy('pedido', 'DESC').limit(1).get();
-  const nextPedido = b.pedido ? Number(b.pedido) : ((maxRow?.pedido || 0) + 1);
+  const maxRow = requerimientoRepo.query().select('requerimiento').orderBy('requerimiento', 'DESC').limit(1).get();
+  const nextRequerimiento = (b.requerimiento ?? b.pedido) ? Number(b.requerimiento ?? b.pedido) : ((maxRow?.requerimiento || 0) + 1);
   const fecha = b.fecha || new Date().toISOString().slice(0, 10);
   const fechaEst = b.fecha_est || addDaysISO(fecha, 40);
   const plantillaId = b.plantilla_id ? Number(b.plantilla_id) : null;
   const lineas = sanitizeLineas(b.lineas);
 
-  return pedidoRepo.transaction(() => {
-    const pedidoId = pedidoRepo.create({
-      pedido: nextPedido,
+  return requerimientoRepo.transaction(() => {
+    const requerimientoId = requerimientoRepo.create({
+      requerimiento: nextRequerimiento,
       fecha,
       fecha_est: fechaEst,
-      estado: b.estado || ESTADOS_PEDIDO.BORRADOR,
+      estado: b.estado || ESTADOS_REQUERIMIENTO.BORRADOR,
       contacto_id: b.contacto_id ? Number(b.contacto_id) : null,
       venta_id: b.venta_id ? Number(b.venta_id) : null,
       plantilla_id: plantillaId,
       receta_id: b.receta_id ? Number(b.receta_id) : null,
+      taller_id: _tallerIdValido(b.taller_id) ?? null,
       compl: b.compl || null,
       r_num: b.r_num ? Number(b.r_num) : null,
       observaciones: b.observaciones || '',
@@ -308,20 +320,20 @@ export class PedidoService {
     });
 
     for (const l of lineas) {
-      pedidoLineaRepo.create({ pedido_id: pedidoId, producto_id: l.producto_id, cantidad: l.cantidad });
+      requerimientoLineaRepo.create({ requerimiento_id: requerimientoId, producto_id: l.producto_id, cantidad: l.cantidad });
     }
 
-    snapshotInsumosForPedido(pedidoId, plantillaId, lineas, b.receta_id);
-    return { id: pedidoId, pedido: nextPedido };
+    snapshotInsumosForRequerimiento(requerimientoId, plantillaId, lineas, b.receta_id);
+    return { id: requerimientoId, requerimiento: nextRequerimiento };
   });
 }
 
-  createPedidosFromCurva({ presupuesto_id, fecha, fecha_est, observaciones } = {}) {
+  createRequerimientosFromCurva({ presupuesto_id, fecha, fecha_est, observaciones } = {}) {
   const f = fecha || new Date().toISOString().slice(0, 10);
   const fEst = fecha_est || addDaysISO(f, 40);
   const curvaRows = listProductosFabricablesConCurva(presupuesto_id).filter(r => r.cantidad > 0);
   if (curvaRows.length === 0) {
-    throw new Error('La curva está vacía. Ingresá cantidades antes de generar pedidos.');
+    throw new Error('La curva está vacía. Ingresá cantidades antes de generar requerimientos.');
   }
 
   const byPlantilla = new Map();
@@ -333,35 +345,35 @@ export class PedidoService {
   }
 
   const created = [];
-  return pedidoRepo.transaction(() => {
+  return requerimientoRepo.transaction(() => {
     for (const grp of byPlantilla.values()) {
-      const res = createPedido({
+      const res = createRequerimiento({
         fecha: f,
         fecha_est: fEst,
-        estado: ESTADOS_PEDIDO.BORRADOR,
+        estado: ESTADOS_REQUERIMIENTO.BORRADOR,
         plantilla_id: grp.plantilla_id,
         lineas: grp.lineas,
         observaciones: observaciones || 'Generado desde Curva',
       });
       const cant = grp.lineas.reduce((s, l) => s + l.cantidad, 0);
-      created.push({ id: res.id, pedido: res.pedido, plantilla_nombre: grp.plantilla_nombre, cantidad: cant });
+      created.push({ id: res.id, requerimiento: res.requerimiento, plantilla_nombre: grp.plantilla_nombre, cantidad: cant });
     }
     return created;
   });
 }
 
-  updatePedido(id, b) {
-  const existing = pedidoRepo.findById(id);
+  updateRequerimiento(id, b) {
+  const existing = requerimientoRepo.findById(id);
   if (!existing) return false;
   const nextEstado = b.estado ?? existing.estado;
   if (nextEstado !== existing.estado) {
-    PEDIDO_SM.assertTransition(existing.estado, nextEstado, { allowSame: true });
+    REQUERIMIENTO_SM.assertTransition(existing.estado, nextEstado, { allowSame: true });
   }
-  return pedidoRepo.transaction(() => {
+  return requerimientoRepo.transaction(() => {
     const nextPlantillaId = b.plantilla_id !== undefined ? (b.plantilla_id ? Number(b.plantilla_id) : null) : existing.plantilla_id;
     const nextRecetaId = b.receta_id !== undefined ? (b.receta_id ? Number(b.receta_id) : null) : (existing.receta_id || null);
-    pedidoRepo.update(id, {
-      pedido: b.pedido !== undefined ? Number(b.pedido) : existing.pedido,
+    requerimientoRepo.update(id, {
+      requerimiento: (b.requerimiento !== undefined || b.pedido !== undefined) ? Number(b.requerimiento ?? b.pedido) : existing.requerimiento,
       fecha: b.fecha !== undefined ? b.fecha : existing.fecha,
       fecha_est: b.fecha_est !== undefined ? b.fecha_est : existing.fecha_est,
       estado: nextEstado,
@@ -369,6 +381,7 @@ export class PedidoService {
       venta_id: b.venta_id !== undefined ? (b.venta_id ? Number(b.venta_id) : null) : (existing.venta_id || null),
       plantilla_id: nextPlantillaId,
       receta_id: nextRecetaId,
+      taller_id: b.taller_id !== undefined ? _tallerIdValido(b.taller_id) : existing.taller_id,
       compl: b.compl !== undefined ? b.compl : existing.compl,
       r_num: b.r_num !== undefined ? (b.r_num ? Number(b.r_num) : null) : existing.r_num,
       observaciones: b.observaciones ?? existing.observaciones,
@@ -377,56 +390,56 @@ export class PedidoService {
     let lineasParaSnapshot = null;
     if (Array.isArray(b.lineas)) {
       lineasParaSnapshot = sanitizeLineas(b.lineas);
-      pedidoLineaRepo.query().where('pedido_id', id).delete();
+      requerimientoLineaRepo.query().where('requerimiento_id', id).delete();
       for (const l of lineasParaSnapshot) {
-        pedidoLineaRepo.create({ pedido_id: id, producto_id: l.producto_id, cantidad: l.cantidad });
+        requerimientoLineaRepo.create({ requerimiento_id: id, producto_id: l.producto_id, cantidad: l.cantidad });
       }
     }
     if (Array.isArray(b.lineas) || b.plantilla_id !== undefined || b.receta_id !== undefined) {
-      const lineasActuales = lineasParaSnapshot || pedidoLineaRepo.query().select('producto_id, cantidad').where('pedido_id', id).all();
-      this.snapshotInsumosForPedido(id, nextPlantillaId, lineasActuales, nextRecetaId);
+      const lineasActuales = lineasParaSnapshot || requerimientoLineaRepo.query().select('producto_id, cantidad').where('requerimiento_id', id).all();
+      this.snapshotInsumosForRequerimiento(id, nextPlantillaId, lineasActuales, nextRecetaId);
     }
     return true;
   });
 }
 
-  deletePedido(id) {
-    return this.pedidoRepo.delete(id);
+  deleteRequerimiento(id) {
+    return this.requerimientoRepo.delete(id);
   }
 
-  cancelarPedido(id) {
-  const existing = pedidoRepo.findById(id);
+  cancelarRequerimiento(id) {
+  const existing = requerimientoRepo.findById(id);
   if (!existing) return false;
-  if (existing.estado === ESTADOS_PEDIDO.CANCELADO) throw new Error('El pedido ya está cancelado');
-  if (existing.estado === ESTADOS_PEDIDO.ENTREGADO) throw new Error('No se puede cancelar un pedido ya entregado');
-  const entregas = entregaRepo.findWhere({ lote: existing.pedido });
+  if (existing.estado === ESTADOS_REQUERIMIENTO.CANCELADO) throw new Error('El requerimiento ya está cancelado');
+  if (existing.estado === ESTADOS_REQUERIMIENTO.ENTREGADO) throw new Error('No se puede cancelar un requerimiento ya entregado');
+  const entregas = entregaRepo.findWhere({ lote: existing.requerimiento });
   if (entregas.length > 0) {
-    throw new Error('No se puede cancelar un pedido con entregas registradas; eliminá las entregas primero');
+    throw new Error('No se puede cancelar un requerimiento con entregas registradas; eliminá las entregas primero');
   }
   const ordenesActivas = ordenRepo.query()
-    .where('pedido_id', Number(id))
+    .where('requerimiento_id', Number(id))
     .whereIn('estado', [ESTADOS_ORDEN.PLANIFICADA, ESTADOS_ORDEN.EN_PROCESO])
     .count();
   if (ordenesActivas > 0) {
-    throw new Error('No se puede cancelar un pedido con órdenes de producción activas; cancelá las órdenes primero');
+    throw new Error('No se puede cancelar un requerimiento con órdenes de producción activas; cancelá las órdenes primero');
   }
-  PEDIDO_SM.assertTransition(existing.estado, ESTADOS_PEDIDO.CANCELADO);
-  pedidoRepo.update(id, { estado: ESTADOS_PEDIDO.CANCELADO });
+  REQUERIMIENTO_SM.assertTransition(existing.estado, ESTADOS_REQUERIMIENTO.CANCELADO);
+  requerimientoRepo.update(id, { estado: ESTADOS_REQUERIMIENTO.CANCELADO });
   return true;
 }
 
-  archivarPedido(id, archivado = true) {
-    return this.pedidoRepo.setArchivado(id, archivado);
+  archivarRequerimiento(id, archivado = true) {
+    return this.requerimientoRepo.setArchivado(id, archivado);
   }
 
   toggleSnapshotComprado(snapId, comprado) {
-  pedidoInsumoRepo.update(snapId, { comprado: comprado ? 1 : 0 });
+  requerimientoInsumoRepo.update(snapId, { comprado: comprado ? 1 : 0 });
 }
 
   listEntregas() {
   const rows = entregaRepo.query('e')
     .select("e.*, COALESCE(pt.nombre, '') as plantilla_nombre")
-    .leftJoin('pedidos', 'ped', 'ped.id', 'e.pedido_id')
+    .leftJoin('requerimientos', 'ped', 'ped.id', 'e.requerimiento_id')
     .leftJoin('producto_plantillas', 'pt', 'pt.id', 'ped.plantilla_id')
     .orderBy('e.nro_entrega', 'DESC')
     .orderBy('e.id', 'DESC')
@@ -456,7 +469,7 @@ export class PedidoService {
   const nextNro = b.nro_entrega ? Number(b.nro_entrega) : ((maxRow?.nro_entrega || 0) + 1);
   const fecha = b.fecha || new Date().toISOString().slice(0, 10);
   const lote = Number(b.lote);
-  const pedidoRow = pedidoRepo.query().where('pedido', lote).get();
+  const requerimientoRow = requerimientoRepo.query().where('requerimiento', lote).get();
   const lineas = sanitizeLineas(b.lineas);
 
   const id = entregaRepo.transaction(() => {
@@ -464,7 +477,7 @@ export class PedidoService {
       nro_entrega: nextNro,
       fecha,
       lote,
-      pedido_id: pedidoRow ? pedidoRow.id : null,
+      requerimiento_id: requerimientoRow ? requerimientoRow.id : null,
       observaciones: b.observaciones || '',
     });
     for (const l of lineas) {
@@ -473,7 +486,7 @@ export class PedidoService {
     return entId;
   });
 
-  this._syncPedidoEstadoByLote(lote, fecha);
+  this._syncRequerimientoEstadoByLote(lote, fecha);
   return { id, nro_entrega: nextNro };
 }
 
@@ -482,14 +495,14 @@ export class PedidoService {
   if (!existing) return false;
   const lote = b.lote !== undefined ? Number(b.lote) : existing.lote;
   const fecha = b.fecha !== undefined ? b.fecha : existing.fecha;
-  const pedidoRow = pedidoRepo.query().select('id').where('pedido', lote).get();
+  const requerimientoRow = requerimientoRepo.query().select('id').where('requerimiento', lote).get();
 
   entregaRepo.transaction(() => {
     entregaRepo.update(id, {
       nro_entrega: b.nro_entrega !== undefined ? Number(b.nro_entrega) : existing.nro_entrega,
       fecha,
       lote,
-      pedido_id: pedidoRow ? pedidoRow.id : existing.pedido_id,
+      requerimiento_id: requerimientoRow ? requerimientoRow.id : existing.requerimiento_id,
       observaciones: b.observaciones ?? existing.observaciones,
     });
     if (Array.isArray(b.lineas)) {
@@ -501,25 +514,25 @@ export class PedidoService {
     }
   });
 
-  this._syncPedidoEstadoByLote(existing.lote, fecha);
-  if (lote !== existing.lote) this._syncPedidoEstadoByLote(lote, fecha);
+  this._syncRequerimientoEstadoByLote(existing.lote, fecha);
+  if (lote !== existing.lote) this._syncRequerimientoEstadoByLote(lote, fecha);
   return true;
 }
 
   deleteEntrega(id) {
   const existing = entregaRepo.findById(id);
   entregaRepo.delete(id);
-  if (existing) this._syncPedidoEstadoByLote(existing.lote);
+  if (existing) this._syncRequerimientoEstadoByLote(existing.lote);
 }
 
   computePendientes() {
-  const pedidos = pedidoRepo.query('ped')
+  const requerimientos = requerimientoRepo.query('ped')
     .select("ped.*, COALESCE(pt.nombre, '') as plantilla_nombre")
     .leftJoin('producto_plantillas', 'pt', 'pt.id', 'ped.plantilla_id')
-    .orderBy('ped.pedido', 'DESC')
+    .orderBy('ped.requerimiento', 'DESC')
     .all();
 
-  const pedLineas = pedidoLineaRepo.query('pl')
+  const pedLineas = requerimientoLineaRepo.query('pl')
     .select('pl.*, p.nombre as producto_nombre, p.sku')
     .innerJoin('productos', 'p', 'p.id', 'pl.producto_id')
     .all();
@@ -537,80 +550,93 @@ export class PedidoService {
 
   const linesByPed = new Map();
   for (const pl of pedLineas) {
-    if (!linesByPed.has(pl.pedido_id)) linesByPed.set(pl.pedido_id, []);
-    linesByPed.get(pl.pedido_id).push(pl);
+    if (!linesByPed.has(pl.requerimiento_id)) linesByPed.set(pl.requerimiento_id, []);
+    linesByPed.get(pl.requerimiento_id).push(pl);
   }
 
-  return pedidos.map(p => {
+  return requerimientos.map(p => {
     const pLines = linesByPed.get(p.id) || [];
     let totalPed = 0;
     let totalEnt = 0;
     const detalle = pLines.map(pl => {
       const pedCant = Number(pl.cantidad || 0);
-      const entCant = entByLoteProd.get(`${p.pedido}:${pl.producto_id}`) || 0;
+      const entCant = entByLoteProd.get(`${p.requerimiento}:${pl.producto_id}`) || 0;
       totalPed += pedCant;
       totalEnt += entCant;
       return {
         producto_id: pl.producto_id,
         producto_nombre: pl.producto_nombre,
         sku: pl.sku,
-        pedido: pedCant,
+        requerimiento: pedCant,
         entregado: entCant,
         pendiente: Number((pedCant - entCant).toFixed(4)),
       };
     });
     return {
       id: p.id,
-      lote: p.pedido,
+      lote: p.requerimiento,
       plantilla_id: p.plantilla_id,
       plantilla_nombre: p.plantilla_nombre,
       estado: p.estado,
       fecha: p.fecha,
       fecha_est: p.fecha_est,
       lineas: detalle,
-      pedido_total: totalPed,
+      requerimiento_total: totalPed,
       entregado_total: totalEnt,
       total: Number((totalPed - totalEnt).toFixed(4)),
     };
   });
 }
 
-  _syncPedidoEstadoByLote(lote, fallbackFecha) {
-    const pedidoRow = this.pedidoRepo.query().where('pedido', lote).get();
-    if (!pedidoRow) return;
+  _syncRequerimientoEstadoByLote(lote, fallbackFecha) {
+    const requerimientoRow = this.requerimientoRepo.query().where('requerimiento', lote).get();
+    if (!requerimientoRow) return;
     const pend = this.computePendientes().find(p => p.lote === lote);
     if (!pend) return;
 
-    if (pend.total <= 0 && pend.pedido_total > 0) {
-      this.pedidoRepo.update(pedidoRow.id, {
-        estado: ESTADOS_PEDIDO.ENTREGADO,
-        compl: pedidoRow.compl ?? (fallbackFecha || new Date().toISOString().slice(0, 10)),
+    if (pend.total <= 0 && pend.requerimiento_total > 0) {
+      this.requerimientoRepo.update(requerimientoRow.id, {
+        estado: ESTADOS_REQUERIMIENTO.ENTREGADO,
+        compl: requerimientoRow.compl ?? (fallbackFecha || new Date().toISOString().slice(0, 10)),
       });
     } else if (pend.entregado_total > 0) {
-      if (pedidoRow.estado !== ESTADOS_PEDIDO.CANCELADO) {
-        this.pedidoRepo.update(pedidoRow.id, { estado: ESTADOS_PEDIDO.ENTREGA_PARCIAL });
+      if (requerimientoRow.estado !== ESTADOS_REQUERIMIENTO.CANCELADO) {
+        this.requerimientoRepo.update(requerimientoRow.id, { estado: ESTADOS_REQUERIMIENTO.ENTREGA_PARCIAL });
       }
-    } else if (pend.entregado_total === 0 && pedidoRow.estado === ESTADOS_PEDIDO.ENTREGA_PARCIAL) {
-      this.pedidoRepo.update(pedidoRow.id, { estado: ESTADOS_PEDIDO.CONFIRMADO });
+    } else if (pend.entregado_total === 0 && requerimientoRow.estado === ESTADOS_REQUERIMIENTO.ENTREGA_PARCIAL) {
+      this.requerimientoRepo.update(requerimientoRow.id, { estado: ESTADOS_REQUERIMIENTO.CONFIRMADO });
     }
   }
 }
 
-export const defaultPedidoService = new PedidoService();
+export const defaultRequerimientoService = new RequerimientoService();
 
-export const snapshotInsumosForPedido = (...args) => defaultPedidoService.snapshotInsumosForPedido(...args);
-export const listPedidos = (...args) => defaultPedidoService.listPedidos(...args);
-export const getPedidoDetalle = (...args) => defaultPedidoService.getPedidoDetalle(...args);
-export const createPedido = (...args) => defaultPedidoService.createPedido(...args);
-export const createPedidosFromCurva = (...args) => defaultPedidoService.createPedidosFromCurva(...args);
-export const updatePedido = (...args) => defaultPedidoService.updatePedido(...args);
-export const deletePedido = (...args) => defaultPedidoService.deletePedido(...args);
-export const cancelarPedido = (...args) => defaultPedidoService.cancelarPedido(...args);
-export const archivarPedido = (...args) => defaultPedidoService.archivarPedido(...args);
-export const toggleSnapshotComprado = (...args) => defaultPedidoService.toggleSnapshotComprado(...args);
-export const listEntregas = (...args) => defaultPedidoService.listEntregas(...args);
-export const getEntregaById = (...args) => defaultPedidoService.getEntregaById(...args);
-export const createEntrega = (...args) => defaultPedidoService.createEntrega(...args);
-export const updateEntrega = (...args) => defaultPedidoService.updateEntrega(...args);
-export const deleteEntrega = (...args) => defaultPedidoService.deleteEntrega(...args);
-export const computePendientes = (...args) => defaultPedidoService.computePendientes(...args);
+export const snapshotInsumosForRequerimiento = (...args) => defaultRequerimientoService.snapshotInsumosForRequerimiento(...args);
+export const listRequerimientos = (...args) => defaultRequerimientoService.listRequerimientos(...args);
+export const getRequerimientoDetalle = (...args) => defaultRequerimientoService.getRequerimientoDetalle(...args);
+export const createRequerimiento = (...args) => defaultRequerimientoService.createRequerimiento(...args);
+export const createRequerimientosFromCurva = (...args) => defaultRequerimientoService.createRequerimientosFromCurva(...args);
+export const updateRequerimiento = (...args) => defaultRequerimientoService.updateRequerimiento(...args);
+export const deleteRequerimiento = (...args) => defaultRequerimientoService.deleteRequerimiento(...args);
+export const cancelarRequerimiento = (...args) => defaultRequerimientoService.cancelarRequerimiento(...args);
+export const archivarRequerimiento = (...args) => defaultRequerimientoService.archivarRequerimiento(...args);
+export const toggleSnapshotComprado = (...args) => defaultRequerimientoService.toggleSnapshotComprado(...args);
+export const listEntregas = (...args) => defaultRequerimientoService.listEntregas(...args);
+export const getEntregaById = (...args) => defaultRequerimientoService.getEntregaById(...args);
+export const createEntrega = (...args) => defaultRequerimientoService.createEntrega(...args);
+export const updateEntrega = (...args) => defaultRequerimientoService.updateEntrega(...args);
+export const deleteEntrega = (...args) => defaultRequerimientoService.deleteEntrega(...args);
+export const computePendientes = (...args) => defaultRequerimientoService.computePendientes(...args);
+
+// Alias históricos (clientes/tests previos al renombre): mismos métodos.
+export const PEDIDO_SM = REQUERIMIENTO_SM;
+export const snapshotInsumosForPedido = snapshotInsumosForRequerimiento;
+export const listPedidos = listRequerimientos;
+export const getPedidoDetalle = getRequerimientoDetalle;
+export const createPedido = createRequerimiento;
+export const createPedidosFromCurva = createRequerimientosFromCurva;
+export const updatePedido = updateRequerimiento;
+export const deletePedido = deleteRequerimiento;
+export const cancelarPedido = cancelarRequerimiento;
+export const archivarPedido = archivarRequerimiento;
+export const defaultPedidoService = defaultRequerimientoService;

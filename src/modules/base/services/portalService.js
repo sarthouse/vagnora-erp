@@ -46,9 +46,9 @@ export class PortalService {
     this.reciboRepo = deps.reciboRepo || new BaseRepository({ model: MODELS.liquidacion_recibos });
     this.adjuntoRepo = deps.adjuntoRepo || new BaseRepository({ model: MODELS.adjuntos });
     this.usuarioRepo = deps.usuarioRepo || new BaseRepository({ model: MODELS.usuarios });
-    this.pedidoRepo = deps.pedidoRepo || new BaseRepository({ model: MODELS.pedidos });
+    this.pedidoRepo = deps.pedidoRepo || new BaseRepository({ model: MODELS.requerimientos });
     this.ventaRepo = deps.ventaRepo || new BaseRepository({ model: MODELS.ventas });
-    this.pedidoLineaRepo = deps.pedidoLineaRepo || new BaseRepository({ model: MODELS.pedido_lineas });
+    this.pedidoLineaRepo = deps.pedidoLineaRepo || new BaseRepository({ model: MODELS.requerimiento_lineas });
     this.casoRepo = deps.casoRepo || new BaseRepository({ model: MODELS.casos });
     this.anticipoRepo = deps.anticipoRepo || new BaseRepository({ model: MODELS.rrhh_anticipos });
     this.plantillaRepo = deps.plantillaRepo || new BaseRepository({ model: MODELS.producto_plantillas });
@@ -725,11 +725,11 @@ export class PortalService {
 
   _pedidoLight(pedido) {
     if (!pedido) return null;
-    const lineas = this.pedidoLineaRepo.query().where('pedido_id', pedido.id).all();
+    const lineas = this.pedidoLineaRepo.query().where('requerimiento_id', pedido.id).all();
     const plantilla = pedido.plantilla_id ? this.plantillaRepo.findById(Number(pedido.plantilla_id)) : null;
     return {
       id: pedido.id,
-      numero: pedido.pedido,
+      numero: pedido.requerimiento,
       fecha: pedido.fecha || '',
       fecha_est: pedido.fecha_est || '',
       estado: pedido.estado || '',
@@ -785,8 +785,8 @@ export class PortalService {
     }
     if (!lineas.length) throw badRequest('Cargá al menos una cantidad mayor a cero.');
 
-    const { defaultPedidoService } = await import('../../mrp/services/pedidoService.js');
-    const creado = defaultPedidoService.createPedido({
+    const { defaultRequerimientoService: defaultPedidoService } = await import('../../mrp/services/requerimientoService.js');
+    const creado = defaultPedidoService.createRequerimiento({
       fecha_est: b.fecha_est || undefined,
       estado: ESTADOS_PEDIDO.SOLICITADO,
       contacto_id: cid,

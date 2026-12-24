@@ -47,7 +47,7 @@ test('ACL: órdenes de compra, activos y tareas quedan cubiertos por su módulo'
 });
 
 test('ACL: subrutas de producción exigen produccion.*', () => {
-  for (const p of ['/api/receta-etapas/1', '/api/receta-lineas/1', '/api/pedido-insumos/1']) {
+  for (const p of ['/api/receta-etapas/1', '/api/receta-lineas/1', '/api/requerimiento-insumos/1']) {
     assertPerm(p, false, 'produccion.ver');
     assertPerm(p, true, 'produccion.editar');
   }
@@ -62,7 +62,7 @@ test('ACL: los PDF de impresión exigen el permiso de lectura de su módulo', ()
   assertPerm('/api/print/codigos-interno/pdf', false, 'inventario.ver');
   assertPerm('/api/print/presupuesto/1/pdf', false, 'produccion.ver');
   assertPerm('/api/print/orden-produccion/1/pdf', false, 'produccion.ver');
-  assertPerm('/api/print/pedido/1/pdf', false, 'produccion.ver');
+  assertPerm('/api/print/requerimiento/1/pdf', false, 'produccion.ver');
   assertPerm('/api/print/receta/1/pdf', false, 'produccion.ver');
   assertPerm('/api/print/cuenta-corriente/1/pdf', false, 'tesoreria.ver');
   assertPerm('/api/print/cobro/1/pdf', false, 'tesoreria.ver');

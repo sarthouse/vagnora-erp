@@ -315,8 +315,8 @@ export function specReceta(detalle = {}, emp = {}, { conCostos = true } = {}) {
   };
 }
 
-export function specPedido(detalle = {}, emp = {}) {
-  const pedido = detalle.pedido || detalle.doc || {};
+export function specRequerimiento(detalle = {}, emp = {}) {
+  const pedido = detalle.requerimiento || detalle.pedido || detalle.doc || {};
   const insumos = detalle.snapshot || detalle.insumos || [];
   const lineasDetalle = detalle.lineas || [];
   const skuPorProductoId = new Map(lineasDetalle.map(l => [Number(l.producto_id), l.sku || '']));
@@ -325,7 +325,7 @@ export function specPedido(detalle = {}, emp = {}) {
   const bloques = [
     {
       tipo: 'tabla',
-      titulo: 'INSUMOS DEL PEDIDO',
+      titulo: 'INSUMOS DEL REQUERIMIENTO',
       columnas: [
         { clave: 'codigo', label: 'Código', ancho: 20 },
         { clave: 'nombre', label: 'Producto', ancho: 52 },
@@ -355,13 +355,13 @@ export function specPedido(detalle = {}, emp = {}) {
   const cbteNro = String(pedido.pedido || '').padStart(8, '0');
   return {
     formato: 'A4',
-    encabezado: encabezadoInterno('PEDIDO', pedido.pedido ? `#${pedido.pedido}` : '', pedido.fecha, [
+    encabezado: encabezadoInterno('REQUERIMIENTO', pedido.pedido ? `#${pedido.pedido}` : '', pedido.fecha, [
       `Estado: ${pedido.estado || '-'}`,
       pedido.fecha_est ? `Fecha necesaria: ${fmtDateAr(pedido.fecha_est)}` : '',
       pedido.compl ? `Entrega: ${fmtDateAr(pedido.compl)}` : '',
     ].filter(Boolean)),
     contraparte: {
-      rotulo: 'Destino / Taller:',
+      rotulo: 'Destino:',
       nombre: pedido.contacto_nombre || '-',
       datos: pedido.plantilla_nombre ? `Producto: ${pedido.plantilla_nombre}` : '',
     },
@@ -370,6 +370,9 @@ export function specPedido(detalle = {}, emp = {}) {
     anulado: /anulad|cancelad/i.test(String(detalle.estadoActual || pedido.estado || '')),
   };
 }
+
+// Alias histórico del spec (rutas viejas /api/print/pedido).
+export const specPedido = specRequerimiento;
 
 export function detalleDesdeSnapshotOrden(snapshotJson, estadoActual) {
   try {

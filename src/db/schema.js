@@ -5,9 +5,12 @@ import {
   syncModelColumns,
 } from '../core/schemaBuilder.js';
 import { MODELS, VIEWS } from './models.js';
-import { runSchemaDataMigrations, runPostSchemaMigrations } from './migrations.js';
+import { runSchemaDataMigrations, runPostSchemaMigrations, renombrarTablasPedidosARequerimientos } from './migrations.js';
 
 export function applySchema(db) {
+  // Antes de crear el schema nuevo: las bases existentes renombran sus
+  // tablas pedidos→requerimientos conservando los datos (ver migrations.js).
+  renombrarTablasPedidosARequerimientos(db);
   const models = Object.values(MODELS);
   db.exec('BEGIN');
   try {

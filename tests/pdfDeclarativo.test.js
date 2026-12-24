@@ -338,7 +338,7 @@ test('Fase 5: specs declarativos de presupuesto, orden, receta y pedido', () => 
     estadoActual: 'Confirmado',
   }, EMP), EMP));
   const hayPe = (t) => ped.some(x => x.text.includes(t));
-  assert.ok(hayPe('PEDIDO'), 'título del pedido');
+  assert.ok(hayPe('REQUERIMIENTO'), 'título del requerimiento');
   assert.ok(hayPe('Taller Sur'), 'destino en contraparte');
   assert.ok(hayPe('CUERO-1'), 'código del insumo del pedido');
   assert.ok(hayPe('D2038449379587-0001-00001042-20261215'), 'payload único del pedido');

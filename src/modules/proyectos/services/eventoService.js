@@ -30,7 +30,7 @@ export class ProyectoEventoService {
     this.hitoRepo = deps.hitoRepo || new BaseRepository({ model: MODELS.proyecto_hitos });
     this.tareaRepo = deps.tareaRepo || new BaseRepository({ model: MODELS.tareas });
     this.suscripcionRepo = deps.suscripcionRepo || new BaseRepository({ model: MODELS.suscripciones });
-    this.pedidoRepo = deps.pedidoRepo || new BaseRepository({ model: MODELS.pedidos });
+    this.pedidoRepo = deps.pedidoRepo || new BaseRepository({ model: MODELS.requerimientos });
     this.ventaRepo = deps.ventaRepo || new BaseRepository({ model: MODELS.ventas });
     this.serialRepo = deps.serialRepo || new BaseRepository({ model: MODELS.stock_seriales });
     this.casoRepo = deps.casoRepo || new BaseRepository({ model: MODELS.casos });

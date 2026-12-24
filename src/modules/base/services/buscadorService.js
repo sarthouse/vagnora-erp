@@ -6,7 +6,7 @@ const contactoRepo = new BaseRepository({ model: MODELS.contactos });
 const productoRepo = new BaseRepository({ model: MODELS.productos });
 const ventaRepo = new BaseRepository({ model: MODELS.ventas });
 const compraRepo = new BaseRepository({ model: MODELS.compras });
-const pedidoRepo = new BaseRepository({ model: MODELS.pedidos });
+const pedidoRepo = new BaseRepository({ model: MODELS.requerimientos });
 const ordenRepo = new BaseRepository({ model: MODELS.ordenes_produccion });
 const proyectoRepo = new BaseRepository({ model: MODELS.proyectos });
 const tareaRepo = new BaseRepository({ model: MODELS.tareas });
@@ -113,14 +113,14 @@ export class BuscadorService {
     const rowsPed = this.pedidoRepo.query('ped')
       .select('ped.*', "COALESCE(pt.nombre, '') as plantilla_nombre")
       .leftJoin('producto_plantillas', 'pt', 'pt.id', 'ped.plantilla_id')
-      .where('ped.observaciones', 'like', patron).orWhere('ped.pedido', 'like', patron)
+      .where('ped.observaciones', 'like', patron).orWhere('ped.requerimiento', 'like', patron)
       .orderBy('ped.id', 'DESC').limit(lim).all();
     for (const p of rowsPed) {
       salida.push({
         tipo: 'requerimiento', id: p.id,
-        titulo: `Requerimiento #${p.pedido}`,
+        titulo: `Requerimiento #${p.requerimiento}`,
         subtitulo: [p.plantilla_nombre, p.estado].filter(Boolean).join(' · '),
-        ruta_ui: `/pedidos/${p.id}`, badge: 'Requerimiento',
+        ruta_ui: `/requerimientos/${p.id}`, badge: 'Requerimiento',
       });
     }
 

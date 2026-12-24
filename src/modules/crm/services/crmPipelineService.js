@@ -64,7 +64,7 @@ export class CrmPipelineService {
     contactoRepo = new BaseRepository({ model: MODELS.contactos }),
     productoRepo = new BaseRepository({ model: MODELS.productos }),
     presupuestoRepo = new BaseRepository({ model: MODELS.presupuestos }),
-    pedidoRepo = new BaseRepository({ model: MODELS.pedidos }),
+    pedidoRepo = new BaseRepository({ model: MODELS.requerimientos }),
     ventaRepo = new BaseRepository({ model: MODELS.ventas }),
     comunicacionesService = defaultCrmComunicacionesService,
     etapaRepo = new BaseRepository({ model: MODELS.crm_etapas }),

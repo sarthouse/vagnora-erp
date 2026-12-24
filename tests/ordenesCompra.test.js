@@ -11,7 +11,7 @@ import * as compraSvc from '../src/modules/compras/services/compraService.js';
 import * as ocSvc from '../src/modules/compras/services/ordenCompraService.js';
 import * as recetaSvc from '../src/modules/mrp/services/recetaService.js';
 import * as opSvc from '../src/modules/mrp/services/produccionService.js';
-import * as pedSvc from '../src/modules/mrp/services/pedidoService.js';
+import * as pedSvc from '../src/modules/mrp/services/requerimientoService.js';
 import * as opStockSvc from '../src/modules/inventario/services/operacionStockService.js';
 
 const productoRepo = new BaseRepository({ model: MODELS.productos });

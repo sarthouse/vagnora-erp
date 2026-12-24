@@ -122,13 +122,39 @@ function migrateMultiEmpresaLegacy(db) {
   `);
 }
 
+/**
+ * Renombre pedidos→requerimientos (tablas y columnas) SIN copiar datos:
+ * ALTER TABLE/COLUMN RENAME conserva filas, ids e índices, y SQLite
+ * actualiza las referencias FK de las tablas vecinas. Corre ANTES de crear
+ * el schema nuevo; si no, el builder crearía tablas vacías con el nombre
+ * nuevo y los datos viejos quedarían huérfanos. Idempotente.
+ */
+export function renombrarTablasPedidosARequerimientos(db) {
+  const existeTabla = (name) => Boolean(db.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name = ?").get(name));
+  const renombrarTabla = (vieja, nueva) => {
+    if (existeTabla(vieja) && !existeTabla(nueva)) db.exec(`ALTER TABLE "${vieja}" RENAME TO "${nueva}"`);
+  };
+  renombrarTabla('pedidos', 'requerimientos');
+  renombrarTabla('pedido_lineas', 'requerimiento_lineas');
+  renombrarTabla('pedido_insumos', 'requerimiento_insumos');
+  const renombrarColumna = (tabla, vieja, nueva) => {
+    if (!existeTabla(tabla)) return;
+    const cols = new Set(db.prepare(`PRAGMA table_info("${tabla}")`).all().map((c) => c.name));
+    if (cols.has(vieja) && !cols.has(nueva)) db.exec(`ALTER TABLE "${tabla}" RENAME COLUMN "${vieja}" TO "${nueva}"`);
+  };
+  renombrarColumna('requerimientos', 'pedido', 'requerimiento');
+  for (const tabla of ['requerimiento_lineas', 'requerimiento_insumos', 'entregas', 'ordenes_produccion', 'crm_oportunidades']) {
+    renombrarColumna(tabla, 'pedido_id', 'requerimiento_id');
+  }
+}
+
 function migrateCompositeUniqueTables(db) {
   const targets = [
     { model: MODELS.puntos_venta, expected: 'UNIQUE(empresa_id, numero)' },
     { model: MODELS.secuencias, expected: 'UNIQUE(empresa_id, codigo, punto_venta_id)' },
     { model: MODELS.diarios, expected: 'UNIQUE(empresa_id, codigo)' },
     { model: MODELS.cuentas, expected: 'UNIQUE(empresa_id, nombre)' },
-    { model: MODELS.pedidos, expected: 'UNIQUE(empresa_id, pedido)' },
+    { model: MODELS.requerimientos, expected: 'UNIQUE(empresa_id, requerimiento)' },
     { model: MODELS.ordenes_produccion, expected: 'UNIQUE(empresa_id, codigo)' },
     { model: MODELS.empleados, expected: 'UNIQUE(empresa_id, legajo)' },
     { model: MODELS.ubicaciones, expected: 'UNIQUE(empresa_id, codigo)' },

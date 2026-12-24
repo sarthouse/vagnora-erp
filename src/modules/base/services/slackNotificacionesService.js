@@ -168,7 +168,7 @@ export class SlackNotificacionesService {
     cajaSesionRepo = new BaseRepository({ model: MODELS.caja_sesiones }),
     ventaRepo = new BaseRepository({ model: MODELS.ventas }),
     casoRepo = new BaseRepository({ model: MODELS.casos }),
-    pedidoRepo = new BaseRepository({ model: MODELS.pedidos }),
+    pedidoRepo = new BaseRepository({ model: MODELS.requerimientos }),
     backupRegistroRepo = new BaseRepository({ model: MODELS.backup_registros }),
     ubicacionRepo = new BaseRepository({ model: MODELS.ubicaciones }),
     fetchFn = fetch,

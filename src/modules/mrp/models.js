@@ -81,10 +81,10 @@ export const MRP_MODELS = {
     constraints: ['UNIQUE(receta_linea_id, variante_id)'],
   },
 
-  pedidos: {
-    table: 'pedidos',
+  requerimientos: {
+    table: 'requerimientos',
     fields: {
-      pedido: { type: 'INTEGER', notNull: true },
+      requerimiento: { type: 'INTEGER', notNull: true },
       fecha: { type: 'TEXT' },
       fecha_est: { type: 'TEXT' },
       estado: { type: 'TEXT', notNull: true, default: 'Confirmado' },
@@ -96,32 +96,33 @@ export const MRP_MODELS = {
       lista_precio_id: { type: 'INTEGER', references: 'listas_precios(id)', onDelete: 'SET NULL' },
       plantilla_id: { type: 'INTEGER', references: 'producto_plantillas(id)', onDelete: 'SET NULL' },
       receta_id: { type: 'INTEGER', references: 'recetas(id)', onDelete: 'SET NULL' },
+      taller_id: { type: 'INTEGER', references: 'contactos(id)', onDelete: 'SET NULL' },
       compl: { type: 'TEXT', default: '' },
       r_num: { type: 'INTEGER' },
       observaciones: { type: 'TEXT', default: '' },
       armado: { type: 'TEXT', default: '' },
       archivado: { type: 'INTEGER', notNull: true, default: 0, boolean: true },
     },
-    indexes: [{ name: 'idx_pedidos_plantilla', columns: ['plantilla_id'] }],
-    constraints: ['UNIQUE(empresa_id, pedido)'],
+    indexes: [{ name: 'idx_requerimientos_plantilla', columns: ['plantilla_id'] }],
+    constraints: ['UNIQUE(empresa_id, requerimiento)'],
   },
 
-  pedido_lineas: {
-    table: 'pedido_lineas',
+  requerimiento_lineas: {
+    table: 'requerimiento_lineas',
     timestamps: false,
     fields: {
-      pedido_id: { type: 'INTEGER', notNull: true, references: 'pedidos(id)', onDelete: 'CASCADE' },
+      requerimiento_id: { type: 'INTEGER', notNull: true, references: 'requerimientos(id)', onDelete: 'CASCADE' },
       producto_id: { type: 'INTEGER', notNull: true, references: 'productos(id)', onDelete: 'RESTRICT' },
       cantidad: { type: 'REAL', notNull: true, default: 0 },
     },
-    indexes: [{ name: 'idx_pedido_lineas_pedido', columns: ['pedido_id'] }],
+    indexes: [{ name: 'idx_requerimiento_lineas_requerimiento', columns: ['requerimiento_id'] }],
   },
 
-  pedido_insumos: {
-    table: 'pedido_insumos',
+  requerimiento_insumos: {
+    table: 'requerimiento_insumos',
     timestamps: false,
     fields: {
-      pedido_id: { type: 'INTEGER', notNull: true, references: 'pedidos(id)', onDelete: 'CASCADE' },
+      requerimiento_id: { type: 'INTEGER', notNull: true, references: 'requerimientos(id)', onDelete: 'CASCADE' },
       producto_id: { type: 'INTEGER', references: 'productos(id)', onDelete: 'SET NULL' },
       nombre: { type: 'TEXT', notNull: true },
       tipo: { type: 'TEXT', notNull: true, default: 'almacenable' },
@@ -145,10 +146,10 @@ export const MRP_MODELS = {
       nro_entrega: { type: 'INTEGER', notNull: true },
       fecha: { type: 'TEXT' },
       lote: { type: 'INTEGER', notNull: true },
-      pedido_id: { type: 'INTEGER', references: 'pedidos(id)', onDelete: 'CASCADE' },
+      requerimiento_id: { type: 'INTEGER', references: 'requerimientos(id)', onDelete: 'CASCADE' },
       observaciones: { type: 'TEXT', default: '' },
     },
-    indexes: [{ name: 'idx_entregas_pedido', columns: ['pedido_id'] }],
+    indexes: [{ name: 'idx_entregas_requerimiento', columns: ['requerimiento_id'] }],
   },
 
   entrega_lineas: {
@@ -216,7 +217,7 @@ export const MRP_MODELS = {
     audit: true,
     fields: {
       codigo: { type: 'TEXT', notNull: true },
-      pedido_id: { type: 'INTEGER', references: 'pedidos(id)', onDelete: 'SET NULL' },
+      requerimiento_id: { type: 'INTEGER', references: 'requerimientos(id)', onDelete: 'SET NULL' },
       plantilla_id: { type: 'INTEGER', notNull: true, references: 'producto_plantillas(id)', onDelete: 'RESTRICT' },
       receta_id: { type: 'INTEGER', references: 'recetas(id)', onDelete: 'SET NULL' },
       estado: { type: 'TEXT', notNull: true, default: 'Planificada' },

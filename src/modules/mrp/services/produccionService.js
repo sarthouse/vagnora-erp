@@ -4,12 +4,12 @@ import {
   ESTADOS_ORDEN,
   ESTADOS_ETAPA,
   ESTADOS_OP_STOCK,
-  ESTADOS_PEDIDO,
+  ESTADOS_REQUERIMIENTO,
   REFERENCIAS_TIPO,
   TIPOS_OPERACION_STOCK,
   CARACTERES_DOCUMENTO,
 } from '../../../core/stateMachine.js';
-import { PEDIDO_SM } from './pedidoService.js';
+import { REQUERIMIENTO_SM } from './requerimientoService.js';
 import { MODELS } from '../../../db/models.js';
 import { applyListOptions } from '../../../routes/http.js';
 
@@ -59,7 +59,7 @@ class OrdenRepository extends BaseRepository {
       table: 'ordenes_produccion',
       defaultOrder: 'id DESC',
       audit: true,
-      columns: ['codigo', 'pedido_id', 'plantilla_id', 'receta_id', 'estado', 'fecha_inicio', 'fecha_objetivo', 'notas', 'lote_personalizado', 'archivado'],
+      columns: ['codigo', 'requerimiento_id', 'plantilla_id', 'receta_id', 'estado', 'fecha_inicio', 'fecha_objetivo', 'notas', 'lote_personalizado', 'archivado'],
     });
   }
 }
@@ -75,8 +75,9 @@ const recetaEtapaRepo = new BaseRepository({ table: 'receta_etapas' });
 const etapaConfigRepo = new BaseRepository({ table: 'etapas_config' });
 const movimientoStockRepo = new BaseRepository({ table: 'movimientos_stock' });
 const vProductoRepo = new BaseRepository({ table: 'v_productos' });
-const pedidoRepo = new BaseRepository({ table: 'pedidos' });
-const pedidoLineaRepo = new BaseRepository({ table: 'pedido_lineas' });
+const pedidoRepo = new BaseRepository({ table: 'requerimientos' });
+const contactoRepo = new BaseRepository({ table: 'contactos' });
+const pedidoLineaRepo = new BaseRepository({ table: 'requerimiento_lineas' });
 const ubicacionRepo = new BaseRepository({ table: 'ubicaciones' });
 const entregaRepo = new BaseRepository({ table: 'entregas' });
 const compraRepo = new BaseRepository({ table: 'compras' });
@@ -659,10 +660,10 @@ export class ProduccionService {
 
   listOrdenes({ estado = null, desde = null, hasta = null, pagination = null, customFields = null } = {}) {
   const qb = ordenRepo.query('op')
-    .select('op.*, pt.nombre as plantilla_nombre, r.nombre as receta_nombre, ped.pedido as pedido_numero')
+    .select('op.*, pt.nombre as plantilla_nombre, r.nombre as receta_nombre, ped.requerimiento as requerimiento_numero, ped.requerimiento as pedido_numero')
     .innerJoin('producto_plantillas', 'pt', 'pt.id', 'op.plantilla_id')
     .leftJoin('recetas', 'r', 'r.id', 'op.receta_id')
-    .leftJoin('pedidos', 'ped', 'ped.id', 'op.pedido_id')
+    .leftJoin('requerimientos', 'ped', 'ped.id', 'op.requerimiento_id')
     .orderBy('op.id', 'DESC');
   if (estado) qb.where('op.estado', estado);
   if (desde) qb.where('op.fecha', '>=', String(desde).slice(0, 10));
@@ -703,10 +704,10 @@ export class ProduccionService {
 
   getOrdenDetalle(id) {
   const orden = ordenRepo.query('op')
-    .select('op.*, pt.nombre as plantilla_nombre, r.nombre as receta_nombre, ped.pedido as pedido_numero')
+    .select('op.*, pt.nombre as plantilla_nombre, r.nombre as receta_nombre, ped.requerimiento as requerimiento_numero, ped.requerimiento as pedido_numero')
     .innerJoin('producto_plantillas', 'pt', 'pt.id', 'op.plantilla_id')
     .leftJoin('recetas', 'r', 'r.id', 'op.receta_id')
-    .leftJoin('pedidos', 'ped', 'ped.id', 'op.pedido_id')
+    .leftJoin('requerimientos', 'ped', 'ped.id', 'op.requerimiento_id')
     .where('op.id', id)
     .get();
   if (!orden) return null;
@@ -872,8 +873,20 @@ export class ProduccionService {
     .map(l => ({ producto_id: Number(l.producto_id), cantidad: Math.max(0, Number(l.cantidad) || 0) }))
     .filter(l => l.producto_id > 0 && l.cantidad > 0);
 
-  if (b.pedido_id && lineas.length === 0) {
-    lineas = pedidoLineaRepo.query().select('producto_id, cantidad').where('pedido_id', Number(b.pedido_id)).all();
+  const requerimientoId = b.requerimiento_id ?? b.pedido_id;
+  const requerimientoRow = requerimientoId ? pedidoRepo.findById(Number(requerimientoId)) : null;
+  if (requerimientoRow) {
+    const existente = ordenRepo.query()
+      .select('id, codigo, estado')
+      .where('requerimiento_id', Number(requerimientoId))
+      .all()
+      .find((o) => String(o.estado || '') !== ESTADOS_ORDEN.CANCELADA);
+    if (existente) {
+      throw new Error(`Este requerimiento ya tiene una orden de producción asociada (#${existente.codigo || existente.id}).`);
+    }
+  }
+  if (requerimientoId && lineas.length === 0) {
+    lineas = pedidoLineaRepo.query().select('producto_id, cantidad').where('requerimiento_id', Number(requerimientoId)).all();
   }
 
   const recetaId = b.receta_id ? Number(b.receta_id) : (getActiveRecetaForPlantilla(plantillaId, lineas.length === 1 ? lineas[0].producto_id : null)?.id || null);
@@ -920,7 +933,7 @@ export class ProduccionService {
   const ordenIdCreada = ordenRepo.transaction(() => {
     const ordenId = ordenRepo.create({
       codigo,
-      pedido_id: b.pedido_id ? Number(b.pedido_id) : null,
+      requerimiento_id: requerimientoId ? Number(requerimientoId) : null,
       plantilla_id: plantillaId,
       receta_id: recetaId,
       estado: b.estado || ESTADOS_ORDEN.PLANIFICADA,
@@ -936,7 +949,11 @@ export class ProduccionService {
     const etapaIdMap = new Map();
     for (const ec of etapasSource) {
       const win = windows.get(ec.id) || { inicio: fechaInicio, fin: addDaysISO(fechaInicio, 1) };
-      const tallerDelOrigen = ec.taller_id ? Number(ec.taller_id) : null;
+      // Precedencia: taller de la etapa de receta → taller por defecto del
+      // requerimiento → taller de la configuración de etapa.
+      const tallerDelOrigen = (usingRecetaEtapas && ec.taller_id ? Number(ec.taller_id) : null)
+        || (requerimientoRow?.taller_id ? Number(requerimientoRow.taller_id) : null)
+        || (ec.taller_id ? Number(ec.taller_id) : null);
       // Tarifa del taller vigente a la fecha de inicio, con snapshot en la etapa;
       // sin acuerdo, se usa el costo por unidad de la etapa de origen.
       const tarifaAcordada = tallerDelOrigen ? this.resolverTarifaTaller({
@@ -956,7 +973,7 @@ export class ProduccionService {
         nombre: ec.nombre,
         descripcion: ec.descripcion || '',
         orden_num: ec.orden,
-        taller_id: ec.taller_id || null,
+        taller_id: tallerDelOrigen,
         plan_cuenta_id: ec.plan_cuenta_id || null,
         estado: ESTADOS_ETAPA.PENDIENTE,
         fecha_inicio_est: win.inicio,
@@ -979,10 +996,10 @@ export class ProduccionService {
       const det = getOrdenDetalle(ordenId);
       planificarDocumentosOrden({ ordenId, codigo, fechaInicio, insumos: det?.insumos, user });
     }
-    if (b.pedido_id) {
-      const ped = pedidoRepo.findById(Number(b.pedido_id));
-      if (ped && PEDIDO_SM.canTransition(ped.estado, ESTADOS_PEDIDO.EN_PRODUCCION)) {
-        pedidoRepo.update(ped.id, { estado: ESTADOS_PEDIDO.EN_PRODUCCION }, user);
+    if (requerimientoId) {
+      const ped = pedidoRepo.findById(Number(requerimientoId));
+      if (ped && REQUERIMIENTO_SM.canTransition(ped.estado, ESTADOS_REQUERIMIENTO.EN_PRODUCCION)) {
+        pedidoRepo.update(ped.id, { estado: ESTADOS_REQUERIMIENTO.EN_PRODUCCION }, user);
       }
     }
     reconciliarReservasStock();
@@ -1055,6 +1072,22 @@ export class ProduccionService {
   }
 
   const nextTallerIdPre = b.taller_id !== undefined ? (b.taller_id ? Number(b.taller_id) : null) : etapa.taller_id;
+  if (nextTallerIdPre) {
+    const contactoTaller = contactoRepo.findById(Number(nextTallerIdPre));
+    if (!contactoTaller || Number(contactoTaller.es_taller) !== 1) {
+      throw new Error('El contacto indicado no es un taller.');
+    }
+  }
+  const cambioTaller = Number(nextTallerIdPre || 0) !== Number(etapa.taller_id || 0);
+  if (cambioTaller && etapa.taller_id) {
+    if (etapa.compra_id) {
+      throw new Error(`La etapa "${etapa.nombre}" ya tiene la compra de mano de obra imputada; no se puede cambiar el taller.`);
+    }
+    const saldoViejo = resumenStockTallerEtapa(etapa.id).reduce((s, r) => s + Math.max(0, Number(r.saldo || 0)), 0);
+    if (saldoViejo > 0) {
+      throw new Error(`La etapa "${etapa.nombre}" tiene insumos en el taller anterior (saldo ${saldoViejo}): devolvelos antes de cambiar el taller.`);
+    }
+  }
   if (newEstado === ESTADOS_ETAPA.TERMINADA && !nextTallerIdPre) {
     throw new Error(`La etapa "${etapa.nombre}" debe tener un taller asignado para avisar su terminación.`);
   }
@@ -1090,7 +1123,18 @@ export class ProduccionService {
     const nextAceptada = b.cantidad_aceptada !== undefined
       ? Math.max(0, Number(b.cantidad_aceptada) || 0)
       : (newEstado === ESTADOS_ETAPA.COMPLETADA ? nextProducida : (Number(etapa.cantidad_aceptada) || 0));
-    const tarifaEtapa = Number(etapa.tarifa_unidad || 0);
+    // Al reasignar el taller antes de completar, la tarifa se recalcula con
+    // el acuerdo del taller nuevo (si no tiene acuerdo, queda la de origen).
+    let tarifaEtapa = Number(etapa.tarifa_unidad || 0);
+    if (cambioTaller && nextTallerIdPre && !etapa.compra_id) {
+      const tarifaNueva = this.resolverTarifaTaller({
+        taller_id: nextTallerIdPre,
+        etapa_id: etapa.etapa_id || null,
+        receta_etapa_id: etapa.receta_etapa_id || null,
+        fecha: orden.fecha_inicio || today,
+      });
+      if (tarifaNueva > 0) tarifaEtapa = tarifaNueva;
+    }
     const nextCostoReal = b.costo_real !== undefined
       ? Math.max(0, Number(b.costo_real) || 0)
       : (newEstado === ESTADOS_ETAPA.COMPLETADA && tarifaEtapa > 0
@@ -1137,6 +1181,7 @@ export class ProduccionService {
       empleado_id: b.empleado_id !== undefined ? (b.empleado_id ? Number(b.empleado_id) : null) : (etapa.empleado_id || null),
       horas_trabajadas: b.horas_trabajadas !== undefined ? Math.max(0, Number(b.horas_trabajadas) || 0) : (Number(etapa.horas_trabajadas) || 0),
       taller_id: nextTallerId,
+      tarifa_unidad: tarifaEtapa,
       plan_cuenta_id: nextPlanCuentaId,
       compra_id: nextCompraId,
       estado: newEstado,
@@ -1607,13 +1652,13 @@ export class ProduccionService {
   }
 
   computeCronogramaCompras() {
-  const entregasAll = entregaRepo.query().select('pedido_id, lote, fecha').whereNotNull('fecha').all();
-  const pedidosAll = pedidoRepo.query().select('id, pedido, plantilla_id, fecha').whereNotNull('fecha').all();
+  const entregasAll = entregaRepo.query().select('requerimiento_id, lote, fecha').whereNotNull('fecha').all();
+  const pedidosAll = pedidoRepo.query().select('id, requerimiento, plantilla_id, fecha').whereNotNull('fecha').all();
   const pedById = new Map(pedidosAll.map(p => [p.id, p]));
-  const pedByLote = new Map(pedidosAll.map(p => [p.pedido, p]));
+  const pedByLote = new Map(pedidosAll.map(p => [p.requerimiento, p]));
   const histRows = [];
   for (const e of entregasAll) {
-    const ped = (e.pedido_id && pedById.get(e.pedido_id)) || (e.lote && pedByLote.get(e.lote)) || null;
+    const ped = (e.requerimiento_id && pedById.get(e.requerimiento_id)) || (e.lote && pedByLote.get(e.lote)) || null;
     if (ped) histRows.push({ plantilla_id: ped.plantilla_id, fecha_pedido: ped.fecha, fecha_entrega: e.fecha });
   }
 

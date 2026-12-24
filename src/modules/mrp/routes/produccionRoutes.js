@@ -1,12 +1,12 @@
 import * as curvaSvc from '../services/curvaService.js';
 import * as recSvc from '../services/recetaService.js';
 import * as presSvc from '../services/presupuestoService.js';
-import * as pedSvc from '../services/pedidoService.js';
+import * as pedSvc from '../services/requerimientoService.js';
 import * as prodSvc from '../services/produccionService.js';
 import { defaultCostoConsolidadoService } from '../services/costoConsolidadoService.js';
 import { getEmpresaConfig } from '../../base/services/configService.js';
 import { renderDocument } from '../../../core/print/declarative.js';
-import { specPresupuesto, specOrdenProduccion, specReceta, specPedido, detalleDesdeSnapshotOrden } from '../print/produccionDeclarativo.js';
+import { specPresupuesto, specOrdenProduccion, specReceta, specRequerimiento, detalleDesdeSnapshotOrden } from '../print/produccionDeclarativo.js';
 import { json, handlePdfPrint, sendPdf, createRouter, orNotFound, parsePaginationParams, parseCustomFieldFilters } from '../../../routes/http.js';
 
 const recetaPdfHandler = ({ res, params, query }) => {
@@ -37,10 +37,10 @@ const ordenPdfHandler = ({ res, params }) => {
 };
 
 const pedidoPdfHandler = ({ res, params }) => {
-  const detalle = orNotFound(pedSvc.getPedidoDetalle(Number(params.id)), 'Pedido no encontrado');
+  const detalle = orNotFound(pedSvc.getRequerimientoDetalle(Number(params.id)), 'Requerimiento no encontrado');
   const empCfg = getEmpresaConfig();
-  const spec = specPedido({ ...detalle, estadoActual: detalle.pedido.estado }, empCfg);
-  sendPdf(res, renderDocument(spec, empCfg), `Pedido_${detalle.pedido.pedido || params.id}.pdf`);
+  const spec = specRequerimiento({ ...detalle, estadoActual: detalle.requerimiento.estado }, empCfg);
+  sendPdf(res, renderDocument(spec, empCfg), `Requerimiento_${detalle.requerimiento.requerimiento || params.id}.pdf`);
 };
 
 const legacyEntregaGone = ({ res }) => {
@@ -50,7 +50,7 @@ const legacyEntregaGone = ({ res }) => {
 const router = createRouter()
   .get('/api/print/presupuesto/:id/pdf', presupuestoPdfHandler)
   .get('/api/print/orden-produccion/:id/pdf', ordenPdfHandler)
-  .get('/api/print/pedido/:id/pdf', pedidoPdfHandler)
+  .get('/api/print/requerimiento/:id/pdf', pedidoPdfHandler)
   .get('/api/print/receta/:id/pdf', recetaPdfHandler)
 
   // --- ORDENES DE PRODUCCION Y CRONOGRAMA ---
@@ -170,7 +170,7 @@ const router = createRouter()
     curvaSvc.clearCurva(presId);
     return curvaSvc.computeCurvaSummary(presId);
   }, { status: 200 })
-  .post('/api/curva/to-pedidos', ({ body }) => ({ created: pedSvc.createPedidosFromCurva(body || {}) }))
+  .post('/api/curva/to-requerimientos', ({ body }) => ({ created: pedSvc.createRequerimientosFromCurva(body || {}) }))
 
   // --- RECETAS ---
   .get('/api/recetas', () => recSvc.listRecetas())
@@ -204,38 +204,38 @@ const router = createRouter()
   })
   .get('/api/presupuestos', ({ query }) => presSvc.listPresupuestos({ estado: query.get('estado') || undefined }))
   .post('/api/presupuestos', ({ body }) => ({ id: presSvc.savePresupuestoSnapshot(body) }))
-  .post('/api/presupuestos/:id/to-pedidos', ({ params, body }) => ({
-    created: pedSvc.createPedidosFromCurva({ ...(body || {}), presupuesto_id: Number(params.id) }),
+  .post('/api/presupuestos/:id/to-requerimientos', ({ params, body }) => ({
+    created: pedSvc.createRequerimientosFromCurva({ ...(body || {}), presupuesto_id: Number(params.id) }),
   }))
   .get('/api/presupuestos/:id', ({ params }) => orNotFound(presSvc.getPresupuestoById(Number(params.id)), 'Presupuesto no encontrado'))
   .del('/api/presupuestos/:id', ({ params }) => { presSvc.deletePresupuesto(Number(params.id)); return { ok: true }; })
 
-  // --- PEDIDOS, ENTREGAS Y PENDIENTES ---
-  .get('/api/pedidos', () => pedSvc.listPedidos())
-  .post('/api/pedidos', ({ body }) => {
+  // --- REQUERIMIENTOS, ENTREGAS Y PENDIENTES ---
+  .get('/api/requerimientos', () => pedSvc.listRequerimientos())
+  .post('/api/requerimientos', ({ body }) => {
     if (!body.plantilla_id && (!Array.isArray(body.lineas) || !body.lineas.length)) throw new Error('El producto es obligatorio');
-    try { return pedSvc.createPedido(body); }
+    try { return pedSvc.createRequerimiento(body); }
     catch (e) {
       if (String(e.message).includes('UNIQUE')) {
-        const err = new Error('Ese número de lote/pedido ya existe.');
+        const err = new Error('Ese número de requerimiento ya existe.');
         err.status = 409;
         throw err;
       }
       throw e;
     }
   })
-  .post('/api/pedidos/:id/archivar', ({ params, body }) => {
-    orNotFound(pedSvc.archivarPedido(Number(params.id), body?.archivado !== false), 'Pedido no encontrado');
+  .post('/api/requerimientos/:id/archivar', ({ params, body }) => {
+    orNotFound(pedSvc.archivarRequerimiento(Number(params.id), body?.archivado !== false), 'Requerimiento no encontrado');
     return { ok: true };
   }, { status: 200 })
-  .post('/api/pedidos/:id/cancelar', ({ params }) => {
-    orNotFound(pedSvc.cancelarPedido(Number(params.id)), 'Pedido no encontrado');
+  .post('/api/requerimientos/:id/cancelar', ({ params }) => {
+    orNotFound(pedSvc.cancelarRequerimiento(Number(params.id)), 'Requerimiento no encontrado');
     return { ok: true };
   }, { status: 200 })
-  .get('/api/pedidos/:id', ({ params }) => orNotFound(pedSvc.getPedidoDetalle(Number(params.id)), 'Pedido no encontrado'))
-  .put('/api/pedidos/:id', ({ params, body }) => { orNotFound(pedSvc.updatePedido(Number(params.id), body), 'Pedido no encontrado'); return { ok: true }; })
-  .del('/api/pedidos/:id', ({ params }) => { pedSvc.deletePedido(Number(params.id)); return { ok: true }; })
-  .put('/api/pedido-insumos/:id', ({ params, body }) => { pedSvc.toggleSnapshotComprado(Number(params.id), body.comprado); return { ok: true }; })
+  .get('/api/requerimientos/:id', ({ params }) => orNotFound(pedSvc.getRequerimientoDetalle(Number(params.id)), 'Requerimiento no encontrado'))
+  .put('/api/requerimientos/:id', ({ params, body }) => { orNotFound(pedSvc.updateRequerimiento(Number(params.id), body), 'Requerimiento no encontrado'); return { ok: true }; })
+  .del('/api/requerimientos/:id', ({ params }) => { pedSvc.deleteRequerimiento(Number(params.id)); return { ok: true }; })
+  .put('/api/requerimiento-insumos/:id', ({ params, body }) => { pedSvc.toggleSnapshotComprado(Number(params.id), body.comprado); return { ok: true }; })
 
   .get('/api/entregas', () => pedSvc.listEntregas())
   .post('/api/entregas', legacyEntregaGone)

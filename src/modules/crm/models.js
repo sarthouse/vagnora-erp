@@ -57,7 +57,7 @@ export const CRM_MODELS = {
       producto_esperado_id: { type: 'INTEGER', references: 'productos(id)', onDelete: 'SET NULL' },
       productos_interes_json: { type: 'TEXT', notNull: true, default: '[]', trim: false },
       presupuesto_id: { type: 'INTEGER', references: 'presupuestos(id)', onDelete: 'SET NULL' },
-      pedido_id: { type: 'INTEGER', references: 'pedidos(id)', onDelete: 'SET NULL' },
+      requerimiento_id: { type: 'INTEGER', references: 'requerimientos(id)', onDelete: 'SET NULL' },
       venta_id: { type: 'INTEGER', references: 'ventas(id)', onDelete: 'SET NULL' },
       usuario_id: { type: 'INTEGER', references: 'usuarios(id)', onDelete: 'SET NULL' },
       vendedor_usuario_id: { type: 'INTEGER', references: 'usuarios(id)', onDelete: 'SET NULL' },

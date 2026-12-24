@@ -21,7 +21,7 @@ const ubicacionRepo = new BaseRepository({ model: MODELS.ubicaciones });
 const productoRepo = new BaseRepository({ model: MODELS.productos });
 const contactoRepo = new BaseRepository({ model: MODELS.contactos });
 const plantillaRepo = new BaseRepository({ model: MODELS.producto_plantillas });
-const pedidoRepo = new BaseRepository({ model: MODELS.pedidos });
+const pedidoRepo = new BaseRepository({ model: MODELS.requerimientos });
 
 const reqFalso = (cookie = '') => ({
   headers: { cookie, 'user-agent': 'test-agent', 'x-forwarded-for': '1.2.3.4' },

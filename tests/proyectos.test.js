@@ -39,7 +39,7 @@ import { withIsolatedDb } from './helpers/isolatedDb.js';
 import { createVenta } from '../src/modules/ventas/services/ventaService.js';
 import { createCompra } from '../src/modules/compras/services/compraService.js';
 import { createPlantilla } from '../src/modules/inventario/services/productoService.js';
-import { defaultPedidoService } from '../src/modules/mrp/services/pedidoService.js';
+import { defaultRequerimientoService as defaultPedidoService } from '../src/modules/mrp/services/requerimientoService.js';
 import { defaultPortalService } from '../src/modules/base/services/portalService.js';
 import { defaultSuscripcionService } from '../src/modules/ventas/services/suscripcionService.js';
 import { createCobro } from '../src/modules/tesoreria/services/tesoreriaService.js';
@@ -812,14 +812,14 @@ test('Proyectos: rentabilidad presupuesto vs real (ingresos sin duplicar, compra
     assert.equal(rent.desvio_presupuesto, -68000);
 
     // Pedido MRP con venta vinculada + traducción de estado en el portal.
-    const creado = defaultPedidoService.createPedido({
+    const creado = defaultPedidoService.createRequerimiento({
       plantilla_id: pltId, venta_id: ventaId,
       lineas: [{ producto_id: prod.id, cantidad: 2 }],
     });
-    const detalle = defaultPedidoService.getPedidoDetalle(creado.id);
+    const detalle = defaultPedidoService.getRequerimientoDetalle(creado.id);
     assert.equal(Number(detalle.pedido.venta_id), Number(ventaId));
     assert.ok(detalle.pedido.venta_numero, 'el detalle trae el número de la venta vinculada');
-    assert.throws(() => defaultPedidoService.createPedido({
+    assert.throws(() => defaultPedidoService.createRequerimiento({
       plantilla_id: pltId, venta_id: 999999, lineas: [{ producto_id: prod.id, cantidad: 1 }],
     }), /no existe/);
 
@@ -868,7 +868,7 @@ test('Chatter/calendario: entidad_cambios en ventas (sin ruido en contactos) y o
       proximo_cobro_fecha: '2026-12-10',
       items: [{ producto_id: prod.id, cantidad: 1, precio_unitario: 100 }],
     });
-    defaultPedidoService.createPedido({
+    defaultPedidoService.createRequerimiento({
       plantilla_id: pltId, fecha_est: '2026-12-12', estado: 'Confirmado',
       lineas: [{ producto_id: prod.id, cantidad: 1 }],
     });

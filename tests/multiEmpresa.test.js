@@ -15,7 +15,7 @@ const ubicacionRepo = new BaseRepository({ model: MODELS.ubicaciones });
 const stockQuantRepo = new BaseRepository({ model: MODELS.stock_quants });
 const recetaRepo = new BaseRepository({ model: MODELS.recetas });
 const tareaRepo = new BaseRepository({ model: MODELS.tareas });
-const pedidoRepo = new BaseRepository({ model: MODELS.pedidos });
+const pedidoRepo = new BaseRepository({ model: MODELS.requerimientos });
 const ordenRepo = new BaseRepository({ model: MODELS.ordenes_produccion });
 const empleadoRepo = new BaseRepository({ model: MODELS.empleados });
 
@@ -288,7 +288,7 @@ test('Aislamiento multiempresa en stock_quants y constraints UNIQUE compuestas (
         || ubicacionRepo.create({ nombre: 'Depósito E1', codigo: 'DEP-E1', tipo: 'interna' });
 
       stockQuantRepo.create({ producto_id: prodId, ubicacion_id: ubicId, lote_id: null, lote: '', cantidad: 10, reservado: 0 });
-      pedidoRepo.create({ pedido: 'PED-0001', nombre: 'Cliente Uno', fecha: '2026-01-10', estado: 'Borrador' });
+      pedidoRepo.create({ requerimiento: 1, fecha: '2026-01-10', estado: 'Borrador' });
       ordenRepo.create({ codigo: 'OP-0001', plantilla_id: plt1Id, cantidad: 5, fecha_inicio: '2026-01-10', estado: 'borrador' });
       empleadoRepo.create({ legajo: 'LEG-001', nombre: 'Ana', apellido: 'Uno', activo: 1 });
     });
@@ -298,7 +298,7 @@ test('Aislamiento multiempresa en stock_quants y constraints UNIQUE compuestas (
 
       // Misma tupla (producto_id, ubicacion_id, lote_id, lote) en otra empresa no debe colisionar
       stockQuantRepo.create({ producto_id: prodId, ubicacion_id: ubicId, lote_id: null, lote: '', cantidad: 25, reservado: 0 });
-      pedidoRepo.create({ pedido: 'PED-0001', nombre: 'Cliente Dos', fecha: '2026-01-10', estado: 'Borrador' });
+      pedidoRepo.create({ requerimiento: 1, fecha: '2026-01-10', estado: 'Borrador' });
       ordenRepo.create({ codigo: 'OP-0001', plantilla_id: plt2Id, cantidad: 8, fecha_inicio: '2026-01-10', estado: 'borrador' });
       empleadoRepo.create({ legajo: 'LEG-001', nombre: 'Luis', apellido: 'Dos', activo: 1 });
     });
@@ -309,7 +309,7 @@ test('Aislamiento multiempresa en stock_quants y constraints UNIQUE compuestas (
     runWithEmpresa(1, () => {
       const q1 = stockQuantRepo.query().where('producto_id', prodId).where('ubicacion_id', ubicId).get();
       assert.equal(q1?.cantidad, 10);
-      assert.equal(pedidoRepo.query().where('pedido', 'PED-0001').all().length, 1);
+      assert.equal(pedidoRepo.query().where('requerimiento', 1).all().length, 1);
       assert.equal(ordenRepo.query().where('codigo', 'OP-0001').all().length, 1);
       assert.equal(empleadoRepo.query().where('legajo', 'LEG-001').all().length, 1);
     });
@@ -317,7 +317,7 @@ test('Aislamiento multiempresa en stock_quants y constraints UNIQUE compuestas (
     runWithEmpresa(emp2.id, () => {
       const q2 = stockQuantRepo.query().where('producto_id', prodId).where('ubicacion_id', ubicId).get();
       assert.equal(q2?.cantidad, 25);
-      assert.equal(pedidoRepo.query().where('pedido', 'PED-0001').all().length, 1);
+      assert.equal(pedidoRepo.query().where('requerimiento', 1).all().length, 1);
       assert.equal(ordenRepo.query().where('codigo', 'OP-0001').all().length, 1);
       assert.equal(empleadoRepo.query().where('legajo', 'LEG-001').all().length, 1);
     });

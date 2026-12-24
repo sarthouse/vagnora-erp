@@ -306,18 +306,18 @@ export function registerCoreManifests(registry = defaultModuleRegistry) {
     requires: ['inventario', 'compras'],
     models: MRP_MODELS,
     permissions: ['produccion.ver', 'produccion.editar', 'produccion.taller'],
-    routePrefixes: ['/api/recetas', '/api/pedidos', '/api/presupuestos', '/api/ordenes', '/api/etapas', '/api/produccion/taller', '/api/taller-tarifas', '/api/costos-consolidados', '/api/canal-costos', '/api/centros-trabajo', '/api/produccion/capacidad', '/api/produccion/rendimiento', '/api/mrp/sellos', '/api/mrp/clave-publica', '/api/mrp/talleres', '/api/mrp/ordenes', '/api/mrp/operaciones'],
+    routePrefixes: ['/api/recetas', '/api/requerimientos', '/api/presupuestos', '/api/ordenes', '/api/etapas', '/api/produccion/taller', '/api/taller-tarifas', '/api/costos-consolidados', '/api/canal-costos', '/api/centros-trabajo', '/api/produccion/capacidad', '/api/produccion/rendimiento', '/api/mrp/sellos', '/api/mrp/clave-publica', '/api/mrp/talleres', '/api/mrp/ordenes', '/api/mrp/operaciones'],
     aclRules: [
       { prefixes: ['/api/produccion/taller'], read: 'produccion.taller', write: 'produccion.taller' },
       { prefixes: ['/api/taller-tarifas'], read: 'produccion.ver', write: 'produccion.editar' },
       { prefixes: ['/api/costos-consolidados', '/api/canal-costos'], read: ['produccion.ver', 'inventario.ver'], write: ['produccion.editar', 'inventario.editar'] },
       { prefixes: ['/api/etapas'], write: 'sistema.config' },
       {
-        prefixes: ['/api/ordenes', '/api/orden-etapas', '/api/cronograma-compras', '/api/recetas', '/api/receta-etapas', '/api/receta-lineas', '/api/pedido-insumos', '/api/curva', '/api/presupuesto', '/api/pedidos', '/api/entregas', '/api/pendientes', '/api/costos', '/api/centros-trabajo', '/api/produccion/capacidad', '/api/produccion/rendimiento'],
+        prefixes: ['/api/ordenes', '/api/orden-etapas', '/api/cronograma-compras', '/api/recetas', '/api/receta-etapas', '/api/receta-lineas', '/api/requerimiento-insumos', '/api/curva', '/api/presupuesto', '/api/requerimientos', '/api/entregas', '/api/pendientes', '/api/costos', '/api/centros-trabajo', '/api/produccion/capacidad', '/api/produccion/rendimiento'],
         read: 'produccion.ver',
         write: 'produccion.editar',
       },
-      { prefixes: ['/api/print/presupuesto/', '/api/print/orden-produccion/', '/api/print/pedido/', '/api/print/receta/'], read: 'produccion.ver', write: 'produccion.ver' },
+      { prefixes: ['/api/print/presupuesto/', '/api/print/orden-produccion/', '/api/print/requerimiento/', '/api/print/receta/'], read: 'produccion.ver', write: 'produccion.ver' },
       { prefixes: ['/api/mrp/sellos', '/api/mrp/clave-publica', '/api/mrp/talleres', '/api/mrp/ordenes', '/api/mrp/operaciones'], read: 'produccion.ver', write: 'produccion.editar' },
     ],
   });

@@ -11,7 +11,7 @@ import * as prodSvc from '../src/modules/inventario/services/productoService.js'
 import * as recetaSvc from '../src/modules/mrp/services/recetaService.js';
 import * as curvaSvc from '../src/modules/mrp/services/curvaService.js';
 import * as presSvc from '../src/modules/mrp/services/presupuestoService.js';
-import * as pedidoSvc from '../src/modules/mrp/services/pedidoService.js';
+import * as pedidoSvc from '../src/modules/mrp/services/requerimientoService.js';
 import * as produccionSvc from '../src/modules/mrp/services/produccionService.js';
 import * as invSvc from '../src/modules/inventario/services/inventarioService.js';
 import * as opStockSvc from '../src/modules/inventario/services/operacionStockService.js';

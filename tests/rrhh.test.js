@@ -24,7 +24,7 @@ import * as prodSvc from '../src/modules/inventario/services/productoService.js'
 import * as opStockSvc from '../src/modules/inventario/services/operacionStockService.js';
 import * as recetaSvc from '../src/modules/mrp/services/recetaService.js';
 import * as produccionSvc from '../src/modules/mrp/services/produccionService.js';
-import * as pedidoSvc from '../src/modules/mrp/services/pedidoService.js';
+import * as pedidoSvc from '../src/modules/mrp/services/requerimientoService.js';
 import * as wooSvc from '../src/modules/woocommerce/services/wooService.js';
 import { withIsolatedDb } from './helpers/isolatedDb.js';
 import { defaultFirmaElectronicaService } from '../src/modules/proyectos/services/firmaService.js';

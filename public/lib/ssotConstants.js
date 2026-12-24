@@ -70,7 +70,7 @@ export const ESTADOS_ETAPA = Object.freeze({
   COMPLETADA: 'Completada',
 });
 
-export const ESTADOS_PEDIDO = Object.freeze({
+export const ESTADOS_REQUERIMIENTO = Object.freeze({
   SOLICITADO: 'Solicitado',
   BORRADOR: 'Borrador',
   CONFIRMADO: 'Confirmado',
@@ -79,6 +79,9 @@ export const ESTADOS_PEDIDO = Object.freeze({
   ENTREGADO: 'Entregado',
   CANCELADO: 'Cancelado',
 });
+
+// Alias histórico (módulos previos al renombre): mismo objeto.
+export const ESTADOS_PEDIDO = ESTADOS_REQUERIMIENTO;
 
 export const ESTADOS_PRESUPUESTO = Object.freeze({
   BORRADOR: 'Borrador',
