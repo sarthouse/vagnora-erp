@@ -167,6 +167,24 @@ test('Bot interno: grafico flujo adjunta SVG, agenda responde texto y orden sin 
   }, 'botcmd');
 });
 
+test('Bot interno: los comandos de datos exigen el permiso de su pantalla', async () => {
+  await withIsolatedDb(async () => {
+    const admin = authSvc.setupInitialAdmin({ username: 'botgate', nombre: 'Bot Gate', password: 'Password123!' });
+    const svc = new ConversacionesService();
+    const restringido = { id: admin.user.id, empresa_id: admin.user.empresa_id || 1, es_admin: false, permisos: [] };
+    assert.match(await svc.procesarComandoBot(restringido, 'caja'), /No tenés permiso.*tesoreria\.ver/);
+    assert.match(await svc.procesarComandoBot(restringido, 'ventas'), /No tenés permiso.*ventas\.ver/);
+    assert.match(await svc.procesarComandoBot(restringido, 'stock bajo'), /No tenés permiso.*inventario\.ver/);
+    assert.match(await svc.procesarComandoBot(restringido, 'contacto maria'), /No tenés permiso.*contactos\.ver/);
+    const resumen = await svc.procesarComandoBot(restringido, 'resumen');
+    assert.doesNotMatch(resumen, /Ventas:/);
+    assert.match(resumen, /Tus tareas pendientes/);
+    // Con el permiso alcanza: 'caja' deja de ser denegado.
+    const conPermiso = { ...restringido, permisos: ['tesoreria.ver'] };
+    assert.doesNotMatch(await svc.procesarComandoBot(conPermiso, 'caja'), /No tenés permiso/);
+  });
+});
+
 test('Canales principales: principal y avisos siempre existen y el alta de usuario avisa en Avisos', async () => {
   await withIsolatedDb(async () => {
     const admin = authSvc.setupInitialAdmin({ username: 'avisoadmin', nombre: 'Aviso Admin', password: 'Password123!' });
