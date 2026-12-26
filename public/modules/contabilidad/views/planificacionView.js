@@ -1,5 +1,5 @@
 import { api, toast } from '../../../lib/api.js';
-import { esc, fmtMoney } from '../../../lib/format.js';
+import { esc, fmtMoney, renderActionBtn } from '../../../lib/format.js';
 import {
   mountPageView,
   renderDataTable,
@@ -71,7 +71,7 @@ export async function renderPlanificacionView() {
         <p class="muted text-sm">Líneas del asiento (Debe = Haber). Cada mes vencido se genera un borrador revisable en Contabilidad.</p>
         <div id="rec-lineas"></div>
         <div class="actions mt-sm">
-          <button type="button" class="btn btn-sm" id="rec-add-linea">+ Agregar línea</button>
+          ${renderActionBtn({ icon: 'plus', title: 'Agregar línea', attrs: { id: 'rec-add-linea' } })}
           <span class="muted text-sm">Debe <strong id="rec-tot-debe">$ 0,00</strong> · Haber <strong id="rec-tot-haber">$ 0,00</strong> <span id="rec-balance"></span></span>
         </div>`,
       footerHtml: `
@@ -309,7 +309,7 @@ export async function renderPlanificacionView() {
                 </div>
                 <div class="actions">
                   <input type="month" id="pres-periodo" value="${esc(state.periodo)}" aria-label="Período" />
-                  <button type="button" class="btn btn-sm" id="btn-pres-aplicar">Aplicar</button>
+                  ${renderActionBtn({ icon: 'search', title: 'Aplicar', attrs: { id: 'btn-pres-aplicar' } })}
                 </div>
               </div>
               <div id="pres-table"></div>

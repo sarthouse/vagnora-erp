@@ -126,7 +126,7 @@ export async function renderConteoCiclicoView() {
         {
           label: 'Contado', align: 'right',
           render: r => editable
-            ? `<input type="number" step="0.01" min="0" class="input" data-conteo-cant="${esc(r.id)}" value="${r.cantidad_contada ?? ''}" style="width:110px" />`
+            ? `<input type="number" step="0.01" min="0" class="input conteo-cant-input" data-conteo-cant="${esc(r.id)}" value="${r.cantidad_contada ?? ''}" />`
             : esc(r.cantidad_contada ?? '—'),
         },
         {

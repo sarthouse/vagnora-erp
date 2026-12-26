@@ -1,6 +1,7 @@
 import { api, toast } from '../../../lib/api.js';
-import { esc, fmtNum } from '../../../lib/format.js';
+import { esc, fmtNum, renderActionBtn } from '../../../lib/format.js';
 import { mountPageView, renderDataTable, renderGroupedBarsChart, renderKpiStrip, showConfirmModal } from '../../../lib/engine/index.js';
+import { FRECUENCIAS_FLUJO } from '../../../lib/ssotConstants.js';
 
 /**
  * Tableros: composición de widgets sobre reportes BI guardados.
@@ -39,7 +40,7 @@ export async function renderTablerosView() {
         <div class="actions mt-md"><button type="button" class="btn btn-secondary" id="tab-agregar-widget">Agregar widget</button></div>
       </div>
       <div class="card">
-        <div class="card-header"><div><h3 id="tab-detalle-titulo">Tablero</h3></div><div class="actions"><button type="button" class="btn btn-sm" id="tab-actualizar" hidden>Actualizar</button></div></div>
+        <div class="card-header"><div><h3 id="tab-detalle-titulo">Tablero</h3></div><div class="actions">${renderActionBtn({ icon: 'refresh', title: 'Actualizar', attrs: { id: 'tab-actualizar', hidden: true } })}</div></div>
         <div id="tab-detalle"><p class="muted">Abrí un tablero de la lista para verlo acá.</p></div>
       </div>
       <div class="card mt-md">
@@ -221,8 +222,8 @@ export async function renderTablerosView() {
     if (!host) return;
     const envios = await api('/api/config/bi/envios').catch(() => []);
     const frecTxt = (e) => {
-      if (e.frecuencia === 'semanal') return `Semanal · día ${e.dia_semana} · ${esc(e.hora)}`;
-      if (e.frecuencia === 'mensual') return `Mensual · día ${e.dia_mes} · ${esc(e.hora)}`;
+      if (e.frecuencia === FRECUENCIAS_FLUJO.SEMANAL) return `Semanal · día ${e.dia_semana} · ${esc(e.hora)}`;
+      if (e.frecuencia === FRECUENCIAS_FLUJO.MENSUAL) return `Mensual · día ${e.dia_mes} · ${esc(e.hora)}`;
       return `Diaria · ${esc(e.hora)}`;
     };
     renderDataTable(host, {

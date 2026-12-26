@@ -83,11 +83,11 @@ export async function renderPedidosVentaView() {
           <div class="card-header">
             <div><h2 id="pv-detalle-titulo">Detalle</h2><span class="muted text-sm" id="pv-detalle-sub"></span></div>
             <div class="actions">
-              <button type="button" class="btn btn-sm" id="pv-mail">Armar mail</button>
-              <button type="button" class="btn btn-sm" id="pv-duplicar">Duplicar</button>
-              <button type="button" class="btn btn-sm" id="pv-cerrar">Cerrar</button>
-              <button type="button" class="btn btn-sm" id="pv-reabrir">Reabrir</button>
-              <button type="button" class="btn btn-sm btn-danger" id="pv-anular">Anular</button>
+              ${renderActionBtn({ icon: 'send', title: 'Armar mail', attrs: { id: 'pv-mail' } })}
+              ${renderActionBtn({ icon: 'duplicate', title: 'Duplicar', attrs: { id: 'pv-duplicar' } })}
+              ${renderActionBtn({ icon: 'confirm', title: 'Cerrar', attrs: { id: 'pv-cerrar' } })}
+              ${renderActionBtn({ icon: 'history', title: 'Reabrir', attrs: { id: 'pv-reabrir' } })}
+              ${renderActionBtn({ icon: 'cancel', title: 'Anular', variant: 'danger', attrs: { id: 'pv-anular' } })}
             </div>
           </div>
           <div id="pv-detalle-lineas"></div>

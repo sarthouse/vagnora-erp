@@ -451,3 +451,10 @@ input[type="file"]::file-selector-button {
 .totp-trust-label { align-items: flex-start; }
 .totp-trust-label input { margin-top: 3px; flex: 0 0 auto; }
 
+/* Espaciado del checkbox dentro de grupos/filas (movido desde components.css) */
+.checkbox-group input[type="checkbox"],
+.checkbox-row input[type="checkbox"] {
+  min-height: 0;
+  margin: 2px 0 0;
+  flex-shrink: 0;
+}

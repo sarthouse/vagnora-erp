@@ -1,6 +1,7 @@
 import { api, apiBlob, toast } from '../../../lib/api.js';
 import { esc, fmtDate, estadoBadge, cargarConFallback } from '../../../lib/format.js';
 import { mountPageView, renderDataTable, showFormModal } from '../../../lib/engine/index.js';
+import { ESTADOS_BORRADOR_LEGAL } from '../../../lib/ssotConstants.js';
 
 export async function renderLegalView() {
   const root = document.getElementById('app-view');
@@ -449,7 +450,7 @@ export async function renderLegalView() {
               { label: 'Título', render: (b) => `<strong>${esc(b.titulo || '—')}</strong>` },
               { label: 'Tipo', render: (b) => esc(b.tipo_documento || '—') },
               { label: 'Estado', render: (b) => estadoBadge(b.estado) },
-              { label: '', align: 'right', render: (b) => b.estado === 'Borrador' ? `<button type="button" class="btn btn-sm btn-primary" data-borrador-aprobar="${b.id}">Aprobar</button>` : '' },
+              { label: '', align: 'right', render: (b) => b.estado === ESTADOS_BORRADOR_LEGAL.BORRADOR ? `<button type="button" class="btn btn-sm btn-primary" data-borrador-aprobar="${b.id}">Aprobar</button>` : '' },
             ],
           });
           panel.querySelectorAll('[data-borrador-aprobar]').forEach((btn) => btn.addEventListener('click', async () => {
@@ -507,7 +508,7 @@ export async function renderLegalView() {
               fields: [
                 { name: 'titulo', label: 'Título *', required: true, full: true },
                 { name: 'fecha', label: 'Fecha', type: 'date' },
-                { name: 'borrador_id', label: 'Borrador aprobado (opcional)', type: 'select', value: '', options: [{ value: '', label: 'Sin borrador' }, ...(borradores || []).filter((b) => b.estado === 'Aprobado').map((b) => ({ value: String(b.id), label: b.titulo }))] },
+                { name: 'borrador_id', label: 'Borrador aprobado (opcional)', type: 'select', value: '', options: [{ value: '', label: 'Sin borrador' }, ...(borradores || []).filter((b) => b.estado === ESTADOS_BORRADOR_LEGAL.APROBADO).map((b) => ({ value: String(b.id), label: b.titulo }))] },
                 { name: 'firmantes', label: 'Firmantes (separados por coma)', full: true },
               ],
             });
