@@ -605,18 +605,19 @@ test('SOLID (DIP): Servicios POO+DI operan con mocks en memoria sin SQLite', () 
   assert.equal(jxSvc.exportEntityJson('contactos').entity, 'contactos');
 
   // ContabilidadAvanzada / Tesoreria
-  let deletedAsiento = null;
+  let revertidoAsiento = null;
   let updatedEstado = null;
   const caSvc = new ContabilidadAvanzadaService({
     cierreRepo: {
       findById: (id) => (id === 1 ? { id: 1, asiento_id: 42 } : null),
       update: (_id, patch) => { updatedEstado = patch.estado; },
     },
-    asientoRepo: { delete: (id) => { deletedAsiento = id; } },
+    asientoRepo: { findById: (id) => ({ id, estado: 'Confirmado' }) },
+    revertirAsientoFn: (id) => { revertidoAsiento = id; },
   });
   assert.throws(() => caSvc.reabrirCierreEjercicio(99), /Cierre no encontrado/);
   assert.equal(caSvc.reabrirCierreEjercicio(1), true);
-  assert.equal(deletedAsiento, 42);
+  assert.equal(revertidoAsiento, 42);
   assert.equal(updatedEstado, 'reabierto');
 
   let orderUsed = null;

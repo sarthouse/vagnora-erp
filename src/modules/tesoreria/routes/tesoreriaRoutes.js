@@ -225,6 +225,32 @@ const router = createRouter()
     pagination: parsePaginationParams(query),
   }))
   .post('/api/tesoreria/asientos', ({ body }) => ({ id: asientoSvc.createAsiento(body) }))
+  .get('/api/tesoreria/cadena-hash', () => asientoSvc.verificarCadenaHash({ usarCache: false }))
+  .get('/api/tesoreria/revaluo-me/preview', ({ query }) => contAvSvc.previewRevaluoMe({
+    fecha: query.get('fecha') || undefined,
+    moneda: query.get('moneda') || undefined,
+  }))
+  .post('/api/tesoreria/revaluo-me', ({ body }) => contAvSvc.ejecutarRevaluoMe(body || {}), { status: 201 })
+  .get('/api/tesoreria/invariantes-contables', ({ query }) => asientoSvc.verificarInvariantesContables({
+    desde: query.get('desde') || undefined,
+    hasta: query.get('hasta') || undefined,
+  }))
+  .get('/api/tesoreria/diario-legible', ({ query, res }) => {
+    const texto = asientoSvc.generarDiarioLegible({
+      desde: query.get('desde') || undefined,
+      hasta: query.get('hasta') || undefined,
+    });
+    const nombre = `diario-${query.get('desde') || 'inicio'}-a-${query.get('hasta') || 'hoy'}.txt`;
+    res.writeHead(200, {
+      'Content-Type': 'text/plain; charset=utf-8',
+      'Content-Disposition': `attachment; filename="${nombre}"`,
+    });
+    res.end(texto);
+  })
+  .get('/api/tesoreria/asientos-recurrentes', () => asientoSvc.listarRecurrentes())
+  .post('/api/tesoreria/asientos-recurrentes', ({ body, user }) => asientoSvc.crearRecurrente(body || {}, user), { status: 201 })
+  .put('/api/tesoreria/asientos-recurrentes/:id', ({ params, body, user }) => orNotFound(asientoSvc.actualizarRecurrente(Number(params.id), body || {}, user), 'Plantilla recurrente no encontrada'))
+  .del('/api/tesoreria/asientos-recurrentes/:id', ({ params, user }) => ({ ok: orNotFound(asientoSvc.eliminarRecurrente(Number(params.id), user) ? true : null, 'Plantilla recurrente no encontrada') }))
   .get('/api/tesoreria/balance', ({ query }) => asientoSvc.getBalanceSumasYSaldos({ desde: query.get('desde') || undefined, hasta: query.get('hasta') || undefined }))
   .get('/api/tesoreria/libro-mayor', ({ query }) => asientoSvc.getLibroMayor({
     plan_cuenta_id: query.get('plan_cuenta_id') || undefined,
@@ -232,6 +258,19 @@ const router = createRouter()
     hasta: query.get('hasta') || undefined,
   }))
   .get('/api/tesoreria/estado-resultados', ({ query }) => asientoSvc.getEstadoResultados({ desde: query.get('desde') || undefined, hasta: query.get('hasta') || undefined }))
+  .get('/api/tesoreria/mayor-dimension', ({ query }) => asientoSvc.getMayorPorDimension({
+    dimension: query.get('dimension') || undefined,
+    desde: query.get('desde') || undefined,
+    hasta: query.get('hasta') || undefined,
+  }))
+  .get('/api/tesoreria/presupuestos-cc', ({ query }) => contAvSvc.listarPresupuestos({ periodo: query.get('periodo') || undefined }))
+  .post('/api/tesoreria/presupuestos-cc', ({ body, user }) => contAvSvc.crearPresupuesto(body || {}, user), { status: 201 })
+  .get('/api/tesoreria/presupuestos-cc/comparar', ({ query }) => contAvSvc.compararPresupuesto({
+    periodo: query.get('periodo') || undefined,
+    desde: query.get('desde') || undefined,
+    hasta: query.get('hasta') || undefined,
+  }))
+  .del('/api/tesoreria/presupuestos-cc/:id', ({ params, user }) => ({ ok: orNotFound(contAvSvc.eliminarPresupuesto(Number(params.id), user) ? true : null, 'Presupuesto no encontrado') }))
 
   .get('/api/tesoreria/plan-cuentas/plantillas', () => listPlanCuentasTemplates())
   .post('/api/tesoreria/plan-cuentas/aplicar-plantilla', ({ body }) => applyPlanCuentasTemplate(db, body.plantilla_id), { status: 200 })

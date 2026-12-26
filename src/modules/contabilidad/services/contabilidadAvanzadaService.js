@@ -623,21 +623,209 @@ export class ContabilidadAvanzadaService {
     this.pagoRepo = deps.pagoRepo || pagoRepo;
     this.asientoLineaRepo = deps.asientoLineaRepo || asientoLineaRepo;
     this.asientoRepo = deps.asientoRepo || new BaseRepository({ model: MODELS.asientos });
+    this.revertirAsientoFn = deps.revertirAsientoFn || ((id, opts) => defaultAsientoService.revertirAsiento(id, opts));
+    this.presupuestoRepo = deps.presupuestoRepo || new BaseRepository({ model: MODELS.presupuestos_cc });
   }
 
   reabrirCierreEjercicio(id) {
     const cierre = this.cierreRepo.findById(Number(id));
     if (!cierre) throw new Error('Cierre no encontrado');
     if (cierre.asiento_id) {
-      this.asientoRepo.delete(cierre.asiento_id);
+      // El asiento de cierre confirmado no se borra (§25 inalterabilidad):
+      // se revierte con contra-asiento y queda trazable en el libro.
+      const asientoCierre = this.asientoRepo.findById?.(cierre.asiento_id) || null;
+      if (asientoCierre && asientoCierre.estado === ESTADOS_ASIENTO.CONFIRMADO) {
+        this.revertirAsientoFn(cierre.asiento_id, {
+          motivo: 'Reapertura de cierre de ejercicio',
+        });
+      }
     }
     this.cierreRepo.update(cierre.id, { estado: ESTADOS_CIERRE_EJERCICIO.REABIERTO, asiento_id: null });
     return true;
   }
 
+  crearPresupuesto(body = {}, user = null) {
+    const periodo = String(body.periodo || '').trim();
+    if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(periodo)) throw new Error('Indicá el período con formato AAAA-MM.');
+    const centroCosto = String(body.centro_costo || '').trim();
+    if (!centroCosto) throw new Error('Indicá el centro de costo del presupuesto.');
+    const monto = Number(body.monto_presupuestado);
+    if (!Number.isFinite(monto) || monto < 0) throw new Error('El monto presupuestado debe ser mayor o igual a 0.');
+    try {
+      const id = this.presupuestoRepo.create({
+        periodo,
+        centro_costo: centroCosto,
+        cuenta_codigo: String(body.cuenta_codigo || '').trim(),
+        monto_presupuestado: Math.round(monto * 100) / 100,
+        nota: String(body.nota || '').trim(),
+        activo: 1,
+      }, user);
+      return this.presupuestoRepo.findById(id);
+    } catch (err) {
+      if (/UNIQUE/i.test(String(err?.message || ''))) throw new Error(`Ya existe un presupuesto para ${periodo} / ${centroCosto} / ${body.cuenta_codigo || 'todas las cuentas'}.`);
+      throw err;
+    }
+  }
+
+  listarPresupuestos({ periodo = null } = {}) {
+    const qb = this.presupuestoRepo.query().where('activo', 1).orderBy('periodo', 'ASC').orderBy('centro_costo', 'ASC');
+    if (periodo) qb.where('periodo', String(periodo));
+    return qb.all();
+  }
+
+  eliminarPresupuesto(id, user = null) {
+    const fila = this.presupuestoRepo.findById(Number(id));
+    if (!fila) return false;
+    if (Number(fila.activo) !== 0) this.presupuestoRepo.update(fila.id, { activo: 0 }, user);
+    return true;
+  }
+
+  /** Presupuesto vs. real (§29): el real sale de las líneas con ese centro de costo. */
+  compararPresupuesto({ periodo = null, desde = null, hasta = null } = {}) {
+    const filasPres = this.listarPresupuestos({ periodo });
+    const rangoDesde = desde || (periodo ? `${periodo}-01` : null);
+    const rangoHasta = hasta || (periodo ? `${periodo}-31` : null);
+    return filasPres.map((p) => {
+      const qb = this.asientoLineaRepo.query('l')
+        .select('COALESCE(SUM(l.debe - l.haber), 0) AS real')
+        .innerJoin('asientos', 'a', 'a.id', 'l.asiento_id')
+        .where('l.centro_costo', p.centro_costo)
+        .whereIn('a.estado', [ESTADOS_ASIENTO.CONFIRMADO, ESTADOS_ASIENTO.REVERTIDO]);
+      if (p.cuenta_codigo) {
+        qb.innerJoin('plan_cuentas', 'pc', 'pc.id', 'l.plan_cuenta_id').where('pc.codigo', p.cuenta_codigo);
+      }
+      if (rangoDesde) qb.where('a.fecha', '>=', String(rangoDesde).slice(0, 10));
+      if (rangoHasta) qb.where('a.fecha', '<=', String(rangoHasta).slice(0, 10));
+      const real = Math.round(Number(qb.get()?.real || 0) * 100) / 100;
+      const pres = Number(p.monto_presupuestado || 0);
+      const desviacion = Math.round((real - pres) * 100) / 100;
+      return {
+        periodo: p.periodo,
+        centro_costo: p.centro_costo,
+        cuenta_codigo: p.cuenta_codigo || '',
+        presupuestado: Math.round(pres * 100) / 100,
+        real,
+        desviacion,
+        desviacion_pct: pres !== 0 ? Math.round((desviacion / pres) * 10000) / 100 : 0,
+      };
+    });
+  }
+
   listCotizaciones() {
     return this.cotizRepo.findAll({ orderBy: 'fecha DESC, id DESC' });
+  }
+
+  /**
+   * Revalúo de saldos en moneda extranjera al cierre (§29, cruzando con
+   * §7 Fase 2b): usa la misma serie de cotizaciones que el resto del
+   * sistema (`cotizaciones_moneda`, homóloga a `indices_economia`). Sin
+   * cotización vigente para la fecha no hay fallback silencioso a 1:
+   * `resolveTipoCambio` lanza, igual que el hito indexado de §7.
+   * La diferencia por cuenta es saldo_ME × TC_cierre − saldo_libro_ARS.
+   */
+  previewRevaluoMe({ fecha = null, moneda = 'USD' } = {}) {
+    const mon = String(moneda || 'USD').toUpperCase().trim();
+    if (mon === 'ARS' || mon === 'PES') throw new Error('Los saldos en ARS no requieren revalúo.');
+    const fch = String(fecha || new Date().toISOString().slice(0, 10)).slice(0, 10);
+    const tc = resolveTipoCambio(mon, fch);
+    const r2 = (n) => Math.round(Number(n || 0) * 100) / 100;
+    const filas = this.asientoLineaRepo.query('l')
+      .select(
+        'pc.id AS plan_cuenta_id',
+        'pc.codigo',
+        'pc.nombre',
+        'COALESCE(SUM(l.debe - l.haber), 0) AS saldo_ars',
+        'COALESCE(SUM(CASE WHEN l.debe > 0 THEN COALESCE(l.monto_origen, 0) WHEN l.haber > 0 THEN -COALESCE(l.monto_origen, 0) ELSE 0 END), 0) AS saldo_me',
+      )
+      .innerJoin('asientos', 'a', 'a.id', 'l.asiento_id')
+      .innerJoin('plan_cuentas', 'pc', 'pc.id', 'l.plan_cuenta_id')
+      .where('l.moneda_origen', mon)
+      .where('a.fecha', '<=', fch)
+      .whereIn('a.estado', [ESTADOS_ASIENTO.CONFIRMADO, ESTADOS_ASIENTO.REVERTIDO])
+      .groupBy('pc.id', 'pc.codigo', 'pc.nombre')
+      .all();
+    const cuentas = filas
+      .map((f) => {
+        const saldoMe = r2(f.saldo_me);
+        const saldoArs = r2(f.saldo_ars);
+        return {
+          plan_cuenta_id: Number(f.plan_cuenta_id),
+          codigo: f.codigo,
+          nombre: f.nombre,
+          saldo_me: saldoMe,
+          saldo_ars: saldoArs,
+          diferencia: r2(saldoMe * tc - saldoArs),
+        };
+      })
+      .filter((c) => Math.abs(c.saldo_me) > 0.005);
+    return {
+      fecha: fch,
+      moneda: mon,
+      tipo_cambio: tc,
+      cuentas,
+      total_diferencia: r2(cuentas.reduce((s, c) => s + c.diferencia, 0)),
+    };
+  }
+
+  /**
+   * Postea el asiento de revalúo ME (reversible con `revertirAsiento`):
+   * diferencia positiva a 4.2.01, negativa a 5.2.08. Idempotente por
+   * fecha+moneda: si ya existe, hay que revertirlo para rehacerlo.
+   */
+  ejecutarRevaluoMe({ fecha = null, moneda = 'USD' } = {}) {
+    const preview = this.previewRevaluoMe({ fecha, moneda });
+    const concepto = `Revalúo ME ${preview.moneda} ${preview.fecha}`;
+    const asientoRepo = this.asientoRepo;
+    const existente = asientoRepo.query()
+      .select('id')
+      .where('tipo_origen', 'revaluo_me')
+      .where('fecha', preview.fecha)
+      .where('concepto', concepto)
+      .whereIn('estado', [ESTADOS_ASIENTO.CONFIRMADO, ESTADOS_ASIENTO.REVERTIDO])
+      .get();
+    if (existente) throw new Error(`El revalúo ME ${preview.moneda} al ${preview.fecha} ya está posteado (asiento #${existente.id}). Revertilo para rehacerlo.`);
+
+    const conDiferencia = preview.cuentas.filter((c) => Math.abs(c.diferencia) > 0.005);
+    if (!conDiferencia.length) return { asiento_id: null, ...preview };
+
+    const ctaPos = defaultAsientoService.resolvePlanCuenta('4.2.01');
+    const ctaNeg = defaultAsientoService.resolvePlanCuenta('5.2.08');
+    const lineas = [];
+    for (const c of conDiferencia) {
+      const nombreCta = `${c.codigo} ${c.nombre}`;
+      if (c.diferencia > 0) {
+        lineas.push({ plan_cuenta_id: c.plan_cuenta_id, cuenta_contable: nombreCta, debe: c.diferencia, haber: 0 });
+        lineas.push({
+          plan_cuenta_id: ctaPos?.id || null,
+          cuenta_contable: ctaPos ? `${ctaPos.codigo} ${ctaPos.nombre}` : '4.2.01 Diferencia de Cambio Positiva',
+          debe: 0,
+          haber: c.diferencia,
+        });
+      } else {
+        lineas.push({
+          plan_cuenta_id: ctaNeg?.id || null,
+          cuenta_contable: ctaNeg ? `${ctaNeg.codigo} ${ctaNeg.nombre}` : '5.2.08 Diferencia de Cambio Negativa',
+          debe: Math.abs(c.diferencia),
+          haber: 0,
+        });
+        lineas.push({ plan_cuenta_id: c.plan_cuenta_id, cuenta_contable: nombreCta, debe: 0, haber: Math.abs(c.diferencia) });
+      }
+    }
+    const asientoId = defaultAsientoService.createAsiento({
+      fecha: preview.fecha,
+      tipo_origen: 'revaluo_me',
+      concepto,
+      estado: ESTADOS_ASIENTO.CONFIRMADO,
+      lineas,
+    });
+    return { asiento_id: asientoId, ...preview };
   }
 }
 
 export const defaultContabilidadAvanzadaService = new ContabilidadAvanzadaService();
+export const crearPresupuesto = (body, user) => defaultContabilidadAvanzadaService.crearPresupuesto(body, user);
+export const listarPresupuestos = (opts) => defaultContabilidadAvanzadaService.listarPresupuestos(opts);
+export const eliminarPresupuesto = (id, user) => defaultContabilidadAvanzadaService.eliminarPresupuesto(id, user);
+export const compararPresupuesto = (opts) => defaultContabilidadAvanzadaService.compararPresupuesto(opts);
+export const previewRevaluoMe = (opts) => defaultContabilidadAvanzadaService.previewRevaluoMe(opts);
+export const ejecutarRevaluoMe = (opts) => defaultContabilidadAvanzadaService.ejecutarRevaluoMe(opts);

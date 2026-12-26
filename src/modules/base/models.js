@@ -50,6 +50,7 @@ const EMPRESA_BASE_FIELDS = {
   alerta_backup_horas: { type: 'INTEGER', notNull: true, default: 36 },
   alerta_cola_atraso_seg: { type: 'INTEGER', notNull: true, default: 600 },
   alerta_consultas_lentas_hora: { type: 'INTEGER', notNull: true, default: 10 },
+  invariantes_saldo_json: { type: 'TEXT', notNull: true, default: '[]', trim: false },
   alerta_mail_errores: { type: 'INTEGER', notNull: true, default: 5 },
   alerta_wal_mb: { type: 'REAL', notNull: true, default: 50 },
   rrhh_tope_indemnizatorio: { type: 'REAL', default: null },

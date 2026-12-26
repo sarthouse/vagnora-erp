@@ -139,6 +139,11 @@ export class DispatchWorkerService {
         const r = eopMod.defaultEopService.procesarTimelocks();
         return { procesados: r.procesados || 0, fallidos: 0 };
       }));
+      this.registrarCola('asientos_recurrentes', () => this._procesarPollingPorEmpresas('asientos_recurrentes', async () => {
+        const mod = await import('../../contabilidad/services/asientoService.js');
+        const r = mod.defaultAsientoService.generarAsientosRecurrentes();
+        return { procesados: (r.generados || []).length, fallidos: (r.errores || []).length };
+      }));
       this.registrarCola('mensajes_recordatorios', () => this._procesarPollingPorEmpresas('mensajes_recordatorios', async () => {
         const mod = await import('../../mensajes/services/conversacionesService.js');
         const r = mod.defaultConversacionesService.procesarRecordatoriosVencidos();

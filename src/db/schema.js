@@ -5,7 +5,7 @@ import {
   syncModelColumns,
 } from '../core/schemaBuilder.js';
 import { MODELS, VIEWS } from './models.js';
-import { runSchemaDataMigrations, runPostSchemaMigrations, renombrarTablasPedidosARequerimientos } from './migrations.js';
+import { runSchemaDataMigrations, runPostSchemaMigrations, renombrarTablasPedidosARequerimientos, instalarTriggersIntegridad } from './migrations.js';
 
 export function applySchema(db) {
   // Antes de crear el schema nuevo: las bases existentes renombran sus
@@ -18,6 +18,7 @@ export function applySchema(db) {
     syncModelColumns(db, models);
     db.exec(buildAllIndexesSql(models));
     db.exec(buildViewsSql(VIEWS));
+    instalarTriggersIntegridad(db);
     runSchemaDataMigrations(db);
     db.exec('COMMIT');
   } catch (err) {

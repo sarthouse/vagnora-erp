@@ -1,5 +1,5 @@
 import { domainBus } from '../core/eventBus.js';
-import { CLASES_DOCUMENTO, MOTIVOS_AJUSTE, TIPOS_OPERACION_STOCK, REFERENCIAS_TIPO, BASES_CALCULO_COMISION, ESTADOS_VENTA, CARACTERES_DOCUMENTO } from '../core/stateMachine.js';
+import { CLASES_DOCUMENTO, MOTIVOS_AJUSTE, TIPOS_OPERACION_STOCK, REFERENCIAS_TIPO, BASES_CALCULO_COMISION, ESTADOS_VENTA, ESTADOS_OP_STOCK, CARACTERES_DOCUMENTO } from '../core/stateMachine.js';
 import { BaseRepository } from '../core/BaseRepository.js';
 import { MODELS } from '../db/models.js';
 import { defaultAsientoService } from './contabilidad/services/asientoService.js';
@@ -40,6 +40,7 @@ import { WEBHOOK_EVENTS } from './base/services/apiDocsService.js';
 import { dispatchWebhookEvent } from './base/services/webhookService.js';
 import { defaultSlackNotificacionesService, SLACK_EVENTS } from './base/services/slackNotificacionesService.js';
 
+const ubicacionEvtRepo = new BaseRepository({ model: MODELS.ubicaciones });
 const productoEvtRepo = new BaseRepository({ model: MODELS.productos });
 const loteEvtRepo = new BaseRepository({ model: MODELS.lotes });
 const ventaEvtRepo = new BaseRepository({ model: MODELS.ventas });
@@ -283,6 +284,67 @@ export function registerDomainSubscribers() {
       defaultAsientoService.revertirAsiento(operacion.cmv_asiento_id, { motivo: 'Anulación de entrega / venta' });
     } catch { /* si ya fue revertido, continuar */ }
   }, { id: 'entrega_venta.anulada:reversion_cmv', priority: 10 });
+
+  // ── Valuación de stock (§29): recepción/devolución/ajuste contra Bienes ────
+  // La entrega de venta la cubre el CMV de arriba; acá se postea el ingreso
+  // (recepción de compra, ajuste positivo) y el egreso a proveedor/ajuste
+  // negativo contra la cuenta de Compras, para que el mayor de Bienes de
+  // Cambio reconcilie con el subdiario de movimientos. Al anular la
+  // operación se revierte el asiento de valuación. Nunca tumba la
+  // confirmación: si falla, el chequeo stock_vs_mayor lo expone.
+  domainBus.on('operacion_stock.confirmada', ({ operacion, lineas }) => {
+    try {
+      const opId = Number(operacion?.id || 0);
+      if (!opId) return;
+      const opActual = operacionStockRepo.findById(opId);
+      if (!opActual) return;
+      const esDevolucionCompra = opActual.tipo === TIPOS_OPERACION_STOCK.ENTREGA
+        && opActual.referencia_tipo === REFERENCIAS_TIPO.COMPRA;
+      const esRecepcion = opActual.tipo === TIPOS_OPERACION_STOCK.RECEPCION;
+      const esAjuste = opActual.tipo === TIPOS_OPERACION_STOCK.AJUSTE;
+      if (!esRecepcion && !esDevolucionCompra && !esAjuste) return;
+
+      const existente = defaultAsientoService.asientos.query()
+        .select('id')
+        .where('tipo_origen', 'valuacion_stock')
+        .where('origen_id', opId)
+        .where('estado', 'Confirmado')
+        .get();
+
+      if (opActual.estado === ESTADOS_OP_STOCK.ANULADO) {
+        if (existente) {
+          try { defaultAsientoService.revertirAsiento(existente.id, { motivo: 'Anulación de operación de stock' }); } catch { /* ya revertido */ }
+        }
+        return;
+      }
+      if (opActual.estado !== ESTADOS_OP_STOCK.CONFIRMADO || existente) return;
+
+      const virtAjusteId = esAjuste
+        ? (ubicacionEvtRepo.query().select('id').where('codigo', 'VIRT-AJUSTE').get()?.id ?? null)
+        : null;
+      let montoEntradas = 0;
+      let montoSalidas = 0;
+      for (const l of (lineas || [])) {
+        const qty = Math.abs(Number(l.cantidad || 0));
+        if (!(qty > 0)) continue;
+        const monto = qty * defaultAsientoService.costoUnitarioValuacionLinea(l);
+        if (esRecepcion) montoEntradas += monto;
+        else if (esDevolucionCompra) montoSalidas += monto;
+        else {
+          const dir = String(l.direccion || '').trim().toLowerCase();
+          const esEgreso = ['-', 'salida', 'egreso', '-1'].includes(dir)
+            || (!dir && virtAjusteId !== null && Number(opActual.ubicacion_origen_id) !== Number(virtAjusteId));
+          if (esEgreso) montoSalidas += monto;
+          else montoEntradas += monto;
+        }
+      }
+      defaultAsientoService.generarAsientoValuacionStock({
+        operacion: opActual,
+        montoEntradas: Number(montoEntradas.toFixed(2)),
+        montoSalidas: Number(montoSalidas.toFixed(2)),
+      });
+    } catch { /* secundario: lo expone el chequeo stock_vs_mayor (§29) */ }
+  }, { id: 'operacion_stock.confirmada:valuacion_stock', priority: 15 });
 
   // ── Nómina (App RRHH desacoplada vía ModuleRegistry) ────────────────────────
   registerCoreManifests(defaultModuleRegistry);

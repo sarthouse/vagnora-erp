@@ -178,6 +178,13 @@ function buildEmpresaPayload(b, cur = {}) {
     pos_redondeo_vuelto: b.pos_redondeo_vuelto !== undefined ? Math.max(0, Number(b.pos_redondeo_vuelto) || 0) : (cur.pos_redondeo_vuelto ?? 0),
     venta_sin_stock_canales_json: b.venta_sin_stock_canales_json !== undefined ? sanitizarCanalesSinStock(b.venta_sin_stock_canales_json) : (cur.venta_sin_stock_canales_json || '{}'),
     alerta_backup_horas: b.alerta_backup_horas !== undefined ? Math.max(1, Math.trunc(Number(b.alerta_backup_horas) || 36)) : (cur.alerta_backup_horas ?? 36),
+    alerta_cola_atraso_seg: b.alerta_cola_atraso_seg !== undefined ? Math.max(1, Math.trunc(Number(b.alerta_cola_atraso_seg) || 600)) : (cur.alerta_cola_atraso_seg ?? 600),
+    alerta_consultas_lentas_hora: b.alerta_consultas_lentas_hora !== undefined ? Math.max(0, Math.trunc(Number(b.alerta_consultas_lentas_hora) || 0)) : (cur.alerta_consultas_lentas_hora ?? 10),
+    invariantes_saldo_json: (() => {
+      const raw = b.invariantes_saldo_json !== undefined ? b.invariantes_saldo_json : (cur.invariantes_saldo_json || '[]');
+      try { const parsed = typeof raw === 'string' ? JSON.parse(raw || '[]') : raw; return JSON.stringify(Array.isArray(parsed) ? parsed : []); }
+      catch { return '[]'; }
+    })(),
     alerta_mail_errores: b.alerta_mail_errores !== undefined ? Math.max(0, Math.trunc(Number(b.alerta_mail_errores) || 0)) : (cur.alerta_mail_errores ?? 5),
     alerta_wal_mb: b.alerta_wal_mb !== undefined ? Math.max(0, Number(b.alerta_wal_mb) || 0) : (cur.alerta_wal_mb ?? 50),
     rrhh_tope_indemnizatorio: b.rrhh_tope_indemnizatorio !== undefined ? ((b.rrhh_tope_indemnizatorio === null || b.rrhh_tope_indemnizatorio === '') ? null : Math.max(0, Number(b.rrhh_tope_indemnizatorio) || 0)) : (cur.rrhh_tope_indemnizatorio ?? null),

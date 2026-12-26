@@ -1043,6 +1043,70 @@ export function normalizarCuentasTotalizadoras(db) {
   return normalizadas;
 }
 
+/**
+ * Integridad contable a nivel base (§25 P0): la partida doble y la
+ * inalterabilidad de lo confirmado se garantizan con triggers, además de la
+ * validación del servicio. Se instalan en cada arranque (`CREATE TRIGGER IF
+ * NOT EXISTS`), así las bases existentes los reciben sin migración aparte.
+ *   - Confirmar un asiento exige líneas y Debe = Haber (tolerancia 0,005).
+ *   - Las líneas de un asiento Confirmado no cambian importes ni de asiento
+ *     ni se borran (sí se permite remapear la cuenta contable sin tocar
+ *     montos, p. ej. al totalizar una cuenta o crear una subcuenta MP).
+ *   - Un asiento Confirmado no se borra ni vuelve a Borrador (solo a
+ *     Revertido, vía contra-asiento).
+ * En Postgres (§6) el equivalente es constraint/trigger diferido homólogo.
+ */
+export function instalarTriggersIntegridad(db) {
+  // La definición puede evolucionar entre versiones: se recrean la de líneas y la de hash.
+  db.exec('DROP TRIGGER IF EXISTS trg_asiento_linea_no_editar');
+  db.exec('DROP TRIGGER IF EXISTS trg_asiento_hash_no_editar');
+  db.exec(`
+    CREATE TRIGGER IF NOT EXISTS trg_asiento_confirmar_balanceado
+    BEFORE UPDATE OF estado ON asientos
+    WHEN NEW.estado = 'Confirmado' AND OLD.estado != 'Confirmado'
+    BEGIN
+      SELECT RAISE(ABORT, 'Asiento desbalanceado: Debe != Haber (integridad DB)')
+      WHERE NOT EXISTS (SELECT 1 FROM asiento_lineas WHERE asiento_id = NEW.id)
+         OR ABS(COALESCE((SELECT SUM(debe) FROM asiento_lineas WHERE asiento_id = NEW.id), 0)
+              - COALESCE((SELECT SUM(haber) FROM asiento_lineas WHERE asiento_id = NEW.id), 0)) > 0.005;
+    END;
+    CREATE TRIGGER IF NOT EXISTS trg_asiento_linea_no_editar
+    BEFORE UPDATE ON asiento_lineas
+    WHEN (SELECT estado FROM asientos WHERE id = OLD.asiento_id) = 'Confirmado'
+      AND (NEW.debe != OLD.debe OR NEW.haber != OLD.haber OR NEW.asiento_id != OLD.asiento_id)
+    BEGIN
+      SELECT RAISE(ABORT, 'Asiento confirmado inalterable: revertilo para corregirlo');
+    END;
+    CREATE TRIGGER IF NOT EXISTS trg_asiento_linea_no_borrar
+    BEFORE DELETE ON asiento_lineas
+    WHEN (SELECT estado FROM asientos WHERE id = OLD.asiento_id) = 'Confirmado'
+    BEGIN
+      SELECT RAISE(ABORT, 'Asiento confirmado inalterable: revertilo para corregirlo');
+    END;
+    CREATE TRIGGER IF NOT EXISTS trg_asiento_no_borrar_confirmado
+    BEFORE DELETE ON asientos
+    WHEN OLD.estado = 'Confirmado'
+    BEGIN
+      SELECT RAISE(ABORT, 'Asiento confirmado inalterable: no se puede borrar');
+    END;
+    CREATE TRIGGER IF NOT EXISTS trg_asiento_no_regresar_estado
+    BEFORE UPDATE OF estado ON asientos
+    WHEN OLD.estado = 'Confirmado' AND NEW.estado NOT IN ('Confirmado', 'Revertido')
+    BEGIN
+      SELECT RAISE(ABORT, 'Un asiento confirmado no vuelve a Borrador: revertilo');
+    END;
+    CREATE TRIGGER IF NOT EXISTS trg_asiento_hash_no_editar
+    BEFORE UPDATE OF hash_asiento, hash_secuencia, hash_anterior ON asientos
+    WHEN OLD.hash_asiento IS NOT NULL AND OLD.hash_asiento <> ''
+      AND (NEW.hash_asiento IS NOT OLD.hash_asiento
+        OR NEW.hash_secuencia IS NOT OLD.hash_secuencia
+        OR NEW.hash_anterior IS NOT OLD.hash_anterior)
+    BEGIN
+      SELECT RAISE(ABORT, 'La cadena hash de un asiento confirmado es inalterable');
+    END;
+  `);
+}
+
 export function runPostSchemaMigrations(db) {
   const resultados = [];
   const paso = (id, fn, opciones) => {

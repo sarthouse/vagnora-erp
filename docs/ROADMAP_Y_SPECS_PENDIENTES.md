@@ -31,6 +31,8 @@
 | 20 | §6 Migración a PostgreSQL (fachada síncrona sobre worker, base por cliente, co-ubicación) | L | Spike de inventario hecho; falta medir latencia y el driver |
 | 21 | §12 WhatsApp completo + campañas Meta/TikTok (plantillas, recibos, media, CPL/ROAS) | L | Requiere aprobación de apps en Meta y TikTok antes que código |
 | 22 | §24 Sincronización multi-sede entre bases | XL | Condicional: es el ítem arquitectónicamente más caro; solo con sucursales reales |
+| 23 | §28 Tests sobre la capa ORM: fuera el SQL crudo de las suites | M | Higiene continua; conviene antes de más features de datos |
+| 24 | §29 Libro legible, aserciones de balance y recurrentes declarativos | M | Primera tranche hecha (runtime + exportación + recurrentes); reglas automáticas como dato quedan pendientes |
 | — | §2 Homologación ARCA/AFIP real | — | Depende del certificado del operador |
 | — | §14 Ubicaciones por empresa | M | Condicional explícito: hoy el stock ya se segrega por empresa |
 | — | §4 Separación frontend/backend en servicios | — | Decisión posterior de diseño; no bloquea nada |
@@ -504,10 +506,10 @@ Clasificación de todo el frente contable/seguridad (qué va siempre, qué se ha
 | **Habilitable por empresa/plan** | Estados contables completos (§26), RECPAM, VNR, previsiones, revalúo ME, impuesto diferido, depreciación (§23), drills/exportación de auditoría (§27) | Depende del régimen y tamaño del cliente (RT simplificada vs. NIIF); se activa por `features_json`/módulo |
 | **Condicional/diferido** | NIIF plenas (arrendamientos NIIF 16, ingresos NIF 15, consolidación, propiedad de inversión), valor presente/deterioro fino (NIIF 9) | Solo con perfil NIIF plena o grupo; sin ese cliente no se construye |
 
-- **Debe=Haber en la base**: mecanismo DB (trigger/check según el motor) que impida persistir un asiento posted descuadrado, además de la validación del servicio. En SQLite se resuelve con triggers sobre `asiento_lineas`; en Postgres, constraint/trigger equivalente al migrar (§6).
-- **Candado total de períodos**: ningún flujo postea en un período cerrado —ventas, compras, cobros, pagos, asientos, importaciones, API pública y backfills— verificando el período de la fecha del documento en el punto único de persistencia. Asiento de cierre y apertura automáticos al cerrar el ejercicio, con arrastre verificable (saldo inicial = cierre anterior, siempre).
-- **Invariantes contables en CI**: tests de propiedades sobre datasets sembrados —suma Debe=Haber por asiento/período/empresa, stock valorizado = cuenta de bienes de cambio, subdiario de IVA = mayor, cuentas por cobrar = cartera— junto a las invariantes de totales ya existentes (`tests/pureCalculations.test.js`).
-- **Libro diario inalterable**: prohibir `update`/`delete` de asientos posted a nivel repositorio/servicio (hoy se anula con contra-asiento, que se conserva); segunda etapa: encadenado por hash de asientos cerrados.
+- **Debe=Haber en la base** ✅: triggers `trg_asiento_*` instalados en `applySchema` —al confirmar se exige líneas y Debe=Haber (tolerancia 0,005)— y `createAsiento` nace Borrador y confirma al final dentro de su transacción, así el flip valida en DB. En Postgres (§6) va el constraint/trigger diferido homólogo.
+- **Candado total de períodos** ✅ (verificado): el chequeo vivía en `createAsiento` (punto único por donde postean todos los flujos: ventas, compras, cobros, pagos, MP, cheques, nómina, activos) y se suma el test de cierre mensual en CI. **Arrastre formal** ✅: el chequeo `arrastre_saldo_inicial` de `verificarInvariantesContables` prueba con dos cierres que las cuentas de resultado llegan al nuevo ejercicio en cero y que Resultado del Ejercicio previo = resultado del cierre anterior (test en CI).
+- **Invariantes contables en CI** ✅: `tests/contableInvariants.test.js` cubre Debe=Haber por asiento y por período/empresa, CxC e IVA contra el mayor, hash-chain, arrastre formal y **stock valorizado = Bienes de Cambio** sobre el flujo completo compra→recepción→venta→entrega (la recepción debita Bienes contra Compras vía `valuacion_stock` en `domainEvents`; el CMV acredita por el mismo criterio de costo). Las recepciones históricas previas a la valuación dejan brecha visible en el chequeo `stock_vs_mayor`, sin afirmarse un invariante que no se cumple.
+- **Libro diario inalterable** ✅: triggers que impiden editar/borrar líneas de asientos Confirmado, borrar el asiento y regresarlo a Borrador (solo Confirmado→Revertido vía contra-asiento; reabrir un cierre de ejercicio revierte su asiento en vez de borrarlo), **encadenado por hash** de asientos confirmados (`hash_secuencia`/`hash_asiento`/`hash_anterior`, trigger que blinda los campos hash, verificación `verificarCadenaHash` + chequeo `cadena_hash` y línea de cadena en el diario legible). El contenido canonizado excluye `plan_cuenta_id` (el remapeo MP sin tocar importes no altera el contenido económico).
 
 ### Criterio de aceptación
 
@@ -548,6 +550,45 @@ La base de seguridad ya existe (credenciales cifradas en reposo, 2FA obligatorio
 
 - Un drill vencido o fallido aparece como alerta en el estado operativo y en Slack (`sistema.alerta`).
 - Alterar una fila histórica de auditoría rompe la cadena y se detecta al verificar/exportar.
+
+## 28. Tests sobre la capa ORM: fuera el SQL crudo de las suites — [EN CURSO]
+
+Criterio en `DEVELOPMENT_RULES.md` §20. Inventario medido (2026-12-26): **15 archivos** de `tests/` usan `prepare`/`exec` contra la conexión. Clasificación y plan por fases:
+
+- **Fase A (hecha):** aserciones y escrituras migrables en `mapeoProductos` (updates legacy vía `QueryBuilder`, `PRAGMA table_info` vía `columnasDeTabla`), `cct` (inserts legacy vía `QueryBuilder.insert`) y `migrationsOldDb` (lecturas/conteos vía repos, existencia vía `existeTabla`). Esos tres archivos ya no tienen `.prepare(`.
+- **Fase B (hecha):** migradas las aserciones/escrituras restantes (`secuencias`: insert legacy vía `QueryBuilder`; `smtpAndReauth`: lectura vía repo; `tiposComprobanteNotas`: `PRAGMA` vía `columnasDeTabla`). Tras la fase, `.prepare(` en `tests/` solo aparece en el nombre del propio test de arquitectura.
+- **Fase C (hecha):** gate `Regla 1 - ORM Tests` en `auditRules.mjs` — error si un test usa `.prepare(` contra la conexión (los `.exec(` de fixtures DDL quedan permitidos como excepción documentada); el archivo `ormArchitecture.test.js` está exento porque su nombre describe la regla.
+- **Excepciones permanentes (justificadas, no migran):** fixtures DDL sobre `DatabaseSync(':memory:')` al testear el propio `QueryBuilder` (`solid`, `repoDeepening`, `perfBudget`, `importExportSearch`); simulación de bases legadas pre-modelo (`ALTER`/`INSERT` legacy en `mapeoProductos`, `cct`, `migrationsOldDb`); verificación de integridad a nivel archivo/DB (`restoreCheck`, `PRAGMA` vía helpers de `dialect.js`, corrupción de ZIPs); y, a futuro, la verificación de triggers/checks de §25 (probar que la base rechaza SQL crudo *exige* SQL crudo).
+
+### Criterio de aceptación
+
+- Ningún test nuevo abre la conexión para consultar datos de negocio: lee/escribe por servicios, repos o `QueryBuilder`.
+- La Fase C deja el gate en verde con la lista de excepciones cerrada y justificada en el script.
+
+## 29. Libro legible, aserciones de balance y recurrentes declarativos — [EN CURSO]
+
+Cuatro ideas de la contabilidad en texto plano, traducidas a este ERP (sin copiar su modelo de archivo único ni su interfaz):
+
+- **Aserciones de balance como invariantes chequeables** ✅: `AsientoService.verificarInvariantesContables` (`GET /api/tesoreria/invariantes-contables`) prueba en runtime que ningún asiento confirmado descuadra y que el período cuadra; las aserciones configurables por empresa (`empresa_config.invariantes_saldo_json`: `{cuenta_codigo, tipo: min|max|igual, valor}`) se evalúan contra el mayor en su naturaleza. Es la versión declarativa y continua de los tests de §25. **Cableado operativo** ✅: el estado operativo (`BackupRestoreService.getEstadoOperativo`) incluye las invariantes en `metricas.invariantes_contables` y las duras (balance, cadena hash, arrastre, aserciones configuradas) disparan `sistema.alerta` deduplicado por código; la brecha `stock_vs_mayor` se muestra sin alertar (deuda histórica conocida).
+- **Transacciones automáticas por reglas** (pendiente): hoy los efectos viven en `domainEvents` (código). El paso siguiente es declarar en datos las reglas simples de imputación (categoría → cuenta, canal → cuenta) editables y auditables desde Configuración, manteniendo el motor de eventos como ejecutor.
+- **Transacciones periódicas** ✅: plantillas `asientos_recurrentes` (día del mes + líneas) generadas por el worker `asientos_recurrentes` como **borrador revisable** antes de confirmar, idempotentes por período (`ultimo_periodo`). Base para depreciación (§23), provisiones (§26) y sueldos sin lógica repartida en cada servicio. Falta la pantalla de administración de plantillas (hoy API `/api/tesoreria/asientos-recurrentes`).
+- **Diario legible y exportable** ✅ (primera forma): `GET /api/tesoreria/diario-legible` exporta el libro en texto plano (un bloque por asiento, Debe/Haber alineados, totales que cuadran contra el mayor) descargable y auditable fuera del sistema. El encadenado por hash de §25/§27 se apoya en esta misma representación.
+
+### Criterio de aceptación
+
+- Una aserción configurada que no cumple aparece en el estado operativo y en `sistema.alerta` sin tocar código.
+- El diario exportado de un período totaliza igual que el balance de sumas y saldos del mismo rango.
+- Una plantilla recurrente vencida genera exactamente un borrador por período; confirmarlo dos veces es imposible por estado.
+
+**Profundización (análisis incorporado):** el principio organizador es «diario inmutable + cuentas dimensionales + aserciones permanentes», no el formato de texto. Pendientes concretas en este marco:
+
+- **Valuación formal de stock** ✅ (base): la recepción debita Bienes de Cambio contra la cuenta de Compras (asiento `valuacion_stock` desde `domainEvents`, idempotente por operación y revertido al anular), la devolución NC a proveedor y los ajustes ingreso/egreso siguen el mismo puente, y la entrega sigue acreditando por CMV con el mismo criterio de costo (lote/promedio). El chequeo `stock_vs_mayor` suma el subdiario con signo por ubicación (traslado interno netea) y costo espejo del CMV; el flujo completo reconcilia en CI. Pendiente: recepciones históricas sin asiento (brecha visible, no afirmada) y el test de VNR/deterioro de §26 sobre esta base.
+- **Dimensiones del asiento:** contacto, centro de costo y cuenta de tesorería ya son campos de la línea; ubicación y lote viven en los movimientos de stock referenciados por la operación. El libro mayor por dimensión (ya existe por centro de costo) es el reporte, sin consultas especiales por módulo. **Avance:** `getMayorPorDimension` + `GET /api/tesoreria/mayor-dimension` (centro de costo, contacto, cuenta de tesorería, cuenta del plan).
+- **Cuentas memo / postings virtuales:** reservas de stock (`cantidad_reservada`), cheques en cartera, retenciones sufridas y el puente transitorio de MP ya operan como cuentas de control; formalizar cuáles son memo (informativas, fuera del balance principal) para no contaminar los invariantes. **Avance:** flag `es_memo` en el plan de cuentas; el balance de sumas y saldos (y por derivado el estado de resultados) las excluye, el libro mayor de la cuenta las sigue mostrando. La puente transitoria de MP (1.1.09 y sus subcuentas) ya se crea/asegura como memo en templates y en el servicio de MP.
+- **Presupuesto vs. real por centro de costo:** presupuesto anual/mensual cargado como dato (cuenta × centro × período) comparado contra el real de los asientos; el flujo de caja proyectado ya existe para tesorería. **Avance:** tabla `presupuestos_cc` + comparativo presupuestado vs. real por centro de costo y cuenta (`/api/tesoreria/presupuestos-cc/comparar`); falta la pantalla de carga.
+- **Arrastre de cierre como invariante:** saldo inicial del ejercicio = cierre anterior, verificado en el cierre de ejercicio (§25) de forma explícita y no solo implícita por la consulta acumulativa. **Avance:** chequeos `arrastre_cierre` y `arrastre_saldo_inicial` en `verificarInvariantesContables` (sin posteos posteriores en el rango cerrado y resultados en cero + Resultado del Ejercicio = cierre anterior al abrir el ejercicio), con test en CI.
+- **Dedup de importaciones como regla declarativa:** el patrón ya vive en MP/Woo/Meli (clave natural por fuente); generalizarlo como clave configurable por importador en vez de lógica repartida.
+- **Multi-moneda** ✅ (base, cruza con §7 Fase 2b): `previewRevaluoMe`/`ejecutarRevaluoMe` en `contabilidadAvanzadaService` (`GET /api/tesoreria/revaluo-me/preview`, `POST /api/tesoreria/revaluo-me`) revalúan los saldos en moneda origen a la cotización de cierre de la misma serie `cotizaciones_moneda` (homóloga a `indices_economia`; sin cotización vigente no hay fallback a 1, igual que el hito indexado de §7), posteando la diferencia a 4.2.01/5.2.08 con asiento reversible e idempotente por fecha+moneda. El RECPAM integral sigue en §26.
 
 
 

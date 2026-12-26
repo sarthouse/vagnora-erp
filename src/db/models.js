@@ -49,7 +49,7 @@ export const MODELS = {
 const SCOPED_BY_EMPRESA_MODELS = [
   'puntos_venta', 'punto_venta_cais', 'secuencias', 'diarios', 'ventas', 'compras',
   'ordenes_compra', 'pagos', 'cobros', 'cheques', 'chequeras', 'cartera_promesas', 'imputaciones', 'asientos',
-  'cierres_ejercicio', 'cierres_mensuales', 'cuentas', 'extracto_movimientos', 'flujo_proyecciones',
+  'cierres_ejercicio', 'cierres_mensuales', 'asientos_recurrentes', 'presupuestos_cc', 'cuentas', 'extracto_movimientos', 'flujo_proyecciones',
   'empleados', 'empleado_contratos', 'convenios_cct', 'cct_categorias', 'art_polizas', 'empleado_siniestros',
   'feriados', 'empleado_asignaciones_licencia', 'nomina_entradas_trabajo',
   'liquidaciones_sueldos', 'rrhh_anticipos', 'rrhh_vacantes', 'rrhh_postulantes', 'empleado_comunicaciones', 'empleado_fichajes', 'mensajes_internos', 'mensajes_canales', 'mensajes_canal_miembros', 'mensajes_recordatorios', 'mensajes_ediciones', 'mensajes_reacciones', 'mensajes_fijados', 'mensajes_notificaciones', 'ia_config', 'stock_rutas', 'stock_ruta_reglas', 'activos_fijos', 'operaciones_stock',

@@ -1723,6 +1723,8 @@ export class MercadoPagoService {
     const nombre = String(cfg?.nombre_cuenta || '').trim() || (cfg?.id ? `Cuenta MP #${cfg.id}` : 'Cuenta MP');
     const existente = this.mpPlanCuentaRepo.query().where('padre_id', padre.id).where('nombre', nombre).get();
     if (existente && Number(existente.activo) !== 0) {
+      // Cuenta puente transitoria: memo (§29), fuera del balance general.
+      if (Number(existente.es_memo) !== 1) this.mpPlanCuentaRepo.update(existente.id, { es_memo: 1 });
       if (Number(padre.imputable) !== 0) this.mpPlanCuentaRepo.update(padre.id, { imputable: 0 });
       return existente;
     }
@@ -1738,6 +1740,7 @@ export class MercadoPagoService {
       tipo: padre.tipo,
       naturaleza: padre.naturaleza,
       imputable: 1,
+      es_memo: 1,
       padre_id: padre.id,
     });
     const subcuenta = this.mpPlanCuentaRepo.findById(id);

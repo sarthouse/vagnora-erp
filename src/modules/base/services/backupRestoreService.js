@@ -16,6 +16,20 @@ import { UPLOADS_DIR } from './metaService.js';
 import { domainBus } from '../../../core/eventBus.js';
 import { obtenerStatsDb } from '../../../db/queryStats.js';
 
+// Invariantes contables (§29): carga lazy para no crear el ciclo
+// base <-> contabilidad (asientoService ya depende de configService).
+// La primera consulta puede devolver null; las siguientes ya verifican.
+let _asientoServiceMod = null;
+function invariantesContablesDefault() {
+  if (!_asientoServiceMod) {
+    import('../../contabilidad/services/asientoService.js')
+      .then((m) => { _asientoServiceMod = m; })
+      .catch(() => { /* secundario */ });
+    return null;
+  }
+  return _asientoServiceMod.defaultAsientoService.verificarInvariantesContables();
+}
+
 /**
  * §15 Operación: ensayo de restore verificable y umbrales de monitoreo.
  * El ensayo nunca toca la base en producción: extrae el `.sqlite` a un
@@ -64,6 +78,14 @@ export function evaluarUmbralesOperativos(metricas = {}, umbrales = {}) {
   if (metricas.workerActivo === false) {
     alertas.push({ codigo: 'worker_detenido', mensaje: 'El worker de despacho no está corriendo: las colas no se procesan.', valor: false, umbral: true });
   }
+  // Invariantes contables (§29): solo las duras (balance, cadena hash,
+  // arrastre, aserciones configuradas). La brecha de valuación de stock
+  // queda visible en el estado operativo sin alertar (es deuda conocida
+  // hasta cerrar la valuación formal en cada empresa).
+  const invariantesFallidas = Array.isArray(metricas.invariantesFallidas) ? metricas.invariantesFallidas : [];
+  if (invariantesFallidas.length > 0) {
+    alertas.push({ codigo: 'invariantes_contables', mensaje: `Invariantes contables en falla: ${invariantesFallidas.join(', ')}. Revisá Tesorería → Invariantes contables.`, valor: invariantesFallidas.join(','), umbral: 'sin fallas' });
+  }
   return alertas;
 }
 
@@ -79,6 +101,7 @@ export class BackupRestoreService {
     this.tmpDirFn = deps.tmpDirFn || (() => os.tmpdir());
     this.workerStatusFn = deps.workerStatusFn || null;
     this.statsDbFn = deps.statsDbFn || obtenerStatsDb;
+    this.invariantesFn = deps.invariantesFn || invariantesContablesDefault;
     this._alertasEmitidas = new Set();
   }
 
@@ -319,7 +342,31 @@ export class BackupRestoreService {
           const atrasos = Object.values(workerStatus?.colas || {}).map((c) => c?.atrasoSeg).filter((n) => n !== null && n !== undefined);
           return atrasos.length ? Math.max(...atrasos) : null;
         })();
+    // Invariantes contables (§29): duras alertan; stock_vs_mayor se muestra
+    // como brecha conocida sin alertar. Best-effort: si el módulo no está
+    // disponible, el estado operativo no se cae.
+    const invariantes = (() => {
+      try {
+        const inv = (opciones.invariantesFn || this.invariantesFn)?.();
+        if (!inv) return null;
+        const duros = new Set(['asientos_balanceados', 'periodo_balanceado', 'cadena_hash', 'arrastre_cierre', 'arrastre_saldo_inicial']);
+        const fallidos = (inv.chequeos || [])
+          .filter((c) => duros.has(c.codigo) && !c.ok)
+          .map((c) => c.codigo);
+        for (const a of (inv.aserciones || [])) {
+          if (!a.ok) fallidos.push(`asercion:${a.cuenta_codigo}`);
+        }
+        const stock = (inv.chequeos || []).find((c) => c.codigo === 'stock_vs_mayor');
+        return {
+          ok: Boolean(inv.ok),
+          fallidos,
+          stock_vs_mayor_ok: stock ? Boolean(stock.ok) : null,
+          detalle_stock: stock?.detalle || null,
+        };
+      } catch { return null; }
+    })();
     const metricas = {
+      invariantes_contables: invariantes,
       ultimo_backup_en: ultimoOk?.creado_en || null,
       ultimo_backup_horas: ultimoBackupHoras === null ? null : Math.round(ultimoBackupHoras * 10) / 10,
       mail_errores_24h: mailErrores24h,
@@ -344,6 +391,7 @@ export class BackupRestoreService {
       walMb,
       colaAtrasoMaxSeg,
       consultasLentasUltimaHora: metricas.consultas_lentas_ultima_hora,
+      invariantesFallidas: invariantes?.fallidos || [],
     }, umbrales);
     // Aviso por evento solo cuando una alerta aparece (deduplicado por código):
     // el estado operativo se consulta seguido y no debe re-disparar lo mismo.

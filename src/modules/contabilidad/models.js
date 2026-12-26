@@ -8,6 +8,7 @@ export const CONTABILIDAD_MODELS = {
       tipo: { type: 'TEXT', notNull: true, enum: ['activo', 'pasivo', 'patrimonio', 'ingreso', 'egreso'] },
       naturaleza: { type: 'TEXT', notNull: true, default: 'deudora', enum: ['deudora', 'acreedora'] },
       imputable: { type: 'INTEGER', notNull: true, default: 1, boolean: true },
+      es_memo: { type: 'INTEGER', notNull: true, default: 0, boolean: true },
       padre_id: { type: 'INTEGER', references: 'plan_cuentas(id)', onDelete: 'SET NULL' },
       activo: { type: 'INTEGER', notNull: true, default: 1, boolean: true },
     },
@@ -22,6 +23,9 @@ export const CONTABILIDAD_MODELS = {
       fecha: { type: 'TEXT', notNull: true },
       estado: { type: 'TEXT', notNull: true, default: 'Confirmado', enum: ['Borrador', 'Confirmado', 'Revertido'] },
       asiento_reversion_id: { type: 'INTEGER', references: 'asientos(id)', onDelete: 'SET NULL' },
+      hash_secuencia: { type: 'INTEGER' },
+      hash_asiento: { type: 'TEXT', default: '' },
+      hash_anterior: { type: 'TEXT', default: '' },
       tipo_origen: { type: 'TEXT', notNull: true },
       origen_id: { type: 'INTEGER' },
       concepto: { type: 'TEXT', notNull: true, default: '' },
@@ -30,6 +34,35 @@ export const CONTABILIDAD_MODELS = {
       { name: 'idx_asientos_origen', columns: ['tipo_origen', 'origen_id'] },
       { name: 'idx_asientos_diario_fecha', columns: ['diario_id', 'fecha'] },
     ],
+  },
+
+  presupuestos_cc: {
+    table: 'presupuestos_cc',
+    audit: true,
+    defaultOrder: 'periodo ASC, centro_costo ASC',
+    fields: {
+      periodo: { type: 'TEXT', notNull: true, default: '' },
+      centro_costo: { type: 'TEXT', notNull: true, default: '' },
+      cuenta_codigo: { type: 'TEXT', default: '' },
+      monto_presupuestado: { type: 'REAL', notNull: true, default: 0 },
+      nota: { type: 'TEXT', default: '' },
+      activo: { type: 'INTEGER', notNull: true, default: 1, boolean: true },
+    },
+    constraints: ['UNIQUE(empresa_id, periodo, centro_costo, cuenta_codigo)'],
+  },
+
+  asientos_recurrentes: {
+    table: 'asientos_recurrentes',
+    audit: true,
+    defaultOrder: 'id ASC',
+    fields: {
+      nombre: { type: 'TEXT', notNull: true, default: '' },
+      dia_mes: { type: 'INTEGER', notNull: true, default: 1 },
+      concepto: { type: 'TEXT', default: '' },
+      lineas_json: { type: 'TEXT', notNull: true, default: '[]', trim: false },
+      activo: { type: 'INTEGER', notNull: true, default: 1, boolean: true },
+      ultimo_periodo: { type: 'TEXT', default: '' },
+    },
   },
 
   asiento_lineas: {

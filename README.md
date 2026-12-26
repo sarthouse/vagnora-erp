@@ -32,7 +32,7 @@ ERP/MES para PyMEs argentinas, pensado para correr **local-first** (servidor de 
 |---|---|
 | **Persistencia** | Modelos declarativos por módulo (`src/modules/<módulo>/models.js`) → `BaseRepository` empresa-scoped, auditoría y timestamps automáticos. |
 | **Eventos** | `src/modules/domainEvents.js`: los hechos del negocio (venta confirmada, nómina liquidada, baja de caja…) disparan efectos (stock, asientos, comisiones, tareas) y avisos. |
-| **Trabajo en segundo plano** | Worker compartido `dispatchWorkerService` (§4.1): colas `mail`, `crm_outbox`, `telegram_polling`, `meli_preguntas`, `notificaciones_salientes`, `webhooks_reintentos`, `woo_polling`, `meli_polling`, `suscripciones_billing` y `backups`, una corrida por base con guard anti-solape. Estado en `GET /api/sistema/worker-status` y en Configuración → Slack → «Cola y salud». |
+| **Trabajo en segundo plano** | Worker compartido `dispatchWorkerService` (§4.1): colas `mail`, `crm_outbox`, `telegram_polling`, `meli_preguntas`, `notificaciones_salientes`, `webhooks_reintentos`, `woo_polling`, `meli_polling`, `suscripciones_billing`, `asientos_recurrentes` y `backups`, una corrida por base con guard anti-solape. Estado en `GET /api/sistema/worker-status` y en Configuración → Slack → «Cola y salud». |
 | **Frontend** | Motores compartidos sobre metadata: `mountPageView`/`mountDetailView`/`mountViewSchema` (carcasa única), `renderDataTable`, `renderSpreadsheetTable`, `chartEngine`. Vistas declarativas como estándar (§16 de DEVELOPMENT_RULES). |
 | **Tema visual** | Tokens semánticos en `public/styles/tokens.css` (modo claro y `[data-theme="dark"]`); prohibido hex/rgba fuera de ese archivo (lo fuerza `npm run ui:audit`). |
 
