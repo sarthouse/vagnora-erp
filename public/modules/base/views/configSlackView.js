@@ -40,6 +40,7 @@ const COLA_LABELS = {
   meli_preguntas: 'Preguntas de Mercado Libre',
   notificaciones_salientes: 'Avisos de Slack',
   asientos_recurrentes: 'Asientos recurrentes',
+  sms_salientes: 'SMS salientes',
   webhooks_reintentos: 'Reintentos de avisos automáticos',
   woo_polling: 'Pedidos de WooCommerce',
   meli_polling: 'Pedidos de Mercado Libre',

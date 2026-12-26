@@ -144,6 +144,11 @@ export class DispatchWorkerService {
         const r = mod.defaultAsientoService.generarAsientosRecurrentes();
         return { procesados: (r.generados || []).length, fallidos: (r.errores || []).length };
       }));
+      this.registrarCola('sms_salientes', () => this._procesarPollingPorEmpresas('sms_salientes', async () => {
+        const mod = await import('./proveedoresTransaccionalesService.js');
+        const r = await mod.defaultProveedoresTransaccionalesService.procesarSmsPendientes({ limite: 20 });
+        return { procesados: r.procesados || 0, fallidos: r.fallidos || 0 };
+      }));
       this.registrarCola('mensajes_recordatorios', () => this._procesarPollingPorEmpresas('mensajes_recordatorios', async () => {
         const mod = await import('../../mensajes/services/conversacionesService.js');
         const r = mod.defaultConversacionesService.procesarRecordatoriosVencidos();

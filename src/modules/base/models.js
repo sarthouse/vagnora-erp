@@ -65,6 +65,7 @@ const EMPRESA_BASE_FIELDS = {
   proveedor_twilio_sid_enc: { type: 'TEXT', default: '' },
   proveedor_twilio_token_enc: { type: 'TEXT', default: '' },
   proveedor_sms_from: { type: 'TEXT', default: '' },
+  sms_eventos_json: { type: 'TEXT', notNull: true, default: '{}', trim: false },
   pos_medio_pago_defecto: { type: 'TEXT', default: 'Efectivo' },
   pos_tope_consumidor_final: { type: 'REAL', notNull: true, default: 0 },
   pos_descuento_max_pct: { type: 'REAL', notNull: true, default: -1 },
@@ -162,6 +163,26 @@ export const BASE_MODELS = {
       ...EMPRESA_BASE_FIELDS,
       activa: { type: 'INTEGER', notNull: true, default: 1, boolean: true },
     },
+  },
+
+  sms_envios: {
+    table: 'sms_envios',
+    audit: true,
+    defaultOrder: 'id ASC',
+    fields: {
+      telefono: { type: 'TEXT', notNull: true, default: '' },
+      cuerpo: { type: 'TEXT', default: '' },
+      evento: { type: 'TEXT', default: '' },
+      referencia: { type: 'TEXT', default: '' },
+      proveedor: { type: 'TEXT', default: '' },
+      id_externo: { type: 'TEXT', default: '' },
+      estado: { type: 'TEXT', notNull: true, default: 'pendiente', enum: ['pendiente', 'enviado', 'fallido', 'omitido'] },
+      detalle: { type: 'TEXT', default: '' },
+      intentos: { type: 'INTEGER', notNull: true, default: 0 },
+    },
+    indexes: [
+      { name: 'idx_sms_envios_estado', columns: ['empresa_id', 'estado', 'id'] },
+    ],
   },
 
   usuario_empresas: {

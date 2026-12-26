@@ -13,6 +13,32 @@ import { getEmpresaConfig } from './configService.js';
 const EMAIL_PROVIDERS = ['smtp_propio', 'brevo', 'sendgrid'];
 const SMS_PROVIDERS = ['ninguno', 'twilio'];
 
+/**
+ * Normaliza un teléfono a E.164 (+código de país). Los números locales
+ * argentinos de 10 dígitos se asumen móviles (+54 9 …), que es como se
+ * marcan en Argentina. Devuelve '' si no es un número usable.
+ */
+export function normalizarTelefonoE164(telefono, { pais = '54' } = {}) {
+  const raw = String(telefono || '').trim();
+  if (!raw) return '';
+  const digitos = raw.replace(/\D/g, '');
+  if (!digitos) return '';
+  if (raw.startsWith('+')) return digitos.length >= 8 && digitos.length <= 15 ? `+${digitos}` : '';
+  if (digitos.startsWith('00')) {
+    const resto = digitos.slice(2);
+    return resto.length >= 8 && resto.length <= 15 ? `+${resto}` : '';
+  }
+  const paisCod = String(pais || '54').replace(/\D/g, '');
+  if (paisCod === '54') {
+    if (digitos.length === 10) return `+549${digitos}`;
+    if (digitos.length === 12 && digitos.startsWith('54')) return `+${digitos}`;
+    if (digitos.length === 13 && digitos.startsWith('549')) return `+${digitos}`;
+    return '';
+  }
+  if (digitos.startsWith(paisCod) && digitos.length >= 8) return `+${digitos}`;
+  return digitos.length >= 10 ? `+${paisCod}${digitos}` : '';
+}
+
 function enmascarar(valorEnc) {
   return valorEnc ? '••••••••' : '';
 }
@@ -101,6 +127,7 @@ export class TwilioSmsAdapter {
 
 export class ProveedoresTransaccionalesService {
   constructor(deps = {}) {
+    this.smsRepo = deps.smsRepo || new BaseRepository({ model: MODELS.sms_envios });
     this.empresaConfigRepo = deps.empresaConfigRepo || new BaseRepository({ model: MODELS.empresa_config });
     this.getConfigFn = deps.getConfigFn || getEmpresaConfig;
     this.fetchFn = deps.fetchFn || null;
@@ -121,7 +148,22 @@ export class ProveedoresTransaccionalesService {
       twilio_sid: descifrar(fila?.proveedor_twilio_sid_enc),
       twilio_token: descifrar(fila?.proveedor_twilio_token_enc),
       sms_from: String(fila?.proveedor_sms_from || ''),
+      sms_eventos: this._smsEventosDe(fila),
     };
+  }
+
+  _smsEventosDe(fila) {
+    try {
+      const parsed = typeof fila?.sms_eventos_json === 'string'
+        ? JSON.parse(fila.sms_eventos_json || '{}')
+        : (fila?.sms_eventos_json || {});
+      return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : {};
+    } catch { return {}; }
+  }
+
+  eventoSmsHabilitado(evento, cfg = null) {
+    const eventos = cfg?.sms_eventos || this._smsEventosDe(this._filaConfig());
+    return Boolean(eventos && eventos[String(evento || '')]);
   }
 
   /** Config enmascarada para la UI (nunca secretos en claro). */
@@ -138,6 +180,7 @@ export class ProveedoresTransaccionalesService {
       twilio_token: enmascarar(fila?.proveedor_twilio_token_enc),
       has_twilio_token: Boolean(fila?.proveedor_twilio_token_enc),
       sms_from: String(fila?.proveedor_sms_from || ''),
+      sms_eventos: this._smsEventosDe(fila),
     };
   }
 
@@ -153,6 +196,12 @@ export class ProveedoresTransaccionalesService {
     patch.proveedor_sms_activo = smsProv;
     if (b.email_sender !== undefined) patch.proveedor_email_sender = String(b.email_sender || '').trim();
     if (b.sms_from !== undefined) patch.proveedor_sms_from = String(b.sms_from || '').trim();
+    if (b.sms_eventos !== undefined) {
+      try {
+        const parsed = typeof b.sms_eventos === 'string' ? JSON.parse(b.sms_eventos || '{}') : b.sms_eventos;
+        patch.sms_eventos_json = JSON.stringify(parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : {});
+      } catch { patch.sms_eventos_json = '{}'; }
+    }
     const cifrarSiNuevo = (valor, columna) => {
       const v = String(valor || '').trim();
       if (!v || v.includes('•')) return;
@@ -184,6 +233,83 @@ export class ProveedoresTransaccionalesService {
         return { estado: 'no_configurado', detalle: 'Ningún proveedor de SMS configurado: elegí Twilio en Configuración → Integraciones → Proveedores.' };
       },
     };
+  }
+
+  /**
+   * Encola un SMS transaccional (bindings opt-in por evento en
+   * `sms_eventos_json`). Idempotente por evento+referencia+teléfono cuando
+   * hay referencia; el envío real lo hace el worker (`sms_salientes`).
+   */
+  encolarSms({ telefono = '', cuerpo = '', evento = '', referencia = '', usuario = null } = {}) {
+    const texto = String(cuerpo || '').trim().slice(0, 320);
+    if (!texto) return { omitido: true, detalle: 'SMS sin cuerpo' };
+    if (evento && !this.eventoSmsHabilitado(evento)) return { omitido: true, detalle: 'Evento SMS no habilitado' };
+    const destino = normalizarTelefonoE164(telefono);
+    const ref = String(referencia || '').trim();
+    if (!destino) {
+      const id = this.smsRepo.create({
+        telefono: String(telefono || ''), cuerpo: texto, evento, referencia: ref,
+        estado: 'omitido', detalle: 'Teléfono inválido para SMS (se requiere formato E.164)', intentos: 0,
+      }, usuario);
+      return { id, omitido: true };
+    }
+    if (ref) {
+      const previo = this.smsRepo.query()
+        .where('evento', String(evento)).where('referencia', ref).where('telefono', destino)
+        .whereIn('estado', ['pendiente', 'enviado']).get();
+      if (previo) return { id: previo.id, existente: true };
+    }
+    const id = this.smsRepo.create({
+      telefono: destino, cuerpo: texto, evento, referencia: ref, estado: 'pendiente', intentos: 0,
+    }, usuario);
+    return { id };
+  }
+
+  async _despacharSms(row) {
+    const intentos = Number(row.intentos || 0) + 1;
+    const adaptador = this.crearAdaptadorSms();
+    const res = await adaptador.enviar({ para: row.telefono, cuerpo: row.cuerpo }).catch((e) => ({
+      estado: 'error', detalle: String(e?.message || e),
+    }));
+    const codigoHttp = Number(String(res?.detalle || '').match(/\b(401|403)\b/)?.[1] || 0);
+    let patch;
+    if (res?.estado === 'enviado') {
+      patch = { estado: 'enviado', proveedor: res.proveedor || '', id_externo: res.id || '', detalle: '', intentos };
+    } else if (res?.estado === 'no_configurado') {
+      patch = { estado: 'omitido', detalle: res.detalle || '', intentos };
+    } else if (codigoHttp === 401 || codigoHttp === 403 || intentos >= 3) {
+      patch = { estado: 'fallido', detalle: res?.detalle || 'Error de envío', intentos };
+    } else {
+      patch = { estado: 'pendiente', detalle: res?.detalle || 'Error transitorio', intentos };
+    }
+    this.smsRepo.update(row.id, patch);
+    return { ...res, estadoFila: patch.estado, intentos };
+  }
+
+  /** Envío inmediato (registra igual que la cola). */
+  async enviarSms({ telefono = '', cuerpo = '', evento = '', referencia = '', usuario = null } = {}) {
+    const encolado = this.encolarSms({ telefono, cuerpo, evento, referencia, usuario });
+    if (encolado.omitido || encolado.existente) return encolado;
+    const fila = this.smsRepo.findById(encolado.id);
+    if (!fila) return encolado;
+    const res = await this._despacharSms(fila);
+    return { id: fila.id, ...res };
+  }
+
+  /** Procesa pendientes (cola `sms_salientes` del worker). */
+  async procesarSmsPendientes({ limite = 20 } = {}) {
+    const filas = this.smsRepo.query().where('estado', 'pendiente').orderBy('id', 'ASC')
+      .limit(Math.min(100, Math.max(1, Number(limite) || 20))).all();
+    let enviados = 0;
+    let fallidos = 0;
+    let omitidos = 0;
+    for (const fila of filas) {
+      const res = await this._despacharSms(fila);
+      if (res.estadoFila === 'enviado') enviados += 1;
+      else if (res.estadoFila === 'fallido') fallidos += 1;
+      else if (res.estadoFila === 'omitido') omitidos += 1;
+    }
+    return { procesados: filas.length, enviados, fallidos, omitidos };
   }
 
   /** Estado de verificación sin hacer llamadas reales si no hay credenciales. */

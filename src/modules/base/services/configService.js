@@ -180,6 +180,11 @@ function buildEmpresaPayload(b, cur = {}) {
     alerta_backup_horas: b.alerta_backup_horas !== undefined ? Math.max(1, Math.trunc(Number(b.alerta_backup_horas) || 36)) : (cur.alerta_backup_horas ?? 36),
     alerta_cola_atraso_seg: b.alerta_cola_atraso_seg !== undefined ? Math.max(1, Math.trunc(Number(b.alerta_cola_atraso_seg) || 600)) : (cur.alerta_cola_atraso_seg ?? 600),
     alerta_consultas_lentas_hora: b.alerta_consultas_lentas_hora !== undefined ? Math.max(0, Math.trunc(Number(b.alerta_consultas_lentas_hora) || 0)) : (cur.alerta_consultas_lentas_hora ?? 10),
+    sms_eventos_json: (() => {
+      const raw = b.sms_eventos_json !== undefined ? b.sms_eventos_json : (cur.sms_eventos_json || '{}');
+      try { const parsed = typeof raw === 'string' ? JSON.parse(raw || '{}') : raw; return JSON.stringify(parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : {}); }
+      catch { return '{}'; }
+    })(),
     invariantes_saldo_json: (() => {
       const raw = b.invariantes_saldo_json !== undefined ? b.invariantes_saldo_json : (cur.invariantes_saldo_json || '[]');
       try { const parsed = typeof raw === 'string' ? JSON.parse(raw || '[]') : raw; return JSON.stringify(Array.isArray(parsed) ? parsed : []); }
