@@ -288,7 +288,7 @@ export class BasePrintDocument {
  * Familia: Comprobantes Fiscales y Comerciales (Ventas, NC/ND).
  */
 export class ComprobanteFiscalPdf extends BasePrintDocument {
-  resolveCopiesAndFormat(data = {}, emp = {}, allowed = ['A4', 'A5', 'ticket80', 'ticket58']) {
+  resolveCopiesAndFormat(data = {}, emp = {}, allowed = ['A4', 'A5', 'oficio', 'ticket80', 'ticket58']) {
     const fmt = resolvePrintFormat(data.formato, emp.print_formato_comprobante, allowed);
     const copies = resolveCopyLabels(data.copias, emp.print_copias_defecto);
     return { fmt, copies, isTicket: fmt === 'ticket80' || fmt === 'ticket58' };
@@ -299,7 +299,7 @@ export class ComprobanteFiscalPdf extends BasePrintDocument {
  * Familia: Documentos Logísticos y Técnicos (Remitos, Órdenes de Producción, Presupuestos, Recetas).
  */
 export class DocumentoLogisticoPdf extends BasePrintDocument {
-  resolveCopiesAndFormat(data = {}, emp = {}, allowed = ['A4', 'A5']) {
+  resolveCopiesAndFormat(data = {}, emp = {}, allowed = ['A4', 'A5', 'oficio']) {
     const fmt = resolvePrintFormat(data.formato, emp.print_formato_comprobante, allowed);
     const copies = resolveCopyLabels(data.copias, emp.print_copias_defecto);
     return { fmt, copies };

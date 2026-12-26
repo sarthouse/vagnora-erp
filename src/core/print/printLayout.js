@@ -13,7 +13,7 @@ export function resolveCopyLabels(reqCopias, empCopias) {
   return COPY_LABELS[mode] || ['ORIGINAL'];
 }
 
-export function resolvePrintFormat(reqFmt, empFmt, allowed = ['A4', 'A5', 'ticket80', 'ticket58']) {
+export function resolvePrintFormat(reqFmt, empFmt, allowed = ['A4', 'A5', 'oficio', 'ticket80', 'ticket58']) {
   const candidate = reqFmt || empFmt;
   return allowed.includes(candidate) ? candidate : 'A4';
 }

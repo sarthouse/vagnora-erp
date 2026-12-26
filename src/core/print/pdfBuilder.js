@@ -5,6 +5,8 @@ const MM_TO_PT = 72 / 25.4;
 
 export const PAGE_SIZES_MM = {
   A4: { w: 210, h: 297, margin: 10 },
+  // Oficio (§37): papel legal argentino (216×343) para presentaciones legales/administrativas.
+  oficio: { w: 216, h: 343, margin: 10 },
   A5: { w: 148, h: 210, margin: 7 },
   ticket80: { w: 80, h: 210, margin: 3 },
   ticket58: { w: 58, h: 210, margin: 2.5 },

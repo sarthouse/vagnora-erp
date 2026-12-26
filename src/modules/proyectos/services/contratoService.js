@@ -420,16 +420,24 @@ export class ContratoService {
     return this.contratoRepo.delete(ex.id);
   }
 
-  /** Detecta contratos Vigentes próximos a vencer según `dias_preaviso`, los marca `Por Vencer` y crea tarea automática. */
-  detectarAlertasVencimiento(user = null) {
-    const hoy = new Date().toISOString().slice(0, 10);
-    const vigentes = this.contratoRepo.query().where('estado', ESTADOS_CONTRATO_COMERCIAL.VIGENTE).all();
+  /**
+   * Job diario de vencimientos (§37): Vigente→Por Vencer dentro de
+   * `dias_preaviso`, y Por Vencer (o Vigente saltado)→Vencido al pasar
+   * `fecha_fin`, con tarea automática la primera vez. Devuelve las
+   * transiciones de esta corrida.
+   */
+  detectarAlertasVencimiento(user = null, { hoy = null } = {}) {
+    const hoyStr = String(hoy || new Date().toISOString().slice(0, 10)).slice(0, 10);
+    const vigentes = this.contratoRepo.query()
+      .whereIn('estado', [ESTADOS_CONTRATO_COMERCIAL.VIGENTE, ESTADOS_CONTRATO_COMERCIAL.POR_VENCER])
+      .limit(100000).all();
     const alertas = [];
     for (const c of vigentes) {
       if (!c.fecha_fin) continue;
-      const limite = addDaysIso(hoy, Number(c.dias_preaviso || 30));
+      const limite = addDaysIso(hoyStr, Number(c.dias_preaviso || 30));
       if (c.fecha_fin <= limite) {
-        const nextEstado = c.fecha_fin < hoy ? ESTADOS_CONTRATO_COMERCIAL.VENCIDO : ESTADOS_CONTRATO_COMERCIAL.POR_VENCER;
+        const nextEstado = c.fecha_fin < hoyStr ? ESTADOS_CONTRATO_COMERCIAL.VENCIDO : ESTADOS_CONTRATO_COMERCIAL.POR_VENCER;
+        if (nextEstado === c.estado) continue;
         this.contratoRepo.update(c.id, { estado: nextEstado }, user);
         const yaTieneTarea = this.tareaService.listTareas({
           referencia_tipo: REFERENCIAS_TIPO.CONTRATO,
