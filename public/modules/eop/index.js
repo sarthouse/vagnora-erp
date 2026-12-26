@@ -1,5 +1,6 @@
 import { createModuleGuard } from '../../lib/moduleRegistry.js';
 import { renderEopView } from './views/eopView.js';
+import { registerEopTours } from './tour.js';
 
 export function registerEopFrontend(registry, addRoute) {
   registry.register({
@@ -11,6 +12,8 @@ export function registerEopFrontend(registry, addRoute) {
       { path: '/eop' },
     ],
   });
+
+  registerEopTours();
 
   const guard = createModuleGuard(registry, 'eop', 'Órdenes Firmadas (e-OP)');
 
