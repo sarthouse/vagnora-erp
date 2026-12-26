@@ -1102,6 +1102,7 @@ export async function renderCompraFormView({ id } = {}) {
             await withButtonLock(root.querySelector('.ve-detail-actions .btn-primary'), 'Guardando...', async () => {
               try {
                 const payload = {
+                  ...(isEdit && c?.version !== undefined ? { version: c.version } : {}),
                   proveedor_id: Number(fd.get('proveedor_id')),
                   ubicacion_id: fd.get('ubicacion_id') ? Number(fd.get('ubicacion_id')) : null,
                   clase_documento: claseDocumento,

@@ -277,10 +277,13 @@ export function renderTopbarEmpresaSelector(user, onSwitched = null) {
   }
   const empresas = Array.isArray(user.empresas) && user.empresas.length
     ? user.empresas
-    : [{ id: user.empresa_id || 1, nombre_fantasia: user.empresa_nombre || 'Empresa Principal', cuit: user.empresa_cuit || '' }];
+    : [{ id: user.empresa_id || 1, razon_social: user.empresa_razon_social || user.empresa_nombre || 'Empresa Principal', nombre_fantasia: user.empresa_nombre_fantasia || user.empresa_nombre || '', cuit: user.empresa_cuit || '' }];
   const activa = empresas.find(e => Number(e.id) === Number(user.empresa_id)) || empresas[0];
-  const nombreDe = (e) => e.nombre_fantasia || e.razon_social || `Empresa #${e.id}`;
-  const activaLabel = `${nombreDe(activa)}${activa.cuit ? ` (${activa.cuit})` : ''}`;
+  // Etiqueta: primero la razón social, después el nombre de fantasía (si difiere) y el CUIT.
+  const razonDe = (e) => e.razon_social || e.nombre_fantasia || `Empresa #${e.id}`;
+  const fantasiaDe = (e) => (e.nombre_fantasia && e.nombre_fantasia !== razonDe(e)) ? e.nombre_fantasia : '';
+  const detalleDe = (e) => [fantasiaDe(e), e.cuit ? `CUIT ${e.cuit}` : ''].filter(Boolean).join(' · ');
+  const activaLabel = [razonDe(activa), fantasiaDe(activa), activa.cuit].filter(Boolean).join(' · ');
   wrap.innerHTML = `
     <div class="topbar-empresa-wrap-inner">
       <button type="button" id="topbar-empresa-btn" class="topbar-empresa-select" title="Empresa / CUIT activo" aria-label="Empresa activa" aria-haspopup="menu" aria-expanded="false">
@@ -289,7 +292,7 @@ export function renderTopbarEmpresaSelector(user, onSwitched = null) {
       <div id="topbar-empresa-menu" class="navbar-dropdown topbar-empresa-menu" role="menu" hidden>
         ${empresas.map(e => {
           const esActiva = Number(e.id) === Number(user.empresa_id);
-          return `<button type="button" class="navbar-dropdown-item topbar-empresa-item${esActiva ? ' active' : ''}" role="menuitemradio" aria-checked="${esActiva}" data-empresa-id="${e.id}"><span><span class="topbar-empresa-item-nombre">${esc(nombreDe(e))}</span>${e.cuit ? `<span class="muted text-sm topbar-empresa-item-cuit">CUIT ${esc(e.cuit)}</span>` : ''}</span><span class="check" aria-hidden="true">✓</span></button>`;
+          return `<button type="button" class="navbar-dropdown-item topbar-empresa-item${esActiva ? ' active' : ''}" role="menuitemradio" aria-checked="${esActiva}" data-empresa-id="${e.id}"><span><span class="topbar-empresa-item-nombre">${esc(razonDe(e))}</span>${detalleDe(e) ? `<span class="muted text-sm topbar-empresa-item-cuit">${esc(detalleDe(e))}</span>` : ''}</span><span class="check" aria-hidden="true">✓</span></button>`;
         }).join('')}
       </div>
     </div>
