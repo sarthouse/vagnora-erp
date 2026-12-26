@@ -455,3 +455,35 @@ test('Alerta operativa (§29): las invariantes duras fallidas disparan sistema.a
   assert.ok(!String(alerta.mensaje).includes('cadena_hash'));
   assert.ok(!String(alerta.mensaje).includes('§'));
 });
+
+test('Monotributo como consumidor final: el IVA no computable va al gasto/ingreso y no rompe', async () => {
+  const { db } = await import('../src/db.js');
+  const { applyPlanCuentasTemplate } = await import('../src/modules/contabilidad/services/planCuentasTemplates.js');
+  await withIsolatedDb(async () => {
+    applyPlanCuentasTemplate(db, 'monotributo');
+    const provId = contactoSvc.createContacto({ nombre: 'Proveedor RI', es_proveedor: true, condicion_iva: 'Responsable Inscripto', cuit: '30-71234567-1' });
+    // Ticket B de consumidor final: precio neto 1000 + IVA 21% = total 1210.
+    const cmpId = compraSvc.createCompra({
+      contacto_id: provId,
+      fecha: '2026-11-14',
+      caracter: 'fiscal',
+      tipo_comprobante: 'FA-B',
+      numero: '0001-00000999',
+      lineas: [{ descripcion: 'Insumo', cantidad: 1, precio_unitario: 1000, alicuota_iva: 21 }],
+    });
+    const det = compraSvc.getCompraById(cmpId);
+    assert.ok(det.compra.asiento_id > 0, 'la compra se pudo cargar con plantilla monotributo');
+    const asCompra = defaultAsientoService.getAsientoById(det.compra.asiento_id);
+    assert.equal(asCompra.lineas.find((l) => l.plan_cuenta_codigo === '5.1.01')?.debe, 1210, 'el gasto absorbe neto + IVA');
+    assert.ok(!asCompra.lineas.some((l) => l.plan_cuenta_codigo === '1.1.04'), 'sin línea de IVA crédito');
+
+    const vtaAsientoId = defaultAsientoService.generarAsientoVenta({
+      id: 999001, fecha: '2026-11-14', clase_documento: 'factura', caracter: 'fiscal',
+      tipo_comprobante: 'FA-C', numero: '0001-00000998', contacto_id: provId,
+      neto: 1000, iva_monto: 210, total: 1210, moneda: 'ARS', tipo_cambio: 1,
+    }, [], [{ descripcion: 'Servicio', cantidad: 1, precio_unitario: 1210, alicuota_iva: 21, subtotal: 1000, iva_monto: 210 }]);
+    const asVenta = defaultAsientoService.getAsientoById(vtaAsientoId);
+    assert.equal(asVenta.lineas.find((l) => l.plan_cuenta_codigo === '4.1.01')?.haber, 1210, 'el ingreso absorbe neto + IVA');
+    assert.ok(!asVenta.lineas.some((l) => l.plan_cuenta_codigo === '2.1.02'), 'sin línea de IVA débito');
+  });
+});

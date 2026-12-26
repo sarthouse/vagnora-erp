@@ -1119,6 +1119,12 @@ export class AsientoService {
     };
   }
 
+  _planEstaInactivo(planCuentaId) {
+    if (!planCuentaId) return false;
+    const plan = this.planCuentas.findById(Number(planCuentaId));
+    return Boolean(plan) && Number(plan.activo) === 0;
+  }
+
   generarAsientoCompra(compra, impuestos = [], lineasCompra = []) {
     const isNC = compra.clase_documento === CLASES_DOCUMENTO.NOTA_CREDITO;
     const diario = compra.diario_id
@@ -1199,10 +1205,25 @@ export class AsientoService {
       })
       .filter(Boolean);
 
+    // IVA/percepciones no computables (ej. monotributista cuya plantilla no
+    // tiene esas cuentas): si la cuenta destino está inactiva, el monto va
+    // entero al gasto en vez de romper el alta de la compra.
+    const absorberEnGasto = (lineasImpuesto) => lineasImpuesto.filter((l) => {
+      if (!this._planEstaInactivo(l.plan_cuenta_id)) return true;
+      const anchor = gastoLines[0];
+      if (anchor) {
+        anchor.debe = round2(anchor.debe + l.debe);
+        anchor.haber = round2(anchor.haber + l.haber);
+      }
+      return false;
+    });
+    const ivaLinesCompraOk = absorberEnGasto(ivaLinesCompra);
+    const percLinesCompraOk = absorberEnGasto(percLines);
+
     const lineas = [
       ...gastoLines,
-      ...ivaLinesCompra,
-      ...percLines,
+      ...ivaLinesCompraOk,
+      ...percLinesCompraOk,
       ...retLines,
       addSide(ctaProv, '2.1.01 Proveedores', total, 'haber', compra.contacto_id),
     ].filter(Boolean);
@@ -1296,11 +1317,33 @@ export class AsientoService {
       })
       .filter(Boolean);
 
+    // Simétrico a compras: IVA débito no computable (cuenta inactiva, ej.
+    // plantilla monotributo) va entero al ingreso; la retención sufrida no
+    // computable reduce la CxC en vez de romper la emisión.
+    const lineaCxC = addSide(ctaCli, '1.1.03 Deudores por Ventas (Clientes)', total, 'debe', venta.contacto_id);
+    const ivaLinesVentaOk = ivaLinesVenta.filter((l) => {
+      if (!this._planEstaInactivo(l.plan_cuenta_id)) return true;
+      const anchor = ventaNetoLines[0];
+      if (anchor) {
+        anchor.debe = round2(anchor.debe + l.debe);
+        anchor.haber = round2(anchor.haber + l.haber);
+      }
+      return false;
+    });
+    const retLinesVentaOk = retLines.filter((l) => {
+      if (!this._planEstaInactivo(l.plan_cuenta_id)) return true;
+      if (lineaCxC) {
+        lineaCxC.debe = round2(Math.max(0, lineaCxC.debe - l.debe));
+        lineaCxC.haber = round2(Math.max(0, lineaCxC.haber - l.haber));
+      }
+      return false;
+    });
+
     const lineas = [
-      addSide(ctaCli, '1.1.03 Deudores por Ventas (Clientes)', total, 'debe', venta.contacto_id),
-      ...retLines,
+      lineaCxC,
+      ...retLinesVentaOk,
       ...ventaNetoLines,
-      ...ivaLinesVenta,
+      ...ivaLinesVentaOk,
       ...percLines,
     ].filter(Boolean);
 
