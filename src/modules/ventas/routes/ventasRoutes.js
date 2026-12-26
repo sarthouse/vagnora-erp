@@ -1,4 +1,5 @@
 import * as ventaSvc from '../services/ventaService.js';
+import * as pedidoVentaSvc from '../services/pedidoVentaService.js';
 import { defaultSuscripcionService } from '../services/suscripcionService.js';
 import * as condSvc from '../../comercial/services/condicionesComercialesService.js';
 import * as afipSvc from '../../afip/services/afipService.js';
@@ -77,6 +78,23 @@ const router = createRouter()
     return { ok: true };
   })
   .del('/api/ventas/envios/:id', ({ params }) => { envioRepo.delete(Number(params.id)); return { ok: true }; })
+
+  // --- PEDIDOS DE VENTA INTERNOS (§41): pedido → reserva/remito → venta ---
+  .get('/api/pedidos-venta', ({ query }) => pedidoVentaSvc.listPedidosVenta({
+    estado: query.get('estado') || '',
+    contacto_id: Number(query.get('contacto_id')) || null,
+    q: query.get('q') || '',
+  }))
+  .post('/api/pedidos-venta', ({ body, user }) => pedidoVentaSvc.crearPedidoVenta(body || {}, user), { status: 200 })
+  .get('/api/pedidos-venta/:id', ({ params }) => orNotFound(pedidoVentaSvc.getPedidoVenta(Number(params.id)), 'Pedido de venta no encontrado'))
+  .put('/api/pedidos-venta/:id', ({ params, body, user }) => pedidoVentaSvc.updatePedidoVenta(Number(params.id), body || {}, user))
+  .post('/api/pedidos-venta/:id/remito', ({ params, body, user }) => pedidoVentaSvc.generarRemitoPedidoVenta(Number(params.id), body || {}, user), { status: 200 })
+  .post('/api/pedidos-venta/:id/facturar', ({ params, body, user }) => pedidoVentaSvc.generarVentaPedidoVenta(Number(params.id), body || {}, user), { status: 200 })
+  .post('/api/pedidos-venta/:id/duplicar', ({ params, user }) => pedidoVentaSvc.duplicarPedidoVenta(Number(params.id), user), { status: 200 })
+  .post('/api/pedidos-venta/:id/cerrar', ({ params, user }) => pedidoVentaSvc.cerrarPedidoVenta(Number(params.id), user), { status: 200 })
+  .post('/api/pedidos-venta/:id/reabrir', ({ params, user }) => pedidoVentaSvc.reabrirPedidoVenta(Number(params.id), user), { status: 200 })
+  .post('/api/pedidos-venta/:id/anular', ({ params, user }) => pedidoVentaSvc.anularPedidoVenta(Number(params.id), user), { status: 200 })
+  .get('/api/pedidos-venta/:id/mail', ({ params }) => pedidoVentaSvc.armarMailPedidoVenta(Number(params.id)))
 
   .post('/api/ventas/cupones/validar', ({ body }) => validarCupon(body), { status: 200 })
   .get('/api/ventas/cupones', () => cuponRepo.findAll())

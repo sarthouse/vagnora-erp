@@ -62,7 +62,8 @@ const SCOPED_BY_EMPRESA_MODELS = [
   'crm_canales_config', 'crm_outbox',
   'comision_planes', 'comision_reglas', 'comision_movimientos',
   'suscripciones', 'suscripciones_items', 'suscripciones_ciclos',
-  'woo_config', 'woo_pedidos', 'woo_productos', 'woo_clientes', 'woo_cupones', 'woo_preventa_asignaciones',
+  'woo_config', 'woo_pedidos', 'woo_productos', 'woo_clientes', 'woo_cupones', 'woo_preventa_asignaciones', 'woo_pedido_empresas',
+  'pedidos_venta', 'pedido_venta_items',
   'woo_descuentos', 'woo_metodos_envio', 'woo_metodos_pago', 'woo_sync_logs',
   'meli_config', 'meli_publicaciones', 'meli_ordenes', 'meli_sync_logs',
   'mp_config', 'mp_movimientos', 'mp_pagos', 'mp_sync_logs', 'mp_resumenes_mensuales',
@@ -82,6 +83,7 @@ for (const key of SCOPED_BY_EMPRESA_MODELS) {
 const SHARED_BY_EMPRESA_MODELS = [
   'contactos', 'categorias_contactos', 'producto_plantillas', 'productos', 'categorias', 'plan_cuentas',
   'listas_precios', 'terminos_pago', 'metodos_pago', 'impuestos_config', 'ubicaciones',
+  'woo_tiendas_globales', 'woo_pedidos_globales',
 ];
 
 for (const key of SHARED_BY_EMPRESA_MODELS) {

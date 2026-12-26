@@ -373,6 +373,15 @@ export const REFERENCIAS_TIPO = Object.freeze({
   RECETA: 'receta',
   IMPORTACION: 'importacion',
   CAJA_SESION: 'caja_sesion',
+  PEDIDO_WOO: 'pedido_woo',
+  PEDIDO_MELI: 'pedido_meli',
+  PEDIDO_VENTA: 'pedido_venta',
+});
+
+export const ESTADOS_PEDIDO_VENTA = Object.freeze({
+  ABIERTO: 'Abierto',
+  CERRADO: 'Cerrado',
+  ANULADO: 'Anulado',
 });
 
 export const LENGUAJES_IMPRESION = Object.freeze({
