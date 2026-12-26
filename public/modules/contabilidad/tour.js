@@ -38,6 +38,15 @@ export function registerContabilidadTours() {
         tip: 'El sistema evita que amortices dos veces el mismo período.',
       },
       {
+        id: 'cntb-planificacion',
+        route: '/contabilidad/planificacion',
+        target: '[data-tour="page-header"]',
+        title: 'Recurrentes y Presupuestos',
+        whatIsIt: 'Asientos que se generan solos cada mes (alquiler, servicios, sueldos) y el presupuesto por centro de costo comparado contra lo real.',
+        body: 'Creá una plantilla con su día del mes y sus líneas; cada mes vencido aparece un borrador en el Libro Diario para revisar y confirmar. En Presupuestos cargás el monto esperado por centro de costo y ves la desviación contra lo real.',
+        tip: 'El borrador nunca se confirma solo: vos lo revisás antes de que impacte en el balance.',
+      },
+      {
         id: 'cntb-cierres',
         route: '/contabilidad/cierres',
         target: '[data-tour="page-header"]',

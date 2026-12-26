@@ -161,6 +161,7 @@ export const NAV_GROUPS = [
       { href: '/contabilidad/posicion-iva', label: 'Posición IVA', menu: 'Fiscal', perm: 'contabilidad.ver', moduleId: 'afip' },
       { href: '/contabilidad/activos-fijos', label: 'Activos Fijos', menu: 'Configuración', perm: 'contabilidad.ver' },
       { href: '/contabilidad/cierres', label: 'Cierres', menu: 'Configuración', perm: 'contabilidad.ver' },
+      { href: '/contabilidad/planificacion', label: 'Recurrentes y Presupuestos', menu: 'Configuración', perm: 'contabilidad.ver' },
     ],
   },
   {

@@ -356,7 +356,7 @@ async function main() {
     'afip/views/impuestosView.js afip/views/librosFiscalesView.js base/views/appsView.js base/views/configSlackView.js ' +
     'base/views/databasesView.js base/views/integracionesView.js base/views/mailComposeView.js base/views/mailPlantillaDetalleView.js ' +
     'base/views/mailView.js casos/views/casosView.js compras/views/ordenesCompraView.js contabilidad/views/activosFijosView.js ' +
-    'contabilidad/views/contabilidadAvanzadaView.js contactos/views/categoriasContactosView.js crm/views/crmAnalyticsView.js ' +
+    'contabilidad/views/contabilidadAvanzadaView.js contabilidad/views/planificacionView.js contactos/views/categoriasContactosView.js crm/views/crmAnalyticsView.js ' +
     'crm/views/crmBandejaView.js crm/views/crmComisionesView.js crm/views/crmPipelineView.js dashboard/views/dashboardView.js ' +
     'eop/views/eopView.js flotas/views/flotasView.js inventario/views/catalogoConfigView.js inventario/views/cuadroStockView.js ' +
     'inventario/views/edicionMasivaView.js inventario/views/flujoStockView.js inventario/views/inventarioView.js inventario/views/kardexView.js ' +

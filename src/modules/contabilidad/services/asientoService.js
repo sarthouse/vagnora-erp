@@ -1368,3 +1368,4 @@ export const listarRecurrentes = () => defaultAsientoService.listarRecurrentes()
 export const crearRecurrente = (body, user) => defaultAsientoService.crearRecurrente(body, user);
 export const actualizarRecurrente = (id, body, user) => defaultAsientoService.actualizarRecurrente(id, body, user);
 export const eliminarRecurrente = (id, user) => defaultAsientoService.eliminarRecurrente(id, user);
+export const generarAsientosRecurrentes = (opts) => defaultAsientoService.generarAsientosRecurrentes(opts);

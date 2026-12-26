@@ -8,6 +8,7 @@ import {
   renderPlanCuentasView,
 } from './views/contabilidadView.js';
 import { renderCierresYMonedasView } from './views/contabilidadAvanzadaView.js';
+import { renderPlanificacionView } from './views/planificacionView.js';
 import { renderActivosFijosView } from './views/activosFijosView.js';
 import { registerContabilidadTours } from './tour.js';
 
@@ -24,4 +25,5 @@ export function registerContabilidadFrontend(registry, addRoute) {
   addRoute('/contabilidad/plan-cuentas', guard(() => renderPlanCuentasView()), 'contabilidad.ver');
   addRoute('/contabilidad/activos-fijos', guard(() => renderActivosFijosView()), 'contabilidad.ver');
   addRoute('/contabilidad/cierres', guard(() => renderCierresYMonedasView()), 'contabilidad.ver');
+  addRoute('/contabilidad/planificacion', guard(() => renderPlanificacionView()), 'contabilidad.ver');
 }
