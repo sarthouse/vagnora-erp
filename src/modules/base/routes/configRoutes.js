@@ -18,6 +18,7 @@ import { defaultDispatchWorkerService } from '../services/dispatchWorkerService.
 import { defaultDriveBackupService } from '../services/driveBackupService.js';
 import { defaultReportesBiService } from '../services/reportesBiService.js';
 import { defaultEnviosProgramadosService } from '../services/enviosProgramadosService.js';
+import { defaultAuditoriaService } from '../services/auditoriaService.js';
 import { defaultCalendarFeedService } from '../../proyectos/services/calendarFeedService.js';
 import { defaultDataExchangeService } from '../services/intercambioDatosService.js';
 import { defaultS3CompatibleService } from '../services/s3CompatibleService.js';
@@ -442,6 +443,22 @@ const router = createRouter()
     if (requirePasswordConfirmation(req, res, user, body || {}, { actionLabel: 'ejecutar un ensayo de recuperación (restore drill)' })) return;
     return defaultBackupRestoreService.ejecutarRestoreDrill();
   }, { status: 200 })
+  .get('/api/config/auditoria/verificar', ({ user }) => {
+    if (user && !hasPermission(user, 'sistema.config')) {
+      const err = new Error('Permiso denegado (sistema.config)');
+      err.status = 403;
+      throw err;
+    }
+    return defaultAuditoriaService.verificarCadena();
+  })
+  .get('/api/config/auditoria/exportar', ({ query, user }) => {
+    if (user && !hasPermission(user, 'sistema.config')) {
+      const err = new Error('Permiso denegado (sistema.config)');
+      err.status = 403;
+      throw err;
+    }
+    return defaultAuditoriaService.exportarCadena({ limite: query.get('limit') || 1000 });
+  })
   .get('/api/config/estado-operativo', ({ user }) => {
     if (user && !hasPermission(user, 'sistema.config')) {
       const err = new Error('Permiso denegado (sistema.config)');

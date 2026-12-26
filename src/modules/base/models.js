@@ -800,6 +800,8 @@ export const BASE_MODELS = {
       usuario_id: { type: 'INTEGER', references: 'usuarios(id)', onDelete: 'SET NULL' },
       creado_en: { type: 'TEXT', default: '' },
       correlation_id: { type: 'TEXT', default: '' },
+      hash_anterior: { type: 'TEXT', default: '' },
+      hash_fila: { type: 'TEXT', default: '' },
     },
     indexes: [
       { name: 'idx_entidad_cambios_entidad', columns: ['empresa_id', 'tipo_entidad', 'entidad_id', 'id'] },
