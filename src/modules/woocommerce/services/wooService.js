@@ -16,7 +16,7 @@ import { normalizarCondicionIva } from '../../afip/services/fiscalRules.js';
 import { extraerIdsMpPagoDesdeMeta, extraerIdsMpPreferenciaDesdeMeta } from './mpMeta.js';
 import { createPlantilla, calcularStockDisponibleProducto, upsertVinculoProductoTienda, resolverVinculoPorItem, resolverVinculoPorProducto, vinculoProductoTiendaRepo } from '../../inventario/services/productoService.js';
 import { getJurisdiccionByProvincia } from '../../../../public/lib/jurisdicciones.js';
-import { TIPOS_DOCUMENTO_IDENTIDAD, normalizarTipoDocumentoIdentidad, ESTADOS_PEDIDO_WOO, ETIQUETAS_ESTADO_PEDIDO_WOO, ESTADOS_PEDIDO_WOO_VENTA_DEFAULT } from '../../../../public/lib/ssotConstants.js';
+import { TIPOS_DOCUMENTO_IDENTIDAD, normalizarTipoDocumentoIdentidad, ESTADOS_PEDIDO_WOO, ETIQUETAS_ESTADO_PEDIDO_WOO, ESTADOS_PEDIDO_WOO_VENTA_DEFAULT, ESTADOS_PEDIDO_WOO_VENTA_PERMITIDOS } from '../../../../public/lib/ssotConstants.js';
 import {
   ESTADOS_VENTA,
   ESTADOS_COBRO,
@@ -34,8 +34,10 @@ import {
 
 const log = createLogger('WOO');
 
-// Estados de pedido conocidos (registro SSOT); la config elige cuáles crean venta.
-export const WOO_PEDIDO_ESTADOS_VENTA = Object.values(ESTADOS_PEDIDO_WOO);
+// Estados desde los que se puede importar y facturar (registro SSOT).
+// Cancelado/agotado/borradores quedan fuera: se guardan como pendientes
+// sin crear venta (skipStatuses en el importador).
+export const WOO_PEDIDO_ESTADOS_VENTA = [...ESTADOS_PEDIDO_WOO_VENTA_PERMITIDOS];
 
 export function parseWooEstadosVenta(value) {
   const raw = Array.isArray(value) ? value : String(value || '').split(',');

@@ -1,5 +1,5 @@
 import { api, toast } from '../../../lib/api.js';
-import { ESTADOS_PEDIDO_WOO, ETIQUETAS_ESTADO_PEDIDO_WOO, ESTADOS_PEDIDO_WOO_VENTA_DEFAULT } from '../../../lib/ssotConstants.js';
+import { ETIQUETAS_ESTADO_PEDIDO_WOO, ESTADOS_PEDIDO_WOO_VENTA_DEFAULT, ESTADOS_PEDIDO_WOO_VENTA_PERMITIDOS } from '../../../lib/ssotConstants.js';
 import { esc, fmtMoney, fmtNum, fmtDateAr } from '../../../lib/format.js';
 import { renderActionBtn } from '../../../lib/icons.js';
 import { mountCombobox, cleanupOrphanComboMenus } from '../../../lib/autocomplete.js';
@@ -914,7 +914,7 @@ export async function renderWooView() {
           <div class="checkbox-group">
             ${(() => {
               const selected = new Set(String(config.estados_venta || ESTADOS_PEDIDO_WOO_VENTA_DEFAULT.join(',')).split(',').map(s => s.trim()).filter(Boolean));
-              const opts = Object.values(ESTADOS_PEDIDO_WOO).map((value) => ({ value, label: ETIQUETAS_ESTADO_PEDIDO_WOO[value] || value }));
+              const opts = ESTADOS_PEDIDO_WOO_VENTA_PERMITIDOS.map((value) => ({ value, label: ETIQUETAS_ESTADO_PEDIDO_WOO[value] || value }));
               return opts.map(o => `<label><input type="checkbox" name="estados_venta" value="${o.value}" ${selected.has(o.value) ? 'checked' : ''} /> ${o.label}</label>`).join('');
             })()}
           </div>

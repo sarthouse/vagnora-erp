@@ -287,6 +287,14 @@ export const ESTADOS_PEDIDO_WOO_VENTA_DEFAULT = Object.freeze([
   ESTADOS_PEDIDO_WOO.COMPLETED,
 ]);
 
+/** Estados desde los que tiene sentido importar y facturar un pedido Woo. */
+export const ESTADOS_PEDIDO_WOO_VENTA_PERMITIDOS = Object.freeze([
+  ESTADOS_PEDIDO_WOO.PROCESSING,
+  ESTADOS_PEDIDO_WOO.COMPLETED,
+  ESTADOS_PEDIDO_WOO.ON_HOLD,
+  ESTADOS_PEDIDO_WOO.PENDING,
+]);
+
 export const ESTADOS_PAGO_MP = Object.freeze({
   APROBADO: 'approved',
   AUTORIZADO: 'authorized',

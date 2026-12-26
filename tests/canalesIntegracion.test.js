@@ -128,8 +128,11 @@ test('Documento Woo: DNI siempre Consumidor Final y tipo mapeado; CUIT conserva 
   assert.equal(mapearCondicionIvaMeta('responsable'), 'Responsable Inscripto');
   assert.equal(mapearCondicionIvaMeta(''), '');
 
-  // Estados de pedido Woo: registro único; la config puede elegir cualquiera.
+  // Estados de pedido Woo: registro único; solo los facturables son elegibles
+  // (cancelado/reembolsado/fallido/papelera/borradores nunca crean venta).
   assert.deepEqual(parseWooEstadosVenta('pending,on-hold'), ['pending', 'on-hold']);
+  assert.deepEqual(parseWooEstadosVenta('cancelled,failed,trash,draft,auto-draft,refunded'), ['processing', 'completed']);
+  assert.deepEqual(parseWooEstadosVenta('cancelled,processing'), ['processing']);
   assert.deepEqual(parseWooEstadosVenta('basura'), ['processing', 'completed']);
   assert.deepEqual(parseWooEstadosVenta(''), ['processing', 'completed']);
   assert.equal(wooEstadoVentaLabel('on-hold'), 'En espera');
