@@ -31,6 +31,28 @@ body { background: var(--bg); color: var(--text); }
 .markdown-section pre { background: var(--ink); border-radius: 10px; padding: 18px 20px; }
 .markdown-section pre code { color: #dbe4ee; background: transparent; border: 0; padding: 0; font-size: .92rem; line-height: 1.55; }
 .markdown-section pre > code { color: #dbe4ee; }
+/* Visor Mermaid (§FLUJOS): el SVG se dibuja sobre fondo de tarjeta según el tema */
+.markdown-section .mermaid { background: #ffffff; border: 1px solid #e5e9f0; border-radius: 10px; padding: 18px; overflow-x: auto; text-align: center; margin: 1em 0; }
+.markdown-section .mermaid svg { max-width: 100%; height: auto; }
+/* Interacción: zoom (botones/rueda/pinch), arrastre, ajustar, modal y pantalla completa */
+.mermaid-viewer { border: 1px solid #e5e9f0; border-radius: 10px; overflow: hidden; margin: 1em 0; background: #ffffff; }
+.mermaid-toolbar { display: flex; gap: 6px; align-items: center; justify-content: flex-end; padding: 6px 8px; border-bottom: 1px solid #e5e9f0; background: #f8f9fb; }
+.mermaid-toolbar button { border: 1px solid #d5dbe5; background: #ffffff; color: #243447; border-radius: 6px; min-width: 30px; height: 28px; padding: 0 8px; font-size: 14px; line-height: 1; cursor: pointer; }
+.mermaid-toolbar button:hover { background: #eef2f7; }
+.mermaid-toolbar .mermaid-zoom-label { min-width: 52px; font-size: 12px; font-variant-numeric: tabular-nums; }
+.mermaid-viewport { position: relative; height: 380px; overflow: hidden; cursor: grab; touch-action: none; outline: none; }
+.mermaid-viewport.arrastrando { cursor: grabbing; }
+.mermaid-viewport:focus-visible { box-shadow: inset 0 0 0 2px #7db4ea; }
+.mermaid-canvas { position: absolute; left: 0; top: 0; transform-origin: 0 0; will-change: transform; }
+.mermaid-canvas .mermaid { border: 0; border-radius: 0; padding: 0; margin: 0; background: transparent; overflow: visible; }
+.mermaid-canvas .mermaid svg { display: block; }
+.mermaid-viewer:fullscreen { background: #ffffff; display: flex; flex-direction: column; }
+.mermaid-viewer:fullscreen .mermaid-viewport { flex: 1; height: auto; }
+.mermaid-modal-overlay { position: fixed; inset: 0; z-index: 200; background: rgba(8, 15, 22, 0.72); display: flex; align-items: center; justify-content: center; padding: 24px; }
+.mermaid-modal-box { position: relative; width: min(1200px, 96vw); max-height: 92vh; }
+.mermaid-modal-box .mermaid-viewer { margin: 0; box-shadow: 0 18px 60px rgba(0, 0, 0, 0.45); }
+.mermaid-modal-box .mermaid-viewport { height: min(72vh, 720px); }
+.mermaid-modal-cerrar { position: absolute; top: -14px; right: -14px; z-index: 5; width: 34px; height: 34px; border-radius: 999px; border: 1px solid #d5dbe5; background: #ffffff; color: #243447; font-size: 20px; line-height: 1; cursor: pointer; box-shadow: 0 4px 14px rgba(0, 0, 0, 0.25); }
 .markdown-section pre .token.comment { color: var(--muted); font-style: italic; }
 .markdown-section pre .token.string, .markdown-section pre .token.attr-value { color: var(--gold); }
 .markdown-section pre .token.keyword, .markdown-section pre .token.selector, .markdown-section pre .token.tag { color: #7db4ea; }
@@ -119,6 +141,13 @@ body { background: var(--bg); color: var(--text); }
   .markdown-section blockquote { background: var(--ink-2, #16262f); color: #dbe4ee; }
   .markdown-section code { color: var(--gold); background: #16262f; }
   .markdown-section pre { background: #08131b; }
+.markdown-section .mermaid { background: #08131b; border-color: #26394a; }
+.mermaid-viewer { background: #08131b; border-color: #26394a; }
+.mermaid-toolbar { background: #16262f; border-bottom-color: #26394a; }
+.mermaid-toolbar button { background: #13222e; border-color: #26394a; color: #dbe4ee; }
+.mermaid-toolbar button:hover { background: #1b3040; }
+.mermaid-viewer:fullscreen { background: #08131b; }
+.mermaid-modal-cerrar { background: #13222e; border-color: #26394a; color: #dbe4ee; }
   .markdown-section table { color: #dbe4ee; }
   .markdown-section tr { border-color: var(--ink-border, #26394a); background: transparent; }
   .markdown-section tr:nth-child(even) { background: #13222e !important; }
@@ -153,6 +182,13 @@ body { background: var(--ink); }
 .markdown-section blockquote { background: var(--ink-2, #16262f); color: #dbe4ee; }
 .markdown-section code { color: var(--gold); background: #16262f; }
 .markdown-section pre { background: #08131b; }
+.markdown-section .mermaid { background: #08131b; border-color: #26394a; }
+.mermaid-viewer { background: #08131b; border-color: #26394a; }
+.mermaid-toolbar { background: #16262f; border-bottom-color: #26394a; }
+.mermaid-toolbar button { background: #13222e; border-color: #26394a; color: #dbe4ee; }
+.mermaid-toolbar button:hover { background: #1b3040; }
+.mermaid-viewer:fullscreen { background: #08131b; }
+.mermaid-modal-cerrar { background: #13222e; border-color: #26394a; color: #dbe4ee; }
 .markdown-section table { color: #dbe4ee; }
 .markdown-section tr { border-color: var(--ink-border, #26394a); background: transparent; }
 .markdown-section tr:nth-child(even) { background: #13222e !important; }
@@ -188,6 +224,12 @@ html.docs-light .markdown-section a:hover { color: var(--brand-dark); }
 html.docs-light .markdown-section blockquote { background: var(--brand-soft); color: var(--text); }
 html.docs-light .markdown-section code { color: var(--brand-dark); background: var(--brand-soft); border-color: var(--border); }
 html.docs-light .markdown-section pre code { color: #dbe4ee; background: transparent; border: 0; }
+html.docs-light .markdown-section .mermaid { background: #ffffff; border-color: var(--border); }
+html.docs-light .mermaid-viewer { background: #ffffff; border-color: var(--border); }
+html.docs-light .mermaid-toolbar { background: #f8f9fb; border-bottom-color: var(--border); }
+html.docs-light .mermaid-toolbar button { background: #ffffff; border-color: var(--border); color: var(--ink); }
+html.docs-light .mermaid-viewer:fullscreen { background: #ffffff; }
+html.docs-light .mermaid-modal-cerrar { background: #ffffff; border-color: var(--border); color: var(--ink); }
 html.docs-light .markdown-section table { color: var(--text); }
 html.docs-light .markdown-section tr:nth-child(even) { background: #f8f8f8 !important; }
 html.docs-light .markdown-section tr:nth-child(odd) { background: transparent !important; }

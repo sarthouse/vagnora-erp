@@ -224,6 +224,30 @@ stateDiagram-v2
 - **Contabilidad:** `AsientoService` exige partida doble (`SUM(debe) === SUM(haber)`), respeta cierres de ejercicio (`cierres_ejercicio`) y soporta diferencia de cambio en `imputaciones` N-a-N y conciliación bancaria (`extracto_movimientos`). Cada asiento se consulta en su pantalla de detalle `/contabilidad/asientos/:id`, montada con el motor de detalle estándar (solapa de Líneas y lateral Actividad y tareas, modelo auditado), enlazada desde el Libro Diario y desde el cobro o pago en Tesorería.
 - **Tipos de cuenta de tesorería canónicos:** `cuentas.tipo` acepta solo los siete valores del SSOT (`efectivo`, `caja`, `banco`, `billetera`, `cheque`, `digital`, `otro`) con enum en el modelo y validación en alta y edición; una migración idempotente normaliza históricos fuera del set al arrancar. El tipo define métodos de pago permitidos por cuenta y el fallback de diario y plan. El diario se resuelve por tipo de operación (ventas, compras, caja, banco, general), no por cuenta: la cuenta concreta se distingue por su subcuenta del plan. Al crear una cuenta de tesorería sin plan elegido se crea su subcuenta imputable bajo `1.1.01` o `1.1.02` según el tipo, y los asientos de cobros, pagos y cancelación de la factura mensual de Mercado Pago propagan ese plan en la línea de tesorería. Todos los PDF salen del constructor declarativo (`core/print/declarative.js`) por rutas GET `/api/print/{recurso}/:id/pdf` que abren en pestaña nueva, sin blob ni visor; los reportes de período usan la misma terminación `/pdf` con filtros por query. Los documentos confirmados (venta, compra, cobro, pago, orden de compra al enviarse y orden de producción al entrar en proceso) se imprimen desde el `snapshot_json` congelado al confirmar, y la marca ANULADO se evalúa con el estado actual del registro. Los endpoints POST anteriores quedan en dual-run sin uso en el frontend hasta su retiro por fases.
 
+### Cobranza sistemática (`CobranzaService`, §34)
+
+```mermaid
+flowchart TB
+    CAR["Cartera vencida<br/>getCartera por antigüedad"] --> ESC{"Escalón por mora máxima"}
+    ESC -->|1 a 6 días| R1["Primer aviso"]
+    ESC -->|7 a 29 días| R2["Segundo aviso"]
+    ESC -->|30+ días| R3["Aviso final"]
+    R1 --> CAN{"Canal<br/>SMS opt-in y/o email"}
+    R2 --> CAN
+    R3 --> CAN
+    CAN -->|sin canal configurado| LOG["Registro de gestión<br/>sin envío (degrada legible)"]
+    CAN -->|con canal| ENV["Envío al cliente"]
+    ENV --> PRO{"¿Promesa de pago vigente?"}
+    PRO -->|sí| PAUSA["Pausa hasta la fecha prometida"]
+    PRO -->|no| LOG["cobranza_gestiones<br/>canal, fecha, resultado y escalón"]
+    LOG --> PAGO{"¿Pagó o hubo promesa?"}
+    PAGO -->|paga| FIN["Sin aviso nuevo<br/>en este escalón"]
+    PAGO -->|promete| PAUSA
+    PAGO -->|nada| ESC2["Sigue la mora:<br/>el escalón siguiente avisa una vez"]
+```
+
+- **Deduplicación por escalón:** una vez por escalón mientras dure la mora (si paga y vuelve a atrasarse, el contador de escalón se resetea). Sin canal configurado, la gestión queda registrada igual con resultado legible; nunca bloquea la operación.
+
 ---
 
 ## 5. Matriz de Impacto Documental y Catálogo de Eventos (`domainBus`)
@@ -293,3 +317,59 @@ flowchart LR
 - **Ciclo de proyecto:** `Planificado` -> `En Curso` -> `Completado` (o `En Pausa` / `Cancelado`) vía `PROYECTO_SM`.
 - **Tareas y horas:** subtareas heredan proyecto, dependencias bloquean avance hasta completar la tarea bloqueante, y `TiempoService` recalcula `horas_reales` transaccionalmente.
 - **Informes y hojas:** `ProyectoDocumentoService` genera snapshots de métricas y PDFs en A4; `ProyectoHojaService` + `formulaEngine.js` evalúan fórmulas sin `eval()`.
+
+## 7. Canales online: pedido, reserva y venta (§40/§41)
+
+### Tienda global WooCommerce e ingesta única
+
+```mermaid
+flowchart TB
+    ING["Polling global o webhook<br/>una ingesta por tienda física"] --> ESP["Espejo global<br/>woo_pedidos_globales (único)"]
+    ESP --> DESP{"Despacho por perfil<br/>empresa + método de pago + estado"}
+    DESP -->|método de otra empresa| OTRA["Espejo de la otra empresa<br/>pendiente con motivo legible"]
+    DESP -->|sin perfil que matchee| SIN["Queda espejado sin venta<br/>con motivo visible"]
+    DESP -->|matchea| EMP["Empresa destino<br/>contexto ALS propio"]
+    EMP --> PROC["procesarPedidoWoo<br/>contacto único, líneas, venta y cobro"]
+    PROC --> PUENTE["Puente woo_pedido_empresas<br/>venta y cobro por empresa"]
+```
+
+- **Publicación outbound** (stock/precio): sigue por perfil; en una tienda global solo el perfil marcado `publica_stock`/`publica_precio` publica cada eje (validado al guardar, sin solapes de gateway entre perfiles activos).
+
+### Circuito pedido → reserva → venta
+
+```mermaid
+flowchart TB
+    PED["Pedido ingresado<br/>espejo Woo o Melí"] --> ELEG{"¿Facturable?<br/>estado + método de pago de esta empresa"}
+    ELEG -->|todavía no, reserva activa| RES["Reserva al ingresar<br/>operación de entrega en borrador"]
+    ELEG -->|sí| GEN["Generación revisable, masiva<br/>o automática por regla"]
+    RES --> GEN
+    RES -->|cancelado en la tienda| LIB["Se libera la reserva<br/>una sola vez"]
+    GEN --> VTA["Venta creada<br/>la reserva del pedido se libera<br/>y la venta asume el stock"]
+    VTA --> COBRO["Cobro automático<br/>si está pago y hay cuenta mapeada"]
+    GEN -->|con reserva previa| LIB2["Traspaso: sin doble descuento<br/>ni doble reserva"]
+```
+
+- **Estados separados**: cada espejo deriva su estado de facturación (Pendiente/Facturada) y de entrega (Sin entrega / Pendiente / En camino / Entregada) de la venta vinculada y su operación de entrega —el filtro «Sin facturar» no depende más del estado de sincronización—.
+- **Marcar no facturado**: con la venta anulada, el espejo se desvincula y se puede re-facturar; la deduplicación por clave externa no reutiliza ventas anuladas.
+
+## 8. Legal societario y concursal (§37)
+
+```mermaid
+flowchart TB
+    SOC["Sociedad<br/>legal_sociedades"] --> PART["Libro de participaciones<br/>acciones / cuotas por titular"]
+    PART --> MOV{"Movimiento"}
+    MOV -->|emisión o aumento| SUMA["Suma tenencia<br/>% del capital recalculado"]
+    MOV -->|transferencia| TRASP["Baja en origen<br/>alta en destino con su movimiento"]
+    MOV -->|prenda o embargo| ANOTA["Solo anotación<br/>la tenencia no se mueve"]
+    SOC --> COM["Comunicaciones<br/>a socios / públicas / registrales<br/>con fecha límite y constancia"]
+    SOC --> LIB["Libros societarios<br/>actas y registro con folio correlativo"]
+    LIB --> ASIENTA["Borrador aprobado<br/>se asienta con firmantes"]
+    ASIENTA -->|anulación fundada| ANUL["Queda anulado<br/>el folio se conserva"]
+    EXP["Expediente judicial"] --> CON{"¿Concurso o quiebra?"}
+    CON -->|sí| CONC["Detalle concursal Ley 24.522<br/>edictos, verificación, exclusividad"]
+    CONC --> CRED["Créditos verificados propios<br/>presentado, admitido u observado"]
+    CONC --> PLAN["Propuesta y plan de pagos esperado<br/>con impacto contable (previsión)"]
+    EXP --> ACT["Actuaciones de terceros<br/>peritos, inspecciones, sindicatura<br/>con plazo, informe y honorarios"]
+```
+
+- **Libros inalterables**: cada asiento toma el folio siguiente sin saltear ni reusar; la anulación es fundada y conserva el folio (mismo criterio que el libro diario de §25). La rubricación ante el registro se registra como dato; el sistema no la tramita.
