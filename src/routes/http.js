@@ -1,5 +1,6 @@
 import { ENV } from '../config/env.js';
 import { MODELS } from '../db/models.js';
+import { conContextoConsulta } from '../db/queryStats.js';
 
 const BOOLEAN_FIELDS = new Set();
 for (const m of Object.values(MODELS)) {
@@ -272,7 +273,8 @@ export function createRouter() {
     }
     const methodSet = new Set(Array.isArray(methods) ? methods : [methods]);
     const { regex, keys } = compilePattern(pattern);
-    routes.push({ methods: methodSet, regex, keys, fn, status: opts.status || 200, maxBytes: opts.maxBytes || 2e6 });
+    const patronTexto = typeof pattern === 'string' ? pattern : 'regex';
+    routes.push({ methods: methodSet, regex, keys, fn, patronTexto, status: opts.status || 200, maxBytes: opts.maxBytes || 2e6 });
     return router;
   };
 
@@ -293,7 +295,7 @@ export function createRouter() {
             const query = new URL(req.url, 'http://localhost').searchParams;
             const hasBody = req.method === 'POST' || req.method === 'PUT' || req.method === 'PATCH';
             const body = hasBody ? await parseBody(req, r.maxBytes) : {};
-            const result = await r.fn({ req, res, pathname, user, params, query, body });
+            const result = await conContextoConsulta(`${req.method} ${r.patronTexto}`, () => r.fn({ req, res, pathname, user, params, query, body }));
             if (result !== undefined && !res.writableEnded) {
               json(res, r.status, result);
             }

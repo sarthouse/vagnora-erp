@@ -1,3 +1,5 @@
+import { ahoraSql, columnasDeTabla } from '../db/dialect.js';
+
 function formatDefault(val) {
   if (val === undefined) return '';
   if (val === null) return ' DEFAULT NULL';
@@ -38,9 +40,9 @@ export function buildCreateTableSql(model) {
   }
 
   if (model.timestamps !== false) {
-    defs.push("created_at TEXT NOT NULL DEFAULT (datetime('now'))");
+    defs.push(`created_at TEXT NOT NULL DEFAULT (${ahoraSql()})`);
     if (model.updatedAt && !model.audit) {
-      defs.push("updated_at TEXT NOT NULL DEFAULT (datetime('now'))");
+      defs.push(`updated_at TEXT NOT NULL DEFAULT (${ahoraSql()})`);
     }
   }
 
@@ -103,9 +105,8 @@ export function buildSchemaSql(models, views = []) {
 export function syncModelColumns(db, models) {
   for (const model of models) {
     if (!model?.table || !model?.fields) continue;
-    const cols = db.prepare(`PRAGMA table_info(${model.table})`).all();
-    if (!cols.length) continue;
-    const existing = new Set(cols.map(c => c.name));
+    const existing = columnasDeTabla(db, model.table);
+    if (!existing.size) continue;
 
     for (const [name, f] of Object.entries(model.fields)) {
       if (existing.has(name)) continue;
@@ -135,10 +136,10 @@ export function syncModelColumns(db, models) {
       );
     }
     if (model.timestamps !== false && !existing.has('created_at')) {
-      extraCols.push(['created_at', "TEXT NOT NULL DEFAULT (datetime('now'))"]);
+      extraCols.push(['created_at', `TEXT NOT NULL DEFAULT (${ahoraSql()})`]);
     }
     if (model.updatedAt && !existing.has('updated_at') && !extraCols.some(([n]) => n === 'updated_at')) {
-      extraCols.push(['updated_at', "TEXT NOT NULL DEFAULT (datetime('now'))"]);
+      extraCols.push(['updated_at', `TEXT NOT NULL DEFAULT (${ahoraSql()})`]);
     }
     for (const [name, ddl] of extraCols) {
       if (existing.has(name)) continue;

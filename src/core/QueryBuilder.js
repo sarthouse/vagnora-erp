@@ -1,4 +1,6 @@
 import { parseCustomFields } from './customFields.js';
+import { convertirPlaceholders, expresionJsonSql, valorClaveJson } from '../db/dialect.js';
+import { envolverStatement } from '../db/queryStats.js';
 
 const SAFE_IDENT = /^[a-zA-Z_][a-zA-Z0-9_.]*$/;
 const ALLOWED_OPS = new Set(['=', '!=', '<>', '<', '<=', '>', '>=', 'LIKE', 'NOT LIKE', 'IS', 'IS NOT']);
@@ -29,6 +31,37 @@ export class QueryBuilder {
     this._orders = [];
     this._limit = null;
     this._offset = null;
+    this._incluirArchivadas = false;
+    this._excluirArchivadas = false;
+  }
+
+  /** Incluye archivadas en lecturas aunque el modelo sea archivable (escape explícito). */
+  incluirArchivadas() {
+    this._incluirArchivadas = true;
+    this._excluirArchivadas = false;
+    return this;
+  }
+
+  /** Excluye archivadas aunque el modelo no esté marcado archivable. */
+  excluirArchivadas() {
+    this._excluirArchivadas = true;
+    this._incluirArchivadas = false;
+    return this;
+  }
+
+  _buildArchivadoScope() {
+    if (this._incluirArchivadas) return null;
+    const archivablePorModelo = Boolean(this._model?.archivable && this._model?.fields?.archivado);
+    if (!archivablePorModelo && !this._excluirArchivadas) return null;
+    if (this._alias) return `${this._alias}.archivado = 0`;
+    if (this._joins.length) return this._table ? `${this._table}.archivado = 0` : null;
+    return 'archivado = 0';
+  }
+
+  /** Único punto de prepare: convierte placeholders según el dialecto activo (§6). */
+  _prepare(sql) {
+    const sqlFinal = convertirPlaceholders(sql);
+    return envolverStatement(this.db.prepare(sqlFinal), sqlFinal);
   }
 
   _safeCol(col) {
@@ -122,13 +155,14 @@ export class QueryBuilder {
     if (!/^[a-z][a-z0-9_]*$/.test(k)) {
       throw new Error(`Clave JSON inválida en QueryBuilder: "${k}"`);
     }
-    const path = `$.${k}`;
+    const expr = expresionJsonSql(c);
+    const path = valorClaveJson(k);
     if (maybeVal === undefined) {
       if (opOrVal === null) {
-        this._wheres.push(`json_extract(${c}, ?) IS NULL`);
+        this._wheres.push(`${expr} IS NULL`);
         this._params.push(path);
       } else {
-        this._wheres.push(`json_extract(${c}, ?) = ?`);
+        this._wheres.push(`${expr} = ?`);
         this._params.push(path, opOrVal);
       }
       return this;
@@ -136,10 +170,10 @@ export class QueryBuilder {
     const op = String(opOrVal).toUpperCase().trim();
     if (!ALLOWED_OPS.has(op)) throw new Error(`Operador SQL no permitido: ${op}`);
     if (maybeVal === null && (op === 'IS' || op === 'IS NOT')) {
-      this._wheres.push(`json_extract(${c}, ?) ${op} NULL`);
+      this._wheres.push(`${expr} ${op} NULL`);
       this._params.push(path);
     } else {
-      this._wheres.push(`json_extract(${c}, ?) ${op} ?`);
+      this._wheres.push(`${expr} ${op} ?`);
       this._params.push(path, maybeVal);
     }
     return this;
@@ -224,7 +258,12 @@ export class QueryBuilder {
     if (!this._table) throw new Error('QueryBuilder requiere tabla (.from)');
     const fromClause = this._alias ? `${this._table} ${this._alias}` : this._table;
     const scope = this._buildEmpresaScope({ includeShared: true });
-    const wheres = scope ? [...this._wheres, scope.clause] : this._wheres;
+    const archivadoScope = this._buildArchivadoScope();
+    const wheres = [
+      ...this._wheres,
+      ...(scope ? [scope.clause] : []),
+      ...(archivadoScope ? [archivadoScope] : []),
+    ];
     const params = scope ? [...this._params, ...scope.params] : [...this._params];
     const parts = [
       `SELECT ${this._selects.join(', ')}`,
@@ -248,13 +287,13 @@ export class QueryBuilder {
 
   all() {
     const { sql, params } = this.toSelectSql();
-    const rows = this.db.prepare(sql).all(...params);
+    const rows = this._prepare(sql).all(...params);
     return rows.map(r => this._hydrate(r));
   }
 
   get() {
     const { sql, params } = this.toSelectSql();
-    const row = this.db.prepare(sql).get(...params) ?? null;
+    const row = this._prepare(sql).get(...params) ?? null;
     return this._hydrate(row);
   }
 
@@ -336,9 +375,46 @@ export class QueryBuilder {
   insert(data) {
     const keys = Object.keys(data || {}).map(safeIdent);
     if (!keys.length) throw new Error('insert() requiere al menos un campo');
-    const sql = `INSERT INTO ${this._table} (${keys.join(', ')}) VALUES (${keys.map(() => '?').join(', ')})`;
-    const info = this.db.prepare(sql).run(...keys.map(k => data[k]));
-    return Number(info.lastInsertRowid);
+    const pkDeclarada = Object.entries(this._model?.fields || {}).find(([, f]) => f?.primaryKey)?.[0];
+    const pk = pkDeclarada || (this._model?.primaryKey === false ? null : safeIdent(this._model?.primaryKey || 'id'));
+    if (!pk) {
+      const info = this._prepare(`INSERT INTO ${this._table} (${keys.join(', ')}) VALUES (${keys.map(() => '?').join(', ')})`).run(...keys.map(k => data[k]));
+      return Number(info.lastInsertRowid);
+    }
+    const sql = `INSERT INTO ${this._table} (${keys.join(', ')}) VALUES (${keys.map(() => '?').join(', ')}) RETURNING ${pk}`;
+    const fila = this._prepare(sql).get(...keys.map(k => data[k]));
+    return Number(fila?.[pk]);
+  }
+
+  /**
+   * Inserción masiva en lotes (sentencias multi-fila). Devuelve los ids en
+   * el orden de entrada. Cada lote es una sola sentencia (atómica).
+   */
+  insertMany(filas = []) {
+    if (!Array.isArray(filas) || filas.length === 0) return [];
+    const keys = Object.keys(filas[0] || {}).map(safeIdent);
+    if (!keys.length) throw new Error('insertMany() requiere al menos un campo');
+    for (const fila of filas) {
+      const otras = Object.keys(fila || {}).map(safeIdent);
+      if (otras.length !== keys.length || otras.some((k, i) => k !== keys[i])) {
+        throw new Error('insertMany() requiere que todas las filas tengan las mismas columnas');
+      }
+    }
+    const pkDeclarada = Object.entries(this._model?.fields || {}).find(([, f]) => f?.primaryKey)?.[0];
+    const pk = pkDeclarada || (this._model?.primaryKey === false ? null : safeIdent(this._model?.primaryKey || 'id'));
+    if (!pk) return filas.map((fila) => this.insert(fila));
+    const maxParams = 900;
+    const filasPorLote = Math.max(1, Math.floor(maxParams / keys.length));
+    const ids = [];
+    for (let desde = 0; desde < filas.length; desde += filasPorLote) {
+      const lote = filas.slice(desde, desde + filasPorLote);
+      const valores = lote.map(() => `(${keys.map(() => '?').join(', ')})`).join(', ');
+      const params = lote.flatMap((fila) => keys.map((k) => (fila[k] === undefined ? null : fila[k])));
+      const sql = `INSERT INTO ${this._table} (${keys.join(', ')}) VALUES ${valores} RETURNING ${pk}`;
+      const filasOut = this._prepare(sql).all(...params);
+      for (const fila of filasOut) ids.push(Number(fila?.[pk]));
+    }
+    return ids;
   }
 
   update(data) {
@@ -350,7 +426,7 @@ export class QueryBuilder {
     const params = scope ? [...this._params, ...scope.params] : this._params;
     const whereSql = wheres.length ? ` WHERE ${wheres.join(' AND ')}` : '';
     const sql = `UPDATE ${this._table} SET ${setSql}${whereSql}`;
-    const info = this.db.prepare(sql).run(...keys.map(k => data[k]), ...params);
+    const info = this._prepare(sql).run(...keys.map(k => data[k]), ...params);
     return info.changes;
   }
 
@@ -359,7 +435,7 @@ export class QueryBuilder {
     const wheres = scope ? [...this._wheres, scope.clause] : this._wheres;
     const params = scope ? [...this._params, ...scope.params] : this._params;
     const whereSql = wheres.length ? ` WHERE ${wheres.join(' AND ')}` : '';
-    const info = this.db.prepare(`DELETE FROM ${this._table}${whereSql}`).run(...params);
+    const info = this._prepare(`DELETE FROM ${this._table}${whereSql}`).run(...params);
     return info.changes;
   }
 }

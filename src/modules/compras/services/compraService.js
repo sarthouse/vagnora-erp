@@ -15,7 +15,7 @@ import { getNextNumeroDocumento, resolveNumeroDocumento } from '../../base/servi
 import { crearImputacion, getFacturaImputado, getFacturasImputadasMap, quitarImputacionesAutomaticas } from '../../tesoreria/services/imputacionService.js';
 import { round2 } from '../../../core/formatUtils.js';
 import { calcularFechaVencimiento, getContactoCondiciones, resolverPrecioCompra } from '../../comercial/services/condicionesComercialesService.js';
-import { sanitizeDocumentoLineas, computeDocumentoTotales, validateLineasImpuestos, assertNumeroDocumentoLibre } from '../../comercial/services/documentoComercialHelper.js';
+import { sanitizeDocumentoLineas, computeDocumentoTotales, validateLineasImpuestos, assertNumeroDocumentoLibre, getImpuestosCatalogMap } from '../../comercial/services/documentoComercialHelper.js';
 import { registerDomainSubscribers } from '../../domainEvents.js';
 import { getPlantillaForProducto } from './compraEfectosHelper.js';
 import { snapshotCompraDesdeDetalle } from '../print/compraDeclarativo.js';
@@ -37,12 +37,13 @@ const compraImpuestoRepo = new BaseRepository({ model: MODELS.compra_impuestos }
 const pagoRepo = new BaseRepository({ model: MODELS.pagos });
 const productoRepo = new BaseRepository({ model: MODELS.productos });
 
-function sanitizeCompraLineas(lineas, caracter = 'fiscal', tipoComp = 'FA-A') {
+function sanitizeCompraLineas(lineas, caracter = 'fiscal', tipoComp = 'FA-A', catalogoImpuestos = null) {
   return sanitizeDocumentoLineas(lineas, {
     caracter,
     tipoComprobante: tipoComp,
     defaultUdm: 'unidades',
     allowTiposLinea: false,
+    catalogoImpuestos,
   });
 }
 
@@ -128,6 +129,7 @@ export class CompraService {
     if (pagination) {
       const qb = baseQuery();
       if (!incluir_archivadas) qb.where('c.archivado', 0);
+      else qb.incluirArchivadas();
       qb.searchWhere(['c.numero', 'c.tipo_comprobante', 'co.nombre'], pagination.search);
       const pageRes = qb.paginate({
         ...pagination,
@@ -136,6 +138,7 @@ export class CompraService {
       const todasQ = applyFilters(this.compraRepo.query('c').select('c.*'))
         .innerJoin('contactos', 'co', 'co.id', 'c.contacto_id');
       if (!incluir_archivadas) todasQ.where('c.archivado', 0);
+      else todasQ.incluirArchivadas();
       todasQ.searchWhere(['c.numero', 'c.tipo_comprobante', 'co.nombre'], pagination.search);
       const todas = conPagado(todasQ.all());
       const filaPorId = new Map(todas.map((c) => [Number(c.id), c]));
@@ -152,7 +155,9 @@ export class CompraService {
         kpis,
       };
     }
-    return conPagado(baseQuery().all());
+    const todasQ = baseQuery();
+    if (incluir_archivadas) todasQ.incluirArchivadas();
+    return conPagado(todasQ.all());
   }
 
   getCompraById(id) {
@@ -292,12 +297,12 @@ export class CompraService {
   const lineasNormalizadas = normalizarLineasCompra(rawLineas, contactoId, {
     exenta: claseDocumento === CLASES_DOCUMENTO.NOTA_CREDITO,
   });
-  validateLineasImpuestos(lineasNormalizadas, { dominio: DOMINIOS_COMERCIALES.COMPRAS });
-  const lineas = sanitizeCompraLineas(lineasNormalizadas, caracter, tipoComprobante);
+  const impMapCompra = validateLineasImpuestos(lineasNormalizadas, { dominio: DOMINIOS_COMERCIALES.COMPRAS });
+  const lineas = sanitizeCompraLineas(lineasNormalizadas, caracter, tipoComprobante, impMapCompra);
   const { neto, ivaMonto, alicuotaIva, impuestos, otrosImpuestosMonto, total } = computeDocumentoTotales(
     lineas,
     b.impuestos,
-    { fallbackNeto: Number(b.neto) || Number(b.total) || 0, fallbackAlicuotaIva: b.alicuota_iva ?? 0 },
+    { fallbackNeto: Number(b.neto) || Number(b.total) || 0, fallbackAlicuotaIva: b.alicuota_iva ?? 0, catalogoImpuestos: impMapCompra },
   );
 
   const fecha = b.fecha || new Date().toISOString().slice(0, 10);
@@ -449,6 +454,12 @@ export class CompraService {
   if (ex.compra.estado !== ESTADOS_COMPRA.BORRADOR) {
     throw new Error('Solo se pueden editar compras en estado Borrador');
   }
+  if (b.version !== undefined && Number(b.version) !== Number(ex.compra.version || 1)) {
+    const err = new Error('La compra fue modificada por otro usuario: recargá la pantalla y volvé a intentar.');
+    err.status = 409;
+    err.codigo = 'conflicto_version';
+    throw err;
+  }
 
   const contactoId = Number(b.contacto_id || b.proveedor_id || ex.compra.contacto_id || 0);
   if (!contactoId) throw new Error('Debe seleccionar un proveedor');
@@ -468,13 +479,15 @@ export class CompraService {
   const lineasPreNormalizadas = normalizarLineasCompra(lineasOrigen, contactoId, {
     exenta: claseDocumento === CLASES_DOCUMENTO.NOTA_CREDITO,
   });
-  const lineas = sanitizeCompraLineas(lineasPreNormalizadas, caracter, tipoComprobante);
+  const impMapCompraUpd = validateLineasImpuestos(lineasPreNormalizadas, { dominio: DOMINIOS_COMERCIALES.COMPRAS });
+  const lineas = sanitizeCompraLineas(lineasPreNormalizadas, caracter, tipoComprobante, impMapCompraUpd);
   const { neto, ivaMonto, alicuotaIva, impuestos, otrosImpuestosMonto, total } = computeDocumentoTotales(
     lineas,
     b.impuestos !== undefined ? b.impuestos : ex.impuestos,
     {
       fallbackNeto: Number(b.neto ?? ex.compra.neto ?? b.total ?? ex.compra.total ?? 0),
       fallbackAlicuotaIva: b.alicuota_iva ?? ex.compra.alicuota_iva ?? 0,
+      catalogoImpuestos: impMapCompraUpd,
     },
   );
   const fecha = b.fecha || ex.compra.fecha || new Date().toISOString().slice(0, 10);
@@ -512,7 +525,7 @@ export class CompraService {
       total,
       observaciones: b.observaciones !== undefined ? String(b.observaciones || '').trim() : (ex.compra.observaciones || ''),
       numero_remito_proveedor: b.numero_remito_proveedor !== undefined ? String(b.numero_remito_proveedor || '').trim() : (ex.compra.numero_remito_proveedor || ''),
-    }, user);
+    }, user, { versionEsperada: b.version });
 
     compraLineaRepo.query().where('compra_id', id).delete();
     compraImpuestoRepo.query().where('compra_id', id).delete();
@@ -606,10 +619,12 @@ export class CompraService {
   let impuestosEmit = ex.impuestos;
   let totalesConfirm = null;
   if (difiereConfirm) {
-    lineasEmit = sanitizeCompraLineas(lineasNormConfirm, caracter, ex.compra.tipo_comprobante);
+    const impMapEmit = getImpuestosCatalogMap();
+    lineasEmit = sanitizeCompraLineas(lineasNormConfirm, caracter, ex.compra.tipo_comprobante, impMapEmit);
     totalesConfirm = computeDocumentoTotales(lineasEmit, ex.impuestos, {
       fallbackNeto: Number(ex.compra.neto) || 0,
       fallbackAlicuotaIva: ex.compra.alicuota_iva ?? 0,
+      catalogoImpuestos: impMapEmit,
     });
     impuestosEmit = totalesConfirm.impuestos;
   }

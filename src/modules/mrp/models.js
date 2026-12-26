@@ -83,6 +83,7 @@ export const MRP_MODELS = {
 
   requerimientos: {
     table: 'requerimientos',
+    archivable: true,
     fields: {
       requerimiento: { type: 'INTEGER', notNull: true },
       fecha: { type: 'TEXT' },
@@ -214,6 +215,7 @@ export const MRP_MODELS = {
 
   ordenes_produccion: {
     table: 'ordenes_produccion',
+    archivable: true,
     audit: true,
     fields: {
       codigo: { type: 'TEXT', notNull: true },

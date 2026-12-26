@@ -33,6 +33,7 @@ export const TESORERIA_MODELS = {
 
   pagos: {
     table: 'pagos',
+    archivable: true,
     audit: true,
     fields: {
       numero: { type: 'TEXT', default: '' },
@@ -54,6 +55,7 @@ export const TESORERIA_MODELS = {
       observaciones: { type: 'TEXT', default: '' },
       snapshot_json: { type: 'TEXT', default: '' },
       archivado: { type: 'INTEGER', notNull: true, default: 0, boolean: true },
+      version: { type: 'INTEGER', notNull: true, default: 1 },
     },
     indexes: [
       { name: 'idx_pagos_compra', columns: ['compra_id'] },
@@ -64,6 +66,7 @@ export const TESORERIA_MODELS = {
 
   cobros: {
     table: 'cobros',
+    archivable: true,
     audit: true,
     fields: {
       numero: { type: 'TEXT', default: '' },
@@ -84,6 +87,7 @@ export const TESORERIA_MODELS = {
       observaciones: { type: 'TEXT', default: '' },
       snapshot_json: { type: 'TEXT', default: '' },
       archivado: { type: 'INTEGER', notNull: true, default: 0, boolean: true },
+      version: { type: 'INTEGER', notNull: true, default: 1 },
     },
     indexes: [
       { name: 'idx_cobros_venta', columns: ['venta_id'] },

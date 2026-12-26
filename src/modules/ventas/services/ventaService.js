@@ -110,12 +110,13 @@ function aplicarPresentacionesVenta(lineas) {
   });
 }
 
-function sanitizeVentaLineas(lineas, caracter = 'fiscal', tipoComp = 'FA-B') {
+function sanitizeVentaLineas(lineas, caracter = 'fiscal', tipoComp = 'FA-B', catalogoImpuestos = null) {
   return sanitizeDocumentoLineas(lineas, {
     caracter,
     tipoComprobante: tipoComp,
     defaultUdm: 'pares',
     allowTiposLinea: true,
+    catalogoImpuestos,
   });
 }
 
@@ -184,6 +185,7 @@ export class VentaService {
     if (pagination) {
       const qb = baseQuery();
       if (!incluir_archivadas) qb.where('v.archivado', 0);
+      else qb.incluirArchivadas();
       qb.searchWhere(['v.numero', 'v.tipo_comprobante', 'c.nombre'], pagination.search);
       const pageRes = qb.paginate({
         ...pagination,
@@ -194,6 +196,7 @@ export class VentaService {
       const todasQ = applyFilters(this.ventaRepo.query('v').select('v.*'))
         .innerJoin('contactos', 'c', 'c.id', 'v.contacto_id');
       if (!incluir_archivadas) todasQ.where('v.archivado', 0);
+      else todasQ.incluirArchivadas();
       todasQ.searchWhere(['v.numero', 'v.tipo_comprobante', 'c.nombre'], pagination.search);
       const todas = conCobrado(todasQ.all());
       const cobradoPorId = new Map(todas.map((v) => [Number(v.id), v.cobrado]));
@@ -211,7 +214,9 @@ export class VentaService {
         kpis,
       };
     }
-    return conCobrado(baseQuery().all());
+    const todasQ = baseQuery();
+    if (incluir_archivadas) todasQ.incluirArchivadas();
+    return conCobrado(todasQ.all());
   }
 
   getVentaById(id) {
@@ -380,7 +385,7 @@ export class VentaService {
       estado,
     });
   }
-  validateLineasImpuestos(b.lineas, { dominio: DOMINIOS_COMERCIALES.VENTAS });
+  const impMapVenta = validateLineasImpuestos(b.lineas, { dominio: DOMINIOS_COMERCIALES.VENTAS });
 
   const diarioId = b.diario_id
     ? Number(b.diario_id)
@@ -423,11 +428,11 @@ export class VentaService {
         return l;
       })
     : [];
-  const lineas = sanitizeVentaLineas(aplicarPresentacionesVenta(rawLineas), caracter, tipoComprobante);
+  const lineas = sanitizeVentaLineas(aplicarPresentacionesVenta(rawLineas), caracter, tipoComprobante, impMapVenta);
   const { neto, ivaMonto, alicuotaIva, impuestos, otrosImpuestosMonto, total } = computeDocumentoTotales(
     lineas,
     b.impuestos,
-    { fallbackNeto: Number(b.neto) || Number(b.total) || 0, fallbackAlicuotaIva: b.alicuota_iva ?? 0 },
+    { fallbackNeto: Number(b.neto) || Number(b.total) || 0, fallbackAlicuotaIva: b.alicuota_iva ?? 0, catalogoImpuestos: impMapVenta },
   );
 
   const fecha = b.fecha || new Date().toISOString().slice(0, 10);
@@ -604,6 +609,12 @@ export class VentaService {
   const ex = getVentaById(id);
   if (!ex) return false;
   const prev = ex.venta;
+  if (b.version !== undefined && Number(b.version) !== Number(prev.version || 1)) {
+    const err = new Error('La venta fue modificada por otro usuario: recargá la pantalla y volvé a intentar.');
+    err.status = 409;
+    err.codigo = 'conflicto_version';
+    throw err;
+  }
   const prevLineas = ex.lineas;
   const estado = b.estado !== undefined ? b.estado : prev.estado;
   if (prev.estado !== estado) {
@@ -625,13 +636,15 @@ export class VentaService {
   const tipoComprobante = caracter === 'interno'
     ? (b.tipo_comprobante || prev.tipo_comprobante || defaultIntComp)
     : (b.tipo_comprobante !== undefined ? b.tipo_comprobante : (prev.tipo_comprobante || 'FA-B'));
-  const lineas = b.lineas !== undefined ? sanitizeVentaLineas(aplicarPresentacionesVenta(b.lineas), caracter, tipoComprobante) : prevLineas;
+  const impMapVentaUpd = b.lineas !== undefined ? validateLineasImpuestos(b.lineas, { dominio: DOMINIOS_COMERCIALES.VENTAS }) : null;
+  const lineas = b.lineas !== undefined ? sanitizeVentaLineas(aplicarPresentacionesVenta(b.lineas), caracter, tipoComprobante, impMapVentaUpd) : prevLineas;
   const { neto, ivaMonto, alicuotaIva, impuestos, otrosImpuestosMonto, total } = computeDocumentoTotales(
     lineas,
     b.impuestos !== undefined ? b.impuestos : ex.impuestos,
     {
       fallbackNeto: b.neto !== undefined ? Number(b.neto) : prev.neto,
       fallbackAlicuotaIva: b.alicuota_iva !== undefined ? b.alicuota_iva : prev.alicuota_iva,
+      catalogoImpuestos: impMapVentaUpd,
     },
   );
 
@@ -699,7 +712,7 @@ export class VentaService {
       observaciones: b.observaciones !== undefined ? b.observaciones.trim() : prev.observaciones,
       ...(b.vendedor_usuario_id !== undefined ? { vendedor_usuario_id: resolverVendedorVenta({ vendedor_usuario_id: b.vendedor_usuario_id }, contactoIdFinal, null) } : {}),
       ...(b.comisionista_contacto_id !== undefined ? { comisionista_contacto_id: resolverComisionistaVenta({ comisionista_contacto_id: b.comisionista_contacto_id }, contactoIdFinal, null) } : {}),
-    }, user);
+    }, user, { versionEsperada: b.version });
 
     if (b.lineas !== undefined) {
       ventaLineaRepo.query().where('venta_id', Number(id)).delete();

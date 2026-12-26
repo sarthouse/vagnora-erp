@@ -1,6 +1,7 @@
 export const COMPRAS_MODELS = {
   compras: {
     table: 'compras',
+    archivable: true,
     audit: true,
     fields: {
       numero: { type: 'TEXT', default: '' },
@@ -57,6 +58,7 @@ export const COMPRAS_MODELS = {
       motivo_anulacion: { type: 'TEXT', default: '' },
       fecha_confirmacion: { type: 'TEXT', default: '' },
       archivado: { type: 'INTEGER', notNull: true, default: 0, boolean: true },
+      version: { type: 'INTEGER', notNull: true, default: 1 },
     },
     indexes: [
       { name: 'idx_compras_contacto', columns: ['contacto_id', 'fecha'] },

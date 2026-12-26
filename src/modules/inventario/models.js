@@ -234,6 +234,7 @@ export const INVENTARIO_MODELS = {
 
   operaciones_stock: {
     table: 'operaciones_stock',
+    archivable: true,
     audit: true,
     fields: {
       numero: { type: 'TEXT', notNull: true },

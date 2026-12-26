@@ -4,6 +4,8 @@ import { getWritableColumns, validateAgainstModel } from './schemaBuilder.js';
 import { QueryBuilder } from './QueryBuilder.js';
 import { parseCustomFields, validateAndMergeCustomFieldsForDb } from './customFields.js';
 import { getActiveEmpresaId } from './empresaContext.js';
+import { convertirPlaceholders } from '../db/dialect.js';
+import { envolverStatement } from '../db/queryStats.js';
 
 // Correlación de auditoría: agrupa los cambios de una operación compuesta
 // (ej. el cambio guiado de un caso) bajo un mismo id en entidad_cambios.
@@ -55,6 +57,12 @@ export class BaseRepository {
     return this.empresaId ?? getActiveEmpresaId();
   }
 
+  /** Único punto de prepare del repo: convierte placeholders según el dialecto activo (§6). */
+  _prepare(sql) {
+    const sqlFinal = convertirPlaceholders(sql);
+    return envolverStatement(this.db.prepare(sqlFinal), sqlFinal);
+  }
+
   withEmpresa(empresaId) {
     return new BaseRepository({
       model: this.model,
@@ -96,7 +104,11 @@ export class BaseRepository {
     return row;
   }
 
-  findAll({ where = '1=1', params = [], orderBy = this.defaultOrder, limit = null } = {}) {
+  _esArchivable() {
+    return Boolean(this.model?.archivable && this.model?.fields?.archivado);
+  }
+
+  findAll({ where = '1=1', params = [], orderBy = this.defaultOrder, limit = null, incluirArchivadas = false } = {}) {
     const limitSql = limit ? ` LIMIT ${Number(limit)}` : '';
     const empId = this._resolveEmpresaId();
     let finalWhere = where;
@@ -108,8 +120,11 @@ export class BaseRepository {
       finalWhere = `(${where}) AND (empresa_id IS NULL OR empresa_id = ?)`;
       finalParams.push(empId);
     }
-    const rows = this.db
-      .prepare(`SELECT * FROM ${this.table} WHERE ${finalWhere} ORDER BY ${orderBy}${limitSql}`)
+    if (this._esArchivable() && !incluirArchivadas) {
+      finalWhere = `(${finalWhere}) AND archivado = 0`;
+    }
+    const rows = this._prepare(
+      `SELECT * FROM ${this.table} WHERE ${finalWhere} ORDER BY ${orderBy}${limitSql}`)
       .all(...finalParams);
     return this.model?.fields?.custom_fields_json ? rows.map(r => this._hydrateRow(r)) : rows;
   }
@@ -125,7 +140,7 @@ export class BaseRepository {
       sql += ' AND (empresa_id IS NULL OR empresa_id = ?)';
       params.push(empId);
     }
-    const row = this.db.prepare(sql).get(...params) ?? null;
+    const row = this._prepare(sql).get(...params) ?? null;
     return this._hydrateRow(row);
   }
 
@@ -199,7 +214,68 @@ export class BaseRepository {
     });
   }
 
+  _targetsUnicos() {
+    const targets = [];
+    for (const [col, f] of Object.entries(this.model?.fields || {})) {
+      if (f?.unique) targets.push([col]);
+    }
+    for (const idx of this.model?.indexes || []) {
+      if (idx?.unique && Array.isArray(idx.columns)) targets.push([...idx.columns]);
+    }
+    for (const c of this.model?.constraints || []) {
+      const m = String(c || '').match(/^UNIQUE\((.*)\)$/i);
+      if (m) targets.push(m[1].split(',').map((s) => s.trim()).filter(Boolean));
+    }
+    return targets;
+  }
+
+  _upsertAtomico(uniqueWhere = {}, data = {}, actor = null) {
+    if (!this.model || ENTIDADES_CON_HISTORIAL.has(this.table)) return null;
+    const claves = Object.keys(uniqueWhere || {});
+    if (!claves.length || claves.some((k) => uniqueWhere[k] === undefined || uniqueWhere[k] === null)) return null;
+    const payload = this._prepararPayloadCreate({ ...uniqueWhere, ...data }, actor);
+    const targetEsperado = new Set(claves);
+    if (this.model.scopedByEmpresa && payload.empresa_id !== undefined) targetEsperado.add('empresa_id');
+    const target = this._targetsUnicos().find((cols) => cols.length === targetEsperado.size && cols.every((c) => targetEsperado.has(c)));
+    if (!target) return null;
+    try {
+      this.validate({ ...uniqueWhere, ...data });
+    } catch {
+      return null; // la validación completa no aplica: manda el camino clásico (partial si existe)
+    }
+    const cols = Object.keys(payload);
+    if (!cols.length) return null;
+    const pkRetorno = this._pkRetorno();
+    const excluidos = new Set([...target, 'empresa_id', 'autor_id', 'autor_nombre', 'version']);
+    if (pkRetorno) excluidos.add(pkRetorno);
+    excluidos.add(this.primaryKey);
+    const colsUpdate = cols.filter((c) => !excluidos.has(c));
+    const params = cols.map((c) => payload[c]);
+    const tieneVersion = this._tieneVersion();
+    let accion;
+    if (colsUpdate.length === 0 && !tieneVersion && !(this.audit && this.columns?.includes('updated_at'))) {
+      accion = 'DO NOTHING';
+    } else {
+      const sets = colsUpdate.map((c) => `${c} = EXCLUDED.${c}`);
+      if (tieneVersion) sets.push('version = version + 1');
+      if (this.audit && this.columns?.includes('updated_at') && !colsUpdate.includes('updated_at')) {
+        sets.push('updated_at = ?');
+        params.push(new Date().toISOString().slice(0, 19).replace('T', ' '));
+      }
+      accion = `DO UPDATE SET ${sets.join(', ')}`;
+    }
+    const placeholders = cols.map(() => '?').join(', ');
+    const sql = `INSERT INTO ${this.table} (${cols.join(', ')}) VALUES (${placeholders}) ON CONFLICT (${target.join(', ')}) ${accion}${pkRetorno ? ` RETURNING ${pkRetorno}` : ''}`;
+    const fila = this._prepare(sql).get(...params);
+    if (pkRetorno && fila?.[pkRetorno] !== undefined && fila?.[pkRetorno] !== null) {
+      return this.findBy({ [pkRetorno]: fila[pkRetorno] }) || this.findById(fila[pkRetorno]);
+    }
+    return this.findBy(uniqueWhere);
+  }
+
   upsert(uniqueWhere = {}, data = {}, actor = null) {
+    const atomico = this._upsertAtomico(uniqueWhere, data, actor);
+    if (atomico) return atomico;
     return this.transaction(() => {
       const existing = this.findBy(uniqueWhere);
       if (existing) {
@@ -211,6 +287,54 @@ export class BaseRepository {
       this.validate(payload);
       const id = this.create(payload, actor);
       return this.findById(id);
+    });
+  }
+
+  /**
+   * Creación idempotente (§20): si ya existe una fila con la clave única,
+   * devuelve la existente sin tocarla (reintentos seguros de POS offline,
+   * importaciones y webhooks). Con UNIQUE declarada coincidente el insert es
+   * atómico (`ON CONFLICT DO NOTHING`); sin ella, busca-y-crea en transacción.
+   * Devuelve `{ id, creado, registro }`.
+   */
+  createIfAbsent(uniqueWhere = {}, data = {}, actor = null) {
+    const existentePrevia = this.findBy(uniqueWhere);
+    if (existentePrevia) {
+      const pk = this._pkRetorno() || this.primaryKey;
+      return { id: existentePrevia[pk] ?? existentePrevia[this.primaryKey], creado: false, registro: existentePrevia };
+    }
+    const claves = Object.keys(uniqueWhere || {});
+    const sinClaveInvalida = claves.length > 0 && claves.every((k) => uniqueWhere[k] !== undefined && uniqueWhere[k] !== null);
+    if (sinClaveInvalida && !ENTIDADES_CON_HISTORIAL.has(this.table)) {
+      const payload = this._prepararPayloadCreate({ ...uniqueWhere, ...data }, actor);
+      const targetEsperado = new Set(claves);
+      if (this.model?.scopedByEmpresa && payload.empresa_id !== undefined) targetEsperado.add('empresa_id');
+      const target = this._targetsUnicos().find((cols) => cols.length === targetEsperado.size && cols.every((c) => targetEsperado.has(c)));
+      const pkRetorno = this._pkRetorno();
+      if (target && pkRetorno) {
+        const cols = Object.keys(payload);
+        const placeholders = cols.map(() => '?').join(', ');
+        const fila = this._prepare(
+          `INSERT INTO ${this.table} (${cols.join(', ')}) VALUES (${placeholders}) ON CONFLICT (${target.join(', ')}) DO NOTHING RETURNING ${pkRetorno}`)
+          .get(...cols.map((c) => payload[c]));
+        if (fila?.[pkRetorno] !== undefined && fila?.[pkRetorno] !== null) {
+          const registro = this.findBy({ [pkRetorno]: fila[pkRetorno] }) || this.findById(fila[pkRetorno]);
+          return { id: Number(fila[pkRetorno]), creado: true, registro };
+        }
+        const registro = this.findBy(uniqueWhere);
+        if (registro) return { id: registro[pkRetorno] ?? registro[this.primaryKey], creado: false, registro };
+      }
+    }
+    return this.transaction(() => {
+      const existente = this.findBy(uniqueWhere);
+      if (existente) {
+        const pk = this._pkRetorno() || this.primaryKey;
+        return { id: existente[pk] ?? existente[this.primaryKey], creado: false, registro: existente };
+      }
+      const payload = { ...uniqueWhere, ...data };
+      this.validate(payload);
+      const id = this.create(payload, actor);
+      return { id, creado: true, registro: this.findById(id) };
     });
   }
 
@@ -236,7 +360,7 @@ export class BaseRepository {
   _registrarCambioEntidad({ entidadId, accion, campo = '', valorAnterior = '', valorNuevo = '', actor = null } = {}) {
     try {
       if (!ENTIDADES_CON_HISTORIAL.has(this.table)) return;
-      this.db.prepare(
+      this._prepare(
         `INSERT INTO entidad_cambios (empresa_id, tipo_entidad, entidad_id, accion, campo, valor_anterior, valor_nuevo, usuario_id, creado_en, correlation_id)
          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       ).run(
@@ -254,8 +378,18 @@ export class BaseRepository {
     } catch { /* el historial nunca debe romper la operación principal */ }
   }
 
-  create(data, actor = null) {
+  _pkRetorno() {
+    const pkDeclarada = Object.entries(this.model?.fields || {}).find(([, f]) => f?.primaryKey)?.[0];
+    return pkDeclarada || (this.model?.primaryKey === false ? null : this.primaryKey);
+  }
+
+  _tieneVersion() {
+    return Boolean(this.model?.fields?.version);
+  }
+
+  _prepararPayloadCreate(data, actor = null) {
     const payload = this._filterPayload(data);
+    if (this._tieneVersion() && payload.version === undefined) payload.version = 1;
     if (this.model?.scopedByEmpresa) {
       // El tenant lo manda el contexto (o el repo withEmpresa), nunca el
       // payload: evita crear registros en otra empresa por inyección.
@@ -279,13 +413,30 @@ export class BaseRepository {
       payload.actualizado_por_id = actor.id || null;
       payload.actualizado_por_nombre = actor.nombre || actor.username || '';
     }
+    return payload;
+  }
+
+  create(data, actor = null) {
+    const payload = this._prepararPayloadCreate(data, actor);
     const cols = Object.keys(payload);
     if (cols.length === 0) throw new Error(`No hay campos válidos para insertar en ${this.table}`);
     const placeholders = cols.map(() => '?').join(', ');
-    const info = this.db
-      .prepare(`INSERT INTO ${this.table} (${cols.join(', ')}) VALUES (${placeholders})`)
-      .run(...cols.map(c => payload[c]));
-    const nuevoId = Number(info.lastInsertRowid);
+    // RETURNING (válido en SQLite y Postgres) en vez de lastInsertRowid:
+    // un dialecto menos en la capa central, camino al driver pg (§6).
+    // La PK puede no llamarse `id` (ej. sesiones.token): manda la declarada en el modelo.
+    const pkRetorno = this._pkRetorno();
+    let nuevoId;
+    if (pkRetorno) {
+      const fila = this._prepare(
+        `INSERT INTO ${this.table} (${cols.join(', ')}) VALUES (${placeholders}) RETURNING ${pkRetorno}`)
+        .get(...cols.map(c => payload[c]));
+      nuevoId = Number(fila?.[pkRetorno]);
+    } else {
+      const info = this._prepare(
+        `INSERT INTO ${this.table} (${cols.join(', ')}) VALUES (${placeholders})`)
+        .run(...cols.map(c => payload[c]));
+      nuevoId = Number(info.lastInsertRowid);
+    }
     this._registrarCambioEntidad({
       entidadId: nuevoId,
       accion: 'creacion',
@@ -296,10 +447,79 @@ export class BaseRepository {
     return nuevoId;
   }
 
-  update(id, data, actor = null) {
+  /**
+   * Inserción masiva: misma preparación que create() (columnas, empresa,
+   * custom fields y auditoría) en sentencias multi-fila por lote, todo dentro
+   * de una única transacción. Devuelve los ids en el orden de entrada.
+   */
+  insertMany(filas = [], actor = null) {
+    if (!Array.isArray(filas) || filas.length === 0) return [];
+    return this.transaction(() => {
+      const payloads = filas.map((data) => this._prepararPayloadCreate(data, actor));
+      const vistas = new Set();
+      const cols = [];
+      const agregarCol = (col) => {
+        if (!vistas.has(col)) { vistas.add(col); cols.push(col); }
+      };
+      if (this.columns) {
+        for (const col of this.columns) {
+          if (payloads.some((p) => Object.hasOwn(p, col))) agregarCol(col);
+        }
+      }
+      for (const payload of payloads) Object.keys(payload).forEach(agregarCol);
+      if (cols.length === 0) throw new Error(`No hay campos válidos para insertar en ${this.table}`);
+
+      const pkRetorno = this._pkRetorno();
+      const ids = [];
+      if (!pkRetorno) {
+        for (const payload of payloads) {
+          const placeholders = cols.map(() => '?').join(', ');
+          const info = this._prepare(
+            `INSERT INTO ${this.table} (${cols.join(', ')}) VALUES (${placeholders})`)
+            .run(...cols.map((c) => (payload[c] === undefined ? null : payload[c])));
+          ids.push(Number(info.lastInsertRowid));
+        }
+      } else {
+        const maxParams = 900;
+        const filasPorLote = Math.max(1, Math.floor(maxParams / cols.length));
+        for (let desde = 0; desde < payloads.length; desde += filasPorLote) {
+          const lote = payloads.slice(desde, desde + filasPorLote);
+          const valores = lote.map(() => `(${cols.map(() => '?').join(', ')})`).join(', ');
+          const params = lote.flatMap((payload) => cols.map((c) => (payload[c] === undefined ? null : payload[c])));
+          const filasOut = this._prepare(
+            `INSERT INTO ${this.table} (${cols.join(', ')}) VALUES ${valores} RETURNING ${pkRetorno}`)
+            .all(...params);
+          for (const fila of filasOut) ids.push(Number(fila?.[pkRetorno]));
+        }
+      }
+
+      payloads.forEach((payload, i) => {
+        this._registrarCambioEntidad({
+          entidadId: ids[i],
+          accion: 'creacion',
+          campo: payload.estado !== undefined ? 'estado' : '',
+          valorNuevo: payload.estado ?? '',
+          actor,
+        });
+      });
+      return ids;
+    });
+  }
+
+  update(id, data, actor = null, opciones = {}) {
     const existing = this.findById(id);
     if (!existing) return false;
     const payload = this._filterPayload(data);
+    // Concurrencia optimista (§20): si el modelo tiene `version`, toda
+    // actualización la incrementa; si el caller declara la esperada
+    // (opciones.versionEsperada o data.version), el UPDATE solo aplica si
+    // nadie más guardó antes. `version` nunca se setea desde el payload.
+    const tieneVersion = this._tieneVersion();
+    const versionEsperadaRaw = opciones.versionEsperada ?? opciones.expectedVersion ?? data?.version;
+    const versionEsperada = tieneVersion && versionEsperadaRaw !== undefined && versionEsperadaRaw !== null
+      ? Number(versionEsperadaRaw)
+      : null;
+    if (tieneVersion) delete payload.version;
     // empresa_id nunca se mueve por update (scoped ni shared).
     if (this.model?.scopedByEmpresa || this.model?.sharedByEmpresa) {
       delete payload.empresa_id;
@@ -322,11 +542,27 @@ export class BaseRepository {
       payload.updated_at = new Date().toISOString().slice(0, 19).replace('T', ' ');
     }
     const cols = Object.keys(payload);
-    if (cols.length === 0) return true;
-    const setSql = cols.map(c => `${c} = ?`).join(', ');
-    this.db
-      .prepare(`UPDATE ${this.table} SET ${setSql} WHERE ${this.primaryKey} = ?`)
-      .run(...cols.map(c => payload[c]), Number(id));
+    if (cols.length === 0 && !tieneVersion) return true;
+    const setSql = [
+      ...cols.map(c => `${c} = ?`),
+      ...(tieneVersion ? ['version = version + 1'] : []),
+    ].join(', ');
+    const whereSql = versionEsperada !== null
+      ? `${this.primaryKey} = ? AND version = ?`
+      : `${this.primaryKey} = ?`;
+    const paramsUpdate = [...cols.map(c => payload[c]), Number(id)];
+    if (versionEsperada !== null) paramsUpdate.push(versionEsperada);
+    const infoUpdate = this._prepare(
+      `UPDATE ${this.table} SET ${setSql} WHERE ${whereSql}`)
+      .run(...paramsUpdate);
+    if (versionEsperada !== null && infoUpdate.changes === 0) {
+      const err = new Error('El documento fue modificado por otro usuario: recargá la pantalla y volvé a intentar.');
+      err.status = 409;
+      err.codigo = 'conflicto_version';
+      err.version_actual = Number(existing.version);
+      err.version_esperada = versionEsperada;
+      throw err;
+    }
     if (ENTIDADES_CON_HISTORIAL.has(this.table)) {
       let registrados = 0;
       for (const col of cols) {
@@ -356,7 +592,7 @@ export class BaseRepository {
       sql += ' AND empresa_id = ?';
       params.push(empId);
     }
-    const info = this.db.prepare(sql).run(...params);
+    const info = this._prepare(sql).run(...params);
     return info.changes > 0;
   }
 
@@ -382,7 +618,7 @@ export class BaseRepository {
     const params = setUpdated
       ? [piso, ahora, Number(id), ...emp.params]
       : [piso, Number(id), ...emp.params];
-    const fila = this.db.prepare(sql).get(...params);
+    const fila = this._prepare(sql).get(...params);
     return fila ? Number(fila[columna]) - 1 : null;
   }
 
@@ -395,7 +631,7 @@ export class BaseRepository {
     const params = setUpdated
       ? [minimo, ahora, Number(id), ...emp.params]
       : [minimo, Number(id), ...emp.params];
-    const info = this.db.prepare(sql).run(...params);
+    const info = this._prepare(sql).run(...params);
     return info.changes > 0;
   }
 

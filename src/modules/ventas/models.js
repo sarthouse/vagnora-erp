@@ -32,6 +32,7 @@ export const VENTAS_MODELS = {
 
   ventas: {
     table: 'ventas',
+    archivable: true,
     audit: true,
     fields: {
       numero: { type: 'TEXT', default: '' },
@@ -103,6 +104,7 @@ export const VENTAS_MODELS = {
       motivo_anulacion: { type: 'TEXT', default: '' },
       fecha_confirmacion: { type: 'TEXT', default: '' },
       archivado: { type: 'INTEGER', notNull: true, default: 0, boolean: true },
+      version: { type: 'INTEGER', notNull: true, default: 1 },
     },
     indexes: [
       { name: 'idx_ventas_contacto', columns: ['contacto_id', 'fecha'] },
