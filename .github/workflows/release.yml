@@ -1,0 +1,87 @@
+name: Release
+
+# Al taggear vX.Y.Z se generan las notas con scripts/releaseNotes.mjs
+# (desde el tag anterior) y se publican como GitHub Release. El tag lo crea
+# el operador siguiendo docs/PRODUCCION.md: este workflow no despliega nada
+# (Hostinger redespliega desde main) ni commitea, solo publica las notas.
+# El modo manual (workflow_dispatch) genera una vista previa como artefacto,
+# sin crear ninguna release.
+
+on:
+  push:
+    tags: ['v*.*.*']
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Versión a previsualizar (ej. 0.11.0); vacío = sin encabezado de versión'
+        required: false
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout (historial y tags completos)
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Setup Node.js 24
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+
+      - name: Generar borrador de notas
+        shell: bash
+        env:
+          REF_TYPE: ${{ github.ref_type }}
+          REF_NAME: ${{ github.ref_name }}
+          INPUT_VERSION: ${{ inputs.version }}
+        run: |
+          TAG=""
+          VERSION=""
+          if [ "$REF_TYPE" = "tag" ]; then
+            TAG="$REF_NAME"
+            VERSION="${TAG#v}"
+          elif [ -n "$INPUT_VERSION" ]; then
+            VERSION="$INPUT_VERSION"
+            TAG="v$VERSION"
+          fi
+          PREV="$(git tag --sort=-v:refname | grep -v "^${TAG}$" | head -n 1 || true)"
+          if [ -n "$TAG" ] && [ -n "$PREV" ]; then
+            RANGE="$PREV..$TAG"
+          elif [ -n "$PREV" ]; then
+            RANGE="$PREV..HEAD"
+          elif [ -n "$TAG" ]; then
+            RANGE="$TAG"
+          else
+            RANGE="HEAD~20..HEAD"
+          fi
+          echo "Rango: $RANGE (versión: ${VERSION:-sin encabezado})"
+          ARGS=("$RANGE" --out RELEASE_NOTES.md)
+          if [ -n "$VERSION" ]; then ARGS+=(--version "$VERSION"); fi
+          node scripts/releaseNotes.mjs "${ARGS[@]}"
+          echo "----- RELEASE_NOTES.md -----"
+          cat RELEASE_NOTES.md
+          echo "TAG=$TAG" >> "$GITHUB_ENV"
+
+      - name: Publicar GitHub Release (solo en tags)
+        if: github.ref_type == 'tag'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release edit "$TAG" --notes-file RELEASE_NOTES.md
+          else
+            gh release create "$TAG" --title "Vagnora ERP $TAG" --notes-file RELEASE_NOTES.md
+          fi
+
+      - name: Subir vista previa (solo manual)
+        if: github.event_name == 'workflow_dispatch'
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-notes-preview
+          path: RELEASE_NOTES.md
