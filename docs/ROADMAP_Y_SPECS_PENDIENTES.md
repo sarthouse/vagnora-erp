@@ -38,7 +38,7 @@
 | 27 | §33 Compras (aprobación de OC por monto, puente pronóstico→OC) | S/M | Umbrales configurables; el pronóstico ya existe en Flujo de Stock |
 | 28 | §34 Cobranza sistemática (recordatorios sobre aging) | M | Reusa SMS (§11), correo y el cuadre/aging ya visibles |
 | 29 | §35 Conteo cíclico guiado (snapshot→diferencias→ajuste aprobado) | M | ✅ Cerrado: snapshot→carga→ajuste al aprobar, pantalla propia |
-| 30 | §37 Documentos: versionado y vencimientos con alerta (ACL y aprobación después) | S/M | Los datos ya están modelados (estados + `fecha_fin`); falta historial, job y circuito |
+| 30 | §37 Documentos: versionado y vencimientos con alerta (ACL y aprobación después) + Legal societario/concursal | M | Incluye comunicaciones, libro de participaciones, concurso/quiebra y actuaciones (peritos/inspecciones) dentro del módulo Legal existente |
 | 31 | §36 Proyectos: presupuesto vs. real por centro, plantillas y resumen por proyecto | S/M | Reusa §32 (presupuestos) y §21 (envíos programados) |
 | 32 | §38 Archivos: búsqueda de texto en adjuntos (el resto, barato) | M/L | La búsqueda requiere pipeline de extracción en el worker |
 | 33 | §39 Conversaciones, llamadas y UI (borradores, salud TURN, IA con contexto, reunión desde calendario) | S/M | Pantalla, fijados, tema oscuro y toasts accesibles ya existen; arranca por quick wins |
@@ -699,7 +699,7 @@ Hoy el ajuste de stock es manual y directo. El circuito guiado: **snapshot** de 
 - Un proyecto nuevo desde plantilla trae hitos, tareas y documentos base editables, sin tocar la plantilla.
 - El resumen por proyecto llega en horario/frecuencia configurados y queda registrado como envío más.
 
-## 37. Documentos: versionado, vencimientos, ACL y aprobación multinivel — [PENDIENTE S/M]
+## 37. Documentos: versionado, vencimientos, ACL y aprobación multinivel + Legal societario y concursal — [PENDIENTE M]
 
 **Ya está (verificado):** carpetas con árbol (`parent_id`), cláusulas, plantillas de documento, contratos con estados `Borrador → En Revisión → Pendiente Firma → Vigente → Por Vencer → Vencido`, `fecha_fin` + `dias_preaviso`, y firma electrónica con tokens. **Falta:**
 
@@ -708,11 +708,20 @@ Hoy el ajuste de stock es manual y directo. El circuito guiado: **snapshot** de 
 - **Permisos por carpeta**: ACL propia por carpeta (legales, RRHH) sobre el árbol existente; sin ACL, rige el permiso del módulo como hoy.
 - **Aprobación multinivel**: hacer cumplir el circuito Borrador→En Revisión→Pendiente Firma→Vigente con responsables por paso (transiciones gateadas por rol/responsable, no solo el enum).
 
+**Legal societario y concursal** (dentro del módulo Legal existente; sociedades, expedientes, documentos cifrados, intimaciones y planes de pago ya están — no es un módulo nuevo). Normativa: Ley 19.550 (sociedades), Ley 24.522 (concursos y quiebras), RG IGJ 7/2015, CPCCN arts. 457–478 (pericias). CNV (hechos relevantes) solo para emisoras abiertas: fuera de scope.
+
+- **Comunicaciones**: registro unificado de comunicaciones **internas a socios/accionistas** (convocatorias, información art. 55 LSC, dividendos) y **públicas/registrales** (edictos arts. 10 y 60 LSC, convocatoria a asamblea art. 237 —5 días de publicación, anticipación 10–30 días—, comunicaciones IGJ). Campos: tipo, canal/medio, destinatarios, fecha límite y de publicación/envío, estado, y constancia como documento (esta sección). El sistema registra y alerta vencimientos; **no** publica edictos ni tramita online ante IGJ/CNV/juzgado.
+- **Acciones y tenencias (libro de participaciones)**: sub-entidad de la sociedad (`legal_participaciones` + movimientos): titular, clase/cantidad, % del capital actualizado por movimiento (emisión, transferencia, aumento/reducción). SA/SAS: libro de registro de acciones (art. 213 LSC; SAS admite registro digital). SRL: cuotas-partes con cesión comunicada a la gerencia (art. 152) y su comunicación registral. Sin cálculo de quórums/mayorías ni valuación de participaciones.
+- **Concurso y quiebra**: especialización del expediente (hoy `concurso`/`quiebra` son solo etiqueta): etapas con vencimientos legales parametrizables según Ley 24.522 —apertura y edictos (art. 27), verificación de créditos (art. 32), informe del síndico (art. 39), exclusividad de 90 días (art. 43), propuesta/acuerdo/homologación (arts. 43–52), APE (arts. 69–76); en quiebra, desapoderamiento, realización e informe final/distribución (art. 218+)—, síndico y juzgado, créditos propios verificados (presentado/admitido/observado con montos) y plan de pagos esperado con su impacto contable (previsión/deterioro, §26). Sin escritos judiciales ni cálculo de la propuesta concursal.
+- **Peritos, inspecciones y sindicatura**: «actuaciones de terceros» sobre expediente o sociedad: profesional u organismo (perito judicial —plazo de informe art. 472 CPCCN—, inspección IGJ/fiscal/laboral/municipal, síndico societario arts. 284+ LSC), fechas y plazos, acta/informe como documento cifrado, resultado y honorarios/costos, con vencimientos reutilizando el patrón de intimaciones/movimientos.
+
 ### Criterio de aceptación
 
 - Subir una versión nueva no destruye la anterior: se puede descargar cualquiera y ver autor/fecha de cada una.
 - Un contrato que entra en ventana de preaviso aparece como alerta en el estado operativo sin abrir Contratos.
 - Una carpeta con ACL restringida no es visible para usuarios fuera de ella, ni por listado ni por link directo.
+- Una comunicación (interna o pública/registral) vencida o por vencer aparece como alerta con su constancia adjunta; el libro de participaciones cuadra al 100 % tras cada movimiento transferido.
+- Un concurso cargado muestra sus etapas con vencimiento (verificación, exclusividad, homologación) y el estado de cada crédito verificado propio; una actuación (perito/inspección) muestra plazo, informe y resultado sin salir del expediente.
 
 ## 38. Archivos: búsqueda de texto, organización, links y retención — [PENDIENTE M/L]
 
