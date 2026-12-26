@@ -3985,6 +3985,34 @@ export async function renderMensajesView() {
     mostrarVista('buscar');
     cargarBuscar();
   });
+  // La caja de la sidebar comparte el mismo circuito que el panel de
+  // búsqueda avanzada (GET /api/mensajes/buscar): al tipear abre el panel
+  // y busca en todos los mensajes; al limpiar vuelve a la lista.
+  const sidebarBuscarInput = root.querySelector('#msg-buscar-input');
+  let timerSidebarBuscar = null;
+  const ejecutarBuscarSidebar = () => {
+    const texto = (sidebarBuscarInput?.value || '').trim();
+    const qInput = root.querySelector('#msg-buscar-q');
+    if (qInput) qInput.value = texto;
+    if (!texto) { mostrarVista('inicio'); return; }
+    if (texto.length < 2) return;
+    mostrarVista('buscar');
+    void cargarBuscar();
+  };
+  sidebarBuscarInput?.addEventListener('input', () => {
+    clearTimeout(timerSidebarBuscar);
+    timerSidebarBuscar = setTimeout(ejecutarBuscarSidebar, 300);
+  });
+  sidebarBuscarInput?.addEventListener('search', () => {
+    clearTimeout(timerSidebarBuscar);
+    ejecutarBuscarSidebar();
+  });
+  sidebarBuscarInput?.addEventListener('keydown', (e) => {
+    if (e.key !== 'Enter') return;
+    e.preventDefault();
+    clearTimeout(timerSidebarBuscar);
+    ejecutarBuscarSidebar();
+  });
   root.querySelector('#msg-mi-estado')?.addEventListener('change', guardarEstado);
   root.querySelector('#msg-push-activar')?.addEventListener('click', async () => {
     try {

@@ -56,3 +56,27 @@ test('archivar: un canal archivado sale de la lista del usuario sin afectarlo a 
     assert.ok(conv2.canales.some((c) => Number(c.id) === canalId), 'al desarchivar vuelve a la lista');
   });
 });
+
+test('buscarMensajes: encuentra por cuerpo entre conversaciones propias y no filtra las ajenas', async () => {
+  await withIsolatedDb(async () => {
+    const id1 = authSvc.createUsuario({ username: 'buscar_uno', nombre: 'Buscar Uno', password: 'ArchiSeguro123' });
+    const id2 = authSvc.createUsuario({ username: 'buscar_dos', nombre: 'Buscar Dos', password: 'ArchiSeguro123' });
+    const id3 = authSvc.createUsuario({ username: 'buscar_tres', nombre: 'Buscar Tres', password: 'ArchiSeguro123' });
+    const u1 = { id: id1, nombre: 'Buscar Uno', username: 'buscar_uno' };
+    const u2 = { id: id2, nombre: 'Buscar Dos', username: 'buscar_dos' };
+    const u3 = { id: id3, nombre: 'Buscar Tres', username: 'buscar_tres' };
+
+    svc.enviarMensaje(u1, { destinatario_usuario_id: id2, cuerpo: 'El elefante blanco llegó el martes' });
+    svc.enviarMensaje(u1, { destinatario_usuario_id: id2, cuerpo: 'otra cosa sin la palabra clave' });
+
+    const propios = svc.buscarMensajes(u2, { q: 'elefante' });
+    assert.equal(propios.total, 1);
+    assert.ok(propios.resultados[0].cuerpo.includes('elefante'));
+    assert.ok(propios.resultados[0].contexto, 'cada resultado trae su contexto para abrir la conversación');
+
+    const ajeno = svc.buscarMensajes(u3, { q: 'elefante' });
+    assert.equal(ajeno.total, 0, 'un tercero no ve mensajes de conversaciones ajenas');
+
+    assert.throws(() => svc.buscarMensajes(u2, { q: 'e' }), /al menos 2 caracteres/);
+  });
+});
