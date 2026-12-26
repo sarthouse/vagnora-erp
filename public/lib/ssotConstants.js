@@ -195,6 +195,7 @@ export const ESTADOS_MAIL = Object.freeze({
 
 export const ESTADOS_OC = Object.freeze({
   BORRADOR: 'Borrador',
+  PENDIENTE_APROBACION: 'Pendiente Aprobación',
   ENVIADA: 'Enviada',
   RECIBIDA_PARCIAL: 'Recibida Parcial',
   FACTURADA: 'Facturada',

@@ -68,6 +68,7 @@ const EMPRESA_BASE_FIELDS = {
   sms_eventos_json: { type: 'TEXT', notNull: true, default: '{}', trim: false },
   pos_medio_pago_defecto: { type: 'TEXT', default: 'Efectivo' },
   pos_tope_consumidor_final: { type: 'REAL', notNull: true, default: 0 },
+  compras_aprobacion_monto: { type: 'REAL', notNull: true, default: 0, min: 0 },
   pos_descuento_max_pct: { type: 'REAL', notNull: true, default: -1 },
   formato_decimales_monto: { type: 'INTEGER', notNull: true, default: 2, min: 0 },
   formato_decimales_cantidad: { type: 'INTEGER', notNull: true, default: 3, min: 0 },

@@ -96,7 +96,7 @@ router.put('/api/ordenes-compra/:id/lineas-orden', ({ params, body, user }) => (
 router.put('/api/ordenes-compra/lineas/:id', ({ params, body, user }) => { orNotFound(ocSvc.updateOrdenCompraLinea(Number(params.id), body, user), 'Línea de OC no encontrada'); return { ok: true }; });
 router.del('/api/ordenes-compra/lineas/:id', ({ params, user }) => { orNotFound(ocSvc.deleteOrdenCompraLinea(Number(params.id), user), 'Línea de OC no encontrada'); return { ok: true }; });
 router.post('/api/ordenes-compra/:id/lineas', ({ params, body, user }) => ({ id: ocSvc.addOrdenCompraLinea(Number(params.id), body, user) }));
-router.post('/api/ordenes-compra/:id/enviar', ({ params, user }) => { orNotFound(ocSvc.enviarOrdenCompra(Number(params.id), user), 'Orden de Compra no encontrada'); return { ok: true }; }, { status: 200 });
+router.post('/api/ordenes-compra/:id/enviar', ({ params, user }) => { orNotFound(ocSvc.enviarOrdenCompra(Number(params.id), user), 'Orden de Compra no encontrada'); return { ok: true, estado: ocSvc.getOrdenCompraById(Number(params.id))?.orden?.estado || null }; }, { status: 200 });
 router.post('/api/ordenes-compra/:id/cancelar', ({ params, user }) => { orNotFound(ocSvc.cancelarOrdenCompra(Number(params.id), user), 'Orden de Compra no encontrada'); return { ok: true }; }, { status: 200 });
 router.post('/api/ordenes-compra/:id/convertir-compra', ({ params, body, user }) => ocSvc.convertirOrdenCompraACompra(Number(params.id), body, user));
 

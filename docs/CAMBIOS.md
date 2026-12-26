@@ -41,6 +41,7 @@ Cambios ya mergeados en trabajo sobre `dev`, pendientes de próximo tag:
 ### Robustez interna
 
 - **Seguridad operativa**: ensayos de recuperación automáticos mensuales con evidencia (si un ensayo vence o falla, el estado operativo avisa), auditoría de cambios por entidad con cadena de control verificable, y escaneo de dependencias en cada merge.
+- **Aprobación de compras por monto**: configurás un umbral y las órdenes de compra que lo superan quedan Pendientes de Aprobación hasta que las envíe un usuario con el permiso «Compras · Aprobar órdenes».
 
 - Registros únicos (SSOT) para códigos AFIP de comprobante/documento, condición IVA y estados de canales, con nueva **Regla 19** en la auditoría que bloquea duplicarlos fuera de su fuente.
 - **Operaciones delicadas con re-confirmación de contraseña**: anular documentos confirmados, cerrar/reabrir períodos, aplicar la plantilla de cuentas, amortizar o dar de baja activos, restaurar respaldos y resetear el 2FA ajeno ahora piden tu contraseña actual en el momento (además del permiso de tu rol).

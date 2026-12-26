@@ -161,7 +161,7 @@ export const COMPRAS_MODELS = {
         type: 'TEXT',
         notNull: true,
         default: 'Borrador',
-        enum: ['Borrador', 'Enviada', 'Recibida Parcial', 'Facturada', 'Cancelada'],
+        enum: ['Borrador', 'Pendiente Aprobación', 'Enviada', 'Recibida Parcial', 'Facturada', 'Cancelada'],
       },
       origen_tipo: { type: 'TEXT', default: '' },
       origen_id: { type: 'INTEGER' },

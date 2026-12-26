@@ -173,6 +173,7 @@ function buildEmpresaPayload(b, cur = {}) {
     fichajes_habilitados: b.fichajes_habilitados !== undefined ? (b.fichajes_habilitados ? 1 : 0) : (cur.fichajes_habilitados ?? 1),
     pos_medio_pago_defecto: b.pos_medio_pago_defecto !== undefined ? (String(b.pos_medio_pago_defecto || '').trim() || 'Efectivo') : (cur.pos_medio_pago_defecto || 'Efectivo'),
     pos_tope_consumidor_final: b.pos_tope_consumidor_final !== undefined ? Math.max(0, Number(b.pos_tope_consumidor_final) || 0) : Math.max(0, Number(cur.pos_tope_consumidor_final) || 0),
+    compras_aprobacion_monto: b.compras_aprobacion_monto !== undefined ? Math.max(0, Number(b.compras_aprobacion_monto) || 0) : Math.max(0, Number(cur.compras_aprobacion_monto) || 0),
     pos_descuento_max_pct: b.pos_descuento_max_pct !== undefined ? Math.max(-1, Math.min(100, Number(b.pos_descuento_max_pct ?? -1))) : (cur.pos_descuento_max_pct ?? -1),
     pos_recargos_json: b.pos_recargos_json !== undefined ? sanitizarRecargosPos(b.pos_recargos_json) : (cur.pos_recargos_json || '{}'),
     pos_redondeo_vuelto: b.pos_redondeo_vuelto !== undefined ? Math.max(0, Number(b.pos_redondeo_vuelto) || 0) : (cur.pos_redondeo_vuelto ?? 0),

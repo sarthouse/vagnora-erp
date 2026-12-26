@@ -650,7 +650,7 @@ Tres ítems chicos sobre datos e infraestructura que ya existen (presupuestos po
 
 ## 33. Compras: aprobación de OC por monto y puente pronóstico→OC — [PENDIENTE S/M]
 
-- **Aprobación de orden de compra por monto**: umbral configurable por empresa; sobre el umbral, confirmar/enviar la OC exige el permiso fino `compras.aprobar` (mismo patrón `assertFinePermission` de las operaciones delicadas), con la orden visible en borrador para quien la cargó. Bajo el umbral, el circuito actual no cambia.
+- **Aprobación de orden de compra por monto** ✅: umbral configurable por empresa (`compras_aprobacion_monto`, 0 = desactivado); sobre el umbral, enviar exige el permiso fino `compras.aprobar` (catálogo de permisos) — sin permiso, la orden queda **Pendiente Aprobación** (nuevo estado en la SM) hasta que un aprobador la envíe; convertir a compra también está gateado. Bajo el umbral, el circuito no cambia. Verificado en `tests/aprobacionOc.test.js`.
 - **Sugerencia de compra desde el pronóstico**: botón en Flujo de Stock que, desde la proyección de ventas ya calculada (`getProyeccionVentas`: cantidades a comprar por producto), genera la orden de compra en borrador con el proveedor habitual de cada plantilla — un click revisable, nunca un envío automático.
 
 ### Criterio de aceptación

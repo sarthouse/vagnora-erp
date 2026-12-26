@@ -8,13 +8,16 @@ import { validateLineasImpuestos } from '../../comercial/services/documentoComer
 import { resolverPrecioCompra } from '../../comercial/services/condicionesComercialesService.js';
 import { domainBus } from '../../../core/eventBus.js';
 import { registerDomainSubscribers } from '../../domainEvents.js';
+import { hasPermission } from '../../base/services/authService.js';
+import { getEmpresaConfig } from '../../base/services/configService.js';
 
 export const ocRepo = new BaseRepository({ model: MODELS.ordenes_compra });
 export const ocLineaRepo = new BaseRepository({ model: MODELS.orden_compra_lineas });
 const impuestoRepo = new BaseRepository({ model: MODELS.impuestos_config });
 
 export const OC_SM = createStateMachine({
-  [ESTADOS_OC.BORRADOR]: [ESTADOS_OC.ENVIADA, ESTADOS_OC.FACTURADA, ESTADOS_OC.CANCELADA],
+  [ESTADOS_OC.BORRADOR]: [ESTADOS_OC.PENDIENTE_APROBACION, ESTADOS_OC.ENVIADA, ESTADOS_OC.FACTURADA, ESTADOS_OC.CANCELADA],
+  [ESTADOS_OC.PENDIENTE_APROBACION]: [ESTADOS_OC.ENVIADA, ESTADOS_OC.FACTURADA, ESTADOS_OC.CANCELADA],
   [ESTADOS_OC.ENVIADA]: [ESTADOS_OC.RECIBIDA_PARCIAL, ESTADOS_OC.FACTURADA, ESTADOS_OC.CANCELADA],
   [ESTADOS_OC.RECIBIDA_PARCIAL]: [ESTADOS_OC.FACTURADA, ESTADOS_OC.CANCELADA],
   [ESTADOS_OC.FACTURADA]: [],
@@ -144,11 +147,33 @@ export class OrdenCompraService {
     ocLineaRepo: olRepo = ocLineaRepo,
     impuestoRepo: iRepo = impuestoRepo,
     compraService = null,
+    empresaConfigFn = null,
   } = {}) {
     this.ocRepo = oRepo;
     this.ocLineaRepo = olRepo;
     this.impuestoRepo = iRepo;
     this.compraService = compraService;
+    this.empresaConfigFn = empresaConfigFn || getEmpresaConfig;
+  }
+
+  _umbralAprobacionOC() {
+    try {
+      const cfg = this.empresaConfigFn() || {};
+      const umbral = Number(cfg.compras_aprobacion_monto || 0);
+      return Number.isFinite(umbral) && umbral > 0 ? umbral : 0;
+    } catch { return 0; }
+  }
+
+  _puedeAprobarOC(user) {
+    try { return hasPermission(user, 'compras.aprobar'); } catch { return false; }
+  }
+
+  /** Total estimado de la orden y si supera el umbral de aprobación (§33). */
+  _requiereAprobacionOC(ex) {
+    const umbral = this._umbralAprobacionOC();
+    if (!(umbral > 0)) return { requiere: false, total: 0, umbral: 0 };
+    const total = Number(calcTotalEstimado(ex?.lineas || [], getImpuestosMap()) || 0);
+    return { requiere: total > umbral, total, umbral };
   }
 
   listOrdenesCompra({ proveedor_id, estado } = {}) {
@@ -459,6 +484,22 @@ export class OrdenCompraService {
   enviarOrdenCompra(id, user = null) {
     const ex = this.getOrdenCompraById(id);
     if (!ex) return false;
+    // Aprobación por monto (§33): sobre el umbral, enviar exige el permiso
+    // fino compras.aprobar; sin permiso, la orden queda Pendiente Aprobación.
+    const { requiere, umbral } = this._requiereAprobacionOC(ex);
+    if (requiere && !this._puedeAprobarOC(user)) {
+      if (ex.orden.estado === ESTADOS_OC.BORRADOR) {
+        OC_SM.assertTransition(ex.orden.estado, ESTADOS_OC.PENDIENTE_APROBACION);
+        this.ocRepo.update(id, { estado: ESTADOS_OC.PENDIENTE_APROBACION }, user);
+        registerDomainSubscribers();
+        domainBus.emit('orden_compra.aprobacion_solicitada', {
+          orden: this.getOrdenCompraById(id)?.orden || ex.orden,
+          user,
+        });
+        return true;
+      }
+      throw new Error(`Esta orden supera el monto de aprobación ($ ${Number(umbral).toLocaleString('es-AR')}) y requiere el permiso compras.aprobar.`);
+    }
     OC_SM.assertTransition(ex.orden.estado, ESTADOS_OC.ENVIADA);
     if (!ex.lineas.length) {
       throw new Error('La Orden de Compra debe tener al menos un ítem para enviarse.');
@@ -511,6 +552,10 @@ export class OrdenCompraService {
     const ex = this.getOrdenCompraById(ocId);
     if (!ex) throw new Error('Orden de Compra no encontrada');
     const oc = ex.orden;
+    const { requiere: requiereAp, umbral: umbralOc } = this._requiereAprobacionOC(ex);
+    if (requiereAp && !this._puedeAprobarOC(user)) {
+      throw new Error(`Esta orden supera el monto de aprobación ($ ${Number(umbralOc).toLocaleString('es-AR')}) y requiere el permiso compras.aprobar.`);
+    }
     OC_SM.assertTransition(oc.estado, ESTADOS_OC.FACTURADA);
     if (!ex.lineas.length) {
       throw new Error('La Orden de Compra no tiene ítems para facturar.');

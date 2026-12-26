@@ -53,7 +53,7 @@ Facturas de proveedor y órdenes de compra. La orden precede a la factura: se em
 
 ![Listado de compras con su saldo pendiente de pago.](assets/manual/compras.png)
 
-- Creá la orden de compra con proveedor, líneas y fecha de entrega estimada. Las cantidades se normalizan solas al mínimo y múltiplo de la tarifa del proveedor.
+- Creá la orden de compra con proveedor, líneas y fecha de entrega estimada. Las cantidades se normalizan solas al mínimo y múltiplo de la tarifa del proveedor. Si configuraste un **monto de aprobación** (Configuración), las órdenes que lo superan quedan *Pendientes de Aprobación* hasta que las envíe un usuario con el permiso «Compras · Aprobar órdenes».
 - Al recibir la factura del proveedor, registrala contra la orden: las líneas traen el snapshot de presentación si era compra por caja o pack.
 - Al confirmar con recepción inmediata, el stock ingresa en unidades base y el último costo queda por unidad, nunca por paquete.
 - El pago se registra desde la ficha de la compra o desde Tesorería.

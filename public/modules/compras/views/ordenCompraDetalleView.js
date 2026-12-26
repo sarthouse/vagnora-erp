@@ -145,14 +145,17 @@ export async function renderOrdenCompraDetalleView({ id } = {}) {
       href: '/ordenes-compra',
     });
   } else {
-    if (orden.estado === ESTADOS_OC.BORRADOR) {
+    if (orden.estado === ESTADOS_OC.BORRADOR || orden.estado === ESTADOS_OC.PENDIENTE_APROBACION) {
+      const esPendienteAprobacion = orden.estado === ESTADOS_OC.PENDIENTE_APROBACION;
       actions.push({
-        label: 'Marcar como Enviada',
-        className: 'btn btn-secondary',
+        label: esPendienteAprobacion ? 'Aprobar y enviar' : 'Marcar como Enviada',
+        className: esPendienteAprobacion ? 'btn btn-primary' : 'btn btn-secondary',
         onClick: async () => {
           try {
-            await api(`/api/ordenes-compra/${id}/enviar`, { method: 'POST', body: '{}' });
-            toast('Orden de Compra marcada como Enviada');
+            const res = await api(`/api/ordenes-compra/${id}/enviar`, { method: 'POST', body: '{}' });
+            toast(res?.estado === ESTADOS_OC.PENDIENTE_APROBACION
+              ? 'Orden pendiente de aprobación (supera el monto configurado)'
+              : 'Orden de Compra marcada como Enviada');
             await renderOrdenCompraDetalleView({ id });
           } catch (err) { toast(err.message, true); }
         },
