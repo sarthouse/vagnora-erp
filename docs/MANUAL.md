@@ -161,6 +161,8 @@ Partida doble completa: los documentos operativos generan sus asientos solos y l
 - **Recurrentes y Presupuestos** (menú Configuración): las **plantillas recurrentes** generan solas el borrador del asiento cada mes el día indicado (alquiler, servicios, sueldos) para revisar y confirmar en el Libro Diario; al guardarlas también alimentan la proyección del flujo de caja. Los **presupuestos por centro de costo** se comparan contra el real devengado (incluye los pagos directos con centro de costo) mostrando la desviación del período.
 - La solapa **Retenciones sufridas** lista, por impuesto, las percepciones sufridas en compras y retenciones sufridas en ventas del período, con régimen y jurisdicción: es el insumo computable para tus liquidaciones. Los anticipos de Ganancias se cargan como VEP contra la cuenta *Anticipos de Ganancias* de la plantilla Responsable Inscripto.
 
+![Recurrentes y Presupuestos: plantillas con generación de borradores, presupuesto por centro de costo y retenciones sufridas.](assets/manual/contabilidad-planificacion.png)
+
 ## Nómina
 
 Legajos, liquidaciones y licencias con el convenio CCT como fuente única de escalas y categorías.
