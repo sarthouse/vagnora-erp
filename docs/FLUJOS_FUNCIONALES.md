@@ -188,8 +188,10 @@ stateDiagram-v2
     state "Activos Fijos (ACTIVO_SM)" as AF {
         [*] --> Activo
         Activo --> Amortizado : Vida util completada
-        Activo --> Dado_de_Baja : Dado de Baja (asiento valor residual)
-        Amortizado --> Dado_de_Baja : Dado de Baja
+        Activo --> Activo : Revaluo (asiento a Reserva o resultado)
+        Amortizado --> Activo : Revaluo positivo (asiento a Reserva)
+        Activo --> Dado_de_Baja : Baja (asiento valor residual) o Baja por venta (comprobante asociado + resultado)
+        Amortizado --> Dado_de_Baja : Baja
         Dado_de_Baja --> [*]
     }
 ```

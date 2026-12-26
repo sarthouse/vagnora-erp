@@ -3,6 +3,12 @@
 > Una línea por ítem: qué se entregó y dónde verificarlo (código/tests/commits). El detalle de diseño original queda en el historial git del roadmap.
 > **Convención:** al cerrar un ítem del roadmap se agrega su línea acá y el ítem deja de existir en el roadmap (sin punteros). Las referencias §N de este changelog usan la numeración vigente al momento del cierre (renumerado el 2026-12-12 y el 2026-12-22 al retirar los ítems cerrados).
 
+## 2026-12-26 - SMS de vencimientos, activos fijos completo y envíos programados (dev, sin publicar)
+
+- ✅ **SMS de vencimientos (§11):** la cola `sms_salientes` suma el binding opt-in `vencimientos` — cheques de terceros en cartera próximos a vencer y facturas por cobrar con saldo, deduplicados por referencia con la fecha de vencimiento (`8176dc2`).
+- ✅ **Activos fijos completo (§23):** depreciación mensual automática por worker (`amortizacion_mensual`) e integrada al cierre mensual (idempotente, sin amortizar altas posteriores al período), baja por venta con comprobante interno de contado asociado y resultado contra el valor neto contable, y revalúo con asiento a la Reserva por Revalúo (3.1.03) o a resultado, con constancia en observaciones (`924255f`).
+- ✅ **Envíos programados (§21):** resumen del dueño, tableros y reportes guardados por correo en horario/frecuencia por empresa (cola `envios_programados`, registro en Correo, degradación legible sin SMTP), más fuente de stock, pivote de dos dimensiones, exportación PDF declarativa y comandos del bot `reporte <nombre>` / `tablero <nombre>` (`6fb64f9`, `f013a29`).
+
 ## 2026-12-26 - Planificación contable, VEPs e indicadores de ciclo (dev, sin publicar)
 
 - · **Pantallas de recurrentes y presupuestos (§29):** administración completa de plantillas recurrentes (editor de líneas con cuadre en vivo, activación, generación manual de vencidos vía `POST /api/tesoreria/asientos-recurrentes/generar`) y presupuestos por centro de costo con comparativo, en `/contabilidad/planificacion` (`05bdf82`).

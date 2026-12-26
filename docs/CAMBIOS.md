@@ -14,6 +14,7 @@ Cambios ya mergeados en trabajo sobre `dev`, pendientes de próximo tag:
 - **Unificación con el flujo de caja**: cada plantilla recurrente espeja automáticamente su proyección mensual en Tesorería, sin cargarla dos veces.
 - **Monotributista como consumidor final**: las compras/ventas con IVA no computable ya no rompen al cargar — el IVA va entero al gasto o al ingreso según corresponda.
 - **Retenciones sufridas por impuesto**: analítico nuevo (compras/ventas) en la misma pantalla, insumo para liquidaciones; la plantilla Responsable Inscripto suma la cuenta *Anticipos de Ganancias*.
+- **Activos fijos completo**: la amortización mensual corre sola (worker y al cerrar el mes, sin duplicar), la baja por venta genera su comprobante asociado con el resultado contra el valor neto contable, y el revalúo asienta contra la Reserva por Revalúo o a resultado, con constancia en la ficha.
 
 ### Tesorería e impuestos
 
@@ -25,6 +26,12 @@ Cambios ya mergeados en trabajo sobre `dev`, pendientes de próximo tag:
 
 - **WooCommerce**: los dígitos del documento mandan sobre el tipo declarado (11 = CUIT/CUIL, 7-8 = DNI Consumidor Final); campo tipo de documento configurable por tienda; solo los estados facturables crean venta/cobro.
 - **Conversaciones**: menú de comandos unificado (`/ayuda` abre el menú, sin enviar nada al bot), el rayito queda solo para respuestas rápidas, búsqueda global desde la sidebar andando, y `/estado` guarda efectivamente tu texto de presencia.
+
+### Informes y correo
+
+- **Envíos programados (Tableros e informes)**: el resumen del dueño (ventas, caja, cheques por vencer, stock crítico y pendientes), un tablero o un reporte guardado salen por correo en el horario y la frecuencia elegidos (diaria, semanal o mensual), con PDF y CSV adjuntos en los reportes. Sin correo configurado, el intento queda asentado con el motivo legible.
+- **Reportes a medida**: suma la fuente de stock, la segunda agrupación (pivote) y la exportación en PDF además del CSV.
+- **Bot**: `reporte <nombre>` y `tablero <nombre>` ejecutan lo guardado y contestan con el resumen y el gráfico.
 
 ### Robustez interna
 
@@ -66,7 +73,7 @@ Cambios ya mergeados en trabajo sobre `dev`, pendientes de próximo tag:
 
 - **Mensajes**: al entrar ya no se abre una conversación sola; se vuelve a la lista con un botón para no perderse. La búsqueda de la sidebar encuentra mensajes en todas tus conversaciones, y el comando para tu texto de estado ya guarda correctamente.
 - **Canales online**: el mismo cliente se reconoce al comprar por WooCommerce o por Mercado Libre (sin duplicarse), las ventas importadas no se duplican aunque se reimporten, y el stock y los precios se publican en todos los canales desde un solo lugar (automático al cambiar un precio).
-- **SMS transaccional**: avisos cortos por Twilio (venta confirmada, despacho y pago de Mercado Pago en revisión) con registro de cada envío, reintentos acotados y activación por evento en Proveedores transaccionales. Sin proveedor configurado, todo se omite sin bloquear nada.
+- **SMS transaccional**: avisos cortos por Twilio (venta confirmada, despacho y pago de Mercado Pago en revisión) con registro de cada envío, reintentos acotados y activación por evento en Proveedores transaccionales. El evento de vencimientos avisa cheques en cartera y facturas próximas a vencer, sin repetir avisos. Sin proveedor configurado, todo se omite sin bloquear nada.
 - **Selector de empresa**: muestra razón social, nombre de fantasía o CUIT según esté cargado.
 - **Interruptores más claros**: los activado/desactivado de formularios y configuraciones se ven como interruptores de encendido.
 - **Accesibilidad**: foco visible al navegar con teclado y auditoría automática de contraste y textos alternativos.

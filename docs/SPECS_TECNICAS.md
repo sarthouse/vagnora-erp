@@ -80,6 +80,7 @@ La autorización RBAC por prefijo se resuelve de forma declarativa por módulo e
 | `POST` | `/api/importar/{contactos,proveedores,productos,clientes}` | `sistema.config` | `importService` — Importación atómica CSV o XLSX (base64), con `dryRun` y errores por fila/columna; `GET /api/importar/plantilla/:entity` descarga la plantilla XLSX |
 | `GET/POST` | `/api/json/entidades`, `/api/json/plantilla/:entidad`, `/api/json/exportar/:entidad` (+`?formato=xlsx`), `/api/json/importar/:entidad` (+`archivo_base64` XLSX plano) | `sistema.config` | `jsonExchangeService` — Intercambio JSON round-trip y respaldo XLSX plano por entidad (motor `src/core/xlsxEngine.js`) |
 | `GET/POST/PUT` | `/api/afip/{config,generar-keys,csr/download,subir-crt,entorno,estado,padron/:cuit,xml,xml/:id/download}` | `sistema.config` | `afipService` — Certificados, Padrón A5 y logs XML |
+| `GET/POST/PUT/DELETE` | `/api/config/bi/{fuentes,ejecutar,exportar-pdf,definiciones,tableros,envios}` (+`definiciones/:id/ejecutar`, `tableros/panel-dueno`, `envios/:id/enviar`) | `sistema.config` | `reportesBiService`, `enviosProgramadosService` — BI a medida (§21): fuentes ventas/compras/stock por allowlist, pivote `agrupar2`, PDF declarativo; envíos programados (resumen del dueño/tablero/reporte) por correo vía `mailService` con cola `envios_programados`; activos: depreciación automática y revalúo en `/api/activos/*` (§23) |
 
 ### Inventario, Producción y Tareas
 

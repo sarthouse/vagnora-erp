@@ -34,8 +34,8 @@ export function registerContabilidadTours() {
         target: '[data-tour="page-header"]',
         title: 'Activos Fijos y Amortizaciones',
         whatIsIt: 'Lleva el control de bienes de uso (máquinas, computadoras, vehículos) y su desgaste mensual/anual.',
-        body: 'Cargá el bien con su valor de origen, vida útil y cuentas contables, y generá las cuotas de amortización con su asiento automático.',
-        tip: 'El sistema evita que amortices dos veces el mismo período.',
+        body: 'Cargá el bien con su valor de origen, vida útil y cuentas contables. La amortización corre sola cada mes (y al cerrar el mes), pero también podés ejecutarla a mano con su asiento automático. Para vender un bien, cargá el precio y el cliente en la baja: se genera el comprobante asociado y el resultado contra el valor neto.',
+        tip: 'El sistema evita que amortices dos veces el mismo período. Con el botón de revalúo ajustás el valor neto con un asiento nuevo (a la Reserva por Revalúo si sube), sin tocar la historia.',
       },
       {
         id: 'cntb-planificacion',
