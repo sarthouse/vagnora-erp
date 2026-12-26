@@ -16,6 +16,7 @@ import { specCuentaCorriente } from '../print/cuentaCorrienteDeclarativo.js';
 import { getMargenConsolidado } from '../services/margenConsolidadoService.js';
 import { defaultConciliacionBancariaService } from '../services/conciliacionBancariaService.js';
 import { defaultPrestamoService } from '../services/prestamoService.js';
+import * as indSvc from '../services/indicadoresService.js';
 import { defaultIndicesService } from '../services/indicesService.js';
 import { specCarpetaCredito } from '../print/carpetaCreditoDeclarativo.js';
 
@@ -199,6 +200,10 @@ const router = createRouter()
     cuenta_id: query.get('cuenta_id') || undefined,
   }))
   .get('/api/tesoreria/flujo-operativo', () => tesSvc.getFlujoOperativo())
+  .get('/api/tesoreria/indicadores', ({ query }) => indSvc.getIndicadores({
+    desde: query.get('desde') || undefined,
+    hasta: query.get('hasta') || undefined,
+  }))
   .get('/api/tesoreria/flujo-proyectado', ({ query }) => tesSvc.getFlujoProyectado({
     desde: query.get('desde') || undefined,
     hasta: query.get('hasta') || undefined,
