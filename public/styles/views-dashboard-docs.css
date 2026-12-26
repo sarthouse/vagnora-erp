@@ -935,12 +935,12 @@
   font-size: var(--fs-lg);
   font-weight: var(--fw-bold);
 }
-.dash-apps-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(126px, 1fr)); gap: 12px; }
-.dash-app-card { display: flex; flex-direction: column; align-items: center; text-align: center; gap: 8px; padding: 14px 10px; border: 1px solid transparent; border-radius: var(--radius-lg); background: transparent; color: var(--text-primary); text-decoration: none; transition: transform 0.14s ease, background 0.14s ease, border-color 0.14s ease; }
-.dash-app-card:hover { background: var(--surface-alt); border-color: var(--border); transform: translateY(-2px); }
-.dash-app-icon { display: inline-flex; align-items: center; justify-content: center; width: 52px; height: 52px; border-radius: 14px; overflow: hidden; box-shadow: var(--shadow-sm); }
-.dash-app-icon svg { width: 52px; height: 52px; display: block; }
-.dash-app-nombre { font-weight: var(--fw-medium); font-size: var(--fs-xs); color: var(--text-secondary); text-align: center; line-height: 1.25; }
+.dash-apps-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(76px, 1fr)); gap: 8px; }
+.dash-app-card { display: flex; flex-direction: column; align-items: center; text-align: center; gap: 6px; padding: 10px 4px; border: 1px solid var(--border); border-radius: var(--radius-lg); background: linear-gradient(180deg, var(--surface-alt), var(--surface)); color: var(--text-primary); text-decoration: none; box-shadow: var(--shadow-sm); min-width: 0; transition: transform 0.14s ease, border-color 0.14s ease, box-shadow 0.14s ease; }
+.dash-app-card:hover { border-color: var(--accent); box-shadow: 0 6px 20px var(--accent-bg); transform: translateY(-2px); }
+.dash-app-icon { display: inline-flex; align-items: center; justify-content: center; width: 46px; height: 46px; border-radius: 12px; overflow: hidden; box-shadow: var(--shadow-sm); flex-shrink: 0; }
+.dash-app-icon svg { width: 46px; height: 46px; display: block; }
+.dash-app-nombre { font-weight: var(--fw-medium); font-size: 11px; color: var(--text-secondary); text-align: center; line-height: 1.2; overflow-wrap: anywhere; }
 .dash-app-card:hover .dash-app-nombre { color: var(--text-primary); }
 .navbar-module-icon { display: inline-flex; align-items: center; margin-right: 8px; vertical-align: middle; border-radius: 4px; overflow: hidden; }
 .navbar-module-icon svg { width: 18px; height: 18px; display: block; }

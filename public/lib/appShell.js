@@ -354,9 +354,9 @@ export function mountAppShell(targetEl = document.body) {
     }
     return `<a class="tab" href="${it.href}" data-link${it.perm ? ` data-perm="${it.perm}"` : ''}${Array.isArray(it.permAny) ? ` data-perm-any="${it.permAny.join(',')}"` : ''}${it.moduleId ? ` data-module-id="${it.moduleId}"` : ''}>${it.label}</a>`;
   };
-  const navHtml = NAV_GROUPS.map(g => `
+  const navHtml = [...NAV_GROUPS].sort((a, b) => a.title.localeCompare(b.title, 'es')).map(g => `
     <details class="nav-group" data-group="${g.key}"${g.moduleId ? ` data-module-id="${g.moduleId}"` : ''}>
-      <summary class="nav-group-title">${g.title}</summary>
+      <summary class="nav-group-title"><span class="sidebar-group-lead"><span class="sidebar-group-icon">${APP_ICONS[g.key] || ICONS[ICONO_POR_GRUPO_NAV[g.key] || 'columns'] || ''}</span><span>${g.title}</span></span></summary>
       <div class="nav-group-items">
         ${g.items.map(renderNavItem).join('')}
       </div>
@@ -465,15 +465,20 @@ export function mountAppShell(targetEl = document.body) {
 
     <div class="app-shell" id="app-shell">
       <aside class="sidebar" id="sidebar" data-tour="sidebar">
+        <div class="sidebar-top">
+          <a href="/" data-link class="sidebar-brand" title="Ir al Dashboard" aria-label="Ir al Dashboard">
+            <img src="/favicon.svg" alt="VG" width="26" height="26" />
+            <span>Vagnora<span class="brand-erp">ERP</span></span>
+          </a>
+          <button type="button" class="sidebar-close-btn" id="btn-close-sidebar" aria-label="Cerrar menú" title="Cerrar menú">×</button>
+        </div>
         <nav class="sidebar-nav" id="main-nav">
-          <a class="tab sx-a58b07" href="/" data-link>Dashboard</a>
-          <button type="button" class="sidebar-search-btn js-cmd-palette" title="Ir a pantalla (Ctrl+K)">
-            ${SEARCH_ICON_SVG}
-            <span>Ir a...</span>
-            <kbd>Ctrl+K</kbd>
-          </button>
           ${navHtml}
         </nav>
+        <div class="sidebar-footer-actions">
+          <button type="button" class="sidebar-footer-btn" id="sidebar-btn-theme">Tema</button>
+          <button type="button" class="sidebar-footer-btn" id="sidebar-btn-help">Tutoriales</button>
+        </div>
       </aside>
       <div class="sidebar-backdrop" id="sidebar-backdrop"></div>
       <main class="container main-content" id="app-view" tabindex="-1"></main>
@@ -497,6 +502,38 @@ export function mountAppShell(targetEl = document.body) {
   initNavbar();
   initScanMode();
   initNotifPanel();
+
+  const sidebarEl = document.getElementById('sidebar');
+  const sincronizarDrawerActivo = () => {
+    const path = String(window.location.pathname || '/').replace(/\/+$/, '') || '/';
+    let mejorLink = null;
+    let mejorLen = -1;
+    sidebarEl?.querySelectorAll('#main-nav a.tab[href]').forEach((a) => {
+      const href = String(a.getAttribute('href') || '').split('?')[0].replace(/\/+$/, '') || '/';
+      const coincide = href === path || (href !== '/' && path.startsWith(`${href}/`));
+      a.classList.remove('active');
+      if (coincide && href.length > mejorLen) { mejorLen = href.length; mejorLink = a; }
+    });
+    sidebarEl?.querySelectorAll('#main-nav details.nav-group').forEach((g) => g.classList.remove('has-active'));
+    if (mejorLink) {
+      mejorLink.classList.add('active');
+      const sg = mejorLink.closest('details.nav-subgroup');
+      if (sg) sg.open = true;
+      const grp = mejorLink.closest('details.nav-group');
+      if (grp) { grp.classList.add('has-active'); grp.open = true; }
+    }
+  };
+  document.getElementById('btn-toggle-sidebar')?.addEventListener('click', sincronizarDrawerActivo);
+  sidebarEl?.querySelector('#btn-close-sidebar')?.addEventListener('click', () => {
+    document.getElementById('app-shell')?.classList.remove('sidebar-open');
+  });
+  sidebarEl?.querySelector('#sidebar-btn-theme')?.addEventListener('click', () => {
+    document.getElementById('btn-theme-toggle-nav')?.click();
+  });
+  sidebarEl?.querySelector('#sidebar-btn-help')?.addEventListener('click', () => {
+    document.getElementById('app-shell')?.classList.remove('sidebar-open');
+    document.getElementById('btn-topbar-tutorials')?.click();
+  });
 }
 
 function initNotifPanel() {
