@@ -112,6 +112,7 @@ export const VENTAS_MODELS = {
       { name: 'idx_ventas_empresa_proyecto', columns: ['empresa_id', 'proyecto_id'] },
       { name: 'idx_ventas_clase_estado', columns: ['clase_documento', 'estado', 'fecha'] },
       { name: 'idx_ventas_origen', columns: ['comprobante_origen_id'] },
+      { name: 'idx_ventas_fuente_externa', columns: ['empresa_id', 'external_source', 'external_id'] },
       { name: 'idx_ventas_client_tx', columns: ['empresa_id', 'client_tx_id'] },
       { name: 'idx_ventas_numero_key', columns: ['empresa_id', 'tipo_comprobante', 'punto_venta', 'numero'] },
     ],

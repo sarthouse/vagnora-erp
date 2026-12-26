@@ -6,6 +6,7 @@ import { MODELS } from '../src/db/models.js';
 import { BaseRepository } from '../src/core/BaseRepository.js';
 import * as contactoSvc from '../src/modules/contactos/services/contactoService.js';
 import { resolveOrUpsertContactoFromWoo } from '../src/modules/woocommerce/services/wooService.js';
+import { buscarVentaPorClaveExterna } from '../src/modules/base/services/clavesExternasService.js';
 
 /**
  * Integración entre canales online: identidad única de cliente, dedup
@@ -54,5 +55,24 @@ test('Cliente único entre canales: el matcher encuentra por id externo, CUIT no
       campoExterno: 'woo_id', idExterno: 777001, cuit: '', email: '',
     });
     assert.equal(porWooId?.id, existente.id);
+  });
+});
+
+test('Dedup declarativa (§29): la venta importada se encuentra por (fuente, clave externa)', async () => {
+  await withIsolatedDb(async () => {
+    const contactoRepo = new BaseRepository({ model: MODELS.contactos });
+    const ventaRepo = new BaseRepository({ model: MODELS.ventas });
+    const cliId = contactoRepo.create({ nombre: 'Cliente Dedup', email: 'dedup@ejemplo.com', es_cliente: 1, activo: 1 });
+    const ventaId = ventaRepo.create({
+      fecha: '2026-11-14', contacto_id: cliId, total: 1210,
+      external_source: 'woocommerce', external_id: '88123',
+    });
+
+    assert.equal(buscarVentaPorClaveExterna('woocommerce', '88123')?.id, ventaId);
+    assert.equal(buscarVentaPorClaveExterna('WooCommerce', 88123)?.id, ventaId);
+    assert.equal(buscarVentaPorClaveExterna('woocommerce', '99999'), null);
+    assert.equal(buscarVentaPorClaveExterna('mercadolibre', '88123'), null, 'la clave es por fuente: no cruza canales');
+    assert.equal(buscarVentaPorClaveExterna('fuente_inventada', '88123'), null);
+    assert.equal(buscarVentaPorClaveExterna('woocommerce', ''), null);
   });
 });

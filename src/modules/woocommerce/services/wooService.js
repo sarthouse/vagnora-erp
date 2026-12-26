@@ -11,6 +11,7 @@ import { createVenta, generarNotaCreditoDesdeVenta } from '../../ventas/services
 import { createCobro } from '../../tesoreria/services/cobrosService.js';
 import { resolverPrecioLista } from '../../comercial/services/condicionesComercialesService.js';
 import { createContacto, updateContacto, buscarContactoPorIdentidad } from '../../contactos/services/contactoService.js';
+import { buscarVentaPorClaveExterna } from '../../base/services/clavesExternasService.js';
 import { extraerIdsMpPagoDesdeMeta, extraerIdsMpPreferenciaDesdeMeta } from './mpMeta.js';
 import { createPlantilla, calcularStockDisponibleProducto, upsertVinculoProductoTienda, resolverVinculoPorItem, resolverVinculoPorProducto, vinculoProductoTiendaRepo } from '../../inventario/services/productoService.js';
 import { getJurisdiccionByProvincia } from '../../../../public/lib/jurisdicciones.js';
@@ -1295,6 +1296,20 @@ export function procesarPedidoWoo(order, cfg = null, user = null, opts = {}) {
         if (need.backorders === 'no') bloqueaPorBackorderNo = true;
         else if (need.backorders === 'notify') avisarBackorder = true;
       }
+    }
+
+    // Dedup declarativa (§29): si la venta ya existe por clave externa
+    // (espejo perdido o restaurado), se reutiliza sin duplicar venta,
+    // cobro ni asignación de preventa.
+    const ventaPreviaWoo = buscarVentaPorClaveExterna('woocommerce', String(order.id));
+    if (ventaPreviaWoo) {
+      wooPedidoRepo.update(pedidoId, {
+        contacto_id: contacto.id,
+        venta_id: ventaPreviaWoo.id,
+        sync_estado: 'procesado',
+        sync_error: 'Recuperada por clave externa: la venta ya estaba importada',
+      }, user);
+      return { created: false, pedido_id: pedidoId, venta_id: ventaPreviaWoo.id, cobro_id: null, recuperada: true };
     }
 
     const fecha = String(order.date_created || '').slice(0, 10) || new Date().toISOString().slice(0, 10);

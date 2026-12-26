@@ -6,6 +6,7 @@ import { getCurrentDbName, runWithDatabase } from '../../../db.js';
 import { getActiveEmpresaId, runWithEmpresa } from '../../../core/empresaContext.js';
 import { listDatabases } from '../../base/services/dbManagerService.js';
 import { createContacto, updateContacto, buscarContactoPorIdentidad } from '../../contactos/services/contactoService.js';
+import { buscarVentaPorClaveExterna } from '../../base/services/clavesExternasService.js';
 import { createVenta, generarNotaCreditoDesdeVenta, updateVenta } from '../../ventas/services/ventaService.js';
 import { createCobro } from '../../tesoreria/services/tesoreriaService.js';
 import { calcularStockDisponibleProducto, upsertVinculoProductoTienda, resolverVinculoPorItem, vinculoProductoTiendaRepo } from '../../inventario/services/productoService.js';
@@ -1044,6 +1045,19 @@ export function procesarOrdenMeli(order, { billingInfo = null, shipment = null, 
       }
       meliOrdenRepo.update(ordenMirrorId, { sync_estado: 'sincronizado', sync_error: avisoFallbackCuentaMeli, has_backorder: sinStockNow ? 1 : 0, cobro_id: cobroId || existing.cobro_id || null }, user);
       return { created: false, orden_id: ordenMirrorId, venta_id: existing.venta_id, cobro_id: cobroId || existing.cobro_id || null, reconciled: true };
+    }
+
+    // Dedup declarativa (§29): venta ya importada por clave externa aunque
+    // el espejo haya quedado sin vínculo (restaurado, depurado).
+    const ventaPreviaMeli = buscarVentaPorClaveExterna('mercadolibre', String(order.id));
+    if (ventaPreviaMeli) {
+      meliOrdenRepo.update(ordenMirrorId, {
+        venta_id: ventaPreviaMeli.id,
+        contacto_id: ventaPreviaMeli.contacto_id,
+        sync_estado: 'sincronizado',
+        sync_error: 'Recuperada por clave externa: la venta ya estaba importada',
+      }, user);
+      return { created: false, orden_id: ordenMirrorId, venta_id: ventaPreviaMeli.id, cobro_id: existing?.cobro_id || null, reconciled: true, recuperada: true };
     }
 
     const mappedCli = mapBillingInfoToContacto(order, billingInfo, shipment);
