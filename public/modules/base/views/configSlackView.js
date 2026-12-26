@@ -13,6 +13,8 @@ const SLACK_EVENTS = [
   'caja.cerrada',
   'presupuesto.decision',
   'afip.error_emision',
+  'backup.error',
+  'backup.ok',
 ];
 
 const EVENTO_LABELS = {
@@ -25,6 +27,8 @@ const EVENTO_LABELS = {
   'caja.cerrada': 'Cierre de caja',
   'presupuesto.decision': 'Decisión de presupuesto',
   'afip.error_emision': 'Error de emisión AFIP',
+  'backup.error': 'Error de respaldo',
+  'backup.ok': 'Respaldo generado',
 };
 
 const COLA_LABELS = {

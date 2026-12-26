@@ -10,7 +10,8 @@ import { MODELS } from '../src/db/models.js';
 import { BaseRepository } from '../src/core/BaseRepository.js';
 import { getCurrentDbName } from '../src/db.js';
 import { purgarLogsAntiguos } from '../src/core/logger.js';
-import { listZipEntries } from '../src/core/xlsxEngine.js';
+import { listZipEntries, writeZipBuffer, extraerEntradasZip } from '../src/core/xlsxEngine.js';
+import { domainBus } from '../src/core/eventBus.js';
 import { DriveBackupService } from '../src/modules/base/services/driveBackupService.js';
 import { CalendarFeedService, handlePublicCalendarFeedRoutes } from '../src/modules/proyectos/services/calendarFeedService.js';
 import { ProyectoEventoService } from '../src/modules/proyectos/services/eventoService.js';
@@ -38,6 +39,17 @@ test('Logs: purgarLogsAntiguos borra solo los archivos fuera de la retención', 
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
+});
+
+test('ZIP con deflate: achica, redondea exacto por el lector propio y la variante sin comprimir no cambia', () => {
+  const grande = Buffer.alloc(200000, 65);
+  const sinComprimir = writeZipBuffer([['a.bin', grande], ['b.txt', 'hola']]);
+  const comprimido = writeZipBuffer([['a.bin', grande], ['b.txt', 'hola']], { comprimir: true });
+  assert.ok(comprimido.length < sinComprimir.length / 10, `deflate achica (${comprimido.length} vs ${sinComprimir.length})`);
+  const entradas = extraerEntradasZip(comprimido);
+  assert.ok(entradas.get('a.bin')?.equals(grande), 'la entrada grande deflactada se recupera exacta');
+  assert.equal(entradas.get('b.txt')?.toString(), 'hola');
+  assert.ok(extraerEntradasZip(sinComprimir).get('a.bin')?.equals(grande), 'sin comprimir sigue exacto');
 });
 
 test('Drive Fase 1: OAuth cifrado, refresh, backup ZIP local + subida multipart y fallo que no pierde el local', async () => {
@@ -95,6 +107,8 @@ test('Drive Fase 1: OAuth cifrado, refresh, backup ZIP local + subida multipart 
     assert.equal(token, 'ACCESS-2');
 
     // Backup completo: ZIP local (con la base) + subida a la carpeta creada.
+    const eventosOk = [];
+    domainBus.on('backup.ok', (p) => eventosOk.push(p));
     const registro = await svc.generarBackup({ user: admin });
     assert.equal(registro.estado, 'ok');
     assert.equal(registro.destino, 'google_drive');
@@ -104,6 +118,10 @@ test('Drive Fase 1: OAuth cifrado, refresh, backup ZIP local + subida multipart 
     assert.ok(fs.existsSync(rutaLocal), 'el ZIP local existe');
     const entradas = listZipEntries(fs.readFileSync(rutaLocal));
     assert.ok(entradas.includes(`${dbName}.sqlite`), `el ZIP contiene la base: ${entradas.join(', ')}`);
+    const extraidas = extraerEntradasZip(fs.readFileSync(rutaLocal));
+    assert.ok((extraidas.get(`${dbName}.sqlite`)?.length || 0) > 0, 'la base deflactada se lee con el lector propio (restore)');
+    assert.ok(eventosOk.some((p) => p.archivo_nombre === registro.archivo_nombre), 'backup.ok emitido al generar bien');
+    domainBus.clear('backup.ok');
     assert.equal(configRepo.query().get().folder_id, 'folder-1', 'carpeta de backups creada y persistida');
     const subida = llamadas.find((l) => l.url.includes('/upload/drive/v3/files'));
     assert.ok(String(subida.body).includes('folder-1'), 'la subida apunta a la carpeta');
@@ -172,5 +190,22 @@ test('Feed .ics: token solo hasheado, 200 text/calendar con CRLF y UID, rotació
 
     svc.revokeFeed(creado.feed.id, { id: 1 });
     assert.equal((await invocar(rotado.token)).status, 404, 'revocado no descarga');
+  });
+});
+
+test('Backups programados §17: con solo S3 activo manda su frecuencia (semanal no vence a los 3 días, sí a los 8)', async () => {
+  await withIsolatedDb(async () => {
+    const haceDias = (d) => new Date(Date.now() - d * 24 * 60 * 60 * 1000).toISOString();
+    let cfgS3 = { activo: 1, frecuencia_backup: 'semanal', ultimo_backup_en: haceDias(3) };
+    const s3Stub = {
+      _filaConfig: () => cfgS3,
+      subirBackupParaRegistro: async (registro) => registro,
+    };
+    const svc = new DriveBackupService({ s3Service: s3Stub });
+    assert.equal((await svc.procesarBackupsProgramados()).procesados, 0, 'con ultimo hace 3 dias y frecuencia semanal no vence');
+    cfgS3 = { ...cfgS3, ultimo_backup_en: haceDias(8) };
+    assert.equal((await svc.procesarBackupsProgramados()).procesados, 1, 'con ultimo hace 8 dias la semanal vence');
+    cfgS3 = { activo: 1, frecuencia_backup: 'manual', ultimo_backup_en: haceDias(30) };
+    assert.equal((await svc.procesarBackupsProgramados()).procesados, 0, 'frecuencia manual en S3 nunca vence sola');
   });
 });

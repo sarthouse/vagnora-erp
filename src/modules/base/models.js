@@ -795,6 +795,10 @@ export const BASE_MODELS = {
       access_key_id_enc: { type: 'TEXT', default: '' },
       secret_access_key_enc: { type: 'TEXT', default: '' },
       cifrar_backup: { type: 'INTEGER', notNull: true, default: 1, boolean: true },
+      frecuencia_backup: {
+        type: 'TEXT', notNull: true, default: 'diario',
+        enum: ['manual', 'diario', 'semanal'],
+      },
       retencion_cantidad: { type: 'INTEGER', notNull: true, default: 7 },
       ultimo_backup_en: { type: 'TEXT', default: '' },
       creado_en: { type: 'TEXT', default: '' },

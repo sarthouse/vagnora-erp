@@ -376,6 +376,38 @@ const router = createRouter()
     }
     return orNotFound(await defaultBackupRestoreService.verificarRestoreRegistro(Number(params.id)), 'Respaldo no encontrado');
   }, { status: 200 })
+  .get('/api/config/backups/:id/descargar', async ({ params, res, user }) => {
+    if (user && !hasPermission(user, 'sistema.config')) {
+      const err = new Error('Permiso denegado (sistema.config)');
+      err.status = 403;
+      throw err;
+    }
+    const descarga = await defaultBackupRestoreService.descargarRegistro(Number(params.id));
+    if (!descarga) { json(res, 404, { error: 'Respaldo no encontrado' }); return; }
+    const nombre = String(descarga.archivo_nombre || 'respaldo.zip').replace(/["\r\n]/g, '');
+    res.writeHead(200, {
+      'Content-Type': nombre.endsWith('.enc') ? 'application/octet-stream' : 'application/zip',
+      'Content-Disposition': `attachment; filename="${nombre}"`,
+      'Content-Length': descarga.buffer.length,
+    });
+    res.end(descarga.buffer);
+  })
+  .post('/api/config/backups/:id/restaurar', async ({ params, body, user }) => {
+    if (user && !hasPermission(user, 'sistema.config')) {
+      const err = new Error('Permiso denegado (sistema.config)');
+      err.status = 403;
+      throw err;
+    }
+    if (body?.confirmar !== true) {
+      const err = new Error('La restauración requiere confirmación explícita (confirmar: true).');
+      err.status = 400;
+      throw err;
+    }
+    return orNotFound(
+      await defaultBackupRestoreService.restaurarRegistro(Number(params.id), { nombreDestino: body?.nombre_destino || '' }),
+      'Respaldo no encontrado',
+    );
+  }, { status: 200 })
   .get('/api/config/estado-operativo', ({ user }) => {
     if (user && !hasPermission(user, 'sistema.config')) {
       const err = new Error('Permiso denegado (sistema.config)');
@@ -622,6 +654,22 @@ export async function handleConfigRoutes(req, res, pathname, user = null) {
       }
     } catch (e) {
       json(res, e.status || 400, { error: e.message || 'Error al subir imagen' });
+    }
+    return true;
+  }
+  if (pathname === '/api/config/backups/restaurar-archivo' && req.method === 'POST') {
+    try {
+      if (user && !hasPermission(user, 'sistema.config')) throw Object.assign(new Error('Permiso denegado (sistema.config)'), { status: 403 });
+      const urlReq = new URL(req.url || '/', 'http://localhost');
+      if (urlReq.searchParams.get('confirmar') !== '1') throw Object.assign(new Error('La restauración requiere confirmación explícita (?confirmar=1).'), { status: 400 });
+      const buffer = await parseBinaryBody(req, 256 * 1024 * 1024);
+      const resultado = defaultBackupRestoreService.restaurarDesdeBuffer(buffer, {
+        nombreDestino: urlReq.searchParams.get('nombre_destino') || '',
+        origenArchivo: urlReq.searchParams.get('archivo') || 'archivo subido',
+      });
+      json(res, 200, resultado);
+    } catch (e) {
+      json(res, e.status || 400, { error: e.message || 'No se pudo restaurar el archivo' });
     }
     return true;
   }

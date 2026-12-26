@@ -5,6 +5,7 @@ import { encryptSecret, decryptSecret } from '../../../core/cryptoVault.js';
 import { construirUrlS3, signSigV4 } from '../../../core/s3SigV4.js';
 import { cifrarBufferBackup } from '../../../core/backupCrypto.js';
 import { createLogger } from '../../../core/logger.js';
+import { domainBus } from '../../../core/eventBus.js';
 
 const log = createLogger('backups-s3');
 const ESTILOS_URL = ['path', 'virtual'];
@@ -58,7 +59,7 @@ export class S3CompatibleService {
       return {
         activo: 0, endpoint: '', region: 'us-east-1', bucket: '', prefix: '', url_style: 'virtual',
         access_key_id: '', secret_access_key: '', has_access_key: false, has_secret_key: false,
-        cifrar_backup: 1, retencion_cantidad: 7, ultimo_backup_en: '', configurado: false,
+        cifrar_backup: 1, frecuencia_backup: 'diario', retencion_cantidad: 7, ultimo_backup_en: '', configurado: false,
       };
     }
     return {
@@ -92,12 +93,17 @@ export class S3CompatibleService {
       patch.secret_access_key_enc = cifrarCredencial(b.secret_access_key);
     }
     if (b.cifrar_backup !== undefined) patch.cifrar_backup = b.cifrar_backup ? 1 : 0;
+    if (b.frecuencia_backup !== undefined) {
+      const frec = String(b.frecuencia_backup || 'diario');
+      if (!['manual', 'diario', 'semanal'].includes(frec)) throw new Error('La frecuencia de backup S3 debe ser manual, diario o semanal.');
+      patch.frecuencia_backup = frec;
+    }
     if (b.retencion_cantidad !== undefined) {
       patch.retencion_cantidad = Math.min(365, Math.max(1, Math.trunc(Number(b.retencion_cantidad) || 7)));
     }
     const ahora = new Date().toISOString();
     if (actual) this.configRepo.update(actual.id, patch, user);
-    else this.configRepo.create({ activo: 0, region: 'us-east-1', url_style: 'virtual', cifrar_backup: 1, retencion_cantidad: 7, creado_en: ahora, ...patch }, user);
+    else this.configRepo.create({ activo: 0, region: 'us-east-1', url_style: 'virtual', cifrar_backup: 1, frecuencia_backup: 'diario', retencion_cantidad: 7, creado_en: ahora, ...patch }, user);
     return this.getConfig();
   }
 
@@ -228,6 +234,9 @@ export class S3CompatibleService {
       log.warn('Falló la subida del backup a S3; el backup local se conserva', {
         registro_id: registro.id, error: String(err?.message || err).slice(0, 200),
       });
+      try {
+        domainBus.emit('backup.error', { archivo_nombre: registro.archivo_nombre, error_detalle: String(err?.message || err).slice(0, 500), destino: 's3' });
+      } catch { /* un listener nunca rompe el registro del error */ }
       const detalle = `S3: ${String(err?.message || err).slice(0, 460)}`;
       if (registro.destino === 'google_drive') {
         this.registroRepo.create({

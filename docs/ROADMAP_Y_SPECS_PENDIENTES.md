@@ -394,10 +394,5 @@ Ya se recortaron `raw_json`, `meta_data_json` y `snapshot_json` de los listados 
 - Abrir `/woo`, `/mercadolibre` o `/mercadopago` solicita únicamente los datos de la pestaña activa y no descarga vistas de otros módulos.
 - Tras un deploy con caché CDN activa, el navegador carga automáticamente el árbol JS/CSS nuevo sin requerir *Disable cache* ni `Ctrl + Shift + R`.
 
----
 
-## 17. Compresión y backups semanales automáticos — [PENDIENTE S]
-
-- **Compresión de respaldos (`gzip` / `zip`):** comprimir los dumps y exportaciones periódicas antes de subirlos a **S3 compatible** o **Google Drive** (sin soporte para FTP plano por seguridad).
-- **Programación semanal automática:** tarea recurrente configurable con retención (ej. últimas 4 semanas) y aviso en Conversaciones / log ante fallo o éxito.
 

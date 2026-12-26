@@ -261,7 +261,7 @@ export class DriveBackupService {
       try { getConnection(dbName).exec('PRAGMA wal_checkpoint(TRUNCATE);'); } catch { /* mismo patrón que dbRoutes */ }
       const entries = [[`${dbName}.sqlite`, fs.readFileSync(getDbPath(dbName))]];
       entries.push(...this._archivosDeUploads(dbName));
-      const buffer = writeZipBuffer(entries);
+      const buffer = writeZipBuffer(entries, { comprimir: true });
       const dir = this._dirDeBackups(dbName);
       fs.mkdirSync(dir, { recursive: true });
       const ruta = path.join(dir, archivoNombre);
@@ -333,6 +333,20 @@ export class DriveBackupService {
     return data.id;
   }
 
+  /** Descarga un archivo de Drive por id (para respaldo perdido localmente). */
+  async descargarArchivo(fileId) {
+    const id = String(fileId || '').trim();
+    if (!id) throw new Error('El registro de Drive no guarda el id del archivo.');
+    const token = await this.getValidAccessToken();
+    const res = await this.fetchFn(`${DRIVE_FILES_URL}/${encodeURIComponent(id)}?alt=media`, {
+      method: 'GET',
+      headers: { Authorization: `Bearer ${token}` },
+      signal: AbortSignal.timeout(60000),
+    });
+    if (!res.ok) throw new Error(`La descarga desde Drive falló (${res.status})`);
+    return Buffer.from(await res.arrayBuffer());
+  }
+
   async _retencionRemota(cfg, token) {
     const retencion = Math.max(1, Math.trunc(Number(cfg.retencion_remota) || 14));
     const q = encodeURIComponent(`'${cfg.folder_id}' in parents and trashed = false`);
@@ -383,6 +397,9 @@ export class DriveBackupService {
         this.registroRepo.update(registro.id, {
           error_detalle: `Google Drive: ${String(err?.message || err).slice(0, 470)}`,
         }, user);
+        try {
+          domainBus.emit('backup.error', { archivo_nombre: registro.archivo_nombre, error_detalle: String(err?.message || err).slice(0, 500), destino: 'google_drive' });
+        } catch { /* un listener nunca rompe el registro del error */ }
         actual = this.registroRepo.findById(registro.id);
       }
     }
@@ -391,6 +408,18 @@ export class DriveBackupService {
         actual = await this.s3Service.subirBackupParaRegistro(actual, buffer, { user });
       } catch { /* subirBackupParaRegistro ya registra el error; nunca rompe el flujo */ }
     }
+    if (actual?.estado === 'ok' && !actual.error_detalle) {
+      log.info('Respaldo generado', {
+        registro_id: actual.id, archivo_nombre: actual.archivo_nombre,
+        destino: actual.destino, tamano_bytes: actual.tamano_bytes,
+      });
+      try {
+        domainBus.emit('backup.ok', {
+          archivo_nombre: actual.archivo_nombre, destino: actual.destino,
+          tamano_bytes: actual.tamano_bytes, base_nombre: actual.base_nombre,
+        });
+      } catch { /* un listener nunca rompe el backup ya guardado */ }
+    }
     return actual;
   }
 
@@ -398,13 +427,14 @@ export class DriveBackupService {
   async procesarBackupsProgramados({ user = null } = {}) {
     const cfg = this._filaConfig();
     if (!cfg || Number(cfg.activo) !== 1 || cfg.frecuencia_backup === 'manual') {
-      // Sin Drive programado: si S3 está activo, vence a diario desde su
-      // propio ultimo_backup_en (la frecuencia vive en la config de Drive).
+      // Sin Drive programado: si S3 está activo, manda su propia
+      // frecuencia_backup (config de S3) desde su ultimo_backup_en.
       try {
         const s3cfg = this.s3Service._filaConfig?.();
-        if (s3cfg && Number(s3cfg.activo) === 1) {
+        if (s3cfg && Number(s3cfg.activo) === 1 && s3cfg.frecuencia_backup !== 'manual') {
           const ultimoS3 = s3cfg.ultimo_backup_en ? new Date(s3cfg.ultimo_backup_en).getTime() : 0;
-          if (!ultimoS3 || Date.now() - ultimoS3 >= 24 * 60 * 60 * 1000) {
+          const intervaloMs = s3cfg.frecuencia_backup === 'semanal' ? 7 * 24 * 60 * 60 * 1000 : 24 * 60 * 60 * 1000;
+          if (!ultimoS3 || Date.now() - ultimoS3 >= intervaloMs) {
             await this.generarBackup({ user, subirADrive: false });
             return { procesados: 1 };
           }

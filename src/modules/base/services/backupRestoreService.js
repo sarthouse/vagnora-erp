@@ -6,11 +6,13 @@ import { BaseRepository } from '../../../core/BaseRepository.js';
 import { MODELS } from '../../../db/models.js';
 import { ESTADOS_VENTA } from '../../../core/stateMachine.js';
 import { ENV } from '../../../config/env.js';
-import { DB_DIR, getDbPath, getCurrentDbName } from '../../../db.js';
+import { DB_DIR, getDbPath, getCurrentDbName, getConnection, closeConnection, isValidDbName } from '../../../db.js';
 import { extraerEntradasZip } from '../../../core/xlsxEngine.js';
 import { esBackupCifrado, descifrarBufferBackup } from '../../../core/backupCrypto.js';
 import { getEmpresaConfig } from './configService.js';
 import { defaultS3CompatibleService } from './s3CompatibleService.js';
+import { defaultDriveBackupService } from './driveBackupService.js';
+import { UPLOADS_DIR } from './metaService.js';
 
 /**
  * §15 Operación: ensayo de restore verificable y umbrales de monitoreo.
@@ -55,7 +57,7 @@ export class BackupRestoreService {
     this.registroRepo = deps.registroRepo || new BaseRepository({ model: MODELS.backup_registros });
     this.mailEnvioRepo = deps.mailEnvioRepo || new BaseRepository({ model: MODELS.mail_envios });
     this.ventaRepo = deps.ventaRepo || new BaseRepository({ model: MODELS.ventas });
-    this.driveBackupService = deps.driveBackupService || null;
+    this.driveBackupService = deps.driveBackupService || defaultDriveBackupService;
     this.s3Service = deps.s3Service || defaultS3CompatibleService;
     this.empresaConfigFn = deps.empresaConfigFn || getEmpresaConfig;
     this.secret = deps.secret !== undefined ? deps.secret : ENV.SECRET_TOKEN;
@@ -67,15 +69,22 @@ export class BackupRestoreService {
    * Devuelve { ok, integrity, tablas, bytes, cifrado, duracion_ms } o
    * lanza un error legible ante archivo corrupto.
    */
-  verificarDesdeBuffer(bufferEntrada) {
-    const inicio = Date.now();
+  _entradaDe(entradas, nombre) {
+    return entradas instanceof Map ? entradas.get(nombre) : entradas[nombre];
+  }
+
+  _nombresDe(entradas) {
+    return entradas instanceof Map ? [...entradas.keys()] : Object.keys(entradas || {});
+  }
+
+  /** Descifra (si aplica) y abre el ZIP de un respaldo. Errores legibles. */
+  _descomprimirBuffer(bufferEntrada) {
     const buffer = Buffer.from(bufferEntrada || []);
     if (!buffer.length) throw new Error('El archivo de respaldo está vacío o corrupto.');
     const cifrado = esBackupCifrado(buffer);
     let zip;
     try {
-      const plano = cifrado ? descifrarBufferBackup(buffer, this.secret) : buffer;
-      zip = plano;
+      zip = cifrado ? descifrarBufferBackup(buffer, this.secret) : buffer;
     } catch {
       throw new Error('No se pudo descifrar el respaldo: clave incorrecta o contenido alterado.');
     }
@@ -85,8 +94,14 @@ export class BackupRestoreService {
     } catch {
       throw new Error('El archivo de respaldo no es un ZIP válido o está corrupto.');
     }
-    const obtenerEntrada = (nombre) => (entradas instanceof Map ? entradas.get(nombre) : entradas[nombre]);
-    const nombresEntradas = entradas instanceof Map ? [...entradas.keys()] : Object.keys(entradas);
+    return { entradas, cifrado, buffer };
+  }
+
+  verificarDesdeBuffer(bufferEntrada) {
+    const inicio = Date.now();
+    const { entradas, cifrado, buffer } = this._descomprimirBuffer(bufferEntrada);
+    const obtenerEntrada = (nombre) => this._entradaDe(entradas, nombre);
+    const nombresEntradas = this._nombresDe(entradas);
     const nombreSqlite = nombresEntradas.find((n) => n.endsWith('.sqlite'));
     if (!nombreSqlite) throw new Error('El respaldo no contiene una base .sqlite.');
     const tmpDir = fs.mkdtempSync(path.join(this.tmpDirFn(), 'vgn-restore-'));
@@ -113,26 +128,130 @@ export class BackupRestoreService {
     }
   }
 
-  /** Ensayo de restore de un registro de backup (local o S3). */
-  async verificarRestoreRegistro(registroId) {
-    const registro = this.registroRepo.findById(Number(registroId));
-    if (!registro) return null;
-    let buffer;
+  _rutaLocalDeRegistro(registro) {
+    const dir = this.driveBackupService?._dirDeBackups
+      ? this.driveBackupService._dirDeBackups(registro.base_nombre)
+      : (ENV.BACKUP_DIR || path.join(DB_DIR, 'backups', registro.base_nombre || getCurrentDbName()));
+    return path.join(dir, registro.archivo_nombre);
+  }
+
+  /** Buffer del respaldo de un registro: local, S3 o (si el local ya rodó) Drive. */
+  async _bufferDeRegistro(registro) {
     if (registro.destino === 's3') {
       const key = String(registro.drive_file_id || '').trim();
       if (!key) throw new Error('El registro S3 no guarda la clave del objeto remoto.');
       if (!this.s3Service?.descargarBackup) throw new Error('El servicio S3 no está disponible para descargar el respaldo.');
-      buffer = await this.s3Service.descargarBackup(key);
-    } else {
-      const dir = this.driveBackupService?._dirDeBackups
-        ? this.driveBackupService._dirDeBackups(registro.base_nombre)
-        : (ENV.BACKUP_DIR || path.join(DB_DIR, 'backups', registro.base_nombre || getCurrentDbName()));
-      const ruta = path.join(dir, registro.archivo_nombre);
-      if (!fs.existsSync(ruta)) throw new Error('El archivo de respaldo local no se encontró en el servidor.');
-      buffer = fs.readFileSync(ruta);
+      return this.s3Service.descargarBackup(key);
     }
+    const ruta = this._rutaLocalDeRegistro(registro);
+    if (fs.existsSync(ruta)) return fs.readFileSync(ruta);
+    if (registro.destino === 'google_drive' && registro.drive_file_id) {
+      if (!this.driveBackupService?.descargarArchivo) throw new Error('El servicio de Drive no está disponible para descargar el respaldo.');
+      return this.driveBackupService.descargarArchivo(registro.drive_file_id);
+    }
+    throw new Error('El archivo de respaldo local no se encontró en el servidor.');
+  }
+
+  /** Ensayo de restore de un registro de backup (local, S3 o Drive). */
+  async verificarRestoreRegistro(registroId) {
+    const registro = this.registroRepo.findById(Number(registroId));
+    if (!registro) return null;
+    const buffer = await this._bufferDeRegistro(registro);
     const resultado = this.verificarDesdeBuffer(buffer);
     return { registro_id: registro.id, archivo: registro.archivo_nombre, destino: registro.destino, ...resultado };
+  }
+
+  /** Descarga lista para servir: buffer + nombre del archivo del registro. */
+  async descargarRegistro(registroId) {
+    const registro = this.registroRepo.findById(Number(registroId));
+    if (!registro) return null;
+    const buffer = await this._bufferDeRegistro(registro);
+    return { buffer, archivo_nombre: registro.archivo_nombre, destino: registro.destino };
+  }
+
+  _borrarBaseDestino(destino) {
+    try { closeConnection(destino); } catch { /* ya cerrada */ }
+    const ruta = getDbPath(destino);
+    for (const sufijo of ['', '-wal', '-shm']) {
+      try { fs.rmSync(`${ruta}${sufijo}`, { force: true }); } catch { /* best effort */ }
+    }
+    try { fs.rmSync(path.join(UPLOADS_DIR, destino), { recursive: true, force: true }); } catch { /* best effort */ }
+  }
+
+  _nombreDestinoLibre(nombreDeseado) {
+    const deseado = String(nombreDeseado || '').trim();
+    if (deseado) {
+      if (!isValidDbName(deseado)) throw new Error('Nombre de base destino inválido (1-40 caracteres: letras, números, "-" o "_").');
+      if (fs.existsSync(getDbPath(deseado))) throw new Error(`Ya existe una base llamada "${deseado}". Elegí otro nombre.`);
+      return deseado;
+    }
+    const stamp = new Date().toISOString().replace(/[-:T]/g, '').slice(0, 14);
+    const base = `restaurada-${stamp}`;
+    if (!fs.existsSync(getDbPath(base))) return base;
+    for (let i = 2; i <= 99; i += 1) {
+      const candidato = `${base}-${i}`;
+      if (candidato.length <= 40 && !fs.existsSync(getDbPath(candidato))) return candidato;
+    }
+    throw new Error('No se encontró un nombre de base libre para restaurar. Indicá uno en nombre_destino.');
+  }
+
+  /**
+   * Recuperación: crea una base NUEVA con el .sqlite (y uploads) del respaldo.
+   * Nunca sobrescribe la base actual; el destino se elige en Bases de datos.
+   * Verifica integridad antes de escribir y otra vez tras inicializar schema.
+   */
+  restaurarDesdeBuffer(bufferEntrada, { nombreDestino = '', origenArchivo = '' } = {}) {
+    const verificacion = this.verificarDesdeBuffer(bufferEntrada);
+    if (!verificacion.ok) throw new Error('El respaldo no pasó la verificación de integridad; no se restauró nada.');
+    const { entradas } = this._descomprimirBuffer(bufferEntrada);
+    const nombres = this._nombresDe(entradas);
+    const nombreSqlite = nombres.find((n) => n.endsWith('.sqlite'));
+    const destino = this._nombreDestinoLibre(nombreDestino);
+    const rutaDestino = getDbPath(destino);
+    let uploads = 0;
+    try {
+      fs.mkdirSync(DB_DIR, { recursive: true });
+      fs.writeFileSync(rutaDestino, this._entradaDe(entradas, nombreSqlite));
+      const baseUploads = path.resolve(UPLOADS_DIR, destino);
+      for (const nombre of nombres) {
+        if (!nombre.startsWith('uploads/')) continue;
+        const rel = nombre.slice('uploads/'.length);
+        if (!rel) continue;
+        const destinoArchivo = path.resolve(baseUploads, rel);
+        if (destinoArchivo !== baseUploads && !destinoArchivo.startsWith(`${baseUploads}${path.sep}`)) continue;
+        fs.mkdirSync(path.dirname(destinoArchivo), { recursive: true });
+        fs.writeFileSync(destinoArchivo, this._entradaDe(entradas, nombre));
+        uploads += 1;
+      }
+      // Inicializa/migra el schema a la versión actual y vuelve a verificar.
+      getConnection(destino);
+      closeConnection(destino);
+      const trasInicializar = verificarSqliteEnDisco(rutaDestino, TABLAS_CLAVE);
+      if (trasInicializar.integrity !== 'ok') throw new Error('La base restaurada no pasó la verificación de integridad tras inicializar.');
+      return {
+        ok: true,
+        base_destino: destino,
+        base_origen: nombreSqlite,
+        archivo_origen: origenArchivo || '',
+        tablas: trasInicializar.tablas,
+        uploads_restaurados: uploads,
+        bytes: verificacion.bytes,
+        cifrado: verificacion.cifrado,
+      };
+    } catch (err) {
+      this._borrarBaseDestino(destino);
+      throw err;
+    }
+  }
+
+  /** Restauración desde un registro del historial (local, S3 o Drive). */
+  async restaurarRegistro(registroId, { nombreDestino = '' } = {}) {
+    const registro = this.registroRepo.findById(Number(registroId));
+    if (!registro) return null;
+    if (registro.estado !== 'ok') throw new Error('Solo se puede restaurar un respaldo con estado correcto.');
+    const buffer = await this._bufferDeRegistro(registro);
+    const resultado = this.restaurarDesdeBuffer(buffer, { nombreDestino, origenArchivo: registro.archivo_nombre });
+    return { registro_id: registro.id, destino_origen: registro.destino, ...resultado };
   }
 
   /** Estado operativo con umbrales configurables (§15). */

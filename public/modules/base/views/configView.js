@@ -813,6 +813,7 @@ export async function renderConfigView() {
                     </select></label>
                     <label>Access Key ID<input type="text" id="s3-access" class="input" placeholder="${cfgS3?.has_access_key ? '••••••••' : ''}" autocomplete="off"></label>
                     <label>Secret Access Key<input type="password" id="s3-secret" class="input" placeholder="${cfgS3?.has_secret_key ? '••••••••' : ''}" autocomplete="new-password"></label>
+                    <label>Frecuencia del respaldo (S3)<select id="s3-frecuencia" class="input">${[['manual', 'Solo manual'], ['diario', 'Diario'], ['semanal', 'Semanal']].map(([v, l]) => `<option value="${v}" ${cfgS3?.frecuencia_backup === v ? 'selected' : (v === 'diario' && !cfgS3?.frecuencia_backup ? 'selected' : '')}>${l}</option>`).join('')}</select></label>
                     <label>Retención remota (respaldos)<input type="number" id="s3-retencion" class="input" min="1" max="365" value="${esc(cfgS3?.retencion_cantidad ?? 7)}"></label>
                     <label>Cifrar respaldo<input type="checkbox" id="s3-cifrar" ${Number(cfgS3?.cifrar_backup ?? 1) === 1 ? 'checked' : ''}></label>
                   </div>
@@ -820,8 +821,12 @@ export async function renderConfigView() {
                     <button type="button" class="btn btn-secondary" id="s3-guardar">Guardar S3</button>
                     <button type="button" class="btn btn-secondary" id="s3-probar">Probar conexión</button>
                   </div>
-                  <p class="muted mt-md">Compatible con AWS S3, Cloudflare R2, Backblaze B2, MinIO y Garage. Las claves se guardan cifradas y nunca se muestran. Con «cifrar respaldo» activo, el ZIP viaja cifrado (AES-256-GCM).</p>
+                  <p class="muted mt-md">Compatible con AWS S3, Cloudflare R2, Backblaze B2, MinIO y Garage. Las claves se guardan cifradas y nunca se muestran. Con «cifrar respaldo» activo, el ZIP comprimido viaja cifrado (AES-256-GCM).</p>
                   <div class="card-body mt-md"><h3>Salud y umbrales</h3><div id="bk-salud"><p class="muted">Cargando…</p></div></div>
+                  <div class="card-body mt-md"><h3>Restaurar desde un archivo</h3>
+                    <p class="muted">Subí un respaldo <code>.zip</code> o <code>.zip.enc</code> descargado: se verifica y se crea una base <strong>nueva</strong> con ese contenido, sin tocar la base actual. Después la elegís en Bases de datos.</p>
+                    <div class="actions"><input type="file" id="bk-restaurar-archivo" class="input" accept=".zip,.enc"><button type="button" class="btn btn-secondary" id="bk-restaurar-archivo-btn">Restaurar archivo</button></div>
+                  </div>
                   <div class="card-body mt-md"><h3>Historial de respaldos</h3><div id="bk-historial"></div></div>`;
                 const leerConfig = () => ({
                   client_id: host.querySelector('#bk-client-id')?.value || '',
@@ -843,6 +848,7 @@ export async function renderConfigView() {
                     ...(access ? { access_key_id: access } : {}),
                     ...(secret ? { secret_access_key: secret } : {}),
                     cifrar_backup: host.querySelector('#s3-cifrar')?.checked ? 1 : 0,
+                    frecuencia_backup: host.querySelector('#s3-frecuencia')?.value || 'diario',
                     retencion_cantidad: Number(host.querySelector('#s3-retencion')?.value || 7),
                   };
                 };
@@ -903,6 +909,7 @@ export async function renderConfigView() {
                     { label: 'Estado', render: (r) => r.estado === 'ok' ? '<span class="badge badge-ok">Correcto</span>' : '<span class="badge badge-danger">Error</span>' },
                     { label: 'Detalle', render: (r) => esc(r.error_detalle || '—') },
                     { label: 'Verificar', align: 'right', render: (r) => r.estado === 'ok' ? `<button type="button" class="btn btn-sm" data-verificar-restore="${esc(r.id)}">Verificar restore</button>` : '' },
+                    { label: 'Descarga / recuperación', align: 'right', render: (r) => r.estado === 'ok' ? `<a class="btn btn-sm" href="/api/config/backups/${esc(r.id)}/descargar" download>Descargar</a> <button type="button" class="btn btn-sm" data-restaurar-backup="${esc(r.id)}" data-restaurar-archivo="${esc(r.archivo_nombre || '')}">Restaurar</button>` : '' },
                   ],
                 });
                 host.querySelectorAll('[data-verificar-restore]').forEach(btn => btn.addEventListener('click', async () => {
@@ -914,6 +921,31 @@ export async function renderConfigView() {
                   } catch (err) { toast(err.message, true); }
                   btn.disabled = false;
                 }));
+                host.querySelectorAll('[data-restaurar-backup]').forEach(btn => btn.addEventListener('click', async () => {
+                  const archivo = btn.dataset.restaurarArchivo || 'el respaldo elegido';
+                  if (!(await showConfirmModal(`¿Restaurar ${archivo}? Se crea una base nueva con ese contenido; la base actual no se toca. Después la elegís en Bases de datos.`, { title: 'Restaurar respaldo', confirmText: 'Restaurar en base nueva' }))) return;
+                  btn.disabled = true;
+                  try {
+                    const res = await api(`/api/config/backups/${btn.dataset.restaurarBackup}/restaurar`, { method: 'POST', body: { confirmar: true } });
+                    toast(`Restaurado en la base «${res.base_destino}». Cambiá a esa base desde Bases de datos para usarla.`);
+                    await dibujar();
+                  } catch (err) { toast(err.message, true); btn.disabled = false; }
+                }));
+                host.querySelector('#bk-restaurar-archivo-btn')?.addEventListener('click', async (ev) => {
+                  const input = host.querySelector('#bk-restaurar-archivo');
+                  const archivo = input?.files?.[0];
+                  if (!archivo) { toast('Elegí primero un archivo de respaldo (.zip o .zip.enc).', true); return; }
+                  if (!(await showConfirmModal(`¿Restaurar el archivo «${archivo.name}»? Se verifica y se crea una base nueva; la actual no se toca.`, { title: 'Restaurar archivo', confirmText: 'Restaurar en base nueva' }))) return;
+                  const btn = ev.currentTarget;
+                  btn.disabled = true;
+                  try {
+                    const buffer = await archivo.arrayBuffer();
+                    const res = await api(`/api/config/backups/restaurar-archivo?confirmar=1&archivo=${encodeURIComponent(archivo.name)}`, { method: 'POST', body: buffer });
+                    toast(`Restaurado en la base «${res.base_destino}». Cambiá a esa base desde Bases de datos para usarla.`);
+                    await dibujar();
+                  } catch (err) { toast(err.message, true); }
+                  btn.disabled = false;
+                });
               };
               await dibujar();
             },

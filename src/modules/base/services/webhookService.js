@@ -53,6 +53,9 @@ export function formatearMensajeSlack(evento, data = {}) {
       const pago = d.pago || {};
       return unir(':warning: Pago de Mercado Pago en revisión', pago.id || d.pago_id || '', d.estado || pago.estado || '');
     }
+    case 'backup.ok': {
+      return unir(':white_check_mark: Respaldo generado', d.archivo_nombre || '', d.destino || '');
+    }
     case 'backup.error': {
       return unir(':rotating_light: Error de respaldo', d.archivo_nombre || '', d.error_detalle || d.mensaje || '');
     }

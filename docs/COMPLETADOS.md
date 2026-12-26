@@ -3,6 +3,11 @@
 > Una línea por ítem: qué se entregó y dónde verificarlo (código/tests/commits). El detalle de diseño original queda en el historial git del roadmap.
 > **Convención:** al cerrar un ítem del roadmap se agrega su línea acá y el ítem deja de existir en el roadmap (sin punteros). Las referencias §N de este changelog usan la numeración vigente al momento del cierre (renumerado el 2026-12-12 y el 2026-12-22 al retirar los ítems cerrados).
 
+## 2026-12-25 — Backups: compresión, semanal en S3 y avisos (0.8.9)
+
+- · **Compresión y programación de respaldos (§17):** el ZIP de backup local/Drive/S3 se escribe con deflate por entrada (`writeZipBuffer` con `comprimir`, solo cuando achica; el lector propio y cualquier descompresor lo abren). La frecuencia `manual|diario|semanal` suma su propia config en S3 (`s3_config.frecuencia_backup`, backfill por `syncModelColumns` con default `diario`): con solo S3 activo, la cola `backups` vence según esa frecuencia (antes era diario fijo). Éxito y fallo remoto emiten `backup.ok` / `backup.error` (destino `s3` y `google_drive` incluidos) a Slack, webhooks y log — `backup.ok` solo sin `error_detalle`. La retención remota ya existente (Drive 14, S3 configurable, local 7) queda como la de las últimas semanas a la frecuencia elegida.
+- · **Descarga y recuperación de respaldos:** cada registro del historial se puede descargar (`GET /api/config/backups/:id/descargar`: local, S3 o Drive sin copia local) y restaurar (`POST .../:id/restaurar` o `POST /api/config/backups/restaurar-archivo` binario, máx. 256 MB) creando una base **nueva** verificada (integridad antes y después de inicializar schema; uploads restaurados con guarda anti-traversal) — nunca sobrescribe la actual; la base creada se elige en Bases de datos. El respaldo manual «Respaldar ahora» ya existía y comparte el mismo historial.
+
 ## 2026-12-24 — Requerimientos, AFIP multi-empresa y seguridad de usuarios (0.8.8)
 
 - · **Renombre pedidos → requerimientos:** tablas, modelos, servicios, API y PDF migrados con rename automático de datos al arrancar (`renombrarTablasPedidosARequerimientos`, idempotente y pre-schema); rutas canónicas `/requerimientos`, `/api/requerimientos` y `/api/print/requerimiento/:id/pdf`, con compatibilidad de payloads legada invisible. Los `woo_pedidos` de WooCommerce no se tocaron.

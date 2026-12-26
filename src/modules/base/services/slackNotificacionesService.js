@@ -20,6 +20,7 @@ export const SLACK_EVENTS = [
   'caso.cerrado',
   'mp.pago_en_revision',
   'backup.error',
+  'backup.ok',
 ];
 const BACKOFF_MINUTOS = [5, 30, 120, 360, 720];
 

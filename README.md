@@ -56,7 +56,7 @@ ERP/MES para PyMEs argentinas, pensado para correr **local-first** (servidor de 
   - **Slack**: avisos salientes por evento (incluidos caso cerrado, pago MP en revisión y error de backup) con reglas, umbrales y plantillas editables, más comandos entrantes firmados HMAC `/vagnora stock|caja|pendientes` (Configuración → Slack).
   - **Correo**: SMTP propio con plantillas, firmas y reintentos; **ARCA/AFIP**: WSAA/WSFE con CAE, QR fiscal y libros digitales.
   - **REST API v1 + webhooks genéricos** firmados (Configuración → Integraciones y su documentación OpenAPI in-app).
-  - **Backups**: programados en cola, con copia a Drive o **S3 compatible cifrada** (`VGNBKP1\0`), ensayo de restore verificable y tarjeta de salud/umbrales operativos.
+  - **Backups**: programados en cola (ZIP comprimido; frecuencia manual/diaria/semanal por destino y retención remota), con copia a Drive o **S3 compatible cifrada** (`VGNBKP1\0`), respaldo manual y descarga desde el historial, restauración verificada a una base nueva (registro o archivo) y tarjeta de salud/umbrales operativos.
 
 ## Inicio rápido y comandos
 
