@@ -121,6 +121,10 @@ Planificación del trabajo por proyecto: tablero Kanban, cronograma Gantt, docum
 - Los **hitos** pueden ser también **sprints** con fecha de inicio y avance propio.
 - El **timer en vivo** de una tarea registra los minutos al detenerlo; las horas facturables se convierten en venta con tarifa manual o de convenio.
 - Los documentos aceptan **importar y exportar Markdown** (.md), y los contratos y recibos se firman electrónicamente.
+- **Presupuesto vs. real**: con el **centro de costo** cargado en la ficha, el resumen «Presupuesto vs. real» compara lo presupuestado por ese centro (Presupuestos) contra lo asentado en Contabilidad con el mismo centro, en el rango de fechas del proyecto.
+- **Plantillas de proyecto**: una estructura tipo (hitos con sus tareas y documentos base, con fechas relativas al inicio) se instancia en un clic desde un proyecto nuevo; todo nace editable.
+- **Tareas que se repiten**: una tarea con recurrencia diaria, semanal o mensual crea sola su próxima ocurrencia al completarse (con el checklist limpio); limpiar la recurrencia pausa la serie.
+- **Resumen automático**: como tipo de envío programado, el proyecto puede mandar por correo su avance, los vencimientos de las próximas semanas y el presupuesto vs. real, con la frecuencia que elijas.
 
 ## Tesorería
 
@@ -217,7 +221,7 @@ El espacio del contacto autenticado: solo se accede con el permiso portal.accede
 - **Mis documentos**: ventas, compras, trabajos, cobros, pagos y operaciones del contacto, cada uno con su PDF. Las URLs usan el número visible del comprobante, no el id interno.
 - **Editar mis datos**: la misma ficha de contactos, con los datos bancarios en su sección. Lo fiscal —CUIT y condición IVA— no se toca desde acá.
 - **Cuenta corriente**: el estado de cuenta como cliente y como proveedor, con descarga en PDF.
-- **Mis archivos**: los adjuntos de tu ficha, tus carpetas y expedientes y tus proyectos, con subida, renombre y borrado.
+- **Mis archivos**: los adjuntos de tu ficha, tus carpetas y expedientes y tus proyectos, con subida, renombre y borrado. La búsqueda encuentra también **por contenido** (el texto de PDFs y documentos se extrae solo, sin OCR), cada archivo guarda su **historial de versiones** al reemplazarse (con descarga y restauración), y se puede organizar con **favoritos y etiquetas** y compartir con un **link que vence** y cuenta accesos.
 - **Mis proyectos y Mis tareas**: lo asignado a tu contacto, y las tareas se gestionan en pantalla propia.
 - Si además sos empleado, aparecen tu **legajo** con convenio y categoría CCT, tus **liquidaciones** con el recibo en PDF y la solicitud de **licencias** —vacaciones, ausencias justificadas, médicas o permisos— que nace pendiente de aprobación de RRHH.
 

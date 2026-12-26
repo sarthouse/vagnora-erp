@@ -3,6 +3,14 @@
 > Una línea por ítem: qué se entregó y dónde verificarlo (código/tests/commits). El detalle de diseño original queda en el historial git del roadmap.
 > **Convención:** al cerrar un ítem del roadmap se agrega su línea acá y el ítem deja de existir en el roadmap (sin punteros). Las referencias §N de este changelog usan la numeración vigente al momento del cierre (renumerado el 2026-12-12 y el 2026-12-22 al retirar los ítems cerrados).
 
+## 2026-12-26 - §36 Proyectos completo, §31 acotado y §38 Archivos (dev, sin publicar)
+
+- ✅ **Presupuesto vs. real por proyecto (§36):** campo `centro_costo` en la ficha; el resumen suma presupuestos por centro en el rango del proyecto (acotados por mes) contra el real de asientos confirmados con ese centro, con panel en la ficha.
+- ✅ **Plantillas de proyecto (§36):** estructura tipo instanciable (`proyecto_plantillas`): proyecto + hitos con tareas en fechas relativas + documentos base, todo editable tras crear.
+- ✅ **Resumen automático por proyecto (§36.4):** tipo `proyecto` en envíos programados (§21) con avance, próximos vencimientos a 30 días y presupuesto vs. real.
+- ✅ **Tareas periódicas (§31 acotado):** recurrencia diaria/semanal/mensual; al completar nace la siguiente de la serie (idempotente), limpiar el campo pausa.
+- ✅ **Archivos (§38):** versionado de adjuntos subidos (snapshot del archivo anterior en cada reemplazo, descarga y restauración de versiones), búsqueda por contenido con extracción liviana de PDF/txt/docx (job `adjuntos_texto`, topes de tamaño, degradación legible), metadatos de Mis archivos (carpeta del árbol existente, etiquetas y favorito con filtros) y links compartidos con vencimiento vía portal (token, revocación y conteo de accesos). La retención/purga sigue en §19.
+
 ## 2026-12-26 - §18 Migraciones versionadas y tranche §37 Documentos/Legal (dev, sin publicar)
 
 - ✅ **Migraciones versionadas expand–contract (§18, completado):** los pasos pre-schema también quedan registrados en `schema_migraciones` (`schema_data_migraciones_v1`), la versión de la base se declara con `versionEsquema()`, el protocolo expand→backfill→contraer es obligatorio (§15 de DEVELOPMENT_RULES) con test de las tres fases sobre base vieja, y en producción el arranque se niega a migrar una base existente sin restore drill verificado reciente (`verificarGateRespaldo`; bypass de emergencia documentado).

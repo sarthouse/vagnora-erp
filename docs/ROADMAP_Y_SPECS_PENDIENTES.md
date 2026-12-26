@@ -38,9 +38,9 @@
 | 27 | §33 Compras (aprobación de OC por monto, puente pronóstico→OC) | S/M | Umbrales configurables; el pronóstico ya existe en Flujo de Stock |
 | 28 | §34 Cobranza sistemática (recordatorios sobre aging) | M | Reusa SMS (§11), correo y el cuadre/aging ya visibles |
 | 29 | §35 Conteo cíclico guiado (snapshot→diferencias→ajuste aprobado) | M | ✅ Cerrado: snapshot→carga→ajuste al aprobar, pantalla propia |
-| 30 | §37 Documentos: versionado y vencimientos con alerta (ACL y aprobación después) + Legal societario/concursal | M | Incluye comunicaciones, libro de participaciones, concurso/quiebra y actuaciones (peritos/inspecciones) dentro del módulo Legal existente |
-| 31 | §36 Proyectos: presupuesto vs. real por centro, plantillas y resumen por proyecto | S/M | Reusa §32 (presupuestos) y §21 (envíos programados) |
-| 32 | §38 Archivos: búsqueda de texto en adjuntos (el resto, barato) | M/L | La búsqueda requiere pipeline de extracción en el worker |
+| 30 | §37 Documentos: versionado y vencimientos con alerta (ACL y aprobación después) + Legal societario/concursal ✅ | M | HECHO: versionado (documentos y adjuntos), job de vencimientos, ACL por carpeta, aprobación multinivel, Legal societario/concursal y formato OFICIO |
+| 31 | §36 Proyectos: presupuesto vs. real por centro, plantillas y resumen por proyecto ✅ | S/M | HECHO: centro_costo en la ficha, plantillas instanciables y tipo de envío `proyecto` (§21) |
+| 32 | §38 Archivos: búsqueda de texto en adjuntos (el resto, barato) ✅ | M/L | HECHO: extracción liviana + búsqueda por contenido, metadatos (carpeta/etiquetas/favorito) y links con vencimiento; retención sigue en §19 |
 | 33 | §39 Conversaciones, llamadas y UI (borradores, salud TURN, IA con contexto, reunión desde calendario) | S/M | Pantalla, fijados, tema oscuro y toasts accesibles ya existen; arranca por quick wins |
 | — | §2 Homologación ARCA/AFIP real | — | Depende del certificado del operador |
 | — | §14 Ubicaciones por empresa | M | Condicional explícito: hoy el stock ya se segrega por empresa |
@@ -631,13 +631,9 @@ El motor `renderHierarchyTree` (`public/lib/engine/viewsEngine.js`) ya cubre la 
 - El teclado sigue siendo una vía completa de operación del árbol (sin drag obligatorio).
 - El roll-up visible se calcula en el caller desde datos ya cargados (sin N+1 ni endpoints nuevos por nodo).
 
-## 31. Tareas periódicas del usuario — [PENDIENTE S · condicional]
+## 31. Tareas periódicas del usuario — [COMPLETADO acotado]
 
-Caso futuro registrado a pedido (2026-12-26): tareas de usuario que se repiten solas ("todos los lunes revisá el stock bajo", "el día 5 cargá la plantilla de sueldos"). Hoy **no existe recurrencia de usuario**: las tareas son de un solo vencimiento (`tareas.fecha_vencimiento` + recordatorios), los mensajes programados son one-shot (`mensajes_programados.programado_en`) y lo periódico que ya importa —reportes y resumen— quedó cubierto por los envíos programados de §21. Se difiere a propósito: un RRULE completo (excepciones, fines de semana, feriados) sería sobreingeniería sin un caso concreto que lo pida.
-
-### Disparador para activarlo
-
-Un pedido concreto de un cliente de "avisarme/crearme esto todos los X" que no alcance con un envío programado (§21) ni un recordatorio. Alcance acotado si se activa: frecuencia simple diaria/semanal/mensual con día y hora (mismo patrón que `envios_programados`, sin librería de reglas), la corrida crea la tarea/recordatorio nuevo en vez de reabrir el anterior, y la serie se puede pausar desde la ficha de la tarea.
+**Implementado (alcance acotado, sin RRULE):** campo `recurrencia` en tareas (`diaria`/`semanal`/`mensual`, vacío = una sola vez). Al completarse una tarea recurrente se crea **la siguiente de la serie** (`tarea_origen_id`, idempotente: recompletar no duplica) con el vencimiento corrido un período desde el anterior, checklist reseteado y sin padre/bloqueo heredados. Pausar la serie = limpiar `recurrencia` en la ficha. Sin excepciones ni feriados a propósito (ver §36 tareas recurrentes: las plantillas de proyecto también pueden sembrar tareas recurrentes). Verificado en `tests/proyectos36.test.js`.
 
 ## 32. Tesorería operativa: calendario fiscal, alertas de presupuesto y pago de recurrentes — [PENDIENTE S/M]
 
@@ -685,24 +681,24 @@ Hoy el ajuste de stock es manual y directo. El circuito guiado: **snapshot** de 
 - Un conteo cerrado no mueve stock hasta su aprobación; aprobado, genera un único ajuste con las diferencias y deja la foto y el conteo como evidencia.
 - Operar durante el conteo no corrompe el resultado: lo posterior al snapshot queda visible como movimiento posterior, no como diferencia.
 
-## 36. Proyectos: presupuesto vs. real, plantillas y resumen automático — [PENDIENTE S/M]
+## 36. Proyectos: presupuesto vs. real, plantillas y resumen automático — [COMPLETADO]
 
-**Ya está (verificado):** Kanban/Gantt, hitos, horas con timer, calendario unificado, documentos por proyecto, `presupuesto_monto`/`presupuesto_horas` en el proyecto y panel de rentabilidad. **Falta:**
+**Ya está (verificado):** Kanban/Gantt, hitos, horas con timer, calendario unificado, documentos por proyecto, `presupuesto_monto`/`presupuesto_horas` en el proyecto y panel de rentabilidad. **Hecho en esta tranche:**
 
-- **Presupuesto vs. real por proyecto**: conectar el `centro_costo` de los presupuestos (§32) con el proyecto (campo `centro_costo` en `proyectos` o convención código↔centro) y mostrar en la ficha cuánto costó vs. cuánto se presupuestó, en la misma vista que la rentabilidad. Reusa `compararPresupuesto` tal cual.
-- **Plantillas de proyecto**: alta desde una estructura tipo (hitos + tareas + documentos base) en vez de armar cada proyecto de cero. No confundir con `documento_plantillas` (plantillas de documento/contrato, que ya existen).
-- **Resumen automático por proyecto**: tipo nuevo de envío programado (§21) que manda avance + próximos vencimientos del proyecto al cliente/responsable, con la misma frecuencia/hora elegibles.
-- **Tareas periódicas**: ver §31 (condicional); acá solo se activa el disparador concreto si un módulo de seguimiento lo pide.
+- ✅ **Presupuesto vs. real por proyecto**: campo `centro_costo` en `proyectos`; `resumenPresupuestoProyecto` suma las filas de `presupuestos_cc` del centro en el rango del proyecto (acotadas a su mes, sin doble conteo) contra el real de líneas de asiento confirmadas con ese centro (§32); sin filas de centro, manda el `presupuesto_monto` de la ficha y el real igual sale de los asientos. Panel «Presupuesto vs. real» en la ficha (Resumen y Hitos). Endpoint `GET /api/proyectos/:id/presupuesto-resumen`.
+- ✅ **Plantillas de proyecto**: tabla `proyecto_plantillas` con estructura JSON (hitos con tareas y documentos base, fechas relativas al inicio); `crearProyectoDesdePlantilla` instancia todo editable en una transacción (`POST /api/proyectos/desde-plantilla` + CRUD `/api/proyecto-plantillas`). No confundir con `documento_plantillas`.
+- ✅ **Resumen automático por proyecto**: tipo `proyecto` en envíos programados (§21) —avance, próximos vencimientos (30 días) y presupuesto vs. real— con la frecuencia/hora/destinatarios existentes.
+- ✅ **Tareas periódicas**: ver §31 (implementado acotado); las plantillas pueden sembrar tareas recurrentes.
 
 ### Criterio de aceptación
 
-- La ficha del proyecto muestra presupuestado vs. real del centro asociado sin salir a Presupuestos.
-- Un proyecto nuevo desde plantilla trae hitos, tareas y documentos base editables, sin tocar la plantilla.
-- El resumen por proyecto llega en horario/frecuencia configurados y queda registrado como envío más.
+- ✅ La ficha del proyecto muestra presupuestado vs. real del centro asociado sin salir a Presupuestos.
+- ✅ Un proyecto nuevo desde plantilla trae hitos, tareas y documentos base editables, sin tocar la plantilla.
+- ✅ El resumen por proyecto llega en horario/frecuencia configurados y queda registrado como envío más. Verificado en `tests/proyectos36.test.js`.
 
-## 37. Documentos: versionado, vencimientos, ACL y aprobación multinivel + Legal societario y concursal — [EN CURSO]
+## 37. Documentos: versionado, vencimientos, ACL y aprobación multinivel + Legal societario y concursal — [COMPLETADO]
 
-**Ya está (verificado):** carpetas con árbol (`parent_id`), cláusulas, plantillas de documento, contratos con estados `Borrador → En Revisión → Pendiente Firma → Vigente → Por Vencer → Vencido`, `fecha_fin` + `dias_preaviso`, y firma electrónica con tokens. **Avance de esta tranche:** versionado de `proyecto_documentos` con snapshots y restauración append-only (falta el versionado de archivos adjuntos subidos); job diario `contratos_vencimientos` en el worker (Vigente→Por Vencer→Vencido con tarea); ACL por carpeta heredable (`carpeta_accesos`, aplicada en listados, detalle directo y contenido); aprobación multinivel de contratos (gate del responsable para Pendiente Firma y separación creador≠aprobador para Vigente); formato OFICIO en el motor de impresión; y el bloque Legal societario/concursal completo a nivel backend + UI (comunicaciones, participaciones, concurso/quiebra, actuaciones, borradores desde plantilla y libros societarios), verificado en `tests/legal37.test.js`. **Falta:** versionado de adjuntos subidos.
+**Ya está (verificado):** carpetas con árbol (`parent_id`), cláusulas, plantillas de documento, contratos con estados `Borrador → En Revisión → Pendiente Firma → Vigente → Por Vencer → Vencido`, `fecha_fin` + `dias_preaviso`, y firma electrónica con tokens. **Hecho en esta tranche:** versionado completo —`proyecto_documentos` con snapshots y restauración append-only, y **adjuntos subidos** con snapshot del archivo anterior en cada reemplazo (`reemplazarAdjunto`, descarga y restauración de versiones, limpieza al borrar); job diario `contratos_vencimientos` en el worker (Vigente→Por Vencer→Vencido con tarea); ACL por carpeta heredable (`carpeta_accesos`, aplicada en listados, detalle directo y contenido); aprobación multinivel de contratos (gate del responsable para Pendiente Firma y separación creador≠aprobador para Vigente); formato OFICIO en el motor de impresión; y el bloque Legal societario/concursal completo a nivel backend + UI (comunicaciones, participaciones, concurso/quiebra, actuaciones, borradores desde plantilla y libros societarios), verificado en `tests/legal37.test.js` y `tests/archivos38.test.js`.
 
 - **Versionado real**: hoy el adjunto y el `contenido_html` se reemplazan. Historial por documento/adjunto (quién subió qué versión y cuándo, con descarga de versiones anteriores), patrón análogo a los snapshots del resto del sistema. Empezar por `adjuntos` (compartido por todas las entidades) y replicar en `proyecto_documentos` si el modelo lo permite.
 - **Vencimientos de contratos con alerta**: job diario que transiciona Vigente→Por Vencer (dentro de `dias_preaviso`)→Vencido y alerta en el estado operativo, mismo patrón que el calendario fiscal (§32). Los datos ya están modelados; falta el job y el aviso.
@@ -721,28 +717,28 @@ Hoy el ajuste de stock es manual y directo. El circuito guiado: **snapshot** de 
 
 ### Criterio de aceptación
 
-- Subir una versión nueva no destruye la anterior: se puede descargar cualquiera y ver autor/fecha de cada una.
-- Un contrato que entra en ventana de preaviso aparece como alerta en el estado operativo sin abrir Contratos.
-- Una carpeta con ACL restringida no es visible para usuarios fuera de ella, ni por listado ni por link directo.
-- Una comunicación (interna o pública/registral) vencida o por vencer aparece como alerta con su constancia adjunta; el libro de participaciones cuadra al 100 % tras cada movimiento transferido.
-- Un concurso cargado muestra sus etapas con vencimiento (verificación, exclusividad, homologación) y el estado de cada crédito verificado propio; una actuación (perito/inspección) muestra plazo, informe y resultado sin salir del expediente.
-- Una plantilla legal genera el acta como borrador versionado con los datos de la sociedad y los socios ya cargados; al firmarla queda asentada en el libro societario con el folio siguiente, sin poder borrarse ni reordenarse.
-- Una presentación legal se imprime en formato OFICIO desde el mismo documento que se ve en A4 en pantalla.
+- ✅ Subir una versión nueva no destruye la anterior: se puede descargar cualquiera y ver autor/fecha de cada una.
+- ✅ Un contrato que entra en ventana de preaviso aparece como alerta en el estado operativo sin abrir Contratos.
+- ✅ Una carpeta con ACL restringida no es visible para usuarios fuera de ella, ni por listado ni por link directo.
+- ✅ Una comunicación (interna o pública/registral) vencida o por vencer aparece como alerta con su constancia adjunta; el libro de participaciones cuadra al 100 % tras cada movimiento transferido.
+- ✅ Un concurso cargado muestra sus etapas con vencimiento (verificación, exclusividad, homologación) y el estado de cada crédito verificado propio; una actuación (perito/inspección) muestra plazo, informe y resultado sin salir del expediente.
+- ✅ Una plantilla legal genera el acta como borrador versionado con los datos de la sociedad y los socios ya cargados; al firmarla queda asentada en el libro societario con el folio siguiente, sin poder borrarse ni reordenarse.
+- ✅ Una presentación legal se imprime en formato OFICIO desde el mismo documento que se ve en A4 en pantalla.
 
-## 38. Archivos: búsqueda de texto, organización, links y retención — [PENDIENTE M/L]
+## 38. Archivos: búsqueda de texto, organización, links y retención — [EN CURSO: retención en §19]
 
-**Ya está (verificado):** adjuntos por entidad con galería, Mis archivos, y `portal_enlaces` con token + `expira_at` + revocación para documentos del portal. **Falta:**
+**Ya está (verificado):** adjuntos por entidad con galería, Mis archivos, y `portal_enlaces` con token + `expira_at` + revocación para documentos del portal. **Hecho en esta tranche:**
 
-- **Búsqueda de texto dentro de adjuntos**: hoy se busca por nombre. Pipeline asíncrono en el worker de extracción de texto (PDF/txt/docx liviano, sin OCR en esta tranche) con índice consultable: encontrar "el que menciona tal cláusula". Es el ítem más caro del grupo — requiere límites de tamaño/tiempo y degradación legible si la extracción falla.
-- **Carpetas, etiquetas y favoritos en Mis archivos**: los adjuntos hoy no tienen carpeta propia (las `carpetas` son de expedientes/documentos). Sumar organización personal/global reutilizando el patrón de árbol ya resuelto (§30).
-- **Links compartidos con vencimiento para adjuntos**: exponer tokens cortos reutilizando `portal_enlaces` (entidad adjunto) para no adjuntar archivos en cada correo/mensaje, con revocación y conteo de accesos como el portal.
-- **Retención/purga**: ver §19 (Ley 25.326) — política por tipo de archivo; no se duplica acá.
+- ✅ **Búsqueda de texto dentro de adjuntos**: job `adjuntos_texto` en el worker con extracción liviana sin OCR (PDF por streams/Tj best-effort en `extraerTextoPdf`, más txt/md/html/csv/docx/pptx vía `extraerTextoDocumento`), topes de 2 MB por archivo y 50 000 caracteres guardados en `adjuntos.texto_extraido`; lo no extraíble se marca omitido y el archivo sigue buscable por nombre. La búsqueda de Mis archivos matchea nombre **y contenido** (el texto no viaja en el listado: solo `tiene_texto`).
+- ✅ **Carpetas, etiquetas y favoritos en Mis archivos**: campos `carpeta_id` (reusa el árbol de `carpetas`), `etiquetas_json` y `favorito` en `adjuntos`, con endpoint de metadatos y filtros en el listado; UI con toggle de favoritos y etiquetas visibles por archivo.
+- ✅ **Links compartidos con vencimiento para adjuntos**: token de portal (entidad `adjunto`) con expiración/revocación y conteo de accesos; descarga pública validada en `/api/portal/public/:token/descargar`. Botón «link» en Mis archivos (7 días, copia la URL).
+- **Retención/purga**: ver §19 (Ley 25.326) — política por tipo de archivo; no se duplica acá. Es lo único que queda de esta sección.
 
 ### Criterio de aceptación
 
-- Buscar una frase dentro de un PDF adjunto lo encuentra por contenido, no solo por nombre; si la extracción falló, el archivo sigue disponible por nombre.
-- Un link compartido vencido o revocado deja de resolver (404 legible), y su uso queda contado.
-- Carpetas/etiquetas/favoritos no rompen los adjuntos existentes: lo ya cargado aparece sin organizar hasta que alguien lo clasifica.
+- ✅ Buscar una frase dentro de un PDF adjunto lo encuentra por contenido, no solo por nombre; si la extracción falló, el archivo sigue disponible por nombre.
+- ✅ Un link compartido vencido o revocado deja de resolver (404/410 legible), y su uso queda contado.
+- ✅ Carpetas/etiquetas/favoritos no rompen los adjuntos existentes: lo ya cargado aparece sin organizar hasta que alguien lo clasifica. Verificado en `tests/archivos38.test.js`.
 
 ## 39. Conversaciones, llamadas y UI general — [EN CURSO]
 
