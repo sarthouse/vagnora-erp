@@ -399,6 +399,10 @@ export async function renderProyectoDetalleView(proyectoId) {
               ${pry.descripcion ? `<div class="card-body"><div class="muted">${sanitizeRichHtml(pry.descripcion)}</div></div>` : ''}
             </div>
             <div class="card mb-md">
+              <div class="card-header"><h2>Presupuesto vs. real</h2><span class="muted text-sm" id="pry-presupuesto-fuente"></span></div>
+              <div class="card-body" id="pry-presupuesto-resumen"><span class="muted text-sm">Cargando…</span></div>
+            </div>
+            <div class="card mb-md">
               <div class="card-header">
                 <div><h2>Miembros del proyecto</h2><span class="muted text-sm">Equipo con roles: responsable, colaborador u observador.</span></div>
                 <button type="button" class="btn btn-sm btn-primary" id="btn-pry-nuevo-miembro">+ Agregar miembro</button>
@@ -414,6 +418,22 @@ export async function renderProyectoDetalleView(proyectoId) {
             </div>
           `,
           onMount: (panel) => {
+            api(`/api/proyectos/${id}/presupuesto-resumen`).then((res) => {
+              const host = panel.querySelector('#pry-presupuesto-resumen');
+              if (!host) return;
+              if (!res) { host.innerHTML = '<span class="muted text-sm">Sin datos de presupuesto.</span>'; return; }
+              const fuente = panel.querySelector('#pry-presupuesto-fuente');
+              if (fuente) fuente.textContent = res.centro_costo ? `Centro de costo: ${res.centro_costo}` : 'Sin centro de costo asignado (se usa el presupuesto de la ficha)';
+              host.innerHTML = `<div class="kv-grid">
+                <div><span class="muted">Presupuestado</span><strong>${fmtMoney(res.presupuestado || 0)}</strong></div>
+                <div><span class="muted">Real (asientos)</span><strong>${fmtMoney(res.real || 0)}</strong></div>
+                <div><span class="muted">Desviación</span><strong>${fmtMoney(res.desviacion || 0)} (${esc(res.desviacion_pct ?? 0)}%)</strong></div>
+                <div><span class="muted">Rango</span><strong>${esc(res.desde || '—')} a ${esc(res.hasta || 'hoy')}</strong></div>
+              </div>`;
+            }).catch(() => {
+              const host = panel.querySelector('#pry-presupuesto-resumen');
+              if (host) host.innerHTML = '<span class="muted text-sm">No se pudo cargar el resumen.</span>';
+            });
             panel.querySelector('#btn-nuevo-hito')?.addEventListener('click', () => openHitoModal());
             const dibujarMiembros = async () => {
               const miembros = await api(`/api/proyectos/${id}/miembros`).catch(() => []);

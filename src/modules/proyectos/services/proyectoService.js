@@ -1,5 +1,5 @@
 import { BaseRepository } from '../../../core/BaseRepository.js';
-import { createStateMachine, ESTADOS_PROYECTO, ESTADOS_HITO, ESTADOS_TAREA } from '../../../core/stateMachine.js';
+import { createStateMachine, ESTADOS_ASIENTO, ESTADOS_PROYECTO, ESTADOS_HITO, ESTADOS_TAREA } from '../../../core/stateMachine.js';
 import { MODELS } from '../../../db/models.js';
 import { applyListOptions } from '../../../routes/http.js';
 import { defaultCctService } from '../../rrhh/services/cctService.js';
@@ -38,6 +38,87 @@ export class ProyectoService {
     this.tiempoRepo = deps.tiempoRepo || new BaseRepository({ model: MODELS.tarea_tiempos });
     this.miembroRepo = deps.miembroRepo || new BaseRepository({ model: MODELS.proyecto_miembros });
     this.cctService = deps.cctService || defaultCctService;
+    this.presupuestoRepo = deps.presupuestoRepo || new BaseRepository({ model: MODELS.presupuestos_cc });
+    this.asientoLineaRepo = deps.asientoLineaRepo || new BaseRepository({ model: MODELS.asiento_lineas });
+  }
+
+  /**
+   * Presupuesto vs. real del proyecto (§36): el presupuestado sale de las
+   * filas de presupuestos por centro de costo en el rango del proyecto (o
+   * del `presupuesto_monto` de la ficha si no hay centro cargado) y el real
+   * de las líneas de asiento confirmadas con ese centro (§32).
+   */
+  resumenPresupuestoProyecto(id) {
+    const pry = this.proyectoRepo.findById(Number(id));
+    if (!pry) return null;
+    const centro = String(pry.centro_costo || '').trim();
+    const desde = cut10(pry.fecha_inicio) || null;
+    const hasta = cut10(pry.fecha_fin_real || pry.fecha_fin_estimada) || hoyIso();
+    let presupuestadoCc = 0;
+    let realCc = 0;
+    const detalle = [];
+    if (centro) {
+      const filas = this.presupuestoRepo.query().where('activo', 1).where('centro_costo', centro).limit(10000).all()
+        .filter((p) => {
+          const per = String(p.periodo || '');
+          if (!per) return true;
+          if (desde && `${per}-31` < desde) return false;
+          if (hasta && `${per}-01` > hasta) return false;
+          return true;
+        });
+      for (const p of filas) {
+        const inicioPeriodo = `${p.periodo}-01`;
+        const finPeriodo = `${p.periodo}-31`;
+        const rangoDesde = desde && desde > inicioPeriodo ? desde : inicioPeriodo;
+        const rangoHasta = hasta && hasta < finPeriodo ? hasta : finPeriodo;
+        const qb = this.asientoLineaRepo.query('l')
+          .select('COALESCE(SUM(l.debe - l.haber), 0) AS real')
+          .innerJoin('asientos', 'a', 'a.id', 'l.asiento_id')
+          .where('l.centro_costo', centro)
+          .whereIn('a.estado', [ESTADOS_ASIENTO.CONFIRMADO, ESTADOS_ASIENTO.REVERTIDO])
+          .where('a.fecha', '>=', rangoDesde)
+          .where('a.fecha', '<=', rangoHasta);
+        if (p.cuenta_codigo) {
+          qb.innerJoin('plan_cuentas', 'pc', 'pc.id', 'l.plan_cuenta_id').where('pc.codigo', String(p.cuenta_codigo));
+        }
+        const real = round2(Number(qb.get()?.real || 0));
+        presupuestadoCc += Number(p.monto_presupuestado || 0);
+        realCc += real;
+        detalle.push({
+          periodo: p.periodo,
+          cuenta_codigo: p.cuenta_codigo || '',
+          presupuestado: round2(Number(p.monto_presupuestado || 0)),
+          real,
+        });
+      }
+      if (!detalle.length) {
+        const qb = this.asientoLineaRepo.query('l')
+          .select('COALESCE(SUM(l.debe - l.haber), 0) AS real')
+          .innerJoin('asientos', 'a', 'a.id', 'l.asiento_id')
+          .where('l.centro_costo', centro)
+          .whereIn('a.estado', [ESTADOS_ASIENTO.CONFIRMADO, ESTADOS_ASIENTO.REVERTIDO]);
+        if (desde) qb.where('a.fecha', '>=', desde);
+        if (hasta) qb.where('a.fecha', '<=', hasta);
+        realCc = round2(Number(qb.get()?.real || 0));
+      }
+    }
+    const presupuestado = detalle.length ? round2(presupuestadoCc) : round2(Number(pry.presupuesto_monto || 0));
+    const real = centro ? round2(realCc) : 0;
+    const desviacion = round2(real - presupuestado);
+    return {
+      proyecto_id: pry.id,
+      codigo: pry.codigo,
+      nombre: pry.nombre,
+      centro_costo: centro,
+      desde,
+      hasta,
+      presupuestado,
+      fuente_presupuestado: detalle.length ? 'centro_costo' : 'ficha_proyecto',
+      real,
+      desviacion,
+      desviacion_pct: presupuestado !== 0 ? round2((desviacion / presupuestado) * 100) : 0,
+      detalle,
+    };
   }
 
   /** Valida convenio/categoría CCT del proyecto y deriva el convenio desde la categoría. */
@@ -220,6 +301,7 @@ export class ProyectoService {
         }),
         convenio_cct_id: cct.convenio_cct_id,
         categoria_cct_id: cct.categoria_cct_id,
+        centro_costo: String(b.centro_costo || '').trim(),
         color: String(b.color || ''),
       };
       this.proyectoRepo.validate(payload);
@@ -261,6 +343,7 @@ export class ProyectoService {
         }),
         convenio_cct_id: cct.convenio_cct_id,
         categoria_cct_id: cct.categoria_cct_id,
+        centro_costo: pick('centro_costo', String(b.centro_costo || '').trim()),
         color: pick('color', String(b.color || '')),
       };
       this.proyectoRepo.validate(payload, { partial: true });

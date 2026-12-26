@@ -32,6 +32,9 @@ export const PROYECTOS_MODELS = {
       fecha_fin_real: { type: 'TEXT', default: '' },
       presupuesto_horas: { type: 'REAL', notNull: true, default: 0 },
       presupuesto_monto: { type: 'REAL', notNull: true, default: 0 },
+      // Presupuesto vs. real (§36): centro de costo contable del proyecto;
+      // el real sale de las líneas de asiento con ese centro (§32).
+      centro_costo: { type: 'TEXT', notNull: true, default: '' },
       convenio_cct_id: { type: 'INTEGER', references: 'convenios_cct(id)', onDelete: 'SET NULL' },
       categoria_cct_id: { type: 'INTEGER', references: 'cct_categorias(id)', onDelete: 'SET NULL' },
       color: { type: 'TEXT', default: '' },

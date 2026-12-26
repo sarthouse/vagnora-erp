@@ -84,6 +84,7 @@ pryRouter.del('/api/proyectos/miembros/:id', ({ params }) => { orNotFound(proyec
 
 // Rentabilidad y facturación de horas
 pryRouter.get('/api/proyectos/:id/rentabilidad', ({ params }) => integracion.getRentabilidadYVinculos(Number(params.id)));
+pryRouter.get('/api/proyectos/:id/presupuesto-resumen', ({ params }) => orNotFound(proyectos.resumenPresupuestoProyecto(Number(params.id)), 'Proyecto no encontrado'));
 pryRouter.post('/api/proyectos/:id/facturar-horas', ({ params, body, user }) => integracion.facturarHorasPendientes(Number(params.id), body, user));
 
 mountCrud(pryRouter, '/api/proyectos', {
