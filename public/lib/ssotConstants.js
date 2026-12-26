@@ -664,6 +664,25 @@ export const TIPOS_DOCUMENTO_IDENTIDAD = Object.freeze({
   OTRO: 'Otro',
 });
 
+/**
+ * Normaliza el tipo de documento tal como puede venir de afuera (tiendas,
+ * formularios, integraciones) al valor canónico del SSOT. LE/LC/CI son
+ * documentos de identidad nacionales: cuentan como DNI. Devuelve '' si
+ * no reconoce el valor (el llamador decide el fallback).
+ */
+export function normalizarTipoDocumentoIdentidad(valor) {
+  const t = String(valor ?? '')
+    .normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+    .trim().toUpperCase().replace(/[^A-Z]/g, '');
+  if (!t) return '';
+  if (t === 'CUIT') return TIPOS_DOCUMENTO_IDENTIDAD.CUIT;
+  if (t === 'CUIL') return TIPOS_DOCUMENTO_IDENTIDAD.CUIL;
+  if (t === 'CDI') return TIPOS_DOCUMENTO_IDENTIDAD.CDI;
+  if (['DNI', 'LE', 'LC', 'CI'].includes(t)) return TIPOS_DOCUMENTO_IDENTIDAD.DNI;
+  if (['PAS', 'PASAPORTE', 'PASS'].includes(t)) return TIPOS_DOCUMENTO_IDENTIDAD.PASAPORTE;
+  return '';
+}
+
 export const REGIMENES_IIBB = Object.freeze({
   LOCAL: 'local',
   CONVENIO_MULTILATERAL: 'convenio_multilateral',

@@ -4,7 +4,7 @@ import { ESTADOS_VENTA, ESTADOS_COMPRA, ESTADOS_PAGO, ESTADOS_COBRO, CLASES_DOCU
 import { MODELS } from '../../../db/models.js';
 import { applyListOptions } from '../../../routes/http.js';
 import { getJurisdiccionByProvincia } from '../../../../public/lib/jurisdicciones.js';
-import { soloDigitosDocumento, esCuitCuilValido, formatearCuitCuil } from '../../../../public/lib/ssotConstants.js';
+import { soloDigitosDocumento, esCuitCuilValido, formatearCuitCuil, normalizarTipoDocumentoIdentidad } from '../../../../public/lib/ssotConstants.js';
 import { armarDireccionParaGeocodificar } from '../../../core/geocodingService.js';
 import { canonicalizeCondicionIva, normalizeRegimenIibb } from '../../afip/services/fiscalRules.js';
 
@@ -48,12 +48,14 @@ function normalizeContactoPayload(b, fallback = {}) {
   const rawProvincia = b.provincia !== undefined ? (b.provincia || '').trim() : (fallback.provincia || '');
   const rawJuris = b.jurisdiccion_codigo !== undefined ? (b.jurisdiccion_codigo || '').trim() : (fallback.jurisdiccion_codigo || '');
   const jurMatch = getJurisdiccionByProvincia(rawProvincia || rawJuris);
+  const tipoDocCrudo = b.tipo_documento !== undefined ? b.tipo_documento : (fallback.tipo_documento || 'CUIT');
+  const tipoDoc = normalizarTipoDocumentoIdentidad(tipoDocCrudo) || String(tipoDocCrudo || 'CUIT').trim() || 'CUIT';
   return {
     nombre: b.nombre !== undefined ? (b.nombre || '').trim() : fallback.nombre,
     razon_social: b.razon_social !== undefined ? (b.razon_social || '').trim() : (fallback.razon_social || ''),
-    tipo_documento: b.tipo_documento !== undefined ? (b.tipo_documento || 'CUIT') : (fallback.tipo_documento || 'CUIT'),
+    tipo_documento: tipoDoc,
     cuit: normalizarDocumentoContacto(
-      b.tipo_documento !== undefined ? b.tipo_documento : (fallback.tipo_documento || 'CUIT'),
+      tipoDoc,
       b.cuit !== undefined ? b.cuit : (fallback.cuit || ''),
     ),
     condicion_iva: canonicalizeCondicionIva(b.condicion_iva !== undefined ? b.condicion_iva : (fallback.condicion_iva || 'Consumidor Final')),

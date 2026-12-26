@@ -147,6 +147,12 @@ test('Documento Woo: DNI siempre Consumidor Final y tipo mapeado; CUIT conserva 
     }, cfg, null);
     assert.equal(resuelto.id, previoId);
     assert.equal(contactoRepo.findById(previoId).tipo_documento, 'CUIT');
+
+    // El SSOT manda también en la carga común: 'LE' se guarda como DNI.
+    const leId = contactoSvc.createContacto({
+      nombre: 'Libreta Ejemplo', tipo_documento: 'LE', cuit: '30123456', es_cliente: 1,
+    });
+    assert.equal(contactoRepo.findById(leId).tipo_documento, 'DNI');
   });
 });
 

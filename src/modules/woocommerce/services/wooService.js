@@ -15,6 +15,7 @@ import { buscarVentaPorClaveExterna } from '../../base/services/clavesExternasSe
 import { extraerIdsMpPagoDesdeMeta, extraerIdsMpPreferenciaDesdeMeta } from './mpMeta.js';
 import { createPlantilla, calcularStockDisponibleProducto, upsertVinculoProductoTienda, resolverVinculoPorItem, resolverVinculoPorProducto, vinculoProductoTiendaRepo } from '../../inventario/services/productoService.js';
 import { getJurisdiccionByProvincia } from '../../../../public/lib/jurisdicciones.js';
+import { TIPOS_DOCUMENTO_IDENTIDAD, normalizarTipoDocumentoIdentidad } from '../../../../public/lib/ssotConstants.js';
 import {
   ESTADOS_VENTA,
   ESTADOS_COBRO,
@@ -515,18 +516,15 @@ function normalizeDigits(val) {
  */
 export function derivarTipoYCondicionDocumento({ dni = '', cuit = '', condicionMeta = '', tipoMeta = '' } = {}) {
   const docFinal = normalizeDigits(cuit) || normalizeDigits(dni);
-  const porLongitud = docFinal.length === 11 ? 'CUIT' : docFinal.length >= 7 ? 'DNI' : (docFinal ? 'Otro' : '');
-  // Tipo declarado por la tienda (config meta_key_tipo_documento): manda
-  // si es consistente con los dígitos; si no, se deduce por longitud.
-  const tipoCrudo = String(tipoMeta || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim().toUpperCase();
-  let tipoExplicito = '';
-  if (tipoCrudo === 'CUIT' || tipoCrudo === 'CUIL') tipoExplicito = tipoCrudo;
-  else if (['DNI', 'LE', 'LC', 'CI', 'CDI'].includes(tipoCrudo)) tipoExplicito = 'DNI';
-  else if (['PAS', 'PASAPORTE', 'PASS'].includes(tipoCrudo)) tipoExplicito = 'Pasaporte';
+  const porLongitud = docFinal.length === 11 ? TIPOS_DOCUMENTO_IDENTIDAD.CUIT : docFinal.length >= 7 ? TIPOS_DOCUMENTO_IDENTIDAD.DNI : (docFinal ? TIPOS_DOCUMENTO_IDENTIDAD.OTRO : '');
+  // Tipo declarado por la tienda (config meta_key_tipo_documento), ya
+  // normalizado al SSOT: manda si es consistente con los dígitos; si no,
+  // se deduce por longitud.
+  const tipoExplicito = normalizarTipoDocumentoIdentidad(tipoMeta);
   let tipoDocumento = porLongitud;
-  if ((tipoExplicito === 'CUIT' || tipoExplicito === 'CUIL') && docFinal.length === 11) tipoDocumento = tipoExplicito;
-  else if (tipoExplicito === 'DNI' && (docFinal.length >= 7 && docFinal.length <= 8 || !docFinal)) tipoDocumento = 'DNI';
-  else if (tipoExplicito === 'Pasaporte') tipoDocumento = 'Pasaporte';
+  if ((tipoExplicito === TIPOS_DOCUMENTO_IDENTIDAD.CUIT || tipoExplicito === TIPOS_DOCUMENTO_IDENTIDAD.CUIL) && docFinal.length === 11) tipoDocumento = tipoExplicito;
+  else if (tipoExplicito === TIPOS_DOCUMENTO_IDENTIDAD.DNI && (docFinal.length >= 7 && docFinal.length <= 8 || !docFinal)) tipoDocumento = TIPOS_DOCUMENTO_IDENTIDAD.DNI;
+  else if (tipoExplicito === TIPOS_DOCUMENTO_IDENTIDAD.CDI || tipoExplicito === TIPOS_DOCUMENTO_IDENTIDAD.PASAPORTE) tipoDocumento = tipoExplicito;
   const condicionIva = tipoDocumento === 'DNI' ? 'Consumidor Final' : (condicionMeta || 'Consumidor Final');
   return { docFinal, tipoDocumento, condicionIva };
 }
