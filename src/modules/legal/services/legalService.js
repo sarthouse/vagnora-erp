@@ -3,7 +3,7 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import { BaseRepository } from '../../../core/BaseRepository.js';
 import { MODELS } from '../../../db/models.js';
-import { ESTADOS_CUOTA_PLAN, ESTADOS_PLAN_PAGO } from '../../../core/stateMachine.js';
+import { ESTADOS_BORRADOR_LEGAL, ESTADOS_COMUNICACION_LEGAL, ESTADOS_CREDITO_CONCURSO, ESTADOS_CUOTA_PLAN, ESTADOS_LIBRO_ASIENTO, ESTADOS_PLAN_PAGO } from '../../../core/stateMachine.js';
 import { ENV } from '../../../config/env.js';
 import { cifrarBufferBackup, descifrarBufferBackup } from '../../../core/backupCrypto.js';
 import { hasPermission } from '../../base/services/authService.js';
@@ -545,7 +545,7 @@ export class LegalService {
 
   _estadoComunicacionDerivado(c, hoy = null) {
     const hoyStr = String(hoy || new Date().toISOString().slice(0, 10)).slice(0, 10);
-    if (c.estado === 'Programada' && c.fecha_limite && String(c.fecha_limite).slice(0, 10) < hoyStr) return 'Vencida';
+    if (c.estado === ESTADOS_COMUNICACION_LEGAL.PROGRAMADA && c.fecha_limite && String(c.fecha_limite).slice(0, 10) < hoyStr) return 'Vencida';
     return c.estado;
   }
 
@@ -575,7 +575,7 @@ export class LegalService {
       destinatarios: String(b.destinatarios || '').trim(),
       fecha_limite: b.fecha_limite ? String(b.fecha_limite).slice(0, 10) : '',
       fecha_publicacion: b.fecha_publicacion ? String(b.fecha_publicacion).slice(0, 10) : '',
-      estado: ['Programada', 'Publicada', 'Anulada'].includes(b.estado) ? b.estado : 'Programada',
+      estado: Object.values(ESTADOS_COMUNICACION_LEGAL).includes(b.estado) ? b.estado : ESTADOS_COMUNICACION_LEGAL.PROGRAMADA,
       documento_id: b.documento_id ? Number(b.documento_id) : null,
       observaciones: String(b.observaciones || '').trim(),
       creado_en: ahora,
@@ -594,7 +594,7 @@ export class LegalService {
     if (b.destinatarios !== undefined) patch.destinatarios = String(b.destinatarios || '').trim();
     if (b.fecha_limite !== undefined) patch.fecha_limite = b.fecha_limite ? String(b.fecha_limite).slice(0, 10) : '';
     if (b.fecha_publicacion !== undefined) patch.fecha_publicacion = b.fecha_publicacion ? String(b.fecha_publicacion).slice(0, 10) : '';
-    if (b.estado !== undefined && ['Programada', 'Publicada', 'Anulada'].includes(b.estado)) patch.estado = b.estado;
+    if (b.estado !== undefined && Object.values(ESTADOS_COMUNICACION_LEGAL).includes(b.estado)) patch.estado = b.estado;
     if (b.documento_id !== undefined) patch.documento_id = b.documento_id ? Number(b.documento_id) : null;
     if (b.observaciones !== undefined) patch.observaciones = String(b.observaciones || '').trim();
     this.comunicacionRepo.update(ex.id, patch, user);
@@ -783,7 +783,7 @@ export class LegalService {
     const resumen = { presentado: 0, admitido: 0, observado: 0, rechazado: 0 };
     for (const c of creditos) {
       resumen.presentado += Number(c.monto_presentado || 0);
-      const clave = String(c.estado || 'Presentado').toLowerCase();
+      const clave = String(c.estado || ESTADOS_CREDITO_CONCURSO.PRESENTADO).toLowerCase();
       if (clave !== 'presentado' && clave in resumen) resumen[clave] += Number(c.monto_presentado || 0);
     }
     resumen.admitido_monto = creditos.reduce((a, c) => a + Number(c.monto_admitido || 0), 0);
@@ -826,7 +826,7 @@ export class LegalService {
       acreedor_nombre: nombre,
       monto_presentado: Math.max(0, Number(b.monto_presentado || 0)),
       monto_admitido: Math.max(0, Number(b.monto_admitido || 0)),
-      estado: ['Presentado', 'Admitido', 'Observado', 'Rechazado'].includes(b.estado) ? b.estado : 'Presentado',
+      estado: Object.values(ESTADOS_CREDITO_CONCURSO).includes(b.estado) ? b.estado : ESTADOS_CREDITO_CONCURSO.PRESENTADO,
       fecha_presentacion: b.fecha_presentacion ? String(b.fecha_presentacion).slice(0, 10) : '',
       fecha_resolucion: b.fecha_resolucion ? String(b.fecha_resolucion).slice(0, 10) : '',
       observaciones: String(b.observaciones || '').trim(),
@@ -840,7 +840,7 @@ export class LegalService {
     const ex = this.creditoConcursoRepo.findById(Number(id));
     if (!ex) return null;
     const patch = { actualizado_en: ahoraIso() };
-    if (b.estado !== undefined && ['Presentado', 'Admitido', 'Observado', 'Rechazado'].includes(b.estado)) patch.estado = b.estado;
+    if (b.estado !== undefined && Object.values(ESTADOS_CREDITO_CONCURSO).includes(b.estado)) patch.estado = b.estado;
     if (b.monto_admitido !== undefined) patch.monto_admitido = Math.max(0, Number(b.monto_admitido || 0));
     if (b.monto_presentado !== undefined) patch.monto_presentado = Math.max(0, Number(b.monto_presentado || 0));
     if (b.fecha_resolucion !== undefined) patch.fecha_resolucion = b.fecha_resolucion ? String(b.fecha_resolucion).slice(0, 10) : '';
@@ -866,7 +866,8 @@ export class LegalService {
   createActuacion(b = {}, user = null) {
     const profesional = String(b.profesional_organismo || '').trim();
     if (!profesional) throw new Error('Indicá el profesional u organismo de la actuación.');
-    const tipo = ['perito', 'inspeccion_organismo', 'sindicatura', 'otro'].includes(b.tipo) ? b.tipo : 'otro';
+    const OTRO_ACTUACION = 'otro';
+    const tipoActuacion = ['perito', 'inspeccion_organismo', 'sindicatura', OTRO_ACTUACION].includes(b.tipo) ? b.tipo : OTRO_ACTUACION;
     const plazoDias = Math.max(0, Math.trunc(Number(b.plazo_dias ?? 30) || 0));
     const fechaInicio = b.fecha_inicio ? String(b.fecha_inicio).slice(0, 10) : '';
     let fechaVencimiento = b.fecha_vencimiento ? String(b.fecha_vencimiento).slice(0, 10) : '';
@@ -881,7 +882,7 @@ export class LegalService {
     const id = this.actuacionRepo.create({
       expediente_id: b.expediente_id ? Number(b.expediente_id) : null,
       sociedad_id: b.sociedad_id ? Number(b.sociedad_id) : null,
-      tipo,
+      tipo: tipoActuacion,
       profesional_organismo: profesional,
       contacto_id: b.contacto_id ? Number(b.contacto_id) : null,
       fecha_inicio: fechaInicio,
@@ -958,7 +959,7 @@ export class LegalService {
       titulo,
       tipo_documento: ['acta_asamblea', 'acta_directorio', 'acta_sindicatura', 'cesion_cuotas', 'poder', 'presentacion', 'otro'].includes(b.tipo_documento) ? b.tipo_documento : 'otro',
       contenido_html: contenido,
-      estado: 'Borrador',
+      estado: ESTADOS_BORRADOR_LEGAL.BORRADOR,
       creado_en: ahora,
       actualizado_en: ahora,
     }, user);
@@ -975,7 +976,7 @@ export class LegalService {
   updateBorradorLegal(id, b = {}, user = null) {
     const ex = this.borradorRepo.findById(Number(id));
     if (!ex) return null;
-    if (ex.estado !== 'Borrador') throw new Error('Solo se puede editar un borrador en estado Borrador.');
+    if (ex.estado !== ESTADOS_BORRADOR_LEGAL.BORRADOR) throw new Error('Solo se puede editar un borrador en estado Borrador.');
     const patch = { actualizado_en: ahoraIso() };
     if (b.titulo !== undefined) patch.titulo = String(b.titulo || '').trim() || ex.titulo;
     if (b.contenido_html !== undefined) patch.contenido_html = sanitizeRichHtml(String(b.contenido_html || ''));
@@ -986,14 +987,14 @@ export class LegalService {
   aprobarBorradorLegal(id, user = null) {
     const ex = this.borradorRepo.findById(Number(id));
     if (!ex) return null;
-    this.borradorRepo.update(ex.id, { estado: 'Aprobado', actualizado_en: ahoraIso() }, user);
+    this.borradorRepo.update(ex.id, { estado: ESTADOS_BORRADOR_LEGAL.APROBADO, actualizado_en: ahoraIso() }, user);
     return this.borradorRepo.findById(ex.id);
   }
 
   descartarBorradorLegal(id, user = null) {
     const ex = this.borradorRepo.findById(Number(id));
     if (!ex) return null;
-    this.borradorRepo.update(ex.id, { estado: 'Descartado', actualizado_en: ahoraIso() }, user);
+    this.borradorRepo.update(ex.id, { estado: ESTADOS_BORRADOR_LEGAL.DESCARTADO, actualizado_en: ahoraIso() }, user);
     return this.borradorRepo.findById(ex.id);
   }
 
@@ -1053,14 +1054,14 @@ export class LegalService {
       if (b.borrador_id) {
         borrador = this.borradorRepo.findById(Number(b.borrador_id));
         if (!borrador) throw new Error('El borrador indicado no existe.');
-        if (borrador.estado !== 'Aprobado') {
+        if (borrador.estado !== ESTADOS_BORRADOR_LEGAL.APROBADO) {
           if (b.aprobar_borrador) {
-            this.borradorRepo.update(borrador.id, { estado: 'Aprobado', actualizado_en: ahoraIso() }, user);
+            this.borradorRepo.update(borrador.id, { estado: ESTADOS_BORRADOR_LEGAL.APROBADO, actualizado_en: ahoraIso() }, user);
           } else {
             throw new Error('El borrador debe estar Aprobado para asentarse en el libro.');
           }
         }
-        const previo = this.libroAsientoRepo.query().where('borrador_id', borrador.id).where('estado', 'Asentado').get();
+        const previo = this.libroAsientoRepo.query().where('borrador_id', borrador.id).where('estado', ESTADOS_LIBRO_ASIENTO.ASENTADO).get();
         if (previo) throw new Error('Este borrador ya está asentado en un libro.');
       }
       const ultimo = this.libroAsientoRepo.query().where('libro_id', libro.id).orderBy('folio', 'DESC').get();
@@ -1074,7 +1075,7 @@ export class LegalService {
         borrador_id: borrador ? borrador.id : null,
         documento_id: b.documento_id ? Number(b.documento_id) : null,
         firmantes_json: JSON.stringify(Array.isArray(b.firmantes) ? b.firmantes : []),
-        estado: 'Asentado',
+        estado: ESTADOS_LIBRO_ASIENTO.ASENTADO,
         motivo_anulacion: '',
         asentado_en: ahora,
         creado_en: ahora,
@@ -1089,7 +1090,7 @@ export class LegalService {
     if (!ex) return null;
     const motivo = String(b.motivo_anulacion || '').trim();
     if (!motivo) throw new Error('La anulación de un asiento del libro requiere motivo fundado.');
-    this.libroAsientoRepo.update(ex.id, { estado: 'Anulado', motivo_anulacion: motivo }, user);
+    this.libroAsientoRepo.update(ex.id, { estado: ESTADOS_LIBRO_ASIENTO.ANULADO, motivo_anulacion: motivo }, user);
     return this.libroAsientoRepo.findById(ex.id);
   }
 

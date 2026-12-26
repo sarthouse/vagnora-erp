@@ -651,7 +651,7 @@ export function getRetencionesSufridasAnalitico({ desde = '', hasta = '' } = {})
     .select('ci.impuesto_id', "COALESCE(ic.nombre, ci.nombre) AS nombre", "COALESCE(ic.codigo_regimen, '') AS codigo_regimen", "COALESCE(ic.jurisdiccion_codigo, '') AS jurisdiccion_codigo", 'SUM(ci.monto) AS monto')
     .innerJoin('compras', 'c', 'c.id', 'ci.compra_id')
     .leftJoin('impuestos_config', 'ic', 'ic.id', 'ci.impuesto_id')
-    .where('ci.tipo', 'percepcion')
+    .where('ci.tipo', TIPOS_IMPUESTO.PERCEPCION)
     .where('c.estado', ESTADOS_COMPRA.CONFIRMADO)
     .groupBy('ci.impuesto_id', 'ci.nombre', 'ic.nombre', 'ic.codigo_regimen', 'ic.jurisdiccion_codigo');
   if (desde) qbC.where('c.fecha', '>=', desde);
@@ -662,7 +662,7 @@ export function getRetencionesSufridasAnalitico({ desde = '', hasta = '' } = {})
     .select('vi.impuesto_id', "COALESCE(ic.nombre, vi.nombre) AS nombre", "COALESCE(ic.codigo_regimen, '') AS codigo_regimen", "COALESCE(ic.jurisdiccion_codigo, '') AS jurisdiccion_codigo", 'SUM(vi.monto) AS monto')
     .innerJoin('ventas', 'v', 'v.id', 'vi.venta_id')
     .leftJoin('impuestos_config', 'ic', 'ic.id', 'vi.impuesto_id')
-    .where('vi.tipo', 'retencion')
+    .where('vi.tipo', TIPOS_IMPUESTO.RETENCION)
     .whereIn('v.estado', [ESTADOS_VENTA.CONFIRMADA, ESTADOS_VENTA.ENTREGADA])
     .groupBy('vi.impuesto_id', 'vi.nombre', 'ic.nombre', 'ic.codigo_regimen', 'ic.jurisdiccion_codigo');
   if (desde) qbV.where('v.fecha', '>=', desde);

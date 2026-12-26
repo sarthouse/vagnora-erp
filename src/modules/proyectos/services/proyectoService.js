@@ -1,5 +1,5 @@
 import { BaseRepository } from '../../../core/BaseRepository.js';
-import { createStateMachine, ESTADOS_ASIENTO, ESTADOS_PROYECTO, ESTADOS_HITO, ESTADOS_TAREA } from '../../../core/stateMachine.js';
+import { createStateMachine, ESTADOS_ASIENTO, ESTADOS_DOCUMENTO_PROYECTO, ESTADOS_PROYECTO, ESTADOS_HITO, ESTADOS_TAREA } from '../../../core/stateMachine.js';
 import { MODELS } from '../../../db/models.js';
 import { applyListOptions } from '../../../routes/http.js';
 import { defaultCctService } from '../../rrhh/services/cctService.js';
@@ -133,7 +133,7 @@ export class ProyectoService {
           tipo: ['hito', 'sprint'].includes(h.tipo) ? h.tipo : 'hito',
           fecha_inicio: this._shiftFecha(inicio, diasInicio),
           fecha_objetivo: this._shiftFecha(inicio, diasInicio + duracion),
-          estado: 'Pendiente',
+          estado: ESTADOS_HITO.PENDIENTE,
           orden: Number(h.orden ?? (idx + 1) * 10) || (idx + 1) * 10,
         }, user);
         for (const t of (Array.isArray(h.tareas) ? h.tareas : [])) {
@@ -144,7 +144,7 @@ export class ProyectoService {
           this.tareaRepo.create({
             titulo,
             descripcion: sanitizeRichHtml(String(t.descripcion || '')),
-            estado: 'Pendiente',
+            estado: ESTADOS_TAREA.PENDIENTE,
             prioridad: ['Baja', 'Media', 'Alta', 'Urgente'].includes(t.prioridad) ? t.prioridad : 'Media',
             fecha_inicio: this._shiftFecha(inicio, diasTarea),
             fecha_vencimiento: this._shiftFecha(inicio, diasTarea + durTarea),
@@ -188,7 +188,7 @@ export class ProyectoService {
           custom_fields_json: '{}',
           periodo_desde: '',
           periodo_hasta: '',
-          estado: 'Borrador',
+          estado: ESTADOS_DOCUMENTO_PROYECTO.BORRADOR,
           autor_id: user?.id || null,
         }, user);
         documentosCreados++;

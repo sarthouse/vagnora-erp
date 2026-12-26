@@ -1,5 +1,6 @@
 import { BaseRepository } from '../../../core/BaseRepository.js';
 import { MODELS } from '../../../db/models.js';
+import { ESTADOS_CHEQUE, ESTADOS_VENTA, ORIGENES_CHEQUE } from '../../../core/stateMachine.js';
 import { encryptSecret, decryptSecret } from '../../../core/cryptoVault.js';
 import { getEmpresaConfig } from './configService.js';
 
@@ -325,7 +326,7 @@ export class ProveedoresTransaccionalesService {
 
     try {
       const cheques = this.chequeRepo.query()
-        .where('origen', 'terceros').where('estado', 'En Cartera')
+        .where('origen', ORIGENES_CHEQUE.TERCEROS).where('estado', ESTADOS_CHEQUE.EN_CARTERA)
         .whereBetween('fecha_pago', [desde, hasta]).all();
       for (const ch of cheques) {
         const contacto = ch.contacto_origen_id ? this.contactoRepo.findById(Number(ch.contacto_origen_id)) : null;
@@ -346,7 +347,7 @@ export class ProveedoresTransaccionalesService {
         getFacturaImputado = mod.getFacturaImputado || null;
       } catch { getFacturaImputado = null; }
       const ventas = this.ventaRepo.query()
-        .whereIn('estado', ['Confirmada', 'Entregada'])
+        .whereIn('estado', [ESTADOS_VENTA.CONFIRMADA, ESTADOS_VENTA.ENTREGADA])
         .whereBetween('fecha_vencimiento', [desde, hasta]).all();
       for (const v of ventas) {
         const imputado = getFacturaImputado ? Number(getFacturaImputado('ventas', v.id) || 0) : 0;

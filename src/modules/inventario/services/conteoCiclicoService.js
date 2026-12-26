@@ -1,5 +1,6 @@
 import { BaseRepository } from '../../../core/BaseRepository.js';
 import { MODELS } from '../../../db/models.js';
+import { TIPOS_OPERACION_STOCK } from '../../../core/stateMachine.js';
 import { defaultOperacionStockService } from './operacionStockService.js';
 
 /**
@@ -160,7 +161,7 @@ export class ConteoCiclicoService {
       }
       for (const [ubicId, ls] of porUbicacion) {
         const opId = this.operacionStockService.createOperacionStock({
-          tipo: 'ajuste',
+          tipo: TIPOS_OPERACION_STOCK.AJUSTE,
           ubicacion_id: ubicId,
           ubicacion_origen_id: ubicId,
           ubicacion_destino_id: ubicId,

@@ -1,5 +1,5 @@
 import { BaseRepository } from '../../../core/BaseRepository.js';
-import { createStateMachine, ESTADOS_ACTIVO, ESTADOS_ASIENTO, ESTADOS_VENTA, TIPOS_PLAN_CUENTA, NATURALEZAS_CUENTA } from '../../../core/stateMachine.js';
+import { CARACTERES_DOCUMENTO, createStateMachine, ESTADOS_ACTIVO, ESTADOS_ASIENTO, ESTADOS_VENTA, TIPOS_PLAN_CUENTA, NATURALEZAS_CUENTA } from '../../../core/stateMachine.js';
 import { MODELS } from '../../../db/models.js';
 import { defaultAsientoService } from './asientoService.js';
 // ventaService se importa dinámicamente dentro de darDeBajaActivo: mantiene
@@ -336,7 +336,7 @@ export class ActivoFijoService {
         contacto_id: Number(contacto_id),
         fecha: fechaBaja,
         fecha_vencimiento: fechaBaja,
-        caracter: 'interno',
+        caracter: CARACTERES_DOCUMENTO.INTERNO,
         estado: ESTADOS_VENTA.CONFIRMADA,
         validar_limite_credito: false,
         observaciones: `Baja por venta del activo fijo ${existing.codigo} — ${existing.nombre}`,

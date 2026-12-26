@@ -8,6 +8,7 @@ import {
   TIPOS_IMPUESTO,
   CLASES_DOCUMENTO,
   ESTADOS_CIERRE_EJERCICIO,
+  FRECUENCIAS_FLUJO,
 } from '../../../core/stateMachine.js';
 import { createHash } from 'node:crypto';
 import { MODELS } from '../../../db/models.js';
@@ -979,7 +980,7 @@ export class AsientoService {
         plan_cuenta_id: lineaDebe?.plan_cuenta_id ? Number(lineaDebe.plan_cuenta_id) : null,
         cuenta_id: lineaCaja?.cuenta_id ? Number(lineaCaja.cuenta_id) : null,
         monto,
-        frecuencia: 'mensual',
+        frecuencia: FRECUENCIAS_FLUJO.MENSUAL,
         fecha_inicio: fechaInicio,
         fecha_fin: '',
         activo: Number(filaPlantilla.activo) !== 0 ? 1 : 0,

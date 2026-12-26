@@ -8,6 +8,7 @@ import net from 'node:net';
 import { fileURLToPath } from 'node:url';
 import { BaseRepository } from '../../../core/BaseRepository.js';
 import { MODELS } from '../../../db/models.js';
+import { ESTADOS_CHEQUE, ESTADOS_VENTA, ORIGENES_CHEQUE } from '../../../core/stateMachine.js';
 import { WEBHOOK_EVENTS } from '../../base/services/apiDocsService.js';
 import { encryptBuffer, decryptBuffer, isEncryptedBuffer } from '../../../core/cryptoVault.js';
 import { getAdjuntoMaxBytes } from '../../base/services/configService.js';
@@ -2811,7 +2812,7 @@ export class ConversacionesService {
       if (hasPermission(user, 'tesoreria.ver')) {
         vioAlguno = true;
         const cheques = repoDe(MODELS.cheques).query()
-          .where('origen', 'terceros').where('estado', 'En Cartera')
+          .where('origen', ORIGENES_CHEQUE.TERCEROS).where('estado', ESTADOS_CHEQUE.EN_CARTERA)
           .whereBetween('fecha_pago', [hoyStr, hastaStr]).orderBy('fecha_pago', 'ASC').limit(10).all();
         salida.cheques_terceros = cheques.map((c) => ({ numero: c.numero, fecha_pago: c.fecha_pago, monto: Number(c.monto || 0) }));
         salida.cheques_total = Number(cheques.reduce((a, c) => a + Number(c.monto || 0), 0).toFixed(2));
@@ -2819,7 +2820,7 @@ export class ConversacionesService {
       if (hasPermission(user, 'ventas.ver')) {
         vioAlguno = true;
         const ventas = repoDe(MODELS.ventas).query().where('empresa_id', empresaId)
-          .whereIn('estado', ['Confirmada', 'Entregada'])
+          .whereIn('estado', [ESTADOS_VENTA.CONFIRMADA, ESTADOS_VENTA.ENTREGADA])
           .whereBetween('fecha_vencimiento', [hoyStr, hastaStr]).orderBy('fecha_vencimiento', 'ASC').limit(1000).all();
         salida.facturas_por_cobrar = ventas.slice(0, 10)
           .map((v) => ({ numero: v.numero || `#${v.id}`, fecha_vencimiento: v.fecha_vencimiento, total: Number(v.total || 0) }));

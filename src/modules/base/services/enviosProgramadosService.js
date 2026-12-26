@@ -1,5 +1,6 @@
 import { BaseRepository } from '../../../core/BaseRepository.js';
 import { MODELS } from '../../../db/models.js';
+import { ESTADOS_CHEQUE, ESTADOS_TAREA, ESTADOS_VENTA, FRECUENCIAS_FLUJO, ORIGENES_CHEQUE } from '../../../core/stateMachine.js';
 import { defaultMailService } from './mailService.js';
 import { defaultReportesBiService } from './reportesBiService.js';
 
@@ -156,11 +157,11 @@ export class EnviosProgramadosService {
     const [h, m] = String(fila.hora || '08:00').split(':').map(Number);
     const slot = new Date(ahora.getFullYear(), ahora.getMonth(), ahora.getDate(), h || 0, m || 0, 0);
     if (ahora < slot) return false;
-    if (fila.frecuencia === 'semanal') {
+    if (fila.frecuencia === FRECUENCIAS_FLUJO.SEMANAL) {
       const jsDay = ahora.getDay(); // 0 dom … 6 sáb
       const esperado = Number(fila.dia_semana || 1) % 7; // 1 lun … 7 dom
       if (jsDay !== esperado) return false;
-    } else if (fila.frecuencia === 'mensual') {
+    } else if (fila.frecuencia === FRECUENCIAS_FLUJO.MENSUAL) {
       const diasMes = new Date(ahora.getFullYear(), ahora.getMonth() + 1, 0).getDate();
       if (ahora.getDate() !== Math.min(Number(fila.dia_mes || 1), diasMes)) return false;
     }
@@ -186,13 +187,13 @@ export class EnviosProgramadosService {
     const cuentas = this.cuentaRepo.query().where('activa', 1).all();
     const saldoCaja = cuentas.reduce((a, c) => a + Number(c.saldo_actual || 0), 0);
     const cheques = this.chequeRepo.query()
-      .where('origen', 'terceros').where('estado', 'En Cartera')
+      .where('origen', ORIGENES_CHEQUE.TERCEROS).where('estado', ESTADOS_CHEQUE.EN_CARTERA)
       .whereBetween('fecha_pago', [hoyStr, hasta7Str])
       .orderBy('fecha_pago', 'ASC').limit(10).all();
     const stockCritico = this.productoRepo.query().where('activo', 1).limit(2000).all()
       .filter((p) => Number(p.stock_minimo || 0) > 0 && Number(p.stock || 0) <= Number(p.stock_minimo || 0))
       .slice(0, 10);
-    const porEntregar = this.ventaRepo.query().where('estado', 'Confirmada').limit(1000).all();
+    const porEntregar = this.ventaRepo.query().where('estado', ESTADOS_VENTA.CONFIRMADA).limit(1000).all();
 
     const suma = (filas) => filas.reduce((a, v) => a + Number(v.total || 0), 0);
     const linea = (titulo, detalle) => `<li><strong>${escHtml(titulo)}:</strong> ${escHtml(detalle)}</li>`;
@@ -245,7 +246,7 @@ export class EnviosProgramadosService {
     const limite30Str = isoDia(limite30);
     const tareas = this.tareaRepo.query().where('proyecto_id', pry.id).limit(10000).all();
     const abiertas = tareas.filter((t) => !['Completada', 'Cancelada'].includes(String(t.estado || '')));
-    const completadas = tareas.filter((t) => t.estado === 'Completada').length;
+    const completadas = tareas.filter((t) => t.estado === ESTADOS_TAREA.COMPLETADA).length;
     const avancePct = tareas.length ? Math.round((completadas / tareas.length) * 100) : 0;
     const proximos = abiertas
       .filter((t) => t.fecha_vencimiento && String(t.fecha_vencimiento).slice(0, 10) <= limite30Str)

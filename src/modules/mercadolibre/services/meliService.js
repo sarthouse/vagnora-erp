@@ -1053,7 +1053,7 @@ export function procesarOrdenMeli(order, { billingInfo = null, shipment = null, 
     // Dedup declarativa (§29): venta ya importada por clave externa aunque
     // el espejo haya quedado sin vínculo (restaurado, depurado).
     const ventaPreviaMeli = buscarVentaPorClaveExterna('mercadolibre', String(order.id));
-    if (ventaPreviaMeli && ventaPreviaMeli.estado !== 'Anulada') {
+    if (ventaPreviaMeli && ventaPreviaMeli.estado !== ESTADOS_VENTA.ANULADA) {
       liberarReservaPedido(REFERENCIAS_TIPO.PEDIDO_MELI, ordenMirrorId, user);
       meliOrdenRepo.update(ordenMirrorId, {
         venta_id: ventaPreviaMeli.id,
@@ -1278,7 +1278,7 @@ export function desvincularVentaOrdenMeli(ordenMirrorId, user = null) {
   if (!mirror) throw new Error('Orden de Mercado Libre no encontrada.');
   if (!mirror.venta_id) throw new Error('La orden no tiene una venta vinculada.');
   const venta = ventaRepo.findById(Number(mirror.venta_id));
-  if (venta && venta.estado !== 'Anulada') {
+  if (venta && venta.estado !== ESTADOS_VENTA.ANULADA) {
     throw new Error('Solo se puede desvincular una venta anulada. Anulá la venta primero.');
   }
   meliOrdenRepo.update(mirror.id, {

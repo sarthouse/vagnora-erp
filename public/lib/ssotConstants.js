@@ -384,6 +384,31 @@ export const ESTADOS_PEDIDO_VENTA = Object.freeze({
   ANULADO: 'Anulado',
 });
 
+// Dominio Legal: comunicaciones, créditos concursales, borradores y libros.
+export const ESTADOS_COMUNICACION_LEGAL = Object.freeze({
+  PROGRAMADA: 'Programada',
+  PUBLICADA: 'Publicada',
+  ANULADA: 'Anulada',
+});
+
+export const ESTADOS_CREDITO_CONCURSO = Object.freeze({
+  PRESENTADO: 'Presentado',
+  ADMITIDO: 'Admitido',
+  OBSERVADO: 'Observado',
+  RECHAZADO: 'Rechazado',
+});
+
+export const ESTADOS_BORRADOR_LEGAL = Object.freeze({
+  BORRADOR: 'Borrador',
+  APROBADO: 'Aprobado',
+  DESCARTADO: 'Descartado',
+});
+
+export const ESTADOS_LIBRO_ASIENTO = Object.freeze({
+  ASENTADO: 'Asentado',
+  ANULADO: 'Anulado',
+});
+
 export const LENGUAJES_IMPRESION = Object.freeze({
   PDF: 'PDF',
   ZPL: 'ZPL',

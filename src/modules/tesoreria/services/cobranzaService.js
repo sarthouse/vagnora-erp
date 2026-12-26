@@ -1,5 +1,6 @@
 import { BaseRepository } from '../../../core/BaseRepository.js';
 import { MODELS } from '../../../db/models.js';
+import { DOMINIOS_COMERCIALES } from '../../../core/stateMachine.js';
 import { defaultImputacionService } from './imputacionService.js';
 import { defaultProveedoresTransaccionalesService } from '../../base/services/proveedoresTransaccionalesService.js';
 import { defaultMailService } from '../../base/services/mailService.js';
@@ -47,7 +48,7 @@ export class CobranzaService {
 
   detectarCarteraVencida({ hoy = new Date() } = {}) {
     const corte = isoDiaLocal(hoy);
-    const filas = this.imputacionService.getCartera({ dominio: 'ventas', fecha_corte: corte })
+    const filas = this.imputacionService.getCartera({ dominio: DOMINIOS_COMERCIALES.VENTAS, fecha_corte: corte })
       .filter((f) => Number(f.vencido || 0) > 0);
     return filas.map((f) => {
       const contacto = f.contacto_id ? this.contactoRepo.findById(Number(f.contacto_id)) : null;
