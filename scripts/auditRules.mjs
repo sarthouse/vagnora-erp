@@ -359,7 +359,7 @@ async function main() {
     'contabilidad/views/contabilidadAvanzadaView.js contabilidad/views/planificacionView.js contactos/views/categoriasContactosView.js crm/views/crmAnalyticsView.js ' +
     'crm/views/crmBandejaView.js crm/views/crmComisionesView.js crm/views/crmPipelineView.js dashboard/views/dashboardView.js ' +
     'eop/views/eopView.js flotas/views/flotasView.js inventario/views/catalogoConfigView.js inventario/views/cuadroStockView.js ' +
-    'inventario/views/edicionMasivaView.js inventario/views/flujoStockView.js inventario/views/inventarioView.js inventario/views/kardexView.js ' +
+    'inventario/views/conteoCiclicoView.js inventario/views/edicionMasivaView.js inventario/views/flujoStockView.js inventario/views/inventarioView.js inventario/views/kardexView.js ' +
     'inventario/views/plantillasView.js inventario/views/rutasStockView.js inventario/views/trazabilidadView.js legal/views/legalView.js ' +
     'mensajes/views/mensajesView.js mercadolibre/views/meliView.js mercadopago/views/mpView.js mrp/views/costosConsolidadosView.js ' +
     'mrp/views/cronogramaView.js mrp/views/etapasView.js mrp/views/pendientesView.js mrp/views/tallerPortalView.js proyectos/views/archivosView.js ' +
