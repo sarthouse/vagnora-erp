@@ -4,8 +4,9 @@ import assert from 'node:assert/strict';
 import { withIsolatedDb } from './helpers/isolatedDb.js';
 import { PAGE_SIZES_MM } from '../src/core/print/pdfBuilder.js';
 import { PdfTheme } from '../src/core/print/pdfTheme.js';
-import { defaultContratoService as contratos } from '../src/modules/proyectos/services/contratoService.js';
+import { defaultContratoService as contratos, defaultDocumentAssemblerService as assembler } from '../src/modules/proyectos/services/contratoService.js';
 import { defaultProyectoDocumentoService as docs } from '../src/modules/proyectos/services/documentoService.js';
+import { defaultLegalService as legal } from '../src/modules/legal/services/legalService.js';
 
 test('§37 Formato OFICIO: tamaño legal 216×343 disponible en el motor de impresión', () => {
   assert.deepEqual(
@@ -71,5 +72,104 @@ test('§37 Versionado de documentos: snapshot por guardado, sin duplicar si no c
       () => docs.restaurarVersion(docId, 999999),
       /no pertenece al documento|no encontrada/i,
     );
+  });
+});
+
+test('§37 Legal: participaciones con % derivado y transferencia entre titulares', async () => {
+  await withIsolatedDb(async () => {
+    const soc = legal.createSociedad({ denominacion: 'Dos Socios SA', tipo: 'SA' });
+    const ana = legal.createParticipacion({ sociedad_id: soc.id, titular_nombre: 'Ana Sociedad', instrumento: 'acciones', cantidad: 600, valor_nominal: 100 });
+    const beto = legal.createParticipacion({ sociedad_id: soc.id, titular_nombre: 'Beto Sociedad', instrumento: 'acciones', cantidad: 400, valor_nominal: 100 });
+
+    let lista = legal.listParticipaciones(soc.id);
+    assert.equal(lista.find((p) => p.id === ana.id).porcentaje, 60);
+    assert.equal(lista.find((p) => p.id === beto.id).porcentaje, 40);
+
+    legal.registrarMovimientoParticipacion(ana.id, { tipo: 'transferencia', cantidad: 100, otro_titular_nombre: 'Beto Sociedad' });
+    lista = legal.listParticipaciones(soc.id);
+    assert.equal(lista.find((p) => p.id === ana.id).cantidad, 500);
+    assert.equal(lista.find((p) => p.id === ana.id).porcentaje, 50);
+    assert.equal(lista.find((p) => p.id === beto.id).cantidad, 500);
+    assert.ok(legal.getParticipacion(beto.id).movimientos.some((m) => m.tipo === 'recepcion_transferencia'));
+
+    assert.throws(
+      () => legal.registrarMovimientoParticipacion(ana.id, { tipo: 'reduccion', cantidad: 9999 }),
+      /supera la tenencia/,
+    );
+
+    // Prenda: anota sin mover la tenencia.
+    legal.registrarMovimientoParticipacion(ana.id, { tipo: 'prenda', cantidad: 200 });
+    assert.equal(legal.getParticipacion(ana.id).cantidad, 500);
+  });
+});
+
+test('§37 Legal: comunicaciones con vencimiento derivado, concurso con créditos y actuaciones con plazo', async () => {
+  await withIsolatedDb(async () => {
+    const soc = legal.createSociedad({ denominacion: 'Concursada SRL', tipo: 'SRL' });
+    const com = legal.createComunicacion({
+      sociedad_id: soc.id, tipo: 'publica', titulo: 'Edicto de convocatoria', fecha_limite: '2026-01-10', canal: 'Boletin Oficial',
+    });
+    assert.equal(com.estado, 'Programada');
+    const vencidas = legal.listComunicaciones({ hoy: '2026-01-15', estado: 'Vencida' });
+    assert.ok(vencidas.some((c) => c.id === com.id && c.estado_derivado === 'Vencida'));
+
+    const exp = legal.createExpediente({ caratula: 'Concurso preventivo Concursada SRL', tipo: 'concurso', juzgado: 'Juzgado Nº 3' });
+    const concurso = legal.createConcurso({
+      expediente_id: exp.id, tipo_concurso: 'concurso', sindico_nombre: 'Dr. Síndico',
+      fecha_apertura: '2026-01-05', fecha_verificacion_hasta: '2026-02-02', fecha_exclusividad_hasta: '2026-05-05',
+    });
+    const credito = legal.createCreditoConcurso(concurso.id, { acreedor_nombre: 'Proveedor Uno', monto_presentado: 1000 });
+    legal.updateCreditoConcurso(credito.id, { estado: 'Admitido', monto_admitido: 800 });
+    const detalle = legal.getConcurso(concurso.id);
+    assert.equal(detalle.resumen_creditos.presentado, 1000);
+    assert.equal(detalle.resumen_creditos.admitido_monto, 800);
+    assert.equal(detalle.creditos[0].estado, 'Admitido');
+
+    const actuacion = legal.createActuacion({
+      expediente_id: exp.id, tipo: 'perito', profesional_organismo: 'Contador Perito', fecha_inicio: '2026-01-06', plazo_dias: 30,
+    });
+    assert.equal(actuacion.fecha_vencimiento, '2026-02-05');
+    legal.updateActuacion(actuacion.id, { estado: 'Presentado', resultado: 'Informe contable presentado' });
+    assert.equal(legal.listActuaciones({ expediente_id: exp.id })[0].estado, 'Presentado');
+  });
+});
+
+test('§37 Legal: borrador desde plantilla legal y asiento en libro con folio correlativo inalterable', async () => {
+  await withIsolatedDb(async () => {
+    const soc = legal.createSociedad({ denominacion: 'Actas SA', tipo: 'SA' });
+    legal.createParticipacion({ sociedad_id: soc.id, titular_nombre: 'Ana Sociedad', instrumento: 'acciones', cantidad: 100 });
+    const pltId = assembler.createPlantilla({
+      nombre: 'Acta de asamblea',
+      tipo_documento: 'acta',
+      cuerpo_html: '<p>En {{sociedad.denominacion}} (CUIT {{sociedad.cuit}}), socios: {{sociedad.socios}}.</p>',
+    });
+
+    const borrador = legal.generarBorradorLegal({
+      plantilla_id: pltId, sociedad_id: soc.id, titulo: 'Asamblea ordinaria 2026', tipo_documento: 'acta_asamblea',
+    });
+    assert.match(borrador.contenido_html, /Actas SA/);
+    assert.match(borrador.contenido_html, /Ana Sociedad \(100%\)/);
+
+    const libro = legal.createLibro({ sociedad_id: soc.id, tipo: 'actas_asamblea', rubrica_tomo: 'A', rubrica_folio: '12' });
+    assert.throws(
+      () => legal.asentarEnLibro(libro.id, { borrador_id: borrador.id, fecha: '2026-03-01' }),
+      /Aprobado/,
+    );
+    legal.aprobarBorradorLegal(borrador.id);
+    const asiento1 = legal.asentarEnLibro(libro.id, { borrador_id: borrador.id, fecha: '2026-03-01', firmantes: ['Ana Sociedad'] });
+    assert.equal(asiento1.folio, 1);
+    assert.throws(
+      () => legal.asentarEnLibro(libro.id, { borrador_id: borrador.id, fecha: '2026-03-02' }),
+      /ya está asentado/,
+    );
+
+    const asiento2 = legal.asentarEnLibro(libro.id, { titulo: 'Segunda acta', fecha: '2026-03-05' });
+    assert.equal(asiento2.folio, 2);
+
+    const anulado = legal.anularAsientoLibro(asiento1.id, { motivo_anulacion: 'Error de folio: se reasienta en folio 3' });
+    assert.equal(anulado.estado, 'Anulado');
+    assert.equal(anulado.folio, 1, 'el folio anulado se conserva: nunca se reusa ni se borra');
+    assert.equal(legal.getLibro(libro.id).proximo_folio, 3);
+    assert.throws(() => legal.anularAsientoLibro(asiento2.id, {}), /motivo fundado/);
   });
 });

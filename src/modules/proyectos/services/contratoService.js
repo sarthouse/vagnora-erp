@@ -251,8 +251,8 @@ export class DocumentAssemblerService {
 
   deletePlantilla(id) { return this.plantillaRepo.delete(Number(id)); }
 
-  /** Resuelve plantilla + cláusulas + variables `{{cliente.*}}`, `{{empresa.*}}`, `{{contrato.*}}`, `{{fecha_hoy}}`. */
-  ensamblarHtml({ plantilla_id = null, cuerpo_html = '', clausulas_ids = null, contacto_id = null, contrato = {} } = {}) {
+  /** Resuelve plantilla + cláusulas + variables `{{cliente.*}}`, `{{empresa.*}}`, `{{contrato.*}}`, `{{fecha_hoy}}` y `variables` extra del llamador (p. ej. `{{sociedad.*}}` de Legal, §37). */
+  ensamblarHtml({ plantilla_id = null, cuerpo_html = '', clausulas_ids = null, contacto_id = null, contrato = {}, variables = {} } = {}) {
     const plt = plantilla_id ? this.plantillaRepo.findById(Number(plantilla_id)) : null;
     const baseHtml = cuerpo_html || plt?.cuerpo_html || '';
     const ids = clausulas_ids ? safeParseIds(clausulas_ids) : safeParseIds(plt?.clausulas_ids_json);
@@ -284,6 +284,7 @@ export class DocumentAssemblerService {
       'contrato.monto_total': contrato?.monto_total ?? '',
       'contrato.fecha_inicio': contrato?.fecha_inicio || '',
       'contrato.fecha_fin': contrato?.fecha_fin || '',
+      ...variables,
     };
 
     const raw = `${baseHtml}${clausulasHtml}`;
