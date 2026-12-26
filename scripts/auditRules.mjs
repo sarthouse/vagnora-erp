@@ -423,15 +423,53 @@ async function main() {
       warnings.push(`[Regla 8 - CSS Tokens] ${legacyHexHits.length} token(s) legacy con #hex hardcoded en [data-theme="dark"]: ${legacyHexHits.join(', ')} (usar alias var(--...))`);
     }
   }
-  // 8b-card-body: detectar .card con .card-header seguido de controles/texto suelto sin .card-body
-  const rxCardHeaderBlock = /<div\s+class="card(?:\s+[^"]*)?">\s*<div\s+class="card-header(?:\s+[^"]*)?">[\s\S]*?<\/div>\s*<\/div>\s*<div\s+class="(?!card-body\b|table-wrap\b|data-table\b|kv-grid\b)[^"]*"[^>]*>\s*(?:<label\b|<input\b|<select\b|<textarea\b|<button\b|<p\b)/g;
+  // 8b-card-body: detectar .card con .card-header seguido de un div sin .card-body ni clase con padding en components.css
+  const PADDED_CARD_CHILD_CLASSES = /^(?:card-body|table-wrap|data-table|kv-grid|form-grid|toolbar|actions|kpis|ve-detail-tabs|ve-toolbar-actions|bulk-bar)\b/;
   for (const file of publicViewFiles) {
     const r = rel(file);
     const raw = fileContents.get(file) || '';
-    if (rxCardHeaderBlock.test(raw)) {
-      warnings.push(`[Regla 8 - Card Padding] ${r} tiene controles/texto directo en .card después de .card-header sin .card-body`);
+    const hdrRe = /<div\s+class="card(?:\s+[^"]*)?">\s*<div\s+class="card-header(?:\s+[^"]*)?">/g;
+    let m;
+    while ((m = hdrRe.exec(raw))) {
+      let idx = m.index + m[0].length;
+      let depth = 1;
+      const tagRe = /<\/?div\b[^>]*>/g;
+      tagRe.lastIndex = idx;
+      let t;
+      while (depth > 0 && (t = tagRe.exec(raw))) {
+        if (t[0].startsWith('</')) depth -= 1;
+        else if (!t[0].endsWith('/>')) depth += 1;
+        if (depth === 0) {
+          idx = t.index + t[0].length;
+          break;
+        }
+      }
+      if (depth !== 0) continue;
+      const after = raw.slice(idx).trimStart();
+      const nextDiv = after.match(/^<div\s+class="([^"]*)"[^>]*>\s*(?:<label\b|<input\b|<select\b|<textarea\b|<button\b|<p\b)/);
+      if (nextDiv && !PADDED_CARD_CHILD_CLASSES.test(nextDiv[1].trim())) {
+        warnings.push(`[Regla 8 - Card Padding] ${r} tiene <div class="${nextDiv[1]}"> con controles/texto directo en .card tras .card-header sin .card-body`);
+        break;
+      }
     }
-    rxCardHeaderBlock.lastIndex = 0;
+  }
+  // 8b-mobile: reglas de higiene mobile en public/styles/responsive.css (§19 DEVELOPMENT_RULES.md)
+  for (const m of respCss.matchAll(/^\s*\.(card|card-body|btn|modal)\s*\{[^}]*\bpadding\s*:\s*0\s*;/gm)) {
+    warnings.push(`[Regla 8 - Mobile] padding: 0 genérico sobre .${m[1]} en responsive.css (pisa variantes definidas antes en la cascada)`);
+  }
+  for (const m of respCss.matchAll(/^\s*\.kpi-card(?::not\([^)]*\))?\s*\{[^}]*display\s*:\s*none/gm)) {
+    warnings.push('[Regla 8 - Mobile] .kpi-card con display: none sin scope (.topbar .kpi-card) en responsive.css');
+  }
+  for (const m of respCss.matchAll(/(?:input|select|textarea)[^{]*\{[^}]*font-size\s*:\s*([0-9]+(?:\.[0-9]+)?)px/gi)) {
+    if (Number(m[1]) < 16) {
+      warnings.push(`[Regla 8 - Mobile] font-size: ${m[1]}px (< 16px) en campo de formulario en responsive.css (provoca zoom automático en iOS)`);
+    }
+  }
+  for (const m of respCss.matchAll(/\bposition\s*:\s*fixed\b([^}]*)\}/g)) {
+    const body = m[1];
+    if (!/\b(inset|left|right|max-width|width)\s*:/.test(body)) {
+      warnings.push('[Regla 8 - Mobile] Regla position: fixed en responsive.css sin acotar left/right/width/max-width al viewport');
+    }
   }
   infos.push(`[Regla 8 - CSS] Módulos CSS: ${cssFiles.length} | Total líneas: ${cssTotalLines}`);
 
