@@ -24,5 +24,8 @@ jobs:
       - name: Auditoría de seguridad
         run: node scripts/securityAudit.mjs
 
+      - name: Auditoría de dependencias (npm audit)
+        run: npm audit --audit-level=high
+
       - name: Suite de tests (node --test)
         run: node --test tests/*.test.js

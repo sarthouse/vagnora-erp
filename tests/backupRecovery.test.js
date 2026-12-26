@@ -9,7 +9,7 @@ import { getDbPath, closeConnection } from '../src/db.js';
 import { verificarSqliteEnDisco } from '../src/db/restoreCheck.js';
 import { listZipEntries } from '../src/core/xlsxEngine.js';
 import { DriveBackupService, defaultDriveBackupService } from '../src/modules/base/services/driveBackupService.js';
-import { BackupRestoreService } from '../src/modules/base/services/backupRestoreService.js';
+import { BackupRestoreService, evaluarUmbralesOperativos } from '../src/modules/base/services/backupRestoreService.js';
 import { UPLOADS_DIR } from '../src/modules/base/services/metaService.js';
 import { handleConfigRoutes } from '../src/modules/base/routes/configRoutes.js';
 import * as authSvc from '../src/modules/base/services/authService.js';
@@ -133,5 +133,48 @@ test('Rutas: GET descargar sirve el ZIP del registro y POST restaurar-archivo cr
     } finally {
       limpiarDestino('recuperada-archivo');
     }
+  });
+});
+
+test('Restore drills §27: ensayo real con evidencia, temporal borrada, objetivo mensual y alertas', async () => {
+  await withIsolatedDb(async () => {
+    const svc = new BackupRestoreService();
+
+    // Sin respaldo correcto: se asienta fallido, no rompe.
+    const sinRespaldo = await svc.ejecutarRestoreDrill({ ahora: new Date(2026, 10, 1, 10, 0) });
+    assert.equal(sinRespaldo.ok, false);
+    assert.match(sinRespaldo.detalle, /respaldo correcto/);
+
+    const adminReal = authSvc.setupInitialAdmin({ username: 'drilladmin', nombre: 'Drill Admin', password: 'Password123!' });
+    const admin = { ...adminReal.user, es_admin: true };
+    const { registro } = defaultDriveBackupService.generarBackupLocal({ user: admin });
+    assert.equal(registro.estado, 'ok');
+
+    const ahoraOk = new Date(2026, 10, 2, 10, 0);
+    const ok = await svc.ejecutarRestoreDrill({ ahora: ahoraOk });
+    assert.equal(ok.ok, true, ok.detalle);
+    assert.ok(ok.drill_id);
+    assert.match(ok.detalle, /Restauró/);
+    const destinoDrill = `drill-${ahoraOk.getTime().toString(36)}`;
+    assert.equal(fs.existsSync(getDbPath(destinoDrill)), false, 'la base temporal del ensayo se borra');
+
+    const drills = svc.listarRestoreDrills();
+    assert.equal(drills[0].resultado, 'ok');
+    assert.ok(drills.some((d) => d.resultado === 'fallido'), 'el intento sin respaldo quedó asentado');
+    assert.ok(Number(drills[0].duracion_ms) >= 0);
+
+    // Dentro del objetivo mensual no repite; vencido el objetivo vuelve a correr.
+    const repetido = await svc.procesarRestoreDrills({ ahora: new Date(2026, 10, 3, 10, 0) });
+    assert.equal(repetido.procesados, 0);
+    const vencido = await svc.procesarRestoreDrills({ ahora: new Date(2026, 11, 10, 10, 0) });
+    assert.equal(vencido.procesados, 1);
+    assert.equal(vencido.ok, true);
+
+    // Alertas del estado operativo (puras).
+    assert.ok(evaluarUmbralesOperativos({ restoreDrillHorasDesde: null }, {})
+      .some((a) => a.codigo === 'sin_restore_drill'));
+    const alertas = evaluarUmbralesOperativos({ restoreDrillHorasDesde: 40 * 24, restoreDrillFallido: true }, {});
+    assert.ok(alertas.some((a) => a.codigo === 'restore_drill_vencido'));
+    assert.ok(alertas.some((a) => a.codigo === 'restore_drill_fallido'));
   });
 });

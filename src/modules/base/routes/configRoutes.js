@@ -425,6 +425,23 @@ const router = createRouter()
       'Respaldo no encontrado',
     );
   }, { status: 200 })
+  .get('/api/config/backups/drills', ({ user }) => {
+    if (user && !hasPermission(user, 'sistema.config')) {
+      const err = new Error('Permiso denegado (sistema.config)');
+      err.status = 403;
+      throw err;
+    }
+    return defaultBackupRestoreService.listarRestoreDrills();
+  })
+  .post('/api/config/backups/drill', async ({ req, res, body, user }) => {
+    if (user && !hasPermission(user, 'sistema.config')) {
+      const err = new Error('Permiso denegado (sistema.config)');
+      err.status = 403;
+      throw err;
+    }
+    if (requirePasswordConfirmation(req, res, user, body || {}, { actionLabel: 'ejecutar un ensayo de recuperación (restore drill)' })) return;
+    return defaultBackupRestoreService.ejecutarRestoreDrill();
+  }, { status: 200 })
   .get('/api/config/estado-operativo', ({ user }) => {
     if (user && !hasPermission(user, 'sistema.config')) {
       const err = new Error('Permiso denegado (sistema.config)');

@@ -708,6 +708,25 @@ export const BASE_MODELS = {
     ],
   },
 
+  restore_drills: {
+    table: 'restore_drills',
+    audit: true,
+    defaultOrder: 'id DESC',
+    fields: {
+      empresa_id: { type: 'INTEGER', notNull: true, default: 1, references: 'empresas(id)', onDelete: 'RESTRICT' },
+      ejecutado_en: { type: 'TEXT', notNull: true, default: '' },
+      resultado: { type: 'TEXT', notNull: true, default: 'ok', enum: ['ok', 'fallido'] },
+      backup_registro_id: { type: 'INTEGER', default: null },
+      backup_creado_en: { type: 'TEXT', default: '' },
+      rpo_horas: { type: 'REAL', notNull: true, default: 0 },
+      duracion_ms: { type: 'INTEGER', notNull: true, default: 0 },
+      detalle: { type: 'TEXT', default: '' },
+    },
+    indexes: [
+      { name: 'idx_restore_drills_emp_ejecutado', columns: ['empresa_id', 'ejecutado_en'] },
+    ],
+  },
+
   reportes_guardados: {
     table: 'reportes_guardados',
     audit: true,
