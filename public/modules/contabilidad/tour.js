@@ -43,8 +43,8 @@ export function registerContabilidadTours() {
         target: '[data-tour="page-header"]',
         title: 'Recurrentes y Presupuestos',
         whatIsIt: 'Asientos que se generan solos cada mes (alquiler, servicios, sueldos) y el presupuesto por centro de costo comparado contra lo real.',
-        body: 'Creá una plantilla con su día del mes y sus líneas; cada mes vencido aparece un borrador en el Libro Diario para revisar y confirmar. En Presupuestos cargás el monto esperado por centro de costo y ves la desviación contra lo real.',
-        tip: 'El borrador nunca se confirma solo: vos lo revisás antes de que impacte en el balance.',
+        body: 'Creá una plantilla con su día del mes y sus líneas; cada mes vencido aparece un borrador en el Libro Diario para revisar y confirmar, y la misma plantilla alimenta sola la proyección del flujo de caja en Tesorería. En Presupuestos cargás el monto esperado por centro de costo y ves la desviación contra lo real; la solapa de retenciones muestra las sufridas computables por impuesto.',
+        tip: 'El borrador nunca se confirma solo: vos lo revisás antes de que impacte en el balance. Si sos monotributista y comprás como consumidor final, todo el ticket va al gasto: no hay crédito fiscal que computar.',
       },
       {
         id: 'cntb-cierres',

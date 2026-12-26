@@ -9,6 +9,14 @@
   - [Recorrido rápido por módulos](MODULOS.md)
 - **API Pública**
   - [Guía para integradores](API_PUBLICA.md)
+- **Desarrollo y referencia técnica**
+  - [Arquitectura](ARQUITECTURA.md)
+  - [Flujos funcionales](FLUJOS_FUNCIONALES.md)
+  - [Specs técnicas (API y servicios)](SPECS_TECNICAS.md)
+  - [Reglas de desarrollo](DEVELOPMENT_RULES.md)
+  - [Componentes UI](COMPONENTES.md)
+  - [Roadmap y specs pendientes](ROADMAP_Y_SPECS_PENDIENTES.md)
+  - [Trabajo completado](COMPLETADOS.md)
 - **Vagnora para tu industria**
   - [Todos los rubros](PRESENTACIONES.md)
   - [Gráficas e imprentas](PRESENTACION_GRAFICA.md)

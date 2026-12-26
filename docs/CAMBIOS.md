@@ -3,6 +3,32 @@
 > Resumen público por versión. El detalle ítem por ítem (con commits) vive en [COMPLETADOS.md](COMPLETADOS.md) y en el historial git de cada tag.
 > Las versiones se reconstruyeron desde los tags `v0.1.0` a `v0.7.1` y el changelog de tandas; la sección v0.8.0 reúne todo lo hecho después de v0.7.1.
 
+## Sin publicar (dev)
+
+Cambios ya mergeados en trabajo sobre `dev`, pendientes de próximo tag:
+
+### Contabilidad y planificación
+
+- **Pantalla Recurrentes y Presupuestos**: administración completa de plantillas recurrentes (editor de líneas con cuadre en vivo, activación y generación manual de vencidos) y presupuestos por centro de costo con comparativo contra el real.
+- **Unificación con el flujo de caja**: cada plantilla recurrente espeja automáticamente su proyección mensual en Tesorería, sin cargarla dos veces.
+- **Monotributista como consumidor final**: las compras/ventas con IVA no computable ya no rompen al cargar — el IVA va entero al gasto o al ingreso según corresponda.
+- **Retenciones sufridas por impuesto**: analítico nuevo (compras/ventas) en la misma pantalla, insumo para liquidaciones; la plantilla Responsable Inscripto suma la cuenta *Anticipos de Ganancias*.
+
+### Tesorería e impuestos
+
+- **VEPs en pagos**: número de volante, período y jurisdicción, con desglose de componentes del monotributo (impuesto integrado, jubilación y obra social) validado contra el total; el formulario acepta cuentas pasivas a cancelar (ej. retenciones a depositar).
+- **Centro de costo en pagos directos**: el gasto operativo pagado sin compra entra al real del presupuesto por centro; la categoría se autocompleta desde la cuenta elegida.
+- **Indicadores de ciclo** en Flujo de Caja: cobranza (DSO), pago (DPO), stock (DIO) y ciclo de caja, con sus rotaciones (ventana 90 días).
+
+### Canales y conversaciones
+
+- **WooCommerce**: los dígitos del documento mandan sobre el tipo declarado (11 = CUIT/CUIL, 7-8 = DNI Consumidor Final); campo tipo de documento configurable por tienda; solo los estados facturables crean venta/cobro.
+- **Conversaciones**: menú de comandos unificado (`/ayuda` abre el menú, sin enviar nada al bot), el rayito queda solo para respuestas rápidas, búsqueda global desde la sidebar andando, y `/estado` guarda efectivamente tu texto de presencia.
+
+### Robustez interna
+
+- Registros únicos (SSOT) para códigos AFIP de comprobante/documento, condición IVA y estados de canales, con nueva **Regla 19** en la auditoría que bloquea duplicarlos fuera de su fuente.
+
 ## v0.9.1 - 2026-12-26
 
 ### Canales online
