@@ -3,7 +3,7 @@
 > Resumen público por versión. El detalle ítem por ítem (con commits) vive en [COMPLETADOS.md](COMPLETADOS.md) y en el historial git de cada tag.
 > Las versiones se reconstruyeron desde los tags `v0.1.0` a `v0.7.1` y el changelog de tandas; la sección v0.8.0 reúne todo lo hecho después de v0.7.1.
 
-## v0.8.9 - 2026-12-26
+## v0.9.0 - 2026-12-26
 
 ### Contabilidad más sólida
 
@@ -25,7 +25,8 @@
 
 ### Uso diario
 
-- **Mensajes**: al entrar ya no se abre una conversación sola; se vuelve a la lista con un botón para no perderse.
+- **Mensajes**: al entrar ya no se abre una conversación sola; se vuelve a la lista con un botón para no perderse. La búsqueda de la sidebar encuentra mensajes en todas tus conversaciones, y el comando para tu texto de estado ya guarda correctamente.
+- **Canales online**: el mismo cliente se reconoce al comprar por WooCommerce o por Mercado Libre (sin duplicarse), las ventas importadas no se duplican aunque se reimporten, y el stock y los precios se publican en todos los canales desde un solo lugar (automático al cambiar un precio).
 - **Selector de empresa**: muestra razón social, nombre de fantasía o CUIT según esté cargado.
 - **Interruptores más claros**: los activado/desactivado de formularios y configuraciones se ven como interruptores de encendido.
 - **Accesibilidad**: foco visible al navegar con teclado y auditoría automática de contraste y textos alternativos.
