@@ -4,7 +4,7 @@ const MODULES = [
   {
     id: 'base',
     label: 'Base',
-    prefixes: ['/sistema', '/configuracion', '/config/comprobantes', '/bases-datos', '/databases', '/portal', '/mi-portal', '/mi-cuenta', '/catalogo'],
+    prefixes: ['/sistema', '/configuracion', '/config/comprobantes', '/bases-datos', '/databases', '/portal', '/mi-portal', '/mi-cuenta', '/catalogo', '/tableros'],
     load: () => import('./base/index.js'),
     register: 'registerBaseFrontend',
   },
@@ -32,7 +32,7 @@ const MODULES = [
   {
     id: 'mrp',
     label: 'MRP',
-    prefixes: ['/mrp', '/requerimientos', '/ordenes', '/produccion', '/pendientes', '/recetas', '/cronograma'],
+    prefixes: ['/mrp', '/requerimientos', '/ordenes', '/produccion', '/pendientes', '/recetas', '/cronograma', '/presupuestos'],
     load: () => import('./mrp/index.js'),
     register: 'registerMrpFrontend',
   },
@@ -46,7 +46,7 @@ const MODULES = [
   {
     id: 'ventas',
     label: 'Ventas',
-    prefixes: ['/ventas', '/condiciones-comerciales'],
+    prefixes: ['/ventas', '/condiciones-comerciales', '/pedidos-venta'],
     load: () => import('./ventas/index.js'),
     register: 'registerVentasFrontend',
   },
@@ -74,7 +74,7 @@ const MODULES = [
   {
     id: 'rrhh',
     label: 'RRHH',
-    prefixes: ['/rrhh', '/fichaje'],
+    prefixes: ['/rrhh', '/fichaje', '/contabilidad/nomina'],
     load: () => import('./rrhh/index.js'),
     register: 'registerRrhhFrontend',
   },
