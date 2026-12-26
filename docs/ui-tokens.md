@@ -61,7 +61,9 @@ La escala de capas (`--z-sticky/topbar/drawer/palette/modal/tour/dropdown`,
 ```bash
 npm run ui:audit     # conteos: hex/rgb fuera de tokens, z-index literales,
                      # !important, border-radius en px, style= inline,
-                     # clases sx-* huérfanas y cobertura var() por CSS.
+                     # clases sx-* huérfanas, cobertura var() por CSS y
+                     # accesibilidad (foco visible, outline sin reemplazo,
+                     # img sin alt, trap de foco en modales, contraste).
 npm run ui:screens   # por archivo de public/modules/: motores consumidos,
                      # clasificación (§16 declarativa / custom / exenta)
                      # y patrones locales detectados (badges, toolbars,

@@ -367,6 +367,90 @@ if (process.argv.includes('--screens')) {
   process.exit(0);
 }
 
+const EXCEPCIONES_A11Y = [
+  { patron: /h1\[tabindex="-1"\]/, motivo: 'foco programático al título al navegar (skip-link): sin recuadro a propósito' },
+  { patron: /^\.gs-cell$/, motivo: 'celda de planilla: la activa se indica con borde/sombra (.gs-cell.active)' },
+  { patron: /^\.gs-cell-input$/, motivo: 'input de edición dentro de la celda activa' },
+];
+
+function auditarAccesibilidad() {
+  const reglas = [];
+  for (const completa of cssFiles) {
+    const texto = fs.readFileSync(completa, 'utf8');
+    const re = /([^{}]+)\{([^{}]*)\}/g;
+    let m;
+    while ((m = re.exec(texto)) !== null) {
+      const selectores = m[1].split(',').map((s) => s.trim()).filter(Boolean);
+      if (!selectores.length) continue;
+      reglas.push({
+        archivo: rel(completa).replaceAll('\\', '/'),
+        linea: texto.slice(0, m.index).split('\n').length,
+        selectores,
+        cuerpo: m[2],
+      });
+    }
+  }
+  const reemplazoSinOutline = (cuerpo) => {
+    const sinOutline = cuerpo.replace(/outline\s*:[^;}]+;?/g, '');
+    return /box-shadow\s*:\s*(?!none)[^;}]+/.test(sinOutline)
+      || /border(?:-(?:bottom|top|left|right))?(?:-color)?\s*:/.test(sinOutline)
+      || /background\s*:\s*(?!transparent\b)[^;}]+/.test(sinOutline);
+  };
+  const quitarPseudosFoco = (sel) => sel.replace(/:(focus-visible|focus-within|focus)(\([^)]*\))?/g, '').trim();
+  const basesFoco = new Set();
+  const basesFocusWithin = new Set();
+  let reglasFocusVisible = 0;
+  for (const r of reglas) {
+    const selTodo = r.selectores.join(' ');
+    if (/:focus-visible\b/.test(selTodo)) reglasFocusVisible += 1;
+    if (!reemplazoSinOutline(r.cuerpo) && !/outline\s*:\s*(?!none|0\b)[^;}]+/.test(r.cuerpo)) continue;
+    for (const sel of r.selectores) {
+      if (/:focus-within\b/.test(sel)) basesFocusWithin.add(quitarPseudosFoco(sel));
+      else if (/:(focus-visible|focus)\b/.test(sel)) basesFoco.add(quitarPseudosFoco(sel));
+    }
+  }
+  const hallazgos = [];
+  const excepciones = [];
+  for (const r of reglas) {
+    if (!/outline\s*:\s*(none|0)(\s*!important)?\s*;/.test(r.cuerpo)) continue;
+    if (reemplazoSinOutline(r.cuerpo)) continue;
+    const bases = r.selectores.map(quitarPseudosFoco);
+    if (bases.some((b) => basesFoco.has(b))) continue;
+    const primerClase = (sel) => (sel.match(/\.[A-Za-z0-9_-]+/) || [''])[0];
+    const dentroDeFocusWithin = bases.some((b) => {
+      const clase = primerClase(b);
+      return clase && [...basesFocusWithin].some((base) => clase.startsWith(base));
+    });
+    if (dentroDeFocusWithin) continue;
+    const exc = EXCEPCIONES_A11Y.find((e) => r.selectores.some((s) => e.patron.test(s)));
+    if (exc) {
+      excepciones.push({ archivo: r.archivo, linea: r.linea, selector: r.selectores.join(', '), motivo: exc.motivo });
+      continue;
+    }
+    hallazgos.push({ archivo: r.archivo, linea: r.linea, selector: r.selectores.join(', ').slice(0, 140) });
+  }
+  const imgSinAlt = [];
+  for (const completa of jsFiles) {
+    const texto = fs.readFileSync(completa, 'utf8');
+    for (const m of texto.matchAll(/<img\b[^>]*>/gi)) {
+      if (!/\balt\s*=/.test(m[0])) {
+        imgSinAlt.push({ archivo: rel(completa).replaceAll('\\', '/'), linea: texto.slice(0, m.index).split('\n').length, extracto: m[0].slice(0, 120) });
+      }
+    }
+  }
+  const focoVisibleGlobal = reglas.some((r) => {
+    const sel = r.selectores.join(' ');
+    return /a:focus-visible/.test(sel) && /button:focus-visible/.test(sel) && /outline\s*:\s*2px/.test(r.cuerpo);
+  });
+  const modalTexto = fs.existsSync(path.join(dirPublic, 'lib', 'engine', 'modalEngine.js'))
+    ? fs.readFileSync(path.join(dirPublic, 'lib', 'engine', 'modalEngine.js'), 'utf8')
+    : '';
+  const modalTrapOk = modalTexto.includes('Escape') && modalTexto.includes('focusables') && modalTexto.includes('elementoPrevio');
+  return { focoVisibleGlobal, reglasFocusVisible, outlineNoneSinReemplazo: hallazgos, excepcionesA11y: excepciones, imgSinAlt, modalTrapOk };
+}
+
+const accesibilidad = auditarAccesibilidad();
+
 const resumen = {
   css: {
     hexFueraDeTokens: total(reporteCss, 'hex'),
@@ -388,6 +472,14 @@ const resumen = {
     fallas: conflictoContraste.fallas.length,
     justos: conflictoContraste.justos.length,
   },
+  accesibilidad: {
+    focoVisibleGlobal: accesibilidad.focoVisibleGlobal,
+    reglasFocusVisible: accesibilidad.reglasFocusVisible,
+    outlineNoneSinReemplazo: accesibilidad.outlineNoneSinReemplazo.length,
+    excepcionesA11y: accesibilidad.excepcionesA11y.length,
+    imgSinAlt: accesibilidad.imgSinAlt.length,
+    modalTrapOk: accesibilidad.modalTrapOk,
+  },
   filtrosApilados: filtrosApilados.length,
   paddingTarjetas: {
     faltantesCss: paddingTarjetas.faltantesCss.length,
@@ -396,7 +488,7 @@ const resumen = {
 };
 
 if (soloJson) {
-  console.log(JSON.stringify({ resumen, css: reporteCss, js: reporteJs, sxHuerfanas, contrasteOscuro: conflictoContraste, filtrosApilados, paddingTarjetas }, null, 2));
+  console.log(JSON.stringify({ resumen, css: reporteCss, js: reporteJs, sxHuerfanas, contrasteOscuro: conflictoContraste, filtrosApilados, paddingTarjetas, accesibilidad }, null, 2));
   process.exit(0);
 }
 
@@ -423,6 +515,15 @@ for (const f of conflictoContraste.fallas) console.log(`  FALLA ${f.token} = ${f
 for (const f of conflictoContraste.justos) console.log(`  justo ${f.token} = ${f.valorOscuro} vs ${f.peor.fondo} -> ${f.peor.contraste}:1`);
 if (!conflictoContraste.fallas.length) console.log('  FALLA 0 tokens bajo 3:1 (excepciones documentadas: papel, ámbar sobre ámbar, contenido swatch, glass)');
 for (const p of conflictoContraste.paresClave) console.log(`  par ${p.nombre}: ${p.contraste}:1`);
+console.log('\nAccesibilidad (WCAG — foco visible, outline, imágenes, modal):');
+linea('foco visible global (a/button/select)', accesibilidad.focoVisibleGlobal ? 'sí' : 'NO');
+linea('reglas :focus-visible', accesibilidad.reglasFocusVisible);
+linea('outline:none sin reemplazo visible', accesibilidad.outlineNoneSinReemplazo.length);
+for (const h of accesibilidad.outlineNoneSinReemplazo) console.log(`  HALLAZGO ${h.archivo}:${h.linea} ${h.selector}`);
+for (const e of accesibilidad.excepcionesA11y) console.log(`  excepción ${e.archivo}:${e.linea} ${e.selector} — ${e.motivo}`);
+linea('img sin alt', accesibilidad.imgSinAlt.length);
+for (const h of accesibilidad.imgSinAlt) console.log(`  HALLAZGO ${h.archivo}:${h.linea} ${h.extracto}`);
+linea('modal con trap de foco + Esc + restaura', accesibilidad.modalTrapOk ? 'sí' : 'NO');
 console.log('\nFiltros apilados (bloque simple con label+control a ancho completo):');
 if (filtrosApilados.length) for (const h of filtrosApilados) console.log(`  ${h.archivo}:${h.linea}`);
 else console.log('  0 hallazgos (patrón esperado: renderFilterBar / toolbar ve-filterbar)');

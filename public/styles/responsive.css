@@ -296,7 +296,6 @@ mark.msg-hl { background: var(--warn-bg); color: var(--warn-text); border-radius
 
   .dash-range button { grid-column: 1 / -1; }
 
-  .ve-switcher { margin-bottom: 10px; }
   .ve-filterbar { display: flex; flex-direction: column; gap: 8px; width: 100%; }
   .ve-filterbar-main { display: flex; gap: 8px; width: 100%; align-items: center; }
   .ve-filterbar-main .ve-search { flex: 1 1 auto; min-width: 0; max-width: none; width: 100%; }

@@ -746,7 +746,7 @@ a.navbar-dropdown-item {
   background: transparent;
   font-size: var(--fs-md);
   color: var(--text-primary);
-}
+} .cmd-palette:focus-within { border-color: var(--accent); }
 
 .cmd-palette-list {
   max-height: 340px;

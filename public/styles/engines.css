@@ -2,6 +2,7 @@
 
 .ve-switcher {
   display: inline-flex;
+  margin-bottom: 12px;
   border: 1px solid var(--border);
   border-radius: var(--radius-6px);
   overflow: hidden;
@@ -758,6 +759,7 @@ select.ve-group-select {
   font-size: 0.94rem;
   line-height: 1.5;
 }
+.rich-body:focus { outline: 2px solid var(--accent); outline-offset: -2px; }
 .rich-body:empty::before {
   content: attr(data-placeholder);
   color: var(--text-secondary);
@@ -875,7 +877,7 @@ select.ve-group-select {
 .blk-bullet { line-height: 1.5; padding-top: 3px; color: var(--text-dim); user-select: none; }
 .blk-todo-chk { margin-top: 7px; flex-shrink: 0; }
 .blk-content .blk-input { width: 100%; border: 0; border-bottom: 0; background: transparent; padding: 3px 6px; min-height: 0; font: inherit; line-height: 1.5; outline: none; border-radius: var(--radius-3px); box-shadow: none; resize: none; overflow: hidden; }
-.blk-content .blk-input:focus { background: transparent; border: 0; box-shadow: none; }
+.blk-content .blk-input:focus { background: var(--bg-subtle); border: 0; box-shadow: inset 2px 0 0 var(--accent); }
 .blk-content .blk-input::placeholder { color: transparent; }
 .blk-content .blk-input:focus::placeholder, .blk-sheet--empty .blk-content .blk-input::placeholder { color: var(--text-secondary); opacity: 0.65; }
 .blk-content .blk-input--h1 { font-size: 1.65rem; font-weight: var(--fw-bold); line-height: 1.25; margin-top: 6px; color: var(--text-primary); }
