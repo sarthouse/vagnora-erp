@@ -278,6 +278,9 @@ const router = createRouter()
     desde: query.get('desde') || undefined,
     hasta: query.get('hasta') || undefined,
   }))
+  .get('/api/tesoreria/presupuestos-cc/alertas', ({ query }) => contAvSvc.detectarDesviosPresupuesto({
+    periodo: query.get('periodo') || undefined,
+  }))
   .del('/api/tesoreria/presupuestos-cc/:id', ({ params, user }) => ({ ok: orNotFound(contAvSvc.eliminarPresupuesto(Number(params.id), user) ? true : null, 'Presupuesto no encontrado') }))
 
   .get('/api/tesoreria/plan-cuentas/plantillas', () => listPlanCuentasTemplates())

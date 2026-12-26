@@ -878,6 +878,11 @@ export class ContabilidadAvanzadaService {
         centro_costo: centroCosto,
         cuenta_codigo: String(body.cuenta_codigo || '').trim(),
         monto_presupuestado: Math.round(monto * 100) / 100,
+        umbral_desvio_pct: (() => {
+          const u = Number(body.umbral_desvio_pct ?? 0);
+          if (!Number.isFinite(u) || u < 0) throw new Error('El umbral de alerta de desvío debe ser un porcentaje mayor o igual a 0 (0 = sin alerta).');
+          return Math.round(Math.min(999, u) * 100) / 100;
+        })(),
         nota: String(body.nota || '').trim(),
         activo: 1,
       }, user);
@@ -928,8 +933,30 @@ export class ContabilidadAvanzadaService {
         real,
         desviacion,
         desviacion_pct: pres !== 0 ? Math.round((desviacion / pres) * 10000) / 100 : 0,
+        umbral_desvio_pct: Number(p.umbral_desvio_pct || 0),
       };
     });
+  }
+
+  /**
+   * Alertas de desvío (§32): filas cuyo desvío % alcanza el umbral cargado
+   * en el presupuesto (0 = sin alerta). Sin período: el mes en curso. Las
+   * consume el endpoint de alertas y el estado operativo.
+   */
+  detectarDesviosPresupuesto({ periodo = null } = {}) {
+    const per = periodo || (() => {
+      const hoy = new Date();
+      return `${hoy.getFullYear()}-${String(hoy.getMonth() + 1).padStart(2, '0')}`;
+    })();
+    return this.compararPresupuesto({ periodo: per })
+      .filter((f) => Number(f.umbral_desvio_pct || 0) > 0
+        && Number(f.presupuestado || 0) !== 0
+        && Math.abs(Number(f.desviacion_pct || 0)) >= Number(f.umbral_desvio_pct))
+      .map((f) => ({
+        ...f,
+        codigo: 'presupuesto_desvio',
+        mensaje: `${f.centro_costo} (${f.periodo}): desvío ${f.desviacion_pct}% sobre lo presupuestado (umbral ${f.umbral_desvio_pct}%).`,
+      }));
   }
 
   listCotizaciones() {
@@ -1048,5 +1075,6 @@ export const crearPresupuesto = (body, user) => defaultContabilidadAvanzadaServi
 export const listarPresupuestos = (opts) => defaultContabilidadAvanzadaService.listarPresupuestos(opts);
 export const eliminarPresupuesto = (id, user) => defaultContabilidadAvanzadaService.eliminarPresupuesto(id, user);
 export const compararPresupuesto = (opts) => defaultContabilidadAvanzadaService.compararPresupuesto(opts);
+export const detectarDesviosPresupuesto = (opts) => defaultContabilidadAvanzadaService.detectarDesviosPresupuesto(opts);
 export const previewRevaluoMe = (opts) => defaultContabilidadAvanzadaService.previewRevaluoMe(opts);
 export const ejecutarRevaluoMe = (opts) => defaultContabilidadAvanzadaService.ejecutarRevaluoMe(opts);

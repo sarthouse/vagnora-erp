@@ -16,6 +16,7 @@ Cambios ya mergeados en trabajo sobre `dev`, pendientes de próximo tag:
 - **Retenciones sufridas por impuesto**: analítico nuevo (compras/ventas) en la misma pantalla, insumo para liquidaciones; la plantilla Responsable Inscripto suma la cuenta *Anticipos de Ganancias*.
 - **Activos fijos completo**: la amortización mensual corre sola (worker y al cerrar el mes, sin duplicar), la baja por venta genera su comprobante asociado con el resultado contra el valor neto contable, y el revalúo asienta contra la Reserva por Revalúo o a resultado, con constancia en la ficha.
 - **Estados contables en Cierres**: Estado de Flujo de Efectivo (directo, concilia caja y bancos contra el mayor) y Estado de Cambios en el Patrimonio por período, de solo lectura sobre el libro.
+- **Alertas de presupuesto**: podés cargar un umbral de desvío por centro de costo (ej. 20%); al superarlo, la pantalla lo marca y el estado operativo avisa solo.
 
 ### Tesorería e impuestos
 

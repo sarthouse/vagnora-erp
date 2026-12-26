@@ -192,7 +192,7 @@ export async function renderPlanificacionView() {
     showFormModal({
       title: 'Nuevo presupuesto por centro de costo',
       submitText: 'Guardar presupuesto',
-      initialState: { periodo: state.periodo, centro_costo: '', cuenta_codigo: '', monto_presupuestado: '', nota: '' },
+      initialState: { periodo: state.periodo, centro_costo: '', cuenta_codigo: '', monto_presupuestado: '', umbral_desvio_pct: '', nota: '' },
       fields: [
         { name: 'periodo', label: 'Período *', type: 'month', required: true },
         {
@@ -203,6 +203,7 @@ export async function renderPlanificacionView() {
         },
         { name: 'cuenta_codigo', label: 'Cuenta (opcional)', type: 'select', options: opcionesCuentas(true) },
         { name: 'monto_presupuestado', label: 'Monto presupuestado *', type: 'number', required: true },
+        { name: 'umbral_desvio_pct', label: 'Alerta si el desvío supera (%)', type: 'number', placeholder: 'Ej: 20 (0 = sin alerta)', help: 'Si el real se desvía de lo presupuestado más que este porcentaje, aparece una alerta en el estado operativo.' },
         { name: 'nota', label: 'Nota', type: 'text' },
       ],
       onSubmit: async (data) => {
@@ -214,6 +215,7 @@ export async function renderPlanificacionView() {
               centro_costo: data.centro_costo,
               cuenta_codigo: data.cuenta_codigo || '',
               monto_presupuestado: Number(data.monto_presupuestado),
+              umbral_desvio_pct: Number(data.umbral_desvio_pct || 0),
               nota: data.nota || '',
             }),
           });
@@ -359,7 +361,14 @@ export async function renderPlanificacionView() {
                 ? fmtMoney(r.desviacion)
                 : `<span class="badge badge-warn">${fmtMoney(r.desviacion)}</span>`,
             },
-            { label: 'Desviación %', align: 'right', render: (r) => `${esc(String(r.desviacion_pct ?? 0))}%` },
+            { label: 'Desviación %', align: 'right', render: (r) => {
+              const pct = Number(r.desviacion_pct ?? 0);
+              const umbral = Number(r.umbral_desvio_pct || 0);
+              const alerta = umbral > 0 && Number(r.presupuestado || 0) !== 0 && Math.abs(pct) >= umbral;
+              return alerta
+                ? `<span class="badge badge-danger">${esc(String(pct))}% · alerta (>${esc(String(umbral))}%)</span>`
+                : `${esc(String(pct))}%`;
+            } },
             {
               label: 'Acciones',
               render: (r) => {

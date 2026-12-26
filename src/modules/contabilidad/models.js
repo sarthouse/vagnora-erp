@@ -45,6 +45,7 @@ export const CONTABILIDAD_MODELS = {
       centro_costo: { type: 'TEXT', notNull: true, default: '' },
       cuenta_codigo: { type: 'TEXT', default: '' },
       monto_presupuestado: { type: 'REAL', notNull: true, default: 0 },
+      umbral_desvio_pct: { type: 'REAL', notNull: true, default: 0, min: 0 },
       nota: { type: 'TEXT', default: '' },
       activo: { type: 'INTEGER', notNull: true, default: 1, boolean: true },
     },

@@ -89,6 +89,10 @@ export function evaluarUmbralesOperativos(metricas = {}, umbrales = {}) {
   if (metricas.restoreDrillFallido) {
     alertas.push({ codigo: 'restore_drill_fallido', mensaje: 'El último ensayo de recuperación (restore drill) falló: revisá el detalle en el historial de drills.', valor: true, umbral: 0 });
   }
+  if (Number(metricas.presupuestosDesvioCantidad || 0) > 0) {
+    const detalleTxt = metricas.presupuestosDesvioDetalle ? ` Ejemplo: ${metricas.presupuestosDesvioDetalle}` : '';
+    alertas.push({ codigo: 'presupuesto_desvio', mensaje: `Hay ${metricas.presupuestosDesvioCantidad} presupuesto(s) sobre su umbral de desvío.${detalleTxt}`, valor: Number(metricas.presupuestosDesvioCantidad), umbral: 0 });
+  }
   // Invariantes contables (§29): solo las duras (balance, cadena hash,
   // arrastre, aserciones configuradas). La brecha de valuación de stock
   // queda visible en el estado operativo sin alertar (es deuda conocida
@@ -130,6 +134,7 @@ export class BackupRestoreService {
     this.workerStatusFn = deps.workerStatusFn || null;
     this.statsDbFn = deps.statsDbFn || obtenerStatsDb;
     this.invariantesFn = deps.invariantesFn || invariantesContablesDefault;
+    this.presupuestosFn = deps.presupuestosFn || null;
     this._alertasEmitidas = new Set();
   }
 
@@ -459,8 +464,17 @@ export class BackupRestoreService {
         };
       } catch { return null; }
     })();
+    // Alertas de desvío de presupuesto (§32): detección inyectada (lazy
+    // desde rutas) para no ciclar base <-> contabilidad.
+    const presupuestosDesvio = (() => {
+      try {
+        const filas = (opciones.presupuestosFn || this.presupuestosFn)?.() || [];
+        return { cantidad: filas.length, detalle: filas[0]?.mensaje || null };
+      } catch { return { cantidad: 0, detalle: null }; }
+    })();
     const metricas = {
       invariantes_contables: invariantes,
+      presupuestos_desvio: presupuestosDesvio,
       ultimo_backup_en: ultimoOk?.creado_en || null,
       ultimo_backup_horas: ultimoBackupHoras === null ? null : Math.round(ultimoBackupHoras * 10) / 10,
       mail_errores_24h: mailErrores24h,
@@ -493,6 +507,8 @@ export class BackupRestoreService {
       consultasLentasUltimaHora: metricas.consultas_lentas_ultima_hora,
       restoreDrillHorasDesde: drillHorasDesde,
       restoreDrillFallido: ultimoDrill?.resultado === 'fallido',
+      presupuestosDesvioCantidad: presupuestosDesvio.cantidad,
+      presupuestosDesvioDetalle: presupuestosDesvio.detalle,
       invariantesFallidas: invariantes?.fallidos || [],
     }, umbrales);
     // Aviso por evento solo cuando una alerta aparece (deduplicado por código):

@@ -9,6 +9,10 @@
 - ✅ **Activos fijos completo (§23):** depreciación mensual automática por worker (`amortizacion_mensual`) e integrada al cierre mensual (idempotente, sin amortizar altas posteriores al período), baja por venta con comprobante interno de contado asociado y resultado contra el valor neto contable, y revalúo con asiento a la Reserva por Revalúo (3.1.03) o a resultado, con constancia en observaciones (`924255f`).
 - ✅ **Envíos programados (§21):** resumen del dueño, tableros y reportes guardados por correo en horario/frecuencia por empresa (cola `envios_programados`, registro en Correo, degradación legible sin SMTP), más fuente de stock, pivote de dos dimensiones, exportación PDF declarativa y comandos del bot `reporte <nombre>` / `tablero <nombre>` (`6fb64f9`, `f013a29`).
 
+## 2026-12-26 - Tesorería operativa: alertas de desvío de presupuesto (dev, sin publicar)
+
+- ✅ **Alertas de desvío (§32, primer ítem):** umbral % por presupuesto con detección (`detectarDesviosPresupuesto`), endpoint de alertas, alerta en el estado operativo y marca visual en el comparativo.
+
 ## 2026-12-26 - Cierre contable y seguridad operativa (dev, sin publicar)
 
 - ✅ **Integridad contable formal cerrada (§25):** Debe=Haber e inalterabilidad por triggers de DB, candado de períodos en el punto único de posteo, arrastre formal e invariantes en CI, hash-chain de asientos; se suma la prueba de rechazo a SQL crudo contra la base (`6ea31d8`).

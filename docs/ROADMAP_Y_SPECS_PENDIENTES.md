@@ -638,7 +638,7 @@ Un pedido concreto de un cliente de "avisarme/crearme esto todos los X" que no a
 
 Tres ítems chicos sobre datos e infraestructura que ya existen (presupuestos por centro de costo, recurrentes que devengan, salud operativa con umbrales):
 
-- **Alertas de desvío de presupuesto**: umbral % configurable por presupuesto (o global de empresa); al superar el desvío (real vs. presupuesto del período, en cualquier signo según configuración), alerta en el estado operativo / `sistema.alerta` con el centro, el desvío y el monto. El cálculo (`compararPresupuesto`) ya existe: falta el umbral y el aviso.
+- **Alertas de desvío de presupuesto** ✅: umbral % por presupuesto (`umbral_desvio_pct`, 0 = sin alerta); `detectarDesviosPresupuesto` devuelve las filas que lo superan (endpoint `GET /api/tesoreria/presupuestos-cc/alertas`), el estado operativo las muestra como alerta `presupuesto_desvio` (con emisión `sistema.alerta` deduplicada como el resto) y la pantalla de Presupuestos marca la fila en rojo. Verificado en `tests/alertasPresupuesto.test.js`.
 - **Calendario fiscal**: tabla anual editable de vencimientos generales por impuesto y terminación de CUIT (los vencimientos AFIP salen por RG anual: no se hardcodean), chequeo del worker contra el CUIT de la empresa y alerta en salud operativa de los próximos 7 días. La lógica de fecha por terminación es pura y testeable.
 - **Pago automático de recurrentes**: opción por plantilla —al confirmar el borrador generado, si la contrapartida es una cuenta de tesorería, crear el pago (o cobro) vinculado al asiento en vez de cargarlo aparte; idempotente por asiento (re-confirmar no duplica) y con la cuenta/medio de la plantilla.
 
