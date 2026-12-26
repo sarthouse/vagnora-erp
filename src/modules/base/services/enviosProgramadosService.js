@@ -13,7 +13,7 @@ import { defaultReportesBiService } from './reportesBiService.js';
  * La corrida la hace la cola `envios_programados` del worker.
  */
 
-const TIPOS = new Set(['tablero', 'reporte', 'resumen_dueno']);
+const TIPOS = new Set(['tablero', 'reporte', 'resumen_dueno', 'proyecto']);
 const FRECUENCIAS = new Set(['diaria', 'semanal', 'mensual']);
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const MAX_FILAS_HTML = 100;
@@ -76,6 +76,8 @@ export class EnviosProgramadosService {
     this.chequeRepo = deps.chequeRepo || new BaseRepository({ model: MODELS.cheques });
     this.productoRepo = deps.productoRepo || new BaseRepository({ model: MODELS.productos });
     this.cuentaRepo = deps.cuentaRepo || new BaseRepository({ model: MODELS.cuentas });
+    this.proyectoRepo = deps.proyectoRepo || new BaseRepository({ model: MODELS.proyectos });
+    this.tareaRepo = deps.tareaRepo || new BaseRepository({ model: MODELS.tareas });
   }
 
   _normalizar(b = {}, { parcial = false } = {}) {
@@ -93,6 +95,10 @@ export class EnviosProgramadosService {
         ? this.reportesBi.tableroRepo.findById(referenciaId)
         : this.reportesBi.definicionRepo.findById(referenciaId);
       if (!existe) throw new Error(`El ${tipo === 'tablero' ? 'tablero' : 'reporte'} #${referenciaId} no existe.`);
+    }
+    if (tipo === 'proyecto') {
+      if (!referenciaId) throw new Error('Elegí el proyecto del resumen.');
+      if (!this.proyectoRepo.findById(referenciaId)) throw new Error(`El proyecto #${referenciaId} no existe.`);
     }
     const frecuencia = String(b.frecuencia ?? actual.frecuencia ?? 'diaria').trim();
     if (!FRECUENCIAS.has(frecuencia)) throw new Error(`Frecuencia no soportada: ${frecuencia || '(vacía)'}.`);
@@ -230,9 +236,48 @@ export class EnviosProgramadosService {
     };
   }
 
+  /** Resumen automático por proyecto (§36.4): avance, próximos vencimientos y presupuesto vs. real. */
+  async _resumenProyecto(fila, ahora) {
+    const pry = this.proyectoRepo.findById(Number(fila.referencia_id));
+    if (!pry) throw new Error('El proyecto del resumen ya no existe.');
+    const hoyStr = isoDia(ahora);
+    const limite30 = new Date(ahora); limite30.setDate(limite30.getDate() + 30);
+    const limite30Str = isoDia(limite30);
+    const tareas = this.tareaRepo.query().where('proyecto_id', pry.id).limit(10000).all();
+    const abiertas = tareas.filter((t) => !['Completada', 'Cancelada'].includes(String(t.estado || '')));
+    const completadas = tareas.filter((t) => t.estado === 'Completada').length;
+    const avancePct = tareas.length ? Math.round((completadas / tareas.length) * 100) : 0;
+    const proximos = abiertas
+      .filter((t) => t.fecha_vencimiento && String(t.fecha_vencimiento).slice(0, 10) <= limite30Str)
+      .sort((a, b) => String(a.fecha_vencimiento).localeCompare(String(b.fecha_vencimiento)))
+      .slice(0, 15);
+    let presupuestoTxt = '';
+    try {
+      const { defaultProyectoService } = await import('../../proyectos/services/proyectoService.js');
+      const res = defaultProyectoService.resumenPresupuestoProyecto(pry.id);
+      if (res) presupuestoTxt = `Presupuesto: ${fmtM(res.presupuestado)} | Real: ${fmtM(res.real)} | Desviación: ${res.desviacion_pct}%`;
+    } catch { /* el resumen sale igual sin el bloque de presupuesto */ }
+    const lineasHtml = proximos.map((t) => `<li>${escHtml(t.fecha_vencimiento)} — ${escHtml(t.titulo)}</li>`).join('');
+    return {
+      asunto: `Proyecto ${pry.nombre} — avance ${avancePct}%`,
+      html: `<h2>Proyecto ${escHtml(pry.nombre)}</h2>`
+        + `<p>Estado: <strong>${escHtml(pry.estado || '—')}</strong> · Avance: <strong>${avancePct}%</strong> (${completadas}/${tareas.length} tareas completadas)</p>`
+        + (presupuestoTxt ? `<p>${escHtml(presupuestoTxt)}</p>` : '')
+        + `<h3>Próximos vencimientos (30 días)</h3>${proximos.length ? `<ul>${lineasHtml}</ul>` : '<p>Sin vencimientos próximos.</p>'}`,
+      texto: [
+        `Proyecto ${pry.nombre} (${pry.estado || '—'}) — avance ${avancePct}% (${completadas}/${tareas.length})`,
+        presupuestoTxt,
+        'Próximos vencimientos:',
+        ...proximos.map((t) => `- ${t.fecha_vencimiento} ${t.titulo}`),
+      ].filter(Boolean).join('\n'),
+      adjuntos: [],
+    };
+  }
+
   /** Arma asunto/cuerpo/adjuntos según el tipo del envío. */
   async _contenido(fila, ahora) {
     if (fila.tipo === 'resumen_dueno') return this._resumenDueno(ahora);
+    if (fila.tipo === 'proyecto') return this._resumenProyecto(fila, ahora);
 
     if (fila.tipo === 'reporte') {
       const def = this.reportesBi.definicionRepo.findById(Number(fila.referencia_id));

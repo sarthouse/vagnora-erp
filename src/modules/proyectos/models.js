@@ -46,6 +46,20 @@ export const PROYECTOS_MODELS = {
     ],
   },
 
+  // Plantillas de proyecto (§36): estructura tipo instanciable —
+  // hitos con tareas y documentos base, fechas relativas al inicio.
+  proyecto_plantillas: {
+    table: 'proyecto_plantillas',
+    audit: true,
+    defaultOrder: 'id DESC',
+    fields: {
+      nombre: { type: 'TEXT', notNull: true, required: true, label: 'Nombre' },
+      descripcion: { type: 'TEXT', default: '' },
+      estructura_json: { type: 'TEXT', notNull: true, default: '{}', trim: false },
+    },
+    indexes: [{ name: 'idx_proyecto_plantillas_nombre', columns: ['empresa_id', 'nombre'] }],
+  },
+
   proyecto_hitos: {
     table: 'proyecto_hitos',
     defaultOrder: 'orden ASC, fecha_objetivo ASC, id ASC',
@@ -88,6 +102,13 @@ export const PROYECTOS_MODELS = {
       },
       fecha_inicio: { type: 'TEXT', default: '' },
       fecha_vencimiento: { type: 'TEXT', default: '' },
+      // Recurrencia simple (§31 acotado): al completarse se crea la siguiente
+      // de la serie (diaria/semanal/mensual); limpiar el campo pausa la serie.
+      recurrencia: {
+        type: 'TEXT', notNull: true, default: '',
+        enum: ['', 'diaria', 'semanal', 'mensual'],
+      },
+      tarea_origen_id: { type: 'INTEGER', references: 'tareas(id)', onDelete: 'SET NULL' },
       responsable_id: { type: 'INTEGER', references: 'usuarios(id)', onDelete: 'SET NULL' },
       contacto_id: { type: 'INTEGER', references: 'contactos(id)', onDelete: 'SET NULL' },
       referencia_tipo: { type: 'TEXT', default: '' },

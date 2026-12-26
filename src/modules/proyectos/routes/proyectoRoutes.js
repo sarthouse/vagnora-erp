@@ -85,6 +85,13 @@ pryRouter.del('/api/proyectos/miembros/:id', ({ params }) => { orNotFound(proyec
 // Rentabilidad y facturación de horas
 pryRouter.get('/api/proyectos/:id/rentabilidad', ({ params }) => integracion.getRentabilidadYVinculos(Number(params.id)));
 pryRouter.get('/api/proyectos/:id/presupuesto-resumen', ({ params }) => orNotFound(proyectos.resumenPresupuestoProyecto(Number(params.id)), 'Proyecto no encontrado'));
+// Plantillas de proyecto (§36)
+pryRouter.get('/api/proyecto-plantillas', () => proyectos.listPlantillasProyecto());
+pryRouter.post('/api/proyecto-plantillas', ({ body, user }) => proyectos.createPlantillaProyecto(body || {}, user), { status: 201 });
+pryRouter.get('/api/proyecto-plantillas/:id', ({ params }) => orNotFound(proyectos.getPlantillaProyecto(Number(params.id)), 'Plantilla de proyecto no encontrada'));
+pryRouter.put('/api/proyecto-plantillas/:id', ({ params, body, user }) => orNotFound(proyectos.updatePlantillaProyecto(Number(params.id), body || {}, user), 'Plantilla de proyecto no encontrada'));
+pryRouter.del('/api/proyecto-plantillas/:id', ({ params }) => { orNotFound(proyectos.deletePlantillaProyecto(Number(params.id)) ? true : null, 'Plantilla de proyecto no encontrada'); return { ok: true }; });
+pryRouter.post('/api/proyectos/desde-plantilla', ({ body, user }) => proyectos.crearProyectoDesdePlantilla(Number(body?.plantilla_id), body || {}, user), { status: 201 });
 pryRouter.post('/api/proyectos/:id/facturar-horas', ({ params, body, user }) => integracion.facturarHorasPendientes(Number(params.id), body, user));
 
 mountCrud(pryRouter, '/api/proyectos', {
