@@ -8,15 +8,18 @@
 
 ```mermaid
 flowchart TB
-    REC["Receta<br/>insumos + etapas"] --> PED["Pedido<br/>demanda + insumos"]
-    PED -->|"Lanzar OP"| OP["Orden de producción"]
-    OP -->|"Stock por etapa"| RT["Remito al taller<br/>DEP-CENTRAL → TALLER"]
-    OP -->|"Faltante"| OC["OC borrador<br/>por proveedor"]
-    OP --> ET["Etapa completada<br/>stock consumido"]
-    ET -->|"Consumo"| CONS["Entrega confirmada<br/>a VIRT-PROD"]
-    ET -->|"Merma"| MERM["Ajuste confirmado<br/>a VIRT-AJUSTE"]
-    ET -->|"Taller"| CINT["Compra interna<br/>+ asiento"]
-    ET -->|"Todas listas"| CIERRE["Ingreso a PROD-TERM<br/>neto de mermas"]
+    classDef entrada fill:#dce8f5,stroke:#2f6fb2,color:#16283c
+    classDef proceso fill:#fbeecd,stroke:#b07d1e,color:#3a2a08
+    classDef salida fill:#d9efe1,stroke:#2e7d4f,color:#123524
+    REC["Receta<br/>insumos + etapas"]:::entrada --> PED["Pedido<br/>demanda + insumos"]:::entrada
+    PED -->|"Lanzar OP"| OP["Orden de producción"]:::proceso
+    OP -->|"Stock por etapa"| RT["Remito al taller<br/>DEP-CENTRAL → TALLER"]:::proceso
+    OP -->|"Faltante"| OC["OC borrador<br/>por proveedor"]:::proceso
+    OP --> ET["Etapa completada<br/>stock consumido"]:::proceso
+    ET -->|"Consumo"| CONS["Entrega confirmada<br/>a VIRT-PROD"]:::salida
+    ET -->|"Merma"| MERM["Ajuste confirmado<br/>a VIRT-AJUSTE"]:::salida
+    ET -->|"Taller"| CINT["Compra interna<br/>+ asiento"]:::salida
+    ET -->|"Todas listas"| CIERRE["Ingreso a PROD-TERM<br/>neto de mermas"]:::salida
 ```
 
 ### Máquinas de Estado (`ORDEN_SM` y `ETAPA_SM`)
@@ -241,20 +244,24 @@ stateDiagram-v2
 
 ```mermaid
 flowchart TB
-    CAR["Cartera vencida<br/>getCartera por antigüedad"] --> ESC{"Escalón por mora máxima"}
-    ESC -->|1 a 6 días| R1["Primer aviso"]
-    ESC -->|7 a 29 días| R2["Segundo aviso"]
-    ESC -->|30+ días| R3["Aviso final"]
+    classDef entrada fill:#dce8f5,stroke:#2f6fb2,color:#16283c
+    classDef aviso fill:#fbeecd,stroke:#b07d1e,color:#3a2a08
+    classDef registro fill:#d9efe1,stroke:#2e7d4f,color:#123524
+    classDef espera fill:#efdef9,stroke:#7c3fa0,color:#33104d
+    CAR["Cartera vencida<br/>getCartera por antigüedad"]:::entrada --> ESC{"Escalón por mora máxima"}
+    ESC -->|1 a 6 días| R1["Primer aviso"]:::aviso
+    ESC -->|7 a 29 días| R2["Segundo aviso"]:::aviso
+    ESC -->|30+ días| R3["Aviso final"]:::aviso
     R1 --> CAN{"Canal<br/>SMS opt-in y/o email"}
     R2 --> CAN
     R3 --> CAN
-    CAN -->|sin canal configurado| LOG["Registro de gestión<br/>sin envío (degrada legible)"]
-    CAN -->|con canal| ENV["Envío al cliente"]
+    CAN -->|sin canal configurado| LOG["Registro de gestión<br/>sin envío (degrada legible)"]:::registro
+    CAN -->|con canal| ENV["Envío al cliente"]:::aviso
     ENV --> PRO{"¿Promesa de pago vigente?"}
-    PRO -->|sí| PAUSA["Pausa hasta la fecha prometida"]
-    PRO -->|no| LOG["cobranza_gestiones<br/>canal, fecha, resultado y escalón"]
+    PRO -->|sí| PAUSA["Pausa hasta la fecha prometida"]:::espera
+    PRO -->|no| LOG["cobranza_gestiones<br/>canal, fecha, resultado y escalón"]:::registro
     LOG --> PAGO{"¿Pagó o hubo promesa?"}
-    PAGO -->|paga| FIN["Sin aviso nuevo<br/>en este escalón"]
+    PAGO -->|paga| FIN["Sin aviso nuevo<br/>en este escalón"]:::registro
     PAGO -->|promete| PAUSA
     PAGO -->|nada| ESC2["Sigue la mora:<br/>el escalón siguiente avisa una vez"]
 ```
@@ -290,14 +297,14 @@ El catálogo completo de eventos de dominio (emisor, listener y efecto síncrono
 
 ```mermaid
 flowchart TB
-    CFG["mp_config<br/>token enmascarado + cuenta + corte"] --> SR["Pedir settlement_report<br/>del período"]
-    SR --> POLL["Esperar el CSV generado<br/>hasta 30 intentos"]
-    SR2["payments/search<br/>paginado"] --> MIR
-    POLL --> CSV["CSV del extracto<br/>bruto, comisión, impuestos, neto"]
-    CSV --> ENR["Detalle por SOURCE_ID<br/>descripción e ítems"]
-    ENR --> CLAS["Clasificación por rubro<br/>publicidad, ARCA, software, MeLi…"]
-    CLAS --> MIR["Espejos mp_movimientos / mp_pagos<br/>idempotentes, sin asientos"]
-    MIR --> RES["Resumen por rubro<br/>ingresos, egresos y neto"]
+    classDef entrada fill:#dce8f5,stroke:#2f6fb2,color:#16283c
+    classDef proceso fill:#fbeecd,stroke:#b07d1e,color:#3a2a08
+    classDef espejo fill:#d9efe1,stroke:#2e7d4f,color:#123524
+    classDef salida fill:#efdef9,stroke:#7c3fa0,color:#33104d
+    CFG["Configuración<br/>cuenta + corte histórico"]:::entrada --> EXT["Extracto del período<br/>CSV de liquidación"]:::proceso
+    PAG["Pagos del período<br/>payments/search"]:::proceso --> MIR
+    EXT --> CLAS["Clasificación por rubro"]:::proceso --> MIR["Espejos MP<br/>movimientos y pagos"]:::espejo
+    MIR --> RES["Resumen por rubro<br/>ingresos · egresos · neto"]:::salida
 ```
 
 - **Descarga del extracto:** `MercadoPagoService.importarExtracto({ dias | fecha_inicio, fecha_fin, dryRun })` replica el prototipo de `utils/mp-reportes`: solicita el `settlement_report`, espera la generación consultando el listado (con `sleepImpl` inyectable para tests sin red) y baja el CSV. El parseo autodetecta delimitador, limpia BOM, normaliza números argentinos y protege textos libres contra CSV Formula Injection (Regla 9).
@@ -337,13 +344,17 @@ flowchart TB
 
 ```mermaid
 flowchart TB
-    ING["Polling global o webhook<br/>una ingesta por tienda física"] --> ESP["Espejo global<br/>woo_pedidos_globales (único)"]
+    classDef entrada fill:#dce8f5,stroke:#2f6fb2,color:#16283c
+    classDef proceso fill:#fbeecd,stroke:#b07d1e,color:#3a2a08
+    classDef espejo fill:#d9efe1,stroke:#2e7d4f,color:#123524
+    classDef espera fill:#efdef9,stroke:#7c3fa0,color:#33104d
+    ING["Polling global o webhook<br/>una ingesta por tienda física"]:::entrada --> ESP["Espejo global<br/>woo_pedidos_globales (único)"]:::entrada
     ESP --> DESP{"Despacho por perfil<br/>empresa + método de pago + estado"}
-    DESP -->|método de otra empresa| OTRA["Espejo de la otra empresa<br/>pendiente con motivo legible"]
-    DESP -->|sin perfil que matchee| SIN["Queda espejado sin venta<br/>con motivo visible"]
-    DESP -->|matchea| EMP["Empresa destino<br/>contexto ALS propio"]
-    EMP --> PROC["procesarPedidoWoo<br/>contacto único, líneas, venta y cobro"]
-    PROC --> PUENTE["Puente woo_pedido_empresas<br/>venta y cobro por empresa"]
+    DESP -->|método de otra empresa| OTRA["Espejo de la otra empresa<br/>pendiente con motivo legible"]:::espera
+    DESP -->|sin perfil que matchee| SIN["Queda espejado sin venta<br/>con motivo visible"]:::espera
+    DESP -->|matchea| EMP["Empresa destino<br/>contexto ALS propio"]:::proceso
+    EMP --> PROC["procesarPedidoWoo<br/>contacto único, líneas, venta y cobro"]:::proceso
+    PROC --> PUENTE["Puente woo_pedido_empresas<br/>venta y cobro por empresa"]:::espejo
 ```
 
 - **Publicación outbound** (stock/precio): sigue por perfil; en una tienda global solo el perfil marcado `publica_stock`/`publica_precio` publica cada eje (validado al guardar, sin solapes de gateway entre perfiles activos).
@@ -352,14 +363,18 @@ flowchart TB
 
 ```mermaid
 flowchart TB
-    PED["Pedido ingresado<br/>espejo Woo o Melí"] --> ELEG{"¿Facturable?<br/>estado + método de pago de esta empresa"}
-    ELEG -->|todavía no, reserva activa| RES["Reserva al ingresar<br/>operación de entrega en borrador"]
-    ELEG -->|sí| GEN["Generación revisable, masiva<br/>o automática por regla"]
+    classDef entrada fill:#dce8f5,stroke:#2f6fb2,color:#16283c
+    classDef proceso fill:#fbeecd,stroke:#b07d1e,color:#3a2a08
+    classDef salida fill:#d9efe1,stroke:#2e7d4f,color:#123524
+    classDef espera fill:#efdef9,stroke:#7c3fa0,color:#33104d
+    PED["Pedido ingresado<br/>espejo Woo o Melí"]:::entrada --> ELEG{"¿Facturable?<br/>estado + método de pago de esta empresa"}
+    ELEG -->|todavía no, reserva activa| RES["Reserva al ingresar<br/>operación de entrega en borrador"]:::proceso
+    ELEG -->|sí| GEN["Generación revisable, masiva<br/>o automática por regla"]:::proceso
     RES --> GEN
-    RES -->|cancelado en la tienda| LIB["Se libera la reserva<br/>una sola vez"]
-    GEN --> VTA["Venta creada<br/>la reserva del pedido se libera<br/>y la venta asume el stock"]
-    VTA --> COBRO["Cobro automático<br/>si está pago y hay cuenta mapeada"]
-    GEN -->|con reserva previa| LIB2["Traspaso: sin doble descuento<br/>ni doble reserva"]
+    RES -->|cancelado en la tienda| LIB["Se libera la reserva<br/>una sola vez"]:::espera
+    GEN --> VTA["Venta creada<br/>la reserva del pedido se libera<br/>y la venta asume el stock"]:::salida
+    VTA --> COBRO["Cobro automático<br/>si está pago y hay cuenta mapeada"]:::salida
+    GEN -->|con reserva previa| LIB2["Traspaso: sin doble descuento<br/>ni doble reserva"]:::espera
 ```
 
 - **Estados separados**: cada espejo deriva su estado de facturación (Pendiente/Facturada) y de entrega (Sin entrega / Pendiente / En camino / Entregada) de la venta vinculada y su operación de entrega —el filtro «Sin facturar» no depende más del estado de sincronización—.
@@ -369,20 +384,24 @@ flowchart TB
 
 ```mermaid
 flowchart TB
-    SOC["Sociedad<br/>legal_sociedades"] --> PART["Libro de participaciones<br/>acciones / cuotas por titular"]
+    classDef entrada fill:#dce8f5,stroke:#2f6fb2,color:#16283c
+    classDef proceso fill:#fbeecd,stroke:#b07d1e,color:#3a2a08
+    classDef salida fill:#d9efe1,stroke:#2e7d4f,color:#123524
+    classDef espera fill:#efdef9,stroke:#7c3fa0,color:#33104d
+    SOC["Sociedad<br/>legal_sociedades"]:::entrada --> PART["Libro de participaciones<br/>acciones / cuotas por titular"]:::proceso
     PART --> MOV{"Movimiento"}
-    MOV -->|emisión o aumento| SUMA["Suma tenencia<br/>% del capital recalculado"]
-    MOV -->|transferencia| TRASP["Baja en origen<br/>alta en destino con su movimiento"]
-    MOV -->|prenda o embargo| ANOTA["Solo anotación<br/>la tenencia no se mueve"]
-    SOC --> COM["Comunicaciones<br/>a socios / públicas / registrales<br/>con fecha límite y constancia"]
-    SOC --> LIB["Libros societarios<br/>actas y registro con folio correlativo"]
-    LIB --> ASIENTA["Borrador aprobado<br/>se asienta con firmantes"]
-    ASIENTA -->|anulación fundada| ANUL["Queda anulado<br/>el folio se conserva"]
-    EXP["Expediente judicial"] --> CON{"¿Concurso o quiebra?"}
-    CON -->|sí| CONC["Detalle concursal Ley 24.522<br/>edictos, verificación, exclusividad"]
-    CONC --> CRED["Créditos verificados propios<br/>presentado, admitido u observado"]
-    CONC --> PLAN["Propuesta y plan de pagos esperado<br/>con impacto contable (previsión)"]
-    EXP --> ACT["Actuaciones de terceros<br/>peritos, inspecciones, sindicatura<br/>con plazo, informe y honorarios"]
+    MOV -->|emisión o aumento| SUMA["Suma tenencia<br/>% del capital recalculado"]:::salida
+    MOV -->|transferencia| TRASP["Baja en origen<br/>alta en destino con su movimiento"]:::salida
+    MOV -->|prenda o embargo| ANOTA["Solo anotación<br/>la tenencia no se mueve"]:::espera
+    SOC --> COM["Comunicaciones<br/>a socios / públicas / registrales<br/>con fecha límite y constancia"]:::proceso
+    SOC --> LIB["Libros societarios<br/>actas y registro con folio correlativo"]:::proceso
+    LIB --> ASIENTA["Borrador aprobado<br/>se asienta con firmantes"]:::salida
+    ASIENTA -->|anulación fundada| ANUL["Queda anulado<br/>el folio se conserva"]:::espera
+    EXP["Expediente judicial"]:::entrada --> CON{"¿Concurso o quiebra?"}
+    CON -->|sí| CONC["Detalle concursal Ley 24.522<br/>edictos, verificación, exclusividad"]:::proceso
+    CONC --> CRED["Créditos verificados propios<br/>presentado, admitido u observado"]:::salida
+    CONC --> PLAN["Propuesta y plan de pagos esperado<br/>con impacto contable (previsión)"]:::salida
+    EXP --> ACT["Actuaciones de terceros<br/>peritos, inspecciones, sindicatura<br/>con plazo, informe y honorarios"]:::proceso
 ```
 
 - **Libros inalterables**: cada asiento toma el folio siguiente sin saltear ni reusar; la anulación es fundada y conserva el folio (mismo criterio que el libro diario de §25). La rubricación ante el registro se registra como dato; el sistema no la tramita.

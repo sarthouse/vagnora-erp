@@ -91,12 +91,31 @@
       function inicializar() {
         if (!window.mermaid) return;
         var dark = temaActual() === 'dark';
+        // Paleta de marca: azules de confianza, ámbar para procesos y
+        // verde/violeta para salidas; las mismas variables tiñen nodos,
+        // aristas y estados en ambos temas.
+        var variables = dark ? {
+          darkMode: true,
+          primaryColor: '#14304d', primaryBorderColor: '#7db4ea', primaryTextColor: '#e6f0fa',
+          secondaryColor: '#3a2d12', secondaryBorderColor: '#e3b341', secondaryTextColor: '#fdeed3',
+          tertiaryColor: '#123326', tertiaryBorderColor: '#4cc38a', tertiaryTextColor: '#d9f5e6',
+          lineColor: '#7db4ea', textColor: '#dbe4ee',
+          nodeBorder: '#7db4ea', mainBkg: '#14304d', clusterBkg: '#101f30', clusterBorder: '#7db4ea',
+          edgeLabelBackground: '#0d1b29',
+        } : {
+          primaryColor: '#e8eff7', primaryBorderColor: '#2f6fb2', primaryTextColor: '#16283c',
+          secondaryColor: '#fdf3e0', secondaryBorderColor: '#b07d1e', secondaryTextColor: '#3a2a08',
+          tertiaryColor: '#e7f4ec', tertiaryBorderColor: '#2e7d4f', tertiaryTextColor: '#123524',
+          lineColor: '#33506b', textColor: '#243447',
+          nodeBorder: '#2f6fb2', mainBkg: '#e8eff7', clusterBkg: '#f2f6fb', clusterBorder: '#2f6fb2',
+          edgeLabelBackground: '#ffffff',
+        };
         window.mermaid.initialize({
           startOnLoad: false,
           theme: dark ? 'dark' : 'default',
           securityLevel: 'strict',
           flowchart: { htmlLabels: true, curve: 'basis' },
-          themeVariables: dark ? { darkMode: true } : {},
+          themeVariables: variables,
         });
         iniciado = true;
       }
