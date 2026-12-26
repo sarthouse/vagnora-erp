@@ -50,7 +50,7 @@ export async function renderIntegracionesView() {
 
   mountPageView(root, {
     title: 'Acceso de sistemas externos',
-    subtitle: 'Credenciales de acceso programático, permisos granulares, suscripciones a eventos y documentación OpenAPI.',
+    subtitle: 'API Keys, webhooks y documentación.',
     bodyHtml: `
     <div class="mb-md"><a href="/sistema/integraciones/docs" data-link class="btn btn-sm">Abrir documentación API</a></div>
     <div class="ve-detail-tabs mb-md" id="integ-tabs">
@@ -931,8 +931,8 @@ export async function renderApiDocsView() {
         <div id="api-docs-params-table"></div>
       ` : ''}
       <div class="api-docs-snippet-head">
-        <div class="api-docs-langs" role="tablist" aria-label="Lenguaje del ejemplo">
-          ${[['curl', 'cURL'], ['python', 'Python'], ['node', 'Node'], ['php', 'PHP']].map(([k, label]) => `<button type="button" class="btn btn-sm ${lenguajeActivo === k ? 'btn-primary' : ''}" data-api-lang="${k}" role="tab" aria-selected="${lenguajeActivo === k}">${label}</button>`).join('')}
+        <div class="pill-group api-docs-langs" role="tablist" aria-label="Lenguaje del ejemplo">
+          ${[['curl', 'cURL'], ['python', 'Python'], ['node', 'Node'], ['php', 'PHP']].map(([k, label]) => `<button type="button" class="pill ${lenguajeActivo === k ? 'active' : ''}" data-api-lang="${k}" role="tab" aria-selected="${lenguajeActivo === k}">${label}</button>`).join('')}
         </div>
       </div>
       <div class="api-docs-codewrap">

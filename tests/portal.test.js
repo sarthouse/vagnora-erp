@@ -91,7 +91,7 @@ test('Portal: compra valida contacto, tipo no habilitado rechazado y presupuesto
     });
     const enlacePres = await defaultPortalService.crearEnlace({ entidad_tipo: 'presupuesto', entidad_id: presId });
     const decision = await defaultPortalService.decidir(enlacePres.token, {
-      decision: 'aprobado', nombre: 'Proveedor Portal', dni: '20-38449379-4', email: 'prov@ejemplo.com',
+      decision: 'aprobado', nombre: 'Proveedor Portal', dni: '12345678', email: 'prov@ejemplo.com',
     }, { ip: '127.0.0.1' });
     assert.equal(decision.decision, 'aprobado');
     assert.ok(decision.decision_hash.length === 64);
@@ -137,7 +137,7 @@ test('PDF remito: la marca de homologacion aparece con CAI en entorno de pruebas
   const { specRemito } = await import('../src/modules/inventario/print/remitoDeclarativo.js');
   const spec = specRemito(
     { operacion: { numero: 'STK-00001', fecha: '2026-12-15', tipo: 'entrega', estado: 'Confirmado', cai: '71234567890123' }, lineas: [] },
-    { afip_entorno: 'homologacion', cuit: '20-38449379-587' },
+    { afip_entorno: 'homologacion', cuit: '20-00000000-1' },
   );
   const textos = spec.bloques.filter(b => b.tipo === 'texto').map(b => b.texto || '');
   assert.ok(textos.some(t => t.includes('HOMOLOGACIÓN')), `bloques: ${textos.join(' | ')}`);

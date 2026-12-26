@@ -162,6 +162,12 @@ export function mountDetailView(container, {
   const hasSidebarContent = Boolean(sidebarFinalHtml.trim());
   const mostrarToggleLateral = hasSidebarContent && sidebarPosition !== 'bottom';
 
+  const primaryActionIdx = actions.findIndex((a) => String(a.className || '').includes('btn-primary') || a.primary);
+  const usarMenuAcciones = actions.length >= 4 && primaryActionIdx >= 0;
+  const actionsHtml = usarMenuAcciones
+    ? `${renderAction(actions[primaryActionIdx], primaryActionIdx)}<div class="ve-detail-more-wrap"><button type="button" class="btn btn-sm btn-secondary ve-detail-more-btn" data-ve-detail-more aria-expanded="false" aria-haspopup="true">Acciones ▾</button><div class="ve-detail-actions-more">${actions.map((a, i) => (i === primaryActionIdx ? '' : renderAction(a, i))).join('')}</div></div>`
+    : actions.map(renderAction).join('');
+
   container.innerHTML = `
     <div class="ve-detail-shell">
       <div class="ve-detail-grid ${hasSidebarContent && sidebarPosition !== 'bottom' ? 'has-sidebar' : ''}">
@@ -179,7 +185,7 @@ export function mountDetailView(container, {
 
       ${(actions.length || stepperHtml) ? `
         <div class="ve-detail-statusbar" data-tour="detail-statusbar">
-          <div class="ve-detail-actions">${actions.map(renderAction).join('')}</div>
+          <div class="ve-detail-actions">${actionsHtml}</div>
           ${stepperHtml}
         </div>
       ` : ''}
@@ -197,6 +203,18 @@ export function mountDetailView(container, {
     if (typeof a.onClick === 'function') {
       container.querySelector(`[data-detail-action="${idx}"]`)?.addEventListener('click', a.onClick);
     }
+  });
+  const moreBtn = container.querySelector('[data-ve-detail-more]');
+  const moreMenu = container.querySelector('.ve-detail-actions-more');
+  moreBtn?.addEventListener('click', (e) => {
+    e.stopPropagation();
+    const open = !moreMenu?.classList.contains('is-open');
+    moreMenu?.classList.toggle('is-open', open);
+    moreBtn.setAttribute('aria-expanded', String(open));
+  });
+  moreMenu?.addEventListener('click', () => {
+    moreMenu.classList.remove('is-open');
+    moreBtn?.setAttribute('aria-expanded', 'false');
   });
 
   smartButtons.forEach((sb, idx) => {

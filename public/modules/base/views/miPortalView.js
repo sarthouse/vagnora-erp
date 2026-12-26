@@ -966,7 +966,7 @@ export async function renderMiDatosView() {
     entity: 'contactos',
     breadcrumb: { label: 'Mi portal', href: '/mi-portal' },
     title: c.nombre || 'Mis datos',
-    subtitle: 'Tus datos de contacto y bancarios.',
+    subtitle: '',
     avatarField: 'imagen_url',
     avatarFallback: (st) => st.nombre || 'Contacto',
     hero: {

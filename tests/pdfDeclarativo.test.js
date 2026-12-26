@@ -23,13 +23,13 @@ function extraerTextos(buf) {
 }
 
 const EMP = {
-  nombre_fantasia: 'VAGNER',
-  razon_social: 'Tiago Gabriel Sarthou',
-  cuit: '20-38449379-587',
+  nombre_fantasia: 'Empresa Demo',
+  razon_social: 'Empresa Demo S.A.',
+  cuit: '20-00000000-1',
   condicion_iva: 'Monotributo',
-  iibb: '20449379587',
+  iibb: '20000000001',
   inicio_actividades: '2026-10-01',
-  direccion: 'Gregorio de Laferrere 2728',
+  direccion: 'Calle Demo 1234',
   localidad: 'CABA',
 };
 
@@ -45,8 +45,8 @@ function specBase(extra = {}) {
       numero: 'FX 0001-00000022',
       fecha: '2026-12-15',
     },
-    contraparte: { rotulo: 'Cliente:', nombre: 'Consumidor Final', datos: ['CUIT: 20-38449379-587'] },
-    codigoBarras: 'V2038449379587-0001-00000022-20261215',
+    contraparte: { rotulo: 'Cliente:', nombre: 'Consumidor Final', datos: ['CUIT: 20-00000000-1'] },
+    codigoBarras: 'V20000000001-0001-00000022-20261215',
     anulado: true,
     ...extra,
   };
@@ -95,7 +95,7 @@ test('Declarativo: pagina tablas con encabezado repetido y nada se pisa con pie 
   const yTitulo = yDe('NOTA DE PEDIDO');
   const yPrimeraFila = yDe('SKU-1');
   const yAnulado = yDe('ANULADO');
-  const yBarcode = yDe('V2038449379587-0001-00000022-20261215');
+  const yBarcode = yDe('V20000000001-0001-00000022-20261215');
   const yPie = yDe('Emitido:');
   assert.ok(yTitulo > yPrimeraFila, 'el título va arriba de las filas');
   assert.ok(yAnulado > yBarcode, 'ANULADO va arriba del código de barras');
@@ -173,7 +173,7 @@ test('Piloto tesorería: spec declarativo de cobro con cheque, retenciones y anu
   const detalle = {
     cobro: {
       id: 12, numero: 'RC 0001-00000012', fecha: '2026-12-15', monto: 270000, total_bruto: 300000,
-      estado: 'Anulado', metodo: 'Cheque', contacto_nombre: 'Cliente Prueba', contacto_cuit: '20-38449379-587',
+      estado: 'Anulado', metodo: 'Cheque', contacto_nombre: 'Cliente Prueba', contacto_cuit: '20-00000000-1',
       contacto_condicion_iva: 'Monotributo', venta_numero: 'FX 0001-00000022', concepto: 'Cobro venta',
     },
     lineas: [{ cuenta_nombre: 'Banco Galicia', metodo: 'Cheque', referencia: 'Ch. 123', monto: 270000, cheque: { banco: 'Galicia', numero: '00000123', fecha_pago: '2026-12-20' } }],
@@ -189,7 +189,7 @@ test('Piloto tesorería: spec declarativo de cobro con cheque, retenciones y anu
   assert.ok(hay('Galicia'), 'discrimina el cheque del medio');
   assert.ok(hay('Percepción IIBB') || hay('Percepcion IIBB') || hay('Retenciones sufridas'), 'sección de retenciones');
   assert.ok(hay('ANULADO'), 'marca de anulado dinámica al final');
-  assert.ok(hay('K2038449379587-0001-00000012-20261215'), 'payload único del cobro');
+  assert.ok(hay('K20000000001-0001-00000012-20261215'), 'payload único del cobro');
 
   const pagoBuf = renderDocument(specPago({
     pago: { id: 3, numero: 'OP 0001-00000003', fecha: '2026-12-15', monto: 50000, total_bruto: 50000, estado: 'Confirmado', metodo: 'Transferencia', proveedor_nombre: 'Proveedor SA', compra_numero: 'FA-A 0001-00000001' },
@@ -199,7 +199,7 @@ test('Piloto tesorería: spec declarativo de cobro con cheque, retenciones y anu
   }, EMP), EMP);
   const pagoTextos = extraerTextos(pagoBuf);
   assert.ok(pagoTextos.some(x => x.text.includes('ORDEN DE PAGO')), 'título de orden de pago');
-  assert.ok(pagoTextos.some(x => x.text.includes('P2038449379587-0001-00000003-20261215')), 'payload único del pago');
+  assert.ok(pagoTextos.some(x => x.text.includes('P20000000001-0001-00000003-20261215')), 'payload único del pago');
   assert.ok(!pagoTextos.some(x => x.text.includes('ANULADO')), 'sin marca de anulado si está confirmado');
 });
 
@@ -210,7 +210,7 @@ test('Fase 3: spec declarativo de compra (X sin CAE, oficial con CAE) y orden de
     compra: {
       id: 1, numero: '0005-00000006', fecha: '2026-12-15', estado: 'Confirmado', tipo_comprobante: 'INT',
       caracter: 'interno', total: 390176.60, neto: 390176.60, iva_monto: 0,
-      proveedor_nombre: 'ByC', proveedor_cuit: '20-38449379-587', numero_remito_proveedor: 'REM-00123',
+      proveedor_nombre: 'ByC', proveedor_cuit: '20-00000000-1', numero_remito_proveedor: 'REM-00123',
     },
     lineas: [{ codigo: 'SKU-324', descripcion: 'Base M324 TR con vira Negra (36)', cantidad: 20, udm: 'pares', precio_unitario: 19508.83, subtotal: 390176.60 }],
     impuestos: [],
@@ -221,7 +221,7 @@ test('Fase 3: spec declarativo de compra (X sin CAE, oficial con CAE) y orden de
   assert.ok(hayI('COMPROBANTE DE COMPRA'), 'título de compra');
   assert.ok(hayI('SKU-324'), 'columna Código con el SKU');
   assert.ok(hayI('REM-00123'), 'número de remito del proveedor');
-  assert.ok(hayI('C2038449379587-0005-00000006-20261215'), 'payload único de compra');
+  assert.ok(hayI('C20000000001-0005-00000006-20261215'), 'payload único de compra');
 
   const oficial = extraerTextos(renderDocument(specCompra({
     ...compraBase,
@@ -250,7 +250,7 @@ test('Fase 4: spec declarativo de venta interna (NOTA DE PEDIDO) y fiscal con CA
     venta: {
       id: 22, numero: 'FX 0001-00000022', fecha: '2026-12-15', estado: 'Confirmada',
       cliente_nombre: 'Consumidor Final', cliente_razon_social: 'Consumidor Final',
-      cliente_cuit: '20-38449379-587', cliente_condicion_iva: 'Monotributo',
+      cliente_cuit: '20-00000000-1', cliente_condicion_iva: 'Monotributo',
       cliente_telefono: '11-5555-0000', cliente_email: 'cliente@example.com',
       neto: 300000, iva_monto: 0, otros_impuestos_monto: 0, total: 300000,
     },
@@ -267,7 +267,7 @@ test('Fase 4: spec declarativo de venta interna (NOTA DE PEDIDO) y fiscal con CA
   assert.ok(hayI('SKU-1'), 'columna Código con SKU');
   assert.ok(hayI('L-100'), 'columna Lote separada');
   assert.ok(hayI('cliente@example.com'), 'email del cliente en contraparte');
-  assert.ok(hayI('V2038449379587-0001-00000022-20261215'), 'payload único de venta');
+  assert.ok(hayI('V20000000001-0001-00000022-20261215'), 'payload único de venta');
 
   const fiscal = extraerTextos(renderDocument(specVenta({
     ...base,
@@ -341,7 +341,7 @@ test('Fase 5: specs declarativos de presupuesto, orden, receta y pedido', () => 
   assert.ok(hayPe('REQUERIMIENTO'), 'título del requerimiento');
   assert.ok(hayPe('Taller Sur'), 'destino en contraparte');
   assert.ok(hayPe('CUERO-1'), 'código del insumo del pedido');
-  assert.ok(hayPe('D2038449379587-0001-00001042-20261215'), 'payload único del pedido');
+  assert.ok(hayPe('D20000000001-0001-00001042-20261215'), 'payload único del pedido');
   assert.ok(hayPe('Entrega / Recepción'), 'firma de entrega del pedido');
 });
 
@@ -385,7 +385,7 @@ test('Fase 6: specs de remito, liquidación, recibo, contrato, documento y certi
   const rec = extraerTextos(renderDocument(specRecibos({
     liquidacion: { periodo: '2026-03', tipo_liquidacion: 'Mensual', fecha_liquidacion: '2026-03-31', fecha_pago: '2026-04-05', estado: 'Confirmada' },
     recibos: [{
-      nombre_completo: 'Luis CCT', legajo: 'L-1', cuil: '20-38449379-587', categoria_laboral: 'Oficial',
+      nombre_completo: 'Luis CCT', legajo: 'L-1', cuil: '20-00000000-1', categoria_laboral: 'Oficial',
       total_remunerativo: 100000, total_no_remunerativo: 0, total_descuentos: 20000, total_contribuciones: 25000,
       neto_a_pagar: 80000, forma_pago: 'Transferencia', cbu: '0123456789012345678901',
       lineas: [
@@ -473,7 +473,7 @@ test('Fase 7: specs declarativos de reportes (balance, mayor, ER, cta cte, exist
   assert.equal(movs.movsCliente.length, 2);
   assert.equal(movs.movsCliente[1].saldo, 600);
   const cc = extraerTextos(renderDocument(specCuentaCorriente({
-    contacto: { nombre: 'Cliente Prueba', cuit: '20-38449379-587', es_cliente: 1 },
+    contacto: { nombre: 'Cliente Prueba', cuit: '20-00000000-1', es_cliente: 1 },
     ...movs,
     saldoCliente: 600,
     saldoProveedor: 0,
@@ -509,7 +509,7 @@ test('Fase 6+: el remito lleva código de barras de la operación', () => {
     estadoActual: 'Confirmado',
   }, EMP), EMP);
   const textos = extraerTextos(buf);
-  assert.ok(textos.some(x => x.text.includes('S2038449379587-STK00001-20261211')), 'payload unificado S-CUIT-número-fecha en el remito');
+  assert.ok(textos.some(x => x.text.includes('S20000000001-STK00001-20261211')), 'payload unificado S-CUIT-número-fecha en el remito');
 });
 
 test('Declarativo: ninguna tabla supera el ancho útil de la página', () => {

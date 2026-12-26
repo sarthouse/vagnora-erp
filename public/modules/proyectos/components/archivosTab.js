@@ -48,7 +48,7 @@ export async function mountArchivosTab(panel, proyectoId, onReload) {
   const drawList = () => {
     const filtrados = filtroCat ? adjuntos.filter(a => categoriaArchivo(a.mime_type) === filtroCat) : adjuntos;
     panel.querySelectorAll('[data-pry-viewmode]').forEach(b => {
-      b.classList.toggle('btn-primary', b.dataset.pryViewmode === viewMode);
+      b.classList.toggle('active', b.dataset.pryViewmode === viewMode);
     });
     const host = panel.querySelector('#pry-archivos-table');
 
@@ -90,7 +90,7 @@ export async function mountArchivosTab(panel, proyectoId, onReload) {
       const esPdf = sel && sel.mime_type === 'application/pdf';
       const visorDetalle = !sel ? '<p class="muted">Seleccioná un archivo de la lista.</p>'
         : esImagen
-          ? `<img src="/api/adjuntos/${sel.id}/download" alt="${esc(sel.nombre_original)}" class="arch-detalle-img">`
+          ? `<img src="/api/adjuntos/${sel.id}/download" alt="${esc(sel.nombre_original)}" class="arch-detalle-img" loading="lazy" decoding="async">`
           : esPdf
             ? `<iframe src="/api/adjuntos/${sel.id}/download" title="${esc(sel.nombre_original)}" class="arch-detalle-frame"></iframe>`
             : '<p class="muted">Este formato no tiene vista previa. Descargalo para abrirlo.</p>';

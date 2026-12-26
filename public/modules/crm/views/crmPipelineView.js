@@ -183,16 +183,16 @@ export async function renderCrmPipelineView() {
       bodyHtml: `
         <div class="card">
           <div class="card-header">
-            <div class="flex gap-sm flex-wrap">
-              <button type="button" class="btn btn-sm ${activeSubTab === 'pipeline' ? 'btn-primary' : ''}" data-crm-tab="pipeline">Oportunidades (${oportunidades.length})</button>
-              <button type="button" class="btn btn-sm ${activeSubTab === 'waitlist' ? 'btn-primary' : ''}" data-crm-tab="waitlist">Lista de Espera Stock (${waitlist.length})</button>
-              <button type="button" class="btn btn-sm ${activeSubTab === 'outbox' ? 'btn-primary' : ''}" data-crm-tab="outbox">Mensajes enviados (${outbox.length})</button>
-              <button type="button" class="btn btn-sm ${activeSubTab === 'canales' ? 'btn-primary' : ''}" data-crm-tab="canales">Canales</button>
+            <div class="pill-group">
+              <button type="button" class="pill ${activeSubTab === 'pipeline' ? 'active' : ''}" data-crm-tab="pipeline">Oportunidades (${oportunidades.length})</button>
+              <button type="button" class="pill ${activeSubTab === 'waitlist' ? 'active' : ''}" data-crm-tab="waitlist">Lista de Espera Stock (${waitlist.length})</button>
+              <button type="button" class="pill ${activeSubTab === 'outbox' ? 'active' : ''}" data-crm-tab="outbox">Mensajes enviados (${outbox.length})</button>
+              <button type="button" class="pill ${activeSubTab === 'canales' ? 'active' : ''}" data-crm-tab="canales">Canales</button>
             </div>
             ${activeSubTab === 'pipeline' ? `
-              <div class="flex gap-sm">
-                <button type="button" class="btn btn-sm ${!vistaKanban ? 'btn-primary' : ''}" data-crm-vista="lista">Lista</button>
-                <button type="button" class="btn btn-sm ${vistaKanban ? 'btn-primary' : ''}" data-crm-vista="kanban">Kanban</button>
+              <div class="pill-group">
+                <button type="button" class="pill ${!vistaKanban ? 'active' : ''}" data-crm-vista="lista">Lista</button>
+                <button type="button" class="pill ${vistaKanban ? 'active' : ''}" data-crm-vista="kanban">Kanban</button>
               </div>
               <select id="crm-filter-etapa" class="input input-sm">
                 <option value="">Todas las etapas</option>

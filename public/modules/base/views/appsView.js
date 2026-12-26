@@ -65,7 +65,7 @@ export async function renderAppsConfigView() {
           </div>
         </div>
         <div class="ve-toolbar-actions mb-md" id="apps-cat-pills">
-          ${categories.map(c => `<button type="button" class="btn btn-sm ${categoryFilter === c ? 'btn-primary' : ''}" data-app-cat="${esc(c)}">${c === 'all' ? 'Todas' : esc(c)}</button>`).join('')}
+          ${categories.map(c => `<button type="button" class="chip-toggle ${categoryFilter === c ? 'active' : ''}" data-app-cat="${esc(c)}">${c === 'all' ? 'Todas' : esc(c)}</button>`).join('')}
         </div>
         <div class="form-grid mb-md">
           <label>Buscar módulo / descripción / permiso
@@ -78,7 +78,7 @@ export async function renderAppsConfigView() {
 
     mountPageView(root, {
       title: 'Configurador de Apps',
-      subtitle: 'Arquitectura Modular · Manifiestos, dependencias y activación por empresa.',
+      subtitle: 'Activá o desactivá módulos para esta empresa.',
       kpiHtml,
       bodyHtml: mainHtml,
       onAfterMount: () => {
@@ -234,7 +234,7 @@ export async function renderAppsConfigView() {
         root.querySelectorAll('[data-app-cat]').forEach((btn) => {
           btn.addEventListener('click', () => {
             categoryFilter = btn.dataset.appCat;
-            root.querySelectorAll('[data-app-cat]').forEach(b => b.classList.toggle('btn-primary', b.dataset.appCat === categoryFilter));
+            root.querySelectorAll('[data-app-cat]').forEach(b => b.classList.toggle('active', b.dataset.appCat === categoryFilter));
             renderTable();
           });
         });

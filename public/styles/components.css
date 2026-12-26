@@ -385,9 +385,20 @@
 }
 
 .pill.active {
-  background: var(--accent);
-  color: var(--text-on-navy);
+  background: var(--accent-bg);
+  color: var(--accent-text);
 }
+
+.chip-toggle {
+  display: inline-flex; align-items: center; gap: 6px; padding: 5px 11px;
+  border: 1px solid var(--border); border-radius: var(--radius-pill);
+  background: var(--surface); color: var(--text-secondary);
+  font-family: inherit; font-size: var(--fs-xs); font-weight: var(--fw-medium);
+  cursor: pointer; white-space: nowrap;
+  transition: background 0.12s ease, border-color 0.12s ease, color 0.12s ease;
+}
+.chip-toggle:hover { background: var(--surface-alt); color: var(--text-primary); border-color: var(--border-strong); }
+.chip-toggle.active { background: var(--accent-bg); border-color: var(--accent-border-soft); color: var(--accent-text); font-weight: var(--fw-semibold); }
 
 .checkbox-inline {
   display: flex;

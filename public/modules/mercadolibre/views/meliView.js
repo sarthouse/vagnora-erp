@@ -242,13 +242,13 @@ export async function renderMeliView() {
           </div>
         </div>
         <div class="ve-toolbar-actions mb-md" id="meli-ord-pills">
-          <button type="button" class="btn btn-sm ${ordenQuickFilter === 'all' ? 'btn-primary' : ''}" data-ord-pill="all">Todas (${ordCounts.all})</button>
-          <button type="button" class="btn btn-sm ${ordenQuickFilter === 'unlinked' ? 'btn-primary' : ''}" data-ord-pill="unlinked">Requieren vincular (${ordCounts.unlinked})</button>
-          <button type="button" class="btn btn-sm ${ordenQuickFilter === 'ready' ? 'btn-primary' : ''}" data-ord-pill="ready">Para despachar (${ordCounts.ready})</button>
-          <button type="button" class="btn btn-sm ${ordenQuickFilter === 'shipped' ? 'btn-primary' : ''}" data-ord-pill="shipped">En camino (${ordCounts.shipped})</button>
-          <button type="button" class="btn btn-sm ${ordenQuickFilter === 'delivered' ? 'btn-primary' : ''}" data-ord-pill="delivered">Entregadas (${ordCounts.delivered})</button>
-          <button type="button" class="btn btn-sm ${ordenQuickFilter === 'cancelled' ? 'btn-primary' : ''}" data-ord-pill="cancelled">Canceladas (${ordCounts.cancelled})</button>
-          <button type="button" class="btn btn-sm ${ordenQuickFilter === 'stock' ? 'btn-primary' : ''}" data-ord-pill="stock">Sin stock (${ordCounts.stock})</button>
+          <button type="button" class="chip-toggle ${ordenQuickFilter === 'all' ? 'active' : ''}" data-ord-pill="all">Todas (${ordCounts.all})</button>
+          <button type="button" class="chip-toggle ${ordenQuickFilter === 'unlinked' ? 'active' : ''}" data-ord-pill="unlinked">Requieren vincular (${ordCounts.unlinked})</button>
+          <button type="button" class="chip-toggle ${ordenQuickFilter === 'ready' ? 'active' : ''}" data-ord-pill="ready">Para despachar (${ordCounts.ready})</button>
+          <button type="button" class="chip-toggle ${ordenQuickFilter === 'shipped' ? 'active' : ''}" data-ord-pill="shipped">En camino (${ordCounts.shipped})</button>
+          <button type="button" class="chip-toggle ${ordenQuickFilter === 'delivered' ? 'active' : ''}" data-ord-pill="delivered">Entregadas (${ordCounts.delivered})</button>
+          <button type="button" class="chip-toggle ${ordenQuickFilter === 'cancelled' ? 'active' : ''}" data-ord-pill="cancelled">Canceladas (${ordCounts.cancelled})</button>
+          <button type="button" class="chip-toggle ${ordenQuickFilter === 'stock' ? 'active' : ''}" data-ord-pill="stock">Sin stock (${ordCounts.stock})</button>
         </div>
         ${ordenes.length >= 200 ? '<p class="muted text-sm mb-md">Se muestran las últimas 200 órdenes sincronizadas. Sincronizá para traer las más recientes.</p>' : ''}
         <div class="form-grid mb-md">
@@ -296,11 +296,11 @@ export async function renderMeliView() {
           </div>
         </div>
         <div class="ve-toolbar-actions mb-md" id="meli-pub-pills">
-          <button type="button" class="btn btn-sm ${pubQuickFilter === 'all' ? 'btn-primary' : ''}" data-pub-pill="all">Todas (${pubCounts.all})</button>
-          <button type="button" class="btn btn-sm ${pubQuickFilter === 'unlinked' ? 'btn-primary' : ''}" data-pub-pill="unlinked">Sin vincular (${pubCounts.unlinked})</button>
-          <button type="button" class="btn btn-sm ${pubQuickFilter === 'linked' ? 'btn-primary' : ''}" data-pub-pill="linked">Vinculadas (${pubCounts.linked})</button>
-          <button type="button" class="btn btn-sm ${pubQuickFilter === 'active' ? 'btn-primary' : ''}" data-pub-pill="active">Activas (${pubCounts.active})</button>
-          <button type="button" class="btn btn-sm ${pubQuickFilter === 'paused' ? 'btn-primary' : ''}" data-pub-pill="paused">Pausadas (${pubCounts.paused})</button>
+          <button type="button" class="chip-toggle ${pubQuickFilter === 'all' ? 'active' : ''}" data-pub-pill="all">Todas (${pubCounts.all})</button>
+          <button type="button" class="chip-toggle ${pubQuickFilter === 'unlinked' ? 'active' : ''}" data-pub-pill="unlinked">Sin vincular (${pubCounts.unlinked})</button>
+          <button type="button" class="chip-toggle ${pubQuickFilter === 'linked' ? 'active' : ''}" data-pub-pill="linked">Vinculadas (${pubCounts.linked})</button>
+          <button type="button" class="chip-toggle ${pubQuickFilter === 'active' ? 'active' : ''}" data-pub-pill="active">Activas (${pubCounts.active})</button>
+          <button type="button" class="chip-toggle ${pubQuickFilter === 'paused' ? 'active' : ''}" data-pub-pill="paused">Pausadas (${pubCounts.paused})</button>
         </div>
         <div class="form-grid mb-md">
           <label>Buscar publicación / SKU / producto
@@ -818,7 +818,7 @@ export async function renderMeliView() {
             btn.addEventListener('click', () => {
               ordenQuickFilter = btn.dataset.ordPill;
               root.querySelectorAll('[data-ord-pill]').forEach(b => {
-                b.classList.toggle('btn-primary', b.dataset.ordPill === ordenQuickFilter);
+                b.classList.toggle('active', b.dataset.ordPill === ordenQuickFilter);
               });
               renderOrdenesTable();
             });
@@ -1015,7 +1015,7 @@ export async function renderMeliView() {
             btn.addEventListener('click', () => {
               pubQuickFilter = btn.dataset.pubPill;
               root.querySelectorAll('[data-pub-pill]').forEach(b => {
-                b.classList.toggle('btn-primary', b.dataset.pubPill === pubQuickFilter);
+                b.classList.toggle('active', b.dataset.pubPill === pubQuickFilter);
               });
               renderPubsTable();
             });

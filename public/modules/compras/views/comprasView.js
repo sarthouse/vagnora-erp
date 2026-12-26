@@ -90,7 +90,7 @@ export async function renderComprasView() {
 
   mountPageView(root, {
     title: 'Compras',
-    subtitle: 'Registro de compras a proveedores.',
+    subtitle: '',
     actions: [
       { label: cmpShowHidden ? 'Ocultar anuladas / archivadas' : 'Mostrar anuladas / archivadas', id: 'btn-cmp-toggle-hidden', className: cmpShowHidden ? 'btn btn-primary' : 'btn' },
       {

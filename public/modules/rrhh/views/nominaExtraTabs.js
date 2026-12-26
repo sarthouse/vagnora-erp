@@ -34,10 +34,10 @@ export async function mountAusenciasExtraSection(hostEl, { empleados = [] } = {}
             <h2>Saldos LCT, Calendario de Equipo y Feriados</h2>
             <span class="muted text-sm">Controlá días disponibles por antigüedad, superposiciones mensuales y feriados nacionales.</span>
           </div>
-          <div class="flex gap-sm flex-wrap">
-            <button type="button" class="btn btn-sm ${subTab === 'saldos' ? 'btn-primary' : ''}" data-aus-tab="saldos">Saldos LCT</button>
-            <button type="button" class="btn btn-sm ${subTab === 'calendario' ? 'btn-primary' : ''}" data-aus-tab="calendario">Calendario Mensual</button>
-            <button type="button" class="btn btn-sm ${subTab === 'feriados' ? 'btn-primary' : ''}" data-aus-tab="feriados">Feriados</button>
+          <div class="pill-group">
+            <button type="button" class="pill ${subTab === 'saldos' ? 'active' : ''}" data-aus-tab="saldos">Saldos LCT</button>
+            <button type="button" class="pill ${subTab === 'calendario' ? 'active' : ''}" data-aus-tab="calendario">Calendario Mensual</button>
+            <button type="button" class="pill ${subTab === 'feriados' ? 'active' : ''}" data-aus-tab="feriados">Feriados</button>
           </div>
         </div>
         <div class="card-body" id="aus-extra-body"></div>

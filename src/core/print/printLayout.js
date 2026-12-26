@@ -21,7 +21,7 @@ export function resolvePrintFormat(reqFmt, empFmt, allowed = ['A4', 'A5', 'ticke
 /**
  * Payload único y buscable para el código de barras de un comprobante:
  * prefijo de tipo + CUIT emisor + punto de venta + número + fecha.
- * Ej: V2038449379587-0001-00000022-20261215 (venta) / C... (compra).
+ * Ej: V20000000001-0001-00000022-20261215 (venta) / C... (compra).
  */
 export function codigoDocumentoUnico(prefijo, { cuit = '', ptoVta = '', cbteNro = '', fecha = '' } = {}) {
   const cuitD = String(cuit || '').replace(/\D/g, '');

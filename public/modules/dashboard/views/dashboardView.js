@@ -40,7 +40,7 @@ function buildAppsHtml() {
     .filter(Boolean)
     .join('');
   if (!tarjetas) return '';
-  return `<div class="card mb-md"><div class="card-header"><div><h2>Aplicaciones</h2><span class="muted text-sm">Entrá directo a cada módulo.</span></div></div><div class="card-body"><div class="dash-apps-grid">${tarjetas}</div></div></div>`;
+  return `<div class="card mb-md"><div class="card-header"><div><h2>Aplicaciones</h2></div></div><div class="card-body"><div class="dash-apps-grid">${tarjetas}</div></div></div>`;
 }
 
 function renderFlowBars(hostEl, kp, d) {
@@ -109,9 +109,9 @@ export async function renderDashboardView() {
       <div id="dash-apps-host">${buildAppsHtml()}</div>
       <div class="card dash-filter-card">
         <div class="dash-filter-bar">
-          <div class="dash-presets" id="dash-period-presets">
+          <div class="pill-group dash-presets" id="dash-period-presets">
             ${['hoy', '7d', 'mes', 'anio', 'todo'].map(k => `
-              <button type="button" class="btn btn-sm ${pKey === k ? 'btn-primary' : ''}" data-periodo="${k}">${PERIODO_LABELS[k]}</button>
+              <button type="button" class="pill ${pKey === k ? 'active' : ''}" data-periodo="${k}">${PERIODO_LABELS[k]}</button>
             `).join('')}
           </div>
           <div class="dash-range">

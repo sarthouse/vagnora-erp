@@ -7,7 +7,7 @@ export async function renderUsuariosView() {
   mountViewSchema(root, {
     entity: 'usuarios',
     title: 'Usuarios',
-    subtitle: 'Administración de cuentas de acceso y su estado.',
+    subtitle: '',
     statusbar: { actions: [] },
     kpis: [],
     sheet: {
@@ -26,7 +26,7 @@ export async function renderGruposView() {
   mountViewSchema(root, {
     entity: 'grupos',
     title: 'Grupos y Permisos',
-    subtitle: 'Definí roles y permisos por módulo para los usuarios del sistema.',
+    subtitle: '',
     statusbar: { actions: [] },
     kpis: [],
     sheet: {

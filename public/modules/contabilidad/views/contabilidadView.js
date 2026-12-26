@@ -753,8 +753,10 @@ export async function renderPlanCuentasView() {
             <span class="muted text-sm">Click en una celda para editar · Completá Código y Nombre en la fila inferior para agregar una cuenta.</span>
           </div>
           <div>
-            <button type="button" class="btn btn-sm btn-primary" id="pc-modo-lista">Lista</button>
-            <button type="button" class="btn btn-sm btn-secondary" id="pc-modo-arbol">Árbol</button>
+            <div class="pill-group">
+              <button type="button" class="pill active" id="pc-modo-lista">Lista</button>
+              <button type="button" class="pill" id="pc-modo-arbol">Árbol</button>
+            </div>
           </div>
         </div>
         <div id="pc-table"></div>
@@ -908,10 +910,8 @@ export async function renderPlanCuentasView() {
         root.querySelector('#pc-table')?.toggleAttribute('hidden', esArbol);
         const hostArbol = root.querySelector('#pc-arbol');
         hostArbol?.toggleAttribute('hidden', !esArbol);
-        root.querySelector('#pc-modo-lista')?.classList.toggle('btn-primary', !esArbol);
-        root.querySelector('#pc-modo-lista')?.classList.toggle('btn-secondary', esArbol);
-        root.querySelector('#pc-modo-arbol')?.classList.toggle('btn-primary', esArbol);
-        root.querySelector('#pc-modo-arbol')?.classList.toggle('btn-secondary', !esArbol);
+        root.querySelector('#pc-modo-lista')?.classList.toggle('active', !esArbol);
+        root.querySelector('#pc-modo-arbol')?.classList.toggle('active', esArbol);
         if (esArbol && hostArbol) {
           renderHierarchyTree(hostArbol, {
             rows: planCuentas || [],

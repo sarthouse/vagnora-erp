@@ -153,7 +153,7 @@ export async function renderCalendarioView() {
         if (chipsHost) {
           chipsHost.innerHTML = ORIGENES_CAL.map((o) => {
             const activo = origenesActivos.has(o.id);
-            return `<button type="button" class="btn btn-sm ${activo ? 'btn-primary' : 'btn-secondary'}" data-cal-origen="${o.id}" aria-pressed="${activo}">${esc(o.label)}</button>`;
+            return `<button type="button" class="chip-toggle ${activo ? 'active' : ''}" data-cal-origen="${o.id}" aria-pressed="${activo}">${esc(o.label)}</button>`;
           }).join(' ');
           chipsHost.querySelectorAll('[data-cal-origen]').forEach((btn) => btn.addEventListener('click', () => {
             const origen = btn.dataset.calOrigen;

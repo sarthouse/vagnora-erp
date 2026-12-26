@@ -98,9 +98,11 @@ export async function renderArchivosView() {
               <div class="card-header">
                 <h2>Repositorio General</h2>
                 <div class="actions">
-                  <button type="button" class="btn ${viewMode === 'lista' ? 'btn-primary' : ''}" data-arch-viewmode="lista">Lista</button>
-                  <button type="button" class="btn ${viewMode === 'mosaico' ? 'btn-primary' : ''}" data-arch-viewmode="mosaico">Mosaico</button>
-                  <button type="button" class="btn ${viewMode === 'detalle' ? 'btn-primary' : ''}" data-arch-viewmode="detalle">Detalle</button>
+                  <div class="pill-group">
+                    <button type="button" class="pill ${viewMode === 'lista' ? 'active' : ''}" data-arch-viewmode="lista">Lista</button>
+                    <button type="button" class="pill ${viewMode === 'mosaico' ? 'active' : ''}" data-arch-viewmode="mosaico">Mosaico</button>
+                    <button type="button" class="pill ${viewMode === 'detalle' ? 'active' : ''}" data-arch-viewmode="detalle">Detalle</button>
+                  </div>
                   <label class="btn btn-primary">
                     + Subir Archivo
                     <input type="file" id="arch-global-upload" class="hidden" />
@@ -200,7 +202,7 @@ export async function renderArchivosView() {
             : sel.existe === false
               ? '<p class="muted">El archivo ya no está en el servidor.</p>'
               : sel.categoria === 'imagen'
-                ? `<img src="/api/adjuntos/${sel.id}/download" alt="${esc(sel.nombre_original)}" class="arch-detalle-img">`
+                ? `<img src="/api/adjuntos/${sel.id}/download" alt="${esc(sel.nombre_original)}" class="arch-detalle-img" loading="lazy" decoding="async">`
                 : sel.categoria === 'pdf'
                   ? `<iframe src="/api/adjuntos/${sel.id}/download" title="${esc(sel.nombre_original)}" class="arch-detalle-frame"></iframe>`
                   : '<p class="muted">Este formato no tiene vista previa. Descargalo para abrirlo.</p>';

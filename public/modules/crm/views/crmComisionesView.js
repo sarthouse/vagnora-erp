@@ -99,9 +99,9 @@ export async function renderCrmComisionesView() {
       bodyHtml: `
         <div class="card">
           <div class="card-header">
-            <div class="flex gap-sm flex-wrap">
-              <button type="button" class="btn btn-sm ${activeTab === 'movimientos' ? 'btn-primary' : ''}" data-com-tab="movimientos">Movimientos (${movimientos.length})</button>
-              <button type="button" class="btn btn-sm ${activeTab === 'planes' ? 'btn-primary' : ''}" data-com-tab="planes">Planes y Reglas (${planes.length})</button>
+            <div class="pill-group">
+              <button type="button" class="pill ${activeTab === 'movimientos' ? 'active' : ''}" data-com-tab="movimientos">Movimientos (${movimientos.length})</button>
+              <button type="button" class="pill ${activeTab === 'planes' ? 'active' : ''}" data-com-tab="planes">Planes y Reglas (${planes.length})</button>
             </div>
           </div>
           <div id="com-main-table"></div>

@@ -54,6 +54,14 @@ export function renderFilterBar(container, { searchValue = '', searchPlaceholder
   const syncClearBtn = () => {
     const clearBtn = container.querySelector('[data-ve-filter-clear]');
     if (clearBtn) clearBtn.hidden = !hasActiveFilters();
+    const toggleBtn = container.querySelector('[data-ve-filter-toggle]');
+    if (toggleBtn) {
+      let activos = 0;
+      container.querySelectorAll('.ve-filter').forEach(sel => { if (sel.value !== '') activos += 1; });
+      if (container.querySelector('.ve-date-from')?.value) activos += 1;
+      if (container.querySelector('.ve-date-to')?.value) activos += 1;
+      toggleBtn.textContent = activos > 0 ? `Filtros (${activos})` : 'Filtros';
+    }
   };
 
   // Si ya existe la barra en este contenedor y el foco está en el buscador, actualizamos in-place sin destruir el input
@@ -79,19 +87,25 @@ export function renderFilterBar(container, { searchValue = '', searchPlaceholder
 
   container.__veFilterOnChange = onChange;
 
+  const tieneExtras = Boolean(filters.length || dateRange);
   container.innerHTML = `
     <div class="toolbar ve-filterbar sx-402564">
-      <input type="search" class="ve-search mw-220" value="${esc(searchValue)}" placeholder="${esc(searchPlaceholder)}" />
-      ${filters.map(f => `
-        <select class="ve-filter" data-filter="${esc(f.name)}">
-          ${(f.options || []).map(o => `<option value="${esc(o.value)}" ${String(o.value) === String(f.value ?? '') ? 'selected' : ''}>${esc(o.label)}</option>`).join('')}
-        </select>
-      `).join('')}
-      ${dateRange ? `
-        <input type="date" class="ve-date-from w-auto" value="${esc(dateRange.from || '')}" title="Desde" />
-        <input type="date" class="ve-date-to w-auto" value="${esc(dateRange.to || '')}" title="Hasta" />
-      ` : ''}
-      <button type="button" class="btn btn-sm ve-filter-clear" data-ve-filter-clear hidden title="Restablecer búsqueda y filtros">× Limpiar</button>
+      <div class="ve-filterbar-main">
+        <input type="search" class="ve-search mw-220" value="${esc(searchValue)}" placeholder="${esc(searchPlaceholder)}" />
+        ${tieneExtras ? '<button type="button" class="btn btn-sm ve-filter-toggle" data-ve-filter-toggle aria-expanded="false">Filtros</button>' : ''}
+      </div>
+      ${tieneExtras ? `<div class="ve-filterbar-extra">
+        ${filters.map(f => `
+          <select class="ve-filter" data-filter="${esc(f.name)}">
+            ${(f.options || []).map(o => `<option value="${esc(o.value)}" ${String(o.value) === String(f.value ?? '') ? 'selected' : ''}>${esc(o.label)}</option>`).join('')}
+          </select>
+        `).join('')}
+        ${dateRange ? `
+          <input type="date" class="ve-date-from w-auto" value="${esc(dateRange.from || '')}" title="Desde" />
+          <input type="date" class="ve-date-to w-auto" value="${esc(dateRange.to || '')}" title="Hasta" />
+        ` : ''}
+        <button type="button" class="btn btn-sm ve-filter-clear" data-ve-filter-clear hidden title="Restablecer búsqueda y filtros">× Limpiar</button>
+      </div>` : ''}
     </div>
   `;
 
@@ -121,6 +135,13 @@ export function renderFilterBar(container, { searchValue = '', searchPlaceholder
   container.querySelectorAll('.ve-filter').forEach(sel => sel.addEventListener('change', emit));
   container.querySelector('.ve-date-from')?.addEventListener('change', emit);
   container.querySelector('.ve-date-to')?.addEventListener('change', emit);
+
+  container.querySelector('[data-ve-filter-toggle]')?.addEventListener('click', (e) => {
+    const bar = container.querySelector('.ve-filterbar');
+    const open = !bar?.classList.contains('is-open');
+    bar?.classList.toggle('is-open', open);
+    e.currentTarget.setAttribute('aria-expanded', String(open));
+  });
 
   container.querySelector('[data-ve-filter-clear]')?.addEventListener('click', () => {
     const s = container.querySelector('.ve-search');

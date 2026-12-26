@@ -359,9 +359,9 @@ export async function renderTesoreriaView() {
                   <h2>Cartera y cobranza</h2>
                   <span class="muted text-sm">Saldos por contacto con antigüedad de facturas pendientes y promesas de pago.</span>
                 </div>
-                <div class="flex-row-md">
-                  <button type="button" class="btn btn-sm btn-primary" data-cartera-dom="ventas">Clientes</button>
-                  <button type="button" class="btn btn-sm" data-cartera-dom="compras">Proveedores</button>
+                <div class="pill-group">
+                  <button type="button" class="pill active" data-cartera-dom="ventas">Clientes</button>
+                  <button type="button" class="pill" data-cartera-dom="compras">Proveedores</button>
                 </div>
               </div>
               <div id="tes-cartera-table"></div>
@@ -372,7 +372,7 @@ export async function renderTesoreriaView() {
             const cargarCartera = async () => {
               try {
                 const filas = await api(`/api/tesoreria/cartera?dominio=${dominioCartera}`);
-                panelEl.querySelectorAll('[data-cartera-dom]').forEach(b => b.classList.toggle('btn-primary', b.dataset.carteraDom === dominioCartera));
+                panelEl.querySelectorAll('[data-cartera-dom]').forEach(b => b.classList.toggle('active', b.dataset.carteraDom === dominioCartera));
                 renderDataTable(panelEl.querySelector('#tes-cartera-table'), {
                   rows: filas,
                   emptyText: 'Sin saldos pendientes.',

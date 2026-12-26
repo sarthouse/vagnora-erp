@@ -59,7 +59,7 @@ const TIPO_LABEL = {
 export function renderCalendarView(container, opts = {}) {
   if (!container) return;
   const events = Array.isArray(opts.events) ? opts.events : [];
-  let mode = opts.mode || 'month';
+  let mode = opts.mode || (window.innerWidth <= 768 ? 'agenda' : 'month');
   let cursor = parseIso(opts.currentDate);
   const hoyIso = toIso(new Date());
 
@@ -165,10 +165,10 @@ export function renderCalendarView(container, opts = {}) {
             <button type="button" class="btn btn-sm" data-cal-nav="next" aria-label="Siguiente">›</button>
             <strong class="ve-cal-title">${esc(formatRangeTitle())}</strong>
           </div>
-          <div class="ve-cal-modes" role="tablist">
-            <button type="button" class="btn btn-sm ${mode === 'month' ? 'btn-primary' : ''}" data-cal-mode="month">Mes</button>
-            <button type="button" class="btn btn-sm ${mode === 'week' ? 'btn-primary' : ''}" data-cal-mode="week">Semana</button>
-            <button type="button" class="btn btn-sm ${mode === 'agenda' ? 'btn-primary' : ''}" data-cal-mode="agenda">Agenda</button>
+          <div class="pill-group ve-cal-modes" role="tablist">
+            <button type="button" class="pill ${mode === 'month' ? 'active' : ''}" data-cal-mode="month" role="tab" aria-selected="${mode === 'month'}">Mes</button>
+            <button type="button" class="pill ${mode === 'week' ? 'active' : ''}" data-cal-mode="week" role="tab" aria-selected="${mode === 'week'}">Semana</button>
+            <button type="button" class="pill ${mode === 'agenda' ? 'active' : ''}" data-cal-mode="agenda" role="tab" aria-selected="${mode === 'agenda'}">Agenda</button>
           </div>
         </div>
         ${bodyHtml}
