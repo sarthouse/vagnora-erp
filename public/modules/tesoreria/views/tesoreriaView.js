@@ -1,5 +1,6 @@
 import { api, toast } from '../../../lib/api.js';
 import { ESTADOS_COBRO, ESTADOS_PAGO, ORIGENES_CHEQUE, TIPOS_PLAN_CUENTA, TIPOS_CUENTA_TESORERIA } from '../../../lib/ssotConstants.js';
+import { JURISDICCIONES_AR } from '../../../lib/jurisdicciones.js';
 
 const TIPOS_CUENTA_TESORERIA_LABELS = {
   [TIPOS_CUENTA_TESORERIA.EFECTIVO]: 'Efectivo',
@@ -858,7 +859,7 @@ export async function renderPagoFormView() {
     api('/api/tesoreria/cheques?origen=terceros&estado=En+Cartera').catch(() => []),
     api('/api/impuestos?tipo=retencion').catch(() => []),
   ]);
-  const cuentasEgreso = planCuentas.filter(pc => pc.activo !== 0 && pc.imputable !== 0 && pc.tipo === TIPOS_PLAN_CUENTA.EGRESO);
+  const cuentasEgreso = planCuentas.filter(pc => pc.activo !== 0 && pc.imputable !== 0 && (pc.tipo === TIPOS_PLAN_CUENTA.EGRESO || pc.tipo === TIPOS_PLAN_CUENTA.PASIVO));
 
   mountDetailView(root, {
     breadcrumb: { label: 'Volver a Pagos', href: '/tesoreria/pagos' },
@@ -893,7 +894,7 @@ export async function renderPagoFormView() {
             <div class="ve-doc-field-ctrl"><input type="text" name="categoria_gasto" value="Proveedores" /></div>
           </div>
           <div class="ve-doc-field">
-            <label class="ve-doc-field-label">Cuenta Contable (Gasto)</label>
+            <label class="ve-doc-field-label">Cuenta contable (gasto o a cancelar)</label>
             <div class="ve-doc-field-ctrl">
               <select name="plan_cuenta_id">
                 <option value="">-- Automática --</option>
@@ -912,6 +913,38 @@ export async function renderPagoFormView() {
           <div class="ve-doc-field ve-doc-field-full">
             <label class="ve-doc-field-label">Concepto</label>
             <div class="ve-doc-field-ctrl"><input type="text" name="concepto" placeholder="Detalle del pago..." /></div>
+          </div>
+          <div class="ve-doc-field">
+            <label class="ve-doc-field-label">N.º de VEP (si es impuesto)</label>
+            <div class="ve-doc-field-ctrl"><input type="text" name="numero_vep" placeholder="Volante de pago electrónico" /></div>
+          </div>
+          <div class="ve-doc-field">
+            <label class="ve-doc-field-label">Período del impuesto</label>
+            <div class="ve-doc-field-ctrl"><input type="month" name="periodo_impuesto" /></div>
+          </div>
+          <div class="ve-doc-field">
+            <label class="ve-doc-field-label">Jurisdicción (IIBB / tasas)</label>
+            <div class="ve-doc-field-ctrl">
+              <select name="jurisdiccion_codigo">
+                <option value="">— Sin jurisdicción —</option>
+                ${JURISDICCIONES_AR.map(j => `<option value="${esc(j.codigo)}">${esc(j.codigo)} — ${esc(j.nombre)}</option>`).join('')}
+              </select>
+            </div>
+          </div>
+          <div class="ve-doc-field">
+            <label class="ve-doc-field-label">Monotributo: impuesto integrado</label>
+            <div class="ve-doc-field-ctrl"><input type="number" step="0.01" min="0" name="monto_impuesto_integrado" placeholder="0,00" /></div>
+          </div>
+          <div class="ve-doc-field">
+            <label class="ve-doc-field-label">Monotributo: jubilación</label>
+            <div class="ve-doc-field-ctrl"><input type="number" step="0.01" min="0" name="monto_jubilacion" placeholder="0,00" /></div>
+          </div>
+          <div class="ve-doc-field">
+            <label class="ve-doc-field-label">Monotributo: obra social</label>
+            <div class="ve-doc-field-ctrl"><input type="number" step="0.01" min="0" name="monto_obra_social" placeholder="0,00" /></div>
+          </div>
+          <div class="ve-doc-field ve-doc-field-full">
+            <span class="muted text-sm">Completá la sección VEP solo si el pago es un impuesto (convenio multilateral, IIBB provincial/municipal, monotributo, retenciones a depositar). Los componentes del monotributo, si se cargan, deben sumar el total del pago.</span>
           </div>
         </div>
         <div class="mt-md" id="pag-medios-box"></div>
@@ -1005,6 +1038,12 @@ export async function renderPagoFormView() {
               categoria_gasto: fd.get('categoria_gasto'),
               numero: fd.get('numero'),
               concepto: fd.get('concepto'),
+              numero_vep: fd.get('numero_vep') || '',
+              periodo_impuesto: fd.get('periodo_impuesto') || '',
+              jurisdiccion_codigo: fd.get('jurisdiccion_codigo') || '',
+              monto_impuesto_integrado: Number(fd.get('monto_impuesto_integrado')) || 0,
+              monto_jubilacion: Number(fd.get('monto_jubilacion')) || 0,
+              monto_obra_social: Number(fd.get('monto_obra_social')) || 0,
               lineas,
               retenciones,
               imputaciones: getPagoImputaciones(),

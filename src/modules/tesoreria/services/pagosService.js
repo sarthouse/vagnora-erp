@@ -224,6 +224,22 @@ export class PagosService {
     if (cmpProv?.contacto_id) contactoId = Number(cmpProv.contacto_id);
   }
   const planCuentaId = b.plan_cuenta_id ? Number(b.plan_cuenta_id) : null;
+  // VEP impositivo (opcional): número de volante, período y jurisdicción,
+  // con desglose de componentes del monotributo (integrado/jubilación/obra
+  // social) que, si se cargan, deben sumar el total del pago.
+  const numeroVep = String(b.numero_vep || '').trim();
+  const periodoImpuesto = String(b.periodo_impuesto || '').trim();
+  if (periodoImpuesto && !/^\d{4}-(0[1-9]|1[0-2])$/.test(periodoImpuesto)) {
+    throw new Error('El período del impuesto debe tener formato AAAA-MM.');
+  }
+  const jurisdiccionCodigo = String(b.jurisdiccion_codigo || '').trim();
+  const montoImpuestoIntegrado = Number(Number(b.monto_impuesto_integrado || 0).toFixed(2));
+  const montoJubilacion = Number(Number(b.monto_jubilacion || 0).toFixed(2));
+  const montoObraSocial = Number(Number(b.monto_obra_social || 0).toFixed(2));
+  const sumaComponentes = Number((montoImpuestoIntegrado + montoJubilacion + montoObraSocial).toFixed(2));
+  if (sumaComponentes > 0 && Math.abs(sumaComponentes - monto) > 0.01) {
+    throw new Error('Los componentes del monotributo (impuesto integrado + jubilación + obra social) deben sumar el total del pago.');
+  }
   const fecha = b.fecha || new Date().toISOString().slice(0, 10);
   const categoriaGasto = (b.categoria_gasto || (contactoId ? 'Proveedores' : 'Gastos operativos')).trim();
   const concepto = (b.concepto || '').trim();
@@ -253,6 +269,12 @@ export class PagosService {
       tipo_cambio: resolveTipoCambio(normalizeMoneda(b.moneda), fecha, b.tipo_cambio),
       estado: b.estado || ESTADOS_PAGO.CONFIRMADO,
       observaciones: (b.observaciones || '').trim(),
+      numero_vep: numeroVep,
+      periodo_impuesto: periodoImpuesto,
+      jurisdiccion_codigo: jurisdiccionCodigo,
+      monto_impuesto_integrado: montoImpuestoIntegrado,
+      monto_jubilacion: montoJubilacion,
+      monto_obra_social: montoObraSocial,
     }, user);
 
     const hasChequeOrCuenta = lineas.some(l => l.cuenta_id || l.cheque_id || (l.metodo === 'Cheque' && l.cheque?.numero));
