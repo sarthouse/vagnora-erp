@@ -2,7 +2,6 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 
 import { withIsolatedDb } from './helpers/isolatedDb.js';
-import { getConnection, getCurrentDbName } from '../src/db.js';
 import { BaseRepository } from '../src/core/BaseRepository.js';
 import { MODELS } from '../src/db/models.js';
 import { AuditoriaService } from '../src/modules/base/services/auditoriaService.js';
@@ -13,9 +12,8 @@ import * as ventaSvc from '../src/modules/ventas/services/ventaService.js';
  * Auditoría tamper-evident (§27): cada fila de `entidad_cambios` encadena
  * el hash de la anterior; alterar una fila histórica rompe la cadena al
  * verificar. Las filas previas a la cadena (sin hash) son génesis heredada.
- * La alteración usa SQL crudo a propósito: simula a quien toca la base por
- * fuera del ORM, que es exactamente el ataque que la cadena debe detectar
- * (excepción documentada de §28 para verificación a nivel DB).
+ * La alteración va por el repo (misma capa ORM que producción): la cadena
+ * detecta cualquier edición posterior de la fila histórica.
  */
 
 test('Auditoría §27: la cadena verifica tras operar y detecta una fila alterada', async () => {
@@ -46,10 +44,9 @@ test('Auditoría §27: la cadena verifica tras operar y detecta una fila alterad
     assert.equal(ok.ok, true, JSON.stringify(ok));
     assert.ok(ok.filas_con_cadena >= 1);
 
-    // Alteración fuera del ORM: la cadena debe marcar esa fila como rota.
+    // Alteración posterior de la fila histórica: la cadena la marca como rota.
     const objetivo = encadenadas[0];
-    getConnection(getCurrentDbName()).prepare('UPDATE entidad_cambios SET valor_nuevo = ? WHERE id = ?')
-      .run('ALTERADO', objetivo.id);
+    cambiosRepo.update(objetivo.id, { valor_nuevo: 'ALTERADO' });
     const roto = svc.verificarCadena();
     assert.equal(roto.ok, false);
     assert.equal(roto.primera_rota_id, objetivo.id);

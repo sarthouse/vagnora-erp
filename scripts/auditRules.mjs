@@ -87,16 +87,9 @@ async function main() {
   // conexión en tests (la lectura de negocio va por repos/QueryBuilder).
   // El DDL de fixtures (.exec CREATE/ALTER) sigue permitido; el único
   // .prepare( tolerado es el nombre del propio test de arquitectura.
-  // Excepciones cerradas (§28): verificar integridad a nivel DB exige tocar
-  // la base por fuera del ORM —triggers de §25 (rechazo de SQL crudo) y
-  // tamper-evidence de la cadena de auditoría (§27)—. Solo esos dos archivos.
-  const EXENTOS_PREPARE_TESTS = new Set([
-    'tests/contableInvariants.test.js',
-    'tests/auditoriaCadena.test.js',
-  ]);
   for (const file of testFiles) {
     const r = rel(file);
-    if (r === 'tests/ormArchitecture.test.js' || EXENTOS_PREPARE_TESTS.has(r)) continue;
+    if (r === 'tests/ormArchitecture.test.js') continue;
     const lines = (fileContents.get(file) || '').split('\n');
     lines.forEach((line, i) => {
       const code = stripComments(line);

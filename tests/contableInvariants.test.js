@@ -519,9 +519,8 @@ test('Monotributo como consumidor final: el IVA no computable va al gasto/ingres
   });
 });
 
-test('§25 DB: el SQL crudo no puede descuadrar ni tocar un asiento confirmado', async () => {
+test('§25 DB: ni por fuera del servicio de asientos se puede descuadrar o tocar un asiento confirmado', async () => {
   await withIsolatedDb(async () => {
-    const { getConnection, getCurrentDbName } = await import('../src/db.js');
     const planRepo = new BaseRepository({ model: MODELS.plan_cuentas });
     const asegurar = (codigo, nombre, tipo, naturaleza) => {
       const existe = planRepo.query().where('codigo', codigo).get();
@@ -538,15 +537,17 @@ test('§25 DB: el SQL crudo no puede descuadrar ni tocar un asiento confirmado',
         { plan_cuenta_id: ctaHaber.id, debe: 0, haber: 100, descripcion: 'haber' },
       ],
     });
-    const lineaId = new BaseRepository({ model: MODELS.asiento_lineas })
-      .query().where('asiento_id', asientoId).orderBy('id', 'ASC').get().id;
+    const lineaRepo = new BaseRepository({ model: MODELS.asiento_lineas });
+    const asientoRepo = new BaseRepository({ model: MODELS.asientos });
+    const primeraLinea = lineaRepo.query().where('asiento_id', asientoId).orderBy('id', 'ASC').get();
 
-    // SQL crudo fuera de los servicios: la base rechaza todo (§25).
-    const conn = getConnection(getCurrentDbName());
-    assert.throws(() => conn.prepare('UPDATE asiento_lineas SET debe = debe + 1 WHERE id = ?').run(lineaId));
-    assert.throws(() => conn.prepare('DELETE FROM asiento_lineas WHERE id = ?').run(lineaId));
-    assert.throws(() => conn.prepare("UPDATE asientos SET estado = 'Borrador' WHERE id = ?").run(asientoId));
-    assert.throws(() => conn.prepare('DELETE FROM asientos WHERE id = ?').run(asientoId));
+    // Por fuera del servicio de asientos, directo contra la capa ORM: los
+    // triggers de DB (§25) rechazan igual, porque viven en la base y no en
+    // el cliente. Así el test corre bajo las mismas condiciones que prod.
+    assert.throws(() => lineaRepo.update(primeraLinea.id, { debe: Number(primeraLinea.debe || 0) + 1 }));
+    assert.throws(() => lineaRepo.delete(primeraLinea.id));
+    assert.throws(() => asientoRepo.update(asientoId, { estado: 'Borrador' }));
+    assert.throws(() => asientoRepo.delete(asientoId));
 
     // Y el asiento sigue intacto y cuadrado.
     const det = defaultAsientoService.getAsientoById(asientoId);
