@@ -7,6 +7,8 @@ import { PdfTheme } from '../src/core/print/pdfTheme.js';
 import { defaultContratoService as contratos, defaultDocumentAssemblerService as assembler } from '../src/modules/proyectos/services/contratoService.js';
 import { defaultProyectoDocumentoService as docs } from '../src/modules/proyectos/services/documentoService.js';
 import { defaultLegalService as legal } from '../src/modules/legal/services/legalService.js';
+import * as authSvc from '../src/modules/base/services/authService.js';
+import { defaultCarpetaExpedienteService as carpetas } from '../src/modules/proyectos/services/contratoService.js';
 
 test('§37 Formato OFICIO: tamaño legal 216×343 disponible en el motor de impresión', () => {
   assert.deepEqual(
@@ -171,5 +173,47 @@ test('§37 Legal: borrador desde plantilla legal y asiento en libro con folio co
     assert.equal(anulado.folio, 1, 'el folio anulado se conserva: nunca se reusa ni se borra');
     assert.equal(legal.getLibro(libro.id).proximo_folio, 3);
     assert.throws(() => legal.anularAsientoLibro(asiento2.id, {}), /motivo fundado/);
+  });
+});
+
+test('§37 ACL por carpeta (con herencia) y aprobación multinivel de contratos', async () => {
+  await withIsolatedDb(async () => {
+    authSvc.setupInitialAdmin({ username: 'admin37', nombre: 'Admin 37', password: 'Password123!' });
+    const uResp = authSvc.createUsuario({ username: 'resp37', nombre: 'Responsable', password: 'ClaveSegura123' });
+    const uAprueba = authSvc.createUsuario({ username: 'aprob37', nombre: 'Aprobador', password: 'ClaveSegura123' });
+    const uOtro = authSvc.createUsuario({ username: 'otro37', nombre: 'Otro', password: 'ClaveSegura123' });
+    const asUser = (id) => ({ id: Number(id), es_admin: false, permisos: [] });
+
+    const padreId = carpetas.createCarpeta({ nombre: 'Expediente reservado', tipo: 'expediente' });
+    const hijaId = carpetas.createCarpeta({ nombre: 'Subcarpeta', tipo: 'carpeta', parent_id: padreId });
+    assert.ok(carpetas.listCarpetas({}, asUser(uOtro)).some((c) => c.id === hijaId), 'sin ACL cargada, la visibilidad es del módulo');
+
+    carpetas.createAccesoCarpeta({ carpeta_id: padreId, usuario_id: uResp, nivel: 'ver' });
+    const visiblesOtro = carpetas.listCarpetas({}, asUser(uOtro)).map((c) => c.id);
+    assert.ok(!visiblesOtro.includes(padreId) && !visiblesOtro.includes(hijaId), 'la restricción del padre hereda a la hija');
+    assert.ok(carpetas.listCarpetas({}, asUser(uResp)).some((c) => c.id === hijaId), 'el habilitado ve la cadena completa');
+    assert.equal(carpetas.getContenido(hijaId, asUser(uOtro)), null, 'link directo al contenido también bloquea');
+    assert.equal(carpetas.getCarpetaVisible(padreId, asUser(uOtro)), null);
+
+    // Aprobación multinivel: Pendiente Firma solo el responsable; Vigente, otra persona.
+    const ctrId = contratos.createContrato(
+      { titulo: 'Contrato con circuito', carpeta_id: hijaId, responsable_id: uResp },
+      asUser(uResp),
+    );
+    assert.throws(
+      () => contratos.updateContrato(ctrId, { estado: 'Pendiente Firma' }, asUser(uAprueba)),
+      /responsable del contrato/,
+    );
+    contratos.updateContrato(ctrId, { estado: 'Pendiente Firma' }, asUser(uResp));
+    assert.throws(
+      () => contratos.updateContrato(ctrId, { estado: 'Vigente' }, asUser(uResp)),
+      /propio responsable/,
+    );
+    contratos.updateContrato(ctrId, { estado: 'Vigente' }, asUser(uAprueba));
+    assert.equal(contratos.getContrato(ctrId).estado, 'Vigente');
+
+    // El contrato en carpeta restringida no se lista para quien no tiene acceso.
+    assert.ok(!contratos.listContratos({}, asUser(uOtro)).some((c) => c.id === ctrId));
+    assert.ok(contratos.listContratos({}, asUser(uResp)).some((c) => c.id === ctrId));
   });
 });

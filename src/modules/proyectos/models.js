@@ -317,6 +317,26 @@ export const PROYECTOS_MODELS = {
     indexes: [{ name: 'idx_carpetas_parent', columns: ['parent_id', 'tipo'] }],
   },
 
+  // ACL por carpeta (§37): restricción heredable por el árbol — si una
+  // carpeta o ancestro tiene accesos cargados, solo ven usuarios/grupos
+  // habilitados (salvo admin global). Sin filas, visibilidad del módulo.
+  carpeta_accesos: {
+    table: 'carpeta_accesos',
+    defaultOrder: 'id DESC',
+    fields: {
+      carpeta_id: { type: 'INTEGER', notNull: true, required: true, references: 'carpetas(id)', onDelete: 'CASCADE' },
+      usuario_id: { type: 'INTEGER', references: 'usuarios(id)', onDelete: 'CASCADE' },
+      grupo_id: { type: 'INTEGER', references: 'grupos(id)', onDelete: 'CASCADE' },
+      nivel: {
+        type: 'TEXT', notNull: true, default: 'ver',
+        enum: ['ver', 'descargar'],
+      },
+    },
+    indexes: [
+      { name: 'idx_carpeta_accesos_carpeta', columns: ['empresa_id', 'carpeta_id'] },
+    ],
+  },
+
   documento_clausulas: {
     table: 'documento_clausulas',
     defaultOrder: 'orden ASC, id ASC',
