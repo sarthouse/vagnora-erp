@@ -9,8 +9,11 @@ import {
   crearVentasHistoricasWoo,
   procesarPedidoWoo,
   getWooConfig,
+  listWooPedidos,
 } from '../src/modules/woocommerce/services/wooService.js';
-import { crearVentasHistoricasMeli } from '../src/modules/mercadolibre/services/meliService.js';
+import { crearVentasHistoricasMeli, listMeliOrdenes } from '../src/modules/mercadolibre/services/meliService.js';
+import * as contactoSvc from '../src/modules/contactos/services/contactoService.js';
+import * as ventaSvc from '../src/modules/ventas/services/ventaService.js';
 
 /**
  * Bulk de pedidos históricos (pre-merge): crea las ventas de espejos Woo
@@ -119,6 +122,73 @@ test('Gate por método de pago (§40 previo): tienda que solo factura checkout n
 
     const porCheckout = procesarPedidoWoo(orden(778002, 'mercadopago'), cfg);
     assert.ok(porCheckout.venta_id, 'el gateway configurado sí crea la venta');
+  });
+});
+
+test('Listados §41: estado_facturacion y estado_entrega derivados, con filtro', async () => {
+  await withIsolatedDb(async () => {
+    const pltId = prodSvc.createPlantilla({
+      nombre: 'Producto Estados', tipo: 'almacenable', categoria: 'Varios', udm: 'unidades',
+      se_compra: true, se_fabrica: false, se_vende: true, precio: 1000,
+    });
+    const prod = prodSvc.listProductos({ plantilla_id: pltId })[0];
+    new BaseRepository({ model: MODELS.productos }).update(prod.id, { sku: 'EST-001' });
+
+    const mirrorRepo = new BaseRepository({ model: MODELS.woo_pedidos });
+    const raw = {
+      id: 779001, number: '779001', status: 'processing', currency: 'ARS',
+      date_created: '2026-01-05T10:00:00', customer_id: 0, payment_method: 'bacs',
+      total: '1000',
+      billing: { first_name: 'Ana', last_name: 'Estados', email: 'estados@ejemplo.com' },
+      meta_data: [],
+      line_items: [{ id: 1, product_id: 0, variation_id: 0, sku: 'EST-001', name: prod.nombre, quantity: 1, subtotal: '1000', total: '1000' }],
+      shipping_lines: [], coupon_lines: [], fee_lines: [],
+    };
+    mirrorRepo.create({
+      tienda_id: 0, woo_id: 779001, order_number: '779001', status: 'processing',
+      raw_json: JSON.stringify(raw), es_historico: 1, sync_estado: 'historico',
+    });
+    mirrorRepo.create({
+      tienda_id: 0, woo_id: 779002, order_number: '779002', status: 'processing',
+      raw_json: '{}', es_historico: 1, sync_estado: 'historico',
+    });
+
+    crearVentasHistoricasWoo({});
+
+    const todos = listWooPedidos({});
+    const facturado = todos.find((r) => Number(r.woo_id) === 779001);
+    const pendiente = todos.find((r) => Number(r.woo_id) === 779002);
+    assert.equal(facturado.estado_facturacion, 'Facturada');
+    assert.equal(facturado.estado_entrega, 'Pendiente de entrega');
+    assert.equal(pendiente.estado_facturacion, 'Pendiente');
+    assert.equal(pendiente.estado_entrega, 'Sin entrega');
+
+    const soloPendientes = listWooPedidos({ facturacion: 'pendiente' });
+    assert.ok(soloPendientes.every((r) => r.estado_facturacion === 'Pendiente'));
+    assert.ok(soloPendientes.some((r) => Number(r.woo_id) === 779002));
+    assert.ok(!soloPendientes.some((r) => Number(r.woo_id) === 779001));
+
+    // Mercado Libre: entrega derivada del estado de envío del espejo.
+    const meliRepo = new BaseRepository({ model: MODELS.meli_ordenes });
+    const cliId = contactoSvc.createContacto({ nombre: 'Cliente Estados ML', es_cliente: 1 });
+    const ventaId = ventaSvc.createVenta({
+      contacto_id: cliId, fecha: '2026-11-10', caracter: 'interno', tipo_comprobante: 'FX',
+      lineas: [{ descripcion: 'Servicio', cantidad: 1, precio_unitario: 500, alicuota_iva: 0 }],
+    });
+    meliRepo.create({ tienda_id: 0, meli_order_id: 885001, status: 'paid', shipping_status: 'shipped', venta_id: ventaId });
+    meliRepo.create({ tienda_id: 0, meli_order_id: 885002, status: 'paid', shipping_status: 'ready_to_ship' });
+
+    const ordenes = listMeliOrdenes({});
+    const conVenta = ordenes.find((r) => Number(r.meli_order_id) === 885001);
+    const sinVenta = ordenes.find((r) => Number(r.meli_order_id) === 885002);
+    assert.equal(conVenta.estado_facturacion, 'Facturada');
+    assert.equal(conVenta.estado_entrega, 'En camino');
+    assert.equal(sinVenta.estado_facturacion, 'Pendiente');
+    assert.equal(sinVenta.estado_entrega, 'Sin entrega');
+
+    const meliPendientes = listMeliOrdenes({ facturacion: 'pendiente' });
+    assert.ok(meliPendientes.some((r) => Number(r.meli_order_id) === 885002));
+    assert.ok(!meliPendientes.some((r) => Number(r.meli_order_id) === 885001));
   });
 });
 

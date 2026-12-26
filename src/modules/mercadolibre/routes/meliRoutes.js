@@ -70,7 +70,7 @@ router.get('/api/meli/analytics', ({ query }) => getMeliAnalytics({
   agrupacion: query.get('agrupacion') || 'dia',
   dias: Number(query.get('dias')) || null,
 }));
-router.get('/api/meli/ordenes', ({ query }) => listMeliOrdenes({ tienda_id: Number(query.get('tienda_id')) || null }));
+router.get('/api/meli/ordenes', ({ query }) => listMeliOrdenes({ tienda_id: Number(query.get('tienda_id')) || null, facturacion: query.get('facturacion') || undefined }));
 router.post('/api/meli/ordenes/:id/crear-venta', ({ params, user }) => crearVentaDesdeOrdenMeli(Number(params.id), user), { status: 200 });
 router.post('/api/meli/ordenes/crear-ventas-historicas', async ({ body, user }) => crearVentasHistoricasMeli({ tienda_id: body?.tienda_id || null, preview: Boolean(body?.preview) }, user), { status: 200 });
 router.post('/api/meli/ordenes/:id/factura-fiscal/subir', ({ params, user }) => subirComprobanteFiscalDesdeOrden(Number(params.id), user), { status: 200 });

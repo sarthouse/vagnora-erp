@@ -162,6 +162,7 @@ export async function renderMeliView() {
       delivered: ordenes.filter(r => String(r.shipping_status || '').toLowerCase() === 'delivered').length,
       cancelled: ordenes.filter(r => String(r.status || '').toLowerCase() === 'cancelled').length,
       stock: ordenes.filter(r => Number(r.has_backorder) === 1).length,
+      unbilled: ordenes.filter(r => r.estado_facturacion === 'Pendiente').length,
     };
 
     const pubCounts = {
@@ -250,6 +251,7 @@ export async function renderMeliView() {
           <button type="button" class="chip-toggle ${ordenQuickFilter === 'delivered' ? 'active' : ''}" data-ord-pill="delivered">Entregadas (${ordCounts.delivered})</button>
           <button type="button" class="chip-toggle ${ordenQuickFilter === 'cancelled' ? 'active' : ''}" data-ord-pill="cancelled">Canceladas (${ordCounts.cancelled})</button>
           <button type="button" class="chip-toggle ${ordenQuickFilter === 'stock' ? 'active' : ''}" data-ord-pill="stock">Sin stock (${ordCounts.stock})</button>
+          <button type="button" class="chip-toggle ${ordenQuickFilter === 'unbilled' ? 'active' : ''}" data-ord-pill="unbilled">Sin facturar (${ordCounts.unbilled})</button>
         </div>
         ${ordenes.length >= 200 ? '<p class="muted text-sm mb-md">Se muestran las últimas 200 órdenes sincronizadas. Sincronizá para traer las más recientes.</p>' : ''}
         <div class="form-grid mb-md">
@@ -621,6 +623,7 @@ export async function renderMeliView() {
             const sum = getOrderSummary(r);
             if (ordenQuickFilter === 'unlinked' && !sum.needsLinkAction) return false;
             if (ordenQuickFilter === 'stock' && Number(r.has_backorder) !== 1) return false;
+            if (ordenQuickFilter === 'unbilled' && r.estado_facturacion !== 'Pendiente') return false;
             if (ordenQuickFilter === 'ready' && String(r.shipping_status || '').toLowerCase() !== 'ready_to_ship') return false;
             if (ordenQuickFilter === 'shipped' && String(r.shipping_status || '').toLowerCase() !== 'shipped') return false;
             if (ordenQuickFilter === 'delivered' && String(r.shipping_status || '').toLowerCase() !== 'delivered') return false;
@@ -690,7 +693,8 @@ export async function renderMeliView() {
                     ? `<a href="/ventas/${r.venta_id}" data-link class="link-primary">${esc(r.venta_numero || `#${r.venta_id}`)}</a> ${estadoBadge(r.venta_estado || r.sync_estado)}`
                     : estadoBadge(r.sync_estado);
                   const cobroHtml = r.cobro_numero ? `<div class="muted text-sm">${esc(r.cobro_numero)}</div>` : '';
-                  return `${ventaHtml}${cobroHtml}`;
+                  const factHtml = `<div class="muted text-sm">${r.estado_facturacion === 'Facturada' ? 'Facturada' : 'Sin facturar'} · ${esc(r.estado_entrega || '')}</div>`;
+                  return `${ventaHtml}${cobroHtml}${factHtml}`;
                 },
               },
               {

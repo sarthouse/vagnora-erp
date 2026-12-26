@@ -36,6 +36,7 @@ Cambios incluidos en esta versión:
 
 - **WooCommerce**: los dígitos del documento mandan sobre el tipo declarado (11 = CUIT/CUIL, 7-8 = DNI Consumidor Final); campo tipo de documento configurable por tienda; solo los estados facturables crean venta/cobro.
 - **Históricos de canales**: botón «Crear ventas históricas» en WooCommerce y Mercado Libre que convierte en lote (con vista previa y reporte) los pedidos anteriores a la fecha de corte que están en estado facturable y todavía no tienen venta.
+- **Pedidos con estado claro**: los listados de WooCommerce y Mercado Libre muestran por separado si el pedido ya se facturó y si ya se entregó, con filtro «Sin facturar» para encontrar rápido lo pendiente.
 - **Dos empresas, una tienda**: en WooCommerce podés limitar qué métodos de pago factura cada tienda (ej. transferencia en una empresa, checkout en la otra) sin duplicar la tienda global — cada pedido se factura con el CUIT que corresponde.
 - **Conversaciones**: menú de comandos unificado (`/ayuda` abre el menú, sin enviar nada al bot), el rayito queda solo para respuestas rápidas, búsqueda global desde la sidebar andando, y `/estado` guarda efectivamente tu texto de presencia.
 - **Borradores y llamadas con salud**: lo que escribís en un chat queda guardado aunque cambies de conversación (y se borra al enviar); si tu servidor TURN se cae, el estado operativo avisa en vez de enterarte cuando un cliente no puede conectar.

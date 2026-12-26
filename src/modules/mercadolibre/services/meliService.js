@@ -2015,7 +2015,7 @@ export function getMeliAnalytics({ desde = '', hasta = '', tienda_id = null, agr
   };
 }
 
-export function listMeliOrdenes({ tienda_id = null } = {}) {
+export function listMeliOrdenes({ tienda_id = null, facturacion = null } = {}) {
   const q = meliOrdenRepo.query('mo')
     .select('mo.*', 'v.numero as venta_numero', 'v.estado as venta_estado', 'v.caracter as venta_caracter', 'v.clase_documento as venta_clase', 'v.cae as venta_cae', 'v.facturado_por_id as venta_facturado_por_id', 'fv.numero as fiscal_numero', 'fv.estado as fiscal_estado', 'fv.cae as fiscal_cae', 'sv.numero as factura_subida_numero', 'v.observaciones as venta_observaciones', 'c.numero as cobro_numero', 'ct.tipo_documento as contacto_tipo_documento', 'ct.cuit as contacto_cuit')
     .leftJoin('ventas', 'v', 'v.id', 'mo.venta_id')
@@ -2026,6 +2026,19 @@ export function listMeliOrdenes({ tienda_id = null } = {}) {
   if (tienda_id) q.where('mo.tienda_id', Number(tienda_id));
   const filas = q.orderBy('mo.id', 'DESC').limit(200).all();
   for (const fila of filas) {
+    // Estados derivados (§41): facturación y entrega separados de la
+    // sincronización; la entrega sale del estado de envío de Mercado Libre.
+    const facturadaMeli = Boolean(fila.venta_id) && fila.venta_estado && fila.venta_estado !== 'Anulada';
+    fila.estado_facturacion = facturadaMeli ? 'Facturada' : 'Pendiente';
+    const shipMeli = String(fila.shipping_status || '').toLowerCase();
+    const statusMeli = String(fila.status || '').toLowerCase();
+    fila.estado_entrega = !facturadaMeli
+      ? 'Sin entrega'
+      : (shipMeli === 'delivered' || statusMeli === 'delivered')
+        ? 'Entregada'
+        : (shipMeli === 'shipped' || statusMeli === 'shipped')
+          ? 'En camino'
+          : 'Pendiente de entrega';
     fila.nota_credito_id = null;
     fila.nota_credito_numero = '';
     fila.nota_credito_estado = '';
@@ -2043,6 +2056,9 @@ export function listMeliOrdenes({ tienda_id = null } = {}) {
     fila.nota_credito_estado = nc.estado || '';
     fila.nota_credito_cae = nc.cae || '';
   }
+  const filtroFact = String(facturacion || '').trim().toLowerCase();
+  if (filtroFact === 'pendiente') return filas.filter((f) => f.estado_facturacion === 'Pendiente');
+  if (filtroFact === 'facturada') return filas.filter((f) => f.estado_facturacion === 'Facturada');
   return filas;
 }
 

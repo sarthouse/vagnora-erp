@@ -2420,9 +2420,9 @@ export function startWooPollingWorker() {
   return null;
 }
 
-export function listWooPedidos({ tienda_id = null, limit = null, offset = null } = {}) {
+export function listWooPedidos({ tienda_id = null, limit = null, offset = null, facturacion = null } = {}) {
   const q = wooPedidoRepo.query('wp')
-    .select('wp.*', 'c.nombre as contacto_nombre', 'v.numero as venta_numero', 'co.numero as cobro_numero')
+    .select('wp.*', 'c.nombre as contacto_nombre', 'v.numero as venta_numero', 'v.estado as venta_estado', 'co.numero as cobro_numero')
     .leftJoin('contactos', 'c', 'c.id', 'wp.contacto_id')
     .leftJoin('ventas', 'v', 'v.id', 'wp.venta_id')
     .leftJoin('cobros', 'co', 'co.id', 'wp.cobro_id');
@@ -2435,7 +2435,34 @@ export function listWooPedidos({ tienda_id = null, limit = null, offset = null }
     const off = Number(offset);
     if (Number.isFinite(off) && off > 0) q.offset(Math.trunc(off));
   }
-  return q.all().map(({ raw_json, meta_data_json, ...rest }) => rest);
+  const filas = q.all().map(({ raw_json, meta_data_json, ...rest }) => rest);
+  // Estados derivados (§41): facturación (pendiente/facturada) y entrega
+  // separados del estado de sincronización del espejo.
+  const ventaIds = [...new Set(filas.map((f) => Number(f.venta_id || 0)).filter(Boolean))];
+  const entregadas = new Set();
+  if (ventaIds.length) {
+    for (const op of operacionStockRepoWoo.query()
+      .select('referencia_id')
+      .where('referencia_tipo', REFERENCIAS_TIPO.VENTA)
+      .whereIn('referencia_id', ventaIds)
+      .where('tipo', TIPOS_OPERACION_STOCK.ENTREGA)
+      .where('estado', ESTADOS_OP_STOCK.CONFIRMADO)
+      .limit(100000).all()) {
+      entregadas.add(Number(op.referencia_id));
+    }
+  }
+  const conEstados = filas.map((f) => {
+    const facturada = Boolean(f.venta_id) && f.venta_estado && f.venta_estado !== 'Anulada';
+    return {
+      ...f,
+      estado_facturacion: facturada ? 'Facturada' : 'Pendiente',
+      estado_entrega: !facturada ? 'Sin entrega' : (entregadas.has(Number(f.venta_id)) ? 'Entregada' : 'Pendiente de entrega'),
+    };
+  });
+  const filtro = String(facturacion || '').trim().toLowerCase();
+  if (filtro === 'pendiente') return conEstados.filter((f) => f.estado_facturacion === 'Pendiente');
+  if (filtro === 'facturada') return conEstados.filter((f) => f.estado_facturacion === 'Facturada');
+  return conEstados;
 }
 
 export function listWooProductos({ tienda_id = null } = {}) {

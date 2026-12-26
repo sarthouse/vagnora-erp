@@ -111,6 +111,7 @@ const router = createRouter()
     tienda_id: Number(query.get('tienda_id')) || null,
     limit: query.get('limit') ? Number(query.get('limit')) : null,
     offset: query.get('offset') ? Number(query.get('offset')) : null,
+    facturacion: query.get('facturacion') || undefined,
   }))
 
   .get('/api/woo/clientes', ({ query }) => listWooClientes({ tienda_id: Number(query.get('tienda_id')) || null }))

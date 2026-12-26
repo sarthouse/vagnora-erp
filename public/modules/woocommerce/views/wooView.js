@@ -718,6 +718,7 @@ export async function renderWooView() {
         <button type="button" class="chip-toggle" data-woo-ped-pill="error">Con error (${pedidos.filter(r => r.sync_estado === 'error').length})</button>
         <button type="button" class="chip-toggle" data-woo-ped-pill="mock">Ejemplos (${pedidos.filter(r => Number(r.es_mock) === 1).length})</button>
         <button type="button" class="chip-toggle" data-woo-ped-pill="historico">Histórico (${pedidos.filter(r => Number(r.es_historico) === 1).length})</button>
+        <button type="button" class="chip-toggle" data-woo-ped-pill="sin-facturar">Sin facturar (${pedidos.filter(r => r.estado_facturacion === 'Pendiente').length})</button>
       </div>
       <div class="form-grid mb-md">
         <label>Buscar pedido / cliente / dirección / ítem / venta ERP
@@ -1221,6 +1222,7 @@ export async function renderWooView() {
           if (wooPedPill === 'error' && r.sync_estado !== 'error') return false;
           if (wooPedPill === 'mock' && Number(r.es_mock) !== 1) return false;
           if (wooPedPill === 'historico' && Number(r.es_historico) !== 1) return false;
+          if (wooPedPill === 'sin-facturar' && r.estado_facturacion !== 'Pendiente') return false;
           const fechaPed = String(r.date_created || '').slice(0, 10);
           if (wooPedDesde && fechaPed < wooPedDesde) return false;
           if (wooPedHasta && fechaPed > wooPedHasta) return false;
@@ -1268,6 +1270,15 @@ export async function renderWooView() {
               label: 'Venta',
               width: 110,
               render: r => r.venta_id ? `<a href="/ventas/${r.venta_id}" data-link class="link-primary">${esc(r.venta_numero || ('#' + r.venta_id))}</a>` : '-',
+            },
+            {
+              key: 'estado_facturacion',
+              label: 'Facturación',
+              width: 150,
+              render: r => r.estado_facturacion === 'Facturada'
+                ? `<span class="badge badge-ok">Facturada</span><div class="muted text-sm">${esc(r.estado_entrega || '')}</div>`
+                : `<span class="badge badge-warn">Sin facturar</span>`,
+              exportValue: r => `${r.estado_facturacion || ''} · ${r.estado_entrega || ''}`,
             },
             {
               key: 'acciones',
