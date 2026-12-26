@@ -8,15 +8,106 @@ import {
   extraerIdsMpPagoDesdeMeta,
   extraerIdsMpPreferenciaDesdeMeta,
 } from '../modules/woocommerce/services/mpMeta.js';
+import { BaseRepository } from '../core/BaseRepository.js';
+import { ahoraSql, columnasDeTabla, existeTabla, listarTablas } from './dialect.js';
+
+const AHORA_SQL = ahoraSql();
+
+/**
+ * Transacción anidable para migraciones: si ya hay una transacción abierta
+ * usa SAVEPOINT; si no, BEGIN IMMEDIATE. Rollback parcial sin perder el
+ * trabajo previo del que llamó.
+ */
+function conTransaccion(db, fn) {
+  if (db.isTransaction) {
+    const sp = `mig_${Date.now()}_${Math.floor(Math.random() * 100000)}`;
+    db.exec(`SAVEPOINT ${sp}`);
+    try {
+      const resultado = fn();
+      db.exec(`RELEASE SAVEPOINT ${sp}`);
+      return resultado;
+    } catch (err) {
+      try { db.exec(`ROLLBACK TO SAVEPOINT ${sp}`); } catch { /* ignore */ }
+      try { db.exec(`RELEASE SAVEPOINT ${sp}`); } catch { /* ignore */ }
+      throw err;
+    }
+  }
+  db.exec('BEGIN IMMEDIATE');
+  try {
+    const resultado = fn();
+    db.exec('COMMIT');
+    return resultado;
+  } catch (err) {
+    try { db.exec('ROLLBACK'); } catch { /* ignore */ }
+    throw err;
+  }
+}
+
+/**
+ * Registro versionado de migraciones aplicadas (§18): qué paso corrió, cuándo
+ * y en qué base (un archivo/base = un registro). Los pasos históricos se
+ * registran la primera vez que corren con este código: sus guardas internas
+ * de existencia los vuelven no-op en bases ya migradas.
+ */
+function asegurarRegistroMigraciones(db) {
+  db.exec(`CREATE TABLE IF NOT EXISTS schema_migraciones (
+    id TEXT PRIMARY KEY,
+    aplicada_en TEXT NOT NULL DEFAULT (${AHORA_SQL}),
+    detalle TEXT DEFAULT ''
+  )`);
+  return db;
+}
+
+function pasoAplicado(db, id) {
+  try {
+    return Boolean(db.prepare('SELECT 1 FROM schema_migraciones WHERE id = ?').get(id));
+  } catch {
+    return false;
+  }
+}
+
+function registrarPaso(db, id, detalle = '') {
+  db.prepare('INSERT INTO schema_migraciones (id, detalle) VALUES (?, ?) ON CONFLICT(id) DO NOTHING')
+    .run(id, String(detalle || '').slice(0, 200));
+}
+
+export function listarMigracionesAplicadas(db) {
+  asegurarRegistroMigraciones(db);
+  return db.prepare('SELECT id, aplicada_en, detalle FROM schema_migraciones ORDER BY aplicada_en ASC, id ASC').all();
+}
+
+/**
+ * Ejecuta un paso con atomicidad propia (savepoint si ya hay transacción) y
+ * registro. Si falla: rollback del paso, warn con el id, el arranque sigue y
+ * el paso NO queda registrado (se reintenta en el próximo arranque). Si el
+ * paso devuelve `false`, se considera «sin condiciones» (nada que aplicar
+ * todavía) y tampoco se registra.
+ */
+export function ejecutarPasoMigracion(db, id, fn, { transaccional = true } = {}) {
+  asegurarRegistroMigraciones(db);
+  if (pasoAplicado(db, id)) return { id, estado: 'omitida' };
+  try {
+    const aplicar = () => {
+      const resultado = fn();
+      if (resultado !== false) registrarPaso(db, id);
+      return resultado;
+    };
+    const resultado = transaccional ? conTransaccion(db, aplicar) : aplicar();
+    return { id, estado: resultado === false ? 'sin_condiciones' : 'aplicada', resultado };
+  } catch (err) {
+    console.warn(`[migraciones] paso ${id} omitido: ${err?.message || err}`);
+    return { id, estado: 'fallida', error: String(err?.message || err) };
+  }
+}
 
 function refreshOutdatedViews(db) {
-  const vProdCols = db.prepare('PRAGMA table_info(v_productos)').all();
-  if (!vProdCols.some(c => c.name === 'costo') || !vProdCols.some(c => c.name === 'costo_promedio') || !vProdCols.some(c => c.name === 'woo_backorders') || !vProdCols.some(c => c.name === 'custom_fields_json') || !vProdCols.some(c => c.name === 'stock_fisico')) {
+  const vProdCols = columnasDeTabla(db, 'v_productos');
+  if (!vProdCols.has('costo') || !vProdCols.has('costo_promedio') || !vProdCols.has('woo_backorders') || !vProdCols.has('custom_fields_json') || !vProdCols.has('stock_fisico')) {
     db.exec('DROP VIEW IF EXISTS v_productos');
     db.exec(buildSchemaSql([], VIEWS.filter(v => v.name === 'v_productos')));
   }
-  const vPltCols = db.prepare('PRAGMA table_info(v_plantillas)').all();
-  if (!vPltCols.some(c => c.name === 'imagen_url')) {
+  const vPltCols = columnasDeTabla(db, 'v_plantillas');
+  if (!vPltCols.has('imagen_url')) {
     db.exec('DROP VIEW IF EXISTS v_plantillas');
     db.exec(buildSchemaSql([], VIEWS.filter(v => v.name === 'v_plantillas')));
   }
@@ -105,7 +196,7 @@ function migrateMultiEmpresaLegacy(db) {
   if (empCount === 0) {
     const legacy = db.prepare('SELECT * FROM empresa_config WHERE id = 1').get();
     if (legacy) {
-      const empCols = new Set(db.prepare('PRAGMA table_info(empresas)').all().map(c => c.name));
+      const empCols = columnasDeTabla(db, 'empresas');
       const copyCols = Object.keys(legacy).filter(k => empCols.has(k));
       if (!copyCols.includes('activa') && empCols.has('activa')) copyCols.push('activa');
       const vals = copyCols.map(k => (k === 'activa' ? 1 : legacy[k]));
@@ -115,10 +206,11 @@ function migrateMultiEmpresaLegacy(db) {
     }
   }
   db.exec(`
-    INSERT OR IGNORE INTO usuario_empresas (usuario_id, empresa_id, es_default)
+    INSERT INTO usuario_empresas (usuario_id, empresa_id, es_default)
     SELECT u.id, (SELECT MIN(id) FROM empresas), 1
     FROM usuarios u
     WHERE NOT EXISTS (SELECT 1 FROM usuario_empresas ue WHERE ue.usuario_id = u.id)
+    ON CONFLICT(usuario_id, empresa_id) DO NOTHING
   `);
 }
 
@@ -130,16 +222,16 @@ function migrateMultiEmpresaLegacy(db) {
  * nuevo y los datos viejos quedarían huérfanos. Idempotente.
  */
 export function renombrarTablasPedidosARequerimientos(db) {
-  const existeTabla = (name) => Boolean(db.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name = ?").get(name));
+  const existe = (name) => existeTabla(db, name);
   const renombrarTabla = (vieja, nueva) => {
-    if (existeTabla(vieja) && !existeTabla(nueva)) db.exec(`ALTER TABLE "${vieja}" RENAME TO "${nueva}"`);
+    if (existe(vieja) && !existe(nueva)) db.exec(`ALTER TABLE "${vieja}" RENAME TO "${nueva}"`);
   };
   renombrarTabla('pedidos', 'requerimientos');
   renombrarTabla('pedido_lineas', 'requerimiento_lineas');
   renombrarTabla('pedido_insumos', 'requerimiento_insumos');
   const renombrarColumna = (tabla, vieja, nueva) => {
-    if (!existeTabla(tabla)) return;
-    const cols = new Set(db.prepare(`PRAGMA table_info("${tabla}")`).all().map((c) => c.name));
+    if (!existe(tabla)) return;
+    const cols = columnasDeTabla(db, tabla);
     if (cols.has(vieja) && !cols.has(nueva)) db.exec(`ALTER TABLE "${tabla}" RENAME COLUMN "${vieja}" TO "${nueva}"`);
   };
   renombrarColumna('requerimientos', 'pedido', 'requerimiento');
@@ -170,14 +262,12 @@ function migrateCompositeUniqueTables(db) {
   db.exec('BEGIN');
   try {
     for (const { model } of pending) {
-      const oldCols = new Set(db.prepare(`PRAGMA table_info(${model.table})`).all().map(c => c.name));
+      const oldCols = columnasDeTabla(db, model.table);
       const backup = `_mig_old_${model.table}`;
       db.exec(`DROP TABLE IF EXISTS ${backup}`);
       db.exec(`ALTER TABLE ${model.table} RENAME TO ${backup}`);
       db.exec(buildCreateTableSql(model));
-      const copyCols = db.prepare(`PRAGMA table_info(${model.table})`).all()
-        .map(c => c.name)
-        .filter(c => oldCols.has(c));
+      const copyCols = [...columnasDeTabla(db, model.table)].filter(c => oldCols.has(c));
       if (copyCols.length) {
         db.exec(`INSERT INTO ${model.table} (${copyCols.join(', ')}) SELECT ${copyCols.join(', ')} FROM ${backup}`);
       }
@@ -237,6 +327,7 @@ function normalizeCuentasTipo(db) {
  * impedir el arranque) y el pre-chequeo de los servicios sigue actuando.
  */
 function ensureNumeroUnicoIndexes(db) {
+  let completo = true;
   for (const tabla of ['ventas', 'compras']) {
     const dup = db.prepare(
       `SELECT 1 FROM ${tabla} WHERE numero IS NOT NULL AND TRIM(numero) <> ''
@@ -244,62 +335,68 @@ function ensureNumeroUnicoIndexes(db) {
     ).get();
     if (dup) {
       console.warn(`[migraciones] ${tabla}: hay números duplicados; se omite el índice único idx_${tabla}_numero_uniq.`);
+      completo = false;
       continue;
     }
     db.exec(`CREATE UNIQUE INDEX IF NOT EXISTS idx_${tabla}_numero_uniq ON ${tabla}(empresa_id, tipo_comprobante, punto_venta, numero) WHERE numero IS NOT NULL AND TRIM(numero) <> ''`);
   }
+  return completo;
 }
 
 /**
  * Paso 1 del mapeo producto↔tienda: puebla `vinculos_producto_tienda` desde
  * los espejos ya vinculados y desde los escalares legacy (productos/plantillas).
- * Idempotente (INSERT OR IGNORE contra ambas UNIQUE); se ejecuta en cada arranque.
+ * Idempotente (ON CONFLICT DO NOTHING contra la UNIQUE de producto); se registra como paso aplicado (§18).
  * La tienda de los escalares es la principal de su empresa (es_default, o la
  * primera configurada, o 0 si todavía no hay ninguna). Devuelve filas creadas.
  */
 export function backfillVinculosProductoTienda(db) {
-  const hasVinculos = db.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'vinculos_producto_tienda'").get();
-  if (!hasVinculos) return 0;
+  if (!existeTabla(db, 'vinculos_producto_tienda')) return 0;
   const tiendaDefault = (tabla, aliasEmp) => `COALESCE((SELECT id FROM ${tabla} c WHERE c.empresa_id = ${aliasEmp} ORDER BY c.es_default DESC, c.id ASC LIMIT 1), 0)`;
   const colsDe = (tabla) => {
-    try { return new Set(db.prepare(`PRAGMA table_info(${tabla})`).all().map(c => c.name)); } catch { return new Set(); }
+    try { return columnasDeTabla(db, tabla); } catch { return new Set(); }
   };
   const prodCols = colsDe('productos');
   const pltCols = colsDe('producto_plantillas');
   const stmts = [
     // Espejos Woo vinculados (producto_id ERP ya resuelto al importar/publicar)
-    `INSERT OR IGNORE INTO vinculos_producto_tienda (empresa_id, canal, tienda_id, producto_id, item_id, variation_id, sku_override, activo)
+    `INSERT INTO vinculos_producto_tienda (empresa_id, canal, tienda_id, producto_id, item_id, variation_id, sku_override, activo)
      SELECT empresa_id, 'woo', tienda_id, producto_id, CAST(woo_id AS TEXT), 0, '', 1
-     FROM woo_productos WHERE producto_id IS NOT NULL AND woo_id IS NOT NULL`,
+     FROM woo_productos WHERE producto_id IS NOT NULL AND woo_id IS NOT NULL
+     ON CONFLICT(empresa_id, canal, tienda_id, producto_id) DO NOTHING`,
     // Espejos MeLi vinculados
-    `INSERT OR IGNORE INTO vinculos_producto_tienda (empresa_id, canal, tienda_id, producto_id, item_id, variation_id, sku_override, activo)
+    `INSERT INTO vinculos_producto_tienda (empresa_id, canal, tienda_id, producto_id, item_id, variation_id, sku_override, activo)
      SELECT empresa_id, 'meli', tienda_id, producto_id, meli_item_id, meli_variation_id, '', 1
-     FROM meli_publicaciones WHERE producto_id IS NOT NULL AND meli_item_id IS NOT NULL AND meli_item_id <> ''`,
+     FROM meli_publicaciones WHERE producto_id IS NOT NULL AND meli_item_id IS NOT NULL AND meli_item_id <> ''
+     ON CONFLICT(empresa_id, canal, tienda_id, producto_id) DO NOTHING`,
   ];
   // Fuentes escalares legacy: solo mientras las columnas todavía existan
   // (el retiro corre después del backfill en el mismo arranque).
   if (prodCols.has('woo_id')) {
     stmts.push(
-      `INSERT OR IGNORE INTO vinculos_producto_tienda (empresa_id, canal, tienda_id, producto_id, item_id, variation_id, sku_override, activo)
+      `INSERT INTO vinculos_producto_tienda (empresa_id, canal, tienda_id, producto_id, item_id, variation_id, sku_override, activo)
        SELECT COALESCE(p.empresa_id, 1), 'woo', ${tiendaDefault('woo_config', 'COALESCE(p.empresa_id, 1)')}, p.id, CAST(p.woo_id AS TEXT), 0, '', 1
-       FROM productos p WHERE p.woo_id IS NOT NULL`,
+       FROM productos p WHERE p.woo_id IS NOT NULL
+       ON CONFLICT(empresa_id, canal, tienda_id, producto_id) DO NOTHING`,
     );
   }
   if (pltCols.has('woo_id')) {
     stmts.push(
-      `INSERT OR IGNORE INTO vinculos_producto_tienda (empresa_id, canal, tienda_id, producto_id, item_id, variation_id, sku_override, activo)
+      `INSERT INTO vinculos_producto_tienda (empresa_id, canal, tienda_id, producto_id, item_id, variation_id, sku_override, activo)
        SELECT COALESCE(p.empresa_id, 1), 'woo', ${tiendaDefault('woo_config', 'COALESCE(p.empresa_id, 1)')}, p.id, CAST(pt.woo_id AS TEXT), 0, '', 1
        FROM productos p JOIN producto_plantillas pt ON pt.id = p.plantilla_id
-       WHERE ${prodCols.has('woo_id') ? 'p.woo_id IS NULL AND ' : ''}pt.woo_id IS NOT NULL`,
+       WHERE ${prodCols.has('woo_id') ? 'p.woo_id IS NULL AND ' : ''}pt.woo_id IS NOT NULL
+       ON CONFLICT(empresa_id, canal, tienda_id, producto_id) DO NOTHING`,
     );
   }
   if (pltCols.has('meli_item_id')) {
     const varExpr = prodCols.has('meli_variation_id') ? 'COALESCE(p.meli_variation_id, 0)' : '0';
     stmts.push(
-      `INSERT OR IGNORE INTO vinculos_producto_tienda (empresa_id, canal, tienda_id, producto_id, item_id, variation_id, sku_override, activo)
+      `INSERT INTO vinculos_producto_tienda (empresa_id, canal, tienda_id, producto_id, item_id, variation_id, sku_override, activo)
        SELECT COALESCE(p.empresa_id, 1), 'meli', ${tiendaDefault('meli_config', 'COALESCE(p.empresa_id, 1)')}, p.id, pt.meli_item_id, ${varExpr}, '', 1
        FROM productos p JOIN producto_plantillas pt ON pt.id = p.plantilla_id
-       WHERE pt.meli_item_id IS NOT NULL AND pt.meli_item_id <> ''`,
+       WHERE pt.meli_item_id IS NOT NULL AND pt.meli_item_id <> ''
+       ON CONFLICT(empresa_id, canal, tienda_id, producto_id) DO NOTHING`,
     );
   }
   let created = 0;
@@ -329,8 +426,8 @@ export function retirarEscalaresMapeoTienda(db) {
   let retiradas = 0;
   for (const [tabla, columna] of objetivos) {
     try {
-      const cols = db.prepare(`PRAGMA table_info(${tabla})`).all().map(c => c.name);
-      if (!cols.includes(columna)) continue;
+      const cols = columnasDeTabla(db, tabla);
+      if (!cols.has(columna)) continue;
       db.exec(`ALTER TABLE ${tabla} DROP COLUMN ${columna}`);
       retiradas += 1;
     } catch (err) {
@@ -345,9 +442,8 @@ export function retirarEscalaresMapeoTienda(db) {
  * meta keys de la orden. Idempotente: solo completa filas sin ID indexado.
  */
 export function backfillWooMercadoPagoIds(db) {
-  const table = db.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'woo_pedidos'").get();
-  if (!table) return 0;
-  const cols = new Set(db.prepare('PRAGMA table_info(woo_pedidos)').all().map(c => c.name));
+  if (!existeTabla(db, 'woo_pedidos')) return 0;
+  const cols = columnasDeTabla(db, 'woo_pedidos');
   if (!cols.has('mp_payment_id') || !cols.has('mp_payment_ids_json') || !cols.has('mp_preference_ids_json')) return 0;
 
   const rows = db.prepare(`
@@ -372,8 +468,7 @@ export function backfillWooMercadoPagoIds(db) {
     WHERE id = ?
   `);
   let updated = 0;
-  db.exec('BEGIN');
-  try {
+  conTransaccion(db, () => {
     for (const row of rows) {
       let meta = [];
       try { meta = JSON.parse(row.meta_data_json || '[]'); } catch { meta = []; }
@@ -390,11 +485,7 @@ export function backfillWooMercadoPagoIds(db) {
       );
       updated++;
     }
-    db.exec('COMMIT');
-  } catch (err) {
-    try { db.exec('ROLLBACK'); } catch { /* ignore */ }
-    throw err;
-  }
+  });
   return updated;
 }
 
@@ -404,9 +495,9 @@ export function backfillWooMercadoPagoIds(db) {
  * completa filas/convenios que faltan y FKs nulas.
  */
 export function backfillCctDesdeTextos(db) {
-  const hasTable = (name) => db.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name = ?").get(name);
+  const hasTable = (name) => existeTabla(db, name);
   if (!hasTable('convenios_cct') || !hasTable('cct_categorias') || !hasTable('empleados')) return 0;
-  const colsEmp = new Set(db.prepare('PRAGMA table_info(empleados)').all().map(c => c.name));
+  const colsEmp = columnasDeTabla(db, 'empleados');
   if (!colsEmp.has('convenio_cct_id') || !colsEmp.has('convenio_cct') || !colsEmp.has('categoria_laboral')) return 0;
 
   const mkCodigo = (nombre) => {
@@ -435,34 +526,71 @@ export function backfillCctDesdeTextos(db) {
   if (!combos.size) return 0;
 
   let linked = 0;
-  db.exec('BEGIN');
-  try {
-    const findConv = db.prepare('SELECT id FROM convenios_cct WHERE empresa_id = ? AND nombre = ? LIMIT 1');
-    const insConv = db.prepare("INSERT INTO convenios_cct (empresa_id, codigo, nombre, sindicato, norma_homologatoria, codigo_afip, vigencia_desde, vigencia_hasta, activo) VALUES (?, ?, ?, ?, '', '', '', '', 1)");
-    const findCat = db.prepare("SELECT id FROM cct_categorias WHERE empresa_id = ? AND convenio_id = ? AND nombre = ? AND COALESCE(vigencia_desde,'') = '' LIMIT 1");
-    const insCat = db.prepare("INSERT INTO cct_categorias (empresa_id, convenio_id, codigo, nombre, sueldo_basico, adicionales_pct, vigencia_desde, vigencia_hasta, activo) VALUES (?, ?, '', ?, ?, 0, '', '', 1)");
+  conTransaccion(db, () => {
+    // Lecturas por clave e inserciones por lote vía BaseRepository (con la
+    // conexión cruda del arranque, scope por empresa explícito).
+    const convRepoBase = new BaseRepository({ model: MODELS.convenios_cct, db });
+    const catRepoBase = new BaseRepository({ model: MODELS.cct_categorias, db });
     const convIdPorClave = new Map();
     const catIdPorClave = new Map();
+    const combosPorEmpresa = new Map();
     for (const c of combos.values()) {
-      const cKey = `${c.empresaId}|${c.conv}`;
-      let convId = convIdPorClave.get(cKey);
-      if (!convId) {
-        convId = findConv.get(c.empresaId, c.conv)?.id;
-        if (!convId) {
-          const paren = c.conv.match(/\(([^)]+)\)/)?.[1]?.trim() || '';
-          convId = insConv.run(c.empresaId, mkCodigo(c.conv), c.conv, paren).lastInsertRowid;
-        }
-        convIdPorClave.set(cKey, convId);
+      if (!combosPorEmpresa.has(c.empresaId)) combosPorEmpresa.set(c.empresaId, []);
+      combosPorEmpresa.get(c.empresaId).push(c);
+    }
+    for (const [empresaId, delEmpresa] of combosPorEmpresa) {
+      const convRepo = convRepoBase.withEmpresa(empresaId);
+      const catRepo = catRepoBase.withEmpresa(empresaId);
+      const convsNuevos = [];
+      const convsVistos = new Set();
+      for (const c of delEmpresa) {
+        const cKey = `${empresaId}|${c.conv}`;
+        if (convIdPorClave.has(cKey) || convsVistos.has(cKey)) continue;
+        convsVistos.add(cKey);
+        const existente = convRepo.findBy({ nombre: c.conv });
+        if (existente) convIdPorClave.set(cKey, existente.id);
+        else convsNuevos.push(c);
       }
-      const catKey = `${cKey}|${c.cat}`;
-      let catId = catIdPorClave.get(catKey);
-      if (!catId) {
-        catId = findCat.get(c.empresaId, convId, c.cat)?.id;
-        if (!catId) catId = insCat.run(c.empresaId, convId, c.cat, c.sueldo).lastInsertRowid;
-        catIdPorClave.set(catKey, catId);
+      if (convsNuevos.length) {
+        const ids = convRepo.insertMany(convsNuevos.map((c) => ({
+          codigo: mkCodigo(c.conv),
+          nombre: c.conv,
+          sindicato: c.conv.match(/\(([^)]+)\)/)?.[1]?.trim() || '',
+          norma_homologatoria: '',
+          codigo_afip: '',
+          vigencia_desde: '',
+          vigencia_hasta: '',
+          activo: 1,
+        })));
+        convsNuevos.forEach((c, i) => convIdPorClave.set(`${empresaId}|${c.conv}`, ids[i]));
       }
-      c.convenioId = convId;
-      c.categoriaId = catId;
+      const catsNuevas = [];
+      for (const c of delEmpresa) {
+        const cKey = `${empresaId}|${c.conv}`;
+        const catKey = `${cKey}|${c.cat}`;
+        if (catIdPorClave.has(catKey)) continue;
+        const convId = convIdPorClave.get(cKey);
+        const existente = catRepo.query().where('convenio_id', convId).where('nombre', c.cat).where('vigencia_desde', '').first();
+        if (existente) catIdPorClave.set(catKey, existente.id);
+        else catsNuevas.push({ ...c, convId, catKey });
+      }
+      if (catsNuevas.length) {
+        const ids = catRepo.insertMany(catsNuevas.map((c) => ({
+          convenio_id: c.convId,
+          codigo: '',
+          nombre: c.cat,
+          sueldo_basico: c.sueldo,
+          adicionales_pct: 0,
+          vigencia_desde: '',
+          vigencia_hasta: '',
+          activo: 1,
+        })));
+        catsNuevas.forEach((c, i) => catIdPorClave.set(c.catKey, ids[i]));
+      }
+    }
+    for (const c of combos.values()) {
+      c.convenioId = convIdPorClave.get(`${c.empresaId}|${c.conv}`);
+      c.categoriaId = catIdPorClave.get(`${c.empresaId}|${c.conv}|${c.cat}`);
     }
     const updEmp = db.prepare('UPDATE empleados SET convenio_cct_id = ?, categoria_cct_id = ? WHERE empresa_id = ? AND TRIM(COALESCE(convenio_cct,\'\')) = ? AND TRIM(COALESCE(categoria_laboral,\'\')) = ? AND convenio_cct_id IS NULL');
     const updCon = hasTable('empleado_contratos')
@@ -472,11 +600,7 @@ export function backfillCctDesdeTextos(db) {
       linked += updEmp.run(c.convenioId, c.categoriaId, c.empresaId, c.conv, c.catOriginal).changes;
       if (updCon) linked += updCon.run(c.convenioId, c.categoriaId, c.empresaId, c.conv, c.catOriginal).changes;
     }
-    db.exec('COMMIT');
-  } catch (err) {
-    try { db.exec('ROLLBACK'); } catch { /* ignore */ }
-    throw err;
-  }
+  });
   return linked;
 }
 
@@ -584,12 +708,11 @@ export function consolidarSecuenciasCanonicas(db) {
   const inversoCanonico = new Map(Object.entries(SEQ_ALIAS_LEGADO_A_CANONICO).map(([legado, canon]) => [canon, legado]));
   let consolidadas = 0;
 
-  db.exec('BEGIN IMMEDIATE');
-  try {
+  conTransaccion(db, () => {
     const empresas = db.prepare('SELECT id FROM empresas').all();
     const upsertSeq = db.prepare(`
       INSERT INTO secuencias (codigo, nombre, dominio, prefijo, sufijo, padding, siguiente_numero, usa_punto_venta, punto_venta_id, tipo_comprobante_code, activo, empresa_id, created_at, updated_at)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, datetime('now'), datetime('now'))
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ${AHORA_SQL}, ${AHORA_SQL})
       ON CONFLICT(empresa_id, codigo, punto_venta_id) DO UPDATE SET
         usa_punto_venta = excluded.usa_punto_venta,
         prefijo = excluded.prefijo,
@@ -598,14 +721,14 @@ export function consolidarSecuenciasCanonicas(db) {
         siguiente_numero = excluded.siguiente_numero,
         tipo_comprobante_code = excluded.tipo_comprobante_code,
         activo = 1,
-        updated_at = datetime('now')
+        updated_at = ${AHORA_SQL}
     `);
     const insertOp = db.prepare(`
       INSERT INTO secuencias (codigo, nombre, dominio, prefijo, sufijo, padding, siguiente_numero, usa_punto_venta, punto_venta_id, tipo_comprobante_code, activo, empresa_id, created_at, updated_at)
-      VALUES ('operacion_stock', ?, 'inventario', ?, ?, ?, ?, 0, NULL, '', 1, ?, datetime('now'), datetime('now'))
+      VALUES ('operacion_stock', ?, 'inventario', ?, ?, ?, ?, 0, NULL, '', 1, ?, ${AHORA_SQL}, ${AHORA_SQL})
     `);
     const updateOp = db.prepare(`
-      UPDATE secuencias SET siguiente_numero = ?, activo = 1, updated_at = datetime('now') WHERE id = ?
+      UPDATE secuencias SET siguiente_numero = ?, activo = 1, updated_at = ${AHORA_SQL} WHERE id = ?
     `);
 
     for (const emp of empresas) {
@@ -633,15 +756,15 @@ export function consolidarSecuenciasCanonicas(db) {
             || filasSeq.filter(f => f.codigo === canonico || (legado && f.codigo === legado))
               .reduce((a, b) => (Number(b.siguiente_numero || 0) > Number(a?.siguiente_numero || 0) ? b : a), null);
           if (principal) {
-            db.prepare("UPDATE secuencias SET punto_venta_id = NULL, usa_punto_venta = 0, siguiente_numero = ?, activo = 1, updated_at = datetime('now') WHERE id = ?")
+            db.prepare(`UPDATE secuencias SET punto_venta_id = NULL, usa_punto_venta = 0, siguiente_numero = ?, activo = 1, updated_at = ${AHORA_SQL} WHERE id = ?`)
               .run(siguienteInterno, principal.id);
             for (const extra of filasInternas) {
               if (extra.id !== principal.id) {
-                db.prepare("UPDATE secuencias SET activo = 0, updated_at = datetime('now') WHERE id = ?").run(extra.id);
+                db.prepare(`UPDATE secuencias SET activo = 0, updated_at = ${AHORA_SQL} WHERE id = ?`).run(extra.id);
               }
             }
           } else {
-            db.prepare("INSERT INTO secuencias (codigo, nombre, dominio, prefijo, sufijo, padding, siguiente_numero, usa_punto_venta, punto_venta_id, tipo_comprobante_code, activo, empresa_id, created_at, updated_at) VALUES (?, ?, 'ventas', ?, '', 8, ?, 0, NULL, ?, 1, ?, datetime('now'), datetime('now'))")
+            db.prepare(`INSERT INTO secuencias (codigo, nombre, dominio, prefijo, sufijo, padding, siguiente_numero, usa_punto_venta, punto_venta_id, tipo_comprobante_code, activo, empresa_id, created_at, updated_at) VALUES (?, ?, 'ventas', ?, '', 8, ?, 0, NULL, ?, 1, ?, ${AHORA_SQL}, ${AHORA_SQL})`)
               .run(canonico, `Comprobante ${tc.label || tc.nombre || tc.code}`, tc.prefijo || String(tc.code).replace(/-/g, ''), siguienteInterno, tc.code, empresaId);
           }
           consolidadas += 1;
@@ -692,7 +815,7 @@ export function consolidarSecuenciasCanonicas(db) {
         updateOp.run(siguienteOp, principalOp.id);
         for (const extra of globalesOp) {
           if (extra.id !== principalOp.id) {
-            db.prepare("UPDATE secuencias SET activo = 0, updated_at = datetime('now') WHERE id = ?").run(extra.id);
+            db.prepare(`UPDATE secuencias SET activo = 0, updated_at = ${AHORA_SQL} WHERE id = ?`).run(extra.id);
           }
         }
       } else {
@@ -707,7 +830,7 @@ export function consolidarSecuenciasCanonicas(db) {
       }
       consolidadas += 1;
 
-      const desactivar = db.prepare("UPDATE secuencias SET activo = 0, updated_at = datetime('now') WHERE id = ? AND empresa_id = ? AND activo != 0");
+      const desactivar = db.prepare(`UPDATE secuencias SET activo = 0, updated_at = ${AHORA_SQL} WHERE id = ? AND empresa_id = ? AND activo != 0`);
       const idsDesactivar = new Set();
       const codigosInternos = new Set(tipos.filter(t => t.caracter === 'interno').map(t => t.code));
       for (const legado of codigosProcesados) {
@@ -722,11 +845,7 @@ export function consolidarSecuenciasCanonicas(db) {
         desactivar.run(idDesact, empresaId);
       }
     }
-    db.exec('COMMIT');
-  } catch (err) {
-    try { db.exec('ROLLBACK'); } catch { /* ignore */ }
-    throw err;
-  }
+  });
   return consolidadas;
 }
 
@@ -746,8 +865,7 @@ export function ajustarSecuenciasInternasSinPv(db) {
     { codigo: 'pago', prefijoNuevo: null, prefijoViejo: null },
   ];
   let ajustadas = 0;
-  db.exec('BEGIN IMMEDIATE');
-  try {
+  conTransaccion(db, () => {
     const empresas = db.prepare('SELECT id FROM empresas').all();
     for (const emp of empresas) {
       const empresaId = Number(emp.id);
@@ -768,21 +886,17 @@ export function ajustarSecuenciasInternasSinPv(db) {
           || prefijoFinal !== principal.prefijo
           || filas.some(f => f.id !== principal.id && Number(f.activo) !== 0);
         if (!necesitaCambio) continue;
-        db.prepare("UPDATE secuencias SET punto_venta_id = NULL, usa_punto_venta = 0, siguiente_numero = ?, prefijo = ?, activo = 1, updated_at = datetime('now') WHERE id = ?")
+        db.prepare(`UPDATE secuencias SET punto_venta_id = NULL, usa_punto_venta = 0, siguiente_numero = ?, prefijo = ?, activo = 1, updated_at = ${AHORA_SQL} WHERE id = ?`)
           .run(siguienteFinal, prefijoFinal, principal.id);
         for (const extra of filas) {
           if (extra.id !== principal.id && Number(extra.activo) !== 0) {
-            db.prepare("UPDATE secuencias SET activo = 0, updated_at = datetime('now') WHERE id = ?").run(extra.id);
+            db.prepare(`UPDATE secuencias SET activo = 0, updated_at = ${AHORA_SQL} WHERE id = ?`).run(extra.id);
           }
         }
         ajustadas += 1;
       }
     }
-    db.exec('COMMIT');
-  } catch (err) {
-    try { db.exec('ROLLBACK'); } catch { /* ignore */ }
-    throw err;
-  }
+  });
   return ajustadas;
 }
 
@@ -842,18 +956,17 @@ export function verificarConsolidacionSecuencias(db) {
  * tiene lineas directas. Devuelve la cantidad de cuentas normalizadas.
  */
 export function normalizarCuentasTotalizadoras(db) {
-  const hasTable = (name) =>
-    db.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name = ?").get(name);
+  const hasTable = (name) => existeTabla(db, name);
   if (!hasTable('plan_cuentas')) return 0;
-  const colsPlan = new Set(db.prepare('PRAGMA table_info(plan_cuentas)').all().map(c => c.name));
+  const colsPlan = columnasDeTabla(db, 'plan_cuentas');
   if (!colsPlan.has('padre_id') || !colsPlan.has('imputable')) return 0;
 
   const identOk = (x) => /^[A-Za-z_][A-Za-z0-9_]*$/.test(x);
   const paresRemap = [];
-  const tablas = db.prepare("SELECT name FROM sqlite_master WHERE type = 'table'").all().map(r => r.name);
+  const tablas = listarTablas(db);
   for (const tabla of tablas) {
     if (tabla === 'plan_cuentas' || tabla === 'sqlite_sequence' || !identOk(tabla)) continue;
-    const cols = db.prepare('PRAGMA table_info(' + tabla + ')').all().map(c => c.name);
+    const cols = [...columnasDeTabla(db, tabla)];
     for (const col of cols) {
       if (!identOk(col)) continue;
       if (col === 'plan_cuenta_id' || col === 'cuenta_contable_id'
@@ -879,8 +992,7 @@ export function normalizarCuentasTotalizadoras(db) {
   const updPlan = (sql) => db.prepare(sql);
 
   let normalizadas = 0;
-  db.exec('BEGIN');
-  try {
+  conTransaccion(db, () => {
     for (const padre of cuentas) {
       const hijos = (hijosPorPadre.get(Number(padre.id)) || [])
         .filter(h => Number(h.activo) !== 0);
@@ -911,8 +1023,8 @@ export function normalizarCuentasTotalizadoras(db) {
           if (colsPlan.has('created_at')) { colsIns.push('created_at'); valsIns.push(new Date().toISOString()); }
           const sqlIns = 'INSERT INTO plan_cuentas ('
             + colsIns.join(', ') + ') VALUES (' + colsIns.map(() => '?').join(', ') + ')';
-          const info = db.prepare(sqlIns).run(...valsIns);
-          destino = db.prepare('SELECT * FROM plan_cuentas WHERE id = ?').get(info.lastInsertRowid);
+          const filaIns = db.prepare(`${sqlIns} RETURNING id`).get(...valsIns);
+          destino = filaIns ? db.prepare('SELECT * FROM plan_cuentas WHERE id = ?').get(filaIns.id) : null;
         }
         if (destino && Number(destino.id) !== Number(padre.id)) {
           for (const { tabla, col } of paresRemap) {
@@ -927,52 +1039,28 @@ export function normalizarCuentasTotalizadoras(db) {
       }
       normalizadas++;
     }
-    db.exec('COMMIT');
-  } catch (err) {
-    try { db.exec('ROLLBACK'); } catch { /* ignore */ }
-    throw err;
-  }
+  });
   return normalizadas;
 }
 
 export function runPostSchemaMigrations(db) {
-  migrateMultiEmpresaLegacy(db);
-  migrateCompositeUniqueTables(db);
-  ensureNumeroUnicoIndexes(db);
-  backfillVinculosProductoTienda(db);
-  try {
-    retirarEscalaresMapeoTienda(db);
-  } catch (err) {
-    console.warn(`[migraciones] retiro de escalares de mapeo omitido: ${err.message}`);
-  }
-  try {
-    backfillWooMercadoPagoIds(db);
-  } catch (err) {
-    console.warn(`[migraciones] backfill de IDs MP de Woo omitido: ${err.message}`);
-  }
-  try {
-    backfillCctDesdeTextos(db);
-  } catch (err) {
-    console.warn(`[migraciones] backfill CCT omitido: ${err.message}`);
-  }
-  try {
-    backfillContactoTesoreriaDesdeComprobante(db);
-  } catch (err) {
-    console.warn(`[migraciones] backfill contacto tesorería omitido: ${err.message}`);
-  }
-  try {
-    normalizarCuentasTotalizadoras(db);
-  } catch (err) {
-    console.warn(`[migraciones] normalizacion de cuentas totalizadoras omitida: ${err.message}`);
-  }
-  try {
-    consolidarSecuenciasCanonicas(db);
-  } catch (err) {
-    console.warn(`[migraciones] consolidación de secuencias omitida: ${err.message}`);
-  }
-  try {
-    ajustarSecuenciasInternasSinPv(db);
-  } catch (err) {
-    console.warn(`[migraciones] ajuste de secuencias internas omitido: ${err.message}`);
-  }
+  const resultados = [];
+  const paso = (id, fn, opciones) => {
+    const resultado = ejecutarPasoMigracion(db, id, fn, opciones);
+    resultados.push(resultado);
+    return resultado;
+  };
+  paso('multi_empresa_legacy', () => migrateMultiEmpresaLegacy(db));
+  // composite_unique_tables maneja sus propios PRAGMA/BEGIN: no se envuelve.
+  paso('composite_unique_tables', () => migrateCompositeUniqueTables(db), { transaccional: false });
+  paso('numero_unico_indexes', () => ensureNumeroUnicoIndexes(db));
+  paso('backfill_vinculos_producto_tienda', () => backfillVinculosProductoTienda(db));
+  paso('retirar_escalares_mapeo_tienda', () => retirarEscalaresMapeoTienda(db));
+  paso('backfill_woo_mp_ids', () => backfillWooMercadoPagoIds(db));
+  paso('backfill_cct_desde_textos', () => backfillCctDesdeTextos(db));
+  paso('backfill_contacto_tesoreria', () => backfillContactoTesoreriaDesdeComprobante(db));
+  paso('normalizar_cuentas_totalizadoras', () => normalizarCuentasTotalizadoras(db));
+  paso('consolidar_secuencias_canonicas', () => consolidarSecuenciasCanonicas(db));
+  paso('ajustar_secuencias_internas_sin_pv', () => ajustarSecuenciasInternasSinPv(db));
+  return resultados;
 }
