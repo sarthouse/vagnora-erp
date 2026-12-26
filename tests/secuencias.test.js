@@ -16,6 +16,7 @@ import { getConnection } from '../src/db/connection.js';
 import { consolidarSecuenciasCanonicas, verificarConsolidacionSecuencias, ajustarSecuenciasInternasSinPv } from '../src/db/migrations.js';
 import { listSecuencias } from '../src/modules/base/services/configService.js';
 import { BaseRepository } from '../src/core/BaseRepository.js';
+import { QueryBuilder } from '../src/core/QueryBuilder.js';
 import { MODELS } from '../src/db/models.js';
 
 function crearPvLibre(nombre) {
@@ -140,7 +141,7 @@ test('Secuencias (§13 Fase 1): resolución canónica y avance atómico', async 
     assert.equal(consolidarSecuenciasCanonicas(db), 0, 'una segunda corrida no toca nada');
     assert.deepEqual(verificarConsolidacionSecuencias(db), [], 'la base consolidada no tiene desvíos');
 
-    db.prepare("INSERT INTO operaciones_stock (numero, fecha, tipo, empresa_id) VALUES ('STK-00099', '2026-12-15', 'traslado', 1)").run();
+    new QueryBuilder(db, 'operaciones_stock').insert({ numero: 'STK-00099', fecha: '2026-12-15', tipo: 'traslado', empresa_id: 1 });
     const desvios = verificarConsolidacionSecuencias(db);
     assert.ok(
       desvios.some(d => d.codigo === 'operacion_stock' && d.siguiente_numero <= d.max_emitido),

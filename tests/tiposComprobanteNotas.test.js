@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { initDb, runWithDatabase, closeConnection, getDbPath, db } from '../src/db.js';
 import { MODELS } from '../src/db/models.js';
 import { BaseRepository } from '../src/core/BaseRepository.js';
+import { columnasDeTabla } from '../src/db/dialect.js';
 import * as configSvc from '../src/modules/base/services/configService.js';
 import * as contactoSvc from '../src/modules/contactos/services/contactoService.js';
 import * as prodSvc from '../src/modules/inventario/services/productoService.js';
@@ -199,7 +200,7 @@ test('NC por devolución mueve stock e imputa saldo; NC por bonificación no mue
 
 test('applySchema sincroniza nuevas columnas, índices, cobro_retenciones, v_plantillas y constantes SSOT', () => {
   withIsolatedDb(() => {
-    const colNames = (tbl) => db.prepare(`PRAGMA table_info(${tbl})`).all().map(c => c.name);
+    const colNames = (tbl) => [...columnasDeTabla(db, tbl)];
     assert.ok(colNames('contactos').includes('parent_id'));
     assert.ok(colNames('contactos').includes('tipo_contacto'));
     assert.ok(colNames('puntos_venta').includes('ubicacion_id'));

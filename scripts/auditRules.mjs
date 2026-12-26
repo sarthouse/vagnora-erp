@@ -39,12 +39,14 @@ async function main() {
     publicEngineFiles,
     cssFiles,
     docFiles,
+    testFiles,
   ] = await Promise.all([
     walkFiles(path.join(ROOT, 'src')),
     walkFiles(path.join(ROOT, 'public')),
     walkFiles(path.join(ROOT, 'public/lib/engine')),
     walkFiles(path.join(ROOT, 'public/styles'), ['.css']),
     walkFiles(path.join(ROOT, 'docs'), ['.md']),
+    walkFiles(path.join(ROOT, 'tests')),
   ]);
   const publicViewFiles = publicJsFiles.filter(f => /^public\/modules\/[^/]+\/views\//.test(rel(f)));
   const srcServiceFiles = srcAllFiles.filter(f => /^src\/modules\/[^/]+\/services\//.test(rel(f)));
@@ -60,6 +62,7 @@ async function main() {
     ...publicJsFiles,
     ...cssFiles,
     ...docFiles,
+    ...testFiles,
     path.join(ROOT, 'docs', 'DEVELOPMENT_RULES.md'),
     path.join(ROOT, 'tsconfig.json'),
   ]);
@@ -76,6 +79,22 @@ async function main() {
       const code = stripComments(line);
       if (/\bdb\.(prepare|exec)\s*\(/.test(code)) {
         errors.push(`[Regla 1 - ORM] Uso prohibido de db.prepare/exec en ${rel(file)}:${i + 1}`);
+      }
+    });
+  }
+
+  // 1b. Tests sobre la capa ORM (§20/§28): prohibido .prepare( contra la
+  // conexión en tests (la lectura de negocio va por repos/QueryBuilder).
+  // El DDL de fixtures (.exec CREATE/ALTER) sigue permitido; el único
+  // .prepare( tolerado es el nombre del propio test de arquitectura.
+  for (const file of testFiles) {
+    const r = rel(file);
+    if (r === 'tests/ormArchitecture.test.js') continue;
+    const lines = (fileContents.get(file) || '').split('\n');
+    lines.forEach((line, i) => {
+      const code = stripComments(line);
+      if (/\.prepare\s*\(/.test(code)) {
+        errors.push(`[Regla 1 - ORM Tests] SQL crudo con prepare() en test ${r}:${i + 1} (usar repos/QueryBuilder; excepciones en roadmap §28)`);
       }
     });
   }

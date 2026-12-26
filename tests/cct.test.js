@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { db } from '../src/db.js';
 import { MODELS } from '../src/db/models.js';
 import { BaseRepository } from '../src/core/BaseRepository.js';
+import { QueryBuilder } from '../src/core/QueryBuilder.js';
 import { backfillCctDesdeTextos } from '../src/db/migrations.js';
 import {
   createConvenio,
@@ -29,12 +30,14 @@ test('CCT: el backfill crea convenio/categorias desde los textos y enlaza las FK
     db.exec("ALTER TABLE empleados ADD COLUMN categoria_laboral TEXT DEFAULT ''");
     db.exec("ALTER TABLE empleado_contratos ADD COLUMN convenio_cct TEXT DEFAULT ''");
     db.exec("ALTER TABLE empleado_contratos ADD COLUMN categoria_laboral TEXT DEFAULT ''");
-    const empId = Number(db.prepare(
-      "INSERT INTO empleados (legajo, nombre, apellido, convenio_cct, categoria_laboral, sueldo_basico) VALUES (?, ?, ?, ?, ?, ?)",
-    ).run('LEG-CCT-1', 'Ana', 'CCT', 'CCT Calzado (UTICRA)', 'Oficial', 500000).lastInsertRowid);
-    db.prepare(
-      "INSERT INTO empleado_contratos (empleado_id, fecha_inicio, convenio_cct, categoria_laboral, sueldo_basico) VALUES (?, ?, ?, ?, ?)",
-    ).run(empId, '2026-01-01', 'CCT Calzado (UTICRA)', 'Oficial', 480000);
+    const empId = new QueryBuilder(db, 'empleados').insert({
+      legajo: 'LEG-CCT-1', nombre: 'Ana', apellido: 'CCT',
+      convenio_cct: 'CCT Calzado (UTICRA)', categoria_laboral: 'Oficial', sueldo_basico: 500000,
+    });
+    new QueryBuilder(db, 'empleado_contratos').insert({
+      empleado_id: empId, fecha_inicio: '2026-01-01',
+      convenio_cct: 'CCT Calzado (UTICRA)', categoria_laboral: 'Oficial', sueldo_basico: 480000,
+    });
 
     const linked1 = backfillCctDesdeTextos(db);
     assert.ok(linked1 >= 2, `se esperaban enlaces, hubo ${linked1}`);

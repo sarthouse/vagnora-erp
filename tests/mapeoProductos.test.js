@@ -4,6 +4,8 @@ import assert from 'node:assert/strict';
 import { db } from '../src/db.js';
 import { MODELS } from '../src/db/models.js';
 import { BaseRepository } from '../src/core/BaseRepository.js';
+import { QueryBuilder } from '../src/core/QueryBuilder.js';
+import { columnasDeTabla } from '../src/db/dialect.js';
 import * as prodSvc from '../src/modules/inventario/services/productoService.js';
 import { backfillVinculosProductoTienda, retirarEscalaresMapeoTienda } from '../src/db/migrations.js';
 import { vincularPublicacionMeli } from '../src/modules/mercadolibre/services/meliService.js';
@@ -39,8 +41,8 @@ test('Mapeo pasos 1 y 3: backfill desde escalares legacy, retiro de columnas e i
     db.exec('ALTER TABLE productos ADD COLUMN meli_variation_id INTEGER');
     db.exec('ALTER TABLE producto_plantillas ADD COLUMN woo_id INTEGER');
     db.exec("ALTER TABLE producto_plantillas ADD COLUMN meli_item_id TEXT DEFAULT ''");
-    db.prepare('UPDATE producto_plantillas SET woo_id = 555, meli_item_id = ? WHERE id = ?').run('MLA555', plt1);
-    db.prepare('UPDATE productos SET woo_id = 777, meli_variation_id = 55 WHERE id = ?').run(p1);
+    new QueryBuilder(db, 'producto_plantillas').where('id', plt1).update({ woo_id: 555, meli_item_id: 'MLA555' });
+    new QueryBuilder(db, 'productos').where('id', p1).update({ woo_id: 777, meli_variation_id: 55 });
 
     // Producto sin escalares, vinculado solo vía espejo Woo de otra tienda
     const plt2 = prodSvc.createPlantilla({ nombre: 'Botín' });
@@ -92,12 +94,12 @@ test('Mapeo pasos 1 y 3: backfill desde escalares legacy, retiro de columnas e i
 
     // Paso 3: con los vínculos ya poblados, las columnas escalares se retiran
     assert.equal(retirarEscalaresMapeoTienda(db), 4);
-    const colsProd = db.prepare('PRAGMA table_info(productos)').all().map(c => c.name);
-    const colsPlt = db.prepare('PRAGMA table_info(producto_plantillas)').all().map(c => c.name);
-    assert.equal(colsProd.includes('woo_id'), false);
-    assert.equal(colsProd.includes('meli_variation_id'), false);
-    assert.equal(colsPlt.includes('woo_id'), false);
-    assert.equal(colsPlt.includes('meli_item_id'), false);
+    const colsProd = columnasDeTabla(db, 'productos');
+    const colsPlt = columnasDeTabla(db, 'producto_plantillas');
+    assert.equal(colsProd.has('woo_id'), false);
+    assert.equal(colsProd.has('meli_variation_id'), false);
+    assert.equal(colsPlt.has('woo_id'), false);
+    assert.equal(colsPlt.has('meli_item_id'), false);
     assert.equal(retirarEscalaresMapeoTienda(db), 0, 'el retiro es idempotente');
 
     // Idempotencia: una segunda corrida de backfill no crea duplicados

@@ -5,7 +5,9 @@ import { DatabaseSync } from 'node:sqlite';
 import { withIsolatedDb } from './helpers/isolatedDb.js';
 import { MODELS } from '../src/db/models.js';
 import { buildCreateTableSql } from '../src/core/schemaBuilder.js';
-import { columnasDeTabla } from '../src/db/dialect.js';
+import { BaseRepository } from '../src/core/BaseRepository.js';
+import { QueryBuilder } from '../src/core/QueryBuilder.js';
+import { columnasDeTabla, existeTabla } from '../src/db/dialect.js';
 import {
   renombrarTablasPedidosARequerimientos,
   backfillCctDesdeTextos,
@@ -29,11 +31,12 @@ test('Base vieja: renombre pedidos→requerimientos conserva datos y es idempote
   renombrarTablasPedidosARequerimientos(db);
   renombrarTablasPedidosARequerimientos(db);
 
-  assert.equal(db.prepare('SELECT requerimiento FROM requerimientos WHERE id = 1').get().requerimiento, 'PED-0001');
+  const repoReq = new BaseRepository({ model: MODELS.requerimientos, db });
+  assert.equal(repoReq.findById(1).requerimiento, 'PED-0001');
   assert.ok(columnasDeTabla(db, 'requerimientos').has('requerimiento'));
   assert.ok(columnasDeTabla(db, 'requerimiento_lineas').has('requerimiento_id'));
   assert.ok(columnasDeTabla(db, 'entregas').has('requerimiento_id'));
-  assert.equal(db.prepare('SELECT COUNT(*) AS n FROM sqlite_master WHERE type = ? AND name IN (?, ?)').get('table', 'pedidos', 'pedido_lineas').n, 0);
+  assert.ok(!existeTabla(db, 'pedidos') && !existeTabla(db, 'pedido_lineas'), 'las tablas viejas ya no existen');
   db.close();
 });
 
@@ -59,18 +62,22 @@ test('Base vieja: backfill CCT desde textos crea convenios/categorías por lote 
       (1, 'CCT 123/75 (Metalurgicos)', 'Ayudante', 80);
   `);
 
+  const convenioRepo = new BaseRepository({ model: MODELS.convenios_cct, db });
+  const categoriaRepo = new BaseRepository({ model: MODELS.cct_categorias, db });
+  const empleadoRepo = new BaseRepository({ model: MODELS.empleados, db });
   const linked = backfillCctDesdeTextos(db);
   assert.equal(linked, 3);
-  assert.equal(db.prepare('SELECT COUNT(*) AS n FROM convenios_cct').get().n, 1);
-  assert.equal(db.prepare('SELECT COUNT(*) AS n FROM cct_categorias').get().n, 2);
-  const oficial = db.prepare("SELECT sueldo_basico FROM cct_categorias WHERE nombre = 'Oficial'").get();
+  assert.equal(convenioRepo.query().count(), 1);
+  assert.equal(categoriaRepo.query().count(), 2);
+  const oficial = categoriaRepo.query().where('nombre', 'Oficial').get();
   assert.equal(oficial.sueldo_basico, 150, 'la categoría conserva el sueldo máximo relevado');
-  const sinFk = db.prepare('SELECT COUNT(*) AS n FROM empleados WHERE convenio_cct_id IS NULL OR categoria_cct_id IS NULL').get().n;
+  const sinFk = empleadoRepo.query().whereNull('convenio_cct_id').count()
+    + empleadoRepo.query().whereNull('categoria_cct_id').count();
   assert.equal(sinFk, 0);
 
   assert.equal(backfillCctDesdeTextos(db), 0, 'la segunda corrida no enlaza nada nuevo');
-  assert.equal(db.prepare('SELECT COUNT(*) AS n FROM convenios_cct').get().n, 1);
-  assert.equal(db.prepare('SELECT COUNT(*) AS n FROM cct_categorias').get().n, 2);
+  assert.equal(convenioRepo.query().count(), 1);
+  assert.equal(categoriaRepo.query().count(), 2);
   db.close();
 });
 
@@ -83,7 +90,7 @@ test('Registro de migraciones: paso fallido hace rollback y no se registra; el a
     throw new Error('boom de prueba');
   });
   assert.equal(fallido.estado, 'fallida');
-  assert.equal(db.prepare('SELECT COUNT(*) AS n FROM t_prueba').get().n, 0, 'el paso fallido no deja filas');
+  assert.equal(new QueryBuilder(db, 't_prueba').count(), 0, 'el paso fallido no deja filas');
   assert.ok(!listarMigracionesAplicadas(db).some((m) => m.id === 'paso_roto'), 'el paso fallido no queda registrado');
 
   const aplicado = ejecutarPasoMigracion(db, 'paso_ok', () => {
@@ -91,7 +98,7 @@ test('Registro de migraciones: paso fallido hace rollback y no se registra; el a
     return 1;
   });
   assert.equal(aplicado.estado, 'aplicada');
-  assert.equal(db.prepare('SELECT COUNT(*) AS n FROM t_prueba').get().n, 1);
+  assert.equal(new QueryBuilder(db, 't_prueba').count(), 1);
   assert.ok(listarMigracionesAplicadas(db).some((m) => m.id === 'paso_ok' && m.aplicada_en));
 
   let ejecuciones = 0;

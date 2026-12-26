@@ -112,7 +112,7 @@ test('SMTP nativo: STARTTLS, AUTH PLAIN, MIME con adjunto y dot-stuffing sin lib
     assert.equal(sanitized.smtp_pass, undefined);
     assert.equal(sanitized.smtp_has_pass, true);
 
-    const rawDbPass = db.prepare('SELECT smtp_pass FROM empresas WHERE id = 1').get()?.smtp_pass;
+    const rawDbPass = new BaseRepository({ model: MODELS.empresas }).findById(1)?.smtp_pass;
     assert.ok(isEncryptedSecret(rawDbPass), 'smtp_pass debe almacenarse cifrado en SQLite');
     assert.notEqual(rawDbPass, 'secreto-smtp-123');
 
