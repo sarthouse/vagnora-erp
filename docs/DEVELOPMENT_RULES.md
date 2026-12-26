@@ -233,3 +233,20 @@
 - **Código de barras declarativo:** campo del spec, renderizado en la zona reservada del pie con el payload legible debajo. Payload único buscable por documento (prefijo de tipo, CUIT emisor —en compras el del proveedor—, punto de venta, número y fecha) o formato AFIP con CAE; el escaneo global lo reconoce junto al EAN legado.
 - **Frontend:** un solo motor abre rutas en pestaña nueva (`printClient`), sin blob, sin visor y sin formularios POST. Todo PDF responde `application/pdf` inline.
 - **Código muerto:** `npm run audit:code` falla si aparece un archivo JS sin importadores en todo el repo (imports dinámicos incluidos). Un endpoint o servicio legacy solo se borra cuando sus callers llegan a cero, al cerrar su fase de migración.
+
+## 19. Estándares y Criterios UI/UX Mobile (`public/styles/responsive.css`)
+
+Toda pantalla, motor UI y estilo nuevo debe cumplir estos criterios en viewports móviles (`360×800` Android, `390×844` iPhone y `<= 768px` tablet vertical):
+
+- **Breakpoints únicos:** usar `<= 1100px` (formularios 2→1 col), `<= 960px` (drawer mobile y layouts partidos), `<= 768px` (topbar compacta y tablas), `<= 640px` (KPIs 2 cols, botones de header, dropdowns anclados al viewport) y `<= 480px` (filtros 1 col). Evitar breakpoints sueltos (como `767px`).
+- **Cero overrides destructivos sobre clases base:** prohibido poner `padding: 0` genérico sobre `.card`, `.card-body`, `.btn` o `.modal` en `responsive.css`, ya que pisa variantes definidas antes en la cascada (`.dash-filter-card`, `.api-docs-index`, `.api-docs-detail`). Todo `display: none` en `responsive.css` sobre clases compartidas (como `.kpi-card`) debe ir scopeado a su contenedor (`.topbar .kpi-card`).
+- **Topbar sin superposiciones:** en `<= 768px`, la barra superior muestra solo controles esenciales (`☰`, selector de empresa compacto, notificaciones, búsqueda global y usuario). Las herramientas de escritorio (módulos en línea, escáner físico, tutoriales, toggle de tema) se ocultan o viven dentro del drawer/menú de usuario.
+- **Drawer mobile limpio:** el drawer (`.sidebar`) lleva el logo enlazado a `/` arriba; no duplicar el buscador global dentro del drawer cuando ya está accesible en la topbar.
+- **KPIs y grillas sin huérfanos:** en `<= 640px`, `.summary-cards`, `.ve-detail-kpis` y `.kv-grid` van en **2 columnas** (`repeat(2, minmax(0, 1fr))`) con `overflow-wrap: anywhere` y `font-variant-numeric: tabular-nums`. Si la cantidad de ítems es impar, el último ocupa todo el ancho (`:last-child:nth-child(odd) { grid-column: 1 / -1; }`).
+- **Jerarquía de acciones en headers:** en `<= 640px`, en `.page-header .actions` el botón primario (`.btn-primary`) sube arriba a ancho completo (`order: -1; flex: 1 1 100%;`) y los secundarios se reparten parejo debajo.
+- **Entradas táctiles y prevención de zoom iOS:** todo `input`, `select` y `textarea` (incluidos `date` y `month`) debe tener `font-size >= 16px` (`max(16px, var(--fs-md))`) en mobile. En `@media (pointer: coarse)`, los controles interactivos (`.btn-sm`, `.btn-icon`) mantienen mínimo `36×36px` (ideal `44×44px` en pantallas operativas).
+- **Paneles flotantes y modales acotados al viewport:** todo dropdown, panel de notificaciones/escaneo o menú `position: fixed` en `<= 640px` debe usar `left: 8px; right: 8px; width: auto; max-width: none; max-height: calc(100dvh - 72px); overflow-y: auto;`.
+- **Flex y scroll horizontal controlado:** prohibido usar `flex: 1 1 0` en un `textarea` o campo de texto que comparta fila con botones de toolbar en mobile (primero toolbar en `width: 100%`, luego input a ancho completo). Las tablas anchas van siempre dentro de `.table-wrap` con `overflow-x: auto` y columnas sticky `<= 130px`.
+- **Pantallas de chat / alta densidad:** ocultar `.page-header` si resta espacio crítico al contenido en `<= 768px`, permitir wrap en headers de acciones y priorizar navegación lista ↔ detalle en mobile en lugar de apilar ambos paneles.
+- **Sin vacío inferior ni doble scroll:** evitar sumar `padding-bottom` grandes simultáneamente en `.container`, `.main-content` y `#app-view::after` en mobile.
+
