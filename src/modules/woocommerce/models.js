@@ -27,6 +27,7 @@ export const WOO_MODELS = {
       auto_confirmar_venta: { type: 'INTEGER', notNull: true, default: 1, boolean: true },
       auto_registrar_cobro: { type: 'INTEGER', notNull: true, default: 1, boolean: true },
       estados_venta: { type: 'TEXT', notNull: true, default: 'processing,completed', trim: false },
+      payment_methods: { type: 'TEXT', notNull: true, default: '', trim: false },
       fecha_corte_historico: { type: 'TEXT', default: '' },
       modo_mock: { type: 'INTEGER', notNull: true, default: 0, boolean: true },
     },

@@ -5,7 +5,11 @@ import { withIsolatedDb } from './helpers/isolatedDb.js';
 import { BaseRepository } from '../src/core/BaseRepository.js';
 import { MODELS } from '../src/db/models.js';
 import * as prodSvc from '../src/modules/inventario/services/productoService.js';
-import { crearVentasHistoricasWoo } from '../src/modules/woocommerce/services/wooService.js';
+import {
+  crearVentasHistoricasWoo,
+  procesarPedidoWoo,
+  getWooConfig,
+} from '../src/modules/woocommerce/services/wooService.js';
 import { crearVentasHistoricasMeli } from '../src/modules/mercadolibre/services/meliService.js';
 
 /**
@@ -84,6 +88,37 @@ test('Bulk históricos Woo: preview, creación forzada, omitidos por estado/raw 
     const segunda = crearVentasHistoricasWoo({});
     assert.equal(segunda.creadas, 0);
     assert.equal(segunda.total_sin_venta, 2, 'el ya creado sale del universo');
+  });
+});
+
+test('Gate por método de pago (§40 previo): tienda que solo factura checkout no crea venta por transferencia', async () => {
+  await withIsolatedDb(async () => {
+    const cfg = { ...getWooConfig({ unmask: true }), payment_methods: 'mercadopago' };
+    const orden = (id, paymentMethod) => ({
+      id,
+      number: String(id),
+      status: 'completed',
+      payment_method: paymentMethod,
+      customer_id: 0,
+      currency: 'ARS',
+      date_created: '2026-12-20T10:00:00',
+      total: '1000',
+      billing: { first_name: 'Ana', last_name: 'Gate', email: `gate${id}@ejemplo.com` },
+      meta_data: [],
+      line_items: [{ name: 'Producto gate', quantity: 1, subtotal: '1000', total: '1000' }],
+    });
+
+    const porTransferencia = procesarPedidoWoo(orden(778001, 'bacs'), cfg);
+    assert.equal(porTransferencia.created, false);
+    assert.equal(porTransferencia.omitido_pago, true);
+    assert.equal(porTransferencia.venta_id, null);
+
+    const mirrorRepo = new BaseRepository({ model: MODELS.woo_pedidos });
+    const espejo = mirrorRepo.query().where('woo_id', 778001).get();
+    assert.match(espejo.sync_error, /no corresponde a esta tienda/);
+
+    const porCheckout = procesarPedidoWoo(orden(778002, 'mercadopago'), cfg);
+    assert.ok(porCheckout.venta_id, 'el gateway configurado sí crea la venta');
   });
 });
 

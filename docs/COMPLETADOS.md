@@ -12,6 +12,7 @@
 ## 2026-12-26 - Ventas históricas de integraciones (dev, sin publicar)
 
 - ✅ **Bulk de pedidos históricos (Woo/Meli):** botón en los listados que crea en lote las ventas de pedidos anteriores a la fecha de corte (preview + confirmación + reporte por ítem), forzando el corte histórico sin saltear estados no facturables ni mocks. Sin emisión fiscal masiva: cada venta se factura desde Ventas.
+- ✅ **Gate por método de pago en WooCommerce (§40 previo):** cada tienda puede limitar qué gateways factura (`payment_methods`); automático, manual y bulk lo respetan — dos empresas sobre la misma tienda facturan cada una lo suyo sin tienda global todavía.
 
 ## 2026-12-26 - Conversaciones: borradores persistidos y salud del TURN (dev, sin publicar)
 

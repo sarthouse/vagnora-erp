@@ -50,6 +50,23 @@ export function parseWooEstadosVenta(value) {
   return out.length ? out : [...ESTADOS_PEDIDO_WOO_VENTA_DEFAULT];
 }
 
+/** Gateways permitidos por tienda (§40 previo): vacío = todos. Tokens de gateway Woo (`bacs`, `mercadopago`, …). */
+export function parseWooPaymentMethods(value) {
+  const raw = Array.isArray(value) ? value : String(value || '').split(',');
+  const out = [];
+  for (const item of raw) {
+    const tok = String(item || '').trim().toLowerCase();
+    if (/^[a-z0-9_\-]+$/.test(tok) && !out.includes(tok)) out.push(tok);
+  }
+  return out.slice(0, 20);
+}
+
+export function wooPagoHabilitado(cfg, paymentMethod) {
+  const permitidos = parseWooPaymentMethods(cfg?.payment_methods);
+  if (!permitidos.length) return true;
+  return permitidos.includes(String(paymentMethod || '').trim().toLowerCase());
+}
+
 export function wooEstadoVentaLabel(status) {
   const key = String(status || '').toLowerCase();
   return ETIQUETAS_ESTADO_PEDIDO_WOO[key] || status || '—';
@@ -161,6 +178,7 @@ export function getWooConfig({ unmask = false, tienda_id = null } = {}) {
     auto_confirmar_venta: 1,
     auto_registrar_cobro: 1,
     estados_venta: ESTADOS_PEDIDO_WOO_VENTA_DEFAULT.join(','),
+    payment_methods: '',
     fecha_corte_historico: '',
     modo_mock: 0,
   };
@@ -220,6 +238,7 @@ export function saveWooConfig(b = {}, user = null) {
     auto_confirmar_venta: b.auto_confirmar_venta !== undefined ? (Number(b.auto_confirmar_venta) ? 1 : 0) : (existing?.auto_confirmar_venta ?? 1),
     auto_registrar_cobro: b.auto_registrar_cobro !== undefined ? (Number(b.auto_registrar_cobro) ? 1 : 0) : (existing?.auto_registrar_cobro ?? 1),
     estados_venta: b.estados_venta !== undefined ? parseWooEstadosVenta(b.estados_venta).join(',') : parseWooEstadosVenta(existing?.estados_venta).join(','),
+    payment_methods: b.payment_methods !== undefined ? parseWooPaymentMethods(b.payment_methods).join(',') : parseWooPaymentMethods(existing?.payment_methods).join(','),
     fecha_corte_historico: b.fecha_corte_historico !== undefined ? String(b.fecha_corte_historico || '').trim() : (existing?.fecha_corte_historico || ''),
     modo_mock: b.modo_mock !== undefined ? (Number(b.modo_mock) ? 1 : 0) : (existing?.modo_mock ?? 0),
   };
@@ -1263,6 +1282,16 @@ export function procesarPedidoWoo(order, cfg = null, user = null, opts = {}) {
       return { created: false, pedido_id: pedidoId, venta_id: null, cobro_id: null, skipped_estado: true };
     }
 
+    // Gate por método de pago (§40 previo): esta tienda solo factura los
+    // gateways configurados; el resto queda pendiente para otra empresa.
+    if (!wooPagoHabilitado(conf, String(order.payment_method || ''))) {
+      wooPedidoRepo.update(pedidoId, {
+        sync_estado: 'pendiente',
+        sync_error: `Método de pago "${String(order.payment_method || '(sin método)').trim() || '(sin método)'}" no corresponde a esta tienda: se factura en otra empresa.`,
+      }, user);
+      return { created: false, pedido_id: pedidoId, venta_id: null, cobro_id: null, omitido_pago: true };
+    }
+
     const contacto = resolveOrUpsertContactoFromWoo(order, conf, user);
     const isFiscal = Boolean(conf.diario_venta_id);
     const pricesIncludeTax = order.prices_include_tax !== false;
@@ -2208,6 +2237,10 @@ export function crearVentasHistoricasWoo({ tienda_id = null, preview = false } =
     const cfg = cfgDe(m.tienda_id);
     if (!parseWooEstadosVenta(cfg?.estados_venta).includes(status)) {
       reporte.omitidas.push({ pedido_id: m.id, numero, motivo: `Estado "${wooEstadoVentaLabel(status)}" fuera de los estados de venta configurados` });
+      continue;
+    }
+    if (!wooPagoHabilitado(cfg, String(raw.payment_method || ''))) {
+      reporte.omitidas.push({ pedido_id: m.id, numero, motivo: `Método de pago "${String(raw.payment_method || '(sin método)').trim() || '(sin método)'}" no corresponde a esta tienda` });
       continue;
     }
     reporte.elegibles += 1;

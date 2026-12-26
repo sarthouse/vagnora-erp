@@ -321,6 +321,8 @@ async function openWooPedidoDetalleModal(id, onUpdated) {
             toast(res.created ? 'Venta creada desde el pedido' : 'El pedido ya tenía una venta vinculada', 'success');
             modal.close();
             if (onUpdated) await onUpdated();
+          } else if (res?.omitido_pago) {
+            toast('Este pedido se paga con un método que no corresponde a esta tienda: lo factura la otra empresa.', 'error');
           } else {
             toast('El pedido quedó guardado sin facturar: revisá que su estado esté habilitado en Configuración.', 'error');
           }
@@ -921,6 +923,10 @@ export async function renderWooView() {
           </div>
           <span class="muted text-sm">Solo los pedidos con estos estados crean venta/cobro. Los demás se guardan como pendientes.</span>
         </div>
+        <label>Métodos de pago que factura esta tienda
+          <input type="text" name="payment_methods" value="${esc(config.payment_methods || '')}" placeholder="Ej: bacs, mercadopago" />
+          <span class="muted text-sm">IDs de gateway de WooCommerce separados por coma. Vacío = todos. Cuando dos empresas venden en la misma tienda, cada una deja solo los métodos que factura ella.</span>
+        </label>
         <div class="full"><h3 class="config-section-title">Precios y stock</h3></div>
         <label>Depósito para calcular stock
           <select name="ubicacion_stock_id">
@@ -1879,6 +1885,7 @@ export async function renderWooView() {
             diario_venta_id: fd.get('diario_venta_id') || null,
             termino_pago_id: fd.get('termino_pago_id') || null,
             estados_venta: estadosVenta,
+            payment_methods: fd.get('payment_methods') || '',
             activo: form.querySelector('[name="activo"]').checked ? 1 : 0,
             polling_activo: form.querySelector('[name="polling_activo"]').checked ? 1 : 0,
             sync_stock_auto: form.querySelector('[name="sync_stock_auto"]').checked ? 1 : 0,

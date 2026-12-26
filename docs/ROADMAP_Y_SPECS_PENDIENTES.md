@@ -755,6 +755,8 @@ Hoy el ajuste de stock es manual y directo. El circuito guiado: **snapshot** de 
 
 **Caso:** dos monotributos (dos `empresa_id`) facturan sobre **la misma tienda WooCommerce**: los pedidos pagados por transferencia los factura una empresa y los que entran por la pasarela de checkout, la otra. Hoy eso no se puede expresar: `woo_config` es empresa-scoped (cada empresa cargaría la tienda por separado con las mismas credenciales), el espejo `woo_pedidos` vive por empresa, la deduplicación es `(tienda_id, woo_id)` dentro de cada empresa, y el polling corre por empresa — dos perfiles duplicados ingestarían los pedidos dos veces y cada uno vería los pedidos del otro gateway.
 
+**Paso previo implementado ✅**: el filtro por gateway sobre el modelo actual — cada perfil de tienda (por empresa) puede declarar `payment_methods` (ids de gateway de WooCommerce; vacío = todos) y solo factura pedidos con esos métodos, tanto en la creación automática como en el botón manual «Crear venta» y en el bulk de históricos (el resto queda pendiente con el motivo legible). Con la misma tienda cargada en los dos monotributos, cada uno factura solo lo suyo, sin tienda global todavía. La tienda global de abajo sigue siendo el diseño objetivo para una sola ingesta e infraestructura compartida.
+
 **Diseño (dos capas, sin romper el aislamiento):**
 
 - **Tienda global** (nueva tabla `woo_tiendas_globales`, compartida tipo catálogo): solo la conexión — `store_url`, credenciales cifradas, secreto de webhook, activo/polling con su cursor único (`ultimo_sync_pedidos_at`) y las claves de meta del store. Una sola ingesta por tienda física, una sola rotación de credenciales.
