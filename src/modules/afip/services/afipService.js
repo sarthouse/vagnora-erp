@@ -13,7 +13,7 @@ import {
   signLoginTicketRequest,
   parseCertificateInfo,
 } from './afipCrypto.js';
-import { validateComprobanteFiscal, getMonedaAfipCode } from './fiscalRules.js';
+import { validateComprobanteFiscal, getMonedaAfipCode, codigoTipoComprobanteAfip, codigoDocumentoAfip } from './fiscalRules.js';
 import { ESTADOS_VENTA } from '../../../core/stateMachine.js';
 import { esCuitCuilValido } from '../../../../public/lib/ssotConstants.js';
 import { domainBus } from '../../../core/eventBus.js';
@@ -47,28 +47,8 @@ const ENDPOINTS = {
   },
 };
 
-// Mapeo de códigos internos de tipo_comprobante a códigos AFIP WSFEv1
-const AFIP_CBTE_TIPO = {
-  'FA-A': 1, 'ND-A': 2, 'NC-A': 3, 'REC-A': 4,
-  'FA-B': 6, 'ND-B': 7, 'NC-B': 8, 'REC-B': 9,
-  'FA-C': 11, 'ND-C': 12, 'NC-C': 13, 'REC-C': 15,
-  'FA-M': 51, 'ND-M': 52, 'NC-M': 53,
-  'FCE-A': 201, 'NDE-A': 202, 'NCE-A': 203,
-  'FCE-B': 206, 'NDE-B': 207, 'NCE-B': 208,
-  'FCE-C': 211, 'NDE-C': 212, 'NCE-C': 213,
-};
-
-const AFIP_DOC_TIPO = {
-  CUIT: 80,
-  CUIL: 86,
-  CDI: 87,
-  LE: 89,
-  LC: 90,
-  CI: 91,
-  Pasaporte: 94,
-  DNI: 96,
-  'Consumidor Final': 99,
-};
+// Códigos AFIP de comprobante y documento: registro único en fiscalRules
+// (derivado de COMPROBANTES_AR / CODIGOS_DOCUMENTO_AFIP). No duplicar acá.
 
 const AFIP_COND_IVA_RECEPTOR = {
   'Responsable Inscripto': 1,
@@ -787,7 +767,7 @@ async function emitirFacturaAfipInterno(ventaId) {
     throw new Error(`El Punto de Venta ${String(ptoVtaNum).padStart(4, '0')} no está marcado como Facturación Electrónica (WSFE) en Configuración`);
   }
 
-  const cbteTipo = AFIP_CBTE_TIPO[venta.tipo_comprobante];
+  const cbteTipo = codigoTipoComprobanteAfip(venta.tipo_comprobante);
   if (!cbteTipo) {
     throw new Error(`El tipo de comprobante "${venta.tipo_comprobante}" no tiene código AFIP WSFE mapeado`);
   }
@@ -806,7 +786,7 @@ async function emitirFacturaAfipInterno(ventaId) {
   });
 
   const docNroDigits = String(contacto.cuit || '').replace(/\D/g, '');
-  let docTipo = AFIP_DOC_TIPO[contacto.tipo_documento] ?? (docNroDigits.length === 11 ? 80 : docNroDigits.length >= 7 ? 96 : 99);
+  let docTipo = codigoDocumentoAfip(contacto.tipo_documento) ?? (docNroDigits.length === 11 ? 80 : docNroDigits.length >= 7 ? 96 : 99);
   let docNro = docTipo === 99 ? 0 : (docNroDigits || '0');
   if (docTipo !== 99 && !docNroDigits) {
     docTipo = 99;
@@ -928,7 +908,7 @@ async function emitirFacturaAfipInterno(ventaId) {
     if ((venta.clase_documento === CLASES_DOCUMENTO.NOTA_CREDITO || venta.clase_documento === CLASES_DOCUMENTO.NOTA_DEBITO) && venta.comprobante_origen_id) {
       const orig = ventaRepo.query().select('tipo_comprobante', 'punto_venta', 'numero', 'fecha').where('id', Number(venta.comprobante_origen_id)).get();
       if (orig) {
-        const origTipo = AFIP_CBTE_TIPO[orig.tipo_comprobante] || cbteTipo;
+        const origTipo = codigoTipoComprobanteAfip(orig.tipo_comprobante) || cbteTipo;
         const origPv = parseInt(String(orig.punto_venta || ptoVtaNum).replace(/\D/g, ''), 10) || ptoVtaNum;
         const numMatch = String(orig.numero || '').match(/(\d+)$/);
         const origNro = numMatch ? parseInt(numMatch[1], 10) : 0;
@@ -1191,7 +1171,7 @@ export async function constatarComprobanteAfip(params) {
     throw new Error('El proveedor debe tener un CUIT válido de 11 dígitos para constatar en AFIP');
   }
 
-  const cbteTipo = AFIP_CBTE_TIPO[params.tipoComprobante];
+  const cbteTipo = codigoTipoComprobanteAfip(params.tipoComprobante);
   if (!cbteTipo) {
     throw new Error(`El tipo de comprobante "${params.tipoComprobante}" no tiene código AFIP mapeado`);
   }

@@ -10,6 +10,7 @@ import {
   ESTADOS_PEDIDO,
 } from '../../../core/stateMachine.js';
 import { getEmpresaConfig } from '../../base/services/configService.js';
+import { codigoTipoComprobanteAfip, codigoDocumentoAfip } from './fiscalRules.js';
 
 const jurisdiccionRepo = new BaseRepository({ model: MODELS.jurisdicciones });
 const padronRepo = new BaseRepository({ model: MODELS.padron_alicuotas });
@@ -59,22 +60,8 @@ const PROVINCIA_TO_JURISDICCION = {
   'tierra del fuego': '924',
 };
 
-const AFIP_CBTE_COD = {
-  'FA-A': '001', 'ND-A': '002', 'NDA': '002', 'NC-A': '003', 'NCA': '003',
-  'FA-B': '006', 'ND-B': '007', 'NDB': '007', 'NC-B': '008', 'NCB': '008',
-  'FA-C': '011', 'ND-C': '012', 'NDC': '012', 'NC-C': '013', 'NCC': '013',
-  'FA-M': '051', 'ND-M': '052', 'NDM': '052', 'NC-M': '053', 'NCM': '053',
-  'FC-A': '001', 'FC-B': '006', 'FC-C': '011', 'FC-M': '051',
-};
-
-const AFIP_DOC_COD = {
-  CUIT: '80',
-  CUIL: '86',
-  CDI: '87',
-  DNI: '96',
-  Pasaporte: '94',
-  Otro: '99',
-};
+// Códigos AFIP de comprobante y documento: registro único en fiscalRules
+// (codigoTipoComprobanteAfip / codigoDocumentoAfip). No duplicar acá.
 
 const AFIP_ALIC_COD = {
   0: '0003',
@@ -232,7 +219,8 @@ export function sugerirPercepciones({ contacto_id, jurisdiccion_codigo, neto = 0
 
 function resolveAfipCbteCodigo(doc) {
   const tipo = String(doc.tipo_comprobante || '').toUpperCase().trim();
-  if (AFIP_CBTE_COD[tipo]) return AFIP_CBTE_COD[tipo];
+  const codigoCatalogo = codigoTipoComprobanteAfip(tipo);
+  if (codigoCatalogo !== null && codigoCatalogo !== undefined) return String(codigoCatalogo).padStart(3, '0');
   const clase = doc.clase_documento || 'factura';
   const letraMatch = tipo.match(/-(A|B|C|M)$/) || tipo.match(/(A|B|C|M)$/);
   const letra = letraMatch ? letraMatch[1] : 'B';
@@ -521,7 +509,7 @@ export function exportLibroIvaTxt({ tipo = 'ventas', desde = '', hasta = '' } = 
     const fechaYmd = fmtDateYmd(r.fecha);
     const { ptoVta, cbteNro } = splitPtoVtaYNumero(r.numero, r.punto_venta);
     const docDigits = String(r.cuit || '').replace(/\D/g, '');
-    const docCod = docDigits ? (AFIP_DOC_COD[r.tipo_documento] || '80') : '99';
+    const docCod = docDigits ? String(codigoDocumentoAfip(r.tipo_documento) ?? 99).padStart(3, '0') : '99';
     const docNro = (docDigits || '0').padStart(20, '0').slice(-20);
     const denom = padStr(r.razon_social, 30);
     const totalAbs = padNum(r.total, 15);

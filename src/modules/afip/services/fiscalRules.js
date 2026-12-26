@@ -75,14 +75,10 @@ export function normalizeCondicionIva(raw) {
 }
 
 export function canonicalizeCondicionIva(raw, fallback = 'Consumidor Final') {
+  const canon = normalizarCondicionIva(raw);
+  if (canon) return canon;
   const s = String(raw || '').trim();
-  if (!s) return fallback;
-  const code = normalizeCondicionIva(s);
-  if (code === 'RI') return 'Responsable Inscripto';
-  if (code === 'MONO') return 'Monotributo';
-  if (code === 'EXENTO') return 'Exento';
-  if (code === 'CF') return 'Consumidor Final';
-  return s;
+  return s || fallback;
 }
 
 export function normalizeRegimenIibb(raw) {
@@ -184,4 +180,58 @@ export function getMonedaAfipCode(moneda = 'ARS') {
   const norm = normalizeMoneda(moneda);
   const found = MONEDAS_AR.find(m => m.code === norm);
   return found ? found.afip : 'PES';
+}
+
+/**
+ * Normalizador único de condición frente al IVA: devuelve el valor
+ * canónico display o '' si el texto no se reconoce. Lo usan la carga de
+ * contactos y los importadores de canales (antes cada uno tenía el suyo).
+ */
+export function normalizarCondicionIva(raw) {
+  const s = String(raw || '').trim();
+  if (!s) return '';
+  const code = normalizeCondicionIva(s);
+  if (code === 'RI') return 'Responsable Inscripto';
+  if (code === 'MONO') return 'Monotributo';
+  if (code === 'EXENTO') return 'Exento';
+  if (code === 'CF') return 'Consumidor Final';
+  const norm = s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+  if (norm.includes('no alcanzado')) return 'IVA No Alcanzado';
+  if (norm.includes('no categorizado') || norm === 'nc') return 'No Categorizado';
+  return '';
+}
+
+/** Códigos AFIP de tipo de documento (único registro: emisión y Libro IVA). */
+export const CODIGOS_DOCUMENTO_AFIP = Object.freeze({
+  CUIT: 80,
+  CUIL: 86,
+  CDI: 87,
+  LE: 89,
+  LC: 90,
+  CI: 91,
+  Pasaporte: 94,
+  DNI: 96,
+  Otro: 99,
+  'Consumidor Final': 99,
+});
+
+export function codigoDocumentoAfip(tipoDocumento) {
+  const clave = String(tipoDocumento || '').trim();
+  return Object.prototype.hasOwnProperty.call(CODIGOS_DOCUMENTO_AFIP, clave) ? CODIGOS_DOCUMENTO_AFIP[clave] : null;
+}
+
+/** Alias históricos de tipos de comprobante (sin guion / FC-*) → código del catálogo. */
+const ALIAS_TIPO_COMPROBANTE_AFIP = Object.freeze({
+  NDA: 'ND-A', NCA: 'NC-A', NDB: 'ND-B', NCB: 'NC-B', NDC: 'ND-C', NCC: 'NC-C', NDM: 'ND-M', NCM: 'NC-M',
+  'FC-A': 'FA-A', 'FC-B': 'FA-B', 'FC-C': 'FA-C', 'FC-M': 'FA-M',
+});
+
+const CODIGO_AFIP_POR_TIPO = new Map(COMPROBANTES_AR.map((c) => [c.code, Number(c.codigo_afip)]));
+
+/** Código numérico AFIP de un tipo de comprobante, derivado del catálogo único. */
+export function codigoTipoComprobanteAfip(tipoComprobante) {
+  const crudo = String(tipoComprobante || '').trim().toUpperCase();
+  const canon = ALIAS_TIPO_COMPROBANTE_AFIP[crudo] || crudo;
+  const n = CODIGO_AFIP_POR_TIPO.get(canon);
+  return Number.isFinite(n) ? n : null;
 }
