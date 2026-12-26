@@ -26,6 +26,10 @@ function sendTxtDownload(res, filename, content) {
 const router = createRouter()
   .get('/api/fiscal/catalogo', () => ({ comprobantes: COMPROBANTES_AR }))
   .get('/api/fiscal/jurisdicciones', () => libroIvaSvc.listJurisdicciones())
+  .get('/api/fiscal/retenciones-sufridas', ({ query }) => libroIvaSvc.getRetencionesSufridasAnalitico({
+    desde: query.get('desde') || undefined,
+    hasta: query.get('hasta') || undefined,
+  }))
 
   .get('/api/fiscal/padron', ({ query }) => libroIvaSvc.listPadronAlicuotas({
     cuit: query.get('cuit') || undefined,

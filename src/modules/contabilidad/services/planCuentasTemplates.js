@@ -46,6 +46,7 @@ export const PLAN_CUENTAS_TEMPLATES = {
       { codigo: '1.1.07', nombre: 'Valores a Depositar', tipo: TIPOS_PLAN_CUENTA.ACTIVO, naturaleza: NATURALEZAS_CUENTA.DEUDORA, imputable: 1 },
       { codigo: '1.1.08', nombre: 'IVA Saldo a Favor', tipo: TIPOS_PLAN_CUENTA.ACTIVO, naturaleza: NATURALEZAS_CUENTA.DEUDORA, imputable: 1 },
       { codigo: '1.1.09', nombre: 'Mercado Pago a Rendir', tipo: TIPOS_PLAN_CUENTA.ACTIVO, naturaleza: NATURALEZAS_CUENTA.DEUDORA, imputable: 1, es_memo: 1 },
+      { codigo: '1.1.10', nombre: 'Anticipos de Ganancias', tipo: TIPOS_PLAN_CUENTA.ACTIVO, naturaleza: NATURALEZAS_CUENTA.DEUDORA, imputable: 1 },
       { codigo: '1.2.01', nombre: 'Bienes de Uso', tipo: TIPOS_PLAN_CUENTA.ACTIVO, naturaleza: NATURALEZAS_CUENTA.DEUDORA, imputable: 1 },
       { codigo: '1.2.02', nombre: 'Amortizaciones Acumuladas Bienes de Uso', tipo: TIPOS_PLAN_CUENTA.ACTIVO, naturaleza: NATURALEZAS_CUENTA.ACREEDORA, imputable: 1 },
       { codigo: '2.1.01', nombre: 'Proveedores', tipo: TIPOS_PLAN_CUENTA.PASIVO, naturaleza: NATURALEZAS_CUENTA.ACREEDORA, imputable: 1 },

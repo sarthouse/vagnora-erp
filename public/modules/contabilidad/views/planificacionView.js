@@ -230,10 +230,11 @@ export async function renderPlanificacionView() {
   };
 
   const draw = async () => {
-    const [recurrentes, presupuestos, comparativa] = await Promise.all([
+    const [recurrentes, presupuestos, comparativa, analitico] = await Promise.all([
       api('/api/tesoreria/asientos-recurrentes').catch(() => []),
       api(`/api/tesoreria/presupuestos-cc?periodo=${encodeURIComponent(state.periodo)}`).catch(() => []),
       api(`/api/tesoreria/presupuestos-cc/comparar?periodo=${encodeURIComponent(state.periodo)}`).catch(() => []),
+      api(`/api/fiscal/retenciones-sufridas?desde=${state.periodo}-01&hasta=${state.periodo}-31`).catch(() => null),
     ]);
     const activas = recurrentes.filter((r) => Number(r.activo) !== 0);
     const totalPres = comparativa.reduce((s, c) => s + Number(c.presupuestado || 0), 0);
@@ -287,6 +288,21 @@ export async function renderPlanificacionView() {
                 </div>
               </div>
               <div id="pres-table"></div>
+            </div>`,
+        },
+        {
+          id: 'retenciones',
+          label: 'Retenciones sufridas',
+          badge: analitico?.filas?.length || 0,
+          html: `
+            <div class="card">
+              <div class="card-header">
+                <div>
+                  <h2>Retenciones y percepciones sufridas</h2>
+                  <span class="muted text-sm">Créditos computables por impuesto (compras = percepciones sufridas; ventas = retenciones sufridas). Insumo para la liquidación de Ganancias/IIBB.</span>
+                </div>
+              </div>
+              <div id="ret-table"></div>
             </div>`,
         },
       ],
@@ -351,6 +367,22 @@ export async function renderPlanificacionView() {
                 return id ? `<button type="button" class="btn btn-sm" data-pres-del="${id}">Eliminar</button>` : '';
               },
             },
+          ],
+        });
+
+        renderDataTable(root.querySelector('#ret-table'), {
+          rows: analitico?.filas || [],
+          selectable: false,
+          paginate: false,
+          emptyText: 'Sin retenciones ni percepciones sufridas en este período.',
+          columns: [
+            {
+              label: 'Impuesto',
+              render: (r) => `<strong>${esc(r.nombre)}</strong>${r.codigo_regimen ? `<div class="muted text-sm">Régimen ${esc(r.codigo_regimen)}${r.jurisdiccion_codigo ? ` · Jur. ${esc(r.jurisdiccion_codigo)}` : ''}</div>` : ''}`,
+            },
+            { label: 'Percepciones sufridas (compras)', align: 'right', render: (r) => fmtMoney(r.compras) },
+            { label: 'Retenciones sufridas (ventas)', align: 'right', render: (r) => fmtMoney(r.ventas) },
+            { label: 'Total computable', align: 'right', render: (r) => `<strong>${fmtMoney(r.total)}</strong>` },
           ],
         });
 
