@@ -60,6 +60,18 @@ ERP/MES para PyMEs argentinas, pensado para correr **local-first** (servidor de 
 
 ## Inicio rápido y comandos
 
+**Requisitos:** Node.js 22.5+ o 24 LTS (usa `node:sqlite` nativo). **Sin dependencias npm**: no hay `npm install` que correr.
+
+**Primeros 5 minutos (demo local):**
+
+```bash
+npm run demo         # levanta una base de ejemplo local
+```
+
+1. Abrí [http://localhost:3000](http://localhost:3000) e ingresá con `admin` / `admin123`.
+2. Recorré el tutorial **“Tu primer día en Vagnora”** desde el botón de tutoriales (arriba a la derecha): empresa → contactos → productos → primera venta y primer cobro, todo con datos de ejemplo.
+3. Para producción usá `npm start` (abajo): sin usuarios, el asistente de configuración crea la empresa y el primer administrador. El paso a paso completo está en [Primera implementación](docs/PRIMERA_IMPLEMENTACION.md).
+
 ```bash
 npm start          # http://localhost:3000 (PORT configurable; al primer arranque se crea .env si falta)
 npm test           # suite node:test (tests/*.test.js)
@@ -113,6 +125,6 @@ Al entrar por primera vez, el setup crea la empresa y el primer usuario administ
 | [Vagnora para tu industria](https://sarthouse.github.io/vagnora-erp/#/PRESENTACIONES.md) | Propuestas por rubro: gráficas, calzado, servicios, textil y carpintería. |
 | [Resumen de versiones](https://sarthouse.github.io/vagnora-erp/#/CAMBIOS.md) | Qué trae cada release, de la 0.1 a la actual. |
 
-## Licencia
+## Licencia y contribución
 
-Distribuido bajo licencia **GNU General Public License v3.0 (GPL-3.0)**. Ver [LICENSE](LICENSE).
+Distribuido bajo licencia **GNU General Public License v3.0 (GPL-3.0)**. Ver [LICENSE](LICENSE). Para proponer cambios, ver [CONTRIBUTING.md](CONTRIBUTING.md) (rama `dev`, commits por tema, tests + auditoría y documentación en el mismo cambio).

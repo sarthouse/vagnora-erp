@@ -34,6 +34,28 @@
 - `/api/v1/*` es la superficie versionada recomendada; es un alias de
   `/api/*` que además devuelve los booleanos como `true/false` nativos.
 
+## Ejemplo mínimo
+
+```bash
+curl -H "Authorization: Bearer vg_live_TU_TOKEN" \
+  "http://localhost:3000/api/v1/contactos?page=1&pageSize=2"
+```
+
+Salida esperada (forma de todo listado paginado; los ítems traen los campos del recurso):
+
+```json
+{
+  "items": [
+    { "id": 1, "nombre": "Cliente Ejemplo", "es_cliente": 1 }
+  ],
+  "total": 1,
+  "page": 1,
+  "pageSize": 2
+}
+```
+
+Un error, en cambio, siempre tiene esta forma: `{ "error": "Clave inválida o ausente" }` con el código HTTP de la tabla siguiente.
+
 ## Paginación
 
 Los listados paginados responden siempre:
@@ -62,6 +84,13 @@ Todos los errores responden `{ "error": "<mensaje>" }`:
 
 Cada clave tiene su propio límite `rate_limit_rpm` (default 120, máx. 5000),
 configurable al crearla o editarla.
+
+**Límites vigentes de la API pública:** `pageSize` máximo 500; rate limit por
+clave entre 1 y 5000 rpm (header `Retry-After` al exceder); sin límite de
+tamaño de respuesta más allá de la paginación. Los límites de otros
+subsistemas (adjuntos 1–100 MB configurables, timeouts de 30 s a proveedores
+externos, cuotas de IA por usuario) son propios de cada integración y se
+documentan en [Integraciones](INTEGRACIONES.md).
 
 ## Webhooks salientes
 

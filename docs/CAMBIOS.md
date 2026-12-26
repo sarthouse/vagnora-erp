@@ -2,6 +2,7 @@
 
 > Resumen público por versión. El detalle ítem por ítem (con commits) vive en [COMPLETADOS.md](COMPLETADOS.md) y en el historial git de cada tag.
 > Las versiones se reconstruyeron desde los tags `v0.1.0` a `v0.7.1` y el changelog de tandas; la sección v0.8.0 reúne todo lo hecho después de v0.7.1.
+> Los cambios de comportamiento obligatorios para quien actualiza (breaking changes) se rotulan **«Cambio incompatible:»** dentro de su versión; el trabajo en curso vive en la sección *Sin publicar* hasta el próximo tag.
 
 ## Sin publicar (dev)
 

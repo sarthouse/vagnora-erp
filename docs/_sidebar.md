@@ -1,6 +1,6 @@
 - **Inicio**
   - [Portada](README.md)
-- **Guías de uso**
+- **Tutoriales y guías prácticas**
   - [Primera implementación](PRIMERA_IMPLEMENTACION.md)
   - [Producción y despliegue](PRODUCCION.md)
   - [Integraciones](INTEGRACIONES.md)
@@ -9,7 +9,7 @@
   - [Recorrido rápido por módulos](MODULOS.md)
 - **API Pública**
   - [Guía para integradores](API_PUBLICA.md)
-- **Desarrollo y referencia técnica**
+- **Referencia y explicación técnica**
   - [Arquitectura](ARQUITECTURA.md)
   - [Flujos funcionales](FLUJOS_FUNCIONALES.md)
   - [Specs técnicas (API y servicios)](SPECS_TECNICAS.md)

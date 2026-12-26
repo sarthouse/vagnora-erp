@@ -26,14 +26,15 @@ Detalle completo en [Recorrido rápido por módulos](MODULOS.md):
 
 Cada documento tiene **una sola audiencia y una sola fuente de verdad**; los demás enlazan en vez de copiar. Si un cambio toca una pantalla, un flujo o un contrato, se actualiza en el mismo commit el documento de su audiencia (ver *Calidad documental* en [Reglas de desarrollo](DEVELOPMENT_RULES.md#14-optimización-declarativa-documentación-viva-y-tutoriales-continuos)):
 
-| Audiencia | Dónde | Qué responde |
-|---|---|---|
-| Usuario final | [Manual de usuario](MANUAL.md) + tutoriales in-app (`public/modules/<mod>/tour.js`) | Qué hace cada pantalla, paso a paso, con límites claros |
-| Operación / implementación | [Producción](PRODUCCION.md), [Integraciones](INTEGRACIONES.md), [Primera implementación](PRIMERA_IMPLEMENTACION.md) | Cómo se instala, configura y opera cada integración |
-| Negocio / funcional | [Flujos funcionales](FLUJOS_FUNCIONALES.md), [Módulos](MODULOS.md) | Cómo se conectan los ciclos (comercial, stock, finanzas, producción) |
-| Integradores | [API pública](API_PUBLICA.md) | Contrato externo: API Keys, paginación, webhooks firmados |
-| Desarrollo / técnica | [Arquitectura](ARQUITECTURA.md), [Specs técnicas](SPECS_TECNICAS.md), [Componentes](COMPONENTES.md), [Reglas de desarrollo](DEVELOPMENT_RULES.md) | Diseño, endpoints/servicios, componentes y estándares obligatorios |
-| Histórico / planificación | [Cambios](CAMBIOS.md), [Completados](COMPLETADOS.md), [Roadmap](ROADMAP_Y_SPECS_PENDIENTES.md) | Qué se entregó (por versión), qué se cerró y qué sigue pendiente |
+La documentación se organiza en **4 pilares** (aprender / resolver / consultar / comprender); cada documento principal cumple un rol primario:
+
+| Pilar | Audiencia | Dónde | Qué responde |
+|---|---|---|---|
+| Tutoriales (aprender) | Usuario nuevo | [Primera implementación](PRIMERA_IMPLEMENTACION.md) + tutoriales in-app (`public/modules/<mod>/tour.js`) | De cero a la primera operación funcionando, guiado |
+| Guías prácticas (resolver) | Usuario operativo | [Manual de usuario](MANUAL.md), [Integraciones](INTEGRACIONES.md), [Producción](PRODUCCION.md) | Cómo resolver cada tarea o configuración concreta |
+| Referencia (consultar) | Integradores y desarrollo | [API pública](API_PUBLICA.md), [Specs técnicas](SPECS_TECNICAS.md), [Componentes](COMPONENTES.md) | Contrato exacto: endpoints, parámetros, errores y límites |
+| Explicación (comprender) | Negocio y desarrollo | [Arquitectura](ARQUITECTURA.md), [Flujos funcionales](FLUJOS_FUNCIONALES.md), [Reglas de desarrollo](DEVELOPMENT_RULES.md), [Módulos](MODULOS.md) | Por qué el sistema funciona así: ciclos, decisiones y criterios |
+| Histórico / planificación | Todas | [Cambios](CAMBIOS.md), [Completados](COMPLETADOS.md), [Roadmap](ROADMAP_Y_SPECS_PENDIENTES.md) | Qué se entregó (por versión), qué se cerró y qué sigue pendiente |
 
 ## Para desarrolladores
 
