@@ -66,7 +66,7 @@ Diseño, preprensa, impresión y troquelado como tareas encadenadas: ninguna arr
 </div>
 <div class="feature-card">
 <h3>Todo junto</h3>
-Calendario unificado, documentos, hojas de cálculo, tableros, archivos y expedientes por trabajo, en un solo lugar.
+Calendario unificado, documentos, hojas de cálculo, tableros, archivos buscables por contenido (con versiones guardadas) y expedientes por trabajo, en un solo lugar.
 </div>
 <div class="feature-card">
 <h3>1 · Medidas</h3>

@@ -67,7 +67,36 @@
       loadSidebar: true,
       subMaxLevel: 2,
       auto2top: true,
-      search: 'auto',
+      // Búsqueda acotada al contenido público: el roadmap, el historial y
+      // las reglas internas no ensucian los resultados de quien busca cómo usar algo.
+      search: {
+        paths: [
+          'README.md',
+          'PRIMERA_IMPLEMENTACION.md',
+          'PRODUCCION.md',
+          'INTEGRACIONES.md',
+          'MANUAL.md',
+          'MODULOS.md',
+          'API_PUBLICA.md',
+          'ARQUITECTURA.md',
+          'FLUJOS_FUNCIONALES.md',
+          'SPECS_TECNICAS.md',
+          'SEGURIDAD_OPERATIVA.md',
+          'COMPONENTES.md',
+          'ui-tokens.md',
+          'CAMBIOS.md',
+          'PRESENTACIONES.md',
+          'PRESENTACION_GRAFICA.md',
+          'PRESENTACION_CALZADO.md',
+          'PRESENTACION_SERVICIOS.md',
+          'PRESENTACION_TEXTIL.md',
+          'PRESENTACION_CARPINTERIA.md',
+        ],
+        placeholder: 'Buscar en la documentación',
+        noData: 'Sin resultados',
+        depth: 2,
+        hideOtherSidebarContent: true,
+      },
     };
   </script>
   <script src="https://cdn.jsdelivr.net/npm/docsify@4/lib/docsify.min.js"></script>

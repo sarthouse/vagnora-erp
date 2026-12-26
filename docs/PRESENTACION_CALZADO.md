@@ -41,7 +41,7 @@ La cotización nace de la receta del modelo, con insumos explotados y precios de
 </div>
 <div class="feature-card">
 <h3>Venta y mostrador</h3>
-Facturación electrónica ARCA, POS con escaneo por talle y lote, cuenta corriente y portal donde el cliente ve sus comprobantes y aprueba presupuestos.
+Facturación electrónica ARCA, POS con escaneo por talle y lote, cuenta corriente y portal donde el cliente ve sus comprobantes y aprueba presupuestos. Los pedidos online entran con reserva de stock al ingresar y se facturan revisando entrega y cobro antes de confirmar.
 </div>
 <div class="feature-card">
 <h3>Gente y horas</h3>

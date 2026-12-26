@@ -46,6 +46,15 @@ export function registerMeliTours() {
         body: 'En la pestaña Analítica tenés la evolución por día, semana o mes y la comparación contra el período anterior. La «Fecha de corte» deja los pedidos viejos solo como consulta (sin venta ni stock), y el Modo de prueba guarda todo como ejemplo, sin tocar ventas ni inventario.',
         tip: 'Si una orden pagada quedó en error, el botón «Reprocesar errores» la recupera sin duplicar la venta.',
       },
+      {
+        id: 'meli-reserva',
+        route: '/mercadolibre',
+        placement: 'center',
+        title: 'Paso 5: Reserva al ingresar y factura fiscal automática',
+        whatIsIt: 'La orden muestra si ya se facturó y si ya se envió/entregó, con el filtro «Sin facturar».',
+        body: 'Con «Reservar stock al ingresar» activo, una orden todavía no pagada reserva el stock sin crear la venta; al acreditarse el pago nace la venta y la reserva se traspasa sin duplicar. Si activás «Subir factura fiscal a Mercado Libre al emitir el CAE», el PDF fiscal se adjunta solo a la publicación (también podés subirlo/bajarlo a mano desde el detalle).',
+        tip: 'Con la venta anulada, «Marcar no facturado» desvincula la orden para re-facturarla sin duplicar el espejo.',
+      },
     ],
   });
 }

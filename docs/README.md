@@ -1,17 +1,53 @@
-# Vagnora ERP
+<div class="hero">
+  <div>
+    <h1>Vagnora ERP</h1>
+    <p>ERP local-first en Node.js + SQLite, sin dependencias runtime: ventas, producción, stock, tesorería, sueldos, proyectos e integraciones en una sola aplicación para PyMEs argentinas.</p>
+    <div class="hero-actions">
+      <a class="btn-primary" href="https://vng-erp-production.up.railway.app/">Probar la demo pública</a>
+    </div>
+    <div class="hero-audiencias">
+      <span class="hero-aud-label">¿Por dónde entro?</span>
+      <a class="hero-aud" href="#/PRIMERA_IMPLEMENTACION">Soy usuario nuevo</a>
+      <a class="hero-aud" href="#/PRODUCCION">Voy a implementar</a>
+      <a class="hero-aud" href="#/API_PUBLICA">Soy desarrollador</a>
+    </div>
+  </div>
+  <div>
+    <img class="hero-shot" src="assets/manual/dashboard.png" alt="Panel general de Vagnora ERP con indicadores de ventas, cobros, pagos y stock" />
+    <p class="hero-manual"><a href="#/MANUAL">Ver el manual ilustrado con capturas reales</a></p>
+  </div>
+</div>
 
-ERP local-first en Node.js + SQLite, sin dependencias runtime: ventas, producción, stock, tesorería, sueldos, proyectos e integraciones en una sola aplicación para PyMEs argentinas.
-
-**Estado: Beta activa.** El núcleo productivo es estable y usable en PyMEs locales; los criterios de salida a la 1.0 (homologación fiscal real, migraciones versionadas, operación probada en cliente) viven en [Reglas de desarrollo ](DEVELOPMENT_RULES.md#20-criterios-de-evolución-plataforma-calidad-y-escala-orden-por-valoresfuerzo).
-
-**Demo pública:** [vng-erp-production.up.railway.app](https://vng-erp-production.up.railway.app/) · **Repositorio:** [github.com/sarthouse/vagnora-erp](https://github.com/sarthouse/vagnora-erp)
+**Estado: Beta activa.** El núcleo productivo es estable y usable en PyMEs locales; los criterios de salida a la 1.0 (homologación fiscal real, migraciones versionadas, operación probada en cliente) viven en [Reglas de desarrollo](DEVELOPMENT_RULES.md#20-criterios-de-evolución-plataforma-calidad-y-escala-orden-por-valoresfuerzo). **Repositorio:** [github.com/sarthouse/vagnora-erp](https://github.com/sarthouse/vagnora-erp)
 
 ## Empezar
 
-- [Primera implementación](PRIMERA_IMPLEMENTACION.md) — de la instalación a la primera venta cobrada y la primera compra pagada.
-- [Manual de usuario](MANUAL.md) — guía ilustrada por módulo, con pasos y capturas reales.
-- [Producción](PRODUCCION.md) — instalación, reverse proxy, HTTPS, backups y checklist de salida.
-- [Integraciones](INTEGRACIONES.md) — canales, correo, Slack y el worker compartido.
+<div class="feature-grid">
+<div class="feature-card">
+<h3>Primera implementación</h3>
+De la instalación a la primera venta cobrada y la primera compra pagada.
+
+[Empezar ahora](PRIMERA_IMPLEMENTACION.md)
+</div>
+<div class="feature-card">
+<h3>Manual de usuario</h3>
+Guía ilustrada por módulo, con pasos y capturas reales.
+
+[Ir al manual](MANUAL.md)
+</div>
+<div class="feature-card">
+<h3>Producción</h3>
+Instalación, reverse proxy, HTTPS, backups y checklist de salida.
+
+[Guía de producción](PRODUCCION.md)
+</div>
+<div class="feature-card">
+<h3>Integraciones</h3>
+Canales online, correo, Slack y el worker compartido.
+
+[Ver integraciones](INTEGRACIONES.md)
+</div>
+</div>
 
 ## Capacidades
 

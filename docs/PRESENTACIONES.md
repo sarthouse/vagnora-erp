@@ -35,5 +35,27 @@ Presupuestos a medida, despiece de materiales, órdenes por ambiente y entregas 
 </div>
 </div>
 
+
+
+
+
+
+
+
+
+<!-- capacidades:inicio (generado por scripts/presentacionesSync.mjs desde MODULOS.md; no editar a mano) -->
+
+## Capacidades por módulo
+
+- **Ventas, POS y catálogo público:** Presupuestos, ventas y facturación fiscal ARCA/AFIP con CAE, QR · POS con sesión de caja propia por cajero, escaneo de código de · Catálogo público · Comisiones de vendedores y comisionistas con planes por · Pedidos de venta internos · Canales online unificados
+- **Compras, contactos y CRM:** Compras · Contactos · CRM
+- **Inventario, MRP y rutas de stock:** Stock por movimientos, con lotes que vencen primero o entran primero · Órdenes de producción por etapas con facón a taller externo, · Rutas de stock push/pull · Conteo cíclico guiado · Flotas y hojas de ruta
+- **Tesorería, contabilidad y crédito:** Partida doble automática, libro IVA, balances y conciliación bancaria por CSV · eCheqs · Préstamos tomados · Carpeta de crédito · Estados contables completos · Presupuestos y calendario fiscal · Cobranza sistemática · Activos fijos · Integridad contable en la base
+- **RRHH, nómina y kiosco:** Legajos, contratos CCT versionados, licencias sincronizadas, · Kiosco de fichaje · Control horario
+- **Proyectos y expedientes:** Kanban · Miembros por proyecto · Hitos y sprints · importación y exportación Markdown · Presupuesto vs. real · Plantillas de proyecto · Tareas que se repiten
+- **Legal, portal e integraciones:** Sociedades, expedientes judiciales y documentos privados cifrados con · Legal societario y concursal · Documentos · Archivos · Portal autenticado y enlaces públicos por token; API REST versionada · Canales WooCommerce, Mercado Libre y Mercado Pago con credenciales · Conversaciones · Importación masiva con previsualización · Panel, tableros y operación
+
+<!-- capacidades:fin -->
+
 - Demo pública: [vng-erp-production.up.railway.app](https://vng-erp-production.up.railway.app/)
 - Repositorio: [github.com/sarthouse/vagnora-erp](https://github.com/sarthouse/vagnora-erp)

@@ -37,7 +37,7 @@ Placas y tableros, madera maciza y herrajes ingresan por lote en placas, metros 
 </div>
 <div class="feature-card">
 <h3>El trabajo como proyecto</h3>
-Cada mueble o ambiente es un proyecto con cliente, responsable, hitos con avance, tareas encadenadas, documentos, planos adjuntos y horas registradas de cada etapa.
+Cada mueble o ambiente es un proyecto con cliente, responsable, hitos con avance, tareas encadenadas, documentos, planos adjuntos (buscables por contenido, con historial de versiones) y horas registradas de cada etapa; el presupuesto vs. real se ve en la misma ficha.
 </div>
 <div class="feature-card">
 <h3>Entregas e instalación</h3>

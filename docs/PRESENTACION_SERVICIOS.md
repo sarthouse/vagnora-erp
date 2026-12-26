@@ -37,8 +37,9 @@ Las horas trabajadas quedan en planillas sueltas, los expedientes de cada client
 </div>
 <div class="feature-card">
 <h3>Documentos y expedientes</h3>
-- Documentos con Markdown, cláusulas reutilizables y firma electrónica de contratos y recibos
-- Expedientes por cliente con vencimientos en el calendario
+- Documentos con Markdown, cláusulas reutilizables, historial de versiones con restauración y firma electrónica de contratos y recibos
+- Expedientes por cliente con vencimientos en el calendario, contratos que vencen solos con alerta y carpetas con acceso restringido por usuario o grupo
+- Legal societario para tus clientes: participaciones, comunicaciones con vencimiento, libros de actas y concursos con créditos verificados
 - Facturación de servicios ARCA/AFIP y cuenta corriente
 </div>
 <div class="feature-card">

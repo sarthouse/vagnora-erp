@@ -41,7 +41,7 @@ Telas e insumos con tarifa por proveedor en rollos o docenas. El sistema normali
 </div>
 <div class="feature-card">
 <h3>Venta y reparto</h3>
-Facturación electrónica ARCA, POS por talle y color, remitos de entrega y hojas de ruta para repartir a clientes y locales, con seguimiento del envío.
+Facturación electrónica ARCA, POS por talle y color, remitos de entrega y hojas de ruta para repartir a clientes y locales, con seguimiento del envío. Los archivos de molde y ficha se buscan por contenido y guardan cada versión al reemplazarse.
 </div>
 <div class="feature-card">
 <h3>Temporada como proyecto</h3>

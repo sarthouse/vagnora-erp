@@ -86,6 +86,18 @@ Contratar o ejecutar un pentest autenticado sobre **staging idéntico a producci
 
 Reglas: autorización escrita del titular, ventana acordada, **nunca** contra la base productiva con datos reales, y hallazgos reprocesados hasta cierre con el script interno + suite completa en verde.
 
+## Release: checklist de publicación
+
+De la rama `dev` al tag, en orden (nada de esto se saltea; el merge a `main` va solo con orden explícita):
+
+1. **Borrador de notas:** `npm run release:notes --version X.Y.Z` genera el texto agrupado por tipo desde el último tag; revisalo y pegalo en `CAMBIOS.md` (sección *Sin publicar* → `vX.Y.Z` con fecha). Todo cambio incompatible va rotulado «**Cambio incompatible:**» (también en el cuerpo del commit, así el generador lo destaca).
+2. **Completados:** con `--completados`, el mismo script escupe las líneas borrador para `COMPLETADOS.md`; redactalas a mano desde ahí si hace falta.
+3. **Bump sincronizado:** `package.json` + lockfile, badge «Beta (vX.Y.Z)» y nota de versión del `README.md` raíz — los tres juntos en un commit `chore(release): bump vX.Y.Z`. La auditoría (Regla 13) exige la sección `vX.Y.Z` presente en CAMBIOS.md.
+4. **Verde completo:** `npm run check` (auditorías + tests) en verde sobre el commit del bump.
+5. **Tag:** `git tag vX.Y.Z` sobre ese commit; el push de ramas/tags va solo con orden explícita. Al pushear el tag, el workflow `Release` genera las notas desde el tag anterior con `scripts/releaseNotes.mjs` y las publica como GitHub Release (no despliega nada: Hostinger sigue redesplegando desde `main`).
+6. **Promoción:** al mergear `dev → main`, la sección *Sin publicar* de CAMBIOS y el bump quedan del lado de `main`; verificar que el despliegue (Railway/Hostinger) tome el tag y hacer un smoke de arranque + login.
+7. **Hostinger (deploy desde `main`):** el push a `main` redespliega solo, así que antes del merge: (a) confirmar en hPanel el `NODE_ENV` de la app Node — con `production` el gate de respaldo frena el arranque si la base no tiene un restore drill `ok` reciente (35 días): correr el ensayo desde Seguridad operativa o definir `VAGNORA_SKIP_BACKUP_GATE=1` transitorio y sacarlo tras el primer arranque sano; (b) exportar una copia de cada `.sqlite` como respaldo previo; (c) verificar que el secreto `HOSTINGER_API_TOKEN` exista en GitHub (sin él, la purga de caché de CDN la hace solo el arranque); (d) apenas mergeado, mirar `logs/` del primer arranque (migraciones por paso) y hacer smoke: login + una venta/cobro de prueba. Si el arranque falla por el gate, la salida es la variable de bypass del punto (a), no revertir a ciegas: los pasos de esquema son aditivos.
+
 ## Observaciones conocidas (aceptadas, con mitigación)
 
 | Observación | Estado / mitigación |

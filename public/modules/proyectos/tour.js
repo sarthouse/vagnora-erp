@@ -52,6 +52,33 @@ export function registerProyectosTours() {
         body: 'Generá el enlace desde Configuración, sección de feeds de calendario, y pegalo en la app de calendario que uses: se actualiza solo.',
         tip: 'El enlace es secreto: si se filtra, revocá el feed y generá uno nuevo.',
       },
+      {
+        id: 'pry-presupuesto',
+        route: '/proyectos',
+        placement: 'center',
+        title: 'Presupuesto vs. real por centro de costo',
+        whatIsIt: 'Cada proyecto puede llevar su centro de costo contable y comparar lo presupuestado contra lo asentado, en su propia ficha.',
+        body: 'Cargá el centro de costo en la ficha del proyecto: el panel «Presupuesto vs. real» suma los presupuestos de ese centro en el rango del proyecto y le resta lo efectivamente asentado en Contabilidad con el mismo centro. Sin centro, manda el presupuesto en pesos de la ficha.',
+        tip: 'El desvío sobre umbral también aparece como alerta en el estado operativo.',
+      },
+      {
+        id: 'pry-plantillas',
+        route: '/proyectos',
+        placement: 'center',
+        title: 'Proyectos desde plantilla',
+        whatIsIt: 'Una estructura tipo (hitos con sus tareas y documentos base) instanciable en un clic, con fechas relativas al inicio elegido.',
+        body: 'Creá el proyecto eligiendo una plantilla: nacen el proyecto, sus hitos y tareas con vencimientos corridos desde la fecha de inicio, y los documentos base en borrador. Todo queda editable y la plantilla no se toca.',
+        tip: 'Las tareas de la plantilla pueden nacer ya recurrentes (diaria/semanal/mensual).',
+      },
+      {
+        id: 'pry-recurrentes',
+        route: '/tareas',
+        placement: 'center',
+        title: 'Tareas que se repiten solas',
+        whatIsIt: 'Una tarea con recurrencia crea su próxima ocurrencia al completarse, sin que nadie la rearme.',
+        body: 'Marcá una tarea como diaria, semanal o mensual: al pasarla a Completada nace la siguiente de la serie (checklist limpio, mismo responsable y proyecto). Para pausar la serie, limpiá la recurrencia en la ficha.',
+        tip: 'Recompletar la misma tarea no duplica la siguiente: la serie lleva una sola continuación por vuelta.',
+      },
     ],
   });
 

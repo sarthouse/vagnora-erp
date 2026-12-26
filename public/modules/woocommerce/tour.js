@@ -46,6 +46,24 @@ export function registerWooTours() {
         body: 'En la pestaña Analítica ves la evolución de la facturación por día, semana o mes (con gráfico), la comparación contra el período anterior, y los rankings de productos, provincias y envíos. Elegí fechas Desde/Hasta para enfocarte en un tramo puntual.',
         tip: 'Las alertas de arriba resumen pedidos en backorder, errores de sincronización y productos sin vincular.',
       },
+      {
+        id: 'woo-pedidos',
+        route: '/woo',
+        placement: 'center',
+        title: 'Paso 5: Pedidos, reserva al ingresar y generación revisable',
+        whatIsIt: 'Cada pedido muestra por separado si ya se facturó y si ya se entregó, con el filtro «Sin facturar» para encontrar rápido los pendientes.',
+        body: 'Si activás «Reservar stock al ingresar», un pedido que todavía no se puede facturar (por ejemplo pago pendiente) reserva el stock del depósito apenas entra, sin crear la venta: se ve con la insignia Reservado y se libera sola al facturar o cancelar. Al crear la venta desde el detalle podés revisar antes la entrega, el cobro y el depósito; y desde la grilla podés crear ventas de varios pedidos elegidos en lote. Si una venta se anula, «Marcar no facturado» desvincula el pedido para volver a facturarlo.',
+        tip: 'La píldora «Sin facturar» no muestra los ya facturados: es el filtro diario para barrer pendientes.',
+      },
+      {
+        id: 'woo-global',
+        route: '/woo',
+        placement: 'center',
+        title: 'Paso 6 (opcional): Una tienda, dos empresas',
+        whatIsIt: 'Si dos empresas venden en la misma tienda física, la conexión se comparte una sola vez y cada pedido se despacha a la empresa dueña de su método de pago.',
+        body: 'En Configuración agrupá las tiendas actuales en una tienda global (botón «Agrupar tiendas actuales»): queda una sola conexión/polling/webhook y cada perfil conserva sus métodos de pago, su diario y su CUIT. Solo un perfil publica stock y precios en la tienda física.',
+        tip: 'La migración es idempotente y la credencial se rota una sola vez para toda la tienda.',
+      },
     ],
   });
 }
