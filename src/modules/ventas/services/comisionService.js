@@ -20,6 +20,76 @@ export const COMISION_SM = createStateMachine({
   [ESTADOS_COMISION.ANULADA]: [],
 }, { label: 'Comisión de Venta' });
 
+/**
+ * Núcleo puro de comisiones (§20): base imponible y comisión por línea/día
+ * sin base de datos. La regla manda por producto, después por categoría, y
+ * si no hay regla aplica el porcentaje default del plan. Las NC revierten
+ * con signo −1. `lineas` ya trae `producto_costo` y `categoria_id` resueltos.
+ */
+export function calcularBaseYComision({ venta, lineas = [], plan, reglas = [] }) {
+  const sign = venta.clase_documento === CLASES_DOCUMENTO.NOTA_CREDITO ? -1 : 1;
+  let baseTotal = 0;
+  let comisionTotal = 0;
+
+  if (lineas.length > 0) {
+    for (const l of lineas) {
+      const sub = Number(l.subtotal || 0);
+      const qty = Number(l.cantidad || 1);
+      const iva = Number(l.alicuota_iva || 0);
+      let baseLinea = sub;
+      if (plan.base_imponible === BASES_IMPONIBLE_COMISION.TOTAL) {
+        baseLinea = Number((sub * (1 + iva / 100)).toFixed(2));
+      } else if (plan.base_imponible === BASES_IMPONIBLE_COMISION.MARGEN) {
+        baseLinea = Number((sub - Number(l.producto_costo || 0) * qty).toFixed(2));
+      }
+
+      const regla = reglas.find((r) => r.producto_id && Number(r.producto_id) === Number(l.producto_id))
+        || reglas.find((r) => r.categoria_id && Number(r.categoria_id) === Number(l.categoria_id));
+      const pct = regla ? Number(regla.porcentaje || 0) : Number(plan.porcentaje_default || 0);
+      const fijo = regla ? Number(regla.monto_fijo || 0) * qty : 0;
+
+      baseTotal += baseLinea * sign;
+      comisionTotal += ((baseLinea * pct) / 100 + fijo) * sign;
+    }
+  } else {
+    const baseDoc = plan.base_imponible === BASES_IMPONIBLE_COMISION.TOTAL
+      ? Number(venta.total || 0)
+      : Number(venta.neto || venta.total || 0);
+    baseTotal = baseDoc * sign;
+    comisionTotal = ((baseDoc * Number(plan.porcentaje_default || 0)) / 100) * sign;
+  }
+
+  return {
+    baseTotal: Number(baseTotal.toFixed(2)),
+    comisionTotal: Number(comisionTotal.toFixed(2)),
+  };
+}
+
+/**
+ * Prorrateo por cobro (planes venta_cobrada): un cobro parcial devenga solo
+ * la proporción cobrada y la suma acumulada nunca supera el total (el último
+ * movimiento ajusta por diferencia). Puro: montos ya resueltos por el servicio.
+ */
+export function prorratearComisionPorCobro({ baseTotal, comisionTotal, montoCobro, totalVentaAbs, sumaPrevia }) {
+  const ratio = (montoCobro !== null && montoCobro !== undefined && totalVentaAbs > 0)
+    ? Math.min(1, Math.max(0, montoCobro / totalVentaAbs))
+    : 1;
+  let prorrateada = Number((comisionTotal * ratio).toFixed(2));
+  let restante = Number((comisionTotal - sumaPrevia).toFixed(2));
+  if (comisionTotal >= 0) {
+    restante = Math.max(0, restante);
+    if (ratio >= 1 || prorrateada > restante) prorrateada = restante;
+  } else {
+    restante = Math.min(0, restante);
+    if (ratio >= 1 || prorrateada < restante) prorrateada = restante;
+  }
+  const factor = comisionTotal !== 0 ? prorrateada / comisionTotal : ratio;
+  return {
+    baseTotal: Number((baseTotal * factor).toFixed(2)),
+    comisionTotal: prorrateada,
+  };
+}
+
 export class ComisionService {
   constructor({
     planRepo = new BaseRepository({ model: MODELS.comision_planes }),
@@ -224,40 +294,7 @@ export class ComisionService {
       .where('vl.venta_id', venta.id)
       .all();
 
-    const sign = venta.clase_documento === CLASES_DOCUMENTO.NOTA_CREDITO ? -1 : 1;
-    let baseTotal = 0;
-    let comisionTotal = 0;
-
-    if (lineas.length > 0) {
-      for (const l of lineas) {
-        const sub = Number(l.subtotal || 0);
-        const qty = Number(l.cantidad || 1);
-        const iva = Number(l.alicuota_iva || 0);
-        let baseLinea = sub;
-        if (plan.base_imponible === BASES_IMPONIBLE_COMISION.TOTAL) {
-          baseLinea = Number((sub * (1 + iva / 100)).toFixed(2));
-        } else if (plan.base_imponible === BASES_IMPONIBLE_COMISION.MARGEN) {
-          baseLinea = Number((sub - Number(l.producto_costo || 0) * qty).toFixed(2));
-        }
-
-        const regla = reglas.find((r) => r.producto_id && Number(r.producto_id) === Number(l.producto_id))
-          || reglas.find((r) => r.categoria_id && Number(r.categoria_id) === Number(l.categoria_id));
-        const pct = regla ? Number(regla.porcentaje || 0) : Number(plan.porcentaje_default || 0);
-        const fijo = regla ? Number(regla.monto_fijo || 0) * qty : 0;
-
-        baseTotal += baseLinea * sign;
-        comisionTotal += ((baseLinea * pct) / 100 + fijo) * sign;
-      }
-    } else {
-      const baseDoc = plan.base_imponible === BASES_IMPONIBLE_COMISION.TOTAL
-        ? Number(venta.total || 0)
-        : Number(venta.neto || venta.total || 0);
-      baseTotal = baseDoc * sign;
-      comisionTotal = ((baseDoc * Number(plan.porcentaje_default || 0)) / 100) * sign;
-    }
-
-    baseTotal = Number(baseTotal.toFixed(2));
-    comisionTotal = Number(comisionTotal.toFixed(2));
+    let { baseTotal, comisionTotal } = calcularBaseYComision({ venta, lineas, plan, reglas });
 
     // Prorrateo por cobro (planes venta_cobrada): un cobro parcial devenga
     // solo la proporcion cobrada de la base, y la suma acumulada de la venta
@@ -266,23 +303,11 @@ export class ComisionService {
     if (cobro_id) {
       const totalVentaAbs = Math.abs(Number(venta.total || 0));
       const montoCobro = this._montoCobradoParaVenta(venta, cobro_id, monto_cobro);
-      const ratio = (montoCobro !== null && totalVentaAbs > 0)
-        ? Math.min(1, Math.max(0, montoCobro / totalVentaAbs))
-        : 1;
-      let prorrateada = Number((comisionTotal * ratio).toFixed(2));
       const sumaPrevia = Number(previosNoAnulados
         .reduce((s, m) => s + Number(m.importe_comision || 0), 0).toFixed(2));
-      let restante = Number((comisionTotal - sumaPrevia).toFixed(2));
-      if (comisionTotal >= 0) {
-        restante = Math.max(0, restante);
-        if (ratio >= 1 || prorrateada > restante) prorrateada = restante;
-      } else {
-        restante = Math.min(0, restante);
-        if (ratio >= 1 || prorrateada < restante) prorrateada = restante;
-      }
-      const factor = comisionTotal !== 0 ? prorrateada / comisionTotal : ratio;
-      baseTotal = Number((baseTotal * factor).toFixed(2));
-      comisionTotal = prorrateada;
+      ({ baseTotal, comisionTotal } = prorratearComisionPorCobro({
+        baseTotal, comisionTotal, montoCobro, totalVentaAbs, sumaPrevia,
+      }));
     }
     const pctEfectivo = baseTotal !== 0 ? Number(((comisionTotal / baseTotal) * 100).toFixed(2)) : Number(plan.porcentaje_default || 0);
 

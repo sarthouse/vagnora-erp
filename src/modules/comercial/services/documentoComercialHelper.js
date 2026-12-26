@@ -16,7 +16,7 @@ function parseImpuestosIds(raw) {
   return [...new Set(arr.map(Number).filter(n => Number.isInteger(n) && n > 0))];
 }
 
-function getImpuestosCatalogMap(repo = impCfgRepo) {
+export function getImpuestosCatalogMap(repo = impCfgRepo) {
   const rows = typeof repo?.query === 'function'
     ? repo.query().select('id', 'nombre', 'tipo', 'aplica_a', 'alicuota_defecto', 'incluido_en_precio', 'activo').all()
     : (typeof repo?.findAll === 'function' ? repo.findAll() : []);
@@ -57,10 +57,14 @@ export function sanitizeDocumentoLineas(lineas, {
   tipoComprobante = 'FA-B',
   defaultUdm = 'unidades',
   allowTiposLinea = false,
+  catalogoImpuestos = null,
 } = {}) {
   if (!Array.isArray(lineas)) return [];
   const noIva = caracter === 'interno' || /-C$/i.test(String(tipoComprobante || ''));
-  const impMap = getImpuestosCatalogMap();
+  // Núcleo puro (§20): con catálogo inyectado no se toca la base; sin él se
+  // lee una sola vez (lazy: solo si alguna línea referencia impuestos).
+  let impMap = catalogoImpuestos;
+  const mapaImpuestos = () => (impMap ??= getImpuestosCatalogMap());
   const sanitizadas = lineas.map(l => {
     const tipo_linea = allowTiposLinea && ['producto', 'envio', 'descuento', 'recargo'].includes(l.tipo_linea)
       ? l.tipo_linea
@@ -76,7 +80,7 @@ export function sanitizeDocumentoLineas(lineas, {
     let ivaIncluidoEnPrecio = false;
     if (!noIva && impIds.length > 0) {
       const ivaImpuestos = impIds
-        .map(id => impMap.get(id))
+        .map(id => mapaImpuestos().get(id))
         .filter(imp => imp && imp.tipo === TIPOS_IMPUESTO.IVA);
       alicuota_iva = ivaImpuestos.reduce((s, imp) => s + Number(imp.alicuota_defecto || 0), 0);
       ivaIncluidoEnPrecio = ivaImpuestos.some(imp => Number(imp.incluido_en_precio) === 1);
@@ -182,11 +186,15 @@ export function assertNumeroDocumentoLibre(repo, { tipo_comprobante = '', punto_
   }
 }
 
-export function sanitizeDocumentoImpuestos(impuestos, neto) {
+export function sanitizeDocumentoImpuestos(impuestos, neto, catalogoImpuestos = null) {
   if (!Array.isArray(impuestos)) return [];
-  const impMap = getImpuestosCatalogMap();
+  let impMap = catalogoImpuestos;
+  const cfgDe = (id) => {
+    impMap ??= getImpuestosCatalogMap();
+    return impMap.get(Number(id));
+  };
   return impuestos.map(imp => {
-    const cfg = imp.impuesto_id ? impMap.get(Number(imp.impuesto_id)) : null;
+    const cfg = imp.impuesto_id ? cfgDe(imp.impuesto_id) : null;
     const nombre = (imp.nombre || '').trim() || (cfg?.nombre || '').trim();
     const tipo = [TIPOS_IMPUESTO.PERCEPCION, TIPOS_IMPUESTO.RETENCION, TIPOS_IMPUESTO.OTRO].includes(imp.tipo)
       ? imp.tipo
@@ -210,6 +218,7 @@ export function sanitizeDocumentoImpuestos(impuestos, neto) {
 export function computeDocumentoTotales(lineas, rawImpuestos, {
   fallbackNeto = 0,
   fallbackAlicuotaIva = 0,
+  catalogoImpuestos = null,
 } = {}) {
   const neto = lineas.length > 0
     ? Number(lineas.reduce((s, l) => s + l.subtotal, 0).toFixed(2))
@@ -218,10 +227,10 @@ export function computeDocumentoTotales(lineas, rawImpuestos, {
     ? Number(lineas.reduce((s, l) => s + (Number(l.iva_monto) || 0), 0).toFixed(2))
     : Number((neto * Math.max(0, Number(fallbackAlicuotaIva || 0)) / 100).toFixed(2));
   const alicuotaIva = neto > 0 ? Number(((ivaMonto / neto) * 100).toFixed(2)) : 0;
-  const impuestos = sanitizeDocumentoImpuestos(rawImpuestos, neto);
+  const impMap = catalogoImpuestos ?? getImpuestosCatalogMap();
+  const impuestos = sanitizeDocumentoImpuestos(rawImpuestos, neto, impMap);
   const explicitImpIds = new Set(impuestos.map(i => Number(i.impuesto_id)).filter(Boolean));
   const extraFromLineas = new Map();
-  const impMap = getImpuestosCatalogMap();
   for (const l of lineas) {
     const ids = Array.isArray(l.impuestos_ids) ? l.impuestos_ids : parseImpuestosIds(l.impuestos_json);
     for (const id of ids) {

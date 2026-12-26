@@ -5,7 +5,7 @@ import { getEmpresaConfig } from '../../base/services/configService.js';
 
 const r2 = (n) => Number(Number(n || 0).toFixed(2));
 
-function canalDeVenta(venta) {
+export function canalDeVenta(venta) {
   const src = String(venta?.external_source || '').trim().toLowerCase();
   if (src.includes('mercadolibre') || src.includes('meli')) return 'mercadolibre';
   if (src.includes('woocommerce') || src.includes('woo')) return 'web';
@@ -13,7 +13,7 @@ function canalDeVenta(venta) {
   return 'directo';
 }
 
-function pctCanal(canal, configsPorCanal) {
+export function pctCanal(canal, configsPorCanal) {
   const cfg = configsPorCanal.get(canal);
   if (!cfg) return 0;
   return Math.max(0,
@@ -23,63 +23,34 @@ function pctCanal(canal, configsPorCanal) {
     + Number(cfg.gestion_pct || 0));
 }
 
-export class MargenConsolidadoService {
-  constructor(deps = {}) {
-    this.ventaRepo = deps.ventaRepo || new BaseRepository({ model: MODELS.ventas });
-    this.ventaLineaRepo = deps.ventaLineaRepo || new BaseRepository({ model: MODELS.venta_lineas });
-    this.productoRepo = deps.productoRepo || new BaseRepository({ model: MODELS.productos });
-    this.loteRepo = deps.loteRepo || new BaseRepository({ model: MODELS.lotes });
-    this.canalConfigRepo = deps.canalConfigRepo || new BaseRepository({ model: MODELS.canal_costos_config });
-    this.usuarioRepo = deps.usuarioRepo || new BaseRepository({ model: MODELS.usuarios });
-    this.contactoRepo = deps.contactoRepo || new BaseRepository({ model: MODELS.contactos });
-    this.getEmpresaConfigFn = deps.getEmpresaConfigFn || getEmpresaConfig;
-  }
-
-
 /**
- * Margen consolidado (MVP): ingresos netos de ventas confirmadas menos CMV
- * (costo del lote consumido, o costo/promedio del producto según método de
- * valuación de la empresa) menos cargos de canal estimados desde la
- * configuración de costos por canal (`canal_costos_config`). Las NC
- * restan (signo -1). Sin prorrateo de indirectos todavía.
+ * Núcleo puro del margen (§20): sin base de datos. Entran filas ya leídas
+ * (ventas, líneas, productos, lotes y configs de canal) y sale el mismo
+ * resultado que consume el servicio. Invariantes: por fila
+ * margen_neto = ingresos − cmv − cargos_canal; las NC restan (signo −1);
+ * el costo unitario es el del lote si existe, si no el del producto
+ * (promedio o costo según método de valuación).
  */
-  getMargenConsolidado({ desde = null, hasta = null, agrupar = 'producto' } = {}) {
+export function calcularMargenConsolidado({
+  ventas = [],
+  lineas = [],
+  productos = [],
+  lotes = [],
+  configsCanal = [],
+  metodoPromedio = false,
+  agrupar = 'producto',
+  usuarioPorId = new Map(),
+  contactoPorId = new Map(),
+} = {}) {
   const modo = String(agrupar || 'producto');
   const porProducto = modo === 'producto';
   const porVendedor = modo === 'vendedor';
-  const qb = this.ventaRepo.query('v')
-    .select('v.id', 'v.fecha', 'v.estado', 'v.clase_documento', 'v.external_source', 'v.total', 'v.neto', 'v.vendedor_usuario_id', 'v.comisionista_contacto_id', 'v.contacto_id')
-    .whereIn('v.estado', [ESTADOS_VENTA.CONFIRMADA, ESTADOS_VENTA.ENTREGADA]);
-  if (desde) qb.where('v.fecha', '>=', String(desde).slice(0, 10));
-  if (hasta) qb.where('v.fecha', '<=', String(hasta).slice(0, 10));
-  const ventas = qb.all();
-  if (!ventas.length) return { agrupar: modo, filas: [], totales: { ingresos: 0, cmv: 0, cargos_canal: 0, margen_neto: 0, margen_pct: 0 } };
-
-  const ventaIds = ventas.map((v) => v.id);
   const ventaPorId = new Map(ventas.map((v) => [Number(v.id), v]));
-  const lineas = this.ventaLineaRepo.query('vl')
-    .select('vl.venta_id', 'vl.producto_id', 'vl.cantidad', 'vl.subtotal', 'vl.lote_id')
-    .whereIn('vl.venta_id', ventaIds)
-    .all();
-
-  const usuarioPorId = new Map();
-  const contactoPorIdMargen = new Map();
-  if (porVendedor) {
-    for (const u of this.usuarioRepo.query().all()) usuarioPorId.set(Number(u.id), u.nombre || u.username || '');
-    for (const c of this.contactoRepo.query().all()) contactoPorIdMargen.set(Number(c.id), c.nombre || '');
-  }
-  const prodIds = [...new Set(lineas.map((l) => Number(l.producto_id)).filter(Boolean))];
-  const prodPorId = new Map(
-    (prodIds.length ? this.productoRepo.query().whereIn('id', prodIds).all() : []).map((p) => [Number(p.id), p]),
-  );
-  const loteIds = [...new Set(lineas.map((l) => Number(l.lote_id)).filter(Boolean))];
-  const lotePorId = new Map(
-    (loteIds.length ? this.loteRepo.query().whereIn('id', loteIds).all() : []).map((l) => [Number(l.id), l]),
-  );
-  const configsPorCanal = new Map(
-    this.canalConfigRepo.query().where('activo', 1).all().map((c) => [String(c.canal), c]),
-  );
-  const metodoPromedio = this.getEmpresaConfigFn()?.metodo_valuacion_inventario === 'promedio';
+  const prodPorId = new Map(productos.map((p) => [Number(p.id), p]));
+  const lotePorId = new Map(lotes.map((l) => [Number(l.id), l]));
+  const configsPorCanal = configsCanal instanceof Map
+    ? configsCanal
+    : new Map(configsCanal.map((c) => [String(c.canal), c]));
 
   const grupos = new Map();
   const filaDe = (clave, base) => {
@@ -108,7 +79,7 @@ export class MargenConsolidadoService {
           vendedor_nombre: venta.vendedor_usuario_id
             ? (usuarioPorId.get(Number(venta.vendedor_usuario_id)) || `Usuario #${venta.vendedor_usuario_id}`)
             : (venta.comisionista_contacto_id
-              ? (contactoPorIdMargen.get(Number(venta.comisionista_contacto_id)) || `Contacto #${venta.comisionista_contacto_id}`)
+              ? (contactoPorId.get(Number(venta.comisionista_contacto_id)) || `Contacto #${venta.comisionista_contacto_id}`)
               : 'Sin vendedor'),
           canal,
         })
@@ -146,9 +117,6 @@ export class MargenConsolidadoService {
     margen_neto: acc.margen_neto + f.margen_neto,
   }), { ingresos: 0, cmv: 0, cargos_canal: 0, margen_neto: 0 });
   return {
-    agrupar: modo,
-    desde: desde || null,
-    hasta: hasta || null,
     filas,
     totales: {
       ingresos: r2(totales.ingresos),
@@ -157,6 +125,71 @@ export class MargenConsolidadoService {
       margen_neto: r2(totales.margen_neto),
       margen_pct: totales.ingresos !== 0 ? r2((totales.margen_neto / totales.ingresos) * 100) : 0,
     },
+  };
+}
+
+export class MargenConsolidadoService {
+  constructor(deps = {}) {
+    this.ventaRepo = deps.ventaRepo || new BaseRepository({ model: MODELS.ventas });
+    this.ventaLineaRepo = deps.ventaLineaRepo || new BaseRepository({ model: MODELS.venta_lineas });
+    this.productoRepo = deps.productoRepo || new BaseRepository({ model: MODELS.productos });
+    this.loteRepo = deps.loteRepo || new BaseRepository({ model: MODELS.lotes });
+    this.canalConfigRepo = deps.canalConfigRepo || new BaseRepository({ model: MODELS.canal_costos_config });
+    this.usuarioRepo = deps.usuarioRepo || new BaseRepository({ model: MODELS.usuarios });
+    this.contactoRepo = deps.contactoRepo || new BaseRepository({ model: MODELS.contactos });
+    this.getEmpresaConfigFn = deps.getEmpresaConfigFn || getEmpresaConfig;
+  }
+
+
+/**
+ * Margen consolidado (MVP): ingresos netos de ventas confirmadas menos CMV
+ * (costo del lote consumido, o costo/promedio del producto según método de
+ * valuación de la empresa) menos cargos de canal estimados desde la
+ * configuración de costos por canal (`canal_costos_config`). Las NC
+ * restan (signo -1). Sin prorrateo de indirectos todavía.
+ * La matemática vive en `calcularMargenConsolidado` (pura, §20); este método
+ * solo lee las filas y delega.
+ */
+  getMargenConsolidado({ desde = null, hasta = null, agrupar = 'producto' } = {}) {
+  const modo = String(agrupar || 'producto');
+  const porVendedor = modo === 'vendedor';
+  const qb = this.ventaRepo.query('v')
+    .select('v.id', 'v.fecha', 'v.estado', 'v.clase_documento', 'v.external_source', 'v.total', 'v.neto', 'v.vendedor_usuario_id', 'v.comisionista_contacto_id', 'v.contacto_id')
+    .whereIn('v.estado', [ESTADOS_VENTA.CONFIRMADA, ESTADOS_VENTA.ENTREGADA]);
+  if (desde) qb.where('v.fecha', '>=', String(desde).slice(0, 10));
+  if (hasta) qb.where('v.fecha', '<=', String(hasta).slice(0, 10));
+  const ventas = qb.all();
+  if (!ventas.length) return { agrupar: modo, filas: [], totales: { ingresos: 0, cmv: 0, cargos_canal: 0, margen_neto: 0, margen_pct: 0 } };
+
+  const ventaIds = ventas.map((v) => v.id);
+  const lineas = this.ventaLineaRepo.query('vl')
+    .select('vl.venta_id', 'vl.producto_id', 'vl.cantidad', 'vl.subtotal', 'vl.lote_id')
+    .whereIn('vl.venta_id', ventaIds)
+    .all();
+
+  const usuarioPorId = new Map();
+  const contactoPorIdMargen = new Map();
+  if (porVendedor) {
+    for (const u of this.usuarioRepo.query().all()) usuarioPorId.set(Number(u.id), u.nombre || u.username || '');
+    for (const c of this.contactoRepo.query().all()) contactoPorIdMargen.set(Number(c.id), c.nombre || '');
+  }
+  const prodIds = [...new Set(lineas.map((l) => Number(l.producto_id)).filter(Boolean))];
+  const productos = prodIds.length ? this.productoRepo.query().whereIn('id', prodIds).all() : [];
+  const loteIds = [...new Set(lineas.map((l) => Number(l.lote_id)).filter(Boolean))];
+  const lotes = loteIds.length ? this.loteRepo.query().whereIn('id', loteIds).all() : [];
+  const configsCanal = this.canalConfigRepo.query().where('activo', 1).all();
+  const metodoPromedio = this.getEmpresaConfigFn()?.metodo_valuacion_inventario === 'promedio';
+
+  const { filas, totales } = calcularMargenConsolidado({
+    ventas, lineas, productos, lotes, configsCanal, metodoPromedio,
+    agrupar: modo, usuarioPorId, contactoPorId: contactoPorIdMargen,
+  });
+  return {
+    agrupar: modo,
+    desde: desde || null,
+    hasta: hasta || null,
+    filas,
+    totales,
   };
 }
 
