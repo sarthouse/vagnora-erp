@@ -170,14 +170,37 @@ export async function renderPlanificacionView() {
     });
   };
 
-  const openPresupuestoForm = () => {
+  const centrosExistentes = async () => {
+    const [porAsientos, presupuestosPrevios] = await Promise.all([
+      api('/api/tesoreria/mayor-dimension?dimension=centro_costo&desde=2020-01-01&hasta=2999-12-31').catch(() => []),
+      api('/api/tesoreria/presupuestos-cc').catch(() => []),
+    ]);
+    const set = new Set();
+    for (const f of (porAsientos || [])) {
+      const v = String(f.dimension || '').trim();
+      if (v && v !== 'Sin asignar') set.add(v);
+    }
+    for (const p of (presupuestosPrevios || [])) {
+      const v = String(p.centro_costo || '').trim();
+      if (v) set.add(v);
+    }
+    return [...set].sort((a, b) => a.localeCompare(b));
+  };
+
+  const openPresupuestoForm = async () => {
+    const centros = await centrosExistentes().catch(() => []);
     showFormModal({
       title: 'Nuevo presupuesto por centro de costo',
       submitText: 'Guardar presupuesto',
       initialState: { periodo: state.periodo, centro_costo: '', cuenta_codigo: '', monto_presupuestado: '', nota: '' },
       fields: [
         { name: 'periodo', label: 'Período *', type: 'month', required: true },
-        { name: 'centro_costo', label: 'Centro de costo *', type: 'text', required: true },
+        {
+          name: 'centro_costo', label: 'Centro de costo *', type: 'combobox', required: true, allowFreeText: true,
+          placeholder: 'Buscar o escribir centro…',
+          help: 'Elegí uno existente o escribí uno nuevo: tiene que coincidir con el que usan los asientos, si no el real da 0.',
+          items: centros.map((c) => ({ value: c, label: c })),
+        },
         { name: 'cuenta_codigo', label: 'Cuenta (opcional)', type: 'select', options: opcionesCuentas(true) },
         { name: 'monto_presupuestado', label: 'Monto presupuestado *', type: 'number', required: true },
         { name: 'nota', label: 'Nota', type: 'text' },

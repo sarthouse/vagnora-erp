@@ -896,7 +896,7 @@ export async function renderPagoFormView() {
           <div class="ve-doc-field">
             <label class="ve-doc-field-label">Cuenta contable (gasto o a cancelar)</label>
             <div class="ve-doc-field-ctrl">
-              <select name="plan_cuenta_id">
+              <select name="plan_cuenta_id" id="pag-plan-cuenta">
                 <option value="">-- Automática --</option>
                 ${cuentasEgreso.map(pc => `<option value="${pc.id}">${esc(pc.codigo)} — ${esc(pc.nombre)}</option>`).join('')}
               </select>
@@ -965,6 +965,13 @@ export async function renderPagoFormView() {
     onAfterMount: () => {
       const getPagoLineas = mountMediosLines(root.querySelector('#pag-medios-box'), cuentas, null, { mode: 'pago', chequesEnCartera });
       bindPuntoVentaSeq(root.querySelector('#pag-pv'), root.querySelector('#pag-num'), 'pago', api);
+      // La categoría sigue a la cuenta elegida: evita texto libre divergente
+      // del plan (lo que después se presupuesta y se compara por centro/cuenta).
+      root.querySelector('#pag-plan-cuenta')?.addEventListener('change', (e) => {
+        const plan = (planCuentas || []).find((pc) => String(pc.id) === String(e.target.value));
+        const cat = root.querySelector('#form-nuevo-pago [name="categoria_gasto"]');
+        if (plan && cat) cat.value = plan.nombre;
+      });
       bindNumeroPadding(root.querySelector('#pag-num'), () => ({
         pvDefault: root.querySelector('#pag-pv')?.value || 1,
         prefijo: nextPagoSeq?.prefijo || '',
