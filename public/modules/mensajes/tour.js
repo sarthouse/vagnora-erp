@@ -32,7 +32,7 @@ export function registerMensajesTours() {
         placement: 'center',
         title: 'Bot, /estado y tu presencia',
         whatIsIt: 'Vagnora Bot responde consultas en su DM (también con barra: /stock, /resumen, /grafico flujo…), y /estado cambia tu texto libre de presencia.',
-        body: 'En el DM del bot escribí consultas como stock <producto>, ventas de hoy, resumen o grafico flujo. Con /estado <texto> (ej. /estado hola, como va) tu equipo ve ese texto junto a tu presencia; /estado solo lo limpia. Es distinto del selector Disponible/Ocupado/Ausente de abajo.',
+        body: 'En el DM del bot escribí consultas como stock <producto>, ventas de hoy, resumen o grafico flujo. Cada comando pide el mismo permiso que su pantalla: sin permiso, el bot lo dice en vez de mostrar el dato. Con /ia <pregunta> (si está activada) podés preguntar en lenguaje natural —ventas del mes, saldo de caja, vencimientos— y la IA consulta herramientas de solo lectura con tu permiso. Con /estado <texto> (ej. /estado hola, como va) tu equipo ve ese texto junto a tu presencia; /estado solo lo limpia. Es distinto del selector Disponible/Ocupado/Ausente de abajo.',
         tip: 'En un canal, mencioná @vagnora.bot seguido del comando para que responda ahí mismo.',
       },
     ],

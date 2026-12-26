@@ -26,6 +26,7 @@ Cambios ya mergeados en trabajo sobre `dev`, pendientes de próximo tag:
 
 - **WooCommerce**: los dígitos del documento mandan sobre el tipo declarado (11 = CUIT/CUIL, 7-8 = DNI Consumidor Final); campo tipo de documento configurable por tienda; solo los estados facturables crean venta/cobro.
 - **Conversaciones**: menú de comandos unificado (`/ayuda` abre el menú, sin enviar nada al bot), el rayito queda solo para respuestas rápidas, búsqueda global desde la sidebar andando, y `/estado` guarda efectivamente tu texto de presencia.
+- **Bot con permisos e IA con datos**: cada comando pide el mismo permiso que su pantalla (sin permiso, el bot lo avisa), y con `ia <pregunta>` —si la IA del bot está activada— podés preguntar en lenguaje natural (ventas del mes, saldo de caja, vencimientos) y la respuesta sale de consultar herramientas de solo lectura con tu permiso, sin inventar números.
 
 ### Informes y correo
 

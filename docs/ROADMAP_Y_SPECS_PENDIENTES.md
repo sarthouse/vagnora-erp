@@ -18,7 +18,7 @@
 | 7 | §16 Optimización de carga: blobs en MeLi/MP, lazy por pestaña, paginación Woo, `import()` por ruta | S/M | Medición HAR ya hecha; el resto es cableado |
 | 8 | §9 Gastos de vehículos y empleados (dimensión en el gasto, bitácora con costo/km, rendiciones) | M | Independiente; reutiliza pagos, compras, anticipos y centro de costo |
 | 9 | §13 Circuito requerimiento→orden completo (parciales, snapshot al lanzar, aviso al taller) | M | Taller por defecto y guardia anti-duplicado ya entraron |
-| 10 | §15 IA aplicada (sugerir respuesta, resumir hilo; compras desde foto/PDF) | M | `IaService` multi-proveedor ya operativo como V1 |
+| 10 | §15 IA aplicada (sugerir respuesta, resumir hilo; compras desde foto/PDF) | M | Bot v2 con herramientas hecho; quedan CRM/Meli, compras por foto y catálogo |
 | 11 | §22 Calidad formal (no conformidades, cuarentena, CAPA, evaluación de proveedores/talleres) | M | QC por etapa ya existe; esto lo formaliza |
 | 12 | §23 Activos fijos completo (depreciación automática, bajas, revalúo) | M | ✅ Cerrado: automática por worker + cierre mensual, baja por venta y revalúo con asiento |
 | 13 | §26 Estados contables completos y valuaciones normativas (EFE, patrimonio, notas, RECPAM, VNR, previsiones, revalúo ME, impuesto diferido) | M/L | Habilitable por empresa según régimen; RECPAM/diferido solo si aplica |
@@ -354,9 +354,11 @@ Ya entró la base: el requerimiento tiene taller por defecto (precedencia receta
 - Una empresa nueva nace con su árbol de ubicaciones sembrado, sin pasos manuales.
 
 
-## 15. Expansión de IA sobre el motor multi-proveedor — [PENDIENTE M]
+## 15. Expansión de IA sobre el motor multi-proveedor — [EN CURSO]
 
 Con `IaService` (Gemini, OpenAI y Claude cifrado por empresa, rate-limit y feature flag) ya operativo como V1 en Conversaciones, los siguientes frentes reutilizan esa misma base manteniendo siempre la regla de **asistente de consulta o borrador** (nunca confirma asientos, CAE ni movimientos de stock de forma autónoma):
+
+**Avance ✅ — Bot v2 (primer bullet, hecho):** `IaService.preguntarConHerramientas` con herramientas de solo lectura provistas por el bot: el modelo elige UNA herramienta en JSON (`stock_producto`, `ventas_periodo`, `saldo_caja`, `vencimientos`, `ordenes_activas`, `resumen_hoy`), el servidor la ejecuta con sus propios permisos (mismo gate que las pantallas) y la segunda llamada redacta **solo con los datos devueltos**; sin herramienta no inventa datos de la empresa. En el mismo paso, los comandos clásicos del bot quedaron gateados por permiso de su pantalla (antes cualquier usuario autenticado podía pedir `caja`/`costos`): `reporte`/`tablero` ya filtraban por fuente. Verificado en `tests/iaService.test.js` y `tests/crmConversaciones.test.js`. Quedan los bullets de CRM/Meli, compras por foto/PDF, catálogo y conciliación.
 
 - **Bot de Conversaciones v2 (consultas de solo lectura)**: exponer herramientas acotadas de solo lectura sobre los servicios del ERP (stock por SKU, ventas del período, saldo de caja, estado de OPs/requerimientos y vencimientos) para responder en lenguaje natural sin memorizar comandos.
 - **CRM y Preguntas de Mercado Libre / WhatsApp**: botón *«Sugerir respuesta»* que pre-llena el borrador leyendo los últimos mensajes y el stock/precio real del producto consultado (con envío manual del operador), y botón *«Resumir hilo»* para guardar una nota interna en CRM o Casos/RMA.
@@ -610,6 +612,14 @@ El motor `renderHierarchyTree` (`public/lib/engine/viewsEngine.js`) ya cubre la 
 - Reparentar un nodo con hijos/movimientos pide confirmación y nunca crea un ciclo (el backend rechaza ancestros como destino).
 - El teclado sigue siendo una vía completa de operación del árbol (sin drag obligatorio).
 - El roll-up visible se calcula en el caller desde datos ya cargados (sin N+1 ni endpoints nuevos por nodo).
+
+## 31. Tareas periódicas del usuario — [PENDIENTE S · condicional]
+
+Caso futuro registrado a pedido (2026-12-26): tareas de usuario que se repiten solas ("todos los lunes revisá el stock bajo", "el día 5 cargá la plantilla de sueldos"). Hoy **no existe recurrencia de usuario**: las tareas son de un solo vencimiento (`tareas.fecha_vencimiento` + recordatorios), los mensajes programados son one-shot (`mensajes_programados.programado_en`) y lo periódico que ya importa —reportes y resumen— quedó cubierto por los envíos programados de §21. Se difiere a propósito: un RRULE completo (excepciones, fines de semana, feriados) sería sobreingeniería sin un caso concreto que lo pida.
+
+### Disparador para activarlo
+
+Un pedido concreto de un cliente de "avisarme/crearme esto todos los X" que no alcance con un envío programado (§21) ni un recordatorio. Alcance acotado si se activa: frecuencia simple diaria/semanal/mensual con día y hora (mismo patrón que `envios_programados`, sin librería de reglas), la corrida crea la tarea/recordatorio nuevo en vez de reabrir el anterior, y la serie se puede pausar desde la ficha de la tarea.
 
 
 

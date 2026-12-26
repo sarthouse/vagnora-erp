@@ -9,6 +9,11 @@
 - ✅ **Activos fijos completo (§23):** depreciación mensual automática por worker (`amortizacion_mensual`) e integrada al cierre mensual (idempotente, sin amortizar altas posteriores al período), baja por venta con comprobante interno de contado asociado y resultado contra el valor neto contable, y revalúo con asiento a la Reserva por Revalúo (3.1.03) o a resultado, con constancia en observaciones (`924255f`).
 - ✅ **Envíos programados (§21):** resumen del dueño, tableros y reportes guardados por correo en horario/frecuencia por empresa (cola `envios_programados`, registro en Correo, degradación legible sin SMTP), más fuente de stock, pivote de dos dimensiones, exportación PDF declarativa y comandos del bot `reporte <nombre>` / `tablero <nombre>` (`6fb64f9`, `f013a29`).
 
+## 2026-12-26 - Bot con permisos e IA v2 con herramientas (dev, sin publicar)
+
+- ✅ **Gate de permisos en los comandos del bot:** cada comando de datos exige el permiso de su pantalla (`caja` → `tesoreria.ver`, `ventas` → `ventas.ver`, `stock` → `inventario.ver`, etc.; `resumen` filtra por sección y deja siempre las tareas propias) — antes cualquier usuario autenticado podía pedirlos (`286c50f`).
+- ✅ **IA Bot v2 (§15, primer frente):** `ia <pregunta>` elige una herramienta de solo lectura (`stock_producto`, `ventas_periodo`, `saldo_caja`, `vencimientos`, `ordenes_activas`, `resumen_hoy`), ejecutada en el servidor con el permiso del usuario, y redacta solo con los datos devueltos; sin herramienta no inventa datos de la empresa (`18eb6da`).
+
 ## 2026-12-26 - Planificación contable, VEPs e indicadores de ciclo (dev, sin publicar)
 
 - · **Pantallas de recurrentes y presupuestos (§29):** administración completa de plantillas recurrentes (editor de líneas con cuadre en vivo, activación, generación manual de vencidos vía `POST /api/tesoreria/asientos-recurrentes/generar`) y presupuestos por centro de costo con comparativo, en `/contabilidad/planificacion` (`05bdf82`).
