@@ -8,6 +8,7 @@ import { json, handlePdfPrint, createRouter, orNotFound, parsePaginationParams, 
 import { specRemito, detalleDesdeSnapshotRemito } from '../print/remitoDeclarativo.js';
 import { defaultStockRutasService } from '../services/stockRutasService.js';
 import { defaultFirmaElectronicaService } from '../../proyectos/services/firmaService.js';
+import * as canalPublishSvc from '../../base/services/canalPublishService.js';
 
 const mapOpToRemito = (op) => ({
   ...op,
@@ -161,6 +162,9 @@ const router = createRouter()
 
   .post('/api/productos/edicion-masiva/preview', ({ body }) => prodCatSvc.previewEdicionMasivaPrecios(body || {}))
   .post('/api/productos/edicion-masiva/aplicar', ({ body, user }) => prodCatSvc.aplicarEdicionMasivaPrecios(body || {}, user))
+  .post('/api/productos/publicar-canales', async ({ body }) => canalPublishSvc.publicarProductoEnCanales(
+    Array.isArray(body?.producto_ids) ? body.producto_ids : (body?.producto_id ? [body.producto_id] : []),
+  ))
   .get('/api/productos/:id/historial-precios', ({ params }) => prodCatSvc.listHistorialPrecios({ producto_id: Number(params.id) }))
   .put('/api/productos/:id', ({ params, body, user }) => {
     orNotFound(prodCatSvc.updateProducto(Number(params.id), body, { origen: 'manual', user }), 'Producto no encontrado');

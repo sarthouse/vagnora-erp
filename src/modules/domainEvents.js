@@ -38,6 +38,7 @@ import { defaultTareaService } from './proyectos/services/tareaService.js';
 import { defaultConversacionesService } from './mensajes/services/conversacionesService.js';
 import { WEBHOOK_EVENTS } from './base/services/apiDocsService.js';
 import { dispatchWebhookEvent } from './base/services/webhookService.js';
+import { programarPublicacionCanales } from './base/services/canalPublishService.js';
 import { defaultSlackNotificacionesService, SLACK_EVENTS } from './base/services/slackNotificacionesService.js';
 
 const ubicacionEvtRepo = new BaseRepository({ model: MODELS.ubicaciones });
@@ -379,6 +380,17 @@ export function registerDomainSubscribers() {
   domainBus.on('operacion_stock.confirmada', ({ operacion, lineas, user }) => {
     try { defaultStockRutasService.evaluarReglasPush(operacion, lineas, user); } catch { /* una regla nunca tumba la confirmación */ }
   }, { id: 'operacion_stock.confirmada:stock_rutas_push', priority: 60 });
+
+  // ── Publicación unificada de catálogo (§29): cambio de precio → canales ───
+  domainBus.on('producto.actualizado', ({ producto_id }) => {
+    const dbName = getCurrentDbName();
+    const empresaId = getActiveEmpresaId() || 1;
+    setImmediate(() => {
+      runWithDatabase(dbName, () => runWithEmpresa(empresaId, () => {
+        programarPublicacionCanales([producto_id]);
+      })).catch(() => {});
+    });
+  }, { id: 'producto.actualizado:publicar_canales', priority: 50 });
 
   // ── Proyectos: Integración Cross-App (CRM, Ventas, MRP) ───────────────────
   domainBus.on('crm.oportunidad_ganada', ({ oportunidad, user }) => {

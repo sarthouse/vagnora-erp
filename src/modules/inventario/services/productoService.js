@@ -3,6 +3,7 @@ import { getActiveEmpresaId } from '../../../core/empresaContext.js';
 import { MODELS } from '../../../db/models.js';
 import { applyListOptions } from '../../../routes/http.js';
 import { TIPOS_IMPUESTO, ESTRATEGIAS_SALIDA_STOCK } from '../../../core/stateMachine.js';
+import { domainBus } from '../../../core/eventBus.js';
 
 class PlantillaRepository extends BaseRepository {
   constructor() {
@@ -622,6 +623,11 @@ export class ProductoService {
       observacion: meta.observacion || '',
       user: meta.user || null,
     });
+    // Publicación unificada en canales: solo cuando cambia el precio
+    // (el stock lo empujan los propios movimientos por el listener habitual).
+    if (Number(existing.precio || 0) !== nextPrecio) {
+      try { domainBus.emit('producto.actualizado', { producto_id: existing.id }); } catch { /* secundario */ }
+    }
     return true;
   }
 

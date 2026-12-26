@@ -7,6 +7,7 @@ import { BaseRepository } from '../src/core/BaseRepository.js';
 import * as contactoSvc from '../src/modules/contactos/services/contactoService.js';
 import { resolveOrUpsertContactoFromWoo } from '../src/modules/woocommerce/services/wooService.js';
 import { buscarVentaPorClaveExterna } from '../src/modules/base/services/clavesExternasService.js';
+import { publicarProductoEnCanales, programarPublicacionCanales } from '../src/modules/base/services/canalPublishService.js';
 
 /**
  * Integración entre canales online: identidad única de cliente, dedup
@@ -74,5 +75,24 @@ test('Dedup declarativa (§29): la venta importada se encuentra por (fuente, cla
     assert.equal(buscarVentaPorClaveExterna('mercadolibre', '88123'), null, 'la clave es por fuente: no cruza canales');
     assert.equal(buscarVentaPorClaveExterna('fuente_inventada', '88123'), null);
     assert.equal(buscarVentaPorClaveExterna('woocommerce', ''), null);
+  });
+});
+
+test('Publicación unificada (§29): sin canales configurados no rompe ni inventa envíos', async () => {
+  await withIsolatedDb(async () => {
+    const vacio = await publicarProductoEnCanales([]);
+    assert.deepEqual(vacio, { canales: [] });
+
+    // Producto inexistente y sin mapeos en ningún canal: cada canal
+    // habilitado responde (ok o con su error como dato), nunca lanza.
+    const resultado = await publicarProductoEnCanales([999999999]);
+    assert.ok(Array.isArray(resultado.canales));
+    for (const entrada of resultado.canales) {
+      assert.ok(['woocommerce', 'mercadolibre'].includes(entrada.canal));
+      assert.equal(typeof entrada.ok, 'boolean');
+    }
+
+    // El debounce de cambio de precio no debe lanzar.
+    programarPublicacionCanales([999999999]);
   });
 });
