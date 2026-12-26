@@ -112,6 +112,9 @@ async function main() {
   }
 
   // 5. SQL Injection: db.prepare/exec con interpolación fuera de core/db
+  // dialect.js: PRAGMA table_info interpola el nombre de tabla validado
+  // contra IDENT_OK (los identificadores no admiten parámetros enlazados);
+  // sin esa validación previa el script no encontraría el nombre.
   const sqlCoreAllow = new Set([
     'src/core/BaseRepository.js',
     'src/core/QueryBuilder.js',
@@ -120,6 +123,7 @@ async function main() {
     'src/db/schema.js',
     'src/db/migrations.js',
     'src/db/connection.js',
+    'src/db/dialect.js',
   ]);
   let dynamicSqlHits = 0;
   for (const file of srcFiles) {
