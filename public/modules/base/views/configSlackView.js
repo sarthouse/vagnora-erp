@@ -41,6 +41,7 @@ const COLA_LABELS = {
   notificaciones_salientes: 'Avisos de Slack',
   asientos_recurrentes: 'Asientos recurrentes',
   amortizacion_mensual: 'Amortización mensual de activos',
+  envios_programados: 'Envíos programados (tableros/reportes)',
   sms_salientes: 'SMS salientes',
   webhooks_reintentos: 'Reintentos de avisos automáticos',
   woo_polling: 'Pedidos de WooCommerce',

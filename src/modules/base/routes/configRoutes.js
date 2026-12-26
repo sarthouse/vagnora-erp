@@ -17,6 +17,7 @@ import { hasPermission, registrarAccesoUsuario } from '../services/authService.j
 import { defaultDispatchWorkerService } from '../services/dispatchWorkerService.js';
 import { defaultDriveBackupService } from '../services/driveBackupService.js';
 import { defaultReportesBiService } from '../services/reportesBiService.js';
+import { defaultEnviosProgramadosService } from '../services/enviosProgramadosService.js';
 import { defaultCalendarFeedService } from '../../proyectos/services/calendarFeedService.js';
 import { defaultDataExchangeService } from '../services/intercambioDatosService.js';
 import { defaultS3CompatibleService } from '../services/s3CompatibleService.js';
@@ -538,6 +539,59 @@ const router = createRouter()
     }
     return { ok: orNotFound(defaultReportesBiService.eliminarTablero(Number(params.id), user) ? true : null, 'Tablero no encontrado') };
   })
+  .post('/api/config/bi/exportar-pdf', async ({ body, user }) => {
+    if (user && !hasPermission(user, 'sistema.config')) {
+      const err = new Error('Permiso denegado (sistema.config)');
+      err.status = 403;
+      throw err;
+    }
+    const resultado = defaultReportesBiService.ejecutar(body || {}, user);
+    const pdf = await defaultReportesBiService.generarPdfReporte({
+      titulo: String(body?.titulo || 'Reporte'),
+      resultado,
+    });
+    return { filename: pdf.filename, mime_type: 'application/pdf', data_base64: Buffer.from(pdf.buffer).toString('base64') };
+  }, { status: 200 })
+  .get('/api/config/bi/envios', ({ user }) => {
+    if (user && !hasPermission(user, 'sistema.config')) {
+      const err = new Error('Permiso denegado (sistema.config)');
+      err.status = 403;
+      throw err;
+    }
+    return defaultEnviosProgramadosService.listarEnvios();
+  })
+  .post('/api/config/bi/envios', ({ body, user }) => {
+    if (user && !hasPermission(user, 'sistema.config')) {
+      const err = new Error('Permiso denegado (sistema.config)');
+      err.status = 403;
+      throw err;
+    }
+    return defaultEnviosProgramadosService.crearEnvio(body || {}, user);
+  }, { status: 201 })
+  .put('/api/config/bi/envios/:id', ({ params, body, user }) => {
+    if (user && !hasPermission(user, 'sistema.config')) {
+      const err = new Error('Permiso denegado (sistema.config)');
+      err.status = 403;
+      throw err;
+    }
+    return orNotFound(defaultEnviosProgramadosService.actualizarEnvio(Number(params.id), body || {}, user), 'Envío programado no encontrado');
+  }, { status: 200 })
+  .del('/api/config/bi/envios/:id', ({ params, user }) => {
+    if (user && !hasPermission(user, 'sistema.config')) {
+      const err = new Error('Permiso denegado (sistema.config)');
+      err.status = 403;
+      throw err;
+    }
+    return { ok: orNotFound(defaultEnviosProgramadosService.eliminarEnvio(Number(params.id), user) ? true : null, 'Envío programado no encontrado') };
+  })
+  .post('/api/config/bi/envios/:id/enviar', async ({ params, user }) => {
+    if (user && !hasPermission(user, 'sistema.config')) {
+      const err = new Error('Permiso denegado (sistema.config)');
+      err.status = 403;
+      throw err;
+    }
+    return orNotFound(await defaultEnviosProgramadosService.enviarEnvio(Number(params.id)), 'Envío programado no encontrado');
+  }, { status: 200 })
 
   // --- IMPORTACION CSV / JSON / XLSX ---
   .post('/api/importar/contactos', ({ body }) => importSvc.importContactos(importSvc.resolverFilasImportacion(body), {}, { dryRun: Boolean(body.dryRun) }), { status: 200, maxBytes: 12e6 })

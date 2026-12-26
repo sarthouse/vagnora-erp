@@ -739,6 +739,30 @@ export const BASE_MODELS = {
     ],
   },
 
+  envios_programados: {
+    table: 'envios_programados',
+    audit: true,
+    defaultOrder: 'id DESC',
+    fields: {
+      empresa_id: { type: 'INTEGER', notNull: true, default: 1, references: 'empresas(id)', onDelete: 'RESTRICT' },
+      nombre: { type: 'TEXT', notNull: true, default: '' },
+      tipo: { type: 'TEXT', notNull: true, default: 'resumen_dueno', enum: ['tablero', 'reporte', 'resumen_dueno'] },
+      referencia_id: { type: 'INTEGER', default: null },
+      frecuencia: { type: 'TEXT', notNull: true, default: 'diaria', enum: ['diaria', 'semanal', 'mensual'] },
+      dia_semana: { type: 'INTEGER', notNull: true, default: 1, min: 1 },
+      dia_mes: { type: 'INTEGER', notNull: true, default: 1, min: 1 },
+      hora: { type: 'TEXT', notNull: true, default: '08:00' },
+      destinatarios_json: { type: 'TEXT', notNull: true, default: '[]', trim: false },
+      activo: { type: 'INTEGER', notNull: true, default: 1, boolean: true },
+      ultimo_envio_at: { type: 'TEXT', default: '' },
+      ultimo_estado: { type: 'TEXT', default: '' },
+      ultimo_detalle: { type: 'TEXT', default: '' },
+    },
+    indexes: [
+      { name: 'idx_envios_programados_emp_activo', columns: ['empresa_id', 'activo'] },
+    ],
+  },
+
   entidad_cambios: {
     table: 'entidad_cambios',
     audit: true,

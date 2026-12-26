@@ -2688,6 +2688,7 @@ export class ConversacionesService {
         '',
         '**Gráficos y utilidades**',
         '`grafico flujo|costos|cronograma|calendario`',
+        '`reporte <nombre>` · `tablero <nombre>` — informes guardados',
         '`resumen` · `hora` · `adjunto <texto>`',
         '`ia <pregunta>` — consulta libre (si IA está activa)',
         '',
@@ -2791,6 +2792,88 @@ export class ConversacionesService {
         cuerpo: `Encontré **${filas.length}** adjunto(s) para «${termino}». Te los mando acá abajo:`,
         adjuntos: filas.map((m) => ({ url: m.adjunto_url, nombre: m.adjunto_nombre || 'Adjunto' })),
       };
+    }
+
+    if (t.startsWith('reporte') || t.startsWith('tablero')) {
+      const esTablero = t.startsWith('tablero');
+      const termino = texto.replace(/^\/?(?:reportes?|tableros?)\s*/i, '').trim();
+      const modBi = await import('../../base/services/reportesBiService.js');
+      const svcBi = modBi.defaultReportesBiService;
+      const buscarPorNombre = (filas) => {
+        const q = norm(termino);
+        return filas.find((f) => norm(f.nombre || '') === q) || filas.find((f) => norm(f.nombre || '').includes(q)) || null;
+      };
+      const armarAdjuntoBi = (nombre, svg) => ({ dataUrl: `data:image/svg+xml;base64,${Buffer.from(svg, 'utf8').toString('base64')}`, nombre });
+      const fmtValorBot = (v) => {
+        if (v === null || v === undefined || v === '') return '—';
+        return Number.isFinite(Number(v)) && typeof v === 'number' ? fmtN(v) : String(v);
+      };
+      try {
+        if (!esTablero) {
+          const disponibles = svcBi.listarDefiniciones(user);
+          if (!termino) {
+            const nombres = disponibles.slice(0, 10).map((d) => `**${d.nombre}**`).join(' · ');
+            return `Escribí **reporte** seguido del nombre, por ejemplo: \`reporte ${disponibles[0]?.nombre || 'Ventas por canal'}\`. Disponibles: ${nombres || 'ninguno todavía (crealos en Configuración → Reportes a medida)'}.`;
+          }
+          const def = buscarPorNombre(disponibles);
+          if (!def) return `No encontré un reporte guardado que coincida con «${termino}». Disponibles: ${disponibles.slice(0, 10).map((d) => `**${d.nombre}**`).join(' · ') || 'ninguno'}.`;
+          const res = svcBi.ejecutarDefinicion(Number(def.id), user);
+          const columnas = res.columnas || [];
+          const lineas = columnas.length
+            ? (res.filas || []).slice(0, 12).map((f) => columnas.map((c) => `${c.label || c.campo}: ${fmtValorBot(f[c.campo])}`).join(' · '))
+            : [];
+          const cuerpo = [`**${def.nombre}** (${res.filas.length} fila(s)):`, ...lineas].join('\n');
+          const catCampo = columnas[0]?.campo;
+          const seriesCols = columnas.slice(1).filter((c) => (res.filas || []).some((f) => Number.isFinite(Number(f[c.campo])))).slice(0, 2);
+          if (catCampo && seriesCols.length && (res.filas || []).length) {
+            const svg = this._svgBarrasBot({
+              titulo: String(def.nombre).slice(0, 60),
+              series: seriesCols.map((c, i) => ({
+                nombre: c.label || c.campo,
+                color: ['#2563eb', '#16a34a'][i] || '#2563eb',
+                datos: (res.filas || []).slice(0, 14).map((f) => ({ etiqueta: String(f[catCampo] ?? '').slice(0, 14), valor: Number(f[c.campo]) || 0 })),
+              })),
+            });
+            return { cuerpo, adjunto: armarAdjuntoBi('reporte.svg', svg) };
+          }
+          return cuerpo;
+        }
+
+        const disponibles = svcBi.listarTableros();
+        if (!termino) {
+          const nombres = disponibles.slice(0, 10).map((d) => `**${d.nombre}**`).join(' · ');
+          return `Escribí **tablero** seguido del nombre, por ejemplo: \`tablero ${disponibles[0]?.nombre || 'Panel del dueño'}\`. Disponibles: ${nombres || 'ninguno todavía (crealos en Tableros e informes)'}.`;
+        }
+        const tab = buscarPorNombre(disponibles);
+        if (!tab) return `No encontré un tablero que coincida con «${termino}». Disponibles: ${disponibles.slice(0, 10).map((d) => `**${d.nombre}**`).join(' · ') || 'ninguno'}.`;
+        const res = svcBi.ejecutarTablero(Number(tab.id), user);
+        const lineas = [];
+        const filasSvg = [];
+        for (const w of res.widgets || []) {
+          if (w.error) { lineas.push(`**${w.titulo}**: no se pudo cargar (${w.error})`); continue; }
+          if (w.tipo === 'kpi') {
+            const v = fmtValorBot(w.valor);
+            lineas.push(`**${w.titulo}**: ${v}`);
+            filasSvg.push(`${w.titulo}: ${v}`);
+          } else {
+            const columnas = w.columnas || [];
+            lineas.push(`**${w.titulo}**: ${w.total ?? (w.filas || []).length} fila(s)`);
+            for (const f of (w.filas || []).slice(0, 3)) {
+              const lineaFila = columnas.map((c) => `${c.label || c.campo}: ${fmtValorBot(f[c.campo])}`).join(' · ');
+              lineas.push(`- ${lineaFila}`);
+              if (filasSvg.length < 14) filasSvg.push(`${w.titulo}: ${lineaFila}`);
+            }
+          }
+        }
+        const cuerpo = [`**${res.tablero?.nombre || tab.nombre}**:`, ...lineas].join('\n');
+        if (filasSvg.length) {
+          const svg = this._svgListaBot({ titulo: String(res.tablero?.nombre || tab.nombre).slice(0, 60), filas: filasSvg.slice(0, 14) });
+          return { cuerpo, adjunto: armarAdjuntoBi('tablero.svg', svg) };
+        }
+        return cuerpo;
+      } catch (err) {
+        return `No pude ejecutar el ${esTablero ? 'tablero' : 'reporte'}: ${String(err?.message || err)}`;
+      }
     }
 
     const comparativoCostosBot = async () => {
