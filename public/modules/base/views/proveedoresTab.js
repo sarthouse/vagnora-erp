@@ -23,6 +23,7 @@ export async function renderProveedoresTab(container) {
           <label class="switch-field"><input type="checkbox" id="prov-sms-ev-venta" ${cfg.sms_eventos?.venta_confirmada ? 'checked' : ''} /><span>Avisar por SMS al confirmar una venta</span></label>
           <label class="switch-field"><input type="checkbox" id="prov-sms-ev-entrega" ${cfg.sms_eventos?.venta_entregada ? 'checked' : ''} /><span>Avisar por SMS al entregar/despachar</span></label>
           <label class="switch-field"><input type="checkbox" id="prov-sms-ev-mprev" ${cfg.sms_eventos?.mp_pago_en_revision ? 'checked' : ''} /><span>Avisar por SMS pago MP en revisión</span></label>
+          <label class="switch-field"><input type="checkbox" id="prov-sms-ev-venc" ${cfg.sms_eventos?.vencimientos ? 'checked' : ''} /><span>Avisar por SMS cheques y facturas próximos a vencer</span></label>
         </div>
         <div class="actions mt-md">
           <button type="button" class="btn btn-primary" id="prov-guardar">Guardar proveedores</button>
@@ -47,6 +48,7 @@ export async function renderProveedoresTab(container) {
             venta_confirmada: Boolean(container.querySelector('#prov-sms-ev-venta')?.checked),
             venta_entregada: Boolean(container.querySelector('#prov-sms-ev-entrega')?.checked),
             mp_pago_en_revision: Boolean(container.querySelector('#prov-sms-ev-mprev')?.checked),
+            vencimientos: Boolean(container.querySelector('#prov-sms-ev-venc')?.checked),
           },
         },
       });

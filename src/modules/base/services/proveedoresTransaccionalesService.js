@@ -128,6 +128,9 @@ export class TwilioSmsAdapter {
 export class ProveedoresTransaccionalesService {
   constructor(deps = {}) {
     this.smsRepo = deps.smsRepo || new BaseRepository({ model: MODELS.sms_envios });
+    this.chequeRepo = deps.chequeRepo || new BaseRepository({ model: MODELS.cheques });
+    this.ventaRepo = deps.ventaRepo || new BaseRepository({ model: MODELS.ventas });
+    this.contactoRepo = deps.contactoRepo || new BaseRepository({ model: MODELS.contactos });
     this.empresaConfigRepo = deps.empresaConfigRepo || new BaseRepository({ model: MODELS.empresa_config });
     this.getConfigFn = deps.getConfigFn || getEmpresaConfig;
     this.fetchFn = deps.fetchFn || null;
@@ -247,6 +250,12 @@ export class ProveedoresTransaccionalesService {
     const destino = normalizarTelefonoE164(telefono);
     const ref = String(referencia || '').trim();
     if (!destino) {
+      if (ref) {
+        const previoInv = this.smsRepo.query()
+          .where('evento', String(evento)).where('referencia', ref).where('telefono', String(telefono || ''))
+          .where('estado', 'omitido').get();
+        if (previoInv) return { id: previoInv.id, omitido: true, existente: true };
+      }
       const id = this.smsRepo.create({
         telefono: String(telefono || ''), cuerpo: texto, evento, referencia: ref,
         estado: 'omitido', detalle: 'Teléfono inválido para SMS (se requiere formato E.164)', intentos: 0,
@@ -296,8 +305,67 @@ export class ProveedoresTransaccionalesService {
     return { id: fila.id, ...res };
   }
 
+  /**
+   * Binding de vencimientos (§11): avisa por SMS los cheques de terceros en
+   * cartera próximos a vencer y las facturas por cobrar próximas a vencer
+   * (con saldo pendiente). Deduplica por referencia con la fecha de
+   * vencimiento, así correrlo todos los días no repite avisos.
+   */
+  async encolarAvisosVencimientos({ dias = 3, hoy = new Date() } = {}) {
+    if (!this.eventoSmsHabilitado('vencimientos')) return { encolados: 0 };
+    const isoDia = (d) => d.toISOString().slice(0, 10);
+    const desde = isoDia(new Date(hoy.getTime() - 7 * 86400000));
+    const hasta = isoDia(new Date(hoy.getTime() + Math.max(0, Number(dias) || 0) * 86400000));
+    const fmtM = (n) => `$ ${Number(n || 0).toLocaleString('es-AR')}`;
+    let encolados = 0;
+    const contar = (res) => { if (res?.id && !res.existente && !res.omitido) encolados += 1; };
+
+    try {
+      const cheques = this.chequeRepo.query()
+        .where('origen', 'terceros').where('estado', 'En Cartera')
+        .whereBetween('fecha_pago', [desde, hasta]).all();
+      for (const ch of cheques) {
+        const contacto = ch.contacto_origen_id ? this.contactoRepo.findById(Number(ch.contacto_origen_id)) : null;
+        if (!contacto?.telefono) continue;
+        contar(this.encolarSms({
+          telefono: contacto.telefono,
+          evento: 'vencimientos',
+          referencia: `cheque:${ch.id}:${ch.fecha_pago}`,
+          cuerpo: `Vagnora: tu cheque N° ${ch.numero} por ${fmtM(ch.monto)} vence el ${ch.fecha_pago}.`,
+        }));
+      }
+    } catch { /* el aviso de vencimientos nunca bloquea la cola */ }
+
+    try {
+      let getFacturaImputado = null;
+      try {
+        const mod = await import('../../tesoreria/services/imputacionService.js');
+        getFacturaImputado = mod.getFacturaImputado || null;
+      } catch { getFacturaImputado = null; }
+      const ventas = this.ventaRepo.query()
+        .whereIn('estado', ['Confirmada', 'Entregada'])
+        .whereBetween('fecha_vencimiento', [desde, hasta]).all();
+      for (const v of ventas) {
+        const imputado = getFacturaImputado ? Number(getFacturaImputado('ventas', v.id) || 0) : 0;
+        const saldo = Number((Number(v.total || 0) - Math.abs(imputado)).toFixed(2));
+        if (!(saldo > 0)) continue;
+        const contacto = v.contacto_id ? this.contactoRepo.findById(Number(v.contacto_id)) : null;
+        if (!contacto?.telefono) continue;
+        contar(this.encolarSms({
+          telefono: contacto.telefono,
+          evento: 'vencimientos',
+          referencia: `venta:${v.id}:${v.fecha_vencimiento}`,
+          cuerpo: `Vagnora: tu factura ${v.numero || `#${v.id}`} por ${fmtM(saldo)} vence el ${v.fecha_vencimiento}.`,
+        }));
+      }
+    } catch { /* idem */ }
+
+    return { encolados };
+  }
+
   /** Procesa pendientes (cola `sms_salientes` del worker). */
   async procesarSmsPendientes({ limite = 20 } = {}) {
+    await this.encolarAvisosVencimientos().catch(() => ({ encolados: 0 }));
     const filas = this.smsRepo.query().where('estado', 'pendiente').orderBy('id', 'ASC')
       .limit(Math.min(100, Math.max(1, Number(limite) || 20))).all();
     let enviados = 0;

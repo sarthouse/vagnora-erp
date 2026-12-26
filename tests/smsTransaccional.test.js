@@ -8,6 +8,8 @@ import {
   ProveedoresTransaccionalesService,
   normalizarTelefonoE164,
 } from '../src/modules/base/services/proveedoresTransaccionalesService.js';
+import * as contactoSvc from '../src/modules/contactos/services/contactoService.js';
+import * as ventaSvc from '../src/modules/ventas/services/ventaService.js';
 
 /**
  * SMS transaccional (§11): normalización E.164, cola con registro e
@@ -45,7 +47,7 @@ test('SMS: opt-in por evento, dedup por referencia, envío y reintentos', async 
     // Con proveedor y evento habilitados: encola, deduplica y envía.
     svc.saveConfig({
       sms_provider: 'twilio', twilio_sid: 'ACtest123', twilio_token: 'tok123',
-      sms_from: '+5491100000000', sms_eventos: { venta_confirmada: true },
+      sms_from: '+5491100000000', sms_eventos: { venta_confirmada: true, vencimientos: true },
     });
     const enc1 = svc.encolarSms({ telefono: '11 5555-1234', cuerpo: 'Pedido confirmado', evento: 'venta_confirmada', referencia: 'venta:1' });
     const enc2 = svc.encolarSms({ telefono: '+5491155551234', cuerpo: 'Pedido confirmado', evento: 'venta_confirmada', referencia: 'venta:1' });
@@ -83,5 +85,26 @@ test('SMS: opt-in por evento, dedup por referencia, envío y reintentos', async 
     assert.equal(encInv.omitido, true);
     assert.match(repo.findById(encInv.id).detalle, /E\.164/);
     assert.equal(llamadas, llamadasAntesInv);
+
+    // Vencimientos: cheque en cartera próximo + factura por cobrar próxima.
+    const cliId = contactoSvc.createContacto({ nombre: 'Cliente Vencimientos', telefono: '11 5555-1234', es_cliente: 1 });
+    new BaseRepository({ model: MODELS.cheques }).create({
+      origen: 'terceros', numero: '00000123', fecha_emision: '2026-11-01', fecha_pago: '2026-11-12',
+      monto: 700, estado: 'En Cartera', contacto_origen_id: cliId,
+    });
+    ventaSvc.createVenta({
+      contacto_id: cliId, fecha: '2026-11-10', fecha_vencimiento: '2026-11-12',
+      caracter: 'interno', tipo_comprobante: 'FX',
+      lineas: [{ descripcion: 'Servicio', cantidad: 1, precio_unitario: 1000 }],
+    });
+    const avisos = await svc.encolarAvisosVencimientos({ dias: 3, hoy: new Date(2026, 10, 10) });
+    assert.equal(avisos.encolados, 2, 'un aviso por el cheque y otro por la factura');
+    const repetido = await svc.encolarAvisosVencimientos({ dias: 3, hoy: new Date(2026, 10, 10) });
+    assert.equal(repetido.encolados, 0, 'correr de nuevo el mismo día no duplica');
+    const rVenc = await svc.procesarSmsPendientes({});
+    assert.equal(rVenc.enviados, 2);
+    const filasVenc = repo.query().where('evento', 'vencimientos').all();
+    assert.equal(filasVenc.length, 2);
+    assert.ok(filasVenc.every((f) => f.telefono === '+5491155551234'));
   });
 });
