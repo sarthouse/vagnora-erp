@@ -142,6 +142,32 @@ export function clearApiCache() {
   cacheGet.clear();
 }
 
+const NO_INVALIDAN_CATALOGO = [
+  '/api/mensajes/',
+  '/api/notificaciones',
+  '/api/auth/',
+  '/api/telemetry',
+  '/api/audit',
+  '/api/logs',
+  '/api/print/',
+];
+
+function invalidarCachePorMutacion(url) {
+  const pathname = String(url || '').split('?')[0];
+  if (NO_INVALIDAN_CATALOGO.some((p) => pathname.startsWith(p))) return;
+  const esBase = CACHEABLE_GET.has(pathname) || [...CACHEABLE_GET].some((c) => pathname.startsWith(`${c}/`));
+  if (esBase) {
+    for (const k of cacheGet.keys()) {
+      const kPath = k.split(':').slice(1).join(':').split('?')[0];
+      if (kPath === pathname || pathname.startsWith(`${kPath}/`) || kPath.startsWith(`${pathname}/`)) {
+        cacheGet.delete(k);
+      }
+    }
+    return;
+  }
+  clearApiCache();
+}
+
 function clonarCache(valor) {
   try { return structuredClone(valor); } catch { return JSON.parse(JSON.stringify(valor)); }
 }
@@ -253,7 +279,7 @@ export async function api(url, options = {}) {
   if (responseType === 'text') return res.text();
   const datos = await res.json().catch(() => ({}));
   if (method !== 'GET') {
-    clearApiCache();
+    invalidarCachePorMutacion(finalUrl);
   } else if (resolverCache) {
     resolverCache(datos);
   }

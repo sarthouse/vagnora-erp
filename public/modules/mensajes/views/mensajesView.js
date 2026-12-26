@@ -5,16 +5,7 @@ import { mountDateTimePicker } from '../../../lib/datetimePicker.js';
 import { mountPageView, showFormModal, showConfirmModal, createModal } from '../../../lib/engine/index.js';
 import { registerRouteUnmount, navigate } from '../../../router.js';
 
-const EMOJIS_CATEGORIAS = [
-  { nombre: 'Frecuentes', emojis: ['😀', '😂', '😍', '👍', '👎', '🙏', '👏', '🔥', '✅', '❌', '⚠️', '🚀', '🎉', '💪', '👌', '🙂', '😎', '🤔', '👋', '❤️', '💯', '📌', '📎', '🙌'] },
-  { nombre: 'Caras', emojis: ['😀', '😁', '😂', '🤣', '😄', '😅', '😆', '😉', '😊', '😍', '😘', '😋', '😎', '🤩', '🥳', '🙂', '🙃', '😉', '😌', '😴', '🤤', '😪', '😴', '🤒', '🤕', '🤢', '🤮', '🤧', '🥵', '🥶', '😱', '😨', '😰', '😥', '😢', '😭', '😱', '😖', '😣', '😞', '😓', '😩', '😫', '🥺', '😡', '😠', '🤯', '😳', '🥴', '😵', '🤪', '😜', '😝', '🤑', '🤗', '🤭', '🤫', '🤔', '🤨', '😐', '😑', '😶', '🙄', '😏', '😣', '😥', '😮', '🤐', '😯', '😲', '😳'] },
-  { nombre: 'Gestos', emojis: ['👋', '🤚', '🖐️', '✋', '🖖', '👌', '🤏', '✌️', '🤞', '🫰', '🤟', '🤘', '🤙', '👈', '👉', '👆', '👇', '☝️', '👍', '👎', '✊', '👊', '🫶', '👏', '🙌', '👐', '🤲', '🤝', '🙏', '💪', '🦾', '🦿', '🦵', '🦶', '👂', '🦻', '👃', '🧠', '🫀', '🫁', '🦷', '🦴', '👀', '👁️', '👅', '👄', '💋'] },
-  { nombre: 'Animales y naturaleza', emojis: ['🐶', '🐱', '🐭', '🐹', '🐰', '🦊', '🐻', '🐼', '🐨', '🐯', '🦁', '🐮', '🐷', '🐸', '🐵', '🐔', '🐧', '🐦', '🐤', '🦉', '🦄', '🐝', '🦋', '🐞', '🐢', '🐙', '🦑', '🦐', '🐠', '🐟', '🐬', '🐳', '🌸', '💐', '🌹', '🥀', '🌺', '🌻', '🌼', '🌷', '🌱', '🌲', '🌳', '🌴', '🌵', '🌊', '🔥', '☀️', '🌙', '⭐', '🌟', '💫', '⚡', '☄️'] },
-  { nombre: 'Comida', emojis: ['🍎', '🍐', '🍊', '🍋', '🍌', '🍉', '🍇', '🍓', '🍒', '🍑', '🥭', '🍍', '🥥', '🥝', '🍅', '🥑', '🌽', '🥕', '🧄', '🧅', '🥔', '🍞', '🥐', '🥖', '🧀', '🍳', '🥓', '🥩', '🍔', '🍟', '🍕', '🌮', '🍿', '🍩', '🍪', '🎂', '🍫', '🍬', '🍭', '☕', '🍵', '🍺', '🍷', '🥤'] },
-  { nombre: 'Transporte y lugares', emojis: ['🚗', '🚕', '🚙', '🚌', '🚎', '🏎️', '🚓', '🚑', '🚒', '🚐', '🚚', '🚛', '🚜', '🛴', '🚲', '🛵', '🏍️', '🚨', '🚔', '🚍', '🚘', '🚖', '✈️', '🚀', '🚁', '⛵', '🚢', '⚓', '🚂', '🚆', '🚇', '🚊', '🚝', '🚄', '🚅', '🏠', '🏢', '🏥', '🏦', '🏨', '🏫', '🏭', '🏰'] },
-  { nombre: 'Objetos', emojis: ['🏠', '⌚', '📱', '💻', '⌨️', '🖥️', '📷', '📺', '🎥', '📻', '☎️', '⏰', '🔋', '💾', '💿', '🧲', '💎', '⚖️', '🔭', '🔬', '🩹', '🩺', '💊', '💉', '🌡️', '🚿', '🛁', '🛋️', '🚪', '🪑', '🛏️', '💡', '🔨', '🛠️', '⚙️', '🧰', '🔧', '🔩', '📌', '📎', '✂️', '📏', '📐', '🔍', '🔎', '🔒', '🔓', '🔑', '🗝️'] },
-  { nombre: 'Símbolos', emojis: ['❤️', '🧡', '💛', '💚', '💙', '💜', '🖤', '🤍', '💔', '💯', '💢', '💥', '💫', '💦', '💨', '💬', '💭', '✨', '⚡', '🔥', '⭐', '🌟', '✅', '❌', '❓', '❔', '❗', '⁉️', '‼️', '➕', '➖', '➗', '✖️', '♾️', '™️', 'ℹ️', '↗️', '↘️', '↙️', '↖️', '↩️', '↪️', '⬆️', '⬇️', '↔️', '↕️', '♻️', '⚛️', '🈶', '🈚', '🈸', '🈺', '🈷️', '✴️', '🆚', '💮', '🉑', '☮️', '🕉️', '☸️'] },
-];
+const EMOJIS_RAPIDOS = ['😀', '😂', '😍', '👍', '👎', '🙏', '👏', '🔥', '✅', '❌', '⚠️', '🚀'];
 
 /**
  * Conversaciones: lateral con canales y conversaciones directas, hilo
@@ -85,9 +76,14 @@ export async function renderMensajesView() {
   // Formato acotado del compositor y de la edición: envuelve la selección
   // con sintaxis Markdown (el cuerpo sigue guardándose como texto plano).
   const botonesFormatoHtml = () => [
-    ['negrita', 'Negrita'], ['cursiva', 'Cursiva'], ['tachado', 'Tachado'],
-    ['codigo', 'Código'], ['cita', 'Cita'], ['lista', 'Lista'], ['enlace', 'Enlace'],
-  ].map(([tipo, label]) => `<button type="button" class="btn btn-sm msg-formato-btn" data-formato="${tipo}" title="${label} en el texto seleccionado" aria-label="${label}">${label}</button>`).join('');
+    ['negrita', 'Negrita', '<strong>B</strong>'],
+    ['cursiva', 'Cursiva', '<em>I</em>'],
+    ['tachado', 'Tachado', '<s>S</s>'],
+    ['codigo', 'Código', '<code>&lt;/&gt;</code>'],
+    ['cita', 'Cita', '“'],
+    ['lista', 'Lista', '• List'],
+    ['enlace', 'Enlace', 'URL'],
+  ].map(([tipo, label, simbolo]) => `<button type="button" class="btn btn-sm msg-formato-btn" data-formato="${tipo}" title="${label} en el texto seleccionado" aria-label="${label}">${simbolo}</button>`).join('');
 
   const aplicarFormatoTexto = (el, tipo) => {
     if (!el) return;
@@ -203,6 +199,14 @@ export async function renderMensajesView() {
       if (u.username) nombres.add(u.username);
     }
     return nombres;
+  };
+
+  const resaltarBusqueda = (html) => {
+    const q = String(filtroBusqueda || root.querySelector('#msg-buscar-hilo-input')?.value || '').trim();
+    if (!q || !html) return html;
+    const escapedQ = q.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const rx = new RegExp(`(${escapedQ})`, 'gi');
+    return String(html).split(/(<[^>]+>)/g).map((seg) => (seg.startsWith('<') ? seg : seg.replace(rx, '<mark class="msg-hl">$1</mark>'))).join('');
   };
 
   const resaltarMenciones = (html) => {
@@ -565,7 +569,7 @@ export async function renderMensajesView() {
     }
     const esImagen = m.adjunto_url.startsWith('/uploads/imagenes/') || /\.(png|jpe?g|webp|gif|svg)$/i.test(m.adjunto_url);
     if (esImagen) {
-      return `<span><button type="button" class="msg-adjunto-abrir" data-abrir-media="${m.id}" title="Ver imagen" aria-label="Ver imagen ${esc(m.adjunto_nombre || 'Adjunto')}"><img class="msg-adjunto-img" src="${esc(adjuntoSrc(m.adjunto_url))}" alt="${esc(m.adjunto_nombre || 'Adjunto')}"></button></span><span class="msg-adjunto-nombre">${esc(m.adjunto_nombre || 'Adjunto')}</span>`;
+      return `<span><button type="button" class="msg-adjunto-abrir" data-abrir-media="${m.id}" title="Ver imagen" aria-label="Ver imagen ${esc(m.adjunto_nombre || 'Adjunto')}"><img class="msg-adjunto-img" src="${esc(adjuntoSrc(m.adjunto_url))}" alt="${esc(m.adjunto_nombre || 'Adjunto')}" loading="lazy" decoding="async"></button></span><span class="msg-adjunto-nombre">${esc(m.adjunto_nombre || 'Adjunto')}</span>`;
     }
     const icoAdj = iconoAdjunto(m);
     return `<span><span class="adj-ico ${icoAdj.clase}" aria-hidden="true">${icoAdj.html}</span><a class="msg-adjunto-archivo" href="${esc(adjuntoSrc(m.adjunto_url))}" target="_blank" rel="noopener">${esc(m.adjunto_nombre || 'Adjunto')}</a></span>`;
@@ -745,11 +749,11 @@ export async function renderMensajesView() {
       return `<div class="msg-linea-wrap"><div class="msg-linea${mensajesSeleccionados.has(Number(m.id)) ? ' is-selected' : ''}${esSticker ? ' msg-linea-sticker' : ''}${meMenciona ? ' msg-mencionado' : ''}" data-msg-id="${m.id}"><span class="msg-select-check" aria-hidden="true">✓</span>
         ${cita}
         ${url ? `<div class="msg-link-preview" data-link-url="${esc(url)}"></div>` : ''}
-        <div class="msg-rich">${esSticker ? `<button type="button" class="msg-adjunto-abrir" data-abrir-media="${m.id}" title="Ver sticker" aria-label="Ver sticker"><img class="msg-sticker-img" src="${esc(adjuntoSrc(m.adjunto_url))}" alt="Sticker"></button>` : `${m.asunto ? `<span class="msg-asunto">${esc(m.asunto)}</span><br>` : ''}${resaltarMenciones(enlazarUrls(m.cuerpo ? mdToHtml(m.cuerpo) : ''))}${adjuntoHtml(m)}`}</div>
+        <div class="msg-rich">${esSticker ? `<button type="button" class="msg-adjunto-abrir" data-abrir-media="${m.id}" title="Ver sticker" aria-label="Ver sticker"><img class="msg-sticker-img" src="${esc(adjuntoSrc(m.adjunto_url))}" alt="Sticker" loading="lazy" decoding="async"></button>` : `${m.asunto ? `<span class="msg-asunto">${resaltarBusqueda(esc(m.asunto))}</span><br>` : ''}${resaltarBusqueda(resaltarMenciones(enlazarUrls(m.cuerpo ? mdToHtml(m.cuerpo) : '')))}${adjuntoHtml(m)}`}</div>
         ${m.encuesta ? `<div class="msg-poll"><div class="msg-poll-titulo">Encuesta</div>${m.encuesta.opciones.map((op, idx) => `<button type="button" class="msg-poll-opcion${Number(m.encuesta.mi_voto) === idx ? ' mia' : ''}" data-votar-encuesta="${m.encuesta.id}:${idx}"><span>${esc(op.texto)}</span><small>${op.votos} · ${op.pct}%</small></button>`).join('')}<div class="msg-poll-total">${m.encuesta.total} voto${Number(m.encuesta.total) === 1 ? '' : 's'}</div></div>` : ''}
         ${(m.reacciones || []).length ? `<div class="msg-reacciones">${m.reacciones.map((r) => `<button type="button" class="msg-reaccion-chip ${r.mia ? 'mia' : ''}" data-reaccion="${m.id}:${esc(r.emoji)}" aria-label="Reacción ${esc(r.emoji)}">${esc(r.emoji)} ${r.total}</button>`).join('')}</div>` : ''}
         <div class="msg-picker-emojis" data-picker="${m.id}" hidden>
-          ${EMOJIS_CATEGORIAS[0].emojis.slice(0, 12).map((e) => `<button type="button" class="msg-emoji-btn" data-reaccion-emoji="${m.id}:${e}" aria-label="Reaccionar con ${e}">${e}</button>`).join('')}
+          ${EMOJIS_RAPIDOS.map((e) => `<button type="button" class="msg-emoji-btn" data-reaccion-emoji="${m.id}:${e}" aria-label="Reaccionar con ${e}">${e}</button>`).join('')}
         </div>
         <button type="button" class="msg-reaccion-btn" data-reaccionar-rapido="${m.id}" title="Reaccionar" aria-label="Reaccionar">${ICONS.emoji}<span class="msg-reaccion-plus" aria-hidden="true">+</span></button>
         <span class="msg-linea-menu-wrap msg-menu-esquina">
@@ -849,6 +853,8 @@ export async function renderMensajesView() {
 
 
   const mostrarVista = (vista) => {
+    const layoutEl = root.querySelector('.msg-layout');
+    if (layoutEl) layoutEl.classList.toggle('mobile-en-hilo', Boolean(vista));
     if (vista !== 'hilo') {
       try { window.history.replaceState({}, '', `/mensajes/${vista}`); } catch { /* ruta opcional */ }
     }
@@ -1028,9 +1034,11 @@ export async function renderMensajesView() {
     if (head) {
       const enLlamadaCanal = conversaciones.canales.find((x) => Number(x.id) === Number(canalId))?.llamada_participantes || 0;
       head.innerHTML = `
+        <button type="button" class="btn btn-icon msg-mobile-back" id="msg-mobile-back" aria-label="Volver a canales" title="Volver">${ICONS.chevronLeft || '‹'}</button>
         <span class="msg-canal-icon" aria-hidden="true">#</span>
         <span><span class="msg-hilo-head-nombre">${esc(hilo.canal.nombre)}</span>${hilo.canal.descripcion ? `<div class="msg-hilo-head-desc">${esc(hilo.canal.descripcion)}</div>` : ''}<span class="msg-llamada-chip" id="msg-llamada-chip-canal" ${enLlamadaCanal > 0 ? '' : 'hidden'}>${ICONS.video}<span>${enLlamadaCanal} en llamada</span></span><span class="msg-escribiendo" id="msg-escribiendo"></span></span>
-        <span class="msg-head-acciones">
+        <button type="button" class="btn btn-icon msg-head-more-btn" id="msg-head-more-btn" aria-label="Opciones del canal" aria-haspopup="true" aria-expanded="false" title="Opciones">⋮</button>
+        <span class="msg-head-acciones" id="msg-head-acciones">
           ${prefsLocal.auto_leido === false ? renderActionBtn({ icon: 'confirm', title: 'Marcar como leído', attrs: { id: 'msg-marcar-leido' } }) : ''}
           ${renderActionBtn({ icon: 'search', title: 'Buscar en este canal', attrs: { id: 'msg-buscar-hilo-btn' } })}
           ${renderActionBtn({ icon: 'info', title: 'Información del canal', attrs: { id: 'msg-info-toggle' } })}
@@ -1038,6 +1046,21 @@ export async function renderMensajesView() {
           ${renderActionBtn({ icon: 'video', title: enLlamadaCanal > 0 ? `Sumarte a la videollamada (${enLlamadaCanal} en llamada)` : 'Videollamada del canal', attrs: { id: 'msg-llamada-grupo-video' } })}
           <button type="button" class="btn btn-sm" id="msg-miembros">Miembros</button>
         </span>`;
+      head.querySelector('#msg-mobile-back')?.addEventListener('click', () => {
+        root.querySelector('.msg-layout')?.classList.remove('mobile-en-hilo');
+      });
+      head.querySelector('#msg-head-more-btn')?.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const acc = head.querySelector('#msg-head-acciones');
+        const btn = head.querySelector('#msg-head-more-btn');
+        const open = !acc?.classList.contains('is-open');
+        acc?.classList.toggle('is-open', open);
+        btn?.setAttribute('aria-expanded', String(open));
+      });
+      head.querySelector('#msg-head-acciones')?.addEventListener('click', () => {
+        head.querySelector('#msg-head-acciones')?.classList.remove('is-open');
+        head.querySelector('#msg-head-more-btn')?.setAttribute('aria-expanded', 'false');
+      });
       head.querySelector('#msg-marcar-leido')?.addEventListener('click', async () => {
         await api('/api/mensajes/marcar-leido', { method: 'POST', body: { tipo: 'canal', id: canalId } }).catch((err) => toast(err.message, true));
         head.querySelector('#msg-marcar-leido')?.remove();
@@ -1084,16 +1107,34 @@ export async function renderMensajesView() {
         || conversaciones.directos.find((x) => x.usuario_id === hilo.otro.id)
         || (conversaciones.bot?.id === hilo.otro.id ? conversaciones.bot : null)
         || (esYo ? conversaciones.yo : null);
+      const esDmConLlamadas = !(hilo.otro.id === conversaciones.bot?.id || esYo);
       head.innerHTML = `
+        <button type="button" class="btn btn-icon msg-mobile-back" id="msg-mobile-back" aria-label="Volver a canales" title="Volver">${ICONS.chevronLeft || '‹'}</button>
         ${conPresencia({ id: hilo.otro.id, nombre: hilo.otro.nombre, username: u?.username, estado_presencia: u?.estado_presencia, estado_texto: u?.estado_texto, ultima_conexion_en: u?.ultima_conexion_en, en_linea: u?.en_linea ?? hilo.otro.en_linea })}
         <span><span class="msg-hilo-head-nombre">${esc(esYo ? 'Notas para mí' : hilo.otro.nombre)}</span><div class="msg-escribiendo" id="msg-escribiendo"></div></span>
-        <span class="msg-head-acciones">
+        ${esDmConLlamadas ? '<button type="button" class="btn btn-icon msg-head-more-btn" id="msg-head-more-btn" aria-label="Opciones de la conversación" aria-haspopup="true" aria-expanded="false" title="Opciones">⋮</button>' : ''}
+        <span class="msg-head-acciones" id="msg-head-acciones">
           ${prefsLocal.auto_leido === false ? renderActionBtn({ icon: 'confirm', title: 'Marcar como leído', attrs: { id: 'msg-marcar-leido' } }) : ''}
           ${renderActionBtn({ icon: 'search', title: 'Buscar en esta conversación', attrs: { id: 'msg-buscar-hilo-btn' } })}
           ${renderActionBtn({ icon: 'info', title: 'Información de la conversación', attrs: { id: 'msg-info-toggle' } })}
-          ${(hilo.otro.id === conversaciones.bot?.id || esYo) ? '' : `${renderActionBtn({ icon: 'phone', title: 'Llamada de voz', attrs: { id: 'msg-llamar-voz' } })}
-          ${renderActionBtn({ icon: 'video', title: 'Videollamada', attrs: { id: 'msg-llamar-video' } })}`}
+          ${esDmConLlamadas ? `${renderActionBtn({ icon: 'phone', title: 'Llamada de voz', attrs: { id: 'msg-llamar-voz' } })}
+          ${renderActionBtn({ icon: 'video', title: 'Videollamada', attrs: { id: 'msg-llamar-video' } })}` : ''}
         </span>`;
+      head.querySelector('#msg-mobile-back')?.addEventListener('click', () => {
+        root.querySelector('.msg-layout')?.classList.remove('mobile-en-hilo');
+      });
+      head.querySelector('#msg-head-more-btn')?.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const acc = head.querySelector('#msg-head-acciones');
+        const btn = head.querySelector('#msg-head-more-btn');
+        const open = !acc?.classList.contains('is-open');
+        acc?.classList.toggle('is-open', open);
+        btn?.setAttribute('aria-expanded', String(open));
+      });
+      head.querySelector('#msg-head-acciones')?.addEventListener('click', () => {
+        head.querySelector('#msg-head-acciones')?.classList.remove('is-open');
+        head.querySelector('#msg-head-more-btn')?.setAttribute('aria-expanded', 'false');
+      });
       head.querySelector('#msg-marcar-leido')?.addEventListener('click', async () => {
         await api('/api/mensajes/marcar-leido', { method: 'POST', body: { tipo: 'dm', id: hilo.otro.id } }).catch((err) => toast(err.message, true));
         head.querySelector('#msg-marcar-leido')?.remove();
@@ -1143,12 +1184,21 @@ export async function renderMensajesView() {
     const panel = root.querySelector('#msg-info');
     const layout = root.querySelector('.msg-layout');
     if (!panel || !seleccion) return;
+    if (!panel.dataset.closeBound) {
+      panel.dataset.closeBound = '1';
+      panel.addEventListener('click', (e) => {
+        if (e.target.closest('[data-msg-info-close]')) {
+          panel.hidden = true;
+          root.querySelector('.msg-layout')?.classList.remove('has-info');
+        }
+      });
+    }
     if (seleccion.tipo === 'canal') {
       const datos = await api(`/api/mensajes/canales/${seleccion.id}/miembros`).catch(() => null);
       if (!datos) return;
       const creador = datos.miembros.find((m) => m.es_creador);
       panel.innerHTML = `
-        <div class="msg-info-titulo"><span class="msg-canal-icon" aria-hidden="true">#</span><span>${esc(datos.canal.nombre)}</span></div>
+        <div class="msg-info-titulo"><span class="msg-canal-icon" aria-hidden="true">#</span><span>${esc(datos.canal.nombre)}</span><button type="button" class="btn btn-icon msg-info-close" data-msg-info-close aria-label="Cerrar información" title="Cerrar">×</button></div>
         ${datos.canal.descripcion ? `<div class="msg-info-fila"><span class="msg-info-clave">Descripción</span><span>${esc(datos.canal.descripcion)}</span></div>` : ''}
         <div class="msg-info-fila"><span class="msg-info-clave">Enlace directo</span><span>/mensajes/canal/${esc(seleccion.id)} <button type="button" class="btn btn-sm" data-copiar-enlace="/mensajes/canal/${esc(seleccion.id)}">Copiar</button></span></div>
         <div class="msg-info-fila"><span class="msg-info-clave">Creado por</span><span>${esc(creador?.nombre || 'Sistema')}</span></div>
@@ -1216,7 +1266,7 @@ export async function renderMensajesView() {
         || (esInfoYo ? conversaciones.yo : null);
       const nombre = esInfoBot ? 'Vagnora Bot' : esInfoYo ? 'Notas para mí' : (u?.nombre || root.querySelector('#msg-hilo-head .msg-hilo-head-nombre')?.textContent || 'Usuario');
       panel.innerHTML = `
-        <div class="msg-info-titulo">${avatarHtml({ id: seleccion.id, nombre, username: u?.username || (esInfoBot ? 'vagnora.bot' : undefined) }, { clase: 'avatar-lg' })}<span>${esc(nombre)}</span></div>
+        <div class="msg-info-titulo">${avatarHtml({ id: seleccion.id, nombre, username: u?.username || (esInfoBot ? 'vagnora.bot' : undefined) }, { clase: 'avatar-lg' })}<span>${esc(nombre)}</span><button type="button" class="btn btn-icon msg-info-close" data-msg-info-close aria-label="Cerrar información" title="Cerrar">×</button></div>
         ${u?.username ? `<div class="msg-info-fila"><span class="msg-info-clave">Usuario</span><span>@${esc(u.username)}</span></div>` : ''}
         ${u?.email ? `<div class="msg-info-fila"><span class="msg-info-clave">Email</span><span>${esc(u.email)}</span></div>` : ''}
         <div class="msg-info-fila"><span class="msg-info-clave">Estado</span><span>${esc(u?.estado_texto || estadoVisual(u).etiqueta)}${u?.estado_texto ? ` · ${esc(estadoVisual(u).etiqueta)}` : ''}</span></div>
@@ -1858,12 +1908,13 @@ export async function renderMensajesView() {
     const esPantalla = /\(pantalla\)/i.test(String(nombre || ''));
     const cont = document.querySelector('#msg-llamada-tiles');
     if (!cont) return null;
+    const iniciales = String(nombre || '?').trim().split(/\s+/).slice(0, 2).map((p) => p[0] || '').join('').toUpperCase() || '?';
     let tile = tileDeUsuario(clave);
     if (!tile) {
       tile = document.createElement('div');
       tile.className = 'msg-llamada-tile';
       tile.dataset.tileUser = clave;
-      tile.innerHTML = `<video autoplay playsinline ${esLocal ? 'muted' : ''}></video><span class="msg-llamada-tile-nombre">${esc(nombre)}</span>`;
+      tile.innerHTML = `<video autoplay playsinline ${esLocal ? 'muted' : ''}></video><div class="msg-tile-avatar" aria-hidden="true">${esc(iniciales)}</div><span class="msg-llamada-tile-nombre">${esc(nombre)}</span><span class="msg-tile-mic-badge" aria-label="Micrófono silenciado" hidden>Mic off</span>`;
       cont.appendChild(tile);
     }
     const v = tile.querySelector('video');
@@ -1871,9 +1922,18 @@ export async function renderMensajesView() {
       v.srcObject = stream;
       if (!esLocal) { v.muted = false; v.play?.().catch(() => null); }
     }
+    const tieneVideo = Boolean(stream?.getVideoTracks?.().some((t) => t.enabled !== false && t.readyState !== 'ended'));
+    tile.classList.toggle('is-audio-only', !esPantalla && !tieneVideo);
     tile.classList.toggle('tile-pantalla', esPantalla);
+    if (esLocal) {
+      tile.classList.toggle('is-muted', Boolean(llamada?.micOff));
+      const badge = tile.querySelector('.msg-tile-mic-badge');
+      if (badge) badge.hidden = !llamada?.micOff;
+    }
     const nom = tile.querySelector('.msg-llamada-tile-nombre');
     if (nom) nom.textContent = nombre;
+    const av = tile.querySelector('.msg-tile-avatar');
+    if (av) av.textContent = iniciales;
     return tile;
   };
   const quitarTile = (clave) => tileDeUsuario(clave)?.remove();
@@ -1897,6 +1957,12 @@ export async function renderMensajesView() {
     if (!track || !llamada) return;
     track.enabled = !track.enabled;
     llamada.micOff = !track.enabled;
+    const tile = tileDeUsuario('local');
+    if (tile) {
+      tile.classList.toggle('is-muted', Boolean(llamada.micOff));
+      const badge = tile.querySelector('.msg-tile-mic-badge');
+      if (badge) badge.hidden = !llamada.micOff;
+    }
     renderizarControlesLlamada();
   };
   const trackVideoLocal = () => llamada?.streamLocal?.getVideoTracks()[0] || null;
@@ -1938,6 +2004,7 @@ export async function renderMensajesView() {
     }
     track.enabled = !track.enabled;
     llamada.camOff = !track.enabled;
+    agregarTile('local', 'Vos', llamada.streamLocal, true);
     renderizarControlesLlamada();
   };
   const detenerPantalla = async () => {
@@ -2053,12 +2120,19 @@ export async function renderMensajesView() {
     resolve({ el: panel, cleanup, decision });
   });
 
+  const ICE_CACHE_TTL_MS = 15 * 60 * 1000;
   let iceServersCache = null;
+  let iceServersExpiraEn = 0;
   const obtenerIceServers = () => {
-    if (!iceServersCache) {
+    if (!iceServersCache || Date.now() >= iceServersExpiraEn) {
+      iceServersExpiraEn = Date.now() + ICE_CACHE_TTL_MS;
       iceServersCache = api('/api/mensajes/llamadas/ice')
         .then((r) => (r?.iceServers?.length ? r.iceServers : [{ urls: 'stun:stun.l.google.com:19302' }]))
-        .catch(() => [{ urls: 'stun:stun.l.google.com:19302' }]);
+        .catch(() => {
+          iceServersCache = null;
+          iceServersExpiraEn = 0;
+          return [{ urls: 'stun:stun.l.google.com:19302' }];
+        });
     }
     return iceServersCache;
   };
@@ -2091,11 +2165,28 @@ export async function renderMensajesView() {
       const esGrupo = llamada.modo === 'grupo';
       senalar(uidRemoto, esGrupo ? 'grupo-ice' : 'ice', video, ev.candidate.toJSON(), esGrupo ? llamada.canalId : null);
     };
-    pc.onconnectionstatechange = () => {
-      if (pc.connectionState === 'connected' && !llamada.conectado) {
-        llamada.conectado = true;
-        detenerTonoLlamada();
-        iniciarTimerLlamada();
+    let iceRestartHecho = false;
+    pc.onconnectionstatechange = async () => {
+      if (!llamada) return;
+      if (pc.connectionState === 'connected') {
+        iceRestartHecho = false;
+        if (!llamada.conectado) {
+          llamada.conectado = true;
+          detenerTonoLlamada();
+          iniciarTimerLlamada();
+        }
+      } else if ((pc.connectionState === 'disconnected' || pc.connectionState === 'failed') && !iceRestartHecho) {
+        iceRestartHecho = true;
+        toast('Reconectando llamada…');
+        try {
+          pc.restartIce?.();
+          if (pc.signalingState === 'stable') {
+            const oferta = await pc.createOffer({ iceRestart: true });
+            await pc.setLocalDescription(oferta);
+            const esGrupo = llamada.modo === 'grupo';
+            await senalar(uidRemoto, esGrupo ? 'grupo-oferta' : 'oferta', video, (pc.localDescription?.toJSON ? pc.localDescription.toJSON() : pc.localDescription), esGrupo ? llamada.canalId : null);
+          }
+        } catch { /* el usuario puede reintentar colgar/llamar */ }
       }
     };
     if (llamada.streamLocal) {
@@ -2147,6 +2238,14 @@ export async function renderMensajesView() {
     const pc = await crearPar(remotoId, { video: Boolean(video) });
     return { pc, ui };
   };
+
+  const onPageHideLlamada = () => {
+    if (llamada?.modo === 'grupo' && llamada.canalId && navigator.sendBeacon) {
+      const payload = JSON.stringify({ canal_id: llamada.canalId });
+      navigator.sendBeacon('/api/mensajes/llamadas/grupo/salir', new Blob([payload], { type: 'application/json' }));
+    }
+  };
+  window.addEventListener('pagehide', onPageHideLlamada);
 
   const iniciarLlamadaGrupo = async (canalId, video) => {
     if (llamada) { toast('Ya hay una llamada en curso.', true); return; }
@@ -2518,7 +2617,6 @@ export async function renderMensajesView() {
   const procesarComando = (texto) => {
     const [primero, ...resto] = texto.split(/\s+/);
     const arg = resto.join(' ').trim();
-    if (primero === '/ayuda') { mostrarAyudaComandos(); return true; }
     if (primero === '/tarea') { void crearTareaDesdeComposer(arg); return true; }
     if (primero === '/buscar') {
       filtroBusqueda = arg;
@@ -2542,7 +2640,33 @@ export async function renderMensajesView() {
       toast('No encontré ese canal ni esa persona.', true);
       return true;
     }
-    toast(`Comando no reconocido: ${primero}. Escribí /ayuda para ver los disponibles.`, true);
+    if (primero === '/llamar' || primero === '/video') {
+      const conVideo = primero === '/video';
+      if (!seleccion) { toast('Abrí una conversación o canal primero.', true); return true; }
+      if (seleccion.tipo === 'canal') { void iniciarLlamadaGrupo(seleccion.id, conVideo); return true; }
+      if (seleccion.id === conversaciones.bot?.id || Number(seleccion.id) === Number(yo.id || 0)) {
+        toast('No podés llamar a esta conversación.', true);
+        return true;
+      }
+      void iniciarLlamada(seleccion.id, conVideo);
+      return true;
+    }
+    if (primero === '/estado') {
+      api('/api/mensajes/preferencias', { method: 'PUT', body: { estado_texto: arg } })
+        .then(() => { toast(arg ? `Estado actualizado: ${arg}` : 'Estado limpiado'); void refrescarSidebar(); })
+        .catch((err) => toast(err.message, true));
+      return true;
+    }
+    if (primero === '/ia') {
+      if (!arg) { toast('Escribí tu pregunta después de /ia.', true); return true; }
+      const botId = conversaciones.bot?.id;
+      if (!botId) { toast('Vagnora Bot no está disponible en esta empresa.', true); return true; }
+      api('/api/mensajes/enviar', { method: 'POST', body: { destinatario_usuario_id: botId, cuerpo: `ia ${arg}` } })
+        .then(() => { void abrirDM(botId); })
+        .catch((err) => toast(err.message, true));
+      return true;
+    }
+    toast(`Comando no reconocido: ${primero}. Usá el botón ⚡ para ver los disponibles.`, true);
     return true;
   };
 
@@ -2832,7 +2956,7 @@ export async function renderMensajesView() {
               <button type="button" class="msg-emojis-tab" data-tab-emojis="stickers" role="tab" aria-selected="false">Stickers</button>
             </div>
             <div class="msg-emojis-tabpanel" id="msg-tab-emojis">
-              ${EMOJIS_CATEGORIAS.map((cat) => `<div class="msg-emojis-cat"><span class="msg-emojis-cat-titulo">${esc(cat.nombre)}</span><span class="msg-emojis-grid">${[...new Set(cat.emojis)].map((e) => `<button type="button" class="msg-emoji-btn" data-emoji="${e}" aria-label="Insertar ${e}">${e}</button>`).join('')}</span></div>`).join('')}
+              <p class="muted text-sm msg-emojis-loading">Cargando emojis…</p>
             </div>
             <div class="msg-emojis-tabpanel" id="msg-tab-stickers" hidden>
               <div class="msg-stickers-seccion">
@@ -2881,7 +3005,11 @@ export async function renderMensajesView() {
               <button type="button" data-ayuda-cmd="/canal "><strong>/canal</strong><span>Crear un canal nuevo</span></button>
               <button type="button" data-ayuda-cmd="/buscar "><strong>/buscar</strong><span>Filtrar este hilo por un texto</span></button>
               <button type="button" data-ayuda-cmd="/ir "><strong>/ir</strong><span>Ir a un canal o conversación</span></button>
-              <button type="button" data-ayuda-cmd="/ayuda"><strong>/ayuda</strong><span>Mostrar estos comandos</span></button>
+              <button type="button" data-ayuda-cmd="/tarea "><strong>/tarea</strong><span>Crear una tarea rápida</span></button>
+              <button type="button" data-ayuda-cmd="/llamar"><strong>/llamar</strong><span>Llamada de voz en este chat</span></button>
+              <button type="button" data-ayuda-cmd="/video"><strong>/video</strong><span>Videollamada en este chat</span></button>
+              <button type="button" data-ayuda-cmd="/estado "><strong>/estado</strong><span>Cambiar tu texto de estado</span></button>
+              <button type="button" data-ayuda-cmd="/ia "><strong>/ia</strong><span>Preguntar al bot con IA</span></button>
             </div>
             <span class="msg-composer-btns">
               <button type="button" class="btn btn-icon msg-formato-toggle" id="msg-formato-btn" title="Formato de texto" aria-label="Formato de texto" aria-expanded="false">Aa</button>
@@ -2891,7 +3019,7 @@ export async function renderMensajesView() {
               ${renderActionBtn({ icon: 'poll', title: 'Crear encuesta en el canal', attrs: { id: 'msg-encuesta-btn' } })}
             </span>
             <input type="file" id="msg-archivo" accept="image/png,image/jpeg,image/webp,application/pdf,.txt,.zip,audio/*,video/*,.webm,.ogg,.mp3,.wav,.m4a,.mp4,.mov" hidden>
-            <textarea id="msg-input" rows="1" title="Enter envía el mensaje · Ctrl+Enter o Shift+Enter para una línea nueva" placeholder="Escribí un mensaje… /ayuda muestra los comandos"></textarea>
+            <textarea id="msg-input" rows="1" title="Enter envía el mensaje · Ctrl+Enter o Shift+Enter para una línea nueva" placeholder="Escribí un mensaje…"></textarea>
             ${renderActionBtn({ icon: 'clock', title: 'Programar mensaje', attrs: { id: 'msg-programar-btn' } })}
             <button type="button" class="btn btn-primary msg-enviar-icono" id="msg-enviar-icono" title="Enviar mensaje" aria-label="Enviar mensaje" hidden>${ICONS.send}</button>
             ${renderActionBtn({ icon: 'mic', title: 'Grabar mensaje de voz', attrs: { id: 'msg-grabar' } })}
@@ -2924,26 +3052,46 @@ export async function renderMensajesView() {
           </div>
           <div class="msg-vista-panel" id="msg-vista-preferencias" hidden>
             <h3>Preferencias</h3>
-            <p class="muted">Tu configuración personal de Conversaciones. Se guarda en tu usuario y aplica en todos tus dispositivos.</p>
+            <p class="muted">Se guarda en tu usuario y aplica en todos tus dispositivos.</p>
+            <div class="pill-group mb-md" id="msg-prefs-tabs" role="tablist" aria-label="Secciones de preferencias">
+              <button type="button" class="pill active" data-pref-tab="notificaciones" role="tab" aria-selected="true">Notificaciones</button>
+              <button type="button" class="pill" data-pref-tab="chat" role="tab" aria-selected="false">Chat y escritura</button>
+              <button type="button" class="pill" data-pref-tab="apariencia" role="tab" aria-selected="false">Apariencia</button>
+            </div>
             <form id="msg-prefs-form">
-              <label class="checkbox-field"><input type="checkbox" id="msg-pref-email"><span>Avisarme por correo</span></label>
-              <p class="muted text-sm">Recibís un correo cuando te llega un mensaje directo, una mención o un recordatorio, si tenés email cargado en tu usuario.</p>
-              <label class="checkbox-field"><input type="checkbox" id="msg-pref-menciones"><span>Notificarme menciones en canales</span></label>
-              <p class="muted text-sm">Las menciones a tu usuario y los @todos en canales generan un aviso en la Bandeja de entradas. Los directos y recordatorios siempre avisan.</p>
-              <label class="checkbox-field"><input type="checkbox" id="msg-pref-preview"><span>Vista previa de enlaces</span></label>
-              <p class="muted text-sm">Al pegar un enlace a una página, el hilo muestra su título, resumen e imagen. Desactivalo si preferís solo el texto.</p>
-              <label class="checkbox-field"><input type="checkbox" id="msg-pref-enter"><span>Enter envía el mensaje</span></label>
-              <p class="muted text-sm">Activado: Enter envía y Ctrl+Enter hace una línea nueva. Desactivado: Enter hace una línea nueva y Ctrl+Enter envía.</p>
-              <label class="checkbox-field"><input type="checkbox" id="msg-pref-auto"><span>Marcar como leído al abrir la conversación</span></label>
-              <p class="muted text-sm">Desactivalo para leer sin que el remitente vea tu visto; podés marcar leído con el botón del encabezado cuando quieras.</p>
-              <label class="checkbox-field"><input type="checkbox" id="msg-pref-escritorio"><span>Avisos de escritorio y sonido</span></label>
-              <p><button type="button" class="btn btn-sm" id="msg-push-activar">Activar avisos en este dispositivo</button></p>
-              <p class="muted text-sm">Con los avisos activados te llegan notificaciones aunque la pestaña esté cerrada, en este navegador y equipo.</p>
-              <p class="muted text-sm">Suena y muestra una notificación del navegador cuando llega un mensaje y no estás viendo esa conversación.</p>
-              <label class="checkbox-field"><input type="checkbox" id="msg-pref-hora"><span>Mostrar hora y vistos en cada mensaje</span></label>
+              <div class="msg-pref-pane" data-pref-pane="notificaciones">
+                <label class="checkbox-field"><input type="checkbox" id="msg-pref-email"><span>Avisarme por correo</span></label>
+                <p class="muted text-sm">Recibís un correo ante un mensaje directo, mención o recordatorio.</p>
+                <label class="checkbox-field"><input type="checkbox" id="msg-pref-menciones"><span>Notificarme menciones en canales</span></label>
+                <p class="muted text-sm">Las menciones a tu usuario y @todos avisan en la Bandeja de entradas.</p>
+                <label class="checkbox-field"><input type="checkbox" id="msg-pref-escritorio"><span>Avisos de escritorio y sonido</span></label>
+                <p><button type="button" class="btn btn-sm" id="msg-push-activar">Activar avisos en este dispositivo</button></p>
+                <label class="block-label mt-sm" for="msg-pref-tono">Tono de notificación</label>
+                <select id="msg-pref-tono" class="input w-auto">
+                  <option value="suave">Suave</option>
+                  <option value="clasico">Clásico</option>
+                  <option value="silencioso">Silencioso</option>
+                </select>
+              </div>
+              <div class="msg-pref-pane" data-pref-pane="chat" hidden>
+                <label class="checkbox-field"><input type="checkbox" id="msg-pref-preview"><span>Vista previa de enlaces</span></label>
+                <p class="muted text-sm">Muestra título, resumen e imagen al pegar un enlace.</p>
+                <label class="checkbox-field"><input type="checkbox" id="msg-pref-enter"><span>Enter envía el mensaje</span></label>
+                <p class="muted text-sm">Desactivado: Enter agrega línea nueva y Ctrl+Enter envía.</p>
+                <label class="checkbox-field"><input type="checkbox" id="msg-pref-auto"><span>Marcar como leído al abrir la conversación</span></label>
+                <p class="muted text-sm">Desactivalo para leer sin enviar confirmación de lectura.</p>
+                <label class="checkbox-field"><input type="checkbox" id="msg-pref-hora"><span>Mostrar hora y vistos en cada mensaje</span></label>
+                <label class="checkbox-field"><input type="checkbox" id="msg-pref-confirmar-borrar"><span>Confirmar antes de eliminar mensajes</span></label>
+                <label class="block-label mt-sm" for="msg-pref-densidad">Densidad del chat</label>
+                <select id="msg-pref-densidad" class="input w-auto">
+                  <option value="comodo">Cómodo</option>
+                  <option value="compacto">Compacto</option>
+                </select>
+              </div>
+              <div class="msg-pref-pane" data-pref-pane="apariencia" hidden>
               <div class="msg-fondo-seccion">
                 <h4>Fondo del chat</h4>
-                <p class="muted text-sm">Un patrón, un color o una imagen subida. El color de la paleta se combina con el patrón elegido y también sirve solo con el fondo Color. La trama viene por defecto y se recuerda en este equipo. Subir una imagen la aplica al instante, sin pasar por el botón Imagen.</p>
+                <p class="muted text-sm">Un patrón, un color o una imagen subida. Se recuerda en este equipo.</p>
                 <div class="msg-fondos">
                   <button type="button" data-fondo="ninguno"><span class="msg-fondo-muestra fondo-ninguno"></span>Ninguno</button>
                   <button type="button" data-fondo="trama"><span class="msg-fondo-muestra fondo-trama"></span>Trama</button>
@@ -2974,9 +3122,10 @@ export async function renderMensajesView() {
                   <input type="range" id="msg-fondo-opacidad" min="0" max="90" step="5" value="50" aria-label="Oscurecimiento de la imagen de fondo">
                   <output id="msg-fondo-opacidad-valor" for="msg-fondo-opacidad">50%</output>
                 </div>
-                <p class="muted text-xs">Aplica solo con el fondo Imagen. Por defecto oscurece al 50% para que se lean los nombres; subilo si tu imagen es clara.</p>
+                <p class="muted text-xs">Aplica solo con el fondo Imagen. Por defecto oscurece al 50%.</p>
               </div>
-              <div class="msg-topicos-seccion">
+              </div>
+              <div class="msg-topicos-seccion" data-pref-pane="notificaciones">
                 <h4>Tópicos del sistema</h4>
                 <p class="muted text-sm">Estos son los eventos del sistema que seguís: el bot te avisa por mensaje directo o en el canal elegido. Buscá un tópico nuevo para sumarlo.</p>
                 <button type="button" class="btn btn-sm btn-primary" id="msg-topicos-nuevo">Buscar tópicos para suscribirme</button>
@@ -3000,6 +3149,41 @@ export async function renderMensajesView() {
         <aside class="msg-info" id="msg-info" hidden aria-label="Información"></aside>
       </div>`,
   });
+
+  const prefsTabsEl = root.querySelector('#msg-prefs-tabs');
+  prefsTabsEl?.querySelectorAll('[data-pref-tab]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const target = btn.dataset.prefTab;
+      prefsTabsEl.querySelectorAll('[data-pref-tab]').forEach((b) => {
+        const activa = b === btn;
+        b.classList.toggle('active', activa);
+        b.setAttribute('aria-selected', String(activa));
+      });
+      root.querySelectorAll('#msg-vista-preferencias [data-pref-pane]').forEach((p) => {
+        p.hidden = p.dataset.prefPane !== target;
+      });
+    });
+  });
+  const prefTonoEl = root.querySelector('#msg-pref-tono');
+  const prefDensEl = root.querySelector('#msg-pref-densidad');
+  const prefConfBorrarEl = root.querySelector('#msg-pref-confirmar-borrar');
+  if (prefTonoEl) {
+    prefTonoEl.value = localStorage.getItem('msg_pref_tono') || 'suave';
+    prefTonoEl.addEventListener('change', () => localStorage.setItem('msg_pref_tono', prefTonoEl.value));
+  }
+  if (prefDensEl) {
+    const dens = localStorage.getItem('msg_pref_densidad') || 'comodo';
+    prefDensEl.value = dens;
+    root.querySelector('.msg-layout')?.classList.toggle('is-compacto', dens === 'compacto');
+    prefDensEl.addEventListener('change', () => {
+      localStorage.setItem('msg_pref_densidad', prefDensEl.value);
+      root.querySelector('.msg-layout')?.classList.toggle('is-compacto', prefDensEl.value === 'compacto');
+    });
+  }
+  if (prefConfBorrarEl) {
+    prefConfBorrarEl.checked = localStorage.getItem('msg_pref_confirmar_borrar') !== '0';
+    prefConfBorrarEl.addEventListener('change', () => localStorage.setItem('msg_pref_confirmar_borrar', prefConfBorrarEl.checked ? '1' : '0'));
+  }
 
   let menuCtxSidebar = null;
   let accionesCtxSidebar = [];
@@ -3420,8 +3604,14 @@ export async function renderMensajesView() {
     btnFormato?.addEventListener('mousedown', (e) => { e.preventDefault(); });
     btnFormato?.addEventListener('click', () => {
       if (!barFormato) return;
-      barFormato.hidden = !barFormato.hidden;
-      btnFormato.setAttribute('aria-expanded', String(!barFormato.hidden));
+      const abrir = barFormato.hidden;
+      if (abrir) {
+        root.querySelector('#msg-emojis')?.classList.remove('is-open');
+        const cmd = root.querySelector('#msg-comandos');
+        if (cmd) cmd.hidden = true;
+      }
+      barFormato.hidden = !abrir;
+      btnFormato.setAttribute('aria-expanded', String(abrir));
       inputEl()?.focus();
     });
     barFormato?.querySelectorAll('[data-formato]').forEach((btn) => {
@@ -3550,8 +3740,33 @@ export async function renderMensajesView() {
     setTimeout(() => { const caja = root.querySelector('#msg-menciones'); if (caja) caja.hidden = true; }, 180);
   });
 
+  let emojisCargados = false;
+  const cargarEmojisLazy = async () => {
+    if (emojisCargados) return;
+    const host = root.querySelector('#msg-tab-emojis');
+    if (!host) return;
+    try {
+      const { EMOJIS_CATEGORIAS } = await import('../data/emojis.js');
+      host.innerHTML = EMOJIS_CATEGORIAS.map((cat) => `<div class="msg-emojis-cat"><span class="msg-emojis-cat-titulo">${esc(cat.nombre)}</span><span class="msg-emojis-grid">${[...new Set(cat.emojis)].map((e) => `<button type="button" class="msg-emoji-btn" data-emoji="${e}" aria-label="Insertar ${e}">${e}</button>`).join('')}</span></div>`).join('');
+      emojisCargados = true;
+    } catch {
+      host.innerHTML = '<p class="muted text-sm">No se pudieron cargar los emojis.</p>';
+    }
+  };
+
   root.querySelector('#msg-emojis-btn')?.addEventListener('click', () => {
-    root.querySelector('#msg-emojis')?.classList.toggle('is-open');
+    const emojisEl = root.querySelector('#msg-emojis');
+    if (!emojisEl) return;
+    const abrir = !emojisEl.classList.contains('is-open');
+    if (abrir) {
+      const barFormato = root.querySelector('#msg-formato-bar');
+      if (barFormato) barFormato.hidden = true;
+      root.querySelector('#msg-formato-btn')?.setAttribute('aria-expanded', 'false');
+      const cmd = root.querySelector('#msg-comandos');
+      if (cmd) cmd.hidden = true;
+      void cargarEmojisLazy();
+    }
+    emojisEl.classList.toggle('is-open', abrir);
     inputEl()?.focus();
   });
   root.querySelectorAll('[data-tab-emojis]').forEach((btnTab) => {
@@ -3566,16 +3781,15 @@ export async function renderMensajesView() {
       root.querySelector('#msg-tab-stickers')?.toggleAttribute('hidden', cual !== 'stickers');
     });
   });
-  root.querySelectorAll('[data-emoji]').forEach((btn) => {
-    btn.addEventListener('click', () => {
-      const el = inputEl();
-      if (!el) return;
-      const inicio = el.selectionStart ?? el.value.length;
-      el.value = `${el.value.slice(0, inicio)}${btn.dataset.emoji}${el.value.slice(inicio)}`;
-      el.focus();
-      el.selectionStart = el.selectionEnd = inicio + btn.dataset.emoji.length;
-      pintarSugerenciasMencion();
-    });
+  root.querySelector('#msg-tab-emojis')?.addEventListener('click', (e) => {
+    const btn = e.target.closest('[data-emoji]');
+    const el = inputEl();
+    if (!btn || !el) return;
+    const inicio = el.selectionStart ?? el.value.length;
+    el.value = `${el.value.slice(0, inicio)}${btn.dataset.emoji}${el.value.slice(inicio)}`;
+    el.focus();
+    el.selectionStart = el.selectionEnd = inicio + btn.dataset.emoji.length;
+    pintarSugerenciasMencion();
   });
   root.querySelector('#msg-grabar')?.addEventListener('click', alternarGrabacionVoz);
   root.querySelector('#msg-grabar-cancelar')?.addEventListener('click', cancelarGrabacionVoz);

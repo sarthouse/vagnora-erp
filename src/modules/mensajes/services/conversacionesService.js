@@ -1104,7 +1104,19 @@ export class ConversacionesService {
   _salaGrupo(canalId, crear = false) {
     const clave = Number(canalId);
     if (!this._salasGrupo.has(clave) && crear) this._salasGrupo.set(clave, new Map());
-    return this._salasGrupo.get(clave) || null;
+    const sala = this._salasGrupo.get(clave) || null;
+    if (sala) {
+      const limiteMs = Date.now() - (2 * 60 * 1000);
+      for (const [uid, p] of sala.entries()) {
+        const ts = Date.parse(p.ultima_actividad_en || p.unido_en || 0) || 0;
+        if (ts > 0 && ts < limiteMs) sala.delete(uid);
+      }
+      if (!sala.size && !crear) {
+        this._salasGrupo.delete(clave);
+        return null;
+      }
+    }
+    return sala;
   }
 
   unirseLlamadaGrupo(user, canalId, b = {}) {
@@ -1112,10 +1124,11 @@ export class ConversacionesService {
     const canal = this.canalRepo.findById(Number(canalId));
     if (!canal || !this._miembroDe(uid, canal.id)) throw new Error('Solo los miembros del canal pueden unirse a la llamada.');
     const sala = this._salaGrupo(canal.id, true);
+    const ahora = new Date().toISOString();
     const participantes = [...sala.entries()]
       .filter(([otroId]) => Number(otroId) !== uid)
       .map(([otroId, p]) => ({ usuario_id: otroId, nombre: p.nombre, video: Boolean(p.video) }));
-    sala.set(uid, { nombre: this._nombreUsuario(user), video: Boolean(b.video), unido_en: new Date().toISOString() });
+    sala.set(uid, { nombre: this._nombreUsuario(user), video: Boolean(b.video), unido_en: ahora, ultima_actividad_en: ahora });
     this._publicarEvento({
       tipo: 'llamada',
       empresa_id: this._empresaActiva(user),
@@ -1153,17 +1166,20 @@ export class ConversacionesService {
     if (!urlsTurn.length && String(process.env.TURN_ENABLED || '').trim().toLowerCase() !== 'off' && String(process.env.TURN_EXTERNAL_IP || '').trim()) {
       urlsTurn = [`turn:${String(process.env.TURN_EXTERNAL_IP).trim()}:${Number(process.env.TURN_PORT || 3478) || 3478}`];
     }
+    let hasTurn = false;
     if (urlsTurn.length) {
       const turn = { urls: urlsTurn.length === 1 ? urlsTurn[0] : urlsTurn };
       if (process.env.TURN_USERNAME) turn.username = process.env.TURN_USERNAME;
       if (process.env.TURN_CREDENTIAL) turn.credential = process.env.TURN_CREDENTIAL;
       servidores.push(turn);
+      hasTurn = true;
     }
-    return { iceServers: servidores };
+    return { iceServers: servidores, hasTurn };
   }
 
   senalarLlamada(user, b = {}) {
     const uid = this._validarParticipante(user);
+    const empresaId = this._empresaActiva(user);
     const destinoId = Number(b.destinatario_usuario_id || 0);
     const canalId = b.canal_id ? Number(b.canal_id) : null;
     const tipos = ['oferta', 'respuesta', 'ice', 'colgar', 'grupo-oferta', 'grupo-respuesta', 'grupo-ice'];
@@ -1171,25 +1187,45 @@ export class ConversacionesService {
       throw new Error('Señalización de llamada inválida.');
     }
     const destino = this.usuarioRepo.findById(destinoId);
-    if (!destino || Number(destino.activo) === 0) throw new Error('El destinatario indicado no existe.');
+    if (!destino || Number(destino.activo) === 0 || (destino.empresa_id && Number(destino.empresa_id) !== empresaId)) {
+      throw new Error('El destinatario indicado no existe.');
+    }
     if (canalId) {
       const canal = this.canalRepo.findById(canalId);
       if (!canal || !this._miembroDe(uid, canal.id) || !this._miembroDe(destinoId, canal.id)) {
         throw new Error('La señalización grupal requiere miembros del canal.');
       }
+      const sala = this._salaGrupo(canalId);
+      const p = sala?.get(uid);
+      if (p) p.ultima_actividad_en = new Date().toISOString();
     }
     if (String(b.tipo) === 'oferta') {
       this._crearNotificaciones({
-        empresaId: this._empresaActiva(user), mensajeId: null, canalId: null,
+        empresaId, mensajeId: null, canalId: canalId || null,
         destinatarios: new Map([[destinoId, 'llamada']]),
         cuerpoParaEmail: 'Te están llamando en Conversaciones.',
         remitenteNombre: this._nombreUsuario(user),
         asuntoEmail: 'Llamada entrante en Conversaciones',
       });
+    } else if (String(b.tipo) === 'colgar' && !canalId) {
+      const ultima = this.notificacionRepo.query()
+        .where('empresa_id', empresaId)
+        .where('usuario_id', destinoId)
+        .where('tipo', 'llamada')
+        .where('leida', 0)
+        .orderBy('id', 'DESC')
+        .limit(1)
+        .all()[0];
+      if (ultima) {
+        this.notificacionRepo.update(ultima.id, {
+          titulo: 'Llamada perdida',
+          cuerpo: `Llamada perdida de ${this._nombreUsuario(user)}`,
+        }, user);
+      }
     }
     this._publicarEvento({
       tipo: 'llamada',
-      empresa_id: this._empresaActiva(user),
+      empresa_id: empresaId,
       canal_id: canalId,
       remitente_usuario_id: uid,
       destinatario_usuario_id: destinoId,
@@ -2623,16 +2659,33 @@ export class ConversacionesService {
 
     if (!t || ['hola', 'ayuda', 'menu', 'que podes hacer', 'que sabes hacer'].includes(t) || t.startsWith('que podes')) {
       return [
-        'Hola. Soy el **Vagnora Bot**. Escribime cualquiera de estas palabras:',
-        '**Stock e inventario:** `stock <nombre o código>` · `stock bajo` · `resumen stock` (imagen) · `cuadro stock` (imagen por categoría)',
-        '**Ventas, compras y caja:** `ventas` · `compras` · `caja` · `costos` · `vencimientos` · `venta <número, cliente o ID>` · `compra <número, proveedor o ID>`',
-        '**Producción y agenda:** `orden <código, nombre o ID>` · `cronograma` · `agenda` · `calendario`',
-        '**Personas:** `contacto <nombre, CUIT, email o ID>` · `en linea`',
-        '**Mi trabajo:** `tareas` · `casos`',
-        '**Gráficos como imagen:** `grafico flujo|costos` · `grafico cronograma|calendario` (listados)',
-        '**General:** `resumen` · `hora` · `adjunto <texto>`',
-        '**IA (si está activada):** `ia <pregunta>` responde preguntas generales con el proveedor configurado',
-        'En un canal: **@vagnora.bot** y el comando, y respondo ahí mismo.',
+        'Hola, soy **Vagnora Bot**. Escribí cualquiera de estos comandos:',
+        '',
+        '**Stock e inventario**',
+        '`stock <nombre o código>` — consultar stock',
+        '`stock bajo` — productos en mínimo',
+        '`resumen stock` — imagen general',
+        '`cuadro stock` — imagen por categoría',
+        '',
+        '**Ventas, compras y caja**',
+        '`ventas` · `compras` · `caja` · `costos` · `vencimientos`',
+        '`venta <número, cliente o ID>` — buscar venta',
+        '`compra <número, proveedor o ID>` — buscar compra',
+        '',
+        '**Producción y agenda**',
+        '`orden <código, nombre o ID>` — ver orden',
+        '`cronograma` · `agenda` · `calendario`',
+        '',
+        '**Personas y trabajo**',
+        '`contacto <nombre, CUIT, email o ID>`',
+        '`en linea` · `tareas` · `casos`',
+        '',
+        '**Gráficos y utilidades**',
+        '`grafico flujo|costos|cronograma|calendario`',
+        '`resumen` · `hora` · `adjunto <texto>`',
+        '`ia <pregunta>` — consulta libre (si IA está activa)',
+        '',
+        'En cualquier canal, escribime con **@vagnora.bot** seguido del comando.',
       ].join('\n');
     }
 
@@ -2714,7 +2767,7 @@ export class ConversacionesService {
           .filter((c) => deMiEmpresa(c) && norm(`${c.nombre || ''} ${c.razon_social || ''} ${c.cuit || ''} ${c.email || ''} ${c.telefono || ''}`).includes(q)).slice(0, 5);
       }
       if (!filas.length) return `No encontré contactos que coincidan con «${termino}».`;
-      const lineas = filas.map((c) => `**${c.nombre}**${c.cuit ? ` · CUIT ${c.cuit}` : ''}${c.telefono ? ` · ${c.telefono}` : ''}${c.email ? ` · ${c.email}` : ''} · ID ${c.id}`);
+      const lineas = filas.map((c) => `[**${c.nombre}**](/contactos/${c.id})${c.cuit ? ` · CUIT ${c.cuit}` : ''}${c.telefono ? ` · ${c.telefono}` : ''}${c.email ? ` · ${c.email}` : ''} · ID ${c.id}`);
       return [`Contactos para «${termino}»:`, ...lineas].join('\n');
     }
 
@@ -2890,7 +2943,7 @@ export class ConversacionesService {
           .filter((o) => deMiEmpresa(o) && norm(nombreCombo(o)).includes(q)).slice(0, 5);
       }
       if (!filas.length) return `No encontré órdenes que coincidan con «${termino}».`;
-      const lineas = filas.map((o) => `**${o.codigo || `#${o.id}`}** ${plantillas.get(Number(o.plantilla_id)) || ''} (${o.estado || 'sin estado'})${o.fecha_objetivo ? ` · objetivo ${String(o.fecha_objetivo).slice(0, 10)}` : ''} · ID ${o.id}`);
+      const lineas = filas.map((o) => `[**${o.codigo || `#${o.id}`}**](/ordenes/${o.id}) ${plantillas.get(Number(o.plantilla_id)) || ''} (${o.estado || 'sin estado'})${o.fecha_objetivo ? ` · objetivo ${String(o.fecha_objetivo).slice(0, 10)}` : ''}`);
       return [`Órdenes para «${termino}»:`, ...lineas].join('\n');
     }
 
@@ -2907,7 +2960,7 @@ export class ConversacionesService {
             .filter((c) => deMiEmpresa(c) && norm(`${c.numero || ''} ${nombres.get(Number(c.contacto_id)) || ''}`).includes(q)).slice(0, 5);
         }
         if (!filas.length) return `No encontré compras que coincidan con «${termino}».`;
-        const lineas = filas.map((c) => `**${c.numero || `#${c.id}`}** ${nombres.get(Number(c.contacto_id)) || ''} (${c.estado || 'sin estado'}) · ${fmtM(c.total)} · ${String(c.fecha || '').slice(0, 10)} · ID ${c.id}`);
+        const lineas = filas.map((c) => `[**${c.numero || `#${c.id}`}**](/compras/${c.id}) ${nombres.get(Number(c.contacto_id)) || ''} (${c.estado || 'sin estado'}) · ${fmtM(c.total)} · ${String(c.fecha || '').slice(0, 10)}`);
         return [`Compras para «${termino}»:`, ...lineas].join('\n');
       }
     }
@@ -2983,7 +3036,7 @@ export class ConversacionesService {
             .filter((v) => deMiEmpresa(v) && norm(`${v.numero || ''} ${nombres.get(Number(v.contacto_id)) || ''}`).includes(q)).slice(0, 5);
         }
         if (!filas.length) return `No encontré ventas que coincidan con «${terminoVenta}».`;
-        const lineas = filas.map((v) => `**${v.numero || `#${v.id}`}** ${nombres.get(Number(v.contacto_id)) || ''} (${v.estado || 'sin estado'}) · ${fmtM(v.total)} · ${String(v.fecha || '').slice(0, 10)} · ID ${v.id}`);
+        const lineas = filas.map((v) => `[**${v.numero || `#${v.id}`}**](/ventas/${v.id}) ${nombres.get(Number(v.contacto_id)) || ''} (${v.estado || 'sin estado'}) · ${fmtM(v.total)} · ${String(v.fecha || '').slice(0, 10)}`);
         return [`Ventas para «${terminoVenta}»:`, ...lineas].join('\n');
       }
       const hoy = new Date().toISOString().slice(0, 10);

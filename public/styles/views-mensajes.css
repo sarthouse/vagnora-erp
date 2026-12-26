@@ -678,8 +678,11 @@ html:not([data-theme="dark"]) .msg-fondo-paleta.paleta-oscuro { display: none; }
 .msg-llamada-panel.minimizada .msg-llamada-cuerpo { display: none; }
 .msg-llamada-entrante-txto { text-align: center; }
 .msg-llamada-tiles { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
-.msg-llamada-tile { position: relative; }
+.msg-llamada-tile { position: relative; border-radius: var(--radius-md); overflow: hidden; background: var(--surface-alt); border: 1px solid var(--border); min-height: 120px; }
 .msg-llamada-tile video { width: 100%; height: 150px; object-fit: cover; border-radius: var(--radius-md); background: var(--brand); display: block; }
+.msg-tile-avatar { display: none; position: absolute; inset: 0; align-items: center; justify-content: center; font-size: 28px; font-weight: var(--fw-bold); color: var(--text-primary); background: var(--surface-alt); }
+.msg-llamada-tile.is-audio-only video { opacity: 0; height: 120px; } .msg-llamada-tile.is-audio-only .msg-tile-avatar { display: flex; }
+.msg-tile-mic-badge { position: absolute; top: 6px; right: 6px; padding: 2px 7px; border-radius: var(--radius-pill); background: var(--danger-bg); color: var(--danger-text); border: 1px solid var(--danger-border); font-size: 10px; font-weight: var(--fw-bold); }
 .msg-llamada-tile-nombre {
   position: absolute; left: 6px; bottom: 6px; font-size: var(--fs-xs); color: var(--text-on-navy);
   background: color-mix(in srgb, var(--brand) 72%, transparent); padding: 2px 8px; border-radius: var(--radius-pill);
