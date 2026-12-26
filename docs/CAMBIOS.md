@@ -66,6 +66,7 @@ Cambios ya mergeados en trabajo sobre `dev`, pendientes de próximo tag:
 
 - **Mensajes**: al entrar ya no se abre una conversación sola; se vuelve a la lista con un botón para no perderse. La búsqueda de la sidebar encuentra mensajes en todas tus conversaciones, y el comando para tu texto de estado ya guarda correctamente.
 - **Canales online**: el mismo cliente se reconoce al comprar por WooCommerce o por Mercado Libre (sin duplicarse), las ventas importadas no se duplican aunque se reimporten, y el stock y los precios se publican en todos los canales desde un solo lugar (automático al cambiar un precio).
+- **SMS transaccional**: avisos cortos por Twilio (venta confirmada, despacho y pago de Mercado Pago en revisión) con registro de cada envío, reintentos acotados y activación por evento en Proveedores transaccionales. Sin proveedor configurado, todo se omite sin bloquear nada.
 - **Selector de empresa**: muestra razón social, nombre de fantasía o CUIT según esté cargado.
 - **Interruptores más claros**: los activado/desactivado de formularios y configuraciones se ven como interruptores de encendido.
 - **Accesibilidad**: foco visible al navegar con teclado y auditoría automática de contraste y textos alternativos.

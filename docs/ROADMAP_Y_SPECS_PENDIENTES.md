@@ -10,7 +10,7 @@
 | Orden | Ítem | Tamaño | Depende de |
 |---|---|---:|---|
 | 1 | §25 Integridad contable formal P0 (Debe=Haber en DB, candado de períodos, invariantes CI, inalterabilidad de asientos) | M | Nunca habilitable: es invariante, no feature |
-| 2 | §11 SMS transaccional (adaptador Twilio existente: cola, registro y bindings) | S | Nada: credenciales ya configurables; degrada sin proveedor |
+| 2 | §11 SMS transaccional (adaptador Twilio existente: cola, registro y bindings) | S | Cola+registro+bindings hechos; queda el aviso de vencimientos |
 | 3 | §20 GMAO: mantenimiento de máquinas (correctivo/preventivo sobre centros de trabajo) | M | Se apoya en centros de trabajo y etapas MES existentes |
 | 4 | §21 BI a medida y envíos programados (resumen semanal al dueño por correo) | M | Reusa bindings de correo, worker e impresión declarativa |
 | 5 | §10 QR restante: escaneo por cámara y credencial de kiosco | S/M | Etiquetas/remitos con QR ya hechos; falta la lectura |
@@ -33,6 +33,7 @@
 | 22 | §24 Sincronización multi-sede entre bases | XL | Condicional: es el ítem arquitectónicamente más caro; solo con sucursales reales |
 | 23 | §28 Tests sobre la capa ORM: fuera el SQL crudo de las suites | M | Higiene continua; conviene antes de más features de datos |
 | 24 | §29 Libro legible, aserciones de balance y recurrentes declarativos | M | Primera tranche hecha (runtime + exportación + recurrentes); reglas automáticas como dato quedan pendientes |
+| 25 | §30 Árboles jerárquicos: reparentado drag & drop y escala | M | Base del motor hecha (persistencia, teclado, match); drag & drop con validaciones es lo caro |
 | — | §2 Homologación ARCA/AFIP real | — | Depende del certificado del operador |
 | — | §14 Ubicaciones por empresa | M | Condicional explícito: hoy el stock ya se segrega por empresa |
 | — | §4 Separación frontend/backend en servicios | — | Decisión posterior de diseño; no bloquea nada |
@@ -280,9 +281,11 @@ Alcance:
 - Sin regresión: los presets y documentos existentes conservan tamaño, campos y cantidades por copia.
 
 
-## 11. SMS transaccional (y MMS descartado) — [PENDIENTE S]
+## 11. SMS transaccional (y MMS descartado) — [EN CURSO]
 
 El envío de SMS está construido a medias: existe el adaptador Twilio (`proveedoresTransaccionalesService.js`, con credenciales cifradas y degradación legible sin configurar) y su pantalla en Integraciones → Proveedores transaccionales, pero **nada llama hoy al adaptador**. MMS se descarta para Argentina: el soporte de los carriers locales vía Twilio es muy limitado, la media exige URL pública (los adjuntos del sistema van autenticados) y cuesta más que el SMS; el reemplazo natural ya existe — WhatsApp (webhook de Meta y links `wa.me`) para foto/documento y el SMS con link al portal público para ver remitos o facturas.
+
+**Avance ✅**: `enviarSms`/`encolarSms` sobre el adaptador existente con normalización E.164 (`normalizarTelefonoE164`: local AR de 10 dígitos → `+54 9…`), cola `sms_salientes` en el worker con tabla `sms_envios` (proveedor, id externo, estado, intentos; reintento solo ante error de red/5xx — 401/403 cortan como `fallido`, sin proveedor queda `omitido` legible) e idempotencia por evento+referencia+teléfono. Bindings opt-in por evento (`sms_eventos_json`, interruptores en Proveedores transaccionales): venta confirmada, venta entregada/despachada y pago MP en revisión — solo encolan, nunca rompen el flujo de origen. Pendiente menor: binding de vencimientos (cheques y obligaciones próximas).
 
 Alcance:
 
@@ -591,6 +594,20 @@ Cuatro ideas de la contabilidad en texto plano, traducidas a este ERP (sin copia
 - **Cliente único entre canales** ✅: `buscarContactoPorIdentidad` (id externo → CUIT normalizado → email) compartido por Woo y Meli; Meli ganó el match por email que no tenía. La misma persona no se duplica entre canales y el contacto queda con ambos ids externos.
 - **Publicación unificada de catálogo** ✅ (base): `publicarProductoEnCanales` (stock + precio a todos los canales habilitados y mapeados, lazy por canal) con endpoint `POST /api/productos/publicar-canales`, debounce para edición masiva y publicación automática al cambiar un precio (`producto.actualizado`). El stock ya se empujaba por evento; ahora el precio tiene el mismo circuito único.
 - **Multi-moneda** ✅ (base, cruza con §7 Fase 2b): `previewRevaluoMe`/`ejecutarRevaluoMe` en `contabilidadAvanzadaService` (`GET /api/tesoreria/revaluo-me/preview`, `POST /api/tesoreria/revaluo-me`) revalúan los saldos en moneda origen a la cotización de cierre de la misma serie `cotizaciones_moneda` (homóloga a `indices_economia`; sin cotización vigente no hay fallback a 1, igual que el hito indexado de §7), posteando la diferencia a 4.2.01/5.2.08 con asiento reversible e idempotente por fecha+moneda. El RECPAM integral sigue en §26.
+
+## 30. Árboles jerárquicos: reparentado y escala — [PENDIENTE M]
+
+El motor `renderHierarchyTree` (`public/lib/engine/viewsEngine.js`) ya cubre la base en todos sus usos (plan de cuentas, categorías, ubicaciones): búsqueda con expansión hasta el match y ancestros, persistencia del expandido/colapsado por usuario (`localStorage`, `persistKey`), expandir/colapsar todo con contador de nodos visibles, match resaltado con scroll al primero, teclado con `role=tree`/roving tabindex (↑/↓/→/←/Enter) y foco visible, badge de hijos, alta de hijo inline vía `onAddChild` (conectada en el plan de cuentas con el padre preseleccionado) y saldo consolidado de grupo visible en el plan (desde el balance). Lo que falta, por orden de costo/riesgo:
+
+- **Drag & drop para reparentar** (el ítem caro): arrastrar un nodo sobre otro para cambiar su padre. Requiere en el motor (targets válidos, feedback de drop, teclado alternativo) y en el dominio: validación anticiclo en backend (el árbol es `padre_id`, hoy editable por grilla sin chequeo de ciclos en todos los usos), confirmación explícita si el nodo (o su subárbol) ya tiene movimientos/asientos, y endpoint/servicio de reparentado con auditoría — el `PUT` genérico actual no valida ciclos ni movimientos. Empezar por plan de cuentas (padre_id ya persistido) y validar antes de generalizar a categorías/ubicaciones/recetas.
+- **Roll-up en el resto de los árboles**: el plan de cuentas ya muestra el saldo del grupo; categorías/ubicaciones podrían mostrar cantidades agregadas (stock por ubicación padre, costo acumulado en estructuras) reutilizando el mismo patrón del caller (precalcular en el render del nodo, sin tocar el motor).
+- **Lazy loading de hijos y virtualización**: solo si un árbol real supera ~1000 nodos o el presupuesto de consultas por ruta (categoría §20) lo marca. Hoy todos los árboles cargan completos (<300 nodos) con re-render O(n) al buscar y toggle nativo sin costo (`<details>`): no pagar la complejidad hasta medirla.
+
+### Criterio de aceptación
+
+- Reparentar un nodo con hijos/movimientos pide confirmación y nunca crea un ciclo (el backend rechaza ancestros como destino).
+- El teclado sigue siendo una vía completa de operación del árbol (sin drag obligatorio).
+- El roll-up visible se calcula en el caller desde datos ya cargados (sin N+1 ni endpoints nuevos por nodo).
 
 
 
