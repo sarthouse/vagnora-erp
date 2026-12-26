@@ -386,9 +386,11 @@ export function registerDomainSubscribers() {
     const dbName = getCurrentDbName();
     const empresaId = getActiveEmpresaId() || 1;
     setImmediate(() => {
-      runWithDatabase(dbName, () => runWithEmpresa(empresaId, () => {
-        programarPublicacionCanales([producto_id]);
-      })).catch(() => {});
+      Promise.resolve()
+        .then(() => runWithDatabase(dbName, () => runWithEmpresa(empresaId, () => {
+          programarPublicacionCanales([producto_id]);
+        })))
+        .catch(() => { /* secundario: la publicación manual sigue disponible */ });
     });
   }, { id: 'producto.actualizado:publicar_canales', priority: 50 });
 
