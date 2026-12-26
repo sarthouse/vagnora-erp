@@ -40,7 +40,7 @@ body { background: var(--bg); color: var(--text); }
 .mermaid-toolbar button { border: 1px solid #d5dbe5; background: #ffffff; color: #243447; border-radius: 6px; min-width: 30px; height: 28px; padding: 0 8px; font-size: 14px; line-height: 1; cursor: pointer; }
 .mermaid-toolbar button:hover { background: #eef2f7; }
 .mermaid-toolbar .mermaid-zoom-label { min-width: 52px; font-size: 12px; font-variant-numeric: tabular-nums; }
-.mermaid-viewport { position: relative; height: 380px; overflow: hidden; cursor: grab; touch-action: none; outline: none; }
+.mermaid-viewport { position: relative; height: 460px; overflow: hidden; cursor: grab; touch-action: none; outline: none; }
 .mermaid-viewport.arrastrando { cursor: grabbing; }
 .mermaid-viewport:focus-visible { box-shadow: inset 0 0 0 2px #7db4ea; }
 .mermaid-canvas { position: absolute; left: 0; top: 0; transform-origin: 0 0; will-change: transform; }
