@@ -122,7 +122,7 @@ export class PagosService {
 }
 
   _aplicarAsientoEImputacionesPago(pagoId, {
-  fecha, contactoId, planCuentaId, categoriaGasto, concepto, totalBruto,
+  fecha, contactoId, planCuentaId, categoriaGasto, concepto, totalBruto, centroCosto = '',
   compraId = null, imputaciones = null, asientoLineas = [], cuentasAfectadas = new Set(),
   hasChequeOrCuenta = false, retencionesCount = 0,
 }) {
@@ -139,6 +139,7 @@ export class PagosService {
       cuenta_id: null,
       contacto_id: contactoId,
       cuenta_contable: contrapartida,
+      centro_costo: centroCosto || '',
       debe: totalBruto,
       haber: 0,
     });
@@ -242,6 +243,7 @@ export class PagosService {
   }
   const fecha = b.fecha || new Date().toISOString().slice(0, 10);
   const categoriaGasto = (b.categoria_gasto || (contactoId ? 'Proveedores' : 'Gastos operativos')).trim();
+  const centroCosto = String(b.centro_costo || '').trim();
   const concepto = (b.concepto || '').trim();
   const numero = resolveNumeroDocumento('pago', b.numero, b.punto_venta);
 
@@ -259,6 +261,7 @@ export class PagosService {
       compra_id: b.compra_id ? Number(b.compra_id) : null,
       plan_cuenta_id: planCuentaId,
       categoria_gasto: categoriaGasto,
+      centro_costo: centroCosto,
       concepto,
       metodo_pago_id: metodoPagoId,
       metodo: metodoCab,
@@ -375,6 +378,7 @@ export class PagosService {
         categoriaGasto,
         concepto,
         totalBruto,
+        centroCosto,
         compraId: b.compra_id ? Number(b.compra_id) : null,
         imputaciones: b.imputaciones,
         asientoLineas,
@@ -466,6 +470,7 @@ export class PagosService {
       planCuentaId: ex.plan_cuenta_id,
       categoriaGasto: ex.categoria_gasto,
       concepto: ex.concepto,
+      centroCosto: ex.centro_costo || '',
       totalBruto: Number(ex.total_bruto || ex.monto || 0),
       compraId: b.compra_id || ex.compra_id,
       imputaciones: b.imputaciones,

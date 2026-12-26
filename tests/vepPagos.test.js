@@ -5,6 +5,7 @@ import { withIsolatedDb } from './helpers/isolatedDb.js';
 import { BaseRepository } from '../src/core/BaseRepository.js';
 import { MODELS } from '../src/db/models.js';
 import * as tesSvc from '../src/modules/tesoreria/services/tesoreriaService.js';
+import { crearPresupuesto, compararPresupuesto } from '../src/modules/contabilidad/services/contabilidadAvanzadaService.js';
 
 /**
  * VEP impositivos cargados como pagos de tesorería: número de volante,
@@ -84,5 +85,33 @@ test('VEP convenio multilateral: deposita contra la pasiva 2.1.03 con jurisdicci
     const lineas = new BaseRepository({ model: MODELS.asiento_lineas }).findWhere({ asiento_id: asiento.id });
     const lineaPasiva = lineas.find((l) => Number(l.plan_cuenta_id) === Number(cta203.id));
     assert.equal(lineaPasiva?.debe, 750, 'el VEP cancela la obligación en la pasiva 2.1.03');
+  });
+});
+
+test('Pago directo con centro de costo: entra al real del presupuesto por centro', async () => {
+  await withIsolatedDb(async () => {
+    const banco = tesSvc.listCuentas().find((c) => c.tipo === 'banco');
+    crearPresupuesto({ periodo: '2026-11', centro_costo: 'Administración', cuenta_codigo: '', monto_presupuestado: 500 });
+
+    const pagoId = tesSvc.createPago({
+      fecha: '2026-11-14',
+      categoria_gasto: 'Servicios',
+      centro_costo: 'Administración',
+      concepto: 'Luz del taller',
+      lineas: [{ cuenta_id: banco.id, metodo: 'Transferencia', monto: 400 }],
+    });
+    const pago = new BaseRepository({ model: MODELS.pagos }).findById(pagoId);
+    assert.equal(pago.centro_costo, 'Administración');
+
+    const asiento = new BaseRepository({ model: MODELS.asientos }).query()
+      .where('tipo_origen', 'pago').where('origen_id', pagoId).get();
+    const lineas = new BaseRepository({ model: MODELS.asiento_lineas }).findWhere({ asiento_id: asiento.id });
+    assert.equal(lineas.find((l) => Number(l.debe) === 400)?.centro_costo, 'Administración');
+
+    const comparativa = compararPresupuesto({ periodo: '2026-11' });
+    const fila = comparativa.find((c) => c.centro_costo === 'Administración');
+    assert.ok(fila, 'el comparativo incluye el centro');
+    assert.equal(Number(fila.real), 400, 'el pago directo cuenta como real del presupuesto');
+    assert.equal(Number(fila.desviacion), -100);
   });
 });

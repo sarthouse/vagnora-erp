@@ -850,7 +850,7 @@ export async function renderPagosView() {
 export async function renderPagoFormView() {
   const root = document.getElementById('app-view');
   const proveedorPresetId = new URLSearchParams(window.location.search).get('proveedor_id');
-  const [cuentas, proveedores, puntosVenta, nextPagoSeq, planCuentas, chequesEnCartera, retencionesConfig] = await Promise.all([
+  const [cuentas, proveedores, puntosVenta, nextPagoSeq, planCuentas, chequesEnCartera, retencionesConfig, centrosFilas] = await Promise.all([
     api('/api/tesoreria/cuentas'),
     api('/api/contactos?es_proveedor=1'),
     api('/api/puntos-venta'),
@@ -858,7 +858,9 @@ export async function renderPagoFormView() {
     api('/api/tesoreria/plan-cuentas').catch(() => []),
     api('/api/tesoreria/cheques?origen=terceros&estado=En+Cartera').catch(() => []),
     api('/api/impuestos?tipo=retencion').catch(() => []),
+    api('/api/tesoreria/mayor-dimension?dimension=centro_costo&desde=2020-01-01&hasta=2999-12-31').catch(() => []),
   ]);
+  const centrosExistentes = [...new Set((centrosFilas || []).map((f) => String(f.dimension || '').trim()).filter((x) => x && x !== 'Sin asignar'))];
   const cuentasEgreso = planCuentas.filter(pc => pc.activo !== 0 && pc.imputable !== 0 && (pc.tipo === TIPOS_PLAN_CUENTA.EGRESO || pc.tipo === TIPOS_PLAN_CUENTA.PASIVO));
 
   mountDetailView(root, {
@@ -892,6 +894,13 @@ export async function renderPagoFormView() {
           <div class="ve-doc-field">
             <label class="ve-doc-field-label">Categoría</label>
             <div class="ve-doc-field-ctrl"><input type="text" name="categoria_gasto" value="Proveedores" /></div>
+          </div>
+          <div class="ve-doc-field">
+            <label class="ve-doc-field-label">Centro de costo</label>
+            <div class="ve-doc-field-ctrl">
+              <input type="text" name="centro_costo" list="pag-centros" placeholder="Ej.: Administración" />
+              <datalist id="pag-centros">${centrosExistentes.map((c) => `<option value="${esc(c)}">`).join('')}</datalist>
+            </div>
           </div>
           <div class="ve-doc-field">
             <label class="ve-doc-field-label">Cuenta contable (gasto o a cancelar)</label>
@@ -1043,6 +1052,7 @@ export async function renderPagoFormView() {
               proveedor_id: fd.get('proveedor_id') ? Number(fd.get('proveedor_id')) : null,
               plan_cuenta_id: fd.get('plan_cuenta_id') ? Number(fd.get('plan_cuenta_id')) : null,
               categoria_gasto: fd.get('categoria_gasto'),
+              centro_costo: fd.get('centro_costo') || '',
               numero: fd.get('numero'),
               concepto: fd.get('concepto'),
               numero_vep: fd.get('numero_vep') || '',

@@ -43,6 +43,7 @@ export const TESORERIA_MODELS = {
       compra_id: { type: 'INTEGER', references: 'compras(id)', onDelete: 'SET NULL' },
       plan_cuenta_id: { type: 'INTEGER', references: 'plan_cuentas(id)', onDelete: 'SET NULL' },
       categoria_gasto: { type: 'TEXT', default: 'Proveedores' },
+      centro_costo: { type: 'TEXT', default: '' },
       concepto: { type: 'TEXT', default: '' },
       metodo_pago_id: { type: 'INTEGER', references: 'metodos_pago(id)', onDelete: 'SET NULL' },
       metodo: { type: 'TEXT', default: 'Transferencia' },
