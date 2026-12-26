@@ -290,6 +290,14 @@ Desde **Integraciones → Importación y Exportación** cargás catálogos compl
 - **Valores por defecto**: elegís una columna y un valor —por ejemplo, `condicion_iva = Consumidor Final`— y se aplica a las celdas vacías o faltantes al previsualizar y al importar. Se pueden cargar varios y quitarlos con la ×.
 - **Importar**: recién ahí se guarda todo, en forma atómica: si una fila falla, no entra nada. El resultado se muestra como resumen legible con los errores, no como texto técnico.
 
+## Legal y societario
+
+En **Legal** llevás las sociedades, los expedientes (juicios, concursos, quiebras y administrativos) con sus movimientos y vencimientos, y los documentos cifrados en la bóveda (estatutos, actas, contratos y presentaciones, con acceso privado por usuario o grupo). También están los domicilios fiscales electrónicos (con revisión periódica), las intimaciones con su plazo y descargo, y los planes de pago con sus cuotas.
+
+- **Societario y libros**: por sociedad cargás el libro de participaciones (acciones o cuotas, con el % de capital siempre actualizado y los movimientos —emisión, transferencia entre titulares, prenda o embargo— asentados con fecha e instrumento), los borradores legales generados desde plantilla con los datos de la sociedad y los socios ya cargados (se aprueban antes de asentarse), y los libros societarios (actas de asamblea, de directorio y de sindicatura) con folio correlativo: lo asentado no se borra, solo se anula con fundamento y el folio se conserva. Los datos de rúbrica del registro se anotan en cada libro.
+- **Comunicaciones**: registro de comunicaciones a socios y de publicaciones/registrales (edictos, convocatorias, trámites ante el registro) con canal, destinatarios, fecha límite y constancia; las vencidas aparecen alertadas. El sistema registra y avisa; no publica por vos.
+- **Concursos y actuaciones**: en un expediente de concurso o quiebra cargás el detalle concursal (juzgado, síndico, fechas de edictos, verificación y exclusividad) y tus créditos verificados con su estado; y en actuaciones registrás peritos, inspecciones y sindicatura con plazo, informe y honorarios.
+
 ## Configuración
 
 Datos de la empresa, facturación electrónica, comprobantes y secuencias, correo saliente y aplicaciones activas.
