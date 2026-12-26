@@ -38,7 +38,8 @@ export async function renderPlanificacionView() {
     ...state.planCuentas.map((c) => ({ value: c.codigo, label: etiquetaCuenta(c) })),
   ];
 
-  const openRecurrenteForm = (existente = null) => {
+  const openRecurrenteForm = async (existente = null) => {
+    const cuentasTesoreria = await api('/api/tesoreria/cuentas').catch(() => []);
     let lineas = (existente?.lineas || []).map((l) => ({
       cuenta: l.plan_cuenta_codigo || state.planCuentas.find((c) => Number(c.id) === Number(l.plan_cuenta_id))?.codigo || '',
       centro_costo: l.centro_costo || '',
@@ -62,7 +63,11 @@ export async function renderPlanificacionView() {
           <label><span>Día del mes *</span><input type="number" min="1" max="31" step="1" id="rec-dia" value="${esc(existente?.dia_mes ?? 1)}" /></label>
           <label class="full"><span>Concepto del asiento</span><input type="text" id="rec-concepto" value="${esc(existente?.concepto || '')}" placeholder="Si queda vacío se usa el nombre" /></label>
           <label class="switch-field"><input type="checkbox" id="rec-activo" ${existente && Number(existente.activo) === 0 ? '' : 'checked'} /><span>Plantilla activa</span></label>
+          <label class="switch-field"><input type="checkbox" id="rec-paga-auto" ${existente && Number(existente.paga_automaticamente) === 1 ? 'checked' : ''} /><span>Al confirmar el borrador, crear el pago solo</span></label>
+          <label><span>Cuenta de tesorería de origen</span><select id="rec-cuenta-tes" ${existente && Number(existente.paga_automaticamente) === 1 ? '' : 'disabled'}><option value="">Elegir cuenta…</option>${cuentasTesoreria.map((c) => `<option value="${esc(c.id)}" ${Number(existente?.cuenta_tesoreria_id) === Number(c.id) ? 'selected' : ''}>${esc(c.nombre || '')} (${esc(c.tipo || '')})</option>`).join('')}</select></label>
+          <label><span>Método de pago</span><select id="rec-metodo-pago" ${existente && Number(existente.paga_automaticamente) === 1 ? '' : 'disabled'}>${['Transferencia', 'Efectivo', 'Otro'].map((m) => `<option value="${m}" ${String(existente?.metodo_pago || 'Transferencia') === m ? 'selected' : ''}>${m}</option>`).join('')}</select></label>
         </div>
+        <p class="muted text-sm">Con pago automático, las líneas deben acreditar la cuenta por pagar a cancelar: al confirmar, el pago la debita desde la cuenta de tesorería elegida.</p>
         <p class="muted text-sm">Líneas del asiento (Debe = Haber). Cada mes vencido se genera un borrador revisable en Contabilidad.</p>
         <div id="rec-lineas"></div>
         <div class="actions mt-sm">
@@ -74,6 +79,16 @@ export async function renderPlanificacionView() {
         <button type="button" class="btn btn-primary" id="rec-guardar">${existente ? 'Guardar cambios' : 'Crear plantilla'}</button>`,
       onMount: (el, cleanup) => {
         el.querySelector('[data-ve-cancel]')?.addEventListener('click', cleanup);
+        const chkPaga = el.querySelector('#rec-paga-auto');
+        const syncPagoAuto = () => {
+          const on = Boolean(chkPaga?.checked);
+          const selCta = el.querySelector('#rec-cuenta-tes');
+          const selMet = el.querySelector('#rec-metodo-pago');
+          if (selCta) selCta.disabled = !on;
+          if (selMet) selMet.disabled = !on;
+        };
+        chkPaga?.addEventListener('change', syncPagoAuto);
+        syncPagoAuto();
         const host = el.querySelector('#rec-lineas');
 
         const totales = () => {
@@ -153,7 +168,15 @@ export async function renderPlanificacionView() {
             if (Math.abs(t.debe - t.haber) >= 0.005) error = `El asiento no cuadra: Debe ${fmtMoney(t.debe)} ≠ Haber ${fmtMoney(t.haber)}.`;
           }
           if (error) { toast(error, true); return; }
-          const body = { nombre, dia_mes: diaMes, concepto, activo, lineas: lineasPayload };
+          const pagaAuto = el.querySelector('#rec-paga-auto')?.checked ? 1 : 0;
+          const cuentaTesId = el.querySelector('#rec-cuenta-tes')?.value || '';
+          if (pagaAuto && !cuentaTesId) { toast('Con pago automático elegí la cuenta de tesorería de origen.', true); return; }
+          const body = {
+            nombre, dia_mes: diaMes, concepto, activo, lineas: lineasPayload,
+            paga_automaticamente: pagaAuto,
+            cuenta_tesoreria_id: cuentaTesId ? Number(cuentaTesId) : null,
+            metodo_pago: el.querySelector('#rec-metodo-pago')?.value || 'Transferencia',
+          };
           try {
             if (existente?.id) {
               await api(`/api/tesoreria/asientos-recurrentes/${existente.id}`, { method: 'PUT', body: JSON.stringify(body) });

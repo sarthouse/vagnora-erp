@@ -12,6 +12,7 @@ Cambios ya mergeados en trabajo sobre `dev`, pendientes de próximo tag:
 
 - **Pantalla Recurrentes y Presupuestos**: administración completa de plantillas recurrentes (editor de líneas con cuadre en vivo, activación y generación manual de vencidos) y presupuestos por centro de costo con comparativo contra el real.
 - **Unificación con el flujo de caja**: cada plantilla recurrente espeja automáticamente su proyección mensual en Tesorería, sin cargarla dos veces.
+- **Recurrentes que pagan solos**: desde el Libro Diario podés confirmar los borradores recurrentes con un botón; si la plantilla tiene pago automático, al confirmar se crea el pago desde su cuenta de tesorería cancelando la cuenta por pagar (una sola vez).
 - **Monotributista como consumidor final**: las compras/ventas con IVA no computable ya no rompen al cargar — el IVA va entero al gasto o al ingreso según corresponda.
 - **Retenciones sufridas por impuesto**: analítico nuevo (compras/ventas) en la misma pantalla, insumo para liquidaciones; la plantilla Responsable Inscripto suma la cuenta *Anticipos de Ganancias*.
 - **Activos fijos completo**: la amortización mensual corre sola (worker y al cerrar el mes, sin duplicar), la baja por venta genera su comprobante asociado con el resultado contra el valor neto contable, y el revalúo asienta contra la Reserva por Revalúo o a resultado, con constancia en la ficha.

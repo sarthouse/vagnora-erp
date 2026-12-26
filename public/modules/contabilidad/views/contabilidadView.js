@@ -162,6 +162,7 @@ export async function renderLibroDiarioView() {
               render: a => `
                 <div class="actions justify-end">
                   ${renderActionBtn({ icon: 'view', title: 'Ver detalle del asiento', attrs: { 'data-ld-det': a.id } })}
+                  ${a.estado === ESTADOS_ASIENTO.BORRADOR ? renderActionBtn({ icon: 'check', title: 'Confirmar asiento', attrs: { 'data-ld-conf': a.id } }) : ''}
                   ${a.estado === ESTADOS_ASIENTO.CONFIRMADO ? renderActionBtn({ icon: 'cancel', title: 'Revertir asiento', variant: 'danger', attrs: { 'data-ld-rev': a.id } }) : ''}
                 </div>
               `,
@@ -193,7 +194,9 @@ export async function renderLibroDiarioView() {
               align: 'right',
               render: r => (r._first && r._asiento.estado === ESTADOS_ASIENTO.CONFIRMADO
                 ? renderActionBtn({ icon: 'cancel', title: 'Revertir asiento', variant: 'danger', attrs: { 'data-ld-rev': r._asiento.id } })
-                : ''),
+                : (r._first && r._asiento.estado === ESTADOS_ASIENTO.BORRADOR
+                  ? renderActionBtn({ icon: 'check', title: 'Confirmar asiento', attrs: { 'data-ld-conf': r._asiento.id } })
+                  : '')),
             },
           ],
           rows: flatRows,
@@ -202,6 +205,17 @@ export async function renderLibroDiarioView() {
 
       root.querySelectorAll('[data-ld-det]').forEach(btn => btn.addEventListener('click', () => {
         navigate(`/contabilidad/asientos/${btn.dataset.ldDet}`);
+      }));
+
+      root.querySelectorAll('[data-ld-conf]').forEach(btn => btn.addEventListener('click', async () => {
+        if (!(await showConfirmModal('¿Confirmar este asiento? Queda encadenado en el libro y no se puede editar.'))) return;
+        try {
+          const res = await api(`/api/tesoreria/asientos/${btn.dataset.ldConf}/confirmar`, { method: 'POST', body: JSON.stringify({}) });
+          if (res?.pago_id) toast(`Asiento confirmado · pago automático #${res.pago_id} creado`);
+          else if (res?.pago_error) toast(`Asiento confirmado, pero el pago automático falló: ${res.pago_error}`, true);
+          else toast('Asiento confirmado');
+          await draw();
+        } catch (err) { toast(err.message, true); }
       }));
 
       root.querySelectorAll('[data-ld-rev]').forEach(btn => btn.addEventListener('click', async () => {

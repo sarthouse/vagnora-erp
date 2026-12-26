@@ -223,6 +223,10 @@ const router = createRouter()
 
   // --- CONTABILIDAD / ASIENTOS / PLAN CUENTAS / DIARIOS ---
   .post('/api/tesoreria/asientos/:id/revertir', ({ params, body }) => ({ id: asientoSvc.revertirAsiento(Number(params.id), body || {}) }))
+  .post('/api/tesoreria/asientos/:id/confirmar', async ({ params, user }) => orNotFound(
+    await asientoSvc.confirmarAsiento(Number(params.id), user),
+    'Asiento no encontrado',
+  ), { status: 200 })
   .get('/api/tesoreria/asientos/:id', ({ params }) => orNotFound(asientoSvc.getAsientoById(Number(params.id)), 'Asiento no encontrado'))
   .get('/api/tesoreria/asientos', ({ query }) => asientoSvc.listAsientos({
     diario_id: query.get('diario_id') || undefined,

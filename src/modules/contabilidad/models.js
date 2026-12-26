@@ -63,6 +63,9 @@ export const CONTABILIDAD_MODELS = {
       lineas_json: { type: 'TEXT', notNull: true, default: '[]', trim: false },
       activo: { type: 'INTEGER', notNull: true, default: 1, boolean: true },
       ultimo_periodo: { type: 'TEXT', default: '' },
+      paga_automaticamente: { type: 'INTEGER', notNull: true, default: 0, boolean: true },
+      cuenta_tesoreria_id: { type: 'INTEGER', references: 'cuentas(id)', onDelete: 'SET NULL' },
+      metodo_pago: { type: 'TEXT', default: 'Transferencia' },
     },
   },
 

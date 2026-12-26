@@ -99,6 +99,7 @@ export class AsientoService {
     cuentas = cuentaTesoreriaRepo,
     impuestos = impuestoConfigRepo,
     recurrentes = new BaseRepository({ model: MODELS.asientos_recurrentes }),
+    pagos = new BaseRepository({ model: MODELS.pagos }),
     proyecciones = new BaseRepository({ model: MODELS.flujo_proyecciones }),
     productos = new BaseRepository({ model: MODELS.productos }),
     lotes = new BaseRepository({ model: MODELS.lotes }),
@@ -111,6 +112,7 @@ export class AsientoService {
     this.cuentas = cuentas;
     this.impuestos = impuestos;
     this.recurrentes = recurrentes;
+    this.pagos = pagos;
     this.proyecciones = proyecciones;
     this.productos = productos;
     this.lotes = lotes;
@@ -220,6 +222,69 @@ export class AsientoService {
     return q.limit(1).get() || null;
   }
 
+  _assertPeriodoAbierto(fecha, tipoOrigen) {
+    if (!fecha || tipoOrigen === 'cierre_ejercicio') return;
+    let closed = null;
+    try {
+      closed = cierreRepo.query()
+        .select('id', 'descripcion', 'fecha_desde', 'fecha_hasta')
+        .where('estado', ESTADOS_CIERRE_EJERCICIO.CERRADO)
+        .where('fecha_desde', '<=', fecha)
+        .where('fecha_hasta', '>=', fecha)
+        .get();
+    } catch { /* En tests unitarios en memoria sin SQLite activo */ }
+    if (closed) {
+      throw new Error(`El período ${closed.fecha_desde} a ${closed.fecha_hasta} está cerrado (${closed.descripcion || 'Cierre de ejercicio'}).`);
+    }
+    const periodoMes = String(fecha).slice(0, 7);
+    let cerradoMes = null;
+    try {
+      cerradoMes = cierreMensualRepo.query()
+        .where('periodo', periodoMes)
+        .where('estado', ESTADOS_CIERRE_EJERCICIO.CERRADO)
+        .get();
+    } catch { /* En tests unitarios en memoria sin SQLite activo */ }
+    if (cerradoMes) {
+      throw new Error(`El período ${periodoMes} está cerrado (cierre mensual). Reabrilo para registrar movimientos en ese mes.`);
+    }
+  }
+
+  /** Flip Borrador → Confirmado con hash-chain (§25), compartido por la creación y por `confirmarAsiento`. */
+  _confirmarAsientoInterno(asientoId, { fecha, numero, diario_id, tipo_origen, origen_id, concepto }, normalized) {
+    let prev = null;
+    try {
+      if (typeof this.asientos.query === 'function') {
+        prev = this.asientos.query()
+          .select('hash_secuencia', 'hash_asiento')
+          .where('hash_secuencia', '>', 0)
+          .orderBy('hash_secuencia', 'DESC')
+          .limit(1)
+          .get();
+      }
+    } catch { prev = null; }
+    if (!prev && typeof this.asientos.findAll === 'function') {
+      try {
+        prev = this.asientos.findAll()
+          .filter((r) => Number(r.hash_secuencia || 0) > 0)
+          .sort((a, b) => Number(b.hash_secuencia) - Number(a.hash_secuencia))[0] || null;
+      } catch { prev = null; }
+    }
+    const seq = Number(prev?.hash_secuencia || 0) + 1;
+    const hash = calcularHashAsiento(
+      { fecha, numero, diario_id: diario_id ? Number(diario_id) : null, tipo_origen, origen_id: origen_id ? Number(origen_id) : null, concepto: (concepto || '').trim() },
+      normalized,
+      prev?.hash_asiento || '',
+    );
+    this.asientos.update(asientoId, {
+      estado: ESTADOS_ASIENTO.CONFIRMADO,
+      numero: numero || '',
+      hash_secuencia: seq,
+      hash_asiento: hash,
+      hash_anterior: prev?.hash_asiento || '',
+    });
+    this._cadenaCache = null;
+  }
+
   createAsiento({
     diario_id = null,
     numero = '',
@@ -230,33 +295,7 @@ export class AsientoService {
     estado = ESTADOS_ASIENTO.CONFIRMADO,
     lineas = [],
   }) {
-    if (fecha && tipo_origen !== 'cierre_ejercicio') {
-      let closed = null;
-      try {
-        closed = cierreRepo.query()
-          .select('id', 'descripcion', 'fecha_desde', 'fecha_hasta')
-          .where('estado', ESTADOS_CIERRE_EJERCICIO.CERRADO)
-          .where('fecha_desde', '<=', fecha)
-          .where('fecha_hasta', '>=', fecha)
-          .get();
-      } catch (_) { /* En tests unitarios en memoria sin SQLite activo */ }
-      if (closed) {
-        throw new Error(`El período ${closed.fecha_desde} a ${closed.fecha_hasta} está cerrado (${closed.descripcion || 'Cierre de ejercicio'}).`);
-      }
-    }
-    if (fecha && tipo_origen !== 'cierre_ejercicio') {
-      const periodoMes = String(fecha).slice(0, 7);
-      let cerradoMes = null;
-      try {
-        cerradoMes = cierreMensualRepo.query()
-          .where('periodo', periodoMes)
-          .where('estado', ESTADOS_CIERRE_EJERCICIO.CERRADO)
-          .get();
-      } catch { /* En tests unitarios en memoria sin SQLite activo */ }
-      if (cerradoMes) {
-        throw new Error(`El período ${periodoMes} está cerrado (cierre mensual). Reabrilo para registrar movimientos en ese mes.`);
-      }
-    }
+    this._assertPeriodoAbierto(fecha, tipo_origen);
     if (!Array.isArray(lineas) || lineas.length < 2) {
       throw new Error('Un asiento contable requiere al menos 2 líneas (Debe y Haber)');
     }
@@ -338,42 +377,112 @@ export class AsientoService {
         this.lineas.create({ asiento_id: asientoId, ...l });
       }
       if (estado === ESTADOS_ASIENTO.CONFIRMADO) {
-        // Hash-chain (§25): el asiento se encadena al confirmarse, en el
-        // mismo UPDATE del flip Borrador → Confirmado.
-        let prev = null;
-        try {
-          if (typeof this.asientos.query === 'function') {
-            prev = this.asientos.query()
-              .select('hash_secuencia', 'hash_asiento')
-              .where('hash_secuencia', '>', 0)
-              .orderBy('hash_secuencia', 'DESC')
-              .limit(1)
-              .get();
-          }
-        } catch { prev = null; }
-        if (!prev && typeof this.asientos.findAll === 'function') {
-          try {
-            prev = this.asientos.findAll()
-              .filter((r) => Number(r.hash_secuencia || 0) > 0)
-              .sort((a, b) => Number(b.hash_secuencia) - Number(a.hash_secuencia))[0] || null;
-          } catch { prev = null; }
-        }
-        const seq = Number(prev?.hash_secuencia || 0) + 1;
-        const hash = calcularHashAsiento(
-          { fecha: f, numero: num, diario_id: diario_id ? Number(diario_id) : null, tipo_origen, origen_id: origen_id ? Number(origen_id) : null, concepto: (concepto || '').trim() },
-          normalized,
-          prev?.hash_asiento || '',
-        );
-        this.asientos.update(asientoId, {
-          estado: ESTADOS_ASIENTO.CONFIRMADO,
-          hash_secuencia: seq,
-          hash_asiento: hash,
-          hash_anterior: prev?.hash_asiento || '',
-        });
-        this._cadenaCache = null;
+        this._confirmarAsientoInterno(asientoId, {
+          fecha: f, numero: num, diario_id, tipo_origen, origen_id, concepto,
+        }, normalized);
       }
       return asientoId;
     });
+  }
+
+  /**
+   * Confirma un asiento en Borrador (§32): mismo flip con hash-chain que la
+   * creación directa, revalidando período abierto y cuadre. Si es un
+   * recurrente con pago automático (§32), crea el pago vinculado sin romper
+   * la confirmación si falla (queda `pago_error` legible).
+   */
+  async confirmarAsiento(id, user = null) {
+    const det = this.getAsientoById(Number(id));
+    if (!det?.asiento) return null;
+    const asiento = det.asiento;
+    if (asiento.estado !== ESTADOS_ASIENTO.BORRADOR) {
+      throw new Error('Solo se puede confirmar un asiento en Borrador.');
+    }
+    this._assertPeriodoAbierto(asiento.fecha, asiento.tipo_origen);
+
+    const normalized = (det.lineas || [])
+      .map((l) => ({
+        plan_cuenta_id: l.plan_cuenta_id ? Number(l.plan_cuenta_id) : null,
+        cuenta_id: l.cuenta_id ? Number(l.cuenta_id) : null,
+        contacto_id: l.contacto_id ? Number(l.contacto_id) : null,
+        cuenta_contable: l.cuenta_contable || '',
+        centro_costo: String(l.centro_costo || '').trim(),
+        debe: round2(l.debe),
+        haber: round2(l.haber),
+        moneda_origen: l.moneda_origen ? String(l.moneda_origen).toUpperCase() : 'ARS',
+        monto_origen: l.monto_origen !== undefined && l.monto_origen !== null ? round2(l.monto_origen) : null,
+        tipo_cambio: Number(l.tipo_cambio || 1) > 0 ? Number(l.tipo_cambio) : 1,
+      }))
+      .filter((l) => l.debe > 0 || l.haber > 0);
+    const totalDebe = round2(normalized.reduce((a, l) => a + l.debe, 0));
+    const totalHaber = round2(normalized.reduce((a, l) => a + l.haber, 0));
+    if (normalized.length < 2) throw new Error('El asiento debe tener al menos 2 líneas con importe mayor a 0');
+    if (Math.abs(totalDebe - totalHaber) >= 0.01) {
+      throw new Error(`Asiento desbalanceado: Debe (${totalDebe}) != Haber (${totalHaber})`);
+    }
+
+    const numeroFinal = String(asiento.numero || '').trim() || this.nextNumeroFn('asiento');
+    this.asientos.transaction(() => {
+      this._confirmarAsientoInterno(asiento.id, {
+        fecha: asiento.fecha,
+        numero: numeroFinal,
+        diario_id: asiento.diario_id,
+        tipo_origen: asiento.tipo_origen,
+        origen_id: asiento.origen_id,
+        concepto: asiento.concepto || '',
+      }, normalized);
+    });
+
+    let pagoId = null;
+    let pagoError = null;
+    try {
+      const pago = await this._pagoAutomaticoRecurrente({ ...asiento, numero: numeroFinal }, normalized, user);
+      pagoId = pago?.pago_id || null;
+    } catch (err) {
+      pagoError = String(err?.message || err);
+    }
+    return { id: asiento.id, numero: numeroFinal, estado: ESTADOS_ASIENTO.CONFIRMADO, pago_id: pagoId, pago_error: pagoError };
+  }
+
+  async _pagoAutomaticoRecurrente(asiento, lineasNormalizadas, user = null) {
+    if (String(asiento.tipo_origen || '') !== 'recurrente') return null;
+    const tpl = asiento.origen_id ? this.recurrentes.findById(Number(asiento.origen_id)) : null;
+    if (!tpl || Number(tpl.paga_automaticamente) !== 1) return null;
+    if (!Number(tpl.cuenta_tesoreria_id)) {
+      throw new Error('La plantilla tiene pago automático pero no tiene cuenta de tesorería de origen.');
+    }
+    const marcador = `Pago automático recurrente asiento:${asiento.id}`;
+    const previo = this.pagos.query().where('observaciones', 'LIKE', `%${marcador}%`).get();
+    if (previo) return { pago_id: previo.id, existente: true };
+
+    const creditosPasivo = (lineasNormalizadas || []).filter((l) => {
+      if (!(Number(l.haber || 0) > 0) || !l.plan_cuenta_id) return false;
+      const plan = this.planCuentas.findById(Number(l.plan_cuenta_id));
+      return plan && plan.tipo === TIPOS_PLAN_CUENTA.PASIVO;
+    });
+    const cuentasPasivo = [...new Set(creditosPasivo.map((l) => Number(l.plan_cuenta_id)))];
+    if (cuentasPasivo.length !== 1) {
+      throw new Error('El pago automático necesita una única cuenta por pagar acreditada en el asiento.');
+    }
+    const monto = round2((lineasNormalizadas || []).reduce((a, l) => a + Number(l.debe || 0), 0));
+    if (!(monto > 0)) throw new Error('El asiento recurrente no tiene importe para pagar.');
+    const contactoId = creditosPasivo.find((l) => l.contacto_id)?.contacto_id || null;
+
+    const mod = await import('../../tesoreria/services/pagosService.js');
+    const pagoId = mod.defaultPagosService.createPago({
+      fecha: asiento.fecha,
+      contacto_id: contactoId,
+      plan_cuenta_id: cuentasPasivo[0],
+      categoria_gasto: 'Recurrentes',
+      concepto: asiento.concepto || tpl.nombre || tpl.concepto || '',
+      observaciones: `${marcador} (plantilla #${tpl.id})`,
+      lineas: [{
+        cuenta_id: Number(tpl.cuenta_tesoreria_id),
+        metodo: String(tpl.metodo_pago || 'Transferencia').trim() || 'Transferencia',
+        monto,
+      }],
+    }, user);
+    return { pago_id: pagoId };
   }
 
   revertirAsiento(id, { fecha, motivo } = {}) {
@@ -888,6 +997,23 @@ export class AsientoService {
     }
   }
 
+  _payloadPagoRecurrente(body = {}, actual = {}) {
+    const paga = body.paga_automaticamente !== undefined
+      ? (Number(body.paga_automaticamente) ? 1 : 0)
+      : Number(actual.paga_automaticamente || 0);
+    const cuentaTesoreriaId = body.cuenta_tesoreria_id !== undefined && body.cuenta_tesoreria_id !== null && body.cuenta_tesoreria_id !== ''
+      ? Number(body.cuenta_tesoreria_id)
+      : (actual.cuenta_tesoreria_id ? Number(actual.cuenta_tesoreria_id) : null);
+    const metodoPago = String(body.metodo_pago ?? actual.metodo_pago ?? 'Transferencia').trim() || 'Transferencia';
+    if (paga) {
+      if (!cuentaTesoreriaId) throw new Error('Con pago automático indicá la cuenta de tesorería de origen.');
+      const cta = this.cuentas.findById(cuentaTesoreriaId);
+      if (!cta) throw new Error('La cuenta de tesorería indicada no existe.');
+      if (Number(cta.activa) === 0) throw new Error('La cuenta de tesorería indicada está inactiva.');
+    }
+    return { paga_automaticamente: paga, cuenta_tesoreria_id: cuentaTesoreriaId, metodo_pago: metodoPago };
+  }
+
   crearRecurrente(body = {}, user = null) {
     const nombre = String(body.nombre || '').trim();
     if (!nombre) throw new Error('La plantilla recurrente necesita un nombre.');
@@ -900,6 +1026,7 @@ export class AsientoService {
       lineas_json: JSON.stringify(lineas),
       activo: body.activo !== undefined ? (Number(body.activo) ? 1 : 0) : 1,
       ultimo_periodo: '',
+      ...this._payloadPagoRecurrente(body || {}),
     }, user);
     const creada = this.recurrentes.findById(id);
     this._sincronizarProyeccionRecurrente(creada, lineas);
@@ -920,6 +1047,7 @@ export class AsientoService {
     if (body.concepto !== undefined) patch.concepto = String(body.concepto || '').trim();
     if (body.lineas !== undefined) patch.lineas_json = JSON.stringify(this._normalizarLineasRecurrente(body.lineas));
     if (body.activo !== undefined) patch.activo = Number(body.activo) ? 1 : 0;
+    Object.assign(patch, this._payloadPagoRecurrente(body || {}, actual));
     this.recurrentes.update(actual.id, patch, user);
     const actualizada = this.recurrentes.findById(actual.id);
     this._sincronizarProyeccionRecurrente(actualizada);
@@ -956,6 +1084,7 @@ export class AsientoService {
         const id = this.createAsiento({
           fecha: `${periodo}-${String(dia).padStart(2, '0')}`,
           tipo_origen: 'recurrente',
+          origen_id: tpl.id,
           concepto: tpl.concepto || tpl.nombre,
           estado: ESTADOS_ASIENTO.BORRADOR,
           lineas: lineasTpl,
@@ -1461,6 +1590,7 @@ export const defaultAsientoService = new AsientoService();
 
 export const createAsiento = (payload) => defaultAsientoService.createAsiento(payload);
 export const revertirAsiento = (id, opts) => defaultAsientoService.revertirAsiento(id, opts);
+export const confirmarAsiento = (id, user) => defaultAsientoService.confirmarAsiento(id, user);
 export const listAsientos = (filters) => defaultAsientoService.listAsientos(filters);
 export const getAsientoById = (id) => defaultAsientoService.getAsientoById(id);
 export const getBalanceSumasYSaldos = (filters) => defaultAsientoService.getBalanceSumasYSaldos(filters);
