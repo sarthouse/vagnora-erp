@@ -518,3 +518,39 @@ test('Monotributo como consumidor final: el IVA no computable va al gasto/ingres
     assert.ok(!asVenta.lineas.some((l) => l.plan_cuenta_codigo === '2.1.02'), 'sin línea de IVA débito');
   });
 });
+
+test('§25 DB: el SQL crudo no puede descuadrar ni tocar un asiento confirmado', async () => {
+  await withIsolatedDb(async () => {
+    const { getConnection, getCurrentDbName } = await import('../src/db.js');
+    const planRepo = new BaseRepository({ model: MODELS.plan_cuentas });
+    const asegurar = (codigo, nombre, tipo, naturaleza) => {
+      const existe = planRepo.query().where('codigo', codigo).get();
+      if (existe) return existe;
+      return planRepo.findById(planRepo.create({ codigo, nombre, tipo, naturaleza, imputable: 1, activo: 1 }));
+    };
+    const ctaDebe = asegurar('9.9.01', 'Cuenta DB Debe', 'activo', 'deudora');
+    const ctaHaber = asegurar('9.9.02', 'Cuenta DB Haber', 'pasivo', 'acreedora');
+
+    const asientoId = defaultAsientoService.createAsiento({
+      fecha: '2026-11-10', tipo_origen: 'manual', concepto: 'Asiento DB', estado: 'Confirmado',
+      lineas: [
+        { plan_cuenta_id: ctaDebe.id, debe: 100, haber: 0, descripcion: 'debe' },
+        { plan_cuenta_id: ctaHaber.id, debe: 0, haber: 100, descripcion: 'haber' },
+      ],
+    });
+    const lineaId = new BaseRepository({ model: MODELS.asiento_lineas })
+      .query().where('asiento_id', asientoId).orderBy('id', 'ASC').get().id;
+
+    // SQL crudo fuera de los servicios: la base rechaza todo (§25).
+    const conn = getConnection(getCurrentDbName());
+    assert.throws(() => conn.prepare('UPDATE asiento_lineas SET debe = debe + 1 WHERE id = ?').run(lineaId));
+    assert.throws(() => conn.prepare('DELETE FROM asiento_lineas WHERE id = ?').run(lineaId));
+    assert.throws(() => conn.prepare("UPDATE asientos SET estado = 'Borrador' WHERE id = ?").run(asientoId));
+    assert.throws(() => conn.prepare('DELETE FROM asientos WHERE id = ?').run(asientoId));
+
+    // Y el asiento sigue intacto y cuadrado.
+    const det = defaultAsientoService.getAsientoById(asientoId);
+    assert.equal(det.lineas.reduce((a, l) => a + Number(l.debe || 0), 0), 100);
+    assert.equal(det.lineas.reduce((a, l) => a + Number(l.haber || 0), 0), 100);
+  });
+});

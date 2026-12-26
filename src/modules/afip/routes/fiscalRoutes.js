@@ -175,6 +175,14 @@ const router = createRouter()
     desde: query.get('desde') || '',
     hasta: query.get('hasta') || '',
   }))
+  .get('/api/contabilidad/eecc/flujo-efectivo', ({ query }) => contAvSvc.getEstadoFlujoEfectivo({
+    desde: query.get('desde') || '',
+    hasta: query.get('hasta') || '',
+  }))
+  .get('/api/contabilidad/eecc/cambios-patrimonio', ({ query }) => contAvSvc.getEstadoCambiosPatrimonio({
+    desde: query.get('desde') || '',
+    hasta: query.get('hasta') || '',
+  }))
   .post('/api/contabilidad/cierres', ({ req, res, body, user }) => {
     if (requirePasswordConfirmation(req, res, user, body, { actionLabel: 'ejecutar cierre de ejercicio' })) return;
     return contAvSvc.ejecutarCierreEjercicio(body);

@@ -9,6 +9,7 @@ import {
   DOMINIOS_COMERCIALES,
   REFERENCIAS_TIPO,
   TIPOS_PLAN_CUENTA,
+  NATURALEZAS_CUENTA,
 } from '../../../core/stateMachine.js';
 import { getLibroIva, getLibroAuxiliar } from '../../afip/services/libroIvaService.js';
 import { defaultAsientoService } from './asientoService.js';
@@ -21,6 +22,7 @@ const cobroRepo = new BaseRepository({ model: MODELS.cobros });
 const pagoRepo = new BaseRepository({ model: MODELS.pagos });
 const asientoLineaRepo = new BaseRepository({ model: MODELS.asiento_lineas });
 const cuentaRepo = new BaseRepository({ model: MODELS.cuentas });
+const planCuentaRepo = new BaseRepository({ model: MODELS.plan_cuentas });
 
 // ═══════════════════════════════════════════════════════════════════════════════
 // 1. POSICIÓN MENSUAL DE IVA (F.2002)
@@ -452,6 +454,225 @@ export function cerrarMes({ periodo, descripcion = '' } = {}) {
 
 export function reabrirMes(id) {
   return cierreMensualRepo.update(Number(id), { estado: ESTADOS_CIERRE_EJERCICIO.REABIERTO });
+}
+
+// ═══════════════════════════════════════════════════════════════════════════════
+// 5. ESTADOS CONTABLES (§26): flujo de efectivo y cambios en el patrimonio
+// ═══════════════════════════════════════════════════════════════════════════════
+
+function r2eecc(n) {
+  return Number(Number(n || 0).toFixed(2));
+}
+
+function _planesTodos() {
+  return planCuentaRepo.query().select('id', 'codigo', 'nombre', 'tipo', 'naturaleza', 'padre_id', 'es_memo').limit(10000).all();
+}
+
+/**
+ * Cuentas de efectivo para el EFE: las cuentas contables vinculadas a las
+ * cuentas de tesorería activas, más las plantillas 1.1.01/1.1.02 y todas
+ * sus subcuentas. Las memo quedan fuera (informativas).
+ */
+function _cuentasEfectivoEECC(planes) {
+  const porId = new Map(planes.map((p) => [Number(p.id), p]));
+  const ids = new Set();
+  for (const p of planes) {
+    if (Number(p.es_memo) === 1) continue;
+    if (['1.1.01', '1.1.02'].includes(String(p.codigo || ''))) ids.add(Number(p.id));
+  }
+  try {
+    for (const c of cuentaRepo.query().where('activa', 1).select('cuenta_contable_id').limit(10000).all()) {
+      const id = Number(c.cuenta_contable_id || 0);
+      const plan = porId.get(id);
+      if (id && plan && Number(plan.es_memo) !== 1) ids.add(id);
+    }
+  } catch { /* sin cuentas de tesorería vinculadas: quedan las de plantilla */ }
+  let agrego = true;
+  while (agrego) {
+    agrego = false;
+    for (const p of planes) {
+      const pid = Number(p.padre_id || 0);
+      if (pid && ids.has(pid) && !ids.has(Number(p.id)) && Number(p.es_memo) !== 1) {
+        ids.add(Number(p.id));
+        agrego = true;
+      }
+    }
+  }
+  return { ids, porId };
+}
+
+function _saldoPlanHasta(plan, { antesDe = null, hasta = null } = {}) {
+  const q = asientoLineaRepo.query('al')
+    .select('COALESCE(SUM(al.debe), 0) AS debe, COALESCE(SUM(al.haber), 0) AS haber')
+    .innerJoin('asientos', 'a', 'a.id', 'al.asiento_id')
+    .where('a.estado', ESTADOS_ASIENTO.CONFIRMADO)
+    .where('al.plan_cuenta_id', Number(plan.id));
+  if (antesDe) q.where('a.fecha', '<', String(antesDe));
+  if (hasta) q.where('a.fecha', '<=', String(hasta));
+  const row = q.get() || { debe: 0, haber: 0 };
+  const esAcreedora = plan.naturaleza === NATURALEZAS_CUENTA.ACREEDORA;
+  return r2eecc(esAcreedora ? Number(row.haber || 0) - Number(row.debe || 0) : Number(row.debe || 0) - Number(row.haber || 0));
+}
+
+function _rangoEECC(desde, hasta) {
+  const desdeStr = /^\d{4}-\d{2}-\d{2}$/.test(String(desde || '')) ? String(desde) : '0000-01-01';
+  const hastaStr = /^\d{4}-\d{2}-\d{2}$/.test(String(hasta || '')) ? String(hasta) : '9999-12-31';
+  return { desdeStr, hastaStr };
+}
+
+/**
+ * Estado de Flujo de Efectivo (método directo, §26): clasifica cada asiento
+ * que toca efectivo por su contraparte — activo no corriente → inversión;
+ * patrimonio o pasivo financiero (2.2) → financiación; el resto →
+ * operativo. Es un criterio simplificado y determinístico (documentado):
+ * un pago a proveedor por un bien de uso computa operativo. Concilia:
+ * saldo inicial + flujo neto = saldo según mayor al cierre.
+ */
+export function getEstadoFlujoEfectivo({ desde = '', hasta = '' } = {}) {
+  const { desdeStr, hastaStr } = _rangoEECC(desde, hasta);
+  const planes = _planesTodos();
+  const { ids: efectivoIds, porId } = _cuentasEfectivoEECC(planes);
+  const memoIds = new Set(planes.filter((p) => Number(p.es_memo) === 1).map((p) => Number(p.id)));
+
+  const lineas = asientoLineaRepo.query('al')
+    .select('al.asiento_id', 'al.plan_cuenta_id', 'al.debe', 'al.haber', 'a.tipo_origen')
+    .innerJoin('asientos', 'a', 'a.id', 'al.asiento_id')
+    .where('a.estado', ESTADOS_ASIENTO.CONFIRMADO)
+    .whereBetween('a.fecha', [desdeStr, hastaStr])
+    .orderBy('a.id', 'ASC').orderBy('al.id', 'ASC').limit(200000).all();
+
+  const porAsiento = new Map();
+  for (const l of lineas) {
+    const clave = Number(l.asiento_id);
+    if (!porAsiento.has(clave)) porAsiento.set(clave, []);
+    porAsiento.get(clave).push(l);
+  }
+
+  const actividades = {
+    operativo: { entradas: 0, salidas: 0 },
+    inversion: { entradas: 0, salidas: 0 },
+    financiacion: { entradas: 0, salidas: 0 },
+  };
+  const netoPorCuenta = new Map();
+
+  const clasificar = (tipoOrigen, contras) => {
+    const planesContra = contras.map((c) => porId.get(Number(c.plan_cuenta_id))).filter(Boolean);
+    if (['baja_activo'].includes(String(tipoOrigen || ''))
+      || planesContra.some((p) => p.tipo === TIPOS_PLAN_CUENTA.ACTIVO && String(p.codigo || '').startsWith('1.2'))) {
+      return 'inversion';
+    }
+    if (planesContra.some((p) => p.tipo === TIPOS_PLAN_CUENTA.PATRIMONIO
+      || (p.tipo === TIPOS_PLAN_CUENTA.PASIVO && String(p.codigo || '').startsWith('2.2')))) {
+      return 'financiacion';
+    }
+    return 'operativo';
+  };
+
+  for (const [asientoId, ls] of porAsiento) {
+    const tipoOrigen = String(ls[0]?.tipo_origen || '');
+    if (tipoOrigen === 'cierre_ejercicio') continue;
+    const deEfectivo = ls.filter((l) => efectivoIds.has(Number(l.plan_cuenta_id)));
+    if (!deEfectivo.length) continue;
+    const contras = ls.filter((l) => !efectivoIds.has(Number(l.plan_cuenta_id)) && !memoIds.has(Number(l.plan_cuenta_id)));
+    const actividad = clasificar(tipoOrigen, contras);
+    for (const l of deEfectivo) {
+      actividades[actividad].entradas = r2eecc(actividades[actividad].entradas + Number(l.debe || 0));
+      actividades[actividad].salidas = r2eecc(actividades[actividad].salidas + Number(l.haber || 0));
+      const cid = Number(l.plan_cuenta_id);
+      netoPorCuenta.set(cid, r2eecc((netoPorCuenta.get(cid) || 0) + Number(l.debe || 0) - Number(l.haber || 0)));
+    }
+    void asientoId;
+  }
+
+  const cuentasEfectivo = [...efectivoIds]
+    .map((id) => porId.get(id)).filter(Boolean)
+    .map((plan) => {
+      const saldoInicial = _saldoPlanHasta(plan, { antesDe: desdeStr });
+      const saldoFinalDirecto = _saldoPlanHasta(plan, { hasta: hastaStr });
+      return {
+        plan_cuenta_id: plan.id,
+        codigo: plan.codigo || '',
+        nombre: plan.nombre || '',
+        saldo_inicial: saldoInicial,
+        neto_periodo: netoPorCuenta.get(Number(plan.id)) || 0,
+        saldo_final: saldoFinalDirecto,
+      };
+    })
+    .filter((c) => c.saldo_inicial !== 0 || c.neto_periodo !== 0 || c.saldo_final !== 0)
+    .sort((a, b) => String(a.codigo).localeCompare(String(b.codigo)));
+
+  const saldoInicial = r2eecc(cuentasEfectivo.reduce((a, c) => a + c.saldo_inicial, 0));
+  const saldoFinal = r2eecc(cuentasEfectivo.reduce((a, c) => a + c.saldo_final, 0));
+  const porActividad = Object.fromEntries(Object.entries(actividades).map(([k, v]) => [
+    k, { entradas: v.entradas, salidas: v.salidas, neto: r2eecc(v.entradas - v.salidas) },
+  ]));
+  const flujoNeto = r2eecc(Object.values(porActividad).reduce((a, v) => a + v.neto, 0));
+
+  return {
+    desde: desdeStr, hasta: hastaStr,
+    saldo_inicial: saldoInicial,
+    actividades: porActividad,
+    flujo_neto: flujoNeto,
+    saldo_final: saldoFinal,
+    cuadra: Math.abs(r2eecc(saldoInicial + flujoNeto) - saldoFinal) < 0.01,
+    cuentas_efectivo: cuentasEfectivo,
+  };
+}
+
+/**
+ * Estado de Cambios en el Patrimonio (§26): saldo inicial, aumentos y
+ * disminuciones por cuenta patrimonial en el período, saldo final y el
+ * resultado del período (del estado de resultados) como referencia.
+ */
+export function getEstadoCambiosPatrimonio({ desde = '', hasta = '' } = {}) {
+  const { desdeStr, hastaStr } = _rangoEECC(desde, hasta);
+  const planes = _planesTodos().filter((p) => p.tipo === TIPOS_PLAN_CUENTA.PATRIMONIO && Number(p.es_memo) !== 1);
+  const ids = planes.map((p) => Number(p.id));
+
+  const sums = new Map();
+  if (ids.length) {
+    const filas = asientoLineaRepo.query('al')
+      .select('al.plan_cuenta_id AS plan_cuenta_id, COALESCE(SUM(al.debe), 0) AS debe, COALESCE(SUM(al.haber), 0) AS haber')
+      .innerJoin('asientos', 'a', 'a.id', 'al.asiento_id')
+      .where('a.estado', ESTADOS_ASIENTO.CONFIRMADO)
+      .whereIn('al.plan_cuenta_id', ids)
+      .whereBetween('a.fecha', [desdeStr, hastaStr])
+      .groupBy('al.plan_cuenta_id').limit(10000).all();
+    for (const f of filas) sums.set(Number(f.plan_cuenta_id), { debe: Number(f.debe || 0), haber: Number(f.haber || 0) });
+  }
+
+  const cuentas = planes.map((plan) => {
+    const esAcreedora = plan.naturaleza === NATURALEZAS_CUENTA.ACREEDORA;
+    const mov = sums.get(Number(plan.id)) || { debe: 0, haber: 0 };
+    const saldoInicial = _saldoPlanHasta(plan, { antesDe: desdeStr });
+    const saldoFinal = _saldoPlanHasta(plan, { hasta: hastaStr });
+    return {
+      plan_cuenta_id: plan.id,
+      codigo: plan.codigo || '',
+      nombre: plan.nombre || '',
+      naturaleza: plan.naturaleza || '',
+      saldo_inicial: saldoInicial,
+      aumentos: r2eecc(esAcreedora ? mov.haber : mov.debe),
+      disminuciones: r2eecc(esAcreedora ? mov.debe : mov.haber),
+      saldo_final: saldoFinal,
+    };
+  }).filter((c) => c.saldo_inicial !== 0 || c.aumentos !== 0 || c.disminuciones !== 0 || c.saldo_final !== 0)
+    .sort((a, b) => String(a.codigo).localeCompare(String(b.codigo)));
+
+  const resultado = defaultAsientoService.getEstadoResultados({ desde: desdeStr, hasta: hastaStr });
+  return {
+    desde: desdeStr, hasta: hastaStr,
+    cuentas,
+    totales: {
+      saldo_inicial: r2eecc(cuentas.reduce((a, c) => a + c.saldo_inicial, 0)),
+      aumentos: r2eecc(cuentas.reduce((a, c) => a + c.aumentos, 0)),
+      disminuciones: r2eecc(cuentas.reduce((a, c) => a + c.disminuciones, 0)),
+      saldo_final: r2eecc(cuentas.reduce((a, c) => a + c.saldo_final, 0)),
+    },
+    resultado_periodo: resultado.resultado_neto,
+    total_ingresos: resultado.total_ingresos,
+    total_egresos: resultado.total_egresos,
+  };
 }
 
 export function getResumenCentrosCosto({ desde = '', hasta = '' } = {}) {
