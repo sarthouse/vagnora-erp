@@ -56,7 +56,7 @@ test('extractWooOrderMeta: fiscal desde claves comunes y configurables, con CUIT
     condicion_iva: 'Monotributo',
   }), { meta_key_cuit: 'mi_cuit_custom' });
   assert.equal(r2.fiscal.cuit, '20876543215', 'la clave configurada tiene prioridad');
-  assert.equal(r2.fiscal.condicion_iva, 'Monotributista');
+  assert.equal(r2.fiscal.condicion_iva, 'Monotributo');
 
   assert.equal(mapearCondicionIvaMeta('Consumidor Final'), 'Consumidor Final');
   assert.equal(mapearCondicionIvaMeta('cualquier-cosa'), '');
@@ -65,7 +65,7 @@ test('extractWooOrderMeta: fiscal desde claves comunes y configurables, con CUIT
       utm_source: '', utm_medium: '', utm_campaign: '', utm_content: '', utm_term: '',
       source_type: '', click_ids: {}, click_id: '', ctwa_clid: '',
     },
-    fiscal: { cuit: '', condicion_iva_raw: '', condicion_iva: '' },
+    fiscal: { cuit: '', condicion_iva_raw: '', condicion_iva: '', tipo_documento_raw: '' },
   });
 });
 

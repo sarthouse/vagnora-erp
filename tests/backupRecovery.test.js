@@ -12,6 +12,7 @@ import { DriveBackupService, defaultDriveBackupService } from '../src/modules/ba
 import { BackupRestoreService } from '../src/modules/base/services/backupRestoreService.js';
 import { UPLOADS_DIR } from '../src/modules/base/services/metaService.js';
 import { handleConfigRoutes } from '../src/modules/base/routes/configRoutes.js';
+import * as authSvc from '../src/modules/base/services/authService.js';
 
 function limpiarDestino(nombre) {
   try { closeConnection(nombre); } catch { /* ya cerrada */ }
@@ -74,7 +75,9 @@ test('Recuperación: un archivo corrupto no crea la base destino', async () => {
 
 test('Rutas: GET descargar sirve el ZIP del registro y POST restaurar-archivo crea la base desde el binario', async () => {
   await withIsolatedDb(async (dbName) => {
-    const admin = { id: 1, es_admin: true, permisos: [] };
+    // Usuario real: restaurar desde archivo exige re-autenticación (step-up).
+    const adminReal = authSvc.setupInitialAdmin({ username: 'bkadmin', nombre: 'BK Admin', password: 'Password123!' });
+    const admin = { ...adminReal.user, es_admin: true };
     const { registro } = defaultDriveBackupService.generarBackupLocal({ user: admin });
     assert.equal(registro.estado, 'ok');
 
@@ -110,7 +113,7 @@ test('Rutas: GET descargar sirve el ZIP del registro y POST restaurar-archivo cr
       const req = Readable.from([bufferZip]);
       req.method = 'POST';
       req.url = '/api/config/backups/restaurar-archivo?confirmar=1&nombre_destino=recuperada-archivo&archivo=subido.zip';
-      req.headers = {};
+      req.headers = { 'x-confirm-password': 'Password123!' };
       req.socket = { remoteAddress: '127.0.0.1' };
       let statusCode = 200;
       let rawBody = '';
