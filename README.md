@@ -1,12 +1,10 @@
 <div align="center">
   <img src=".github/assets/logo.svg" alt="Vagnora — ERP & MES Industrial" width="560" />
 
-  <p><strong>Idioma / Language:</strong> 🇪🇸 Español | <a href="README.en.md">🇺🇸 English</a></p>
-
   <h3>Vagnora ERP: sistema open source con MRP, MES, contabilidad y facturación ARCA para PyMEs argentinas</h3>
 
   <p>
-    <img src="https://img.shields.io/badge/Estado-En%20desarrollo%20(v0.8.8)-orange?style=flat-square" alt="En desarrollo" />
+    <img src="https://img.shields.io/badge/Estado-En%20desarrollo%20(v0.9.1)-orange?style=flat-square" alt="En desarrollo" />
     <img src="https://img.shields.io/badge/Licencia-GPL--3.0-blue?style=flat-square" alt="GPL-3.0" />
     <img src="https://img.shields.io/badge/Node.js-22.5%2B%20%7C%2024-339933?style=flat-square&logo=node.js&logoColor=white" alt="Node.js" />
     <img src="https://img.shields.io/badge/SQLite-Nativo%20(node%3Asqlite)-003B57?style=flat-square&logo=sqlite&logoColor=white" alt="SQLite Nativo" />
@@ -118,7 +116,7 @@ Al entrar por primera vez, el setup crea la empresa y el primer usuario administ
 | [`docs/SPECS_TECNICAS.md`](docs/SPECS_TECNICAS.md) | Modelos, endpoints y contratos de motores UI. |
 | [`docs/COMPONENTES.md`](docs/COMPONENTES.md) | Catálogo de componentes UI reutilizables. |
 | [Tokens de diseño](https://sarthouse.github.io/vagnora-erp/#/ui-tokens.md) | Tokens semánticos, modo oscuro y auditores visuales. |
-| [Primera implementación](https://sarthouse.github.io/vagnora-erp/#/PRIMERA_IMPLEMENTACION.md) · [English](https://sarthouse.github.io/vagnora-erp/#/FIRST_IMPLEMENTATION.md) | Puesta en marcha: primera venta cobrada y primera compra pagada. |
+| [Primera implementación](https://sarthouse.github.io/vagnora-erp/#/PRIMERA_IMPLEMENTACION.md) | Puesta en marcha: primera venta cobrada y primera compra pagada. |
 | [Producción](https://sarthouse.github.io/vagnora-erp/#/PRODUCCION.md) | Checklist de salida a producción, operación y backup/restore. |
 | [Manual de usuario](https://sarthouse.github.io/vagnora-erp/#/MANUAL.md) | Guía ilustrada por módulo, con pasos y capturas reales. |
 | [Recorrido por módulos](https://sarthouse.github.io/vagnora-erp/#/MODULOS.md) | Capacidades por área: ventas/POS, MRP y rutas de stock, tesorería y crédito, RRHH y kiosco, proyectos y legal. |
