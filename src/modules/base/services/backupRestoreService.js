@@ -13,6 +13,8 @@ import { getEmpresaConfig } from './configService.js';
 import { defaultS3CompatibleService } from './s3CompatibleService.js';
 import { defaultDriveBackupService } from './driveBackupService.js';
 import { UPLOADS_DIR } from './metaService.js';
+import { domainBus } from '../../../core/eventBus.js';
+import { obtenerStatsDb } from '../../../db/queryStats.js';
 
 /**
  * §15 Operación: ensayo de restore verificable y umbrales de monitoreo.
@@ -25,8 +27,10 @@ const TABLAS_CLAVE = ['usuarios', 'contactos', 'ventas', 'productos'];
 
 /**
  * Evalúa umbrales operativos puros: devuelve alertas legibles.
- * `metricas`: { ultimoBackupHoras, mailErrores24h, posPendientesCaE, walMb, dbMb }
- * `umbrales`: { alerta_backup_horas, alerta_mail_errores, alerta_wal_mb }
+ * `metricas`: { ultimoBackupHoras, mailErrores24h, posPendientesCaE, walMb, dbMb,
+ *   colaAtrasoMaxSeg, consultasLentasUltimaHora, workerActivo }
+ * `umbrales`: { alerta_backup_horas, alerta_mail_errores, alerta_wal_mb,
+ *   alerta_cola_atraso_seg, alerta_consultas_lentas_hora }
  */
 export function evaluarUmbralesOperativos(metricas = {}, umbrales = {}) {
   const alertas = [];
@@ -34,6 +38,8 @@ export function evaluarUmbralesOperativos(metricas = {}, umbrales = {}) {
   const maxMailErrores = umbrales.alerta_mail_errores !== undefined && umbrales.alerta_mail_errores !== null
     ? Number(umbrales.alerta_mail_errores) : 5;
   const maxWalMb = Number(umbrales.alerta_wal_mb) > 0 ? Number(umbrales.alerta_wal_mb) : 50;
+  const maxColaAtrasoSeg = Number(umbrales.alerta_cola_atraso_seg) > 0 ? Number(umbrales.alerta_cola_atraso_seg) : 600;
+  const maxConsultasLentas = Number(umbrales.alerta_consultas_lentas_hora) > 0 ? Number(umbrales.alerta_consultas_lentas_hora) : 10;
 
   if (metricas.ultimoBackupHoras === null || metricas.ultimoBackupHoras === undefined) {
     alertas.push({ codigo: 'sin_backup', mensaje: 'Todavía no hay un respaldo correcto registrado.', valor: null, umbral: horasBackup });
@@ -49,6 +55,15 @@ export function evaluarUmbralesOperativos(metricas = {}, umbrales = {}) {
   if (Number(metricas.posPendientesCaE || 0) > 0) {
     alertas.push({ codigo: 'pos_pendientes_cae', mensaje: `Hay ${metricas.posPendientesCaE} ticket(s) POS pendientes de emisión fiscal.`, valor: Number(metricas.posPendientesCaE), umbral: 0 });
   }
+  if (metricas.colaAtrasoMaxSeg !== null && metricas.colaAtrasoMaxSeg !== undefined && Number(metricas.colaAtrasoMaxSeg) > maxColaAtrasoSeg) {
+    alertas.push({ codigo: 'cola_atrasada', mensaje: `Una cola del worker lleva ${Math.round(Number(metricas.colaAtrasoMaxSeg) / 60)} min sin correr (umbral: ${Math.round(maxColaAtrasoSeg / 60)} min).`, valor: Number(metricas.colaAtrasoMaxSeg), umbral: maxColaAtrasoSeg });
+  }
+  if (Number(metricas.consultasLentasUltimaHora || 0) > maxConsultasLentas) {
+    alertas.push({ codigo: 'consultas_lentas', mensaje: `Hay ${metricas.consultasLentasUltimaHora} consultas lentas en la última hora (umbral: ${maxConsultasLentas}).`, valor: Number(metricas.consultasLentasUltimaHora), umbral: maxConsultasLentas });
+  }
+  if (metricas.workerActivo === false) {
+    alertas.push({ codigo: 'worker_detenido', mensaje: 'El worker de despacho no está corriendo: las colas no se procesan.', valor: false, umbral: true });
+  }
   return alertas;
 }
 
@@ -62,6 +77,9 @@ export class BackupRestoreService {
     this.empresaConfigFn = deps.empresaConfigFn || getEmpresaConfig;
     this.secret = deps.secret !== undefined ? deps.secret : ENV.SECRET_TOKEN;
     this.tmpDirFn = deps.tmpDirFn || (() => os.tmpdir());
+    this.workerStatusFn = deps.workerStatusFn || null;
+    this.statsDbFn = deps.statsDbFn || obtenerStatsDb;
+    this._alertasEmitidas = new Set();
   }
 
   /**
@@ -254,8 +272,8 @@ export class BackupRestoreService {
     return { registro_id: registro.id, destino_origen: registro.destino, ...resultado };
   }
 
-  /** Estado operativo con umbrales configurables (§15). */
-  getEstadoOperativo() {
+  /** Estado operativo con umbrales configurables (§15 + SLO §20). */
+  getEstadoOperativo(opciones = {}) {
     const ahora = Date.now();
     const ultimoOk = this.registroRepo.query().where('estado', 'ok').orderBy('id', 'DESC').get();
     const ultimoBackupHoras = ultimoOk?.creado_en
@@ -289,6 +307,18 @@ export class BackupRestoreService {
     } catch { /* sin tamaño legible: 0 */ }
 
     const cfg = (() => { try { return this.empresaConfigFn?.() || {}; } catch { return {}; } })();
+    const workerStatus = (() => {
+      try { return (opciones.workerStatusFn || this.workerStatusFn)?.() || null; } catch { return null; }
+    })();
+    const statsDb = (() => {
+      try { return (opciones.statsDbFn || this.statsDbFn)?.() || null; } catch { return null; }
+    })();
+    const colaAtrasoMaxSeg = workerStatus?.atrasoMaxSeg !== null && workerStatus?.atrasoMaxSeg !== undefined
+      ? Number(workerStatus.atrasoMaxSeg)
+      : (() => {
+          const atrasos = Object.values(workerStatus?.colas || {}).map((c) => c?.atrasoSeg).filter((n) => n !== null && n !== undefined);
+          return atrasos.length ? Math.max(...atrasos) : null;
+        })();
     const metricas = {
       ultimo_backup_en: ultimoOk?.creado_en || null,
       ultimo_backup_horas: ultimoBackupHoras === null ? null : Math.round(ultimoBackupHoras * 10) / 10,
@@ -296,18 +326,32 @@ export class BackupRestoreService {
       pos_pendientes_cae: posPendientesCaE,
       db_mb: Math.round(dbMb * 100) / 100,
       wal_mb: Math.round(walMb * 100) / 100,
+      cola_atraso_max_seg: colaAtrasoMaxSeg,
+      consultas_lentas_ultima_hora: Number(statsDb?.lentas_ultima_hora || 0),
+      consultas_db: statsDb,
     };
     const umbrales = {
       alerta_backup_horas: Number(cfg.alerta_backup_horas) > 0 ? Number(cfg.alerta_backup_horas) : 36,
       alerta_mail_errores: cfg.alerta_mail_errores !== undefined && cfg.alerta_mail_errores !== null && cfg.alerta_mail_errores !== '' ? Number(cfg.alerta_mail_errores) : 5,
       alerta_wal_mb: Number(cfg.alerta_wal_mb) > 0 ? Number(cfg.alerta_wal_mb) : 50,
+      alerta_cola_atraso_seg: Number(cfg.alerta_cola_atraso_seg) > 0 ? Number(cfg.alerta_cola_atraso_seg) : 600,
+      alerta_consultas_lentas_hora: Number(cfg.alerta_consultas_lentas_hora) > 0 ? Number(cfg.alerta_consultas_lentas_hora) : 10,
     };
     const alertas = evaluarUmbralesOperativos({
       ultimoBackupHoras,
       mailErrores24h,
       posPendientesCaE,
       walMb,
+      colaAtrasoMaxSeg,
+      consultasLentasUltimaHora: metricas.consultas_lentas_ultima_hora,
     }, umbrales);
+    // Aviso por evento solo cuando una alerta aparece (deduplicado por código):
+    // el estado operativo se consulta seguido y no debe re-disparar lo mismo.
+    for (const alerta of alertas) {
+      if (this._alertasEmitidas.has(alerta.codigo)) continue;
+      try { domainBus.emit('sistema.alerta', { ...alerta }); } catch { /* secundario */ }
+    }
+    this._alertasEmitidas = new Set(alertas.map((a) => a.codigo));
     return {
       ok: alertas.length === 0,
       generado_en: new Date(ahora).toISOString(),

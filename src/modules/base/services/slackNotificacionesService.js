@@ -21,6 +21,7 @@ export const SLACK_EVENTS = [
   'mp.pago_en_revision',
   'backup.error',
   'backup.ok',
+  'sistema.alerta',
 ];
 const BACKOFF_MINUTOS = [5, 30, 120, 360, 720];
 

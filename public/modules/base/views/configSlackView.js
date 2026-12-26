@@ -15,6 +15,7 @@ const SLACK_EVENTS = [
   'afip.error_emision',
   'backup.error',
   'backup.ok',
+  'sistema.alerta',
 ];
 
 const EVENTO_LABELS = {
@@ -29,6 +30,7 @@ const EVENTO_LABELS = {
   'afip.error_emision': 'Error de emisión AFIP',
   'backup.error': 'Error de respaldo',
   'backup.ok': 'Respaldo generado',
+  'sistema.alerta': 'Alerta operativa',
 };
 
 const COLA_LABELS = {
@@ -231,6 +233,8 @@ export async function renderConfigSlackView() {
         { label: 'Slack · procesados (acum.)', value: String(colaSlack.acumuladoProcesados ?? 0) },
         { label: 'Cola Slack · pendientes', value: String(pendientes), tone: pendientes > 0 ? 'warn' : 'ok' },
         { label: 'Cola Slack · en error', value: String(enError), tone: enError > 0 ? 'danger' : 'ok' },
+        { label: 'Atraso máximo de colas', value: workerStatus?.atrasoMaxSeg === null || workerStatus?.atrasoMaxSeg === undefined ? '—' : (workerStatus.atrasoMaxSeg >= 3600 ? `${Math.round(workerStatus.atrasoMaxSeg / 3600)} h` : `${Math.round(workerStatus.atrasoMaxSeg / 60)} min`), tone: (workerStatus?.atrasoMaxSeg ?? 0) > 600 ? 'warn' : 'ok' },
+        { label: 'Consultas lentas (1 h)', value: String(workerStatus?.consultas_db?.lentas_ultima_hora ?? 0), tone: (workerStatus?.consultas_db?.lentas_ultima_hora ?? 0) > 10 ? 'warn' : 'ok' },
       ],
       tabs: [
         {
@@ -338,6 +342,7 @@ export async function renderConfigSlackView() {
             <div class="card mb-md">
               <div class="card-header"><h2>Estado de los envíos automáticos</h2></div>
               <div id="slack-worker-table"></div>
+              <div id="slack-rutas-top"></div>
             </div>
             <div class="card">
               <div class="card-header">
@@ -357,12 +362,20 @@ export async function renderConfigSlackView() {
             });
 
             const filasColas = Object.entries(workerStatus?.colas || {}).map(([id, c]) => ({ id, ...c }));
+            const topRutas = (workerStatus?.consultas_db?.por_ruta || []).slice(0, 5);
+            const elRutas = panel.querySelector('#slack-rutas-top');
+            if (elRutas) {
+              elRutas.innerHTML = topRutas.length
+                ? `<p class="muted mt-md">Consultas por ruta (top): ${topRutas.map((r) => esc(`${r.ruta}: ${r.total}`)).join(' · ')}</p>`
+                : '';
+            }
             renderDataTable(panel.querySelector('#slack-worker-table'), {
               rows: filasColas,
               emptyText: 'El worker todavía no corrió en esta sesión.',
               columns: [
                 { label: 'Cola', render: (r) => esc(COLA_LABELS[r.id] || r.id) },
                 { label: 'Última corrida', render: (r) => esc(r.ultimaCorridaAt ? fmtDateTime(r.ultimaCorridaAt) : '—') },
+                { label: 'Atraso', align: 'right', render: (r) => r.atrasoSeg === null || r.atrasoSeg === undefined ? '<span class="muted">—</span>' : (r.atrasoSeg > 600 ? `<span class="badge badge-warn">${r.atrasoSeg >= 3600 ? `${Math.round(r.atrasoSeg / 3600)} h` : `${Math.round(r.atrasoSeg / 60)} min`}</span>` : esc(r.atrasoSeg >= 3600 ? `${Math.round(r.atrasoSeg / 3600)} h` : `${Math.round(r.atrasoSeg / 60)} min`)) },
                 { label: 'Procesados (acum.)', align: 'right', render: (r) => String(r.acumuladoProcesados ?? 0) },
                 { label: 'Fallidos (última corrida)', align: 'right', render: (r) => String(r.fallidos ?? 0) },
                 {

@@ -48,6 +48,8 @@ const EMPRESA_BASE_FIELDS = {
   pos_redondeo_vuelto: { type: 'REAL', notNull: true, default: 0 },
   venta_sin_stock_canales_json: { type: 'TEXT', default: '{}' },
   alerta_backup_horas: { type: 'INTEGER', notNull: true, default: 36 },
+  alerta_cola_atraso_seg: { type: 'INTEGER', notNull: true, default: 600 },
+  alerta_consultas_lentas_hora: { type: 'INTEGER', notNull: true, default: 10 },
   alerta_mail_errores: { type: 'INTEGER', notNull: true, default: 5 },
   alerta_wal_mb: { type: 'REAL', notNull: true, default: 50 },
   rrhh_tope_indemnizatorio: { type: 'REAL', default: null },
@@ -681,6 +683,22 @@ export const BASE_MODELS = {
     indexes: [
       { name: 'idx_backup_reg_emp_creado', columns: ['empresa_id', 'creado_en'] },
       { name: 'idx_backup_reg_base_creado', columns: ['base_nombre', 'creado_en'] },
+    ],
+  },
+
+  reportes_guardados: {
+    table: 'reportes_guardados',
+    audit: true,
+    defaultOrder: 'id DESC',
+    fields: {
+      empresa_id: { type: 'INTEGER', notNull: true, default: 1, references: 'empresas(id)', onDelete: 'RESTRICT' },
+      nombre: { type: 'TEXT', notNull: true, default: '' },
+      fuente: { type: 'TEXT', notNull: true, default: '' },
+      definicion_json: { type: 'TEXT', notNull: true, default: '{}', trim: false },
+      activo: { type: 'INTEGER', notNull: true, default: 1, boolean: true },
+    },
+    indexes: [
+      { name: 'idx_reportes_guardados_emp', columns: ['empresa_id', 'activo'] },
     ],
   },
 

@@ -378,12 +378,20 @@ export class DispatchWorkerService {
   }
 
   getStatus() {
+    const ahora = Date.now();
+    const colas = Object.fromEntries(Object.entries(this.status.colas).map(([id, c]) => {
+      const ultimaMs = c.ultimaCorridaAt ? new Date(c.ultimaCorridaAt).getTime() : 0;
+      const atrasoSeg = ultimaMs > 0 ? Math.max(0, Math.round((ahora - ultimaMs) / 1000)) : null;
+      return [id, { ...c, atrasoSeg }];
+    }));
+    const atrasos = Object.values(colas).map((c) => c.atrasoSeg).filter((n) => n !== null);
     return {
       corriendo: this.enCurso,
       ultimaCorridaAt: this.status.ultimaCorridaAt,
       duracionMs: this.status.duracionMs,
       intervaloMs: this.intervaloMs,
-      colas: Object.fromEntries(Object.entries(this.status.colas).map(([id, c]) => [id, { ...c }])),
+      atrasoMaxSeg: atrasos.length ? Math.max(...atrasos) : null,
+      colas,
     };
   }
 

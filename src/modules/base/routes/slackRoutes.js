@@ -3,6 +3,7 @@ import { defaultSlackNotificacionesService } from '../services/slackNotificacion
 import { hasPermission } from '../services/authService.js';
 import { defaultDispatchWorkerService } from '../services/dispatchWorkerService.js';
 import { domainBus } from '../../../core/eventBus.js';
+import { obtenerStatsDb } from '../../../db/queryStats.js';
 
 const svc = defaultSlackNotificacionesService;
 
@@ -27,7 +28,7 @@ const router = createRouter()
   .del('/api/slack/reglas/:id', ({ params, user }) => { exigirConfig(user); return { deleted: svc.deleteRegla(Number(params.id), user) }; })
   .get('/api/sistema/worker-status', ({ user }) => {
     exigirConfig(user);
-    return defaultDispatchWorkerService.getStatus();
+    return { ...defaultDispatchWorkerService.getStatus(), consultas_db: obtenerStatsDb() };
   })
   .get('/api/notificaciones-salientes', ({ query, user }) => {
     exigirConfig(user);
