@@ -714,6 +714,8 @@ export async function renderBalanceResultadosView() {
 
 export async function renderPlanCuentasView() {
   const root = document.getElementById('app-view');
+  let padreNuevaCuenta = null;
+  let saldosPorCodigo = null;
 
   const draw = async () => {
     const [planCuentas, diarios, plantillas, puntosVenta, empresaCfg] = await Promise.all([
@@ -820,8 +822,10 @@ export async function renderPlanCuentasView() {
               naturaleza: row.naturaleza || 'deudora',
               imputable: row.imputable !== 0 ? 1 : 0,
               activo: row.activo !== 0 ? 1 : 0,
+              padre_id: padreNuevaCuenta ? Number(padreNuevaCuenta) : undefined,
             }),
           });
+          padreNuevaCuenta = null;
           if (res?.id) row.id = res.id;
           toast('Cuenta contable creada');
           return true;
@@ -905,7 +909,7 @@ export async function renderPlanCuentasView() {
     });
 
     {
-      const activarModoPlan = (modo) => {
+      const activarModoPlan = async (modo) => {
         const esArbol = modo === 'arbol';
         root.querySelector('#pc-table')?.toggleAttribute('hidden', esArbol);
         const hostArbol = root.querySelector('#pc-arbol');
@@ -913,11 +917,19 @@ export async function renderPlanCuentasView() {
         root.querySelector('#pc-modo-lista')?.classList.toggle('active', !esArbol);
         root.querySelector('#pc-modo-arbol')?.classList.toggle('active', esArbol);
         if (esArbol && hostArbol) {
+          if (!saldosPorCodigo) {
+            const balance = await api('/api/tesoreria/balance').catch(() => []);
+            saldosPorCodigo = new Map((balance || []).map((b) => [
+              String(b.codigo || ''),
+              Number(b.saldo ?? (Number(b.total_debe || 0) - Number(b.total_haber || 0))),
+            ]));
+          }
           renderHierarchyTree(hostArbol, {
             rows: planCuentas || [],
             idKey: 'id',
             parentKey: 'padre_id',
             searchable: true,
+            persistKey: 'plan-cuentas',
             searchPlaceholder: 'Buscar cuenta por código o nombre...',
             emptyText: 'No hay cuentas contables.',
             columns: [
@@ -927,7 +939,16 @@ export async function renderPlanCuentasView() {
               { label: 'Estado', className: 've-tree-col-state' },
               { label: '', className: 've-tree-col-count' },
             ],
-            renderNode: (c) => `<span class="ve-tree-col-code"><strong>${esc(c.codigo || '')}</strong></span><span class="ve-tree-col-name">${esc(c.nombre || '')}</span><span class="ve-tree-col-type">${renderTipoPlanCuentaBadge(c.tipo)}</span><span class="ve-tree-col-state">${Number(c.activo) === 0 ? '<span class="badge badge-danger">Inactiva</span>' : Number(c.imputable) === 0 ? '<span class="badge badge-muted">No imputable</span>' : '<span class="muted">Activa</span>'}</span>`,
+            onAddChild: (padre) => {
+              padreNuevaCuenta = padre.id;
+              activarModoPlan('lista');
+              toast(`Nueva subcuenta bajo ${padre.codigo} ${padre.nombre}: completá la fila nueva (código sugerido ${padre.codigo}.01)`);
+            },
+            addChildLabel: '+ Subcuenta',
+            renderNode: (c) => {
+              const saldoGrupo = Number(c.imputable) === 0 ? saldosPorCodigo?.get(String(c.codigo || '')) : undefined;
+              return `<span class="ve-tree-col-code"><strong>${esc(c.codigo || '')}</strong></span><span class="ve-tree-col-name">${esc(c.nombre || '')}</span><span class="ve-tree-col-type">${renderTipoPlanCuentaBadge(c.tipo)}</span><span class="ve-tree-col-state">${Number(c.activo) === 0 ? '<span class="badge badge-danger">Inactiva</span>' : Number(c.imputable) === 0 ? `<span class="badge badge-muted">No imputable</span> <span class="muted">${fmtMoney(saldoGrupo || 0)}</span>` : '<span class="muted">Activa</span>'}</span>`;
+            },
           });
         }
       };

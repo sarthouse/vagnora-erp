@@ -77,6 +77,10 @@ export function renderHierarchyTree(container, {
   getSearchText = (n) => `${n?.codigo || ''} ${n?.nombre || ''} ${n?.descripcion || ''}`,
   onAddChild = null,
   addChildLabel = '+ Hijo',
+  // Persistencia del expandido/colapsado por usuario (localStorage). Si no
+  // se pasa, se deriva del id del contenedor; `false` lo desactiva.
+  persistKey = null,
+  showExpandAll = true,
 } = {}) {
   if (!container) return;
   if (!rows.length) {
@@ -99,6 +103,19 @@ export function renderHierarchyTree(container, {
   }
 
   let query = container.__veTreeQuery || '';
+
+  const storageKey = persistKey === false
+    ? null
+    : `vagnora:tree:${persistKey || container.id || 'default'}`;
+  const cargarColapsados = () => {
+    if (!storageKey) return new Set();
+    try { return new Set(JSON.parse(localStorage.getItem(storageKey) || '[]').map(String)); } catch { return new Set(); }
+  };
+  const colapsados = cargarColapsados();
+  const guardarColapsados = () => {
+    if (!storageKey) return;
+    try { localStorage.setItem(storageKey, JSON.stringify([...colapsados])); } catch { /* sin almacenamiento */ }
+  };
 
   const renderTree = () => {
     const q = query.trim().toLowerCase();
@@ -129,16 +146,19 @@ export function renderHierarchyTree(container, {
       if (q && !visibleIds.has(id)) return '';
       seen.add(id);
       const kids = (childrenMap.get(id) || []).filter(k => !q || visibleIds.has(String(k[idKey])));
-      const body = renderNode ? renderNode(node, kids, depth) : `${esc(node.nombre ?? id)}`;
+      const bodyRaw = renderNode ? renderNode(node, kids, depth) : `${esc(node.nombre ?? id)}`;
+      const esMatch = Boolean(q) && String(getSearchText(node) || '').toLowerCase().includes(q);
+      const body = esMatch ? `<span class="ve-tree-match">${bodyRaw}</span>` : bodyRaw;
       const addBtn = onAddChild
         ? `<button type="button" class="btn btn-sm" data-tree-add-child="${esc(id)}">${esc(addChildLabel)}</button>`
         : '';
       if (!kids.length) {
-        return `<div class="ve-tree-leaf" data-tree-id="${esc(id)}"><div class="ve-tree-node-body">${body}</div>${addBtn}</div>`;
+        return `<div class="ve-tree-leaf" role="treeitem" aria-selected="false" tabindex="-1" data-tree-id="${esc(id)}"><div class="ve-tree-node-body">${body}</div>${addBtn}</div>`;
       }
+      const abierto = q ? true : !colapsados.has(id);
       return `
-        <details class="ve-tree-node" open data-tree-id="${esc(id)}">
-          <summary class="ve-tree-summary"><span class="ve-tree-node-body">${body}</span> <span class="badge badge-muted">${kids.length}</span> ${addBtn}</summary>
+        <details class="ve-tree-node" role="treeitem" aria-expanded="${abierto}" aria-level="${depth + 1}" ${abierto ? 'open' : ''} data-tree-id="${esc(id)}">
+          <summary class="ve-tree-summary" tabindex="-1"><span class="ve-tree-node-body">${body}</span> <span class="badge badge-muted">${kids.length}</span> ${addBtn}</summary>
           <div class="ve-tree-children">
             ${kids.map(k => buildNode(k, depth + 1)).join('')}
           </div>
@@ -150,8 +170,17 @@ export function renderHierarchyTree(container, {
     const host = container.querySelector('.ve-tree-host');
     if (host) {
       host.innerHTML = treeHtml
-        ? `<div class="ve-tree">${treeHtml}</div>`
+        ? `<div class="ve-tree" role="tree">${treeHtml}</div>`
         : `<div class="empty-state">${esc(emptyText)}</div>`;
+      const contador = container.querySelector('[data-tree-count]');
+      if (contador) {
+        const visibles = host.querySelectorAll('[data-tree-id]').length;
+        contador.textContent = q ? `${visibles} de ${rows.length}` : `${rows.length} nodos`;
+      }
+      const primerMatch = q ? host.querySelector('.ve-tree-match') : null;
+      if (primerMatch) primerMatch.scrollIntoView({ block: 'center' });
+      const primeroFoco = host.querySelector('.ve-tree-summary, .ve-tree-leaf');
+      if (primeroFoco && !host.querySelector('[aria-selected="true"]')) primeroFoco.tabIndex = 0;
       if (onAddChild) {
         host.querySelectorAll('[data-tree-add-child]').forEach(btn => {
           btn.addEventListener('click', (e) => {
@@ -168,8 +197,13 @@ export function renderHierarchyTree(container, {
   const headHtml = columns.length
     ? `<div class="ve-tree-head" role="row">${columns.map(c => `<span class="ve-tree-head-cell ${esc(c.className || '')}">${esc(c.label || '')}</span>`).join('')}</div>`
     : '';
+  const mostrarToolbar = searchable || showExpandAll;
   container.innerHTML = `
-    ${searchable ? `<div class="toolbar mb-sm"><input type="search" class="input-sm ve-tree-search" placeholder="${esc(searchPlaceholder)}" value="${esc(query)}" /></div>` : ''}
+    ${mostrarToolbar ? `<div class="toolbar mb-sm">
+      ${searchable ? `<input type="search" class="input-sm ve-tree-search" placeholder="${esc(searchPlaceholder)}" value="${esc(query)}" />` : ''}
+      ${showExpandAll ? `<button type="button" class="btn btn-sm" data-tree-expand-all>Expandir todo</button><button type="button" class="btn btn-sm" data-tree-collapse-all>Colapsar todo</button>` : ''}
+      <span class="muted text-sm" data-tree-count></span>
+    </div>` : ''}
     ${headHtml}
     <div class="ve-tree-host"></div>
   `;
@@ -179,6 +213,67 @@ export function renderHierarchyTree(container, {
       query = e.target.value;
       container.__veTreeQuery = query;
       renderTree();
+    });
+  }
+  if (showExpandAll) {
+    container.querySelector('[data-tree-expand-all]')?.addEventListener('click', () => {
+      colapsados.clear();
+      guardarColapsados();
+      renderTree();
+    });
+    container.querySelector('[data-tree-collapse-all]')?.addEventListener('click', () => {
+      for (const r of rows) {
+        if ((childrenMap.get(String(r[idKey])) || []).length) colapsados.add(String(r[idKey]));
+      }
+      guardarColapsados();
+      renderTree();
+    });
+  }
+  // Persistencia + teclado/ARIA: listeners únicos por elemento contenedor.
+  if (!container.__veTreeListeners) {
+    container.__veTreeListeners = true;
+    container.addEventListener('toggle', (e) => {
+      const det = e.target?.closest?.('details.ve-tree-node');
+      if (!det) return;
+      const id = det.dataset.treeId;
+      if (det.open) colapsados.delete(id);
+      else colapsados.add(id);
+      det.setAttribute('aria-expanded', String(det.open));
+      guardarColapsados();
+    }, true);
+    const focuseables = () => [...container.querySelectorAll('.ve-tree-summary, .ve-tree-leaf')].filter((el) => el.offsetParent !== null);
+    const activarFoco = (el) => {
+      if (!el) return;
+      for (const s of focuseables()) { s.tabIndex = -1; s.removeAttribute('aria-selected'); }
+      el.tabIndex = 0;
+      el.setAttribute('aria-selected', 'true');
+      el.focus();
+    };
+    container.addEventListener('focusin', (e) => {
+      const el = e.target.closest?.('.ve-tree-summary, .ve-tree-leaf');
+      if (!el) return;
+      for (const s of focuseables()) { if (s !== el) s.tabIndex = -1; }
+      el.tabIndex = 0;
+      el.setAttribute('aria-selected', 'true');
+    });
+    container.addEventListener('keydown', (e) => {
+      const actual = e.target.closest?.('.ve-tree-summary, .ve-tree-leaf');
+      if (!actual) return;
+      const visibles = focuseables();
+      const idx = visibles.indexOf(actual);
+      if (e.key === 'ArrowDown' && visibles[idx + 1]) { e.preventDefault(); activarFoco(visibles[idx + 1]); }
+      else if (e.key === 'ArrowUp' && visibles[idx - 1]) { e.preventDefault(); activarFoco(visibles[idx - 1]); }
+      else if (e.key === 'ArrowRight') {
+        const det = actual.closest('details.ve-tree-node');
+        if (det && !det.open) { e.preventDefault(); det.open = true; }
+      } else if (e.key === 'ArrowLeft') {
+        const det = actual.closest('details.ve-tree-node');
+        if (det?.open && actual.classList.contains('ve-tree-summary')) { e.preventDefault(); det.open = false; }
+        else {
+          const padre = actual.closest('.ve-tree-children')?.previousElementSibling;
+          if (padre) { e.preventDefault(); activarFoco(padre); }
+        }
+      }
     });
   }
   renderTree();
