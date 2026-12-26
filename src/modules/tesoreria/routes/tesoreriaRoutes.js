@@ -17,6 +17,7 @@ import { getMargenConsolidado } from '../services/margenConsolidadoService.js';
 import { defaultConciliacionBancariaService } from '../services/conciliacionBancariaService.js';
 import { defaultPrestamoService } from '../services/prestamoService.js';
 import * as indSvc from '../services/indicadoresService.js';
+import * as cobranzaSvc from '../services/cobranzaService.js';
 import { defaultIndicesService } from '../services/indicesService.js';
 import { specCarpetaCredito } from '../print/carpetaCreditoDeclarativo.js';
 
@@ -286,6 +287,12 @@ const router = createRouter()
     periodo: query.get('periodo') || undefined,
   }))
   .del('/api/tesoreria/presupuestos-cc/:id', ({ params, user }) => ({ ok: orNotFound(contAvSvc.eliminarPresupuesto(Number(params.id), user) ? true : null, 'Presupuesto no encontrado') }))
+  .get('/api/tesoreria/cobranza/cartera', () => cobranzaSvc.detectarCarteraVencida({}))
+  .get('/api/tesoreria/cobranza/gestiones', ({ query }) => cobranzaSvc.listarGestionesCobranza({
+    contacto_id: query.get('contacto_id') || undefined,
+    limite: query.get('limit') ? Number(query.get('limit')) : undefined,
+  }))
+  .post('/api/tesoreria/cobranza/procesar', async () => cobranzaSvc.procesarRecordatoriosCobranza({}), { status: 200 })
 
   .get('/api/tesoreria/plan-cuentas/plantillas', () => listPlanCuentasTemplates())
   .post('/api/tesoreria/plan-cuentas/aplicar-plantilla', ({ req, res, body, user }) => {

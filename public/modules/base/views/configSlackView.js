@@ -43,6 +43,7 @@ const COLA_LABELS = {
   amortizacion_mensual: 'Amortización mensual de activos',
   envios_programados: 'Envíos programados (tableros/reportes)',
   restore_drills: 'Ensayos de recuperación (restore drills)',
+  cobranza_recordatorios: 'Recordatorios de cobranza',
   sms_salientes: 'SMS salientes',
   webhooks_reintentos: 'Reintentos de avisos automáticos',
   woo_polling: 'Pedidos de WooCommerce',

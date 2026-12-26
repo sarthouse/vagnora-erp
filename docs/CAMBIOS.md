@@ -25,6 +25,7 @@ Cambios ya mergeados en trabajo sobre `dev`, pendientes de próximo tag:
 - **Centro de costo en pagos directos**: el gasto operativo pagado sin compra entra al real del presupuesto por centro; la categoría se autocompleta desde la cuenta elegida.
 - **Indicadores de ciclo** en Flujo de Caja: cobranza (DSO), pago (DPO), stock (DIO) y ciclo de caja, con sus rotaciones (ventana 90 días).
 - **Calendario fiscal** (en Cierres): cargás los vencimientos del año por impuesto y terminación de CUIT; el sistema avisa en el estado operativo los que vencen en los próximos 7 días según tu CUIT.
+- **Cobranza automática** (Tesorería → Cartera): recordatorios escalonados a clientes con deuda vencida por SMS y/o email según los canales que habilites, con registro de cada gestión; una promesa de pago vigente pausa los avisos.
 
 ### Canales y conversaciones
 

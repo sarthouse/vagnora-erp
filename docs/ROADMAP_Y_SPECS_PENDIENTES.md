@@ -662,6 +662,8 @@ Tres ítems chicos sobre datos e infraestructura que ya existen (presupuestos po
 
 El aging ya es visible (cuadre contable con antigüedad corriente/1-30/30-60/60-90/+90). Falta la gestión: recordatorios programados al cliente con deuda (email y/o SMS/WhatsApp según canales opt-in ya existentes en §11 y bindings de correo), con frecuencia escalonada por días de mora, registro de cada gestión (canal, fecha, resultado) y corte por monto mínimo o antigüedad para no molestar por saldos menores. Nunca bloquea la operación: es un job del worker con degradación legible si un canal no está configurado.
 
+**Avance ✅ (hecho):** recordatorios escalonados por mora máxima (1-6 días primer aviso, 7-29 segundo, 30+ aviso final) sobre `getCartera`, por SMS (evento `cobranza` opt-in de §11) y/o email (interruptor `cobranza_email_habilitado`), con deduplicación por escalón (una vez por escalón mientras dure la mora), pausa ante promesa de pago vigente y registro en `cobranza_gestiones`; cola diaria `cobranza_recordatorios`, corrida manual desde Tesorería → Cartera y listados `GET /api/tesoreria/cobranza/{cartera,gestiones}`. Queda para después: canal WhatsApp y escalamiento temporal dentro del mismo escalón. Verificado en `tests/cobranza.test.js`.
+
 ### Criterio de aceptación
 
 - Un cliente con factura vencida recibe el recordatorio del canal habilitado una sola vez por escalón (sin repetir mientras no cambie el escalón ni se pague).

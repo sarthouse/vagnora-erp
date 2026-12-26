@@ -171,6 +171,7 @@ function buildEmpresaPayload(b, cur = {}) {
     usa_presentaciones_ventas: b.usa_presentaciones_ventas !== undefined ? (b.usa_presentaciones_ventas ? 1 : 0) : (cur.usa_presentaciones_ventas ?? 0),
     pos_bloquear_sin_stock: b.pos_bloquear_sin_stock !== undefined ? (b.pos_bloquear_sin_stock ? 1 : 0) : (cur.pos_bloquear_sin_stock ?? 1),
     fichajes_habilitados: b.fichajes_habilitados !== undefined ? (b.fichajes_habilitados ? 1 : 0) : (cur.fichajes_habilitados ?? 1),
+    cobranza_email_habilitado: b.cobranza_email_habilitado !== undefined ? (b.cobranza_email_habilitado ? 1 : 0) : (cur.cobranza_email_habilitado ?? 0),
     pos_medio_pago_defecto: b.pos_medio_pago_defecto !== undefined ? (String(b.pos_medio_pago_defecto || '').trim() || 'Efectivo') : (cur.pos_medio_pago_defecto || 'Efectivo'),
     pos_tope_consumidor_final: b.pos_tope_consumidor_final !== undefined ? Math.max(0, Number(b.pos_tope_consumidor_final) || 0) : Math.max(0, Number(cur.pos_tope_consumidor_final) || 0),
     compras_aprobacion_monto: b.compras_aprobacion_monto !== undefined ? Math.max(0, Number(b.compras_aprobacion_monto) || 0) : Math.max(0, Number(cur.compras_aprobacion_monto) || 0),

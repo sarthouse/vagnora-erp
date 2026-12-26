@@ -222,6 +222,24 @@ export const TESORERIA_MODELS = {
     ],
   },
 
+  cobranza_gestiones: {
+    table: 'cobranza_gestiones',
+    audit: true,
+    defaultOrder: 'fecha DESC, id DESC',
+    fields: {
+      contacto_id: { type: 'INTEGER', notNull: true, references: 'contactos(id)', onDelete: 'CASCADE' },
+      canal: { type: 'TEXT', notNull: true, default: 'email', enum: ['email', 'sms'] },
+      escalon: { type: 'TEXT', notNull: true, default: 'primer_aviso' },
+      fecha: { type: 'TEXT', notNull: true, default: '' },
+      total_vencido: { type: 'REAL', notNull: true, default: 0 },
+      resultado: { type: 'TEXT', notNull: true, default: 'enviado', enum: ['enviado', 'fallido'] },
+      detalle: { type: 'TEXT', default: '' },
+    },
+    indexes: [
+      { name: 'idx_cobranza_gestiones_contacto', columns: ['empresa_id', 'contacto_id', 'fecha'] },
+    ],
+  },
+
   flujo_proyecciones: {
     table: 'flujo_proyecciones',
     defaultOrder: 'fecha_inicio ASC, id ASC',

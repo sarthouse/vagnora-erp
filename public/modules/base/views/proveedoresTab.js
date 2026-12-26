@@ -24,6 +24,8 @@ export async function renderProveedoresTab(container) {
           <label class="switch-field"><input type="checkbox" id="prov-sms-ev-entrega" ${cfg.sms_eventos?.venta_entregada ? 'checked' : ''} /><span>Avisar por SMS al entregar/despachar</span></label>
           <label class="switch-field"><input type="checkbox" id="prov-sms-ev-mprev" ${cfg.sms_eventos?.mp_pago_en_revision ? 'checked' : ''} /><span>Avisar por SMS pago MP en revisión</span></label>
           <label class="switch-field"><input type="checkbox" id="prov-sms-ev-venc" ${cfg.sms_eventos?.vencimientos ? 'checked' : ''} /><span>Avisar por SMS cheques y facturas próximos a vencer</span></label>
+          <label class="switch-field"><input type="checkbox" id="prov-sms-ev-cobranza" ${cfg.sms_eventos?.cobranza ? 'checked' : ''} /><span>Cobranza: SMS a clientes con deuda vencida (escalonado)</span></label>
+          <label class="switch-field"><input type="checkbox" id="prov-cobranza-email" ${cfg.cobranza_email_habilitado ? 'checked' : ''} /><span>Cobranza: email a clientes con deuda vencida</span></label>
         </div>
         <div class="actions mt-md">
           <button type="button" class="btn btn-primary" id="prov-guardar">Guardar proveedores</button>
@@ -49,7 +51,9 @@ export async function renderProveedoresTab(container) {
             venta_entregada: Boolean(container.querySelector('#prov-sms-ev-entrega')?.checked),
             mp_pago_en_revision: Boolean(container.querySelector('#prov-sms-ev-mprev')?.checked),
             vencimientos: Boolean(container.querySelector('#prov-sms-ev-venc')?.checked),
+            cobranza: Boolean(container.querySelector('#prov-sms-ev-cobranza')?.checked),
           },
+          cobranza_email_habilitado: Boolean(container.querySelector('#prov-cobranza-email')?.checked),
         },
       });
       toast('Proveedores transaccionales guardados');

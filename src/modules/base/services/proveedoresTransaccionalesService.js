@@ -152,6 +152,7 @@ export class ProveedoresTransaccionalesService {
       twilio_token: descifrar(fila?.proveedor_twilio_token_enc),
       sms_from: String(fila?.proveedor_sms_from || ''),
       sms_eventos: this._smsEventosDe(fila),
+      cobranza_email_habilitado: Number(fila?.cobranza_email_habilitado) === 1,
     };
   }
 
@@ -184,6 +185,7 @@ export class ProveedoresTransaccionalesService {
       has_twilio_token: Boolean(fila?.proveedor_twilio_token_enc),
       sms_from: String(fila?.proveedor_sms_from || ''),
       sms_eventos: this._smsEventosDe(fila),
+      cobranza_email_habilitado: Number(fila?.cobranza_email_habilitado) === 1,
     };
   }
 
@@ -199,6 +201,7 @@ export class ProveedoresTransaccionalesService {
     patch.proveedor_sms_activo = smsProv;
     if (b.email_sender !== undefined) patch.proveedor_email_sender = String(b.email_sender || '').trim();
     if (b.sms_from !== undefined) patch.proveedor_sms_from = String(b.sms_from || '').trim();
+    if (b.cobranza_email_habilitado !== undefined) patch.cobranza_email_habilitado = b.cobranza_email_habilitado ? 1 : 0;
     if (b.sms_eventos !== undefined) {
       try {
         const parsed = typeof b.sms_eventos === 'string' ? JSON.parse(b.sms_eventos || '{}') : b.sms_eventos;

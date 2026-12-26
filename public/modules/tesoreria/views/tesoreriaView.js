@@ -367,6 +367,18 @@ export async function renderTesoreriaView() {
               </div>
               <div id="tes-cartera-table"></div>
             </div>
+            <div class="card mt-md">
+              <div class="card-header">
+                <div>
+                  <h2>Cobranza automática</h2>
+                  <span class="muted text-sm">Recordatorios a clientes con deuda vencida (SMS/email según canales habilitados en Proveedores transaccionales), escalonados por mora. Una promesa de pago vigente pausa los avisos.</span>
+                </div>
+                <div class="actions"><button type="button" class="btn btn-sm btn-primary" id="tes-cobranza-procesar">Enviar recordatorios ahora</button></div>
+              </div>
+              <div id="tes-cobranza-vencida"></div>
+              <h3 class="mt-md">Gestiones recientes</h3>
+              <div id="tes-cobranza-gestiones"></div>
+            </div>
           `,
           onMount: (panelEl) => {
             let dominioCartera = 'ventas';
@@ -440,6 +452,52 @@ export async function renderTesoreriaView() {
               cargarCartera();
             }));
             cargarCartera();
+
+            const cargarCobranza = async () => {
+              const [vencida, gestiones] = await Promise.all([
+                api('/api/tesoreria/cobranza/cartera').catch(() => []),
+                api('/api/tesoreria/cobranza/gestiones?limit=20').catch(() => []),
+              ]);
+              renderDataTable(panelEl.querySelector('#tes-cobranza-vencida'), {
+                rows: vencida || [],
+                selectable: false,
+                paginate: false,
+                emptyText: 'Sin clientes con deuda vencida.',
+                columns: [
+                  { label: 'Cliente', render: r => esc(r.contacto_nombre || '-') },
+                  { label: 'Vencido', align: 'right', render: r => `<strong>${fmtMoney(r.vencido)}</strong>` },
+                  { label: 'Facturas', align: 'right', render: r => esc(String(r.cantidad_facturas ?? '')) },
+                  { label: 'Mora máx.', align: 'right', render: r => `${esc(String(r.dias_mora_max ?? 0))} días` },
+                  { label: 'Escalón', render: r => esc(r.escalon || '—') },
+                  { label: 'Promesa vigente', render: r => r.promesa_vigente ? '<span class="badge badge-ok">Sí</span>' : '<span class="muted">—</span>' },
+                ],
+              });
+              renderDataTable(panelEl.querySelector('#tes-cobranza-gestiones'), {
+                rows: gestiones || [],
+                selectable: false,
+                paginate: false,
+                emptyText: 'Todavía no se enviaron recordatorios.',
+                columns: [
+                  { label: 'Fecha', render: r => esc(r.fecha || '') },
+                  { label: 'Canal', render: r => esc(r.canal === 'sms' ? 'SMS' : 'Email') },
+                  { label: 'Escalón', render: r => esc(r.escalon || '') },
+                  { label: 'Resultado', render: r => `<span class="badge ${r.resultado === 'enviado' ? 'badge-ok' : 'badge-danger'}">${esc(r.resultado || '')}</span>` },
+                  { label: 'Detalle', render: r => esc(r.detalle || '') },
+                ],
+              });
+            };
+            cargarCobranza();
+            panelEl.querySelector('#tes-cobranza-procesar')?.addEventListener('click', async (e) => {
+              const btn = e.currentTarget;
+              btn.disabled = true;
+              try {
+                const res = await api('/api/tesoreria/cobranza/procesar', { method: 'POST', body: JSON.stringify({}) });
+                toast(`Cobranza: ${res.enviados} recordatorio(s) enviado(s), ${res.omitidos} omitido(s), ${res.fallidos} fallido(s)`);
+                await cargarCobranza();
+                await cargarCartera();
+              } catch (err) { toast(err.message, true); }
+              finally { btn.disabled = false; }
+            });
           },
         },
         {

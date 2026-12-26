@@ -41,6 +41,7 @@ const EMPRESA_BASE_FIELDS = {
   vapid_privada_enc: { type: 'TEXT', default: '' },
   eop_silencio_horas: { type: 'INTEGER', notNull: true, default: 48 },
   fichajes_habilitados: { type: 'INTEGER', notNull: true, default: 1, boolean: true },
+  cobranza_email_habilitado: { type: 'INTEGER', notNull: true, default: 0, boolean: true },
   features_json: { type: 'TEXT', notNull: true, default: '{}', trim: false },
   eop_mora_diaria_pct: { type: 'REAL', notNull: true, default: 0 },
   pos_bloquear_sin_stock: { type: 'INTEGER', notNull: true, default: 1, boolean: true },
