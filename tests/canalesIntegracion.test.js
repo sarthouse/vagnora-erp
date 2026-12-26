@@ -112,6 +112,15 @@ test('Documento Woo: DNI siempre Consumidor Final y tipo mapeado; CUIT conserva 
   assert.equal(derivarTipoYCondicionDocumento({ dni: '30123456', tipoMeta: 'LE' }).condicionIva, 'Consumidor Final');
   assert.equal(derivarTipoYCondicionDocumento({ cuit: '20123456786', tipoMeta: 'CUIL' }).tipoDocumento, 'CUIL');
   assert.equal(derivarTipoYCondicionDocumento({ dni: '30123456', tipoMeta: 'CUIT' }).tipoDocumento, 'DNI');
+  // Los dígitos del campo documento mandan sobre el tipo declarado:
+  // DNI de 8 dígitos gana aunque la tienda declare CUIT/Pasaporte/CDI,
+  // y 11 dígitos ganan aunque declare DNI.
+  assert.equal(derivarTipoYCondicionDocumento({ dni: '30123456', tipoMeta: 'Pasaporte' }).tipoDocumento, 'DNI');
+  assert.equal(derivarTipoYCondicionDocumento({ dni: '30123456', tipoMeta: 'CDI' }).tipoDocumento, 'DNI');
+  assert.equal(derivarTipoYCondicionDocumento({ cuit: '20123456786', tipoMeta: 'DNI' }).tipoDocumento, 'CUIT');
+  assert.equal(derivarTipoYCondicionDocumento({ cuit: '20123456786', tipoMeta: 'DNI' }).condicionIva, 'Consumidor Final');
+  // Sin dígitos nacionales en conflicto, el tipo declarado Pasaporte se respeta.
+  assert.equal(derivarTipoYCondicionDocumento({ dni: '', tipoMeta: 'Pasaporte' }).tipoDocumento, 'Pasaporte');
 
   // La condición de la meta Woo pasa por el normalizador fiscal único.
   assert.equal(mapearCondicionIvaMeta('Monotributista'), 'Monotributo');

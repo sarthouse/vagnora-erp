@@ -498,16 +498,26 @@ function normalizeDigits(val) {
  */
 export function derivarTipoYCondicionDocumento({ dni = '', cuit = '', condicionMeta = '', tipoMeta = '' } = {}) {
   const docFinal = normalizeDigits(cuit) || normalizeDigits(dni);
-  const porLongitud = docFinal.length === 11 ? TIPOS_DOCUMENTO_IDENTIDAD.CUIT : docFinal.length >= 7 ? TIPOS_DOCUMENTO_IDENTIDAD.DNI : (docFinal ? TIPOS_DOCUMENTO_IDENTIDAD.OTRO : '');
-  // Tipo declarado por la tienda (config meta_key_tipo_documento), ya
-  // normalizado al SSOT: manda si es consistente con los dígitos; si no,
-  // se deduce por longitud.
   const tipoExplicito = normalizarTipoDocumentoIdentidad(tipoMeta);
-  let tipoDocumento = porLongitud;
-  if ((tipoExplicito === TIPOS_DOCUMENTO_IDENTIDAD.CUIT || tipoExplicito === TIPOS_DOCUMENTO_IDENTIDAD.CUIL) && docFinal.length === 11) tipoDocumento = tipoExplicito;
-  else if (tipoExplicito === TIPOS_DOCUMENTO_IDENTIDAD.DNI && (docFinal.length >= 7 && docFinal.length <= 8 || !docFinal)) tipoDocumento = TIPOS_DOCUMENTO_IDENTIDAD.DNI;
-  else if (tipoExplicito === TIPOS_DOCUMENTO_IDENTIDAD.CDI || tipoExplicito === TIPOS_DOCUMENTO_IDENTIDAD.PASAPORTE) tipoDocumento = tipoExplicito;
-  const condicionIva = tipoDocumento === 'DNI' ? 'Consumidor Final' : (condicionMeta || 'Consumidor Final');
+  // Los dígitos del campo documento son la fuente de verdad: 11 dígitos
+  // es CUIT/CUIL y 7-8 dígitos es DNI, aunque la tienda declare otro tipo.
+  // El tipo declarado solo decide fuera de esos rangos (Pasaporte/CDI) o
+  // entre CUIT/CUIL cuando hay 11 dígitos.
+  let tipoDocumento;
+  if (docFinal.length === 11) {
+    tipoDocumento = tipoExplicito === TIPOS_DOCUMENTO_IDENTIDAD.CUIL ? TIPOS_DOCUMENTO_IDENTIDAD.CUIL : TIPOS_DOCUMENTO_IDENTIDAD.CUIT;
+  } else if (docFinal.length >= 7 && docFinal.length <= 8) {
+    tipoDocumento = TIPOS_DOCUMENTO_IDENTIDAD.DNI;
+  } else if (docFinal.length >= 9 && docFinal.length <= 10
+    && tipoExplicito !== TIPOS_DOCUMENTO_IDENTIDAD.PASAPORTE
+    && tipoExplicito !== TIPOS_DOCUMENTO_IDENTIDAD.CDI) {
+    tipoDocumento = TIPOS_DOCUMENTO_IDENTIDAD.DNI;
+  } else if (tipoExplicito) {
+    tipoDocumento = tipoExplicito;
+  } else {
+    tipoDocumento = docFinal ? TIPOS_DOCUMENTO_IDENTIDAD.OTRO : '';
+  }
+  const condicionIva = tipoDocumento === TIPOS_DOCUMENTO_IDENTIDAD.DNI ? 'Consumidor Final' : (condicionMeta || 'Consumidor Final');
   return { docFinal, tipoDocumento, condicionIva };
 }
 
