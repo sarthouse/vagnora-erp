@@ -47,7 +47,22 @@ Remitos de entrega, hojas de ruta para ir al domicilio del cliente y seguimiento
 <h3>Cobros por anticipo e hitos</h3>
 Anticipo al aprobar el presupuesto, saldo contra la instalación: cuenta corriente del cliente, cheques y flujo proyectado con los vencimientos de cada trabajo.
 </div>
+<div class="feature-card">
+<h3>Costo real por trabajo y resumen al dueño</h3>
+Cada trabajo muestra su costo real contra lo presupuestado (insumos por lote, mano de obra de taller, fletes); el resumen del dueño —ventas, caja, cheques por vencer y stock crítico— puede llegar solo por correo en el horario que elijas, y la deuda vencida se cobra con recordatorios escalonados registrados.
 </div>
+</div>
+
+## Cómo quedaría un trabajo típico
+
+El mismo circuito de siempre, con el costo a la vista:
+
+| Momento | Qué pasa en el sistema |
+|---|---|
+| Presupuesto | El trabajo se cotiza por ambiente con su despiece de materiales y precios de lista. |
+| Anticipo | Al aprobarse se cobra el anticipo y la orden nace con materiales reservados por lote. |
+| Producción e instalación | Consumo de placas y herrajes por receta del trabajo; la instalación se registra con su remito. |
+| Cierre y cobro | Saldo contra entrega, costo real vs. presupuestado en la ficha, y vencimientos avisados solos. |
 
 ## Módulos clave
 

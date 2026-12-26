@@ -47,7 +47,22 @@ Facturación electrónica ARCA, POS por talle y color, remitos de entrega y hoja
 <h3>Temporada como proyecto</h3>
 La colección se sigue como proyecto: hitos por lote de producción, tareas por etapa, horas registradas y rentabilidad por modelo.
 </div>
+<div class="feature-card">
+<h3>Pronóstico, conteo y vencimientos</h3>
+El pronóstico de ventas sugiere la próxima compra de tela e insumos (orden en borrador, en un click); el conteo cíclico ajusta el stock por lote recién al aprobarlo; y el calendario fiscal avisa los vencimientos próximos según tu CUIT.
 </div>
+</div>
+
+## Cómo quedaría un trabajo típico
+
+El mismo circuito de siempre, con la reposición adentro:
+
+| Momento | Qué pasa en el sistema |
+|---|---|
+| Colección | El presupuesto se carga por modelo y variante (talle y color), con la curva de cantidades. |
+| Producción | Corte y confección por etapas; lo tercerizado sale con remito y vuelve con recepción controlada. |
+| Reposición | El pronóstico sugiere tela e insumos a comprar u órdenes a producir, en borrador revisable. |
+| Entrega y cobro | Remito, factura y cuenta corriente; los vencimientos fiscales y de clientes aparecen avisados. |
 
 ## Módulos clave
 

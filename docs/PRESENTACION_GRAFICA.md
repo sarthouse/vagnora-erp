@@ -80,6 +80,10 @@ El pliego de trabajo como formato de referencia: cuántas piezas entran, cuánto
 <h3>3 · Troqueles</h3>
 Cada matriz registrada con sus medidas, su costo, quién la fabricó y su vida útil en cortes, asignada a la etapa de troquelado de la orden.
 </div>
+<div class="feature-card">
+<h3>Reposición, conteo y cobranza</h3>
+El pronóstico de ventas sugiere la próxima compra de papel e insumos (orden de compra en borrador, en un click); el conteo cíclico congela el stock por lote y ajusta recién al aprobar; y los clientes con deuda vencida reciben recordatorios escalonados por SMS o email, con cada gestión registrada.
+</div>
 </div>
 
 Y con el portal del cliente, cada parte ve lo suyo: el taller sus tareas, el empleado su legajo y licencias, el cliente sus comprobantes.

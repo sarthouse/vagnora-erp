@@ -47,7 +47,23 @@ Facturación electrónica ARCA, POS con escaneo por talle y lote, cuenta corrien
 <h3>Gente y horas</h3>
 Legajos con convenios CCT, licencias, liquidaciones y fichajes incluidos en el mismo sistema, con el costo laboral visible por período.
 </div>
+<div class="feature-card">
+<h3>Pronóstico, conteo y cobranza</h3>
+El pronóstico de ventas por canal sugiere cuánto producir o comprar por talle (orden borrador en un click); el conteo cíclico ajusta el stock por lote recién al aprobarlo; y la deuda vencida se cobra sola con recordatorios escalonados registrados.
 </div>
+</div>
+
+## Cómo quedaría un trabajo típico
+
+El mismo circuito de siempre, con la reposición adentro:
+
+| Momento | Qué pasa en el sistema |
+|---|---|
+| Cotización | El presupuesto se carga con la curva de talles: pares totales y cantidades por talle salen de un solo lugar. |
+| Pedido | Al aprobarse, nace el pedido de producción con la curva ya cargada, sin recargar nada. |
+| Producción | Corte, aparado y armado por etapas; el taller externo sale con remito y vuelve con recepción controlada (aceptada, rechazada, merma). |
+| Reposición | El pronóstico de las últimas 12 semanas sugiere el próximo lote a producir o cuero a comprar, en borrador revisable. |
+| Entrega y cobro | Remito, factura electrónica y cuenta corriente; si vence, el recordatorio sale solo y queda registrado. |
 
 ## Módulos clave
 

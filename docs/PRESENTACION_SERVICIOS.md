@@ -41,7 +41,22 @@ Las horas trabajadas quedan en planillas sueltas, los expedientes de cada client
 - Expedientes por cliente con vencimientos en el calendario
 - Facturación de servicios ARCA/AFIP y cuenta corriente
 </div>
+<div class="feature-card">
+<h3>Seguimiento y cobro sin perseguir</h3>
+Cada proyecto muestra presupuesto vs. real en su ficha; el resumen de avance y vencimientos puede salir solo por correo al cliente o al responsable; y las facturas vencidas generan recordatorios escalonados registrados. Al bot le podés preguntar en lenguaje natural por el avance de hoy.
 </div>
+</div>
+
+## Cómo quedaría un trabajo típico
+
+El circuito de siempre, con el seguimiento adentro:
+
+| Momento | Qué pasa en el sistema |
+|---|---|
+| Alta | El proyecto nace con hitos, tareas y documentos base; las horas se registran con el timer. |
+| Seguimiento | La ficha muestra avance, vencimientos y costo real contra lo presupuestado, sin salir del proyecto. |
+| Cierre del mes | La liquidación se genera desde las horas, se factura y entra a cuenta corriente. |
+| Cobranza | Si vence, el recordatorio sale escalonado (SMS/email) y queda registrado; una promesa de pago lo pausa. |
 
 ## Módulos clave
 

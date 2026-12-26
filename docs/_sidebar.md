@@ -16,6 +16,7 @@
   - [Seguridad operativa](SEGURIDAD_OPERATIVA.md)
   - [Reglas de desarrollo](DEVELOPMENT_RULES.md)
   - [Componentes UI](COMPONENTES.md)
+  - [Tokens de diseño UI](ui-tokens.md)
   - [Roadmap y specs pendientes](ROADMAP_Y_SPECS_PENDIENTES.md)
   - [Trabajo completado](COMPLETADOS.md)
 - **Vagnora para tu industria**
