@@ -37,7 +37,10 @@
 | 26 | §32 Tesorería operativa (calendario fiscal, alertas de desvío, pago automático de recurrentes) | S/M | Reusa presupuestos, recurrentes y salud operativa existentes |
 | 27 | §33 Compras (aprobación de OC por monto, puente pronóstico→OC) | S/M | Umbrales configurables; el pronóstico ya existe en Flujo de Stock |
 | 28 | §34 Cobranza sistemática (recordatorios sobre aging) | M | Reusa SMS (§11), correo y el cuadre/aging ya visibles |
-| 29 | §35 Conteo cíclico guiado (snapshot→diferencias→ajuste aprobado) | M | Toca el circuito físico; hoy el ajuste es directo |
+| 29 | §35 Conteo cíclico guiado (snapshot→diferencias→ajuste aprobado) | M | ✅ Cerrado: snapshot→carga→ajuste al aprobar, pantalla propia |
+| 30 | §37 Documentos: versionado y vencimientos con alerta (ACL y aprobación después) | S/M | Los datos ya están modelados (estados + `fecha_fin`); falta historial, job y circuito |
+| 31 | §36 Proyectos: presupuesto vs. real por centro, plantillas y resumen por proyecto | S/M | Reusa §32 (presupuestos) y §21 (envíos programados) |
+| 32 | §38 Archivos: búsqueda de texto en adjuntos (el resto, barato) | M/L | La búsqueda requiere pipeline de extracción en el worker |
 | — | §2 Homologación ARCA/AFIP real | — | Depende del certificado del operador |
 | — | §14 Ubicaciones por empresa | M | Condicional explícito: hoy el stock ya se segrega por empresa |
 | — | §31 Tareas periódicas del usuario | S | Condicional: solo con pedido concreto que no cubra §21 |
@@ -679,6 +682,51 @@ Hoy el ajuste de stock es manual y directo. El circuito guiado: **snapshot** de 
 
 - Un conteo cerrado no mueve stock hasta su aprobación; aprobado, genera un único ajuste con las diferencias y deja la foto y el conteo como evidencia.
 - Operar durante el conteo no corrompe el resultado: lo posterior al snapshot queda visible como movimiento posterior, no como diferencia.
+
+## 36. Proyectos: presupuesto vs. real, plantillas y resumen automático — [PENDIENTE S/M]
+
+**Ya está (verificado):** Kanban/Gantt, hitos, horas con timer, calendario unificado, documentos por proyecto, `presupuesto_monto`/`presupuesto_horas` en el proyecto y panel de rentabilidad. **Falta:**
+
+- **Presupuesto vs. real por proyecto**: conectar el `centro_costo` de los presupuestos (§32) con el proyecto (campo `centro_costo` en `proyectos` o convención código↔centro) y mostrar en la ficha cuánto costó vs. cuánto se presupuestó, en la misma vista que la rentabilidad. Reusa `compararPresupuesto` tal cual.
+- **Plantillas de proyecto**: alta desde una estructura tipo (hitos + tareas + documentos base) en vez de armar cada proyecto de cero. No confundir con `documento_plantillas` (plantillas de documento/contrato, que ya existen).
+- **Resumen automático por proyecto**: tipo nuevo de envío programado (§21) que manda avance + próximos vencimientos del proyecto al cliente/responsable, con la misma frecuencia/hora elegibles.
+- **Tareas periódicas**: ver §31 (condicional); acá solo se activa el disparador concreto si un módulo de seguimiento lo pide.
+
+### Criterio de aceptación
+
+- La ficha del proyecto muestra presupuestado vs. real del centro asociado sin salir a Presupuestos.
+- Un proyecto nuevo desde plantilla trae hitos, tareas y documentos base editables, sin tocar la plantilla.
+- El resumen por proyecto llega en horario/frecuencia configurados y queda registrado como envío más.
+
+## 37. Documentos: versionado, vencimientos, ACL y aprobación multinivel — [PENDIENTE S/M]
+
+**Ya está (verificado):** carpetas con árbol (`parent_id`), cláusulas, plantillas de documento, contratos con estados `Borrador → En Revisión → Pendiente Firma → Vigente → Por Vencer → Vencido`, `fecha_fin` + `dias_preaviso`, y firma electrónica con tokens. **Falta:**
+
+- **Versionado real**: hoy el adjunto y el `contenido_html` se reemplazan. Historial por documento/adjunto (quién subió qué versión y cuándo, con descarga de versiones anteriores), patrón análogo a los snapshots del resto del sistema. Empezar por `adjuntos` (compartido por todas las entidades) y replicar en `proyecto_documentos` si el modelo lo permite.
+- **Vencimientos de contratos con alerta**: job diario que transiciona Vigente→Por Vencer (dentro de `dias_preaviso`)→Vencido y alerta en el estado operativo, mismo patrón que el calendario fiscal (§32). Los datos ya están modelados; falta el job y el aviso.
+- **Permisos por carpeta**: ACL propia por carpeta (legales, RRHH) sobre el árbol existente; sin ACL, rige el permiso del módulo como hoy.
+- **Aprobación multinivel**: hacer cumplir el circuito Borrador→En Revisión→Pendiente Firma→Vigente con responsables por paso (transiciones gateadas por rol/responsable, no solo el enum).
+
+### Criterio de aceptación
+
+- Subir una versión nueva no destruye la anterior: se puede descargar cualquiera y ver autor/fecha de cada una.
+- Un contrato que entra en ventana de preaviso aparece como alerta en el estado operativo sin abrir Contratos.
+- Una carpeta con ACL restringida no es visible para usuarios fuera de ella, ni por listado ni por link directo.
+
+## 38. Archivos: búsqueda de texto, organización, links y retención — [PENDIENTE M/L]
+
+**Ya está (verificado):** adjuntos por entidad con galería, Mis archivos, y `portal_enlaces` con token + `expira_at` + revocación para documentos del portal. **Falta:**
+
+- **Búsqueda de texto dentro de adjuntos**: hoy se busca por nombre. Pipeline asíncrono en el worker de extracción de texto (PDF/txt/docx liviano, sin OCR en esta tranche) con índice consultable: encontrar "el que menciona tal cláusula". Es el ítem más caro del grupo — requiere límites de tamaño/tiempo y degradación legible si la extracción falla.
+- **Carpetas, etiquetas y favoritos en Mis archivos**: los adjuntos hoy no tienen carpeta propia (las `carpetas` son de expedientes/documentos). Sumar organización personal/global reutilizando el patrón de árbol ya resuelto (§30).
+- **Links compartidos con vencimiento para adjuntos**: exponer tokens cortos reutilizando `portal_enlaces` (entidad adjunto) para no adjuntar archivos en cada correo/mensaje, con revocación y conteo de accesos como el portal.
+- **Retención/purga**: ver §19 (Ley 25.326) — política por tipo de archivo; no se duplica acá.
+
+### Criterio de aceptación
+
+- Buscar una frase dentro de un PDF adjunto lo encuentra por contenido, no solo por nombre; si la extracción falló, el archivo sigue disponible por nombre.
+- Un link compartido vencido o revocado deja de resolver (404 legible), y su uso queda contado.
+- Carpetas/etiquetas/favoritos no rompen los adjuntos existentes: lo ya cargado aparece sin organizar hasta que alguien lo clasifica.
 
 
 
