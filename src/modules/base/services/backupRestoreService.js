@@ -84,7 +84,23 @@ export function evaluarUmbralesOperativos(metricas = {}, umbrales = {}) {
   // hasta cerrar la valuación formal en cada empresa).
   const invariantesFallidas = Array.isArray(metricas.invariantesFallidas) ? metricas.invariantesFallidas : [];
   if (invariantesFallidas.length > 0) {
-    alertas.push({ codigo: 'invariantes_contables', mensaje: `Invariantes contables en falla: ${invariantesFallidas.join(', ')}. Revisá Tesorería → Invariantes contables.`, valor: invariantesFallidas.join(','), umbral: 'sin fallas' });
+    // Mensaje para la persona que lo lee: nada de códigos internos ni
+    // referencias a documentos de desarrollo; el detalle técnico va en
+    // `valor` para quien consume la API/webhook.
+    const etiquetas = {
+      asientos_balanceados: 'hay asientos descuadrados (el Debe no iguala al Haber)',
+      periodo_balanceado: 'el libro no cuadra en el período revisado',
+      cadena_hash: 'la cadena de control de los asientos cerrados no verifica',
+      arrastre_cierre: 'hay movimientos cargados dentro de un ejercicio ya cerrado',
+      arrastre_saldo_inicial: 'el saldo de apertura no coincide con el cierre anterior',
+    };
+    const detalles = invariantesFallidas.map((codigo) => {
+      if (String(codigo).startsWith('asercion:')) {
+        return `el saldo de la cuenta ${String(codigo).slice('asercion:'.length)} no cumple la condición configurada`;
+      }
+      return etiquetas[codigo] || 'un control contable no se cumple';
+    });
+    alertas.push({ codigo: 'invariantes_contables', mensaje: `Controles contables con fallas: ${detalles.join('; ')}. Revisá el libro diario y los saldos con tu contador.`, valor: invariantesFallidas.join(','), umbral: 'sin fallas' });
   }
   return alertas;
 }

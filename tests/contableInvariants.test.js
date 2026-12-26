@@ -449,5 +449,9 @@ test('Alerta operativa (§29): las invariantes duras fallidas disparan sistema.a
   const alertas = evaluarUmbralesOperativos({ invariantesFallidas: ['cadena_hash', 'asercion:1.1.03'] }, {});
   const alerta = alertas.find((a) => a.codigo === 'invariantes_contables');
   assert.ok(alerta, 'hay alerta de invariantes');
-  assert.ok(String(alerta.mensaje).includes('cadena_hash'));
+  // Texto para la persona que lo lee: lenguaje llano, sin códigos internos.
+  assert.ok(String(alerta.mensaje).includes('cadena de control'));
+  assert.ok(String(alerta.mensaje).includes('cuenta 1.1.03'));
+  assert.ok(!String(alerta.mensaje).includes('cadena_hash'));
+  assert.ok(!String(alerta.mensaje).includes('§'));
 });

@@ -81,7 +81,8 @@ Recepciones, entregas, traslados, remitos a taller y ajustes conviven acá. Toda
 - Creá la operación con tipo, ubicaciones y líneas. En borrador podés agregar ítems desde la propia ficha con **+ Agregar ítem**.
 - Al confirmar se puede procesar una cantidad parcial: el saldo queda en un borrador nuevo por el resto.
 - La solapa **Envío** guarda tipo de envío, transportista, detalle, código de seguimiento e **Incoterm**.
-- Anular una operación confirmada revierte sus movimientos y las series asociadas.
+- Anular una operación confirmada revierte sus movimientos, las series asociadas y su asiento contable (la valuación de la recepción o el costo de la entrega).
+- Al confirmar una recepción de compra, la mercadería queda valuada en el activo (Bienes de Cambio) al costo de ingreso; al entregar una venta, ese costo pasa a gasto (Costo de Mercadería Vendida). Por eso el saldo de Bienes de Cambio coincide siempre con el stock valorizado.
 
 ## Flujos de stock y de caja
 
@@ -150,6 +151,9 @@ Partida doble completa: los documentos operativos generan sus asientos solos y l
 - El Mayor por cuenta muestra el corrido completo, y el Balance de sumas y saldos resume el período con centros de costo.
 - Las cuentas de tesorería imputan contra su subcuenta propia: el código del plan es el código visible en listados y selectores.
 - Los cierres mensuales y de ejercicio bloquean la carga en períodos ya cerrados.
+- Un asiento confirmado no se edita ni se borra: para corregirlo se lo revierte con un contra-asiento, y el libro guarda una cadena de control que permite detectar cualquier manipulación posterior.
+- El libro diario se puede exportar en texto plano (un asiento por bloque, con totales que cuadran contra el Mayor) para auditarlo fuera del sistema.
+- Al cerrar un ejercicio, el saldo de apertura del siguiente es exactamente el cierre anterior: el sistema lo verifica solo y avisa en la salud operativa si algo no cuadra (asientos descuadrados, movimientos en períodos cerrados o saldos que no cumplen las condiciones configuradas).
 
 ## Nómina
 

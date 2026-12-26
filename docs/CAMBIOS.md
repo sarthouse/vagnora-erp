@@ -3,7 +3,34 @@
 > Resumen público por versión. El detalle ítem por ítem (con commits) vive en [COMPLETADOS.md](COMPLETADOS.md) y en el historial git de cada tag.
 > Las versiones se reconstruyeron desde los tags `v0.1.0` a `v0.7.1` y el changelog de tandas; la sección v0.8.0 reúne todo lo hecho después de v0.7.1.
 
-## v0.8.8 — 2026-12-24
+## v0.8.9 - 2026-12-26
+
+### Contabilidad más sólida
+
+- **El libro no se puede descuadrar**: la base rechaza confirmar asientos que no cuadran y protege lo ya confirmado (no se edita ni se borra; se revierte con contra-asiento). Cada asiento cerrado queda encadenado a un sello de control, así cualquier manipulación posterior se detecta.
+- **La mercadería queda valuada al entrar**: al confirmar la recepción de una compra, el stock se activa en Bienes de Cambio al costo de ingreso; al entregar una venta, ese costo pasa a gasto. El saldo de Bienes de Cambio coincide con el stock valorizado, y anular una operación revierte su asiento.
+- **Cierres verificados**: al abrir un ejercicio, su saldo inicial es exactamente el cierre anterior, y el sistema lo comprueba solo. El libro diario se puede exportar en texto plano para auditarlo fuera del sistema.
+- **Saldos en dólares al cierre**: se puede revaluar la posición en moneda extranjera a la cotización del día, con la diferencia de cambio asentada y reversible.
+- **Controles configurables**: cada empresa puede definir condiciones sobre saldos de cuentas (mínimos, máximos o valores exactos); si alguna no se cumple, aparece un aviso en la salud operativa y en los canales de alerta.
+
+### Reportes a medida y tableros
+
+- **Reportes propios**: armá informes sobre ventas y compras (agrupaciones, totales y filtros) y guardalos con nombre; se exportan a CSV.
+- **Tableros**: organizá tus reportes guardados en paneles con tablas, gráficos y números destacados. Viene incluido un "Panel del dueño" de ejemplo.
+
+### Respaldos y salud operativa
+
+- **Respaldos completos**: se generan comprimidos y cifrados, con descarga y recuperación en una base nueva desde la pantalla.
+- **Salud operativa visible**: la pantalla de Configuración muestra el tamaño de la base, los correos fallidos, los tickets POS pendientes de factura, el atraso de las colas de trabajo y las consultas lentas, con avisos automáticos cuando algo supera los umbrales.
+
+### Uso diario
+
+- **Mensajes**: al entrar ya no se abre una conversación sola; se vuelve a la lista con un botón para no perderse.
+- **Selector de empresa**: muestra razón social, nombre de fantasía o CUIT según esté cargado.
+- **Interruptores más claros**: los activado/desactivado de formularios y configuraciones se ven como interruptores de encendido.
+- **Accesibilidad**: foco visible al navegar con teclado y auditoría automática de contraste y textos alternativos.
+
+## v0.8.8 - 2026-12-24
 
 ### Requerimientos y producción
 

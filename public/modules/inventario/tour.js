@@ -63,7 +63,7 @@ export function registerInventarioTours() {
         title: 'Operaciones de Stock, Traslados y Remitos',
         whatIsIt: 'Registra todo movimiento físico que no sea una factura directa: ajustes, traslados entre depósitos y remitos a taller.',
         body: 'Creá una operación eligiendo el tipo (Ajuste, Traslado o Remito), origen, destino y cantidades. Al confirmar, se mueve el stock y se habilita el Remito PDF.',
-        tip: 'Si un depósito exige lote, el sistema te pedirá indicar el lote y no te dejará quedar en negativo.',
+        tip: 'Si un depósito exige lote, el sistema te pedirá indicar el lote y no te dejará quedar en negativo. Al confirmar una recepción de compra, la mercadería también queda valuada en Contabilidad (Bienes de Cambio); al entregar una venta, ese costo pasa a gasto.',
       },
       {
         id: 'inv-cats',

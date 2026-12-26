@@ -202,6 +202,16 @@ export function registerBaseTours() {
         tip: 'Es ideal para resolver dudas del equipo ("¿quién cambió este precio o quién confirmó esta factura?") sin depender de planillas externas.',
       },
       {
+        id: 'aud-controles',
+        route: '/configuracion',
+        target: '[data-tour="page-header"]',
+        perm: 'sistema.config',
+        title: 'Salud operativa: controles que avisan solos',
+        whatIsIt: 'La pantalla de salud operativa (en Configuración, solapa de respaldos) muestra alertas cuando algo supera los umbrales: respaldos viejos, colas atrasadas, consultas lentas o controles contables con fallas.',
+        body: 'Si el libro diario no cuadra, hay movimientos en un ejercicio ya cerrado o un saldo no cumple la condición configurada para su cuenta, aparece un aviso en lenguaje simple indicando qué revisar con tu contador.',
+        tip: 'Los asientos confirmados no se editan: se revierten con un contra-asiento, así el historial queda prolijo y auditable.',
+      },
+      {
         id: 'aud-notas',
         route: '/ventas',
         placement: 'center',
