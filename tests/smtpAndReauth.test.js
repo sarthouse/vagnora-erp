@@ -296,6 +296,38 @@ test('Re-autenticación por contraseña: exige contraseña actual en operaciones
       '/api/tesoreria/plan-cuentas/aplicar-plantilla'
     );
     assert.equal(resPlantilla.statusCode, 200);
+
+    // 8. Descarga de respaldo: sin step-up (decisión costo/beneficio), pero auditada.
+    const resGen = createMockRes();
+    await handleApi(
+      createMockReq({
+        method: 'POST',
+        url: '/api/config/backups/generar',
+        headers: { cookie: cookieHeader },
+        body: {},
+      }),
+      resGen,
+      '/api/config/backups/generar'
+    );
+    assert.equal(resGen.statusCode, 200);
+    const registro = new BaseRepository({ model: MODELS.backup_registros }).query().orderBy('id', 'DESC').get();
+    assert.ok(registro?.id, 'se generó un respaldo para descargar');
+    const resDescarga = createMockRes();
+    await handleApi(
+      createMockReq({
+        method: 'GET',
+        url: `/api/config/backups/${registro.id}/descargar`,
+        headers: { cookie: cookieHeader },
+      }),
+      resDescarga,
+      `/api/config/backups/${registro.id}/descargar`
+    );
+    assert.equal(resDescarga.statusCode, 200);
+    const accesosDescarga = authSvc.listarAccesosUsuarios({ evento: 'descarga_respaldo', pageSize: 5 });
+    assert.ok(
+      accesosDescarga.items.some((a) => Number(a.usuario_id) === Number(loginRes.user.id)),
+      'la descarga quedó registrada en accesos del usuario',
+    );
   });
 });
 

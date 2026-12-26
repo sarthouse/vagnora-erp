@@ -13,7 +13,7 @@ import * as apiDocsSvc from '../services/apiDocsService.js';
 import { saveUploadedImage } from '../services/uploadService.js';
 import { requirePasswordConfirmation } from '../../../middlewares/security.js';
 import { ENV } from '../../../config/env.js';
-import { hasPermission } from '../services/authService.js';
+import { hasPermission, registrarAccesoUsuario } from '../services/authService.js';
 import { defaultDispatchWorkerService } from '../services/dispatchWorkerService.js';
 import { defaultDriveBackupService } from '../services/driveBackupService.js';
 import { defaultReportesBiService } from '../services/reportesBiService.js';
@@ -377,12 +377,26 @@ const router = createRouter()
     }
     return orNotFound(await defaultBackupRestoreService.verificarRestoreRegistro(Number(params.id)), 'Respaldo no encontrado');
   }, { status: 200 })
-  .get('/api/config/backups/:id/descargar', async ({ params, res, user }) => {
+  .get('/api/config/backups/:id/descargar', async ({ req, params, res, user }) => {
     if (user && !hasPermission(user, 'sistema.config')) {
       const err = new Error('Permiso denegado (sistema.config)');
       err.status = 403;
       throw err;
     }
+    // Sin step-up por contraseña (decisión costo/beneficio en contexto
+    // local-first mono-operador, §20), pero la descarga queda auditada:
+    // quién, cuándo y desde dónde se llevó el respaldo completo.
+    try {
+      registrarAccesoUsuario({
+        usuario_id: user?.id ? Number(user.id) : null,
+        empresa_id: user?.empresa_id ? Number(user.empresa_id) : null,
+        email_intento: user?.email || user?.username || '',
+        evento: 'descarga_respaldo',
+        ip: String(req?.headers?.['x-forwarded-for'] || req?.socket?.remoteAddress || '').split(',')[0].trim(),
+        user_agent: String(req?.headers?.['user-agent'] || ''),
+        motivo_fallo: `respaldo_${Number(params.id)}`,
+      });
+    } catch { /* la auditoría nunca bloquea la descarga */ }
     const descarga = await defaultBackupRestoreService.descargarRegistro(Number(params.id));
     if (!descarga) { json(res, 404, { error: 'Respaldo no encontrado' }); return; }
     const nombre = String(descarga.archivo_nombre || 'respaldo.zip').replace(/["\r\n]/g, '');
