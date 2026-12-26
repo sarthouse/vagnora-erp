@@ -99,6 +99,7 @@ export class AsientoService {
     cuentas = cuentaTesoreriaRepo,
     impuestos = impuestoConfigRepo,
     recurrentes = new BaseRepository({ model: MODELS.asientos_recurrentes }),
+    proyecciones = new BaseRepository({ model: MODELS.flujo_proyecciones }),
     productos = new BaseRepository({ model: MODELS.productos }),
     lotes = new BaseRepository({ model: MODELS.lotes }),
     nextNumeroFn = (codigo) => getNextNumeroDocumento(codigo, null, { advance: true }).numero,
@@ -110,6 +111,7 @@ export class AsientoService {
     this.cuentas = cuentas;
     this.impuestos = impuestos;
     this.recurrentes = recurrentes;
+    this.proyecciones = proyecciones;
     this.productos = productos;
     this.lotes = lotes;
     this._cadenaCache = null;
@@ -830,6 +832,62 @@ export class AsientoService {
     return norm;
   }
 
+  /**
+   * Espejo en Tesorería (§29→flujo): cada plantilla recurrente genera su
+   * proyección de flujo de caja vinculada (`plantilla_recurrente_id`), así
+   * el gasto fijo se devenga en Contabilidad (borrador mensual) y se
+   * anticipa en caja (proyección) sin cargarlo dos veces. Nunca lanza:
+   * si el espejo falla, la plantilla igual queda guardada.
+   */
+  _sincronizarProyeccionRecurrente(filaPlantilla, lineas = null) {
+    try {
+      if (!filaPlantilla?.id || !this.proyecciones) return null;
+      const lineasNorm = Array.isArray(lineas) && lineas.length
+        ? lineas
+        : safeParseJson(filaPlantilla.lineas_json, []);
+      const totalDebe = round2(lineasNorm.reduce((s, l) => s + Number(l.debe || 0), 0));
+      const totalHaber = round2(lineasNorm.reduce((s, l) => s + Number(l.haber || 0), 0));
+      const monto = Math.max(totalDebe, totalHaber);
+      if (monto <= 0) return null;
+      const primeraConMonto = lineasNorm.find((l) => Number(l.debe || 0) > 0 || Number(l.haber || 0) > 0);
+      const esEgreso = !primeraConMonto || Number(primeraConMonto.debe || 0) > 0;
+      const lineaCaja = lineasNorm.find((l) => l.cuenta_id && Number(l.haber || 0) > 0)
+        || lineasNorm.find((l) => l.cuenta_id && Number(l.debe || 0) > 0)
+        || null;
+      const lineaDebe = lineasNorm.find((l) => Number(l.debe || 0) > 0) || lineasNorm[0] || null;
+      const hoy = new Date();
+      const ultimoDiaMes = (anho, mes) => new Date(anho, mes + 1, 0).getDate();
+      const diaPlantilla = Math.min(Math.max(1, Math.trunc(Number(filaPlantilla.dia_mes) || 1)), ultimoDiaMes(hoy.getFullYear(), hoy.getMonth()));
+      const esteMes = `${hoy.getFullYear()}-${String(hoy.getMonth() + 1).padStart(2, '0')}-${String(diaPlantilla).padStart(2, '0')}`;
+      const prox = new Date(hoy.getFullYear(), hoy.getMonth() + 1, 1);
+      const fechaInicio = esteMes >= hoy.toISOString().slice(0, 10)
+        ? esteMes
+        : `${prox.getFullYear()}-${String(prox.getMonth() + 1).padStart(2, '0')}-${String(Math.min(diaPlantilla, ultimoDiaMes(prox.getFullYear(), prox.getMonth()))).padStart(2, '0')}`;
+      const payload = {
+        concepto: filaPlantilla.nombre,
+        tipo: esEgreso ? 'egreso' : 'ingreso',
+        categoria: lineaDebe?.centro_costo || 'Servicios',
+        plan_cuenta_id: lineaDebe?.plan_cuenta_id ? Number(lineaDebe.plan_cuenta_id) : null,
+        cuenta_id: lineaCaja?.cuenta_id ? Number(lineaCaja.cuenta_id) : null,
+        monto,
+        frecuencia: 'mensual',
+        fecha_inicio: fechaInicio,
+        fecha_fin: '',
+        activo: Number(filaPlantilla.activo) !== 0 ? 1 : 0,
+        observaciones: `Espejo de plantilla recurrente #${filaPlantilla.id} (devenga en Contabilidad; esto solo anticipa caja)`,
+        plantilla_recurrente_id: Number(filaPlantilla.id),
+      };
+      const existente = this.proyecciones.query().where('plantilla_recurrente_id', Number(filaPlantilla.id)).get();
+      if (existente) {
+        this.proyecciones.update(existente.id, payload);
+        return existente.id;
+      }
+      return this.proyecciones.create(payload);
+    } catch {
+      return null;
+    }
+  }
+
   crearRecurrente(body = {}, user = null) {
     const nombre = String(body.nombre || '').trim();
     if (!nombre) throw new Error('La plantilla recurrente necesita un nombre.');
@@ -843,7 +901,9 @@ export class AsientoService {
       activo: body.activo !== undefined ? (Number(body.activo) ? 1 : 0) : 1,
       ultimo_periodo: '',
     }, user);
-    return this.recurrentes.findById(id);
+    const creada = this.recurrentes.findById(id);
+    this._sincronizarProyeccionRecurrente(creada, lineas);
+    return creada;
   }
 
   listarRecurrentes() {
@@ -861,13 +921,16 @@ export class AsientoService {
     if (body.lineas !== undefined) patch.lineas_json = JSON.stringify(this._normalizarLineasRecurrente(body.lineas));
     if (body.activo !== undefined) patch.activo = Number(body.activo) ? 1 : 0;
     this.recurrentes.update(actual.id, patch, user);
-    return this.recurrentes.findById(actual.id);
+    const actualizada = this.recurrentes.findById(actual.id);
+    this._sincronizarProyeccionRecurrente(actualizada);
+    return actualizada;
   }
 
   eliminarRecurrente(id, user = null) {
     const actual = this.recurrentes.findById(Number(id));
     if (!actual) return false;
     if (Number(actual.activo) !== 0) this.recurrentes.update(actual.id, { activo: 0 }, user);
+    this._sincronizarProyeccionRecurrente(this.recurrentes.findById(actual.id));
     return true;
   }
 

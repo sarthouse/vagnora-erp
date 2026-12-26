@@ -229,6 +229,7 @@ export const TESORERIA_MODELS = {
       fecha_fin: { type: 'TEXT', default: '' },
       activo: { type: 'INTEGER', notNull: true, default: 1, boolean: true },
       observaciones: { type: 'TEXT', default: '' },
+      plantilla_recurrente_id: { type: 'INTEGER', references: 'asientos_recurrentes(id)', onDelete: 'SET NULL' },
     },
   },
 

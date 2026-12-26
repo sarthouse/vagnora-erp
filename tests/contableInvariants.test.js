@@ -190,6 +190,30 @@ test('Recurrentes (§29): la plantilla genera el borrador del mes una sola vez',
       ],
     });
     assert.ok(tpl.id > 0);
+
+    // Unificación con flujo de caja: la plantilla espeja una proyección
+    // mensual vinculada, sin cargarla dos veces a mano.
+    const proyeccionRepo = new BaseRepository({ model: MODELS.flujo_proyecciones });
+    const proyeccionDe = () => proyeccionRepo.query().where('plantilla_recurrente_id', tpl.id).get();
+    const proy1 = proyeccionDe();
+    assert.ok(proy1?.id > 0, 'al crear la plantilla se creó su proyección de flujo');
+    assert.equal(Number(proy1.monto), 1000);
+    assert.equal(proy1.tipo, 'egreso');
+    assert.equal(proy1.frecuencia, 'mensual');
+    assert.equal(Number(proy1.activo), 1);
+
+    // Editar la plantilla actualiza el espejo (mismo registro, no duplica).
+    svc.actualizarRecurrente(tpl.id, {
+      lineas: [
+        { plan_cuenta_codigo: '1.1.01', cuenta_contable: '1.1.01 Caja', debe: 1200 },
+        { plan_cuenta_codigo: '2.1.01', cuenta_contable: '2.1.01 Proveedores', haber: 1200 },
+      ],
+    });
+    const proy2 = proyeccionDe();
+    assert.equal(proy2.id, proy1.id);
+    assert.equal(Number(proy2.monto), 1200);
+    assert.equal(proyeccionRepo.query().where('plantilla_recurrente_id', tpl.id).count(), 1);
+
     const primera = svc.generarAsientosRecurrentes({ hoy: new Date(2026, 11, 15) });
     assert.equal(primera.generados.length, 1);
     const borrador = new BaseRepository({ model: MODELS.asientos }).findById(primera.generados[0]);
@@ -198,6 +222,13 @@ test('Recurrentes (§29): la plantilla genera el borrador del mes una sola vez',
     assert.equal(borrador.fecha, '2026-12-01');
     const segunda = svc.generarAsientosRecurrentes({ hoy: new Date(2026, 11, 20) });
     assert.equal(segunda.generados.length, 0, 'el mismo período no genera de nuevo');
+
+    // Desactivar la plantilla apaga también su proyección de flujo, y
+    // desde ahí deja de generar borradores.
+    svc.eliminarRecurrente(tpl.id);
+    assert.equal(Number(proyeccionDe().activo), 0);
+    const tercera = svc.generarAsientosRecurrentes({ hoy: new Date(2027, 0, 15) });
+    assert.equal(tercera.generados.length, 0);
   });
 });
 
