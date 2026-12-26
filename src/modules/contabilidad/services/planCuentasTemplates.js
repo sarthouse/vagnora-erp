@@ -58,6 +58,7 @@ export const PLAN_CUENTAS_TEMPLATES = {
       { codigo: '2.1.07', nombre: 'Cargas Sociales y Retenciones a Depositar', tipo: TIPOS_PLAN_CUENTA.PASIVO, naturaleza: NATURALEZAS_CUENTA.ACREEDORA, imputable: 1 },
       { codigo: '2.1.08', nombre: 'Cuota Sindical a Depositar', tipo: TIPOS_PLAN_CUENTA.PASIVO, naturaleza: NATURALEZAS_CUENTA.ACREEDORA, imputable: 1 },
       { codigo: '3.1.01', nombre: 'Capital Social', tipo: TIPOS_PLAN_CUENTA.PATRIMONIO, naturaleza: NATURALEZAS_CUENTA.ACREEDORA, imputable: 1 },
+      { codigo: '3.1.03', nombre: 'Reserva por Revalúo de Activos', tipo: TIPOS_PLAN_CUENTA.PATRIMONIO, naturaleza: NATURALEZAS_CUENTA.ACREEDORA, imputable: 1 },
       { codigo: '3.2.01', nombre: 'Resultado del Ejercicio', tipo: TIPOS_PLAN_CUENTA.PATRIMONIO, naturaleza: NATURALEZAS_CUENTA.ACREEDORA, imputable: 1 },
       { codigo: '4.1.01', nombre: 'Ventas de Productos', tipo: TIPOS_PLAN_CUENTA.INGRESO, naturaleza: NATURALEZAS_CUENTA.ACREEDORA, imputable: 1 },
       { codigo: '4.2.01', nombre: 'Diferencia de Cambio Positiva', tipo: TIPOS_PLAN_CUENTA.INGRESO, naturaleza: NATURALEZAS_CUENTA.ACREEDORA, imputable: 1 },

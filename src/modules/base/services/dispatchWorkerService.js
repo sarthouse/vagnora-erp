@@ -144,6 +144,11 @@ export class DispatchWorkerService {
         const r = mod.defaultAsientoService.generarAsientosRecurrentes();
         return { procesados: (r.generados || []).length, fallidos: (r.errores || []).length };
       }));
+      this.registrarCola('amortizacion_mensual', () => this._procesarPollingPorEmpresas('amortizacion_mensual', async () => {
+        const mod = await import('../../contabilidad/services/activoFijoService.js');
+        const r = mod.defaultActivoFijoService.procesarAmortizacionAutomatica();
+        return { procesados: r.amortizados || 0, fallidos: 0 };
+      }));
       this.registrarCola('sms_salientes', () => this._procesarPollingPorEmpresas('sms_salientes', async () => {
         const mod = await import('./proveedoresTransaccionalesService.js');
         const r = await mod.defaultProveedoresTransaccionalesService.procesarSmsPendientes({ limite: 20 });

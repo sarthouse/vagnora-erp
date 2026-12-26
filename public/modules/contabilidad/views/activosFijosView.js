@@ -19,9 +19,10 @@ export async function renderActivosFijosView() {
   const root = document.getElementById('app-view');
 
   const draw = async () => {
-    const [activos, amortizaciones] = await Promise.all([
+    const [activos, amortizaciones, clientes] = await Promise.all([
       api('/api/activos').catch(() => []),
       api('/api/activos/amortizaciones').catch(() => []),
+      api('/api/contactos?es_cliente=1&limit=500').catch(() => []),
     ]);
 
     const vigentes = activos.filter(a => a.estado !== 'Dado de Baja');
@@ -261,7 +262,7 @@ export async function renderActivosFijosView() {
             } catch (err) { toast(err.message, true); }
           },
           extraActions: a => (a.estado !== 'Dado de Baja'
-            ? renderActionBtn({ icon: 'cancel', title: 'Dar de baja activo fijo', variant: 'danger', attrs: { 'data-baja-activo': a.id } })
+            ? `${renderActionBtn({ icon: 'edit', title: 'Revaluar activo fijo', attrs: { 'data-revaluo-activo': a.id } })}${renderActionBtn({ icon: 'cancel', title: 'Dar de baja activo fijo', variant: 'danger', attrs: { 'data-baja-activo': a.id } })}`
             : ''),
         });
 
@@ -290,18 +291,71 @@ export async function renderActivosFijosView() {
             showFormModal({
               title: `Dar de Baja — ${act.codigo} ${act.nombre}`,
               submitText: 'Confirmar Baja Contable',
-              initialState: { fecha: hoy, motivo: '' },
+              initialState: { fecha: hoy, motivo: '', precio_venta: '', contacto_id: '' },
               fields: [
                 { name: 'fecha', label: 'Fecha de Baja *', type: 'date', required: true },
+                { name: 'precio_venta', label: 'Precio de venta (0 = sin venta)', type: 'number', placeholder: 'Ej: 120000' },
+                {
+                  name: 'contacto_id',
+                  label: 'Cliente comprador (si hay venta)',
+                  type: 'select',
+                  options: [
+                    { value: '', label: '— Sin comprador —' },
+                    ...clientes.map(c => ({ value: c.id, label: c.nombre || `#${c.id}` })),
+                  ],
+                },
                 { name: 'motivo', label: 'Motivo de Baja', type: 'text', placeholder: 'Venta, rotura u obsolescencia', full: true },
               ],
               onSubmit: async (data) => {
                 try {
                   const res = await api(`/api/activos/${act.id}/baja`, {
                     method: 'POST',
-                    body: JSON.stringify(data),
+                    body: JSON.stringify({
+                      fecha: data.fecha,
+                      motivo: data.motivo,
+                      precio_venta: Number(data.precio_venta || 0),
+                      contacto_id: data.contacto_id ? Number(data.contacto_id) : null,
+                    }),
                   });
-                  toast(`Activo dado de baja (Valor residual contable: ${fmtMoney(res.valor_residual_contable)})`);
+                  toast(res.venta_id
+                    ? `Baja por venta registrada (comprobante #${res.venta_id}; resultado ${fmtMoney(res.resultado_venta_contable)})`
+                    : `Activo dado de baja (Valor neto contable: ${fmtMoney(res.valor_residual_contable)})`);
+                  await draw();
+                  return true;
+                } catch (err) {
+                  toast(err.message, true);
+                  throw err;
+                }
+              },
+            });
+          });
+        });
+
+        root.querySelectorAll('[data-revaluo-activo]').forEach(btn => {
+          btn.addEventListener('click', () => {
+            const act = activos.find(a => String(a.id) === String(btn.dataset.revaluoActivo));
+            if (!act) return;
+            const hoy = new Date().toISOString().slice(0, 10);
+            showFormModal({
+              title: `Revaluar — ${act.codigo} ${act.nombre}`,
+              submitText: 'Confirmar Revalúo',
+              initialState: { fecha: hoy, valor_neto_destino: '', motivo: '' },
+              fields: [
+                { name: 'fecha', label: 'Fecha del Revalúo *', type: 'date', required: true },
+                { name: 'valor_neto_destino', label: `Nuevo valor neto contable * (actual: ${fmtMoney(act.valor_neto_contable)})`, type: 'number', required: true, placeholder: 'Ej: 150000' },
+                { name: 'motivo', label: 'Motivo / constancia', type: 'text', placeholder: 'Tasación, ajuste por inflación...', full: true },
+              ],
+              onSubmit: async (data) => {
+                try {
+                  const res = await api(`/api/activos/${act.id}/revaluo`, {
+                    method: 'POST',
+                    body: JSON.stringify({
+                      fecha: data.fecha,
+                      valor_neto_destino: Number(data.valor_neto_destino),
+                      motivo: data.motivo,
+                    }),
+                  });
+                  toast(`Revalúo asentado (diferencia ${fmtMoney(res.diferencia)}; nuevo valor neto ${fmtMoney(res.valor_neto_nuevo)})`);
                   await draw();
                   return true;
                 } catch (err) {

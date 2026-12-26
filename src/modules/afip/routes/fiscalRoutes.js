@@ -152,7 +152,20 @@ const router = createRouter()
   .get('/api/contabilidad/cierres-mensuales', () => contAvSvc.listCierresMensuales())
   .post('/api/contabilidad/cierres-mensuales', ({ req, res, body, user }) => {
     if (requirePasswordConfirmation(req, res, user, body || {}, { actionLabel: 'cerrar el mes contable' })) return;
-    return { id: contAvSvc.cerrarMes(body || {}) };
+    const periodo = String(body?.periodo || '').trim();
+    // §23: cerrar el mes deprecia los bienes de uso una sola vez (idempotente:
+    // reabrir y recerrar no duplica). Si el mes ya estaba cerrado, no se toca.
+    let amortizacion = null;
+    const yaCerrado = contAvSvc.listCierresMensuales()
+      .some((c) => String(c.periodo) === periodo && String(c.estado) === 'cerrado');
+    if (!yaCerrado && /^\d{4}-(0[1-9]|1[0-2])$/.test(periodo)) {
+      const [anio, mes] = periodo.split('-').map(Number);
+      const fin = new Date(anio, mes, 0);
+      const fechaFin = `${fin.getFullYear()}-${String(fin.getMonth() + 1).padStart(2, '0')}-${String(fin.getDate()).padStart(2, '0')}`;
+      amortizacion = activoSvc.amortizarPeriodo(periodo, { fecha: fechaFin }, user);
+    }
+    const id = contAvSvc.cerrarMes(body || {});
+    return { id, amortizacion };
   })
   .post('/api/contabilidad/cierres-mensuales/:id/reabrir', ({ req, res, params, body, user }) => {
     if (requirePasswordConfirmation(req, res, user, body || {}, { actionLabel: 'reabrir el mes contable' })) return;
@@ -181,6 +194,10 @@ const router = createRouter()
   .post('/api/activos/:id/baja', ({ req, res, params, body, user }) => {
     if (requirePasswordConfirmation(req, res, user, body || {}, { actionLabel: 'dar de baja el activo fijo' })) return;
     return activoSvc.darDeBajaActivo(Number(params.id), body || {}, user);
+  }, { status: 200 })
+  .post('/api/activos/:id/revaluo', ({ req, res, params, body, user }) => {
+    if (requirePasswordConfirmation(req, res, user, body || {}, { actionLabel: 'revaluar el activo fijo' })) return;
+    return activoSvc.revaluarActivo(Number(params.id), body || {}, user);
   }, { status: 200 });
 
 mountCrud(router, '/api/activos', {

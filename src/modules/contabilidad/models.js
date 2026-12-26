@@ -148,6 +148,7 @@ export const CONTABILIDAD_MODELS = {
       cuenta_amort_acum_id: { type: 'INTEGER', references: 'plan_cuentas(id)', onDelete: 'SET NULL' },
       cuenta_gasto_id: { type: 'INTEGER', references: 'plan_cuentas(id)', onDelete: 'SET NULL' },
       compra_id: { type: 'INTEGER', references: 'compras(id)', onDelete: 'SET NULL' },
+      venta_baja_id: { type: 'INTEGER', references: 'ventas(id)', onDelete: 'SET NULL' },
       estado: {
         type: 'TEXT',
         notNull: true,
