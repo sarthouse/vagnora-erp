@@ -12,6 +12,7 @@ import { createCobro } from '../../tesoreria/services/cobrosService.js';
 import { resolverPrecioLista } from '../../comercial/services/condicionesComercialesService.js';
 import { createContacto, updateContacto, buscarContactoPorIdentidad } from '../../contactos/services/contactoService.js';
 import { buscarVentaPorClaveExterna } from '../../base/services/clavesExternasService.js';
+import { normalizarCondicionIva } from '../../afip/services/fiscalRules.js';
 import { extraerIdsMpPagoDesdeMeta, extraerIdsMpPreferenciaDesdeMeta } from './mpMeta.js';
 import { createPlantilla, calcularStockDisponibleProducto, upsertVinculoProductoTienda, resolverVinculoPorItem, resolverVinculoPorProducto, vinculoProductoTiendaRepo } from '../../inventario/services/productoService.js';
 import { getJurisdiccionByProvincia } from '../../../../public/lib/jurisdicciones.js';
@@ -397,16 +398,7 @@ function limpiarValorMeta(valor) {
 }
 
 export function mapearCondicionIvaMeta(valor) {
-  const norm = String(valor || '')
-    .normalize('NFD').replace(/[\u0300-\u036f]/g, '')
-    .toLowerCase().replace(/[_-]+/g, ' ').replace(/\s+/g, ' ').trim();
-  if (!norm) return '';
-  if (['responsable inscripto', 'ri', 'responsable'].includes(norm)) return 'Responsable Inscripto';
-  if (['monotributista', 'monotributo'].includes(norm)) return 'Monotributista';
-  if (norm === 'exento') return 'Exento';
-  if (['consumidor final', 'cf'].includes(norm)) return 'Consumidor Final';
-  if (['no categorizado', 'nc'].includes(norm)) return 'No Categorizado';
-  return '';
+  return normalizarCondicionIva(valor);
 }
 
 /**

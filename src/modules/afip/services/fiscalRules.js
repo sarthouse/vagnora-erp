@@ -198,6 +198,7 @@ export function normalizarCondicionIva(raw) {
   const norm = s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
   if (norm.includes('no alcanzado')) return 'IVA No Alcanzado';
   if (norm.includes('no categorizado') || norm === 'nc') return 'No Categorizado';
+  if (norm === 'responsable') return 'Responsable Inscripto';
   return '';
 }
 

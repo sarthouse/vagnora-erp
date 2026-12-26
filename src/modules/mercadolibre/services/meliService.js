@@ -7,6 +7,7 @@ import { getActiveEmpresaId, runWithEmpresa } from '../../../core/empresaContext
 import { listDatabases } from '../../base/services/dbManagerService.js';
 import { createContacto, updateContacto, buscarContactoPorIdentidad } from '../../contactos/services/contactoService.js';
 import { buscarVentaPorClaveExterna } from '../../base/services/clavesExternasService.js';
+import { canonicalizeCondicionIva } from '../../afip/services/fiscalRules.js';
 import { createVenta, generarNotaCreditoDesdeVenta, updateVenta } from '../../ventas/services/ventaService.js';
 import { createCobro } from '../../tesoreria/services/tesoreriaService.js';
 import { calcularStockDisponibleProducto, upsertVinculoProductoTienda, resolverVinculoPorItem, vinculoProductoTiendaRepo } from '../../inventario/services/productoService.js';
@@ -743,10 +744,7 @@ function mapBillingInfoToContacto(order, billingInfo, shipment = null) {
     || bi.taxpayer_type?.id
     || ''
   ).toUpperCase();
-  let condicionIva = 'Consumidor Final';
-  if (condRaw.includes('INSCRIPTO') || condRaw === 'RI') condicionIva = 'Responsable Inscripto';
-  else if (condRaw.includes('MONOTRIBUT') || condRaw === 'MT') condicionIva = 'Monotributo';
-  else if (condRaw.includes('EXENTO')) condicionIva = 'Exento';
+  const condicionIva = canonicalizeCondicionIva(condRaw, 'Consumidor Final');
 
   const buyer = order?.buyer || {};
   const recv = shipment?.receiver_address || order?.shipping?.receiver_address || {};
