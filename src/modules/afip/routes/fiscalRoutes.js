@@ -150,8 +150,14 @@ const router = createRouter()
   }))
   .get('/api/contabilidad/cierres', () => contAvSvc.listCierresEjercicio())
   .get('/api/contabilidad/cierres-mensuales', () => contAvSvc.listCierresMensuales())
-  .post('/api/contabilidad/cierres-mensuales', ({ body }) => ({ id: contAvSvc.cerrarMes(body || {}) }))
-  .post('/api/contabilidad/cierres-mensuales/:id/reabrir', ({ params }) => { contAvSvc.reabrirMes(Number(params.id)); return { ok: true }; }, { status: 200 })
+  .post('/api/contabilidad/cierres-mensuales', ({ req, res, body, user }) => {
+    if (requirePasswordConfirmation(req, res, user, body || {}, { actionLabel: 'cerrar el mes contable' })) return;
+    return { id: contAvSvc.cerrarMes(body || {}) };
+  })
+  .post('/api/contabilidad/cierres-mensuales/:id/reabrir', ({ req, res, params, body, user }) => {
+    if (requirePasswordConfirmation(req, res, user, body || {}, { actionLabel: 'reabrir el mes contable' })) return;
+    contAvSvc.reabrirMes(Number(params.id)); return { ok: true };
+  }, { status: 200 })
   .get('/api/contabilidad/centros-costo', ({ query }) => contAvSvc.getResumenCentrosCosto({
     desde: query.get('desde') || '',
     hasta: query.get('hasta') || '',
@@ -168,8 +174,14 @@ const router = createRouter()
 
   // --- ACTIVOS FIJOS ---
   .get('/api/activos/amortizaciones', ({ query }) => activoSvc.listAmortizacionesPeriodo(query.get('periodo') || null))
-  .post('/api/activos/amortizar', ({ body, user }) => activoSvc.amortizarPeriodo(body.periodo, { fecha: body.fecha }, user), { status: 200 })
-  .post('/api/activos/:id/baja', ({ params, body, user }) => activoSvc.darDeBajaActivo(Number(params.id), body || {}, user), { status: 200 });
+  .post('/api/activos/amortizar', ({ req, res, body, user }) => {
+    if (requirePasswordConfirmation(req, res, user, body || {}, { actionLabel: 'ejecutar la amortización del período' })) return;
+    return activoSvc.amortizarPeriodo(body.periodo, { fecha: body.fecha }, user);
+  }, { status: 200 })
+  .post('/api/activos/:id/baja', ({ req, res, params, body, user }) => {
+    if (requirePasswordConfirmation(req, res, user, body || {}, { actionLabel: 'dar de baja el activo fijo' })) return;
+    return activoSvc.darDeBajaActivo(Number(params.id), body || {}, user);
+  }, { status: 200 });
 
 mountCrud(router, '/api/activos', {
   list: (query) => activoSvc.listActivosFijos({ estado: query.get('estado') || undefined }),

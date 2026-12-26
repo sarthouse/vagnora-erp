@@ -29,6 +29,7 @@ Cambios ya mergeados en trabajo sobre `dev`, pendientes de próximo tag:
 ### Robustez interna
 
 - Registros únicos (SSOT) para códigos AFIP de comprobante/documento, condición IVA y estados de canales, con nueva **Regla 19** en la auditoría que bloquea duplicarlos fuera de su fuente.
+- **Operaciones delicadas con re-confirmación de contraseña**: anular documentos confirmados, cerrar/reabrir períodos, aplicar la plantilla de cuentas, amortizar o dar de baja activos, restaurar respaldos y resetear el 2FA ajeno ahora piden tu contraseña actual en el momento (además del permiso de tu rol).
 
 ## v0.9.1 - 2026-12-26
 

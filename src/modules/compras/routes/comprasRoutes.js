@@ -7,6 +7,7 @@ import { renderDocument } from '../../../core/print/declarative.js';
 import { specCompra, specOrdenCompra, detalleDesdeSnapshotCompra, detalleDesdeSnapshotOc } from '../print/compraDeclarativo.js';
 import { getEmpresaConfig } from '../../base/services/configService.js';
 import { assertFinePermission } from '../../base/services/authService.js';
+import { requirePasswordConfirmation } from '../../../middlewares/security.js';
 
 const router = createRouter();
 
@@ -69,7 +70,7 @@ router.post('/api/compras/constatar', ({ body }) => {
 router.post('/api/compras/:id/constatar', ({ params }) => afipSvc.constatarCompraAfip(Number(params.id)), { status: 200 });
 router.post('/api/compras/:id/confirmar', ({ params, body, user }) => { orNotFound(compraSvc.confirmarCompra(Number(params.id), body, user), 'Compra no encontrada'); return { ok: true }; }, { status: 200 });
 router.post('/api/compras/:id/archivar', ({ params, body, user }) => { orNotFound(compraSvc.archivarCompra(Number(params.id), body.archivado !== false, user), 'Compra no encontrada'); return { ok: true }; }, { status: 200 });
-router.post('/api/compras/:id/anular', ({ params, user }) => { assertFinePermission(user, 'compras.anular', 'No tenés permiso para anular compras (compras.anular).'); orNotFound(compraSvc.anularCompra(Number(params.id), user), 'Compra no encontrada'); return { ok: true }; }, { status: 200 });
+router.post('/api/compras/:id/anular', ({ req, res, params, body, user }) => { assertFinePermission(user, 'compras.anular', 'No tenés permiso para anular compras (compras.anular).'); if (requirePasswordConfirmation(req, res, user, body || {}, { actionLabel: 'anular la compra' })) return; orNotFound(compraSvc.anularCompra(Number(params.id), user), 'Compra no encontrada'); return { ok: true }; }, { status: 200 });
 router.post('/api/compras/:id/nota-credito', ({ params, body, user }) => { assertFinePermission(user, 'compras.anular', 'No tenés permiso para emitir notas de crédito de compras (compras.anular).'); return { id: compraSvc.generarNotaCreditoDesdeCompra(Number(params.id), body, user) }; });
 
 mountCrud(router, '/api/compras', {

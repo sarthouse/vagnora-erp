@@ -252,6 +252,50 @@ test('Re-autenticación por contraseña: exige contraseña actual en operaciones
     );
     assert.equal(resTes.statusCode, 403);
     assert.equal(JSON.parse(resTes.body).requires_password_confirm, true);
+
+    // 5. Anular un pago sin contraseña -> 403 (el gate va antes del servicio).
+    const resPago = createMockRes();
+    await handleApi(
+      createMockReq({
+        method: 'POST',
+        url: '/api/tesoreria/pagos/999999/anular',
+        headers: { cookie: cookieHeader },
+        body: {},
+      }),
+      resPago,
+      '/api/tesoreria/pagos/999999/anular'
+    );
+    assert.equal(resPago.statusCode, 403);
+    assert.equal(JSON.parse(resPago.body).requires_password_confirm, true);
+
+    // 6. Cierre mensual sin contraseña -> 403.
+    const resCierre = createMockRes();
+    await handleApi(
+      createMockReq({
+        method: 'POST',
+        url: '/api/contabilidad/cierres-mensuales',
+        headers: { cookie: cookieHeader },
+        body: { periodo: '2026-11' },
+      }),
+      resCierre,
+      '/api/contabilidad/cierres-mensuales'
+    );
+    assert.equal(resCierre.statusCode, 403);
+    assert.equal(JSON.parse(resCierre.body).requires_password_confirm, true);
+
+    // 7. Aplicar plantilla de cuentas con contraseña correcta -> 200.
+    const resPlantilla = createMockRes();
+    await handleApi(
+      createMockReq({
+        method: 'POST',
+        url: '/api/tesoreria/plan-cuentas/aplicar-plantilla',
+        headers: { cookie: cookieHeader, 'x-confirm-password': 'MiClaveSegura99' },
+        body: { plantilla_id: 'ri_pyme' },
+      }),
+      resPlantilla,
+      '/api/tesoreria/plan-cuentas/aplicar-plantilla'
+    );
+    assert.equal(resPlantilla.statusCode, 200);
   });
 });
 

@@ -393,12 +393,13 @@ const router = createRouter()
     });
     res.end(descarga.buffer);
   })
-  .post('/api/config/backups/:id/restaurar', async ({ params, body, user }) => {
+  .post('/api/config/backups/:id/restaurar', async ({ req, res, params, body, user }) => {
     if (user && !hasPermission(user, 'sistema.config')) {
       const err = new Error('Permiso denegado (sistema.config)');
       err.status = 403;
       throw err;
     }
+    if (requirePasswordConfirmation(req, res, user, body || {}, { actionLabel: 'restaurar un respaldo' })) return;
     if (body?.confirmar !== true) {
       const err = new Error('La restauración requiere confirmación explícita (confirmar: true).');
       err.status = 400;
@@ -761,6 +762,7 @@ export async function handleConfigRoutes(req, res, pathname, user = null) {
       if (user && !hasPermission(user, 'sistema.config')) throw Object.assign(new Error('Permiso denegado (sistema.config)'), { status: 403 });
       const urlReq = new URL(req.url || '/', 'http://localhost');
       if (urlReq.searchParams.get('confirmar') !== '1') throw Object.assign(new Error('La restauración requiere confirmación explícita (?confirmar=1).'), { status: 400 });
+      if (requirePasswordConfirmation(req, res, user, {}, { actionLabel: 'restaurar una base desde un archivo de respaldo' })) return true;
       const buffer = await parseBinaryBody(req, 256 * 1024 * 1024);
       const resultado = defaultBackupRestoreService.restaurarDesdeBuffer(buffer, {
         nombreDestino: urlReq.searchParams.get('nombre_destino') || '',

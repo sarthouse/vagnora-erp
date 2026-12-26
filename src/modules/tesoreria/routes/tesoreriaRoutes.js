@@ -159,7 +159,8 @@ const router = createRouter()
     orNotFound(tesSvc.archivarPago(Number(params.id), body?.archivado !== false, user), 'Pago no encontrado');
     return { ok: true };
   }, { status: 200 })
-  .post('/api/tesoreria/pagos/:id/anular', ({ params, user }) => {
+  .post('/api/tesoreria/pagos/:id/anular', ({ req, res, params, body, user }) => {
+    if (requirePasswordConfirmation(req, res, user, body || {}, { actionLabel: 'anular el pago' })) return;
     orNotFound(tesSvc.anularPago(Number(params.id), user), 'Pago no encontrado');
     return { ok: true };
   }, { status: 200 })
@@ -177,7 +178,8 @@ const router = createRouter()
     orNotFound(tesSvc.archivarCobro(Number(params.id), body?.archivado !== false, user), 'Cobro no encontrado');
     return { ok: true };
   }, { status: 200 })
-  .post('/api/tesoreria/cobros/:id/anular', ({ params, user }) => {
+  .post('/api/tesoreria/cobros/:id/anular', ({ req, res, params, body, user }) => {
+    if (requirePasswordConfirmation(req, res, user, body || {}, { actionLabel: 'anular el cobro' })) return;
     orNotFound(tesSvc.anularCobro(Number(params.id), user), 'Cobro no encontrado');
     return { ok: true };
   }, { status: 200 })
@@ -279,7 +281,10 @@ const router = createRouter()
   .del('/api/tesoreria/presupuestos-cc/:id', ({ params, user }) => ({ ok: orNotFound(contAvSvc.eliminarPresupuesto(Number(params.id), user) ? true : null, 'Presupuesto no encontrado') }))
 
   .get('/api/tesoreria/plan-cuentas/plantillas', () => listPlanCuentasTemplates())
-  .post('/api/tesoreria/plan-cuentas/aplicar-plantilla', ({ body }) => applyPlanCuentasTemplate(db, body.plantilla_id), { status: 200 })
+  .post('/api/tesoreria/plan-cuentas/aplicar-plantilla', ({ req, res, body, user }) => {
+    if (requirePasswordConfirmation(req, res, user, body || {}, { actionLabel: 'aplicar la plantilla de plan de cuentas' })) return;
+    return applyPlanCuentasTemplate(db, body.plantilla_id);
+  }, { status: 200 })
   .get('/api/tesoreria/plan-cuentas', () => asientoSvc.planCuentaRepo.findAll())
   .post('/api/tesoreria/plan-cuentas', ({ body }) => { asientoSvc.planCuentaRepo.validate(body); return { id: asientoSvc.planCuentaRepo.create(body) }; })
   .put('/api/tesoreria/plan-cuentas/:id', ({ params, body }) => {

@@ -7,6 +7,7 @@ import { renderDocument } from '../../../core/print/declarative.js';
 import { specLiquidacion, specRecibos, detalleDesdeSnapshotLiquidacion, specPapelTrabajoF931, specCostoLaboral, specAusentismo, costoLaboralCsv, ausentismoCsv, specControlHorario, controlHorarioCsv } from '../print/rrhhDeclarativo.js';
 import { defaultFirmaElectronicaService } from '../../proyectos/services/firmaService.js';
 import { defaultReclutamientoService } from '../services/reclutamientoService.js';
+import { requirePasswordConfirmation } from '../../../middlewares/security.js';
 
 function detalleLiquidacionParaPdf(id) {
   let det = orNotFound(nominaSvc.getLiquidacionById(id), 'Liquidación no encontrada');
@@ -240,7 +241,10 @@ const router = createRouter()
   .put('/api/nomina/anticipos/:id', ({ params, body, user }) => orNotFound(nominaSvc.updateAnticipo(Number(params.id), body || {}, user), 'Anticipo no encontrado'))
   .del('/api/nomina/anticipos/:id', ({ params }) => { orNotFound(nominaSvc.deleteAnticipo(Number(params.id)) ? true : null, 'Anticipo no encontrado'); return { ok: true }; })
   .post('/api/nomina/recibos/:id/solicitar-firma', ({ params, user }) => nominaSvc.solicitarFirmaRecibo(Number(params.id), user), { status: 200 })
-  .post('/api/nomina/liquidaciones/:id/anular', ({ params, user }) => { orNotFound(nominaSvc.anularLiquidacion(Number(params.id), user), 'Liquidación no encontrada'); return { ok: true }; }, { status: 200 })
+  .post('/api/nomina/liquidaciones/:id/anular', ({ req, res, params, body, user }) => {
+    if (requirePasswordConfirmation(req, res, user, body || {}, { actionLabel: 'anular la liquidación de sueldos' })) return;
+    orNotFound(nominaSvc.anularLiquidacion(Number(params.id), user), 'Liquidación no encontrada'); return { ok: true };
+  }, { status: 200 })
   .get('/api/nomina/liquidaciones/:id', ({ params }) => orNotFound(nominaSvc.getLiquidacionById(Number(params.id)), 'Liquidación no encontrada'))
   .del('/api/nomina/liquidaciones/:id', ({ params }) => { orNotFound(nominaSvc.deleteLiquidacion(Number(params.id)), 'Liquidación no encontrada'); return { ok: true }; })
   .get('/api/nomina/liquidaciones', () => nominaSvc.listLiquidaciones())

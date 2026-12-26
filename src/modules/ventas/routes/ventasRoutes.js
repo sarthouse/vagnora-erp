@@ -12,6 +12,7 @@ import { renderDocument } from '../../../core/print/declarative.js';
 import { specVenta, detalleDesdeSnapshotVenta } from '../print/ventaDeclarativo.js';
 import { ESTADOS_VENTA } from '../../../core/stateMachine.js';
 import { assertFinePermission } from '../../base/services/authService.js';
+import { requirePasswordConfirmation } from '../../../middlewares/security.js';
 import { crearExportacion, obtenerExportacion, listarExportaciones, leerArchivoExportacion } from '../../comercial/services/exportJobService.js';
 
 const router = createRouter()
@@ -138,16 +139,20 @@ const router = createRouter()
   })
   .put('/api/ventas/:id/lineas-orden', ({ params, body, user }) => ({ ok: ventaSvc.reordenarLineasVenta(Number(params.id), body?.ids || [], user) }))
   .get('/api/ventas/:id', ({ params }) => orNotFound(ventaSvc.getVentaById(Number(params.id)), 'Venta no encontrada'))
-  .put('/api/ventas/:id', ({ params, body, user }) => {
+  .put('/api/ventas/:id', ({ req, res, params, body, user }) => {
     if (body.estado === ESTADOS_VENTA.ANULADA) {
       assertFinePermission(user, 'ventas.anular', 'No tenés permiso para anular ventas (ventas.anular).');
+      if (requirePasswordConfirmation(req, res, user, body, { actionLabel: 'anular la venta' })) return;
     }
     const id = Number(params.id);
     ventaSvc.validarFiscalPreEdicion(id, body, afipSvc.assertAfipEntornoConfigurado);
     orNotFound(ventaSvc.updateVenta(id, body, user), 'Venta no encontrada');
     return { ok: true };
   })
-  .del('/api/ventas/:id', ({ params }) => { ventaSvc.deleteVenta(Number(params.id)); return { ok: true }; })
+  .del('/api/ventas/:id', ({ req, res, params, body, user }) => {
+    if (requirePasswordConfirmation(req, res, user, body || {}, { actionLabel: 'eliminar la venta' })) return;
+    ventaSvc.deleteVenta(Number(params.id)); return { ok: true };
+  })
   .get('/api/ventas', ({ query }) => ventaSvc.listVentas({
     contacto_id: query.get('contacto_id') || query.get('cliente_id') || undefined,
     estado: query.get('estado') || undefined,
