@@ -190,6 +190,27 @@ export const PROYECTOS_MODELS = {
     ],
   },
 
+  // Versionado (§37): snapshot del contenido ANTERIOR antes de cada
+  // reemplazo en proyecto_documentos (el contenido vivo no se pisa sin
+  // conservar la versión previa, con autor y fecha).
+  documento_versiones: {
+    table: 'documento_versiones',
+    defaultOrder: 'version DESC, id DESC',
+    fields: {
+      entidad_tipo: { type: 'TEXT', notNull: true, default: 'proyecto_documento' },
+      entidad_id: { type: 'INTEGER', notNull: true },
+      version: { type: 'INTEGER', notNull: true, default: 1 },
+      titulo: { type: 'TEXT', default: '' },
+      contenido_html: { type: 'TEXT', default: '' },
+      autor_id: { type: 'INTEGER' },
+      autor_nombre: { type: 'TEXT', default: '' },
+    },
+    constraints: ['UNIQUE(empresa_id, entidad_tipo, entidad_id, version)'],
+    indexes: [
+      { name: 'idx_doc_versiones_entidad', columns: ['entidad_tipo', 'entidad_id', 'version'] },
+    ],
+  },
+
   proyecto_hojas: {
     table: 'proyecto_hojas',
     defaultOrder: 'orden ASC, id DESC',

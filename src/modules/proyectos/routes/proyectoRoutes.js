@@ -131,6 +131,10 @@ const docPdfHandler = ({ params, res }) => {
 };
 pryRouter.get('/api/print/documento/:id/pdf', docPdfHandler);
 pryRouter.post('/api/proyecto-documentos/:id/publicar', ({ params, user }) => { orNotFound(docs.publicarDocumento(Number(params.id), user), 'Documento no encontrado'); return { ok: true }; }, { status: 200 });
+// Versionado (§37): historial de snapshots y restauración sin reescribir la historia.
+pryRouter.get('/api/proyecto-documentos/:id/versiones', ({ params }) => docs.listVersiones(Number(params.id)));
+pryRouter.get('/api/proyecto-documentos/:id/versiones/:versionId', ({ params }) => orNotFound(docs.getVersion(Number(params.versionId)), 'Versión no encontrada'));
+pryRouter.post('/api/proyecto-documentos/:id/versiones/:versionId/restaurar', ({ params, user }) => docs.restaurarVersion(Number(params.id), Number(params.versionId), user), { status: 200 });
 pryRouter.post('/api/proyecto-documentos/:id/exportar-google-docs', async ({ params, user }) => orNotFound(docs.getDocumento(Number(params.id)), 'Documento no encontrado') && await defaultGoogleDocsService.exportarDocumentoProyecto(Number(params.id), user), { status: 200 });
 pryRouter.post('/api/proyecto-documentos/importar-google-docs', async ({ body, user }) => defaultGoogleDocsService.importarDocumentoProyecto(String(body?.google_doc_id || ''), { proyecto_id: body?.proyecto_id || null, titulo: body?.titulo || null }, user), { status: 201 });
 pryRouter.post('/api/proyecto-documentos/importar-archivo', ({ body, user }) => {

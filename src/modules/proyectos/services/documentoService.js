@@ -34,6 +34,7 @@ function safeParseMetricas(raw) {
 export class ProyectoDocumentoService {
   constructor(deps = {}) {
     this.docRepo = deps.docRepo || new BaseRepository({ model: MODELS.proyecto_documentos });
+    this.versionRepo = deps.versionRepo || new BaseRepository({ model: MODELS.documento_versiones });
     this.proyectoRepo = deps.proyectoRepo || new BaseRepository({ model: MODELS.proyectos });
     this.tareaRepo = deps.tareaRepo || new BaseRepository({ model: MODELS.tareas });
     this.tiempoRepo = deps.tiempoRepo || new BaseRepository({ model: MODELS.tarea_tiempos });
@@ -149,8 +150,59 @@ export class ProyectoDocumentoService {
         autor_id: user?.id || toId(b.autor_id),
       };
       this.docRepo.validate(payload);
-      return this.docRepo.create(payload, user);
+      const docId = this.docRepo.create(payload, user);
+      this._registrarVersion(this.docRepo.findById(docId), user);
+      return docId;
     });
+  }
+
+  /**
+   * Versionado (§37): cada guardado con cambio de contenido deja snapshot
+   * numerado (autor y fecha vía timestamps del repo). La versión 1 nace
+   * con el documento; restaurar una versión vuelve a su contenido creando
+   * una versión nueva (la historia nunca se reescribe).
+   */
+  _registrarVersion(doc, user = null) {
+    if (!doc) return null;
+    const previas = this.versionRepo.query()
+      .where('entidad_tipo', 'proyecto_documento')
+      .where('entidad_id', Number(doc.id))
+      .orderBy('version', 'DESC').get();
+    const esMismoContenido = previas
+      && String(previas.contenido_html || '') === String(doc.contenido_html || '');
+    if (esMismoContenido) return previas;
+    const versionId = this.versionRepo.create({
+      entidad_tipo: 'proyecto_documento',
+      entidad_id: Number(doc.id),
+      version: Number(previas?.version || 0) + 1,
+      titulo: String(doc.titulo || ''),
+      contenido_html: String(doc.contenido_html || ''),
+      autor_id: user?.id || doc.autor_id || null,
+      autor_nombre: String(user?.nombre || user?.username || ''),
+    }, user);
+    return this.versionRepo.findById(versionId);
+  }
+
+  listVersiones(documentoId) {
+    return this.versionRepo.query()
+      .where('entidad_tipo', 'proyecto_documento')
+      .where('entidad_id', Number(documentoId))
+      .orderBy('version', 'DESC').orderBy('id', 'DESC')
+      .limit(500).all();
+  }
+
+  getVersion(versionId) {
+    return this.versionRepo.findById(Number(versionId)) || null;
+  }
+
+  restaurarVersion(documentoId, versionId, user = null) {
+    const version = this.versionRepo.findById(Number(versionId));
+    if (!version || version.entidad_tipo !== 'proyecto_documento' || Number(version.entidad_id) !== Number(documentoId)) {
+      throw badRequest('La versión indicada no pertenece al documento.', 404);
+    }
+    const ok = this.updateDocumento(documentoId, { contenido_html: version.contenido_html }, user);
+    if (!ok) throw badRequest('Documento no encontrado.', 404);
+    return this.docRepo.findById(Number(documentoId));
   }
 
   updateDocumento(id, b, user = null) {
@@ -196,6 +248,9 @@ export class ProyectoDocumentoService {
       };
       this.docRepo.validate(payload, { partial: true });
       this.docRepo.update(ex.id, payload, user);
+      if (payload.contenido_html !== undefined && String(payload.contenido_html || '') !== String(ex.contenido_html || '')) {
+        this._registrarVersion(this.docRepo.findById(ex.id), user);
+      }
       return true;
     });
   }
@@ -216,6 +271,7 @@ export class ProyectoDocumentoService {
       if (ex.estado === ESTADOS_DOCUMENTO_PROYECTO.PUBLICADO) {
         throw badRequest('No se puede eliminar un documento Publicado. Pasalo a Borrador primero.');
       }
+      for (const v of this.listVersiones(ex.id)) this.versionRepo.delete(v.id);
       return this.docRepo.delete(ex.id);
     });
   }
