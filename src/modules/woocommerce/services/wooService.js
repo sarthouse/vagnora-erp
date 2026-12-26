@@ -3,7 +3,6 @@ import { BaseRepository } from '../../../core/BaseRepository.js';
 import { encryptSecret, decryptSecret } from '../../../core/cryptoVault.js';
 import { MODELS } from '../../../db/models.js';
 import { createLogger } from '../../../core/logger.js';
-import { agregarSeriePorPeriodo, normalizarAgrupacion, rangoUltimosDias } from '../../../core/analyticsSeries.js';
 import { getCurrentDbName, runWithDatabase } from '../../../db.js';
 import { getActiveEmpresaId, runWithEmpresa } from '../../../core/empresaContext.js';
 import { listDatabases } from '../../base/services/dbManagerService.js';
@@ -16,6 +15,8 @@ import { normalizarCondicionIva } from '../../afip/services/fiscalRules.js';
 import { extraerIdsMpPagoDesdeMeta, extraerIdsMpPreferenciaDesdeMeta } from './mpMeta.js';
 import { createPlantilla, calcularStockDisponibleProducto, upsertVinculoProductoTienda, resolverVinculoPorItem, resolverVinculoPorProducto, vinculoProductoTiendaRepo } from '../../inventario/services/productoService.js';
 import { crearReservaPedido, liberarReservaPedido } from '../../inventario/services/reservaPedidoHelper.js';
+import { resolveLocalProducto } from './wooProductoResolver.js';
+export { getWooAnalytics } from './wooAnalyticsService.js';
 import { getJurisdiccionByProvincia } from '../../../../public/lib/jurisdicciones.js';
 import { TIPOS_DOCUMENTO_IDENTIDAD, normalizarTipoDocumentoIdentidad, ESTADOS_PEDIDO_WOO, ETIQUETAS_ESTADO_PEDIDO_WOO, ESTADOS_PEDIDO_WOO_VENTA_DEFAULT, ESTADOS_PEDIDO_WOO_VENTA_PERMITIDOS } from '../../../../public/lib/ssotConstants.js';
 import {
@@ -893,6 +894,20 @@ export function derivarTipoYCondicionDocumento({ dni = '', cuit = '', condicionM
   return { docFinal, tipoDocumento, condicionIva };
 }
 
+/**
+ * Único bypass autorizado a la Regla 10: intenta el servicio core y, si la
+ * validación rechaza el registro legado completo (ej. CUIT con checksum
+ * inválido cargado a mano), aplica solo el patch por repo sin tumbar la
+ * importación del pedido.
+ */
+function actualizarContactoResiliente(id, patch) {
+  try {
+    updateContacto(id, patch);
+  } catch {
+    contactoRepo.update(id, patch);
+  }
+}
+
 /** Aplica el resultado del padrón AFIP (A5) sobre un contacto ya resuelto. */
 export function aplicarPadronAContacto(contactoId, resultadoPadron) {
   if (!contactoId || !resultadoPadron) return null;
@@ -904,11 +919,7 @@ export function aplicarPadronAContacto(contactoId, resultadoPadron) {
   if (!String(actual.tipo_documento || '').trim() || actual.tipo_documento === 'Otro') patch.tipo_documento = 'CUIT';
   if (!String(actual.razon_social || '').trim() && resultadoPadron.razon_social) patch.razon_social = resultadoPadron.razon_social;
   if (!Object.keys(patch).length) return actual;
-  try {
-    updateContacto(actual.id, patch);
-  } catch {
-    contactoRepo.update(actual.id, patch);
-  }
+  actualizarContactoResiliente(actual.id, patch);
   return contactoRepo.findById(actual.id);
 }
 
@@ -1026,13 +1037,7 @@ export function resolveOrUpsertContactoFromWoo(wooObj, cfg = null, user = null) 
     if (!contacto.categoria) patch.categoria = 'WooCommerce';
     if (!Number(contacto.es_cliente)) patch.es_cliente = 1;
     if (Object.keys(patch).length > 0) {
-      try {
-        updateContacto(contacto.id, patch);
-      } catch {
-        // Un dato legado del contacto (ej. CUIT con checksum inválido) no
-        // debe tumbar la importación del pedido: el patch va por repo.
-        contactoRepo.update(contacto.id, patch);
-      }
+      actualizarContactoResiliente(contacto.id, patch);
       contacto = contactoRepo.findById(contacto.id);
     }
   }
@@ -1147,18 +1152,6 @@ function upsertWooProductoMirror({ tiendaId = 0, esDefault = 0, wooId, wooParent
   return wooProductoRepo.create(payload, user);
 }
 
-function resolveLocalProducto({ wooId = 0, sku = '', tiendaId = 0 }) {
-  let prod = null;
-  if (Number(wooId) > 0) {
-    const vinculo = resolverVinculoPorItem({ canal: 'woo', tienda_id: Number(tiendaId) || 0, item_id: Number(wooId) });
-    if (vinculo?.producto_id) prod = productoRepo.findById(Number(vinculo.producto_id));
-  }
-  if (!prod && String(sku || '').trim()) {
-    const cleanSku = String(sku || '').trim();
-    prod = productoRepo.query().where('sku', cleanSku).get();
-  }
-  return prod;
-}
 
 export async function importarClientes({ page = 1, per_page = 50, tienda_id = null } = {}, user = null) {
   const cfg = getWooConfig({ unmask: true, tienda_id });
@@ -1817,7 +1810,7 @@ export function procesarPedidoWoo(order, cfg = null, user = null, opts = {}) {
     // (espejo perdido o restaurado), se reutiliza sin duplicar venta,
     // cobro ni asignación de preventa.
     const ventaPreviaWoo = buscarVentaPorClaveExterna('woocommerce', String(order.id));
-    if (ventaPreviaWoo && ventaPreviaWoo.estado !== 'Anulada') {
+    if (ventaPreviaWoo && ventaPreviaWoo.estado !== ESTADOS_VENTA.ANULADA) {
       liberarReservaPedido(REFERENCIAS_TIPO.PEDIDO_WOO, pedidoId, user);
       wooPedidoRepo.update(pedidoId, {
         contacto_id: contacto.id,
@@ -2640,7 +2633,7 @@ export function desvincularVentaPedidoWoo(pedidoMirrorId, user = null) {
   if (!mirror) throw new Error('Pedido de WooCommerce no encontrado.');
   if (!mirror.venta_id) throw new Error('El pedido no tiene una venta vinculada.');
   const venta = ventaRepoWoo.findById(Number(mirror.venta_id));
-  if (venta && venta.estado !== 'Anulada') {
+  if (venta && venta.estado !== ESTADOS_VENTA.ANULADA) {
     throw new Error('Solo se puede desvincular una venta anulada. Anulá la venta primero.');
   }
   wooPedidoRepo.update(mirror.id, {
@@ -3249,177 +3242,6 @@ export async function addWooPedidoNote(id, { note, customer_note = false } = {},
     mensaje: `Nota ${customer_note ? 'al cliente' : 'interna'} enviada al pedido #${row.order_number}`,
   });
   return created;
-}
-
-export function getWooAnalytics({ desde = '', hasta = '', incluir_mock = false, tienda_id = null, agrupacion = 'dia', dias = null } = {}) {
-  const agr = normalizarAgrupacion(agrupacion);
-  const q = wooPedidoRepo.query();
-  if (tienda_id) q.where('tienda_id', Number(tienda_id));
-  const todas = q.all().filter(r => incluir_mock || Number(r.es_mock) !== 1);
-  const desdeBase = String(desde || '').slice(0, 10);
-  const hastaBase = String(hasta || '').slice(0, 10);
-  const preset = (!desdeBase && !hastaBase) ? rangoUltimosDias(todas.map(r => r.date_created), dias) : null;
-  const desdeAplicado = desdeBase || preset?.desde || '';
-  const hastaAplicado = hastaBase || preset?.hasta || '';
-  const rows = todas.filter(r => {
-    const f = String(r.date_created || '').slice(0, 10);
-    if (desdeAplicado && f && f < desdeAplicado) return false;
-    if (hastaAplicado && f && f > hastaAplicado) return false;
-    return true;
-  });
-
-  const skipFactStatuses = new Set([ESTADOS_PEDIDO_WOO.CANCELLED, ESTADOS_PEDIDO_WOO.FAILED, ESTADOS_PEDIDO_WOO.TRASH]);
-  let facturacionTotal = 0;
-  let enviosTotal = 0;
-  let descuentosTotal = 0;
-  let pedidosVigentes = 0;
-  let pedidosHistoricos = 0;
-  let pedidosMock = 0;
-  let pedidosBackorder = 0;
-  let pedidosError = 0;
-  let cobradosCount = 0;
-  let sinCobroCount = 0;
-
-  const porEstado = new Map();
-  const topProductos = new Map();
-  const porEnvio = new Map();
-  const porProvincia = new Map();
-  const topCupones = new Map();
-  const skusSinMapear = new Set();
-  const serieDiaria = new Map();
-
-  for (const r of rows) {
-    const st = String(r.status || 'unknown');
-    const total = Number(r.total || 0);
-    const estEntry = porEstado.get(st) || { status: st, count: 0, total: 0 };
-    estEntry.count++;
-    estEntry.total = Number((estEntry.total + total).toFixed(2));
-    porEstado.set(st, estEntry);
-
-    if (Number(r.es_mock) === 1) pedidosMock++;
-    else if (Number(r.es_historico) === 1) pedidosHistoricos++;
-    else pedidosVigentes++;
-
-    if (Number(r.has_backorder) === 1) pedidosBackorder++;
-    if (r.sync_estado === 'error') pedidosError++;
-    if (r.cobro_id) cobradosCount++;
-    else if (r.venta_id && !skipFactStatuses.has(st)) sinCobroCount++;
-
-    if (!skipFactStatuses.has(st)) {
-      facturacionTotal += total;
-      enviosTotal += Number(r.shipping_total || 0);
-      descuentosTotal += Number(r.discount_total || 0);
-      const fechaDia = String(r.date_created || '').slice(0, 10);
-      if (fechaDia) {
-        const sd = serieDiaria.get(fechaDia) || { fecha: fechaDia, count: 0, facturacion: 0, envios: 0, descuentos: 0 };
-        sd.count++;
-        sd.facturacion = Number((sd.facturacion + total).toFixed(2));
-        sd.envios = Number((sd.envios + Number(r.shipping_total || 0)).toFixed(2));
-        sd.descuentos = Number((sd.descuentos + Number(r.discount_total || 0)).toFixed(2));
-        serieDiaria.set(fechaDia, sd);
-      }
-    }
-
-    const parse = (s, fb) => { try { return JSON.parse(s || ''); } catch { return fb; } };
-    const billing = parse(r.billing_json, {});
-    const jur = getJurisdiccionByProvincia(billing.state || '');
-    const provKey = jur?.nombre || String(billing.state || 'Sin provincia');
-    const provEntry = porProvincia.get(provKey) || { provincia: provKey, count: 0, total: 0 };
-    provEntry.count++;
-    provEntry.total = Number((provEntry.total + total).toFixed(2));
-    porProvincia.set(provKey, provEntry);
-
-    for (const sl of parse(r.shipping_lines_json, [])) {
-      const key = String(sl.method_title || sl.method_id || 'Envío');
-      const e = porEnvio.get(key) || { metodo: key, count: 0, total: 0 };
-      e.count++;
-      e.total = Number((e.total + Number(sl.total || 0)).toFixed(2));
-      porEnvio.set(key, e);
-    }
-
-    for (const cl of parse(r.coupon_lines_json, [])) {
-      const code = String(cl.code || '').trim();
-      if (!code) continue;
-      const c = topCupones.get(code) || { codigo: code, usos: 0, monto: 0 };
-      c.usos++;
-      c.monto = Number((c.monto + Number(cl.discount || 0)).toFixed(2));
-      topCupones.set(code, c);
-    }
-
-    const raw = parse(r.raw_json, {});
-    for (const item of (Array.isArray(raw.line_items) ? raw.line_items : [])) {
-      const prod = resolveLocalProducto({
-        wooId: Number(item.variation_id || 0) || Number(item.product_id || 0),
-        sku: item.sku || '',
-      });
-      if (!prod && item.sku) skusSinMapear.add(String(item.sku));
-      const key = `${item.sku || ''}|${item.name || 'Producto'}`;
-      const p = topProductos.get(key) || {
-        sku: String(item.sku || ''),
-        nombre: String(item.name || 'Producto'),
-        matched: Boolean(prod),
-        cantidad: 0,
-        importe: 0,
-      };
-      p.cantidad += Number(item.quantity || 0) || 1;
-      p.importe = Number((p.importe + Number(item.total || item.subtotal || 0)).toFixed(2));
-      topProductos.set(key, p);
-    }
-  }
-
-  const validCount = rows.filter(r => !skipFactStatuses.has(String(r.status || ''))).length;
-
-  const fechasRows = todas.map(r => String(r.date_created || '').slice(0, 10)).filter(f => /^\d{4}-\d{2}-\d{2}$/.test(f)).sort();
-  const hastaEff = hastaAplicado || fechasRows[fechasRows.length - 1] || '';
-  const desdeEff = desdeAplicado || (hastaEff ? new Date(new Date(`${hastaEff}T00:00:00Z`).getTime() - (preset?.dias ? preset.dias - 1 : 29) * 86400000).toISOString().slice(0, 10) : '');
-  let totalAnterior = 0;
-  if (desdeEff && hastaEff) {
-    const diasVentana = Math.max(1, Math.round((new Date(`${hastaEff}T00:00:00Z`) - new Date(`${desdeEff}T00:00:00Z`)) / 86400000) + 1);
-    const prevHasta = new Date(new Date(`${desdeEff}T00:00:00Z`).getTime() - 86400000).toISOString().slice(0, 10);
-    const prevDesde = new Date(new Date(`${desdeEff}T00:00:00Z`).getTime() - diasVentana * 86400000).toISOString().slice(0, 10);
-    for (const r of todas) {
-      if (skipFactStatuses.has(String(r.status || ''))) continue;
-      const f = String(r.date_created || '').slice(0, 10);
-      if (f >= prevDesde && f <= prevHasta) totalAnterior += Number(r.total || 0);
-    }
-  }
-  totalAnterior = Number(totalAnterior.toFixed(2));
-
-  return {
-    kpis: {
-      total_pedidos: rows.length,
-      pedidos_vigentes: pedidosVigentes,
-      pedidos_historicos: pedidosHistoricos,
-      pedidos_mock: pedidosMock,
-      facturacion_total: Number(facturacionTotal.toFixed(2)),
-      ticket_promedio: validCount > 0 ? Number((facturacionTotal / validCount).toFixed(2)) : 0,
-      envios_total: Number(enviosTotal.toFixed(2)),
-      descuentos_total: Number(descuentosTotal.toFixed(2)),
-      cobrados_count: cobradosCount,
-      pedidos_backorder: pedidosBackorder,
-      pedidos_error: pedidosError,
-    },
-    agrupacion: agr,
-    rango: { desde: desdeAplicado, hasta: hastaAplicado, dias: preset?.dias || null },
-    serie: agregarSeriePorPeriodo([...serieDiaria.values()], agr),
-    serie_diaria: [...serieDiaria.values()].sort((a, b) => a.fecha.localeCompare(b.fecha)),
-    comparativo: {
-      total_anterior: totalAnterior,
-      variacion_pct: totalAnterior > 0 ? Number((((facturacionTotal - totalAnterior) / totalAnterior) * 100).toFixed(1)) : null,
-    },
-    por_estado: [...porEstado.values()].sort((a, b) => b.count - a.count),
-    top_productos: [...topProductos.values()].sort((a, b) => b.cantidad - a.cantidad).slice(0, 15),
-    por_envio: [...porEnvio.values()].sort((a, b) => b.count - a.count),
-    por_provincia: [...porProvincia.values()].sort((a, b) => b.total - a.total),
-    top_cupones: [...topCupones.values()].sort((a, b) => b.usos - a.usos),
-    alertas: {
-      backorder_count: pedidosBackorder,
-      error_count: pedidosError,
-      sin_cobro_count: sinCobroCount,
-      skus_sin_mapear_count: skusSinMapear.size,
-      skus_sin_mapear: [...skusSinMapear].slice(0, 20),
-    },
-  };
 }
 
 export class WooService {
