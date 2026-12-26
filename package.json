@@ -18,6 +18,7 @@
     "audit:security": "node scripts/securityAudit.mjs",
     "check": "node scripts/auditRules.mjs && node scripts/securityAudit.mjs && node --test tests/*.test.js",
     "audit:code": "node scripts/codeAudit.mjs",
+    "pg:inventory": "node scripts/pgInventory.mjs",
     "test:crm": "node --test tests/crm*.test.js tests/whatsappWebhook.test.js tests/telegramPolling.test.js tests/meliPreguntasCrm.test.js",
     "test:integraciones": "node --test tests/woo*.test.js tests/meli*.test.js tests/mp*.test.js tests/slackNotificaciones.test.js tests/credencialesCifradas.test.js tests/integracionesFlujos.test.js tests/dispatchWorker*.test.js",
     "test:base": "node --test tests/dispatchWorker*.test.js tests/mail.test.js tests/smtpAndReauth.test.js tests/api*.test.js tests/aclManifests.test.js tests/authUsuarios.test.js tests/ormArchitecture.test.js tests/solid.test.js tests/stateMachines.test.js tests/seed.test.js"
