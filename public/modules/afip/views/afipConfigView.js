@@ -350,6 +350,15 @@ export async function renderAfipConfigView() {
                         </select>
                       </div>
                     </div>
+                    <div class="ve-doc-field ve-doc-field-full">
+                      <span class="ve-doc-field-label">Clientes de WooCommerce</span>
+                      <div class="ve-doc-field-ctrl">
+                        <label class="switch-field">
+                          <input type="checkbox" id="afip-validar-padron" ${Number(empresa?.validar_padron_afip) ? 'checked' : ''} />
+                          <span>Validar el CUIT en el padrón ARCA al importar <span class="muted">(el DNI siempre queda como Consumidor Final; requiere certificado)</span></span>
+                        </label>
+                      </div>
+                    </div>
                     <div class="ve-doc-field">
                       <label class="ve-doc-field-label" for="afip-cn-inp">Common Name (CSR)</label>
                       <div class="ve-doc-field-ctrl"><input type="text" id="afip-cn-inp" value="${esc(state.cn)}" /></div>
@@ -400,6 +409,16 @@ export async function renderAfipConfigView() {
                 } catch (err) { toast(err.message, true); }
               });
               panelEl.querySelector('#afip-cn-inp')?.addEventListener('input', (e) => { state.cn = e.target.value; });
+              panelEl.querySelector('#afip-validar-padron')?.addEventListener('change', async (e) => {
+                const activo = e.target.checked ? 1 : 0;
+                try {
+                  await api('/api/empresa', { method: 'PUT', body: JSON.stringify({ validar_padron_afip: activo }) });
+                  toast(activo ? 'Validación por padrón ARCA activada para clientes WooCommerce' : 'Validación por padrón ARCA desactivada');
+                } catch (err) {
+                  e.target.checked = !e.target.checked;
+                  toast(err.message, true);
+                }
+              });
 
               const saveBtn = panelEl.querySelector('#btn-afip-save-crt');
               mountFileDropzone(panelEl.querySelector('#afip-crt-dropzone'), {

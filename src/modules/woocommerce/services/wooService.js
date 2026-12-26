@@ -12,6 +12,7 @@ import { createCobro } from '../../tesoreria/services/cobrosService.js';
 import { resolverPrecioLista } from '../../comercial/services/condicionesComercialesService.js';
 import { createContacto, updateContacto, buscarContactoPorIdentidad } from '../../contactos/services/contactoService.js';
 import { buscarVentaPorClaveExterna } from '../../base/services/clavesExternasService.js';
+import { getEmpresaConfig } from '../../base/services/configService.js';
 import { extraerIdsMpPagoDesdeMeta, extraerIdsMpPreferenciaDesdeMeta } from './mpMeta.js';
 import { createPlantilla, calcularStockDisponibleProducto, upsertVinculoProductoTienda, resolverVinculoPorItem, resolverVinculoPorProducto, vinculoProductoTiendaRepo } from '../../inventario/services/productoService.js';
 import { getJurisdiccionByProvincia } from '../../../../public/lib/jurisdicciones.js';
@@ -496,6 +497,56 @@ function normalizeDigits(val) {
   return String(val || '').replace(/\D+/g, '');
 }
 
+/**
+ * Deriva tipo de documento y condición IVA desde lo que trae WooCommerce:
+ * 11 dígitos → CUIT (la condición depende del padrón/meta), DNI → siempre
+ * Consumidor Final. Sin padrón habilitado no se consulta ningún web service.
+ */
+export function derivarTipoYCondicionDocumento({ dni = '', cuit = '', condicionMeta = '' } = {}) {
+  const docFinal = normalizeDigits(cuit) || normalizeDigits(dni);
+  const tipoDocumento = docFinal.length === 11 ? 'CUIT' : docFinal.length >= 7 ? 'DNI' : (docFinal ? 'Otro' : '');
+  const condicionIva = tipoDocumento === 'DNI' ? 'Consumidor Final' : (condicionMeta || 'Consumidor Final');
+  return { docFinal, tipoDocumento, condicionIva };
+}
+
+/** Aplica el resultado del padrón AFIP (A5) sobre un contacto ya resuelto. */
+export function aplicarPadronAContacto(contactoId, resultadoPadron) {
+  if (!contactoId || !resultadoPadron) return null;
+  const actual = contactoRepo.findById(Number(contactoId));
+  if (!actual) return null;
+  const patch = {};
+  const cond = String(resultadoPadron.condicion_iva || '').trim();
+  if (cond && cond !== 'Consumidor Final' && cond !== actual.condicion_iva) patch.condicion_iva = cond;
+  if (!String(actual.tipo_documento || '').trim() || actual.tipo_documento === 'Otro') patch.tipo_documento = 'CUIT';
+  if (!String(actual.razon_social || '').trim() && resultadoPadron.razon_social) patch.razon_social = resultadoPadron.razon_social;
+  if (!Object.keys(patch).length) return actual;
+  try {
+    updateContacto(actual.id, patch);
+  } catch {
+    contactoRepo.update(actual.id, patch);
+  }
+  return contactoRepo.findById(actual.id);
+}
+
+/**
+ * Enriquecimiento opt-in por padrón AFIP: solo si la empresa habilitó
+ * `validar_padron_afip` y el documento es un CUIT. Nunca lanza: si el WS
+ * no responde (sin certificado, sin red), el contacto queda como se importó.
+ */
+export async function enriquecerContactoPadronSiCorresponde(contactoId, cuitRaw) {
+  try {
+    if (!Number(getEmpresaConfig()?.validar_padron_afip)) return false;
+    const cuit = normalizeDigits(cuitRaw);
+    if (cuit.length !== 11) return false;
+    const { consultarPadronAfip } = await import('../../afip/services/afipService.js');
+    const resultado = await consultarPadronAfip(cuit);
+    aplicarPadronAContacto(contactoId, resultado);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 export function resolveOrUpsertContactoFromWoo(wooObj, cfg = null, user = null) {
   const conf = cfg || getWooConfig({ unmask: true });
   const billing = wooObj?.billing || {};
@@ -528,14 +579,13 @@ export function resolveOrUpsertContactoFromWoo(wooObj, cfg = null, user = null) 
   });
 
   if (!contacto) {
-    const docFinal = fiscalCuit || dni;
-    const tipoDoc = docFinal.length === 11 ? 'CUIT' : docFinal.length >= 7 ? 'DNI' : 'Otro';
+    const derivado = derivarTipoYCondicionDocumento({ dni, cuit: fiscalCuit, condicionMeta: metaExtraida.fiscal.condicion_iva });
     const newId = createContacto({
       nombre: fullName,
       razon_social: billing.company || fullName,
-      tipo_documento: tipoDoc,
-      cuit: docFinal,
-      condicion_iva: metaExtraida.fiscal.condicion_iva || 'Consumidor Final',
+      tipo_documento: derivado.tipoDocumento || 'Otro',
+      cuit: derivado.docFinal,
+      condicion_iva: derivado.condicionIva,
       direccion,
       direccion_fiscal: direccion,
       localidad,
@@ -570,8 +620,21 @@ export function resolveOrUpsertContactoFromWoo(wooObj, cfg = null, user = null) 
       patch.cuit = docParaCompletar;
       patch.tipo_documento = docParaCompletar.length === 11 ? 'CUIT' : docParaCompletar.length >= 7 ? 'DNI' : contacto.tipo_documento;
     }
+    // Tipo de documento siempre mapeado cuando el documento entrante es el
+    // mismo que el guardado (o el contacto no tenía CUIT): antes quedaba
+    // el valor cargado a mano aunque Woo trajera DNI/CUIT explícito.
+    const derivadoPatch = derivarTipoYCondicionDocumento({ dni, cuit: fiscalCuit, condicionMeta: '' });
+    const cuitDelContacto = normalizeDigits(contacto.cuit);
+    const esDniSinCuit = derivadoPatch.tipoDocumento === 'DNI' && !cuitDelContacto;
+    if (derivadoPatch.tipoDocumento && derivadoPatch.tipoDocumento !== contacto.tipo_documento
+      && (!cuitDelContacto || cuitDelContacto === derivadoPatch.docFinal)) {
+      patch.tipo_documento = derivadoPatch.tipoDocumento;
+    }
+    if (esDniSinCuit && contacto.condicion_iva !== 'Consumidor Final') {
+      patch.condicion_iva = 'Consumidor Final';
+    }
     const condIvaMeta = metaExtraida.fiscal.condicion_iva || '';
-    if (condIvaMeta && condIvaMeta !== contacto.condicion_iva
+    if (condIvaMeta && condIvaMeta !== contacto.condicion_iva && !esDniSinCuit
       && (!String(contacto.condicion_iva || '').trim() || contacto.condicion_iva === 'Consumidor Final')) {
       patch.condicion_iva = condIvaMeta;
     }
@@ -592,6 +655,15 @@ export function resolveOrUpsertContactoFromWoo(wooObj, cfg = null, user = null) 
 
   if (contacto) {
     try { aplicarAtribucionWooAContacto(contacto.id, metaExtraida.atribucion); } catch { /* la atribución nunca rompe la importación */ }
+    // Padrón AFIP opt-in: con CUIT y la opción habilitada, se consulta A5
+    // fuera de la transacción de importación (nunca la bloquea ni la tumba).
+    const cuitContacto = normalizeDigits(contacto.cuit);
+    const cuitEntrada = normalizeDigits(fiscalCuit) || normalizeDigits(dni);
+    const docPadron = cuitContacto.length === 11 ? cuitContacto : (cuitEntrada.length === 11 ? cuitEntrada : '');
+    if (docPadron) {
+      const contactoIdPadron = contacto.id;
+      setImmediate(() => { enriquecerContactoPadronSiCorresponde(contactoIdPadron, docPadron).catch(() => {}); });
+    }
   }
 
   const shippingAddr = [shipping.address_1, shipping.address_2].filter(Boolean).join(' ').trim();
