@@ -294,6 +294,9 @@ export function deleteWooTienda(id, user = null) {
 
 export async function wooFetch(endpoint, { method = 'GET', body = null, query = null, cfg = null } = {}) {
   const conf = cfg || getWooConfig({ unmask: true });
+  if (!conf?.activo && method !== 'GET') {
+    throw new Error('La integración con WooCommerce está desactivada.');
+  }
   const baseUrl = normalizeUrl(conf?.store_url);
   if (!baseUrl) throw new Error('Debe configurar store_url de WooCommerce');
   if (!conf?.consumer_key || !conf?.consumer_secret) {
@@ -1603,6 +1606,7 @@ export async function reconciliarStockWoo({ corregir = false, tienda_id = null }
 
 export async function syncStockWoo(productoIds = null, user = null, tienda_id = null) {
   const cfg = getWooConfig({ unmask: true, tienda_id });
+  if (!cfg?.activo) return { synced: 0 };
   const qb = wooProductoRepo.query().where('producto_id', 'IS NOT', null);
   if (cfg?.id) {
     if (Number(cfg.es_default)) qb.whereIn('tienda_id', [cfg.id, 0]);

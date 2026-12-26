@@ -539,7 +539,7 @@ async function openMockImportModal(onDone) {
     title: 'Importar pedidos de ejemplo (Sin afectar stock ni contabilidad)',
     size: 'md',
     bodyHtml: `
-      <p class="text-sm muted mb-2">Pegá un JSON con array de pedidos o un objeto <code>{ "pedidos": [...] }</code> (ej. <code>utils/datos/woo_sample_vagner.json</code>).</p>
+      <p class="text-sm muted mb-2">Pegá un JSON con array de pedidos o un objeto <code>{ "pedidos": [...] }</code>.</p>
       <textarea id="woo-mock-json" class="input" rows="10" placeholder='{"pedidos": [...]}'></textarea>
     `,
     footerHtml: `
@@ -715,15 +715,15 @@ export async function renderWooView() {
           <button type="button" class="btn btn-primary" id="woo-btn-sync-pedidos">Sincronizar Pedidos</button>
         </div>
       </div>
-      <div class="actions mb-md" id="woo-ped-pills">
-        <button type="button" class="btn btn-sm btn-primary" data-woo-ped-pill="all">Todos (${pedidos.length})</button>
-        <button type="button" class="btn btn-sm" data-woo-ped-pill="processing">Procesando (${pedidos.filter(r => r.status === 'processing').length})</button>
-        <button type="button" class="btn btn-sm" data-woo-ped-pill="completed">Completados (${pedidos.filter(r => r.status === 'completed').length})</button>
-        <button type="button" class="btn btn-sm" data-woo-ped-pill="hold">En espera (${pedidos.filter(r => r.status === 'on-hold' || r.status === 'pending').length})</button>
-        <button type="button" class="btn btn-sm" data-woo-ped-pill="cancelled">Cancelados (${pedidos.filter(r => r.status === 'cancelled').length})</button>
-        <button type="button" class="btn btn-sm" data-woo-ped-pill="error">Con error (${pedidos.filter(r => r.sync_estado === 'error').length})</button>
-        <button type="button" class="btn btn-sm" data-woo-ped-pill="mock">Ejemplos (${pedidos.filter(r => Number(r.es_mock) === 1).length})</button>
-        <button type="button" class="btn btn-sm" data-woo-ped-pill="historico">Histórico (${pedidos.filter(r => Number(r.es_historico) === 1).length})</button>
+      <div class="ve-toolbar-actions mb-md" id="woo-ped-pills">
+        <button type="button" class="chip-toggle active" data-woo-ped-pill="all">Todos (${pedidos.length})</button>
+        <button type="button" class="chip-toggle" data-woo-ped-pill="processing">Procesando (${pedidos.filter(r => r.status === 'processing').length})</button>
+        <button type="button" class="chip-toggle" data-woo-ped-pill="completed">Completados (${pedidos.filter(r => r.status === 'completed').length})</button>
+        <button type="button" class="chip-toggle" data-woo-ped-pill="hold">En espera (${pedidos.filter(r => r.status === 'on-hold' || r.status === 'pending').length})</button>
+        <button type="button" class="chip-toggle" data-woo-ped-pill="cancelled">Cancelados (${pedidos.filter(r => r.status === 'cancelled').length})</button>
+        <button type="button" class="chip-toggle" data-woo-ped-pill="error">Con error (${pedidos.filter(r => r.sync_estado === 'error').length})</button>
+        <button type="button" class="chip-toggle" data-woo-ped-pill="mock">Ejemplos (${pedidos.filter(r => Number(r.es_mock) === 1).length})</button>
+        <button type="button" class="chip-toggle" data-woo-ped-pill="historico">Histórico (${pedidos.filter(r => Number(r.es_historico) === 1).length})</button>
       </div>
       <div class="form-grid mb-md">
         <label>Buscar pedido / cliente / dirección / ítem / venta ERP
@@ -755,13 +755,13 @@ export async function renderWooView() {
           <button type="button" class="btn btn-primary" id="woo-btn-import-productos">Importar desde Woo</button>
         </div>
       </div>
-      <div class="actions mb-md" id="woo-prod-pills">
-        <button type="button" class="btn btn-sm btn-primary" data-woo-prod-pill="all">Todos (${productos.length})</button>
-        <button type="button" class="btn btn-sm" data-woo-prod-pill="unlinked">Sin vincular (${productos.filter(r => !r.producto_id).length})</button>
-        <button type="button" class="btn btn-sm" data-woo-prod-pill="linked">Vinculados (${productos.filter(r => Boolean(r.producto_id)).length})</button>
-        <button type="button" class="btn btn-sm" data-woo-prod-pill="sku_diff">SKU distinto (${productos.filter(r => r.producto_id && r.sku && r.local_sku && String(r.sku).trim() !== String(r.local_sku).trim()).length})</button>
-        <button type="button" class="btn btn-sm" data-woo-prod-pill="simple">Simples (${productos.filter(r => r.tipo === 'simple').length})</button>
-        <button type="button" class="btn btn-sm" data-woo-prod-pill="variable">Variables (${productos.filter(r => r.tipo === 'variable').length})</button>
+      <div class="ve-toolbar-actions mb-md" id="woo-prod-pills">
+        <button type="button" class="chip-toggle active" data-woo-prod-pill="all">Todos (${productos.length})</button>
+        <button type="button" class="chip-toggle" data-woo-prod-pill="unlinked">Sin vincular (${productos.filter(r => !r.producto_id).length})</button>
+        <button type="button" class="chip-toggle" data-woo-prod-pill="linked">Vinculados (${productos.filter(r => Boolean(r.producto_id)).length})</button>
+        <button type="button" class="chip-toggle" data-woo-prod-pill="sku_diff">SKU distinto (${productos.filter(r => r.producto_id && r.sku && r.local_sku && String(r.sku).trim() !== String(r.local_sku).trim()).length})</button>
+        <button type="button" class="chip-toggle" data-woo-prod-pill="simple">Simples (${productos.filter(r => r.tipo === 'simple').length})</button>
+        <button type="button" class="chip-toggle" data-woo-prod-pill="variable">Variables (${productos.filter(r => r.tipo === 'variable').length})</button>
       </div>
       <div class="form-grid mb-md">
         <label>Buscar producto / SKU / Woo ID
@@ -1283,7 +1283,7 @@ export async function renderWooView() {
       root.querySelectorAll('[data-woo-ped-pill]').forEach((btn) => {
         btn.addEventListener('click', () => {
           wooPedPill = btn.dataset.wooPedPill;
-          root.querySelectorAll('[data-woo-ped-pill]').forEach(b => b.classList.toggle('btn-primary', b.dataset.wooPedPill === wooPedPill));
+          root.querySelectorAll('[data-woo-ped-pill]').forEach(b => b.classList.toggle('active', b.dataset.wooPedPill === wooPedPill));
           renderWooPedidos();
         });
       });
@@ -1492,7 +1492,7 @@ export async function renderWooView() {
       root.querySelectorAll('[data-woo-prod-pill]').forEach((btn) => {
         btn.addEventListener('click', () => {
           wooProdPill = btn.dataset.wooProdPill;
-          root.querySelectorAll('[data-woo-prod-pill]').forEach(b => b.classList.toggle('btn-primary', b.dataset.wooProdPill === wooProdPill));
+          root.querySelectorAll('[data-woo-prod-pill]').forEach(b => b.classList.toggle('active', b.dataset.wooProdPill === wooProdPill));
           renderWooProductos();
         });
       });
