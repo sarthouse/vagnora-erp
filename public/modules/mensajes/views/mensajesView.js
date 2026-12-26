@@ -3033,16 +3033,7 @@ export async function renderMensajesView() {
               <input type="text" class="input" data-encuesta-opcion placeholder="Opción 3 (opcional)" maxlength="80" aria-label="Opción 3">
               <button type="button" class="btn btn-sm btn-primary" id="msg-encuesta-crear">Crear encuesta</button>
             </div>
-            <div class="msg-ayuda-pop" id="msg-ayuda-pop" hidden>
-              <button type="button" data-ayuda-cmd="/canal "><strong>/canal</strong><span>Crear un canal nuevo</span></button>
-              <button type="button" data-ayuda-cmd="/buscar "><strong>/buscar</strong><span>Filtrar este hilo por un texto</span></button>
-              <button type="button" data-ayuda-cmd="/ir "><strong>/ir</strong><span>Ir a un canal o conversación</span></button>
-              <button type="button" data-ayuda-cmd="/tarea "><strong>/tarea</strong><span>Crear una tarea rápida</span></button>
-              <button type="button" data-ayuda-cmd="/llamar"><strong>/llamar</strong><span>Llamada de voz en este chat</span></button>
-              <button type="button" data-ayuda-cmd="/video"><strong>/video</strong><span>Videollamada en este chat</span></button>
-              <button type="button" data-ayuda-cmd="/estado "><strong>/estado</strong><span>Cambiar tu texto de estado</span></button>
-              <button type="button" data-ayuda-cmd="/ia "><strong>/ia</strong><span>Preguntar al bot con IA</span></button>
-            </div>
+            <div class="msg-ayuda-pop" id="msg-ayuda-pop" hidden></div>
             <span class="msg-composer-btns">
               <button type="button" class="btn btn-icon msg-formato-toggle" id="msg-formato-btn" title="Formato de texto" aria-label="Formato de texto" aria-expanded="false">Aa</button>
               ${renderActionBtn({ icon: 'emoji', title: 'Emojis', attrs: { id: 'msg-emojis-btn' } })}
@@ -3363,18 +3354,20 @@ export async function renderMensajesView() {
   root.querySelector('#msg-enviar-icono')?.addEventListener('click', enviar);
   root.querySelector('#msg-mi-info-btn')?.addEventListener('click', mostrarMiInfo);
   root.querySelector('#msg-topicos-nuevo')?.addEventListener('click', abrirBuscarTopicos);
-  root.querySelectorAll('[data-ayuda-cmd]').forEach((btnAyuda) => {
-    btnAyuda.addEventListener('click', () => {
-      const popAyuda = root.querySelector('#msg-ayuda-pop');
-      if (popAyuda) popAyuda.hidden = true;
-      const cmd = btnAyuda.dataset.ayudaCmd;
-      if (!cmd || cmd === '/ayuda') return;
-      const el = inputEl();
-      if (!el) return;
-      el.value = cmd;
-      el.focus();
-      el.selectionStart = el.selectionEnd = el.value.length;
-    });
+  // Delegación: el pop de ayuda se renderiza desde COMANDOS (fuente única).
+  root.querySelector('#msg-ayuda-pop')?.addEventListener('click', (e) => {
+    const btnAyuda = e.target.closest('[data-ayuda-cmd]');
+    if (!btnAyuda) return;
+    const popAyuda = root.querySelector('#msg-ayuda-pop');
+    if (popAyuda) popAyuda.hidden = true;
+    const cmd = btnAyuda.dataset.ayudaCmd;
+    if (!cmd) return;
+    const el = inputEl();
+    if (!el) return;
+    el.value = cmd;
+    el.focus();
+    el.selectionStart = el.selectionEnd = el.value.length;
+    el.dispatchEvent(new Event('input', { bubbles: true }));
   });
   root.querySelector('#msg-ir-programados')?.addEventListener('click', async () => {
     mostrarVista('programados');
@@ -3688,12 +3681,50 @@ export async function renderMensajesView() {
       });
     });
   };
+  // Fuente única de comandos: el desplegable al tipear y el pop de ayuda
+  // se renderizan desde esta lista (antes cada superficie tenía la suya y
+  // quedaban comandos en una que faltaban en la otra).
   const COMANDOS = [
-    { cmd: '/canal', desc: 'Crea un canal nuevo con ese nombre' },
-    { cmd: '/buscar', desc: 'Filtra el hilo actual por ese texto' },
-    { cmd: '/ir', desc: 'Salta a un canal o a una conversación' },
-    { cmd: '/tarea', desc: 'Crea una tarea: /tarea título @persona' },
+    { cmd: '/canal', desc: 'Crear un canal nuevo' },
+    { cmd: '/buscar', desc: 'Filtrar este hilo por un texto' },
+    { cmd: '/ir', desc: 'Ir a un canal o conversación' },
+    { cmd: '/tarea', desc: 'Crear una tarea rápida' },
+    { cmd: '/llamar', desc: 'Llamada de voz en este chat', sinArg: true },
+    { cmd: '/video', desc: 'Videollamada en este chat', sinArg: true },
+    { cmd: '/estado', desc: 'Cambiar tu texto de estado' },
+    { cmd: '/ia', desc: 'Preguntar al bot con IA' },
   ];
+  // Consultas del bot (backend): en el DM con Vagnora Bot el texto llega
+  // tal cual al bot, que entiende estos comandos (con o sin barra inicial).
+  const BOT_COMANDOS = [
+    { cmd: '/stock', desc: 'Consultar stock: /stock <nombre o código>' },
+    { cmd: '/resumen', desc: 'Resumen del día' },
+    { cmd: '/ventas', desc: 'Ventas de hoy' },
+    { cmd: '/venta', desc: 'Buscar venta: /venta <número, cliente o ID>' },
+    { cmd: '/compras', desc: 'Compras de hoy' },
+    { cmd: '/compra', desc: 'Buscar compra: /compra <número, proveedor o ID>' },
+    { cmd: '/caja', desc: 'Sesiones de caja abiertas' },
+    { cmd: '/costos', desc: 'Comparativo de costos por modelo' },
+    { cmd: '/vencimientos', desc: 'Próximos vencimientos por cobrar' },
+    { cmd: '/orden', desc: 'Ver orden: /orden <código, nombre o ID>' },
+    { cmd: '/cronograma', desc: 'Órdenes de producción activas' },
+    { cmd: '/agenda', desc: 'Agenda de los próximos 14 días' },
+    { cmd: '/calendario', desc: 'Calendario de los próximos 14 días' },
+    { cmd: '/contacto', desc: 'Buscar contacto: /contacto <nombre, CUIT, email o ID>' },
+    { cmd: '/tareas', desc: 'Tus tareas pendientes' },
+    { cmd: '/casos', desc: 'Casos abiertos' },
+    { cmd: '/grafico', desc: 'Gráficos: /grafico flujo|costos|cronograma|calendario|stock|cuadro' },
+    { cmd: '/hora', desc: 'Hora actual', sinArg: true },
+    { cmd: '/adjunto', desc: 'Buscar adjunto: /adjunto <texto>' },
+    { cmd: '/ia', desc: 'Preguntar al bot con IA: /ia <pregunta>' },
+  ];
+  {
+    const popAyuda = root.querySelector('#msg-ayuda-pop');
+    if (popAyuda) {
+      popAyuda.innerHTML = COMANDOS.map((c) => `
+        <button type="button" data-ayuda-cmd="${esc(c.sinArg ? c.cmd : `${c.cmd} `)}"><strong>${esc(c.cmd)}</strong><span>${esc(c.desc)}</span></button>`).join('');
+    }
+  }
   let comandosVisibles = [];
   const pintarComandos = () => {
     const caja = root.querySelector('#msg-comandos');
@@ -3703,7 +3734,8 @@ export async function renderMensajesView() {
     const match = hastaCursor.match(/^\/[a-z]*$/i);
     if (!match) { caja.hidden = true; caja.innerHTML = ''; comandosVisibles = []; return; }
     const q = match[0].toLowerCase();
-    const deComandos = COMANDOS.filter((c) => c.cmd.startsWith(q));
+    const esChatBot = seleccion?.tipo === 'dm' && Number(seleccion.id) === Number(conversaciones.bot?.id || 0);
+    const deComandos = (esChatBot ? BOT_COMANDOS : COMANDOS).filter((c) => c.cmd.startsWith(q));
     const dePlantillas = leerPlantillas()
       .map((p, idx) => ({
         cmd: `/${String(p.titulo || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '') || 'respuesta'}`,
