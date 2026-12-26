@@ -12,6 +12,10 @@ Un respaldo que nunca se restauró no es un respaldo probado. El sistema corre u
 
 Si el drill vence (umbral por defecto 35 días, configurable con `alerta_restore_drill_dias`) o el último ensayo falló, aparece una alerta en el **estado operativo** y se emite `sistema.alerta` (Slack/webhooks) una sola vez por aparición. También se puede forzar al instante desde `POST /api/config/backups/drill` (con re-autenticación) y ver el historial en `GET /api/config/backups/drills`.
 
+## Llamadas y salud del TURN
+
+Las llamadas de Conversaciones usan WebRTC con STUN público por defecto y, si `TURN_URLS` está configurado, el TURN propio (necesario tras NAT simétrico). La cola `turn_salud` sondea los servidores TURN configurados cada 5 minutos como máximo (binding STUN por UDP); si ninguno responde, el estado operativo muestra la alerta `turn_caido` y se emite `sistema.alerta`. Sin TURN configurado no hay chequeo ni alerta. El último resultado queda en `metricas.turn_salud` del estado operativo.
+
 ## Auditoría tamper-evident
 
 El historial por entidad (`entidad_cambios`: ventas, compras, proyectos, tareas, casos, suscripciones) encadena hashes: cada fila guarda el hash de la anterior y el suyo (`hashFilaAuditoria` en `BaseRepository`). Alterar una fila histórica rompe la cadena y se detecta en `GET /api/config/auditoria/verificar` (informa la primera fila rota) o al exportar (`GET /api/config/auditoria/exportar`). Las filas previas a la cadena no tienen hash y se tratan como génesis heredada. Los asientos cerrados comparten el patrón con su propia cadena (§25).

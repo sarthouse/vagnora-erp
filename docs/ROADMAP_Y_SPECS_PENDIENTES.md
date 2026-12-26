@@ -41,6 +41,7 @@
 | 30 | §37 Documentos: versionado y vencimientos con alerta (ACL y aprobación después) | S/M | Los datos ya están modelados (estados + `fecha_fin`); falta historial, job y circuito |
 | 31 | §36 Proyectos: presupuesto vs. real por centro, plantillas y resumen por proyecto | S/M | Reusa §32 (presupuestos) y §21 (envíos programados) |
 | 32 | §38 Archivos: búsqueda de texto en adjuntos (el resto, barato) | M/L | La búsqueda requiere pipeline de extracción en el worker |
+| 33 | §39 Conversaciones, llamadas y UI (borradores, salud TURN, IA con contexto, reunión desde calendario) | S/M | Pantalla, fijados, tema oscuro y toasts accesibles ya existen; arranca por quick wins |
 | — | §2 Homologación ARCA/AFIP real | — | Depende del certificado del operador |
 | — | §14 Ubicaciones por empresa | M | Condicional explícito: hoy el stock ya se segrega por empresa |
 | — | §31 Tareas periódicas del usuario | S | Condicional: solo con pedido concreto que no cubra §21 |
@@ -727,6 +728,27 @@ Hoy el ajuste de stock es manual y directo. El circuito guiado: **snapshot** de 
 - Buscar una frase dentro de un PDF adjunto lo encuentra por contenido, no solo por nombre; si la extracción falló, el archivo sigue disponible por nombre.
 - Un link compartido vencido o revocado deja de resolver (404 legible), y su uso queda contado.
 - Carpetas/etiquetas/favoritos no rompen los adjuntos existentes: lo ya cargado aparece sin organizar hasta que alguien lo clasifica.
+
+## 39. Conversaciones, llamadas y UI general — [EN CURSO]
+
+**Ya existe (verificado, no re-hacer):** compartir pantalla en llamadas (`getDisplayMedia` + tile), barra de fijados visible por canal/DM, tema oscuro con toggle persistido (tokens `[data-theme="dark"]`), toasts con `aria-live`, preferencias de columnas/sort por tabla (`tableKey`), respuestas rápidas como plantillas personales en `localStorage`, y el patrón de árboles con teclado/ARIA de §30 reutilizable.
+
+- **Borradores por conversación persistidos** ✅: el composer guarda el texto por usuario+conversación en `localStorage` al tipear y al cambiar de chat, lo restaura al volver y lo borra al enviar.
+- **Salud del TURN** ✅: sonda STUN periódica (cola `turn_salud`, máx. cada 5 min) contra los servidores configurados; si ninguno responde, alerta `turn_caido` en el estado operativo. Sin TURN configurado no alerta. Runbook en `docs/SEGURIDAD_OPERATIVA.md`.
+- **Resumir hilo y sugerir respuesta con IA interna** (§15): hoy la IA del bot no ve la conversación. Contexto acotado (últimos mensajes, sin adjuntos) detrás del flag de IA existente, con aviso de que el contenido sale al proveedor; salida siempre como borrador editable o resumen visible, nunca envío automático. El bullet de §15 para CRM/Melí comparte el mecanismo.
+- **Respuestas rápidas compartidas**: backend con scope personal/equipo (hoy solo `localStorage` por usuario y navegador) + orden por uso reciente al tipear `/`.
+- **Hilos en canales**: respuestas agrupadas bajo el mensaje raíz (`responde_a_id` ya existe) con contador y vista de hilo; los canales largos dejan de ser una pila plana de citas.
+- **Reunión desde el Calendario**: botón en el evento para iniciar la llamada con los participantes del evento (link interno fijo por evento); recién después, **link para externos sin cuenta** firmado como los tokens del portal (un uso/ventana corta, revocable) — es superficie de seguridad nueva: señalización sin usuario exige diseño aparte.
+- **Mano levantada y roster formal en llamada**: pantalla y tiles ya existen; falta el estado de mano y la lista nominal de participantes.
+- **Resumen post-reunión con IA**: la **transcripción** es el bloqueo (no hay STT); v1 acotada = resumir el chat de la llamada + notas del evento. Transcripción real queda diferida hasta tener proveedor STT.
+- **Bandeja unificada** (WhatsApp/Telegram/email del mismo contacto en un hilo): diferida — puente `crm_mensajes` ↔ `mensajes_internos` por contacto, es el ítem más caro del grupo.
+- **UI general**: vistas guardadas nombradas por usuario sobre las preferencias de tabla existentes (v1 en `localStorage`, backend después); skeletons y lazy por pestaña (ya en §16); accesibilidad restante (skip-link, recorrido por teclado de la lista de conversaciones con roving tabindex); panel de inicio configurable reusando tableros BI (§21) como widgets por usuario; modo compacto como preferencia de densidad sobre los tokens (oscuro ya existe).
+
+### Criterio de aceptación
+
+- Escribir en un chat, cambiar a otro y volver restaura el texto; enviarlo lo borra del borrador.
+- Con TURN caído y configurado, el estado operativo lo marca; sin TURN configurado, nunca.
+- Resumen/sugerencia IA nunca envía sin confirmación explícita y solo corre si la IA está habilitada para la empresa.
 
 
 

@@ -2,6 +2,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import dns from 'node:dns';
+import { createSocket } from 'node:dgram';
+import { domainBus } from '../../../core/eventBus.js';
 import net from 'node:net';
 import { fileURLToPath } from 'node:url';
 import { BaseRepository } from '../../../core/BaseRepository.js';
@@ -1167,12 +1169,17 @@ export class ConversacionesService {
     return { ok: true, estaba };
   }
 
-  getIceServers() {
-    const servidores = [{ urls: 'stun:stun.l.google.com:19302' }];
+  _urlsTurnConfiguradas() {
     let urlsTurn = String(process.env.TURN_URLS || '').split(',').map((s) => s.trim()).filter(Boolean);
     if (!urlsTurn.length && String(process.env.TURN_ENABLED || '').trim().toLowerCase() !== 'off' && String(process.env.TURN_EXTERNAL_IP || '').trim()) {
       urlsTurn = [`turn:${String(process.env.TURN_EXTERNAL_IP).trim()}:${Number(process.env.TURN_PORT || 3478) || 3478}`];
     }
+    return urlsTurn;
+  }
+
+  getIceServers() {
+    const servidores = [{ urls: 'stun:stun.l.google.com:19302' }];
+    const urlsTurn = this._urlsTurnConfiguradas();
     let hasTurn = false;
     if (urlsTurn.length) {
       const turn = { urls: urlsTurn.length === 1 ? urlsTurn[0] : urlsTurn };
@@ -1182,6 +1189,103 @@ export class ConversacionesService {
       hasTurn = true;
     }
     return { iceServers: servidores, hasTurn };
+  }
+
+  async _probarServidorStun(url, timeoutMs = 1500) {
+    const m = /^(stuns?|turns?):([^:\/\?]+)(?::(\d+))?/.exec(String(url || '').trim());
+    if (!m) return { ok: false, detalle: `URL no reconocida: ${url}` };
+    const host = m[2];
+    const port = Number(m[3] || 3478) || 3478;
+    let address = host;
+    try { address = (await dns.promises.lookup(host)).address; }
+    catch { return { ok: false, detalle: `No se resolvió ${host}` }; }
+    return await new Promise((resolve) => {
+      const sock = createSocket('udp4');
+      const txn = crypto.randomBytes(12);
+      const req = Buffer.alloc(20);
+      req.writeUInt16BE(0x0001, 0);
+      req.writeUInt16BE(0, 2);
+      req.writeUInt32BE(0x2112a442, 4);
+      txn.copy(req, 8);
+      let terminado = false;
+      const terminar = (v) => {
+        if (terminado) return;
+        terminado = true;
+        clearTimeout(timer);
+        try { sock.close(); } catch { /* ya cerrado */ }
+        resolve(v);
+      };
+      const timer = setTimeout(() => terminar({ ok: false, detalle: `Sin respuesta de ${host}:${port} (timeout)` }), timeoutMs);
+      sock.on('error', (e) => terminar({ ok: false, detalle: String(e?.message || e) }));
+      sock.on('message', (msg) => {
+        const responde = msg.length >= 20 && msg.readUInt16BE(0) === 0x0101;
+        terminar(responde
+          ? { ok: true, detalle: `STUN respondió en ${host}:${port}` }
+          : { ok: false, detalle: `Respuesta no-STUN de ${host}:${port}` });
+      });
+      sock.send(req, 0, req.length, port, address, (e) => {
+        if (e) terminar({ ok: false, detalle: String(e?.message || e) });
+      });
+    });
+  }
+
+  /** Salud del TURN (§39): sonda STUN a los servidores configurados, cacheada para el estado operativo. */
+  async verificarSaludTurn({ ahora = new Date(), timeoutMs = 1500 } = {}) {
+    const urls = this._urlsTurnConfiguradas();
+    if (!urls.length) {
+      this._turnSaludCache = { configurado: false, ok: null, checkedAt: null, detalle: 'TURN sin configurar (solo STUN público)' };
+      return this._turnSaludCache;
+    }
+    const servidores = [];
+    let okAlguno = false;
+    for (const url of urls.slice(0, 3)) {
+      const r = await this._probarServidorStun(url, timeoutMs);
+      servidores.push({ url, ok: r.ok, detalle: r.detalle });
+      if (r.ok) okAlguno = true;
+    }
+    this._turnSaludCache = {
+      configurado: true,
+      ok: okAlguno,
+      checkedAt: ahora.toISOString(),
+      detalle: okAlguno
+        ? `TURN operativo (${servidores.filter((s) => s.ok).length}/${servidores.length} servidores responden)`
+        : `Sin respuesta TURN: ${servidores.map((s) => s.detalle).join(' · ')}`,
+      servidores,
+    };
+    return this._turnSaludCache;
+  }
+
+  saludTurnCache() {
+    if (this._turnSaludCache) return this._turnSaludCache;
+    return {
+      configurado: this._urlsTurnConfiguradas().length > 0,
+      ok: null,
+      checkedAt: null,
+      detalle: 'Todavía no se hizo ningún chequeo del TURN',
+    };
+  }
+
+  /** Cola `turn_salud`: sondea a lo sumo cada 5 min y avisa solo al caer. */
+  async procesarSaludTurn({ ahora = new Date(), timeoutMs = 1500, minIntervaloMs = 5 * 60 * 1000 } = {}) {
+    const cachePrevio = this._turnSaludCache;
+    if (cachePrevio?.checkedAt) {
+      const edadMs = ahora.getTime() - new Date(cachePrevio.checkedAt).getTime();
+      if (Number.isFinite(edadMs) && edadMs >= 0 && edadMs < minIntervaloMs) {
+        return { procesados: 0, omitido: true, configurado: cachePrevio.configurado, ok: cachePrevio.ok };
+      }
+    }
+    const res = await this.verificarSaludTurn({ ahora, timeoutMs });
+    if (res.configurado && res.ok === false && cachePrevio?.ok !== false) {
+      try {
+        domainBus.emit('sistema.alerta', {
+          codigo: 'turn_caido',
+          mensaje: `El servidor TURN no responde: ${res.detalle}`,
+          valor: false,
+          umbral: true,
+        });
+      } catch { /* el aviso nunca debe tumbar el job */ }
+    }
+    return { procesados: 1, configurado: res.configurado, ok: res.ok, detalle: res.detalle };
   }
 
   senalarLlamada(user, b = {}) {

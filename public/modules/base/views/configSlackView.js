@@ -44,6 +44,7 @@ const COLA_LABELS = {
   envios_programados: 'Envíos programados (tableros/reportes)',
   restore_drills: 'Ensayos de recuperación (restore drills)',
   cobranza_recordatorios: 'Recordatorios de cobranza',
+  turn_salud: 'Salud del TURN (llamadas)',
   sms_salientes: 'SMS salientes',
   webhooks_reintentos: 'Reintentos de avisos automáticos',
   woo_polling: 'Pedidos de WooCommerce',

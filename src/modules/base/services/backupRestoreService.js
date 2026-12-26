@@ -93,6 +93,9 @@ export function evaluarUmbralesOperativos(metricas = {}, umbrales = {}) {
     const detalleTxt = metricas.presupuestosDesvioDetalle ? ` Ejemplo: ${metricas.presupuestosDesvioDetalle}` : '';
     alertas.push({ codigo: 'presupuesto_desvio', mensaje: `Hay ${metricas.presupuestosDesvioCantidad} presupuesto(s) sobre su umbral de desvío.${detalleTxt}`, valor: Number(metricas.presupuestosDesvioCantidad), umbral: 0 });
   }
+  if (metricas.turnConfigurado && metricas.turnOk === false) {
+    alertas.push({ codigo: 'turn_caido', mensaje: `El servidor TURN no responde: ${metricas.turnDetalle || 'sin detalle'}. Las llamadas en redes con NAT simétrico van a fallar.`, valor: false, umbral: true });
+  }
   if (Number(metricas.vencimientosFiscalesCantidad || 0) > 0) {
     const detalleTxt = metricas.vencimientosFiscalesDetalle ? ` Ejemplo: ${metricas.vencimientosFiscalesDetalle}` : '';
     alertas.push({ codigo: 'vencimiento_fiscal_proximo', mensaje: `Hay ${metricas.vencimientosFiscalesCantidad} vencimiento(s) fiscal(es) próximos (7 días).${detalleTxt}`, valor: Number(metricas.vencimientosFiscalesCantidad), umbral: 0 });
@@ -140,6 +143,7 @@ export class BackupRestoreService {
     this.invariantesFn = deps.invariantesFn || invariantesContablesDefault;
     this.presupuestosFn = deps.presupuestosFn || null;
     this.vencimientosFn = deps.vencimientosFn || null;
+    this.turnFn = deps.turnFn || null;
     this._alertasEmitidas = new Set();
   }
 
@@ -484,10 +488,15 @@ export class BackupRestoreService {
         return { cantidad: filas.length, detalle: filas[0]?.mensaje || null };
       } catch { return { cantidad: 0, detalle: null }; }
     })();
+    // Salud del TURN (§39): cache del último sondeo (la cola turn_salud sondea).
+    const turnSalud = (() => {
+      try { return (opciones.turnFn || this.turnFn)?.() || null; } catch { return null; }
+    })();
     const metricas = {
       invariantes_contables: invariantes,
       presupuestos_desvio: presupuestosDesvio,
       vencimientos_fiscales_proximos: vencimientosProximos,
+      turn_salud: turnSalud,
       ultimo_backup_en: ultimoOk?.creado_en || null,
       ultimo_backup_horas: ultimoBackupHoras === null ? null : Math.round(ultimoBackupHoras * 10) / 10,
       mail_errores_24h: mailErrores24h,
@@ -524,6 +533,9 @@ export class BackupRestoreService {
       presupuestosDesvioDetalle: presupuestosDesvio.detalle,
       vencimientosFiscalesCantidad: vencimientosProximos.cantidad,
       vencimientosFiscalesDetalle: vencimientosProximos.detalle,
+      turnConfigurado: turnSalud?.configurado === true,
+      turnOk: turnSalud?.ok ?? null,
+      turnDetalle: turnSalud?.detalle || null,
       invariantesFallidas: invariantes?.fallidos || [],
     }, umbrales);
     // Aviso por evento solo cuando una alerta aparece (deduplicado por código):

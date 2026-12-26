@@ -9,6 +9,11 @@
 - ✅ **Activos fijos completo (§23):** depreciación mensual automática por worker (`amortizacion_mensual`) e integrada al cierre mensual (idempotente, sin amortizar altas posteriores al período), baja por venta con comprobante interno de contado asociado y resultado contra el valor neto contable, y revalúo con asiento a la Reserva por Revalúo (3.1.03) o a resultado, con constancia en observaciones (`924255f`).
 - ✅ **Envíos programados (§21):** resumen del dueño, tableros y reportes guardados por correo en horario/frecuencia por empresa (cola `envios_programados`, registro en Correo, degradación legible sin SMTP), más fuente de stock, pivote de dos dimensiones, exportación PDF declarativa y comandos del bot `reporte <nombre>` / `tablero <nombre>` (`6fb64f9`, `f013a29`).
 
+## 2026-12-26 - Conversaciones: borradores persistidos y salud del TURN (dev, sin publicar)
+
+- ✅ **Borradores por conversación (§39):** el composer guarda el texto por usuario+conversación (`localStorage`) al tipear y al cambiar de chat, lo restaura al volver y lo borra al enviar.
+- ✅ **Salud del TURN (§39):** sonda STUN periódica a los servidores configurados (cola `turn_salud`); si caen, alerta `turn_caido` en el estado operativo. Sin TURN configurado, no alerta.
+
 ## 2026-12-26 - Tesorería operativa: alertas de desvío de presupuesto (dev, sin publicar)
 
 - ✅ **Alertas de desvío (§32, primer ítem):** umbral % por presupuesto con detección (`detectarDesviosPresupuesto`), endpoint de alertas, alerta en el estado operativo y marca visual en el comparativo.

@@ -59,6 +59,37 @@ export async function renderMensajesView() {
   const hiloEl = () => root.querySelector('#msg-hilo');
   const headEl = () => root.querySelector('#msg-hilo-head');
   const inputEl = () => root.querySelector('#msg-input');
+
+  // Borradores por conversación (§39): se guardan al cambiar de chat y al
+  // tipear, se restauran al volver y se borran al enviar. Solo localStorage
+  // por usuario+conversación (no viajan al servidor).
+  const claveBorrador = (sel) => (sel ? `vagnora_borrador_${yo?.id || 'anon'}_${sel.tipo}_${sel.id}` : null);
+  const guardarBorradorActual = () => {
+    const clave = claveBorrador(seleccion);
+    if (!clave) return;
+    try {
+      const valor = inputEl()?.value || '';
+      if (valor.trim()) localStorage.setItem(clave, valor);
+      else localStorage.removeItem(clave);
+    } catch { /* almacenamiento no disponible */ }
+  };
+  const restaurarBorrador = () => {
+    const clave = claveBorrador(seleccion);
+    const inp = inputEl();
+    if (!clave || !inp) return;
+    try {
+      const guardado = localStorage.getItem(clave);
+      if (guardado && !inp.value) {
+        inp.value = guardado;
+        inp.dispatchEvent(new Event('input', { bubbles: true }));
+      }
+    } catch { /* almacenamiento no disponible */ }
+  };
+  const limpiarBorradorActual = () => {
+    const clave = claveBorrador(seleccion);
+    if (!clave) return;
+    try { localStorage.removeItem(clave); } catch { /* almacenamiento no disponible */ }
+  };
   const enviarBtnEl = () => root.querySelector('#msg-enviar-icono');
   const actualizarComposerDerecha = () => {
     const hayTexto = Boolean((inputEl()?.value || '').trim());
@@ -1044,6 +1075,7 @@ export async function renderMensajesView() {
   };
 
   const abrirCanal = async (canalId) => {
+    guardarBorradorActual();
     seleccion = { tipo: 'canal', id: canalId };
     try { window.history.replaceState({}, '', `/mensajes/canal/${canalId}`); } catch { /* ruta opcional */ }
     filtroBusqueda = '';
@@ -1102,11 +1134,13 @@ export async function renderMensajesView() {
     await cargarFijados();
     pintarHilo(mensajesActuales);
     if (!root.querySelector('#msg-info')?.hidden) await pintarInfo();
+    restaurarBorrador();
     inputEl()?.focus();
     await refrescarSidebar();
   };
 
   const abrirDM = async (usuarioId) => {
+    guardarBorradorActual();
     seleccion = { tipo: 'dm', id: usuarioId };
     try {
       const destinoDm = [conversaciones.yo, conversaciones.bot, ...(conversaciones.usuarios || []), ...(conversaciones.directos || []).map((d) => ({ id: d.usuario_id, username: d.username }))]
@@ -1173,6 +1207,7 @@ export async function renderMensajesView() {
     await cargarFijados();
     pintarHilo(mensajesActuales);
     if (!root.querySelector('#msg-info')?.hidden) await pintarInfo();
+    restaurarBorrador();
     inputEl()?.focus();
     await refrescarSidebar();
   };
@@ -2846,7 +2881,7 @@ export async function renderMensajesView() {
     if (!seleccion) return;
     const esChatBot = seleccion.tipo === 'dm' && Number(seleccion.id) === Number(conversaciones.bot?.id || 0);
     if (cuerpo.startsWith('/') && !esChatBot) {
-      if (procesarComando(cuerpo)) { inp.value = ''; return; }
+      if (procesarComando(cuerpo)) { limpiarBorradorActual(); inp.value = ''; return; }
     }
     if (!cuerpo && !adjuntoPendiente) return;
     const btn = enviarBtnEl();
@@ -2864,6 +2899,7 @@ export async function renderMensajesView() {
       } else {
         await api('/api/mensajes', { method: 'POST', body: { ...payload, destinatario_usuario_id: seleccion.id } });
       }
+      limpiarBorradorActual();
       inp.value = '';
       sonarMensajeEnviado();
         autogrowComposer();
@@ -3812,6 +3848,7 @@ export async function renderMensajesView() {
     el.style.height = `${Math.min(el.scrollHeight, 160)}px`;
   };
   inp?.addEventListener('input', autogrowComposer);
+  inp?.addEventListener('input', guardarBorradorActual);
   inp?.addEventListener('input', actualizarComposerDerecha);
   actualizarComposerDerecha();
   inp?.addEventListener('input', pintarSugerenciasMencion);

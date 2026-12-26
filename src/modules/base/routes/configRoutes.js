@@ -21,6 +21,7 @@ import { defaultEnviosProgramadosService } from '../services/enviosProgramadosSe
 import { defaultAuditoriaService } from '../services/auditoriaService.js';
 import { defaultContabilidadAvanzadaService } from '../../contabilidad/services/contabilidadAvanzadaService.js';
 import { defaultCalendarioFiscalService } from '../../afip/services/calendarioFiscalService.js';
+import { defaultConversacionesService } from '../../mensajes/services/conversacionesService.js';
 import { defaultCalendarFeedService } from '../../proyectos/services/calendarFeedService.js';
 import { defaultDataExchangeService } from '../services/intercambioDatosService.js';
 import { defaultS3CompatibleService } from '../services/s3CompatibleService.js';
@@ -471,6 +472,7 @@ const router = createRouter()
       workerStatusFn: () => defaultDispatchWorkerService.getStatus(),
       presupuestosFn: () => defaultContabilidadAvanzadaService.detectarDesviosPresupuesto({}),
       vencimientosFn: () => defaultCalendarioFiscalService.detectarVencimientosProximos({}),
+      turnFn: () => defaultConversacionesService.saludTurnCache(),
     });
   })
   .get('/api/config/backups', ({ query, user }) => {
