@@ -412,13 +412,14 @@ Criterio en `DEVELOPMENT_RULES.md` §20. Ya existen salud/umbrales de backups (`
 - Un atraso de cola o una consulta lenta sostenida se ven en el tablero y generan el aviso configurado.
 - Abrir una pantalla caliente no supera su presupuesto declarado sin que la revisión lo note (medición antes/después en el PR).
 
-## 18. Migraciones versionadas expand–contract — [PENDIENTE M]
+## 18. Migraciones versionadas expand-contract - [COMPLETADO]
 
 Hoy `syncModelColumns` solo agrega columnas y las transiciones de modelo siguen el protocolo manual de 3 pasos (§15 de DEVELOPMENT_RULES). Para bases vivas (y para el corte a PostgreSQL de §6) hace falta versionado explícito:
 
-- **Tabla `schema_migraciones` por base** (una fila por paso aplicado, con fecha y detalle), creada al arrancar y consultada por el ejecutor de pasos. **Avance:** el registro por paso con atomicidad por savepoint y reporte de fallas ya está implementado (`ejecutarPasoMigracion` + `conTransaccion` en `migrations.js`, con tests sobre bases viejas en `tests/migrationsOldDb.test.js`); falta el protocolo expand–contract para cambios de schema futuros.
-- **Expand–contract**: cada cambio va en dos despliegues —primero se expande (columnas/tablas nuevas conviven con las viejas), los datos se backfillean idempotentes, recién después se contrae (se retiran las viejas)—, conservando el patrón actual de backfills guardados que nunca impiden el arranque.
+- **Tabla `schema_migraciones` por base** ✅ (una fila por paso aplicado, con fecha y detalle), creada al arrancar y consultada por el ejecutor de pasos. La versión de la base es el conjunto de pasos registrados (`versionEsquema()`); incluye también los pasos pre-schema (`schema_data_migraciones_v1`). Atomicidad por savepoint y reporte de fallas (`ejecutarPasoMigracion` + `conTransaccion`), con tests sobre bases viejas en `tests/migrationsOldDb.test.js`.
+- **Expand–contract** ✅ como protocolo obligatorio (§15 de DEVELOPMENT_RULES): expandir (el modelo solo agrega, lo viejo convive) → backfill registrado idempotente → contraer en paso posterior separado. Verificado con test de las tres fases sobre base vieja sin perder datos.
 - **Rollback por versión**: el paso de contracción es el único irreversible; antes de él, volver atrás es volver el código.
+- **Gate de respaldo** ✅: en producción (o con `VAGNORA_REQUIRE_BACKUP_GATE=1`) el arranque se niega a migrar una base existente sin restore drill verificado reciente (`verificarGateRespaldo`, ventana `VAGNORA_BACKUP_GATE_DIAS` default 35; bypass de emergencia `VAGNORA_SKIP_BACKUP_GATE=1`).
 
 ### Criterio de aceptación
 
