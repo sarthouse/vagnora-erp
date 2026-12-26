@@ -15,6 +15,7 @@ Cambios ya mergeados en trabajo sobre `dev`, pendientes de próximo tag:
 - **Monotributista como consumidor final**: las compras/ventas con IVA no computable ya no rompen al cargar — el IVA va entero al gasto o al ingreso según corresponda.
 - **Retenciones sufridas por impuesto**: analítico nuevo (compras/ventas) en la misma pantalla, insumo para liquidaciones; la plantilla Responsable Inscripto suma la cuenta *Anticipos de Ganancias*.
 - **Activos fijos completo**: la amortización mensual corre sola (worker y al cerrar el mes, sin duplicar), la baja por venta genera su comprobante asociado con el resultado contra el valor neto contable, y el revalúo asienta contra la Reserva por Revalúo o a resultado, con constancia en la ficha.
+- **Estados contables en Cierres**: Estado de Flujo de Efectivo (directo, concilia caja y bancos contra el mayor) y Estado de Cambios en el Patrimonio por período, de solo lectura sobre el libro.
 
 ### Tesorería e impuestos
 
@@ -35,6 +36,8 @@ Cambios ya mergeados en trabajo sobre `dev`, pendientes de próximo tag:
 - **Bot**: `reporte <nombre>` y `tablero <nombre>` ejecutan lo guardado y contestan con el resumen y el gráfico.
 
 ### Robustez interna
+
+- **Seguridad operativa**: ensayos de recuperación automáticos mensuales con evidencia (si un ensayo vence o falla, el estado operativo avisa), auditoría de cambios por entidad con cadena de control verificable, y escaneo de dependencias en cada merge.
 
 - Registros únicos (SSOT) para códigos AFIP de comprobante/documento, condición IVA y estados de canales, con nueva **Regla 19** en la auditoría que bloquea duplicarlos fuera de su fuente.
 - **Operaciones delicadas con re-confirmación de contraseña**: anular documentos confirmados, cerrar/reabrir períodos, aplicar la plantilla de cuentas, amortizar o dar de baja activos, restaurar respaldos y resetear el 2FA ajeno ahora piden tu contraseña actual en el momento (además del permiso de tu rol).

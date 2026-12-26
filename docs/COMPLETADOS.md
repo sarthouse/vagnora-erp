@@ -9,6 +9,12 @@
 - ✅ **Activos fijos completo (§23):** depreciación mensual automática por worker (`amortizacion_mensual`) e integrada al cierre mensual (idempotente, sin amortizar altas posteriores al período), baja por venta con comprobante interno de contado asociado y resultado contra el valor neto contable, y revalúo con asiento a la Reserva por Revalúo (3.1.03) o a resultado, con constancia en observaciones (`924255f`).
 - ✅ **Envíos programados (§21):** resumen del dueño, tableros y reportes guardados por correo en horario/frecuencia por empresa (cola `envios_programados`, registro en Correo, degradación legible sin SMTP), más fuente de stock, pivote de dos dimensiones, exportación PDF declarativa y comandos del bot `reporte <nombre>` / `tablero <nombre>` (`6fb64f9`, `f013a29`).
 
+## 2026-12-26 - Cierre contable y seguridad operativa (dev, sin publicar)
+
+- ✅ **Integridad contable formal cerrada (§25):** Debe=Haber e inalterabilidad por triggers de DB, candado de períodos en el punto único de posteo, arrastre formal e invariantes en CI, hash-chain de asientos; se suma la prueba de rechazo a SQL crudo contra la base (`6ea31d8`).
+- ✅ **Estados contables base (§26):** Estado de Flujo de Efectivo directo que concilia caja/bancos contra el mayor y Estado de Cambios en el Patrimonio, en Cierres → Estados Contables (`GET /api/contabilidad/eecc/*`). RECPAM, provisiones, VNR e impuesto diferido quedan para validación con contador por cliente (`6ea31d8`).
+- ✅ **Seguridad operativa (§27):** restore drills calendarizados con evidencia y alerta en el estado operativo, auditoría por entidad con hash-chain verificable/exportable, `npm audit` en CI y runbook de rotación de secretos e incidentes (`docs/SEGURIDAD_OPERATIVA.md`) (`9d19287`, `7c16d7b`).
+
 ## 2026-12-26 - Bot con permisos e IA v2 con herramientas (dev, sin publicar)
 
 - ✅ **Gate de permisos en los comandos del bot:** cada comando de datos exige el permiso de su pantalla (`caja` → `tesoreria.ver`, `ventas` → `ventas.ver`, `stock` → `inventario.ver`, etc.; `resumen` filtra por sección y deja siempre las tareas propias) — antes cualquier usuario autenticado podía pedirlos (`286c50f`).

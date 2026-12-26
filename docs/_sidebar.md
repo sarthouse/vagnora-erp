@@ -13,6 +13,7 @@
   - [Arquitectura](ARQUITECTURA.md)
   - [Flujos funcionales](FLUJOS_FUNCIONALES.md)
   - [Specs técnicas (API y servicios)](SPECS_TECNICAS.md)
+  - [Seguridad operativa](SEGURIDAD_OPERATIVA.md)
   - [Reglas de desarrollo](DEVELOPMENT_RULES.md)
   - [Componentes UI](COMPONENTES.md)
   - [Roadmap y specs pendientes](ROADMAP_Y_SPECS_PENDIENTES.md)

@@ -52,7 +52,7 @@ export function registerContabilidadTours() {
         target: '[data-tour="page-header"]',
         title: 'Cierres de Ejercicio y Cotizaciones (Multimoneda)',
         whatIsIt: 'Cierra períodos contables para que nadie modifique fechas pasadas y gestiona monedas extranjeras (USD).',
-        body: 'Registrá cotizaciones de dólar para facturas en moneda extranjera y ejecutá el cierre de ejercicio al finalizar el período fiscal.',
+        body: 'Registrá cotizaciones de dólar para facturas en moneda extranjera y ejecutá el cierre de ejercicio al finalizar el período fiscal. Abajo, Estados Contables arma el Flujo de Efectivo y los Cambios en el Patrimonio del período, conciliados contra el mayor.',
         tip: 'Si necesitás corregir algo en un mes cerrado, primero tenés que reabrir el cierre.',
       },
     ],

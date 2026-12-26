@@ -9,7 +9,7 @@
 
 | Orden | Ítem | Tamaño | Depende de |
 |---|---|---:|---|
-| 1 | §25 Integridad contable formal P0 (Debe=Haber en DB, candado de períodos, invariantes CI, inalterabilidad de asientos) | M | Nunca habilitable: es invariante, no feature |
+| 1 | §25 Integridad contable formal P0 (Debe=Haber en DB, candado de períodos, invariantes CI, inalterabilidad de asientos) | M | ✅ Cerrado: triggers + candado total + invariantes CI + hash-chain (homólogo Postgres en §6) |
 | 2 | §11 SMS transaccional (adaptador Twilio existente: cola, registro y bindings) | S | ✅ Cerrado: cola, registro, bindings de venta/entrega/MP y vencimientos |
 | 3 | §20 GMAO: mantenimiento de máquinas (correctivo/preventivo sobre centros de trabajo) | M | Se apoya en centros de trabajo y etapas MES existentes |
 | 4 | §21 BI a medida y envíos programados (resumen semanal al dueño por correo) | M | ✅ Cerrado: envíos por worker + fuente stock + pivote + PDF + bot `reporte/tablero` |
@@ -21,10 +21,10 @@
 | 10 | §15 IA aplicada (sugerir respuesta, resumir hilo; compras desde foto/PDF) | M | Bot v2 con herramientas hecho; quedan CRM/Meli, compras por foto y catálogo |
 | 11 | §22 Calidad formal (no conformidades, cuarentena, CAPA, evaluación de proveedores/talleres) | M | QC por etapa ya existe; esto lo formaliza |
 | 12 | §23 Activos fijos completo (depreciación automática, bajas, revalúo) | M | ✅ Cerrado: automática por worker + cierre mensual, baja por venta y revalúo con asiento |
-| 13 | §26 Estados contables completos y valuaciones normativas (EFE, patrimonio, notas, RECPAM, VNR, previsiones, revalúo ME, impuesto diferido) | M/L | Habilitable por empresa según régimen; RECPAM/diferido solo si aplica |
+| 13 | §26 Estados contables completos y valuaciones normativas (EFE, patrimonio, notas, RECPAM, VNR, previsiones, revalúo ME, impuesto diferido) | M/L | EFE + cambios en el patrimonio hechos; RECPAM/diferido/provisiones requieren contador por cliente |
 | 14 | §8 Vistas CRUD a schema declarativo (deuda técnica, una por pantalla) | S/M | Bajo riesgo; sin valor de usuario directo |
 | 15 | §19 Privacidad y retención de datos personales (Ley 25.326) | M | Logs ya purgan; falta correo entrante/adjuntos y derechos del titular |
-| 16 | §27 Seguridad operativa avanzada (restore drills calendarizados con evidencia, auditoría hash-chain, rotación de secretos) | M | Base siempre activa; drills y exportación por plan |
+| 16 | §27 Seguridad operativa avanzada (restore drills calendarizados con evidencia, auditoría hash-chain, rotación de secretos) | M | Drills + cadena + CI + runbook hechos; pentest externo es proceso comercial con SaaS |
 | 17 | §18 Migraciones versionadas expand–contract (`schema_version`) | M | Habilita cortes seguros de §6 sin downtime |
 | 18 | §7 Confianza verificable: fases restantes (cupo progresivo; Fase 3 solo con contraparte real) | M | Fases 1/2/2b hechas; el módulo fiduciario sigue apagado por defecto |
 | 19 | §3 Bandeja de correo Fase A (`.eml` + webhook inbound; IMAP recién en Fase B) | L | Solo si se pide; es superficie nueva de ataque a diseñar |
@@ -501,7 +501,9 @@ Hoy cada sede es una isla (una base por servidor local). Este ítem habilita cad
 
 Dos o más sucursales que deban compartir stock/precios en tiempo casi real. Sin ese disparador, el costo arquitectónico no se justifica: el resto del roadmap (§6 incluida la co-ubicación) asume una base por cliente.
 
-## 25. Integridad contable formal (P0, siempre activa) — [PENDIENTE M]
+## 25. Integridad contable formal (P0, siempre activa) — [COMPLETADO]
+
+**Cierre ✅**: los cuatro bullets de abajo están implementados y verificados en CI, incluido el rechazo a nivel base de datos (test §25 DB: el SQL crudo no puede descuadrar, editar ni borrar líneas/asientos confirmados). Queda solo el homólogo diferido en Postgres (§6, condicional): el trigger/constraint va con la migración de motor.
 
 La base ya es seria (partida doble automática, snapshots inmutables, anulación por contra-asiento, secuencias, cierre mensual/de ejercicio, CAE/QR, Libro IVA, LSD/F.931). Lo que separa «confiamos en el código» de «es imposible registrar descuadrado» es integridad a nivel base de datos y cierre formal. **Nada de esto es habilitable: es invariante para toda empresa.**
 
@@ -523,9 +525,11 @@ Clasificación de todo el frente contable/seguridad (qué va siempre, qué se ha
 - Un `INSERT` crudo descuadrado (fuera de los servicios) es rechazado por la base; un documento con fecha en período cerrado es rechazado por cualquier flujo, incluida la importación.
 - Cerrar y reabrir un ejercicio deja saldo inicial idéntico al cierre anterior, verificado por test de invariantes en CI.
 
-## 26. Estados contables completos y valuaciones normativas (habilitable por empresa) — [PENDIENTE M/L]
+## 26. Estados contables completos y valuaciones normativas (habilitable por empresa) — [EN CURSO]
 
 Cada ítem se habilita por empresa según su régimen (RT simplificada de PyME alcanza con el primer grupo; NIIF plenas solo para perfiles que lo exijan). La adopción concreta la valida un contador matriculado por cliente —esto es desarrollo de software, no asesoría contable—.
+
+**Avance ✅ — Presentación base de EECC (primer bullet, hecho):** Estado de Flujo de Efectivo por método directo (`getEstadoFlujoEfectivo`: clasifica cada asiento con efectivo por contraparte —activo no corriente→inversión, patrimonio/pasivo 2.2→financiación, resto→operativo— y concilia saldo inicial + flujo neto = saldo según mayor de caja/bancos) y Estado de Cambios en el Patrimonio (`getEstadoCambiosPatrimonio`: inicial/aumentos/disminuciones/final por cuenta patrimonial + resultado del período), en Cierres → «Estados Contables (§26)» con endpoints `GET /api/contabilidad/eecc/{flujo-efectivo,cambios-patrimonio}`. Son reportes de lectura: con el ítem apagado o sin usarlos, el cierre se comporta igual. Ya hechos antes: depreciación (§23 ✅) y revalúo ME/depreciación de diferencia de cambio (§7 Fase 2b ✅). **Quedan**: notas mínimas/revelaciones, RECPAM integral, VNR de inventarios, provisiones (incobrables/vacaciones/contingencias), impuesto diferido, beneficios a empleados e instrumentos financieros (NIIF 9) — todos requieren criterio/contador por cliente antes de automatizar asientos; los condicionales NIIF plenas siguen diferidos. Verificado en `tests/eecc.test.js`.
 
 - **Presentación de EECC (RT 8/9)**: Estado de Flujo de Efectivo completo, Estado de Cambios en el Patrimonio y notas mínimas a los estados contables, sobre el mismo motor de reportes declarativos del balance/estado de resultados.
 - **Inflación (RT 6 / NIC 29)**: reexpresión integral en moneda homogénea (RECPAM) de los EECC cuando el cliente está alcanzado por inflación acumulada; los índices IPIM/IPC/UVA ya existen (§7 Fase 2b).
@@ -544,9 +548,11 @@ Cada ítem se habilita por empresa según su régimen (RT simplificada de PyME a
 - Con el ítem apagado, el cierre mensual/de ejercicio se comporta exactamente como hoy.
 - Cada estado/valuación habilitado cuadra contra el mayor (flujo de efectivo reconcilia caja y bancos; el revalúo ME deja la diferencia de cambio asentada y reversible al tipo siguiente).
 
-## 27. Seguridad operativa avanzada (base siempre activa, drills por plan) — [PENDIENTE M]
+## 27. Seguridad operativa avanzada (base siempre activa, drills por plan) — [EN CURSO]
 
 La base de seguridad ya existe (credenciales cifradas en reposo, 2FA obligatorio para admins, ACL por permiso, backups con ensayo de restore verificable, auditorías propias en CI). Falta la capa operativa:
+
+**Avance ✅ — capa operativa hecha**: restore drills calendarizados con evidencia (`restore_drills` + cola mensual del worker + ejecución manual con step-up; drill vencido/fallido alerta en el estado operativo vía `sistema.alerta`), auditoría por entidad con hash-chain verificable y exportable (`GET /api/config/auditoria/{verificar,exportar}`), escaneo de dependencias en CI (`npm audit --audit-level=high` sobre lockfile versionado, repo sin dependencias externas) y runbook de rotación de secretos e incidentes en `docs/SEGURIDAD_OPERATIVA.md`. Queda solo el pentest externo, que es proceso comercial y se agenda con SaaS multi-cliente. Verificado en `tests/backupRecovery.test.js` y `tests/auditoriaCadena.test.js`.
 
 - **Restore drills calendarizados con evidencia**: ensayo periódico programado (cola del worker, mensual por defecto) que restaura el último backup en una base temporal, verifica integridad/conteos y registra evidencia (duración, RPO real, resultado) en una tabla auditable; si el drill vence sin correr, alerta por el estado operativo (§17). Reusa `BackupRestoreService.verificarDesdeBuffer`.
 - **Logs de auditoría append-only con hash-chain**: la auditoría por entidad pasa a ser tamper-evident (cada fila encadena el hash de la anterior) y exportable; la inalterabilidad fuerte de asientos cerrados (§25) comparte el patrón.
