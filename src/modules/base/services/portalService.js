@@ -238,7 +238,60 @@ export class PortalService {
         },
       };
     }
+    if (tipo === 'adjunto') {
+      const adj = this.adjuntoRepo.findById(numId);
+      if (!adj) throw badRequest('Archivo no encontrado.', 404);
+      return {
+        tipo, id: numId, detalle: adj, doc: adj,
+        titulo: adj.nombre_original || `Archivo #${numId}`,
+        numero: '', fecha: '', estado: '', total: null, moneda: 'ARS',
+        contacto_id: null, contacto_nombre: '',
+        lineas: [],
+        documentos: [{ tipo: 'adjunto', id: numId, numero: adj.nombre_original || '', fecha: '', estado: '', download_url: `/api/portal/public/__TOKEN__/descargar` }],
+      };
+    }
     throw badRequest(`Tipo de documento no habilitado para el portal: ${tipo}`);
+  }
+
+  /**
+   * Link compartido con vencimiento para un adjunto (§38): token de portal
+   * (portal_enlaces) con expiración y revocación; la descarga pública
+   * valida el token y cuenta los accesos como el resto del portal.
+   */
+  crearEnlaceAdjunto(adjuntoId, { dias_validez = 30 } = {}, user = null) {
+    const adj = this.adjuntoRepo.findById(Number(adjuntoId));
+    if (!adj) throw badRequest('Archivo no encontrado.', 404);
+    const dias = Math.min(Math.max(Number(dias_validez) || 30, 1), 90);
+    const expiraAt = new Date(Date.now() + dias * 86400000).toISOString();
+    const token = crypto.randomBytes(24).toString('hex');
+    const id = this.portalRepo.create({
+      token,
+      entidad_tipo: 'adjunto',
+      entidad_id: adj.id,
+      contacto_id: null,
+      empresa_id: Number(getActiveEmpresaId() || 1) || 1,
+      expira_at: expiraAt,
+      revocado_at: '',
+      ultimo_acceso_at: '',
+      accesos_count: 0,
+      decision: '',
+      decision_nombre: '',
+      decision_dni: '',
+      decision_email: '',
+      decision_hash: '',
+      decision_at: '',
+      decision_ip: '',
+    }, user);
+    return { id, token, url: `/portal/${token}`, expira_at: expiraAt, entidad_tipo: 'adjunto', entidad_id: adj.id };
+  }
+
+  async resolverDescargaAdjunto(token) {
+    const tk = this._validarToken(token);
+    if (tk.entidad_tipo !== 'adjunto') throw badRequest('Este enlace no es de descarga de archivo.', 404);
+    const { getAdjunto } = await import('./metaService.js');
+    const adj = getAdjunto(Number(tk.entidad_id));
+    if (!adj) throw badRequest('Archivo no encontrado.', 404);
+    return { enlace: tk, adjunto: adj };
   }
 
   async crearEnlace(b = {}, user = null) {
@@ -322,10 +375,11 @@ export class PortalService {
       documentos: (resuelto.documentos || []).map(d => ({
         ...d,
         pdf_url: d.pdf_url ? d.pdf_url.replace('__TOKEN__', tk.token) + dbSuffix : '',
+        download_url: d.download_url ? d.download_url.replace('__TOKEN__', tk.token) + dbSuffix : '',
       })),
       taller_etapas: resuelto.taller_trabajos?.etapas || null,
       taller_etapa: resuelto.taller_etapa || null,
-      pdf_url: (tk.entidad_tipo === 'taller_etapa' || PORTALES_POR_CONTACTO.has(tk.entidad_tipo)) ? '' : `/api/portal/public/${tk.token}/pdf${dbSuffix}`,
+      pdf_url: (tk.entidad_tipo === 'adjunto' || tk.entidad_tipo === 'taller_etapa' || PORTALES_POR_CONTACTO.has(tk.entidad_tipo)) ? '' : `/api/portal/public/${tk.token}/pdf${dbSuffix}`,
       empresa: {
         nombre_fantasia: emp.nombre_fantasia || emp.razon_social || '',
         razon_social: emp.razon_social || '',

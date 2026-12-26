@@ -154,6 +154,11 @@ export class DispatchWorkerService {
         const r = await mod.defaultCobranzaService.procesarRecordatoriosCobranza();
         return { procesados: r.procesados || 0, fallidos: r.fallidos || 0 };
       }));
+      this.registrarCola('adjuntos_texto', async () => {
+        const mod = await import('../../proyectos/services/archivoService.js');
+        const r = mod.defaultArchivoGestionService.procesarTextosAdjuntos({ limite: 25 });
+        return { procesados: r.procesados || 0, fallidos: r.errores || 0 };
+      });
       this.registrarCola('contratos_vencimientos', () => this._procesarPollingPorEmpresas('contratos_vencimientos', async () => {
         const mod = await import('../../proyectos/services/contratoService.js');
         const alertas = mod.defaultContratoService.detectarAlertasVencimiento(null);

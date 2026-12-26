@@ -5,6 +5,11 @@ import {
   createPdfFromContent, convertImagesToPdf, convertCsvToPdf, createAcroFormPdf,
 } from '../../../core/print/pdfToolkit.js';
 import { getAdjunto, saveAdjunto } from '../../base/services/metaService.js';
+import { extraerTextoDocumento } from '../../../core/extraerDocumento.js';
+
+const EXT_TEXTO_ADJUNTO = new Set(['pdf', 'txt', 'md', 'html', 'htm', 'csv', 'docx', 'pptx']);
+const MAX_BYTES_TEXTO_ADJUNTO = 2 * 1024 * 1024;
+const MAX_CHARS_TEXTO_ADJUNTO = 50000;
 
 function badRequest(message, status = 400) {
   const err = new Error(message);
@@ -91,9 +96,46 @@ export class ArchivoGestionService {
     return result;
   }
 
-  listAllAdjuntos({ categoria = '', entidad_tipo = '', q = '' } = {}) {
+  /**
+   * Job de extracción de texto (§38): procesa adjuntos livianos sin texto
+   * (PDF/txt/docx/… sin OCR). Best-effort: lo que no se puede extraer queda
+   * vacío y se reintenta nunca (marcado con texto_extraido_en='omitido:…').
+   */
+  procesarTextosAdjuntos({ limite = 25, maxBytes = MAX_BYTES_TEXTO_ADJUNTO } = {}) {
+    const pendientes = this.adjuntoRepo.query().orderBy('id', 'ASC').limit(10000).all()
+      .filter((a) => !String(a.texto_extraido || '').trim() && !String(a.texto_extraido_en || '').startsWith('omitido'));
+    let procesados = 0;
+    let omitidos = 0;
+    let errores = 0;
+    for (const a of pendientes) {
+      if (procesados >= limite) break;
+      const ext = String(a.nombre_original || '').toLowerCase().match(/\.([a-z0-9]+)$/)?.[1] || '';
+      const tamano = Number(a.tamano || 0);
+      if (!EXT_TEXTO_ADJUNTO.has(ext) || tamano > maxBytes) { omitidos++; continue; }
+      try {
+        const resuelto = this.getAdjuntoFn(a.id);
+        if (!resuelto?.fullPath || !fs.existsSync(resuelto.fullPath)) { omitidos++; continue; }
+        const buffer = fs.readFileSync(resuelto.fullPath);
+        const extraido = extraerTextoDocumento({ buffer, nombreArchivo: a.nombre_original });
+        const texto = String(extraido.texto_plano || '').slice(0, MAX_CHARS_TEXTO_ADJUNTO);
+        this.adjuntoRepo.update(a.id, {
+          texto_extraido: texto || 'omitido: sin texto extraíble',
+          texto_extraido_en: texto ? new Date().toISOString() : 'omitido: sin texto extraíble',
+        });
+        procesados++;
+      } catch {
+        try { this.adjuntoRepo.update(a.id, { texto_extraido_en: 'omitido: sin texto extraíble' }); } catch { /* ignore */ }
+        errores++;
+      }
+    }
+    return { procesados, omitidos, errores };
+  }
+
+  listAllAdjuntos({ categoria = '', entidad_tipo = '', q = '', carpeta_id = null, favorito = null, etiqueta = '' } = {}) {
     const qb = this.adjuntoRepo.query().orderBy('id', 'DESC');
     if (entidad_tipo) qb.where('entidad_tipo', String(entidad_tipo).trim());
+    if (carpeta_id !== null && carpeta_id !== undefined && carpeta_id !== '') qb.where('carpeta_id', Number(carpeta_id));
+    if (favorito !== null && favorito !== undefined && favorito !== '') qb.where('favorito', Number(favorito) ? 1 : 0);
     const cacheEntidades = new Map();
     let rows = qb.all().map((a) => {
       let existe = true;
@@ -101,17 +143,31 @@ export class ArchivoGestionService {
         const resuelto = this.getAdjuntoFn(a.id);
         existe = Boolean(resuelto?.fullPath && fs.existsSync(resuelto.fullPath));
       } catch { existe = false; }
+      let etiquetas = [];
+      try { etiquetas = JSON.parse(a.etiquetas_json || '[]'); } catch { etiquetas = []; }
       return {
         ...a,
+        texto_extraido: undefined,
+        tiene_texto: Boolean(String(a.texto_extraido || '').trim() && !String(a.texto_extraido || '').startsWith('omitido')),
+        etiquetas,
         existe,
         categoria: getCategoria(a.mime_type),
         ...this._resolverEntidadAdjunto(a.entidad_tipo, a.entidad_id, cacheEntidades),
       };
     });
     if (categoria) rows = rows.filter((a) => a.categoria === categoria);
+    if (etiqueta) {
+      const term = String(etiqueta).trim().toLowerCase();
+      rows = rows.filter((a) => (a.etiquetas || []).some((t) => String(t).toLowerCase().includes(term)));
+    }
     if (q && String(q).trim()) {
       const term = String(q).trim().toLowerCase();
-      rows = rows.filter((a) => `${a.nombre_original} ${a.entidad_tipo} ${a.autor_nombre}`.toLowerCase().includes(term));
+      // Búsqueda en nombre y en el texto extraído (§38): el texto se cargó
+      // en la fila cruda; acá se conserva para el filtro y no se devuelve.
+      const porId = new Map();
+      const crudas = this.adjuntoRepo.query().select('id, texto_extraido').limit(100000).all();
+      for (const c of crudas) porId.set(Number(c.id), String(c.texto_extraido || '').toLowerCase());
+      rows = rows.filter((a) => `${a.nombre_original} ${a.entidad_tipo} ${a.autor_nombre} ${porId.get(Number(a.id)) || ''}`.toLowerCase().includes(term));
     }
     return rows;
   }

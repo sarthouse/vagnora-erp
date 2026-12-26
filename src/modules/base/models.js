@@ -372,8 +372,35 @@ export const BASE_MODELS = {
       ruta_relativa: { type: 'TEXT', notNull: true },
       autor_id: { type: 'INTEGER' },
       autor_nombre: { type: 'TEXT', default: '' },
+      // Búsqueda de texto (§38): extracción liviana sin OCR, corrida por job.
+      texto_extraido: { type: 'TEXT', default: '', trim: false },
+      texto_extraido_en: { type: 'TEXT', default: '' },
+      // Organización en Mis archivos (§38): carpeta del árbol de carpetas,
+      // etiquetas libres y favorito.
+      carpeta_id: { type: 'INTEGER', references: 'carpetas(id)', onDelete: 'SET NULL' },
+      etiquetas_json: { type: 'TEXT', notNull: true, default: '[]', trim: false },
+      favorito: { type: 'INTEGER', notNull: true, default: 0, boolean: true },
     },
     indexes: [{ name: 'idx_adjuntos_entidad', columns: ['entidad_tipo', 'entidad_id'] }],
+  },
+
+  // Versionado de adjuntos (§37): snapshot del archivo ANTERIOR a cada
+  // reemplazo (el archivo versionado se conserva en disco tal cual).
+  adjunto_versiones: {
+    table: 'adjunto_versiones',
+    defaultOrder: 'version DESC, id DESC',
+    fields: {
+      adjunto_id: { type: 'INTEGER', notNull: true, references: 'adjuntos(id)', onDelete: 'CASCADE' },
+      version: { type: 'INTEGER', notNull: true, default: 1 },
+      nombre_original: { type: 'TEXT', notNull: true, default: '' },
+      mime_type: { type: 'TEXT', notNull: true, default: 'application/octet-stream' },
+      tamano: { type: 'INTEGER', notNull: true, default: 0 },
+      ruta_relativa: { type: 'TEXT', notNull: true },
+      autor_id: { type: 'INTEGER' },
+      autor_nombre: { type: 'TEXT', default: '' },
+    },
+    constraints: ['UNIQUE(adjunto_id, version)'],
+    indexes: [{ name: 'idx_adjunto_versiones_adjunto', columns: ['adjunto_id', 'version'] }],
   },
 
   portal_enlaces: {
