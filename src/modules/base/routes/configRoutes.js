@@ -16,6 +16,7 @@ import { ENV } from '../../../config/env.js';
 import { hasPermission } from '../services/authService.js';
 import { defaultDispatchWorkerService } from '../services/dispatchWorkerService.js';
 import { defaultDriveBackupService } from '../services/driveBackupService.js';
+import { defaultReportesBiService } from '../services/reportesBiService.js';
 import { defaultCalendarFeedService } from '../../proyectos/services/calendarFeedService.js';
 import { defaultDataExchangeService } from '../services/intercambioDatosService.js';
 import { defaultS3CompatibleService } from '../services/s3CompatibleService.js';
@@ -414,7 +415,9 @@ const router = createRouter()
       err.status = 403;
       throw err;
     }
-    return defaultBackupRestoreService.getEstadoOperativo();
+    return defaultBackupRestoreService.getEstadoOperativo({
+      workerStatusFn: () => defaultDispatchWorkerService.getStatus(),
+    });
   })
   .get('/api/config/backups', ({ query, user }) => {
     if (user && !hasPermission(user, 'sistema.config')) {
@@ -423,6 +426,54 @@ const router = createRouter()
       throw err;
     }
     return defaultDriveBackupService.listRegistros({ limit: query.get('limit') || 50 });
+  })
+  .get('/api/config/bi/fuentes', ({ user }) => {
+    if (user && !hasPermission(user, 'sistema.config')) {
+      const err = new Error('Permiso denegado (sistema.config)');
+      err.status = 403;
+      throw err;
+    }
+    return defaultReportesBiService.listarFuentes(user);
+  })
+  .post('/api/config/bi/ejecutar', ({ body, user }) => {
+    if (user && !hasPermission(user, 'sistema.config')) {
+      const err = new Error('Permiso denegado (sistema.config)');
+      err.status = 403;
+      throw err;
+    }
+    return defaultReportesBiService.ejecutar(body || {}, user);
+  }, { status: 200 })
+  .get('/api/config/bi/definiciones', ({ user }) => {
+    if (user && !hasPermission(user, 'sistema.config')) {
+      const err = new Error('Permiso denegado (sistema.config)');
+      err.status = 403;
+      throw err;
+    }
+    return defaultReportesBiService.listarDefiniciones(user);
+  })
+  .post('/api/config/bi/definiciones', ({ body, user }) => {
+    if (user && !hasPermission(user, 'sistema.config')) {
+      const err = new Error('Permiso denegado (sistema.config)');
+      err.status = 403;
+      throw err;
+    }
+    return defaultReportesBiService.guardarDefinicion(body || {}, user);
+  }, { status: 201 })
+  .post('/api/config/bi/definiciones/:id/ejecutar', ({ params, user }) => {
+    if (user && !hasPermission(user, 'sistema.config')) {
+      const err = new Error('Permiso denegado (sistema.config)');
+      err.status = 403;
+      throw err;
+    }
+    return orNotFound(defaultReportesBiService.ejecutarDefinicion(Number(params.id), user), 'Definición no encontrada');
+  }, { status: 200 })
+  .del('/api/config/bi/definiciones/:id', ({ params, user }) => {
+    if (user && !hasPermission(user, 'sistema.config')) {
+      const err = new Error('Permiso denegado (sistema.config)');
+      err.status = 403;
+      throw err;
+    }
+    return { ok: orNotFound(defaultReportesBiService.eliminarDefinicion(Number(params.id), user) ? true : null, 'Definición no encontrada') };
   })
 
   // --- IMPORTACION CSV / JSON / XLSX ---

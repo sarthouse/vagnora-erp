@@ -894,7 +894,7 @@ export async function renderConfigView() {
                     const m = estadoOp.metricas || {};
                     const a = estadoOp.alertas || [];
                     saludHost.innerHTML = `
-                      <p><span class="muted">Base:</span> ${esc(m.db_mb ?? 0)} MB · <span class="muted">WAL:</span> ${esc(m.wal_mb ?? 0)} MB · <span class="muted">Último respaldo:</span> ${m.ultimo_backup_horas === null || m.ultimo_backup_horas === undefined ? 'sin registro' : `${esc(m.ultimo_backup_horas)} h`} · <span class="muted">Correos fallidos 24 h:</span> ${esc(m.mail_errores_24h ?? 0)} · <span class="muted">POS pendientes de CAE:</span> ${esc(m.pos_pendientes_cae ?? 0)}</p>
+                      <p><span class="muted">Base:</span> ${esc(m.db_mb ?? 0)} MB · <span class="muted">WAL:</span> ${esc(m.wal_mb ?? 0)} MB · <span class="muted">Último respaldo:</span> ${m.ultimo_backup_horas === null || m.ultimo_backup_horas === undefined ? 'sin registro' : `${esc(m.ultimo_backup_horas)} h`} · <span class="muted">Correos fallidos 24 h:</span> ${esc(m.mail_errores_24h ?? 0)} · <span class="muted">POS pendientes de CAE:</span> ${esc(m.pos_pendientes_cae ?? 0)} · <span class="muted">Atraso máx. de colas:</span> ${m.cola_atraso_max_seg === null || m.cola_atraso_max_seg === undefined ? '—' : `${Math.round(Number(m.cola_atraso_max_seg) / 60)} min`} · <span class="muted">Consultas lentas (1 h):</span> ${esc(m.consultas_lentas_ultima_hora ?? 0)}</p>
                       ${a.length ? a.map(al => `<p><span class="badge badge-warn">${esc(al.mensaje)}</span></p>`).join('') : '<p><span class="badge badge-ok">Sin alertas por umbral</span></p>'}`;
                   }
                 }
@@ -946,6 +946,130 @@ export async function renderConfigView() {
                   } catch (err) { toast(err.message, true); }
                   btn.disabled = false;
                 });
+              };
+              await dibujar();
+            },
+          },
+          {
+            id: 'reportes_bi',
+            label: 'Reportes a medida',
+            onMount: async (panelEl) => {
+              panelEl.innerHTML = '<div class="card"><div class="card-header"><div><h2>Reportes a medida</h2></div></div><div id="bi-host"><p class="muted">Cargando…</p></div></div>';
+              const host = panelEl.querySelector('#bi-host');
+              const fuentes = await api('/api/config/bi/fuentes').catch(() => []);
+              if (!fuentes.length) { host.innerHTML = '<p class="muted">Tu usuario no tiene permiso para ver las fuentes de reportes.</p>'; return; }
+              let fuenteActual = fuentes[0].clave;
+              let resultado = null;
+              const fuenteSel = () => fuentes.find((f) => f.clave === fuenteActual) || fuentes[0];
+              const pintarResultado = (res) => {
+                resultado = res;
+                renderDataTable(host.querySelector('#bi-resultado'), {
+                  rows: res.filas || [],
+                  emptyText: 'Sin resultados para esta consulta.',
+                  columns: (res.columnas || []).map((c) => ({ label: c.label, render: (r) => esc(r[c.campo] ?? '—') })),
+                });
+                const btnCsv = host.querySelector('#bi-exportar');
+                if (btnCsv) btnCsv.disabled = !(res.filas || []).length;
+              };
+              const exportarCsv = () => {
+                if (!resultado?.filas?.length) return;
+                const celda = (v) => '"' + String(v ?? '').replace(/"/g, '""') + '"';
+                const csv = [resultado.columnas.map((c) => celda(c.label)).join(';'),
+                  ...resultado.filas.map((r) => resultado.columnas.map((c) => celda(r[c.campo])).join(';'))].join('\n');
+                const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
+                const a = document.createElement('a');
+                a.href = url;
+                a.download = `reporte-${fuenteActual}.csv`;
+                a.click();
+                setTimeout(() => URL.revokeObjectURL(url), 1000);
+              };
+              const leerDefinicion = () => {
+                const f = fuenteSel();
+                const columnas = [...host.querySelectorAll('[data-bi-col]:checked')].map((el) => el.value);
+                const filtros = [];
+                const desde = host.querySelector('#bi-desde')?.value;
+                const hasta = host.querySelector('#bi-hasta')?.value;
+                if (f.campos.some((c) => c.campo === 'fecha')) {
+                  if (desde) filtros.push({ campo: 'fecha', op: '>=', valor: desde });
+                  if (hasta) filtros.push({ campo: 'fecha', op: '<=', valor: `${hasta}T23:59:59` });
+                }
+                const agrupar = host.querySelector('#bi-agrupar')?.value || null;
+                const fnAgg = host.querySelector('#bi-agg-fn')?.value || 'ninguno';
+                const campoAgg = host.querySelector('#bi-agg-campo')?.value || '';
+                const agregados = fnAgg !== 'ninguno' && campoAgg ? [{ campo: campoAgg, fn: fnAgg }] : [];
+                return { fuente: fuenteActual, columnas, agrupar: agrupar || null, agregados, filtros, limite: 500 };
+              };
+              const ejecutarActual = async () => {
+                try {
+                  const res = await api('/api/config/bi/ejecutar', { method: 'POST', body: leerDefinicion() });
+                  pintarResultado(res);
+                } catch (err) { toast(err.message, true); }
+              };
+              const dibujar = async () => {
+                const definiciones = await api('/api/config/bi/definiciones').catch(() => []);
+                const f = fuenteSel();
+                const tieneFecha = f.campos.some((c) => c.campo === 'fecha');
+                host.innerHTML = `
+                  <p class="muted">Armá tu consulta con campos permitidos: nunca escribís SQL. Podés agrupar, agregar (suma/promedio/mín/máx/conteo) y guardar la definición para reutilizarla o exportarla.</p>
+                  <div class="form-grid">
+                    <label>Fuente<select id="bi-fuente" class="input">${fuentes.map((x) => `<option value="${esc(x.clave)}" ${x.clave === fuenteActual ? 'selected' : ''}>${esc(x.label)}</option>`).join('')}</select></label>
+                    <label>Agrupar por<select id="bi-agrupar" class="input"><option value="">Sin agrupar</option>${f.campos.map((c) => `<option value="${esc(c.campo)}">${esc(c.label)}</option>`).join('')}</select></label>
+                    <label>Agregado<select id="bi-agg-fn" class="input"><option value="ninguno">Ninguno</option><option value="sum">Suma</option><option value="count">Conteo</option><option value="avg">Promedio</option><option value="min">Mínimo</option><option value="max">Máximo</option></select></label>
+                    <label>Campo del agregado<select id="bi-agg-campo" class="input">${f.camposNumericos.map((c) => `<option value="${esc(c)}">${esc(c)}</option>`).join('')}</select></label>
+                    ${tieneFecha ? `<label>Desde<input type="date" id="bi-desde" class="input"></label><label>Hasta<input type="date" id="bi-hasta" class="input"></label>` : ''}
+                  </div>
+                  <h3 class="mt-md">Columnas</h3>
+                  <div class="checkbox-group">
+                    ${f.campos.map((c) => `<label class="checkbox-field"><input type="checkbox" data-bi-col value="${esc(c.campo)}" ${c.campo === 'fecha' || c.campo === 'total' ? 'checked' : ''}><span>${esc(c.label)}</span></label>`).join('')}
+                  </div>
+                  <div class="actions mt-md">
+                    <button type="button" class="btn btn-primary" id="bi-ejecutar">Ejecutar</button>
+                    <button type="button" class="btn btn-secondary" id="bi-exportar" disabled>Exportar CSV</button>
+                  </div>
+                  <div class="card-body mt-md"><div id="bi-resultado"></div></div>
+                  <h3 class="mt-md">Guardar esta consulta</h3>
+                  <div class="form-grid">
+                    <label>Nombre<input type="text" id="bi-nombre" class="input" placeholder="Ej. Margen mensual por canal"></label>
+                  </div>
+                  <div class="actions mt-md"><button type="button" class="btn btn-secondary" id="bi-guardar">Guardar definición</button></div>
+                  <div class="card-body mt-md"><h3>Definiciones guardadas</h3><div id="bi-defs"></div></div>`;
+                renderDataTable(host.querySelector('#bi-defs'), {
+                  rows: definiciones || [],
+                  emptyText: 'Todavía no guardaste ninguna definición.',
+                  columns: [
+                    { label: 'Nombre', render: (r) => esc(r.nombre || '—') },
+                    { label: 'Fuente', render: (r) => esc(r.fuente || '—') },
+                    {
+                      label: 'Acciones', align: 'right',
+                      render: (r) => `<button type="button" class="btn btn-sm" data-bi-ejecutar-def="${esc(r.id)}">Ejecutar</button> <button type="button" class="btn btn-sm btn-danger" data-bi-borrar-def="${esc(r.id)}">Borrar</button>`,
+                    },
+                  ],
+                });
+                host.querySelector('#bi-fuente')?.addEventListener('change', (ev) => { fuenteActual = ev.target.value; dibujar(); });
+                host.querySelector('#bi-ejecutar')?.addEventListener('click', ejecutarActual);
+                host.querySelector('#bi-exportar')?.addEventListener('click', exportarCsv);
+                host.querySelector('#bi-guardar')?.addEventListener('click', async () => {
+                  const nombre = host.querySelector('#bi-nombre')?.value?.trim();
+                  if (!nombre) { toast('Poné un nombre a la definición.', true); return; }
+                  try {
+                    await api('/api/config/bi/definiciones', { method: 'POST', body: { nombre, fuente: fuenteActual, definicion: leerDefinicion() } });
+                    toast('Definición guardada');
+                    await dibujar();
+                  } catch (err) { toast(err.message, true); }
+                });
+                host.querySelectorAll('[data-bi-ejecutar-def]').forEach((btn) => btn.addEventListener('click', async () => {
+                  try {
+                    const res = await api(`/api/config/bi/definiciones/${btn.dataset.biEjecutarDef}/ejecutar`, { method: 'POST', body: {} });
+                    pintarResultado(res);
+                    host.querySelector('#bi-resultado')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                  } catch (err) { toast(err.message, true); }
+                }));
+                host.querySelectorAll('[data-bi-borrar-def]').forEach((btn) => btn.addEventListener('click', async () => {
+                  if (!(await showConfirmModal('¿Borrar esta definición guardada?', { title: 'Borrar definición', confirmText: 'Borrar' }))) return;
+                  try { await api(`/api/config/bi/definiciones/${btn.dataset.biBorrarDef}`, { method: 'DELETE' }); await dibujar(); }
+                  catch (err) { toast(err.message, true); }
+                }));
+                if (resultado) pintarResultado(resultado);
               };
               await dibujar();
             },
