@@ -2615,9 +2615,16 @@ export async function renderMensajesView() {
     root.querySelector('#msg-grabar-detener')?.focus();
   };
 
-  const mostrarAyudaComandos = () => {
+  const mostrarAyudaComandos = (forzarAbierto = false) => {
     const pop = root.querySelector('#msg-ayuda-pop');
-    if (pop) pop.hidden = !pop.hidden;
+    if (!pop) return;
+    const abrir = forzarAbierto ? true : pop.hidden;
+    if (abrir) {
+      // Un solo menú a la vez: si está el desplegable de comandos, se cierra.
+      const caja = root.querySelector('#msg-comandos');
+      if (caja) { caja.hidden = true; caja.innerHTML = ''; comandosVisibles = []; }
+    }
+    pop.hidden = !abrir;
   };
 
   const crearTareaDesdeComposer = async (arg) => {
@@ -2640,6 +2647,8 @@ export async function renderMensajesView() {
   const procesarComando = (texto) => {
     const [primero, ...resto] = texto.split(/\s+/);
     const arg = resto.join(' ').trim();
+    // /ayuda no es un comando del bot: abre el menú de comandos (único) y no se envía.
+    if (primero === '/ayuda') { mostrarAyudaComandos(true); return true; }
     if (primero === '/tarea') { void crearTareaDesdeComposer(arg); return true; }
     if (primero === '/buscar') {
       filtroBusqueda = arg;
@@ -3680,7 +3689,6 @@ export async function renderMensajesView() {
     });
   };
   const COMANDOS = [
-    { cmd: '/ayuda', desc: 'Muestra los comandos disponibles' },
     { cmd: '/canal', desc: 'Crea un canal nuevo con ese nombre' },
     { cmd: '/buscar', desc: 'Filtra el hilo actual por ese texto' },
     { cmd: '/ir', desc: 'Salta a un canal o a una conversación' },
@@ -3705,6 +3713,9 @@ export async function renderMensajesView() {
       .filter((c) => c.cmd.startsWith(q));
     comandosVisibles = [...deComandos, ...dePlantillas];
     if (!comandosVisibles.length) { caja.hidden = true; caja.innerHTML = ''; return; }
+    // Un solo menú a la vez: el desplegable cierra el pop de ayuda si estaba abierto.
+    const popAyuda = root.querySelector('#msg-ayuda-pop');
+    if (popAyuda) popAyuda.hidden = true;
     caja.hidden = false;
     caja.innerHTML = comandosVisibles.map((c, idx) => `
       <button type="button" class="msg-comando-item" data-comando-idx="${idx}">
