@@ -6,7 +6,11 @@
 
 ## Sin publicar (dev)
 
-Cambios ya mergeados en trabajo sobre `dev`, pendientes de próximo tag:
+Sin cambios todavía.
+
+## v0.10.0 - 2026-12-26
+
+Cambios incluidos en esta versión:
 
 ### Contabilidad y planificación
 
@@ -35,7 +39,7 @@ Cambios ya mergeados en trabajo sobre `dev`, pendientes de próximo tag:
 - **Conversaciones**: menú de comandos unificado (`/ayuda` abre el menú, sin enviar nada al bot), el rayito queda solo para respuestas rápidas, búsqueda global desde la sidebar andando, y `/estado` guarda efectivamente tu texto de presencia.
 - **Borradores y llamadas con salud**: lo que escribís en un chat queda guardado aunque cambies de conversación (y se borra al enviar); si tu servidor TURN se cae, el estado operativo avisa en vez de enterarte cuando un cliente no puede conectar.
 - **IA en la conversación**: con la IA del bot activada, el encabezado del hilo suma «Resumir» (síntesis de los últimos mensajes) y «Sugerir respuesta» (borrador editable en el composer, nunca se envía solo).
-- **Bot con permisos e IA con datos**: cada comando pide el mismo permiso que su pantalla (sin permiso, el bot lo avisa), y con `ia <pregunta>` —si la IA del bot está activada— podés preguntar en lenguaje natural (ventas del mes, saldo de caja, vencimientos) y la respuesta sale de consultar herramientas de solo lectura con tu permiso, sin inventar números.
+- **«Cambio incompatible:» Bot con permisos e IA con datos**: cada comando pide el mismo permiso que su pantalla (sin permiso, el bot lo avisa) —los usuarios que antes podían pedir `caja`/`costos`/`ventas` sin el permiso del módulo ahora reciben la negativa— y con `ia <pregunta>` —si la IA del bot está activada— podés preguntar en lenguaje natural (ventas del mes, saldo de caja, vencimientos) y la respuesta sale de consultar herramientas de solo lectura con tu permiso, sin inventar números.
 
 ### Informes y correo
 
