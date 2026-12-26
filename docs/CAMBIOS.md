@@ -3,6 +3,17 @@
 > Resumen público por versión. El detalle ítem por ítem (con commits) vive en [COMPLETADOS.md](COMPLETADOS.md) y en el historial git de cada tag.
 > Las versiones se reconstruyeron desde los tags `v0.1.0` a `v0.7.1` y el changelog de tandas; la sección v0.8.0 reúne todo lo hecho después de v0.7.1.
 
+## v0.9.1 - 2026-12-26
+
+### Canales online
+
+- **CUIT validado contra el padrón ARCA (opt-in por tienda WooCommerce)**: al importar clientes, si activás la opción en la configuración de la tienda, el CUIT se contrasta con el padrón oficial para determinar la condición frente al IVA (Responsable Inscripto, Monotributo, Exento o Consumidor Final). El DNI siempre queda como Consumidor Final, y el tipo de documento que declara tu tienda se mapea automáticamente. Si el servicio no responde, la importación sigue sin interrupciones.
+
+### Correcciones y robustez
+
+- **Libro IVA**: los documentos LE, LC y CI se reportan ahora con su código AFIP correcto (antes caían en un código genérico).
+- **Auditoría de código reforzada**: nuevos chequeos automáticos que impiden duplicar registros y mapeos fuera de su fuente única (sin impacto visible).
+
 ## v0.9.0 - 2026-12-26
 
 ### Contabilidad más sólida
