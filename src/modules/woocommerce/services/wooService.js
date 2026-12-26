@@ -10,7 +10,7 @@ import { listDatabases } from '../../base/services/dbManagerService.js';
 import { createVenta, generarNotaCreditoDesdeVenta } from '../../ventas/services/ventaService.js';
 import { createCobro } from '../../tesoreria/services/cobrosService.js';
 import { resolverPrecioLista } from '../../comercial/services/condicionesComercialesService.js';
-import { createContacto, updateContacto } from '../../contactos/services/contactoService.js';
+import { createContacto, updateContacto, buscarContactoPorIdentidad } from '../../contactos/services/contactoService.js';
 import { extraerIdsMpPagoDesdeMeta, extraerIdsMpPreferenciaDesdeMeta } from './mpMeta.js';
 import { createPlantilla, calcularStockDisponibleProducto, upsertVinculoProductoTienda, resolverVinculoPorItem, resolverVinculoPorProducto, vinculoProductoTiendaRepo } from '../../inventario/services/productoService.js';
 import { getJurisdiccionByProvincia } from '../../../../public/lib/jurisdicciones.js';
@@ -518,20 +518,13 @@ export function resolveOrUpsertContactoFromWoo(wooObj, cfg = null, user = null) 
   const pais = billing.country === 'AR' || !billing.country ? 'Argentina' : String(billing.country);
   const telefono = normalizeDigits(billing.phone || '');
 
-  let contacto = null;
-  if (wooCustomerId > 0) {
-    contacto = contactoRepo.query().where('woo_id', wooCustomerId).get();
-  }
-  const docBusqueda = dni || fiscalCuit;
-  if (!contacto && docBusqueda) {
-    const candidatos = contactoRepo.query().where('cuit', '!=', '').all();
-    contacto = candidatos.find(c => normalizeDigits(c.cuit) === docBusqueda) || null;
-  }
-  if (!contacto && email) {
-    const emailLower = email.toLowerCase();
-    const candidatos = contactoRepo.query().where('email', '!=', '').all();
-    contacto = candidatos.find(c => String(c.email || '').trim().toLowerCase() === emailLower) || null;
-  }
+  // Identidad única entre canales: id externo → CUIT normalizado → email.
+  let contacto = buscarContactoPorIdentidad({
+    campoExterno: 'woo_id',
+    idExterno: wooCustomerId,
+    cuit: dni || fiscalCuit,
+    email,
+  });
 
   if (!contacto) {
     const docFinal = fiscalCuit || dni;
@@ -585,7 +578,13 @@ export function resolveOrUpsertContactoFromWoo(wooObj, cfg = null, user = null) 
     if (!contacto.categoria) patch.categoria = 'WooCommerce';
     if (!Number(contacto.es_cliente)) patch.es_cliente = 1;
     if (Object.keys(patch).length > 0) {
-      updateContacto(contacto.id, patch);
+      try {
+        updateContacto(contacto.id, patch);
+      } catch {
+        // Un dato legado del contacto (ej. CUIT con checksum inválido) no
+        // debe tumbar la importación del pedido: el patch va por repo.
+        contactoRepo.update(contacto.id, patch);
+      }
       contacto = contactoRepo.findById(contacto.id);
     }
   }

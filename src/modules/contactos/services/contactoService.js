@@ -365,6 +365,33 @@ export class ContactoService {
     });
   }
 
+  /**
+   * Identidad única entre canales de venta (§29 integraciones): busca un
+   * contacto existente por id externo del canal, CUIT (normalizado, sin
+   * depender del formato guardado) o email, en ese orden. Los canales lo
+   * usan antes de crear un cliente nuevo para que la misma persona no se
+   * duplique entre WooCommerce, Mercado Libre y la tienda propia.
+   */
+  buscarPorIdentidadCanal({ campoExterno = '', idExterno = null, cuit = '', email = '' } = {}) {
+    if (['woo_id', 'meli_buyer_id'].includes(campoExterno) && Number(idExterno) > 0) {
+      const porId = this.contactoRepo.query().where(campoExterno, Number(idExterno)).get();
+      if (porId) return porId;
+    }
+    const doc = soloDigitosDocumento(String(cuit || ''));
+    if (doc) {
+      const encontrado = this.contactoRepo.query().where('cuit', '!=', '').all()
+        .find((c) => soloDigitosDocumento(String(c.cuit || '')) === doc);
+      if (encontrado) return encontrado;
+    }
+    const emailNorm = String(email || '').trim().toLowerCase();
+    if (emailNorm) {
+      const encontrado = this.contactoRepo.query().where('email', '!=', '').all()
+        .find((c) => String(c.email || '').trim().toLowerCase() === emailNorm);
+      if (encontrado) return encontrado;
+    }
+    return null;
+  }
+
   deleteCategoriaContacto(id) {
     const ex = this.categoriaContactoRepo.findById(Number(id));
     if (!ex) return false;
@@ -384,6 +411,7 @@ export const createContacto = (b) => defaultContactoService.createContacto(b);
 export const geocodificarContacto = (id) => defaultContactoService.geocodificarContacto(id);
 export const updateContacto = (id, b) => defaultContactoService.updateContacto(id, b);
 export const deleteContacto = (id) => defaultContactoService.deleteContacto(id);
+export const buscarContactoPorIdentidad = (identidad) => defaultContactoService.buscarPorIdentidadCanal(identidad);
 export const listCategoriasContactos = () => defaultContactoService.listCategoriasContactos();
 export const createCategoriaContacto = (b) => defaultContactoService.createCategoriaContacto(b);
 export const updateCategoriaContacto = (id, b) => defaultContactoService.updateCategoriaContacto(id, b);

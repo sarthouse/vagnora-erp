@@ -5,7 +5,7 @@ import { MODELS } from '../../../db/models.js';
 import { getCurrentDbName, runWithDatabase } from '../../../db.js';
 import { getActiveEmpresaId, runWithEmpresa } from '../../../core/empresaContext.js';
 import { listDatabases } from '../../base/services/dbManagerService.js';
-import { createContacto, updateContacto } from '../../contactos/services/contactoService.js';
+import { createContacto, updateContacto, buscarContactoPorIdentidad } from '../../contactos/services/contactoService.js';
 import { createVenta, generarNotaCreditoDesdeVenta, updateVenta } from '../../ventas/services/ventaService.js';
 import { createCobro } from '../../tesoreria/services/tesoreriaService.js';
 import { calcularStockDisponibleProducto, upsertVinculoProductoTienda, resolverVinculoPorItem, vinculoProductoTiendaRepo } from '../../inventario/services/productoService.js';
@@ -1047,12 +1047,15 @@ export function procesarOrdenMeli(order, { billingInfo = null, shipment = null, 
     }
 
     const mappedCli = mapBillingInfoToContacto(order, billingInfo, shipment);
-    let contacto = order.buyer?.id
-      ? contactoRepo.query().where('meli_buyer_id', Number(order.buyer.id)).get()
-      : null;
-    if (!contacto && mappedCli.cuit) {
-      contacto = contactoRepo.query().where('cuit', mappedCli.cuit).get();
-    }
+    // Identidad única entre canales: id externo → CUIT normalizado → email
+    // (antes Meli solo matcheaba por id y CUIT exacto, duplicando clientes
+    // que ya existían por otro canal).
+    let contacto = buscarContactoPorIdentidad({
+      campoExterno: 'meli_buyer_id',
+      idExterno: order.buyer?.id ? Number(order.buyer.id) : null,
+      cuit: mappedCli.cuit,
+      email: mappedCli.email,
+    });
     if (contacto) {
       updateContacto(contacto.id, {
         ...mappedCli,
