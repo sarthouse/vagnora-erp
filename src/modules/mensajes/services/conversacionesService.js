@@ -2622,6 +2622,157 @@ export class ConversacionesService {
   }
 
 
+  /** Catálogo Bot v2 (§15): herramientas de solo lectura para la IA del bot. */
+  _catalogoHerramientasIa() {
+    return [
+      { nombre: 'stock_producto', descripcion: 'Stock disponible y mínimo de un producto buscado por nombre, SKU o código de barras', parametros: { consulta: 'texto a buscar' } },
+      { nombre: 'ventas_periodo', descripcion: 'Cantidad y total de ventas confirmadas en un período', parametros: { desde: 'fecha AAAA-MM-DD (opcional, default hace 29 días)', hasta: 'fecha AAAA-MM-DD (opcional, default hoy)' } },
+      { nombre: 'saldo_caja', descripcion: 'Saldo total y por cuenta de caja, bancos y billeteras', parametros: {} },
+      { nombre: 'vencimientos', descripcion: 'Cheques de terceros por vencer y facturas por cobrar próximas a vencer', parametros: { dias: 'días hacia adelante (default 7, máximo 30)' } },
+      { nombre: 'ordenes_activas', descripcion: 'Órdenes de producción activas, cantidad por estado y próximas a objetivo', parametros: {} },
+      { nombre: 'resumen_hoy', descripcion: 'Resumen de hoy: ventas, compras y cajas abiertas', parametros: {} },
+    ];
+  }
+
+  async _ejecutarHerramientaIa(nombre, args = {}, user) {
+    const empresaId = this._empresaActiva(user);
+    const exigir = (permiso) => {
+      if (!hasPermission(user, permiso)) {
+        throw new Error(`No tenés permiso para eso (${permiso}). Pedile a un administrador que te lo asigne.`);
+      }
+    };
+    const repoDe = (model) => new BaseRepository({ model });
+    const isoFecha = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+    const normTxt = (v) => String(v || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+    const esFechaValida = (v) => /^\d{4}-\d{2}-\d{2}$/.test(String(v || ''));
+
+    if (nombre === 'stock_producto') {
+      exigir('inventario.ver');
+      const consulta = String(args.consulta || '').trim();
+      if (!consulta) throw new Error('Falta el producto a consultar.');
+      const q = normTxt(consulta);
+      const virtuales = new Set(repoDe(MODELS.ubicaciones).query().select('id', 'codigo', 'tipo').all()
+        .filter((u) => u.tipo === 'virtual' || String(u.codigo || '').startsWith('VIRT-'))
+        .map((u) => Number(u.id)));
+      const productos = repoDe(MODELS.productos).query().where('empresa_id', empresaId).limit(500).all()
+        .filter((p) => normTxt(`${p.nombre} ${p.sku} ${p.codigo_barras}`).includes(q)).slice(0, 5);
+      const quants = repoDe(MODELS.stock_quants).query().limit(5000).all();
+      return {
+        productos: productos.map((p) => {
+          const disp = quants.filter((x) => Number(x.producto_id) === Number(p.id) && !virtuales.has(Number(x.ubicacion_id)))
+            .reduce((acc, x) => acc + Number(x.cantidad || 0) - Number(x.cantidad_reservada || 0), 0);
+          return {
+            nombre: p.nombre, sku: p.sku || '', disponibles: disp,
+            stock_minimo: Number(p.stock_minimo || 0),
+            bajo_minimo: Number(p.stock_minimo || 0) > 0 && disp <= Number(p.stock_minimo || 0),
+          };
+        }),
+      };
+    }
+
+    if (nombre === 'ventas_periodo') {
+      exigir('ventas.ver');
+      const hoy = new Date();
+      const hasta = esFechaValida(args.hasta) ? String(args.hasta) : isoFecha(hoy);
+      let desde = esFechaValida(args.desde) ? String(args.desde) : '';
+      if (!desde) { const d = new Date(hoy); d.setDate(d.getDate() - 29); desde = isoFecha(d); }
+      if (desde > hasta) throw new Error('La fecha desde no puede ser posterior a la fecha hasta.');
+      const filas = repoDe(MODELS.ventas).query().where('empresa_id', empresaId)
+        .whereBetween('fecha', [desde, hasta]).limit(10000).all()
+        .filter((v) => ['Confirmada', 'Entregada'].includes(String(v.estado || '')));
+      const total = Number(filas.reduce((a, v) => a + Number(v.total || 0), 0).toFixed(2));
+      return {
+        desde, hasta, cantidad: filas.length, total,
+        ticket_promedio: filas.length ? Number((total / filas.length).toFixed(2)) : 0,
+      };
+    }
+
+    if (nombre === 'saldo_caja') {
+      exigir('tesoreria.ver');
+      const cuentas = repoDe(MODELS.cuentas).query().where('empresa_id', empresaId).where('activa', 1).all();
+      return {
+        total: Number(cuentas.reduce((a, c) => a + Number(c.saldo_actual || 0), 0).toFixed(2)),
+        cuentas: cuentas.slice(0, 10).map((c) => ({ nombre: c.nombre, tipo: c.tipo, moneda: c.moneda, saldo: Number(c.saldo_actual || 0) })),
+      };
+    }
+
+    if (nombre === 'vencimientos') {
+      const hoy = new Date();
+      const hoyStr = isoFecha(hoy);
+      const dias = Math.min(30, Math.max(0, Math.trunc(Number(args.dias) || 7)));
+      const hastaD = new Date(hoy); hastaD.setDate(hastaD.getDate() + dias);
+      const hastaStr = isoFecha(hastaD);
+      const salida = { desde: hoyStr, hasta: hastaStr };
+      let vioAlguno = false;
+      if (hasPermission(user, 'tesoreria.ver')) {
+        vioAlguno = true;
+        const cheques = repoDe(MODELS.cheques).query()
+          .where('origen', 'terceros').where('estado', 'En Cartera')
+          .whereBetween('fecha_pago', [hoyStr, hastaStr]).orderBy('fecha_pago', 'ASC').limit(10).all();
+        salida.cheques_terceros = cheques.map((c) => ({ numero: c.numero, fecha_pago: c.fecha_pago, monto: Number(c.monto || 0) }));
+        salida.cheques_total = Number(cheques.reduce((a, c) => a + Number(c.monto || 0), 0).toFixed(2));
+      }
+      if (hasPermission(user, 'ventas.ver')) {
+        vioAlguno = true;
+        const ventas = repoDe(MODELS.ventas).query().where('empresa_id', empresaId)
+          .whereIn('estado', ['Confirmada', 'Entregada'])
+          .whereBetween('fecha_vencimiento', [hoyStr, hastaStr]).orderBy('fecha_vencimiento', 'ASC').limit(1000).all();
+        salida.facturas_por_cobrar = ventas.slice(0, 10)
+          .map((v) => ({ numero: v.numero || `#${v.id}`, fecha_vencimiento: v.fecha_vencimiento, total: Number(v.total || 0) }));
+        salida.facturas_cantidad = ventas.length;
+      }
+      if (!vioAlguno) throw new Error('No tenés permiso para eso (tesoreria.ver). Pedile a un administrador que te lo asigne.');
+      return salida;
+    }
+
+    if (nombre === 'ordenes_activas') {
+      exigir('produccion.ver');
+      const plantillas = new Map(repoDe(MODELS.producto_plantillas).query().where('empresa_id', empresaId)
+        .select('id', 'nombre').limit(2000).all().map((x) => [Number(x.id), x.nombre || '']));
+      const activas = repoDe(MODELS.ordenes_produccion).query().where('empresa_id', empresaId).limit(5000).all()
+        .filter((o) => !['Completada', 'Entregada', 'Cancelada', 'Anulada'].includes(String(o.estado || '')))
+        .sort((a, b) => String(a.fecha_objetivo || '9999').localeCompare(String(b.fecha_objetivo || '9999')));
+      const porEstado = {};
+      for (const o of activas) porEstado[o.estado || 'Sin estado'] = (porEstado[o.estado || 'Sin estado'] || 0) + 1;
+      return {
+        cantidad: activas.length,
+        por_estado: porEstado,
+        proximas: activas.slice(0, 5).map((o) => ({
+          codigo: o.codigo || `#${o.id}`, producto: plantillas.get(Number(o.plantilla_id)) || '',
+          estado: o.estado || '', fecha_objetivo: o.fecha_objetivo || '',
+        })),
+      };
+    }
+
+    if (nombre === 'resumen_hoy') {
+      exigir('ventas.ver');
+      const hoyStr = isoFecha(new Date());
+      const ventasHoy = repoDe(MODELS.ventas).query().where('empresa_id', empresaId).where('fecha', hoyStr).limit(10000).all()
+        .filter((v) => ['Confirmada', 'Entregada'].includes(String(v.estado || '')));
+      const salida = {
+        ventas_hoy: {
+          cantidad: ventasHoy.length,
+          total: Number(ventasHoy.reduce((a, v) => a + Number(v.total || 0), 0).toFixed(2)),
+        },
+      };
+      if (hasPermission(user, 'compras.ver')) {
+        const comprasHoy = repoDe(MODELS.compras).query().where('empresa_id', empresaId).where('fecha', hoyStr).limit(10000).all()
+          .filter((c) => String(c.estado || '') === 'Confirmado');
+        salida.compras_hoy = {
+          cantidad: comprasHoy.length,
+          total: Number(comprasHoy.reduce((a, c) => a + Number(c.total || 0), 0).toFixed(2)),
+        };
+      }
+      if (hasPermission(user, 'tesoreria.ver')) {
+        const abiertas = repoDe(MODELS.caja_sesiones).query().where('empresa_id', empresaId).where('estado', 'Abierta').all();
+        salida.cajas_abiertas = abiertas.length;
+      }
+      return salida;
+    }
+
+    throw new Error(`Herramienta no soportada: ${nombre}.`);
+  }
+
   async procesarComandoBot(user, textoCrudo) {
     const uid = this._validarParticipante(user);
     const empresaId = this._empresaActiva(user);
@@ -3190,7 +3341,12 @@ export class ConversacionesService {
       const pregunta = argTrasPrefijo('ia');
       if (!pregunta) return 'Escribí tu pregunta después de ia: `ia <pregunta>`.';
       try {
-        return await this.iaService.preguntar(user, pregunta);
+        // Bot v2 (§15): la IA elige una herramienta de solo lectura (con su
+        // propio permiso) y redacta solo con los datos que devuelve.
+        return await this.iaService.preguntarConHerramientas(user, pregunta, {
+          herramientas: this._catalogoHerramientasIa(),
+          ejecutar: (nombre, argumentos) => this._ejecutarHerramientaIa(nombre, argumentos, user),
+        });
       } catch (err) {
         return `No pude responder eso ahora: ${err.message}`;
       }

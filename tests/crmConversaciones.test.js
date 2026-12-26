@@ -144,6 +144,8 @@ test('Interacciones: llamada y reunion son canales validos de la bitacora', asyn
 
 import * as authSvc from '../src/modules/base/services/authService.js';
 import { ConversacionesService } from '../src/modules/mensajes/services/conversacionesService.js';
+import { IaService } from '../src/modules/mensajes/services/iaService.js';
+import * as ventaSvc from '../src/modules/ventas/services/ventaService.js';
 
 test('Bot interno: grafico flujo adjunta SVG, agenda responde texto y orden sin término instruye', async () => {
   await withIsolatedDb(async () => {
@@ -182,6 +184,49 @@ test('Bot interno: los comandos de datos exigen el permiso de su pantalla', asyn
     // Con el permiso alcanza: 'caja' deja de ser denegado.
     const conPermiso = { ...restringido, permisos: ['tesoreria.ver'] };
     assert.doesNotMatch(await svc.procesarComandoBot(conPermiso, 'caja'), /No tenés permiso/);
+  });
+});
+
+test('Bot v2 (§15): ia ejecuta la herramienta de solo lectura con permiso y redacta con los datos reales', async () => {
+  await withIsolatedDb(async () => {
+    const admin = authSvc.setupInitialAdmin({ username: 'botv2', nombre: 'Bot V2', password: 'Password123!' });
+    const user = { ...admin.user, empresa_id: admin.user.empresa_id || 1 };
+    const cliId = contactoRepo.create({ nombre: 'Cliente Bot V2', es_cliente: 1 });
+    ventaSvc.createVenta({
+      contacto_id: cliId, fecha: '2026-11-10', caracter: 'interno', tipo_comprobante: 'FX',
+      lineas: [{ descripcion: 'Servicio', cantidad: 1, precio_unitario: 4000 }],
+    });
+
+    let iaCalls = 0;
+    const cuerpos = [];
+    let respuestas = [
+      JSON.stringify({ herramienta: 'ventas_periodo', argumentos: { desde: '2026-11-01', hasta: '2026-11-30' } }),
+      'En noviembre vendiste $ 4.000.',
+    ];
+    const iaSvc = new IaService({
+      featureFn: () => true,
+      fetchFn: async (url, init) => {
+        cuerpos.push(String(init?.body || ''));
+        const text = respuestas[Math.min(iaCalls, respuestas.length - 1)];
+        iaCalls += 1;
+        return { ok: true, json: async () => ({ candidates: [{ content: { parts: [{ text }] } }] }) };
+      },
+    });
+    iaSvc.guardarConfig(user, { proveedor: 'gemini', api_key: 'gm-key', activo: true });
+    const svc = new ConversacionesService({ iaService: iaSvc });
+
+    const r = await svc.procesarComandoBot(user, 'ia ¿cuánto vendí en noviembre?');
+    assert.equal(r, 'En noviembre vendiste $ 4.000.');
+    assert.equal(iaCalls, 2);
+    assert.match(cuerpos[1], /4000/, 'la segunda llamada redacta con el total real de la herramienta');
+
+    // Sin ventas.ver la herramienta no ejecuta: permiso legible y sin redactar.
+    iaCalls = 0;
+    respuestas = [JSON.stringify({ herramienta: 'ventas_periodo', argumentos: {} })];
+    const restringido = { id: user.id, empresa_id: user.empresa_id, es_admin: false, permisos: [] };
+    const r2 = await svc.procesarComandoBot(restringido, 'ia ¿cuánto vendí este mes?');
+    assert.match(r2, /No pude consultar eso:.*ventas\.ver/);
+    assert.equal(iaCalls, 1);
   });
 });
 
