@@ -15,6 +15,7 @@
 - ✅ **Calendario fiscal (§32):** tabla anual de vencimientos por impuesto/terminación de CUIT editable, próximos vencimientos según el CUIT configurado y alerta en el estado operativo.
 - ✅ **Pago automático de recurrentes (§32):** confirmar un borrador recurrente crea el pago vinculado desde la cuenta de tesorería de la plantilla cancelando la por pagar acreditada (idempotente); de paso nace `confirmarAsiento` (antes los borradores no tenían camino de confirmación) con su botón en el Libro Diario.
 - ✅ **Aprobación de OC por monto (§33, primer ítem):** umbral configurable; sobre él, enviar/convertir una orden de compra exige `compras.aprobar` y sin permiso queda Pendiente Aprobación.
+- ✅ **Puente pronóstico→OC (§33):** botón en Flujo de Stock que genera la orden de compra borrador desde la cantidad sugerida del pronóstico de ventas, con proveedor habitual o elegido.
 
 ## 2026-12-26 - Cierre contable y seguridad operativa (dev, sin publicar)
 

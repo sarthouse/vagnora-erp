@@ -99,6 +99,7 @@ router.post('/api/ordenes-compra/:id/lineas', ({ params, body, user }) => ({ id:
 router.post('/api/ordenes-compra/:id/enviar', ({ params, user }) => { orNotFound(ocSvc.enviarOrdenCompra(Number(params.id), user), 'Orden de Compra no encontrada'); return { ok: true, estado: ocSvc.getOrdenCompraById(Number(params.id))?.orden?.estado || null }; }, { status: 200 });
 router.post('/api/ordenes-compra/:id/cancelar', ({ params, user }) => { orNotFound(ocSvc.cancelarOrdenCompra(Number(params.id), user), 'Orden de Compra no encontrada'); return { ok: true }; }, { status: 200 });
 router.post('/api/ordenes-compra/:id/convertir-compra', ({ params, body, user }) => ocSvc.convertirOrdenCompraACompra(Number(params.id), body, user));
+router.post('/api/ordenes-compra/desde-pronostico', async ({ body, user }) => ({ id: await ocSvc.generarOrdenDesdePronostico(body || {}, user) }), { status: 201 });
 
 mountCrud(router, '/api/ordenes-compra', {
   list: (qs) => ocSvc.listOrdenesCompra({ proveedor_id: qs.get('proveedor_id') || undefined, estado: qs.get('estado') || undefined }),
