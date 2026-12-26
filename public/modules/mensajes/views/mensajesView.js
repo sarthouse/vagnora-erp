@@ -853,21 +853,24 @@ export async function renderMensajesView() {
 
 
   const mostrarVista = (vista) => {
+    const v = vista || 'inicio';
     const layoutEl = root.querySelector('.msg-layout');
-    if (layoutEl) layoutEl.classList.toggle('mobile-en-hilo', Boolean(vista));
-    if (vista !== 'hilo') {
-      try { window.history.replaceState({}, '', `/mensajes/${vista}`); } catch { /* ruta opcional */ }
-    }
-    root.querySelector('#msg-vista-hilo')?.toggleAttribute('hidden', vista !== 'hilo');
-    root.querySelector('#msg-vista-bandeja')?.toggleAttribute('hidden', vista !== 'bandeja');
-    root.querySelector('#msg-vista-buscar')?.toggleAttribute('hidden', vista !== 'buscar');
-    root.querySelector('#msg-vista-preferencias')?.toggleAttribute('hidden', vista !== 'preferencias');
-    root.querySelector('#msg-vista-papelera')?.toggleAttribute('hidden', vista !== 'papelera');
-    root.querySelector('#msg-vista-programados')?.toggleAttribute('hidden', vista !== 'programados');
-    root.querySelector('#msg-ir-bandeja')?.classList.toggle('is-active', vista === 'bandeja');
-    root.querySelector('#msg-ir-papelera')?.classList.toggle('is-active', vista === 'papelera');
-    root.querySelector('#msg-ir-programados')?.classList.toggle('is-active', vista === 'programados');
-    if (vista === 'hilo') root.querySelector('#msg-ir-bandeja')?.classList.remove('is-active');
+    if (layoutEl) layoutEl.classList.toggle('mobile-en-hilo', v !== 'inicio');
+    try {
+      const destino = v === 'inicio' ? '/mensajes' : v === 'hilo' ? window.location.pathname : `/mensajes/${v}`;
+      window.history.replaceState({}, '', destino);
+    } catch { /* ruta opcional */ }
+    const hiloVisible = v === 'hilo' || v === 'inicio';
+    root.querySelector('#msg-vista-hilo')?.toggleAttribute('hidden', !hiloVisible);
+    root.querySelector('#msg-vista-bandeja')?.toggleAttribute('hidden', v !== 'bandeja');
+    root.querySelector('#msg-vista-buscar')?.toggleAttribute('hidden', v !== 'buscar');
+    root.querySelector('#msg-vista-preferencias')?.toggleAttribute('hidden', v !== 'preferencias');
+    root.querySelector('#msg-vista-papelera')?.toggleAttribute('hidden', v !== 'papelera');
+    root.querySelector('#msg-vista-programados')?.toggleAttribute('hidden', v !== 'programados');
+    root.querySelector('#msg-ir-bandeja')?.classList.toggle('is-active', v === 'bandeja');
+    root.querySelector('#msg-ir-papelera')?.classList.toggle('is-active', v === 'papelera');
+    root.querySelector('#msg-ir-programados')?.classList.toggle('is-active', v === 'programados');
+    if (v === 'hilo') root.querySelector('#msg-ir-bandeja')?.classList.remove('is-active');
   };
 
   const scrollToMensaje = (mensajeId) => {
@@ -900,6 +903,31 @@ export async function renderMensajesView() {
     const datos = await api(`/api/mensajes/fijados?${qs}`).catch(() => null);
     fijadosActuales = datos?.fijados || [];
     pintarFijados();
+  };
+
+  // Vuelta a la lista: deselecciona todo y deja /mensajes sin conversación
+  // abierta (en mobile vuelve a mostrar la lista; en desktop, el vacío).
+  const volverALista = () => {
+    seleccion = null;
+    mensajesActuales = [];
+    hayMas = false;
+    respuestaObjetivo = null;
+    modoSeleccion = false;
+    mensajesSeleccionados.clear();
+    resultadosBusquedaHilo = null;
+    filtroBusqueda = '';
+    pintarRespuestaChip();
+    actualizarBarraSeleccion();
+    fijadosActuales = [];
+    pintarFijados();
+    const info = root.querySelector('#msg-info');
+    if (info) info.hidden = true;
+    root.querySelector('.msg-layout')?.classList.remove('has-info');
+    const head = headEl();
+    if (head) head.innerHTML = '<span class="msg-hilo-head-nombre">Conversaciones</span>';
+    pintarSidebar();
+    pintarVacio('Elegí una conversación de la lista para empezar.');
+    mostrarVista('inicio');
   };
 
   const abrirContextoDeNotificacion = async (n) => {
@@ -1046,9 +1074,7 @@ export async function renderMensajesView() {
           ${renderActionBtn({ icon: 'video', title: enLlamadaCanal > 0 ? `Sumarte a la videollamada (${enLlamadaCanal} en llamada)` : 'Videollamada del canal', attrs: { id: 'msg-llamada-grupo-video' } })}
           <button type="button" class="btn btn-sm" id="msg-miembros">Miembros</button>
         </span>`;
-      head.querySelector('#msg-mobile-back')?.addEventListener('click', () => {
-        root.querySelector('.msg-layout')?.classList.remove('mobile-en-hilo');
-      });
+      head.querySelector('#msg-mobile-back')?.addEventListener('click', () => volverALista());
       head.querySelector('#msg-head-more-btn')?.addEventListener('click', (e) => {
         e.stopPropagation();
         const acc = head.querySelector('#msg-head-acciones');
@@ -1120,9 +1146,7 @@ export async function renderMensajesView() {
           ${esDmConLlamadas ? `${renderActionBtn({ icon: 'phone', title: 'Llamada de voz', attrs: { id: 'msg-llamar-voz' } })}
           ${renderActionBtn({ icon: 'video', title: 'Videollamada', attrs: { id: 'msg-llamar-video' } })}` : ''}
         </span>`;
-      head.querySelector('#msg-mobile-back')?.addEventListener('click', () => {
-        root.querySelector('.msg-layout')?.classList.remove('mobile-en-hilo');
-      });
+      head.querySelector('#msg-mobile-back')?.addEventListener('click', () => volverALista());
       head.querySelector('#msg-head-more-btn')?.addEventListener('click', (e) => {
         e.stopPropagation();
         const acc = head.querySelector('#msg-head-acciones');
@@ -1253,8 +1277,7 @@ export async function renderMensajesView() {
           panel.hidden = true;
           layout.classList.remove('has-info');
           await refrescarSidebar();
-          if (conversaciones.canales.length) await abrirCanal(conversaciones.canales[0].id);
-          else abrirDM(conversaciones.yo?.id || conversaciones.bot?.id);
+          volverALista();
         } catch (err) { toast(err.message, true); }
       });
     } else {
@@ -3027,6 +3050,7 @@ export async function renderMensajesView() {
           </div>
           </div>
           <div class="msg-vista-panel" id="msg-vista-bandeja" hidden>
+            <p class="msg-volver-fila"><button type="button" class="btn btn-sm" data-msg-volver aria-label="Volver a conversaciones">‹ Mensajes</button></p>
             <h3>Bandeja de entradas</h3>
             <p class="msg-vista-desc">Menciones, mensajes directos, llamadas y recordatorios sin leer.</p>
             <p class="msg-vista-acciones"><button type="button" class="btn btn-sm" id="msg-bandeja-todas">Marcar todas como leídas</button> <button type="button" class="btn btn-sm btn-danger" id="msg-bandeja-vaciar">Vaciar leídas</button></p>
@@ -3041,16 +3065,19 @@ export async function renderMensajesView() {
             <div id="msg-bandeja-lista"></div>
           </div>
           <div class="msg-vista-panel" id="msg-vista-papelera" hidden>
+            <p class="msg-volver-fila"><button type="button" class="btn btn-sm" data-msg-volver aria-label="Volver a conversaciones">‹ Mensajes</button></p>
             <h3>Papelera</h3>
             <p class="msg-vista-desc">Tus mensajes eliminados. Podés restaurarlos o ir a la conversación donde estaban.</p>
             <div id="msg-papelera-lista"><p class="muted">Cargando…</p></div>
           </div>
           <div class="msg-vista-panel" id="msg-vista-programados" hidden>
+            <p class="msg-volver-fila"><button type="button" class="btn btn-sm" data-msg-volver aria-label="Volver a conversaciones">‹ Mensajes</button></p>
             <h3>Programados</h3>
             <p class="msg-vista-desc">Tus mensajes con envío programado. Se envían solos a la hora elegida; cancelá cualquiera antes de ese momento.</p>
             <div id="msg-programados-lista-tab"><p class="muted">Cargando…</p></div>
           </div>
           <div class="msg-vista-panel" id="msg-vista-preferencias" hidden>
+            <p class="msg-volver-fila"><button type="button" class="btn btn-sm" data-msg-volver aria-label="Volver a conversaciones">‹ Mensajes</button></p>
             <h3>Preferencias</h3>
             <p class="muted">Se guarda en tu usuario y aplica en todos tus dispositivos.</p>
             <div class="pill-group mb-md" id="msg-prefs-tabs" role="tablist" aria-label="Secciones de preferencias">
@@ -3135,6 +3162,7 @@ export async function renderMensajesView() {
             </form>
           </div>
           <div class="msg-vista-panel" id="msg-vista-buscar" hidden>
+            <p class="msg-volver-fila"><button type="button" class="btn btn-sm" data-msg-volver aria-label="Volver a conversaciones">‹ Mensajes</button></p>
             <h3>Buscar mensajes</h3>
             <form id="msg-buscar-form" class="msg-buscar-filtros">
               <label>Texto<input type="search" id="msg-buscar-q" placeholder="Palabra o frase…"></label>
@@ -3871,6 +3899,7 @@ export async function renderMensajesView() {
     adjuntarArchivo(e.target.files?.[0]);
     e.target.value = '';
   });
+  root.querySelectorAll('[data-msg-volver]').forEach((btn) => btn.addEventListener('click', () => volverALista()));
   root.querySelector('#msg-ir-bandeja')?.addEventListener('click', async () => {
     mostrarVista('bandeja');
     await cargarBandeja();
@@ -4317,10 +4346,10 @@ export async function renderMensajesView() {
   const vistaInicial = new URLSearchParams(window.location.search).get('vista');
   const vistaDeEntrada = ['preferencias', 'bandeja', 'papelera', 'programados'].includes(vistaInicial) ? vistaInicial : null;
   const abiertaPorRuta = vistaDeEntrada ? true : await abrirDesdeRuta().catch(() => false);
-  if (!abiertaPorRuta) {
-    if (conversaciones.canales.length) await abrirCanal(conversaciones.canales[0].id);
-    else if (conversaciones.directos.length) await abrirDM(conversaciones.directos[0].usuario_id);
-    else pintarVacio('Elegí un usuario de la izquierda para empezar una conversación, o creá un canal nuevo.');
+  if (!abiertaPorRuta && !vistaDeEntrada) {
+    // /mensajes pelado: lista sin conversación abierta (sin auto-selección).
+    mostrarVista('inicio');
+    pintarVacio('Elegí una conversación de la lista para empezar.');
   }
   if (vistaDeEntrada) mostrarVista(vistaDeEntrada);
 
