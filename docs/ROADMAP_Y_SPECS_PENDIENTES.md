@@ -42,8 +42,6 @@
 | 31 | §36 Proyectos: presupuesto vs. real por centro, plantillas y resumen por proyecto | S/M | Reusa §32 (presupuestos) y §21 (envíos programados) |
 | 32 | §38 Archivos: búsqueda de texto en adjuntos (el resto, barato) | M/L | La búsqueda requiere pipeline de extracción en el worker |
 | 33 | §39 Conversaciones, llamadas y UI (borradores, salud TURN, IA con contexto, reunión desde calendario) | S/M | Pantalla, fijados, tema oscuro y toasts accesibles ya existen; arranca por quick wins |
-| 34 | §40 Tienda WooCommerce global multi-empresa (ingesta única + perfiles por empresa/gateway) | L | Dos monotributos sobre la misma tienda; el filtro por gateway por perfil es el paso previo posible |
-| 35 | §41 Pedidos: circuito pedido→reserva→remito→venta (estados separados, reserva al ingresar, generación revisable) | M | El espejo hoy mezcla "sin procesar" con "sin facturar" y reserva recién con la venta |
 | — | §2 Homologación ARCA/AFIP real | — | Depende del certificado del operador |
 | — | §14 Ubicaciones por empresa | M | Condicional explícito: hoy el stock ya se segrega por empresa |
 | — | §31 Tareas periódicas del usuario | S | Condicional: solo con pedido concreto que no cubra §21 |
@@ -751,47 +749,3 @@ Hoy el ajuste de stock es manual y directo. El circuito guiado: **snapshot** de 
 - Escribir en un chat, cambiar a otro y volver restaura el texto; enviarlo lo borra del borrador.
 - Con TURN caído y configurado, el estado operativo lo marca; sin TURN configurado, nunca.
 - Resumen/sugerencia IA nunca envía sin confirmación explícita y solo corre si la IA está habilitada para la empresa.
-
-## 40. Tienda WooCommerce global multi-empresa (ingesta única + perfiles por empresa) — [PENDIENTE L]
-
-**Caso:** dos monotributos (dos `empresa_id`) facturan sobre **la misma tienda WooCommerce**: los pedidos pagados por transferencia los factura una empresa y los que entran por la pasarela de checkout, la otra. Hoy eso no se puede expresar: `woo_config` es empresa-scoped (cada empresa cargaría la tienda por separado con las mismas credenciales), el espejo `woo_pedidos` vive por empresa, la deduplicación es `(tienda_id, woo_id)` dentro de cada empresa, y el polling corre por empresa — dos perfiles duplicados ingestarían los pedidos dos veces y cada uno vería los pedidos del otro gateway.
-
-**Paso previo implementado ✅**: el filtro por gateway sobre el modelo actual — cada perfil de tienda (por empresa) puede declarar `payment_methods` (ids de gateway de WooCommerce; vacío = todos) y solo factura pedidos con esos métodos, tanto en la creación automática como en el botón manual «Crear venta» y en el bulk de históricos (el resto queda pendiente con el motivo legible). Con la misma tienda cargada en los dos monotributos, cada uno factura solo lo suyo, sin tienda global todavía. La tienda global de abajo sigue siendo el diseño objetivo para una sola ingesta e infraestructura compartida.
-
-**Diseño (dos capas, sin romper el aislamiento):**
-
-- **Tienda global** (nueva tabla `woo_tiendas_globales`, compartida tipo catálogo): solo la conexión — `store_url`, credenciales cifradas, secreto de webhook, activo/polling con su cursor único (`ultimo_sync_pedidos_at`) y las claves de meta del store. Una sola ingesta por tienda física, una sola rotación de credenciales.
-- **Perfil por empresa** (nueva tabla `woo_tienda_empresas`, scoped): `tienda_global_id` + `empresa_id` + todo lo que emite esa empresa — `diario_venta_id`, cuenta/método de cobro, `estados_venta`, **`payment_methods`** (gateways permitidos, vacío = todos; ej. `bacs` vs `mercadopago`), `fecha_corte_historico`, `ubicacion_stock_id`, listas de precio y flags de publicación. Validación: dos perfiles activos de la misma tienda global no pueden solapar gateways (error legible al guardar).
-- **Espejos**: pedido crudo **global** por `(tienda_global_id, woo_id)` (`woo_pedidos_globales`: status, `payment_method`, totales, billing/shipping, `raw_json`) + puente `woo_pedido_empresas` (`pedido_global_id`, `empresa_id`, `venta_id`, `cobro_id`, `sync_estado`/`sync_error`, único por par). El procesamiento corre **bajo el contexto de la empresa destino** (mismo patrón ALS que `_procesarPollingPorEmpresas`, invertido): contacto, stock, cobro y diario fiscal nacen en esa empresa, con su CUIT en el CAE.
-- **Ingesta y webhooks**: polling y webhook son globales (firma única del store); al entrar un pedido se espeja global y se despacha a los perfiles cuyo `payment_methods` matchea y cuyo `estados_venta` incluye el estado. Sin perfil que matchee → espejo global sin venta, con el motivo visible. El histórico previo al corte se espeja sin venta igual que hoy, pero forzable por perfil (bulk de históricos por empresa).
-- **Publicación outbound** (precio/stock): sigue siendo por perfil/empresa con sus vínculos de producto; como dos perfiles no pueden publicar el mismo producto en la misma tienda física, se suma marca por perfil (`publica_stock` / `publica_precio`, máximo uno activo por tienda global para cada eje) y el resto publica solo su espejo. Esta fase es la última en migrar.
-- **Migración**: agrupar las `woo_config` actuales por (`store_url` + credenciales) en una tienda global; cada fila empresa se convierte en perfil; los espejos existentes enlazan su `venta_id` al puente de su empresa. El modo mock/demo queda por perfil. Los endpoints `/api/woo/*` siguen operando por la empresa actual (listados = espejos globales despachados a esa empresa).
-
-**Fases:** (1) modelo global+perfiles+espejo global/puente con migración de datos; (2) ingesta única (polling+webhook) y despacho por gateway/estado; (3) publicación outbound por perfil y UI de tienda global compartida en Integraciones. El **filtro por gateway sobre el modelo actual** (doble perfil duplicado, sin tienda global) es el paso previo posible si el caso urge antes de la migración.
-
-### Criterio de aceptación
-
-- Un pedido pagado por transferencia genera la venta en la empresa A con su diario/CUIT; uno por checkout, en la B — una sola ingesta de la tienda, sin espejos duplicados por empresa.
-- Un gateway sin perfil que lo cubra queda espejado sin venta, con el motivo legible; solapar gateways entre perfiles se rechaza al guardar.
-- Credenciales y webhook se rotan una sola vez para toda la tienda; ningún perfil puede leer las claves de otro (la config global exige `sistema.config`).
-
-## 41. Pedidos: circuito pedido → reserva → remito → venta — [PENDIENTE M]
-
-**Referencia de diseño (sin copiar su modelo):** el ERP de referencia separa **pedido** (intención: espejo de la tienda o carga manual; estado del pedido y estado de facturación por separado; reserva de stock opcional al ingresar), **remito** (entrega total o parcial) y **venta** (comprobante: cuenta corriente, stock y asiento). La generación de la venta desde el pedido tiene cuatro caminos —automática por regla, manual revisable, masiva por selección y por lote con rango de fechas— y acciones de fila completas (imprimir, duplicar, cerrar/reabrir, marcar no facturado). Hoy nosotros: el espejo Woo/Meli crea la venta directo al importar si el estado es facturable (sin paso intermedio visible), la reserva nace con la venta confirmada (operación en borrador), y no hay entidad "pedido de venta" interno (el presupuesto salta a venta).
-
-- **Estados separados en los espejos** ✅: `estado_facturacion` (Pendiente/Facturada) y `estado_entrega` derivados al listar Woo/Meli —sin venta o anulada → Pendiente/Sin entrega; Woo mira la operación de entrega confirmada, Melí el estado de envío del espejo—, con filtro `?facturacion=` en ambos listados y píldora «Sin facturar» + columna de estados en la UI. Distinguir "sin procesar" de "sin facturar" deja de depender del `sync_estado`. Verificado en `tests/ventasHistoricas.test.js`.
-- **Reserva al ingresar el pedido**: al espejar un pedido elegible (manual u online) reservar el stock en el depósito de la tienda sin crear la venta todavía — registro de reserva visible y anulable, liberada al facturar, remitir, cancelar el pedido o vencer. Hoy entre el ingreso y la facturación el stock se puede sobrevender por otro canal. Diseño a definir: operación de entrega en borrador vinculada al espejo vs. tabla de reservas propia (preferir reutilizar operaciones borrador, que ya reservan).
-- **Generación revisable**: modal previo a crear la venta desde un pedido («Asociar y revisar») — cliente y vínculos de producto editables, comprobante/punto de venta, entrega inmediata o no, depósito y cobro (caja/medio) — reutilizando el bulk ya construido para la variante masiva por selección. Hoy el botón crea directo.
-- **Pedido de venta interno**: documento propio (carga manual con cliente, depósito de reserva, vendedor, etiqueta y líneas con lista de precio/descuento), con **remito y facturación parciales** por cantidades pendientes, duplicar/cerrar/reabrir y mail. Es distinto de las entregas parciales de producción de §13 (acá es el circuito comercial). Decisión de diseño al implementar: entidad nueva vs. venta en Presupuesto con reserva y entregas parciales vía operaciones.
-- **Desvincular venta del pedido** («marcar no facturado»): solo si la venta está anulada, para re-facturar sin duplicar el espejo.
-- **Factura fiscal adjunta en Mercado Libre automática**: al emitir el CAE desde una venta de canal Melí, subir el PDF a la orden sin el botón manual (hoy existe subir/bajar manual en el detalle).
-- **Importar compras desde ARCA**: puente desde `afip_comprobantes_recibidos` a compra/gasto con mapeo a código de gasto/proveedor (hoy el espejo AFIP existe; falta la conversión en un click, mismo patrón que el bulk de históricos).
-
-### Criterio de aceptación
-
-- Un pedido ingresado sin facturar se distingue en el listado (facturación y entrega por separado) y se puede filtrar: "sin facturar" no muestra los ya facturados.
-- Un pedido online reserva stock al ingresar (si la reserva está activa) sin crear venta; al facturarse o cancelarse, la reserva se consume o se libera una sola vez.
-- La generación manual abre revisión editable antes de crear; la masiva por selección comparte parámetros y reporta por ítem (como el bulk de históricos).
-
-
-

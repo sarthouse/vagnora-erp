@@ -55,6 +55,7 @@ export const NAV_GROUPS = [
     title: 'Ventas',
     items: [
       { href: '/ventas', label: 'Facturas', menu: 'Comprobantes', perm: 'ventas.ver' },
+      { href: '/pedidos-venta', label: 'Pedidos de venta', menu: 'Comprobantes', perm: 'ventas.ver' },
       { href: '/ventas/notas-credito', label: 'Notas de Crédito', menu: 'Comprobantes', perm: 'ventas.ver' },
       { href: '/ventas/notas-debito', label: 'Notas de Débito', menu: 'Comprobantes', perm: 'ventas.ver' },
       { href: '/crm/comisiones', label: 'Comisiones', menu: 'Comercial', perm: 'ventas.ver' },

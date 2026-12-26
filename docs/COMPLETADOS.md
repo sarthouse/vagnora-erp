@@ -3,6 +3,14 @@
 > Una línea por ítem: qué se entregó y dónde verificarlo (código/tests/commits). El detalle de diseño original queda en el historial git del roadmap.
 > **Convención:** al cerrar un ítem del roadmap se agrega su línea acá y el ítem deja de existir en el roadmap (sin punteros). Las referencias §N de este changelog usan la numeración vigente al momento del cierre (renumerado el 2026-12-12 y el 2026-12-22 al retirar los ítems cerrados).
 
+## 2026-12-26 - §40 Tienda WooCommerce global y §41 Circuito de pedidos (dev, sin publicar)
+
+- ✅ **Tienda global multi-empresa (§40):** conexión única por tienda física (`woo_tiendas_globales`) con perfiles por empresa (`woo_config` vinculada), espejo global + puente por empresa, despacho por gateway/estado bajo la empresa destino, polling y webhook únicos con cursor compartido, migración desde perfiles actuales (`sistema.config`), validación de solapes de gateway y de publicación stock/precio por tienda física, y UI de configuración con selector de global.
+- ✅ **Reserva al ingresar (§41):** pedidos Woo aún no facturables y órdenes Melí no pagadas reservan stock sin crear venta (operación en borrador idempotente, badge «Reservado», liberación manual o automática al facturar/cancelar).
+- ✅ **Generación revisable y masiva (§41):** modal previo a crear la venta desde un pedido (entrega, cobro/cuenta, depósito) y acción de grilla «Crear ventas de la selección» con reporte por ítem.
+- ✅ **Pedido de venta interno (§41):** documento propio con reserva, remito y facturación parciales sin duplicar stock, duplicar/cerrar/reabrir/anular y mail armado; pantalla «Pedidos de venta».
+- ✅ **Marcar no facturado (§41):** desvincular venta anulada del espejo en Woo/Meli y re-facturar sin duplicar (el dedup por clave externa ignora ventas anuladas). La subida automática de factura fiscal a Melí y la creación de compras desde comprobantes recibidos de ARCA ya existían y quedaron referenciadas en el roadmap.
+
 ## 2026-12-26 - SMS de vencimientos, activos fijos completo y envíos programados (dev, sin publicar)
 
 - ✅ **SMS de vencimientos (§11):** la cola `sms_salientes` suma el binding opt-in `vencimientos` — cheques de terceros en cartera próximos a vencer y facturas por cobrar con saldo, deduplicados por referencia con la fecha de vencimiento (`8176dc2`).

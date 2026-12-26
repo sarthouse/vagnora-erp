@@ -368,7 +368,7 @@ async function main() {
     'rrhh/views/artView.js rrhh/views/nominaView.js rrhh/views/reclutamientoView.js tesoreria/views/chequesView.js ' +
     'base/views/totpView.js base/views/tablerosView.js tesoreria/views/conciliacionBancariaView.js tesoreria/views/flujoCajaView.js tesoreria/views/margenConsolidadoView.js ' +
     'tesoreria/views/prestamosView.js tesoreria/views/tesoreriaCuentasView.js ventas/views/comercialReglasView.js ' +
-    'ventas/views/condicionesComercialesView.js ventas/views/suscripcionesView.js woocommerce/views/wooView.js'
+    'ventas/views/condicionesComercialesView.js ventas/views/pedidosVentaView.js ventas/views/suscripcionesView.js woocommerce/views/wooView.js'
   ).split(' '));
   const VISTAS_EXENTAS_RATCHET = new Set([
     'public/modules/pos/views/posView.js',

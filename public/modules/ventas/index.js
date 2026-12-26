@@ -2,6 +2,7 @@ import { renderVentasView, renderVentaFormView } from './views/ventasView.js';
 import { renderNotasAjusteView, renderNotaAjusteFormView } from './views/notaAjusteView.js';
 import { renderComercialReglasView } from './views/comercialReglasView.js';
 import { renderSuscripcionesView } from './views/suscripcionesView.js';
+import { renderPedidosVentaView } from './views/pedidosVentaView.js';
 import { renderCondicionesComercialesView } from './views/condicionesComercialesView.js';
 import { registerVentasTours } from './tour.js';
 
@@ -10,6 +11,7 @@ export function registerVentasFrontend(registry, addRoute) {
   registerVentasTours();
 
   addRoute('/ventas', () => renderVentasView(), 'ventas.ver');
+  addRoute('/pedidos-venta', () => renderPedidosVentaView(), 'ventas.ver');
   addRoute('/ventas/notas-credito', () => renderNotasAjusteView({ dominio: 'ventas', clase: 'nota_credito' }), 'ventas.ver');
   addRoute('/ventas/notas-credito/nueva', () => renderNotaAjusteFormView({ dominio: 'ventas', clase: 'nota_credito' }), 'ventas.editar');
   addRoute('/ventas/notas-credito/:id', (_c, params) => renderNotaAjusteFormView({ ...params, dominio: 'ventas', clase: 'nota_credito' }), 'ventas.ver');

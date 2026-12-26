@@ -218,7 +218,8 @@ async function openWooPedidoDetalleModal(id, onUpdated) {
               <div class="actions">
                 <label class="switch-field text-sm"><input type="checkbox" id="woo-det-sync-woo" /><span>Sincronizar con WooCommerce</span></label>
                 <button type="button" class="btn btn-primary" id="woo-det-save-status">Actualizar estado</button>
-                ${det.venta_id ? `<a href="/ventas/${det.venta_id}" data-link class="btn btn-secondary">Abrir venta ${esc(det.venta_numero || '')}</a>` : `<button type="button" class="btn btn-secondary" id="woo-det-crear-venta">Crear venta</button>`}
+                ${det.venta_id ? `<a href="/ventas/${det.venta_id}" data-link class="btn btn-secondary">Abrir venta ${esc(det.venta_numero || '')}</a><button type="button" class="btn btn-secondary" id="woo-det-desvincular">Marcar no facturado</button>` : `<button type="button" class="btn btn-secondary" id="woo-det-crear-venta">Crear venta…</button>`}
+                ${Number(det.reserva_operacion_id) ? `<button type="button" class="btn btn-secondary" id="woo-det-liberar-reserva">Liberar reserva</button>` : ''}
               </div>
             </div>
           </div>
@@ -312,25 +313,99 @@ async function openWooPedidoDetalleModal(id, onUpdated) {
         }
       });
 
-      el.querySelector('#woo-det-crear-venta')?.addEventListener('click', async (ev) => {
-        const btn = ev.currentTarget;
-        btn.disabled = true;
+      // Generación revisable (§41): se revisan entrega, cobro y depósito
+      // antes de crear la venta desde el pedido.
+      const abrirRevisionVenta = async () => {
+        const [ubicacionesRev, cuentasRev] = await Promise.all([
+          api('/api/ubicaciones').catch(() => []),
+          api('/api/tesoreria/cuentas').catch(() => []),
+        ]);
+        showFormModal({
+          title: `Crear venta desde el pedido ${det.order_number || `#${det.id}`}`,
+          submitText: 'Crear venta',
+          size: 'md',
+          initialState: { entrega_inmediata: 'si', registrar_cobro: 'si', ubicacion_stock_id: '', cuenta_cobro_id: '' },
+          fields: [
+            {
+              name: 'entrega_inmediata', label: 'Entregar al facturar', type: 'select',
+              options: [
+                { value: 'si', label: 'Sí: confirmar la venta y entregar el stock' },
+                { value: 'no', label: 'No: dejar la venta en Presupuesto (pendiente de entrega)' },
+              ],
+            },
+            {
+              name: 'registrar_cobro', label: 'Registrar el cobro', type: 'select',
+              options: [
+                { value: 'si', label: 'Sí, con la cuenta mapeada del método de pago' },
+                { value: 'no', label: 'No registrar cobro ahora' },
+              ],
+            },
+            {
+              name: 'cuenta_cobro_id', label: 'Cuenta del cobro (vacío = mapeada)', type: 'select',
+              options: [
+                { value: '', label: 'Cuenta mapeada del método de pago' },
+                ...(cuentasRev || []).map((c) => ({ value: String(c.id), label: `${c.nombre}${c.tipo ? ` (${c.tipo})` : ''}` })),
+              ],
+            },
+            {
+              name: 'ubicacion_stock_id', label: 'Depósito de entrega (vacío = el de la tienda)', type: 'select',
+              options: [
+                { value: '', label: 'Depósito configurado en la tienda' },
+                ...(ubicacionesRev || []).filter((u) => ['interna', 'dedicada', '', null, undefined].includes(u.tipo)).map((u) => ({ value: String(u.id), label: u.parent_nombre ? `${u.parent_nombre} / ${u.nombre}` : u.nombre })),
+              ],
+            },
+          ],
+          onSubmit: async (data) => {
+            try {
+              const res = await api(`/api/woo/pedidos/${det.id}/crear-venta`, {
+                method: 'POST',
+                body: {
+                  entrega_inmediata: data.entrega_inmediata === 'si',
+                  registrar_cobro: data.registrar_cobro === 'si',
+                  cuenta_cobro_id: data.cuenta_cobro_id ? Number(data.cuenta_cobro_id) : undefined,
+                  ubicacion_stock_id: data.ubicacion_stock_id ? Number(data.ubicacion_stock_id) : undefined,
+                },
+              });
+              if (res?.venta_id) {
+                toast(res.created ? 'Venta creada desde el pedido' : 'El pedido ya tenía una venta vinculada', 'success');
+                modal.close();
+                if (onUpdated) await onUpdated();
+                return true;
+              }
+              if (res?.omitido_pago) {
+                toast('Este pedido se paga con un método que no corresponde a esta tienda: lo factura la otra empresa.', 'error');
+              } else {
+                toast('El pedido quedó guardado sin facturar: revisá que su estado esté habilitado en Configuración.', 'error');
+              }
+              return false;
+            } catch (err) {
+              toast(err.message || 'No se pudo crear la venta', 'error');
+              return false;
+            }
+          },
+        });
+      };
+
+      el.querySelector('#woo-det-crear-venta')?.addEventListener('click', () => { abrirRevisionVenta(); });
+
+      el.querySelector('#woo-det-desvincular')?.addEventListener('click', async () => {
+        const ok = await showConfirmModal({ title: 'Marcar no facturado', message: 'Se desvincula la venta anulada de este pedido para poder re-facturarlo. ¿Continuar?', confirmText: 'Desvincular' });
+        if (!ok) return;
         try {
-          const res = await api(`/api/woo/pedidos/${det.id}/crear-venta`, { method: 'POST', body: {} });
-          if (res?.venta_id) {
-            toast(res.created ? 'Venta creada desde el pedido' : 'El pedido ya tenía una venta vinculada', 'success');
-            modal.close();
-            if (onUpdated) await onUpdated();
-          } else if (res?.omitido_pago) {
-            toast('Este pedido se paga con un método que no corresponde a esta tienda: lo factura la otra empresa.', 'error');
-          } else {
-            toast('El pedido quedó guardado sin facturar: revisá que su estado esté habilitado en Configuración.', 'error');
-          }
-        } catch (err) {
-          toast(err.message || 'No se pudo crear la venta', 'error');
-        } finally {
-          btn.disabled = false;
-        }
+          await api(`/api/woo/pedidos/${det.id}/desvincular-venta`, { method: 'POST', body: {} });
+          toast('Pedido marcado no facturado: ya podés crear la venta otra vez.', 'success');
+          modal.close();
+          if (onUpdated) await onUpdated();
+        } catch (err) { toast(err.message || 'No se pudo desvincular', 'error'); }
+      });
+
+      el.querySelector('#woo-det-liberar-reserva')?.addEventListener('click', async () => {
+        try {
+          await api(`/api/woo/pedidos/${det.id}/liberar-reserva`, { method: 'POST', body: {} });
+          toast('Reserva liberada.', 'success');
+          modal.close();
+          if (onUpdated) await onUpdated();
+        } catch (err) { toast(err.message || 'No se pudo liberar la reserva', 'error'); }
       });
 
       el.querySelector('#woo-det-load-notes')?.addEventListener('click', async () => {
@@ -592,6 +667,7 @@ export async function renderWooView() {
     localProductos,
     localMetodosPago,
     cuentas,
+    tiendasGlobales,
   ] = await Promise.all([
     api('/api/woo/tiendas').catch(loadFailed([])),
     api(`/api/woo/config${qs}`).catch(loadFailed({})),
@@ -611,6 +687,7 @@ export async function renderWooView() {
     api('/api/productos').catch(loadFailed([])),
     api('/api/metodos-pago').catch(loadFailed([])),
     api('/api/tesoreria/cuentas').catch(loadFailed([])),
+    api('/api/woo/tiendas-globales').catch(loadFailed([])),
   ]);
 
   const prodOptions = [{ value: '', label: '— Sin mapear —' }].concat(
@@ -928,6 +1005,16 @@ export async function renderWooView() {
           <input type="text" name="payment_methods" value="${esc(config.payment_methods || '')}" placeholder="Ej: bacs, mercadopago" />
           <span class="muted text-sm">IDs de gateway de WooCommerce separados por coma. Vacío = todos. Cuando dos empresas venden en la misma tienda, cada una deja solo los métodos que factura ella.</span>
         </label>
+        <label>Tienda global (misma tienda física, varias empresas)
+          <select name="tienda_global_id">
+            <option value="">Sin tienda global (conexión de este perfil)</option>
+            ${(tiendasGlobales || []).map(g => `<option value="${g.id}" ${Number(config.tienda_global_id) === Number(g.id) ? 'selected' : ''}>${esc(g.nombre_tienda || g.store_url || `Global #${g.id}`)}</option>`).join('')}
+          </select>
+          <span class="muted text-sm">Con tienda global, la conexión y el webhook se comparten una sola vez y los pedidos se despachan a cada empresa según sus métodos de pago. Las credenciales de este perfil quedan ignoradas.</span>
+        </label>
+        <div class="full"><button type="button" class="btn btn-secondary" id="woo-btn-migrar-global">Agrupar tiendas actuales en una global</button>
+          <span class="muted text-sm"> Migra una sola vez: agrupa los perfiles con la misma URL y credenciales y espeja los pedidos ya importados. Solo perfil sistema.</span>
+        </div>
         <div class="full"><h3 class="config-section-title">Precios y stock</h3></div>
         <label>Depósito para calcular stock
           <select name="ubicacion_stock_id">
@@ -967,6 +1054,9 @@ export async function renderWooView() {
           <label class="switch-field"><input type="checkbox" name="auto_confirmar_venta" ${Number(config.auto_confirmar_venta) ? 'checked' : ''} /><span>Confirmar ventas automáticamente</span></label>
           <label class="switch-field"><input type="checkbox" name="auto_registrar_cobro" ${Number(config.auto_registrar_cobro) ? 'checked' : ''} /><span>Registrar cobros automáticamente</span></label>
           <label class="switch-field"><input type="checkbox" name="validar_padron_afip" ${Number(config.validar_padron_afip) ? 'checked' : ''} /><span>Validar CUIT en padrón ARCA</span></label>
+          <label class="switch-field"><input type="checkbox" name="publica_stock" ${Number(config.publica_stock ?? 1) ? 'checked' : ''} /><span>Este perfil publica el stock en la tienda</span></label>
+          <label class="switch-field"><input type="checkbox" name="publica_precio" ${Number(config.publica_precio ?? 1) ? 'checked' : ''} /><span>Este perfil publica los precios en la tienda</span></label>
+          <label class="switch-field"><input type="checkbox" name="reservar_al_ingresar" ${Number(config.reservar_al_ingresar) ? 'checked' : ''} /><span>Reservar stock al ingresar pedidos aún no facturables</span></label>
           <label class="switch-field"><input type="checkbox" name="modo_mock" ${Number(config.modo_mock) ? 'checked' : ''} /><span>Modo de prueba</span></label>
         </div>
         <div class="full"><h3 class="config-section-title">Avanzado</h3></div>
@@ -1253,6 +1343,22 @@ export async function renderWooView() {
                 await renderWooView();
               },
             },
+            {
+              id: 'crear-ventas-seleccion',
+              label: 'Crear ventas de la selección',
+              confirm: (sel) => {
+                const n = sel.filter(r => !r.venta_id).length;
+                return n ? `¿Crear las ventas de ${n} pedido(s) seleccionado(s) sin venta? Los no elegibles se reportan por ítem.` : null;
+              },
+              onClick: async (sel) => {
+                const ids = sel.filter(r => !r.venta_id).map(r => Number(r.id)).filter(Boolean);
+                if (!ids.length) { toast('No hay pedidos sin venta en la selección', true); return; }
+                const res = await api('/api/woo/pedidos/crear-ventas-masivo', { method: 'POST', body: { pedido_ids: ids, opts: {} } });
+                const omit = Array.isArray(res?.omitidas) ? res.omitidas : [];
+                toast(`Ventas creadas: ${res?.creadas ?? 0} · omitidas: ${omit.length}${res?.errores?.length ? ` · errores: ${res.errores.length}` : ''}${omit[0] ? ` · Ej.: ${omit[0].numero} (${omit[0].motivo})` : ''}`, (res?.creadas ?? 0) > 0 ? 'success' : true);
+                await renderWooView();
+              },
+            },
           ],
           columns: [
             { key: 'woo_id', label: 'N° en la tienda', width: 80 },
@@ -1277,7 +1383,7 @@ export async function renderWooView() {
               width: 150,
               render: r => r.estado_facturacion === 'Facturada'
                 ? `<span class="badge badge-ok">Facturada</span><div class="muted text-sm">${esc(r.estado_entrega || '')}</div>`
-                : `<span class="badge badge-warn">Sin facturar</span>`,
+                : `<span class="badge badge-warn">Sin facturar</span>${Number(r.reserva_activa) === 1 ? ' <span class="badge badge-info">Reservado</span>' : ''}`,
               exportValue: r => `${r.estado_facturacion || ''} · ${r.estado_entrega || ''}`,
             },
             {
@@ -1872,6 +1978,15 @@ export async function renderWooView() {
           await renderWooView();
         } catch (err) { toast(err.message || 'No se pudo crear la tienda', 'error'); }
       });
+      root.querySelector('#woo-btn-migrar-global')?.addEventListener('click', async () => {
+        const ok = await showConfirmModal({ title: 'Agrupar en tienda global', message: 'Se van a agrupar los perfiles que apunten a la misma tienda física (misma URL y credenciales) en una tienda global compartida, y se espejan los pedidos ya importados. ¿Continuar?', confirmText: 'Migrar' });
+        if (!ok) return;
+        try {
+          const res = await api('/api/woo/tiendas-globales/migrar', { method: 'POST', body: {} });
+          toast(`Migración lista: ${res?.globales_creadas ?? 0} global(es), ${res?.perfiles_vinculados ?? 0} perfil(es) vinculado(s), ${res?.pedidos_globales ?? 0} pedido(s) espejado(s).`, 'success');
+          await renderWooView();
+        } catch (err) { toast(err.message || 'No se pudo migrar', 'error'); }
+      });
       const form = root.querySelector('#woo-config-form');
       if (form) {
         form.addEventListener('submit', async (ev) => {
@@ -1897,6 +2012,10 @@ export async function renderWooView() {
             termino_pago_id: fd.get('termino_pago_id') || null,
             estados_venta: estadosVenta,
             payment_methods: fd.get('payment_methods') || '',
+            tienda_global_id: fd.get('tienda_global_id') || null,
+            publica_stock: form.querySelector('[name="publica_stock"]').checked ? 1 : 0,
+            publica_precio: form.querySelector('[name="publica_precio"]').checked ? 1 : 0,
+            reservar_al_ingresar: form.querySelector('[name="reservar_al_ingresar"]').checked ? 1 : 0,
             activo: form.querySelector('[name="activo"]').checked ? 1 : 0,
             polling_activo: form.querySelector('[name="polling_activo"]').checked ? 1 : 0,
             sync_stock_auto: form.querySelector('[name="sync_stock_auto"]').checked ? 1 : 0,
