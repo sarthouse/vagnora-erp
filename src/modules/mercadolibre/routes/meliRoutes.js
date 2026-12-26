@@ -12,6 +12,7 @@ import {
   importarPublicacionesMeli,
   importarOrdenesMeli,
   crearVentaDesdeOrdenMeli,
+  crearVentasHistoricasMeli,
   reprocesarOrdenesErrorMeli,
   runMeliPollingCycleForCurrentDb,
   sincronizarTodoMeli,
@@ -71,6 +72,7 @@ router.get('/api/meli/analytics', ({ query }) => getMeliAnalytics({
 }));
 router.get('/api/meli/ordenes', ({ query }) => listMeliOrdenes({ tienda_id: Number(query.get('tienda_id')) || null }));
 router.post('/api/meli/ordenes/:id/crear-venta', ({ params, user }) => crearVentaDesdeOrdenMeli(Number(params.id), user), { status: 200 });
+router.post('/api/meli/ordenes/crear-ventas-historicas', async ({ body, user }) => crearVentasHistoricasMeli({ tienda_id: body?.tienda_id || null, preview: Boolean(body?.preview) }, user), { status: 200 });
 router.post('/api/meli/ordenes/:id/factura-fiscal/subir', ({ params, user }) => subirComprobanteFiscalDesdeOrden(Number(params.id), user), { status: 200 });
 router.post('/api/meli/ordenes/:id/factura-fiscal/bajar', ({ params, user }) => borrarComprobanteFiscalDesdeOrden(Number(params.id), user), { status: 200 });
 router.get('/api/meli/factura-fiscal/estado', ({ query }) => estadoFacturaFiscalMeli(Number(query.get('venta_id')) || 0));

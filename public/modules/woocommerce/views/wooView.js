@@ -701,6 +701,7 @@ export async function renderWooView() {
         </div>
         <div class="actions">
           <button type="button" class="btn btn-secondary" id="woo-btn-retry-errors">Reprocesar Errores</button>
+          <button type="button" class="btn btn-secondary" id="woo-btn-ventas-historicas">Crear ventas históricas</button>
           <button type="button" class="btn btn-secondary" id="woo-btn-polling">Buscar pedidos ahora</button>
           <button type="button" class="btn btn-secondary" id="woo-btn-sync-historico">Traer histórico completo</button>
           <button type="button" class="btn btn-primary" id="woo-btn-sync-pedidos">Sincronizar Pedidos</button>
@@ -1774,6 +1775,18 @@ export async function renderWooView() {
       root.querySelector('#woo-btn-mock-import')?.addEventListener('click', () => openMockImportModal(renderWooView));
       runAction('#woo-btn-mock-clear', '/api/woo/pedidos/mock/clear', {}, 'Pedidos de ejemplo eliminados', '¿Eliminar todos los pedidos cargados como ejemplo?');
       runAction('#woo-btn-retry-errors', '/api/woo/pedidos/reprocesar-errores', {}, 'Reproceso de errores finalizado');
+      root.querySelector('#woo-btn-ventas-historicas')?.addEventListener('click', async () => {
+        const tiendaId = selectedTiendaId || config?.id || null;
+        try {
+          const prev = await api('/api/woo/pedidos/crear-ventas-historicas', { method: 'POST', body: { preview: true, ...(tiendaId ? { tienda_id: tiendaId } : {}) } });
+          if (!prev?.elegibles) { toast(`Sin pedidos históricos elegibles (${prev?.omitidas?.length || 0} omitidos)`); return; }
+          const ok = await showConfirmModal(`Hay ${prev.elegibles} pedido(s) histórico(s) sin venta en estado facturable. ¿Crear sus ventas ahora?`, { title: 'Crear ventas históricas', confirmLabel: 'Crear ventas' });
+          if (!ok) return;
+          const res = await api('/api/woo/pedidos/crear-ventas-historicas', { method: 'POST', body: { ...(tiendaId ? { tienda_id: tiendaId } : {}) } });
+          toast(`Ventas históricas: ${res.creadas} creadas · ${res.omitidas?.length || 0} omitidas · ${res.errores?.length || 0} errores`);
+          await renderWooView();
+        } catch (err) { toast(err.message || 'Error en ventas históricas', 'error'); }
+      });
       runAction('#woo-btn-polling', '/api/woo/sync/pedidos', { polling: true }, 'Búsqueda de pedidos ejecutada');
       runAction('#woo-btn-sync-pedidos', '/api/woo/sync/pedidos', { page: 1, per_page: 100 }, 'Pedidos sincronizados (últimos modificados)');
 

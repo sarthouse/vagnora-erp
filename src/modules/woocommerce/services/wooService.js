@@ -1142,7 +1142,7 @@ export function procesarPedidoWoo(order, cfg = null, user = null, opts = {}) {
     const orderCreated = String(order.date_created || order.date_created_gmt || '');
     const corte = String(conf.fecha_corte_historico || '').trim().slice(0, 10);
     const orderDay = orderCreated.slice(0, 10);
-    const isHistorico = Boolean(opts.historico || (corte && orderDay && orderDay < corte));
+    const isHistorico = !opts.forzarVentaHistorica && Boolean(opts.historico || (corte && orderDay && orderDay < corte));
     const isMock = Boolean(opts.mock || conf.modo_mock);
 
     const mpPaymentIds = extraerIdsMpPagoDesdeMeta(order.meta_data);
@@ -2156,7 +2156,7 @@ export async function syncStockProductosPostCommit(productoIds = [], { immediate
 }
 
 /** Crea (o reconcilia) la venta de un pedido puntual desde su espejo guardado. */
-export function crearVentaDesdePedidoWoo(pedidoMirrorId, user = null) {
+export function crearVentaDesdePedidoWoo(pedidoMirrorId, user = null, opts = {}) {
   const mirror = wooPedidoRepo.findById(Number(pedidoMirrorId));
   if (!mirror) throw new Error('Pedido de WooCommerce no encontrado.');
   if (mirror.venta_id) {
@@ -2166,7 +2166,61 @@ export function crearVentaDesdePedidoWoo(pedidoMirrorId, user = null) {
   try { raw = mirror.raw_json ? JSON.parse(mirror.raw_json) : null; } catch { raw = null; }
   if (!raw?.id) throw new Error('El pedido no tiene datos crudos guardados para crear la venta. Sincronizá pedidos primero.');
   const cfg = getWooConfig({ unmask: true, tienda_id: mirror.tienda_id || null });
-  return procesarPedidoWoo(raw, cfg, user);
+  return procesarPedidoWoo(raw, cfg, user, opts);
+}
+
+/**
+ * Bulk de pedidos históricos (§21-premerge): crea las ventas de los espejos
+ * sin venta_id cuyo estado está habilitado, forzando el corte histórico.
+ * Idempotente (saltea los que ya tienen venta) y con reporte por ítem.
+ */
+export function crearVentasHistoricasWoo({ tienda_id = null, preview = false } = {}, user = null) {
+  const mirrors = wooPedidoRepo.query().orderBy('id', 'ASC').limit(10000).all()
+    .filter((m) => !m.venta_id && (!tienda_id || Number(m.tienda_id) === Number(tienda_id)));
+  const reporte = { total_sin_venta: mirrors.length, elegibles: 0, creadas: 0, omitidas: [], errores: [] };
+  const cfgPorTienda = new Map();
+  const cfgDe = (tid) => {
+    const clave = String(tid || 0);
+    if (!cfgPorTienda.has(clave)) cfgPorTienda.set(clave, getWooConfig({ unmask: true, tienda_id: tid || null }));
+    return cfgPorTienda.get(clave);
+  };
+  const skipStatuses = new Set([
+    ESTADOS_PEDIDO_WOO.TRASH, ESTADOS_PEDIDO_WOO.AUTO_DRAFT, ESTADOS_PEDIDO_WOO.CANCELLED,
+    ESTADOS_PEDIDO_WOO.FAILED, ESTADOS_PEDIDO_WOO.REFUNDED, ESTADOS_PEDIDO_WOO.DRAFT,
+  ]);
+  for (const m of mirrors) {
+    const numero = m.order_number || `#${m.id}`;
+    if (Number(m.es_mock) === 1 || m.sync_estado === 'mock') {
+      reporte.omitidas.push({ pedido_id: m.id, numero, motivo: 'Pedido mock (no genera venta)' });
+      continue;
+    }
+    let raw = null;
+    try { raw = m.raw_json ? JSON.parse(m.raw_json) : null; } catch { raw = null; }
+    if (!raw?.id) {
+      reporte.omitidas.push({ pedido_id: m.id, numero, motivo: 'Sin datos crudos guardados (resincronizá el pedido)' });
+      continue;
+    }
+    const status = String(raw.status || m.status || '').toLowerCase();
+    if (skipStatuses.has(status)) {
+      reporte.omitidas.push({ pedido_id: m.id, numero, motivo: `Estado "${status}" no facturable` });
+      continue;
+    }
+    const cfg = cfgDe(m.tienda_id);
+    if (!parseWooEstadosVenta(cfg?.estados_venta).includes(status)) {
+      reporte.omitidas.push({ pedido_id: m.id, numero, motivo: `Estado "${wooEstadoVentaLabel(status)}" fuera de los estados de venta configurados` });
+      continue;
+    }
+    reporte.elegibles += 1;
+    if (preview) continue;
+    try {
+      const r = crearVentaDesdePedidoWoo(m.id, user, { forzarVentaHistorica: true });
+      if (r?.venta_id) reporte.creadas += 1;
+      else reporte.omitidas.push({ pedido_id: m.id, numero, motivo: 'No se creó la venta (revisá el detalle del pedido)' });
+    } catch (err) {
+      reporte.errores.push({ pedido_id: m.id, numero, error: String(err?.message || err) });
+    }
+  }
+  return reporte;
 }
 
 export function reprocesarPedidosErrorWoo(user = null) {

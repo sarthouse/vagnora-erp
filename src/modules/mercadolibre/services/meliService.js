@@ -866,7 +866,7 @@ function crearNotaCreditoAutomaticaCancelacionMeli({ existente = null, order = n
   }
 }
 
-export function procesarOrdenMeli(order, { billingInfo = null, shipment = null, cfg = null } = {}, user = null) {
+export function procesarOrdenMeli(order, { billingInfo = null, shipment = null, cfg = null } = {}, user = null, opts = {}) {
   const conf = cfg || getMeliConfig({ unmask: true });
   if (!order || !order.id) throw new Error('Orden de Mercado Libre inválida');
 
@@ -879,7 +879,7 @@ export function procesarOrdenMeli(order, { billingInfo = null, shipment = null, 
     const shipCost = Number(shipment?.shipping_option?.cost ?? order.shipping?.cost ?? 0) || 0;
     const corte = String(conf.fecha_corte_historico || '').trim().slice(0, 10);
     const orderDay = String(order.date_created || '').slice(0, 10);
-    const esHistorico = Boolean(corte && orderDay && orderDay < corte);
+    const esHistorico = !opts.forzarVentaHistorica && Boolean(corte && orderDay && orderDay < corte);
     const esMock = Boolean(Number(conf.modo_mock || 0) === 1);
     const ordenBase = {
       tienda_id: tiendaId,
@@ -1226,7 +1226,7 @@ export async function reprocesarOrdenesErrorMeli(user = null, { tienda_id = null
 }
 
 /** Crea (o reconcilia) la venta de una orden puntual desde su espejo guardado. */
-export async function crearVentaDesdeOrdenMeli(ordenMirrorId, user = null) {
+export async function crearVentaDesdeOrdenMeli(ordenMirrorId, user = null, opts = {}) {
   const mirror = meliOrdenRepo.findById(Number(ordenMirrorId));
   if (!mirror) throw new Error('Orden de Mercado Libre no encontrada.');
   const cfg = getMeliConfig({ unmask: true, tienda_id: mirror.tienda_id || null });
@@ -1239,7 +1239,40 @@ export async function crearVentaDesdeOrdenMeli(ordenMirrorId, user = null) {
       shipment = await meliFetch(`/shipments/${ord.shipping.id}`, { cfg });
     } catch { /* shipment opcional */ }
   }
-  return procesarOrdenMeli(ord, { billingInfo, shipment, cfg }, user);
+  return procesarOrdenMeli(ord, { billingInfo, shipment, cfg }, user, opts);
+}
+
+/**
+ * Bulk de órdenes históricas (§21-premerge): crea las ventas de los espejos
+ * sin venta_id (saltea canceladas y mocks), forzando el corte histórico.
+ * Cada orden se busca en vivo en Mercado Libre; los errores van por ítem.
+ */
+export async function crearVentasHistoricasMeli({ tienda_id = null, preview = false } = {}, user = null) {
+  const mirrors = meliOrdenRepo.query().orderBy('id', 'ASC').limit(10000).all()
+    .filter((m) => !m.venta_id && (!tienda_id || Number(m.tienda_id) === Number(tienda_id)));
+  const reporte = { total_sin_venta: mirrors.length, elegibles: 0, creadas: 0, omitidas: [], errores: [] };
+  for (const m of mirrors) {
+    const numero = m.meli_order_id || `#${m.id}`;
+    if (Number(m.es_mock) === 1 || m.sync_estado === 'mock') {
+      reporte.omitidas.push({ orden_id: m.id, numero, motivo: 'Orden mock (no genera venta)' });
+      continue;
+    }
+    const status = String(m.status || '').toLowerCase();
+    if (status === 'cancelled') {
+      reporte.omitidas.push({ orden_id: m.id, numero, motivo: 'Orden cancelada en Mercado Libre' });
+      continue;
+    }
+    reporte.elegibles += 1;
+    if (preview) continue;
+    try {
+      const r = await crearVentaDesdeOrdenMeli(m.id, user, { forzarVentaHistorica: true });
+      if (r?.venta_id) reporte.creadas += 1;
+      else reporte.omitidas.push({ orden_id: m.id, numero, motivo: 'No se creó la venta (revisá el detalle de la orden)' });
+    } catch (err) {
+      reporte.errores.push({ orden_id: m.id, numero, error: String(err?.message || err) });
+    }
+  }
+  return reporte;
 }
 
 // --- Factura fiscal en Mercado Libre (emisión propia) ---

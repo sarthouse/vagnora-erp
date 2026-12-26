@@ -238,6 +238,7 @@ export async function renderMeliView() {
           </div>
           <div class="actions">
             <button type="button" class="btn btn-secondary" id="meli-btn-retry-errors">Reprocesar errores</button>
+            <button type="button" class="btn btn-secondary" id="meli-btn-ventas-historicas">Crear ventas históricas</button>
             <button type="button" class="btn btn-secondary" id="meli-btn-polling">Sincronizar Ventas Ahora</button>
           </div>
         </div>
@@ -1075,6 +1076,18 @@ export async function renderMeliView() {
         runAction('#meli-btn-retry-errors', '/api/meli/ordenes/reprocesar-errores', {}, (res) => (
           typeof res?.fixed === 'number' ? `Reproceso ejecutado: ${res.fixed} de ${res.retried} órdenes recuperadas` : 'Reproceso de errores ejecutado'
         ));
+        root.querySelector('#meli-btn-ventas-historicas')?.addEventListener('click', async () => {
+          try {
+            const prev = await api('/api/meli/ordenes/crear-ventas-historicas', { method: 'POST', body: { preview: true } });
+            if (!prev?.elegibles) { toast(`Sin órdenes históricas elegibles (${prev?.omitidas?.length || 0} omitidas)`); return; }
+            const ok = await showConfirmModal(`Hay ${prev.elegibles} orden(es) histórica(s) sin venta. Se van a buscar en Mercado Libre y crear sus ventas (puede tardar). ¿Continuar?`, { title: 'Crear ventas históricas', confirmLabel: 'Crear ventas' });
+            if (!ok) return;
+            const res = await api('/api/meli/ordenes/crear-ventas-historicas', { method: 'POST', body: {} });
+            toast(`Ventas históricas: ${res.creadas} creadas · ${res.omitidas?.length || 0} omitidas · ${res.errores?.length || 0} errores`);
+            state = await loadAll();
+            draw();
+          } catch (err) { toast(err.message, true); }
+        });
         runAction('#meli-btn-imp-pubs', '/api/meli/sync/publicaciones', {}, 'Publicaciones importadas');
         runAction('#meli-btn-sync-stock', '/api/meli/sync/stock', {}, 'Stock sincronizado con Mercado Libre');
         runAction('#meli-btn-sync-precios', '/api/meli/sync/precios', {}, 'Precios sincronizados con Mercado Libre');
