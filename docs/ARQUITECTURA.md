@@ -38,7 +38,7 @@ flowchart TD
 
 ## 2. Ciclo de Vida Transaccional y Eventos (`SAVEPOINT` + `domainBus`)
 
-Todas las operaciones compuestas corren bajo `BEGIN IMMEDIATE` en `BaseRepository.transaction()`. Si un listener de `domainBus` o helper interno invoca otra transacción, `BaseRepository` detecta `this.db.isTransaction === true` y abre un `SAVEPOINT` re-entrante. Cualquier excepción revierte todo atómicamente. Las integraciones externas salientes (WooCommerce, Mercado Libre) se ejecutan post-commit vía `setImmediate` + `runWithDatabase(dbName, ...)`.
+Todas las operaciones compuestas corren bajo `BEGIN IMMEDIATE` en `BaseRepository.transaction()`. Si un listener de `domainBus` o helper interno invoca otra transacción, `BaseRepository` detecta `this.db.isTransaction === true` y abre un `SAVEPOINT` re-entrante. Cualquier excepción revierte todo atómicamente. Las integraciones externas salientes (WooCommerce, Mercado Libre) se ejecutan post-commit vía `setImmediate` + `runWithDatabase(dbName,...)`.
 
 ```mermaid
 sequenceDiagram

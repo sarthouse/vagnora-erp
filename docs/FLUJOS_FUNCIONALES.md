@@ -240,7 +240,7 @@ stateDiagram-v2
 - **Contabilidad:** `AsientoService` exige partida doble (`SUM(debe) === SUM(haber)`), respeta cierres de ejercicio (`cierres_ejercicio`) y soporta diferencia de cambio en `imputaciones` N-a-N y conciliación bancaria (`extracto_movimientos`). Cada asiento se consulta en su pantalla de detalle `/contabilidad/asientos/:id`, montada con el motor de detalle estándar (solapa de Líneas y lateral Actividad y tareas, modelo auditado), enlazada desde el Libro Diario y desde el cobro o pago en Tesorería.
 - **Tipos de cuenta de tesorería canónicos:** `cuentas.tipo` acepta solo los siete valores del SSOT (`efectivo`, `caja`, `banco`, `billetera`, `cheque`, `digital`, `otro`) con enum en el modelo y validación en alta y edición; una migración idempotente normaliza históricos fuera del set al arrancar. El tipo define métodos de pago permitidos por cuenta y el fallback de diario y plan. El diario se resuelve por tipo de operación (ventas, compras, caja, banco, general), no por cuenta: la cuenta concreta se distingue por su subcuenta del plan. Al crear una cuenta de tesorería sin plan elegido se crea su subcuenta imputable bajo `1.1.01` o `1.1.02` según el tipo, y los asientos de cobros, pagos y cancelación de la factura mensual de Mercado Pago propagan ese plan en la línea de tesorería. Todos los PDF salen del constructor declarativo (`core/print/declarative.js`) por rutas GET `/api/print/{recurso}/:id/pdf` que abren en pestaña nueva, sin blob ni visor; los reportes de período usan la misma terminación `/pdf` con filtros por query. Los documentos confirmados (venta, compra, cobro, pago, orden de compra al enviarse y orden de producción al entrar en proceso) se imprimen desde el `snapshot_json` congelado al confirmar, y la marca ANULADO se evalúa con el estado actual del registro. Los endpoints POST anteriores quedan en dual-run sin uso en el frontend hasta su retiro por fases.
 
-### Cobranza sistemática (`CobranzaService`, §34)
+### Cobranza sistemática (`CobranzaService`)
 
 ```mermaid
 flowchart TB
@@ -338,7 +338,7 @@ flowchart TB
 - **Tareas y horas:** subtareas heredan proyecto, dependencias bloquean avance hasta completar la tarea bloqueante, y `TiempoService` recalcula `horas_reales` transaccionalmente.
 - **Informes y hojas:** `ProyectoDocumentoService` genera snapshots de métricas y PDFs en A4; `ProyectoHojaService` + `formulaEngine.js` evalúan fórmulas sin `eval()`.
 
-## 7. Canales online: pedido, reserva y venta (§40/§41)
+## 7. Canales online: pedido, reserva y venta
 
 ### Tienda global WooCommerce e ingesta única
 
@@ -380,7 +380,7 @@ flowchart TB
 - **Estados separados**: cada espejo deriva su estado de facturación (Pendiente/Facturada) y de entrega (Sin entrega / Pendiente / En camino / Entregada) de la venta vinculada y su operación de entrega —el filtro «Sin facturar» no depende más del estado de sincronización—.
 - **Marcar no facturado**: con la venta anulada, el espejo se desvincula y se puede re-facturar; la deduplicación por clave externa no reutiliza ventas anuladas.
 
-## 8. Legal societario y concursal (§37)
+## 8. Legal societario y concursal
 
 ```mermaid
 flowchart TB
@@ -404,4 +404,4 @@ flowchart TB
     EXP --> ACT["Actuaciones de terceros<br/>peritos, inspecciones, sindicatura<br/>con plazo, informe y honorarios"]:::proceso
 ```
 
-- **Libros inalterables**: cada asiento toma el folio siguiente sin saltear ni reusar; la anulación es fundada y conserva el folio (mismo criterio que el libro diario de §25). La rubricación ante el registro se registra como dato; el sistema no la tramita.
+- **Libros inalterables**: cada asiento toma el folio siguiente sin saltear ni reusar; la anulación es fundada y conserva el folio (mismo criterio que el libro diario). La rubricación ante el registro se registra como dato; el sistema no la tramita.

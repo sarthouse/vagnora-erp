@@ -1,6 +1,6 @@
 # Seguridad operativa
 
-Política y runbooks de operación (§27): ensayos de recuperación, rotación de secretos y respuesta ante incidentes. Es el pilar *Explicación/Operación* de seguridad; el contrato técnico vive en `SPECS_TECNICAS.md` y los umbrales en el estado operativo de Configuración.
+Política y runbooks de operación: ensayos de recuperación, rotación de secretos y respuesta ante incidentes. Es el pilar *Explicación/Operación* de seguridad; el contrato técnico vive en `SPECS_TECNICAS.md` y los umbrales en el estado operativo de Configuración.
 
 ## Ensayos de recuperación (restore drills)
 
@@ -18,7 +18,7 @@ Las llamadas de Conversaciones usan WebRTC con STUN público por defecto y, si `
 
 ## Auditoría tamper-evident
 
-El historial por entidad (`entidad_cambios`: ventas, compras, proyectos, tareas, casos, suscripciones) encadena hashes: cada fila guarda el hash de la anterior y el suyo (`hashFilaAuditoria` en `BaseRepository`). Alterar una fila histórica rompe la cadena y se detecta en `GET /api/config/auditoria/verificar` (informa la primera fila rota) o al exportar (`GET /api/config/auditoria/exportar`). Las filas previas a la cadena no tienen hash y se tratan como génesis heredada. Los asientos cerrados comparten el patrón con su propia cadena (§25).
+El historial por entidad (`entidad_cambios`: ventas, compras, proyectos, tareas, casos, suscripciones) encadena hashes: cada fila guarda el hash de la anterior y el suyo (`hashFilaAuditoria` en `BaseRepository`). Alterar una fila histórica rompe la cadena y se detecta en `GET /api/config/auditoria/verificar` (informa la primera fila rota) o al exportar (`GET /api/config/auditoria/exportar`). Las filas previas a la cadena no tienen hash y se tratan como génesis heredada. Los asientos cerrados comparten el patrón con su propia cadena.
 
 ## Escaneo en CI
 

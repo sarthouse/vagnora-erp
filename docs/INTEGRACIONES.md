@@ -43,24 +43,24 @@ Un solo loop en segundo plano procesa todas las colas salientes/entrantes perió
 
 ### WhatsApp (Meta) — guía paso a paso
 
-Lo que hoy funciona: **recibir** (webhook firmado hacia la Bandeja) y **enviar texto libre** por Cloud API. Las plantillas aprobadas, los recibos de entrega/lectura y la media como adjunto están en el roadmap (§12): la preparación de esta guía deja todo listo para cuando se enciendan.
+Lo que hoy funciona: **recibir** (webhook firmado hacia la Bandeja) y **enviar texto libre** por Cloud API. Las plantillas aprobadas, los recibos de entrega/lectura y la media como adjunto están en el roadmap: la preparación de esta guía deja todo listo para cuando se enciendan.
 
 1. **Crear la app en Meta Developers** (developers.facebook.com): crear una app de tipo «Empresa» y agregarle el producto **WhatsApp**.
 2. **Número emisor**: en el producto WhatsApp se genera un número de prueba para empezar, o se registra el número real de la empresa (carga de la línea o portabilidad). Guardar el **Phone Number ID** (no el número completo) y el **WhatsApp Business Account ID**.
 3. **Token permanente (recomendado)**: crear un **usuario del sistema** en Configuración del negocio → Usuarios del sistema, asignarle acceso total a la app y al número de WhatsApp, y generar su token con los permisos `whatsapp_business_messaging` y `whatsapp_business_management`. Los tokens de usuario común vencen (~60 días); el del usuario del sistema no. Ese token va en el canal WhatsApp del CRM como «Clave de acceso cifrada» y el Phone Number ID como «Identificador del remitente».
 4. **Webhook entrante**: en la app, sección WhatsApp → Configuración, cargar la URL pública `https://<tu-dominio>/api/webhooks/meta/whatsapp` (con `?db=<base>` si operás varias bases), un token de verificación a elección y el App Secret. Suscribir el campo `messages`. En el ERP, el canal WhatsApp necesita además `config_json` con `{"webhook_habilitado": true, "webhook_verify_token": "<el mismo token>"}` y el App Secret en `api_secret_enc` (hoy se carga por API: `PUT /api/crm/canales`).
 5. **Nombre visible y plantillas**: verificar el nombre de pantalla de la línea (lo aprueba Meta) y crear las plantillas antes de necesitarlas: **utilidad** (aviso de envío, pago, turno) y **marketing** (promos). Cada plantilla lleva variables `{{1}}`, `{{2}}`… y su aprobación puede llevar horas. La aprobación se hace en Meta Business → Administrador de WhatsApp → Plantillas.
-6. **Ventana de 24 h**: Meta solo acepta texto libre dentro de las 24 h posteriores al último mensaje del cliente. Fuera de esa ventana hay que usar una plantilla aprobada: es la pieza que suma la §12 del roadmap.
-7. **Click-to-WhatsApp (ads)**: los anuncios que envían a WhatsApp traen `referral` con `ctwa_clid`; el sistema lo guarda en la conversación y completa la atribución de la oportunidad. Nombrar las campañas con la misma convención que se usa en `utm_campaign` para poder cruzarlas después con la inversión (§12).
+6. **Ventana de 24 h**: Meta solo acepta texto libre dentro de las 24 h posteriores al último mensaje del cliente. Fuera de esa ventana hay que usar una plantilla aprobada: es la pieza que suma la del roadmap.
+7. **Click-to-WhatsApp (ads)**: los anuncios que envían a WhatsApp traen `referral` con `ctwa_clid`; el sistema lo guarda en la conversación y completa la atribución de la oportunidad. Nombrar las campañas con la misma convención que se usa en `utm_campaign` para poder cruzarlas después con la inversión.
 
 ## Meta Ads — guía de preparación (analítica de campañas)
 
-> Hoy el CRM ya mide la conversión interna por campaña (`utm_*`/`ctwa_clid` → leads, ganados y monto). La capa de inversión (gasto, impresiones, clics) es la §12 del roadmap: requiere APIs de publicidad de Meta y TikTok, de solo lectura, sincronizadas cada hora. Esta guía deja todo el trámite externo hecho para cuando se encienda.
+> Hoy el CRM ya mide la conversión interna por campaña (`utm_*`/`ctwa_clid` → leads, ganados y monto). La capa de inversión (gasto, impresiones, clics) es la del roadmap: requiere APIs de publicidad de Meta y TikTok, de solo lectura, sincronizadas cada hora. Esta guía deja todo el trámite externo hecho para cuando se encienda.
 
 1. **Negocio verificado**: en Meta Business Settings, verificar la empresa (documentación impositiva/legal); sin verificar, la API de ads queda bloqueada.
 2. **App con permiso `ads_read`**: en la app de Meta Developers, pedir el permiso estándar `ads_read` y pasar la **revisión de la app** (Meta pide captura de pantalla del uso y política de privacidad pública). Los tiempos los pone Meta.
 3. **Usuario del sistema**: crear en el negocio un usuario del sistema con acceso a la cuenta publicitaria (`act_…`) y generar su token permanente con `ads_read`. Nunca usar el token personal de un empleado (vence y ata el acceso a una persona).
-4. **Carga futura en el ERP**: el token se guarda cifrado en Integraciones → Campañas (cuando se encienda la §12); la sincronización trae gasto, impresiones y clics por campaña y día, y el reporte cruza esa inversión contra los leads y ventas del CRM (CPL y ROAS con verdad interna).
+4. **Carga futura en el ERP**: el token se guarda cifrado en Integraciones → Campañas (cuando se encienda la); la sincronización trae gasto, impresiones y clics por campaña y día, y el reporte cruza esa inversión contra los leads y ventas del CRM (CPL y ROAS con verdad interna).
 5. **Rotación**: si el token se filtra o se revoca, se genera uno nuevo en Meta y se reemplaza en el ERP; el anterior deja de servir al instante.
 
 ## TikTok Ads — guía de preparación (analítica de campañas)
@@ -105,7 +105,7 @@ Lo que hoy funciona: **recibir** (webhook firmado hacia la Bandeja) y **enviar t
 
 - **Pantalla**: Integraciones → Proveedores transaccionales. Las credenciales se guardan cifradas y nunca vuelven en claro (al editar, dejar el campo vacío o con la máscara conserva la actual).
 - **Correo por API**: además del SMTP propio, hay adaptadores para **Brevo** y **SendGrid** (API key + remitente). Sin configurar, quedan en modo degradado con mensaje legible y el correo sigue saliendo por el SMTP de la empresa.
-- **SMS (Twilio)**: Account SID + Auth Token + número remitente. El adaptador de envío está implementado y verificado sin credenciales (degrada con estado `no_configurado`, nunca rompe el flujo que lo invoca); el cableado por eventos (avisos de envío, vencimientos, pagos en revisión) con cola y registro por envío está en el roadmap (§11). MMS no se implementa: para Argentina el soporte de carriers es limitado y la media exige URL pública; el adjunto rico va por WhatsApp o por link al portal dentro del SMS.
+- **SMS (Twilio)**: Account SID + Auth Token + número remitente. El adaptador de envío degrada con estado `no_configurado` sin credenciales y nunca rompe el flujo que lo invoca; el cableado por eventos (avisos de envío, vencimientos, pagos en revisión) corre con cola y registro por envío. MMS no se implementa: para Argentina el soporte de carriers es limitado y la media exige URL pública; el adjunto rico va por WhatsApp o por link al portal dentro del SMS.
 - **Estado**: la misma pantalla muestra si cada proveedor está configurado, sin exponer secretos.
 
 ## IA del bot (Gemini, OpenAI y Claude)

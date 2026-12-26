@@ -13,7 +13,7 @@
   </p>
 
   <blockquote>
-    <strong>Nota:</strong> El proyecto se encuentra en <strong>Beta activa (v0.10.0)</strong>: el núcleo productivo (ventas, compras, stock, producción, tesorería, contabilidad y facturación) es estable y usable en PyMEs locales, pero los esquemas pueden evolucionar —con cambios incompatibles rotulados en el changelog— antes de alcanzar la versión <code>1.0</code>. Los criterios de salida a la 1.0 viven en <code>docs/DEVELOPMENT_RULES.md</code> §20.
+    <strong>Nota:</strong> El proyecto se encuentra en <strong>Beta activa (v0.10.0)</strong>: el núcleo productivo (ventas, compras, stock, producción, tesorería, contabilidad y facturación) es estable y usable en PyMEs locales, pero los esquemas pueden evolucionar —con cambios incompatibles rotulados en el changelog— antes de alcanzar la versión <code>1.0</code>. Los criterios de salida a la 1.0 viven en <code>docs/DEVELOPMENT_RULES.md</code>.
   </blockquote>
 </div>
 
@@ -30,8 +30,8 @@ ERP/MES para PyMEs argentinas, pensado para correr **local-first** (servidor de 
 |---|---|
 | **Persistencia** | Modelos declarativos por módulo (`src/modules/<módulo>/models.js`) → `BaseRepository` empresa-scoped, auditoría y timestamps automáticos. |
 | **Eventos** | `src/modules/domainEvents.js`: los hechos del negocio (venta confirmada, nómina liquidada, baja de caja…) disparan efectos (stock, asientos, comisiones, tareas) y avisos. |
-| **Trabajo en segundo plano** | Worker compartido `dispatchWorkerService` (§4.1): colas `mail`, `crm_outbox`, `telegram_polling`, `meli_preguntas`, `notificaciones_salientes`, `webhooks_reintentos`, `woo_polling`, `meli_polling`, `suscripciones_billing`, `asientos_recurrentes` (con pago automático opcional al confirmar), `sms_salientes`, `mensajes_programados`, `mensajes_recordatorios`, `envios_programados`, `cobranza_recordatorios`, `amortizacion_mensual`, `restore_drills` y `backups`, una corrida por base con guard anti-solape. Estado en `GET /api/sistema/worker-status` y en Configuración → Slack → «Cola y salud». |
-| **Frontend** | Motores compartidos sobre metadata: `mountPageView`/`mountDetailView`/`mountViewSchema` (carcasa única), `renderDataTable`, `renderSpreadsheetTable`, `chartEngine`. Vistas declarativas como estándar (§16 de DEVELOPMENT_RULES). |
+| **Trabajo en segundo plano** | Worker compartido `dispatchWorkerService` (.1): colas `mail`, `crm_outbox`, `telegram_polling`, `meli_preguntas`, `notificaciones_salientes`, `webhooks_reintentos`, `woo_polling`, `meli_polling`, `suscripciones_billing`, `asientos_recurrentes` (con pago automático opcional al confirmar), `sms_salientes`, `mensajes_programados`, `mensajes_recordatorios`, `envios_programados`, `cobranza_recordatorios`, `amortizacion_mensual`, `restore_drills` y `backups`, una corrida por base con guard anti-solape. Estado en `GET /api/sistema/worker-status` y en Configuración → Slack → «Cola y salud». |
+| **Frontend** | Motores compartidos sobre metadata: `mountPageView`/`mountDetailView`/`mountViewSchema` (carcasa única), `renderDataTable`, `renderSpreadsheetTable`, `chartEngine`. Vistas declarativas como estándar (de DEVELOPMENT_RULES). |
 | **Tema visual** | Tokens semánticos en `public/styles/tokens.css` (modo claro y `[data-theme="dark"]`); prohibido hex/rgba fuera de ese archivo (lo fuerza `npm run ui:audit`). |
 
 ## Módulos e integraciones
@@ -110,7 +110,7 @@ Al entrar por primera vez, el setup crea la empresa y el primer usuario administ
 |---|---|
 | [Integraciones](https://sarthouse.github.io/vagnora-erp/#/INTEGRACIONES.md) | **Empezar acá para configurar canales**: Telegram, WhatsApp/Meta, Mercado Libre, Slack, Woo/MP/AFIP y el worker compartido. |
 | [`docs/COMPLETADOS.md`](docs/COMPLETADOS.md) | Changelog de lo ya entregado (una línea por ítem, con commits). |
-| [`docs/ROADMAP_Y_SPECS_PENDIENTES.md`](docs/ROADMAP_Y_SPECS_PENDIENTES.md) | Trabajo pendiente y especificaciones accionables (numeración § estable). |
+| [`docs/ROADMAP_Y_SPECS_PENDIENTES.md`](docs/ROADMAP_Y_SPECS_PENDIENTES.md) | Trabajo pendiente y especificaciones accionables. |
 | [`docs/DEVELOPMENT_RULES.md`](docs/DEVELOPMENT_RULES.md) | Fuente de verdad normativa: SSOT, ORM, ACID, POO, frontend, flujo git (`dev` → `main`). |
 | [`docs/ARQUITECTURA.md`](docs/ARQUITECTURA.md) | Arquitectura estructural, ciclo transaccional y SPA. |
 | [`docs/FLUJOS_FUNCIONALES.md`](docs/FLUJOS_FUNCIONALES.md) | Diagramas end-to-end, máquinas de estado y catálogo de eventos de dominio. |
