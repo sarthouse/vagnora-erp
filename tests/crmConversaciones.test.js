@@ -269,3 +269,34 @@ test('Bot en canal: mencionarlo al principio ejecuta el comando y responde en el
     assert.match(respuestas[0].cuerpo, /tareas/i);
   }, 'botcanal');
 });
+
+test('IA en hilo (§39): resumir y sugerir usan el canal real y no envían nada', async () => {
+  await withIsolatedDb(async () => {
+    const admin = authSvc.setupInitialAdmin({ username: 'iahilo', nombre: 'IA Hilo', password: 'Password123!' });
+    const user = { ...admin.user, empresa_id: admin.user.empresa_id || 1 };
+    const svcReal = new ConversacionesService();
+    const canal = svcReal.crearCanal(user, { nombre: 'Canal IA' });
+    svcReal.enviarCanal(user, canal.id, { cuerpo: '¿Llega el papel el jueves?' });
+    svcReal.enviarCanal(user, canal.id, { cuerpo: 'Sí, confirmado para el jueves a la mañana.' });
+
+    const capturado = {};
+    const iaFake = {
+      resumirHilo: async (_user, mensajes) => { capturado.resumir = mensajes; return 'Resumen: papel el jueves.'; },
+      sugerirRespuesta: async (_user, mensajes, opts) => { capturado.sugerir = { mensajes, opts }; return 'Perfecto, lo espero el jueves.'; },
+    };
+    const svc = new ConversacionesService({ iaService: iaFake });
+
+    const resumen = await svc.resumirHiloIa(user, { tipo: 'canal', id: canal.id });
+    assert.equal(resumen.resumen, 'Resumen: papel el jueves.');
+    assert.equal(resumen.mensajes_usados, 2);
+    assert.match(capturado.resumir[0].cuerpo, /papel el jueves/);
+
+    const sugerencia = await svc.sugerirRespuestaIa(user, { tipo: 'canal', id: canal.id });
+    assert.equal(sugerencia.borrador, 'Perfecto, lo espero el jueves.');
+    assert.ok(capturado.sugerir.opts.miNombre);
+
+    // Nada se envió: el canal sigue con los 2 mensajes originales.
+    const repo = new BaseRepository({ model: MODELS.mensajes_internos });
+    assert.equal(repo.query().where('canal_id', canal.id).all().length, 2);
+  });
+});

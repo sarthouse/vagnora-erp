@@ -1074,6 +1074,32 @@ export async function renderMensajesView() {
     });
   };
 
+  // IA sobre el hilo (§39): resumen visible y borrador editable; nunca envía solo.
+  const resumirActual = async () => {
+    if (!seleccion) return;
+    try {
+      const res = await api('/api/mensajes/ia/resumir-hilo', { method: 'POST', body: { tipo: seleccion.tipo, id: seleccion.id } });
+      createModal({
+        title: 'Resumen del hilo',
+        bodyHtml: `<p class="muted text-sm">IA · últimos ${esc(String(res?.mensajes_usados ?? ''))} mensajes. Revisalo antes de compartirlo.</p><p>${esc(res?.resumen || '').replace(/\n/g, '<br>')}</p>`,
+        footerHtml: '<button type="button" class="btn btn-primary" data-ve-ok>Cerrar</button>',
+        onMount: (el, cleanup) => { el.querySelector('[data-ve-ok]')?.addEventListener('click', cleanup); },
+      });
+    } catch (err) { toast(err.message, true); }
+  };
+  const sugerirActual = async () => {
+    if (!seleccion) return;
+    try {
+      const res = await api('/api/mensajes/ia/sugerir-respuesta', { method: 'POST', body: { tipo: seleccion.tipo, id: seleccion.id } });
+      const inp = inputEl();
+      if (!inp || !res?.borrador) return;
+      inp.value = inp.value.trim() ? `${inp.value.replace(/\s+$/, '')}\n${res.borrador}` : res.borrador;
+      inp.dispatchEvent(new Event('input', { bubbles: true }));
+      inp.focus();
+      toast('Borrador de la IA listo para editar (no se envió)');
+    } catch (err) { toast(err.message, true); }
+  };
+
   const abrirCanal = async (canalId) => {
     guardarBorradorActual();
     seleccion = { tipo: 'canal', id: canalId };
@@ -1105,6 +1131,8 @@ export async function renderMensajesView() {
           ${renderActionBtn({ icon: 'phone', title: enLlamadaCanal > 0 ? `Sumarte a la llamada de voz (${enLlamadaCanal} en llamada)` : 'Llamada de voz del canal', attrs: { id: 'msg-llamada-grupo-voz' } })}
           ${renderActionBtn({ icon: 'video', title: enLlamadaCanal > 0 ? `Sumarte a la videollamada (${enLlamadaCanal} en llamada)` : 'Videollamada del canal', attrs: { id: 'msg-llamada-grupo-video' } })}
           <button type="button" class="btn btn-sm" id="msg-miembros">Miembros</button>
+          <button type="button" class="btn btn-sm" id="msg-ia-resumir">Resumir</button>
+          <button type="button" class="btn btn-sm" id="msg-ia-sugerir">Sugerir respuesta</button>
         </span>`;
       head.querySelector('#msg-mobile-back')?.addEventListener('click', () => volverALista());
       head.querySelector('#msg-head-more-btn')?.addEventListener('click', (e) => {
@@ -1125,6 +1153,8 @@ export async function renderMensajesView() {
         toast('Marcado como leído');
         await refrescarSidebar();
       });
+      head.querySelector('#msg-ia-resumir')?.addEventListener('click', () => { void resumirActual(); });
+      head.querySelector('#msg-ia-sugerir')?.addEventListener('click', () => { void sugerirActual(); });
       head.querySelector('#msg-llamada-grupo-voz')?.addEventListener('click', () => { void iniciarLlamadaGrupo(hilo.canal.id, false); });
       head.querySelector('#msg-llamada-grupo-video')?.addEventListener('click', () => { void iniciarLlamadaGrupo(hilo.canal.id, true); });
       head.querySelector('#msg-miembros')?.addEventListener('click', () => abrirMiembros(hilo.canal.id));
@@ -1178,7 +1208,9 @@ export async function renderMensajesView() {
           ${renderActionBtn({ icon: 'search', title: 'Buscar en esta conversación', attrs: { id: 'msg-buscar-hilo-btn' } })}
           ${renderActionBtn({ icon: 'info', title: 'Información de la conversación', attrs: { id: 'msg-info-toggle' } })}
           ${esDmConLlamadas ? `${renderActionBtn({ icon: 'phone', title: 'Llamada de voz', attrs: { id: 'msg-llamar-voz' } })}
-          ${renderActionBtn({ icon: 'video', title: 'Videollamada', attrs: { id: 'msg-llamar-video' } })}` : ''}
+          ${renderActionBtn({ icon: 'video', title: 'Videollamada', attrs: { id: 'msg-llamar-video' } })}
+          <button type="button" class="btn btn-sm" id="msg-ia-resumir">Resumir</button>
+          <button type="button" class="btn btn-sm" id="msg-ia-sugerir">Sugerir respuesta</button>` : ''}
         </span>`;
       head.querySelector('#msg-mobile-back')?.addEventListener('click', () => volverALista());
       head.querySelector('#msg-head-more-btn')?.addEventListener('click', (e) => {
@@ -1199,6 +1231,8 @@ export async function renderMensajesView() {
         toast('Marcado como leído');
         await refrescarSidebar();
       });
+      head.querySelector('#msg-ia-resumir')?.addEventListener('click', () => { void resumirActual(); });
+      head.querySelector('#msg-ia-sugerir')?.addEventListener('click', () => { void sugerirActual(); });
       head.querySelector('#msg-llamar-voz')?.addEventListener('click', () => iniciarLlamada(hilo.otro.id, false));
       head.querySelector('#msg-llamar-video')?.addEventListener('click', () => iniciarLlamada(hilo.otro.id, true));
     }

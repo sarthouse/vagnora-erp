@@ -13,6 +13,7 @@
 
 - ✅ **Borradores por conversación (§39):** el composer guarda el texto por usuario+conversación (`localStorage`) al tipear y al cambiar de chat, lo restaura al volver y lo borra al enviar.
 - ✅ **Salud del TURN (§39):** sonda STUN periódica a los servidores configurados (cola `turn_salud`); si caen, alerta `turn_caido` en el estado operativo. Sin TURN configurado, no alerta.
+- ✅ **IA en el hilo (§39/§15):** botones Resumir y Sugerir respuesta en canales y DMs — la IA recibe los últimos 50 mensajes (sin adjuntos) y devuelve resumen visible o borrador editable en el composer, nunca envío automático. Detrás del flag de IA existente.
 
 ## 2026-12-26 - Tesorería operativa: alertas de desvío de presupuesto (dev, sin publicar)
 

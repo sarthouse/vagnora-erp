@@ -2877,6 +2877,39 @@ export class ConversacionesService {
     throw new Error(`Herramienta no soportada: ${nombre}.`);
   }
 
+  _mensajesParaIa(user, { tipo = '', id = 0 } = {}) {
+    if (tipo === 'canal') {
+      const det = this.listarMensajesCanal(user, Number(id), { limite: 50 });
+      return det ? (det.mensajes || []) : null;
+    }
+    if (tipo === 'dm') {
+      const det = this.listarHiloDM(user, Number(id), { limite: 50 });
+      return det ? (det.mensajes || []) : null;
+    }
+    return null;
+  }
+
+  /** Resumen IA del hilo actual (§39): contexto acotado a los últimos 50 mensajes. */
+  async resumirHiloIa(user, destino = {}) {
+    const mensajes = this._mensajesParaIa(user, destino);
+    if (!mensajes) return null;
+    const resumen = await this.iaService.resumirHilo(user, mensajes);
+    return { resumen, mensajes_usados: mensajes.length };
+  }
+
+  /** Borrador IA de respuesta (§39): texto editable, nunca envío automático. */
+  async sugerirRespuestaIa(user, destino = {}) {
+    const mensajes = this._mensajesParaIa(user, destino);
+    if (!mensajes) return null;
+    let miNombre = '';
+    try {
+      const u = user?.id ? this.usuarioRepo.findById(Number(user.id)) : null;
+      miNombre = u ? this._nombreUsuario(u) : (user?.nombre || '');
+    } catch { miNombre = user?.nombre || ''; }
+    const borrador = await this.iaService.sugerirRespuesta(user, mensajes, { miNombre });
+    return { borrador, mensajes_usados: mensajes.length };
+  }
+
   async procesarComandoBot(user, textoCrudo) {
     const uid = this._validarParticipante(user);
     const empresaId = this._empresaActiva(user);

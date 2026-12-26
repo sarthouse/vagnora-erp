@@ -260,6 +260,51 @@ export class IaService {
     }
   }
 
+  _prepararTranscripto(mensajes = []) {
+    return (mensajes || []).slice(-50)
+      .map((m) => {
+        const autor = String(m.remitente_nombre || m.autor || 'Desconocido').slice(0, 60);
+        const fecha = String(m.creado_en || m.fecha || '').slice(0, 16).replace('T', ' ');
+        const texto = String(m.cuerpo || '').trim().slice(0, 500);
+        return texto ? `[${fecha}] ${autor}: ${texto}` : null;
+      })
+      .filter(Boolean)
+      .join('\n');
+  }
+
+  async _preguntarConContexto(user, prompt, sistema) {
+    const ctx = this._contextoProveedor(user, prompt);
+    const texto = await this._llamarProveedor(ctx, sistema, ctx.prompt);
+    return texto.slice(0, 4000);
+  }
+
+  /**
+   * Resumen de hilo (§39/§15): resume SOLO lo presente en el transcripto
+   * (acuerdos, pendientes y responsables si figuran), sin inventar datos.
+   */
+  async resumirHilo(user, mensajes = []) {
+    const transcripto = this._prepararTranscripto(mensajes);
+    if (!transcripto) throw new Error('No hay mensajes para resumir.');
+    const sistema = [
+      'Sos el asistente de Vagnora. Te pasan una conversación de trabajo y la resumís en español rioplatense, breve y claro.',
+      'Resumí solo lo que efectivamente se dijo: acuerdos, pendientes y responsables únicamente si figuran explícitos. Si algo no está, no lo completes.',
+      'Formato: un párrafo de síntesis y, si aplica, viñetas cortas de pendientes con responsable.',
+    ].join('\n');
+    return this._preguntarConContexto(user, `Conversación:\n${transcripto.slice(0, 6000)}`, sistema);
+  }
+
+  /** Borrador de respuesta (§39/§15): texto listo para editar, nunca envío automático. */
+  async sugerirRespuesta(user, mensajes = [], { miNombre = '' } = {}) {
+    const transcripto = this._prepararTranscripto(mensajes);
+    if (!transcripto) throw new Error('No hay mensajes para sugerir una respuesta.');
+    const sistema = [
+      'Sos el asistente de Vagnora. Te pasan una conversación de trabajo y redactás UN borrador de respuesta.',
+      miNombre ? `Escribís como ${miNombre} (primera persona).` : 'Escribís en primera persona como la persona que va a responder.',
+      'Respondé SOLO el texto del borrador, en español rioplatense, breve y cordial, sin comillas, sin explicaciones ni alternativas. No inventes datos, precios ni compromisos que no figuren.',
+    ].join('\n');
+    return this._preguntarConContexto(user, `Conversación:\n${transcripto.slice(0, 6000)}`, sistema);
+  }
+
   _parsearDecision(texto) {
     const limpio = String(texto || '').replace(/```(?:json)?/gi, '').trim();
     const inicio = limpio.indexOf('{');

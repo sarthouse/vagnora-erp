@@ -153,6 +153,24 @@ test('IaService Bot v2: elige herramienta, ejecuta y redacta solo con los datos;
     assert.equal(calls.length, 1);
   }
 
+  // Resumir/sugerir (§39): el prompt lleva el transcripto acotado y las
+  // instrucciones de no inventar / solo borrador.
+  {
+    const { svc, calls } = makeSvc(['Resumen: acuerdo el jueves.', 'Perfecto, nos vemos el jueves.']);
+    const mensajes = [
+      { remitente_nombre: 'Ana', cuerpo: '¿Llega el papel el jueves?', creado_en: '2026-11-10T10:00:00Z' },
+      { remitente_nombre: 'Beto', cuerpo: 'Sí, confirmado.', creado_en: '2026-11-10T10:05:00Z' },
+    ];
+    const resumen = await svc.resumirHilo(admin, mensajes);
+    assert.equal(resumen, 'Resumen: acuerdo el jueves.');
+    assert.match(calls[0].init.body, /papel el jueves/);
+    assert.match(calls[0].init.body, /no lo completes|no inventes|Solo lo que|efectivamente se dijo/);
+
+    const borrador = await svc.sugerirRespuesta(admin, mensajes, { miNombre: 'Ana' });
+    assert.equal(borrador, 'Perfecto, nos vemos el jueves.');
+    await assert.rejects(() => svc.resumirHilo(admin, []), /No hay mensajes/);
+  }
+
   // Error de la herramienta (p. ej. permiso): mensaje legible, sin segunda llamada.
   {
     const { svc, calls } = makeSvc(['{"herramienta":"saldo_caja","argumentos":{}}']);
