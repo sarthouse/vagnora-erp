@@ -22,6 +22,8 @@ export const WOO_MODELS = {
       meta_key_dni: { type: 'TEXT', notNull: true, default: 'billing_dni' },
       meta_key_cuit: { type: 'TEXT', default: '' },
       meta_key_condicion_iva: { type: 'TEXT', default: '' },
+    meta_key_tipo_documento: { type: 'TEXT', default: '' },
+    validar_padron_afip: { type: 'INTEGER', notNull: true, default: 0, boolean: true },
       auto_confirmar_venta: { type: 'INTEGER', notNull: true, default: 1, boolean: true },
       auto_registrar_cobro: { type: 'INTEGER', notNull: true, default: 1, boolean: true },
       estados_venta: { type: 'TEXT', notNull: true, default: 'processing,completed', trim: false },

@@ -12,7 +12,6 @@ import { createCobro } from '../../tesoreria/services/cobrosService.js';
 import { resolverPrecioLista } from '../../comercial/services/condicionesComercialesService.js';
 import { createContacto, updateContacto, buscarContactoPorIdentidad } from '../../contactos/services/contactoService.js';
 import { buscarVentaPorClaveExterna } from '../../base/services/clavesExternasService.js';
-import { getEmpresaConfig } from '../../base/services/configService.js';
 import { extraerIdsMpPagoDesdeMeta, extraerIdsMpPreferenciaDesdeMeta } from './mpMeta.js';
 import { createPlantilla, calcularStockDisponibleProducto, upsertVinculoProductoTienda, resolverVinculoPorItem, resolverVinculoPorProducto, vinculoProductoTiendaRepo } from '../../inventario/services/productoService.js';
 import { getJurisdiccionByProvincia } from '../../../../public/lib/jurisdicciones.js';
@@ -163,6 +162,8 @@ export function getWooConfig({ unmask = false, tienda_id = null } = {}) {
     meta_key_dni: 'billing_dni',
     meta_key_cuit: '',
     meta_key_condicion_iva: '',
+    meta_key_tipo_documento: '',
+    validar_padron_afip: 0,
     auto_confirmar_venta: 1,
     auto_registrar_cobro: 1,
     estados_venta: 'processing,completed',
@@ -220,6 +221,8 @@ export function saveWooConfig(b = {}, user = null) {
     meta_key_dni: b.meta_key_dni !== undefined ? (String(b.meta_key_dni || '').trim() || 'billing_dni') : (existing?.meta_key_dni || 'billing_dni'),
     meta_key_cuit: b.meta_key_cuit !== undefined ? String(b.meta_key_cuit || '').trim() : (existing?.meta_key_cuit || ''),
     meta_key_condicion_iva: b.meta_key_condicion_iva !== undefined ? String(b.meta_key_condicion_iva || '').trim() : (existing?.meta_key_condicion_iva || ''),
+    meta_key_tipo_documento: b.meta_key_tipo_documento !== undefined ? String(b.meta_key_tipo_documento || '').trim() : (existing?.meta_key_tipo_documento || ''),
+    validar_padron_afip: b.validar_padron_afip !== undefined ? (Number(b.validar_padron_afip) ? 1 : 0) : (existing?.validar_padron_afip ?? 0),
     auto_confirmar_venta: b.auto_confirmar_venta !== undefined ? (Number(b.auto_confirmar_venta) ? 1 : 0) : (existing?.auto_confirmar_venta ?? 1),
     auto_registrar_cobro: b.auto_registrar_cobro !== undefined ? (Number(b.auto_registrar_cobro) ? 1 : 0) : (existing?.auto_registrar_cobro ?? 1),
     estados_venta: b.estados_venta !== undefined ? parseWooEstadosVenta(b.estados_venta).join(',') : parseWooEstadosVenta(existing?.estados_venta).join(','),
@@ -452,6 +455,7 @@ export function extractWooOrderMeta(metaData, config = {}) {
     cuit: cuitCrudo.replace(/\D+/g, ''),
     condicion_iva_raw: condCruda,
     condicion_iva: mapearCondicionIvaMeta(condCruda),
+    tipo_documento_raw: config?.meta_key_tipo_documento ? buscar([config.meta_key_tipo_documento]) : '',
   };
 
   return { atribucion, fiscal };
@@ -481,6 +485,13 @@ export function aplicarAtribucionWooAContacto(contactoId, atribucion) {
   return oportunidadWooRepo.findById(actual.id);
 }
 
+export function extractTipoDocumentoFromMeta(metaData, metaKey = '') {
+  if (!Array.isArray(metaData) || !String(metaKey || '').trim()) return '';
+  const targetKey = String(metaKey).trim();
+  const entry = metaData.find(m => String(m?.key || '').trim() === targetKey);
+  return entry ? String(entry.value || '').trim() : '';
+}
+
 export function extractDniFromMeta(metaData, metaKey = 'billing_dni') {
   if (!Array.isArray(metaData)) return '';
   const targetKey = String(metaKey || 'billing_dni').trim();
@@ -502,9 +513,20 @@ function normalizeDigits(val) {
  * 11 dígitos → CUIT (la condición depende del padrón/meta), DNI → siempre
  * Consumidor Final. Sin padrón habilitado no se consulta ningún web service.
  */
-export function derivarTipoYCondicionDocumento({ dni = '', cuit = '', condicionMeta = '' } = {}) {
+export function derivarTipoYCondicionDocumento({ dni = '', cuit = '', condicionMeta = '', tipoMeta = '' } = {}) {
   const docFinal = normalizeDigits(cuit) || normalizeDigits(dni);
-  const tipoDocumento = docFinal.length === 11 ? 'CUIT' : docFinal.length >= 7 ? 'DNI' : (docFinal ? 'Otro' : '');
+  const porLongitud = docFinal.length === 11 ? 'CUIT' : docFinal.length >= 7 ? 'DNI' : (docFinal ? 'Otro' : '');
+  // Tipo declarado por la tienda (config meta_key_tipo_documento): manda
+  // si es consistente con los dígitos; si no, se deduce por longitud.
+  const tipoCrudo = String(tipoMeta || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim().toUpperCase();
+  let tipoExplicito = '';
+  if (tipoCrudo === 'CUIT' || tipoCrudo === 'CUIL') tipoExplicito = tipoCrudo;
+  else if (['DNI', 'LE', 'LC', 'CI', 'CDI'].includes(tipoCrudo)) tipoExplicito = 'DNI';
+  else if (['PAS', 'PASAPORTE', 'PASS'].includes(tipoCrudo)) tipoExplicito = 'Pasaporte';
+  let tipoDocumento = porLongitud;
+  if ((tipoExplicito === 'CUIT' || tipoExplicito === 'CUIL') && docFinal.length === 11) tipoDocumento = tipoExplicito;
+  else if (tipoExplicito === 'DNI' && (docFinal.length >= 7 && docFinal.length <= 8 || !docFinal)) tipoDocumento = 'DNI';
+  else if (tipoExplicito === 'Pasaporte') tipoDocumento = 'Pasaporte';
   const condicionIva = tipoDocumento === 'DNI' ? 'Consumidor Final' : (condicionMeta || 'Consumidor Final');
   return { docFinal, tipoDocumento, condicionIva };
 }
@@ -533,9 +555,9 @@ export function aplicarPadronAContacto(contactoId, resultadoPadron) {
  * `validar_padron_afip` y el documento es un CUIT. Nunca lanza: si el WS
  * no responde (sin certificado, sin red), el contacto queda como se importó.
  */
-export async function enriquecerContactoPadronSiCorresponde(contactoId, cuitRaw) {
+export async function enriquecerContactoPadronSiCorresponde(contactoId, cuitRaw, { habilitado = false } = {}) {
   try {
-    if (!Number(getEmpresaConfig()?.validar_padron_afip)) return false;
+    if (!habilitado) return false;
     const cuit = normalizeDigits(cuitRaw);
     if (cuit.length !== 11) return false;
     const { consultarPadronAfip } = await import('../../afip/services/afipService.js');
@@ -579,7 +601,7 @@ export function resolveOrUpsertContactoFromWoo(wooObj, cfg = null, user = null) 
   });
 
   if (!contacto) {
-    const derivado = derivarTipoYCondicionDocumento({ dni, cuit: fiscalCuit, condicionMeta: metaExtraida.fiscal.condicion_iva });
+    const derivado = derivarTipoYCondicionDocumento({ dni, cuit: fiscalCuit, condicionMeta: metaExtraida.fiscal.condicion_iva, tipoMeta: metaExtraida.fiscal.tipo_documento_raw });
     const newId = createContacto({
       nombre: fullName,
       razon_social: billing.company || fullName,
@@ -623,7 +645,7 @@ export function resolveOrUpsertContactoFromWoo(wooObj, cfg = null, user = null) 
     // Tipo de documento siempre mapeado cuando el documento entrante es el
     // mismo que el guardado (o el contacto no tenía CUIT): antes quedaba
     // el valor cargado a mano aunque Woo trajera DNI/CUIT explícito.
-    const derivadoPatch = derivarTipoYCondicionDocumento({ dni, cuit: fiscalCuit, condicionMeta: '' });
+    const derivadoPatch = derivarTipoYCondicionDocumento({ dni, cuit: fiscalCuit, condicionMeta: '', tipoMeta: metaExtraida.fiscal.tipo_documento_raw });
     const cuitDelContacto = normalizeDigits(contacto.cuit);
     const esDniSinCuit = derivadoPatch.tipoDocumento === 'DNI' && !cuitDelContacto;
     if (derivadoPatch.tipoDocumento && derivadoPatch.tipoDocumento !== contacto.tipo_documento
@@ -660,9 +682,9 @@ export function resolveOrUpsertContactoFromWoo(wooObj, cfg = null, user = null) 
     const cuitContacto = normalizeDigits(contacto.cuit);
     const cuitEntrada = normalizeDigits(fiscalCuit) || normalizeDigits(dni);
     const docPadron = cuitContacto.length === 11 ? cuitContacto : (cuitEntrada.length === 11 ? cuitEntrada : '');
-    if (docPadron) {
+    if (docPadron && Number(conf?.validar_padron_afip)) {
       const contactoIdPadron = contacto.id;
-      setImmediate(() => { enriquecerContactoPadronSiCorresponde(contactoIdPadron, docPadron).catch(() => {}); });
+      setImmediate(() => { enriquecerContactoPadronSiCorresponde(contactoIdPadron, docPadron, { habilitado: true }).catch(() => {}); });
     }
   }
 

@@ -971,12 +971,17 @@ export async function renderWooView() {
           <label class="switch-field"><input type="checkbox" name="sync_stock_auto" ${Number(config.sync_stock_auto) ? 'checked' : ''} /><span>Actualizar stock al confirmar ventas</span></label>
           <label class="switch-field"><input type="checkbox" name="auto_confirmar_venta" ${Number(config.auto_confirmar_venta) ? 'checked' : ''} /><span>Confirmar ventas automáticamente</span></label>
           <label class="switch-field"><input type="checkbox" name="auto_registrar_cobro" ${Number(config.auto_registrar_cobro) ? 'checked' : ''} /><span>Registrar cobros automáticamente</span></label>
+          <label class="switch-field"><input type="checkbox" name="validar_padron_afip" ${Number(config.validar_padron_afip) ? 'checked' : ''} /><span>Validar CUIT en padrón ARCA</span></label>
           <label class="switch-field"><input type="checkbox" name="modo_mock" ${Number(config.modo_mock) ? 'checked' : ''} /><span>Modo de prueba</span></label>
         </div>
         <div class="full"><h3 class="config-section-title">Avanzado</h3></div>
         <label>Campo de DNI/CUIT en la tienda
           <input type="text" name="meta_key_dni" value="${esc(config.meta_key_dni || 'billing_dni')}" />
           <span class="muted text-sm">Nombre interno del campo en tu tienda (por defecto: billing_dni). Solo tocar si tu tienda usa otro nombre.</span>
+        </label>
+        <label>Campo de tipo de documento en la tienda
+          <input type="text" name="meta_key_tipo_documento" value="${esc(config.meta_key_tipo_documento || '')}" placeholder="Ej.: billing_tipo_documento" />
+          <span class="muted text-sm">Campo que indica si el documento es CUIT, DNI u otro. Si lo dejás vacío, se deduce por la cantidad de dígitos (DNI siempre queda como Consumidor Final).</span>
         </label>
         <div class="form-actions">
           <button type="submit" class="btn btn-primary">Guardar Configuración</button>
@@ -1865,6 +1870,7 @@ export async function renderWooView() {
             consumer_secret: fd.get('consumer_secret'),
             webhook_secreto: fd.get('webhook_secreto') || '',
             meta_key_dni: fd.get('meta_key_dni'),
+            meta_key_tipo_documento: fd.get('meta_key_tipo_documento'),
             polling_intervalo_min: Number(fd.get('polling_intervalo_min') || 3),
             fecha_corte_historico: fd.get('fecha_corte_historico') || '',
             ubicacion_stock_id: fd.get('ubicacion_stock_id') || null,
@@ -1878,6 +1884,7 @@ export async function renderWooView() {
             sync_stock_auto: form.querySelector('[name="sync_stock_auto"]').checked ? 1 : 0,
             auto_confirmar_venta: form.querySelector('[name="auto_confirmar_venta"]').checked ? 1 : 0,
             auto_registrar_cobro: form.querySelector('[name="auto_registrar_cobro"]').checked ? 1 : 0,
+            validar_padron_afip: form.querySelector('[name="validar_padron_afip"]').checked ? 1 : 0,
             modo_mock: form.querySelector('[name="modo_mock"]').checked ? 1 : 0,
           };
           try {

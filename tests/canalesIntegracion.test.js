@@ -6,7 +6,6 @@ import { MODELS } from '../src/db/models.js';
 import { BaseRepository } from '../src/core/BaseRepository.js';
 import * as contactoSvc from '../src/modules/contactos/services/contactoService.js';
 import { resolveOrUpsertContactoFromWoo, derivarTipoYCondicionDocumento, aplicarPadronAContacto } from '../src/modules/woocommerce/services/wooService.js';
-import * as configSvc from '../src/modules/base/services/configService.js';
 import { buscarVentaPorClaveExterna } from '../src/modules/base/services/clavesExternasService.js';
 import { publicarProductoEnCanales, programarPublicacionCanales } from '../src/modules/base/services/canalPublishService.js';
 
@@ -108,6 +107,11 @@ test('Documento Woo: DNI siempre Consumidor Final y tipo mapeado; CUIT conserva 
     derivarTipoYCondicionDocumento({ cuit: '20-12345678-6', condicionMeta: 'Monotributista' }),
     { docFinal: '20123456786', tipoDocumento: 'CUIT', condicionIva: 'Monotributista' },
   );
+  // Tipo declarado por la tienda (meta): LE cuenta como DNI; CUIL se respeta; un tipo inconsistente con los dígitos no manda.
+  assert.equal(derivarTipoYCondicionDocumento({ dni: '30123456', tipoMeta: 'LE' }).tipoDocumento, 'DNI');
+  assert.equal(derivarTipoYCondicionDocumento({ dni: '30123456', tipoMeta: 'LE' }).condicionIva, 'Consumidor Final');
+  assert.equal(derivarTipoYCondicionDocumento({ cuit: '20123456786', tipoMeta: 'CUIL' }).tipoDocumento, 'CUIL');
+  assert.equal(derivarTipoYCondicionDocumento({ dni: '30123456', tipoMeta: 'CUIT' }).tipoDocumento, 'DNI');
 
   await withIsolatedDb(async () => {
     const contactoRepo = new BaseRepository({ model: MODELS.contactos });
@@ -156,16 +160,25 @@ test('Padrón ARCA opt-in: aplicar el resultado actualiza la condición y la imp
     const actualizado = aplicarPadronAContacto(id, { condicion_iva: 'Monotributo', razon_social: '', tipo_documento: 'CUIT' });
     assert.ok(['Monotributo', 'Monotributista'].includes(actualizado.condicion_iva));
 
-    // Con la opción habilitada, importar un CUIT nuevo no debe fallar
-    // aunque el WS no esté disponible (enriquecimiento best-effort).
-    configSvc.updateEmpresaConfig({ validar_padron_afip: 1 });
-    assert.equal(Number(configSvc.getEmpresaConfig().validar_padron_afip), 1);
+    // Con la opción de la tienda habilitada, importar un CUIT nuevo no
+    // debe fallar aunque el WS no esté disponible (enriquecimiento best-effort).
     const nuevo = resolveOrUpsertContactoFromWoo({
       customer_id: 8804,
       billing: { email: 'padron2@ejemplo.com', first_name: 'Nuevo', last_name: 'Test' },
       meta_data: [{ key: 'mi_cuit', value: '20-12345678-6' }],
-    }, { meta_key_cuit: 'mi_cuit' }, null);
+    }, { meta_key_cuit: 'mi_cuit', validar_padron_afip: 1 }, null);
     assert.equal(nuevo.tipo_documento, 'CUIT');
-    configSvc.updateEmpresaConfig({ validar_padron_afip: 0 });
+
+    // Y el tipo declarado por la tienda (meta_key_tipo_documento) se mapea.
+    const porTipoMeta = resolveOrUpsertContactoFromWoo({
+      customer_id: 8805,
+      billing: { email: 'tipometa@ejemplo.com', first_name: 'Tipo', last_name: 'Meta' },
+      meta_data: [
+        { key: 'billing_dni', value: '27.654.321' },
+        { key: 'mi_tipo_doc', value: 'LE' },
+      ],
+    }, { meta_key_tipo_documento: 'mi_tipo_doc' }, null);
+    assert.equal(porTipoMeta.tipo_documento, 'DNI');
+    assert.equal(porTipoMeta.condicion_iva, 'Consumidor Final');
   });
 });

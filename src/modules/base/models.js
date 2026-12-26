@@ -82,7 +82,6 @@ const EMPRESA_BASE_FIELDS = {
   lct_ultimo_deposito_banco: { type: 'TEXT', default: '' },
   lct_ultimo_deposito_periodo: { type: 'TEXT', default: '' },
   afip_entorno: { type: 'TEXT', default: 'homologacion' },
-  validar_padron_afip: { type: 'INTEGER', notNull: true, default: 0, boolean: true },
   afip_private_key: { type: 'TEXT', default: '' },
   afip_csr: { type: 'TEXT', default: '' },
   afip_crt: { type: 'TEXT', default: '' },
