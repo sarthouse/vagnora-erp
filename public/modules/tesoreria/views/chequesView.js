@@ -230,7 +230,7 @@ export async function renderChequesView() {
                 </select>
               </label>
               <label><span>Fecha de Depósito *</span><input type="date" id="mod-dep-fecha" value="${hoyIso}" /></label>
-              <label class="checkbox-field">
+              <label class="switch-field">
                 <input type="checkbox" id="mod-dep-acreditar" checked />
                 <span>Acreditar saldo inmediatamente en banco</span>
               </label>

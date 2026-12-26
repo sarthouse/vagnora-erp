@@ -39,8 +39,8 @@ export async function renderMailView() {
         bodyHtml: `
           <form id="form-mail-firma" class="form-grid">
             <label><span>Nombre *</span><input type="text" name="nombre" required value="${esc(firma?.nombre || '')}" placeholder="Ej: Firma institucional" /></label>
-            <label><span>Predeterminada</span><input type="checkbox" name="es_default" ${Number(firma?.es_default) === 1 ? 'checked' : ''} /></label>
-            <label><span>Activa</span><input type="checkbox" name="activo" ${Number(firma?.activo ?? 1) === 1 ? 'checked' : ''} /></label>
+            <label class="switch-field"><input type="checkbox" name="es_default" ${Number(firma?.es_default) === 1 ? 'checked' : ''} /><span>Predeterminada</span></label>
+            <label class="switch-field"><input type="checkbox" name="activo" ${Number(firma?.activo ?? 1) === 1 ? 'checked' : ''} /><span>Activa</span></label>
             <div class="full">
               <span class="muted text-sm">Contenido de la firma (se agrega al final de cada correo)</span>
               <div id="mail-firma-editor" class="mt-sm"></div>

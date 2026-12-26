@@ -240,7 +240,7 @@ export async function renderTareasView() {
             <span>Descripción del trabajo</span>
             <input type="text" name="descripcion" placeholder="Qué se avanzó en esta tarea..." />
           </label>
-          <label class="full">
+          <label class="switch-field full">
             <input type="checkbox" name="facturable" value="1" />
             <span>Horas facturables al cliente</span>
           </label>

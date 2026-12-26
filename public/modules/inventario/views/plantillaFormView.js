@@ -470,27 +470,27 @@ export async function renderPlantillaFormView({ id } = {}) {
               render: (host, state) => {
                 host.innerHTML = `
                   <div class="sx-473234">
-                    <label class="checkbox-inline nowrap-m0">
+                    <label class="switch-field nowrap-m0">
                       <input type="checkbox" id="pt-se-fabrica" ${state.se_fabrica ? 'checked' : ''} />
                       <span>${PLANTILLA_FIELD_LABELS.se_fabrica}</span>
                     </label>
-                    <label class="checkbox-inline nowrap-m0">
+                    <label class="switch-field nowrap-m0">
                       <input type="checkbox" id="pt-se-compra" ${state.se_compra ? 'checked' : ''} />
                       <span>${PLANTILLA_FIELD_LABELS.se_compra}</span>
                     </label>
-                    <label class="checkbox-inline nowrap-m0">
+                    <label class="switch-field nowrap-m0">
                       <input type="checkbox" id="pt-se-vende" ${state.se_vende ? 'checked' : ''} />
                       <span>${PLANTILLA_FIELD_LABELS.se_vende}</span>
                     </label>
-                    <label class="checkbox-inline nowrap-m0">
+                    <label class="switch-field nowrap-m0">
                       <input type="checkbox" id="pt-req-lote" ${state.requiere_lote ? 'checked' : ''} />
                       <span>${PLANTILLA_FIELD_LABELS.requiere_lote}</span>
                     </label>
-                    <label class="checkbox-inline nowrap-m0">
+                    <label class="switch-field nowrap-m0">
                       <input type="checkbox" id="pt-publicar-catalogo" ${state.publicar_en_catalogo ? 'checked' : ''} />
                       <span>Publicar en catálogo público</span>
                     </label>
-                    <label class="checkbox-inline nowrap-m0">
+                    <label class="switch-field nowrap-m0">
                       <input type="checkbox" id="pt-req-serial" ${state.requiere_serial ? 'checked' : ''} />
                       <span>${PLANTILLA_FIELD_LABELS.requiere_serial}</span>
                     </label>

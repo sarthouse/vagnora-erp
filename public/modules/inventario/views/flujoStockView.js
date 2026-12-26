@@ -112,7 +112,7 @@ export async function renderFlujoStockView() {
             <span class="muted text-sm">Muestra el saldo proyectado al cierre de cada ${granularidad === 'semana' ? 'semana' : 'mes'}. En rojo se destacan los períodos con quiebre de stock.</span>
           </div>
           <div class="sx-b830ea">
-            <label class="checkbox-inline sx-b68435">
+            <label class="switch-field sx-b68435">
               <input type="checkbox" id="fs-only-quiebres" ${soloQuiebres ? 'checked' : ''} />
               <span>Solo con alerta / quiebre proyectado</span>
             </label>

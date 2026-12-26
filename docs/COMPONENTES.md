@@ -26,7 +26,8 @@
 | Ayuda de campo | `help:` en la metadata del campo (formularios, fichas y encabezados de tabla) | Ícono `?` junto al label con tooltip propio (`data-help`, `public/lib/tooltip.js`: burbuja fija, sin `title` nativo; visible con hover o foco). Texto corto en lenguaje simple; `helpVisible: true` lo muestra además como texto bajo el campo |
 | Select nativo | Chevron propio por SVG (`select:not([multiple])` en `controls.css`) | Mismo chevron que el combo enhanced (`.combo-from-select::after`); los `multiple` conservan apariencia nativa |
 | Buscador | `input[type="search"].ve-search` | Ícono de lupa a la izquierda y × de limpieza estilizada (`::-webkit-search-cancel-button`) |
-| Checkbox / Radio | Propios (`engines.css` / `controls.css`) | 16px, borde token, hover azul, marcado con tilde SVG (checkbox) o punto central (radio), `indeterminate`, foco con `--focus-ring`, disabled atenuado |
+| Checkbox / Radio | Propios (`engines.css` / `controls.css`) | 16px, borde token, hover azul, marcado con tilde SVG (checkbox) o punto central (radio), `indeterminate`, foco con `--focus-ring`, disabled atenuado. El checkbox queda para **opción múltiple** (elegir columnas, permisos, ítems) |
+| Switch (toggle) | `.switch-field` (`components.css`) | Reemplaza al checkbox para **booleanos on/off**: track 44×24 pill con thumb de 18px (accent al activar), foco visible 2px, disabled atenuado. Lo usan el motor de formularios (`type: 'checkbox'` en `formEngine`/`viewEngine`), preferencias de Mensajes y toggles de Configuración (S3, logística) |
 | Campo de fila editable | `mountRowFieldSelect` (`autocomplete.js`) + `.row-field-btn` | Badge con el valor + chevron; al clic abre combobox propio (menú estilizado) y restaura el badge al elegir/cancelar. Para enums cortos editables en tablas (ej. Estado en Tareas/Mi Día) en vez de `<select>` nativo |
 
 ## Estructura de pantalla

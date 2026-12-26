@@ -91,8 +91,8 @@ export async function renderLibrosFiscalesView() {
           <label class="block-label">Hasta</label>
           <input type="date" name="hasta" value="${esc(state.hasta)}" />
         </div>
-        <label class="sx-0bada7">
-          <input type="checkbox" name="incluirNoFiscales" ${state.incluirNoFiscales ? 'checked' : ''} /> Incluir no fiscales (X)
+        <label class="switch-field sx-0bada7">
+          <input type="checkbox" name="incluirNoFiscales" ${state.incluirNoFiscales ? 'checked' : ''} /><span>Incluir no fiscales (X)</span>
         </label>
         <button type="submit" class="btn btn-primary">Filtrar</button>
         <div class="sx-e8caa4">

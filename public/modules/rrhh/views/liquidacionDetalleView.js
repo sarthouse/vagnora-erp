@@ -75,7 +75,7 @@ export async function renderLiquidacionDetalleView(params = {}) {
             </div>
             <div class="ve-doc-field hidden" id="liq-final-extra">
               <label class="ve-doc-field-label">Preaviso trabajado</label>
-              <div class="ve-doc-field-ctrl"><label class="checkbox-inline"><input type="checkbox" name="preaviso_trabajado" id="liq-preaviso-trabajado" /> <span>El preaviso se trabajó (no se liquida sustitutivo ni integración)</span></label></div>
+              <div class="ve-doc-field-ctrl"><label class="switch-field"><input type="checkbox" name="preaviso_trabajado" id="liq-preaviso-trabajado" /><span>El preaviso se trabajó (no se liquida sustitutivo ni integración)</span></label></div>
             </div>
             <div class="ve-doc-field hidden" id="liq-final-vac-ant">
               <label class="ve-doc-field-label">Vacaciones no gozadas de años anteriores (días)</label>

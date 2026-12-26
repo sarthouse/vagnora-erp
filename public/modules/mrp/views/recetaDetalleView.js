@@ -107,7 +107,7 @@ export async function renderRecetaDetalleView({ id }) {
             <span>Referencia / Código</span>
             <input type="text" name="referencia" value="${esc(receta.referencia)}" />
           </label>
-          <label class="checkbox-field sx-b2a07a">
+          <label class="switch-field sx-b2a07a">
             <input type="checkbox" name="activa" ${receta.activa ? 'checked' : ''} />
             <span>Receta activa</span>
           </label>

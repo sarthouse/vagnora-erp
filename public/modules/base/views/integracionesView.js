@@ -363,7 +363,7 @@ export async function renderWebhookDetalleView({ webhookId = null } = {}) {
           <span>Timeout (ms)</span>
           <input type="number" name="timeout_ms" min="1000" max="30000" value="${esc(existing?.timeout_ms || 8000)}" />
         </label>
-        <label class="checkbox-row">
+        <label class="switch-field">
           <input type="checkbox" name="activo" ${Number(existing?.activo ?? 1) === 1 ? 'checked' : ''} />
           <span>Activo</span>
         </label>
@@ -623,7 +623,7 @@ export async function renderApiKeyDetalleView({ apiKeyId = null } = {}) {
             `).join('')}
           </div>
         </div>
-        <label class="checkbox-row full">
+        <label class="switch-field full">
           <input type="checkbox" name="activo" ${Number(existing?.activo ?? 1) === 1 ? 'checked' : ''} />
           <span>API Key activa</span>
         </label>

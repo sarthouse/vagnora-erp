@@ -83,8 +83,8 @@ export async function openAjusteStockModal({ productoId = null, plantillaId = nu
           <span>Motivo *</span>
           <input type="text" name="motivo" id="aju-motivo" required placeholder="Ej: Conteo físico, Carga inicial, Merma..." />
         </label>
-        <label class="full">
-          <span><input type="checkbox" id="aju-borrador" /> Guardar como borrador para revisar después</span>
+        <label class="switch-field full">
+          <input type="checkbox" id="aju-borrador" /><span>Guardar como borrador para revisar después</span>
         </label>
       </form>
     `,

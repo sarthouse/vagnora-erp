@@ -659,7 +659,7 @@ export async function renderConfigView() {
                     <label><span>Usuario</span><input type="text" id="log-usuario" value="" placeholder="${cfg.usuario ? 'Guardado (dejar vacío para no cambiar)' : ''}" autocomplete="off" /></label>
                     <label><span>Clave</span><input type="password" id="log-clave" value="" placeholder="${cfg.password ? 'Guardada (dejar vacío para no cambiar)' : ''}" autocomplete="new-password" /></label>
                     <label><span>API Key</span><input type="password" id="log-apikey" value="" placeholder="${cfg.api_key ? 'Guardada (dejar vacío para no cambiar)' : ''}" autocomplete="new-password" /></label>
-                    <label><span>Activo</span><input type="checkbox" id="log-activo" ${cfg.activo ? 'checked' : ''} /></label>
+                    <label class="switch-field"><input type="checkbox" id="log-activo" ${cfg.activo ? 'checked' : ''} /><span>Activo</span></label>
                   </div>
                   <div class="actions">
                     <button type="button" class="btn btn-primary" id="log-guardar">Guardar proveedor logístico</button>
@@ -802,7 +802,7 @@ export async function renderConfigView() {
                   <h3 class="mt-md">Almacenamiento S3 compatible</h3>
                   <p><span class="muted">Estado:</span> ${cfgS3?.configurado ? '<span class="badge badge-ok">Configurado</span>' : '<span class="badge badge-warn">Sin configurar</span>'}</p>
                   <div class="form-grid">
-                    <label>Activo<input type="checkbox" id="s3-activo" ${Number(cfgS3?.activo) === 1 ? 'checked' : ''}></label>
+                    <label class="switch-field"><input type="checkbox" id="s3-activo" ${Number(cfgS3?.activo) === 1 ? 'checked' : ''}><span>Activo</span></label>
                     <label>Endpoint<input type="text" id="s3-endpoint" class="input" placeholder="https://s3.example.com o https://cuenta.r2.cloudflarestorage.com" value="${esc(cfgS3?.endpoint || '')}"></label>
                     <label>Región<input type="text" id="s3-region" class="input" value="${esc(cfgS3?.region || 'us-east-1')}"></label>
                     <label>Bucket<input type="text" id="s3-bucket" class="input" value="${esc(cfgS3?.bucket || '')}"></label>
@@ -815,7 +815,7 @@ export async function renderConfigView() {
                     <label>Secret Access Key<input type="password" id="s3-secret" class="input" placeholder="${cfgS3?.has_secret_key ? '••••••••' : ''}" autocomplete="new-password"></label>
                     <label>Frecuencia del respaldo (S3)<select id="s3-frecuencia" class="input">${[['manual', 'Solo manual'], ['diario', 'Diario'], ['semanal', 'Semanal']].map(([v, l]) => `<option value="${v}" ${cfgS3?.frecuencia_backup === v ? 'selected' : (v === 'diario' && !cfgS3?.frecuencia_backup ? 'selected' : '')}>${l}</option>`).join('')}</select></label>
                     <label>Retención remota (respaldos)<input type="number" id="s3-retencion" class="input" min="1" max="365" value="${esc(cfgS3?.retencion_cantidad ?? 7)}"></label>
-                    <label>Cifrar respaldo<input type="checkbox" id="s3-cifrar" ${Number(cfgS3?.cifrar_backup ?? 1) === 1 ? 'checked' : ''}></label>
+                    <label class="switch-field"><input type="checkbox" id="s3-cifrar" ${Number(cfgS3?.cifrar_backup ?? 1) === 1 ? 'checked' : ''}><span>Cifrar respaldo</span></label>
                   </div>
                   <div class="actions mt-md">
                     <button type="button" class="btn btn-secondary" id="s3-guardar">Guardar S3</button>

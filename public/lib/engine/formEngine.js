@@ -62,7 +62,7 @@ export function mountFormFields(container, fields, state, { onChange } = {}) {
     }
     if (f.type === 'checkbox') {
       return `
-        <label class="checkbox-field ${f.full ? 'full' : ''}" data-field-wrap="${esc(f.name)}" ${hideAttr}>
+        <label class="switch-field ${f.full ? 'full' : ''}" data-field-wrap="${esc(f.name)}" ${hideAttr}>
           <input type="checkbox" name="${esc(f.name)}" data-field="${esc(f.name)}" ${val ? 'checked' : ''} ${dis} />
           <span>${esc(f.label)}</span>
           ${helpHtml}

@@ -69,11 +69,11 @@ export async function renderTableroPersonalizadoView() {
               ${proyectos.map(p => `<option value="${p.id}" ${String(tablero?.proyecto_id || '') === String(p.id) ? 'selected' : ''}>${esc(p.codigo)} · ${esc(p.nombre)}</option>`).join('')}
             </select>
           </label>
-          <label class="checkbox-inline">
+          <label class="switch-field">
             <input type="checkbox" name="compartido" ${tablero && !tablero.usuario_id ? 'checked' : ''} />
             <span>Compartido con todo el equipo</span>
           </label>
-          <label class="checkbox-inline">
+          <label class="switch-field">
             <input type="checkbox" name="es_default" ${Number(tablero?.es_default || 0) === 1 ? 'checked' : ''} />
             <span>Tablero principal al entrar</span>
           </label>
@@ -137,10 +137,10 @@ export async function renderTableroPersonalizadoView() {
                   <option value="">Activas</option>
                   ${ESTADOS_TAREA_LIST.map(est => `<option value="${esc(est)}" ${w.config.estado === est ? 'selected' : ''}>${esc(est)}</option>`).join('')}
                 </select></label>
-                <label class="checkbox-inline"><input type="checkbox" data-w-mias="${esc(i)}" ${Number(w.config.solo_mias || 0) === 1 ? 'checked' : ''} /><span>Solo mías</span></label>
+                <label class="switch-field"><input type="checkbox" data-w-mias="${esc(i)}" ${Number(w.config.solo_mias || 0) === 1 ? 'checked' : ''} /><span>Solo mías</span></label>
               `;
             } else if (tipo === 'kanban') {
-              host.innerHTML = `<label class="checkbox-inline"><input type="checkbox" data-w-mias="${esc(i)}" ${Number(w.config.solo_mias || 0) === 1 ? 'checked' : ''} /><span>Solo mías</span></label>`;
+              host.innerHTML = `<label class="switch-field"><input type="checkbox" data-w-mias="${esc(i)}" ${Number(w.config.solo_mias || 0) === 1 ? 'checked' : ''} /><span>Solo mías</span></label>`;
             } else {
               host.innerHTML = '';
             }

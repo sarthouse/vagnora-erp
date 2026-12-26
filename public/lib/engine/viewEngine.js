@@ -165,7 +165,7 @@ export function mountViewSchema(container, schema = {}) {
             ctrlHtml = `<div id="${fid}-ms"></div>`;
           } else if (f.type === 'checkbox') {
             const chk = state[f.name] ? 'checked' : '';
-            ctrlHtml = `<label class="checkbox-field"><input type="checkbox" id="${fid}" name="${esc(f.name)}" ${chk} /></label>`;
+            ctrlHtml = `<label class="switch-field"><input type="checkbox" id="${fid}" name="${esc(f.name)}" ${chk} /></label>`;
           } else if (f.type === 'textarea') {
             ctrlHtml = `<textarea id="${fid}" name="${esc(f.name)}" rows="${Number(f.rows || 3)}" placeholder="${esc(f.placeholder || '')}">${esc(state[f.name] ?? '')}</textarea>`;
           } else if (f.type === 'select') {

@@ -193,7 +193,7 @@ export async function renderInventarioView() {
       <div class="card">
         <div class="card-header">
           <h2>Saldos por Producto</h2>
-          <label class="checkbox-inline">
+          <label class="switch-field">
             <input type="checkbox" id="inv-only-alerts" ${onlyAlerts ? 'checked' : ''} />
             <span>Solo bajo stock mínimo</span>
           </label>

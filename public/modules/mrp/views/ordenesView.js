@@ -140,7 +140,7 @@ export async function renderOrdenesView() {
             <strong>Cronograma Gantt de Producción</strong>
             <span class="muted sx-450526">Visualización temporal de órdenes y sus etapas por taller (${ganttRows.length} orden${ganttRows.length === 1 ? '' : 'es'})</span>
           </div>
-          <label class="checkbox-inline sx-b68435">
+          <label class="switch-field sx-b68435">
             <input type="checkbox" id="cb-gantt-pendientes" ${ganttSoloPendientes ? 'checked' : ''} />
             <span>Solo órdenes pendientes / en proceso</span>
           </label>

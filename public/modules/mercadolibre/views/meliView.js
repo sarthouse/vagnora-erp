@@ -419,16 +419,16 @@ export async function renderMeliView() {
               ${(metodosPago || []).map(m => `<option value="${m.id}" ${Number(config.metodo_pago_id) === Number(m.id) ? 'selected' : ''}>${esc(m.nombre)}</option>`).join('')}
             </select>
           </label>
-          <label class="checkbox-label"><input type="checkbox" name="es_default" ${Number(config.es_default ?? 1) ? 'checked' : ''} /> Cuenta principal</label>
+          <label class="switch-field"><input type="checkbox" name="es_default" ${Number(config.es_default ?? 1) ? 'checked' : ''} /> Cuenta principal</label>
           <div class="full"><h3 class="config-section-title">Automatizaciones</h3></div>
-          <label class="checkbox-label"><input type="checkbox" name="activo" ${Number(config.activo) ? 'checked' : ''} /> Integración Activa</label>
-          <label class="checkbox-label"><input type="checkbox" name="polling_activo" ${Number(config.polling_activo) ? 'checked' : ''} /> Sincronización Automática</label>
-          <label class="checkbox-label"><input type="checkbox" name="auto_confirmar_ventas" ${Number(config.auto_confirmar_ventas) ? 'checked' : ''} /> Confirmar Ventas Pagas</label>
-          <label class="checkbox-label"><input type="checkbox" name="auto_crear_cobros" ${Number(config.auto_crear_cobros) ? 'checked' : ''} /> Registrar Cobro Automático</label>
-          <label class="checkbox-label"><input type="checkbox" name="auto_subir_factura_fiscal" ${Number(config.auto_subir_factura_fiscal) ? 'checked' : ''} /> Subir factura fiscal a Mercado Libre al emitir el CAE</label>
+          <label class="switch-field"><input type="checkbox" name="activo" ${Number(config.activo) ? 'checked' : ''} /> Integración Activa</label>
+          <label class="switch-field"><input type="checkbox" name="polling_activo" ${Number(config.polling_activo) ? 'checked' : ''} /> Sincronización Automática</label>
+          <label class="switch-field"><input type="checkbox" name="auto_confirmar_ventas" ${Number(config.auto_confirmar_ventas) ? 'checked' : ''} /> Confirmar Ventas Pagas</label>
+          <label class="switch-field"><input type="checkbox" name="auto_crear_cobros" ${Number(config.auto_crear_cobros) ? 'checked' : ''} /> Registrar Cobro Automático</label>
+          <label class="switch-field"><input type="checkbox" name="auto_subir_factura_fiscal" ${Number(config.auto_subir_factura_fiscal) ? 'checked' : ''} /> Subir factura fiscal a Mercado Libre al emitir el CAE</label>
           ${config.advertencia_doble_cobro_mp ? '<div class="full"><span class="badge badge-warn">Mercado Pago también crea cobros automáticos: pueden duplicarse</span></div>' : ''}
-          <label class="checkbox-label"><input type="checkbox" name="sync_stock_auto" ${Number(config.sync_stock_auto) ? 'checked' : ''} /> Actualizar stock al vender</label>
-          <label class="checkbox-label"><input type="checkbox" name="modo_mock" ${Number(config.modo_mock) ? 'checked' : ''} /> Modo de prueba</label>
+          <label class="switch-field"><input type="checkbox" name="sync_stock_auto" ${Number(config.sync_stock_auto) ? 'checked' : ''} /> Actualizar stock al vender</label>
+          <label class="switch-field"><input type="checkbox" name="modo_mock" ${Number(config.modo_mock) ? 'checked' : ''} /> Modo de prueba</label>
           <div class="full modal-footer">
             <button type="submit" class="btn btn-primary">Guardar Configuración</button>
           </div>

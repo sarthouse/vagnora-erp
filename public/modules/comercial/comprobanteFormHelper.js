@@ -865,9 +865,9 @@ export function mountComprobantePagosCobrosSection(hostEl, {
           ${esPago ? '' : `
             <label><span>Librador</span><input type="text" name="ch_librador" placeholder="Nombre o razón social" /></label>
             <label><span>CUIT del librador</span><input type="text" name="ch_cuit" placeholder="20-12345678-9" /></label>`}
-          <label class="checkbox-field"><input type="checkbox" name="ch_echeq" /><span>E-Cheq</span></label>
-          <label class="checkbox-field"><input type="checkbox" name="ch_cruzado" /><span>Cruzado</span></label>
-          <label class="checkbox-field"><input type="checkbox" name="ch_noorden" /><span>No a la orden</span></label>
+          <label class="switch-field"><input type="checkbox" name="ch_echeq" /><span>E-Cheq</span></label>
+          <label class="switch-field"><input type="checkbox" name="ch_cruzado" /><span>Cruzado</span></label>
+          <label class="switch-field"><input type="checkbox" name="ch_noorden" /><span>No a la orden</span></label>
         </div>`;
     } else {
       chequePanel.innerHTML = '';

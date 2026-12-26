@@ -238,7 +238,7 @@ export async function renderCrmPipelineView() {
                     <label><span>Orden</span><input type="number" data-etapa-campo="orden" value="${esc(e.orden ?? '')}" /></label>
                     <label><span>Prob. %</span><input type="number" min="0" max="100" data-etapa-campo="probabilidad_default" value="${esc(e.probabilidad_default ?? '')}" /></label>
                     <label><span>Color (token)</span><input type="text" data-etapa-campo="color_token" value="${esc(e.color_token || '')}" placeholder="chart-1" /></label>
-                    <label><input type="checkbox" data-etapa-campo="activa" ${Number(e.activa) === 1 ? 'checked' : ''} /> Activa <span class="badge badge-muted">${esc(e.tipo === 'ganada' ? 'Ganada' : (e.tipo === 'perdida' ? 'Perdida' : 'Abierta'))}</span></label>
+                    <label class="switch-field"><input type="checkbox" data-etapa-campo="activa" ${Number(e.activa) === 1 ? 'checked' : ''} /><span>Activa</span> <span class="badge badge-muted">${esc(e.tipo === 'ganada' ? 'Ganada' : (e.tipo === 'perdida' ? 'Perdida' : 'Abierta'))}</span></label>
                   </div>`).join('')}
               </div>
               <div class="actions mt-md">

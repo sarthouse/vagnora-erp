@@ -225,7 +225,7 @@ async function openWooPedidoDetalleModal(id, onUpdated) {
             <div>
               <div class="muted text-sm">Acciones</div>
               <div class="actions">
-                <label class="text-sm"><input type="checkbox" id="woo-det-sync-woo" /> Sincronizar con WooCommerce</label>
+                <label class="switch-field text-sm"><input type="checkbox" id="woo-det-sync-woo" /><span>Sincronizar con WooCommerce</span></label>
                 <button type="button" class="btn btn-primary" id="woo-det-save-status">Actualizar estado</button>
                 ${det.venta_id ? `<a href="/ventas/${det.venta_id}" data-link class="btn btn-secondary">Abrir venta ${esc(det.venta_numero || '')}</a>` : `<button type="button" class="btn btn-secondary" id="woo-det-crear-venta">Crear venta</button>`}
               </div>
@@ -263,7 +263,7 @@ async function openWooPedidoDetalleModal(id, onUpdated) {
             <div>
               <div class="muted text-sm">Enviar</div>
               <div class="actions">
-                <label class="text-sm"><input type="checkbox" id="woo-det-note-customer" /> Enviar al cliente (email)</label>
+                <label class="switch-field text-sm"><input type="checkbox" id="woo-det-note-customer" /><span>Enviar al cliente (email)</span></label>
                 <button type="button" class="btn btn-primary" id="woo-det-send-note">Enviar nota</button>
               </div>
             </div>
@@ -652,7 +652,7 @@ export async function renderWooView() {
       </label>
       <label class="text-sm">Desde <input type="date" id="woo-ana-desde" value="${esc(anaDesde)}" aria-label="Fecha desde" /></label>
       <label class="text-sm">Hasta <input type="date" id="woo-ana-hasta" value="${esc(anaHasta)}" aria-label="Fecha hasta" /></label>
-      <label class="text-sm"><input type="checkbox" id="woo-ana-incluir-mock" /> Incluir pedidos de ejemplo</label>
+      <label class="switch-field text-sm"><input type="checkbox" id="woo-ana-incluir-mock" /><span>Incluir pedidos de ejemplo</span></label>
       <button type="button" class="btn btn-secondary" id="woo-ana-refresh">Actualizar Analítica</button>
     </div>
     <div id="woo-ana-chart" class="mb-3"></div>
@@ -893,7 +893,7 @@ export async function renderWooView() {
         <label>Nombre de la tienda
           <input type="text" name="nombre_tienda" value="${esc(config.nombre_tienda || 'Tienda Principal')}" placeholder="Ej: Tienda principal" />
         </label>
-        <label class="checkbox-inline"><input type="checkbox" name="es_default" ${Number(config.es_default ?? 1) ? 'checked' : ''} /> Tienda principal</label>
+        <label class="switch-field"><input type="checkbox" name="es_default" ${Number(config.es_default ?? 1) ? 'checked' : ''} /><span>Tienda principal</span></label>
         <label>URL Tienda
           <input type="url" name="store_url" value="${esc(config.store_url || '')}" placeholder="https://mitienda.com" />
         </label>
@@ -966,12 +966,12 @@ export async function renderWooView() {
         </label>
         <div class="full"><h3 class="config-section-title">Automatizaciones</h3></div>
         <div class="checkbox-group">
-          <label><input type="checkbox" name="activo" ${Number(config.activo) ? 'checked' : ''} /> Integración activa</label>
-          <label><input type="checkbox" name="polling_activo" ${Number(config.polling_activo) ? 'checked' : ''} /> Buscar pedidos automáticamente</label>
-          <label><input type="checkbox" name="sync_stock_auto" ${Number(config.sync_stock_auto) ? 'checked' : ''} /> Actualizar stock al confirmar ventas</label>
-          <label><input type="checkbox" name="auto_confirmar_venta" ${Number(config.auto_confirmar_venta) ? 'checked' : ''} /> Confirmar ventas automáticamente</label>
-          <label><input type="checkbox" name="auto_registrar_cobro" ${Number(config.auto_registrar_cobro) ? 'checked' : ''} /> Registrar cobros automáticamente</label>
-          <label><input type="checkbox" name="modo_mock" ${Number(config.modo_mock) ? 'checked' : ''} /> Modo de prueba</label>
+          <label class="switch-field"><input type="checkbox" name="activo" ${Number(config.activo) ? 'checked' : ''} /><span>Integración activa</span></label>
+          <label class="switch-field"><input type="checkbox" name="polling_activo" ${Number(config.polling_activo) ? 'checked' : ''} /><span>Buscar pedidos automáticamente</span></label>
+          <label class="switch-field"><input type="checkbox" name="sync_stock_auto" ${Number(config.sync_stock_auto) ? 'checked' : ''} /><span>Actualizar stock al confirmar ventas</span></label>
+          <label class="switch-field"><input type="checkbox" name="auto_confirmar_venta" ${Number(config.auto_confirmar_venta) ? 'checked' : ''} /><span>Confirmar ventas automáticamente</span></label>
+          <label class="switch-field"><input type="checkbox" name="auto_registrar_cobro" ${Number(config.auto_registrar_cobro) ? 'checked' : ''} /><span>Registrar cobros automáticamente</span></label>
+          <label class="switch-field"><input type="checkbox" name="modo_mock" ${Number(config.modo_mock) ? 'checked' : ''} /><span>Modo de prueba</span></label>
         </div>
         <div class="full"><h3 class="config-section-title">Avanzado</h3></div>
         <label>Campo de DNI/CUIT en la tienda

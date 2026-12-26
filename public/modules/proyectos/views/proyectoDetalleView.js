@@ -303,7 +303,7 @@ export async function renderProyectoDetalleView(proyectoId) {
               <span>Descripción</span>
               <input type="text" name="descripcion" placeholder="Detalle del trabajo realizado..." />
             </label>
-            <label class="full">
+            <label class="switch-field full">
               <input type="checkbox" name="facturable" value="1" />
               <span>Facturable</span>
             </label>

@@ -83,7 +83,7 @@ export function renderCustomFieldsSection(container, defs = [], currentValues = 
         const star = Number(d.requerido) ? ' *' : '';
         if (d.tipo === 'boolean') {
           return `
-            <label class="checkbox-label">
+            <label class="switch-field">
               <input type="checkbox" data-cf-key="${esc(k)}" data-cf-type="boolean" ${val ? 'checked' : ''} />
               <span>${esc(d.etiqueta)}</span>
             </label>

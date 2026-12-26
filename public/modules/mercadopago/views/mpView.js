@@ -410,8 +410,8 @@ export async function renderMpView() {
             <span class="muted text-sm">Valida que los avisos vengan realmente de Mercado Pago. Cargalo si usás la URL de notificación.</span>
           </label>
           <div class="full"><h3 class="config-section-title">Automatizaciones</h3></div>
-          <label class="checkbox-label"><input type="checkbox" name="activo" ${Number(config.activo) ? 'checked' : ''} /> Integración activa</label>
-          <label class="checkbox-label"><input type="checkbox" name="auto_crear_cobros" ${Number(config.auto_crear_cobros) ? 'checked' : ''} /> Crear cobro automático al importar pagos con coincidencia exacta</label>
+          <label class="switch-field"><input type="checkbox" name="activo" ${Number(config.activo) ? 'checked' : ''} /> Integración activa</label>
+          <label class="switch-field"><input type="checkbox" name="auto_crear_cobros" ${Number(config.auto_crear_cobros) ? 'checked' : ''} /> Crear cobro automático al importar pagos con coincidencia exacta</label>
           ${config.advertencia_doble_cobro ? '<div class="full"><span class="badge badge-warn">Mercado Libre también tiene cobro automático activo: pueden duplicarse los cobros</span></div>' : ''}
           <div class="full">
             <span class="muted text-sm">
@@ -1016,7 +1016,7 @@ export async function renderMpView() {
                 <label>ID de venta (manual)
                   <input type="number" id="mp-cobro-venta-manual" placeholder="Opcional" />
                 </label>
-                <label class="checkbox-label"><input type="checkbox" id="mp-cobro-solo-vincular" /> Solo vincular a la venta (no crear cobro)</label>
+                <label class="switch-field"><input type="checkbox" id="mp-cobro-solo-vincular" /> Solo vincular a la venta (no crear cobro)</label>
                 <div class="full muted text-sm">El cobro entra neto a la cuenta de tesorería vinculada, las percepciones como retenciones sufridas y las comisiones quedan en la cuenta transitoria hasta cargar la factura mensual de Mercado Pago.</div>
               </div>
             `,

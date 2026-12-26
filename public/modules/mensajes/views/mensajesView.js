@@ -3087,11 +3087,11 @@ export async function renderMensajesView() {
             </div>
             <form id="msg-prefs-form">
               <div class="msg-pref-pane" data-pref-pane="notificaciones">
-                <label class="checkbox-field"><input type="checkbox" id="msg-pref-email"><span>Avisarme por correo</span></label>
+                <label class="switch-field"><input type="checkbox" id="msg-pref-email"><span>Avisarme por correo</span></label>
                 <p class="muted text-sm">Recibís un correo ante un mensaje directo, mención o recordatorio.</p>
-                <label class="checkbox-field"><input type="checkbox" id="msg-pref-menciones"><span>Notificarme menciones en canales</span></label>
+                <label class="switch-field"><input type="checkbox" id="msg-pref-menciones"><span>Notificarme menciones en canales</span></label>
                 <p class="muted text-sm">Las menciones a tu usuario y @todos avisan en la Bandeja de entradas.</p>
-                <label class="checkbox-field"><input type="checkbox" id="msg-pref-escritorio"><span>Avisos de escritorio y sonido</span></label>
+                <label class="switch-field"><input type="checkbox" id="msg-pref-escritorio"><span>Avisos de escritorio y sonido</span></label>
                 <p><button type="button" class="btn btn-sm" id="msg-push-activar">Activar avisos en este dispositivo</button></p>
                 <label class="block-label mt-sm" for="msg-pref-tono">Tono de notificación</label>
                 <select id="msg-pref-tono" class="input w-auto">
@@ -3101,14 +3101,14 @@ export async function renderMensajesView() {
                 </select>
               </div>
               <div class="msg-pref-pane" data-pref-pane="chat" hidden>
-                <label class="checkbox-field"><input type="checkbox" id="msg-pref-preview"><span>Vista previa de enlaces</span></label>
+                <label class="switch-field"><input type="checkbox" id="msg-pref-preview"><span>Vista previa de enlaces</span></label>
                 <p class="muted text-sm">Muestra título, resumen e imagen al pegar un enlace.</p>
-                <label class="checkbox-field"><input type="checkbox" id="msg-pref-enter"><span>Enter envía el mensaje</span></label>
+                <label class="switch-field"><input type="checkbox" id="msg-pref-enter"><span>Enter envía el mensaje</span></label>
                 <p class="muted text-sm">Desactivado: Enter agrega línea nueva y Ctrl+Enter envía.</p>
-                <label class="checkbox-field"><input type="checkbox" id="msg-pref-auto"><span>Marcar como leído al abrir la conversación</span></label>
+                <label class="switch-field"><input type="checkbox" id="msg-pref-auto"><span>Marcar como leído al abrir la conversación</span></label>
                 <p class="muted text-sm">Desactivalo para leer sin enviar confirmación de lectura.</p>
-                <label class="checkbox-field"><input type="checkbox" id="msg-pref-hora"><span>Mostrar hora y vistos en cada mensaje</span></label>
-                <label class="checkbox-field"><input type="checkbox" id="msg-pref-confirmar-borrar"><span>Confirmar antes de eliminar mensajes</span></label>
+                <label class="switch-field"><input type="checkbox" id="msg-pref-hora"><span>Mostrar hora y vistos en cada mensaje</span></label>
+                <label class="switch-field"><input type="checkbox" id="msg-pref-confirmar-borrar"><span>Confirmar antes de eliminar mensajes</span></label>
                 <label class="block-label mt-sm" for="msg-pref-densidad">Densidad del chat</label>
                 <select id="msg-pref-densidad" class="input w-auto">
                   <option value="comodo">Cómodo</option>

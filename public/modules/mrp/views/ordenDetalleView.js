@@ -611,7 +611,7 @@ export async function renderOrdenDetalleView({ id }) {
                 <label><span>Merma</span><input type="number" name="cantidad_merma" min="0" step="1" value="${esc(etapaRow.cantidad_merma || 0)}" /></label>
                 <label><span>Motivo del rechazo</span><select name="motivo_desvio"><option value="">Sin clasificar</option><option value="costura">Costura</option><option value="material">Material</option><option value="talle">Talle</option><option value="terminacion">Terminación</option><option value="otros">Otros</option></select></label>
                 <label class="full"><span>Observaciones</span><textarea name="notas" rows="2">${esc(etapaRow.notas || '')}</textarea></label>
-                <label class="full"><input type="checkbox" name="parcial" /> Recepción parcial: la etapa sigue abierta y las cantidades de esta entrega se suman a lo ya recepcionado</label>
+                <label class="switch-field full"><input type="checkbox" name="parcial" /><span>Recepción parcial: la etapa sigue abierta y las cantidades de esta entrega se suman a lo ya recepcionado</span></label>
               </form>
             `,
             footerHtml: `

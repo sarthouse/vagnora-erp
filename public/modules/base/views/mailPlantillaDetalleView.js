@@ -56,7 +56,7 @@ export async function renderMailPlantillaDetalleView({ plantillaId = null } = {}
                 ${(firmas || []).map(f => `<option value="${f.id}" ${String(plantilla?.firma_id || '') === String(f.id) ? 'selected' : ''}>${esc(f.nombre)}${Number(f.es_default) === 1 ? ' (predeterminada)' : ''}</option>`).join('')}
               </select>
             </label>
-            <label><span>Activa</span><input type="checkbox" name="activo" ${Number(plantilla?.activo ?? 1) === 1 ? 'checked' : ''} /></label>
+            <label class="switch-field"><input type="checkbox" name="activo" ${Number(plantilla?.activo ?? 1) === 1 ? 'checked' : ''} /><span>Activa</span></label>
             <div class="full">
               <span class="muted text-sm">Cuerpo (insertá variables como {{contacto.nombre}} con el menú «Variable…»)</span>
               <div id="mail-plantilla-editor" class="mt-sm"></div>

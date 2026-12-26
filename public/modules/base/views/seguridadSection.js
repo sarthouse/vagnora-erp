@@ -105,7 +105,7 @@ export async function renderGruposSection(container) {
           <div class="form-grid">
             <label><span>Nombre del Grupo *</span><input type="text" id="grupo-nombre" value="${esc(grupo?.nombre || '')}" placeholder="Ej: Ventas" /></label>
             <label><span>Descripción</span><input type="text" id="grupo-descripcion" value="${esc(grupo?.descripcion || '')}" placeholder="Acceso a ventas y cobros" /></label>
-            <label class="checkbox-inline"><input type="checkbox" id="grupo-es-admin" ${grupo?.es_admin ? 'checked' : ''} /> Administrador total (acceso completo)</label>
+            <label class="switch-field"><input type="checkbox" id="grupo-es-admin" ${grupo?.es_admin ? 'checked' : ''} /><span>Administrador total (acceso completo)</span></label>
             <label><span>Descuento máximo en POS % (vacío = sin tope propio; usa el de la empresa)</span><input type="number" id="grupo-descuento" min="0" max="100" value="${esc(grupo?.descuento_max_pos_pct ?? '')}" /></label>
             <label class="full"><span>Permisos asignados</span></label>
             <div id="grupo-perms-host" class="full"></div>

@@ -1404,24 +1404,24 @@ export async function renderPosView() {
               <details class="pos-mas-opciones">
                 <summary>Más opciones</summary>
                 <div class="pos-mas-opciones-body">
-              <label class="pos-afip-check">
+              <label class="pos-afip-check switch-field">
                 <input type="checkbox" id="pos-fiado-check" ${state.permitirFiado ? 'checked' : ''} />
                 <span>Vender a cuenta corriente (el resto queda como saldo del cliente)</span>
               </label>
-              <label class="pos-afip-check">
+              <label class="pos-afip-check switch-field">
                 <input type="checkbox" id="pos-sin-stock-check" ${state.permitirSinStock ? 'checked' : ''} />
                 <span>Permitir vender sin stock en esta venta</span>
               </label>
               ${impresorasTicket.length ? `
                 <div class="pos-pay-grid">
                   <label><span>Impresora de ticket</span><select id="pos-impresora-select">${impresoraOpts}</select></label>
-                  <label class="pos-afip-check">
+                  <label class="pos-afip-check switch-field">
                     <input type="checkbox" id="pos-print-auto-check" ${state.imprimirAuto ? 'checked' : ''} />
                     <span>Imprimir ticket al cobrar</span>
                   </label>
                 </div>
               ` : ''}
-              <label class="pos-afip-check">
+              <label class="pos-afip-check switch-field">
                 <input type="checkbox" id="pos-afip-check" ${state.emitirAfip ? 'checked' : ''} />
                 <span>Emitir CAE AFIP automáticamente</span>
               </label>
