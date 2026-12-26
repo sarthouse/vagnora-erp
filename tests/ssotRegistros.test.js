@@ -6,6 +6,7 @@ import {
   codigoDocumentoAfip,
   normalizarCondicionIva,
   canonicalizeCondicionIva,
+  tipoComprobanteDefaultAfip,
 } from '../src/modules/afip/services/fiscalRules.js';
 
 /**
@@ -22,6 +23,13 @@ test('Codigos AFIP de comprobante: derivan del catalogo fiscal unico (con alias)
   assert.equal(codigoTipoComprobanteAfip('NDA'), 2, 'alias sin guion');
   assert.equal(codigoTipoComprobanteAfip('FC-B'), 6, 'alias FC de compras');
   assert.equal(codigoTipoComprobanteAfip('XX-Z'), null);
+});
+
+test('Tipo default: ventas letra B y compras letra A salen del catalogo unico', () => {
+  assert.equal(tipoComprobanteDefaultAfip({ claseDocumento: 'factura', letra: 'B' }), 'FA-B');
+  assert.equal(tipoComprobanteDefaultAfip({ claseDocumento: 'nota_credito', letra: 'B' }), 'NC-B');
+  assert.equal(tipoComprobanteDefaultAfip({ claseDocumento: 'nota_debito', letra: 'A' }), 'ND-A');
+  assert.equal(tipoComprobanteDefaultAfip({ claseDocumento: 'factura', letra: 'A' }), 'FA-A');
 });
 
 test('Codigos AFIP de documento: LE/LC/CI ya no caen en el fallback generico', () => {

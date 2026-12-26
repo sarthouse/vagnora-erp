@@ -19,7 +19,7 @@ import { sanitizeDocumentoLineas, computeDocumentoTotales, validateLineasImpuest
 import { registerDomainSubscribers } from '../../domainEvents.js';
 import { getPlantillaForProducto } from './compraEfectosHelper.js';
 import { snapshotCompraDesdeDetalle } from '../print/compraDeclarativo.js';
-import { resolveNotaTipoFromOrigen, extractLetraComprobante, normalizeMoneda } from '../../afip/services/fiscalRules.js';
+import { resolveNotaTipoFromOrigen, extractLetraComprobante, normalizeMoneda, tipoComprobanteDefaultAfip } from '../../afip/services/fiscalRules.js';
 import { resolveTipoCambio } from '../../contabilidad/services/contabilidadAvanzadaService.js';
 
 export const COMPRA_SM = createStateMachine({
@@ -219,7 +219,7 @@ export class CompraService {
   const claseDocumento = Object.values(CLASES_DOCUMENTO).includes(b.clase_documento)
     ? b.clase_documento
     : CLASES_DOCUMENTO.FACTURA;
-  const defaultTipo = claseDocumento === CLASES_DOCUMENTO.NOTA_CREDITO ? 'NC-A' : claseDocumento === CLASES_DOCUMENTO.NOTA_DEBITO ? 'ND-A' : 'FA-A';
+  const defaultTipo = tipoComprobanteDefaultAfip({ claseDocumento, letra: 'A' });
   let tipoComprobante = caracter === CARACTERES_DOCUMENTO.INTERNO ? 'INT' : ((b.tipo_comprobante || defaultTipo).trim() || defaultTipo);
   const motivoAjuste = (b.motivo_ajuste || (claseDocumento === CLASES_DOCUMENTO.NOTA_CREDITO ? MOTIVOS_AJUSTE.DEVOLUCION_MERCADERIA : claseDocumento === CLASES_DOCUMENTO.NOTA_DEBITO ? MOTIVOS_AJUSTE.DIFERENCIA_PRECIO : '')).trim();
   const revierteStock = claseDocumento === CLASES_DOCUMENTO.NOTA_CREDITO
@@ -470,7 +470,7 @@ export class CompraService {
   const claseDocumento = ['factura', 'nota_credito', 'nota_debito'].includes(b.clase_documento)
     ? b.clase_documento
     : (ex.compra.clase_documento || CLASES_DOCUMENTO.FACTURA);
-  const defaultTipo = claseDocumento === 'nota_credito' ? 'NC-A' : claseDocumento === 'nota_debito' ? 'ND-A' : 'FA-A';
+  const defaultTipo = tipoComprobanteDefaultAfip({ claseDocumento, letra: 'A' });
   const tipoComprobante = caracter === 'interno'
     ? 'INT'
     : ((b.tipo_comprobante ?? ex.compra.tipo_comprobante ?? defaultTipo).trim() || defaultTipo);

@@ -229,6 +229,20 @@ const ALIAS_TIPO_COMPROBANTE_AFIP = Object.freeze({
 
 const CODIGO_AFIP_POR_TIPO = new Map(COMPROBANTES_AR.map((c) => [c.code, Number(c.codigo_afip)]));
 
+/**
+ * Tipo de comprobante fiscal por defecto según clase y letra, derivado del
+ * catálogo único (ventas usa letra B, compras letra A). Devuelve el `code`
+ * del catálogo o el armado por prefijo si no estuviera catalogado.
+ */
+export function tipoComprobanteDefaultAfip({ claseDocumento = 'factura', letra = 'B' } = {}) {
+  const clase = String(claseDocumento || 'factura').trim().toLowerCase();
+  const letraNorm = String(letra || 'B').trim().toUpperCase();
+  const found = COMPROBANTES_AR.find((c) => c.clase === clase && c.letra === letraNorm && c.caracter === CARACTERES_DOCUMENTO.FISCAL);
+  if (found) return found.code;
+  const prefijo = clase === 'nota_credito' ? 'NC' : clase === 'nota_debito' ? 'ND' : 'FA';
+  return `${prefijo}-${letraNorm}`;
+}
+
 /** Código numérico AFIP de un tipo de comprobante, derivado del catálogo único. */
 export function codigoTipoComprobanteAfip(tipoComprobante) {
   const crudo = String(tipoComprobante || '').trim().toUpperCase();

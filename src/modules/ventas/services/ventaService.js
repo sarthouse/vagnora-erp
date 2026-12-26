@@ -20,7 +20,7 @@ import { operacionStockRepo } from '../../inventario/services/operacionStockServ
 import { defaultAsientoService } from '../../contabilidad/services/asientoService.js';
 import { getFacturaImputado, getFacturasImputadasMap, quitarImputacionesAutomaticas } from '../../tesoreria/services/imputacionService.js';
 import { round2 } from '../../../core/formatUtils.js';
-import { validateComprobanteFiscal, resolveNotaTipoFromOrigen, extractLetraComprobante, normalizeMoneda } from '../../afip/services/fiscalRules.js';
+import { validateComprobanteFiscal, resolveNotaTipoFromOrigen, extractLetraComprobante, normalizeMoneda, tipoComprobanteDefaultAfip } from '../../afip/services/fiscalRules.js';
 import { resolveTipoCambio } from '../../contabilidad/services/contabilidadAvanzadaService.js';
 import { incrementarUsoCupon } from './comercialReglasService.js';
 import { calcularFechaVencimiento, getContactoCondiciones, resolverPrecioLista, resolverPresentacionParaProducto, normalizarCantidadCompra } from '../../comercial/services/condicionesComercialesService.js';
@@ -315,7 +315,7 @@ export class VentaService {
   const claseDocumento = Object.values(CLASES_DOCUMENTO).includes(b.clase_documento)
     ? b.clase_documento
     : CLASES_DOCUMENTO.FACTURA;
-  const defaultTipo = claseDocumento === CLASES_DOCUMENTO.NOTA_CREDITO ? 'NC-B' : claseDocumento === CLASES_DOCUMENTO.NOTA_DEBITO ? 'ND-B' : 'FA-B';
+  const defaultTipo = tipoComprobanteDefaultAfip({ claseDocumento, letra: 'B' });
   const defaultInterno = claseDocumento === CLASES_DOCUMENTO.NOTA_CREDITO ? 'NCX' : claseDocumento === CLASES_DOCUMENTO.NOTA_DEBITO ? 'NDX' : 'FX';
   let tipoComprobante = caracter === CARACTERES_DOCUMENTO.INTERNO
     ? ((b.tipo_comprobante && b.tipo_comprobante !== 'INT' ? b.tipo_comprobante : defaultInterno).trim())

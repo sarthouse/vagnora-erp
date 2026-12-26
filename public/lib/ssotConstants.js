@@ -266,6 +266,7 @@ export const ESTADOS_PEDIDO_WOO = Object.freeze({
   FAILED: 'failed',
   TRASH: 'trash',
   DRAFT: 'draft',
+  AUTO_DRAFT: 'auto-draft',
 });
 
 export const ETIQUETAS_ESTADO_PEDIDO_WOO = Object.freeze({
@@ -278,6 +279,7 @@ export const ETIQUETAS_ESTADO_PEDIDO_WOO = Object.freeze({
   failed: 'Fallido',
   trash: 'Papelera',
   draft: 'Borrador',
+  'auto-draft': 'Borrador automático',
 });
 
 export const ESTADOS_PEDIDO_WOO_VENTA_DEFAULT = Object.freeze([

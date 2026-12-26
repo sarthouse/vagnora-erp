@@ -1233,7 +1233,10 @@ export function procesarPedidoWoo(order, cfg = null, user = null, opts = {}) {
     }
 
     const status = String(order.status || '').toLowerCase();
-    const skipStatuses = new Set(['trash', 'auto-draft', 'cancelled', 'failed', 'refunded', 'draft']);
+    const skipStatuses = new Set([
+      ESTADOS_PEDIDO_WOO.TRASH, ESTADOS_PEDIDO_WOO.AUTO_DRAFT, ESTADOS_PEDIDO_WOO.CANCELLED,
+      ESTADOS_PEDIDO_WOO.FAILED, ESTADOS_PEDIDO_WOO.REFUNDED, ESTADOS_PEDIDO_WOO.DRAFT,
+    ]);
     if (skipStatuses.has(status)) {
       wooPedidoRepo.update(pedidoId, { sync_estado: 'pendiente', sync_error: '' }, user);
       return { created: false, pedido_id: pedidoId, venta_id: null, cobro_id: null };
@@ -2548,7 +2551,7 @@ export function getWooAnalytics({ desde = '', hasta = '', incluir_mock = false, 
     return true;
   });
 
-  const skipFactStatuses = new Set(['cancelled', 'failed', 'trash']);
+  const skipFactStatuses = new Set([ESTADOS_PEDIDO_WOO.CANCELLED, ESTADOS_PEDIDO_WOO.FAILED, ESTADOS_PEDIDO_WOO.TRASH]);
   let facturacionTotal = 0;
   let enviosTotal = 0;
   let descuentosTotal = 0;
