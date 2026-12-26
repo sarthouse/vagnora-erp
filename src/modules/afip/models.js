@@ -1,4 +1,22 @@
 export const AFIP_MODELS = {
+  vencimientos_fiscales: {
+    table: 'vencimientos_fiscales',
+    audit: true,
+    defaultOrder: 'anio ASC, impuesto ASC, terminacion_cuit ASC',
+    fields: {
+      anio: { type: 'INTEGER', notNull: true, default: 0, min: 2000 },
+      impuesto: { type: 'TEXT', notNull: true, default: '' },
+      terminacion_cuit: { type: 'INTEGER', notNull: true, default: 0, min: 0 },
+      dia_vencimiento: { type: 'INTEGER', notNull: true, default: 1, min: 1 },
+      descripcion: { type: 'TEXT', default: '' },
+      activo: { type: 'INTEGER', notNull: true, default: 1, boolean: true },
+    },
+    constraints: ['UNIQUE(empresa_id, anio, impuesto, terminacion_cuit)'],
+    indexes: [
+      { name: 'idx_venc_fiscales_anio_term', columns: ['empresa_id', 'anio', 'terminacion_cuit'] },
+    ],
+  },
+
   afip_xml_logs: {
     table: 'afip_xml_logs',
     fields: {

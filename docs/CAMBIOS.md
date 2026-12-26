@@ -23,6 +23,7 @@ Cambios ya mergeados en trabajo sobre `dev`, pendientes de próximo tag:
 - **VEPs en pagos**: número de volante, período y jurisdicción, con desglose de componentes del monotributo (impuesto integrado, jubilación y obra social) validado contra el total; el formulario acepta cuentas pasivas a cancelar (ej. retenciones a depositar).
 - **Centro de costo en pagos directos**: el gasto operativo pagado sin compra entra al real del presupuesto por centro; la categoría se autocompleta desde la cuenta elegida.
 - **Indicadores de ciclo** en Flujo de Caja: cobranza (DSO), pago (DPO), stock (DIO) y ciclo de caja, con sus rotaciones (ventana 90 días).
+- **Calendario fiscal** (en Cierres): cargás los vencimientos del año por impuesto y terminación de CUIT; el sistema avisa en el estado operativo los que vencen en los próximos 7 días según tu CUIT.
 
 ### Canales y conversaciones
 

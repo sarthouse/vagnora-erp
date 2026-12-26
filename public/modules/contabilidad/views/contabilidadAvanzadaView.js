@@ -378,6 +378,24 @@ export async function renderCierresYMonedasView() {
           </form>
           <div id="eecc-resultado"></div>
         </div>
+
+        <div class="card">
+          <div class="card-header">
+            <div>
+              <h2>Calendario Fiscal (§32)</h2>
+              <span class="muted text-sm">Vencimientos por terminación de CUIT, cargados por año (se renuevan cada año por RG). Los próximos 7 días aparecen como alerta en el estado operativo.</span>
+            </div>
+          </div>
+          <form id="form-cal-fiscal" class="form-grid mb-md">
+            <label><span>Año *</span><input type="number" name="anio" required min="2000" max="2100" value="${year}" /></label>
+            <label><span>Impuesto *</span><input type="text" name="impuesto" required placeholder="Ej. IVA" /></label>
+            <label><span>Terminación CUIT *</span><select name="terminacion_cuit" required>${[0,1,2,3,4,5,6,7,8,9].map((d) => `<option value="${d}">${d}</option>`).join('')}</select></label>
+            <label><span>Día de vencimiento *</span><input type="number" name="dia_vencimiento" required min="1" max="31" /></label>
+            <label><span>Descripción</span><input type="text" name="descripcion" placeholder="Ej. F.2002 mensual" /></label>
+            <div class="self-end"><button type="submit" class="btn btn-primary">Guardar vencimiento</button></div>
+          </form>
+          <div id="calfisc-lista"></div>
+        </div>
       </div>
     `,
     });
@@ -435,6 +453,46 @@ export async function renderCierresYMonedasView() {
         { label: 'Acciones', render: c => c.estado === ESTADOS_CIERRE_EJERCICIO.CERRADO ? renderActionBtn({ icon: 'history', title: 'Reabrir mes', attrs: { 'data-reabrir-mes': c.id } }) : '-' },
       ],
     });
+    const dibujarCalFiscal = async () => {
+      const host = root.querySelector('#calfisc-lista');
+      if (!host) return;
+      const proximos = await api('/api/fiscal/vencimientos/proximos?dias=30').catch(() => []);
+      renderDataTable(host, {
+        rows: proximos || [],
+        selectable: false,
+        paginate: false,
+        emptyText: 'Sin vencimientos próximos para el CUIT configurado (cargá la tabla anual y el CUIT de la empresa).',
+        columns: [
+          { label: 'Fecha', render: r => fmtDate(r.fecha) },
+          { label: 'Impuesto', render: r => esc(r.impuesto) },
+          { label: 'Detalle', render: r => esc(r.descripcion || '—') },
+          { label: 'En', align: 'right', render: r => `${esc(String(r.dias))} día(s)` },
+        ],
+      });
+    };
+    dibujarCalFiscal();
+    root.querySelector('#form-cal-fiscal')?.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const fd = new FormData(e.target);
+      try {
+        await api('/api/fiscal/vencimientos', {
+          method: 'POST',
+          body: JSON.stringify({
+            anio: Number(fd.get('anio')),
+            impuesto: fd.get('impuesto'),
+            terminacion_cuit: Number(fd.get('terminacion_cuit')),
+            dia_vencimiento: Number(fd.get('dia_vencimiento')),
+            descripcion: fd.get('descripcion') || '',
+          }),
+        });
+        toast('Vencimiento fiscal guardado');
+        e.target.reset();
+        const anioInput = e.target.querySelector('[name="anio"]');
+        if (anioInput) anioInput.value = year;
+        await dibujarCalFiscal();
+      } catch (err) { toast(err.message, true); }
+    });
+
     const pintarEECC = (filas, columnas) => {
       renderDataTable(root.querySelector('#eecc-resultado'), {
         rows: filas,

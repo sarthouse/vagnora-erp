@@ -20,6 +20,7 @@ import { defaultReportesBiService } from '../services/reportesBiService.js';
 import { defaultEnviosProgramadosService } from '../services/enviosProgramadosService.js';
 import { defaultAuditoriaService } from '../services/auditoriaService.js';
 import { defaultContabilidadAvanzadaService } from '../../contabilidad/services/contabilidadAvanzadaService.js';
+import { defaultCalendarioFiscalService } from '../../afip/services/calendarioFiscalService.js';
 import { defaultCalendarFeedService } from '../../proyectos/services/calendarFeedService.js';
 import { defaultDataExchangeService } from '../services/intercambioDatosService.js';
 import { defaultS3CompatibleService } from '../services/s3CompatibleService.js';
@@ -469,6 +470,7 @@ const router = createRouter()
     return defaultBackupRestoreService.getEstadoOperativo({
       workerStatusFn: () => defaultDispatchWorkerService.getStatus(),
       presupuestosFn: () => defaultContabilidadAvanzadaService.detectarDesviosPresupuesto({}),
+      vencimientosFn: () => defaultCalendarioFiscalService.detectarVencimientosProximos({}),
     });
   })
   .get('/api/config/backups', ({ query, user }) => {

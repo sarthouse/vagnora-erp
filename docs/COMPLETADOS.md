@@ -12,6 +12,7 @@
 ## 2026-12-26 - Tesorería operativa: alertas de desvío de presupuesto (dev, sin publicar)
 
 - ✅ **Alertas de desvío (§32, primer ítem):** umbral % por presupuesto con detección (`detectarDesviosPresupuesto`), endpoint de alertas, alerta en el estado operativo y marca visual en el comparativo.
+- ✅ **Calendario fiscal (§32):** tabla anual de vencimientos por impuesto/terminación de CUIT editable, próximos vencimientos según el CUIT configurado y alerta en el estado operativo.
 
 ## 2026-12-26 - Cierre contable y seguridad operativa (dev, sin publicar)
 

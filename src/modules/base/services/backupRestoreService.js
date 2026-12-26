@@ -93,6 +93,10 @@ export function evaluarUmbralesOperativos(metricas = {}, umbrales = {}) {
     const detalleTxt = metricas.presupuestosDesvioDetalle ? ` Ejemplo: ${metricas.presupuestosDesvioDetalle}` : '';
     alertas.push({ codigo: 'presupuesto_desvio', mensaje: `Hay ${metricas.presupuestosDesvioCantidad} presupuesto(s) sobre su umbral de desvío.${detalleTxt}`, valor: Number(metricas.presupuestosDesvioCantidad), umbral: 0 });
   }
+  if (Number(metricas.vencimientosFiscalesCantidad || 0) > 0) {
+    const detalleTxt = metricas.vencimientosFiscalesDetalle ? ` Ejemplo: ${metricas.vencimientosFiscalesDetalle}` : '';
+    alertas.push({ codigo: 'vencimiento_fiscal_proximo', mensaje: `Hay ${metricas.vencimientosFiscalesCantidad} vencimiento(s) fiscal(es) próximos (7 días).${detalleTxt}`, valor: Number(metricas.vencimientosFiscalesCantidad), umbral: 0 });
+  }
   // Invariantes contables (§29): solo las duras (balance, cadena hash,
   // arrastre, aserciones configuradas). La brecha de valuación de stock
   // queda visible en el estado operativo sin alertar (es deuda conocida
@@ -135,6 +139,7 @@ export class BackupRestoreService {
     this.statsDbFn = deps.statsDbFn || obtenerStatsDb;
     this.invariantesFn = deps.invariantesFn || invariantesContablesDefault;
     this.presupuestosFn = deps.presupuestosFn || null;
+    this.vencimientosFn = deps.vencimientosFn || null;
     this._alertasEmitidas = new Set();
   }
 
@@ -472,9 +477,17 @@ export class BackupRestoreService {
         return { cantidad: filas.length, detalle: filas[0]?.mensaje || null };
       } catch { return { cantidad: 0, detalle: null }; }
     })();
+    // Calendario fiscal (§32): vencimientos próximos según el CUIT configurado.
+    const vencimientosProximos = (() => {
+      try {
+        const filas = (opciones.vencimientosFn || this.vencimientosFn)?.() || [];
+        return { cantidad: filas.length, detalle: filas[0]?.mensaje || null };
+      } catch { return { cantidad: 0, detalle: null }; }
+    })();
     const metricas = {
       invariantes_contables: invariantes,
       presupuestos_desvio: presupuestosDesvio,
+      vencimientos_fiscales_proximos: vencimientosProximos,
       ultimo_backup_en: ultimoOk?.creado_en || null,
       ultimo_backup_horas: ultimoBackupHoras === null ? null : Math.round(ultimoBackupHoras * 10) / 10,
       mail_errores_24h: mailErrores24h,
@@ -509,6 +522,8 @@ export class BackupRestoreService {
       restoreDrillFallido: ultimoDrill?.resultado === 'fallido',
       presupuestosDesvioCantidad: presupuestosDesvio.cantidad,
       presupuestosDesvioDetalle: presupuestosDesvio.detalle,
+      vencimientosFiscalesCantidad: vencimientosProximos.cantidad,
+      vencimientosFiscalesDetalle: vencimientosProximos.detalle,
       invariantesFallidas: invariantes?.fallidos || [],
     }, umbrales);
     // Aviso por evento solo cuando una alerta aparece (deduplicado por código):

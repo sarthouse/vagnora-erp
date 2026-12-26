@@ -2,6 +2,8 @@ import * as libroIvaSvc from '../services/libroIvaService.js';
 import * as impSvc from '../../tesoreria/services/imputacionService.js';
 import * as contAvSvc from '../../contabilidad/services/contabilidadAvanzadaService.js';
 import * as activoSvc from '../../contabilidad/services/activoFijoService.js';
+import * as calFiscalSvc from '../services/calendarioFiscalService.js';
+import { hasPermission } from '../../base/services/authService.js';
 import { COMPROBANTES_AR } from '../services/fiscalRules.js';
 import { getPagoById } from '../../tesoreria/services/tesoreriaService.js';
 import { BaseRepository } from '../../../core/BaseRepository.js';
@@ -26,6 +28,28 @@ function sendTxtDownload(res, filename, content) {
 const router = createRouter()
   .get('/api/fiscal/catalogo', () => ({ comprobantes: COMPROBANTES_AR }))
   .get('/api/fiscal/jurisdicciones', () => libroIvaSvc.listJurisdicciones())
+  .get('/api/fiscal/vencimientos', ({ query }) => calFiscalSvc.listarVencimientosFiscales({
+    anio: query.get('anio') || undefined,
+  }))
+  .get('/api/fiscal/vencimientos/proximos', ({ query }) => calFiscalSvc.proximosVencimientosFiscales({
+    dias: query.get('dias') ? Number(query.get('dias')) : 7,
+  }))
+  .post('/api/fiscal/vencimientos', ({ body, user }) => {
+    if (user && !hasPermission(user, 'fiscal.config')) {
+      const err = new Error('Permiso denegado (fiscal.config)');
+      err.status = 403;
+      throw err;
+    }
+    return calFiscalSvc.guardarVencimientoFiscal(body || {}, user);
+  }, { status: 201 })
+  .del('/api/fiscal/vencimientos/:id', ({ params, user }) => {
+    if (user && !hasPermission(user, 'fiscal.config')) {
+      const err = new Error('Permiso denegado (fiscal.config)');
+      err.status = 403;
+      throw err;
+    }
+    return { ok: orNotFound(calFiscalSvc.eliminarVencimientoFiscal(Number(params.id), user) ? true : null, 'Vencimiento fiscal no encontrado') };
+  })
   .get('/api/fiscal/retenciones-sufridas', ({ query }) => libroIvaSvc.getRetencionesSufridasAnalitico({
     desde: query.get('desde') || undefined,
     hasta: query.get('hasta') || undefined,
