@@ -2623,6 +2623,8 @@ export async function renderMensajesView() {
       // Un solo menú a la vez: si está el desplegable de comandos, se cierra.
       const caja = root.querySelector('#msg-comandos');
       if (caja) { caja.hidden = true; caja.innerHTML = ''; comandosVisibles = []; }
+      const popPl = root.querySelector('#msg-plantillas-pop');
+      if (popPl) popPl.hidden = true;
     }
     pop.hidden = !abrir;
   };
@@ -2698,7 +2700,7 @@ export async function renderMensajesView() {
         .catch((err) => toast(err.message, true));
       return true;
     }
-    toast(`Comando no reconocido: ${primero}. Usá el botón ⚡ para ver los disponibles.`, true);
+    toast(`Comando no reconocido: ${primero}. Escribí / para ver los comandos disponibles.`, true);
     return true;
   };
 
@@ -3379,7 +3381,16 @@ export async function renderMensajesView() {
   });
   root.querySelector('#msg-plantillas-btn')?.addEventListener('click', () => {
     const pop = root.querySelector('#msg-plantillas-pop');
-    if (pop) { pop.hidden = !pop.hidden; pintarPlantillas(); }
+    if (!pop) return;
+    pop.hidden = !pop.hidden;
+    if (!pop.hidden) {
+      // Un solo pop a la vez: respuestas rápidas cierra comandos y ayuda.
+      const caja = root.querySelector('#msg-comandos');
+      if (caja) { caja.hidden = true; caja.innerHTML = ''; comandosVisibles = []; }
+      const popAyuda = root.querySelector('#msg-ayuda-pop');
+      if (popAyuda) popAyuda.hidden = true;
+      pintarPlantillas();
+    }
   });
   const pickerCuando = mountDateTimePicker(root.querySelector('#msg-programar-cuando-host'), { id: 'msg-programar-cuando', name: 'msg-programar-cuando' });
   root.querySelector('#msg-programar-btn')?.addEventListener('click', async () => {
@@ -3745,9 +3756,11 @@ export async function renderMensajesView() {
       .filter((c) => c.cmd.startsWith(q));
     comandosVisibles = [...deComandos, ...dePlantillas];
     if (!comandosVisibles.length) { caja.hidden = true; caja.innerHTML = ''; return; }
-    // Un solo menú a la vez: el desplegable cierra el pop de ayuda si estaba abierto.
+    // Un solo menú a la vez: el desplegable cierra ayuda y respuestas rápidas.
     const popAyuda = root.querySelector('#msg-ayuda-pop');
     if (popAyuda) popAyuda.hidden = true;
+    const popPl2 = root.querySelector('#msg-plantillas-pop');
+    if (popPl2) popPl2.hidden = true;
     caja.hidden = false;
     caja.innerHTML = comandosVisibles.map((c, idx) => `
       <button type="button" class="msg-comando-item" data-comando-idx="${idx}">
