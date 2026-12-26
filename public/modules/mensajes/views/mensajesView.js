@@ -2686,8 +2686,13 @@ export async function renderMensajesView() {
       return true;
     }
     if (primero === '/estado') {
-      api('/api/mensajes/preferencias', { method: 'PUT', body: { estado_texto: arg } })
-        .then(() => { toast(arg ? `Estado actualizado: ${arg}` : 'Estado limpiado'); void refrescarSidebar(); })
+      api('/api/mensajes/presencia', { method: 'POST', body: { texto: arg } })
+        .then(async () => {
+          toast(arg ? `Estado actualizado: ${arg}` : 'Estado limpiado');
+          await refrescarSidebar();
+          const panelInfo = root.querySelector('#msg-info');
+          if (panelInfo && !panelInfo.hidden) void pintarInfo();
+        })
         .catch((err) => toast(err.message, true));
       return true;
     }

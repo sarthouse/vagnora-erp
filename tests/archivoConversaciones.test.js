@@ -80,3 +80,26 @@ test('buscarMensajes: encuentra por cuerpo entre conversaciones propias y no fil
     assert.throws(() => svc.buscarMensajes(u2, { q: 'e' }), /al menos 2 caracteres/);
   });
 });
+
+test('/estado: el texto de presencia persiste por preferencias y por el endpoint de presencia', async () => {
+  await withIsolatedDb(async () => {
+    const id1 = authSvc.createUsuario({ username: 'estado_uno', nombre: 'Estado Uno', password: 'ArchiSeguro123' });
+    const u1 = { id: id1, nombre: 'Estado Uno', username: 'estado_uno' };
+
+    // PUT /preferencias con estado_texto (lo que manda el comando /estado).
+    svc.guardarPreferencias(u1, { estado_texto: 'hola como va' });
+    assert.equal(svc.listarConversaciones(u1).yo.estado_texto, 'hola como va');
+    assert.equal(svc.obtenerPreferencias(u1).estado_texto, 'hola como va');
+
+    // POST /presencia acepta texto y también el alias estado_texto.
+    const porPresencia = svc.registrarPresencia(u1, { texto: 'en el taller' });
+    assert.equal(porPresencia.estado_texto, 'en el taller');
+    const porAlias = svc.registrarPresencia(u1, { estado_texto: 'volví' });
+    assert.equal(porAlias.estado_texto, 'volví');
+    assert.equal(svc.listarConversaciones(u1).yo.estado_texto, 'volví');
+
+    // Limpiar con texto vacío.
+    svc.guardarPreferencias(u1, { estado_texto: '' });
+    assert.equal(svc.listarConversaciones(u1).yo.estado_texto, '');
+  });
+});

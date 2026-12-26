@@ -164,6 +164,8 @@ export class ConversacionesService {
       auto_leido: Number(u?.pref_auto_leido ?? 1) !== 0,
       notif_escritorio: Number(u?.pref_notif_escritorio ?? 0) !== 0,
       mostrar_hora: Number(u?.pref_mostrar_hora ?? 1) !== 0,
+      estado_texto: u?.estado_texto || '',
+      estado_presencia: u?.estado_presencia || 'disponible',
     };
   }
 
@@ -181,6 +183,9 @@ export class ConversacionesService {
     if (b.auto_leido !== undefined) patch.pref_auto_leido = b.auto_leido ? 1 : 0;
     if (b.notif_escritorio !== undefined) patch.pref_notif_escritorio = b.notif_escritorio ? 1 : 0;
     if (b.mostrar_hora !== undefined) patch.pref_mostrar_hora = b.mostrar_hora ? 1 : 0;
+    // El texto de estado también llega por acá (comando /estado del front):
+    // sin esto el PUT respondía OK sin guardar nada.
+    if (b.estado_texto !== undefined) patch.estado_texto = String(b.estado_texto || '').slice(0, 60);
     if (Object.keys(patch).length) this.usuarioRepo.update(uid, patch, user);
     return { ...actuales, ...b };
   }
@@ -199,6 +204,7 @@ export class ConversacionesService {
     const estados = ['disponible', 'ocupado', 'ausente'];
     if (b.estado && estados.includes(String(b.estado))) datos.estado_presencia = String(b.estado);
     if (b.texto !== undefined) datos.estado_texto = String(b.texto || '').slice(0, 60);
+    else if (b.estado_texto !== undefined) datos.estado_texto = String(b.estado_texto || '').slice(0, 60);
     this.usuarioRepo.update(uid, datos, user);
     const u = this.usuarioRepo.findById(uid);
     return {
