@@ -1,4 +1,5 @@
 import { api, toast } from '../../../lib/api.js';
+import { ESTADOS_PEDIDO_WOO, ETIQUETAS_ESTADO_PEDIDO_WOO, ESTADOS_PEDIDO_WOO_VENTA_DEFAULT } from '../../../lib/ssotConstants.js';
 import { esc, fmtMoney, fmtNum, fmtDateAr } from '../../../lib/format.js';
 import { renderActionBtn } from '../../../lib/icons.js';
 import { mountCombobox, cleanupOrphanComboMenus } from '../../../lib/autocomplete.js';
@@ -47,21 +48,11 @@ function wooProductStatusBadge(status) {
   return `<span class="${cls}">${esc(wooProductStatusLabel(s))}</span>`;
 }
 
+const ETIQUETAS_ESTADO_PEDIDO_WOO_VIEW = { ...ETIQUETAS_ESTADO_PEDIDO_WOO, 'checkout-draft': 'Borrador de pago' };
+
 function wooOrderStatusLabel(status) {
-  const map = {
-    pending: 'Pendiente de pago',
-    processing: 'Procesando',
-    'on-hold': 'En espera',
-    completed: 'Completado',
-    cancelled: 'Cancelado',
-    refunded: 'Reembolsado',
-    failed: 'Fallido',
-    trash: 'Papelera',
-    draft: 'Borrador',
-    'checkout-draft': 'Borrador de pago',
-  };
   const key = String(status || '').toLowerCase();
-  return map[key] || status || '—';
+  return ETIQUETAS_ESTADO_PEDIDO_WOO_VIEW[key] || status || '—';
 }
 
 function wooSyncEstadoLabel(status) {
@@ -922,12 +913,8 @@ export async function renderWooView() {
           <span class="form-label">Importar y facturar pedidos en estado</span>
           <div class="checkbox-group">
             ${(() => {
-              const selected = new Set(String(config.estados_venta || 'processing,completed').split(',').map(s => s.trim()).filter(Boolean));
-              const opts = [
-                { value: 'processing', label: 'Procesando' },
-                { value: 'completed', label: 'Completado' },
-                { value: 'on-hold', label: 'En espera' },
-              ];
+              const selected = new Set(String(config.estados_venta || ESTADOS_PEDIDO_WOO_VENTA_DEFAULT.join(',')).split(',').map(s => s.trim()).filter(Boolean));
+              const opts = Object.values(ESTADOS_PEDIDO_WOO).map((value) => ({ value, label: ETIQUETAS_ESTADO_PEDIDO_WOO[value] || value }));
               return opts.map(o => `<label><input type="checkbox" name="estados_venta" value="${o.value}" ${selected.has(o.value) ? 'checked' : ''} /> ${o.label}</label>`).join('');
             })()}
           </div>

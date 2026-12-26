@@ -16,7 +16,7 @@ import { normalizarCondicionIva } from '../../afip/services/fiscalRules.js';
 import { extraerIdsMpPagoDesdeMeta, extraerIdsMpPreferenciaDesdeMeta } from './mpMeta.js';
 import { createPlantilla, calcularStockDisponibleProducto, upsertVinculoProductoTienda, resolverVinculoPorItem, resolverVinculoPorProducto, vinculoProductoTiendaRepo } from '../../inventario/services/productoService.js';
 import { getJurisdiccionByProvincia } from '../../../../public/lib/jurisdicciones.js';
-import { TIPOS_DOCUMENTO_IDENTIDAD, normalizarTipoDocumentoIdentidad } from '../../../../public/lib/ssotConstants.js';
+import { TIPOS_DOCUMENTO_IDENTIDAD, normalizarTipoDocumentoIdentidad, ESTADOS_PEDIDO_WOO, ETIQUETAS_ESTADO_PEDIDO_WOO, ESTADOS_PEDIDO_WOO_VENTA_DEFAULT } from '../../../../public/lib/ssotConstants.js';
 import {
   ESTADOS_VENTA,
   ESTADOS_COBRO,
@@ -34,7 +34,8 @@ import {
 
 const log = createLogger('WOO');
 
-export const WOO_PEDIDO_ESTADOS_VENTA = ['processing', 'completed', 'on-hold'];
+// Estados de pedido conocidos (registro SSOT); la config elige cuáles crean venta.
+export const WOO_PEDIDO_ESTADOS_VENTA = Object.values(ESTADOS_PEDIDO_WOO);
 
 export function parseWooEstadosVenta(value) {
   const raw = Array.isArray(value) ? value : String(value || '').split(',');
@@ -44,23 +45,12 @@ export function parseWooEstadosVenta(value) {
     const st = String(item || '').trim().toLowerCase();
     if (allowed.has(st) && !out.includes(st)) out.push(st);
   }
-  return out.length ? out : ['processing', 'completed'];
+  return out.length ? out : [...ESTADOS_PEDIDO_WOO_VENTA_DEFAULT];
 }
 
 export function wooEstadoVentaLabel(status) {
-  const map = {
-    processing: 'Procesando',
-    completed: 'Completado',
-    'on-hold': 'En espera',
-    pending: 'Pendiente de pago',
-    cancelled: 'Cancelado',
-    refunded: 'Reembolsado',
-    failed: 'Fallido',
-    trash: 'Papelera',
-    draft: 'Borrador',
-  };
   const key = String(status || '').toLowerCase();
-  return map[key] || status || '—';
+  return ETIQUETAS_ESTADO_PEDIDO_WOO[key] || status || '—';
 }
 
 export function wooTipoProductoLabel(tipo) {
@@ -168,7 +158,7 @@ export function getWooConfig({ unmask = false, tienda_id = null } = {}) {
     validar_padron_afip: 0,
     auto_confirmar_venta: 1,
     auto_registrar_cobro: 1,
-    estados_venta: 'processing,completed',
+    estados_venta: ESTADOS_PEDIDO_WOO_VENTA_DEFAULT.join(','),
     fecha_corte_historico: '',
     modo_mock: 0,
   };
@@ -1436,7 +1426,7 @@ export function procesarPedidoWoo(order, cfg = null, user = null, opts = {}) {
     // Registrar cobro automático si el pedido está pago/confirmado y hay mapeo de cuenta
     let cobroId = null;
     let avisoFallbackCuentaWoo = '';
-    const isPaid = Boolean(order.date_paid) || ['processing', 'completed'].includes(String(order.status || '').toLowerCase());
+    const isPaid = Boolean(order.date_paid) || parseWooEstadosVenta(conf.estados_venta).includes(String(order.status || '').toLowerCase());
     if (conf.auto_registrar_cobro && isPaid && Number(order.total || 0) > 0) {
       const gwMap = order.payment_method
         ? wooMetodoPagoRepo.query().where('gateway_id', String(order.payment_method)).whereIn('tienda_id', [Number(conf.id || 0), 0]).orderBy('tienda_id', 'DESC').get()

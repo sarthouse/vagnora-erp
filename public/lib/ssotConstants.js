@@ -256,6 +256,35 @@ export const ESTADOS_MP_SYNC = Object.freeze({
   ERROR: 'error',
 });
 
+export const ESTADOS_PEDIDO_WOO = Object.freeze({
+  PROCESSING: 'processing',
+  COMPLETED: 'completed',
+  ON_HOLD: 'on-hold',
+  PENDING: 'pending',
+  CANCELLED: 'cancelled',
+  REFUNDED: 'refunded',
+  FAILED: 'failed',
+  TRASH: 'trash',
+  DRAFT: 'draft',
+});
+
+export const ETIQUETAS_ESTADO_PEDIDO_WOO = Object.freeze({
+  processing: 'Procesando',
+  completed: 'Completado',
+  'on-hold': 'En espera',
+  pending: 'Pendiente de pago',
+  cancelled: 'Cancelado',
+  refunded: 'Reembolsado',
+  failed: 'Fallido',
+  trash: 'Papelera',
+  draft: 'Borrador',
+});
+
+export const ESTADOS_PEDIDO_WOO_VENTA_DEFAULT = Object.freeze([
+  ESTADOS_PEDIDO_WOO.PROCESSING,
+  ESTADOS_PEDIDO_WOO.COMPLETED,
+]);
+
 export const ESTADOS_PAGO_MP = Object.freeze({
   APROBADO: 'approved',
   AUTORIZADO: 'authorized',

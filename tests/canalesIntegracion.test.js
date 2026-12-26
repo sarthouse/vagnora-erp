@@ -5,7 +5,7 @@ import { withIsolatedDb } from './helpers/isolatedDb.js';
 import { MODELS } from '../src/db/models.js';
 import { BaseRepository } from '../src/core/BaseRepository.js';
 import * as contactoSvc from '../src/modules/contactos/services/contactoService.js';
-import { resolveOrUpsertContactoFromWoo, derivarTipoYCondicionDocumento, aplicarPadronAContacto, mapearCondicionIvaMeta } from '../src/modules/woocommerce/services/wooService.js';
+import { resolveOrUpsertContactoFromWoo, derivarTipoYCondicionDocumento, aplicarPadronAContacto, mapearCondicionIvaMeta, parseWooEstadosVenta, wooEstadoVentaLabel } from '../src/modules/woocommerce/services/wooService.js';
 import { buscarVentaPorClaveExterna } from '../src/modules/base/services/clavesExternasService.js';
 import { publicarProductoEnCanales, programarPublicacionCanales } from '../src/modules/base/services/canalPublishService.js';
 
@@ -118,6 +118,12 @@ test('Documento Woo: DNI siempre Consumidor Final y tipo mapeado; CUIT conserva 
   assert.equal(mapearCondicionIvaMeta('nc'), 'No Categorizado');
   assert.equal(mapearCondicionIvaMeta('responsable'), 'Responsable Inscripto');
   assert.equal(mapearCondicionIvaMeta(''), '');
+
+  // Estados de pedido Woo: registro único; la config puede elegir cualquiera.
+  assert.deepEqual(parseWooEstadosVenta('pending,on-hold'), ['pending', 'on-hold']);
+  assert.deepEqual(parseWooEstadosVenta('basura'), ['processing', 'completed']);
+  assert.deepEqual(parseWooEstadosVenta(''), ['processing', 'completed']);
+  assert.equal(wooEstadoVentaLabel('on-hold'), 'En espera');
 
   await withIsolatedDb(async () => {
     const contactoRepo = new BaseRepository({ model: MODELS.contactos });
