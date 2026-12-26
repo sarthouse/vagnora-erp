@@ -8,6 +8,9 @@ router.get('/api/archivos', ({ query }) => svc.listAllAdjuntos({
   categoria: query.get('categoria') || '',
   entidad_tipo: query.get('entidad_tipo') || '',
   q: query.get('q') || '',
+  carpeta_id: query.get('carpeta_id') || null,
+  favorito: query.get('favorito') ?? null,
+  etiqueta: query.get('etiqueta') || '',
 }));
 router.get('/api/archivos/:id/inspect', ({ params }) => svc.inspectAdjuntoPdf(Number(params.id)));
 router.post('/api/archivos/pdf/merge', ({ body, user }) => svc.mergeAdjuntosPdf(body, user));

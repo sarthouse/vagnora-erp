@@ -58,7 +58,7 @@ function readAsDataUrl(file) {
 
 export async function renderArchivosView() {
   const root = document.getElementById('app-view');
-  const filters = { categoria: '', entidad_tipo: '', q: '' };
+  const filters = { categoria: '', entidad_tipo: '', q: '', favorito: '' };
   let viewMode = modoInicial();
   let archivoSelId = new URLSearchParams(window.location.search).get('archivo') || '';
   const setViewMode = (mode) => {
@@ -76,6 +76,7 @@ export async function renderArchivosView() {
     if (filters.categoria) qs.set('categoria', filters.categoria);
     if (filters.entidad_tipo) qs.set('entidad_tipo', filters.entidad_tipo);
     if (filters.q) qs.set('q', filters.q);
+    if (filters.favorito) qs.set('favorito', '1');
     const archivos = await api(`/api/archivos${qs.toString() ? `?${qs.toString()}` : ''}`).catch(() => []);
     const pdfs = archivos.filter(a => a.categoria === 'pdf');
 
@@ -102,6 +103,7 @@ export async function renderArchivosView() {
                     <button type="button" class="pill ${viewMode === 'lista' ? 'active' : ''}" data-arch-viewmode="lista">Lista</button>
                     <button type="button" class="pill ${viewMode === 'mosaico' ? 'active' : ''}" data-arch-viewmode="mosaico">Mosaico</button>
                     <button type="button" class="pill ${viewMode === 'detalle' ? 'active' : ''}" data-arch-viewmode="detalle">Detalle</button>
+                    <button type="button" class="pill ${filters.favorito ? 'active' : ''}" data-arch-solo-fav="1">★ Favoritos</button>
                   </div>
                   <label class="btn btn-primary">
                     + Subir Archivo
@@ -248,7 +250,7 @@ export async function renderArchivosView() {
                 label: 'Archivo',
                 render: (a) => (a.existe === false
                   ? `${esc(a.nombre_original)} <span class="badge badge-danger">No encontrado</span><div class="muted">El archivo ya no está en el servidor · ${fmtTam(a.tamano)}</div>`
-                  : `<a href="/api/adjuntos/${a.id}/download" target="_blank" rel="noopener" class="link-primary" data-arch-open>${esc(a.nombre_original)}</a><div class="muted">${fmtTam(a.tamano)}</div>`),
+                  : `<a href="/api/adjuntos/${a.id}/download" target="_blank" rel="noopener" class="link-primary" data-arch-open>${esc(a.nombre_original)}</a><div class="muted">${fmtTam(a.tamano)}${(a.etiquetas || []).length ? ` · ${(a.etiquetas || []).map((t) => `<span class="badge badge-info">${esc(t)}</span>`).join(' ')}` : ''}</div>`),
               },
               {
                 key: 'entidad_nombre',
@@ -265,6 +267,8 @@ export async function renderArchivosView() {
                 render: (a) => `
                   <div class="actions">
                     ${renderActionBtn({ icon: 'view', title: 'Ver / Editar PDF', attrs: { 'data-arch-view': a.id } })}
+                    <button type="button" class="btn btn-sm" data-arch-fav="${a.id}" title="${Number(a.favorito) === 1 ? 'Quitar de favoritos' : 'Marcar favorito'}">${Number(a.favorito) === 1 ? '★' : '☆'}</button>
+                    ${renderActionBtn({ icon: 'link', title: 'Crear link compartido (7 días)', attrs: { 'data-arch-link': a.id } })}
                     ${renderActionBtn({ icon: 'delete', title: 'Eliminar', variant: 'danger', attrs: { 'data-arch-del': a.id } })}
                   </div>
                 `,
@@ -309,6 +313,27 @@ export async function renderArchivosView() {
           if (!(await showConfirmModal('¿Eliminar este archivo?'))) return;
           await api(`/api/adjuntos/${b.dataset.archDel}`, { method: 'DELETE' });
           toast('Archivo eliminado');
+          await draw();
+        }));
+        root.querySelectorAll('[data-arch-fav]').forEach(b => b.addEventListener('click', async (e) => {
+          e.stopPropagation();
+          const a = archivos.find(x => String(x.id) === b.dataset.archFav);
+          try {
+            await api(`/api/adjuntos/${b.dataset.archFav}/metadatos`, { method: 'PUT', body: { favorito: Number(a?.favorito) === 1 ? 0 : 1 } });
+            await draw();
+          } catch (err) { toast(err.message, true); }
+        }));
+        root.querySelectorAll('[data-arch-link]').forEach(b => b.addEventListener('click', async (e) => {
+          e.stopPropagation();
+          try {
+            const link = await api(`/api/adjuntos/${b.dataset.archLink}/link`, { method: 'POST', body: { dias_validez: 7 } });
+            const urlCompleta = `${window.location.origin}${link.url}${window.location.search ? '' : ''}`;
+            await navigator.clipboard?.writeText(urlCompleta).catch(() => null);
+            toast(`Link creado (vence ${link.expira_at?.slice(0, 10)}). Copiado al portapapeles: ${urlCompleta}`);
+          } catch (err) { toast(err.message, true); }
+        }));
+        root.querySelectorAll('[data-arch-solo-fav]').forEach(b => b.addEventListener('click', async () => {
+          filters.favorito = filters.favorito ? '' : '1';
           await draw();
         }));
       },
