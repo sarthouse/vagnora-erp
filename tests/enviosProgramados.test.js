@@ -8,6 +8,8 @@ import { ReportesBiService, defaultReportesBiService } from '../src/modules/base
 import { EnviosProgramadosService } from '../src/modules/base/services/enviosProgramadosService.js';
 import * as contactoSvc from '../src/modules/contactos/services/contactoService.js';
 import * as ventaSvc from '../src/modules/ventas/services/ventaService.js';
+import * as authSvc from '../src/modules/base/services/authService.js';
+import { ConversacionesService } from '../src/modules/mensajes/services/conversacionesService.js';
 
 /**
  * Envíos programados (§21): el reporte sale por correo con CSV+PDF, el
@@ -150,5 +152,44 @@ test('Envíos §21: resumen del dueño compone ventas, cheques y stock crítico'
     assert.match(enviadosMail[0].cuerpo_texto, /Cheques de terceros por vencer/);
     assert.match(enviadosMail[0].cuerpo_texto, /00000999/);
     assert.match(enviadosMail[0].cuerpo_html, /700/);
+  });
+});
+
+test('Bot §21: reporte/tablero <nombre> ejecutan lo guardado y adjuntan SVG', async () => {
+  await withIsolatedDb(async () => {
+    const admin = authSvc.setupInitialAdmin({ username: 'botbi', nombre: 'Bot BI', password: 'Password123!' });
+    const user = { ...admin.user, empresa_id: admin.user.empresa_id || 1 };
+    const cliId = contactoSvc.createContacto({ nombre: 'Cliente Bot', es_cliente: 1 });
+    ventaSvc.createVenta({
+      contacto_id: cliId, fecha: '2026-11-10', caracter: 'interno', tipo_comprobante: 'FX',
+      lineas: [{ descripcion: 'Servicio', cantidad: 1, precio_unitario: 3000 }],
+    });
+    const def = defaultReportesBiService.guardarDefinicion({
+      nombre: 'Ventas bot',
+      fuente: 'ventas',
+      definicion: {
+        fuente: 'ventas', agrupar: 'estado',
+        agregados: [{ campo: 'total', fn: 'sum' }],
+      },
+    }, user);
+    defaultReportesBiService.guardarTablero({
+      nombre: 'Panel bot',
+      widgets: [{ reporte_id: def.id, tipo: 'kpi', titulo: 'Total' }],
+    }, user);
+
+    const svc = new ConversacionesService();
+    const rep = await svc.procesarComandoBot(user, 'reporte Ventas bot');
+    assert.equal(typeof rep, 'object');
+    assert.match(rep.cuerpo, /\*\*Ventas bot\*\*/);
+    assert.match(rep.adjunto.dataUrl, /^data:image\/svg\+xml;base64,/);
+
+    const tab = await svc.procesarComandoBot(user, 'tablero Panel bot');
+    assert.equal(typeof tab, 'object');
+    assert.match(tab.cuerpo, /Panel bot/);
+    assert.match(tab.cuerpo, /Total/);
+
+    assert.match(await svc.procesarComandoBot(user, 'reporte'), /Escribí \*\*reporte\*\*/);
+    assert.match(await svc.procesarComandoBot(user, 'reporte no-existe-xyz'), /No encontré un reporte/);
+    assert.match(await svc.procesarComandoBot(user, 'tablero no-existe-xyz'), /No encontré un tablero/);
   });
 });

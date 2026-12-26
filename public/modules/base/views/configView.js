@@ -970,6 +970,21 @@ export async function renderConfigView() {
                 });
                 const btnCsv = host.querySelector('#bi-exportar');
                 if (btnCsv) btnCsv.disabled = !(res.filas || []).length;
+                const btnPdf = host.querySelector('#bi-exportar-pdf');
+                if (btnPdf) btnPdf.disabled = !(res.filas || []).length;
+              };
+              const exportarPdf = async () => {
+                try {
+                  const titulo = host.querySelector('#bi-nombre')?.value?.trim() || `Reporte ${fuenteActual}`;
+                  const res = await api('/api/config/bi/exportar-pdf', { method: 'POST', body: { definicion: leerDefinicion(), titulo } });
+                  const bytes = Uint8Array.from(atob(res.data_base64), (c) => c.charCodeAt(0));
+                  const url = URL.createObjectURL(new Blob([bytes], { type: 'application/pdf' }));
+                  const a = document.createElement('a');
+                  a.href = url;
+                  a.download = res.filename || 'reporte.pdf';
+                  a.click();
+                  setTimeout(() => URL.revokeObjectURL(url), 1000);
+                } catch (err) { toast(err.message, true); }
               };
               const exportarCsv = () => {
                 if (!resultado?.filas?.length) return;
@@ -994,10 +1009,11 @@ export async function renderConfigView() {
                   if (hasta) filtros.push({ campo: 'fecha', op: '<=', valor: `${hasta}T23:59:59` });
                 }
                 const agrupar = host.querySelector('#bi-agrupar')?.value || null;
+                const agrupar2 = host.querySelector('#bi-agrupar2')?.value || null;
                 const fnAgg = host.querySelector('#bi-agg-fn')?.value || 'ninguno';
                 const campoAgg = host.querySelector('#bi-agg-campo')?.value || '';
                 const agregados = fnAgg !== 'ninguno' && campoAgg ? [{ campo: campoAgg, fn: fnAgg }] : [];
-                return { fuente: fuenteActual, columnas, agrupar: agrupar || null, agregados, filtros, limite: 500 };
+                return { fuente: fuenteActual, columnas, agrupar: agrupar || null, agrupar2: agrupar ? (agrupar2 || null) : null, agregados, filtros, limite: 500 };
               };
               const ejecutarActual = async () => {
                 try {
@@ -1014,6 +1030,7 @@ export async function renderConfigView() {
                   <div class="form-grid">
                     <label>Fuente<select id="bi-fuente" class="input">${fuentes.map((x) => `<option value="${esc(x.clave)}" ${x.clave === fuenteActual ? 'selected' : ''}>${esc(x.label)}</option>`).join('')}</select></label>
                     <label>Agrupar por<select id="bi-agrupar" class="input"><option value="">Sin agrupar</option>${f.campos.map((c) => `<option value="${esc(c.campo)}">${esc(c.label)}</option>`).join('')}</select></label>
+                    <label>Y agrupar por (2º)<select id="bi-agrupar2" class="input"><option value="">Sin segunda agrupación</option>${f.campos.map((c) => `<option value="${esc(c.campo)}">${esc(c.label)}</option>`).join('')}</select></label>
                     <label>Agregado<select id="bi-agg-fn" class="input"><option value="ninguno">Ninguno</option><option value="sum">Suma</option><option value="count">Conteo</option><option value="avg">Promedio</option><option value="min">Mínimo</option><option value="max">Máximo</option></select></label>
                     <label>Campo del agregado<select id="bi-agg-campo" class="input">${f.camposNumericos.map((c) => `<option value="${esc(c)}">${esc(c)}</option>`).join('')}</select></label>
                     ${tieneFecha ? `<label>Desde<input type="date" id="bi-desde" class="input"></label><label>Hasta<input type="date" id="bi-hasta" class="input"></label>` : ''}
@@ -1025,6 +1042,7 @@ export async function renderConfigView() {
                   <div class="actions mt-md">
                     <button type="button" class="btn btn-primary" id="bi-ejecutar">Ejecutar</button>
                     <button type="button" class="btn btn-secondary" id="bi-exportar" disabled>Exportar CSV</button>
+                    <button type="button" class="btn btn-secondary" id="bi-exportar-pdf" disabled>Exportar PDF</button>
                   </div>
                   <div class="card-body mt-md"><div id="bi-resultado"></div></div>
                   <h3 class="mt-md">Guardar esta consulta</h3>
@@ -1048,6 +1066,7 @@ export async function renderConfigView() {
                 host.querySelector('#bi-fuente')?.addEventListener('change', (ev) => { fuenteActual = ev.target.value; dibujar(); });
                 host.querySelector('#bi-ejecutar')?.addEventListener('click', ejecutarActual);
                 host.querySelector('#bi-exportar')?.addEventListener('click', exportarCsv);
+                host.querySelector('#bi-exportar-pdf')?.addEventListener('click', exportarPdf);
                 host.querySelector('#bi-guardar')?.addEventListener('click', async () => {
                   const nombre = host.querySelector('#bi-nombre')?.value?.trim();
                   if (!nombre) { toast('Poné un nombre a la definición.', true); return; }

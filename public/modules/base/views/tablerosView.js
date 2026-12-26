@@ -41,6 +41,21 @@ export async function renderTablerosView() {
       <div class="card">
         <div class="card-header"><div><h3 id="tab-detalle-titulo">Tablero</h3></div><div class="actions"><button type="button" class="btn btn-sm" id="tab-actualizar" hidden>Actualizar</button></div></div>
         <div id="tab-detalle"><p class="muted">Abrí un tablero de la lista para verlo acá.</p></div>
+      </div>
+      <div class="card mt-md">
+        <div class="card-header"><div><h3>Envíos programados</h3><span class="muted text-sm">Resumen del dueño, un tablero o un reporte por correo, en horario y frecuencia elegidos. Cada envío queda registrado en Correo.</span></div></div>
+        <div class="form-grid">
+          <label>Nombre<input type="text" id="env-nombre" class="input" placeholder="Ej. Resumen lunes 8 h"></label>
+          <label>Qué enviar<select id="env-tipo" class="input"><option value="resumen_dueno">Resumen del dueño</option><option value="tablero">Un tablero</option><option value="reporte">Un reporte guardado</option></select></label>
+          <label id="env-destino-wrap" hidden>Destino<select id="env-destino" class="input"></select></label>
+          <label>Frecuencia<select id="env-frecuencia" class="input"><option value="diaria">Diaria</option><option value="semanal" selected>Semanal</option><option value="mensual">Mensual</option></select></label>
+          <label id="env-dia-semana-wrap">Día de la semana<select id="env-dia-semana" class="input"><option value="1">Lunes</option><option value="2">Martes</option><option value="3">Miércoles</option><option value="4">Jueves</option><option value="5">Viernes</option><option value="6">Sábado</option><option value="7">Domingo</option></select></label>
+          <label id="env-dia-mes-wrap" hidden>Día del mes<input type="number" id="env-dia-mes" class="input" min="1" max="28" value="1" /></label>
+          <label>Hora<input type="time" id="env-hora" class="input" value="08:00" /></label>
+          <label>Destinatarios (separados por coma)<input type="text" id="env-destinatarios" class="input" placeholder="dueno@empresa.com" /></label>
+        </div>
+        <div class="actions mt-md"><button type="button" class="btn btn-primary" id="env-crear">Programar envío</button></div>
+        <div id="env-lista" class="mt-md"><p class="muted">Cargando…</p></div>
       </div>`,
   });
 
@@ -181,5 +196,93 @@ export async function renderTablerosView() {
 
   root.querySelector('#tab-actualizar')?.addEventListener('click', () => { if (abiertoId) void abrirTablero(abiertoId); });
 
+  // ── Envíos programados ──
+  const refrescarDestinoEnvio = () => {
+    const tipo = root.querySelector('#env-tipo')?.value || 'resumen_dueno';
+    const wrap = root.querySelector('#env-destino-wrap');
+    const sel = root.querySelector('#env-destino');
+    if (wrap) wrap.hidden = tipo === 'resumen_dueno';
+    if (sel) {
+      const filas = tipo === 'tablero' ? tableros : tipo === 'reporte' ? definiciones : [];
+      sel.innerHTML = filas.map((t) => `<option value="${esc(t.id)}">${esc(t.nombre || '')}</option>`).join('') || '<option value="">Sin opciones disponibles</option>';
+    }
+  };
+
+  const refrescarDiaEnvio = () => {
+    const frec = root.querySelector('#env-frecuencia')?.value || 'diaria';
+    const wSem = root.querySelector('#env-dia-semana-wrap');
+    const wMes = root.querySelector('#env-dia-mes-wrap');
+    if (wSem) wSem.hidden = frec !== 'semanal';
+    if (wMes) wMes.hidden = frec !== 'mensual';
+  };
+
+  const dibujarEnvios = async () => {
+    const host = root.querySelector('#env-lista');
+    if (!host) return;
+    const envios = await api('/api/config/bi/envios').catch(() => []);
+    const frecTxt = (e) => {
+      if (e.frecuencia === 'semanal') return `Semanal · día ${e.dia_semana} · ${esc(e.hora)}`;
+      if (e.frecuencia === 'mensual') return `Mensual · día ${e.dia_mes} · ${esc(e.hora)}`;
+      return `Diaria · ${esc(e.hora)}`;
+    };
+    renderDataTable(host, {
+      rows: envios || [],
+      emptyText: 'Todavía no programaste ningún envío.',
+      columns: [
+        { label: 'Nombre', render: (r) => esc(r.nombre || '—') },
+        { label: 'Qué', render: (r) => (r.tipo === 'tablero' ? 'Tablero' : r.tipo === 'reporte' ? 'Reporte' : 'Resumen del dueño') },
+        { label: 'Frecuencia', render: (r) => frecTxt(r) },
+        { label: 'Destinatarios', render: (r) => esc((r.destinatarios || []).join(', ') || '—') },
+        { label: 'Último envío', render: (r) => (r.ultimo_envio_at ? `${esc(String(r.ultimo_envio_at).slice(0, 16).replace('T', ' '))} (${esc(r.ultimo_estado || '')})` : '—') },
+        {
+          label: 'Acciones', align: 'right',
+          render: (r) => `<button type="button" class="btn btn-sm" data-env-enviar="${esc(r.id)}">Enviar ahora</button> <button type="button" class="btn btn-sm btn-danger" data-env-borrar="${esc(r.id)}">Borrar</button>`,
+        },
+      ],
+    });
+    host.querySelectorAll('[data-env-enviar]').forEach((btn) => btn.addEventListener('click', async () => {
+      try {
+        const res = await api(`/api/config/bi/envios/${btn.dataset.envEnviar}/enviar`, { method: 'POST', body: {} });
+        toast(res.estado === 'enviado' ? 'Envío despachado' : `Envío ${res.estado}: ${res.detalle || ''}`, res.estado === 'fallido');
+        await dibujarEnvios();
+      } catch (err) { toast(err.message, true); }
+    }));
+    host.querySelectorAll('[data-env-borrar]').forEach((btn) => btn.addEventListener('click', async () => {
+      if (!(await showConfirmModal('¿Borrar este envío programado?', { title: 'Borrar envío', confirmText: 'Borrar' }))) return;
+      try {
+        await api(`/api/config/bi/envios/${btn.dataset.envBorrar}`, { method: 'DELETE' });
+        await dibujarEnvios();
+      } catch (err) { toast(err.message, true); }
+    }));
+  };
+
+  root.querySelector('#env-tipo')?.addEventListener('change', refrescarDestinoEnvio);
+  root.querySelector('#env-frecuencia')?.addEventListener('change', refrescarDiaEnvio);
+  root.querySelector('#env-crear')?.addEventListener('click', async () => {
+    const tipo = root.querySelector('#env-tipo')?.value || 'resumen_dueno';
+    const destino = root.querySelector('#env-destino')?.value;
+    if ((tipo === 'tablero' || tipo === 'reporte') && !destino) { toast('Elegí el destino del envío.', true); return; }
+    try {
+      await api('/api/config/bi/envios', {
+        method: 'POST',
+        body: {
+          nombre: root.querySelector('#env-nombre')?.value?.trim() || '',
+          tipo,
+          referencia_id: tipo === 'resumen_dueno' ? null : Number(destino),
+          frecuencia: root.querySelector('#env-frecuencia')?.value || 'diaria',
+          dia_semana: Number(root.querySelector('#env-dia-semana')?.value || 1),
+          dia_mes: Number(root.querySelector('#env-dia-mes')?.value || 1),
+          hora: root.querySelector('#env-hora')?.value || '08:00',
+          destinatarios: root.querySelector('#env-destinatarios')?.value || '',
+        },
+      });
+      toast('Envío programado');
+      await dibujarEnvios();
+    } catch (err) { toast(err.message, true); }
+  });
+
   await dibujar();
+  refrescarDestinoEnvio();
+  refrescarDiaEnvio();
+  await dibujarEnvios();
 }
