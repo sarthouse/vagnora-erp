@@ -34,8 +34,13 @@
 | 23 | §28 Tests sobre la capa ORM: fuera el SQL crudo de las suites | M | Higiene continua; conviene antes de más features de datos |
 | 24 | §29 Libro legible, aserciones de balance y recurrentes declarativos | M | Primera tranche hecha (runtime + exportación + recurrentes); reglas automáticas como dato quedan pendientes |
 | 25 | §30 Árboles jerárquicos: reparentado drag & drop y escala | M | Base del motor hecha (persistencia, teclado, match); drag & drop con validaciones es lo caro |
+| 26 | §32 Tesorería operativa (calendario fiscal, alertas de desvío, pago automático de recurrentes) | S/M | Reusa presupuestos, recurrentes y salud operativa existentes |
+| 27 | §33 Compras (aprobación de OC por monto, puente pronóstico→OC) | S/M | Umbrales configurables; el pronóstico ya existe en Flujo de Stock |
+| 28 | §34 Cobranza sistemática (recordatorios sobre aging) | M | Reusa SMS (§11), correo y el cuadre/aging ya visibles |
+| 29 | §35 Conteo cíclico guiado (snapshot→diferencias→ajuste aprobado) | M | Toca el circuito físico; hoy el ajuste es directo |
 | — | §2 Homologación ARCA/AFIP real | — | Depende del certificado del operador |
 | — | §14 Ubicaciones por empresa | M | Condicional explícito: hoy el stock ya se segrega por empresa |
+| — | §31 Tareas periódicas del usuario | S | Condicional: solo con pedido concreto que no cubra §21 |
 | — | §4 Separación frontend/backend en servicios | — | Decisión posterior de diseño; no bloquea nada |
 | — | §5 Integración con sistema externo de manufactura | — | Decisión de arquitectura condicional: no forkar Vagnora |
 
@@ -324,6 +329,8 @@ En campañas, el CRM ya captura el extremo final (`utm_*` + `ctwa_clid` por opor
 
 Ya entró la base: el requerimiento tiene taller por defecto (precedencia receta → requerimiento → configuración de etapa al crear la orden), la API valida que el contacto sea taller, hay guardia que impide lanzar una segunda orden sobre el mismo requerimiento, la reasignación de taller recalcula la tarifa snapshot y se bloquea con saldo enviado o compra ya imputada, y la ficha de la orden tiene asignación masiva a etapas sin taller. Queda planificado:
 
+**Estado verificado (2026-12-26):** (a) la **recepción parcial de etapa ya existe** (cantidades aceptada/rechazada/merma acumuladas sin consumir insumos hasta la recepción final, con registro de desvíos) — es distinta de las órdenes parciales contra requerimiento de abajo, que siguen pendientes; (b) la orden tiene `snapshot_json` que se congela al pasar a En Proceso (snapshot de impresión), pero el **recálculo de insumos contra la receta vigente al lanzar** con aviso de diferencia sigue pendiente; (c) al terminar/completar una etapa se crean **tareas internas**, pero el aviso al taller (link de portal + notificación al asignar/reasignar) no existe; (d) el modal previo de lanzamiento y la propagación taller/fecha en presupuesto→curva→requerimientos siguen pendientes.
+
 - **Lanzamiento con paso previo**: «Lanzar Orden de Producción» hoy crea la orden en un clic sin elegir taller, lote ni fecha objetivo. Pasar a un modal previo con esos datos (taller por defecto del requerimiento preseleccionado, fecha de inicio/objetivo editables), reutilizando el alta de orden.
 - **Órdenes parciales contra cantidad pendiente**: la guardia actual bloquea cualquier segunda orden; el flujo completo calcula el pendiente (líneas del requerimiento menos órdenes activas ya lanzadas) y permite lanzar parciales hasta agotar la cantidad, con el estado del requerimiento derivado (En Producción → Entrega Parcial → Entregado) sin edición manual.
 - **Snapshot de insumos al lanzar**: si la receta cambia después de creado el requerimiento, su snapshot queda viejo hasta editar el pedido. Al lanzar la orden se debe recalcular contra la receta vigente (o avisar la diferencia) y dejar constancia en la orden.
@@ -443,7 +450,7 @@ Encaja directo con los centros de trabajo y las etapas MES que ya existen (una m
 
 ## 21. BI a medida y envíos programados — [COMPLETADO]
 
-Reusa impresión declarativa, bindings de correo y el worker: es el resumen que el dueño abre el lunes a la mañana sin entrar al sistema. **Avance (MVP):** constructor en Configuración → «Reportes a medida» sobre fuentes ventas/compras con allowlists de campos/operadores/agregados vía `ReportesBiService` (nunca SQL del usuario), agrupación y agregados, definiciones guardadas por empresa (`reportes_guardados`) con ejecución/exportación CSV desde la pantalla. Segunda tranche: **tableros** en `/tableros` (Configuración → Tableros e informes en el menú): tabla `tableros_guardados` con widgets que referencian reportes guardados, visualización tabla/gráfico/KPI, ejecución por widget con error aislado y borrado suave, más el preset «Panel del dueño» (`asegurarPanelDueno`, idempotente: KPIs de ventas del mes/cantidad/ticket, ventas por canal y flujos de 14 días). **Cierre ✅**: envíos programados por worker (`envios_programados` + cola homónima, `EnviosProgramadosService`): resumen del dueño (ventas hoy/7 días, compras, caja y bancos, cheques por vencer, stock crítico y pendientes), un tablero o un reporte guardado, con frecuencia diaria/semanal/mensual y hora elegidas por empresa; cada envío sale por `MailService` (queda registrado como correo más, con PDF y CSV adjuntos en reportes) y sin SMTP degrada asentando `ultimo_estado`/`ultimo_detalle` legibles. Suman la fuente **stock** (`productos`, permiso `inventario.ver`), el **pivote de dos dimensiones** (`agrupar2`) y la **exportación PDF** por el motor declarativo (`POST /api/config/bi/exportar-pdf` y botón en el constructor). El bot de Conversaciones suma `reporte <nombre>` y `tablero <nombre>` (ejecutan lo guardado, texto + SVG). Resto menor sin implementar: las proyecciones de lectura CQRS-lite (tercer bullet de alcance), que no bloquean el criterio de aceptación. Verificado en `tests/enviosProgramados.test.js` y `tests/reportesBi.test.js`.
+Reusa impresión declarativa, bindings de correo y el worker: es el resumen que el dueño abre el lunes a la mañana sin entrar al sistema. **Avance (MVP):** constructor en Configuración → «Reportes a medida» sobre fuentes ventas/compras con allowlists de campos/operadores/agregados vía `ReportesBiService` (nunca SQL del usuario), agrupación y agregados, definiciones guardadas por empresa (`reportes_guardados`) con ejecución/exportación CSV desde la pantalla. Segunda tranche: **tableros** en `/tableros` (Configuración → Tableros e informes en el menú): tabla `tableros_guardados` con widgets que referencian reportes guardados, visualización tabla/gráfico/KPI, ejecución por widget con error aislado y borrado suave, más el preset «Panel del dueño» (`asegurarPanelDueno`, idempotente: KPIs de ventas del mes/cantidad/ticket, ventas por canal y flujos de 14 días). **Cierre ✅**: envíos programados por worker (`envios_programados` + cola homónima, `EnviosProgramadosService`): resumen del dueño (ventas hoy/7 días, compras, caja y bancos, cheques por vencer, stock crítico y pendientes), un tablero o un reporte guardado, con frecuencia diaria/semanal/mensual y hora elegidas por empresa; cada envío sale por `MailService` (queda registrado como correo más, con PDF y CSV adjuntos en reportes) y sin SMTP degrada asentando `ultimo_estado`/`ultimo_detalle` legibles. Suman la fuente **stock** (`productos`, permiso `inventario.ver`), el **pivote de dos dimensiones** (`agrupar2`) y la **exportación PDF** por el motor declarativo (`POST /api/config/bi/exportar-pdf` y botón en el constructor). El bot de Conversaciones suma `reporte <nombre>` y `tablero <nombre>` (ejecutan lo guardado, texto + SVG). Resto menor sin implementar: las proyecciones de lectura CQRS-lite (tercer bullet de alcance), las fuentes BI `ordenes_produccion` y **eventos** (hoy cronograma/calendario del bot son implementaciones custom, no fuentes genéricas) y los resúmenes IA de §15 en Costos Consolidados/Scorecard cuando exista §22 — no bloquean el criterio de aceptación. Verificado en `tests/enviosProgramados.test.js` y `tests/reportesBi.test.js`.
 - **Conexión bot↔BI (analizada 2026-12-26, pendiente de implementar):** el bot de Conversaciones ya manda resúmenes de texto (`resumen`, `caja`, `vencimientos`, `stock bajo`, `cronograma`, `costos`, `agenda`) y gráficos SVG como adjunto (`grafico flujo|costos|cronograma|calendario|cuadro|stock`, con renderers genéricos `_svgBarrasBot({titulo, series})` y `_svgListaBot({titulo, filas})` en `conversacionesService`); el bot de Slack responde solo texto Block Kit (`stock|caja|pendientes`). Plan: comandos `reporte <nombre>` y `tablero <nombre>` en Conversaciones que ejecuten la definición/tablero guardado vía `ReportesBiService` y adjunten el SVG reutilizando esos renderers (categoría = primera columna, series = columnas numéricas; KPI = primer agregado); la programación se suma al slice de envíos de arriba mandando el mensaje del bot a un canal/DM en vez de por correo. Equivalencias directas: `grafico flujo` = reportes de ventas/compras agrupados por fecha; `resumen`/`caja` = widgets KPI. Quedan custom: comparativo de costos (servicio propio, no fuente genérica) y cuadro/resumen de stock hasta que exista la fuente stock; cronograma/calendario requerirían fuentes `ordenes_produccion`/eventos en el catálogo BI.
 
 - **Resumen programado al dueño**: ventas, caja, stock crítico, cheques por vencer y pendientes operativos en un correo (o PDF adjunto) con la frecuencia elegida por empresa.
@@ -457,7 +464,7 @@ Reusa impresión declarativa, bindings de correo y el worker: es el resumen que 
 
 ## 22. Calidad formal: no conformidades, cuarentena y CAPA — [PENDIENTE M]
 
-El QC por etapa actual valida al recepcionar; falta el circuito de calidad formal que audita una planta.
+El QC por etapa actual valida al recepcionar; falta el circuito de calidad formal que audita una planta. **Base verificada (2026-12-26):** la recepción de etapa ya registra cantidades aceptada/rechazada/merma (incluida la parcial) y desvíos con motivo — es el insumo crudo del puntaje — pero no hay NC, cuarentena, CAPA ni scorecard de proveedor/taller como tales (hay que calcularlo desde rechazos, demoras y retrabajos registrados).
 
 - **No conformidad (NC)**: registro con origen (etapa, recepción, cliente), severidad, disposición (aceptar, retrabajar, rechazar, chatarra) y responsable.
 - **Cuarentena de stock**: el lote observado queda bloqueado para entregas hasta su disposición (los quants ya segregan por estado; esto lo gobierna).
@@ -626,6 +633,48 @@ Caso futuro registrado a pedido (2026-12-26): tareas de usuario que se repiten s
 ### Disparador para activarlo
 
 Un pedido concreto de un cliente de "avisarme/crearme esto todos los X" que no alcance con un envío programado (§21) ni un recordatorio. Alcance acotado si se activa: frecuencia simple diaria/semanal/mensual con día y hora (mismo patrón que `envios_programados`, sin librería de reglas), la corrida crea la tarea/recordatorio nuevo en vez de reabrir el anterior, y la serie se puede pausar desde la ficha de la tarea.
+
+## 32. Tesorería operativa: calendario fiscal, alertas de presupuesto y pago de recurrentes — [PENDIENTE S/M]
+
+Tres ítems chicos sobre datos e infraestructura que ya existen (presupuestos por centro de costo, recurrentes que devengan, salud operativa con umbrales):
+
+- **Alertas de desvío de presupuesto**: umbral % configurable por presupuesto (o global de empresa); al superar el desvío (real vs. presupuesto del período, en cualquier signo según configuración), alerta en el estado operativo / `sistema.alerta` con el centro, el desvío y el monto. El cálculo (`compararPresupuesto`) ya existe: falta el umbral y el aviso.
+- **Calendario fiscal**: tabla anual editable de vencimientos generales por impuesto y terminación de CUIT (los vencimientos AFIP salen por RG anual: no se hardcodean), chequeo del worker contra el CUIT de la empresa y alerta en salud operativa de los próximos 7 días. La lógica de fecha por terminación es pura y testeable.
+- **Pago automático de recurrentes**: opción por plantilla —al confirmar el borrador generado, si la contrapartida es una cuenta de tesorería, crear el pago (o cobro) vinculado al asiento en vez de cargarlo aparte; idempotente por asiento (re-confirmar no duplica) y con la cuenta/medio de la plantilla.
+
+### Criterio de aceptación
+
+- Un presupuesto que supera su umbral de desvío aparece como alerta en el estado operativo sin cargar la pantalla de presupuestos.
+- Con la tabla fiscal cargada y el CUIT configurado, el vencimiento de esta semana se anuncia solo; sin tabla o sin CUIT, no alerta (degrada en silencio, como el resto de la salud operativa).
+- Confirmar un recurrente con pago automático genera un único pago vinculado; sin la opción, el flujo actual no cambia.
+
+## 33. Compras: aprobación de OC por monto y puente pronóstico→OC — [PENDIENTE S/M]
+
+- **Aprobación de orden de compra por monto**: umbral configurable por empresa; sobre el umbral, confirmar/enviar la OC exige el permiso fino `compras.aprobar` (mismo patrón `assertFinePermission` de las operaciones delicadas), con la orden visible en borrador para quien la cargó. Bajo el umbral, el circuito actual no cambia.
+- **Sugerencia de compra desde el pronóstico**: botón en Flujo de Stock que, desde la proyección de ventas ya calculada (`getProyeccionVentas`: cantidades a comprar por producto), genera la orden de compra en borrador con el proveedor habitual de cada plantilla — un click revisable, nunca un envío automático.
+
+### Criterio de aceptación
+
+- Una OC sobre el umbral no se puede enviar sin un usuario con `compras.aprobar` (ni con el permiso general de compras).
+- El borrador generado desde el pronóstico cuadra en cantidades con la proyección del período y queda editable antes de enviar.
+
+## 34. Cobranza sistemática sobre la cartera — [PENDIENTE M]
+
+El aging ya es visible (cuadre contable con antigüedad corriente/1-30/30-60/60-90/+90). Falta la gestión: recordatorios programados al cliente con deuda (email y/o SMS/WhatsApp según canales opt-in ya existentes en §11 y bindings de correo), con frecuencia escalonada por días de mora, registro de cada gestión (canal, fecha, resultado) y corte por monto mínimo o antigüedad para no molestar por saldos menores. Nunca bloquea la operación: es un job del worker con degradación legible si un canal no está configurado.
+
+### Criterio de aceptación
+
+- Un cliente con factura vencida recibe el recordatorio del canal habilitado una sola vez por escalón (sin repetir mientras no cambie el escalón ni se pague).
+- Cada envío queda registrado y visible en la ficha/cuenta del cliente; apagar el canal lo detiene sin tocar la cartera.
+
+## 35. Conteo cíclico guiado de inventario — [PENDIENTE M]
+
+Hoy el ajuste de stock es manual y directo. El circuito guiado: **snapshot** de quants por ubicación/lote (o por producto) al iniciar el conteo → carga de cantidades reales (escaneo global reutilizable) → **diferencias** (teórico vs. contado, con foto del momento) → **ajuste aprobado** por un rol con permiso de inventario, que recién ahí mueve stock por operación de ajuste. El snapshot congela el teórico aunque se siga operando: las diferencias se calculan contra la foto y los movimientos posteriores al snapshot se listan aparte para conciliar.
+
+### Criterio de aceptación
+
+- Un conteo cerrado no mueve stock hasta su aprobación; aprobado, genera un único ajuste con las diferencias y deja la foto y el conteo como evidencia.
+- Operar durante el conteo no corrompe el resultado: lo posterior al snapshot queda visible como movimiento posterior, no como diferencia.
 
 
 
