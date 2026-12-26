@@ -191,7 +191,7 @@ const router = createRouter()
     if (requirePasswordConfirmation(req, res, user, body || {}, { actionLabel: 'ejecutar la amortización del período' })) return;
     return activoSvc.amortizarPeriodo(body.periodo, { fecha: body.fecha }, user);
   }, { status: 200 })
-  .post('/api/activos/:id/baja', ({ req, res, params, body, user }) => {
+  .post('/api/activos/:id/baja', async ({ req, res, params, body, user }) => {
     if (requirePasswordConfirmation(req, res, user, body || {}, { actionLabel: 'dar de baja el activo fijo' })) return;
     return activoSvc.darDeBajaActivo(Number(params.id), body || {}, user);
   }, { status: 200 })

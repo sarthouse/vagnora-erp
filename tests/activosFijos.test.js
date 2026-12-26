@@ -62,8 +62,8 @@ test('Activos Fijos: cálculo de cuota, asiento consolidado, prevención de dobl
   });
 });
 
-test('Activos Fijos: baja contable con valor residual y bloqueo de doble baja por StateMachine', () => {
-  withIsolatedDb(() => {
+test('Activos Fijos: baja contable con valor residual y bloqueo de doble baja por StateMachine', async () => {
+  await withIsolatedDb(async () => {
     const id = activoSvc.createActivoFijo({
       codigo: 'ROD-01',
       nombre: 'Utilitario Reparto',
@@ -75,7 +75,7 @@ test('Activos Fijos: baja contable con valor residual y bloqueo de doble baja po
     });
 
     activoSvc.amortizarPeriodo('2026-11', { fecha: '2026-11-30' });
-    const baja = activoSvc.darDeBajaActivo(id, { fecha: '2026-12-05', motivo: 'Venta de unidad' });
+    const baja = await activoSvc.darDeBajaActivo(id, { fecha: '2026-12-05', motivo: 'Venta de unidad' });
     assert.equal(baja.ok, true);
     assert.equal(baja.valor_residual_contable, 91000); // 100000 - 9000
     assert.ok(baja.asiento_id);
@@ -90,7 +90,7 @@ test('Activos Fijos: baja contable con valor residual y bloqueo de doble baja po
     const detAfter = activoSvc.getActivoFijoById(id);
     assert.equal(detAfter.activo.estado, 'Dado de Baja');
 
-    assert.throws(
+    await assert.rejects(
       () => activoSvc.darDeBajaActivo(id, { fecha: '2026-12-06' }),
       /Transición inválida/,
     );
@@ -119,8 +119,8 @@ test('Activos Fijos §23: amortización automática del mes anterior es idempote
   });
 });
 
-test('Activos Fijos §23: baja por venta genera la venta de contado asociada y el resultado contra el valor neto', () => {
-  withIsolatedDb(() => {
+test('Activos Fijos §23: baja por venta genera la venta de contado asociada y el resultado contra el valor neto', async () => {
+  await withIsolatedDb(async () => {
     const cliId = contactoSvc.createContacto({ nombre: 'Comprador Bien', es_cliente: 1 });
     const id = activoSvc.createActivoFijo({
       codigo: 'VEN-01', nombre: 'Camioneta', categoria: 'Rodados', fecha_alta: '2026-01-01',
@@ -129,12 +129,12 @@ test('Activos Fijos §23: baja por venta genera la venta de contado asociada y e
     activoSvc.amortizarPeriodo('2026-11', { fecha: '2026-11-30' }); // acum. 9000, neto 91000
 
     // Sin cliente comprador, la baja por venta no avanza.
-    assert.throws(
+    await assert.rejects(
       () => activoSvc.darDeBajaActivo(id, { fecha: '2026-12-05', precio_venta: 120000 }),
       /cliente comprador/,
     );
 
-    const baja = activoSvc.darDeBajaActivo(id, {
+    const baja = await activoSvc.darDeBajaActivo(id, {
       fecha: '2026-12-05', precio_venta: 120000, contacto_id: cliId, motivo: 'Venta de unidad',
     });
     assert.equal(baja.ok, true);
@@ -159,8 +159,8 @@ test('Activos Fijos §23: baja por venta genera la venta de contado asociada y e
   });
 });
 
-test('Activos Fijos §23: revalúo positivo a reserva y negativo a resultado, sin reescribir la historia', () => {
-  withIsolatedDb(() => {
+test('Activos Fijos §23: revalúo positivo a reserva y negativo a resultado, sin reescribir la historia', async () => {
+  await withIsolatedDb(async () => {
     const id = activoSvc.createActivoFijo({
       codigo: 'REV-01', nombre: 'Inmueble', categoria: 'Inmuebles', fecha_alta: '2026-01-01',
       valor_origen: 100000, valor_residual: 0, vida_util_meses: 10,
@@ -190,7 +190,7 @@ test('Activos Fijos §23: revalúo positivo a reserva y negativo a resultado, si
     assert.equal(detDown.activo.valor_neto_contable, 100000);
 
     // Revaluar un bien dado de baja está bloqueado.
-    activoSvc.darDeBajaActivo(id, { fecha: '2026-12-15', motivo: 'Descarte' });
+    await activoSvc.darDeBajaActivo(id, { fecha: '2026-12-15', motivo: 'Descarte' });
     assert.throws(
       () => activoSvc.revaluarActivo(id, { fecha: '2026-12-16', valor_neto_destino: 50000 }),
       /dado de baja/,

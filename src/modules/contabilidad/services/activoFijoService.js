@@ -2,7 +2,9 @@ import { BaseRepository } from '../../../core/BaseRepository.js';
 import { createStateMachine, ESTADOS_ACTIVO, ESTADOS_ASIENTO, ESTADOS_VENTA, TIPOS_PLAN_CUENTA, NATURALEZAS_CUENTA } from '../../../core/stateMachine.js';
 import { MODELS } from '../../../db/models.js';
 import { defaultAsientoService } from './asientoService.js';
-import { createVenta, ventaRepo } from '../../ventas/services/ventaService.js';
+// ventaService se importa dinámicamente dentro de darDeBajaActivo: mantiene
+// el grafo sin ciclo contabilidad <-> ventas (ventaService ya importa
+// contabilidadAvanzadaService).
 
 export const activoRepo = new BaseRepository({ model: MODELS.activos_fijos });
 export const amortRepo = new BaseRepository({ model: MODELS.activo_amortizaciones });
@@ -293,7 +295,7 @@ export class ActivoFijoService {
     return this.amortizarPeriodo(periodo, { fecha });
   }
 
-  darDeBajaActivo(id, { fecha = null, motivo = '', precio_venta = 0, contacto_id = null } = {}, user = null) {
+  async darDeBajaActivo(id, { fecha = null, motivo = '', precio_venta = 0, contacto_id = null } = {}, user = null) {
   const existing = activoRepo.findById(id);
   if (!existing) throw new Error('Activo fijo no encontrado');
   ACTIVO_SM.assertTransition(existing.estado, 'Dado de Baja');
@@ -301,6 +303,15 @@ export class ActivoFijoService {
   if (!(precioVenta >= 0)) throw new Error('El precio de venta no puede ser negativo.');
   if (precioVenta > 0 && !Number(contacto_id || 0)) {
     throw new Error('Para la baja por venta indicá el cliente comprador.');
+  }
+  // Fuera de la transacción: el import dinámico es asíncrono y el cuerpo
+  // transaccional debe ser sincrónico.
+  let crearVentaAsociada = null;
+  let repoVentasAsociadas = null;
+  if (precioVenta > 0) {
+    const ventaMod = await import('../../ventas/services/ventaService.js');
+    crearVentaAsociada = ventaMod.createVenta;
+    repoVentasAsociadas = ventaMod.ventaRepo;
   }
 
   const fechaBaja = fecha || new Date().toISOString().slice(0, 10);
@@ -321,7 +332,7 @@ export class ActivoFijoService {
     let ventaBajaId = null;
     let ventaBajaNumero = '';
     if (precioVenta > 0) {
-      ventaBajaId = createVenta({
+      ventaBajaId = crearVentaAsociada({
         contacto_id: Number(contacto_id),
         fecha: fechaBaja,
         fecha_vencimiento: fechaBaja,
@@ -337,7 +348,7 @@ export class ActivoFijoService {
           alicuota_iva: 0,
         }],
       }, user);
-      try { ventaBajaNumero = ventaRepo.findById(ventaBajaId)?.numero || ''; } catch { ventaBajaNumero = ''; }
+      try { ventaBajaNumero = repoVentasAsociadas.findById(ventaBajaId)?.numero || ''; } catch { ventaBajaNumero = ''; }
     }
 
     let asientoId = null;
