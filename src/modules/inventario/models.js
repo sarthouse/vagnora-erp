@@ -195,6 +195,43 @@ export const INVENTARIO_MODELS = {
     ],
   },
 
+  conteos_ciclicos: {
+    table: 'conteos_ciclicos',
+    audit: true,
+    defaultOrder: 'id DESC',
+    fields: {
+      nombre: { type: 'TEXT', notNull: true, default: '' },
+      estado: {
+        type: 'TEXT', notNull: true, default: 'En conteo',
+        enum: ['En conteo', 'Contado', 'Aprobado', 'Cancelado'],
+      },
+      ubicacion_id: { type: 'INTEGER', references: 'ubicaciones(id)', onDelete: 'SET NULL' },
+      descripcion: { type: 'TEXT', default: '' },
+      aprobado_usuario_id: { type: 'INTEGER' },
+      aprobado_en: { type: 'TEXT', default: '' },
+    },
+    indexes: [
+      { name: 'idx_conteos_ciclicos_estado', columns: ['empresa_id', 'estado', 'id'] },
+    ],
+  },
+
+  conteo_ciclico_lineas: {
+    table: 'conteo_ciclico_lineas',
+    defaultOrder: 'id ASC',
+    fields: {
+      conteo_id: { type: 'INTEGER', notNull: true, references: 'conteos_ciclicos(id)', onDelete: 'CASCADE' },
+      producto_id: { type: 'INTEGER', notNull: true, references: 'productos(id)', onDelete: 'CASCADE' },
+      ubicacion_id: { type: 'INTEGER', notNull: true, references: 'ubicaciones(id)', onDelete: 'CASCADE' },
+      lote_id: { type: 'INTEGER', references: 'lotes(id)', onDelete: 'SET NULL' },
+      lote: { type: 'TEXT', notNull: true, default: '' },
+      cantidad_teorica: { type: 'REAL', notNull: true, default: 0 },
+      cantidad_contada: { type: 'REAL', default: null },
+    },
+    indexes: [
+      { name: 'idx_conteo_lineas_conteo', columns: ['conteo_id', 'id'] },
+    ],
+  },
+
   stock_disponibilidad_diaria: {
     table: 'stock_disponibilidad_diaria',
     timestamps: false,

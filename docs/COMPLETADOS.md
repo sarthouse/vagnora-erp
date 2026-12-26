@@ -17,6 +17,7 @@
 - ✅ **Aprobación de OC por monto (§33, primer ítem):** umbral configurable; sobre él, enviar/convertir una orden de compra exige `compras.aprobar` y sin permiso queda Pendiente Aprobación.
 - ✅ **Puente pronóstico→OC (§33):** botón en Flujo de Stock que genera la orden de compra borrador desde la cantidad sugerida del pronóstico de ventas, con proveedor habitual o elegido.
 - ✅ **Cobranza sistemática (§34, núcleo):** recordatorios escalonados por mora a clientes con deuda vencida (SMS opt-in §11 y/o email), con pausa por promesa vigente, deduplicación por escalón y registro de gestiones; corrida diaria por worker y manual desde Tesorería → Cartera. WhatsApp queda como canal futuro.
+- ✅ **Conteo cíclico guiado (§35):** snapshot de quants por ubicación/lote, carga de cantidades y ajuste de stock recién al aprobar (operación de ajuste vinculada), con pantalla propia en Inventario. Incluye la corrección del matching quant↔lote en ajustes de egreso con etiqueta sin `lote_id`.
 
 ## 2026-12-26 - Cierre contable y seguridad operativa (dev, sin publicar)
 

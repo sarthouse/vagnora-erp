@@ -88,7 +88,7 @@ La autorización RBAC por prefijo se resuelve de forma declarativa por módulo e
 | Método | Ruta | Permiso | Servicio / Descripción |
 |---|---|---|---|
 | `GET/POST/PUT/DELETE` | `/api/plantillas/*`, `/api/productos/*`, `/api/productos/:id/historial-precios` | `inventario.ver` / `inventario.editar` | `ProductoService` |
-| `GET/POST/PUT/DELETE` | `/api/ubicaciones/*`, `/api/lotes/*`, `/api/stock-quants`, `/api/movimientos-stock`, `/api/inventario/*` | `inventario.ver` / `inventario.editar` | `InventarioBaseService` |
+| `GET/POST/PUT/DELETE` | `/api/ubicaciones/*`, `/api/lotes/*`, `/api/stock-quants`, `/api/movimientos-stock`, `/api/inventario/*`, `/api/inventario/conteos-ciclicos{,/:id{,/lineas,/aprobar,/cancelar}}` | `inventario.ver` / `inventario.editar` | `InventarioBaseService`, `conteoCiclicoService` (snapshot→carga→ajuste aprobado, §35) |
 | `GET/POST/PUT/DELETE` | `/api/operaciones-stock`, `/api/operaciones-stock/:id/{confirmar,anular,archivar}`, `/api/remitos` | `inventario.ver` / `inventario.editar` | `OperacionStockService` |
 | `GET/POST/PUT/DELETE` | `/api/recetas/*`, `/api/curva/*`, `/api/presupuestos/*`, `/api/pedidos/*`, `/api/ordenes/*`, `/api/orden-etapas/*`, `/api/cronograma-compras`, `/api/pendientes` | `produccion.ver` / `produccion.editar` | `recetaService`, `curvaService`, `PresupuestoService`, `PedidoService`, `ProduccionService` (`POST/PUT/DELETE /api/entregas` → `410 Gone`) |
 | `GET/POST/PUT/DELETE` | `/api/tareas`, `/api/tareas/responsables`, `/api/tareas/:id` | Sesión | `tareaService` |

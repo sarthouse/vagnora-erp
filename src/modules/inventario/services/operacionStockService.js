@@ -348,10 +348,17 @@ function assertStockDisponiblePorLote({ tipo, ubicacion_origen_id, ubicacion_des
     if (reqLote) {
       if (line.lote_id) q.where('lote_id', line.lote_id);
       else q.where('lote', loteLabel);
-    } else if (line.lote_id) {
+    } else if (line.lote_id && tipo !== 'ajuste') {
       q.where('lote_id', line.lote_id);
     }
-    const rows = q.all();
+    let rows = q.all();
+    // Ajuste con lote resuelto por FEFO: el chunk trae lote_id aunque el
+    // quant solo tenga la etiqueta (lote_id nulo). Se matchea por id o,
+    // fallback, por etiqueta con lote_id nulo.
+    if (tipo === 'ajuste' && line.lote_id && !reqLote) {
+      rows = rows.filter((r) => Number(r.lote_id || 0) === Number(line.lote_id)
+        || (!r.lote_id && String(r.lote || '').trim() === loteLabel));
+    }
     const disponible = rows.reduce((s, r) => s + Number(r.cantidad || 0), 0);
     if (disponible + 0.0001 < qtyBase && line.permitir_sin_stock !== true) {
       const loteTxt = reqLote ? ` (lote ${loteLabel || '#' + line.lote_id})` : '';

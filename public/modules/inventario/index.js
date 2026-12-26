@@ -1,6 +1,7 @@
 import { renderPlantillasView } from './views/plantillasView.js';
 import { renderPlantillaFormView } from './views/plantillaFormView.js';
 import { renderInventarioView } from './views/inventarioView.js';
+import { renderConteoCiclicoView } from './views/conteoCiclicoView.js';
 import { renderFlujoStockView } from './views/flujoStockView.js';
 import { renderCuadroStockView } from './views/cuadroStockView.js';
 import { renderEdicionMasivaView } from './views/edicionMasivaView.js';
@@ -25,6 +26,7 @@ export function registerInventarioFrontend(registry, addRoute, { navigate } = {}
   addRoute('/plantillas/nueva', () => renderPlantillaFormView(), 'inventario.editar');
   addRoute('/plantillas/:id', (_c, params) => renderPlantillaFormView(params), 'inventario.ver');
   addRoute('/inventario', () => renderInventarioView(), 'inventario.ver');
+  addRoute('/inventario/conteos-ciclicos', () => renderConteoCiclicoView(), 'inventario.ver');
   addRoute('/inventario/flujo-stock', () => renderFlujoStockView(), 'inventario.ver');
   addRoute('/inventario/cuadro-stock', () => renderCuadroStockView(), 'inventario.ver');
   addRoute('/inventario/edicion-masiva', () => renderEdicionMasivaView(), 'inventario.editar');

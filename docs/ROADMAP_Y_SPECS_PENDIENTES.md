@@ -673,6 +673,8 @@ El aging ya es visible (cuadre contable con antigüedad corriente/1-30/30-60/60-
 
 Hoy el ajuste de stock es manual y directo. El circuito guiado: **snapshot** de quants por ubicación/lote (o por producto) al iniciar el conteo → carga de cantidades reales (escaneo global reutilizable) → **diferencias** (teórico vs. contado, con foto del momento) → **ajuste aprobado** por un rol con permiso de inventario, que recién ahí mueve stock por operación de ajuste. El snapshot congela el teórico aunque se siga operando: las diferencias se calculan contra la foto y los movimientos posteriores al snapshot se listan aparte para conciliar.
 
+**Avance ✅ (hecho):** `conteoCiclicoService` con snapshot de quants agrupados por producto/ubicación/lote, carga por lote (batch), estado derivado (En conteo → Contado al completar) y aprobación que crea la operación de ajuste agrupada por ubicación recién al aprobar (sin diferencias no hay operación); cancelar no mueve stock. Pantalla propia en `/inventario/conteos-ciclicos`. De paso se corrigió el matching quant↔lote en `upsertQuant`/`assertStockDisponiblePorLote` (un quant con solo etiqueta y `lote_id` nulo no se encontraba tras resolverse el lote). Verificado en `tests/conteoCiclico.test.js`.
+
 ### Criterio de aceptación
 
 - Un conteo cerrado no mueve stock hasta su aprobación; aprobado, genera un único ajuste con las diferencias y deja la foto y el conteo como evidencia.
