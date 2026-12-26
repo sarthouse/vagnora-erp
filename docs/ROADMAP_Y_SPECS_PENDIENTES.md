@@ -9,23 +9,34 @@
 
 | Orden | Ítem | Tamaño | Depende de |
 |---|---|---:|---|
+| 1 | §25 Integridad contable formal P0 (Debe=Haber en DB, candado de períodos, invariantes CI, inalterabilidad de asientos) | M | Nunca habilitable: es invariante, no feature |
+| 2 | §11 SMS transaccional (adaptador Twilio existente: cola, registro y bindings) | S | Nada: credenciales ya configurables; degrada sin proveedor |
+| 3 | §20 GMAO: mantenimiento de máquinas (correctivo/preventivo sobre centros de trabajo) | M | Se apoya en centros de trabajo y etapas MES existentes |
+| 4 | §21 BI a medida y envíos programados (resumen semanal al dueño por correo) | M | Reusa bindings de correo, worker e impresión declarativa |
+| 5 | §10 QR restante: escaneo por cámara y credencial de kiosco | S/M | Etiquetas/remitos con QR ya hechos; falta la lectura |
+| 6 | §17 Observabilidad con SLO y presupuesto de rendimiento por pantalla | S/M | `queryStats`, worker-status y salud ya existen; falta tablero/alertas |
+| 7 | §16 Optimización de carga: blobs en MeLi/MP, lazy por pestaña, paginación Woo, `import()` por ruta | S/M | Medición HAR ya hecha; el resto es cableado |
+| 8 | §9 Gastos de vehículos y empleados (dimensión en el gasto, bitácora con costo/km, rendiciones) | M | Independiente; reutiliza pagos, compras, anticipos y centro de costo |
+| 9 | §13 Circuito requerimiento→orden completo (parciales, snapshot al lanzar, aviso al taller) | M | Taller por defecto y guardia anti-duplicado ya entraron |
+| 10 | §15 IA aplicada (sugerir respuesta, resumir hilo; compras desde foto/PDF) | M | `IaService` multi-proveedor ya operativo como V1 |
+| 11 | §22 Calidad formal (no conformidades, cuarentena, CAPA, evaluación de proveedores/talleres) | M | QC por etapa ya existe; esto lo formaliza |
+| 12 | §23 Activos fijos completo (depreciación automática, bajas, revalúo) | M | Hoy hay alta/edición y vista; falta el ciclo contable |
+| 13 | §26 Estados contables completos y valuaciones normativas (EFE, patrimonio, notas, RECPAM, VNR, previsiones, revalúo ME, impuesto diferido) | M/L | Habilitable por empresa según régimen; RECPAM/diferido solo si aplica |
+| 14 | §8 Vistas CRUD a schema declarativo (deuda técnica, una por pantalla) | S/M | Bajo riesgo; sin valor de usuario directo |
+| 15 | §19 Privacidad y retención de datos personales (Ley 25.326) | M | Logs ya purgan; falta correo entrante/adjuntos y derechos del titular |
+| 16 | §27 Seguridad operativa avanzada (restore drills calendarizados con evidencia, auditoría hash-chain, rotación de secretos) | M | Base siempre activa; drills y exportación por plan |
+| 17 | §18 Migraciones versionadas expand–contract (`schema_version`) | M | Habilita cortes seguros de §6 sin downtime |
+| 18 | §7 Confianza verificable: fases restantes (cupo progresivo; Fase 3 solo con contraparte real) | M | Fases 1/2/2b hechas; el módulo fiduciario sigue apagado por defecto |
+| 19 | §3 Bandeja de correo Fase A (`.eml` + webhook inbound; IMAP recién en Fase B) | L | Solo si se pide; es superficie nueva de ataque a diseñar |
+| 20 | §6 Migración a PostgreSQL (fachada síncrona sobre worker, base por cliente, co-ubicación) | L | Spike de inventario hecho; falta medir latencia y el driver |
+| 21 | §12 WhatsApp completo + campañas Meta/TikTok (plantillas, recibos, media, CPL/ROAS) | L | Requiere aprobación de apps en Meta y TikTok antes que código |
+| 22 | §24 Sincronización multi-sede entre bases | XL | Condicional: es el ítem arquitectónicamente más caro; solo con sucursales reales |
+| — | §2 Homologación ARCA/AFIP real | — | Depende del certificado del operador |
+| — | §14 Ubicaciones por empresa | M | Condicional explícito: hoy el stock ya se segrega por empresa |
+| — | §4 Separación frontend/backend en servicios | — | Decisión posterior de diseño; no bloquea nada |
+| — | §5 Integración con sistema externo de manufactura | — | Decisión de arquitectura condicional: no forkar Vagnora |
 
-| — | §3 Bandeja de entrada (recepción de correo) | L | Solo si se pide |
-| — | §2 (homologación real) | — | Depende del certificado del operador |
-| — | §4 (separación frontend/backend) | — | Decisión posterior de diseño; no bloquea nada del roadmap |
-| — | §5 (integración con un sistema externo de manufactura) | — | Decisión de arquitectura condicional: no forkar Vagnora |
-| — | §6 (migración a PostgreSQL: fachada síncrona sobre worker, base por cliente, co-ubicación obligatoria) | L | Bases asentadas; arranca con el spike de la fachada y la medición de latencia |
-| — | §7 (confianza verificable: diligencia del taller, comunicaciones fehacientes y cupo progresivo) | M | Fases 1/2/2b hechas; Fase 3 solo con contraparte real; el módulo fiduciario sigue apagado por defecto |
-| — | §8 (vistas CRUD a schema declarativo: Casos, Etapas, Condiciones comerciales, Activos fijos, ART y Categorías de contacto) | S/M | Migraciones de bajo riesgo, una por pantalla; el resto híbrido no se toca |
-| — | §9 (gastos de vehículos y empleados: dimensión en el gasto, bitácora con odómetro y rendiciones) | M | Independiente; reutiliza pagos, compras, anticipos y el agrupado por centro de costo existentes |
-| — | §10 (QR: presets con QR en etiquetas, QR en remitos y documentos operativos, QR en enlaces a terceros y escaneo por cámara) | S/M | El motor de etiquetas y el generador QR propios ya existen; es contenido y lectura, no infraestructura nueva |
-| — | §11 (SMS: cablear el adaptador Twilio existente con cola, registro y bindings transaccionales; MMS descartado en favor de WhatsApp + link al portal) | S | Adaptador y configuración ya existen; falta solo el cableado por eventos |
-| — | §12 (WhatsApp nativo completo y analítica de campañas Meta/TikTok: plantillas, recibos y media; sync de inversión con CPL/ROAS cruzado contra el CRM) | L | WhatsApp entra/sale hoy (webhook + texto); la pauta requiere aprobación de app en Meta y TikTok antes que código |
-| — | §13 (circuito requerimiento→orden→etapas: lanzamiento con pasos previos, órdenes parciales contra pendiente, snapshot al lanzar y aviso al taller) | M | La asignación de taller y la guardia anti-duplicado ya entraron; queda el resto del circuito |
-| — | §14 (ubicaciones por empresa: segmentar el catálogo de depósitos hoy compartido) | M | Condicional: hoy el catálogo es compartido y el stock ya se segrega por empresa en quants y movimientos |
-
-> Completados y retirados de esta tabla en renumeraciones sucesivas (detalle en [COMPLETADOS.md](COMPLETADOS.md), con la numeración vigente al cierre de cada ítem). La tabla queda sin filas de código pendientes: lo que resta vive en las filas condicionales de arriba (credenciales/contratos externos y decisiones de arquitectura).
-
+> Orden por valor aportado sobre esfuerzo requerido (no por numeración §, que se conserva como identificador estable citado por COMPLETADOS.md, DEVELOPMENT_RULES.md y el código). Los criterios de esta priorización viven en §20 de DEVELOPMENT_RULES. Detalle de los completados en [COMPLETADOS.md](COMPLETADOS.md), con la numeración vigente al cierre de cada ítem.
 > Los tamaños S/M/L/XL son estimaciones gruesas de planificación, no compromisos.
 
 ## 1. Decisiones vigentes de canales — referencia para quien implementa (no es trabajo pendiente)
@@ -34,11 +45,8 @@
 
 - Diario **interno por defecto** en canales (fiscal solo a propósito, sabiendo que el CAE se emite después; el import saltea el gate con `validar_fiscal:false`); **predatación permitida dentro de períodos abiertos** (los cierres contables bloquean; fiscales con fecha real de emisión); conversión interno→fiscal solo en Borrador/Presupuesto (una venta interna confirmada se fiscaliza con comprobante nuevo vinculado, no renumerando); numeración interna por tabla `secuencias` y fiscal re-sincronizada contra AFIP (`FECompUltimoAutorizado`) al emitir.
 
----
 
----
 
----
 
 ## 2. Homologación ARCA / AFIP en Producción — [PENDIENTE CERT REAL]
 
@@ -50,11 +58,8 @@
 
 > Completado en mocks (matriz de comprobantes, alertas de vencimiento y Mis Comprobantes recibidos): detalle en [COMPLETADOS.md](COMPLETADOS.md).
 
----
 
----
 
----
 
 ## 3. Correo — expansiones pendientes (`base-correo`) — [PENDIENTE PARCIAL]
 
@@ -75,9 +80,7 @@ El dominio de envío está cerrado y registrado en COMPLETADOS. Quedan las expan
    - **Criterio de aceptación:** un correo real de un buzón de prueba aparece en la timeline del contacto con sus adjuntos abiertos desde Archivos, marcado leído en ambos lados si la fase bidireccional está activa, y ningún adjunto ejecutable llega al disco.
 6. **Superficie operativa de correo (sin rediseño de la pantalla de administración):** la pantalla actual en Configuración → Correo (Plantillas, Firmas, Envíos automáticos, Campañas, Envíos y Borradores) queda como administración. Lo que falta es la vista de trabajo diario, hoy enterrada en Configuración bajo permiso de administrador: una bandeja accesible desde el menú principal con los entrantes sin vincular del webhook (hoy `mail_entrantes` no tiene pantalla ni listado), los envíos recientes del usuario y el acceso a redactar. Sin rehacer las tablas existentes: la bandeja nueva consume los mismos servicios y cada solapa de administración sigue donde está.
 
----
 
----
 
 ## 4. Separación frontend/backend en servicios independientes — [DECISIÓN POSTERIOR DE DISEÑO]
 
@@ -100,11 +103,8 @@ Implicancias colaterales al separar: la selección de empresa debería resolvers
 - Cualquier opción que se elija mantiene la revocación inmediata de sesiones y el modelo de permisos actual; cambiar el tipo de autenticación sin ese requisito no se justifica.
 
 
----
 
----
 
----
 
 ## 5. Integración con un sistema externo de manufactura — [DECISIÓN DE ARQUITECTURA]
 
@@ -121,11 +121,8 @@ Decisión vigente: **no forkear Vagnora ERP** para integrar un sistema externo d
 - Un evento de orden/etapa de Vagnora llega firmado al sistema externo y es verificable por HMAC; sin clave válida, la API responde 401/429 según corresponda.
 - Apagar el módulo (o no instalar la integración) no afecta en nada la operación del ERP.
 
----
 
----
 
----
 
 ## 6. Base de datos: migración a PostgreSQL — bases de planificación — [PLANIFICACIÓN]
 
@@ -164,6 +161,8 @@ Puertas técnicas que se fijan antes de codear la capa de conexión:
 - DDL generado por `src/core/schemaBuilder.js` (tipos SQLite, `AUTOINCREMENT`, índices, vistas) + `syncModelColumns` al arrancar; migraciones de datos en `src/db/migrations.js` con SQL dialectal (`INSERT OR IGNORE`, `strftime`, `PRAGMA`).
 - Gestión de instancias por archivos: `listDatabases`/`duplicateDatabase`/`deleteDatabase` en `dbManagerService.js` copian/borran `<nombre>.sqlite`; el backup descarga el archivo tras `wal_checkpoint`.
 - El modelo ya es empresa-scoped (`empresa_id` en las tablas `SCOPED_BY_EMPRESA_MODELS`), lo que habilita tanto DB-por-cliente como base compartida con RLS.
+- **Inventario dialectal ejecutado (spike Fase 0):** `npm run pg:inventory` (`scripts/pgInventory.mjs`, cero dependencias, solo lectura; `--json` para procesar). Foto inicial del spike: 207 hits (10 en módulos); tras la profundización de la capa repo y la pulida de `migrations.js` bajó a **172 hits**, con `INSERT OR` en **0**, `PRAGMA` de 26 a 14 (quedan conexión/`wal_checkpoint`/rebuild) y `lastInsertRowid` solo en los 3 fallbacks sin PK declarada de la capa repo. `db/migrations.js` concentra 109 por la API `prepare/exec` de los backfills (la absorbe la fachada de conexión de la Fase 1). El paso a `RETURNING <pk declarada>` está en `BaseRepository.create`, `QueryBuilder.insert` y los inserts de migraciones (válido en SQLite y Postgres; PK desde el modelo —ej. `sesiones.token`— y fallback `lastInsertRowid` solo si no hay PK declarada). Lectura: sin ORM, profundizando `BaseRepository`/`QueryBuilder`/`schemaBuilder` (placeholders `$n`, `RETURNING`, upserts y dialecto de fechas en un solo lugar) la migración queda acotada a la capa central, `connection.js` y `migrations.js`.
+- **Primera tranche de profundización ejecutada:** `src/db/dialect.js` concentra placeholders y `whereJson` por driver (`DB_DRIVER=sqlite|pg` en `env.js`; `pg` aún no activa la fachada), ambos `_prepare` de la capa repo son el único punto de preparación/traducción, `insertMany` existe en QueryBuilder y en `BaseRepository` (misma preparación que `create`), el scope `archivable` excluye archivadas de las lecturas en las 7 tablas que ya tenían el campo (detalle por `findById` intacto), el upsert es atómico con `ON CONFLICT` cuando el modelo declara la `UNIQUE` coincidente, y `src/db/queryStats.js` mide las ejecuciones (lentas sobre `DB_SLOW_QUERY_MS`). Queda en `migrations.js` el grueso dialectal de backfills y el benchmark con puerta numérica de la Fase 0.
 
 ### Fases
 
@@ -188,9 +187,7 @@ Puertas técnicas que se fijan antes de codear la capa de conexión:
 - Latencia si Postgres no convive con la app (ver condiciones previas): es el riesgo operativo principal del plan y se mide en la fase 0 antes de comprometer el resto.
 - Superficie de instancias múltiple: sesiones, SSE y workers en memoria suponen una sola instancia; Postgres no resuelve eso solo — requiere además revisar el estado en memoria (salas de llamada, locks de polling) antes de cualquier despliegue multi-instancia.
 
----
 
----
 
 ## 7. Confianza verificable: diligencia del taller, comunicaciones fehacientes y cupo progresivo — [EN CURSO]
 
@@ -224,9 +221,7 @@ Sobre el módulo fiduciario ya implementado (sellos Ed25519, escrow registral po
 - Con el módulo apagado no se crea ni se muestra nada de esto; con el módulo activo, un taller sin ART vigente se ve `Vencido` en su ficha y en el calendario antes de asignarle la próxima etapa.
 - Una comunicación fehaciente queda sellada al enviarse, el taller acusa desde su portal y, sin acuse, el timelock la marca `Vencida` sin intervención manual.
 
----
 
----
 
 ## 8. Vistas CRUD a schema declarativo — [PENDIENTE S/M]
 
@@ -245,7 +240,6 @@ Cada migración conserva rutas, endpoints, permisos y textos visibles; cambia so
 - Filtros, KPIs, búsqueda, selección masiva y acciones por fila quedan equivalentes a la versión anterior, verificados en navegador.
 - `auditRules` sigue en cero y la suite completa pasa.
 
----
 
 ## 9. Gastos de vehículos y empleados — [PENDIENTE M]
 
@@ -265,7 +259,6 @@ Alcance:
 - Una rendición aprobada genera un único pago (idempotente ante re-aprobación) y las rechazadas no generan movimiento.
 - Los reportes por vehículo y por empleado cuadran contra Tesorería y contra el libro por centro de costo.
 
----
 
 ## 10. QR: dónde falta y qué se suma — [PENDIENTE S/M]
 
@@ -284,7 +277,6 @@ Alcance:
 - Todo documento operativo nuevo con QR abre su ficha al escanearse con el escaneo global.
 - Sin regresión: los presets y documentos existentes conservan tamaño, campos y cantidades por copia.
 
----
 
 ## 11. SMS transaccional (y MMS descartado) — [PENDIENTE S]
 
@@ -303,7 +295,6 @@ Alcance:
 - Cada envío queda registrado con estado y hora; un evento nunca genera dos SMS ante reintentos del worker.
 - Los bindings son opt-in por evento y el costo queda acotado a avisos transaccionales cortos.
 
----
 
 ## 12. WhatsApp nativo completo y analítica de campañas Meta/TikTok — [PENDIENTE L]
 
@@ -323,7 +314,6 @@ En campañas, el CRM ya captura el extremo final (`utm_*` + `ctwa_clid` por opor
 - La solapa de campañas muestra por campaña y día el gasto de la plataforma junto a leads, ganados y monto del CRM, con CPL y ROAS que cuadran contra ambas fuentes.
 - Sin credenciales (o vencidas), la pantalla degrada con el error legible y la última foto sincronizada, nunca con ceros silenciosos.
 
----
 
 ## 13. Circuito requerimiento → orden → etapas: arreglos restantes — [PENDIENTE M]
 
@@ -341,7 +331,6 @@ Ya entró la base: el requerimiento tiene taller por defecto (precedencia receta
 - La orden lanzada consume insumos de la receta vigente al momento del lanzamiento, con la diferencia visible si el snapshot del requerimiento venía viejo.
 - Asignar un taller a una etapa sin taller deja el enlace de portal del taller disponible sin pasos manuales extra.
 
----
 
 ## 14. Ubicaciones por empresa: segmentar el catálogo de depósitos — [PENDIENTE M · condicional]
 
@@ -359,7 +348,6 @@ Ya entró la base: el requerimiento tiene taller por defecto (precedencia receta
 - El stock histórico conserva su empresa (vive en los quants) y no requiere migración de movimientos.
 - Una empresa nueva nace con su árbol de ubicaciones sembrado, sin pasos manuales.
 
----
 
 ## 15. Expansión de IA sobre el motor multi-proveedor — [PENDIENTE M]
 
@@ -376,7 +364,6 @@ Con `IaService` (Gemini, OpenAI y Claude cifrado por empresa, rate-limit y featu
 - Ningún flujo de IA ejecuta escrituras fiscales, contables o de stock sin confirmación explícita del usuario; toda sugerencia nace como borrador o texto editable.
 - Cada frente respeta el aislamiento por empresa, el feature flag de su módulo y el rate-limit por usuario, degradando con mensaje claro cuando la IA está apagada o sin clave.
 
----
 
 ## 16. Optimización de carga, listados e integraciones — [PENDIENTE M]
 
@@ -393,6 +380,173 @@ Ya se recortaron `raw_json`, `meta_data_json` y `snapshot_json` de los listados 
 - Ningún listado de integración ni documento ERP devuelve `raw_json`, `billing_info_json` ni `snapshot_json`; esos campos se sirven únicamente en los endpoints de detalle o impresión PDF.
 - Abrir `/woo`, `/mercadolibre` o `/mercadopago` solicita únicamente los datos de la pestaña activa y no descarga vistas de otros módulos.
 - Tras un deploy con caché CDN activa, el navegador carga automáticamente el árbol JS/CSS nuevo sin requerir *Disable cache* ni `Ctrl + Shift + R`.
+
+## 17. Observabilidad con SLO y presupuesto de rendimiento por pantalla — [PENDIENTE S/M]
+
+Criterio en `DEVELOPMENT_RULES.md` §20. Ya existen salud/umbrales de backups (`backupRestoreService`), estado del worker compartido (`GET /api/sistema/worker-status`) y la instrumentación de consultas (`queryStats` + `DB_SLOW_QUERY_MS`). **Avance (primera tranche):** atraso por cola en `getStatus` (`atrasoSeg`/`atrasoMaxSeg`), `consultas_db` (con ventana de lentas en la última hora) en `worker-status` y en la UI «Cola y salud», umbrales `alerta_cola_atraso_seg`/`alerta_consultas_lentas_hora` en el estado operativo y evento `sistema.alerta` deduplicado por código para avisar por Slack/webhooks. Segunda tranche: **presupuesto por ruta** — el router declarativo etiqueta cada ejecución con `METODO patron` (ALS en `queryStats`), `worker-status` y la UI exponen el top de rutas por consultas/lentas, y hay gate CI del listado de ventas paginado (≤30 consultas, `tests/perfBudget.test.js`). Falta generalizar:
+
+- **Tablero de plataforma**: colas del worker con atraso (encolados más viejos por cola), últimas corridas, lentas de consultas y estado operativo en una sola pantalla de Configuración.
+- **Alertas por umbral**: atraso de cola, consultas lentas sostenidas y worker detenido avisan por Slack/correo con la misma regla de umbrales de backups.
+- **Presupuesto por pantalla**: roundtrips/consultas por ruta caliente (listados, POS, integraciones) medidos con `queryStats`; puerta en CI solo para los listados calientes ya instrumentados, para no volverla ruido.
+
+### Criterio de aceptación
+
+- Un atraso de cola o una consulta lenta sostenida se ven en el tablero y generan el aviso configurado.
+- Abrir una pantalla caliente no supera su presupuesto declarado sin que la revisión lo note (medición antes/después en el PR).
+
+## 18. Migraciones versionadas expand–contract — [PENDIENTE M]
+
+Hoy `syncModelColumns` solo agrega columnas y las transiciones de modelo siguen el protocolo manual de 3 pasos (§15 de DEVELOPMENT_RULES). Para bases vivas (y para el corte a PostgreSQL de §6) hace falta versionado explícito:
+
+- **Tabla `schema_migraciones` por base** (una fila por paso aplicado, con fecha y detalle), creada al arrancar y consultada por el ejecutor de pasos. **Avance:** el registro por paso con atomicidad por savepoint y reporte de fallas ya está implementado (`ejecutarPasoMigracion` + `conTransaccion` en `migrations.js`, con tests sobre bases viejas en `tests/migrationsOldDb.test.js`); falta el protocolo expand–contract para cambios de schema futuros.
+- **Expand–contract**: cada cambio va en dos despliegues —primero se expande (columnas/tablas nuevas conviven con las viejas), los datos se backfillean idempotentes, recién después se contrae (se retiran las viejas)—, conservando el patrón actual de backfills guardados que nunca impiden el arranque.
+- **Rollback por versión**: el paso de contracción es el único irreversible; antes de él, volver atrás es volver el código.
+
+### Criterio de aceptación
+
+- Toda base declara su versión y el arranque aplica solo las migraciones faltantes, en orden, dentro de una transacción por paso.
+- Una base vieja (fixture de versión anterior) llega a la versión actual sin perder datos, verificado en test con ambas versiones conviviendo durante la ventana expand.
+
+## 19. Privacidad y retención de datos personales (Ley 25.326) — [PENDIENTE M]
+
+Los logs ya purgan por antigüedad; el resto de los datos personales hoy no tiene ciclo de vida declarado.
+
+- **Clasificación**: qué tablas guardan datos personales (contactos, empleados/legajos, conversaciones, adjuntos, correo entrante) y con qué finalidad.
+- **Retención y purga programada**: plazos por tipo de dato en el worker compartido (correo entrante sin vincular y adjuntos huérfanos primero; logs ya existen), con conteo de lo purgado en el log.
+- **Derechos del titular**: exportar los datos de una persona y borrarlos (con las excepciones legales: documentación fiscal/contable y laboral que debe conservarse), dejando constancia en auditoría.
+
+### Criterio de aceptación
+
+- Cada tipo de dato personal tiene plazo declarado y una corrida de purga demostrable en test.
+- Exportar/borrar un contacto o empleado produce un paquete descargable y deja solo los datos que la norma obliga a conservar, con el borrado auditado.
+
+## 20. GMAO: mantenimiento de máquinas — [PENDIENTE M]
+
+Encaja directo con los centros de trabajo y las etapas MES que ya existen (una máquina es un centro de trabajo que también se mantiene).
+
+- **Órdenes de tarea de mantenimiento**: correctivo (desde una parada o un aviso) y preventivo (por calendario o por contador de horas/unidades), con responsable, prioridad y estado.
+- **Repuestos e insumos**: consumo de repuestos de stock por la orden (salida de inventario como cualquier operación), mano de obra interna o de taller externo.
+- **Paradas y disponibilidad**: la máquina registra paradas (programadas y no programadas) que alimentan la capacidad de los centros de trabajo y el rendimiento por etapa.
+- **Historial por máquina**: ficha con tareas, repuestos y costos acumulados; vencimientos preventivos al calendario unificado.
+
+### Criterio de aceptación
+
+- Una tarea preventiva vencida aparece en el calendario antes de vencer; al cerrarla, el repuesto usado salió de stock y el costo quedó en la ficha de la máquina.
+- Una parada no programada reduce la capacidad disponible del centro en el cronograma sin edición manual.
+
+## 21. BI a medida y envíos programados — [EN CURSO]
+
+Reusa impresión declarativa, bindings de correo y el worker: es el resumen que el dueño abre el lunes a la mañana sin entrar al sistema. **Avance (MVP):** constructor en Configuración → «Reportes a medida» sobre fuentes ventas/compras con allowlists de campos/operadores/agregados vía `ReportesBiService` (nunca SQL del usuario), agrupación y agregados, definiciones guardadas por empresa (`reportes_guardados`) con ejecución/exportación CSV desde la pantalla. Falta: fuente de stock (vista `v_productos` con su scope), exportación PDF por el motor declarativo y los envíos programados por worker.
+
+- **Resumen programado al dueño**: ventas, caja, stock crítico, cheques por vencer y pendientes operativos en un correo (o PDF adjunto) con la frecuencia elegida por empresa.
+- **Constructor de reportes a medida**: elegir entidad, columnas, filtros y agrupación sobre los listados existentes, con guardado de vistas y exportación PDF/CSV por el motor declarativo.
+- **Proyecciones de lectura (CQRS-lite)**: los agregados pesados (margen por canal, flujo proyectado, antigüedad de saldos) se materializan alimentados por eventos de dominio, sin tocar el modelo transaccional ni meter event sourcing.
+
+### Criterio de aceptación
+
+- El resumen llega en horario y frecuencia configurados, registrado como envío más; sin correo configurado, degrada con el mensaje legible existente.
+- Un reporte a medida guarda su definición (filtros/columnas) y exporta el mismo PDF/CSV por el motor declarativo.
+
+## 22. Calidad formal: no conformidades, cuarentena y CAPA — [PENDIENTE M]
+
+El QC por etapa actual valida al recepcionar; falta el circuito de calidad formal que audita una planta.
+
+- **No conformidad (NC)**: registro con origen (etapa, recepción, cliente), severidad, disposición (aceptar, retrabajar, rechazar, chatarra) y responsable.
+- **Cuarentena de stock**: el lote observado queda bloqueado para entregas hasta su disposición (los quants ya segregan por estado; esto lo gobierna).
+- **CAPA**: acción correctiva/preventiva derivada de la NC, con vencimiento y verificación de cierre.
+- **Evaluación de proveedores y talleres**: puntaje por recepciones (rechazos, demoras, retrabajos) visible junto al scorecard de talleres existente.
+
+### Criterio de aceptación
+
+- Un lote en cuarentena no se puede entregar ni consumir en producción hasta cerrar su disposición.
+- Toda NC severa genera su CAPA con vencimiento visible en el calendario; el proveedor/taller acumula el puntaje desde las recepciones reales.
+
+## 23. Activos fijos completo: depreciación, bajas y revalúo — [PENDIENTE M]
+
+Hoy existe el alta/edición de activos fijos; falta el ciclo contable completo.
+
+- **Depreciación mensual automática**: asiento mensual por activo según vida útil y método declarados, idempotente por período (re-correr no duplica), integrada al cierre mensual.
+- **Bajas**: por venta (con comprobante vinculado), robo, daño o descarte, con su asiento de baja y resultado.
+- **Revalúo**: ajuste de valor residual/depreciación acumulada con asiento y constancia, sin reescribir la historia.
+
+### Criterio de aceptación
+
+- Cerrar un mes deprecia una sola vez por activo; reabrir y recerrar no duplica asientos.
+- La baja por venta genera la venta de contado asociada y el asiento de baja cuadrado contra el valor residual.
+
+## 24. Sincronización multi-sede entre bases — [PENDIENTE XL · condicional]
+
+Hoy cada sede es una isla (una base por servidor local). Este ítem habilita cadenas donde las sedes deben verse entre sí.
+
+- **Modelo**: una sede publica eventos firmados (venta, compra, movimiento de stock, pago) y las demás los consumen por la API pública con clave + webhooks HMAC ya existentes; ninguna base comparte tablas con otra.
+- **Resolución de conflictos**: reglas explícitas por entidad (stock nunca negativo por sincronizar tarde, numeración siempre local, precios/canales con sede dueña).
+- **Identidades**: catálogo maestro compartido versionado (productos, listas de precios) publicado por la sede administradora, con aplicación idempotente en las demás.
+
+### Criterio de aceptación
+
+- Una venta confirmada en la sede A se refleja en el stock consolidado de la sede B sin duplicar al reintentar la entrega.
+- Apagar la sincronización deja cada sede operando sola, sin pérdida ni bloqueo local.
+
+### Disparador para activarlo
+
+Dos o más sucursales que deban compartir stock/precios en tiempo casi real. Sin ese disparador, el costo arquitectónico no se justifica: el resto del roadmap (§6 incluida la co-ubicación) asume una base por cliente.
+
+## 25. Integridad contable formal (P0, siempre activa) — [PENDIENTE M]
+
+La base ya es seria (partida doble automática, snapshots inmutables, anulación por contra-asiento, secuencias, cierre mensual/de ejercicio, CAE/QR, Libro IVA, LSD/F.931). Lo que separa «confiamos en el código» de «es imposible registrar descuadrado» es integridad a nivel base de datos y cierre formal. **Nada de esto es habilitable: es invariante para toda empresa.**
+
+Clasificación de todo el frente contable/seguridad (qué va siempre, qué se habilita por empresa y qué es condicional):
+
+| Grupo | Ítems | Criterio |
+|---|---|---|
+| **Siempre activo (no habilitable)** | Debe=Haber garantizado en DB; candado de períodos cerrados en todo flujo; invariantes contables en CI; inalterabilidad de asientos posted | Si se puede apagar, deja de ser integridad: no se configura |
+| **Habilitable por empresa/plan** | Estados contables completos (§26), RECPAM, VNR, previsiones, revalúo ME, impuesto diferido, depreciación (§23), drills/exportación de auditoría (§27) | Depende del régimen y tamaño del cliente (RT simplificada vs. NIIF); se activa por `features_json`/módulo |
+| **Condicional/diferido** | NIIF plenas (arrendamientos NIIF 16, ingresos NIF 15, consolidación, propiedad de inversión), valor presente/deterioro fino (NIIF 9) | Solo con perfil NIIF plena o grupo; sin ese cliente no se construye |
+
+- **Debe=Haber en la base**: mecanismo DB (trigger/check según el motor) que impida persistir un asiento posted descuadrado, además de la validación del servicio. En SQLite se resuelve con triggers sobre `asiento_lineas`; en Postgres, constraint/trigger equivalente al migrar (§6).
+- **Candado total de períodos**: ningún flujo postea en un período cerrado —ventas, compras, cobros, pagos, asientos, importaciones, API pública y backfills— verificando el período de la fecha del documento en el punto único de persistencia. Asiento de cierre y apertura automáticos al cerrar el ejercicio, con arrastre verificable (saldo inicial = cierre anterior, siempre).
+- **Invariantes contables en CI**: tests de propiedades sobre datasets sembrados —suma Debe=Haber por asiento/período/empresa, stock valorizado = cuenta de bienes de cambio, subdiario de IVA = mayor, cuentas por cobrar = cartera— junto a las invariantes de totales ya existentes (`tests/pureCalculations.test.js`).
+- **Libro diario inalterable**: prohibir `update`/`delete` de asientos posted a nivel repositorio/servicio (hoy se anula con contra-asiento, que se conserva); segunda etapa: encadenado por hash de asientos cerrados.
+
+### Criterio de aceptación
+
+- Un `INSERT` crudo descuadrado (fuera de los servicios) es rechazado por la base; un documento con fecha en período cerrado es rechazado por cualquier flujo, incluida la importación.
+- Cerrar y reabrir un ejercicio deja saldo inicial idéntico al cierre anterior, verificado por test de invariantes en CI.
+
+## 26. Estados contables completos y valuaciones normativas (habilitable por empresa) — [PENDIENTE M/L]
+
+Cada ítem se habilita por empresa según su régimen (RT simplificada de PyME alcanza con el primer grupo; NIIF plenas solo para perfiles que lo exijan). La adopción concreta la valida un contador matriculado por cliente —esto es desarrollo de software, no asesoría contable—.
+
+- **Presentación de EECC (RT 8/9)**: Estado de Flujo de Efectivo completo, Estado de Cambios en el Patrimonio y notas mínimas a los estados contables, sobre el mismo motor de reportes declarativos del balance/estado de resultados.
+- **Inflación (RT 6 / NIC 29)**: reexpresión integral en moneda homogénea (RECPAM) de los EECC cuando el cliente está alcanzado por inflación acumulada; los índices IPIM/IPC/UVA ya existen (§7 Fase 2b).
+- **Inventarios (RT 17 / NIC 2)**: test de valor neto realizable con provisión por deterioro/obsolescencia y capitalización de gastos indirectos de producción en el costo.
+- **Activos fijos (RT 17 / NIC 16)**: depreciación mensual automática, bajas y deterioro — detalle en §23.
+- **Provisiones (RT 23 / NIC 37)**: deudores incobrables, vacaciones devengadas y contingencias, con su asiento mensual tipeado.
+- **Moneda extranjera (RT 18 / NIC 21)**: revalúo sistemático de saldos al cierre con diferencia de cambio (las cotizaciones ya existen).
+- **Impuesto diferido (NIC 12)**: diferencias temporarias contable vs. impositivo, solo perfiles alcanzados.
+- **Beneficios a empleados (NIC 19 / RT 16)**: provisión de vacaciones proporcionales e indemnizaciones devengadas sobre la liquidación existente.
+- **Instrumentos financieros (NIIF 9)**: valor presente/descuento y deterioro crediticio de la cartera (cheques/eCheqs y cuentas por cobrar), como profundización del revalúo ME.
+- **Revelaciones (NIC 24 / NIC 10)**: partes relacionadas y control de hechos posteriores al cierre, como reporte de notas con respaldo del libro.
+- **Solo perfil NIIF plena o grupo**: arrendamientos (NIIF 16), ingresos por contratos (NIF 15), consolidación con eliminaciones entre multi-empresas y propiedades de inversión. Condicionales: sin ese cliente no se construyen.
+
+### Criterio de aceptación
+
+- Con el ítem apagado, el cierre mensual/de ejercicio se comporta exactamente como hoy.
+- Cada estado/valuación habilitado cuadra contra el mayor (flujo de efectivo reconcilia caja y bancos; el revalúo ME deja la diferencia de cambio asentada y reversible al tipo siguiente).
+
+## 27. Seguridad operativa avanzada (base siempre activa, drills por plan) — [PENDIENTE M]
+
+La base de seguridad ya existe (credenciales cifradas en reposo, 2FA obligatorio para admins, ACL por permiso, backups con ensayo de restore verificable, auditorías propias en CI). Falta la capa operativa:
+
+- **Restore drills calendarizados con evidencia**: ensayo periódico programado (cola del worker, mensual por defecto) que restaura el último backup en una base temporal, verifica integridad/conteos y registra evidencia (duración, RPO real, resultado) en una tabla auditable; si el drill vence sin correr, alerta por el estado operativo (§17). Reusa `BackupRestoreService.verificarDesdeBuffer`.
+- **Logs de auditoría append-only con hash-chain**: la auditoría por entidad pasa a ser tamper-evident (cada fila encadena el hash de la anterior) y exportable; la inalterabilidad fuerte de asientos cerrados (§25) comparte el patrón.
+- **Escaneo en cada merge**: análisis de dependencias y secretos en CI como complemento de `auditRules`/`audit:security`; el pentest externo es proceso comercial (no código) y se agenda cuando haya SaaS.
+- **Rotación de secretos e incidentes**: política y runbook documentados (rotación de `SECRET_TOKEN`/`DB_MASTER_KEY` y credenciales de canal, respuesta ante compromiso), requisito para vender SaaS; el software solo expone el estado (diagnóstico de entorno ya existe).
+
+### Criterio de aceptación
+
+- Un drill vencido o fallido aparece como alerta en el estado operativo y en Slack (`sistema.alerta`).
+- Alterar una fila histórica de auditoría rompe la cadena y se detecta al verificar/exportar.
 
 
 
