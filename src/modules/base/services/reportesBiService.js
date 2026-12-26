@@ -52,6 +52,7 @@ export class ReportesBiService {
     this.ventaRepo = deps.ventaRepo || new BaseRepository({ model: MODELS.ventas });
     this.compraRepo = deps.compraRepo || new BaseRepository({ model: MODELS.compras });
     this.definicionRepo = deps.definicionRepo || new BaseRepository({ model: MODELS.reportes_guardados });
+    this.tableroRepo = deps.tableroRepo || new BaseRepository({ model: MODELS.tableros_guardados });
   }
 
   _fuente(nombre, user = null) {
@@ -201,6 +202,186 @@ export class ReportesBiService {
     const def = safeParse(fila.definicion_json);
     if (!def) throw new Error('La definición guardada está corrupta.');
     return this.ejecutar(def, user);
+  }
+
+  // ── Tableros: composición de widgets sobre reportes guardados ──
+
+  _normalizarWidgets(widgets = []) {
+    const lista = Array.isArray(widgets) ? widgets : [];
+    if (lista.length > 12) throw new Error('Un tablero puede tener hasta 12 widgets.');
+    return lista.map((w) => {
+      const reporteId = Math.trunc(Number(w?.reporte_id) || 0);
+      if (!reporteId) throw new Error('Cada widget necesita un reporte guardado (reporte_id).');
+      if (!this.definicionRepo.findById(reporteId)) throw new Error(`El reporte guardado #${reporteId} no existe.`);
+      const tipo = ['tabla', 'grafico', 'kpi'].includes(w?.tipo) ? w.tipo : 'tabla';
+      const ancho = [3, 4, 6, 12].includes(Number(w?.ancho)) ? Number(w.ancho) : 6;
+      return { reporte_id: reporteId, tipo, ancho, titulo: String(w?.titulo || '').trim().slice(0, 80) };
+    });
+  }
+
+  guardarTablero({ nombre, widgets } = {}, user = null) {
+    const nombreLimpio = String(nombre || '').trim();
+    if (!nombreLimpio) throw new Error('El tablero necesita un nombre.');
+    const widgetsNorm = this._normalizarWidgets(widgets);
+    const id = this.tableroRepo.create({
+      nombre: nombreLimpio,
+      definicion_json: JSON.stringify({ widgets: widgetsNorm }),
+      activo: 1,
+    }, user);
+    return this.tableroRepo.findById(id);
+  }
+
+  listarTableros() {
+    return this.tableroRepo.query().where('activo', 1).orderBy('id', 'DESC').all()
+      .map((r) => ({ ...r, definicion: safeParse(r.definicion_json) }));
+  }
+
+  agregarWidgetTablero(id, widget = {}, user = null) {
+    const fila = this.tableroRepo.findById(Number(id));
+    if (!fila || Number(fila.activo) === 0) return null;
+    const def = safeParse(fila.definicion_json) || { widgets: [] };
+    const actuales = Array.isArray(def.widgets) ? def.widgets : [];
+    const nuevos = this._normalizarWidgets([...actuales, widget]);
+    this.tableroRepo.update(fila.id, { definicion_json: JSON.stringify({ widgets: nuevos }) }, user);
+    return this.tableroRepo.findById(fila.id);
+  }
+
+  ejecutarTablero(id, user = null) {
+    const fila = this.tableroRepo.findById(Number(id));
+    if (!fila || Number(fila.activo) === 0) return null;
+    const def = safeParse(fila.definicion_json);
+    const widgetsDef = Array.isArray(def?.widgets) ? def.widgets : [];
+    const widgets = widgetsDef.map((w) => {
+      const reporte = this.definicionRepo.findById(Number(w.reporte_id));
+      const base = {
+        reporte_id: Number(w.reporte_id),
+        tipo: w.tipo || 'tabla',
+        ancho: Number(w.ancho) || 6,
+        titulo: String(w.titulo || reporte?.nombre || 'Widget'),
+      };
+      try {
+        const res = this.ejecutarDefinicion(Number(w.reporte_id), user);
+        if (!res) return { ...base, error: 'El reporte ya no existe.' };
+        let valor = null;
+        if (base.tipo === 'kpi') {
+          const colAgg = (res.columnas || []).find((c) => String(c.campo).startsWith('agg_')) || (res.columnas || [])[(res.columnas || []).length - 1];
+          valor = colAgg ? (res.filas?.[0]?.[colAgg.campo] ?? null) : null;
+        }
+        return { ...base, columnas: res.columnas, filas: res.filas, total: res.total, valor };
+      } catch (err) {
+        return { ...base, error: String(err?.message || err) };
+      }
+    });
+    return { tablero: { id: fila.id, nombre: fila.nombre }, widgets };
+  }
+
+  eliminarTablero(id, user = null) {
+    const fila = this.tableroRepo.findById(Number(id));
+    if (!fila) return false;
+    if (Number(fila.activo) === 0) return true;
+    this.tableroRepo.update(fila.id, { activo: 0 }, user);
+    return true;
+  }
+
+  /**
+   * Preset «Panel del dueño»: definiciones + tablero de arranque, idempotente
+   * por nombre dentro de la empresa. Las fechas nacen al crear (primer día
+   * del mes / últimos 14 días); para refrescar el período se borra el tablero
+   * y se vuelve a crear.
+   */
+  asegurarPanelDueno(user = null) {
+    const hoy = new Date();
+    const isoDia = (d) => d.toISOString().slice(0, 10);
+    const primerDiaMes = isoDia(new Date(hoy.getFullYear(), hoy.getMonth(), 1));
+    const hace13 = new Date(hoy); hace13.setDate(hace13.getDate() - 13);
+    const desde14 = isoDia(hace13);
+    const confirmadas = [{ campo: 'estado', op: 'in', valor: ['Confirmada', 'Entregada'] }];
+
+    const definicionesPreset = [
+      {
+        nombre: 'Panel: Ventas del mes',
+        definicion: {
+          fuente: 'ventas',
+          agregados: [{ campo: 'total', fn: 'sum' }],
+          filtros: [...confirmadas, { campo: 'fecha', op: '>=', valor: primerDiaMes }],
+        },
+      },
+      {
+        nombre: 'Panel: Cantidad de ventas',
+        definicion: {
+          fuente: 'ventas',
+          agregados: [{ campo: 'total', fn: 'count' }],
+          filtros: [...confirmadas, { campo: 'fecha', op: '>=', valor: primerDiaMes }],
+        },
+      },
+      {
+        nombre: 'Panel: Ticket promedio',
+        definicion: {
+          fuente: 'ventas',
+          agregados: [{ campo: 'total', fn: 'avg' }],
+          filtros: [...confirmadas, { campo: 'fecha', op: '>=', valor: primerDiaMes }],
+        },
+      },
+      {
+        nombre: 'Panel: Ventas por canal',
+        definicion: {
+          fuente: 'ventas',
+          agrupar: 'external_source',
+          agregados: [{ campo: 'total', fn: 'sum' }],
+          filtros: [...confirmadas, { campo: 'fecha', op: '>=', valor: primerDiaMes }],
+          orden: { campo: 'agg_sum_total', direccion: 'DESC' },
+        },
+      },
+      {
+        nombre: 'Panel: Flujo ventas 14 días',
+        definicion: {
+          fuente: 'ventas',
+          agrupar: 'fecha',
+          columnas: ['fecha'],
+          agregados: [{ campo: 'total', fn: 'sum' }],
+          filtros: [...confirmadas, { campo: 'fecha', op: '>=', valor: desde14 }],
+          orden: { campo: 'fecha', direccion: 'ASC' },
+        },
+      },
+      {
+        nombre: 'Panel: Flujo compras 14 días',
+        definicion: {
+          fuente: 'compras',
+          agrupar: 'fecha',
+          columnas: ['fecha'],
+          agregados: [{ campo: 'total', fn: 'sum' }],
+          filtros: [{ campo: 'estado', op: '=', valor: 'Confirmado' }, { campo: 'fecha', op: '>=', valor: desde14 }],
+          orden: { campo: 'fecha', direccion: 'ASC' },
+        },
+      },
+    ];
+
+    const idsPorNombre = new Map();
+    for (const preset of definicionesPreset) {
+      const existente = this.definicionRepo.query().where('nombre', preset.nombre).where('activo', 1).get();
+      if (existente) {
+        idsPorNombre.set(preset.nombre, existente.id);
+      } else {
+        const creada = this.guardarDefinicion({ nombre: preset.nombre, fuente: preset.definicion.fuente, definicion: preset.definicion }, user);
+        idsPorNombre.set(preset.nombre, creada.id);
+      }
+    }
+
+    const tableroExistente = this.tableroRepo.query().where('nombre', 'Panel del dueño').where('activo', 1).get();
+    if (tableroExistente) return tableroExistente;
+
+    return this.guardarTablero({
+      nombre: 'Panel del dueño',
+      widgets: [
+        { reporte_id: idsPorNombre.get('Panel: Ventas del mes'), tipo: 'kpi', ancho: 4, titulo: 'Ventas del mes' },
+        { reporte_id: idsPorNombre.get('Panel: Cantidad de ventas'), tipo: 'kpi', ancho: 4, titulo: 'Cantidad de ventas' },
+        { reporte_id: idsPorNombre.get('Panel: Ticket promedio'), tipo: 'kpi', ancho: 4, titulo: 'Ticket promedio' },
+        { reporte_id: idsPorNombre.get('Panel: Ventas por canal'), tipo: 'grafico', ancho: 6, titulo: 'Ventas por canal (mes)' },
+        { reporte_id: idsPorNombre.get('Panel: Ventas por canal'), tipo: 'tabla', ancho: 6, titulo: 'Ventas por canal (mes)' },
+        { reporte_id: idsPorNombre.get('Panel: Flujo ventas 14 días'), tipo: 'grafico', ancho: 6, titulo: 'Ventas — últimos 14 días' },
+        { reporte_id: idsPorNombre.get('Panel: Flujo compras 14 días'), tipo: 'grafico', ancho: 6, titulo: 'Compras — últimos 14 días' },
+      ],
+    }, user);
   }
 
   eliminarDefinicion(id, user = null) {

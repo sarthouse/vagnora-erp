@@ -102,3 +102,72 @@ test('BI: permiso por fuente y CRUD de definiciones guardadas', async () => {
     assert.ok(!svc.listarDefiniciones(admin).some((d) => d.id === guardada.id), 'la definición borrada no se lista');
   });
 });
+
+test('Tableros: compone widgets sobre reportes, KPI de un agregado y borrado suave', async () => {
+  await withIsolatedDb(async () => {
+    sembrar();
+    const svc = new ReportesBiService();
+    const lista = svc.guardarDefinicion({
+      nombre: 'Confirmadas',
+      fuente: 'ventas',
+      definicion: { fuente: 'ventas', columnas: ['numero', 'total'], filtros: [{ campo: 'estado', op: '=', valor: 'Confirmada' }] },
+    }, admin);
+    const kpi = svc.guardarDefinicion({
+      nombre: 'Total confirmado',
+      fuente: 'ventas',
+      definicion: { fuente: 'ventas', agrupar: 'estado', agregados: [{ campo: 'total', fn: 'sum' }], filtros: [{ campo: 'estado', op: '=', valor: 'Confirmada' }] },
+    }, admin);
+
+    assert.throws(
+      () => svc.guardarTablero({ nombre: 'Roto', widgets: [{ reporte_id: 99999, tipo: 'tabla' }] }, admin),
+      /no existe/,
+    );
+
+    const tablero = svc.guardarTablero({
+      nombre: 'Panel del dueño',
+      widgets: [
+        { reporte_id: lista.id, tipo: 'tabla', ancho: 12 },
+        { reporte_id: kpi.id, tipo: 'kpi', ancho: 4, titulo: 'Ventas confirmadas' },
+      ],
+    }, admin);
+    assert.ok(tablero.id > 0);
+
+    const ejec = svc.ejecutarTablero(tablero.id, admin);
+    assert.equal(ejec.tablero.nombre, 'Panel del dueño');
+    assert.equal(ejec.widgets.length, 2);
+    assert.equal(ejec.widgets[0].filas.length, 2);
+    assert.equal(ejec.widgets[1].valor, 1500);
+
+    const actualizado = svc.agregarWidgetTablero(tablero.id, { reporte_id: lista.id, tipo: 'grafico', ancho: 6 }, admin);
+    assert.equal(JSON.parse(actualizado.definicion_json).widgets.length, 3);
+
+    assert.equal(svc.eliminarTablero(tablero.id, admin), true);
+    assert.ok(!svc.listarTableros(admin).some((t) => t.id === tablero.id), 'el tablero borrado no se lista');
+    assert.equal(svc.ejecutarTablero(tablero.id, admin), null);
+  });
+});
+
+test('Tableros: preset Panel del dueño es idempotente y sus KPIs cuadran', async () => {
+  await withIsolatedDb(async () => {
+    sembrar();
+    const svc = new ReportesBiService();
+    const panel = svc.asegurarPanelDueno(admin);
+    assert.equal(panel.nombre, 'Panel del dueño');
+    const widgets = JSON.parse(panel.definicion_json).widgets;
+    assert.equal(widgets.length, 7);
+
+    const ejec = svc.ejecutarTablero(panel.id, admin);
+    const kpis = ejec.widgets.filter((w) => w.tipo === 'kpi');
+    assert.equal(kpis.length, 3);
+    const ventasMes = kpis.find((w) => w.titulo === 'Ventas del mes');
+    assert.equal(ventasMes.valor, 1500);
+    const cantidad = kpis.find((w) => w.titulo === 'Cantidad de ventas');
+    assert.equal(cantidad.valor, 2);
+    const ticket = kpis.find((w) => w.titulo === 'Ticket promedio');
+    assert.equal(ticket.valor, 750);
+
+    const otraVez = svc.asegurarPanelDueno(admin);
+    assert.equal(otraVez.id, panel.id, 'la segunda creación devuelve el mismo tablero');
+    assert.equal(JSON.parse(otraVez.definicion_json).widgets.length, 7, 'sin widgets duplicados');
+  });
+});

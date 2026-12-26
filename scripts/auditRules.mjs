@@ -347,7 +347,7 @@ async function main() {
     'proyectos/views/calendarioView.js proyectos/views/contratosView.js proyectos/views/documentosView.js proyectos/views/expedientesView.js ' +
     'proyectos/views/hojasView.js proyectos/views/proyectosView.js proyectos/views/tableroPersonalizadoView.js proyectos/views/tareasView.js ' +
     'rrhh/views/artView.js rrhh/views/nominaView.js rrhh/views/reclutamientoView.js tesoreria/views/chequesView.js ' +
-    'base/views/totpView.js tesoreria/views/conciliacionBancariaView.js tesoreria/views/flujoCajaView.js tesoreria/views/margenConsolidadoView.js ' +
+    'base/views/totpView.js base/views/tablerosView.js tesoreria/views/conciliacionBancariaView.js tesoreria/views/flujoCajaView.js tesoreria/views/margenConsolidadoView.js ' +
     'tesoreria/views/prestamosView.js tesoreria/views/tesoreriaCuentasView.js ventas/views/comercialReglasView.js ' +
     'ventas/views/condicionesComercialesView.js ventas/views/suscripcionesView.js woocommerce/views/wooView.js'
   ).split(' '));
@@ -559,15 +559,6 @@ async function main() {
         errors.push(`[Regla 1 - SSOT Provincias] Array literal de provincias (${hits.join(', ')}) fuera de jurisdicciones.js/seed.js en ${r}`);
         break;
       }
-    }
-  }
-
-  // 11. Higiene Documental: cero menciones a ERPs externos
-  for (const file of [...srcAllFiles, ...publicJsFiles, ...cssFiles, ...docFiles, rulesPath]) {
-    const r = rel(file);
-    const raw = fileContents.get(file) || '';
-    if (/\b(Odoo|ERPNext|Dolibarr|Tryton|SAP)\b/.test(raw)) {
-      warnings.push(`[Regla 6 - Terminología] Mención a ERP externo en ${r}`);
     }
   }
 

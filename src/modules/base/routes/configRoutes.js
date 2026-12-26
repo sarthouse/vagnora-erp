@@ -475,6 +475,54 @@ const router = createRouter()
     }
     return { ok: orNotFound(defaultReportesBiService.eliminarDefinicion(Number(params.id), user) ? true : null, 'Definición no encontrada') };
   })
+  .get('/api/config/bi/tableros', ({ user }) => {
+    if (user && !hasPermission(user, 'sistema.config')) {
+      const err = new Error('Permiso denegado (sistema.config)');
+      err.status = 403;
+      throw err;
+    }
+    return defaultReportesBiService.listarTableros(user);
+  })
+  .post('/api/config/bi/tableros', ({ body, user }) => {
+    if (user && !hasPermission(user, 'sistema.config')) {
+      const err = new Error('Permiso denegado (sistema.config)');
+      err.status = 403;
+      throw err;
+    }
+    return defaultReportesBiService.guardarTablero(body || {}, user);
+  }, { status: 201 })
+  .post('/api/config/bi/tableros/panel-dueno', ({ user }) => {
+    if (user && !hasPermission(user, 'sistema.config')) {
+      const err = new Error('Permiso denegado (sistema.config)');
+      err.status = 403;
+      throw err;
+    }
+    return defaultReportesBiService.asegurarPanelDueno(user);
+  }, { status: 201 })
+  .post('/api/config/bi/tableros/:id/ejecutar', ({ params, user }) => {
+    if (user && !hasPermission(user, 'sistema.config')) {
+      const err = new Error('Permiso denegado (sistema.config)');
+      err.status = 403;
+      throw err;
+    }
+    return orNotFound(defaultReportesBiService.ejecutarTablero(Number(params.id), user), 'Tablero no encontrado');
+  }, { status: 200 })
+  .post('/api/config/bi/tableros/:id/widgets', ({ params, body, user }) => {
+    if (user && !hasPermission(user, 'sistema.config')) {
+      const err = new Error('Permiso denegado (sistema.config)');
+      err.status = 403;
+      throw err;
+    }
+    return orNotFound(defaultReportesBiService.agregarWidgetTablero(Number(params.id), body || {}, user), 'Tablero no encontrado');
+  }, { status: 200 })
+  .del('/api/config/bi/tableros/:id', ({ params, user }) => {
+    if (user && !hasPermission(user, 'sistema.config')) {
+      const err = new Error('Permiso denegado (sistema.config)');
+      err.status = 403;
+      throw err;
+    }
+    return { ok: orNotFound(defaultReportesBiService.eliminarTablero(Number(params.id), user) ? true : null, 'Tablero no encontrado') };
+  })
 
   // --- IMPORTACION CSV / JSON / XLSX ---
   .post('/api/importar/contactos', ({ body }) => importSvc.importContactos(importSvc.resolverFilasImportacion(body), {}, { dryRun: Boolean(body.dryRun) }), { status: 200, maxBytes: 12e6 })

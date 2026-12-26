@@ -16,6 +16,7 @@ import { renderIaConfigView } from './views/iaConfigView.js';
 import { renderMiPortalView, renderMiDatosView, renderMiTareaView } from './views/miPortalView.js';
 import { renderPortalPublicView } from './views/portalPublicView.js';
 import { renderSeguridadView, mountTotpEnrollment } from './views/totpView.js';
+import { renderTablerosView } from './views/tablerosView.js';
 import { registerBaseTours } from './tour.js';
 
 export { renderAuthView, mountTotpEnrollment };
@@ -48,6 +49,7 @@ export function registerBaseFrontend(registry, addRoute) {
   addRoute('/configuracion/correo', () => renderMailView(), 'sistema.mail');
   addRoute('/configuracion/slack', () => renderConfigSlackView(), 'sistema.config');
   addRoute('/configuracion/ia', () => renderIaConfigView(), 'sistema.config');
+  addRoute('/tableros', () => renderTablerosView(), 'sistema.config');
   addRoute('/catalogo/:slug', (c, { slug }) => renderCatalogoPublicoView(c || document.getElementById('app-view'), slug));
   addRoute('/portal/:token', (c, { token }) => renderPortalPublicView(c || document.getElementById('app-view'), token));
   addRoute('/mi-portal', () => renderMiPortalView(), 'portal.acceder');

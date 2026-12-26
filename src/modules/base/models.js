@@ -702,6 +702,21 @@ export const BASE_MODELS = {
     ],
   },
 
+  tableros_guardados: {
+    table: 'tableros_guardados',
+    audit: true,
+    defaultOrder: 'id DESC',
+    fields: {
+      empresa_id: { type: 'INTEGER', notNull: true, default: 1, references: 'empresas(id)', onDelete: 'RESTRICT' },
+      nombre: { type: 'TEXT', notNull: true, default: '' },
+      definicion_json: { type: 'TEXT', notNull: true, default: '{}', trim: false },
+      activo: { type: 'INTEGER', notNull: true, default: 1, boolean: true },
+    },
+    indexes: [
+      { name: 'idx_tableros_guardados_emp', columns: ['empresa_id', 'activo'] },
+    ],
+  },
+
   entidad_cambios: {
     table: 'entidad_cambios',
     audit: true,
