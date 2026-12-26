@@ -43,6 +43,7 @@
 | 32 | §38 Archivos: búsqueda de texto en adjuntos (el resto, barato) | M/L | La búsqueda requiere pipeline de extracción en el worker |
 | 33 | §39 Conversaciones, llamadas y UI (borradores, salud TURN, IA con contexto, reunión desde calendario) | S/M | Pantalla, fijados, tema oscuro y toasts accesibles ya existen; arranca por quick wins |
 | 34 | §40 Tienda WooCommerce global multi-empresa (ingesta única + perfiles por empresa/gateway) | L | Dos monotributos sobre la misma tienda; el filtro por gateway por perfil es el paso previo posible |
+| 35 | §41 Pedidos: circuito pedido→reserva→remito→venta (estados separados, reserva al ingresar, generación revisable) | M | El espejo hoy mezcla "sin procesar" con "sin facturar" y reserva recién con la venta |
 | — | §2 Homologación ARCA/AFIP real | — | Depende del certificado del operador |
 | — | §14 Ubicaciones por empresa | M | Condicional explícito: hoy el stock ya se segrega por empresa |
 | — | §31 Tareas periódicas del usuario | S | Condicional: solo con pedido concreto que no cubra §21 |
@@ -773,6 +774,24 @@ Hoy el ajuste de stock es manual y directo. El circuito guiado: **snapshot** de 
 - Un pedido pagado por transferencia genera la venta en la empresa A con su diario/CUIT; uno por checkout, en la B — una sola ingesta de la tienda, sin espejos duplicados por empresa.
 - Un gateway sin perfil que lo cubra queda espejado sin venta, con el motivo legible; solapar gateways entre perfiles se rechaza al guardar.
 - Credenciales y webhook se rotan una sola vez para toda la tienda; ningún perfil puede leer las claves de otro (la config global exige `sistema.config`).
+
+## 41. Pedidos: circuito pedido → reserva → remito → venta — [PENDIENTE M]
+
+**Referencia de diseño (sin copiar su modelo):** el ERP de referencia separa **pedido** (intención: espejo de la tienda o carga manual; estado del pedido y estado de facturación por separado; reserva de stock opcional al ingresar), **remito** (entrega total o parcial) y **venta** (comprobante: cuenta corriente, stock y asiento). La generación de la venta desde el pedido tiene cuatro caminos —automática por regla, manual revisable, masiva por selección y por lote con rango de fechas— y acciones de fila completas (imprimir, duplicar, cerrar/reabrir, marcar no facturado). Hoy nosotros: el espejo Woo/Meli crea la venta directo al importar si el estado es facturable (sin paso intermedio visible), la reserva nace con la venta confirmada (operación en borrador), y no hay entidad "pedido de venta" interno (el presupuesto salta a venta).
+
+- **Estados separados en los espejos** (hecho en esta pasada): `estado_facturacion` (Pendiente/Facturada) y `estado_entrega` derivados al listar Woo/Meli —sin venta → Sin entrega; venta anulada → vuelve a Pendiente—, con filtro `?facturacion=` en ambos listados y píldora «Sin facturar» en la UI. Distinguir "sin procesar" de "sin facturar" deja de depender del `sync_estado`.
+- **Reserva al ingresar el pedido**: al espejar un pedido elegible (manual u online) reservar el stock en el depósito de la tienda sin crear la venta todavía — registro de reserva visible y anulable, liberada al facturar, remitir, cancelar el pedido o vencer. Hoy entre el ingreso y la facturación el stock se puede sobrevender por otro canal. Diseño a definir: operación de entrega en borrador vinculada al espejo vs. tabla de reservas propia (preferir reutilizar operaciones borrador, que ya reservan).
+- **Generación revisable**: modal previo a crear la venta desde un pedido («Asociar y revisar») — cliente y vínculos de producto editables, comprobante/punto de venta, entrega inmediata o no, depósito y cobro (caja/medio) — reutilizando el bulk ya construido para la variante masiva por selección. Hoy el botón crea directo.
+- **Pedido de venta interno**: documento propio (carga manual con cliente, depósito de reserva, vendedor, etiqueta y líneas con lista de precio/descuento), con **remito y facturación parciales** por cantidades pendientes, duplicar/cerrar/reabrir y mail. Es distinto de las entregas parciales de producción de §13 (acá es el circuito comercial). Decisión de diseño al implementar: entidad nueva vs. venta en Presupuesto con reserva y entregas parciales vía operaciones.
+- **Desvincular venta del pedido** («marcar no facturado»): solo si la venta está anulada, para re-facturar sin duplicar el espejo.
+- **Factura fiscal adjunta en Mercado Libre automática**: al emitir el CAE desde una venta de canal Melí, subir el PDF a la orden sin el botón manual (hoy existe subir/bajar manual en el detalle).
+- **Importar compras desde ARCA**: puente desde `afip_comprobantes_recibidos` a compra/gasto con mapeo a código de gasto/proveedor (hoy el espejo AFIP existe; falta la conversión en un click, mismo patrón que el bulk de históricos).
+
+### Criterio de aceptación
+
+- Un pedido ingresado sin facturar se distingue en el listado (facturación y entrega por separado) y se puede filtrar: "sin facturar" no muestra los ya facturados.
+- Un pedido online reserva stock al ingresar (si la reserva está activa) sin crear venta; al facturarse o cancelarse, la reserva se consume o se libera una sola vez.
+- La generación manual abre revisión editable antes de crear; la masiva por selección comparte parámetros y reporta por ítem (como el bulk de históricos).
 
 
 
