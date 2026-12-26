@@ -131,7 +131,7 @@ test('§18 Protocolo expand–contract: expandir (conviven) → backfill registr
   assert.equal(backfill().estado, 'aplicada');
   assert.equal(backfill().estado, 'omitida', 'el backfill registrado no se repite');
   assert.deepEqual(
-    db.prepare('SELECT nombre FROM t_legado ORDER BY id').all().map((r) => r.nombre),
+    new QueryBuilder(db, 't_legado').select('id, nombre').orderBy('id', 'ASC').all().map((r) => r.nombre),
     ['Alpha', 'Beta'],
   );
 
@@ -143,7 +143,7 @@ test('§18 Protocolo expand–contract: expandir (conviven) → backfill registr
   assert.equal(contrato.estado, 'aplicada');
   assert.ok(!columnasDeTabla(db, 't_legado').has('nombre_viejo'));
   assert.deepEqual(
-    db.prepare('SELECT nombre, otro FROM t_legado ORDER BY id').all().map((r) => r.nombre),
+    new QueryBuilder(db, 't_legado').select('id, nombre, otro').orderBy('id', 'ASC').all().map((r) => r.nombre),
     ['Alpha', 'Beta'],
   );
   const version = versionEsquema(db);
