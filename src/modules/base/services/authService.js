@@ -73,6 +73,7 @@ export const ALL_PERMISSIONS = [
   { key: 'compras.ver', label: 'Compras · Ver facturas y órdenes de compra' },
   { key: 'compras.editar', label: 'Compras · Registrar compras y órdenes' },
   { key: 'compras.anular', label: 'Compras · Anular compras y emitir notas de crédito' },
+  { key: 'compras.aprobar', label: 'Compras · Aprobar órdenes de compra sobre el umbral de aprobación' },
   { key: 'ventas.ver', label: 'Ventas · Ver ventas, POS, CRM y canales' },
   { key: 'ventas.editar', label: 'Ventas · Facturar, POS, CRM y canales' },
   { key: 'ventas.anular', label: 'Ventas · Anular ventas y emitir notas de crédito' },

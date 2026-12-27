@@ -144,6 +144,46 @@ export class DispatchWorkerService {
         const r = mod.defaultAsientoService.generarAsientosRecurrentes();
         return { procesados: (r.generados || []).length, fallidos: (r.errores || []).length };
       }));
+      this.registrarCola('turn_salud', () => this._procesarPollingPorEmpresas('turn_salud', async () => {
+        const mod = await import('../../mensajes/services/conversacionesService.js');
+        const r = await mod.defaultConversacionesService.procesarSaludTurn();
+        return { procesados: r.procesados || 0, fallidos: r.configurado && r.ok === false ? 1 : 0 };
+      }));
+      this.registrarCola('cobranza_recordatorios', () => this._procesarPollingPorEmpresas('cobranza_recordatorios', async () => {
+        const mod = await import('../../tesoreria/services/cobranzaService.js');
+        const r = await mod.defaultCobranzaService.procesarRecordatoriosCobranza();
+        return { procesados: r.procesados || 0, fallidos: r.fallidos || 0 };
+      }));
+      this.registrarCola('adjuntos_texto', async () => {
+        const mod = await import('../../proyectos/services/archivoService.js');
+        const r = mod.defaultArchivoGestionService.procesarTextosAdjuntos({ limite: 25 });
+        return { procesados: r.procesados || 0, fallidos: r.errores || 0 };
+      });
+      this.registrarCola('contratos_vencimientos', () => this._procesarPollingPorEmpresas('contratos_vencimientos', async () => {
+        const mod = await import('../../proyectos/services/contratoService.js');
+        const alertas = mod.defaultContratoService.detectarAlertasVencimiento(null);
+        return { procesados: alertas.length, fallidos: 0 };
+      }));
+      this.registrarCola('restore_drills', () => this._procesarPollingPorEmpresas('restore_drills', async () => {
+        const mod = await import('./backupRestoreService.js');
+        const r = await mod.defaultBackupRestoreService.procesarRestoreDrills();
+        return { procesados: r.procesados || 0, fallidos: r.fallidos || 0 };
+      }));
+      this.registrarCola('envios_programados', () => this._procesarPollingPorEmpresas('envios_programados', async () => {
+        const mod = await import('./enviosProgramadosService.js');
+        const r = await mod.defaultEnviosProgramadosService.procesarEnviosProgramados();
+        return { procesados: r.procesados || 0, fallidos: r.fallidos || 0 };
+      }));
+      this.registrarCola('amortizacion_mensual', () => this._procesarPollingPorEmpresas('amortizacion_mensual', async () => {
+        const mod = await import('../../contabilidad/services/activoFijoService.js');
+        const r = mod.defaultActivoFijoService.procesarAmortizacionAutomatica();
+        return { procesados: r.amortizados || 0, fallidos: 0 };
+      }));
+      this.registrarCola('sms_salientes', () => this._procesarPollingPorEmpresas('sms_salientes', async () => {
+        const mod = await import('./proveedoresTransaccionalesService.js');
+        const r = await mod.defaultProveedoresTransaccionalesService.procesarSmsPendientes({ limite: 20 });
+        return { procesados: r.procesados || 0, fallidos: r.fallidos || 0 };
+      }));
       this.registrarCola('mensajes_recordatorios', () => this._procesarPollingPorEmpresas('mensajes_recordatorios', async () => {
         const mod = await import('../../mensajes/services/conversacionesService.js');
         const r = mod.defaultConversacionesService.procesarRecordatoriosVencidos();

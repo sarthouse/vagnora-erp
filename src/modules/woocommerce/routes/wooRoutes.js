@@ -33,6 +33,7 @@ import {
   limpiarPedidosMock,
   reprocesarPedidosErrorWoo,
   crearVentaDesdePedidoWoo,
+  crearVentasHistoricasWoo,
   getWooAnalytics,
   getWooPedidoDetalle,
   updateWooPedidoEstado,
@@ -47,7 +48,23 @@ import {
   procesarPedidoWoo,
   tiendasWooConSecretoWebhook,
   validarFirmaWebhookWoo,
+  listTiendasGlobalesWoo,
+  saveTiendaGlobalWoo,
+  migrarTiendasWooAGlobal,
+  despacharPedidoGlobal,
+  crearVentasMasivoWoo,
+  desvincularVentaPedidoWoo,
+  liberarReservaPedidoWoo,
 } from '../services/wooService.js';
+import { hasPermission } from '../../base/services/authService.js';
+
+function exigirSistemaConfig(user) {
+  if (!hasPermission(user, 'sistema.config')) {
+    const err = new Error('La tienda global compartida exige el permiso de configuración del sistema.');
+    err.status = 403;
+    throw err;
+  }
+}
 
 const router = createRouter()
   .get('/api/woo/tiendas', () => listWooTiendas())
@@ -65,6 +82,13 @@ const router = createRouter()
     return saveWooConfig(body, user);
   })
   .post('/api/woo/config/test', ({ body }) => testWooConnection(body?.tienda_id || null), { status: 200 })
+
+  // Tienda global compartida (§40): una sola conexión por tienda física;
+  // las credenciales se rotan una vez y solo con permiso de sistema.
+  .get('/api/woo/tiendas-globales', () => listTiendasGlobalesWoo())
+  .post('/api/woo/tiendas-globales', ({ body, user }) => { exigirSistemaConfig(user); return saveTiendaGlobalWoo(body || {}, user); }, { status: 200 })
+  .put('/api/woo/tiendas-globales/:id', ({ params, body, user }) => { exigirSistemaConfig(user); return saveTiendaGlobalWoo({ ...(body || {}), id: Number(params.id) }, user); })
+  .post('/api/woo/tiendas-globales/migrar', ({ user }) => { exigirSistemaConfig(user); return migrarTiendasWooAGlobal(user); }, { status: 200 })
 
   .post('/api/woo/sync/todo', ({ body, user }) => sincronizarTodoWoo(body || {}, user), { status: 200 })
   .post('/api/woo/sync/pedidos', ({ body, user }) =>
@@ -100,7 +124,11 @@ const router = createRouter()
   .post('/api/woo/pedidos/mock/clear', ({ body }) => limpiarPedidosMock({ tienda_id: body?.tienda_id || null }), { status: 200 })
   .post('/api/woo/pedidos/mock', ({ body, user }) => importarPedidosMock(body?.pedidos || body || [], user, { tienda_id: body?.tienda_id || null }), { status: 200 })
   .post('/api/woo/pedidos/reprocesar-errores', ({ body, user }) => reprocesarPedidosErrorWoo(user, { tienda_id: body?.tienda_id || null }), { status: 200 })
-  .post('/api/woo/pedidos/:id/crear-venta', ({ params, user }) => crearVentaDesdePedidoWoo(Number(params.id), user), { status: 200 })
+  .post('/api/woo/pedidos/:id/crear-venta', ({ params, body, user }) => crearVentaDesdePedidoWoo(Number(params.id), user, body || {}), { status: 200 })
+  .post('/api/woo/pedidos/:id/desvincular-venta', ({ params, user }) => desvincularVentaPedidoWoo(Number(params.id), user), { status: 200 })
+  .post('/api/woo/pedidos/:id/liberar-reserva', ({ params, user }) => liberarReservaPedidoWoo(Number(params.id), user), { status: 200 })
+  .post('/api/woo/pedidos/crear-ventas-masivo', ({ body, user }) => crearVentasMasivoWoo({ pedido_ids: body?.pedido_ids || [], preview: Boolean(body?.preview), opts: body?.opts || {} }, user), { status: 200 })
+  .post('/api/woo/pedidos/crear-ventas-historicas', ({ body, user }) => crearVentasHistoricasWoo({ tienda_id: body?.tienda_id || null, preview: Boolean(body?.preview) }, user), { status: 200 })
   .put('/api/woo/pedidos/:id/estado', ({ params, body, user }) => updateWooPedidoEstado(Number(params.id), body?.status, { sync_woo: Boolean(body?.sync_woo) }, user))
   .get('/api/woo/pedidos/:id/notes', ({ params }) => getWooPedidoNotes(Number(params.id)))
   .post('/api/woo/pedidos/:id/notes', ({ params, body, user }) => addWooPedidoNote(Number(params.id), body || {}, user), { status: 200 })
@@ -109,6 +137,7 @@ const router = createRouter()
     tienda_id: Number(query.get('tienda_id')) || null,
     limit: query.get('limit') ? Number(query.get('limit')) : null,
     offset: query.get('offset') ? Number(query.get('offset')) : null,
+    facturacion: query.get('facturacion') || undefined,
   }))
 
   .get('/api/woo/clientes', ({ query }) => listWooClientes({ tienda_id: Number(query.get('tienda_id')) || null }))
@@ -167,10 +196,12 @@ export async function handlePublicWooNotificacionesRoutes(req, res, pathname) {
     return true;
   }
   try {
-    const resultado = await runWithEmpresa(Number(tienda.empresa_id || 1), async () => {
-      const cfg = getWooConfig({ unmask: true, tienda_id: tienda.id });
-      return procesarPedidoWoo(pedido, cfg, null, {});
-    });
+    const resultado = tienda.global_id
+      ? despacharPedidoGlobal(pedido, tienda.global_id, null, {})
+      : await runWithEmpresa(Number(tienda.empresa_id || 1), async () => {
+        const cfg = getWooConfig({ unmask: true, tienda_id: tienda.id });
+        return procesarPedidoWoo(pedido, cfg, null, {});
+      });
     json(res, 200, { ok: true, ...(resultado && typeof resultado === 'object' ? resultado : {}) });
   } catch (err) {
     json(res, err.status || 502, { error: err.message });

@@ -135,6 +135,15 @@ export function registerBaseTours() {
         tip: 'Si desactivás un módulo, se oculta del menú para no distraer al equipo, pero tus datos históricos quedan intactos.',
       },
       {
+        id: 'cfg-reportes',
+        route: '/tableros',
+        target: '[data-tour="page-header"]',
+        title: 'Reportes a Medida, Tableros y Envíos Programados',
+        whatIsIt: 'Tu panel del dueño: consultas guardadas (ventas, compras, stock), tableros con widgets y un resumen que llega solo por correo.',
+        body: 'En Configuración → Reportes a medida armás consultas con columnas, filtros y agrupaciones (hasta dos) y las exportás en CSV o PDF. En Tableros e informes las componés en widgets y, abajo, programás el resumen del dueño o un tablero/reporte por correo, en el horario y frecuencia que elijas.',
+        tip: 'Cada envío queda registrado en Correo; sin SMTP configurado, el intento se asienta con el motivo en vez de perderse. Al bot de Conversaciones le podés pedir `reporte <nombre>`.',
+      },
+      {
         id: 'cfg-tareas',
         route: '/tareas',
         target: '[data-tour="page-header"]',

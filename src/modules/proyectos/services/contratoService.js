@@ -61,9 +61,71 @@ export class CarpetaExpedienteService {
     this.hojaRepo = deps.hojaRepo || new BaseRepository({ model: MODELS.proyecto_hojas });
     this.tareaRepo = deps.tareaRepo || new BaseRepository({ model: MODELS.tareas });
     this.adjuntoRepo = deps.adjuntoRepo || new BaseRepository({ table: 'adjuntos' });
+    this.carpetaAccesoRepo = deps.carpetaAccesoRepo || new BaseRepository({ model: MODELS.carpeta_accesos });
   }
 
-  listCarpetas({ tipo, estado, proyecto_id, q } = {}) {
+  _esAdminUser(user) {
+    return Boolean(user && (user.es_admin || (Array.isArray(user.permisos) && user.permisos.includes('*'))));
+  }
+
+  /**
+   * ACL por carpeta (§37): si la carpeta o algún ancestro tiene accesos
+   * cargados, solo ven los usuarios/grupos habilitados (admin siempre).
+   * Sin restricciones en la cadena, rige la visibilidad del módulo.
+   */
+  puedeVerCarpeta(carpetaId, user = null) {
+    if (!user || this._esAdminUser(user)) return true;
+    const accesos = this.carpetaAccesoRepo.query().limit(100000).all();
+    if (!accesos.length) return true;
+    const porCarpeta = new Map();
+    for (const a of accesos) {
+      if (!porCarpeta.has(Number(a.carpeta_id))) porCarpeta.set(Number(a.carpeta_id), []);
+      porCarpeta.get(Number(a.carpeta_id)).push(a);
+    }
+    const carpetaPorId = new Map(this.carpetaRepo.query().select('id, parent_id').limit(100000).all().map((c) => [Number(c.id), c]));
+    let cur = Number(carpetaId);
+    let restringida = false;
+    const visitadas = new Set();
+    while (cur && !visitadas.has(cur)) {
+      visitadas.add(cur);
+      const filas = porCarpeta.get(cur) || [];
+      if (filas.length) {
+        restringida = true;
+        const habilitado = filas.some((a) => (a.usuario_id && Number(a.usuario_id) === Number(user.id))
+          || (a.grupo_id && user.grupo_id && Number(a.grupo_id) === Number(user.grupo_id)));
+        if (habilitado) return true;
+      }
+      cur = Number(carpetaPorId.get(cur)?.parent_id || 0) || null;
+    }
+    return !restringida;
+  }
+
+  getCarpetaVisible(id, user = null) {
+    const carpeta = this.carpetaRepo.findById(Number(id));
+    if (!carpeta || !this.puedeVerCarpeta(carpeta.id, user)) return null;
+    return carpeta;
+  }
+
+  listAccesosCarpeta(carpetaId) {
+    return this.carpetaAccesoRepo.query().where('carpeta_id', Number(carpetaId)).orderBy('id', 'DESC').all();
+  }
+
+  createAccesoCarpeta(b = {}, user = null) {
+    const carpetaId = Number(b.carpeta_id || 0);
+    if (!carpetaId || !this.carpetaRepo.findById(carpetaId)) throw badRequest('La carpeta del acceso no existe.', 404);
+    const usuarioId = b.usuario_id ? Number(b.usuario_id) : null;
+    const grupoId = b.grupo_id ? Number(b.grupo_id) : null;
+    if (!usuarioId && !grupoId) throw badRequest('Indicá un usuario o un grupo para el acceso.');
+    const nivel = ['ver', 'descargar'].includes(b.nivel) ? b.nivel : 'ver';
+    const id = this.carpetaAccesoRepo.create({ carpeta_id: carpetaId, usuario_id: usuarioId, grupo_id: grupoId, nivel }, user);
+    return this.carpetaAccesoRepo.findById(id);
+  }
+
+  deleteAccesoCarpeta(id) {
+    return this.carpetaAccesoRepo.delete(Number(id));
+  }
+
+  listCarpetas({ tipo, estado, proyecto_id, q } = {}, user = null) {
     const qb = this.carpetaRepo.query('c')
       .select('c.*', "COALESCE(ct.nombre, '') as contacto_nombre", "COALESCE(p.nombre, '') as proyecto_nombre", "COALESCE(u.nombre, '') as responsable_nombre")
       .leftJoin('contactos', 'ct', 'ct.id', 'c.contacto_id')
@@ -77,6 +139,9 @@ export class CarpetaExpedienteService {
     if (q && String(q).trim()) {
       const term = String(q).trim().toLowerCase();
       rows = rows.filter((r) => `${r.codigo} ${r.nombre} ${r.contacto_nombre}`.toLowerCase().includes(term));
+    }
+    if (user && !this._esAdminUser(user)) {
+      rows = rows.filter((r) => this.puedeVerCarpeta(r.id, user));
     }
     return rows;
   }
@@ -125,6 +190,7 @@ export class CarpetaExpedienteService {
   updateCarpeta(id, b, user = null) {
     const ex = this.carpetaRepo.findById(Number(id));
     if (!ex) return false;
+    if (user && !this.puedeVerCarpeta(ex.id, user)) throw badRequest('No tenés acceso a esta carpeta.', 403);
     const parentId = b.parent_id !== undefined ? toId(b.parent_id) : ex.parent_id;
     if (parentId) {
       if (parentId === ex.id) throw badRequest('Una carpeta no puede ser hija de sí misma.');
@@ -150,10 +216,10 @@ export class CarpetaExpedienteService {
     return this.carpetaRepo.delete(Number(id));
   }
 
-  /** Contenido unificado dentro de un expediente o carpeta. */
-  getContenido(id) {
+  /** Contenido unificado dentro de un expediente o carpeta (con ACL §37 si pasa usuario). */
+  getContenido(id, user = null) {
     const carpeta = this.carpetaRepo.findById(Number(id));
-    if (!carpeta) return null;
+    if (!carpeta || !this.puedeVerCarpeta(carpeta.id, user)) return null;
     const contratos = this.contratoRepo.query().where('carpeta_id', carpeta.id).all();
     const adjuntos = this.adjuntoRepo.query().where('entidad_tipo', 'carpeta').where('entidad_id', carpeta.id).all();
     const tareas = this.tareaRepo.query().where('referencia_tipo', REFERENCIAS_TIPO.EXPEDIENTE).where('referencia_id', carpeta.id).all();
@@ -251,8 +317,8 @@ export class DocumentAssemblerService {
 
   deletePlantilla(id) { return this.plantillaRepo.delete(Number(id)); }
 
-  /** Resuelve plantilla + cláusulas + variables `{{cliente.*}}`, `{{empresa.*}}`, `{{contrato.*}}`, `{{fecha_hoy}}`. */
-  ensamblarHtml({ plantilla_id = null, cuerpo_html = '', clausulas_ids = null, contacto_id = null, contrato = {} } = {}) {
+  /** Resuelve plantilla + cláusulas + variables `{{cliente.*}}`, `{{empresa.*}}`, `{{contrato.*}}`, `{{fecha_hoy}}` y `variables` extra del llamador (p. ej. `{{sociedad.*}}` de Legal, §37). */
+  ensamblarHtml({ plantilla_id = null, cuerpo_html = '', clausulas_ids = null, contacto_id = null, contrato = {}, variables = {} } = {}) {
     const plt = plantilla_id ? this.plantillaRepo.findById(Number(plantilla_id)) : null;
     const baseHtml = cuerpo_html || plt?.cuerpo_html || '';
     const ids = clausulas_ids ? safeParseIds(clausulas_ids) : safeParseIds(plt?.clausulas_ids_json);
@@ -284,6 +350,7 @@ export class DocumentAssemblerService {
       'contrato.monto_total': contrato?.monto_total ?? '',
       'contrato.fecha_inicio': contrato?.fecha_inicio || '',
       'contrato.fecha_fin': contrato?.fecha_fin || '',
+      ...variables,
     };
 
     const raw = `${baseHtml}${clausulasHtml}`;
@@ -300,10 +367,15 @@ export class ContratoService {
     this.contratoRepo = deps.contratoRepo || new BaseRepository({ model: MODELS.contratos });
     this.assembler = deps.assembler || new DocumentAssemblerService();
     this.tareaService = deps.tareaService || new TareaService();
+    this.carpetaService = deps.carpetaService || new CarpetaExpedienteService();
     this.domainBus = deps.domainBus || domainBus;
   }
 
-  listContratos({ estado, tipo, carpeta_id, contacto_id, q } = {}) {
+  _esAdminUser(user) {
+    return Boolean(user && (user.es_admin || (Array.isArray(user.permisos) && user.permisos.includes('*'))));
+  }
+
+  listContratos({ estado, tipo, carpeta_id, contacto_id, q } = {}, user = null) {
     const qb = this.contratoRepo.query('c')
       .select('c.*', "COALESCE(ct.nombre, '') as contacto_nombre", "COALESCE(p.nombre, '') as proyecto_nombre", "COALESCE(ca.nombre, '') as carpeta_nombre")
       .leftJoin('contactos', 'ct', 'ct.id', 'c.contacto_id')
@@ -319,11 +391,21 @@ export class ContratoService {
       const term = String(q).trim().toLowerCase();
       rows = rows.filter((r) => `${r.numero} ${r.titulo} ${r.contacto_nombre}`.toLowerCase().includes(term));
     }
+    if (user && !this._esAdminUser(user)) {
+      const visibilidad = new Map();
+      rows = rows.filter((r) => {
+        if (!r.carpeta_id) return true;
+        const clave = Number(r.carpeta_id);
+        if (!visibilidad.has(clave)) visibilidad.set(clave, this.carpetaService.puedeVerCarpeta(clave, user));
+        return visibilidad.get(clave);
+      });
+    }
     return rows;
   }
 
-  getContrato(id) {
-    return this.listContratos().find((c) => c.id === Number(id)) || null;
+  getContrato(id, user = null) {
+    const c = this.listContratos({}, user).find((x) => x.id === Number(id)) || null;
+    return c;
   }
 
   _nextNumero() {
@@ -386,6 +468,21 @@ export class ContratoService {
       const nextEstado = b.estado !== undefined ? b.estado : ex.estado;
       CONTRATO_SM.assertTransition(ex.estado, nextEstado, { allowSame: true });
 
+      // Aprobación multinivel (§37): gates por paso contra el responsable.
+      // - Pasar a Pendiente Firma: solo el responsable del contrato (o admin).
+      // - Pasar a Vigente: quien aprueba no puede ser el responsable/creador
+      //   (separación de funciones), salvo admin global.
+      if (user && !this._esAdminUser(user) && nextEstado !== ex.estado) {
+        if (nextEstado === ESTADOS_CONTRATO_COMERCIAL.PENDIENTE_FIRMA && ex.responsable_id
+          && Number(user.id) !== Number(ex.responsable_id)) {
+          throw badRequest('Solo el responsable del contrato puede pasarlo a Pendiente Firma.');
+        }
+        if (nextEstado === ESTADOS_CONTRATO_COMERCIAL.VIGENTE && ex.responsable_id
+          && Number(user.id) === Number(ex.responsable_id)) {
+          throw badRequest('El contrato no puede pasar a Vigente por su propio responsable: lo aprueba otra persona.');
+        }
+      }
+
       const pick = (k, val) => (b[k] !== undefined ? val : ex[k]);
       const payload = {
         titulo: b.titulo !== undefined ? (String(b.titulo).trim() || ex.titulo) : ex.titulo,
@@ -420,16 +517,24 @@ export class ContratoService {
     return this.contratoRepo.delete(ex.id);
   }
 
-  /** Detecta contratos Vigentes próximos a vencer según `dias_preaviso`, los marca `Por Vencer` y crea tarea automática. */
-  detectarAlertasVencimiento(user = null) {
-    const hoy = new Date().toISOString().slice(0, 10);
-    const vigentes = this.contratoRepo.query().where('estado', ESTADOS_CONTRATO_COMERCIAL.VIGENTE).all();
+  /**
+   * Job diario de vencimientos (§37): Vigente→Por Vencer dentro de
+   * `dias_preaviso`, y Por Vencer (o Vigente saltado)→Vencido al pasar
+   * `fecha_fin`, con tarea automática la primera vez. Devuelve las
+   * transiciones de esta corrida.
+   */
+  detectarAlertasVencimiento(user = null, { hoy = null } = {}) {
+    const hoyStr = String(hoy || new Date().toISOString().slice(0, 10)).slice(0, 10);
+    const vigentes = this.contratoRepo.query()
+      .whereIn('estado', [ESTADOS_CONTRATO_COMERCIAL.VIGENTE, ESTADOS_CONTRATO_COMERCIAL.POR_VENCER])
+      .limit(100000).all();
     const alertas = [];
     for (const c of vigentes) {
       if (!c.fecha_fin) continue;
-      const limite = addDaysIso(hoy, Number(c.dias_preaviso || 30));
+      const limite = addDaysIso(hoyStr, Number(c.dias_preaviso || 30));
       if (c.fecha_fin <= limite) {
-        const nextEstado = c.fecha_fin < hoy ? ESTADOS_CONTRATO_COMERCIAL.VENCIDO : ESTADOS_CONTRATO_COMERCIAL.POR_VENCER;
+        const nextEstado = c.fecha_fin < hoyStr ? ESTADOS_CONTRATO_COMERCIAL.VENCIDO : ESTADOS_CONTRATO_COMERCIAL.POR_VENCER;
+        if (nextEstado === c.estado) continue;
         this.contratoRepo.update(c.id, { estado: nextEstado }, user);
         const yaTieneTarea = this.tareaService.listTareas({
           referencia_tipo: REFERENCIAS_TIPO.CONTRATO,

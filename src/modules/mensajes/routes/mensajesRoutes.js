@@ -49,6 +49,8 @@ const router = createRouter()
     if (requirePasswordConfirmation(req, res, user, body, { actionLabel: 'guardar la configuración de IA del bot' })) return;
     return defaultIaService.guardarConfig(user, body || {});
   })
+  .post('/api/mensajes/ia/resumir-hilo', async ({ body, user }) => orNotFound(await svc.resumirHiloIa(user, body || {}), 'Conversación no encontrada'), { status: 200 })
+  .post('/api/mensajes/ia/sugerir-respuesta', async ({ body, user }) => orNotFound(await svc.sugerirRespuestaIa(user, body || {}), 'Conversación no encontrada'), { status: 200 })
   .get('/api/mensajes/llamadas/ice', ({ user }) => { svc._validarParticipante(user); return svc.getIceServers(); })
   .post('/api/mensajes/llamadas/senal', ({ body, user }) => svc.senalarLlamada(user, body || {}))
   .post('/api/mensajes/llamadas/grupo/unirse', ({ body, user }) => orNotFound(svc.unirseLlamadaGrupo(user, Number(body?.canal_id || 0), body || {}), 'Canal no encontrado'))

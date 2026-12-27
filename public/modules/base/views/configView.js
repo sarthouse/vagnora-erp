@@ -85,6 +85,7 @@ export async function renderConfigView() {
     venta_sin_stock_meli: (() => { try { const c = JSON.parse(empresa.venta_sin_stock_canales_json || '{}'); return c.meli === true ? '1' : c.meli === false ? '0' : ''; } catch { return ''; } })(),
     pos_medio_pago_defecto: empresa.pos_medio_pago_defecto || 'Efectivo',
     pos_tope_consumidor_final: Number(empresa.pos_tope_consumidor_final ?? 0),
+    compras_aprobacion_monto: Number(empresa.compras_aprobacion_monto ?? 0),
     pos_descuento_max_pct: Number(empresa.pos_descuento_max_pct ?? -1),
     formato_decimales_monto: Number(empresa.formato_decimales_monto ?? 2),
     formato_fecha: empresa.formato_fecha === 'dd/mm/aa' ? 'dd/mm/aa' : 'dd/mm/aaaa',
@@ -140,6 +141,7 @@ export async function renderConfigView() {
         }),
         pos_medio_pago_defecto: state.pos_medio_pago_defecto || 'Efectivo',
         pos_tope_consumidor_final: Math.max(0, Number(state.pos_tope_consumidor_final) || 0),
+        compras_aprobacion_monto: Math.max(0, Number(state.compras_aprobacion_monto) || 0),
         pos_descuento_max_pct: state.pos_descuento_max_pct === '' || state.pos_descuento_max_pct === null || state.pos_descuento_max_pct === undefined ? -1 : Math.max(-1, Math.min(100, Number(state.pos_descuento_max_pct))),
         formato_decimales_monto: Math.max(0, Math.min(4, Math.floor(Number(state.formato_decimales_monto ?? 2) || 0))),
         formato_decimales_cantidad: Math.max(0, Math.min(4, Math.floor(Number(state.formato_decimales_cantidad ?? 3) || 0))),
@@ -376,6 +378,7 @@ export async function renderConfigView() {
                           ],
                         },
                         { name: 'pos_tope_consumidor_final', label: 'Tope para identificar al comprador en POS', type: 'number', min: 0, step: 'any', help: 'Monto máximo de una venta a Consumidor Final antes de pedir la identificación del comprador. El valor 0 deja el aviso desactivado.' },
+                        { name: 'compras_aprobacion_monto', label: 'Aprobación de Órdenes de Compra (monto)', type: 'number', min: 0, step: 'any', help: 'Sobre este monto, enviar una Orden de Compra exige el permiso "Compras · Aprobar órdenes" y la orden queda Pendiente Aprobación hasta que un aprobador la envíe. El valor 0 deja la aprobación desactivada.' },
                         { name: 'pos_descuento_max_pct', label: 'Descuento máximo en POS', type: 'number', min: -1, max: 100, step: 'any', help: 'Tope por defecto de los descuentos en caja, expresado en porcentaje. El valor -1 significa sin tope. Si el grupo del usuario tiene un tope definido, ese tiene prioridad sobre este valor.' },
                       ],
                     },
@@ -823,6 +826,11 @@ export async function renderConfigView() {
                   </div>
                   <p class="muted mt-md">Compatible con AWS S3, Cloudflare R2, Backblaze B2, MinIO y Garage. Las claves se guardan cifradas y nunca se muestran. Con «cifrar respaldo» activo, el ZIP comprimido viaja cifrado (AES-256-GCM).</p>
                   <div class="card-body mt-md"><h3>Salud y umbrales</h3><div id="bk-salud"><p class="muted">Cargando…</p></div></div>
+                  <div class="card-body mt-md"><h3>Ensayos de recuperación (restore drills)</h3>
+                    <p class="muted">El ensayo restaura el último respaldo correcto en una base temporal, verifica su integridad y registra la evidencia. Un ensayo <strong>ok</strong> reciente es el requisito del gate de respaldo previo a migrar en producción. Se corre solo cada 30 días; forzalo acá cuando necesites evidencia reciente.</p>
+                    <div class="actions"><button type="button" class="btn btn-secondary" id="bk-forzar-drill">Forzar ensayo ahora</button></div>
+                    <div id="bk-drills" class="mt-md"><p class="muted">Cargando…</p></div>
+                  </div>
                   <div class="card-body mt-md"><h3>Restaurar desde un archivo</h3>
                     <p class="muted">Subí un respaldo <code>.zip</code> o <code>.zip.enc</code> descargado: se verifica y se crea una base <strong>nueva</strong> con ese contenido, sin tocar la base actual. Después la elegís en Bases de datos.</p>
                     <div class="actions"><input type="file" id="bk-restaurar-archivo" class="input" accept=".zip,.enc"><button type="button" class="btn btn-secondary" id="bk-restaurar-archivo-btn">Restaurar archivo</button></div>
@@ -885,6 +893,15 @@ export async function renderConfigView() {
                     await dibujar();
                   } catch (err) { toast(err.message, true); btn.disabled = false; }
                 });
+                host.querySelector('#bk-forzar-drill')?.addEventListener('click', async (ev) => {
+                  const btn = ev.currentTarget;
+                  btn.disabled = true;
+                  try {
+                    const res = await api('/api/config/backups/drill', { method: 'POST', body: {} });
+                    toast(res?.ok ? `Ensayo de recuperación OK: ${res.detalle || ''}` : `El ensayo falló: ${res?.detalle || 'sin detalle'}`, !res?.ok);
+                    await dibujar();
+                  } catch (err) { toast(err.message, true); btn.disabled = false; }
+                });
                 const saludHost = host.querySelector('#bk-salud');
                 if (saludHost) {
                   const estadoOp = await api('/api/config/estado-operativo').catch(() => null);
@@ -897,6 +914,20 @@ export async function renderConfigView() {
                       <p><span class="muted">Base:</span> ${esc(m.db_mb ?? 0)} MB · <span class="muted">WAL:</span> ${esc(m.wal_mb ?? 0)} MB · <span class="muted">Último respaldo:</span> ${m.ultimo_backup_horas === null || m.ultimo_backup_horas === undefined ? 'sin registro' : `${esc(m.ultimo_backup_horas)} h`} · <span class="muted">Correos fallidos 24 h:</span> ${esc(m.mail_errores_24h ?? 0)} · <span class="muted">POS pendientes de CAE:</span> ${esc(m.pos_pendientes_cae ?? 0)} · <span class="muted">Atraso máx. de colas:</span> ${m.cola_atraso_max_seg === null || m.cola_atraso_max_seg === undefined ? '—' : `${Math.round(Number(m.cola_atraso_max_seg) / 60)} min`} · <span class="muted">Consultas lentas (1 h):</span> ${esc(m.consultas_lentas_ultima_hora ?? 0)}</p>
                       ${a.length ? a.map(al => `<p><span class="badge badge-warn">${esc(al.mensaje)}</span></p>`).join('') : '<p><span class="badge badge-ok">Sin alertas por umbral</span></p>'}`;
                   }
+                }
+                const drillsHost = host.querySelector('#bk-drills');
+                if (drillsHost) {
+                  const drills = await api('/api/config/backups/drills').catch(() => []);
+                  renderDataTable(drillsHost, {
+                    rows: drills || [],
+                    emptyText: 'Todavía no se corrió ningún ensayo de recuperación.',
+                    columns: [
+                      { label: 'Fecha', render: (r) => esc(fmtDateTime(r.ejecutado_en)) },
+                      { label: 'Resultado', render: (r) => r.resultado === 'ok' ? '<span class="badge badge-ok">Correcto</span>' : '<span class="badge badge-danger">Fallido</span>' },
+                      { label: 'Detalle', render: (r) => esc(r.detalle || '—') },
+                      { label: 'Duración', align: 'right', render: (r) => `${esc(String(Math.round(Number(r.duracion_ms || 0) / 100) / 10))} s` },
+                    ],
+                  });
                 }
                 renderDataTable(host.querySelector('#bk-historial'), {
                   rows: registros || [],
@@ -970,6 +1001,21 @@ export async function renderConfigView() {
                 });
                 const btnCsv = host.querySelector('#bi-exportar');
                 if (btnCsv) btnCsv.disabled = !(res.filas || []).length;
+                const btnPdf = host.querySelector('#bi-exportar-pdf');
+                if (btnPdf) btnPdf.disabled = !(res.filas || []).length;
+              };
+              const exportarPdf = async () => {
+                try {
+                  const titulo = host.querySelector('#bi-nombre')?.value?.trim() || `Reporte ${fuenteActual}`;
+                  const res = await api('/api/config/bi/exportar-pdf', { method: 'POST', body: { definicion: leerDefinicion(), titulo } });
+                  const bytes = Uint8Array.from(atob(res.data_base64), (c) => c.charCodeAt(0));
+                  const url = URL.createObjectURL(new Blob([bytes], { type: 'application/pdf' }));
+                  const a = document.createElement('a');
+                  a.href = url;
+                  a.download = res.filename || 'reporte.pdf';
+                  a.click();
+                  setTimeout(() => URL.revokeObjectURL(url), 1000);
+                } catch (err) { toast(err.message, true); }
               };
               const exportarCsv = () => {
                 if (!resultado?.filas?.length) return;
@@ -994,10 +1040,11 @@ export async function renderConfigView() {
                   if (hasta) filtros.push({ campo: 'fecha', op: '<=', valor: `${hasta}T23:59:59` });
                 }
                 const agrupar = host.querySelector('#bi-agrupar')?.value || null;
+                const agrupar2 = host.querySelector('#bi-agrupar2')?.value || null;
                 const fnAgg = host.querySelector('#bi-agg-fn')?.value || 'ninguno';
                 const campoAgg = host.querySelector('#bi-agg-campo')?.value || '';
                 const agregados = fnAgg !== 'ninguno' && campoAgg ? [{ campo: campoAgg, fn: fnAgg }] : [];
-                return { fuente: fuenteActual, columnas, agrupar: agrupar || null, agregados, filtros, limite: 500 };
+                return { fuente: fuenteActual, columnas, agrupar: agrupar || null, agrupar2: agrupar ? (agrupar2 || null) : null, agregados, filtros, limite: 500 };
               };
               const ejecutarActual = async () => {
                 try {
@@ -1014,6 +1061,7 @@ export async function renderConfigView() {
                   <div class="form-grid">
                     <label>Fuente<select id="bi-fuente" class="input">${fuentes.map((x) => `<option value="${esc(x.clave)}" ${x.clave === fuenteActual ? 'selected' : ''}>${esc(x.label)}</option>`).join('')}</select></label>
                     <label>Agrupar por<select id="bi-agrupar" class="input"><option value="">Sin agrupar</option>${f.campos.map((c) => `<option value="${esc(c.campo)}">${esc(c.label)}</option>`).join('')}</select></label>
+                    <label>Y agrupar por (2º)<select id="bi-agrupar2" class="input"><option value="">Sin segunda agrupación</option>${f.campos.map((c) => `<option value="${esc(c.campo)}">${esc(c.label)}</option>`).join('')}</select></label>
                     <label>Agregado<select id="bi-agg-fn" class="input"><option value="ninguno">Ninguno</option><option value="sum">Suma</option><option value="count">Conteo</option><option value="avg">Promedio</option><option value="min">Mínimo</option><option value="max">Máximo</option></select></label>
                     <label>Campo del agregado<select id="bi-agg-campo" class="input">${f.camposNumericos.map((c) => `<option value="${esc(c)}">${esc(c)}</option>`).join('')}</select></label>
                     ${tieneFecha ? `<label>Desde<input type="date" id="bi-desde" class="input"></label><label>Hasta<input type="date" id="bi-hasta" class="input"></label>` : ''}
@@ -1025,6 +1073,7 @@ export async function renderConfigView() {
                   <div class="actions mt-md">
                     <button type="button" class="btn btn-primary" id="bi-ejecutar">Ejecutar</button>
                     <button type="button" class="btn btn-secondary" id="bi-exportar" disabled>Exportar CSV</button>
+                    <button type="button" class="btn btn-secondary" id="bi-exportar-pdf" disabled>Exportar PDF</button>
                   </div>
                   <div class="card-body mt-md"><div id="bi-resultado"></div></div>
                   <h3 class="mt-md">Guardar esta consulta</h3>
@@ -1048,6 +1097,7 @@ export async function renderConfigView() {
                 host.querySelector('#bi-fuente')?.addEventListener('change', (ev) => { fuenteActual = ev.target.value; dibujar(); });
                 host.querySelector('#bi-ejecutar')?.addEventListener('click', ejecutarActual);
                 host.querySelector('#bi-exportar')?.addEventListener('click', exportarCsv);
+                host.querySelector('#bi-exportar-pdf')?.addEventListener('click', exportarPdf);
                 host.querySelector('#bi-guardar')?.addEventListener('click', async () => {
                   const nombre = host.querySelector('#bi-nombre')?.value?.trim();
                   if (!nombre) { toast('Poné un nombre a la definición.', true); return; }

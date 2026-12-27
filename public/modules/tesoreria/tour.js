@@ -33,8 +33,8 @@ export function registerTesoreriaTours() {
         target: '[data-tour="btn-primary-action"]',
         title: 'Registrar Pagos a Proveedores (y Retenciones)',
         whatIsIt: 'Registra los pagos que hacés por compras o gastos operativos.',
-        body: 'Seleccioná el proveedor y las facturas a cancelar. Si sos agente de retención, agregá las retenciones de Ganancias o IIBB para generar su Certificado PDF.',
-        tip: 'Un cobro o pago en estado Borrador todavía no mueve el saldo de la caja ni del banco.',
+        body: 'Seleccioná el proveedor y las facturas a cancelar, o dejá el proveedor vacío para un gasto operativo. Si sos agente de retención, agregá las retenciones de Ganancias o IIBB para generar su Certificado PDF. El centro de costo alimenta el presupuesto por centro.',
+        tip: '¿Pagás un impuesto con VEP (IIBB, monotributo, tasas)? Cargá el número de volante, el período y la jurisdicción en la sección VEP, y elegí la cuenta pasiva a cancelar cuando estés depositando una obligación ya devengada. Un cobro o pago en Borrador todavía no mueve el saldo.',
       },
     ],
   });
@@ -62,8 +62,8 @@ export function registerTesoreriaTours() {
         target: '[data-tour="page-header"]',
         title: 'Flujo de Caja Proyectado',
         whatIsIt: 'Te muestra cuánto dinero vas a tener disponible en las próximas semanas.',
-        body: 'Combina tu saldo actual en cajas/bancos con facturas por cobrar, facturas por pagar, cheques a vencer y gastos fijos proyectados (ej. alquileres).',
-        tip: 'Te avisa con anticipación si en alguna fecha futura podés quedar corto de liquidez.',
+        body: 'Combina tu saldo actual en cajas/bancos con facturas por cobrar, facturas por pagar, cheques a vencer y gastos fijos proyectados (ej. alquileres). Las plantillas recurrentes de Contabilidad alimentan solas esta proyección.',
+        tip: 'Los indicadores de arriba (Ciclo de caja, Cobranza, Pago y Stock, últimos 90 días) resumen en días cuánto queda tu plata inmovilizada entre pagar y cobrar; si el ciclo se alarga, revisá plazos de cobro y stock parado.',
       },
       {
         id: 'tes-concil',

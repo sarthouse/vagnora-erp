@@ -18,7 +18,7 @@
    Los componentes deben consumir esta capa.
 3. **Contenido y papel (no son tema)**: `--swatch-*` (colores de celda
    elegibles por el usuario en la hoja) y `--doc-paper-*` (previsualización
-   de documento/PDF) se definen solo en `:root` y **no se remapean** en
+   de documento/PDF) se definen solo en `:root` y **no se remapean**
    oscuro, a propósito.
 4. **Compatibilidad**: aliases legados (`--muted`, `--surface-2`,
    `--bg-soft`) apuntan a la capa semántica; no usarlos en código nuevo.
@@ -38,7 +38,7 @@ La escala de capas (`--z-sticky/topbar/drawer/palette/modal/tour/dropdown`,
 
 ## Reglas para UI nueva
 
-- Consumir **tokens semánticos**; nunca hex/`rgb()`/`rgba()` fuera de
+- Consumir **tokens semánticos**; nunca hex/`rgb()`/`rgba()` fuera
   `tokens.css` (salvo las excepciones de abajo).
 - Radio y sombras por token (`--radius*`, `--shadow-*`), no valores sueltos.
 - Nada de `style="…"` en templates salvo ancho/alto puntual justificado;
@@ -65,7 +65,7 @@ npm run ui:audit     # conteos: hex/rgb fuera de tokens, z-index literales,
                      # accesibilidad (foco visible, outline sin reemplazo,
                      # img sin alt, trap de foco en modales, contraste).
 npm run ui:screens   # por archivo de public/modules/: motores consumidos,
-                     # clasificación (§16 declarativa / custom / exenta)
+                     # clasificación (declarativa / custom / exenta)
                      # y patrones locales detectados (badges, toolbars,
                      # empty-states, chips, cards, style inline).
 ```
@@ -79,10 +79,10 @@ justificado, se documenta ahí con su motivo, no se esconde.
 
 ## Estado al implementar este documento (Fases 0–4)
 
-- CSS fuera de `tokens.css` en **0 hex y 0 rgb/rgba** (medido por
+- CSS fuera de `tokens.css` en **0 hex y 0 rgb/rgba** (medido
   `ui:audit`); los únicos literales que quedan en `public/` están en los
   archivos exceptuados de arriba.
 - Deuda conocida y medida: `border-radius:<px>` literales y
   `!important` no legítimos (conteos en el reporte de `ui:audit`), y
-  vistas custom anteriores al estándar de metadata (§16) listadas por
+  vistas custom anteriores al estándar de metadata listadas
   `ui:screens` como "custom sobre motores".

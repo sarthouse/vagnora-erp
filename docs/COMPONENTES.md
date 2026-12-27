@@ -1,12 +1,12 @@
 # Biblioteca de componentes UI — Vagnora ERP
 
 > Catálogo vivo de los componentes visuales del ERP: qué existe, dónde vive y cuándo usarlo.
-> **Regla de oro:** ningún componente nuevo se inventa en una vista — se busca acá primero; si falta, se crea en `public/lib/engine/` o `public/styles/` (tokens + `components.css`/`controls.css`) y se suma a este catálogo. Ver `DEVELOPMENT_RULES.md` §16 (vistas por metadata) y §8 (motores agnósticos).
+> **Regla de oro:** ningún componente nuevo se inventa en una vista — se busca acá primero; si falta, se crea en `public/lib/engine/` o `public/styles/` (tokens + `components.css`/`controls.css`) y se suma a este catálogo. Ver `DEVELOPMENT_RULES.md` (vistas por metadata) y (motores agnósticos).
 
 ## Estructura (capas)
 
 | Capa | Dónde | Qué contiene |
-| :--- | :--- | :--- |
+|:--- |:--- |:--- |
 | Tokens | `public/styles/tokens.css` | Colores, tipografía (`--fs-*`), espaciado (`--sp-*`), densidad única compacta (`--control-height`, `--cell-*`), radios, sombras, z-index |
 | Componentes CSS | `public/styles/components.css` · `controls.css` | Botones, badges, tarjetas, tablas, pills, inputs/selects/combos |
 | Motores JS | `public/lib/engine/` | Render de página, tabla, formulario, ficha, hoja, gráficos, modales, autocompletadores |
@@ -15,7 +15,7 @@
 ## Controles y acciones
 
 | Componente | Uso / API | Notas |
-| :--- | :--- | :--- |
+|:--- |:--- |:--- |
 | Botón | `.btn` · `.btn-primary` (una por pantalla) · `.btn-secondary` · `.btn-danger` · `.btn-sm` · `.btn-icon` (`-primary/-success/-danger`) | Estados `:hover/:active/:disabled` y foco visible globales. Íconos solo vía `renderActionBtn({icon,title,attrs})` (siempre con `title`/`aria-label`); acciones principales con texto |
 | Pills de filtro | `.pill-group` + `.pill` (vía `renderFilterBar`) | Alto = `--control-height`, alineadas con inputs de la misma fila |
 | Badge de estado | `.badge` + tonos (`-confirmado/-info/-ok/-parcial/-warn/-cancelado/-danger/-mutado`) vía `badgeForEstado` / `badgeForTipo` | `inline-flex` con `nowrap` (alínea centrado en filas); nunca colores ad-hoc por vista. **En tablas sin pill:** el badge no lleva fondo propio y la **celda entera** se tiñe con el fondo del tono (`td:has(.badge-…)`) — el texto conserva el color oscuro del tono para lectura |
@@ -33,9 +33,9 @@
 ## Estructura de pantalla
 
 | Componente | Uso / API | Notas |
-| :--- | :--- | :--- |
+|:--- |:--- |:--- |
 | Página | `mountPageView` (layoutEngine) | Cabecera, acciones, KPIs y solapas estándar; prohibido armar `<div class="page-header">` a mano |
-| Vista por entidad | `mountEntityView` (viewEngine) | Definición por metadata: datasource, filtros, KPIs y modos (solo vistas alternativas; alta/edición = ruta de detalle) — estándar §16 |
+| Vista por entidad | `mountEntityView` (viewEngine) | Definición por metadata: datasource, filtros, KPIs y modos (solo vistas alternativas; alta/edición = ruta de detalle) — estándar |
 | Ficha de documento | `mountDetailView` + `mountViewSchema` | Dos contenedores de igual alto: ficha —header siempre visible, stepper de estados, botones inteligentes, solapas propias— y lateral Actividad y tareas (ver fila siguiente); sin KPIs |
 | Panel lateral de actividad | Lateral de `mountDetailView` + `renderMetaPanel` (`public/lib/metaPanel.js`) | Se monta solo cuando la ficha declara `meta` (salvo `metaLateral: false`): auditoría siempre visible, tareas vinculadas integradas, compositor único Nota interna/Mensaje al equipo y línea de tiempo filtrable por tipo junto al título. Toggle «Actividad y tareas» con contador (`ve-meta-count`) y estado persistido; cajón superpuesto en móvil. Modo `compacto` para el lateral |
 | Selector de fecha y hora | `mountDateTimePicker` (`public/lib/datetimePicker.js`) | Reemplaza al nativo `datetime-local`: grilla mensual, hora/minuto y período, estilos por tokens en ambos temas, volteo según espacio. El valor vive en un input oculto como hora pared en la zona configurada; respeta `hora_24` y `zona_horaria` de Parámetros técnicos vía `format.js`. Lo usan Conversaciones (programar) y `mountFormFields` |
@@ -46,7 +46,7 @@
 | Tabla de datos | `renderDataTable` (tableEngine) | Orden, agrupamiento, selección masiva, export CSV, selector de columnas persistido, **ancho de columnas persistido** (`resizable`, default activo) y anchos por definición (`width`/`minWidth` en la columna; el ancho guardado por el usuario gana). Restaurar desde el selector de columnas |
 | Hoja editable | `renderSpreadsheetTable` / `mountGoogleSheet` (sheetEngine) | Alta/edición inline tipo planilla (ABM simples y líneas de documento). Excepciones documentadas: mini-tablas de analítica `readOnly` compactas bajo gráficos (Woo/MeLi/MP), padrón SICOSS de empleados (carga masiva inline) y editores de chips agrupados de Variantes/Unidades (vía `renderDataTable` a medida) |
 | Gráficos | `renderComboFlowChart`, `renderGroupedBarsChart` (chartEngine) | Ejes/etiquetas vía configuración; thinning automático |
-| Vistas especiales | `renderKanbanBoard`, `renderGanttChart`, `renderCalendarView`, `renderHierarchyTree`, `renderGroupedList`, `renderMatrixTable` (viewsEngine/calendar/matrix) | Solo con datos reales de fechas/estados/jerarquía |
+| Vistas especiales | `renderKanbanBoard`, `renderGanttChart`, `renderCalendarView`, `renderHierarchyTree`, `renderGroupedList`, `renderMatrixTable` (viewsEngine/calendar/matrix) | Solo con datos reales de fechas/estados/jerarquía. `renderHierarchyTree`: búsqueda con ancestros + match resaltado, estado expandido/colapsado persistido por usuario (`persistKey`), expandir/colapsar todo, contador de nodos visibles, navegación por teclado (`role=tree`, roving tabindex, flechas/Enter) y alta de hijo inline vía `onAddChild` |
 | Modales | `createModal`, `showFormModal`, `showConfirmModal`, `showAlertModal` (modalEngine) | Prohibidos `alert/confirm` nativos y modales ad-hoc |
 | Editor de texto/bloques | `mountRichEditor`, `mountBlockEditor` | HTML enriquecido siempre sanitizado (`sanitizeRichHtml`) |
 
@@ -55,9 +55,9 @@
 - **Tokens siempre:** colores, tamaños y espaciados salen de `tokens.css` (`var(--color-*)`, `--fs-*`, `--sp-*`); prohibido hardcodear colores o `style="..."` inline en vistas.
 - **Sin estilos sueltos:** clases en `components.css`/`controls.css`/`engines.css` por familia; utilidades `sx-*` solo generadas por el codemod existente, no nuevas a mano.
 - **Accesibilidad:** foco visible global, `title`+`aria-label` en botones de ícono, errores de carga visibles (toast o estado con Reintentar, nunca `catch` silencioso).
-- **Lenguaje simple en pantalla:** nada de jerga técnica ni referencias a archivos de entorno (ver DEVELOPMENT_RULES §14).
+- **Lenguaje simple en pantalla:** nada de jerga técnica ni referencias a archivos de entorno (ver DEVELOPMENT_RULES).
 
 ## Deuda / backlog del catálogo
-- Unificar el render de campos: `showFormModal` ya delega en `mountFormFields`, pero la hoja de `mountViewSchema` tiene su propio renderer de campos en paralelo. Paso concreto: extender `mountFormFields` con modo solo-lectura y tipo `custom`, y hacer que la hoja delegue ahí (roadmap §3, fase d).
-- Mosaicos de Archivos como modo nuevo del selector (roadmap §5): mismo datasource que la lista, tarjetas con miniatura/ícono y Detalle con visor.
+- Unificar el render de campos: `showFormModal` ya delega en `mountFormFields`, pero la hoja de `mountViewSchema` tiene su propio renderer de campos en paralelo. Paso concreto: extender `mountFormFields` con modo solo-lectura y tipo `custom`, y hacer que la hoja delegue ahí (roadmap, fase d).
+- Mosaicos de Archivos como modo nuevo del selector (roadmap): mismo datasource que la lista, tarjetas con miniatura/ícono y Detalle con visor.
 - Alias legacy `comercial.*`: retirado de manifiestos, tours, rutas y UI; queda solo el shim de compatibilidad en `hasPermission` (`authService.js` + `app.js`) para claves/grupos viejos — retirar en un paso posterior cuando ningún dato lo necesite. Los nombres muertos `configuracion.*` ya fueron eliminados de los manifiestos.

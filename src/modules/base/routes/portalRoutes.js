@@ -139,6 +139,23 @@ export const portalPublicRouter = createRouter()
     const { buffer, filename } = await defaultPortalService.generarPdfDocumentoPorToken(params.token, params.tipo, params.docId);
     return sendPdf(res, buffer, filename);
   })
+  .get('/api/portal/public/:token/descargar', async ({ params, req, res }) => {
+    if (limitarPortalPublico(req, res, 'portal-public-lectura', 60, 60 * 1000)) return;
+    const { adjunto } = await defaultPortalService.resolverDescargaAdjunto(params.token);
+    const fs = await import('node:fs');
+    if (!adjunto.fullPath || !fs.existsSync(adjunto.fullPath)) {
+      res.writeHead(404, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ error: 'Archivo no encontrado' }));
+      return;
+    }
+    const safeInline = /^(image\/(png|jpeg|jpg|webp|gif)|application\/pdf|text\/plain)$/i.test(adjunto.mime_type || '');
+    res.writeHead(200, {
+      'Content-Type': safeInline ? adjunto.mime_type : 'application/octet-stream',
+      'Content-Disposition': `${safeInline ? 'inline' : 'attachment'}; filename="${encodeURIComponent(adjunto.nombre_original || 'archivo')}"`,
+      'X-Content-Type-Options': 'nosniff',
+    });
+    fs.createReadStream(adjunto.fullPath).pipe(res);
+  })
   .get('/api/portal/public/:token/pdf', async ({ params, req, res }) => {
     if (limitarPortalPublico(req, res, 'portal-public-lectura', 60, 60 * 1000)) return;
     const { buffer, filename } = await defaultPortalService.generarPdfPorToken(params.token);

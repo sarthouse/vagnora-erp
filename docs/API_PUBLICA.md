@@ -1,7 +1,7 @@
 # API pública REST & webhooks — Guía para integradores
 
 > Comportamiento real del código (`src/routes/api.js`, `apiKeyService.js`,
-> `webhookService.js`, `apiDocsService.js`). La referencia viva está en
+> `webhookService.js`, `apiDocsService.js`). La referencia viva está
 > `GET /api/docs/openapi.json` y en la UI: **Configuración → Integraciones →
 > «Abrir documentación API»** (`/sistema/integraciones/docs`).
 
@@ -10,7 +10,7 @@
 - Formato del token: `vg_live_` + 48 caracteres hex. Se crea desde
   **Integraciones → Claves de acceso** (solo administradores, con confirmación
   de contraseña) y se muestra **una sola vez**: en el servidor solo queda su
-  hash SHA-256. Si se pierde, hay que rotarlo (el token anterior deja de
+  hash SHA-256. Si se pierde, hay que rotarlo (el token anterior deja
   funcionar al instante).
 - Header en cada request: `Authorization: Bearer vg_live_TU_TOKEN`
   (también se acepta el prefijo legado `vng_live_`).
@@ -31,8 +31,30 @@
   permiso): `/api/usuarios*`, `/api/grupos*`, `/api/permisos*`,
   `/api/databases*`, `/api/api-keys*`, `/api/webhooks*`, `/api/modules*`,
   `/api/afip/generar-keys`, `/api/afip/subir-crt`, `/api/afip/entorno`.
-- `/api/v1/*` es la superficie versionada recomendada; es un alias de
+- `/api/v1/*` es la superficie versionada recomendada; es un alias
   `/api/*` que además devuelve los booleanos como `true/false` nativos.
+
+## Ejemplo mínimo
+
+```bash
+curl -H "Authorization: Bearer vg_live_TU_TOKEN" \
+  "http://localhost:3000/api/v1/contactos?page=1&pageSize=2"
+```
+
+Salida esperada (forma de todo listado paginado; los ítems traen los campos del recurso):
+
+```json
+{
+  "items": [
+    { "id": 1, "nombre": "Cliente Ejemplo", "es_cliente": 1 }
+  ],
+  "total": 1,
+  "page": 1,
+  "pageSize": 2
+}
+```
+
+Un error, en cambio, siempre tiene esta forma: `{ "error": "Clave inválida o ausente" }` con el código HTTP de la tabla siguiente.
 
 ## Paginación
 
@@ -62,6 +84,13 @@ Todos los errores responden `{ "error": "<mensaje>" }`:
 
 Cada clave tiene su propio límite `rate_limit_rpm` (default 120, máx. 5000),
 configurable al crearla o editarla.
+
+**Límites vigentes de la API pública:** `pageSize` máximo 500; rate limit
+clave entre 1 y 5000 rpm (header `Retry-After` al exceder); sin límite
+tamaño de respuesta más allá de la paginación. Los límites de otros
+subsistemas (adjuntos 1–100 MB configurables, timeouts de 30 s a proveedores
+externos, cuotas de IA por usuario) son propios de cada integración y se
+documentan en [Integraciones](INTEGRACIONES.md).
 
 ## Webhooks salientes
 
@@ -126,7 +155,7 @@ Todo opera **como el usuario autenticado**: los directos solo se ven entre parti
 y los canales exigen membresía; no hay lectura global de conversaciones ajenas.
 
 - **Listados**: `GET /api/mensajes/conversaciones` (canales y directos con `total_mensajes`,
-  `no_leidos`, presencia, `yo` y `bot`), `GET /api/mensajes/bandeja` (notificaciones del
+  `no_leidos`, presencia, `yo` y `bot`), `GET /api/mensajes/bandeja` (notificaciones
   usuario; `no_leidas` cuenta el total sin leer y `?solo_no_leidas=1` filtra),
   `GET /api/mensajes/no-leidos/count`.
 - **Bandeja**: `POST /api/mensajes/bandeja/:id/leida` marca una leída,
@@ -145,7 +174,7 @@ y los canales exigen membresía; no hay lectura global de conversaciones ajenas.
   `cuerpo`/`adjunto_*` y `asunto: "Reenviado"`. Fijar: `POST /:id/fijar|desfijar`; reacciones: `POST /:id/reacciones` `{ emoji }`.
 - **Canales**: `POST /api/mensajes/canales`, `POST|DELETE /api/mensajes/canales/:id/miembros[/:usuarioId]`,
   `PUT /api/mensajes/canales/:id` (solo el creador), `POST /canales/:id/salir`, `POST /canales/:id/transferir`.
-- **Adjuntos**: `POST /api/mensajes/adjuntos` con `{ dataUrl, nombre }` (imágenes van por
+- **Adjuntos**: `POST /api/mensajes/adjuntos` con `{ dataUrl, nombre }` (imágenes van
   `POST /api/uploads/imagen`); se sirven por `GET /api/mensajes/adjuntos/:nombre` solo a quien
   puede ver el mensaje. `GET /api/mensajes/adjuntos-hilo?tipo=dm|canal&id=` lista los adjuntos de una conversación.
 - **Programados**: `POST /api/mensajes/programados` `{ destinatario_usuario_id | canal_id, cuerpo, adjunto_url, adjunto_nombre, programado_en }`,
@@ -173,7 +202,7 @@ y los canales exigen membresía; no hay lectura global de conversaciones ajenas.
 Contrato unificado por entidad (`contactos`, `productos`, `recetas`, `categorias`,
 `variantes`, `cuentas_contables`; con `fuente: "json"` también el resto del registro
 JSON). Acepta `rows` ya parseadas o `archivo_base64` de un XLSX, y el campo opcional
-`defaults` —objeto columna→valor que rellena celdas vacías o faltantes antes de
+`defaults` —objeto columna→valor que rellena celdas vacías o faltantes antes
 validar e importar—:
 
 - `GET /api/intercambio/entidades` — entidades soportadas.
@@ -207,7 +236,7 @@ Si el servidor tiene configurado `MAIL_WEBHOOK_SECRET`, un proveedor externo
 respuestas recibidas en:
 
 `POST /api/mail/entrantes/webhook` con header `X-Mail-Webhook-Secret: <secreto>`
-(sin él, la ruta no existe: 404). JSON esperado (tolerante a variantes de
+(sin él, la ruta no existe: 404). JSON esperado (tolerante a variantes
 proveedor): `from`/`remitente` (email o «Nombre <email>»), `subject`/`asunto`,
 `text`/`body` y `html`. La ingesta vincula el contacto por email del remitente
 y, si el asunto contiene un número de caso (`CAS-000123`), también el caso.

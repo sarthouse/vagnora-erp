@@ -171,8 +171,10 @@ function buildEmpresaPayload(b, cur = {}) {
     usa_presentaciones_ventas: b.usa_presentaciones_ventas !== undefined ? (b.usa_presentaciones_ventas ? 1 : 0) : (cur.usa_presentaciones_ventas ?? 0),
     pos_bloquear_sin_stock: b.pos_bloquear_sin_stock !== undefined ? (b.pos_bloquear_sin_stock ? 1 : 0) : (cur.pos_bloquear_sin_stock ?? 1),
     fichajes_habilitados: b.fichajes_habilitados !== undefined ? (b.fichajes_habilitados ? 1 : 0) : (cur.fichajes_habilitados ?? 1),
+    cobranza_email_habilitado: b.cobranza_email_habilitado !== undefined ? (b.cobranza_email_habilitado ? 1 : 0) : (cur.cobranza_email_habilitado ?? 0),
     pos_medio_pago_defecto: b.pos_medio_pago_defecto !== undefined ? (String(b.pos_medio_pago_defecto || '').trim() || 'Efectivo') : (cur.pos_medio_pago_defecto || 'Efectivo'),
     pos_tope_consumidor_final: b.pos_tope_consumidor_final !== undefined ? Math.max(0, Number(b.pos_tope_consumidor_final) || 0) : Math.max(0, Number(cur.pos_tope_consumidor_final) || 0),
+    compras_aprobacion_monto: b.compras_aprobacion_monto !== undefined ? Math.max(0, Number(b.compras_aprobacion_monto) || 0) : Math.max(0, Number(cur.compras_aprobacion_monto) || 0),
     pos_descuento_max_pct: b.pos_descuento_max_pct !== undefined ? Math.max(-1, Math.min(100, Number(b.pos_descuento_max_pct ?? -1))) : (cur.pos_descuento_max_pct ?? -1),
     pos_recargos_json: b.pos_recargos_json !== undefined ? sanitizarRecargosPos(b.pos_recargos_json) : (cur.pos_recargos_json || '{}'),
     pos_redondeo_vuelto: b.pos_redondeo_vuelto !== undefined ? Math.max(0, Number(b.pos_redondeo_vuelto) || 0) : (cur.pos_redondeo_vuelto ?? 0),
@@ -180,6 +182,11 @@ function buildEmpresaPayload(b, cur = {}) {
     alerta_backup_horas: b.alerta_backup_horas !== undefined ? Math.max(1, Math.trunc(Number(b.alerta_backup_horas) || 36)) : (cur.alerta_backup_horas ?? 36),
     alerta_cola_atraso_seg: b.alerta_cola_atraso_seg !== undefined ? Math.max(1, Math.trunc(Number(b.alerta_cola_atraso_seg) || 600)) : (cur.alerta_cola_atraso_seg ?? 600),
     alerta_consultas_lentas_hora: b.alerta_consultas_lentas_hora !== undefined ? Math.max(0, Math.trunc(Number(b.alerta_consultas_lentas_hora) || 0)) : (cur.alerta_consultas_lentas_hora ?? 10),
+    sms_eventos_json: (() => {
+      const raw = b.sms_eventos_json !== undefined ? b.sms_eventos_json : (cur.sms_eventos_json || '{}');
+      try { const parsed = typeof raw === 'string' ? JSON.parse(raw || '{}') : raw; return JSON.stringify(parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : {}); }
+      catch { return '{}'; }
+    })(),
     invariantes_saldo_json: (() => {
       const raw = b.invariantes_saldo_json !== undefined ? b.invariantes_saldo_json : (cur.invariantes_saldo_json || '[]');
       try { const parsed = typeof raw === 'string' ? JSON.parse(raw || '[]') : raw; return JSON.stringify(Array.isArray(parsed) ? parsed : []); }

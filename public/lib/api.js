@@ -102,6 +102,9 @@ const CONFIRM_BEFORE_SEND = [
   { method: 'POST', path: '/api/afip/generar-keys', label: 'generar claves criptográficas AFIP' },
   { method: 'POST', path: '/api/afip/subir-crt', label: 'cargar certificado AFIP' },
   { method: 'PUT', path: '/api/afip/entorno', label: 'cambiar entorno AFIP' },
+  { method: 'POST', path: '/api/tesoreria/plan-cuentas/aplicar-plantilla', label: 'aplicar la plantilla de plan de cuentas' },
+  { method: 'POST', path: '/api/contabilidad/cierres-mensuales', label: 'cerrar el mes contable' },
+  { method: 'POST', path: '/api/config/backups/restaurar-archivo', label: 'restaurar una base desde un archivo de respaldo' },
 ];
 
 function confirmLabelFor(url, method) {

@@ -2,6 +2,7 @@ node_modules/
 db/*.sqlite
 db/*.sqlite-wal
 db/*.sqlite-shm
+db/backups/
 db/afip_xml/
 db/afip_crts/
 *.crt

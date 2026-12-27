@@ -12,6 +12,21 @@ const ESTADOS_VALIDOS = new Set(Object.values({
 }));
 const ESTADOS_CERRADOS = new Set([ESTADOS_TAREA.COMPLETADA, ESTADOS_TAREA.CANCELADA]);
 const PRIORIDADES_VALIDAS = new Set(['Baja', 'Media', 'Alta', 'Urgente']);
+const RECURRENCIAS_VALIDAS = new Set(['diaria', 'semanal', 'mensual']);
+
+function sumarRecurrenciaIso(iso, recurrencia) {
+  const base = cut10(iso) || hoyIso();
+  if (recurrencia === 'diaria') return addDaysIso(base, 1);
+  if (recurrencia === 'semanal') return addDaysIso(base, 7);
+  if (recurrencia === 'mensual') {
+    const [y, m, d] = base.split('-').map(Number);
+    const destino = new Date(Date.UTC(y || 2026, (m || 1), 1));
+    const diasMes = new Date(Date.UTC(destino.getUTCFullYear(), destino.getUTCMonth() + 1, 0)).getUTCDate();
+    destino.setUTCDate(Math.min(d || 1, diasMes));
+    return destino.toISOString().slice(0, 10);
+  }
+  return base;
+}
 
 const hoyIso = () => new Date().toISOString().slice(0, 10);
 const cut10 = (v) => String(v || '').slice(0, 10);
@@ -267,6 +282,8 @@ export class TareaService {
       parent_tarea_id: toId(b.parent_tarea_id),
       bloqueada_por_id: toId(b.bloqueada_por_id),
       horas_estimadas: toHours(b.horas_estimadas),
+      recurrencia: RECURRENCIAS_VALIDAS.has(b.recurrencia) ? b.recurrencia : '',
+      tarea_origen_id: toId(b.tarea_origen_id),
       etiquetas_json: JSON.stringify(normalizarEtiquetas(b.etiquetas)),
       checklist_json: JSON.stringify(normalizarChecklist(b.checklist)),
     };
@@ -314,6 +331,10 @@ export class TareaService {
       parent_tarea_id: pick('parent_tarea_id', toId(b.parent_tarea_id)),
       bloqueada_por_id: pick('bloqueada_por_id', toId(b.bloqueada_por_id)),
       horas_estimadas: pick('horas_estimadas', toHours(b.horas_estimadas)),
+      recurrencia: b.recurrencia !== undefined
+        ? (RECURRENCIAS_VALIDAS.has(b.recurrencia) ? b.recurrencia : '')
+        : ex.recurrencia,
+      tarea_origen_id: pick('tarea_origen_id', toId(b.tarea_origen_id)),
       etiquetas_json: b.etiquetas !== undefined ? JSON.stringify(normalizarEtiquetas(b.etiquetas)) : (ex.etiquetas_json || '[]'),
       checklist_json: b.checklist !== undefined ? JSON.stringify(normalizarChecklist(b.checklist)) : (ex.checklist_json || '[]'),
     };
@@ -333,9 +354,48 @@ export class TareaService {
       }
       if (nextEstado === ESTADOS_TAREA.COMPLETADA && ex.estado !== ESTADOS_TAREA.COMPLETADA) {
         this._emitirTarea('tarea.completada', tareaAhora, user);
+        this._generarSiguienteRecurrente(tareaAhora, user);
       }
     }
     return actualizado;
+  }
+
+  /**
+   * Serie recurrente (§31 acotado): al completarse una tarea con
+   * recurrencia se crea la siguiente (nunca se reabre la anterior).
+   * Limpiar `recurrencia` pausa la serie. Idempotente por tarea_origen_id.
+   */
+  _generarSiguienteRecurrente(tarea, user = null) {
+    const recurrencia = RECURRENCIAS_VALIDAS.has(tarea.recurrencia) ? tarea.recurrencia : '';
+    if (!recurrencia) return null;
+    const yaExiste = this.tareaRepo.query().where('tarea_origen_id', Number(tarea.id)).first();
+    if (yaExiste) return yaExiste.id;
+    const baseVenc = tarea.fecha_vencimiento || tarea.fecha_inicio || hoyIso();
+    const id = this.tareaRepo.create({
+      titulo: tarea.titulo,
+      descripcion: tarea.descripcion || '',
+      estado: ESTADOS_TAREA.PENDIENTE,
+      prioridad: PRIORIDADES_VALIDAS.has(tarea.prioridad) ? tarea.prioridad : 'Media',
+      fecha_inicio: baseVenc,
+      fecha_vencimiento: sumarRecurrenciaIso(baseVenc, recurrencia),
+      responsable_id: tarea.responsable_id || null,
+      contacto_id: tarea.contacto_id || null,
+      referencia_tipo: tarea.referencia_tipo || '',
+      referencia_id: tarea.referencia_id || null,
+      orden: tarea.orden || 0,
+      completada_en: null,
+      proyecto_id: tarea.proyecto_id || null,
+      hito_id: tarea.hito_id || null,
+      parent_tarea_id: null,
+      bloqueada_por_id: null,
+      horas_estimadas: toHours(tarea.horas_estimadas),
+      recurrencia,
+      tarea_origen_id: Number(tarea.id),
+      etiquetas_json: tarea.etiquetas_json || '[]',
+      checklist_json: JSON.stringify(normalizarChecklist(tarea.checklist_json).map((it) => ({ ...it, hecho: false }))),
+    }, user);
+    this._asegurarSeguidor(id, tarea.responsable_id);
+    return id;
   }
 
   deleteTarea(id) {

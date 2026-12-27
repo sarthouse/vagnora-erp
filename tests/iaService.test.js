@@ -102,3 +102,83 @@ test('IaService: preguntar soporta Gemini, OpenAI y Anthropic y respeta feature 
   await svc.preguntar(admin, '6');
   await assert.rejects(() => svc.preguntar(admin, '7'), /Demasiadas consultas/);
 });
+
+test('IaService Bot v2: elige herramienta, ejecuta y redacta solo con los datos; error y respuesta directa sin segunda llamada', async () => {
+  const admin = { id: 1, empresa_id: 1, es_admin: true };
+
+  const makeSvc = (seq) => {
+    const calls = [];
+    const cfgRepo = createMemCfgRepo();
+    const svc = new IaService({
+      cfgRepo,
+      featureFn: () => true,
+      fetchFn: async (url, init) => {
+        calls.push({ url, init });
+        const text = seq[Math.min(calls.length - 1, seq.length - 1)];
+        return { ok: true, json: async () => ({ candidates: [{ content: { parts: [{ text }] } }] }) };
+      },
+    });
+    svc.guardarConfig(admin, { proveedor: 'gemini', api_key: 'gm-key', activo: true });
+    return { svc, calls };
+  };
+
+  const catalogo = [{ nombre: 'ventas_periodo', descripcion: 'Ventas del período', parametros: { desde: 'AAAA-MM-DD' } }];
+
+  // Herramienta: 2 llamadas y el texto final sale de los datos devueltos.
+  {
+    const { svc, calls } = makeSvc([
+      '{"herramienta":"ventas_periodo","argumentos":{"desde":"2026-11-01"}}',
+      'Vendiste $ 1.000 en noviembre.',
+    ]);
+    const ejecutada = [];
+    const r = await svc.preguntarConHerramientas(admin, '¿Cuánto vendí en noviembre?', {
+      herramientas: catalogo,
+      ejecutar: async (nombre, args) => { ejecutada.push([nombre, args]); return { total: 1000, cantidad: 2 }; },
+    });
+    assert.equal(r, 'Vendiste $ 1.000 en noviembre.');
+    assert.equal(calls.length, 2);
+    assert.deepEqual(ejecutada, [['ventas_periodo', { desde: '2026-11-01' }]]);
+    assert.match(calls[1].init.body, /Datos del ERP/);
+    assert.match(calls[1].init.body, /1000/);
+  }
+
+  // Respuesta directa: 1 llamada.
+  {
+    const { svc, calls } = makeSvc(['{"respuesta":"Hola, ¿en qué ayudo?"}']);
+    const r = await svc.preguntarConHerramientas(admin, 'Hola', {
+      herramientas: catalogo,
+      ejecutar: async () => { throw new Error('no debería ejecutarse'); },
+    });
+    assert.equal(r, 'Hola, ¿en qué ayudo?');
+    assert.equal(calls.length, 1);
+  }
+
+  // Resumir/sugerir (§39): el prompt lleva el transcripto acotado y las
+  // instrucciones de no inventar / solo borrador.
+  {
+    const { svc, calls } = makeSvc(['Resumen: acuerdo el jueves.', 'Perfecto, nos vemos el jueves.']);
+    const mensajes = [
+      { remitente_nombre: 'Ana', cuerpo: '¿Llega el papel el jueves?', creado_en: '2026-11-10T10:00:00Z' },
+      { remitente_nombre: 'Beto', cuerpo: 'Sí, confirmado.', creado_en: '2026-11-10T10:05:00Z' },
+    ];
+    const resumen = await svc.resumirHilo(admin, mensajes);
+    assert.equal(resumen, 'Resumen: acuerdo el jueves.');
+    assert.match(calls[0].init.body, /papel el jueves/);
+    assert.match(calls[0].init.body, /no lo completes|no inventes|Solo lo que|efectivamente se dijo/);
+
+    const borrador = await svc.sugerirRespuesta(admin, mensajes, { miNombre: 'Ana' });
+    assert.equal(borrador, 'Perfecto, nos vemos el jueves.');
+    await assert.rejects(() => svc.resumirHilo(admin, []), /No hay mensajes/);
+  }
+
+  // Error de la herramienta (p. ej. permiso): mensaje legible, sin segunda llamada.
+  {
+    const { svc, calls } = makeSvc(['{"herramienta":"saldo_caja","argumentos":{}}']);
+    const r = await svc.preguntarConHerramientas(admin, '¿Cuánta plata hay en caja?', {
+      herramientas: catalogo,
+      ejecutar: async () => { throw new Error('No tenés permiso para eso (tesoreria.ver).'); },
+    });
+    assert.match(r, /No pude consultar eso:.*tesoreria\.ver/);
+    assert.equal(calls.length, 1);
+  }
+});

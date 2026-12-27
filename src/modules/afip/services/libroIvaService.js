@@ -619,6 +619,60 @@ export function exportLibroIvaTxt({ tipo = 'ventas', desde = '', hasta = '' } = 
   };
 }
 
+/**
+ * Analítico de retenciones/percepciones SUFRIDAS por impuesto (insumo de la
+ * liquidación de Ganancias/IIBB): percepciones sufridas en compras +
+ * retenciones sufridas en ventas, agrupadas por configuración impositiva.
+ */
+export function getRetencionesSufridasAnalitico({ desde = '', hasta = '' } = {}) {
+  const r2 = (n) => Math.round((Number(n) || 0) * 100) / 100;
+  const grupos = new Map();
+  const acumular = (filas, origen) => {
+    for (const f of filas || []) {
+      const clave = f.impuesto_id ? `imp:${f.impuesto_id}` : `nom:${f.nombre || ''}`;
+      if (!grupos.has(clave)) {
+        grupos.set(clave, {
+          impuesto_id: f.impuesto_id ? Number(f.impuesto_id) : null,
+          nombre: f.nombre || 'Sin nombre',
+          codigo_regimen: f.codigo_regimen || '',
+          jurisdiccion_codigo: f.jurisdiccion_codigo || '',
+          compras: 0,
+          ventas: 0,
+          total: 0,
+        });
+      }
+      const g = grupos.get(clave);
+      g[origen] = r2(g[origen] + Number(f.monto || 0));
+      g.total = r2(g.compras + g.ventas);
+    }
+  };
+
+  const qbC = compraImpuestoRepo.query('ci')
+    .select('ci.impuesto_id', "COALESCE(ic.nombre, ci.nombre) AS nombre", "COALESCE(ic.codigo_regimen, '') AS codigo_regimen", "COALESCE(ic.jurisdiccion_codigo, '') AS jurisdiccion_codigo", 'SUM(ci.monto) AS monto')
+    .innerJoin('compras', 'c', 'c.id', 'ci.compra_id')
+    .leftJoin('impuestos_config', 'ic', 'ic.id', 'ci.impuesto_id')
+    .where('ci.tipo', TIPOS_IMPUESTO.PERCEPCION)
+    .where('c.estado', ESTADOS_COMPRA.CONFIRMADO)
+    .groupBy('ci.impuesto_id', 'ci.nombre', 'ic.nombre', 'ic.codigo_regimen', 'ic.jurisdiccion_codigo');
+  if (desde) qbC.where('c.fecha', '>=', desde);
+  if (hasta) qbC.where('c.fecha', '<=', hasta);
+  acumular(qbC.all(), 'compras');
+
+  const qbV = ventaImpuestoRepo.query('vi')
+    .select('vi.impuesto_id', "COALESCE(ic.nombre, vi.nombre) AS nombre", "COALESCE(ic.codigo_regimen, '') AS codigo_regimen", "COALESCE(ic.jurisdiccion_codigo, '') AS jurisdiccion_codigo", 'SUM(vi.monto) AS monto')
+    .innerJoin('ventas', 'v', 'v.id', 'vi.venta_id')
+    .leftJoin('impuestos_config', 'ic', 'ic.id', 'vi.impuesto_id')
+    .where('vi.tipo', TIPOS_IMPUESTO.RETENCION)
+    .whereIn('v.estado', [ESTADOS_VENTA.CONFIRMADA, ESTADOS_VENTA.ENTREGADA])
+    .groupBy('vi.impuesto_id', 'vi.nombre', 'ic.nombre', 'ic.codigo_regimen', 'ic.jurisdiccion_codigo');
+  if (desde) qbV.where('v.fecha', '>=', desde);
+  if (hasta) qbV.where('v.fecha', '<=', hasta);
+  acumular(qbV.all(), 'ventas');
+
+  const filas = [...grupos.values()].sort((a, b) => b.total - a.total);
+  return { desde: desde || null, hasta: hasta || null, filas, total: r2(filas.reduce((s, f) => s + f.total, 0)) };
+}
+
 export function getLibroAuxiliar({ categoria = 'percepciones', jurisdiccion_codigo = '', desde = '', hasta = '' } = {}) {
   const rows = [];
 

@@ -16,6 +16,8 @@ import { specCuentaCorriente } from '../print/cuentaCorrienteDeclarativo.js';
 import { getMargenConsolidado } from '../services/margenConsolidadoService.js';
 import { defaultConciliacionBancariaService } from '../services/conciliacionBancariaService.js';
 import { defaultPrestamoService } from '../services/prestamoService.js';
+import * as indSvc from '../services/indicadoresService.js';
+import * as cobranzaSvc from '../services/cobranzaService.js';
 import { defaultIndicesService } from '../services/indicesService.js';
 import { specCarpetaCredito } from '../print/carpetaCreditoDeclarativo.js';
 
@@ -158,7 +160,8 @@ const router = createRouter()
     orNotFound(tesSvc.archivarPago(Number(params.id), body?.archivado !== false, user), 'Pago no encontrado');
     return { ok: true };
   }, { status: 200 })
-  .post('/api/tesoreria/pagos/:id/anular', ({ params, user }) => {
+  .post('/api/tesoreria/pagos/:id/anular', ({ req, res, params, body, user }) => {
+    if (requirePasswordConfirmation(req, res, user, body || {}, { actionLabel: 'anular el pago' })) return;
     orNotFound(tesSvc.anularPago(Number(params.id), user), 'Pago no encontrado');
     return { ok: true };
   }, { status: 200 })
@@ -176,7 +179,8 @@ const router = createRouter()
     orNotFound(tesSvc.archivarCobro(Number(params.id), body?.archivado !== false, user), 'Cobro no encontrado');
     return { ok: true };
   }, { status: 200 })
-  .post('/api/tesoreria/cobros/:id/anular', ({ params, user }) => {
+  .post('/api/tesoreria/cobros/:id/anular', ({ req, res, params, body, user }) => {
+    if (requirePasswordConfirmation(req, res, user, body || {}, { actionLabel: 'anular el cobro' })) return;
     orNotFound(tesSvc.anularCobro(Number(params.id), user), 'Cobro no encontrado');
     return { ok: true };
   }, { status: 200 })
@@ -199,6 +203,10 @@ const router = createRouter()
     cuenta_id: query.get('cuenta_id') || undefined,
   }))
   .get('/api/tesoreria/flujo-operativo', () => tesSvc.getFlujoOperativo())
+  .get('/api/tesoreria/indicadores', ({ query }) => indSvc.getIndicadores({
+    desde: query.get('desde') || undefined,
+    hasta: query.get('hasta') || undefined,
+  }))
   .get('/api/tesoreria/flujo-proyectado', ({ query }) => tesSvc.getFlujoProyectado({
     desde: query.get('desde') || undefined,
     hasta: query.get('hasta') || undefined,
@@ -216,6 +224,10 @@ const router = createRouter()
 
   // --- CONTABILIDAD / ASIENTOS / PLAN CUENTAS / DIARIOS ---
   .post('/api/tesoreria/asientos/:id/revertir', ({ params, body }) => ({ id: asientoSvc.revertirAsiento(Number(params.id), body || {}) }))
+  .post('/api/tesoreria/asientos/:id/confirmar', async ({ params, user }) => orNotFound(
+    await asientoSvc.confirmarAsiento(Number(params.id), user),
+    'Asiento no encontrado',
+  ), { status: 200 })
   .get('/api/tesoreria/asientos/:id', ({ params }) => orNotFound(asientoSvc.getAsientoById(Number(params.id)), 'Asiento no encontrado'))
   .get('/api/tesoreria/asientos', ({ query }) => asientoSvc.listAsientos({
     diario_id: query.get('diario_id') || undefined,
@@ -249,6 +261,7 @@ const router = createRouter()
   })
   .get('/api/tesoreria/asientos-recurrentes', () => asientoSvc.listarRecurrentes())
   .post('/api/tesoreria/asientos-recurrentes', ({ body, user }) => asientoSvc.crearRecurrente(body || {}, user), { status: 201 })
+  .post('/api/tesoreria/asientos-recurrentes/generar', () => asientoSvc.generarAsientosRecurrentes())
   .put('/api/tesoreria/asientos-recurrentes/:id', ({ params, body, user }) => orNotFound(asientoSvc.actualizarRecurrente(Number(params.id), body || {}, user), 'Plantilla recurrente no encontrada'))
   .del('/api/tesoreria/asientos-recurrentes/:id', ({ params, user }) => ({ ok: orNotFound(asientoSvc.eliminarRecurrente(Number(params.id), user) ? true : null, 'Plantilla recurrente no encontrada') }))
   .get('/api/tesoreria/balance', ({ query }) => asientoSvc.getBalanceSumasYSaldos({ desde: query.get('desde') || undefined, hasta: query.get('hasta') || undefined }))
@@ -270,10 +283,22 @@ const router = createRouter()
     desde: query.get('desde') || undefined,
     hasta: query.get('hasta') || undefined,
   }))
+  .get('/api/tesoreria/presupuestos-cc/alertas', ({ query }) => contAvSvc.detectarDesviosPresupuesto({
+    periodo: query.get('periodo') || undefined,
+  }))
   .del('/api/tesoreria/presupuestos-cc/:id', ({ params, user }) => ({ ok: orNotFound(contAvSvc.eliminarPresupuesto(Number(params.id), user) ? true : null, 'Presupuesto no encontrado') }))
+  .get('/api/tesoreria/cobranza/cartera', () => cobranzaSvc.detectarCarteraVencida({}))
+  .get('/api/tesoreria/cobranza/gestiones', ({ query }) => cobranzaSvc.listarGestionesCobranza({
+    contacto_id: query.get('contacto_id') || undefined,
+    limite: query.get('limit') ? Number(query.get('limit')) : undefined,
+  }))
+  .post('/api/tesoreria/cobranza/procesar', async () => cobranzaSvc.procesarRecordatoriosCobranza({}), { status: 200 })
 
   .get('/api/tesoreria/plan-cuentas/plantillas', () => listPlanCuentasTemplates())
-  .post('/api/tesoreria/plan-cuentas/aplicar-plantilla', ({ body }) => applyPlanCuentasTemplate(db, body.plantilla_id), { status: 200 })
+  .post('/api/tesoreria/plan-cuentas/aplicar-plantilla', ({ req, res, body, user }) => {
+    if (requirePasswordConfirmation(req, res, user, body || {}, { actionLabel: 'aplicar la plantilla de plan de cuentas' })) return;
+    return applyPlanCuentasTemplate(db, body.plantilla_id);
+  }, { status: 200 })
   .get('/api/tesoreria/plan-cuentas', () => asientoSvc.planCuentaRepo.findAll())
   .post('/api/tesoreria/plan-cuentas', ({ body }) => { asientoSvc.planCuentaRepo.validate(body); return { id: asientoSvc.planCuentaRepo.create(body) }; })
   .put('/api/tesoreria/plan-cuentas/:id', ({ params, body }) => {

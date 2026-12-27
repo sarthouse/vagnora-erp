@@ -43,6 +43,7 @@ export const TESORERIA_MODELS = {
       compra_id: { type: 'INTEGER', references: 'compras(id)', onDelete: 'SET NULL' },
       plan_cuenta_id: { type: 'INTEGER', references: 'plan_cuentas(id)', onDelete: 'SET NULL' },
       categoria_gasto: { type: 'TEXT', default: 'Proveedores' },
+      centro_costo: { type: 'TEXT', default: '' },
       concepto: { type: 'TEXT', default: '' },
       metodo_pago_id: { type: 'INTEGER', references: 'metodos_pago(id)', onDelete: 'SET NULL' },
       metodo: { type: 'TEXT', default: 'Transferencia' },
@@ -53,12 +54,19 @@ export const TESORERIA_MODELS = {
       tipo_cambio: { type: 'REAL', notNull: true, default: 1 },
       estado: { type: 'TEXT', notNull: true, default: 'Confirmado' },
       observaciones: { type: 'TEXT', default: '' },
+      numero_vep: { type: 'TEXT', default: '' },
+      periodo_impuesto: { type: 'TEXT', default: '' },
+      jurisdiccion_codigo: { type: 'TEXT', default: '' },
+      monto_impuesto_integrado: { type: 'REAL', notNull: true, default: 0 },
+      monto_jubilacion: { type: 'REAL', notNull: true, default: 0 },
+      monto_obra_social: { type: 'REAL', notNull: true, default: 0 },
       snapshot_json: { type: 'TEXT', default: '' },
       archivado: { type: 'INTEGER', notNull: true, default: 0, boolean: true },
       version: { type: 'INTEGER', notNull: true, default: 1 },
     },
     indexes: [
       { name: 'idx_pagos_compra', columns: ['compra_id'] },
+      { name: 'idx_pagos_vep', columns: ['empresa_id', 'numero_vep'] },
       { name: 'idx_pagos_contacto_fecha', columns: ['contacto_id', 'fecha'] },
       { name: 'idx_pagos_cuenta', columns: ['cuenta_id', 'fecha'] },
     ],
@@ -214,6 +222,24 @@ export const TESORERIA_MODELS = {
     ],
   },
 
+  cobranza_gestiones: {
+    table: 'cobranza_gestiones',
+    audit: true,
+    defaultOrder: 'fecha DESC, id DESC',
+    fields: {
+      contacto_id: { type: 'INTEGER', notNull: true, references: 'contactos(id)', onDelete: 'CASCADE' },
+      canal: { type: 'TEXT', notNull: true, default: 'email', enum: ['email', 'sms'] },
+      escalon: { type: 'TEXT', notNull: true, default: 'primer_aviso' },
+      fecha: { type: 'TEXT', notNull: true, default: '' },
+      total_vencido: { type: 'REAL', notNull: true, default: 0 },
+      resultado: { type: 'TEXT', notNull: true, default: 'enviado', enum: ['enviado', 'fallido'] },
+      detalle: { type: 'TEXT', default: '' },
+    },
+    indexes: [
+      { name: 'idx_cobranza_gestiones_contacto', columns: ['empresa_id', 'contacto_id', 'fecha'] },
+    ],
+  },
+
   flujo_proyecciones: {
     table: 'flujo_proyecciones',
     defaultOrder: 'fecha_inicio ASC, id ASC',
@@ -229,6 +255,7 @@ export const TESORERIA_MODELS = {
       fecha_fin: { type: 'TEXT', default: '' },
       activo: { type: 'INTEGER', notNull: true, default: 1, boolean: true },
       observaciones: { type: 'TEXT', default: '' },
+      plantilla_recurrente_id: { type: 'INTEGER', references: 'asientos_recurrentes(id)', onDelete: 'SET NULL' },
     },
   },
 

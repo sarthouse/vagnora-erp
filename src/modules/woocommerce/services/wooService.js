@@ -3,7 +3,6 @@ import { BaseRepository } from '../../../core/BaseRepository.js';
 import { encryptSecret, decryptSecret } from '../../../core/cryptoVault.js';
 import { MODELS } from '../../../db/models.js';
 import { createLogger } from '../../../core/logger.js';
-import { agregarSeriePorPeriodo, normalizarAgrupacion, rangoUltimosDias } from '../../../core/analyticsSeries.js';
 import { getCurrentDbName, runWithDatabase } from '../../../db.js';
 import { getActiveEmpresaId, runWithEmpresa } from '../../../core/empresaContext.js';
 import { listDatabases } from '../../base/services/dbManagerService.js';
@@ -15,6 +14,9 @@ import { buscarVentaPorClaveExterna } from '../../base/services/clavesExternasSe
 import { normalizarCondicionIva } from '../../afip/services/fiscalRules.js';
 import { extraerIdsMpPagoDesdeMeta, extraerIdsMpPreferenciaDesdeMeta } from './mpMeta.js';
 import { createPlantilla, calcularStockDisponibleProducto, upsertVinculoProductoTienda, resolverVinculoPorItem, resolverVinculoPorProducto, vinculoProductoTiendaRepo } from '../../inventario/services/productoService.js';
+import { crearReservaPedido, liberarReservaPedido } from '../../inventario/services/reservaPedidoHelper.js';
+import { resolveLocalProducto } from './wooProductoResolver.js';
+export { getWooAnalytics } from './wooAnalyticsService.js';
 import { getJurisdiccionByProvincia } from '../../../../public/lib/jurisdicciones.js';
 import { TIPOS_DOCUMENTO_IDENTIDAD, normalizarTipoDocumentoIdentidad, ESTADOS_PEDIDO_WOO, ETIQUETAS_ESTADO_PEDIDO_WOO, ESTADOS_PEDIDO_WOO_VENTA_DEFAULT, ESTADOS_PEDIDO_WOO_VENTA_PERMITIDOS } from '../../../../public/lib/ssotConstants.js';
 import {
@@ -50,6 +52,23 @@ export function parseWooEstadosVenta(value) {
   return out.length ? out : [...ESTADOS_PEDIDO_WOO_VENTA_DEFAULT];
 }
 
+/** Gateways permitidos por tienda (§40 previo): vacío = todos. Tokens de gateway Woo (`bacs`, `mercadopago`, …). */
+export function parseWooPaymentMethods(value) {
+  const raw = Array.isArray(value) ? value : String(value || '').split(',');
+  const out = [];
+  for (const item of raw) {
+    const tok = String(item || '').trim().toLowerCase();
+    if (/^[a-z0-9_\-]+$/.test(tok) && !out.includes(tok)) out.push(tok);
+  }
+  return out.slice(0, 20);
+}
+
+export function wooPagoHabilitado(cfg, paymentMethod) {
+  const permitidos = parseWooPaymentMethods(cfg?.payment_methods);
+  if (!permitidos.length) return true;
+  return permitidos.includes(String(paymentMethod || '').trim().toLowerCase());
+}
+
 export function wooEstadoVentaLabel(status) {
   const key = String(status || '').toLowerCase();
   return ETIQUETAS_ESTADO_PEDIDO_WOO[key] || status || '—';
@@ -74,6 +93,9 @@ export const wooDescuentoRepo = new BaseRepository({ model: MODELS.woo_descuento
 export const wooMetodoEnvioRepo = new BaseRepository({ model: MODELS.woo_metodos_envio });
 export const wooMetodoPagoRepo = new BaseRepository({ model: MODELS.woo_metodos_pago });
 export const wooSyncLogRepo = new BaseRepository({ model: MODELS.woo_sync_logs });
+export const wooTiendaGlobalRepo = new BaseRepository({ model: MODELS.woo_tiendas_globales });
+export const wooPedidoGlobalRepo = new BaseRepository({ model: MODELS.woo_pedidos_globales });
+export const wooPedidoEmpresaRepo = new BaseRepository({ model: MODELS.woo_pedido_empresas });
 
 const contactoRepo = new BaseRepository({ model: MODELS.contactos });
 const plantillaRepo = new BaseRepository({ model: MODELS.producto_plantillas });
@@ -161,23 +183,51 @@ export function getWooConfig({ unmask = false, tienda_id = null } = {}) {
     auto_confirmar_venta: 1,
     auto_registrar_cobro: 1,
     estados_venta: ESTADOS_PEDIDO_WOO_VENTA_DEFAULT.join(','),
+    payment_methods: '',
+    tienda_global_id: null,
+    publica_stock: 1,
+    publica_precio: 1,
+    reservar_al_ingresar: 0,
     fecha_corte_historico: '',
     modo_mock: 0,
   };
+  // Tienda global (§40): la conexión vive una sola vez; el perfil aporta lo
+  // que emite cada empresa. Si hay global vinculada, sus credenciales/meta
+  // pisan a las del perfil (rotación única para toda la tienda física).
+  let merged = base;
+  if (base.tienda_global_id) {
+    const g = wooTiendaGlobalRepo.findById(Number(base.tienda_global_id));
+    if (g) {
+      merged = {
+        ...base,
+        store_url: g.store_url || base.store_url,
+        consumer_key: g.consumer_key || base.consumer_key,
+        consumer_secret: g.consumer_secret || base.consumer_secret,
+        webhook_secreto_enc: g.webhook_secreto_enc || base.webhook_secreto_enc,
+        meta_key_dni: g.meta_key_dni || base.meta_key_dni,
+        meta_key_cuit: g.meta_key_cuit || base.meta_key_cuit,
+        meta_key_condicion_iva: g.meta_key_condicion_iva || base.meta_key_condicion_iva,
+        meta_key_tipo_documento: g.meta_key_tipo_documento || base.meta_key_tipo_documento,
+        validar_padron_afip: g.validar_padron_afip ?? base.validar_padron_afip,
+        ultimo_sync_pedidos_at: g.ultimo_sync_pedidos_at || base.ultimo_sync_pedidos_at || '',
+        activo: Number(g.activo) && Number(base.activo) ? 1 : 0,
+      };
+    }
+  }
   if (unmask) {
     return {
-      ...base,
-      consumer_key: decryptSecret(base.consumer_key || ''),
-      consumer_secret: decryptSecret(base.consumer_secret || ''),
-      webhook_secreto: base.webhook_secreto_enc ? decryptSecret(base.webhook_secreto_enc) : '',
+      ...merged,
+      consumer_key: decryptSecret(merged.consumer_key || ''),
+      consumer_secret: decryptSecret(merged.consumer_secret || ''),
+      webhook_secreto: merged.webhook_secreto_enc ? decryptSecret(merged.webhook_secreto_enc) : '',
     };
   }
   return {
-    ...base,
-    consumer_key: maskSecret(decryptSecret(base.consumer_key || '')),
-    consumer_secret: maskSecret(decryptSecret(base.consumer_secret || '')),
-    webhook_secreto: base.webhook_secreto_enc ? maskSecret(decryptSecret(base.webhook_secreto_enc)) : '',
-    has_webhook_secreto: Boolean(base.webhook_secreto_enc),
+    ...merged,
+    consumer_key: maskSecret(decryptSecret(merged.consumer_key || '')),
+    consumer_secret: maskSecret(decryptSecret(merged.consumer_secret || '')),
+    webhook_secreto: merged.webhook_secreto_enc ? maskSecret(decryptSecret(merged.webhook_secreto_enc)) : '',
+    has_webhook_secreto: Boolean(merged.webhook_secreto_enc),
   };
 }
 
@@ -220,6 +270,11 @@ export function saveWooConfig(b = {}, user = null) {
     auto_confirmar_venta: b.auto_confirmar_venta !== undefined ? (Number(b.auto_confirmar_venta) ? 1 : 0) : (existing?.auto_confirmar_venta ?? 1),
     auto_registrar_cobro: b.auto_registrar_cobro !== undefined ? (Number(b.auto_registrar_cobro) ? 1 : 0) : (existing?.auto_registrar_cobro ?? 1),
     estados_venta: b.estados_venta !== undefined ? parseWooEstadosVenta(b.estados_venta).join(',') : parseWooEstadosVenta(existing?.estados_venta).join(','),
+    payment_methods: b.payment_methods !== undefined ? parseWooPaymentMethods(b.payment_methods).join(',') : parseWooPaymentMethods(existing?.payment_methods).join(','),
+    tienda_global_id: b.tienda_global_id !== undefined ? (b.tienda_global_id ? Number(b.tienda_global_id) : null) : (existing?.tienda_global_id || null),
+    publica_stock: b.publica_stock !== undefined ? (Number(b.publica_stock) ? 1 : 0) : (existing?.publica_stock ?? 1),
+    publica_precio: b.publica_precio !== undefined ? (Number(b.publica_precio) ? 1 : 0) : (existing?.publica_precio ?? 1),
+    reservar_al_ingresar: b.reservar_al_ingresar !== undefined ? (Number(b.reservar_al_ingresar) ? 1 : 0) : (existing?.reservar_al_ingresar ?? 0),
     fecha_corte_historico: b.fecha_corte_historico !== undefined ? String(b.fecha_corte_historico || '').trim() : (existing?.fecha_corte_historico || ''),
     modo_mock: b.modo_mock !== undefined ? (Number(b.modo_mock) ? 1 : 0) : (existing?.modo_mock ?? 0),
   };
@@ -235,6 +290,15 @@ export function saveWooConfig(b = {}, user = null) {
   const esDefault = b.es_default !== undefined ? (b.es_default ? 1 : 0) : (existing ? (existing.es_default ?? 1) : 1);
   payload.nombre_tienda = nombreTienda;
   payload.es_default = esDefault;
+
+  validarSolapesTiendaGlobal({
+    tienda_global_id: payload.tienda_global_id,
+    payment_methods: payload.payment_methods,
+    publica_stock: payload.publica_stock,
+    publica_precio: payload.publica_precio,
+    activo: payload.activo,
+    excluirId: existing?.id || null,
+  });
 
   let savedId = existing?.id || null;
   if (existing) {
@@ -263,9 +327,15 @@ export function validarFirmaWebhookWoo(secreto, rawBody, firmaB64) {
 }
 
 export function tiendasWooConSecretoWebhook() {
-  return wooConfigRepo.query().where('activo', 1).all()
+  const locales = wooConfigRepo.query().where('activo', 1).all()
     .map((row) => ({ id: row.id, empresa_id: row.empresa_id || 1, secreto: row.webhook_secreto_enc ? decryptSecret(String(row.webhook_secreto_enc)) : '' }))
     .filter((c) => c.secreto);
+  // §40: la firma de la tienda física es única (global); el webhook la
+  // resuelve contra la global y despacha a los perfiles por empresa.
+  const globales = wooTiendaGlobalRepo.query().where('activo', 1).limit(10000).all()
+    .map((row) => ({ id: null, global_id: row.id, empresa_id: null, secreto: row.webhook_secreto_enc ? decryptSecret(String(row.webhook_secreto_enc)) : '' }))
+    .filter((c) => c.secreto);
+  return [...globales, ...locales];
 }
 
 export function listWooTiendas() {
@@ -289,6 +359,307 @@ export function deleteWooTienda(id, user = null) {
     if (next) wooConfigRepo.update(next.id, { es_default: 1 }, user);
   }
   return { deleted: true, id: existing.id };
+}
+
+/**
+ * §40: dos perfiles activos de la misma tienda global no pueden solapar
+ * métodos de pago (vacío = todos) ni publicar el mismo eje (stock/precio)
+ * en la misma tienda física. La validación cruza empresas (mismo tenant DB).
+ */
+export function validarSolapesTiendaGlobal({ tienda_global_id = null, payment_methods = '', publica_stock = 1, publica_precio = 1, activo = 1, excluirId = null } = {}) {
+  const gid = Number(tienda_global_id || 0);
+  if (!gid || Number(activo) !== 1) return;
+  const rows = runWithEmpresa(null, () => wooConfigRepo.query()
+    .where('tienda_global_id', gid)
+    .limit(10000).all());
+  const otros = rows.filter((r) => Number(r.id) !== Number(excluirId || 0) && Number(r.activo) === 1);
+  const metodos = parseWooPaymentMethods(payment_methods);
+  for (const o of otros) {
+    const om = parseWooPaymentMethods(o.payment_methods);
+    const solapan = !metodos.length || !om.length || metodos.some((m) => om.includes(m));
+    if (solapan) {
+      throw new Error(`Este perfil solapa métodos de pago con "${o.nombre_tienda || `tienda #${o.id}`}" de la empresa #${o.empresa_id || 1} en la misma tienda global. Ajustá los métodos de pago de uno de los dos perfiles.`);
+    }
+    if (Number(publica_stock) === 1 && Number(o.publica_stock ?? 1) === 1) {
+      throw new Error(`Otro perfil ("${o.nombre_tienda || `tienda #${o.id}`}", empresa #${o.empresa_id || 1}) ya publica stock en esta tienda global. Solo un perfil puede publicar stock por tienda física.`);
+    }
+    if (Number(publica_precio) === 1 && Number(o.publica_precio ?? 1) === 1) {
+      throw new Error(`Otro perfil ("${o.nombre_tienda || `tienda #${o.id}`}", empresa #${o.empresa_id || 1}) ya publica precios en esta tienda global. Solo un perfil puede publicar precios por tienda física.`);
+    }
+  }
+}
+
+function mascaraGlobalWoo(row, unmask = false) {
+  if (!row) return null;
+  if (unmask) {
+    return {
+      ...row,
+      consumer_key: decryptSecret(row.consumer_key || ''),
+      consumer_secret: decryptSecret(row.consumer_secret || ''),
+      webhook_secreto: row.webhook_secreto_enc ? decryptSecret(row.webhook_secreto_enc) : '',
+    };
+  }
+  return {
+    ...row,
+    consumer_key: maskSecret(decryptSecret(row.consumer_key || '')),
+    consumer_secret: maskSecret(decryptSecret(row.consumer_secret || '')),
+    webhook_secreto: row.webhook_secreto_enc ? maskSecret(decryptSecret(row.webhook_secreto_enc)) : '',
+    has_webhook_secreto: Boolean(row.webhook_secreto_enc),
+  };
+}
+
+export function getTiendaGlobalWoo(id, { unmask = false } = {}) {
+  const row = wooTiendaGlobalRepo.findById(Number(id));
+  return mascaraGlobalWoo(row, unmask);
+}
+
+export function listTiendasGlobalesWoo() {
+  return wooTiendaGlobalRepo.query().orderBy('id', 'ASC').limit(10000).all()
+    .map((r) => mascaraGlobalWoo(r, false));
+}
+
+export function saveTiendaGlobalWoo(b = {}, user = null) {
+  const targetId = Number(b.tienda_global_id || b.id) || null;
+  const existing = targetId ? wooTiendaGlobalRepo.findById(targetId) : null;
+  if (targetId && !existing) throw new Error('Tienda global de WooCommerce no encontrada');
+  const nextKey = b.consumer_key !== undefined
+    ? (isMaskedValue(b.consumer_key) ? (existing?.consumer_key || '') : String(b.consumer_key || '').trim())
+    : (existing?.consumer_key || '');
+  const nextSecret = b.consumer_secret !== undefined
+    ? (isMaskedValue(b.consumer_secret) ? (existing?.consumer_secret || '') : String(b.consumer_secret || '').trim())
+    : (existing?.consumer_secret || '');
+  const nextWebhook = b.webhook_secreto !== undefined
+    ? (isMaskedValue(b.webhook_secreto) ? (existing?.webhook_secreto_enc ? decryptSecret(existing.webhook_secreto_enc) : '') : String(b.webhook_secreto || '').trim())
+    : (existing?.webhook_secreto_enc ? decryptSecret(existing.webhook_secreto_enc) : '');
+  const payload = {
+    empresa_id: null,
+    nombre_tienda: String(b.nombre_tienda ?? existing?.nombre_tienda ?? 'Tienda Principal').trim() || 'Tienda Principal',
+    store_url: b.store_url !== undefined ? normalizeUrl(b.store_url) : (existing?.store_url || ''),
+    consumer_key: cifrarCredencialWoo(nextKey),
+    consumer_secret: cifrarCredencialWoo(nextSecret),
+    webhook_secreto_enc: nextWebhook ? cifrarCredencialWoo(nextWebhook) : '',
+    activo: b.activo !== undefined ? (Number(b.activo) ? 1 : 0) : (existing?.activo ?? 0),
+    polling_activo: b.polling_activo !== undefined ? (Number(b.polling_activo) ? 1 : 0) : (existing?.polling_activo ?? 0),
+    polling_intervalo_min: b.polling_intervalo_min !== undefined ? Math.max(1, Number(b.polling_intervalo_min) || 3) : (existing?.polling_intervalo_min ?? 3),
+    ultimo_sync_pedidos_at: b.ultimo_sync_pedidos_at !== undefined ? String(b.ultimo_sync_pedidos_at || '') : (existing?.ultimo_sync_pedidos_at || ''),
+    meta_key_dni: b.meta_key_dni !== undefined ? (String(b.meta_key_dni || '').trim() || 'billing_dni') : (existing?.meta_key_dni || 'billing_dni'),
+    meta_key_cuit: b.meta_key_cuit !== undefined ? String(b.meta_key_cuit || '').trim() : (existing?.meta_key_cuit || ''),
+    meta_key_condicion_iva: b.meta_key_condicion_iva !== undefined ? String(b.meta_key_condicion_iva || '').trim() : (existing?.meta_key_condicion_iva || ''),
+    meta_key_tipo_documento: b.meta_key_tipo_documento !== undefined ? String(b.meta_key_tipo_documento || '').trim() : (existing?.meta_key_tipo_documento || ''),
+    validar_padron_afip: b.validar_padron_afip !== undefined ? (Number(b.validar_padron_afip) ? 1 : 0) : (existing?.validar_padron_afip ?? 0),
+    modo_mock: b.modo_mock !== undefined ? (Number(b.modo_mock) ? 1 : 0) : (existing?.modo_mock ?? 0),
+  };
+  let savedId = existing?.id || null;
+  if (existing) wooTiendaGlobalRepo.update(existing.id, payload, user);
+  else savedId = wooTiendaGlobalRepo.create(payload, user);
+  return getTiendaGlobalWoo(savedId, { unmask: false });
+}
+
+/** Espeja el pedido crudo una sola vez por tienda física (§40). */
+export function espejarPedidoGlobal(order, tienda_global_id, user = null) {
+  const gid = Number(tienda_global_id || 0);
+  if (!gid || !order?.id) return null;
+  const mpPaymentIds = extraerIdsMpPagoDesdeMeta(order.meta_data);
+  const payload = {
+    empresa_id: null,
+    tienda_global_id: gid,
+    woo_id: Number(order.id),
+    order_number: String(order.number || order.id),
+    status: String(order.status || ''),
+    payment_method: String(order.payment_method || ''),
+    payment_method_title: String(order.payment_method_title || ''),
+    currency: String(order.currency || 'ARS'),
+    date_created: String(order.date_created || order.date_created_gmt || ''),
+    date_modified: String(order.date_modified || order.date_modified_gmt || ''),
+    woo_customer_id: Number(order.customer_id || 0) || null,
+    transaction_id: String(order.transaction_id || mpPaymentIds[0] || ''),
+    total: Number(order.total || 0) || 0,
+    billing_json: JSON.stringify(order.billing || {}),
+    shipping_json: JSON.stringify(order.shipping || {}),
+    meta_data_json: JSON.stringify(order.meta_data || []),
+    raw_json: JSON.stringify(order),
+    last_sync_at: nowIso(),
+  };
+  const existing = wooPedidoGlobalRepo.query()
+    .where('tienda_global_id', gid)
+    .where('woo_id', Number(order.id))
+    .get();
+  if (existing) {
+    wooPedidoGlobalRepo.update(existing.id, payload, user);
+    return wooPedidoGlobalRepo.findById(existing.id);
+  }
+  const id = wooPedidoGlobalRepo.create(payload, user);
+  return wooPedidoGlobalRepo.findById(id);
+}
+
+/** Puente pedido-global ↔ empresa/perfil (§40). Correr en el contexto de la empresa destino. */
+export function registrarPuentePedidoGlobal(pedidoGlobalId, { tienda_config_id = null, venta_id = null, cobro_id = null, sync_estado = 'pendiente', sync_error = '' } = {}, user = null) {
+  const pgid = Number(pedidoGlobalId || 0);
+  if (!pgid) return null;
+  const payload = {
+    pedido_global_id: pgid,
+    tienda_config_id: tienda_config_id ? Number(tienda_config_id) : null,
+    venta_id: venta_id ? Number(venta_id) : null,
+    cobro_id: cobro_id ? Number(cobro_id) : null,
+    sync_estado: ['pendiente', 'procesado', 'historico', 'mock', 'error'].includes(sync_estado) ? sync_estado : 'pendiente',
+    sync_error: String(sync_error || ''),
+  };
+  const existing = wooPedidoEmpresaRepo.query().where('pedido_global_id', pgid).get();
+  if (existing) {
+    wooPedidoEmpresaRepo.update(existing.id, payload, user);
+    return wooPedidoEmpresaRepo.findById(existing.id);
+  }
+  const id = wooPedidoEmpresaRepo.create(payload, user);
+  return wooPedidoEmpresaRepo.findById(id);
+}
+
+/** Tras procesar en una empresa, deja el global espejado y el puente al día. */
+function sincronizarEspejoGlobalPedido({ order, conf, pedidoId, user = null } = {}) {
+  const gid = Number(conf?.tienda_global_id || 0);
+  if (!gid || !order?.id || !pedidoId) return null;
+  try {
+    const pg = espejarPedidoGlobal(order, gid, user);
+    const local = wooPedidoRepo.findById(Number(pedidoId));
+    if (!pg || !local) return pg;
+    if (Number(local.pedido_global_id || 0) !== Number(pg.id) || Number(local.tienda_global_id || 0) !== gid) {
+      wooPedidoRepo.update(local.id, { pedido_global_id: pg.id, tienda_global_id: gid }, user);
+    }
+    registrarPuentePedidoGlobal(pg.id, {
+      tienda_config_id: local.tienda_id || conf?.id || null,
+      venta_id: local.venta_id || null,
+      cobro_id: local.cobro_id || null,
+      sync_estado: local.sync_estado || 'pendiente',
+      sync_error: local.sync_error || '',
+    }, user);
+    return pg;
+  } catch (err) {
+    log.warn('No se pudo sincronizar el espejo global Woo', { error: err.message, pedido_id: pedidoId });
+    return null;
+  }
+}
+
+/**
+ * Ingesta única §40: espeja global y despacha a cada perfil activo cuyo
+ * contexto de empresa procesa el pedido (su gate de gateway/estado decide).
+ * Sin perfil que matchee, el global queda espejado sin venta.
+ */
+export function despacharPedidoGlobal(order, tienda_global_id, user = null, opts = {}) {
+  const gid = Number(tienda_global_id || 0);
+  if (!order?.id) throw new Error('Pedido WooCommerce inválido');
+  if (!gid) throw new Error('Tienda global de WooCommerce no indicada');
+  const pg = espejarPedidoGlobal(order, gid, user);
+  const perfiles = runWithEmpresa(null, () => wooConfigRepo.query()
+    .where('tienda_global_id', gid)
+    .where('activo', 1)
+    .limit(10000).all());
+  const resultados = [];
+  for (const perfil of perfiles) {
+    const empresaId = Number(perfil.empresa_id || 1);
+    try {
+      const res = runWithEmpresa(empresaId, () => {
+        const cfg = getWooConfig({ unmask: true, tienda_id: perfil.id });
+        return procesarPedidoWoo(order, cfg, user, opts);
+      });
+      resultados.push({ empresa_id: empresaId, tienda_config_id: perfil.id, ...(res && typeof res === 'object' ? res : {}) });
+    } catch (err) {
+      resultados.push({ empresa_id: empresaId, tienda_config_id: perfil.id, error: err.message });
+    }
+  }
+  const conVenta = resultados.some((r) => r.venta_id);
+  return {
+    pedido_global_id: pg?.id || null,
+    perfiles: resultados.length,
+    despachos: resultados,
+    sin_perfil: resultados.length === 0
+      ? `Sin perfil por empresa para la tienda global #${gid}: el pedido quedó espejado sin venta.`
+      : (conVenta ? null : 'Ningún perfil facturó el pedido (revisá método de pago y estados de venta de cada perfil).'),
+  };
+}
+
+/**
+ * Migración §40: agrupa las woo_config existentes por tienda física
+ * (URL + credenciales) en una tienda global, vincula cada perfil y
+ * retro-espeja los pedidos ya importados con su puente por empresa.
+ */
+export function migrarTiendasWooAGlobal(user = null) {
+  const todas = runWithEmpresa(null, () => wooConfigRepo.query().limit(100000).all());
+  const claveDe = (row) => {
+    let ck = ''; let cs = '';
+    try { ck = decryptSecret(row.consumer_key || ''); } catch { ck = ''; }
+    try { cs = decryptSecret(row.consumer_secret || ''); } catch { cs = ''; }
+    return `${normalizeUrl(row.store_url)}|${ck}|${cs}`;
+  };
+  const grupos = new Map();
+  for (const row of todas) {
+    if (!normalizeUrl(row.store_url)) continue;
+    const clave = claveDe(row);
+    if (!grupos.has(clave)) grupos.set(clave, []);
+    grupos.get(clave).push(row);
+  }
+  const globalesPrevias = wooTiendaGlobalRepo.query().limit(100000).all();
+  let globalesCreadas = 0;
+  let perfilesVinculados = 0;
+  let pedidosGlobales = 0;
+  let puentes = 0;
+  const globalPorClave = new Map();
+  for (const g of globalesPrevias) {
+    globalPorClave.set(claveDe({ store_url: g.store_url, consumer_key: g.consumer_key, consumer_secret: g.consumer_secret }), g);
+  }
+  for (const [clave, filas] of grupos) {
+    let globalRow = globalPorClave.get(clave) || null;
+    if (!globalRow) {
+      const primera = filas[0];
+      const conWebhook = filas.find((f) => f.webhook_secreto_enc) || primera;
+      const creada = saveTiendaGlobalWoo({
+        nombre_tienda: primera.nombre_tienda || 'Tienda Principal',
+        store_url: primera.store_url,
+        consumer_key: decryptSecret(primera.consumer_key || ''),
+        consumer_secret: decryptSecret(primera.consumer_secret || ''),
+        webhook_secreto: conWebhook.webhook_secreto_enc ? decryptSecret(conWebhook.webhook_secreto_enc) : '',
+        activo: filas.some((f) => Number(f.activo)) ? 1 : 0,
+        polling_activo: filas.some((f) => Number(f.polling_activo)) ? 1 : 0,
+        polling_intervalo_min: primera.polling_intervalo_min || 3,
+        meta_key_dni: primera.meta_key_dni || 'billing_dni',
+        meta_key_cuit: primera.meta_key_cuit || '',
+        meta_key_condicion_iva: primera.meta_key_condicion_iva || '',
+        meta_key_tipo_documento: primera.meta_key_tipo_documento || '',
+        validar_padron_afip: primera.validar_padron_afip || 0,
+      }, user);
+      globalRow = wooTiendaGlobalRepo.findById(creada.id);
+      globalPorClave.set(clave, globalRow);
+      globalesCreadas += 1;
+    }
+    if (!globalRow) continue;
+    for (const row of filas) {
+      const empresaId = Number(row.empresa_id || 1);
+      const yaVinculada = Number(row.tienda_global_id || 0) === Number(globalRow.id);
+      runWithEmpresa(empresaId, () => {
+        if (!yaVinculada) {
+          wooConfigRepo.update(row.id, { tienda_global_id: globalRow.id }, user);
+          perfilesVinculados += 1;
+        }
+        const mirrors = wooPedidoRepo.query().where('tienda_id', Number(row.id)).limit(100000).all();
+        for (const m of mirrors) {
+          let raw = null;
+          try { raw = m.raw_json ? JSON.parse(m.raw_json) : null; } catch { raw = null; }
+          if (!raw?.id) continue;
+          const pg = espejarPedidoGlobal(raw, globalRow.id, user);
+          if (!pg) continue;
+          pedidosGlobales += 1;
+          wooPedidoRepo.update(m.id, { pedido_global_id: pg.id, tienda_global_id: globalRow.id }, user);
+          const puente = registrarPuentePedidoGlobal(pg.id, {
+            tienda_config_id: row.id,
+            venta_id: m.venta_id || null,
+            cobro_id: m.cobro_id || null,
+            sync_estado: m.sync_estado || 'pendiente',
+            sync_error: m.sync_error || '',
+          }, user);
+          if (puente) puentes += 1;
+        }
+      });
+    }
+  }
+  return { globales_creadas: globalesCreadas, perfiles_vinculados: perfilesVinculados, pedidos_globales: pedidosGlobales, puentes };
 }
 
 export async function wooFetch(endpoint, { method = 'GET', body = null, query = null, cfg = null } = {}) {
@@ -523,6 +894,20 @@ export function derivarTipoYCondicionDocumento({ dni = '', cuit = '', condicionM
   return { docFinal, tipoDocumento, condicionIva };
 }
 
+/**
+ * Único bypass autorizado a la Regla 10: intenta el servicio core y, si la
+ * validación rechaza el registro legado completo (ej. CUIT con checksum
+ * inválido cargado a mano), aplica solo el patch por repo sin tumbar la
+ * importación del pedido.
+ */
+function actualizarContactoResiliente(id, patch) {
+  try {
+    updateContacto(id, patch);
+  } catch {
+    contactoRepo.update(id, patch);
+  }
+}
+
 /** Aplica el resultado del padrón AFIP (A5) sobre un contacto ya resuelto. */
 export function aplicarPadronAContacto(contactoId, resultadoPadron) {
   if (!contactoId || !resultadoPadron) return null;
@@ -534,11 +919,7 @@ export function aplicarPadronAContacto(contactoId, resultadoPadron) {
   if (!String(actual.tipo_documento || '').trim() || actual.tipo_documento === 'Otro') patch.tipo_documento = 'CUIT';
   if (!String(actual.razon_social || '').trim() && resultadoPadron.razon_social) patch.razon_social = resultadoPadron.razon_social;
   if (!Object.keys(patch).length) return actual;
-  try {
-    updateContacto(actual.id, patch);
-  } catch {
-    contactoRepo.update(actual.id, patch);
-  }
+  actualizarContactoResiliente(actual.id, patch);
   return contactoRepo.findById(actual.id);
 }
 
@@ -656,13 +1037,7 @@ export function resolveOrUpsertContactoFromWoo(wooObj, cfg = null, user = null) 
     if (!contacto.categoria) patch.categoria = 'WooCommerce';
     if (!Number(contacto.es_cliente)) patch.es_cliente = 1;
     if (Object.keys(patch).length > 0) {
-      try {
-        updateContacto(contacto.id, patch);
-      } catch {
-        // Un dato legado del contacto (ej. CUIT con checksum inválido) no
-        // debe tumbar la importación del pedido: el patch va por repo.
-        contactoRepo.update(contacto.id, patch);
-      }
+      actualizarContactoResiliente(contacto.id, patch);
       contacto = contactoRepo.findById(contacto.id);
     }
   }
@@ -777,18 +1152,6 @@ function upsertWooProductoMirror({ tiendaId = 0, esDefault = 0, wooId, wooParent
   return wooProductoRepo.create(payload, user);
 }
 
-function resolveLocalProducto({ wooId = 0, sku = '', tiendaId = 0 }) {
-  let prod = null;
-  if (Number(wooId) > 0) {
-    const vinculo = resolverVinculoPorItem({ canal: 'woo', tienda_id: Number(tiendaId) || 0, item_id: Number(wooId) });
-    if (vinculo?.producto_id) prod = productoRepo.findById(Number(vinculo.producto_id));
-  }
-  if (!prod && String(sku || '').trim()) {
-    const cleanSku = String(sku || '').trim();
-    prod = productoRepo.query().where('sku', cleanSku).get();
-  }
-  return prod;
-}
 
 export async function importarClientes({ page = 1, per_page = 50, tienda_id = null } = {}, user = null) {
   const cfg = getWooConfig({ unmask: true, tienda_id });
@@ -1124,7 +1487,12 @@ function crearNotaCreditoAutomaticaReembolsoWoo({ existente = null, order = null
 }
 
 export function procesarPedidoWoo(order, cfg = null, user = null, opts = {}) {
-  const conf = cfg || getWooConfig({ unmask: true });
+  let conf = cfg || getWooConfig({ unmask: true });
+  // Generación revisable (§41): la revisión previa puede pisar depósito,
+  // diario y término de pago de esta corrida sin tocar la configuración.
+  if (opts.ubicacion_stock_id !== undefined) conf = { ...conf, ubicacion_stock_id: opts.ubicacion_stock_id ? Number(opts.ubicacion_stock_id) : null };
+  if (opts.diario_venta_id !== undefined) conf = { ...conf, diario_venta_id: opts.diario_venta_id ? Number(opts.diario_venta_id) : null };
+  if (opts.termino_pago_id !== undefined) conf = { ...conf, termino_pago_id: opts.termino_pago_id ? Number(opts.termino_pago_id) : null };
   if (!order || !order.id) throw new Error('Pedido WooCommerce inválido');
 
   return wooPedidoRepo.transaction(() => {
@@ -1142,7 +1510,7 @@ export function procesarPedidoWoo(order, cfg = null, user = null, opts = {}) {
     const orderCreated = String(order.date_created || order.date_created_gmt || '');
     const corte = String(conf.fecha_corte_historico || '').trim().slice(0, 10);
     const orderDay = orderCreated.slice(0, 10);
-    const isHistorico = Boolean(opts.historico || (corte && orderDay && orderDay < corte));
+    const isHistorico = !opts.forzarVentaHistorica && Boolean(opts.historico || (corte && orderDay && orderDay < corte));
     const isMock = Boolean(opts.mock || conf.modo_mock);
 
     const mpPaymentIds = extraerIdsMpPagoDesdeMeta(order.meta_data);
@@ -1175,6 +1543,7 @@ export function procesarPedidoWoo(order, cfg = null, user = null, opts = {}) {
       raw_json: JSON.stringify(order),
       es_historico: isHistorico ? 1 : 0,
       es_mock: isMock ? 1 : 0,
+      tienda_global_id: Number(conf.tienda_global_id || 0) || null,
       last_sync_at: nowIso(),
     };
 
@@ -1202,11 +1571,15 @@ export function procesarPedidoWoo(order, cfg = null, user = null, opts = {}) {
       wooPedidoRepo.update(pedidoId, {
         sync_error: `${avisoNc}${existing.cobro_id ? ' Revisá el cobro asociado: no se anuló automáticamente.' : ''}`,
       }, user);
+      liberarReservaPedido(REFERENCIAS_TIPO.PEDIDO_WOO, pedidoId, user);
+      sincronizarEspejoGlobalPedido({ order, conf, pedidoId, user });
       return { created: false, pedido_id: pedidoId, venta_id: existing.venta_id, cobro_id: existing.cobro_id || null, nota_credito_id: ncAuto.nota_credito_id || null };
     }
 
     // Idempotencia estricta: si ya tiene venta_id, no duplicar venta ni cobro
     if (existing?.venta_id) {
+      liberarReservaPedido(REFERENCIAS_TIPO.PEDIDO_WOO, pedidoId, user);
+      sincronizarEspejoGlobalPedido({ order, conf, pedidoId, user });
       return { created: false, pedido_id: pedidoId, venta_id: existing.venta_id, cobro_id: existing.cobro_id || null };
     }
 
@@ -1234,6 +1607,8 @@ export function procesarPedidoWoo(order, cfg = null, user = null, opts = {}) {
         sync_estado: isMock ? 'mock' : 'historico',
         sync_error: '',
       }, user);
+      liberarReservaPedido(REFERENCIAS_TIPO.PEDIDO_WOO, pedidoId, user);
+      sincronizarEspejoGlobalPedido({ order, conf, pedidoId, user });
       return {
         created: false,
         pedido_id: pedidoId,
@@ -1250,20 +1625,64 @@ export function procesarPedidoWoo(order, cfg = null, user = null, opts = {}) {
       ESTADOS_PEDIDO_WOO.FAILED, ESTADOS_PEDIDO_WOO.REFUNDED, ESTADOS_PEDIDO_WOO.DRAFT,
     ]);
     if (skipStatuses.has(status)) {
-      wooPedidoRepo.update(pedidoId, { sync_estado: 'pendiente', sync_error: '' }, user);
+      liberarReservaPedido(REFERENCIAS_TIPO.PEDIDO_WOO, pedidoId, user);
+      wooPedidoRepo.update(pedidoId, { sync_estado: 'pendiente', sync_error: '', reserva_operacion_id: null }, user);
+      sincronizarEspejoGlobalPedido({ order, conf, pedidoId, user });
       return { created: false, pedido_id: pedidoId, venta_id: null, cobro_id: null };
     }
 
     const estadosVenta = parseWooEstadosVenta(conf.estados_venta);
-    if (!estadosVenta.includes(status)) {
+    // La generación manual revisable (§41) fuerza el estado a propósito; el
+    // gate de método de pago de otra empresa se mantiene siempre.
+    if (!estadosVenta.includes(status) && !opts.manual) {
+      // Reserva al ingresar (§41): si el pedido todavía no es facturable pero
+      // esta tienda lo va a facturar (método habilitado), reservamos el stock
+      // ya, sin crear la venta. Se libera al facturar o cancelar el pedido.
+      let reservaOpId = null;
+      if (Number(conf.reservar_al_ingresar) === 1 && wooPagoHabilitado(conf, String(order.payment_method || ''))) {
+        const contactoReserva = resolveOrUpsertContactoFromWoo(order, conf, user);
+        const lineasReserva = [];
+        for (const item of (order.line_items || [])) {
+          const prodR = resolveLocalProducto({
+            wooId: Number(item.variation_id || 0) || Number(item.product_id || 0),
+            sku: item.sku || '',
+          });
+          if (prodR?.id) lineasReserva.push({ producto_id: prodR.id, descripcion: String(item.name || ''), cantidad: Number(item.quantity || 0) || 1 });
+        }
+        const reserva = crearReservaPedido({
+          referencia_tipo: REFERENCIAS_TIPO.PEDIDO_WOO,
+          referencia_id: pedidoId,
+          ubicacion_origen_id: conf.ubicacion_stock_id || null,
+          contacto_id: contactoReserva?.id || null,
+          fecha: String(order.date_created || '').slice(0, 10) || undefined,
+          motivo: `Reserva pedido WooCommerce #${order.number || order.id}`,
+          lineas: lineasReserva,
+        }, user);
+        reservaOpId = reserva?.id || null;
+      }
       wooPedidoRepo.update(pedidoId, {
         sync_estado: 'pendiente',
-        sync_error: `Importado sin facturar: estado Woo "${wooEstadoVentaLabel(status)}" no está habilitado en configuración.`,
+        reserva_operacion_id: reservaOpId,
+        sync_error: `Importado sin facturar: estado Woo "${wooEstadoVentaLabel(status)}" no está habilitado en configuración.${reservaOpId ? ' Stock reservado al ingresar.' : ''}`,
       }, user);
-      return { created: false, pedido_id: pedidoId, venta_id: null, cobro_id: null, skipped_estado: true };
+      sincronizarEspejoGlobalPedido({ order, conf, pedidoId, user });
+      return { created: false, pedido_id: pedidoId, venta_id: null, cobro_id: null, skipped_estado: true, reserva_operacion_id: reservaOpId };
     }
 
-    const contacto = resolveOrUpsertContactoFromWoo(order, conf, user);
+    // Gate por método de pago (§40 previo): esta tienda solo factura los
+    // gateways configurados; el resto queda pendiente para otra empresa.
+    if (!wooPagoHabilitado(conf, String(order.payment_method || ''))) {
+      wooPedidoRepo.update(pedidoId, {
+        sync_estado: 'pendiente',
+        sync_error: `Método de pago "${String(order.payment_method || '(sin método)').trim() || '(sin método)'}" no corresponde a esta tienda: se factura en otra empresa.`,
+      }, user);
+      sincronizarEspejoGlobalPedido({ order, conf, pedidoId, user });
+      return { created: false, pedido_id: pedidoId, venta_id: null, cobro_id: null, omitido_pago: true };
+    }
+
+    const contacto = opts.contacto_id
+      ? (contactoRepo.findById(Number(opts.contacto_id)) || (() => { throw new Error('El cliente indicado en la revisión no existe.'); })())
+      : resolveOrUpsertContactoFromWoo(order, conf, user);
     const isFiscal = Boolean(conf.diario_venta_id);
     const pricesIncludeTax = order.prices_include_tax !== false;
     const orderHasTax = Number(order.total_tax || 0) > 0;
@@ -1391,13 +1810,16 @@ export function procesarPedidoWoo(order, cfg = null, user = null, opts = {}) {
     // (espejo perdido o restaurado), se reutiliza sin duplicar venta,
     // cobro ni asignación de preventa.
     const ventaPreviaWoo = buscarVentaPorClaveExterna('woocommerce', String(order.id));
-    if (ventaPreviaWoo) {
+    if (ventaPreviaWoo && ventaPreviaWoo.estado !== ESTADOS_VENTA.ANULADA) {
+      liberarReservaPedido(REFERENCIAS_TIPO.PEDIDO_WOO, pedidoId, user);
       wooPedidoRepo.update(pedidoId, {
         contacto_id: contacto.id,
         venta_id: ventaPreviaWoo.id,
         sync_estado: 'procesado',
         sync_error: 'Recuperada por clave externa: la venta ya estaba importada',
+        reserva_operacion_id: null,
       }, user);
+      sincronizarEspejoGlobalPedido({ order, conf, pedidoId, user });
       return { created: false, pedido_id: pedidoId, venta_id: ventaPreviaWoo.id, cobro_id: null, recuperada: true };
     }
 
@@ -1410,7 +1832,7 @@ export function procesarPedidoWoo(order, cfg = null, user = null, opts = {}) {
       diario_id: conf.diario_venta_id || undefined,
       termino_pago_id: conf.termino_pago_id || undefined,
       jurisdiccion_codigo: contacto.jurisdiccion_codigo || '',
-      estado: conf.auto_confirmar_venta && !bloqueaPorBackorderNo ? ESTADOS_VENTA.CONFIRMADA : ESTADOS_VENTA.PRESUPUESTO,
+      estado: (opts.entrega_inmediata !== undefined ? Boolean(opts.entrega_inmediata) : (Number(conf.auto_confirmar_venta) && !bloqueaPorBackorderNo)) ? ESTADOS_VENTA.CONFIRMADA : ESTADOS_VENTA.PRESUPUESTO,
       moneda: String(order.currency || 'ARS').toUpperCase(),
       cupon_codigo: couponCodes,
       external_source: 'woocommerce',
@@ -1442,11 +1864,12 @@ export function procesarPedidoWoo(order, cfg = null, user = null, opts = {}) {
     let cobroId = null;
     let avisoFallbackCuentaWoo = '';
     const isPaid = Boolean(order.date_paid) || parseWooEstadosVenta(conf.estados_venta).includes(String(order.status || '').toLowerCase());
-    if (conf.auto_registrar_cobro && isPaid && Number(order.total || 0) > 0) {
+    const registrarCobroPedido = opts.registrar_cobro !== undefined ? Boolean(opts.registrar_cobro) : Number(conf.auto_registrar_cobro);
+    if (registrarCobroPedido && isPaid && Number(order.total || 0) > 0) {
       const gwMap = order.payment_method
         ? wooMetodoPagoRepo.query().where('gateway_id', String(order.payment_method)).whereIn('tienda_id', [Number(conf.id || 0), 0]).orderBy('tienda_id', 'DESC').get()
         : null;
-      let cuentaId = gwMap?.cuenta_id || null;
+      let cuentaId = opts.cuenta_cobro_id ? Number(opts.cuenta_cobro_id) : (gwMap?.cuenta_id || null);
       let cuentaRow = cuentaId ? cuentaTesoreriaRepo.findById(cuentaId) : null;
       const usoFallbackCuenta = !cuentaRow;
       if (!cuentaRow) {
@@ -1456,7 +1879,7 @@ export function procesarPedidoWoo(order, cfg = null, user = null, opts = {}) {
         cuentaId = cuentaRow?.id || null;
       }
       if (cuentaId) {
-        const mpRow = gwMap?.metodo_pago_id ? metodoPagoRepo.findById(gwMap.metodo_pago_id) : null;
+        const mpRow = opts.metodo_pago_id ? metodoPagoRepo.findById(Number(opts.metodo_pago_id)) : (gwMap?.metodo_pago_id ? metodoPagoRepo.findById(gwMap.metodo_pago_id) : null);
         let metodoNombre = mpRow?.nombre || '';
         if (!metodoNombre) {
           const tipoCta = String(cuentaRow?.tipo || '').toLowerCase();
@@ -1485,6 +1908,10 @@ export function procesarPedidoWoo(order, cfg = null, user = null, opts = {}) {
       }
     }
 
+    // La venta creada asume la reserva (su propia operación en borrador o
+    // confirmada): se libera la reserva al ingresar una sola vez (§41).
+    liberarReservaPedido(REFERENCIAS_TIPO.PEDIDO_WOO, pedidoId, user);
+
     wooPedidoRepo.update(pedidoId, {
       contacto_id: contacto.id,
       venta_id: ventaId,
@@ -1492,7 +1919,9 @@ export function procesarPedidoWoo(order, cfg = null, user = null, opts = {}) {
       has_backorder: hasBackorder,
       sync_estado: 'procesado',
       sync_error: avisoFallbackCuentaWoo,
+      reserva_operacion_id: null,
     }, user);
+    sincronizarEspejoGlobalPedido({ order, conf, pedidoId, user });
 
     return { created: true, pedido_id: pedidoId, venta_id: ventaId, cobro_id: cobroId };
   });
@@ -1710,6 +2139,10 @@ export async function reconciliarStockWoo({ corregir = false, tienda_id = null }
 export async function syncStockWoo(productoIds = null, user = null, tienda_id = null) {
   const cfg = getWooConfig({ unmask: true, tienda_id });
   if (!cfg?.activo) return { synced: 0 };
+  // §40: en una tienda global solo el perfil marcado publica stock.
+  if (cfg.tienda_global_id && Number(cfg.publica_stock) !== 1) {
+    return { synced: 0, skipped: true, motivo: 'Este perfil no publica stock en la tienda global (lo hace otro perfil).' };
+  }
   const qb = wooProductoRepo.query().where('producto_id', 'IS NOT', null);
   if (cfg?.id) {
     if (Number(cfg.es_default)) qb.whereIn('tienda_id', [cfg.id, 0]);
@@ -1749,6 +2182,10 @@ export async function syncStockWoo(productoIds = null, user = null, tienda_id = 
 
 export async function syncPreciosWoo(productoIds = null, user = null, tienda_id = null) {
   const cfg = getWooConfig({ unmask: true, tienda_id });
+  // §40: en una tienda global solo el perfil marcado publica precios.
+  if (cfg.tienda_global_id && Number(cfg.publica_precio) !== 1) {
+    return { synced: 0, skipped: true, motivo: 'Este perfil no publica precios en la tienda global (lo hace otro perfil).' };
+  }
   const qb = wooProductoRepo.query().where('producto_id', 'IS NOT', null);
   if (cfg?.id) {
     if (Number(cfg.es_default)) qb.whereIn('tienda_id', [cfg.id, 0]);
@@ -2156,7 +2593,7 @@ export async function syncStockProductosPostCommit(productoIds = [], { immediate
 }
 
 /** Crea (o reconcilia) la venta de un pedido puntual desde su espejo guardado. */
-export function crearVentaDesdePedidoWoo(pedidoMirrorId, user = null) {
+export function crearVentaDesdePedidoWoo(pedidoMirrorId, user = null, opts = {}) {
   const mirror = wooPedidoRepo.findById(Number(pedidoMirrorId));
   if (!mirror) throw new Error('Pedido de WooCommerce no encontrado.');
   if (mirror.venta_id) {
@@ -2166,7 +2603,147 @@ export function crearVentaDesdePedidoWoo(pedidoMirrorId, user = null) {
   try { raw = mirror.raw_json ? JSON.parse(mirror.raw_json) : null; } catch { raw = null; }
   if (!raw?.id) throw new Error('El pedido no tiene datos crudos guardados para crear la venta. Sincronizá pedidos primero.');
   const cfg = getWooConfig({ unmask: true, tienda_id: mirror.tienda_id || null });
-  return procesarPedidoWoo(raw, cfg, user);
+  return procesarPedidoWoo(raw, cfg, user, { manual: true, ...opts });
+}
+
+/** Motivo por el que un espejo no puede facturarse ya, o null si es elegible (§41). */
+export function motivoPedidoNoFacturableWoo(mirror, cfg) {
+  if (Number(mirror?.es_mock) === 1 || mirror?.sync_estado === 'mock') return 'Pedido mock (no genera venta)';
+  let raw = null;
+  try { raw = mirror?.raw_json ? JSON.parse(mirror.raw_json) : null; } catch { raw = null; }
+  if (!raw?.id) return 'Sin datos crudos guardados (resincronizá el pedido)';
+  const status = String(raw.status || mirror.status || '').toLowerCase();
+  const skipStatuses = new Set([
+    ESTADOS_PEDIDO_WOO.TRASH, ESTADOS_PEDIDO_WOO.AUTO_DRAFT, ESTADOS_PEDIDO_WOO.CANCELLED,
+    ESTADOS_PEDIDO_WOO.FAILED, ESTADOS_PEDIDO_WOO.REFUNDED, ESTADOS_PEDIDO_WOO.DRAFT,
+  ]);
+  if (skipStatuses.has(status)) return `Estado "${status}" no facturable`;
+  if (!parseWooEstadosVenta(cfg?.estados_venta).includes(status)) {
+    return `Estado "${wooEstadoVentaLabel(status)}" fuera de los estados de venta configurados`;
+  }
+  if (!wooPagoHabilitado(cfg, String(raw.payment_method || ''))) {
+    return `Método de pago "${String(raw.payment_method || '(sin método)').trim() || '(sin método)'}" no corresponde a esta tienda`;
+  }
+  return null;
+}
+
+/** «Marcar no facturado» (§41): desvincula la venta anulada del espejo para poder re-facturarlo. */
+export function desvincularVentaPedidoWoo(pedidoMirrorId, user = null) {
+  const mirror = wooPedidoRepo.findById(Number(pedidoMirrorId));
+  if (!mirror) throw new Error('Pedido de WooCommerce no encontrado.');
+  if (!mirror.venta_id) throw new Error('El pedido no tiene una venta vinculada.');
+  const venta = ventaRepoWoo.findById(Number(mirror.venta_id));
+  if (venta && venta.estado !== ESTADOS_VENTA.ANULADA) {
+    throw new Error('Solo se puede desvincular una venta anulada. Anulá la venta primero.');
+  }
+  wooPedidoRepo.update(mirror.id, {
+    venta_id: null,
+    cobro_id: null,
+    sync_estado: 'pendiente',
+    sync_error: 'Venta desvinculada: el pedido quedó marcado no facturado y se puede re-facturar.',
+  }, user);
+  if (mirror.pedido_global_id) {
+    registrarPuentePedidoGlobal(mirror.pedido_global_id, {
+      tienda_config_id: mirror.tienda_id || null,
+      venta_id: null,
+      cobro_id: null,
+      sync_estado: 'pendiente',
+      sync_error: 'Venta desvinculada (marcado no facturado)',
+    }, user);
+  }
+  return { desvinculado: true, pedido_id: mirror.id };
+}
+
+/** Libera manualmente la reserva al ingresar (§41). Idempotente. */
+export function liberarReservaPedidoWoo(pedidoMirrorId, user = null) {
+  const mirror = wooPedidoRepo.findById(Number(pedidoMirrorId));
+  if (!mirror) throw new Error('Pedido de WooCommerce no encontrado.');
+  const liberadas = liberarReservaPedido(REFERENCIAS_TIPO.PEDIDO_WOO, mirror.id, user);
+  if (mirror.reserva_operacion_id) {
+    wooPedidoRepo.update(mirror.id, { reserva_operacion_id: null }, user);
+  }
+  return { liberadas, pedido_id: mirror.id };
+}
+
+/**
+ * Bulk por selección (§41): crea las ventas de los pedidos elegidos con los
+ * parámetros revisados compartidos (depósito, cobro, entrega inmediata…),
+ * con reporte por ítem. Idempotente: lo ya facturado se reporta como tal.
+ */
+export function crearVentasMasivoWoo({ pedido_ids = [], preview = false, opts = {} } = {}, user = null) {
+  const ids = [...new Set((Array.isArray(pedido_ids) ? pedido_ids : []).map(Number).filter(Boolean))];
+  const reporte = { total_seleccionados: ids.length, elegibles: 0, creadas: 0, ya_facturadas: 0, omitidas: [], errores: [] };
+  const cfgPorTienda = new Map();
+  const cfgDe = (tid) => {
+    const clave = String(tid || 0);
+    if (!cfgPorTienda.has(clave)) cfgPorTienda.set(clave, getWooConfig({ unmask: true, tienda_id: tid || null }));
+    return cfgPorTienda.get(clave);
+  };
+  for (const pid of ids) {
+    const mirror = wooPedidoRepo.findById(pid);
+    const numero = mirror?.order_number || `#${pid}`;
+    if (!mirror) {
+      reporte.omitidas.push({ pedido_id: pid, numero, motivo: 'Pedido no encontrado' });
+      continue;
+    }
+    if (mirror.venta_id) {
+      reporte.ya_facturadas += 1;
+      reporte.omitidas.push({ pedido_id: pid, numero, motivo: 'Ya tiene venta creada' });
+      continue;
+    }
+    const cfg = cfgDe(mirror.tienda_id);
+    const motivo = motivoPedidoNoFacturableWoo(mirror, cfg);
+    if (motivo) {
+      reporte.omitidas.push({ pedido_id: pid, numero, motivo });
+      continue;
+    }
+    reporte.elegibles += 1;
+    if (preview) continue;
+    try {
+      const r = crearVentaDesdePedidoWoo(mirror.id, user, { ...opts, forzarVentaHistorica: true });
+      if (r?.venta_id) reporte.creadas += 1;
+      else reporte.omitidas.push({ pedido_id: pid, numero, motivo: 'No se creó la venta (revisá el detalle del pedido)' });
+    } catch (err) {
+      reporte.errores.push({ pedido_id: pid, numero, error: String(err?.message || err) });
+    }
+  }
+  return reporte;
+}
+
+/**
+ * Bulk de pedidos históricos (§21-premerge): crea las ventas de los espejos
+ * sin venta_id cuyo estado está habilitado, forzando el corte histórico.
+ * Idempotente (saltea los que ya tienen venta) y con reporte por ítem.
+ */
+export function crearVentasHistoricasWoo({ tienda_id = null, preview = false } = {}, user = null) {
+  const mirrors = wooPedidoRepo.query().orderBy('id', 'ASC').limit(10000).all()
+    .filter((m) => !m.venta_id && (!tienda_id || Number(m.tienda_id) === Number(tienda_id)));
+  const reporte = { total_sin_venta: mirrors.length, elegibles: 0, creadas: 0, omitidas: [], errores: [] };
+  const cfgPorTienda = new Map();
+  const cfgDe = (tid) => {
+    const clave = String(tid || 0);
+    if (!cfgPorTienda.has(clave)) cfgPorTienda.set(clave, getWooConfig({ unmask: true, tienda_id: tid || null }));
+    return cfgPorTienda.get(clave);
+  };
+  for (const m of mirrors) {
+    const numero = m.order_number || `#${m.id}`;
+    const cfg = cfgDe(m.tienda_id);
+    const motivo = motivoPedidoNoFacturableWoo(m, cfg);
+    if (motivo) {
+      reporte.omitidas.push({ pedido_id: m.id, numero, motivo });
+      continue;
+    }
+    reporte.elegibles += 1;
+    if (preview) continue;
+    try {
+      const r = crearVentaDesdePedidoWoo(m.id, user, { forzarVentaHistorica: true });
+      if (r?.venta_id) reporte.creadas += 1;
+      else reporte.omitidas.push({ pedido_id: m.id, numero, motivo: 'No se creó la venta (revisá el detalle del pedido)' });
+    } catch (err) {
+      reporte.errores.push({ pedido_id: m.id, numero, error: String(err?.message || err) });
+    }
+  }
+  return reporte;
 }
 
 export function reprocesarPedidosErrorWoo(user = null) {
@@ -2218,7 +2795,10 @@ export async function sincronizarTodoWoo({ tienda_id = null } = {}, user = null)
 export async function runWooPollingCycleForCurrentDb({ force = false } = {}) {
   const dbName = getCurrentDbName() || 'default';
   const empresaId = getActiveEmpresaId() || 1;
-  const tiendas = wooConfigRepo.query().where('activo', 1).where('polling_activo', 1).all();
+  // Los perfiles vinculados a una tienda global los cubre el ciclo global
+  // único (§40); acá solo quedan las tiendas locales sin global.
+  const tiendas = wooConfigRepo.query().where('activo', 1).where('polling_activo', 1).limit(10000).all()
+    .filter((t) => !t.tienda_global_id);
   if (tiendas.length === 0) {
     return { skipped: true, reason: 'inactive' };
   }
@@ -2307,11 +2887,87 @@ export async function runWooPollingCycleForCurrentDb({ force = false } = {}) {
   return { count: totalCount, created: totalCreated, errors: totalErrors, retried: retryRes, tiendas: results };
 }
 
+/**
+ * Polling único por tienda física (§40): una sola lectura y un solo cursor
+ * por tienda global; cada pedido se espeja global y se despacha a los
+ * perfiles por empresa. Corre sin contexto de empresa (alcance compartido).
+ */
+export async function runWooPollingGlobalCycleForCurrentDb({ force = false } = {}) {
+  const dbName = getCurrentDbName() || 'default';
+  const globales = wooTiendaGlobalRepo.query().where('activo', 1).where('polling_activo', 1).limit(10000).all();
+  if (globales.length === 0) return { skipped: true, reason: 'sin_globales' };
+  const results = [];
+  let totalCount = 0;
+  let totalErrors = 0;
+  for (const g of globales) {
+    const lockKey = `${dbName}:global:${g.id}`;
+    if (pollingLocks.get(lockKey)) {
+      results.push({ tienda_global_id: g.id, skipped: true, reason: 'locked' });
+      continue;
+    }
+    pollingLocks.set(lockKey, true);
+    try {
+      const cfgFetch = mascaraGlobalWoo(g, true);
+      if (!cfgFetch?.store_url || !cfgFetch?.consumer_key || !cfgFetch?.consumer_secret) {
+        results.push({ tienda_global_id: g.id, skipped: true, reason: 'incompleta' });
+        continue;
+      }
+      const intervalMs = Math.max(1, Number(g.polling_intervalo_min) || 3) * 60 * 1000;
+      const prevRun = lastPolledAt.get(lockKey) || 0;
+      if (!force && prevRun > 0 && (Date.now() - prevRun) < intervalMs) {
+        results.push({ tienda_global_id: g.id, skipped: true, reason: 'interval' });
+        continue;
+      }
+      let modifiedAfter = '';
+      if (g.ultimo_sync_pedidos_at) {
+        const dt = new Date(g.ultimo_sync_pedidos_at);
+        if (!Number.isNaN(dt.getTime())) {
+          modifiedAfter = new Date(dt.getTime() - 5 * 60 * 1000).toISOString();
+        }
+      }
+      let page = 1;
+      let count = 0;
+      let errors = 0;
+      let maxMod = g.ultimo_sync_pedidos_at || '';
+      while (true) {
+        const orders = await wooFetch('/orders', { cfg: cfgFetch, query: { page, per_page: 100, orderby: 'modified', order: 'asc', ...(modifiedAfter ? { modified_after: modifiedAfter, dates_are_gmt: true } : {}) } });
+        const listCruda = Array.isArray(orders) ? orders : [];
+        for (const order of listCruda) {
+          try { despacharPedidoGlobal(order, g.id); } catch (err) { errors += 1; log.warn('Error despachando pedido global', { error: err.message, woo_id: order?.id }); }
+          const mod = String(order?.date_modified_gmt || order?.date_modified || '');
+          if (mod && mod > maxMod) maxMod = mod;
+        }
+        count += listCruda.length;
+        if (listCruda.length < 100) break;
+        page += 1;
+      }
+      const nextCheckpoint = maxMod || nowIso();
+      wooTiendaGlobalRepo.update(g.id, { ultimo_sync_pedidos_at: nextCheckpoint });
+      lastPolledAt.set(lockKey, Date.now());
+      totalCount += count;
+      totalErrors += errors;
+      results.push({ tienda_global_id: g.id, count, errors, checkpoint: nextCheckpoint });
+    } catch (err) {
+      totalErrors += 1;
+      log.error('Error en polling global WooCommerce', err, { db: dbName, tienda_global_id: g.id });
+      results.push({ tienda_global_id: g.id, error: err.message });
+    } finally {
+      pollingLocks.set(lockKey, false);
+    }
+  }
+  return { count: totalCount, errors: totalErrors, globales: results };
+}
+
 export async function runWooPollingAcrossDatabases({ force = false } = {}) {
   const dbs = listDatabases();
   for (const dbInfo of dbs) {
     try {
       await runWithDatabase(dbInfo.name, async () => {
+        try {
+          await runWooPollingGlobalCycleForCurrentDb({ force });
+        } catch (globErr) {
+          log.warn('Error ejecutando polling global Woo en base', { db: dbInfo.name, error: globErr.message });
+        }
         const empresas = empresaRepo.query().where('activa', 1).all();
         const targets = empresas.length > 0 ? empresas : [{ id: 1 }];
         for (const emp of targets) {
@@ -2333,9 +2989,9 @@ export function startWooPollingWorker() {
   return null;
 }
 
-export function listWooPedidos({ tienda_id = null, limit = null, offset = null } = {}) {
+export function listWooPedidos({ tienda_id = null, limit = null, offset = null, facturacion = null } = {}) {
   const q = wooPedidoRepo.query('wp')
-    .select('wp.*', 'c.nombre as contacto_nombre', 'v.numero as venta_numero', 'co.numero as cobro_numero')
+    .select('wp.*', 'c.nombre as contacto_nombre', 'v.numero as venta_numero', 'v.estado as venta_estado', 'co.numero as cobro_numero')
     .leftJoin('contactos', 'c', 'c.id', 'wp.contacto_id')
     .leftJoin('ventas', 'v', 'v.id', 'wp.venta_id')
     .leftJoin('cobros', 'co', 'co.id', 'wp.cobro_id');
@@ -2348,7 +3004,49 @@ export function listWooPedidos({ tienda_id = null, limit = null, offset = null }
     const off = Number(offset);
     if (Number.isFinite(off) && off > 0) q.offset(Math.trunc(off));
   }
-  return q.all().map(({ raw_json, meta_data_json, ...rest }) => rest);
+  const filas = q.all().map(({ raw_json, meta_data_json, ...rest }) => rest);
+  // Estados derivados (§41): facturación (pendiente/facturada) y entrega
+  // separados del estado de sincronización del espejo.
+  const ventaIds = [...new Set(filas.map((f) => Number(f.venta_id || 0)).filter(Boolean))];
+  const entregadas = new Set();
+  if (ventaIds.length) {
+    for (const op of operacionStockRepoWoo.query()
+      .select('referencia_id')
+      .where('referencia_tipo', REFERENCIAS_TIPO.VENTA)
+      .whereIn('referencia_id', ventaIds)
+      .where('tipo', TIPOS_OPERACION_STOCK.ENTREGA)
+      .where('estado', ESTADOS_OP_STOCK.CONFIRMADO)
+      .limit(100000).all()) {
+      entregadas.add(Number(op.referencia_id));
+    }
+  }
+  // Reserva viva al ingresar (§41): operación en borrador referenciando al espejo.
+  const pedidoIdsConReserva = [...new Set(filas.map((f) => Number(f.id || 0)).filter(Boolean))];
+  const reservasVivas = new Set();
+  if (pedidoIdsConReserva.length) {
+    for (const op of operacionStockRepoWoo.query()
+      .select('referencia_id')
+      .where('referencia_tipo', REFERENCIAS_TIPO.PEDIDO_WOO)
+      .whereIn('referencia_id', pedidoIdsConReserva)
+      .where('tipo', TIPOS_OPERACION_STOCK.ENTREGA)
+      .where('estado', ESTADOS_OP_STOCK.BORRADOR)
+      .limit(100000).all()) {
+      reservasVivas.add(Number(op.referencia_id));
+    }
+  }
+  const conEstados = filas.map((f) => {
+    const facturada = Boolean(f.venta_id) && f.venta_estado && f.venta_estado !== 'Anulada';
+    return {
+      ...f,
+      estado_facturacion: facturada ? 'Facturada' : 'Pendiente',
+      estado_entrega: !facturada ? 'Sin entrega' : (entregadas.has(Number(f.venta_id)) ? 'Entregada' : 'Pendiente de entrega'),
+      reserva_activa: reservasVivas.has(Number(f.id)) ? 1 : 0,
+    };
+  });
+  const filtro = String(facturacion || '').trim().toLowerCase();
+  if (filtro === 'pendiente') return conEstados.filter((f) => f.estado_facturacion === 'Pendiente');
+  if (filtro === 'facturada') return conEstados.filter((f) => f.estado_facturacion === 'Facturada');
+  return conEstados;
 }
 
 export function listWooProductos({ tienda_id = null } = {}) {
@@ -2544,177 +3242,6 @@ export async function addWooPedidoNote(id, { note, customer_note = false } = {},
     mensaje: `Nota ${customer_note ? 'al cliente' : 'interna'} enviada al pedido #${row.order_number}`,
   });
   return created;
-}
-
-export function getWooAnalytics({ desde = '', hasta = '', incluir_mock = false, tienda_id = null, agrupacion = 'dia', dias = null } = {}) {
-  const agr = normalizarAgrupacion(agrupacion);
-  const q = wooPedidoRepo.query();
-  if (tienda_id) q.where('tienda_id', Number(tienda_id));
-  const todas = q.all().filter(r => incluir_mock || Number(r.es_mock) !== 1);
-  const desdeBase = String(desde || '').slice(0, 10);
-  const hastaBase = String(hasta || '').slice(0, 10);
-  const preset = (!desdeBase && !hastaBase) ? rangoUltimosDias(todas.map(r => r.date_created), dias) : null;
-  const desdeAplicado = desdeBase || preset?.desde || '';
-  const hastaAplicado = hastaBase || preset?.hasta || '';
-  const rows = todas.filter(r => {
-    const f = String(r.date_created || '').slice(0, 10);
-    if (desdeAplicado && f && f < desdeAplicado) return false;
-    if (hastaAplicado && f && f > hastaAplicado) return false;
-    return true;
-  });
-
-  const skipFactStatuses = new Set([ESTADOS_PEDIDO_WOO.CANCELLED, ESTADOS_PEDIDO_WOO.FAILED, ESTADOS_PEDIDO_WOO.TRASH]);
-  let facturacionTotal = 0;
-  let enviosTotal = 0;
-  let descuentosTotal = 0;
-  let pedidosVigentes = 0;
-  let pedidosHistoricos = 0;
-  let pedidosMock = 0;
-  let pedidosBackorder = 0;
-  let pedidosError = 0;
-  let cobradosCount = 0;
-  let sinCobroCount = 0;
-
-  const porEstado = new Map();
-  const topProductos = new Map();
-  const porEnvio = new Map();
-  const porProvincia = new Map();
-  const topCupones = new Map();
-  const skusSinMapear = new Set();
-  const serieDiaria = new Map();
-
-  for (const r of rows) {
-    const st = String(r.status || 'unknown');
-    const total = Number(r.total || 0);
-    const estEntry = porEstado.get(st) || { status: st, count: 0, total: 0 };
-    estEntry.count++;
-    estEntry.total = Number((estEntry.total + total).toFixed(2));
-    porEstado.set(st, estEntry);
-
-    if (Number(r.es_mock) === 1) pedidosMock++;
-    else if (Number(r.es_historico) === 1) pedidosHistoricos++;
-    else pedidosVigentes++;
-
-    if (Number(r.has_backorder) === 1) pedidosBackorder++;
-    if (r.sync_estado === 'error') pedidosError++;
-    if (r.cobro_id) cobradosCount++;
-    else if (r.venta_id && !skipFactStatuses.has(st)) sinCobroCount++;
-
-    if (!skipFactStatuses.has(st)) {
-      facturacionTotal += total;
-      enviosTotal += Number(r.shipping_total || 0);
-      descuentosTotal += Number(r.discount_total || 0);
-      const fechaDia = String(r.date_created || '').slice(0, 10);
-      if (fechaDia) {
-        const sd = serieDiaria.get(fechaDia) || { fecha: fechaDia, count: 0, facturacion: 0, envios: 0, descuentos: 0 };
-        sd.count++;
-        sd.facturacion = Number((sd.facturacion + total).toFixed(2));
-        sd.envios = Number((sd.envios + Number(r.shipping_total || 0)).toFixed(2));
-        sd.descuentos = Number((sd.descuentos + Number(r.discount_total || 0)).toFixed(2));
-        serieDiaria.set(fechaDia, sd);
-      }
-    }
-
-    const parse = (s, fb) => { try { return JSON.parse(s || ''); } catch { return fb; } };
-    const billing = parse(r.billing_json, {});
-    const jur = getJurisdiccionByProvincia(billing.state || '');
-    const provKey = jur?.nombre || String(billing.state || 'Sin provincia');
-    const provEntry = porProvincia.get(provKey) || { provincia: provKey, count: 0, total: 0 };
-    provEntry.count++;
-    provEntry.total = Number((provEntry.total + total).toFixed(2));
-    porProvincia.set(provKey, provEntry);
-
-    for (const sl of parse(r.shipping_lines_json, [])) {
-      const key = String(sl.method_title || sl.method_id || 'Envío');
-      const e = porEnvio.get(key) || { metodo: key, count: 0, total: 0 };
-      e.count++;
-      e.total = Number((e.total + Number(sl.total || 0)).toFixed(2));
-      porEnvio.set(key, e);
-    }
-
-    for (const cl of parse(r.coupon_lines_json, [])) {
-      const code = String(cl.code || '').trim();
-      if (!code) continue;
-      const c = topCupones.get(code) || { codigo: code, usos: 0, monto: 0 };
-      c.usos++;
-      c.monto = Number((c.monto + Number(cl.discount || 0)).toFixed(2));
-      topCupones.set(code, c);
-    }
-
-    const raw = parse(r.raw_json, {});
-    for (const item of (Array.isArray(raw.line_items) ? raw.line_items : [])) {
-      const prod = resolveLocalProducto({
-        wooId: Number(item.variation_id || 0) || Number(item.product_id || 0),
-        sku: item.sku || '',
-      });
-      if (!prod && item.sku) skusSinMapear.add(String(item.sku));
-      const key = `${item.sku || ''}|${item.name || 'Producto'}`;
-      const p = topProductos.get(key) || {
-        sku: String(item.sku || ''),
-        nombre: String(item.name || 'Producto'),
-        matched: Boolean(prod),
-        cantidad: 0,
-        importe: 0,
-      };
-      p.cantidad += Number(item.quantity || 0) || 1;
-      p.importe = Number((p.importe + Number(item.total || item.subtotal || 0)).toFixed(2));
-      topProductos.set(key, p);
-    }
-  }
-
-  const validCount = rows.filter(r => !skipFactStatuses.has(String(r.status || ''))).length;
-
-  const fechasRows = todas.map(r => String(r.date_created || '').slice(0, 10)).filter(f => /^\d{4}-\d{2}-\d{2}$/.test(f)).sort();
-  const hastaEff = hastaAplicado || fechasRows[fechasRows.length - 1] || '';
-  const desdeEff = desdeAplicado || (hastaEff ? new Date(new Date(`${hastaEff}T00:00:00Z`).getTime() - (preset?.dias ? preset.dias - 1 : 29) * 86400000).toISOString().slice(0, 10) : '');
-  let totalAnterior = 0;
-  if (desdeEff && hastaEff) {
-    const diasVentana = Math.max(1, Math.round((new Date(`${hastaEff}T00:00:00Z`) - new Date(`${desdeEff}T00:00:00Z`)) / 86400000) + 1);
-    const prevHasta = new Date(new Date(`${desdeEff}T00:00:00Z`).getTime() - 86400000).toISOString().slice(0, 10);
-    const prevDesde = new Date(new Date(`${desdeEff}T00:00:00Z`).getTime() - diasVentana * 86400000).toISOString().slice(0, 10);
-    for (const r of todas) {
-      if (skipFactStatuses.has(String(r.status || ''))) continue;
-      const f = String(r.date_created || '').slice(0, 10);
-      if (f >= prevDesde && f <= prevHasta) totalAnterior += Number(r.total || 0);
-    }
-  }
-  totalAnterior = Number(totalAnterior.toFixed(2));
-
-  return {
-    kpis: {
-      total_pedidos: rows.length,
-      pedidos_vigentes: pedidosVigentes,
-      pedidos_historicos: pedidosHistoricos,
-      pedidos_mock: pedidosMock,
-      facturacion_total: Number(facturacionTotal.toFixed(2)),
-      ticket_promedio: validCount > 0 ? Number((facturacionTotal / validCount).toFixed(2)) : 0,
-      envios_total: Number(enviosTotal.toFixed(2)),
-      descuentos_total: Number(descuentosTotal.toFixed(2)),
-      cobrados_count: cobradosCount,
-      pedidos_backorder: pedidosBackorder,
-      pedidos_error: pedidosError,
-    },
-    agrupacion: agr,
-    rango: { desde: desdeAplicado, hasta: hastaAplicado, dias: preset?.dias || null },
-    serie: agregarSeriePorPeriodo([...serieDiaria.values()], agr),
-    serie_diaria: [...serieDiaria.values()].sort((a, b) => a.fecha.localeCompare(b.fecha)),
-    comparativo: {
-      total_anterior: totalAnterior,
-      variacion_pct: totalAnterior > 0 ? Number((((facturacionTotal - totalAnterior) / totalAnterior) * 100).toFixed(1)) : null,
-    },
-    por_estado: [...porEstado.values()].sort((a, b) => b.count - a.count),
-    top_productos: [...topProductos.values()].sort((a, b) => b.cantidad - a.cantidad).slice(0, 15),
-    por_envio: [...porEnvio.values()].sort((a, b) => b.count - a.count),
-    por_provincia: [...porProvincia.values()].sort((a, b) => b.total - a.total),
-    top_cupones: [...topCupones.values()].sort((a, b) => b.usos - a.usos),
-    alertas: {
-      backorder_count: pedidosBackorder,
-      error_count: pedidosError,
-      sin_cobro_count: sinCobroCount,
-      skus_sin_mapear_count: skusSinMapear.size,
-      skus_sin_mapear: [...skusSinMapear].slice(0, 20),
-    },
-  };
 }
 
 export class WooService {

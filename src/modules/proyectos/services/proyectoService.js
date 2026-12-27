@@ -1,5 +1,5 @@
 import { BaseRepository } from '../../../core/BaseRepository.js';
-import { createStateMachine, ESTADOS_PROYECTO, ESTADOS_HITO, ESTADOS_TAREA } from '../../../core/stateMachine.js';
+import { createStateMachine, ESTADOS_ASIENTO, ESTADOS_DOCUMENTO_PROYECTO, ESTADOS_PROYECTO, ESTADOS_HITO, ESTADOS_TAREA } from '../../../core/stateMachine.js';
 import { MODELS } from '../../../db/models.js';
 import { applyListOptions } from '../../../routes/http.js';
 import { defaultCctService } from '../../rrhh/services/cctService.js';
@@ -38,6 +38,248 @@ export class ProyectoService {
     this.tiempoRepo = deps.tiempoRepo || new BaseRepository({ model: MODELS.tarea_tiempos });
     this.miembroRepo = deps.miembroRepo || new BaseRepository({ model: MODELS.proyecto_miembros });
     this.cctService = deps.cctService || defaultCctService;
+    this.presupuestoRepo = deps.presupuestoRepo || new BaseRepository({ model: MODELS.presupuestos_cc });
+    this.asientoLineaRepo = deps.asientoLineaRepo || new BaseRepository({ model: MODELS.asiento_lineas });
+    this.plantillaRepo = deps.plantillaRepo || new BaseRepository({ model: MODELS.proyecto_plantillas });
+    this.docRepo = deps.docRepo || new BaseRepository({ model: MODELS.proyecto_documentos });
+  }
+
+  _shiftFecha(iso, dias) {
+    const base = cut10(iso) || hoyIso();
+    const [y, m, d] = base.split('-').map(Number);
+    const f = new Date(Date.UTC(y || 2026, (m || 1) - 1, (d || 1) + (Number(dias) || 0)));
+    return f.toISOString().slice(0, 10);
+  }
+
+  // ── Plantillas de proyecto (§36) ───────────────────────────────────────────
+
+  _parseEstructura(raw) {
+    try {
+      const parsed = typeof raw === 'string' ? JSON.parse(raw || '{}') : (raw || {});
+      return {
+        hitos: Array.isArray(parsed.hitos) ? parsed.hitos : [],
+        documentos: Array.isArray(parsed.documentos) ? parsed.documentos : [],
+      };
+    } catch {
+      return { hitos: [], documentos: [] };
+    }
+  }
+
+  listPlantillasProyecto() {
+    return this.plantillaRepo.query().orderBy('id', 'DESC').limit(1000).all()
+      .map((p) => ({ ...p, estructura: this._parseEstructura(p.estructura_json) }));
+  }
+
+  getPlantillaProyecto(id) {
+    const fila = this.plantillaRepo.findById(Number(id));
+    if (!fila) return null;
+    return { ...fila, estructura: this._parseEstructura(fila.estructura_json) };
+  }
+
+  createPlantillaProyecto(b = {}, user = null) {
+    const nombre = String(b.nombre || '').trim();
+    if (!nombre) throw badRequest('El nombre de la plantilla de proyecto es obligatorio.');
+    const estructura = b.estructura !== undefined ? b.estructura : { hitos: b.hitos || [], documentos: b.documentos || [] };
+    const id = this.plantillaRepo.create({
+      nombre,
+      descripcion: sanitizeRichHtml(String(b.descripcion || '')),
+      estructura_json: JSON.stringify(estructura || {}),
+    }, user);
+    return this.getPlantillaProyecto(id);
+  }
+
+  updatePlantillaProyecto(id, b = {}, user = null) {
+    const ex = this.plantillaRepo.findById(Number(id));
+    if (!ex) return null;
+    const patch = {};
+    if (b.nombre !== undefined) patch.nombre = String(b.nombre || '').trim() || ex.nombre;
+    if (b.descripcion !== undefined) patch.descripcion = sanitizeRichHtml(String(b.descripcion || ''));
+    if (b.estructura !== undefined) patch.estructura_json = JSON.stringify(b.estructura || {});
+    if (b.estructura_json !== undefined) patch.estructura_json = String(b.estructura_json || '{}');
+    if (Object.keys(patch).length) this.plantillaRepo.update(ex.id, patch, user);
+    return this.getPlantillaProyecto(ex.id);
+  }
+
+  deletePlantillaProyecto(id) {
+    return this.plantillaRepo.delete(Number(id));
+  }
+
+  /**
+   * Instancia un proyecto desde una plantilla (§36): proyecto + hitos con
+   * sus tareas (fechas relativas a la fecha de inicio elegida) +
+   * documentos base en borrador. Todo editable después de creado.
+   */
+  crearProyectoDesdePlantilla(plantillaId, b = {}, user = null) {
+    const plt = this.plantillaRepo.findById(Number(plantillaId));
+    if (!plt) throw badRequest('La plantilla de proyecto no existe.', 404);
+    const estructura = this._parseEstructura(plt.estructura_json);
+    return this.proyectoRepo.transaction(() => {
+      const proyectoId = this.createProyecto({
+        ...b,
+        nombre: String(b.nombre || '').trim() || plt.nombre,
+      }, user);
+      const pry = this.proyectoRepo.findById(proyectoId);
+      const inicio = cut10(pry?.fecha_inicio) || hoyIso();
+      let tareasCreadas = 0;
+      estructura.hitos.forEach((h, idx) => {
+        const nombreHito = String(h?.nombre || '').trim();
+        if (!nombreHito) return;
+        const diasInicio = Number(h.dias_desde_inicio || 0) || 0;
+        const duracion = Number(h.duracion_dias || 0) || 0;
+        const hitoId = this.hitoRepo.create({
+          proyecto_id: proyectoId,
+          nombre: nombreHito,
+          descripcion: sanitizeRichHtml(String(h.descripcion || '')),
+          tipo: ['hito', 'sprint'].includes(h.tipo) ? h.tipo : 'hito',
+          fecha_inicio: this._shiftFecha(inicio, diasInicio),
+          fecha_objetivo: this._shiftFecha(inicio, diasInicio + duracion),
+          estado: ESTADOS_HITO.PENDIENTE,
+          orden: Number(h.orden ?? (idx + 1) * 10) || (idx + 1) * 10,
+        }, user);
+        for (const t of (Array.isArray(h.tareas) ? h.tareas : [])) {
+          const titulo = String(t?.titulo || '').trim();
+          if (!titulo) continue;
+          const diasTarea = Number(t.dias_desde_inicio ?? diasInicio) || 0;
+          const durTarea = Number(t.duracion_dias ?? duracion) || 0;
+          this.tareaRepo.create({
+            titulo,
+            descripcion: sanitizeRichHtml(String(t.descripcion || '')),
+            estado: ESTADOS_TAREA.PENDIENTE,
+            prioridad: ['Baja', 'Media', 'Alta', 'Urgente'].includes(t.prioridad) ? t.prioridad : 'Media',
+            fecha_inicio: this._shiftFecha(inicio, diasTarea),
+            fecha_vencimiento: this._shiftFecha(inicio, diasTarea + durTarea),
+            responsable_id: toId(t.responsable_id) || toId(pry?.responsable_id) || user?.id || null,
+            contacto_id: toId(b.contacto_id) || toId(pry?.contacto_id),
+            referencia_tipo: '',
+            referencia_id: null,
+            orden: Number(t.orden || 0) || 0,
+            completada_en: null,
+            proyecto_id: proyectoId,
+            hito_id: hitoId,
+            parent_tarea_id: null,
+            bloqueada_por_id: null,
+            horas_estimadas: num(t.horas_estimadas),
+            recurrencia: ['diaria', 'semanal', 'mensual'].includes(t.recurrencia) ? t.recurrencia : '',
+            tarea_origen_id: null,
+            etiquetas_json: JSON.stringify(
+              (Array.isArray(t.etiquetas) ? t.etiquetas : []).map((e) => String(e || '').trim()).filter(Boolean).slice(0, 8),
+            ),
+            checklist_json: JSON.stringify(
+              (Array.isArray(t.checklist) ? t.checklist : []).map((it) => ({
+                texto: String(it?.texto || '').trim().slice(0, 140),
+                hecho: Boolean(it?.hecho),
+              })).filter((it) => it.texto).slice(0, 30),
+            ),
+          }, user);
+          tareasCreadas++;
+        }
+      });
+      let documentosCreados = 0;
+      for (const d of estructura.documentos) {
+        const titulo = String(d?.titulo || '').trim();
+        if (!titulo) continue;
+        this.docRepo.create({
+          proyecto_id: proyectoId,
+          parent_id: null,
+          tipo: ['informe', 'articulo', 'minuta', 'guia'].includes(d.tipo) ? d.tipo : 'articulo',
+          titulo,
+          contenido_html: sanitizeRichHtml(String(d.contenido_html || '')),
+          metricas_json: '{}',
+          custom_fields_json: '{}',
+          periodo_desde: '',
+          periodo_hasta: '',
+          estado: ESTADOS_DOCUMENTO_PROYECTO.BORRADOR,
+          autor_id: user?.id || null,
+        }, user);
+        documentosCreados++;
+      }
+      return {
+        proyecto_id: proyectoId,
+        plantilla_id: plt.id,
+        hitos: estructura.hitos.filter((h) => String(h?.nombre || '').trim()).length,
+        tareas: tareasCreadas,
+        documentos: documentosCreados,
+      };
+    });
+  }
+
+  /**
+   * Presupuesto vs. real del proyecto (§36): el presupuestado sale de las
+   * filas de presupuestos por centro de costo en el rango del proyecto (o
+   * del `presupuesto_monto` de la ficha si no hay centro cargado) y el real
+   * de las líneas de asiento confirmadas con ese centro (§32).
+   */
+  resumenPresupuestoProyecto(id) {
+    const pry = this.proyectoRepo.findById(Number(id));
+    if (!pry) return null;
+    const centro = String(pry.centro_costo || '').trim();
+    const desde = cut10(pry.fecha_inicio) || null;
+    const hasta = cut10(pry.fecha_fin_real || pry.fecha_fin_estimada) || hoyIso();
+    let presupuestadoCc = 0;
+    let realCc = 0;
+    const detalle = [];
+    if (centro) {
+      const filas = this.presupuestoRepo.query().where('activo', 1).where('centro_costo', centro).limit(10000).all()
+        .filter((p) => {
+          const per = String(p.periodo || '');
+          if (!per) return true;
+          if (desde && `${per}-31` < desde) return false;
+          if (hasta && `${per}-01` > hasta) return false;
+          return true;
+        });
+      for (const p of filas) {
+        const inicioPeriodo = `${p.periodo}-01`;
+        const finPeriodo = `${p.periodo}-31`;
+        const rangoDesde = desde && desde > inicioPeriodo ? desde : inicioPeriodo;
+        const rangoHasta = hasta && hasta < finPeriodo ? hasta : finPeriodo;
+        const qb = this.asientoLineaRepo.query('l')
+          .select('COALESCE(SUM(l.debe - l.haber), 0) AS real')
+          .innerJoin('asientos', 'a', 'a.id', 'l.asiento_id')
+          .where('l.centro_costo', centro)
+          .whereIn('a.estado', [ESTADOS_ASIENTO.CONFIRMADO, ESTADOS_ASIENTO.REVERTIDO])
+          .where('a.fecha', '>=', rangoDesde)
+          .where('a.fecha', '<=', rangoHasta);
+        if (p.cuenta_codigo) {
+          qb.innerJoin('plan_cuentas', 'pc', 'pc.id', 'l.plan_cuenta_id').where('pc.codigo', String(p.cuenta_codigo));
+        }
+        const real = round2(Number(qb.get()?.real || 0));
+        presupuestadoCc += Number(p.monto_presupuestado || 0);
+        realCc += real;
+        detalle.push({
+          periodo: p.periodo,
+          cuenta_codigo: p.cuenta_codigo || '',
+          presupuestado: round2(Number(p.monto_presupuestado || 0)),
+          real,
+        });
+      }
+      if (!detalle.length) {
+        const qb = this.asientoLineaRepo.query('l')
+          .select('COALESCE(SUM(l.debe - l.haber), 0) AS real')
+          .innerJoin('asientos', 'a', 'a.id', 'l.asiento_id')
+          .where('l.centro_costo', centro)
+          .whereIn('a.estado', [ESTADOS_ASIENTO.CONFIRMADO, ESTADOS_ASIENTO.REVERTIDO]);
+        if (desde) qb.where('a.fecha', '>=', desde);
+        if (hasta) qb.where('a.fecha', '<=', hasta);
+        realCc = round2(Number(qb.get()?.real || 0));
+      }
+    }
+    const presupuestado = detalle.length ? round2(presupuestadoCc) : round2(Number(pry.presupuesto_monto || 0));
+    const real = centro ? round2(realCc) : 0;
+    const desviacion = round2(real - presupuestado);
+    return {
+      proyecto_id: pry.id,
+      codigo: pry.codigo,
+      nombre: pry.nombre,
+      centro_costo: centro,
+      desde,
+      hasta,
+      presupuestado,
+      fuente_presupuestado: detalle.length ? 'centro_costo' : 'ficha_proyecto',
+      real,
+      desviacion,
+      desviacion_pct: presupuestado !== 0 ? round2((desviacion / presupuestado) * 100) : 0,
+      detalle,
+    };
   }
 
   /** Valida convenio/categoría CCT del proyecto y deriva el convenio desde la categoría. */
@@ -220,6 +462,7 @@ export class ProyectoService {
         }),
         convenio_cct_id: cct.convenio_cct_id,
         categoria_cct_id: cct.categoria_cct_id,
+        centro_costo: String(b.centro_costo || '').trim(),
         color: String(b.color || ''),
       };
       this.proyectoRepo.validate(payload);
@@ -261,6 +504,7 @@ export class ProyectoService {
         }),
         convenio_cct_id: cct.convenio_cct_id,
         categoria_cct_id: cct.categoria_cct_id,
+        centro_costo: pick('centro_costo', String(b.centro_costo || '').trim()),
         color: pick('color', String(b.color || '')),
       };
       this.proyectoRepo.validate(payload, { partial: true });

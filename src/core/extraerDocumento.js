@@ -1,3 +1,4 @@
+import { inflateSync } from 'node:zlib';
 import { extraerEntradasZip } from './xlsxEngine.js';
 import { parseCsvRows } from './csvParser.js';
 import { sanitizeRichHtml } from './sanitize.js';
@@ -55,11 +56,65 @@ function tituloDesdeTexto(texto, nombreArchivo) {
   return String(nombreArchivo || 'Documento importado').replace(/\.[^.]+$/, '').slice(0, 120) || 'Documento importado';
 }
 
+/**
+ * Extracción liviana de texto de PDF (§38): infla los streams y rescata los
+ * operadores de texto (Tj/TJ) tal cual —sin fuentes/ToUnicode ni OCR—. Si
+ * el PDF codifica el texto con fuentes complejas, devuelve lo que se pueda
+ * (best-effort): la búsqueda degrada a nombre de archivo, nunca rompe.
+ */
+export function extraerTextoPdf(buffer) {
+  const buf = Buffer.from(buffer || '');
+  const partes = [];
+  const streamRe = /stream\r?\n/g;
+  let m;
+  while ((m = streamRe.exec(buf.toString('latin1'))) !== null) {
+    const inicio = m.index + m[0].length;
+    const fin = buf.indexOf('endstream', inicio);
+    if (fin < 0) continue;
+    const crudo = buf.subarray(inicio, fin);
+    let contenido = null;
+    try { contenido = inflateSync(crudo).toString('latin1'); } catch { contenido = crudo.toString('latin1'); }
+    if (!/\bTj\b|\bTJ\b/.test(contenido)) continue;
+    // Literales (…) con escapes y octales, en orden de aparición.
+    const literales = [...contenido.matchAll(/\((?:\\.|[^\\()])*\)/g)].map((mm) => {
+      const inner = mm[0].slice(1, -1);
+      return inner
+        .replace(/\\([nrtbf()\\])/g, (_, c) => ({ n: '\n', r: '\r', t: '\t', b: '\b', f: '\f' }[c] || c))
+        .replace(/\\([0-7]{1,3})/g, (_, oct) => String.fromCharCode(parseInt(oct, 8)));
+    });
+    // Hex strings <...> en operadores TJ/Tj (sin los del diccionario del stream).
+    const hexes = [...contenido.matchAll(/<([0-9a-fA-F\s]{4,})>/g)].map((mm) => {
+      const hexLimpio = mm[1].replace(/\s+/g, '');
+      let salida = '';
+      for (let i = 0; i + 1 < hexLimpio.length; i += 2) {
+        const byte = parseInt(hexLimpio.slice(i, i + 2), 16);
+        if (byte >= 32 && byte < 127) salida += String.fromCharCode(byte);
+      }
+      return salida;
+    }).filter((s) => s.trim().length >= 2);
+    const linea = [...literales, ...hexes].join('').trim();
+    if (linea) partes.push(linea);
+  }
+  return partes.join('\n').replace(/[ \t]{2,}/g, ' ').trim();
+}
+
 export function extraerTextoDocumento({ buffer, nombreArchivo = '' } = {}) {
   if (!buffer || !Buffer.from(buffer).length) throw new Error('El archivo está vacío o no se pudo leer.');
   const buf = Buffer.from(buffer);
   const nombre = String(nombreArchivo || '');
   const ext = nombre.toLowerCase().match(/\.([a-z0-9]+)$/)?.[1] || '';
+
+  if (ext === 'pdf') {
+    const textoPlano = extraerTextoPdf(buf);
+    if (!textoPlano) throw new Error('El PDF no tiene texto extraíble (puede ser escaneado/imagen).');
+    const parrafos = textoPlano.split(/\n/).map((p) => p.trim()).filter(Boolean);
+    return {
+      formato: 'pdf',
+      titulo: tituloDesdeTexto(textoPlano, nombre),
+      texto_plano: textoPlano,
+      contenido_html: sanitizeRichHtml(htmlDesdeParrafos(parrafos.length ? parrafos : [textoPlano])),
+    };
+  }
 
   if (ext === 'txt' || ext === 'md') {
     const texto = buf.toString('utf8').replace(/^\uFEFF/, '');

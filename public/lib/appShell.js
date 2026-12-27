@@ -55,6 +55,7 @@ export const NAV_GROUPS = [
     title: 'Ventas',
     items: [
       { href: '/ventas', label: 'Facturas', menu: 'Comprobantes', perm: 'ventas.ver' },
+      { href: '/pedidos-venta', label: 'Pedidos de venta', menu: 'Comprobantes', perm: 'ventas.ver' },
       { href: '/ventas/notas-credito', label: 'Notas de Crédito', menu: 'Comprobantes', perm: 'ventas.ver' },
       { href: '/ventas/notas-debito', label: 'Notas de Débito', menu: 'Comprobantes', perm: 'ventas.ver' },
       { href: '/crm/comisiones', label: 'Comisiones', menu: 'Comercial', perm: 'ventas.ver' },
@@ -161,6 +162,7 @@ export const NAV_GROUPS = [
       { href: '/contabilidad/posicion-iva', label: 'Posición IVA', menu: 'Fiscal', perm: 'contabilidad.ver', moduleId: 'afip' },
       { href: '/contabilidad/activos-fijos', label: 'Activos Fijos', menu: 'Configuración', perm: 'contabilidad.ver' },
       { href: '/contabilidad/cierres', label: 'Cierres', menu: 'Configuración', perm: 'contabilidad.ver' },
+      { href: '/contabilidad/planificacion', label: 'Recurrentes y Presupuestos', menu: 'Configuración', perm: 'contabilidad.ver' },
     ],
   },
   {

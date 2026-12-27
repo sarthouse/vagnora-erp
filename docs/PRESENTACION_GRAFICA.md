@@ -66,7 +66,7 @@ Diseño, preprensa, impresión y troquelado como tareas encadenadas: ninguna arr
 </div>
 <div class="feature-card">
 <h3>Todo junto</h3>
-Calendario unificado, documentos, hojas de cálculo, tableros, archivos y expedientes por trabajo, en un solo lugar.
+Calendario unificado, documentos, hojas de cálculo, tableros, archivos buscables por contenido (con versiones guardadas) y expedientes por trabajo, en un solo lugar.
 </div>
 <div class="feature-card">
 <h3>1 · Medidas</h3>
@@ -79,6 +79,10 @@ El pliego de trabajo como formato de referencia: cuántas piezas entran, cuánto
 <div class="feature-card">
 <h3>3 · Troqueles</h3>
 Cada matriz registrada con sus medidas, su costo, quién la fabricó y su vida útil en cortes, asignada a la etapa de troquelado de la orden.
+</div>
+<div class="feature-card">
+<h3>Reposición, conteo y cobranza</h3>
+El pronóstico de ventas sugiere la próxima compra de papel e insumos (orden de compra en borrador, en un click); el conteo cíclico congela el stock por lote y ajusta recién al aprobar; y los clientes con deuda vencida reciben recordatorios escalonados por SMS o email, con cada gestión registrada.
 </div>
 </div>
 

@@ -1,5 +1,6 @@
 import { api, toast } from '../../../lib/api.js';
 import { ESTADOS_COBRO, ESTADOS_PAGO, ORIGENES_CHEQUE, TIPOS_PLAN_CUENTA, TIPOS_CUENTA_TESORERIA } from '../../../lib/ssotConstants.js';
+import { JURISDICCIONES_AR } from '../../../lib/jurisdicciones.js';
 
 const TIPOS_CUENTA_TESORERIA_LABELS = {
   [TIPOS_CUENTA_TESORERIA.EFECTIVO]: 'Efectivo',
@@ -366,6 +367,18 @@ export async function renderTesoreriaView() {
               </div>
               <div id="tes-cartera-table"></div>
             </div>
+            <div class="card mt-md">
+              <div class="card-header">
+                <div>
+                  <h2>Cobranza automática</h2>
+                  <span class="muted text-sm">Recordatorios a clientes con deuda vencida (SMS/email según canales habilitados en Proveedores transaccionales), escalonados por mora. Una promesa de pago vigente pausa los avisos.</span>
+                </div>
+                <div class="actions"><button type="button" class="btn btn-sm btn-primary" id="tes-cobranza-procesar">Enviar recordatorios ahora</button></div>
+              </div>
+              <div id="tes-cobranza-vencida"></div>
+              <h3 class="mt-md">Gestiones recientes</h3>
+              <div id="tes-cobranza-gestiones"></div>
+            </div>
           `,
           onMount: (panelEl) => {
             let dominioCartera = 'ventas';
@@ -439,6 +452,52 @@ export async function renderTesoreriaView() {
               cargarCartera();
             }));
             cargarCartera();
+
+            const cargarCobranza = async () => {
+              const [vencida, gestiones] = await Promise.all([
+                api('/api/tesoreria/cobranza/cartera').catch(() => []),
+                api('/api/tesoreria/cobranza/gestiones?limit=20').catch(() => []),
+              ]);
+              renderDataTable(panelEl.querySelector('#tes-cobranza-vencida'), {
+                rows: vencida || [],
+                selectable: false,
+                paginate: false,
+                emptyText: 'Sin clientes con deuda vencida.',
+                columns: [
+                  { label: 'Cliente', render: r => esc(r.contacto_nombre || '-') },
+                  { label: 'Vencido', align: 'right', render: r => `<strong>${fmtMoney(r.vencido)}</strong>` },
+                  { label: 'Facturas', align: 'right', render: r => esc(String(r.cantidad_facturas ?? '')) },
+                  { label: 'Mora máx.', align: 'right', render: r => `${esc(String(r.dias_mora_max ?? 0))} días` },
+                  { label: 'Escalón', render: r => esc(r.escalon || '—') },
+                  { label: 'Promesa vigente', render: r => r.promesa_vigente ? '<span class="badge badge-ok">Sí</span>' : '<span class="muted">—</span>' },
+                ],
+              });
+              renderDataTable(panelEl.querySelector('#tes-cobranza-gestiones'), {
+                rows: gestiones || [],
+                selectable: false,
+                paginate: false,
+                emptyText: 'Todavía no se enviaron recordatorios.',
+                columns: [
+                  { label: 'Fecha', render: r => esc(r.fecha || '') },
+                  { label: 'Canal', render: r => esc(r.canal === 'sms' ? 'SMS' : 'Email') },
+                  { label: 'Escalón', render: r => esc(r.escalon || '') },
+                  { label: 'Resultado', render: r => `<span class="badge ${r.resultado === 'enviado' ? 'badge-ok' : 'badge-danger'}">${esc(r.resultado || '')}</span>` },
+                  { label: 'Detalle', render: r => esc(r.detalle || '') },
+                ],
+              });
+            };
+            cargarCobranza();
+            panelEl.querySelector('#tes-cobranza-procesar')?.addEventListener('click', async (e) => {
+              const btn = e.currentTarget;
+              btn.disabled = true;
+              try {
+                const res = await api('/api/tesoreria/cobranza/procesar', { method: 'POST', body: JSON.stringify({}) });
+                toast(`Cobranza: ${res.enviados} recordatorio(s) enviado(s), ${res.omitidos} omitido(s), ${res.fallidos} fallido(s)`);
+                await cargarCobranza();
+                await cargarCartera();
+              } catch (err) { toast(err.message, true); }
+              finally { btn.disabled = false; }
+            });
           },
         },
         {
@@ -849,7 +908,7 @@ export async function renderPagosView() {
 export async function renderPagoFormView() {
   const root = document.getElementById('app-view');
   const proveedorPresetId = new URLSearchParams(window.location.search).get('proveedor_id');
-  const [cuentas, proveedores, puntosVenta, nextPagoSeq, planCuentas, chequesEnCartera, retencionesConfig] = await Promise.all([
+  const [cuentas, proveedores, puntosVenta, nextPagoSeq, planCuentas, chequesEnCartera, retencionesConfig, centrosFilas] = await Promise.all([
     api('/api/tesoreria/cuentas'),
     api('/api/contactos?es_proveedor=1'),
     api('/api/puntos-venta'),
@@ -857,8 +916,10 @@ export async function renderPagoFormView() {
     api('/api/tesoreria/plan-cuentas').catch(() => []),
     api('/api/tesoreria/cheques?origen=terceros&estado=En+Cartera').catch(() => []),
     api('/api/impuestos?tipo=retencion').catch(() => []),
+    api('/api/tesoreria/mayor-dimension?dimension=centro_costo&desde=2020-01-01&hasta=2999-12-31').catch(() => []),
   ]);
-  const cuentasEgreso = planCuentas.filter(pc => pc.activo !== 0 && pc.imputable !== 0 && pc.tipo === TIPOS_PLAN_CUENTA.EGRESO);
+  const centrosExistentes = [...new Set((centrosFilas || []).map((f) => String(f.dimension || '').trim()).filter((x) => x && x !== 'Sin asignar'))];
+  const cuentasEgreso = planCuentas.filter(pc => pc.activo !== 0 && pc.imputable !== 0 && (pc.tipo === TIPOS_PLAN_CUENTA.EGRESO || pc.tipo === TIPOS_PLAN_CUENTA.PASIVO));
 
   mountDetailView(root, {
     breadcrumb: { label: 'Volver a Pagos', href: '/tesoreria/pagos' },
@@ -893,9 +954,16 @@ export async function renderPagoFormView() {
             <div class="ve-doc-field-ctrl"><input type="text" name="categoria_gasto" value="Proveedores" /></div>
           </div>
           <div class="ve-doc-field">
-            <label class="ve-doc-field-label">Cuenta Contable (Gasto)</label>
+            <label class="ve-doc-field-label">Centro de costo</label>
             <div class="ve-doc-field-ctrl">
-              <select name="plan_cuenta_id">
+              <input type="text" name="centro_costo" list="pag-centros" placeholder="Ej.: Administración" />
+              <datalist id="pag-centros">${centrosExistentes.map((c) => `<option value="${esc(c)}">`).join('')}</datalist>
+            </div>
+          </div>
+          <div class="ve-doc-field">
+            <label class="ve-doc-field-label">Cuenta contable (gasto o a cancelar)</label>
+            <div class="ve-doc-field-ctrl">
+              <select name="plan_cuenta_id" id="pag-plan-cuenta">
                 <option value="">-- Automática --</option>
                 ${cuentasEgreso.map(pc => `<option value="${pc.id}">${esc(pc.codigo)} — ${esc(pc.nombre)}</option>`).join('')}
               </select>
@@ -912,6 +980,38 @@ export async function renderPagoFormView() {
           <div class="ve-doc-field ve-doc-field-full">
             <label class="ve-doc-field-label">Concepto</label>
             <div class="ve-doc-field-ctrl"><input type="text" name="concepto" placeholder="Detalle del pago..." /></div>
+          </div>
+          <div class="ve-doc-field">
+            <label class="ve-doc-field-label">N.º de VEP (si es impuesto)</label>
+            <div class="ve-doc-field-ctrl"><input type="text" name="numero_vep" placeholder="Volante de pago electrónico" /></div>
+          </div>
+          <div class="ve-doc-field">
+            <label class="ve-doc-field-label">Período del impuesto</label>
+            <div class="ve-doc-field-ctrl"><input type="month" name="periodo_impuesto" /></div>
+          </div>
+          <div class="ve-doc-field">
+            <label class="ve-doc-field-label">Jurisdicción (IIBB / tasas)</label>
+            <div class="ve-doc-field-ctrl">
+              <select name="jurisdiccion_codigo">
+                <option value="">— Sin jurisdicción —</option>
+                ${JURISDICCIONES_AR.map(j => `<option value="${esc(j.codigo)}">${esc(j.codigo)} — ${esc(j.nombre)}</option>`).join('')}
+              </select>
+            </div>
+          </div>
+          <div class="ve-doc-field">
+            <label class="ve-doc-field-label">Monotributo: impuesto integrado</label>
+            <div class="ve-doc-field-ctrl"><input type="number" step="0.01" min="0" name="monto_impuesto_integrado" placeholder="0,00" /></div>
+          </div>
+          <div class="ve-doc-field">
+            <label class="ve-doc-field-label">Monotributo: jubilación</label>
+            <div class="ve-doc-field-ctrl"><input type="number" step="0.01" min="0" name="monto_jubilacion" placeholder="0,00" /></div>
+          </div>
+          <div class="ve-doc-field">
+            <label class="ve-doc-field-label">Monotributo: obra social</label>
+            <div class="ve-doc-field-ctrl"><input type="number" step="0.01" min="0" name="monto_obra_social" placeholder="0,00" /></div>
+          </div>
+          <div class="ve-doc-field ve-doc-field-full">
+            <span class="muted text-sm">Completá la sección VEP solo si el pago es un impuesto (convenio multilateral, IIBB provincial/municipal, monotributo, retenciones a depositar). Los componentes del monotributo, si se cargan, deben sumar el total del pago.</span>
           </div>
         </div>
         <div class="mt-md" id="pag-medios-box"></div>
@@ -932,6 +1032,13 @@ export async function renderPagoFormView() {
     onAfterMount: () => {
       const getPagoLineas = mountMediosLines(root.querySelector('#pag-medios-box'), cuentas, null, { mode: 'pago', chequesEnCartera });
       bindPuntoVentaSeq(root.querySelector('#pag-pv'), root.querySelector('#pag-num'), 'pago', api);
+      // La categoría sigue a la cuenta elegida: evita texto libre divergente
+      // del plan (lo que después se presupuesta y se compara por centro/cuenta).
+      root.querySelector('#pag-plan-cuenta')?.addEventListener('change', (e) => {
+        const plan = (planCuentas || []).find((pc) => String(pc.id) === String(e.target.value));
+        const cat = root.querySelector('#form-nuevo-pago [name="categoria_gasto"]');
+        if (plan && cat) cat.value = plan.nombre;
+      });
       bindNumeroPadding(root.querySelector('#pag-num'), () => ({
         pvDefault: root.querySelector('#pag-pv')?.value || 1,
         prefijo: nextPagoSeq?.prefijo || '',
@@ -1003,8 +1110,15 @@ export async function renderPagoFormView() {
               proveedor_id: fd.get('proveedor_id') ? Number(fd.get('proveedor_id')) : null,
               plan_cuenta_id: fd.get('plan_cuenta_id') ? Number(fd.get('plan_cuenta_id')) : null,
               categoria_gasto: fd.get('categoria_gasto'),
+              centro_costo: fd.get('centro_costo') || '',
               numero: fd.get('numero'),
               concepto: fd.get('concepto'),
+              numero_vep: fd.get('numero_vep') || '',
+              periodo_impuesto: fd.get('periodo_impuesto') || '',
+              jurisdiccion_codigo: fd.get('jurisdiccion_codigo') || '',
+              monto_impuesto_integrado: Number(fd.get('monto_impuesto_integrado')) || 0,
+              monto_jubilacion: Number(fd.get('monto_jubilacion')) || 0,
+              monto_obra_social: Number(fd.get('monto_obra_social')) || 0,
               lineas,
               retenciones,
               imputaciones: getPagoImputaciones(),

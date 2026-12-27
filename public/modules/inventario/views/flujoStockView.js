@@ -9,6 +9,7 @@ import {
   renderMatrixTable,
   renderComboFlowChart,
   renderDataTable,
+  showFormModal,
 } from '../../../lib/engine/index.js';
 
 const loadFailed = (fallback) => (err) => {
@@ -311,7 +312,7 @@ export async function renderFlujoStockView() {
               {
                 label: 'Acción', align: 'right',
                 render: (r, filaIdx) => Number(r.sugerido_total || 0) > 0 && r.plantilla_id
-                  ? `<button type="button" class="btn btn-sm btn-primary" data-fs-orden-borrador="${esc(filaIdx)}">Orden borrador</button>` : '',
+                  ? `<button type="button" class="btn btn-sm btn-primary" data-fs-orden-borrador="${esc(filaIdx)}">Orden de producción</button> <button type="button" class="btn btn-sm" data-fs-oc-borrador="${esc(filaIdx)}">OC borrador</button>` : '',
               },
             ],
           });
@@ -342,6 +343,39 @@ export async function renderFlujoStockView() {
             });
           });
         };
+        hostPron.querySelectorAll('[data-fs-oc-borrador]').forEach((btn) => {
+          btn.addEventListener('click', async () => {
+            const fila = filasPron[Number(btn.dataset.fsOcBorrador)];
+            if (!fila?.plantilla_id) return;
+            const proveedores = await api('/api/contactos?es_proveedor=1&limit=200').catch(() => []);
+            showFormModal({
+              title: `Orden de compra desde el pronóstico — ${fila.nombre}`,
+              submitText: 'Crear OC borrador',
+              initialState: { proveedor_id: '' },
+              fields: [
+                {
+                  name: 'proveedor_id', label: 'Proveedor', type: 'select', required: true,
+                  options: [
+                    { value: '', label: 'Elegir proveedor…' },
+                    ...(proveedores || []).map((p) => ({ value: String(p.id), label: p.nombre || `#${p.id}` })),
+                  ],
+                  help: `Cantidad sugerida: ${fmtNum(fila.sugerido_total)}. Se crea en borrador, revisable antes de enviar.`,
+                },
+              ],
+              onSubmit: async (data) => {
+                try {
+                  const creada = await api('/api/ordenes-compra/desde-pronostico', {
+                    method: 'POST',
+                    body: { plantilla_id: fila.plantilla_id, proveedor_id: Number(data.proveedor_id) },
+                  });
+                  toast('Orden de compra creada en borrador desde el pronóstico');
+                  if (creada?.id) navigate(`/ordenes-compra/${creada.id}`);
+                  return true;
+                } catch (err) { toast(err.message, true); throw err; }
+              },
+            });
+          });
+        });
         container.querySelector('#fs-pron-copiar')?.addEventListener('click', async () => {
           if (!pronFilas.length) { toast('No hay filas de pronóstico para copiar.'); return; }
           try {

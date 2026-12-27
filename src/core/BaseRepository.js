@@ -1,4 +1,5 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
+import { createHash } from 'node:crypto';
 import { db as defaultDb } from '../db.js';
 import { getWritableColumns, validateAgainstModel } from './schemaBuilder.js';
 import { QueryBuilder } from './QueryBuilder.js';
@@ -18,6 +19,30 @@ export function correlationIdActual() {
 }
 export function nuevoCorrelationId() {
   return globalThis.crypto?.randomUUID ? globalThis.crypto.randomUUID() : `corr-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+}
+
+/**
+ * Hash-chain de la auditoría por entidad (§27): cada fila de
+ * `entidad_cambios` guarda el hash de la anterior y el suyo, calculado sobre
+ * su contenido canónico. Alterar una fila histórica rompe la cadena y se
+ * detecta al verificar (las filas previas a la cadena tienen hash vacío y
+ * se saltean como génesis heredada).
+ */
+export function hashFilaAuditoria(hashAnterior, fila = {}) {
+  const canonico = [
+    hashAnterior || '',
+    fila.empresa_id ?? '',
+    fila.tipo_entidad ?? '',
+    fila.entidad_id ?? '',
+    fila.accion ?? '',
+    fila.campo ?? '',
+    fila.valor_anterior ?? '',
+    fila.valor_nuevo ?? '',
+    fila.usuario_id ?? '',
+    fila.creado_en ?? '',
+    fila.correlation_id ?? '',
+  ].map((v) => String(v)).join('|');
+  return createHash('sha256').update(canonico).digest('hex');
 }
 
 // Entidades principales con historial de cambios para el Chatter (metaPanel).
@@ -360,20 +385,30 @@ export class BaseRepository {
   _registrarCambioEntidad({ entidadId, accion, campo = '', valorAnterior = '', valorNuevo = '', actor = null } = {}) {
     try {
       if (!ENTIDADES_CON_HISTORIAL.has(this.table)) return;
-      this._prepare(
-        `INSERT INTO entidad_cambios (empresa_id, tipo_entidad, entidad_id, accion, campo, valor_anterior, valor_nuevo, usuario_id, creado_en, correlation_id)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-      ).run(
-        this._resolveEmpresaId() || 1,
-        this.table,
-        Number(entidadId),
+      const empresaId = this._resolveEmpresaId() || 1;
+      const fila = {
+        empresa_id: empresaId,
+        tipo_entidad: this.table,
+        entidad_id: Number(entidadId),
         accion,
-        campo || '',
-        this._fmtValorCambio(valorAnterior),
-        this._fmtValorCambio(valorNuevo),
-        actor?.id || null,
-        new Date().toISOString(),
-        correlationIdActual(),
+        campo: campo || '',
+        valor_anterior: this._fmtValorCambio(valorAnterior),
+        valor_nuevo: this._fmtValorCambio(valorNuevo),
+        usuario_id: actor?.id || null,
+        creado_en: new Date().toISOString(),
+        correlation_id: correlationIdActual(),
+      };
+      const prev = this._prepare(
+        'SELECT hash_fila FROM entidad_cambios WHERE empresa_id = ? ORDER BY id DESC LIMIT 1',
+      ).get(empresaId)?.hash_fila || '';
+      const hashFila = hashFilaAuditoria(prev, fila);
+      this._prepare(
+        `INSERT INTO entidad_cambios (empresa_id, tipo_entidad, entidad_id, accion, campo, valor_anterior, valor_nuevo, usuario_id, creado_en, correlation_id, hash_anterior, hash_fila)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      ).run(
+        fila.empresa_id, fila.tipo_entidad, fila.entidad_id, fila.accion, fila.campo,
+        fila.valor_anterior, fila.valor_nuevo, fila.usuario_id, fila.creado_en,
+        fila.correlation_id, prev, hashFila,
       );
     } catch { /* el historial nunca debe romper la operación principal */ }
   }

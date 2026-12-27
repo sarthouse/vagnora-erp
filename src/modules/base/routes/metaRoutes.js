@@ -23,6 +23,40 @@ router.del('/api/notas/:id', ({ params }) => {
   metaSvc.deleteNota(Number(params.id));
   return { ok: true };
 });
+// Versionado + links + metadatos (§37/§38)
+router.post('/api/adjuntos/:id/reemplazar', ({ params, body, user }) => {
+  const res = metaSvc.reemplazarAdjunto(Number(params.id), {
+    nombre: body?.nombre, mime_type: body?.mime_type, data_base64: body?.data_base64, user,
+  });
+  return { id: res.adjunto.id, version_previa: res.version_previa };
+}, { maxBytes: 150e6 });
+router.get('/api/adjuntos/:id/versiones', ({ params }) => metaSvc.listVersionesAdjunto(Number(params.id)));
+router.get('/api/adjuntos/versiones/:versionId/download', ({ params, res }) => {
+  const version = metaSvc.getVersionAdjunto(Number(params.versionId));
+  if (!version || !fs.existsSync(version.fullPath)) {
+    res.writeHead(404, { 'Content-Type': 'application/json' });
+    res.end(JSON.stringify({ error: 'Versión no encontrada' }));
+    return;
+  }
+  res.writeHead(200, {
+    'Content-Type': 'application/octet-stream',
+    'Content-Disposition': `attachment; filename="${encodeURIComponent(version.nombre_original || 'archivo')}"`,
+    'X-Content-Type-Options': 'nosniff',
+  });
+  fs.createReadStream(version.fullPath).pipe(res);
+});
+router.post('/api/adjuntos/:id/versiones/:versionId/restaurar', ({ params, user }) => metaSvc.restaurarVersionAdjunto(Number(params.id), Number(params.versionId), user), { status: 200 });
+router.put('/api/adjuntos/:id/metadatos', ({ params, body }) => {
+  const actualizado = metaSvc.actualizarMetadatosAdjunto(Number(params.id), body || {});
+  if (!actualizado) throw Object.assign(new Error('Archivo no encontrado'), { status: 404 });
+  return { ok: true };
+});
+router.post('/api/adjuntos/:id/link', async ({ params, body }) => {
+  const { defaultPortalService } = await import('../services/portalService.js');
+  return defaultPortalService.crearEnlaceAdjunto(Number(params.id), { dias_validez: body?.dias_validez }, null);
+}, { status: 201 });
+
+
 router.post('/api/adjuntos/:tipo/:id', ({ params, body, user }) => {
   assertTipo(params.tipo);
   return {

@@ -81,6 +81,11 @@ function buildProyectoFormHtml({ pry = null, responsables = [], contactos = [], 
         <span class="muted text-sm">Si queda en 0, con horas y categoría CCT se calcula con su escala.</span>
       </label>
       <label>
+        <span>Centro de costo</span>
+        <input type="text" name="centro_costo" value="${esc(pry?.centro_costo || '')}" placeholder="Ej: PRY-2026-01" />
+        <span class="muted text-sm">Conecta el proyecto con los presupuestos por centro de costo (§36): el real sale de los asientos con ese centro.</span>
+      </label>
+      <label>
         <span>Convenio CCT</span>
         <select name="convenio_cct_id" data-cct-convenio>
           <option value="">Sin convenio</option>
@@ -128,6 +133,7 @@ function extractProyectoPayload(form) {
     fecha_fin_estimada: fd.get('fecha_fin_estimada') || '',
     presupuesto_horas: Number(fd.get('presupuesto_horas') || 0),
     presupuesto_monto: Number(fd.get('presupuesto_monto') || 0),
+    centro_costo: fd.get('centro_costo') || '',
     convenio_cct_id: fd.get('convenio_cct_id') ? Number(fd.get('convenio_cct_id')) : null,
     categoria_cct_id: fd.get('categoria_cct_id') ? Number(fd.get('categoria_cct_id')) : null,
     descripcion: fd.get('descripcion') || '',

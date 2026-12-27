@@ -110,14 +110,36 @@ export function upsertQuant({ producto_id, ubicacion_id, lote = '', lote_id = nu
   const loteRow = resolveLoteEnRepo(loteRepo, { producto_id, lote, lote_id });
   const cleanLote = loteRow ? loteRow.codigo : String(lote || '').trim();
   const resolvedLoteId = loteRow ? loteRow.id : null;
-  const qbExisting = stockQuantRepo.query()
-    .select('id, cantidad, lote_id')
-    .where('producto_id', producto_id)
-    .where('ubicacion_id', ubicacion_id)
-    .where('lote', cleanLote);
-  if (resolvedLoteId) qbExisting.where('lote_id', resolvedLoteId);
-  else qbExisting.whereNull('lote_id');
-  const existing = qbExisting.get();
+  // Un quant histórico puede tener solo la etiqueta (lote_id nulo): primero
+  // se busca por el id resuelto y, si no existe, por etiqueta con lote_id
+  // nulo (queda migrado al actualizar, ver el update de abajo).
+  let existing = null;
+  if (resolvedLoteId) {
+    existing = stockQuantRepo.query()
+      .select('id, cantidad, lote_id')
+      .where('producto_id', producto_id)
+      .where('ubicacion_id', ubicacion_id)
+      .where('lote', cleanLote)
+      .where('lote_id', resolvedLoteId)
+      .get() || null;
+  }
+  if (!existing) {
+    existing = stockQuantRepo.query()
+      .select('id, cantidad, lote_id')
+      .where('producto_id', producto_id)
+      .where('ubicacion_id', ubicacion_id)
+      .where('lote', cleanLote)
+      .whereNull('lote_id')
+      .get() || null;
+  }
+  if (!existing && !resolvedLoteId) {
+    existing = stockQuantRepo.query()
+      .select('id, cantidad, lote_id')
+      .where('producto_id', producto_id)
+      .where('ubicacion_id', ubicacion_id)
+      .where('lote', cleanLote)
+      .get() || null;
+  }
   if (existing) {
     const nextQty = Number(((Number(existing.cantidad) || 0) + delta).toFixed(4));
     stockQuantRepo.update(existing.id, {

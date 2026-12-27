@@ -12,6 +12,7 @@ import {
   importarPublicacionesMeli,
   importarOrdenesMeli,
   crearVentaDesdeOrdenMeli,
+  crearVentasHistoricasMeli,
   reprocesarOrdenesErrorMeli,
   runMeliPollingCycleForCurrentDb,
   sincronizarTodoMeli,
@@ -31,6 +32,8 @@ import {
   validarFirmaWebhookMeli,
   tiendasMeliConSecretoWebhook,
   procesarNotificacionOrdenMeli,
+  desvincularVentaOrdenMeli,
+  liberarReservaOrdenMeli,
 } from '../services/meliService.js';
 
 const router = createRouter();
@@ -69,8 +72,11 @@ router.get('/api/meli/analytics', ({ query }) => getMeliAnalytics({
   agrupacion: query.get('agrupacion') || 'dia',
   dias: Number(query.get('dias')) || null,
 }));
-router.get('/api/meli/ordenes', ({ query }) => listMeliOrdenes({ tienda_id: Number(query.get('tienda_id')) || null }));
-router.post('/api/meli/ordenes/:id/crear-venta', ({ params, user }) => crearVentaDesdeOrdenMeli(Number(params.id), user), { status: 200 });
+router.get('/api/meli/ordenes', ({ query }) => listMeliOrdenes({ tienda_id: Number(query.get('tienda_id')) || null, facturacion: query.get('facturacion') || undefined }));
+router.post('/api/meli/ordenes/:id/crear-venta', ({ params, body, user }) => crearVentaDesdeOrdenMeli(Number(params.id), user, body || {}), { status: 200 });
+router.post('/api/meli/ordenes/:id/desvincular-venta', ({ params, user }) => desvincularVentaOrdenMeli(Number(params.id), user), { status: 200 });
+router.post('/api/meli/ordenes/:id/liberar-reserva', ({ params, user }) => liberarReservaOrdenMeli(Number(params.id), user), { status: 200 });
+router.post('/api/meli/ordenes/crear-ventas-historicas', async ({ body, user }) => crearVentasHistoricasMeli({ tienda_id: body?.tienda_id || null, preview: Boolean(body?.preview) }, user), { status: 200 });
 router.post('/api/meli/ordenes/:id/factura-fiscal/subir', ({ params, user }) => subirComprobanteFiscalDesdeOrden(Number(params.id), user), { status: 200 });
 router.post('/api/meli/ordenes/:id/factura-fiscal/bajar', ({ params, user }) => borrarComprobanteFiscalDesdeOrden(Number(params.id), user), { status: 200 });
 router.get('/api/meli/factura-fiscal/estado', ({ query }) => estadoFacturaFiscalMeli(Number(query.get('venta_id')) || 0));

@@ -1,6 +1,7 @@
 import * as invSvc from '../services/inventarioService.js';
 import * as prodCatSvc from '../services/productoService.js';
 import * as opStockSvc from '../services/operacionStockService.js';
+import * as conteoSvc from '../services/conteoCiclicoService.js';
 import * as cfgSvc from '../../base/services/configService.js';
 import { renderDocument } from '../../../core/print/declarative.js';
 import { specExistencias, specCodigosInternos } from '../print/reportesDeclarativo.js';
@@ -220,6 +221,12 @@ const router = createRouter()
   })
 
   .post('/api/operaciones-stock/:id/lineas', ({ params, body, user }) => orNotFound(opStockSvc.agregarLineasOperacion(Number(params.id), body || {}, user), 'Operación no encontrada'), { status: 200 })
+  .post('/api/inventario/conteos-ciclicos', ({ body, user }) => conteoSvc.crearConteoCiclico(body || {}, user), { status: 201 })
+  .get('/api/inventario/conteos-ciclicos', () => conteoSvc.listarConteosCiclicos())
+  .get('/api/inventario/conteos-ciclicos/:id', ({ params }) => orNotFound(conteoSvc.getConteoCiclicoById(Number(params.id)), 'Conteo cíclico no encontrado'))
+  .put('/api/inventario/conteos-ciclicos/:id/lineas', ({ params, body, user }) => conteoSvc.cargarConteoCiclico(Number(params.id), body?.lineas || [], user))
+  .post('/api/inventario/conteos-ciclicos/:id/aprobar', ({ params, user }) => orNotFound(conteoSvc.aprobarConteoCiclico(Number(params.id), user), 'Conteo cíclico no encontrado'), { status: 200 })
+  .post('/api/inventario/conteos-ciclicos/:id/cancelar', ({ params, user }) => ({ ok: conteoSvc.cancelarConteoCiclico(Number(params.id), user) }), { status: 200 })
   .post('/api/operaciones-stock/:id/confirmar', ({ params, body, user }) => {
     const resConf = orNotFound(opStockSvc.confirmarOperacionStock(Number(params.id), body || {}, user), 'Operación no encontrada');
     return typeof resConf === 'object' ? resConf : { ok: true };

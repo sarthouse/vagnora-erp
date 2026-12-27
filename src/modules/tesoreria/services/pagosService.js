@@ -122,7 +122,7 @@ export class PagosService {
 }
 
   _aplicarAsientoEImputacionesPago(pagoId, {
-  fecha, contactoId, planCuentaId, categoriaGasto, concepto, totalBruto,
+  fecha, contactoId, planCuentaId, categoriaGasto, concepto, totalBruto, centroCosto = '',
   compraId = null, imputaciones = null, asientoLineas = [], cuentasAfectadas = new Set(),
   hasChequeOrCuenta = false, retencionesCount = 0,
 }) {
@@ -139,6 +139,7 @@ export class PagosService {
       cuenta_id: null,
       contacto_id: contactoId,
       cuenta_contable: contrapartida,
+      centro_costo: centroCosto || '',
       debe: totalBruto,
       haber: 0,
     });
@@ -224,8 +225,25 @@ export class PagosService {
     if (cmpProv?.contacto_id) contactoId = Number(cmpProv.contacto_id);
   }
   const planCuentaId = b.plan_cuenta_id ? Number(b.plan_cuenta_id) : null;
+  // VEP impositivo (opcional): número de volante, período y jurisdicción,
+  // con desglose de componentes del monotributo (integrado/jubilación/obra
+  // social) que, si se cargan, deben sumar el total del pago.
+  const numeroVep = String(b.numero_vep || '').trim();
+  const periodoImpuesto = String(b.periodo_impuesto || '').trim();
+  if (periodoImpuesto && !/^\d{4}-(0[1-9]|1[0-2])$/.test(periodoImpuesto)) {
+    throw new Error('El período del impuesto debe tener formato AAAA-MM.');
+  }
+  const jurisdiccionCodigo = String(b.jurisdiccion_codigo || '').trim();
+  const montoImpuestoIntegrado = Number(Number(b.monto_impuesto_integrado || 0).toFixed(2));
+  const montoJubilacion = Number(Number(b.monto_jubilacion || 0).toFixed(2));
+  const montoObraSocial = Number(Number(b.monto_obra_social || 0).toFixed(2));
+  const sumaComponentes = Number((montoImpuestoIntegrado + montoJubilacion + montoObraSocial).toFixed(2));
+  if (sumaComponentes > 0 && Math.abs(sumaComponentes - monto) > 0.01) {
+    throw new Error('Los componentes del monotributo (impuesto integrado + jubilación + obra social) deben sumar el total del pago.');
+  }
   const fecha = b.fecha || new Date().toISOString().slice(0, 10);
   const categoriaGasto = (b.categoria_gasto || (contactoId ? 'Proveedores' : 'Gastos operativos')).trim();
+  const centroCosto = String(b.centro_costo || '').trim();
   const concepto = (b.concepto || '').trim();
   const numero = resolveNumeroDocumento('pago', b.numero, b.punto_venta);
 
@@ -243,6 +261,7 @@ export class PagosService {
       compra_id: b.compra_id ? Number(b.compra_id) : null,
       plan_cuenta_id: planCuentaId,
       categoria_gasto: categoriaGasto,
+      centro_costo: centroCosto,
       concepto,
       metodo_pago_id: metodoPagoId,
       metodo: metodoCab,
@@ -253,6 +272,12 @@ export class PagosService {
       tipo_cambio: resolveTipoCambio(normalizeMoneda(b.moneda), fecha, b.tipo_cambio),
       estado: b.estado || ESTADOS_PAGO.CONFIRMADO,
       observaciones: (b.observaciones || '').trim(),
+      numero_vep: numeroVep,
+      periodo_impuesto: periodoImpuesto,
+      jurisdiccion_codigo: jurisdiccionCodigo,
+      monto_impuesto_integrado: montoImpuestoIntegrado,
+      monto_jubilacion: montoJubilacion,
+      monto_obra_social: montoObraSocial,
     }, user);
 
     const hasChequeOrCuenta = lineas.some(l => l.cuenta_id || l.cheque_id || (l.metodo === 'Cheque' && l.cheque?.numero));
@@ -353,6 +378,7 @@ export class PagosService {
         categoriaGasto,
         concepto,
         totalBruto,
+        centroCosto,
         compraId: b.compra_id ? Number(b.compra_id) : null,
         imputaciones: b.imputaciones,
         asientoLineas,
@@ -444,6 +470,7 @@ export class PagosService {
       planCuentaId: ex.plan_cuenta_id,
       categoriaGasto: ex.categoria_gasto,
       concepto: ex.concepto,
+      centroCosto: ex.centro_costo || '',
       totalBruto: Number(ex.total_bruto || ex.monto || 0),
       compraId: b.compra_id || ex.compra_id,
       imputaciones: b.imputaciones,

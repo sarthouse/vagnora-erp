@@ -2,6 +2,8 @@ import * as libroIvaSvc from '../services/libroIvaService.js';
 import * as impSvc from '../../tesoreria/services/imputacionService.js';
 import * as contAvSvc from '../../contabilidad/services/contabilidadAvanzadaService.js';
 import * as activoSvc from '../../contabilidad/services/activoFijoService.js';
+import * as calFiscalSvc from '../services/calendarioFiscalService.js';
+import { hasPermission } from '../../base/services/authService.js';
 import { COMPROBANTES_AR } from '../services/fiscalRules.js';
 import { getPagoById } from '../../tesoreria/services/tesoreriaService.js';
 import { BaseRepository } from '../../../core/BaseRepository.js';
@@ -26,6 +28,32 @@ function sendTxtDownload(res, filename, content) {
 const router = createRouter()
   .get('/api/fiscal/catalogo', () => ({ comprobantes: COMPROBANTES_AR }))
   .get('/api/fiscal/jurisdicciones', () => libroIvaSvc.listJurisdicciones())
+  .get('/api/fiscal/vencimientos', ({ query }) => calFiscalSvc.listarVencimientosFiscales({
+    anio: query.get('anio') || undefined,
+  }))
+  .get('/api/fiscal/vencimientos/proximos', ({ query }) => calFiscalSvc.proximosVencimientosFiscales({
+    dias: query.get('dias') ? Number(query.get('dias')) : 7,
+  }))
+  .post('/api/fiscal/vencimientos', ({ body, user }) => {
+    if (user && !hasPermission(user, 'fiscal.config')) {
+      const err = new Error('Permiso denegado (fiscal.config)');
+      err.status = 403;
+      throw err;
+    }
+    return calFiscalSvc.guardarVencimientoFiscal(body || {}, user);
+  }, { status: 201 })
+  .del('/api/fiscal/vencimientos/:id', ({ params, user }) => {
+    if (user && !hasPermission(user, 'fiscal.config')) {
+      const err = new Error('Permiso denegado (fiscal.config)');
+      err.status = 403;
+      throw err;
+    }
+    return { ok: orNotFound(calFiscalSvc.eliminarVencimientoFiscal(Number(params.id), user) ? true : null, 'Vencimiento fiscal no encontrado') };
+  })
+  .get('/api/fiscal/retenciones-sufridas', ({ query }) => libroIvaSvc.getRetencionesSufridasAnalitico({
+    desde: query.get('desde') || undefined,
+    hasta: query.get('hasta') || undefined,
+  }))
 
   .get('/api/fiscal/padron', ({ query }) => libroIvaSvc.listPadronAlicuotas({
     cuit: query.get('cuit') || undefined,
@@ -146,9 +174,36 @@ const router = createRouter()
   }))
   .get('/api/contabilidad/cierres', () => contAvSvc.listCierresEjercicio())
   .get('/api/contabilidad/cierres-mensuales', () => contAvSvc.listCierresMensuales())
-  .post('/api/contabilidad/cierres-mensuales', ({ body }) => ({ id: contAvSvc.cerrarMes(body || {}) }))
-  .post('/api/contabilidad/cierres-mensuales/:id/reabrir', ({ params }) => { contAvSvc.reabrirMes(Number(params.id)); return { ok: true }; }, { status: 200 })
+  .post('/api/contabilidad/cierres-mensuales', ({ req, res, body, user }) => {
+    if (requirePasswordConfirmation(req, res, user, body || {}, { actionLabel: 'cerrar el mes contable' })) return;
+    const periodo = String(body?.periodo || '').trim();
+    // §23: cerrar el mes deprecia los bienes de uso una sola vez (idempotente:
+    // reabrir y recerrar no duplica). Si el mes ya estaba cerrado, no se toca.
+    let amortizacion = null;
+    const yaCerrado = contAvSvc.listCierresMensuales()
+      .some((c) => String(c.periodo) === periodo && String(c.estado) === 'cerrado');
+    if (!yaCerrado && /^\d{4}-(0[1-9]|1[0-2])$/.test(periodo)) {
+      const [anio, mes] = periodo.split('-').map(Number);
+      const fin = new Date(anio, mes, 0);
+      const fechaFin = `${fin.getFullYear()}-${String(fin.getMonth() + 1).padStart(2, '0')}-${String(fin.getDate()).padStart(2, '0')}`;
+      amortizacion = activoSvc.amortizarPeriodo(periodo, { fecha: fechaFin }, user);
+    }
+    const id = contAvSvc.cerrarMes(body || {});
+    return { id, amortizacion };
+  })
+  .post('/api/contabilidad/cierres-mensuales/:id/reabrir', ({ req, res, params, body, user }) => {
+    if (requirePasswordConfirmation(req, res, user, body || {}, { actionLabel: 'reabrir el mes contable' })) return;
+    contAvSvc.reabrirMes(Number(params.id)); return { ok: true };
+  }, { status: 200 })
   .get('/api/contabilidad/centros-costo', ({ query }) => contAvSvc.getResumenCentrosCosto({
+    desde: query.get('desde') || '',
+    hasta: query.get('hasta') || '',
+  }))
+  .get('/api/contabilidad/eecc/flujo-efectivo', ({ query }) => contAvSvc.getEstadoFlujoEfectivo({
+    desde: query.get('desde') || '',
+    hasta: query.get('hasta') || '',
+  }))
+  .get('/api/contabilidad/eecc/cambios-patrimonio', ({ query }) => contAvSvc.getEstadoCambiosPatrimonio({
     desde: query.get('desde') || '',
     hasta: query.get('hasta') || '',
   }))
@@ -164,8 +219,18 @@ const router = createRouter()
 
   // --- ACTIVOS FIJOS ---
   .get('/api/activos/amortizaciones', ({ query }) => activoSvc.listAmortizacionesPeriodo(query.get('periodo') || null))
-  .post('/api/activos/amortizar', ({ body, user }) => activoSvc.amortizarPeriodo(body.periodo, { fecha: body.fecha }, user), { status: 200 })
-  .post('/api/activos/:id/baja', ({ params, body, user }) => activoSvc.darDeBajaActivo(Number(params.id), body || {}, user), { status: 200 });
+  .post('/api/activos/amortizar', ({ req, res, body, user }) => {
+    if (requirePasswordConfirmation(req, res, user, body || {}, { actionLabel: 'ejecutar la amortización del período' })) return;
+    return activoSvc.amortizarPeriodo(body.periodo, { fecha: body.fecha }, user);
+  }, { status: 200 })
+  .post('/api/activos/:id/baja', async ({ req, res, params, body, user }) => {
+    if (requirePasswordConfirmation(req, res, user, body || {}, { actionLabel: 'dar de baja el activo fijo' })) return;
+    return activoSvc.darDeBajaActivo(Number(params.id), body || {}, user);
+  }, { status: 200 })
+  .post('/api/activos/:id/revaluo', ({ req, res, params, body, user }) => {
+    if (requirePasswordConfirmation(req, res, user, body || {}, { actionLabel: 'revaluar el activo fijo' })) return;
+    return activoSvc.revaluarActivo(Number(params.id), body || {}, user);
+  }, { status: 200 });
 
 mountCrud(router, '/api/activos', {
   list: (query) => activoSvc.listActivosFijos({ estado: query.get('estado') || undefined }),

@@ -43,9 +43,7 @@ const pedidoPdfHandler = ({ res, params }) => {
   sendPdf(res, renderDocument(spec, empCfg), `Requerimiento_${detalle.requerimiento.requerimiento || params.id}.pdf`);
 };
 
-const legacyEntregaGone = ({ res }) => {
-  json(res, 410, { error: 'Circuito legacy de entregas deprecado. Usá /api/operaciones-stock.' });
-};
+
 
 const router = createRouter()
   .get('/api/print/presupuesto/:id/pdf', presupuestoPdfHandler)
@@ -238,10 +236,7 @@ const router = createRouter()
   .put('/api/requerimiento-insumos/:id', ({ params, body }) => { pedSvc.toggleSnapshotComprado(Number(params.id), body.comprado); return { ok: true }; })
 
   .get('/api/entregas', () => pedSvc.listEntregas())
-  .post('/api/entregas', legacyEntregaGone)
   .get('/api/entregas/:id', ({ params }) => orNotFound(pedSvc.getEntregaById(Number(params.id)), 'Entrega no encontrada'))
-  .put('/api/entregas/:id', legacyEntregaGone)
-  .del('/api/entregas/:id', legacyEntregaGone)
   .get('/api/pendientes', () => prodSvc.getPendientesOperativos());
 
 export const handleProduccionRoutes = router.handler();

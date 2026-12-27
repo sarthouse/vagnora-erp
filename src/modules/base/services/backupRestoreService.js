@@ -78,6 +78,28 @@ export function evaluarUmbralesOperativos(metricas = {}, umbrales = {}) {
   if (metricas.workerActivo === false) {
     alertas.push({ codigo: 'worker_detenido', mensaje: 'El worker de despacho no está corriendo: las colas no se procesan.', valor: false, umbral: true });
   }
+  // Restore drills (§27): sin evidencia reciente (o con el último ensayo
+  // fallido) el respaldo no está probado, aunque el archivo exista.
+  const maxDrillDias = Number(umbrales.alerta_restore_drill_dias) > 0 ? Number(umbrales.alerta_restore_drill_dias) : 35;
+  if (metricas.restoreDrillHorasDesde === null) {
+    alertas.push({ codigo: 'sin_restore_drill', mensaje: 'Todavía no se hizo ningún ensayo de recuperación (restore drill) sobre un respaldo.', valor: null, umbral: maxDrillDias });
+  } else if (metricas.restoreDrillHorasDesde !== undefined && Number(metricas.restoreDrillHorasDesde) > maxDrillDias * 24) {
+    alertas.push({ codigo: 'restore_drill_vencido', mensaje: `El último ensayo de recuperación fue hace ${Math.round(Number(metricas.restoreDrillHorasDesde) / 24)} días (umbral: ${maxDrillDias} días).`, valor: Math.round(Number(metricas.restoreDrillHorasDesde) / 24), umbral: maxDrillDias });
+  }
+  if (metricas.restoreDrillFallido) {
+    alertas.push({ codigo: 'restore_drill_fallido', mensaje: 'El último ensayo de recuperación (restore drill) falló: revisá el detalle en el historial de drills.', valor: true, umbral: 0 });
+  }
+  if (Number(metricas.presupuestosDesvioCantidad || 0) > 0) {
+    const detalleTxt = metricas.presupuestosDesvioDetalle ? ` Ejemplo: ${metricas.presupuestosDesvioDetalle}` : '';
+    alertas.push({ codigo: 'presupuesto_desvio', mensaje: `Hay ${metricas.presupuestosDesvioCantidad} presupuesto(s) sobre su umbral de desvío.${detalleTxt}`, valor: Number(metricas.presupuestosDesvioCantidad), umbral: 0 });
+  }
+  if (metricas.turnConfigurado && metricas.turnOk === false) {
+    alertas.push({ codigo: 'turn_caido', mensaje: `El servidor TURN no responde: ${metricas.turnDetalle || 'sin detalle'}. Las llamadas en redes con NAT simétrico van a fallar.`, valor: false, umbral: true });
+  }
+  if (Number(metricas.vencimientosFiscalesCantidad || 0) > 0) {
+    const detalleTxt = metricas.vencimientosFiscalesDetalle ? ` Ejemplo: ${metricas.vencimientosFiscalesDetalle}` : '';
+    alertas.push({ codigo: 'vencimiento_fiscal_proximo', mensaje: `Hay ${metricas.vencimientosFiscalesCantidad} vencimiento(s) fiscal(es) próximos (7 días).${detalleTxt}`, valor: Number(metricas.vencimientosFiscalesCantidad), umbral: 0 });
+  }
   // Invariantes contables (§29): solo las duras (balance, cadena hash,
   // arrastre, aserciones configuradas). La brecha de valuación de stock
   // queda visible en el estado operativo sin alertar (es deuda conocida
@@ -108,6 +130,7 @@ export function evaluarUmbralesOperativos(metricas = {}, umbrales = {}) {
 export class BackupRestoreService {
   constructor(deps = {}) {
     this.registroRepo = deps.registroRepo || new BaseRepository({ model: MODELS.backup_registros });
+    this.drillRepo = deps.drillRepo || new BaseRepository({ model: MODELS.restore_drills });
     this.mailEnvioRepo = deps.mailEnvioRepo || new BaseRepository({ model: MODELS.mail_envios });
     this.ventaRepo = deps.ventaRepo || new BaseRepository({ model: MODELS.ventas });
     this.driveBackupService = deps.driveBackupService || defaultDriveBackupService;
@@ -118,6 +141,9 @@ export class BackupRestoreService {
     this.workerStatusFn = deps.workerStatusFn || null;
     this.statsDbFn = deps.statsDbFn || obtenerStatsDb;
     this.invariantesFn = deps.invariantesFn || invariantesContablesDefault;
+    this.presupuestosFn = deps.presupuestosFn || null;
+    this.vencimientosFn = deps.vencimientosFn || null;
+    this.turnFn = deps.turnFn || null;
     this._alertasEmitidas = new Set();
   }
 
@@ -311,12 +337,82 @@ export class BackupRestoreService {
     return { registro_id: registro.id, destino_origen: registro.destino, ...resultado };
   }
 
+  listarRestoreDrills() {
+    return this.drillRepo.query().orderBy('id', 'DESC').limit(20).all();
+  }
+
+  /**
+   * Restore drill (§27): ensayo real y desechable — restaura el último
+   * respaldo correcto en una base temporal, verifica integridad tras
+   * inicializar (lo hace `restaurarDesdeBuffer`), borra la temporal y deja
+   * evidencia auditable (resultado, duración, RPO y detalle).
+   */
+  async ejecutarRestoreDrill({ ahora = new Date() } = {}) {
+    const inicio = Date.now();
+    let destino = '';
+    let registroId = null;
+    let backupCreadoEn = '';
+    let rpoHoras = 0;
+    try {
+      const registro = this.registroRepo.query().where('estado', 'ok').orderBy('id', 'DESC').get();
+      if (!registro) throw new Error('No hay un respaldo correcto para ensayar todavía.');
+      registroId = registro.id;
+      backupCreadoEn = String(registro.creado_en || '');
+      const creadoMs = backupCreadoEn ? new Date(backupCreadoEn).getTime() : NaN;
+      rpoHoras = Number.isFinite(creadoMs) ? Math.max(0, Math.round(((ahora.getTime() - creadoMs) / 3600000) * 10) / 10) : 0;
+      const buffer = await this._bufferDeRegistro(registro);
+      destino = `drill-${ahora.getTime().toString(36)}`;
+      const res = this.restaurarDesdeBuffer(buffer, { nombreDestino: destino, origenArchivo: registro.archivo_nombre });
+      const duracionMs = Date.now() - inicio;
+      const detalle = `Restauró ${res.base_destino} (${Object.keys(res.tablas || {}).length} tablas clave verificadas, ${res.bytes} bytes, ${res.uploads_restaurados} uploads).`;
+      const id = this.drillRepo.create({
+        ejecutado_en: ahora.toISOString(), resultado: 'ok', backup_registro_id: registroId,
+        backup_creado_en: backupCreadoEn, rpo_horas: rpoHoras, duracion_ms: duracionMs, detalle,
+      });
+      return { ok: true, drill_id: id, detalle, duracion_ms: duracionMs, rpo_horas: rpoHoras, backup_registro_id: registroId };
+    } catch (err) {
+      const detalle = String(err?.message || err).slice(0, 500);
+      let id = null;
+      try {
+        id = this.drillRepo.create({
+          ejecutado_en: ahora.toISOString(), resultado: 'fallido', backup_registro_id: registroId,
+          backup_creado_en: backupCreadoEn, rpo_horas: rpoHoras, duracion_ms: Date.now() - inicio, detalle,
+        });
+      } catch { /* la evidencia nunca debe tapar el error original */ }
+      return { ok: false, drill_id: id, detalle, duracion_ms: Date.now() - inicio, rpo_horas: rpoHoras, backup_registro_id: registroId };
+    } finally {
+      if (destino) this._borrarBaseDestino(destino);
+    }
+  }
+
+  /** Cola `restore_drills`: corre el ensayo si venció el objetivo (30 días). */
+  async procesarRestoreDrills({ ahora = new Date(), diasObjetivo = 30 } = {}) {
+    const ultimo = this.drillRepo.query().orderBy('id', 'DESC').get();
+    if (ultimo?.ejecutado_en) {
+      const edadDias = (ahora.getTime() - new Date(ultimo.ejecutado_en).getTime()) / 86400000;
+      // Un ok reciente alcanza por el objetivo completo; un fallido se
+      // reintenta pasado un dia (sin martillar en cada ciclo de polling),
+      // para que generar el primer respaldo correcto desbloquee el ensayo.
+      const ventana = ultimo.resultado === 'ok' ? diasObjetivo : 1;
+      if (Number.isFinite(edadDias) && edadDias < ventana) return { procesados: 0, omitido: true };
+    }
+    const r = await this.ejecutarRestoreDrill({ ahora });
+    return { procesados: 1, ok: r.ok, fallidos: r.ok ? 0 : 1, detalle: r.detalle };
+  }
+
   /** Estado operativo con umbrales configurables (§15 + SLO §20). */
   getEstadoOperativo(opciones = {}) {
     const ahora = Date.now();
     const ultimoOk = this.registroRepo.query().where('estado', 'ok').orderBy('id', 'DESC').get();
     const ultimoBackupHoras = ultimoOk?.creado_en
       ? Math.max(0, (ahora - new Date(ultimoOk.creado_en).getTime()) / 3600000)
+      : null;
+
+    // Restore drills (§27): ensayo periódico de recuperación con evidencia.
+    let ultimoDrill = null;
+    try { ultimoDrill = this.drillRepo.query().orderBy('id', 'DESC').get() || null; } catch { ultimoDrill = null; }
+    const drillHorasDesde = ultimoDrill?.ejecutado_en
+      ? Math.max(0, (ahora - new Date(ultimoDrill.ejecutado_en).getTime()) / 3600000)
       : null;
 
     const desde24h = new Date(ahora - 24 * 3600000).toISOString();
@@ -381,11 +477,38 @@ export class BackupRestoreService {
         };
       } catch { return null; }
     })();
+    // Alertas de desvío de presupuesto (§32): detección inyectada (lazy
+    // desde rutas) para no ciclar base <-> contabilidad.
+    const presupuestosDesvio = (() => {
+      try {
+        const filas = (opciones.presupuestosFn || this.presupuestosFn)?.() || [];
+        return { cantidad: filas.length, detalle: filas[0]?.mensaje || null };
+      } catch { return { cantidad: 0, detalle: null }; }
+    })();
+    // Calendario fiscal (§32): vencimientos próximos según el CUIT configurado.
+    const vencimientosProximos = (() => {
+      try {
+        const filas = (opciones.vencimientosFn || this.vencimientosFn)?.() || [];
+        return { cantidad: filas.length, detalle: filas[0]?.mensaje || null };
+      } catch { return { cantidad: 0, detalle: null }; }
+    })();
+    // Salud del TURN (§39): cache del último sondeo (la cola turn_salud sondea).
+    const turnSalud = (() => {
+      try { return (opciones.turnFn || this.turnFn)?.() || null; } catch { return null; }
+    })();
     const metricas = {
       invariantes_contables: invariantes,
+      presupuestos_desvio: presupuestosDesvio,
+      vencimientos_fiscales_proximos: vencimientosProximos,
+      turn_salud: turnSalud,
       ultimo_backup_en: ultimoOk?.creado_en || null,
       ultimo_backup_horas: ultimoBackupHoras === null ? null : Math.round(ultimoBackupHoras * 10) / 10,
       mail_errores_24h: mailErrores24h,
+      restore_drill: {
+        ultimo_en: ultimoDrill?.ejecutado_en || null,
+        ultimo_estado: ultimoDrill?.resultado || null,
+        horas_desde: drillHorasDesde === null ? null : Math.round(drillHorasDesde * 10) / 10,
+      },
       pos_pendientes_cae: posPendientesCaE,
       db_mb: Math.round(dbMb * 100) / 100,
       wal_mb: Math.round(walMb * 100) / 100,
@@ -399,6 +522,7 @@ export class BackupRestoreService {
       alerta_wal_mb: Number(cfg.alerta_wal_mb) > 0 ? Number(cfg.alerta_wal_mb) : 50,
       alerta_cola_atraso_seg: Number(cfg.alerta_cola_atraso_seg) > 0 ? Number(cfg.alerta_cola_atraso_seg) : 600,
       alerta_consultas_lentas_hora: Number(cfg.alerta_consultas_lentas_hora) > 0 ? Number(cfg.alerta_consultas_lentas_hora) : 10,
+      alerta_restore_drill_dias: Number(cfg.alerta_restore_drill_dias) > 0 ? Number(cfg.alerta_restore_drill_dias) : 35,
     };
     const alertas = evaluarUmbralesOperativos({
       ultimoBackupHoras,
@@ -407,6 +531,15 @@ export class BackupRestoreService {
       walMb,
       colaAtrasoMaxSeg,
       consultasLentasUltimaHora: metricas.consultas_lentas_ultima_hora,
+      restoreDrillHorasDesde: drillHorasDesde,
+      restoreDrillFallido: ultimoDrill?.resultado === 'fallido',
+      presupuestosDesvioCantidad: presupuestosDesvio.cantidad,
+      presupuestosDesvioDetalle: presupuestosDesvio.detalle,
+      vencimientosFiscalesCantidad: vencimientosProximos.cantidad,
+      vencimientosFiscalesDetalle: vencimientosProximos.detalle,
+      turnConfigurado: turnSalud?.configurado === true,
+      turnOk: turnSalud?.ok ?? null,
+      turnDetalle: turnSalud?.detalle || null,
       invariantesFallidas: invariantes?.fallidos || [],
     }, umbrales);
     // Aviso por evento solo cuando una alerta aparece (deduplicado por código):
@@ -427,3 +560,7 @@ export class BackupRestoreService {
 }
 
 export const defaultBackupRestoreService = new BackupRestoreService();
+
+export const listarRestoreDrills = (...args) => defaultBackupRestoreService.listarRestoreDrills(...args);
+export const ejecutarRestoreDrill = (...args) => defaultBackupRestoreService.ejecutarRestoreDrill(...args);
+export const procesarRestoreDrills = (...args) => defaultBackupRestoreService.procesarRestoreDrills(...args);

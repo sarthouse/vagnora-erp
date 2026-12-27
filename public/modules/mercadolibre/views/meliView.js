@@ -162,6 +162,7 @@ export async function renderMeliView() {
       delivered: ordenes.filter(r => String(r.shipping_status || '').toLowerCase() === 'delivered').length,
       cancelled: ordenes.filter(r => String(r.status || '').toLowerCase() === 'cancelled').length,
       stock: ordenes.filter(r => Number(r.has_backorder) === 1).length,
+      unbilled: ordenes.filter(r => r.estado_facturacion === 'Pendiente').length,
     };
 
     const pubCounts = {
@@ -238,6 +239,7 @@ export async function renderMeliView() {
           </div>
           <div class="actions">
             <button type="button" class="btn btn-secondary" id="meli-btn-retry-errors">Reprocesar errores</button>
+            <button type="button" class="btn btn-secondary" id="meli-btn-ventas-historicas">Crear ventas históricas</button>
             <button type="button" class="btn btn-secondary" id="meli-btn-polling">Sincronizar Ventas Ahora</button>
           </div>
         </div>
@@ -249,6 +251,7 @@ export async function renderMeliView() {
           <button type="button" class="chip-toggle ${ordenQuickFilter === 'delivered' ? 'active' : ''}" data-ord-pill="delivered">Entregadas (${ordCounts.delivered})</button>
           <button type="button" class="chip-toggle ${ordenQuickFilter === 'cancelled' ? 'active' : ''}" data-ord-pill="cancelled">Canceladas (${ordCounts.cancelled})</button>
           <button type="button" class="chip-toggle ${ordenQuickFilter === 'stock' ? 'active' : ''}" data-ord-pill="stock">Sin stock (${ordCounts.stock})</button>
+          <button type="button" class="chip-toggle ${ordenQuickFilter === 'unbilled' ? 'active' : ''}" data-ord-pill="unbilled">Sin facturar (${ordCounts.unbilled})</button>
         </div>
         ${ordenes.length >= 200 ? '<p class="muted text-sm mb-md">Se muestran las últimas 200 órdenes sincronizadas. Sincronizá para traer las más recientes.</p>' : ''}
         <div class="form-grid mb-md">
@@ -426,6 +429,7 @@ export async function renderMeliView() {
           <label class="switch-field"><input type="checkbox" name="auto_confirmar_ventas" ${Number(config.auto_confirmar_ventas) ? 'checked' : ''} /> Confirmar Ventas Pagas</label>
           <label class="switch-field"><input type="checkbox" name="auto_crear_cobros" ${Number(config.auto_crear_cobros) ? 'checked' : ''} /> Registrar Cobro Automático</label>
           <label class="switch-field"><input type="checkbox" name="auto_subir_factura_fiscal" ${Number(config.auto_subir_factura_fiscal) ? 'checked' : ''} /> Subir factura fiscal a Mercado Libre al emitir el CAE</label>
+          <label class="switch-field"><input type="checkbox" name="reservar_al_ingresar" ${Number(config.reservar_al_ingresar) ? 'checked' : ''} /> Reservar stock al ingresar órdenes aún no pagadas (la venta nace al acreditarse el pago)</label>
           ${config.advertencia_doble_cobro_mp ? '<div class="full"><span class="badge badge-warn">Mercado Pago también crea cobros automáticos: pueden duplicarse</span></div>' : ''}
           <label class="switch-field"><input type="checkbox" name="sync_stock_auto" ${Number(config.sync_stock_auto) ? 'checked' : ''} /> Actualizar stock al vender</label>
           <label class="switch-field"><input type="checkbox" name="modo_mock" ${Number(config.modo_mock) ? 'checked' : ''} /> Modo de prueba</label>
@@ -620,6 +624,7 @@ export async function renderMeliView() {
             const sum = getOrderSummary(r);
             if (ordenQuickFilter === 'unlinked' && !sum.needsLinkAction) return false;
             if (ordenQuickFilter === 'stock' && Number(r.has_backorder) !== 1) return false;
+            if (ordenQuickFilter === 'unbilled' && r.estado_facturacion !== 'Pendiente') return false;
             if (ordenQuickFilter === 'ready' && String(r.shipping_status || '').toLowerCase() !== 'ready_to_ship') return false;
             if (ordenQuickFilter === 'shipped' && String(r.shipping_status || '').toLowerCase() !== 'shipped') return false;
             if (ordenQuickFilter === 'delivered' && String(r.shipping_status || '').toLowerCase() !== 'delivered') return false;
@@ -689,7 +694,8 @@ export async function renderMeliView() {
                     ? `<a href="/ventas/${r.venta_id}" data-link class="link-primary">${esc(r.venta_numero || `#${r.venta_id}`)}</a> ${estadoBadge(r.venta_estado || r.sync_estado)}`
                     : estadoBadge(r.sync_estado);
                   const cobroHtml = r.cobro_numero ? `<div class="muted text-sm">${esc(r.cobro_numero)}</div>` : '';
-                  return `${ventaHtml}${cobroHtml}`;
+                  const factHtml = `<div class="muted text-sm">${r.estado_facturacion === 'Facturada' ? 'Facturada' : 'Sin facturar'} · ${esc(r.estado_entrega || '')}${Number(r.reserva_activa) === 1 ? ' · <span class="badge badge-info">Reservado</span>' : ''}</div>`;
+                  return `${ventaHtml}${cobroHtml}${factHtml}`;
                 },
               },
               {
@@ -740,7 +746,7 @@ export async function renderMeliView() {
                     <div id="meli-ord-det-items"></div>
                   </div>
                 `,
-                footerHtml: `${ord.venta_id ? '' : '<button type="button" class="btn btn-primary" id="meli-det-crear-venta">Crear venta</button>'}${ord.factura_meli_documento_id ? '<button type="button" class="btn btn-danger" id="meli-det-bajar-factura">Bajar factura de MeLi</button>' : ((ord.fiscal_numero && ord.fiscal_cae) || (ord.venta_caracter === 'fiscal' && ord.venta_cae) ? '<button type="button" class="btn btn-primary" id="meli-det-subir-factura">Subir factura fiscal</button>' : '')}<button type="button" class="btn btn-secondary" data-modal-close>Cerrar</button>`,
+                footerHtml: `${ord.venta_id ? '<button type="button" class="btn btn-secondary" id="meli-det-desvincular">Marcar no facturado</button>' : '<button type="button" class="btn btn-primary" id="meli-det-crear-venta">Crear venta</button>'}${Number(ord.reserva_operacion_id) && !ord.venta_id ? '<button type="button" class="btn btn-secondary" id="meli-det-liberar-reserva">Liberar reserva</button>' : ''}${ord.factura_meli_documento_id ? '<button type="button" class="btn btn-danger" id="meli-det-bajar-factura">Bajar factura de MeLi</button>' : ((ord.fiscal_numero && ord.fiscal_cae) || (ord.venta_caracter === 'fiscal' && ord.venta_cae) ? '<button type="button" class="btn btn-primary" id="meli-det-subir-factura">Subir factura fiscal</button>' : '')}<button type="button" class="btn btn-secondary" data-modal-close>Cerrar</button>`,
                 onMount: (el) => {
                   el.querySelector('#meli-det-subir-factura')?.addEventListener('click', async (ev) => {
                     const btn = ev.currentTarget;
@@ -791,6 +797,25 @@ export async function renderMeliView() {
                     } finally {
                       btn.disabled = false;
                     }
+                  });
+                  el.querySelector('#meli-det-desvincular')?.addEventListener('click', async () => {
+                    if (!(await showConfirmModal('Se desvincula la venta anulada de esta orden para poder re-facturarla. ¿Continuar?'))) return;
+                    try {
+                      await api(`/api/meli/ordenes/${ord.id}/desvincular-venta`, { method: 'POST', body: {} });
+                      toast('Orden marcada no facturada: ya podés crear la venta otra vez.', 'success');
+                      modal.close();
+                      state = await loadAll();
+                      draw();
+                    } catch (err) { toast(err.message || 'No se pudo desvincular', 'error'); }
+                  });
+                  el.querySelector('#meli-det-liberar-reserva')?.addEventListener('click', async () => {
+                    try {
+                      await api(`/api/meli/ordenes/${ord.id}/liberar-reserva`, { method: 'POST', body: {} });
+                      toast('Reserva liberada.', 'success');
+                      modal.close();
+                      state = await loadAll();
+                      draw();
+                    } catch (err) { toast(err.message || 'No se pudo liberar la reserva', 'error'); }
                   });
                   renderDataTable(el.querySelector('#meli-ord-det-items'), {
                     rows: items,
@@ -1075,6 +1100,18 @@ export async function renderMeliView() {
         runAction('#meli-btn-retry-errors', '/api/meli/ordenes/reprocesar-errores', {}, (res) => (
           typeof res?.fixed === 'number' ? `Reproceso ejecutado: ${res.fixed} de ${res.retried} órdenes recuperadas` : 'Reproceso de errores ejecutado'
         ));
+        root.querySelector('#meli-btn-ventas-historicas')?.addEventListener('click', async () => {
+          try {
+            const prev = await api('/api/meli/ordenes/crear-ventas-historicas', { method: 'POST', body: { preview: true } });
+            if (!prev?.elegibles) { toast(`Sin órdenes históricas elegibles (${prev?.omitidas?.length || 0} omitidas)`); return; }
+            const ok = await showConfirmModal(`Hay ${prev.elegibles} orden(es) histórica(s) sin venta. Se van a buscar en Mercado Libre y crear sus ventas (puede tardar). ¿Continuar?`, { title: 'Crear ventas históricas', confirmLabel: 'Crear ventas' });
+            if (!ok) return;
+            const res = await api('/api/meli/ordenes/crear-ventas-historicas', { method: 'POST', body: {} });
+            toast(`Ventas históricas: ${res.creadas} creadas · ${res.omitidas?.length || 0} omitidas · ${res.errores?.length || 0} errores`);
+            state = await loadAll();
+            draw();
+          } catch (err) { toast(err.message, true); }
+        });
         runAction('#meli-btn-imp-pubs', '/api/meli/sync/publicaciones', {}, 'Publicaciones importadas');
         runAction('#meli-btn-sync-stock', '/api/meli/sync/stock', {}, 'Stock sincronizado con Mercado Libre');
         runAction('#meli-btn-sync-precios', '/api/meli/sync/precios', {}, 'Precios sincronizados con Mercado Libre');
@@ -1166,6 +1203,7 @@ export async function renderMeliView() {
                 auto_confirmar_ventas: form.querySelector('[name="auto_confirmar_ventas"]').checked ? 1 : 0,
                 auto_crear_cobros: form.querySelector('[name="auto_crear_cobros"]').checked ? 1 : 0,
                 auto_subir_factura_fiscal: form.querySelector('[name="auto_subir_factura_fiscal"]').checked ? 1 : 0,
+                reservar_al_ingresar: form.querySelector('[name="reservar_al_ingresar"]').checked ? 1 : 0,
                 sync_stock_auto: form.querySelector('[name="sync_stock_auto"]').checked ? 1 : 0,
               }),
             });

@@ -459,4 +459,45 @@ export const VENTAS_MODELS = {
       { name: 'idx_suscripciones_ciclos_venta', columns: ['empresa_id', 'venta_id'] },
     ],
   },
+
+  pedidos_venta: {
+    table: 'pedidos_venta',
+    audit: true,
+    defaultOrder: 'id DESC',
+    fields: {
+      numero: { type: 'TEXT', notNull: true, default: '' },
+      contacto_id: { type: 'INTEGER', notNull: true, references: 'contactos(id)', onDelete: 'RESTRICT' },
+      fecha: { type: 'TEXT', notNull: true, default: "(date('now'))" },
+      estado: { type: 'TEXT', notNull: true, default: 'Abierto', enum: ['Abierto', 'Cerrado', 'Anulado'] },
+      vendedor_usuario_id: { type: 'INTEGER' },
+      etiqueta: { type: 'TEXT', default: '' },
+      ubicacion_stock_id: { type: 'INTEGER', references: 'ubicaciones(id)', onDelete: 'SET NULL' },
+      reserva_operacion_id: { type: 'INTEGER', references: 'operaciones_stock(id)', onDelete: 'SET NULL' },
+      observaciones: { type: 'TEXT', default: '' },
+      total: { type: 'REAL', notNull: true, default: 0 },
+    },
+    indexes: [
+      { name: 'idx_pedidos_venta_contacto', columns: ['contacto_id'] },
+      { name: 'idx_pedidos_venta_estado', columns: ['estado', 'fecha'] },
+    ],
+  },
+
+  pedido_venta_items: {
+    table: 'pedido_venta_items',
+    defaultOrder: 'orden ASC, id ASC',
+    fields: {
+      pedido_venta_id: { type: 'INTEGER', notNull: true, references: 'pedidos_venta(id)', onDelete: 'CASCADE' },
+      producto_id: { type: 'INTEGER', references: 'productos(id)', onDelete: 'SET NULL' },
+      descripcion: { type: 'TEXT', notNull: true, default: '' },
+      cantidad: { type: 'REAL', notNull: true, default: 0 },
+      cantidad_facturada: { type: 'REAL', notNull: true, default: 0 },
+      cantidad_remitida: { type: 'REAL', notNull: true, default: 0 },
+      precio_unitario: { type: 'REAL', notNull: true, default: 0 },
+      alicuota_iva: { type: 'REAL', notNull: true, default: 21 },
+      orden: { type: 'INTEGER', notNull: true, default: 0 },
+    },
+    indexes: [
+      { name: 'idx_pedido_venta_items_pedido', columns: ['pedido_venta_id'] },
+    ],
+  },
 };

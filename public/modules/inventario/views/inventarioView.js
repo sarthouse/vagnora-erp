@@ -171,6 +171,7 @@ export async function renderInventarioView() {
         { label: 'PDF por lote', id: 'btn-inv-pdf-lote' },
         { label: 'Códigos internos', id: 'btn-inv-codigos' },
         { label: 'Ajustar stock', id: 'btn-inv-ajuste' },
+        { label: 'Conteo cíclico', href: '/inventario/conteos-ciclicos' },
         { label: 'Ver operaciones', href: '/operaciones-stock' },
         { label: '+ Nueva Operación', href: '/operaciones-stock', primary: true },
       ],

@@ -24,6 +24,10 @@ import { registerDomainSubscribers } from '../../domainEvents.js';
 import { defaultCctService, convenioCctRepo } from './cctService.js';
 import { lazyLoader } from '../../../core/lazyLoader.js';
 import { featureEnabled } from '../../base/services/featureFlagsService.js';
+import { NominaLicenciasArtService } from './nominaLicenciasArtService.js';
+import { NominaFichajesService } from './nominaFichajesService.js';
+
+export { LICENCIA_SM, TIPOS_ART } from './nominaLicenciasArtService.js';
 
 // Import perezoso: firmaService es de Proyectos y Proyectos ya depende de
 // RRHH (CCT); el estático cerraba un ciclo proyectos <-> rrhh.
@@ -124,7 +128,6 @@ export const licenciaRepo = new BaseRepository({ model: MODELS.empleado_licencia
 export const polizaArtRepo = new BaseRepository({ model: MODELS.art_polizas });
 export const siniestroRepo = new BaseRepository({ model: MODELS.empleado_siniestros });
 
-export const TIPOS_ART = new Set([TIPOS_AUSENCIA.ACCIDENTE_TRABAJO, TIPOS_AUSENCIA.ENFERMEDAD_PROFESIONAL]);
 export const contratoRepo = new BaseRepository({ model: MODELS.empleado_contratos });
 export const feriadoRepo = new BaseRepository({ model: MODELS.feriados });
 export const asignacionLicenciaRepo = new BaseRepository({ model: MODELS.empleado_asignaciones_licencia });
@@ -154,13 +157,6 @@ export const CONTRATO_SM = createStateMachine({
   [ESTADOS_CONTRATO.VENCIDO]: [ESTADOS_CONTRATO.FINALIZADO],
   [ESTADOS_CONTRATO.FINALIZADO]: [],
 }, { label: 'Contrato Laboral' });
-
-export const LICENCIA_SM = createStateMachine({
-  [ESTADOS_AUSENCIA.PENDIENTE]: [ESTADOS_AUSENCIA.APROBADA, ESTADOS_AUSENCIA.RECHAZADA],
-  [ESTADOS_AUSENCIA.APROBADA]: [ESTADOS_AUSENCIA.LIQUIDADA, ESTADOS_AUSENCIA.RECHAZADA],
-  [ESTADOS_AUSENCIA.RECHAZADA]: [ESTADOS_AUSENCIA.PENDIENTE],
-  [ESTADOS_AUSENCIA.LIQUIDADA]: [],
-}, { label: 'Licencia / Ausencia' });
 
 export const ENTRADA_TRABAJO_SM = createStateMachine({
   [ESTADOS_ENTRADA_TRABAJO.BORRADOR]: [ESTADOS_ENTRADA_TRABAJO.CONFIRMADA],
@@ -256,6 +252,7 @@ export class NominaService {
     reciboRepo: rRepo = reciboRepo,
     reciboLineaRepo: rlRepo = reciboLineaRepo,
     anticipoRepo: aRepo2 = anticipoRepo,
+    fichajeRepo: fichRepo = fichajeRepo,
     empresaRepo: empRepo = empresaRepo,
     empresasRepo: empsRepo = empresasRepo,
     planCuentaRepo: pcRepo = planCuentaRepo,
@@ -276,12 +273,15 @@ export class NominaService {
     this.reciboRepo = rRepo;
     this.reciboLineaRepo = rlRepo;
     this.anticipoRepo = aRepo2;
+    this.fichajeRepo = fichRepo;
     this.empresaRepo = empRepo;
     this.empresasRepo = empsRepo;
     this.planCuentaRepo = pcRepo;
     this.asientoService = asientoService;
     this.domainBus = bus;
     this.registerSubscribers = registerSubscribers;
+    this.licenciasArt = new NominaLicenciasArtService(this);
+    this.fichajes = new NominaFichajesService(this);
   }
 
   getParametrosPrevisionales() {
@@ -659,204 +659,23 @@ export class NominaService {
     return sinPinEmpleado(empleadoRepo.findById(ex.id));
   }
 
-  // ── Fichajes (§7b) ─────────────────────────────────────────────────────────
+  // ── Fichajes (delegan en NominaFichajesService) ──────────────────────────
 
-  estadoFichajes() {
-    return { habilitado: featureEnabled('rrhh', 'fichajes') };
-  }
+  estadoFichajes(...args) { return this.fichajes.estadoFichajes(...args); }
 
-  ficharEmpleado(empleadoId, b = {}, user = null) {
-    const emp = empleadoRepo.findById(Number(empleadoId));
-    if (!emp) return null;
-    if (!this.estadoFichajes().habilitado) {
-      throw new Error('El registro de fichajes está desactivado en la configuración de la empresa.');
-    }
-    if (Number(emp.activo) === 0 || String(emp.fecha_baja || '').trim()) {
-      throw new Error('El empleado está dado de baja: no puede fichar.');
-    }
-    const tipo = String(b.tipo || TIPOS_FICHAJE.ENTRADA);
-    if (!Object.values(TIPOS_FICHAJE).includes(tipo)) throw new Error(`Tipo de fichaje inválido: ${tipo}.`);
-    const fechaHora = String(b.fecha_hora || new Date().toISOString()).slice(0, 19);
-    const id = fichajeRepo.create({
-      empleado_id: emp.id,
-      tipo,
-      fecha_hora: fechaHora,
-      origen: Object.values(ORIGENES_FICHAJE).includes(b.origen) ? b.origen : ORIGENES_FICHAJE.ADMIN,
-      notas: String(b.notas || '').trim(),
-      creado_en: new Date().toISOString(),
-    }, user);
-    return fichajeRepo.findById(id);
-  }
+  ficharEmpleado(...args) { return this.fichajes.ficharEmpleado(...args); }
 
-  /** Horas trabajadas por día desde pares entrada→salida menos pausas. */
-  calcularHorasPorDia(fichajes = []) {
-    const ordenados = [...fichajes].sort((a, b2) => String(a.fecha_hora).localeCompare(String(b2.fecha_hora)));
-    const porDia = new Map();
-    let entrada = null;
-    let pausaInicio = null;
-    const tocar = (dia) => {
-      if (!porDia.has(dia)) porDia.set(dia, { fecha: dia, minutos_trabajados: 0, minutos_pausa: 0, abierto: false });
-      return porDia.get(dia);
-    };
-    for (const f of ordenados) {
-      const dia = String(f.fecha_hora || '').slice(0, 10);
-      if (!dia) continue;
-      const t = new Date(f.fecha_hora).getTime();
-      if (f.tipo === 'entrada') { entrada = t; tocar(dia).abierto = true; }
-      else if (f.tipo === 'pausa_inicio') { pausaInicio = t; }
-      else if (f.tipo === 'pausa_fin' && pausaInicio !== null) {
-        tocar(dia).minutos_pausa += Math.max(0, Math.round((t - pausaInicio) / 60000));
-        pausaInicio = null;
-      } else if (f.tipo === 'salida' && entrada !== null) {
-        const filaDia = tocar(dia);
-        filaDia.minutos_trabajados += Math.max(0, Math.round((t - entrada) / 60000)) - filaDia.minutos_pausa;
-        filaDia.abierto = false;
-        entrada = null;
-      }
-    }
-    return [...porDia.values()].map((r) => ({
-      ...r,
-      minutos_trabajados: Math.max(0, r.minutos_trabajados),
-      horas_trabajadas: Math.round((Math.max(0, r.minutos_trabajados) / 60) * 100) / 100,
-    })).sort((a, b2) => a.fecha.localeCompare(b2.fecha));
-  }
+  calcularHorasPorDia(...args) { return this.fichajes.calcularHorasPorDia(...args); }
 
-  listFichajesEmpleado(empleadoId, { desde = null, hasta = null } = {}) {
-    const emp = empleadoRepo.findById(Number(empleadoId));
-    if (!emp) return null;
-    const qb = fichajeRepo.query().where('empleado_id', emp.id).orderBy('fecha_hora', 'ASC');
-    if (desde) qb.where('fecha_hora', '>=', `${String(desde).slice(0, 10)}T00:00:00`);
-    if (hasta) qb.where('fecha_hora', '<=', `${String(hasta).slice(0, 10)}T23:59:59`);
-    const fichajes = qb.all();
-    return { empleado_id: emp.id, fichajes, resumen: this.calcularHorasPorDia(fichajes) };
-  }
+  listFichajesEmpleado(...args) { return this.fichajes.listFichajesEmpleado(...args); }
 
-  /** Busca un empleado activo por legajo o por CUIL (solo dígitos). */
-  _buscarEmpleadoPorIdentificador(identificador) {
-    const ident = String(identificador || '').trim();
-    if (!ident) return null;
-    const digitos = ident.replace(/\D/g, '');
-    return empleadoRepo.query().all().find((e) => String(e.legajo || '').trim() === ident
-      || (digitos && String(e.cuil || '').replace(/\D/g, '') === digitos)) || null;
-  }
+  _buscarEmpleadoPorIdentificador(...args) { return this.fichajes._buscarEmpleadoPorIdentificador(...args); }
 
-  /**
-   * Fichaje de kiosco: valida legajo/CUIL + PIN (scrypt, sin usuario ERP)
-   * y registra entrada/salida con origen kiosco reutilizando ficharEmpleado.
-   */
-  ficharConPinKiosco(b = {}) {
-    const emp = this._buscarEmpleadoPorIdentificador(b.identificador);
-    if (!emp) throw errorEstado('No se encontró un empleado con ese legajo o CUIL.', 401);
-    if (Number(emp.activo) === 0 || String(emp.fecha_baja || '').trim()) {
-      throw errorEstado('El empleado está dado de baja: no puede fichar.', 403);
-    }
-    if (!emp.pin_hash) throw errorEstado('El empleado no tiene PIN de fichaje configurado.', 401);
-    if (!verifyPassword(String(b.pin || ''), emp.pin_hash)) {
-      throw errorEstado('PIN incorrecto.', 401);
-    }
-    const tipo = String(b.tipo || TIPOS_FICHAJE.ENTRADA);
-    return this.ficharEmpleado(emp.id, {
-      tipo,
-      fecha_hora: b.fecha_hora,
-      origen: ORIGENES_FICHAJE.KIOSCO,
-      notas: String(b.notas || '').trim(),
-    }, null);
-  }
+  ficharConPinKiosco(...args) { return this.fichajes.ficharConPinKiosco(...args); }
 
-  /**
-   * Entrada automática al iniciar sesión (opt-in por empresa): ficha solo si
-   * no hay una jornada abierta (entrada sin salida posterior, de cualquier
-   * origen). Nunca bloquea el login: ante cualquier problema devuelve null.
-   */
-  ficharEntradaAutoLogin(empleadoId, user = null) {
-    try {
-      if (!this.estadoFichajes().habilitado) return null;
-      const emp = empleadoRepo.findById(Number(empleadoId));
-      if (!emp || Number(emp.activo) === 0 || String(emp.fecha_baja || '').trim()) return null;
-      const fichajes = fichajeRepo.query().where('empleado_id', emp.id).orderBy('fecha_hora', 'ASC').all();
-      let abierta = false;
-      for (const f of fichajes) {
-        if (f.tipo === TIPOS_FICHAJE.ENTRADA) abierta = true;
-        else if (f.tipo === TIPOS_FICHAJE.SALIDA) abierta = false;
-      }
-      if (abierta) return null;
-      return this.ficharEmpleado(emp.id, {
-        tipo: TIPOS_FICHAJE.ENTRADA,
-        origen: ORIGENES_FICHAJE.LOGIN,
-        notas: 'Automática al iniciar sesión',
-      }, user);
-    } catch {
-      return null;
-    }
-  }
+  ficharEntradaAutoLogin(...args) { return this.fichajes.ficharEntradaAutoLogin(...args); }
 
-  /** Reporte de control horario agrupado por empleado y día, con llegada tarde. */
-  getControlHorarioPeriodo({ periodo = '', desde = null, hasta = null, empleado_id = null } = {}) {
-    let d = desde ? String(desde).slice(0, 10) : null;
-    let h = hasta ? String(hasta).slice(0, 10) : null;
-    const per = String(periodo || '').trim();
-    if (!d && /^\d{4}-\d{2}$/.test(per)) {
-      d = `${per}-01`;
-      const ultimo = new Date(Date.UTC(Number(per.slice(0, 4)), Number(per.slice(5, 7)), 0)).getUTCDate();
-      h = `${per}-${String(ultimo).padStart(2, '0')}`;
-    }
-    const qb = fichajeRepo.query().orderBy('fecha_hora', 'ASC');
-    if (d) qb.where('fecha_hora', '>=', `${d}T00:00:00`);
-    if (h) qb.where('fecha_hora', '<=', `${h}T23:59:59`);
-    if (empleado_id) qb.where('empleado_id', Number(empleado_id));
-    const fichajes = qb.all();
-    const porEmpleado = new Map();
-    for (const f of fichajes) {
-      if (!porEmpleado.has(Number(f.empleado_id))) porEmpleado.set(Number(f.empleado_id), []);
-      porEmpleado.get(Number(f.empleado_id)).push(f);
-    }
-    const filas = [];
-    for (const [empId, lista] of porEmpleado.entries()) {
-      const emp = empleadoRepo.findById(empId);
-      if (!emp) continue;
-      const resumenPorDia = new Map(this.calcularHorasPorDia(lista).map((r) => [r.fecha, r]));
-      const entradasPorDia = new Map();
-      const salidasPorDia = new Map();
-      for (const f of lista) {
-        const dia = String(f.fecha_hora || '').slice(0, 10);
-        if (f.tipo === TIPOS_FICHAJE.ENTRADA && !entradasPorDia.has(dia)) entradasPorDia.set(dia, f.fecha_hora);
-        if (f.tipo === TIPOS_FICHAJE.SALIDA) salidasPorDia.set(dia, f.fecha_hora);
-      }
-      const limiteMin = minutosDeHora(emp.hora_entrada_esperada);
-      const tolerancia = Math.max(0, Number(emp.tolerancia_minutos ?? 10) || 0);
-      for (const [fecha, resumen] of resumenPorDia.entries()) {
-        const primeraEntrada = entradasPorDia.get(fecha) || '';
-        const minutosEntrada = minutosDeHora(String(primeraEntrada).slice(11, 16));
-        const minutosTarde = (limiteMin !== null && minutosEntrada !== null)
-          ? Math.max(0, minutosEntrada - limiteMin - tolerancia)
-          : 0;
-        filas.push({
-          empleado_id: emp.id,
-          legajo: emp.legajo || '',
-          empleado_nombre: `${emp.apellido || ''} ${emp.nombre || ''}`.trim(),
-          fecha,
-          primera_entrada: primeraEntrada ? String(primeraEntrada).slice(11, 16) : '',
-          ultima_salida: salidasPorDia.has(fecha) ? String(salidasPorDia.get(fecha)).slice(11, 16) : '',
-          minutos_pausa: resumen.minutos_pausa || 0,
-          minutos_trabajados: resumen.minutos_trabajados || 0,
-          horas_trabajadas: resumen.horas_trabajadas || 0,
-          minutos_tarde: minutosTarde,
-          llegada_tarde: minutosTarde > 0,
-        });
-      }
-    }
-    filas.sort((a, b2) => a.empleado_nombre.localeCompare(b2.empleado_nombre) || a.fecha.localeCompare(b2.fecha));
-    return {
-      desde: d || '', hasta: h || '', periodo: per,
-      filas,
-      totales: {
-        dias: filas.length,
-        minutos_tardanza: filas.reduce((s, f) => s + f.minutos_tarde, 0),
-        llegadas_tarde: filas.filter((f) => f.llegada_tarde).length,
-        horas_trabajadas: Math.round(filas.reduce((s, f) => s + Number(f.horas_trabajadas || 0), 0) * 100) / 100,
-      },
-    };
-  }
+  getControlHorarioPeriodo(...args) { return this.fichajes.getControlHorarioPeriodo(...args); }
 
   deleteEmpleado(id) {
   const usado = reciboRepo.query().where('empleado_id', Number(id)).count() > 0;
@@ -884,295 +703,49 @@ export class NominaService {
   return { empleado: sinPinEmpleado(emp), licencias, recibos, contratos, asignaciones_licencia, entradas_trabajo, comunicaciones };
 }
 
-  listLicencias({ empleado_id, periodo, tipo, estado } = {}) {
-  const qb = licenciaRepo.query('lic')
-    .select('lic.*', 'e.legajo', 'e.nombre as empleado_nombre', 'e.apellido as empleado_apellido', 'e.sector', 'e.convenio_cct_id', 'cv.modo_dias_licencia as convenio_modo_dias')
-    .innerJoin('empleados', 'e', 'e.id', 'lic.empleado_id')
-    .leftJoin('convenios_cct', 'cv', 'cv.id', 'e.convenio_cct_id')
-    .orderBy('lic.fecha_desde', 'DESC')
-    .orderBy('lic.id', 'DESC');
-  if (empleado_id) qb.where('lic.empleado_id', Number(empleado_id));
-  if (periodo) qb.where('lic.periodo', String(periodo).trim());
-  if (tipo) qb.where('lic.tipo', String(tipo).trim());
-  if (estado) qb.where('lic.estado', String(estado).trim());
-  return qb.all().map(r => ({
-    ...r,
-    empleado_nombre_completo: `${r.empleado_apellido || ''} ${r.empleado_nombre || ''}`.trim(),
-  }));
-}
+  listLicencias(...args) { return this.licenciasArt.listLicencias(...args); }
 
-  /** Días corridos o hábiles según el convenio del empleado; sin convenio manda el tipo. */
-  _cuentaDiasCorridos(empId, tipo) {
-    const emp = empId ? this.empleadoRepo.findById(Number(empId)) : null;
-    if (emp?.convenio_cct_id) {
-      const conv = convenioCctRepo.findById(Number(emp.convenio_cct_id));
-      if (conv?.modo_dias_licencia === 'corridos') return true;
-      if (conv?.modo_dias_licencia === 'habiles') return false;
-    }
-    return true;
-  }
+  _cuentaDiasCorridos(...args) { return this.licenciasArt._cuentaDiasCorridos(...args); }
 
-  _assertSinSolapamientoLicencia(empId, fechaDesde, fechaHasta, excludeId = null) {
-    if (!fechaDesde || !fechaHasta) return;
-    if (fechaHasta < fechaDesde) {
-      throw new Error('La fecha hasta no puede ser anterior a la fecha desde.');
-    }
-    const existentes = this.licenciaRepo.query()
-      .where('empleado_id', Number(empId))
-      .all()
-      .filter((l) => Number(l.id) !== Number(excludeId) && l.estado !== ESTADOS_AUSENCIA.RECHAZADA);
-    for (const lic of existentes) {
-      const d = String(lic.fecha_desde || '').slice(0, 10);
-      const h = String(lic.fecha_hasta || lic.fecha_desde || '').slice(0, 10);
-      if (d <= fechaHasta && h >= fechaDesde) {
-        throw new Error(`El empleado ya tiene una licencia/ausencia (${lic.tipo}: ${d} a ${h}) que se superpone.`);
-      }
-    }
-  }
+  _assertSinSolapamientoLicencia(...args) { return this.licenciasArt._assertSinSolapamientoLicencia(...args); }
 
-  _assertSaldoLicenciaDisponible(empId, tipo, anio, diasSolicitados, excludeLicId = null) {
-    const asigs = this.listAsignacionesLicencia({ empleado_id: empId, anio, excludeLicId });
-    const match = asigs.find((a) => a.tipo === tipo);
-    if (!match) return; // Si no tiene asignación configurada para ese tipo/año, no bloquea
-    if (Number(diasSolicitados || 0) > Number(match.saldo_disponible || 0)) {
-      throw new Error(`Saldo insuficiente para ${tipo} (${anio}): disponible ${match.saldo_disponible} días, solicitados ${diasSolicitados}.`);
-    }
-  }
+  _assertSaldoLicenciaDisponible(...args) { return this.licenciasArt._assertSaldoLicenciaDisponible(...args); }
 
-  createLicencia(b = {}, user = null) {
-    const empId = Number(b.empleado_id || 0);
-    if (!empId) throw new Error('Debe seleccionar un empleado');
-    const fechaDesde = String(b.fecha_desde || new Date().toISOString().slice(0, 10)).slice(0, 10);
-    const fechaHasta = String(b.fecha_hasta || fechaDesde).slice(0, 10);
-    const periodo = String(b.periodo || fechaDesde.slice(0, 7)).trim();
-    const tipo = b.tipo || TIPOS_AUSENCIA.VACACIONES;
-    const estado = b.estado || ESTADOS_AUSENCIA.PENDIENTE;
-    const dias = b.dias !== undefined && b.dias !== ''
-      ? Math.max(0, Math.round(Number(b.dias)))
-      : this.contarDiasHabilesSinFeriados(fechaDesde, fechaHasta, { incluirFinesDeSemana: this._cuentaDiasCorridos(empId, tipo) });
+  createLicencia(...args) { return this.licenciasArt.createLicencia(...args); }
 
-    this._assertSinSolapamientoLicencia(empId, fechaDesde, fechaHasta);
-    if (estado === ESTADOS_AUSENCIA.APROBADA) {
-      this._assertSaldoLicenciaDisponible(empId, tipo, Number(fechaDesde.slice(0, 4)), dias);
-    }
+  updateLicencia(...args) { return this.licenciasArt.updateLicencia(...args); }
 
-    const payload = {
-      empleado_id: empId,
-      tipo,
-      periodo,
-      fecha_desde: fechaDesde,
-      fecha_hasta: fechaHasta,
-      dias,
-      con_goce: b.con_goce === undefined ? (tipo === TIPOS_AUSENCIA.AUSENCIA_INJUSTIFICADA ? 0 : 1) : (Number(b.con_goce) ? 1 : 0),
-      siniestro_id: this._validarSiniestroParaLicencia(b.siniestro_id, empId),
-      certificado_vencimiento: String(b.certificado_vencimiento || '').trim().slice(0, 10),
-      certificado_numero: String(b.certificado_numero || '').trim(),
-      institucion_medica: String(b.institucion_medica || '').trim(),
-      fecha_alta_medica: String(b.fecha_alta_medica || '').slice(0, 10),
-      numero_siniestro_art: String(b.numero_siniestro_art || '').trim(),
-      reintegro_art: b.reintegro_art !== undefined ? (Number(b.reintegro_art) ? 1 : 0) : 0,
-      paga_art: b.paga_art !== undefined ? (Number(b.paga_art) ? 1 : 0) : (TIPOS_ART.has(tipo) ? 1 : 0),
-      estado,
-      observaciones: String(b.observaciones || '').trim(),
-    };
-    this.licenciaRepo.validate(payload);
-    const licenciaId = this.licenciaRepo.create(payload, user);
-    this.registerSubscribers?.();
-    this.domainBus.emit('licencia.solicitada', {
-      licencia: this.licenciaRepo.findById(licenciaId) || { id: licenciaId, ...payload },
-      user,
-    });
-    return licenciaId;
-  }
+  cambiarEstadoLicencia(...args) { return this.licenciasArt.cambiarEstadoLicencia(...args); }
 
-  updateLicencia(id, b = {}, user = null) {
-    const ex = this.licenciaRepo.findById(Number(id));
-    if (!ex) return false;
-    const patch = {};
-    if (b.tipo !== undefined) patch.tipo = b.tipo;
-    if (b.fecha_desde !== undefined) patch.fecha_desde = String(b.fecha_desde || '').slice(0, 10);
-    if (b.fecha_hasta !== undefined) patch.fecha_hasta = String(b.fecha_hasta || '').slice(0, 10);
-    if (b.periodo !== undefined) patch.periodo = String(b.periodo || '').trim();
-    else if (patch.fecha_desde) patch.periodo = patch.fecha_desde.slice(0, 7);
-    if (b.dias !== undefined) patch.dias = Math.max(0, Math.round(Number(b.dias || 0)));
-    if (b.con_goce !== undefined) patch.con_goce = Number(b.con_goce) ? 1 : 0;
-    if (b.siniestro_id !== undefined) patch.siniestro_id = this._validarSiniestroParaLicencia(b.siniestro_id, ex.empleado_id);
-    if (b.certificado_vencimiento !== undefined) patch.certificado_vencimiento = String(b.certificado_vencimiento || '').trim().slice(0, 10);
-    if (b.certificado_numero !== undefined) patch.certificado_numero = String(b.certificado_numero || '').trim();
-    if (b.institucion_medica !== undefined) patch.institucion_medica = String(b.institucion_medica || '').trim();
-    if (b.fecha_alta_medica !== undefined) patch.fecha_alta_medica = String(b.fecha_alta_medica || '').slice(0, 10);
-    if (b.numero_siniestro_art !== undefined) patch.numero_siniestro_art = String(b.numero_siniestro_art || '').trim();
-    if (b.reintegro_art !== undefined) patch.reintegro_art = Number(b.reintegro_art) ? 1 : 0;
-    if (b.paga_art !== undefined) patch.paga_art = Number(b.paga_art) ? 1 : 0;
-    if (b.estado !== undefined && b.estado !== ex.estado) {
-      LICENCIA_SM.assertTransition(ex.estado, b.estado);
-      patch.estado = b.estado;
-    }
-    if (b.observaciones !== undefined) patch.observaciones = String(b.observaciones || '').trim();
+  deleteLicencia(...args) { return this.licenciasArt.deleteLicencia(...args); }
 
-    const nextDesde = patch.fecha_desde || ex.fecha_desde;
-    const nextHasta = patch.fecha_hasta || ex.fecha_hasta || nextDesde;
-    const nextEstado = patch.estado || ex.estado;
-    const nextTipo = patch.tipo || ex.tipo;
-    const nextDias = patch.dias !== undefined ? patch.dias : ex.dias;
+  _validarSiniestroParaLicencia(...args) { return this.licenciasArt._validarSiniestroParaLicencia(...args); }
 
-    if (nextEstado !== ESTADOS_AUSENCIA.RECHAZADA) {
-      this._assertSinSolapamientoLicencia(ex.empleado_id, nextDesde, nextHasta, ex.id);
-    }
-    if (nextEstado === ESTADOS_AUSENCIA.APROBADA && ex.estado !== ESTADOS_AUSENCIA.APROBADA) {
-      this._assertSaldoLicenciaDisponible(ex.empleado_id, nextTipo, Number(String(nextDesde).slice(0, 4)), nextDias, ex.id);
-    }
+  // ── ART: pólizas y siniestros (delegan en NominaLicenciasArtService) ────
 
-    this.licenciaRepo.validate(patch, { partial: true });
-    return this.licenciaRepo.update(Number(id), patch, user);
-  }
+  listPolizasArt(...args) { return this.licenciasArt.listPolizasArt(...args); }
 
-  cambiarEstadoLicencia(id, nuevoEstado, user = null) {
-    return this.updateLicencia(id, { estado: nuevoEstado }, user);
-  }
+  _payloadPolizaArt(...args) { return this.licenciasArt._payloadPolizaArt(...args); }
 
-  deleteLicencia(id) {
-  return licenciaRepo.delete(Number(id));
-}
+  _desactivarPolizasArtRestantes(...args) { return this.licenciasArt._desactivarPolizasArtRestantes(...args); }
 
-  _validarSiniestroParaLicencia(siniestroId, empleadoId) {
-    if (siniestroId === undefined || siniestroId === null || siniestroId === '') return null;
-    const sin = this.siniestroRepo.findById(Number(siniestroId));
-    if (!sin) throw new Error('El siniestro indicado no existe.');
-    if (Number(sin.empleado_id) !== Number(empleadoId)) throw new Error('El siniestro pertenece a otro empleado.');
-    return Number(sin.id);
-  }
+  createPolizaArt(...args) { return this.licenciasArt.createPolizaArt(...args); }
 
-  // ── ART: pólizas y siniestros ─────────────────────────────────────────────
+  updatePolizaArt(...args) { return this.licenciasArt.updatePolizaArt(...args); }
 
-  listPolizasArt() {
-    return this.polizaArtRepo.query().orderBy('vigencia_desde', 'DESC').orderBy('id', 'DESC').all();
-  }
+  deletePolizaArt(...args) { return this.licenciasArt.deletePolizaArt(...args); }
 
-  _payloadPolizaArt(b = {}, fallback = {}) {
-    const nombreVal = (campo) => (b[campo] !== undefined ? String(b[campo] || '').trim() : (fallback[campo] || ''));
-    const numVal = (campo) => (b[campo] !== undefined ? Math.max(0, Number(b[campo]) || 0) : Number(fallback[campo] || 0));
-    return {
-      aseguradora: nombreVal('aseguradora'),
-      numero_poliza: nombreVal('numero_poliza'),
-      cuit: nombreVal('cuit'),
-      cuota_fija: numVal('cuota_fija'),
-      alicuota_variable_pct: numVal('alicuota_variable_pct'),
-      vigencia_desde: nombreVal('vigencia_desde').slice(0, 10),
-      vigencia_hasta: nombreVal('vigencia_hasta').slice(0, 10),
-      activo: b.activo !== undefined ? (b.activo ? 1 : 0) : (fallback.activo ?? 1),
-    };
-  }
+  listSiniestrosArt(...args) { return this.licenciasArt.listSiniestrosArt(...args); }
 
-  _desactivarPolizasArtRestantes(activaId) {
-    for (const p of this.polizaArtRepo.query().where('activo', 1).all()) {
-      if (Number(p.id) !== Number(activaId)) this.polizaArtRepo.update(p.id, { activo: 0 });
-    }
-  }
+  _payloadSiniestroArt(...args) { return this.licenciasArt._payloadSiniestroArt(...args); }
 
-  createPolizaArt(b = {}, user = null) {
-    const payload = this._payloadPolizaArt(b);
-    if (!payload.aseguradora) throw new Error('La aseguradora es obligatoria');
-    this.polizaArtRepo.validate(payload);
-    return this.polizaArtRepo.transaction(() => {
-      const id = this.polizaArtRepo.create(payload, user);
-      if (payload.activo) this._desactivarPolizasArtRestantes(id);
-      return this.polizaArtRepo.findById(id);
-    });
-  }
+  _vincularLicenciaSiniestro(...args) { return this.licenciasArt._vincularLicenciaSiniestro(...args); }
 
-  updatePolizaArt(id, b = {}, user = null) {
-    const ex = this.polizaArtRepo.findById(Number(id));
-    if (!ex) return false;
-    const payload = this._payloadPolizaArt(b, ex);
-    if (!payload.aseguradora) throw new Error('La aseguradora es obligatoria');
-    this.polizaArtRepo.validate(payload, { partial: true });
-    return this.polizaArtRepo.transaction(() => {
-      this.polizaArtRepo.update(ex.id, payload, user);
-      if (payload.activo) this._desactivarPolizasArtRestantes(ex.id);
-      return this.polizaArtRepo.findById(ex.id);
-    });
-  }
+  createSiniestroArt(...args) { return this.licenciasArt.createSiniestroArt(...args); }
 
-  deletePolizaArt(id) {
-    const ex = this.polizaArtRepo.findById(Number(id));
-    if (!ex) return false;
-    return this.polizaArtRepo.delete(ex.id);
-  }
+  updateSiniestroArt(...args) { return this.licenciasArt.updateSiniestroArt(...args); }
 
-  listSiniestrosArt() {
-    return this.siniestroRepo.query('s')
-      .select('s.*', 'e.legajo', 'e.nombre as empleado_nombre', 'e.apellido as empleado_apellido', 'lic.tipo as licencia_tipo', 'lic.fecha_desde as licencia_desde', 'lic.fecha_hasta as licencia_hasta')
-      .innerJoin('empleados', 'e', 'e.id', 's.empleado_id')
-      .leftJoin('empleado_licencias', 'lic', 'lic.id', 's.licencia_id')
-      .orderBy('s.fecha_siniestro', 'DESC')
-      .orderBy('s.id', 'DESC')
-      .all()
-      .map(s => ({ ...s, empleado_nombre_completo: `${s.empleado_apellido || ''} ${s.empleado_nombre || ''}`.trim() }));
-  }
-
-  _payloadSiniestroArt(b = {}, fallback = {}) {
-    const empleadoId = b.empleado_id !== undefined ? Number(b.empleado_id || 0) : Number(fallback.empleado_id || 0);
-    if (!empleadoId || !this.empleadoRepo.findById(empleadoId)) throw new Error('Debe seleccionar un empleado válido');
-    let licenciaId = b.licencia_id !== undefined ? (b.licencia_id ? Number(b.licencia_id) : null) : (fallback.licencia_id ?? null);
-    if (licenciaId) {
-      const lic = this.licenciaRepo.findById(licenciaId);
-      if (!lic) throw new Error('La licencia indicada no existe.');
-      if (Number(lic.empleado_id) !== empleadoId) throw new Error('La licencia pertenece a otro empleado.');
-    }
-    return {
-      empleado_id: empleadoId,
-      licencia_id: licenciaId,
-      fecha_siniestro: String(b.fecha_siniestro !== undefined ? b.fecha_siniestro : (fallback.fecha_siniestro || '')).trim().slice(0, 10),
-      tipo: b.tipo !== undefined ? String(b.tipo || '').trim() : (fallback.tipo || 'Accidente de trabajo'),
-      descripcion: b.descripcion !== undefined ? String(b.descripcion || '').trim() : (fallback.descripcion || ''),
-      estado: b.estado !== undefined ? String(b.estado || '').trim() : (fallback.estado || 'Abierto'),
-      fecha_alta_medica: String(b.fecha_alta_medica !== undefined ? b.fecha_alta_medica : (fallback.fecha_alta_medica || '')).trim().slice(0, 10),
-      observaciones: b.observaciones !== undefined ? String(b.observaciones || '').trim() : (fallback.observaciones || ''),
-    };
-  }
-
-  _vincularLicenciaSiniestro(siniestro, user = null) {
-    if (!siniestro?.licencia_id) return;
-    this.licenciaRepo.update(Number(siniestro.licencia_id), { siniestro_id: Number(siniestro.id), paga_art: 1 }, user);
-  }
-
-  createSiniestroArt(b = {}, user = null) {
-    const payload = this._payloadSiniestroArt(b);
-    if (!payload.fecha_siniestro) throw new Error('La fecha del siniestro es obligatoria');
-    this.siniestroRepo.validate(payload);
-    return this.siniestroRepo.transaction(() => {
-      const id = this.siniestroRepo.create(payload, user);
-      const creado = this.siniestroRepo.findById(id);
-      this._vincularLicenciaSiniestro(creado, user);
-      return creado;
-    });
-  }
-
-  updateSiniestroArt(id, b = {}, user = null) {
-    const ex = this.siniestroRepo.findById(Number(id));
-    if (!ex) return false;
-    const payload = this._payloadSiniestroArt(b, ex);
-    if (!payload.fecha_siniestro) throw new Error('La fecha del siniestro es obligatoria');
-    this.siniestroRepo.validate(payload, { partial: true });
-    return this.siniestroRepo.transaction(() => {
-      this.siniestroRepo.update(ex.id, payload, user);
-      const actualizado = this.siniestroRepo.findById(ex.id);
-      this._vincularLicenciaSiniestro(actualizado, user);
-      return actualizado;
-    });
-  }
-
-  deleteSiniestroArt(id) {
-    const ex = this.siniestroRepo.findById(Number(id));
-    if (!ex) return false;
-    return this.siniestroRepo.transaction(() => {
-      for (const lic of this.licenciaRepo.query().where('siniestro_id', ex.id).all()) {
-        this.licenciaRepo.update(lic.id, { siniestro_id: null, paga_art: 0 });
-      }
-      return this.siniestroRepo.delete(ex.id);
-    });
-  }
+  deleteSiniestroArt(...args) { return this.licenciasArt.deleteSiniestroArt(...args); }
 
 // ── Motor de Cálculo de Recibos y Topes Previsionales ─────────────────────────
 

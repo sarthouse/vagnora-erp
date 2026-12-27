@@ -190,6 +190,30 @@ test('Recurrentes (§29): la plantilla genera el borrador del mes una sola vez',
       ],
     });
     assert.ok(tpl.id > 0);
+
+    // Unificación con flujo de caja: la plantilla espeja una proyección
+    // mensual vinculada, sin cargarla dos veces a mano.
+    const proyeccionRepo = new BaseRepository({ model: MODELS.flujo_proyecciones });
+    const proyeccionDe = () => proyeccionRepo.query().where('plantilla_recurrente_id', tpl.id).get();
+    const proy1 = proyeccionDe();
+    assert.ok(proy1?.id > 0, 'al crear la plantilla se creó su proyección de flujo');
+    assert.equal(Number(proy1.monto), 1000);
+    assert.equal(proy1.tipo, 'egreso');
+    assert.equal(proy1.frecuencia, 'mensual');
+    assert.equal(Number(proy1.activo), 1);
+
+    // Editar la plantilla actualiza el espejo (mismo registro, no duplica).
+    svc.actualizarRecurrente(tpl.id, {
+      lineas: [
+        { plan_cuenta_codigo: '1.1.01', cuenta_contable: '1.1.01 Caja', debe: 1200 },
+        { plan_cuenta_codigo: '2.1.01', cuenta_contable: '2.1.01 Proveedores', haber: 1200 },
+      ],
+    });
+    const proy2 = proyeccionDe();
+    assert.equal(proy2.id, proy1.id);
+    assert.equal(Number(proy2.monto), 1200);
+    assert.equal(proyeccionRepo.query().where('plantilla_recurrente_id', tpl.id).count(), 1);
+
     const primera = svc.generarAsientosRecurrentes({ hoy: new Date(2026, 11, 15) });
     assert.equal(primera.generados.length, 1);
     const borrador = new BaseRepository({ model: MODELS.asientos }).findById(primera.generados[0]);
@@ -198,6 +222,13 @@ test('Recurrentes (§29): la plantilla genera el borrador del mes una sola vez',
     assert.equal(borrador.fecha, '2026-12-01');
     const segunda = svc.generarAsientosRecurrentes({ hoy: new Date(2026, 11, 20) });
     assert.equal(segunda.generados.length, 0, 'el mismo período no genera de nuevo');
+
+    // Desactivar la plantilla apaga también su proyección de flujo, y
+    // desde ahí deja de generar borradores.
+    svc.eliminarRecurrente(tpl.id);
+    assert.equal(Number(proyeccionDe().activo), 0);
+    const tercera = svc.generarAsientosRecurrentes({ hoy: new Date(2027, 0, 15) });
+    assert.equal(tercera.generados.length, 0);
   });
 });
 
@@ -454,4 +485,73 @@ test('Alerta operativa (§29): las invariantes duras fallidas disparan sistema.a
   assert.ok(String(alerta.mensaje).includes('cuenta 1.1.03'));
   assert.ok(!String(alerta.mensaje).includes('cadena_hash'));
   assert.ok(!String(alerta.mensaje).includes('§'));
+});
+
+test('Monotributo como consumidor final: el IVA no computable va al gasto/ingreso y no rompe', async () => {
+  const { db } = await import('../src/db.js');
+  const { applyPlanCuentasTemplate } = await import('../src/modules/contabilidad/services/planCuentasTemplates.js');
+  await withIsolatedDb(async () => {
+    applyPlanCuentasTemplate(db, 'monotributo');
+    const provId = contactoSvc.createContacto({ nombre: 'Proveedor RI', es_proveedor: true, condicion_iva: 'Responsable Inscripto', cuit: '30-71234567-1' });
+    // Ticket B de consumidor final: precio neto 1000 + IVA 21% = total 1210.
+    const cmpId = compraSvc.createCompra({
+      contacto_id: provId,
+      fecha: '2026-11-14',
+      caracter: 'fiscal',
+      tipo_comprobante: 'FA-B',
+      numero: '0001-00000999',
+      lineas: [{ descripcion: 'Insumo', cantidad: 1, precio_unitario: 1000, alicuota_iva: 21 }],
+    });
+    const det = compraSvc.getCompraById(cmpId);
+    assert.ok(det.compra.asiento_id > 0, 'la compra se pudo cargar con plantilla monotributo');
+    const asCompra = defaultAsientoService.getAsientoById(det.compra.asiento_id);
+    assert.equal(asCompra.lineas.find((l) => l.plan_cuenta_codigo === '5.1.01')?.debe, 1210, 'el gasto absorbe neto + IVA');
+    assert.ok(!asCompra.lineas.some((l) => l.plan_cuenta_codigo === '1.1.04'), 'sin línea de IVA crédito');
+
+    const vtaAsientoId = defaultAsientoService.generarAsientoVenta({
+      id: 999001, fecha: '2026-11-14', clase_documento: 'factura', caracter: 'fiscal',
+      tipo_comprobante: 'FA-C', numero: '0001-00000998', contacto_id: provId,
+      neto: 1000, iva_monto: 210, total: 1210, moneda: 'ARS', tipo_cambio: 1,
+    }, [], [{ descripcion: 'Servicio', cantidad: 1, precio_unitario: 1210, alicuota_iva: 21, subtotal: 1000, iva_monto: 210 }]);
+    const asVenta = defaultAsientoService.getAsientoById(vtaAsientoId);
+    assert.equal(asVenta.lineas.find((l) => l.plan_cuenta_codigo === '4.1.01')?.haber, 1210, 'el ingreso absorbe neto + IVA');
+    assert.ok(!asVenta.lineas.some((l) => l.plan_cuenta_codigo === '2.1.02'), 'sin línea de IVA débito');
+  });
+});
+
+test('§25 DB: ni por fuera del servicio de asientos se puede descuadrar o tocar un asiento confirmado', async () => {
+  await withIsolatedDb(async () => {
+    const planRepo = new BaseRepository({ model: MODELS.plan_cuentas });
+    const asegurar = (codigo, nombre, tipo, naturaleza) => {
+      const existe = planRepo.query().where('codigo', codigo).get();
+      if (existe) return existe;
+      return planRepo.findById(planRepo.create({ codigo, nombre, tipo, naturaleza, imputable: 1, activo: 1 }));
+    };
+    const ctaDebe = asegurar('9.9.01', 'Cuenta DB Debe', 'activo', 'deudora');
+    const ctaHaber = asegurar('9.9.02', 'Cuenta DB Haber', 'pasivo', 'acreedora');
+
+    const asientoId = defaultAsientoService.createAsiento({
+      fecha: '2026-11-10', tipo_origen: 'manual', concepto: 'Asiento DB', estado: 'Confirmado',
+      lineas: [
+        { plan_cuenta_id: ctaDebe.id, debe: 100, haber: 0, descripcion: 'debe' },
+        { plan_cuenta_id: ctaHaber.id, debe: 0, haber: 100, descripcion: 'haber' },
+      ],
+    });
+    const lineaRepo = new BaseRepository({ model: MODELS.asiento_lineas });
+    const asientoRepo = new BaseRepository({ model: MODELS.asientos });
+    const primeraLinea = lineaRepo.query().where('asiento_id', asientoId).orderBy('id', 'ASC').get();
+
+    // Por fuera del servicio de asientos, directo contra la capa ORM: los
+    // triggers de DB (§25) rechazan igual, porque viven en la base y no en
+    // el cliente. Así el test corre bajo las mismas condiciones que prod.
+    assert.throws(() => lineaRepo.update(primeraLinea.id, { debe: Number(primeraLinea.debe || 0) + 1 }));
+    assert.throws(() => lineaRepo.delete(primeraLinea.id));
+    assert.throws(() => asientoRepo.update(asientoId, { estado: 'Borrador' }));
+    assert.throws(() => asientoRepo.delete(asientoId));
+
+    // Y el asiento sigue intacto y cuadrado.
+    const det = defaultAsientoService.getAsientoById(asientoId);
+    assert.equal(det.lineas.reduce((a, l) => a + Number(l.debe || 0), 0), 100);
+    assert.equal(det.lineas.reduce((a, l) => a + Number(l.haber || 0), 0), 100);
+  });
 });

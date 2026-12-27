@@ -26,14 +26,20 @@ export async function renderFlujoCajaView() {
     });
     if (filtroCuenta) qs.set('cuenta_id', filtroCuenta);
 
-    const [matriz, op, proyecciones, planCuentas, liberacionesMp, cronograma] = await Promise.all([
+    const hoyInd = new Date();
+    const desdeInd = new Date(hoyInd.getTime() - 89 * 86400000).toISOString().slice(0, 10);
+    const hastaInd = hoyInd.toISOString().slice(0, 10);
+    const [matriz, op, proyecciones, planCuentas, liberacionesMp, cronograma, indicadores] = await Promise.all([
       api(`/api/tesoreria/flujo-matriz?${qs.toString()}`),
       api('/api/tesoreria/flujo-operativo').catch(() => ({})),
       api('/api/tesoreria/proyecciones').catch(() => []),
       api('/api/tesoreria/plan-cuentas').catch(() => []),
       api('/api/mercadopago/flujo-liberaciones?dias=45').catch(() => ({ liberaciones: [] })),
       api('/api/tesoreria/flujo-proyectado?dias=90').catch(() => ({ eventos: [] })),
+      api(`/api/tesoreria/indicadores?desde=${desdeInd}&hasta=${hastaInd}`).catch(() => null),
     ]);
+    const fmtDiasInd = (n) => (n === null || n === undefined || Number.isNaN(Number(n)) ? '—' : `${Math.round(Number(n))} días`);
+    const fmtRotInd = (n) => (n === null || n === undefined || Number.isNaN(Number(n)) ? '—' : `${Number(n).toFixed(2)}x`);
     const eventosCronograma = cronograma?.eventos || [];
 
     const cuentasResultado = planCuentas.filter(pc => pc.activo !== 0 && pc.imputable !== 0 && (pc.tipo === TIPOS_PLAN_CUENTA.EGRESO || pc.tipo === TIPOS_PLAN_CUENTA.INGRESO));
@@ -239,6 +245,27 @@ export async function renderFlujoCajaView() {
           label: 'Posición Neta',
           value: fmtMoney(op.posicion_neta_proyectada ?? 0),
           hint: `Por cobrar ${fmtMoney(op.cuentas_por_cobrar ?? 0)} · Por pagar ${fmtMoney(op.cuentas_por_pagar ?? 0)}`,
+        },
+        {
+          label: 'Ciclo de caja (90 días)',
+          value: fmtDiasInd(indicadores?.ciclo_conversion_caja_dias),
+          tone: 'accent',
+          hint: `Stock ${fmtDiasInd(indicadores?.inventario?.dias)} · Cobranza ${fmtDiasInd(indicadores?.cobranza?.dias)} · Pago ${fmtDiasInd(indicadores?.pago?.dias)}`,
+        },
+        {
+          label: 'Cobranza (DSO)',
+          value: fmtDiasInd(indicadores?.cobranza?.dias),
+          hint: `Rotación ${fmtRotInd(indicadores?.cobranza?.rotaciones)} · Promedio ${fmtMoney(indicadores?.cobranza?.promedio ?? 0)}`,
+        },
+        {
+          label: 'Pago (DPO)',
+          value: fmtDiasInd(indicadores?.pago?.dias),
+          hint: `Rotación ${fmtRotInd(indicadores?.pago?.rotaciones)} · Promedio ${fmtMoney(indicadores?.pago?.promedio ?? 0)}`,
+        },
+        {
+          label: 'Stock (DIO)',
+          value: fmtDiasInd(indicadores?.inventario?.dias),
+          hint: `Rotación ${fmtRotInd(indicadores?.inventario?.rotaciones)} · Promedio ${fmtMoney(indicadores?.inventario?.promedio ?? 0)}`,
         },
       ],
       tabs: [

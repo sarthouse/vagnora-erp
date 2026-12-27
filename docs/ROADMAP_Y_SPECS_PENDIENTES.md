@@ -9,36 +9,46 @@
 
 | Orden | Ítem | Tamaño | Depende de |
 |---|---|---:|---|
-| 1 | §25 Integridad contable formal P0 (Debe=Haber en DB, candado de períodos, invariantes CI, inalterabilidad de asientos) | M | Nunca habilitable: es invariante, no feature |
-| 2 | §11 SMS transaccional (adaptador Twilio existente: cola, registro y bindings) | S | Nada: credenciales ya configurables; degrada sin proveedor |
-| 3 | §20 GMAO: mantenimiento de máquinas (correctivo/preventivo sobre centros de trabajo) | M | Se apoya en centros de trabajo y etapas MES existentes |
-| 4 | §21 BI a medida y envíos programados (resumen semanal al dueño por correo) | M | Reusa bindings de correo, worker e impresión declarativa |
-| 5 | §10 QR restante: escaneo por cámara y credencial de kiosco | S/M | Etiquetas/remitos con QR ya hechos; falta la lectura |
-| 6 | §17 Observabilidad con SLO y presupuesto de rendimiento por pantalla | S/M | `queryStats`, worker-status y salud ya existen; falta tablero/alertas |
-| 7 | §16 Optimización de carga: blobs en MeLi/MP, lazy por pestaña, paginación Woo, `import()` por ruta | S/M | Medición HAR ya hecha; el resto es cableado |
-| 8 | §9 Gastos de vehículos y empleados (dimensión en el gasto, bitácora con costo/km, rendiciones) | M | Independiente; reutiliza pagos, compras, anticipos y centro de costo |
-| 9 | §13 Circuito requerimiento→orden completo (parciales, snapshot al lanzar, aviso al taller) | M | Taller por defecto y guardia anti-duplicado ya entraron |
-| 10 | §15 IA aplicada (sugerir respuesta, resumir hilo; compras desde foto/PDF) | M | `IaService` multi-proveedor ya operativo como V1 |
-| 11 | §22 Calidad formal (no conformidades, cuarentena, CAPA, evaluación de proveedores/talleres) | M | QC por etapa ya existe; esto lo formaliza |
-| 12 | §23 Activos fijos completo (depreciación automática, bajas, revalúo) | M | Hoy hay alta/edición y vista; falta el ciclo contable |
-| 13 | §26 Estados contables completos y valuaciones normativas (EFE, patrimonio, notas, RECPAM, VNR, previsiones, revalúo ME, impuesto diferido) | M/L | Habilitable por empresa según régimen; RECPAM/diferido solo si aplica |
-| 14 | §8 Vistas CRUD a schema declarativo (deuda técnica, una por pantalla) | S/M | Bajo riesgo; sin valor de usuario directo |
-| 15 | §19 Privacidad y retención de datos personales (Ley 25.326) | M | Logs ya purgan; falta correo entrante/adjuntos y derechos del titular |
-| 16 | §27 Seguridad operativa avanzada (restore drills calendarizados con evidencia, auditoría hash-chain, rotación de secretos) | M | Base siempre activa; drills y exportación por plan |
-| 17 | §18 Migraciones versionadas expand–contract (`schema_version`) | M | Habilita cortes seguros de §6 sin downtime |
-| 18 | §7 Confianza verificable: fases restantes (cupo progresivo; Fase 3 solo con contraparte real) | M | Fases 1/2/2b hechas; el módulo fiduciario sigue apagado por defecto |
-| 19 | §3 Bandeja de correo Fase A (`.eml` + webhook inbound; IMAP recién en Fase B) | L | Solo si se pide; es superficie nueva de ataque a diseñar |
-| 20 | §6 Migración a PostgreSQL (fachada síncrona sobre worker, base por cliente, co-ubicación) | L | Spike de inventario hecho; falta medir latencia y el driver |
-| 21 | §12 WhatsApp completo + campañas Meta/TikTok (plantillas, recibos, media, CPL/ROAS) | L | Requiere aprobación de apps en Meta y TikTok antes que código |
-| 22 | §24 Sincronización multi-sede entre bases | XL | Condicional: es el ítem arquitectónicamente más caro; solo con sucursales reales |
-| 23 | §28 Tests sobre la capa ORM: fuera el SQL crudo de las suites | M | Higiene continua; conviene antes de más features de datos |
-| 24 | §29 Libro legible, aserciones de balance y recurrentes declarativos | M | Primera tranche hecha (runtime + exportación + recurrentes); reglas automáticas como dato quedan pendientes |
-| — | §2 Homologación ARCA/AFIP real | — | Depende del certificado del operador |
-| — | §14 Ubicaciones por empresa | M | Condicional explícito: hoy el stock ya se segrega por empresa |
-| — | §4 Separación frontend/backend en servicios | — | Decisión posterior de diseño; no bloquea nada |
-| — | §5 Integración con sistema externo de manufactura | — | Decisión de arquitectura condicional: no forkar Vagnora |
+| 1 | Integridad contable formal P0 (Debe=Haber en DB, candado de períodos, invariantes CI, inalterabilidad de asientos) | M | ✅ Cerrado: triggers + candado total + invariantes CI + hash-chain (homólogo Postgres) |
+| 2 | SMS transaccional (adaptador Twilio existente: cola, registro y bindings) | S | ✅ Cerrado: cola, registro, bindings de venta/entrega/MP y vencimientos |
+| 3 | GMAO: mantenimiento de máquinas (correctivo/preventivo sobre centros de trabajo) | M | Se apoya en centros de trabajo y etapas MES existentes |
+| 4 | BI a medida y envíos programados (resumen semanal al dueño por correo) | M | ✅ Cerrado: envíos por worker + fuente stock + pivote + PDF + bot `reporte/tablero` |
+| 5 | QR restante: escaneo por cámara y credencial de kiosco | S/M | Etiquetas/remitos con QR ya hechos; falta la lectura |
+| 6 | Observabilidad con SLO y presupuesto de rendimiento por pantalla | S/M | `queryStats`, worker-status y salud ya existen; falta tablero/alertas |
+| 7 | Optimización de carga: blobs en MeLi/MP, lazy por pestaña, paginación Woo, `import()` por ruta | S/M | Medición HAR ya hecha; el resto es cableado |
+| 8 | Gastos de vehículos y empleados (dimensión en el gasto, bitácora con costo/km, rendiciones) | M | Independiente; reutiliza pagos, compras, anticipos y centro de costo |
+| 9 | Circuito requerimiento→orden completo (parciales, snapshot al lanzar, aviso al taller) | M | Taller por defecto y guardia anti-duplicado ya entraron |
+| 10 | IA aplicada (sugerir respuesta, resumir hilo; compras desde foto/PDF) | M | Bot v2 con herramientas hecho; quedan CRM/Meli, compras por foto y catálogo |
+| 11 | Calidad formal (no conformidades, cuarentena, CAPA, evaluación de proveedores/talleres) | M | QC por etapa ya existe; esto lo formaliza |
+| 12 | Activos fijos completo (depreciación automática, bajas, revalúo) | M | ✅ Cerrado: automática por worker + cierre mensual, baja por venta y revalúo con asiento |
+| 13 | Estados contables completos y valuaciones normativas (EFE, patrimonio, notas, RECPAM, VNR, previsiones, revalúo ME, impuesto diferido) | M/L | EFE + cambios en el patrimonio hechos; RECPAM/diferido/provisiones requieren contador por cliente |
+| 14 | Vistas CRUD a schema declarativo (deuda técnica, una por pantalla) | S/M | Bajo riesgo; sin valor de usuario directo |
+| 15 | Privacidad y retención de datos personales (Ley 25.326) | M | Logs ya purgan; falta correo entrante/adjuntos y derechos del titular |
+| 16 | Seguridad operativa avanzada (restore drills calendarizados con evidencia, auditoría hash-chain, rotación de secretos) | M | Drills + cadena + CI + runbook hechos; pentest externo es proceso comercial con SaaS |
+| 17 | Migraciones versionadas expand–contract (`schema_version`) | M | Habilita cortes seguros de sin downtime |
+| 18 | Confianza verificable: fases restantes (cupo progresivo; Fase 3 solo con contraparte real) | M | Fases 1/2/2b hechas; el módulo fiduciario sigue apagado por defecto |
+| 19 | Bandeja de correo Fase A (`.eml` + webhook inbound; IMAP recién en Fase B) | L | Solo si se pide; es superficie nueva de ataque a diseñar |
+| 20 | Migración a PostgreSQL (fachada síncrona sobre worker, base por cliente, co-ubicación) | L | Spike de inventario hecho; falta medir latencia y el driver |
+| 21 | WhatsApp completo + campañas Meta/TikTok (plantillas, recibos, media, CPL/ROAS) | L | Requiere aprobación de apps en Meta y TikTok antes que código |
+| 22 | Sincronización multi-sede entre bases | XL | Condicional: es el ítem arquitectónicamente más caro; solo con sucursales reales |
+| 23 | Tests sobre la capa ORM: fuera el SQL crudo de las suites | M | Higiene continua; conviene antes de más features de datos |
+| 24 | Libro legible, aserciones de balance y recurrentes declarativos | M | Primera tranche hecha (runtime + exportación + recurrentes); reglas automáticas como dato quedan pendientes |
+| 25 | Árboles jerárquicos: reparentado drag & drop y escala | M | Base del motor hecha (persistencia, teclado, match); drag & drop con validaciones es lo caro |
+| 26 | Tesorería operativa (calendario fiscal, alertas de desvío, pago automático de recurrentes) | S/M | Reusa presupuestos, recurrentes y salud operativa existentes |
+| 27 | Compras (aprobación de OC por monto, puente pronóstico→OC) | S/M | Umbrales configurables; el pronóstico ya existe en Flujo de Stock |
+| 28 | Cobranza sistemática (recordatorios sobre aging) | M | Reusa SMS, correo y el cuadre/aging ya visibles |
+| 29 | Conteo cíclico guiado (snapshot→diferencias→ajuste aprobado) | M | ✅ Cerrado: snapshot→carga→ajuste al aprobar, pantalla propia |
+| 30 | Documentos: versionado y vencimientos con alerta (ACL y aprobación después) + Legal societario/concursal ✅ | M | HECHO: versionado (documentos y adjuntos), job de vencimientos, ACL por carpeta, aprobación multinivel, Legal societario/concursal y formato OFICIO |
+| 31 | Proyectos: presupuesto vs. real por centro, plantillas y resumen por proyecto ✅ | S/M | HECHO: centro_costo en la ficha, plantillas instanciables y tipo de envío `proyecto` |
+| 32 | Archivos: búsqueda de texto en adjuntos (el resto, barato) ✅ | M/L | HECHO: extracción liviana + búsqueda por contenido, metadatos (carpeta/etiquetas/favorito) y links con vencimiento; retención sigue en |
+| 33 | Conversaciones, llamadas y UI (borradores, salud TURN, IA con contexto, reunión desde calendario) | S/M | Pantalla, fijados, tema oscuro y toasts accesibles ya existen; arranca por quick wins |
+| — | Homologación ARCA/AFIP real | — | Depende del certificado del operador |
+| — | Ubicaciones por empresa | M | Condicional explícito: hoy el stock ya se segrega por empresa |
+| — | Tareas periódicas del usuario | S | Condicional: solo con pedido concreto que no cubra |
+| — | Separación frontend/backend en servicios | — | Decisión posterior de diseño; no bloquea nada |
+| — | Integración con sistema externo de manufactura | — | Decisión de arquitectura condicional: no forkar Vagnora |
 
-> Orden por valor aportado sobre esfuerzo requerido (no por numeración §, que se conserva como identificador estable citado por COMPLETADOS.md, DEVELOPMENT_RULES.md y el código). Los criterios de esta priorización viven en §20 de DEVELOPMENT_RULES. Detalle de los completados en [COMPLETADOS.md](COMPLETADOS.md), con la numeración vigente al cierre de cada ítem.
+> Orden por valor aportado sobre esfuerzo requerido (no por la numeración de sección, que se conserva como identificador estable). Los criterios de esta priorización viven en DEVELOPMENT_RULES. El detalle de los completados está en [COMPLETADOS.md](COMPLETADOS.md).
 > Los tamaños S/M/L/XL son estimaciones gruesas de planificación, no compromisos.
 
 ## 1. Decisiones vigentes de canales — referencia para quien implementa (no es trabajo pendiente)
@@ -168,7 +178,7 @@ Puertas técnicas que se fijan antes de codear la capa de conexión:
 
 ### Fases
 
-0. **Spike de la fachada síncrona** (días): prototipo del worker dueño de la conexión con mailbox (`Atomics.wait`) y transakcji con afinidad de sesión (el worker serializa: una transacción abierta retiene al worker hasta su COMMIT/ROLLBACK, sin llamadas reentrantes desde adentro); medición contra SQLite en las consultas calientes (listados, Kardex, reportes) y decisión de driver (`pg` nativo vs. PGlite embebido si el hosting no admite servidor dedicado). Inventario exhaustivo de SQL dialectal (`INSERT OR ...`, `strftime`, `PRAGMA`, vistas, redondeos de `REAL`).
+0. **Spike de la fachada síncrona** (días): prototipo del worker dueño de la conexión con mailbox (`Atomics.wait`) y transakcji con afinidad de sesión (el worker serializa: una transacción abierta retiene al worker hasta su COMMIT/ROLLBACK, sin llamadas reentrantes desde adentro); medición contra SQLite en las consultas calientes (listados, Kardex, reportes) y decisión de driver (`pg` nativo vs. PGlite embebido si el hosting no admite servidor dedicado). Inventario exhaustivo de SQL dialectal (`INSERT OR...`, `strftime`, `PRAGMA`, vistas, redondeos de `REAL`).
 1. **Capa de conexión** (la fase gruesa): `src/db/` gana un segundo driver seleccionable por entorno (`DB_DRIVER=pg`) detrás de la **misma API síncrona** de `BaseRepository` —sin tocar los ~3.000 call sites—; `schemaBuilder` emite DDL Postgres (tipos mapeados: `INTEGER`→`bigint GENERATED ALWAYS AS IDENTITY` en PK, `REAL` se mantiene en fase 1, `TEXT` JSON queda texto en fase 1); migraciones portadas una por una conservando idempotencia; el ALS actual (`runWithDatabase`) sigue llevando base/empresa, ahora resueltos por el worker.
 2. **Migración de datos** (1 semana): script SQLite→Postgres leyendo filas con `node:sqlite` y cargando con `COPY`/inserts por lote en orden de dependencias FK, con validación por tabla (conteos, sumas de control en ventas/cobros/asientos, secuencias `(empresa_id, tipo, pv)`), corrida en seco sobre una copia antes del corte.
 3. **Equivalencia funcional**: la suite completa corriendo contra Postgres (instancia de test efímera por entorno `DB_DRIVER=pg`); particular atención a reportes pesados (margen, flujo de stock/caja), backups (`pg_dump`/`pg_restore` reemplaza al endpoint de archivo), duplicar/borrar instancias (`CREATE DATABASE` + restore / `DROP DATABASE`) y `EXPLAIN` de las consultas calientes.
@@ -280,9 +290,11 @@ Alcance:
 - Sin regresión: los presets y documentos existentes conservan tamaño, campos y cantidades por copia.
 
 
-## 11. SMS transaccional (y MMS descartado) — [PENDIENTE S]
+## 11. SMS transaccional (y MMS descartado) — [COMPLETADO]
 
 El envío de SMS está construido a medias: existe el adaptador Twilio (`proveedoresTransaccionalesService.js`, con credenciales cifradas y degradación legible sin configurar) y su pantalla en Integraciones → Proveedores transaccionales, pero **nada llama hoy al adaptador**. MMS se descarta para Argentina: el soporte de los carriers locales vía Twilio es muy limitado, la media exige URL pública (los adjuntos del sistema van autenticados) y cuesta más que el SMS; el reemplazo natural ya existe — WhatsApp (webhook de Meta y links `wa.me`) para foto/documento y el SMS con link al portal público para ver remitos o facturas.
+
+**Avance ✅**: `enviarSms`/`encolarSms` sobre el adaptador existente con normalización E.164 (`normalizarTelefonoE164`: local AR de 10 dígitos → `+54 9…`), cola `sms_salientes` en el worker con tabla `sms_envios` (proveedor, id externo, estado, intentos; reintento solo ante error de red/5xx — 401/403 cortan como `fallido`, sin proveedor queda `omitido` legible) e idempotencia por evento+referencia+teléfono. Bindings opt-in por evento (`sms_eventos_json`, interruptores en Proveedores transaccionales): venta confirmada, venta entregada/despachada y pago MP en revisión — solo encolan, nunca rompen el flujo de origen. **Cierre ✅**: binding de vencimientos (`encolarAvisosVencimientos`, dentro de la misma cola): cheques de terceros en cartera próximos a vencer y facturas por cobrar con saldo, deduplicados por referencia con la fecha de vencimiento para no repetir avisos día a día. Verificado en `tests/smsTransaccional.test.js`.
 
 Alcance:
 
@@ -321,10 +333,12 @@ En campañas, el CRM ya captura el extremo final (`utm_*` + `ctwa_clid` por opor
 
 Ya entró la base: el requerimiento tiene taller por defecto (precedencia receta → requerimiento → configuración de etapa al crear la orden), la API valida que el contacto sea taller, hay guardia que impide lanzar una segunda orden sobre el mismo requerimiento, la reasignación de taller recalcula la tarifa snapshot y se bloquea con saldo enviado o compra ya imputada, y la ficha de la orden tiene asignación masiva a etapas sin taller. Queda planificado:
 
+**Estado verificado (2026-12-26):** (a) la **recepción parcial de etapa ya existe** (cantidades aceptada/rechazada/merma acumuladas sin consumir insumos hasta la recepción final, con registro de desvíos) — es distinta de las órdenes parciales contra requerimiento de abajo, que siguen pendientes; (b) la orden tiene `snapshot_json` que se congela al pasar a En Proceso (snapshot de impresión), pero el **recálculo de insumos contra la receta vigente al lanzar** con aviso de diferencia sigue pendiente; (c) al terminar/completar una etapa se crean **tareas internas**, pero el aviso al taller (link de portal + notificación al asignar/reasignar) no existe; (d) el modal previo de lanzamiento y la propagación taller/fecha en presupuesto→curva→requerimientos siguen pendientes.
+
 - **Lanzamiento con paso previo**: «Lanzar Orden de Producción» hoy crea la orden en un clic sin elegir taller, lote ni fecha objetivo. Pasar a un modal previo con esos datos (taller por defecto del requerimiento preseleccionado, fecha de inicio/objetivo editables), reutilizando el alta de orden.
 - **Órdenes parciales contra cantidad pendiente**: la guardia actual bloquea cualquier segunda orden; el flujo completo calcula el pendiente (líneas del requerimiento menos órdenes activas ya lanzadas) y permite lanzar parciales hasta agotar la cantidad, con el estado del requerimiento derivado (En Producción → Entrega Parcial → Entregado) sin edición manual.
 - **Snapshot de insumos al lanzar**: si la receta cambia después de creado el requerimiento, su snapshot queda viejo hasta editar el pedido. Al lanzar la orden se debe recalcular contra la receta vigente (o avisar la diferencia) y dejar constancia en la orden.
-- **Aviso al taller al asignar o reasignar**: generar el enlace de portal de la etapa automáticamente y notificar (correo/tópico) cuando una etapa recibe taller por primera vez o cambia, en línea con las comunicaciones fehacientes de la §7.
+- **Aviso al taller al asignar o reasignar**: generar el enlace de portal de la etapa automáticamente y notificar (correo/tópico) cuando una etapa recibe taller por primera vez o cambia, en línea con las comunicaciones fehacientes de la.
 - **Flujo presupuesto → curva → requerimientos**: `createPedidosFromCurva` no propaga taller por defecto ni fecha estimada por grupo; alinearlo con el alta manual de requerimiento.
 
 ### Criterio de aceptación
@@ -351,9 +365,11 @@ Ya entró la base: el requerimiento tiene taller por defecto (precedencia receta
 - Una empresa nueva nace con su árbol de ubicaciones sembrado, sin pasos manuales.
 
 
-## 15. Expansión de IA sobre el motor multi-proveedor — [PENDIENTE M]
+## 15. Expansión de IA sobre el motor multi-proveedor — [EN CURSO]
 
 Con `IaService` (Gemini, OpenAI y Claude cifrado por empresa, rate-limit y feature flag) ya operativo como V1 en Conversaciones, los siguientes frentes reutilizan esa misma base manteniendo siempre la regla de **asistente de consulta o borrador** (nunca confirma asientos, CAE ni movimientos de stock de forma autónoma):
+
+**Avance ✅ — Bot v2 (primer bullet, hecho):** `IaService.preguntarConHerramientas` con herramientas de solo lectura provistas por el bot: el modelo elige UNA herramienta en JSON (`stock_producto`, `ventas_periodo`, `saldo_caja`, `vencimientos`, `ordenes_activas`, `resumen_hoy`), el servidor la ejecuta con sus propios permisos (mismo gate que las pantallas) y la segunda llamada redacta **solo con los datos devueltos**; sin herramienta no inventa datos de la empresa. En el mismo paso, los comandos clásicos del bot quedaron gateados por permiso de su pantalla (antes cualquier usuario autenticado podía pedir `caja`/`costos`): `reporte`/`tablero` ya filtraban por fuente. Verificado en `tests/iaService.test.js` y `tests/crmConversaciones.test.js`. Quedan los bullets de CRM/Meli, compras por foto/PDF, catálogo y conciliación.
 
 - **Bot de Conversaciones v2 (consultas de solo lectura)**: exponer herramientas acotadas de solo lectura sobre los servicios del ERP (stock por SKU, ventas del período, saldo de caja, estado de OPs/requerimientos y vencimientos) para responder en lenguaje natural sin memorizar comandos.
 - **CRM y Preguntas de Mercado Libre / WhatsApp**: botón *«Sugerir respuesta»* que pre-llena el borrador leyendo los últimos mensajes y el stock/precio real del producto consultado (con envío manual del operador), y botón *«Resumir hilo»* para guardar una nota interna en CRM o Casos/RMA.
@@ -385,7 +401,7 @@ Ya se recortaron `raw_json`, `meta_data_json` y `snapshot_json` de los listados 
 
 ## 17. Observabilidad con SLO y presupuesto de rendimiento por pantalla — [PENDIENTE S/M]
 
-Criterio en `DEVELOPMENT_RULES.md` §20. Ya existen salud/umbrales de backups (`backupRestoreService`), estado del worker compartido (`GET /api/sistema/worker-status`) y la instrumentación de consultas (`queryStats` + `DB_SLOW_QUERY_MS`). **Avance (primera tranche):** atraso por cola en `getStatus` (`atrasoSeg`/`atrasoMaxSeg`), `consultas_db` (con ventana de lentas en la última hora) en `worker-status` y en la UI «Cola y salud», umbrales `alerta_cola_atraso_seg`/`alerta_consultas_lentas_hora` en el estado operativo y evento `sistema.alerta` deduplicado por código para avisar por Slack/webhooks. Segunda tranche: **presupuesto por ruta** — el router declarativo etiqueta cada ejecución con `METODO patron` (ALS en `queryStats`), `worker-status` y la UI exponen el top de rutas por consultas/lentas, y hay gate CI del listado de ventas paginado (≤30 consultas, `tests/perfBudget.test.js`). Falta generalizar:
+Criterio en `DEVELOPMENT_RULES.md`. Ya existen salud/umbrales de backups (`backupRestoreService`), estado del worker compartido (`GET /api/sistema/worker-status`) y la instrumentación de consultas (`queryStats` + `DB_SLOW_QUERY_MS`). **Avance (primera tranche):** atraso por cola en `getStatus` (`atrasoSeg`/`atrasoMaxSeg`), `consultas_db` (con ventana de lentas en la última hora) en `worker-status` y en la UI «Cola y salud», umbrales `alerta_cola_atraso_seg`/`alerta_consultas_lentas_hora` en el estado operativo y evento `sistema.alerta` deduplicado por código para avisar por Slack/webhooks. Segunda tranche: **presupuesto por ruta** — el router declarativo etiqueta cada ejecución con `METODO patron` (ALS en `queryStats`), `worker-status` y la UI exponen el top de rutas por consultas/lentas, y hay gate CI del listado de ventas paginado (≤30 consultas, `tests/perfBudget.test.js`). Falta generalizar:
 
 - **Tablero de plataforma**: colas del worker con atraso (encolados más viejos por cola), últimas corridas, lentas de consultas y estado operativo en una sola pantalla de Configuración.
 - **Alertas por umbral**: atraso de cola, consultas lentas sostenidas y worker detenido avisan por Slack/correo con la misma regla de umbrales de backups.
@@ -396,13 +412,14 @@ Criterio en `DEVELOPMENT_RULES.md` §20. Ya existen salud/umbrales de backups (`
 - Un atraso de cola o una consulta lenta sostenida se ven en el tablero y generan el aviso configurado.
 - Abrir una pantalla caliente no supera su presupuesto declarado sin que la revisión lo note (medición antes/después en el PR).
 
-## 18. Migraciones versionadas expand–contract — [PENDIENTE M]
+## 18. Migraciones versionadas expand-contract - [COMPLETADO]
 
-Hoy `syncModelColumns` solo agrega columnas y las transiciones de modelo siguen el protocolo manual de 3 pasos (§15 de DEVELOPMENT_RULES). Para bases vivas (y para el corte a PostgreSQL de §6) hace falta versionado explícito:
+Hoy `syncModelColumns` solo agrega columnas y las transiciones de modelo siguen el protocolo manual de 3 pasos (de DEVELOPMENT_RULES). Para bases vivas (y para el corte a PostgreSQL) hace falta versionado explícito:
 
-- **Tabla `schema_migraciones` por base** (una fila por paso aplicado, con fecha y detalle), creada al arrancar y consultada por el ejecutor de pasos. **Avance:** el registro por paso con atomicidad por savepoint y reporte de fallas ya está implementado (`ejecutarPasoMigracion` + `conTransaccion` en `migrations.js`, con tests sobre bases viejas en `tests/migrationsOldDb.test.js`); falta el protocolo expand–contract para cambios de schema futuros.
-- **Expand–contract**: cada cambio va en dos despliegues —primero se expande (columnas/tablas nuevas conviven con las viejas), los datos se backfillean idempotentes, recién después se contrae (se retiran las viejas)—, conservando el patrón actual de backfills guardados que nunca impiden el arranque.
+- **Tabla `schema_migraciones` por base** ✅ (una fila por paso aplicado, con fecha y detalle), creada al arrancar y consultada por el ejecutor de pasos. La versión de la base es el conjunto de pasos registrados (`versionEsquema()`); incluye también los pasos pre-schema (`schema_data_migraciones_v1`). Atomicidad por savepoint y reporte de fallas (`ejecutarPasoMigracion` + `conTransaccion`), con tests sobre bases viejas en `tests/migrationsOldDb.test.js`.
+- **Expand–contract** ✅ como protocolo obligatorio (de DEVELOPMENT_RULES): expandir (el modelo solo agrega, lo viejo convive) → backfill registrado idempotente → contraer en paso posterior separado. Verificado con test de las tres fases sobre base vieja sin perder datos.
 - **Rollback por versión**: el paso de contracción es el único irreversible; antes de él, volver atrás es volver el código.
+- **Gate de respaldo** ✅: en producción (o con `VAGNORA_REQUIRE_BACKUP_GATE=1`) el arranque se niega a migrar una base existente sin restore drill verificado reciente (`verificarGateRespaldo`, ventana `VAGNORA_BACKUP_GATE_DIAS` default 35; bypass de emergencia `VAGNORA_SKIP_BACKUP_GATE=1`).
 
 ### Criterio de aceptación
 
@@ -436,9 +453,9 @@ Encaja directo con los centros de trabajo y las etapas MES que ya existen (una m
 - Una tarea preventiva vencida aparece en el calendario antes de vencer; al cerrarla, el repuesto usado salió de stock y el costo quedó en la ficha de la máquina.
 - Una parada no programada reduce la capacidad disponible del centro en el cronograma sin edición manual.
 
-## 21. BI a medida y envíos programados — [EN CURSO]
+## 21. BI a medida y envíos programados — [COMPLETADO]
 
-Reusa impresión declarativa, bindings de correo y el worker: es el resumen que el dueño abre el lunes a la mañana sin entrar al sistema. **Avance (MVP):** constructor en Configuración → «Reportes a medida» sobre fuentes ventas/compras con allowlists de campos/operadores/agregados vía `ReportesBiService` (nunca SQL del usuario), agrupación y agregados, definiciones guardadas por empresa (`reportes_guardados`) con ejecución/exportación CSV desde la pantalla. Segunda tranche: **tableros** en `/tableros` (Configuración → Tableros e informes en el menú): tabla `tableros_guardados` con widgets que referencian reportes guardados, visualización tabla/gráfico/KPI, ejecución por widget con error aislado y borrado suave, más el preset «Panel del dueño» (`asegurarPanelDueno`, idempotente: KPIs de ventas del mes/cantidad/ticket, ventas por canal y flujos de 14 días). Falta: fuente de stock (vista `v_productos` con su scope), exportación PDF por el motor declarativo, pivote de dos dimensiones y los envíos programados por worker.
+Reusa impresión declarativa, bindings de correo y el worker: es el resumen que el dueño abre el lunes a la mañana sin entrar al sistema. **Avance (MVP):** constructor en Configuración → «Reportes a medida» sobre fuentes ventas/compras con allowlists de campos/operadores/agregados vía `ReportesBiService` (nunca SQL del usuario), agrupación y agregados, definiciones guardadas por empresa (`reportes_guardados`) con ejecución/exportación CSV desde la pantalla. Segunda tranche: **tableros** en `/tableros` (Configuración → Tableros e informes en el menú): tabla `tableros_guardados` con widgets que referencian reportes guardados, visualización tabla/gráfico/KPI, ejecución por widget con error aislado y borrado suave, más el preset «Panel del dueño» (`asegurarPanelDueno`, idempotente: KPIs de ventas del mes/cantidad/ticket, ventas por canal y flujos de 14 días). **Cierre ✅**: envíos programados por worker (`envios_programados` + cola homónima, `EnviosProgramadosService`): resumen del dueño (ventas hoy/7 días, compras, caja y bancos, cheques por vencer, stock crítico y pendientes), un tablero o un reporte guardado, con frecuencia diaria/semanal/mensual y hora elegidas por empresa; cada envío sale por `MailService` (queda registrado como correo más, con PDF y CSV adjuntos en reportes) y sin SMTP degrada asentando `ultimo_estado`/`ultimo_detalle` legibles. Suman la fuente **stock** (`productos`, permiso `inventario.ver`), el **pivote de dos dimensiones** (`agrupar2`) y la **exportación PDF** por el motor declarativo (`POST /api/config/bi/exportar-pdf` y botón en el constructor). El bot de Conversaciones suma `reporte <nombre>` y `tablero <nombre>` (ejecutan lo guardado, texto + SVG). Resto menor sin implementar: las proyecciones de lectura CQRS-lite (tercer bullet de alcance), las fuentes BI `ordenes_produccion` y **eventos** (hoy cronograma/calendario del bot son implementaciones custom, no fuentes genéricas) y los resúmenes IA de en Costos Consolidados/Scorecard cuando exista — no bloquean el criterio de aceptación. Verificado en `tests/enviosProgramados.test.js` y `tests/reportesBi.test.js`.
 - **Conexión bot↔BI (analizada 2026-12-26, pendiente de implementar):** el bot de Conversaciones ya manda resúmenes de texto (`resumen`, `caja`, `vencimientos`, `stock bajo`, `cronograma`, `costos`, `agenda`) y gráficos SVG como adjunto (`grafico flujo|costos|cronograma|calendario|cuadro|stock`, con renderers genéricos `_svgBarrasBot({titulo, series})` y `_svgListaBot({titulo, filas})` en `conversacionesService`); el bot de Slack responde solo texto Block Kit (`stock|caja|pendientes`). Plan: comandos `reporte <nombre>` y `tablero <nombre>` en Conversaciones que ejecuten la definición/tablero guardado vía `ReportesBiService` y adjunten el SVG reutilizando esos renderers (categoría = primera columna, series = columnas numéricas; KPI = primer agregado); la programación se suma al slice de envíos de arriba mandando el mensaje del bot a un canal/DM en vez de por correo. Equivalencias directas: `grafico flujo` = reportes de ventas/compras agrupados por fecha; `resumen`/`caja` = widgets KPI. Quedan custom: comparativo de costos (servicio propio, no fuente genérica) y cuadro/resumen de stock hasta que exista la fuente stock; cronograma/calendario requerirían fuentes `ordenes_produccion`/eventos en el catálogo BI.
 
 - **Resumen programado al dueño**: ventas, caja, stock crítico, cheques por vencer y pendientes operativos en un correo (o PDF adjunto) con la frecuencia elegida por empresa.
@@ -452,7 +469,7 @@ Reusa impresión declarativa, bindings de correo y el worker: es el resumen que 
 
 ## 22. Calidad formal: no conformidades, cuarentena y CAPA — [PENDIENTE M]
 
-El QC por etapa actual valida al recepcionar; falta el circuito de calidad formal que audita una planta.
+El QC por etapa actual valida al recepcionar; falta el circuito de calidad formal que audita una planta. **Base verificada (2026-12-26):** la recepción de etapa ya registra cantidades aceptada/rechazada/merma (incluida la parcial) y desvíos con motivo — es el insumo crudo del puntaje — pero no hay NC, cuarentena, CAPA ni scorecard de proveedor/taller como tales (hay que calcularlo desde rechazos, demoras y retrabajos registrados).
 
 - **No conformidad (NC)**: registro con origen (etapa, recepción, cliente), severidad, disposición (aceptar, retrabajar, rechazar, chatarra) y responsable.
 - **Cuarentena de stock**: el lote observado queda bloqueado para entregas hasta su disposición (los quants ya segregan por estado; esto lo gobierna).
@@ -464,9 +481,11 @@ El QC por etapa actual valida al recepcionar; falta el circuito de calidad forma
 - Un lote en cuarentena no se puede entregar ni consumir en producción hasta cerrar su disposición.
 - Toda NC severa genera su CAPA con vencimiento visible en el calendario; el proveedor/taller acumula el puntaje desde las recepciones reales.
 
-## 23. Activos fijos completo: depreciación, bajas y revalúo — [PENDIENTE M]
+## 23. Activos fijos completo: depreciación, bajas y revalúo — [COMPLETADO]
 
 Hoy existe el alta/edición de activos fijos; falta el ciclo contable completo.
+
+**Cierre ✅**: depreciación mensual automática por worker (`amortizacion_mensual` → `procesarAmortizacionAutomatica`, amortiza el mes anterior con fecha en su último día; idempotente vía `amortizarPeriodo` y con guarda para no amortizar bienes dados de alta después del período) **e integrada al cierre mensual** (cerrar el mes deprecia antes de cerrar; reabrir y recerrar no duplica). **Baja por venta**: con precio y cliente comprador genera el comprobante de venta interno de contado asociado (FX, precio como neto sin IVA, `activos_fijos.venta_baja_id`) más el asiento de baja contra el valor neto contable — el resultado de la operación es precio − valor neto; el cobro efectivo se registra en Tesorería como cualquier crédito y anular la venta no revierte la baja (queda la constancia en observaciones). **Revalúo**: `revaluarActivo` lleva el valor neto contable al destino indicado con asiento nuevo (`revaluo_activo`): diferencia positiva a la *Reserva por Revalúo* (3.1.03 patrimonio, también en la plantilla RI) y negativa a resultado (5.2.07), sin reescribir amortizaciones ya contabilizadas; la constancia queda en observaciones. UI: modal de baja con precio/comprador y acción de revalúo en la grilla de Activos Fijos. Verificado en `tests/activosFijos.test.js`.
 
 - **Depreciación mensual automática**: asiento mensual por activo según vida útil y método declarados, idempotente por período (re-correr no duplica), integrada al cierre mensual.
 - **Bajas**: por venta (con comprobante vinculado), robo, daño o descarte, con su asiento de baja y resultado.
@@ -492,9 +511,11 @@ Hoy cada sede es una isla (una base por servidor local). Este ítem habilita cad
 
 ### Disparador para activarlo
 
-Dos o más sucursales que deban compartir stock/precios en tiempo casi real. Sin ese disparador, el costo arquitectónico no se justifica: el resto del roadmap (§6 incluida la co-ubicación) asume una base por cliente.
+Dos o más sucursales que deban compartir stock/precios en tiempo casi real. Sin ese disparador, el costo arquitectónico no se justifica: el resto del roadmap (incluida la co-ubicación) asume una base por cliente.
 
-## 25. Integridad contable formal (P0, siempre activa) — [PENDIENTE M]
+## 25. Integridad contable formal (P0, siempre activa) — [COMPLETADO]
+
+**Cierre ✅**: los cuatro bullets de abajo están implementados y verificados en CI, incluido el rechazo a nivel base de datos (test DB por capa ORM: por fuera del servicio de asientos no se puede descuadrar, editar ni borrar líneas/asientos confirmados). Queda solo el homólogo diferido en Postgres (condicional): el trigger/constraint va con la migración de motor.
 
 La base ya es seria (partida doble automática, snapshots inmutables, anulación por contra-asiento, secuencias, cierre mensual/de ejercicio, CAE/QR, Libro IVA, LSD/F.931). Lo que separa «confiamos en el código» de «es imposible registrar descuadrado» es integridad a nivel base de datos y cierre formal. **Nada de esto es habilitable: es invariante para toda empresa.**
 
@@ -503,10 +524,10 @@ Clasificación de todo el frente contable/seguridad (qué va siempre, qué se ha
 | Grupo | Ítems | Criterio |
 |---|---|---|
 | **Siempre activo (no habilitable)** | Debe=Haber garantizado en DB; candado de períodos cerrados en todo flujo; invariantes contables en CI; inalterabilidad de asientos posted | Si se puede apagar, deja de ser integridad: no se configura |
-| **Habilitable por empresa/plan** | Estados contables completos (§26), RECPAM, VNR, previsiones, revalúo ME, impuesto diferido, depreciación (§23), drills/exportación de auditoría (§27) | Depende del régimen y tamaño del cliente (RT simplificada vs. NIIF); se activa por `features_json`/módulo |
+| **Habilitable por empresa/plan** | Estados contables completos, RECPAM, VNR, previsiones, revalúo ME, impuesto diferido, depreciación, drills/exportación de auditoría | Depende del régimen y tamaño del cliente (RT simplificada vs. NIIF); se activa por `features_json`/módulo |
 | **Condicional/diferido** | NIIF plenas (arrendamientos NIIF 16, ingresos NIF 15, consolidación, propiedad de inversión), valor presente/deterioro fino (NIIF 9) | Solo con perfil NIIF plena o grupo; sin ese cliente no se construye |
 
-- **Debe=Haber en la base** ✅: triggers `trg_asiento_*` instalados en `applySchema` —al confirmar se exige líneas y Debe=Haber (tolerancia 0,005)— y `createAsiento` nace Borrador y confirma al final dentro de su transacción, así el flip valida en DB. En Postgres (§6) va el constraint/trigger diferido homólogo.
+- **Debe=Haber en la base** ✅: triggers `trg_asiento_*` instalados en `applySchema` —al confirmar se exige líneas y Debe=Haber (tolerancia 0,005)— y `createAsiento` nace Borrador y confirma al final dentro de su transacción, así el flip valida en DB. En Postgres va el constraint/trigger diferido homólogo.
 - **Candado total de períodos** ✅ (verificado): el chequeo vivía en `createAsiento` (punto único por donde postean todos los flujos: ventas, compras, cobros, pagos, MP, cheques, nómina, activos) y se suma el test de cierre mensual en CI. **Arrastre formal** ✅: el chequeo `arrastre_saldo_inicial` de `verificarInvariantesContables` prueba con dos cierres que las cuentas de resultado llegan al nuevo ejercicio en cero y que Resultado del Ejercicio previo = resultado del cierre anterior (test en CI).
 - **Invariantes contables en CI** ✅: `tests/contableInvariants.test.js` cubre Debe=Haber por asiento y por período/empresa, CxC e IVA contra el mayor, hash-chain, arrastre formal y **stock valorizado = Bienes de Cambio** sobre el flujo completo compra→recepción→venta→entrega (la recepción debita Bienes contra Compras vía `valuacion_stock` en `domainEvents`; el CMV acredita por el mismo criterio de costo). Las recepciones históricas previas a la valuación dejan brecha visible en el chequeo `stock_vs_mayor`, sin afirmarse un invariante que no se cumple.
 - **Libro diario inalterable** ✅: triggers que impiden editar/borrar líneas de asientos Confirmado, borrar el asiento y regresarlo a Borrador (solo Confirmado→Revertido vía contra-asiento; reabrir un cierre de ejercicio revierte su asiento en vez de borrarlo), **encadenado por hash** de asientos confirmados (`hash_secuencia`/`hash_asiento`/`hash_anterior`, trigger que blinda los campos hash, verificación `verificarCadenaHash` + chequeo `cadena_hash` y línea de cadena en el diario legible). El contenido canonizado excluye `plan_cuenta_id` (el remapeo MP sin tocar importes no altera el contenido económico).
@@ -516,14 +537,16 @@ Clasificación de todo el frente contable/seguridad (qué va siempre, qué se ha
 - Un `INSERT` crudo descuadrado (fuera de los servicios) es rechazado por la base; un documento con fecha en período cerrado es rechazado por cualquier flujo, incluida la importación.
 - Cerrar y reabrir un ejercicio deja saldo inicial idéntico al cierre anterior, verificado por test de invariantes en CI.
 
-## 26. Estados contables completos y valuaciones normativas (habilitable por empresa) — [PENDIENTE M/L]
+## 26. Estados contables completos y valuaciones normativas (habilitable por empresa) — [EN CURSO]
 
 Cada ítem se habilita por empresa según su régimen (RT simplificada de PyME alcanza con el primer grupo; NIIF plenas solo para perfiles que lo exijan). La adopción concreta la valida un contador matriculado por cliente —esto es desarrollo de software, no asesoría contable—.
 
+**Avance ✅ — Presentación base de EECC (primer bullet, hecho):** Estado de Flujo de Efectivo por método directo (`getEstadoFlujoEfectivo`: clasifica cada asiento con efectivo por contraparte —activo no corriente→inversión, patrimonio/pasivo 2.2→financiación, resto→operativo— y concilia saldo inicial + flujo neto = saldo según mayor de caja/bancos) y Estado de Cambios en el Patrimonio (`getEstadoCambiosPatrimonio`: inicial/aumentos/disminuciones/final por cuenta patrimonial + resultado del período), en Cierres → «Estados Contables » con endpoints `GET /api/contabilidad/eecc/{flujo-efectivo,cambios-patrimonio}`. Son reportes de lectura: con el ítem apagado o sin usarlos, el cierre se comporta igual. Ya hechos antes: depreciación (✅) y revalúo ME/depreciación de diferencia de cambio (Fase 2b ✅). **Quedan**: notas mínimas/revelaciones, RECPAM integral, VNR de inventarios, provisiones (incobrables/vacaciones/contingencias), impuesto diferido, beneficios a empleados e instrumentos financieros (NIIF 9) — todos requieren criterio/contador por cliente antes de automatizar asientos; los condicionales NIIF plenas siguen diferidos. Verificado en `tests/eecc.test.js`.
+
 - **Presentación de EECC (RT 8/9)**: Estado de Flujo de Efectivo completo, Estado de Cambios en el Patrimonio y notas mínimas a los estados contables, sobre el mismo motor de reportes declarativos del balance/estado de resultados.
-- **Inflación (RT 6 / NIC 29)**: reexpresión integral en moneda homogénea (RECPAM) de los EECC cuando el cliente está alcanzado por inflación acumulada; los índices IPIM/IPC/UVA ya existen (§7 Fase 2b).
+- **Inflación (RT 6 / NIC 29)**: reexpresión integral en moneda homogénea (RECPAM) de los EECC cuando el cliente está alcanzado por inflación acumulada; los índices IPIM/IPC/UVA ya existen (Fase 2b).
 - **Inventarios (RT 17 / NIC 2)**: test de valor neto realizable con provisión por deterioro/obsolescencia y capitalización de gastos indirectos de producción en el costo.
-- **Activos fijos (RT 17 / NIC 16)**: depreciación mensual automática, bajas y deterioro — detalle en §23.
+- **Activos fijos (RT 17 / NIC 16)**: depreciación mensual automática, bajas y deterioro — detalle en.
 - **Provisiones (RT 23 / NIC 37)**: deudores incobrables, vacaciones devengadas y contingencias, con su asiento mensual tipeado.
 - **Moneda extranjera (RT 18 / NIC 21)**: revalúo sistemático de saldos al cierre con diferencia de cambio (las cotizaciones ya existen).
 - **Impuesto diferido (NIC 12)**: diferencias temporarias contable vs. impositivo, solo perfiles alcanzados.
@@ -537,12 +560,14 @@ Cada ítem se habilita por empresa según su régimen (RT simplificada de PyME a
 - Con el ítem apagado, el cierre mensual/de ejercicio se comporta exactamente como hoy.
 - Cada estado/valuación habilitado cuadra contra el mayor (flujo de efectivo reconcilia caja y bancos; el revalúo ME deja la diferencia de cambio asentada y reversible al tipo siguiente).
 
-## 27. Seguridad operativa avanzada (base siempre activa, drills por plan) — [PENDIENTE M]
+## 27. Seguridad operativa avanzada (base siempre activa, drills por plan) — [EN CURSO]
 
 La base de seguridad ya existe (credenciales cifradas en reposo, 2FA obligatorio para admins, ACL por permiso, backups con ensayo de restore verificable, auditorías propias en CI). Falta la capa operativa:
 
-- **Restore drills calendarizados con evidencia**: ensayo periódico programado (cola del worker, mensual por defecto) que restaura el último backup en una base temporal, verifica integridad/conteos y registra evidencia (duración, RPO real, resultado) en una tabla auditable; si el drill vence sin correr, alerta por el estado operativo (§17). Reusa `BackupRestoreService.verificarDesdeBuffer`.
-- **Logs de auditoría append-only con hash-chain**: la auditoría por entidad pasa a ser tamper-evident (cada fila encadena el hash de la anterior) y exportable; la inalterabilidad fuerte de asientos cerrados (§25) comparte el patrón.
+**Avance ✅ — capa operativa hecha**: restore drills calendarizados con evidencia (`restore_drills` + cola mensual del worker + ejecución manual con step-up; drill vencido/fallido alerta en el estado operativo vía `sistema.alerta`), auditoría por entidad con hash-chain verificable y exportable (`GET /api/config/auditoria/{verificar,exportar}`), escaneo de dependencias en CI (`npm audit --audit-level=high` sobre lockfile versionado, repo sin dependencias externas) y runbook de rotación de secretos e incidentes en `docs/SEGURIDAD_OPERATIVA.md`. Queda solo el pentest externo, que es proceso comercial y se agenda con SaaS multi-cliente. Verificado en `tests/backupRecovery.test.js` y `tests/auditoriaCadena.test.js`.
+
+- **Restore drills calendarizados con evidencia**: ensayo periódico programado (cola del worker, mensual por defecto) que restaura el último backup en una base temporal, verifica integridad/conteos y registra evidencia (duración, RPO real, resultado) en una tabla auditable; si el drill vence sin correr, alerta por el estado operativo. Reusa `BackupRestoreService.verificarDesdeBuffer`.
+- **Logs de auditoría append-only con hash-chain**: la auditoría por entidad pasa a ser tamper-evident (cada fila encadena el hash de la anterior) y exportable; la inalterabilidad fuerte de asientos cerrados comparte el patrón.
 - **Escaneo en cada merge**: análisis de dependencias y secretos en CI como complemento de `auditRules`/`audit:security`; el pentest externo es proceso comercial (no código) y se agenda cuando haya SaaS.
 - **Rotación de secretos e incidentes**: política y runbook documentados (rotación de `SECRET_TOKEN`/`DB_MASTER_KEY` y credenciales de canal, respuesta ante compromiso), requisito para vender SaaS; el software solo expone el estado (diagnóstico de entorno ya existe).
 
@@ -553,12 +578,12 @@ La base de seguridad ya existe (credenciales cifradas en reposo, 2FA obligatorio
 
 ## 28. Tests sobre la capa ORM: fuera el SQL crudo de las suites — [EN CURSO]
 
-Criterio en `DEVELOPMENT_RULES.md` §20. Inventario medido (2026-12-26): **15 archivos** de `tests/` usan `prepare`/`exec` contra la conexión. Clasificación y plan por fases:
+Criterio en `DEVELOPMENT_RULES.md`. Inventario medido (2026-12-26): **15 archivos** de `tests/` usan `prepare`/`exec` contra la conexión. Clasificación y plan por fases:
 
 - **Fase A (hecha):** aserciones y escrituras migrables en `mapeoProductos` (updates legacy vía `QueryBuilder`, `PRAGMA table_info` vía `columnasDeTabla`), `cct` (inserts legacy vía `QueryBuilder.insert`) y `migrationsOldDb` (lecturas/conteos vía repos, existencia vía `existeTabla`). Esos tres archivos ya no tienen `.prepare(`.
 - **Fase B (hecha):** migradas las aserciones/escrituras restantes (`secuencias`: insert legacy vía `QueryBuilder`; `smtpAndReauth`: lectura vía repo; `tiposComprobanteNotas`: `PRAGMA` vía `columnasDeTabla`). Tras la fase, `.prepare(` en `tests/` solo aparece en el nombre del propio test de arquitectura.
 - **Fase C (hecha):** gate `Regla 1 - ORM Tests` en `auditRules.mjs` — error si un test usa `.prepare(` contra la conexión (los `.exec(` de fixtures DDL quedan permitidos como excepción documentada); el archivo `ormArchitecture.test.js` está exento porque su nombre describe la regla.
-- **Excepciones permanentes (justificadas, no migran):** fixtures DDL sobre `DatabaseSync(':memory:')` al testear el propio `QueryBuilder` (`solid`, `repoDeepening`, `perfBudget`, `importExportSearch`); simulación de bases legadas pre-modelo (`ALTER`/`INSERT` legacy en `mapeoProductos`, `cct`, `migrationsOldDb`); verificación de integridad a nivel archivo/DB (`restoreCheck`, `PRAGMA` vía helpers de `dialect.js`, corrupción de ZIPs); y, a futuro, la verificación de triggers/checks de §25 (probar que la base rechaza SQL crudo *exige* SQL crudo).
+- **Excepciones permanentes (justificadas, no migran):** fixtures DDL sobre `DatabaseSync(':memory:')` al testear el propio `QueryBuilder` (`solid`, `repoDeepening`, `perfBudget`, `importExportSearch`); simulación de bases legadas pre-modelo (`ALTER`/`INSERT` legacy en `mapeoProductos`, `cct`, `migrationsOldDb`); verificación de integridad a nivel archivo/DB (`restoreCheck`, `PRAGMA` vía helpers de `dialect.js`, corrupción de ZIPs). **Sin excepción para la lógica de negocio ni para los triggers**: la verificación de `prepare` en tests (rechazo a descuadrar/tocar asientos confirmados) y de la cadena de auditoría va por `BaseRepository`, la misma capa ORM que producción —los triggers/checks viven en la DB y disparan igual—, así las pruebas corren bajo las mismas condiciones que el sistema real.
 
 ### Criterio de aceptación
 
@@ -569,10 +594,10 @@ Criterio en `DEVELOPMENT_RULES.md` §20. Inventario medido (2026-12-26): **15 ar
 
 Cuatro ideas de la contabilidad en texto plano, traducidas a este ERP (sin copiar su modelo de archivo único ni su interfaz):
 
-- **Aserciones de balance como invariantes chequeables** ✅: `AsientoService.verificarInvariantesContables` (`GET /api/tesoreria/invariantes-contables`) prueba en runtime que ningún asiento confirmado descuadra y que el período cuadra; las aserciones configurables por empresa (`empresa_config.invariantes_saldo_json`: `{cuenta_codigo, tipo: min|max|igual, valor}`) se evalúan contra el mayor en su naturaleza. Es la versión declarativa y continua de los tests de §25. **Cableado operativo** ✅: el estado operativo (`BackupRestoreService.getEstadoOperativo`) incluye las invariantes en `metricas.invariantes_contables` y las duras (balance, cadena hash, arrastre, aserciones configuradas) disparan `sistema.alerta` deduplicado por código; la brecha `stock_vs_mayor` se muestra sin alertar (deuda histórica conocida).
+- **Aserciones de balance como invariantes chequeables** ✅: `AsientoService.verificarInvariantesContables` (`GET /api/tesoreria/invariantes-contables`) prueba en runtime que ningún asiento confirmado descuadra y que el período cuadra; las aserciones configurables por empresa (`empresa_config.invariantes_saldo_json`: `{cuenta_codigo, tipo: min|max|igual, valor}`) se evalúan contra el mayor en su naturaleza. Es la versión declarativa y continua de los tests de. **Cableado operativo** ✅: el estado operativo (`BackupRestoreService.getEstadoOperativo`) incluye las invariantes en `metricas.invariantes_contables` y las duras (balance, cadena hash, arrastre, aserciones configuradas) disparan `sistema.alerta` deduplicado por código; la brecha `stock_vs_mayor` se muestra sin alertar (deuda histórica conocida).
 - **Transacciones automáticas por reglas** (pendiente): hoy los efectos viven en `domainEvents` (código). El paso siguiente es declarar en datos las reglas simples de imputación (categoría → cuenta, canal → cuenta) editables y auditables desde Configuración, manteniendo el motor de eventos como ejecutor.
-- **Transacciones periódicas** ✅: plantillas `asientos_recurrentes` (día del mes + líneas) generadas por el worker `asientos_recurrentes` como **borrador revisable** antes de confirmar, idempotentes por período (`ultimo_periodo`). Base para depreciación (§23), provisiones (§26) y sueldos sin lógica repartida en cada servicio. Falta la pantalla de administración de plantillas (hoy API `/api/tesoreria/asientos-recurrentes`).
-- **Diario legible y exportable** ✅ (primera forma): `GET /api/tesoreria/diario-legible` exporta el libro en texto plano (un bloque por asiento, Debe/Haber alineados, totales que cuadran contra el mayor) descargable y auditable fuera del sistema. El encadenado por hash de §25/§27 se apoya en esta misma representación.
+- **Transacciones periódicas** ✅: plantillas `asientos_recurrentes` (día del mes + líneas) generadas por el worker `asientos_recurrentes` como **borrador revisable** antes de confirmar, idempotentes por período (`ultimo_periodo`). Base para depreciación, provisiones y sueldos sin lógica repartida en cada servicio. **Pantalla de administración** ✅ (`/contabilidad/planificacion`: alta/edición con editor de líneas, activación y generación manual de vencidos); cada plantilla espeja además su proyección de flujo de caja en Tesorería, sin doble carga.
+- **Diario legible y exportable** ✅ (primera forma): `GET /api/tesoreria/diario-legible` exporta el libro en texto plano (un bloque por asiento, Debe/Haber alineados, totales que cuadran contra el mayor) descargable y auditable fuera del sistema. El encadenado por hash de se apoya en esta misma representación.
 
 ### Criterio de aceptación
 
@@ -582,15 +607,156 @@ Cuatro ideas de la contabilidad en texto plano, traducidas a este ERP (sin copia
 
 **Profundización (análisis incorporado):** el principio organizador es «diario inmutable + cuentas dimensionales + aserciones permanentes», no el formato de texto. Pendientes concretas en este marco:
 
-- **Valuación formal de stock** ✅ (base): la recepción debita Bienes de Cambio contra la cuenta de Compras (asiento `valuacion_stock` desde `domainEvents`, idempotente por operación y revertido al anular), la devolución NC a proveedor y los ajustes ingreso/egreso siguen el mismo puente, y la entrega sigue acreditando por CMV con el mismo criterio de costo (lote/promedio). El chequeo `stock_vs_mayor` suma el subdiario con signo por ubicación (traslado interno netea) y costo espejo del CMV; el flujo completo reconcilia en CI. Pendiente: recepciones históricas sin asiento (brecha visible, no afirmada) y el test de VNR/deterioro de §26 sobre esta base.
+- **Valuación formal de stock** ✅ (base): la recepción debita Bienes de Cambio contra la cuenta de Compras (asiento `valuacion_stock` desde `domainEvents`, idempotente por operación y revertido al anular), la devolución NC a proveedor y los ajustes ingreso/egreso siguen el mismo puente, y la entrega sigue acreditando por CMV con el mismo criterio de costo (lote/promedio). El chequeo `stock_vs_mayor` suma el subdiario con signo por ubicación (traslado interno netea) y costo espejo del CMV; el flujo completo reconcilia en CI. Pendiente: recepciones históricas sin asiento (brecha visible, no afirmada) y el test de VNR/deterioro de sobre esta base.
 - **Dimensiones del asiento:** contacto, centro de costo y cuenta de tesorería ya son campos de la línea; ubicación y lote viven en los movimientos de stock referenciados por la operación. El libro mayor por dimensión (ya existe por centro de costo) es el reporte, sin consultas especiales por módulo. **Avance:** `getMayorPorDimension` + `GET /api/tesoreria/mayor-dimension` (centro de costo, contacto, cuenta de tesorería, cuenta del plan).
 - **Cuentas memo / postings virtuales:** reservas de stock (`cantidad_reservada`), cheques en cartera, retenciones sufridas y el puente transitorio de MP ya operan como cuentas de control; formalizar cuáles son memo (informativas, fuera del balance principal) para no contaminar los invariantes. **Avance:** flag `es_memo` en el plan de cuentas; el balance de sumas y saldos (y por derivado el estado de resultados) las excluye, el libro mayor de la cuenta las sigue mostrando. La puente transitoria de MP (1.1.09 y sus subcuentas) ya se crea/asegura como memo en templates y en el servicio de MP.
-- **Presupuesto vs. real por centro de costo:** presupuesto anual/mensual cargado como dato (cuenta × centro × período) comparado contra el real de los asientos; el flujo de caja proyectado ya existe para tesorería. **Avance:** tabla `presupuestos_cc` + comparativo presupuestado vs. real por centro de costo y cuenta (`/api/tesoreria/presupuestos-cc/comparar`); falta la pantalla de carga.
-- **Arrastre de cierre como invariante:** saldo inicial del ejercicio = cierre anterior, verificado en el cierre de ejercicio (§25) de forma explícita y no solo implícita por la consulta acumulativa. **Avance:** chequeos `arrastre_cierre` y `arrastre_saldo_inicial` en `verificarInvariantesContables` (sin posteos posteriores en el rango cerrado y resultados en cero + Resultado del Ejercicio = cierre anterior al abrir el ejercicio), con test en CI.
+- **Presupuesto vs. real por centro de costo** ✅: presupuesto mensual cargado como dato (cuenta × centro × período) comparado contra el real de los asientos, con pantalla en `/contabilidad/planificacion` (selector de período, comparativo con desviación y centro de costo combobox sobre los centros reales) y centro de costo también en pagos directos. Pendiente menor: presupuesto anual con prorrateo y alertas por desvío.
+- **Arrastre de cierre como invariante:** saldo inicial del ejercicio = cierre anterior, verificado en el cierre de ejercicio de forma explícita y no solo implícita por la consulta acumulativa. **Avance:** chequeos `arrastre_cierre` y `arrastre_saldo_inicial` en `verificarInvariantesContables` (sin posteos posteriores en el rango cerrado y resultados en cero + Resultado del Ejercicio = cierre anterior al abrir el ejercicio), con test en CI.
 - **Dedup de importaciones como regla declarativa** ✅ (base): `clavesExternasService` declara las fuentes (WooCommerce/Mercado Libre → venta por `external_source`+`external_id`, con índice en `ventas`); si el espejo de un canal quedó sin vínculo, la importación recupera la venta por clave sin duplicar venta, cobro ni preventa. MP conserva su dedup propia por transacción (settlement).
 - **Cliente único entre canales** ✅: `buscarContactoPorIdentidad` (id externo → CUIT normalizado → email) compartido por Woo y Meli; Meli ganó el match por email que no tenía. La misma persona no se duplica entre canales y el contacto queda con ambos ids externos.
 - **Publicación unificada de catálogo** ✅ (base): `publicarProductoEnCanales` (stock + precio a todos los canales habilitados y mapeados, lazy por canal) con endpoint `POST /api/productos/publicar-canales`, debounce para edición masiva y publicación automática al cambiar un precio (`producto.actualizado`). El stock ya se empujaba por evento; ahora el precio tiene el mismo circuito único.
-- **Multi-moneda** ✅ (base, cruza con §7 Fase 2b): `previewRevaluoMe`/`ejecutarRevaluoMe` en `contabilidadAvanzadaService` (`GET /api/tesoreria/revaluo-me/preview`, `POST /api/tesoreria/revaluo-me`) revalúan los saldos en moneda origen a la cotización de cierre de la misma serie `cotizaciones_moneda` (homóloga a `indices_economia`; sin cotización vigente no hay fallback a 1, igual que el hito indexado de §7), posteando la diferencia a 4.2.01/5.2.08 con asiento reversible e idempotente por fecha+moneda. El RECPAM integral sigue en §26.
+- **Multi-moneda** ✅ (base, cruza con Fase 2b): `previewRevaluoMe`/`ejecutarRevaluoMe` en `contabilidadAvanzadaService` (`GET /api/tesoreria/revaluo-me/preview`, `POST /api/tesoreria/revaluo-me`) revalúan los saldos en moneda origen a la cotización de cierre de la misma serie `cotizaciones_moneda` (homóloga a `indices_economia`; sin cotización vigente no hay fallback a 1, igual que el hito indexado), posteando la diferencia a 4.2.01/5.2.08 con asiento reversible e idempotente por fecha+moneda. El RECPAM integral sigue en.
 
+## 30. Árboles jerárquicos: reparentado y escala — [PENDIENTE M]
 
+El motor `renderHierarchyTree` (`public/lib/engine/viewsEngine.js`) ya cubre la base en todos sus usos (plan de cuentas, categorías, ubicaciones): búsqueda con expansión hasta el match y ancestros, persistencia del expandido/colapsado por usuario (`localStorage`, `persistKey`), expandir/colapsar todo con contador de nodos visibles, match resaltado con scroll al primero, teclado con `role=tree`/roving tabindex (↑/↓/→/←/Enter) y foco visible, badge de hijos, alta de hijo inline vía `onAddChild` (conectada en el plan de cuentas con el padre preseleccionado) y saldo consolidado de grupo visible en el plan (desde el balance). Lo que falta, por orden de costo/riesgo:
 
+- **Drag & drop para reparentar** (el ítem caro): arrastrar un nodo sobre otro para cambiar su padre. Requiere en el motor (targets válidos, feedback de drop, teclado alternativo) y en el dominio: validación anticiclo en backend (el árbol es `padre_id`, hoy editable por grilla sin chequeo de ciclos en todos los usos), confirmación explícita si el nodo (o su subárbol) ya tiene movimientos/asientos, y endpoint/servicio de reparentado con auditoría — el `PUT` genérico actual no valida ciclos ni movimientos. Empezar por plan de cuentas (padre_id ya persistido) y validar antes de generalizar a categorías/ubicaciones/recetas.
+- **Roll-up en el resto de los árboles**: el plan de cuentas ya muestra el saldo del grupo; categorías/ubicaciones podrían mostrar cantidades agregadas (stock por ubicación padre, costo acumulado en estructuras) reutilizando el mismo patrón del caller (precalcular en el render del nodo, sin tocar el motor).
+- **Lazy loading de hijos y virtualización**: solo si un árbol real supera ~1000 nodos o el presupuesto de consultas por ruta (categoría) lo marca. Hoy todos los árboles cargan completos (<300 nodos) con re-render O(n) al buscar y toggle nativo sin costo (`<details>`): no pagar la complejidad hasta medirla.
+
+### Criterio de aceptación
+
+- Reparentar un nodo con hijos/movimientos pide confirmación y nunca crea un ciclo (el backend rechaza ancestros como destino).
+- El teclado sigue siendo una vía completa de operación del árbol (sin drag obligatorio).
+- El roll-up visible se calcula en el caller desde datos ya cargados (sin N+1 ni endpoints nuevos por nodo).
+
+## 31. Tareas periódicas del usuario — [COMPLETADO acotado]
+
+**Implementado (alcance acotado, sin RRULE):** campo `recurrencia` en tareas (`diaria`/`semanal`/`mensual`, vacío = una sola vez). Al completarse una tarea recurrente se crea **la siguiente de la serie** (`tarea_origen_id`, idempotente: recompletar no duplica) con el vencimiento corrido un período desde el anterior, checklist reseteado y sin padre/bloqueo heredados. Pausar la serie = limpiar `recurrencia` en la ficha. Sin excepciones ni feriados a propósito (tareas recurrentes: las plantillas de proyecto también pueden sembrar tareas recurrentes). Verificado en `tests/proyectos36.test.js`.
+
+## 32. Tesorería operativa: calendario fiscal, alertas de presupuesto y pago de recurrentes — [PENDIENTE S/M]
+
+Tres ítems chicos sobre datos e infraestructura que ya existen (presupuestos por centro de costo, recurrentes que devengan, salud operativa con umbrales):
+
+- **Alertas de desvío de presupuesto** ✅: umbral % por presupuesto (`umbral_desvio_pct`, 0 = sin alerta); `detectarDesviosPresupuesto` devuelve las filas que lo superan (endpoint `GET /api/tesoreria/presupuestos-cc/alertas`), el estado operativo las muestra como alerta `presupuesto_desvio` (con emisión `sistema.alerta` deduplicada como el resto) y la pantalla de Presupuestos marca la fila en rojo. Verificado en `tests/alertasPresupuesto.test.js`.
+- **Calendario fiscal** ✅: tabla anual editable por empresa (`vencimientos_fiscales`: impuesto, terminación de CUIT, día; upsert por clave) cargada desde Cierres → «Calendario Fiscal»; el checksum contra el CUIT configurado alimenta la alerta `vencimiento_fiscal_proximo` del estado operativo (próximos 7 días) y el listado de próximos 30 días. Sin CUIT o sin tabla cargada degrada en silencio. Verificado en `tests/calendarioFiscal.test.js`.
+- **Pago automático de recurrentes** ✅: opción por plantilla (`paga_automaticamente` + cuenta de tesorería de origen + método); al confirmar el borrador se crea el pago debitando la única cuenta por pagar acreditada en el asiento (idempotente por marcador en observaciones; si falla, el asiento queda confirmado y el error vuelve legible como `pago_error`). Incluyó crear lo que faltaba: confirmar borradores no tenía camino (`confirmarAsiento` con el mismo flip/hash-chain de la creación + endpoint `POST /api/tesoreria/asientos/:id/confirmar` + botón en el Libro Diario). Verificado en `tests/pagoRecurrente.test.js`.
+
+### Criterio de aceptación
+
+- Un presupuesto que supera su umbral de desvío aparece como alerta en el estado operativo sin cargar la pantalla de presupuestos.
+- Con la tabla fiscal cargada y el CUIT configurado, el vencimiento de esta semana se anuncia solo; sin tabla o sin CUIT, no alerta (degrada en silencio, como el resto de la salud operativa).
+- Confirmar un recurrente con pago automático genera un único pago vinculado; sin la opción, el flujo actual no cambia.
+
+## 33. Compras: aprobación de OC por monto y puente pronóstico→OC — [PENDIENTE S/M]
+
+- **Aprobación de orden de compra por monto** ✅: umbral configurable por empresa (`compras_aprobacion_monto`, 0 = desactivado); sobre el umbral, enviar exige el permiso fino `compras.aprobar` (catálogo de permisos) — sin permiso, la orden queda **Pendiente Aprobación** (nuevo estado en la SM) hasta que un aprobador la envíe; convertir a compra también está gateado. Bajo el umbral, el circuito no cambia. Verificado en `tests/aprobacionOc.test.js`.
+- **Sugerencia de compra desde el pronóstico** ✅: botón «OC borrador» en Flujo de Stock (pronóstico de ventas) que genera la orden de compra en borrador desde `getProyeccionVentas` con el proveedor elegido (o el habitual de `producto_proveedores` por prioridad), precios de tarifa/costo y origen `pronostico_ventas` — revisable antes de enviar, nunca automática. Endpoint `POST /api/ordenes-compra/desde-pronostico`. Verificado en `tests/puentePronosticoOc.test.js`.
+
+### Criterio de aceptación
+
+- Una OC sobre el umbral no se puede enviar sin un usuario con `compras.aprobar` (ni con el permiso general de compras).
+- El borrador generado desde el pronóstico cuadra en cantidades con la proyección del período y queda editable antes de enviar.
+
+## 34. Cobranza sistemática sobre la cartera — [PENDIENTE M]
+
+El aging ya es visible (cuadre contable con antigüedad corriente/1-30/30-60/60-90/+90). Falta la gestión: recordatorios programados al cliente con deuda (email y/o SMS/WhatsApp según canales opt-in ya existentes en y bindings de correo), con frecuencia escalonada por días de mora, registro de cada gestión (canal, fecha, resultado) y corte por monto mínimo o antigüedad para no molestar por saldos menores. Nunca bloquea la operación: es un job del worker con degradación legible si un canal no está configurado.
+
+**Avance ✅ (hecho):** recordatorios escalonados por mora máxima (1-6 días primer aviso, 7-29 segundo, 30+ aviso final) sobre `getCartera`, por SMS (evento `cobranza` opt-in) y/o email (interruptor `cobranza_email_habilitado`), con deduplicación por escalón (una vez por escalón mientras dure la mora), pausa ante promesa de pago vigente y registro en `cobranza_gestiones`; cola diaria `cobranza_recordatorios`, corrida manual desde Tesorería → Cartera y listados `GET /api/tesoreria/cobranza/{cartera,gestiones}`. Queda para después: canal WhatsApp y escalamiento temporal dentro del mismo escalón. Verificado en `tests/cobranza.test.js`.
+
+### Criterio de aceptación
+
+- Un cliente con factura vencida recibe el recordatorio del canal habilitado una sola vez por escalón (sin repetir mientras no cambie el escalón ni se pague).
+- Cada envío queda registrado y visible en la ficha/cuenta del cliente; apagar el canal lo detiene sin tocar la cartera.
+
+## 35. Conteo cíclico guiado de inventario — [PENDIENTE M]
+
+Hoy el ajuste de stock es manual y directo. El circuito guiado: **snapshot** de quants por ubicación/lote (o por producto) al iniciar el conteo → carga de cantidades reales (escaneo global reutilizable) → **diferencias** (teórico vs. contado, con foto del momento) → **ajuste aprobado** por un rol con permiso de inventario, que recién ahí mueve stock por operación de ajuste. El snapshot congela el teórico aunque se siga operando: las diferencias se calculan contra la foto y los movimientos posteriores al snapshot se listan aparte para conciliar.
+
+**Avance ✅ (hecho):** `conteoCiclicoService` con snapshot de quants agrupados por producto/ubicación/lote, carga por lote (batch), estado derivado (En conteo → Contado al completar) y aprobación que crea la operación de ajuste agrupada por ubicación recién al aprobar (sin diferencias no hay operación); cancelar no mueve stock. Pantalla propia en `/inventario/conteos-ciclicos`. De paso se corrigió el matching quant↔lote en `upsertQuant`/`assertStockDisponiblePorLote` (un quant con solo etiqueta y `lote_id` nulo no se encontraba tras resolverse el lote). Verificado en `tests/conteoCiclico.test.js`.
+
+### Criterio de aceptación
+
+- Un conteo cerrado no mueve stock hasta su aprobación; aprobado, genera un único ajuste con las diferencias y deja la foto y el conteo como evidencia.
+- Operar durante el conteo no corrompe el resultado: lo posterior al snapshot queda visible como movimiento posterior, no como diferencia.
+
+## 36. Proyectos: presupuesto vs. real, plantillas y resumen automático — [COMPLETADO]
+
+**Ya está (verificado):** Kanban/Gantt, hitos, horas con timer, calendario unificado, documentos por proyecto, `presupuesto_monto`/`presupuesto_horas` en el proyecto y panel de rentabilidad. **Hecho en esta tranche:**
+
+- ✅ **Presupuesto vs. real por proyecto**: campo `centro_costo` en `proyectos`; `resumenPresupuestoProyecto` suma las filas de `presupuestos_cc` del centro en el rango del proyecto (acotadas a su mes, sin doble conteo) contra el real de líneas de asiento confirmadas con ese centro; sin filas de centro, manda el `presupuesto_monto` de la ficha y el real igual sale de los asientos. Panel «Presupuesto vs. real» en la ficha (Resumen y Hitos). Endpoint `GET /api/proyectos/:id/presupuesto-resumen`.
+- ✅ **Plantillas de proyecto**: tabla `proyecto_plantillas` con estructura JSON (hitos con tareas y documentos base, fechas relativas al inicio); `crearProyectoDesdePlantilla` instancia todo editable en una transacción (`POST /api/proyectos/desde-plantilla` + CRUD `/api/proyecto-plantillas`). No confundir con `documento_plantillas`.
+- ✅ **Resumen automático por proyecto**: tipo `proyecto` en envíos programados —avance, próximos vencimientos (30 días) y presupuesto vs. real— con la frecuencia/hora/destinatarios existentes.
+- ✅ **Tareas periódicas**: (implementado acotado); las plantillas pueden sembrar tareas recurrentes.
+
+### Criterio de aceptación
+
+- ✅ La ficha del proyecto muestra presupuestado vs. real del centro asociado sin salir a Presupuestos.
+- ✅ Un proyecto nuevo desde plantilla trae hitos, tareas y documentos base editables, sin tocar la plantilla.
+- ✅ El resumen por proyecto llega en horario/frecuencia configurados y queda registrado como envío más. Verificado en `tests/proyectos36.test.js`.
+
+## 37. Documentos: versionado, vencimientos, ACL y aprobación multinivel + Legal societario y concursal — [COMPLETADO]
+
+**Ya está (verificado):** carpetas con árbol (`parent_id`), cláusulas, plantillas de documento, contratos con estados `Borrador → En Revisión → Pendiente Firma → Vigente → Por Vencer → Vencido`, `fecha_fin` + `dias_preaviso`, y firma electrónica con tokens. **Hecho en esta tranche:** versionado completo —`proyecto_documentos` con snapshots y restauración append-only, y **adjuntos subidos** con snapshot del archivo anterior en cada reemplazo (`reemplazarAdjunto`, descarga y restauración de versiones, limpieza al borrar); job diario `contratos_vencimientos` en el worker (Vigente→Por Vencer→Vencido con tarea); ACL por carpeta heredable (`carpeta_accesos`, aplicada en listados, detalle directo y contenido); aprobación multinivel de contratos (gate del responsable para Pendiente Firma y separación creador≠aprobador para Vigente); formato OFICIO en el motor de impresión; y el bloque Legal societario/concursal completo a nivel backend + UI (comunicaciones, participaciones, concurso/quiebra, actuaciones, borradores desde plantilla y libros societarios), verificado en `tests/legal37.test.js` y `tests/archivos38.test.js`.
+
+- **Versionado real**: hoy el adjunto y el `contenido_html` se reemplazan. Historial por documento/adjunto (quién subió qué versión y cuándo, con descarga de versiones anteriores), patrón análogo a los snapshots del resto del sistema. Empezar por `adjuntos` (compartido por todas las entidades) y replicar en `proyecto_documentos` si el modelo lo permite.
+- **Vencimientos de contratos con alerta**: job diario que transiciona Vigente→Por Vencer (dentro de `dias_preaviso`)→Vencido y alerta en el estado operativo, mismo patrón que el calendario fiscal. Los datos ya están modelados; falta el job y el aviso.
+- **Permisos por carpeta**: ACL propia por carpeta (legales, RRHH) sobre el árbol existente; sin ACL, rige el permiso del módulo como hoy.
+- **Aprobación multinivel**: hacer cumplir el circuito Borrador→En Revisión→Pendiente Firma→Vigente con responsables por paso (transiciones gateadas por rol/responsable, no solo el enum).
+
+**Legal societario y concursal** (dentro del módulo Legal existente; sociedades, expedientes, documentos cifrados, intimaciones y planes de pago ya están — no es un módulo nuevo). Normativa: Ley 19.550 (sociedades), Ley 24.522 (concursos y quiebras), RG IGJ 7/2015, CPCCN arts. 457–478 (pericias). CNV (hechos relevantes) solo para emisoras abiertas: fuera de scope.
+
+- **Comunicaciones**: registro unificado de comunicaciones **internas a socios/accionistas** (convocatorias, información art. 55 LSC, dividendos) y **públicas/registrales** (edictos arts. 10 y 60 LSC, convocatoria a asamblea art. 237 —5 días de publicación, anticipación 10–30 días—, comunicaciones IGJ). Campos: tipo, canal/medio, destinatarios, fecha límite y de publicación/envío, estado, y constancia como documento (esta sección). El sistema registra y alerta vencimientos; **no** publica edictos ni tramita online ante IGJ/CNV/juzgado.
+- **Acciones y tenencias (libro de participaciones)**: sub-entidad de la sociedad (`legal_participaciones` + movimientos): titular, clase/cantidad, % del capital actualizado por movimiento (emisión, transferencia, aumento/reducción). SA/SAS: libro de registro de acciones (art. 213 LSC; SAS admite registro digital). SRL: cuotas-partes con cesión comunicada a la gerencia (art. 152) y su comunicación registral. Sin cálculo de quórums/mayorías ni valuación de participaciones.
+- **Concurso y quiebra**: especialización del expediente (hoy `concurso`/`quiebra` son solo etiqueta): etapas con vencimientos legales parametrizables según Ley 24.522 —apertura y edictos (art. 27), verificación de créditos (art. 32), informe del síndico (art. 39), exclusividad de 90 días (art. 43), propuesta/acuerdo/homologación (arts. 43–52), APE (arts. 69–76); en quiebra, desapoderamiento, realización e informe final/distribución (art. 218+)—, síndico y juzgado, créditos propios verificados (presentado/admitido/observado con montos) y plan de pagos esperado con su impacto contable (previsión/deterioro). Sin escritos judiciales ni cálculo de la propuesta concursal.
+- **Peritos, inspecciones y sindicatura**: «actuaciones de terceros» sobre expediente o sociedad: profesional u organismo (perito judicial —plazo de informe art. 472 CPCCN—, inspección IGJ/fiscal/laboral/municipal, síndico societario arts. 284+ LSC), fechas y plazos, acta/informe como documento cifrado, resultado y honorarios/costos, con vencimientos reutilizando el patrón de intimaciones/movimientos.
+- **Plantillas legales y borradores**: paquete de plantillas legales sobre `documento_plantillas`/cláusulas con variables societarias (denominación, CUIT, socios y % desde el libro de participaciones, mandatos) —acta de asamblea, acta de directorio, informe de sindicatura, cesión de cuotas, poder, nota de presentación—. Generan un **borrador versionado** (ciclo de contratos + versionado de arriba) que recién al aprobarse/firmarse pasa a documento cifrado de Legal; hoy Legal solo sube archivos ya hechos.
+- **Libros societarios**: libro digital por sociedad y tipo —Actas de Asamblea (art. 236 LSC: firmada en 5 días), Actas de Directorio (arts. 260/261), Actas de Sindicatura e informes (art. 294) y Registro de Acciones (art. 213, vista registral del libro de participaciones: clase, valor nominal, integrado, prendas, embargos y transferencias anotadas)—, con folio correlativo sin saltear, firmantes, datos de rúbrica registral (tomo/folio) y entradas inalterables (sin borrado; anulación fundada, mismo criterio que). Base legal: art. 61 LSC admite libros digitales. La rubricación/tramitación online ante el registro queda fuera: se registran sus datos.
+- **Formato OFICIO**: sumar el tamaño oficio (216×343 mm) al motor de impresión declarativo (`PAGE_SIZES_MM` + tipografía + formatos permitidos) para presentaciones legales en papel; hoy solo hay A4/A5/ticket.
+
+### Criterio de aceptación
+
+- ✅ Subir una versión nueva no destruye la anterior: se puede descargar cualquiera y ver autor/fecha de cada una.
+- ✅ Un contrato que entra en ventana de preaviso aparece como alerta en el estado operativo sin abrir Contratos.
+- ✅ Una carpeta con ACL restringida no es visible para usuarios fuera de ella, ni por listado ni por link directo.
+- ✅ Una comunicación (interna o pública/registral) vencida o por vencer aparece como alerta con su constancia adjunta; el libro de participaciones cuadra al 100 % tras cada movimiento transferido.
+- ✅ Un concurso cargado muestra sus etapas con vencimiento (verificación, exclusividad, homologación) y el estado de cada crédito verificado propio; una actuación (perito/inspección) muestra plazo, informe y resultado sin salir del expediente.
+- ✅ Una plantilla legal genera el acta como borrador versionado con los datos de la sociedad y los socios ya cargados; al firmarla queda asentada en el libro societario con el folio siguiente, sin poder borrarse ni reordenarse.
+- ✅ Una presentación legal se imprime en formato OFICIO desde el mismo documento que se ve en A4 en pantalla.
+
+## 38. Archivos: búsqueda de texto, organización, links y retención — [EN CURSO: retención en ]
+
+**Ya está (verificado):** adjuntos por entidad con galería, Mis archivos, y `portal_enlaces` con token + `expira_at` + revocación para documentos del portal. **Hecho en esta tranche:**
+
+- ✅ **Búsqueda de texto dentro de adjuntos**: job `adjuntos_texto` en el worker con extracción liviana sin OCR (PDF por streams/Tj best-effort en `extraerTextoPdf`, más txt/md/html/csv/docx/pptx vía `extraerTextoDocumento`), topes de 2 MB por archivo y 50 000 caracteres guardados en `adjuntos.texto_extraido`; lo no extraíble se marca omitido y el archivo sigue buscable por nombre. La búsqueda de Mis archivos matchea nombre **y contenido** (el texto no viaja en el listado: solo `tiene_texto`).
+- ✅ **Carpetas, etiquetas y favoritos en Mis archivos**: campos `carpeta_id` (reusa el árbol de `carpetas`), `etiquetas_json` y `favorito` en `adjuntos`, con endpoint de metadatos y filtros en el listado; UI con toggle de favoritos y etiquetas visibles por archivo.
+- ✅ **Links compartidos con vencimiento para adjuntos**: token de portal (entidad `adjunto`) con expiración/revocación y conteo de accesos; descarga pública validada en `/api/portal/public/:token/descargar`. Botón «link» en Mis archivos (7 días, copia la URL).
+- **Retención/purga**: (Ley 25.326) — política por tipo de archivo; no se duplica acá. Es lo único que queda de esta sección.
+
+### Criterio de aceptación
+
+- ✅ Buscar una frase dentro de un PDF adjunto lo encuentra por contenido, no solo por nombre; si la extracción falló, el archivo sigue disponible por nombre.
+- ✅ Un link compartido vencido o revocado deja de resolver (404/410 legible), y su uso queda contado.
+- ✅ Carpetas/etiquetas/favoritos no rompen los adjuntos existentes: lo ya cargado aparece sin organizar hasta que alguien lo clasifica. Verificado en `tests/archivos38.test.js`.
+
+## 39. Conversaciones, llamadas y UI general — [EN CURSO]
+
+**Ya existe (verificado, no re-hacer):** compartir pantalla en llamadas (`getDisplayMedia` + tile), barra de fijados visible por canal/DM, tema oscuro con toggle persistido (tokens `[data-theme="dark"]`), toasts con `aria-live`, preferencias de columnas/sort por tabla (`tableKey`), respuestas rápidas como plantillas personales en `localStorage`, y el patrón de árboles con teclado/ARIA de reutilizable.
+
+- **Borradores por conversación persistidos** ✅: el composer guarda el texto por usuario+conversación en `localStorage` al tipear y al cambiar de chat, lo restaura al volver y lo borra al enviar.
+- **Salud del TURN** ✅: sonda STUN periódica (cola `turn_salud`, máx. cada 5 min) contra los servidores configurados; si ninguno responde, alerta `turn_caido` en el estado operativo. Sin TURN configurado no alerta. Runbook en `docs/SEGURIDAD_OPERATIVA.md`.
+- **Resumir hilo y sugerir respuesta con IA interna** ✅: botones «Resumir» y «Sugerir respuesta» en el encabezado de canales y DMs; contexto acotado a los últimos 50 mensajes (sin adjuntos) detrás del flag de IA existente, con prompts preparados por tarea (resumir solo lo presente / borrador en primera persona sin inventar datos). El resumen se muestra en modal; la sugerencia precarga el composer como borrador editable — nunca envío automático. El bullet de para CRM/Melí comparte el mecanismo. Verificado en `tests/iaService.test.js` y `tests/crmConversaciones.test.js`.
+- **Respuestas rápidas compartidas**: backend con scope personal/equipo (hoy solo `localStorage` por usuario y navegador) + orden por uso reciente al tipear `/`.
+- **Hilos en canales**: respuestas agrupadas bajo el mensaje raíz (`responde_a_id` ya existe) con contador y vista de hilo; los canales largos dejan de ser una pila plana de citas.
+- **Reunión desde el Calendario**: botón en el evento para iniciar la llamada con los participantes del evento (link interno fijo por evento); recién después, **link para externos sin cuenta** firmado como los tokens del portal (un uso/ventana corta, revocable) — es superficie de seguridad nueva: señalización sin usuario exige diseño aparte.
+- **Mano levantada y roster formal en llamada**: pantalla y tiles ya existen; falta el estado de mano y la lista nominal de participantes.
+- **Resumen post-reunión con IA**: la **transcripción** es el bloqueo (no hay STT); v1 acotada = resumir el chat de la llamada + notas del evento. Transcripción real queda diferida hasta tener proveedor STT.
+- **Bandeja unificada** (WhatsApp/Telegram/email del mismo contacto en un hilo): diferida — puente `crm_mensajes` ↔ `mensajes_internos` por contacto, es el ítem más caro del grupo.
+- **UI general**: vistas guardadas nombradas por usuario sobre las preferencias de tabla existentes (v1 en `localStorage`, backend después); skeletons y lazy por pestaña (ya); accesibilidad restante (skip-link, recorrido por teclado de la lista de conversaciones con roving tabindex); panel de inicio configurable reusando tableros BI como widgets por usuario; modo compacto como preferencia de densidad sobre los tokens (oscuro ya existe).
+
+### Criterio de aceptación
+
+- Escribir en un chat, cambiar a otro y volver restaura el texto; enviarlo lo borra del borrador.
+- Con TURN caído y configurado, el estado operativo lo marca; sin TURN configurado, nunca.
+- Resumen/sugerencia IA nunca envía sin confirmación explícita y solo corre si la IA está habilitada para la empresa.

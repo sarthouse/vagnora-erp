@@ -195,6 +195,7 @@ export const ESTADOS_MAIL = Object.freeze({
 
 export const ESTADOS_OC = Object.freeze({
   BORRADOR: 'Borrador',
+  PENDIENTE_APROBACION: 'Pendiente Aprobación',
   ENVIADA: 'Enviada',
   RECIBIDA_PARCIAL: 'Recibida Parcial',
   FACTURADA: 'Facturada',
@@ -372,6 +373,40 @@ export const REFERENCIAS_TIPO = Object.freeze({
   RECETA: 'receta',
   IMPORTACION: 'importacion',
   CAJA_SESION: 'caja_sesion',
+  PEDIDO_WOO: 'pedido_woo',
+  PEDIDO_MELI: 'pedido_meli',
+  PEDIDO_VENTA: 'pedido_venta',
+});
+
+export const ESTADOS_PEDIDO_VENTA = Object.freeze({
+  ABIERTO: 'Abierto',
+  CERRADO: 'Cerrado',
+  ANULADO: 'Anulado',
+});
+
+// Dominio Legal: comunicaciones, créditos concursales, borradores y libros.
+export const ESTADOS_COMUNICACION_LEGAL = Object.freeze({
+  PROGRAMADA: 'Programada',
+  PUBLICADA: 'Publicada',
+  ANULADA: 'Anulada',
+});
+
+export const ESTADOS_CREDITO_CONCURSO = Object.freeze({
+  PRESENTADO: 'Presentado',
+  ADMITIDO: 'Admitido',
+  OBSERVADO: 'Observado',
+  RECHAZADO: 'Rechazado',
+});
+
+export const ESTADOS_BORRADOR_LEGAL = Object.freeze({
+  BORRADOR: 'Borrador',
+  APROBADO: 'Aprobado',
+  DESCARTADO: 'Descartado',
+});
+
+export const ESTADOS_LIBRO_ASIENTO = Object.freeze({
+  ASENTADO: 'Asentado',
+  ANULADO: 'Anulado',
 });
 
 export const LENGUAJES_IMPRESION = Object.freeze({

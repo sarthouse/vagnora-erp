@@ -45,6 +45,7 @@ export const CONTABILIDAD_MODELS = {
       centro_costo: { type: 'TEXT', notNull: true, default: '' },
       cuenta_codigo: { type: 'TEXT', default: '' },
       monto_presupuestado: { type: 'REAL', notNull: true, default: 0 },
+      umbral_desvio_pct: { type: 'REAL', notNull: true, default: 0, min: 0 },
       nota: { type: 'TEXT', default: '' },
       activo: { type: 'INTEGER', notNull: true, default: 1, boolean: true },
     },
@@ -62,6 +63,9 @@ export const CONTABILIDAD_MODELS = {
       lineas_json: { type: 'TEXT', notNull: true, default: '[]', trim: false },
       activo: { type: 'INTEGER', notNull: true, default: 1, boolean: true },
       ultimo_periodo: { type: 'TEXT', default: '' },
+      paga_automaticamente: { type: 'INTEGER', notNull: true, default: 0, boolean: true },
+      cuenta_tesoreria_id: { type: 'INTEGER', references: 'cuentas(id)', onDelete: 'SET NULL' },
+      metodo_pago: { type: 'TEXT', default: 'Transferencia' },
     },
   },
 
@@ -148,6 +152,7 @@ export const CONTABILIDAD_MODELS = {
       cuenta_amort_acum_id: { type: 'INTEGER', references: 'plan_cuentas(id)', onDelete: 'SET NULL' },
       cuenta_gasto_id: { type: 'INTEGER', references: 'plan_cuentas(id)', onDelete: 'SET NULL' },
       compra_id: { type: 'INTEGER', references: 'compras(id)', onDelete: 'SET NULL' },
+      venta_baja_id: { type: 'INTEGER', references: 'ventas(id)', onDelete: 'SET NULL' },
       estado: {
         type: 'TEXT',
         notNull: true,

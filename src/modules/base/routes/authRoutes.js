@@ -205,7 +205,8 @@ const adminRouter = createRouter()
     orNotFound(authSvc.setUsuarioActivo(Number(params.id), body?.activo !== false && body?.activo !== 0, user), 'Usuario no encontrado');
     return { ok: true };
   })
-  .post('/api/usuarios/:id/totp-reset', ({ req, params, user }) => {
+  .post('/api/usuarios/:id/totp-reset', ({ req, res, params, body, user }) => {
+    if (requirePasswordConfirmation(req, res, user, body || {}, { actionLabel: 'resetear el 2FA de un usuario' })) return;
     orNotFound(authSvc.resetearTotpPorAdmin(user, Number(params.id), req), 'Usuario no encontrado');
     return { ok: true };
   }, { status: 200 })

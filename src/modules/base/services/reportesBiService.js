@@ -11,7 +11,8 @@ import { hasPermission } from './authService.js';
 
 const CAMPOS_VENTAS = ['numero', 'fecha', 'estado', 'clase_documento', 'caracter', 'tipo_comprobante', 'contacto_id', 'vendedor_usuario_id', 'comisionista_contacto_id', 'external_source', 'proyecto_id', 'total', 'neto', 'iva_monto', 'alicuota_iva'];
 const CAMPOS_COMPRAS = ['numero', 'fecha', 'estado', 'clase_documento', 'caracter', 'tipo_comprobante', 'contacto_id', 'proyecto_id', 'numero_remito_proveedor', 'total', 'neto', 'iva_monto', 'alicuota_iva'];
-const CAMPOS_NUMERICOS = new Set(['total', 'neto', 'iva_monto', 'alicuota_iva', 'contacto_id', 'vendedor_usuario_id', 'comisionista_contacto_id', 'proyecto_id']);
+const CAMPOS_STOCK = ['sku', 'nombre', 'costo', 'costo_promedio', 'precio', 'minimo_compra', 'stock', 'stock_minimo', 'activo', 'plantilla_id'];
+const CAMPOS_NUMERICOS = new Set(['total', 'neto', 'iva_monto', 'alicuota_iva', 'contacto_id', 'vendedor_usuario_id', 'comisionista_contacto_id', 'proyecto_id', 'costo', 'costo_promedio', 'precio', 'minimo_compra', 'stock', 'stock_minimo', 'activo', 'plantilla_id']);
 const OPERADORES = new Set(['=', '!=', '<', '<=', '>', '>=']);
 const FUNCIONES_AGREGADO = new Set(['sum', 'count', 'avg', 'min', 'max']);
 
@@ -29,6 +30,13 @@ const FUENTES = {
     alias: 'c',
     campos: CAMPOS_COMPRAS,
     repoKey: 'compraRepo',
+  },
+  stock: {
+    label: 'Stock',
+    permiso: 'inventario.ver',
+    alias: 'p',
+    campos: CAMPOS_STOCK,
+    repoKey: 'productoRepo',
   },
 };
 
@@ -51,6 +59,7 @@ export class ReportesBiService {
   constructor(deps = {}) {
     this.ventaRepo = deps.ventaRepo || new BaseRepository({ model: MODELS.ventas });
     this.compraRepo = deps.compraRepo || new BaseRepository({ model: MODELS.compras });
+    this.productoRepo = deps.productoRepo || new BaseRepository({ model: MODELS.productos });
     this.definicionRepo = deps.definicionRepo || new BaseRepository({ model: MODELS.reportes_guardados });
     this.tableroRepo = deps.tableroRepo || new BaseRepository({ model: MODELS.tableros_guardados });
   }
@@ -87,6 +96,10 @@ export class ReportesBiService {
 
     const columnas = [...new Set((Array.isArray(definicion.columnas) ? definicion.columnas : []).map((c) => campoValido(c, 'columnas')))].slice(0, 20);
     const agrupar = definicion.agrupar ? campoValido(definicion.agrupar, 'agrupar por') : null;
+    // Pivote de dos dimensiones: la segunda agrupación exige la primera.
+    const agrupar2 = definicion.agrupar2 ? campoValido(definicion.agrupar2, 'agrupar por (2º)') : null;
+    if (agrupar2 && !agrupar) throw new Error('La segunda agrupación necesita una primera agrupación.');
+    if (agrupar2 && agrupar2 === agrupar) throw new Error('Las dos agrupaciones no pueden ser el mismo campo.');
 
     const agregados = (Array.isArray(definicion.agregados) ? definicion.agregados : []).slice(0, 5).map((a) => {
       const campo = campoValido(a?.campo, 'agregados');
@@ -127,7 +140,7 @@ export class ReportesBiService {
     }
 
     const limite = Math.min(5000, Math.max(1, Math.trunc(Number(definicion.limite) || 500)));
-    return { fuente: definicion.fuente, columnas, agrupar, agregados, filtros, orden, limite };
+    return { fuente: definicion.fuente, columnas, agrupar, agrupar2, agregados, filtros, orden, limite };
   }
 
   /** Ejecuta una definición validada. `user` filtra fuentes sin permiso. */
@@ -140,8 +153,9 @@ export class ReportesBiService {
 
     const salida = [];
     if (def.agrupar) salida.push(`${alias}.${def.agrupar} AS ${def.agrupar}`);
+    if (def.agrupar2) salida.push(`${alias}.${def.agrupar2} AS ${def.agrupar2}`);
     for (const col of def.columnas) {
-      if (col !== def.agrupar) salida.push(`${alias}.${col} AS ${col}`);
+      if (col !== def.agrupar && col !== def.agrupar2) salida.push(`${alias}.${col} AS ${col}`);
     }
     for (const agg of def.agregados) {
       salida.push(`${agg.fn.toUpperCase()}(${alias}.${agg.campo}) AS ${agg.alias}`);
@@ -157,6 +171,7 @@ export class ReportesBiService {
     }
 
     if (def.agrupar) qb.groupBy(`${alias}.${def.agrupar}`);
+    if (def.agrupar2) qb.groupBy(`${alias}.${def.agrupar2}`);
     if (def.orden) {
       const colOrden = def.orden.esAlias ? def.orden.campo : `${alias}.${def.orden.campo}`;
       qb.orderBy(colOrden, def.orden.direccion);
@@ -166,7 +181,8 @@ export class ReportesBiService {
     const filas = qb.all();
     const columnasSalida = [
       ...(def.agrupar ? [{ campo: def.agrupar, label: etiquetaDe(def.agrupar) }] : []),
-      ...def.columnas.filter((c) => c !== def.agrupar).map((c) => ({ campo: c, label: etiquetaDe(c) })),
+      ...(def.agrupar2 ? [{ campo: def.agrupar2, label: etiquetaDe(def.agrupar2) }] : []),
+      ...def.columnas.filter((c) => c !== def.agrupar && c !== def.agrupar2).map((c) => ({ campo: c, label: etiquetaDe(c) })),
       ...def.agregados.map((a) => ({ campo: a.alias, label: `${a.fn.toUpperCase()} de ${etiquetaDe(a.campo)}` })),
     ];
     return { fuente: def.fuente, columnas: columnasSalida, filas, total: filas.length, limite: def.limite };
@@ -202,6 +218,56 @@ export class ReportesBiService {
     const def = safeParse(fila.definicion_json);
     if (!def) throw new Error('La definición guardada está corrupta.');
     return this.ejecutar(def, user);
+  }
+
+  /**
+   * PDF por el motor declarativo (§21): una tabla genérica por sección con
+   * las mismas columnas que devuelve `ejecutar`. `secciones`:
+   * [{ titulo, columnas: [{campo,label}], filas }].
+   */
+  async generarPdfSecciones({ titulo = 'Reporte', secciones = [] } = {}) {
+    const { renderDocument } = await import('../../../core/print/declarative.js');
+    const { getEmpresaConfig } = await import('./configService.js');
+    const bloques = [];
+    for (const sec of secciones) {
+      const columnas = Array.isArray(sec.columnas) ? sec.columnas : [];
+      if (!columnas.length) continue;
+      if (sec.titulo) bloques.push({ tipo: 'seccion', titulo: String(sec.titulo) });
+      const anchoCol = Math.max(14, Math.floor(160 / columnas.length));
+      bloques.push({
+        tipo: 'tabla',
+        columnas: columnas.map((c) => {
+          const esAgg = String(c.campo || '').startsWith('agg_');
+          const esMoney = esAgg || ['total', 'neto', 'precio', 'costo', 'costo_promedio'].includes(c.campo);
+          const esNum = esAgg || CAMPOS_NUMERICOS.has(c.campo);
+          return {
+            clave: c.campo,
+            label: c.label || etiquetaDe(c.campo),
+            ancho: anchoCol,
+            ...(esNum ? { align: 'right', formato: esMoney ? 'money' : 'num' } : {}),
+          };
+        }),
+        filas: (sec.filas || []).slice(0, 300),
+      });
+    }
+    if (!bloques.length) bloques.push({ tipo: 'parrafos', items: [{ texto: 'Sin resultados para mostrar.' }] });
+    const emp = getEmpresaConfig() || {};
+    const buffer = renderDocument({
+      formato: 'A4',
+      encabezado: { tipo: 'empresa', titulo: String(titulo || 'Reporte') },
+      bloques,
+      pieTexto: `Generado el ${new Date().toISOString().slice(0, 10)}`,
+    }, emp);
+    const slug = String(titulo || 'reporte').normalize('NFD').replace(/[^a-zA-Z0-9]+/g, '-').replace(/^-|-$/g, '').toLowerCase() || 'reporte';
+    return { buffer, filename: `${slug}.pdf` };
+  }
+
+  /** PDF de una ejecución de reporte (mismo contenido que el CSV). */
+  async generarPdfReporte({ titulo = 'Reporte', resultado = null } = {}) {
+    return this.generarPdfSecciones({
+      titulo,
+      secciones: [{ columnas: resultado?.columnas || [], filas: resultado?.filas || [] }],
+    });
   }
 
   // ── Tableros: composición de widgets sobre reportes guardados ──

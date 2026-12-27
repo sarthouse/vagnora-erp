@@ -69,6 +69,54 @@ const router = createRouter()
   .put('/api/legal/planes-pago/:id', ({ params, body, user }) => orNotFound(svc.updatePlanPago(Number(params.id), body || {}, user), 'Plan de pago no encontrado'))
   .post('/api/legal/planes-pago/:id/cuotas/:cuotaId/pagar', ({ params, body, user }) => orNotFound(svc.pagarCuota(Number(params.id), Number(params.cuotaId), body || {}, user), 'Cuota no encontrada'), { status: 200 })
   .del('/api/legal/planes-pago/:id', ({ params }) => { orNotFound(svc.deletePlanPago(Number(params.id)) ? true : null, 'Plan de pago no encontrado'); return { ok: true }; })
+  // §37 Comunicaciones / Participaciones / Concurso / Actuaciones / Borradores / Libros
+  .get('/api/legal/comunicaciones', ({ query }) => svc.listComunicaciones({
+    sociedad_id: query.get('sociedad_id') || undefined,
+    estado: query.get('estado') || undefined,
+    tipo: query.get('tipo') || undefined,
+  }))
+  .post('/api/legal/comunicaciones', ({ body, user }) => svc.createComunicacion(body || {}, user), { status: 201 })
+  .put('/api/legal/comunicaciones/:id', ({ params, body, user }) => orNotFound(svc.updateComunicacion(Number(params.id), body || {}, user), 'Comunicación no encontrada'))
+  .del('/api/legal/comunicaciones/:id', ({ params }) => { orNotFound(svc.deleteComunicacion(Number(params.id)) ? true : null, 'Comunicación no encontrada'); return { ok: true }; })
+
+  .get('/api/legal/sociedades/:id/participaciones', ({ params }) => svc.listParticipaciones(Number(params.id)))
+  .post('/api/legal/participaciones', ({ body, user }) => svc.createParticipacion(body || {}, user), { status: 201 })
+  .get('/api/legal/participaciones/:id', ({ params }) => orNotFound(svc.getParticipacion(Number(params.id)), 'Participación no encontrada'))
+  .post('/api/legal/participaciones/:id/movimientos', ({ params, body, user }) => orNotFound(svc.registrarMovimientoParticipacion(Number(params.id), body || {}, user), 'Participación no encontrada'), { status: 201 })
+
+  .get('/api/legal/concursos', () => svc.listConcursos())
+  .post('/api/legal/concursos', ({ body, user }) => svc.createConcurso(body || {}, user), { status: 201 })
+  .get('/api/legal/concursos/:id', ({ params }) => orNotFound(svc.getConcurso(Number(params.id)), 'Concurso no encontrado'))
+  .put('/api/legal/concursos/:id', ({ params, body, user }) => orNotFound(svc.updateConcurso(Number(params.id), body || {}, user), 'Concurso no encontrado'))
+  .post('/api/legal/concursos/:id/creditos', ({ params, body, user }) => orNotFound(svc.createCreditoConcurso(Number(params.id), body || {}, user), 'Concurso no encontrado'), { status: 201 })
+  .put('/api/legal/creditos-concurso/:id', ({ params, body, user }) => orNotFound(svc.updateCreditoConcurso(Number(params.id), body || {}, user), 'Crédito concursal no encontrado'))
+  .del('/api/legal/creditos-concurso/:id', ({ params }) => { orNotFound(svc.deleteCreditoConcurso(Number(params.id)) ? true : null, 'Crédito concursal no encontrado'); return { ok: true }; })
+
+  .get('/api/legal/actuaciones', ({ query }) => svc.listActuaciones({
+    expediente_id: query.get('expediente_id') || undefined,
+    sociedad_id: query.get('sociedad_id') || undefined,
+    estado: query.get('estado') || undefined,
+  }))
+  .post('/api/legal/actuaciones', ({ body, user }) => svc.createActuacion(body || {}, user), { status: 201 })
+  .put('/api/legal/actuaciones/:id', ({ params, body, user }) => orNotFound(svc.updateActuacion(Number(params.id), body || {}, user), 'Actuación no encontrada'))
+  .del('/api/legal/actuaciones/:id', ({ params }) => { orNotFound(svc.deleteActuacion(Number(params.id)) ? true : null, 'Actuación no encontrada'); return { ok: true }; })
+
+  .get('/api/legal/borradores', ({ query }) => svc.listBorradores({
+    sociedad_id: query.get('sociedad_id') || undefined,
+    estado: query.get('estado') || undefined,
+  }))
+  .post('/api/legal/borradores/desde-plantilla', ({ body, user }) => svc.generarBorradorLegal(body || {}, user), { status: 201 })
+  .put('/api/legal/borradores/:id', ({ params, body, user }) => orNotFound(svc.updateBorradorLegal(Number(params.id), body || {}, user), 'Borrador no encontrado'))
+  .post('/api/legal/borradores/:id/aprobar', ({ params, user }) => orNotFound(svc.aprobarBorradorLegal(Number(params.id), user), 'Borrador no encontrado'), { status: 200 })
+  .post('/api/legal/borradores/:id/descartar', ({ params, user }) => orNotFound(svc.descartarBorradorLegal(Number(params.id), user), 'Borrador no encontrado'), { status: 200 })
+
+  .get('/api/legal/libros', ({ query }) => svc.listLibros({ sociedad_id: query.get('sociedad_id') || undefined }))
+  .post('/api/legal/libros', ({ body, user }) => svc.createLibro(body || {}, user), { status: 201 })
+  .get('/api/legal/libros/:id', ({ params }) => orNotFound(svc.getLibro(Number(params.id)), 'Libro no encontrado'))
+  .get('/api/legal/libros/:id/asientos', ({ params }) => svc.listAsientosLibro(Number(params.id)))
+  .post('/api/legal/libros/:id/asientos', ({ params, body, user }) => orNotFound(svc.asentarEnLibro(Number(params.id), body || {}, user), 'Libro no encontrado'), { status: 201 })
+  .post('/api/legal/libro-asientos/:id/anular', ({ params, body, user }) => orNotFound(svc.anularAsientoLibro(Number(params.id), body || {}, user), 'Asiento no encontrado'), { status: 200 })
+
   .get('/api/legal/accesos', () => svc.listAccesos())
   .post('/api/legal/accesos', ({ body, user }) => ({ id: svc.createAcceso(body || {}, user).id }), { status: 201 })
   .del('/api/legal/accesos/:id', ({ params }) => { orNotFound(svc.deleteAcceso(Number(params.id)) ? true : null, 'Acceso no encontrado'); return { ok: true }; });

@@ -11,6 +11,7 @@ import { canonicalizeCondicionIva } from '../../afip/services/fiscalRules.js';
 import { createVenta, generarNotaCreditoDesdeVenta, updateVenta } from '../../ventas/services/ventaService.js';
 import { createCobro } from '../../tesoreria/services/tesoreriaService.js';
 import { calcularStockDisponibleProducto, upsertVinculoProductoTienda, resolverVinculoPorItem, vinculoProductoTiendaRepo } from '../../inventario/services/productoService.js';
+import { crearReservaPedido, liberarReservaPedido } from '../../inventario/services/reservaPedidoHelper.js';
 import { ESTADOS_VENTA, ESTADOS_COBRO, ESTADOS_OP_STOCK, TIPOS_CUENTA_TESORERIA, TIPOS_OPERACION_STOCK, REFERENCIAS_TIPO, MOTIVOS_AJUSTE, CLASES_DOCUMENTO } from '../../../core/stateMachine.js';
 import { CARACTERES_DOCUMENTO } from '../../../../public/lib/ssotConstants.js';
 import { createLogger } from '../../../core/logger.js';
@@ -161,6 +162,7 @@ export function saveMeliConfig(b = {}, user = null) {
     auto_confirmar_ventas: b.auto_confirmar_ventas !== undefined ? (b.auto_confirmar_ventas ? 1 : 0) : (cur.auto_confirmar_ventas ?? 1),
     auto_crear_cobros: b.auto_crear_cobros !== undefined ? (b.auto_crear_cobros ? 1 : 0) : (cur.auto_crear_cobros ?? 1),
     auto_subir_factura_fiscal: b.auto_subir_factura_fiscal !== undefined ? (b.auto_subir_factura_fiscal ? 1 : 0) : (cur.auto_subir_factura_fiscal ?? 0),
+    reservar_al_ingresar: b.reservar_al_ingresar !== undefined ? (b.reservar_al_ingresar ? 1 : 0) : (cur.reservar_al_ingresar ?? 0),
     sync_stock_auto: b.sync_stock_auto !== undefined ? (b.sync_stock_auto ? 1 : 0) : (cur.sync_stock_auto ?? 1),
     polling_activo: b.polling_activo !== undefined ? (b.polling_activo ? 1 : 0) : (cur.polling_activo ?? 0),
     polling_intervalo_min: b.polling_intervalo_min !== undefined ? Math.max(1, Number(b.polling_intervalo_min || 5)) : (cur.polling_intervalo_min ?? 5),
@@ -866,7 +868,7 @@ function crearNotaCreditoAutomaticaCancelacionMeli({ existente = null, order = n
   }
 }
 
-export function procesarOrdenMeli(order, { billingInfo = null, shipment = null, cfg = null } = {}, user = null) {
+export function procesarOrdenMeli(order, { billingInfo = null, shipment = null, cfg = null } = {}, user = null, opts = {}) {
   const conf = cfg || getMeliConfig({ unmask: true });
   if (!order || !order.id) throw new Error('Orden de Mercado Libre inválida');
 
@@ -879,7 +881,7 @@ export function procesarOrdenMeli(order, { billingInfo = null, shipment = null, 
     const shipCost = Number(shipment?.shipping_option?.cost ?? order.shipping?.cost ?? 0) || 0;
     const corte = String(conf.fecha_corte_historico || '').trim().slice(0, 10);
     const orderDay = String(order.date_created || '').slice(0, 10);
-    const esHistorico = Boolean(corte && orderDay && orderDay < corte);
+    const esHistorico = !opts.forzarVentaHistorica && Boolean(corte && orderDay && orderDay < corte);
     const esMock = Boolean(Number(conf.modo_mock || 0) === 1);
     const ordenBase = {
       tienda_id: tiendaId,
@@ -916,7 +918,8 @@ export function procesarOrdenMeli(order, { billingInfo = null, shipment = null, 
     }
 
     if (esMock || esHistorico) {
-      meliOrdenRepo.update(ordenMirrorId, { sync_estado: esMock ? 'mock' : 'historico', sync_error: '' }, user);
+      liberarReservaPedido(REFERENCIAS_TIPO.PEDIDO_MELI, ordenMirrorId, user);
+      meliOrdenRepo.update(ordenMirrorId, { sync_estado: esMock ? 'mock' : 'historico', sync_error: '', reserva_operacion_id: null }, user);
       return {
         created: false,
         orden_id: ordenMirrorId,
@@ -929,8 +932,9 @@ export function procesarOrdenMeli(order, { billingInfo = null, shipment = null, 
 
     const status = String(order.status || '').toLowerCase();
     if (status === 'cancelled') {
+      liberarReservaPedido(REFERENCIAS_TIPO.PEDIDO_MELI, ordenMirrorId, user);
       const ncAuto = crearNotaCreditoAutomaticaCancelacionMeli({ existente: existing, order, cfg: conf, user });
-      meliOrdenRepo.update(ordenMirrorId, { sync_estado: 'pendiente', sync_error: '' }, user);
+      meliOrdenRepo.update(ordenMirrorId, { sync_estado: 'pendiente', sync_error: '', reserva_operacion_id: null }, user);
       return {
         created: false,
         orden_id: ordenMirrorId,
@@ -1041,19 +1045,22 @@ export function procesarOrdenMeli(order, { billingInfo = null, shipment = null, 
           log.warn('No se pudo completar el documento del contacto desde billing_info', { error: err.message });
         }
       }
-      meliOrdenRepo.update(ordenMirrorId, { sync_estado: 'sincronizado', sync_error: avisoFallbackCuentaMeli, has_backorder: sinStockNow ? 1 : 0, cobro_id: cobroId || existing.cobro_id || null }, user);
+      liberarReservaPedido(REFERENCIAS_TIPO.PEDIDO_MELI, ordenMirrorId, user);
+      meliOrdenRepo.update(ordenMirrorId, { sync_estado: 'sincronizado', sync_error: avisoFallbackCuentaMeli, has_backorder: sinStockNow ? 1 : 0, cobro_id: cobroId || existing.cobro_id || null, reserva_operacion_id: null }, user);
       return { created: false, orden_id: ordenMirrorId, venta_id: existing.venta_id, cobro_id: cobroId || existing.cobro_id || null, reconciled: true };
     }
 
     // Dedup declarativa (§29): venta ya importada por clave externa aunque
     // el espejo haya quedado sin vínculo (restaurado, depurado).
     const ventaPreviaMeli = buscarVentaPorClaveExterna('mercadolibre', String(order.id));
-    if (ventaPreviaMeli) {
+    if (ventaPreviaMeli && ventaPreviaMeli.estado !== ESTADOS_VENTA.ANULADA) {
+      liberarReservaPedido(REFERENCIAS_TIPO.PEDIDO_MELI, ordenMirrorId, user);
       meliOrdenRepo.update(ordenMirrorId, {
         venta_id: ventaPreviaMeli.id,
         contacto_id: ventaPreviaMeli.contacto_id,
         sync_estado: 'sincronizado',
         sync_error: 'Recuperada por clave externa: la venta ya estaba importada',
+        reserva_operacion_id: null,
       }, user);
       return { created: false, orden_id: ordenMirrorId, venta_id: ventaPreviaMeli.id, cobro_id: existing?.cobro_id || null, reconciled: true, recuperada: true };
     }
@@ -1135,6 +1142,27 @@ export function procesarOrdenMeli(order, { billingInfo = null, shipment = null, 
       if (calcularStockDisponibleProducto(pid, conf.ubicacion_stock_id) < qtyNeed) sinStock = true;
     }
     const shouldAutoConfirm = isPaid && Number(conf.auto_confirmar_ventas) && !hasUnlinkedProduct;
+    // Reserva al ingresar (§41): con la opción activa, la orden todavía no
+    // pagada reserva el stock sin crear la venta; al acreditarse el pago la
+    // venta asume la reserva (se libera acá al crearla) sin duplicar.
+    if (Number(conf.reservar_al_ingresar) === 1 && !isPaid && !hasUnlinkedProduct && !opts.forzarVentaHistorica) {
+      const reserva = crearReservaPedido({
+        referencia_tipo: REFERENCIAS_TIPO.PEDIDO_MELI,
+        referencia_id: ordenMirrorId,
+        ubicacion_origen_id: conf.ubicacion_stock_id || null,
+        contacto_id: contacto?.id || null,
+        fecha,
+        motivo: `Reserva orden Mercado Libre #${order.id}`,
+        lineas: [...stockNeed.entries()].map(([producto_id, cantidad]) => ({ producto_id, cantidad, descripcion: String(order.order_items?.find((oi) => oi.item?.id)?.item?.title || '') })),
+      }, user);
+      meliOrdenRepo.update(ordenMirrorId, {
+        has_backorder: sinStock ? 1 : 0,
+        sync_estado: 'pendiente',
+        sync_error: 'Stock reservado al ingresar: la venta se crea cuando se acredita el pago.',
+        reserva_operacion_id: reserva?.id || null,
+      }, user);
+      return { created: false, orden_id: ordenMirrorId, venta_id: null, cobro_id: null, reservada: true, reserva_operacion_id: reserva?.id || null };
+    }
     const ventaId = createVenta({
       contacto_id: contacto.id,
       fecha,
@@ -1196,12 +1224,14 @@ export function procesarOrdenMeli(order, { billingInfo = null, shipment = null, 
       }
     }
 
+    liberarReservaPedido(REFERENCIAS_TIPO.PEDIDO_MELI, ordenMirrorId, user);
     meliOrdenRepo.update(ordenMirrorId, {
       venta_id: ventaId,
       cobro_id: cobroId,
       has_backorder: sinStock ? 1 : 0,
       sync_estado: 'sincronizado',
       sync_error: avisoFallbackCuentaMeli,
+      reserva_operacion_id: null,
     }, user);
 
     return { created: true, orden_id: ordenMirrorId, venta_id: ventaId, cobro_id: cobroId };
@@ -1226,7 +1256,7 @@ export async function reprocesarOrdenesErrorMeli(user = null, { tienda_id = null
 }
 
 /** Crea (o reconcilia) la venta de una orden puntual desde su espejo guardado. */
-export async function crearVentaDesdeOrdenMeli(ordenMirrorId, user = null) {
+export async function crearVentaDesdeOrdenMeli(ordenMirrorId, user = null, opts = {}) {
   const mirror = meliOrdenRepo.findById(Number(ordenMirrorId));
   if (!mirror) throw new Error('Orden de Mercado Libre no encontrada.');
   const cfg = getMeliConfig({ unmask: true, tienda_id: mirror.tienda_id || null });
@@ -1239,7 +1269,69 @@ export async function crearVentaDesdeOrdenMeli(ordenMirrorId, user = null) {
       shipment = await meliFetch(`/shipments/${ord.shipping.id}`, { cfg });
     } catch { /* shipment opcional */ }
   }
-  return procesarOrdenMeli(ord, { billingInfo, shipment, cfg }, user);
+  return procesarOrdenMeli(ord, { billingInfo, shipment, cfg }, user, opts);
+}
+
+/** «Marcar no facturado» (§41): desvincula la venta anulada del espejo para poder re-facturarlo. */
+export function desvincularVentaOrdenMeli(ordenMirrorId, user = null) {
+  const mirror = meliOrdenRepo.findById(Number(ordenMirrorId));
+  if (!mirror) throw new Error('Orden de Mercado Libre no encontrada.');
+  if (!mirror.venta_id) throw new Error('La orden no tiene una venta vinculada.');
+  const venta = ventaRepo.findById(Number(mirror.venta_id));
+  if (venta && venta.estado !== ESTADOS_VENTA.ANULADA) {
+    throw new Error('Solo se puede desvincular una venta anulada. Anulá la venta primero.');
+  }
+  meliOrdenRepo.update(mirror.id, {
+    venta_id: null,
+    cobro_id: null,
+    sync_estado: 'pendiente',
+    sync_error: 'Venta desvinculada: la orden quedó marcada no facturada y se puede re-facturar.',
+  }, user);
+  return { desvinculado: true, orden_id: mirror.id };
+}
+
+/** Libera manualmente la reserva al ingresar (§41). Idempotente. */
+export function liberarReservaOrdenMeli(ordenMirrorId, user = null) {
+  const mirror = meliOrdenRepo.findById(Number(ordenMirrorId));
+  if (!mirror) throw new Error('Orden de Mercado Libre no encontrada.');
+  const liberadas = liberarReservaPedido(REFERENCIAS_TIPO.PEDIDO_MELI, mirror.id, user);
+  if (mirror.reserva_operacion_id) {
+    meliOrdenRepo.update(mirror.id, { reserva_operacion_id: null }, user);
+  }
+  return { liberadas, orden_id: mirror.id };
+}
+
+/**
+ * Bulk de órdenes históricas (§21-premerge): crea las ventas de los espejos
+ * sin venta_id (saltea canceladas y mocks), forzando el corte histórico.
+ * Cada orden se busca en vivo en Mercado Libre; los errores van por ítem.
+ */
+export async function crearVentasHistoricasMeli({ tienda_id = null, preview = false } = {}, user = null) {
+  const mirrors = meliOrdenRepo.query().orderBy('id', 'ASC').limit(10000).all()
+    .filter((m) => !m.venta_id && (!tienda_id || Number(m.tienda_id) === Number(tienda_id)));
+  const reporte = { total_sin_venta: mirrors.length, elegibles: 0, creadas: 0, omitidas: [], errores: [] };
+  for (const m of mirrors) {
+    const numero = m.meli_order_id || `#${m.id}`;
+    if (Number(m.es_mock) === 1 || m.sync_estado === 'mock') {
+      reporte.omitidas.push({ orden_id: m.id, numero, motivo: 'Orden mock (no genera venta)' });
+      continue;
+    }
+    const status = String(m.status || '').toLowerCase();
+    if (status === 'cancelled') {
+      reporte.omitidas.push({ orden_id: m.id, numero, motivo: 'Orden cancelada en Mercado Libre' });
+      continue;
+    }
+    reporte.elegibles += 1;
+    if (preview) continue;
+    try {
+      const r = await crearVentaDesdeOrdenMeli(m.id, user, { forzarVentaHistorica: true });
+      if (r?.venta_id) reporte.creadas += 1;
+      else reporte.omitidas.push({ orden_id: m.id, numero, motivo: 'No se creó la venta (revisá el detalle de la orden)' });
+    } catch (err) {
+      reporte.errores.push({ orden_id: m.id, numero, error: String(err?.message || err) });
+    }
+  }
+  return reporte;
 }
 
 // --- Factura fiscal en Mercado Libre (emisión propia) ---
@@ -1982,7 +2074,7 @@ export function getMeliAnalytics({ desde = '', hasta = '', tienda_id = null, agr
   };
 }
 
-export function listMeliOrdenes({ tienda_id = null } = {}) {
+export function listMeliOrdenes({ tienda_id = null, facturacion = null } = {}) {
   const q = meliOrdenRepo.query('mo')
     .select('mo.*', 'v.numero as venta_numero', 'v.estado as venta_estado', 'v.caracter as venta_caracter', 'v.clase_documento as venta_clase', 'v.cae as venta_cae', 'v.facturado_por_id as venta_facturado_por_id', 'fv.numero as fiscal_numero', 'fv.estado as fiscal_estado', 'fv.cae as fiscal_cae', 'sv.numero as factura_subida_numero', 'v.observaciones as venta_observaciones', 'c.numero as cobro_numero', 'ct.tipo_documento as contacto_tipo_documento', 'ct.cuit as contacto_cuit')
     .leftJoin('ventas', 'v', 'v.id', 'mo.venta_id')
@@ -1992,7 +2084,31 @@ export function listMeliOrdenes({ tienda_id = null } = {}) {
     .leftJoin('contactos', 'ct', 'ct.id', 'v.contacto_id');
   if (tienda_id) q.where('mo.tienda_id', Number(tienda_id));
   const filas = q.orderBy('mo.id', 'DESC').limit(200).all();
+  // Reserva viva al ingresar (§41): operación en borrador referenciando al espejo.
+  const reservasVivasMeli = new Set(
+    operacionStockRepo.query()
+      .select('referencia_id')
+      .where('referencia_tipo', REFERENCIAS_TIPO.PEDIDO_MELI)
+      .where('tipo', TIPOS_OPERACION_STOCK.ENTREGA)
+      .where('estado', ESTADOS_OP_STOCK.BORRADOR)
+      .limit(100000).all()
+      .map((op) => Number(op.referencia_id)),
+  );
   for (const fila of filas) {
+    // Estados derivados (§41): facturación y entrega separados de la
+    // sincronización; la entrega sale del estado de envío de Mercado Libre.
+    const facturadaMeli = Boolean(fila.venta_id) && fila.venta_estado && fila.venta_estado !== 'Anulada';
+    fila.estado_facturacion = facturadaMeli ? 'Facturada' : 'Pendiente';
+    fila.reserva_activa = reservasVivasMeli.has(Number(fila.id)) ? 1 : 0;
+    const shipMeli = String(fila.shipping_status || '').toLowerCase();
+    const statusMeli = String(fila.status || '').toLowerCase();
+    fila.estado_entrega = !facturadaMeli
+      ? 'Sin entrega'
+      : (shipMeli === 'delivered' || statusMeli === 'delivered')
+        ? 'Entregada'
+        : (shipMeli === 'shipped' || statusMeli === 'shipped')
+          ? 'En camino'
+          : 'Pendiente de entrega';
     fila.nota_credito_id = null;
     fila.nota_credito_numero = '';
     fila.nota_credito_estado = '';
@@ -2010,6 +2126,9 @@ export function listMeliOrdenes({ tienda_id = null } = {}) {
     fila.nota_credito_estado = nc.estado || '';
     fila.nota_credito_cae = nc.cae || '';
   }
+  const filtroFact = String(facturacion || '').trim().toLowerCase();
+  if (filtroFact === 'pendiente') return filas.filter((f) => f.estado_facturacion === 'Pendiente');
+  if (filtroFact === 'facturada') return filas.filter((f) => f.estado_facturacion === 'Facturada');
   return filas;
 }
 

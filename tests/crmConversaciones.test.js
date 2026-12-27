@@ -144,6 +144,8 @@ test('Interacciones: llamada y reunion son canales validos de la bitacora', asyn
 
 import * as authSvc from '../src/modules/base/services/authService.js';
 import { ConversacionesService } from '../src/modules/mensajes/services/conversacionesService.js';
+import { IaService } from '../src/modules/mensajes/services/iaService.js';
+import * as ventaSvc from '../src/modules/ventas/services/ventaService.js';
 
 test('Bot interno: grafico flujo adjunta SVG, agenda responde texto y orden sin término instruye', async () => {
   await withIsolatedDb(async () => {
@@ -165,6 +167,67 @@ test('Bot interno: grafico flujo adjunta SVG, agenda responde texto y orden sin 
     assert.match(await svc.procesarComandoBot(user, 'adjunto'), /Escribí \*\*adjunto\*\*/);
     assert.match(await svc.procesarComandoBot(user, 'adjunto zzz-inexistente-xyz'), /No encontré adjuntos/);
   }, 'botcmd');
+});
+
+test('Bot interno: los comandos de datos exigen el permiso de su pantalla', async () => {
+  await withIsolatedDb(async () => {
+    const admin = authSvc.setupInitialAdmin({ username: 'botgate', nombre: 'Bot Gate', password: 'Password123!' });
+    const svc = new ConversacionesService();
+    const restringido = { id: admin.user.id, empresa_id: admin.user.empresa_id || 1, es_admin: false, permisos: [] };
+    assert.match(await svc.procesarComandoBot(restringido, 'caja'), /No tenés permiso.*tesoreria\.ver/);
+    assert.match(await svc.procesarComandoBot(restringido, 'ventas'), /No tenés permiso.*ventas\.ver/);
+    assert.match(await svc.procesarComandoBot(restringido, 'stock bajo'), /No tenés permiso.*inventario\.ver/);
+    assert.match(await svc.procesarComandoBot(restringido, 'contacto maria'), /No tenés permiso.*contactos\.ver/);
+    const resumen = await svc.procesarComandoBot(restringido, 'resumen');
+    assert.doesNotMatch(resumen, /Ventas:/);
+    assert.match(resumen, /Tus tareas pendientes/);
+    // Con el permiso alcanza: 'caja' deja de ser denegado.
+    const conPermiso = { ...restringido, permisos: ['tesoreria.ver'] };
+    assert.doesNotMatch(await svc.procesarComandoBot(conPermiso, 'caja'), /No tenés permiso/);
+  });
+});
+
+test('Bot v2 (§15): ia ejecuta la herramienta de solo lectura con permiso y redacta con los datos reales', async () => {
+  await withIsolatedDb(async () => {
+    const admin = authSvc.setupInitialAdmin({ username: 'botv2', nombre: 'Bot V2', password: 'Password123!' });
+    const user = { ...admin.user, empresa_id: admin.user.empresa_id || 1 };
+    const cliId = contactoRepo.create({ nombre: 'Cliente Bot V2', es_cliente: 1 });
+    ventaSvc.createVenta({
+      contacto_id: cliId, fecha: '2026-11-10', caracter: 'interno', tipo_comprobante: 'FX',
+      lineas: [{ descripcion: 'Servicio', cantidad: 1, precio_unitario: 4000 }],
+    });
+
+    let iaCalls = 0;
+    const cuerpos = [];
+    let respuestas = [
+      JSON.stringify({ herramienta: 'ventas_periodo', argumentos: { desde: '2026-11-01', hasta: '2026-11-30' } }),
+      'En noviembre vendiste $ 4.000.',
+    ];
+    const iaSvc = new IaService({
+      featureFn: () => true,
+      fetchFn: async (url, init) => {
+        cuerpos.push(String(init?.body || ''));
+        const text = respuestas[Math.min(iaCalls, respuestas.length - 1)];
+        iaCalls += 1;
+        return { ok: true, json: async () => ({ candidates: [{ content: { parts: [{ text }] } }] }) };
+      },
+    });
+    iaSvc.guardarConfig(user, { proveedor: 'gemini', api_key: 'gm-key', activo: true });
+    const svc = new ConversacionesService({ iaService: iaSvc });
+
+    const r = await svc.procesarComandoBot(user, 'ia ¿cuánto vendí en noviembre?');
+    assert.equal(r, 'En noviembre vendiste $ 4.000.');
+    assert.equal(iaCalls, 2);
+    assert.match(cuerpos[1], /4000/, 'la segunda llamada redacta con el total real de la herramienta');
+
+    // Sin ventas.ver la herramienta no ejecuta: permiso legible y sin redactar.
+    iaCalls = 0;
+    respuestas = [JSON.stringify({ herramienta: 'ventas_periodo', argumentos: {} })];
+    const restringido = { id: user.id, empresa_id: user.empresa_id, es_admin: false, permisos: [] };
+    const r2 = await svc.procesarComandoBot(restringido, 'ia ¿cuánto vendí este mes?');
+    assert.match(r2, /No pude consultar eso:.*ventas\.ver/);
+    assert.equal(iaCalls, 1);
+  });
 });
 
 test('Canales principales: principal y avisos siempre existen y el alta de usuario avisa en Avisos', async () => {
@@ -205,4 +268,35 @@ test('Bot en canal: mencionarlo al principio ejecuta el comando y responde en el
     assert.ok(respuestas.length >= 1, 'el bot respondio en el canal');
     assert.match(respuestas[0].cuerpo, /tareas/i);
   }, 'botcanal');
+});
+
+test('IA en hilo (§39): resumir y sugerir usan el canal real y no envían nada', async () => {
+  await withIsolatedDb(async () => {
+    const admin = authSvc.setupInitialAdmin({ username: 'iahilo', nombre: 'IA Hilo', password: 'Password123!' });
+    const user = { ...admin.user, empresa_id: admin.user.empresa_id || 1 };
+    const svcReal = new ConversacionesService();
+    const canal = svcReal.crearCanal(user, { nombre: 'Canal IA' });
+    svcReal.enviarCanal(user, canal.id, { cuerpo: '¿Llega el papel el jueves?' });
+    svcReal.enviarCanal(user, canal.id, { cuerpo: 'Sí, confirmado para el jueves a la mañana.' });
+
+    const capturado = {};
+    const iaFake = {
+      resumirHilo: async (_user, mensajes) => { capturado.resumir = mensajes; return 'Resumen: papel el jueves.'; },
+      sugerirRespuesta: async (_user, mensajes, opts) => { capturado.sugerir = { mensajes, opts }; return 'Perfecto, lo espero el jueves.'; },
+    };
+    const svc = new ConversacionesService({ iaService: iaFake });
+
+    const resumen = await svc.resumirHiloIa(user, { tipo: 'canal', id: canal.id });
+    assert.equal(resumen.resumen, 'Resumen: papel el jueves.');
+    assert.equal(resumen.mensajes_usados, 2);
+    assert.match(capturado.resumir[0].cuerpo, /papel el jueves/);
+
+    const sugerencia = await svc.sugerirRespuestaIa(user, { tipo: 'canal', id: canal.id });
+    assert.equal(sugerencia.borrador, 'Perfecto, lo espero el jueves.');
+    assert.ok(capturado.sugerir.opts.miNombre);
+
+    // Nada se envió: el canal sigue con los 2 mensajes originales.
+    const repo = new BaseRepository({ model: MODELS.mensajes_internos });
+    assert.equal(repo.query().where('canal_id', canal.id).all().length, 2);
+  });
 });

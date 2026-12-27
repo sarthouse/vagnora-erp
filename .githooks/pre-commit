@@ -6,3 +6,8 @@ node scripts/auditRules.mjs
 
 echo "[pre-commit] Ejecutando auditoría de seguridad..."
 node scripts/securityAudit.mjs
+
+echo "[pre-commit] Verificando sincronía documental..."
+if [ "$CHECK_DOCS_SYNC" != "0" ]; then
+  node scripts/checkDocsSync.mjs --staged
+fi

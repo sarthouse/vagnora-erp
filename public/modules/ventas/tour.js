@@ -67,4 +67,25 @@ export function registerVentasTours() {
       },
     ],
   });
+
+  registerTour({
+    id: 'ventas-pedidos-internos',
+    category: '3. Compras, Ventas y POS',
+    order: 33,
+    moduleId: 'ventas',
+    perm: 'ventas.ver',
+    title: 'Pedidos de venta internos: reserva, remito y facturación parcial',
+    description: 'El circuito comercial completo antes de la venta: pedido con reserva, remitos parciales y facturación por tramos.',
+    steps: [
+      {
+        id: 'vta-pedidos',
+        route: '/pedidos-venta',
+        target: '[data-tour="page-header"]',
+        title: 'Pedidos de venta internos',
+        whatIsIt: 'Un documento comercial propio (cliente, depósito, etiqueta y líneas) separado de la venta: la intención de compra antes del comprobante.',
+        body: 'Al crear el pedido, el stock queda reservado en el depósito elegido. Desde el detalle generás el remito (parcial o total, mueve el stock) y facturás por tramos: sin entrega inmediata el stock sale por el remito; con entrega inmediata sale por la venta.',
+        tip: 'Cuando todo está facturado y remitido, el pedido se cierra solo. También podés duplicarlo, cerrarlo/reabrirlo y armar el mail al cliente.',
+      },
+    ],
+  });
 }

@@ -40,8 +40,10 @@ import { WEBHOOK_EVENTS } from './base/services/apiDocsService.js';
 import { dispatchWebhookEvent } from './base/services/webhookService.js';
 import { programarPublicacionCanales } from './base/services/canalPublishService.js';
 import { defaultSlackNotificacionesService, SLACK_EVENTS } from './base/services/slackNotificacionesService.js';
+import { defaultProveedoresTransaccionalesService } from './base/services/proveedoresTransaccionalesService.js';
 
 const ubicacionEvtRepo = new BaseRepository({ model: MODELS.ubicaciones });
+const contactoEvtRepo = new BaseRepository({ model: MODELS.contactos });
 const productoEvtRepo = new BaseRepository({ model: MODELS.productos });
 const loteEvtRepo = new BaseRepository({ model: MODELS.lotes });
 const ventaEvtRepo = new BaseRepository({ model: MODELS.ventas });
@@ -142,6 +144,54 @@ export function registerDomainSubscribers() {
       confirmarOperacionesPendientesVenta(venta.id, user);
     }
   }, { id: 'venta.entregada:stock', priority: 20 });
+
+  // ── SMS transaccional (§11): bindings opt-in por evento (sms_eventos_json).
+  // Solo encolan; el envío real lo hace la cola sms_salientes del worker.
+  const telefonoDeContacto = (contactoId) => {
+    if (!contactoId) return '';
+    try { return contactoEvtRepo.findById(Number(contactoId))?.telefono || ''; } catch { return ''; }
+  };
+  const encolarSmsSeguro = (datos) => {
+    try { defaultProveedoresTransaccionalesService.encolarSms(datos); } catch { /* el SMS nunca rompe el flujo */ }
+  };
+  domainBus.on('venta.confirmada', ({ venta }) => {
+    if (!venta?.id) return;
+    const tel = telefonoDeContacto(venta.contacto_id);
+    if (!tel) return;
+    encolarSmsSeguro({
+      telefono: tel,
+      evento: 'venta_confirmada',
+      referencia: `venta:${venta.id}`,
+      cuerpo: `Vagnora: tu pedido ${venta.numero || `#${venta.id}`} fue confirmado por $ ${Number(venta.total || 0).toLocaleString('es-AR')}. ¡Gracias!`,
+    });
+  }, { id: 'venta.confirmada:sms', priority: 70 });
+
+  domainBus.on('venta.entregada', ({ venta }) => {
+    if (!venta?.id) return;
+    const tel = telefonoDeContacto(venta.contacto_id);
+    if (!tel) return;
+    const seg = venta.codigo_seguimiento || venta.seguimiento || '';
+    encolarSmsSeguro({
+      telefono: tel,
+      evento: 'venta_entregada',
+      referencia: `venta:${venta.id}:entrega`,
+      cuerpo: `Vagnora: tu pedido ${venta.numero || `#${venta.id}`} salió en camino${seg ? ` (código ${seg})` : ''}. ¡Gracias!`,
+    });
+  }, { id: 'venta.entregada:sms', priority: 70 });
+
+  domainBus.on('mp.pago_en_revision', ({ venta_id, payment_id }) => {
+    if (!venta_id) return;
+    let venta = null;
+    try { venta = ventaEvtRepo.findById(Number(venta_id)); } catch { venta = null; }
+    const tel = telefonoDeContacto(venta?.contacto_id);
+    if (!tel) return;
+    encolarSmsSeguro({
+      telefono: tel,
+      evento: 'mp_pago_en_revision',
+      referencia: `mp:${payment_id || 's ref'}`,
+      cuerpo: `Vagnora: estamos revisando tu pago del pedido ${venta?.numero || `#${venta_id}`}; te avisamos apenas se acredite.`,
+    });
+  }, { id: 'mp.pago_en_revision:sms', priority: 20 });
 
   domainBus.on('venta.entregada', ({ venta, lineas, impuestos, diarioId, user }) => {
     if (!venta.asiento_id && Number(venta.total) > 0) {

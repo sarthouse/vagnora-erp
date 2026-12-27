@@ -360,6 +360,42 @@ export async function renderCierresYMonedasView() {
           </div>
           <div id="cotiz-sheet-host"></div>
         </div>
+
+        <div class="card">
+          <div class="card-header">
+            <div>
+              <h2>Estados Contables (§26)</h2>
+              <span class="muted text-sm">Flujo de efectivo (método directo, clasificado por contraparte) y cambios en el patrimonio, sobre el mayor del período.</span>
+            </div>
+          </div>
+          <form id="form-eecc" class="form-grid mb-md">
+            <label><span>Desde *</span><input type="date" name="desde" required value="${year}-01-01" /></label>
+            <label><span>Hasta *</span><input type="date" name="hasta" required value="${year}-12-31" /></label>
+            <div class="full sx-9c6869">
+              <button type="button" class="btn" id="btn-eecc-flujo">Flujo de efectivo</button>
+              <button type="button" class="btn" id="btn-eecc-patrimonio">Cambios en el patrimonio</button>
+            </div>
+          </form>
+          <div id="eecc-resultado"></div>
+        </div>
+
+        <div class="card">
+          <div class="card-header">
+            <div>
+              <h2>Calendario Fiscal (§32)</h2>
+              <span class="muted text-sm">Vencimientos por terminación de CUIT, cargados por año (se renuevan cada año por RG). Los próximos 7 días aparecen como alerta en el estado operativo.</span>
+            </div>
+          </div>
+          <form id="form-cal-fiscal" class="form-grid mb-md">
+            <label><span>Año *</span><input type="number" name="anio" required min="2000" max="2100" value="${year}" /></label>
+            <label><span>Impuesto *</span><input type="text" name="impuesto" required placeholder="Ej. IVA" /></label>
+            <label><span>Terminación CUIT *</span><select name="terminacion_cuit" required>${[0,1,2,3,4,5,6,7,8,9].map((d) => `<option value="${d}">${d}</option>`).join('')}</select></label>
+            <label><span>Día de vencimiento *</span><input type="number" name="dia_vencimiento" required min="1" max="31" /></label>
+            <label><span>Descripción</span><input type="text" name="descripcion" placeholder="Ej. F.2002 mensual" /></label>
+            <div class="self-end"><button type="submit" class="btn btn-primary">Guardar vencimiento</button></div>
+          </form>
+          <div id="calfisc-lista"></div>
+        </div>
       </div>
     `,
     });
@@ -417,6 +453,98 @@ export async function renderCierresYMonedasView() {
         { label: 'Acciones', render: c => c.estado === ESTADOS_CIERRE_EJERCICIO.CERRADO ? renderActionBtn({ icon: 'history', title: 'Reabrir mes', attrs: { 'data-reabrir-mes': c.id } }) : '-' },
       ],
     });
+    const dibujarCalFiscal = async () => {
+      const host = root.querySelector('#calfisc-lista');
+      if (!host) return;
+      const proximos = await api('/api/fiscal/vencimientos/proximos?dias=30').catch(() => []);
+      renderDataTable(host, {
+        rows: proximos || [],
+        selectable: false,
+        paginate: false,
+        emptyText: 'Sin vencimientos próximos para el CUIT configurado (cargá la tabla anual y el CUIT de la empresa).',
+        columns: [
+          { label: 'Fecha', render: r => fmtDate(r.fecha) },
+          { label: 'Impuesto', render: r => esc(r.impuesto) },
+          { label: 'Detalle', render: r => esc(r.descripcion || '—') },
+          { label: 'En', align: 'right', render: r => `${esc(String(r.dias))} día(s)` },
+        ],
+      });
+    };
+    dibujarCalFiscal();
+    root.querySelector('#form-cal-fiscal')?.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const fd = new FormData(e.target);
+      try {
+        await api('/api/fiscal/vencimientos', {
+          method: 'POST',
+          body: JSON.stringify({
+            anio: Number(fd.get('anio')),
+            impuesto: fd.get('impuesto'),
+            terminacion_cuit: Number(fd.get('terminacion_cuit')),
+            dia_vencimiento: Number(fd.get('dia_vencimiento')),
+            descripcion: fd.get('descripcion') || '',
+          }),
+        });
+        toast('Vencimiento fiscal guardado');
+        e.target.reset();
+        const anioInput = e.target.querySelector('[name="anio"]');
+        if (anioInput) anioInput.value = year;
+        await dibujarCalFiscal();
+      } catch (err) { toast(err.message, true); }
+    });
+
+    const pintarEECC = (filas, columnas) => {
+      renderDataTable(root.querySelector('#eecc-resultado'), {
+        rows: filas,
+        selectable: false,
+        paginate: false,
+        emptyText: 'Sin movimientos en el período.',
+        columns,
+      });
+    };
+    root.querySelector('#btn-eecc-flujo')?.addEventListener('click', async () => {
+      const fd = new FormData(root.querySelector('#form-eecc'));
+      try {
+        const efe = await api(`/api/contabilidad/eecc/flujo-efectivo?desde=${fd.get('desde')}&hasta=${fd.get('hasta')}`);
+        const fila = (label, importe) => ({ label, importe });
+        pintarEECC([
+          fila('Saldo inicial de efectivo', efe.saldo_inicial),
+          fila('Operativo: entradas', efe.actividades.operativo.entradas),
+          fila('Operativo: salidas', -efe.actividades.operativo.salidas),
+          fila('Inversión: entradas', efe.actividades.inversion.entradas),
+          fila('Inversión: salidas', -efe.actividades.inversion.salidas),
+          fila('Financiación: entradas', efe.actividades.financiacion.entradas),
+          fila('Financiación: salidas', -efe.actividades.financiacion.salidas),
+          fila('Flujo neto del período', efe.flujo_neto),
+          fila('Saldo final de efectivo', efe.saldo_final),
+          fila(efe.cuadra ? 'Concilia con caja y bancos ✓' : 'No concilia con el mayor ✗', 0),
+        ], [
+          { label: 'Concepto', render: r => esc(r.label) },
+          { label: 'Importe', align: 'right', render: r => `<strong>${fmtMoney(r.importe)}</strong>` },
+        ]);
+      } catch (err) { toast(err.message, true); }
+    });
+    root.querySelector('#btn-eecc-patrimonio')?.addEventListener('click', async () => {
+      const fd = new FormData(root.querySelector('#form-eecc'));
+      try {
+        const ec = await api(`/api/contabilidad/eecc/cambios-patrimonio?desde=${fd.get('desde')}&hasta=${fd.get('hasta')}`);
+        pintarEECC([
+          ...(ec.cuentas || []).map((c) => ({
+            label: `${c.codigo} ${c.nombre}`,
+            inicial: c.saldo_inicial, aumentos: c.aumentos, disminuciones: c.disminuciones, final: c.saldo_final,
+          })),
+          { label: 'Resultado del período', inicial: '', aumentos: '', disminuciones: '', final: ec.resultado_periodo },
+          { label: 'TOTALES', inicial: ec.totales.saldo_inicial, aumentos: ec.totales.aumentos, disminuciones: ec.totales.disminuciones, final: ec.totales.saldo_final },
+        ], [
+          { label: 'Cuenta patrimonial', render: r => esc(r.label) },
+          { label: 'Saldo inicial', align: 'right', render: r => r.inicial === '' ? '—' : fmtMoney(r.inicial) },
+          { label: 'Aumentos', align: 'right', render: r => r.aumentos === '' ? '—' : fmtMoney(r.aumentos) },
+          { label: 'Disminuciones', align: 'right', render: r => r.disminuciones === '' ? '—' : fmtMoney(r.disminuciones) },
+          { label: 'Saldo final', align: 'right', render: r => `<strong>${fmtMoney(r.final)}</strong>` },
+        ]);
+      } catch (err) { toast(err.message, true); }
+    });
+
     root.querySelector('#form-cierre-mes')?.addEventListener('submit', async (e) => {
       e.preventDefault();
       const fd = new FormData(e.target);

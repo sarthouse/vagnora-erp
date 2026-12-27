@@ -7,54 +7,62 @@
 ## 1. Ciclo de Producción (MES)
 
 ```mermaid
-flowchart LR
-    REC["Receta<br/>Insumos + Etapas + Ficha Tecnica"] --> PED["Pedido<br/>Demanda + pedido_insumos"]
-    PED -->|"Lanzar OP"| OP["Orden de Produccion<br/>planificarDocumentosOrden"]
-    OP -->|"Stock disponible (por etapa)"| RT["remito_taller (Borrador)<br/>DEP-CENTRAL -> TALLER-&lt;contacto&gt;"]
-    OP -->|"Faltante"| OC["Orden de Compra (Borrador)<br/>Agrupada por proveedor"]
-    OP --> ET["Etapa de Produccion<br/>Completada (stock_consumido=1)"]
-    ET -->|"Consumo"| CONS["Entrega confirmada<br/>Ubicación del taller / DEP-CENTRAL -> VIRT-PROD"]
-    ET -->|"Merma > 0"| MERM["Ajuste confirmado<br/>VIRT-PROD -> VIRT-AJUSTE"]
-    ET -->|"Taller + costo real"| CINT["Compra interna INT (Confirmado)<br/>+ Asiento automatico"]
-    ET -->|"Todas completadas"| CIERRE["Ingreso a PROD-TERM<br/>ol.cantidad - mermasAcumuladas"]
+flowchart TB
+    classDef entrada fill:#dce8f5,stroke:#2f6fb2,color:#16283c
+    classDef proceso fill:#fbeecd,stroke:#b07d1e,color:#3a2a08
+    classDef salida fill:#d9efe1,stroke:#2e7d4f,color:#123524
+    REC["Receta<br/>insumos + etapas"]:::entrada --> PED["Pedido<br/>demanda + insumos"]:::entrada
+    PED -->|"Lanzar OP"| OP["Orden de producción"]:::proceso
+    OP -->|"Stock por etapa"| RT["Remito al taller<br/>DEP-CENTRAL → TALLER"]:::proceso
+    OP -->|"Faltante"| OC["OC borrador<br/>por proveedor"]:::proceso
+    OP --> ET["Etapa completada<br/>stock consumido"]:::proceso
+    ET -->|"Consumo"| CONS["Entrega confirmada<br/>a VIRT-PROD"]:::salida
+    ET -->|"Merma"| MERM["Ajuste confirmado<br/>a VIRT-AJUSTE"]:::salida
+    ET -->|"Taller"| CINT["Compra interna<br/>+ asiento"]:::salida
+    ET -->|"Todas listas"| CIERRE["Ingreso a PROD-TERM<br/>neto de mermas"]:::salida
 ```
 
 ### Máquinas de Estado (`ORDEN_SM` y `ETAPA_SM`)
 
 ```mermaid
 stateDiagram-v2
-    direction LR
-    state "Orden de Produccion (ORDEN_SM)" as OP {
-        [*] --> Borrador
-        Borrador --> Planificada
-        Borrador --> En_Proceso : En Proceso
-        Borrador --> Completada
-        Borrador --> Cancelada
-        Planificada --> En_Proceso : En Proceso
-        Planificada --> Completada
-        Planificada --> Cancelada
-        En_Proceso --> Completada
-        En_Proceso --> Cancelada
-        Completada --> [*]
-        Cancelada --> [*]
-    }
+    direction TB
+    state "Borrador" as Borrador
+    state "Planificada" as Planificada
+    state "En Proceso" as EnProceso
+    state "Completada" as Completada
+    state "Cancelada" as Cancelada
+    [*] --> Borrador
+    Borrador --> Planificada
+    Borrador --> EnProceso
+    Borrador --> Completada
+    Borrador --> Cancelada
+    Planificada --> EnProceso
+    Planificada --> Completada
+    Planificada --> Cancelada
+    EnProceso --> Completada
+    EnProceso --> Cancelada
+    Completada --> [*]
+    Cancelada --> [*]
 ```
 
 ```mermaid
 stateDiagram-v2
-    direction LR
-    state "Etapa de Produccion (ETAPA_SM)" as ET {
-        [*] --> Pendiente
-        Pendiente --> En_Proceso : En Proceso
-        Pendiente --> Terminada : Aviso del taller
-        Pendiente --> Completada
-        En_Proceso --> Terminada : Aviso del taller
-        Terminada --> Completada : Recepción conforme
-        Terminada --> En_Proceso : Vuelve al taller
-        En_Proceso --> Completada
-        En_Proceso --> Pendiente
-        Completada --> [*] : Inmutable si stock_consumido = 1
-    }
+    direction TB
+    state "Pendiente" as Pendiente
+    state "En Proceso" as EnProceso
+    state "Terminada" as Terminada
+    state "Completada" as Completada
+    [*] --> Pendiente
+    Pendiente --> EnProceso
+    Pendiente --> Terminada : aviso del taller
+    Pendiente --> Completada
+    EnProceso --> Terminada : aviso del taller
+    EnProceso --> Completada
+    EnProceso --> Pendiente
+    Terminada --> Completada : recepción conforme
+    Terminada --> EnProceso : vuelve al taller
+    Completada --> [*] : inmutable si stock consumido
 ```
 
 ### Producción a facón (etapas tercerizadas)
@@ -84,10 +92,10 @@ Tipos de operación (`operaciones_stock.tipo`): `recepcion`, `entrega`, `remito_
 
 ```mermaid
 stateDiagram-v2
-    direction LR
-    [*] --> Borrador : No mueve stock_quants
-    Borrador --> Confirmado : registrarMovimientoStock + CMV (si entrega de venta)
-    Confirmado --> Anulado : Contra-movimiento inmutable + Reversion CMV
+    direction TB
+    [*] --> Borrador : no mueve quants
+    Borrador --> Confirmado : mueve stock + CMV
+    Confirmado --> Anulado : contra-movimiento
     Anulado --> [*]
 ```
 
@@ -99,49 +107,50 @@ stateDiagram-v2
 
 ```mermaid
 stateDiagram-v2
-    direction LR
-    state "Orden de Compra (OC_SM)" as OC {
-        [*] --> Borrador
-        Borrador --> Enviada
-        Borrador --> Facturada : convertirOrdenCompraACompra
-        Borrador --> Cancelada
-        Enviada --> Recibida_Parcial : Recibida Parcial
-        Enviada --> Facturada
-        Enviada --> Cancelada
-        Recibida_Parcial --> Facturada
-        Recibida_Parcial --> Cancelada
-        Facturada --> [*]
-        Cancelada --> [*]
-    }
+    direction TB
+    state "Borrador" as Borrador
+    state "Enviada" as Enviada
+    state "Recibida parcial" as RecibidaParcial
+    state "Facturada" as Facturada
+    state "Cancelada" as Cancelada
+    [*] --> Borrador
+    Borrador --> Enviada
+    Borrador --> Facturada : convertir a compra
+    Borrador --> Cancelada
+    Enviada --> RecibidaParcial
+    Enviada --> Facturada
+    Enviada --> Cancelada
+    RecibidaParcial --> Facturada
+    RecibidaParcial --> Cancelada
+    Facturada --> [*]
+    Cancelada --> [*]
 ```
 
 ```mermaid
 stateDiagram-v2
-    direction LR
-    state "Compra (COMPRA_SM)" as CMP {
-        [*] --> Borrador
-        Borrador --> Confirmado : recepcion (Borrador/Confirmado) + Asiento + Historial Costo
-        Confirmado --> Anulada : anularCompra (reversion asiento y stock)
-        Anulada --> [*]
-    }
+    direction TB
+    [*] --> Borrador
+    Borrador --> Confirmado : recepción + asiento + costo
+    Confirmado --> Anulada : revierte asiento y stock
+    Anulada --> [*]
 ```
 
 ### Ventas (`VENTA_SM`) e Integración ARCA / AFIP
 
 ```mermaid
 stateDiagram-v2
-    direction LR
+    direction TB
     [*] --> Presupuesto
     Presupuesto --> Borrador
-    Presupuesto --> Confirmada : entrega Borrador + Abastecimiento Retail + Asiento
-    Presupuesto --> Entregada : entrega Confirmada + Asiento + CMV
+    Presupuesto --> Confirmada : entrega borrador + abastecimiento + asiento
+    Presupuesto --> Entregada : entrega confirmada + asiento + CMV
     Presupuesto --> Anulada
     Borrador --> Presupuesto
     Borrador --> Confirmada
     Borrador --> Entregada
     Borrador --> Anulada
-    Confirmada --> Entregada : confirmarOperacionesPendientesVenta + CMV
-    Confirmada --> Anulada : revertirAsiento + anular ops confirmadas
+    Confirmada --> Entregada : confirma entregas pendientes + CMV
+    Confirmada --> Anulada : revierte asiento y operaciones
     Entregada --> Anulada
     Anulada --> [*]
 ```
@@ -162,60 +171,102 @@ stateDiagram-v2
 
 ```mermaid
 stateDiagram-v2
-    direction LR
-    state "Cobros / Pagos (COBRO_SM / PAGO_SM)" as CP {
-        [*] --> Borrador
-        Borrador --> Confirmado : Asiento + Imputacion N-a-N + recalcCuentaSaldo
-        Confirmado --> Anulado : Contra-asiento + elimina imputaciones + recalcCuentaSaldo
-        Anulado --> [*]
-    }
+    direction TB
+    [*] --> Borrador
+    Borrador --> Confirmado : asiento + imputaciones + saldo
+    Confirmado --> Anulado : contra-asiento e imputaciones
+    Anulado --> [*]
 ```
 
 ```mermaid
 stateDiagram-v2
-    direction LR
-    state "Liquidacion de Sueldos (NOMINA_SM)" as NOM {
-        [*] --> Borrador
-        Borrador --> Confirmada : nomina.confirmada -> Asiento por sector
-        Confirmada --> Anulada : nomina.anulada -> Contra-asiento
-        Anulada --> [*]
-    }
+    direction TB
+    [*] --> Borrador
+    Borrador --> Confirmada : asiento por sector
+    Confirmada --> Anulada : contra-asiento
+    Anulada --> [*]
 ```
 
 ```mermaid
 stateDiagram-v2
-    direction LR
-    state "Activos Fijos (ACTIVO_SM)" as AF {
-        [*] --> Activo
-        Activo --> Amortizado : Vida util completada
-        Activo --> Dado_de_Baja : Dado de Baja (asiento valor residual)
-        Amortizado --> Dado_de_Baja : Dado de Baja
-        Dado_de_Baja --> [*]
-    }
+    direction TB
+    state "Activo" as Activo
+    state "Amortizado" as Amortizado
+    state "Dado de baja" as DadoDeBaja
+    [*] --> Activo
+    Activo --> Amortizado : vida útil completa
+    Activo --> Activo : revalúo
+    Activo --> DadoDeBaja : baja o baja por venta
+    Amortizado --> Activo : revalúo positivo
+    Amortizado --> DadoDeBaja : baja
+    DadoDeBaja --> [*]
 ```
 
 ### Cartera de Cheques (`ChequeService`)
 
+Cheques de terceros:
+
 ```mermaid
 stateDiagram-v2
-    direction LR
-    state "Cheques de Terceros" as TERC {
-        [*] --> En_Cartera : Cobro con cheque tercero
-        En_Cartera --> Depositado : Deposito en banco
-        En_Cartera --> Endosado : Pago por endoso a proveedor
-        Depositado --> Acreditado : Acreditacion bancaria
-        Depositado --> Rechazado : Rechazo bancario
-        Endosado --> Rechazado : Rechazo en proveedor
-    }
-    state "Cheques Propios Diferidos" as PROP {
-        [*] --> Emitido : Pago con cheque propio (sin tocar banco)
-        Emitido --> Debitado : Debito en cuenta bancaria
-        Emitido --> Rechazado : Anulacion / Rechazo
-    }
+    direction TB
+    state "En cartera" as EnCartera
+    state "Depositado" as Depositado
+    state "Endosado" as Endosado
+    state "Acreditado" as Acreditado
+    state "Rechazado" as Rechazado
+    [*] --> EnCartera : cobro con cheque de tercero
+    EnCartera --> Depositado : depósito en banco
+    EnCartera --> Endosado : pago por endoso
+    Depositado --> Acreditado : acreditación bancaria
+    Depositado --> Rechazado : rechazo bancario
+    Endosado --> Rechazado : rechazo en proveedor
 ```
 
+Cheques propios diferidos:
+
+```mermaid
+stateDiagram-v2
+    direction TB
+    [*] --> Emitido : pago con cheque propio
+    Emitido --> Debitado : débito en cuenta
+    Emitido --> Rechazado : anulación o rechazo
+```
+
+- **Pagos impositivos (VEP):** un VEP se carga como **Pago** de Tesorería (con o sin proveedor) guardando `numero_vep`, `periodo_impuesto` (AAAA-MM), `jurisdiccion_codigo` (01…24 del registro SSOT; en convenio multilateral y tributos provinciales/municipales va un pago por jurisdicción) y, para monotributo, el desglose `impuesto integrado + jubilación + obra social` validado contra el total. El asiento cancela la cuenta elegida: gasto si es el tributo propio del período, o la pasiva a depositar (ej. `2.1.03`) si deposita retenciones ya devengadas. El sistema registra el volante generado en ARCA/banco; no lo genera.
+- **Centro de costo en pagos directos:** el pago sin compra guarda `centro_costo` y su línea de contrapartida lo lleva al asiento, así el gasto operativo directo entra al **real del presupuesto por centro de costo** igual que el devengado por documento. La categoría del pago se autocompleta desde la cuenta elegida para no divergir del plan.
+- **Recurrentes → flujo:** la plantilla recurrente devenga (borrador mensual revisable) y espeja una proyección de flujo de caja vinculada (`flujo_proyecciones.plantilla_recurrente_id`): mismo monto y frecuencia mensual; editar/desactivar la plantilla sincroniza el espejo sin duplicarlo.
+- **Monotributista como consumidor final:** si la cuenta de IVA destino está inactiva (plantilla monotributo), el generador de asientos absorbe el IVA no computable en el gasto (compra) o en el ingreso (venta) en vez de fallar; la retención sufrida no computable reduce la CxC. Con cuentas activas (Responsable Inscripto) el circuito es el clásico discriminado.
+- **Indicadores de ciclo:** `IndicadoresService` calcula DSO/DPO/DIO y rotaciones sobre saldos promedio del mayor e inventario valorizado del subdiario (mismo criterio de signo/costo que el chequeo stock-vs-mayor), y el ciclo de conversión de caja (= DIO + DSO − DPO); se exponen en Flujo de Caja para la ventana de 90 días.
 - **Contabilidad:** `AsientoService` exige partida doble (`SUM(debe) === SUM(haber)`), respeta cierres de ejercicio (`cierres_ejercicio`) y soporta diferencia de cambio en `imputaciones` N-a-N y conciliación bancaria (`extracto_movimientos`). Cada asiento se consulta en su pantalla de detalle `/contabilidad/asientos/:id`, montada con el motor de detalle estándar (solapa de Líneas y lateral Actividad y tareas, modelo auditado), enlazada desde el Libro Diario y desde el cobro o pago en Tesorería.
 - **Tipos de cuenta de tesorería canónicos:** `cuentas.tipo` acepta solo los siete valores del SSOT (`efectivo`, `caja`, `banco`, `billetera`, `cheque`, `digital`, `otro`) con enum en el modelo y validación en alta y edición; una migración idempotente normaliza históricos fuera del set al arrancar. El tipo define métodos de pago permitidos por cuenta y el fallback de diario y plan. El diario se resuelve por tipo de operación (ventas, compras, caja, banco, general), no por cuenta: la cuenta concreta se distingue por su subcuenta del plan. Al crear una cuenta de tesorería sin plan elegido se crea su subcuenta imputable bajo `1.1.01` o `1.1.02` según el tipo, y los asientos de cobros, pagos y cancelación de la factura mensual de Mercado Pago propagan ese plan en la línea de tesorería. Todos los PDF salen del constructor declarativo (`core/print/declarative.js`) por rutas GET `/api/print/{recurso}/:id/pdf` que abren en pestaña nueva, sin blob ni visor; los reportes de período usan la misma terminación `/pdf` con filtros por query. Los documentos confirmados (venta, compra, cobro, pago, orden de compra al enviarse y orden de producción al entrar en proceso) se imprimen desde el `snapshot_json` congelado al confirmar, y la marca ANULADO se evalúa con el estado actual del registro. Los endpoints POST anteriores quedan en dual-run sin uso en el frontend hasta su retiro por fases.
+
+### Cobranza sistemática (`CobranzaService`)
+
+```mermaid
+flowchart TB
+    classDef entrada fill:#dce8f5,stroke:#2f6fb2,color:#16283c
+    classDef aviso fill:#fbeecd,stroke:#b07d1e,color:#3a2a08
+    classDef registro fill:#d9efe1,stroke:#2e7d4f,color:#123524
+    classDef espera fill:#efdef9,stroke:#7c3fa0,color:#33104d
+    CAR["Cartera vencida<br/>getCartera por antigüedad"]:::entrada --> ESC{"Escalón por mora máxima"}
+    ESC -->|1 a 6 días| R1["Primer aviso"]:::aviso
+    ESC -->|7 a 29 días| R2["Segundo aviso"]:::aviso
+    ESC -->|30+ días| R3["Aviso final"]:::aviso
+    R1 --> CAN{"Canal<br/>SMS opt-in y/o email"}
+    R2 --> CAN
+    R3 --> CAN
+    CAN -->|sin canal configurado| LOG["Registro de gestión<br/>sin envío (degrada legible)"]:::registro
+    CAN -->|con canal| ENV["Envío al cliente"]:::aviso
+    ENV --> PRO{"¿Promesa de pago vigente?"}
+    PRO -->|sí| PAUSA["Pausa hasta la fecha prometida"]:::espera
+    PRO -->|no| LOG["cobranza_gestiones<br/>canal, fecha, resultado y escalón"]:::registro
+    LOG --> PAGO{"¿Pagó o hubo promesa?"}
+    PAGO -->|paga| FIN["Sin aviso nuevo<br/>en este escalón"]:::registro
+    PAGO -->|promete| PAUSA
+    PAGO -->|nada| ESC2["Sigue la mora:<br/>el escalón siguiente avisa una vez"]
+```
+
+- **Deduplicación por escalón:** una vez por escalón mientras dure la mora (si paga y vuelve a atrasarse, el contador de escalón se resetea). Sin canal configurado, la gestión queda registrada igual con resultado legible; nunca bloquea la operación.
 
 ---
 
@@ -245,15 +296,15 @@ El catálogo completo de eventos de dominio (emisor, listener y efecto síncrono
 ## 6. Mercado Pago (extracto y pagos espejo)
 
 ```mermaid
-flowchart LR
-    CFG["mp_config<br/>Token de acceso enmascarado + cuenta de tesorería + corte histórico"] --> SR["POST /v1/account/settlement_report<br/>Solicitar extracto del período"]
-    SR --> POLL["GET settlement_report/list<br/>Espera del CSV generado (30 intentos)"]
-    POLL --> CSV["CSV settlement_report<br/>SOURCE_ID, bruto, comisión, impuestos, neto"]
-    CSV --> ENR["GET /v1/payments/search<br/>Descripción, ítems y external_reference por SOURCE_ID"]
-    ENR --> CLAS["Clasificación por rubro<br/>Publicidad, ARCA, Software, Ventas MeLi, transferencias, rendimientos"]
-    CLAS --> MIR["mp_movimientos / mp_pagos<br/>Espejos idempotentes (sin ventas, cobros ni asientos)"]
-    SR2["payments/search paginado"] --> MIR
-    MIR --> RES["Resumen: ingresos, egresos, flujo neto, comisiones e impuestos por rubro"]
+flowchart TB
+    classDef entrada fill:#dce8f5,stroke:#2f6fb2,color:#16283c
+    classDef proceso fill:#fbeecd,stroke:#b07d1e,color:#3a2a08
+    classDef espejo fill:#d9efe1,stroke:#2e7d4f,color:#123524
+    classDef salida fill:#efdef9,stroke:#7c3fa0,color:#33104d
+    CFG["Configuración<br/>cuenta + corte histórico"]:::entrada --> EXT["Extracto del período<br/>CSV de liquidación"]:::proceso
+    PAG["Pagos del período<br/>payments/search"]:::proceso --> MIR
+    EXT --> CLAS["Clasificación por rubro"]:::proceso --> MIR["Espejos MP<br/>movimientos y pagos"]:::espejo
+    MIR --> RES["Resumen por rubro<br/>ingresos · egresos · neto"]:::salida
 ```
 
 - **Descarga del extracto:** `MercadoPagoService.importarExtracto({ dias | fecha_inicio, fecha_fin, dryRun })` replica el prototipo de `utils/mp-reportes`: solicita el `settlement_report`, espera la generación consultando el listado (con `sleepImpl` inyectable para tests sin red) y baja el CSV. El parseo autodetecta delimitador, limpia BOM, normaliza números argentinos y protege textos libres contra CSV Formula Injection (Regla 9).
@@ -286,3 +337,71 @@ flowchart LR
 - **Ciclo de proyecto:** `Planificado` -> `En Curso` -> `Completado` (o `En Pausa` / `Cancelado`) vía `PROYECTO_SM`.
 - **Tareas y horas:** subtareas heredan proyecto, dependencias bloquean avance hasta completar la tarea bloqueante, y `TiempoService` recalcula `horas_reales` transaccionalmente.
 - **Informes y hojas:** `ProyectoDocumentoService` genera snapshots de métricas y PDFs en A4; `ProyectoHojaService` + `formulaEngine.js` evalúan fórmulas sin `eval()`.
+
+## 7. Canales online: pedido, reserva y venta
+
+### Tienda global WooCommerce e ingesta única
+
+```mermaid
+flowchart TB
+    classDef entrada fill:#dce8f5,stroke:#2f6fb2,color:#16283c
+    classDef proceso fill:#fbeecd,stroke:#b07d1e,color:#3a2a08
+    classDef espejo fill:#d9efe1,stroke:#2e7d4f,color:#123524
+    classDef espera fill:#efdef9,stroke:#7c3fa0,color:#33104d
+    ING["Polling global o webhook<br/>una ingesta por tienda física"]:::entrada --> ESP["Espejo global<br/>woo_pedidos_globales (único)"]:::entrada
+    ESP --> DESP{"Despacho por perfil<br/>empresa + método de pago + estado"}
+    DESP -->|método de otra empresa| OTRA["Espejo de la otra empresa<br/>pendiente con motivo legible"]:::espera
+    DESP -->|sin perfil que matchee| SIN["Queda espejado sin venta<br/>con motivo visible"]:::espera
+    DESP -->|matchea| EMP["Empresa destino<br/>contexto ALS propio"]:::proceso
+    EMP --> PROC["procesarPedidoWoo<br/>contacto único, líneas, venta y cobro"]:::proceso
+    PROC --> PUENTE["Puente woo_pedido_empresas<br/>venta y cobro por empresa"]:::espejo
+```
+
+- **Publicación outbound** (stock/precio): sigue por perfil; en una tienda global solo el perfil marcado `publica_stock`/`publica_precio` publica cada eje (validado al guardar, sin solapes de gateway entre perfiles activos).
+
+### Circuito pedido → reserva → venta
+
+```mermaid
+flowchart TB
+    classDef entrada fill:#dce8f5,stroke:#2f6fb2,color:#16283c
+    classDef proceso fill:#fbeecd,stroke:#b07d1e,color:#3a2a08
+    classDef salida fill:#d9efe1,stroke:#2e7d4f,color:#123524
+    classDef espera fill:#efdef9,stroke:#7c3fa0,color:#33104d
+    PED["Pedido ingresado<br/>espejo Woo o Melí"]:::entrada --> ELEG{"¿Facturable?<br/>estado + método de pago de esta empresa"}
+    ELEG -->|todavía no, reserva activa| RES["Reserva al ingresar<br/>operación de entrega en borrador"]:::proceso
+    ELEG -->|sí| GEN["Generación revisable, masiva<br/>o automática por regla"]:::proceso
+    RES --> GEN
+    RES -->|cancelado en la tienda| LIB["Se libera la reserva<br/>una sola vez"]:::espera
+    GEN --> VTA["Venta creada<br/>la reserva del pedido se libera<br/>y la venta asume el stock"]:::salida
+    VTA --> COBRO["Cobro automático<br/>si está pago y hay cuenta mapeada"]:::salida
+    GEN -->|con reserva previa| LIB2["Traspaso: sin doble descuento<br/>ni doble reserva"]:::espera
+```
+
+- **Estados separados**: cada espejo deriva su estado de facturación (Pendiente/Facturada) y de entrega (Sin entrega / Pendiente / En camino / Entregada) de la venta vinculada y su operación de entrega —el filtro «Sin facturar» no depende más del estado de sincronización—.
+- **Marcar no facturado**: con la venta anulada, el espejo se desvincula y se puede re-facturar; la deduplicación por clave externa no reutiliza ventas anuladas.
+
+## 8. Legal societario y concursal
+
+```mermaid
+flowchart TB
+    classDef entrada fill:#dce8f5,stroke:#2f6fb2,color:#16283c
+    classDef proceso fill:#fbeecd,stroke:#b07d1e,color:#3a2a08
+    classDef salida fill:#d9efe1,stroke:#2e7d4f,color:#123524
+    classDef espera fill:#efdef9,stroke:#7c3fa0,color:#33104d
+    SOC["Sociedad<br/>legal_sociedades"]:::entrada --> PART["Libro de participaciones<br/>acciones / cuotas por titular"]:::proceso
+    PART --> MOV{"Movimiento"}
+    MOV -->|emisión o aumento| SUMA["Suma tenencia<br/>% del capital recalculado"]:::salida
+    MOV -->|transferencia| TRASP["Baja en origen<br/>alta en destino con su movimiento"]:::salida
+    MOV -->|prenda o embargo| ANOTA["Solo anotación<br/>la tenencia no se mueve"]:::espera
+    SOC --> COM["Comunicaciones<br/>a socios / públicas / registrales<br/>con fecha límite y constancia"]:::proceso
+    SOC --> LIB["Libros societarios<br/>actas y registro con folio correlativo"]:::proceso
+    LIB --> ASIENTA["Borrador aprobado<br/>se asienta con firmantes"]:::salida
+    ASIENTA -->|anulación fundada| ANUL["Queda anulado<br/>el folio se conserva"]:::espera
+    EXP["Expediente judicial"]:::entrada --> CON{"¿Concurso o quiebra?"}
+    CON -->|sí| CONC["Detalle concursal Ley 24.522<br/>edictos, verificación, exclusividad"]:::proceso
+    CONC --> CRED["Créditos verificados propios<br/>presentado, admitido u observado"]:::salida
+    CONC --> PLAN["Propuesta y plan de pagos esperado<br/>con impacto contable (previsión)"]:::salida
+    EXP --> ACT["Actuaciones de terceros<br/>peritos, inspecciones, sindicatura<br/>con plazo, informe y honorarios"]:::proceso
+```
+
+- **Libros inalterables**: cada asiento toma el folio siguiente sin saltear ni reusar; la anulación es fundada y conserva el folio (mismo criterio que el libro diario). La rubricación ante el registro se registra como dato; el sistema no la tramita.

@@ -2,16 +2,20 @@ import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import dns from 'node:dns';
+import { createSocket } from 'node:dgram';
+import { domainBus } from '../../../core/eventBus.js';
 import net from 'node:net';
 import { fileURLToPath } from 'node:url';
 import { BaseRepository } from '../../../core/BaseRepository.js';
 import { MODELS } from '../../../db/models.js';
+import { ESTADOS_CHEQUE, ESTADOS_VENTA, ORIGENES_CHEQUE } from '../../../core/stateMachine.js';
 import { WEBHOOK_EVENTS } from '../../base/services/apiDocsService.js';
 import { encryptBuffer, decryptBuffer, isEncryptedBuffer } from '../../../core/cryptoVault.js';
 import { getAdjuntoMaxBytes } from '../../base/services/configService.js';
 import { ENV } from '../../../config/env.js';
 import { defaultPushService } from './pushService.js';
 import { defaultIaService } from './iaService.js';
+import { hasPermission } from '../../base/services/authService.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const UPLOADS_MENSAJES_DIR = ENV.UPLOADS_DIR ? path.join(ENV.UPLOADS_DIR, 'mensajes') : path.join(__dirname, '..', '..', '..', 'uploads', 'mensajes');
@@ -1166,12 +1170,17 @@ export class ConversacionesService {
     return { ok: true, estaba };
   }
 
-  getIceServers() {
-    const servidores = [{ urls: 'stun:stun.l.google.com:19302' }];
+  _urlsTurnConfiguradas() {
     let urlsTurn = String(process.env.TURN_URLS || '').split(',').map((s) => s.trim()).filter(Boolean);
     if (!urlsTurn.length && String(process.env.TURN_ENABLED || '').trim().toLowerCase() !== 'off' && String(process.env.TURN_EXTERNAL_IP || '').trim()) {
       urlsTurn = [`turn:${String(process.env.TURN_EXTERNAL_IP).trim()}:${Number(process.env.TURN_PORT || 3478) || 3478}`];
     }
+    return urlsTurn;
+  }
+
+  getIceServers() {
+    const servidores = [{ urls: 'stun:stun.l.google.com:19302' }];
+    const urlsTurn = this._urlsTurnConfiguradas();
     let hasTurn = false;
     if (urlsTurn.length) {
       const turn = { urls: urlsTurn.length === 1 ? urlsTurn[0] : urlsTurn };
@@ -1181,6 +1190,103 @@ export class ConversacionesService {
       hasTurn = true;
     }
     return { iceServers: servidores, hasTurn };
+  }
+
+  async _probarServidorStun(url, timeoutMs = 1500) {
+    const m = /^(stuns?|turns?):([^:\/\?]+)(?::(\d+))?/.exec(String(url || '').trim());
+    if (!m) return { ok: false, detalle: `URL no reconocida: ${url}` };
+    const host = m[2];
+    const port = Number(m[3] || 3478) || 3478;
+    let address = host;
+    try { address = (await dns.promises.lookup(host)).address; }
+    catch { return { ok: false, detalle: `No se resolvió ${host}` }; }
+    return await new Promise((resolve) => {
+      const sock = createSocket('udp4');
+      const txn = crypto.randomBytes(12);
+      const req = Buffer.alloc(20);
+      req.writeUInt16BE(0x0001, 0);
+      req.writeUInt16BE(0, 2);
+      req.writeUInt32BE(0x2112a442, 4);
+      txn.copy(req, 8);
+      let terminado = false;
+      const terminar = (v) => {
+        if (terminado) return;
+        terminado = true;
+        clearTimeout(timer);
+        try { sock.close(); } catch { /* ya cerrado */ }
+        resolve(v);
+      };
+      const timer = setTimeout(() => terminar({ ok: false, detalle: `Sin respuesta de ${host}:${port} (timeout)` }), timeoutMs);
+      sock.on('error', (e) => terminar({ ok: false, detalle: String(e?.message || e) }));
+      sock.on('message', (msg) => {
+        const responde = msg.length >= 20 && msg.readUInt16BE(0) === 0x0101;
+        terminar(responde
+          ? { ok: true, detalle: `STUN respondió en ${host}:${port}` }
+          : { ok: false, detalle: `Respuesta no-STUN de ${host}:${port}` });
+      });
+      sock.send(req, 0, req.length, port, address, (e) => {
+        if (e) terminar({ ok: false, detalle: String(e?.message || e) });
+      });
+    });
+  }
+
+  /** Salud del TURN (§39): sonda STUN a los servidores configurados, cacheada para el estado operativo. */
+  async verificarSaludTurn({ ahora = new Date(), timeoutMs = 1500 } = {}) {
+    const urls = this._urlsTurnConfiguradas();
+    if (!urls.length) {
+      this._turnSaludCache = { configurado: false, ok: null, checkedAt: null, detalle: 'TURN sin configurar (solo STUN público)' };
+      return this._turnSaludCache;
+    }
+    const servidores = [];
+    let okAlguno = false;
+    for (const url of urls.slice(0, 3)) {
+      const r = await this._probarServidorStun(url, timeoutMs);
+      servidores.push({ url, ok: r.ok, detalle: r.detalle });
+      if (r.ok) okAlguno = true;
+    }
+    this._turnSaludCache = {
+      configurado: true,
+      ok: okAlguno,
+      checkedAt: ahora.toISOString(),
+      detalle: okAlguno
+        ? `TURN operativo (${servidores.filter((s) => s.ok).length}/${servidores.length} servidores responden)`
+        : `Sin respuesta TURN: ${servidores.map((s) => s.detalle).join(' · ')}`,
+      servidores,
+    };
+    return this._turnSaludCache;
+  }
+
+  saludTurnCache() {
+    if (this._turnSaludCache) return this._turnSaludCache;
+    return {
+      configurado: this._urlsTurnConfiguradas().length > 0,
+      ok: null,
+      checkedAt: null,
+      detalle: 'Todavía no se hizo ningún chequeo del TURN',
+    };
+  }
+
+  /** Cola `turn_salud`: sondea a lo sumo cada 5 min y avisa solo al caer. */
+  async procesarSaludTurn({ ahora = new Date(), timeoutMs = 1500, minIntervaloMs = 5 * 60 * 1000 } = {}) {
+    const cachePrevio = this._turnSaludCache;
+    if (cachePrevio?.checkedAt) {
+      const edadMs = ahora.getTime() - new Date(cachePrevio.checkedAt).getTime();
+      if (Number.isFinite(edadMs) && edadMs >= 0 && edadMs < minIntervaloMs) {
+        return { procesados: 0, omitido: true, configurado: cachePrevio.configurado, ok: cachePrevio.ok };
+      }
+    }
+    const res = await this.verificarSaludTurn({ ahora, timeoutMs });
+    if (res.configurado && res.ok === false && cachePrevio?.ok !== false) {
+      try {
+        domainBus.emit('sistema.alerta', {
+          codigo: 'turn_caido',
+          mensaje: `El servidor TURN no responde: ${res.detalle}`,
+          valor: false,
+          umbral: true,
+        });
+      } catch { /* el aviso nunca debe tumbar el job */ }
+    }
+    return { procesados: 1, configurado: res.configurado, ok: res.ok, detalle: res.detalle };
   }
 
   senalarLlamada(user, b = {}) {
@@ -2621,6 +2727,190 @@ export class ConversacionesService {
   }
 
 
+  /** Catálogo Bot v2 (§15): herramientas de solo lectura para la IA del bot. */
+  _catalogoHerramientasIa() {
+    return [
+      { nombre: 'stock_producto', descripcion: 'Stock disponible y mínimo de un producto buscado por nombre, SKU o código de barras', parametros: { consulta: 'texto a buscar' } },
+      { nombre: 'ventas_periodo', descripcion: 'Cantidad y total de ventas confirmadas en un período', parametros: { desde: 'fecha AAAA-MM-DD (opcional, default hace 29 días)', hasta: 'fecha AAAA-MM-DD (opcional, default hoy)' } },
+      { nombre: 'saldo_caja', descripcion: 'Saldo total y por cuenta de caja, bancos y billeteras', parametros: {} },
+      { nombre: 'vencimientos', descripcion: 'Cheques de terceros por vencer y facturas por cobrar próximas a vencer', parametros: { dias: 'días hacia adelante (default 7, máximo 30)' } },
+      { nombre: 'ordenes_activas', descripcion: 'Órdenes de producción activas, cantidad por estado y próximas a objetivo', parametros: {} },
+      { nombre: 'resumen_hoy', descripcion: 'Resumen de hoy: ventas, compras y cajas abiertas', parametros: {} },
+    ];
+  }
+
+  async _ejecutarHerramientaIa(nombre, args = {}, user) {
+    const empresaId = this._empresaActiva(user);
+    const exigir = (permiso) => {
+      if (!hasPermission(user, permiso)) {
+        throw new Error(`No tenés permiso para eso (${permiso}). Pedile a un administrador que te lo asigne.`);
+      }
+    };
+    const repoDe = (model) => new BaseRepository({ model });
+    const isoFecha = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+    const normTxt = (v) => String(v || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+    const esFechaValida = (v) => /^\d{4}-\d{2}-\d{2}$/.test(String(v || ''));
+
+    if (nombre === 'stock_producto') {
+      exigir('inventario.ver');
+      const consulta = String(args.consulta || '').trim();
+      if (!consulta) throw new Error('Falta el producto a consultar.');
+      const q = normTxt(consulta);
+      const virtuales = new Set(repoDe(MODELS.ubicaciones).query().select('id', 'codigo', 'tipo').all()
+        .filter((u) => u.tipo === 'virtual' || String(u.codigo || '').startsWith('VIRT-'))
+        .map((u) => Number(u.id)));
+      const productos = repoDe(MODELS.productos).query().where('empresa_id', empresaId).limit(500).all()
+        .filter((p) => normTxt(`${p.nombre} ${p.sku} ${p.codigo_barras}`).includes(q)).slice(0, 5);
+      const quants = repoDe(MODELS.stock_quants).query().limit(5000).all();
+      return {
+        productos: productos.map((p) => {
+          const disp = quants.filter((x) => Number(x.producto_id) === Number(p.id) && !virtuales.has(Number(x.ubicacion_id)))
+            .reduce((acc, x) => acc + Number(x.cantidad || 0) - Number(x.cantidad_reservada || 0), 0);
+          return {
+            nombre: p.nombre, sku: p.sku || '', disponibles: disp,
+            stock_minimo: Number(p.stock_minimo || 0),
+            bajo_minimo: Number(p.stock_minimo || 0) > 0 && disp <= Number(p.stock_minimo || 0),
+          };
+        }),
+      };
+    }
+
+    if (nombre === 'ventas_periodo') {
+      exigir('ventas.ver');
+      const hoy = new Date();
+      const hasta = esFechaValida(args.hasta) ? String(args.hasta) : isoFecha(hoy);
+      let desde = esFechaValida(args.desde) ? String(args.desde) : '';
+      if (!desde) { const d = new Date(hoy); d.setDate(d.getDate() - 29); desde = isoFecha(d); }
+      if (desde > hasta) throw new Error('La fecha desde no puede ser posterior a la fecha hasta.');
+      const filas = repoDe(MODELS.ventas).query().where('empresa_id', empresaId)
+        .whereBetween('fecha', [desde, hasta]).limit(10000).all()
+        .filter((v) => ['Confirmada', 'Entregada'].includes(String(v.estado || '')));
+      const total = Number(filas.reduce((a, v) => a + Number(v.total || 0), 0).toFixed(2));
+      return {
+        desde, hasta, cantidad: filas.length, total,
+        ticket_promedio: filas.length ? Number((total / filas.length).toFixed(2)) : 0,
+      };
+    }
+
+    if (nombre === 'saldo_caja') {
+      exigir('tesoreria.ver');
+      const cuentas = repoDe(MODELS.cuentas).query().where('empresa_id', empresaId).where('activa', 1).all();
+      return {
+        total: Number(cuentas.reduce((a, c) => a + Number(c.saldo_actual || 0), 0).toFixed(2)),
+        cuentas: cuentas.slice(0, 10).map((c) => ({ nombre: c.nombre, tipo: c.tipo, moneda: c.moneda, saldo: Number(c.saldo_actual || 0) })),
+      };
+    }
+
+    if (nombre === 'vencimientos') {
+      const hoy = new Date();
+      const hoyStr = isoFecha(hoy);
+      const dias = Math.min(30, Math.max(0, Math.trunc(Number(args.dias) || 7)));
+      const hastaD = new Date(hoy); hastaD.setDate(hastaD.getDate() + dias);
+      const hastaStr = isoFecha(hastaD);
+      const salida = { desde: hoyStr, hasta: hastaStr };
+      let vioAlguno = false;
+      if (hasPermission(user, 'tesoreria.ver')) {
+        vioAlguno = true;
+        const cheques = repoDe(MODELS.cheques).query()
+          .where('origen', ORIGENES_CHEQUE.TERCEROS).where('estado', ESTADOS_CHEQUE.EN_CARTERA)
+          .whereBetween('fecha_pago', [hoyStr, hastaStr]).orderBy('fecha_pago', 'ASC').limit(10).all();
+        salida.cheques_terceros = cheques.map((c) => ({ numero: c.numero, fecha_pago: c.fecha_pago, monto: Number(c.monto || 0) }));
+        salida.cheques_total = Number(cheques.reduce((a, c) => a + Number(c.monto || 0), 0).toFixed(2));
+      }
+      if (hasPermission(user, 'ventas.ver')) {
+        vioAlguno = true;
+        const ventas = repoDe(MODELS.ventas).query().where('empresa_id', empresaId)
+          .whereIn('estado', [ESTADOS_VENTA.CONFIRMADA, ESTADOS_VENTA.ENTREGADA])
+          .whereBetween('fecha_vencimiento', [hoyStr, hastaStr]).orderBy('fecha_vencimiento', 'ASC').limit(1000).all();
+        salida.facturas_por_cobrar = ventas.slice(0, 10)
+          .map((v) => ({ numero: v.numero || `#${v.id}`, fecha_vencimiento: v.fecha_vencimiento, total: Number(v.total || 0) }));
+        salida.facturas_cantidad = ventas.length;
+      }
+      if (!vioAlguno) throw new Error('No tenés permiso para eso (tesoreria.ver). Pedile a un administrador que te lo asigne.');
+      return salida;
+    }
+
+    if (nombre === 'ordenes_activas') {
+      exigir('produccion.ver');
+      const plantillas = new Map(repoDe(MODELS.producto_plantillas).query().where('empresa_id', empresaId)
+        .select('id', 'nombre').limit(2000).all().map((x) => [Number(x.id), x.nombre || '']));
+      const activas = repoDe(MODELS.ordenes_produccion).query().where('empresa_id', empresaId).limit(5000).all()
+        .filter((o) => !['Completada', 'Entregada', 'Cancelada', 'Anulada'].includes(String(o.estado || '')))
+        .sort((a, b) => String(a.fecha_objetivo || '9999').localeCompare(String(b.fecha_objetivo || '9999')));
+      const porEstado = {};
+      for (const o of activas) porEstado[o.estado || 'Sin estado'] = (porEstado[o.estado || 'Sin estado'] || 0) + 1;
+      return {
+        cantidad: activas.length,
+        por_estado: porEstado,
+        proximas: activas.slice(0, 5).map((o) => ({
+          codigo: o.codigo || `#${o.id}`, producto: plantillas.get(Number(o.plantilla_id)) || '',
+          estado: o.estado || '', fecha_objetivo: o.fecha_objetivo || '',
+        })),
+      };
+    }
+
+    if (nombre === 'resumen_hoy') {
+      exigir('ventas.ver');
+      const hoyStr = isoFecha(new Date());
+      const ventasHoy = repoDe(MODELS.ventas).query().where('empresa_id', empresaId).where('fecha', hoyStr).limit(10000).all()
+        .filter((v) => ['Confirmada', 'Entregada'].includes(String(v.estado || '')));
+      const salida = {
+        ventas_hoy: {
+          cantidad: ventasHoy.length,
+          total: Number(ventasHoy.reduce((a, v) => a + Number(v.total || 0), 0).toFixed(2)),
+        },
+      };
+      if (hasPermission(user, 'compras.ver')) {
+        const comprasHoy = repoDe(MODELS.compras).query().where('empresa_id', empresaId).where('fecha', hoyStr).limit(10000).all()
+          .filter((c) => String(c.estado || '') === 'Confirmado');
+        salida.compras_hoy = {
+          cantidad: comprasHoy.length,
+          total: Number(comprasHoy.reduce((a, c) => a + Number(c.total || 0), 0).toFixed(2)),
+        };
+      }
+      if (hasPermission(user, 'tesoreria.ver')) {
+        const abiertas = repoDe(MODELS.caja_sesiones).query().where('empresa_id', empresaId).where('estado', 'Abierta').all();
+        salida.cajas_abiertas = abiertas.length;
+      }
+      return salida;
+    }
+
+    throw new Error(`Herramienta no soportada: ${nombre}.`);
+  }
+
+  _mensajesParaIa(user, { tipo = '', id = 0 } = {}) {
+    if (tipo === 'canal') {
+      const det = this.listarMensajesCanal(user, Number(id), { limite: 50 });
+      return det ? (det.mensajes || []) : null;
+    }
+    if (tipo === 'dm') {
+      const det = this.listarHiloDM(user, Number(id), { limite: 50 });
+      return det ? (det.mensajes || []) : null;
+    }
+    return null;
+  }
+
+  /** Resumen IA del hilo actual (§39): contexto acotado a los últimos 50 mensajes. */
+  async resumirHiloIa(user, destino = {}) {
+    const mensajes = this._mensajesParaIa(user, destino);
+    if (!mensajes) return null;
+    const resumen = await this.iaService.resumirHilo(user, mensajes);
+    return { resumen, mensajes_usados: mensajes.length };
+  }
+
+  /** Borrador IA de respuesta (§39): texto editable, nunca envío automático. */
+  async sugerirRespuestaIa(user, destino = {}) {
+    const mensajes = this._mensajesParaIa(user, destino);
+    if (!mensajes) return null;
+    let miNombre = '';
+    try {
+      const u = user?.id ? this.usuarioRepo.findById(Number(user.id)) : null;
+      miNombre = u ? this._nombreUsuario(u) : (user?.nombre || '');
+    } catch { miNombre = user?.nombre || ''; }
+    const borrador = await this.iaService.sugerirRespuesta(user, mensajes, { miNombre });
+    return { borrador, mensajes_usados: mensajes.length };
+  }
+
   async procesarComandoBot(user, textoCrudo) {
     const uid = this._validarParticipante(user);
     const empresaId = this._empresaActiva(user);
@@ -2652,6 +2942,11 @@ export class ConversacionesService {
       const m = texto.match(new RegExp(`^/?${prefijo}\\s+(.+)$`, 'i'));
       return m ? m[1].trim() : '';
     };
+    // Gate de permisos por comando: el bot responde con los datos del ERP,
+    // así que exige el mismo permiso que la pantalla correspondiente.
+    const puede = (permiso) => { try { return hasPermission(user, permiso); } catch { return false; } };
+    const sinPermiso = (permiso) => `No tenés permiso para eso (${permiso}). Pedile a un administrador que te lo asigne.`;
+
     const totalesPorDia = (repo, desdeIso, estadosOk) => {
       const mapa = new Map();
       const filas = repo.query().where('empresa_id', empresaId).where('fecha', '>=', desdeIso).all()
@@ -2688,6 +2983,7 @@ export class ConversacionesService {
         '',
         '**Gráficos y utilidades**',
         '`grafico flujo|costos|cronograma|calendario`',
+        '`reporte <nombre>` · `tablero <nombre>` — informes guardados',
         '`resumen` · `hora` · `adjunto <texto>`',
         '`ia <pregunta>` — consulta libre (si IA está activa)',
         '',
@@ -2722,17 +3018,17 @@ export class ConversacionesService {
         .where('responsable_id', uid)
         .all()
         .filter((x) => !['Completada', 'Cancelada'].includes(String(x.estado || '')));
-      return [
-        '**Resumen de hoy**',
-        `Ventas: **${ventasHoy.length}** por ${fmtM(ventasHoy.reduce((a, v) => a + Number(v.total || 0), 0))}`,
-        `Compras: **${comprasHoy.length}** por ${fmtM(comprasHoy.reduce((a, c) => a + Number(c.total || 0), 0))}`,
-        `Cajas abiertas: **${cajas.length}** (vendido ${fmtM(cajas.reduce((a, c) => a + Number(c.total_ventas || 0), 0))})`,
-        `Casos abiertos: **${casosAbiertos.length}**`,
-        `Tus tareas pendientes: **${misTareas.length}**`,
-      ].join('\n');
+      const secciones = ['**Resumen de hoy**'];
+      if (puede('ventas.ver')) secciones.push(`Ventas: **${ventasHoy.length}** por ${fmtM(ventasHoy.reduce((a, v) => a + Number(v.total || 0), 0))}`);
+      if (puede('compras.ver')) secciones.push(`Compras: **${comprasHoy.length}** por ${fmtM(comprasHoy.reduce((a, c) => a + Number(c.total || 0), 0))}`);
+      if (puede('tesoreria.ver')) secciones.push(`Cajas abiertas: **${cajas.length}** (vendido ${fmtM(cajas.reduce((a, c) => a + Number(c.total_ventas || 0), 0))})`);
+      if (puede('casos.ver')) secciones.push(`Casos abiertos: **${casosAbiertos.length}**`);
+      secciones.push(`Tus tareas pendientes: **${misTareas.length}**`);
+      return secciones.join('\n');
     }
 
     if (t.includes('vencimiento')) {
+      if (!puede('ventas.ver')) return sinPermiso('ventas.ver');
       const hoy = new Date().toISOString().slice(0, 10);
       const filas = new BaseRepository({ model: MODELS.ventas }).query()
         .where('empresa_id', empresaId)
@@ -2746,6 +3042,7 @@ export class ConversacionesService {
     }
 
     if (t.includes('stock bajo') || t.includes('poco stock')) {
+      if (!puede('inventario.ver')) return sinPermiso('inventario.ver');
       const quantRepo = new BaseRepository({ model: MODELS.stock_quants });
       const productos = new BaseRepository({ model: MODELS.productos }).query()
         .where('empresa_id', empresaId)
@@ -2762,6 +3059,7 @@ export class ConversacionesService {
     }
 
     if (t.startsWith('contacto')) {
+      if (!puede('contactos.ver')) return sinPermiso('contactos.ver');
       const termino = texto.replace(/^\/?contactos?\s*/i, '').trim();
       if (!termino) return 'Escribí **contacto** seguido del nombre, CUIT, email o ID, por ejemplo: `contacto maria` o `contacto 42`.';
       const repo = repoDe(MODELS.contactos);
@@ -2791,6 +3089,88 @@ export class ConversacionesService {
         cuerpo: `Encontré **${filas.length}** adjunto(s) para «${termino}». Te los mando acá abajo:`,
         adjuntos: filas.map((m) => ({ url: m.adjunto_url, nombre: m.adjunto_nombre || 'Adjunto' })),
       };
+    }
+
+    if (t.startsWith('reporte') || t.startsWith('tablero')) {
+      const esTablero = t.startsWith('tablero');
+      const termino = texto.replace(/^\/?(?:reportes?|tableros?)\s*/i, '').trim();
+      const modBi = await import('../../base/services/reportesBiService.js');
+      const svcBi = modBi.defaultReportesBiService;
+      const buscarPorNombre = (filas) => {
+        const q = norm(termino);
+        return filas.find((f) => norm(f.nombre || '') === q) || filas.find((f) => norm(f.nombre || '').includes(q)) || null;
+      };
+      const armarAdjuntoBi = (nombre, svg) => ({ dataUrl: `data:image/svg+xml;base64,${Buffer.from(svg, 'utf8').toString('base64')}`, nombre });
+      const fmtValorBot = (v) => {
+        if (v === null || v === undefined || v === '') return '—';
+        return Number.isFinite(Number(v)) && typeof v === 'number' ? fmtN(v) : String(v);
+      };
+      try {
+        if (!esTablero) {
+          const disponibles = svcBi.listarDefiniciones(user);
+          if (!termino) {
+            const nombres = disponibles.slice(0, 10).map((d) => `**${d.nombre}**`).join(' · ');
+            return `Escribí **reporte** seguido del nombre, por ejemplo: \`reporte ${disponibles[0]?.nombre || 'Ventas por canal'}\`. Disponibles: ${nombres || 'ninguno todavía (crealos en Configuración → Reportes a medida)'}.`;
+          }
+          const def = buscarPorNombre(disponibles);
+          if (!def) return `No encontré un reporte guardado que coincida con «${termino}». Disponibles: ${disponibles.slice(0, 10).map((d) => `**${d.nombre}**`).join(' · ') || 'ninguno'}.`;
+          const res = svcBi.ejecutarDefinicion(Number(def.id), user);
+          const columnas = res.columnas || [];
+          const lineas = columnas.length
+            ? (res.filas || []).slice(0, 12).map((f) => columnas.map((c) => `${c.label || c.campo}: ${fmtValorBot(f[c.campo])}`).join(' · '))
+            : [];
+          const cuerpo = [`**${def.nombre}** (${res.filas.length} fila(s)):`, ...lineas].join('\n');
+          const catCampo = columnas[0]?.campo;
+          const seriesCols = columnas.slice(1).filter((c) => (res.filas || []).some((f) => Number.isFinite(Number(f[c.campo])))).slice(0, 2);
+          if (catCampo && seriesCols.length && (res.filas || []).length) {
+            const svg = this._svgBarrasBot({
+              titulo: String(def.nombre).slice(0, 60),
+              series: seriesCols.map((c, i) => ({
+                nombre: c.label || c.campo,
+                color: ['#2563eb', '#16a34a'][i] || '#2563eb',
+                datos: (res.filas || []).slice(0, 14).map((f) => ({ etiqueta: String(f[catCampo] ?? '').slice(0, 14), valor: Number(f[c.campo]) || 0 })),
+              })),
+            });
+            return { cuerpo, adjunto: armarAdjuntoBi('reporte.svg', svg) };
+          }
+          return cuerpo;
+        }
+
+        const disponibles = svcBi.listarTableros();
+        if (!termino) {
+          const nombres = disponibles.slice(0, 10).map((d) => `**${d.nombre}**`).join(' · ');
+          return `Escribí **tablero** seguido del nombre, por ejemplo: \`tablero ${disponibles[0]?.nombre || 'Panel del dueño'}\`. Disponibles: ${nombres || 'ninguno todavía (crealos en Tableros e informes)'}.`;
+        }
+        const tab = buscarPorNombre(disponibles);
+        if (!tab) return `No encontré un tablero que coincida con «${termino}». Disponibles: ${disponibles.slice(0, 10).map((d) => `**${d.nombre}**`).join(' · ') || 'ninguno'}.`;
+        const res = svcBi.ejecutarTablero(Number(tab.id), user);
+        const lineas = [];
+        const filasSvg = [];
+        for (const w of res.widgets || []) {
+          if (w.error) { lineas.push(`**${w.titulo}**: no se pudo cargar (${w.error})`); continue; }
+          if (w.tipo === 'kpi') {
+            const v = fmtValorBot(w.valor);
+            lineas.push(`**${w.titulo}**: ${v}`);
+            filasSvg.push(`${w.titulo}: ${v}`);
+          } else {
+            const columnas = w.columnas || [];
+            lineas.push(`**${w.titulo}**: ${w.total ?? (w.filas || []).length} fila(s)`);
+            for (const f of (w.filas || []).slice(0, 3)) {
+              const lineaFila = columnas.map((c) => `${c.label || c.campo}: ${fmtValorBot(f[c.campo])}`).join(' · ');
+              lineas.push(`- ${lineaFila}`);
+              if (filasSvg.length < 14) filasSvg.push(`${w.titulo}: ${lineaFila}`);
+            }
+          }
+        }
+        const cuerpo = [`**${res.tablero?.nombre || tab.nombre}**:`, ...lineas].join('\n');
+        if (filasSvg.length) {
+          const svg = this._svgListaBot({ titulo: String(res.tablero?.nombre || tab.nombre).slice(0, 60), filas: filasSvg.slice(0, 14) });
+          return { cuerpo, adjunto: armarAdjuntoBi('tablero.svg', svg) };
+        }
+        return cuerpo;
+      } catch (err) {
+        return `No pude ejecutar el ${esTablero ? 'tablero' : 'reporte'}: ${String(err?.message || err)}`;
+      }
     }
 
     const comparativoCostosBot = async () => {
@@ -2823,6 +3203,7 @@ export class ConversacionesService {
       const etiquetaDia = (iso) => `${iso.slice(8, 10)}/${iso.slice(5, 7)}`;
       const armarAdjunto = (nombre, svg) => ({ dataUrl: `data:image/svg+xml;base64,${Buffer.from(svg, 'utf8').toString('base64')}`, nombre });
       if (tipo === 'flujo' || tipo === 'caja') {
+        if (!puede('tesoreria.ver')) return sinPermiso('tesoreria.ver');
         const desde = desdeDe(13);
         const ventasPorDia = totalesPorDia(repoDe(MODELS.ventas), desde, ['Confirmada', 'Entregada']);
         const comprasPorDia = totalesPorDia(repoDe(MODELS.compras), desde, ['Confirmado']);
@@ -2836,6 +3217,7 @@ export class ConversacionesService {
         return { cuerpo: 'Acá va el gráfico de flujo de caja de los últimos 14 días.', adjunto: armarAdjunto('grafico-flujo.svg', svg) };
       }
       if (tipo === 'costos' || tipo === 'margen') {
+        if (!puede('inventario.ver')) return sinPermiso('inventario.ver');
         const { res: resCostos, columnas: colsCostos } = await comparativoCostosBot();
         if (!colsCostos.length) return 'No hay productos con precio para armar el comparativo de costos.';
         const svg = this._svgComparativoBot({
@@ -2846,6 +3228,7 @@ export class ConversacionesService {
         return { cuerpo: `Acá va el comparativo de costos por modelo (promedios, canal Web · 6 cuotas): **${colsCostos.length}** modelos, margen promedio **${Number(resCostos.resumen?.margen_promedio_pct || 0).toLocaleString('es-AR', { maximumFractionDigits: 1 })}%**.`, adjunto: armarAdjunto('comparativo-costos.svg', svg) };
       }
       if (tipo === 'cronograma' || tipo === 'ordenes') {
+        if (!puede('produccion.ver')) return sinPermiso('produccion.ver');
         const plantillasCron = new Map(repoDe(MODELS.producto_plantillas).query().select('id', 'nombre').limit(2000).all().filter(deMiEmpresa).map((x) => [Number(x.id), x.nombre || '']));
         const activas = repoDe(MODELS.ordenes_produccion).query().where('empresa_id', empresaId).all()
           .filter((o) => !['Completada', 'Entregada', 'Cancelada', 'Anulada'].includes(String(o.estado || '')))
@@ -2856,6 +3239,7 @@ export class ConversacionesService {
         return { cuerpo: `Acá va el cronograma: **${activas.length}** órdenes activas ordenadas por fecha objetivo.`, adjunto: armarAdjunto('cronograma.svg', svg) };
       }
       if (tipo === 'calendario' || tipo === 'agenda') {
+        if (!puede('proyectos.ver')) return sinPermiso('proyectos.ver');
         const mod = await import('../../proyectos/services/eventoService.js');
         const desde = isoDia(hoyDate);
         const hastaDate = new Date(hoyDate); hastaDate.setDate(hastaDate.getDate() + 13);
@@ -2867,6 +3251,7 @@ export class ConversacionesService {
         return { cuerpo: `Acá va el calendario: **${eventos.length}** eventos de los próximos 14 días.`, adjunto: armarAdjunto('calendario.svg', svg) };
       }
       if (tipo === 'cuadro') {
+        if (!puede('inventario.ver')) return sinPermiso('inventario.ver');
         const { getCuadroStock } = await import('../../inventario/services/stockProyeccionHelper.js');
         const cuadro = getCuadroStock();
         if (!cuadro.categorias.length) return 'No hay productos con existencias para armar el cuadro de stock.';
@@ -2877,6 +3262,7 @@ export class ConversacionesService {
         };
       }
       if (tipo === 'stock' || tipo === 'existencias' || tipo === 'inventario') {
+        if (!puede('inventario.ver')) return sinPermiso('inventario.ver');
         const quantRepo = new BaseRepository({ model: MODELS.stock_quants });
         const productos = new BaseRepository({ model: MODELS.productos }).query()
           .limit(500)
@@ -2903,6 +3289,7 @@ export class ConversacionesService {
     }
 
     if (t === 'cronograma') {
+      if (!puede('produccion.ver')) return sinPermiso('produccion.ver');
       const plantillasCronTxt = new Map(repoDe(MODELS.producto_plantillas).query().select('id', 'nombre').limit(2000).all().filter(deMiEmpresa).map((x) => [Number(x.id), x.nombre || '']));
       const activasTxt = repoDe(MODELS.ordenes_produccion).query().where('empresa_id', empresaId).all()
         .filter((o) => !['Completada', 'Entregada', 'Cancelada', 'Anulada'].includes(String(o.estado || '')))
@@ -2914,6 +3301,7 @@ export class ConversacionesService {
     }
 
     if (t === 'costos' || t === 'margen') {
+      if (!puede('inventario.ver')) return sinPermiso('inventario.ver');
       const { columnas: colsCostosTxt } = await comparativoCostosBot();
       if (!colsCostosTxt.length) return 'No hay productos con precio para armar el comparativo de costos.';
       const lineasCostosTxt = colsCostosTxt.map((c) => `**${c.nombre}**: precio ${fmtM(c.precio)} · costo ${fmtM(c.costo_civa)} · margen **${fmtM(c.margen)} (${Number(c.margen_pct).toLocaleString('es-AR', { maximumFractionDigits: 1 })}%)**`);
@@ -2921,6 +3309,7 @@ export class ConversacionesService {
     }
 
     if (t === 'agenda' || t === 'calendario' || t.startsWith('agenda ') || t.includes('que tengo hoy') || t.includes('que tengo manana')) {
+      if (!puede('proyectos.ver')) return sinPermiso('proyectos.ver');
       const mod = await import('../../proyectos/services/eventoService.js');
       const hoyDate = new Date();
       const desde = isoDia(hoyDate);
@@ -2933,6 +3322,7 @@ export class ConversacionesService {
     }
 
     if (t.startsWith('orden')) {
+      if (!puede('produccion.ver')) return sinPermiso('produccion.ver');
       const termino = argTrasPrefijo('orden') || argTrasPrefijo('órden');
       if (!termino) return 'Escribí **orden** seguida del código, nombre o ID, por ejemplo: `orden OP-0012` o `orden 42`.';
       const repo = repoDe(MODELS.ordenes_produccion);
@@ -2954,6 +3344,7 @@ export class ConversacionesService {
     }
 
     if (t.startsWith('compra ')) {
+      if (!puede('compras.ver')) return sinPermiso('compras.ver');
       const termino = argTrasPrefijo('compra');
       if (termino) {
         const repo = repoDe(MODELS.compras);
@@ -2972,6 +3363,7 @@ export class ConversacionesService {
     }
 
     if (t.includes('compra')) {
+      if (!puede('compras.ver')) return sinPermiso('compras.ver');
       const hoy = new Date().toISOString().slice(0, 10);
       const filas = new BaseRepository({ model: MODELS.compras }).query()
         .where('empresa_id', empresaId)
@@ -2983,6 +3375,7 @@ export class ConversacionesService {
     }
 
     if (t.includes('caso')) {
+      if (!puede('casos.ver')) return sinPermiso('casos.ver');
       const filas = new BaseRepository({ model: MODELS.casos }).query()
         .where('empresa_id', empresaId)
         .all()
@@ -2994,6 +3387,7 @@ export class ConversacionesService {
     }
 
     if (t.startsWith('stock')) {
+      if (!puede('inventario.ver')) return sinPermiso('inventario.ver');
       const termino = texto.replace(/^stock\s*/i, '').trim();
       if (!termino) return 'Escribí **stock** seguido del nombre o código, por ejemplo: `stock zapato`.';
       const q = norm(termino);
@@ -3014,6 +3408,7 @@ export class ConversacionesService {
     }
 
     if (t.includes('caja') || t.includes('arqueo') || t.includes('sesion')) {
+      if (!puede('tesoreria.ver')) return sinPermiso('tesoreria.ver');
       const repo = new BaseRepository({ model: MODELS.caja_sesiones });
       const abiertas = repo.query()
         .where('empresa_id', empresaId)
@@ -3030,6 +3425,7 @@ export class ConversacionesService {
     }
 
     if (t.includes('venta')) {
+      if (!puede('ventas.ver')) return sinPermiso('ventas.ver');
       const terminoVenta = t.startsWith('venta ') ? argTrasPrefijo('venta') : '';
       if (terminoVenta && !/^(de hoy|del dia|hoy)$/.test(norm(terminoVenta))) {
         const repo = repoDe(MODELS.ventas);
@@ -3083,7 +3479,12 @@ export class ConversacionesService {
       const pregunta = argTrasPrefijo('ia');
       if (!pregunta) return 'Escribí tu pregunta después de ia: `ia <pregunta>`.';
       try {
-        return await this.iaService.preguntar(user, pregunta);
+        // Bot v2 (§15): la IA elige una herramienta de solo lectura (con su
+        // propio permiso) y redacta solo con los datos que devuelve.
+        return await this.iaService.preguntarConHerramientas(user, pregunta, {
+          herramientas: this._catalogoHerramientasIa(),
+          ejecutar: (nombre, argumentos) => this._ejecutarHerramientaIa(nombre, argumentos, user),
+        });
       } catch (err) {
         return `No pude responder eso ahora: ${err.message}`;
       }

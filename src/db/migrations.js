@@ -71,6 +71,63 @@ function registrarPaso(db, id, detalle = '') {
     .run(id, String(detalle || '').slice(0, 200));
 }
 
+/**
+ * Versión de esquema de la base (§18): no hay un número único porque el DDL
+ * sale de los modelos declarativos (expansión aditiva en cada arranque);
+ * la versión ES el conjunto de pasos registrados en `schema_migraciones`.
+ * Toda base declara así su versión revisando este registro.
+ */
+export function versionEsquema(db) {
+  const aplicadas = listarMigracionesAplicadas(db);
+  const ultima = aplicadas[aplicadas.length - 1] || null;
+  return {
+    pasos_aplicados: aplicadas.length,
+    ultimo_paso: ultima?.id || null,
+    ultimo_en: ultima?.aplicada_en || null,
+    pasos: aplicadas.map((p) => p.id),
+  };
+}
+
+/**
+ * Gate de respaldo antes de migrar (§18): en producción (o con
+ * VAGNORA_REQUIRE_BACKUP_GATE=1) una base EXISTENTE no se migra sin un
+ * restore drill verificado (resultado 'ok') dentro de la ventana. Bases
+ * nuevas (sin tablas) no se gatean; DEMO_MODE y el bypass explícito
+ * VAGNORA_SKIP_BACKUP_GATE=1 omiten el gate (emergencia documentada).
+ */
+export function gateRespaldoHabilitado(env = process.env) {
+  if (env.VAGNORA_SKIP_BACKUP_GATE === '1') return false;
+  if (env.DEMO_MODE === 'true') return false;
+  return env.VAGNORA_REQUIRE_BACKUP_GATE === '1' || env.NODE_ENV === 'production';
+}
+
+export function respaldoVerificadoReciente(db, { dias = 35, ahora = new Date() } = {}) {
+  if (!existeTabla(db, 'restore_drills')) return null;
+  try {
+    const row = db.prepare("SELECT ejecutado_en FROM restore_drills WHERE resultado = 'ok' ORDER BY ejecutado_en DESC LIMIT 1").get();
+    if (!row?.ejecutado_en) return null;
+    const fecha = new Date(String(row.ejecutado_en).replace(' ', 'T'));
+    if (Number.isNaN(fecha.getTime())) return null;
+    const edadDias = (ahora.getTime() - fecha.getTime()) / 86400000;
+    return edadDias <= dias ? { ejecutado_en: row.ejecutado_en, edad_dias: Math.round(edadDias * 10) / 10 } : null;
+  } catch {
+    return null;
+  }
+}
+
+export function verificarGateRespaldo(db, { env = process.env } = {}) {
+  if (!gateRespaldoHabilitado(env)) return { omitido: true, motivo: 'gate no activo' };
+  if (!existeTabla(db, 'usuarios')) return { omitido: true, motivo: 'base nueva' };
+  const dias = Math.max(1, Number(env.VAGNORA_BACKUP_GATE_DIAS) || 35);
+  const respaldo = respaldoVerificadoReciente(db, { dias });
+  if (respaldo) return { ok: true, ...respaldo };
+  throw new Error(
+    `Migración bloqueada: esta base no tiene un restore drill verificado (ok) en los últimos ${dias} días. `
+    + 'Hacé un respaldo y corré el ensayo de recuperación desde Seguridad operativa antes de actualizar, '
+    + 'o definí VAGNORA_SKIP_BACKUP_GATE=1 para forzar el arranque (emergencia).',
+  );
+}
+
 export function listarMigracionesAplicadas(db) {
   asegurarRegistroMigraciones(db);
   return db.prepare('SELECT id, aplicada_en, detalle FROM schema_migraciones ORDER BY aplicada_en ASC, id ASC').all();

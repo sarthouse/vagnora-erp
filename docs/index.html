@@ -52,6 +52,7 @@
         root.classList.toggle('docs-light', !nextDark);
         try { localStorage.setItem('vgn-docs-theme', nextDark ? 'dark' : 'light'); } catch (e) { /* sin storage */ }
         sync();
+        if (window.__vgnMermaidTheme) window.__vgnMermaidTheme();
       });
     })();
   </script>
@@ -66,10 +67,301 @@
       loadSidebar: true,
       subMaxLevel: 2,
       auto2top: true,
-      search: 'auto',
+      // Búsqueda acotada al contenido público: el roadmap, el historial y
+      // las reglas internas no ensucian los resultados de quien busca cómo usar algo.
+      search: {
+        paths: [
+          'README.md',
+          'PRIMERA_IMPLEMENTACION.md',
+          'PRODUCCION.md',
+          'INTEGRACIONES.md',
+          'MANUAL.md',
+          'MODULOS.md',
+          'API_PUBLICA.md',
+          'ARQUITECTURA.md',
+          'FLUJOS_FUNCIONALES.md',
+          'SPECS_TECNICAS.md',
+          'SEGURIDAD_OPERATIVA.md',
+          'COMPONENTES.md',
+          'ui-tokens.md',
+          'CAMBIOS.md',
+          'PRESENTACIONES.md',
+          'PRESENTACION_GRAFICA.md',
+          'PRESENTACION_CALZADO.md',
+          'PRESENTACION_SERVICIOS.md',
+          'PRESENTACION_TEXTIL.md',
+          'PRESENTACION_CARPINTERIA.md',
+        ],
+        placeholder: 'Buscar en la documentación',
+        noData: 'Sin resultados',
+        depth: 2,
+        hideOtherSidebarContent: true,
+      },
     };
   </script>
   <script src="https://cdn.jsdelivr.net/npm/docsify@4/lib/docsify.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/docsify@4/lib/plugins/search.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/mermaid@10.9.3/dist/mermaid.min.js"></script>
+  <script>
+    // Visor Mermaid interactivo para los bloques ```mermaid:
+    // tras cada navegación se convierten los <pre> de código en diagramas
+    // con zoom (botones, rueda y pinch), arrastre, ajuste a pantalla,
+    // apertura en modal y pantalla completa; se re-renderizan al cambiar
+    // el tema claro/oscuro.
+    (function () {
+      var iniciado = false;
+      var contadorModal = 0;
+      function temaActual() {
+        var root = document.documentElement;
+        if (root.classList.contains('docs-dark')) return 'dark';
+        if (root.classList.contains('docs-light')) return 'default';
+        return window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'default';
+      }
+      function inicializar() {
+        if (!window.mermaid) return;
+        var dark = temaActual() === 'dark';
+        // Paleta de marca: azules de confianza, ámbar para procesos y
+        // verde/violeta para salidas; las mismas variables tiñen nodos,
+        // aristas y estados en ambos temas.
+        var variables = dark ? {
+          darkMode: true,
+          primaryColor: '#14304d', primaryBorderColor: '#7db4ea', primaryTextColor: '#e6f0fa',
+          secondaryColor: '#3a2d12', secondaryBorderColor: '#e3b341', secondaryTextColor: '#fdeed3',
+          tertiaryColor: '#123326', tertiaryBorderColor: '#4cc38a', tertiaryTextColor: '#d9f5e6',
+          lineColor: '#7db4ea', textColor: '#dbe4ee',
+          nodeBorder: '#7db4ea', mainBkg: '#14304d', clusterBkg: '#101f30', clusterBorder: '#7db4ea',
+          edgeLabelBackground: '#0d1b29',
+        } : {
+          primaryColor: '#e8eff7', primaryBorderColor: '#2f6fb2', primaryTextColor: '#16283c',
+          secondaryColor: '#fdf3e0', secondaryBorderColor: '#b07d1e', secondaryTextColor: '#3a2a08',
+          tertiaryColor: '#e7f4ec', tertiaryBorderColor: '#2e7d4f', tertiaryTextColor: '#123524',
+          lineColor: '#33506b', textColor: '#243447',
+          nodeBorder: '#2f6fb2', mainBkg: '#e8eff7', clusterBkg: '#f2f6fb', clusterBorder: '#2f6fb2',
+          edgeLabelBackground: '#ffffff',
+        };
+        window.mermaid.initialize({
+          startOnLoad: false,
+          theme: dark ? 'dark' : 'default',
+          securityLevel: 'strict',
+          flowchart: { htmlLabels: true, curve: 'basis' },
+          themeVariables: variables,
+        });
+        iniciado = true;
+      }
+
+      function tamanoSvg(svg) {
+        if (!svg) return null;
+        var vb = svg.viewBox && svg.viewBox.baseVal;
+        if (vb && vb.width > 0 && vb.height > 0) return { w: vb.width, h: vb.height };
+        var r = svg.getBoundingClientRect();
+        return r.width > 0 ? { w: r.width, h: r.height } : null;
+      }
+
+      function crearViewer(divMermaid, esModal) {
+        var svg = divMermaid.querySelector('svg');
+        if (!svg || divMermaid.closest('.mermaid-viewer')) return null;
+        var tam = tamanoSvg(svg);
+        if (tam) { svg.setAttribute('width', String(Math.round(tam.w))); svg.setAttribute('height', String(Math.round(tam.h))); svg.style.maxWidth = 'none'; }
+
+        var viewer = document.createElement('div');
+        viewer.className = 'mermaid-viewer' + (esModal ? ' mermaid-viewer-modal' : '');
+        var toolbar = document.createElement('div');
+        toolbar.className = 'mermaid-toolbar';
+        toolbar.innerHTML =
+          '<button type="button" data-act="out" title="Alejar" aria-label="Alejar">−</button>'
+          + '<button type="button" data-act="fit" class="mermaid-zoom-label" title="Ajustar a la pantalla">100%</button>'
+          + '<button type="button" data-act="in" title="Acercar" aria-label="Acercar">+</button>'
+          + (esModal ? '' : '<button type="button" data-act="expand" title="Abrir en grande" aria-label="Abrir en grande">⤢</button>')
+          + '<button type="button" data-act="full" title="Pantalla completa" aria-label="Pantalla completa">⛶</button>';
+        var viewport = document.createElement('div');
+        viewport.className = 'mermaid-viewport';
+        viewport.tabIndex = 0;
+        viewport.setAttribute('aria-label', 'Diagrama: arrastrar para mover, rueda o botones para zoom');
+        var canvas = document.createElement('div');
+        canvas.className = 'mermaid-canvas';
+        viewport.appendChild(canvas);
+        viewer.appendChild(toolbar);
+        viewer.appendChild(viewport);
+        divMermaid.parentNode.insertBefore(viewer, divMermaid.nextSibling);
+        canvas.appendChild(divMermaid);
+
+        var estado = { escala: 1, x: 0, y: 0 };
+        var etiqueta = toolbar.querySelector('[data-act="fit"]');
+        function aplicar() {
+          canvas.style.transform = 'translate(' + estado.x + 'px,' + estado.y + 'px) scale(' + estado.escala + ')';
+          etiqueta.textContent = Math.round(estado.escala * 100) + '%';
+        }
+        function ajustar() {
+          var t = tamanoSvg(divMermaid.querySelector('svg'));
+          if (!t) return;
+          var vw = viewport.clientWidth || 600;
+          var vh = viewport.clientHeight || 380;
+          estado.escala = Math.max(0.05, Math.min(vw / t.w, vh / t.h) * 0.96);
+          estado.x = (vw - t.w * estado.escala) / 2;
+          estado.y = (vh - t.h * estado.escala) / 2;
+          aplicar();
+        }
+        function zoomEn(px, py, factor) {
+          var nueva = Math.min(6, Math.max(0.05, estado.escala * factor));
+          var ratio = nueva / estado.escala;
+          estado.x = px - (px - estado.x) * ratio;
+          estado.y = py - (py - estado.y) * ratio;
+          estado.escala = nueva;
+          aplicar();
+        }
+        function centro() { return { x: viewport.clientWidth / 2, y: viewport.clientHeight / 2 }; }
+
+        toolbar.addEventListener('click', function (ev) {
+          var btn = ev.target.closest('button[data-act]');
+          if (!btn) return;
+          var act = btn.dataset.act;
+          var c = centro();
+          if (act === 'in') zoomEn(c.x, c.y, 1.25);
+          else if (act === 'out') zoomEn(c.x, c.y, 1 / 1.25);
+          else if (act === 'fit') ajustar();
+          else if (act === 'expand') abrirModal(divMermaid.dataset.source || '');
+          else if (act === 'full') {
+            if (document.fullscreenElement) { document.exitFullscreen(); }
+            else if (viewer.requestFullscreen) { viewer.requestFullscreen().catch(function () { abrirModal(divMermaid.dataset.source || ''); }); }
+            else abrirModal(divMermaid.dataset.source || '');
+          }
+        });
+
+        var punteros = new Map();
+        var ultimoPinch = 0;
+        viewport.addEventListener('pointerdown', function (ev) {
+          viewport.setPointerCapture(ev.pointerId);
+          punteros.set(ev.pointerId, { x: ev.clientX, y: ev.clientY });
+          viewport.classList.add('arrastrando');
+          if (punteros.size === 1) viewport.dataset.inicioX = String(ev.clientX - estado.x);
+          if (punteros.size === 1) viewport.dataset.inicioY = String(ev.clientY - estado.y);
+          ultimoPinch = 0;
+        });
+        viewport.addEventListener('pointermove', function (ev) {
+          if (!punteros.has(ev.pointerId)) return;
+          punteros.set(ev.pointerId, { x: ev.clientX, y: ev.clientY });
+          if (punteros.size === 2) {
+            var pts = [...punteros.values()];
+            var dist = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
+            var rect = viewport.getBoundingClientRect();
+            if (ultimoPinch > 0 && dist > 0) zoomEn((pts[0].x + pts[1].x) / 2 - rect.left, (pts[0].y + pts[1].y) / 2 - rect.top, dist / ultimoPinch);
+            ultimoPinch = dist;
+            return;
+          }
+          estado.x = ev.clientX - Number(viewport.dataset.inicioX || 0);
+          estado.y = ev.clientY - Number(viewport.dataset.inicioY || 0);
+          aplicar();
+        });
+        function soltar(ev) {
+          punteros.delete(ev.pointerId);
+          if (!punteros.size) viewport.classList.remove('arrastrando');
+        }
+        viewport.addEventListener('pointerup', soltar);
+        viewport.addEventListener('pointercancel', soltar);
+        viewport.addEventListener('wheel', function (ev) {
+          ev.preventDefault();
+          var rect = viewport.getBoundingClientRect();
+          zoomEn(ev.clientX - rect.left, ev.clientY - rect.top, Math.exp(-ev.deltaY * 0.0015));
+        }, { passive: false });
+        viewport.addEventListener('dblclick', function () { ajustar(); });
+        viewport.addEventListener('keydown', function (ev) {
+          var c = centro();
+          if (ev.key === '+' || ev.key === '=') { zoomEn(c.x, c.y, 1.25); ev.preventDefault(); }
+          else if (ev.key === '-') { zoomEn(c.x, c.y, 1 / 1.25); ev.preventDefault(); }
+          else if (ev.key === '0') { ajustar(); ev.preventDefault(); }
+        });
+        document.addEventListener('fullscreenchange', function () {
+          setTimeout(ajustar, 60);
+        });
+
+        viewer._vgnCtrl = { ajustar: ajustar, aplicar: aplicar };
+        ajustar();
+        return viewer;
+      }
+
+      function realzarViewers() {
+        document.querySelectorAll('.markdown-section .mermaid').forEach(function (div) {
+          if (!div.querySelector('svg')) return;
+          try { crearViewer(div, false); } catch (err) { console.warn('[mermaid] No se pudo envolver un diagrama:', err && err.message ? err.message : err); }
+        });
+      }
+
+      function abrirModal(fuente) {
+        if (!window.mermaid || !fuente) return;
+        if (!iniciado) inicializar();
+        contadorModal++;
+        var overlay = document.createElement('div');
+        overlay.className = 'mermaid-modal-overlay';
+        var caja = document.createElement('div');
+        caja.className = 'mermaid-modal-box';
+        var cerrar = document.createElement('button');
+        cerrar.type = 'button';
+        cerrar.className = 'mermaid-modal-cerrar';
+        cerrar.textContent = '×';
+        cerrar.title = 'Cerrar (Esc)';
+        cerrar.setAttribute('aria-label', 'Cerrar');
+        caja.appendChild(cerrar);
+        overlay.appendChild(caja);
+        document.body.appendChild(overlay);
+        function cerrarModal() {
+          overlay.remove();
+          document.removeEventListener('keydown', alTecla, true);
+        }
+        function alTecla(ev) { if (ev.key === 'Escape') cerrarModal(); }
+        document.addEventListener('keydown', alTecla, true);
+        cerrar.addEventListener('click', cerrarModal);
+        overlay.addEventListener('click', function (ev) { if (ev.target === overlay) cerrarModal(); });
+        window.mermaid.render('vgn-mermaid-modal-' + contadorModal, fuente).then(function (res) {
+          var div = document.createElement('div');
+          div.className = 'mermaid';
+          div.dataset.source = fuente;
+          div.innerHTML = res.svg;
+          caja.appendChild(div);
+          crearViewer(div, true);
+        }).catch(function (err) {
+          console.warn('[mermaid] No se pudo abrir el diagrama en grande:', err && err.message ? err.message : err);
+          cerrarModal();
+        });
+      }
+
+      function renderizar() {
+        if (!window.mermaid) return;
+        if (!iniciado) inicializar();
+        document.querySelectorAll('.markdown-section pre[data-lang="mermaid"], .markdown-section pre > code.language-mermaid, .markdown-section pre.language-mermaid').forEach(function (nodo) {
+          var pre = nodo.tagName === 'PRE' ? nodo : nodo.closest('pre');
+          if (!pre || pre.dataset.mermaidConvertido) return;
+          pre.dataset.mermaidConvertido = '1';
+          var div = document.createElement('div');
+          div.className = 'mermaid';
+          div.dataset.source = pre.textContent;
+          div.textContent = pre.textContent;
+          pre.replaceWith(div);
+        });
+        var pendientes = document.querySelectorAll('.mermaid:not([data-processed])');
+        if (pendientes.length) {
+          window.mermaid.run({ nodes: pendientes }).then(function () {
+            realzarViewers();
+          }).catch(function (err) {
+            console.warn('[mermaid] No se pudo renderizar un diagrama:', err && err.message ? err.message : err);
+            realzarViewers();
+          });
+        } else {
+          realzarViewers();
+        }
+      }
+      window.__vgnMermaidTheme = function () {
+        iniciado = false;
+        document.querySelectorAll('.mermaid').forEach(function (nodo) {
+          nodo.textContent = nodo.dataset.source || '';
+          nodo.removeAttribute('data-processed');
+        });
+        inicializar();
+        renderizar();
+      };
+      window.$docsify.plugins = (window.$docsify.plugins || []).concat([
+        function (hook) { hook.doneEach(function () { renderizar(); }); },
+      ]);
+    })();
+  </script>
 </body>
 </html>

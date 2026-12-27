@@ -8,13 +8,16 @@ import { validateLineasImpuestos } from '../../comercial/services/documentoComer
 import { resolverPrecioCompra } from '../../comercial/services/condicionesComercialesService.js';
 import { domainBus } from '../../../core/eventBus.js';
 import { registerDomainSubscribers } from '../../domainEvents.js';
+import { hasPermission } from '../../base/services/authService.js';
+import { getEmpresaConfig } from '../../base/services/configService.js';
 
 export const ocRepo = new BaseRepository({ model: MODELS.ordenes_compra });
 export const ocLineaRepo = new BaseRepository({ model: MODELS.orden_compra_lineas });
 const impuestoRepo = new BaseRepository({ model: MODELS.impuestos_config });
 
 export const OC_SM = createStateMachine({
-  [ESTADOS_OC.BORRADOR]: [ESTADOS_OC.ENVIADA, ESTADOS_OC.FACTURADA, ESTADOS_OC.CANCELADA],
+  [ESTADOS_OC.BORRADOR]: [ESTADOS_OC.PENDIENTE_APROBACION, ESTADOS_OC.ENVIADA, ESTADOS_OC.FACTURADA, ESTADOS_OC.CANCELADA],
+  [ESTADOS_OC.PENDIENTE_APROBACION]: [ESTADOS_OC.ENVIADA, ESTADOS_OC.FACTURADA, ESTADOS_OC.CANCELADA],
   [ESTADOS_OC.ENVIADA]: [ESTADOS_OC.RECIBIDA_PARCIAL, ESTADOS_OC.FACTURADA, ESTADOS_OC.CANCELADA],
   [ESTADOS_OC.RECIBIDA_PARCIAL]: [ESTADOS_OC.FACTURADA, ESTADOS_OC.CANCELADA],
   [ESTADOS_OC.FACTURADA]: [],
@@ -144,11 +147,33 @@ export class OrdenCompraService {
     ocLineaRepo: olRepo = ocLineaRepo,
     impuestoRepo: iRepo = impuestoRepo,
     compraService = null,
+    empresaConfigFn = null,
   } = {}) {
     this.ocRepo = oRepo;
     this.ocLineaRepo = olRepo;
     this.impuestoRepo = iRepo;
     this.compraService = compraService;
+    this.empresaConfigFn = empresaConfigFn || getEmpresaConfig;
+  }
+
+  _umbralAprobacionOC() {
+    try {
+      const cfg = this.empresaConfigFn() || {};
+      const umbral = Number(cfg.compras_aprobacion_monto || 0);
+      return Number.isFinite(umbral) && umbral > 0 ? umbral : 0;
+    } catch { return 0; }
+  }
+
+  _puedeAprobarOC(user) {
+    try { return hasPermission(user, 'compras.aprobar'); } catch { return false; }
+  }
+
+  /** Total estimado de la orden y si supera el umbral de aprobación (§33). */
+  _requiereAprobacionOC(ex) {
+    const umbral = this._umbralAprobacionOC();
+    if (!(umbral > 0)) return { requiere: false, total: 0, umbral: 0 };
+    const total = Number(calcTotalEstimado(ex?.lineas || [], getImpuestosMap()) || 0);
+    return { requiere: total > umbral, total, umbral };
   }
 
   listOrdenesCompra({ proveedor_id, estado } = {}) {
@@ -459,6 +484,22 @@ export class OrdenCompraService {
   enviarOrdenCompra(id, user = null) {
     const ex = this.getOrdenCompraById(id);
     if (!ex) return false;
+    // Aprobación por monto (§33): sobre el umbral, enviar exige el permiso
+    // fino compras.aprobar; sin permiso, la orden queda Pendiente Aprobación.
+    const { requiere, umbral } = this._requiereAprobacionOC(ex);
+    if (requiere && !this._puedeAprobarOC(user)) {
+      if (ex.orden.estado === ESTADOS_OC.BORRADOR) {
+        OC_SM.assertTransition(ex.orden.estado, ESTADOS_OC.PENDIENTE_APROBACION);
+        this.ocRepo.update(id, { estado: ESTADOS_OC.PENDIENTE_APROBACION }, user);
+        registerDomainSubscribers();
+        domainBus.emit('orden_compra.aprobacion_solicitada', {
+          orden: this.getOrdenCompraById(id)?.orden || ex.orden,
+          user,
+        });
+        return true;
+      }
+      throw new Error(`Esta orden supera el monto de aprobación ($ ${Number(umbral).toLocaleString('es-AR')}) y requiere el permiso compras.aprobar.`);
+    }
     OC_SM.assertTransition(ex.orden.estado, ESTADOS_OC.ENVIADA);
     if (!ex.lineas.length) {
       throw new Error('La Orden de Compra debe tener al menos un ítem para enviarse.');
@@ -471,6 +512,58 @@ export class OrdenCompraService {
       user,
     });
     return true;
+  }
+
+  /**
+   * Puente pronóstico → OC (§33): genera la orden de compra en borrador
+   * desde la cantidad sugerida del pronóstico de ventas para una plantilla.
+   * El proveedor sale del parámetro o del habitual (`producto_proveedores`
+   * por prioridad); nunca envía sola.
+   */
+  async generarOrdenDesdePronostico({ plantilla_id, proveedor_id = null, objetivo_dias = undefined, canal = undefined } = {}, user = null) {
+    const plantillaId = Number(plantilla_id || 0);
+    if (!plantillaId) throw new Error('Indicá la plantilla para generar la orden desde el pronóstico.');
+    const { getProyeccionVentas } = await import('../../inventario/services/stockProyeccionHelper.js');
+    const pronostico = getProyeccionVentas({
+      objetivo_dias: objetivo_dias !== undefined ? Number(objetivo_dias) : undefined,
+      canal: canal !== undefined ? canal : 'todos',
+    });
+    const fila = (pronostico.filas || []).find((f) => Number(f.plantilla_id) === plantillaId);
+    if (!fila) throw new Error('No hay pronóstico para este producto en el período analizado.');
+    const variantes = (fila.variantes || []).filter((v) => Number(v.sugerido || 0) > 0);
+    if (!variantes.length) throw new Error('El pronóstico no sugiere cantidad a comprar para este producto.');
+
+    let provId = Number(proveedor_id || 0);
+    if (!provId) {
+      const repoPP = new BaseRepository({ model: MODELS.producto_proveedores });
+      const candidatas = repoPP.query().where('activo', 1).orderBy('prioridad', 'ASC').orderBy('id', 'ASC').limit(50).all()
+        .filter((r) => Number(r.plantilla_id) === plantillaId
+          || variantes.some((v) => Number(v.producto_id) === Number(r.producto_id)));
+      provId = Number(candidatas[0]?.contacto_id || 0);
+    }
+    if (!provId) throw new Error('Indicá el proveedor para la orden de compra.');
+
+    const lineas = variantes.map((v) => {
+      const pr = resolverPrecioCompra({
+        contacto_id: provId,
+        producto_id: Number(v.producto_id),
+        cantidad: Number(v.sugerido) || 1,
+      });
+      return {
+        producto_id: Number(v.producto_id),
+        descripcion: String(v.nombre || '').trim(),
+        cantidad: Number(v.sugerido),
+        precio_unitario: Number(pr.precio_unitario || 0),
+      };
+    });
+
+    return this.createOrdenCompra({
+      proveedor_id: provId,
+      origen_tipo: 'pronostico_ventas',
+      origen_id: plantillaId,
+      observaciones: `Generada desde el pronóstico de ventas (${fila.nombre}, objetivo ${pronostico.objetivo_dias} días)`,
+      lineas,
+    }, user);
   }
 
   cancelarOrdenCompra(id, user = null) {
@@ -511,6 +604,10 @@ export class OrdenCompraService {
     const ex = this.getOrdenCompraById(ocId);
     if (!ex) throw new Error('Orden de Compra no encontrada');
     const oc = ex.orden;
+    const { requiere: requiereAp, umbral: umbralOc } = this._requiereAprobacionOC(ex);
+    if (requiereAp && !this._puedeAprobarOC(user)) {
+      throw new Error(`Esta orden supera el monto de aprobación ($ ${Number(umbralOc).toLocaleString('es-AR')}) y requiere el permiso compras.aprobar.`);
+    }
     OC_SM.assertTransition(oc.estado, ESTADOS_OC.FACTURADA);
     if (!ex.lineas.length) {
       throw new Error('La Orden de Compra no tiene ítems para facturar.');
@@ -578,6 +675,7 @@ export const addOrdenCompraLinea = (...args) => defaultOrdenCompraService.addOrd
 export const updateOrdenCompraLinea = (...args) => defaultOrdenCompraService.updateOrdenCompraLinea(...args);
 export const deleteOrdenCompraLinea = (...args) => defaultOrdenCompraService.deleteOrdenCompraLinea(...args);
 export const enviarOrdenCompra = (...args) => defaultOrdenCompraService.enviarOrdenCompra(...args);
+export const generarOrdenDesdePronostico = (...args) => defaultOrdenCompraService.generarOrdenDesdePronostico(...args);
 export const cancelarOrdenCompra = (...args) => defaultOrdenCompraService.cancelarOrdenCompra(...args);
 export const deleteOrdenCompra = (...args) => defaultOrdenCompraService.deleteOrdenCompra(...args);
 export const reordenarLineasOrdenCompra = (...args) => defaultOrdenCompraService.reordenarLineasOrdenCompra(...args);

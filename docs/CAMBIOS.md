@@ -2,6 +2,68 @@
 
 > Resumen público por versión. El detalle ítem por ítem (con commits) vive en [COMPLETADOS.md](COMPLETADOS.md) y en el historial git de cada tag.
 > Las versiones se reconstruyeron desde los tags `v0.1.0` a `v0.7.1` y el changelog de tandas; la sección v0.8.0 reúne todo lo hecho después de v0.7.1.
+> Los cambios de comportamiento obligatorios para quien actualiza (breaking changes) se rotulan **«Cambio incompatible:»** dentro de su versión; el trabajo en curso vive en la sección *Sin publicar* hasta el próximo tag.
+
+## Sin publicar (dev)
+
+Sin cambios todavía.
+
+## v0.10.0 - 2026-12-26
+
+Cambios incluidos en esta versión:
+
+### Contabilidad y planificación
+
+- **Pantalla Recurrentes y Presupuestos**: administración completa de plantillas recurrentes (editor de líneas con cuadre en vivo, activación y generación manual de vencidos) y presupuestos por centro de costo con comparativo contra el real.
+- **Unificación con el flujo de caja**: cada plantilla recurrente espeja automáticamente su proyección mensual en Tesorería, sin cargarla dos veces.
+- **Recurrentes que pagan solos**: desde el Libro Diario podés confirmar los borradores recurrentes con un botón; si la plantilla tiene pago automático, al confirmar se crea el pago desde su cuenta de tesorería cancelando la cuenta por pagar (una sola vez).
+- **Monotributista como consumidor final**: las compras/ventas con IVA no computable ya no rompen al cargar — el IVA va entero al gasto o al ingreso según corresponda.
+- **Retenciones sufridas por impuesto**: analítico nuevo (compras/ventas) en la misma pantalla, insumo para liquidaciones; la plantilla Responsable Inscripto suma la cuenta *Anticipos de Ganancias*.
+- **Activos fijos completo**: la amortización mensual corre sola (worker y al cerrar el mes, sin duplicar), la baja por venta genera su comprobante asociado con el resultado contra el valor neto contable, y el revalúo asienta contra la Reserva por Revalúo o a resultado, con constancia en la ficha.
+- **Estados contables en Cierres**: Estado de Flujo de Efectivo (directo, concilia caja y bancos contra el mayor) y Estado de Cambios en el Patrimonio por período, de solo lectura sobre el libro.
+- **Alertas de presupuesto**: podés cargar un umbral de desvío por centro de costo (ej. 20%); al superarlo, la pantalla lo marca y el estado operativo avisa solo.
+
+### Tesorería e impuestos
+
+- **VEPs en pagos**: número de volante, período y jurisdicción, con desglose de componentes del monotributo (impuesto integrado, jubilación y obra social) validado contra el total; el formulario acepta cuentas pasivas a cancelar (ej. retenciones a depositar).
+- **Centro de costo en pagos directos**: el gasto operativo pagado sin compra entra al real del presupuesto por centro; la categoría se autocompleta desde la cuenta elegida.
+- **Indicadores de ciclo** en Flujo de Caja: cobranza (DSO), pago (DPO), stock (DIO) y ciclo de caja, con sus rotaciones (ventana 90 días).
+- **Calendario fiscal** (en Cierres): cargás los vencimientos del año por impuesto y terminación de CUIT; el sistema avisa en el estado operativo los que vencen en los próximos 7 días según tu CUIT.
+- **Cobranza automática** (Tesorería → Cartera): recordatorios escalonados a clientes con deuda vencida por SMS y/o email según los canales que habilites, con registro de cada gestión; una promesa de pago vigente pausa los avisos.
+- **Conteo cíclico** (Inventario): foto del stock por ubicación/lote, carga de lo contado y ajuste recién al aprobar — el stock no se mueve hasta la aprobación.
+
+### Canales y conversaciones
+
+- **WooCommerce**: los dígitos del documento mandan sobre el tipo declarado (11 = CUIT/CUIL, 7-8 = DNI Consumidor Final); campo tipo de documento configurable por tienda; solo los estados facturables crean venta/cobro.
+- **Históricos de canales**: botón «Crear ventas históricas» en WooCommerce y Mercado Libre que convierte en lote (con vista previa y reporte) los pedidos anteriores a la fecha de corte que están en estado facturable y todavía no tienen venta.
+- **Pedidos con estado claro**: los listados de WooCommerce y Mercado Libre muestran por separado si el pedido ya se facturó y si ya se entregó, con filtro «Sin facturar» para encontrar rápido lo pendiente.
+- **Pedidos completos**: al ingresar, un pedido todavía no facturable puede reservar el stock sin crear la venta (se libera sola al facturar o cancelar); al crear la venta desde un pedido podés revisar antes la entrega, el cobro y el depósito, y también crear ventas en lote desde la selección de la grilla. Si la venta se anula, el pedido se puede «marcar no facturado» y re-facturar.
+- **Pedidos de venta internos**: nueva pantalla para cargar pedidos a mano con reserva de stock, remitos parciales y facturación parcial (total o con entrega inmediata), duplicar, cerrar/reabrir y armar el mail al cliente.
+- **Una tienda WooCommerce, varias empresas**: dos empresas pueden vender en la misma tienda con una sola conexión e ingesta; cada pedido se despacha a la empresa dueña de su método de pago, cada una factura con su CUIT y solo un perfil publica stock y precios. La migración desde las tiendas actuales se hace desde Integraciones → WooCommerce.
+- **Documentos con historial y vencimientos**: los documentos de proyecto guardan cada versión al editarse (y se puede restaurar cualquiera sin perder el historial); los contratos pasan solos a «Por Vencer» y «Vencido» en la fecha que corresponde, con su tarea de revisión; las carpetas pueden restringirse por usuario o grupo (la restricción hereda a las subcarpetas) y el pase a firma/vigencia de un contrato lo controla su responsable y otra persona distinta al aprobar.
+- **Legal societario**: libro de participaciones con movimientos y % de capital, comunicaciones a socios y publicaciones registrales con vencimiento, concursos y quiebras con etapas y créditos verificados, actuaciones de peritos e inspecciones, borradores legales desde plantilla y libros de actas con folio correlativo. Las presentaciones legales también se pueden imprimir en papel oficio.
+- **Proyectos con presupuesto y plantillas**: la ficha muestra presupuestado vs. real del centro de costo del proyecto; los proyectos nuevos pueden nacer desde una plantilla (hitos, tareas y documentos base); las tareas pueden repetirse sola al completarse (diaria, semanal o mensual); y el resumen del proyecto puede enviarse por correo en forma programada con avance y vencimientos.
+- **Archivos buscables y versionados**: Mis archivos busca también por contenido (PDF y textos, sin OCR), los adjuntos guardan el historial de versiones al reemplazarse (con descarga y restauración), se pueden marcar favoritos y etiquetar, y compartir con un link que vence y cuenta accesos.
+- **Dos empresas, una tienda**: en WooCommerce podés limitar qué métodos de pago factura cada tienda (ej. transferencia en una empresa, checkout en la otra) sin duplicar la tienda global — cada pedido se factura con el CUIT que corresponde.
+- **Conversaciones**: menú de comandos unificado (`/ayuda` abre el menú, sin enviar nada al bot), el rayito queda solo para respuestas rápidas, búsqueda global desde la sidebar andando, y `/estado` guarda efectivamente tu texto de presencia.
+- **Borradores y llamadas con salud**: lo que escribís en un chat queda guardado aunque cambies de conversación (y se borra al enviar); si tu servidor TURN se cae, el estado operativo avisa en vez de enterarte cuando un cliente no puede conectar.
+- **IA en la conversación**: con la IA del bot activada, el encabezado del hilo suma «Resumir» (síntesis de los últimos mensajes) y «Sugerir respuesta» (borrador editable en el composer, nunca se envía solo).
+- **«Cambio incompatible:» Bot con permisos e IA con datos**: cada comando pide el mismo permiso que su pantalla (sin permiso, el bot lo avisa) —los usuarios que antes podían pedir `caja`/`costos`/`ventas` sin el permiso del módulo ahora reciben la negativa— y con `ia <pregunta>` —si la IA del bot está activada— podés preguntar en lenguaje natural (ventas del mes, saldo de caja, vencimientos) y la respuesta sale de consultar herramientas de solo lectura con tu permiso, sin inventar números.
+
+### Informes y correo
+
+- **Envíos programados (Tableros e informes)**: el resumen del dueño (ventas, caja, cheques por vencer, stock crítico y pendientes), un tablero o un reporte guardado salen por correo en el horario y la frecuencia elegidos (diaria, semanal o mensual), con PDF y CSV adjuntos en los reportes. Sin correo configurado, el intento queda asentado con el motivo legible.
+- **Reportes a medida**: suma la fuente de stock, la segunda agrupación (pivote) y la exportación en PDF además del CSV.
+- **Bot**: `reporte <nombre>` y `tablero <nombre>` ejecutan lo guardado y contestan con el resumen y el gráfico.
+
+### Robustez interna
+
+- **Seguridad operativa**: ensayos de recuperación automáticos mensuales con evidencia (si un ensayo vence o falla, el estado operativo avisa), auditoría de cambios por entidad con cadena de control verificable, y escaneo de dependencias en cada merge.
+- **Aprobación de compras por monto**: configurás un umbral y las órdenes de compra que lo superan quedan Pendientes de Aprobación hasta que las envíe un usuario con el permiso «Compras · Aprobar órdenes».
+- **Comprar desde el pronóstico**: en Flujo de Stock, el botón «OC borrador» genera la orden de compra desde la cantidad sugerida por el pronóstico de ventas (proveedor habitual o el que elijas), lista para revisar.
+
+- Registros únicos (SSOT) para códigos AFIP de comprobante/documento, condición IVA y estados de canales, con nueva **Regla 19** en la auditoría que bloquea duplicarlos fuera de su fuente.
+- **Operaciones delicadas con re-confirmación de contraseña**: anular documentos confirmados, cerrar/reabrir períodos, aplicar la plantilla de cuentas, amortizar o dar de baja activos, restaurar respaldos y resetear el 2FA ajeno ahora piden tu contraseña actual en el momento (además del permiso de tu rol).
 
 ## v0.9.1 - 2026-12-26
 
@@ -38,6 +100,7 @@
 
 - **Mensajes**: al entrar ya no se abre una conversación sola; se vuelve a la lista con un botón para no perderse. La búsqueda de la sidebar encuentra mensajes en todas tus conversaciones, y el comando para tu texto de estado ya guarda correctamente.
 - **Canales online**: el mismo cliente se reconoce al comprar por WooCommerce o por Mercado Libre (sin duplicarse), las ventas importadas no se duplican aunque se reimporten, y el stock y los precios se publican en todos los canales desde un solo lugar (automático al cambiar un precio).
+- **SMS transaccional**: avisos cortos por Twilio (venta confirmada, despacho y pago de Mercado Pago en revisión) con registro de cada envío, reintentos acotados y activación por evento en Proveedores transaccionales. El evento de vencimientos avisa cheques en cartera y facturas próximas a vencer, sin repetir avisos. Sin proveedor configurado, todo se omite sin bloquear nada.
 - **Selector de empresa**: muestra razón social, nombre de fantasía o CUIT según esté cargado.
 - **Interruptores más claros**: los activado/desactivado de formularios y configuraciones se ven como interruptores de encendido.
 - **Accesibilidad**: foco visible al navegar con teclado y auditoría automática de contraste y textos alternativos.

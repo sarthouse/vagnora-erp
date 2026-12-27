@@ -7,6 +7,7 @@ import { renderDocument } from '../../../core/print/declarative.js';
 import { specCompra, specOrdenCompra, detalleDesdeSnapshotCompra, detalleDesdeSnapshotOc } from '../print/compraDeclarativo.js';
 import { getEmpresaConfig } from '../../base/services/configService.js';
 import { assertFinePermission } from '../../base/services/authService.js';
+import { requirePasswordConfirmation } from '../../../middlewares/security.js';
 
 const router = createRouter();
 
@@ -69,7 +70,7 @@ router.post('/api/compras/constatar', ({ body }) => {
 router.post('/api/compras/:id/constatar', ({ params }) => afipSvc.constatarCompraAfip(Number(params.id)), { status: 200 });
 router.post('/api/compras/:id/confirmar', ({ params, body, user }) => { orNotFound(compraSvc.confirmarCompra(Number(params.id), body, user), 'Compra no encontrada'); return { ok: true }; }, { status: 200 });
 router.post('/api/compras/:id/archivar', ({ params, body, user }) => { orNotFound(compraSvc.archivarCompra(Number(params.id), body.archivado !== false, user), 'Compra no encontrada'); return { ok: true }; }, { status: 200 });
-router.post('/api/compras/:id/anular', ({ params, user }) => { assertFinePermission(user, 'compras.anular', 'No tenés permiso para anular compras (compras.anular).'); orNotFound(compraSvc.anularCompra(Number(params.id), user), 'Compra no encontrada'); return { ok: true }; }, { status: 200 });
+router.post('/api/compras/:id/anular', ({ req, res, params, body, user }) => { assertFinePermission(user, 'compras.anular', 'No tenés permiso para anular compras (compras.anular).'); if (requirePasswordConfirmation(req, res, user, body || {}, { actionLabel: 'anular la compra' })) return; orNotFound(compraSvc.anularCompra(Number(params.id), user), 'Compra no encontrada'); return { ok: true }; }, { status: 200 });
 router.post('/api/compras/:id/nota-credito', ({ params, body, user }) => { assertFinePermission(user, 'compras.anular', 'No tenés permiso para emitir notas de crédito de compras (compras.anular).'); return { id: compraSvc.generarNotaCreditoDesdeCompra(Number(params.id), body, user) }; });
 
 mountCrud(router, '/api/compras', {
@@ -95,9 +96,10 @@ router.put('/api/ordenes-compra/:id/lineas-orden', ({ params, body, user }) => (
 router.put('/api/ordenes-compra/lineas/:id', ({ params, body, user }) => { orNotFound(ocSvc.updateOrdenCompraLinea(Number(params.id), body, user), 'Línea de OC no encontrada'); return { ok: true }; });
 router.del('/api/ordenes-compra/lineas/:id', ({ params, user }) => { orNotFound(ocSvc.deleteOrdenCompraLinea(Number(params.id), user), 'Línea de OC no encontrada'); return { ok: true }; });
 router.post('/api/ordenes-compra/:id/lineas', ({ params, body, user }) => ({ id: ocSvc.addOrdenCompraLinea(Number(params.id), body, user) }));
-router.post('/api/ordenes-compra/:id/enviar', ({ params, user }) => { orNotFound(ocSvc.enviarOrdenCompra(Number(params.id), user), 'Orden de Compra no encontrada'); return { ok: true }; }, { status: 200 });
+router.post('/api/ordenes-compra/:id/enviar', ({ params, user }) => { orNotFound(ocSvc.enviarOrdenCompra(Number(params.id), user), 'Orden de Compra no encontrada'); return { ok: true, estado: ocSvc.getOrdenCompraById(Number(params.id))?.orden?.estado || null }; }, { status: 200 });
 router.post('/api/ordenes-compra/:id/cancelar', ({ params, user }) => { orNotFound(ocSvc.cancelarOrdenCompra(Number(params.id), user), 'Orden de Compra no encontrada'); return { ok: true }; }, { status: 200 });
 router.post('/api/ordenes-compra/:id/convertir-compra', ({ params, body, user }) => ocSvc.convertirOrdenCompraACompra(Number(params.id), body, user));
+router.post('/api/ordenes-compra/desde-pronostico', async ({ body, user }) => ({ id: await ocSvc.generarOrdenDesdePronostico(body || {}, user) }), { status: 201 });
 
 mountCrud(router, '/api/ordenes-compra', {
   list: (qs) => ocSvc.listOrdenesCompra({ proveedor_id: qs.get('proveedor_id') || undefined, estado: qs.get('estado') || undefined }),

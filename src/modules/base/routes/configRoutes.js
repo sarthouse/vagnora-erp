@@ -13,10 +13,15 @@ import * as apiDocsSvc from '../services/apiDocsService.js';
 import { saveUploadedImage } from '../services/uploadService.js';
 import { requirePasswordConfirmation } from '../../../middlewares/security.js';
 import { ENV } from '../../../config/env.js';
-import { hasPermission } from '../services/authService.js';
+import { hasPermission, registrarAccesoUsuario } from '../services/authService.js';
 import { defaultDispatchWorkerService } from '../services/dispatchWorkerService.js';
 import { defaultDriveBackupService } from '../services/driveBackupService.js';
 import { defaultReportesBiService } from '../services/reportesBiService.js';
+import { defaultEnviosProgramadosService } from '../services/enviosProgramadosService.js';
+import { defaultAuditoriaService } from '../services/auditoriaService.js';
+import { defaultContabilidadAvanzadaService } from '../../contabilidad/services/contabilidadAvanzadaService.js';
+import { defaultCalendarioFiscalService } from '../../afip/services/calendarioFiscalService.js';
+import { defaultConversacionesService } from '../../mensajes/services/conversacionesService.js';
 import { defaultCalendarFeedService } from '../../proyectos/services/calendarFeedService.js';
 import { defaultDataExchangeService } from '../services/intercambioDatosService.js';
 import { defaultS3CompatibleService } from '../services/s3CompatibleService.js';
@@ -377,12 +382,26 @@ const router = createRouter()
     }
     return orNotFound(await defaultBackupRestoreService.verificarRestoreRegistro(Number(params.id)), 'Respaldo no encontrado');
   }, { status: 200 })
-  .get('/api/config/backups/:id/descargar', async ({ params, res, user }) => {
+  .get('/api/config/backups/:id/descargar', async ({ req, params, res, user }) => {
     if (user && !hasPermission(user, 'sistema.config')) {
       const err = new Error('Permiso denegado (sistema.config)');
       err.status = 403;
       throw err;
     }
+    // Sin step-up por contraseña (decisión costo/beneficio en contexto
+    // local-first mono-operador, §20), pero la descarga queda auditada:
+    // quién, cuándo y desde dónde se llevó el respaldo completo.
+    try {
+      registrarAccesoUsuario({
+        usuario_id: user?.id ? Number(user.id) : null,
+        empresa_id: user?.empresa_id ? Number(user.empresa_id) : null,
+        email_intento: user?.email || user?.username || '',
+        evento: 'descarga_respaldo',
+        ip: String(req?.headers?.['x-forwarded-for'] || req?.socket?.remoteAddress || '').split(',')[0].trim(),
+        user_agent: String(req?.headers?.['user-agent'] || ''),
+        motivo_fallo: `respaldo_${Number(params.id)}`,
+      });
+    } catch { /* la auditoría nunca bloquea la descarga */ }
     const descarga = await defaultBackupRestoreService.descargarRegistro(Number(params.id));
     if (!descarga) { json(res, 404, { error: 'Respaldo no encontrado' }); return; }
     const nombre = String(descarga.archivo_nombre || 'respaldo.zip').replace(/["\r\n]/g, '');
@@ -393,12 +412,13 @@ const router = createRouter()
     });
     res.end(descarga.buffer);
   })
-  .post('/api/config/backups/:id/restaurar', async ({ params, body, user }) => {
+  .post('/api/config/backups/:id/restaurar', async ({ req, res, params, body, user }) => {
     if (user && !hasPermission(user, 'sistema.config')) {
       const err = new Error('Permiso denegado (sistema.config)');
       err.status = 403;
       throw err;
     }
+    if (requirePasswordConfirmation(req, res, user, body || {}, { actionLabel: 'restaurar un respaldo' })) return;
     if (body?.confirmar !== true) {
       const err = new Error('La restauración requiere confirmación explícita (confirmar: true).');
       err.status = 400;
@@ -409,6 +429,39 @@ const router = createRouter()
       'Respaldo no encontrado',
     );
   }, { status: 200 })
+  .get('/api/config/backups/drills', ({ user }) => {
+    if (user && !hasPermission(user, 'sistema.config')) {
+      const err = new Error('Permiso denegado (sistema.config)');
+      err.status = 403;
+      throw err;
+    }
+    return defaultBackupRestoreService.listarRestoreDrills();
+  })
+  .post('/api/config/backups/drill', async ({ req, res, body, user }) => {
+    if (user && !hasPermission(user, 'sistema.config')) {
+      const err = new Error('Permiso denegado (sistema.config)');
+      err.status = 403;
+      throw err;
+    }
+    if (requirePasswordConfirmation(req, res, user, body || {}, { actionLabel: 'ejecutar un ensayo de recuperación (restore drill)' })) return;
+    return defaultBackupRestoreService.ejecutarRestoreDrill();
+  }, { status: 200 })
+  .get('/api/config/auditoria/verificar', ({ user }) => {
+    if (user && !hasPermission(user, 'sistema.config')) {
+      const err = new Error('Permiso denegado (sistema.config)');
+      err.status = 403;
+      throw err;
+    }
+    return defaultAuditoriaService.verificarCadena();
+  })
+  .get('/api/config/auditoria/exportar', ({ query, user }) => {
+    if (user && !hasPermission(user, 'sistema.config')) {
+      const err = new Error('Permiso denegado (sistema.config)');
+      err.status = 403;
+      throw err;
+    }
+    return defaultAuditoriaService.exportarCadena({ limite: query.get('limit') || 1000 });
+  })
   .get('/api/config/estado-operativo', ({ user }) => {
     if (user && !hasPermission(user, 'sistema.config')) {
       const err = new Error('Permiso denegado (sistema.config)');
@@ -417,6 +470,9 @@ const router = createRouter()
     }
     return defaultBackupRestoreService.getEstadoOperativo({
       workerStatusFn: () => defaultDispatchWorkerService.getStatus(),
+      presupuestosFn: () => defaultContabilidadAvanzadaService.detectarDesviosPresupuesto({}),
+      vencimientosFn: () => defaultCalendarioFiscalService.detectarVencimientosProximos({}),
+      turnFn: () => defaultConversacionesService.saludTurnCache(),
     });
   })
   .get('/api/config/backups', ({ query, user }) => {
@@ -523,6 +579,59 @@ const router = createRouter()
     }
     return { ok: orNotFound(defaultReportesBiService.eliminarTablero(Number(params.id), user) ? true : null, 'Tablero no encontrado') };
   })
+  .post('/api/config/bi/exportar-pdf', async ({ body, user }) => {
+    if (user && !hasPermission(user, 'sistema.config')) {
+      const err = new Error('Permiso denegado (sistema.config)');
+      err.status = 403;
+      throw err;
+    }
+    const resultado = defaultReportesBiService.ejecutar(body || {}, user);
+    const pdf = await defaultReportesBiService.generarPdfReporte({
+      titulo: String(body?.titulo || 'Reporte'),
+      resultado,
+    });
+    return { filename: pdf.filename, mime_type: 'application/pdf', data_base64: Buffer.from(pdf.buffer).toString('base64') };
+  }, { status: 200 })
+  .get('/api/config/bi/envios', ({ user }) => {
+    if (user && !hasPermission(user, 'sistema.config')) {
+      const err = new Error('Permiso denegado (sistema.config)');
+      err.status = 403;
+      throw err;
+    }
+    return defaultEnviosProgramadosService.listarEnvios();
+  })
+  .post('/api/config/bi/envios', ({ body, user }) => {
+    if (user && !hasPermission(user, 'sistema.config')) {
+      const err = new Error('Permiso denegado (sistema.config)');
+      err.status = 403;
+      throw err;
+    }
+    return defaultEnviosProgramadosService.crearEnvio(body || {}, user);
+  }, { status: 201 })
+  .put('/api/config/bi/envios/:id', ({ params, body, user }) => {
+    if (user && !hasPermission(user, 'sistema.config')) {
+      const err = new Error('Permiso denegado (sistema.config)');
+      err.status = 403;
+      throw err;
+    }
+    return orNotFound(defaultEnviosProgramadosService.actualizarEnvio(Number(params.id), body || {}, user), 'Envío programado no encontrado');
+  }, { status: 200 })
+  .del('/api/config/bi/envios/:id', ({ params, user }) => {
+    if (user && !hasPermission(user, 'sistema.config')) {
+      const err = new Error('Permiso denegado (sistema.config)');
+      err.status = 403;
+      throw err;
+    }
+    return { ok: orNotFound(defaultEnviosProgramadosService.eliminarEnvio(Number(params.id), user) ? true : null, 'Envío programado no encontrado') };
+  })
+  .post('/api/config/bi/envios/:id/enviar', async ({ params, user }) => {
+    if (user && !hasPermission(user, 'sistema.config')) {
+      const err = new Error('Permiso denegado (sistema.config)');
+      err.status = 403;
+      throw err;
+    }
+    return orNotFound(await defaultEnviosProgramadosService.enviarEnvio(Number(params.id)), 'Envío programado no encontrado');
+  }, { status: 200 })
 
   // --- IMPORTACION CSV / JSON / XLSX ---
   .post('/api/importar/contactos', ({ body }) => importSvc.importContactos(importSvc.resolverFilasImportacion(body), {}, { dryRun: Boolean(body.dryRun) }), { status: 200, maxBytes: 12e6 })
@@ -761,6 +870,7 @@ export async function handleConfigRoutes(req, res, pathname, user = null) {
       if (user && !hasPermission(user, 'sistema.config')) throw Object.assign(new Error('Permiso denegado (sistema.config)'), { status: 403 });
       const urlReq = new URL(req.url || '/', 'http://localhost');
       if (urlReq.searchParams.get('confirmar') !== '1') throw Object.assign(new Error('La restauración requiere confirmación explícita (?confirmar=1).'), { status: 400 });
+      if (requirePasswordConfirmation(req, res, user, {}, { actionLabel: 'restaurar una base desde un archivo de respaldo' })) return true;
       const buffer = await parseBinaryBody(req, 256 * 1024 * 1024);
       const resultado = defaultBackupRestoreService.restaurarDesdeBuffer(buffer, {
         nombreDestino: urlReq.searchParams.get('nombre_destino') || '',

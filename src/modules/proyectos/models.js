@@ -32,6 +32,9 @@ export const PROYECTOS_MODELS = {
       fecha_fin_real: { type: 'TEXT', default: '' },
       presupuesto_horas: { type: 'REAL', notNull: true, default: 0 },
       presupuesto_monto: { type: 'REAL', notNull: true, default: 0 },
+      // Presupuesto vs. real (§36): centro de costo contable del proyecto;
+      // el real sale de las líneas de asiento con ese centro (§32).
+      centro_costo: { type: 'TEXT', notNull: true, default: '' },
       convenio_cct_id: { type: 'INTEGER', references: 'convenios_cct(id)', onDelete: 'SET NULL' },
       categoria_cct_id: { type: 'INTEGER', references: 'cct_categorias(id)', onDelete: 'SET NULL' },
       color: { type: 'TEXT', default: '' },
@@ -41,6 +44,20 @@ export const PROYECTOS_MODELS = {
       { name: 'idx_proyectos_estado', columns: ['empresa_id', 'estado', 'id'] },
       { name: 'idx_proyectos_resp', columns: ['responsable_id'] },
     ],
+  },
+
+  // Plantillas de proyecto (§36): estructura tipo instanciable —
+  // hitos con tareas y documentos base, fechas relativas al inicio.
+  proyecto_plantillas: {
+    table: 'proyecto_plantillas',
+    audit: true,
+    defaultOrder: 'id DESC',
+    fields: {
+      nombre: { type: 'TEXT', notNull: true, required: true, label: 'Nombre' },
+      descripcion: { type: 'TEXT', default: '' },
+      estructura_json: { type: 'TEXT', notNull: true, default: '{}', trim: false },
+    },
+    indexes: [{ name: 'idx_proyecto_plantillas_nombre', columns: ['empresa_id', 'nombre'] }],
   },
 
   proyecto_hitos: {
@@ -85,6 +102,13 @@ export const PROYECTOS_MODELS = {
       },
       fecha_inicio: { type: 'TEXT', default: '' },
       fecha_vencimiento: { type: 'TEXT', default: '' },
+      // Recurrencia simple (§31 acotado): al completarse se crea la siguiente
+      // de la serie (diaria/semanal/mensual); limpiar el campo pausa la serie.
+      recurrencia: {
+        type: 'TEXT', notNull: true, default: '',
+        enum: ['', 'diaria', 'semanal', 'mensual'],
+      },
+      tarea_origen_id: { type: 'INTEGER', references: 'tareas(id)', onDelete: 'SET NULL' },
       responsable_id: { type: 'INTEGER', references: 'usuarios(id)', onDelete: 'SET NULL' },
       contacto_id: { type: 'INTEGER', references: 'contactos(id)', onDelete: 'SET NULL' },
       referencia_tipo: { type: 'TEXT', default: '' },
@@ -187,6 +211,27 @@ export const PROYECTOS_MODELS = {
     indexes: [
       { name: 'idx_doc_pry_tipo', columns: ['proyecto_id', 'tipo', 'estado'] },
       { name: 'idx_doc_parent', columns: ['parent_id'] },
+    ],
+  },
+
+  // Versionado (§37): snapshot del contenido ANTERIOR antes de cada
+  // reemplazo en proyecto_documentos (el contenido vivo no se pisa sin
+  // conservar la versión previa, con autor y fecha).
+  documento_versiones: {
+    table: 'documento_versiones',
+    defaultOrder: 'version DESC, id DESC',
+    fields: {
+      entidad_tipo: { type: 'TEXT', notNull: true, default: 'proyecto_documento' },
+      entidad_id: { type: 'INTEGER', notNull: true },
+      version: { type: 'INTEGER', notNull: true, default: 1 },
+      titulo: { type: 'TEXT', default: '' },
+      contenido_html: { type: 'TEXT', default: '' },
+      autor_id: { type: 'INTEGER' },
+      autor_nombre: { type: 'TEXT', default: '' },
+    },
+    constraints: ['UNIQUE(empresa_id, entidad_tipo, entidad_id, version)'],
+    indexes: [
+      { name: 'idx_doc_versiones_entidad', columns: ['entidad_tipo', 'entidad_id', 'version'] },
     ],
   },
 
@@ -294,6 +339,26 @@ export const PROYECTOS_MODELS = {
       responsable_id: { type: 'INTEGER', references: 'usuarios(id)', onDelete: 'SET NULL' },
     },
     indexes: [{ name: 'idx_carpetas_parent', columns: ['parent_id', 'tipo'] }],
+  },
+
+  // ACL por carpeta (§37): restricción heredable por el árbol — si una
+  // carpeta o ancestro tiene accesos cargados, solo ven usuarios/grupos
+  // habilitados (salvo admin global). Sin filas, visibilidad del módulo.
+  carpeta_accesos: {
+    table: 'carpeta_accesos',
+    defaultOrder: 'id DESC',
+    fields: {
+      carpeta_id: { type: 'INTEGER', notNull: true, required: true, references: 'carpetas(id)', onDelete: 'CASCADE' },
+      usuario_id: { type: 'INTEGER', references: 'usuarios(id)', onDelete: 'CASCADE' },
+      grupo_id: { type: 'INTEGER', references: 'grupos(id)', onDelete: 'CASCADE' },
+      nivel: {
+        type: 'TEXT', notNull: true, default: 'ver',
+        enum: ['ver', 'descargar'],
+      },
+    },
+    indexes: [
+      { name: 'idx_carpeta_accesos_carpeta', columns: ['empresa_id', 'carpeta_id'] },
+    ],
   },
 
   documento_clausulas: {

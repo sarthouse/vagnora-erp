@@ -8,12 +8,16 @@ import { buildCreateTableSql } from '../src/core/schemaBuilder.js';
 import { BaseRepository } from '../src/core/BaseRepository.js';
 import { QueryBuilder } from '../src/core/QueryBuilder.js';
 import { columnasDeTabla, existeTabla } from '../src/db/dialect.js';
+import { syncModelColumns } from '../src/core/schemaBuilder.js';
 import {
   renombrarTablasPedidosARequerimientos,
   backfillCctDesdeTextos,
   ejecutarPasoMigracion,
   listarMigracionesAplicadas,
   runPostSchemaMigrations,
+  versionEsquema,
+  verificarGateRespaldo,
+  gateRespaldoHabilitado,
 } from '../src/db/migrations.js';
 
 test('Base vieja: renombre pedidos→requerimientos conserva datos y es idempotente', () => {
@@ -108,6 +112,68 @@ test('Registro de migraciones: paso fallido hace rollback y no se registra; el a
   db.close();
 });
 
+test('§18 Protocolo expand–contract: expandir (conviven) → backfill registrado → contraer sin perder datos', () => {
+  const db = new DatabaseSync(':memory:');
+  db.exec("CREATE TABLE t_legado (id INTEGER PRIMARY KEY AUTOINCREMENT, nombre_viejo TEXT, otro TEXT)");
+  db.exec("INSERT INTO t_legado (nombre_viejo, otro) VALUES ('Alpha', 'x'), ('Beta', 'y')");
+
+  // EXPAND: el modelo nuevo suma la columna; la vieja sigue existiendo.
+  const modeloNuevo = { table: 't_legado', timestamps: false, fields: { nombre: { type: 'TEXT', default: '' } } };
+  syncModelColumns(db, [modeloNuevo]);
+  const colsTrasExpandir = columnasDeTabla(db, 't_legado');
+  assert.ok(colsTrasExpandir.has('nombre') && colsTrasExpandir.has('nombre_viejo'), 'ambas columnas conviven en la ventana expand');
+
+  // BACKFILL: paso registrado e idempotente copia los datos.
+  const backfill = () => ejecutarPasoMigracion(db, 'ejemplo_backfill_nombre', () => {
+    db.exec('UPDATE t_legado SET nombre = nombre_viejo WHERE (nombre IS NULL OR nombre = \'\') AND nombre_viejo IS NOT NULL');
+    return 1;
+  });
+  assert.equal(backfill().estado, 'aplicada');
+  assert.equal(backfill().estado, 'omitida', 'el backfill registrado no se repite');
+  assert.deepEqual(
+    new QueryBuilder(db, 't_legado').select('id, nombre').orderBy('id', 'ASC').all().map((r) => r.nombre),
+    ['Alpha', 'Beta'],
+  );
+
+  // CONTRACT: paso separado retira la columna vieja; los datos ya viven en la nueva.
+  const contrato = ejecutarPasoMigracion(db, 'ejemplo_contraer_nombre_viejo', () => {
+    if (columnasDeTabla(db, 't_legado').has('nombre_viejo')) db.exec('ALTER TABLE t_legado DROP COLUMN nombre_viejo');
+    return 1;
+  });
+  assert.equal(contrato.estado, 'aplicada');
+  assert.ok(!columnasDeTabla(db, 't_legado').has('nombre_viejo'));
+  assert.deepEqual(
+    new QueryBuilder(db, 't_legado').select('id, nombre, otro').orderBy('id', 'ASC').all().map((r) => r.nombre),
+    ['Alpha', 'Beta'],
+  );
+  const version = versionEsquema(db);
+  assert.ok(version.pasos.includes('ejemplo_backfill_nombre') && version.pasos.includes('ejemplo_contraer_nombre_viejo'));
+  assert.equal(version.ultimo_paso, 'ejemplo_contraer_nombre_viejo');
+  db.close();
+});
+
+test('§18 Gate de respaldo: base existente sin drill verificado no migra; con drill ok reciente sí', () => {
+  const db = new DatabaseSync(':memory:');
+  db.exec("CREATE TABLE usuarios (id INTEGER PRIMARY KEY AUTOINCREMENT, nombre TEXT)");
+
+  assert.equal(gateRespaldoHabilitado({}), false, 'sin env de producción el gate está inactivo');
+  assert.equal(gateRespaldoHabilitado({ NODE_ENV: 'production', DEMO_MODE: 'true' }), false, 'demo nunca gatea');
+  assert.equal(gateRespaldoHabilitado({ NODE_ENV: 'production', VAGNORA_SKIP_BACKUP_GATE: '1' }), false, 'bypass explícito');
+
+  const envProd = { NODE_ENV: 'production' };
+  assert.throws(() => verificarGateRespaldo(db, { env: envProd }), /Migración bloqueada/);
+
+  db.exec("CREATE TABLE restore_drills (id INTEGER PRIMARY KEY AUTOINCREMENT, ejecutado_en TEXT, resultado TEXT)");
+  db.exec("INSERT INTO restore_drills (ejecutado_en, resultado) VALUES ('2020-01-01 00:00:00', 'ok')");
+  assert.throws(() => verificarGateRespaldo(db, { env: envProd }), /Migración bloqueada/);
+
+  const reciente = new Date(Date.now() - 2 * 86400000).toISOString().slice(0, 19).replace('T', ' ');
+  db.exec(`INSERT INTO restore_drills (ejecutado_en, resultado) VALUES ('${reciente}', 'ok')`);
+  const gate = verificarGateRespaldo(db, { env: envProd });
+  assert.equal(gate.ok, true, 'drill ok reciente habilita la migración');
+  db.close();
+});
+
 test('Base nueva: runPostSchemaMigrations registra los pasos y la segunda corrida los omite todos', async () => {
   await withIsolatedDb(async (_dbName, conn) => {
     const aplicadas = listarMigracionesAplicadas(conn).map((m) => m.id);
@@ -116,5 +182,8 @@ test('Base nueva: runPostSchemaMigrations registra los pasos y la segunda corrid
     }
     const segunda = runPostSchemaMigrations(conn);
     assert.ok(segunda.every((r) => r.estado === 'omitida'), `segunda corrida: ${JSON.stringify(segunda)}`);
+    assert.ok(aplicadas.includes('schema_data_migraciones_v1'), 'los pasos pre-schema también quedan registrados (§18)');
+    const version = versionEsquema(conn);
+    assert.ok(version.pasos_aplicados >= 10 && version.ultimo_paso, 'la base declara su versión por el registro de pasos');
   });
 });

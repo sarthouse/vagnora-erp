@@ -41,6 +41,7 @@ const EMPRESA_BASE_FIELDS = {
   vapid_privada_enc: { type: 'TEXT', default: '' },
   eop_silencio_horas: { type: 'INTEGER', notNull: true, default: 48 },
   fichajes_habilitados: { type: 'INTEGER', notNull: true, default: 1, boolean: true },
+  cobranza_email_habilitado: { type: 'INTEGER', notNull: true, default: 0, boolean: true },
   features_json: { type: 'TEXT', notNull: true, default: '{}', trim: false },
   eop_mora_diaria_pct: { type: 'REAL', notNull: true, default: 0 },
   pos_bloquear_sin_stock: { type: 'INTEGER', notNull: true, default: 1, boolean: true },
@@ -65,8 +66,10 @@ const EMPRESA_BASE_FIELDS = {
   proveedor_twilio_sid_enc: { type: 'TEXT', default: '' },
   proveedor_twilio_token_enc: { type: 'TEXT', default: '' },
   proveedor_sms_from: { type: 'TEXT', default: '' },
+  sms_eventos_json: { type: 'TEXT', notNull: true, default: '{}', trim: false },
   pos_medio_pago_defecto: { type: 'TEXT', default: 'Efectivo' },
   pos_tope_consumidor_final: { type: 'REAL', notNull: true, default: 0 },
+  compras_aprobacion_monto: { type: 'REAL', notNull: true, default: 0, min: 0 },
   pos_descuento_max_pct: { type: 'REAL', notNull: true, default: -1 },
   formato_decimales_monto: { type: 'INTEGER', notNull: true, default: 2, min: 0 },
   formato_decimales_cantidad: { type: 'INTEGER', notNull: true, default: 3, min: 0 },
@@ -162,6 +165,26 @@ export const BASE_MODELS = {
       ...EMPRESA_BASE_FIELDS,
       activa: { type: 'INTEGER', notNull: true, default: 1, boolean: true },
     },
+  },
+
+  sms_envios: {
+    table: 'sms_envios',
+    audit: true,
+    defaultOrder: 'id ASC',
+    fields: {
+      telefono: { type: 'TEXT', notNull: true, default: '' },
+      cuerpo: { type: 'TEXT', default: '' },
+      evento: { type: 'TEXT', default: '' },
+      referencia: { type: 'TEXT', default: '' },
+      proveedor: { type: 'TEXT', default: '' },
+      id_externo: { type: 'TEXT', default: '' },
+      estado: { type: 'TEXT', notNull: true, default: 'pendiente', enum: ['pendiente', 'enviado', 'fallido', 'omitido'] },
+      detalle: { type: 'TEXT', default: '' },
+      intentos: { type: 'INTEGER', notNull: true, default: 0 },
+    },
+    indexes: [
+      { name: 'idx_sms_envios_estado', columns: ['empresa_id', 'estado', 'id'] },
+    ],
   },
 
   usuario_empresas: {
@@ -349,8 +372,35 @@ export const BASE_MODELS = {
       ruta_relativa: { type: 'TEXT', notNull: true },
       autor_id: { type: 'INTEGER' },
       autor_nombre: { type: 'TEXT', default: '' },
+      // Búsqueda de texto (§38): extracción liviana sin OCR, corrida por job.
+      texto_extraido: { type: 'TEXT', default: '', trim: false },
+      texto_extraido_en: { type: 'TEXT', default: '' },
+      // Organización en Mis archivos (§38): carpeta del árbol de carpetas,
+      // etiquetas libres y favorito.
+      carpeta_id: { type: 'INTEGER', references: 'carpetas(id)', onDelete: 'SET NULL' },
+      etiquetas_json: { type: 'TEXT', notNull: true, default: '[]', trim: false },
+      favorito: { type: 'INTEGER', notNull: true, default: 0, boolean: true },
     },
     indexes: [{ name: 'idx_adjuntos_entidad', columns: ['entidad_tipo', 'entidad_id'] }],
+  },
+
+  // Versionado de adjuntos (§37): snapshot del archivo ANTERIOR a cada
+  // reemplazo (el archivo versionado se conserva en disco tal cual).
+  adjunto_versiones: {
+    table: 'adjunto_versiones',
+    defaultOrder: 'version DESC, id DESC',
+    fields: {
+      adjunto_id: { type: 'INTEGER', notNull: true, references: 'adjuntos(id)', onDelete: 'CASCADE' },
+      version: { type: 'INTEGER', notNull: true, default: 1 },
+      nombre_original: { type: 'TEXT', notNull: true, default: '' },
+      mime_type: { type: 'TEXT', notNull: true, default: 'application/octet-stream' },
+      tamano: { type: 'INTEGER', notNull: true, default: 0 },
+      ruta_relativa: { type: 'TEXT', notNull: true },
+      autor_id: { type: 'INTEGER' },
+      autor_nombre: { type: 'TEXT', default: '' },
+    },
+    constraints: ['UNIQUE(adjunto_id, version)'],
+    indexes: [{ name: 'idx_adjunto_versiones_adjunto', columns: ['adjunto_id', 'version'] }],
   },
 
   portal_enlaces: {
@@ -687,6 +737,25 @@ export const BASE_MODELS = {
     ],
   },
 
+  restore_drills: {
+    table: 'restore_drills',
+    audit: true,
+    defaultOrder: 'id DESC',
+    fields: {
+      empresa_id: { type: 'INTEGER', notNull: true, default: 1, references: 'empresas(id)', onDelete: 'RESTRICT' },
+      ejecutado_en: { type: 'TEXT', notNull: true, default: '' },
+      resultado: { type: 'TEXT', notNull: true, default: 'ok', enum: ['ok', 'fallido'] },
+      backup_registro_id: { type: 'INTEGER', default: null },
+      backup_creado_en: { type: 'TEXT', default: '' },
+      rpo_horas: { type: 'REAL', notNull: true, default: 0 },
+      duracion_ms: { type: 'INTEGER', notNull: true, default: 0 },
+      detalle: { type: 'TEXT', default: '' },
+    },
+    indexes: [
+      { name: 'idx_restore_drills_emp_ejecutado', columns: ['empresa_id', 'ejecutado_en'] },
+    ],
+  },
+
   reportes_guardados: {
     table: 'reportes_guardados',
     audit: true,
@@ -718,6 +787,30 @@ export const BASE_MODELS = {
     ],
   },
 
+  envios_programados: {
+    table: 'envios_programados',
+    audit: true,
+    defaultOrder: 'id DESC',
+    fields: {
+      empresa_id: { type: 'INTEGER', notNull: true, default: 1, references: 'empresas(id)', onDelete: 'RESTRICT' },
+      nombre: { type: 'TEXT', notNull: true, default: '' },
+      tipo: { type: 'TEXT', notNull: true, default: 'resumen_dueno', enum: ['tablero', 'reporte', 'resumen_dueno'] },
+      referencia_id: { type: 'INTEGER', default: null },
+      frecuencia: { type: 'TEXT', notNull: true, default: 'diaria', enum: ['diaria', 'semanal', 'mensual'] },
+      dia_semana: { type: 'INTEGER', notNull: true, default: 1, min: 1 },
+      dia_mes: { type: 'INTEGER', notNull: true, default: 1, min: 1 },
+      hora: { type: 'TEXT', notNull: true, default: '08:00' },
+      destinatarios_json: { type: 'TEXT', notNull: true, default: '[]', trim: false },
+      activo: { type: 'INTEGER', notNull: true, default: 1, boolean: true },
+      ultimo_envio_at: { type: 'TEXT', default: '' },
+      ultimo_estado: { type: 'TEXT', default: '' },
+      ultimo_detalle: { type: 'TEXT', default: '' },
+    },
+    indexes: [
+      { name: 'idx_envios_programados_emp_activo', columns: ['empresa_id', 'activo'] },
+    ],
+  },
+
   entidad_cambios: {
     table: 'entidad_cambios',
     audit: true,
@@ -736,6 +829,8 @@ export const BASE_MODELS = {
       usuario_id: { type: 'INTEGER', references: 'usuarios(id)', onDelete: 'SET NULL' },
       creado_en: { type: 'TEXT', default: '' },
       correlation_id: { type: 'TEXT', default: '' },
+      hash_anterior: { type: 'TEXT', default: '' },
+      hash_fila: { type: 'TEXT', default: '' },
     },
     indexes: [
       { name: 'idx_entidad_cambios_entidad', columns: ['empresa_id', 'tipo_entidad', 'entidad_id', 'id'] },

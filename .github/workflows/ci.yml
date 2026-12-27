@@ -6,12 +6,18 @@ on:
   pull_request:
     branches: [ main, master, dev ]
 
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   verify:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
       - name: Setup Node.js 24
         uses: actions/setup-node@v4
@@ -24,5 +30,16 @@ jobs:
       - name: Auditoría de seguridad
         run: node scripts/securityAudit.mjs
 
+      - name: Auditoría de dependencias (npm audit)
+        run: npm audit --audit-level=high
+
+      - name: Sincronía documental (solo PR)
+        if: github.event_name == 'pull_request'
+        env:
+          DEMO_MODE: 'false'
+        run: node scripts/checkDocsSync.mjs --base origin/${{ github.base_ref }}
+
       - name: Suite de tests (node --test)
+        env:
+          DEMO_MODE: 'false'
         run: node --test tests/*.test.js
