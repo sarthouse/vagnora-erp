@@ -67,6 +67,26 @@ function wooSyncEstadoLabel(status) {
   return map[key] || status || '—';
 }
 
+function wooOrderStatusBadge(status) {
+  const s = String(status || '').toLowerCase();
+  const cls = s === 'completed' ? 'badge badge-ok'
+    : s === 'processing' ? 'badge badge-info'
+    : (s === 'on-hold' || s === 'pending') ? 'badge badge-warn'
+    : (s === 'cancelled' || s === 'failed' || s === 'refunded' || s === 'trash') ? 'badge badge-danger'
+    : 'badge';
+  return `<span class="${cls}">${esc(wooOrderStatusLabel(s))}</span>`;
+}
+
+function wooSyncEstadoBadge(status) {
+  const s = String(status || '').toLowerCase();
+  const cls = s === 'procesado' ? 'badge badge-ok'
+    : s === 'pendiente' ? 'badge badge-warn'
+    : s === 'error' ? 'badge badge-danger'
+    : s === 'mock' ? 'badge badge-info'
+    : 'badge';
+  return `<span class="${cls}">${esc(wooSyncEstadoLabel(s))}</span>`;
+}
+
 function wooTipoProductoLabel(tipo) {
   const map = {
     simple: 'Simple',
@@ -137,8 +157,8 @@ async function openWooPedidoDetalleModal(id, onUpdated) {
               <div class="muted text-sm">Estado del pedido en WooCommerce y en el ERP.</div>
             </div>
             <div class="detail-badges">
-              <span class="badge">${esc(wooOrderStatusLabel(det.status))}</span>
-              <span class="badge">${esc(wooSyncEstadoLabel(det.sync_estado))}</span>
+              ${wooOrderStatusBadge(det.status)}
+              ${wooSyncEstadoBadge(det.sync_estado)}
               ${renderOrderBadges(det)}
             </div>
           </div>
@@ -1368,8 +1388,8 @@ export async function renderWooView() {
             { key: 'cliente', label: 'Cliente', width: 185, render: r => esc(getWooOrderCliente(r)) },
             { key: 'direccion', label: 'Dirección', width: 220, render: r => esc(getWooOrderDireccion(r)) },
             { key: 'items', label: 'Ítems', width: 190, render: r => esc(getWooOrderItems(r)) },
-            { key: 'status', label: 'Estado en la tienda', width: 125, render: r => esc(wooOrderStatusLabel(r.status)), exportValue: r => wooOrderStatusLabel(r.status) },
-            { key: 'sync_estado', label: 'Estado', help: 'Qué hizo el sistema con el pedido: procesado (ya tiene venta), pendiente o con error para reprocesar.', width: 190, render: r => `${esc(wooSyncEstadoLabel(r.sync_estado))} ${renderOrderBadges(r)}`, exportValue: r => wooSyncEstadoLabel(r.sync_estado) },
+            { key: 'status', label: 'Estado en la tienda', width: 125, render: r => wooOrderStatusBadge(r.status), exportValue: r => wooOrderStatusLabel(r.status) },
+            { key: 'sync_estado', label: 'Estado', help: 'Qué hizo el sistema con el pedido: procesado (ya tiene venta), pendiente o con error para reprocesar.', width: 190, render: r => `${wooSyncEstadoBadge(r.sync_estado)} ${renderOrderBadges(r)}`, exportValue: r => wooSyncEstadoLabel(r.sync_estado) },
             { key: 'total', label: 'Total', width: 105, align: 'right', render: r => fmtMoney(r.total) },
             {
               key: 'venta_id',
