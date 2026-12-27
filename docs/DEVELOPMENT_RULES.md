@@ -732,7 +732,9 @@
 - **Formato del mensaje**: `tipo(alcance): título` en español y sin acentos. Tipos habituales: `feat`, `fix`,
   `docs`, `chore`, `refactor`, `test`, `perf`. Alcance = módulo o dominio tocado (ej. `rrhh`, `produccion`,
   `canales`, `frontend`, `contabilidad`); título breve en imperativo (ej. `feat(rrhh): convenios CCT con escalas
-  por vigencia integrados a nomina`).
+  por vigencia integrados a nomina`). El hook `commit-msg` de `.githooks/` valida el formato, la ausencia de
+  acentos en el asunto, el título en minúscula y un máximo de 100 caracteres; los merges y reverts automáticos
+  de git quedan exentos.
 - **Sin commits sin pedido**: no se commitea ni se pushea nada hasta que el usuario lo pida explícitamente. Al
   cerrar una tanda a pedido, se agrupa por tema, se reportan los hashes creados y el árbol queda limpio.
 - **Cada commit queda verde**: antes de commitear se corre como mínimo la suite del alcance tocado más
@@ -895,7 +897,7 @@ Cada sección declara cómo se verifica; lo que no tiene verificación automáti
 | 14. Calidad Documental | Auditoría: numeración, links, imágenes, tours, tablas en SPECS y cero referencias al roadmap; `npm run check:docs` en pre-commit |
 | 15. Migraciones | Tests sobre base vieja (`migrationsOldDb`); gate de respaldo en runtime |
 | 16. Vistas declarativas | Auditoría: ratchet declarativo (vista débil fuera de la lista blanca = error) |
-| 17. Flujo con git | Proceso (hook pre-commit: auditorías + sincronía documental) |
+| 17. Flujo con git | Proceso (hook pre-commit: auditorías + sincronía documental; hook commit-msg: formato del mensaje) |
 | 18. Impresión PDF | Auditoría: prohibición de `window.print()` e inventario legacy |
 | 19. UI/UX Mobile | Auditoría: higiene mobile en CSS |
 | 20. Criterios de evolución | Proceso (roadmap): sin enforcement automático a propósito |
