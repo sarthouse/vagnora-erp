@@ -3004,7 +3004,19 @@ export function listWooPedidos({ tienda_id = null, limit = null, offset = null, 
     const off = Number(offset);
     if (Number.isFinite(off) && off > 0) q.offset(Math.trunc(off));
   }
-  const filas = q.all().map(({ raw_json, meta_data_json, ...rest }) => rest);
+  const filas = q.all().map(({ raw_json, meta_data_json, ...rest }) => {
+    // Resumen de items para el listado: el raw_json completo no viaja en la
+    // lista (payload pesado), pero la columna Items lo necesita.
+    let items_texto = '';
+    try {
+      const items = JSON.parse(raw_json || '{}').line_items;
+      if (Array.isArray(items) && items.length) {
+        const first = items[0]?.name || items[0]?.sku || '';
+        items_texto = items.length > 1 ? `${first} +${items.length - 1}` : first;
+      }
+    } catch { /* raw_json legado invalido: sin resumen */ }
+    return { ...rest, items_texto };
+  });
   // Estados derivados (§41): facturación (pendiente/facturada) y entrega
   // separados del estado de sincronización del espejo.
   const ventaIds = [...new Set(filas.map((f) => Number(f.venta_id || 0)).filter(Boolean))];

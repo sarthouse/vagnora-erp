@@ -19,8 +19,8 @@ import {
 function renderOrderBadges(r) {
   const parts = [];
   if (Number(r.has_backorder) === 1) parts.push('<span class="badge badge-warn">Reserva / Backorder</span>');
-  if (Number(r.es_mock) === 1) parts.push('<span class="badge badge-info">PRUEBA</span>');
-  if (Number(r.es_historico) === 1) parts.push('<span class="badge">HISTÓRICO</span>');
+  if (Number(r.es_mock) === 1 && String(r.sync_estado || '').toLowerCase() !== 'mock') parts.push('<span class="badge badge-info">PRUEBA</span>');
+  if (Number(r.es_historico) === 1 && String(r.sync_estado || '').toLowerCase() !== 'historico') parts.push('<span class="badge">HISTÓRICO</span>');
   return parts.join(' ');
 }
 
@@ -131,6 +131,7 @@ function getWooOrderDireccion(r) {
 }
 
 function getWooOrderItems(r) {
+  if (r.items_texto) return r.items_texto;
   const raw = parseJsonSafe(r.raw_json, {});
   const items = Array.isArray(raw.line_items) ? raw.line_items : [];
   if (items.length === 0) return '—';
