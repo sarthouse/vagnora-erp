@@ -5,11 +5,14 @@ import { ENV } from '../../../config/env.js';
 import { isSmtpConfigured, sendSmtpMail } from './smtpService.js';
 import { sanitizeRichHtml } from '../../../core/sanitize.js';
 import { getCurrentDbName } from '../../../db.js';
-import { PASSWORD_MIN_LENGTH, soloDigitosDocumento, esCuitCuilValido, formatearCuitCuil } from '../../../../public/lib/ssotConstants.js';
+import { PASSWORD_MIN_LENGTH, soloDigitosDocumento, esCuitCuilValido, formatearCuitCuil, CONDICIONES_IVA_LABELS } from '../../../../public/lib/ssotConstants.js';
 import { featureEnabled, listFeatureStates } from './featureFlagsService.js';
 import { encryptSecret, decryptSecret } from '../../../core/cryptoVault.js';
 import { generateTotpSecret, verifyTotp, generateRecoveryCodes, hashRecoveryCode, normalizeRecoveryCode } from './totpService.js';
 import { encodeQrMatrix } from '../../../core/print/qrEncoder.js';
+import { registerCoreManifests } from '../../manifests.js';
+import { defaultModuleRegistry, MODULE_KINDS } from '../../../core/moduleRegistry.js';
+import { listPresetsRubro, getPresetRubro, aplicarPresetRubro } from '../../../db/presetsRubro.js';
 
 export { generateTotpCode, verifyTotp } from './totpService.js';
 
@@ -19,6 +22,7 @@ const sesionRepo = new BaseRepository({ model: MODELS.sesiones });
 const dispositivoRepo = new BaseRepository({ model: MODELS.dispositivos_confiables });
 const usuariosAccesosRepo = new BaseRepository({ model: MODELS.usuarios_accesos });
 const empresaRepo = new BaseRepository({ model: MODELS.empresas });
+const empresaConfigRepoSetup = new BaseRepository({ model: MODELS.empresa_config });
 const usuarioEmpresaRepo = new BaseRepository({ model: MODELS.usuario_empresas });
 const usuarioRepo = new BaseRepository({
   table: 'usuarios',
@@ -877,7 +881,23 @@ export function needsInitialSetup() {
   return Number(usuarioRepo.query().count() || 0) === 0;
 }
 
-export function setupInitialAdmin({ username, nombre, email = '', password }) {
+/** Catálogo para el wizard inicial: presets de rubro y módulos APP elegibles. */
+export function getSetupCatalogo() {
+  registerCoreManifests();
+  const modulos_app = defaultModuleRegistry.topoSort()
+    .filter((m) => m.kind === MODULE_KINDS.APP)
+    .map((m) => ({
+      id: m.id,
+      nombre: m.name,
+      descripcion: m.description || '',
+      categoria: m.category || '',
+      recomendado: m.defaultEnabled !== false,
+      requiere: (m.requires || []).slice(),
+    }));
+  return { presets: listPresetsRubro(), modulos_app };
+}
+
+export function setupInitialAdmin({ username, nombre, email = '', password, empresa = null, preset_id = null, apps = null }) {
   if (!needsInitialSetup()) {
     throw new Error('El administrador inicial ya fue configurado');
   }
@@ -895,6 +915,42 @@ export function setupInitialAdmin({ username, nombre, email = '', password }) {
     const err = new Error('Ese nombre de usuario ya existe.');
     err.status = 409;
     throw err;
+  }
+
+  // Wizard inicial (opcional): validar TODO antes de crear el administrador,
+  // para no dejar la base a medias si un dato del asistente es invalido.
+  let empPatch = null;
+  if (empresa && typeof empresa === 'object') {
+    const razon = String(empresa.razon_social || '').trim();
+    if (!razon) throw new Error('La razón social de la empresa es obligatoria');
+    empPatch = { razon_social: razon.slice(0, 160) };
+    const fantasia = String(empresa.nombre_fantasia || '').trim();
+    if (fantasia) empPatch.nombre_fantasia = fantasia.slice(0, 160);
+    const cuitDig = soloDigitosDocumento(empresa.cuit || '');
+    if (cuitDig) {
+      if (!esCuitCuilValido(cuitDig)) throw new Error('El CUIT cargado no es válido: revisá el número');
+      empPatch.cuit = formatearCuitCuil(cuitDig);
+    }
+    if (empresa.condicion_iva) {
+      const condLabel = CONDICIONES_IVA_LABELS[String(empresa.condicion_iva).trim().toLowerCase()];
+      if (!condLabel) throw new Error('La condición frente al IVA no es válida');
+      empPatch.condicion_iva = condLabel;
+    }
+  }
+  const preset = preset_id ? getPresetRubro(preset_id) : null;
+  if (preset_id && !preset) throw new Error(`Preset de rubro no encontrado: ${preset_id}`);
+  let appsSeleccionadas = null;
+  if (Array.isArray(apps)) {
+    registerCoreManifests();
+    const ids = [...new Set(apps.map((a) => String(a || '').trim()).filter(Boolean))];
+    if (!ids.length) {
+      appsSeleccionadas = [];
+    } else {
+      const enabled = defaultModuleRegistry.getEnabledIds(ids.join(','));
+      appsSeleccionadas = defaultModuleRegistry.topoSort()
+        .filter((m) => m.kind === MODULE_KINDS.APP && enabled.has(m.id))
+        .map((m) => m.id);
+    }
   }
 
   const adminGrp = grupoRepo.query().select('id').where('es_admin', 1).orderBy('id', 'ASC').limit(1).get();
@@ -928,7 +984,25 @@ export function setupInitialAdmin({ username, nombre, email = '', password }) {
     empresa_cuit: emp?.cuit || '',
   });
   user.empresas = listUserEmpresas(user.id, user.es_admin);
-  return { token: signedToken, user };
+
+  // Wizard: empresa -> preset de rubro -> apps elegidos (orden determinista;
+  // la eleccion explicita del asistente gana sobre la union del preset).
+  let presetResult = null;
+  let appsFinales = null;
+  const cfgSetup = empresaConfigRepoSetup.query().orderBy('id', 'ASC').get();
+  if (cfgSetup && empPatch) empresaConfigRepoSetup.update(cfgSetup.id, empPatch);
+  if (preset) presetResult = aplicarPresetRubro(preset.id);
+  appsFinales = presetResult?.apps_habilitadas || null;
+  if (cfgSetup && appsSeleccionadas) {
+    empresaConfigRepoSetup.update(cfgSetup.id, { apps_activas_json: JSON.stringify(appsSeleccionadas) });
+    appsFinales = appsSeleccionadas;
+  }
+
+  return {
+    token: signedToken,
+    user,
+    setup: { preset: preset?.id || null, agregados: presetResult?.agregados || null, apps_habilitadas: appsFinales },
+  };
 }
 
 export async function requestPasswordReset({ identifier, baseUrl }) {

@@ -1,6 +1,6 @@
 import { api, toast } from '../../../lib/api.js';
 import { esc } from '../../../lib/format.js';
-import { PASSWORD_MIN_LENGTH } from '../../../lib/ssotConstants.js';
+import { PASSWORD_MIN_LENGTH, CONDICIONES_IVA, esCuitCuilValido, soloDigitosDocumento } from '../../../lib/ssotConstants.js';
 import { renderDatabasesView } from './databasesView.js';
 
 function passwordHintHtml(id) {
@@ -14,6 +14,7 @@ export async function renderAuthView(container, onAuthSuccess) {
   let registerPendingMsg = '';
   let currentDb = 'database';
   let demoMode = false;
+  let setupCatalogo = null;
   let totpChallengeId = '';
 
   const urlParams = new URLSearchParams(window.location.search);
@@ -32,6 +33,7 @@ export async function renderAuthView(container, onAuthSuccess) {
     if (dbInfo?.current) currentDb = dbInfo.current;
     if (st) {
       demoMode = Boolean(st?.demo_mode);
+      setupCatalogo = st?.setup_catalogo || null;
       if (st?.needs_db) {
         if (window.location.pathname !== '/database') {
           window.history.replaceState({}, '', '/database');
@@ -73,6 +75,19 @@ export async function renderAuthView(container, onAuthSuccess) {
 
   function draw() {
     if (mode === 'setup') {
+      // Wizard inicial: cuenta -> empresa -> rubro -> modulos (una sola
+      // submission al final; el backend valida todo antes de crear el admin).
+      const catalogo = setupCatalogo || { presets: [], modulos_app: [] };
+      const presetPorId = new Map((catalogo.presets || []).map((p) => [p.id, p]));
+      const modulosApp = catalogo.modulos_app || [];
+      const appPorId = new Map(modulosApp.map((m) => [m.id, m]));
+      const COND_IVA_LABELS = { responsable_inscripto: 'Responsable Inscripto', monotributista: 'Monotributo', exento: 'Exento', consumidor_final: 'Consumidor Final', no_categorizado: 'No Categorizado' };
+      const opcionesCondIva = '<option value="">Sin especificar</option>' + Object.values(CONDICIONES_IVA)
+        .map((v) => `<option value="${esc(v)}">${esc(COND_IVA_LABELS[v] || v)}</option>`).join('');
+      const TOTAL_PASOS = 4;
+      const TITULOS_PASO = ['', 'Tu cuenta', 'Datos de la empresa', 'Rubro', 'Módulos a activar'];
+      let paso = 1;
+
       container.innerHTML = `
         <div class="sx-c239b5">
           <div class="card">
@@ -80,28 +95,73 @@ export async function renderAuthView(container, onAuthSuccess) {
               <div class="sx-c3f2e8">
                 <div class="mb-sm"><img src="/favicon.svg" alt="VG" width="52" height="52" class="sx-8a9ab5" /></div>
                 <h2 class="m-0">Configuración Inicial</h2>
-                <p class="muted sx-0f9ed7">Creá la primera cuenta de Administrador para esta base de datos.</p>
+                <p class="muted sx-0f9ed7">Creá tu empresa en unos pasos: cuenta, datos fiscales, rubro y módulos activos.</p>
               </div>
+              <p class="muted" id="setup-stepper"></p>
 
-              <form id="auth-setup-form" class="form-grid grid-1col">
-                <label class="full">
-                  <span>Usuario *</span>
-                  <input type="text" id="setup-username" required minlength="3" autocomplete="username" placeholder="Ej: admin" />
-                </label>
-                <label class="full">
-                  <span>Nombre completo *</span>
-                  <input type="text" id="setup-nombre" required placeholder="Nombre y Apellido" />
-                </label>
-                <label class="full">
-                  <span>Email</span>
-                  <input type="email" id="setup-email" placeholder="nombre@empresa.com" />
-                </label>
-                <label class="full">
-                  <span>Contraseña *</span>
-                  <input type="password" id="setup-password" required minlength="${PASSWORD_MIN_LENGTH}" aria-describedby="setup-password-hint" autocomplete="new-password" placeholder="••••••••" />
-                </label>
-                ${passwordHintHtml('setup-password-hint')}
-                <button type="submit" class="btn btn-primary sx-f585b4">Crear Administrador y Entrar</button>
+              <form id="auth-setup-form" class="form-grid grid-1col" novalidate>
+                <div data-paso="1" class="form-grid grid-1col">
+                  <label class="full">
+                    <span>Usuario *</span>
+                    <input type="text" id="setup-username" autocomplete="username" placeholder="Ej: admin" />
+                  </label>
+                  <label class="full">
+                    <span>Nombre completo *</span>
+                    <input type="text" id="setup-nombre" placeholder="Nombre y Apellido" />
+                  </label>
+                  <label class="full">
+                    <span>Email</span>
+                    <input type="email" id="setup-email" placeholder="nombre@empresa.com" />
+                  </label>
+                  <label class="full">
+                    <span>Contraseña *</span>
+                    <input type="password" id="setup-password" aria-describedby="setup-password-hint" autocomplete="new-password" placeholder="••••••••" />
+                  </label>
+                  ${passwordHintHtml('setup-password-hint')}
+                </div>
+
+                <div data-paso="2" class="form-grid grid-1col" hidden>
+                  <label class="full">
+                    <span>Razón social *</span>
+                    <input type="text" id="setup-empresa-razon" autocomplete="organization" placeholder="Ej: Calzado Sur SA" />
+                  </label>
+                  <label class="full">
+                    <span>Nombre de fantasía</span>
+                    <input type="text" id="setup-empresa-fantasia" placeholder="Ej: Calzado Sur" />
+                  </label>
+                  <label class="full">
+                    <span>CUIT</span>
+                    <input type="text" id="setup-empresa-cuit" inputmode="numeric" autocomplete="off" placeholder="20-12345678-9" />
+                  </label>
+                  <label class="full">
+                    <span>Condición frente al IVA</span>
+                    <select id="setup-empresa-condicion" class="input">${opcionesCondIva}</select>
+                  </label>
+                </div>
+
+                <div data-paso="3" hidden>
+                  <p class="muted">El preset de tu rubro agrega unidades, categorías y etapas de producción propios, y recomienda módulos. Solo se suma lo que falta: no borra ni sobrescribe nada.</p>
+                  ${(catalogo.presets || []).map((p, i) => `
+                    <label class="switch-field">
+                      <input type="radio" name="setup-preset" value="${esc(p.id)}" ${i === 0 ? 'checked' : ''} />
+                      <span><strong>${esc(p.nombre)}</strong> — ${esc(p.descripcion || '')}</span>
+                    </label>`).join('') || '<p class="muted">Sin presets disponibles en este servidor.</p>'}
+                </div>
+
+                <div data-paso="4" hidden>
+                  <p class="muted">Los módulos base (ventas, inventario, tesorería, contactos) están siempre activos. Estos son los opcionales: podés cambiarlos cuando quieras desde Configuración → Apps.</p>
+                  ${(modulosApp).map((m) => `
+                    <label class="switch-field">
+                      <input type="checkbox" name="setup-modulo" value="${esc(m.id)}" />
+                      <span><strong>${esc(m.nombre)}</strong>${m.categoria ? ` <span class="muted">(${esc(m.categoria)})</span>` : ''} — ${esc(m.descripcion || '')}</span>
+                    </label>`).join('') || '<p class="muted">Sin módulos opcionales para elegir.</p>'}
+                </div>
+
+                <div class="actions mt-md">
+                  <button type="button" class="btn btn-secondary" id="setup-back" hidden>Volver</button>
+                  <button type="button" class="btn btn-primary" id="setup-next">Siguiente</button>
+                  <button type="submit" class="btn btn-primary" id="setup-submit" hidden>Crear empresa y entrar</button>
+                </div>
               </form>
               ${dbFooterHtml()}
             </div>
@@ -110,20 +170,113 @@ export async function renderAuthView(container, onAuthSuccess) {
       `;
 
       bindDbMgr();
+      const pintarPaso = () => {
+        container.querySelectorAll('[data-paso]').forEach((el) => { el.hidden = Number(el.dataset.paso) !== paso; });
+        const stepper = container.querySelector('#setup-stepper');
+        if (stepper) stepper.textContent = `Paso ${paso} de ${TOTAL_PASOS} · ${TITULOS_PASO[paso]}`;
+        container.querySelector('#setup-back').hidden = paso === 1;
+        container.querySelector('#setup-next').hidden = paso === TOTAL_PASOS;
+        container.querySelector('#setup-submit').hidden = paso !== TOTAL_PASOS;
+      };
+      const valor = (sel) => container.querySelector(sel)?.value.trim() || '';
+      const validarPaso = () => {
+        if (paso === 1) {
+          if (valor('#setup-username').length < 3) { toast('El usuario debe tener al menos 3 caracteres', true); return false; }
+          if (!valor('#setup-nombre')) { toast('El nombre es obligatorio', true); return false; }
+          if (container.querySelector('#setup-password').value.length < PASSWORD_MIN_LENGTH) {
+            toast(`La contraseña debe tener al menos ${PASSWORD_MIN_LENGTH} caracteres`, true);
+            return false;
+          }
+        }
+        if (paso === 2) {
+          if (!valor('#setup-empresa-razon')) { toast('La razón social es obligatoria', true); return false; }
+          const cuit = soloDigitosDocumento(valor('#setup-empresa-cuit'));
+          if (cuit && !esCuitCuilValido(cuit)) { toast('El CUIT cargado no es válido: revisá el número', true); return false; }
+        }
+        return true;
+      };
+      const presetElegido = () => container.querySelector('input[name="setup-preset"]:checked')?.value || '';
+      const chkModulo = (id) => container.querySelector(`input[name="setup-modulo"][value="${id}"]`);
+      const aplicarDependencias = (id, marcado) => {
+        if (marcado) {
+          const pila = [...(appPorId.get(id)?.requiere || [])];
+          while (pila.length) {
+            const dep = pila.pop();
+            const depChk = chkModulo(dep);
+            if (depChk && !depChk.checked) {
+              depChk.checked = true;
+              pila.push(...(appPorId.get(dep)?.requiere || []));
+            }
+          }
+        } else {
+          for (const m of modulosApp) {
+            const c = chkModulo(m.id);
+            if (c?.checked && (m.requiere || []).includes(id)) {
+              c.checked = false;
+              aplicarDependencias(m.id, false);
+            }
+          }
+        }
+      };
+      const syncModulosDesdePreset = () => {
+        const preset = presetPorId.get(presetElegido());
+        const rec = new Set(preset?.apps_recomendadas || []);
+        for (const m of modulosApp) {
+          const chk = chkModulo(m.id);
+          if (chk) chk.checked = rec.has(m.id) || Boolean(m.recomendado);
+        }
+        for (const m of modulosApp) {
+          if (chkModulo(m.id)?.checked) aplicarDependencias(m.id, true);
+        }
+      };
+      container.querySelectorAll('input[name="setup-preset"]').forEach((radio) => {
+        radio.addEventListener('change', syncModulosDesdePreset);
+      });
+      container.querySelectorAll('input[name="setup-modulo"]').forEach((chk) => {
+        chk.addEventListener('change', () => aplicarDependencias(chk.value, chk.checked));
+      });
+      syncModulosDesdePreset();
+      pintarPaso();
+
+      container.querySelector('#setup-next')?.addEventListener('click', () => {
+        if (!validarPaso()) return;
+        paso = Math.min(TOTAL_PASOS, paso + 1);
+        pintarPaso();
+      });
+      container.querySelector('#setup-back')?.addEventListener('click', () => {
+        paso = Math.max(1, paso - 1);
+        pintarPaso();
+      });
       container.querySelector('#auth-setup-form').addEventListener('submit', async (e) => {
         e.preventDefault();
-        if (container.querySelector('#setup-password').value.length < PASSWORD_MIN_LENGTH) {
-          toast(`La contraseña debe tener al menos ${PASSWORD_MIN_LENGTH} caracteres`, true);
+        if (paso < TOTAL_PASOS) {
+          if (validarPaso()) { paso += 1; pintarPaso(); }
           return;
         }
+        const pasoActual = paso;
+        paso = 1;
+        if (!validarPaso()) { paso = pasoActual; pintarPaso(); return; }
+        paso = 2;
+        if (!validarPaso()) { paso = pasoActual; pintarPaso(); return; }
+        paso = pasoActual;
         try {
           const res = await api('/api/auth/setup', {
             method: 'POST',
             body: JSON.stringify({
-              username: container.querySelector('#setup-username').value.trim(),
-              nombre: container.querySelector('#setup-nombre').value.trim(),
-              email: container.querySelector('#setup-email').value.trim(),
+              username: valor('#setup-username'),
+              nombre: valor('#setup-nombre'),
+              email: valor('#setup-email'),
               password: container.querySelector('#setup-password').value,
+              empresa: {
+                razon_social: valor('#setup-empresa-razon'),
+                nombre_fantasia: valor('#setup-empresa-fantasia'),
+                cuit: soloDigitosDocumento(valor('#setup-empresa-cuit')),
+                condicion_iva: valor('#setup-empresa-condicion'),
+              },
+              ...(setupCatalogo ? {
+                preset_id: presetElegido() || null,
+                apps: [...container.querySelectorAll('input[name="setup-modulo"]:checked')].map((c) => c.value),
+              } : {}),
             }),
           });
           toast(`Bienvenido, ${esc(res.user?.nombre || res.user?.username)}`);
