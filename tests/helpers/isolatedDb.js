@@ -2,6 +2,10 @@ import fs from 'node:fs';
 import path from 'node:path';
 
 import { initDb, runWithDatabase, closeConnection, getConnection, getDbPath } from '../../src/db.js';
+import { BaseRepository } from '../../src/core/BaseRepository.js';
+import { MODELS } from '../../src/db/models.js';
+
+const drillRepo = new BaseRepository({ model: MODELS.restore_drills });
 
 /**
  * Plantilla de base aislada: el esquema completo (tablas, índices, vistas,
@@ -13,11 +17,32 @@ import { initDb, runWithDatabase, closeConnection, getConnection, getDbPath } fr
  */
 let plantilla = null; // { nombre, ruta } del proceso actual
 
+// La copia de la plantilla ya tiene usuarios y el gate de respaldo la trata
+// como base existente: en entornos con NODE_ENV=production (el .env local lo
+// trae) bloquearia cada initDb. El bypass es solo durante el init del helper;
+// los tests del gate ejercitan verificarGateRespaldo con env explicito.
+function initDbSinGate(nombre) {
+  const previo = process.env.VAGNORA_SKIP_BACKUP_GATE;
+  process.env.VAGNORA_SKIP_BACKUP_GATE = '1';
+  try { return initDb(nombre); } finally {
+    if (previo === undefined) delete process.env.VAGNORA_SKIP_BACKUP_GATE;
+    else process.env.VAGNORA_SKIP_BACKUP_GATE = previo;
+  }
+}
+
 function asegurarPlantilla() {
   if (plantilla && fs.existsSync(plantilla.ruta)) return plantilla;
   const nombre = `test_tpl_${process.pid}`;
-  initDb(nombre);
+  initDbSinGate(nombre);
   const conn = getConnection(nombre);
+  // La plantilla nace con un drill ok sembrado: toda copia (y todo respaldo
+  // generado desde una copia) pasa el gate de respaldo en entornos
+  // production, sin depender del bypass del helper.
+  runWithDatabase(nombre, () => drillRepo.create({
+    ejecutado_en: new Date().toISOString(),
+    resultado: 'ok',
+    detalle: 'Semilla de la plantilla de tests (helper de DB aislada).',
+  }));
   try { conn.exec('PRAGMA wal_checkpoint(TRUNCATE);'); } catch { /* el cierre también checkpoint-ea */ }
   closeConnection(nombre);
   plantilla = { nombre, ruta: getDbPath(nombre) };
@@ -45,7 +70,7 @@ export async function withIsolatedDb(fn, label = 'test') {
   for (const ext of ['-wal', '-shm']) {
     try { fs.rmSync(`${getDbPath(dbName)}${ext}`, { force: true }); } catch { /* ignore */ }
   }
-  initDb(dbName);
+  initDbSinGate(dbName);
   try {
     return await runWithDatabase(dbName, () => fn(dbName, getConnection(dbName)));
   } finally {

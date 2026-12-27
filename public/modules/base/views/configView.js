@@ -826,6 +826,11 @@ export async function renderConfigView() {
                   </div>
                   <p class="muted mt-md">Compatible con AWS S3, Cloudflare R2, Backblaze B2, MinIO y Garage. Las claves se guardan cifradas y nunca se muestran. Con «cifrar respaldo» activo, el ZIP comprimido viaja cifrado (AES-256-GCM).</p>
                   <div class="card-body mt-md"><h3>Salud y umbrales</h3><div id="bk-salud"><p class="muted">Cargando…</p></div></div>
+                  <div class="card-body mt-md"><h3>Ensayos de recuperación (restore drills)</h3>
+                    <p class="muted">El ensayo restaura el último respaldo correcto en una base temporal, verifica su integridad y registra la evidencia. Un ensayo <strong>ok</strong> reciente es el requisito del gate de respaldo previo a migrar en producción. Se corre solo cada 30 días; forzalo acá cuando necesites evidencia reciente.</p>
+                    <div class="actions"><button type="button" class="btn btn-secondary" id="bk-forzar-drill">Forzar ensayo ahora</button></div>
+                    <div id="bk-drills" class="mt-md"><p class="muted">Cargando…</p></div>
+                  </div>
                   <div class="card-body mt-md"><h3>Restaurar desde un archivo</h3>
                     <p class="muted">Subí un respaldo <code>.zip</code> o <code>.zip.enc</code> descargado: se verifica y se crea una base <strong>nueva</strong> con ese contenido, sin tocar la base actual. Después la elegís en Bases de datos.</p>
                     <div class="actions"><input type="file" id="bk-restaurar-archivo" class="input" accept=".zip,.enc"><button type="button" class="btn btn-secondary" id="bk-restaurar-archivo-btn">Restaurar archivo</button></div>
@@ -888,6 +893,15 @@ export async function renderConfigView() {
                     await dibujar();
                   } catch (err) { toast(err.message, true); btn.disabled = false; }
                 });
+                host.querySelector('#bk-forzar-drill')?.addEventListener('click', async (ev) => {
+                  const btn = ev.currentTarget;
+                  btn.disabled = true;
+                  try {
+                    const res = await api('/api/config/backups/drill', { method: 'POST', body: {} });
+                    toast(res?.ok ? `Ensayo de recuperación OK: ${res.detalle || ''}` : `El ensayo falló: ${res?.detalle || 'sin detalle'}`, !res?.ok);
+                    await dibujar();
+                  } catch (err) { toast(err.message, true); btn.disabled = false; }
+                });
                 const saludHost = host.querySelector('#bk-salud');
                 if (saludHost) {
                   const estadoOp = await api('/api/config/estado-operativo').catch(() => null);
@@ -900,6 +914,20 @@ export async function renderConfigView() {
                       <p><span class="muted">Base:</span> ${esc(m.db_mb ?? 0)} MB · <span class="muted">WAL:</span> ${esc(m.wal_mb ?? 0)} MB · <span class="muted">Último respaldo:</span> ${m.ultimo_backup_horas === null || m.ultimo_backup_horas === undefined ? 'sin registro' : `${esc(m.ultimo_backup_horas)} h`} · <span class="muted">Correos fallidos 24 h:</span> ${esc(m.mail_errores_24h ?? 0)} · <span class="muted">POS pendientes de CAE:</span> ${esc(m.pos_pendientes_cae ?? 0)} · <span class="muted">Atraso máx. de colas:</span> ${m.cola_atraso_max_seg === null || m.cola_atraso_max_seg === undefined ? '—' : `${Math.round(Number(m.cola_atraso_max_seg) / 60)} min`} · <span class="muted">Consultas lentas (1 h):</span> ${esc(m.consultas_lentas_ultima_hora ?? 0)}</p>
                       ${a.length ? a.map(al => `<p><span class="badge badge-warn">${esc(al.mensaje)}</span></p>`).join('') : '<p><span class="badge badge-ok">Sin alertas por umbral</span></p>'}`;
                   }
+                }
+                const drillsHost = host.querySelector('#bk-drills');
+                if (drillsHost) {
+                  const drills = await api('/api/config/backups/drills').catch(() => []);
+                  renderDataTable(drillsHost, {
+                    rows: drills || [],
+                    emptyText: 'Todavía no se corrió ningún ensayo de recuperación.',
+                    columns: [
+                      { label: 'Fecha', render: (r) => esc(fmtDateTime(r.ejecutado_en)) },
+                      { label: 'Resultado', render: (r) => r.resultado === 'ok' ? '<span class="badge badge-ok">Correcto</span>' : '<span class="badge badge-danger">Fallido</span>' },
+                      { label: 'Detalle', render: (r) => esc(r.detalle || '—') },
+                      { label: 'Duración', align: 'right', render: (r) => `${esc(String(Math.round(Number(r.duracion_ms || 0) / 100) / 10))} s` },
+                    ],
+                  });
                 }
                 renderDataTable(host.querySelector('#bk-historial'), {
                   rows: registros || [],

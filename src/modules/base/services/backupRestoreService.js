@@ -364,7 +364,7 @@ export class BackupRestoreService {
       destino = `drill-${ahora.getTime().toString(36)}`;
       const res = this.restaurarDesdeBuffer(buffer, { nombreDestino: destino, origenArchivo: registro.archivo_nombre });
       const duracionMs = Date.now() - inicio;
-      const detalle = `Restauró ${res.base_destino} (${(res.tablas || []).length} tablas clave verificadas, ${res.bytes} bytes, ${res.uploads_restaurados} uploads).`;
+      const detalle = `Restauró ${res.base_destino} (${Object.keys(res.tablas || {}).length} tablas clave verificadas, ${res.bytes} bytes, ${res.uploads_restaurados} uploads).`;
       const id = this.drillRepo.create({
         ejecutado_en: ahora.toISOString(), resultado: 'ok', backup_registro_id: registroId,
         backup_creado_en: backupCreadoEn, rpo_horas: rpoHoras, duracion_ms: duracionMs, detalle,
@@ -390,7 +390,11 @@ export class BackupRestoreService {
     const ultimo = this.drillRepo.query().orderBy('id', 'DESC').get();
     if (ultimo?.ejecutado_en) {
       const edadDias = (ahora.getTime() - new Date(ultimo.ejecutado_en).getTime()) / 86400000;
-      if (Number.isFinite(edadDias) && edadDias < diasObjetivo) return { procesados: 0, omitido: true };
+      // Un ok reciente alcanza por el objetivo completo; un fallido se
+      // reintenta pasado un dia (sin martillar en cada ciclo de polling),
+      // para que generar el primer respaldo correcto desbloquee el ensayo.
+      const ventana = ultimo.resultado === 'ok' ? diasObjetivo : 1;
+      if (Number.isFinite(edadDias) && edadDias < ventana) return { procesados: 0, omitido: true };
     }
     const r = await this.ejecutarRestoreDrill({ ahora });
     return { procesados: 1, ok: r.ok, fallidos: r.ok ? 0 : 1, detalle: r.detalle };
