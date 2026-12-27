@@ -1,5 +1,5 @@
 /**
- * ModuleRegistry — Equivalente ligero a INSTALLED_APPS para Monolito Modular.
+ * ModuleRegistry — registro de modulos/apps del monolito modular.
  * Registra manifiestos de módulos/apps, valida dependencias acíclicas (DAG),
  * resuelve orden topológico y expone proveedores/listeners/workers/rutas.
  */
@@ -116,7 +116,7 @@ export class ModuleRegistry {
     return sorted;
   }
 
-  getEnabledIds(installedAppsCsv = process.env.INSTALLED_APPS) {
+  getEnabledIds(installedAppsCsv = '') {
     const sorted = this.topoSort();
     const csvTrim = String(installedAppsCsv || '').trim();
     if (csvTrim === '*') {

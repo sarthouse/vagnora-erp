@@ -1,7 +1,7 @@
 <div class="hero">
   <div>
     <h1>Vagnora ERP</h1>
-    <p>ERP local-first en Node.js + SQLite, sin dependencias runtime: ventas, producción, stock, tesorería, sueldos, proyectos e integraciones en una sola aplicación para PyMEs argentinas.</p>
+    <p>El ERP completo para PyMEs argentinas — Node.js + SQLite, sin dependencias runtime: ventas, producción, stock, tesorería, sueldos, proyectos e integraciones en una sola aplicación.</p>
     <div class="hero-actions">
       <a class="btn-primary" href="https://vng-erp-production.up.railway.app/">Probar la demo pública</a>
     </div>

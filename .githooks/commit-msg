@@ -1,0 +1,46 @@
+#!/usr/bin/env sh
+# Valida el formato del asunto del commit (DEVELOPMENT_RULES §17):
+#   tipo(alcance): titulo   — en español, sin acentos, max. 100 caracteres.
+# Tipos: feat, fix, docs, chore, refactor, test, perf. Alcance opcional en
+# minusculas (modulo o dominio). Marcador de ruptura `!` antes de los dos
+# puntos. Los merges y reverts automaticos de git quedan exentos.
+set -e
+
+SUBJECT=$(head -n 1 "$1" | sed 's/\r$//')
+
+case "$SUBJECT" in
+  "Merge "*|"Revert \""*) exit 0 ;;
+  "") echo "[commit-msg] Asunto vacio." >&2; exit 1 ;;
+esac
+
+case "$SUBJECT" in
+  *[áéíóúüÁÉÍÓÚÜ]*)
+    echo "[commit-msg] El asunto lleva acentos: escribilo sin acentos (regla de formato)." >&2
+    echo "[commit-msg] Recibido: $SUBJECT" >&2
+    exit 1
+    ;;
+esac
+
+if ! printf '%s' "$SUBJECT" | grep -Eq '^(feat|fix|docs|chore|refactor|test|perf)(\([a-z0-9][a-z0-9\-]*\))?(!)?: .+'; then
+  echo "[commit-msg] Formato invalido. Se espera: tipo(alcance): titulo" >&2
+  echo "[commit-msg] Tipos: feat, fix, docs, chore, refactor, test, perf." >&2
+  echo "[commit-msg] Recibido: $SUBJECT" >&2
+  exit 1
+fi
+
+LEN=$(printf '%s' "$SUBJECT" | wc -m)
+if [ "$LEN" -gt 100 ]; then
+  echo "[commit-msg] Asunto demasiado largo ($LEN > 100 caracteres): resumilo." >&2
+  exit 1
+fi
+
+TITLE=$(printf '%s' "$SUBJECT" | sed 's/^[^:]*: //')
+case "$TITLE" in
+  [ABCDEFGHIJKLMNOPQRSTUVWXYZ]*)
+    echo "[commit-msg] El titulo tiene que empezar en minuscula (imperativo)." >&2
+    echo "[commit-msg] Recibido: $SUBJECT" >&2
+    exit 1
+    ;;
+esac
+
+exit 0

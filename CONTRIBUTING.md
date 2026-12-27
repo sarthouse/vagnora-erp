@@ -13,7 +13,7 @@ Gracias por el interés. Este documento resume el flujo de trabajo obligatorio d
 
 1. **Rama de trabajo: `dev`.** `main` es solo integración/releases: nunca se desarrolla directo ahí.
 2. **Commits por tema**: un commit = un cambio determinado y revisable (una funcionalidad, un arreglo o un tema de documentación con sus tests). No mezclar módulos sin relación; si un archivo compartido cruza dos temas, se stagea por hunks.
-3. **Formato**: `tipo(alcance): título` en español y sin acentos (`feat`, `fix`, `docs`, `chore`, `refactor`, `test`, `perf`). Ej.: `feat(tesoreria): VEPs impositivos en pagos`.
+3. **Formato**: `tipo(alcance): título` en español y sin acentos (`feat`, `fix`, `docs`, `chore`, `refactor`, `test`, `perf`). Ej.: `feat(tesoreria): VEPs impositivos en pagos`. El hook `commit-msg` lo valida (requiere `core.hooksPath` activo; se setea solo con `prepare`).
 4. **Cada commit queda verde**: antes de commitear, la suite del alcance tocado más `npm run audit` (y `npm run check` al cerrar una tanda grande). Los tests ejercitan servicios/repos/`QueryBuilder`, no SQL crudo contra la conexión.
 5. **Documentación en el mismo commit**: pantalla nueva/cambiada → manual + tour in-app del módulo; endpoint o contrato → `docs/SPECS_TECNICAS.md` (+ `docs/API_PUBLICA.md` si es público); flujo → `docs/FLUJOS_FUNCIONALES.md`; estándar nuevo → `docs/DEVELOPMENT_RULES.md`; ítem cerrado → una línea en `docs/COMPLETADOS.md` y baja del roadmap. Los criterios completos (4 pilares, mínimos obligatorios y calidad documental) están en la regla de calidad documental de las reglas de desarrollo.
 

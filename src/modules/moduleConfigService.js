@@ -11,15 +11,21 @@ export function getEnabledModuleIdsForCurrentDb(registry = defaultModuleRegistry
     const raw = String(cfg?.apps_activas_json || '').trim();
     if (raw) {
       const parsed = JSON.parse(raw);
-      if (Array.isArray(parsed)) dbApps = parsed.join(',');
+      if (Array.isArray(parsed)) dbApps = parsed;
     }
   } catch { /* sin DB activa o tabla aún no migrada */ }
 
-  const envCsv = process.env.INSTALLED_APPS;
-  if (envCsv && String(envCsv).trim() !== '' && String(envCsv).trim() !== '*') {
-    return registry.getEnabledIds(envCsv);
+  // SSOT de modulos: la eleccion guardada en la base (incluido [] = ninguna
+  // app opcional, seteable desde el wizard inicial o Configuracion > Apps);
+  // sin eleccion explicita rigen los defaults del registro. No hay override
+  // por entorno: INSTALLED_APPS se elimino por duplicar esta fuente de verdad.
+  if (dbApps) {
+    if (!dbApps.length) {
+      return new Set(registry.topoSort().filter((m) => m.kind !== 'app').map((m) => m.id));
+    }
+    return registry.getEnabledIds(dbApps.join(','));
   }
-  return registry.getEnabledIds(dbApps);
+  return registry.getEnabledIds('');
 }
 
 export function isModuleEnabledForCurrentDb(moduleId, registry = defaultModuleRegistry) {

@@ -19,7 +19,7 @@
 
 ## ¿Qué es Vagnora ERP?
 
-ERP/MES para PyMEs argentinas, pensado para correr **local-first** (servidor de oficina o red local, sin nube obligatoria ni licencias por usuario): producción por etapas (MRP/MES), stock por movimientos con partida doble, POS, ventas/compras, contabilidad automática, sueldos LCT y facturación electrónica ante ARCA (ex AFIP), con **multi-empresa** (aislamiento por `empresa_id` dentro de una base y múltiples bases `.sqlite` por sesión).
+ERP/MES para PyMEs argentinas, pensado para correr **en tu oficina o red local** (sin nube obligatoria ni licencias por usuario): producción por etapas (MRP/MES), stock por movimientos con partida doble, POS, ventas/compras, contabilidad automática, sueldos LCT y facturación electrónica ante ARCA (ex AFIP), con **multi-empresa** (aislamiento por `empresa_id` dentro de una base y múltiples bases `.sqlite` por sesión).
 
 - **Node.js puro, cero dependencias npm**: backend `node:http` + SQLite nativo (`node:sqlite`, WAL); frontend SPA en JS modular sin paso de compilación.
 - **Credenciales cifradas en reposo** (`cryptoVault`): correo, canales CRM, Slack, WooCommerce, Mercado Libre, Mercado Pago y clave privada AFIP. Todo se muestra enmascarado y los valores legados en claro se re-cifran al guardar.

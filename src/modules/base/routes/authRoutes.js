@@ -148,7 +148,15 @@ const publicRouter = createRouter()
     };
   })
   .post('/api/auth/switch-empresa', ({ req, body }) => authSvc.switchEmpresa(req, body.empresa_id), { status: 200 })
-  .get('/api/auth/status', () => ({ needs_db: false, needs_setup: authSvc.needsInitialSetup(), demo_mode: ENV.DEMO_MODE }))
+  .get('/api/auth/status', () => {
+    const needsSetup = authSvc.needsInitialSetup();
+    return {
+      needs_db: false,
+      needs_setup: needsSetup,
+      demo_mode: ENV.DEMO_MODE,
+      ...(needsSetup ? { setup_catalogo: authSvc.getSetupCatalogo() } : {}),
+    };
+  })
   .post('/api/auth/setup', ({ req, res, body }) => {
     const { token, user } = authSvc.setupInitialAdmin(body);
     setSessionCookie(res, token, req);

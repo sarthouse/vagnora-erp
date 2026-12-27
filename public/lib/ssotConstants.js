@@ -729,6 +729,16 @@ export const CONDICIONES_IVA = Object.freeze({
   NO_CATEGORIZADO: 'no_categorizado',
 });
 
+// Etiquetas display canonicas por codigo (mismas que devuelve
+// normalizarCondicionIva en fiscalRules; SSOT para no duplicar el mapa).
+export const CONDICIONES_IVA_LABELS = Object.freeze({
+  responsable_inscripto: 'Responsable Inscripto',
+  monotributista: 'Monotributo',
+  exento: 'Exento',
+  consumidor_final: 'Consumidor Final',
+  no_categorizado: 'No Categorizado',
+});
+
 export const TIPOS_DOCUMENTO_IDENTIDAD = Object.freeze({
   CUIT: 'CUIT',
   CUIL: 'CUIL',
