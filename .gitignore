@@ -10,7 +10,7 @@ db/afip_crts/
 *.csr
 *.pem
 uploads/
-data/
+/data/
 logs/
 utils/
 .env
