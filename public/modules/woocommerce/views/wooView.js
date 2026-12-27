@@ -19,8 +19,8 @@ import {
 function renderOrderBadges(r) {
   const parts = [];
   if (Number(r.has_backorder) === 1) parts.push('<span class="badge badge-warn">Reserva / Backorder</span>');
-  if (Number(r.es_mock) === 1) parts.push('<span class="badge badge-info">PRUEBA</span>');
-  if (Number(r.es_historico) === 1) parts.push('<span class="badge">HISTÓRICO</span>');
+  if (Number(r.es_mock) === 1 && String(r.sync_estado || '').toLowerCase() !== 'mock') parts.push('<span class="badge badge-info">PRUEBA</span>');
+  if (Number(r.es_historico) === 1 && String(r.sync_estado || '').toLowerCase() !== 'historico') parts.push('<span class="badge">HISTÓRICO</span>');
   return parts.join(' ');
 }
 
@@ -131,6 +131,7 @@ function getWooOrderDireccion(r) {
 }
 
 function getWooOrderItems(r) {
+  if (r.items_texto) return r.items_texto;
   const raw = parseJsonSafe(r.raw_json, {});
   const items = Array.isArray(raw.line_items) ? raw.line_items : [];
   if (items.length === 0) return '—';
@@ -138,17 +139,31 @@ function getWooOrderItems(r) {
   return items.length > 1 ? `${first} +${items.length - 1}` : first;
 }
 
-async function openWooPedidoDetalleModal(id, onUpdated) {
-  const det = await api(`/api/woo/pedidos/${id}`);
+export async function renderWooPedidoDetalleView(params) {
+  const root = document.getElementById('app-view');
+  if (!root) return;
+  const id = Number(params?.id);
+  let det = null;
+  try {
+    det = await api(`/api/woo/pedidos/${id}`);
+  } catch (err) {
+    mountPageView(root, {
+      title: 'Pedido WooCommerce',
+      subtitle: 'Detalle del pedido',
+      bodyHtml: `<div class="card"><div class="card-body"><p>${esc(err.message || 'No se pudo cargar el pedido.')}</p><p><a href="/woo" data-link class="link-primary">Volver a WooCommerce</a></p></div></div>`,
+    });
+    return;
+  }
   const billing = det.billing || {};
   const shipping = det.shipping || {};
   const transitions = Array.isArray(det.allowed_transitions) ? det.allowed_transitions : [];
   const allStatuses = [...new Set([det.status, ...transitions].filter(Boolean))];
 
-  const modal = createModal({
+  mountPageView(root, {
     title: `Pedido WooCommerce #${esc(det.order_number || det.woo_id)}`,
-    size: 'lg',
+    subtitle: 'Estado del pedido en WooCommerce y en el ERP.',
     bodyHtml: `
+      <p class="mb-md"><a href="/woo" data-link class="link-primary">← Volver a pedidos</a></p>
       <div class="modal-stack">
         <div class="card card-flat">
           <div class="card-header">
@@ -168,6 +183,31 @@ async function openWooPedidoDetalleModal(id, onUpdated) {
             <div><div class="muted text-sm">Pago</div><div>${esc(det.payment_method_title || det.payment_method || '—')}</div>${(Array.isArray(det.mp_payment_ids) && det.mp_payment_ids.length) ? `<div class="text-sm muted">Mercado Pago: ${det.mp_payment_ids.map(id => esc(String(id))).join(', ')}</div>` : (det.mp_payment_id ? `<div class="text-sm muted">Mercado Pago: ${esc(String(det.mp_payment_id))}</div>` : '')}</div>
             <div><div class="muted text-sm">Venta ERP</div><div>${det.venta_id ? `<a href="/ventas/${det.venta_id}" data-link class="link-primary">${esc(det.venta_numero || ('#' + det.venta_id))}</a>` : '—'}</div></div>
             <div><div class="muted text-sm">Cobro ERP</div><div>${det.cobro_id ? `<a href="/tesoreria/cobros" data-link class="link-primary">${esc(det.cobro_numero || ('#' + det.cobro_id))}</a>` : '—'}</div></div>
+          </div>
+        </div>
+
+        <div class="card card-flat">
+          <div class="card-header">
+            <div>
+              <strong>Estado del pedido</strong>
+              <div class="muted text-sm">Actualizá el estado local y, si querés, sincronizalo con WooCommerce.</div>
+            </div>
+          </div>
+          <div class="form-grid">
+            <label>Nuevo estado
+              <select id="woo-det-status" class="input">
+                ${allStatuses.map(st => `<option value="${esc(st)}" ${st === det.status ? 'selected' : ''}>${esc(wooOrderStatusLabel(st))}</option>`).join('')}
+              </select>
+            </label>
+            <div>
+              <div class="muted text-sm">Acciones</div>
+              <div class="actions">
+                <label class="switch-field text-sm"><input type="checkbox" id="woo-det-sync-woo" /><span>Sincronizar con WooCommerce</span></label>
+                <button type="button" class="btn btn-primary" id="woo-det-save-status">Actualizar estado</button>
+                ${det.venta_id ? `<a href="/ventas/${det.venta_id}" data-link class="btn btn-secondary">Abrir venta ${esc(det.venta_numero || '')}</a><button type="button" class="btn btn-secondary" id="woo-det-desvincular">Marcar no facturado</button>` : `<button type="button" class="btn btn-secondary" id="woo-det-crear-venta">Crear venta…</button>`}
+                ${Number(det.reserva_operacion_id) ? `<button type="button" class="btn btn-secondary" id="woo-det-liberar-reserva">Liberar reserva</button>` : ''}
+              </div>
+            </div>
           </div>
         </div>
 
@@ -222,42 +262,15 @@ async function openWooPedidoDetalleModal(id, onUpdated) {
 
         <div class="card card-flat">
           <div class="card-header">
-            <div>
-              <strong>Estado del pedido</strong>
-              <div class="muted text-sm">Actualizá el estado local y, si querés, sincronizalo con WooCommerce.</div>
-            </div>
-          </div>
-          <div class="form-grid">
-            <label>Nuevo estado
-              <select id="woo-det-status" class="input">
-                ${allStatuses.map(st => `<option value="${esc(st)}" ${st === det.status ? 'selected' : ''}>${esc(wooOrderStatusLabel(st))}</option>`).join('')}
-              </select>
-            </label>
-            <div>
-              <div class="muted text-sm">Acciones</div>
-              <div class="actions">
-                <label class="switch-field text-sm"><input type="checkbox" id="woo-det-sync-woo" /><span>Sincronizar con WooCommerce</span></label>
-                <button type="button" class="btn btn-primary" id="woo-det-save-status">Actualizar estado</button>
-                ${det.venta_id ? `<a href="/ventas/${det.venta_id}" data-link class="btn btn-secondary">Abrir venta ${esc(det.venta_numero || '')}</a><button type="button" class="btn btn-secondary" id="woo-det-desvincular">Marcar no facturado</button>` : `<button type="button" class="btn btn-secondary" id="woo-det-crear-venta">Crear venta…</button>`}
-                ${Number(det.reserva_operacion_id) ? `<button type="button" class="btn btn-secondary" id="woo-det-liberar-reserva">Liberar reserva</button>` : ''}
-              </div>
-            </div>
-          </div>
-        </div>
-
-        <div class="card card-flat">
-          <div class="card-header">
             <div><strong>Ítems del pedido</strong><div class="muted text-sm">Productos recibidos en la orden.</div></div>
           </div>
           <div id="woo-det-items-sheet"></div>
         </div>
 
-        <div class="card card-flat">
-          <div class="card-header">
-            <div><strong>Metadatos importados</strong><div class="muted text-sm">Campos meta_data recibidos desde WooCommerce.</div></div>
-          </div>
+        <details class="card card-flat">
+          <summary class="card-header"><strong>Metadatos importados (técnico)</strong></summary>
           <div id="woo-det-meta-sheet"></div>
-        </div>
+        </details>
 
         <div class="card card-flat">
           <div class="card-header">
@@ -283,9 +296,10 @@ async function openWooPedidoDetalleModal(id, onUpdated) {
         </div>
       </div>
     `,
-    footerHtml: '<button type="button" class="btn btn-secondary" data-modal-close>Cerrar</button>',
-    onMount: (el) => {
-      el.querySelectorAll('[data-modal-close]').forEach(b => b.addEventListener('click', () => modal.close()));
+  });
+
+  const el = root;
+  {
 
       renderSpreadsheetTable(el.querySelector('#woo-det-items-sheet'), {
         rows: det.line_items || [],
@@ -326,8 +340,7 @@ async function openWooPedidoDetalleModal(id, onUpdated) {
         try {
           await api(`/api/woo/pedidos/${det.id}/estado`, { method: 'PUT', body: { status, sync_woo } });
           toast('Estado actualizado', 'success');
-          modal.close();
-          if (onUpdated) await onUpdated();
+          await renderWooPedidoDetalleView(params);
         } catch (err) {
           toast(err.message || 'No se pudo cambiar el estado', 'error');
         }
@@ -388,8 +401,7 @@ async function openWooPedidoDetalleModal(id, onUpdated) {
               });
               if (res?.venta_id) {
                 toast(res.created ? 'Venta creada desde el pedido' : 'El pedido ya tenía una venta vinculada', 'success');
-                modal.close();
-                if (onUpdated) await onUpdated();
+                await renderWooPedidoDetalleView(params);
                 return true;
               }
               if (res?.omitido_pago) {
@@ -414,8 +426,7 @@ async function openWooPedidoDetalleModal(id, onUpdated) {
         try {
           await api(`/api/woo/pedidos/${det.id}/desvincular-venta`, { method: 'POST', body: {} });
           toast('Pedido marcado no facturado: ya podés crear la venta otra vez.', 'success');
-          modal.close();
-          if (onUpdated) await onUpdated();
+          await renderWooPedidoDetalleView(params);
         } catch (err) { toast(err.message || 'No se pudo desvincular', 'error'); }
       });
 
@@ -423,8 +434,7 @@ async function openWooPedidoDetalleModal(id, onUpdated) {
         try {
           await api(`/api/woo/pedidos/${det.id}/liberar-reserva`, { method: 'POST', body: {} });
           toast('Reserva liberada.', 'success');
-          modal.close();
-          if (onUpdated) await onUpdated();
+          await renderWooPedidoDetalleView(params);
         } catch (err) { toast(err.message || 'No se pudo liberar la reserva', 'error'); }
       });
 
@@ -453,8 +463,7 @@ async function openWooPedidoDetalleModal(id, onUpdated) {
           toast(err.message || 'Error enviando nota', 'error');
         }
       });
-    },
-  });
+  }
 }
 
 async function openWooProductoModal(id, localProductos, onDone) {
@@ -1410,7 +1419,7 @@ export async function renderWooView() {
               key: 'acciones',
               label: 'Detalle',
               width: 90,
-              render: r => `<div class="actions">${renderActionBtn({ icon: 'view', title: 'Ver detalle pedido', className: 'woo-btn-ver-pedido', attrs: { 'data-id': r.id } })}</div>`,
+              render: r => `<div class="actions">${renderActionBtn({ icon: 'view', title: 'Ver detalle pedido', href: `/woo/pedidos/${r.id}`, className: 'woo-btn-ver-pedido' })}</div>`,
             },
           ],
         });
@@ -1434,16 +1443,6 @@ export async function renderWooView() {
       root.querySelector('#woo-ped-hasta')?.addEventListener('change', (e) => {
         wooPedHasta = e.target.value;
         renderWooPedidos();
-      });
-
-      root.querySelector('#woo-pedidos-sheet')?.addEventListener('click', async (ev) => {
-        const btn = ev.target.closest('.woo-btn-ver-pedido');
-        if (!btn) return;
-        try {
-          await openWooPedidoDetalleModal(Number(btn.dataset.id), renderWooView);
-        } catch (err) {
-          toast(err.message || 'No se pudo abrir el detalle del pedido', 'error');
-        }
       });
 
       let wooProdPill = 'all';

@@ -861,6 +861,7 @@ test('WooCommerce: la sync manual pide los últimos pedidos, el cursor usa GMT y
       assert.equal(Number(pedido.tienda_id), Number(cfg.id));
       assert.ok(String(pedido.billing_json).includes('Lucía'));
       assert.equal('raw_json' in pedido, false, 'listWooPedidos no debe incluir raw_json');
+      assert.ok(String(pedido.items_texto || '').includes('Producto X'), 'el listado trae el resumen de items sin raw_json');
       assert.ok(String(wooSvc.getWooPedidoDetalle(pedido.id).raw_json).includes('Producto X'));
 
       // Con cursor: paginación ascendente y fechas interpretadas en GMT.
