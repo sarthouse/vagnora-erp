@@ -15,12 +15,12 @@ const porClave = new Map(ENV_TEMPLATE_FIELDS.map(([clave, descripcion, defecto])
 const SECCIONES = [
   ['Servidor', ['PORT', 'HOST', 'ALLOWED_HOSTS', 'NODE_ENV', 'COOKIE_SECURE', 'TRUST_PROXY']],
   ['Secretos', ['SECRET_TOKEN', 'DB_MASTER_KEY']],
-  ['Base de datos / instancias', ['DEFAULT_DB', 'DB_DIR', 'BACKUP_DIR', 'INSTALLED_APPS']],
+  ['Base de datos / instancias', ['DEFAULT_DB', 'DB_DIR', 'BACKUP_DIR', 'VAGNORA_SKIP_BACKUP_GATE', 'VAGNORA_BACKUP_GATE_DIAS']],
   ['Worker de despacho', ['DISPATCH_INTERVAL_MS', 'DISPATCH_WORKER']],
   ['Demo aislada por visitante', ['DEMO_MODE', 'DEMO_TTL_HOURS', 'DEMO_MAX_INSTANCES']],
-  ['Logs', ['LOG_LEVEL', 'LOG_CONSOLE', 'LOG_TO_FILE', 'LOG_DIR', 'LOG_RETENTION_DAYS']],
+  ['Logs', ['LOG_LEVEL', 'LOG_DIR', 'LOG_RETENTION_DAYS']],
   ['Correo entrante por webhook (bandeja mínima)', ['MAIL_WEBHOOK_SECRET']],
-  ['Llamadas de Conversaciones: servidor TURN propio (opcional)', ['TURN_URLS', 'TURN_USERNAME', 'TURN_CREDENTIAL', 'TURN_ENABLED', 'TURN_BINARY', 'TURN_PORT', 'TURN_EXTERNAL_IP', 'TURN_MIN_PORT', 'TURN_MAX_PORT']],
+  ['Llamadas de Conversaciones: servidor TURN propio (opcional)', ['TURN_URLS', 'TURN_USERNAME', 'TURN_CREDENTIAL', 'TURN_ENABLED', 'TURN_EXTERNAL_IP']],
 ];
 
 const notasIntegraciones = [
