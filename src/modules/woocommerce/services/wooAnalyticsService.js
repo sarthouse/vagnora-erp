@@ -15,35 +15,80 @@ export class WooAnalyticsService {
     this.wooProductoRepo = deps.wooProductoRepo || new BaseRepository({ model: MODELS.woo_productos });
     this.plantillaRepo = deps.plantillaRepo || new BaseRepository({ model: MODELS.producto_plantillas });
     this.vistaProductoRepo = deps.vistaProductoRepo || new BaseRepository({ table: 'v_productos' });
+    this.wooCategoriaRepo = deps.wooCategoriaRepo || new BaseRepository({ model: MODELS.woo_categorias });
+    this.categoriaErpRepo = deps.categoriaErpRepo || new BaseRepository({ model: MODELS.categorias });
     this.resolverProductoFn = deps.resolverProductoFn || resolveLocalProducto;
   }
 
   // Categorías WooCommerce del producto padre, desde el espejo sincronizado
-  // (raw_json.categories). Las variantes no traen categorías: se resuelve por
-  // product_id del ítem del pedido. Cache por invocación en `cache`.
-  resolverCategoriasWoo(parentWooId, tiendaId, cache) {
+  // (categorias_json normalizado o raw_json.categories). Las variantes no
+  // traen categorías: se resuelve por product_id del ítem del pedido.
+  // Cache por invocación en `cache`. Devuelve [{ woo_id, nombre, slug }].
+  resolverCategoriasWooDet(parentWooId, tiendaId, cache) {
     const pid = Number(parentWooId) || 0;
     if (!pid) return [];
     const clave = `${Number(tiendaId) || 0}:${pid}`;
     if (cache.has(clave)) return cache.get(clave);
-    let nombres = [];
+    let det = [];
     try {
       const filas = this.wooProductoRepo.query().where('woo_id', pid).all();
       const elegida = filas.find(f => Number(f.tienda_id) === Number(tiendaId))
         || filas.find(f => Number(f.tienda_id) === 0)
         || filas[0];
       if (elegida) {
-        const raw = JSON.parse(elegida.raw_json || '{}');
-        nombres = (Array.isArray(raw.categories) ? raw.categories : [])
-          .map(c => String(c?.name || '').trim())
-          .filter(Boolean);
+        let crudas = [];
+        try { crudas = JSON.parse(elegida.categorias_json || '[]'); } catch { crudas = []; }
+        if (!Array.isArray(crudas) || !crudas.length) {
+          const raw = JSON.parse(elegida.raw_json || '{}');
+          crudas = Array.isArray(raw.categories) ? raw.categories : [];
+        }
+        det = crudas
+          .map(c => ({ woo_id: Number(c?.woo_id ?? c?.id) || 0, nombre: String(c?.nombre ?? c?.name ?? '').trim(), slug: String(c?.slug || '') }))
+          .filter(c => c.woo_id > 0 || c.nombre);
       }
-    } catch { nombres = []; }
-    cache.set(clave, nombres);
-    return nombres;
+    } catch { det = []; }
+    cache.set(clave, det);
+    return det;
   }
 
-    getWooAnalytics({ desde = '', hasta = '', incluir_mock = false, tienda_id = null, agrupacion = 'dia', dias = null, q = '', categoria = '' } = {}) {
+  resolverCategoriasWoo(parentWooId, tiendaId, cache) {
+    return this.resolverCategoriasWooDet(parentWooId, tiendaId, cache).map(c => c.nombre).filter(Boolean);
+  }
+
+  // Mapa woo_id de categoría → { erp_categoria_id, erp_nombre } según el mapeo
+  // cargado en woo_categorias (preferencia por la tienda pedida, luego tienda 0).
+  mapaCategoriasErp(tiendaId) {
+    const mapa = new Map();
+    try {
+      const filas = this.wooCategoriaRepo.query().all().filter(f => f.erp_categoria_id);
+      const elegidas = new Map();
+      for (const f of filas) {
+        const wid = Number(f.woo_id);
+        const previa = elegidas.get(wid);
+        const mejorEsta = Number(f.tienda_id) === Number(tiendaId);
+        const mejorPrevia = previa && Number(previa.tienda_id) === Number(tiendaId);
+        if (!previa || (mejorEsta && !mejorPrevia)) elegidas.set(wid, f);
+      }
+      const nombresErp = new Map();
+      const idsErp = [...new Set([...elegidas.values()].map(f => Number(f.erp_categoria_id)))];
+      if (idsErp.length) {
+        try {
+          for (const c of this.categoriaErpRepo.query().select('id', 'nombre').whereIn('id', idsErp).all()) {
+            nombresErp.set(Number(c.id), c.nombre);
+          }
+        } catch { /* sin nombres ERP: queda el id */ }
+      }
+      for (const [wid, f] of elegidas) {
+        mapa.set(wid, {
+          erp_categoria_id: Number(f.erp_categoria_id),
+          erp_nombre: nombresErp.get(Number(f.erp_categoria_id)) || '',
+        });
+      }
+    } catch { /* sin tabla de categorías Woo: sin mapeo */ }
+    return mapa;
+  }
+
+    getWooAnalytics({ desde = '', hasta = '', incluir_mock = false, tienda_id = null, agrupacion = 'dia', dias = null, q = '', categoria = '', categoria_erp_id = null } = {}) {
     const agr = normalizarAgrupacion(agrupacion);
     const consulta = this.pedidoRepo.query();
     if (tienda_id) consulta.where('tienda_id', Number(tienda_id));
@@ -81,6 +126,8 @@ export class WooAnalyticsService {
     const serieDiaria = new Map();
     const cacheCategorias = new Map();
     const categoriasWooSet = new Set();
+    const mapaErp = this.mapaCategoriasErp(tienda_id);
+    const categoriasErpSet = new Map();
 
     for (const r of rows) {
       const st = String(r.status || 'unknown');
@@ -148,8 +195,11 @@ export class WooAnalyticsService {
         });
         if (!prod && item.sku) skusSinMapear.add(String(item.sku));
         const parentWooId = Number(item.product_id || 0) || Number(item.variation_id || 0);
-        const categorias = this.resolverCategoriasWoo(parentWooId, tienda_id, cacheCategorias);
+        const catDet = this.resolverCategoriasWooDet(parentWooId, tienda_id, cacheCategorias);
+        const categorias = catDet.map(c => c.nombre).filter(Boolean);
         categorias.forEach(c => categoriasWooSet.add(c));
+        const erpCats = catDet.map(c => mapaErp.get(Number(c.woo_id))).filter(Boolean);
+        erpCats.forEach(e => categoriasErpSet.set(e.erp_categoria_id, e.erp_nombre));
         const key = `${item.sku || ''}|${item.name || 'Producto'}`;
         const p = topProductos.get(key) || {
           sku: String(item.sku || ''),
@@ -159,6 +209,8 @@ export class WooAnalyticsService {
           woo_variacion_id: Number(item.variation_id || 0) || null,
           categorias,
           categoria: categorias.join(' / '),
+          categorias_erp_ids: [...new Set(erpCats.map(e => e.erp_categoria_id))],
+          categoria_erp: [...new Set(erpCats.map(e => e.erp_nombre).filter(Boolean))].join(' / '),
           matched: Boolean(prod),
           cantidad: 0,
           importe: 0,
@@ -187,11 +239,13 @@ export class WooAnalyticsService {
     }
     totalAnterior = Number(totalAnterior.toFixed(2));
 
-    // Filtros del Top (producto/categoría Woo): acotan el ranking, no los KPIs.
+    // Filtros del Top (producto/categoría Woo o categoría ERP mapeada): acotan el ranking, no los KPIs.
     const qFiltro = String(q || '').trim().toLowerCase();
     const catFiltro = String(categoria || '').trim().toLowerCase();
+    const catErpFiltro = Number(categoria_erp_id) || 0;
     let tops = [...topProductos.values()];
     if (catFiltro) tops = tops.filter(p => (p.categorias || []).some(c => String(c).toLowerCase() === catFiltro));
+    if (catErpFiltro) tops = tops.filter(p => (p.categorias_erp_ids || []).includes(catErpFiltro));
     if (qFiltro) tops = tops.filter(p => `${p.sku} ${p.nombre} ${p.categoria}`.toLowerCase().includes(qFiltro));
     tops.sort((a, b) => b.cantidad - a.cantidad);
 
@@ -220,6 +274,7 @@ export class WooAnalyticsService {
       por_estado: [...porEstado.values()].sort((a, b) => b.count - a.count),
       top_productos: tops.slice(0, 15),
       categorias_woo: [...categoriasWooSet].sort((a, b) => a.localeCompare(b, 'es')),
+      categorias_erp_disponibles: [...categoriasErpSet.entries()].map(([id, nombre]) => ({ id, nombre })).sort((a, b) => a.nombre.localeCompare(b.nombre, 'es')),
       por_envio: [...porEnvio.values()].sort((a, b) => b.count - a.count),
       por_provincia: [...porProvincia.values()].sort((a, b) => b.total - a.total),
       top_cupones: [...topCupones.values()].sort((a, b) => b.usos - a.usos),
@@ -237,7 +292,7 @@ export class WooAnalyticsService {
   // variante mapeada en ventanas acumuladas 30/60/90/180 hasta la última
   // venta, y sugerido = velocidad(ventana elegida) × (cobertura + lead)
   // − disponible − en camino. No escribe en Producción.
-  getWooCurvaAsistente({ tienda_id = null, incluir_mock = false, q = '', categoria = '', ventana_dias = 90, objetivo_dias = 45 } = {}) {
+  getWooCurvaAsistente({ tienda_id = null, incluir_mock = false, q = '', categoria = '', categoria_erp_id = null, ventana_dias = 90, objetivo_dias = 45 } = {}) {
     const ventana = [30, 60, 90, 180].includes(Number(ventana_dias)) ? Number(ventana_dias) : 90;
     const objetivo = Math.max(1, Math.min(365, Number(objetivo_dias) || 45));
     const query = this.pedidoRepo.query();
@@ -252,6 +307,7 @@ export class WooAnalyticsService {
     const skipFactStatuses = new Set([ESTADOS_PEDIDO_WOO.CANCELLED, ESTADOS_PEDIDO_WOO.FAILED, ESTADOS_PEDIDO_WOO.TRASH]);
     const parse = (s, fb) => { try { return JSON.parse(s || ''); } catch { return fb; } };
     const cacheCategorias = new Map();
+    const mapaErp = this.mapaCategoriasErp(tienda_id);
     const porProducto = new Map();
     let sinMapear = 0;
 
@@ -269,7 +325,9 @@ export class WooAnalyticsService {
         if (!prod?.id) { sinMapear++; continue; }
         const pid = Number(prod.id);
         const parentWooId = Number(item.product_id || 0) || Number(item.variation_id || 0);
-        const categorias = this.resolverCategoriasWoo(parentWooId, tienda_id, cacheCategorias);
+        const catDet = this.resolverCategoriasWooDet(parentWooId, tienda_id, cacheCategorias);
+        const categorias = catDet.map(c => c.nombre).filter(Boolean);
+        const erpCats = catDet.map(c => mapaErp.get(Number(c.woo_id))).filter(Boolean);
         const e = porProducto.get(pid) || {
           producto_id: pid,
           plantilla_id: prod.plantilla_id ? Number(prod.plantilla_id) : null,
@@ -277,6 +335,8 @@ export class WooAnalyticsService {
           nombre: String(item.name || prod.nombre || 'Producto'),
           categorias,
           categoria: categorias.join(' / '),
+          categorias_erp_ids: [...new Set(erpCats.map(x => x.erp_categoria_id))],
+          categoria_erp: [...new Set(erpCats.map(x => x.erp_nombre).filter(Boolean))].join(' / '),
           cantidad_30: 0, cantidad_60: 0, cantidad_90: 0, cantidad_180: 0,
         };
         const qty = Number(item.quantity || 0) || 1;
@@ -290,8 +350,10 @@ export class WooAnalyticsService {
 
     const qFiltro = String(q || '').trim().toLowerCase();
     const catFiltro = String(categoria || '').trim().toLowerCase();
+    const catErpFiltro = Number(categoria_erp_id) || 0;
     let filas = [...porProducto.values()];
     if (catFiltro) filas = filas.filter(f => (f.categorias || []).some(c => String(c).toLowerCase() === catFiltro));
+    if (catErpFiltro) filas = filas.filter(f => (f.categorias_erp_ids || []).includes(catErpFiltro));
     if (qFiltro) filas = filas.filter(f => `${f.sku} ${f.nombre} ${f.categoria}`.toLowerCase().includes(qFiltro));
 
     const ids = filas.map(f => f.producto_id);

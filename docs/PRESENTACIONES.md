@@ -45,17 +45,18 @@ Presupuestos a medida, despiece de materiales, órdenes por ambiente y entregas 
 
 
 
+
 <!-- capacidades:inicio (generado por scripts/presentacionesSync.mjs desde MODULOS.md; no editar a mano) -->
 
 ## Capacidades por módulo
 
-- **Ventas, POS y catálogo público:** Presupuestos y ventas · POS en el mostrador · Catálogo público · Comisiones · Pedidos de venta internos · Tienda online unificada
-- **Compras, contactos y CRM:** Compras · Contactos · Atención al cliente (CRM)
-- **Inventario, MRP y rutas de stock:** Stock por movimientos · Producción por etapas · Movimientos automáticos entre depósitos · Conteo de stock guiado · Flotas y hojas de ruta
+- **Ventas, POS y catálogo público:** Presupuestos y ventas · POS en el mostrador · Catálogo público · Comisiones · Cupones, recargos y envíos · Pedidos de venta internos · Tienda online unificada
+- **Compras, contactos y CRM:** Compras · Contactos · Atención al cliente (CRM) · Casos y servicio técnico
+- **Inventario, MRP y rutas de stock:** Stock por movimientos · Producción por etapas · Movimientos automáticos entre depósitos · Conteo de stock guiado · Flotas y hojas de ruta · Etiquetas para productos y bultos
 - **Tesorería, contabilidad y crédito:** Caja, bancos y contabilidad · Cheques · Préstamos tomados · Carpeta para pedir crédito · Estados contables · Presupuesto y calendario fiscal · Cobranza automática · Bienes de uso · Números que no se pueden pisar
 - **RRHH, nómina y kiosco:** Legajos y sueldos · Fichaje en planta · Control horario
 - **Proyectos y expedientes:** Tablero de tareas · Quién hace qué en cada proyecto · Hitos, cronogramas y horas · Documentos del proyecto · Presupuesto contra gasto real · Plantillas de proyecto · Tareas que se repiten y resumen automático
-- **Legal, portal e integraciones:** Portal del cliente · Sociedades y expedientes legales · Documentos privados · Archivos que se pueden buscar por contenido · Conversaciones del equipo · Conexión con otros programas · Tiendas y pagos online · Correo y avisos automáticos · Carga masiva de datos · Panel del dueño, reportes y copias de seguridad
+- **Legal, portal e integraciones:** Portal del cliente · Sociedades y expedientes legales · Documentos privados · Archivos que se pueden buscar por contenido · Conversaciones del equipo · Conexión con otros programas · Tiendas y pagos online · Correo y avisos automáticos · Carga masiva de datos · Usuarios, empresas y configuración · Panel del dueño, reportes y copias de seguridad
 
 <!-- capacidades:fin -->
 

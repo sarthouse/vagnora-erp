@@ -19,16 +19,16 @@ const FG_HEX = {
 };
 
 function renderRangeToCanvas(data) {
-  const { r1, c1, r2, c2, evaluated, styles, coordOf, colLetters, formatVal } = data;
-  const cols = c2 - c1 + 1;
-  const rows = r2 - r1 + 1;
-  const rowHeaderW = 42;
-  const colW = 130;
+  const { r1 = 0, c1 = 0, r2, c2, evaluated, styles = {}, coordOf, colLetters, formatVal, headers = null, matrix = null, colWidths = null, aligns = null } = data;
+  const cols = headers ? headers.length : c2 - c1 + 1;
+  const rows = matrix ? matrix.length : r2 - r1 + 1;
+  const rowHeaderW = headers ? 0 : 42;
+  const anchoCol = (i) => Math.max(70, Number(colWidths?.[i]) || 130);
   const rowH = 28;
   const headH = 28;
   const pad = 12;
 
-  const width = pad * 2 + rowHeaderW + cols * colW;
+  const width = pad * 2 + rowHeaderW + Array.from({ length: cols }, (_, i) => anchoCol(i)).reduce((a, b) => a + b, 0);
   const height = pad * 2 + headH + rows * rowH;
 
   const canvas = document.createElement('canvas');
@@ -67,33 +67,62 @@ function renderRangeToCanvas(data) {
   };
 
   // Header
-  drawCell(pad, pad, rowHeaderW, headH, '#', { bg: '#f1f5f9', fg: '#64748b', bold: true, align: 'center' });
-  for (let c = c1; c <= c2; c++) {
-    const x = pad + rowHeaderW + (c - c1) * colW;
-    drawCell(x, pad, colW, headH, colLetters(c), { bg: '#f1f5f9', fg: '#475569', bold: true, align: 'center' });
+  if (!headers) drawCell(pad, pad, rowHeaderW, headH, '#', { bg: '#f1f5f9', fg: '#64748b', bold: true, align: 'center' });
+  const xDeCol = [];
+  {
+    let xCursor = pad + rowHeaderW;
+    for (let i = 0; i < cols; i++) {
+      xDeCol.push(xCursor);
+      const w = anchoCol(i);
+      drawCell(xCursor, pad, w, headH, headers ? headers[i] : colLetters(c1 + i), { bg: '#f1f5f9', fg: '#475569', bold: true, align: headers ? (aligns?.[i] || 'left') : 'center' });
+      xCursor += w;
+    }
   }
 
   // Rows
   for (let r = r1; r <= r2; r++) {
     const y = pad + headH + (r - r1) * rowH;
-    drawCell(pad, y, rowHeaderW, rowH, String(r + 1), { bg: '#f1f5f9', fg: '#64748b', bold: true, align: 'center' });
-    for (let c = c1; c <= c2; c++) {
-      const x = pad + rowHeaderW + (c - c1) * colW;
-      const coord = coordOf(r, c);
-      const st = styles[coord] || {};
-      const val = evaluated[r]?.[c] ?? '';
-      const formatted = formatVal(val, st.fmt, st.customFmt);
+    if (!headers) drawCell(pad, y, rowHeaderW, rowH, String(r + 1), { bg: '#f1f5f9', fg: '#64748b', bold: true, align: 'center' });
+    for (let i = 0; i < cols; i++) {
+      const c = c1 + i;
+      const x = xDeCol[i];
+      const w = anchoCol(i);
+      const st = matrix ? {} : (styles[coordOf(r, c)] || {});
+      const val = matrix ? (matrix[r - r1]?.[i] ?? '') : (evaluated[r]?.[c] ?? '');
+      const formatted = matrix ? String(val ?? '') : formatVal(val, st.fmt, st.customFmt);
       const isNum = typeof val === 'number' || (String(val).trim() !== '' && Number.isFinite(Number(val)));
-      drawCell(x, y, colW, rowH, formatted, {
+      drawCell(x, y, w, rowH, formatted, {
         bg: BG_HEX[st.bg] || '#ffffff',
         fg: FG_HEX[st.fg] || '#0f172a',
         bold: Boolean(st.bold),
         italic: Boolean(st.italic),
-        align: st.align || (isNum ? 'right' : 'left'),
+        align: st.align || aligns?.[i] || (isNum ? 'right' : 'left'),
       });
     }
   }
   return canvas;
+}
+
+// Copia filas tabulares como imagen PNG al portapapeles (fallback: descarga).
+// Devuelve true si quedó en el portapapeles, false si hubo que descargar.
+export async function copiarFilasComoImagen({ headers = [], rows = [], aligns = [], colWidths = [], filename = 'tabla.png' } = {}) {
+  const canvas = renderRangeToCanvas({ headers, matrix: rows, aligns, colWidths });
+  const blob = await new Promise((resolve) => canvas.toBlob(resolve, 'image/png'));
+  if (!blob) return false;
+  try {
+    await navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })]);
+    return true;
+  } catch {
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 15000);
+    return false;
+  }
 }
 
 export function exportSheetRangeToPng(data, filename = 'hoja-seleccion.png') {

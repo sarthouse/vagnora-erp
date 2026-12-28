@@ -671,6 +671,7 @@ export async function renderWooView() {
   let anaDiasPreset = (() => { const v = localStorage.getItem('woo_ana_dias'); return v === null ? '30' : (['7', '14', '30', '60', '90', '180', ''].includes(v) ? v : '30'); })();
   let anaProdQ = '';
   let anaProdCat = '';
+  let anaProdCatErp = '';
   let anaCurvaVentana = '90';
   let anaCurvaObjetivo = '45';
   let anaCurvaData = null;
@@ -702,6 +703,8 @@ export async function renderWooView() {
     localMetodosPago,
     cuentas,
     tiendasGlobales,
+    categoriasWoo,
+    erpCategorias,
   ] = await Promise.all([
     api('/api/woo/tiendas').catch(loadFailed([])),
     api(`/api/woo/config${qs}`).catch(loadFailed({})),
@@ -722,6 +725,8 @@ export async function renderWooView() {
     api('/api/metodos-pago').catch(loadFailed([])),
     api('/api/tesoreria/cuentas').catch(loadFailed([])),
     api('/api/woo/tiendas-globales').catch(loadFailed([])),
+    api(`/api/woo/categorias${qs}`).catch(loadFailed([])),
+    api('/api/categorias').catch(loadFailed([])),
   ]);
 
   const prodOptions = [{ value: '', label: '— Sin mapear —' }].concat(
@@ -732,6 +737,23 @@ export async function renderWooView() {
   );
   const cuentaOptions = [{ value: '', label: '— Sin mapear —' }].concat(
     (cuentas || []).map(c => ({ value: String(c.id), label: `${c.nombre}${c.tipo ? ' (' + c.tipo + ')' : ''}` }))
+  );
+  // Categorías ERP aplanadas con ruta completa (Padre / Hija) para el mapeo.
+  const erpCatPath = (() => {
+    const porId = new Map((erpCategorias || []).map(c => [Number(c.id), c]));
+    const ruta = (c, vistos = new Set()) => {
+      if (!c || vistos.has(Number(c.id))) return String(c?.nombre || '');
+      vistos.add(Number(c.id));
+      const padre = porId.get(Number(c.padre_id ?? c.padre));
+      const mia = String(c.nombre || '');
+      return padre ? `${ruta(padre, vistos)} / ${mia}` : mia;
+    };
+    return ruta;
+  })();
+  const erpCatOptions = [{ value: '', label: '— Sin mapear —' }].concat(
+    [...(erpCategorias || [])]
+      .map(c => ({ value: String(c.id), label: erpCatPath(c) }))
+      .sort((a, b) => a.label.localeCompare(b.label, 'es'))
   );
 
   const analiticaHtml = `
@@ -800,6 +822,11 @@ export async function renderWooView() {
         </label>
         <label class="text-sm">Categoría WooCommerce
           <select id="woo-ana-prod-cat" aria-label="Filtrar por categoría WooCommerce">
+            <option value="">Todas</option>
+          </select>
+        </label>
+        <label class="text-sm">Categoría ERP (mapeada)
+          <select id="woo-ana-prod-cat-erp" aria-label="Filtrar por categoría ERP mapeada">
             <option value="">Todas</option>
           </select>
         </label>
@@ -936,6 +963,12 @@ export async function renderWooView() {
             <option value="trash">Papelera</option>
           </select>
         </label>
+        <label>Categoría WooCommerce
+          <select id="woo-prod-categoria">
+            <option value="">Todas</option>
+            ${(categoriasWoo || []).map(c => `<option value="${esc(c.woo_id)}">${esc(c.padre_nombre ? `${c.padre_nombre} / ${c.nombre}` : c.nombre)}</option>`).join('')}
+          </select>
+        </label>
       </div>
       <div id="woo-productos-sheet"></div>
     </div>
@@ -1004,6 +1037,18 @@ export async function renderWooView() {
         </div>
       </div>
       <div id="woo-pagos-sheet"></div>
+    </div>
+    <div class="card">
+      <div class="card-header">
+        <div>
+          <h2>Categorías WooCommerce</h2>
+          <span class="muted text-sm">Mapeá cada categoría de la tienda a una categoría del ERP: alimenta los filtros de analítica, el asistente de curva y la búsqueda de productos.</span>
+        </div>
+        <div class="actions">
+          <button type="button" class="btn btn-secondary" id="woo-btn-import-categorias">Importar Categorías</button>
+        </div>
+      </div>
+      <div id="woo-categorias-sheet"></div>
     </div>
   `;
 
@@ -1174,7 +1219,7 @@ export async function renderWooView() {
       { id: 'productos', label: 'Productos', badge: productos.length, html: productosHtml },
       { id: 'clientes', label: 'Clientes', badge: clientes.length, html: clientesHtml },
       { id: 'cupones', label: 'Cupones y Descuentos', badge: cupones.length, html: cuponesHtml },
-      { id: 'mapeo', label: 'Envíos y Pagos', badge: metodosEnvio.length + metodosPago.length, html: mapeoHtml },
+      { id: 'mapeo', label: 'Envíos y Pagos', badge: metodosEnvio.length + metodosPago.length + (categoriasWoo || []).length, html: mapeoHtml },
       { id: 'logs', label: 'Historial', badge: logs.length, html: logsHtml },
       { id: 'config', label: 'Configuración', html: configHtml },
     ],
@@ -1291,6 +1336,10 @@ export async function renderWooView() {
             if (prevQ && document.activeElement !== prevQ) prevQ.value = anaProdQ;
             catSel.innerHTML = `<option value="">Todas</option>${ana.categorias_woo.map(c => `<option value="${esc(c)}" ${c === anaProdCat ? 'selected' : ''}>${esc(c)}</option>`).join('')}`;
           }
+          const catErpSel = root.querySelector('#woo-ana-prod-cat-erp');
+          if (catErpSel && Array.isArray(ana.categorias_erp_disponibles)) {
+            catErpSel.innerHTML = `<option value="">Todas</option>${ana.categorias_erp_disponibles.map(c => `<option value="${esc(c.id)}" ${String(c.id) === String(anaProdCatErp) ? 'selected' : ''}>${esc(c.nombre)}</option>`).join('')}`;
+          }
           renderDataTable(root.querySelector('#woo-ana-productos-sheet'), {
             rows: ana.top_productos || [],
             selectable: false,
@@ -1300,6 +1349,7 @@ export async function renderWooView() {
               { key: 'sku', label: 'SKU', width: 100 },
               { key: 'nombre', label: 'Producto', width: 210 },
               { key: 'categoria', label: 'Categoría Woo', width: 160, render: r => esc(r.categoria || ((r.categorias || []).join(' / ') || '—')) },
+              { key: 'categoria_erp', label: 'Categoría ERP', width: 150, render: r => esc(r.categoria_erp || '—') },
               { key: 'cantidad', label: 'Unidades', width: 85, align: 'right' },
               { key: 'importe', label: 'Importe', width: 120, align: 'right', render: r => fmtMoney(r.importe) },
               {
@@ -1362,6 +1412,7 @@ export async function renderWooView() {
           emptyText: 'Sin ventas mapeadas en los últimos 180 días.',
           columns: [
             { key: 'categoria', label: 'Categoría Woo', width: 150, render: r => esc(r.categoria || ((r.categorias || []).join(' / ') || '—')) },
+            { key: 'categoria_erp', label: 'Categoría ERP', width: 150, render: r => esc(r.categoria_erp || '—') },
             { key: 'sku', label: 'SKU', width: 100 },
             { key: 'nombre', label: 'Producto / Variante', width: 210 },
             { key: 'cantidad_30', label: '30d', width: 60, align: 'right' },
@@ -1385,6 +1436,7 @@ export async function renderWooView() {
         });
         if (anaProdQ) params.set('q', anaProdQ);
         if (anaProdCat) params.set('categoria', anaProdCat);
+        if (anaProdCatErp) params.set('categoria_erp_id', anaProdCatErp);
         const tid = selectedTiendaId || config?.id;
         if (tid) params.set('tienda_id', tid);
         const fresh = await api(`/api/woo/analytics/curva?${params}`).catch(() => null);
@@ -1399,6 +1451,7 @@ export async function renderWooView() {
         if (anaHasta) params.set('hasta', anaHasta);
         if (anaProdQ) params.set('q', anaProdQ);
         if (anaProdCat) params.set('categoria', anaProdCat);
+        if (anaProdCatErp) params.set('categoria_erp_id', anaProdCatErp);
         const tid = selectedTiendaId || config?.id;
         if (tid) params.set('tienda_id', tid);
         const fresh = await api(`/api/woo/analytics?${params}`).catch(() => null);
@@ -1430,14 +1483,15 @@ export async function renderWooView() {
       root.querySelector('#woo-ana-hasta')?.addEventListener('change', (e) => { anaHasta = e.target.value; limpiarPresetWoo(); cargarAnaliticaWoo(); });
       root.querySelector('#woo-ana-prod-q')?.addEventListener('change', (e) => { anaProdQ = e.target.value.trim(); cargarAnaliticaWoo(); });
       root.querySelector('#woo-ana-prod-cat')?.addEventListener('change', (e) => { anaProdCat = e.target.value; cargarAnaliticaWoo(); });
+      root.querySelector('#woo-ana-prod-cat-erp')?.addEventListener('change', (e) => { anaProdCatErp = e.target.value; cargarAnaliticaWoo(); });
       root.querySelector('#woo-ana-curva-ventana')?.addEventListener('change', (e) => { anaCurvaVentana = e.target.value; cargarCurvaWoo(); });
       root.querySelector('#woo-ana-curva-objetivo')?.addEventListener('change', (e) => { anaCurvaObjetivo = e.target.value || '45'; cargarCurvaWoo(); });
       root.querySelector('#woo-ana-curva-csv')?.addEventListener('click', () => {
         const filas = anaCurvaData?.filas || [];
         if (!filas.length) { toast('Sin filas para exportar en el asistente de curva.', true); return; }
         exportRowsToCSV(
-          ['Categoría Woo', 'SKU', 'Producto', 'Und 30d', 'Und 60d', 'Und 90d', 'Und 180d', 'Vel/día', 'Disponible', 'En camino', 'Lead días', 'Sugerido'],
-          filas.map(r => [r.categoria || (r.categorias || []).join(' / '), r.sku, r.nombre, r.cantidad_30, r.cantidad_60, r.cantidad_90, r.cantidad_180, r.velocidad_diaria, r.disponible, r.en_camino, r.lead_time_dias, r.sugerido]),
+          ['Categoría Woo', 'Categoría ERP', 'SKU', 'Producto', 'Und 30d', 'Und 60d', 'Und 90d', 'Und 180d', 'Vel/día', 'Disponible', 'En camino', 'Lead días', 'Sugerido'],
+          filas.map(r => [r.categoria || (r.categorias || []).join(' / '), r.categoria_erp || '', r.sku, r.nombre, r.cantidad_30, r.cantidad_60, r.cantidad_90, r.cantidad_180, r.velocidad_diaria, r.disponible, r.en_camino, r.lead_time_dias, r.sugerido]),
           `woo_curva_asistente_${new Date().toISOString().slice(0, 10)}.csv`,
         );
       });
@@ -1565,6 +1619,14 @@ export async function renderWooView() {
       let wooProdSearch = '';
       let wooProdTipo = '';
       let wooProdStatus = '';
+      let wooProdCategoria = '';
+      // Las variaciones no traen categorías: heredan las del producto padre.
+      const catsPorPadreWoo = new Map((productos || []).filter(r => Number(r.woo_parent_id || 0) === 0).map(r => [Number(r.woo_id), Array.isArray(r.categorias) ? r.categorias : []]));
+      const catsEfectivas = (r) => {
+        if (Array.isArray(r.categorias) && r.categorias.length) return r.categorias;
+        return catsPorPadreWoo.get(Number(r.woo_parent_id || 0)) || [];
+      };
+      const nombreCatErpDe = (wooCatId) => (categoriasWoo || []).find(c => Number(c.woo_id) === Number(wooCatId))?.erp_categoria_nombre || '';
       const renderWooProductos = () => {
         const q = wooProdSearch.trim().toLowerCase();
         const rows = productos.filter((r) => {
@@ -1576,8 +1638,10 @@ export async function renderWooView() {
           if (wooProdPill === 'variable' && r.tipo !== 'variable') return false;
           if (wooProdTipo && r.tipo !== wooProdTipo) return false;
           if (wooProdStatus && String(r.status || '').toLowerCase() !== wooProdStatus) return false;
+          if (wooProdCategoria && !catsEfectivas(r).some(c => Number(c.woo_id) === Number(wooProdCategoria))) return false;
           if (!q) return true;
-          const hay = `${r.woo_id || ''} ${r.sku || ''} ${r.local_sku || ''} ${r.name || ''} ${r.local_nombre || ''} ${r.status || ''}`.toLowerCase();
+          const catsTxt = catsEfectivas(r).map(c => `${c.nombre || ''} ${nombreCatErpDe(c.woo_id)}`).join(' ');
+          const hay = `${r.woo_id || ''} ${r.sku || ''} ${r.local_sku || ''} ${r.name || ''} ${r.local_nombre || ''} ${r.status || ''} ${catsTxt}`.toLowerCase();
           return hay.includes(q);
         });
         renderDataTable(root.querySelector('#woo-productos-sheet'), {
@@ -1642,6 +1706,18 @@ export async function renderWooView() {
               },
             },
             { key: 'name', label: 'Producto en la tienda', width: 210 },
+            {
+              key: 'categorias',
+              label: 'Categoría',
+              width: 180,
+              exportValue: r => catsEfectivas(r).map(c => c.nombre).join(' / '),
+              render: r => {
+                const cats = catsEfectivas(r);
+                if (!cats.length) return '<span class="muted">—</span>';
+                const erps = [...new Set(cats.map(c => nombreCatErpDe(c.woo_id)).filter(Boolean))];
+                return `<div>${esc(cats.map(c => c.nombre).join(' / '))}</div>${erps.length ? `<div class="muted text-sm">ERP: ${esc(erps.join(' / '))}</div>` : ''}`;
+              },
+            },
             {
               key: 'local_nombre',
               label: 'Vinculado a',
@@ -1759,6 +1835,10 @@ export async function renderWooView() {
         wooProdStatus = e.target.value;
         renderWooProductos();
       });
+      root.querySelector('#woo-prod-categoria')?.addEventListener('change', (e) => {
+        wooProdCategoria = e.target.value;
+        renderWooProductos();
+      });
 
       root.querySelector('#woo-productos-sheet')?.addEventListener('click', async (ev) => {
         const verBtn = ev.target.closest('.woo-btn-ver-prod');
@@ -1873,6 +1953,28 @@ export async function renderWooView() {
           await renderWooView();
         } catch (err) {
           toast(err.message || 'No se pudo actualizar la pasarela', 'error');
+        }
+      });
+
+      root.querySelector('#woo-categorias-sheet')?.addEventListener('click', async (ev) => {
+        const btn = ev.target.closest('.woo-btn-edit-categoria');
+        if (!btn) return;
+        const row = (categoriasWoo || []).find(r => Number(r.id) === Number(btn.dataset.id));
+        if (!row) return;
+        const res = await showFormModal({
+          title: `Mapear categoría: ${row.padre_nombre ? `${row.padre_nombre} / ` : ''}${row.nombre || ''}`,
+          submitText: 'Guardar',
+          fields: [
+            { name: 'erp_categoria_id', label: 'Categoría ERP', type: 'select', options: erpCatOptions, value: row.erp_categoria_id ? String(row.erp_categoria_id) : '' },
+          ],
+        });
+        if (!res) return;
+        try {
+          await api(`/api/woo/categorias/${row.id}/mapear`, { method: 'PUT', body: { erp_categoria_id: res.erp_categoria_id ? Number(res.erp_categoria_id) : null } });
+          toast('Categoría mapeada', 'success');
+          await renderWooView();
+        } catch (err) {
+          toast(err.message || 'No se pudo mapear la categoría', 'error');
         }
       });
 
@@ -1995,6 +2097,38 @@ export async function renderWooView() {
         ],
       });
 
+      renderDataTable(root.querySelector('#woo-categorias-sheet'), {
+        rows: categoriasWoo,
+        compact: true,
+        showColPicker: true,
+        tableKey: 'woo:categorias',
+        exportFilename: `woo_categorias_${new Date().toISOString().slice(0, 10)}.csv`,
+        emptyText: 'No hay categorías importadas. Tocá Importar Categorías.',
+        columns: [
+          {
+            key: 'nombre',
+            label: 'Categoría Woo',
+            width: 260,
+            render: r => r.padre_nombre ? `<span class="muted">${esc(r.padre_nombre)} / </span>${esc(r.nombre)}` : esc(r.nombre),
+          },
+          { key: 'slug', label: 'Slug', width: 160 },
+          { key: 'cuenta_productos', label: 'Productos', width: 95, align: 'right' },
+          {
+            key: 'erp_categoria_nombre',
+            label: 'Categoría ERP',
+            width: 240,
+            exportValue: r => r.erp_categoria_nombre || '',
+            render: r => r.erp_categoria_id ? esc(r.erp_categoria_nombre || `#${r.erp_categoria_id}`) : '<span class="muted">Sin mapear</span>',
+          },
+          {
+            key: 'acciones',
+            label: 'Acción',
+            width: 90,
+            render: r => `<div class="actions">${renderActionBtn({ icon: 'edit', title: 'Editar mapeo', className: 'woo-btn-edit-categoria', attrs: { 'data-id': r.id } })}</div>`,
+          },
+        ],
+      });
+
       renderSpreadsheetTable(root.querySelector('#woo-logs-sheet'), {
         rows: logs,
         compact: true,
@@ -2092,6 +2226,7 @@ export async function renderWooView() {
       runAction('#woo-btn-import-clientes', '/api/woo/sync/clientes', {}, 'Clientes importados');
       runAction('#woo-btn-import-cupones', '/api/woo/sync/cupones', {}, 'Cupones importados');
       runAction('#woo-btn-import-envios', '/api/woo/sync/metodos-envio', {}, 'Métodos de envío importados');
+      runAction('#woo-btn-import-categorias', '/api/woo/sync/categorias', {}, 'Categorías importadas');
       runAction('#woo-btn-import-pagos', '/api/woo/sync/metodos-pago', {}, 'Pasarelas importadas');
       runAction('#woo-btn-test', '/api/woo/config/test', {}, 'Conexión exitosa con WooCommerce');
 

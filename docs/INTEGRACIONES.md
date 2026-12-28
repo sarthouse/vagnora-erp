@@ -4,6 +4,180 @@
 >
 > Canales, correo, Slack y el worker compartido explicados en un solo lugar.
 
+## Configuración de cada integración: qué hace cada opción
+
+Las tablas siguen el orden de las solapas **Configuración** de cada pantalla, con las etiquetas tal cual se ven ahí. Las credenciales se guardan cifradas, nunca en archivos `.env` ni en claro al volver a entrar (dejar el campo vacío conserva la actual). El paso a paso de puesta en marcha de WooCommerce, Mercado Libre y ARCA está en [Primera implementación](PRIMERA_IMPLEMENTACION.md); el detalle de cada canal, en las secciones de esta guía.
+
+### WooCommerce → solapa Configuración
+
+**Conexión**
+
+| Opción | Qué hace | Ejemplo | Tener en cuenta |
+|---|---|---|---|
+| Nombre de la tienda | Etiqueta interna del perfil en Vagnora | `Tienda principal` | Con varias tiendas, conviene un nombre que las distinga |
+| Tienda principal | Marca el perfil que se usa por defecto cuando no se elige otro | Activada en la tienda habitual | Solo una debería ser la principal |
+| URL Tienda | Dirección pública de la tienda WooCommerce | `https://mitienda.com` | Sin `http://` duplicado ni barra final de más: es la base de todas las llamadas |
+| Clave de acceso / Clave secreta | Credenciales de la API REST de WooCommerce (lectura/escritura), generadas en WooCommerce → Ajustes → Avanzado → API REST | `ck_…` / `cs_…` | Se guardan cifradas; si girás las claves en WooCommerce, hay que recargarlas acá |
+| Secreto del webhook | Valida los avisos de pedidos en tiempo real que WooCommerce manda a `/api/woocommerce/notificaciones` | El secreto cargado al crear el webhook en WooCommerce | Sin este secreto, el aviso se rechaza y queda solo la consulta periódica como respaldo |
+
+**Importación automática**
+
+| Opción | Qué hace | Ejemplo | Tener en cuenta |
+|---|---|---|---|
+| Frecuencia de consulta en minutos | Cada cuántos minutos el worker busca pedidos nuevos en la tienda | `3` | Es el respaldo del webhook: con aviso en tiempo real configurado, una frecuencia mayor alcanza |
+| Traer pedidos desde | Fecha de corte histórico: lo anterior a esa fecha se guarda como histórico, sin venta, cobro ni movimiento de stock | `2026-01-01` para empezar hoy | Cargarla antes de la primera sincronización; ver el Caso 1 |
+| Importar y facturar pedidos en estado | Casillas de estados de WooCommerce que sí crean venta y cobro; el resto entra como pendiente sin facturar | Procesando, Completado | Un pedido en espera o pendiente de pago no factura hasta pasar a un estado tildado |
+| Métodos de pago que factura esta tienda | IDs de gateway separados por coma que este perfil sí factura; vacío es todos | `bacs, mercadopago` | Clave con dos empresas en la misma tienda: cada perfil deja solo los métodos que factura él (ver Caso 2) |
+| Tienda global (misma tienda física, varias empresas) | Comparte una sola conexión y un solo webhook entre perfiles de empresas distintas; cada pedido se despacha a la empresa dueña de su método de pago | Elegir la global creada con «Agrupar tiendas actuales en una global» | Las credenciales del perfil global se ignoran; el botón de agrupar migra una sola vez y solo lo puede usar el perfil sistema |
+
+**Precios y stock**
+
+| Opción | Qué hace | Ejemplo | Tener en cuenta |
+|---|---|---|---|
+| Depósito para calcular stock | Desde qué depósito sale el disponible que se publica y se reserva en la tienda; vacío suma todas las ubicaciones internas/dedicadas | `Depósito central` | Si vendés el mismo producto desde dos depósitos, elegir el que manda |
+| Lista Precio Normal | Lista de precios de Vagnora cuyos precios se publican como precio normal en la tienda; vacío usa el precio base del producto | `Lista tienda online` | La publicación va en el sentido Vagnora → tienda |
+| Lista Precio Oferta | Lista cuyos precios se publican como precio de oferta (tachado) en la tienda; vacío no publica oferta | `Lista outlet` | Sin lista de oferta elegida, la tienda no muestra precio rebajado |
+| Diario Venta por Defecto | Diario contable al que van las ventas importadas; vacío es automático | El diario de ventas habitual | Afecta el asiento de la venta, no el precio ni el stock |
+| Término de Pago | Plazo de pago por defecto de las ventas de esta tienda; vacío usa el del cliente o el de la empresa | `Al contado` | Se aplica a la venta creada desde el pedido |
+
+**Automatizaciones**
+
+| Opción | Qué hace | Ejemplo | Tener en cuenta |
+|---|---|---|---|
+| Integración activa | Enciende el perfil: sin tildar, no hay sincronización de esta tienda | Activada después de cargar el stock inicial | Es el interruptor general: apagarlo frena pedidos, stock y precios de este perfil |
+| Buscar pedidos automáticamente | El worker consulta la tienda con la frecuencia indicada y trae pedidos nuevos | Activado con frecuencia de 3 minutos | Apagado, solo entran los pedidos avisados por webhook (si está cargado) o al sincronizar a mano |
+| Actualizar stock al confirmar ventas | Al confirmar una venta local, publica el nuevo disponible en la tienda | Activado | Apagado, la tienda puede vender contra un stock que ya no tenés |
+| Confirmar ventas automáticamente | Los pedidos pagos en estado facturable se convierten solos en venta confirmada, sin pasar por la revisión del detalle | Activado cuando el circuito ya está probado | Sin tildar, cada pedido espera el botón «Crear venta…» con su revisión de entrega, cobro y depósito |
+| Registrar cobros automáticamente | Al crear la venta del pedido, registra también el cobro en la cuenta mapeada del método de pago | Activado si el método de pago tiene cuenta destino | Sin cuenta mapeada en Envíos y Pagos, la venta nace con saldo pendiente |
+| Validar CUIT en padrón ARCA | Contrasta la condición frente al IVA del cliente contra el padrón oficial al importar | Activado si la empresa tiene la relación de Constancia de Inscripción en ARCA | Si el servicio no responde, el pedido igual entra con lo declarado por la tienda; los dígitos mandan (11 es CUIT/CUIL, 7-8 es DNI) |
+| Este perfil publica el stock en la tienda | Habilita publicar el disponible de este perfil en la tienda física (viene activado por defecto) | Activado en un solo perfil | Con tienda global de dos empresas, solo un perfil debe publicarlo: si los dos publican, se pisan |
+| Este perfil publica los precios en la tienda | Habilita publicar los precios (normal y oferta) de este perfil en la tienda física (viene activado por defecto) | Activado en un solo perfil | Igual que el stock: en tienda global, un solo perfil publica |
+| Reservar stock al ingresar pedidos aún no facturables | Un pedido que todavía no puede facturar (pago pendiente) reserva el stock apenas entra, sin crear la venta | Activado | Se ve con la insignia «Reservado» y se libera al facturar, al cancelar o a mano desde el detalle |
+| Modo de prueba | Marca las importaciones de prueba: no mueven stock ni facturan como reales | Activado durante la puesta en marcha | Apagarlo recién con el stock inicial cargado y revisado (ver Caso 1) |
+
+**Avanzado**
+
+| Opción | Qué hace | Ejemplo | Tener en cuenta |
+|---|---|---|---|
+| Campo de DNI/CUIT en la tienda | Nombre interno del campo de WooCommerce de donde sale el documento del cliente | `billing_dni` (por defecto) | Solo tocar si tu tienda usa otro nombre de campo |
+| Campo de tipo de documento en la tienda | Campo que indica si el documento es CUIT, DNI u otro | `billing_tipo_documento` | Vacío se deduce por cantidad de dígitos: DNI siempre queda como Consumidor Final |
+
+### Mercado Libre → solapa Configuración
+
+**Conexión**
+
+| Opción | Qué hace | Ejemplo | Tener en cuenta |
+|---|---|---|---|
+| Nombre de la cuenta | Etiqueta interna de la cuenta vendedora | `Cuenta principal` | Con varias cuentas, un nombre por cuenta |
+| ID de aplicación / Clave secreta | Credenciales de la aplicación creada en Mercado Libre, con las que se conecta la cuenta por OAuth | `123456789012345` / la clave de la app | Se guardan cifradas; girarlas en Mercado Libre obliga a recargarlas |
+| URL de retorno | Dirección a la que Mercado Libre vuelve tras autorizar la conexión | `https://tu-dominio.com/api/meli/oauth/callback` | Debe coincidir con la registrada en la aplicación de Mercado Libre |
+| ID de vendedor | Tu identificador de vendedor; se completa solo al conectar la cuenta | Se completa al conectar | Si quedó vacío tras conectar, falta terminar la vinculación |
+| Cuenta principal | Marca la cuenta que se usa por defecto | Activada en la cuenta habitual | Igual que en WooCommerce: una sola principal |
+| Vincular con código manual | Vincula pegando el parámetro `code=…` de la vuelta de Mercado Libre, para cuando el retorno automático no llega | `code=TG-…` | Es el plan B de la conexión OAuth, no un alta de cuenta nueva |
+
+**Importación automática**
+
+| Opción | Qué hace | Ejemplo | Tener en cuenta |
+|---|---|---|---|
+| Frecuencia de consulta en minutos | Cada cuántos minutos el worker busca órdenes y preguntas nuevas | `5` | Con webhook público cargado, el aviso llega en el acto y la consulta queda de respaldo |
+| Traer pedidos desde | Fecha de corte histórico: lo anterior se guarda como histórico, sin venta, cobro ni stock | La fecha de puesta en marcha | Cargarla antes de la primera sincronización |
+
+**Precios y stock**
+
+| Opción | Qué hace | Ejemplo | Tener en cuenta |
+|---|---|---|---|
+| Depósito Stock | Depósito del que sale el disponible publicado y reservado; vacío suma todos los internos/dedicados | `Depósito central` | El disponible publicado es siempre físico menos reservado del depósito elegido |
+| Lista de Precios | Lista de Vagnora cuyos precios se publican en Mercado Libre; vacío usa el precio base | `Lista Mercado Libre` | Sin lista elegida, manda el precio base del producto |
+| Diario de Venta | Diario contable de las ventas de esta cuenta; vacío es el interno por defecto | El diario habitual | Solo afecta el asiento, no el precio |
+| Cuenta de Cobro (MercadoPago / Banco) | Cuenta de tesorería donde entra el cobro automático de las órdenes pagas; vacío es automático | `Mercado Pago` | Es la cuenta que recibe la plata cuando registrar cobro automático está activo |
+| Método de Pago | Método con el que se registra el cobro; vacío usa el por defecto | `Mercado Pago` | Sin método ni cuenta, la venta puede nacer con saldo pendiente |
+
+**Automatizaciones**
+
+| Opción | Qué hace | Ejemplo | Tener en cuenta |
+|---|---|---|---|
+| Integración Activa | Enciende la cuenta: sin tildar no hay sincronización | Activada tras la puesta en marcha | Interruptor general de la cuenta |
+| Sincronización Automática | El worker busca órdenes y preguntas con la frecuencia indicada | Activada | Apagada, solo entra lo avisado por webhook o lo sincronizado a mano |
+| Confirmar Ventas Pagas | Las órdenes pagas se convierten solas en venta confirmada | Activado cuando el circuito está probado | Sin tildar, cada orden espera la conversión revisada |
+| Registrar Cobro Automático | Registra el cobro de la orden paga en la Cuenta de Cobro elegida | Activado solo si Mercado Pago no lo está haciendo | Si Mercado Pago también crea cobros automáticos, pueden duplicarse: la pantalla lo advierte (ver Caso 4) |
+| Subir factura fiscal a Mercado Libre al emitir el CAE | Al emitir el comprobante fiscal de la venta, sube el PDF de la factura a la compra en Mercado Libre | Activado | El comprador ve la factura en su compra; requiere la factura ya emitida con CAE |
+| Reservar stock al ingresar órdenes aún no pagadas | La orden reserva stock al entrar; la venta nace recién cuando se acredita el pago | Activado | Sin pago acreditado no hay venta ni baja de stock, pero el producto ya no se ofrece a otros |
+| Actualizar stock al vender | Publica el nuevo disponible en la publicación al vender (también al vender por fuera de Mercado Libre) | Activado | Apagado, Mercado Libre puede seguir vendiendo lo que ya no tenés |
+| Modo de prueba | Las órdenes de prueba no crean venta, cobro ni movimientos reales | Activado durante la puesta en marcha | Apagarlo con el stock inicial ya cargado y revisado |
+
+### Mercado Pago → solapa Configuración
+
+| Opción | Qué hace | Ejemplo | Tener en cuenta |
+|---|---|---|---|
+| Nombre de la cuenta | Etiqueta interna de la cuenta de Mercado Pago | `Cuenta Principal` | Con varias cuentas, un nombre por cuenta |
+| Token de acceso | Credencial de la aplicación de Mercado Pago con la que se descarga el extracto y se crean links de cobro | `APP_USR-…` | Se guarda cifrado y nunca vuelve en claro; vacío conserva el actual |
+| Cuenta de tesorería vinculada | Billetera de Vagnora donde se imputan los cobros de Mercado Pago; admite crear una nueva desde la misma pantalla | La billetera «Mercado Pago» de Tesorería | Sin vincular, el extracto se descarga pero los cobros no tienen destino |
+| Método de pago para cobros | Método con el que se crean los cobros desde pagos importados; vacío es automático (usa el método MercadoPago) | Automático | Solo importa si crear cobro automático está activado |
+| Fecha de corte histórico | Los movimientos anteriores a esta fecha se marcan como históricos | La fecha de puesta en marcha | Evita importar de golpe todo el historial como si fuera del período |
+| URL de notificación de pagos online | Dirección pública que recibe el aviso cuando un cliente paga un link de cobro, para conciliar en el acto | `https://tu-dominio.com/api/mercadopago/notificaciones` | Dejarla vacía si no usás cobro online; sin URL pública el aviso no llega y manda la descarga manual del extracto |
+| Secreto de firma del webhook | Valida que los avisos vengan realmente de Mercado Pago | El secreto de firma de la aplicación | Cargarlo siempre que se use la URL de notificación; sin firma válida el aviso se rechaza |
+| Integración activa | Enciende la cuenta: sin tildar no se descarga extracto ni se procesan pagos | Activada tras vincular la billetera | Es el interruptor general de la cuenta |
+| Crear cobro automático al importar pagos con coincidencia exacta | Al importar un pago que coincide exacto con una venta u orden abierta, crea el cobro solo | Activado si Mercado Libre no está registrando el cobro | Si Mercado Libre también tiene cobro automático, pueden duplicarse (ver Caso 4) |
+
+### Slack y notificaciones → Configuración → Slack
+
+**Canales**
+
+| Opción | Qué hace | Ejemplo | Tener en cuenta |
+|---|---|---|---|
+| Nombre | Etiqueta interna del canal de Slack receptor | `Ventas` | Un canal por destino: ventas, caja, administración… |
+| Dirección del canal de Slack | URL del webhook entrante de Slack hacia donde van los avisos | `https://hooks.slack.com/services/…` | Se guarda cifrada y nunca se muestra; al editar, dejar vacío o la máscara conserva la actual |
+| Signing secret de Slack (comandos `/vagnora`) | Secreto que valida los comandos entrantes `/vagnora stock`, `caja` y `pendientes` | El de la app de Slack | Sin secreto, los comandos se rechazan; los avisos salientes no lo necesitan |
+| Canal por defecto | Canal de Slack de destino cuando una regla no indica otro | `#ventas` | El botón **Probar** de la pantalla manda un envío inmediato para verificar la dirección |
+| Activa / Predeterminada | Enciende el canal y lo marca como el que usan las reglas sin canal elegido | Activa y predeterminada en el canal general | Una canal apagado deja sus avisos en cola sin enviar y sin romper la operación que los generó |
+
+**Reglas**
+
+| Opción | Qué hace | Ejemplo | Tener en cuenta |
+|---|---|---|---|
+| Evento | Hecho del negocio que dispara el aviso (venta confirmada, cierre de caja, error de emisión AFIP, respaldo generado, alerta operativa…) | `Venta confirmada` | El catálogo completo está en la sección [Slack](#slack) de esta guía |
+| Canal destino | Canal de Slack que recibe el aviso de esta regla | `Ventas` | Obligatorio: es el webhook que va a recibir el mensaje |
+| Canal destino (opcional) | Nombre de canal concreto dentro de ese workspace, distinto del por defecto del webhook | `#caja` en la regla de cierre de caja | Vacío usa el canal por defecto del canal elegido |
+| Umbral de monto mínimo (opcional) | Solo avisa si el monto del evento supera este valor (anti-spam) | Avisar solo ventas desde `50000` | Sin umbral, avisa cada venta, por chica que sea |
+| Plantilla de mensaje (opcional) | Texto del aviso, con variables según el evento: `{{numero}}`, `{{cliente}}`, `{{total}}`, `{{diferencia}}`, `{{mensaje}}`… | `Nueva venta {{numero}} para {{cliente}} por {{total}}` | Vacía usa el texto por defecto del sistema; las variables desconocidas quedan vacías y los mensajes ya encolados no se modifican al editar |
+| Activa | Enciende la regla sin borrar su configuración | Activada después de probar el canal | Apagada, el evento no genera aviso por esta regla |
+
+La salud de la cola y el estado del worker se miran en la solapa **Cola y salud** de la misma pantalla (ver [Worker compartido](#worker-compartido-y-salud-dispatchworkerservice)).
+
+### Proveedores transaccionales → Integraciones → Proveedores transaccionales
+
+| Opción | Qué hace | Ejemplo | Tener en cuenta |
+|---|---|---|---|
+| Proveedor de email activo | Por dónde sale el correo saliente: SMTP propio de la empresa, Brevo o SendGrid | `SMTP propio (actual)` para empezar | Brevo/SendGrid sin configurar degradan con mensaje legible y el correo sigue saliendo por el SMTP propio |
+| API key (Brevo/SendGrid) | Clave del proveedor de correo elegido, cuando no es el SMTP propio | La clave del panel de Brevo o SendGrid | Se guarda cifrada; dejar vacío conserva la actual |
+| Remitente (From) | Dirección remitente visible de los correos enviados por API | `ventas@miempresa.com.ar` | Debe estar autorizada en el proveedor elegido |
+| Proveedor SMS/WhatsApp | Activa el envío de SMS por Twilio, o ninguno | `Twilio` solo si se contrató | Sin proveedor, los SMS quedan sin configurar y ningún flujo se rompe |
+| Twilio Account SID / Auth Token | Credenciales de la cuenta de Twilio para enviar SMS | Las del panel de Twilio | Se guardan cifradas; vacío conserva lo actual |
+| Número remitente (From) | Número de Twilio desde el que salen los SMS | El número comprado en Twilio | Sin número remitente válido, el proveedor rechaza el envío |
+| Avisar por SMS al confirmar una venta / al entregar o despachar / pago MP en revisión / cheques y facturas próximos a vencer | Qué avisos salen también por SMS (además del correo y los avisos internos) | Solo «próximos a vencer» tildado, para no spamear | Cada aviso sale por la cola de SMS con registro por envío (ver la sección [Proveedores transaccionales](#proveedores-transaccionales-correo-por-api-y-sms)) |
+| Cobranza: SMS a clientes con deuda vencida (escalonado) · Cobranza: email a clientes con deuda vencida | Interruptores de la cobranza automática por mora: recordatorios escalonados por SMS y/o correo | Ambos tildados para cobrar por los dos canales | Una promesa de pago vigente pausa los recordatorios; cada gestión queda registrada |
+
+El botón **Verificar estado** de la misma pantalla muestra si cada proveedor quedó realmente configurado, sin exponer secretos.
+
+### IA del bot → Integraciones → IA del bot
+
+| Opción | Qué hace | Ejemplo | Tener en cuenta |
+|---|---|---|---|
+| Proveedor | Qué servicio de IA responde las consultas en Conversaciones | `Google Gemini`, `OpenAI` o `Claude (Anthropic)` | La clave cargada se usa con el proveedor elegido en esta pantalla |
+| Modelo | Nombre del modelo a usar | `gemini-2.5-flash`, `gpt-4o-mini`, `claude-haiku-4-5-20251001` | Vacío vuelve al modelo por defecto del proveedor |
+| Clave de API | La clave del proveedor elegido (Google AI Studio, OpenAI o Anthropic) | La generada en el panel del proveedor | Queda cifrada en la base de la empresa; dejar vacío conserva la actual |
+| IA activada en esta empresa | Enciende la IA del bot para esta empresa | Tildado, con clave cargada | No alcanza sola: hace falta además la característica `ia` activada en **Aplicaciones y Módulos**; el campo Estado de la misma pantalla muestra cuál de las dos falta |
+
+### Casos de configuración
+
+**Caso 1 — Puesta en marcha de WooCommerce sin pisar la tienda.** *Configurar:* «Modo de prueba» tildado y «Integración activa» destildada mientras se importan productos y se carga el stock inicial; «Traer pedidos desde» con la fecha de hoy. *Resultado:* el histórico anterior al corte queda como espejo de consulta, sin venta, cobro ni stock, y cada carga de stock inicial no se publica en la tienda. *Recién después:* se apaga el modo de prueba, se activa la integración y se enciende «Este perfil publica el stock/precios». El orden completo está en [Primera implementación](PRIMERA_IMPLEMENTACION.md).
+
+**Caso 2 — Una tienda WooCommerce, dos empresas.** *Configurar:* botón «Agrupar tiendas actuales en una global»; en cada perfil, «Métodos de pago que factura esta tienda» con solo los métodos propios (`bacs` en una empresa, `mercadopago` en la otra) y «Este perfil publica el stock/precios» tildado en un solo perfil. *Resultado:* una sola conexión y un solo webhook; cada pedido se despacha a la empresa dueña de su método de pago y factura con su CUIT, y stock y precios los publica un solo perfil.
+
+**Caso 3 — Pedido online con pago pendiente que no debe perder ni vender stock.** *Configurar:* en «Importar y facturar pedidos en estado» solo los estados pagos (Procesando, Completado) y «Reservar stock al ingresar pedidos aún no facturables» tildado. *Resultado:* el pedido pendiente de pago entra con la insignia «Reservado» y el stock apartado, sin crear venta; al acreditarse el pago recién nace la venta, y si se cancela, la reserva se libera sola.
+
+**Caso 4 — Cobro automático en un solo canal (Mercado Libre + Mercado Pago).** *Configurar:* dejar «Registrar Cobro Automático» en Mercado Libre **o** «Crear cobro automático al importar pagos con coincidencia exacta» en Mercado Pago, no los dos; las dos pantallas muestran la advertencia de doble cobro cuando ambas están activas. *Resultado:* la orden paga una sola vez, en la Cuenta de Cobro (MercadoPago/Banco) elegida en Mercado Libre o en la billetera vinculada en Mercado Pago, según el canal que quedó a cargo.
+
 ## Worker compartido y salud (`dispatchWorkerService`)
 
 Un solo loop en segundo plano procesa todas las colas salientes/entrantes periódicas, una corrida por base de datos, con guard anti-solape. Intervalo configurable con `DISPATCH_INTERVAL_MS` (default 60000 ms).
