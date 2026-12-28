@@ -1165,9 +1165,10 @@ export function instalarTriggersIntegridad(db) {
 }
 
 /**
- * Backfill de `requerimientos.codigo`: asigna REQ-###### según el número interno
- * vigente de cada fila (preserva identidad) y deja la secuencia `requerimiento`
- * de cada empresa en max+1. Sin filas pendientes devuelve false (sin condiciones:
+ * Backfill de `requerimientos.codigo`: asigna REQ-AÑO-###### según el número interno
+ * vigente de cada fila y el año de su fecha (preserva identidad) y deja la secuencia
+ * `requerimiento` de cada empresa lista para el año corriente (formato año activo,
+ * siguiente = máximo interno + 1). Sin filas pendientes devuelve false (sin condiciones:
  * bases nuevas reciben la fila de secuencia del seed en 1).
  */
 export function backfillCodigoRequerimientos(db) {
@@ -1175,7 +1176,7 @@ export function backfillCodigoRequerimientos(db) {
   const colsReq = columnasDeTabla(db, 'requerimientos');
   if (!colsReq.has('codigo')) return false;
   const filas = db.prepare(
-    "SELECT id, requerimiento, COALESCE(empresa_id, 1) AS empresa_id FROM requerimientos WHERE codigo IS NULL OR codigo = '' ORDER BY empresa_id, requerimiento ASC, id ASC",
+    "SELECT id, requerimiento, fecha, COALESCE(empresa_id, 1) AS empresa_id FROM requerimientos WHERE codigo IS NULL OR codigo = '' ORDER BY empresa_id, requerimiento ASC, id ASC",
   ).all();
   if (!filas.length) return false;
   const updReq = db.prepare("UPDATE requerimientos SET codigo = ? WHERE id = ?");
@@ -1183,9 +1184,9 @@ export function backfillCodigoRequerimientos(db) {
     "SELECT id, siguiente_numero FROM secuencias WHERE codigo = 'requerimiento' AND COALESCE(empresa_id, 1) = ? AND punto_venta_id IS NULL LIMIT 1",
   );
   const insSeq = db.prepare(
-    "INSERT INTO secuencias (empresa_id, codigo, nombre, dominio, prefijo, sufijo, padding, siguiente_numero, usa_punto_venta, formato_anio, anio_vigente, activo) VALUES (?, 'requerimiento', 'Requerimientos de Producción', 'produccion', 'REQ-', '', 6, ?, 0, 0, 0, 1)",
+    "INSERT INTO secuencias (empresa_id, codigo, nombre, dominio, prefijo, sufijo, padding, siguiente_numero, usa_punto_venta, formato_anio, anio_vigente, activo) VALUES (?, 'requerimiento', 'Requerimientos de Producción', 'produccion', 'REQ-', '', 6, ?, 0, 1, ?, 1)",
   );
-  const updSeq = db.prepare('UPDATE secuencias SET siguiente_numero = ? WHERE id = ?');
+  const updSeq = db.prepare('UPDATE secuencias SET siguiente_numero = ?, formato_anio = 1, anio_vigente = ? WHERE id = ?');
   const maxPorEmpresa = db.prepare("SELECT COALESCE(MAX(requerimiento), 0) AS mx FROM requerimientos WHERE COALESCE(empresa_id, 1) = ?");
   const porEmpresa = new Map();
   for (const f of filas) {
@@ -1193,16 +1194,36 @@ export function backfillCodigoRequerimientos(db) {
     if (!porEmpresa.has(emp)) porEmpresa.set(emp, []);
     porEmpresa.get(emp).push(f);
   }
+  const anioActual = new Date().getFullYear();
   for (const [empId, rows] of porEmpresa) {
     for (const f of rows) {
-      updReq.run(`REQ-${String(Number(f.requerimiento || 0)).padStart(6, '0')}`, f.id);
+      const anioFila = Number(String(f.fecha || '').slice(0, 4)) || anioActual;
+      updReq.run(`REQ-${anioFila}-${String(Number(f.requerimiento || 0)).padStart(6, '0')}`, f.id);
     }
     const maxNum = Number(maxPorEmpresa.get(empId)?.mx || 0);
     const seq = seqExistente.get(empId);
-    if (seq) updSeq.run(Math.max(Number(seq.siguiente_numero || 1), maxNum + 1), seq.id);
-    else insSeq.run(empId, maxNum + 1);
+    if (seq) updSeq.run(Math.max(Number(seq.siguiente_numero || 1), maxNum + 1), anioActual, seq.id);
+    else insSeq.run(empId, maxNum + 1, anioActual);
   }
   return true;
+}
+
+/**
+ * Activa el formato año en las secuencias operativas anuales (requerimiento,
+ * orden y orden de compra) de bases existentes: la fila del seed solo se crea
+ * si falta, así que sin este paso las bases viejas quedarían sin año.
+ * `anio_vigente` arranca en el año corriente para no reiniciar el correlativo
+ * vigente a mitad de año.
+ */
+export function activarFormatoAnioSecuencias(db) {
+  if (!existeTabla(db, 'secuencias')) return false;
+  const cols = columnasDeTabla(db, 'secuencias');
+  if (!cols.has('formato_anio') || !cols.has('anio_vigente')) return false;
+  const anioActual = new Date().getFullYear();
+  const r = db.prepare(
+    "UPDATE secuencias SET formato_anio = 1, anio_vigente = CASE WHEN COALESCE(anio_vigente, 0) = 0 THEN ? ELSE anio_vigente END WHERE codigo IN ('requerimiento', 'orden', 'orden_compra') AND COALESCE(usa_punto_venta, 0) = 0",
+  ).run(anioActual);
+  return Number(r?.changes || 0) > 0;
 }
 
 export function runPostSchemaMigrations(db) {
@@ -1225,5 +1246,6 @@ export function runPostSchemaMigrations(db) {
   paso('consolidar_secuencias_canonicas', () => consolidarSecuenciasCanonicas(db));
   paso('ajustar_secuencias_internas_sin_pv', () => ajustarSecuenciasInternasSinPv(db));
   paso('backfill_codigo_requerimientos', () => backfillCodigoRequerimientos(db));
+  paso('activar_formato_anio_secuencias', () => activarFormatoAnioSecuencias(db));
   return resultados;
 }

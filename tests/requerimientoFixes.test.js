@@ -114,6 +114,40 @@ test('Snapshot de insumos: captura el SKU al crear y lo completa en detalle para
   });
 });
 
+test('Snapshot por etapa: mismo insumo en dos etapas genera dos filas ordenadas por etapa de la receta', async () => {
+  await withIsolatedDb(async () => {
+    const insumoPltRes = prodSvc.createPlantilla({ nombre: 'Cuero por etapa', codigo: 'CUERO-ET', tipo: 'almacenable', se_compra: true, udm: 'unidades', costo: 100 });
+    const insumoPltId = typeof insumoPltRes === 'object' ? (insumoPltRes.id ?? insumoPltRes.plantilla_id) : insumoPltRes;
+    const insumoProd = prodSvc.listProductos({ plantilla_id: insumoPltId })[0];
+
+    const modPltRes = prodSvc.createPlantilla({ nombre: 'Modelo por etapa', se_fabrica: true, udm: 'pares', atributos: { Talle: ['40'] } });
+    const modPltId = typeof modPltRes === 'object' ? (modPltRes.id ?? modPltRes.plantilla_id) : modPltRes;
+    const modProd = prodSvc.listProductos({ plantilla_id: modPltId })[0];
+
+    const recId = recetaSvc.createReceta({ plantilla_id: modPltId, nombre: 'Receta por etapa', activa: true });
+    const corteId = recetaSvc.addRecetaEtapa(recId, { nombre: 'Corte', orden: 1, dias_estimados: 1, costo_unidad: 10 });
+    const armadoId = recetaSvc.addRecetaEtapa(recId, { nombre: 'Armado', orden: 2, dias_estimados: 1, costo_unidad: 10 });
+    recetaSvc.addRecetaLinea(recId, { producto_id: insumoProd.id, coeficiente: 2, udm_receta: 'unidades', receta_etapa_id: corteId });
+    recetaSvc.addRecetaLinea(recId, { producto_id: insumoProd.id, coeficiente: 1, udm_receta: 'unidades', receta_etapa_id: armadoId });
+
+    const creado = reqSvc.createRequerimiento({
+      plantilla_id: modPltId,
+      receta_id: recId,
+      fecha: '2026-12-20',
+      lineas: [{ producto_id: modProd.id, cantidad: 3 }],
+    });
+    const reqId = typeof creado === 'object' ? (creado.id ?? creado.requerimiento_id) : creado;
+    const det = reqSvc.getRequerimientoDetalle(reqId);
+    assert.equal(det.snapshot.length, 2, 'una fila por etapa para el mismo insumo');
+    assert.equal(det.snapshot[0].etapa_nombre, 'Corte');
+    assert.equal(Number(det.snapshot[0].cantidad_requerida), 6, '3 pares x coeficiente 2 en Corte');
+    assert.equal(Number(det.snapshot[0].receta_etapa_id), Number(corteId));
+    assert.equal(det.snapshot[1].etapa_nombre, 'Armado');
+    assert.equal(Number(det.snapshot[1].cantidad_requerida), 3, '3 pares x coeficiente 1 en Armado');
+    assert.equal(Number(det.snapshot[1].receta_etapa_id), Number(armadoId));
+  });
+});
+
 test('Secuencia REQ: correlativo por empresa sin reuso tras borrar y backfill de filas viejas', async () => {
   await withIsolatedDb(async (_dbName, conn) => {
     const modPltRes = prodSvc.createPlantilla({ nombre: 'Modelo Secuencia', se_fabrica: true, udm: 'pares', atributos: { Talle: ['40'] } });
@@ -124,27 +158,28 @@ test('Secuencia REQ: correlativo por empresa sin reuso tras borrar y backfill de
       lineas: [{ producto_id: modProd.id, cantidad: 1 }],
     });
 
+    const anio = new Date().getFullYear();
     const a = alta();
     const detA = reqSvc.getRequerimientoDetalle(a.id);
-    assert.equal(detA.requerimiento.codigo, 'REQ-000001');
+    assert.equal(detA.requerimiento.codigo, `REQ-${anio}-000001`);
     assert.equal(Number(detA.requerimiento.requerimiento), 1, 'el entero interno acompaña a la secuencia');
 
     const b = alta();
-    assert.equal(reqSvc.getRequerimientoDetalle(b.id).requerimiento.codigo, 'REQ-000002');
+    assert.equal(reqSvc.getRequerimientoDetalle(b.id).requerimiento.codigo, `REQ-${anio}-000002`);
     reqSvc.deleteRequerimiento(b.id);
 
     const c = alta();
-    assert.equal(reqSvc.getRequerimientoDetalle(c.id).requerimiento.codigo, 'REQ-000003', 'sin reuso del número borrado');
+    assert.equal(reqSvc.getRequerimientoDetalle(c.id).requerimiento.codigo, `REQ-${anio}-000003`, 'sin reuso del número borrado');
 
     // Fila vieja sin código: el backfill la codifica con su número y empuja la secuencia.
     const reqRepo = new BaseRepository({ model: MODELS.requerimientos });
     const viejoId = reqRepo.create({ requerimiento: 41, codigo: '', fecha: '2026-01-01', estado: 'Borrador', plantilla_id: modPltId });
     assert.equal(backfillCodigoRequerimientos(conn), true);
-    assert.equal(reqSvc.getRequerimientoDetalle(viejoId).requerimiento.codigo, 'REQ-000041');
+    assert.equal(reqSvc.getRequerimientoDetalle(viejoId).requerimiento.codigo, 'REQ-2026-000041', 'backfill con año de la fecha');
 
     const d = alta();
     const detD = reqSvc.getRequerimientoDetalle(d.id);
-    assert.equal(detD.requerimiento.codigo, 'REQ-000042', 'la secuencia sigue desde el máximo backfilleado');
+    assert.equal(detD.requerimiento.codigo, `REQ-${anio}-000042`, 'la secuencia sigue desde el máximo backfilleado');
     assert.equal(Number(detD.requerimiento.requerimiento), 42);
   });
 });

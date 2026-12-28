@@ -233,10 +233,11 @@ const router = createRouter()
   .get('/api/requerimientos/:id', ({ params }) => orNotFound(pedSvc.getRequerimientoDetalle(Number(params.id)), 'Requerimiento no encontrado'))
   .put('/api/requerimientos/:id', ({ params, body }) => { orNotFound(pedSvc.updateRequerimiento(Number(params.id), body), 'Requerimiento no encontrado'); return { ok: true }; })
   .del('/api/requerimientos/:id', ({ params }) => { pedSvc.deleteRequerimiento(Number(params.id)); return { ok: true }; })
+  .post('/api/requerimientos/:id/ordenes', ({ params, body, user }) => ({
+    created: prodSvc.crearOrdenesDesdeRequerimiento(Number(params.id), body?.tareas, user),
+  }), { status: 201 })
   .put('/api/requerimiento-insumos/:id', ({ params, body }) => { pedSvc.toggleSnapshotComprado(Number(params.id), body.comprado); return { ok: true }; })
 
-  .get('/api/entregas', () => pedSvc.listEntregas())
-  .get('/api/entregas/:id', ({ params }) => orNotFound(pedSvc.getEntregaById(Number(params.id)), 'Entrega no encontrada'))
   .get('/api/pendientes', () => prodSvc.getPendientesOperativos());
 
 export const handleProduccionRoutes = router.handler();

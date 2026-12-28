@@ -11,6 +11,7 @@ export const REQUERIMIENTO_SM = createStateMachine({
   [ESTADOS_REQUERIMIENTO.CANCELADO]: [],
 }, { label: 'Requerimiento de Producción' });
 import { convertUnitFromDb, getNextNumeroDocumento, resolveNumeroDocumento } from '../../base/services/configService.js';
+import { getIngresadoPorOrdenMap } from './produccionCierreHelper.js';
 import { listProductosFabricablesConCurva } from './curvaService.js';
 import { resolverPrecioCompra } from '../../comercial/services/condicionesComercialesService.js';
 import { resolveVariantForPlantilla } from './presupuestoService.js';
@@ -26,24 +27,14 @@ class RequerimientoRepository extends BaseRepository {
   }
 }
 
-class EntregaRepository extends BaseRepository {
-  constructor() {
-    super({
-      table: 'entregas',
-      defaultOrder: 'nro_entrega DESC, id DESC',
-      columns: ['nro_entrega', 'fecha', 'lote', 'requerimiento_id', 'observaciones'],
-    });
-  }
-}
-
 export const requerimientoRepo = new RequerimientoRepository();
-export const entregaRepo = new EntregaRepository();
 
 const ordenRepo = new BaseRepository({ table: 'ordenes_produccion' });
 const requerimientoInsumoRepo = new BaseRepository({
   table: 'requerimiento_insumos',
   columns: [
     'requerimiento_id', 'producto_id', 'nombre', 'tipo', 'categoria', 'proveedor_nombre',
+    'etapa_id', 'receta_etapa_id', 'etapa_nombre', 'etapa_orden',
     'udm', 'precio_unitario', 'minimo_compra', 'coeficiente',
     'cantidad_requerida', 'cantidad_a_comprar', 'subtotal', 'comprado',
   ],
@@ -51,10 +42,6 @@ const requerimientoInsumoRepo = new BaseRepository({
 const requerimientoLineaRepo = new BaseRepository({
   table: 'requerimiento_lineas',
   columns: ['requerimiento_id', 'producto_id', 'cantidad'],
-});
-const entregaLineaRepo = new BaseRepository({
-  table: 'entrega_lineas',
-  columns: ['entrega_id', 'producto_id', 'cantidad'],
 });
 const plantillaRepo = new BaseRepository({ table: 'producto_plantillas' });
 const productoRepo = new BaseRepository({ table: 'productos' });
@@ -106,21 +93,17 @@ export class RequerimientoService {
    */
   constructor({
     requerimientoRepo: pRepo = requerimientoRepo,
-    entregaRepo: eRepo = entregaRepo,
     ordenRepo: oRepo = ordenRepo,
     requerimientoInsumoRepo: piRepo = requerimientoInsumoRepo,
     requerimientoLineaRepo: plRepo = requerimientoLineaRepo,
-    entregaLineaRepo: elRepo = entregaLineaRepo,
     plantillaRepo: plaRepo = plantillaRepo,
     productoRepo: prRepo = productoRepo,
     recetaLineaRepo: rlRepo = recetaLineaRepo,
   } = {}) {
     this.requerimientoRepo = pRepo;
-    this.entregaRepo = eRepo;
     this.ordenRepo = oRepo;
     this.requerimientoInsumoRepo = piRepo;
     this.requerimientoLineaRepo = plRepo;
-    this.entregaLineaRepo = elRepo;
     this.plantillaRepo = plaRepo;
     this.productoRepo = prRepo;
     this.recetaLineaRepo = rlRepo;
@@ -128,11 +111,12 @@ export class RequerimientoService {
 
   snapshotInsumosForRequerimiento(requerimientoId, plantillaId, lineas, explicitRecetaId = null) {
   // Preservar el tilde «Comprado» al regenerar: editar líneas/receta no debe
-  // borrar el seguimiento de lo ya encargado (se indexa por producto, igual que
-  // el snapshot agrega por producto).
-  const compradoPrevioPorProducto = new Map();
+  // borrar el seguimiento de lo ya encargado (se indexa por producto+etapa,
+  // igual que el snapshot agrego por producto+etapa).
+  const claveEtapaSnap = (f) => `${Number(f.producto_id) || 0}|${Number(f.receta_etapa_id || f.etapa_id || 0)}`;
+  const compradoPrevioPorClave = new Map();
   for (const fila of requerimientoInsumoRepo.query().where('requerimiento_id', requerimientoId).all()) {
-    if (Number(fila.comprado) === 1) compradoPrevioPorProducto.set(Number(fila.producto_id), 1);
+    if (Number(fila.comprado) === 1) compradoPrevioPorClave.set(claveEtapaSnap(fila), 1);
   }
   requerimientoInsumoRepo.query().where('requerimiento_id', requerimientoId).delete();
   const plantillaRow = plantillaId
@@ -155,10 +139,12 @@ export class RequerimientoService {
 
   if (recetaId) {
     const rLineas = recetaLineaRepo.query('rl')
-      .select("p.id as producto_id, p.plantilla_id, p.nombre, p.sku, pt.tipo, pt.categoria, pt.udm, p.precio, p.minimo_compra, pt.proveedor_id as proveedor_id, COALESCE(c.nombre, '') as proveedor_nombre, rl.coeficiente, rl.udm_receta, rl.variantes_json")
+      .select("p.id as producto_id, p.plantilla_id, p.nombre, p.sku, pt.tipo, pt.categoria, pt.udm, p.precio, p.minimo_compra, pt.proveedor_id as proveedor_id, COALESCE(c.nombre, '') as proveedor_nombre, rl.coeficiente, rl.udm_receta, rl.variantes_json, rl.etapa_id, rl.receta_etapa_id, COALESCE(re.nombre, ec.nombre, '') as etapa_nombre, COALESCE(re.orden, ec.orden, 999) as etapa_orden")
       .innerJoin('productos', 'p', 'p.id', 'rl.producto_id')
       .innerJoin('v_plantillas', 'pt', 'pt.id', 'p.plantilla_id')
       .leftJoin('contactos', 'c', 'c.id', 'pt.proveedor_id')
+      .leftJoin('receta_etapas', 're', 're.id', 'rl.receta_etapa_id')
+      .leftJoin('etapas_config', 'ec', 'ec.id', 'rl.etapa_id')
       .where('rl.receta_id', recetaId)
       .where('rl.coeficiente', '>', 0)
       .orderBy('pt.categoria', 'ASC')
@@ -181,14 +167,19 @@ export class RequerimientoService {
 
       const coefConv = convertUnitFromDb(r.coeficiente, r.udm_receta || r.udm, r.udm);
       const cantReq = paresAplicables * coefConv;
-      if (!agg.has(r.producto_id)) {
-        agg.set(r.producto_id, {
+      const claveAgg = `${r.producto_id}|${r.receta_etapa_id || r.etapa_id || ''}`;
+      if (!agg.has(claveAgg)) {
+        agg.set(claveAgg, {
           producto_id: r.producto_id,
           sku: r.sku || '',
           nombre: r.nombre,
           tipo: r.tipo || 'almacenable',
           categoria: r.categoria,
           proveedor_nombre: r.proveedor_nombre,
+          etapa_id: r.etapa_id || null,
+          receta_etapa_id: r.receta_etapa_id || null,
+          etapa_nombre: r.etapa_nombre || '',
+          etapa_orden: Number(r.etapa_orden ?? 999),
           udm: r.udm,
           precio: r.precio,
           proveedor_id: r.proveedor_id || null,
@@ -196,7 +187,7 @@ export class RequerimientoService {
           cantReq: 0,
         });
       }
-      agg.get(r.producto_id).cantReq += cantReq;
+      agg.get(claveAgg).cantReq += cantReq;
     }
   }
 
@@ -222,6 +213,10 @@ export class RequerimientoService {
       tipo: item.tipo,
       categoria: item.categoria,
       proveedor_nombre: item.proveedor_nombre,
+      etapa_id: item.etapa_id || null,
+      receta_etapa_id: item.receta_etapa_id || null,
+      etapa_nombre: item.etapa_nombre || '',
+      etapa_orden: Number(item.etapa_orden ?? 999),
       udm: item.udm,
       precio_unitario: precioInsumo,
       minimo_compra: min,
@@ -229,7 +224,7 @@ export class RequerimientoService {
       cantidad_requerida: cantReq,
       cantidad_a_comprar: Number(cantComprar.toFixed(4)),
       subtotal,
-      comprado: compradoPrevioPorProducto.get(Number(item.producto_id)) ? 1 : 0,
+      comprado: compradoPrevioPorClave.get(`${Number(item.producto_id)}|${Number(item.receta_etapa_id || item.etapa_id || 0)}`) ? 1 : 0,
     });
   }
 }
@@ -276,6 +271,7 @@ export class RequerimientoService {
 
   const snapshotCrudo = requerimientoInsumoRepo.query()
     .where('requerimiento_id', id)
+    .orderBy('etapa_orden', 'ASC')
     .orderBy('categoria', 'ASC')
     .orderBy('nombre', 'ASC')
     .all();
@@ -314,19 +310,6 @@ export class RequerimientoService {
       s.faltante = Number(Math.max(0, Number(s.cantidad_requerida || 0) - disp).toFixed(4));
     }
   }
-  const rawEntregas = entregaRepo.query('e')
-    .where('e.lote', requerimiento.requerimiento)
-    .orderBy('e.nro_entrega', 'DESC')
-    .all();
-  const entIds = rawEntregas.map(e => e.id);
-  const entLineas = entIds.length
-    ? entregaLineaRepo.query().select('entrega_id, cantidad').whereIn('entrega_id', entIds).all()
-    : [];
-  const totalByEnt = new Map();
-  for (const el of entLineas) {
-    totalByEnt.set(el.entrega_id, (totalByEnt.get(el.entrega_id) || 0) + Number(el.cantidad || 0));
-  }
-  const entregas = rawEntregas.map(e => ({ ...e, total: totalByEnt.get(e.id) || 0 }));
   const pendiente = computePendientes().find(x => x.id === Number(id)) || null;
   const ordenes = ordenRepo.query()
     .select('id, codigo, estado, fecha_inicio, fecha_objetivo')
@@ -334,7 +317,7 @@ export class RequerimientoService {
     .orderBy('id', 'DESC')
     .all();
 
-  return { requerimiento, pedido: requerimiento, lineas, snapshot, entregas, pendiente, ordenes };
+  return { requerimiento, pedido: requerimiento, lineas, snapshot, pendiente, ordenes };
 }
 
   createRequerimiento(b) {
@@ -348,22 +331,22 @@ export class RequerimientoService {
   const lineas = sanitizeLineas(b.lineas);
 
   return requerimientoRepo.transaction(() => {
-    // Número visible por secuencia REQ-###### (atómica por empresa, sin reuso);
-    // el entero interno se conserva para lote/entregas y la unicidad compuesta.
+    // Código visible por secuencia REQ-AÑO-###### (atómica por empresa y año);
+    // el entero interno sigue siendo global (lote/entregas y unicidad compuesta),
+    // porque el correlativo anual se reinicia y no puede ser la clave interna.
+    const anioActual = new Date().getFullYear();
     let nextRequerimiento;
     let codigoReq;
     if (manualNumero) {
       nextRequerimiento = manualNumero;
-      codigoReq = resolveNumeroDocumento('requerimiento', b.codigo || `REQ-${String(manualNumero).padStart(6, '0')}`);
+      codigoReq = resolveNumeroDocumento('requerimiento', b.codigo || `REQ-${anioActual}-${String(manualNumero).padStart(6, '0')}`);
     } else {
+      const maxRow = requerimientoRepo.query().select('requerimiento').orderBy('requerimiento', 'DESC').limit(1).get();
+      nextRequerimiento = (maxRow?.requerimiento || 0) + 1;
       try {
-        const seq = getNextNumeroDocumento('requerimiento', null, { advance: true });
-        nextRequerimiento = seq.siguiente;
-        codigoReq = seq.numero;
+        codigoReq = getNextNumeroDocumento('requerimiento', null, { advance: true }).numero;
       } catch {
-        const maxRow = requerimientoRepo.query().select('requerimiento').orderBy('requerimiento', 'DESC').limit(1).get();
-        nextRequerimiento = (maxRow?.requerimiento || 0) + 1;
-        codigoReq = `REQ-${String(nextRequerimiento).padStart(6, '0')}`;
+        codigoReq = `REQ-${anioActual}-${String(nextRequerimiento).padStart(6, '0')}`;
       }
     }
     const requerimientoId = requerimientoRepo.create({
@@ -441,7 +424,7 @@ export class RequerimientoService {
       codigo: b.codigo !== undefined
         ? resolveNumeroDocumento('requerimiento', b.codigo)
         : ((b.requerimiento !== undefined || b.pedido !== undefined) && Number(b.requerimiento ?? b.pedido) !== Number(existing.requerimiento)
-          ? `REQ-${String(Number(b.requerimiento ?? b.pedido)).padStart(6, '0')}`
+          ? `REQ-${Number(String(existing.fecha || '').slice(0, 4)) || new Date().getFullYear()}-${String(Number(b.requerimiento ?? b.pedido)).padStart(6, '0')}`
           : (existing.codigo || '')),
       fecha: b.fecha !== undefined ? b.fecha : existing.fecha,
       fecha_est: b.fecha_est !== undefined ? b.fecha_est : existing.fecha_est,
@@ -481,10 +464,6 @@ export class RequerimientoService {
   if (!existing) return false;
   if (existing.estado === ESTADOS_REQUERIMIENTO.CANCELADO) throw new Error('El requerimiento ya está cancelado');
   if (existing.estado === ESTADOS_REQUERIMIENTO.ENTREGADO) throw new Error('No se puede cancelar un requerimiento ya entregado');
-  const entregas = entregaRepo.findWhere({ lote: existing.requerimiento });
-  if (entregas.length > 0) {
-    throw new Error('No se puede cancelar un requerimiento con entregas registradas; eliminá las entregas primero');
-  }
   const ordenesActivas = ordenRepo.query()
     .where('requerimiento_id', Number(id))
     .whereIn('estado', [ESTADOS_ORDEN.PLANIFICADA, ESTADOS_ORDEN.EN_PROCESO])
@@ -505,95 +484,6 @@ export class RequerimientoService {
   requerimientoInsumoRepo.update(snapId, { comprado: comprado ? 1 : 0 });
 }
 
-  listEntregas() {
-  const rows = entregaRepo.query('e')
-    .select("e.*, COALESCE(pt.nombre, '') as plantilla_nombre")
-    .leftJoin('requerimientos', 'ped', 'ped.id', 'e.requerimiento_id')
-    .leftJoin('producto_plantillas', 'pt', 'pt.id', 'ped.plantilla_id')
-    .orderBy('e.nro_entrega', 'DESC')
-    .orderBy('e.id', 'DESC')
-    .all();
-  const entLineas = entregaLineaRepo.query().select('entrega_id, cantidad').all();
-  const totalByEnt = new Map();
-  for (const el of entLineas) {
-    totalByEnt.set(el.entrega_id, (totalByEnt.get(el.entrega_id) || 0) + Number(el.cantidad || 0));
-  }
-  return rows.map(e => ({ ...e, total: totalByEnt.get(e.id) || 0 }));
-}
-
-  getEntregaById(id) {
-  const row = entregaRepo.findById(id);
-  if (!row) return null;
-  const lineas = entregaLineaRepo.query('el')
-    .select('el.*, p.nombre as producto_nombre, p.sku')
-    .innerJoin('productos', 'p', 'p.id', 'el.producto_id')
-    .where('el.entrega_id', id)
-    .orderBy('el.id', 'ASC')
-    .all();
-  return { ...row, lineas, total: lineas.reduce((s, l) => s + Number(l.cantidad || 0), 0) };
-}
-
-  createEntrega(b) {
-  const maxRow = entregaRepo.query().select('nro_entrega').orderBy('nro_entrega', 'DESC').limit(1).get();
-  const nextNro = b.nro_entrega ? Number(b.nro_entrega) : ((maxRow?.nro_entrega || 0) + 1);
-  const fecha = b.fecha || new Date().toISOString().slice(0, 10);
-  const lote = Number(b.lote);
-  const requerimientoRow = requerimientoRepo.query().where('requerimiento', lote).get();
-  const lineas = sanitizeLineas(b.lineas);
-
-  const id = entregaRepo.transaction(() => {
-    const entId = entregaRepo.create({
-      nro_entrega: nextNro,
-      fecha,
-      lote,
-      requerimiento_id: requerimientoRow ? requerimientoRow.id : null,
-      observaciones: b.observaciones || '',
-    });
-    for (const l of lineas) {
-      entregaLineaRepo.create({ entrega_id: entId, producto_id: l.producto_id, cantidad: l.cantidad });
-    }
-    return entId;
-  });
-
-  this._syncRequerimientoEstadoByLote(lote, fecha);
-  return { id, nro_entrega: nextNro };
-}
-
-  updateEntrega(id, b) {
-  const existing = entregaRepo.findById(id);
-  if (!existing) return false;
-  const lote = b.lote !== undefined ? Number(b.lote) : existing.lote;
-  const fecha = b.fecha !== undefined ? b.fecha : existing.fecha;
-  const requerimientoRow = requerimientoRepo.query().select('id').where('requerimiento', lote).get();
-
-  entregaRepo.transaction(() => {
-    entregaRepo.update(id, {
-      nro_entrega: b.nro_entrega !== undefined ? Number(b.nro_entrega) : existing.nro_entrega,
-      fecha,
-      lote,
-      requerimiento_id: requerimientoRow ? requerimientoRow.id : existing.requerimiento_id,
-      observaciones: b.observaciones ?? existing.observaciones,
-    });
-    if (Array.isArray(b.lineas)) {
-      const lineas = sanitizeLineas(b.lineas);
-      entregaLineaRepo.query().where('entrega_id', id).delete();
-      for (const l of lineas) {
-        entregaLineaRepo.create({ entrega_id: id, producto_id: l.producto_id, cantidad: l.cantidad });
-      }
-    }
-  });
-
-  this._syncRequerimientoEstadoByLote(existing.lote, fecha);
-  if (lote !== existing.lote) this._syncRequerimientoEstadoByLote(lote, fecha);
-  return true;
-}
-
-  deleteEntrega(id) {
-  const existing = entregaRepo.findById(id);
-  entregaRepo.delete(id);
-  if (existing) this._syncRequerimientoEstadoByLote(existing.lote);
-}
-
   computePendientes() {
   const requerimientos = requerimientoRepo.query('ped')
     .select("ped.*, COALESCE(pt.nombre, '') as plantilla_nombre")
@@ -606,15 +496,25 @@ export class RequerimientoService {
     .innerJoin('productos', 'p', 'p.id', 'pl.producto_id')
     .all();
 
-  const entLineas = entregaLineaRepo.query('el')
-    .select('e.lote, el.producto_id, el.cantidad')
-    .innerJoin('entregas', 'e', 'e.id', 'el.entrega_id')
-    .all();
-
-  const entByLoteProd = new Map();
-  for (const el of entLineas) {
-    const key = `${el.lote}:${el.producto_id}`;
-    entByLoteProd.set(key, (entByLoteProd.get(key) || 0) + Number(el.cantidad || 0));
+  // Lo "entregado" del plan maestro es lo ya ingresado a stock por sus órdenes
+  // (sin canceladas), no un registro aparte: la orden es la fuente del avance.
+  const ingresadoPorReqProd = new Map();
+  {
+    const ordenesPorReq = new Map();
+    for (const o of ordenRepo.query().select('id, requerimiento_id, estado').whereNotNull('requerimiento_id').all()) {
+      if (String(o.estado || '') === ESTADOS_ORDEN.CANCELADA) continue;
+      if (!ordenesPorReq.has(Number(o.requerimiento_id))) ordenesPorReq.set(Number(o.requerimiento_id), []);
+      ordenesPorReq.get(Number(o.requerimiento_id)).push(Number(o.id));
+    }
+    for (const [reqId, ordenIds] of ordenesPorReq) {
+      const agg = new Map();
+      for (const oid of ordenIds) {
+        for (const [pid, qty] of getIngresadoPorOrdenMap(oid)) {
+          agg.set(Number(pid), (agg.get(Number(pid)) || 0) + Number(qty || 0));
+        }
+      }
+      ingresadoPorReqProd.set(reqId, agg);
+    }
   }
 
   const linesByPed = new Map();
@@ -629,7 +529,7 @@ export class RequerimientoService {
     let totalEnt = 0;
     const detalle = pLines.map(pl => {
       const pedCant = Number(pl.cantidad || 0);
-      const entCant = entByLoteProd.get(`${p.requerimiento}:${pl.producto_id}`) || 0;
+      const entCant = ingresadoPorReqProd.get(Number(p.id))?.get(Number(pl.producto_id)) || 0;
       totalPed += pedCant;
       totalEnt += entCant;
       return {
@@ -657,23 +557,21 @@ export class RequerimientoService {
   });
 }
 
-  _syncRequerimientoEstadoByLote(lote, fallbackFecha) {
-    const requerimientoRow = this.requerimientoRepo.query().where('requerimiento', lote).get();
-    if (!requerimientoRow) return;
-    const pend = this.computePendientes().find(p => p.lote === lote);
+  _sincronizarEstadoRequerimiento(reqId, fecha = null) {
+    const row = this.requerimientoRepo.findById(Number(reqId));
+    if (!row || row.estado === ESTADOS_REQUERIMIENTO.CANCELADO) return;
+    const pend = this.computePendientes().find(p => Number(p.id) === Number(reqId));
     if (!pend) return;
 
     if (pend.total <= 0 && pend.requerimiento_total > 0) {
-      this.requerimientoRepo.update(requerimientoRow.id, {
+      this.requerimientoRepo.update(row.id, {
         estado: ESTADOS_REQUERIMIENTO.ENTREGADO,
-        compl: requerimientoRow.compl ?? (fallbackFecha || new Date().toISOString().slice(0, 10)),
+        compl: row.compl ?? (fecha || new Date().toISOString().slice(0, 10)),
       });
     } else if (pend.entregado_total > 0) {
-      if (requerimientoRow.estado !== ESTADOS_REQUERIMIENTO.CANCELADO) {
-        this.requerimientoRepo.update(requerimientoRow.id, { estado: ESTADOS_REQUERIMIENTO.ENTREGA_PARCIAL });
-      }
-    } else if (pend.entregado_total === 0 && requerimientoRow.estado === ESTADOS_REQUERIMIENTO.ENTREGA_PARCIAL) {
-      this.requerimientoRepo.update(requerimientoRow.id, { estado: ESTADOS_REQUERIMIENTO.CONFIRMADO });
+      this.requerimientoRepo.update(row.id, { estado: ESTADOS_REQUERIMIENTO.ENTREGA_PARCIAL });
+    } else if (pend.entregado_total === 0 && [ESTADOS_REQUERIMIENTO.ENTREGA_PARCIAL, ESTADOS_REQUERIMIENTO.EN_PRODUCCION].includes(row.estado)) {
+      this.requerimientoRepo.update(row.id, { estado: ESTADOS_REQUERIMIENTO.CONFIRMADO });
     }
   }
 }
@@ -690,11 +588,7 @@ export const deleteRequerimiento = (...args) => defaultRequerimientoService.dele
 export const cancelarRequerimiento = (...args) => defaultRequerimientoService.cancelarRequerimiento(...args);
 export const archivarRequerimiento = (...args) => defaultRequerimientoService.archivarRequerimiento(...args);
 export const toggleSnapshotComprado = (...args) => defaultRequerimientoService.toggleSnapshotComprado(...args);
-export const listEntregas = (...args) => defaultRequerimientoService.listEntregas(...args);
-export const getEntregaById = (...args) => defaultRequerimientoService.getEntregaById(...args);
-export const createEntrega = (...args) => defaultRequerimientoService.createEntrega(...args);
-export const updateEntrega = (...args) => defaultRequerimientoService.updateEntrega(...args);
-export const deleteEntrega = (...args) => defaultRequerimientoService.deleteEntrega(...args);
+export const sincronizarEstadoRequerimiento = (...args) => defaultRequerimientoService._sincronizarEstadoRequerimiento(...args);
 export const computePendientes = (...args) => defaultRequerimientoService.computePendientes(...args);
 
 // Alias históricos (clientes/tests previos al renombre): mismos métodos.

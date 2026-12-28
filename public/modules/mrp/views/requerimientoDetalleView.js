@@ -1,14 +1,14 @@
 import { api, toast, refreshKPIs } from '../../../lib/api.js';
 import { openPdfFromGetEndpoint } from '../../../lib/printClient.js';
 import { esc, fmtMoney, fmtNum, badgeForEstado, badgeForTipo, downloadCSV } from '../../../lib/format.js';
-import { mountViewSchema, renderSpreadsheetTable, showConfirmModal, renderDataTable } from '../../../lib/engine/index.js';
+import { mountViewSchema, renderSpreadsheetTable, showConfirmModal, createModal } from '../../../lib/engine/index.js';
 import { navigate } from '../../../router.js';
 import { ESTADOS_REQUERIMIENTO, TIPOS_PRODUCTO } from '../../../lib/ssotConstants.js';
 
 export async function renderRequerimientoDetalleView({ id }) {
   const root = document.getElementById('app-view');
   const detail = await api(`/api/requerimientos/${id}`);
-  const { requerimiento, lineas, snapshot, entregas, pendiente, ordenes = [] } = detail;
+  const { requerimiento, lineas, snapshot, pendiente, ordenes = [] } = detail;
 
   const totalCosto = snapshot.reduce((acc, s) => acc + Number(s.subtotal || 0), 0);
   const pendTotal = Number(pendiente?.total ?? 0);
@@ -34,15 +34,6 @@ export async function renderRequerimientoDetalleView({ id }) {
     </div>
   `;
 
-  const entregasHtml = `
-    <div class="card">
-      <div class="card-header">
-        <h2>Entregas del requerimiento</h2>
-      </div>
-      <div id="requerimiento-entregas-table"></div>
-    </div>
-  `;
-
   const isBorrador = requerimiento.estado === ESTADOS_REQUERIMIENTO.BORRADOR;
   const estadoBadgeClass = requerimiento.estado === ESTADOS_REQUERIMIENTO.ENTREGADO ? 'badge-ok' : (requerimiento.estado === ESTADOS_REQUERIMIENTO.ENTREGA_PARCIAL || requerimiento.estado === 'Parcial') ? 'badge-warn' : requerimiento.estado === ESTADOS_REQUERIMIENTO.CONFIRMADO ? 'badge-confirmado' : 'badge-muted';
 
@@ -60,6 +51,217 @@ export async function renderRequerimientoDetalleView({ id }) {
       </div>
     </div>
   ` : '';
+
+  const abrirModalReparto = async () => {
+    const pendientes = (pendiente?.lineas || []).filter((l) => Number(l.pendiente) > 0);
+    if (!pendientes.length) { toast('No queda pendiente para repartir en este requerimiento', true); return; }
+    const [talleres, centros] = await Promise.all([
+      api('/api/contactos?es_taller=1').catch(() => []),
+      api('/api/centros-trabajo').catch(() => []),
+    ]);
+    const codigoBase = requerimiento.codigo || `REQ-${String(requerimiento.requerimiento || 0).padStart(6, '0')}`;
+    const tallerDefault = requerimiento.taller_id ? String(requerimiento.taller_id) : '';
+    const loteSugerido = () => '';
+    let tareas = [{
+      lote: loteSugerido(0),
+      taller_id: tallerDefault,
+      cells: new Map(pendientes.map((l) => [Number(l.producto_id), Number(l.pendiente)])),
+    }];
+
+    const totalTarea = (t) => [...t.cells.values()].reduce((s, v) => s + (Number(v) || 0), 0);
+    const capacidadDe = (tallerId) => {
+      if (!tallerId) return null;
+      const c = (centros || []).find((x) => Number(x.contacto_id) === Number(tallerId));
+      return c ? Number(c.capacidad_unidades_dia || 0) : null;
+    };
+
+    const sugerir = () => {
+      const max = Math.max(0, Number(document.querySelector('#rep-max')?.value) || 0);
+      const totalPend = pendientes.reduce((s, l) => s + Number(l.pendiente), 0);
+      const n = max > 0 ? Math.max(1, Math.ceil(totalPend / max)) : 1;
+      const nuevas = Array.from({ length: n }, (_, i) => ({ lote: loteSugerido(i), taller_id: tallerDefault, cells: new Map() }));
+      const todasEnteras = pendientes.every((l) => Number.isInteger(Number(l.pendiente)));
+      if (!todasEnteras) {
+        // Secuencial: llena cada tarea hasta el máximo en el orden de la curva.
+        let ti = 0;
+        for (const l of pendientes) {
+          let resto = Number(l.pendiente);
+          while (resto > 0 && ti < n) {
+            const libre = max > 0 ? max - totalTarea(nuevas[ti]) : resto;
+            if (libre <= 0) { ti++; continue; }
+            const tomar = Math.min(resto, libre);
+            nuevas[ti].cells.set(Number(l.producto_id), (nuevas[ti].cells.get(Number(l.producto_id)) || 0) + tomar);
+            resto = Number((resto - tomar).toFixed(4));
+            if (resto > 0) ti++;
+          }
+        }
+      } else {
+        // Proporcional por variante (reparto equitativo, resto a las primeras tareas)
+        // y reparación si alguna tarea supera el máximo por redondeo.
+        for (const l of pendientes) {
+          const q = Number(l.pendiente);
+          const base = Math.floor(q / n);
+          const rem = q - base * n;
+          nuevas.forEach((t, i) => t.cells.set(Number(l.producto_id), base + (i < rem ? 1 : 0)));
+        }
+        if (max > 0) {
+          for (let guard = 0; guard < 10000; guard++) {
+            const sobreIdx = nuevas.findIndex((t) => totalTarea(t) > max);
+            if (sobreIdx < 0) break;
+            const destinoIdx = nuevas.reduce((best, t, i) => (totalTarea(t) < totalTarea(nuevas[best]) ? i : best), 0);
+            if (destinoIdx === sobreIdx) break;
+            const pid = [...nuevas[sobreIdx].cells.entries()].find(([, v]) => Number(v) > 0)?.[0];
+            if (!pid) break;
+            nuevas[sobreIdx].cells.set(pid, nuevas[sobreIdx].cells.get(pid) - 1);
+            nuevas[destinoIdx].cells.set(pid, (nuevas[destinoIdx].cells.get(pid) || 0) + 1);
+          }
+        }
+      }
+      tareas = nuevas;
+    };
+
+    createModal({
+      title: `Repartir pendiente en órdenes — ${codigoBase}`,
+      size: 'lg',
+      bodyHtml: `
+        <div class="muted text-sm mb-sm">Cada tarea es una orden de producción chica con su lote. La suma por variante debe dar exactamente el pendiente; el máximo por tarea es solo una sugerencia. Si dejás el lote vacío, el stock ingresa con el código de la orden.</div>
+        <div class="form-grid mb-sm">
+          <label><span>Máximo sugerido por tarea</span><input type="number" id="rep-max" min="0" step="1" value="25" /></label>
+          <label><span>&nbsp;</span><button type="button" class="btn btn-secondary" id="rep-sugerir">Sugerir reparto</button></label>
+        </div>
+        <div id="rep-tareas-bar"></div>
+        <div id="rep-grid"></div>
+        <div class="actions mt-md"><button type="button" class="btn" id="rep-add">+ Agregar tarea</button></div>
+        <div id="rep-avisos" class="muted text-sm mt-md"></div>
+      `,
+      footerHtml: `
+        <button type="button" class="btn" data-ve-cancel>Cancelar</button>
+        <button type="button" class="btn btn-primary" data-ve-ok>Crear órdenes</button>
+      `,
+      onMount: (el, cleanup) => {
+        const gridHost = el.querySelector('#rep-grid');
+        const avisosHost = el.querySelector('#rep-avisos');
+        const okBtn = el.querySelector('[data-ve-ok]');
+
+        const renderGrid = () => {
+          const bar = el.querySelector('#rep-tareas-bar');
+          if (bar) {
+            bar.innerHTML = tareas.map((t, i) => {
+              const cap = capacidadDe(t.taller_id);
+              const tot = totalTarea(t);
+              const capTxt = !t.taller_id ? 'Sin taller' : (cap === null ? 'Sin centro cargado' : (cap > 0 ? `Capacidad: ${fmtNum(cap)} u/día · ≈${Math.ceil(tot / cap)} días` : 'Sin límite de capacidad'));
+              return `<div class="form-grid mb-sm">
+                <label><span>Tarea ${String.fromCharCode(65 + i)} — Lote</span><input type="text" class="rep-lote" data-i="${i}" value="${esc(t.lote)}" placeholder="Código de la orden" /></label>
+                <label><span>Taller</span><select class="rep-taller" data-i="${i}"><option value="">Sin taller por defecto</option>${(talleres || []).map((x) => `<option value="${x.id}" ${String(t.taller_id) === String(x.id) ? 'selected' : ''}>${esc(x.nombre)}</option>`).join('')}</select></label>
+                <div class="muted text-sm rep-cap" data-i="${i}">${esc(capTxt)} · Total: <strong>${fmtNum(tot)}</strong></div>
+                ${tareas.length > 1 ? `<div><button type="button" class="btn rep-quitar" data-i="${i}">Quitar tarea</button></div>` : ''}
+              </div>`;
+            }).join('');
+            bar.querySelectorAll('.rep-lote').forEach((inp) => inp.addEventListener('input', () => { tareas[Number(inp.dataset.i)].lote = inp.value; refreshAvisos(false); }));
+            bar.querySelectorAll('.rep-taller').forEach((sel) => sel.addEventListener('change', () => { tareas[Number(sel.dataset.i)].taller_id = sel.value; refreshAvisos(false); }));
+            bar.querySelectorAll('.rep-quitar').forEach((btn) => btn.addEventListener('click', () => { tareas.splice(Number(btn.dataset.i), 1); renderGrid(); }));
+          }
+          renderSpreadsheetTable(gridHost, {
+            rows: pendientes.map((l) => ({
+              producto_id: Number(l.producto_id),
+              nombre: l.producto_nombre || l.sku || `#${l.producto_id}`,
+              pendiente: Number(l.pendiente),
+            })),
+            compact: true,
+            pasteEnabled: false,
+            showDirty: false,
+            columns: [
+              { key: 'variante', label: 'Variante', type: 'readonly', render: (row) => `<strong>${esc(row.nombre)}</strong><div class="muted text-sm">Pendiente: ${fmtNum(row.pendiente)}</div>` },
+              ...tareas.map((t, i) => ({
+                key: `t${i}`,
+                label: `Tarea ${String.fromCharCode(65 + i)}`,
+                type: 'number',
+                min: 0,
+                step: 'any',
+                align: 'right',
+                editable: true,
+                parse: (val) => Math.max(0, Number(val) || 0),
+                render: (row) => fmtNum(t.cells.get(Number(row.producto_id)) || 0),
+              })),
+            ],
+            onCellChange: ({ row, key, value }) => {
+              const i = Number(String(key).slice(1));
+              if (!Number.isInteger(i) || !tareas[i]) return;
+              tareas[i].cells.set(Number(row.producto_id), Number(value) || 0);
+              refreshAvisos(false);
+            },
+          });
+          refreshAvisos(true);
+        };
+
+        const refreshAvisos = () => {
+          const max = Math.max(0, Number(el.querySelector('#rep-max')?.value) || 0);
+          const problemas = [];
+          for (const l of pendientes) {
+            const pid = Number(l.producto_id);
+            const asignado = tareas.reduce((s, t) => s + (Number(t.cells.get(pid)) || 0), 0);
+            if (Number(asignado.toFixed(4)) !== Number(l.pendiente)) {
+              problemas.push(`${l.producto_nombre || l.sku || `#${pid}`}: asignado ${fmtNum(asignado)} de ${fmtNum(l.pendiente)} pendiente`);
+            }
+          }
+          const lotesVistos = new Set();
+          tareas.forEach((t, i) => {
+            const tot = totalTarea(t);
+            if (!(tot > 0)) problemas.push(`La tarea ${String.fromCharCode(65 + i)} quedó en 0: agregarle cantidades o quitarla.`);
+            if (max > 0 && tot > max) problemas.push(`La tarea ${String.fromCharCode(65 + i)} (${fmtNum(tot)}) supera el máximo sugerido (${fmtNum(max)}): es solo una advertencia si querés mantenerla.`);
+            const k = String(t.lote || '').trim().toLowerCase();
+            if (k && lotesVistos.has(k)) problemas.push(`El lote «${t.lote}» está repetido.`);
+            lotesVistos.add(k);
+          });
+          const bloqueantes = problemas.filter((p) => !/supera el máximo sugerido/.test(p));
+          avisosHost.innerHTML = problemas.length
+            ? `<div class="badge badge-warn">Revisá: ${problemas.map((p) => esc(p)).join(' · ')}</div>`
+            : '<span class="badge badge-ok">Reparto completo: cada variante suma su pendiente.</span>';
+          if (okBtn) okBtn.disabled = bloqueantes.length > 0;
+          // Totales y capacidad por tarea visibles sin re-renderizar (mantiene foco)
+          el.querySelectorAll('.rep-cap').forEach((div, i) => {
+            if (!tareas[i]) return;
+            const cap = capacidadDe(tareas[i].taller_id);
+            const tot = totalTarea(tareas[i]);
+            const capTxt = !tareas[i].taller_id ? 'Sin taller' : (cap === null ? 'Sin centro cargado' : (cap > 0 ? `Capacidad: ${fmtNum(cap)} u/día · ≈${Math.ceil(tot / cap)} días` : 'Sin límite de capacidad'));
+            div.innerHTML = `${esc(capTxt)} · Total: <strong>${fmtNum(tot)}</strong>`;
+          });
+        };
+
+        el.querySelector('#rep-sugerir')?.addEventListener('click', () => { sugerir(); renderGrid(); });
+        el.querySelector('#rep-max')?.addEventListener('input', () => refreshAvisos(false));
+        el.querySelector('#rep-add')?.addEventListener('click', () => {
+          tareas.push({ lote: loteSugerido(tareas.length), taller_id: tallerDefault, cells: new Map() });
+          renderGrid();
+        });
+        el.querySelector('[data-ve-cancel]')?.addEventListener('click', cleanup);
+        el.querySelector('[data-ve-ok]')?.addEventListener('click', async () => {
+          const payloadTareas = tareas
+            .map((t) => ({
+              lote_personalizado: String(t.lote || '').trim(),
+              ...(t.taller_id ? { taller_id: Number(t.taller_id) } : {}),
+              lineas: [...t.cells.entries()].filter(([, v]) => Number(v) > 0).map(([producto_id, cantidad]) => ({ producto_id, cantidad: Number(cantidad) })),
+            }))
+            .filter((t) => t.lineas.length);
+          if (!payloadTareas.length) { toast('No hay cantidades para repartir', true); return; }
+          try {
+            const res = await api(`/api/requerimientos/${requerimiento.id}/ordenes`, {
+              method: 'POST',
+              body: { tareas: payloadTareas },
+            });
+            const creadas = res?.created || [];
+            cleanup();
+            await refreshKPIs();
+            toast(`${creadas.length} orden(es) creada(s): ${creadas.map((c) => c.codigo).join(', ')}`);
+            await renderRequerimientoDetalleView({ id });
+          } catch (err) {
+            toast(err.message, true);
+          }
+        });
+        renderGrid();
+      },
+    });
+  };
 
   mountViewSchema(root, {
     entity: 'requerimientos',
@@ -90,27 +292,10 @@ export async function renderRequerimientoDetalleView({ id }) {
       ...(requerimiento.estado !== ESTADOS_REQUERIMIENTO.CANCELADO ? [{ label: '+ Crear Venta', href: `/ventas/nueva?requerimiento_id=${requerimiento.id}` }] : []),
       { label: 'Imprimir requerimiento', onClick: async () => { await openPdfFromGetEndpoint(`/api/print/requerimiento/${requerimiento.id}/pdf`); } },
       { label: 'Editar requerimiento', href: `/requerimientos/${requerimiento.id}/editar` },
-      ...(!isBorrador && !ordenes.length && requerimiento.plantilla_id && requerimiento.estado !== ESTADOS_REQUERIMIENTO.CANCELADO ? [{
-        label: 'Lanzar Orden de Producción',
+      ...(!isBorrador && requerimiento.plantilla_id && ![ESTADOS_REQUERIMIENTO.CANCELADO, ESTADOS_REQUERIMIENTO.ENTREGADO].includes(requerimiento.estado) && pendTotal > 0 ? [{
+        label: 'Repartir en órdenes',
         primary: true,
-        onClick: async () => {
-          try {
-            const res = await api('/api/ordenes', {
-              method: 'POST',
-              body: JSON.stringify({
-                plantilla_id: requerimiento.plantilla_id,
-                requerimiento_id: requerimiento.id,
-                receta_id: requerimiento.receta_id || null,
-                notas: `Generada desde requerimiento ${requerimiento.codigo || `#${requerimiento.requerimiento}`}`,
-              }),
-            });
-            await refreshKPIs();
-            toast('Orden de producción creada');
-            navigate(`/ordenes/${res.id}`);
-          } catch (err) {
-            toast(err.message, true);
-          }
-        },
+        onClick: () => abrirModalReparto(),
       }] : []),
       ...(![ESTADOS_REQUERIMIENTO.ENTREGADO, ESTADOS_REQUERIMIENTO.CANCELADO].includes(requerimiento.estado) ? [{
         label: 'Cancelar requerimiento',
@@ -139,7 +324,6 @@ export async function renderRequerimientoDetalleView({ id }) {
     },
     smartButtons: [
       ...(ordenes.length > 0 ? [{ label: 'Órdenes', count: ordenes.length, href: ordenes.length === 1 ? `/ordenes/${ordenes[0].id}` : '/ordenes' }] : []),
-      { label: 'Entregas', count: entregas.length, href: '/operaciones-stock' },
       { label: 'Insumos', count: snapshot.length },
     ],
     kpis: [],
@@ -176,8 +360,8 @@ export async function renderRequerimientoDetalleView({ id }) {
               <div class="ve-doc-field-ctrl"><strong>${requerimiento.cantidad} u.</strong> <span class="${pendTotal > 0 ? 'text-warn' : 'text-success'}">(Pendiente: ${pendTotal} u.)</span></div>
             </div>
             <div class="ve-doc-field">
-              <span class="ve-doc-field-label">Entregas Registradas</span>
-              <div class="ve-doc-field-ctrl">${entregas.length}</div>
+              <span class="ve-doc-field-label">Órdenes vinculadas</span>
+              <div class="ve-doc-field-ctrl">${ordenes.length}</div>
             </div>
             ${requerimiento.observaciones ? `
             <div class="ve-doc-field ve-doc-field-full">
@@ -196,7 +380,6 @@ export async function renderRequerimientoDetalleView({ id }) {
       tabs: [
         { id: 'detalle', label: 'Detalle vs Pendiente', badge: (lineas || []).length, html: detalleHtml },
         { id: 'insumos', label: 'Insumos a Comprar', badge: snapshot.length, html: snapshotHtml },
-        { id: 'entregas', label: 'Entregas', badge: entregas.length, html: entregasHtml },
       ],
     },
     defaultTab: 'detalle',
@@ -290,6 +473,7 @@ export async function renderRequerimientoDetalleView({ id }) {
               ? '<span class="badge badge-ok">Sí</span>'
               : '<span class="muted">No</span>',
           },
+          { key: 'etapa_nombre', label: 'Etapa', type: 'readonly', render: (item) => esc(item.etapa_nombre || 'Sin etapa') },
           { key: 'nombre', label: 'Producto / Insumo', type: 'readonly', render: (item) => `${esc(item.nombre)}` },
           { key: 'tipo', label: 'Tipo', type: 'readonly', render: (item) => badgeForTipo(item.tipo) },
           { key: 'categoria', label: 'Categoría', type: 'readonly', render: (item) => `<span class="badge badge-muted">${esc(item.categoria)}</span>` },
@@ -305,7 +489,7 @@ export async function renderRequerimientoDetalleView({ id }) {
         ],
         tfootHtml: snapshot.length > 0 ? `
           <tr>
-            <td colspan="12"><strong>Total de materiales y servicios</strong></td>
+            <td colspan="13"><strong>Total de materiales y servicios</strong></td>
             <td class="num"><strong>${fmtMoney(totalCosto)}</strong></td>
           </tr>
         ` : '',
@@ -324,24 +508,12 @@ export async function renderRequerimientoDetalleView({ id }) {
         },
       });
 
-      renderDataTable(container.querySelector('#requerimiento-entregas-table'), {
-        rows: entregas,
-        selectable: false,
-        paginate: false,
-        emptyText: 'Aún no se registraron entregas para este requerimiento.',
-        columns: [
-          { label: 'Entrega #', render: e => `#${esc(e.nro_entrega)}` },
-          { label: 'Fecha', render: e => esc(e.fecha || '-') },
-          { label: 'Total', align: 'right', render: e => `<strong>${esc(e.total)}</strong>` },
-          { label: 'Observaciones', render: e => `<span class="muted">${esc(e.observaciones || '-')}</span>` },
-        ],
-      });
-
       container.querySelector('#btn-export-snapshot')?.addEventListener('click', () => {
-        const header = ['Producto', 'Categoria', 'Proveedor', 'Requerido', 'StockDisponible', 'Falta', 'MinimoCompra', 'LoteCompra', 'UdM', 'PrecioUnitario', 'Subtotal', 'Comprado'];
+        const header = ['Etapa', 'Producto', 'Categoria', 'Proveedor', 'Requerido', 'StockDisponible', 'Falta', 'MinimoCompra', 'LoteCompra', 'UdM', 'PrecioUnitario', 'Subtotal', 'Comprado'];
         const lines = [header.join(',')];
         for (const s of snapshot) {
           lines.push([
+            `"${(s.etapa_nombre || 'Sin etapa').replace(/"/g, '""')}"`,
             `"${(s.nombre || '').replace(/"/g, '""')}"`,
             `"${(s.categoria || '').replace(/"/g, '""')}"`,
             `"${(s.proveedor_nombre || '').replace(/"/g, '""')}"`,

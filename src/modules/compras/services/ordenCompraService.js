@@ -323,7 +323,6 @@ export class OrdenCompraService {
     throw new Error('No se puede modificar una Orden de Compra Facturada o Cancelada.');
   }
   const cambiaProveedor = b.proveedor_id !== undefined && Number(b.proveedor_id) !== Number(ex.orden.proveedor_id);
-  const eraProveedorADefinir = cambiaProveedor && esProveedorADefinir(ex.orden.proveedor_id);
 
   return ocRepo.transaction(() => {
     const patch = {};
@@ -352,10 +351,10 @@ export class OrdenCompraService {
       })), b.proveedor_id !== undefined ? Number(b.proveedor_id) : ex.orden.proveedor_id));
       for (const l of nextLineas) ocLineaRepo.create(l);
       patch.total_estimado = calcTotalEstimado(nextLineas);
-    } else if (eraProveedorADefinir) {
-      // Transición placeholder → proveedor real sin edición de líneas: los precios
-      // eran provisorios de catálogo, así que se recalculan con la tarifa del nuevo
-      // proveedor (cantidad normalizada + precio de tarifa) línea por línea.
+    } else if (cambiaProveedor) {
+      // Cambio de proveedor solo por encabezado (incluye placeholder → real):
+      // los precios quedan obsoletos, así que se recalculan con la tarifa del
+      // nuevo proveedor (cantidad normalizada + precio de tarifa) línea por línea.
       const actuales = ocLineaRepo.query().where('orden_compra_id', Number(id)).orderBy('orden', 'ASC').all();
       const recalc = actuales.map((l) => {
         if (!l.producto_id) return l;
