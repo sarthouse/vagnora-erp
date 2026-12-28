@@ -19,9 +19,10 @@ const FG_HEX = {
 };
 
 function renderRangeToCanvas(data) {
-  const { r1 = 0, c1 = 0, r2, c2, evaluated, styles = {}, coordOf, colLetters, formatVal, headers = null, matrix = null, colWidths = null, aligns = null } = data;
-  const cols = headers ? headers.length : c2 - c1 + 1;
-  const rows = matrix ? matrix.length : r2 - r1 + 1;
+  const { r1 = 0, c1 = 0, evaluated, styles = {}, coordOf, colLetters, formatVal, headers = null, matrix = null, colWidths = null, aligns = null, title = '', subtitle = '' } = data;
+  const cols = headers ? headers.length : data.c2 - c1 + 1;
+  const rows = matrix ? matrix.length : data.r2 - r1 + 1;
+  const r2 = data.r2 ?? (r1 + rows - 1);
   const rowHeaderW = headers ? 0 : 42;
   const anchoCol = (i) => Math.max(70, Number(colWidths?.[i]) || 130);
   const rowH = 28;
@@ -29,7 +30,8 @@ function renderRangeToCanvas(data) {
   const pad = 12;
 
   const width = pad * 2 + rowHeaderW + Array.from({ length: cols }, (_, i) => anchoCol(i)).reduce((a, b) => a + b, 0);
-  const height = pad * 2 + headH + rows * rowH;
+  const extraH = (title ? 26 : 0) + (subtitle ? 20 : 0);
+  const height = pad * 2 + extraH + headH + rows * rowH;
 
   const canvas = document.createElement('canvas');
   const scale = 2;
@@ -66,22 +68,27 @@ function renderRangeToCanvas(data) {
     ctx.fillText(txt, tx, y + h / 2);
   };
 
+  // Título/subtítulo generales sobre la tabla (contexto del documento)
+  const topY = pad + extraH;
+  if (title) drawCell(pad, pad, width - pad * 2, 24, title, { fg: '#0f172a', bold: true });
+  if (subtitle) drawCell(pad, pad + (title ? 24 : 0), width - pad * 2, 18, subtitle, { fg: '#64748b' });
+
   // Header
-  if (!headers) drawCell(pad, pad, rowHeaderW, headH, '#', { bg: '#f1f5f9', fg: '#64748b', bold: true, align: 'center' });
+  if (!headers) drawCell(pad, topY, rowHeaderW, headH, '#', { bg: '#f1f5f9', fg: '#64748b', bold: true, align: 'center' });
   const xDeCol = [];
   {
     let xCursor = pad + rowHeaderW;
     for (let i = 0; i < cols; i++) {
       xDeCol.push(xCursor);
       const w = anchoCol(i);
-      drawCell(xCursor, pad, w, headH, headers ? headers[i] : colLetters(c1 + i), { bg: '#f1f5f9', fg: '#475569', bold: true, align: headers ? (aligns?.[i] || 'left') : 'center' });
+      drawCell(xCursor, topY, w, headH, headers ? headers[i] : colLetters(c1 + i), { bg: '#f1f5f9', fg: '#475569', bold: true, align: headers ? (aligns?.[i] || 'left') : 'center' });
       xCursor += w;
     }
   }
 
   // Rows
   for (let r = r1; r <= r2; r++) {
-    const y = pad + headH + (r - r1) * rowH;
+    const y = topY + headH + (r - r1) * rowH;
     if (!headers) drawCell(pad, y, rowHeaderW, rowH, String(r + 1), { bg: '#f1f5f9', fg: '#64748b', bold: true, align: 'center' });
     for (let i = 0; i < cols; i++) {
       const c = c1 + i;
@@ -103,11 +110,15 @@ function renderRangeToCanvas(data) {
   return canvas;
 }
 
+export async function filasAImagenBlob({ headers = [], rows = [], aligns = [], colWidths = [], title = '', subtitle = '' } = {}) {
+  const canvas = renderRangeToCanvas({ headers, matrix: rows, aligns, colWidths, title, subtitle });
+  return new Promise((resolve) => canvas.toBlob(resolve, 'image/png'));
+}
+
 // Copia filas tabulares como imagen PNG al portapapeles (fallback: descarga).
 // Devuelve true si quedó en el portapapeles, false si hubo que descargar.
-export async function copiarFilasComoImagen({ headers = [], rows = [], aligns = [], colWidths = [], filename = 'tabla.png' } = {}) {
-  const canvas = renderRangeToCanvas({ headers, matrix: rows, aligns, colWidths });
-  const blob = await new Promise((resolve) => canvas.toBlob(resolve, 'image/png'));
+export async function copiarFilasComoImagen({ headers = [], rows = [], aligns = [], colWidths = [], title = '', subtitle = '', filename = 'tabla.png' } = {}) {
+  const blob = await filasAImagenBlob({ headers, rows, aligns, colWidths, title, subtitle });
   if (!blob) return false;
   try {
     await navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })]);

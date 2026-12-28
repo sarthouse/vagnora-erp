@@ -8,6 +8,28 @@
 
 Sin cambios todavía.
 
+## v0.10.1 - 2026-12-28
+
+Cambios incluidos en esta versión:
+
+### Producción y motor de formularios/grillas
+
+- **Requerimientos**: las cantidades por variante ya no se reinician al cambiar de modelo ni se pierden los datos cargados; guardián de cambios sin guardar (navegación, Cancelar y cierre de pestaña); el PDF suma el bloque Detalle del requerimiento con código, producto, cantidad requerida y pendiente, y los insumos muestran su SKU; la ficha muestra código y producto en columnas separadas, se puede copiar como imagen o texto (con los datos generales del requerimiento encima) y el panel de actividades y tareas quedó en el lateral derecho como en el resto de las fichas.
+- **Motor de grillas a nivel motor**: botones −/+ en columna Acciones separada para cantidades e importes, flechas ↑/↓ que suman/restan el paso en celdas numéricas (también con `Alt` = ×10), editor que ya no cambia el tamaño de la celda al editar, y copiado de tablas a imagen/texto reutilizable en cualquier grilla.
+- **Autosave de borradores** en formularios declarativos (piloto en Plantillas): lo tipeado se guarda en el navegador y al volver se ofrece recuperar o descartar; se limpia al guardar y vence a los 7 días.
+
+### Canales en línea (WooCommerce)
+
+- **Detalle de pedido en página propia**: el pedido abre su ficha completa con acciones bajo el Resumen y metadatos técnicos colapsados; los estados llevan color y el listado muestra los ítems.
+- **Analítica de productos**: filtros por búsqueda y categoría de WooCommerce (preset de 180 días incluido) y **asistente de curva de producción** de solo lectura con ventas 30/60/90/180 y cantidad sugerida por ventana y cobertura.
+- **Categorías importadas y mapeables**: espejo propio de categorías de la tienda (con jerarquía y conteos), mapeo a categorías del ERP que alimenta analítica, asistente, búsqueda de productos y la categoría inicial al importar.
+
+### Instalación, entrega y documentación
+
+- **Wizard inicial de puesta en marcha** en 4 pasos (cuenta, empresa, rubro y módulos) con validación completa antes de crear el primer usuario, y template de entorno reducido a las variables documentadas.
+- **Entrega de estáticos**: `index.html` se revalida siempre y el CSS va versionado, para que el CDN de 7 días no mezcle archivos viejos con el JS nuevo.
+- Documentación pública reescrita en lenguaje simple (recorrido por módulos, primera implementación e integraciones con tablas de configuración).
+
 ## v0.10.0 - 2026-12-26
 
 Cambios incluidos en esta versión:

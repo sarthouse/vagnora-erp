@@ -1125,7 +1125,8 @@ export function renderSpreadsheetTable(container, opts = {}) {
 
   container.querySelector('[data-sheet-copy-text]')?.addEventListener('click', async () => {
     const { headers, rows } = matrizParaCopiar();
-    const tsv = [headers.join('\t'), ...rows.map(r => r.map(v => String(v ?? '').replace(/[\t\r\n]+/g, ' ')).join('\t'))].join('\n');
+    const encabezado = [copyActions?.title, copyActions?.subtitle].filter(Boolean).join('\n');
+    const tsv = `${encabezado ? `${encabezado}\n\n` : ''}${[headers.join('\t'), ...rows.map(r => r.map(v => String(v ?? '').replace(/[\t\r\n]+/g, ' ')).join('\t'))].join('\n')}`;
     try {
       await navigator.clipboard.writeText(tsv);
       toast('Tabla copiada como texto', 'success');
@@ -1144,7 +1145,7 @@ export function renderSpreadsheetTable(container, opts = {}) {
   container.querySelector('[data-sheet-copy-image]')?.addEventListener('click', async () => {
     const { headers, rows, aligns, colWidths } = matrizParaCopiar();
     const filename = String(opts.exportFilename || 'tabla.csv').replace(/\.csv$/i, '') + '.png';
-    const copiado = await copiarFilasComoImagen({ headers, rows, aligns, colWidths, filename });
+    const copiado = await copiarFilasComoImagen({ headers, rows, aligns, colWidths, title: copyActions?.title || '', subtitle: copyActions?.subtitle || '', filename });
     toast(copiado ? 'Imagen copiada al portapapeles' : 'Imagen descargada (el portapapeles no aceptó la copia)', copiado ? 'success' : true);
   });
 
