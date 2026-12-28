@@ -43,17 +43,19 @@ Presupuestos a medida, despiece de materiales, órdenes por ambiente y entregas 
 
 
 
+
+
 <!-- capacidades:inicio (generado por scripts/presentacionesSync.mjs desde MODULOS.md; no editar a mano) -->
 
 ## Capacidades por módulo
 
-- **Ventas, POS y catálogo público:** Presupuestos, ventas y facturación fiscal ARCA/AFIP con CAE, QR · POS con sesión de caja propia por cajero, escaneo de código de · Catálogo público · Comisiones de vendedores y comisionistas con planes por · Pedidos de venta internos · Canales online unificados
-- **Compras, contactos y CRM:** Compras · Contactos · CRM
-- **Inventario, MRP y rutas de stock:** Stock por movimientos, con lotes que vencen primero o entran primero · Órdenes de producción por etapas con facón a taller externo, · Rutas de stock push/pull · Conteo cíclico guiado · Flotas y hojas de ruta
-- **Tesorería, contabilidad y crédito:** Partida doble automática, libro IVA, balances y conciliación bancaria por CSV · eCheqs · Préstamos tomados · Carpeta de crédito · Estados contables completos · Presupuestos y calendario fiscal · Cobranza sistemática · Activos fijos · Integridad contable en la base
-- **RRHH, nómina y kiosco:** Legajos, contratos CCT versionados, licencias sincronizadas, · Kiosco de fichaje · Control horario
-- **Proyectos y expedientes:** Kanban · Miembros por proyecto · Hitos y sprints · importación y exportación Markdown · Presupuesto vs. real · Plantillas de proyecto · Tareas que se repiten
-- **Legal, portal e integraciones:** Sociedades, expedientes judiciales y documentos privados cifrados con · Legal societario y concursal · Documentos · Archivos · Portal autenticado y enlaces públicos por token; API REST versionada · Canales WooCommerce, Mercado Libre y Mercado Pago con credenciales · Conversaciones · Importación masiva con previsualización · Panel, tableros y operación
+- **Ventas, POS y catálogo público:** Presupuestos y ventas · POS en el mostrador · Catálogo público · Comisiones · Pedidos de venta internos · Tienda online unificada
+- **Compras, contactos y CRM:** Compras · Contactos · Atención al cliente (CRM)
+- **Inventario, MRP y rutas de stock:** Stock por movimientos · Producción por etapas · Movimientos automáticos entre depósitos · Conteo de stock guiado · Flotas y hojas de ruta
+- **Tesorería, contabilidad y crédito:** Caja, bancos y contabilidad · Cheques · Préstamos tomados · Carpeta para pedir crédito · Estados contables · Presupuesto y calendario fiscal · Cobranza automática · Bienes de uso · Números que no se pueden pisar
+- **RRHH, nómina y kiosco:** Legajos y sueldos · Fichaje en planta · Control horario
+- **Proyectos y expedientes:** Tablero de tareas · Quién hace qué en cada proyecto · Hitos, cronogramas y horas · Documentos del proyecto · Presupuesto contra gasto real · Plantillas de proyecto · Tareas que se repiten y resumen automático
+- **Legal, portal e integraciones:** Portal del cliente · Sociedades y expedientes legales · Documentos privados · Archivos que se pueden buscar por contenido · Conversaciones del equipo · Conexión con otros programas · Tiendas y pagos online · Correo y avisos automáticos · Carga masiva de datos · Panel del dueño, reportes y copias de seguridad
 
 <!-- capacidades:fin -->
 
