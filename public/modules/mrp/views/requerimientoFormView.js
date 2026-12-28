@@ -34,6 +34,7 @@ export async function renderRequerimientoFormView({ id } = {}) {
   // Cantidades persistentes entre renders: cambiar de modelo no las reinicia.
   const cantidadesPorProducto = new Map(existingQtyMap);
   let formDirty = false;
+  let sheetHandle = null;
   const onBeforeUnload = (e) => {
     if (!formDirty) return;
     e.preventDefault();
@@ -141,14 +142,12 @@ export async function renderRequerimientoFormView({ id } = {}) {
           </div>
         </form>
       `,
+      confirmOnLeave: true,
+      isDirtyExtra: () => formDirty || Boolean(sheetHandle?.isDirty()),
       onAfterMount: () => {
 
-    // Guardian de cambios sin guardar: navegacion SPA, Cancelar y cierre de pestana.
+    // Guardian de cambios sin guardar: navegacion SPA (via confirmOnLeave del motor), Cancelar y cierre de pestana.
     window.addEventListener('beforeunload', onBeforeUnload);
-    setNavigationGuard(async () => {
-      if (!formDirty) return true;
-      return showConfirmModal('Tenés cambios sin guardar en este requerimiento. ¿Salir sin guardar?', { title: 'Cambios sin guardar', confirmText: 'Salir sin guardar' });
-    });
     const formEl = root.querySelector('#form-requerimiento');
     formEl?.addEventListener('input', () => { formDirty = true; });
     formEl?.addEventListener('change', () => { formDirty = true; });
@@ -188,7 +187,7 @@ export async function renderRequerimientoFormView({ id } = {}) {
     const varSheetHost = root.querySelector('#requerimiento-var-sheet');
     const mountVarGrid = () => {
       if (!varSheetHost) return;
-      renderSpreadsheetTable(varSheetHost, {
+      sheetHandle = renderSpreadsheetTable(varSheetHost, {
         rows: requerimientoVarRows,
         emptyText: 'Este producto no tiene variantes activas.',
         compact: true,
@@ -202,20 +201,11 @@ export async function renderRequerimientoFormView({ id } = {}) {
             type: 'number',
             min: 0,
             step: 1,
+            stepper: true,
             align: 'right',
             editable: true,
             parse: (val) => Math.max(0, Number(val) || 0),
             render: (row) => fmtNum(row.cantidad ?? 0),
-          },
-          {
-            key: '__acciones',
-            label: 'Acciones',
-            type: 'readonly',
-            align: 'center',
-            nowrap: true,
-            render: (row, rIdx) => `
-              <button type="button" class="btn btn-sm" data-req-step="-1" data-req-idx="${rIdx}" title="Restar uno" aria-label="Restar uno en ${esc(row.variante)}">−</button>
-              <button type="button" class="btn btn-sm" data-req-step="1" data-req-idx="${rIdx}" title="Sumar uno" aria-label="Sumar uno en ${esc(row.variante)}">+</button>`,
           },
         ],
         onCellChange: ({ row }) => {
@@ -225,18 +215,6 @@ export async function renderRequerimientoFormView({ id } = {}) {
       });
     };
     if (varSheetHost) {
-      varSheetHost.addEventListener('click', (e) => {
-        const btn = e.target.closest?.('[data-req-step]');
-        if (!btn) return;
-        e.preventDefault();
-        e.stopPropagation();
-        const row = requerimientoVarRows[Number(btn.dataset.reqIdx)];
-        if (!row) return;
-        row.cantidad = Math.max(0, (Number(row.cantidad) || 0) + Number(btn.dataset.reqStep));
-        cantidadesPorProducto.set(Number(row.producto_id), Number(row.cantidad) || 0);
-        formDirty = true;
-        mountVarGrid();
-      }, true);
       mountVarGrid();
     }
 
