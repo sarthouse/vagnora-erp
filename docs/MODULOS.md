@@ -1,8 +1,6 @@
 # Recorrido rápido por módulos
 
-> Qué hace cada parte de Vagnora, en lenguaje simple: para qué sirve en tu negocio antes que cómo está hecha por dentro. El objetivo del sistema, sus beneficios y cómo se compara con otras opciones están en [la página inicial](README.md). Para la puesta en marcha paso a paso, ver [Primera implementación](PRIMERA_IMPLEMENTACION.md); para el detalle pantalla por pantalla, [Manual de usuario](MANUAL.md).
-
-**Cómo leer esta página:** cada módulo empieza diciendo qué problema resuelve. Los nombres de botones y pantallas se mantienen tal cual se ven en el sistema; el detalle técnico (códigos y nombres internos) queda en los documentos de referencia, enlazados en el [Manual de usuario](MANUAL.md) y en [Specs técnicas](SPECS_TECNICAS.md).
+> Qué hace cada parte de Vagnora y para qué te sirve en tu negocio, antes que cómo está hecha por dentro. Para qué sirve, qué cambia y cómo se compara con otras opciones está en [¿Para qué sirve Vagnora?](README.md). Para la puesta en marcha paso a paso, ver [Primera implementación](PRIMERA_IMPLEMENTACION.md); para el detalle pantalla por pantalla, [Manual de usuario](MANUAL.md); el detalle técnico (códigos y nombres internos) está en [Specs técnicas](SPECS_TECNICAS.md).
 
 ## Ventas, POS y catálogo público
 

@@ -20,40 +20,51 @@
 
 **Estado: Beta activa.** El núcleo productivo es estable y usable en PyMEs locales; los criterios de salida a la 1.0 (homologación fiscal real, migraciones versionadas, operación probada en cliente) viven en [Reglas de desarrollo](DEVELOPMENT_RULES.md#20-criterios-de-evolución-plataforma-calidad-y-escala-orden-por-valoresfuerzo). **Repositorio:** [github.com/sarthouse/vagnora-erp](https://github.com/sarthouse/vagnora-erp)
 
-## Objetivo de Vagnora, en lenguaje simple
+## ¿Para qué sirve Vagnora?
 
-**Que ninguna tarea se cargue dos veces y que los números cierren solos.** Hoy, en muchas PyMEs, la venta se anota en un lado, el stock en una planilla, el cobro en otro cuaderno y el contador arma todo de nuevo a fin de mes. Vagnora reemplaza esa cadena de copias por un solo circuito:
+**Para que ninguna tarea se cargue dos veces y los números cierren solos.** Hoy, en muchas PyMEs, la venta se anota en un lado, el stock en una planilla, el cobro en otro cuaderno y el contador arma todo de nuevo a fin de mes. Vagnora reemplaza esa cadena de copias por un solo circuito:
 
 1. **Vendés** → baja el stock, sale el costo de lo vendido y queda registrado a quién cobrarle.
 2. **Comprás o producís** → entra el stock y queda registrado a quién pagarle y por cuánto.
 3. **Cobrás y pagás** → caja y bancos se mueven solos en los números, y la contabilidad se arma en el momento, no a fin de mes.
 
-El resultado buscado es simple de enunciar: **saber cuánto tenés, cuánto te deben, cuánto debés y cuánto ganás en cada producto, sin estar persiguiendo papeles.**
+Un ejemplo: vendés una campera en cuotas en el mostrador. En ese momento baja de tu stock, queda el costo que te dejó, nace la deuda del cliente y se asienta la venta; cuando el cliente paga cada cuota, el dinero entra en caja sin volver a cargar nada. En resumen: **saber cuánto tenés, cuánto te deben, cuánto debés y cuánto ganás en cada producto, sin estar persiguiendo papeles.**
 
-## Beneficios para tu negocio
+## Qué cambia en tu negocio
 
 | Si hoy pasa esto… | Con Vagnora… |
 |---|---|
-| La misma operación se carga en dos o tres lugares | Se carga **una sola vez**: al confirmar una venta, el stock, la cuenta corriente, la caja y la contabilidad se actualizan juntos. |
-| El stock de la planilla no coincide con el depósito | El stock solo cambia con movimientos registrados (recepciones, entregas, ajustes, conteos), así que **lo que figura es lo que hay** — y se puede auditar quién lo movió. |
+| El stock de la planilla no coincide con el depósito | El stock solo cambia con movimientos registrados (recepciones, entregas, ajustes, conteos), así que **lo que figura es lo que hay**, y se puede ver quién lo movió. |
 | Te enterás tarde de que un cliente no pagó | La deuda vencida aparece en el panel y los recordatorios de cobro pueden salir **automáticamente**, con registro de cada gestión. |
 | A fin de mes nadie sabe si ganó o perdió en un producto | Cada venta guarda su costo real (por lote, por etapa de producción o por taller externo), así que la rentabilidad se ve **por producto y por canal de venta**. |
 | La tienda online vende y el negocio se entera después | Los pedidos de WooCommerce y Mercado Libre entran al sistema, reservan stock y se convierten en venta revisando entrega, cobro y depósito antes de confirmar. |
-| El dueño pregunta "¿y cómo viene el mes?" | El panel general y los informes guardados muestran ventas, cobros, pagos, caja y alertas de stock del período, incluso con un **resumen automático por correo**. |
 
-## ¿En qué se diferencia de otras opciones?
+## ¿Para quién encaja?
 
-No hay un sistema "mejor" en abstracto: hay opciones pensadas para problemas distintos. La comparación honesta es esta:
+Para PyMEs argentinas que venden, compran y muchas veces producen. Si tu negocio es de alguno de estos rubros, Vagnora ya trae cargadas las unidades, categorías y etapas típicas de tu trabajo: [calzado](PRESENTACION_CALZADO.md), [gráficas e imprentas](PRESENTACION_GRAFICA.md), [textil e indumentaria](PRESENTACION_TEXTIL.md), [carpintería y muebles](PRESENTACION_CARPINTERIA.md) y [servicios y estudios](PRESENTACION_SERVICIOS.md).
 
-| Necesidad | Papel y planillas | Un sistema de una sola cosa (solo factura, solo contabilidad…) | Vagnora |
+**No encaja si:**
+
+- Buscás un servicio en la nube para abrir sin instalar nada: Vagnora se instala en tu empresa y, para acceder desde afuera, se publica con acceso seguro (ver [Ponerlo en marcha de verdad](PRODUCCION.md)).
+- Necesitás hoy una versión 1.0 cerrada: está en **beta activa** (ver el estado arriba); el núcleo productivo es estable y usable, pero el camino a la 1.0 sigue abierto.
+
+## Frente a otras opciones
+
+La elección depende de qué problema querés resolver. Antes de decidir, conviene responder tres preguntas sobre cualquier opción (papel y planillas, un sistema de una sola cosa —solo factura, solo contabilidad…— o Vagnora):
+
+| Pregunta | Papel y planillas | Un sistema de una sola cosa | Vagnora |
 |---|---|---|---|
-| Facturación ARCA | Manual, comprobante por comprobante | Suele estar cubierta | Incluida, conectada con la venta, el cobro y el stock |
-| Stock y producción | A ojo o en planillas paralelas | Generalmente fuera del sistema | Integrados: lotes, etapas, taller externo y costo real por producto |
-| Caja, bancos e impuestos | Se arma a fin de mes | Es su fuerte, pero sin el negocio atrás | Integrados: los asientos salen de las operaciones del día a día |
-| Venta, empleados, proyectos y tienda online | Todo por separado | Hay que sumar otro sistema por cada tema | Todo en el mismo lugar, con una sola ficha de cada cliente, proveedor y empleado |
-| Dónde corre y qué pagás | En tu compu, sin costo de licencia | Suele ser un abono, a veces por usuario | En tu propia computadora o servidor, con **licencia abierta y sin pago por usuario**; lo podés usar en tu red local sin depender de internet |
+| ¿Qué incluye, además de facturar? | Cada tema se lleva por separado: stock en una planilla, cobros en otra, producción a ojo | Suele cubrir bien su tema y dejar el resto afuera: para el resto hay que sumar otro sistema | Venta, stock, producción, caja, contabilidad, sueldos y tienda online en un mismo circuito, con una sola ficha de cada cliente, proveedor y empleado |
+| ¿Qué pagás? | Sin licencia, pero con horas de carga repetida y armado de fin de mes | Depende del proveedor: suele ser un abono, a veces por usuario | **Licencia abierta, sin pago por usuario.** Tu gasto es tu equipo o servidor, y la ayuda de instalación si la contratás |
+| ¿Dónde quedan tus datos y qué pasa sin internet? | En tu compu, sin respaldo probado | Donde decida el proveedor | En tu propia computadora o servidor, con copias de seguridad que se prueban restaurando. El trabajo diario corre en tu red local sin internet; las funciones online (tienda, correo) sí necesitan conexión |
 
-**Lo que Vagnora hoy no es** (para que nadie se lleve una sorpresa): no es un servicio en la nube listo para abrir desde cualquier lado sin instalar nada — se instala en tu empresa y, si querés acceso desde afuera, se publica con acceso seguro (ver [Ponerlo en marcha de verdad](PRODUCCION.md)) —, y está en **versión beta activa**: el núcleo productivo es estable y usable, pero todavía estamos en el camino a la versión 1.0. El detalle pantalla por pantalla está en el [Manual de usuario](MANUAL.md) y el recorrido completo de cada módulo, en [Recorrido rápido por módulos](MODULOS.md).
+## Qué necesitás para empezar
+
+- **Una computadora o servidor** de tu empresa donde quede instalado (puede ser la PC de tu oficina o tu red local).
+- **Los datos básicos de tu negocio**: razón social, CUIT y condición frente al IVA; tu rubro; tus productos con precios; el stock que tenés hoy; y tus clientes y proveedores. Nada de esto se tipea dos veces: se carga una vez, o se importa en lote desde planillas u otro sistema.
+- **Opcional, para vender online**: tu tienda de WooCommerce o Mercado Libre y una conexión para publicar el acceso (ver [Conectar otros servicios](INTEGRACIONES.md)).
+
+Si querés verlo antes de instalar, la [demo pública](https://vng-erp-production.up.railway.app/) muestra el sistema con datos de ejemplo: recorriendo el **Panel general** (cómo viene el mes), una **venta o el POS** del mostrador y **Productos e inventario** (qué hay en cada depósito) se entiende el circuito completo en pocos minutos.
 
 ## Empezar
 
@@ -84,7 +95,7 @@ Tienda online, correo, mensajes y avisos automáticos.
 </div>
 </div>
 
-## Qué puede hacer (en simple)
+## Qué podés hacer con Vagnora
 
 Detalle completo, módulo por módulo, en [Recorrido rápido por módulos](MODULOS.md):
 
