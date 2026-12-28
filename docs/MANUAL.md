@@ -66,6 +66,7 @@ El catálogo vive en plantillas —productos con variantes— y el stock se cont
 ![Catálogo de productos agrupado por plantilla, con costo, precio y stock.](assets/manual/productos.png)
 
 - Cada plantilla define tipo, unidad, costo, precio, proveedor habitual y si se fabrica, se compra y se vende.
+- **Borrador automático en formularios**: en las pantallas habilitadas (por ejemplo, Plantillas), lo que vas tipeando se guarda solo en este navegador; si se corta la luz o cerrás sin querer, al volver la pantalla te ofrece recuperar esos cambios o descartarlos y empezar limpio. El borrador se borra al guardar la ficha y vence a los 7 días.
 - Las variantes son los productos concretos —talle, color o medida— y llevan su propio SKU, código de barras, costo y precio.
 - El botón **Ajustar stock** abre el asistente de ajuste: por diferencia que ingresa o egresa, o por cantidad contada, que calcula la diferencia contra el stock en sistema de la ubicación.
 - El **Conteo cíclico** (botón en Existencias) es el circuito guiado: congela una foto del teórico por ubicación/lote, cargás lo contado línea por línea y recién al **aprobar** se ajusta el stock por las diferencias — operar durante el conteo no corrompe el resultado.
@@ -102,7 +103,7 @@ Dos tableros de proyección: qué va a entrar y salir de los depósitos, y qué 
 
 ## Producción
 
-Recetas con insumos por coeficiente y etapas encadenadas, pedidos que explotan insumos, y órdenes de producción con consumo real por lote.
+Recetas con insumos por coeficiente y etapas encadenadas, pedidos que explotan insumos, y órdenes de producción con consumo real por lote. El **requerimiento** es el documento que pide producir un modelo: su ficha compara lo requerido contra lo pendiente por variante (código y nombre del producto) y el PDF trae ese detalle más los insumos con su código, para entregar en el taller o en compras.
 
 ![Órdenes de producción con su estado y avance por etapas.](assets/manual/ordenes.png)
 

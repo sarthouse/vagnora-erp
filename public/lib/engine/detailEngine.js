@@ -1,4 +1,6 @@
 import { esc } from '../format.js';
+import { setNavigationGuard } from '../../router.js';
+import { showConfirmModal } from './modalEngine.js';
 
 const lastActiveTabByRoute = new Map();
 
@@ -27,6 +29,8 @@ export function mountDetailView(container, {
   onMountSidebar = null,
   meta = null,
   onAfterMount = null,
+  confirmOnLeave = false,
+  isDirtyExtra = null,
 } = {}) {
   if (!container) return;
 
@@ -332,4 +336,14 @@ export function mountDetailView(container, {
   }
 
   onAfterMount?.(container);
+
+  if (confirmOnLeave) {
+    setNavigationGuard(async () => {
+      if (!container.isConnected) return true;
+      const sucioExtra = typeof isDirtyExtra === 'function' ? Boolean(isDirtyExtra()) : false;
+      const sucioSheet = Boolean(container.querySelector('.is-dirty'));
+      if (!sucioExtra && !sucioSheet) return true;
+      return showConfirmModal('Tenés cambios sin guardar en esta pantalla. ¿Salir sin guardar?', { title: 'Cambios sin guardar', confirmText: 'Salir sin guardar' });
+    });
+  }
 }

@@ -224,7 +224,11 @@ export async function renderRequerimientoDetalleView({ id }) {
             key: 'producto_nombre',
             label: 'Producto',
             type: 'readonly',
-            render: (l) => `${esc(l.combinacion || l.sku || l.producto_nombre)}`,
+            render: (l) => {
+              const nombre = l.producto_nombre || l.combinacion || '-';
+              const detalle = [l.sku, l.combinacion].filter(Boolean).join(' · ');
+              return `<strong>${esc(nombre)}</strong>${detalle ? `<div class="muted text-sm">${esc(detalle)}</div>` : ''}`;
+            },
           },
           {
             key: 'cantidad',

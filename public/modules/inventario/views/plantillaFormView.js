@@ -262,6 +262,7 @@ export async function renderPlantillaFormView({ id } = {}) {
     ...(isEdit ? [{ id: 'historial', label: 'Historial de Precios', badge: historialPrecios.length, html: historialTabHtml }] : []),
   ];
 
+  let viewHandle = null;
   const formState = {
     codigo: pt.codigo || '',
     nombre: pt.nombre || '',
@@ -353,10 +354,12 @@ export async function renderPlantillaFormView({ id } = {}) {
     try {
       if (isEdit) {
         await api(`/api/plantillas/${id}`, { method: 'PUT', body: JSON.stringify(payload) });
+        viewHandle?.clearDraft?.();
         toast('Plantilla y variantes actualizadas');
         await renderPlantillaFormView({ id });
       } else {
         const res = await api('/api/plantillas', { method: 'POST', body: JSON.stringify(payload) });
+        viewHandle?.clearDraft?.();
         toast('Plantilla creada');
         navigate(`/plantillas/${res.id}`);
       }
@@ -365,7 +368,9 @@ export async function renderPlantillaFormView({ id } = {}) {
     }
   };
 
-  mountViewSchema(root, {
+  viewHandle = mountViewSchema(root, {
+    autosaveDraft: true,
+    draftKey: isEdit ? `plantilla-${id}` : 'plantilla-nueva',
     entity: 'producto_plantillas',
     breadcrumb: { label: 'Volver a Productos', href: '/productos' },
     title: isEdit ? `Plantilla: ${pt.nombre}` : 'Nueva Plantilla de Producto',

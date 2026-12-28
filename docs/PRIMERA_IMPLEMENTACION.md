@@ -1,8 +1,23 @@
 # Primera implementación — Guía de puesta en marcha
 
-> Esta guía lleva una instalación recién clonada hasta la primera operación completa (venta cobrada y compra pagada), con el orden sugerido y los atajos útiles del día a día. Las reglas normativas de desarrollo viven en [`DEVELOPMENT_RULES.md`](DEVELOPMENT_RULES.md); el detalle funcional, en [`FLUJOS_FUNCIONALES.md`](FLUJOS_FUNCIONALES.md).
+> Esta guía te lleva desde la instalación recién hecha hasta tu primera operación completa (venta cobrada y compra pagada), con el orden sugerido y los atajos útiles del día a día. Las reglas normativas de desarrollo viven en [`DEVELOPMENT_RULES.md`](DEVELOPMENT_RULES.md); el detalle funcional, en [`FLUJOS_FUNCIONALES.md`](FLUJOS_FUNCIONALES.md).
 
-## 1. Requisitos e instalación
+## Antes de empezar: qué vas a lograr
+
+Esta guía tiene un objetivo concreto y chico: **terminar con tu primera venta cobrada y tu primera compra pagada, con el stock y la caja cuadrando solos.** El orden sugerido abajo produce ese resultado; todo lo demás (tienda online, producción avanzada, sueldos) se suma después, cuando lo necesites. El porqué y los beneficios de trabajar así están contados en lenguaje simple en [Objetivo de Vagnora](README.md).
+
+Tené presentes dos cosas:
+
+- **Para usar Vagnora no hace falta saber programar.** El trabajo diario —vender, cobrar, cargar compras, mirar stock— se hace desde las pantallas, con botones. El único momento "técnico" es esta primera instalación, que se hace una sola vez; si nunca instalaste un programa parecido, conviene hacerla acompañado de alguien con experiencia o seguir esta guía tal cual, paso a paso.
+- **Podés probarlo antes de instalar nada.** La demo pública (enlazada en la [página inicial](README.md)) muestra el sistema andando con datos de ejemplo: si ahí el circuito venta → cobro → stock te cierra, esta instalación es para vos.
+
+El orden completo, en una imagen:
+
+1. **Instalar** (la única parte técnica, una sola vez) → 2. **Cargar lo básico** (tu empresa, tus productos, tu stock inicial y tus clientes) → 3. **Hacer tu primera compra y tu primera venta** → recién ahí, tienda online, producción y todo el resto.
+
+## 1. Requisitos e instalación (la parte técnica, una sola vez)
+
+> Si los términos de esta sección te suenan a chino, no es un problema de este paso: es vocabulario de instalación. Saltá directo al comando copiable de abajo, y al primer arranque el propio sistema te guía con su asistente de configuración en pantalla.
 
 - **Node.js 22.5+ o 24 LTS** (usa `node:sqlite` nativo). Sin dependencias npm: no hay `npm install` que correr.
 - Clonar el repo y preparar el entorno:

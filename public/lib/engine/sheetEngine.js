@@ -139,6 +139,13 @@ export function renderSpreadsheetTable(container, opts = {}) {
   };
 
   const renderCellDisplay = (row, col, rIdx) => {
+    // Stepper visible para celdas numericas (col.stepper): botones −/+ que
+    // commitean por el mismo camino que la edicion inline (onCellChange).
+    if (col.stepper && col.type === 'number') {
+      const display = typeof col.render === 'function' ? col.render(row, rIdx) : esc(getCellRawValue(row, col) ?? '');
+      const cIdx = columns.indexOf(col);
+      return `<span class="ve-stepper"><button type="button" class="btn btn-sm" data-sheet-step="-1" data-r="${rIdx}" data-c="${cIdx}" title="Restar" aria-label="Restar">−</button><span>${display}</span><button type="button" class="btn btn-sm" data-sheet-step="1" data-r="${rIdx}" data-c="${cIdx}" title="Sumar" aria-label="Sumar">+</button></span>`;
+    }
     if (typeof col.render === 'function') return col.render(row, rIdx);
     const val = getCellRawValue(row, col);
     if (col.widget === 'tags' || col.type === 'chips' || col.type === 'multiselect') {
@@ -1062,6 +1069,26 @@ export function renderSpreadsheetTable(container, opts = {}) {
     });
   }
 
+  table.querySelectorAll('[data-sheet-step]').forEach(btn => {
+    btn.addEventListener('click', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      const r = Number(btn.dataset.r);
+      const c = Number(btn.dataset.c);
+      const col = columns[c];
+      const row = displayRows[r];
+      const el = getCellEl(r, c);
+      if (!col || !row || !el || !isColEditable(col, row)) return;
+      const step = Number(col.step) || 1;
+      const cur = Number(getCellRawValue(row, col)) || 0;
+      let next = Math.round((cur + Number(btn.dataset.sheetStep) * step) * 1e6) / 1e6;
+      if (col.min !== undefined) next = Math.max(Number(col.min), next);
+      if (col.max !== undefined) next = Math.min(Number(col.max), next);
+      if (next === cur) return;
+      commitValue(r, c, String(next), el);
+    });
+  });
+
   if (onAddRow) {
     container.querySelector('[data-sheet-add]')?.addEventListener('click', () => {
       onAddRow();
@@ -1076,6 +1103,15 @@ export function renderSpreadsheetTable(container, opts = {}) {
     if (isColEditable(columns[tc], displayRows[tr])) setFocus(tr, tc);
     else moveFocus(tr, tc, 0, 1);
   }
+
+  return {
+    isDirty: () => dirtyCells.size > 0,
+    clearDirty: () => {
+      dirtyCells.clear();
+      container.querySelectorAll('.is-dirty').forEach((el) => el.classList.remove('is-dirty'));
+    },
+    refresh: () => renderSpreadsheetTable(container, opts),
+  };
 }
 
 function defaultColLetters(index) {

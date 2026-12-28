@@ -322,7 +322,27 @@ export function specRequerimiento(detalle = {}, emp = {}) {
   const skuPorProductoId = new Map(lineasDetalle.map(l => [Number(l.producto_id), l.sku || '']));
   const totalMonto = insumos.reduce((s, i) => s + Number(i.subtotal || 0), 0);
 
-  const bloques = [
+  const pendPorProducto = new Map((detalle.pendiente?.lineas || []).map(l => [Number(l.producto_id), Number(l.pendiente || 0)]));
+  const bloques = [];
+  if (lineasDetalle.length) {
+    bloques.push({
+      tipo: 'tabla',
+      titulo: 'DETALLE DEL REQUERIMIENTO',
+      columnas: [
+        { clave: 'codigo', label: 'Código', ancho: 20 },
+        { clave: 'producto', label: 'Producto', ancho: 54 },
+        { clave: 'cantidad', label: 'Cant. Requerida', ancho: 28, align: 'right', formato: 'num', total: true },
+        { clave: 'pendiente', label: 'Pendiente', ancho: 28, align: 'right', formato: 'num', total: true },
+      ],
+      filas: lineasDetalle.map(l => ({
+        codigo: l.sku || '-',
+        producto: [l.producto_nombre, l.combinacion].filter(Boolean).join(' · ') || '-',
+        cantidad: Number(l.cantidad || 0),
+        pendiente: pendPorProducto.has(Number(l.producto_id)) ? pendPorProducto.get(Number(l.producto_id)) : Number(l.cantidad || 0),
+      })),
+    });
+  }
+  bloques.push(
     {
       tipo: 'tabla',
       titulo: 'INSUMOS DEL REQUERIMIENTO',
@@ -336,7 +356,7 @@ export function specRequerimiento(detalle = {}, emp = {}) {
         { clave: 'subtotal', label: 'Subtotal', ancho: 28, align: 'right', formato: 'money', total: true },
       ],
       filas: insumos.map(i => ({
-        codigo: skuPorProductoId.get(Number(i.producto_id)) || i.codigo || '-',
+        codigo: i.sku || i.codigo || skuPorProductoId.get(Number(i.producto_id)) || '-',
         nombre: i.nombre || '-',
         categoria: i.categoria || '-',
         cantidad_requerida: Number(i.cantidad_requerida || 0),
@@ -345,7 +365,7 @@ export function specRequerimiento(detalle = {}, emp = {}) {
         subtotal: Number(i.subtotal || 0),
       })),
     },
-  ];
+  );
   if (totalMonto > 0) {
     bloques.push({ tipo: 'totales', lineas: [], total: { label: 'TOTAL:', monto: totalMonto } });
   }

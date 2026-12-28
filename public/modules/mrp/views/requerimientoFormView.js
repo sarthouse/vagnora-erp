@@ -1,9 +1,9 @@
 import { api, toast, refreshKPIs } from '../../../lib/api.js';
-import { esc } from '../../../lib/format.js';
-import { navigate } from '../../../router.js';
+import { esc, fmtNum } from '../../../lib/format.js';
+import { navigate, setNavigationGuard } from '../../../router.js';
 import { mountCombobox } from '../../../lib/autocomplete.js';
 import { quickCreateCliente } from '../../contactos/components/quickCreateContacto.js';
-import { mountDetailView, renderSpreadsheetTable } from '../../../lib/engine/index.js';
+import { mountDetailView, renderSpreadsheetTable, showConfirmModal } from '../../../lib/engine/index.js';
 import { ESTADOS_REQUERIMIENTO } from '../../../lib/stateMachine.js';
 
 export async function renderRequerimientoFormView({ id } = {}) {
@@ -31,6 +31,15 @@ export async function renderRequerimientoFormView({ id } = {}) {
   const existingQtyMap = new Map(
     (detail?.lineas || []).map(l => [Number(l.producto_id), Number(l.cantidad || 0)])
   );
+  // Cantidades persistentes entre renders: cambiar de modelo no las reinicia.
+  const cantidadesPorProducto = new Map(existingQtyMap);
+  let formDirty = false;
+  let sheetHandle = null;
+  const onBeforeUnload = (e) => {
+    if (!formDirty) return;
+    e.preventDefault();
+    e.returnValue = '';
+  };
 
   let selectedPlantillaId = String(requerimiento.plantilla_id || plantillas[0]?.id || '');
 
@@ -38,7 +47,7 @@ export async function renderRequerimientoFormView({ id } = {}) {
     const prodRecetas = recetas.filter(r => String(r.plantilla_id) === String(selectedPlantillaId));
     const variantes = productos.filter(p => String(p.plantilla_id) === String(selectedPlantillaId));
 
-    mountDetailView(root, {
+    const cleanupBase = mountDetailView(root, {
       breadcrumb: { label: isEdit ? 'Volver al requerimiento' : 'Volver a requerimientos', href: isEdit ? `/requerimientos/${id}` : '/requerimientos' },
       title: isEdit ? `Editar requerimiento #${requerimiento.requerimiento}` : 'Nuevo requerimiento de producción',
       subtitle: isEdit ? 'Editá cantidades, fechas o estado.' : 'Al registrar el requerimiento se guarda un snapshot de los insumos de la receta.',
@@ -128,12 +137,25 @@ export async function renderRequerimientoFormView({ id } = {}) {
           </div>
 
           <div class="ve-doc-sheet-actions">
-            <a href="${isEdit ? `/requerimientos/${id}` : '/requerimientos'}" data-link class="btn">Cancelar</a>
+            <button type="button" class="btn" id="req-cancelar">Cancelar</button>
             <button type="submit" class="btn btn-primary">${isEdit ? 'Guardar Cambios' : 'Registrar requerimiento'}</button>
           </div>
         </form>
       `,
+      confirmOnLeave: true,
+      isDirtyExtra: () => formDirty || Boolean(sheetHandle?.isDirty()),
       onAfterMount: () => {
+
+    // Guardian de cambios sin guardar: navegacion SPA (via confirmOnLeave del motor), Cancelar y cierre de pestana.
+    window.addEventListener('beforeunload', onBeforeUnload);
+    const formEl = root.querySelector('#form-requerimiento');
+    formEl?.addEventListener('input', () => { formDirty = true; });
+    formEl?.addEventListener('change', () => { formDirty = true; });
+    root.querySelector('#req-cancelar')?.addEventListener('click', async () => {
+      if (formDirty && !(await showConfirmModal('Tenés cambios sin guardar en este requerimiento. ¿Salir sin guardar?', { title: 'Cambios sin guardar', confirmText: 'Salir sin guardar' }))) return;
+      formDirty = false;
+      navigate(isEdit ? `/requerimientos/${id}` : '/requerimientos');
+    });
 
     mountCombobox(root.querySelector('#requerimiento-cli-combo'), {
       name: 'contacto_id',
@@ -143,12 +165,14 @@ export async function renderRequerimientoFormView({ id } = {}) {
       getDetailUrl: (it) => `/contactos/${it.value}`,
       onSelect: (it) => {
         requerimiento.contacto_id = it ? String(it.value) : '';
+        formDirty = true;
       },
       onCreate: async (q) => {
         const created = await quickCreateCliente(q);
         if (created) {
           contactos.push(created.raw);
           requerimiento.contacto_id = created.value;
+          formDirty = true;
         }
         return created;
       },
@@ -158,48 +182,39 @@ export async function renderRequerimientoFormView({ id } = {}) {
       producto_id: v.id,
       variante: v.combinacion || v.nombre || '-',
       sku: v.sku || '-',
-      cantidad: existingQtyMap.get(v.id) || 0,
+      cantidad: cantidadesPorProducto.get(v.id) || 0,
     }));
     const varSheetHost = root.querySelector('#requerimiento-var-sheet');
     const mountVarGrid = () => {
       if (!varSheetHost) return;
-      renderSpreadsheetTable(varSheetHost, {
+      sheetHandle = renderSpreadsheetTable(varSheetHost, {
         rows: requerimientoVarRows,
         emptyText: 'Este producto no tiene variantes activas.',
         compact: true,
         showDirty: false,
         columns: [
+          { key: 'sku', label: 'Código', type: 'readonly', nowrap: true },
           { key: 'variante', label: 'Variante', type: 'readonly' },
-          { key: 'sku', label: 'SKU', type: 'readonly', nowrap: true },
           {
             key: 'cantidad',
             label: 'Cantidad',
             type: 'number',
             min: 0,
             step: 1,
+            stepper: true,
             align: 'right',
             editable: true,
             parse: (val) => Math.max(0, Number(val) || 0),
-            render: (row, rIdx) => `
-              <span>${esc(row.cantidad ?? 0)}</span>
-              <button type="button" class="btn btn-sm" data-req-step="-1" data-req-idx="${rIdx}" title="Restar uno" aria-label="Restar uno en ${esc(row.variante)}">−</button>
-              <button type="button" class="btn btn-sm" data-req-step="1" data-req-idx="${rIdx}" title="Sumar uno" aria-label="Sumar uno en ${esc(row.variante)}">+</button>`,
+            render: (row) => fmtNum(row.cantidad ?? 0),
           },
         ],
-        onCellChange: () => {},
+        onCellChange: ({ row }) => {
+          cantidadesPorProducto.set(Number(row.producto_id), Number(row.cantidad) || 0);
+          formDirty = true;
+        },
       });
     };
     if (varSheetHost) {
-      varSheetHost.addEventListener('click', (e) => {
-        const btn = e.target.closest?.('[data-req-step]');
-        if (!btn) return;
-        e.preventDefault();
-        e.stopPropagation();
-        const row = requerimientoVarRows[Number(btn.dataset.reqIdx)];
-        if (!row) return;
-        row.cantidad = Math.max(0, (Number(row.cantidad) || 0) + Number(btn.dataset.reqStep));
-        mountVarGrid();
-      }, true);
       mountVarGrid();
     }
 
@@ -211,13 +226,26 @@ export async function renderRequerimientoFormView({ id } = {}) {
         if (!previo) { toast('No hay un lote anterior de este producto para repetir', true); return; }
         const det = await api(`/api/requerimientos/${previo.id}`);
         const cantPorProducto = new Map((det.lineas || []).map(l => [Number(l.producto_id), Number(l.cantidad || 0)]));
-        requerimientoVarRows.forEach(r => { r.cantidad = cantPorProducto.get(Number(r.producto_id)) || 0; });
+        requerimientoVarRows.forEach(r => {
+          r.cantidad = cantPorProducto.get(Number(r.producto_id)) || 0;
+          cantidadesPorProducto.set(Number(r.producto_id), Number(r.cantidad) || 0);
+        });
+        formDirty = true;
         mountVarGrid();
         toast(`Último lote copiado (#${previo.requerimiento || previo.id})`);
       } catch (err) { toast(err.message, true); }
     });
 
     root.querySelector('#requerimiento-plantilla-select')?.addEventListener('change', (e) => {
+      // Cosecha los campos ya tipeados antes del re-render (fechas, taller,
+      // observaciones): el cambio de modelo no debe perder lo cargado.
+      const formActual = root.querySelector('#form-requerimiento');
+      if (formActual) {
+        requerimiento.fecha = formActual.querySelector('[name="fecha"]')?.value || requerimiento.fecha;
+        requerimiento.fecha_est = formActual.querySelector('[name="fecha_est"]')?.value || '';
+        requerimiento.observaciones = formActual.querySelector('[name="observaciones"]')?.value || '';
+        requerimiento.taller_id = formActual.querySelector('[name="taller_id"]')?.value || '';
+      }
       selectedPlantillaId = e.target.value;
       render();
     });
@@ -246,11 +274,13 @@ export async function renderRequerimientoFormView({ id } = {}) {
           await api(`/api/requerimientos/${id}`, { method: 'PUT', body: JSON.stringify(payload) });
           toast('Requerimiento actualizado');
           await refreshKPIs();
+          formDirty = false;
           navigate(`/requerimientos/${id}`);
         } else {
           const res = await api('/api/requerimientos', { method: 'POST', body: JSON.stringify(payload) });
           toast('Requerimiento registrado con snapshot de insumos');
           await refreshKPIs();
+          formDirty = false;
           navigate(`/requerimientos/${res.id}`);
         }
       } catch (err) {
@@ -259,7 +289,12 @@ export async function renderRequerimientoFormView({ id } = {}) {
     });
       },
     });
+    return () => {
+      setNavigationGuard(null);
+      window.removeEventListener('beforeunload', onBeforeUnload);
+      try { if (typeof cleanupBase === 'function') cleanupBase(); } catch { /* ignore */ }
+    };
   };
 
-  render();
+  return render();
 }

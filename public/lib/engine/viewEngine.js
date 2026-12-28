@@ -7,6 +7,34 @@ import { mountPageView, renderFilterBar, renderKpiStrip, renderViewSwitcher } fr
 import { renderDataTable } from './tableEngine.js';
 import { renderHierarchyTree } from './viewsEngine.js';
 
+// Borrador automatico (autosaveDraft): persiste el state del formulario en
+// localStorage por (base, empresa, ruta, entidad) y lo ofrece al remontar.
+const DRAFT_TTL_MS = 7 * 24 * 60 * 60 * 1000;
+
+function draftStorageGet(key) {
+  try { const raw = localStorage.getItem(key); return raw ? JSON.parse(raw) : null; } catch { return null; }
+}
+function draftStorageSet(key, value) {
+  try { localStorage.setItem(key, JSON.stringify(value)); } catch { /* storage no disponible o cuota */ }
+}
+function draftStorageClear(key) {
+  try { localStorage.removeItem(key); } catch { /* ignore */ }
+}
+function buildDraftKey(schema) {
+  const dbName = (typeof window !== 'undefined' && window.__currentDbName) || 'db';
+  const empresaId = (typeof window !== 'undefined' && (window.__currentUser?.empresa_id || window.__currentEmpresaId)) || 'x';
+  const ruta = (typeof window !== 'undefined' && window.location.pathname) || 'vista';
+  const entidad = schema?.draftKey || schema?.record?.id || schema?.recordId || 'nuevo';
+  return `ve_draft:${dbName}:${empresaId}:${ruta}:${entidad}`;
+}
+function tiempoRelativoEs(ts) {
+  const dif = Date.now() - Number(ts || 0);
+  if (dif < 60e3) return 'recién';
+  if (dif < 3600e3) return `hace ${Math.round(dif / 60e3)} min`;
+  if (dif < 86400e3) return `hace ${Math.round(dif / 3600e3)} h`;
+  return `hace ${Math.round(dif / 86400e3)} d`;
+}
+
 /**
  * @typedef {Object} ViewFieldSchema
  * @property {string} name
@@ -133,6 +161,36 @@ export function mountViewSchema(container, schema = {}) {
   }
 
   const state = schema.state || { ...(schema.record || {}) };
+
+  const autosaveDraft = schema.autosaveDraft === true;
+  const draftKey = autosaveDraft ? buildDraftKey(schema) : null;
+  let draftRestaurado = null;
+  if (draftKey) {
+    const raw = draftStorageGet(draftKey);
+    if (raw?.state && typeof raw.state === 'object') {
+      const recordTs = Date.parse(schema.record?.updated_at || schema.record?.actualizado_en || '');
+      const vigente = Number.isFinite(raw.ts) && (Date.now() - raw.ts) < DRAFT_TTL_MS;
+      const masNuevoQueRegistro = !Number.isFinite(recordTs) || raw.ts >= recordTs;
+      if (vigente && masNuevoQueRegistro) {
+        draftRestaurado = raw;
+        Object.assign(state, raw.state);
+      } else {
+        draftStorageClear(draftKey);
+      }
+    }
+  }
+  const initialSnapshot = JSON.stringify(state);
+  let draftTimer = null;
+  const scheduleDraftSave = () => {
+    if (!draftKey) return;
+    clearTimeout(draftTimer);
+    draftTimer = setTimeout(() => {
+      try {
+        if (JSON.stringify(state) === initialSnapshot) draftStorageClear(draftKey);
+        else draftStorageSet(draftKey, { ts: Date.now(), state: { ...state } });
+      } catch { /* estado no serializable: sin borrador */ }
+    }, 400);
+  };
   const groups = schema.sheet?.groups || [];
   const readonlyGlobal = Boolean(schema.readonly);
   const fieldControllers = [];
@@ -214,7 +272,8 @@ export function mountViewSchema(container, schema = {}) {
         </div>
       </div>
     ` : '');
-  const mainHtml = `${baseMainHtml}${footerHtml ? `<div id="ve-schema-footer-slot">${footerHtml}</div>` : (typeof schema.sheet?.renderFooter === 'function' ? '<div id="ve-schema-footer-slot"></div>' : '')}`;
+  const draftBannerHtml = draftRestaurado ? `<div class="card mb-md"><div class="card-body"><strong>Borrador recuperado.</strong> <span class="muted">Tenés cambios sin guardar de ${esc(tiempoRelativoEs(draftRestaurado.ts))}. Podés seguir editando o descartarlo y empezar limpio.</span> <button type="button" class="btn btn-sm btn-secondary" id="ve-draft-discard">Descartar borrador</button></div></div>` : '';
+  const mainHtml = `${draftBannerHtml}${baseMainHtml}${footerHtml ? `<div id="ve-schema-footer-slot">${footerHtml}</div>` : (typeof schema.sheet?.renderFooter === 'function' ? '<div id="ve-schema-footer-slot"></div>' : '')}`;
 
   const rawActions = schema.statusbar?.actions || schema.actions || [];
   const resolvedActions = rawActions.filter(a => (
@@ -243,6 +302,12 @@ export function mountViewSchema(container, schema = {}) {
     defaultTab: schema.defaultTab || null,
     meta: schema.meta || null,
     onAfterMount: (rootEl) => {
+      if (draftKey) {
+        rootEl.querySelector('#ve-draft-discard')?.addEventListener('click', () => {
+          draftStorageClear(draftKey);
+          window.location.reload();
+        });
+      }
       if (typeof schema.sheet?.renderFooter === 'function') {
         schema.sheet.renderFooter(rootEl.querySelector('#ve-schema-footer-slot'), state);
       }
@@ -258,6 +323,7 @@ export function mountViewSchema(container, schema = {}) {
           readonly: readonlyGlobal,
           onUploaded: (url) => {
             state[avatarField] = url;
+            scheduleDraftSave();
             schema.onAvatarChange?.(url, state);
           },
         });
@@ -295,6 +361,7 @@ export function mountViewSchema(container, schema = {}) {
               onCreate: f.onCreate,
               onSelect: (it) => {
                 state[f.name] = it ? it.value : '';
+                scheduleDraftSave();
                 f.onChange?.(state[f.name], it, state);
               },
             });
@@ -310,6 +377,7 @@ export function mountViewSchema(container, schema = {}) {
               placeholder: f.placeholder || 'Seleccionar...',
               onChange: (vals) => {
                 state[f.name] = vals;
+                scheduleDraftSave();
                 f.onChange?.(vals, state);
               },
             });
@@ -323,11 +391,13 @@ export function mountViewSchema(container, schema = {}) {
             if (f.type === 'checkbox') state[f.name] = el.checked;
             else if (f.type === 'number') state[f.name] = el.value === '' ? '' : Number(el.value);
             else state[f.name] = el.value;
+            scheduleDraftSave();
             f.onChange?.(state[f.name], state);
           });
           if (f.type !== 'checkbox' && f.type !== 'select') {
             el.addEventListener('input', () => {
               state[f.name] = f.type === 'number' ? (el.value === '' ? '' : Number(el.value)) : el.value;
+              scheduleDraftSave();
             });
           }
         });
@@ -340,6 +410,7 @@ export function mountViewSchema(container, schema = {}) {
   return {
     state,
     getValues: () => ({ ...state }),
+    clearDraft: () => { if (draftKey) draftStorageClear(draftKey); },
   };
 }
 

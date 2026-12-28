@@ -29,12 +29,15 @@ export const VALID_ENTIDADES = new Set([
   'compra', 'venta', 'movimiento', 'pago', 'cobro', 'orden', 'orden_compra', 'operacion_stock',
   'receta', 'pedido', 'presupuesto', 'contacto', 'plantilla', 'tarea',
   'proyecto', 'proyecto_documento', 'contrato', 'carpeta', 'convenio_cct', 'mail_envio', 'suscripcion', 'caso',
+  'requerimiento', 'crm_oportunidad', 'asiento', 'liquidacion', 'empleado',
 ]);
 
 // tipo_entidad del metaPanel (singular) -> tabla registrada en entidad_cambios.
 const TABLA_POR_TIPO_META = {
   venta: 'ventas', compra: 'compras', pedido: 'pedidos',
   proyecto: 'proyectos', tarea: 'tareas', suscripcion: 'suscripciones', caso: 'casos',
+  requerimiento: 'requerimientos', crm_oportunidad: 'crm_oportunidades',
+  asiento: 'asientos', liquidacion: 'liquidaciones_sueldos', empleado: 'empleados',
 };
 
 function assertTipo(tipo) {
