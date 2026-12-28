@@ -90,9 +90,31 @@ function findLazyLoader(pathname) {
     .sort((a, b) => b.prefix.length - a.prefix.length)[0] || null;
 }
 
+let navigationGuard = null;
+let rutaConfirmada = '';
+
+/** Registra (o limpia con null) un guardián de navegación: fn(destino) => Promise<boolean>. */
+export function setNavigationGuard(fn) {
+  navigationGuard = typeof fn === 'function' ? fn : null;
+}
+
+async function confirmarNavegacion(destino) {
+  if (!navigationGuard) return true;
+  try { return Boolean(await navigationGuard(destino)); } catch { return true; }
+}
+
 export function navigate(path) {
   if (window.location.pathname + window.location.search === path) {
     return resolveRoute();
+  }
+  if (navigationGuard) {
+    confirmarNavegacion(path).then((ok) => {
+      if (!ok) return;
+      navigationGuard = null;
+      window.history.pushState({}, '', path);
+      resolveRoute();
+    });
+    return undefined;
   }
   window.history.pushState({}, '', path);
   return resolveRoute();
@@ -128,6 +150,8 @@ export async function resolveRoute() {
     sub.classList.toggle('has-active', hasAct);
     if (hasAct) sub.open = true;
   });
+
+  rutaConfirmada = window.location.pathname + window.location.search;
 
   const container = document.getElementById('app-view');
   if (container) container.scrollTop = 0;
@@ -268,6 +292,17 @@ export function initRouter() {
     e.preventDefault();
     navigate(link.getAttribute('href'));
   });
-  window.addEventListener('popstate', resolveRoute);
+  window.addEventListener('popstate', async () => {
+    const destino = window.location.pathname + window.location.search;
+    if (navigationGuard && destino !== rutaConfirmada) {
+      // El navegador ya cambió la URL: restauramos la actual hasta confirmar.
+      window.history.pushState({}, '', rutaConfirmada);
+      const ok = await confirmarNavegacion(destino);
+      if (!ok) return;
+      navigationGuard = null;
+      window.history.pushState({}, '', destino);
+    }
+    resolveRoute();
+  });
   resolveRoute();
 }
