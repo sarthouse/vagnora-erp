@@ -161,6 +161,7 @@ export async function renderRequerimientoDetalleView({ id }) {
               <span class="ve-doc-field-label">Cliente</span>
               <div class="ve-doc-field-ctrl">${requerimiento.contacto_nombre ? (requerimiento.contacto_id ? `<a href="/contactos/${requerimiento.contacto_id}" data-link class="link-primary"><strong>${esc(requerimiento.contacto_nombre)}</strong></a>` : `<strong>${esc(requerimiento.contacto_nombre)}</strong>`) : '<span class="muted">Sin cliente</span>'}</div>
             </div>
+          </div>
           <div class="ve-doc-fields-grid">
             <div class="ve-doc-field">
               <span class="ve-doc-field-label">Fecha del requerimiento</span>
