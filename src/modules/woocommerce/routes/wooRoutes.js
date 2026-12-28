@@ -11,6 +11,9 @@ import {
   importarClientes,
   importarProductos,
   importarCupones,
+  importarCategoriasWoo,
+  listWooCategorias,
+  mapearWooCategoria,
   importarMetodosEnvio,
   importarMetodosPago,
   exportarProductoAWoo,
@@ -100,6 +103,7 @@ const router = createRouter()
   .post('/api/woo/reconciliar-stock', ({ body, user }) => reconciliarStockWoo({ corregir: Boolean(body?.corregir), tienda_id: body?.tienda_id || null }, user), { status: 200 })
   .post('/api/woo/sync/precios', ({ body, user }) => syncPreciosWoo(body?.producto_ids || null, user, body?.tienda_id || null), { status: 200 })
   .post('/api/woo/sync/cupones', ({ body, user }) => importarCupones(body || {}, user), { status: 200 })
+  .post('/api/woo/sync/categorias', ({ body, user }) => importarCategoriasWoo(body || {}, user), { status: 200 })
   .post('/api/woo/sync/metodos-envio', ({ user }) => importarMetodosEnvio(user), { status: 200 })
   .post('/api/woo/sync/metodos-pago', ({ user }) => importarMetodosPago(user), { status: 200 })
 
@@ -122,6 +126,7 @@ const router = createRouter()
     dias: Number(query.get('dias')) || null,
     q: query.get('q') || '',
     categoria: query.get('categoria') || '',
+    categoria_erp_id: Number(query.get('categoria_erp_id')) || null,
   }))
 
   .get('/api/woo/analytics/curva', ({ query }) => getWooCurvaAsistente({
@@ -129,6 +134,7 @@ const router = createRouter()
     tienda_id: Number(query.get('tienda_id')) || null,
     q: query.get('q') || '',
     categoria: query.get('categoria') || '',
+    categoria_erp_id: Number(query.get('categoria_erp_id')) || null,
     ventana_dias: Number(query.get('ventana_dias')) || 90,
     objetivo_dias: Number(query.get('objetivo_dias')) || 45,
   }))
@@ -154,6 +160,8 @@ const router = createRouter()
 
   .get('/api/woo/clientes', ({ query }) => listWooClientes({ tienda_id: Number(query.get('tienda_id')) || null }))
   .get('/api/woo/cupones', ({ query }) => listWooCupones({ tienda_id: Number(query.get('tienda_id')) || null }))
+  .get('/api/woo/categorias', ({ query }) => listWooCategorias({ tienda_id: Number(query.get('tienda_id')) || null }))
+  .put('/api/woo/categorias/:id/mapear', ({ params, body, user }) => mapearWooCategoria(Number(params.id), body?.erp_categoria_id ?? null, user))
   .get('/api/woo/descuentos', ({ query }) => listWooDescuentos({ tienda_id: Number(query.get('tienda_id')) || null }))
   .get('/api/woo/metodos-envio', ({ query }) => listWooMetodosEnvio({ tienda_id: Number(query.get('tienda_id')) || null }))
   .put('/api/woo/metodos-envio/:id', ({ params, body, user }) => updateWooMetodoEnvio(Number(params.id), body, user))
