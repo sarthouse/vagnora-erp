@@ -46,6 +46,11 @@ test('PDF requerimiento: bloque Detalle con códigos y pendiente, e insumos con 
   assert.equal(spec.bloques[0].filas[1].pendiente, 5, 'sin dato de pendiente cae a la cantidad');
   const insumos = spec.bloques.find((b) => b.titulo === 'INSUMOS DEL REQUERIMIENTO');
   assert.equal(insumos.filas[0].codigo, 'CU-01', 'el código sale del sku guardado en el snapshot');
+  assert.equal(
+    insumos.columnas.find((c) => c.clave === 'cantidad_a_comprar')?.label,
+    'Lote de compra',
+    'el snapshot no descuenta stock: la columna es el lote bruto, no lo que falta comprar',
+  );
 });
 
 test('Snapshot de insumos: captura el SKU al crear y lo completa en detalle para snapshots viejos', async () => {
@@ -81,6 +86,24 @@ test('Snapshot de insumos: captura el SKU al crear y lo completa en detalle para
     insumoRepo.update(det.snapshot[0].id, { sku: '' });
     det = reqSvc.getRequerimientoDetalle(reqId);
     assert.equal(det.snapshot[0].sku, 'CUERO-01', 'fallback de SKU desde productos');
+
+    // Stock disponible y faltante en vivo (DEP-CENTRAL físico − reservado, mismo criterio
+    // que al lanzar la orden): 4 − 1 = 3 disponibles; requerido 6 → falta 3. No se persiste.
+    const depCentral = new BaseRepository({ model: MODELS.ubicaciones }).query().where('codigo', 'DEP-CENTRAL').get();
+    assert.ok(depCentral, 'DEP-CENTRAL sembrado');
+    new BaseRepository({ model: MODELS.stock_quants }).create({
+      producto_id: insumoProd.id, ubicacion_id: depCentral.id, lote: 'L-TEST', cantidad: 4, cantidad_reservada: 1,
+    });
+    det = reqSvc.getRequerimientoDetalle(reqId);
+    assert.equal(Number(det.snapshot[0].stock_disponible), 3, 'disponible = físico − reservado en DEP-CENTRAL');
+    assert.equal(Number(det.snapshot[0].faltante), 3, 'faltante = requerido − disponible');
+
+    // Editar las líneas regenera el snapshot pero conserva el tilde «Comprado».
+    reqSvc.toggleSnapshotComprado(det.snapshot[0].id, true);
+    reqSvc.updateRequerimiento(reqId, { lineas: [{ producto_id: modProd.id, cantidad: 4 }] });
+    det = reqSvc.getRequerimientoDetalle(reqId);
+    assert.equal(Number(det.snapshot[0].cantidad_requerida), 8, 'snapshot regenerado: 4 pares x coeficiente 2');
+    assert.equal(Number(det.snapshot[0].comprado), 1, 'el tilde Comprado se conserva al regenerar el snapshot');
 
     const spec = specRequerimiento(det, {});
     assert.equal(spec.bloques[0].titulo, 'DETALLE DEL REQUERIMIENTO');

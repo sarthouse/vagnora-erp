@@ -29,6 +29,7 @@ export const CONTACTOS_MODELS = {
       alias: { type: 'TEXT', default: '' },
       titular_cuenta: { type: 'TEXT', default: '' },
       es_proveedor: { type: 'INTEGER', notNull: true, default: 0, boolean: true },
+      es_proveedor_a_definir: { type: 'INTEGER', notNull: true, default: 0, boolean: true },
       es_cliente: { type: 'INTEGER', notNull: true, default: 0, boolean: true },
       es_taller: { type: 'INTEGER', notNull: true, default: 0, boolean: true },
       acepta_marketing: { type: 'INTEGER', notNull: true, default: 1, boolean: true },

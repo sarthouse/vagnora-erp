@@ -58,6 +58,8 @@ const entregaLineaRepo = new BaseRepository({
 });
 const plantillaRepo = new BaseRepository({ table: 'producto_plantillas' });
 const productoRepo = new BaseRepository({ table: 'productos' });
+const ubicacionRepo = new BaseRepository({ table: 'ubicaciones' });
+const stockQuantRepo = new BaseRepository({ table: 'stock_quants' });
 const ventaVinculoRepo = new BaseRepository({ table: 'ventas' });
 const contactoRepo = new BaseRepository({ table: 'contactos' });
 
@@ -125,6 +127,13 @@ export class RequerimientoService {
   }
 
   snapshotInsumosForRequerimiento(requerimientoId, plantillaId, lineas, explicitRecetaId = null) {
+  // Preservar el tilde «Comprado» al regenerar: editar líneas/receta no debe
+  // borrar el seguimiento de lo ya encargado (se indexa por producto, igual que
+  // el snapshot agrega por producto).
+  const compradoPrevioPorProducto = new Map();
+  for (const fila of requerimientoInsumoRepo.query().where('requerimiento_id', requerimientoId).all()) {
+    if (Number(fila.comprado) === 1) compradoPrevioPorProducto.set(Number(fila.producto_id), 1);
+  }
   requerimientoInsumoRepo.query().where('requerimiento_id', requerimientoId).delete();
   const plantillaRow = plantillaId
     ? plantillaRepo.findById(Number(plantillaId))
@@ -220,7 +229,7 @@ export class RequerimientoService {
       cantidad_requerida: cantReq,
       cantidad_a_comprar: Number(cantComprar.toFixed(4)),
       subtotal,
-      comprado: 0,
+      comprado: compradoPrevioPorProducto.get(Number(item.producto_id)) ? 1 : 0,
     });
   }
 }
@@ -279,6 +288,32 @@ export class RequerimientoService {
     }
   }
   const snapshot = snapshotCrudo.map((s) => ({ ...s, sku: s.sku || skuActualPorId.get(Number(s.producto_id)) || '' }));
+  // Stock disponible y faltante en vivo, con el mismo criterio que al lanzar la orden
+  // (DEP-CENTRAL: físico − reservado): es solo lectura para planificar y no se persiste.
+  // El snapshot guardado sigue siendo el requerido exacto y el lote de compra bruto
+  // (cantidad_a_comprar, normalizado por presentación/mínimo, sin descontar stock).
+  {
+    const idsProd = [...new Set(snapshot.map((s) => Number(s.producto_id)).filter(Boolean))];
+    const dispPorProd = new Map();
+    if (idsProd.length) {
+      const depCentralId = ubicacionRepo.query().select('id').where('codigo', 'DEP-CENTRAL').get()?.id || null;
+      if (depCentralId) {
+        for (const q of stockQuantRepo.query().select('producto_id, cantidad, cantidad_reservada').where('ubicacion_id', depCentralId).whereIn('producto_id', idsProd).all()) {
+          const pid = Number(q.producto_id);
+          dispPorProd.set(pid, (dispPorProd.get(pid) || 0) + Math.max(0, Number(q.cantidad || 0) - Number(q.cantidad_reservada || 0)));
+        }
+      } else {
+        for (const p of productoRepo.query().select('id, stock').whereIn('id', idsProd).all()) {
+          dispPorProd.set(Number(p.id), Math.max(0, Number(p.stock || 0)));
+        }
+      }
+    }
+    for (const s of snapshot) {
+      const disp = Number((dispPorProd.get(Number(s.producto_id)) || 0).toFixed(4));
+      s.stock_disponible = disp;
+      s.faltante = Number(Math.max(0, Number(s.cantidad_requerida || 0) - disp).toFixed(4));
+    }
+  }
   const rawEntregas = entregaRepo.query('e')
     .where('e.lote', requerimiento.requerimiento)
     .orderBy('e.nro_entrega', 'DESC')

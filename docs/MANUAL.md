@@ -103,12 +103,13 @@ Dos tableros de proyección: qué va a entrar y salir de los depósitos, y qué 
 
 ## Producción
 
-Recetas con insumos por coeficiente y etapas encadenadas, pedidos que explotan insumos, y órdenes de producción con consumo real por lote. El **requerimiento** es el documento que pide producir un modelo: su ficha compara lo requerido contra lo pendiente por variante (código y nombre del producto) y el PDF trae ese detalle más los insumos con su código, para entregar en el taller o en compras. Al cargarlo, las cantidades por variante se ajustan con los botones −/+ de la columna Acciones o con las flechas ↑/↓ del teclado (suben y bajan el valor, sin cambiar de fila); esas flechas funcionan igual en cualquier cantidad o importe editable de una grilla. La tabla **Detalle vs Pendiente** de la ficha se puede copiar como imagen o como texto con los botones sobre la tabla, para compartirla por WhatsApp o pegarla en otra planilla.
+Recetas con insumos por coeficiente y etapas encadenadas, pedidos que explotan insumos, y órdenes de producción con consumo real por lote. El **requerimiento** es el documento que pide producir un modelo: su ficha compara lo requerido contra lo pendiente por variante, con código y producto en columnas separadas y el PDF trae ese detalle más los insumos con su código, para entregar en el taller o en compras. Al cargarlo, las cantidades por variante se ajustan con los botones −/+ de la columna Acciones o con las flechas ↑/↓ del teclado (suben y bajan el valor, sin cambiar de fila); esas flechas funcionan igual en cualquier cantidad o importe editable de una grilla. La tabla **Detalle vs Pendiente** de la ficha se puede copiar como imagen o como texto con los botones sobre la tabla, para compartirla por WhatsApp o pegarla en otra planilla.
 
 ![Órdenes de producción con su estado y avance por etapas.](assets/manual/ordenes.png)
 
 - Definí la receta una vez: insumos, coeficientes y etapas con su taller y costo por unidad.
 - El pedido genera la orden y su cronograma de etapas, con la tarifa del taller congelada al iniciar.
+- La solapa **Insumos a Comprar** muestra, por insumo, el requerido exacto, el stock disponible en el depósito central y lo que falta; «Lote de compra» es la cantidad en la presentación del proveedor sin descontar stock. Marcar un insumo como **Comprado** (ya encargado por fuera del sistema) evita que al lanzar la orden se le genere la orden de compra automática por el faltante. Si un insumo no tiene proveedor asignado, al lanzar nace una orden de compra en borrador con «Proveedor a definir»: hay que asignarle el proveedor real en su ficha antes de poder enviarla.
 - El facón sale con remito de insumos al taller, se consume lo enviado y se recepciona con control de cantidad presentada, rechazada y merma.
 - El taller ve solo lo suyo en **Mi taller** o por el enlace externo, sin usuario.
 - El cronograma de abastecimiento cruza faltantes, plazos de entrega y stock mínimo para sugerir compras.

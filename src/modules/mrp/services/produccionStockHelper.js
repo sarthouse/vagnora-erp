@@ -4,7 +4,7 @@ import { convertUnitFromDb } from '../../base/services/configService.js';
 import { resolveVariantForPlantilla } from './presupuestoService.js';
 import { applicableQtyForLine, getActiveRecetaForPlantilla } from './recetaService.js';
 import { createOperacionStock, deleteOperacionStock } from '../../inventario/services/operacionStockService.js';
-import { createOrdenCompra } from '../../compras/services/ordenCompraService.js';
+import { createOrdenCompra, asegurarProveedorADefinir } from '../../compras/services/ordenCompraService.js';
 import { resolverPrecioCompra } from '../../comercial/services/condicionesComercialesService.js';
 
 const recetaLineaRepo = new BaseRepository({ table: 'receta_lineas' });
@@ -121,8 +121,12 @@ export function explodeRecetaLineForOrden(line, ordenLineas, udmCompra) {
  * los insumos sin taller quedan en el remito genérico legacy (`TALLER-EXT`).
  * El disponible se mide en DEP-CENTRAL y se asigna en orden de etapa.
  */
-export function planificarDocumentosOrden({ ordenId, codigo, fechaInicio, insumos = [], user = null }) {
+export function planificarDocumentosOrden({ ordenId, codigo, fechaInicio, insumos = [], insumosComprados = null, user = null }) {
   if (!insumos || insumos.length === 0) return;
+  // Insumos ya marcados «Comprado» en el requerimiento (compra encargada por fuera
+  // del sistema): no se les genera OC automática, para no duplicar la compra.
+  // El remito al taller sí se planifica igual, con el stock disponible que haya.
+  const compradosSet = insumosComprados instanceof Set ? insumosComprados : new Set(insumosComprados || []);
 
   const depCentralId = ubicacionRepo.query().select('id').where('codigo', 'DEP-CENTRAL').get()?.id || null;
   const restantePorProducto = new Map();
@@ -187,7 +191,7 @@ export function planificarDocumentosOrden({ ordenId, codigo, fechaInicio, insumo
       });
     }
 
-    if (faltante > 0) {
+    if (faltante > 0 && !compradosSet.has(Number(ins.producto_id))) {
       let provId = prod.proveedor_id ? Number(prod.proveedor_id) : 0;
       if (!provId) {
         const pp = prodProvRepo.query()
@@ -209,7 +213,10 @@ export function planificarDocumentosOrden({ ordenId, codigo, fechaInicio, insumo
             .get();
         if (pp?.contacto_id) provId = Number(pp.contacto_id);
       }
-      if (!provId) continue;
+      // Sin proveedor asignado: la línea no se pierde — va a la OC borrador del
+      // contacto sistema «Proveedor a definir», bloqueada para enviar hasta que
+      // se le asigne el proveedor real en su ficha.
+      if (!provId) provId = asegurarProveedorADefinir();
       const minimo = Number(prod.minimo_compra || 0);
       const qtyBase = minimo > 0 ? Math.max(faltante, minimo) : faltante;
       const resuelto = resolverPrecioCompra({
@@ -269,13 +276,16 @@ export function planificarDocumentosOrden({ ordenId, codigo, fechaInicio, insumo
   }
 
   for (const [proveedorId, cLineas] of comprasPorProveedor.entries()) {
+    const esADefinir = Number(proveedorId) === Number(asegurarProveedorADefinir());
     createOrdenCompra({
       proveedor_id: proveedorId,
       origen_tipo: 'orden',
       origen_id: ordenId,
       fecha: fechaInicio,
       estado: ESTADOS_OC.BORRADOR,
-      observaciones: `Generado automáticamente por faltante en ${codigo}`,
+      observaciones: esADefinir
+        ? `Generado automáticamente por faltante en ${codigo} — completar el proveedor real antes de enviar`
+        : `Generado automáticamente por faltante en ${codigo}`,
       lineas: cLineas,
     }, user);
   }

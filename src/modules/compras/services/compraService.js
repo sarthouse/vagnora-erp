@@ -36,6 +36,14 @@ const compraLineaRepo = new BaseRepository({ model: MODELS.compra_lineas });
 const compraImpuestoRepo = new BaseRepository({ model: MODELS.compra_impuestos });
 const pagoRepo = new BaseRepository({ model: MODELS.pagos });
 const productoRepo = new BaseRepository({ model: MODELS.productos });
+const contactoCompraRepo = new BaseRepository({ model: MODELS.contactos });
+
+function assertProveedorCompraValido(contactoId) {
+  const contacto = contactoCompraRepo.findById(Number(contactoId));
+  if (Number(contacto?.es_proveedor_a_definir) === 1) {
+    throw new Error('«Proveedor a definir» es un contacto del sistema para órdenes en borrador: una compra no puede nacer con ese proveedor.');
+  }
+}
 
 function sanitizeCompraLineas(lineas, caracter = 'fiscal', tipoComp = 'FA-A', catalogoImpuestos = null) {
   return sanitizeDocumentoLineas(lineas, {
@@ -213,6 +221,7 @@ export class CompraService {
   createCompra(b, user = null) {
   const contactoId = Number(b.contacto_id || b.proveedor_id || 0);
   if (!contactoId) throw new Error('Debe seleccionar un proveedor');
+  assertProveedorCompraValido(contactoId);
 
   const estado = b.estado || 'Confirmado';
   const caracter = b.caracter === CARACTERES_DOCUMENTO.INTERNO ? CARACTERES_DOCUMENTO.INTERNO : CARACTERES_DOCUMENTO.FISCAL;
@@ -463,6 +472,7 @@ export class CompraService {
 
   const contactoId = Number(b.contacto_id || b.proveedor_id || ex.compra.contacto_id || 0);
   if (!contactoId) throw new Error('Debe seleccionar un proveedor');
+  assertProveedorCompraValido(contactoId);
 
   const caracter = b.caracter !== undefined
     ? (b.caracter === CARACTERES_DOCUMENTO.INTERNO ? CARACTERES_DOCUMENTO.INTERNO : CARACTERES_DOCUMENTO.FISCAL)

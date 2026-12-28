@@ -78,6 +78,7 @@ export async function renderOrdenCompraDetalleView({ id } = {}) {
   const cabeceraHtml = `
     <div class="ve-doc-sheet">
       <h2 class="ve-doc-sheet-title">${isNew ? 'Nueva Orden de Compra' : esc(orden.numero)}</h2>
+      ${!isNew && Number(orden.proveedor_a_definir) === 1 ? '<div><span class="badge badge-warn">Proveedor a definir: asigná el proveedor real antes de enviar</span></div>' : ''}
       <form id="form-oc-cabecera">
         <div class="ve-doc-fields-grid">
           <div class="ve-doc-field">
@@ -271,7 +272,7 @@ export async function renderOrdenCompraDetalleView({ id } = {}) {
           required: true,
           value: orden.proveedor_id ? String(orden.proveedor_id) : '',
           placeholder: 'Buscar o crear proveedor...',
-          items: (proveedores || []).map(p => ({ value: String(p.id), label: p.nombre, sublabel: p.cuit || '', raw: p })),
+          items: (proveedores || []).filter(p => Number(p.es_proveedor_a_definir) !== 1).map(p => ({ value: String(p.id), label: p.nombre, sublabel: p.cuit || '', raw: p })),
           detailRoute: '/contactos/:id',
           onSelect: (it) => { orden.proveedor_id = it ? Number(it.value) : ''; },
           onCreate: async (q) => {

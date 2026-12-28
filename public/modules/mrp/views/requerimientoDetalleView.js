@@ -293,7 +293,7 @@ export async function renderRequerimientoDetalleView({ id }) {
           { key: 'nombre', label: 'Producto / Insumo', type: 'readonly', render: (item) => `${esc(item.nombre)}` },
           { key: 'tipo', label: 'Tipo', type: 'readonly', render: (item) => badgeForTipo(item.tipo) },
           { key: 'categoria', label: 'Categoría', type: 'readonly', render: (item) => `<span class="badge badge-muted">${esc(item.categoria)}</span>` },
-          { key: 'proveedor_nombre', label: 'Proveedor', type: 'readonly', render: (item) => esc(item.proveedor_nombre || '-') },
+          { key: 'proveedor_nombre', label: 'Proveedor', type: 'readonly', render: (item) => (!item.proveedor_nombre && Number(item.faltante) > 0 && item.tipo !== TIPOS_PRODUCTO.SERVICIO) ? '<span class="badge badge-warn">Sin proveedor</span>' : esc(item.proveedor_nombre || '-') },
           { key: 'cantidad_requerida', label: 'Req. Exacto', type: 'readonly', align: 'right', nowrap: true, render: (item) => fmtNum(item.cantidad_requerida) },
           { key: 'stock_disponible', label: 'Stock disponible', type: 'readonly', align: 'right', nowrap: true, render: (item) => item.tipo === TIPOS_PRODUCTO.SERVICIO ? '-' : fmtNum(item.stock_disponible) },
           { key: 'faltante', label: 'Falta', type: 'readonly', align: 'right', nowrap: true, render: (item) => item.tipo === TIPOS_PRODUCTO.SERVICIO ? '-' : (Number(item.faltante) > 0 ? `<strong>${fmtNum(item.faltante)}</strong>` : '<span class="muted">0</span>') },

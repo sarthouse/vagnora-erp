@@ -352,7 +352,7 @@ export function specRequerimiento(detalle = {}, emp = {}) {
         { clave: 'categoria', label: 'Categoría', ancho: 28 },
         { clave: 'cantidad_requerida', label: 'Cant. Requerida', ancho: 28, align: 'right', formato: 'num', total: true },
         { clave: 'udm', label: 'U.M.', ancho: 16 },
-        { clave: 'cantidad_a_comprar', label: 'A Comprar', ancho: 24, align: 'right', formato: 'num', total: true },
+        { clave: 'cantidad_a_comprar', label: 'Lote de compra', ancho: 24, align: 'right', formato: 'num', total: true },
         { clave: 'subtotal', label: 'Subtotal', ancho: 28, align: 'right', formato: 'money', total: true },
       ],
       filas: insumos.map(i => ({
