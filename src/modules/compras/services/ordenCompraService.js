@@ -13,6 +13,28 @@ import { getEmpresaConfig } from '../../base/services/configService.js';
 
 export const ocRepo = new BaseRepository({ model: MODELS.ordenes_compra });
 export const ocLineaRepo = new BaseRepository({ model: MODELS.orden_compra_lineas });
+const contactoRepo = new BaseRepository({ model: MODELS.contactos });
+
+/**
+ * Contacto sistema «Proveedor a definir»: las OCs generadas por faltantes sin
+ * proveedor asignado nacen en borrador con este contacto y quedan bloqueadas
+ * para enviar/convertir hasta que se les asigna el proveedor real. Lazy por base.
+ */
+export function asegurarProveedorADefinir() {
+  const existente = contactoRepo.query().select('id').where('es_proveedor_a_definir', 1).get();
+  if (existente?.id) return Number(existente.id);
+  return Number(contactoRepo.create({
+    nombre: 'Proveedor a definir',
+    es_proveedor: 1,
+    es_proveedor_a_definir: 1,
+  }));
+}
+
+function esProveedorADefinir(proveedorId) {
+  if (!proveedorId) return false;
+  const c = contactoRepo.findById(Number(proveedorId));
+  return Number(c?.es_proveedor_a_definir) === 1;
+}
 const impuestoRepo = new BaseRepository({ model: MODELS.impuestos_config });
 
 export const OC_SM = createStateMachine({
@@ -181,6 +203,7 @@ export class OrdenCompraService {
     .select(
       'oc.*',
       "COALESCE(c.nombre, '') as proveedor_nombre",
+      "COALESCE(c.es_proveedor_a_definir, 0) as proveedor_a_definir",
       '(SELECT COUNT(*) FROM orden_compra_lineas l WHERE l.orden_compra_id = oc.id) as cantidad_items',
       "(SELECT numero FROM compras WHERE id = oc.compra_id) as compra_numero",
     )
@@ -195,7 +218,7 @@ export class OrdenCompraService {
 
   getOrdenCompraById(id) {
   const orden = ocRepo.query('oc')
-    .select('oc.*', "COALESCE(c.nombre, '') as proveedor_nombre", "COALESCE(c.cuit, '') as proveedor_cuit", "COALESCE(c.telefono, '') as proveedor_telefono", "COALESCE(c.email, '') as proveedor_email")
+    .select('oc.*', "COALESCE(c.nombre, '') as proveedor_nombre", "COALESCE(c.cuit, '') as proveedor_cuit", "COALESCE(c.telefono, '') as proveedor_telefono", "COALESCE(c.email, '') as proveedor_email", "COALESCE(c.es_proveedor_a_definir, 0) as proveedor_a_definir")
     .leftJoin('contactos', 'c', 'c.id', 'oc.proveedor_id')
     .where('oc.id', Number(id))
     .get();
@@ -299,6 +322,8 @@ export class OrdenCompraService {
   if ([ESTADOS_OC.FACTURADA, ESTADOS_OC.CANCELADA].includes(ex.orden.estado)) {
     throw new Error('No se puede modificar una Orden de Compra Facturada o Cancelada.');
   }
+  const cambiaProveedor = b.proveedor_id !== undefined && Number(b.proveedor_id) !== Number(ex.orden.proveedor_id);
+  const eraProveedorADefinir = cambiaProveedor && esProveedorADefinir(ex.orden.proveedor_id);
 
   return ocRepo.transaction(() => {
     const patch = {};
@@ -327,6 +352,51 @@ export class OrdenCompraService {
       })), b.proveedor_id !== undefined ? Number(b.proveedor_id) : ex.orden.proveedor_id));
       for (const l of nextLineas) ocLineaRepo.create(l);
       patch.total_estimado = calcTotalEstimado(nextLineas);
+    } else if (eraProveedorADefinir) {
+      // Transición placeholder → proveedor real sin edición de líneas: los precios
+      // eran provisorios de catálogo, así que se recalculan con la tarifa del nuevo
+      // proveedor (cantidad normalizada + precio de tarifa) línea por línea.
+      const actuales = ocLineaRepo.query().where('orden_compra_id', Number(id)).orderBy('orden', 'ASC').all();
+      const recalc = actuales.map((l) => {
+        if (!l.producto_id) return l;
+        const pr = resolverPrecioCompra({
+          contacto_id: Number(b.proveedor_id),
+          producto_id: l.producto_id,
+          cantidad: Number(l.cantidad) || 0,
+          presentacion_id: l.presentacion_id || null,
+        });
+        if (!pr.tarifa_id && !pr.presentacion) return l;
+        return {
+          ...l,
+          cantidad: pr.cantidad_normalizada,
+          presentacion_id: pr.presentacion_id,
+          presentacion_denominacion: pr.presentacion_denominacion,
+          cantidad_paquete: pr.cantidad_paquete,
+          cantidad_paquetes: pr.cantidad_paquetes,
+          precio_paquete: pr.precio_paquete,
+          precio_unitario: pr.precio_unitario,
+        };
+      });
+      for (const l of recalc) {
+        ocLineaRepo.update(l.id, {
+          producto_id: l.producto_id,
+          descripcion: l.descripcion || '',
+          cantidad: Number(l.cantidad) || 0,
+          cantidad_recibida: Number(l.cantidad_recibida) || 0,
+          precio_unitario: Number(l.precio_unitario) || 0,
+          descuento_pct: Number(l.descuento_pct) || 0,
+          udm: l.udm || 'unidades',
+          alicuota_iva: Number(l.alicuota_iva ?? 21),
+          impuestos_json: l.impuestos_json || '[]',
+          presentacion_id: l.presentacion_id || null,
+          presentacion_denominacion: l.presentacion_denominacion || '',
+          cantidad_paquete: Number(l.cantidad_paquete) || 1,
+          cantidad_paquetes: Number(l.cantidad_paquetes) || 0,
+          precio_paquete: Number(l.precio_paquete) || 0,
+          orden: Number(l.orden) || 0,
+        });
+      }
+      patch.total_estimado = calcTotalEstimado(recalc);
     }
 
     if (Object.keys(patch).length > 0) {
@@ -484,6 +554,9 @@ export class OrdenCompraService {
   enviarOrdenCompra(id, user = null) {
     const ex = this.getOrdenCompraById(id);
     if (!ex) return false;
+    if (esProveedorADefinir(ex.orden.proveedor_id)) {
+      throw new Error('Asigná el proveedor real antes de enviar la orden (hoy figura «Proveedor a definir»).');
+    }
     // Aprobación por monto (§33): sobre el umbral, enviar exige el permiso
     // fino compras.aprobar; sin permiso, la orden queda Pendiente Aprobación.
     const { requiere, umbral } = this._requiereAprobacionOC(ex);
@@ -604,6 +677,9 @@ export class OrdenCompraService {
     const ex = this.getOrdenCompraById(ocId);
     if (!ex) throw new Error('Orden de Compra no encontrada');
     const oc = ex.orden;
+    if (esProveedorADefinir(oc.proveedor_id)) {
+      throw new Error('Asigná el proveedor real antes de facturar la orden (hoy figura «Proveedor a definir»).');
+    }
     const { requiere: requiereAp, umbral: umbralOc } = this._requiereAprobacionOC(ex);
     if (requiereAp && !this._puedeAprobarOC(user)) {
       throw new Error(`Esta orden supera el monto de aprobación ($ ${Number(umbralOc).toLocaleString('es-AR')}) y requiere el permiso compras.aprobar.`);

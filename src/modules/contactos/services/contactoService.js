@@ -306,6 +306,9 @@ export class ContactoService {
   deleteContacto(id) {
     const ex = this.contactoRepo.findById(id);
     if (!ex) return false;
+    if (Number(ex.es_proveedor_a_definir) === 1) {
+      throw new Error('El contacto «Proveedor a definir» es del sistema y no se puede eliminar');
+    }
     const hasCompras = this.compraRepo.findWhere({ contacto_id: ex.id }, { limit: 1 }).length > 0;
     const hasVentas = this.ventaRepo.findWhere({ contacto_id: ex.id }, { limit: 1 }).length > 0;
     const hasRemitos = this.remitoRepo.findWhere({ contacto_id: ex.id }, { limit: 1 }).length > 0;

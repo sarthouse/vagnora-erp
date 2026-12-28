@@ -78,6 +78,7 @@ const vProductoRepo = new BaseRepository({ table: 'v_productos' });
 const pedidoRepo = new BaseRepository({ table: 'requerimientos' });
 const contactoRepo = new BaseRepository({ table: 'contactos' });
 const pedidoLineaRepo = new BaseRepository({ table: 'requerimiento_lineas' });
+const requerimientoInsumoRepo = new BaseRepository({ table: 'requerimiento_insumos' });
 const ubicacionRepo = new BaseRepository({ table: 'ubicaciones' });
 const entregaRepo = new BaseRepository({ table: 'entregas' });
 const compraRepo = new BaseRepository({ table: 'compras' });
@@ -994,7 +995,12 @@ export class ProduccionService {
 
     if (b.generar_documentos !== false && lineas.length > 0) {
       const det = getOrdenDetalle(ordenId);
-      planificarDocumentosOrden({ ordenId, codigo, fechaInicio, insumos: det?.insumos, user });
+      // Si el requerimiento ya marcó insumos como «Comprado» (encargados por fuera
+      // del sistema), la planificación no les genera OC duplicada por el faltante.
+      const insumosComprados = requerimientoId
+        ? new Set(requerimientoInsumoRepo.query().select('producto_id').where('requerimiento_id', Number(requerimientoId)).where('comprado', 1).all().map((r) => Number(r.producto_id)))
+        : null;
+      planificarDocumentosOrden({ ordenId, codigo, fechaInicio, insumos: det?.insumos, insumosComprados, user });
     }
     if (requerimientoId) {
       const ped = pedidoRepo.findById(Number(requerimientoId));

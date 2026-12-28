@@ -130,6 +130,145 @@ test('Abastecimiento Producción genera Orden de Compra en Borrador sin ensuciar
   });
 });
 
+test('Lanzar orden desde requerimiento: insumo marcado Comprado no genera OC duplicada', () => {
+  withIsolatedDb(() => {
+    const provId = contactoSvc.createContacto({ nombre: 'Proveedor Cuero Comprado SA', cuit: '30-76666668-6', es_proveedor: 1 });
+    const insPltId = prodSvc.createPlantilla({
+      nombre: 'Cuero Vacuno Comprado',
+      codigo: 'CUERO-COMP',
+      proveedor_id: provId,
+      se_fabrica: false,
+      se_compra: true,
+      se_vende: false,
+      costo: 1000,
+      udm: 'unidades',
+    });
+    const insProd = productoRepo.query().where('plantilla_id', insPltId).get();
+
+    const ptPltId = prodSvc.createPlantilla({
+      nombre: 'Bota Comprada',
+      codigo: 'BOTA-COMP',
+      se_fabrica: true,
+      se_compra: false,
+      se_vende: true,
+      precio: 15000,
+      udm: 'pares',
+    });
+    const ptProd = productoRepo.query().where('plantilla_id', ptPltId).get();
+
+    const recId = recetaSvc.createReceta({ plantilla_id: ptPltId, nombre: 'Receta Bota Comprada', activa: true });
+    recetaSvc.addRecetaLinea(recId, { producto_id: insProd.id, coeficiente: 2, udm_receta: 'unidades' });
+
+    // Requerimiento confirmado con el único insumo ya encargado por fuera (tilde Comprado),
+    // sin stock en DEP-CENTRAL: al lanzar, el faltante NO debe generar una OC duplicada.
+    const creado = pedSvc.createRequerimiento({
+      plantilla_id: ptPltId,
+      receta_id: recId,
+      estado: 'Confirmado',
+      lineas: [{ producto_id: ptProd.id, cantidad: 5 }],
+    });
+    const reqId = typeof creado === 'object' ? (creado.id ?? creado.requerimiento_id) : creado;
+    const det = pedSvc.getRequerimientoDetalle(reqId);
+    assert.equal(det.snapshot.length, 1);
+    pedSvc.toggleSnapshotComprado(det.snapshot[0].id, true);
+
+    const ordenId = opSvc.createOrden({
+      plantilla_id: ptPltId,
+      receta_id: recId,
+      requerimiento_id: reqId,
+      fecha_inicio: '2026-11-22',
+    });
+
+    assert.ok(ordenId, 'la orden se crea igual');
+    assert.equal(pedSvc.getRequerimientoDetalle(reqId).requerimiento.estado, 'En Producción');
+    assert.equal(ocSvc.listOrdenesCompra({ proveedor_id: provId }).length, 0, 'sin OC automática para el insumo marcado Comprado');
+  });
+});
+
+test('Faltante sin proveedor: nace OC borrador «Proveedor a definir» bloqueada hasta asignar el real', () => {
+  withIsolatedDb(() => {
+    const provRealId = contactoSvc.createContacto({ nombre: 'Proveedor Real SA', cuit: '30-76666669-4', es_proveedor: 1 });
+    const insPltId = prodSvc.createPlantilla({
+      nombre: 'Cuero Sin Proveedor',
+      codigo: 'CUERO-SP',
+      proveedor_id: null,
+      se_fabrica: false,
+      se_compra: true,
+      se_vende: false,
+      costo: 300,
+      udm: 'unidades',
+    });
+    const insProd = productoRepo.query().where('plantilla_id', insPltId).get();
+
+    const ptPltId = prodSvc.createPlantilla({
+      nombre: 'Bota Sin Proveedor',
+      codigo: 'BOTA-SP',
+      se_fabrica: true,
+      se_compra: false,
+      se_vende: true,
+      precio: 15000,
+      udm: 'pares',
+    });
+    const ptProd = productoRepo.query().where('plantilla_id', ptPltId).get();
+
+    const recId = recetaSvc.createReceta({ plantilla_id: ptPltId, nombre: 'Receta Bota SP', activa: true });
+    recetaSvc.addRecetaLinea(recId, { producto_id: insProd.id, coeficiente: 2, udm_receta: 'unidades' });
+
+    const creado = pedSvc.createRequerimiento({
+      plantilla_id: ptPltId,
+      receta_id: recId,
+      estado: 'Confirmado',
+      lineas: [{ producto_id: ptProd.id, cantidad: 5 }],
+    });
+    const reqId = typeof creado === 'object' ? (creado.id ?? creado.requerimiento_id) : creado;
+
+    const ordenId = opSvc.createOrden({
+      plantilla_id: ptPltId,
+      receta_id: recId,
+      requerimiento_id: reqId,
+      fecha_inicio: '2026-11-22',
+    });
+    assert.ok(ordenId);
+
+    const placeholderId = ocSvc.asegurarProveedorADefinir();
+    const ocs = ocSvc.listOrdenesCompra({ proveedor_id: placeholderId });
+    assert.equal(ocs.length, 1, 'una OC borrador del placeholder con el faltante');
+    assert.equal(ocs[0].estado, 'Borrador');
+    assert.equal(Number(ocs[0].proveedor_a_definir), 1);
+    assert.match(ocs[0].observaciones, /completar el proveedor real antes de enviar/);
+    const detPlaceholder = ocSvc.getOrdenCompraById(ocs[0].id);
+    assert.equal(detPlaceholder.lineas[0].cantidad, 10);
+    assert.equal(Number(detPlaceholder.lineas[0].precio_unitario), 300, 'precio provisorio de catálogo');
+
+    // Candados: ni enviar ni convertir a compra con el placeholder.
+    assert.throws(() => ocSvc.enviarOrdenCompra(ocs[0].id), /proveedor real antes de enviar/);
+    assert.throws(() => ocSvc.convertirOrdenCompraACompra(ocs[0].id, {}), /proveedor real antes de facturar/);
+    // Y el contacto sistema no se puede eliminar.
+    assert.throws(() => contactoSvc.deleteContacto(placeholderId), /no se puede eliminar/);
+
+    // Tarifa del proveedor real → al asignarlo, los precios provisorios se recalculan.
+    new BaseRepository({ model: MODELS.producto_proveedores }).create({
+      plantilla_id: insPltId,
+      producto_id: insProd.id,
+      contacto_id: provRealId,
+      precio: 250,
+      cantidad_minima: 1,
+      multiplo_compra: 1,
+      prioridad: 1,
+      activo: 1,
+    });
+    ocSvc.updateOrdenCompra(ocs[0].id, { proveedor_id: provRealId });
+    const detReal = ocSvc.getOrdenCompraById(ocs[0].id);
+    assert.equal(Number(detReal.orden.proveedor_id), Number(provRealId));
+    assert.equal(Number(detReal.orden.proveedor_a_definir), 0);
+    assert.equal(Number(detReal.lineas[0].precio_unitario), 250, 'precio recalculado con la tarifa del proveedor real');
+    assert.equal(Number(detReal.orden.total_estimado), 3025, 'total estimado con IVA: 10 x $250 x 1,21');
+
+    ocSvc.enviarOrdenCompra(ocs[0].id);
+    assert.equal(ocSvc.getOrdenCompraById(ocs[0].id).orden.estado, 'Enviada');
+  });
+});
+
 test('Fase 3 declarativo: snapshot al confirmar compra y al enviar orden de compra', () => {
   withIsolatedDb(() => {
     const provId = contactoSvc.createContacto({ nombre: 'Proveedor Snapshot SA', cuit: '30-72222222-5', es_proveedor: 1, telefono: '11-5555-0000', email: 'prov@example.com' });
