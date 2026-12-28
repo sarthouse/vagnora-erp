@@ -68,7 +68,7 @@ export async function renderEopView() {
                 fields: [
                   { name: 'orden_id', label: 'ID de la orden *', type: 'number', required: true, min: '1' },
                   { name: 'serie', label: 'Índice de actualización', type: 'select', value: TIPOS_INDICE_ECONOMIA.IPIM, options: Object.values(TIPOS_INDICE_ECONOMIA).map((s) => ({ value: s, label: s.toUpperCase() })) },
-                  { name: 'indexar', label: 'Indexar los montos (snapshot UCI al generar)', type: 'checkbox', value: true },
+                  { name: 'indexar', label: 'Indexar los montos (índice UCI al generar)', type: 'checkbox', value: true },
                 ],
               });
               if (!vals?.orden_id) return;

@@ -315,7 +315,7 @@ export async function renderOrdenNuevaView() {
               <div class="ve-doc-field-ctrl">
                 <select name="pedido_id" id="orden-pedido-select">
                   <option value="">-- Sin pedido vinculado --</option>
-                  ${pedidos.map(p => `<option value="${p.id}">#${p.pedido} — ${esc(p.plantilla_nombre)} (${p.cantidad} u.)</option>`).join('')}
+                  ${pedidos.map(p => `<option value="${p.id}">${esc(p.codigo || `#${p.requerimiento}`)} — ${esc(p.plantilla_nombre)} (${p.cantidad} u.)</option>`).join('')}
                 </select>
               </div>
             </div>

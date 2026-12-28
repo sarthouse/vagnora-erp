@@ -230,7 +230,7 @@ export async function renderOrdenDetalleView({ id }) {
             </div>
             <div class="ve-doc-field">
               <span class="ve-doc-field-label">Pedido Vinculado</span>
-              <div class="ve-doc-field-ctrl">${orden.pedido_id ? `<a href="/requerimientos/${orden.pedido_id}" data-link class="link-primary">Requerimiento #${orden.pedido_numero || orden.pedido_id}</a>` : '<span class="muted">Sin requerimiento vinculado</span>'}</div>
+              <div class="ve-doc-field-ctrl">${orden.pedido_id ? `<a href="/requerimientos/${orden.pedido_id}" data-link class="link-primary">Requerimiento ${esc(orden.pedido_codigo || `#${orden.pedido_numero || orden.pedido_id}`)}</a>` : '<span class="muted">Sin requerimiento vinculado</span>'}</div>
             </div>
             ${orden.notas ? `
             <div class="ve-doc-field ve-doc-field-full">

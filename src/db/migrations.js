@@ -1164,6 +1164,47 @@ export function instalarTriggersIntegridad(db) {
   `);
 }
 
+/**
+ * Backfill de `requerimientos.codigo`: asigna REQ-###### según el número interno
+ * vigente de cada fila (preserva identidad) y deja la secuencia `requerimiento`
+ * de cada empresa en max+1. Sin filas pendientes devuelve false (sin condiciones:
+ * bases nuevas reciben la fila de secuencia del seed en 1).
+ */
+export function backfillCodigoRequerimientos(db) {
+  if (!existeTabla(db, 'requerimientos')) return false;
+  const colsReq = columnasDeTabla(db, 'requerimientos');
+  if (!colsReq.has('codigo')) return false;
+  const filas = db.prepare(
+    "SELECT id, requerimiento, COALESCE(empresa_id, 1) AS empresa_id FROM requerimientos WHERE codigo IS NULL OR codigo = '' ORDER BY empresa_id, requerimiento ASC, id ASC",
+  ).all();
+  if (!filas.length) return false;
+  const updReq = db.prepare("UPDATE requerimientos SET codigo = ? WHERE id = ?");
+  const seqExistente = db.prepare(
+    "SELECT id, siguiente_numero FROM secuencias WHERE codigo = 'requerimiento' AND COALESCE(empresa_id, 1) = ? AND punto_venta_id IS NULL LIMIT 1",
+  );
+  const insSeq = db.prepare(
+    "INSERT INTO secuencias (empresa_id, codigo, nombre, dominio, prefijo, sufijo, padding, siguiente_numero, usa_punto_venta, formato_anio, anio_vigente, activo) VALUES (?, 'requerimiento', 'Requerimientos de Producción', 'produccion', 'REQ-', '', 6, ?, 0, 0, 0, 1)",
+  );
+  const updSeq = db.prepare('UPDATE secuencias SET siguiente_numero = ? WHERE id = ?');
+  const maxPorEmpresa = db.prepare("SELECT COALESCE(MAX(requerimiento), 0) AS mx FROM requerimientos WHERE COALESCE(empresa_id, 1) = ?");
+  const porEmpresa = new Map();
+  for (const f of filas) {
+    const emp = Number(f.empresa_id || 1);
+    if (!porEmpresa.has(emp)) porEmpresa.set(emp, []);
+    porEmpresa.get(emp).push(f);
+  }
+  for (const [empId, rows] of porEmpresa) {
+    for (const f of rows) {
+      updReq.run(`REQ-${String(Number(f.requerimiento || 0)).padStart(6, '0')}`, f.id);
+    }
+    const maxNum = Number(maxPorEmpresa.get(empId)?.mx || 0);
+    const seq = seqExistente.get(empId);
+    if (seq) updSeq.run(Math.max(Number(seq.siguiente_numero || 1), maxNum + 1), seq.id);
+    else insSeq.run(empId, maxNum + 1);
+  }
+  return true;
+}
+
 export function runPostSchemaMigrations(db) {
   const resultados = [];
   const paso = (id, fn, opciones) => {
@@ -1183,5 +1224,6 @@ export function runPostSchemaMigrations(db) {
   paso('normalizar_cuentas_totalizadoras', () => normalizarCuentasTotalizadoras(db));
   paso('consolidar_secuencias_canonicas', () => consolidarSecuenciasCanonicas(db));
   paso('ajustar_secuencias_internas_sin_pv', () => ajustarSecuenciasInternasSinPv(db));
+  paso('backfill_codigo_requerimientos', () => backfillCodigoRequerimientos(db));
   return resultados;
 }

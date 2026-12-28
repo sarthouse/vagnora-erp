@@ -6,8 +6,11 @@ import { quickCreateCliente } from '../../contactos/components/quickCreateContac
 import { mountDetailView, renderSpreadsheetTable, showConfirmModal } from '../../../lib/engine/index.js';
 import { ESTADOS_REQUERIMIENTO } from '../../../lib/stateMachine.js';
 
-export async function renderRequerimientoFormView({ id } = {}) {
+export async function renderRequerimientoFormView({ id: idParam } = {}) {
   const root = document.getElementById('app-view');
+  // Respaldo: si los params no traen id, se deriva de la ruta actual (nunca
+  // debe caer al alta POST estando en /requerimientos/:id/editar).
+  const id = idParam || (typeof window !== 'undefined' ? window.location.pathname.match(/\/requerimientos\/(\d+)\/editar/)?.[1] : null);
   const isEdit = Boolean(id);
 
   const [plantillas, recetas, productos, contactos, talleres, detail] = await Promise.all([
@@ -49,8 +52,8 @@ export async function renderRequerimientoFormView({ id } = {}) {
 
     const cleanupBase = mountDetailView(root, {
       breadcrumb: { label: isEdit ? 'Volver al requerimiento' : 'Volver a requerimientos', href: isEdit ? `/requerimientos/${id}` : '/requerimientos' },
-      title: isEdit ? `Editar requerimiento #${requerimiento.requerimiento}` : 'Nuevo requerimiento de producción',
-      subtitle: isEdit ? 'Editá cantidades, fechas o estado.' : 'Al registrar el requerimiento se guarda un snapshot de los insumos de la receta.',
+      title: isEdit ? `Editar requerimiento ${requerimiento.codigo || `#${requerimiento.requerimiento}`}` : 'Nuevo requerimiento de producción',
+      subtitle: isEdit ? 'Editá cantidades, fechas o estado.' : 'Al registrar el requerimiento se guarda la lista de insumos de la receta.',
       badge: { text: requerimiento.estado || ESTADOS_REQUERIMIENTO.BORRADOR, className: 'badge-muted' },
       steps: [
         { key: ESTADOS_REQUERIMIENTO.BORRADOR, label: ESTADOS_REQUERIMIENTO.BORRADOR },
@@ -63,7 +66,7 @@ export async function renderRequerimientoFormView({ id } = {}) {
       kpis: [],
       mainHtml: `
         <form id="form-requerimiento" class="ve-doc-sheet">
-          <div class="ve-doc-sheet-title">${isEdit ? `Requerimiento #${esc(requerimiento.requerimiento)}` : 'Nuevo requerimiento de producción'}</div>
+          <div class="ve-doc-sheet-title">${isEdit ? `Requerimiento ${esc(requerimiento.codigo || `#${requerimiento.requerimiento}`)}` : 'Nuevo requerimiento de producción'}</div>
           <div class="ve-doc-fields-grid">
             <div class="ve-doc-field">
               <label class="ve-doc-field-label">Producto *</label>
@@ -82,7 +85,7 @@ export async function renderRequerimientoFormView({ id } = {}) {
 
             ${!isEdit ? `
               <div class="ve-doc-field">
-                <label class="ve-doc-field-label">Receta Técnica para Snapshot</label>
+                <label class="ve-doc-field-label">Receta técnica</label>
                 <div class="ve-doc-field-ctrl">
                   <select name="receta_id">
                     <option value="">Usar receta activa del producto</option>
@@ -281,7 +284,7 @@ export async function renderRequerimientoFormView({ id } = {}) {
           navigate(`/requerimientos/${id}`);
         } else {
           const res = await api('/api/requerimientos', { method: 'POST', body: JSON.stringify(payload) });
-          toast('Requerimiento registrado con snapshot de insumos');
+          toast('Requerimiento registrado');
           await refreshKPIs();
           formDirty = false;
           sheetHandle?.clearDirty();

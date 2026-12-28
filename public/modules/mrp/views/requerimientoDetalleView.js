@@ -27,7 +27,7 @@ export async function renderRequerimientoDetalleView({ id }) {
       <div class="card-header">
         <div>
           <h2>Insumos a Comprar</h2>
-          <p class="muted">Snapshot congelado al registrar el requerimiento con proveedor, mínimo de compra y estado.</p>
+          <p class="muted">La lista de insumos se guarda al registrar el requerimiento, con proveedor, mínimo de compra y estado.</p>
         </div>
       </div>
       <div id="requerimiento-snapshot-sheet"></div>
@@ -64,7 +64,7 @@ export async function renderRequerimientoDetalleView({ id }) {
   mountViewSchema(root, {
     entity: 'requerimientos',
     breadcrumb: { label: 'Volver a requerimientos', href: '/requerimientos' },
-    title: `Requerimiento #${requerimiento.requerimiento} — ${requerimiento.plantilla_nombre}`,
+    title: `Requerimiento ${requerimiento.codigo || `#${requerimiento.requerimiento}`} — ${requerimiento.plantilla_nombre}`,
     subtitle: `${clienteHtml}Fecha del requerimiento: ${esc(requerimiento.fecha || '-')} · Entrega estimada: ${esc(requerimiento.fecha_est || '-')}`,
     badge: { text: requerimiento.estado || ESTADOS_REQUERIMIENTO.BORRADOR, className: estadoBadgeClass },
     statusbar: {
@@ -101,7 +101,7 @@ export async function renderRequerimientoDetalleView({ id }) {
                 plantilla_id: requerimiento.plantilla_id,
                 requerimiento_id: requerimiento.id,
                 receta_id: requerimiento.receta_id || null,
-                notas: `Generada desde requerimiento #${requerimiento.requerimiento}`,
+                notas: `Generada desde requerimiento ${requerimiento.codigo || `#${requerimiento.requerimiento}`}`,
               }),
             });
             await refreshKPIs();
@@ -147,7 +147,7 @@ export async function renderRequerimientoDetalleView({ id }) {
     sheet: {
       footerHtml: `
         <div class="ve-doc-sheet mb-md">
-          <div class="ve-doc-sheet-title">Requerimiento #${esc(requerimiento.requerimiento)} — ${esc(requerimiento.plantilla_nombre)}</div>
+          <div class="ve-doc-sheet-title">Requerimiento ${esc(requerimiento.codigo || `#${requerimiento.requerimiento}`)} — ${esc(requerimiento.plantilla_nombre)}</div>
           <div class="ve-doc-fields-grid">
             <div class="ve-doc-field">
               <span class="ve-doc-field-label">Producto</span>
@@ -187,7 +187,7 @@ export async function renderRequerimientoDetalleView({ id }) {
           </div>
           <div class="ve-doc-totals-wrap">
             <div class="ve-doc-totals">
-              <div class="ve-doc-totals-row ve-doc-totals-total"><span>Costo Total Snapshot:</span><strong>${fmtMoney(totalCosto)}</strong></div>
+              <div class="ve-doc-totals-row ve-doc-totals-total"><span>Costo total de insumos:</span><strong>${fmtMoney(totalCosto)}</strong></div>
             </div>
           </div>
         </div>
@@ -203,7 +203,7 @@ export async function renderRequerimientoDetalleView({ id }) {
     meta: {
       entidadTipo: 'requerimiento',
       entidadId: id,
-      titulo: `Requerimiento #${requerimiento.requerimiento}`,
+      titulo: `Requerimiento ${requerimiento.codigo || `#${requerimiento.requerimiento}`}`,
       record: requerimiento,
     },
     onAfterMount: (container) => {
@@ -275,7 +275,7 @@ export async function renderRequerimientoDetalleView({ id }) {
 
       renderSpreadsheetTable(container.querySelector('#requerimiento-snapshot-sheet'), {
         rows: snapshot,
-        emptyText: 'Este requerimiento no tiene insumos en su snapshot.',
+        emptyText: 'Este requerimiento no tiene insumos cargados.',
         compact: true,
         pasteEnabled: false,
         showDirty: false,
@@ -305,7 +305,7 @@ export async function renderRequerimientoDetalleView({ id }) {
         ],
         tfootHtml: snapshot.length > 0 ? `
           <tr>
-            <td colspan="12"><strong>Total Materiales y Servicios Snapshot</strong></td>
+            <td colspan="12"><strong>Total de materiales y servicios</strong></td>
             <td class="num"><strong>${fmtMoney(totalCosto)}</strong></td>
           </tr>
         ` : '',

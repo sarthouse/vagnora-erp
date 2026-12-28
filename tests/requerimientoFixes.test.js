@@ -8,6 +8,7 @@ import * as prodSvc from '../src/modules/inventario/services/productoService.js'
 import * as recetaSvc from '../src/modules/mrp/services/recetaService.js';
 import * as reqSvc from '../src/modules/mrp/services/requerimientoService.js';
 import { specRequerimiento } from '../src/modules/mrp/print/produccionDeclarativo.js';
+import { backfillCodigoRequerimientos } from '../src/db/migrations.js';
 
 const productoRepo = new BaseRepository({ model: MODELS.productos });
 const insumoRepo = new BaseRepository({ model: MODELS.requerimiento_insumos });
@@ -110,5 +111,40 @@ test('Snapshot de insumos: captura el SKU al crear y lo completa en detalle para
     assert.equal(spec.bloques[0].filas[0].codigo, 'MOD-40');
     const insumos = spec.bloques.find((b) => b.titulo === 'INSUMOS DEL REQUERIMIENTO');
     assert.equal(insumos.filas[0].codigo, 'CUERO-01');
+  });
+});
+
+test('Secuencia REQ: correlativo por empresa sin reuso tras borrar y backfill de filas viejas', async () => {
+  await withIsolatedDb(async (_dbName, conn) => {
+    const modPltRes = prodSvc.createPlantilla({ nombre: 'Modelo Secuencia', se_fabrica: true, udm: 'pares', atributos: { Talle: ['40'] } });
+    const modPltId = typeof modPltRes === 'object' ? (modPltRes.id ?? modPltRes.plantilla_id) : modPltRes;
+    const modProd = prodSvc.listProductos({ plantilla_id: modPltId })[0];
+    const alta = () => reqSvc.createRequerimiento({
+      plantilla_id: modPltId,
+      lineas: [{ producto_id: modProd.id, cantidad: 1 }],
+    });
+
+    const a = alta();
+    const detA = reqSvc.getRequerimientoDetalle(a.id);
+    assert.equal(detA.requerimiento.codigo, 'REQ-000001');
+    assert.equal(Number(detA.requerimiento.requerimiento), 1, 'el entero interno acompaña a la secuencia');
+
+    const b = alta();
+    assert.equal(reqSvc.getRequerimientoDetalle(b.id).requerimiento.codigo, 'REQ-000002');
+    reqSvc.deleteRequerimiento(b.id);
+
+    const c = alta();
+    assert.equal(reqSvc.getRequerimientoDetalle(c.id).requerimiento.codigo, 'REQ-000003', 'sin reuso del número borrado');
+
+    // Fila vieja sin código: el backfill la codifica con su número y empuja la secuencia.
+    const reqRepo = new BaseRepository({ model: MODELS.requerimientos });
+    const viejoId = reqRepo.create({ requerimiento: 41, codigo: '', fecha: '2026-01-01', estado: 'Borrador', plantilla_id: modPltId });
+    assert.equal(backfillCodigoRequerimientos(conn), true);
+    assert.equal(reqSvc.getRequerimientoDetalle(viejoId).requerimiento.codigo, 'REQ-000041');
+
+    const d = alta();
+    const detD = reqSvc.getRequerimientoDetalle(d.id);
+    assert.equal(detD.requerimiento.codigo, 'REQ-000042', 'la secuencia sigue desde el máximo backfilleado');
+    assert.equal(Number(detD.requerimiento.requerimiento), 42);
   });
 });

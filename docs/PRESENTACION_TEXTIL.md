@@ -37,7 +37,7 @@ Diseño, Corte, Confección, Estampa y Terminación como etapas con cantidades y
 </div>
 <div class="feature-card">
 <h3>Compras por presentación</h3>
-Telas e insumos con tarifa por proveedor en rollos o docenas. El sistema normaliza múltiplos y paquetes enteros al comprar, con el snapshot guardado en cada línea.
+Telas e insumos con tarifa por proveedor en rollos o docenas. El sistema normaliza múltiplos y paquetes enteros al comprar, con el precio y la presentación guardados en cada línea.
 </div>
 <div class="feature-card">
 <h3>Venta y reparto</h3>

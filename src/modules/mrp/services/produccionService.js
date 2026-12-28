@@ -661,7 +661,7 @@ export class ProduccionService {
 
   listOrdenes({ estado = null, desde = null, hasta = null, pagination = null, customFields = null } = {}) {
   const qb = ordenRepo.query('op')
-    .select('op.*, pt.nombre as plantilla_nombre, r.nombre as receta_nombre, ped.requerimiento as requerimiento_numero, ped.requerimiento as pedido_numero')
+    .select('op.*, pt.nombre as plantilla_nombre, r.nombre as receta_nombre, ped.requerimiento as requerimiento_numero, ped.requerimiento as pedido_numero, ped.codigo as pedido_codigo')
     .innerJoin('producto_plantillas', 'pt', 'pt.id', 'op.plantilla_id')
     .leftJoin('recetas', 'r', 'r.id', 'op.receta_id')
     .leftJoin('requerimientos', 'ped', 'ped.id', 'op.requerimiento_id')
@@ -705,7 +705,7 @@ export class ProduccionService {
 
   getOrdenDetalle(id) {
   const orden = ordenRepo.query('op')
-    .select('op.*, pt.nombre as plantilla_nombre, r.nombre as receta_nombre, ped.requerimiento as requerimiento_numero, ped.requerimiento as pedido_numero')
+    .select('op.*, pt.nombre as plantilla_nombre, r.nombre as receta_nombre, ped.requerimiento as requerimiento_numero, ped.requerimiento as pedido_numero, ped.codigo as pedido_codigo')
     .innerJoin('producto_plantillas', 'pt', 'pt.id', 'op.plantilla_id')
     .leftJoin('recetas', 'r', 'r.id', 'op.receta_id')
     .leftJoin('requerimientos', 'ped', 'ped.id', 'op.requerimiento_id')
