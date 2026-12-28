@@ -3,7 +3,8 @@ import { ICONS } from '../icons.js';
 import { mountMultiSelect, mountCombobox } from '../autocomplete.js';
 import { mountColumnResizers } from './tableEngine.js';
 import { showPromptModal, showConfirmModal } from './modalEngine.js';
-import { exportSheetRangeToPng, exportSheetRangeToPdf } from './sheetExport.js';
+import { exportSheetRangeToPng, exportSheetRangeToPdf, copiarFilasComoImagen } from './sheetExport.js';
+import { toast } from '../api.js';
 import { pasoDe, valorTrasStep, expandirColumnasStepper } from './sheetSteps.js';
 
 const pendingSheetFocus = new Map();
@@ -38,6 +39,7 @@ export function renderSpreadsheetTable(container, opts = {}) {
     resizable = true,
     tableKey = '',
     selectable = false,
+    copyActions = null,
     bulkActions = [],
     exportFilename = 'seleccion.csv',
     reorderColumns = true,
@@ -139,6 +141,30 @@ export function renderSpreadsheetTable(container, opts = {}) {
     if (!row || !col) return '';
     if (typeof col.getValue === 'function') return col.getValue(row);
     return row[col.key] ?? '';
+  };
+
+  const valorParaCopiar = (row, col) => {
+    if (typeof col.exportValue === 'function') return col.exportValue(row) ?? '';
+    const v = getCellRawValue(row, col);
+    if (typeof v === 'boolean') return v ? 1 : 0;
+    if (v && typeof v === 'object') return JSON.stringify(v);
+    if (v !== '' && v !== null && v !== undefined) return v;
+    if (typeof col.render === 'function') {
+      const tmp = document.createElement('div');
+      tmp.innerHTML = col.render(row);
+      return (tmp.textContent || '').replace(/\s+/g, ' ').trim();
+    }
+    return '';
+  };
+
+  const matrizParaCopiar = () => {
+    const cols = columns.filter(c => !c.__stepperFor && c.label);
+    return {
+      headers: cols.map(c => String(c.label)),
+      aligns: cols.map(c => (c.align === 'right' ? 'right' : c.align === 'center' ? 'center' : 'left')),
+      colWidths: cols.map(c => Math.min(300, Math.max(90, Number(c.width) || 150))),
+      rows: displayRows.filter(r => !r.__isNew).map(r => cols.map(c => valorParaCopiar(r, c))),
+    };
   };
 
   const renderCellDisplay = (row, col, rIdx) => {
@@ -258,6 +284,7 @@ export function renderSpreadsheetTable(container, opts = {}) {
         </div>
       </div>
     ` : ''}
+    ${(copyActions?.image || copyActions?.text) ? `<div class="actions ve-sheet-copybar mb-sm">${copyActions.image ? '<button type="button" class="btn btn-sm btn-secondary" data-sheet-copy-image>Copiar imagen</button>' : ''}${copyActions.text ? '<button type="button" class="btn btn-sm btn-secondary" data-sheet-copy-text>Copiar texto</button>' : ''}</div>` : ''}
     <div class="table-wrap">
       <table class="data-table ve-sheet-table ${compact ? 've-table-compact' : ''} ${esc(className)} no-bulk">
         <thead>
@@ -373,22 +400,7 @@ export function renderSpreadsheetTable(container, opts = {}) {
       if (!sel.length) return;
       const cols = columns.filter(c => !c.__stepperFor && c.label && String(c.label).toLowerCase() !== 'acciones');
       const headers = cols.map(c => c.label);
-      const stripTxt = (html) => {
-        const tmp = document.createElement('div');
-        tmp.innerHTML = html || '';
-        return (tmp.textContent || '').replace(/\s+/g, ' ').trim();
-      };
-      const matrix = sel.map(r => cols.map(c => {
-        if (typeof c.exportValue === 'function') return c.exportValue(r);
-        if (c.key && r[c.key] !== undefined && r[c.key] !== null && typeof getCellRawValue === 'function') {
-          const v = getCellRawValue(r, c);
-          if (typeof v === 'boolean') return v ? 1 : 0;
-          if (typeof v === 'object') return JSON.stringify(v);
-          return v;
-        }
-        if (c.render) return stripTxt(c.render(r));
-        return '';
-      }));
+      const matrix = sel.map(r => cols.map(c => valorParaCopiar(r, c)));
       exportRowsToCSV(headers, matrix, exportFilename);
     });
     syncBulk();
@@ -596,6 +608,9 @@ export function renderSpreadsheetTable(container, opts = {}) {
     if (!table.isConnected) return;
     columns.forEach((colDef, ci) => {
       if (ci === skipC) return;
+      // La columna sintética del stepper no depende de las hermanas: no se
+      // re-renderiza (conserva listeners por delegación y el foco del botón).
+      if (colDef.__stepperFor) return;
       if (editing && editing.r === r && editing.c === ci) return;
       const cEl = getCellEl(r, ci);
       if (cEl) cEl.innerHTML = renderCellDisplay(displayRows[r], colDef, r);
@@ -1089,21 +1104,48 @@ export function renderSpreadsheetTable(container, opts = {}) {
     });
   }
 
-  table.querySelectorAll('[data-sheet-step]').forEach(btn => {
-    btn.addEventListener('click', (e) => {
-      e.preventDefault();
-      e.stopPropagation();
-      const r = Number(btn.dataset.r);
-      const c = Number(btn.dataset.c);
-      const col = columns[c];
-      const row = displayRows[r];
-      const el = getCellEl(r, c);
-      if (!col || !row || !el || !isColEditable(col, row)) return;
-      const cur = Number(getCellRawValue(row, col)) || 0;
-      const next = valorTrasStep(col, cur, Number(btn.dataset.sheetStep));
-      if (next === cur) return;
-      commitValue(r, c, String(next), el);
-    });
+  // Delegación: los botones del stepper sobreviven a re-renders de celdas
+  // (refreshSiblingCells recrea contenido; un listener por botón moriría).
+  table.addEventListener('click', (e) => {
+    const btn = e.target.closest?.('[data-sheet-step]');
+    if (!btn || !table.contains(btn)) return;
+    e.preventDefault();
+    e.stopPropagation();
+    const r = Number(btn.dataset.r);
+    const c = Number(btn.dataset.c);
+    const col = columns[c];
+    const row = displayRows[r];
+    const el = getCellEl(r, c);
+    if (!col || !row || !el || !isColEditable(col, row)) return;
+    const cur = Number(getCellRawValue(row, col)) || 0;
+    const next = valorTrasStep(col, cur, Number(btn.dataset.sheetStep));
+    if (next === cur) return;
+    commitValue(r, c, String(next), el);
+  });
+
+  container.querySelector('[data-sheet-copy-text]')?.addEventListener('click', async () => {
+    const { headers, rows } = matrizParaCopiar();
+    const tsv = [headers.join('\t'), ...rows.map(r => r.map(v => String(v ?? '').replace(/[\t\r\n]+/g, ' ')).join('\t'))].join('\n');
+    try {
+      await navigator.clipboard.writeText(tsv);
+      toast('Tabla copiada como texto', 'success');
+    } catch {
+      const ta = document.createElement('textarea');
+      ta.value = tsv;
+      document.body.appendChild(ta);
+      ta.select();
+      const ok = document.execCommand?.('copy');
+      ta.remove();
+      if (ok) toast('Tabla copiada como texto', 'success');
+      else toast('No se pudo copiar al portapapeles', true);
+    }
+  });
+
+  container.querySelector('[data-sheet-copy-image]')?.addEventListener('click', async () => {
+    const { headers, rows, aligns, colWidths } = matrizParaCopiar();
+    const filename = String(opts.exportFilename || 'tabla.csv').replace(/\.csv$/i, '') + '.png';
+    const copiado = await copiarFilasComoImagen({ headers, rows, aligns, colWidths, filename });
+    toast(copiado ? 'Imagen copiada al portapapeles' : 'Imagen descargada (el portapapeles no aceptó la copia)', copiado ? 'success' : true);
   });
 
   if (onAddRow) {

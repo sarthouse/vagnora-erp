@@ -220,6 +220,8 @@ export async function renderRequerimientoDetalleView({ id }) {
         compact: true,
         pasteEnabled: false,
         showDirty: false,
+        copyActions: { image: true, text: true },
+        exportFilename: `requerimiento_${requerimiento.requerimiento}_detalle.csv`,
         columns: [
           {
             key: 'producto_nombre',

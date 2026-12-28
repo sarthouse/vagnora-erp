@@ -152,8 +152,10 @@ export async function renderRequerimientoFormView({ id } = {}) {
     formEl?.addEventListener('input', () => { formDirty = true; });
     formEl?.addEventListener('change', () => { formDirty = true; });
     root.querySelector('#req-cancelar')?.addEventListener('click', async () => {
-      if (formDirty && !(await showConfirmModal('Tenés cambios sin guardar en este requerimiento. ¿Salir sin guardar?', { title: 'Cambios sin guardar', confirmText: 'Salir sin guardar' }))) return;
+      const sucio = formDirty || Boolean(sheetHandle?.isDirty());
+      if (sucio && !(await showConfirmModal('Tenés cambios sin guardar en este requerimiento. ¿Salir sin guardar?', { title: 'Cambios sin guardar', confirmText: 'Salir sin guardar' }))) return;
       formDirty = false;
+      sheetHandle?.clearDirty();
       navigate(isEdit ? `/requerimientos/${id}` : '/requerimientos');
     });
 
@@ -275,12 +277,14 @@ export async function renderRequerimientoFormView({ id } = {}) {
           toast('Requerimiento actualizado');
           await refreshKPIs();
           formDirty = false;
+          sheetHandle?.clearDirty();
           navigate(`/requerimientos/${id}`);
         } else {
           const res = await api('/api/requerimientos', { method: 'POST', body: JSON.stringify(payload) });
           toast('Requerimiento registrado con snapshot de insumos');
           await refreshKPIs();
           formDirty = false;
+          sheetHandle?.clearDirty();
           navigate(`/requerimientos/${res.id}`);
         }
       } catch (err) {

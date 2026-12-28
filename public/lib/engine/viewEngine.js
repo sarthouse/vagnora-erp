@@ -301,6 +301,8 @@ export function mountViewSchema(container, schema = {}) {
     tabs: resolvedTabs,
     defaultTab: schema.defaultTab || null,
     meta: schema.meta || null,
+    confirmOnLeave: Boolean(schema.confirmOnLeave),
+    isDirtyExtra: typeof schema.isDirtyExtra === 'function' ? schema.isDirtyExtra : null,
     onAfterMount: (rootEl) => {
       if (draftKey) {
         rootEl.querySelector('#ve-draft-discard')?.addEventListener('click', () => {
