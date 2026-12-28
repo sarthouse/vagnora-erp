@@ -125,6 +125,7 @@ export const MRP_MODELS = {
     fields: {
       requerimiento_id: { type: 'INTEGER', notNull: true, references: 'requerimientos(id)', onDelete: 'CASCADE' },
       producto_id: { type: 'INTEGER', references: 'productos(id)', onDelete: 'SET NULL' },
+      sku: { type: 'TEXT', default: '' },
       nombre: { type: 'TEXT', notNull: true },
       tipo: { type: 'TEXT', notNull: true, default: 'almacenable' },
       categoria: { type: 'TEXT', notNull: true },

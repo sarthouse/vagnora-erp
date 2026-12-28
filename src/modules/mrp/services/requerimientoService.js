@@ -146,7 +146,7 @@ export class RequerimientoService {
 
   if (recetaId) {
     const rLineas = recetaLineaRepo.query('rl')
-      .select("p.id as producto_id, p.plantilla_id, p.nombre, pt.tipo, pt.categoria, pt.udm, p.precio, p.minimo_compra, pt.proveedor_id as proveedor_id, COALESCE(c.nombre, '') as proveedor_nombre, rl.coeficiente, rl.udm_receta, rl.variantes_json")
+      .select("p.id as producto_id, p.plantilla_id, p.nombre, p.sku, pt.tipo, pt.categoria, pt.udm, p.precio, p.minimo_compra, pt.proveedor_id as proveedor_id, COALESCE(c.nombre, '') as proveedor_nombre, rl.coeficiente, rl.udm_receta, rl.variantes_json")
       .innerJoin('productos', 'p', 'p.id', 'rl.producto_id')
       .innerJoin('v_plantillas', 'pt', 'pt.id', 'p.plantilla_id')
       .leftJoin('contactos', 'c', 'c.id', 'pt.proveedor_id')
@@ -175,6 +175,7 @@ export class RequerimientoService {
       if (!agg.has(r.producto_id)) {
         agg.set(r.producto_id, {
           producto_id: r.producto_id,
+          sku: r.sku || '',
           nombre: r.nombre,
           tipo: r.tipo || 'almacenable',
           categoria: r.categoria,
@@ -207,6 +208,7 @@ export class RequerimientoService {
     requerimientoInsumoRepo.create({
       requerimiento_id: requerimientoId,
       producto_id: item.producto_id,
+      sku: item.sku || '',
       nombre: item.nombre,
       tipo: item.tipo,
       categoria: item.categoria,
@@ -263,11 +265,20 @@ export class RequerimientoService {
   requerimiento.cantidad = lineas.reduce((s, l) => s + Number(l.cantidad || 0), 0);
   requerimiento.dias = diffDaysISO(requerimiento.fecha, requerimiento.compl);
 
-  const snapshot = requerimientoInsumoRepo.query()
+  const snapshotCrudo = requerimientoInsumoRepo.query()
     .where('requerimiento_id', id)
     .orderBy('categoria', 'ASC')
     .orderBy('nombre', 'ASC')
     .all();
+  // Snapshots anteriores al campo sku: completar desde el producto actual.
+  const faltantesSku = [...new Set(snapshotCrudo.filter((s) => !s.sku).map((s) => Number(s.producto_id)).filter(Boolean))];
+  const skuActualPorId = new Map();
+  if (faltantesSku.length) {
+    for (const p of productoRepo.query().select('id, sku').whereIn('id', faltantesSku).all()) {
+      skuActualPorId.set(Number(p.id), p.sku || '');
+    }
+  }
+  const snapshot = snapshotCrudo.map((s) => ({ ...s, sku: s.sku || skuActualPorId.get(Number(s.producto_id)) || '' }));
   const rawEntregas = entregaRepo.query('e')
     .where('e.lote', requerimiento.requerimiento)
     .orderBy('e.nro_entrega', 'DESC')
