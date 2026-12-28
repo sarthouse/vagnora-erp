@@ -1,17 +1,17 @@
 /* Manifiesto CSS modular — orden estricto de cascada */
 /* Version ?v= : el CDN/proxy puede cachear 7 dias; bumpear al cambiar CSS */
-@import url('./styles/tokens.css?v=242');
-@import url('./styles/layout.css?v=242');
-@import url('./styles/components.css?v=242');
-@import url('./styles/controls.css?v=242');
-@import url('./styles/engines.css?v=242');
-@import url('./styles/engines-doc.css?v=242');
-@import url('./styles/views-config-operaciones.css?v=242');
-@import url('./styles/views-pos.css?v=242');
-@import url('./styles/views-dashboard-docs.css?v=242');
-@import url('./styles/views-mensajes.css?v=242');
-@import url('./styles/utilities.css?v=242');
-@import url('./styles/responsive.css?v=242');
+@import url('./styles/tokens.css?v=243');
+@import url('./styles/layout.css?v=243');
+@import url('./styles/components.css?v=243');
+@import url('./styles/controls.css?v=243');
+@import url('./styles/engines.css?v=243');
+@import url('./styles/engines-doc.css?v=243');
+@import url('./styles/views-config-operaciones.css?v=243');
+@import url('./styles/views-pos.css?v=243');
+@import url('./styles/views-dashboard-docs.css?v=243');
+@import url('./styles/views-mensajes.css?v=243');
+@import url('./styles/utilities.css?v=243');
+@import url('./styles/responsive.css?v=243');
 
 /* Mapa embebido (Leaflet/OSM): ficha de contacto y hoja de ruta */
 .mapa-embebido { height: 280px; width: 100%; border-radius: var(--radius-6px); z-index: 0; }

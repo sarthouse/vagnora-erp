@@ -4,6 +4,7 @@ import { mountMultiSelect, mountCombobox } from '../autocomplete.js';
 import { mountColumnResizers } from './tableEngine.js';
 import { showPromptModal, showConfirmModal } from './modalEngine.js';
 import { exportSheetRangeToPng, exportSheetRangeToPdf } from './sheetExport.js';
+import { pasoDe, valorTrasStep, expandirColumnasStepper } from './sheetSteps.js';
 
 const pendingSheetFocus = new Map();
 
@@ -68,6 +69,8 @@ export function renderSpreadsheetTable(container, opts = {}) {
       ...columns.filter(c => !ordenColsSheet.includes(colIdDe(c))),
     ];
   }
+  // Steppers: columna sintética de acciones (−/+) separada tras cada numérica.
+  columns = expandirColumnasStepper(columns);
 
   const collapsedGroups = container.__veSheetCollapsed || new Set();
   container.__veSheetCollapsed = collapsedGroups;
@@ -139,12 +142,13 @@ export function renderSpreadsheetTable(container, opts = {}) {
   };
 
   const renderCellDisplay = (row, col, rIdx) => {
-    // Stepper visible para celdas numericas (col.stepper): botones −/+ que
-    // commitean por el mismo camino que la edicion inline (onCellChange).
-    if (col.stepper && col.type === 'number') {
-      const display = typeof col.render === 'function' ? col.render(row, rIdx) : esc(getCellRawValue(row, col) ?? '');
-      const cIdx = columns.indexOf(col);
-      return `<span class="ve-stepper"><button type="button" class="btn btn-sm" data-sheet-step="-1" data-r="${rIdx}" data-c="${cIdx}" title="Restar" aria-label="Restar">−</button><span>${display}</span><button type="button" class="btn btn-sm" data-sheet-step="1" data-r="${rIdx}" data-c="${cIdx}" title="Sumar" aria-label="Sumar">+</button></span>`;
+    // Columna sintética de acciones del stepper (col.stepper en la numérica):
+    // botones −/+ en columna separada que commitean por el mismo camino que
+    // la edición inline (onCellChange). El valor se muestra en su propia celda.
+    if (col.__stepperFor) {
+      const cIdx = columns.findIndex(cc => cc.key === col.__stepperFor);
+      const nombre = col.__stepperLabel || 'cantidad';
+      return `<span class="ve-stepper"><button type="button" class="btn btn-sm" data-sheet-step="-1" data-r="${rIdx}" data-c="${cIdx}" title="Restar" aria-label="Restar ${esc(nombre)}">−</button><button type="button" class="btn btn-sm" data-sheet-step="1" data-r="${rIdx}" data-c="${cIdx}" title="Sumar" aria-label="Sumar ${esc(nombre)}">+</button></span>`;
     }
     if (typeof col.render === 'function') return col.render(row, rIdx);
     const val = getCellRawValue(row, col);
@@ -268,7 +272,7 @@ export function renderSpreadsheetTable(container, opts = {}) {
                 canResize ? 've-resizable-th' : '',
               ].filter(Boolean).join(' ');
               const initAttr = !colWidths[colId] && c.width ? ` data-init-width="${esc(c.width)}"` : '';
-              return `<th class="${cls}" data-col-id="${esc(colId)}" ${reorderColumns ? 'data-ve-col-drag="1"' : ''}${initAttr}>${esc(c.label)}${canResize ? `<span class="ve-col-resizer" data-ve-resize="${esc(colId)}" title="Arrastrar para ajustar ancho"></span>` : ''}</th>`;
+              return `<th class="${cls}" data-col-id="${esc(colId)}" ${reorderColumns && !c.__stepperFor ? 'data-ve-col-drag="1"' : ''}${initAttr}>${esc(c.label)}${canResize ? `<span class="ve-col-resizer" data-ve-resize="${esc(colId)}" title="Arrastrar para ajustar ancho"></span>` : ''}</th>`;
             }).join('')}
             ${hasActionsCol ? '<th>Acciones</th>' : ''}
           </tr>
@@ -367,7 +371,7 @@ export function renderSpreadsheetTable(container, opts = {}) {
     container.querySelector('[data-sheet-bulk-export]')?.addEventListener('click', () => {
       const sel = filasSeleccionadas();
       if (!sel.length) return;
-      const cols = columns.filter(c => c.label && String(c.label).toLowerCase() !== 'acciones');
+      const cols = columns.filter(c => !c.__stepperFor && c.label && String(c.label).toLowerCase() !== 'acciones');
       const headers = cols.map(c => c.label);
       const stripTxt = (html) => {
         const tmp = document.createElement('div');
@@ -815,6 +819,7 @@ export function renderSpreadsheetTable(container, opts = {}) {
       if (col.step !== undefined) editor.step = String(col.step);
       if (col.min !== undefined) editor.min = String(col.min);
       if (col.max !== undefined) editor.max = String(col.max);
+      editor.inputMode = col.inputMode || (Number.isInteger(pasoDe(col)) ? 'numeric' : 'decimal');
       editor.classList.add('num');
     }
     editor.value = initialChar !== null ? initialChar : String(curVal ?? '');
@@ -860,6 +865,12 @@ export function renderSpreadsheetTable(container, opts = {}) {
         e.preventDefault();
         e.stopPropagation();
         finish(false);
+      } else if ((e.key === 'ArrowDown' || e.key === 'ArrowUp') && col.type === 'number') {
+        // Numérica: ↑ suma y ↓ resta un paso (Alt = ×10), sin salir de la celda.
+        e.preventDefault();
+        e.stopPropagation();
+        const dir = (e.key === 'ArrowUp' ? 1 : -1) * (e.altKey ? 10 : 1);
+        editor.value = String(valorTrasStep(col, editor.value, dir));
       } else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
         if (editor.type !== 'date') {
           e.preventDefault();
@@ -923,14 +934,20 @@ export function renderSpreadsheetTable(container, opts = {}) {
         e.preventDefault();
         e.stopPropagation();
         moveFocus(r, c, 0, -1);
-      } else if (e.key === 'ArrowDown') {
+      } else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
         e.preventDefault();
         e.stopPropagation();
-        moveFocus(r, c, 1, 0);
-      } else if (e.key === 'ArrowUp') {
-        e.preventDefault();
-        e.stopPropagation();
-        moveFocus(r, c, -1, 0);
+        if (columns[c]?.type === 'number') {
+          // Numérica sin editar: ↑/↓ suma o resta directo (Alt = ×10).
+          const dir = (e.key === 'ArrowUp' ? 1 : -1) * (e.altKey ? 10 : 1);
+          const col = columns[c];
+          const next = valorTrasStep(col, getCellRawValue(displayRows[r], col), dir);
+          if (String(next) !== String(getCellRawValue(displayRows[r], col))) {
+            commitValue(r, c, String(next), el);
+          }
+        } else {
+          moveFocus(r, c, e.key === 'ArrowDown' ? 1 : -1, 0);
+        }
       } else if (e.key.length === 1 && !e.ctrlKey && !e.metaKey && !e.altKey) {
         if (columns[c].type === 'text' || columns[c].type === 'number') {
           e.preventDefault();
@@ -1049,12 +1066,15 @@ export function renderSpreadsheetTable(container, opts = {}) {
       for (let dr = 0; dr < matrix.length; dr++) {
         const rr = anchor.r + dr;
         if (rr >= displayRows.length) break;
+        let cc = anchor.c;
         for (let dc = 0; dc < matrix[dr].length; dc++) {
-          const cc = anchor.c + dc;
+          while (cc < columns.length && columns[cc].__stepperFor) cc++;
           if (cc >= columns.length) break;
-          if (!isColEditable(columns[cc], displayRows[rr])) continue;
-          const cellEl = getCellEl(rr, cc);
-          if (cellEl) await commitValue(rr, cc, matrix[dr][dc].trim(), cellEl);
+          if (isColEditable(columns[cc], displayRows[rr])) {
+            const cellEl = getCellEl(rr, cc);
+            if (cellEl) await commitValue(rr, cc, matrix[dr][dc].trim(), cellEl);
+          }
+          cc++;
         }
       }
     });
@@ -1079,11 +1099,8 @@ export function renderSpreadsheetTable(container, opts = {}) {
       const row = displayRows[r];
       const el = getCellEl(r, c);
       if (!col || !row || !el || !isColEditable(col, row)) return;
-      const step = Number(col.step) || 1;
       const cur = Number(getCellRawValue(row, col)) || 0;
-      let next = Math.round((cur + Number(btn.dataset.sheetStep) * step) * 1e6) / 1e6;
-      if (col.min !== undefined) next = Math.max(Number(col.min), next);
-      if (col.max !== undefined) next = Math.min(Number(col.max), next);
+      const next = valorTrasStep(col, cur, Number(btn.dataset.sheetStep));
       if (next === cur) return;
       commitValue(r, c, String(next), el);
     });

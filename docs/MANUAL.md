@@ -103,7 +103,7 @@ Dos tableros de proyección: qué va a entrar y salir de los depósitos, y qué 
 
 ## Producción
 
-Recetas con insumos por coeficiente y etapas encadenadas, pedidos que explotan insumos, y órdenes de producción con consumo real por lote. El **requerimiento** es el documento que pide producir un modelo: su ficha compara lo requerido contra lo pendiente por variante (código y nombre del producto) y el PDF trae ese detalle más los insumos con su código, para entregar en el taller o en compras.
+Recetas con insumos por coeficiente y etapas encadenadas, pedidos que explotan insumos, y órdenes de producción con consumo real por lote. El **requerimiento** es el documento que pide producir un modelo: su ficha compara lo requerido contra lo pendiente por variante (código y nombre del producto) y el PDF trae ese detalle más los insumos con su código, para entregar en el taller o en compras. Al cargarlo, las cantidades por variante se ajustan con los botones −/+ de la columna Acciones o con las flechas ↑/↓ del teclado (suben y bajan el valor, sin cambiar de fila); esas flechas funcionan igual en cualquier cantidad o importe editable de una grilla.
 
 ![Órdenes de producción con su estado y avance por etapas.](assets/manual/ordenes.png)
 
